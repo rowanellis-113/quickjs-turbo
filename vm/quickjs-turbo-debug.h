@@ -143,11 +143,13 @@ typedef QJSDebugResumeAction (*QJSDebugPauseCallback)(JSContext *ctx, const QJSD
                                                       void *opaque);
 typedef void (*QJSDebugScriptParsedCallback)(JSContext *ctx, const QJSDebugScriptInfo *info,
                                              void *opaque);
+typedef void (*QJSDebugContextCreatedCallback)(JSContext *ctx, void *opaque);
 typedef void (*QJSDebugContextDestroyedCallback)(JSContext *ctx, void *opaque);
 typedef void (*QJSDebugPromiseRejectionCallback)(JSContext *ctx, JSValueConst promise,
                                                  JSValueConst reason, bool is_handled,
                                                  void *opaque);
 typedef void (*QJSDebugShutdownCallback)(JSRuntime *rt, void *opaque);
+typedef void (*QJSDebugRuntimeCleanupCallback)(JSRuntime *rt, void *opaque);
 typedef void (*QJSDebugSampleCallback)(JSContext *ctx, void *opaque);
 typedef int (*QJSDebugWriteFn)(const char *data, size_t len, void *opaque);
 
@@ -184,10 +186,15 @@ JS_EXTERN int QJS_DebugSignalSample(QJSDebugSignal *sig);
 /* Pause & exception policy (engine thread only). */
 JS_EXTERN void QJS_DebugSetSkipAllPauses(JSRuntime *rt, int skip);
 JS_EXTERN int QJS_DebugGetSkipAllPauses(JSRuntime *rt);
+JS_EXTERN void QJS_DebugSetBreakpointsActive(JSRuntime *rt, int active);
+JS_EXTERN int QJS_DebugGetBreakpointsActive(JSRuntime *rt);
 JS_EXTERN void QJS_DebugSetPauseOnExceptions(JSRuntime *rt, QJSDebugPauseOnExceptions mode);
 JS_EXTERN QJSDebugPauseOnExceptions QJS_DebugGetPauseOnExceptions(JSRuntime *rt);
 
-/* Breakpoints (engine thread only). */
+/* Breakpoints (engine thread only).
+ * Both QJS_DebugSetBreakpoint and QJS_DebugGetPossibleBreakpoints write at most
+ * max_locs entries into out_locs while setting *out_loc_count / *out_count to the
+ * total number of matching locations (callers must iterate min(total, max_locs)). */
 JS_EXTERN int QJS_DebugSetBreakpoint(JSRuntime *rt, const QJSDebugBreakpointSpec *spec,
                                      uint32_t *out_bp_id, QJSDebugLocation *out_locs,
                                      uint32_t max_locs, uint32_t *out_loc_count);
@@ -225,6 +232,96 @@ JS_EXTERN int QJS_DebugRegexMatch(JSContext *ctx, const char *pattern, const cha
 JS_EXTERN int QJS_DebugWriteJsonString(JSContext *ctx, JSValueConst val, QJSDebugWriteFn write_fn,
                                        void *opaque);
 JS_EXTERN size_t QJS_DebugCanonicalizeUrl(const char *filename, char *out_buf, size_t out_cap);
+
+/* Read-only collection & Proxy inspection (zero JS side effects / zero trap invocations). */
+typedef struct QJSDebugCollectionEntry {
+    JSValue key;   /* caller must JS_FreeValue (JS_UNDEFINED for Set) */
+    JSValue value; /* caller must JS_FreeValue */
+} QJSDebugCollectionEntry;
+
+JS_EXTERN int QJS_DebugGetCollectionEntries(JSContext *ctx, JSValueConst val,
+                                            QJSDebugCollectionEntry *out_entries,
+                                            uint32_t max_entries, uint32_t *out_count,
+                                            uint32_t *out_total_count);
+JS_EXTERN int QJS_DebugGetProxyInfo(JSContext *ctx, JSValueConst val, JSValue *out_target,
+                                    JSValue *out_handler, int *out_is_revoked);
+
+/* Chained Promise hook for async call stack tracking (preserves host JS_SetPromiseHook). */
+JS_EXTERN int QJS_DebugSetPromiseHook(JSRuntime *rt, JSPromiseHook *hook, void *opaque);
+
+/* Live Context enumeration, creation notification & Runtime-bound server teardown fallback. */
+JS_EXTERN int QJS_DebugGetContexts(JSRuntime *rt, JSContext **out_ctxs, uint32_t max_ctxs,
+                                   uint32_t *out_count);
+JS_EXTERN int QJS_DebugSetContextCreatedCallback(JSRuntime *rt, QJSDebugContextCreatedCallback cb,
+                                                 void *opaque);
+JS_EXTERN int QJS_DebugSetRuntimeCleanup(JSRuntime *rt, JSContext *primary_ctx,
+                                         QJSDebugRuntimeCleanupCallback cb, void *opaque);
+
+/* Isolated global eval / function call with dual-exception & backtrace preservation. */
+JS_EXTERN int QJS_DebugEvalIsolated(JSContext *ctx, const char *expr, size_t expr_len,
+                                    int eval_flags, QJSDebugEvalResult *out_res);
+JS_EXTERN int QJS_DebugEvalFunctionIsolated(JSContext *ctx, JSValueConst func_obj,
+                                            QJSDebugEvalResult *out_res);
+JS_EXTERN int QJS_DebugCallIsolated(JSContext *ctx, JSValueConst func, JSValueConst this_obj,
+                                    int argc, JSValueConst *argv, QJSDebugEvalResult *out_res);
+
+/* --- Layer 2+3: CDP Protocol Engine & Built-in Dev Server (quickjs-turbo::qjs-cdp) --- */
+
+typedef struct QJSCdpSession QJSCdpSession;
+
+/* Transport send callback: delivers one complete UTF-8 JSON CDP message (response or event). */
+typedef void (*QJSCdpSendFn)(const char *json, size_t len, void *opaque);
+
+/* Transport pump callback invoked while paused on the JS engine thread.
+ * Waits up to wait_ms for incoming messages and feeds them into QJS_CdpDispatch,
+ * or calls QJS_CdpOnClientDisconnected on disconnect. Returns >= 0 normally, < 0 on close. */
+typedef int (*QJSCdpPumpFn)(QJSCdpSession *session, int wait_ms, void *opaque);
+
+#define QJS_CDP_CONSOLE_WRAP_EXISTING (1u << 0)
+#define QJS_CDP_CONSOLE_INSTALL_MISSING (1u << 1)
+#define QJS_CDP_CONSOLE_DEFAULT (QJS_CDP_CONSOLE_WRAP_EXISTING | QJS_CDP_CONSOLE_INSTALL_MISSING)
+
+typedef struct QJSCdpServerOptions {
+    uint32_t struct_size;
+    const char *host;           /* default "127.0.0.1"; "localhost" dual-binds IPv4+IPv6 */
+    uint16_t port;              /* default 9229; 0 = ephemeral OS port */
+    int break_on_start;         /* non-zero: wait for attach + pause on first statement */
+    int wait_for_disconnect;    /* non-zero: keep idle loop alive until client disconnects */
+    int silent_banner;          /* non-zero: suppress stderr "Debugger listening on ..." banner */
+    uint32_t console_flags;     /* QJS_CDP_CONSOLE_* (0 = do not install console hooks) */
+    const char *target_title;   /* optional /json/list title (default "quickjs-turbo") */
+    const char *target_url;     /* optional /json/list url (default "") */
+    uint32_t shutdown_drain_ms; /* graceful outbox drain grace period (default 350 ms) */
+} QJSCdpServerOptions;
+
+/* Layer 2: Transport-agnostic CDP Protocol Session. */
+QJS_CDP_EXTERN QJSCdpSession *QJS_CdpCreate(JSContext *ctx, QJSCdpSendFn send_fn,
+                                            QJSCdpPumpFn pump_fn, void *opaque);
+QJS_CDP_EXTERN void QJS_CdpDestroy(QJSCdpSession *session);
+QJS_CDP_EXTERN int QJS_CdpOnClientConnected(QJSCdpSession *session);
+QJS_CDP_EXTERN void QJS_CdpOnClientDisconnected(QJSCdpSession *session);
+QJS_CDP_EXTERN int QJS_CdpDispatch(QJSCdpSession *session, const char *json, size_t len);
+QJS_CDP_EXTERN int QJS_CdpIsPaused(const QJSCdpSession *session);
+QJS_CDP_EXTERN int QJS_CdpIsWaitingForDebugger(const QJSCdpSession *session);
+QJS_CDP_EXTERN void QJS_CdpSetBreakOnStart(QJSCdpSession *session, int break_on_start);
+QJS_CDP_EXTERN int QJS_CdpIsClientConnected(const QJSCdpSession *session);
+QJS_CDP_EXTERN int QJS_CdpInstallConsoleHooks(QJSCdpSession *session, uint32_t flags);
+QJS_CDP_EXTERN void QJS_CdpEmitConsoleAPI(QJSCdpSession *session, const char *type, int argc,
+                                          JSValueConst *argv);
+QJS_CDP_EXTERN QJSDebugSignal *QJS_CdpAcquireSignal(QJSCdpSession *session);
+
+/* Layer 3: Built-in Cross-Platform HTTP /json + RFC 6455 WebSocket Dev Server. */
+QJS_CDP_EXTERN void QJS_CdpServerOptionsInit(QJSCdpServerOptions *opts);
+QJS_CDP_EXTERN QJSCdpSession *QJS_CdpStartServer(JSContext *ctx, const QJSCdpServerOptions *opts);
+QJS_CDP_EXTERN QJSCdpSession *QJS_CdpStartFromEnv(JSContext *ctx);
+QJS_CDP_EXTERN uint16_t QJS_CdpGetBoundPort(const QJSCdpSession *session);
+QJS_CDP_EXTERN const char *QJS_CdpGetWsUrl(const QJSCdpSession *session);
+QJS_CDP_EXTERN const char *QJS_CdpGetUuid(const QJSCdpSession *session);
+QJS_CDP_EXTERN int QJS_CdpPoll(QJSCdpSession *session);
+QJS_CDP_EXTERN int QJS_CdpWaitForAttach(QJSCdpSession *session, int timeout_ms);
+QJS_CDP_EXTERN void QJS_CdpStopServer(QJSCdpSession *session);
+QJS_CDP_EXTERN intptr_t QJS_CdpGetWakeupHandle(const QJSCdpSession *session);
+QJS_CDP_EXTERN int QJS_CdpShouldKeepAlive(const QJSCdpSession *session);
 
 #endif /* QJS_DEBUGGER */
 

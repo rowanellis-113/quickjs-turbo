@@ -904,6 +904,13 @@ if(QJS_DEBUGGER)
     add_test(NAME interpreter-debugger-core COMMAND interpreter-test-debugger_core)
     set_tests_properties(interpreter-debugger-core PROPERTIES PASS_REGULAR_EXPRESSION
                                                               "DEBUGGER_CORE_PASS")
+
+    add_executable(interpreter-test-cdp_protocol tests/common/test_cdp_protocol.c)
+    target_compile_features(interpreter-test-cdp_protocol PRIVATE c_std_11)
+    target_link_libraries(interpreter-test-cdp_protocol PRIVATE quickjs-turbo::qjs-cdp)
+    add_test(NAME interpreter-cdp-protocol COMMAND interpreter-test-cdp_protocol)
+    set_tests_properties(interpreter-cdp-protocol PROPERTIES PASS_REGULAR_EXPRESSION
+                                                             "CDP_PROTOCOL_PASS")
 endif()
 if(QJS_PROPERTY_IC)
     add_test(NAME interpreter-property-ic-pic-only

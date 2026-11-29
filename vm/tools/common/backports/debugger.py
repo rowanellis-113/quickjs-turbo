@@ -278,8 +278,23 @@ def core_overlay(patched: str, raw: str, root: Path, build_root: Path) -> str:
     hook_hdr_new = '/* mixed int/float helper */\n#include "src/common/debug/debug-hooks.h"\n'
     patched = _replace_exact_lines(patched, hook_hdr_old, hook_hdr_new, "debug-hooks.h include")
 
-    # 3. Lifecycle hooks: JS_FreeRuntime (before JS_FreeValueRT(rt, rt->current_exception) & JS_RunGC)
-    #    and JS_FreeContext (strictly AFTER assert(JS_REF_COUNT(ctx) == 0)).
+    # 3. Lifecycle hooks: JS_FreeRuntime (before JS_FreeValueRT(rt, rt->current_exception) & JS_RunGC),
+    #    JS_NewContextRaw (after JS_AddIntrinsicBasicObjects succeeds), and
+    #    JS_FreeContext (strictly AFTER assert(JS_REF_COUNT(ctx) == 0)).
+    patched = _replace_exact_lines(
+        patched,
+        "    if (JS_AddIntrinsicBasicObjects(ctx)) {\n"
+        "        JS_FreeContext(ctx);\n"
+        "        return NULL;\n"
+        "    }\n"
+        "    return ctx;",
+        "    if (JS_AddIntrinsicBasicObjects(ctx)) {\n"
+        "        JS_FreeContext(ctx);\n"
+        "        return NULL;\n"
+        "    }\n"
+        "    qjs_debug_on_context_created(ctx); return ctx;",
+        "JS_NewContextRaw created hook",
+    )
     patched = _replace_exact_lines(
         patched,
         "    JS_FreeValueRT(rt, rt->current_exception);",
@@ -343,9 +358,22 @@ def core_overlay(patched: str, raw: str, root: Path, build_root: Path) -> str:
         "            res = js_dup(arg);\n"
         "        }\n"
         "    } else {\n"
-        "        if (is_reject) qjs_debug_maybe_defer_ag_reject(ctx, handler); res = JS_Call(ctx, handler, JS_UNDEFINED, 1, &arg);\n"
+        "        { bool dbg_pre_ = qjs_debug_promise_reaction_enter(ctx, argv[0], handler); if (is_reject) qjs_debug_maybe_defer_ag_reject(ctx, handler); res = JS_Call(ctx, handler, JS_UNDEFINED, 1, &arg); qjs_debug_promise_reaction_leave(ctx, dbg_pre_); }\n"
         "    }",
         "promise_reaction_job pass-through suppress & async-gen defer",
+    )
+    patched = _replace_exact_lines(
+        patched,
+        "void JS_SetPromiseHook(JSRuntime *rt, JSPromiseHook promise_hook, void *opaque)\n"
+        "{\n"
+        "    rt->promise_hook = promise_hook;\n"
+        "    rt->promise_hook_opaque = opaque;\n"
+        "}",
+        "void JS_SetPromiseHook(JSRuntime *rt, JSPromiseHook promise_hook, void *opaque)\n"
+        "{\n"
+        "    qjs_debug_intercept_set_promise_hook(rt, promise_hook, opaque);\n"
+        "}",
+        "JS_SetPromiseHook chain intercept",
     )
     # Defer coroutine pre-resume JS_Throw checks until JS_CallInternalDebug has pushed
     # the resumed continuation's live frame onto rt->current_stack_frame.

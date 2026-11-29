@@ -1,0 +1,2756 @@
+/* Comprehensive M2 test suite for QuickJS-Turbo Layer 2+3 CDP library (qjs-cdp).
+ * Covers:
+ *  1. Pure C JSON + UTF-8 / UTF-16 lone surrogate round-trips (RFC 8259 validity).
+ *  2. Stateful CDP commands (setSkipAllPauses, setBreakpointsActive, discardConsoleEntries,
+ *     releaseObject/releaseObjectGroup, runIfWaitingForDebugger, -32601 unknown methods).
+ *  3. RemoteObject & Runtime.getProperties (Proxy zero-trap, Promise pending guard,
+ *     Map/Set read-only [[Entries]] zero-side-effect, returnByValue, generatePreview,
+ *     callFunctionOn, getters non-invocation).
+ *  4. Layer 1 chained Promise hook async call stack (preserving host JS_SetPromiseHook).
+ *  5. Console hooks (idempotency, host pass-through, wrapper-frame omission, post-destroy safety)
+ *     and paused frame Watch / setVariableValue isolation.
+ *  6. Built-in loopback HTTP /json + RFC 6455 WS server (port=0, concurrent HTTP + WS,
+ *     2nd WS 400 rejection, DNS Rebinding Host 403, CSWSH Origin 403, wrong UUID 404,
+ *     fragmented frames + interleaved Ping/Pong, >64 KiB 64-bit frames, cross-thread pause,
+ *     disconnect auto-detach, unmasked client 1002 close, dual-stack localhost, QJS_CdpStartFromEnv).
+ */
+
+#include <ctype.h>
+#include <inttypes.h>
+#include <math.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "quickjs-turbo-debug.h"
+#include "quickjs.h"
+
+#if defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <windows.h>
+typedef SOCKET test_sock_t;
+#define TEST_INVALID_SOCK INVALID_SOCKET
+#else
+#include <arpa/inet.h>
+#include <errno.h>
+#include <netinet/in.h>
+#include <pthread.h>
+#include <sys/socket.h>
+#include <unistd.h>
+typedef int test_sock_t;
+#define TEST_INVALID_SOCK (-1)
+#endif
+
+static int g_failures = 0;
+
+#define CHECK(cond, msg)                                                                           \
+    do {                                                                                           \
+        if (!(cond)) {                                                                             \
+            fprintf(stderr, "FAIL [%s:%d]: %s\n", __FILE__, __LINE__, (msg));                      \
+            g_failures++;                                                                          \
+        }                                                                                          \
+    } while (0)
+
+/* --- Strict RFC 3629 UTF-8 Validator (rejects surrogates ED A0 80..ED BF BF & overlongs) --- */
+
+static int is_valid_strict_utf8(const char *s, size_t len)
+{
+    const uint8_t *p = (const uint8_t *)s;
+    size_t i = 0;
+    while (i < len) {
+        uint8_t c = p[i];
+        if (c < 0x80u) {
+            i++;
+        } else if ((c & 0xE0u) == 0xC0u) {
+            uint32_t cp;
+            if (i + 1 >= len || (p[i + 1] & 0xC0u) != 0x80u)
+                return 0;
+            cp = ((uint32_t)(c & 0x1Fu) << 6) | (uint32_t)(p[i + 1] & 0x3Fu);
+            if (cp < 0x80u)
+                return 0;
+            i += 2;
+        } else if ((c & 0xF0u) == 0xE0u) {
+            uint32_t cp;
+            if (i + 2 >= len || (p[i + 1] & 0xC0u) != 0x80u || (p[i + 2] & 0xC0u) != 0x80u)
+                return 0;
+            cp = ((uint32_t)(c & 0x0Fu) << 12) | ((uint32_t)(p[i + 1] & 0x3Fu) << 6) |
+                 (uint32_t)(p[i + 2] & 0x3Fu);
+            if (cp < 0x800u || (cp >= 0xD800u && cp <= 0xDFFFu))
+                return 0;
+            i += 3;
+        } else if ((c & 0xF8u) == 0xF0u) {
+            uint32_t cp;
+            if (i + 3 >= len || (p[i + 1] & 0xC0u) != 0x80u || (p[i + 2] & 0xC0u) != 0x80u ||
+                (p[i + 3] & 0xC0u) != 0x80u)
+                return 0;
+            cp = ((uint32_t)(c & 0x07u) << 18) | ((uint32_t)(p[i + 1] & 0x3Fu) << 12) |
+                 ((uint32_t)(p[i + 2] & 0x3Fu) << 6) | (uint32_t)(p[i + 3] & 0x3Fu);
+            if (cp < 0x10000u || cp > 0x10FFFFu)
+                return 0;
+            i += 4;
+        } else {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/* --- In-Memory Layer 2 Harness --- */
+
+typedef struct MemMsg {
+    char *json;
+    size_t len;
+} MemMsg;
+
+typedef struct MemHarness {
+    MemMsg *msgs;
+    size_t count;
+    size_t cap;
+    /* Optional scripted commands fed during pump_fn (while paused). */
+    const char **pause_cmds;
+    size_t pause_cmd_count;
+    size_t pause_cmd_idx;
+    void (*on_pause_hook)(QJSCdpSession *s, struct MemHarness *h);
+    int pause_hits;
+    int all_valid_utf8;
+} MemHarness;
+
+static void harness_init(MemHarness *h)
+{
+    memset(h, 0, sizeof(*h));
+    h->all_valid_utf8 = 1;
+}
+
+static void harness_clear_msgs(MemHarness *h)
+{
+    size_t i;
+    for (i = 0; i < h->count; i++)
+        free(h->msgs[i].json);
+    h->count = 0;
+}
+
+static void harness_free(MemHarness *h)
+{
+    harness_clear_msgs(h);
+    free(h->msgs);
+    memset(h, 0, sizeof(*h));
+}
+
+static void harness_send_cb(const char *json, size_t len, void *opaque)
+{
+    MemHarness *h = (MemHarness *)opaque;
+    if (!is_valid_strict_utf8(json, len))
+        h->all_valid_utf8 = 0;
+    if (h->count == h->cap) {
+        size_t ncap = h->cap ? h->cap * 2 : 32;
+        MemMsg *nm = (MemMsg *)realloc(h->msgs, ncap * sizeof(*nm));
+        if (!nm)
+            return;
+        h->msgs = nm;
+        h->cap = ncap;
+    }
+    h->msgs[h->count].json = (char *)malloc(len + 1);
+    if (!h->msgs[h->count].json)
+        return;
+    memcpy(h->msgs[h->count].json, json, len);
+    h->msgs[h->count].json[len] = '\0';
+    h->msgs[h->count].len = len;
+    h->count++;
+}
+
+static int harness_pump_cb(QJSCdpSession *s, int wait_ms, void *opaque)
+{
+    MemHarness *h = (MemHarness *)opaque;
+    (void)wait_ms;
+    h->pause_hits++;
+    if (h->on_pause_hook) {
+        h->on_pause_hook(s, h);
+        return 0;
+    }
+    if (h->pause_cmd_idx < h->pause_cmd_count) {
+        const char *cmd = h->pause_cmds[h->pause_cmd_idx++];
+        (void)QJS_CdpDispatch(s, cmd, strlen(cmd));
+        return 0;
+    }
+    /* Default safety resume so tests never hang. */
+    {
+        const char *res = "{\"id\":99999,\"method\":\"Debugger.resume\"}";
+        (void)QJS_CdpDispatch(s, res, strlen(res));
+    }
+    return 0;
+}
+
+static const char *harness_find_response(const MemHarness *h, int id)
+{
+    char needle[32];
+    size_t i;
+    snprintf(needle, sizeof(needle), "\"id\":%d,", id);
+    for (i = h->count; i > 0; i--) {
+        if (strstr(h->msgs[i - 1].json, needle) != NULL)
+            return h->msgs[i - 1].json;
+    }
+    return NULL;
+}
+
+static const char *harness_find_event(const MemHarness *h, const char *method)
+{
+    char needle[96];
+    size_t i;
+    snprintf(needle, sizeof(needle), "\"method\":\"%s\"", method);
+    for (i = h->count; i > 0; i--) {
+        if (strstr(h->msgs[i - 1].json, needle) != NULL)
+            return h->msgs[i - 1].json;
+    }
+    return NULL;
+}
+
+static int harness_count_events(const MemHarness *h, const char *method)
+{
+    char needle[96];
+    size_t i;
+    int cnt = 0;
+    snprintf(needle, sizeof(needle), "\"method\":\"%s\"", method);
+    for (i = 0; i < h->count; i++) {
+        if (strstr(h->msgs[i].json, needle) != NULL)
+            cnt++;
+    }
+    return cnt;
+}
+
+static int extract_json_field_str(const char *json, const char *key, char *out, size_t out_cap)
+{
+    char needle[96];
+    const char *p;
+    size_t n = 0;
+    snprintf(needle, sizeof(needle), "\"%s\":\"", key);
+    p = strstr(json, needle);
+    if (!p)
+        return 0;
+    p += strlen(needle);
+    while (*p && *p != '"') {
+        if (*p == '\\' && p[1]) {
+            if (n + 2 < out_cap) {
+                out[n++] = *p++;
+                out[n++] = *p++;
+            } else {
+                break;
+            }
+        } else {
+            if (n + 1 < out_cap)
+                out[n++] = *p;
+            p++;
+        }
+    }
+    out[n] = '\0';
+    return (*p == '"') ? 1 : 0;
+}
+
+static const char *dispatch_and_get(QJSCdpSession *s, MemHarness *h, int id, const char *json)
+{
+    (void)QJS_CdpDispatch(s, json, strlen(json));
+    return harness_find_response(h, id);
+}
+
+static JSValue eval_ok(JSContext *ctx, const char *code, const char *file)
+{
+    JSValue v = JS_Eval(ctx, code, strlen(code), file, JS_EVAL_TYPE_GLOBAL);
+    if (JS_IsException(v)) {
+        JSValue exc = JS_GetException(ctx);
+        const char *cs = JS_ToCString(ctx, exc);
+        fprintf(stderr, "JS eval error in %s: %s\n", file, cs ? cs : "<exc>");
+        if (cs)
+            JS_FreeCString(ctx, cs);
+        JS_FreeValue(ctx, exc);
+        g_failures++;
+    }
+    return v;
+}
+
+/* ============================================================================
+ * Test 1: Valid RFC 8259 UTF-8 JSON & UTF-16 Lone Surrogate Round-Trip
+ * ============================================================================ */
+
+static void test_json_utf8_surrogate_roundtrip(void)
+{
+    JSRuntime *rt = JS_NewRuntime();
+    JSContext *ctx = JS_NewContext(rt);
+    MemHarness h;
+    QJSCdpSession *s;
+    const char *resp;
+    char raw_val[256];
+    char call_cmd[512];
+
+    harness_init(&h);
+    s = QJS_CdpCreate(ctx, harness_send_cb, harness_pump_cb, &h);
+    CHECK(QJS_CdpOnClientConnected(s) == 0, "T1 connect");
+
+    /* Create test strings covering: Chinese BMP, U+1F600 emoji, lone high, lone low, mixed. */
+    {
+        const char *setup =
+            "globalThis.s_cn = '\\u4e2d\\u6587';\n"
+            "globalThis.s_emoji = '\\uD83D\\uDE00';\n"
+            "globalThis.s_hi = '\\uD800';\n"
+            "globalThis.s_lo = '\\uDC00';\n"
+            "globalThis.s_mix = '\\uD800\\u4e2d\\uD83D\\uDE00\\uDC00';\n"
+            "globalThis.checkEq = function(name, v) { return globalThis[name] === v && globalThis[name].length === v.length; };\n";
+        JSValue r = eval_ok(ctx, setup, "t1.js");
+        JS_FreeValue(ctx, r);
+    }
+
+    /* 1a. Chinese BMP -> valid UTF-8 E4 B8 AD E6 96 87 */
+    resp = dispatch_and_get(
+        s, &h, 1,
+        "{\"id\":1,\"method\":\"Runtime.evaluate\",\"params\":{\"expression\":\"s_cn\"}}");
+    CHECK(resp != NULL && strstr(resp, "\xe4\xb8\xad\xe6\x96\x87") != NULL,
+          "T1 Chinese emitted as valid UTF-8");
+    CHECK(extract_json_field_str(resp, "value", raw_val, sizeof(raw_val)), "T1 extract s_cn");
+    snprintf(call_cmd, sizeof(call_cmd),
+             "{\"id\":2,\"method\":\"Runtime.callFunctionOn\",\"params\":"
+             "{\"functionDeclaration\":\"function(a){return checkEq('s_cn',a);}\","
+             "\"arguments\":[{\"value\":\"%s\"}]}}",
+             raw_val);
+    resp = dispatch_and_get(s, &h, 2, call_cmd);
+    CHECK(resp != NULL && strstr(resp, "\"value\":true") != NULL, "T1 s_cn roundtrip exact");
+
+    /* 1b. Supplementary plane U+1F600 -> valid 4-byte UTF-8 F0 9F 98 80 */
+    resp = dispatch_and_get(
+        s, &h, 3,
+        "{\"id\":3,\"method\":\"Runtime.evaluate\",\"params\":{\"expression\":\"s_emoji\"}}");
+    CHECK(resp != NULL && strstr(resp, "\xf0\x9f\x98\x80") != NULL,
+          "T1 U+1F600 emitted as 4-byte UTF-8");
+    CHECK(extract_json_field_str(resp, "value", raw_val, sizeof(raw_val)), "T1 extract s_emoji");
+    snprintf(
+        call_cmd, sizeof(call_cmd),
+        "{\"id\":4,\"method\":\"Runtime.callFunctionOn\",\"params\":"
+        "{\"functionDeclaration\":\"function(a){return checkEq('s_emoji',a) && a.codePointAt(0)===0x1F600;}\","
+        "\"arguments\":[{\"value\":\"%s\"}]}}",
+        raw_val);
+    resp = dispatch_and_get(s, &h, 4, call_cmd);
+    CHECK(resp != NULL && strstr(resp, "\"value\":true") != NULL, "T1 s_emoji roundtrip exact");
+
+    /* 1c. Lone high surrogate \uD800 -> MUST be ASCII \ud800 (strictly legal UTF-8!) */
+    resp = dispatch_and_get(
+        s, &h, 5,
+        "{\"id\":5,\"method\":\"Runtime.evaluate\",\"params\":{\"expression\":\"s_hi\"}}");
+    CHECK(resp != NULL && strstr(resp, "\\ud800") != NULL,
+          "T1 lone high surrogate escaped as \\ud800");
+    CHECK(extract_json_field_str(resp, "value", raw_val, sizeof(raw_val)), "T1 extract s_hi");
+    snprintf(
+        call_cmd, sizeof(call_cmd),
+        "{\"id\":6,\"method\":\"Runtime.callFunctionOn\",\"params\":"
+        "{\"functionDeclaration\":\"function(a){return checkEq('s_hi',a) && a.charCodeAt(0)===0xD800;}\","
+        "\"arguments\":[{\"value\":\"%s\"}]}}",
+        raw_val);
+    resp = dispatch_and_get(s, &h, 6, call_cmd);
+    CHECK(resp != NULL && strstr(resp, "\"value\":true") != NULL, "T1 lone high roundtrip exact");
+
+    /* 1d. Lone low surrogate \uDC00 -> MUST be ASCII \udc00 */
+    resp = dispatch_and_get(
+        s, &h, 7,
+        "{\"id\":7,\"method\":\"Runtime.evaluate\",\"params\":{\"expression\":\"s_lo\"}}");
+    CHECK(resp != NULL && strstr(resp, "\\udc00") != NULL,
+          "T1 lone low surrogate escaped as \\udc00");
+    CHECK(extract_json_field_str(resp, "value", raw_val, sizeof(raw_val)), "T1 extract s_lo");
+    snprintf(
+        call_cmd, sizeof(call_cmd),
+        "{\"id\":8,\"method\":\"Runtime.callFunctionOn\",\"params\":"
+        "{\"functionDeclaration\":\"function(a){return checkEq('s_lo',a) && a.charCodeAt(0)===0xDC00;}\","
+        "\"arguments\":[{\"value\":\"%s\"}]}}",
+        raw_val);
+    resp = dispatch_and_get(s, &h, 8, call_cmd);
+    CHECK(resp != NULL && strstr(resp, "\"value\":true") != NULL, "T1 lone low roundtrip exact");
+
+    /* 1e. Mixed: lone high + Chinese + emoji pair + lone low -> lossless roundtrip */
+    resp = dispatch_and_get(
+        s, &h, 9,
+        "{\"id\":9,\"method\":\"Runtime.evaluate\",\"params\":{\"expression\":\"s_mix\"}}");
+    CHECK(resp != NULL && strstr(resp, "\\ud800\xe4\xb8\xad\xf0\x9f\x98\x80\\udc00") != NULL,
+          "T1 mixed string valid UTF-8 + escaped lone surrogates");
+    CHECK(extract_json_field_str(resp, "value", raw_val, sizeof(raw_val)), "T1 extract s_mix");
+    snprintf(call_cmd, sizeof(call_cmd),
+             "{\"id\":10,\"method\":\"Runtime.callFunctionOn\",\"params\":"
+             "{\"functionDeclaration\":\"function(a){return checkEq('s_mix',a) && a.length===5;}\","
+             "\"arguments\":[{\"value\":\"%s\"}]}}",
+             raw_val);
+    resp = dispatch_and_get(s, &h, 10, call_cmd);
+    CHECK(resp != NULL && strstr(resp, "\"value\":true") != NULL, "T1 mixed roundtrip exact");
+
+    CHECK(h.all_valid_utf8 == 1, "T1 every emitted CDP message is 100% legal UTF-8");
+
+    QJS_CdpDestroy(s);
+    harness_free(&h);
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
+}
+
+/* ============================================================================
+ * Test 2: Stateful CDP Commands & Handle Group Lifecycle
+ * ============================================================================ */
+
+static void test_stateful_cdp_commands(void)
+{
+    JSRuntime *rt = JS_NewRuntime();
+    JSContext *ctx = JS_NewContext(rt);
+    MemHarness h;
+    QJSCdpSession *s;
+    const char *resp;
+    char oid[64];
+    int i;
+
+    harness_init(&h);
+    s = QJS_CdpCreate(ctx, harness_send_cb, harness_pump_cb, &h);
+    CHECK(QJS_CdpOnClientConnected(s) == 0, "T2 connect");
+    CHECK(QJS_CdpInstallConsoleHooks(s, QJS_CDP_CONSOLE_DEFAULT) == 0, "T2 console hooks");
+
+    /* 2a. Unknown method returns -32601; stateless probe returns {} */
+    resp = dispatch_and_get(s, &h, 1, "{\"id\":1,\"method\":\"UnknownDomain.doStuff\"}");
+    CHECK(resp != NULL && strstr(resp, "\"code\":-32601") != NULL, "T2 unknown method -32601");
+    resp = dispatch_and_get(
+        s, &h, 2,
+        "{\"id\":2,\"method\":\"Runtime.setCustomObjectFormatterEnabled\",\"params\":{\"enabled\":true}}");
+    CHECK(resp != NULL && strstr(resp, "\"result\":{}") != NULL, "T2 stateless probe {}");
+
+    /* 2b. Debugger.setSkipAllPauses true/false changes subsequent pause behavior */
+    (void)dispatch_and_get(s, &h, 3, "{\"id\":3,\"method\":\"Debugger.enable\"}");
+    h.pause_hits = 0;
+    {
+        JSValue r = eval_ok(ctx, "function hitDbg() { debugger; return 7; } hitDbg();", "skip.js");
+        JS_FreeValue(ctx, r);
+    }
+    CHECK(h.pause_hits == 1, "T2 baseline debugger; paused once");
+
+    resp = dispatch_and_get(
+        s, &h, 4, "{\"id\":4,\"method\":\"Debugger.setSkipAllPauses\",\"params\":{\"skip\":true}}");
+    CHECK(resp != NULL && strstr(resp, "\"result\":{}") != NULL, "T2 setSkipAllPauses(true)");
+    h.pause_hits = 0;
+    {
+        JSValue r = eval_ok(ctx, "hitDbg();", "skip2.js");
+        JS_FreeValue(ctx, r);
+    }
+    CHECK(h.pause_hits == 0, "T2 setSkipAllPauses(true) suppressed pause");
+
+    resp = dispatch_and_get(
+        s, &h, 5,
+        "{\"id\":5,\"method\":\"Debugger.setSkipAllPauses\",\"params\":{\"skip\":false}}");
+    CHECK(resp != NULL && strstr(resp, "\"result\":{}") != NULL, "T2 setSkipAllPauses(false)");
+    h.pause_hits = 0;
+    {
+        JSValue r = eval_ok(ctx, "hitDbg();", "skip3.js");
+        JS_FreeValue(ctx, r);
+    }
+    CHECK(h.pause_hits == 1, "T2 setSkipAllPauses(false) resumed pausing");
+
+    /* 2c. Debugger.setBreakpointsActive(false) suppresses breakpoints but keeps debugger; */
+    {
+        JSValue r =
+            eval_ok(ctx, "function bpFn(x) {\n  let y = x + 1;\n  debugger;\n  return y;\n}\n",
+                    "bp_active.js");
+        JS_FreeValue(ctx, r);
+    }
+    resp = dispatch_and_get(
+        s, &h, 6,
+        "{\"id\":6,\"method\":\"Debugger.setBreakpointByUrl\",\"params\":{\"url\":\"bp_active.js\",\"lineNumber\":1}}");
+    CHECK(resp != NULL && strstr(resp, "\"breakpointId\":\"bp:") != NULL, "T2 setBreakpointByUrl");
+    h.pause_hits = 0;
+    {
+        JSValue r = eval_ok(ctx, "bpFn(10);", "bp_run1.js");
+        JS_FreeValue(ctx, r);
+    }
+    CHECK(h.pause_hits == 2, "T2 bp + debugger; paused twice");
+
+    (void)dispatch_and_get(
+        s, &h, 7,
+        "{\"id\":7,\"method\":\"Debugger.setBreakpointsActive\",\"params\":{\"active\":false}}");
+    h.pause_hits = 0;
+    {
+        JSValue r = eval_ok(ctx, "bpFn(10);", "bp_run2.js");
+        JS_FreeValue(ctx, r);
+    }
+    CHECK(h.pause_hits == 1, "T2 setBreakpointsActive(false) skipped bp but kept debugger;");
+    (void)dispatch_and_get(
+        s, &h, 8,
+        "{\"id\":8,\"method\":\"Debugger.setBreakpointsActive\",\"params\":{\"active\":true}}");
+
+    /* 2d. Runtime.discardConsoleEntries clears 256-ring + exceptions + "console" objectGroup */
+    {
+        /* Emit 300 logs (> 256 cap) + 1 object log + 1 unhandled rejection BEFORE Runtime.enable */
+        JSValue r = eval_ok(ctx,
+                            "for (let i = 0; i < 270; i++) console.log('m' + i);\n"
+                            "console.log({ tag: 'consoleObj' });\n"
+                            "Promise.reject(new Error('unhandled_exc'));\n",
+                            "console_buf.js");
+        JS_FreeValue(ctx, r);
+        while (JS_IsJobPending(rt)) {
+            JSContext *jctx = NULL;
+            JS_ExecutePendingJob(rt, &jctx);
+        }
+    }
+    harness_clear_msgs(&h);
+    (void)dispatch_and_get(s, &h, 10, "{\"id\":10,\"method\":\"Runtime.enable\"}");
+    {
+        int log_cnt = harness_count_events(&h, "Runtime.consoleAPICalled");
+        int exc_cnt = harness_count_events(&h, "Runtime.exceptionThrown");
+        const char *last_log = harness_find_event(&h, "Runtime.consoleAPICalled");
+        CHECK(log_cnt == 255 && exc_cnt == 1, "T2 256-entry ring replayed 255 logs + 1 exception");
+        CHECK(last_log != NULL && extract_json_field_str(last_log, "objectId", oid, sizeof(oid)),
+              "T2 extracted console group objectId");
+    }
+    /* Verify console objectId is live before discard. */
+    {
+        char cmd[256];
+        snprintf(
+            cmd, sizeof(cmd),
+            "{\"id\":11,\"method\":\"Runtime.getProperties\",\"params\":{\"objectId\":\"%s\"}}",
+            oid);
+        resp = dispatch_and_get(s, &h, 11, cmd);
+        CHECK(resp != NULL && strstr(resp, "consoleObj") != NULL,
+              "T2 console objectId valid before discard");
+    }
+    /* Call Runtime.discardConsoleEntries */
+    resp = dispatch_and_get(s, &h, 12, "{\"id\":12,\"method\":\"Runtime.discardConsoleEntries\"}");
+    CHECK(resp != NULL && strstr(resp, "\"result\":{}") != NULL, "T2 discardConsoleEntries ok");
+    /* Console objectId MUST now be released! */
+    {
+        char cmd[256];
+        snprintf(
+            cmd, sizeof(cmd),
+            "{\"id\":13,\"method\":\"Runtime.getProperties\",\"params\":{\"objectId\":\"%s\"}}",
+            oid);
+        resp = dispatch_and_get(s, &h, 13, cmd);
+        CHECK(resp != NULL && strstr(resp, "\"error\"") != NULL,
+              "T2 console objectId invalidated by discardConsoleEntries");
+    }
+    /* Disable + re-enable Runtime -> 0 replayed logs & 0 exceptions! */
+    (void)dispatch_and_get(s, &h, 14, "{\"id\":14,\"method\":\"Runtime.disable\"}");
+    harness_clear_msgs(&h);
+    (void)dispatch_and_get(s, &h, 15, "{\"id\":15,\"method\":\"Runtime.enable\"}");
+    CHECK(harness_count_events(&h, "Runtime.consoleAPICalled") == 0 &&
+              harness_count_events(&h, "Runtime.exceptionThrown") == 0,
+          "T2 ring buffer empty after discardConsoleEntries");
+
+    /* 2e. Runtime.releaseObject & Runtime.releaseObjectGroup long-session bounded handles */
+    for (i = 0; i < 200; i++) {
+        char cmd[256];
+        resp = dispatch_and_get(
+            s, &h, 100 + i * 2,
+            "{\"id\":100,\"method\":\"Runtime.evaluate\",\"params\":{\"expression\":\"({a:1})\",\"objectGroup\":\"grpA\"}}");
+        /* Check single release on first iteration */
+        if (i == 0) {
+            CHECK(resp != NULL && extract_json_field_str(resp, "objectId", oid, sizeof(oid)),
+                  "T2 single objectId");
+            snprintf(
+                cmd, sizeof(cmd),
+                "{\"id\":5000,\"method\":\"Runtime.releaseObject\",\"params\":{\"objectId\":\"%s\"}}",
+                oid);
+            (void)dispatch_and_get(s, &h, 5000, cmd);
+            snprintf(
+                cmd, sizeof(cmd),
+                "{\"id\":5001,\"method\":\"Runtime.getProperties\",\"params\":{\"objectId\":\"%s\"}}",
+                oid);
+            resp = dispatch_and_get(s, &h, 5001, cmd);
+            CHECK(resp != NULL && strstr(resp, "\"error\"") != NULL,
+                  "T2 releaseObject invalidated handle");
+        }
+        (void)QJS_CdpDispatch(
+            s,
+            "{\"id\":5002,\"method\":\"Runtime.releaseObjectGroup\",\"params\":{\"objectGroup\":\"grpA\"}}",
+            strlen(
+                "{\"id\":5002,\"method\":\"Runtime.releaseObjectGroup\",\"params\":{\"objectGroup\":\"grpA\"}}"));
+        harness_clear_msgs(&h);
+    }
+
+    /* 2f. Runtime.runIfWaitingForDebugger (without initial breakpoints -> pauses line 1) */
+    QJS_CdpSetBreakOnStart(s, 1);
+    CHECK(QJS_CdpIsWaitingForDebugger(s) == 1, "T2 waiting_for_debugger set");
+    resp = dispatch_and_get(s, &h, 6000,
+                            "{\"id\":6000,\"method\":\"Runtime.runIfWaitingForDebugger\"}");
+    CHECK(resp != NULL && strstr(resp, "\"result\":{}") != NULL, "T2 runIfWaitingForDebugger ok");
+    CHECK(QJS_CdpIsWaitingForDebugger(s) == 0, "T2 waiting_for_debugger cleared");
+    h.pause_hits = 0;
+    {
+        JSValue r = eval_ok(ctx, "var firstLine = 123;\nfirstLine + 1;\n", "entry.js");
+        JS_FreeValue(ctx, r);
+    }
+    CHECK(h.pause_hits == 1,
+          "T2 break-on-start paused at first statement after runIfWaitingForDebugger");
+
+    CHECK(h.all_valid_utf8 == 1, "T2 all emitted JSON valid UTF-8");
+
+    QJS_CdpDestroy(s);
+    harness_free(&h);
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
+}
+
+/* ============================================================================
+ * Test 3: RemoteObject & Runtime.getProperties (Proxy/Promise/Map/Set/byValue)
+ * ============================================================================ */
+
+static void test_remote_objects_and_get_properties(void)
+{
+    JSRuntime *rt = JS_NewRuntime();
+    JSContext *ctx = JS_NewContext(rt);
+    MemHarness h;
+    QJSCdpSession *s;
+    const char *resp;
+    char oid[64];
+    char cmd[256];
+
+    harness_init(&h);
+    s = QJS_CdpCreate(ctx, harness_send_cb, harness_pump_cb, &h);
+    CHECK(QJS_CdpOnClientConnected(s) == 0, "T3 connect");
+
+    {
+        const char *setup =
+            "globalThis.trapHits = 0;\n"
+            "globalThis.sideEffects = 0;\n"
+            "const handler = {\n"
+            "  get() { trapHits++; return 1; },\n"
+            "  has() { trapHits++; return true; },\n"
+            "  ownKeys() { trapHits++; return ['k']; },\n"
+            "  getOwnPropertyDescriptor() { trapHits++; return undefined; },\n"
+            "  getPrototypeOf() { trapHits++; return null; }\n"
+            "};\n"
+            "globalThis.myProxy = new Proxy({ secret: 99 }, handler);\n"
+            "globalThis.rev = Proxy.revocable({ a: 1 }, handler);\n"
+            "rev.revoke();\n"
+            "globalThis.revokedProxy = rev.proxy;\n"
+            "globalThis.pPending = new Promise(() => {});\n"
+            "globalThis.pFulfilled = Promise.resolve(42);\n"
+            "globalThis.pRejected = Promise.reject('err_reason');\n"
+            "pRejected.catch(() => {});\n"
+            "globalThis.myMap = new Map([['k1', 10], ['del', 0], ['k2', 20]]);\n"
+            "myMap.delete('del');\n"
+            "globalThis.mySet = new Set(['s1', 'del', 's2']);\n"
+            "mySet.delete('del');\n"
+            "/* Poison Map/Set iterators and size getter to prove zero JS side effects */\n"
+            "Map.prototype[Symbol.iterator] = function() { sideEffects++; throw new Error('map iter'); };\n"
+            "Object.defineProperty(Map.prototype, 'size', { get() { sideEffects++; throw new Error('map size'); } });\n"
+            "Set.prototype[Symbol.iterator] = function() { sideEffects++; throw new Error('set iter'); };\n"
+            "globalThis.withGetter = { ok: 7, get boom() { sideEffects++; throw new Error('boom'); } };\n"
+            "globalThis.circ = { a: 1 }; circ.self = circ;\n";
+        JSValue r = eval_ok(ctx, setup, "t3.js");
+        JS_FreeValue(ctx, r);
+        while (JS_IsJobPending(rt)) {
+            JSContext *jctx = NULL;
+            JS_ExecutePendingJob(rt, &jctx);
+        }
+    }
+
+    /* 3a. Special numbers, BigInt, Symbol */
+    resp = dispatch_and_get(
+        s, &h, 1, "{\"id\":1,\"method\":\"Runtime.evaluate\",\"params\":{\"expression\":\"NaN\"}}");
+    CHECK(resp != NULL && strstr(resp, "\"unserializableValue\":\"NaN\"") != NULL, "T3 NaN");
+    resp = dispatch_and_get(
+        s, &h, 2, "{\"id\":2,\"method\":\"Runtime.evaluate\",\"params\":{\"expression\":\"-0\"}}");
+    CHECK(resp != NULL && strstr(resp, "\"unserializableValue\":\"-0\"") != NULL, "T3 -0");
+    resp = dispatch_and_get(
+        s, &h, 3,
+        "{\"id\":3,\"method\":\"Runtime.evaluate\",\"params\":{\"expression\":\"9007199254740993n\"}}");
+    CHECK(resp != NULL && strstr(resp, "\"unserializableValue\":\"9007199254740993n\"") != NULL,
+          "T3 BigInt");
+
+    /* 3b. Proxy inspection -> ZERO trap invocations! */
+    resp = dispatch_and_get(
+        s, &h, 10,
+        "{\"id\":10,\"method\":\"Runtime.evaluate\",\"params\":{\"expression\":\"myProxy\",\"generatePreview\":true}}");
+    CHECK(resp != NULL && strstr(resp, "\"subtype\":\"proxy\"") != NULL, "T3 Proxy subtype");
+    CHECK(extract_json_field_str(resp, "objectId", oid, sizeof(oid)), "T3 Proxy objectId");
+    snprintf(cmd, sizeof(cmd),
+             "{\"id\":11,\"method\":\"Runtime.getProperties\",\"params\":{\"objectId\":\"%s\"}}",
+             oid);
+    resp = dispatch_and_get(s, &h, 11, cmd);
+    CHECK(resp != NULL && strstr(resp, "[[Handler]]") != NULL &&
+              strstr(resp, "[[Target]]") != NULL && strstr(resp, "[[IsRevoked]]") != NULL,
+          "T3 Proxy internalProperties");
+
+    /* Revoked Proxy -> [[IsRevoked]]: true, zero trap invocations, zero thrown exception */
+    resp = dispatch_and_get(
+        s, &h, 12,
+        "{\"id\":12,\"method\":\"Runtime.evaluate\",\"params\":{\"expression\":\"revokedProxy\"}}");
+    CHECK(resp != NULL && extract_json_field_str(resp, "objectId", oid, sizeof(oid)),
+          "T3 revokedProxy oid");
+    snprintf(cmd, sizeof(cmd),
+             "{\"id\":13,\"method\":\"Runtime.getProperties\",\"params\":{\"objectId\":\"%s\"}}",
+             oid);
+    resp = dispatch_and_get(s, &h, 13, cmd);
+    CHECK(resp != NULL &&
+              strstr(resp, "\"[[IsRevoked]]\",\"value\":{\"type\":\"boolean\",\"value\":true}") !=
+                  NULL,
+          "T3 revokedProxy [[IsRevoked]] true");
+
+    /* 3c. Promise inspection (pending guard + fulfilled + rejected) */
+    resp = dispatch_and_get(
+        s, &h, 20,
+        "{\"id\":20,\"method\":\"Runtime.evaluate\",\"params\":{\"expression\":\"pPending\",\"generatePreview\":true}}");
+    CHECK(resp != NULL && strstr(resp, "\"subtype\":\"promise\"") != NULL &&
+              strstr(resp, "\"pending\"") != NULL,
+          "T3 pending Promise preview");
+    CHECK(extract_json_field_str(resp, "objectId", oid, sizeof(oid)), "T3 pPending oid");
+    snprintf(cmd, sizeof(cmd),
+             "{\"id\":21,\"method\":\"Runtime.getProperties\",\"params\":{\"objectId\":\"%s\"}}",
+             oid);
+    resp = dispatch_and_get(s, &h, 21, cmd);
+    CHECK(resp != NULL && strstr(resp, "\"[[PromiseState]]\"") != NULL &&
+              strstr(resp, "\"pending\"") != NULL && strstr(resp, "\"[[PromiseResult]]\"") != NULL,
+          "T3 pending Promise getProperties safe");
+
+    resp = dispatch_and_get(
+        s, &h, 22,
+        "{\"id\":22,\"method\":\"Runtime.evaluate\",\"params\":{\"expression\":\"pFulfilled\"}}");
+    CHECK(resp != NULL && extract_json_field_str(resp, "objectId", oid, sizeof(oid)),
+          "T3 pFulfilled oid");
+    snprintf(cmd, sizeof(cmd),
+             "{\"id\":23,\"method\":\"Runtime.getProperties\",\"params\":{\"objectId\":\"%s\"}}",
+             oid);
+    resp = dispatch_and_get(s, &h, 23, cmd);
+    CHECK(resp != NULL && strstr(resp, "\"fulfilled\"") != NULL &&
+              strstr(resp, "\"value\":42") != NULL,
+          "T3 fulfilled Promise state + result 42");
+
+    resp = dispatch_and_get(
+        s, &h, 24,
+        "{\"id\":24,\"method\":\"Runtime.evaluate\",\"params\":{\"expression\":\"pRejected\"}}");
+    CHECK(resp != NULL && extract_json_field_str(resp, "objectId", oid, sizeof(oid)),
+          "T3 pRejected oid");
+    snprintf(cmd, sizeof(cmd),
+             "{\"id\":25,\"method\":\"Runtime.getProperties\",\"params\":{\"objectId\":\"%s\"}}",
+             oid);
+    resp = dispatch_and_get(s, &h, 25, cmd);
+    CHECK(resp != NULL && strstr(resp, "\"rejected\"") != NULL &&
+              strstr(resp, "err_reason") != NULL,
+          "T3 rejected Promise state + result");
+
+    /* 3d. Map & Set read-only [[Entries]] (zero side effects even with poisoned prototypes!) */
+    resp = dispatch_and_get(
+        s, &h, 30,
+        "{\"id\":30,\"method\":\"Runtime.evaluate\",\"params\":{\"expression\":\"myMap\",\"generatePreview\":true}}");
+    CHECK(resp != NULL && strstr(resp, "\"Map(2)\"") != NULL && strstr(resp, "\"k1\"") != NULL &&
+              strstr(resp, "\"k2\"") != NULL && strstr(resp, "\"del\"") == NULL,
+          "T3 Map(2) preview skipped deleted record");
+    CHECK(extract_json_field_str(resp, "objectId", oid, sizeof(oid)), "T3 myMap oid");
+    snprintf(
+        cmd, sizeof(cmd),
+        "{\"id\":31,\"method\":\"Runtime.getProperties\",\"params\":{\"objectId\":\"%s\",\"ownProperties\":true}}",
+        oid);
+    resp = dispatch_and_get(s, &h, 31, cmd);
+    CHECK(resp != NULL && strstr(resp, "\"[[Entries]]\"") != NULL &&
+              strstr(resp, "\"Array(2)\"") != NULL,
+          "T3 Map [[Entries]] present");
+
+    resp = dispatch_and_get(
+        s, &h, 32,
+        "{\"id\":32,\"method\":\"Runtime.evaluate\",\"params\":{\"expression\":\"mySet\",\"generatePreview\":true}}");
+    CHECK(resp != NULL && strstr(resp, "\"Set(2)\"") != NULL && strstr(resp, "\"s1\"") != NULL &&
+              strstr(resp, "\"s2\"") != NULL && strstr(resp, "\"del\"") == NULL,
+          "T3 Set(2) preview skipped deleted record");
+    CHECK(extract_json_field_str(resp, "objectId", oid, sizeof(oid)), "T3 mySet oid");
+    snprintf(
+        cmd, sizeof(cmd),
+        "{\"id\":33,\"method\":\"Runtime.getProperties\",\"params\":{\"objectId\":\"%s\",\"ownProperties\":true}}",
+        oid);
+    resp = dispatch_and_get(s, &h, 33, cmd);
+    CHECK(resp != NULL && strstr(resp, "\"[[Entries]]\"") != NULL &&
+              strstr(resp, "\"Array(2)\"") != NULL,
+          "T3 Set [[Entries]] present");
+
+    /* 3e. Throwing getter never invoked during getProperties */
+    resp = dispatch_and_get(
+        s, &h, 34,
+        "{\"id\":34,\"method\":\"Runtime.evaluate\",\"params\":{\"expression\":\"withGetter\"}}");
+    CHECK(resp != NULL && extract_json_field_str(resp, "objectId", oid, sizeof(oid)),
+          "T3 withGetter oid");
+    snprintf(
+        cmd, sizeof(cmd),
+        "{\"id\":35,\"method\":\"Runtime.getProperties\",\"params\":{\"objectId\":\"%s\",\"ownProperties\":true}}",
+        oid);
+    resp = dispatch_and_get(s, &h, 35, cmd);
+    CHECK(resp != NULL && strstr(resp, "\"name\":\"boom\",\"get\"") != NULL &&
+              strstr(resp, "\"name\":\"ok\",\"value\":{\"type\":\"number\",\"value\":7") != NULL,
+          "T3 getter returned as accessor without invoking");
+
+    /* Verify ZERO trap hits and ZERO side effects across all inspections! */
+    resp = dispatch_and_get(
+        s, &h, 36,
+        "{\"id\":36,\"method\":\"Runtime.evaluate\",\"params\":{\"expression\":\"trapHits === 0 && sideEffects === 0\"}}");
+    CHECK(resp != NULL && strstr(resp, "\"value\":true") != NULL,
+          "T3 ZERO Proxy traps and ZERO Map/Set/getter side effects");
+
+    /* 3f. returnByValue: true (valid object + circular error) */
+    resp = dispatch_and_get(
+        s, &h, 40,
+        "{\"id\":40,\"method\":\"Runtime.evaluate\",\"params\":{\"expression\":\"({x:1,arr:[2,3]})\",\"returnByValue\":true}}");
+    CHECK(resp != NULL && strstr(resp, "\"value\":{\"x\":1,\"arr\":[2,3]}") != NULL,
+          "T3 returnByValue nested object/array");
+    resp = dispatch_and_get(
+        s, &h, 41,
+        "{\"id\":41,\"method\":\"Runtime.evaluate\",\"params\":{\"expression\":\"circ\",\"returnByValue\":true}}");
+    CHECK(resp != NULL && strstr(resp, "\"error\"") != NULL,
+          "T3 returnByValue rejects circular object cleanly");
+
+    /* 3g. Runtime.callFunctionOn with exceptionDetails */
+    resp = dispatch_and_get(
+        s, &h, 42,
+        "{\"id\":42,\"method\":\"Runtime.callFunctionOn\",\"params\":{\"functionDeclaration\":\"function(){ throw new TypeError('cf_fail'); }\"}}");
+    CHECK(resp != NULL && strstr(resp, "\"exceptionDetails\"") != NULL &&
+              strstr(resp, "cf_fail") != NULL,
+          "T3 callFunctionOn exceptionDetails");
+
+    QJS_CdpDestroy(s);
+    harness_free(&h);
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
+}
+
+/* ============================================================================
+ * Test 4: Chained Promise Async Call Stack (Preserving Host JS_SetPromiseHook)
+ * ============================================================================ */
+
+static void test_host_promise_hook(JSContext *ctx, JSPromiseHookType type, JSValueConst promise,
+                                   JSValueConst parent, void *opaque)
+{
+    int *counter = (int *)opaque;
+    (void)ctx;
+    (void)type;
+    (void)promise;
+    (void)parent;
+    (*counter)++;
+}
+
+static void test_chained_promise_async_stack(void)
+{
+    JSRuntime *rt = JS_NewRuntime();
+    JSContext *ctx = JS_NewContext(rt);
+    MemHarness h;
+    QJSCdpSession *s;
+    int host_hook_calls = 0;
+    int host_hook_after_detach = 0;
+    const char *paused_ev;
+
+    /* Install host's own promise hook BEFORE debugger attaches! */
+    JS_SetPromiseHook(rt, test_host_promise_hook, &host_hook_calls);
+
+    harness_init(&h);
+    s = QJS_CdpCreate(ctx, harness_send_cb, harness_pump_cb, &h);
+    CHECK(QJS_CdpOnClientConnected(s) == 0, "T4 connect");
+    (void)dispatch_and_get(s, &h, 1, "{\"id\":1,\"method\":\"Debugger.enable\"}");
+    (void)dispatch_and_get(
+        s, &h, 2,
+        "{\"id\":2,\"method\":\"Debugger.setAsyncCallStackDepth\",\"params\":{\"maxDepth\":8}}");
+
+    {
+        const char *code = "function createChain() {\n"
+                           "  return Promise.resolve(10).then(function stepOne(v) {\n"
+                           "    return v + 5;\n"
+                           "  }).then(function stepTwo(v) {\n"
+                           "    debugger;\n"
+                           "    return v * 2;\n"
+                           "  });\n"
+                           "}\n"
+                           "createChain();\n";
+        JSValue r = eval_ok(ctx, code, "async_chain.js");
+        JS_FreeValue(ctx, r);
+        while (JS_IsJobPending(rt)) {
+            JSContext *jctx = NULL;
+            JS_ExecutePendingJob(rt, &jctx);
+        }
+    }
+
+    CHECK(host_hook_calls > 0, "T4 host JS_SetPromiseHook still invoked while async stack enabled");
+    paused_ev = harness_find_event(&h, "Debugger.paused");
+    CHECK(paused_ev != NULL && strstr(paused_ev, "\"stepTwo\"") != NULL,
+          "T4 paused inside stepTwo");
+    CHECK(paused_ev != NULL && strstr(paused_ev, "\"asyncStackTrace\"") != NULL &&
+              strstr(paused_ev, "\"createChain\"") != NULL,
+          "T4 asyncStackTrace captured creator frame createChain");
+
+    /* Replace host promise hook WHILE chained, then detach -> new host hook MUST survive! */
+    JS_SetPromiseHook(rt, test_host_promise_hook, &host_hook_after_detach);
+    QJS_CdpOnClientDisconnected(s);
+    CHECK(QJS_DebugIsAttached(rt) == 0, "T4 detached cleanly");
+
+    {
+        JSValue r = eval_ok(ctx, "Promise.resolve(1).then(x => x + 1);", "after_detach.js");
+        JS_FreeValue(ctx, r);
+        while (JS_IsJobPending(rt)) {
+            JSContext *jctx = NULL;
+            JS_ExecutePendingJob(rt, &jctx);
+        }
+    }
+    CHECK(host_hook_after_detach > 0,
+          "T4 host JS_SetPromiseHook updated during session survived detach");
+
+    QJS_CdpDestroy(s);
+    harness_free(&h);
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
+}
+
+/* ============================================================================
+ * Test 5: Console Hooks (Idempotency / Host Pass-Through / Post-Destroy Safety)
+ *         & Paused Frame Watch + setVariableValue
+ * ============================================================================ */
+
+static void t5_pause_hook(QJSCdpSession *s, MemHarness *h)
+{
+    const char *paused_ev = harness_find_event(h, "Debugger.paused");
+    char cf_id[64];
+    char cmd[256];
+    const char *resp;
+
+    CHECK(paused_ev != NULL &&
+              extract_json_field_str(paused_ev, "callFrameId", cf_id, sizeof(cf_id)),
+          "T5 extracted callFrameId");
+
+    /* Evaluate expression on paused frame (with Watch throwing B while paused on A!). */
+    snprintf(
+        cmd, sizeof(cmd),
+        "{\"id\":501,\"method\":\"Debugger.evaluateOnCallFrame\","
+        "\"params\":{\"callFrameId\":\"%s\",\"expression\":\"localX = 42; throw new Error('watchB');\"}}",
+        cf_id);
+    resp = dispatch_and_get(s, h, 501, cmd);
+    CHECK(resp != NULL && strstr(resp, "watchB") != NULL &&
+              strstr(resp, "\"exceptionDetails\"") != NULL,
+          "T5 Watch returned exceptionDetails B");
+
+    /* setVariableValue updates let binding & rejects const binding. */
+    snprintf(
+        cmd, sizeof(cmd),
+        "{\"id\":502,\"method\":\"Debugger.setVariableValue\","
+        "\"params\":{\"callFrameId\":\"%s\",\"scopeNumber\":0,\"variableName\":\"localX\",\"newValue\":{\"value\":77}}}",
+        cf_id);
+    resp = dispatch_and_get(s, h, 502, cmd);
+    CHECK(resp != NULL && strstr(resp, "\"result\":{}") != NULL, "T5 setVariableValue ok");
+
+    snprintf(
+        cmd, sizeof(cmd),
+        "{\"id\":503,\"method\":\"Debugger.setVariableValue\","
+        "\"params\":{\"callFrameId\":\"%s\",\"scopeNumber\":0,\"variableName\":\"constC\",\"newValue\":{\"value\":99}}}",
+        cf_id);
+    resp = dispatch_and_get(s, h, 503, cmd);
+    CHECK(resp != NULL && strstr(resp, "\"error\"") != NULL, "T5 setVariableValue rejects const");
+
+    (void)dispatch_and_get(s, h, 504, "{\"id\":504,\"method\":\"Debugger.resume\"}");
+}
+
+static void test_console_hooks_and_watch_isolation(void)
+{
+    JSRuntime *rt = JS_NewRuntime();
+    JSContext *ctx = JS_NewContext(rt);
+    MemHarness h;
+    QJSCdpSession *s;
+    const char *ev;
+
+    /* Host sets up its own console.log BEFORE debugger installs hooks. */
+    {
+        JSValue r = eval_ok(ctx,
+                            "globalThis.hostLogs = [];\n"
+                            "globalThis.console = { log(...a) { hostLogs.push(a.join(',')); } };\n",
+                            "host_console.js");
+        JS_FreeValue(ctx, r);
+    }
+
+    harness_init(&h);
+    s = QJS_CdpCreate(ctx, harness_send_cb, harness_pump_cb, &h);
+    CHECK(QJS_CdpOnClientConnected(s) == 0, "T5 connect");
+    /* Call InstallConsoleHooks TWICE to verify idempotency! */
+    CHECK(QJS_CdpInstallConsoleHooks(s, QJS_CDP_CONSOLE_DEFAULT) == 0, "T5 install console 1");
+    CHECK(QJS_CdpInstallConsoleHooks(s, QJS_CDP_CONSOLE_DEFAULT) == 0, "T5 install console 2");
+    (void)dispatch_and_get(s, &h, 1, "{\"id\":1,\"method\":\"Runtime.enable\"}");
+    (void)dispatch_and_get(s, &h, 2, "{\"id\":2,\"method\":\"Debugger.enable\"}");
+
+    harness_clear_msgs(&h);
+    {
+        JSValue r = eval_ok(ctx, "function callerFn() { console.log('hi', 123); } callerFn();",
+                            "console_caller.js");
+        JS_FreeValue(ctx, r);
+    }
+    CHECK(harness_count_events(&h, "Runtime.consoleAPICalled") == 1,
+          "T5 console hooks idempotent (1 event, not 2)");
+    ev = harness_find_event(&h, "Runtime.consoleAPICalled");
+    CHECK(ev != NULL && strstr(ev, "\"callerFn\"") != NULL,
+          "T5 consoleAPICalled stackTrace points directly to callerFn");
+    {
+        JSValue r = eval_ok(ctx, "hostLogs.length === 1 && hostLogs[0] === 'hi,123'", "chk_log.js");
+        CHECK(JS_ToBool(ctx, r) == 1, "T5 host original console.log still received arguments");
+        JS_FreeValue(ctx, r);
+    }
+
+    /* Paused on exception A -> Watch mutates & throws B -> A still propagates with mutated var! */
+    (void)dispatch_and_get(
+        s, &h, 3,
+        "{\"id\":3,\"method\":\"Debugger.setPauseOnExceptions\",\"params\":{\"state\":\"all\"}}");
+    h.on_pause_hook = t5_pause_hook;
+    {
+        const char *code = "globalThis.observedX = 0;\n"
+                           "globalThis.caughtMsg = '';\n"
+                           "function throwA() {\n"
+                           "  let localX = 5;\n"
+                           "  const constC = 1;\n"
+                           "  try {\n"
+                           "    throw new Error('progA');\n"
+                           "  } finally {\n"
+                           "    observedX = localX;\n"
+                           "  }\n"
+                           "}\n"
+                           "try { throwA(); } catch (e) { caughtMsg = e.message; }\n"
+                           "observedX === 77 && caughtMsg === 'progA';\n";
+        JSValue r = eval_ok(ctx, code, "watch_iso.js");
+        CHECK(JS_ToBool(ctx, r) == 1,
+              "T5 program exception A preserved and setVariableValue persisted");
+        JS_FreeValue(ctx, r);
+    }
+
+    /* Destroy session BEFORE context -> calling console.log must remain safe & call host! */
+    QJS_CdpDestroy(s);
+    harness_free(&h);
+    {
+        JSValue r = eval_ok(ctx, "console.log('after_destroy'); hostLogs.length === 2;",
+                            "after_destroy.js");
+        CHECK(JS_ToBool(ctx, r) == 1, "T5 console.log safe after QJS_CdpDestroy");
+        JS_FreeValue(ctx, r);
+    }
+
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
+}
+
+/* ============================================================================
+ * Test 5B: M2 External Audit Protocol Regressions (P0-01, P1-02..05, P2-01)
+ * ============================================================================ */
+
+static int count_substr(const char *hay, const char *needle)
+{
+    int cnt = 0;
+    size_t nlen;
+    const char *p = hay;
+    if (!hay || !needle || !needle[0])
+        return 0;
+    nlen = strlen(needle);
+    while ((p = strstr(p, needle)) != NULL) {
+        cnt++;
+        p += nlen;
+    }
+    return cnt;
+}
+
+static int extract_json_u64_field(const char *json, const char *key, uint64_t *out)
+{
+    char needle[96];
+    const char *p;
+    uint64_t v = 0;
+    snprintf(needle, sizeof(needle), "\"%s\":", key);
+    p = strstr(json, needle);
+    if (!p)
+        return 0;
+    p += strlen(needle);
+    if (*p < '0' || *p > '9')
+        return 0;
+    while (*p >= '0' && *p <= '9') {
+        v = v * 10u + (uint64_t)(*p - '0');
+        p++;
+    }
+    *out = v;
+    return 1;
+}
+
+static void test_audit_m2_protocol_regressions(void)
+{
+    /* --- A. P0-01: setBreakpointByUrl (>32 matches) & getPossibleBreakpoints (>256 locs) --- */
+    {
+        JSRuntime *rt = JS_NewRuntime();
+        JSContext *ctx = JS_NewContext(rt);
+        MemHarness h;
+        QJSCdpSession *s;
+        const char *resp;
+        char bpid[64];
+        char cmd[512];
+        int i;
+
+        harness_init(&h);
+        s = QJS_CdpCreate(ctx, harness_send_cb, harness_pump_cb, &h);
+        CHECK(QJS_CdpOnClientConnected(s) == 0, "T5B-P0 connect");
+        (void)dispatch_and_get(s, &h, 1, "{\"id\":1,\"method\":\"Debugger.enable\"}");
+
+        for (i = 0; i < 40; i++) {
+            char fname[64];
+            char src[128];
+            JSValue r;
+            snprintf(fname, sizeof(fname), "batch_%02d.js", i);
+            snprintf(src, sizeof(src), "globalThis.fn_%02d = function() { return %d; };\n", i, i);
+            r = eval_ok(ctx, src, fname);
+            JS_FreeValue(ctx, r);
+        }
+
+        harness_clear_msgs(&h);
+        resp = dispatch_and_get(s, &h, 2,
+                                "{\"id\":2,\"method\":\"Debugger.setBreakpointByUrl\","
+                                "\"params\":{\"lineNumber\":0,\"urlRegex\":\"batch_.*\\\\.js\"}}");
+        CHECK(resp != NULL && count_substr(resp, "\"scriptId\":\"") == 40,
+              "T5B-P0 setBreakpointByUrl returns all 40 locations without OOB");
+        CHECK(resp != NULL && extract_json_field_str(resp, "breakpointId", bpid, sizeof(bpid)),
+              "T5B-P0 extracted breakpointId");
+
+        /* Single registration check: hit once, remove once, hit 0 times after removal. */
+        h.pause_hits = 0;
+        {
+            JSValue r = eval_ok(ctx, "fn_39();", "call_batch39.js");
+            CHECK(JS_VALUE_GET_INT(r) == 39, "T5B-P0 fn_39 returned 39");
+            JS_FreeValue(ctx, r);
+        }
+        CHECK(h.pause_hits == 1, "T5B-P0 breakpoint paused exactly once on fn_39");
+
+        snprintf(cmd, sizeof(cmd),
+                 "{\"id\":3,\"method\":\"Debugger.removeBreakpoint\","
+                 "\"params\":{\"breakpointId\":\"%s\"}}",
+                 bpid);
+        resp = dispatch_and_get(s, &h, 3, cmd);
+        CHECK(resp != NULL && strstr(resp, "\"result\":{}") != NULL,
+              "T5B-P0 removeBreakpoint succeeded");
+        h.pause_hits = 0;
+        {
+            JSValue r = eval_ok(ctx, "fn_39();", "call_batch39_again.js");
+            JS_FreeValue(ctx, r);
+        }
+        CHECK(h.pause_hits == 0,
+              "T5B-P0 no duplicate breakpoint remained after single removeBreakpoint");
+
+        /* getPossibleBreakpoints > 256 locations in a single script. */
+        {
+            const int n_lines = 300;
+            size_t cap = (size_t)n_lines * 24u + 128u;
+            char *big = (char *)malloc(cap);
+            size_t pos = 0;
+            char sid[32];
+            const char *ev;
+            JSValue r;
+            pos += (size_t)snprintf(big + pos, cap - pos,
+                                    "globalThis.manyFn = function() {\nlet acc = 0;\n");
+            for (i = 0; i < n_lines; i++)
+                pos += (size_t)snprintf(big + pos, cap - pos, "acc += %d;\n", i);
+            pos += (size_t)snprintf(big + pos, cap - pos, "return acc;\n};\n");
+            harness_clear_msgs(&h);
+            r = eval_ok(ctx, big, "many_stmts.js");
+            JS_FreeValue(ctx, r);
+            free(big);
+
+            ev = harness_find_event(&h, "Debugger.scriptParsed");
+            CHECK(ev != NULL && extract_json_field_str(ev, "scriptId", sid, sizeof(sid)),
+                  "T5B-P0 scriptParsed emitted for many_stmts.js");
+            snprintf(cmd, sizeof(cmd),
+                     "{\"id\":4,\"method\":\"Debugger.getPossibleBreakpoints\","
+                     "\"params\":{\"start\":{\"scriptId\":\"%s\",\"lineNumber\":0}}}",
+                     sid);
+            resp = dispatch_and_get(s, &h, 4, cmd);
+            CHECK(resp != NULL && count_substr(resp, "\"scriptId\":\"") >= 300,
+                  "T5B-P0 getPossibleBreakpoints returned >=300 valid locations without OOB");
+        }
+
+        CHECK(h.all_valid_utf8 == 1, "T5B-P0 all messages valid UTF-8");
+        QJS_CdpDestroy(s);
+        harness_free(&h);
+        JS_FreeContext(ctx);
+        JS_FreeRuntime(rt);
+    }
+
+    /* --- B. P1-02: Debugger.enable / Debugger.disable pause gating (0, 1, 0, 1) --- */
+    {
+        JSRuntime *rt = JS_NewRuntime();
+        JSContext *ctx = JS_NewContext(rt);
+        MemHarness h;
+        QJSCdpSession *s;
+        const char *resp;
+
+        harness_init(&h);
+        s = QJS_CdpCreate(ctx, harness_send_cb, harness_pump_cb, &h);
+        CHECK(QJS_CdpOnClientConnected(s) == 0, "T5B-P102 connect");
+        (void)dispatch_and_get(s, &h, 1, "{\"id\":1,\"method\":\"Runtime.enable\"}");
+
+        /* Phase 1: Runtime enabled, Debugger NOT enabled -> 0 pauses! */
+        harness_clear_msgs(&h);
+        h.pause_hits = 0;
+        resp = dispatch_and_get(
+            s, &h, 2,
+            "{\"id\":2,\"method\":\"Runtime.evaluate\",\"params\":{\"expression\":\"debugger; 41\"}}");
+        CHECK(resp != NULL && strstr(resp, "\"value\":41") != NULL, "T5B-P102 phase 1 returned 41");
+        CHECK(h.pause_hits == 0 && harness_count_events(&h, "Debugger.paused") == 0,
+              "T5B-P102 phase 1 (Debugger disabled) emitted 0 paused events");
+
+        /* Phase 2: Debugger.enable -> 1 pause! */
+        (void)dispatch_and_get(s, &h, 3, "{\"id\":3,\"method\":\"Debugger.enable\"}");
+        harness_clear_msgs(&h);
+        h.pause_hits = 0;
+        resp = dispatch_and_get(
+            s, &h, 4,
+            "{\"id\":4,\"method\":\"Runtime.evaluate\",\"params\":{\"expression\":\"debugger; 41\"}}");
+        CHECK(resp != NULL && strstr(resp, "\"value\":41") != NULL, "T5B-P102 phase 2 returned 41");
+        CHECK(h.pause_hits == 1 && harness_count_events(&h, "Debugger.paused") == 1,
+              "T5B-P102 phase 2 (Debugger enabled) paused once");
+
+        /* Phase 3: Debugger.disable -> 0 pauses! */
+        (void)dispatch_and_get(s, &h, 5, "{\"id\":5,\"method\":\"Debugger.disable\"}");
+        harness_clear_msgs(&h);
+        h.pause_hits = 0;
+        resp = dispatch_and_get(
+            s, &h, 6,
+            "{\"id\":6,\"method\":\"Runtime.evaluate\",\"params\":{\"expression\":\"debugger; 41\"}}");
+        CHECK(resp != NULL && strstr(resp, "\"value\":41") != NULL, "T5B-P102 phase 3 returned 41");
+        CHECK(h.pause_hits == 0 && harness_count_events(&h, "Debugger.paused") == 0,
+              "T5B-P102 phase 3 (Debugger disabled again) emitted 0 paused events");
+
+        /* Phase 4: Re-enable Debugger -> 1 pause again! */
+        (void)dispatch_and_get(s, &h, 7, "{\"id\":7,\"method\":\"Debugger.enable\"}");
+        harness_clear_msgs(&h);
+        h.pause_hits = 0;
+        resp = dispatch_and_get(
+            s, &h, 8,
+            "{\"id\":8,\"method\":\"Runtime.evaluate\",\"params\":{\"expression\":\"debugger; 41\"}}");
+        CHECK(resp != NULL && strstr(resp, "\"value\":41") != NULL, "T5B-P102 phase 4 returned 41");
+        CHECK(h.pause_hits == 1 && harness_count_events(&h, "Debugger.paused") == 1,
+              "T5B-P102 phase 4 (Debugger re-enabled) paused once");
+
+        QJS_CdpDestroy(s);
+        harness_free(&h);
+        JS_FreeContext(ctx);
+        JS_FreeRuntime(rt);
+    }
+
+    /* --- C. P1-03 + P2-01: Multi-context enumeration/routing/destroy & compileScript/runScript --- */
+    {
+        JSRuntime *rt = JS_NewRuntime();
+        JSContext *ctx1 = JS_NewContext(rt);
+        JSContext *ctx2 = JS_NewContext(rt);
+        JSContext *ctx3 = NULL;
+        MemHarness h;
+        QJSCdpSession *s;
+        const char *resp;
+        uint64_t ids[4] = {0, 0, 0, 0};
+        uint64_t id_main = 0, id_other = 0, id_third = 0;
+        int found_cnt = 0;
+        size_t i;
+        char cmd[512];
+        char sid1[64], sid2[64];
+
+        {
+            JSValue r1 = eval_ok(ctx1, "globalThis.TAG = 'main';", "ctx1.js");
+            JSValue r2 = eval_ok(ctx2, "globalThis.TAG = 'other';", "ctx2.js");
+            JS_FreeValue(ctx1, r1);
+            JS_FreeValue(ctx2, r2);
+        }
+
+        harness_init(&h);
+        s = QJS_CdpCreate(ctx1, harness_send_cb, harness_pump_cb, &h);
+        CHECK(QJS_CdpOnClientConnected(s) == 0, "T5B-P103 connect");
+        (void)dispatch_and_get(s, &h, 1, "{\"id\":1,\"method\":\"Runtime.enable\"}");
+
+        CHECK(harness_count_events(&h, "Runtime.executionContextCreated") == 2,
+              "T5B-P103 Runtime.enable reported 2 live execution contexts");
+        for (i = 0; i < h.count && found_cnt < 2; i++) {
+            if (strstr(h.msgs[i].json, "\"method\":\"Runtime.executionContextCreated\"") != NULL) {
+                uint64_t cid = 0;
+                if (extract_json_u64_field(h.msgs[i].json, "id", &cid))
+                    ids[found_cnt++] = cid;
+            }
+        }
+        CHECK(found_cnt == 2 && ids[0] > 0 && ids[1] > 0 && ids[0] != ids[1],
+              "T5B-P103 two distinct positive execution context IDs assigned");
+        id_main = ids[0];
+        id_other = ids[1];
+
+        /* Default context evaluates in ctx1 ('main'). */
+        resp = dispatch_and_get(
+            s, &h, 2,
+            "{\"id\":2,\"method\":\"Runtime.evaluate\",\"params\":{\"expression\":\"TAG\"}}");
+        CHECK(resp != NULL && strstr(resp, "\"value\":\"main\"") != NULL,
+              "T5B-P103 default evaluate hits main context");
+
+        /* Explicit contextId routes to ctx2 ('other'). */
+        snprintf(cmd, sizeof(cmd),
+                 "{\"id\":3,\"method\":\"Runtime.evaluate\","
+                 "\"params\":{\"expression\":\"TAG\",\"contextId\":%" PRIu64 "}}",
+                 id_other);
+        resp = dispatch_and_get(s, &h, 3, cmd);
+        CHECK(resp != NULL && strstr(resp, "\"value\":\"other\"") != NULL,
+              "T5B-P103 explicit contextId routes to secondary context");
+
+        /* Unknown contextId returns JSON-RPC error instead of falling back to main! */
+        resp = dispatch_and_get(s, &h, 4,
+                                "{\"id\":4,\"method\":\"Runtime.evaluate\","
+                                "\"params\":{\"expression\":\"TAG\",\"contextId\":999999}}");
+        CHECK(resp != NULL && strstr(resp, "\"error\":") != NULL &&
+                  strstr(resp, "\"main\"") == NULL,
+              "T5B-P103 unknown contextId returns JSON-RPC error");
+
+        /* P2-01: compileScript(persistScript:false) returns {}; persistScript:true + runScript */
+        resp = dispatch_and_get(
+            s, &h, 5,
+            "{\"id\":5,\"method\":\"Runtime.compileScript\","
+            "\"params\":{\"expression\":\"6 * 7\",\"sourceURL\":\"nop.js\",\"persistScript\":false}}");
+        CHECK(resp != NULL && strstr(resp, "\"result\":{}") != NULL,
+              "T5B-P201 compileScript(persistScript:false) returns empty result");
+
+        resp = dispatch_and_get(
+            s, &h, 6,
+            "{\"id\":6,\"method\":\"Runtime.compileScript\","
+            "\"params\":{\"expression\":\"6 * 7\",\"sourceURL\":\"calc.js\",\"persistScript\":true}}");
+        CHECK(resp != NULL && extract_json_field_str(resp, "scriptId", sid1, sizeof(sid1)) &&
+                  sid1[0] != '\0',
+              "T5B-P201 compileScript(persistScript:true) returns scriptId");
+
+        /* Compile a second persisted script to prove consuming sid1 keeps un-run scripts alive. */
+        {
+            char sid_keep[64];
+            resp = dispatch_and_get(
+                s, &h, 60,
+                "{\"id\":60,\"method\":\"Runtime.compileScript\","
+                "\"params\":{\"expression\":\"100 + 23\",\"sourceURL\":\"keep.js\",\"persistScript\":true}}");
+            CHECK(resp != NULL &&
+                      extract_json_field_str(resp, "scriptId", sid_keep, sizeof(sid_keep)) &&
+                      sid_keep[0] != '\0',
+                  "T5B-P201 compile second persisted script");
+
+            /* First run succeeds and consumes sid1. */
+            snprintf(cmd, sizeof(cmd),
+                     "{\"id\":7,\"method\":\"Runtime.runScript\",\"params\":{\"scriptId\":\"%s\"}}",
+                     sid1);
+            resp = dispatch_and_get(s, &h, 7, cmd);
+            CHECK(resp != NULL && strstr(resp, "\"value\":42") != NULL,
+                  "T5B-P201 runScript executes compiled script -> 42");
+
+            /* Second run on the same scriptId MUST fail with -32000 (one-shot consume). */
+            snprintf(cmd, sizeof(cmd),
+                     "{\"id\":8,\"method\":\"Runtime.runScript\",\"params\":{\"scriptId\":\"%s\"}}",
+                     sid1);
+            resp = dispatch_and_get(s, &h, 8, cmd);
+            CHECK(resp != NULL && strstr(resp, "\"error\":") != NULL,
+                  "T5B-P201 second runScript on consumed scriptId returns error");
+
+            /* Invalid executionContextId MUST fail WITHOUT consuming sid_keep. */
+            snprintf(cmd, sizeof(cmd),
+                     "{\"id\":61,\"method\":\"Runtime.runScript\","
+                     "\"params\":{\"scriptId\":\"%s\",\"executionContextId\":999999}}",
+                     sid_keep);
+            resp = dispatch_and_get(s, &h, 61, cmd);
+            CHECK(resp != NULL && strstr(resp, "\"error\":") != NULL,
+                  "T5B-P201 runScript with unknown executionContextId returns error");
+
+            /* Un-run script sid_keep still executes cleanly! */
+            snprintf(
+                cmd, sizeof(cmd),
+                "{\"id\":62,\"method\":\"Runtime.runScript\",\"params\":{\"scriptId\":\"%s\"}}",
+                sid_keep);
+            resp = dispatch_and_get(s, &h, 62, cmd);
+            CHECK(resp != NULL && strstr(resp, "\"value\":123") != NULL,
+                  "T5B-P201 un-run persisted script stays valid and returns 123");
+        }
+
+        /* Dynamically creating ctx3 emits executionContextCreated; freeing emits Destroyed. */
+        harness_clear_msgs(&h);
+        ctx3 = JS_NewContext(rt);
+        {
+            JSValue r3 = eval_ok(ctx3, "globalThis.TAG = 'third';", "ctx3.js");
+            JS_FreeValue(ctx3, r3);
+        }
+        {
+            const char *ev = harness_find_event(&h, "Runtime.executionContextCreated");
+            CHECK(ev != NULL && extract_json_u64_field(ev, "id", &id_third) &&
+                      id_third != id_main && id_third != id_other,
+                  "T5B-P103 live JS_NewContext emits executionContextCreated");
+        }
+        snprintf(cmd, sizeof(cmd),
+                 "{\"id\":11,\"method\":\"Runtime.evaluate\","
+                 "\"params\":{\"expression\":\"TAG\",\"contextId\":%" PRIu64 "}}",
+                 id_third);
+        resp = dispatch_and_get(s, &h, 11, cmd);
+        CHECK(resp != NULL && strstr(resp, "\"value\":\"third\"") != NULL,
+              "T5B-P103 dynamically created context evaluates cleanly");
+
+        harness_clear_msgs(&h);
+        JS_FreeContext(ctx3);
+        ctx3 = NULL;
+        JS_RunGC(rt);
+        {
+            const char *ev = harness_find_event(&h, "Runtime.executionContextDestroyed");
+            uint64_t dead_id = 0;
+            CHECK(ev != NULL && extract_json_u64_field(ev, "executionContextId", &dead_id) &&
+                      dead_id == id_third,
+                  "T5B-P103 destroying ctx3 emits executionContextDestroyed with matching ID");
+        }
+        snprintf(cmd, sizeof(cmd),
+                 "{\"id\":12,\"method\":\"Runtime.evaluate\","
+                 "\"params\":{\"expression\":\"TAG\",\"contextId\":%" PRIu64 "}}",
+                 id_third);
+        resp = dispatch_and_get(s, &h, 12, cmd);
+        CHECK(resp != NULL && strstr(resp, "\"error\":") != NULL,
+              "T5B-P103 evaluating destroyed contextId returns error");
+
+        /* Destroying unpinned ctx2 emits executionContextDestroyed while ctx1 stays usable. */
+        harness_clear_msgs(&h);
+        JS_FreeContext(ctx2);
+        ctx2 = NULL;
+        JS_RunGC(rt);
+        {
+            const char *ev = harness_find_event(&h, "Runtime.executionContextDestroyed");
+            uint64_t dead_id = 0;
+            CHECK(ev != NULL && extract_json_u64_field(ev, "executionContextId", &dead_id) &&
+                      dead_id == id_other,
+                  "T5B-P103 destroying ctx2 emits executionContextDestroyed");
+        }
+        snprintf(cmd, sizeof(cmd),
+                 "{\"id\":13,\"method\":\"Runtime.evaluate\","
+                 "\"params\":{\"expression\":\"TAG\",\"contextId\":%" PRIu64 "}}",
+                 id_other);
+        resp = dispatch_and_get(s, &h, 13, cmd);
+        CHECK(resp != NULL && strstr(resp, "\"error\":") != NULL,
+              "T5B-P103 evaluating destroyed ctx2 returns error");
+
+        /* Secondary context compileScript + runScript (normal return AND throw):
+         * after execution, the script is consumed so host JS_FreeContext + JS_RunGC collects
+         * the secondary context IMMEDIATELY while the debugging client is still connected! */
+        {
+            int throw_case;
+            for (throw_case = 0; throw_case < 2; throw_case++) {
+                JSContext *csec;
+                uint64_t id_sec = 0;
+                uint32_t live_before = 0, live_after = 0;
+                const char *ev;
+                JSValue rsec;
+
+                harness_clear_msgs(&h);
+                csec = JS_NewContext(rt);
+                rsec = eval_ok(csec, "globalThis.TAG = 'fourth';", "csec.js");
+                JS_FreeValue(csec, rsec);
+                CHECK(QJS_DebugGetContexts(rt, NULL, 0, &live_before) == 0 && live_before == 2,
+                      "T5B-P201 live context count is 2 before secondary compile/run");
+                ev = harness_find_event(&h, "Runtime.executionContextCreated");
+                CHECK(ev != NULL && extract_json_u64_field(ev, "id", &id_sec) && id_sec != 0 &&
+                          id_sec != id_main,
+                      "T5B-P201 secondary context executionContextCreated");
+
+                snprintf(cmd, sizeof(cmd),
+                         "{\"id\":%d,\"method\":\"Runtime.compileScript\","
+                         "\"params\":{\"expression\":\"%s\",\"sourceURL\":\"sec.js\","
+                         "\"persistScript\":true,\"executionContextId\":%" PRIu64 "}}",
+                         72 + throw_case * 10, throw_case ? "throw 7" : "TAG", id_sec);
+                resp = dispatch_and_get(s, &h, 72 + throw_case * 10, cmd);
+                CHECK(resp != NULL &&
+                          extract_json_field_str(resp, "scriptId", sid2, sizeof(sid2)) &&
+                          sid2[0] != '\0',
+                      "T5B-P201 compileScript on secondary context returns scriptId");
+
+                snprintf(cmd, sizeof(cmd),
+                         "{\"id\":%d,\"method\":\"Runtime.runScript\","
+                         "\"params\":{\"scriptId\":\"%s\",\"executionContextId\":%" PRIu64 ","
+                         "\"returnByValue\":true}}",
+                         73 + throw_case * 10, sid2, id_sec);
+                resp = dispatch_and_get(s, &h, 73 + throw_case * 10, cmd);
+                if (throw_case) {
+                    CHECK(resp != NULL && strstr(resp, "\"exceptionDetails\":") != NULL &&
+                              strstr(resp, "\"value\":7") != NULL,
+                          "T5B-P201 runScript throw 7 returned exceptionDetails");
+                } else {
+                    CHECK(resp != NULL && strstr(resp, "\"value\":\"fourth\"") != NULL,
+                          "T5B-P201 runScript on secondary context -> 'fourth'");
+                }
+
+                /* Second runScript with the same scriptId MUST return error in both modes. */
+                snprintf(cmd, sizeof(cmd),
+                         "{\"id\":%d,\"method\":\"Runtime.runScript\","
+                         "\"params\":{\"scriptId\":\"%s\"}}",
+                         74 + throw_case * 10, sid2);
+                resp = dispatch_and_get(s, &h, 74 + throw_case * 10, cmd);
+                CHECK(resp != NULL && strstr(resp, "\"error\":") != NULL,
+                      "T5B-P201 second runScript on secondary scriptId returns error");
+
+                /* Host frees csec + GC while client stays connected -> count drops 2->1 and
+                 * Runtime.executionContextDestroyed fires immediately! */
+                harness_clear_msgs(&h);
+                JS_FreeContext(csec);
+                JS_RunGC(rt);
+                CHECK(QJS_DebugGetContexts(rt, NULL, 0, &live_after) == 0 && live_after == 1,
+                      "T5B-P201 secondary context collected while client still connected");
+                ev = harness_find_event(&h, "Runtime.executionContextDestroyed");
+                {
+                    uint64_t dead_id = 0;
+                    CHECK(ev != NULL &&
+                              extract_json_u64_field(ev, "executionContextId", &dead_id) &&
+                              dead_id == id_sec,
+                          "T5B-P201 executionContextDestroyed emitted with matching secondary ID");
+                }
+            }
+            resp = dispatch_and_get(
+                s, &h, 16,
+                "{\"id\":16,\"method\":\"Runtime.runScript\",\"params\":{\"scriptId\":\"missing\"}}");
+            CHECK(resp != NULL && strstr(resp, "\"error\":") != NULL,
+                  "T5B-P201 unknown scriptId returns error");
+        }
+
+        snprintf(cmd, sizeof(cmd),
+                 "{\"id\":17,\"method\":\"Runtime.evaluate\","
+                 "\"params\":{\"expression\":\"TAG\",\"contextId\":%" PRIu64 "}}",
+                 id_main);
+        resp = dispatch_and_get(s, &h, 17, cmd);
+        CHECK(resp != NULL && strstr(resp, "\"value\":\"main\"") != NULL,
+              "T5B-P103 primary context remains usable after secondary context teardown");
+
+        QJS_CdpDestroy(s);
+        harness_free(&h);
+        JS_FreeContext(ctx1);
+        JS_FreeRuntime(rt);
+    }
+
+    /* --- D. P1-04 (callFunctionOn inherited objectGroup) & P1-05 (JSON key UTF-16 surrogates) --- */
+    {
+        JSRuntime *rt = JS_NewRuntime();
+        JSContext *ctx = JS_NewContext(rt);
+        MemHarness h;
+        QJSCdpSession *s;
+        const char *resp;
+        char parent_id[64], child_id[64], other_id[64];
+        char cmd[512];
+
+        harness_init(&h);
+        s = QJS_CdpCreate(ctx, harness_send_cb, harness_pump_cb, &h);
+        CHECK(QJS_CdpOnClientConnected(s) == 0, "T5B-P104 connect");
+        (void)dispatch_and_get(s, &h, 1, "{\"id\":1,\"method\":\"Runtime.enable\"}");
+
+        /* P1-04: omitted objectGroup inherits receiver's group; explicit overrides. */
+        resp = dispatch_and_get(
+            s, &h, 2,
+            "{\"id\":2,\"method\":\"Runtime.evaluate\","
+            "\"params\":{\"expression\":\"({child:{v:7},other:{v:9}})\",\"objectGroup\":\"chain\"}}");
+        CHECK(resp != NULL &&
+                  extract_json_field_str(resp, "objectId", parent_id, sizeof(parent_id)),
+              "T5B-P104 parent objectId");
+
+        snprintf(
+            cmd, sizeof(cmd),
+            "{\"id\":3,\"method\":\"Runtime.callFunctionOn\","
+            "\"params\":{\"objectId\":\"%s\",\"functionDeclaration\":\"function(){return this.child;}\"}}",
+            parent_id);
+        resp = dispatch_and_get(s, &h, 3, cmd);
+        CHECK(resp != NULL && extract_json_field_str(resp, "objectId", child_id, sizeof(child_id)),
+              "T5B-P104 derived child objectId (omitted objectGroup)");
+
+        snprintf(
+            cmd, sizeof(cmd),
+            "{\"id\":4,\"method\":\"Runtime.callFunctionOn\","
+            "\"params\":{\"objectId\":\"%s\",\"functionDeclaration\":\"function(){return this.other;}\","
+            "\"objectGroup\":\"separate\"}}",
+            parent_id);
+        resp = dispatch_and_get(s, &h, 4, cmd);
+        CHECK(resp != NULL && extract_json_field_str(resp, "objectId", other_id, sizeof(other_id)),
+              "T5B-P104 explicit separate group objectId");
+
+        (void)dispatch_and_get(
+            s, &h, 5,
+            "{\"id\":5,\"method\":\"Runtime.releaseObjectGroup\",\"params\":{\"objectGroup\":\"chain\"}}");
+
+        snprintf(cmd, sizeof(cmd),
+                 "{\"id\":6,\"method\":\"Runtime.getProperties\",\"params\":{\"objectId\":\"%s\"}}",
+                 parent_id);
+        resp = dispatch_and_get(s, &h, 6, cmd);
+        CHECK(resp != NULL && strstr(resp, "\"error\":") != NULL,
+              "T5B-P104 parent handle released with group 'chain'");
+
+        snprintf(cmd, sizeof(cmd),
+                 "{\"id\":7,\"method\":\"Runtime.getProperties\",\"params\":{\"objectId\":\"%s\"}}",
+                 child_id);
+        resp = dispatch_and_get(s, &h, 7, cmd);
+        CHECK(resp != NULL && strstr(resp, "\"error\":") != NULL,
+              "T5B-P104 derived handle inherited 'chain' and released together");
+
+        snprintf(cmd, sizeof(cmd),
+                 "{\"id\":8,\"method\":\"Runtime.getProperties\",\"params\":{\"objectId\":\"%s\"}}",
+                 other_id);
+        resp = dispatch_and_get(s, &h, 8, cmd);
+        CHECK(resp != NULL && strstr(resp, "\"error\":") == NULL &&
+                  strstr(resp, "\"value\":9") != NULL,
+              "T5B-P104 explicit 'separate' group survived parent group release");
+
+        /* P1-05: CallArgument.value object keys preserve raw UTF-16 lone surrogates */
+        resp = dispatch_and_get(s, &h, 9,
+                                "{\"id\":9,\"method\":\"Runtime.callFunctionOn\",\"params\":{"
+                                "\"functionDeclaration\":\"function(a,b,c,d){return ["
+                                "Object.keys(a)[0].charCodeAt(0),"
+                                "Object.keys(b)[0].charCodeAt(0),"
+                                "Object.keys(c)[0].charCodeAt(0),"
+                                "Object.keys(d).length,"
+                                "d[String.fromCharCode(0xd800)],"
+                                "d[String.fromCharCode(0xdc00)]];}\","
+                                "\"arguments\":["
+                                "{\"value\":{\"A\":1}},"
+                                "{\"value\":{\"\\ud800\":1}},"
+                                "{\"value\":{\"\\udc00\":2}},"
+                                "{\"value\":{\"\\ud800\":11,\"\\udc00\":22}}"
+                                "],\"returnByValue\":true}}");
+        CHECK(resp != NULL && strstr(resp, "[65,55296,56320,2,11,22]") != NULL,
+              "T5B-P105 JSON object keys preserve ASCII, U+D800, U+DC00, and distinct pair");
+
+        CHECK(h.all_valid_utf8 == 1, "T5B-P104/105 all messages valid UTF-8");
+        QJS_CdpDestroy(s);
+        harness_free(&h);
+        JS_FreeContext(ctx);
+        JS_FreeRuntime(rt);
+    }
+}
+
+/* ============================================================================
+ * Test 6: Loopback HTTP /json + RFC 6455 WebSocket Server (Dynamic WS2 on Win)
+ * ============================================================================ */
+
+#if !defined(__EMSCRIPTEN__) && !defined(__wasi__)
+
+#if defined(_WIN32)
+typedef int(WSAAPI *tpfn_WSAStartup)(WORD, LPWSADATA);
+typedef int(WSAAPI *tpfn_WSACleanup)(void);
+typedef SOCKET(WSAAPI *tpfn_socket)(int, int, int);
+typedef int(WSAAPI *tpfn_closesocket)(SOCKET);
+typedef int(WSAAPI *tpfn_connect)(SOCKET, const struct sockaddr *, int);
+typedef int(WSAAPI *tpfn_recv)(SOCKET, char *, int, int);
+typedef int(WSAAPI *tpfn_send)(SOCKET, const char *, int, int);
+typedef int(WSAAPI *tpfn_setsockopt)(SOCKET, int, int, const char *, int);
+typedef int(WSAAPI *tpfn_inet_pton)(int, const char *, void *);
+
+typedef struct TestWs2 {
+    HMODULE mod;
+    tpfn_WSAStartup WSAStartup;
+    tpfn_WSACleanup WSACleanup;
+    tpfn_socket socket;
+    tpfn_closesocket closesocket;
+    tpfn_connect connect;
+    tpfn_recv recv;
+    tpfn_send send;
+    tpfn_setsockopt setsockopt;
+    tpfn_inet_pton inet_pton;
+} TestWs2;
+
+static TestWs2 g_tws2;
+
+static int test_net_init(void)
+{
+    WSADATA wsa;
+    g_tws2.mod = LoadLibraryA("ws2_32.dll");
+    if (!g_tws2.mod)
+        return -1;
+#define TLOAD(n_)                                                                                  \
+    do {                                                                                           \
+        FARPROC fp_ = GetProcAddress(g_tws2.mod, #n_);                                             \
+        if (!fp_)                                                                                  \
+            return -1;                                                                             \
+        memcpy(&g_tws2.n_, &fp_, sizeof(fp_));                                                     \
+    } while (0)
+    TLOAD(WSAStartup);
+    TLOAD(WSACleanup);
+    TLOAD(socket);
+    TLOAD(closesocket);
+    TLOAD(connect);
+    TLOAD(recv);
+    TLOAD(send);
+    TLOAD(setsockopt);
+    TLOAD(inet_pton);
+#undef TLOAD
+    return g_tws2.WSAStartup(MAKEWORD(2, 2), &wsa) == 0 ? 0 : -1;
+}
+
+static void test_net_cleanup(void)
+{
+    if (g_tws2.mod) {
+        g_tws2.WSACleanup();
+        FreeLibrary(g_tws2.mod);
+        memset(&g_tws2, 0, sizeof(g_tws2));
+    }
+}
+#else
+static int test_net_init(void)
+{
+    return 0;
+}
+static void test_net_cleanup(void) {}
+#endif
+
+static uint16_t test_htons(uint16_t v)
+{
+    uint16_t probe = 1;
+    if (*(const uint8_t *)&probe == 1)
+        return (uint16_t)((v >> 8) | (v << 8));
+    return v;
+}
+
+static void test_sleep_ms(int ms)
+{
+#if defined(_WIN32)
+    Sleep((DWORD)ms);
+#else
+    usleep((useconds_t)ms * 1000u);
+#endif
+}
+
+static void test_close(test_sock_t s)
+{
+    if (s == TEST_INVALID_SOCK)
+        return;
+#if defined(_WIN32)
+    g_tws2.closesocket(s);
+#else
+    close(s);
+#endif
+}
+
+static test_sock_t test_connect_v4(const char *ip, uint16_t port)
+{
+    struct sockaddr_in addr;
+    test_sock_t s;
+    memset(&addr, 0, sizeof(addr));
+    addr.sin_family = AF_INET;
+    addr.sin_port = test_htons(port);
+#if defined(_WIN32)
+    DWORD tv = 5000;
+    g_tws2.inet_pton(AF_INET, ip, &addr.sin_addr);
+    s = g_tws2.socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (s == TEST_INVALID_SOCK)
+        return TEST_INVALID_SOCK;
+    (void)g_tws2.setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, (const char *)&tv, (int)sizeof(tv));
+    (void)g_tws2.setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, (const char *)&tv, (int)sizeof(tv));
+    if (g_tws2.connect(s, (const struct sockaddr *)&addr, (int)sizeof(addr)) != 0) {
+        test_close(s);
+        return TEST_INVALID_SOCK;
+    }
+#else
+    struct timeval tv;
+    tv.tv_sec = 5;
+    tv.tv_usec = 0;
+    inet_pton(AF_INET, ip, &addr.sin_addr);
+    s = socket(AF_INET, SOCK_STREAM, 0);
+    if (s == TEST_INVALID_SOCK)
+        return TEST_INVALID_SOCK;
+    (void)setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    (void)setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+    if (connect(s, (const struct sockaddr *)&addr, sizeof(addr)) != 0) {
+        test_close(s);
+        return TEST_INVALID_SOCK;
+    }
+#endif
+    return s;
+}
+
+static int test_send_all(test_sock_t s, const uint8_t *buf, size_t len)
+{
+    size_t sent = 0;
+    while (sent < len) {
+        int chunk = (len - sent > 65536u) ? 65536 : (int)(len - sent);
+#if defined(_WIN32)
+        int n = g_tws2.send(s, (const char *)(buf + sent), chunk, 0);
+#else
+        int n = (int)send(s, buf + sent, (size_t)chunk, 0);
+#endif
+        if (n <= 0)
+            return -1;
+        sent += (size_t)n;
+    }
+    return 0;
+}
+
+static int test_recv_exact(test_sock_t s, uint8_t *buf, size_t len)
+{
+    size_t got = 0;
+    while (got < len) {
+#if defined(_WIN32)
+        int n = g_tws2.recv(s, (char *)(buf + got), (int)(len - got), 0);
+#else
+        int n = (int)recv(s, buf + got, len - got, 0);
+#endif
+        if (n <= 0)
+            return -1;
+        got += (size_t)n;
+    }
+    return 0;
+}
+
+static int test_http_exchange(uint16_t port, const char *req, char *resp_buf, size_t resp_cap)
+{
+    test_sock_t s = test_connect_v4("127.0.0.1", port);
+    size_t total = 0;
+    if (s == TEST_INVALID_SOCK)
+        return -1;
+    if (test_send_all(s, (const uint8_t *)req, strlen(req)) < 0) {
+        test_close(s);
+        return -1;
+    }
+    while (total + 1 < resp_cap) {
+#if defined(_WIN32)
+        int n = g_tws2.recv(s, resp_buf + total, (int)(resp_cap - 1 - total), 0);
+#else
+        int n = (int)recv(s, resp_buf + total, resp_cap - 1 - total, 0);
+#endif
+        if (n <= 0)
+            break;
+        total += (size_t)n;
+    }
+    resp_buf[total] = '\0';
+    test_close(s);
+    return (int)total;
+}
+
+static test_sock_t test_ws_connect(uint16_t port, const char *path, const char *extra_hdrs,
+                                   char *hdr_out, size_t hdr_cap)
+{
+    test_sock_t s = test_connect_v4("127.0.0.1", port);
+    char req[1024];
+    size_t got = 0;
+    if (s == TEST_INVALID_SOCK)
+        return TEST_INVALID_SOCK;
+    /* Standard RFC 6455 test key "dGhlIHNhbXBsZSBub25jZQ==" -> accept "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=" */
+    snprintf(req, sizeof(req),
+             "GET %s HTTP/1.1\r\n"
+             "Host: 127.0.0.1:%" PRIu16 "\r\n"
+             "Upgrade: websocket\r\n"
+             "Connection: Upgrade\r\n"
+             "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+             "Sec-WebSocket-Version: 13\r\n"
+             "%s\r\n",
+             path, port, extra_hdrs ? extra_hdrs : "");
+    if (test_send_all(s, (const uint8_t *)req, strlen(req)) < 0) {
+        test_close(s);
+        return TEST_INVALID_SOCK;
+    }
+    /* Read byte-by-byte until \r\n\r\n so we never over-read subsequent WS frames. */
+    while (got + 1 < hdr_cap) {
+        uint8_t ch = 0;
+        if (test_recv_exact(s, &ch, 1) < 0)
+            break;
+        hdr_out[got++] = (char)ch;
+        if (got >= 4 && hdr_out[got - 4] == '\r' && hdr_out[got - 3] == '\n' &&
+            hdr_out[got - 2] == '\r' && hdr_out[got - 1] == '\n')
+            break;
+    }
+    hdr_out[got] = '\0';
+    if (strstr(hdr_out, "101 Switching Protocols") == NULL) {
+        test_close(s);
+        return TEST_INVALID_SOCK;
+    }
+    return s;
+}
+
+static int test_ws_send_frame(test_sock_t s, uint8_t fin, uint8_t opcode, int masked,
+                              const uint8_t *payload, size_t len)
+{
+    uint8_t hdr[14];
+    size_t hlen = 0;
+    uint8_t mask[4] = {0x37, 0xFA, 0x21, 0x3D};
+    uint8_t *copy = NULL;
+    size_t i;
+    int rc;
+
+    hdr[0] = (uint8_t)((fin ? 0x80u : 0x00u) | (opcode & 0x0Fu));
+    if (len <= 125u) {
+        hdr[1] = (uint8_t)((masked ? 0x80u : 0x00u) | (uint8_t)len);
+        hlen = 2;
+    } else if (len <= 65535u) {
+        hdr[1] = (uint8_t)((masked ? 0x80u : 0x00u) | 126u);
+        hdr[2] = (uint8_t)(len >> 8);
+        hdr[3] = (uint8_t)(len & 0xFFu);
+        hlen = 4;
+    } else {
+        uint64_t l64 = (uint64_t)len;
+        hdr[1] = (uint8_t)((masked ? 0x80u : 0x00u) | 127u);
+        hdr[2] = (uint8_t)(l64 >> 56);
+        hdr[3] = (uint8_t)(l64 >> 48);
+        hdr[4] = (uint8_t)(l64 >> 40);
+        hdr[5] = (uint8_t)(l64 >> 32);
+        hdr[6] = (uint8_t)(l64 >> 24);
+        hdr[7] = (uint8_t)(l64 >> 16);
+        hdr[8] = (uint8_t)(l64 >> 8);
+        hdr[9] = (uint8_t)(l64 & 0xFFu);
+        hlen = 10;
+    }
+    if (masked) {
+        memcpy(hdr + hlen, mask, 4);
+        hlen += 4;
+    }
+    if (test_send_all(s, hdr, hlen) < 0)
+        return -1;
+    if (len == 0)
+        return 0;
+    copy = (uint8_t *)malloc(len);
+    if (!copy)
+        return -1;
+    for (i = 0; i < len; i++)
+        copy[i] = masked ? (uint8_t)(payload[i] ^ mask[i & 3u]) : payload[i];
+    rc = test_send_all(s, copy, len);
+    free(copy);
+    return rc;
+}
+
+static int test_ws_recv_frame(test_sock_t s, uint8_t *out_opcode, char **out_buf, size_t *out_len)
+{
+    uint8_t hdr[2];
+    uint64_t plen;
+    char *buf;
+    *out_opcode = 0;
+    *out_buf = NULL;
+    *out_len = 0;
+    if (test_recv_exact(s, hdr, 2) < 0)
+        return -1;
+    *out_opcode = (uint8_t)(hdr[0] & 0x0Fu);
+    plen = (uint64_t)(hdr[1] & 0x7Fu);
+    if (plen == 126u) {
+        uint8_t ext[2];
+        if (test_recv_exact(s, ext, 2) < 0)
+            return -1;
+        plen = ((uint64_t)ext[0] << 8) | (uint64_t)ext[1];
+    } else if (plen == 127u) {
+        uint8_t ext[8];
+        if (test_recv_exact(s, ext, 8) < 0)
+            return -1;
+        plen = ((uint64_t)ext[0] << 56) | ((uint64_t)ext[1] << 48) | ((uint64_t)ext[2] << 40) |
+               ((uint64_t)ext[3] << 32) | ((uint64_t)ext[4] << 24) | ((uint64_t)ext[5] << 16) |
+               ((uint64_t)ext[6] << 8) | (uint64_t)ext[7];
+    }
+    buf = (char *)malloc((size_t)plen + 1);
+    if (!buf)
+        return -1;
+    if (plen > 0 && test_recv_exact(s, (uint8_t *)buf, (size_t)plen) < 0) {
+        free(buf);
+        return -1;
+    }
+    buf[plen] = '\0';
+    *out_buf = buf;
+    *out_len = (size_t)plen;
+    return 0;
+}
+
+static int is_uuid_v4_format(const char *u)
+{
+    int i;
+    if (!u || strlen(u) != 36)
+        return 0;
+    for (i = 0; i < 36; i++) {
+        if (i == 8 || i == 13 || i == 18 || i == 23) {
+            if (u[i] != '-')
+                return 0;
+        } else {
+            if (!isxdigit((unsigned char)u[i]))
+                return 0;
+        }
+    }
+    if (u[14] != '4')
+        return 0;
+    if (u[19] != '8' && u[19] != '9' && u[19] != 'a' && u[19] != 'b')
+        return 0;
+    return 1;
+}
+
+typedef struct TightLoopClientArgs {
+    test_sock_t ws;
+    volatile int *entered_ptr;
+    int ok;
+} TightLoopClientArgs;
+
+static int atomic_load_flag(volatile int *p)
+{
+#if defined(_WIN32)
+    return (int)InterlockedCompareExchange((volatile LONG *)p, 0, 0);
+#else
+    return __atomic_load_n(p, __ATOMIC_ACQUIRE);
+#endif
+}
+
+static void atomic_store_flag(volatile int *p, int v)
+{
+#if defined(_WIN32)
+    (void)InterlockedExchange((volatile LONG *)p, (LONG)v);
+#else
+    __atomic_store_n(p, v, __ATOMIC_RELEASE);
+#endif
+}
+
+static volatile int g_loop_entered = 0;
+
+static JSValue js_notify_loop_entered(JSContext *ctx, JSValueConst this_val, int argc,
+                                      JSValueConst *argv)
+{
+    (void)ctx;
+    (void)this_val;
+    (void)argc;
+    (void)argv;
+    atomic_store_flag(&g_loop_entered, 1);
+    return JS_UNDEFINED;
+}
+
+static void tight_loop_client_work(TightLoopClientArgs *a)
+{
+    const char *pause_cmd = "{\"id\":701,\"method\":\"Debugger.pause\"}";
+    char *msg = NULL;
+    size_t mlen = 0;
+    uint8_t op = 0;
+    int got_paused = 0;
+    char cf_id[64];
+    char eval_cmd[256];
+    int tries = 0;
+    int wait_enter = 0;
+
+    while (!atomic_load_flag(a->entered_ptr) && wait_enter++ < 500)
+        test_sleep_ms(5);
+    test_sleep_ms(10);
+    if (test_ws_send_frame(a->ws, 1, 0x1, 1, (const uint8_t *)pause_cmd, strlen(pause_cmd)) < 0)
+        return;
+
+    while (!got_paused && tries++ < 32) {
+        if (test_ws_recv_frame(a->ws, &op, &msg, &mlen) < 0)
+            return;
+        if (op == 0x1 && strstr(msg, "\"method\":\"Debugger.paused\"") != NULL) {
+            got_paused = extract_json_field_str(msg, "callFrameId", cf_id, sizeof(cf_id));
+        }
+        free(msg);
+    }
+    if (!got_paused)
+        return;
+
+    /* Flip keepRunning = false inside paused tight loop and resume! */
+    snprintf(
+        eval_cmd, sizeof(eval_cmd),
+        "{\"id\":702,\"method\":\"Debugger.evaluateOnCallFrame\","
+        "\"params\":{\"callFrameId\":\"%s\",\"expression\":\"keepRunning = false; loopCount >= 0;\"}}",
+        cf_id);
+    if (test_ws_send_frame(a->ws, 1, 0x1, 1, (const uint8_t *)eval_cmd, strlen(eval_cmd)) < 0)
+        return;
+    while (tries++ < 64) {
+        if (test_ws_recv_frame(a->ws, &op, &msg, &mlen) < 0)
+            return;
+        if (op == 0x1 && strstr(msg, "\"id\":702") != NULL) {
+            if (strstr(msg, "\"value\":true") != NULL)
+                a->ok = 1;
+            free(msg);
+            break;
+        }
+        free(msg);
+    }
+    {
+        const char *res_cmd = "{\"id\":703,\"method\":\"Debugger.resume\"}";
+        (void)test_ws_send_frame(a->ws, 1, 0x1, 1, (const uint8_t *)res_cmd, strlen(res_cmd));
+    }
+    while (tries++ < 96) {
+        if (test_ws_recv_frame(a->ws, &op, &msg, &mlen) < 0)
+            break;
+        if (op == 0x1 && strstr(msg, "\"method\":\"Debugger.resumed\"") != NULL) {
+            free(msg);
+            break;
+        }
+        free(msg);
+    }
+}
+
+#if defined(_WIN32)
+static DWORD WINAPI tight_loop_client_thread(LPVOID arg)
+{
+    tight_loop_client_work((TightLoopClientArgs *)arg);
+    return 0;
+}
+#else
+static void *tight_loop_client_thread(void *arg)
+{
+    tight_loop_client_work((TightLoopClientArgs *)arg);
+    return NULL;
+}
+#endif
+
+typedef struct BrkClientArgs {
+    uint16_t port;
+    char path[64];
+    int ok;
+} BrkClientArgs;
+
+static void brk_client_work(BrkClientArgs *a)
+{
+    char hdr[1024];
+    test_sock_t ws;
+    const char *m1 = "{\"id\":1,\"method\":\"Runtime.enable\"}";
+    const char *m2 = "{\"id\":2,\"method\":\"Debugger.enable\"}";
+    const char *m3 = "{\"id\":3,\"method\":\"Runtime.runIfWaitingForDebugger\"}";
+
+    test_sleep_ms(30);
+    ws = test_ws_connect(a->port, a->path, NULL, hdr, sizeof(hdr));
+    if (ws == TEST_INVALID_SOCK)
+        return;
+    (void)test_ws_send_frame(ws, 1, 0x1, 1, (const uint8_t *)m1, strlen(m1));
+    (void)test_ws_send_frame(ws, 1, 0x1, 1, (const uint8_t *)m2, strlen(m2));
+    (void)test_ws_send_frame(ws, 1, 0x1, 1, (const uint8_t *)m3, strlen(m3));
+    a->ok = 1;
+    test_sleep_ms(120);
+    test_close(ws);
+}
+
+#if defined(_WIN32)
+static DWORD WINAPI brk_client_thread(LPVOID arg)
+{
+    brk_client_work((BrkClientArgs *)arg);
+    return 0;
+}
+#else
+static void *brk_client_thread(void *arg)
+{
+    brk_client_work((BrkClientArgs *)arg);
+    return NULL;
+}
+#endif
+
+static void test_loopback_http_and_ws_server(void)
+{
+    JSRuntime *rt;
+    JSContext *ctx;
+    QJSCdpServerOptions opts;
+    QJSCdpSession *s;
+    uint16_t port;
+    const char *uuid;
+    char ws_path[64];
+    char http_req[512];
+    char http_resp[4096];
+    char ws_hdr[1024];
+    test_sock_t ws;
+    uint8_t op = 0;
+    char *msg = NULL;
+    size_t mlen = 0;
+
+    CHECK(test_net_init() == 0, "T6 test_net_init");
+
+    rt = JS_NewRuntime();
+    ctx = JS_NewContext(rt);
+
+    QJS_CdpServerOptionsInit(&opts);
+    opts.host = "127.0.0.1";
+    opts.port = 0;
+    opts.silent_banner = 1;
+    opts.target_title = "m2-test-target";
+    opts.target_url = "file:///m2.js";
+
+    s = QJS_CdpStartServer(ctx, &opts);
+    CHECK(s != NULL, "T6 QJS_CdpStartServer(port=0)");
+    port = QJS_CdpGetBoundPort(s);
+    uuid = QJS_CdpGetUuid(s);
+    CHECK(port > 0, "T6 bound ephemeral port > 0");
+    CHECK(is_uuid_v4_format(uuid), "T6 OS CSPRNG UUIDv4 format valid");
+    CHECK(QJS_CdpGetWakeupHandle(s) != -1, "T6 wakeup handle valid");
+    snprintf(ws_path, sizeof(ws_path), "/%s", uuid);
+
+    /* 6a. HTTP /json/version & /json/list before attach */
+    snprintf(http_req, sizeof(http_req),
+             "GET /json/version HTTP/1.1\r\nHost: 127.0.0.1:%" PRIu16 "\r\n\r\n", port);
+    CHECK(test_http_exchange(port, http_req, http_resp, sizeof(http_resp)) > 0 &&
+              strstr(http_resp, "200 OK") != NULL &&
+              strstr(http_resp, "quickjs-turbo/0.17.0") != NULL,
+          "T6 /json/version 200 OK");
+
+    snprintf(http_req, sizeof(http_req),
+             "GET /json/list HTTP/1.1\r\nHost: 127.0.0.1:%" PRIu16 "\r\n\r\n", port);
+    CHECK(
+        test_http_exchange(port, http_req, http_resp, sizeof(http_resp)) > 0 &&
+            strstr(http_resp, "200 OK") != NULL && strstr(http_resp, "\"type\":\"node\"") != NULL &&
+            strstr(http_resp, "&ws=127.0.0.1:") != NULL && strstr(http_resp, "&ws=ws://") == NULL &&
+            strstr(http_resp, "\"webSocketDebuggerUrl\":\"ws://127.0.0.1:") != NULL,
+        "T6 /json/list has type:node, ws= without ws://, and webSocketDebuggerUrl");
+
+    /* 6b. Anti-DNS-Rebinding Host whitelist -> 403 */
+    snprintf(http_req, sizeof(http_req),
+             "GET /json/list HTTP/1.1\r\nHost: evil.example.com:%" PRIu16 "\r\n\r\n", port);
+    CHECK(test_http_exchange(port, http_req, http_resp, sizeof(http_resp)) > 0 &&
+              strstr(http_resp, "403 Forbidden") != NULL,
+          "T6 DNS Rebinding Host evil.example.com rejected 403");
+
+    snprintf(http_req, sizeof(http_req),
+             "GET /json/list HTTP/1.1\r\nHost: 127.0.0.1.evil.com\r\n\r\n");
+    CHECK(test_http_exchange(port, http_req, http_resp, sizeof(http_resp)) > 0 &&
+              strstr(http_resp, "403 Forbidden") != NULL,
+          "T6 DNS Rebinding Host suffix spoofing rejected 403");
+
+    /* 6c. Anti-CSWSH Origin check -> 403; wrong UUID -> 404 */
+    CHECK(test_ws_connect(port, ws_path, "Origin: http://attacker.example\r\n", ws_hdr,
+                          sizeof(ws_hdr)) == TEST_INVALID_SOCK &&
+              strstr(ws_hdr, "403 Forbidden") != NULL,
+          "T6 CSWSH http:// Origin rejected 403");
+    CHECK(test_ws_connect(port, ws_path, "Origin: https://attacker.example\r\n", ws_hdr,
+                          sizeof(ws_hdr)) == TEST_INVALID_SOCK &&
+              strstr(ws_hdr, "403 Forbidden") != NULL,
+          "T6 CSWSH https:// Origin rejected 403");
+    CHECK(test_ws_connect(port, "/00000000-0000-4000-8000-000000000000", NULL, ws_hdr,
+                          sizeof(ws_hdr)) == TEST_INVALID_SOCK &&
+              strstr(ws_hdr, "404 Not Found") != NULL,
+          "T6 wrong UUID rejected 404");
+
+    /* 6d. Valid RFC 6455 WS connect (exact RFC 6455 Sec-WebSocket-Accept!) */
+    ws = test_ws_connect(port, ws_path, "Origin: devtools://devtools\r\n", ws_hdr, sizeof(ws_hdr));
+    CHECK(ws != TEST_INVALID_SOCK, "T6 WS connect 101");
+    CHECK(strstr(ws_hdr, "Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=") != NULL,
+          "T6 exact RFC 6455 Sec-WebSocket-Accept SHA-1+Base64");
+
+    /* Wait for JS thread to process CDP_IN_CONNECT */
+    {
+        int w;
+        for (w = 0; w < 50 && !QJS_CdpIsClientConnected(s); w++) {
+            (void)QJS_CdpPoll(s);
+            test_sleep_ms(10);
+        }
+        CHECK(QJS_CdpIsClientConnected(s) == 1 && QJS_DebugIsAttached(rt) == 1,
+              "T6 client connected and Layer 1 attached");
+    }
+
+    /* 6e. Concurrent HTTP /json/list works while WS active AND hides WS URL; 2nd WS -> 400! */
+    snprintf(http_req, sizeof(http_req),
+             "GET /json/list HTTP/1.1\r\nHost: 127.0.0.1:%" PRIu16 "\r\n\r\n", port);
+    CHECK(test_http_exchange(port, http_req, http_resp, sizeof(http_resp)) > 0 &&
+              strstr(http_resp, "200 OK") != NULL &&
+              strstr(http_resp, "webSocketDebuggerUrl") == NULL,
+          "T6 concurrent HTTP /json/list works while WS active and hides WS URL");
+
+    CHECK(test_ws_connect(port, ws_path, NULL, ws_hdr, sizeof(ws_hdr)) == TEST_INVALID_SOCK &&
+              strstr(ws_hdr, "400 Bad Request") != NULL,
+          "T6 2nd WS client rejected with 400");
+
+    /* 6f. Fragmented WS message + interleaved Ping/Pong */
+    {
+        const char *frag1 = "{\"id\":101,\"method\":\"Runtime.eval";
+        const char *frag2 = "uate\",\"params\":{\"expression\":\"40 + 2\"}}";
+        const char *ping_body = "ping-42";
+        int w;
+        CHECK(test_ws_send_frame(ws, 0, 0x1, 1, (const uint8_t *)frag1, strlen(frag1)) == 0,
+              "T6 send frag1");
+        CHECK(test_ws_send_frame(ws, 1, 0x9, 1, (const uint8_t *)ping_body, strlen(ping_body)) == 0,
+              "T6 send interleaved ping");
+        CHECK(test_ws_recv_frame(ws, &op, &msg, &mlen) == 0 && op == 0xA &&
+                  mlen == strlen(ping_body) && memcmp(msg, ping_body, mlen) == 0,
+              "T6 received exact interleaved Pong");
+        free(msg);
+        CHECK(test_ws_send_frame(ws, 1, 0x0, 1, (const uint8_t *)frag2, strlen(frag2)) == 0,
+              "T6 send frag2 (FIN=1)");
+        for (w = 0; w < 50; w++) {
+            if (QJS_CdpPoll(s) > 0)
+                break;
+            test_sleep_ms(10);
+        }
+        CHECK(test_ws_recv_frame(ws, &op, &msg, &mlen) == 0 && op == 0x1 &&
+                  strstr(msg, "\"id\":101") != NULL && strstr(msg, "\"value\":42") != NULL,
+              "T6 assembled fragmented message evaluated to 42");
+        free(msg);
+    }
+
+    /* 6g. >64 KiB payload (64-bit WS frame length both client->server and server->client!) */
+    {
+        const size_t big_str_len = 70000;
+        char *big_cmd = (char *)malloc(big_str_len + 128);
+        size_t pos = 0;
+        int w;
+        pos += (size_t)snprintf(
+            big_cmd, 128,
+            "{\"id\":102,\"method\":\"Runtime.evaluate\",\"params\":{\"expression\":\"'");
+        memset(big_cmd + pos, 'A', big_str_len);
+        pos += big_str_len;
+        pos += (size_t)snprintf(big_cmd + pos, 32, "'\"}}");
+        CHECK(test_ws_send_frame(ws, 1, 0x1, 1, (const uint8_t *)big_cmd, pos) == 0,
+              "T6 send >64KiB 64-bit frame");
+        free(big_cmd);
+        for (w = 0; w < 100; w++) {
+            if (QJS_CdpPoll(s) > 0)
+                break;
+            test_sleep_ms(10);
+        }
+        CHECK(test_ws_recv_frame(ws, &op, &msg, &mlen) == 0 && op == 0x1 && mlen > 70000 &&
+                  strstr(msg, "\"id\":102") != NULL,
+              "T6 received >64KiB 64-bit response frame intact");
+        free(msg);
+    }
+
+    /* 6h. Cross-thread Debugger.pause during tight JS loop + evaluateOnCallFrame + resume */
+    {
+        TightLoopClientArgs targs;
+        const char *dbg_en = "{\"id\":700,\"method\":\"Debugger.enable\"}";
+        int w;
+#if defined(_WIN32)
+        HANDLE th;
+#else
+        pthread_t th;
+#endif
+        CHECK(test_ws_send_frame(ws, 1, 0x1, 1, (const uint8_t *)dbg_en, strlen(dbg_en)) == 0,
+              "T6 send Debugger.enable");
+        for (w = 0; w < 50; w++) {
+            if (QJS_CdpPoll(s) > 0)
+                break;
+            test_sleep_ms(10);
+        }
+        {
+            int got_ack = 0;
+            int tries = 0;
+            while (!got_ack && tries++ < 16) {
+                if (test_ws_recv_frame(ws, &op, &msg, &mlen) < 0)
+                    break;
+                if (op == 0x1 && strstr(msg, "\"id\":700") != NULL)
+                    got_ack = 1;
+                free(msg);
+            }
+            CHECK(got_ack == 1, "T6 Debugger.enable ack");
+        }
+
+        atomic_store_flag(&g_loop_entered, 0);
+        {
+            JSValue global = JS_GetGlobalObject(ctx);
+            JSValue fn = JS_NewCFunction(ctx, js_notify_loop_entered, "notifyEntered", 0);
+            JS_SetPropertyStr(ctx, global, "notifyEntered", fn);
+            JS_FreeValue(ctx, global);
+        }
+
+        targs.ws = ws;
+        targs.entered_ptr = &g_loop_entered;
+        targs.ok = 0;
+#if defined(_WIN32)
+        th = CreateThread(NULL, 0, tight_loop_client_thread, &targs, 0, NULL);
+#else
+        pthread_create(&th, NULL, tight_loop_client_thread, &targs);
+#endif
+        {
+            JSValue r = eval_ok(ctx,
+                                "globalThis.keepRunning = true; globalThis.loopCount = 0;\n"
+                                "notifyEntered();\n"
+                                "while (keepRunning) { loopCount++; }\n"
+                                "loopCount >= 0;\n",
+                                "tight_loop.js");
+            CHECK(JS_ToBool(ctx, r) == 1, "T6 tight loop exited cleanly after cross-thread pause");
+            JS_FreeValue(ctx, r);
+        }
+#if defined(_WIN32)
+        WaitForSingleObject(th, INFINITE);
+        CloseHandle(th);
+#else
+        pthread_join(th, NULL);
+#endif
+        CHECK(targs.ok == 1,
+              "T6 cross-thread Debugger.pause + evaluateOnCallFrame + resume passed");
+    }
+
+    /* 6i. Disconnect -> auto-detach Layer 1; reconnect -> send unmasked frame -> Close 1002! */
+    test_close(ws);
+    {
+        int w;
+        for (w = 0; w < 50 && QJS_CdpIsClientConnected(s); w++) {
+            (void)QJS_CdpPoll(s);
+            test_sleep_ms(10);
+        }
+        CHECK(QJS_CdpIsClientConnected(s) == 0 && QJS_DebugIsAttached(rt) == 0,
+              "T6 client disconnect auto-detached Layer 1");
+    }
+
+    ws = test_ws_connect(port, ws_path, NULL, ws_hdr, sizeof(ws_hdr));
+    CHECK(ws != TEST_INVALID_SOCK, "T6 reconnect WS #2");
+    {
+        const char *unmasked = "{\"id\":900,\"method\":\"Runtime.enable\"}";
+        CHECK(test_ws_send_frame(ws, 1, 0x1, 0 /* MASK=0! */, (const uint8_t *)unmasked,
+                                 strlen(unmasked)) == 0,
+              "T6 sent unmasked client frame");
+        CHECK(test_ws_recv_frame(ws, &op, &msg, &mlen) == 0 && op == 0x8 && mlen >= 2 &&
+                  (((uint16_t)(uint8_t)msg[0] << 8) | (uint8_t)msg[1]) == 1002,
+              "T6 server rejected unmasked client frame with Close 1002");
+        free(msg);
+    }
+    test_close(ws);
+    QJS_CdpStopServer(s);
+
+    /* 6j. Dual-stack "localhost" + QJS_CdpStartFromEnv (QJS_INSPECT & QJS_INSPECT_BRK) */
+    {
+        QJSCdpSession *s_lo;
+        QJSCdpServerOptions lo_opts;
+        QJS_CdpServerOptionsInit(&lo_opts);
+        lo_opts.host = "localhost";
+        lo_opts.port = 0;
+        lo_opts.silent_banner = 1;
+        s_lo = QJS_CdpStartServer(ctx, &lo_opts);
+        CHECK(s_lo != NULL && QJS_CdpGetBoundPort(s_lo) > 0, "T6 dual-stack localhost port=0");
+        QJS_CdpStopServer(s_lo);
+    }
+
+    {
+        QJSCdpSession *s_env;
+        BrkClientArgs bargs;
+#if defined(_WIN32)
+        HANDLE th;
+        _putenv_s("QJS_INSPECT_BRK", "127.0.0.1:0");
+        _putenv_s("QJS_INSPECT", "");
+#else
+        pthread_t th;
+        setenv("QJS_INSPECT_BRK", "127.0.0.1:0", 1);
+        unsetenv("QJS_INSPECT");
+#endif
+        s_env = QJS_CdpStartFromEnv(ctx);
+        CHECK(s_env != NULL && QJS_CdpGetBoundPort(s_env) > 0 &&
+                  QJS_CdpIsWaitingForDebugger(s_env) == 1 && QJS_CdpShouldKeepAlive(s_env) == 1,
+              "T6 QJS_CdpStartFromEnv(QJS_INSPECT_BRK=127.0.0.1:0)");
+
+        bargs.port = QJS_CdpGetBoundPort(s_env);
+        snprintf(bargs.path, sizeof(bargs.path), "/%s", QJS_CdpGetUuid(s_env));
+        bargs.ok = 0;
+#if defined(_WIN32)
+        th = CreateThread(NULL, 0, brk_client_thread, &bargs, 0, NULL);
+#else
+        pthread_create(&th, NULL, brk_client_thread, &bargs);
+#endif
+        CHECK(QJS_CdpWaitForAttach(s_env, 5000) == 0, "T6 QJS_CdpWaitForAttach completed");
+        CHECK(QJS_CdpIsWaitingForDebugger(s_env) == 0 && QJS_CdpShouldKeepAlive(s_env) == 0,
+              "T6 waiting_for_debugger & keep_alive cleared after runIfWaitingForDebugger");
+#if defined(_WIN32)
+        WaitForSingleObject(th, INFINITE);
+        CloseHandle(th);
+        _putenv_s("QJS_INSPECT_BRK", "");
+#else
+        pthread_join(th, NULL);
+        unsetenv("QJS_INSPECT_BRK");
+#endif
+        QJS_CdpStopServer(s_env);
+        CHECK(bargs.ok == 1, "T6 brk client handshake ok");
+    }
+
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
+    test_net_cleanup();
+}
+
+/* ============================================================================
+ * Test 7: M2 Audit Server Regressions (P2-02 WS UTF-8 & P1-01 Runtime Fallback)
+ * ============================================================================ */
+
+static void test_audit_m2_server_regressions(void)
+{
+    CHECK(test_net_init() == 0, "T7 test_net_init");
+
+    /* --- 7a. P2-02: RFC 6455 section 8.1 full-message UTF-8 validation --- */
+    {
+        JSRuntime *rt = JS_NewRuntime();
+        JSContext *ctx = JS_NewContext(rt);
+        QJSCdpServerOptions opts;
+        QJSCdpSession *s;
+        uint16_t port;
+        char ws_path[64];
+        char ws_hdr[1024];
+        test_sock_t ws;
+        uint8_t op = 0;
+        char *msg = NULL;
+        size_t mlen = 0;
+        int w;
+
+        QJS_CdpServerOptionsInit(&opts);
+        opts.host = "127.0.0.1";
+        opts.port = 0;
+        opts.silent_banner = 1;
+        s = QJS_CdpStartServer(ctx, &opts);
+        CHECK(s != NULL, "T7-P202 start server");
+        port = QJS_CdpGetBoundPort(s);
+        snprintf(ws_path, sizeof(ws_path), "/%s", QJS_CdpGetUuid(s));
+
+        /* Positive control: 4-byte UTF-8 U+1F600 (F0 9F | 98 80) split across two WS fragments! */
+        ws = test_ws_connect(port, ws_path, NULL, ws_hdr, sizeof(ws_hdr));
+        CHECK(ws != TEST_INVALID_SOCK, "T7-P202 connect #1");
+        for (w = 0; w < 50 && !QJS_CdpIsClientConnected(s); w++) {
+            (void)QJS_CdpPoll(s);
+            test_sleep_ms(10);
+        }
+        {
+            static const uint8_t frag1[] =
+                "{\"id\":801,\"method\":\"Runtime.evaluate\",\"params\":{\"expression\":\"'\xF0\x9F";
+            static const uint8_t frag2[] = "\x98\x80'.length\"}}";
+            CHECK(test_ws_send_frame(ws, 0, 0x1, 1, frag1, sizeof(frag1) - 1) == 0,
+                  "T7-P202 send split UTF-8 frag1");
+            CHECK(test_ws_send_frame(ws, 1, 0x0, 1, frag2, sizeof(frag2) - 1) == 0,
+                  "T7-P202 send split UTF-8 frag2");
+            for (w = 0; w < 50; w++) {
+                if (QJS_CdpPoll(s) > 0)
+                    break;
+                test_sleep_ms(10);
+            }
+            CHECK(test_ws_recv_frame(ws, &op, &msg, &mlen) == 0 && op == 0x1 &&
+                      strstr(msg, "\"id\":801") != NULL && strstr(msg, "\"value\":2") != NULL,
+                  "T7-P202 valid multi-byte UTF-8 split across fragments succeeded");
+            free(msg);
+        }
+
+        /* Single-frame invalid UTF-8 (0xFF 0xFE) -> Close 1007 before JSON/app layer. */
+        {
+            static const uint8_t bad_single[] = {'{', '"', 0xFF, 0xFE, '"', '}'};
+            CHECK(test_ws_send_frame(ws, 1, 0x1, 1, bad_single, sizeof(bad_single)) == 0,
+                  "T7-P202 send single invalid UTF-8 frame");
+            CHECK(test_ws_recv_frame(ws, &op, &msg, &mlen) == 0 && op == 0x8 && mlen >= 2 &&
+                      (((uint16_t)(uint8_t)msg[0] << 8) | (uint8_t)msg[1]) == 1007,
+                  "T7-P202 single invalid UTF-8 rejected with Close 1007");
+            free(msg);
+        }
+        test_close(ws);
+        for (w = 0; w < 50 && QJS_CdpIsClientConnected(s); w++) {
+            (void)QJS_CdpPoll(s);
+            test_sleep_ms(10);
+        }
+
+        /* Fragmented invalid UTF-8 surrogate (ED A0 | 80) -> Close 1007. */
+        ws = test_ws_connect(port, ws_path, NULL, ws_hdr, sizeof(ws_hdr));
+        CHECK(ws != TEST_INVALID_SOCK, "T7-P202 connect #2");
+        for (w = 0; w < 50 && !QJS_CdpIsClientConnected(s); w++) {
+            (void)QJS_CdpPoll(s);
+            test_sleep_ms(10);
+        }
+        {
+            static const uint8_t bad_f1[] = {'"', 0xED, 0xA0};
+            static const uint8_t bad_f2[] = {0x80, '"'};
+            CHECK(test_ws_send_frame(ws, 0, 0x1, 1, bad_f1, sizeof(bad_f1)) == 0,
+                  "T7-P202 send invalid frag1");
+            CHECK(test_ws_send_frame(ws, 1, 0x0, 1, bad_f2, sizeof(bad_f2)) == 0,
+                  "T7-P202 send invalid frag2");
+            CHECK(test_ws_recv_frame(ws, &op, &msg, &mlen) == 0 && op == 0x8 && mlen >= 2 &&
+                      (((uint16_t)(uint8_t)msg[0] << 8) | (uint8_t)msg[1]) == 1007,
+                  "T7-P202 fragmented invalid UTF-8 surrogate rejected with Close 1007");
+            free(msg);
+        }
+        test_close(ws);
+        for (w = 0; w < 50 && QJS_CdpIsClientConnected(s); w++) {
+            (void)QJS_CdpPoll(s);
+            test_sleep_ms(10);
+        }
+
+        /* Close frame with invalid UTF-8 reason -> Close 1007. */
+        ws = test_ws_connect(port, ws_path, NULL, ws_hdr, sizeof(ws_hdr));
+        CHECK(ws != TEST_INVALID_SOCK, "T7-P202 connect #3");
+        {
+            static const uint8_t bad_close[] = {0x03, 0xE8, 0xFF, 0xFE};
+            CHECK(test_ws_send_frame(ws, 1, 0x8, 1, bad_close, sizeof(bad_close)) == 0,
+                  "T7-P202 send Close with invalid UTF-8 reason");
+            CHECK(test_ws_recv_frame(ws, &op, &msg, &mlen) == 0 && op == 0x8 && mlen >= 2 &&
+                      (((uint16_t)(uint8_t)msg[0] << 8) | (uint8_t)msg[1]) == 1007,
+                  "T7-P202 Close with invalid UTF-8 reason answered with Close 1007");
+            free(msg);
+        }
+        test_close(ws);
+
+        /* Reject duplicate QJS_CdpStartServer on the same JSRuntime. */
+        CHECK(QJS_CdpStartServer(ctx, &opts) == NULL,
+              "T7-P101 duplicate QJS_CdpStartServer on same JSRuntime rejected");
+
+        QJS_CdpStopServer(s);
+        JS_FreeContext(ctx);
+        JS_FreeRuntime(rt);
+    }
+
+    /* --- 7b. P1-01 State A: waiting for first client -> JS_FreeContext/JS_FreeRuntime fallback --- */
+    {
+        JSRuntime *rt = JS_NewRuntime();
+        JSContext *ctx = JS_NewContext(rt);
+        QJSCdpServerOptions opts;
+        QJSCdpSession *s;
+
+        QJS_CdpServerOptionsInit(&opts);
+        opts.host = "127.0.0.1";
+        opts.port = 0;
+        opts.silent_banner = 1;
+        s = QJS_CdpStartServer(ctx, &opts);
+        CHECK(s != NULL && QJS_CdpGetBoundPort(s) > 0, "T7-P101 State A server started");
+        /* Intentionally omit QJS_CdpStopServer(s)! Test context-final-free via JS_RunGC. */
+        JS_FreeContext(ctx);
+        JS_RunGC(rt);
+        JS_FreeRuntime(rt);
+    }
+
+    /* --- 7b2. P1-01 State A2: waiting for first client -> JS_FreeRuntime fallback (no GC first) --- */
+    {
+        JSRuntime *rt = JS_NewRuntime();
+        JSContext *ctx = JS_NewContext(rt);
+        QJSCdpServerOptions opts;
+        QJSCdpSession *s;
+
+        QJS_CdpServerOptionsInit(&opts);
+        opts.host = "127.0.0.1";
+        opts.port = 0;
+        opts.silent_banner = 1;
+        s = QJS_CdpStartServer(ctx, &opts);
+        CHECK(s != NULL && QJS_CdpGetBoundPort(s) > 0, "T7-P101 State A2 server started");
+        /* Intentionally omit QJS_CdpStopServer(s)! */
+        JS_FreeContext(ctx);
+        JS_FreeRuntime(rt);
+    }
+
+    /* --- 7c. P1-01 State B1: client connected (no context-pinning handles) -> fallback --- */
+    {
+        JSRuntime *rt = JS_NewRuntime();
+        JSContext *ctx = JS_NewContext(rt);
+        QJSCdpServerOptions opts;
+        QJSCdpSession *s;
+        uint16_t port;
+        char ws_path[64];
+        char ws_hdr[1024];
+        test_sock_t ws;
+        uint8_t op = 0;
+        char *msg = NULL;
+        size_t mlen = 0;
+        int w;
+
+        QJS_CdpServerOptionsInit(&opts);
+        opts.host = "127.0.0.1";
+        opts.port = 0;
+        opts.silent_banner = 1;
+        s = QJS_CdpStartServer(ctx, &opts);
+        CHECK(s != NULL, "T7-P101 State B1 server started");
+        port = QJS_CdpGetBoundPort(s);
+        snprintf(ws_path, sizeof(ws_path), "/%s", QJS_CdpGetUuid(s));
+
+        ws = test_ws_connect(port, ws_path, NULL, ws_hdr, sizeof(ws_hdr));
+        CHECK(ws != TEST_INVALID_SOCK, "T7-P101 State B1 client connected");
+        for (w = 0; w < 50 && !QJS_CdpIsClientConnected(s); w++) {
+            (void)QJS_CdpPoll(s);
+            test_sleep_ms(10);
+        }
+        CHECK(QJS_CdpIsClientConnected(s) == 1, "T7-P101 State B1 attached");
+
+        /* Intentionally omit QJS_CdpStopServer(s)! */
+        JS_FreeContext(ctx);
+        JS_FreeRuntime(rt);
+
+        /* Peer should observe clean Close 1000 or clean EOF after server shutdown. */
+        if (test_ws_recv_frame(ws, &op, &msg, &mlen) == 0) {
+            CHECK(op == 0x8, "T7-P101 State B1 peer received Close frame on fallback teardown");
+            free(msg);
+        }
+        test_close(ws);
+    }
+
+    /* --- 7d. P1-01 State B2: client connected WITH ctx-pinning handles + persisted script --- */
+    {
+        JSRuntime *rt = JS_NewRuntime();
+        JSContext *ctx = JS_NewContext(rt);
+        QJSCdpServerOptions opts;
+        QJSCdpSession *s;
+        uint16_t port;
+        char ws_path[64];
+        char ws_hdr[1024];
+        test_sock_t ws;
+        uint8_t op = 0;
+        char *msg = NULL;
+        size_t mlen = 0;
+        int w;
+        const char *m_eval = "{\"id\":1,\"method\":\"Runtime.evaluate\","
+                             "\"params\":{\"expression\":\"(() => 42)\",\"objectGroup\":\"pin\"}}";
+        const char *m_comp =
+            "{\"id\":2,\"method\":\"Runtime.compileScript\","
+            "\"params\":{\"expression\":\"123\",\"sourceURL\":\"p.js\",\"persistScript\":true}}";
+
+        QJS_CdpServerOptionsInit(&opts);
+        opts.host = "127.0.0.1";
+        opts.port = 0;
+        opts.silent_banner = 1;
+        s = QJS_CdpStartServer(ctx, &opts);
+        CHECK(s != NULL, "T7-P101 State B2 server started");
+        port = QJS_CdpGetBoundPort(s);
+        snprintf(ws_path, sizeof(ws_path), "/%s", QJS_CdpGetUuid(s));
+
+        ws = test_ws_connect(port, ws_path, NULL, ws_hdr, sizeof(ws_hdr));
+        CHECK(ws != TEST_INVALID_SOCK, "T7-P101 State B2 client connected");
+        for (w = 0; w < 50 && !QJS_CdpIsClientConnected(s); w++) {
+            (void)QJS_CdpPoll(s);
+            test_sleep_ms(10);
+        }
+        CHECK(QJS_CdpIsClientConnected(s) == 1, "T7-P101 State B2 attached");
+        CHECK(test_ws_send_frame(ws, 1, 0x1, 1, (const uint8_t *)m_eval, strlen(m_eval)) == 0,
+              "T7-P101 State B2 send pin eval");
+        for (w = 0; w < 50; w++) {
+            if (QJS_CdpPoll(s) > 0)
+                break;
+            test_sleep_ms(10);
+        }
+        CHECK(test_ws_recv_frame(ws, &op, &msg, &mlen) == 0 && op == 0x1 &&
+                  strstr(msg, "\"id\":1") != NULL,
+              "T7-P101 State B2 received pin eval response");
+        free(msg);
+        CHECK(test_ws_send_frame(ws, 1, 0x1, 1, (const uint8_t *)m_comp, strlen(m_comp)) == 0,
+              "T7-P101 State B2 send persist compileScript");
+        for (w = 0; w < 50; w++) {
+            if (QJS_CdpPoll(s) > 0)
+                break;
+            test_sleep_ms(10);
+        }
+        CHECK(test_ws_recv_frame(ws, &op, &msg, &mlen) == 0 && op == 0x1 &&
+                  strstr(msg, "\"id\":2") != NULL && strstr(msg, "\"scriptId\"") != NULL,
+              "T7-P101 State B2 received persist compileScript response");
+        free(msg);
+
+        /* JS_FreeContext leaves ctx refcount > 0 because closure & compiled bytecode hold realm;
+         * JS_FreeRuntime fallback MUST stop/join I/O thread and release all roots cleanly! */
+        JS_FreeContext(ctx);
+        JS_FreeRuntime(rt);
+        test_close(ws);
+    }
+
+    /* --- 7e. P1-01 State C: client connected then disconnected -> fallback --- */
+    {
+        JSRuntime *rt = JS_NewRuntime();
+        JSContext *ctx = JS_NewContext(rt);
+        QJSCdpServerOptions opts;
+        QJSCdpSession *s;
+        uint16_t port;
+        char ws_path[64];
+        char ws_hdr[1024];
+        test_sock_t ws;
+        int w;
+
+        QJS_CdpServerOptionsInit(&opts);
+        opts.host = "127.0.0.1";
+        opts.port = 0;
+        opts.silent_banner = 1;
+        s = QJS_CdpStartServer(ctx, &opts);
+        CHECK(s != NULL, "T7-P101 State C server started");
+        port = QJS_CdpGetBoundPort(s);
+        snprintf(ws_path, sizeof(ws_path), "/%s", QJS_CdpGetUuid(s));
+
+        ws = test_ws_connect(port, ws_path, NULL, ws_hdr, sizeof(ws_hdr));
+        CHECK(ws != TEST_INVALID_SOCK, "T7-P101 State C client connected");
+        for (w = 0; w < 50 && !QJS_CdpIsClientConnected(s); w++) {
+            (void)QJS_CdpPoll(s);
+            test_sleep_ms(10);
+        }
+        CHECK(QJS_CdpIsClientConnected(s) == 1, "T7-P101 State C attached");
+        test_close(ws);
+        for (w = 0; w < 50 && QJS_CdpIsClientConnected(s); w++) {
+            (void)QJS_CdpPoll(s);
+            test_sleep_ms(10);
+        }
+        CHECK(QJS_CdpIsClientConnected(s) == 0 && QJS_DebugIsAttached(rt) == 0,
+              "T7-P101 State C disconnected & detached before teardown");
+
+        /* Intentionally omit QJS_CdpStopServer(s)! */
+        JS_FreeContext(ctx);
+        JS_FreeRuntime(rt);
+    }
+
+    test_net_cleanup();
+}
+
+#endif /* !__EMSCRIPTEN__ && !__wasi__ */
+
+int main(void)
+{
+    CHECK(QJS_DebugIsSupported() == 1, "QJS_DebugIsSupported == 1");
+    test_json_utf8_surrogate_roundtrip();
+    test_stateful_cdp_commands();
+    test_remote_objects_and_get_properties();
+    test_chained_promise_async_stack();
+    test_console_hooks_and_watch_isolation();
+    test_audit_m2_protocol_regressions();
+#if !defined(__EMSCRIPTEN__) && !defined(__wasi__)
+    test_loopback_http_and_ws_server();
+    test_audit_m2_server_regressions();
+#endif
+    if (g_failures != 0) {
+        fprintf(stderr, "CDP_PROTOCOL_FAIL failures=%d\n", g_failures);
+        return 1;
+    }
+    printf("CDP_PROTOCOL_PASS\n");
+    return 0;
+}

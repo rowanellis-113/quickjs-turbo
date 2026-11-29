@@ -74,6 +74,7 @@ static JSValue JS_CallInternalDebug(JSContext *caller_ctx, JSValueConst func_obj
 
 /* Lifecycle, interrupt, exception, promise, parser & bytecode hooks (implemented in debug-core.inc). */
 static void qjs_debug_on_runtime_free(JSRuntime *rt);
+static void qjs_debug_on_context_created(JSContext *ctx);
 static void qjs_debug_on_context_final_free(JSContext *ctx);
 static void qjs_debug_set_saved_frame_state(JSRuntime *rt, unsigned char state);
 static int qjs_debug_on_interrupt(JSContext *ctx);
@@ -86,6 +87,10 @@ static void qjs_debug_save_pending_throw(JSContext *ctx, uint64_t *out_seq, uint
 static void qjs_debug_restore_pending_throw(JSContext *ctx, uint64_t seq, uint8_t rep);
 static void qjs_debug_on_promise_rejection(JSContext *ctx, JSValueConst promise,
                                            JSValueConst reason, bool is_handled);
+static void qjs_debug_intercept_set_promise_hook(JSRuntime *rt, JSPromiseHook *hook, void *opaque);
+static bool qjs_debug_promise_reaction_enter(JSContext *ctx, JSValueConst resolve_func,
+                                             JSValueConst handler);
+static void qjs_debug_promise_reaction_leave(JSContext *ctx, bool entered);
 static void qjs_debug_on_promise_free_slow(JSRuntime *rt, JSObject *prom_obj);
 static void qjs_debug_on_async_func_free_slow(JSRuntime *rt, JSStackFrame *sf);
 

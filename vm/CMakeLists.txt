@@ -553,6 +553,29 @@ if(QJS_LIB_TYPE STREQUAL "SHARED_LIBRARY")
         PUBLIC USING_QJS_SHARED)
 endif()
 
+if(QJS_DEBUGGER)
+    add_library(qjs-cdp STATIC src/common/cdp/cdp-json.c src/common/cdp/cdp-remote-object.c
+                               src/common/cdp/cdp-protocol.c src/common/cdp/cdp-server.c)
+    add_library(quickjs-turbo::qjs-cdp ALIAS qjs-cdp)
+    target_compile_features(qjs-cdp PRIVATE c_std_11)
+    if(BUILD_SHARED_LIBS)
+        set_target_properties(qjs-cdp PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    endif()
+    target_include_directories(
+        qjs-cdp
+        PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/common/cdp"
+        PUBLIC $<BUILD_INTERFACE:${QJS_UPSTREAM_DIR}>
+               $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
+               $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+    target_link_libraries(qjs-cdp PUBLIC qjs)
+    if(NOT WIN32
+       AND NOT EMSCRIPTEN
+       AND NOT CMAKE_SYSTEM_NAME STREQUAL "WASI")
+        find_package(Threads REQUIRED)
+        target_link_libraries(qjs-cdp PRIVATE ${CMAKE_THREAD_LIBS_INIT})
+    endif()
+endif()
+
 # An interface library for modules.
 add_library(qjs_module_lib INTERFACE)
 target_include_directories(qjs_module_lib
@@ -790,6 +813,14 @@ if(QJS_ENABLE_INSTALL)
         RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
         LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
         ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
+    if(QJS_DEBUGGER)
+        install(
+            TARGETS qjs-cdp
+            EXPORT quickjs-turboConfig
+            RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+            LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+            ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
+    endif()
     install(
         EXPORT quickjs-turboConfig
         NAMESPACE quickjs-turbo::

@@ -191,7 +191,10 @@ struct QJSDebugSession {
     uint8_t detached;
     QJSDebugCallbacks cbs;
     void *opaque;
+    QJSDebugContextCreatedCallback ctx_created_cb;
+    void *ctx_created_opaque;
     uint8_t skip_all_pauses;
+    uint8_t breakpoints_active;
     uint8_t pause_on_exceptions;
     uint8_t in_pause;
     uint32_t in_debug_eval;
@@ -251,6 +254,14 @@ struct QJSDebugSession {
 struct QJSDebugHost {
     QJSDebugHostHead head; /* MUST stay first for debug-hooks.h inline casts */
     uint64_t next_session_id;
+    JSPromiseHook *saved_host_promise_hook;
+    void *saved_host_promise_hook_opaque;
+    JSPromiseHook *dbg_promise_hook;
+    void *dbg_promise_hook_opaque;
+    uint8_t promise_hook_chained;
+    JSContext *cleanup_ctx;
+    QJSDebugRuntimeCleanupCallback cleanup_cb;
+    void *cleanup_opaque;
 };
 
 /* --- Small C-heap utilities --- */
@@ -721,6 +732,7 @@ JS_EXTERN int QJS_DebugAttach(JSRuntime *rt, JSContext *primary_ctx, const QJSDe
     s->signal = sig;
     s->primary_ctx = primary_ctx;
     s->eval_ref_count = 1;
+    s->breakpoints_active = 1;
     s->step_return_val = JS_UNDEFINED;
     if (cbs)
         s->cbs = *cbs;
@@ -749,9 +761,18 @@ JS_EXTERN void QJS_DebugDetach(JSRuntime *rt)
         qjs_dbg_store_release(&s->signal->closed, 1u);
         qjs_dbg_store_release(&s->signal->abort_eval, 1u);
     }
-    /* 2. Detach session from host and restore FRAME_STATE(rt) immediately so
+    /* 2. Detach session from host, restore host Promise hook and FRAME_STATE(rt) immediately so
      *    subsequent JS_SetRuntimeTurboOptions calls are never clobbered when
      *    existing JS_CallInternalDebug frames unwind later. */
+    if (host->promise_hook_chained) {
+        rt->promise_hook = host->saved_host_promise_hook;
+        rt->promise_hook_opaque = host->saved_host_promise_hook_opaque;
+        host->saved_host_promise_hook = NULL;
+        host->saved_host_promise_hook_opaque = NULL;
+        host->dbg_promise_hook = NULL;
+        host->dbg_promise_hook_opaque = NULL;
+        host->promise_hook_chained = 0;
+    }
     s->detached = 1;
     host->head.active_session = NULL;
     *QJS_TURBO_FRAME_STATE_PTR(rt) = host->head.saved_frame_state;
@@ -798,6 +819,20 @@ JS_EXTERN int QJS_DebugGetSkipAllPauses(JSRuntime *rt)
     return rt->debugger->head.active_session->skip_all_pauses ? 1 : 0;
 }
 
+JS_EXTERN void QJS_DebugSetBreakpointsActive(JSRuntime *rt, int active)
+{
+    if (!qjs_debug_session_active(rt))
+        return;
+    rt->debugger->head.active_session->breakpoints_active = active ? 1 : 0;
+}
+
+JS_EXTERN int QJS_DebugGetBreakpointsActive(JSRuntime *rt)
+{
+    if (!qjs_debug_session_active(rt))
+        return 1;
+    return rt->debugger->head.active_session->breakpoints_active ? 1 : 0;
+}
+
 JS_EXTERN void QJS_DebugSetPauseOnExceptions(JSRuntime *rt, QJSDebugPauseOnExceptions mode)
 {
     if (!qjs_debug_session_active(rt))
@@ -815,7 +850,21 @@ JS_EXTERN QJSDebugPauseOnExceptions QJS_DebugGetPauseOnExceptions(JSRuntime *rt)
     return (QJSDebugPauseOnExceptions)rt->debugger->head.active_session->pause_on_exceptions;
 }
 
-/* --- Context / Runtime finalization hooks (3-layer destruction boundary) --- */
+/* --- Context / Runtime lifecycle & finalization hooks (3-layer destruction boundary) --- */
+
+static void qjs_debug_on_context_created(JSContext *ctx)
+{
+    JSRuntime *rt;
+    QJSDebugSession *s;
+    if (!ctx)
+        return;
+    rt = ctx->rt;
+    if (!qjs_debug_session_active(rt))
+        return;
+    s = rt->debugger->head.active_session;
+    if (s->ctx_created_cb)
+        s->ctx_created_cb(ctx, s->ctx_created_opaque);
+}
 
 static void qjs_debug_on_context_final_free(JSContext *ctx)
 {
@@ -826,6 +875,15 @@ static void qjs_debug_on_context_final_free(JSContext *ctx)
     if (!ctx)
         return;
     rt = ctx->rt;
+    if (rt && rt->debugger && rt->debugger->cleanup_cb && rt->debugger->cleanup_ctx == ctx) {
+        QJSDebugHost *host = rt->debugger;
+        QJSDebugRuntimeCleanupCallback cb = host->cleanup_cb;
+        void *opaque = host->cleanup_opaque;
+        host->cleanup_cb = NULL;
+        host->cleanup_ctx = NULL;
+        host->cleanup_opaque = NULL;
+        cb(rt, opaque);
+    }
     if (!qjs_debug_session_active(rt))
         return;
     s = rt->debugger->head.active_session;
@@ -875,6 +933,14 @@ static void qjs_debug_on_runtime_free(JSRuntime *rt)
     if (!rt || !rt->debugger)
         return;
     host = rt->debugger;
+    if (host->cleanup_cb) {
+        QJSDebugRuntimeCleanupCallback cb = host->cleanup_cb;
+        void *opaque = host->cleanup_opaque;
+        host->cleanup_cb = NULL;
+        host->cleanup_ctx = NULL;
+        host->cleanup_opaque = NULL;
+        cb(rt, opaque);
+    }
     if (host->head.active_session) {
         QJSDebugSession *s = host->head.active_session;
         QJSDebugShutdownCallback shutdown_cb = s->cbs.on_shutdown;
@@ -886,6 +952,11 @@ static void qjs_debug_on_runtime_free(JSRuntime *rt)
         if (host->head.active_session == s)
             QJS_DebugDetach(rt);
         qjs_dbg_session_release(rt, s);
+    }
+    if (host->promise_hook_chained) {
+        rt->promise_hook = host->saved_host_promise_hook;
+        rt->promise_hook_opaque = host->saved_host_promise_hook_opaque;
+        host->promise_hook_chained = 0;
     }
     free(host);
     rt->debugger = NULL;
@@ -1960,6 +2031,8 @@ static int qjs_debug_before_op(JSContext *ctx, QJSDebugFrame *f, const uint8_t *
                     has_dbg_bp = true;
                     break;
                 }
+                if (!s->breakpoints_active)
+                    continue;
                 if (cand_len == cand_cap) {
                     uint32_t ncap = cand_cap * 2;
                     uint32_t *nb = (uint32_t *)malloc(ncap * sizeof(uint32_t));
@@ -3359,4 +3432,486 @@ JS_EXTERN int QJS_DebugWriteJsonString(JSContext *ctx, JSValueConst val, QJSDebu
     if (owned)
         JS_FreeValue(ctx, flat);
     return jb.err ? -1 : 0;
+}
+
+/* --- Chained Promise hook (preserves host JS_SetPromiseHook) --- */
+
+static void qjs_debug_chained_promise_hook(JSContext *ctx, JSPromiseHookType type,
+                                           JSValueConst promise, JSValueConst parent_promise,
+                                           void *opaque)
+{
+    JSRuntime *rt = (JSRuntime *)opaque;
+    QJSDebugHost *host;
+    JSPromiseHook *host_fn = NULL;
+    void *host_op = NULL;
+
+    if (!rt)
+        return;
+    host = rt->debugger;
+    if (host) {
+        host_fn = host->saved_host_promise_hook;
+        host_op = host->saved_host_promise_hook_opaque;
+    }
+    if (host_fn)
+        host_fn(ctx, type, promise, parent_promise, host_op);
+
+    host = rt->debugger;
+    if (host && host->dbg_promise_hook && qjs_debug_session_active(rt) && !qjs_debug_in_eval(rt) &&
+        !host->head.active_session->in_pause) {
+        host->dbg_promise_hook(ctx, type, promise, parent_promise, host->dbg_promise_hook_opaque);
+    }
+}
+
+static void qjs_debug_intercept_set_promise_hook(JSRuntime *rt, JSPromiseHook *hook, void *opaque)
+{
+    if (!rt)
+        return;
+    if (rt->debugger && rt->debugger->promise_hook_chained) {
+        rt->debugger->saved_host_promise_hook = hook;
+        rt->debugger->saved_host_promise_hook_opaque = opaque;
+        return;
+    }
+    rt->promise_hook = hook;
+    rt->promise_hook_opaque = opaque;
+}
+
+JS_EXTERN int QJS_DebugSetPromiseHook(JSRuntime *rt, JSPromiseHook *hook, void *opaque)
+{
+    QJSDebugHost *host;
+    if (!rt || !qjs_debug_session_active(rt))
+        return -1;
+    host = rt->debugger;
+    if (!hook) {
+        if (host->promise_hook_chained) {
+            rt->promise_hook = host->saved_host_promise_hook;
+            rt->promise_hook_opaque = host->saved_host_promise_hook_opaque;
+            host->saved_host_promise_hook = NULL;
+            host->saved_host_promise_hook_opaque = NULL;
+            host->dbg_promise_hook = NULL;
+            host->dbg_promise_hook_opaque = NULL;
+            host->promise_hook_chained = 0;
+        }
+        return 0;
+    }
+    if (!host->promise_hook_chained) {
+        host->saved_host_promise_hook = rt->promise_hook;
+        host->saved_host_promise_hook_opaque = rt->promise_hook_opaque;
+        host->promise_hook_chained = 1;
+        rt->promise_hook = qjs_debug_chained_promise_hook;
+        rt->promise_hook_opaque = rt;
+    }
+    host->dbg_promise_hook = hook;
+    host->dbg_promise_hook_opaque = opaque;
+    return 0;
+}
+
+static bool qjs_debug_promise_reaction_enter(JSContext *ctx, JSValueConst resolve_func,
+                                             JSValueConst handler)
+{
+    JSRuntime *rt;
+    QJSDebugHost *host;
+    JSValueConst prom = JS_UNDEFINED;
+
+    if (!ctx)
+        return false;
+    rt = ctx->rt;
+    if (likely(!qjs_debug_session_active(rt)))
+        return false;
+    host = rt->debugger;
+    if (!host->dbg_promise_hook || qjs_debug_in_eval(rt) || host->head.active_session->in_pause)
+        return false;
+
+    if (JS_VALUE_GET_TAG(resolve_func) == JS_TAG_OBJECT) {
+        JSObject *p = JS_VALUE_GET_OBJ(resolve_func);
+        if ((p->class_id == JS_CLASS_PROMISE_RESOLVE_FUNCTION ||
+             p->class_id == JS_CLASS_PROMISE_REJECT_FUNCTION) &&
+            p->u.promise_function_data != NULL) {
+            prom = p->u.promise_function_data->promise;
+        }
+    }
+    if (JS_IsUndefined(prom) && JS_VALUE_GET_TAG(handler) == JS_TAG_OBJECT) {
+        JSObject *hp = JS_VALUE_GET_OBJ(handler);
+        if ((hp->class_id == JS_CLASS_ASYNC_FUNCTION_RESOLVE ||
+             hp->class_id == JS_CLASS_ASYNC_FUNCTION_REJECT) &&
+            hp->u.async_function_data != NULL) {
+            JSValueConst rf = hp->u.async_function_data->resolving_funcs[0];
+            if (JS_VALUE_GET_TAG(rf) == JS_TAG_OBJECT) {
+                JSObject *rp = JS_VALUE_GET_OBJ(rf);
+                if ((rp->class_id == JS_CLASS_PROMISE_RESOLVE_FUNCTION ||
+                     rp->class_id == JS_CLASS_PROMISE_REJECT_FUNCTION) &&
+                    rp->u.promise_function_data != NULL) {
+                    prom = rp->u.promise_function_data->promise;
+                }
+            }
+        }
+    }
+    if (JS_VALUE_GET_TAG(prom) != JS_TAG_OBJECT)
+        return false;
+    host->dbg_promise_hook(ctx, JS_PROMISE_HOOK_BEFORE, prom, JS_UNDEFINED,
+                           host->dbg_promise_hook_opaque);
+    return true;
+}
+
+static void qjs_debug_promise_reaction_leave(JSContext *ctx, bool entered)
+{
+    JSRuntime *rt;
+    QJSDebugHost *host;
+    if (!entered || !ctx)
+        return;
+    rt = ctx->rt;
+    if (!qjs_debug_session_active(rt))
+        return;
+    host = rt->debugger;
+    if (!host->dbg_promise_hook || qjs_debug_in_eval(rt) || host->head.active_session->in_pause)
+        return;
+    host->dbg_promise_hook(ctx, JS_PROMISE_HOOK_AFTER, JS_UNDEFINED, JS_UNDEFINED,
+                           host->dbg_promise_hook_opaque);
+}
+
+/* --- Side-effect-free Map/Set & Proxy inspection --- */
+
+JS_EXTERN int QJS_DebugGetCollectionEntries(JSContext *ctx, JSValueConst val,
+                                            QJSDebugCollectionEntry *out_entries,
+                                            uint32_t max_entries, uint32_t *out_count,
+                                            uint32_t *out_total_count)
+{
+    JSObject *p;
+    JSMapState *ms;
+    struct list_head *el;
+    uint32_t count = 0;
+    uint32_t total = 0;
+    bool is_set;
+
+    if (!ctx || JS_VALUE_GET_TAG(val) != JS_TAG_OBJECT)
+        return -1;
+    p = JS_VALUE_GET_OBJ(val);
+    if (p->class_id != JS_CLASS_MAP && p->class_id != JS_CLASS_SET)
+        return -1;
+    ms = p->u.map_state;
+    if (!ms)
+        return -1;
+    is_set = (p->class_id == JS_CLASS_SET);
+
+    list_for_each(el, &ms->records)
+    {
+        JSMapRecord *mr = list_entry(el, JSMapRecord, link);
+        if (mr->empty)
+            continue;
+        if (out_entries && count < max_entries) {
+            if (is_set) {
+                out_entries[count].key = JS_UNDEFINED;
+                out_entries[count].value = JS_DupValue(ctx, mr->key);
+            } else {
+                out_entries[count].key = JS_DupValue(ctx, mr->key);
+                out_entries[count].value = JS_DupValue(ctx, mr->value);
+            }
+            count++;
+        }
+        total++;
+    }
+    if (out_count)
+        *out_count = count;
+    if (out_total_count)
+        *out_total_count = total;
+    return 0;
+}
+
+JS_EXTERN int QJS_DebugGetProxyInfo(JSContext *ctx, JSValueConst val, JSValue *out_target,
+                                    JSValue *out_handler, int *out_is_revoked)
+{
+    JSObject *p;
+    JSProxyData *pd;
+
+    if (!ctx || JS_VALUE_GET_TAG(val) != JS_TAG_OBJECT)
+        return -1;
+    p = JS_VALUE_GET_OBJ(val);
+    if (p->class_id != JS_CLASS_PROXY)
+        return -1;
+    pd = p->u.proxy_data;
+    if (!pd)
+        return -1;
+    if (out_is_revoked)
+        *out_is_revoked = pd->is_revoked ? 1 : 0;
+    if (out_target)
+        *out_target = pd->is_revoked ? JS_NULL : JS_DupValue(ctx, pd->target);
+    if (out_handler)
+        *out_handler = pd->is_revoked ? JS_NULL : JS_DupValue(ctx, pd->handler);
+    return 0;
+}
+
+/* --- Isolated global eval & function call (dual-exception + backtrace safe) --- */
+
+JS_EXTERN int QJS_DebugEvalIsolated(JSContext *ctx, const char *expr, size_t expr_len,
+                                    int eval_flags, QJSDebugEvalResult *out_res)
+{
+    JSRuntime *rt;
+    QJSDebugHost *host = NULL;
+    QJSDebugSession *eval_session = NULL;
+    QJSDebugEvalGuard guard = {NULL, NULL};
+    JSValue saved_exc;
+    JSValue saved_bt;
+    bool saved_in_bt;
+    JSValue ret;
+
+    if (!out_res)
+        return -1;
+    out_res->value = JS_UNDEFINED;
+    out_res->exception = JS_UNDEFINED;
+    out_res->threw = -1;
+    if (!ctx || !expr)
+        return -1;
+
+    rt = ctx->rt;
+    if (qjs_debug_session_active(rt)) {
+        host = rt->debugger;
+        eval_session = host->head.active_session;
+        eval_session->eval_ref_count++;
+        eval_session->in_debug_eval++;
+        if (eval_session->in_debug_eval == 1 && eval_session->signal)
+            qjs_dbg_store_release(&eval_session->signal->abort_eval, 0u);
+        guard.prev = host->head.eval_top;
+        guard.session = eval_session;
+        host->head.eval_top = &guard;
+    }
+
+    saved_exc = rt->current_exception;
+    rt->current_exception = JS_UNINITIALIZED;
+    saved_bt = ctx->error_back_trace;
+    ctx->error_back_trace = JS_UNDEFINED;
+    saved_in_bt = rt->in_build_stack_trace;
+    rt->in_build_stack_trace = false;
+
+    ret = JS_Eval(ctx, expr, expr_len, "<debugger>", eval_flags);
+    if (JS_IsException(ret)) {
+        out_res->exception = JS_GetException(ctx);
+        out_res->value = JS_UNDEFINED;
+        out_res->threw = 1;
+    } else {
+        out_res->value = ret;
+        out_res->exception = JS_UNDEFINED;
+        out_res->threw = 0;
+    }
+
+    JS_FreeValueRT(rt, ctx->error_back_trace);
+    ctx->error_back_trace = saved_bt;
+    rt->in_build_stack_trace = saved_in_bt;
+    JS_FreeValueRT(rt, rt->current_exception);
+    rt->current_exception = saved_exc;
+
+    if (eval_session) {
+        host->head.eval_top = guard.prev;
+        eval_session->in_debug_eval--;
+        qjs_dbg_session_release(rt, eval_session);
+    }
+    return 0;
+}
+
+JS_EXTERN int QJS_DebugCallIsolated(JSContext *ctx, JSValueConst func, JSValueConst this_obj,
+                                    int argc, JSValueConst *argv, QJSDebugEvalResult *out_res)
+{
+    JSRuntime *rt;
+    QJSDebugHost *host = NULL;
+    QJSDebugSession *eval_session = NULL;
+    QJSDebugEvalGuard guard = {NULL, NULL};
+    JSValue saved_exc;
+    JSValue saved_bt;
+    bool saved_in_bt;
+    JSValue ret;
+
+    if (!out_res)
+        return -1;
+    out_res->value = JS_UNDEFINED;
+    out_res->exception = JS_UNDEFINED;
+    out_res->threw = -1;
+    if (!ctx)
+        return -1;
+
+    rt = ctx->rt;
+    if (qjs_debug_session_active(rt)) {
+        host = rt->debugger;
+        eval_session = host->head.active_session;
+        eval_session->eval_ref_count++;
+        eval_session->in_debug_eval++;
+        if (eval_session->in_debug_eval == 1 && eval_session->signal)
+            qjs_dbg_store_release(&eval_session->signal->abort_eval, 0u);
+        guard.prev = host->head.eval_top;
+        guard.session = eval_session;
+        host->head.eval_top = &guard;
+    }
+
+    saved_exc = rt->current_exception;
+    rt->current_exception = JS_UNINITIALIZED;
+    saved_bt = ctx->error_back_trace;
+    ctx->error_back_trace = JS_UNDEFINED;
+    saved_in_bt = rt->in_build_stack_trace;
+    rt->in_build_stack_trace = false;
+
+    ret = JS_Call(ctx, func, this_obj, argc, argv);
+    if (JS_IsException(ret)) {
+        out_res->exception = JS_GetException(ctx);
+        out_res->value = JS_UNDEFINED;
+        out_res->threw = 1;
+    } else {
+        out_res->value = ret;
+        out_res->exception = JS_UNDEFINED;
+        out_res->threw = 0;
+    }
+
+    JS_FreeValueRT(rt, ctx->error_back_trace);
+    ctx->error_back_trace = saved_bt;
+    rt->in_build_stack_trace = saved_in_bt;
+    JS_FreeValueRT(rt, rt->current_exception);
+    rt->current_exception = saved_exc;
+
+    if (eval_session) {
+        host->head.eval_top = guard.prev;
+        eval_session->in_debug_eval--;
+        qjs_dbg_session_release(rt, eval_session);
+    }
+    return 0;
+}
+
+/* --- Live Context Enumeration, Creation Callback & Runtime Cleanup Fallback --- */
+
+JS_EXTERN int QJS_DebugGetContexts(JSRuntime *rt, JSContext **out_ctxs, uint32_t max_ctxs,
+                                   uint32_t *out_count)
+{
+    struct list_head *el;
+    JSContext *primary = NULL;
+    uint32_t total = 0;
+
+    if (out_count)
+        *out_count = 0;
+    if (!rt)
+        return -1;
+    if (qjs_debug_session_active(rt))
+        primary = rt->debugger->head.active_session->primary_ctx;
+
+    /* Emit primary_ctx first if it is live in rt->context_list. */
+    if (primary) {
+        list_for_each(el, &rt->context_list)
+        {
+            JSContext *c = list_entry(el, JSContext, link);
+            if (c == primary) {
+                if (out_ctxs && total < max_ctxs)
+                    out_ctxs[total] = c;
+                total++;
+                break;
+            }
+        }
+    }
+    list_for_each(el, &rt->context_list)
+    {
+        JSContext *c = list_entry(el, JSContext, link);
+        if (c == primary)
+            continue;
+        if (out_ctxs && total < max_ctxs)
+            out_ctxs[total] = c;
+        total++;
+    }
+    if (out_count)
+        *out_count = total;
+    return 0;
+}
+
+JS_EXTERN int QJS_DebugSetContextCreatedCallback(JSRuntime *rt, QJSDebugContextCreatedCallback cb,
+                                                 void *opaque)
+{
+    QJSDebugSession *s;
+    if (!rt || !qjs_debug_session_active(rt))
+        return -1;
+    s = rt->debugger->head.active_session;
+    s->ctx_created_cb = cb;
+    s->ctx_created_opaque = opaque;
+    return 0;
+}
+
+JS_EXTERN int QJS_DebugSetRuntimeCleanup(JSRuntime *rt, JSContext *primary_ctx,
+                                         QJSDebugRuntimeCleanupCallback cb, void *opaque)
+{
+    QJSDebugHost *host;
+    if (!rt)
+        return -1;
+    if (!cb) {
+        if (rt->debugger) {
+            rt->debugger->cleanup_ctx = NULL;
+            rt->debugger->cleanup_cb = NULL;
+            rt->debugger->cleanup_opaque = NULL;
+        }
+        return 0;
+    }
+    host = qjs_dbg_get_or_create_host(rt);
+    if (!host)
+        return -1;
+    if (host->cleanup_cb != NULL)
+        return -1;
+    host->cleanup_ctx = primary_ctx;
+    host->cleanup_cb = cb;
+    host->cleanup_opaque = opaque;
+    return 0;
+}
+
+JS_EXTERN int QJS_DebugEvalFunctionIsolated(JSContext *ctx, JSValueConst func_obj,
+                                            QJSDebugEvalResult *out_res)
+{
+    JSRuntime *rt;
+    QJSDebugHost *host = NULL;
+    QJSDebugSession *eval_session = NULL;
+    QJSDebugEvalGuard guard = {NULL, NULL};
+    JSValue saved_exc;
+    JSValue saved_bt;
+    bool saved_in_bt;
+    JSValue ret;
+
+    if (!out_res)
+        return -1;
+    out_res->value = JS_UNDEFINED;
+    out_res->exception = JS_UNDEFINED;
+    out_res->threw = -1;
+    if (!ctx)
+        return -1;
+
+    rt = ctx->rt;
+    if (qjs_debug_session_active(rt)) {
+        host = rt->debugger;
+        eval_session = host->head.active_session;
+        eval_session->eval_ref_count++;
+        eval_session->in_debug_eval++;
+        if (eval_session->in_debug_eval == 1 && eval_session->signal)
+            qjs_dbg_store_release(&eval_session->signal->abort_eval, 0u);
+        guard.prev = host->head.eval_top;
+        guard.session = eval_session;
+        host->head.eval_top = &guard;
+    }
+
+    saved_exc = rt->current_exception;
+    rt->current_exception = JS_UNINITIALIZED;
+    saved_bt = ctx->error_back_trace;
+    ctx->error_back_trace = JS_UNDEFINED;
+    saved_in_bt = rt->in_build_stack_trace;
+    rt->in_build_stack_trace = false;
+
+    ret = JS_EvalFunction(ctx, JS_DupValue(ctx, func_obj));
+    if (JS_IsException(ret)) {
+        out_res->exception = JS_GetException(ctx);
+        out_res->value = JS_UNDEFINED;
+        out_res->threw = 1;
+    } else {
+        out_res->value = ret;
+        out_res->exception = JS_UNDEFINED;
+        out_res->threw = 0;
+    }
+
+    JS_FreeValueRT(rt, ctx->error_back_trace);
+    ctx->error_back_trace = saved_bt;
+    rt->in_build_stack_trace = saved_in_bt;
+    JS_FreeValueRT(rt, rt->current_exception);
+    rt->current_exception = saved_exc;
+
+    if (eval_session) {
+        host->head.eval_top = guard.prev;
+        eval_session->in_debug_eval--;
+        qjs_dbg_session_release(rt, eval_session);
+    }
+    return 0;
 }
