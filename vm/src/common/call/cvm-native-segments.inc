@@ -148,6 +148,11 @@ static JSValue JS_CVMResumeEntry(JSContext *caller_ctx, JSValueConst func, JSVal
     if (check_dump_flag(caller_ctx->rt, JS_DUMP_BYTECODE_STEP))
         mode = 2;
 #endif
+#ifdef QJS_DEBUGGER
+    if (unlikely(*QJS_TURBO_FRAME_STATE_PTR(caller_ctx->rt) == 2 ||
+                 qjs_debug_use_debug_interp(caller_ctx->rt)))
+        mode = 2;
+#endif
     if (unlikely(mode == 2)) {
 #ifdef QJS_CVM_USE_LEGACY_CALL_INTERNAL
         return JS_LegacyCallInternal(caller_ctx, func, this_val, new_target, argc, argv, flags);
@@ -237,6 +242,10 @@ JSValue JS_CVMResumeEntry(JSContext *ctx, JSValueConst func, JSValueConst this_v
     if (check_dump_flag(ctx->rt, JS_DUMP_BYTECODE_STEP))
         mode = 2;
 #endif
+#ifdef QJS_DEBUGGER
+    if (unlikely(*QJS_TURBO_FRAME_STATE_PTR(ctx->rt) == 2 || qjs_debug_use_debug_interp(ctx->rt)))
+        mode = 2;
+#endif
     if (mode != 2)
         return JS_CVMResumeInternal(ctx, JS_VALUE_GET_PTR(func), NULL);
     return JS_CallInternal(ctx, func, this_val, new_target, argc, argv, flags);
@@ -246,12 +255,19 @@ JSValue JS_CVMResumeEntry(JSContext *ctx, JSValueConst func, JSValueConst this_v
 /* Switch-dispatch and QJS_CVM_FAST_NATIVE backends re-enter native segments
  * across slow opcodes via a single eligible-opcode check before dispatch.
  */
+#if defined(QJS_DEBUGGER)
+#define QJS_CVM_DEBUG_GATE(rt_)                                                                    \
+    (*QJS_TURBO_FRAME_STATE_PTR(rt_) != 2 && !qjs_debug_use_debug_interp(rt_))
+#else
+#define QJS_CVM_DEBUG_GATE(rt_) 1
+#endif
+
 #if defined(QJS_CVM_FAST_NATIVE) && DIRECT_DISPATCH
 #define CVM_SEGMENT_TRY()
 #define CVM_SEGMENT_TRY_DIRECT()                                                                   \
     do {                                                                                           \
         uint8_t cvm_s0_, cvm_s1_;                                                                  \
-        if (unlikely(use_native && pc + 10 < cvm_bc_end &&                                         \
+        if (unlikely(use_native && QJS_CVM_DEBUG_GATE(rt) && pc + 10 < cvm_bc_end &&               \
                      (unsigned)((cvm_s0_ = JS_CVMFastEligible[*pc]) - 1u) < 254u &&                \
                      (unsigned)((cvm_s1_ = JS_CVMFastEligible[pc[cvm_s0_]]) - 1u) < 254u &&        \
                      JS_CVMFastEligible[pc[cvm_s0_ + cvm_s1_]] != 0)) {                            \
@@ -264,7 +280,7 @@ JSValue JS_CVMResumeEntry(JSContext *ctx, JSValueConst func, JSValueConst this_v
 #elif defined(QJS_CVM_FAST_NATIVE)
 #define CVM_SEGMENT_TRY()                                                                          \
     do {                                                                                           \
-        if (use_native && JS_CVMFastEligible[*pc]) {                                               \
+        if (use_native && QJS_CVM_DEBUG_GATE(rt) && JS_CVMFastEligible[*pc]) {                     \
             if (likely(pc != last_bail_pc)) {                                                      \
                 sf->cur_sp = sp;                                                                   \
                 pc = js_cvm_reenter_segment(s, b, rt, pc);                                         \
@@ -283,7 +299,7 @@ JSValue JS_CVMResumeEntry(JSContext *ctx, JSValueConst func, JSValueConst this_v
 #include "src/common/call/cvm-native-segment-opcodes.inc"
 #define CVM_SEGMENT_TRY()                                                                          \
     do {                                                                                           \
-        if (use_native && js_cvm_segment_eligible[*pc]) {                                          \
+        if (use_native && QJS_CVM_DEBUG_GATE(rt) && js_cvm_segment_eligible[*pc]) {                \
             native_state.pc = pc;                                                                  \
             native_state.sp = sp;                                                                  \
             JS_CVMRunSegment(&native_state);                                                       \

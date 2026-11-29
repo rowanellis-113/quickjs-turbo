@@ -535,6 +535,9 @@ elseif(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_X86_64")
     target_sources(qjs PRIVATE "${qjs_macos_int_expr}")
 endif()
 target_compile_definitions(qjs PRIVATE ${qjs_defines})
+if(QJS_DEBUGGER)
+    target_compile_definitions(qjs PUBLIC QJS_DEBUGGER)
+endif()
 target_include_directories(
     qjs
     PUBLIC $<BUILD_INTERFACE:${QJS_UPSTREAM_DIR}> $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
@@ -762,6 +765,7 @@ if(QJS_ENABLE_INSTALL)
         qjs PROPERTIES VERSION ${QJS_VERSION_MAJOR}.${QJS_VERSION_MINOR}.${QJS_VERSION_PATCH}
                        SOVERSION ${QJS_VERSION_MAJOR})
     install(FILES "${QJS_UPSTREAM_DIR}/quickjs.h" "${CMAKE_CURRENT_SOURCE_DIR}/quickjs-turbo.h"
+                  "${CMAKE_CURRENT_SOURCE_DIR}/quickjs-turbo-debug.h"
             DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
     if(QJS_BUILD_LIBC)
         install(FILES "${QJS_UPSTREAM_DIR}/quickjs-libc.h" DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})

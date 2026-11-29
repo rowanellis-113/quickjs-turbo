@@ -1,6 +1,7 @@
 /* Process-wide explicit configuration defaults and fallback diagnostics. */
 #include "src/common/internal/turbo-config.h"
 #include "src/common/internal/interpreter-env.h"
+#include "quickjs-turbo-debug.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -180,6 +181,15 @@ JS_EXTERN void QJS_GetTurboDefaults(QJSTurboOptions *opts)
     opts->frame_backend = QJS_TURBO_LOAD_I32(&g_frame_backend);
     opts->hybrid_gc = QJS_TURBO_LOAD_I32(&g_hybrid_gc);
     opts->binding_cell = QJS_TURBO_LOAD_I32(&g_binding_cell);
+}
+
+JS_EXTERN int QJS_DebugIsSupported(void)
+{
+#ifdef QJS_DEBUGGER
+    return 1;
+#else
+    return 0;
+#endif
 }
 
 #ifdef QJS_TURBO_NO_CORE_OVERLAY

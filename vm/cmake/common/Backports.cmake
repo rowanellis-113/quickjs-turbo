@@ -32,11 +32,18 @@ option(QJS_TURBO_COROUTINE_SEGMENTS
        "Enable QuickJS-Turbo coroutine segment fast paths in the core overlay" ON)
 option(QJS_HYBRID_GC "Build hybrid reference counting with generational partial cycle collection"
        ${QJS_ENABLE_TURBO_CORE_OVERLAY})
+option(QJS_DEBUGGER "Build zero-overhead dev debugger overlay" OFF)
 if(QJS_PROPERTY_IC AND NOT QJS_ENABLE_TURBO_CORE_OVERLAY)
     message(FATAL_ERROR "Property IC requires the declared core overlay")
 endif()
 if(QJS_HYBRID_GC AND NOT QJS_ENABLE_TURBO_CORE_OVERLAY)
     message(FATAL_ERROR "Hybrid GC requires the declared core source overlay")
+endif()
+if(QJS_DEBUGGER AND NOT QJS_ENABLE_TURBO_CORE_OVERLAY)
+    message(FATAL_ERROR "QJS_DEBUGGER requires the declared core source overlay")
+endif()
+if(QJS_DEBUGGER AND QJS_DISABLE_PARSER)
+    message(FATAL_ERROR "QJS_DEBUGGER cannot be combined with QJS_DISABLE_PARSER=ON")
 endif()
 if(QJS_BACKPORT_PORTABLE_REGEXP AND NOT QJS_ENABLE_TURBO_CORE_OVERLAY)
     message(FATAL_ERROR "Portable RegExp compatibility requires the declared core source overlay")
@@ -46,6 +53,9 @@ if(QJS_TURBO_COROUTINE_SEGMENTS AND NOT QJS_ENABLE_TURBO_CORE_OVERLAY)
 endif()
 if(QJS_PROPERTY_IC)
     add_compile_definitions(QJS_PROPERTY_IC)
+endif()
+if(QJS_DEBUGGER)
+    add_compile_definitions(QJS_DEBUGGER)
 endif()
 if((QJS_BACKPORT_VALUE64_INIT
     OR QJS_BACKPORT_MIXED_NUMBERS
@@ -110,6 +120,9 @@ function(qjs_apply_declared_backports target)
     if(QJS_HYBRID_GC AND NOT QJS_BACKPORT_NATIVE_MODULES)
         list(APPEND backport_launcher --hybrid-gc)
     endif()
+    if(QJS_DEBUGGER)
+        list(APPEND backport_launcher --debugger)
+    endif()
     set(backport_generation ${backport_launcher})
     list(APPEND backport_launcher --)
     get_target_property(existing_launcher ${target} C_COMPILER_LAUNCHER)
@@ -162,6 +175,10 @@ function(qjs_apply_declared_backports target)
                  "${CMAKE_CURRENT_SOURCE_DIR}/src/common/property/string-key-lookup.inc"
                  "${CMAKE_CURRENT_SOURCE_DIR}/src/common/promise/async-output.inc"
                  "${CMAKE_CURRENT_SOURCE_DIR}/quickjs-turbo.h"
+                 "${CMAKE_CURRENT_SOURCE_DIR}/quickjs-turbo-debug.h"
+                 "${CMAKE_CURRENT_SOURCE_DIR}/tools/common/backports/debugger.py"
+                 "${CMAKE_CURRENT_SOURCE_DIR}/src/common/debug/debug-hooks.h"
+                 "${CMAKE_CURRENT_SOURCE_DIR}/src/common/debug/debug-core.inc"
                  "${CMAKE_CURRENT_SOURCE_DIR}/src/common/internal/turbo-config.h"
                  "${CMAKE_CURRENT_SOURCE_DIR}/src/common/internal/turbo-runtime.inc")
     set_property(

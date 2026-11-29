@@ -42,6 +42,17 @@ def detect_property_ic(build_dir: Path) -> str:
     return "OFF"
 
 
+def detect_debugger(build_dir: Path) -> str:
+    bp = build_dir / "generated/backports/BACKPORTS.json"
+    if bp.is_file():
+        data = json.loads(bp.read_text(encoding="utf-8"))
+        return "ON" if data.get("debugger") else "OFF"
+    cache = build_dir / "CMakeCache.txt"
+    if cache.is_file() and "QJS_DEBUGGER:BOOL=ON" in cache.read_text(encoding="utf-8"):
+        return "ON"
+    return "OFF"
+
+
 def export_bundle(source_root: Path, build_dir: Path, out_root: Path) -> Path:
     source_root = source_root.resolve()
     build_dir = build_dir.resolve()
@@ -92,6 +103,7 @@ def export_bundle(source_root: Path, build_dir: Path, out_root: Path) -> Path:
         "slug": slug,
         "upstream_revision": parse_upstream_pin(source_root),
         "property_ic": detect_property_ic(build_dir),
+        "debugger": detect_debugger(build_dir),
         "file_count": len(files_manifest),
         "files": files_manifest,
     }

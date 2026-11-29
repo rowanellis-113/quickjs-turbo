@@ -117,6 +117,8 @@ file(
     CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/src/common/call/*.inc"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/common/call/*.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/common/debug/*.inc"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/common/debug/*.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/common/memory/*.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/common/memory/*.inc"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/common/property/*.h"
@@ -443,6 +445,7 @@ add_custom_command(
             "${CMAKE_CURRENT_SOURCE_DIR}/tools/arm64/workers/__init__.py"
             "${CMAKE_CURRENT_SOURCE_DIR}/tools/common/backports/hybrid_gc.py"
             "${CMAKE_CURRENT_SOURCE_DIR}/tools/common/backports/keyed_async.py"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/common/backports/debugger.py"
             "${CMAKE_CURRENT_SOURCE_DIR}/src/common/value/dtoa-fast.inc"
             "${CMAKE_CURRENT_BINARY_DIR}/generated/backports/BACKPORTS.json"
             "${CMAKE_BINARY_DIR}/compile_commands.json"

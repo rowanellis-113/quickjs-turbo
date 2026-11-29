@@ -48,9 +48,24 @@ JS_EXTERN int JS_SetRuntimeTurboOptions(JSRuntime *rt, const QJSTurboOptions *op
 #endif
 
     if (opts->frame_backend == QJS_TURBO_OFF) {
+#ifdef QJS_DEBUGGER
+        if (qjs_debug_session_active(rt))
+            qjs_debug_set_saved_frame_state(rt, 2);
+        else
+            *QJS_TURBO_FRAME_STATE_PTR(rt) = 2;
+#else
         *QJS_TURBO_FRAME_STATE_PTR(rt) = 2;
+#endif
     } else if (opts->frame_backend == QJS_TURBO_ON) {
-        *QJS_TURBO_FRAME_STATE_PTR(rt) = (QJS_TURBO_BACKEND_ID != 0) ? 1 : 0;
+        unsigned char desired_state = (QJS_TURBO_BACKEND_ID != 0) ? 1 : 0;
+#ifdef QJS_DEBUGGER
+        if (qjs_debug_session_active(rt))
+            qjs_debug_set_saved_frame_state(rt, desired_state);
+        else
+            *QJS_TURBO_FRAME_STATE_PTR(rt) = desired_state;
+#else
+        *QJS_TURBO_FRAME_STATE_PTR(rt) = desired_state;
+#endif
     }
 
 #ifdef QJS_HYBRID_GC_OVERLAY

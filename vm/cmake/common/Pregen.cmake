@@ -32,6 +32,27 @@ function(qjs_load_pregen_bundle bundle_slug)
                 "QJS_PROPERTY_IC=OFF does not match pregen bundle (${manifest_path} has property_ic=ON)"
         )
     endif()
+    string(
+        JSON
+        manifest_debugger
+        ERROR_VARIABLE
+        manifest_debugger_err
+        GET
+        "${manifest_json}"
+        debugger)
+    if(manifest_debugger_err)
+        set(manifest_debugger "OFF")
+    endif()
+    if(QJS_DEBUGGER AND NOT manifest_debugger STREQUAL "ON")
+        message(
+            FATAL_ERROR
+                "QJS_DEBUGGER=ON does not match pregen bundle (${manifest_path} has debugger=${manifest_debugger})"
+        )
+    elseif(NOT QJS_DEBUGGER AND manifest_debugger STREQUAL "ON")
+        message(
+            FATAL_ERROR
+                "QJS_DEBUGGER=OFF does not match pregen bundle (${manifest_path} has debugger=ON)")
+    endif()
     string(JSON file_count LENGTH "${manifest_json}" files)
     if(file_count EQUAL 0)
         message(FATAL_ERROR "Pregen manifest contains no files: ${manifest_path}")

@@ -45,6 +45,7 @@ parser.add_argument("--native-array-length-module", action="store_true")
 parser.add_argument("--native-regexp-test-module", action="store_true")
 parser.add_argument("--portable-regexp", action="store_true")
 parser.add_argument("--external-compiler-plan", action="store_true")
+parser.add_argument("--debugger", action="store_true")
 parser.add_argument("--generate-only", action="store_true")
 args, command = parser.parse_known_args()
 if command and command[0] == "--":
@@ -309,8 +310,11 @@ assert compiler_body.count(compiler_resolve) == 1
 compiler_entry = (
     "JS_CompilerFunctionPlan" if args.external_compiler_plan else "js_compiler_bytecode_plan"
 )
+compiler_guard = "if (!qjs_debug_session_active(ctx->rt)) " if args.debugger else ""
 compiler_body = compiler_body.replace(
-    compiler_resolve, "    " + compiler_entry + "(ctx, fd); if (resolve_labels(ctx, fd))", 1
+    compiler_resolve,
+    "    " + compiler_guard + compiler_entry + "(ctx, fd); if (resolve_labels(ctx, fd))",
+    1,
 )
 patched = patched[:compiler_start] + compiler_body + patched[compiler_end:]
 fixes.append(
@@ -372,6 +376,17 @@ fixes.append(
     )
 )
 
+if args.debugger:
+    from debugger import core_overlay as debugger_overlay
+
+    patched = debugger_overlay(patched, text, root, args.build_root)
+    fixes.append(
+        dict(
+            mechanism="Opt-in zero-detached-overhead Layer 1 engine debugger core and isolated debug loop",
+            sources=["src/common/debug/debug-hooks.h", "src/common/debug/debug-core.inc"],
+        )
+    )
+
 if text.count("\n") != patched.count("\n"):
     raise ValueError("logical line numbers changed")
 output = args.build_root.resolve() / "generated/backports"
@@ -416,6 +431,7 @@ receipt = dict(
     map_pointer_hash=args.map_pointer_hash,
     property_ic=args.property_ic,
     hybrid_gc=args.hybrid_gc,
+    debugger=args.debugger,
 )
 (output / "BACKPORTS.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
 if args.generate_only:
