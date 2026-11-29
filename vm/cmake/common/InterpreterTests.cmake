@@ -911,6 +911,19 @@ if(QJS_DEBUGGER)
     add_test(NAME interpreter-cdp-protocol COMMAND interpreter-test-cdp_protocol)
     set_tests_properties(interpreter-cdp-protocol PROPERTIES PASS_REGULAR_EXPRESSION
                                                              "CDP_PROTOCOL_PASS")
+
+    if(Python3_EXECUTABLE
+       AND NOT EMSCRIPTEN
+       AND NOT CMAKE_SYSTEM_NAME STREQUAL "WASI")
+        add_test(
+            NAME interpreter-cli-inspect
+            COMMAND
+                "${Python3_EXECUTABLE}" -B
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_cli_inspect.py" --exe
+                "$<TARGET_FILE:qjs_exe>" --runner ${CMAKE_CROSSCOMPILING_EMULATOR})
+        set_tests_properties(interpreter-cli-inspect PROPERTIES PASS_REGULAR_EXPRESSION
+                                                                "CLI_INSPECT_PASS")
+    endif()
 endif()
 if(QJS_PROPERTY_IC)
     add_test(NAME interpreter-property-ic-pic-only

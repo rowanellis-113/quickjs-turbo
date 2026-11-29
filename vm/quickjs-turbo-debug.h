@@ -150,6 +150,7 @@ typedef void (*QJSDebugPromiseRejectionCallback)(JSContext *ctx, JSValueConst pr
                                                  void *opaque);
 typedef void (*QJSDebugShutdownCallback)(JSRuntime *rt, void *opaque);
 typedef void (*QJSDebugRuntimeCleanupCallback)(JSRuntime *rt, void *opaque);
+typedef void (*QJSDebugInterruptCallback)(JSContext *ctx, void *opaque);
 typedef void (*QJSDebugSampleCallback)(JSContext *ctx, void *opaque);
 typedef int (*QJSDebugWriteFn)(const char *data, size_t len, void *opaque);
 
@@ -256,6 +257,9 @@ JS_EXTERN int QJS_DebugSetContextCreatedCallback(JSRuntime *rt, QJSDebugContextC
                                                  void *opaque);
 JS_EXTERN int QJS_DebugSetRuntimeCleanup(JSRuntime *rt, JSContext *primary_ctx,
                                          QJSDebugRuntimeCleanupCallback cb, void *opaque);
+JS_EXTERN int QJS_DebugSetInterruptCallback(JSRuntime *rt, QJSDebugInterruptCallback cb,
+                                            void *opaque);
+JS_EXTERN void QJS_DebugSignalInterrupt(JSRuntime *rt);
 
 /* Isolated global eval / function call with dual-exception & backtrace preservation. */
 JS_EXTERN int QJS_DebugEvalIsolated(JSContext *ctx, const char *expr, size_t expr_len,
@@ -322,6 +326,14 @@ QJS_CDP_EXTERN int QJS_CdpWaitForAttach(QJSCdpSession *session, int timeout_ms);
 QJS_CDP_EXTERN void QJS_CdpStopServer(QJSCdpSession *session);
 QJS_CDP_EXTERN intptr_t QJS_CdpGetWakeupHandle(const QJSCdpSession *session);
 QJS_CDP_EXTERN int QJS_CdpShouldKeepAlive(const QJSCdpSession *session);
+
+/* Optional quickjs-libc idle event-loop wakeup bridge (available when quickjs-libc is linked). */
+typedef int (*QJSStdCdpPollFn)(void *opaque);
+typedef int (*QJSStdCdpKeepAliveFn)(void *opaque);
+
+JS_LIBC_EXTERN void js_std_set_cdp_wakeup(JSRuntime *rt, intptr_t wakeup_handle,
+                                          QJSStdCdpPollFn poll_cb,
+                                          QJSStdCdpKeepAliveFn keep_alive_fn, void *opaque);
 
 #endif /* QJS_DEBUGGER */
 

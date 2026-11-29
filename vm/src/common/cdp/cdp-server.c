@@ -544,6 +544,7 @@ typedef struct CdpHttpConn {
 
 struct QJSCdpServer {
     QJSCdpSession *session;
+    JSRuntime *rt;
 #if defined(_WIN32)
     CdpWs2Api ws2;
     HANDLE io_thread;
@@ -834,8 +835,9 @@ static void cdp_enqueue_in(QJSCdpServer *srv, CdpInMsgKind kind, const char *dat
 #else
     pthread_cond_signal(&srv->in_cv);
 #endif
-    cdp_unlock_in(srv);
     cdp_wake_js(srv);
+    QJS_DebugSignalInterrupt(srv->rt);
+    cdp_unlock_in(srv);
 }
 
 static void cdp_enqueue_out(QJSCdpServer *srv, uint8_t opcode, const uint8_t *data, size_t len)
@@ -2333,9 +2335,82 @@ static void cdp_server_stop_internal(QJSCdpSession *session)
         srv->thread_started = 0;
     }
 
+    (void)QJS_DebugSetInterruptCallback(session->rt, NULL, NULL);
     session->server = NULL;
     QJS_CdpDestroy(session);
     cdp_server_cleanup_partial(srv);
+}
+
+static int cdp_is_eval_method(const char *text, size_t len)
+{
+    char method[96];
+    if (!text || !cdp_json_extract_top_method(text, len, method, sizeof(method)))
+        return 0;
+    return strcmp(method, "Runtime.evaluate") == 0 ||
+           strcmp(method, "Runtime.callFunctionOn") == 0 ||
+           strcmp(method, "Runtime.runScript") == 0 || strcmp(method, "Runtime.compileScript") == 0;
+}
+
+static void cdp_server_interrupt_cb(JSContext *ctx, void *opaque)
+{
+    QJSCdpServer *srv = (QJSCdpServer *)opaque;
+    (void)ctx;
+    if (!srv || !srv->session)
+        return;
+
+    /* Drain connect/disconnect and non-eval inspector control commands
+     * immediately (even behind queued Runtime.evaluate requests) so hot
+     * first-attach, Debugger.enable and Debugger.pause take effect mid-loop
+     * while preserving JS run-to-completion for deferred eval requests. */
+    for (;;) {
+        CdpInMsg *prev = NULL;
+        CdpInMsg *cur = NULL;
+
+        cdp_lock_in(srv);
+        cur = srv->in_head;
+        while (cur) {
+            if (cur->kind == CDP_IN_TEXT && !cdp_is_eval_method(cur->data, cur->len))
+                break;
+            if (prev == NULL && cur->kind != CDP_IN_TEXT) {
+                /* Head is CDP_IN_CONNECT / CDP_IN_DISCONNECT: process in order. */
+                break;
+            }
+            if (cur->kind != CDP_IN_TEXT) {
+                /* Never reorder connect/disconnect ahead of earlier queued messages. */
+                cur = NULL;
+                break;
+            }
+            prev = cur;
+            cur = cur->next;
+        }
+        if (cur) {
+            if (prev)
+                prev->next = cur->next;
+            else
+                srv->in_head = cur->next;
+            if (cur == srv->in_tail)
+                srv->in_tail = prev;
+            cur->next = NULL;
+            if (!srv->in_head)
+                cdp_drain_js_wake(srv);
+        } else if (!srv->in_head) {
+            cdp_drain_js_wake(srv);
+        }
+        cdp_unlock_in(srv);
+
+        if (!cur)
+            break;
+
+        if (cur->kind == CDP_IN_CONNECT) {
+            (void)QJS_CdpOnClientConnected(srv->session);
+        } else if (cur->kind == CDP_IN_TEXT) {
+            (void)QJS_CdpDispatch(srv->session, cur->data ? cur->data : "", cur->len);
+        } else if (cur->kind == CDP_IN_DISCONNECT) {
+            QJS_CdpOnClientDisconnected(srv->session);
+        }
+        free(cur->data);
+        free(cur);
+    }
 }
 
 static void cdp_server_runtime_cleanup(JSRuntime *rt, void *opaque)
@@ -2448,12 +2523,20 @@ QJS_CDP_EXTERN QJSCdpSession *QJS_CdpStartServer(JSContext *ctx, const QJSCdpSer
     }
     sess->server = srv;
     srv->session = sess;
+    srv->rt = JS_GetRuntime(ctx);
     if (def.break_on_start)
         QJS_CdpSetBreakOnStart(sess, 1);
     if (def.console_flags != 0)
         (void)QJS_CdpInstallConsoleHooks(sess, def.console_flags);
 
-    if (QJS_DebugSetRuntimeCleanup(JS_GetRuntime(ctx), ctx, cdp_server_runtime_cleanup, sess) < 0) {
+    if (QJS_DebugSetRuntimeCleanup(srv->rt, ctx, cdp_server_runtime_cleanup, sess) < 0) {
+        sess->server = NULL;
+        QJS_CdpDestroy(sess);
+        cdp_server_cleanup_partial(srv);
+        return NULL;
+    }
+    if (QJS_DebugSetInterruptCallback(srv->rt, cdp_server_interrupt_cb, srv) < 0) {
+        (void)QJS_DebugSetRuntimeCleanup(srv->rt, NULL, NULL, NULL);
         sess->server = NULL;
         QJS_CdpDestroy(sess);
         cdp_server_cleanup_partial(srv);
@@ -2463,7 +2546,8 @@ QJS_CDP_EXTERN QJSCdpSession *QJS_CdpStartServer(JSContext *ctx, const QJSCdpSer
 #if defined(_WIN32)
     srv->io_thread = CreateThread(NULL, 0, cdp_io_thread_main, srv, 0, NULL);
     if (!srv->io_thread) {
-        (void)QJS_DebugSetRuntimeCleanup(JS_GetRuntime(ctx), NULL, NULL, NULL);
+        (void)QJS_DebugSetInterruptCallback(srv->rt, NULL, NULL);
+        (void)QJS_DebugSetRuntimeCleanup(srv->rt, NULL, NULL, NULL);
         sess->server = NULL;
         QJS_CdpDestroy(sess);
         cdp_server_cleanup_partial(srv);
@@ -2471,7 +2555,8 @@ QJS_CDP_EXTERN QJSCdpSession *QJS_CdpStartServer(JSContext *ctx, const QJSCdpSer
     }
 #else
     if (pthread_create(&srv->io_thread, NULL, cdp_io_thread_main, srv) != 0) {
-        (void)QJS_DebugSetRuntimeCleanup(JS_GetRuntime(ctx), NULL, NULL, NULL);
+        (void)QJS_DebugSetInterruptCallback(srv->rt, NULL, NULL);
+        (void)QJS_DebugSetRuntimeCleanup(srv->rt, NULL, NULL, NULL);
         sess->server = NULL;
         QJS_CdpDestroy(sess);
         cdp_server_cleanup_partial(srv);
@@ -2515,43 +2600,56 @@ static int cdp_parse_host_port(const char *val, char *host_buf, size_t host_cap,
             return -1;
         memcpy(host_buf, val + 1, hlen);
         host_buf[hlen] = '\0';
-        if (rb[1] == ':') {
-            pval = strtoul(rb + 2, &endp, 10);
-            if (!endp || *endp != '\0' || pval > 65535ul)
-                return -1;
-            *out_port = (uint16_t)pval;
-        }
+        if (rb[1] == '\0')
+            return 1;
+        if (rb[1] != ':' || rb[2] == '\0' || rb[2] < '0' || rb[2] > '9')
+            return -1;
+        pval = strtoul(rb + 2, &endp, 10);
+        if (!endp || *endp != '\0' || pval > 65535ul)
+            return -1;
+        *out_port = (uint16_t)pval;
         return 1;
     }
 
     colon = strrchr(val, ':');
     if (colon) {
         size_t hlen = (size_t)(colon - val);
+        if (strchr(val, ':') != colon)
+            return -1;
+        if (colon[1] == '\0' || colon[1] < '0' || colon[1] > '9')
+            return -1;
         if (hlen > 0) {
             if (hlen >= host_cap)
                 return -1;
             memcpy(host_buf, val, hlen);
             host_buf[hlen] = '\0';
         }
-        if (colon[1] != '\0') {
-            pval = strtoul(colon + 1, &endp, 10);
-            if (!endp || *endp != '\0' || pval > 65535ul)
-                return -1;
-            *out_port = (uint16_t)pval;
-        }
-        return 1;
-    }
-
-    /* Digits only -> port; otherwise hostname with default port 9229. */
-    pval = strtoul(val, &endp, 10);
-    if (endp && *endp == '\0') {
-        if (pval > 65535ul)
+        pval = strtoul(colon + 1, &endp, 10);
+        if (!endp || *endp != '\0' || pval > 65535ul)
             return -1;
         *out_port = (uint16_t)pval;
         return 1;
     }
+
+    /* Digits only -> port; otherwise hostname with default port 9229. */
+    if (val[0] >= '0' && val[0] <= '9') {
+        pval = strtoul(val, &endp, 10);
+        if (endp && *endp == '\0') {
+            if (pval > 65535ul)
+                return -1;
+            *out_port = (uint16_t)pval;
+            return 1;
+        }
+    }
+    if (strlen(val) >= host_cap)
+        return -1;
     snprintf(host_buf, host_cap, "%s", val);
     return 1;
+}
+
+static int cdp_env_is_active(const char *val)
+{
+    return val && val[0] && strcmp(val, "0") != 0 && cdp_strcasecmp(val, "false") != 0;
 }
 
 QJS_CDP_EXTERN QJSCdpSession *QJS_CdpStartFromEnv(JSContext *ctx)
@@ -2566,10 +2664,10 @@ QJS_CDP_EXTERN QJSCdpSession *QJS_CdpStartFromEnv(JSContext *ctx)
 
     if (!ctx)
         return NULL;
-    if (env_brk && env_brk[0] && strcmp(env_brk, "0") != 0) {
+    if (cdp_env_is_active(env_brk)) {
         spec = env_brk;
         brk = 1;
-    } else if (env_ins && env_ins[0] && strcmp(env_ins, "0") != 0) {
+    } else if (cdp_env_is_active(env_ins)) {
         spec = env_ins;
         brk = 0;
     } else {

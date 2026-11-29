@@ -262,6 +262,10 @@ struct QJSDebugHost {
     JSContext *cleanup_ctx;
     QJSDebugRuntimeCleanupCallback cleanup_cb;
     void *cleanup_opaque;
+    QJSDebugInterruptCallback interrupt_cb;
+    void *interrupt_opaque;
+    qjs_dbg_atomic_u32 interrupt_pending;
+    uint32_t in_interrupt_cb;
 };
 
 /* --- Small C-heap utilities --- */
@@ -2172,6 +2176,20 @@ static int qjs_debug_on_interrupt(JSContext *ctx)
         return 0;
     }
     s = host->head.active_session;
+    if (host->interrupt_cb && host->in_interrupt_cb == 0 && (!s || !s->in_pause) &&
+        unlikely(qjs_dbg_load_relaxed(&host->interrupt_pending) != 0u)) {
+        if (qjs_dbg_exchange_acq_rel(&host->interrupt_pending, 0u) != 0u) {
+            QJSDebugInterruptCallback icb = host->interrupt_cb;
+            void *iopaque = host->interrupt_opaque;
+            host->in_interrupt_cb++;
+            icb(ctx, iopaque);
+            host->in_interrupt_cb--;
+            host = rt->debugger;
+            if (!host)
+                return 0;
+            s = host->head.active_session;
+        }
+    }
     if (!s)
         return 0;
 
@@ -3849,6 +3867,40 @@ JS_EXTERN int QJS_DebugSetRuntimeCleanup(JSRuntime *rt, JSContext *primary_ctx,
     host->cleanup_cb = cb;
     host->cleanup_opaque = opaque;
     return 0;
+}
+
+JS_EXTERN int QJS_DebugSetInterruptCallback(JSRuntime *rt, QJSDebugInterruptCallback cb,
+                                            void *opaque)
+{
+    QJSDebugHost *host;
+    if (!rt)
+        return -1;
+    if (!cb) {
+        if (rt->debugger) {
+            rt->debugger->interrupt_cb = NULL;
+            rt->debugger->interrupt_opaque = NULL;
+            qjs_dbg_store_release(&rt->debugger->interrupt_pending, 0u);
+        }
+        return 0;
+    }
+    host = qjs_dbg_get_or_create_host(rt);
+    if (!host)
+        return -1;
+    host->interrupt_cb = cb;
+    host->interrupt_opaque = opaque;
+    qjs_dbg_store_release(&host->interrupt_pending, 0u);
+    return 0;
+}
+
+JS_EXTERN void QJS_DebugSignalInterrupt(JSRuntime *rt)
+{
+    QJSDebugHost *host;
+    if (!rt)
+        return;
+    host = rt->debugger;
+    if (!host)
+        return;
+    qjs_dbg_store_release(&host->interrupt_pending, 1u);
 }
 
 JS_EXTERN int QJS_DebugEvalFunctionIsolated(JSContext *ctx, JSValueConst func_obj,

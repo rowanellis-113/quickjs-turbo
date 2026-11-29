@@ -69,7 +69,7 @@ if libc_matching:
         raise ValueError("expected one pinned libc compiler input")
     from file_loader import compiler_input
 
-    command[libc_matching[0]] = str(compiler_input(root, args.build_root))
+    command[libc_matching[0]] = str(compiler_input(root, args.build_root, debugger=args.debugger))
     raise SystemExit(subprocess.call(command))
 original = source_file(root, "quickjs.c").resolve()
 core_candidates = {original, (build_root / "quickjs.c").resolve()}
@@ -437,7 +437,11 @@ receipt = dict(
 if args.generate_only:
     from file_loader import compiler_input
 
-    compiler_input(root, args.build_root)
+    compiler_input(root, args.build_root, debugger=args.debugger)
+    if args.debugger:
+        from qjs_cli import compiler_input as cli_compiler_input
+
+        cli_compiler_input(root, args.build_root)
     raise SystemExit(0)
 command[matching[0]] = str(target)
 raise SystemExit(subprocess.call(command))

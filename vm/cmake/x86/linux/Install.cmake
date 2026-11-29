@@ -1,5 +1,5 @@
 if(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "LINUX_X86_64")
-    if(TARGET qjs_exe)
+    if(TARGET qjs_exe AND NOT QJS_USE_PREGEN_ASM)
         add_custom_command(
             TARGET qjs_exe
             POST_BUILD
@@ -20,7 +20,7 @@ if(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "LINUX_X86_64")
             "${CMAKE_CURRENT_SOURCE_DIR}/docs/architecture/x86/linux/workers/LINUX-*.txt")
         set(qjs_linux_install_files "${CMAKE_CURRENT_BINARY_DIR}/interpreter-backend.json"
                                     ${qjs_linux_install_docs})
-        if(TARGET qjs_exe)
+        if(TARGET qjs_exe AND NOT QJS_USE_PREGEN_ASM)
             list(APPEND qjs_linux_install_files "${CMAKE_CURRENT_BINARY_DIR}/BUILD.json"
                  "${CMAKE_CURRENT_BINARY_DIR}/native-elf.txt")
         endif()

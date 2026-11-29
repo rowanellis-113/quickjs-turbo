@@ -470,6 +470,17 @@ endif()
 if(QJS_BACKPORT_CONTEXT_OOM)
     list(APPEND qjs_sources src/common/bytecode/compiler-plan.c)
 endif()
+if(QJS_BUILD_LIBC AND QJS_USE_PREGEN_ASM)
+    if(QJS_PREGEN_HAS_LIBC)
+        list(REMOVE_ITEM qjs_sources "${QJS_UPSTREAM_DIR}/quickjs-libc.c")
+        list(APPEND qjs_sources "${CMAKE_CURRENT_BINARY_DIR}/generated/libc/quickjs-libc.c")
+    elseif(QJS_DEBUGGER)
+        message(
+            FATAL_ERROR
+                "Pregen bundle manifest missing generated/libc/quickjs-libc.c required for QJS_DEBUGGER=ON"
+        )
+    endif()
+endif()
 add_library(qjs ${qjs_sources})
 add_library(qjs::qjs ALIAS qjs)
 add_library(quickjs-turbo::qjs ALIAS qjs)
@@ -590,7 +601,18 @@ if(WIN32)
 endif()
 
 if(NOT QJS_BUILD_LIBC)
-    add_library(qjs-libc STATIC EXCLUDE_FROM_ALL "${QJS_UPSTREAM_DIR}/quickjs-libc.c")
+    set(qjs_libc_source "${QJS_UPSTREAM_DIR}/quickjs-libc.c")
+    if(QJS_USE_PREGEN_ASM)
+        if(QJS_PREGEN_HAS_LIBC)
+            set(qjs_libc_source "${CMAKE_CURRENT_BINARY_DIR}/generated/libc/quickjs-libc.c")
+        elseif(QJS_DEBUGGER)
+            message(
+                FATAL_ERROR
+                    "Pregen bundle manifest missing generated/libc/quickjs-libc.c required for QJS_DEBUGGER=ON"
+            )
+        endif()
+    endif()
+    add_library(qjs-libc STATIC EXCLUDE_FROM_ALL "${qjs_libc_source}")
     qjs_apply_declared_backports(qjs-libc)
     target_include_directories(qjs-libc PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${QJS_UPSTREAM_DIR}")
     target_compile_definitions(qjs-libc PRIVATE ${qjs_defines})
@@ -628,8 +650,38 @@ if(QJS_BUILD_CLI)
     target_compile_definitions(qjsc PRIVATE ${qjs_defines})
     target_link_libraries(qjsc PRIVATE qjs)
 
+    set(qjs_cli_source "${QJS_UPSTREAM_DIR}/qjs.c")
+    if(QJS_DEBUGGER)
+        set(qjs_cli_gen "${CMAKE_CURRENT_BINARY_DIR}/generated/cli/qjs.c")
+        if(QJS_USE_PREGEN_ASM)
+            if(NOT QJS_PREGEN_HAS_CLI)
+                message(
+                    FATAL_ERROR
+                        "Pregen bundle manifest missing generated/cli/qjs.c required for QJS_DEBUGGER=ON"
+                )
+            endif()
+        else()
+            find_package(Python3 REQUIRED COMPONENTS Interpreter)
+            add_custom_command(
+                OUTPUT "${qjs_cli_gen}" "${CMAKE_CURRENT_BINARY_DIR}/generated/cli/QJS-CLI.json"
+                COMMAND
+                    "${Python3_EXECUTABLE}" -B
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/common/backports/qjs_cli.py" --source-root
+                    "${CMAKE_CURRENT_SOURCE_DIR}" --build-root "${CMAKE_CURRENT_BINARY_DIR}"
+                DEPENDS "${QJS_UPSTREAM_DIR}/qjs.c"
+                        "${CMAKE_CURRENT_SOURCE_DIR}/tools/common/backports/qjs_cli.py"
+                        "${CMAKE_CURRENT_SOURCE_DIR}/src/common/debug/qjs-cli-inspect.inc"
+                COMMENT "Generate CLI inspector overlay (generated/cli/qjs.c)"
+                VERBATIM)
+        endif()
+        set(qjs_cli_source "${qjs_cli_gen}")
+        set_source_files_properties(
+            "${qjs_cli_gen}"
+            PROPERTIES OBJECT_DEPENDS
+                       "${CMAKE_CURRENT_SOURCE_DIR}/src/common/debug/qjs-cli-inspect.inc")
+    endif()
     add_executable(qjs_exe "${QJS_UPSTREAM_DIR}/gen/repl.c" "${QJS_UPSTREAM_DIR}/gen/standalone.c"
-                           "${QJS_UPSTREAM_DIR}/qjs.c")
+                           "${qjs_cli_source}")
     add_qjs_libc_if_needed(qjs_exe)
     add_static_if_needed(qjs_exe)
     set_target_properties(
@@ -639,6 +691,10 @@ if(QJS_BUILD_CLI)
                    COMPILE_PDB_NAME "qjs_cli")
     target_compile_definitions(qjs_exe PRIVATE ${qjs_defines})
     target_link_libraries(qjs_exe PRIVATE qjs)
+    if(QJS_DEBUGGER)
+        target_include_directories(qjs_exe PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+        target_link_libraries(qjs_exe PRIVATE quickjs-turbo::qjs-cdp)
+    endif()
     if(NOT WIN32)
         set_target_properties(qjs_exe PROPERTIES ENABLE_EXPORTS TRUE)
     endif()

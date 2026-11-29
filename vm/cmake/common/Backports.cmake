@@ -187,7 +187,8 @@ function(qjs_apply_declared_backports target)
         PROPERTY OBJECT_DEPENDS
                  "${CMAKE_CURRENT_SOURCE_DIR}/tools/common/backports/backport-core.py"
                  "${CMAKE_CURRENT_SOURCE_DIR}/tools/common/backports/file_loader.py"
-                 "${CMAKE_CURRENT_SOURCE_DIR}/src/common/io/file-load.inc")
+                 "${CMAKE_CURRENT_SOURCE_DIR}/src/common/io/file-load.inc"
+                 "${CMAKE_CURRENT_SOURCE_DIR}/src/common/debug/libc-cdp-wakeup.inc")
     # Prepare private compiler inputs before Ninja starts compiling. Creating
     # them in the launcher makes their mtimes newer than Ninja's command-start
     # record and forces an otherwise unchanged first incremental build.
@@ -200,9 +201,15 @@ function(qjs_apply_declared_backports target)
     set_property(
         DIRECTORY
         APPEND
-        PROPERTY CMAKE_CONFIGURE_DEPENDS "${QJS_UPSTREAM_DIR}/quickjs.c"
-                 "${QJS_UPSTREAM_DIR}/quickjs.h" "${QJS_UPSTREAM_DIR}/quickjs-libc.c"
-                 ${backport_core_dependencies} ${backport_libc_dependencies})
+        PROPERTY CMAKE_CONFIGURE_DEPENDS
+                 "${QJS_UPSTREAM_DIR}/quickjs.c"
+                 "${QJS_UPSTREAM_DIR}/quickjs.h"
+                 "${QJS_UPSTREAM_DIR}/quickjs-libc.c"
+                 "${QJS_UPSTREAM_DIR}/qjs.c"
+                 "${CMAKE_CURRENT_SOURCE_DIR}/tools/common/backports/qjs_cli.py"
+                 "${CMAKE_CURRENT_SOURCE_DIR}/src/common/debug/qjs-cli-inspect.inc"
+                 ${backport_core_dependencies}
+                 ${backport_libc_dependencies})
     get_property(backport_generated GLOBAL PROPERTY QJS_DECLARED_BACKPORTS_READY)
     if(NOT backport_generated)
         execute_process(
