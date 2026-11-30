@@ -35,6 +35,10 @@ On V8-v7, turbo.6 reached **97.6% of Node v24.13.0 --jitless** and **1.69× Bell
 - **100% `quickjs.h` Drop-In ABI** — Unmodified QuickJS-NG `0.17.0` (`BC_VERSION 29` / `txiki.js v26.11.0`), with optional `quickjs-turbo.h` density & slab-purge APIs (`JS_PurgePropertyIC`).
 - **Chrome DevTools Inspector** — Set breakpoints, record CPU profiles, and stream heap snapshots. The inspector is off by default. Build with `-DQJS_DEBUGGER=ON`, then run `qjs --inspect-brk script.js` and attach Chrome DevTools.
 
+![Chrome DevTools attached to QuickJS-Turbo: a breakpoint in orders.js shows subtotal 100 and tax 20, Watch evaluates their sum to 120, and the Performance and Memory panels show the CPU profile and heap snapshot.](vm/docs/architecture/common/assets/cdp-inspector.gif)
+
+[Try the CDP debugger walkthrough](vm/docs/architecture/common/CDP-DEBUGGING.md)
+
 ---
 
 ## Multi-platform support
