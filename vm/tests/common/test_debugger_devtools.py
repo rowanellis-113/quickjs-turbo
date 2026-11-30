@@ -46,7 +46,7 @@ def check_frontend(page, exe, root):
         loc = evaluate(
             page,
             f"""(async () => {{
-            const SDK = await import('/devtools/core/sdk/sdk.js');
+            const SDK = await import(new URL('/devtools/core/sdk/sdk.js', document.URL).href);
             globalThis.map = new SDK.SourceMap.SourceMap({json.dumps(parsed["url"])}, {json.dumps(map_url)}, {json.dumps(raw)}, console);
             const price = map.sourceURLs().find(url => url.endsWith('/price.ts'));
             const entry = map.sourceLineMapping(price, 2, 2);
@@ -93,7 +93,8 @@ def check_frontend(page, exe, root):
                 evaluate(
                     page,
                     """(async () => {
-                    const {HeapSnapshotProxy} = await import('/devtools/models/heap_snapshot/heap_snapshot.js');
+                    const url = new URL('/devtools/models/heap_snapshot/heap_snapshot.js', document.URL);
+                    const {HeapSnapshotProxy} = await import(url.href);
                     globalThis.worker = new HeapSnapshotProxy.HeapSnapshotWorkerProxy(() => {}, console);
                     globalThis.loaded = new Promise(resolve => { globalThis.loader = worker.createLoader(1, resolve); });
                 })()""",
@@ -166,7 +167,17 @@ def main():
             active = profile / "DevToolsActivePort"
             deadline = time.monotonic() + 30
             while time.monotonic() < deadline:
-                if active.is_file() and len(active.read_text().splitlines()) == 2:
+                try:
+                    endpoint = active.read_text(encoding="ascii").splitlines()
+                except (FileNotFoundError, PermissionError):
+                    # Windows can see the profile file while Chrome still holds its write lock.
+                    endpoint = []
+                if (
+                    len(endpoint) == 2
+                    and endpoint[0].isdigit()
+                    and endpoint[1].startswith("/devtools/browser/")
+                ):
+                    port, browser_path = endpoint
                     break
                 if chrome.poll() is not None:
                     raise RuntimeError(
@@ -175,7 +186,6 @@ def main():
                 time.sleep(0.1)
             else:
                 raise TimeoutError("Chrome did not publish DevToolsActivePort within 30 seconds")
-            port, browser_path = active.read_text().splitlines()
             browser = WsClient("127.0.0.1", int(port), browser_path.lstrip("/"))
             target = browser.call("Target.createTarget", url="about:blank")["result"]["targetId"]
             page = WsClient("127.0.0.1", int(port), "devtools/page/" + target)
