@@ -24,7 +24,7 @@ static uint8_t *compile(JSContext *ctx, const char *pattern, int flags, int *len
 {
     char error[128];
     uint8_t *code = lre_compile(length, error, sizeof(error), pattern, strlen(pattern), flags, ctx);
-    assert(code && !error[0] && *length > 24 && code[19] == OP_literal_hint);
+    assert(code && !error[0] && *length > 26 && code[21] == OP_literal_hint);
     assert(!lre_prepare_bytecode(code, *length, true));
     return code;
 }
@@ -49,19 +49,19 @@ static void raw_cases(JSContext *ctx)
         memcpy(copy, code, length);
         switch (mutation) {
         case 0:
-            put_u16(copy + 20, 0);
+            put_u16(copy + 22, 0);
             break;
         case 1:
-            put_u16(copy + 20, 3);
+            put_u16(copy + 22, 3);
             break;
         case 2:
-            copy[22] = 1;
+            copy[24] = 1;
             break;
         case 3:
-            copy[23] = 0;
+            copy[25] = 0;
             break;
         case 4:
-            copy[26] = OP_any;
+            copy[29] = OP_any;
             break;
         case 5:
             copy[0] |= LRE_FLAG_IGNORECASE;
@@ -70,10 +70,10 @@ static void raw_cases(JSContext *ctx)
             copy[2] = 2;
             break;
         case 7:
-            copy[3] = 1;
+            copy[4] = 1;
             break;
         case 8:
-            put_u32(copy + 9, 5);
+            put_u32(copy + 17, 5);
             break;
         case 9:
             copy[length - 1] = OP_any;
@@ -84,7 +84,7 @@ static void raw_cases(JSContext *ctx)
     }
     memcpy(copy, code, length);
     assert(!lre_prepare_bytecode(copy, length, false));
-    assert(copy[19] == OP_goto && !get_u32(copy + 20));
+    assert(copy[21] == OP_goto && !get_u32(copy + 22));
     assert(!lre_prepare_bytecode(copy, length, true));
     assert(lre_exec(capture, copy, bytes, 0, 7, 0, ctx) == 1);
     assert(capture[0] == bytes + 2 && capture[1] == bytes + 4);

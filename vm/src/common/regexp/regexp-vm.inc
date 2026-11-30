@@ -313,7 +313,7 @@ static no_inline intptr_t FRAME_RE_EXEC_NAME(REExecContext *s, uint8_t **capture
                     }
                 } else if (opcode == REOP_split_goto_first && (int)val < 0 &&
                            pc + 3 <= s->bytecode_end && pc[0] == REOP_save_end &&
-                           pc[1] < (uint32_t)s->capture_count && pc[2] == REOP_match) {
+                           get_u16(pc + 1) < (uint32_t)s->capture_count && pc[3] == REOP_match) {
                     const uint8_t *target = pc + (int)val;
                     int handled = 0;
                     cptr = lre_greedy_tail_scan8(s, target, pc, cptr, cbuf_end, &handled);
@@ -413,7 +413,8 @@ static no_inline intptr_t FRAME_RE_EXEC_NAME(REExecContext *s, uint8_t **capture
             RE_VM_NEXT();
             RE_VM_CASE(save_start)
             RE_VM_CASE(save_end)
-            val = *pc++;
+            val = get_u16(pc);
+            pc += 2;
             if (val >= (uint32_t)s->capture_count)
                 return LRE_RET_BYTECODE_ERROR;
             idx = 2 * val + opcode - REOP_save_start;
@@ -422,9 +423,9 @@ static no_inline intptr_t FRAME_RE_EXEC_NAME(REExecContext *s, uint8_t **capture
             RE_VM_CASE(save_reset)
             {
                 uint32_t val2;
-                val = pc[0];
-                val2 = pc[1];
-                pc += 2;
+                val = get_u16(pc);
+                val2 = get_u16(pc + 2);
+                pc += 4;
                 if (val2 >= (uint32_t)s->capture_count)
                     return LRE_RET_BYTECODE_ERROR;
                 CHECK_STACK_SPACE(2 * (val2 - val + 1));
@@ -564,12 +565,13 @@ static no_inline intptr_t FRAME_RE_EXEC_NAME(REExecContext *s, uint8_t **capture
                 uint32_t c1, c2;
                 int i, n;
 
-                n = *pc++;
+                n = get_u16(pc);
+                pc += 2;
                 pc1 = pc;
-                pc += n;
+                pc += n * 2;
 
                 for (i = 0; i < n; i++) {
-                    val = pc1[i];
+                    val = get_u16(pc1 + i * 2);
                     if (val >= s->capture_count)
                         goto no_match;
                     cptr1_start = capture[2 * val];

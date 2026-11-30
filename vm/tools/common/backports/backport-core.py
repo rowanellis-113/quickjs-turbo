@@ -250,6 +250,16 @@ fixes.append(
         sources=["src/common/value/map-string-keys.inc", "src/common/promise/async-output.inc"],
     )
 )
+from realm_isolation import core_overlay as realm_isolation_overlay
+
+patched = realm_isolation_overlay(patched)
+fixes.append(
+    dict(
+        mechanism="Promise reaction jobs queue in the handler's realm; C data functions switch to their owning realm on call",
+        source="src/common/call/realm-isolation.inc",
+        line_count_preserved=True,
+    )
+)
 if args.property_ic:
     from property_ic import core_overlay
 

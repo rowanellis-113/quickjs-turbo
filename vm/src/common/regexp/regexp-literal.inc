@@ -26,14 +26,14 @@ static bool re_literal_body(const uint8_t *p, size_t size, int flags, unsigned c
 {
     unsigned n, has_wide = 0;
     if (captures != 1 || registers || (flags & (LRE_FLAG_IGNORECASE | LRE_FLAG_STICKY)) ||
-        size < 8 || size > 5 + RE_LITERAL_LIMIT * 3 || (size - 5) % 3)
+        size < 10 || size > 7 + RE_LITERAL_LIMIT * 3 || (size - 7) % 3)
         return false;
-    n = (unsigned)((size - 5) / 3);
-    if (!n || n > RE_LITERAL_LIMIT || p[0] != REOP_save_start || p[1] ||
-        p[size - 3] != REOP_save_end || p[size - 2] || p[size - 1] != REOP_match)
+    n = (unsigned)((size - 7) / 3);
+    if (!n || n > RE_LITERAL_LIMIT || p[0] != REOP_save_start || p[1] || p[2] ||
+        p[size - 4] != REOP_save_end || p[size - 3] || p[size - 2] || p[size - 1] != REOP_match)
         return false;
     for (unsigned i = 0; i < n; i++) {
-        const uint8_t *op = p + 2 + i * 3;
+        const uint8_t *op = p + 3 + i * 3;
         unsigned c;
         if (op[0] != REOP_char)
             return false;
@@ -83,10 +83,10 @@ static unsigned re_validate_literal_hint(const uint8_t *bc, size_t size, RELiter
 {
     const uint8_t *body = bc + RE_HEADER_LEN, *hint = body + 11;
     unsigned count, wide;
-    if (size < 11 + RE_LITERAL_HINT_SIZE + 8 || re_literal_prefix_len(body, size) != 11 ||
+    if (size < 11 + RE_LITERAL_HINT_SIZE + 10 || re_literal_prefix_len(body, size) != 11 ||
         hint[0] != REOP_literal_hint || hint[4] != RE_LITERAL_VERSION ||
         !re_literal_body(hint + RE_LITERAL_HINT_SIZE, size - 11 - RE_LITERAL_HINT_SIZE,
-                         lre_get_flags(bc), bc[RE_HEADER_CAPTURE_COUNT],
+                         lre_get_flags(bc), lre_get_capture_count(bc),
                          bc[RE_HEADER_REGISTER_COUNT], &count, &wide, literal, shift) ||
         get_u16(hint + 1) != count || hint[3] != wide)
         return 0;

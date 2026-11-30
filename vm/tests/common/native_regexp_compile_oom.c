@@ -39,8 +39,8 @@ static size_t compile_trial(unsigned offset, int flags, int window)
     if (code) {
         successes++;
         assert(!error[0]);
-        assert(length > 19 && code[19] == (literal ? OP_literal_hint : OP_search_lookahead) &&
-               (literal || (code[20] & 0x80)));
+        assert(length > 21 && code[21] == (literal ? OP_literal_hint : OP_search_lookahead) &&
+               (literal || (code[22] & 0x80)));
         assert(!lre_prepare_bytecode(code, length, true));
         if (!offset)
             printf("SEARCH_COMPILE_NOFAULT kind=%d flags=%d allocations=%zu bytes=%d\n",
@@ -66,7 +66,7 @@ static size_t compile_trial(unsigned offset, int flags, int window)
         assert(capture[0] == (const uint8_t *)(wide + (literal || window ? 1 : 0)) &&
                capture[1] == (const uint8_t *)(wide + units));
         if (!literal)
-            assert((code[20] & 0x40) == (window ? 0x40 : 0));
+            assert((code[22] & 0x40) == (window ? 0x40 : 0));
         if (memory.rejected) {
             ++successful_fallbacks;
             printf("SEARCH_COMPILE_VALID_FALLBACK flags=%d offset=%u calls=%zu\n", flags, offset,
