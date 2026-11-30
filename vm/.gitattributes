@@ -5,6 +5,7 @@ tools/** text eol=lf
 cmake/** text eol=lf
 tests/** text eol=lf
 docs/** text eol=lf
+docs/**/*.gif binary !eol
 ci/** text eol=lf
 CMakeLists.txt text eol=lf
 README.md text eol=lf
