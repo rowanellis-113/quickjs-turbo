@@ -87,11 +87,16 @@ WHITELIST = {
     "vm/src/common/regexp/libregexp-opcode.h": "regexp 16-bit capture port (opcode table consumed by size-driven scanners)",
     "vm/src/common/regexp/regexp-vm.inc": "regexp 16-bit capture port (portable interpreter executor)",
     "vm/src/common/regexp/regexp-literal.inc": "regexp 16-bit capture port (portable literal fast path)",
-    # realm isolation: core overlay injection point + its own fragments.
+    # realm isolation: default-on core overlay + its own fragments. Its two
+    # guest-visible contracts are updated in lockstep: check_debugger.py pins
+    # the realm-on debugger-OFF core baseline, and class-host.c expects CData
+    # callbacks in the owning realm. Both were reviewed with this overlay.
     # JSCFunctionDataRecord is heap-allocated via JS_GetOpaque, not in core-fields.json.
-    "vm/tools/common/backports/backport-core.py": "realm isolation overlay registration (logic-line-preserving injection)",
+    "vm/tools/common/backports/backport-core.py": "realm isolation overlay registration (logic-line-preserving injection, default on)",
     "vm/src/common/call/realm-isolation.inc": "realm isolation helper fragment (product overlay)",
-    "vm/tools/common/backports/realm_isolation.py": "realm isolation core overlay generator",
+    "vm/tools/common/backports/realm_isolation.py": "realm isolation core overlay generator (default on)",
+    "vm/ci/check_debugger.py": "realm-on debugger-OFF core baseline pin (reviewed with the overlay)",
+    "vm/tests/arm64/class-host.c": "CData callbacks now observed in their owning realm under the default-on overlay",
     # White-box tests for the regexp bytecode layout we changed.
     "vm/tests/common/native_regexp_compile_oom.c": "regexp test offset adaptation for widened bytecode",
     "vm/tests/common/native_regexp_literal.c": "regexp test offset adaptation for widened bytecode",

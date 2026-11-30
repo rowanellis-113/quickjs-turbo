@@ -1,12 +1,13 @@
 """Realm-isolation core overlay for the pinned QuickJS-NG 0.17.0 base.
 
-OPT-IN ONLY. This overlay is enabled by --realm-isolation / QJS_REALM_ISOLATION
-and is OFF by default. Fix B (C data function realm switch) is guest-visible:
-it changes the caller context observed by CData callbacks, which conflicts with
-the pinned native class-host owner contract, and either fix changes the
-reviewed debugger-OFF generated core baseline. Enable it only in an opt-in build
-that explicitly re-reviews those contracts; the default build must stay clean so
-the ABI / receipt / debugger-baseline iron law keeps holding.
+DEFAULT ON. This overlay is applied by --realm-isolation / QJS_REALM_ISOLATION,
+which defaults to ON in all official builds. Its two guest-visible contracts
+are updated in lockstep with this overlay: (1) check_debugger.py pins the
+realm-on debugger-OFF generated core baseline, and (2) the native class-host
+owner test expects CData callbacks in the function's owning realm instead of
+the caller context. Do not enable this overlay without keeping both pins in
+sync; the ABI / receipt / debugger-baseline iron law still holds because every
+change is a reviewed core overlay with preserved logical line count.
 
 Fixes applied as line-count-preserving source overlays so the pinned core's
 logical line table stays byte-identical for native creator-call proofs:

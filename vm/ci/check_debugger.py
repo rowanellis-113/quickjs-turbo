@@ -17,8 +17,10 @@ CASES = {
     "interpreter-" + name
     for name in ("debugger-core", "cdp-protocol", "cli-inspect", "debugger-bytecode")
 }
-# Generated core from the pre-debugger d2e7f988 build, excluding its absolute #line path.
-OFF_CORE_SHA256 = "f1267cf4f9dee698f6e8908086e11eb98608ae699c5cd6de83dc0f691ed194b7"
+# Generated core from the reviewed d2e7f988 build with the realm-isolation
+# overlay enabled, excluding its absolute #line path. The realm overlay is a
+# default-on core change; this pin is its reviewed debugger-OFF baseline.
+OFF_CORE_SHA256 = "8d210638d6b4b64ffefcbab01cd909dcd68a048cb7d187a6c4d1501704385b00"
 
 
 def main():
