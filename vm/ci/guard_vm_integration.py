@@ -19,8 +19,10 @@ def protected_files():
     for manifest in sorted((VM / "src").rglob("*.json")):
         entries = json.loads(manifest.read_text(encoding="utf-8"))
         if isinstance(entries, dict):
-            for owner in entries.get("owners", {}):
-                contracts.setdefault("vm/" + owner, set()).add(manifest.relative_to(REPO).as_posix())
+            label = manifest.relative_to(REPO).as_posix()
+            for field in ("owners", "source_owners"):
+                for owner in entries.get(field, {}):
+                    contracts.setdefault("vm/" + owner, set()).add(label)
     for name in ("native-frozen.json", "js-frozen.json"):
         path = VM / "tools/common/format" / name
         label = path.relative_to(REPO).as_posix()
