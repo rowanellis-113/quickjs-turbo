@@ -2,8 +2,7 @@
 
 [![CI](https://github.com/rowanellis-113/quickjs-turbo/actions/workflows/ci.yml/badge.svg)](https://github.com/rowanellis-113/quickjs-turbo/actions/workflows/ci.yml)
 [![Test262](https://github.com/rowanellis-113/quickjs-turbo/actions/workflows/test262.yml/badge.svg)](https://github.com/rowanellis-113/quickjs-turbo/actions/workflows/test262.yml)
-[![Fuzz: seeded replay](https://img.shields.io/badge/fuzz-seeded_replay-6e40c9)](https://github.com/rowanellis-113/quickjs-turbo/actions/workflows/optimization.yml)
-[![Fast paths: C and assembly](https://img.shields.io/badge/fast_paths-C_%2B_ASM-2563eb)](vm/docs/architecture/common/OPTIMIZATION-TESTS.md#path-evidence)
+[![Fuzz CI](https://img.shields.io/github/actions/workflow/status/rowanellis-113/quickjs-turbo/optimization.yml?branch=main&label=fuzz)](https://github.com/rowanellis-113/quickjs-turbo/actions/workflows/optimization.yml)
 [![Release](https://img.shields.io/github/v/release/rowanellis-113/quickjs-turbo?include_prereleases&label=release)](https://github.com/rowanellis-113/quickjs-turbo/releases)
 [![Benchmarks](https://img.shields.io/badge/benchmarks-perf--site-f59e0b)](https://rowanellis-113.github.io/quickjs-turbo/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
@@ -16,7 +15,7 @@
 
 On V8-v7, turbo.6 reached **97.6% of Node v24.13.0 --jitless** and **1.69× Bellard QuickJS 2026-06-04**. Turbo completed **6/17** JetStream workloads faster than Node and **16/17** faster than Bellard. Median JetStream peak RSS was **10.1 MiB** for Turbo and **80.0 MiB** for Node.
 
-| Engine | V8-v7 score ↑ | micro56 ns/op ↓ | JetStream-17 body ms ↓ | V8-v7 peak MiB ↓ |
+| Engine | V8-v7<br>score&nbsp;↑ | micro56<br>ns/op&nbsp;↓ | JetStream-17<br>body&nbsp;ms&nbsp;↓ | V8-v7&nbsp;RSS<br>peak&nbsp;MiB&nbsp;↓ |
 | --- | ---: | ---: | ---: | ---: |
 | QuickJS-Turbo (turbo.6) | 2,342.2 | 39.51 | 132.09 | 156.7 |
 | `Node v24.13.0 --jitless` | 2,400.5 | 37.90 | 115.74 | 462.5 |
