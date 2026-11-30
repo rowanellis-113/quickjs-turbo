@@ -354,12 +354,12 @@ with tempfile.TemporaryDirectory() as tmp:
     )
     nat = bld / "generated/macos-native"
     nat.mkdir(parents=True, exist_ok=True)
-    (nat / "a.c").write_text("int a(void) { return 1; }\n", encoding="utf-8")
-    (nat / "a.S").write_text(".text\n", encoding="utf-8")
+    (nat / "a.c").write_bytes(b"int a(void) { return 1; }\n")
+    (nat / "a.S").write_bytes(b".text\n")
     (nat / "stale.c").write_text("/* leftover */\n", encoding="utf-8")
     kept_inc = nat / "macos-inc/src/kept.inc"
     kept_inc.parent.mkdir(parents=True, exist_ok=True)
-    kept_inc.write_text("/* kept */\n", encoding="utf-8")
+    kept_inc.write_bytes(b"/* kept */\n")
     stale_inc = nat / "macos-inc/src/stale-tls.inc"
     stale_inc.write_text("/* stale */\n", encoding="utf-8")
     adapt_json = {
