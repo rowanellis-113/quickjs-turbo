@@ -24,7 +24,7 @@ static bool re_literal_body(const uint8_t *p, size_t size, int flags, unsigned c
                             unsigned registers, unsigned *count, unsigned *wide,
                             RELiteralBuffer *literal, int shift)
 {
-    unsigned n, has_wide = 0;
+    unsigned n, units = 0, invalid_opcode = 0, surrogate = 0;
     if (captures != 1 || registers || (flags & (LRE_FLAG_IGNORECASE | LRE_FLAG_STICKY)) ||
         size < 8 || size > 5 + RE_LITERAL_LIMIT * 3 || (size - 5) % 3)
         return false;
@@ -35,15 +35,13 @@ static bool re_literal_body(const uint8_t *p, size_t size, int flags, unsigned c
     for (unsigned i = 0; i < n; i++) {
         const uint8_t *op = p + 2 + i * 3;
         unsigned c;
-        if (op[0] != REOP_char)
-            return false;
+        invalid_opcode |= op[0] ^ REOP_char;
         c = get_u16(op + 1);
         /* Unicode-wide code-unit search is sound for nonsurrogate BMP atoms.
          * Astral opcodes and lone-surrogate Unicode patterns keep the VM.
          */
-        if ((flags & (LRE_FLAG_UNICODE | LRE_FLAG_UNICODE_SETS)) && c >= 0xd800 && c <= 0xdfff)
-            return false;
-        has_wide |= c > 255;
+        surrogate |= (c & 0xf800) == 0xd800;
+        units |= c;
         if (literal) {
             if (shift)
                 literal->units[i] = (uint16_t)c;
@@ -51,8 +49,10 @@ static bool re_literal_body(const uint8_t *p, size_t size, int flags, unsigned c
                 literal->bytes[i] = (uint8_t)c;
         }
     }
+    if (invalid_opcode || (surrogate && (flags & (LRE_FLAG_UNICODE | LRE_FLAG_UNICODE_SETS))))
+        return false;
     *count = n;
-    *wide = has_wide;
+    *wide = units > 255;
     return true;
 }
 

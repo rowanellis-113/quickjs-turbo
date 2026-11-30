@@ -19,6 +19,11 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
              COMMAND "${Python3_EXECUTABLE}" -B
                      "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_target_runner.py")
 endif()
+add_executable(interpreter-test-realm_isolation tests/common/test_realm_isolation.c)
+target_link_libraries(interpreter-test-realm_isolation PRIVATE qjs)
+target_compile_definitions(interpreter-test-realm_isolation
+                           PRIVATE QJS_TEST_REALM_ISOLATION=$<BOOL:${QJS_REALM_ISOLATION}>)
+add_test(NAME interpreter-realm-isolation COMMAND interpreter-test-realm_isolation)
 add_executable(interpreter-test-wire_interop tests/common/wire_interop.c)
 target_link_libraries(interpreter-test-wire_interop PRIVATE qjs)
 set(qjs_wire_interop_file "${CMAKE_CURRENT_BINARY_DIR}/wire-interop-local.bin")
@@ -491,6 +496,11 @@ if(QJS_ENABLE_INTERP_FRAME OR QJS_BACKPORT_PORTABLE_REGEXP)
             "QJS_DISABLE_INTERP_FRAME=1;QJS_DISABLE_INTERNAL_INTERP=1;QJS_DISABLE_REGISTER_INTERP=1"
     )
 endif()
+if(QJS_ENABLE_INTERP_FRAME OR QJS_BACKPORT_PORTABLE_REGEXP)
+    add_test(NAME interpreter-regexp-capture-width
+             COMMAND qjs_exe --std
+                     "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_regexp_capture_width.js")
+endif()
 if((QJS_ENABLE_INTERP_FRAME OR QJS_BACKPORT_PORTABLE_REGEXP) AND NOT BUILD_SHARED_LIBS)
     add_executable(interpreter-test-regexp_literal tests/common/native_regexp_literal.c)
     target_link_libraries(interpreter-test-regexp_literal PRIVATE qjs)
@@ -503,6 +513,24 @@ if((QJS_ENABLE_INTERP_FRAME OR QJS_BACKPORT_PORTABLE_REGEXP) AND NOT BUILD_SHARE
         target_compile_options(interpreter-test-regexp_literal PRIVATE -UNDEBUG)
     endif()
     add_test(NAME interpreter-regexp-literal-raw COMMAND interpreter-test-regexp_literal)
+    add_executable(interpreter-test-regexp_anchor_codegen
+                   tests/common/native_regexp_anchor_codegen.c)
+    target_link_libraries(interpreter-test-regexp_anchor_codegen PRIVATE qjs)
+    target_compile_features(interpreter-test-regexp_anchor_codegen PRIVATE c_std_11)
+    if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+        target_compile_options(interpreter-test-regexp_anchor_codegen PRIVATE -UNDEBUG)
+    elseif(WIN32)
+        target_compile_options(interpreter-test-regexp_anchor_codegen PRIVATE /UNDEBUG)
+    else()
+        target_compile_options(interpreter-test-regexp_anchor_codegen PRIVATE -UNDEBUG)
+    endif()
+    add_test(NAME interpreter-regexp-anchor-codegen COMMAND interpreter-test-regexp_anchor_codegen)
+    set_tests_properties(
+        interpreter-regexp-anchor-codegen
+        PROPERTIES
+            ENVIRONMENT
+            "QJS_DISABLE_REGEXP_START_FILTER=1;QJS_DISABLE_REGEXP_LOOKAHEAD=1;QJS_DISABLE_REGEXP_WINDOW=1"
+    )
     add_executable(interpreter-test-regexp_compile_oom tests/common/native_regexp_compile_oom.c)
     target_link_libraries(interpreter-test-regexp_compile_oom PRIVATE qjs)
     target_compile_features(interpreter-test-regexp_compile_oom PRIVATE c_std_11)

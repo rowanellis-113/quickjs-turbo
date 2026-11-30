@@ -24,6 +24,8 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
  * THE SOFTWARE.
  */
+#include "src/common/regexp/regexp-header.h"
+
 static inline bool js_regexp_fast_read_last_index(JSValueConst this_val, int64_t *out)
 {
     JSObject *ro = JS_VALUE_GET_OBJ(this_val);
@@ -112,13 +114,13 @@ static JSValue js_regexp_exec(JSContext *ctx, JSValueConst this_val, int argc, J
     }
 
     re_bytecode = str8(re->bytecode);
-    re_flags = lre_get_flags(re_bytecode);
+    re_flags = get_u16(re_bytecode + RE_HEADER_FLAGS);
     if ((re_flags & (LRE_FLAG_GLOBAL | LRE_FLAG_STICKY)) == 0) {
         last_index = 0;
     }
     str = JS_VALUE_GET_STRING(str_val);
-    capture_count = lre_get_capture_count(re_bytecode);
-    alloc_count = lre_get_alloc_count(re_bytecode);
+    capture_count = re_capture_count(re_bytecode);
+    alloc_count = 2 * capture_count + re_bytecode[RE_HEADER_REGISTER_COUNT];
     if (alloc_count > 0) {
         if (alloc_count <= (int)countof(small_capture)) {
             capture = small_capture;

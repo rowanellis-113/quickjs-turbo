@@ -17,8 +17,10 @@ CASES = {
     "interpreter-" + name
     for name in ("debugger-core", "cdp-protocol", "cli-inspect", "debugger-bytecode")
 }
-# Generated core from the pre-debugger d2e7f988 build, excluding its absolute #line path.
-OFF_CORE_SHA256 = "f1267cf4f9dee698f6e8908086e11eb98608ae699c5cd6de83dc0f691ed194b7"
+# Generated core from the reviewed d2e7f988 build with the realm-isolation
+# overlay enabled, excluding its absolute #line path. The realm overlay is a
+# default-on core change; this pin is its reviewed debugger-OFF baseline.
+OFF_CORE_SHA256 = "bc0fcab658e4f660e7af4b45152d115aacd1c57755e76699c85adea8c62bbe3d"
 
 
 def main():
@@ -82,11 +84,13 @@ def main():
             raise RuntimeError(f"Debugger {mode} registered unexpected tests: {names}")
         if mode == "off":
             first, _, core = (build / "generated/backports/quickjs.c").read_bytes().partition(b"\n")
-            if (
-                not first.startswith(b'#line 1 "')
-                or hashlib.sha256(core).hexdigest() != OFF_CORE_SHA256
-            ):
-                raise RuntimeError("Debugger-OFF generated core differs from the reviewed baseline")
+            actual = hashlib.sha256(core).hexdigest()
+            if not first.startswith(b'#line 1 "') or actual != OFF_CORE_SHA256:
+                raise RuntimeError(
+                    "Debugger-OFF generated core differs from the reviewed baseline: "
+                    f"first={first[:80]!r} core_bytes={len(core)} "
+                    f"expected={OFF_CORE_SHA256} actual={actual}"
+                )
             continue
         for case in cases:
             if any(p["name"] == "PASS_REGULAR_EXPRESSION" for p in case["properties"]):

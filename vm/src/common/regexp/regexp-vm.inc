@@ -411,21 +411,35 @@ static no_inline intptr_t FRAME_RE_EXEC_NAME(REExecContext *s, uint8_t **capture
             if (lre_is_space(c))
                 goto no_match;
             RE_VM_NEXT();
+            RE_VM_CASE(save_start16)
+            RE_VM_CASE(save_end16)
+            val = get_u16(pc);
+            pc += 2;
+            opcode = REOP_save_start + (opcode - REOP_save_start16);
+            goto save_capture;
             RE_VM_CASE(save_start)
             RE_VM_CASE(save_end)
             val = *pc++;
+        save_capture:
             if (val >= (uint32_t)s->capture_count)
                 return LRE_RET_BYTECODE_ERROR;
             idx = 2 * val + opcode - REOP_save_start;
             SAVE_CAPTURE(idx, (uint8_t *)cptr);
             RE_VM_NEXT();
             RE_VM_CASE(save_reset)
+            RE_VM_CASE(save_reset16)
             {
                 uint32_t val2;
-                val = pc[0];
-                val2 = pc[1];
-                pc += 2;
-                if (val2 >= (uint32_t)s->capture_count)
+                if (opcode == REOP_save_reset) {
+                    val = pc[0];
+                    val2 = pc[1];
+                    pc += 2;
+                } else {
+                    val = get_u16(pc);
+                    val2 = get_u16(pc + 2);
+                    pc += 4;
+                }
+                if (val > val2 || val2 >= (uint32_t)s->capture_count)
                     return LRE_RET_BYTECODE_ERROR;
                 CHECK_STACK_SPACE(2 * (val2 - val + 1));
                 while (val <= val2) {
@@ -554,6 +568,10 @@ static no_inline intptr_t FRAME_RE_EXEC_NAME(REExecContext *s, uint8_t **capture
                     goto no_match;
             }
             RE_VM_NEXT();
+            RE_VM_CASE(back_reference16)
+            RE_VM_CASE(back_reference_i16)
+            RE_VM_CASE(backward_back_reference16)
+            RE_VM_CASE(backward_back_reference_i16)
             RE_VM_CASE(back_reference)
             RE_VM_CASE(back_reference_i)
             RE_VM_CASE(backward_back_reference)
@@ -564,12 +582,19 @@ static no_inline intptr_t FRAME_RE_EXEC_NAME(REExecContext *s, uint8_t **capture
                 uint32_t c1, c2;
                 int i, n;
 
-                n = *pc++;
+                bool wide = opcode >= REOP_back_reference16;
+                if (wide) {
+                    n = get_u16(pc);
+                    pc += 2;
+                    opcode = REOP_back_reference + (opcode - REOP_back_reference16);
+                } else {
+                    n = *pc++;
+                }
                 pc1 = pc;
-                pc += n;
+                pc += wide ? n * 2 : n;
 
                 for (i = 0; i < n; i++) {
-                    val = pc1[i];
+                    val = wide ? get_u16(pc1 + i * 2) : pc1[i];
                     if (val >= s->capture_count)
                         goto no_match;
                     cptr1_start = capture[2 * val];

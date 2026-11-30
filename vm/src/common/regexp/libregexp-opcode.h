@@ -76,4 +76,13 @@ DEF(split_guard_next_first, 5)
 DEF(search_lookahead, 4) /* variable maps; byte-only zero-width assertion */
 DEF(literal_hint, 5)     /* proved literal body; legacy encoding is goto(0) */
 
+/* Extended operands. All compact opcode numbers and lengths are part of the v29 format. */
+DEF(save_start16, 3)
+DEF(save_end16, 3)
+DEF(save_reset16, 5)
+DEF(back_reference16, 3)
+DEF(back_reference_i16, 3)
+DEF(backward_back_reference16, 3)
+DEF(backward_back_reference_i16, 3)
+
 #endif /* DEF */
