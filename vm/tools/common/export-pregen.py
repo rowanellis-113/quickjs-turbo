@@ -31,24 +31,16 @@ def parse_upstream_pin(source_root: Path) -> str:
     return m.group(1)
 
 
-def detect_property_ic(build_dir: Path) -> str:
-    bp = build_dir / "generated/backports/BACKPORTS.json"
-    if bp.is_file():
-        data = json.loads(bp.read_text(encoding="utf-8"))
-        return "ON" if data.get("property_ic") else "OFF"
+def detect_core_option(build_dir: Path, field: str) -> str:
+    receipt = build_dir / "generated/backports/BACKPORTS.json"
+    if receipt.is_file():
+        options = json.loads(receipt.read_text(encoding="utf-8"))
+        return "ON" if options.get(field) else "OFF"
     cache = build_dir / "CMakeCache.txt"
-    if cache.is_file() and "QJS_PROPERTY_IC:BOOL=ON" in cache.read_text(encoding="utf-8"):
-        return "ON"
-    return "OFF"
-
-
-def detect_debugger(build_dir: Path) -> str:
-    bp = build_dir / "generated/backports/BACKPORTS.json"
-    if bp.is_file():
-        data = json.loads(bp.read_text(encoding="utf-8"))
-        return "ON" if data.get("debugger") else "OFF"
-    cache = build_dir / "CMakeCache.txt"
-    if cache.is_file() and "QJS_DEBUGGER:BOOL=ON" in cache.read_text(encoding="utf-8"):
+    if (
+        cache.is_file()
+        and f"QJS_{field.upper()}:BOOL=ON" in cache.read_text(encoding="utf-8").splitlines()
+    ):
         return "ON"
     return "OFF"
 
@@ -159,8 +151,9 @@ def export_bundle(source_root: Path, build_dir: Path, out_root: Path) -> Path:
         "backend": effective,
         "slug": slug,
         "upstream_revision": parse_upstream_pin(source_root),
-        "property_ic": detect_property_ic(build_dir),
-        "debugger": detect_debugger(build_dir),
+        "property_ic": detect_core_option(build_dir, "property_ic"),
+        "debugger": detect_core_option(build_dir, "debugger"),
+        "realm_isolation": detect_core_option(build_dir, "realm_isolation"),
         "file_count": len(files_manifest),
         "files": files_manifest,
     }

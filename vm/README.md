@@ -32,6 +32,23 @@ Embedders can link `quickjs-turbo::qjs` (with local host-LTO isolation and
 [HYBRID-GC.txt](docs/architecture/common/HYBRID-GC.txt), and
 [ABI-AND-BASELINE-JIT.txt](docs/architecture/common/ABI-AND-BASELINE-JIT.txt).
 
+### Realm and RegExp compatibility
+
+With the default `QJS_REALM_ISOLATION=ON`, Promise reaction jobs use their
+handler's Realm and callbacks created by `JS_NewCFunctionData` use their
+creation context. Embedders that depend on the caller context can configure
+`-DQJS_REALM_ISOLATION=OFF`. A pre-generated bundle and its consumer must use
+the same setting. Released bundles predating this option use `OFF`.
+
+RegExp literals with up to 254 explicit capture groups retain their v29
+encoding and can be exchanged with earlier QuickJS-Turbo builds. Patterns
+with 255 to 65,535 groups use the extended representation and require an
+updated reader. Group zero represents the whole match in both formats.
+
+To list changes to pinned sources and native owners during a port, run
+`python vm/ci/guard_vm_integration.py --range main..HEAD`. Add `--check` to
+make protected-file changes fail the command.
+
 ### Windows x86-64 (`WIN_X86_64`)
 
 ```powershell

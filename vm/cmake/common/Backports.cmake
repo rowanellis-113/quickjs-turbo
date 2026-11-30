@@ -33,6 +33,11 @@ option(QJS_TURBO_COROUTINE_SEGMENTS
 option(QJS_HYBRID_GC "Build hybrid reference counting with generational partial cycle collection"
        ${QJS_ENABLE_TURBO_CORE_OVERLAY})
 option(QJS_DEBUGGER "Build zero-overhead dev debugger overlay" OFF)
+option(QJS_REALM_ISOLATION "Queue promise jobs and C data calls in their owning realm"
+       ${QJS_ENABLE_TURBO_CORE_OVERLAY})
+if(QJS_REALM_ISOLATION AND NOT QJS_ENABLE_TURBO_CORE_OVERLAY)
+    message(FATAL_ERROR "Realm isolation requires the declared core source overlay")
+endif()
 if(QJS_PROPERTY_IC AND NOT QJS_ENABLE_TURBO_CORE_OVERLAY)
     message(FATAL_ERROR "Property IC requires the declared core overlay")
 endif()
@@ -123,6 +128,9 @@ function(qjs_apply_declared_backports target)
     if(QJS_DEBUGGER)
         list(APPEND backport_launcher --debugger)
     endif()
+    if(QJS_REALM_ISOLATION)
+        list(APPEND backport_launcher --realm-isolation)
+    endif()
     set(backport_generation ${backport_launcher})
     list(APPEND backport_launcher --)
     get_target_property(existing_launcher ${target} C_COMPILER_LAUNCHER)
@@ -177,6 +185,8 @@ function(qjs_apply_declared_backports target)
                  "${CMAKE_CURRENT_SOURCE_DIR}/quickjs-turbo.h"
                  "${CMAKE_CURRENT_SOURCE_DIR}/quickjs-turbo-debug.h"
                  "${CMAKE_CURRENT_SOURCE_DIR}/tools/common/backports/debugger.py"
+                 "${CMAKE_CURRENT_SOURCE_DIR}/tools/common/backports/realm_isolation.py"
+                 "${CMAKE_CURRENT_SOURCE_DIR}/src/common/call/realm-isolation.inc"
                  "${CMAKE_CURRENT_SOURCE_DIR}/src/common/debug/debug-hooks.h"
                  "${CMAKE_CURRENT_SOURCE_DIR}/src/common/debug/debug-core.inc"
                  "${CMAKE_CURRENT_SOURCE_DIR}/src/common/debug/debug-heap.inc"

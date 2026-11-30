@@ -53,6 +53,54 @@ function(qjs_load_pregen_bundle bundle_slug)
             FATAL_ERROR
                 "QJS_DEBUGGER=OFF does not match pregen bundle (${manifest_path} has debugger=ON)")
     endif()
+    string(
+        JSON
+        bundle_realm
+        ERROR_VARIABLE
+        realm_error
+        GET
+        "${manifest_json}"
+        realm_isolation)
+    if(realm_error)
+        # Released bundles before Realm isolation used caller-context behavior.
+        set(bundle_realm "OFF")
+        set(receipt_rel "generated/backports/BACKPORTS.json")
+        string(
+            JSON
+            receipt_hash
+            ERROR_VARIABLE
+            receipt_missing
+            GET
+            "${manifest_json}"
+            files
+            "${receipt_rel}")
+        set(receipt_path "${bundle_dir}/${receipt_rel}")
+        if(NOT receipt_missing AND EXISTS "${receipt_path}")
+            file(READ "${receipt_path}" core_receipt)
+            string(
+                JSON
+                receipt_realm
+                ERROR_VARIABLE
+                field_error
+                GET
+                "${core_receipt}"
+                realm_isolation)
+            if(NOT field_error AND receipt_realm)
+                set(bundle_realm "ON")
+            endif()
+        endif()
+    endif()
+    if(QJS_REALM_ISOLATION)
+        set(expected_realm "ON")
+    else()
+        set(expected_realm "OFF")
+    endif()
+    if(NOT bundle_realm STREQUAL expected_realm)
+        message(
+            FATAL_ERROR
+                "QJS_REALM_ISOLATION=${expected_realm} does not match pregen bundle (${manifest_path} has realm_isolation=${bundle_realm})"
+        )
+    endif()
     string(JSON file_count LENGTH "${manifest_json}" files)
     if(file_count EQUAL 0)
         message(FATAL_ERROR "Pregen manifest contains no files: ${manifest_path}")

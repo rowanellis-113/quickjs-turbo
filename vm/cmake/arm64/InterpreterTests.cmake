@@ -1630,6 +1630,8 @@ set_tests_properties(interpreter-aarch64-numeric-differential PROPERTIES TIMEOUT
 add_executable(aarch64-class-host tests/arm64/class-host.c)
 target_include_directories(aarch64-class-host PRIVATE "${qjs_arm_vm_dir}")
 target_link_libraries(aarch64-class-host PRIVATE qjs)
+target_compile_definitions(aarch64-class-host
+                           PRIVATE QJS_TEST_REALM_ISOLATION=$<BOOL:${QJS_REALM_ISOLATION}>)
 target_link_options(aarch64-class-host PRIVATE -rdynamic)
 foreach(mode native class-off class-zero host-off register-off legacy)
     add_test(NAME interpreter-aarch64-class-host-${mode} COMMAND aarch64-class-host ${mode})

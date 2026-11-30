@@ -39,6 +39,13 @@ else()
     if(QJS_DEBUGGER)
         list(APPEND qjs_win64_backport_args --debugger)
     endif()
+    # Keep this native core identical to the common Backports.cmake path.
+    # Without this flag the generated core omits the realm-isolation overlay,
+    # so its debugger-OFF core hash diverges from the single reviewed pin that
+    # every other backend shares.
+    if(QJS_REALM_ISOLATION)
+        list(APPEND qjs_win64_backport_args --realm-isolation)
+    endif()
     get_property(qjs_win64_bp_ready GLOBAL PROPERTY QJS_DECLARED_BACKPORTS_READY)
     if(NOT qjs_win64_bp_ready)
         execute_process(

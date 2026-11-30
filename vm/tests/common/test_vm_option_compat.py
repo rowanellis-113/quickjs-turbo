@@ -1,9 +1,59 @@
 """Current and previous CMake option spellings must select the same policy."""
 
 import argparse
+import hashlib
+import json
 from pathlib import Path
 import subprocess
 import tempfile
+
+
+def check_pregen_realm(cmake, root, directory):
+    bundle = directory / "bundles" / "test"
+    bundle.mkdir(parents=True)
+    marker = b"test bundle"
+    (bundle / "fixture.inc").write_bytes(marker)
+    receipt = "generated/backports/BACKPORTS.json"
+    (bundle / receipt).parent.mkdir(parents=True)
+    # Include a stale adjacent receipt in the unlisted case, as in a reused export.
+    (bundle / receipt).write_text('{"realm_isolation":true}', encoding="utf-8")
+    script = directory / "pregen.cmake"
+    script.write_text(
+        "cmake_minimum_required(VERSION 3.20)\n"
+        f'set(QJS_PREGEN_DIR "{bundle.parent.as_posix()}")\n'
+        "set(QJS_UPSTREAM_REVISION test)\n"
+        f'include("{(root / "cmake/common/Pregen.cmake").as_posix()}")\n'
+        "qjs_load_pregen_bundle(test)\n",
+        encoding="utf-8",
+    )
+    for field, listed, effective in [
+        ("ON", True, "ON"),
+        ("OFF", False, "OFF"),
+        (None, False, "OFF"),
+        (None, True, "ON"),
+    ]:
+        files = {"fixture.inc": hashlib.sha256(marker).hexdigest()}
+        if listed:
+            files[receipt] = hashlib.sha256((bundle / receipt).read_bytes()).hexdigest()
+        manifest = dict(schema=1, upstream_revision="test", property_ic="OFF", files=files)
+        if field is not None:
+            manifest["realm_isolation"] = field
+        (bundle / "PREGEN-MANIFEST.json").write_text(json.dumps(manifest), encoding="utf-8")
+        for setting in ("ON", "OFF"):
+            result = subprocess.run(
+                [cmake, f"-DQJS_REALM_ISOLATION={setting}", "-P", str(script)],
+                cwd=directory,
+                capture_output=True,
+                text=True,
+            )
+            if setting == effective:
+                if result.returncode:
+                    raise AssertionError(result.stderr)
+            elif (
+                result.returncode == 0
+                or f"QJS_REALM_ISOLATION={setting} does not match" not in result.stderr
+            ):
+                raise AssertionError((setting, manifest, result.stderr))
 
 
 def main():
@@ -15,6 +65,7 @@ def main():
     current = "QJS_INTERP_FRAME_DIAGNOSTICS"
     with tempfile.TemporaryDirectory(prefix="interpreter-options-") as directory:
         cwd = Path(directory)
+        check_pregen_realm(args.cmake, root, cwd)
         script = cwd / "options.cmake"
         with script.open("w", encoding="utf-8", newline="\n") as handle:
             handle.write(

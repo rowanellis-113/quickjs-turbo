@@ -286,9 +286,8 @@ int main(int argc, char **argv)
                              JS_NewCFunction(foreign, coerce, "valueOf", 0)) == 1);
     for (unsigned pass = 0; pass < 10; pass++) {
         for (unsigned i = 0; i < 13; i++) {
-            // Original CData/class owners receive the caller context. Do not
-            // silently repair the pinned CData realm TODO as part of this port.
-            expected_context = i == 8 || i == 9 ? caller : foreign;
+            /* C data calls follow the configured mode. Ordinary class calls use the caller. */
+            expected_context = (i == 9 || (i == 8 && !QJS_TEST_REALM_ISOLATION)) ? caller : foreign;
             check_case(driver, functions[i], JS_NewInt32(caller, 2), JS_NewInt32(caller, 7),
                        i < 8     ? expected[i]
                        : i == 8  ? 13
