@@ -23,7 +23,13 @@ import statistics
 import subprocess
 import time
 
-from target_runner import source_identity, target_command, target_identity, verify_identity
+from target_runner import (
+    observe_time_child,
+    source_identity,
+    target_command,
+    target_identity,
+    verify_identity,
+)
 
 
 def sha(path):
@@ -136,27 +142,16 @@ def main():
                 p = subprocess.Popen(
                     args, cwd=output, env=env, stdout=so, stderr=se, start_new_session=True
                 )
-                time.sleep(0.04)
                 try:
-                    children = (
-                        Path("/proc/" + str(p.pid) + "/task/" + str(p.pid) + "/children")
-                        .read_text()
-                        .split()
+                    observed = observe_time_child(execution, p)
+                    engine_pid = observed["pid"]
+                    if observed["affinity"] != [a.cpu]:
+                        raise ValueError("Unexpected benchmark process affinity")
+                    maps = "".join(
+                        line + "\n"
+                        for line in observed["maps"].splitlines()
+                        if line.endswith(" " + mapped_image)
                     )
-                    if len(children) != 1:
-                        raise ValueError("Expected one time-wrapper child")
-                    engine_pid = int(children[0])
-                    if (
-                        str(Path("/proc/" + str(engine_pid) + "/exe").resolve(strict=True))
-                        != mapped_image
-                    ):
-                        raise ValueError("Unexpected mapped execution image")
-                    maps = Path("/proc/" + str(engine_pid) + "/maps").read_text()
-                    maps = (
-                        "\n".join(line for line in maps.splitlines() if mapped_image in line) + "\n"
-                    )
-                except FileNotFoundError:
-                    maps = ""
                 except Exception:
                     try:
                         os.killpg(p.pid, signal.SIGKILL)

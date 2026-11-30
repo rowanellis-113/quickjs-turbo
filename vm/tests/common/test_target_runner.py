@@ -4,11 +4,18 @@ import hashlib
 import json
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools/common/elf"))
-from target_runner import source_identity, target_command, target_identity, verify_identity
+from target_runner import (
+    observe_time_child,
+    source_identity,
+    target_command,
+    target_identity,
+    verify_identity,
+)
 
 
 def rejects(action):
@@ -78,3 +85,18 @@ with tempfile.TemporaryDirectory() as directory:
     rejects(lambda: target_identity(engine))
 
 print("TARGET_RUNNER_OK architecture, argv, guest and emulator identities")
+
+if Path("/proc/self/task").is_dir() and Path("/usr/bin/time").is_file():
+    target = target_identity({"binary": "/bin/cat"})
+    timer = ["/usr/bin/time", "-o", "/dev/null"]
+    # Keep the launcher alive past the old 40 ms snapshot, then exec the target in place.
+    launcher = "import os, sys, time; time.sleep(0.15); os.execv(sys.argv[1], sys.argv[1:])"
+    with subprocess.Popen(
+        [*timer, sys.executable, "-c", launcher, target["binary"]], stdin=subprocess.PIPE
+    ) as wrapper:
+        observed = observe_time_child(target, wrapper)
+        assert observed["pid"] != wrapper.pid and observed["host_executable"] == target["binary"]
+        assert any(line.endswith(" " + target["binary"]) for line in observed["maps"].splitlines())
+    with subprocess.Popen([*timer, target["binary"]], stdin=subprocess.PIPE) as wrapper:
+        rejects(lambda: observe_time_child(target_identity({"binary": "/bin/true"}), wrapper, 0.1))
+    print("TIME_WRAPPER_OK delayed exec and wrong-image rejection")

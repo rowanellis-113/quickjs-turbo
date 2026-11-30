@@ -119,3 +119,19 @@ def observe_process(identity, pid, timeout=5):
         guest_binary=identity["binary"],
         guest_sha256=identity["binary_sha256"],
     )
+
+
+def observe_time_child(identity, wrapper, timeout=5):
+    """Observe GNU time's child after taskset has exec'd the measured image."""
+    children_path = Path(f"/proc/{wrapper.pid}/task/{wrapper.pid}/children")
+    deadline = time.monotonic() + timeout
+    while wrapper.poll() is None:
+        children = children_path.read_text().split()
+        if children:
+            if len(children) != 1:
+                raise ValueError("Expected one time-wrapper child")
+            return observe_process(identity, int(children[0]), max(0, deadline - time.monotonic()))
+        if time.monotonic() >= deadline:
+            break
+        time.sleep(0.005)
+    raise ValueError("Time-wrapper child was not observed before timeout or exit")
