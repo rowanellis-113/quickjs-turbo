@@ -177,11 +177,20 @@ def main():
                 raise TimeoutError("Chrome did not publish DevToolsActivePort within 30 seconds")
             port, browser_path = active.read_text().splitlines()
             browser = WsClient("127.0.0.1", int(port), browser_path.lstrip("/"))
-            target = browser.call(
-                "Target.createTarget", url=f"http://127.0.0.1:{port}/devtools/js_app.html"
-            )["result"]["targetId"]
+            target = browser.call("Target.createTarget", url="about:blank")["result"]["targetId"]
             page = WsClient("127.0.0.1", int(port), "devtools/page/" + target)
             page.sock.settimeout(30)
+            frontend = f"http://127.0.0.1:{port}/devtools/js_app.html"
+            assert "result" in page.call("Page.enable")
+            assert "result" in page.call("Page.setLifecycleEventsEnabled", enabled=True)
+            navigation = page.call("Page.navigate", url=frontend)["result"]
+            assert "errorText" not in navigation, navigation
+            page.wait_event(
+                "Page.lifecycleEvent",
+                lambda e: e["params"]["loaderId"] == navigation["loaderId"]
+                and e["params"]["name"] == "load",
+            )
+            assert evaluate(page, "document.URL") == frontend
             check_frontend(page, str(args.exe.resolve()), root)
         finally:
             try:
