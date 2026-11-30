@@ -66,6 +66,7 @@ let DATA = null;
 let selectedHeroMetric = "v8v7";
 let selectedVersionIdx = 0;
 let selectedPlatform = "linux-x86_64";
+let selectedSubtestPeer = "node";
 let selectedQs = "cmake";
 
 function getTheme() {
@@ -84,6 +85,23 @@ function updateThemeButton() {
   const isLight = getTheme() === "light";
   btn.textContent = isLight ? "☾ Dark" : "☀ Light";
   btn.setAttribute("aria-pressed", String(isLight));
+}
+
+function renderPeerSummary() {
+  const measurements = (id) =>
+    Object.fromEntries(
+      DATA.heroMetrics.find((m) => m.id === id).engines.map((e) => [e.id, e.value]),
+    );
+  const scores = measurements("v8v7");
+  const rss = measurements("rss");
+  document.getElementById("kpi-node-v8").textContent =
+    ((100 * scores.turbo) / scores.node).toFixed(1) + "%";
+  document.getElementById("kpi-node-scores").textContent =
+    scores.turbo.toFixed(1) + " vs " + scores.node.toFixed(1) + " points";
+  document.getElementById("kpi-bellard-v8").textContent =
+    (scores.turbo / scores.bellard).toFixed(2) + "×";
+  document.getElementById("kpi-turbo-rss").textContent = rss.turbo.toFixed(1) + " MiB";
+  document.getElementById("kpi-node-rss").textContent = rss.node.toFixed(1) + " MiB for Node --jitless";
 }
 
 function renderHero() {
@@ -371,19 +389,27 @@ function renderV8SubtestChart(p) {
     `;
   }
 
-  const maxScore = Math.max(...p.v8SubtestBars.map((b) => Math.max(b.turbo, b.stock)));
-  const rowsHtml = p.v8SubtestBars
+  const labels = { node: "Node --jitless", bellard: "Bellard 2026-06-04", stock: "NG 0.17" };
+  const hasPeers = p.v8SubtestBars.every(
+    (b) => Number.isFinite(b.node) && Number.isFinite(b.bellard),
+  );
+  const peer = hasPeers ? selectedSubtestPeer : "stock";
+  const bars = hasPeers
+    ? [...p.v8SubtestBars].sort((a, b) => b.turbo / b[peer] - a.turbo / a[peer])
+    : p.v8SubtestBars;
+  const maxScore = Math.max(...bars.map((b) => Math.max(b.turbo, b[peer])));
+  const rowsHtml = bars
     .map((b) => {
       const turboPct = ((b.turbo / maxScore) * 100).toFixed(1);
-      const stockPct = ((b.stock / maxScore) * 100).toFixed(1);
+      const peerPct = ((b[peer] / maxScore) * 100).toFixed(1);
       return `
         <div class="speedup-row">
           <span class="speedup-name" title="${b.name}">${b.name}</span>
           <div class="speedup-dual">
             <div class="dual-track"><div class="dual-fill-turbo" style="width:${turboPct}%"></div></div>
-            <div class="dual-track"><div class="dual-fill-base" style="width:${stockPct}%"></div></div>
+            <div class="dual-track"><div class="dual-fill-base" style="width:${peerPct}%"></div></div>
           </div>
-          <span class="speedup-ratio">${b.ratio.toFixed(2)}×</span>
+          <span class="speedup-ratio">${(hasPeers ? b.turbo / b[peer] : b.ratio).toFixed(2)}×</span>
         </div>
       `;
     })
@@ -393,15 +419,18 @@ function renderV8SubtestChart(p) {
     <div class="panel-card">
       <div class="panel-header" style="margin-bottom: 12px">
         <div>
-          <h3 class="panel-title">V8-v7 Subtests (Turbo vs NG 0.17)</h3>
+          <h3 class="panel-title">V8-v7 Subtests (Turbo vs ${labels[peer]})</h3>
           <p class="panel-subtitle">Sorted by speedup · higher bar is faster</p>
         </div>
-        <span class="badge badge-green">${p.v8SubtestBars.filter((b) => b.turbo > b.stock).length}/${p.v8SubtestBars.length} ahead of NG</span>
+        <span class="badge">${bars.filter((b) => b.turbo > b[peer]).length}/${bars.length} ahead</span>
       </div>
+      ${hasPeers ? `<label>Compare with <select id="subtest-peer" class="tab-btn">
+        ${Object.entries(labels).map(([id, label]) => `<option value="${id}" ${peer === id ? "selected" : ""}>${label}</option>`).join("")}
+      </select></label>` : ""}
       <div class="speedup-bars">${rowsHtml}</div>
       <div class="legend-inline">
         <span><span class="legend-dot" style="background:var(--accent)"></span>QuickJS-Turbo</span>
-        <span><span class="legend-dot" style="background:var(--bar-peer)"></span>Stock NG 0.17</span>
+        <span><span class="legend-dot" style="background:var(--bar-peer)"></span>${labels[peer]}</span>
       </div>
     </div>
   `;
@@ -594,6 +623,11 @@ function renderPlatformPanel() {
         : ""
     }
   `;
+  document.getElementById("subtest-peer")?.addEventListener("change", (event) => {
+    selectedSubtestPeer = event.target.value;
+    renderPlatformPanel();
+    document.getElementById("subtest-peer")?.focus();
+  });
 }
 
 function renderQuickStart() {
@@ -645,6 +679,7 @@ async function init() {
     }
   });
 
+  renderPeerSummary();
   renderHero();
   renderHistory();
   renderPlatformTabs();

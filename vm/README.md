@@ -16,7 +16,7 @@ embedding quick start.
 
 ## Latest release measurement
 
-On Linux x86-64, turbo.6 scored **2,415.0 on V8-v7** (2.06× stock QuickJS-NG 0.17.0) and averaged **35.96 ns/op on micro56** (1.59× stock). Against turbo.5 in the same session, the V8-v7 score changed by **-0.74%** and micro56 latency by **+0.39%**. [Release benchmark](docs/architecture/x86/linux/BENCHMARK-turbo.6.md)
+On V8-v7, turbo.6 reached **97.6% of Node v24.13.0 --jitless** and **1.69× Bellard QuickJS 2026-06-04**. Turbo completed **6/17** JetStream workloads faster than Node and **16/17** faster than Bellard. Median JetStream peak RSS was **10.1 MiB** for Turbo and **80.0 MiB** for Node. [Full six-configuration comparison](docs/architecture/x86/linux/BENCHMARK-turbo.6.md)
 
 ## Getting Started
 

@@ -10,17 +10,18 @@
 
 ## Benchmarks
 
-**v0.17.0-turbo.6 · Linux x86-64** · AMD Ryzen 3 3300X, GCC 13.3, inspector disabled.
+**v0.17.0-turbo.6 · Linux x86-64** · AMD Ryzen 3 3300X, CPU 2, fresh processes in alternating forward and reverse order.
 
-On Linux x86-64, turbo.6 scored **2,415.0 on V8-v7** (2.06× stock QuickJS-NG 0.17.0) and averaged **35.96 ns/op on micro56** (1.59× stock). Against turbo.5 in the same session, the V8-v7 score changed by **-0.74%** and micro56 latency by **+0.39%**.
+On V8-v7, turbo.6 reached **97.6% of Node v24.13.0 --jitless** and **1.69× Bellard QuickJS 2026-06-04**. Turbo completed **6/17** JetStream workloads faster than Node and **16/17** faster than Bellard. Median JetStream peak RSS was **10.1 MiB** for Turbo and **80.0 MiB** for Node.
 
-| Engine | V8-v7 score ↑ | micro56 ns/op ↓ | sort_bench sum_us ↓ | V8-v7 peak RSS |
+| Engine | V8-v7 score ↑ | micro56 ns/op ↓ | JetStream-17 body ms ↓ | V8-v7 peak MiB ↓ |
 | --- | ---: | ---: | ---: | ---: |
-| QuickJS-Turbo (turbo.6) | 2,415.0 | 35.96 | 0.500 | 156.6 MiB |
-| QuickJS-Turbo (turbo.5) | 2,433.0 | 35.82 | 0.500 | 156.6 MiB |
-| QuickJS-NG 0.17.0 | 1,171.5 | 57.14 | 1.660 | 154.6 MiB |
+| QuickJS-Turbo (turbo.6) | 2,342.2 | 39.51 | 132.09 | 156.7 |
+| `Node v24.13.0 --jitless` | 2,400.5 | 37.90 | 115.74 | 462.5 |
+| Bellard QuickJS 2026-06-04 | 1,384.0 | 60.03 | 196.59 | 146.0 |
+| QuickJS-NG 0.17.0 | 1,169.7 | 62.59 | 219.20 | 154.5 |
 
-[Method, binary digests and per-run results](vm/docs/architecture/x86/linux/BENCHMARK-turbo.6.md)
+[Per-workload results, density mode, turbo.5 and binary hashes](vm/docs/architecture/x86/linux/BENCHMARK-turbo.6.md)
 
 ### Earlier hardware cohorts
 

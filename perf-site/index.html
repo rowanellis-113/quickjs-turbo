@@ -67,7 +67,7 @@
                 <span class="accent">QuickJS-sized</span> binary.
               </h1>
               <p class="hero-lead">
-                v0.17.0-turbo.6 ran V8-v7 at <strong>2.06×</strong> stock QuickJS-NG throughput on Linux x86-64. Three engines ran on the same CPU.
+                Compare QuickJS-Turbo with Node <code>--jitless</code>, Bellard QuickJS 2026-06-04 and QuickJS-NG on the same Linux x86-64 host.
               </p>
               <div class="hero-cta">
                 <a class="btn btn-primary" href="#platforms">Explore Benchmarks</a>
@@ -97,7 +97,7 @@
               <div class="bar-footnote">
                 <span id="hero-footnote">Median of four runs per engine. All eight subtests completed.</span>
                 <a
-                  href="https://github.com/rowanellis-113/quickjs-turbo/blob/v0.17.0-turbo.6/vm/docs/architecture/common/PRODUCT-BASELINE.txt"
+                  href="https://github.com/rowanellis-113/quickjs-turbo/blob/bde90094eb71e3a6d001db5c2402a85a606b23fd/vm/docs/architecture/common/PRODUCT-BASELINE.txt"
                   target="_blank"
                   rel="noopener"
                   class="mono"
@@ -109,19 +109,19 @@
 
           <div class="kpi-strip">
             <div class="kpi-card">
-              <div class="kpi-value accent">2.06×</div>
-              <div class="kpi-title">V8-v7 vs NG 0.17</div>
-              <div class="kpi-label">2,415.0 vs 1,171.5 points</div>
+              <div class="kpi-value accent" id="kpi-node-v8">—</div>
+              <div class="kpi-title">V8-v7 vs Node --jitless</div>
+              <div class="kpi-label" id="kpi-node-scores"></div>
             </div>
             <div class="kpi-card">
-              <div class="kpi-value">35.96 ns</div>
-              <div class="kpi-title">micro56 latency</div>
-              <div class="kpi-label">1.59× stock NG</div>
+              <div class="kpi-value" id="kpi-bellard-v8">—</div>
+              <div class="kpi-title">V8-v7 vs Bellard QuickJS</div>
+              <div class="kpi-label">2026-06-04 release</div>
             </div>
             <div class="kpi-card">
-              <div class="kpi-value">156.6 MiB</div>
-              <div class="kpi-title">V8-v7 peak RSS</div>
-              <div class="kpi-label">Median of four runs</div>
+              <div class="kpi-value" id="kpi-turbo-rss">—</div>
+              <div class="kpi-title">Turbo V8-v7 peak RSS</div>
+              <div class="kpi-label" id="kpi-node-rss"></div>
             </div>
             <div class="kpi-card">
               <div class="kpi-value">0 RWX</div>
@@ -388,7 +388,7 @@
             >Releases</a
           >
           <a
-            href="https://github.com/rowanellis-113/quickjs-turbo/blob/v0.17.0-turbo.6/vm/docs/architecture/common/PRODUCT-BASELINE.txt"
+            href="https://github.com/rowanellis-113/quickjs-turbo/blob/bde90094eb71e3a6d001db5c2402a85a606b23fd/vm/docs/architecture/common/PRODUCT-BASELINE.txt"
             target="_blank"
             rel="noopener"
             >Baselines</a
