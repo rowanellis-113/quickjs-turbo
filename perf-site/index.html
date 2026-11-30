@@ -3,13 +3,13 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>QuickJS-Turbo — Interpreter benchmarks and embedding guide</title>
+    <title>QuickJS-Turbo — V8 --jitless Parity, Zero JIT, 100% quickjs.h ABI</title>
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <link rel="shortcut icon" href="./favicon.svg" />
     <meta name="theme-color" content="#080a0f" />
     <meta
       name="description"
-      content="Linux benchmarks for QuickJS-Turbo, Node --jitless, Bellard QuickJS and QuickJS-NG, with per-workload results and peak memory measurements."
+      content="QuickJS-Turbo brings V8 --jitless throughput to QuickJS-NG 0.17.0 with zero JIT, 0 RWX memory, and 100% quickjs.h ABI compatibility."
     />
     <script>
       (function () {
@@ -63,7 +63,8 @@
             <div>
               <div class="eyebrow">Zero JIT · 0 RWX · 100% quickjs.h ABI Drop-In</div>
               <h1>
-                A native interpreter for <span class="accent">QuickJS-NG.</span>
+                <span class="mono">V8 --jitless</span> speed in a
+                <span class="accent">QuickJS-sized</span> binary.
               </h1>
               <p class="hero-lead">
                 Compare QuickJS-Turbo with Node <code>--jitless</code>, Bellard QuickJS 2026-06-04 and QuickJS-NG on the same Linux x86-64 host.
