@@ -1,7 +1,10 @@
 Linux/glibc & musl AArch64 implementation and release boundaries
 ================================================================
-Current release: `v0.17.0-turbo.4` (2026-11-28, commit `6ed860a`).
-Measured ARM64 binary SHA-256: `91c2ed014d0fcbc854ea3edd8e886cb8b52c66b61618f20b248e80fe6670416f`.
+For v0.17.0-turbo.6, the Linux ARM64 CI and Test262 runs passed. Test262 ran
+82,220 cases with 40 known failures and zero new or changed failures. See
+`../common/PRODUCT-BASELINE.txt` for the release run links.
+The hardware measurements below used v0.17.0-turbo.4 (6ed860a, 2026-11-28).
+Measured turbo.4 ARM64 binary SHA-256: `91c2ed014d0fcbc854ea3edd8e886cb8b52c66b61618f20b248e80fe6670416f`.
 Pinned upstream: QuickJS-NG `0.17.0` (`7b5f588e0f9b643e2996f291bfc861abeaceddc2`;
 all 19 upstream source pins exact).
 

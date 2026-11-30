@@ -11,9 +11,15 @@ Linux x86-64 release retest, November 30, 2026. AMD Ryzen 3 3300X, CPU 2, normal
 | QuickJS-Turbo (turbo.6 density) | 2,384.7 | 39.42 | 131.06 | 156.5 |
 | QuickJS-Turbo (turbo.5) | 2,365.0 | 39.67 | 129.80 | 156.7 |
 
-Default Turbo reached 97.6% of Node --jitless on V8-v7 and 1.69x Bellard QuickJS 2026-06-04. The same six configurations ran every suite. Per-workload medians, cold times, RSS and separate sort_bench results are in ../x86/linux/BENCHMARK-turbo.6.md.
+Default Turbo reached 97.6% of Node --jitless on V8-v7 and 1.69x Bellard QuickJS 2026-06-04. All six configurations ran every suite, including the previous release (turbo.5). Per-workload medians, cold times, RSS and separate sort_bench results are in ../x86/linux/BENCHMARK-turbo.6.md.
 
-Historical cohort scope: Linux x86-64, Windows and ARM64 below used turbo.4; the macOS cohort used turbo.5.
+Release verification for v0.17.0-turbo.6 (3eb7997a):
+- Build, SDK and platform tests: https://github.com/rowanellis-113/quickjs-turbo/actions/runs/46385073878
+- Test262 on Linux x86-64, Linux ARM64, Windows MSVC, Windows MinGW and PORTABLE: https://github.com/rowanellis-113/quickjs-turbo/actions/runs/46385659089
+
+Historical measurements and qualification (2026-11-28)
+------------------------------------------------------
+The Linux x86-64, Windows and ARM64 results in this section used turbo.4. The macOS results used turbo.5.
 Pinned upstream: QuickJS-NG `0.17.0` (`7b5f588e0f9b643e2996f291bfc861abeaceddc2`; all 19 source pins verified).
 Host runtime alignment: verified drop-in on unmodified `txiki.js v26.11.0` (`5133e8a`, `BC_VERSION 29`).
 ABI & proposed Baseline JIT design: see `ABI-AND-BASELINE-JIT.txt`.

@@ -1,6 +1,14 @@
-Linux x86-64 Release Qualification, 2026-11-28 (v0.17.0-turbo.4)
-================================================================
-Current release: `v0.17.0-turbo.4` (engine commit `6ed860a`; Linux binary
+Linux x86-64 release qualification
+==================================
+v0.17.0-turbo.6 (3eb7997a)
+--------------------------
+The native SDK, Linux ASan+UBSan and Linux x86-64 Test262 jobs passed. The build
+and Test262 run links are in `../../common/PRODUCT-BASELINE.txt`. `BENCHMARK-turbo.6.md`
+contains the same-host measurements and SHA-256 hashes of the measured executables.
+
+Archived qualification for v0.17.0-turbo.4 (2026-11-28)
+--------------------------------------------------------
+Qualified image: `v0.17.0-turbo.4` (engine commit `6ed860a`; Linux binary
 SHA-256 `d039a99a9b8d801d29b9c6dd51780d7ca06a969082c660a19545c6bd43f13015`).
 Pinned upstream: QuickJS-NG `0.17.0` (`7b5f588e0f9b643e2996f291bfc861abeaceddc2`;
 all 19 source pins verified intact).
@@ -46,6 +54,6 @@ Verification Matrix (v0.17.0-turbo.4, 2026-11-28)
   `test_arch_boundaries.py`, `validate_layout.py --require-native`,
   `test_macho_x86.py`, and `release_version.py --tag v0.17.0-turbo.4` pass.
 
-Performance scores and hotspot tables: `LINUX-FINAL-REVIEW.txt` and `PRODUCT-BASELINE.txt`.
+The turbo.4 performance scores and hotspot tables are in `LINUX-FINAL-REVIEW.txt`.
 ABI contracts & proposed Baseline JIT design: `../../common/ABI-AND-BASELINE-JIT.txt`.
 Per-worker bring-up notes: `workers/LINUX-*.txt`.

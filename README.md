@@ -21,7 +21,7 @@ On V8-v7, turbo.6 reached **97.6% of Node v24.13.0 --jitless** and **1.69× Bell
 | Bellard QuickJS 2026-06-04 | 1,384.0 | 60.03 | 196.59 | 146.0 |
 | QuickJS-NG 0.17.0 | 1,169.7 | 62.59 | 219.20 | 154.5 |
 
-[Per-workload results, density mode, turbo.5 and binary hashes](vm/docs/architecture/x86/linux/BENCHMARK-turbo.6.md)
+[turbo.6 benchmark details by workload, including density mode and binary hashes](vm/docs/architecture/x86/linux/BENCHMARK-turbo.6.md)
 
 [Interactive charts and all eight V8-v7 subtests](https://rowanellis-113.github.io/quickjs-turbo/#platforms)
 

@@ -13,6 +13,8 @@ On V8-v7, turbo.6 reached **97.6% of Node v24.13.0 --jitless** and **1.69× Bell
 
 ## Workload and memory details
 
+Density uses the turbo.6 executable. The turbo.5 column shows the previous release remeasured on the same host in this session.
+
 | Engine | sort_bench (sum_us) ↓ | Legacy micro57 index ↓ | JetStream-17 cold ms ↓ | JetStream-17 median peak MiB ↓ |
 | --- | ---: | ---: | ---: | ---: |
 | QuickJS-Turbo (turbo.6) | 0.710 | 36.820 | 131.31 | 10.11 |

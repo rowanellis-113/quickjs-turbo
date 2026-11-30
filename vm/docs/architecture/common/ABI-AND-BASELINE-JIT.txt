@@ -1,14 +1,12 @@
 QuickJS-Turbo ABI Contract & Proposed Baseline JIT Architecture
 ===============================================================
-Updated: 2026-11-28 (v0.17.0-turbo.5 / QuickJS-NG 0.17.0 verified baseline)
+v0.17.0-turbo.6 on QuickJS-NG 0.17.0
 
 Status Note
 -----------
-QuickJS-Turbo `v0.17.0-turbo.5` ships exclusively as a **Zero-JIT, `0 RWX`
-register-frame assembly interpreter** (Section 1). Section 2 documents a
-**proposed future roadmap** for an optional, opt-in bytecode-driven Baseline
-JIT built on top of the shipping ABI; no runtime code generation is present in
-`v0.17.0-turbo.5`.
+QuickJS-Turbo uses ahead-of-time assembly on native backends and a C interpreter
+on PORTABLE. Both execute bytecode with zero JIT and `0 RWX`. Section 1 describes
+the shipping ABI. Section 2 proposes an optional bytecode-driven Baseline JIT.
 
 1. Two-Layer ABI Contract (Shipping Production Invariant)
 ---------------------------------------------------------
@@ -20,8 +18,9 @@ the internal register-frame execution ABI:
   remains byte-for-byte unmodified at the repository root.
 - Zero changes to public struct sizes, `JSValue` representation (`16 B`, tag at
   offset `8`), or `JSRuntime`/`JSContext` public API semantics.
-- Verified drop-in compatibility with unmodified `txiki.js v26.11.0` (`5133e8a`)
-  and full `82,220`-case x86-64 + `81,924`-case native ARM64 Test262 (`0` new regressions).
+- The v0.17.0-turbo.6 Linux x86-64 and ARM64 Test262 runs each executed 82,220
+  cases with 40 known failures and zero new or changed failures. The earlier
+  txiki.js v26.11.0 host check (`5133e8a`) is recorded in `PRODUCT-BASELINE.txt`.
 - All Turbo-specific controls (`quickjs-turbo.h`: `QJS_TurboOptionsInit`,
   `QJS_SetTurboDefaults`, `JS_SetRuntimeTurboOptions`, `JS_PurgePropertyIC`,
   `QJS_GetTurboInfo`) are strictly additive.

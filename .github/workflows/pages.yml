@@ -7,6 +7,8 @@ on:
     paths:
       - "README.md"
       - "perf-site/**"
+      - "vm/docs/architecture/common/PRODUCT-BASELINE.txt"
+      - "vm/docs/architecture/x86/linux/BENCHMARK-*.md"
       - "vm/docs/architecture/x86/linux/benchmarks/*-peers.json"
       - "vm/tools/x86/linux/check-release-peers.py"
       - ".github/workflows/pages.yml"

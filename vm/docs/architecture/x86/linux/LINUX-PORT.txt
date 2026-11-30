@@ -1,16 +1,14 @@
 Linux x86-64 native port: qualification and completion gates
 ==========================================================
-Current release: `v0.17.0-turbo.1` (pinned `QuickJS-NG 0.17.0 @ 7b5f588e0f9b643e2996f291bfc861abeaceddc2`).
+QuickJS-Turbo v0.17.0-turbo.6 uses QuickJS-NG 0.17.0 at `7b5f588e0f9b643e2996f291bfc861abeaceddc2`.
 Build wrapper:
   bash vm/tools/x86/linux/build/product-linux.sh build/linux-native out/sdk-linux-native
   QJS_EXPERIMENT_ALLOCATOR=512 ./out/sdk-linux-native/bin/qjs -e 'print(1 + 2)'
 
 Qualification status & boundaries
 ---------------------------------
-- Current release qualification, CTest (`963/963`), ASan+UBSan (`218/218`), `txiki.js v26.11.0`
-  host checks, and full `82,220`-case Test262 (`40` stock-matched failures, `0` new) are recorded
-  in `LINUX-RELEASE.txt`.
-- Benchmark methodology & 5-engine V8-v7 / `micro57` data live in `LINUX-FINAL-REVIEW.txt`.
+- `LINUX-RELEASE.txt` links to the turbo.6 build and Test262 runs and records the turbo.4 qualification matrix.
+- `BENCHMARK-turbo.6.md` reports V8-v7, micro56, sorting, JetStream-17 and peak RSS for six configurations.
 - Detailed mechanism inventory and explicit GNU exclusions (optional default-OFF weak VM call
   links and MSVC-only native coroutine segments) live in `LINUX-MECHANISM-COVERAGE.txt` and
   `LINUX-MECHANISMS.json`; per-worker ABI notes live in `workers/LINUX-*.txt`.
@@ -42,9 +40,9 @@ Six Release Completion Gates (Release Audit Contract)
    ELF checks verify PIE/PIC, `PT_GNU_STACK` NX, no TEXTREL, no engine `JUMP_SLOT`, and FDE unwinds.
 
 5. Performance verification:
-   Measure Stock QuickJS-NG `0.17.0`, Bellard `2026-06-04`, Node `--jitless`, and Turbo on CPU 2
-   with reversed ABBA blocks (`micro57`, V8-v7, actual child Peak RSS). Record gains and costs
-   honestly without PGO, padding hacks, or fixed image bases.
+   Run Turbo default and density, the previous Turbo release, stock QuickJS-NG `0.17.0`,
+   Bellard QuickJS `2026-06-04` and Node `--jitless` on CPU 2 in alternating forward and
+   reverse order. Report V8-v7, micro56, sort_bench, JetStream-17 and process peak RSS.
 
 6. Reviewable delivery:
    Clean LF source tree, installable SDK with runnable C/C++ consumers, `QJS_USE_PREGEN_ASM`

@@ -4,6 +4,7 @@ import argparse
 import json
 import math
 from pathlib import Path
+import re
 import statistics
 
 
@@ -82,6 +83,8 @@ def main():
     site = read(args.site_data)
     linux = site["platforms"]["linux-x86_64"]
     receipt = read(root / linux["receipt"])
+    tag = "v" + (root / "vm/VERSION").read_text(encoding="utf-8").strip()
+    check(tag == site["latestVersion"] == receipt["tag"], "Product, site and receipt tags differ")
     check(linux["baselineLabel"].split()[0] == receipt["tag"], "Linux cohort and receipt differ")
     results = summarize(receipt)
     history = site["versionHistory"]
@@ -111,14 +114,29 @@ def main():
             for case, value in cases.items():
                 check(abs(entry[field][case] - value) < 0.001, f"History: {role} {case}")
     readme = (root / "README.md").read_text(encoding="utf-8").replace("`", "")
-    for peer in PEERS:
+    report_path = linux["sourceDoc"]
+    short_version = tag.split("-")[-1]
+    check(Path(report_path).name == f"BENCHMARK-{short_version}.md", "Wrong release report")
+    links = re.findall(r"\[([^\]\n]+)\]\(([^)\n]+)\)", readme)
+    version_label = re.compile(rf"\b{re.escape(short_version)}\b")
+    check(
+        any(target == report_path and version_label.search(label) for label, target in links),
+        f"README: missing report link labelled {short_version}",
+    )
+    report = (root / report_path).read_text(encoding="utf-8").replace("`", "")
+    baseline_path = root / "vm/docs/architecture/common/PRODUCT-BASELINE.txt"
+    baseline = baseline_path.read_text(encoding="utf-8")
+    for peer in ROLES:
         values = results[peer]
         label = receipt["engines"][peer]["label"]
         row = (
             f"| {label} | {values['v8v7']:,.1f} | {values['micro56']:.2f} | "
             f"{values['js17']:.2f} | {values['rss']:.1f} |"
         )
-        check(row in readme, f"README: {label} release row")
+        if peer in PEERS:
+            check(row in readme, f"README: {label} release row")
+        check(row in report, f"Release report: {label} release row")
+        check(row in baseline, f"Product baseline: {label} release row")
     metrics = {m["id"]: m for m in site["heroMetrics"]}
     for key in ("v8v7", "micro56", "js17", "rss"):
         rows = {r["id"]: r for r in metrics[key]["engines"]}
@@ -139,7 +157,7 @@ def main():
                 check(
                     abs(row[field] - cases[row["name"]]) < 0.001, f"{suite}: {row['name']} {peer}"
                 )
-    print("Verified release README, history, four charts and 17 workloads.")
+    print("Verified release report, baseline, README, history, four charts and 17 workloads.")
 
 
 if __name__ == "__main__":

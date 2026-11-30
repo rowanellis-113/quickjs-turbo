@@ -1,6 +1,8 @@
 macOS x86-64 native Mach-O ASM VM (MACOS_X86_64)
 ==============================================
-Release: v0.17.0-turbo.5 (2026-11-28; pinned QuickJS-NG 0.17.0 / 7b5f588e0f)
+The macOS x86-64 build and SDK checks for v0.17.0-turbo.6 are listed in
+`../../common/PRODUCT-BASELINE.txt`. The Intel Mac benchmark results and binary
+hashes below are from v0.17.0-turbo.5 (2026-11-28) and the dated historical runs.
 
 Overview
 --------

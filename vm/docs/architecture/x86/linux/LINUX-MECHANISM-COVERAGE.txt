@@ -1,7 +1,8 @@
 Default-active GNU mechanism coverage (Linux x86-64)
 ====================================================
-Current release & Test262 qualification: `LINUX-RELEASE.txt`.
-Current 5-engine benchmark cohort & hotspots: `LINUX-FINAL-REVIEW.txt`.
+Release CI and Test262: `LINUX-RELEASE.txt`.
+Linux x86-64 release benchmarks: `BENCHMARK-turbo.6.md`.
+The turbo.4 six-engine comparison and hotspot analysis are in `LINUX-FINAL-REVIEW.txt`.
 Per-worker ABI and bring-up notes: `workers/LINUX-*.txt`.
 
 Summary
@@ -38,5 +39,5 @@ Explicit boundaries
   segments (`COROUTINES.txt`) remain outside GNU ELF parity; all active builtin C
   dispatch, capability-free ordinary async output Promises, and async-generator
   capability ownership are active on Linux.
-- All 22 mechanism families pass Linux x86-64 `LINUX_X86_64` (`963/963` CTest)
-  and full `82,220`-case Test262 (`40` stock-matched failures, `0` new).
+- The turbo.4 Linux x86-64 qualification covered all 22 families, passed
+  963/963 CTests and recorded 40 known failures in 82,220 Test262 cases.

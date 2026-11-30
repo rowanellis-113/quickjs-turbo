@@ -1,6 +1,8 @@
 Windows x86-64 native ASM VM (WIN_X86_64)
 =========================================
-Release: v0.17.0-turbo.4 (2026-11-28, commit `6ed860a`; pinned QuickJS-NG 0.17.0 / 7b5f588e0f)
+The MSVC and MinGW build and Test262 runs for v0.17.0-turbo.6 are listed in
+`../../common/PRODUCT-BASELINE.txt`. The Windows benchmarks below measured
+v0.17.0-turbo.4 (6ed860a, 2026-11-28) against QuickJS-NG 0.17.0 and the other peers.
 
 Overview
 --------

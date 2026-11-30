@@ -78,8 +78,10 @@ Export a SHA-256 verified assembly bundle once, then build with zero Python:
 Full Test262 verification
 -------------------------
   git -c core.autocrlf=false -c submodule.test262.update=checkout submodule update --init test262
-  python3 -B vm/ci/verify_test262.py --repo-root test262 --runner build/linux/run-test262 --name linux-x86_64 --threads 8
+  python3 -B vm/ci/verify_test262.py --runner build/linux/run-test262 --name linux-x86_64 \
+    --threads 8 --output build/linux/test262-report.json
 
-Expected baseline on `v0.17.0-turbo.1`: `40/82,220` inherited errors (`4,802` excluded,
-`5,736` skipped, `0` new, `0` changed — 100% matching stock QuickJS-NG 0.17.0).
+The v0.17.0-turbo.6 Linux x86-64 release run recorded 40 known failures in
+82,220 cases, 4,802 excluded, 5,736 skipped and zero new or changed failures.
+The release CI and Test262 reports are listed in `PRODUCT-BASELINE.txt`.
 Formatting setup and boundary checks: see `FORMAT.txt`.
