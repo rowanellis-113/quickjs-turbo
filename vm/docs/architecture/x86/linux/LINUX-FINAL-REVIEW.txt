@@ -1,6 +1,6 @@
 Linux x86-64 6-engine benchmark review, 2026-11-28 (v0.17.0-turbo.4)
 ====================================================================
-For the v0.17.0-turbo.6 comparison against turbo.5 and stock NG, see
+For the v0.17.0-turbo.6 comparison against Node --jitless, Bellard 2026-06-04, turbo.5 and stock NG, see
 BENCHMARK-turbo.6.md in this directory.
 
 Simultaneous 6-engine comparison on the Reference Linux x86-64 Host (AMD Ryzen 3

@@ -1,9 +1,17 @@
 QuickJS-Turbo Product Baseline, 2026-11-30 (v0.17.0-turbo.6)
 ============================================================
-Release version: v0.17.0-turbo.6. The inspector and profiler are opt-in. The following Linux x86-64 release retest compares the default Release build with turbo.5 and stock NG.
+Linux x86-64 release retest, November 30, 2026. AMD Ryzen 3 3300X, CPU 2, normal ASLR.
 
-On Linux x86-64, turbo.6 scored 2,415.0 on V8-v7 (2.06× stock QuickJS-NG 0.17.0) and averaged 35.96 ns/op on micro56 (1.59× stock). Against turbo.5 in the same session, the V8-v7 score changed by -0.74% and micro56 latency by +0.39%.
-Run record: ../x86/linux/BENCHMARK-turbo.6.md
+| Engine | V8-v7 score ↑ | micro56 ns/op ↓ | JetStream-17 body ms ↓ | V8-v7 peak MiB ↓ |
+| --- | ---: | ---: | ---: | ---: |
+| QuickJS-Turbo (turbo.6) | 2,342.2 | 39.51 | 132.09 | 156.7 |
+| Node v24.13.0 --jitless | 2,400.5 | 37.90 | 115.74 | 462.5 |
+| Bellard QuickJS 2026-06-04 | 1,384.0 | 60.03 | 196.59 | 146.0 |
+| QuickJS-NG 0.17.0 | 1,169.7 | 62.59 | 219.20 | 154.5 |
+| QuickJS-Turbo (turbo.6 density) | 2,384.7 | 39.42 | 131.06 | 156.5 |
+| QuickJS-Turbo (turbo.5) | 2,365.0 | 39.67 | 129.80 | 156.7 |
+
+Default Turbo reached 97.6% of Node --jitless on V8-v7 and 1.69x Bellard QuickJS 2026-06-04. The same six configurations ran every suite. Per-workload medians, cold times, RSS and separate sort_bench results are in ../x86/linux/BENCHMARK-turbo.6.md.
 
 Historical cohort scope: Linux x86-64, Windows and ARM64 below used turbo.4; the macOS cohort used turbo.5.
 Pinned upstream: QuickJS-NG `0.17.0` (`7b5f588e0f9b643e2996f291bfc861abeaceddc2`; all 19 source pins verified).
