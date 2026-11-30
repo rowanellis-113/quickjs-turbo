@@ -86,8 +86,8 @@ static unsigned re_validate_literal_hint(const uint8_t *bc, size_t size, RELiter
     if (size < 11 + RE_LITERAL_HINT_SIZE + 10 || re_literal_prefix_len(body, size) != 11 ||
         hint[0] != REOP_literal_hint || hint[4] != RE_LITERAL_VERSION ||
         !re_literal_body(hint + RE_LITERAL_HINT_SIZE, size - 11 - RE_LITERAL_HINT_SIZE,
-                         lre_get_flags(bc), lre_get_capture_count(bc),
-                         bc[RE_HEADER_REGISTER_COUNT], &count, &wide, literal, shift) ||
+                         lre_get_flags(bc), lre_get_capture_count(bc), bc[RE_HEADER_REGISTER_COUNT],
+                         &count, &wide, literal, shift) ||
         get_u16(hint + 1) != count || hint[3] != wide)
         return 0;
     return count;

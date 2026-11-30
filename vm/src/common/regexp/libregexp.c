@@ -2816,10 +2816,10 @@ uint8_t *lre_compile(int *plen, char *error_msg, int error_msg_size, const char 
     dbuf_init2(&s->group_names, opaque, lre_realloc);
 
     dbuf_put_u16(&s->byte_code, re_flags); /* first element is the flags */
-    dbuf_put_u16(&s->byte_code, 0);           /* second element is the number of captures */
+    dbuf_put_u16(&s->byte_code, 0);        /* second element is the number of captures */
     dbuf_putc(&s->byte_code, 0);
-    dbuf_putc(&s->byte_code, 0);           /* stack size */
-    dbuf_put_u32(&s->byte_code, 0);        /* bytecode length */
+    dbuf_putc(&s->byte_code, 0);    /* stack size */
+    dbuf_put_u32(&s->byte_code, 0); /* bytecode length */
 
     if (!is_sticky) {
         /* iterate thru all positions (about the same as .*?( ... ) )

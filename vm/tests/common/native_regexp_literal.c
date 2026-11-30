@@ -96,12 +96,16 @@ static void raw_cases(JSContext *ctx)
     uint8_t *pages = VirtualAlloc(NULL, page * 2, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
     DWORD previous;
     assert(pages && VirtualProtect(pages + page, page, PAGE_NOACCESS, &previous));
-    for (int truncated = 20; truncated < length; truncated++) {
+    /* The 16-bit capture port widened the header from 8 to 10 bytes. Keep the
+     * truncated *body* range identical to the original 8-byte-header test:
+     * start at 22 (body 12) and require body >= 16 for the exec check. */
+    for (int truncated = 22; truncated < length; truncated++) {
         uint8_t *bad = pages + page - truncated;
         memcpy(bad, code, truncated);
-        put_u32(bad + 4, truncated - 8);
+        /* RE_HEADER_BYTECODE_LEN is 6 and RE_HEADER_LEN is 10. */
+        put_u32(bad + 6, truncated - 10);
         assert(lre_prepare_bytecode(bad, truncated, true) == -1);
-        if (truncated >= 24)
+        if (truncated >= 26)
             assert(lre_exec(capture, bad, bytes, 0, 7, 0, ctx) == LRE_RET_BYTECODE_ERROR);
         checks++;
     }

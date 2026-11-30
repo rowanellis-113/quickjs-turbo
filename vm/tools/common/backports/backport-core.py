@@ -46,6 +46,7 @@ parser.add_argument("--native-regexp-test-module", action="store_true")
 parser.add_argument("--portable-regexp", action="store_true")
 parser.add_argument("--external-compiler-plan", action="store_true")
 parser.add_argument("--debugger", action="store_true")
+parser.add_argument("--realm-isolation", action="store_true")
 parser.add_argument("--generate-only", action="store_true")
 args, command = parser.parse_known_args()
 if command and command[0] == "--":
@@ -250,16 +251,17 @@ fixes.append(
         sources=["src/common/value/map-string-keys.inc", "src/common/promise/async-output.inc"],
     )
 )
-from realm_isolation import core_overlay as realm_isolation_overlay
+if args.realm_isolation:
+    from realm_isolation import core_overlay as realm_isolation_overlay
 
-patched = realm_isolation_overlay(patched)
-fixes.append(
-    dict(
-        mechanism="Promise reaction jobs queue in the handler's realm; C data functions switch to their owning realm on call",
-        source="src/common/call/realm-isolation.inc",
-        line_count_preserved=True,
+    patched = realm_isolation_overlay(patched)
+    fixes.append(
+        dict(
+            mechanism="Promise reaction jobs queue in the handler's realm; C data functions switch to their owning realm on call",
+            source="src/common/call/realm-isolation.inc",
+            line_count_preserved=True,
+        )
     )
-)
 if args.property_ic:
     from property_ic import core_overlay
 
@@ -446,6 +448,7 @@ receipt = dict(
     property_ic=args.property_ic,
     hybrid_gc=args.hybrid_gc,
     debugger=args.debugger,
+    realm_isolation=args.realm_isolation,
 )
 (output / "BACKPORTS.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
 if args.generate_only:

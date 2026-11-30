@@ -33,6 +33,12 @@ option(QJS_TURBO_COROUTINE_SEGMENTS
 option(QJS_HYBRID_GC "Build hybrid reference counting with generational partial cycle collection"
        ${QJS_ENABLE_TURBO_CORE_OVERLAY})
 option(QJS_DEBUGGER "Build zero-overhead dev debugger overlay" OFF)
+# Opt-in realm-isolation overlay (promise reaction job realm + C data function
+# realm). Off by default: it is a guest-visible semantic change that alters the
+# reviewed debugger-OFF core baseline and conflicts with the pinned native
+# class-host owner contract. Enable only in opt-in builds that re-review those
+# contracts; see guard_vm_integration.py WHITELIST.
+option(QJS_REALM_ISOLATION "Queue promise jobs and C data calls in their owning realm (opt-in)" OFF)
 if(QJS_PROPERTY_IC AND NOT QJS_ENABLE_TURBO_CORE_OVERLAY)
     message(FATAL_ERROR "Property IC requires the declared core overlay")
 endif()
@@ -122,6 +128,9 @@ function(qjs_apply_declared_backports target)
     endif()
     if(QJS_DEBUGGER)
         list(APPEND backport_launcher --debugger)
+    endif()
+    if(QJS_REALM_ISOLATION)
+        list(APPEND backport_launcher --realm-isolation)
     endif()
     set(backport_generation ${backport_launcher})
     list(APPEND backport_launcher --)

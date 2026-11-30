@@ -1,5 +1,13 @@
 """Realm-isolation core overlay for the pinned QuickJS-NG 0.17.0 base.
 
+OPT-IN ONLY. This overlay is enabled by --realm-isolation / QJS_REALM_ISOLATION
+and is OFF by default. Fix B (C data function realm switch) is guest-visible:
+it changes the caller context observed by CData callbacks, which conflicts with
+the pinned native class-host owner contract, and either fix changes the
+reviewed debugger-OFF generated core baseline. Enable it only in an opt-in build
+that explicitly re-reviews those contracts; the default build must stay clean so
+the ABI / receipt / debugger-baseline iron law keeps holding.
+
 Fixes applied as line-count-preserving source overlays so the pinned core's
 logical line table stays byte-identical for native creator-call proofs:
 
@@ -26,8 +34,7 @@ def _replace_exact_lines(text, old, new, label):
     new_lines = new.count("\n")
     if new_lines > old_lines:
         raise ValueError(
-            "realm-isolation overlay grew line count (%d > %d): %s"
-            % (new_lines, old_lines, label)
+            "realm-isolation overlay grew line count (%d > %d): %s" % (new_lines, old_lines, label)
         )
     new += "\n" * (old_lines - new_lines)
     return text.replace(old, new, 1)
