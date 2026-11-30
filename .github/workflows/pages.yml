@@ -7,7 +7,7 @@ on:
     paths:
       - "perf-site/**"
       - "vm/docs/architecture/x86/linux/benchmarks/*-peers.json"
-      - "vm/tools/common/bench/check-release-peers.py"
+      - "vm/tools/x86/linux/check-release-peers.py"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
@@ -27,7 +27,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Check release peer measurements
-        run: python3 vm/tools/common/bench/check-release-peers.py
+        run: python3 vm/tools/x86/linux/check-release-peers.py
       - uses: actions/configure-pages@v5
         with:
           enablement: true
