@@ -1,0 +1,34 @@
+# Debugging QuickJS-Turbo with Chrome DevTools
+
+## Pause on the first line
+
+The inspector is off by default. From the repository root, build an inspector-enabled CLI and launch the bundled Hello World example.
+
+```sh
+cmake -S vm -B build/inspector -G Ninja -DCMAKE_BUILD_TYPE=Release -DQJS_DEBUGGER=ON
+cmake --build build/inspector --target qjs_exe
+./build/inspector/qjs --std --inspect-brk examples/hello.js
+```
+
+1. Open `http://127.0.0.1:9229/json/list` in Chrome. Copy the target's `devtoolsFrontendUrl` value into the address bar and open it.
+2. In **Sources**, execution pauses on `console.log("Hello World")`. Choose **Resume script execution** to print `Hello World` and finish the program.
+
+Keep `--std` for this example. With the default Linux build, the one-line script can otherwise emit its initial pause with an empty call stack.
+
+With `--inspect`, the script starts immediately and DevTools can attach while it runs. Use `--inspect-wait` to wait for a client before running and keep an idle program available until the client disconnects. To choose another port, pass it after `=`, for example `--inspect-brk=127.0.0.1:9230`, and use that port in the discovery URL.
+
+## What you can inspect
+
+| Task | How to use it |
+| --- | --- |
+| Source debugging | Set a line breakpoint in **Sources**, step through calls, and evaluate a Watch expression in the selected frame. For an esbuild bundle, enable linked source maps and keep the `.map` file beside the bundle so DevTools can resolve the original files. |
+| CPU profile | Start the CPU profiler before the work of interest, resume JavaScript if paused, and stop recording while the target is still connected. `Profiler.start` and `Profiler.stop` collect samples at engine safe points as JavaScript executes. |
+| Heap snapshot | In **Memory**, select **Heap snapshot** and take a snapshot while the objects of interest are still live. QuickJS streams the heap graph to DevTools. |
+
+For source display and line breakpoints, launch the JavaScript source. With deserialized `qjsc` bytecode, exception pauses, CPU profiles and heap snapshots are available, but the inspector does not register the original source for line breakpoints. [Source and bytecode regression tests](../../../tests/common/test_debugger_bytecode.py)
+
+## Embedding the inspector
+
+The engine debug core lives in `libqjs`. It exposes breakpoints, stack frames and sampling through `quickjs-turbo-debug.h`. Link `quickjs-turbo::qjs-cdp` to add the Chrome DevTools Protocol (CDP) session and the built-in HTTP/WebSocket server. A host with its own transport can create a session with `QJS_CdpCreate` and pass incoming messages to `QJS_CdpDispatch`.
+
+For the built-in server, initialize the options with `QJS_CdpServerOptionsInit`, call `QJS_CdpStartServer` on the engine thread, and service `QJS_CdpPoll` from the host event loop. Call `QJS_CdpStopServer` before freeing the host context. [Public API](../../../quickjs-turbo-debug.h) · [SDK consumer example](../../../tests/common/consumer/cdp_consumer.cc)

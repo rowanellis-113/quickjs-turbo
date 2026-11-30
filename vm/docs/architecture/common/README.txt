@@ -4,6 +4,7 @@ Product documentation
 1. Core guides, baselines & formatting
 -------------------------------------
 BUILDING.txt: configuration, native/portable builds, Test262, installation, and embedding.
+CDP-DEBUGGING.md: connect Chrome DevTools to qjs, debug source, record CPU profiles, take heap snapshots, and embed the inspector.
 DIRECTORY-LAYOUT.txt: owned sources, generators, backends, and test directories under vm/.
 FORMAT.txt: pinned formatters (clang-format, Ruff, cmakelang, Prettier, shfmt, PSScriptAnalyzer, Meson) and frozen input rules.
 ../x86/linux/BENCHMARK-turbo.6.md: 2026-11-30 Linux x86-64 release measurements against Node --jitless, Bellard QuickJS 2026-06-04 and stock QuickJS-NG.

@@ -39,13 +39,16 @@ On V8-v7, turbo.6 reached **97.6% of Node v24.13.0 --jitless** and **1.69× Bell
 
 ## Multi-platform support
 
-| Platform | Backend | Toolchains | Notes |
-| :--- | :--- | :--- | :--- |
-| **Linux `x86-64`** | `LINUX_X86_64` | GCC 13/14+ (`glibc` / `musl`) | Native ELF VM + CVM, Tier-5 constructors, PIE + CFI + CET `endbr64` |
-| **Windows `x86-64`** | `WIN_X86_64` | MSVC / `clang-cl` / MinGW | Unified ASM VM + CVM, native PE TLS (MinGW), SEH unwind, `/MT` `KERNEL32`-only |
-| **Linux `ARM64`** | `LINUX_AARCH64` | GCC 13/14+ (`glibc` / `musl`) | Native ELF VM (`161` ops) + zero-spill CVM + Tier-5 constructors |
-| **macOS `x86-64`** | `MACOS_X86_64` | Apple Clang 15+ | Native Mach-O ASM VM + CVM, PIE + full DWARF CFI + Clang spill tuning |
-| **macOS `ARM64` & Sanitizers** | `PORTABLE` | Clang / GCC / MSVC | `AUTO` fallback + ASan/UBSan/TSan/MSan/Fuzz *(ARM64 SDK cross-compiled on CI; native Apple Silicon runtime tests pending)* |
+- **Linux x86-64** · `LINUX_X86_64` · GCC 13/14+ (glibc or musl)\
+  Native ELF VM and CVM with Tier-5 constructors, PIE, CFI and CET `endbr64`.
+- **Windows x86-64** · `WIN_X86_64` · MSVC, clang-cl or MinGW\
+  Unified assembly VM and CVM with SEH unwinding. MinGW uses native PE TLS. MSVC `/MT` executables import only `KERNEL32.dll`.
+- **Linux ARM64** · `LINUX_AARCH64` · GCC 13/14+ (glibc or musl)\
+  Native ELF VM with 161 native opcodes, zero-spill CVM and Tier-5 constructors.
+- **macOS x86-64** · `MACOS_X86_64` · Apple Clang 15+\
+  Native Mach-O assembly VM and CVM with PIE, full DWARF CFI and Clang spill tuning.
+- **macOS ARM64 and sanitizer builds** · `PORTABLE` · Clang, GCC or MSVC\
+  `AUTO` selects the C backend for Apple Silicon, sanitizers (ASan, UBSan, TSan and MSan) and fuzzing. CI cross-compiles the ARM64 SDK. Native Apple Silicon runtime validation is pending.
 
 ## Quick Start
 
@@ -110,7 +113,7 @@ JS_PurgePropertyIC(rt);                 /* Reclaim all Property IC slabs     */
 
 All optimizations live inside [`vm/`](vm/), keeping upstream QuickJS-NG `0.17.0` byte-for-byte pristine at repo root.
 
-- **Guides & Architecture**: [Docs Index](vm/docs/architecture/common/README.txt) · [Build & Embedding](vm/docs/architecture/common/BUILDING.txt) · [Optimizations](vm/docs/architecture/common/OPTIMIZATIONS.txt) · [Hybrid GC](vm/docs/architecture/common/HYBRID-GC.txt) · [ABI Contract & Proposed Opt-In Baseline JIT](vm/docs/architecture/common/ABI-AND-BASELINE-JIT.txt)
+- **Guides & Architecture**: [Docs Index](vm/docs/architecture/common/README.txt) · [Build & Embedding](vm/docs/architecture/common/BUILDING.txt) · [Chrome DevTools & CDP Debugging](vm/docs/architecture/common/CDP-DEBUGGING.md) · [Optimizations](vm/docs/architecture/common/OPTIMIZATIONS.txt) · [Hybrid GC](vm/docs/architecture/common/HYBRID-GC.txt) · [ABI Contract & Proposed Opt-In Baseline JIT](vm/docs/architecture/common/ABI-AND-BASELINE-JIT.txt)
 - **Benchmarks**: [Current Linux x86-64 results](vm/docs/architecture/x86/linux/BENCHMARK-turbo.6.md)
 - **Policy**: [Measurement & Contribution Rules](vm/AGENTS.md)
 
