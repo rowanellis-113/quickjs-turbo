@@ -15,10 +15,8 @@ All architectural milestone snapshots and cross-platform benchmark cohorts live 
 
 1. Update `"updatedAt"`, `"latestVersion"`, and `"upstream"`.
    For the Linux release comparison, run Turbo, Node with `--jitless`, Bellard QuickJS `2026-06-04`, and stock QuickJS-NG on the same CPU and in the same session. Include the previous Turbo release and the density configuration as controls in the receipt. Publish V8-v7, micro56, JetStream-17, and peak RSS, with `sort_bench` reported separately. Run `python3 vm/tools/x86/linux/check-release-peers.py` from the repository root to check the charts against the raw measurements.
-2. Keep `"versionHistory"` concise and milestone-driven:
-   - Append a new entry **only** when a release introduces a measurable V8-v7 architectural milestone or upstream rebase (e.g. `v0.17.0-turbo.1`).
-   - Set `"baselineVersion"` (`"0.15.1"` or `"0.17.0"`), `"baselineV8Score"`, and `"baselineSubtests"` when comparing against a new pinned upstream release so chart ratios stay apples-to-apples.
-3. Update refreshed platform cohorts under `"platforms"` (including per-platform `"jetstream17"` workload breakdowns rendered dynamically by [`app.js`](app.js)) while keeping each platform's hardware, toolchain, clock discipline, and release tag explicitly labeled.
+2. End `"versionHistory"` with the measured Linux release and its previous-release control. Use each build's V8-v7 medians, peak RSS and peers from that session. The date is the measurement date. Keep earlier milestones and their original comparisons in the history.
+3. Update the release panel and root README from the same receipt. The archive lists the earlier platform measurements by target and measured release. Keep their original scores and reports when a platform has no new run.
 4. Keep the `#abi-jit` section in [`index.html`](index.html) synchronized with [`vm/docs/architecture/common/ABI-AND-BASELINE-JIT.txt`](../vm/docs/architecture/common/ABI-AND-BASELINE-JIT.txt), clearly distinguishing the shipping register-frame ABI from the proposed Baseline JIT roadmap.
 
 ## Deployment

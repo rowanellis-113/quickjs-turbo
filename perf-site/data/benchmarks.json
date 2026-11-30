@@ -10,7 +10,7 @@
   },
   "historyComparison": {
     "suite": "V8-v7 Whole Score (Monotonic Clock)",
-    "cohort": "Linux x86-64 · Ryzen 3 3300X · GCC 13.3 · zero JIT",
+    "cohort": "v0.17.0-turbo.4 · Linux x86-64 · Ryzen 3 3300X · GCC 13.3 · zero JIT",
     "sourceDoc": "vm/docs/architecture/common/PRODUCT-BASELINE.txt",
     "engines": [
       {
@@ -438,6 +438,82 @@
         "RegExp": 2059.61,
         "Splay": 3812.04,
         "NavierStokes": 2967.05
+      }
+    },
+    {
+      "version": "v0.17.0-turbo.5",
+      "shortLabel": "0.17-t.5",
+      "date": "2026-11-30",
+      "measurement": "Linux x86-64 · default build",
+      "baselineVersion": "0.17.0",
+      "v8Score": 2364.989,
+      "baselineV8Score": 1169.713,
+      "nodeV8Score": 2400.494,
+      "peakRssKiB": 160480.0,
+      "ratioVsNg": 2.0219,
+      "ratioVsV8": 98.521,
+      "summary": "Previous release, rerun as the control in the turbo.6 session.",
+      "highlights": [
+        "V8-v7 1.71× Bellard QuickJS 2026-06-04",
+        "micro56 39.67 ns/op · JetStream-17 129.80 ms"
+      ],
+      "baselineSubtests": {
+        "Richards": 733.076,
+        "DeltaBlue": 807.668,
+        "Crypto": 902.467,
+        "RayTrace": 1400.152,
+        "EarleyBoyer": 1982.507,
+        "RegExp": 376.171,
+        "Splay": 3262.483,
+        "NavierStokes": 2035.616
+      },
+      "subtests": {
+        "Richards": 1389.842,
+        "DeltaBlue": 1382.139,
+        "Crypto": 1700.434,
+        "RayTrace": 3226.937,
+        "EarleyBoyer": 3125.236,
+        "RegExp": 2179.456,
+        "Splay": 4418.165,
+        "NavierStokes": 3262.141
+      }
+    },
+    {
+      "version": "v0.17.0-turbo.6",
+      "shortLabel": "0.17-t.6",
+      "date": "2026-11-30",
+      "measurement": "Linux x86-64 · default build",
+      "baselineVersion": "0.17.0",
+      "v8Score": 2342.175,
+      "baselineV8Score": 1169.713,
+      "nodeV8Score": 2400.494,
+      "peakRssKiB": 160410.0,
+      "ratioVsNg": 2.0024,
+      "ratioVsV8": 97.571,
+      "summary": "Release build with the inspector disabled, measured alongside turbo.5 and the three reference engines.",
+      "highlights": [
+        "V8-v7 1.69× Bellard QuickJS 2026-06-04",
+        "micro56 39.51 ns/op · JetStream-17 132.09 ms"
+      ],
+      "baselineSubtests": {
+        "Richards": 733.076,
+        "DeltaBlue": 807.668,
+        "Crypto": 902.467,
+        "RayTrace": 1400.152,
+        "EarleyBoyer": 1982.507,
+        "RegExp": 376.171,
+        "Splay": 3262.483,
+        "NavierStokes": 2035.616
+      },
+      "subtests": {
+        "Richards": 1442.862,
+        "DeltaBlue": 1402.047,
+        "Crypto": 1684.226,
+        "RayTrace": 3201.477,
+        "EarleyBoyer": 3119.359,
+        "RegExp": 2193.352,
+        "Splay": 4259.912,
+        "NavierStokes": 3235.48
       }
     }
   ],

@@ -110,7 +110,7 @@ Cold-Worker Heap (`cold_heap_probe_t4` on `6ed860a` `libqjs.a`, exact binary KiB
 - Targeted audit proofs: Tier-5 constructor OOM exact-byte-limit fault injection (`47` OOM hits, `0` leaks / `0` double-frees on Linux x86-64 & ARM64 QEMU), `$262.IsHTMLDDA` `typeof` parity (`0/4` errors across MSVC, MinGW, Linux x86-64, ARM64 QEMU), and clean `git archive 6ed860a` pure-LF ARM64 reproducible build verification (`CRLF_MISMATCH_COUNT=0`).
 - Contracts: `contracts.py` (`511` receipts, `0` stale), `test_arch_boundaries.py`, `validate_layout.py --require-native`, `test_format_contract.py` (`12/12`), `test_macho_x86.py`, and `release_version.py --tag v0.17.0-turbo.5` all pass.
 
-4. Prior 0.15.1–0.17.0 Milestone Trajectory (Linux x86-64 Reference Host)
+4. V8-v7 measurement history (Linux x86-64 reference host)
 -------------------------------------------------------------------------
 Version             Date        V8-v7     vs Stock NG      Highlights
 ------------------------------------------------------------------------------------------------
@@ -121,4 +121,5 @@ v0.15.1-turbo.3     2026-11-20  2,031.2   2.04x (0.15.1)   Hybrid RC + Generatio
 v0.15.1-turbo.4-.8  2026-11-23  2,101.4   2.09x (0.15.1)   Cross-platform fast paths, quickjs-turbo.h, WIN_X86_64, musl/GCC14
 v0.17.0-turbo.3     2026-11-26  1,865.9   1.73x (0.17.0)   Monotonic 0.17.0 rebase, txiki.js v26.11.0, fast slice, audit fixes
 v0.17.0-turbo.4     2026-11-28  2,159.8   1.95x (0.17.0)   Waves 1–18 + ARM64 A1–A3: native CVM, Tier-5 VA ctor, RegExp, BigInt, PE TLS, CET endbr64 (99.2% Def / 100.1% Dens V8 --jitless)
-v0.17.0-turbo.5     2026-11-28  2,159.8   1.95x (0.17.0)   MACOS_X86_64 Clang spill tuning (2,054.5 V8-v7, 1.96x NG), CVM DWARF unwind hardening, 133-file Py3.9 pregen
+v0.17.0-turbo.5     2026-11-30  2,365.0   2.02x (0.17.0)   Default build, remeasured as previous-release control in the turbo.6 session
+v0.17.0-turbo.6     2026-11-30  2,342.2   2.00x (0.17.0)   Default build, 97.6% of Node v24.13.0 --jitless, 1.69x Bellard QuickJS 2026-06-04

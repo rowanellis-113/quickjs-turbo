@@ -7,16 +7,11 @@ zero-spill native CVM coroutine executors, Tier-5 VA constructor compilers,
 specialized builtins, ABI contracts, CMake build rules, tests, and architecture
 documentation layered cleanly over unmodified QuickJS-NG `0.17.0` (`7b5f588e0f`).
 
-See the repository root [README.md](../README.md) for the project overview,
-cross-platform benchmark comparisons (V8-v7, `micro56`/`sort_bench`, and
-`JetStream-17` across QuickJS-NG `0.17.0`, Bellard QuickJS `2026-06-04`,
-QuickJS-Turbo, and `V8 --jitless` on Linux x86-64, Windows x86-64, macOS x86-64,
-and AWS Neoverse-N1 Linux ARM64), ABI & proposed Baseline JIT overview, and
-embedding quick start.
+See the repository root [README](../README.md) for the project overview and embedding quick start.
 
 ## Latest release measurement
 
-On V8-v7, turbo.6 reached **97.6% of Node v24.13.0 --jitless** and **1.69× Bellard QuickJS 2026-06-04**. Turbo completed **6/17** JetStream workloads faster than Node and **16/17** faster than Bellard. Median JetStream peak RSS was **10.1 MiB** for Turbo and **80.0 MiB** for Node. [Full six-configuration comparison](docs/architecture/x86/linux/BENCHMARK-turbo.6.md)
+On Linux x86-64, v0.17.0-turbo.6 scored **2,342.2** on V8-v7, compared with **2,400.5** for Node v24.13.0 `--jitless` and **1,384.0** for Bellard QuickJS 2026-06-04. Windows x86-64 and Linux ARM64 were last measured for turbo.4, and macOS x86-64 for turbo.5. [Linux release benchmark](docs/architecture/x86/linux/BENCHMARK-turbo.6.md) · [Platform archive](docs/architecture/common/PRODUCT-BASELINE.txt)
 
 ## Getting Started
 
@@ -57,7 +52,7 @@ bash vm/tools/x86/linux/build/product-linux.sh build/linux-native out/sdk-linux-
 QJS_EXPERIMENT_ALLOCATOR=512 ./out/sdk-linux-native/bin/qjs -e 'print(1 + 2)'
 ```
 
-See [LINUX-PORT.txt](docs/architecture/x86/linux/LINUX-PORT.txt), [LINUX-RELEASE.txt](docs/architecture/x86/linux/LINUX-RELEASE.txt), and [LINUX-FINAL-REVIEW.txt](docs/architecture/x86/linux/LINUX-FINAL-REVIEW.txt).
+See [LINUX-PORT.txt](docs/architecture/x86/linux/LINUX-PORT.txt), [LINUX-RELEASE.txt](docs/architecture/x86/linux/LINUX-RELEASE.txt), and the [current Linux benchmark](docs/architecture/x86/linux/BENCHMARK-turbo.6.md).
 
 ### macOS x86-64 (`MACOS_X86_64`)
 

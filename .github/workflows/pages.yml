@@ -5,6 +5,7 @@ on:
     branches:
       - main
     paths:
+      - "README.md"
       - "perf-site/**"
       - "vm/docs/architecture/x86/linux/benchmarks/*-peers.json"
       - "vm/tools/x86/linux/check-release-peers.py"

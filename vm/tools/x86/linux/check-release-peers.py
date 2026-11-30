@@ -84,6 +84,41 @@ def main():
     receipt = read(root / linux["receipt"])
     check(linux["baselineLabel"].split()[0] == receipt["tag"], "Linux cohort and receipt differ")
     results = summarize(receipt)
+    history = site["versionHistory"]
+    check(
+        history[-1]["version"] == receipt["tag"], "History must end with the measured Linux release"
+    )
+    for entry, role in zip(history[-2:], ("previous", "turbo")):
+        expected = results[role]
+        check(
+            entry["version"] == receipt["engines"][role]["version"],
+            "History control or release differs",
+        )
+        check(entry["date"] == receipt["date_started"], "History measurement date differs")
+        fields = {
+            "v8Score": expected["v8v7"],
+            "baselineV8Score": results["ng"]["v8v7"],
+            "nodeV8Score": results["node"]["v8v7"],
+            "ratioVsNg": expected["v8v7"] / results["ng"]["v8v7"],
+            "ratioVsV8": 100 * expected["v8v7"] / results["node"]["v8v7"],
+            "peakRssKiB": expected["rss"] * 1024,
+        }
+        for key, value in fields.items():
+            check(abs(entry[key] - value) < 0.001, f"History: {role} {key}")
+        for field, engine in (("subtests", role), ("baselineSubtests", "ng")):
+            cases = results[engine]["v8_cases"]
+            check(entry[field].keys() == cases.keys(), f"History: {role} {field} case names")
+            for case, value in cases.items():
+                check(abs(entry[field][case] - value) < 0.001, f"History: {role} {case}")
+    readme = (root / "README.md").read_text(encoding="utf-8").replace("`", "")
+    for peer in PEERS:
+        values = results[peer]
+        label = receipt["engines"][peer]["label"]
+        row = (
+            f"| {label} | {values['v8v7']:,.1f} | {values['micro56']:.2f} | "
+            f"{values['js17']:.2f} | {values['rss']:.1f} |"
+        )
+        check(row in readme, f"README: {label} release row")
     metrics = {m["id"]: m for m in site["heroMetrics"]}
     for key in ("v8v7", "micro56", "js17", "rss"):
         rows = {r["id"]: r for r in metrics[key]["engines"]}
@@ -104,7 +139,7 @@ def main():
                 check(
                     abs(row[field] - cases[row["name"]]) < 0.001, f"{suite}: {row['name']} {peer}"
                 )
-    print("Release peer comparison verified (4 charts, 17 workloads).")
+    print("Verified release README, history, four charts and 17 workloads.")
 
 
 if __name__ == "__main__":

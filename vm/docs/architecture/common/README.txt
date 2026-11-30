@@ -6,7 +6,8 @@ Product documentation
 BUILDING.txt: configuration, native/portable builds, Test262, installation, and embedding.
 DIRECTORY-LAYOUT.txt: owned sources, generators, backends, and test directories under vm/.
 FORMAT.txt: pinned formatters (clang-format, Ruff, cmakelang, Prettier, shfmt, PSScriptAnalyzer, Meson) and frozen input rules.
-PRODUCT-BASELINE.txt: current 2026-11-25 cross-platform baseline (V8-v7, micro57, JetStream-17, heap footprint, and v0.15.1 history).
+../x86/linux/BENCHMARK-turbo.6.md: 2026-11-30 Linux x86-64 release measurements against Node --jitless, Bellard QuickJS 2026-06-04 and stock QuickJS-NG.
+PRODUCT-BASELINE.txt: release summary, version history and earlier platform measurements.
 ABI-AND-BASELINE-JIT.txt: public/internal register-frame ABI contracts and optional bytecode-driven Baseline JIT design.
 OPTIMIZATIONS.txt: integrated cross-architecture optimization components, controls, and boundaries.
 HYBRID-GC.txt: Hybrid Reference Counting, generational partial cycle GC, synchronous Fast RC, and ablation controls.
@@ -26,7 +27,7 @@ x86/win64/WIN-X86-64.txt: unified Windows x86-64 native VM (`MSVC` / `clang-cl` 
 x86/macos/MACOS-X86-64.txt: macOS x86-64 native Mach-O ASM VM (`MACOS_X86_64`), Mach-O verification, and hardware cohort.
 x86/linux/LINUX-PORT.txt: Linux x86-64 native port scope, build command, and six completion gates.
 x86/linux/LINUX-RELEASE.txt: Linux x86-64 current qualification, toolchains, and Test262/CTest bindings.
-x86/linux/LINUX-FINAL-REVIEW.txt: Linux x86-64 6-engine benchmark cohort (V8-v7, micro57, JetStream-17), hotspots, and historical deltas.
+x86/linux/LINUX-FINAL-REVIEW.txt: archived turbo.4 Linux x86-64 six-engine benchmark, hotspots, and historical deltas.
 x86/linux/LINUX-MECHANISMS.json & LINUX-MECHANISM-COVERAGE.txt: mechanism route inventory and GNU coverage boundaries.
 x86/linux/workers/LINUX-*.txt: 29 per-worker Linux x86-64 bring-up and ABI notes.
 

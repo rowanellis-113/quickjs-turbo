@@ -65,8 +65,7 @@ cmake --build build/offline --parallel`,
 let DATA = null;
 let selectedHeroMetric = "v8v7";
 let selectedVersionIdx = 0;
-let selectedPlatform = "linux-x86_64";
-let selectedSubtestPeer = "node";
+const RELEASE_PLATFORM = "linux-x86_64";
 let selectedQs = "cmake";
 
 function getTheme() {
@@ -175,26 +174,13 @@ function renderHistory() {
   const xAt = (i) => padL + (i / (items.length - 1)) * innerW;
   const yAt = (v) => padT + innerH - ((v - yMin) / (yMax - yMin)) * innerH;
 
-  const refEngine = DATA.historyComparison.engines.find((e) => e.role === "reference");
-  const refScore = Math.round(refEngine ? refEngine.score : 2178);
-  const gridVals = [1000, 1500, 2000, refScore];
-  const gridSvg = gridVals
-    .map((v) => {
-      const y = yAt(v).toFixed(1);
-      const isV8 = v === refScore;
+  const gridSvg = [1000, 1500, 2000, 2500]
+    .map((score) => {
+      const y = yAt(score);
       return `
-        <line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}"
-          stroke="${isV8 ? "var(--chart-ref)" : "var(--chart-grid)"}"
-          stroke-dasharray="${isV8 ? "5 5" : "none"}" />
-        <text x="${padL - 8}" y="${Number(y) + 4}" text-anchor="end"
-          fill="${isV8 ? "var(--cyan)" : "var(--text-dim)"}" font-size="11" font-family="JetBrains Mono, monospace">
-          ${v}
-        </text>
-        ${
-          isV8
-            ? `<text x="${padL + 8}" y="${Number(y) - 6}" text-anchor="start" fill="var(--cyan)" font-size="10.5" font-family="JetBrains Mono, monospace">V8 --jitless (${refScore.toLocaleString("en-US")})</text>`
-            : ""
-        }
+        <line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="var(--chart-grid)" />
+        <text x="${padL - 8}" y="${y + 4}" text-anchor="end"
+          fill="var(--text-dim)" font-size="11" font-family="JetBrains Mono, monospace">${score}</text>
       `;
     })
     .join("");
@@ -296,7 +282,7 @@ function renderHistory() {
     <div class="panel-header" style="margin-bottom: 10px">
       <div>
         <h3 class="panel-title mono">${current.version}</h3>
-        <p class="panel-subtitle">${current.date} · ${current.pool}</p>
+        <p class="panel-subtitle">${current.date} · ${current.measurement || current.pool}</p>
       </div>
       <span class="badge ${current.isBaseline ? "" : "badge-green"}">${current.ratioVsNg.toFixed(2)}× NG</span>
     </div>
@@ -307,8 +293,9 @@ function renderHistory() {
         <div class="subtest-val mono" style="color:var(--accent-bright)">${current.v8Score.toLocaleString("en-US", { maximumFractionDigits: 1 })}</div>
       </div>
       <div class="subtest-tile">
-        <div class="subtest-name">vs V8</div>
+        <div class="subtest-name">vs Node --jitless</div>
         <div class="subtest-val mono">${current.ratioVsV8.toFixed(1)}%</div>
+        ${current.nodeV8Score ? `<div class="subtest-delta">Node ${current.nodeV8Score.toLocaleString("en-US", { maximumFractionDigits: 1 })}</div>` : ""}
       </div>
       <div class="subtest-tile">
         <div class="subtest-name">Peak RSS</div>
@@ -342,27 +329,30 @@ function renderHistory() {
     .join("");
 }
 
-function renderPlatformTabs() {
-  const wrap = document.getElementById("platform-tabs");
-  wrap.innerHTML = Object.entries(DATA.platforms)
-    .map(
-      ([key, p]) => `
-      <button type="button" class="tab-btn ${key === selectedPlatform ? "active" : ""}" data-platform="${key}">
-        ${p.title}
-      </button>
-    `,
-    )
-    .join("");
-  wrap.querySelectorAll(".tab-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      selectedPlatform = btn.dataset.platform;
-      renderPlatformTabs();
-      renderPlatformPanel();
-    });
-  });
+function renderArchive() {
+  const archives = Object.entries(DATA.platforms).filter(([key]) => key !== RELEASE_PLATFORM);
+  const tabs = document.getElementById("archive-tabs");
+  tabs.innerHTML = archives.map(([key, p]) => `
+    <button type="button" class="tab-btn" data-platform="${key}" aria-pressed="false">
+      ${p.title.split(" · ")[0]} · ${p.baselineLabel.split(" ")[0]}
+    </button>`).join("");
+  function select(button) {
+    for (const tab of tabs.children) {
+      tab.classList.toggle("active", tab === button);
+      tab.setAttribute("aria-pressed", String(tab === button));
+    }
+    renderPlatformPanel(DATA.platforms[button.dataset.platform], document.getElementById("archive-panel"));
+  }
+  for (const tab of tabs.children) tab.addEventListener("click", () => select(tab));
+  if (tabs.firstElementChild) select(tabs.firstElementChild);
+  const archive = document.getElementById("benchmark-archive");
+  if (location.hash === "#benchmark-archive") archive.open = true;
+  for (const link of document.querySelectorAll('a[href="#benchmark-archive"]')) {
+    link.addEventListener("click", () => { archive.open = true; });
+  }
 }
 
-function renderV8SubtestChart(p) {
+function renderV8SubtestChart(p, selectedSubtestPeer) {
   if (!p.v8SubtestBars) {
     const rows = p.microHotspots
       .map(
@@ -424,7 +414,7 @@ function renderV8SubtestChart(p) {
         </div>
         <span class="badge">${bars.filter((b) => b.turbo > b[peer]).length}/${bars.length} ahead</span>
       </div>
-      ${hasPeers ? `<label>Compare with <select id="subtest-peer" class="tab-btn">
+      ${hasPeers ? `<label>Compare with <select data-subtest-peer class="tab-btn">
         ${Object.entries(labels).map(([id, label]) => `<option value="${id}" ${peer === id ? "selected" : ""}>${label}</option>`).join("")}
       </select></label>` : ""}
       <div class="speedup-bars">${rowsHtml}</div>
@@ -545,9 +535,7 @@ function renderJetStreamCard(js) {
   `;
 }
 
-function renderPlatformPanel() {
-  const p = DATA.platforms[selectedPlatform];
-
+function renderPlatformPanel(p, panel, peer = "node") {
   const statsHtml = p.headlineStats
     .map(
       (s) => `
@@ -575,7 +563,7 @@ function renderPlatformPanel() {
 
   const leftTitle = p.leftTitle || "Suite Comparisons";
 
-  document.getElementById("platform-panel").innerHTML = `
+  panel.innerHTML = `
     <div class="cohort-bar">
       <div>
         <strong class="mono">${p.backend}</strong>
@@ -592,7 +580,7 @@ function renderPlatformPanel() {
     <div class="platform-stats">${statsHtml}</div>
 
     <div class="two-col">
-      ${renderV8SubtestChart(p)}
+      ${renderV8SubtestChart(p, peer)}
 
       <div class="table-wrap">
         <table>
@@ -623,10 +611,9 @@ function renderPlatformPanel() {
         : ""
     }
   `;
-  document.getElementById("subtest-peer")?.addEventListener("change", (event) => {
-    selectedSubtestPeer = event.target.value;
-    renderPlatformPanel();
-    document.getElementById("subtest-peer")?.focus();
+  panel.querySelector("[data-subtest-peer]")?.addEventListener("change", (event) => {
+    renderPlatformPanel(p, panel, event.target.value);
+    panel.querySelector("[data-subtest-peer]").focus();
   });
 }
 
@@ -682,8 +669,14 @@ async function init() {
   renderPeerSummary();
   renderHero();
   renderHistory();
-  renderPlatformTabs();
-  renderPlatformPanel();
+  const linux = DATA.platforms[RELEASE_PLATFORM];
+  renderPlatformPanel(linux, document.getElementById("platform-panel"));
+  renderArchive();
+  const regexp = linux.v8SubtestBars.find((row) => row.name === "RegExp");
+  document.getElementById("feature-regexp").textContent =
+    `${linux.baselineLabel} · V8-v7 RegExp · ${(regexp.turbo / regexp.stock).toFixed(2)}× stock NG`;
+  document.getElementById("feature-memory").textContent =
+    `${linux.baselineLabel} · JetStream-17 · ${linux.jetstream17.summary.rssNote}`;
   renderQuickStart();
 }
 

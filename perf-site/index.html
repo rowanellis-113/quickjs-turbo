@@ -3,13 +3,13 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>QuickJS-Turbo — V8 --jitless Parity, Zero JIT, 100% quickjs.h ABI</title>
+    <title>QuickJS-Turbo — Interpreter benchmarks and embedding guide</title>
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <link rel="shortcut icon" href="./favicon.svg" />
     <meta name="theme-color" content="#080a0f" />
     <meta
       name="description"
-      content="QuickJS-Turbo brings V8 --jitless throughput to QuickJS-NG 0.17.0 with zero JIT, 0 RWX memory, and 100% quickjs.h ABI compatibility."
+      content="Linux benchmarks for QuickJS-Turbo, Node --jitless, Bellard QuickJS and QuickJS-NG, with per-workload results and peak memory measurements."
     />
     <script>
       (function () {
@@ -63,8 +63,7 @@
             <div>
               <div class="eyebrow">Zero JIT · 0 RWX · 100% quickjs.h ABI Drop-In</div>
               <h1>
-                <span class="mono">V8 --jitless</span> speed in a
-                <span class="accent">QuickJS-sized</span> binary.
+                A native interpreter for <span class="accent">QuickJS-NG.</span>
               </h1>
               <p class="hero-lead">
                 Compare QuickJS-Turbo with Node <code>--jitless</code>, Bellard QuickJS 2026-06-04 and QuickJS-NG on the same Linux x86-64 host.
@@ -97,11 +96,11 @@
               <div class="bar-footnote">
                 <span id="hero-footnote">Median of four runs per engine. All eight subtests completed.</span>
                 <a
-                  href="https://github.com/rowanellis-113/quickjs-turbo/blob/bde90094eb71e3a6d001db5c2402a85a606b23fd/vm/docs/architecture/common/PRODUCT-BASELINE.txt"
+                  href="https://github.com/rowanellis-113/quickjs-turbo/blob/bde90094eb71e3a6d001db5c2402a85a606b23fd/vm/docs/architecture/x86/linux/BENCHMARK-turbo.6.md"
                   target="_blank"
                   rel="noopener"
                   class="mono"
-                  >Baseline ↗</a
+                  >Release measurements ↗</a
                 >
               </div>
             </div>
@@ -126,7 +125,7 @@
             <div class="kpi-card">
               <div class="kpi-value">0 RWX</div>
               <div class="kpi-title">Zero JIT Safety</div>
-              <div class="kpi-label">96.3 KiB cold · 82k+ Test262</div>
+              <div class="kpi-label">Native interpreter</div>
             </div>
           </div>
         </div>
@@ -136,13 +135,18 @@
       <section class="section" id="platforms">
         <div class="container">
           <div class="section-head">
-            <div class="section-kicker">Real-Hardware Cohorts</div>
-            <h2>Cross-Platform Benchmarks</h2>
-            <p>Same-host baselines only — never mixed across CPUs, OSes, or sessions.</p>
+            <h2>Linux x86-64 release benchmarks</h2>
+            <p>All six configurations ran on the same Ryzen 3 3300X. Select a reference engine to compare the V8-v7 subtests.</p>
           </div>
 
-          <div class="tabs" id="platform-tabs" role="tablist"></div>
           <div id="platform-panel"></div>
+          <details class="compact-details" id="benchmark-archive" style="margin-top: 18px">
+            <summary>Earlier platform measurements</summary>
+            <div class="details-body">
+              <div class="tabs" id="archive-tabs" role="group" aria-label="Archived platform measurements"></div>
+              <div id="archive-panel"></div>
+            </div>
+          </details>
         </div>
       </section>
 
@@ -153,7 +157,7 @@
             <div class="section-kicker">Release Trajectory</div>
             <h2>Performance Across Releases</h2>
             <p>
-              Reference Linux x86-64 V8-v7 progression — click any milestone to inspect subtests.
+              Select a version for its Linux x86-64 score and measurement date. The latest release and its predecessor were measured in the same session.
             </p>
           </div>
 
@@ -164,7 +168,7 @@
                   <h3 class="panel-title">V8-v7 Score History (Linux x86-64)</h3>
                   <p class="panel-subtitle">Ryzen 3 3300X · GCC 13.3 · CPU2 serial</p>
                 </div>
-                <span class="badge badge-green" id="history-gain-badge">+94.7% vs NG 0.17.0</span>
+                <span class="badge badge-green" id="history-gain-badge"></span>
               </div>
               <div id="history-chart"></div>
               <div class="version-pills" id="version-pills" role="tablist"></div>
@@ -179,7 +183,7 @@
                 <h3 class="panel-title" id="subtest-title">V8-v7 Subtests</h3>
                 <p class="panel-subtitle" id="subtest-subtitle">vs same-session Stock QuickJS-NG</p>
               </div>
-              <span class="badge" id="subtest-version-badge">v0.17.0-turbo.4</span>
+              <span class="badge" id="subtest-version-badge"></span>
             </div>
             <div class="subtest-grid" id="subtest-grid"></div>
           </div>
@@ -203,7 +207,7 @@
                 Ahead-of-time native assembly VMs with full DWARF CFI / Win64 SEH unwind and zero
                 executable heap pages.
               </p>
-              <div class="feature-metric">PIE · NX stack · 0 RWX · 139/139 endbr64</div>
+              <div class="feature-metric">PIE · NX stack · CET-IBT</div>
             </article>
 
             <article class="feature-card">
@@ -213,17 +217,17 @@
                 Register-pinned dispatch across x86-64/Win64/ARM64, zero-spill CVM coroutines,
                 Tier-5 constructors, and adaptive Property ICs.
               </p>
-              <div class="feature-metric">Up to 6.97× JSON · 5.93× RegExp · beats V8 Ed25519</div>
+              <div class="feature-metric" id="feature-regexp"></div>
             </article>
 
             <article class="feature-card">
               <span class="feature-tag">03 · MEMORY</span>
               <h3>Hybrid RC &amp; Cold Control</h3>
               <p>
-                Generational partial cycle GC cuts full scans 85.8%; quickjs-turbo.h adds lazy IC
-                warmup and idle slab purge.
+                Generational partial cycle GC limits full scans. Embedders can tune IC warmup
+                and release idle slabs through quickjs-turbo.h.
               </p>
-              <div class="feature-metric">96.3 KiB cold · 7.8×–8.1× less RSS vs V8</div>
+              <div class="feature-metric" id="feature-memory"></div>
             </article>
 
             <article class="feature-card">
@@ -233,7 +237,7 @@
                 Upstream QuickJS-NG 0.17.0 stays pristine at repo root with BC_VERSION 29 (txiki.js
                 v26.11.0) and offline pregen builds.
               </p>
-              <div class="feature-metric">511 SHA-256 ABI receipts · 82k+ Test262 (0 reg)</div>
+              <div class="feature-metric"><a href="https://github.com/rowanellis-113/quickjs-turbo/actions/workflows/test262.yml">Test262 results ↗</a></div>
             </article>
           </div>
 
@@ -294,13 +298,13 @@
                   <ul class="inspector-list">
                     <li>Unmodified <span class="mono">quickjs.h</span> public C ABI &amp; <span class="mono">BC_VERSION 29</span> wire format.</li>
                     <li>Callee-saved register-frame ABI + Clean/Dirty lazy safepoint publication.</li>
-                    <li><span class="mono">511</span> SHA-256 build receipts, DWARF CFI, CET <span class="mono">endbr64</span>, and Win64 SEH.</li>
+                    <li>SHA-256 build receipts, DWARF CFI, CET <span class="mono">endbr64</span>, and Win64 SEH.</li>
                   </ul>
                 </div>
                 <div>
                   <h4 class="details-heading">Proposed Opt-In Baseline JIT (Roadmap Only)</h4>
                   <ul class="inspector-list">
-                    <li>Direct <span class="mono">JSFunctionBytecode</span> → Copy-and-Patch stencils (zero AST, keeps <span class="mono">96.3 KiB</span> cold heap).</li>
+                    <li>Direct <span class="mono">JSFunctionBytecode</span> → Copy-and-Patch stencils without an AST.</li>
                     <li>Zero-bridge interop with native ASM VM, direct-baked Property ICs, and Loop OSR.</li>
                     <li>Strictly opt-in (<span class="mono">RW → RX</span> only); default stays <span class="mono">0 RWX</span> / Zero JIT.</li>
                   </ul>
@@ -388,10 +392,8 @@
             >Releases</a
           >
           <a
-            href="https://github.com/rowanellis-113/quickjs-turbo/blob/bde90094eb71e3a6d001db5c2402a85a606b23fd/vm/docs/architecture/common/PRODUCT-BASELINE.txt"
-            target="_blank"
-            rel="noopener"
-            >Baselines</a
+            href="#benchmark-archive"
+            >Benchmark archive</a
           >
           <a
             href="https://github.com/rowanellis-113/quickjs-turbo/actions/workflows/test262.yml"
