@@ -329,64 +329,9 @@ function renderHistory() {
     .join("");
 }
 
-function renderArchive() {
-  const archives = Object.entries(DATA.platforms).filter(([key]) => key !== RELEASE_PLATFORM);
-  const tabs = document.getElementById("archive-tabs");
-  tabs.innerHTML = archives.map(([key, p]) => `
-    <button type="button" class="tab-btn" data-platform="${key}" aria-pressed="false">
-      ${p.title.split(" · ")[0]} · ${p.baselineLabel.split(" ")[0]}
-    </button>`).join("");
-  function select(button) {
-    for (const tab of tabs.children) {
-      tab.classList.toggle("active", tab === button);
-      tab.setAttribute("aria-pressed", String(tab === button));
-    }
-    renderPlatformPanel(DATA.platforms[button.dataset.platform], document.getElementById("archive-panel"));
-  }
-  for (const tab of tabs.children) tab.addEventListener("click", () => select(tab));
-  if (tabs.firstElementChild) select(tabs.firstElementChild);
-  const archive = document.getElementById("benchmark-archive");
-  if (location.hash === "#benchmark-archive") archive.open = true;
-  for (const link of document.querySelectorAll('a[href="#benchmark-archive"]')) {
-    link.addEventListener("click", () => { archive.open = true; });
-  }
-}
-
-function renderV8SubtestChart(p, selectedSubtestPeer) {
-  if (!p.v8SubtestBars) {
-    const rows = p.microHotspots
-      .map(
-        (r) => `
-        <tr>
-          <td>${r.name}</td>
-          <td class="num"><strong>${r.turbo}</strong> <span style="color:var(--text-dim);font-size:11px">${r.unit}</span></td>
-        </tr>
-      `,
-      )
-      .join("");
-    return `
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>${p.rightTitle || "V8-v7 Subtests"}</th>
-              <th class="num">Turbo</th>
-            </tr>
-          </thead>
-          <tbody>${rows}</tbody>
-        </table>
-      </div>
-    `;
-  }
-
+function renderV8SubtestChart(p, peer) {
   const labels = { node: "Node --jitless", bellard: "Bellard 2026-06-04", stock: "NG 0.17" };
-  const hasPeers = p.v8SubtestBars.every(
-    (b) => Number.isFinite(b.node) && Number.isFinite(b.bellard),
-  );
-  const peer = hasPeers ? selectedSubtestPeer : "stock";
-  const bars = hasPeers
-    ? [...p.v8SubtestBars].sort((a, b) => b.turbo / b[peer] - a.turbo / a[peer])
-    : p.v8SubtestBars;
+  const bars = [...p.v8SubtestBars].sort((a, b) => b.turbo / b[peer] - a.turbo / a[peer]);
   const maxScore = Math.max(...bars.map((b) => Math.max(b.turbo, b[peer])));
   const rowsHtml = bars
     .map((b) => {
@@ -399,7 +344,7 @@ function renderV8SubtestChart(p, selectedSubtestPeer) {
             <div class="dual-track"><div class="dual-fill-turbo" style="width:${turboPct}%"></div></div>
             <div class="dual-track"><div class="dual-fill-base" style="width:${peerPct}%"></div></div>
           </div>
-          <span class="speedup-ratio">${(hasPeers ? b.turbo / b[peer] : b.ratio).toFixed(2)}×</span>
+          <span class="speedup-ratio">${(b.turbo / b[peer]).toFixed(2)}×</span>
         </div>
       `;
     })
@@ -414,9 +359,9 @@ function renderV8SubtestChart(p, selectedSubtestPeer) {
         </div>
         <span class="badge">${bars.filter((b) => b.turbo > b[peer]).length}/${bars.length} ahead</span>
       </div>
-      ${hasPeers ? `<label>Compare with <select data-subtest-peer class="tab-btn">
+      <label>Compare with <select data-subtest-peer class="tab-btn">
         ${Object.entries(labels).map(([id, label]) => `<option value="${id}" ${peer === id ? "selected" : ""}>${label}</option>`).join("")}
-      </select></label>` : ""}
+      </select></label>
       <div class="speedup-bars">${rowsHtml}</div>
       <div class="legend-inline">
         <span><span class="legend-dot" style="background:var(--accent)"></span>QuickJS-Turbo</span>
@@ -671,7 +616,6 @@ async function init() {
   renderHistory();
   const linux = DATA.platforms[RELEASE_PLATFORM];
   renderPlatformPanel(linux, document.getElementById("platform-panel"));
-  renderArchive();
   const regexp = linux.v8SubtestBars.find((row) => row.name === "RegExp");
   document.getElementById("feature-regexp").textContent =
     `${linux.baselineLabel} · V8-v7 RegExp · ${(regexp.turbo / regexp.stock).toFixed(2)}× stock NG`;

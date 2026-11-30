@@ -11,7 +11,7 @@ See the repository root [README](../README.md) for the project overview and embe
 
 ## Latest release measurement
 
-On Linux x86-64, v0.17.0-turbo.6 scored **2,342.2** on V8-v7, compared with **2,400.5** for Node v24.13.0 `--jitless` and **1,384.0** for Bellard QuickJS 2026-06-04. Windows x86-64 and Linux ARM64 were last measured for turbo.4, and macOS x86-64 for turbo.5. [Linux release benchmark](docs/architecture/x86/linux/BENCHMARK-turbo.6.md) · [Platform archive](docs/architecture/common/PRODUCT-BASELINE.txt)
+On Linux x86-64, v0.17.0-turbo.6 scored **2,342.2** on V8-v7, compared with **2,400.5** for Node v24.13.0 `--jitless` and **1,384.0** for Bellard QuickJS 2026-06-04. [Linux release benchmark](docs/architecture/x86/linux/BENCHMARK-turbo.6.md)
 
 ## Getting Started
 
