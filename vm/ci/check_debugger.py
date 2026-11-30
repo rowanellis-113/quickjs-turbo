@@ -84,11 +84,13 @@ def main():
             raise RuntimeError(f"Debugger {mode} registered unexpected tests: {names}")
         if mode == "off":
             first, _, core = (build / "generated/backports/quickjs.c").read_bytes().partition(b"\n")
-            if (
-                not first.startswith(b'#line 1 "')
-                or hashlib.sha256(core).hexdigest() != OFF_CORE_SHA256
-            ):
-                raise RuntimeError("Debugger-OFF generated core differs from the reviewed baseline")
+            actual = hashlib.sha256(core).hexdigest()
+            if not first.startswith(b'#line 1 "') or actual != OFF_CORE_SHA256:
+                raise RuntimeError(
+                    "Debugger-OFF generated core differs from the reviewed baseline: "
+                    f"first={first[:80]!r} core_bytes={len(core)} "
+                    f"expected={OFF_CORE_SHA256} actual={actual}"
+                )
             continue
         for case in cases:
             if any(p["name"] == "PASS_REGULAR_EXPRESSION" for p in case["properties"]):
