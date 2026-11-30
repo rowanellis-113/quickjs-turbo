@@ -146,23 +146,7 @@ static const REOpCode reopcode_info[REOP_COUNT] = {
 #undef DEF
 };
 
-#define RE_HEADER_FLAGS 0
-#define RE_HEADER_CAPTURE_COUNT 2
-#define RE_HEADER_REGISTER_COUNT 3
-#define RE_HEADER_BYTECODE_LEN 4
-
-#define RE_HEADER_LEN 8
-
-/* Compact programs retain the v29 header, opcodes and group-name trailer. For
-   extended programs the length's high bit makes a legacy reader reject the
-   buffer. The last capture index follows the body, before any group names. */
-#define RE_EXTENDED_BODY (UINT32_C(1) << 31)
-
-static inline uint32_t re_body_len(const uint8_t *bc)
-{
-    return get_u32(bc + RE_HEADER_BYTECODE_LEN) & ~RE_EXTENDED_BODY;
-}
-
+#include "regexp-header.h"
 #include "regexp-search-lookahead.h"
 
 static inline int lre_is_digit(int c)
@@ -3462,7 +3446,7 @@ static int lre_exec_registers(uint8_t **capture, const uint8_t *bc_buf, const ui
         filter = re_start_filter(entry, body_len, &skip);
         if (filter) {
             if (cindex >= clen || !re_start_filter_contains(filter, cbuf[cindex])) {
-                int cap2 = lre_get_capture_count(bc_buf) * 2;
+                int cap2 = re_capture_count(bc_buf) * 2;
                 for (i = 0; i < cap2; i++)
                     capture[i] = NULL;
                 return 0;
@@ -3474,7 +3458,7 @@ static int lre_exec_registers(uint8_t **capture, const uint8_t *bc_buf, const ui
     }
 #endif
     s->is_unicode = (re_flags & (LRE_FLAG_UNICODE | LRE_FLAG_UNICODE_SETS)) != 0;
-    s->capture_count = lre_get_capture_count(bc_buf);
+    s->capture_count = re_capture_count(bc_buf);
     s->cbuf = cbuf;
     s->cbuf_end = cbuf + (clen << cbuf_type);
     s->bytecode_end = bc_buf + RE_HEADER_LEN + body_len;
@@ -3559,7 +3543,7 @@ static int lre_exec_registers(uint8_t **capture, const uint8_t *bc_buf, const ui
 
 int lre_get_alloc_count(const uint8_t *bc_buf)
 {
-    return lre_get_capture_count(bc_buf) * 2 + bc_buf[RE_HEADER_REGISTER_COUNT];
+    return re_capture_count(bc_buf) * 2 + bc_buf[RE_HEADER_REGISTER_COUNT];
 }
 
 int lre_exec(uint8_t **capture, const uint8_t *bc_buf, const uint8_t *cbuf, int cindex, int clen,
@@ -3678,9 +3662,7 @@ int lre_prepare_bytecode(uint8_t *bc_buf, int bc_buf_len, bool for_exec)
 
 int lre_get_capture_count(const uint8_t *bc_buf)
 {
-    if (likely(bc_buf[RE_HEADER_CAPTURE_COUNT] != 0))
-        return bc_buf[RE_HEADER_CAPTURE_COUNT];
-    return 1 + (int)get_u16(bc_buf + RE_HEADER_LEN + re_body_len(bc_buf));
+    return re_capture_count(bc_buf);
 }
 
 int lre_get_flags(const uint8_t *bc_buf)
