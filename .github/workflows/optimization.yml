@@ -1,0 +1,159 @@
+name: Optimization coverage
+
+on:
+  workflow_dispatch:
+    inputs:
+      seed:
+        description: First corpus seed (empty uses the UTC day)
+        type: string
+        required: false
+  schedule:
+    - cron: "25 2 * * *"
+
+permissions:
+  contents: read
+
+jobs:
+  seeds:
+    runs-on: ubuntu-24.04
+    outputs:
+      first: ${{ steps.choose.outputs.first }}
+    steps:
+      - id: choose
+        env:
+          REQUESTED_SEED: ${{ inputs.seed }}
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import os, datetime
+          day = datetime.datetime.now(datetime.timezone.utc).date().toordinal()
+          print("first=" + str(int(os.environ.get("REQUESTED_SEED") or day * 24)))
+          PY
+  replay:
+    needs: seeds
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-24.04, backend: LINUX_X86_64, cc: gcc-13}
+          - {os: ubuntu-24.04-arm, backend: LINUX_AARCH64, cc: gcc-13}
+          - {os: macos-15-intel, backend: MACOS_X86_64, cc: clang}
+          - {os: macos-15, backend: PORTABLE, cc: clang}
+          - {os: ubuntu-24.04, backend: PORTABLE, cc: gcc-13}
+          - {os: windows-latest, backend: WIN_X86_64, cc: cl}
+          - {os: windows-latest, backend: WIN_X86_64, cc: clang-cl}
+          - {os: windows-latest, backend: WIN_X86_64, cc: mingw}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      BACKEND: ${{ matrix.backend }}
+      TOOLCHAIN: ${{ matrix.cc }}
+      QJS_OPT_TEST_SEED: ${{ needs.seeds.outputs.first }}
+      QJS_OPT_TEST_COUNT: "24"
+    steps:
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Configure and build on Unix
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == macOS && "$BACKEND" == PORTABLE ]]; then test "$(uname -m)" = arm64; fi
+          symbols=()
+          if [[ "$BACKEND" == LINUX_AARCH64 ]]; then
+            symbols+=("-DCMAKE_ASM_FLAGS=-Wa,-L" "-DCMAKE_EXE_LINKER_FLAGS=-Wl,--discard-none")
+          fi
+          CC="$TOOLCHAIN" cmake -S vm -B build/opt -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DQJS_FRAME_BACKEND="$BACKEND" -DQJS_PROPERTY_IC=ON -DQJS_FRAME_BUILD_TESTS=ON "${symbols[@]}"
+          cmake --build build/opt --parallel 3 --target qjs_exe qjsc interpreter-test-optimization_observe
+
+      - name: Configure and build on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe"
+          $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          & "$vs/Common7/Tools/Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+          $cc = $env:TOOLCHAIN
+          if ($cc -eq 'mingw') {
+            python -B vm/ci/install_win64_mingw.py --github-output "$env:RUNNER_TEMP/opt-tools.txt"
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            $tools = ConvertFrom-StringData (Get-Content "$env:RUNNER_TEMP/opt-tools.txt" -Raw).Replace('\','/')
+            $env:Path = "$($tools.mingw_bin);$env:Path"
+            $tools.mingw_bin >> $env:GITHUB_PATH
+            $cc = $tools.gcc
+          }
+          cmake -S vm -B build/opt -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo "-DCMAKE_C_COMPILER=$cc" "-DQJS_FRAME_BACKEND=$env:BACKEND" -DQJS_PROPERTY_IC=ON -DQJS_FRAME_BUILD_TESTS=ON
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build build/opt --parallel 3 --target qjs_exe qjsc interpreter-test-optimization_observe
+          exit $LASTEXITCODE
+
+      - name: Replay semantic programs and path witnesses
+        shell: bash
+        run: |
+          python -c 'import json,os; assert json.load(open("build/opt/interpreter-backend.json"))["effective"] == os.environ["BACKEND"]'
+          ctest --test-dir build/opt -R '^interpreter-optimization-fuzz$' --no-tests=error --output-on-failure
+          python -B vm/ci/optimization_coverage.py --build build/opt --output build/opt/optimization-fuzz/inventory.json
+
+      - name: Observe native assembly entries
+        if: matrix.backend != 'PORTABLE' && (runner.os != 'Windows' || matrix.cc == 'mingw')
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            if ! command -v gdb >/dev/null; then sudo apt-get update && sudo apt-get install -y gdb; fi
+            debugger=gdb
+          elif [[ "$RUNNER_OS" == Windows ]]; then
+            debugger=gdb
+          else
+            debugger=lldb
+          fi
+          image=build/opt/qjs
+          if [[ "$RUNNER_OS" == Windows ]]; then image+=.exe; fi
+          detail=()
+          if [[ "$BACKEND" == LINUX_AARCH64 || "$TOOLCHAIN" == mingw ]]; then detail+=(--require-cvm-detail); fi
+          python -B vm/tests/common/trace_optimization_asm.py --build build/opt --exe "$image" \
+            --kind "$debugger" --seed "$QJS_OPT_TEST_SEED" --count 3 "${detail[@]}" --output build/opt/optimization-fuzz/asm.json
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: optimization-${{ matrix.os }}-${{ matrix.backend }}-${{ matrix.cc }}
+          path: build/opt/optimization-fuzz/
+          if-no-files-found: warn
+
+  c-branches:
+    needs: seeds
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      QJS_OPT_TEST_SEED: ${{ needs.seeds.outputs.first }}
+      QJS_OPT_TEST_COUNT: "24"
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build native GCC coverage image
+        run: |
+          git -c submodule.test262.update=checkout submodule update --init --depth 1 --checkout test262
+          CC=gcc-13 cmake -S vm -B build/cov -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            "-DCMAKE_C_FLAGS=--coverage -fprofile-update=atomic" \
+            -DQJS_FRAME_BACKEND=LINUX_X86_64 -DQJS_FRAME_BUILD_TESTS=ON
+          cmake --build build/cov --parallel 3
+          CC=gcc-13 cmake -S . -B build/stock -G Ninja -DCMAKE_BUILD_TYPE=Release -DQJS_ENABLE_TURBO=OFF
+          cmake --build build/stock --parallel 3 --target qjs_exe
+      - name: Measure existing tests and incremental seeded coverage
+        run: |
+          mkdir -p build/results
+          ctest --test-dir build/cov --parallel 3 --output-on-failure -E '^interpreter-optimization-fuzz$'
+          python3 -B vm/ci/verify_test262.py --name native --runner build/cov/run-test262 --output build/results/test262.json
+          python3 -B vm/ci/optimization_coverage.py --build build/cov --gcov gcov-13 --output build/results/baseline.json
+          QJS_OPT_TEST_REFERENCE="$PWD/build/stock/qjs" ctest --test-dir build/cov --no-tests=error --output-on-failure -R '^interpreter-optimization-fuzz$'
+          python3 -B vm/ci/optimization_coverage.py --build build/cov --gcov gcov-13 --baseline build/results/baseline.json --output build/results/after.json
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: optimization-c-branches
+          path: |
+            build/results
+            build/cov/optimization-fuzz

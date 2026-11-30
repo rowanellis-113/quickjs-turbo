@@ -1,0 +1,85 @@
+name: Debugger
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      full_micro:
+        description: Run the complete microbenchmark list on Linux
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  debugger:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+
+      - name: Linux native debugger, paired OFF build and timing
+        if: runner.os == 'Linux'
+        env:
+          CC: gcc-13
+          PERF: ${{ inputs.full_micro && 'full' || 'screen' }}
+        run: python -B vm/ci/check_debugger.py "$RUNNER_TEMP/qjs-debug" --performance "$PERF"
+
+      - name: Windows native debugger and paired OFF build
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe"
+          $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          & "$vs/Common7/Tools/Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+          python -B vm/ci/check_debugger.py "$env:RUNNER_TEMP/qjs-debug"
+          exit $LASTEXITCODE
+
+      - name: Install native Chrome on Linux ARM64
+        if: matrix.os == 'ubuntu-24.04-arm'
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP"
+          curl --fail --location --retry 3 --remote-name https://dl.google.com/linux/direct/google-chrome-stable_current_arm64.deb
+          sudo apt-get update
+          sudo apt-get install -y ./google-chrome-stable_current_arm64.deb
+
+      - name: Build TypeScript and read the profile with Chrome DevTools
+        shell: pwsh
+        run: |
+          $tools = "$env:RUNNER_TEMP/qjs-browser-tools"
+          npm install --prefix $tools --no-audit --no-fund esbuild@0.25.12
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ($IsWindows) {
+            $chrome = "${env:ProgramFiles}/Google/Chrome/Application/chrome.exe"
+            $qjs = "$env:RUNNER_TEMP/qjs-debug/on/qjs.exe"
+          } else {
+            $chrome = (Get-Command google-chrome -ErrorAction Stop).Source
+            $qjs = "$env:RUNNER_TEMP/qjs-debug/on/qjs"
+          }
+          python -B vm/tests/common/test_debugger_devtools.py --exe $qjs --chrome $chrome --esbuild-module "$tools/node_modules/esbuild"
+          exit $LASTEXITCODE
+
+      - uses: actions/upload-artifact@v7
+        if: always() && runner.os == 'Linux'
+        with:
+          name: debugger-${{ matrix.os }}-timings
+          path: ${{ runner.temp }}/qjs-debug/performance
+          if-no-files-found: ignore

@@ -7,6 +7,7 @@
 #undef NDEBUG
 #endif
 #include "quickjs-turbo.h"
+#include "quickjs-turbo-debug.h"
 #include "quickjs.h"
 #include <assert.h>
 #include <stdint.h>
@@ -246,6 +247,11 @@ static void test_per_runtime_isolation(void)
 
 int main(void)
 {
+#ifdef QJS_DEBUGGER
+    assert(QJS_DebugIsSupported() == 1);
+#else
+    assert(QJS_DebugIsSupported() == 0);
+#endif
     test_process_info_and_defaults();
     test_pic_only_no_tail_mode();
     test_warmup_and_purge();

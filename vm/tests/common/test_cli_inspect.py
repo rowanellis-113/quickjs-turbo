@@ -15,6 +15,9 @@ import sys
 import tempfile
 import time
 
+if not __debug__:
+    raise RuntimeError("The inspector tests require Python assertions to be enabled")
+
 WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 BANNER_RE = re.compile(r"Debugger listening on ws://([^:\s]+|\[[^\]]+\]):(\d+)/([0-9a-f-]+)")
 
@@ -65,7 +68,14 @@ class WsClient:
         hdr_end = self.buf.index(b"\r\n\r\n") + 4
         hdr = bytes(self.buf[:hdr_end]).decode("utf-8", errors="replace")
         del self.buf[:hdr_end]
-        if "101 Switching Protocols" not in hdr or expected_accept not in hdr:
+        status, *fields = hdr.split("\r\n")
+        headers = {
+            k.lower(): v.strip() for k, _, v in (field.partition(":") for field in fields if field)
+        }
+        if (
+            status.split()[:2] != ["HTTP/1.1", "101"]
+            or headers.get("sec-websocket-accept") != expected_accept
+        ):
             raise RuntimeError(f"WebSocket handshake failed: {hdr!r}")
 
     def _read_exact(self, n):
@@ -176,7 +186,7 @@ def read_banner(proc):
     raise RuntimeError(f"Did not receive inspector banner; stderr={''.join(lines)!r}")
 
 
-def spawn_qjs(cmd_prefix, args, env=None):
+def spawn_qjs(cmd_prefix, args, env=None, cwd=None):
     full_env = os.environ.copy()
     full_env.pop("QJS_INSPECT", None)
     full_env.pop("QJS_INSPECT_BRK", None)
@@ -190,6 +200,7 @@ def spawn_qjs(cmd_prefix, args, env=None):
         text=True,
         encoding="utf-8",
         env=full_env,
+        cwd=cwd,
     )
 
 
@@ -227,6 +238,49 @@ def test_idle_wait_zero_timers(cmd_prefix):
         ev = ws.wait_event("Runtime.consoleAPICalled")
         assert ev["params"]["type"] == "log"
         assert ev["params"]["args"][0]["value"] == "CLI_LOG"
+
+        assert "result" in ws.call("Console.enable")
+        ws.call("Runtime.evaluate", expression="console.warn('legacy', 42)")
+        message = ws.wait_event("Console.messageAdded")["params"]["message"]
+        assert message["level"] == "warning" and message["text"] == "legacy 42", message
+        assert "result" in ws.call("Console.disable")
+        ws.call("Runtime.evaluate", expression="console.log('RUNTIME_ONLY')")
+        assert not any(e["method"] == "Console.messageAdded" for e in ws.events)
+        ws.wait_event(
+            "Runtime.consoleAPICalled",
+            lambda e: e["params"]["args"][0].get("value") == "RUNTIME_ONLY",
+        )
+        assert "result" in ws.call("Console.clearMessages")
+        ws.events.clear()
+        assert "result" in ws.call("Runtime.disable")
+        assert "result" in ws.call("Runtime.enable")
+        assert not any(e["method"] == "Runtime.consoleAPICalled" for e in ws.events)
+
+        # Synchronize with the isolated evaluation before sending the abort. Collect
+        # both responses by ID since either can arrive first.
+        evaluation = ws.send_call(
+            "Runtime.evaluate",
+            silent=True,
+            expression="""(() => {
+            console.log('EVAL_STARTED');
+            const until = Date.now() + 5000;
+            while (Date.now() < until) {}
+            return 123;
+        })()""",
+        )
+        ws.wait_event(
+            "Runtime.consoleAPICalled",
+            lambda e: e["params"]["args"][0].get("value") == "EVAL_STARTED",
+        )
+        abort = ws.send_call("Runtime.terminateExecution")
+        replies = {}
+        while len(replies) < 2:
+            reply = ws.recv_message()
+            if reply.get("id") in (evaluation, abort):
+                replies[reply["id"]] = reply
+        assert "exceptionDetails" in replies[evaluation]["result"], replies[evaluation]
+        assert "result" in replies[abort], replies[abort]
+        assert ws.call("Runtime.evaluate", expression="6 * 7")["result"]["result"]["value"] == 42
 
         ws.close()
         ws = None
@@ -328,6 +382,64 @@ def test_inspect_brk_devtools_flow(cmd_prefix, tmp_dir):
         assert "TIMER_DONE" in out, out
     finally:
         if ws is not None:
+            ws.close()
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+
+
+def test_script_id_breakpoint_and_stepping(cmd_prefix, tmp_dir):
+    script = tmp_dir / "step.js"
+    script.write_bytes(
+        b"function twice(x) {\n"
+        b"  return x * 2;\n"
+        b"}\n"
+        b"function caller() {\n"
+        b"  const answer = twice(21);\n"
+        b"  return answer;\n"
+        b"}\n"
+        b"console.log(caller());\n"
+    )
+    proc = spawn_qjs(cmd_prefix, ["--inspect-brk=127.0.0.1:0", script.as_posix()])
+    ws = None
+    try:
+        ws = WsClient(*read_banner(proc))
+        assert "result" in ws.call("Debugger.enable")
+        assert "result" in ws.call("Runtime.runIfWaitingForDebugger")
+        ws.wait_event("Debugger.paused")
+        parsed = ws.wait_event(
+            "Debugger.scriptParsed", lambda e: e["params"]["url"].endswith("/step.js")
+        )
+        sid = parsed["params"]["scriptId"]
+        bp = ws.call("Debugger.setBreakpoint", location={"scriptId": sid, "lineNumber": 4})[
+            "result"
+        ]
+        assert (
+            bp["actualLocation"]["scriptId"] == sid and bp["actualLocation"]["lineNumber"] == 4
+        ), bp
+        assert "result" in ws.call("Debugger.resume")
+        paused = ws.wait_event("Debugger.paused")["params"]
+        assert bp["breakpointId"] in paused["hitBreakpoints"], paused
+        assert paused["callFrames"][0]["functionName"] == "caller", paused
+        assert "result" in ws.call("Debugger.removeBreakpoint", breakpointId=bp["breakpointId"])
+        # A call expression may have several executable columns on the same source line.
+        for _ in range(8):
+            assert "result" in ws.call("Debugger.stepInto")
+            frame = ws.wait_event("Debugger.paused")["params"]["callFrames"][0]
+            if frame["functionName"] == "twice":
+                break
+            assert frame["functionName"] == "caller" and frame["location"]["lineNumber"] == 4, frame
+        assert frame["functionName"] == "twice" and frame["location"]["scriptId"] == sid, frame
+        assert frame["location"]["lineNumber"] == 1, frame
+        assert "result" in ws.call("Debugger.stepOut")
+        frame = ws.wait_event("Debugger.paused")["params"]["callFrames"][0]
+        assert frame["functionName"] == "caller" and frame["location"]["scriptId"] == sid, frame
+        assert frame["location"]["lineNumber"] in (4, 5), frame
+        assert "result" in ws.call("Debugger.resume")
+        rc, out, err = finish_proc(proc)
+        assert rc == 0 and out.strip() == "42", (rc, out, err)
+    finally:
+        if ws:
             ws.close()
         if proc.poll() is None:
             proc.kill()
@@ -1636,6 +1748,7 @@ def main():
         tmp_dir = Path(td)
         test_idle_wait_zero_timers(cmd_prefix)
         test_inspect_brk_devtools_flow(cmd_prefix, tmp_dir)
+        test_script_id_breakpoint_and_stepping(cmd_prefix, tmp_dir)
         test_sources_and_heap_after_reconnect(cmd_prefix, tmp_dir)
         test_inspect_active_timer_wakeup_and_auto_exit(cmd_prefix, tmp_dir)
         test_hot_first_attach_in_sync_loop(cmd_prefix, tmp_dir)

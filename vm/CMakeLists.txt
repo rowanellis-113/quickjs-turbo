@@ -908,6 +908,10 @@ if(QJS_FRAME_BUILD_TESTS)
     elseif(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_X86_64")
         include(cmake/x86/macos/InterpreterTests.cmake)
     endif()
+    if(TARGET linux-argument-constructor OR TARGET aarch64-arguments-constructor)
+        set(qjs_test_has_argument_counter ON)
+    endif()
+    include(cmake/common/OptimizationTests.cmake)
 endif()
 
 if(QJS_ENABLE_INSTALL

@@ -157,7 +157,7 @@ elseif(MINGW)
 elseif(CMAKE_C_COMPILER_ID STREQUAL "Clang")
     add_custom_command(
         OUTPUT "${qjs_win64_vm_object}"
-        COMMAND "${CMAKE_C_COMPILER}" /c -x assembler-with-cpp -fno-lto "${qjs_win64_vm_gas}"
+        COMMAND "${CMAKE_C_COMPILER}" /c /clang:-fno-lto "${qjs_win64_vm_gas}"
                 "/Fo${qjs_win64_vm_object}"
         DEPENDS "${qjs_win64_vm_gas}"
         COMMENT "Assemble Windows x86-64 native ASM VM (clang-cl)"

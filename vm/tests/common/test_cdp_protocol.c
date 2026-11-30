@@ -827,7 +827,7 @@ static void test_host_promise_hook(JSContext *ctx, JSPromiseHookType type, JSVal
     (*counter)++;
 }
 
-static void test_chained_promise_async_stack(void)
+static void test_chained_promise_async_stack(const char *depth_method)
 {
     JSRuntime *rt = JS_NewRuntime();
     JSContext *ctx = JS_NewContext(rt);
@@ -836,6 +836,7 @@ static void test_chained_promise_async_stack(void)
     int host_hook_calls = 0;
     int host_hook_after_detach = 0;
     const char *paused_ev;
+    char command[128];
 
     /* Install host's own promise hook BEFORE debugger attaches! */
     JS_SetPromiseHook(rt, test_host_promise_hook, &host_hook_calls);
@@ -844,9 +845,9 @@ static void test_chained_promise_async_stack(void)
     s = QJS_CdpCreate(ctx, harness_send_cb, harness_pump_cb, &h);
     CHECK(QJS_CdpOnClientConnected(s) == 0, "T4 connect");
     (void)dispatch_and_get(s, &h, 1, "{\"id\":1,\"method\":\"Debugger.enable\"}");
-    (void)dispatch_and_get(
-        s, &h, 2,
-        "{\"id\":2,\"method\":\"Debugger.setAsyncCallStackDepth\",\"params\":{\"maxDepth\":8}}");
+    snprintf(command, sizeof(command), "{\"id\":2,\"method\":\"%s\",\"params\":{\"maxDepth\":8}}",
+             depth_method);
+    (void)dispatch_and_get(s, &h, 2, command);
 
     {
         const char *code = "function createChain() {\n"
@@ -3084,7 +3085,8 @@ int main(void)
     test_json_utf8_surrogate_roundtrip();
     test_stateful_cdp_commands();
     test_remote_objects_and_get_properties();
-    test_chained_promise_async_stack();
+    test_chained_promise_async_stack("Debugger.setAsyncCallStackDepth");
+    test_chained_promise_async_stack("Runtime.setAsyncCallStackDepth");
     test_console_hooks_and_watch_isolation();
     test_audit_m2_protocol_regressions();
     test_m4_cdp_profiler_and_heap_profiler();

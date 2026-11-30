@@ -902,27 +902,38 @@ if(QJS_DEBUGGER)
     target_compile_features(interpreter-test-debugger_core PRIVATE c_std_11)
     target_link_libraries(interpreter-test-debugger_core PRIVATE quickjs-turbo::qjs)
     add_test(NAME interpreter-debugger-core COMMAND interpreter-test-debugger_core)
-    set_tests_properties(interpreter-debugger-core PROPERTIES PASS_REGULAR_EXPRESSION
-                                                              "DEBUGGER_CORE_PASS")
 
     add_executable(interpreter-test-cdp_protocol tests/common/test_cdp_protocol.c)
     target_compile_features(interpreter-test-cdp_protocol PRIVATE c_std_11)
     target_link_libraries(interpreter-test-cdp_protocol PRIVATE quickjs-turbo::qjs-cdp)
     add_test(NAME interpreter-cdp-protocol COMMAND interpreter-test-cdp_protocol)
-    set_tests_properties(interpreter-cdp-protocol PROPERTIES PASS_REGULAR_EXPRESSION
-                                                             "CDP_PROTOCOL_PASS")
 
     if(Python3_EXECUTABLE
        AND NOT EMSCRIPTEN
        AND NOT CMAKE_SYSTEM_NAME STREQUAL "WASI")
+        set(QJS_TEST_DEBUGGER_OFF_EXE
+            ""
+            CACHE FILEPATH "Optional matching debugger-OFF qjs for CLI parity tests")
+        set(debugger_parity_args)
+        if(QJS_TEST_DEBUGGER_OFF_EXE)
+            list(APPEND debugger_parity_args --off-exe "${QJS_TEST_DEBUGGER_OFF_EXE}")
+        endif()
         add_test(
             NAME interpreter-cli-inspect
             COMMAND
                 "${Python3_EXECUTABLE}" -B
                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_cli_inspect.py" --exe
-                "$<TARGET_FILE:qjs_exe>" --runner ${CMAKE_CROSSCOMPILING_EMULATOR})
-        set_tests_properties(interpreter-cli-inspect PROPERTIES PASS_REGULAR_EXPRESSION
-                                                                "CLI_INSPECT_PASS")
+                "$<TARGET_FILE:qjs_exe>" ${debugger_parity_args} --runner
+                ${CMAKE_CROSSCOMPILING_EMULATOR})
+        add_test(
+            NAME interpreter-debugger-bytecode
+            COMMAND
+                "${Python3_EXECUTABLE}" -B
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_debugger_bytecode.py" --exe
+                "$<TARGET_FILE:qjs_exe>" --qjsc "$<TARGET_FILE:qjsc>" --runner
+                ${CMAKE_CROSSCOMPILING_EMULATOR})
+        set_tests_properties(interpreter-cli-inspect interpreter-debugger-bytecode
+                             PROPERTIES TIMEOUT 180)
     endif()
 endif()
 if(QJS_PROPERTY_IC)
