@@ -26,7 +26,6 @@
   --bar-peer: #475569;
   --chart-grid: rgba(255, 255, 255, 0.08);
   --chart-ref: rgba(56, 189, 248, 0.5);
-  --chart-val: #cbd5e1;
   --chart-base-dot: #94a3b8;
   --shadow-card: 0 18px 50px rgba(0, 0, 0, 0.32);
   --hero-glow-a: rgba(245, 158, 11, 0.12);
@@ -66,7 +65,6 @@
   --bar-peer: #94a3b8;
   --chart-grid: rgba(15, 23, 42, 0.09);
   --chart-ref: rgba(2, 132, 199, 0.55);
-  --chart-val: #334155;
   --chart-base-dot: #64748b;
   --shadow-card: 0 12px 32px rgba(15, 23, 42, 0.06);
   --hero-glow-a: rgba(245, 158, 11, 0.1);
@@ -914,40 +912,22 @@ th.num {
   align-items: stretch;
 }
 
+#history-chart {
+  overflow-x: auto;
+}
+
 .chart-svg {
-  width: 100%;
-  height: auto;
   display: block;
-}
-
-.version-pills {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 7px;
-  margin-top: 12px;
-}
-
-.ver-pill {
-  background: var(--bg-subtle);
-  color: var(--text-muted);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 4px 9px;
   font-family: var(--font-mono);
-  font-size: 11.5px;
+}
+
+.chart-node {
   cursor: pointer;
-  transition: all 0.15s;
+  outline: none;
 }
 
-.ver-pill:hover {
-  color: var(--text);
-  border-color: var(--border-strong);
-}
-
-.ver-pill.active {
-  background: var(--accent-soft);
-  color: var(--accent-bright);
-  border-color: var(--accent-border);
+.chart-node:is(:hover, :focus-visible) .point-ring {
+  stroke: var(--accent-bright);
 }
 
 .inspector-list {

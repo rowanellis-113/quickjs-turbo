@@ -155,119 +155,87 @@ function renderHero() {
     .join("");
 }
 
-function renderHistory() {
+function renderHistoryChart() {
+  const chart = document.getElementById("history-chart");
   const items = DATA.versionHistory;
-  const baseline = items[0];
-  const current = items[selectedVersionIdx];
+  const hadFocus = chart.contains(document.activeElement);
+  const height = 240;
+  const left = 36;
+  const right = chart.clientWidth < 400 ? 12 : 24;
+  const top = 26;
+  const bottom = height - 54;
+  const width = Math.max(chart.clientWidth, left + right + 24 * (items.length - 1));
+  const step = (width - left - right) / Math.max(1, items.length - 1);
+  const xAt = (index) => left + index * step;
+  const yAt = (score) => bottom - ((score - 800) / (2600 - 800)) * (bottom - top);
 
-  const W = 640;
-  const H = 240;
-  const padL = 56;
-  const padR = 26;
-  const padT = 26;
-  const padB = 36;
-  const innerW = W - padL - padR;
-  const innerH = H - padT - padB;
-  const yMin = 800;
-  const yMax = 2600;
+  const grid = [1000, 1500, 2000, 2500].map((score) => `
+    <line x1="${left}" y1="${yAt(score)}" x2="${width - right}" y2="${yAt(score)}" stroke="var(--chart-grid)" />
+    <text x="${left - 8}" y="${yAt(score) + 4}" text-anchor="end" fill="var(--text-dim)" font-size="11">${score}</text>
+  `).join("");
 
-  const xAt = (i) => padL + (i / (items.length - 1)) * innerW;
-  const yAt = (v) => padT + innerH - ((v - yMin) / (yMax - yMin)) * innerH;
+  const stockScore = (item) => item.baselineV8Score || items[0].v8Score;
+  const line = items.map((d, i) => `${i ? "L" : "M"}${xAt(i)},${yAt(d.v8Score)}`).join(" ");
+  const stock = items.map((d, i) => `${i ? "L" : "M"}${xAt(i)},${yAt(stockScore(d))}`).join(" ");
+  const end = xAt(items.length - 1);
 
-  const gridSvg = [1000, 1500, 2000, 2500]
-    .map((score) => {
-      const y = yAt(score);
-      return `
-        <line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="var(--chart-grid)" />
-        <text x="${padL - 8}" y="${y + 4}" text-anchor="end"
-          fill="var(--text-dim)" font-size="11" font-family="JetBrains Mono, monospace">${score}</text>
-      `;
-    })
-    .join("");
+  const groups = [];
+  for (let first = 0; first < items.length;) {
+    const version = items[first].baselineVersion;
+    let last = first;
+    while (last + 1 < items.length && items[last + 1].baselineVersion === version) last++;
+    const x1 = Math.max(4, xAt(first) - step / 2 + 4);
+    const x2 = Math.min(width - 4, xAt(last) + step / 2 - 4);
+    groups.push(`<path d="M${x1},${height - 23}v3H${x2}v-3" fill="none" stroke="var(--chart-grid)" />
+      <text x="${(x1 + x2) / 2}" y="${height - 5}" text-anchor="middle" fill="var(--text-muted)" font-size="11">${version}</text>`);
+    first = last + 1;
+  }
 
-  const stockPoints = items.map((d, i) => [xAt(i), yAt(d.baselineV8Score || baseline.v8Score)]);
-  const stockPath = stockPoints
-    .map(([x, y], i) => `${i === 0 ? "M" : "L"}${x.toFixed(1)},${y.toFixed(1)}`)
-    .join(" ");
+  const nodes = items.map((d, i) => {
+    const x = xAt(i);
+    const y = yAt(d.v8Score);
+    const active = i === selectedVersionIdx;
+    const release = d.shortLabel.replace(/^(?:turbo|[\d.]+-t)\./, "");
+    const tick = d.isBaseline ? "NG" : (step >= 64 ? "turbo." : ".") + release;
+    const score = d.v8Score.toLocaleString("en-US", { maximumFractionDigits: 1 });
+    const fill = d.isBaseline ? "var(--chart-base-dot)" : active ? "var(--accent-bright)" : "var(--accent)";
+    return `
+      <g class="chart-node" data-idx="${i}" role="radio" aria-checked="${active}" tabindex="${active ? 0 : -1}"
+        aria-label="${d.version}, ${score} points">
+        <title>${d.version} · ${score} points</title>
+        <circle class="point-ring" cx="${x}" cy="${y}" r="12" fill="${active ? "var(--accent-soft)" : "transparent"}" />
+        <circle cx="${x}" cy="${y}" r="${active ? 5.5 : 4.2}" fill="${fill}" stroke="var(--bg-card)" stroke-width="2" />
+        ${active ? `<text x="${x}" y="${y - 15}" text-anchor="${i === items.length - 1 ? "end" : "middle"}"
+          fill="var(--accent-bright)" font-size="12" font-weight="700">${score}</text>` : ""}
+        <text x="${x}" y="${height - 30}" text-anchor="middle" fill="${active ? "var(--text)" : "var(--text-muted)"}"
+          font-size="11" font-weight="${active ? 700 : 400}">${tick}</text>
+      </g>`;
+  }).join("");
 
-  const points = items.map((d, i) => [xAt(i), yAt(d.v8Score)]);
-  const linePath = points
-    .map(([x, y], i) => `${i === 0 ? "M" : "L"}${x.toFixed(1)},${y.toFixed(1)}`)
-    .join(" ");
-  const areaPath =
-    `${linePath} L${points[points.length - 1][0].toFixed(1)},${(padT + innerH).toFixed(1)} ` +
-    `L${points[0][0].toFixed(1)},${(padT + innerH).toFixed(1)} Z`;
-
-  const nodesSvg = items
-    .map((d, i) => {
-      const [x, y] = points[i];
-      const active = i === selectedVersionIdx;
-      const fill = d.isBaseline
-        ? "var(--chart-base-dot)"
-        : active
-          ? "var(--accent-bright)"
-          : "var(--accent)";
-      return `
-        <g class="chart-node" data-idx="${i}" style="cursor:pointer">
-          <circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${active ? 11 : 7}"
-            fill="${active ? "var(--accent-soft)" : "transparent"}" />
-          <circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${active ? 5.5 : 4.2}"
-            fill="${fill}" stroke="var(--bg-card)" stroke-width="2" />
-          <text x="${x.toFixed(1)}" y="${(y - 12).toFixed(1)}" text-anchor="middle"
-            fill="${active ? "var(--accent-bright)" : "var(--chart-val)"}" font-size="${active ? 12 : 10.5}"
-            font-weight="${active ? 700 : 500}" font-family="JetBrains Mono, monospace">
-            ${Math.round(d.v8Score).toLocaleString("en-US")}
-          </text>
-          <text x="${x.toFixed(1)}" y="${H - 10}" text-anchor="${i === 0 ? "start" : i === items.length - 1 ? "end" : "middle"}"
-            fill="${active ? "var(--text)" : "var(--text-muted)"}" font-size="11"
-            font-weight="${active ? 700 : 400}" font-family="JetBrains Mono, monospace">
-            ${d.shortLabel}
-          </text>
-        </g>
-      `;
-    })
-    .join("");
-
-  document.getElementById("history-chart").innerHTML = `
-    <svg class="chart-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="V8-v7 score history">
+  chart.innerHTML = `
+    <svg class="chart-svg" width="${width}" height="${height}" role="radiogroup" aria-label="Release to inspect">
       <defs>
         <linearGradient id="turboArea" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0%" stop-color="#f59e0b" stop-opacity="0.24" />
           <stop offset="100%" stop-color="#f59e0b" stop-opacity="0.0" />
         </linearGradient>
       </defs>
-      ${gridSvg}
-      <path d="${areaPath}" fill="url(#turboArea)" />
-      <path d="${stockPath}" fill="none" stroke="var(--chart-base-dot)" stroke-width="1.5" stroke-dasharray="4 4" />
-      <text x="${W - padR}" y="${(stockPoints[stockPoints.length - 1][1] - 6).toFixed(1)}" text-anchor="end" fill="var(--chart-base-dot)" font-size="10" font-family="JetBrains Mono, monospace">Stock NG (0.15.1 → 0.17.0)</text>
-      <path d="${linePath}" fill="none" stroke="var(--accent)" stroke-width="2.6" stroke-linejoin="round" />
-      ${nodesSvg}
-    </svg>
-  `;
+      ${grid}
+      <path d="${line} L${end},${bottom} L${left},${bottom} Z" fill="url(#turboArea)" />
+      <path d="${stock}" fill="none" stroke="var(--chart-base-dot)" stroke-width="1.5" stroke-dasharray="4 4" />
+      <text x="${end}" y="${yAt(stockScore(items[items.length - 1])) - 6}" text-anchor="end"
+        fill="var(--chart-base-dot)" font-size="11">Stock NG</text>
+      <path d="${line}" fill="none" stroke="var(--accent)" stroke-width="2.6" stroke-linejoin="round" />
+      ${nodes}
+      ${groups.join("")}
+    </svg>`;
+  if (hadFocus) chart.querySelector('[aria-checked="true"]').focus({ preventScroll: true });
+}
 
-  document.querySelectorAll(".chart-node").forEach((node) => {
-    node.addEventListener("click", () => {
-      selectedVersionIdx = Number(node.dataset.idx);
-      renderHistory();
-    });
-  });
-
-  const pills = document.getElementById("version-pills");
-  pills.innerHTML = items
-    .map(
-      (d, i) => `
-      <button type="button" class="ver-pill ${i === selectedVersionIdx ? "active" : ""}" data-idx="${i}">
-        ${d.shortLabel}
-      </button>
-    `,
-    )
-    .join("");
-  pills.querySelectorAll(".ver-pill").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      selectedVersionIdx = Number(btn.dataset.idx);
-      renderHistory();
-    });
-  });
+function renderHistory() {
+  renderHistoryChart();
+  const baseline = DATA.versionHistory[0];
+  const current = DATA.versionHistory[selectedVersionIdx];
 
   const baseVer = current.baselineVersion || "0.15.1";
   const baseV8Score = current.baselineV8Score || baseline.v8Score;
@@ -613,7 +581,39 @@ async function init() {
 
   renderPeerSummary();
   renderHero();
+  const chart = document.getElementById("history-chart");
+  chart.addEventListener("click", (event) => {
+    const node = event.target.closest(".chart-node");
+    if (!node) return;
+    selectedVersionIdx = Number(node.dataset.idx);
+    renderHistory();
+  });
+  chart.addEventListener("keydown", (event) => {
+    if (!event.target.closest(".chart-node")) return;
+    const count = DATA.versionHistory.length;
+    switch (event.key) {
+      case "ArrowLeft":
+      case "ArrowUp":
+        selectedVersionIdx = (selectedVersionIdx + count - 1) % count;
+        break;
+      case "ArrowRight":
+      case "ArrowDown":
+        selectedVersionIdx = (selectedVersionIdx + 1) % count;
+        break;
+      case "Home":
+        selectedVersionIdx = 0;
+        break;
+      case "End":
+        selectedVersionIdx = count - 1;
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+    renderHistory();
+  });
   renderHistory();
+  new ResizeObserver(renderHistoryChart).observe(chart);
   const linux = DATA.platforms[RELEASE_PLATFORM];
   renderPlatformPanel(linux, document.getElementById("platform-panel"));
   const regexp = linux.v8SubtestBars.find((row) => row.name === "RegExp");
