@@ -33,12 +33,9 @@ On V8-v7, turbo.6 reached **97.6% of Node v24.13.0 --jitless** and **1.69× Bell
 - **Native Register VM, CVM & Property ICs** — Register-pinned dispatch (`x86-64`, `Win64`, `ARM64`), zero-spill native coroutine executors, Tier-5 VA constructors, fused loops, and adaptive Property ICs.
 - **Fast Builtins & Deterministic Hybrid GC** — Zero-JIT RegExp, 256-bit BigInt, fast JSON/dtoa/atod, and generational partial cycle GC.
 - **100% `quickjs.h` Drop-In ABI** — Unmodified QuickJS-NG `0.17.0` (`BC_VERSION 29` / `txiki.js v26.11.0`), with optional `quickjs-turbo.h` density & slab-purge APIs (`JS_PurgePropertyIC`).
+- **Chrome DevTools Inspector** — Set breakpoints, record CPU profiles, and stream heap snapshots. The inspector is off by default. Build with `-DQJS_DEBUGGER=ON`, then run `qjs --inspect-brk script.js` and attach Chrome DevTools.
 
 ---
-
-## Inspector
-
-Build with `-DQJS_DEBUGGER=ON` and launch `qjs --inspect-brk script.js` to attach Chrome DevTools. The inspector includes breakpoints, CPU profiles and streaming heap snapshots. The default release configuration builds with the inspector disabled.
 
 ## Quick Start
 
