@@ -26,7 +26,7 @@
         <a href="#top" class="brand">
           <span class="brand-mark">⚡</span>
           <span>QuickJS-Turbo</span>
-          <span class="brand-ver" id="header-version">v0.17.0-turbo.5</span>
+          <span class="brand-ver" id="header-version">v0.17.0-turbo.6</span>
         </a>
         <nav class="nav-links" aria-label="Primary">
           <a href="#platforms">Benchmarks</a>
@@ -67,8 +67,7 @@
                 <span class="accent">QuickJS-sized</span> binary.
               </h1>
               <p class="hero-lead">
-                Native register-frame assembly VMs for QuickJS-NG 0.17.0 — up to
-                <strong>2.5× faster</strong> with <strong>3×–8× less RAM</strong> than V8.
+                v0.17.0-turbo.6 ran V8-v7 at <strong>2.06×</strong> stock QuickJS-NG throughput on Linux x86-64. Three engines ran on the same CPU.
               </p>
               <div class="hero-cta">
                 <a class="btn btn-primary" href="#platforms">Explore Benchmarks</a>
@@ -87,18 +86,18 @@
               <div class="hero-metric-tabs" id="hero-metric-tabs" role="tablist"></div>
               <div class="panel-header" style="margin-bottom: 14px">
                 <div>
-                  <h2 class="panel-title" id="hero-title">V8-v7 Throughput (Single-Core)</h2>
+                  <h2 class="panel-title" id="hero-title">V8-v7 Whole Score</h2>
                   <p class="panel-subtitle" id="hero-cohort">
-                    Linux x86-64 · Ryzen 3 3300X · monotonic clock · zero JIT
+                    v0.17.0-turbo.6 · Linux x86-64 · Ryzen 3 3300X · GCC 13.3 · CPU 2
                   </p>
                 </div>
                 <span class="badge" id="hero-badge">Higher is better</span>
               </div>
               <div class="bar-list" id="hero-bars"></div>
               <div class="bar-footnote">
-                <span id="hero-footnote">Density mode scores 2,180.9 (100.1% of V8 --jitless)</span>
+                <span id="hero-footnote">Median of four runs per engine. All eight subtests completed.</span>
                 <a
-                  href="https://github.com/rowanellis-113/quickjs-turbo/blob/v0.17.0-turbo.5/vm/docs/architecture/common/PRODUCT-BASELINE.txt"
+                  href="https://github.com/rowanellis-113/quickjs-turbo/blob/v0.17.0-turbo.6/vm/docs/architecture/common/PRODUCT-BASELINE.txt"
                   target="_blank"
                   rel="noopener"
                   class="mono"
@@ -110,19 +109,19 @@
 
           <div class="kpi-strip">
             <div class="kpi-card">
-              <div class="kpi-value accent">1.95×</div>
+              <div class="kpi-value accent">2.06×</div>
               <div class="kpi-title">V8-v7 vs NG 0.17</div>
-              <div class="kpi-label">99.2%–100.1% of V8 --jitless</div>
+              <div class="kpi-label">2,415.0 vs 1,171.5 points</div>
             </div>
             <div class="kpi-card">
-              <div class="kpi-value">101.9%</div>
-              <div class="kpi-title">micro56 vs V8</div>
-              <div class="kpi-label">40.04 vs 40.79 ns/op</div>
+              <div class="kpi-value">35.96 ns</div>
+              <div class="kpi-title">micro56 latency</div>
+              <div class="kpi-label">1.59× stock NG</div>
             </div>
             <div class="kpi-card">
-              <div class="kpi-value">7.8×</div>
-              <div class="kpi-title">Lower Memory</div>
-              <div class="kpi-label">10.2 vs 80.1 MiB JetStream RSS</div>
+              <div class="kpi-value">156.6 MiB</div>
+              <div class="kpi-title">V8-v7 peak RSS</div>
+              <div class="kpi-label">Median of four runs</div>
             </div>
             <div class="kpi-card">
               <div class="kpi-value">0 RWX</div>
@@ -307,7 +306,7 @@
                   </ul>
                   <a
                     class="mono details-link"
-                    href="https://github.com/rowanellis-113/quickjs-turbo/blob/v0.17.0-turbo.5/vm/docs/architecture/common/ABI-AND-BASELINE-JIT.txt"
+                    href="https://github.com/rowanellis-113/quickjs-turbo/blob/v0.17.0-turbo.6/vm/docs/architecture/common/ABI-AND-BASELINE-JIT.txt"
                     target="_blank"
                     rel="noopener"
                     >Read ABI-AND-BASELINE-JIT.txt ↗</a
@@ -389,7 +388,7 @@
             >Releases</a
           >
           <a
-            href="https://github.com/rowanellis-113/quickjs-turbo/blob/v0.17.0-turbo.5/vm/docs/architecture/common/PRODUCT-BASELINE.txt"
+            href="https://github.com/rowanellis-113/quickjs-turbo/blob/v0.17.0-turbo.6/vm/docs/architecture/common/PRODUCT-BASELINE.txt"
             target="_blank"
             rel="noopener"
             >Baselines</a

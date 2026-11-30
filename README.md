@@ -8,28 +8,23 @@
 
 **`V8 --jitless` speed in a QuickJS-sized binary.** Zero JIT · `0 RWX` · 100% `quickjs.h` drop-in on [QuickJS-NG](https://github.com/quickjs-ng/quickjs) `0.17.0`.
 
-| Speed | Memory | Footprint & Safety | Compatibility |
-| :--- | :--- | :--- | :--- |
-| **99.2%–100.1%** of `V8 --jitless` *(Linux x86-64 V8-v7 Default/Density)*<br>*(1.86×–2.50× vs NG 0.17)* | **2.9×–8.1×** less RAM<br>than `V8 --jitless` | **96.3 KiB** cold heap<br>Zero JIT · `0 RWX` · CET-IBT | **100%** `quickjs.h` ABI<br>82k+ Test262 (`0` reg) |
-
-```text
-Linux x86-64 (v0.17.0-turbo.4 · Ryzen 3 3300X · GCC 13.3 · zero JIT)
-
-V8-v7 Score (higher is better)                      Peak RSS
-V8 --jitless (Node 24)  ████████████████████  2,178   462.8 MiB
-QuickJS-Turbo (turbo.4) ████████████████████  2,160*  157.4 MiB  (2.9x less RAM)
-Bellard QuickJS 2026    ████████████          1,348   146.8 MiB
-QuickJS-NG 0.17.0       ██████████            1,109   155.4 MiB
-
-* Density mode: 2,181 (100.1% V8 --jitless)
-  micro56: 40.04 vs 40.79 ns (beats V8) · JetStream-17: 142.6 ms (1.67x NG · 7.8x less RSS)
-```
-
----
-
 ## Benchmarks
 
-Same-host cohorts only — raw scores are never mixed across CPUs, OSes, or sessions.
+**v0.17.0-turbo.6 · Linux x86-64** · AMD Ryzen 3 3300X, GCC 13.3, inspector disabled.
+
+On Linux x86-64, turbo.6 scored **2,415.0 on V8-v7** (2.06× stock QuickJS-NG 0.17.0) and averaged **35.96 ns/op on micro56** (1.59× stock). Against turbo.5 in the same session, the V8-v7 score changed by **-0.74%** and micro56 latency by **+0.39%**.
+
+| Engine | V8-v7 score ↑ | micro56 ns/op ↓ | sort_bench sum_us ↓ | V8-v7 peak RSS |
+| --- | ---: | ---: | ---: | ---: |
+| QuickJS-Turbo (turbo.6) | 2,415.0 | 35.96 | 0.500 | 156.6 MiB |
+| QuickJS-Turbo (turbo.5) | 2,433.0 | 35.82 | 0.500 | 156.6 MiB |
+| QuickJS-NG 0.17.0 | 1,171.5 | 57.14 | 1.660 | 154.6 MiB |
+
+[Method, binary digests and per-run results](vm/docs/architecture/x86/linux/BENCHMARK-turbo.6.md)
+
+### Earlier hardware cohorts
+
+Linux x86-64, Windows and ARM64 figures below were measured for turbo.4. The macOS figures were measured for turbo.5. Each row uses its own same-host comparison.
 
 | Platform | Backend | V8-v7 *(vs NG / Bellard)* | `micro56` | `JetStream-17` | vs `V8 --jitless` |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -61,6 +56,10 @@ Same-host cohorts only — raw scores are never mixed across CPUs, OSes, or sess
 - **100% `quickjs.h` Drop-In ABI** — Unmodified QuickJS-NG `0.17.0` (`BC_VERSION 29` / `txiki.js v26.11.0`), `96.29 KiB` cold runtime, and optional `quickjs-turbo.h` density & slab-purge APIs (`JS_PurgePropertyIC`).
 
 ---
+
+## Inspector
+
+Build with `-DQJS_DEBUGGER=ON` and launch `qjs --inspect-brk script.js` to attach Chrome DevTools. The inspector includes breakpoints, CPU profiles and streaming heap snapshots. The default release configuration builds with the inspector disabled.
 
 ## Quick Start
 

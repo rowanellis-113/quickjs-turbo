@@ -14,6 +14,10 @@ QuickJS-Turbo, and `V8 --jitless` on Linux x86-64, Windows x86-64, macOS x86-64,
 and AWS Neoverse-N1 Linux ARM64), ABI & proposed Baseline JIT overview, and
 embedding quick start.
 
+## Latest release measurement
+
+On Linux x86-64, turbo.6 scored **2,415.0 on V8-v7** (2.06× stock QuickJS-NG 0.17.0) and averaged **35.96 ns/op on micro56** (1.59× stock). Against turbo.5 in the same session, the V8-v7 score changed by **-0.74%** and micro56 latency by **+0.39%**. [Release benchmark](docs/architecture/x86/linux/BENCHMARK-turbo.6.md)
+
 ## Getting Started
 
 All upstream files outside `vm/` stay untouched at the repository root. The

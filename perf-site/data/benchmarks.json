@@ -1,14 +1,14 @@
 {
   "schema": 1,
-  "updatedAt": "2026-11-28",
-  "latestVersion": "v0.17.0-turbo.5",
-  "sourceRef": "v0.17.0-turbo.5",
+  "updatedAt": "2026-11-30",
+  "latestVersion": "v0.17.0-turbo.6",
+  "sourceRef": "v0.17.0-turbo.6",
   "upstream": {
     "name": "QuickJS-NG",
     "version": "0.17.0",
     "commit": "7b5f588e0f9b643e2996f291bfc861abeaceddc2"
   },
-  "heroComparison": {
+  "historyComparison": {
     "suite": "V8-v7 Whole Score (Monotonic Clock)",
     "cohort": "Linux x86-64 · Ryzen 3 3300X · GCC 13.3 · zero JIT",
     "sourceDoc": "vm/docs/architecture/common/PRODUCT-BASELINE.txt",
@@ -44,65 +44,109 @@
     {
       "id": "v8v7",
       "tab": "V8-v7",
-      "title": "V8-v7 Throughput (Single-Core)",
-      "subtitle": "Linux x86-64 · Ryzen 3 3300X · monotonic clock · zero JIT",
+      "title": "V8-v7 Whole Score",
+      "subtitle": "v0.17.0-turbo.6 · Linux x86-64 · Ryzen 3 3300X · GCC 13.3 · CPU 2",
       "badge": "Higher is better",
       "higherIsBetter": true,
       "unit": "",
-      "footnote": "Density mode scores 2,180.9 (100.1% of V8 --jitless)",
+      "footnote": "Median of four runs per engine. All eight subtests completed.",
       "engines": [
-        { "label": "V8 --jitless (Node 24)", "value": 2177.9, "role": "reference" },
-        { "label": "QuickJS-Turbo (turbo.4)", "value": 2159.8, "role": "turbo", "tag": "1.95× NG" },
-        { "label": "Bellard QuickJS 2026", "value": 1348.0, "role": "peer", "tag": "1.22× NG" },
-        { "label": "QuickJS-NG 0.17.0", "value": 1109.0, "role": "baseline", "tag": "1.00×" }
+        {
+          "label": "QuickJS-Turbo (turbo.6)",
+          "value": 2415.0,
+          "role": "turbo"
+        },
+        {
+          "label": "QuickJS-Turbo (turbo.5)",
+          "value": 2433.0,
+          "role": "peer"
+        },
+        {
+          "label": "QuickJS-NG 0.17.0",
+          "value": 1171.5,
+          "role": "baseline"
+        }
       ]
     },
     {
       "id": "micro56",
       "tab": "micro56",
-      "title": "micro56 Geomean (56 Cases)",
-      "subtitle": "Linux x86-64 · 6 ABBA rounds · ns/op",
+      "title": "micro56 · 56 cases",
+      "subtitle": "v0.17.0-turbo.6 · Linux x86-64 · Ryzen 3 3300X · GCC 13.3 · CPU 2",
       "badge": "Lower is better",
       "higherIsBetter": false,
       "unit": " ns",
-      "footnote": "Turbo beats V8 --jitless (1.019× faster) at 1.96× lower RSS",
+      "footnote": "Geometric mean of the 56 per-case medians, six runs per engine.",
       "engines": [
-        { "label": "QuickJS-Turbo (turbo.4)", "value": 40.04, "role": "turbo", "tag": "1.54× NG · beats V8" },
-        { "label": "V8 --jitless (Node 24)", "value": 40.79, "role": "reference" },
-        { "label": "Bellard QuickJS 2026", "value": 58.38, "role": "peer", "tag": "1.06× NG" },
-        { "label": "QuickJS-NG 0.17.0", "value": 61.84, "role": "baseline", "tag": "1.00×" }
+        {
+          "label": "QuickJS-Turbo (turbo.6)",
+          "value": 35.961,
+          "role": "turbo"
+        },
+        {
+          "label": "QuickJS-Turbo (turbo.5)",
+          "value": 35.822,
+          "role": "peer"
+        },
+        {
+          "label": "QuickJS-NG 0.17.0",
+          "value": 57.143,
+          "role": "baseline"
+        }
       ]
     },
     {
-      "id": "js17",
-      "tab": "JetStream-17",
-      "title": "JetStream-17 Geomean (17 Workloads)",
-      "subtitle": "Linux x86-64 · body latency (ms) · 17/17 sweep vs NG",
+      "id": "sort",
+      "tab": "sort_bench",
+      "title": "sort_bench",
+      "subtitle": "v0.17.0-turbo.6 · Linux x86-64 · Ryzen 3 3300X · GCC 13.3 · CPU 2",
       "badge": "Lower is better",
       "higherIsBetter": false,
-      "unit": " ms",
-      "footnote": "Wins 6/17 vs V8 --jitless at 7.83× lower median RSS (10.2 vs 80.1 MiB)",
+      "unit": " sum_us",
+      "footnote": "Sorting is reported separately from the 56 ns/op cases.",
       "engines": [
-        { "label": "V8 --jitless (Node 24)", "value": 125.66, "role": "reference" },
-        { "label": "QuickJS-Turbo (turbo.4)", "value": 142.61, "role": "turbo", "tag": "1.67× NG" },
-        { "label": "Bellard QuickJS 2026", "value": 202.05, "role": "peer", "tag": "1.18× NG" },
-        { "label": "QuickJS-NG 0.17.0", "value": 238.76, "role": "baseline", "tag": "1.00×" }
+        {
+          "label": "QuickJS-Turbo (turbo.6)",
+          "value": 0.5,
+          "role": "turbo"
+        },
+        {
+          "label": "QuickJS-Turbo (turbo.5)",
+          "value": 0.5,
+          "role": "peer"
+        },
+        {
+          "label": "QuickJS-NG 0.17.0",
+          "value": 1.66,
+          "role": "baseline"
+        }
       ]
     },
     {
       "id": "rss",
       "tab": "Memory (RSS)",
-      "title": "V8-v7 Peak Memory (RSS)",
-      "subtitle": "Linux x86-64 · same-session V8-v7 peak resident memory",
+      "title": "V8-v7 Peak RSS",
+      "subtitle": "v0.17.0-turbo.6 · Linux x86-64 · Ryzen 3 3300X · GCC 13.3 · CPU 2",
       "badge": "Lower is better",
       "higherIsBetter": false,
       "unit": " MiB",
-      "footnote": "JetStream-17 median RSS: 10.2 MiB Turbo vs 80.1 MiB V8 (7.83× smaller)",
+      "footnote": "Median peak resident memory in the same V8-v7 processes.",
       "engines": [
-        { "label": "Bellard QuickJS 2026", "value": 146.8, "role": "peer" },
-        { "label": "QuickJS-NG 0.17.0", "value": 155.4, "role": "baseline" },
-        { "label": "QuickJS-Turbo (turbo.4)", "value": 157.4, "role": "turbo", "tag": "2.94× less vs V8" },
-        { "label": "V8 --jitless (Node 24)", "value": 462.8, "role": "reference" }
+        {
+          "label": "QuickJS-Turbo (turbo.6)",
+          "value": 156.646,
+          "role": "turbo"
+        },
+        {
+          "label": "QuickJS-Turbo (turbo.5)",
+          "value": 156.623,
+          "role": "peer"
+        },
+        {
+          "label": "QuickJS-NG 0.17.0",
+          "value": 154.582,
+          "role": "baseline"
+        }
       ]
     }
   ],
@@ -333,6 +377,112 @@
   "platforms": {
     "linux-x86_64": {
       "title": "Linux x86-64",
+      "backend": "LINUX_X86_64",
+      "toolchain": "Linux x86-64 · Ryzen 3 3300X · GCC 13.3 · CPU 2",
+      "baselineLabel": "v0.17.0-turbo.6",
+      "sourceDoc": "vm/docs/architecture/x86/linux/BENCHMARK-turbo.6.md",
+      "headlineStats": [
+        {
+          "label": "V8-v7",
+          "value": "2,415.0",
+          "sub": "2.06× NG · -0.74% vs turbo.5"
+        },
+        {
+          "label": "micro56",
+          "value": "35.96 ns",
+          "sub": "1.59× NG · +0.39% latency vs turbo.5"
+        },
+        {
+          "label": "sort_bench",
+          "value": "0.500",
+          "sub": "sum_us · six launches"
+        },
+        {
+          "label": "V8-v7 peak RSS",
+          "value": "156.6 MiB",
+          "sub": "Median of four launches"
+        }
+      ],
+      "v8SubtestBars": [
+        {
+          "name": "RegExp",
+          "stock": 371.0,
+          "turbo": 2172.0,
+          "ratio": 5.854
+        },
+        {
+          "name": "RayTrace",
+          "stock": 1393.5,
+          "turbo": 3386.0,
+          "ratio": 2.43
+        },
+        {
+          "name": "Richards",
+          "stock": 720.0,
+          "turbo": 1455.5,
+          "ratio": 2.022
+        },
+        {
+          "name": "Crypto",
+          "stock": 899.0,
+          "turbo": 1681.0,
+          "ratio": 1.87
+        },
+        {
+          "name": "DeltaBlue",
+          "stock": 819.0,
+          "turbo": 1413.5,
+          "ratio": 1.726
+        },
+        {
+          "name": "NavierStokes",
+          "stock": 2004.5,
+          "turbo": 3241.0,
+          "ratio": 1.617
+        },
+        {
+          "name": "EarleyBoyer",
+          "stock": 1992.0,
+          "turbo": 3105.0,
+          "ratio": 1.559
+        },
+        {
+          "name": "Splay",
+          "stock": 3230.5,
+          "turbo": 4423.0,
+          "ratio": 1.369
+        }
+      ],
+      "targetedSpeedups": [
+        {
+          "name": "V8-v7 vs turbo.5",
+          "before": "2,433.0",
+          "after": "2,415.0",
+          "speedup": 0.9926
+        },
+        {
+          "name": "micro56 vs turbo.5 (ns/op)",
+          "before": "35.82",
+          "after": "35.96",
+          "speedup": 0.9961
+        },
+        {
+          "name": "V8-v7 vs NG",
+          "before": "1,171.5",
+          "after": "2,415.0",
+          "speedup": 2.0615
+        },
+        {
+          "name": "micro56 vs NG (ns/op)",
+          "before": "57.14",
+          "after": "35.96",
+          "speedup": 1.589
+        }
+      ],
+      "note": "2026-11-30. Three Release images, inspector OFF, normal ASLR. Alternating forward and reverse launch order. Measured candidate 681502ebdae3, qjs SHA-256 45729e1bd202. See the linked run record for individual cases and raw samples."
+    },
+    "linux-x86_64-turbo4": {
+      "title": "Linux x86-64 · turbo.4",
       "backend": "LINUX_X86_64",
       "toolchain": "Ryzen 3 3300X · GCC 13.3 · CPU2 serial",
       "baselineLabel": "v0.17.0-turbo.4 (6ed860a)",

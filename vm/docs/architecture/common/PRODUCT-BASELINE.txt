@@ -1,6 +1,11 @@
-QuickJS-Turbo Product Baseline, 2026-11-28 (v0.17.0-turbo.5)
+QuickJS-Turbo Product Baseline, 2026-11-30 (v0.17.0-turbo.6)
 ============================================================
-Release version: `v0.17.0-turbo.5` (`vm/VERSION`: `0.17.0-turbo.5`; Linux x86-64, Win64, and ARM64 hardware cohorts verified on `v0.17.0-turbo.4` / `6ed860a`; `v0.17.0-turbo.5` adds `MACOS_X86_64` native optimization, shared CVM DWARF unwind hardening, and Python 3.9 receipt-driven pregen).
+Release version: v0.17.0-turbo.6. The inspector and profiler are opt-in. The following Linux x86-64 release retest compares the default Release build with turbo.5 and stock NG.
+
+On Linux x86-64, turbo.6 scored 2,415.0 on V8-v7 (2.06× stock QuickJS-NG 0.17.0) and averaged 35.96 ns/op on micro56 (1.59× stock). Against turbo.5 in the same session, the V8-v7 score changed by -0.74% and micro56 latency by +0.39%.
+Run record: ../x86/linux/BENCHMARK-turbo.6.md
+
+Historical cohort scope: Linux x86-64, Windows and ARM64 below used turbo.4; the macOS cohort used turbo.5.
 Pinned upstream: QuickJS-NG `0.17.0` (`7b5f588e0f9b643e2996f291bfc861abeaceddc2`; all 19 source pins verified).
 Host runtime alignment: verified drop-in on unmodified `txiki.js v26.11.0` (`5133e8a`, `BC_VERSION 29`).
 ABI & proposed Baseline JIT design: see `ABI-AND-BASELINE-JIT.txt`.

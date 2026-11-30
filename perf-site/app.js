@@ -157,7 +157,7 @@ function renderHistory() {
   const xAt = (i) => padL + (i / (items.length - 1)) * innerW;
   const yAt = (v) => padT + innerH - ((v - yMin) / (yMax - yMin)) * innerH;
 
-  const refEngine = DATA.heroComparison.engines.find((e) => e.role === "reference");
+  const refEngine = DATA.historyComparison.engines.find((e) => e.role === "reference");
   const refScore = Math.round(refEngine ? refEngine.score : 2178);
   const gridVals = [1000, 1500, 2000, refScore];
   const gridSvg = gridVals
@@ -396,7 +396,7 @@ function renderV8SubtestChart(p) {
           <h3 class="panel-title">V8-v7 Subtests (Turbo vs NG 0.17)</h3>
           <p class="panel-subtitle">Sorted by speedup · higher bar is faster</p>
         </div>
-        <span class="badge badge-green">8/8 sweep</span>
+        <span class="badge badge-green">${p.v8SubtestBars.filter((b) => b.turbo > b.stock).length}/${p.v8SubtestBars.length} ahead of NG</span>
       </div>
       <div class="speedup-bars">${rowsHtml}</div>
       <div class="legend-inline">
