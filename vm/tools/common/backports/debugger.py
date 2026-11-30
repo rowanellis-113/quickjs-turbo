@@ -24,6 +24,204 @@ def _replace_exact_lines(text: str, old: str, new: str, label: str) -> str:
     return text.replace(old, new, 1)
 
 
+def _patch_branch_poll_pcs(text: str, label: str) -> str:
+    old = (
+        "        CASE(OP_goto):\n"
+        "            pc += (int32_t)get_u32(pc);\n"
+        "            if (unlikely(js_poll_interrupts(ctx)))\n"
+        "                goto exception;\n"
+        "            BREAK;\n"
+        "        CASE(OP_goto16):\n"
+        "            pc += (int16_t)get_u16(pc);\n"
+        "            if (unlikely(js_poll_interrupts(ctx)))\n"
+        "                goto exception;\n"
+        "            BREAK;\n"
+        "        CASE(OP_goto8):\n"
+        "            pc += (int8_t)pc[0];\n"
+        "            if (unlikely(js_poll_interrupts(ctx)))\n"
+        "                goto exception;\n"
+        "            BREAK;\n"
+        "        CASE(OP_if_true):\n"
+        "            {\n"
+        "                int res;\n"
+        "                JSValue op1;\n"
+        "\n"
+        "                op1 = sp[-1];\n"
+        "                pc += 4;\n"
+        "                if ((uint32_t)JS_VALUE_GET_TAG(op1) <= JS_TAG_UNDEFINED) {\n"
+        "                    res = JS_VALUE_GET_INT(op1);\n"
+        "                } else {\n"
+        "                    res = JS_ToBoolFree(ctx, op1);\n"
+        "                }\n"
+        "                sp--;\n"
+        "                if (res) {\n"
+        "                    pc += (int32_t)get_u32(pc - 4) - 4;\n"
+        "                }\n"
+        "                if (unlikely(js_poll_interrupts(ctx)))\n"
+        "                    goto exception;\n"
+        "            }\n"
+        "            BREAK;\n"
+        "        CASE(OP_if_false):\n"
+        "            {\n"
+        "                int res;\n"
+        "                JSValue op1;\n"
+        "\n"
+        "                op1 = sp[-1];\n"
+        "                pc += 4;\n"
+        "                if ((uint32_t)JS_VALUE_GET_TAG(op1) <= JS_TAG_UNDEFINED) {\n"
+        "                    res = JS_VALUE_GET_INT(op1);\n"
+        "                } else {\n"
+        "                    res = JS_ToBoolFree(ctx, op1);\n"
+        "                }\n"
+        "                sp--;\n"
+        "                if (!res) {\n"
+        "                    pc += (int32_t)get_u32(pc - 4) - 4;\n"
+        "                }\n"
+        "                if (unlikely(js_poll_interrupts(ctx)))\n"
+        "                    goto exception;\n"
+        "            }\n"
+        "            BREAK;\n"
+        "        CASE(OP_if_true8):\n"
+        "            {\n"
+        "                int res;\n"
+        "                JSValue op1;\n"
+        "\n"
+        "                op1 = sp[-1];\n"
+        "                pc += 1;\n"
+        "                if ((uint32_t)JS_VALUE_GET_TAG(op1) <= JS_TAG_UNDEFINED) {\n"
+        "                    res = JS_VALUE_GET_INT(op1);\n"
+        "                } else {\n"
+        "                    res = JS_ToBoolFree(ctx, op1);\n"
+        "                }\n"
+        "                sp--;\n"
+        "                if (res) {\n"
+        "                    pc += (int8_t)pc[-1] - 1;\n"
+        "                }\n"
+        "                if (unlikely(js_poll_interrupts(ctx)))\n"
+        "                    goto exception;\n"
+        "            }\n"
+        "            BREAK;\n"
+        "        CASE(OP_if_false8):\n"
+        "            {\n"
+        "                int res;\n"
+        "                JSValue op1;\n"
+        "\n"
+        "                op1 = sp[-1];\n"
+        "                pc += 1;\n"
+        "                if ((uint32_t)JS_VALUE_GET_TAG(op1) <= JS_TAG_UNDEFINED) {\n"
+        "                    res = JS_VALUE_GET_INT(op1);\n"
+        "                } else {\n"
+        "                    res = JS_ToBoolFree(ctx, op1);\n"
+        "                }\n"
+        "                sp--;\n"
+        "                if (!res) {\n"
+        "                    pc += (int8_t)pc[-1] - 1;\n"
+        "                }\n"
+        "                if (unlikely(js_poll_interrupts(ctx)))\n"
+        "                    goto exception;\n"
+        "            }\n"
+        "            BREAK;"
+    )
+    new = (
+        "        CASE(OP_goto):\n"
+        "            { const uint8_t *dbg_pc_ = pc; pc += (int32_t)get_u32(pc);\n"
+        "            if (unlikely(qjs_debug_poll_interrupts_at(ctx, sf, dbg_pc_)))\n"
+        "                goto exception; }\n"
+        "            BREAK;\n"
+        "        CASE(OP_goto16):\n"
+        "            { const uint8_t *dbg_pc_ = pc; pc += (int16_t)get_u16(pc);\n"
+        "            if (unlikely(qjs_debug_poll_interrupts_at(ctx, sf, dbg_pc_)))\n"
+        "                goto exception; }\n"
+        "            BREAK;\n"
+        "        CASE(OP_goto8):\n"
+        "            { const uint8_t *dbg_pc_ = pc; pc += (int8_t)pc[0];\n"
+        "            if (unlikely(qjs_debug_poll_interrupts_at(ctx, sf, dbg_pc_)))\n"
+        "                goto exception; }\n"
+        "            BREAK;\n"
+        "        CASE(OP_if_true):\n"
+        "            {\n"
+        "                int res;\n"
+        "                JSValue op1;\n"
+        "                const uint8_t *dbg_pc_ = pc;\n"
+        "                op1 = sp[-1];\n"
+        "                pc += 4;\n"
+        "                if ((uint32_t)JS_VALUE_GET_TAG(op1) <= JS_TAG_UNDEFINED) {\n"
+        "                    res = JS_VALUE_GET_INT(op1);\n"
+        "                } else {\n"
+        "                    res = JS_ToBoolFree(ctx, op1);\n"
+        "                }\n"
+        "                sp--;\n"
+        "                if (res) {\n"
+        "                    pc += (int32_t)get_u32(pc - 4) - 4;\n"
+        "                }\n"
+        "                if (unlikely(qjs_debug_poll_interrupts_at(ctx, sf, dbg_pc_)))\n"
+        "                    goto exception;\n"
+        "            }\n"
+        "            BREAK;\n"
+        "        CASE(OP_if_false):\n"
+        "            {\n"
+        "                int res;\n"
+        "                JSValue op1;\n"
+        "                const uint8_t *dbg_pc_ = pc;\n"
+        "                op1 = sp[-1];\n"
+        "                pc += 4;\n"
+        "                if ((uint32_t)JS_VALUE_GET_TAG(op1) <= JS_TAG_UNDEFINED) {\n"
+        "                    res = JS_VALUE_GET_INT(op1);\n"
+        "                } else {\n"
+        "                    res = JS_ToBoolFree(ctx, op1);\n"
+        "                }\n"
+        "                sp--;\n"
+        "                if (!res) {\n"
+        "                    pc += (int32_t)get_u32(pc - 4) - 4;\n"
+        "                }\n"
+        "                if (unlikely(qjs_debug_poll_interrupts_at(ctx, sf, dbg_pc_)))\n"
+        "                    goto exception;\n"
+        "            }\n"
+        "            BREAK;\n"
+        "        CASE(OP_if_true8):\n"
+        "            {\n"
+        "                int res;\n"
+        "                JSValue op1;\n"
+        "                const uint8_t *dbg_pc_ = pc;\n"
+        "                op1 = sp[-1];\n"
+        "                pc += 1;\n"
+        "                if ((uint32_t)JS_VALUE_GET_TAG(op1) <= JS_TAG_UNDEFINED) {\n"
+        "                    res = JS_VALUE_GET_INT(op1);\n"
+        "                } else {\n"
+        "                    res = JS_ToBoolFree(ctx, op1);\n"
+        "                }\n"
+        "                sp--;\n"
+        "                if (res) {\n"
+        "                    pc += (int8_t)pc[-1] - 1;\n"
+        "                }\n"
+        "                if (unlikely(qjs_debug_poll_interrupts_at(ctx, sf, dbg_pc_)))\n"
+        "                    goto exception;\n"
+        "            }\n"
+        "            BREAK;\n"
+        "        CASE(OP_if_false8):\n"
+        "            {\n"
+        "                int res;\n"
+        "                JSValue op1;\n"
+        "                const uint8_t *dbg_pc_ = pc;\n"
+        "                op1 = sp[-1];\n"
+        "                pc += 1;\n"
+        "                if ((uint32_t)JS_VALUE_GET_TAG(op1) <= JS_TAG_UNDEFINED) {\n"
+        "                    res = JS_VALUE_GET_INT(op1);\n"
+        "                } else {\n"
+        "                    res = JS_ToBoolFree(ctx, op1);\n"
+        "                }\n"
+        "                sp--;\n"
+        "                if (!res) {\n"
+        "                    pc += (int8_t)pc[-1] - 1;\n"
+        "                }\n"
+        "                if (unlikely(qjs_debug_poll_interrupts_at(ctx, sf, dbg_pc_)))\n"
+        "                    goto exception;\n"
+        "            }\n"
+        "            BREAK;"
+    )
+    return _replace_exact_lines(text, old, new, label)
+
+
 def _generate_debug_interp(patched: str, build_root: Path) -> Path:
     sig = "static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,\n"
     start = patched.index(sig)
@@ -445,14 +643,98 @@ def core_overlay(patched: str, raw: str, root: Path, build_root: Path) -> str:
     )
 
     # 5. Generate isolated JS_CallInternalDebug BEFORE patching JS_CallInternal's entry redirect,
-    #    then insert the entry redirect and #include "quickjs-debug-interp.inc".
+    #    then insert the entry redirect, exact-PC branch poll hooks, and #include "quickjs-debug-interp.inc".
     _generate_debug_interp(patched, build_root)
+    patched = _patch_branch_poll_pcs(patched, "JS_CallInternal branch interrupt PCs")
+    cvm_inc = build_root.resolve() / "generated/backports/quickjs-coroutine-resume.inc"
+    if cvm_inc.exists():
+        cvm_src = cvm_inc.read_text(encoding="utf-8")
+        cvm_patched = _patch_branch_poll_pcs(cvm_src, "JS_CVMResumeInternal branch interrupt PCs")
+        cvm_bytes = cvm_patched.encode("utf-8")
+        if cvm_inc.read_bytes() != cvm_bytes:
+            cvm_inc.write_bytes(cvm_bytes)
     patched = _replace_exact_lines(
         patched,
         "    if (js_poll_interrupts(caller_ctx))\n        return JS_EXCEPTION;",
         "    if (unlikely(qjs_debug_use_debug_interp(rt))) return JS_CallInternalDebug(caller_ctx, func_obj, this_obj, new_target, argc, argv, flags);\n"
         "    if (js_poll_interrupts(caller_ctx)) return JS_EXCEPTION;",
         "JS_CallInternal debug redirect",
+    )
+    # 5b. Heap entity ID free/relocation invalidation hooks (O(1) inline-gated on has_heap_ids).
+    hybrid_free_anchor = "void js_free_rt(JSRuntime *rt, void *ptr)\n{   if (!ptr) return;"
+    if hybrid_free_anchor in patched:
+        patched = _replace_exact_lines(
+            patched,
+            hybrid_free_anchor,
+            "void js_free_rt(JSRuntime *rt, void *ptr)\n{   if (!ptr) return; qjs_debug_on_heap_entity_free(rt, ptr);",
+            "js_free_rt hybrid heap ID invalidation",
+        )
+    else:
+        patched = _replace_exact_lines(
+            patched,
+            "void js_free_rt(JSRuntime *rt, void *ptr)\n"
+            "{\n"
+            "    JSMallocState *s;\n\n"
+            "    if (!ptr)\n"
+            "        return;",
+            "void js_free_rt(JSRuntime *rt, void *ptr)\n"
+            "{\n"
+            "    JSMallocState *s;\n\n"
+            "    if (!ptr) return;\n"
+            "    qjs_debug_on_heap_entity_free(rt, ptr);",
+            "js_free_rt standard heap ID invalidation",
+        )
+    patched = _replace_exact_lines(
+        patched,
+        "    ptr = js_arena_realloc(rt, ptr, size);\n    if (!ptr)\n        return NULL;",
+        "    { void *dbg_old_ = ptr; ptr = js_arena_realloc(rt, ptr, size);\n"
+        "    if (!ptr) return NULL;\n"
+        "    if (ptr != dbg_old_) qjs_debug_on_heap_entity_free(rt, dbg_old_); }",
+        "js_realloc_rt move heap ID invalidation",
+    )
+    patched = _replace_exact_lines(
+        patched,
+        "        if (abuf->shared && rt->sab_funcs.sab_free) {\n"
+        "            rt->sab_funcs.sab_free(rt->sab_funcs.sab_opaque, abuf->data);\n"
+        "        } else {\n"
+        "            if (abuf->realloc_func)\n"
+        "                abuf->realloc_func(rt, abuf->opaque, abuf->data, 0);\n"
+        "        }",
+        "        if (abuf->data) qjs_debug_on_array_buffer_free(rt, p, abuf);\n"
+        "        if (abuf->shared && rt->sab_funcs.sab_free) { rt->sab_funcs.sab_free(rt->sab_funcs.sab_opaque, abuf->data);\n"
+        "        } else {\n"
+        "            if (abuf->realloc_func)\n"
+        "                abuf->realloc_func(rt, abuf->opaque, abuf->data, 0);\n"
+        "        }",
+        "js_array_buffer_finalizer backing store invalidation",
+    )
+    patched = _replace_exact_lines(
+        patched,
+        "    if (!abuf || abuf->detached)\n        return;\n    if (abuf->realloc_func) {",
+        "    if (!abuf || abuf->detached) return;\n"
+        "    if (abuf->data) qjs_debug_on_heap_entity_free(ctx->rt, abuf->data);\n"
+        "    if (abuf->realloc_func) {",
+        "JS_DetachArrayBuffer backing store invalidation",
+    )
+    patched = _replace_exact_lines(
+        patched,
+        "        data = abuf->realloc_func(ctx->rt, abuf->opaque, abuf->data,\n"
+        "                                  max_int(len, 1));\n"
+        "        if (!data)\n"
+        "            return JS_ThrowOutOfMemory(ctx);\n"
+        "        if (len > abuf->byte_length)\n"
+        "            memset(&data[abuf->byte_length], 0, len - abuf->byte_length);\n"
+        "        abuf->byte_length = len;\n"
+        "        abuf->data = data;",
+        "        { uint8_t *dbg_old_ = abuf->data;\n"
+        "        data = abuf->realloc_func(ctx->rt, abuf->opaque, abuf->data, max_int(len, 1));\n"
+        "        if (!data) return JS_ThrowOutOfMemory(ctx);\n"
+        "        if (dbg_old_ && data != dbg_old_) qjs_debug_on_heap_entity_free(ctx->rt, dbg_old_);\n"
+        "        if (len > abuf->byte_length)\n"
+        "            memset(&data[abuf->byte_length], 0, len - abuf->byte_length);\n"
+        "        abuf->byte_length = len;\n"
+        "        abuf->data = data; }",
+        "js_array_buffer_resize backing store invalidation",
     )
     patched = _replace_exact_lines(
         patched,
@@ -496,7 +778,7 @@ def core_overlay(patched: str, raw: str, root: Path, build_root: Path) -> str:
         "            goto redo;",
         "        } else if (p[1] == '/') {\n"
         "            p += 2;\n"
-        "            { const uint8_t *dbg_cs_ = p, *dbg_ce_ = p; for(;;) { dbg_ce_ = p; if (*p == '\\0' && p >= s->buf_end) break; if (*p == '\\r' || *p == '\\n') break; if (*p >= 0x80) { c = utf8_decode(p, &p); if (c == CP_LS || c == CP_PS) break; } else { p++; } } if (unlikely(qjs_debug_session_active(s->ctx->rt) && !qjs_debug_in_eval(s->ctx->rt))) qjs_debug_on_line_comment(s->ctx, (const char *)dbg_cs_, (size_t)(dbg_ce_ - dbg_cs_)); }\n"
+        "            { const uint8_t *dbg_cs_ = p, *dbg_ce_ = p; for(;;) { dbg_ce_ = p; if (*p == '\\0' && p >= s->buf_end) break; if (*p == '\\r' || *p == '\\n') break; if (*p >= 0x80) { c = utf8_decode(p, &p); if (c == CP_LS || c == CP_PS) break; } else { p++; } } if (unlikely(qjs_debug_script_registry(s->ctx->rt) && !qjs_debug_in_eval(s->ctx->rt))) qjs_debug_on_line_comment(s->ctx, (const char *)dbg_cs_, (size_t)(dbg_ce_ - dbg_cs_)); }\n"
         "            s->mark = p; goto redo;\n"
         "        skip_line_comment:\n"
         "            for(;;) {\n"
@@ -514,7 +796,7 @@ def core_overlay(patched: str, raw: str, root: Path, build_root: Path) -> str:
         "        if (next_token(s))\n"
         "            goto fail;",
         "    case TOK_DEBUGGER:\n"
-        "        if (unlikely(qjs_debug_session_active(s->ctx->rt) && !qjs_debug_in_eval(s->ctx->rt))) { emit_source_loc(s); emit_op(s, OP_set_class_name); emit_u32(s, 0xFFFFFFFFu); s->cur_func->last_opcode_pos = -1; }\n"
+        "        if (unlikely(qjs_debug_script_registry(s->ctx->rt) && !qjs_debug_in_eval(s->ctx->rt))) { emit_source_loc(s); emit_op(s, OP_set_class_name); emit_u32(s, 0xFFFFFFFFu); s->cur_func->last_opcode_pos = -1; }\n"
         "        if (next_token(s))\n"
         "            goto fail;",
         "TOK_DEBUGGER parse hook",
@@ -530,7 +812,7 @@ def core_overlay(patched: str, raw: str, root: Path, build_root: Path) -> str:
         "    }\n"
         "    return pos;",
         "            default:\n"
-        "                if (unlikely(op == OP_leave_scope && qjs_debug_session_active(s->ctx->rt))) { int sc_ = get_u16(bc_buf + pos + 1); int pf_ = (s->scopes[sc_].parent >= 0) ? s->scopes[s->scopes[sc_].parent].first : -1; qjs_dbg_on_dead_scope_change(s->ctx, pf_); } else if (unlikely(op == OP_enter_scope && qjs_debug_session_active(s->ctx->rt))) { int sc_ = get_u16(bc_buf + pos + 1); qjs_dbg_on_dead_scope_change(s->ctx, s->scopes[sc_].first); } break;\n"
+        "                if (unlikely(op == OP_leave_scope && qjs_debug_script_registry(s->ctx->rt))) { int sc_ = get_u16(bc_buf + pos + 1); int pf_ = (s->scopes[sc_].parent >= 0) ? s->scopes[s->scopes[sc_].parent].first : -1; qjs_dbg_on_dead_scope_change(s->ctx, pf_); } else if (unlikely(op == OP_enter_scope && qjs_debug_script_registry(s->ctx->rt))) { int sc_ = get_u16(bc_buf + pos + 1); qjs_dbg_on_dead_scope_change(s->ctx, s->scopes[sc_].first); } break;\n"
         "            }\n"
         "        }\n"
         "    }\n"
@@ -563,7 +845,7 @@ def core_overlay(patched: str, raw: str, root: Path, build_root: Path) -> str:
         "                        break;\n"
         "                    }\n"
         "                }\n"
-        "                if (unlikely(qjs_debug_session_active(ctx->rt) && !qjs_debug_in_eval(ctx->rt))) { dbuf_putc(&bc_out, OP_set_class_name); dbuf_put_u32(&bc_out, 0x80000000u | (uint32_t)(s->scopes[scope].first + 2)); }\n"
+        "                if (unlikely(qjs_debug_script_registry(ctx->rt) && !qjs_debug_in_eval(ctx->rt))) { dbuf_putc(&bc_out, OP_set_class_name); dbuf_put_u32(&bc_out, 0x80000000u | (uint32_t)(s->scopes[scope].first + 2)); }\n"
         "            }\n"
         "            break;\n"
         "        case OP_leave_scope:",
@@ -580,7 +862,7 @@ def core_overlay(patched: str, raw: str, root: Path, build_root: Path) -> str:
         "                        break;\n"
         "                    }\n"
         "                }\n"
-        "                if (unlikely(qjs_debug_session_active(ctx->rt) && !qjs_debug_in_eval(ctx->rt))) { int pf_ = (s->scopes[scope].parent >= 0) ? s->scopes[s->scopes[scope].parent].first : -1; dbuf_putc(&bc_out, OP_set_class_name); dbuf_put_u32(&bc_out, 0x80000000u | (uint32_t)(pf_ + 2)); }\n"
+        "                if (unlikely(qjs_debug_script_registry(ctx->rt) && !qjs_debug_in_eval(ctx->rt))) { int pf_ = (s->scopes[scope].parent >= 0) ? s->scopes[s->scopes[scope].parent].first : -1; dbuf_putc(&bc_out, OP_set_class_name); dbuf_put_u32(&bc_out, 0x80000000u | (uint32_t)(pf_ + 2)); }\n"
         "            }\n"
         "            break;\n"
         "        case OP_dispose_scope:",

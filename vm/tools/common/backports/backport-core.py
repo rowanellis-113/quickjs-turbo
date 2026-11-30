@@ -310,7 +310,7 @@ assert compiler_body.count(compiler_resolve) == 1
 compiler_entry = (
     "JS_CompilerFunctionPlan" if args.external_compiler_plan else "js_compiler_bytecode_plan"
 )
-compiler_guard = "if (!qjs_debug_session_active(ctx->rt)) " if args.debugger else ""
+compiler_guard = "if (!qjs_debug_script_registry(ctx->rt)) " if args.debugger else ""
 compiler_body = compiler_body.replace(
     compiler_resolve,
     "    " + compiler_guard + compiler_entry + "(ctx, fd); if (resolve_labels(ctx, fd))",
@@ -383,7 +383,11 @@ if args.debugger:
     fixes.append(
         dict(
             mechanism="Opt-in zero-detached-overhead Layer 1 engine debugger core and isolated debug loop",
-            sources=["src/common/debug/debug-hooks.h", "src/common/debug/debug-core.inc"],
+            sources=[
+                "src/common/debug/debug-hooks.h",
+                "src/common/debug/debug-core.inc",
+                "src/common/debug/debug-heap.inc",
+            ],
         )
     )
 

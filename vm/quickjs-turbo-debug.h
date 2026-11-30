@@ -192,6 +192,48 @@ JS_EXTERN int QJS_DebugGetBreakpointsActive(JSRuntime *rt);
 JS_EXTERN void QJS_DebugSetPauseOnExceptions(JSRuntime *rt, QJSDebugPauseOnExceptions mode);
 JS_EXTERN QJSDebugPauseOnExceptions QJS_DebugGetPauseOnExceptions(JSRuntime *rt);
 
+/* Native-speed vs debug-interpreter execution toggle (engine thread only).
+ * QJS_DebugAttach enables debug_interp by default (1) for breakpoints/stepping.
+ * Disabling debug_interp (0) restores native VM FRAME_STATE(rt) so CPU profiling
+ * and heap inspection run without deoptimizing JS execution. */
+JS_EXTERN void QJS_DebugSetDebugInterpEnabled(JSRuntime *rt, int enabled);
+JS_EXTERN int QJS_DebugGetDebugInterpEnabled(JSRuntime *rt);
+
+/* Safepoint CPU stack capture (works on native VM and debug-interpreter frames).
+ * Writes frames innermost-first (out_frames[0] = top of stack). */
+typedef struct QJSDebugSampleFrame {
+    uint32_t script_id;      /* 0 if native or compiled before attach */
+    int line;                /* 1-based current PC line; 0 if unavailable */
+    int col;                 /* 1-based current PC column; 0 if unavailable */
+    int func_line;           /* 1-based function start line; 0 if unavailable */
+    int func_col;            /* 1-based function start column; 0 if unavailable */
+    char function_name[128]; /* UTF-8 function name ("" for anonymous) */
+    char url[256];           /* canonical script URL or filename */
+} QJSDebugSampleFrame;
+
+JS_EXTERN int QJS_DebugCaptureSampleStack(JSRuntime *rt, QJSDebugSampleFrame *out_frames,
+                                          uint32_t max_frames, uint32_t *out_count);
+
+/* Read-only streaming V8 .heapsnapshot capture & stable heap object IDs.
+ * Strictly read-only on rt->gc_obj_list and safe with Hybrid GC boundaries. */
+typedef struct QJSDebugHeapSnapshotOptions {
+    uint32_t struct_size;
+    uint8_t report_progress;
+    uint8_t treat_global_objects_as_roots;
+    uint8_t capture_numeric_value;
+} QJSDebugHeapSnapshotOptions;
+
+typedef int (*QJSDebugHeapChunkFn)(const char *chunk, size_t len, void *opaque);
+typedef void (*QJSDebugHeapProgressFn)(uint32_t done, uint32_t total, int finished, void *opaque);
+
+JS_EXTERN int QJS_DebugTakeHeapSnapshot(JSRuntime *rt, JSContext *ctx,
+                                        const QJSDebugHeapSnapshotOptions *opts,
+                                        QJSDebugHeapChunkFn chunk_fn,
+                                        QJSDebugHeapProgressFn progress_fn, void *opaque);
+JS_EXTERN int QJS_DebugGetHeapObjectId(JSRuntime *rt, JSValueConst val, uint64_t *out_id);
+JS_EXTERN int QJS_DebugGetHeapObjectById(JSRuntime *rt, JSContext *ctx, uint64_t heap_id,
+                                         JSValue *out_val);
+
 /* Breakpoints (engine thread only).
  * Both QJS_DebugSetBreakpoint and QJS_DebugGetPossibleBreakpoints write at most
  * max_locs entries into out_locs while setting *out_loc_count / *out_count to the
@@ -205,6 +247,11 @@ JS_EXTERN int QJS_DebugGetPossibleBreakpoints(JSRuntime *rt, uint32_t script_id,
                                               QJSDebugLocation *out_locs, uint32_t max_locs,
                                               uint32_t *out_count);
 
+/* Retain source and bytecode locations across debugger sessions. Release the
+ * returned reference on the engine thread. It does not keep the runtime alive. */
+typedef struct QJSDebugScriptRegistry QJSDebugScriptRegistry;
+JS_EXTERN QJSDebugScriptRegistry *QJS_DebugRetainScripts(JSRuntime *rt);
+JS_EXTERN void QJS_DebugReleaseScripts(QJSDebugScriptRegistry *registry);
 /* Script registry queries (engine thread only). */
 JS_EXTERN uint32_t QJS_DebugGetScriptCount(JSRuntime *rt);
 JS_EXTERN uint32_t QJS_DebugGetScriptIdAt(JSRuntime *rt, uint32_t index);

@@ -26,6 +26,13 @@ void cdp_server_update_signal(QJSCdpServer *srv, QJSDebugSignal *new_sig)
     (void)new_sig;
 }
 
+void cdp_server_set_sampling(QJSCdpServer *srv, int active, uint32_t interval_us)
+{
+    (void)srv;
+    (void)active;
+    (void)interval_us;
+}
+
 QJS_CDP_EXTERN void QJS_CdpServerOptionsInit(QJSCdpServerOptions *opts)
 {
     if (!opts)
@@ -605,6 +612,8 @@ struct QJSCdpServer {
 
     /* Protected by sig_mu: */
     QJSDebugSignal *sig;
+    int sampling_active;
+    uint32_t sample_interval_us;
 };
 
 /* --- Cross-Platform Lock / Wakeup Wrappers --- */
@@ -717,9 +726,23 @@ void cdp_server_update_signal(QJSCdpServer *srv, QJSDebugSignal *new_sig)
     cdp_lock_sig(srv);
     old_sig = srv->sig;
     srv->sig = new_sig;
+    if (!new_sig)
+        srv->sampling_active = 0;
     cdp_unlock_sig(srv);
     if (old_sig)
         QJS_DebugReleaseSignal(old_sig);
+}
+
+void cdp_server_set_sampling(QJSCdpServer *srv, int active, uint32_t interval_us)
+{
+    if (!srv)
+        return;
+    cdp_lock_sig(srv);
+    srv->sampling_active = active ? 1 : 0;
+    if (interval_us > 0)
+        srv->sample_interval_us = interval_us;
+    cdp_unlock_sig(srv);
+    cdp_wake_io(srv);
 }
 
 /* --- Low-Level Socket Helpers --- */
@@ -1757,13 +1780,44 @@ static void cdp_io_loop(QJSCdpServer *srv)
 {
     int i;
     int close_sent_for_stop = 0;
+    uint64_t next_sample_us = 0;
 
     for (;;) {
         int stopping = 0;
         uint64_t deadline = 0;
         int has_outbox = 0;
+        int sampling_active = 0;
+        uint32_t sample_wait_ms = 0;
 
         cdp_drain_outbox_to_ws(srv);
+
+        cdp_lock_sig(srv);
+        if (srv->sampling_active && srv->sig != NULL && srv->ws_active) {
+            uint32_t interval_us = srv->sample_interval_us ? srv->sample_interval_us : 1000u;
+            uint64_t now_us = cdp_monotonic_us();
+            sampling_active = 1;
+            if (next_sample_us == 0) {
+                (void)QJS_DebugSignalSample(srv->sig);
+                next_sample_us = now_us + interval_us;
+            } else if (now_us >= next_sample_us) {
+                (void)QJS_DebugSignalSample(srv->sig);
+                next_sample_us += interval_us;
+                if (next_sample_us <= now_us)
+                    next_sample_us = now_us + interval_us;
+            }
+            {
+                uint64_t rem_us = (next_sample_us > now_us) ? (next_sample_us - now_us) : 0;
+                uint64_t rem_ms = (rem_us + 999u) / 1000u;
+                if (rem_ms < 1u)
+                    rem_ms = 1u;
+                if (rem_ms > 100u)
+                    rem_ms = 100u;
+                sample_wait_ms = (uint32_t)rem_ms;
+            }
+        } else {
+            next_sample_us = 0;
+        }
+        cdp_unlock_sig(srv);
 
         cdp_lock_out(srv);
         stopping = srv->stopping;
@@ -1798,6 +1852,8 @@ static void cdp_io_loop(QJSCdpServer *srv)
             DWORD count = 0;
             DWORD wait_ms = (stopping || srv->ws_closing) ? 15 : 100;
             DWORD res;
+            if (sampling_active && sample_wait_ms < wait_ms)
+                wait_ms = (DWORD)sample_wait_ms;
 
             evs[count] = srv->io_wake_ev;
             ev_kind[count] = 0;
@@ -1878,6 +1934,8 @@ static void cdp_io_loop(QJSCdpServer *srv)
             nfds_t nfds = 0;
             int wait_ms = (stopping || srv->ws_closing) ? 15 : 100;
             int rc;
+            if (sampling_active && (int)sample_wait_ms < wait_ms)
+                wait_ms = (int)sample_wait_ms;
 
             pfds[nfds].fd = srv->io_wake_pipe[0];
             pfds[nfds].events = POLLIN;

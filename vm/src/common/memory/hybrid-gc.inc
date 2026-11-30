@@ -75,6 +75,9 @@ static void js_hybrid_on_free_runtime(JSRuntime *rt)
 static inline void js_hybrid_free_rt_fast(JSRuntime *rt, void *ptr)
 {
     if (likely(ptr != NULL)) {
+#ifdef QJS_DEBUGGER
+        qjs_debug_on_heap_entity_free(rt, ptr);
+#endif
         JSMallocBlockHeader *b = container_of(ptr, JSMallocBlockHeader, user_data);
         if (likely(b->u.block_idx != JS_ARENA_FREE_NIL)) {
             unsigned int block_idx = b->u.block_idx;
@@ -177,6 +180,9 @@ static QJS_HYBRID_INLINE void js_hybrid_free_rt_batched(JSRuntime *rt, void *ptr
                                                         size_t *freed_count, size_t *freed_size)
 {
     if (likely(ptr != NULL)) {
+#ifdef QJS_DEBUGGER
+        qjs_debug_on_heap_entity_free(rt, ptr);
+#endif
         JSMallocBlockHeader *b = container_of(ptr, JSMallocBlockHeader, user_data);
         if (likely(b->u.block_idx != JS_ARENA_FREE_NIL)) {
             unsigned int block_idx = b->u.block_idx;

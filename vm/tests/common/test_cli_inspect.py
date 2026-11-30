@@ -334,6 +334,105 @@ def test_inspect_brk_devtools_flow(cmd_prefix, tmp_dir):
             proc.wait()
 
 
+def test_sources_and_heap_after_reconnect(cmd_prefix, tmp_dir):
+    script = tmp_dir / "reconnect.js"
+    ready = tmp_dir / "compiled-between-connections"
+    later = "globalThis.later = () => 42;\n//# sourceURL=between-connections.js"
+    source = (
+        "function work(value) {\n"
+        "  return value + 1;\n"
+        "}\n"
+        "function tick() {\n"
+        "  work(41);\n"
+        "  if (globalThis.compileLater && !globalThis.later) {\n"
+        f"    (0, eval)({json.dumps(later)});\n"
+        f"    std.open({json.dumps(ready.as_posix())}, 'w').close();\n"
+        "  }\n"
+        "  if (!globalThis.finished) os.setTimeout(tick, 10);\n"
+        "}\n"
+        "tick();\n"
+    )
+    script.write_bytes(source.encode("utf-8"))
+    proc = spawn_qjs(cmd_prefix, ["--inspect-brk=127.0.0.1:0", "--std", script.as_posix()])
+    ws = None
+    try:
+        endpoint = read_banner(proc)
+        for connection in range(2):
+            ws = WsClient(*endpoint)
+            assert "result" in ws.call("Runtime.enable")
+            assert "result" in ws.call("Debugger.enable")
+            assert "result" in ws.call("Runtime.runIfWaitingForDebugger")
+            event = ws.wait_event(
+                "Debugger.scriptParsed", lambda e: e["params"]["url"].endswith("/reconnect.js")
+            )
+            sid = event["params"]["scriptId"]
+            assert (
+                ws.call("Debugger.getScriptSource", scriptId=sid)["result"]["scriptSource"]
+                == source
+            )
+            if connection == 0:
+                ws.wait_event("Debugger.paused")
+            else:
+                gap = ws.wait_event(
+                    "Debugger.scriptParsed",
+                    lambda e: e["params"]["url"] == "between-connections.js",
+                )
+                assert (
+                    ws.call("Debugger.getScriptSource", scriptId=gap["params"]["scriptId"])[
+                        "result"
+                    ]["scriptSource"]
+                    == later
+                )
+                assert "result" in ws.call("HeapProfiler.enable")
+                assert "result" in ws.call("HeapProfiler.takeHeapSnapshot", reportProgress=True)
+                chunks = [
+                    e["params"]["chunk"]
+                    for e in ws.events
+                    if e["method"] == "HeapProfiler.addHeapSnapshotChunk"
+                ]
+                assert json.loads("".join(chunks))["snapshot"]["node_count"] > 0
+            # Reused session-local breakpoint IDs must not inherit the old PC in tick().
+            line = 4 if connection == 0 else 1
+            bp = ws.call(
+                "Debugger.setBreakpointByUrl", url=event["params"]["url"], lineNumber=line
+            )["result"]
+            assert any(loc["scriptId"] == sid for loc in bp["locations"])
+            if connection == 0:
+                assert "result" in ws.call("Debugger.resume")
+            paused = ws.wait_event("Debugger.paused")
+            frame = paused["params"]["callFrames"][0]
+            assert frame["functionName"] == ("tick" if connection == 0 else "work")
+            assert bp["breakpointId"] in paused["params"]["hitBreakpoints"]
+            change = (
+                "globalThis.compileLater = true"
+                if connection == 0
+                else "globalThis.finished = true"
+            )
+            assert (
+                ws.call(
+                    "Debugger.evaluateOnCallFrame",
+                    callFrameId=frame["callFrameId"],
+                    expression=change,
+                )["result"]["result"]["value"]
+                is True
+            )
+            # Closing while paused resumes the target; it compiles the second source with no client.
+            ws.close()
+            ws = None
+            if connection == 0:
+                deadline = time.monotonic() + 10
+                while not ready.exists() and time.monotonic() < deadline:
+                    time.sleep(0.01)
+                assert ready.exists()
+        assert finish_proc(proc)[0] == 0
+    finally:
+        if ws is not None:
+            ws.close()
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+
+
 def test_inspect_active_timer_wakeup_and_auto_exit(cmd_prefix, tmp_dir):
     script = tmp_dir / "timer.js"
     script.write_text(
@@ -946,6 +1045,553 @@ def test_no_inspector_timer_vs_microtasks_compat(cmd_prefix, tmp_dir, off_cmd_pr
             )
 
 
+def validate_v8_heapsnapshot(snap):
+    meta = snap["snapshot"]["meta"]
+    node_fields = meta["node_fields"]
+    edge_fields = meta["edge_fields"]
+    nf = len(node_fields)
+    ef = len(edge_fields)
+    assert nf == 7 and ef == 3, (nf, ef)
+    node_count = snap["snapshot"]["node_count"]
+    edge_count = snap["snapshot"]["edge_count"]
+    nodes = snap["nodes"]
+    edges = snap["edges"]
+    strings = snap["strings"]
+    assert len(nodes) == node_count * nf, (len(nodes), node_count * nf)
+    assert len(edges) == edge_count * ef, (len(edges), edge_count * ef)
+    assert len(strings) > 0 and strings[0] == "", strings[:3]
+
+    node_type_count = len(meta["node_types"][0])
+    edge_type_count = len(meta["edge_types"][0])
+    seen_ids = set()
+    total_edges = 0
+    edge_offsets = []
+    for i in range(node_count):
+        base = i * nf
+        ntype, name_idx, nid, self_size, ec = nodes[base : base + 5]
+        assert 0 <= ntype < node_type_count, (i, ntype)
+        assert 0 <= name_idx < len(strings), (i, name_idx, len(strings))
+        assert nid > 0 and nid not in seen_ids, (i, nid)
+        assert self_size >= 0 and ec >= 0, (i, self_size, ec)
+        seen_ids.add(nid)
+        edge_offsets.append(total_edges)
+        total_edges += ec
+    edge_offsets.append(total_edges)
+    assert total_edges == edge_count, (total_edges, edge_count)
+
+    # Validate every edge and verify BFS reachability from root node 0.
+    for ei in range(edge_count):
+        eb = ei * ef
+        etype, name_or_idx, to_node = edges[eb : eb + 3]
+        assert 0 <= etype < edge_type_count, (ei, etype)
+        if etype not in (1, 4):  # not element / hidden
+            assert 0 <= name_or_idx < len(strings), (ei, etype, name_or_idx)
+        assert to_node >= 0 and to_node % nf == 0 and to_node < len(nodes), (ei, to_node)
+
+    visited = bytearray(node_count)
+    visited[0] = 1
+    queue = [0]
+    qi = 0
+    while qi < len(queue):
+        cur = queue[qi]
+        qi += 1
+        for ei in range(edge_offsets[cur], edge_offsets[cur + 1]):
+            nxt = edges[ei * ef + 2] // nf
+            if not visited[nxt]:
+                visited[nxt] = 1
+                queue.append(nxt)
+    assert sum(visited) == node_count, f"unreachable nodes: {node_count - sum(visited)}"
+    return seen_ids
+
+
+def test_m4_cpu_profiler_and_heap_snapshot(cmd_prefix, tmp_dir):
+    # 1. Live CPU Profiler over WebSocket (Debugger NOT enabled -> native VM fast path):
+    #    verify two-branch exact line attribution (P1-01), setSamplingInterval rejection
+    #    while active (P2-02), and -32601 on unsupported coverage/heap sampling methods (P1-04/P2-01).
+    prof_script = tmp_dir / "cpu_prof_work.js"
+    prof_script.write_text(
+        "globalThis.driveBranch = function driveBranch(left) {\n"  # line 1
+        "  const end = Date.now() + 260;\n"  # line 2
+        "  let total = 0;\n"  # line 3
+        "  while (Date.now() < end) total ^= selectedLoop(left);\n"  # line 4
+        "  return total;\n"  # line 5
+        "};\n"  # line 6
+        "function selectedLoop(left) {\n"  # line 7
+        "  let index = 0;\n"  # line 8
+        "  let value = 123;\n"  # line 9
+        "  if (left) {\n"  # line 10
+        "    while (index < 600000) {\n"  # line 11
+        "      value = ((value + index) ^ (value >>> 3)) | 0;\n"  # line 12
+        "      index++;\n"  # line 13
+        "    }\n"  # line 14
+        "  } else {\n"  # line 15
+        "    while (index < 600000) {\n"  # line 16
+        "      value = ((value - index) ^ (value >>> 5)) | 0;\n"  # line 17
+        "      index++;\n"  # line 18
+        "    }\n"  # line 19
+        "  }\n"  # line 20
+        "  return value;\n"  # line 21
+        "}\n",  # line 22
+        encoding="utf-8",
+    )
+    proc = spawn_qjs(cmd_prefix, ["--inspect-wait=127.0.0.1:0", prof_script.as_posix()])
+    ws = None
+    try:
+        host, port, uuid = read_banner(proc)
+        ws = WsClient(host, port, uuid)
+        assert "result" in ws.call("Runtime.enable")
+        assert "result" in ws.call("Profiler.enable")
+        assert "result" in ws.call("Profiler.setSamplingInterval", interval=500)
+
+        # P2-01 & P1-04: unsupported coverage / heap sampling / tracking methods return -32601.
+        for unsup_method in (
+            "Profiler.startPreciseCoverage",
+            "Profiler.stopPreciseCoverage",
+            "Profiler.takePreciseCoverage",
+            "Profiler.getBestEffortCoverage",
+            "HeapProfiler.startTrackingHeapObjects",
+            "HeapProfiler.stopTrackingHeapObjects",
+            "HeapProfiler.startSampling",
+            "HeapProfiler.stopSampling",
+            "HeapProfiler.getSamplingProfile",
+        ):
+            ur = ws.call(unsup_method)
+            assert "error" in ur and ur["error"].get("code") == -32601, (unsup_method, ur)
+
+        for branch_left, expected_range, forbidden_range in (
+            (False, range(16, 20), range(11, 15)),
+            (True, range(11, 15), range(16, 20)),
+        ):
+            assert "result" in ws.call("Profiler.start")
+            # P2-02: setSamplingInterval MUST fail with -32000 while recording is active
+            # and preserve the prior 500 us interval (NOT 5,000,000 us!).
+            mid_err = ws.call("Profiler.setSamplingInterval", interval=5000000)
+            assert "error" in mid_err and mid_err["error"].get("code") == -32000, mid_err
+
+            expr = "driveBranch(true)" if branch_left else "driveBranch(false)"
+            ev = ws.call("Runtime.evaluate", expression=expr, returnByValue=True)
+            assert "result" in ev and isinstance(ev["result"]["result"].get("value"), int), ev
+
+            stopped = ws.call("Profiler.stop")
+            assert "result" in stopped and "profile" in stopped["result"], stopped
+            prof = stopped["result"]["profile"]
+            nodes = prof["nodes"]
+            samples = prof["samples"]
+            deltas = prof["timeDeltas"]
+            assert prof["startTime"] <= prof["endTime"], (prof["startTime"], prof["endTime"])
+            assert len(samples) == len(deltas) and len(samples) > 0, (len(samples), len(deltas))
+            assert all(d >= 0 for d in deltas), deltas[:10]
+            by_id = {n["id"]: n for n in nodes}
+            assert 1 in by_id and by_id[1]["callFrame"]["functionName"] == "(root)", by_id.get(1)
+            for n in nodes:
+                for cid in n.get("children", []):
+                    assert cid in by_id, (n["id"], cid)
+            for sid in samples:
+                assert sid in by_id, sid
+            assert sum(n["hitCount"] for n in nodes) == len(samples)
+
+            sel_nodes = [
+                n
+                for n in nodes
+                if n["callFrame"]["functionName"] == "selectedLoop" and n["hitCount"] > 0
+            ]
+            assert sel_nodes, f"expected selectedLoop samples for left={branch_left}, nodes={nodes}"
+            sel_ticks = {}
+            for sn in sel_nodes:
+                for pt in sn.get("positionTicks", []):
+                    sel_ticks[pt["line"]] = sel_ticks.get(pt["line"], 0) + pt["ticks"]
+            assert sel_ticks, f"expected positionTicks on selectedLoop for left={branch_left}"
+            assert 7 not in sel_ticks, f"P1-01 declaration line 7 ticked: {sel_ticks}"
+            assert not any(ln in forbidden_range for ln in sel_ticks), (
+                f"P1-01 inactive branch ticked for left={branch_left}: {sel_ticks}"
+            )
+            allowed_lines = set(expected_range) | {10}
+            assert set(sel_ticks).issubset(allowed_lines), (
+                f"P1-01 unexpected lines for left={branch_left}: {sel_ticks}"
+            )
+            assert sum(t for ln, t in sel_ticks.items() if ln in expected_range) > 0, sel_ticks
+
+        # P2-02: setSamplingInterval succeeds again after stop.
+        assert "result" in ws.call("Profiler.setSamplingInterval", interval=300)
+        assert "result" in ws.call("Profiler.disable")
+        ws.close()
+        ws = None
+        rc, _, _ = finish_proc(proc)
+        assert rc == 0, rc
+    finally:
+        if ws is not None:
+            ws.close()
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+
+    # 1b. Hot-attach --inspect into an ALREADY-RUNNING native-speed loop and profile mid-loop.
+    hot_prof = tmp_dir / "hot_prof.js"
+    hot_prof.write_text(
+        "function hotRunningLoop() {\n"
+        "  std.puts('HOT_LOOP_READY\\n');\n"
+        "  std.out.flush();\n"
+        "  const t0 = Date.now();\n"
+        "  let s = 0;\n"
+        "  while (Date.now() - t0 < 800) {\n"
+        "    for (let i = 0; i < 8000; i++) s = (s + ((i * 23) ^ (s >>> 2))) | 0;\n"
+        "  }\n"
+        "  return s;\n"
+        "}\n"
+        "hotRunningLoop();\n",
+        encoding="utf-8",
+    )
+    proc_hot = spawn_qjs(cmd_prefix, ["--inspect=127.0.0.1:0", "--std", hot_prof.as_posix()])
+    ws_hot = None
+    try:
+        host, port, uuid = read_banner(proc_hot)
+        ready = False
+        dl = time.monotonic() + 10.0
+        while time.monotonic() < dl:
+            ln = proc_hot.stdout.readline()
+            if not ln:
+                break
+            if "HOT_LOOP_READY" in ln:
+                ready = True
+                break
+        assert ready, "hot_prof did not print HOT_LOOP_READY"
+        ws_hot = WsClient(host, port, uuid)
+        assert "result" in ws_hot.call("Profiler.enable")
+        assert "result" in ws_hot.call("Profiler.setSamplingInterval", interval=500)
+        assert "result" in ws_hot.call("Profiler.start")
+        time.sleep(0.18)
+        stopped_hot = ws_hot.call("Profiler.stop")
+        assert "result" in stopped_hot and "profile" in stopped_hot["result"], stopped_hot
+        hprof = stopped_hot["result"]["profile"]
+        assert len(hprof["samples"]) > 0 and len(hprof["samples"]) == len(hprof["timeDeltas"])
+        hnames = {n["callFrame"]["functionName"] for n in hprof["nodes"] if n["hitCount"] > 0}
+        assert "hotRunningLoop" in hnames, f"expected hotRunningLoop in hot profile, got {hnames}"
+        hurls = {n["callFrame"]["url"] for n in hprof["nodes"] if n["hitCount"] > 0}
+        assert any("hot_prof.js" in u for u in hurls), f"expected hot_prof.js URL, got {hurls}"
+        ws_hot.close()
+        ws_hot = None
+        rc, _, _ = finish_proc(proc_hot)
+        assert rc == 0, rc
+    finally:
+        if ws_hot is not None:
+            ws_hot.close()
+        if proc_hot.poll() is None:
+            proc_hot.kill()
+            proc_hot.wait()
+
+    # 2. Live streaming HeapProfiler.takeHeapSnapshot + getHeapObjectId/getObjectByHeapObjectId
+    #    + collectGarbage + multi-snapshot Hybrid GC survival.
+    heap_script = tmp_dir / "heap_snap_work.js"
+    heap_script.write_text(
+        "class ProfiledWidget {\n"
+        "  constructor(marker) {\n"
+        "    this.marker = marker;\n"
+        "    this.buf = new ArrayBuffer(8192);\n"
+        "    this.view = new Uint8Array(this.buf);\n"
+        "    this.rope = 'A'.repeat(180) + 'B'.repeat(180);\n"
+        "    this.big = (1n << 128n) + 99n;\n"
+        "    this.sym = Symbol('widgetSym');\n"
+        "    this.map = new Map([['k1', { nested: 123 }]]);\n"
+        "    this.set = new Set(['setItem']);\n"
+        "    this.re = /widget_[0-9]+/gi;\n"
+        "  }\n"
+        "}\n"
+        "globalThis.widget = new ProfiledWidget('widget_secret_marker');\n"
+        "globalThis.keepBuf = new ArrayBuffer(12345);\n"
+        "globalThis.keepStr = 'keep_live_str_' + (54321).toString();\n"
+        "globalThis.dropBuf = new ArrayBuffer(2048);\n"
+        "globalThis.utf8Bag = {};\n"
+        "const utf8Ref = {};\n"
+        "const p2 = 'caf' + '\\u00e9'.repeat(8) + '_';\n"
+        "const p3 = '\\u6771\\u4eac\\u4e0a\\u6d77'.repeat(4) + '_';\n"
+        "const p4 = '\\u{1F600}\\u{1F680}'.repeat(4) + '_';\n"
+        "for (let i = 0; i < 800; i++) {\n"
+        "  utf8Bag[p2 + i] = utf8Ref;\n"
+        "  utf8Bag[p3 + i] = utf8Ref;\n"
+        "  utf8Bag[p4 + i] = utf8Ref;\n"
+        "}\n"
+        "globalThis.churn = function(n) {\n"
+        "  for (let i = 0; i < n; i++) {\n"
+        "    let a = { i }; let b = { a }; a.b = b;\n"
+        "  }\n"
+        "  return n;\n"
+        "};\n"
+        "churn(3000);\n",
+        encoding="utf-8",
+    )
+    proc2 = spawn_qjs(cmd_prefix, ["--inspect-wait=127.0.0.1:0", heap_script.as_posix()])
+    ws2 = None
+    try:
+        host, port, uuid = read_banner(proc2)
+        ws2 = WsClient(host, port, uuid)
+        assert "result" in ws2.call("Runtime.enable")
+        assert "result" in ws2.call("HeapProfiler.enable")
+
+        w_res = ws2.call("Runtime.evaluate", expression="globalThis.widget", objectGroup="wgrp")
+        w_oid = w_res["result"]["result"]["objectId"]
+        hid_res = ws2.call("HeapProfiler.getHeapObjectId", objectId=w_oid)
+        heap_id = hid_res["result"]["heapSnapshotObjectId"]
+        assert heap_id.isdigit() and int(heap_id) >= 15, hid_res
+
+        def take_snapshot(*, report_progress=True):
+            req_id = ws2.send_call(
+                "HeapProfiler.takeHeapSnapshot",
+                reportProgress=report_progress,
+                treatGlobalObjectsAsRoots=True,
+            )
+            chunks = []
+            progress = []
+            deadline = time.monotonic() + 20.0
+            while time.monotonic() < deadline:
+                msg = ws2.recv_message()
+                if msg.get("id") == req_id:
+                    assert "result" in msg, msg
+                    break
+                if msg.get("method") == "HeapProfiler.addHeapSnapshotChunk":
+                    # Chrome opens the snapshot reader on the finished progress event.
+                    if report_progress and not chunks:
+                        assert progress and progress[-1].get("finished") is True, progress
+                    chunks.append(msg["params"]["chunk"])
+                elif msg.get("method") == "HeapProfiler.reportHeapSnapshotProgress":
+                    assert report_progress and not chunks, msg["params"]
+                    assert not progress or not progress[-1].get("finished"), progress
+                    progress.append(msg["params"])
+            else:
+                raise AssertionError("Missing takeHeapSnapshot response")
+            assert len(chunks) >= 3, f"expected >= 3 chunks across UTF-8 seams, got {len(chunks)}"
+            if report_progress:
+                assert progress[-1]["done"] == progress[-1]["total"], progress[-1]
+            return json.loads("".join(chunks))
+
+        def find_nodes(snap, name, self_size=None, ntype=None):
+            nodes = snap["nodes"]
+            strings = snap["strings"]
+            out = []
+            for i in range(snap["snapshot"]["node_count"]):
+                nt = nodes[i * 7]
+                nm = strings[nodes[i * 7 + 1]]
+                nid = nodes[i * 7 + 2]
+                sz = nodes[i * 7 + 3]
+                if (
+                    nm == name
+                    and (self_size is None or sz == self_size)
+                    and (ntype is None or nt == ntype)
+                ):
+                    out.append(nid)
+            return out
+
+        snap1 = take_snapshot()
+        ids1 = validate_v8_heapsnapshot(snap1)
+        assert int(heap_id) in ids1, f"widget heap id {heap_id} missing from snapshot"
+        strs1 = set(snap1["strings"])
+        assert "ProfiledWidget" in strs1, "ProfiledWidget class name missing"
+        assert "ArrayBufferData" in strs1, "ArrayBufferData backing store missing"
+        assert "widget_secret_marker" in strs1, "widget_secret_marker string missing"
+
+        # P1-03: All 2,400 multi-byte UTF-8 keys (2/3/4-byte) survive CDP chunking verbatim!
+        assert not any("\ufffd" in s for s in snap1["strings"]), (
+            "U+FFFD found in CDP snapshot strings"
+        )
+        p2 = "caf" + ("\u00e9" * 8) + "_"
+        p3 = ("\u6771\u4eac\u4e0a\u6d77" * 4) + "_"
+        p4 = ("\U0001f600\U0001f680" * 4) + "_"
+        for i in range(800):
+            assert f"{p2}{i}" in strs1, f"missing 2-byte UTF-8 key {i}"
+            assert f"{p3}{i}" in strs1, f"missing 3-byte UTF-8 key {i}"
+            assert f"{p4}{i}" in strs1, f"missing 4-byte UTF-8 key {i}"
+
+        keep_buf_ids1 = find_nodes(snap1, "ArrayBufferData", self_size=12345)
+        drop_buf_ids1 = find_nodes(snap1, "ArrayBufferData", self_size=2048)
+        keep_str_ids1 = find_nodes(snap1, "keep_live_str_54321", ntype=2)
+        assert len(keep_buf_ids1) == 1 and len(drop_buf_ids1) == 1 and len(keep_str_ids1) == 1, (
+            keep_buf_ids1,
+            drop_buf_ids1,
+            keep_str_ids1,
+        )
+
+        by_hid = ws2.call(
+            "HeapProfiler.getObjectByHeapObjectId", objectId=heap_id, objectGroup="hgrp"
+        )
+        resolved_oid = by_hid["result"]["result"]["objectId"]
+        props = ws2.call("Runtime.getProperties", objectId=resolved_oid, ownProperties=True)
+        prop_map = {p["name"]: p.get("value", {}) for p in props["result"]["result"]}
+        assert prop_map.get("marker", {}).get("value") == "widget_secret_marker", prop_map
+
+        # Drop widget & dropBuf, allocate newBuf (6144 B), release groups, churn & GC ->
+        # verify surviving ArrayBufferData & string keep IDENTICAL IDs (P1-02) while dead IDs vanish!
+        assert "result" in ws2.call("Runtime.releaseObjectGroup", objectGroup="wgrp")
+        assert "result" in ws2.call("Runtime.releaseObjectGroup", objectGroup="hgrp")
+        assert "result" in ws2.call(
+            "Runtime.evaluate",
+            expression="globalThis.widget = null; globalThis.dropBuf = null; globalThis.newBuf = new ArrayBuffer(6144); churn(4000);",
+            returnByValue=True,
+        )
+        assert "result" in ws2.call("HeapProfiler.collectGarbage")
+        dead_res = ws2.call("HeapProfiler.getObjectByHeapObjectId", objectId=heap_id)
+        assert "error" in dead_res, f"collected object should not resolve: {dead_res}"
+
+        snap2 = take_snapshot(report_progress=False)
+        ids2 = validate_v8_heapsnapshot(snap2)
+        assert int(heap_id) not in ids2, "collected widget still present in snap2"
+        keep_buf_ids2 = find_nodes(snap2, "ArrayBufferData", self_size=12345)
+        keep_str_ids2 = find_nodes(snap2, "keep_live_str_54321", ntype=2)
+        new_buf_ids2 = find_nodes(snap2, "ArrayBufferData", self_size=6144)
+        assert keep_buf_ids2 == keep_buf_ids1, (
+            f"P1-02 surviving ArrayBufferData ID changed: {keep_buf_ids1} -> {keep_buf_ids2}"
+        )
+        assert keep_str_ids2 == keep_str_ids1, (
+            f"P1-02 surviving string ID changed: {keep_str_ids1} -> {keep_str_ids2}"
+        )
+        assert drop_buf_ids1[0] not in ids2, "dropped ArrayBufferData ID still in snap2"
+        assert len(new_buf_ids2) == 1 and new_buf_ids2[0] not in ids1, (new_buf_ids2, ids1)
+
+        assert "result" in ws2.call("HeapProfiler.disable")
+        ws2.close()
+        ws2 = None
+        rc, _, _ = finish_proc(proc2)
+        assert rc == 0, rc
+    finally:
+        if ws2 is not None:
+            ws2.close()
+        if proc2.poll() is None:
+            proc2.kill()
+            proc2.wait()
+
+    # 3. P1-02a: SharedArrayBuffer round-tripped through os.Worker MUST retain its backing-store
+    #    node ID when only one JS wrapper is freed, and invalidate it once the last wrapper dies.
+    sab_worker = tmp_dir / "m4_sab_worker.mjs"
+    sab_worker.write_text(
+        "import * as os from 'qjs:os';\n"
+        "const port = os.Worker.parent;\n"
+        "port.onmessage = ({ data }) => {\n"
+        "  new Uint8Array(data)[0] = 73;\n"
+        "  port.postMessage(data);\n"
+        "  port.onmessage = null;\n"
+        "};\n",
+        encoding="utf-8",
+    )
+    sab_main = tmp_dir / "m4_sab_main.mjs"
+    sab_main.write_text(
+        "import * as os from 'qjs:os';\n"
+        "globalThis.primaryBuffer = new SharedArrayBuffer(23457);\n"
+        "new Uint8Array(primaryBuffer)[1] = 91;\n"
+        "globalThis.sabReady = false;\n"
+        "const w = new os.Worker('./m4_sab_worker.mjs');\n"
+        "w.onmessage = ({ data }) => {\n"
+        "  globalThis.returnedBuffer = data;\n"
+        "  globalThis.sabReady = true;\n"
+        "  w.onmessage = null;\n"
+        "};\n"
+        "w.postMessage(primaryBuffer);\n",
+        encoding="utf-8",
+    )
+    proc3 = spawn_qjs(cmd_prefix, ["--inspect-wait=127.0.0.1:0", "-m", sab_main.as_posix()])
+    ws3 = None
+    try:
+        host, port, uuid = read_banner(proc3)
+        ws3 = WsClient(host, port, uuid)
+        assert "result" in ws3.call("Runtime.enable")
+        assert "result" in ws3.call("HeapProfiler.enable")
+
+        ready = False
+        deadline = time.monotonic() + 10.0
+        while time.monotonic() < deadline:
+            r = ws3.call("Runtime.evaluate", expression="globalThis.sabReady", returnByValue=True)
+            if r["result"]["result"].get("value") is True:
+                ready = True
+                break
+            time.sleep(0.02)
+        assert ready, "SAB worker did not return SharedArrayBuffer in time"
+
+        def take_sab_snapshot():
+            req_id = ws3.send_call("HeapProfiler.takeHeapSnapshot", reportProgress=True)
+            chunks = []
+            deadline_s = time.monotonic() + 20.0
+            while time.monotonic() < deadline_s:
+                msg = ws3.recv_message()
+                if msg.get("id") == req_id:
+                    assert "result" in msg, msg
+                    break
+                if msg.get("method") == "HeapProfiler.addHeapSnapshotChunk":
+                    chunks.append(msg["params"]["chunk"])
+            return json.loads("".join(chunks))
+
+        def find_ab_ids(snap, byte_len):
+            nodes = snap["nodes"]
+            strings = snap["strings"]
+            return [
+                nodes[i * 7 + 2]
+                for i in range(snap["snapshot"]["node_count"])
+                if strings[nodes[i * 7 + 1]] == "ArrayBufferData" and nodes[i * 7 + 3] == byte_len
+            ]
+
+        # Snapshots 1 & 2 with both wrappers alive -> identical backing-store ID.
+        s1 = take_sab_snapshot()
+        ids_s1 = validate_v8_heapsnapshot(s1)
+        sab_ids1 = find_ab_ids(s1, 23457)
+        assert len(sab_ids1) == 1, sab_ids1
+
+        s2 = take_sab_snapshot()
+        validate_v8_heapsnapshot(s2)
+        sab_ids2 = find_ab_ids(s2, 23457)
+        assert sab_ids2 == sab_ids1, (sab_ids1, sab_ids2)
+
+        # Free ONLY the returned wrapper + GC -> primaryBuffer still live, backing-store ID UNCHANGED!
+        assert "result" in ws3.call(
+            "Runtime.evaluate",
+            expression="globalThis.returnedBuffer = null; true",
+            returnByValue=True,
+        )
+        assert "result" in ws3.call("HeapProfiler.collectGarbage")
+        chk = ws3.call(
+            "Runtime.evaluate",
+            expression="[primaryBuffer.byteLength, new Uint8Array(primaryBuffer)[0], new Uint8Array(primaryBuffer)[1]]",
+            returnByValue=True,
+        )
+        assert chk["result"]["result"].get("value") == [23457, 73, 91], chk
+
+        s3 = take_sab_snapshot()
+        validate_v8_heapsnapshot(s3)
+        sab_ids3 = find_ab_ids(s3, 23457)
+        assert sab_ids3 == sab_ids1, (
+            f"P1-02a SharedArrayBuffer backing store ID changed when 1 wrapper survived: "
+            f"{sab_ids1} -> {sab_ids3}"
+        )
+
+        # Free the LAST wrapper + GC + allocate replacement 32123 B SharedArrayBuffer ->
+        # old backing-store ID vanishes and new buffer receives a brand-new ID!
+        assert "result" in ws3.call(
+            "Runtime.evaluate",
+            expression="globalThis.primaryBuffer = null; true",
+            returnByValue=True,
+        )
+        assert "result" in ws3.call("HeapProfiler.collectGarbage")
+        assert "result" in ws3.call(
+            "Runtime.evaluate",
+            expression="globalThis.replacementBuffer = new SharedArrayBuffer(32123); true",
+            returnByValue=True,
+        )
+
+        s4 = take_sab_snapshot()
+        ids_s4 = validate_v8_heapsnapshot(s4)
+        assert sab_ids1[0] not in ids_s4, f"old SAB ID {sab_ids1[0]} still in s4"
+        assert find_ab_ids(s4, 23457) == [], "freed 23457 B SAB still present"
+        rep_ids4 = find_ab_ids(s4, 32123)
+        assert len(rep_ids4) == 1 and rep_ids4[0] not in ids_s1, (rep_ids4, sab_ids1)
+
+        assert "result" in ws3.call("HeapProfiler.disable")
+        ws3.close()
+        ws3 = None
+        rc, _, _ = finish_proc(proc3)
+        assert rc == 0, rc
+    finally:
+        if ws3 is not None:
+            ws3.close()
+        if proc3.poll() is None:
+            proc3.kill()
+            proc3.wait()
+
+
 def test_help_localhost_and_invalid_spec(cmd_prefix):
     proc_h = spawn_qjs(cmd_prefix, ["--help"])
     rc, out, _ = finish_proc(proc_h)
@@ -990,6 +1636,7 @@ def main():
         tmp_dir = Path(td)
         test_idle_wait_zero_timers(cmd_prefix)
         test_inspect_brk_devtools_flow(cmd_prefix, tmp_dir)
+        test_sources_and_heap_after_reconnect(cmd_prefix, tmp_dir)
         test_inspect_active_timer_wakeup_and_auto_exit(cmd_prefix, tmp_dir)
         test_hot_first_attach_in_sync_loop(cmd_prefix, tmp_dir)
         test_signal_interrupt_top_level_await(cmd_prefix, tmp_dir)
@@ -997,6 +1644,7 @@ def main():
         test_module_top_level_await_and_worker(cmd_prefix, tmp_dir)
         test_64_workers_cdp_wakeup_and_last_worker(cmd_prefix, tmp_dir)
         test_no_inspector_timer_vs_microtasks_compat(cmd_prefix, tmp_dir, off_cmd_prefix)
+        test_m4_cpu_profiler_and_heap_snapshot(cmd_prefix, tmp_dir)
         test_help_localhost_and_invalid_spec(cmd_prefix)
 
     print("CLI_INSPECT_PASS")

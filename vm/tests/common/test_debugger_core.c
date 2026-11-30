@@ -24,6 +24,7 @@
 #include <windows.h>
 #else
 #include <pthread.h>
+#include <stdatomic.h>
 #include <time.h>
 #include <unistd.h>
 #endif
@@ -2572,6 +2573,836 @@ static void test_audit_m1_regressions(void)
 }
 
 /* ============================================================================
+ * Test 8: M4 Native-Speed CPU Sampling & Read-Only Hybrid-GC-Safe Heap Snapshot
+ * ============================================================================ */
+
+typedef struct M4SampleState {
+    uint32_t sample_count;
+    uint32_t saw_inner;
+    uint32_t saw_outer;
+    uint32_t saw_url;
+    uint32_t max_depth;
+    uint32_t saw_branch_decl;
+    uint32_t saw_branch_left;
+    uint32_t saw_branch_right;
+    uint32_t saw_branch_other;
+} M4SampleState;
+
+static void m4_on_sample(JSContext *ctx, void *opaque)
+{
+    M4SampleState *st = (M4SampleState *)opaque;
+    QJSDebugSampleFrame frames[32];
+    uint32_t count = 0, i;
+
+    st->sample_count++;
+    if (QJS_DebugCaptureSampleStack(JS_GetRuntime(ctx), frames, 32, &count) == 0) {
+        if (count > st->max_depth)
+            st->max_depth = count;
+        for (i = 0; i < count; i++) {
+            if (strcmp(frames[i].function_name, "innerWork") == 0)
+                st->saw_inner++;
+            if (strcmp(frames[i].function_name, "outerWork") == 0)
+                st->saw_outer++;
+            if (strstr(frames[i].url, "native_prof.js") != NULL && frames[i].line > 0 &&
+                frames[i].func_line > 0)
+                st->saw_url++;
+            if (i == 0 && strcmp(frames[i].function_name, "selectedBranch") == 0 &&
+                frames[i].line > 0) {
+                if (frames[i].line == 1)
+                    st->saw_branch_decl++;
+                else if (frames[i].line >= 5 && frames[i].line <= 8)
+                    st->saw_branch_left++;
+                else if (frames[i].line >= 10 && frames[i].line <= 13)
+                    st->saw_branch_right++;
+                else if (frames[i].line != 4)
+                    st->saw_branch_other++;
+            }
+        }
+    }
+}
+
+typedef struct M4SamplerArg {
+    QJSDebugSignal *sig;
+#if defined(_WIN32)
+    volatile LONG stop_flag;
+#else
+    atomic_int stop_flag;
+#endif
+} M4SamplerArg;
+
+static int m4_sampler_should_stop(M4SamplerArg *a)
+{
+#if defined(_WIN32)
+    return InterlockedCompareExchange(&a->stop_flag, 0, 0) != 0;
+#else
+    return atomic_load_explicit(&a->stop_flag, memory_order_acquire) != 0;
+#endif
+}
+
+static void m4_sampler_request_stop(M4SamplerArg *a)
+{
+#if defined(_WIN32)
+    InterlockedExchange(&a->stop_flag, 1);
+#else
+    atomic_store_explicit(&a->stop_flag, 1, memory_order_release);
+#endif
+}
+
+#if defined(_WIN32)
+static DWORD WINAPI m4_sampler_thread_fn(LPVOID arg)
+{
+    M4SamplerArg *a = (M4SamplerArg *)arg;
+    while (!m4_sampler_should_stop(a)) {
+        (void)QJS_DebugSignalSample(a->sig);
+        sleep_ms(1);
+    }
+    return 0;
+}
+#else
+static void *m4_sampler_thread_fn(void *arg)
+{
+    M4SamplerArg *a = (M4SamplerArg *)arg;
+    while (!m4_sampler_should_stop(a)) {
+        (void)QJS_DebugSignalSample(a->sig);
+        sleep_ms(1);
+    }
+    return NULL;
+}
+#endif
+
+typedef struct M4HeapBuf {
+    char *data;
+    size_t len;
+    size_t cap;
+    uint32_t chunks;
+    uint32_t invalid_utf8_chunks;
+    uint32_t progress_calls;
+    uint32_t last_done;
+    uint32_t last_total;
+    int saw_finished;
+} M4HeapBuf;
+
+static int m4_is_valid_utf8(const uint8_t *s, size_t n)
+{
+    size_t i = 0;
+    while (i < n) {
+        uint8_t c = s[i];
+        if (c < 0x80u) {
+            i++;
+        } else if ((c & 0xE0u) == 0xC0u) {
+            if (i + 1u >= n || (s[i + 1u] & 0xC0u) != 0x80u || c < 0xC2u)
+                return 0;
+            i += 2u;
+        } else if ((c & 0xF0u) == 0xE0u) {
+            if (i + 2u >= n || (s[i + 1u] & 0xC0u) != 0x80u || (s[i + 2u] & 0xC0u) != 0x80u)
+                return 0;
+            i += 3u;
+        } else if ((c & 0xF8u) == 0xF0u) {
+            if (i + 3u >= n || (s[i + 1u] & 0xC0u) != 0x80u || (s[i + 2u] & 0xC0u) != 0x80u ||
+                (s[i + 3u] & 0xC0u) != 0x80u || c > 0xF4u)
+                return 0;
+            i += 4u;
+        } else {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static int m4_heap_chunk_cb(const char *chunk, size_t len, void *opaque)
+{
+    M4HeapBuf *b = (M4HeapBuf *)opaque;
+    if (!m4_is_valid_utf8((const uint8_t *)chunk, len))
+        b->invalid_utf8_chunks++;
+    if (b->len + len + 1 > b->cap) {
+        size_t ncap = b->cap ? b->cap * 2 : 65536;
+        char *nd;
+        while (ncap < b->len + len + 1)
+            ncap *= 2;
+        nd = (char *)realloc(b->data, ncap);
+        if (!nd)
+            return -1;
+        b->data = nd;
+        b->cap = ncap;
+    }
+    memcpy(b->data + b->len, chunk, len);
+    b->len += len;
+    b->data[b->len] = '\0';
+    b->chunks++;
+    return 0;
+}
+
+static void m4_heap_progress_cb(uint32_t done, uint32_t total, int finished, void *opaque)
+{
+    M4HeapBuf *b = (M4HeapBuf *)opaque;
+    b->progress_calls++;
+    b->last_done = done;
+    b->last_total = total;
+    if (finished)
+        b->saw_finished = 1;
+}
+
+static void m4_run_heap_snapshot_suite(int disable_hybrid_gc)
+{
+    JSRuntime *rt = JS_NewRuntime();
+    JSContext *ctx = JS_NewContext(rt);
+    QJSDebugHeapSnapshotOptions opts;
+    M4HeapBuf hbuf;
+    JSMemoryUsage mem_before, mem_after;
+    JSValue v, target_obj, by_id, g;
+    uint64_t hid = 0;
+    int32_t ok = 0;
+
+    if (disable_hybrid_gc) {
+        QJSTurboOptions topts;
+        QJS_TurboOptionsInit(&topts);
+        topts.hybrid_gc = QJS_TURBO_OFF;
+        CHECK(JS_SetRuntimeTurboOptions(rt, &topts) == 0);
+    }
+
+    v = eval_str(
+        ctx,
+        "class SensorNode { constructor(tag) { this.tag = tag; } }\n"
+        "globalThis.targetObj = new SensorNode('sensor_alpha');\n"
+        "targetObj.buf = new ArrayBuffer(4096);\n"
+        "targetObj.u8 = new Uint8Array(targetObj.buf);\n"
+        "targetObj.rope = 'L'.repeat(160) + 'R'.repeat(160);\n"
+        "targetObj.surr = 'hi\\uD800lo\\uDC00end';\n"
+        "targetObj.big = (1n << 128n) + 7n;\n"
+        "targetObj.sym = Symbol('sensorSym');\n"
+        "targetObj.map = new Map([['mk', { mv: 42 }]]);\n"
+        "targetObj.set = new Set(['sv']);\n"
+        "targetObj.wm = new WeakMap([[targetObj.map, 'weakVal']]);\n"
+        "targetObj.re = /sensor_[0-9]+/gi;\n"
+        "targetObj.fn = (function(captured){ return function boundCb(){ return captured; }; })('capVal');\n"
+        "targetObj.bfn = targetObj.fn.bind(targetObj, 9);\n"
+        "targetObj.px = new Proxy({ pv: 1 }, {});\n"
+        "globalThis.keepBuf = new ArrayBuffer(12345);\n"
+        "globalThis.keepStr = 'surviving_str_' + (987654).toString();\n"
+        "globalThis.dropBuf = new ArrayBuffer(2048);\n"
+        "globalThis.utf8Bag = {};\n"
+        "const p2 = 'caf' + '\\u00e9'.repeat(8) + '_';\n"
+        "const p3 = '\\u6771\\u4eac\\u4e0a\\u6d77'.repeat(4) + '_';\n"
+        "const p4 = '\\u{1F600}\\u{1F680}'.repeat(4) + '_';\n"
+        "for (let i = 0; i < 800; i++) {\n"
+        "  utf8Bag[p2 + i] = i;\n"
+        "  utf8Bag[p3 + i] = i;\n"
+        "  utf8Bag[p4 + i] = i;\n"
+        "}\n"
+        "globalThis.churn = function(n) {\n"
+        "  for (let i = 0; i < n; i++) { let a = { i }; let b = { a }; a.b = b; }\n"
+        "};\n"
+        "churn(4000);\n",
+        "heap_test.js", JS_EVAL_TYPE_GLOBAL);
+    CHECK(!JS_IsException(v));
+    JS_FreeValue(ctx, v);
+
+    g = JS_GetGlobalObject(ctx);
+    target_obj = JS_GetPropertyStr(ctx, g, "targetObj");
+    JS_FreeValue(ctx, g);
+    CHECK(JS_IsObject(target_obj));
+    CHECK(QJS_DebugGetHeapObjectId(rt, target_obj, &hid) == 0 && hid >= 15 && (hid & 1u) == 1u);
+
+    /* Snapshot MUST be strictly read-only on rt->malloc_state (zero QuickJS allocations). */
+    JS_ComputeMemoryUsage(rt, &mem_before);
+    memset(&opts, 0, sizeof(opts));
+    opts.struct_size = (uint32_t)sizeof(opts);
+    opts.report_progress = 1;
+    opts.treat_global_objects_as_roots = 1;
+    opts.capture_numeric_value = 1;
+    memset(&hbuf, 0, sizeof(hbuf));
+    CHECK(QJS_DebugTakeHeapSnapshot(rt, ctx, &opts, m4_heap_chunk_cb, m4_heap_progress_cb, &hbuf) ==
+          0);
+    JS_ComputeMemoryUsage(rt, &mem_after);
+    CHECK(mem_before.malloc_count == mem_after.malloc_count);
+    CHECK(mem_before.malloc_size == mem_after.malloc_size);
+    CHECK(hbuf.chunks >= 3 && hbuf.len > 131072);
+    CHECK(hbuf.invalid_utf8_chunks == 0);
+    CHECK(hbuf.progress_calls >= 2 && hbuf.saw_finished == 1 && hbuf.last_done == hbuf.last_total);
+
+    /* Validate strict JSON parsing, V8 invariants, UTF-8 key integrity, and record baseline IDs. */
+    {
+        JSValue parsed = JS_ParseJSON(ctx, hbuf.data, hbuf.len, "<heapsnapshot>");
+        char check_js[2048];
+        CHECK(!JS_IsException(parsed));
+        g = JS_GetGlobalObject(ctx);
+        CHECK(JS_SetPropertyStr(ctx, g, "__snap1", parsed) >= 0);
+        JS_FreeValue(ctx, g);
+        snprintf(
+            check_js, sizeof(check_js),
+            "(function(){\n"
+            "  const s = globalThis.__snap1;\n"
+            "  const nc = s.snapshot.node_count, ec = s.snapshot.edge_count;\n"
+            "  if (s.nodes.length !== nc * 7 || s.edges.length !== ec * 3) return -1;\n"
+            "  if (s.strings[0] !== '') return -2;\n"
+            "  const ids = new Set();\n"
+            "  let sumEc = 0, keepBufId = 0, dropBufId = 0, keepStrId = 0;\n"
+            "  for (let i = 0; i < nc; i++) {\n"
+            "    const ntype = s.nodes[i * 7], name = s.strings[s.nodes[i * 7 + 1]];\n"
+            "    const nid = s.nodes[i * 7 + 2], sz = s.nodes[i * 7 + 3];\n"
+            "    if (nid <= 0 || ids.has(nid)) return -3;\n"
+            "    ids.add(nid);\n"
+            "    sumEc += s.nodes[i * 7 + 4];\n"
+            "    if (name === 'ArrayBufferData' && sz === 12345) keepBufId = nid;\n"
+            "    if (name === 'ArrayBufferData' && sz === 2048) dropBufId = nid;\n"
+            "    if (ntype === 2 && name === 'surviving_str_987654') keepStrId = nid;\n"
+            "  }\n"
+            "  if (sumEc !== ec) return -4;\n"
+            "  for (let i = 0; i < ec; i++) {\n"
+            "    const to = s.edges[i * 3 + 2];\n"
+            "    if (to < 0 || (to %% 7) !== 0 || to >= s.nodes.length) return -5;\n"
+            "  }\n"
+            "  if (!ids.has(%llu)) return -6;\n"
+            "  const ss = new Set(s.strings);\n"
+            "  if (!ss.has('SensorNode') || !ss.has('ArrayBufferData') || !ss.has('sensor_alpha')) return -7;\n"
+            "  for (let i = 0; i < s.strings.length; i++) if (s.strings[i].includes('\\uFFFD')) return -8;\n"
+            "  const p2 = 'caf' + '\\u00e9'.repeat(8) + '_';\n"
+            "  const p3 = '\\u6771\\u4eac\\u4e0a\\u6d77'.repeat(4) + '_';\n"
+            "  const p4 = '\\u{1F600}\\u{1F680}'.repeat(4) + '_';\n"
+            "  for (let i = 0; i < 800; i++) {\n"
+            "    if (!ss.has(p2 + i) || !ss.has(p3 + i) || !ss.has(p4 + i)) return -9;\n"
+            "  }\n"
+            "  if (keepBufId <= 0 || dropBufId <= 0 || keepStrId <= 0) return -10;\n"
+            "  globalThis.__ids1 = { keepBufId, dropBufId, keepStrId };\n"
+            "  globalThis.__snap1 = null;\n"
+            "  return 1;\n"
+            "})()",
+            (unsigned long long)hid);
+        v = eval_str(ctx, check_js, "verify_snap1.js", JS_EVAL_TYPE_GLOBAL);
+        CHECK(!JS_IsException(v) && JS_ToInt32(ctx, &ok, v) == 0 && ok == 1);
+        JS_FreeValue(ctx, v);
+    }
+    free(hbuf.data);
+
+    /* P1-05: Free a plain JSObject and reuse its exact arena address with a new same-class
+     * JSObject BEFORE taking any snapshot; old heap ID MUST fail, querying ID MUST NOT extend
+     * object lifetime, and new object at reused address gets a fresh ID. */
+    {
+        JSMemoryUsage obj_mem0, obj_mem1;
+        JSValue orig;
+        void *orig_ptr;
+        uint64_t orig_id = 0, reused_id = 0;
+        JSValue pool[256];
+        int k, reused_idx = -1;
+
+        JS_ComputeMemoryUsage(rt, &obj_mem0);
+        orig = JS_NewObject(ctx);
+        orig_ptr = JS_VALUE_GET_PTR(orig);
+        CHECK(QJS_DebugGetHeapObjectId(rt, orig, &orig_id) == 0 && orig_id >= 15);
+        JS_FreeValue(ctx, orig);
+        JS_ComputeMemoryUsage(rt, &obj_mem1);
+        CHECK(obj_mem1.obj_count == obj_mem0.obj_count);
+        by_id = JS_UNDEFINED;
+        CHECK(QJS_DebugGetHeapObjectById(rt, ctx, orig_id, &by_id) < 0);
+
+        for (k = 0; k < 256; k++) {
+            pool[k] = JS_NewObject(ctx);
+            if (JS_VALUE_GET_PTR(pool[k]) == orig_ptr && reused_idx < 0)
+                reused_idx = k;
+        }
+        /* Under ASan, QuickJS disables small-block arena reuse in favor of ASan quarantine.
+         * All non-ASan builds (Hybrid GC + Standard GC) deterministically reuse orig_ptr. */
+#if defined(__SANITIZE_ADDRESS__)
+        (void)0;
+#elif defined(__has_feature)
+#if !__has_feature(address_sanitizer)
+        CHECK(reused_idx >= 0);
+#endif
+#else
+        CHECK(reused_idx >= 0);
+#endif
+        by_id = JS_UNDEFINED;
+        CHECK(QJS_DebugGetHeapObjectById(rt, ctx, orig_id, &by_id) < 0);
+        if (reused_idx >= 0) {
+            CHECK(QJS_DebugGetHeapObjectId(rt, pool[reused_idx], &reused_id) == 0);
+            CHECK(reused_id >= 15 && reused_id != orig_id);
+            CHECK(QJS_DebugGetHeapObjectById(rt, ctx, reused_id, &by_id) == 0);
+            CHECK(JS_VALUE_GET_PTR(by_id) == orig_ptr);
+            JS_FreeValue(ctx, by_id);
+        } else {
+            CHECK(QJS_DebugGetHeapObjectId(rt, pool[0], &reused_id) == 0);
+            CHECK(reused_id >= 15 && reused_id != orig_id);
+        }
+        for (k = 0; k < 256; k++)
+            JS_FreeValue(ctx, pool[k]);
+        by_id = JS_UNDEFINED;
+        CHECK(QJS_DebugGetHeapObjectById(rt, ctx, reused_id, &by_id) < 0);
+    }
+
+    /* QJS_DebugGetHeapObjectById resolves exact live JSObject*, and returns -1 after GC. */
+    by_id = JS_UNDEFINED;
+    CHECK(QJS_DebugGetHeapObjectById(rt, ctx, hid, &by_id) == 0);
+    CHECK(JS_IsObject(by_id) && JS_VALUE_GET_PTR(by_id) == JS_VALUE_GET_PTR(target_obj));
+    JS_FreeValue(ctx, by_id);
+    JS_FreeValue(ctx, target_obj);
+
+    /* Hybrid GC / Standard GC post-snapshot survival: drop targetObj & dropBuf, allocate newBuf,
+     * verify dead IDs disappear and surviving ArrayBufferData & JSString keep identical IDs! */
+    v = eval_str(ctx,
+                 "globalThis.targetObj = null; globalThis.dropBuf = null;\n"
+                 "globalThis.newBuf = new ArrayBuffer(6144); churn(5000);",
+                 "post_snap.js", JS_EVAL_TYPE_GLOBAL);
+    CHECK(!JS_IsException(v));
+    JS_FreeValue(ctx, v);
+    JS_RunGC(rt);
+
+    by_id = JS_UNDEFINED;
+    CHECK(QJS_DebugGetHeapObjectById(rt, ctx, hid, &by_id) < 0);
+
+    memset(&hbuf, 0, sizeof(hbuf));
+    opts.report_progress = 0;
+    CHECK(QJS_DebugTakeHeapSnapshot(rt, ctx, &opts, m4_heap_chunk_cb, NULL, &hbuf) == 0);
+    CHECK(hbuf.len > 100 && hbuf.invalid_utf8_chunks == 0);
+    {
+        JSValue parsed = JS_ParseJSON(ctx, hbuf.data, hbuf.len, "<heapsnapshot2>");
+        CHECK(!JS_IsException(parsed));
+        g = JS_GetGlobalObject(ctx);
+        CHECK(JS_SetPropertyStr(ctx, g, "__snap2", parsed) >= 0);
+        JS_FreeValue(ctx, g);
+        v = eval_str(ctx,
+                     "(function(){\n"
+                     "  const s = globalThis.__snap2, nc = s.snapshot.node_count;\n"
+                     "  const ids = new Set();\n"
+                     "  let keepBufId = 0, newBufId = 0, keepStrId = 0;\n"
+                     "  for (let i = 0; i < nc; i++) {\n"
+                     "    const ntype = s.nodes[i * 7], name = s.strings[s.nodes[i * 7 + 1]];\n"
+                     "    const nid = s.nodes[i * 7 + 2], sz = s.nodes[i * 7 + 3];\n"
+                     "    ids.add(nid);\n"
+                     "    if (name === 'ArrayBufferData' && sz === 12345) keepBufId = nid;\n"
+                     "    if (name === 'ArrayBufferData' && sz === 6144) newBufId = nid;\n"
+                     "    if (ntype === 2 && name === 'surviving_str_987654') keepStrId = nid;\n"
+                     "  }\n"
+                     "  if (keepBufId !== globalThis.__ids1.keepBufId) return -1;\n"
+                     "  if (keepStrId !== globalThis.__ids1.keepStrId) return -2;\n"
+                     "  if (ids.has(globalThis.__ids1.dropBufId)) return -3;\n"
+                     "  if (newBufId <= 0 || newBufId === globalThis.__ids1.dropBufId) return -4;\n"
+                     "  globalThis.__snap2 = null;\n"
+                     "  return 1;\n"
+                     "})()",
+                     "verify_snap2.js", JS_EVAL_TYPE_GLOBAL);
+        CHECK(!JS_IsException(v) && JS_ToInt32(ctx, &ok, v) == 0 && ok == 1);
+        JS_FreeValue(ctx, v);
+    }
+    free(hbuf.data);
+
+    /* One more churn + GC pass to prove hybrid_gc_boundary stayed intact after multiple snapshots. */
+    v = eval_str(ctx, "churn(4000);", "post_snap2.js", JS_EVAL_TYPE_GLOBAL);
+    CHECK(!JS_IsException(v));
+    JS_FreeValue(ctx, v);
+    JS_RunGC(rt);
+
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
+}
+
+typedef struct M4SabHeader {
+    int ref_count;
+    uint64_t data[1];
+} M4SabHeader;
+
+typedef struct M4SabStats {
+    int allocs;
+    int frees;
+    int dups;
+} M4SabStats;
+
+static void *m4_sab_alloc(void *opaque, size_t size)
+{
+    M4SabStats *st = (M4SabStats *)opaque;
+    M4SabHeader *hdr = (M4SabHeader *)calloc(1, offsetof(M4SabHeader, data) + size);
+    if (!hdr)
+        return NULL;
+    hdr->ref_count = 1;
+    st->allocs++;
+    return hdr->data;
+}
+
+static void m4_sab_free(void *opaque, void *ptr)
+{
+    M4SabStats *st = (M4SabStats *)opaque;
+    M4SabHeader *hdr;
+    if (!ptr)
+        return;
+    hdr = (M4SabHeader *)((uint8_t *)ptr - offsetof(M4SabHeader, data));
+    CHECK(hdr->ref_count > 0);
+    if (--hdr->ref_count == 0) {
+        st->frees++;
+        free(hdr);
+    }
+}
+
+static void m4_sab_dup(void *opaque, void *ptr)
+{
+    M4SabStats *st = (M4SabStats *)opaque;
+    M4SabHeader *hdr = (M4SabHeader *)((uint8_t *)ptr - offsetof(M4SabHeader, data));
+    hdr->ref_count++;
+    st->dups++;
+}
+
+static void m4_run_sab_and_high_class_id_suite(int disable_hybrid_gc)
+{
+    JSRuntime *rt = JS_NewRuntime();
+    JSContext *ctx = JS_NewContext(rt);
+    M4SabStats sstats;
+    JSSharedArrayBufferFunctions sfuncs;
+    QJSDebugHeapSnapshotOptions opts;
+    M4HeapBuf hbuf;
+    JSValue g, v;
+    int32_t ok = 0;
+
+    if (disable_hybrid_gc) {
+        QJSTurboOptions topts;
+        QJS_TurboOptionsInit(&topts);
+        topts.hybrid_gc = QJS_TURBO_OFF;
+        CHECK(JS_SetRuntimeTurboOptions(rt, &topts) == 0);
+    }
+
+    /* P2-03: All legal 16-bit host class IDs (including bit-15 >= 0x8000 and 0xffff)
+     * MUST round-trip cleanly through QJS_DebugGetHeapObjectId / QJS_DebugGetHeapObjectById. */
+    {
+        static const JSClassID targets[] = {0x7fffu, 0x8000u, 0x8001u, 0xffffu};
+        JSClassDef def;
+        size_t ti;
+        memset(&def, 0, sizeof(def));
+        def.class_name = "AuditHighClass";
+        for (ti = 0; ti < sizeof(targets) / sizeof(targets[0]); ti++) {
+            JSClassID cid = 0;
+            JSValue live, resolved = JS_UNDEFINED;
+            uint64_t hid = 0;
+            do {
+                cid = 0;
+                JS_NewClassID(rt, &cid);
+            } while (cid < targets[ti]);
+            CHECK(cid == targets[ti]);
+            CHECK(JS_NewClass(rt, cid, &def) == 0);
+            live = JS_NewObjectClass(ctx, cid);
+            CHECK(!JS_IsException(live) && JS_GetClassID(live) == cid);
+            CHECK(QJS_DebugGetHeapObjectId(rt, live, &hid) == 0 && hid >= 15 && (hid & 1u) == 1u);
+            CHECK(QJS_DebugGetHeapObjectById(rt, ctx, hid, &resolved) == 0);
+            CHECK(JS_IsObject(resolved) && JS_VALUE_GET_PTR(resolved) == JS_VALUE_GET_PTR(live));
+            JS_FreeValue(ctx, resolved);
+            JS_FreeValue(ctx, live);
+            resolved = JS_UNDEFINED;
+            CHECK(QJS_DebugGetHeapObjectById(rt, ctx, hid, &resolved) < 0);
+        }
+    }
+
+    /* P1-02a: SharedArrayBuffer backing store ID MUST remain stable while any sibling
+     * SharedArrayBuffer wrapper in this runtime survives, and invalidate once the last
+     * wrapper is finalized. */
+    memset(&sstats, 0, sizeof(sstats));
+    memset(&sfuncs, 0, sizeof(sfuncs));
+    sfuncs.sab_alloc = m4_sab_alloc;
+    sfuncs.sab_free = m4_sab_free;
+    sfuncs.sab_dup = m4_sab_dup;
+    sfuncs.sab_opaque = &sstats;
+    JS_SetSharedArrayBufferFunctions(rt, &sfuncs);
+
+    v = eval_str(ctx,
+                 "globalThis.sabPrimary = new SharedArrayBuffer(23457);\n"
+                 "new Uint8Array(sabPrimary)[0] = 73;\n"
+                 "new Uint8Array(sabPrimary)[1] = 91;\n",
+                 "sab_setup.js", JS_EVAL_TYPE_GLOBAL);
+    CHECK(!JS_IsException(v));
+    JS_FreeValue(ctx, v);
+    CHECK(sstats.allocs == 1 && sstats.frees == 0);
+
+    {
+        size_t sab_len = 0;
+        uint8_t *sab_data;
+        JSValue sab1, sab2;
+        g = JS_GetGlobalObject(ctx);
+        sab1 = JS_GetPropertyStr(ctx, g, "sabPrimary");
+        sab_data = JS_GetArrayBuffer(ctx, &sab_len, sab1);
+        CHECK(sab_data != NULL && sab_len == 23457);
+        sab2 = JS_NewArrayBuffer(ctx, sab_data, sab_len, 0, NULL, NULL, true);
+        CHECK(!JS_IsException(sab2));
+        CHECK(JS_SetPropertyStr(ctx, g, "sabSibling", sab2) >= 0);
+        JS_FreeValue(ctx, sab1);
+        JS_FreeValue(ctx, g);
+        CHECK(sstats.dups == 1 && sstats.frees == 0);
+    }
+
+    memset(&opts, 0, sizeof(opts));
+    opts.struct_size = (uint32_t)sizeof(opts);
+
+    /* Snapshots 1 & 2 with both wrappers alive -> identical backing store ID. */
+    memset(&hbuf, 0, sizeof(hbuf));
+    CHECK(QJS_DebugTakeHeapSnapshot(rt, ctx, &opts, m4_heap_chunk_cb, NULL, &hbuf) == 0);
+    {
+        JSValue parsed = JS_ParseJSON(ctx, hbuf.data, hbuf.len, "<sab_s1>");
+        CHECK(!JS_IsException(parsed));
+        g = JS_GetGlobalObject(ctx);
+        CHECK(JS_SetPropertyStr(ctx, g, "__sabS1", parsed) >= 0);
+        JS_FreeValue(ctx, g);
+        v = eval_str(
+            ctx,
+            "(function(){\n"
+            "  const s = globalThis.__sabS1, ids = [];\n"
+            "  for (let i = 0; i < s.snapshot.node_count; i++) {\n"
+            "    if (s.strings[s.nodes[i*7+1]] === 'ArrayBufferData' && s.nodes[i*7+3] === 23457)\n"
+            "      ids.push(s.nodes[i*7+2]);\n"
+            "  }\n"
+            "  globalThis.__sabS1 = null;\n"
+            "  if (ids.length !== 1) return -1;\n"
+            "  globalThis.__sabId1 = ids[0];\n"
+            "  return 1;\n"
+            "})()",
+            "sab_v1.js", JS_EVAL_TYPE_GLOBAL);
+        CHECK(!JS_IsException(v) && JS_ToInt32(ctx, &ok, v) == 0 && ok == 1);
+        JS_FreeValue(ctx, v);
+    }
+    free(hbuf.data);
+
+    /* Release ONLY sabSibling + GC -> sab_free decrements ref_count 2->1 (frees==0),
+     * sabPrimary stays intact, and Snapshot 2 keeps the EXACT same backing-store ID! */
+    v = eval_str(ctx, "globalThis.sabSibling = null;", "sab_drop_one.js", JS_EVAL_TYPE_GLOBAL);
+    CHECK(!JS_IsException(v));
+    JS_FreeValue(ctx, v);
+    JS_RunGC(rt);
+    CHECK(sstats.frees == 0);
+
+    memset(&hbuf, 0, sizeof(hbuf));
+    CHECK(QJS_DebugTakeHeapSnapshot(rt, ctx, &opts, m4_heap_chunk_cb, NULL, &hbuf) == 0);
+    {
+        JSValue parsed = JS_ParseJSON(ctx, hbuf.data, hbuf.len, "<sab_s2>");
+        CHECK(!JS_IsException(parsed));
+        g = JS_GetGlobalObject(ctx);
+        CHECK(JS_SetPropertyStr(ctx, g, "__sabS2", parsed) >= 0);
+        JS_FreeValue(ctx, g);
+        v = eval_str(
+            ctx,
+            "(function(){\n"
+            "  const u = new Uint8Array(sabPrimary);\n"
+            "  if (sabPrimary.byteLength !== 23457 || u[0] !== 73 || u[1] !== 91) return -1;\n"
+            "  const s = globalThis.__sabS2, ids = [];\n"
+            "  for (let i = 0; i < s.snapshot.node_count; i++) {\n"
+            "    if (s.strings[s.nodes[i*7+1]] === 'ArrayBufferData' && s.nodes[i*7+3] === 23457)\n"
+            "      ids.push(s.nodes[i*7+2]);\n"
+            "  }\n"
+            "  globalThis.__sabS2 = null;\n"
+            "  if (ids.length !== 1 || ids[0] !== globalThis.__sabId1) return -2;\n"
+            "  return 1;\n"
+            "})()",
+            "sab_v2.js", JS_EVAL_TYPE_GLOBAL);
+        CHECK(!JS_IsException(v) && JS_ToInt32(ctx, &ok, v) == 0 && ok == 1);
+        JS_FreeValue(ctx, v);
+    }
+    free(hbuf.data);
+
+    /* Release the LAST wrapper + GC -> backing store is freed (frees==1), allocate replacement
+     * SharedArrayBuffer(32123), and verify old ID disappears while new buffer gets a fresh ID! */
+    v = eval_str(ctx, "globalThis.sabPrimary = null;", "sab_drop_last.js", JS_EVAL_TYPE_GLOBAL);
+    CHECK(!JS_IsException(v));
+    JS_FreeValue(ctx, v);
+    JS_RunGC(rt);
+    CHECK(sstats.frees == 1);
+
+    v = eval_str(ctx, "globalThis.sabReplacement = new SharedArrayBuffer(32123);", "sab_rep.js",
+                 JS_EVAL_TYPE_GLOBAL);
+    CHECK(!JS_IsException(v));
+    JS_FreeValue(ctx, v);
+    CHECK(sstats.allocs == 2 && sstats.frees == 1);
+
+    memset(&hbuf, 0, sizeof(hbuf));
+    CHECK(QJS_DebugTakeHeapSnapshot(rt, ctx, &opts, m4_heap_chunk_cb, NULL, &hbuf) == 0);
+    {
+        JSValue parsed = JS_ParseJSON(ctx, hbuf.data, hbuf.len, "<sab_s3>");
+        CHECK(!JS_IsException(parsed));
+        g = JS_GetGlobalObject(ctx);
+        CHECK(JS_SetPropertyStr(ctx, g, "__sabS3", parsed) >= 0);
+        JS_FreeValue(ctx, g);
+        v = eval_str(
+            ctx,
+            "(function(){\n"
+            "  const s = globalThis.__sabS3, allIds = new Set(), repIds = [], oldSz = [];\n"
+            "  for (let i = 0; i < s.snapshot.node_count; i++) {\n"
+            "    const name = s.strings[s.nodes[i*7+1]], nid = s.nodes[i*7+2], sz = s.nodes[i*7+3];\n"
+            "    allIds.add(nid);\n"
+            "    if (name === 'ArrayBufferData' && sz === 23457) oldSz.push(nid);\n"
+            "    if (name === 'ArrayBufferData' && sz === 32123) repIds.push(nid);\n"
+            "  }\n"
+            "  globalThis.__sabS3 = null;\n"
+            "  if (allIds.has(globalThis.__sabId1) || oldSz.length !== 0) return -1;\n"
+            "  if (repIds.length !== 1 || repIds[0] === globalThis.__sabId1) return -2;\n"
+            "  return 1;\n"
+            "})()",
+            "sab_v3.js", JS_EVAL_TYPE_GLOBAL);
+        CHECK(!JS_IsException(v) && JS_ToInt32(ctx, &ok, v) == 0 && ok == 1);
+        JS_FreeValue(ctx, v);
+    }
+    free(hbuf.data);
+
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
+    CHECK(sstats.frees == sstats.allocs);
+}
+
+static void test_m4_profiler_and_heap_snapshot(void)
+{
+    /* A. Native-speed CPU sampling: FRAME_STATE(rt) NOT forced to 2 when debug_interp_enabled=0. */
+    {
+        JSRuntime *rt = JS_NewRuntime();
+        JSContext *ctx = JS_NewContext(rt);
+        QJSTurboInfo ti0, ti1, ti2;
+        QJSDebugCallbacks cbs;
+        M4SampleState st;
+        QJSDebugSignal *sig;
+        M4SamplerArg sarg;
+        JSValue v;
+
+        CHECK(QJS_GetTurboInfo(rt, &ti0) == 0);
+
+        memset(&cbs, 0, sizeof(cbs));
+        memset(&st, 0, sizeof(st));
+        cbs.struct_size = sizeof(cbs);
+        cbs.on_sample = m4_on_sample;
+        CHECK(QJS_DebugAttach(rt, ctx, &cbs, &st) == 0);
+        CHECK(QJS_DebugGetDebugInterpEnabled(rt) == 1);
+
+        /* Disable debug interpreter so native VM runs at full speed while sampling! */
+        QJS_DebugSetDebugInterpEnabled(rt, 0);
+        CHECK(QJS_DebugGetDebugInterpEnabled(rt) == 0);
+        CHECK(QJS_GetTurboInfo(rt, &ti1) == 0);
+        CHECK(ti1.native_vm_active == ti0.native_vm_active);
+
+        sig = QJS_DebugAcquireSignal(rt);
+        CHECK(sig != NULL);
+        memset(&sarg, 0, sizeof(sarg));
+        sarg.sig = sig;
+
+#if defined(_WIN32)
+        HANDLE th = CreateThread(NULL, 0, m4_sampler_thread_fn, &sarg, 0, NULL);
+        CHECK(th != NULL);
+#else
+        pthread_t th;
+        CHECK(pthread_create(&th, NULL, m4_sampler_thread_fn, &sarg) == 0);
+#endif
+        v = eval_str(ctx,
+                     "function innerWork(n) {\n"
+                     "  let s = 0;\n"
+                     "  for (let i = 0; i < n; i++) s = (s + ((i * 13) ^ (s >>> 2))) | 0;\n"
+                     "  return s;\n"
+                     "}\n"
+                     "function outerWork() {\n"
+                     "  const t0 = Date.now();\n"
+                     "  let acc = 0;\n"
+                     "  while (Date.now() - t0 < 120) { acc = (acc + innerWork(12000)) | 0; }\n"
+                     "  return acc;\n"
+                     "}\n"
+                     "outerWork();\n",
+                     "native_prof.js", JS_EVAL_TYPE_GLOBAL);
+        m4_sampler_request_stop(&sarg);
+#if defined(_WIN32)
+        WaitForSingleObject(th, INFINITE);
+        CloseHandle(th);
+#else
+        pthread_join(th, NULL);
+#endif
+        CHECK(!JS_IsException(v));
+        JS_FreeValue(ctx, v);
+        QJS_DebugReleaseSignal(sig);
+
+        CHECK(st.sample_count > 0);
+        CHECK(st.saw_inner > 0 || st.saw_outer > 0);
+        CHECK(st.saw_url > 0);
+        CHECK(st.max_depth >= 2);
+
+        /* P1-01: Two-branch loop line attribution under native VM (debug_interp=0).
+         * Samples MUST land strictly inside the executed branch, NEVER on line 1 (declaration)
+         * or the inactive branch! */
+        {
+            const char *branch_src = "function selectedBranch(left) {\n"              /* line 1 */
+                                     "  let idx = 0;\n"                               /* line 2 */
+                                     "  let val = 123;\n"                             /* line 3 */
+                                     "  if (left) {\n"                                /* line 4 */
+                                     "    while (idx < 600000) {\n"                   /* line 5 */
+                                     "      val = ((val + idx) ^ (val >>> 3)) | 0;\n" /* line 6 */
+                                     "      idx++;\n"                                 /* line 7 */
+                                     "    }\n"                                        /* line 8 */
+                                     "  } else {\n"                                   /* line 9 */
+                                     "    while (idx < 600000) {\n"                   /* line 10 */
+                                     "      val = ((val - idx) ^ (val >>> 5)) | 0;\n" /* line 11 */
+                                     "      idx++;\n"                                 /* line 12 */
+                                     "    }\n"                                        /* line 13 */
+                                     "  }\n"                                          /* line 14 */
+                                     "  return val;\n"                                /* line 15 */
+                                     "}\n"                                            /* line 16 */
+                                     "function driveBranch(left) {\n"
+                                     "  const end = Date.now() + 140;\n"
+                                     "  let acc = 0;\n"
+                                     "  while (Date.now() < end) acc ^= selectedBranch(left);\n"
+                                     "  return acc;\n"
+                                     "}\n";
+            int pass;
+            v = eval_str(ctx, branch_src, "branch_prof.js", JS_EVAL_TYPE_GLOBAL);
+            CHECK(!JS_IsException(v));
+            JS_FreeValue(ctx, v);
+
+            for (pass = 0; pass < 2; pass++) {
+                sig = QJS_DebugAcquireSignal(rt);
+                CHECK(sig != NULL);
+                memset(&st, 0, sizeof(st));
+                memset(&sarg, 0, sizeof(sarg));
+                sarg.sig = sig;
+#if defined(_WIN32)
+                HANDLE th2 = CreateThread(NULL, 0, m4_sampler_thread_fn, &sarg, 0, NULL);
+                CHECK(th2 != NULL);
+#else
+                pthread_t th2;
+                CHECK(pthread_create(&th2, NULL, m4_sampler_thread_fn, &sarg) == 0);
+#endif
+                v = eval_str(ctx, pass == 0 ? "driveBranch(false);" : "driveBranch(true);",
+                             "branch_call.js", JS_EVAL_TYPE_GLOBAL);
+                m4_sampler_request_stop(&sarg);
+#if defined(_WIN32)
+                WaitForSingleObject(th2, INFINITE);
+                CloseHandle(th2);
+#else
+                pthread_join(th2, NULL);
+#endif
+                CHECK(!JS_IsException(v));
+                JS_FreeValue(ctx, v);
+                QJS_DebugReleaseSignal(sig);
+
+                CHECK(st.saw_branch_decl == 0);
+                CHECK(st.saw_branch_other == 0);
+                if (pass == 0) {
+                    CHECK(st.saw_branch_right > 0 && st.saw_branch_left == 0);
+                } else {
+                    CHECK(st.saw_branch_left > 0 && st.saw_branch_right == 0);
+                }
+            }
+        }
+
+        /* Verify toggling debug_interp back to 1 deoptimizes, and 0 restores native_vm_active. */
+        QJS_DebugSetDebugInterpEnabled(rt, 1);
+        CHECK(QJS_GetTurboInfo(rt, &ti2) == 0 && ti2.native_vm_active == 0);
+        QJS_DebugSetDebugInterpEnabled(rt, 0);
+        CHECK(QJS_GetTurboInfo(rt, &ti2) == 0 && ti2.native_vm_active == ti0.native_vm_active);
+
+        /* Also verify JS_SetRuntimeTurboOptions(frame_backend=OFF) takes effect when debug_interp=0. */
+        {
+            QJSTurboOptions topts;
+            QJS_TurboOptionsInit(&topts);
+            topts.frame_backend = QJS_TURBO_OFF;
+            CHECK(JS_SetRuntimeTurboOptions(rt, &topts) == 0);
+            CHECK(QJS_GetTurboInfo(rt, &ti2) == 0 && ti2.native_vm_active == 0);
+        }
+
+        QJS_DebugDetach(rt);
+        JS_FreeContext(ctx);
+        JS_FreeRuntime(rt);
+    }
+
+    /* B. Heap snapshot, SAB lifetime & 16-bit class IDs under both Hybrid GC and standard GC. */
+    m4_run_heap_snapshot_suite(0);
+    m4_run_heap_snapshot_suite(1);
+    m4_run_sab_and_high_class_id_suite(0);
+    m4_run_sab_and_high_class_id_suite(1);
+}
+
+/* ============================================================================
  * Optional pause latency benchmark (--bench-latency)
  * ============================================================================ */
 
@@ -2682,6 +3513,39 @@ static void bench_pause_latency(void)
     JS_FreeRuntime(rt);
 }
 
+static void test_retained_script_context_lifetime(void)
+{
+    JSRuntime *rt = JS_NewRuntime();
+    JSContext *main_ctx = JS_NewContext(rt);
+    JSContext *other = JS_NewContext(rt);
+    QJSDebugScriptRegistry *first = QJS_DebugRetainScripts(rt);
+    QJSDebugScriptRegistry *second = QJS_DebugRetainScripts(rt);
+    QJSDebugScriptInfo info;
+    JSValue v;
+
+    CHECK(first && second && !QJS_DebugIsAttached(rt));
+    v = eval_str(main_ctx, "40 + 2", "keep.js", JS_EVAL_TYPE_GLOBAL);
+    CHECK(!JS_IsException(v));
+    JS_FreeValue(main_ctx, v);
+    v = eval_str(other, "3 + 4", "gone.js", JS_EVAL_TYPE_GLOBAL);
+    CHECK(!JS_IsException(v));
+    JS_FreeValue(other, v);
+    CHECK(QJS_DebugAttach(rt, main_ctx, NULL, NULL) == 0);
+    CHECK(QJS_DebugGetScriptCount(rt) == 2);
+    QJS_DebugDetach(rt);
+    QJS_DebugReleaseScripts(first);
+    JS_FreeContext(other);
+    JS_RunGC(rt);
+    CHECK(QJS_DebugAttach(rt, main_ctx, NULL, NULL) == 0);
+    CHECK(QJS_DebugGetScriptCount(rt) == 1);
+    CHECK(QJS_DebugGetScriptInfo(rt, QJS_DebugGetScriptIdAt(rt, 0), &info) == 0);
+    CHECK(info.ctx == main_ctx && strcmp(info.raw_filename, "keep.js") == 0);
+    QJS_DebugDetach(rt);
+    JS_FreeContext(main_ctx);
+    JS_FreeRuntime(rt);
+    QJS_DebugReleaseScripts(second);
+}
+
 int main(int argc, char **argv)
 {
     if (argc > 1 && strcmp(argv[1], "--bench-latency") == 0) {
@@ -2695,6 +3559,8 @@ int main(int argc, char **argv)
     test_debugger_statement();
     test_breakpoints_stepping_async_json();
     test_audit_m1_regressions();
+    test_m4_profiler_and_heap_snapshot();
+    test_retained_script_context_lifetime();
     printf("DEBUGGER_CORE_PASS\n");
     return 0;
 }

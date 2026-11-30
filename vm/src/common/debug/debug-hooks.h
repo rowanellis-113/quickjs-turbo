@@ -25,6 +25,9 @@ typedef struct QJSDebugHostHead {
     uint32_t active_debug_frames;
     uint8_t saved_frame_state;
     uint8_t debug_eval_force_this;
+    uint8_t debug_interp_enabled;
+    uint8_t has_heap_ids;
+    QJSDebugScriptRegistry *scripts;
 } QJSDebugHostHead;
 
 struct QJSDebugFrame {
@@ -47,6 +50,11 @@ static inline bool qjs_debug_session_active(JSRuntime *rt)
            ((const QJSDebugHostHead *)rt->debugger)->active_session != NULL;
 }
 
+static inline QJSDebugScriptRegistry *qjs_debug_script_registry(JSRuntime *rt)
+{
+    return rt && rt->debugger ? ((const QJSDebugHostHead *)rt->debugger)->scripts : NULL;
+}
+
 static inline bool qjs_debug_in_eval(JSRuntime *rt)
 {
     return rt != NULL && rt->debugger != NULL &&
@@ -58,7 +66,7 @@ static inline bool qjs_debug_use_debug_interp(JSRuntime *rt)
     if (likely(rt == NULL || rt->debugger == NULL))
         return false;
     const QJSDebugHostHead *h = (const QJSDebugHostHead *)rt->debugger;
-    return h->active_session != NULL || h->eval_top != NULL;
+    return (h->active_session != NULL && h->debug_interp_enabled != 0) || h->eval_top != NULL;
 }
 
 static inline bool qjs_debug_eval_force_this(JSRuntime *rt)
@@ -93,6 +101,42 @@ static bool qjs_debug_promise_reaction_enter(JSContext *ctx, JSValueConst resolv
 static void qjs_debug_promise_reaction_leave(JSContext *ctx, bool entered);
 static void qjs_debug_on_promise_free_slow(JSRuntime *rt, JSObject *prom_obj);
 static void qjs_debug_on_async_func_free_slow(JSRuntime *rt, JSStackFrame *sf);
+static void qjs_debug_on_heap_entity_free_slow(JSRuntime *rt, const void *ptr);
+static void qjs_debug_on_array_buffer_free_slow(JSRuntime *rt, const JSObject *p,
+                                                const JSArrayBuffer *abuf);
+static no_inline __exception int __js_poll_interrupts(JSContext *ctx);
+
+static inline void qjs_debug_on_heap_entity_free(JSRuntime *rt, const void *ptr)
+{
+    if (unlikely(rt != NULL && rt->debugger != NULL &&
+                 ((const QJSDebugHostHead *)rt->debugger)->has_heap_ids != 0))
+        qjs_debug_on_heap_entity_free_slow(rt, ptr);
+}
+
+static inline void qjs_debug_on_array_buffer_free(JSRuntime *rt, const JSObject *p,
+                                                  const JSArrayBuffer *abuf)
+{
+    if (unlikely(rt != NULL && rt->debugger != NULL &&
+                 ((const QJSDebugHostHead *)rt->debugger)->has_heap_ids != 0 && abuf != NULL &&
+                 abuf->data != NULL))
+        qjs_debug_on_array_buffer_free_slow(rt, p, abuf);
+}
+
+static inline __exception int qjs_debug_poll_interrupts_at(JSContext *ctx, JSStackFrame *sf,
+                                                           const uint8_t *op_pc_after)
+{
+    if (unlikely(--ctx->interrupt_counter <= 0)) {
+        uint8_t *saved_pc = sf->cur_pc;
+        int rc;
+        if (unlikely(qjs_debug_session_active(ctx->rt)))
+            sf->cur_pc = (uint8_t *)(uintptr_t)op_pc_after;
+        rc = __js_poll_interrupts(ctx);
+        if (sf->cur_pc == op_pc_after)
+            sf->cur_pc = saved_pc;
+        return rc;
+    }
+    return 0;
+}
 
 static inline void qjs_debug_on_promise_free(JSRuntime *rt, JSValueConst val)
 {

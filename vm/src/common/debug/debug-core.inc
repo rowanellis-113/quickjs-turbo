@@ -7,6 +7,7 @@
  */
 
 #include <ctype.h>
+#include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -183,6 +184,32 @@ typedef struct QJSDebugThrowEntry {
     uint8_t reported;
 } QJSDebugThrowEntry;
 
+struct QJSDebugScriptRegistry {
+    uint32_t refs;
+    uint32_t clients;
+    QJSDebugHost *host; /* Weak while retained by an inspector. */
+    uint32_t pending_script_id;
+    char *parsed_source_url;
+    char *parsed_source_map_url;
+    uint32_t *pending_dbg_pcs;
+    uint32_t pending_dbg_len;
+    uint32_t pending_dbg_cap;
+    QJSDebugScopeEvent *pending_scopes;
+    uint32_t pending_scope_len;
+    uint32_t pending_scope_cap;
+    int32_t dead_scope_first;
+    uint8_t has_dead_scope;
+
+    uint32_t next_script_id;
+    QJSDebugScript *scripts;
+    uint32_t script_len;
+    uint32_t script_cap;
+
+    QJSDebugBytecodeMeta *bc_metas;
+    uint32_t bc_meta_len;
+    uint32_t bc_meta_cap;
+};
+
 struct QJSDebugSession {
     uint64_t session_id;
     JSContext *primary_ctx;
@@ -220,27 +247,7 @@ struct QJSDebugSession {
     uint32_t throw_stack_len;
     uint32_t throw_stack_cap;
 
-    uint32_t pending_script_id;
-    char *parsed_source_url;
-    char *parsed_source_map_url;
-    uint32_t *pending_dbg_pcs;
-    uint32_t pending_dbg_len;
-    uint32_t pending_dbg_cap;
-    QJSDebugScopeEvent *pending_scopes;
-    uint32_t pending_scope_len;
-    uint32_t pending_scope_cap;
-    int32_t dead_scope_first;
-    uint8_t has_dead_scope;
-
-    uint32_t next_script_id;
-    QJSDebugScript *scripts;
-    uint32_t script_len;
-    uint32_t script_cap;
-
-    QJSDebugBytecodeMeta *bc_metas;
-    uint32_t bc_meta_len;
-    uint32_t bc_meta_cap;
-
+    QJSDebugScriptRegistry *registry;
     uint32_t next_bp_id;
     QJSDebugBreakpoint *bps;
     uint32_t bp_len;
@@ -250,6 +257,9 @@ struct QJSDebugSession {
     uint8_t has_paused_pc;
     char func_name_buf[256];
 };
+
+struct QJSDebugHeapIdEntry;
+struct QjsHsBuilder;
 
 struct QJSDebugHost {
     QJSDebugHostHead head; /* MUST stay first for debug-hooks.h inline casts */
@@ -266,7 +276,15 @@ struct QJSDebugHost {
     void *interrupt_opaque;
     qjs_dbg_atomic_u32 interrupt_pending;
     uint32_t in_interrupt_cb;
+    struct QJSDebugHeapIdEntry *heap_id_entries;
+    uint32_t heap_id_cap;
+    uint32_t heap_id_len;
+    uint32_t heap_id_tombstones;
+    uint64_t next_heap_obj_id;
+    struct QjsHsBuilder *active_heap_builder;
 };
+
+static void qjs_dbg_heap_ids_free(QJSDebugHost *host);
 
 /* --- Small C-heap utilities --- */
 
@@ -451,25 +469,25 @@ JS_EXTERN size_t QJS_DebugCanonicalizeUrl(const char *filename, char *out_buf, s
 
 static void qjs_debug_reset_parsed_directives(JSContext *ctx)
 {
-    QJSDebugSession *s;
-    if (!ctx || !qjs_debug_session_active(ctx->rt) || qjs_debug_in_eval(ctx->rt))
+    QJSDebugScriptRegistry *registry;
+    if (!ctx || !qjs_debug_script_registry(ctx->rt) || qjs_debug_in_eval(ctx->rt))
         return;
-    s = ctx->rt->debugger->head.active_session;
-    free(s->parsed_source_url);
-    s->parsed_source_url = NULL;
-    free(s->parsed_source_map_url);
-    s->parsed_source_map_url = NULL;
+    registry = qjs_debug_script_registry(ctx->rt);
+    free(registry->parsed_source_url);
+    registry->parsed_source_url = NULL;
+    free(registry->parsed_source_map_url);
+    registry->parsed_source_map_url = NULL;
 }
 
 static void qjs_debug_on_line_comment(JSContext *ctx, const char *text, size_t len)
 {
-    QJSDebugSession *s;
+    QJSDebugScriptRegistry *registry;
     size_t p = 0;
     size_t val_start, val_end;
     char **slot = NULL;
     char *copy;
 
-    if (!ctx || !text || len < 4 || !qjs_debug_session_active(ctx->rt) ||
+    if (!ctx || !text || len < 4 || !qjs_debug_script_registry(ctx->rt) ||
         qjs_debug_in_eval(ctx->rt))
         return;
     if (text[0] != '#' && text[0] != '@')
@@ -480,13 +498,13 @@ static void qjs_debug_on_line_comment(JSContext *ctx, const char *text, size_t l
     while (p < len && (text[p] == ' ' || text[p] == '\t'))
         p++;
 
-    s = ctx->rt->debugger->head.active_session;
+    registry = qjs_debug_script_registry(ctx->rt);
     if (p + 10 <= len && memcmp(text + p, "sourceURL=", 10) == 0) {
         val_start = p + 10;
-        slot = &s->parsed_source_url;
+        slot = &registry->parsed_source_url;
     } else if (p + 17 <= len && memcmp(text + p, "sourceMappingURL=", 17) == 0) {
         val_start = p + 17;
-        slot = &s->parsed_source_map_url;
+        slot = &registry->parsed_source_map_url;
     } else {
         return;
     }
@@ -651,6 +669,33 @@ static void qjs_dbg_free_bp_fields(QJSDebugBreakpoint *bp)
     memset(bp, 0, sizeof(*bp));
 }
 
+static QJSDebugScriptRegistry *qjs_dbg_acquire_registry(QJSDebugScriptRegistry *registry)
+{
+    if (!registry)
+        registry = (QJSDebugScriptRegistry *)calloc(1, sizeof(*registry));
+    if (registry)
+        registry->refs++;
+    return registry;
+}
+
+static void qjs_dbg_release_registry(QJSDebugScriptRegistry *registry)
+{
+    uint32_t i;
+    if (!registry || --registry->refs != 0)
+        return;
+    for (i = 0; i < registry->script_len; i++)
+        qjs_dbg_free_script_fields(&registry->scripts[i]);
+    free(registry->scripts);
+    for (i = 0; i < registry->bc_meta_len; i++)
+        qjs_dbg_free_bc_meta_fields(&registry->bc_metas[i]);
+    free(registry->bc_metas);
+    free(registry->parsed_source_url);
+    free(registry->parsed_source_map_url);
+    free(registry->pending_dbg_pcs);
+    free(registry->pending_scopes);
+    free(registry);
+}
+
 static void qjs_dbg_session_destroy(JSRuntime *rt, QJSDebugSession *s)
 {
     uint32_t i;
@@ -662,21 +707,12 @@ static void qjs_dbg_session_destroy(JSRuntime *rt, QJSDebugSession *s)
         QJS_DebugReleaseSignal(s->signal);
         s->signal = NULL;
     }
-    for (i = 0; i < s->script_len; i++)
-        qjs_dbg_free_script_fields(&s->scripts[i]);
-    free(s->scripts);
-    for (i = 0; i < s->bc_meta_len; i++)
-        qjs_dbg_free_bc_meta_fields(&s->bc_metas[i]);
-    free(s->bc_metas);
+    qjs_dbg_release_registry(s->registry);
     for (i = 0; i < s->bp_len; i++)
         qjs_dbg_free_bp_fields(&s->bps[i]);
     free(s->bps);
     free(s->reported_async_promises);
     free(s->throw_stack);
-    free(s->parsed_source_url);
-    free(s->parsed_source_map_url);
-    free(s->pending_dbg_pcs);
-    free(s->pending_scopes);
     free(s);
 }
 
@@ -700,11 +736,70 @@ static QJSDebugHost *qjs_dbg_get_or_create_host(JSRuntime *rt)
     return host;
 }
 
+JS_EXTERN QJSDebugScriptRegistry *QJS_DebugRetainScripts(JSRuntime *rt)
+{
+    QJSDebugHost *host;
+    QJSDebugScriptRegistry *registry;
+    if (!rt || rt->in_free)
+        return NULL;
+    host = qjs_dbg_get_or_create_host(rt);
+    if (!host)
+        return NULL;
+    registry = qjs_dbg_acquire_registry(host->head.scripts);
+    if (registry) {
+        registry->clients++;
+        registry->host = host;
+        host->head.scripts = registry;
+    }
+    return registry;
+}
+
+JS_EXTERN void QJS_DebugReleaseScripts(QJSDebugScriptRegistry *registry)
+{
+    if (!registry)
+        return;
+    if (--registry->clients == 0) {
+        if (registry->host && !registry->host->head.active_session)
+            registry->host->head.scripts = NULL;
+        registry->host = NULL;
+    }
+    qjs_dbg_release_registry(registry);
+}
+
 static void qjs_debug_set_saved_frame_state(JSRuntime *rt, unsigned char state)
 {
     if (!rt || !rt->debugger)
         return;
     rt->debugger->head.saved_frame_state = state;
+    if (!rt->debugger->head.debug_interp_enabled)
+        *QJS_TURBO_FRAME_STATE_PTR(rt) = state;
+}
+
+JS_EXTERN void QJS_DebugSetDebugInterpEnabled(JSRuntime *rt, int enabled)
+{
+    QJSDebugHost *host;
+    if (!qjs_debug_session_active(rt))
+        return;
+    host = rt->debugger;
+    if (enabled) {
+        if (!host->head.debug_interp_enabled) {
+            host->head.saved_frame_state = *QJS_TURBO_FRAME_STATE_PTR(rt);
+            *QJS_TURBO_FRAME_STATE_PTR(rt) = 2;
+            host->head.debug_interp_enabled = 1;
+        }
+    } else {
+        if (host->head.debug_interp_enabled) {
+            host->head.debug_interp_enabled = 0;
+            *QJS_TURBO_FRAME_STATE_PTR(rt) = host->head.saved_frame_state;
+        }
+    }
+}
+
+JS_EXTERN int QJS_DebugGetDebugInterpEnabled(JSRuntime *rt)
+{
+    if (!qjs_debug_session_active(rt))
+        return 0;
+    return rt->debugger->head.debug_interp_enabled ? 1 : 0;
 }
 
 JS_EXTERN int QJS_DebugAttach(JSRuntime *rt, JSContext *primary_ctx, const QJSDebugCallbacks *cbs,
@@ -733,6 +828,13 @@ JS_EXTERN int QJS_DebugAttach(JSRuntime *rt, JSContext *primary_ctx, const QJSDe
         free(s);
         return -1;
     }
+    s->registry = qjs_dbg_acquire_registry(host->head.scripts);
+    if (!s->registry) {
+        QJS_DebugReleaseSignal(sig);
+        free(s);
+        return -1;
+    }
+    host->head.scripts = s->registry;
     s->signal = sig;
     s->primary_ctx = primary_ctx;
     s->eval_ref_count = 1;
@@ -743,6 +845,7 @@ JS_EXTERN int QJS_DebugAttach(JSRuntime *rt, JSContext *primary_ctx, const QJSDe
     s->opaque = opaque;
 
     host->head.saved_frame_state = *QJS_TURBO_FRAME_STATE_PTR(rt);
+    host->head.debug_interp_enabled = 1;
     *QJS_TURBO_FRAME_STATE_PTR(rt) = 2;
     host->head.active_session = s;
     return 0;
@@ -779,7 +882,25 @@ JS_EXTERN void QJS_DebugDetach(JSRuntime *rt)
     }
     s->detached = 1;
     host->head.active_session = NULL;
-    *QJS_TURBO_FRAME_STATE_PTR(rt) = host->head.saved_frame_state;
+    if (!s->registry->clients) {
+        host->head.scripts = NULL;
+    } else if (s->bp_len) {
+        /* Only debugger statements belong to the bytecode across client connections. */
+        QJSDebugScriptRegistry *registry = s->registry;
+        for (uint32_t i = 0; i < registry->bc_meta_len; i++) {
+            QJSDebugBytecodeMeta *m = &registry->bc_metas[i];
+            uint32_t dst = 0;
+            for (uint32_t j = 0; j < m->pc_bp_len; j++) {
+                if (m->pc_bps[j].bp_id == 0)
+                    m->pc_bps[dst++] = m->pc_bps[j];
+            }
+            m->pc_bp_len = dst;
+        }
+    }
+    if (host->head.debug_interp_enabled) {
+        host->head.debug_interp_enabled = 0;
+        *QJS_TURBO_FRAME_STATE_PTR(rt) = host->head.saved_frame_state;
+    }
 
     /* 3. Drop host's reference; if an in-flight Watch holds a ref, destruction
      *    completes cleanly in QJS_DebugEvalInFrame's unified exit block. */
@@ -870,11 +991,34 @@ static void qjs_debug_on_context_created(JSContext *ctx)
         s->ctx_created_cb(ctx, s->ctx_created_opaque);
 }
 
+static void qjs_dbg_remove_context_scripts(QJSDebugScriptRegistry *registry, JSContext *ctx)
+{
+    uint32_t i, dst;
+    /* Remove scripts owned by this dying context; keep other contexts intact. */
+    dst = 0;
+    for (i = 0; i < registry->script_len; i++) {
+        if (registry->scripts[i].ctx == ctx) {
+            uint32_t dead_id = registry->scripts[i].script_id;
+            uint32_t j;
+            for (j = 0; j < registry->bc_meta_len; j++) {
+                if (registry->bc_metas[j].script_id == dead_id)
+                    registry->bc_metas[j].script_id = 0;
+            }
+            qjs_dbg_free_script_fields(&registry->scripts[i]);
+        } else {
+            if (dst != i)
+                registry->scripts[dst] = registry->scripts[i];
+            dst++;
+        }
+    }
+    registry->script_len = dst;
+}
+
 static void qjs_debug_on_context_final_free(JSContext *ctx)
 {
     JSRuntime *rt;
     QJSDebugSession *s;
-    uint32_t i, dst;
+    QJSDebugScriptRegistry *registry;
 
     if (!ctx)
         return;
@@ -888,6 +1032,9 @@ static void qjs_debug_on_context_final_free(JSContext *ctx)
         host->cleanup_opaque = NULL;
         cb(rt, opaque);
     }
+    registry = qjs_debug_script_registry(rt);
+    if (registry)
+        qjs_dbg_remove_context_scripts(registry, ctx);
     if (!qjs_debug_session_active(rt))
         return;
     s = rt->debugger->head.active_session;
@@ -895,25 +1042,6 @@ static void qjs_debug_on_context_final_free(JSContext *ctx)
 
     if (s->has_step_return_val && s->step_return_ctx == ctx)
         qjs_dbg_clear_step_return(rt, s);
-
-    /* Remove scripts owned by this dying context; keep other contexts intact. */
-    dst = 0;
-    for (i = 0; i < s->script_len; i++) {
-        if (s->scripts[i].ctx == ctx) {
-            uint32_t dead_id = s->scripts[i].script_id;
-            uint32_t j;
-            for (j = 0; j < s->bc_meta_len; j++) {
-                if (s->bc_metas[j].script_id == dead_id)
-                    s->bc_metas[j].script_id = 0;
-            }
-            qjs_dbg_free_script_fields(&s->scripts[i]);
-        } else {
-            if (dst != i)
-                s->scripts[dst] = s->scripts[i];
-            dst++;
-        }
-    }
-    s->script_len = dst;
 
     if (s->cbs.on_context_destroyed)
         s->cbs.on_context_destroyed(ctx, s->opaque);
@@ -962,6 +1090,9 @@ static void qjs_debug_on_runtime_free(JSRuntime *rt)
         rt->promise_hook_opaque = host->saved_host_promise_hook_opaque;
         host->promise_hook_chained = 0;
     }
+    if (host->head.scripts)
+        host->head.scripts->host = NULL;
+    qjs_dbg_heap_ids_free(host);
     free(host);
     rt->debugger = NULL;
 }
@@ -973,9 +1104,9 @@ static QJSDebugBytecodeMeta *qjs_dbg_find_bc_meta(QJSDebugSession *s, JSFunction
     uint32_t i;
     if (!s || !b)
         return NULL;
-    for (i = 0; i < s->bc_meta_len; i++) {
-        if (s->bc_metas[i].b == b)
-            return &s->bc_metas[i];
+    for (i = 0; i < s->registry->bc_meta_len; i++) {
+        if (s->registry->bc_metas[i].b == b)
+            return &s->registry->bc_metas[i];
     }
     return NULL;
 }
@@ -987,15 +1118,16 @@ static QJSDebugBytecodeMeta *qjs_dbg_ensure_bc_meta(QJSDebugSession *s, JSFuncti
     QJSDebugBytecodeMeta *m = qjs_dbg_find_bc_meta(s, b);
     if (m || !s || !b)
         return m;
-    if (s->bc_meta_len == s->bc_meta_cap) {
-        uint32_t ncap = s->bc_meta_cap ? s->bc_meta_cap * 2 : 32;
-        QJSDebugBytecodeMeta *nm = (QJSDebugBytecodeMeta *)realloc(s->bc_metas, ncap * sizeof(*nm));
+    if (s->registry->bc_meta_len == s->registry->bc_meta_cap) {
+        uint32_t ncap = s->registry->bc_meta_cap ? s->registry->bc_meta_cap * 2 : 32;
+        QJSDebugBytecodeMeta *nm =
+            (QJSDebugBytecodeMeta *)realloc(s->registry->bc_metas, ncap * sizeof(*nm));
         if (!nm)
             return NULL;
-        s->bc_metas = nm;
-        s->bc_meta_cap = ncap;
+        s->registry->bc_metas = nm;
+        s->registry->bc_meta_cap = ncap;
     }
-    m = &s->bc_metas[s->bc_meta_len++];
+    m = &s->registry->bc_metas[s->registry->bc_meta_len++];
     memset(m, 0, sizeof(*m));
     m->b = b;
     (void)qjs_dbg_scan_finally_sites(b, m);
@@ -1007,9 +1139,9 @@ static QJSDebugScript *qjs_dbg_find_script(QJSDebugSession *s, uint32_t script_i
     uint32_t i;
     if (!s || script_id == 0)
         return NULL;
-    for (i = 0; i < s->script_len; i++) {
-        if (s->scripts[i].script_id == script_id)
-            return &s->scripts[i];
+    for (i = 0; i < s->registry->script_len; i++) {
+        if (s->registry->scripts[i].script_id == script_id)
+            return &s->registry->scripts[i];
     }
     return NULL;
 }
@@ -1232,8 +1364,8 @@ static bool qjs_dbg_resolve_bp_in_script(QJSDebugSession *s, uint32_t script_id,
     int best_col = 0;
     bool found = false;
 
-    for (i = 0; i < s->bc_meta_len; i++) {
-        QJSDebugBytecodeMeta *m = &s->bc_metas[i];
+    for (i = 0; i < s->registry->bc_meta_len; i++) {
+        QJSDebugBytecodeMeta *m = &s->registry->bc_metas[i];
         JSFunctionBytecode *b = m->b;
         uint32_t pos = 0;
         if (m->script_id != script_id || !b || !b->byte_code_buf || b->byte_code_len <= 0)
@@ -1341,11 +1473,12 @@ JS_EXTERN int QJS_DebugSetBreakpoint(JSRuntime *rt, const QJSDebugBreakpointSpec
     }
     s->bp_len++;
 
-    for (i = 0; i < s->script_len; i++) {
+    for (i = 0; i < s->registry->script_len; i++) {
         QJSDebugLocation loc;
         bool bound = false;
-        JSContext *match_ctx = s->scripts[i].ctx ? s->scripts[i].ctx : s->primary_ctx;
-        qjs_dbg_bind_bp_to_script(match_ctx, s, bp, &s->scripts[i], &loc, &bound);
+        JSContext *match_ctx =
+            s->registry->scripts[i].ctx ? s->registry->scripts[i].ctx : s->primary_ctx;
+        qjs_dbg_bind_bp_to_script(match_ctx, s, bp, &s->registry->scripts[i], &loc, &bound);
         if (bound) {
             if (out_locs && bound_count < max_locs)
                 out_locs[bound_count] = loc;
@@ -1383,8 +1516,8 @@ JS_EXTERN int QJS_DebugRemoveBreakpoint(JSRuntime *rt, uint32_t bp_id)
     }
     if (!found)
         return -1;
-    for (i = 0; i < s->bc_meta_len; i++) {
-        QJSDebugBytecodeMeta *m = &s->bc_metas[i];
+    for (i = 0; i < s->registry->bc_meta_len; i++) {
+        QJSDebugBytecodeMeta *m = &s->registry->bc_metas[i];
         uint32_t dst = 0;
         for (j = 0; j < m->pc_bp_len; j++) {
             if (m->pc_bps[j].bp_id != bp_id) {
@@ -1411,8 +1544,8 @@ JS_EXTERN int QJS_DebugGetPossibleBreakpoints(JSRuntime *rt, uint32_t script_id,
     if (!qjs_debug_session_active(rt) || script_id == 0)
         return -1;
     s = rt->debugger->head.active_session;
-    for (i = 0; i < s->bc_meta_len; i++) {
-        QJSDebugBytecodeMeta *m = &s->bc_metas[i];
+    for (i = 0; i < s->registry->bc_meta_len; i++) {
+        QJSDebugBytecodeMeta *m = &s->registry->bc_metas[i];
         JSFunctionBytecode *b = m->b;
         uint32_t pos = 0;
         int prev_line = -1, prev_col = -1;
@@ -1455,94 +1588,95 @@ JS_EXTERN int QJS_DebugGetPossibleBreakpoints(JSRuntime *rt, uint32_t script_id,
 
 static void qjs_debug_clear_pending_compile(JSContext *ctx)
 {
-    QJSDebugSession *s;
-    if (!ctx || !qjs_debug_session_active(ctx->rt))
+    QJSDebugScriptRegistry *registry;
+    if (!ctx || !qjs_debug_script_registry(ctx->rt))
         return;
-    s = ctx->rt->debugger->head.active_session;
-    s->pending_dbg_len = 0;
-    s->pending_scope_len = 0;
-    s->has_dead_scope = 0;
+    registry = qjs_debug_script_registry(ctx->rt);
+    registry->pending_dbg_len = 0;
+    registry->pending_scope_len = 0;
+    registry->has_dead_scope = 0;
 }
 
 static void qjs_debug_record_pending_debugger_pc(JSContext *ctx, int pc)
 {
-    QJSDebugSession *s;
-    if (!ctx || !qjs_debug_session_active(ctx->rt) || qjs_debug_in_eval(ctx->rt) || pc < 0)
+    QJSDebugScriptRegistry *registry;
+    if (!ctx || !qjs_debug_script_registry(ctx->rt) || qjs_debug_in_eval(ctx->rt) || pc < 0)
         return;
-    s = ctx->rt->debugger->head.active_session;
-    if (s->pending_dbg_len == s->pending_dbg_cap) {
-        uint32_t ncap = s->pending_dbg_cap ? s->pending_dbg_cap * 2 : 8;
-        uint32_t *np = (uint32_t *)realloc(s->pending_dbg_pcs, ncap * sizeof(*np));
+    registry = qjs_debug_script_registry(ctx->rt);
+    if (registry->pending_dbg_len == registry->pending_dbg_cap) {
+        uint32_t ncap = registry->pending_dbg_cap ? registry->pending_dbg_cap * 2 : 8;
+        uint32_t *np = (uint32_t *)realloc(registry->pending_dbg_pcs, ncap * sizeof(*np));
         if (!np)
             return;
-        s->pending_dbg_pcs = np;
-        s->pending_dbg_cap = ncap;
+        registry->pending_dbg_pcs = np;
+        registry->pending_dbg_cap = ncap;
     }
-    s->pending_dbg_pcs[s->pending_dbg_len++] = (uint32_t)pc;
+    registry->pending_dbg_pcs[registry->pending_dbg_len++] = (uint32_t)pc;
 }
 
 static void qjs_debug_record_pending_scope_event(JSContext *ctx, int pc, int scope_first)
 {
-    QJSDebugSession *s;
-    if (!ctx || !qjs_debug_session_active(ctx->rt) || qjs_debug_in_eval(ctx->rt) || pc < 0)
+    QJSDebugScriptRegistry *registry;
+    if (!ctx || !qjs_debug_script_registry(ctx->rt) || qjs_debug_in_eval(ctx->rt) || pc < 0)
         return;
-    s = ctx->rt->debugger->head.active_session;
-    if (s->pending_scope_len > 0 &&
-        s->pending_scopes[s->pending_scope_len - 1].pc == (uint32_t)pc) {
-        s->pending_scopes[s->pending_scope_len - 1].scope_first = (int32_t)scope_first;
+    registry = qjs_debug_script_registry(ctx->rt);
+    if (registry->pending_scope_len > 0 &&
+        registry->pending_scopes[registry->pending_scope_len - 1].pc == (uint32_t)pc) {
+        registry->pending_scopes[registry->pending_scope_len - 1].scope_first =
+            (int32_t)scope_first;
         return;
     }
-    if (s->pending_scope_len == s->pending_scope_cap) {
-        uint32_t ncap = s->pending_scope_cap ? s->pending_scope_cap * 2 : 8;
+    if (registry->pending_scope_len == registry->pending_scope_cap) {
+        uint32_t ncap = registry->pending_scope_cap ? registry->pending_scope_cap * 2 : 8;
         QJSDebugScopeEvent *ne =
-            (QJSDebugScopeEvent *)realloc(s->pending_scopes, ncap * sizeof(*ne));
+            (QJSDebugScopeEvent *)realloc(registry->pending_scopes, ncap * sizeof(*ne));
         if (!ne)
             return;
-        s->pending_scopes = ne;
-        s->pending_scope_cap = ncap;
+        registry->pending_scopes = ne;
+        registry->pending_scope_cap = ncap;
     }
-    s->pending_scopes[s->pending_scope_len].pc = (uint32_t)pc;
-    s->pending_scopes[s->pending_scope_len].scope_first = (int32_t)scope_first;
-    s->pending_scope_len++;
+    registry->pending_scopes[registry->pending_scope_len].pc = (uint32_t)pc;
+    registry->pending_scopes[registry->pending_scope_len].scope_first = (int32_t)scope_first;
+    registry->pending_scope_len++;
 }
 
 static void qjs_debug_adjust_pending_pcs(JSContext *ctx, int pos, int delta)
 {
-    QJSDebugSession *s;
+    QJSDebugScriptRegistry *registry;
     uint32_t i;
-    if (!ctx || !qjs_debug_session_active(ctx->rt))
+    if (!ctx || !qjs_debug_script_registry(ctx->rt))
         return;
-    s = ctx->rt->debugger->head.active_session;
-    for (i = 0; i < s->pending_dbg_len; i++) {
-        if ((int)s->pending_dbg_pcs[i] > pos)
-            s->pending_dbg_pcs[i] -= (uint32_t)delta;
+    registry = qjs_debug_script_registry(ctx->rt);
+    for (i = 0; i < registry->pending_dbg_len; i++) {
+        if ((int)registry->pending_dbg_pcs[i] > pos)
+            registry->pending_dbg_pcs[i] -= (uint32_t)delta;
     }
-    for (i = 0; i < s->pending_scope_len; i++) {
-        if ((int)s->pending_scopes[i].pc > pos)
-            s->pending_scopes[i].pc -= (uint32_t)delta;
+    for (i = 0; i < registry->pending_scope_len; i++) {
+        if ((int)registry->pending_scopes[i].pc > pos)
+            registry->pending_scopes[i].pc -= (uint32_t)delta;
     }
 }
 
 static void qjs_dbg_on_dead_scope_change(JSContext *ctx, int scope_first)
 {
-    QJSDebugSession *s;
-    if (!ctx || !qjs_debug_session_active(ctx->rt) || qjs_debug_in_eval(ctx->rt))
+    QJSDebugScriptRegistry *registry;
+    if (!ctx || !qjs_debug_script_registry(ctx->rt) || qjs_debug_in_eval(ctx->rt))
         return;
-    s = ctx->rt->debugger->head.active_session;
-    s->dead_scope_first = (int32_t)scope_first;
-    s->has_dead_scope = 1;
+    registry = qjs_debug_script_registry(ctx->rt);
+    registry->dead_scope_first = (int32_t)scope_first;
+    registry->has_dead_scope = 1;
 }
 
 static bool qjs_dbg_consume_dead_scope(JSContext *ctx, int *out_scope_first)
 {
-    QJSDebugSession *s;
-    if (!ctx || !qjs_debug_session_active(ctx->rt) || qjs_debug_in_eval(ctx->rt))
+    QJSDebugScriptRegistry *registry;
+    if (!ctx || !qjs_debug_script_registry(ctx->rt) || qjs_debug_in_eval(ctx->rt))
         return false;
-    s = ctx->rt->debugger->head.active_session;
-    if (!s->has_dead_scope)
+    registry = qjs_debug_script_registry(ctx->rt);
+    if (!registry->has_dead_scope)
         return false;
-    s->has_dead_scope = 0;
-    *out_scope_first = (int)s->dead_scope_first;
+    registry->has_dead_scope = 0;
+    *out_scope_first = (int)registry->dead_scope_first;
     return true;
 }
 
@@ -1550,29 +1684,29 @@ static uint32_t qjs_debug_begin_script_compile(JSContext *ctx, const char *input
                                                const char *filename, int line, int flags,
                                                uint32_t *saved_pending_id)
 {
-    QJSDebugSession *s;
+    QJSDebugScriptRegistry *registry;
     QJSDebugScript *sc;
     char *source_url;
     char *source_map_url;
     char url_buf[4096];
 
     *saved_pending_id = 0;
-    if (!ctx || !qjs_debug_session_active(ctx->rt) || qjs_debug_in_eval(ctx->rt))
+    if (!ctx || !qjs_debug_script_registry(ctx->rt) || qjs_debug_in_eval(ctx->rt))
         return 0;
-    s = ctx->rt->debugger->head.active_session;
-    *saved_pending_id = s->pending_script_id;
+    registry = qjs_debug_script_registry(ctx->rt);
+    *saved_pending_id = registry->pending_script_id;
 
-    if (s->script_len == s->script_cap) {
-        uint32_t ncap = s->script_cap ? s->script_cap * 2 : 16;
-        QJSDebugScript *ns = (QJSDebugScript *)realloc(s->scripts, ncap * sizeof(*ns));
+    if (registry->script_len == registry->script_cap) {
+        uint32_t ncap = registry->script_cap ? registry->script_cap * 2 : 16;
+        QJSDebugScript *ns = (QJSDebugScript *)realloc(registry->scripts, ncap * sizeof(*ns));
         if (!ns)
             return 0;
-        s->scripts = ns;
-        s->script_cap = ncap;
+        registry->scripts = ns;
+        registry->script_cap = ncap;
     }
-    sc = &s->scripts[s->script_len];
+    sc = &registry->scripts[registry->script_len];
     memset(sc, 0, sizeof(*sc));
-    sc->script_id = ++s->next_script_id;
+    sc->script_id = ++registry->next_script_id;
     sc->ctx = ctx;
     sc->raw_filename = qjs_dbg_strdup(filename ? filename : "");
     sc->source = qjs_dbg_strdup_len(input ? input : "", input_len);
@@ -1582,10 +1716,10 @@ static uint32_t qjs_debug_begin_script_compile(JSContext *ctx, const char *input
     sc->is_module = ((flags & JS_EVAL_TYPE_MASK) == JS_EVAL_TYPE_MODULE) ? 1 : 0;
 
     /* Consume parser-recognized //# sourceURL & //# sourceMappingURL directives. */
-    source_url = s->parsed_source_url;
-    s->parsed_source_url = NULL;
-    source_map_url = s->parsed_source_map_url;
-    s->parsed_source_map_url = NULL;
+    source_url = registry->parsed_source_url;
+    registry->parsed_source_url = NULL;
+    source_map_url = registry->parsed_source_map_url;
+    registry->parsed_source_map_url = NULL;
 
     if (source_url) {
         sc->url = source_url;
@@ -1610,8 +1744,8 @@ static uint32_t qjs_debug_begin_script_compile(JSContext *ctx, const char *input
         qjs_dbg_free_script_fields(sc);
         return 0;
     }
-    s->script_len++;
-    s->pending_script_id = sc->script_id;
+    registry->script_len++;
+    registry->pending_script_id = sc->script_id;
     return sc->script_id;
 }
 
@@ -1637,29 +1771,32 @@ static void qjs_debug_end_script_compile(JSContext *ctx, uint32_t script_id,
                                          uint32_t saved_pending_id, bool success)
 {
     QJSDebugSession *s;
+    QJSDebugScriptRegistry *registry;
     QJSDebugScript *sc;
     uint32_t i;
 
-    if (!ctx || script_id == 0 || !qjs_debug_session_active(ctx->rt))
+    if (!ctx || script_id == 0 || !(registry = qjs_debug_script_registry(ctx->rt)))
         return;
     s = ctx->rt->debugger->head.active_session;
-    s->pending_script_id = saved_pending_id;
+    registry->pending_script_id = saved_pending_id;
 
     if (!success) {
         /* Roll back script entry on compile error. */
-        for (i = s->script_len; i > 0; i--) {
-            if (s->scripts[i - 1].script_id == script_id) {
-                qjs_dbg_free_script_fields(&s->scripts[i - 1]);
-                if (i < s->script_len)
-                    memmove(&s->scripts[i - 1], &s->scripts[i],
-                            (s->script_len - i) * sizeof(s->scripts[0]));
-                s->script_len--;
+        for (i = registry->script_len; i > 0; i--) {
+            if (registry->scripts[i - 1].script_id == script_id) {
+                qjs_dbg_free_script_fields(&registry->scripts[i - 1]);
+                if (i < registry->script_len)
+                    memmove(&registry->scripts[i - 1], &registry->scripts[i],
+                            (registry->script_len - i) * sizeof(registry->scripts[0]));
+                registry->script_len--;
                 break;
             }
         }
         return;
     }
 
+    if (!s)
+        return;
     sc = qjs_dbg_find_script(s, script_id);
     if (!sc)
         return;
@@ -1680,41 +1817,42 @@ static void qjs_debug_end_script_compile(JSContext *ctx, uint32_t script_id,
 
 static void qjs_debug_register_bytecode(JSContext *ctx, JSFunctionBytecode *b)
 {
-    QJSDebugSession *s;
+    QJSDebugScriptRegistry *registry;
     QJSDebugBytecodeMeta *m;
     uint32_t i;
 
-    if (!ctx || !b || !qjs_debug_session_active(ctx->rt) || qjs_debug_in_eval(ctx->rt)) {
+    if (!ctx || !b || !qjs_debug_script_registry(ctx->rt) || qjs_debug_in_eval(ctx->rt)) {
         qjs_debug_clear_pending_compile(ctx);
         return;
     }
-    s = ctx->rt->debugger->head.active_session;
-    if (s->bc_meta_len == s->bc_meta_cap) {
-        uint32_t ncap = s->bc_meta_cap ? s->bc_meta_cap * 2 : 32;
-        QJSDebugBytecodeMeta *nm = (QJSDebugBytecodeMeta *)realloc(s->bc_metas, ncap * sizeof(*nm));
+    registry = qjs_debug_script_registry(ctx->rt);
+    if (registry->bc_meta_len == registry->bc_meta_cap) {
+        uint32_t ncap = registry->bc_meta_cap ? registry->bc_meta_cap * 2 : 32;
+        QJSDebugBytecodeMeta *nm =
+            (QJSDebugBytecodeMeta *)realloc(registry->bc_metas, ncap * sizeof(*nm));
         if (!nm) {
             qjs_debug_clear_pending_compile(ctx);
             return;
         }
-        s->bc_metas = nm;
-        s->bc_meta_cap = ncap;
+        registry->bc_metas = nm;
+        registry->bc_meta_cap = ncap;
     }
-    m = &s->bc_metas[s->bc_meta_len++];
+    m = &registry->bc_metas[registry->bc_meta_len++];
     memset(m, 0, sizeof(*m));
     m->b = b;
-    m->script_id = s->pending_script_id;
+    m->script_id = registry->pending_script_id;
 
-    for (i = 0; i < s->pending_dbg_len; i++) {
-        (void)qjs_dbg_add_pc_bp(m, s->pending_dbg_pcs[i], 0u);
+    for (i = 0; i < registry->pending_dbg_len; i++) {
+        (void)qjs_dbg_add_pc_bp(m, registry->pending_dbg_pcs[i], 0u);
     }
-    if (s->pending_scope_len > 0) {
+    if (registry->pending_scope_len > 0) {
         m->scope_events =
-            (QJSDebugScopeEvent *)malloc(s->pending_scope_len * sizeof(QJSDebugScopeEvent));
+            (QJSDebugScopeEvent *)malloc(registry->pending_scope_len * sizeof(QJSDebugScopeEvent));
         if (m->scope_events) {
-            memcpy(m->scope_events, s->pending_scopes,
-                   s->pending_scope_len * sizeof(QJSDebugScopeEvent));
-            m->scope_event_len = s->pending_scope_len;
-            m->scope_event_cap = s->pending_scope_len;
+            memcpy(m->scope_events, registry->pending_scopes,
+                   registry->pending_scope_len * sizeof(QJSDebugScopeEvent));
+            m->scope_event_len = registry->pending_scope_len;
+            m->scope_event_cap = registry->pending_scope_len;
         }
     }
     (void)qjs_dbg_scan_finally_sites(b, m);
@@ -1723,17 +1861,17 @@ static void qjs_debug_register_bytecode(JSContext *ctx, JSFunctionBytecode *b)
 
 static void qjs_debug_unregister_bytecode(JSRuntime *rt, JSFunctionBytecode *b)
 {
-    QJSDebugSession *s;
+    QJSDebugScriptRegistry *registry;
     uint32_t i;
-    if (!rt || !b || !qjs_debug_session_active(rt))
+    if (!rt || !b || !qjs_debug_script_registry(rt))
         return;
-    s = rt->debugger->head.active_session;
-    for (i = 0; i < s->bc_meta_len; i++) {
-        if (s->bc_metas[i].b == b) {
-            qjs_dbg_free_bc_meta_fields(&s->bc_metas[i]);
-            if (i + 1 < s->bc_meta_len)
-                s->bc_metas[i] = s->bc_metas[s->bc_meta_len - 1];
-            s->bc_meta_len--;
+    registry = qjs_debug_script_registry(rt);
+    for (i = 0; i < registry->bc_meta_len; i++) {
+        if (registry->bc_metas[i].b == b) {
+            qjs_dbg_free_bc_meta_fields(&registry->bc_metas[i]);
+            if (i + 1 < registry->bc_meta_len)
+                registry->bc_metas[i] = registry->bc_metas[registry->bc_meta_len - 1];
+            registry->bc_meta_len--;
             return;
         }
     }
@@ -1743,7 +1881,7 @@ JS_EXTERN uint32_t QJS_DebugGetScriptCount(JSRuntime *rt)
 {
     if (!qjs_debug_session_active(rt))
         return 0;
-    return rt->debugger->head.active_session->script_len;
+    return rt->debugger->head.active_session->registry->script_len;
 }
 
 JS_EXTERN uint32_t QJS_DebugGetScriptIdAt(JSRuntime *rt, uint32_t index)
@@ -1752,9 +1890,9 @@ JS_EXTERN uint32_t QJS_DebugGetScriptIdAt(JSRuntime *rt, uint32_t index)
     if (!qjs_debug_session_active(rt))
         return 0;
     s = rt->debugger->head.active_session;
-    if (index >= s->script_len)
+    if (index >= s->registry->script_len)
         return 0;
-    return s->scripts[index].script_id;
+    return s->registry->scripts[index].script_id;
 }
 
 JS_EXTERN int QJS_DebugGetScriptInfo(JSRuntime *rt, uint32_t script_id,
@@ -2022,7 +2160,7 @@ static int qjs_debug_before_op(JSContext *ctx, QJSDebugFrame *f, const uint8_t *
     }
     if (reason != QJS_DEBUG_PAUSE_DEBUGGER_STMT && m && m->pc_bp_len > 0) {
         /* Snapshot candidate bp_ids at pc_off before running any JS condition so mutations to
-         * s->bc_metas / m->pc_bps or detach/reconnect inside conditions cannot invalidate m. */
+         * s->registry->bc_metas / m->pc_bps or detach/reconnect inside conditions cannot invalidate m. */
         uint32_t stack_ids[8];
         uint32_t *cand_ids = stack_ids;
         uint32_t cand_len = 0, cand_cap = 8;
@@ -2193,7 +2331,7 @@ static int qjs_debug_on_interrupt(JSContext *ctx)
     if (!s)
         return 0;
 
-    if (unlikely(qjs_dbg_load_relaxed(&s->signal->sample_requested) != 0u)) {
+    if (!s->in_pause && unlikely(qjs_dbg_load_relaxed(&s->signal->sample_requested) != 0u)) {
         if (qjs_dbg_exchange_acq_rel(&s->signal->sample_requested, 0u) != 0u && s->cbs.on_sample) {
             uint64_t expected_id = s->session_id;
             bool still_same;
@@ -2675,7 +2813,8 @@ static uint32_t qjs_dbg_frame_pc_offset(QJSDebugSession *s, uint32_t frame_idx, 
 {
     if (frame_idx == 0 && s && s->has_paused_pc)
         return s->paused_pc_offset;
-    if (sf->cur_pc && sf->cur_pc > b->byte_code_buf)
+    if (sf->cur_pc && b->byte_code_buf && b->byte_code_len > 0 && sf->cur_pc > b->byte_code_buf &&
+        sf->cur_pc <= b->byte_code_buf + b->byte_code_len)
         return (uint32_t)(sf->cur_pc - b->byte_code_buf - 1);
     return 0;
 }
@@ -3967,3 +4106,5 @@ JS_EXTERN int QJS_DebugEvalFunctionIsolated(JSContext *ctx, JSValueConst func_ob
     }
     return 0;
 }
+
+#include "src/common/debug/debug-heap.inc"

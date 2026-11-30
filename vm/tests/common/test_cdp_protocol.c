@@ -25,6 +25,7 @@
 #include <string.h>
 
 #include "quickjs-turbo-debug.h"
+#include "quickjs-turbo.h"
 #include "quickjs.h"
 
 #if defined(_WIN32)
@@ -2729,10 +2730,353 @@ static void test_audit_m2_server_regressions(void)
         JS_FreeRuntime(rt);
     }
 
+    /* --- 7f. M4 Live WebSocket Server Active CPU Sampling (native speed, TSan-verified) --- */
+    {
+        JSRuntime *rt = JS_NewRuntime();
+        JSContext *ctx = JS_NewContext(rt);
+        QJSTurboInfo ti0, ti_prof;
+        QJSCdpServerOptions opts;
+        QJSCdpSession *s;
+        uint16_t port;
+        char ws_path[64], ws_hdr[1024];
+        test_sock_t ws;
+        uint8_t op = 0;
+        char *msg = NULL;
+        size_t mlen = 0;
+        int w;
+        JSValue r;
+        const char *m_en = "{\"id\":1,\"method\":\"Profiler.enable\"}";
+        const char *m_iv =
+            "{\"id\":2,\"method\":\"Profiler.setSamplingInterval\",\"params\":{\"interval\":500}}";
+        const char *m_st = "{\"id\":3,\"method\":\"Profiler.start\"}";
+        const char *m_sp = "{\"id\":4,\"method\":\"Profiler.stop\"}";
+
+        CHECK(QJS_GetTurboInfo(rt, &ti0) == 0, "T7-M4 get initial turbo info");
+        QJS_CdpServerOptionsInit(&opts);
+        opts.host = "127.0.0.1";
+        opts.port = 0;
+        opts.silent_banner = 1;
+        s = QJS_CdpStartServer(ctx, &opts);
+        CHECK(s != NULL, "T7-M4 server started");
+        port = QJS_CdpGetBoundPort(s);
+        snprintf(ws_path, sizeof(ws_path), "/%s", QJS_CdpGetUuid(s));
+
+        ws = test_ws_connect(port, ws_path, NULL, ws_hdr, sizeof(ws_hdr));
+        CHECK(ws != TEST_INVALID_SOCK, "T7-M4 client connected");
+        for (w = 0; w < 50 && !QJS_CdpIsClientConnected(s); w++) {
+            (void)QJS_CdpPoll(s);
+            test_sleep_ms(10);
+        }
+        CHECK(QJS_CdpIsClientConnected(s) == 1, "T7-M4 attached");
+        CHECK(QJS_DebugGetDebugInterpEnabled(rt) == 0,
+              "T7-M4 debug_interp stays disabled when Debugger.enable not sent");
+        CHECK(QJS_GetTurboInfo(rt, &ti_prof) == 0 &&
+                  ti_prof.native_vm_active == ti0.native_vm_active,
+              "T7-M4 native VM fast path preserved while profiling");
+
+        CHECK(test_ws_send_frame(ws, 1, 0x1, 1, (const uint8_t *)m_en, strlen(m_en)) == 0,
+              "T7-M4 send Profiler.enable");
+        CHECK(test_ws_send_frame(ws, 1, 0x1, 1, (const uint8_t *)m_iv, strlen(m_iv)) == 0,
+              "T7-M4 send Profiler.setSamplingInterval");
+        CHECK(test_ws_send_frame(ws, 1, 0x1, 1, (const uint8_t *)m_st, strlen(m_st)) == 0,
+              "T7-M4 send Profiler.start");
+        for (w = 0; w < 50; w++) {
+            (void)QJS_CdpPoll(s);
+            test_sleep_ms(5);
+        }
+        for (w = 0; w < 3; w++) {
+            CHECK(test_ws_recv_frame(ws, &op, &msg, &mlen) == 0 && op == 0x1 &&
+                      strstr(msg, "\"result\":{}") != NULL,
+                  "T7-M4 received profiler start ack");
+            free(msg);
+            msg = NULL;
+        }
+
+        /* Execute hot JS workload on engine thread while I/O thread fires QJS_DebugSignalSample. */
+        r = eval_ok(
+            ctx,
+            "function srvHot(n){ let s=0; for(let i=0;i<n;i++) s=(s+((i*19)^(s>>>1)))|0; return s; }\n"
+            "(function srvOuter(){ const t0=Date.now(); let a=0; while(Date.now()-t0<140) a=(a+srvHot(10000))|0; return a; })();\n",
+            "srv_prof.js");
+        JS_FreeValue(ctx, r);
+
+        CHECK(test_ws_send_frame(ws, 1, 0x1, 1, (const uint8_t *)m_sp, strlen(m_sp)) == 0,
+              "T7-M4 send Profiler.stop");
+        for (w = 0; w < 50; w++) {
+            if (QJS_CdpPoll(s) > 0)
+                break;
+            test_sleep_ms(10);
+        }
+        CHECK(test_ws_recv_frame(ws, &op, &msg, &mlen) == 0 && op == 0x1 &&
+                  strstr(msg, "\"profile\":{") != NULL &&
+                  (strstr(msg, "\"srvHot\"") != NULL || strstr(msg, "\"srvOuter\"") != NULL) &&
+                  strstr(msg, "\"samples\":[") != NULL && strstr(msg, "\"samples\":[]") == NULL,
+              "T7-M4 Profiler.stop returned populated .cpuprofile with hot JS functions");
+        free(msg);
+        test_close(ws);
+        QJS_CdpStopServer(s);
+        JS_FreeContext(ctx);
+        JS_FreeRuntime(rt);
+    }
+
     test_net_cleanup();
 }
 
 #endif /* !__EMSCRIPTEN__ && !__wasi__ */
+
+/* --- 8. M4 Standalone Layer 2 Profiler & HeapProfiler Protocol Tests --- */
+
+static QJSDebugSignal *g_t8_sample_sig = NULL;
+static JSValue t8_trigger_sample_fn(JSContext *ctx, JSValueConst this_val, int argc,
+                                    JSValueConst *argv)
+{
+    (void)ctx;
+    (void)this_val;
+    (void)argc;
+    (void)argv;
+    return JS_NewInt32(ctx, g_t8_sample_sig ? QJS_DebugSignalSample(g_t8_sample_sig) : -1);
+}
+
+static void test_m4_cdp_profiler_and_heap_profiler(void)
+{
+    JSRuntime *rt = JS_NewRuntime();
+    JSContext *ctx = JS_NewContext(rt);
+    QJSTurboInfo ti0, ti_cur;
+    MemHarness h;
+    QJSCdpSession *s;
+    const char *resp;
+    char obj_id[64], heap_id[64], resolved_id[64], cmd[512];
+
+    CHECK(QJS_GetTurboInfo(rt, &ti0) == 0, "T8-M4 initial turbo info");
+    harness_init(&h);
+    s = QJS_CdpCreate(ctx, harness_send_cb, harness_pump_cb, &h);
+    CHECK(s != NULL && QJS_CdpOnClientConnected(s) == 0, "T8-M4 connect");
+
+    /* Debugger not enabled -> native VM remains active! */
+    CHECK(QJS_DebugGetDebugInterpEnabled(rt) == 0, "T8-M4 debug_interp=0 before Debugger.enable");
+    CHECK(QJS_GetTurboInfo(rt, &ti_cur) == 0 && ti_cur.native_vm_active == ti0.native_vm_active,
+          "T8-M4 native_vm_active preserved on connect");
+
+    /* Debugger.enable switches to debug_interp=1; Debugger.disable restores native VM. */
+    resp = dispatch_and_get(s, &h, 1, "{\"id\":1,\"method\":\"Debugger.enable\"}");
+    CHECK(resp != NULL && QJS_DebugGetDebugInterpEnabled(rt) == 1, "T8-M4 Debugger.enable -> 1");
+    resp = dispatch_and_get(s, &h, 2, "{\"id\":2,\"method\":\"Debugger.disable\"}");
+    CHECK(resp != NULL && QJS_DebugGetDebugInterpEnabled(rt) == 0, "T8-M4 Debugger.disable -> 0");
+    CHECK(QJS_GetTurboInfo(rt, &ti_cur) == 0 && ti_cur.native_vm_active == ti0.native_vm_active,
+          "T8-M4 Debugger.disable restored native_vm_active");
+
+    /* Profiler error & lifecycle checks. */
+    resp = dispatch_and_get(s, &h, 3, "{\"id\":3,\"method\":\"Profiler.stop\"}");
+    CHECK(resp != NULL && strstr(resp, "\"error\":") != NULL,
+          "T8-M4 Profiler.stop before start returns error");
+    resp = dispatch_and_get(
+        s, &h, 4,
+        "{\"id\":4,\"method\":\"Profiler.setSamplingInterval\",\"params\":{\"interval\":0}}");
+    CHECK(resp != NULL && strstr(resp, "\"error\":") != NULL,
+          "T8-M4 invalid sampling interval 0 returns error");
+    resp = dispatch_and_get(s, &h, 5, "{\"id\":5,\"method\":\"Profiler.enable\"}");
+    CHECK(resp != NULL && strstr(resp, "\"result\":{}") != NULL, "T8-M4 Profiler.enable");
+    resp = dispatch_and_get(
+        s, &h, 6,
+        "{\"id\":6,\"method\":\"Profiler.setSamplingInterval\",\"params\":{\"interval\":200}}");
+    CHECK(resp != NULL && strstr(resp, "\"result\":{}") != NULL,
+          "T8-M4 Profiler.setSamplingInterval(200)");
+    resp = dispatch_and_get(s, &h, 7, "{\"id\":7,\"method\":\"Profiler.start\"}");
+    CHECK(resp != NULL && strstr(resp, "\"result\":{}") != NULL, "T8-M4 Profiler.start");
+    resp = dispatch_and_get(s, &h, 8, "{\"id\":8,\"method\":\"Profiler.start\"}");
+    CHECK(resp != NULL && strstr(resp, "\"error\":") != NULL,
+          "T8-M4 double Profiler.start returns error");
+    /* P2-02: setSamplingInterval MUST fail with -32000 while profiler is active! */
+    resp = dispatch_and_get(
+        s, &h, 80,
+        "{\"id\":80,\"method\":\"Profiler.setSamplingInterval\",\"params\":{\"interval\":999}}");
+    CHECK(resp != NULL && strstr(resp, "\"error\":") != NULL && strstr(resp, "-32000") != NULL,
+          "T8-M4 Profiler.setSamplingInterval rejected while running (-32000)");
+
+    /* Deterministically trigger a sample via QJS_DebugSignalSample inside leafP() during native JS execution. */
+    {
+        QJSDebugSignal *sig = QJS_CdpAcquireSignal(s);
+        JSValue g = JS_GetGlobalObject(ctx);
+        JSValue r;
+        CHECK(sig != NULL, "T8-M4 acquire signal");
+        g_t8_sample_sig = sig;
+        CHECK(JS_SetPropertyStr(ctx, g, "__triggerSample",
+                                JS_NewCFunction(ctx, t8_trigger_sample_fn, "__triggerSample", 0)) >=
+                  0,
+              "T8-M4 install __triggerSample");
+        JS_FreeValue(ctx, g);
+        r = eval_ok(ctx,
+                    "function leafP(){\n"
+                    "  if (__triggerSample() !== 1) throw new Error('bad signal rc');\n"
+                    "  let x=0; for(let i=0;i<30000;i++) x=(x+i)|0; return x;\n"
+                    "}\n"
+                    "function outerP(){ return leafP(); }\n"
+                    "outerP();\n",
+                    "l2_prof.js");
+        JS_FreeValue(ctx, r);
+        g_t8_sample_sig = NULL;
+        QJS_DebugReleaseSignal(sig);
+    }
+
+    resp = dispatch_and_get(s, &h, 9, "{\"id\":9,\"method\":\"Profiler.stop\"}");
+    CHECK(resp != NULL && strstr(resp, "\"profile\":{") != NULL &&
+              strstr(resp, "\"(root)\"") != NULL && strstr(resp, "\"leafP\"") != NULL &&
+              strstr(resp, "\"outerP\"") != NULL && strstr(resp, "\"positionTicks\"") != NULL,
+          "T8-M4 Profiler.stop captured outerP -> leafP + positionTicks");
+    /* P2-02: setSamplingInterval succeeds again once profiling stops. */
+    resp = dispatch_and_get(
+        s, &h, 90,
+        "{\"id\":90,\"method\":\"Profiler.setSamplingInterval\",\"params\":{\"interval\":300}}");
+    CHECK(resp != NULL && strstr(resp, "\"result\":{}") != NULL,
+          "T8-M4 Profiler.setSamplingInterval succeeds again after stop");
+    resp = dispatch_and_get(s, &h, 10, "{\"id\":10,\"method\":\"Profiler.disable\"}");
+    CHECK(resp != NULL && strstr(resp, "\"result\":{}") != NULL, "T8-M4 Profiler.disable");
+
+    /* P2-01: Unsupported Profiler coverage methods MUST return -32601 (never fake empty arrays). */
+    resp = dispatch_and_get(s, &h, 91, "{\"id\":91,\"method\":\"Profiler.startPreciseCoverage\"}");
+    CHECK(resp != NULL && strstr(resp, "-32601") != NULL,
+          "T8-M4 Profiler.startPreciseCoverage returns -32601");
+    resp = dispatch_and_get(s, &h, 92, "{\"id\":92,\"method\":\"Profiler.stopPreciseCoverage\"}");
+    CHECK(resp != NULL && strstr(resp, "-32601") != NULL,
+          "T8-M4 Profiler.stopPreciseCoverage returns -32601");
+    resp = dispatch_and_get(s, &h, 93, "{\"id\":93,\"method\":\"Profiler.takePreciseCoverage\"}");
+    CHECK(resp != NULL && strstr(resp, "-32601") != NULL,
+          "T8-M4 Profiler.takePreciseCoverage returns -32601");
+    resp = dispatch_and_get(s, &h, 94, "{\"id\":94,\"method\":\"Profiler.getBestEffortCoverage\"}");
+    CHECK(resp != NULL && strstr(resp, "-32601") != NULL,
+          "T8-M4 Profiler.getBestEffortCoverage returns -32601");
+
+    /* HeapProfiler protocol tests: enable, getHeapObjectId, takeHeapSnapshot, getObjectByHeapObjectId,
+     * collectGarbage, tracking & sampling endpoints. */
+    resp = dispatch_and_get(s, &h, 11, "{\"id\":11,\"method\":\"Runtime.enable\"}");
+    CHECK(resp != NULL, "T8-M4 Runtime.enable");
+    resp = dispatch_and_get(s, &h, 12, "{\"id\":12,\"method\":\"HeapProfiler.enable\"}");
+    CHECK(resp != NULL && strstr(resp, "\"result\":{}") != NULL, "T8-M4 HeapProfiler.enable");
+
+    resp = dispatch_and_get(
+        s, &h, 13,
+        "{\"id\":13,\"method\":\"Runtime.evaluate\","
+        "\"params\":{\"expression\":\"globalThis.__hpObj = { tag: 'hp_marker_77', arr: [1,2,3] };"
+        " globalThis.__hpUtf8 = {};"
+        " const k2 = 'caf' + String.fromCharCode(0xe9).repeat(8) + '_';"
+        " const k3 = String.fromCharCode(0x6771,0x4eac,0x4e0a,0x6d77).repeat(4) + '_';"
+        " const k4 = String.fromCodePoint(0x1f600,0x1f680).repeat(4) + '_';"
+        " const d = {};"
+        " for (let i = 0; i < 1000; i++) { __hpUtf8[k2 + i] = d; __hpUtf8[k3 + i] = d; __hpUtf8[k4 + i] = d; }"
+        " globalThis.__hpObj\",\"objectGroup\":\"hp_eval\"}}");
+    CHECK(resp != NULL && extract_json_field_str(resp, "objectId", obj_id, sizeof(obj_id)),
+          "T8-M4 eval target objectId");
+
+    snprintf(
+        cmd, sizeof(cmd),
+        "{\"id\":14,\"method\":\"HeapProfiler.getHeapObjectId\",\"params\":{\"objectId\":\"%s\"}}",
+        obj_id);
+    resp = dispatch_and_get(s, &h, 14, cmd);
+    CHECK(resp != NULL &&
+              extract_json_field_str(resp, "heapSnapshotObjectId", heap_id, sizeof(heap_id)) &&
+              heap_id[0] != '\0',
+          "T8-M4 getHeapObjectId returned heapSnapshotObjectId");
+
+    harness_clear_msgs(&h);
+    resp = dispatch_and_get(
+        s, &h, 15,
+        "{\"id\":15,\"method\":\"HeapProfiler.takeHeapSnapshot\","
+        "\"params\":{\"reportProgress\":true,\"treatGlobalObjectsAsRoots\":true}}");
+    CHECK(resp != NULL && strstr(resp, "\"result\":{}") != NULL,
+          "T8-M4 HeapProfiler.takeHeapSnapshot succeeded");
+    {
+        size_t mi;
+        int chunk_events = 0, prog_finished = 0, saw_marker = 0, saw_fffd = 0;
+        for (mi = 0; mi < h.count; mi++) {
+            if (strstr(h.msgs[mi].json, "\"HeapProfiler.addHeapSnapshotChunk\"") != NULL) {
+                chunk_events++;
+                if (strstr(h.msgs[mi].json, "hp_marker_77") != NULL)
+                    saw_marker = 1;
+                if (strstr(h.msgs[mi].json, "\xEF\xBF\xBD") != NULL ||
+                    strstr(h.msgs[mi].json, "\\ufffd") != NULL ||
+                    strstr(h.msgs[mi].json, "\\uFFFD") != NULL)
+                    saw_fffd = 1;
+            }
+            if (strstr(h.msgs[mi].json, "\"HeapProfiler.reportHeapSnapshotProgress\"") != NULL &&
+                strstr(h.msgs[mi].json, "\"finished\":true") != NULL) {
+                prog_finished = 1;
+            }
+        }
+        CHECK(chunk_events >= 3, "T8-M4 emitted >= 3 addHeapSnapshotChunk events");
+        CHECK(prog_finished == 1, "T8-M4 emitted finished progress event");
+        CHECK(saw_marker == 1, "T8-M4 snapshot chunks contain hp_marker_77");
+        CHECK(saw_fffd == 0, "T8-M4 P1-03 zero U+FFFD corruption across UTF-8 chunk seams");
+    }
+
+    snprintf(cmd, sizeof(cmd),
+             "{\"id\":16,\"method\":\"HeapProfiler.getObjectByHeapObjectId\","
+             "\"params\":{\"objectId\":\"%s\",\"objectGroup\":\"hp_res\"}}",
+             heap_id);
+    resp = dispatch_and_get(s, &h, 16, cmd);
+    CHECK(resp != NULL &&
+              extract_json_field_str(resp, "objectId", resolved_id, sizeof(resolved_id)),
+          "T8-M4 getObjectByHeapObjectId resolved live object");
+
+    snprintf(cmd, sizeof(cmd),
+             "{\"id\":17,\"method\":\"Runtime.getProperties\","
+             "\"params\":{\"objectId\":\"%s\",\"ownProperties\":true}}",
+             resolved_id);
+    resp = dispatch_and_get(s, &h, 17, cmd);
+    CHECK(resp != NULL && strstr(resp, "hp_marker_77") != NULL,
+          "T8-M4 resolved object properties match original");
+
+    /* Release groups, clear global ref, collectGarbage -> old heap_id no longer available. */
+    (void)dispatch_and_get(
+        s, &h, 18,
+        "{\"id\":18,\"method\":\"Runtime.releaseObjectGroup\",\"params\":{\"objectGroup\":\"hp_eval\"}}");
+    (void)dispatch_and_get(
+        s, &h, 19,
+        "{\"id\":19,\"method\":\"Runtime.releaseObjectGroup\",\"params\":{\"objectGroup\":\"hp_res\"}}");
+    (void)dispatch_and_get(
+        s, &h, 20,
+        "{\"id\":20,\"method\":\"Runtime.evaluate\",\"params\":{\"expression\":\"globalThis.__hpObj = null\"}}");
+    resp = dispatch_and_get(s, &h, 21, "{\"id\":21,\"method\":\"HeapProfiler.collectGarbage\"}");
+    CHECK(resp != NULL && strstr(resp, "\"result\":{}") != NULL, "T8-M4 collectGarbage");
+
+    snprintf(cmd, sizeof(cmd),
+             "{\"id\":22,\"method\":\"HeapProfiler.getObjectByHeapObjectId\","
+             "\"params\":{\"objectId\":\"%s\"}}",
+             heap_id);
+    resp = dispatch_and_get(s, &h, 22, cmd);
+    CHECK(resp != NULL && strstr(resp, "\"error\":") != NULL,
+          "T8-M4 collected heap object ID returns error");
+
+    /* P1-04: Unsupported HeapProfiler sampling/tracking/inspected methods MUST return -32601. */
+    resp = dispatch_and_get(s, &h, 23,
+                            "{\"id\":23,\"method\":\"HeapProfiler.startTrackingHeapObjects\"}");
+    CHECK(resp != NULL && strstr(resp, "-32601") != NULL,
+          "T8-M4 startTrackingHeapObjects returns -32601");
+    resp = dispatch_and_get(s, &h, 24,
+                            "{\"id\":24,\"method\":\"HeapProfiler.stopTrackingHeapObjects\"}");
+    CHECK(resp != NULL && strstr(resp, "-32601") != NULL,
+          "T8-M4 stopTrackingHeapObjects returns -32601");
+    resp = dispatch_and_get(s, &h, 25, "{\"id\":25,\"method\":\"HeapProfiler.startSampling\"}");
+    CHECK(resp != NULL && strstr(resp, "-32601") != NULL, "T8-M4 startSampling returns -32601");
+    resp = dispatch_and_get(s, &h, 26, "{\"id\":26,\"method\":\"HeapProfiler.stopSampling\"}");
+    CHECK(resp != NULL && strstr(resp, "-32601") != NULL, "T8-M4 stopSampling returns -32601");
+    resp =
+        dispatch_and_get(s, &h, 28, "{\"id\":28,\"method\":\"HeapProfiler.getSamplingProfile\"}");
+    CHECK(resp != NULL && strstr(resp, "-32601") != NULL,
+          "T8-M4 getSamplingProfile returns -32601");
+    resp = dispatch_and_get(
+        s, &h, 29,
+        "{\"id\":29,\"method\":\"HeapProfiler.addInspectedHeapObject\",\"params\":{\"heapObjectId\":\"15\"}}");
+    CHECK(resp != NULL && strstr(resp, "-32601") != NULL,
+          "T8-M4 addInspectedHeapObject returns -32601");
+    resp = dispatch_and_get(s, &h, 27, "{\"id\":27,\"method\":\"HeapProfiler.disable\"}");
+    CHECK(resp != NULL && strstr(resp, "\"result\":{}") != NULL, "T8-M4 HeapProfiler.disable");
+
+    CHECK(h.all_valid_utf8 == 1, "T8-M4 all CDP outputs valid UTF-8");
+    QJS_CdpDestroy(s);
+    harness_free(&h);
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
+}
 
 int main(void)
 {
@@ -2743,6 +3087,7 @@ int main(void)
     test_chained_promise_async_stack();
     test_console_hooks_and_watch_isolation();
     test_audit_m2_protocol_regressions();
+    test_m4_cdp_profiler_and_heap_profiler();
 #if !defined(__EMSCRIPTEN__) && !defined(__wasi__)
     test_loopback_http_and_ws_server();
     test_audit_m2_server_regressions();

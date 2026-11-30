@@ -62,8 +62,8 @@ void cdp_send_buf(QJSCdpSession *s, const CdpStrBuf *sb)
     s->send_fn(sb->data, sb->len, s->opaque);
 }
 
-static void cdp_send_event(QJSCdpSession *s, const char *method, const char *params_json,
-                           size_t params_len)
+void cdp_send_event(QJSCdpSession *s, const char *method, const char *params_json,
+                    size_t params_len)
 {
     CdpStrBuf sb;
     if (!s || !s->client_connected || !s->send_fn)
@@ -81,8 +81,8 @@ static void cdp_send_event(QJSCdpSession *s, const char *method, const char *par
     cdp_sb_free(&sb);
 }
 
-static void cdp_send_result(QJSCdpSession *s, const CdpJsonVal *id_val, const char *result_json,
-                            size_t result_len)
+void cdp_send_result(QJSCdpSession *s, const CdpJsonVal *id_val, const char *result_json,
+                     size_t result_len)
 {
     CdpStrBuf sb;
     if (!s || !s->send_fn)
@@ -100,7 +100,7 @@ static void cdp_send_result(QJSCdpSession *s, const CdpJsonVal *id_val, const ch
     cdp_sb_free(&sb);
 }
 
-static void cdp_send_error(QJSCdpSession *s, const CdpJsonVal *id_val, int code, const char *msg)
+void cdp_send_error(QJSCdpSession *s, const CdpJsonVal *id_val, int code, const char *msg)
 {
     CdpStrBuf sb;
     if (!s || !s->send_fn)
@@ -398,6 +398,8 @@ static void cdp_sync_pause_gate(QJSCdpSession *s)
     if (!s || !s->attached)
         return;
     QJS_DebugSetSkipAllPauses(s->rt, (!s->debugger_enabled || s->user_skip_all_pauses) ? 1 : 0);
+    /* Keep native VM fast path active whenever Debugger domain is disabled (e.g. CPU Profiler). */
+    QJS_DebugSetDebugInterpEnabled(s->rt, s->debugger_enabled ? 1 : 0);
 }
 
 uint64_t cdp_find_context_id(const QJSCdpSession *s, JSContext *ctx)
@@ -936,6 +938,7 @@ static void cdp_on_shutdown(JSRuntime *rt, void *opaque)
     }
     if (s->server)
         cdp_server_update_signal(s->server, NULL);
+    cdp_profiler_reset(s);
     s->attached = 0;
     s->client_connected = 0;
     s->resume_requested = 1;
@@ -1122,10 +1125,16 @@ QJS_CDP_EXTERN QJSCdpSession *QJS_CdpCreate(JSContext *ctx, QJSCdpSendFn send_fn
         return NULL;
     s->ctx = ctx;
     s->rt = JS_GetRuntime(ctx);
+    s->script_registry = QJS_DebugRetainScripts(s->rt);
+    if (!s->script_registry) {
+        free(s);
+        return NULL;
+    }
     s->send_fn = send_fn;
     s->pump_fn = pump_fn;
     s->opaque = opaque;
     s->execution_context_id = 1;
+    cdp_profiler_init(s);
     return s;
 }
 
@@ -1145,6 +1154,7 @@ QJS_CDP_EXTERN int QJS_CdpOnClientConnected(QJSCdpSession *session)
         cbs.on_context_destroyed = cdp_on_context_destroyed;
         cbs.on_promise_rejection = cdp_on_promise_rejection;
         cbs.on_shutdown = cdp_on_shutdown;
+        cbs.on_sample = cdp_on_sample;
         if (QJS_DebugAttach(session->rt, session->ctx, &cbs, session) < 0)
             return -1;
         session->attached = 1;
@@ -1158,6 +1168,7 @@ QJS_CDP_EXTERN int QJS_CdpOnClientConnected(QJSCdpSession *session)
     session->async_stack_depth = 0;
     session->active_async_depth = 0;
     session->exec_ctx_len = 0;
+    cdp_profiler_reset(session);
     (void)QJS_DebugSetContextCreatedCallback(session->rt, cdp_on_context_created, session);
     cdp_sync_live_contexts(session);
     cdp_sync_pause_gate(session);
@@ -1187,6 +1198,7 @@ QJS_CDP_EXTERN void QJS_CdpOnClientDisconnected(QJSCdpSession *session)
 
     if (session->server)
         cdp_server_update_signal(session->server, NULL);
+    cdp_profiler_reset(session);
 
     /* Detach Layer 1 before releasing JSValue roots so dropping the last reference
      * to a JSContext cannot re-enter Layer 1 teardown callbacks. */
@@ -1213,7 +1225,9 @@ QJS_CDP_EXTERN void QJS_CdpDestroy(QJSCdpSession *session)
         session->console_ref_box = NULL;
     }
     QJS_CdpOnClientDisconnected(session);
+    cdp_profiler_free(session);
     cdp_console_ring_clear_all(session);
+    QJS_DebugReleaseScripts(session->script_registry);
     free(session->exec_ctxs);
     session->exec_ctxs = NULL;
     session->exec_ctx_len = 0;
@@ -2284,6 +2298,12 @@ QJS_CDP_EXTERN int QJS_CdpDispatch(QJSCdpSession *session, const char *json, siz
         cdp_console_ring_clear_all(session);
         cdp_handle_release_group(session, "console");
         cdp_send_result(session, id_val, "{}", 2);
+    }
+    /* --- Profiler & HeapProfiler domains (M4) --- */
+    else if (cdp_dispatch_profiler(session, method, id_val, params)) {
+        /* handled */
+    } else if (cdp_dispatch_heap_profiler(session, method, id_val, params)) {
+        /* handled */
     } else {
         char msg[160];
         snprintf(msg, sizeof(msg), "'%s' wasn't found", method);

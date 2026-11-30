@@ -69,6 +69,7 @@ typedef struct CdpCompiledScript {
 } CdpCompiledScript;
 
 struct QJSCdpSession {
+    QJSDebugScriptRegistry *script_registry;
     JSRuntime *rt;
     JSContext *ctx;
     QJSCdpSendFn send_fn;
@@ -125,6 +126,10 @@ struct QJSCdpSession {
     CdpConsoleRefBox *console_ref_box;
     uint8_t console_hooks_installed;
 
+    /* M4 CPU Profiler & HeapProfiler state (owned by cdp-profiler.c). */
+    struct CdpProfilerState *profiler;
+    uint8_t heap_profiler_enabled;
+
     /* Optional owning Layer 3 dev server (NULL for standalone Layer 2 sessions). */
     QJSCdpServer *server;
 };
@@ -133,11 +138,28 @@ struct QJSCdpSession {
 char *cdp_strdup(const char *s);
 char *cdp_strdup_len(const char *s, size_t n);
 double cdp_now_epoch_ms(void);
+uint64_t cdp_monotonic_us(void);
 void cdp_send_buf(QJSCdpSession *s, const CdpStrBuf *sb);
+void cdp_send_event(QJSCdpSession *s, const char *method, const char *params_json,
+                    size_t params_len);
+void cdp_send_result(QJSCdpSession *s, const CdpJsonVal *id_val, const char *result_json,
+                     size_t result_len);
+void cdp_send_error(QJSCdpSession *s, const CdpJsonVal *id_val, int code, const char *msg);
 uint64_t cdp_find_context_id(const QJSCdpSession *s, JSContext *ctx);
 
-/* Server callback bridge (called by cdp-protocol.c when attached to a server). */
+/* Server callback bridge (called by cdp-protocol.c / cdp-profiler.c when attached to a server). */
 void cdp_server_update_signal(QJSCdpServer *srv, QJSDebugSignal *new_sig);
+void cdp_server_set_sampling(QJSCdpServer *srv, int active, uint32_t interval_us);
+
+/* M4 Profiler & HeapProfiler domains (cdp-profiler.c) */
+void cdp_profiler_init(QJSCdpSession *s);
+void cdp_profiler_reset(QJSCdpSession *s);
+void cdp_profiler_free(QJSCdpSession *s);
+void cdp_on_sample(JSContext *ctx, void *opaque);
+int cdp_dispatch_profiler(QJSCdpSession *s, const char *method, const CdpJsonVal *id_val,
+                          const CdpJsonVal *params);
+int cdp_dispatch_heap_profiler(QJSCdpSession *s, const char *method, const CdpJsonVal *id_val,
+                               const CdpJsonVal *params);
 
 /* Handle table management (cdp-remote-object.c) */
 int cdp_handle_create(QJSCdpSession *s, JSContext *ctx, JSValueConst val, const char *group,
