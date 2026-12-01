@@ -46,3 +46,13 @@ static inline int js_enqueue_reaction(JSContext *ctx, JSJobFunc *job, JSValueCon
     rooted[5] = realm->function_proto;
     return JS_EnqueueJob(realm, job, 6, rooted);
 }
+
+/* A fulfilled promise has no reaction list to populate. The queued job takes
+   its own references to the selected handler, capability and result. */
+static int js_enqueue_fulfilled_reaction(JSContext *ctx, JSJobFunc *job, JSValueConst handler,
+                                         JSValueConst *capability, JSValueConst result)
+{
+    JSValueConst args[5] = {capability[0], capability[1],
+                            JS_IsFunction(ctx, handler) ? handler : JS_UNDEFINED, JS_FALSE, result};
+    return js_enqueue_reaction(ctx, job, args);
+}
