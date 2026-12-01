@@ -26,7 +26,7 @@
         <a href="#top" class="brand">
           <span class="brand-mark">⚡</span>
           <span>QuickJS-Turbo</span>
-          <span class="brand-ver" id="header-version">v0.17.0-turbo.6</span>
+          <span class="brand-ver" id="header-version">v0.17.0-turbo.7</span>
         </a>
         <nav class="nav-links" aria-label="Primary">
           <a href="#platforms">Benchmarks</a>
@@ -67,7 +67,7 @@
                 <span class="accent">QuickJS-sized</span> binary.
               </h1>
               <p class="hero-lead">
-                Compare QuickJS-Turbo with Node <code>--jitless</code>, Bellard QuickJS 2026-06-04 and QuickJS-NG on the same Linux x86-64 host.
+                Compare QuickJS-Turbo with Node <code>--jitless</code>, Bellard QuickJS 2026-06-04 and QuickJS-NG on Linux x86-64, Linux ARM64 and Windows x64 (MSVC and MinGW).
               </p>
               <div class="hero-cta">
                 <a class="btn btn-primary" href="#platforms">Explore Benchmarks</a>
@@ -88,7 +88,7 @@
                 <div>
                   <h2 class="panel-title" id="hero-title">V8-v7 Whole Score</h2>
                   <p class="panel-subtitle" id="hero-cohort">
-                    v0.17.0-turbo.6 · Linux x86-64 · Ryzen 3 3300X · GCC 13.3 · CPU 2
+                    v0.17.0-turbo.7 · Linux x86-64 · Ryzen 3 3300X · GCC 13.3 · CPU 2
                   </p>
                 </div>
                 <span class="badge" id="hero-badge">Higher is better</span>
@@ -97,7 +97,7 @@
               <div class="bar-footnote">
                 <span id="hero-footnote">Median of four runs per engine. All eight subtests completed.</span>
                 <a
-                  href="https://github.com/rowanellis-113/quickjs-turbo/blob/bde90094eb71e3a6d001db5c2402a85a606b23fd/vm/docs/architecture/x86/linux/BENCHMARK-turbo.6.md"
+                  href="https://github.com/rowanellis-113/quickjs-turbo/blob/v0.17.0-turbo.7/vm/docs/benchmarks/turbo.7/BENCHMARK-turbo.7.md"
                   target="_blank"
                   rel="noopener"
                   class="mono"
@@ -136,10 +136,12 @@
       <section class="section" id="platforms">
         <div class="container">
           <div class="section-head">
-            <h2>Linux x86-64 release benchmarks</h2>
-            <p>All six configurations ran on the same Ryzen 3 3300X. Select a reference engine to compare the V8-v7 subtests.</p>
+            <h2>Release benchmarks by platform</h2>
+            <p>Compare seven configurations on each host. Select a platform and a reference engine to inspect the individual workloads.</p>
           </div>
 
+          <label for="benchmark-platform">Platform and toolchain</label>
+          <select id="benchmark-platform" class="tab-btn"></select>
           <div id="platform-panel"></div>
         </div>
       </section>
@@ -227,8 +229,8 @@
               <span class="feature-tag">04 · DROP-IN ABI</span>
               <h3>100% quickjs.h Compatible</h3>
               <p>
-                Upstream QuickJS-NG 0.17.0 stays pristine at repo root with BC_VERSION 29 (txiki.js
-                v26.11.0) and offline pregen builds.
+                The C API retains the QuickJS-NG 0.17.0 headers. Promise reactions use the handler’s
+                Realm by default. Offline SDKs record the selected Realm policy.
               </p>
               <div class="feature-metric"><a href="https://github.com/rowanellis-113/quickjs-turbo/actions/workflows/test262.yml">Test262 results ↗</a></div>
             </article>
@@ -289,7 +291,7 @@
                 <div>
                   <h4 class="details-heading">Shipping Two-Layer ABI</h4>
                   <ul class="inspector-list">
-                    <li>Unmodified <span class="mono">quickjs.h</span> public C ABI &amp; <span class="mono">BC_VERSION 29</span> wire format.</li>
+                    <li>Unmodified <span class="mono">quickjs.h</span> public C ABI and v29 bytecode. RegExp literals with 255–65,535 captures require a reader with extended capture support.</li>
                     <li>Callee-saved register-frame ABI + Clean/Dirty lazy safepoint publication.</li>
                     <li>SHA-256 build receipts, DWARF CFI, CET <span class="mono">endbr64</span>, and Win64 SEH.</li>
                   </ul>

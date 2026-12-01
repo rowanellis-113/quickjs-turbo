@@ -11,20 +11,27 @@
 
 ## Benchmarks
 
-**v0.17.0-turbo.6 · Linux x86-64** · AMD Ryzen 3 3300X, CPU 2, fresh processes in alternating forward and reverse order.
+**v0.17.0-turbo.7 · December 1, 2026**
 
-On V8-v7, turbo.6 reached **97.6% of Node v24.13.0 --jitless** and **1.69× Bellard QuickJS 2026-06-04**. Turbo completed **6/17** JetStream workloads faster than Node and **16/17** faster than Bellard. Median JetStream peak RSS was **10.1 MiB** for Turbo and **80.0 MiB** for Node.
+On Linux x86-64, turbo.7 scored **2,375.2** on V8-v7, **0.63% above Node v24.13.0 --jitless** and **1.64× Bellard QuickJS 2026-06-04**. Node led on JetStream-17 body time (115.78 vs 131.37 ms).
 
 | Engine | V8-v7<br>score&nbsp;↑ | micro56<br>ns/op&nbsp;↓ | JetStream-17<br>body&nbsp;ms&nbsp;↓ | V8-v7&nbsp;RSS<br>peak&nbsp;MiB&nbsp;↓ |
 | --- | ---: | ---: | ---: | ---: |
-| QuickJS-Turbo (turbo.6) | 2,342.2 | 39.51 | 132.09 | 156.7 |
-| `Node v24.13.0 --jitless` | 2,400.5 | 37.90 | 115.74 | 462.5 |
-| Bellard QuickJS 2026-06-04 | 1,384.0 | 60.03 | 196.59 | 146.0 |
-| QuickJS-NG 0.17.0 | 1,169.7 | 62.59 | 219.20 | 154.5 |
+| QuickJS-Turbo (turbo.7) | 2,375.2 | 39.06 | 131.37 | 156.7 |
+| `Node v24.13.0 --jitless` | 2,360.3 | 38.25 | 115.78 | 463.5 |
+| Bellard QuickJS 2026-06-04 | 1,448.8 | 55.64 | 190.25 | 146.1 |
+| QuickJS-NG 0.17.0 | 1,143.8 | 63.12 | 223.19 | 154.6 |
 
-[turbo.6 benchmark details by workload, including density mode and binary hashes](vm/docs/architecture/x86/linux/BENCHMARK-turbo.6.md)
+**Default build across platforms**
 
-[Interactive charts and all eight V8-v7 subtests](https://rowanellis-113.github.io/quickjs-turbo/#platforms)
+| Platform | V8-v7 score ↑ | micro56 ns/op ↓ | JetStream-17 body ms ↓ | V8 peak MiB ↓ |
+| --- | ---: | ---: | ---: | ---: |
+| Linux x86-64 | 2,375.2 | 39.06 | 131.37 | 156.7 |
+| Linux ARM64 | 1,336.4 | 69.40 | 219.46 | 157.5 |
+| Windows x64 · MSVC /MT | 2,166.2 | 43.64 | 146.11 | 185.6 |
+| Windows x64 · MinGW | 2,320.2 | 41.54 | 135.58 | 185.9 |
+
+[turbo.7 workload results, density mode and executable hashes](vm/docs/benchmarks/turbo.7/BENCHMARK-turbo.7.md) · [Interactive charts and engine comparisons](https://rowanellis-113.github.io/quickjs-turbo/#platforms)
 
 ---
 
@@ -33,7 +40,7 @@ On V8-v7, turbo.6 reached **97.6% of Node v24.13.0 --jitless** and **1.69× Bell
 - **Zero JIT & `0 RWX` by Design** — Ahead-of-time assembly VMs with DWARF CFI, Win64 SEH unwind, and Linux CET-IBT landing pads.
 - **Native Register VM, CVM & Property ICs** — Register-pinned dispatch (`x86-64`, `Win64`, `ARM64`), zero-spill native coroutine executors, Tier-5 VA constructors, fused loops, and adaptive Property ICs.
 - **Fast Builtins & Deterministic Hybrid GC** — Zero-JIT RegExp, 256-bit BigInt, fast JSON/dtoa/atod, and generational partial cycle GC.
-- **100% `quickjs.h` Drop-In ABI** — Unmodified QuickJS-NG `0.17.0` (`BC_VERSION 29` / `txiki.js v26.11.0`), with optional `quickjs-turbo.h` density & slab-purge APIs (`JS_PurgePropertyIC`).
+- **100% `quickjs.h` Drop-In ABI** — Unmodified QuickJS-NG `0.17.0` C headers and v29 bytecode (txiki.js v26.11.0). RegExp literals with 255–65,535 capture groups require a turbo.7-capable reader. Includes optional `quickjs-turbo.h` density & slab-purge APIs (`JS_PurgePropertyIC`).
 - **Chrome DevTools Inspector** — Set breakpoints, record CPU profiles, and stream heap snapshots. The inspector is off by default. Build with `-DQJS_DEBUGGER=ON`, then run `qjs --inspect-brk script.js` and attach Chrome DevTools.
 
 ![Chrome DevTools attached to QuickJS-Turbo: a breakpoint in orders.js shows subtotal 100 and tax 20, Watch evaluates their sum to 120, and the Performance and Memory panels show the CPU profile and heap snapshot.](vm/docs/architecture/common/assets/cdp-inspector.gif)
@@ -116,10 +123,10 @@ JS_PurgePropertyIC(rt);                 /* Reclaim all Property IC slabs     */
 
 ## Documentation
 
-All optimizations live inside [`vm/`](vm/), keeping upstream QuickJS-NG `0.17.0` byte-for-byte pristine at repo root.
+The engine overlays live under [`vm/`](vm/). The 19 pinned QuickJS-NG `0.17.0` source files at the repository root retain their upstream hashes.
 
-- **Guides & Architecture**: [Docs Index](vm/docs/architecture/common/README.txt) · [Build & Embedding](vm/docs/architecture/common/BUILDING.txt) · [Chrome DevTools & CDP Debugging](vm/docs/architecture/common/CDP-DEBUGGING.md) · [Optimizations](vm/docs/architecture/common/OPTIMIZATIONS.txt) · [Hybrid GC](vm/docs/architecture/common/HYBRID-GC.txt) · [ABI Contract & Proposed Opt-In Baseline JIT](vm/docs/architecture/common/ABI-AND-BASELINE-JIT.txt)
-- **Benchmarks**: [Current Linux x86-64 results](vm/docs/architecture/x86/linux/BENCHMARK-turbo.6.md)
+- **Guides & Architecture**: [Release guide](docs/docs/quickjs-turbo.md) · [Docs Index](vm/docs/architecture/common/README.txt) · [Build & Embedding](vm/docs/architecture/common/BUILDING.txt) · [Chrome DevTools & CDP Debugging](vm/docs/architecture/common/CDP-DEBUGGING.md) · [Optimizations](vm/docs/architecture/common/OPTIMIZATIONS.txt) · [Hybrid GC](vm/docs/architecture/common/HYBRID-GC.txt) · [ABI Contract & Proposed Opt-In Baseline JIT](vm/docs/architecture/common/ABI-AND-BASELINE-JIT.txt)
+- **Benchmarks**: [Current four-platform results](vm/docs/benchmarks/turbo.7/BENCHMARK-turbo.7.md)
 - **Policy**: [Measurement & Contribution Rules](vm/AGENTS.md)
 
 ## License

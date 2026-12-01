@@ -1,5 +1,11 @@
 Linux x86-64 release qualification
 ==================================
+v0.17.0-turbo.7 · native Linux x86-64
+------------------------------------
+See ../../../benchmarks/turbo.7/linux-x86_64.md for all seven configurations and ../../common/PRODUCT-BASELINE.txt for the release SDK link.
+
+Historical verification
+
 v0.17.0-turbo.6 (3eb7997a)
 --------------------------
 The native SDK, Linux ASan+UBSan and Linux x86-64 Test262 jobs passed. The build

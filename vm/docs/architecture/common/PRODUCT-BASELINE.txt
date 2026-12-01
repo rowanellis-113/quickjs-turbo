@@ -1,18 +1,30 @@
-QuickJS-Turbo Product Baseline, 2026-11-30 (v0.17.0-turbo.6)
-============================================================
-Linux x86-64 release retest, November 30, 2026. AMD Ryzen 3 3300X, CPU 2, normal ASLR.
+QuickJS-Turbo product baseline · v0.17.0-turbo.7 · 2026-12-01
+==============================================================
 
+| Platform | V8-v7 score ↑ | micro56 ns/op ↓ | JetStream-17 body ms ↓ | V8 peak MiB ↓ |
+| --- | ---: | ---: | ---: | ---: |
+| Linux x86-64 | 2,375.2 | 39.06 | 131.37 | 156.7 |
+| Linux ARM64 | 1,336.4 | 69.40 | 219.46 | 157.5 |
+| Windows x64 · MSVC /MT | 2,166.2 | 43.64 | 146.11 | 185.6 |
+| Windows x64 · MinGW | 2,320.2 | 41.54 | 135.58 | 185.9 |
+
+Linux x86-64 same-session peers and controls
+-------------------------------------------
 | Engine | V8-v7 score ↑ | micro56 ns/op ↓ | JetStream-17 body ms ↓ | V8-v7 peak MiB ↓ |
 | --- | ---: | ---: | ---: | ---: |
-| QuickJS-Turbo (turbo.6) | 2,342.2 | 39.51 | 132.09 | 156.7 |
-| Node v24.13.0 --jitless | 2,400.5 | 37.90 | 115.74 | 462.5 |
-| Bellard QuickJS 2026-06-04 | 1,384.0 | 60.03 | 196.59 | 146.0 |
-| QuickJS-NG 0.17.0 | 1,169.7 | 62.59 | 219.20 | 154.5 |
-| QuickJS-Turbo (turbo.6 density) | 2,384.7 | 39.42 | 131.06 | 156.5 |
-| QuickJS-Turbo (turbo.5) | 2,365.0 | 39.67 | 129.80 | 156.7 |
+| QuickJS-Turbo (turbo.7) | 2,375.2 | 39.06 | 131.37 | 156.7 |
+| Node v24.13.0 --jitless | 2,360.3 | 38.25 | 115.78 | 463.5 |
+| Bellard QuickJS 2026-06-04 | 1,448.8 | 55.64 | 190.25 | 146.1 |
+| QuickJS-NG 0.17.0 | 1,143.8 | 63.12 | 223.19 | 154.6 |
+| QuickJS-Turbo (turbo.7 density) | 2,384.1 | 39.14 | 131.54 | 156.5 |
+| QuickJS-Turbo (turbo.6) | 2,372.7 | 39.49 | 131.25 | 156.8 |
+| Pre-PR #8 (e79a8ab6) | 2,337.2 | 39.03 | 131.78 | 156.7 |
 
-Default Turbo reached 97.6% of Node --jitless on V8-v7 and 1.69x Bellard QuickJS 2026-06-04. All six configurations ran every suite, including the previous release (turbo.5). Per-workload medians, cold times, RSS and separate sort_bench results are in ../x86/linux/BENCHMARK-turbo.6.md.
+See ../../benchmarks/turbo.7/BENCHMARK-turbo.7.md for all four cohorts, including the MSVC stock NG default-stack limit and the 2 MiB supplement.
+Release SDKs and checksums: https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.7
 
+Historical verification
+-----------------------
 Release verification for v0.17.0-turbo.6 (3eb7997a):
 - Build, SDK and platform tests: https://github.com/rowanellis-113/quickjs-turbo/actions/runs/46385073878
 - Test262 on Linux x86-64, Linux ARM64, Windows MSVC, Windows MinGW and PORTABLE: https://github.com/rowanellis-113/quickjs-turbo/actions/runs/46385659089
@@ -128,4 +140,5 @@ v0.15.1-turbo.4-.8  2026-11-23  2,101.4   2.09x (0.15.1)   Cross-platform fast p
 v0.17.0-turbo.3     2026-11-26  1,865.9   1.73x (0.17.0)   Monotonic 0.17.0 rebase, txiki.js v26.11.0, fast slice, audit fixes
 v0.17.0-turbo.4     2026-11-28  2,159.8   1.95x (0.17.0)   Waves 1–18 + ARM64 A1–A3: native CVM, Tier-5 VA ctor, RegExp, BigInt, PE TLS, CET endbr64 (99.2% Def / 100.1% Dens V8 --jitless)
 v0.17.0-turbo.5     2026-11-30  2,365.0   2.02x (0.17.0)   Default build, remeasured as previous-release control in the turbo.6 session
-v0.17.0-turbo.6     2026-11-30  2,342.2   2.00x (0.17.0)   Default build, 97.6% of Node v24.13.0 --jitless, 1.69x Bellard QuickJS 2026-06-04
+v0.17.0-turbo.6     2026-11-30  2,342.2   2.00x (0.17.0)   Default build in the November 30 turbo.6 session
+v0.17.0-turbo.7     2026-12-01  2,375.2   2.08x (0.17.0)   Default build on Linux x86-64; turbo.6 scored 2,372.7 in this session

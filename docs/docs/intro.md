@@ -6,6 +6,8 @@ sidebar_label: Welcome
 
 # Welcome to QuickJS-NG
 
+For the QuickJS-Turbo distribution maintained in this repository, see the [release, benchmarks and SDK guide](./quickjs-turbo.md). The following chapters document the upstream QuickJS-NG engine.
+
 QuickJS is a small and embeddable JavaScript engine. It aims to support the latest
 [ECMAScript] specification.
 

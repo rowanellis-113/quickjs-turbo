@@ -1,4 +1,4 @@
-"""Verify the Linux release charts against the raw same-host peer measurements."""
+"""Verify the release charts and documentation against same-host measurements."""
 
 import argparse
 import json
@@ -27,7 +27,8 @@ def summarize(receipt):
     check("--jitless" in engines["node"]["args"], "Node reference requires --jitless")
     check(engines["bellard"]["version"] == "2026-06-04", "Bellard reference version differs")
     summaries = {}
-    for name in ROLES:
+    missing = {(e["engine"], e["name"]) for e in receipt.get("compatibility_exceptions", [])}
+    for name in engines:
         result = {}
         for suite, count, size in (("v8", 4, 8), ("micro", 6, 57)):
             runs = [r for r in receipt[suite] if r["engine"] == name]
@@ -57,6 +58,10 @@ def summarize(receipt):
         times, cold, memory = {}, {}, {}
         for case in sorted(expected):
             rows = [r for r in receipt["jet"] if r["engine"] == name and r["name"] == case]
+            if (name, case) in missing:
+                check(not rows, f"Unexpected timing for incomplete case {name}/{case}")
+                times[case] = None
+                continue
             check([r["block"] for r in rows] == [1, 2], f"JetStream: {name}/{case} blocks")
             check(
                 all(len(r["body_ms"]) == 2 for r in rows), f"JetStream: {name}/{case} measurements"
@@ -64,11 +69,12 @@ def summarize(receipt):
             times[case] = statistics.median(statistics.mean(r["body_ms"]) for r in rows)
             cold[case] = statistics.median(r["cold_ms"] for r in rows)
             memory[case] = statistics.median(r["rss_kib"] for r in rows) / 1024
+        complete = len(cold) == len(expected)
         result.update(
             jet_cases=times,
-            js17=statistics.geometric_mean(times.values()),
-            jet_cold=statistics.geometric_mean(cold.values()),
-            jet_rss=statistics.median(memory.values()),
+            js17=statistics.geometric_mean(times.values()) if complete else None,
+            jet_cold=statistics.geometric_mean(cold.values()) if complete else None,
+            jet_rss=statistics.median(memory.values()) if complete else None,
             rss=result["v8_rss"],
         )
         summaries[name] = result
@@ -114,7 +120,7 @@ def main():
             for case, value in cases.items():
                 check(abs(entry[field][case] - value) < 0.001, f"History: {role} {case}")
     readme = (root / "README.md").read_text(encoding="utf-8").replace("`", "")
-    report_path = linux["sourceDoc"]
+    report_path = site["heroComparison"]["sourceDoc"]
     short_version = tag.split("-")[-1]
     check(Path(report_path).name == f"BENCHMARK-{short_version}.md", "Wrong release report")
     links = re.findall(r"\[([^\]\n]+)\]\(([^)\n]+)\)", readme)
@@ -126,7 +132,7 @@ def main():
     report = (root / report_path).read_text(encoding="utf-8").replace("`", "")
     baseline_path = root / "vm/docs/architecture/common/PRODUCT-BASELINE.txt"
     baseline = baseline_path.read_text(encoding="utf-8")
-    for peer in ROLES:
+    for peer in results:
         values = results[peer]
         label = receipt["engines"][peer]["label"]
         row = (
@@ -144,20 +150,76 @@ def main():
         for peer in PEERS:
             check(rows[peer]["label"] == receipt["engines"][peer]["label"], f"{key}: {peer} label")
             check(abs(rows[peer]["value"] - results[peer][key]) < 0.001, f"{key}: {peer} value")
-    for suite, rows, node_field in (
-        ("v8_cases", linux["v8SubtestBars"], "node"),
-        ("jet_cases", linux["jetstream17"]["cases"], "v8"),
-    ):
-        keys = {r["name"] for r in rows}
-        for peer in PEERS:
-            cases = results[peer][suite]
-            check(len(rows) == len(cases) and keys == set(cases), f"{suite}: chart workloads")
-            field = {"ng": "stock", "node": node_field}.get(peer, peer)
-            for row in rows:
+    platforms = site["platforms"]
+    check(
+        set(platforms) == {"linux-x86_64", "linux-aarch64", "win64-msvc", "win64-mingw"},
+        "Missing measured platform",
+    )
+    guide = (root / "docs/docs/quickjs-turbo.md").read_text(encoding="utf-8")
+    for platform, panel in platforms.items():
+        raw = read(root / panel["receipt"])
+        check(
+            raw["tag"] == panel["baselineLabel"] == tag and raw["platform"] == platform,
+            f"{platform}: wrong release cohort",
+        )
+        check(
+            raw["source_commits"]["main"] == receipt["source_commits"]["main"],
+            f"{platform}: different engine source",
+        )
+        failed = {(e["engine"], e["name"]) for e in raw.get("compatibility_exceptions", [])}
+        expected = {(n, case) for n in raw["engines"] for case in raw["jet_cases"]} - failed
+        observed = [(r["engine"], r["name"]) for r in raw["jet_compatibility"]]
+        check(
+            len(observed) == len(expected) and set(observed) == expected,
+            f"{platform}: compatibility ledger",
+        )
+        for phase, key in (("compatibility", "jet_compatibility"), ("bench", "jet")):
+            for run in raw[key]:
                 check(
-                    abs(row[field] - cases[row["name"]]) < 0.001, f"{suite}: {row['name']} {peer}"
+                    run["payload"]["checks"] == raw["jet_checks"][phase][run["name"]],
+                    f"{platform}: {phase} fingerprint for {run['name']}",
                 )
-    print("Verified release report, baseline, README, history, four charts and 17 workloads.")
+        totals = summarize(raw)
+        values = totals["turbo"]
+        row = (
+            f"| {panel['title']} "
+            f"| {values['v8v7']:,.1f} | {values['micro56']:.2f} | {values['js17']:.2f} "
+            f"| {values['rss']:.1f} |"
+        )
+        for document in (readme, report, guide, baseline):
+            check(row in document, f"{platform}: default release row")
+        details = (root / panel["sourceDoc"]).read_text(encoding="utf-8")
+        for peer, val in totals.items():
+            jet = "—" if val["js17"] is None else f"{val['js17']:.2f}"
+            check(
+                f"| {raw['engines'][peer]['label']} | {val['v8v7']:,.1f} | {val['micro56']:.2f} "
+                f"| {jet} | {val['rss']:.1f} |" in details,
+                f"{platform}: {peer} report row",
+            )
+        for suite, rows, node_field in (
+            ("v8_cases", panel["v8SubtestBars"], "node"),
+            ("jet_cases", panel["jetstream17"]["cases"], "v8"),
+        ):
+            for peer in PEERS:
+                cases = totals[peer][suite]
+                check(
+                    len(rows) == len(cases) and {r["name"] for r in rows} == set(cases),
+                    f"{platform}: {suite} workloads",
+                )
+                field = {"ng": "stock", "node": node_field}.get(peer, peer)
+                for r in rows:
+                    check(r[field] == cases[r["name"]], f"{platform}: {suite}/{peer}/{r['name']}")
+        for peer, field in (
+            ("turbo", "turboBodyMs"),
+            ("ng", "stockBodyMs"),
+            ("node", "v8BodyMs"),
+            ("bellard", "bellardBodyMs"),
+        ):
+            check(
+                panel["jetstream17"]["summary"][field] == totals[peer]["js17"],
+                f"{platform}: {field}",
+            )
+    print("Verified four platform cohorts, peer tables, history and per-workload charts.")
 
 
 if __name__ == "__main__":

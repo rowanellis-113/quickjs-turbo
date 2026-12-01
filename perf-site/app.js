@@ -344,7 +344,7 @@ function renderJetStreamCard(js) {
   const s = js.summary;
   const hasV8 = Number.isFinite(s.v8BodyMs);
 
-  const topCases = [...js.cases]
+  const topCases = js.cases.filter((c) => Number.isFinite(c.stock))
     .sort((a, b) => b.stock / b.turbo - a.stock / a.turbo)
     .slice(0, 6);
 
@@ -365,19 +365,19 @@ function renderJetStreamCard(js) {
 
   const rows = js.cases
     .map((c) => {
-      const vsStock = c.stock / c.turbo;
+      const vsStock = Number.isFinite(c.stock) ? c.stock / c.turbo : null;
       const vsBel = c.bellard / c.turbo;
       const rowHasV8 = hasV8 && Number.isFinite(c.v8);
       const vsV8 = rowHasV8 ? c.v8 / c.turbo : null;
       return `
         <tr>
           <td class="mono">${c.name}</td>
-          <td class="num">${c.stock.toFixed(1)}</td>
+          <td class="num">${c.stock?.toFixed(1) ?? "—"}</td>
           <td class="num">${c.bellard.toFixed(1)}</td>
           <td class="num"><strong>${c.turbo.toFixed(1)}</strong></td>
           ${hasV8 ? `<td class="num">${rowHasV8 ? c.v8.toFixed(1) : "—"}</td>` : ""}
           <td class="num">
-            <span class="pill-speed ${vsStock < 1.01 ? "pill-neutral" : ""}">${vsStock.toFixed(2)}×</span>
+            <span class="pill-speed ${vsStock < 1.01 ? "pill-neutral" : ""}">${vsStock === null ? "—" : vsStock.toFixed(2) + "×"}</span>
           </td>
           <td class="num">
             <span class="pill-speed ${vsBel < 1.01 ? "pill-neutral" : ""}">${vsBel.toFixed(2)}×</span>
@@ -404,14 +404,14 @@ function renderJetStreamCard(js) {
           <p class="panel-subtitle">${js.subtitle}</p>
         </div>
         <div class="js17-summary">
-          <span class="badge badge-green">${s.turboBodyMs.toFixed(1)} ms (${s.vsStock.toFixed(2)}× NG · ${s.vsBellard.toFixed(2)}× Bel)</span>
+          <span class="badge badge-green">${s.turboBodyMs.toFixed(1)} ms (${s.vsStock === null ? "" : s.vsStock.toFixed(2) + "× NG · "}${s.vsBellard.toFixed(2)}× Bel)</span>
           <span class="badge">${s.rssNote}</span>
         </div>
       </div>
       <div class="js17-highlights">${highlightTiles}</div>
       <details class="compact-details">
         <summary>
-          <span>Full 17-workload breakdown (geomean ${s.turboBodyMs.toFixed(1)} ms vs ${s.stockBodyMs.toFixed(1)} ms NG)</span>
+          <span>Full 17-workload breakdown (geomean ${s.turboBodyMs.toFixed(1)} ms vs ${s.stockBodyMs === null ? "incomplete NG cohort" : s.stockBodyMs.toFixed(1) + " ms NG"})</span>
           <span class="mono details-hint">All 17 cases ▾</span>
         </summary>
         <div class="table-wrap" style="border:none; border-radius:0; box-shadow:none">
@@ -432,11 +432,11 @@ function renderJetStreamCard(js) {
               ${rows}
               <tr class="js17-geomean-row">
                 <td><strong>17-Case Geomean</strong></td>
-                <td class="num"><strong>${s.stockBodyMs.toFixed(1)}</strong></td>
+                <td class="num"><strong>${s.stockBodyMs?.toFixed(1) ?? "—"}</strong></td>
                 <td class="num"><strong>${s.bellardBodyMs.toFixed(1)}</strong></td>
                 <td class="num"><strong style="color:var(--accent-bright)">${s.turboBodyMs.toFixed(1)}</strong></td>
                 ${hasV8 ? `<td class="num"><strong>${s.v8BodyMs.toFixed(1)}</strong></td>` : ""}
-                <td class="num"><span class="pill-speed">${s.vsStock.toFixed(2)}×</span></td>
+                <td class="num"><span class="pill-speed">${s.vsStock === null ? "—" : s.vsStock.toFixed(2) + "×"}</span></td>
                 <td class="num"><span class="pill-speed">${s.vsBellard.toFixed(2)}×</span></td>
                 ${hasV8 ? `<td class="num"><span class="pill-speed pill-neutral">${s.vsV8Pct.toFixed(1)}%</span></td>` : ""}
               </tr>
@@ -468,7 +468,7 @@ function renderPlatformPanel(p, panel, peer = "node") {
         <td>${r.name}</td>
         <td class="num">${r.before}</td>
         <td class="num"><strong>${r.after}</strong></td>
-        <td class="num"><span class="pill-speed">${r.speedup.toFixed(2)}×</span></td>
+        <td class="num"><span class="pill-speed">${r.speedup === null ? "—" : r.speedup.toFixed(2) + "×"}</span></td>
       </tr>
     `,
     )
@@ -615,7 +615,17 @@ async function init() {
   renderHistory();
   new ResizeObserver(renderHistoryChart).observe(chart);
   const linux = DATA.platforms[RELEASE_PLATFORM];
-  renderPlatformPanel(linux, document.getElementById("platform-panel"));
+  const platform = document.getElementById("benchmark-platform");
+  for (const [id, data] of Object.entries(DATA.platforms)) {
+    platform.add(new Option(data.title, id));
+  }
+  const panel = document.getElementById("platform-panel");
+  platform.value = RELEASE_PLATFORM;
+  platform.addEventListener("change", () => {
+    const peer = panel.querySelector("[data-subtest-peer]").value;
+    renderPlatformPanel(DATA.platforms[platform.value], panel, peer);
+  });
+  renderPlatformPanel(linux, panel);
   const regexp = linux.v8SubtestBars.find((row) => row.name === "RegExp");
   document.getElementById("feature-regexp").textContent =
     `${linux.baselineLabel} · V8-v7 RegExp · ${(regexp.turbo / regexp.stock).toFixed(2)}× stock NG`;

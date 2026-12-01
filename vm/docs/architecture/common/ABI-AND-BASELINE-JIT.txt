@@ -1,6 +1,6 @@
 QuickJS-Turbo ABI Contract & Proposed Baseline JIT Architecture
 ===============================================================
-v0.17.0-turbo.6 on QuickJS-NG 0.17.0
+v0.17.0-turbo.7 on QuickJS-NG 0.17.0
 
 Status Note
 -----------
@@ -13,11 +13,12 @@ the shipping ABI. Section 2 proposes an optional bytecode-driven Baseline JIT.
 QuickJS-Turbo enforces a strict separation between the public embedder ABI and
 the internal register-frame execution ABI:
 
-1.1 Public C & Bytecode Wire ABI (100% Drop-In)
+1.1 Public C ABI and bytecode interchange
 - Upstream QuickJS-NG `0.17.0` (`quickjs.h`, `quickjs-libc.h`, `BC_VERSION 29`)
   remains byte-for-byte unmodified at the repository root.
-- Zero changes to public struct sizes, `JSValue` representation (`16 B`, tag at
-  offset `8`), or `JSRuntime`/`JSContext` public API semantics.
+- Public struct sizes and the 16-byte JSValue representation (tag offset 8) are unchanged.
+- RegExp literals with up to 254 explicit capture groups retain the existing v29 encoding. The extended representation for 255–65,535 groups requires an updated reader.
+- With QJS_REALM_ISOLATION enabled (the default), Promise reactions use the handler Realm, and JS_NewCFunctionData callbacks use their creation context. The OFF setting retains the previous caller-context behavior.
 - The v0.17.0-turbo.6 Linux x86-64 and ARM64 Test262 runs each executed 82,220
   cases with 40 known failures and zero new or changed failures. The earlier
   txiki.js v26.11.0 host check (`5133e8a`) is recorded in `PRODUCT-BASELINE.txt`.

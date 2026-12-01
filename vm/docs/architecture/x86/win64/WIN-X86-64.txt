@@ -1,5 +1,9 @@
 Windows x86-64 native ASM VM (WIN_X86_64)
 =========================================
+The December 1 turbo.7 measurements cover both toolchains. See ../../../benchmarks/turbo.7/win64-msvc.md for MSVC /MT and its matched-stack supplement, and ../../../benchmarks/turbo.7/win64-mingw.md for MinGW GCC 13.1.
+
+Historical qualification
+
 The MSVC and MinGW build and Test262 runs for v0.17.0-turbo.6 are listed in
 `../../common/PRODUCT-BASELINE.txt`. The Windows benchmarks below measured
 v0.17.0-turbo.4 (6ed860a, 2026-11-28) against QuickJS-NG 0.17.0 and the other peers.

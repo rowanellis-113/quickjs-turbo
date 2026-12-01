@@ -1,5 +1,9 @@
 Linux/glibc & musl AArch64 implementation and release boundaries
 ================================================================
+v0.17.0-turbo.7 ran on native AWS Graviton2. See ../../benchmarks/turbo.7/linux-aarch64.md for the seven measured configurations, hashes and the TypeScript repeat in the overview.
+
+Prior qualification
+
 For v0.17.0-turbo.6, the Linux ARM64 CI and Test262 runs passed. Test262 ran
 82,220 cases with 40 known failures and zero new or changed failures. See
 `../common/PRODUCT-BASELINE.txt` for the release run links.

@@ -1,5 +1,7 @@
 Linux AArch64 Hardware Benchmarks, 2026-11-28 (v0.17.0-turbo.4 Hardware Cohort)
 ===============================================================================
+For the December 1 turbo.7 Graviton2 session, see ../../benchmarks/turbo.7/linux-aarch64.md. The measurements below belong to the November 28 turbo.4 hardware cohort.
+
 Host: AWS Graviton2 Neoverse-N1 (Ubuntu, GCC 13.4, CPU1 serial, normal ASLR, FramePool 256).
 Hardware cohort release: `v0.17.0-turbo.4` (commit `6ed860a`, 2026-11-28).
 Measured `v0.17.0-turbo.4` ARM64 binary SHA-256:

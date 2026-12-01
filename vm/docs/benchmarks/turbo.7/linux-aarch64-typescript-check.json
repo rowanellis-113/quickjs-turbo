@@ -1,0 +1,456 @@
+{
+  "platform": "linux-aarch64",
+  "case": "typescript-octane",
+  "reason": "The main result differed between the two official blocks. Four additional reversed pairs use the unchanged runner and are kept separate.",
+  "core": 1,
+  "images": {
+    "turbo": "cebce14c0cdf80f4514a3008d8b221b84ef7d2f9ec0fa87e49f4b8fa83fe51e5",
+    "prior": "035ce28fe67329857ecc68c037ea2ecb87215d3c524eecae5c02098d4ee05d7c"
+  },
+  "rows": [
+    {
+      "engine": "turbo",
+      "block": 1,
+      "elapsed_s": 13.424925215076655,
+      "rss_kib": 174456,
+      "gate_wall_s": 13.200702941976488,
+      "gate_cpu_s": 13.2,
+      "core_steal_s": 0.0,
+      "host_sha256": "a59c5e10b5ecd8ae6bfa28cd2d7a1cf343d9b30071d72a8451afe7e0492f48b0",
+      "name": "typescript-octane",
+      "phase": "bench",
+      "cold_ms": 3118.6419999599457,
+      "warmup_ms": 3312.37900018692,
+      "body_ms": [
+        3304.4029998779297,
+        3393.063999891281
+      ],
+      "payload": {
+        "name": "typescript-octane",
+        "phase": "bench",
+        "load_ms": 71.90199995040894,
+        "init_ms": 0.0280001163482666,
+        "cold": {
+          "body_ms": 3118.6419999599457,
+          "prepare_ms": 0.005000114440917969
+        },
+        "warmup": {
+          "body_ms": 3312.37900018692,
+          "prepare_ms": 0.004999876022338867
+        },
+        "samples": [
+          {
+            "body_ms": 3304.4029998779297,
+            "prepare_ms": 0.006000041961669922
+          },
+          {
+            "body_ms": 3393.063999891281,
+            "prepare_ms": 0.006000041961669922
+          }
+        ],
+        "warm_elapsed_ms": 6697.521999835968,
+        "checks": {
+          "native_assertions_completed": true,
+          "compiler": {
+            "errors": 192,
+            "checksum": -412589664
+          }
+        },
+        "upstream_validation_present": false,
+        "supplemental_validation_completed": true
+      },
+      "natural_base": "0xb1e6e4770000"
+    },
+    {
+      "engine": "prior",
+      "block": 1,
+      "elapsed_s": 13.428086339030415,
+      "rss_kib": 174344,
+      "gate_wall_s": 13.206541768973693,
+      "gate_cpu_s": 13.2,
+      "core_steal_s": 0.0,
+      "host_sha256": "a59c5e10b5ecd8ae6bfa28cd2d7a1cf343d9b30071d72a8451afe7e0492f48b0",
+      "name": "typescript-octane",
+      "phase": "bench",
+      "cold_ms": 3143.2460000514984,
+      "warmup_ms": 3321.9710001945496,
+      "body_ms": [
+        3319.8440001010895,
+        3348.1369998455048
+      ],
+      "payload": {
+        "name": "typescript-octane",
+        "phase": "bench",
+        "load_ms": 73.01100015640259,
+        "init_ms": 0.0280001163482666,
+        "cold": {
+          "body_ms": 3143.2460000514984,
+          "prepare_ms": 0.006000041961669922
+        },
+        "warmup": {
+          "body_ms": 3321.9710001945496,
+          "prepare_ms": 0.00599980354309082
+        },
+        "samples": [
+          {
+            "body_ms": 3319.8440001010895,
+            "prepare_ms": 0.006999969482421875
+          },
+          {
+            "body_ms": 3348.1369998455048,
+            "prepare_ms": 0.006000041961669922
+          }
+        ],
+        "warm_elapsed_ms": 6668.026000022888,
+        "checks": {
+          "native_assertions_completed": true,
+          "compiler": {
+            "errors": 192,
+            "checksum": -412589664
+          }
+        },
+        "upstream_validation_present": false,
+        "supplemental_validation_completed": true
+      },
+      "natural_base": "0xc25a7cb60000"
+    },
+    {
+      "engine": "prior",
+      "block": 2,
+      "elapsed_s": 13.44554616510868,
+      "rss_kib": 174612,
+      "gate_wall_s": 13.22778673702851,
+      "gate_cpu_s": 13.22,
+      "core_steal_s": 0.0,
+      "host_sha256": "a59c5e10b5ecd8ae6bfa28cd2d7a1cf343d9b30071d72a8451afe7e0492f48b0",
+      "name": "typescript-octane",
+      "phase": "bench",
+      "cold_ms": 3144.3840000629425,
+      "warmup_ms": 3332.957999944687,
+      "body_ms": [
+        3321.949999809265,
+        3356.371999979019
+      ],
+      "payload": {
+        "name": "typescript-octane",
+        "phase": "bench",
+        "load_ms": 71.82500004768372,
+        "init_ms": 0.0279998779296875,
+        "cold": {
+          "body_ms": 3144.3840000629425,
+          "prepare_ms": 0.021999835968017578
+        },
+        "warmup": {
+          "body_ms": 3332.957999944687,
+          "prepare_ms": 0.006000041961669922
+        },
+        "samples": [
+          {
+            "body_ms": 3321.949999809265,
+            "prepare_ms": 0.005000114440917969
+          },
+          {
+            "body_ms": 3356.371999979019,
+            "prepare_ms": 0.004999876022338867
+          }
+        ],
+        "warm_elapsed_ms": 6678.3659999370575,
+        "checks": {
+          "native_assertions_completed": true,
+          "compiler": {
+            "errors": 192,
+            "checksum": -412589664
+          }
+        },
+        "upstream_validation_present": false,
+        "supplemental_validation_completed": true
+      },
+      "natural_base": "0xb07849dc0000"
+    },
+    {
+      "engine": "turbo",
+      "block": 2,
+      "elapsed_s": 13.371264501940459,
+      "rss_kib": 174516,
+      "gate_wall_s": 13.151638721814379,
+      "gate_cpu_s": 13.14,
+      "core_steal_s": 0.0,
+      "host_sha256": "a59c5e10b5ecd8ae6bfa28cd2d7a1cf343d9b30071d72a8451afe7e0492f48b0",
+      "name": "typescript-octane",
+      "phase": "bench",
+      "cold_ms": 3121.8860001564026,
+      "warmup_ms": 3302.4700000286102,
+      "body_ms": [
+        3290.447000026703,
+        3363.065999984741
+      ],
+      "payload": {
+        "name": "typescript-octane",
+        "phase": "bench",
+        "load_ms": 73.42899990081787,
+        "init_ms": 0.029000043869018555,
+        "cold": {
+          "body_ms": 3121.8860001564026,
+          "prepare_ms": 0.006999969482421875
+        },
+        "warmup": {
+          "body_ms": 3302.4700000286102,
+          "prepare_ms": 0.00599980354309082
+        },
+        "samples": [
+          {
+            "body_ms": 3290.447000026703,
+            "prepare_ms": 0.005000114440917969
+          },
+          {
+            "body_ms": 3363.065999984741,
+            "prepare_ms": 0.006000041961669922
+          }
+        ],
+        "warm_elapsed_ms": 6653.558000087738,
+        "checks": {
+          "native_assertions_completed": true,
+          "compiler": {
+            "errors": 192,
+            "checksum": -412589664
+          }
+        },
+        "upstream_validation_present": false,
+        "supplemental_validation_completed": true
+      },
+      "natural_base": "0xb8053b3c0000"
+    },
+    {
+      "engine": "turbo",
+      "block": 3,
+      "elapsed_s": 13.382083033910021,
+      "rss_kib": 174208,
+      "gate_wall_s": 13.167667273199186,
+      "gate_cpu_s": 13.16,
+      "core_steal_s": 0.009999999999990905,
+      "host_sha256": "a59c5e10b5ecd8ae6bfa28cd2d7a1cf343d9b30071d72a8451afe7e0492f48b0",
+      "name": "typescript-octane",
+      "phase": "bench",
+      "cold_ms": 3133.8570001125336,
+      "warmup_ms": 3307.324000120163,
+      "body_ms": [
+        3306.8559999465942,
+        3347.09299993515
+      ],
+      "payload": {
+        "name": "typescript-octane",
+        "phase": "bench",
+        "load_ms": 72.18800020217896,
+        "init_ms": 0.02700018882751465,
+        "cold": {
+          "body_ms": 3133.8570001125336,
+          "prepare_ms": 0.00599980354309082
+        },
+        "warmup": {
+          "body_ms": 3307.324000120163,
+          "prepare_ms": 0.006000041961669922
+        },
+        "samples": [
+          {
+            "body_ms": 3306.8559999465942,
+            "prepare_ms": 0.006000041961669922
+          },
+          {
+            "body_ms": 3347.09299993515,
+            "prepare_ms": 0.00800013542175293
+          }
+        ],
+        "warm_elapsed_ms": 6654.009999990463,
+        "checks": {
+          "native_assertions_completed": true,
+          "compiler": {
+            "errors": 192,
+            "checksum": -412589664
+          }
+        },
+        "upstream_validation_present": false,
+        "supplemental_validation_completed": true
+      },
+      "natural_base": "0xae74a03c0000"
+    },
+    {
+      "engine": "prior",
+      "block": 3,
+      "elapsed_s": 13.60333491791971,
+      "rss_kib": 175576,
+      "gate_wall_s": 13.38579530804418,
+      "gate_cpu_s": 13.38,
+      "core_steal_s": 0.0,
+      "host_sha256": "a59c5e10b5ecd8ae6bfa28cd2d7a1cf343d9b30071d72a8451afe7e0492f48b0",
+      "name": "typescript-octane",
+      "phase": "bench",
+      "cold_ms": 3176.013000011444,
+      "warmup_ms": 3382.6129999160767,
+      "body_ms": [
+        3351.815999984741,
+        3403.702000141144
+      ],
+      "payload": {
+        "name": "typescript-octane",
+        "phase": "bench",
+        "load_ms": 71.32699990272522,
+        "init_ms": 0.026999950408935547,
+        "cold": {
+          "body_ms": 3176.013000011444,
+          "prepare_ms": 0.006000041961669922
+        },
+        "warmup": {
+          "body_ms": 3382.6129999160767,
+          "prepare_ms": 0.006999969482421875
+        },
+        "samples": [
+          {
+            "body_ms": 3351.815999984741,
+            "prepare_ms": 0.006000041961669922
+          },
+          {
+            "body_ms": 3403.702000141144,
+            "prepare_ms": 0.006000041961669922
+          }
+        ],
+        "warm_elapsed_ms": 6755.56299996376,
+        "checks": {
+          "native_assertions_completed": true,
+          "compiler": {
+            "errors": 192,
+            "checksum": -412589664
+          }
+        },
+        "upstream_validation_present": false,
+        "supplemental_validation_completed": true
+      },
+      "natural_base": "0xade3e6e60000"
+    },
+    {
+      "engine": "prior",
+      "block": 4,
+      "elapsed_s": 13.383994322968647,
+      "rss_kib": 174672,
+      "gate_wall_s": 13.164324783952907,
+      "gate_cpu_s": 13.16,
+      "core_steal_s": 0.0,
+      "host_sha256": "a59c5e10b5ecd8ae6bfa28cd2d7a1cf343d9b30071d72a8451afe7e0492f48b0",
+      "name": "typescript-octane",
+      "phase": "bench",
+      "cold_ms": 3118.9989998340607,
+      "warmup_ms": 3314.878000020981,
+      "body_ms": [
+        3293.986000061035,
+        3363.2619998455048
+      ],
+      "payload": {
+        "name": "typescript-octane",
+        "phase": "bench",
+        "load_ms": 72.91000008583069,
+        "init_ms": 0.03000020980834961,
+        "cold": {
+          "body_ms": 3118.9989998340607,
+          "prepare_ms": 0.005000114440917969
+        },
+        "warmup": {
+          "body_ms": 3314.878000020981,
+          "prepare_ms": 0.006000041961669922
+        },
+        "samples": [
+          {
+            "body_ms": 3293.986000061035,
+            "prepare_ms": 0.006000041961669922
+          },
+          {
+            "body_ms": 3363.2619998455048,
+            "prepare_ms": 0.006000041961669922
+          }
+        ],
+        "warm_elapsed_ms": 6657.296999931335,
+        "checks": {
+          "native_assertions_completed": true,
+          "compiler": {
+            "errors": 192,
+            "checksum": -412589664
+          }
+        },
+        "upstream_validation_present": false,
+        "supplemental_validation_completed": true
+      },
+      "natural_base": "0xb6073eba0000"
+    },
+    {
+      "engine": "turbo",
+      "block": 4,
+      "elapsed_s": 13.438279087888077,
+      "rss_kib": 175684,
+      "gate_wall_s": 13.216354226926342,
+      "gate_cpu_s": 13.21,
+      "core_steal_s": 0.0,
+      "host_sha256": "a59c5e10b5ecd8ae6bfa28cd2d7a1cf343d9b30071d72a8451afe7e0492f48b0",
+      "name": "typescript-octane",
+      "phase": "bench",
+      "cold_ms": 3160.6429998874664,
+      "warmup_ms": 3317.199000120163,
+      "body_ms": [
+        3320.427999973297,
+        3346.202000141144
+      ],
+      "payload": {
+        "name": "typescript-octane",
+        "phase": "bench",
+        "load_ms": 71.61300015449524,
+        "init_ms": 0.0280001163482666,
+        "cold": {
+          "body_ms": 3160.6429998874664,
+          "prepare_ms": 0.0070002079010009766
+        },
+        "warmup": {
+          "body_ms": 3317.199000120163,
+          "prepare_ms": 0.004999876022338867
+        },
+        "samples": [
+          {
+            "body_ms": 3320.427999973297,
+            "prepare_ms": 0.006000041961669922
+          },
+          {
+            "body_ms": 3346.202000141144,
+            "prepare_ms": 0.006000041961669922
+          }
+        ],
+        "warm_elapsed_ms": 6666.672999858856,
+        "checks": {
+          "native_assertions_completed": true,
+          "compiler": {
+            "errors": 192,
+            "checksum": -412589664
+          }
+        },
+        "upstream_validation_present": false,
+        "supplemental_validation_completed": true
+      },
+      "natural_base": "0xc88af9c50000"
+    }
+  ],
+  "block_means_ms": {
+    "turbo": [
+      3348.7334998846054,
+      3326.756500005722,
+      3326.974499940872,
+      3333.3150000572205
+    ],
+    "prior": [
+      3333.990499973297,
+      3339.160999894142,
+      3377.7590000629425,
+      3328.62399995327
+    ]
+  },
+  "median_ms": {
+    "turbo": 3330.1447499990463,
+    "prior": 3336.5757499337196
+  },
+  "paired_ratio": 0.9988472178962451,
+  "driver_sha256": "778b343e6a849fcf3dc7e685471d66d41b77867ad1467d60459193a1309a07b9"
+}
