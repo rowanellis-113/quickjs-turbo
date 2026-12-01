@@ -26,11 +26,4 @@ RegExp literals with up to 254 explicit captures keep their v29 encoding. Patter
 
 ## Performance
 
-| Platform | V8-v7 score ↑ | micro56 ns/op ↓ | JetStream-17 body ms ↓ | V8 peak MiB ↓ |
-| --- | ---: | ---: | ---: | ---: |
-| Linux x86-64 | 2,375.2 | 39.06 | 131.37 | 156.7 |
-| Linux ARM64 | 1,336.4 | 69.40 | 219.46 | 157.5 |
-| Windows x64 · MSVC /MT | 2,166.2 | 43.64 | 146.11 | 185.6 |
-| Windows x64 · MinGW | 2,320.2 | 41.54 | 135.58 | 185.9 |
-
 The December 1 measurements compare seven configurations on each host, including Node 24.13.0 with `--jitless` and Bellard QuickJS 2026-06-04. On Windows MSVC, stock NG completed 16 of 17 JetStream cases at its default stack limit. The report includes a separate 2 MiB comparison. [Per-workload results, methods and binary hashes](https://github.com/rowanellis-113/quickjs-turbo/blob/v0.17.0-turbo.7/vm/docs/benchmarks/turbo.7/BENCHMARK-turbo.7.md) · [Interactive charts](https://rowanellis-113.github.io/quickjs-turbo/#platforms)

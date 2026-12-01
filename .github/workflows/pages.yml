@@ -12,7 +12,7 @@ on:
       - "vm/docs/benchmarks/**"
       - "vm/docs/architecture/x86/linux/BENCHMARK-*.md"
       - "vm/docs/architecture/x86/linux/benchmarks/*-peers.json"
-      - "vm/tools/x86/linux/check-release-peers.py"
+      - "vm/ci/check_release_peers.py"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
@@ -32,7 +32,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Check release peer measurements
-        run: python3 vm/tools/x86/linux/check-release-peers.py
+        run: python3 vm/ci/check_release_peers.py
       - uses: actions/configure-pages@v5
         with:
           enablement: true

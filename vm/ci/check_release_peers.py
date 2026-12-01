@@ -83,7 +83,7 @@ def summarize(receipt):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    root = Path(__file__).resolve().parents[4]
+    root = Path(__file__).resolve().parents[2]
     parser.add_argument("--site-data", type=Path, default=root / "perf-site/data/benchmarks.json")
     args = parser.parse_args()
     site = read(args.site_data)
@@ -155,7 +155,6 @@ def main():
         set(platforms) == {"linux-x86_64", "linux-aarch64", "win64-msvc", "win64-mingw"},
         "Missing measured platform",
     )
-    guide = (root / "docs/docs/quickjs-turbo.md").read_text(encoding="utf-8")
     for platform, panel in platforms.items():
         raw = read(root / panel["receipt"])
         check(
@@ -180,14 +179,8 @@ def main():
                     f"{platform}: {phase} fingerprint for {run['name']}",
                 )
         totals = summarize(raw)
-        values = totals["turbo"]
-        row = (
-            f"| {panel['title']} "
-            f"| {values['v8v7']:,.1f} | {values['micro56']:.2f} | {values['js17']:.2f} "
-            f"| {values['rss']:.1f} |"
-        )
-        for document in (readme, report, guide, baseline):
-            check(row in document, f"{platform}: default release row")
+        report_link = Path(panel["sourceDoc"]).relative_to(Path(report_path).parent).as_posix()
+        check(f"]({report_link})" in report, f"{platform}: missing platform report link")
         details = (root / panel["sourceDoc"]).read_text(encoding="utf-8")
         for peer, val in totals.items():
             jet = "—" if val["js17"] is None else f"{val['js17']:.2f}"

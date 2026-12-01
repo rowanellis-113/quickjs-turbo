@@ -22,15 +22,6 @@ On Linux x86-64, turbo.7 scored **2,375.2** on V8-v7, **0.63% above Node v24.13.
 | Bellard QuickJS 2026-06-04 | 1,448.8 | 55.64 | 190.25 | 146.1 |
 | QuickJS-NG 0.17.0 | 1,143.8 | 63.12 | 223.19 | 154.6 |
 
-**Default build across platforms**
-
-| Platform | V8-v7 score ↑ | micro56 ns/op ↓ | JetStream-17 body ms ↓ | V8 peak MiB ↓ |
-| --- | ---: | ---: | ---: | ---: |
-| Linux x86-64 | 2,375.2 | 39.06 | 131.37 | 156.7 |
-| Linux ARM64 | 1,336.4 | 69.40 | 219.46 | 157.5 |
-| Windows x64 · MSVC /MT | 2,166.2 | 43.64 | 146.11 | 185.6 |
-| Windows x64 · MinGW | 2,320.2 | 41.54 | 135.58 | 185.9 |
-
 [turbo.7 workload results, density mode and executable hashes](vm/docs/benchmarks/turbo.7/BENCHMARK-turbo.7.md) · [Interactive charts and engine comparisons](https://rowanellis-113.github.io/quickjs-turbo/#platforms)
 
 ---

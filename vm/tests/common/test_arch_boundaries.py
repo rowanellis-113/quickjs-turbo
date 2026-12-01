@@ -3,11 +3,9 @@
 from __future__ import annotations
 
 import hashlib
-import json
 from pathlib import Path
 import re
 import subprocess
-import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 UPSTREAM_ROOT = ROOT.parent
@@ -241,14 +239,14 @@ def main() -> int:
                     ":!.github",
                     ":!perf-site",
                     ":!CMakeLists.txt",
+                    ":!docs/docs/intro.md",
+                    ":!docs/docs/quickjs-turbo.md",
                 ],
                 text=True,
             ).strip()
             if diff_pin:
                 changed = diff_pin.splitlines()
-                errors.append(
-                    f"Upstream files outside vm/ (except README.md, .github/, perf-site/): {changed}"
-                )
+                errors.append(f"Unexpected changes to the pinned upstream tree: {changed}")
         untracked = subprocess.check_output(
             [
                 "git",

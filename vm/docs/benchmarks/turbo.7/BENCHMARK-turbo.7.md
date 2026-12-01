@@ -2,13 +2,6 @@
 
 Measured December 1, 2026 on the release engine at ad10d70b9d20572bf7d7c6706b94834f48ff22b5. The hashes in the receipts identify the measured executables. SDK archive checksums are published with the release.
 
-| Platform | V8-v7 score ↑ | micro56 ns/op ↓ | JetStream-17 body ms ↓ | V8 peak MiB ↓ |
-| --- | ---: | ---: | ---: | ---: |
-| Linux x86-64 | 2,375.2 | 39.06 | 131.37 | 156.7 |
-| Linux ARM64 | 1,336.4 | 69.40 | 219.46 | 157.5 |
-| Windows x64 · MSVC /MT | 2,166.2 | 43.64 | 146.11 | 185.6 |
-| Windows x64 · MinGW | 2,320.2 | 41.54 | 135.58 | 185.9 |
-
 ## Same-host peers on Linux x86-64
 
 | Engine | V8-v7 score ↑ | micro56 ns/op ↓ | JetStream-17 body ms ↓ | V8-v7 peak MiB ↓ |
