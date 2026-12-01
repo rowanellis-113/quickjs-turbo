@@ -134,6 +134,10 @@ for (const chars of ["a-c", "a-cx-z", "0-2a-cx-z", "0-2A-Ca-cx-z"]) {
     check(m.indices[1][1] === length && !re.test(prefix + "c!"), "range boundary");
   }
 }
+const run = "a".repeat(4096) + "cc";
+check(/^(?=([a-c]*)(cc)$)\1cc$/.exec(run)[1].length === 4096, "lookahead retains capture");
+check(/^(?![a-c]*b$)([a-c]*)cc$/.exec(run)[1].length === 4096, "negative lookahead retry");
+check(/^([a-c]*)(cc)$/.exec("cc")[1] === "", "backtrack to first byte");
 for (const [re, text, match] of [
   [/ab/, "zab", "ab"],
   [/a./, "zax", "ax"],

@@ -150,6 +150,14 @@ static no_inline intptr_t FRAME_RE_EXEC_NAME(REExecContext *s, uint8_t **capture
                 pc = sp[-3].ptr;
                 cptr = sp[-2].ptr;
                 type = sp[-1].bp.type;
+#if defined(FRAME_RE_CBUF_TYPE) && FRAME_RE_CBUF_TYPE == 0
+                /* The adjacent lower split stores the first position at sp[-5].
+                   Leave it to handle that last retry on the normal pop path. */
+                if (type == RE_EXEC_STATE_BYTE_RUN && cptr > sp[-5].ptr + 1) {
+                    sp[-2].ptr--;
+                    break;
+                }
+#endif
                 bp = s->stack_buf + sp[-1].bp.val;
                 sp -= 3;
                 if (type != RE_EXEC_STATE_LOOKAHEAD)
@@ -301,34 +309,49 @@ static no_inline intptr_t FRAME_RE_EXEC_NAME(REExecContext *s, uint8_t **capture
                 pc += 4;
 #if defined(FRAME_RE_CBUF_TYPE) && FRAME_RE_CBUF_TYPE == 0
                 /* Greedy byte class: SPLIT next, RANGE, GOTO back to this split.
-                   Keep one normal retry frame per position and the original
-                   back-edge poll. The exit can still backtrack into the run. */
+                   The lower frame holds the first retry position; an adjacent frame
+                   enumerates the rest in descending order. Both have ordinary
+                   split-frame layout so lookahead can discard them normally. */
                 if (opcode == REOP_split_next_first && val >= 12 && val <= 24 &&
                     (size_t)(s->bytecode_end - pc) > val && pc[0] == REOP_range) {
                     unsigned n = get_u16(pc + 1);
                     const uint8_t *exit_pc = pc + val;
                     if (val == 8 + 4 * n && exit_pc[-5] == REOP_goto &&
                         get_u32(exit_pc - 4) == 0u - (val + 5)) {
-                        for (;;) {
-                            CHECK_STACK_SPACE(3);
-                            sp[0].ptr = (uint8_t *)exit_pc;
-                            sp[1].ptr = (uint8_t *)cptr;
-                            sp[2].bp.val = bp - s->stack_buf;
-                            sp[2].bp.type = RE_EXEC_STATE_SPLIT;
-                            sp += 3;
-                            bp = sp;
-                            if (cptr == cbuf_end)
-                                goto no_match;
-                            c = *cptr;
+                        const uint8_t *first = cptr;
+                        while (cptr < cbuf_end) {
                             unsigned i = 0;
+                            c = *cptr;
                             while (i < n && c > get_u16(pc + 5 + 4 * i))
                                 i++;
                             if (i == n || c < get_u16(pc + 3 + 4 * i))
-                                goto no_match;
+                                break;
                             cptr++;
                             if (lre_poll_timeout(s))
                                 return LRE_RET_TIMEOUT;
                         }
+                        if (cptr != first) {
+                            int slots = cptr - first > 1 ? 6 : 3;
+                            CHECK_STACK_SPACE(slots);
+                            sp[0].ptr = (uint8_t *)exit_pc;
+                            sp[1].ptr = (uint8_t *)first;
+                            sp[2].bp.val = bp - s->stack_buf;
+                            sp[2].bp.type = RE_EXEC_STATE_SPLIT;
+                            sp += 3;
+                            bp = sp;
+                            if (cptr - first > 1) {
+                                sp[0].ptr = (uint8_t *)exit_pc;
+                                sp[1].ptr = (uint8_t *)(cptr - 1);
+                                sp[2].bp.val = bp - s->stack_buf;
+                                sp[2].bp.type = RE_EXEC_STATE_BYTE_RUN;
+                                sp += 3;
+                                bp = sp;
+                            }
+                        }
+                        if (lre_poll_timeout(s))
+                            return LRE_RET_TIMEOUT;
+                        pc = exit_pc;
+                        RE_VM_NEXT();
                     }
                 }
                 if ((int)val > 0 && cptr < cbuf_end) {
