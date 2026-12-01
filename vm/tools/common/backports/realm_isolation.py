@@ -91,6 +91,35 @@ def core_overlay(text):
         "optional cross-realm job root",
     )
 
+    text = _replace_exact_lines(
+        text,
+        """static __exception int perform_promise_then(JSContext *ctx,
+                                            JSValueConst promise,
+                                            JSValueConst *resolve_reject,
+                                            JSValueConst *cap_resolving_funcs)
+{
+    JSPromiseData *s = JS_GetOpaque(promise, JS_CLASS_PROMISE);
+    JSPromiseReactionData *rd_array[2], *rd;
+    int i, j;
+
+    rd_array[0] = NULL;
+    rd_array[1] = NULL;
+""",
+        """static __exception int perform_promise_then(JSContext *ctx, JSValueConst promise,
+                    JSValueConst *resolve_reject, JSValueConst *cap_resolving_funcs)
+{
+    JSPromiseData *s = JS_GetOpaque(promise, JS_CLASS_PROMISE);
+    JSPromiseReactionData *rd_array[2], *rd;
+    int i, j, ret;
+    if (s->promise_state == JS_PROMISE_FULFILLED) {
+        ret = js_enqueue_fulfilled_reaction(ctx, promise_reaction_job, resolve_reject[0], cap_resolving_funcs, s->promise_result);
+        if (ret == 0) s->is_handled = true;
+        return ret;
+    }
+""",
+        "enqueue fulfilled reactions directly",
+    )
+
     # ============ Fix B: C data functions own a realm ============
     # B1. Add a realm field to JSCFunctionDataRecord (merge onto magic line).
     text = _replace_exact_lines(

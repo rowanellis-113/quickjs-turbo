@@ -124,4 +124,22 @@ for (const [source, flags, text, answer] of [
   check(value && value[0] === answer, "fallback " + source);
   cases++;
 }
+// A greedy byte class must keep every backtracking position, including the end.
+for (const chars of ["a-c", "a-cx-z", "0-2a-cx-z", "0-2A-Ca-cx-z"]) {
+  const re = new RegExp("^(" + "[" + chars + "]*)(cc)$", "d");
+  for (const length of [0, 7, 257]) {
+    const prefix = "a".repeat(length);
+    const m = re.exec(prefix + "cc");
+    check(m && m[1] === prefix && m[2] === "cc", "backtrack " + chars);
+    check(m.indices[1][1] === length && !re.test(prefix + "c!"), "range boundary");
+  }
+}
+for (const [re, text, match] of [
+  [/ab/, "zab", "ab"],
+  [/a./, "zax", "ax"],
+  [/\u6771\u4eac/, "x\u6771\u4eac", "\u6771\u4eac"],
+  [/ab/i, "xAB", "AB"],
+]) {
+  check(re.exec(text)[0] === match, "matched substring " + re);
+}
 (globalThis.print || console.log)("REGEXP_LITERAL_OK", cases, checksum);

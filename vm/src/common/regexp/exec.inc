@@ -213,7 +213,17 @@ static JSValue js_regexp_exec(JSContext *ctx, JSValueConst this_val, int argc, J
                 if (match[0] && match[1]) {
                     int start = (match[0] - str_buf) >> shift;
                     int end = (match[1] - str_buf) >> shift;
-                    val = js_sub_string(ctx, str, start, end);
+                    /* For a plain literal, the source is often exactly the matched
+                       string. Compare the actual units before sharing its immutable value. */
+                    JSString *pattern = re->pattern;
+                    int length = end - start;
+                    if (i == 0 && length > 1 && length <= 64 && length != str->len && pattern &&
+                        pattern->len == length && pattern->is_wide_char == shift &&
+                        !memcmp(match[0], str8(pattern), (size_t)length << shift)) {
+                        val = js_dup(JS_MKPTR(JS_TAG_STRING, pattern));
+                    } else {
+                        val = js_sub_string(ctx, str, start, end);
+                    }
                     if (unlikely(JS_IsException(val)))
                         goto fail;
                 }
