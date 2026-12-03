@@ -716,7 +716,7 @@
       ],
       "note": "December 3, 2026. Six configurations ran in alternating forward and reverse order. The controls include turbo.7 and turbo.8 density. All Node runs used --jitless. The linked report includes sorting, all workload medians, raw samples and executable hashes.",
       "jetstream17": {
-        "title": "JetStream-17 workloads (macOS x86-64)",
+        "title": "JetStream-17 workloads (Linux x86-64)",
         "subtitle": "Body time in milliseconds · lower is better",
         "summary": {
           "turboBodyMs": 129.87633875626682,
