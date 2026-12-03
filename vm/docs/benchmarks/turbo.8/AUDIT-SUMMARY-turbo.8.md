@@ -1,6 +1,6 @@
 # v0.17.0-turbo.8 Audit & Verification Summary
 
-Date: 2026-12-03  
+Date: 2026-12-03
 Engine snapshot: `16cf76ea8470ece153967ef894000725edce8b96+turbo.8` (strictly under `vm/`; all 19 upstream QuickJS-NG `0.17.0` root files untouched)
 
 ## 1. Completed Independent Audit Rounds

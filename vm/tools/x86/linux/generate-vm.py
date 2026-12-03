@@ -1173,6 +1173,7 @@ def apply_regression_fast_paths(stream, handlers, layout, slot_blocks=()):
                         "linux_get_el_str_drop1:",
                         "mov rax, r9",
                         "mov r10, QWORD PTR [rbx+56]",
+                        "xor edx, edx",
                         "call JS_LinuxHybridDropString1",
                         "inc r12",
                         "movzx eax, BYTE PTR [r12]",
