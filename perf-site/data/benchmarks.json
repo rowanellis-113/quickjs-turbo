@@ -716,7 +716,7 @@
       ],
       "note": "December 3, 2026. Six configurations ran in alternating forward and reverse order. The controls include turbo.7 and turbo.8 density. All Node runs used --jitless. The linked report includes sorting, all workload medians, raw samples and executable hashes.",
       "jetstream17": {
-        "title": "JetStream-17 workloads (Linux x86-64)",
+        "title": "JetStream-17 workloads (macOS x86-64)",
         "subtitle": "Body time in milliseconds · lower is better",
         "summary": {
           "turboBodyMs": 129.87633875626682,
@@ -1877,7 +1877,7 @@
       ],
       "note": "December 4, 2026 on real Intel MacBookPro14,1 (Core i5-7360U, Darwin 22.6.0, Apple Clang 15.0). Six configurations ran in alternating forward and reverse order under caffeinate -ims. The controls include turbo.5 and turbo.8 density; Bellard QuickJS 2026-06-04 was built with -O3 -DNDEBUG and all Node v26.4.0 runs used --jitless. The linked report includes sorting, all workload medians, raw samples and executable hashes.",
       "jetstream17": {
-        "title": "JetStream-17 workloads (Linux x86-64)",
+        "title": "JetStream-17 workloads (macOS x86-64)",
         "subtitle": "Body time in milliseconds · lower is better",
         "summary": {
           "turboBodyMs": 152.85216940790707,
