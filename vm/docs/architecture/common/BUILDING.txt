@@ -81,8 +81,11 @@ Full Test262 verification
   python3 -B vm/ci/verify_test262.py --runner build/linux/run-test262 --name linux-x86_64 \
     --threads 8 --output build/linux/test262-report.json
 
-The v0.17.0-turbo.6 Linux x86-64 release run recorded 40 known failures in
-82,220 cases, 4,802 excluded, 5,736 skipped and zero new or changed failures.
-These counts describe the November 30 run. See PRODUCT-BASELINE.txt for dated qualification records and the current SDK release.
+All five Test262 CI cohorts (Linux x86-64, Linux ARM64, Windows MSVC, Windows
+MinGW, and PORTABLE) passed on v0.17.0-turbo.8 (`f9cda551`); see
+`PRODUCT-BASELINE.txt` for the v0.17.0-turbo.8 CI, Debugger, and Test262 run
+links as well as earlier historical records (e.g. the November 30 v0.17.0-turbo.6
+Linux x86-64 baseline of 40 known failures in 82,220 cases, 4,802 excluded,
+5,736 skipped, zero new or changed failures).
 Since turbo.7 (including turbo.8), QJS_REALM_ISOLATION defaults to ON. A pre-generated SDK must match the consumer setting. Bundles produced before this option use OFF.
 Formatting setup and boundary checks: see `FORMAT.txt`.

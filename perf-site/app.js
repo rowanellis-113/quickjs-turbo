@@ -108,10 +108,34 @@ function renderPeerSummary() {
 }
 
 function renderHero() {
+  const ref = DATA.sourceRef || DATA.latestVersion;
+  const shortVer = DATA.latestVersion.split("-").pop();
   document.getElementById("header-version").textContent = DATA.latestVersion;
+  const releaseUrl = `https://github.com/rowanellis-113/quickjs-turbo/releases/tag/${DATA.latestVersion}`;
+  const heroReleaseLink = document.getElementById("hero-release-link");
+  if (heroReleaseLink) {
+    heroReleaseLink.href = releaseUrl;
+  }
+  const footerReleaseLink = document.getElementById("footer-release-link");
+  if (footerReleaseLink) {
+    footerReleaseLink.href = releaseUrl;
+    footerReleaseLink.textContent = `Release ${DATA.latestVersion}`;
+  }
+  const abiDocLink = document.getElementById("abi-doc-link");
+  if (abiDocLink) {
+    abiDocLink.href = `https://github.com/rowanellis-113/quickjs-turbo/blob/${ref}/vm/docs/architecture/common/ABI-AND-BASELINE-JIT.txt`;
+  }
+  const footerAuditLink = document.getElementById("footer-audit-link");
+  if (footerAuditLink) {
+    footerAuditLink.href = `https://github.com/rowanellis-113/quickjs-turbo/blob/${ref}/vm/docs/benchmarks/${shortVer}/AUDIT-SUMMARY-${shortVer}.md`;
+  }
+  const cmReceiptLink = document.getElementById("cm-receipt-link");
+  if (cmReceiptLink && DATA.compilerMemory?.receipt) {
+    cmReceiptLink.href = `https://github.com/rowanellis-113/quickjs-turbo/blob/${ref}/${DATA.compilerMemory.receipt}`;
+  }
   const reportLink = document.getElementById("hero-report-link");
   if (reportLink && DATA.heroComparison?.sourceDoc) {
-    reportLink.href = `https://github.com/rowanellis-113/quickjs-turbo/blob/${DATA.sourceRef || DATA.latestVersion}/${DATA.heroComparison.sourceDoc}`;
+    reportLink.href = `https://github.com/rowanellis-113/quickjs-turbo/blob/${ref}/${DATA.heroComparison.sourceDoc}`;
   }
 
   const metrics = DATA.heroMetrics;

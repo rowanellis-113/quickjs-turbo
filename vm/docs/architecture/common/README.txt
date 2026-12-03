@@ -11,6 +11,7 @@ FORMAT.txt: pinned formatters (clang-format, Ruff, cmakelang, Prettier, shfmt, P
 PRODUCT-BASELINE.txt: turbo.8 figures, compiler-memory baseline, SDK release link and dated qualification records.
 ABI-AND-BASELINE-JIT.txt: public/internal register-frame ABI contracts and optional bytecode-driven Baseline JIT design.
 OPTIMIZATIONS.txt: integrated cross-architecture optimization components, controls, and boundaries.
+OPTIMIZATION-TESTS.md: seeded cross-backend optimization fuzzing, ASM label tracing, and C coverage methodology.
 HYBRID-GC.txt: Hybrid Reference Counting, generational partial cycle GC, synchronous Fast RC, and ablation controls.
 
 2. Shared subsystem notes

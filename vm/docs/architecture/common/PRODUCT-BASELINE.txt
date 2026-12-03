@@ -31,6 +31,12 @@ See ../../benchmarks/turbo.8/BENCHMARK-turbo.8.md for all four cohorts, includin
 See ../../benchmarks/turbo.8/AUDIT-SUMMARY-turbo.8.md for the 5,203/5,203 eight-configuration CTest verification matrix and independent audit closures.
 Release SDKs and checksums: https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.8
 
+Release verification (v0.17.0-turbo.8, f9cda551)
+------------------------------------------------
+- CI (9/9 jobs across Linux x86-64, Linux ARM64, Windows MSVC/MinGW, macOS x86-64/ARM64, Sanitizers, Format & Release Peers): https://github.com/rowanellis-113/quickjs-turbo/actions/runs/47091672908
+- Debugger & CDP Inspector (6/6 jobs across Linux, Windows, macOS): https://github.com/rowanellis-113/quickjs-turbo/actions/runs/47091673202
+- Test262 (5/5 jobs across Linux x86-64, Linux ARM64, Windows MSVC, Windows MinGW, and PORTABLE): https://github.com/rowanellis-113/quickjs-turbo/actions/runs/47091673053
+
 Historical verification
 -----------------------
 Release verification for v0.17.0-turbo.6 (3eb7997a):

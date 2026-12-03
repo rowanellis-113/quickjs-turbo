@@ -36,6 +36,7 @@ The following regressions have dedicated CTest or artifact checks. The measureme
 - `vm/tests/common/test_bytecode_dump_bounds.py`: Debug `ENABLE_DUMPS` slice-boundary enforcement.
 - `vm/tests/common/test_compiler_memory_contracts.py` and `test_pregen_compiler_memory.py` verify the allocation formulas and require the receipt in native generated and pre-generated builds. The bundle test checks omitted files and altered formulas against the actual consumer.
 - `vm/tests/common/test_debugger_core.c`: `HeapProfiler` shared-source snapshot accounting.
+- `vm/tests/common/test_debugger_overlay_contract.py` (`interpreter-debugger-overlay-contract`): verifies zero-compile debugger isolation when `QJS_DEBUGGER=OFF` and guards debugger overlay invariants against interpreter edits.
 - `vm/tests/arm64/property-hints.c`: updated exact `code_len`-derived tail OOM assertions (2 tests brought into full instrumented suite).
 
 ## 3. Eight-Configuration Verification Matrix (5,203 / 5,203 PASS)
@@ -60,3 +61,10 @@ Additional static & host gates verified clean:
 - `vm/tests/x86/macos/test_macho_x86.py` reports `MACHO_X86_POLICY_OK`.
 - The public host reports `P0_P2_HOST_PASS`. The installed SDK symbol check in `vm/ci/check_sdk_probes.py` reports `SDK_PROBE_SYMBOLS_PASS` and requires a positive control from the private probe build.
 - `vm/ci/check_release_peers.py` & `vm/ci/release_version.py`: verified against all four `v0.17.0-turbo.8` platform receipts.
+
+## 4. Final CI, Debugger & Test262 Sign-Off (`f9cda551`)
+
+Following the benchmark freeze (`16cf76ea+turbo.8`), two x86-64 generator bug fixes (`ae5351d7` and `f9cda551` in `vm/tools/x86/linux/generate-vm.py`, covering `JS_LinuxGetArrayElStrKey` and `JS_LinuxPutArrayElObjInt` decline fallback) and the permanent `interpreter-debugger-overlay-contract` test were verified across all GitHub Actions workflows on `main@f9cda551`:
+- **CI** (`9/9 PASS`, including `MACOS_X86_64 + SDK`): `https://github.com/rowanellis-113/quickjs-turbo/actions/runs/47091672908`
+- **Debugger** (`6/6 PASS`): `https://github.com/rowanellis-113/quickjs-turbo/actions/runs/47091673202`
+- **Test262** (`5/5 PASS`): `https://github.com/rowanellis-113/quickjs-turbo/actions/runs/47091673053`

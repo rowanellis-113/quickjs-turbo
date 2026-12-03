@@ -7,11 +7,11 @@ Zero JIT · `0 RWX` · 100% `quickjs.h` drop-in on [QuickJS-NG](https://github.c
 
 [![CI](https://github.com/rowanellis-113/quickjs-turbo/actions/workflows/ci.yml/badge.svg)](https://github.com/rowanellis-113/quickjs-turbo/actions/workflows/ci.yml)
 [![Test262](https://github.com/rowanellis-113/quickjs-turbo/actions/workflows/test262.yml/badge.svg)](https://github.com/rowanellis-113/quickjs-turbo/actions/workflows/test262.yml)
-[![Release](https://img.shields.io/github/v/release/rowanellis-113/quickjs-turbo?include_prereleases&label=release)](https://github.com/rowanellis-113/quickjs-turbo/releases)
+[![Release](https://img.shields.io/github/v/release/rowanellis-113/quickjs-turbo?include_prereleases&label=release)](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.8)
 [![Benchmarks](https://img.shields.io/badge/benchmarks-perf--site-f59e0b)](https://rowanellis-113.github.io/quickjs-turbo/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-[Interactive Benchmarks](https://rowanellis-113.github.io/quickjs-turbo/#platforms) · [Quick Start](#quick-start) · [Release Guide](docs/docs/quickjs-turbo.md) · [Prebuilt SDKs](https://github.com/rowanellis-113/quickjs-turbo/releases)
+[Interactive Benchmarks](https://rowanellis-113.github.io/quickjs-turbo/#platforms) · [Quick Start](#quick-start) · [Release Guide](docs/docs/quickjs-turbo.md) · [Prebuilt SDKs (`v0.17.0-turbo.8`)](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.8)
 
 </div>
 
@@ -53,7 +53,7 @@ Same-host Linux x86-64 comparison (**v0.17.0-turbo.8**, Ryzen 3 3300X, GCC 13.3)
 
 ## Quick Start
 
-Download prebuilt SDKs (`libqjs`, `qjs`, `qjsc`) from **[GitHub Releases](https://github.com/rowanellis-113/quickjs-turbo/releases)**, or build from source (CMake `3.20+`, Ninja, Python `3.9+`):
+Download prebuilt SDKs (`libqjs`, `qjs`, `qjsc`) from **[v0.17.0-turbo.8 Release](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.8)**, or build from source (CMake `3.20+`, Ninja, Python `3.9+`):
 
 ```sh
 cmake -S vm -B build/release -G Ninja -DCMAKE_BUILD_TYPE=Release
