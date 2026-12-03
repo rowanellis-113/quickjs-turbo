@@ -78,10 +78,17 @@ QJS_JSON_VECTOR_INLINE QJSJSONVector qjs_json_vec_interleave_high(QJSJSONVector 
 }
 QJS_JSON_VECTOR_INLINE unsigned qjs_json_vec_sign_mask(QJSJSONVector v)
 {
+    uint32x2_t lo32 = vreinterpret_u32_u8(vget_low_u8(v));
+    uint32x2_t hi32 = vreinterpret_u32_u8(vget_high_u8(v));
+    if (__builtin_expect(vget_lane_u64(vreinterpret_u64_u32(vorr_u32(lo32, hi32)), 0) == 0, 1))
+        return 0;
     const uint8x16_t weights = {1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128};
-    uint8x16_t packed = vmulq_u8(vshrq_n_u8(v, 7), weights);
-    return (unsigned)vaddv_u8(vget_low_u8(packed)) |
-           ((unsigned)vaddv_u8(vget_high_u8(packed)) << 8);
+    uint8x16_t sign = vreinterpretq_u8_s8(vshrq_n_s8(vreinterpretq_s8_u8(v), 7));
+    uint8x16_t bits = vandq_u8(sign, weights);
+    uint8x16_t p1 = vpaddq_u8(bits, bits);
+    uint8x16_t p2 = vpaddq_u8(p1, p1);
+    uint8x16_t p3 = vpaddq_u8(p2, p2);
+    return (unsigned)vgetq_lane_u16(vreinterpretq_u16_u8(p3), 0);
 }
 #undef QJS_JSON_VECTOR_INLINE
 #endif

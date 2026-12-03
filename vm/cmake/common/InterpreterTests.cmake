@@ -925,6 +925,20 @@ target_compile_features(interpreter-test-turbo_api PRIVATE c_std_11)
 target_link_libraries(interpreter-test-turbo_api PRIVATE quickjs-turbo::qjs)
 add_test(NAME interpreter-turbo-api COMMAND interpreter-test-turbo_api)
 set_tests_properties(interpreter-turbo-api PROPERTIES PASS_REGULAR_EXPRESSION "TURBO_API_PASS")
+if(Python3_EXECUTABLE
+   AND NOT EMSCRIPTEN
+   AND NOT CMAKE_SYSTEM_NAME STREQUAL "WASI")
+    add_test(
+        NAME interpreter-debugger-overlay-contract
+        COMMAND
+            "${Python3_EXECUTABLE}" -B
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_debugger_overlay_contract.py"
+            --source-root "${CMAKE_CURRENT_SOURCE_DIR}")
+    set_tests_properties(
+        interpreter-debugger-overlay-contract
+        PROPERTIES PASS_REGULAR_EXPRESSION "DEBUGGER_OVERLAY_CONTRACT_OK" FAIL_REGULAR_EXPRESSION
+                   "Traceback|RuntimeError|ValueError")
+endif()
 if(QJS_DEBUGGER)
     add_executable(interpreter-test-debugger_core tests/common/test_debugger_core.c)
     target_compile_features(interpreter-test-debugger_core PRIVATE c_std_11)
@@ -971,6 +985,198 @@ if(QJS_PROPERTY_IC)
                          PROPERTIES ENVIRONMENT "QJS_DISABLE_OWN_BYTECODE_TAIL=1")
 endif()
 
+add_test(NAME interpreter-p0-p2-opt
+         COMMAND qjs_exe "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_vm_interp_p0_p2.js")
+add_test(NAME interpreter-bigint-boundaries
+         COMMAND qjs_exe --std "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_vm_bigint.js")
+set_tests_properties(
+    interpreter-p0-p2-opt
+    PROPERTIES PASS_REGULAR_EXPRESSION "INTERP_P0_P2_OK" FAIL_REGULAR_EXPRESSION
+               "INTERP_P0_P2_FAIL|Error:|Assertion failed")
+
+add_executable(interpreter-test-p0_p2_host tests/common/native_p0_p2_host.c)
+target_compile_features(interpreter-test-p0_p2_host PRIVATE c_std_11)
+target_link_libraries(interpreter-test-p0_p2_host PRIVATE quickjs-turbo::qjs)
+add_test(NAME interpreter-p0-p2-host COMMAND interpreter-test-p0_p2_host)
+set_tests_properties(interpreter-p0-p2-host PROPERTIES PASS_REGULAR_EXPRESSION "P0_P2_HOST_PASS")
+
+# Build an isolated, non-installed probe test target carrying QJS_TEST_CTOR_CACHE_PROBES=1
+# so shipping qjs / qjs_exe / SDK artifacts never carry test-only probe code or symbols,
+# BUILD_SHARED_LIBS=ON links cleanly, and native assembly compile_commands stay single-owned.
+get_target_property(qjs_probe_defs qjs COMPILE_DEFINITIONS)
+get_target_property(qjs_probe_inc qjs INCLUDE_DIRECTORIES)
+get_target_property(qjs_probe_opts qjs COMPILE_OPTIONS)
+get_target_property(qjs_probe_deps qjs MANUALLY_ADDED_DEPENDENCIES)
+if(qjs_probe_defs)
+    list(REMOVE_ITEM qjs_probe_defs BUILDING_QJS_SHARED USING_QJS_SHARED)
+else()
+    set(qjs_probe_defs)
+endif()
+if(TARGET qjs-core AND NOT BUILD_SHARED_LIBS)
+    get_target_property(qjs_probe_core_sources qjs-core SOURCES)
+    get_target_property(qjs_probe_core_defs qjs-core COMPILE_DEFINITIONS)
+    get_target_property(qjs_probe_core_inc qjs-core INCLUDE_DIRECTORIES)
+    get_target_property(qjs_probe_core_opts qjs-core COMPILE_OPTIONS)
+    get_target_property(qjs_probe_core_deps qjs-core MANUALLY_ADDED_DEPENDENCIES)
+    add_library(qjs-test-p0_p2_probe_core OBJECT ${qjs_probe_core_sources})
+    if(qjs_probe_core_defs)
+        target_compile_definitions(qjs-test-p0_p2_probe_core PRIVATE ${qjs_probe_core_defs})
+    endif()
+    target_compile_definitions(qjs-test-p0_p2_probe_core PRIVATE QJS_TEST_CTOR_CACHE_PROBES=1)
+    if(qjs_probe_core_inc)
+        target_include_directories(qjs-test-p0_p2_probe_core BEFORE PRIVATE ${qjs_probe_core_inc})
+    endif()
+    if(qjs_probe_core_opts)
+        target_compile_options(qjs-test-p0_p2_probe_core PRIVATE ${qjs_probe_core_opts})
+    endif()
+    if(qjs_probe_core_deps)
+        add_dependencies(qjs-test-p0_p2_probe_core ${qjs_probe_core_deps})
+    endif()
+    set_target_properties(
+        qjs-test-p0_p2_probe_core
+        PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF
+                   INTERPROCEDURAL_OPTIMIZATION_RELEASE OFF
+                   INTERPROCEDURAL_OPTIMIZATION_RELWITHDEBINFO OFF
+                   INTERPROCEDURAL_OPTIMIZATION_MINSIZEREL OFF
+                   INTERPROCEDURAL_OPTIMIZATION_DEBUG OFF)
+
+    add_library(qjs-test-p0_p2_probe_cfg OBJECT src/common/internal/turbo-config.c)
+    if(qjs_probe_defs)
+        target_compile_definitions(qjs-test-p0_p2_probe_cfg PRIVATE ${qjs_probe_defs})
+    endif()
+    target_compile_definitions(qjs-test-p0_p2_probe_cfg PRIVATE QJS_TEST_CTOR_CACHE_PROBES=1)
+    if(qjs_probe_inc)
+        target_include_directories(qjs-test-p0_p2_probe_cfg BEFORE PRIVATE ${qjs_probe_inc})
+    endif()
+    if(qjs_probe_opts)
+        target_compile_options(qjs-test-p0_p2_probe_cfg PRIVATE ${qjs_probe_opts})
+    endif()
+    set_target_properties(
+        qjs-test-p0_p2_probe_cfg
+        PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF
+                   INTERPROCEDURAL_OPTIMIZATION_RELEASE OFF
+                   INTERPROCEDURAL_OPTIMIZATION_RELWITHDEBINFO OFF
+                   INTERPROCEDURAL_OPTIMIZATION_MINSIZEREL OFF
+                   INTERPROCEDURAL_OPTIMIZATION_DEBUG OFF)
+
+    add_executable(
+        interpreter-test-p0_p2_probes
+        tests/common/native_p0_p2_host.c $<TARGET_OBJECTS:qjs-test-p0_p2_probe_core>
+        $<TARGET_OBJECTS:qjs-test-p0_p2_probe_cfg>)
+    target_link_libraries(interpreter-test-p0_p2_probes PRIVATE qjs)
+else()
+    get_target_property(qjs_probe_sources qjs SOURCES)
+    get_target_property(qjs_probe_libs qjs LINK_LIBRARIES)
+    get_target_property(qjs_probe_launcher qjs C_COMPILER_LAUNCHER)
+    add_library(qjs-test-p0_p2_probe_lib STATIC ${qjs_probe_sources})
+    if(qjs_probe_defs)
+        target_compile_definitions(qjs-test-p0_p2_probe_lib PRIVATE ${qjs_probe_defs})
+    endif()
+    target_compile_definitions(qjs-test-p0_p2_probe_lib PRIVATE QJS_TEST_CTOR_CACHE_PROBES=1)
+    if(qjs_probe_inc)
+        target_include_directories(qjs-test-p0_p2_probe_lib BEFORE PRIVATE ${qjs_probe_inc})
+    endif()
+    target_include_directories(qjs-test-p0_p2_probe_lib PUBLIC "${QJS_UPSTREAM_DIR}"
+                                                               "${CMAKE_CURRENT_SOURCE_DIR}")
+    if(qjs_probe_opts)
+        target_compile_options(qjs-test-p0_p2_probe_lib PRIVATE ${qjs_probe_opts})
+    endif()
+    if(qjs_probe_libs)
+        target_link_libraries(qjs-test-p0_p2_probe_lib PUBLIC ${qjs_probe_libs})
+    endif()
+    if(qjs_probe_launcher)
+        set_property(TARGET qjs-test-p0_p2_probe_lib PROPERTY C_COMPILER_LAUNCHER
+                                                              "${qjs_probe_launcher}")
+    endif()
+    if(qjs_probe_deps)
+        add_dependencies(qjs-test-p0_p2_probe_lib ${qjs_probe_deps})
+    endif()
+    set_target_properties(
+        qjs-test-p0_p2_probe_lib
+        PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF
+                   INTERPROCEDURAL_OPTIMIZATION_RELEASE OFF
+                   INTERPROCEDURAL_OPTIMIZATION_RELWITHDEBINFO OFF
+                   INTERPROCEDURAL_OPTIMIZATION_MINSIZEREL OFF
+                   INTERPROCEDURAL_OPTIMIZATION_DEBUG OFF)
+
+    add_executable(interpreter-test-p0_p2_probes tests/common/native_p0_p2_host.c)
+    target_link_libraries(interpreter-test-p0_p2_probes PRIVATE qjs-test-p0_p2_probe_lib)
+endif()
+set(qjs_test_vm_instrument OFF)
+if(qjs_probe_defs)
+    string(FIND "${qjs_probe_defs}" "VM_INSTRUMENT" qjs_vm_inst_idx)
+    if(NOT qjs_vm_inst_idx EQUAL -1)
+        set(qjs_test_vm_instrument ON)
+    endif()
+endif()
+target_compile_features(interpreter-test-p0_p2_probes PRIVATE c_std_11)
+target_compile_definitions(
+    interpreter-test-p0_p2_probes
+    PRIVATE QJS_TEST_CTOR_CACHE_PROBES=1 QJS_TEST_HAS_PROPERTY_IC=$<BOOL:${QJS_PROPERTY_IC}>
+            QJS_TEST_VM_INSTRUMENT=$<BOOL:${qjs_test_vm_instrument}>)
+add_test(NAME interpreter-p0-p2-probes COMMAND interpreter-test-p0_p2_probes)
+
 add_test(NAME interpreter-arch-boundaries
          COMMAND "${Python3_EXECUTABLE}" -B
                  "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_arch_boundaries.py")
+
+add_executable(interpreter-test-compiler_memory tests/common/native_compiler_memory.c)
+target_compile_features(interpreter-test-compiler_memory PRIVATE c_std_11)
+target_link_libraries(interpreter-test-compiler_memory PRIVATE quickjs-turbo::qjs)
+if(QJS_OWN_BYTECODE_RECEIPT_FILE AND NOT BUILD_SHARED_LIBS)
+    target_compile_definitions(interpreter-test-compiler_memory
+                               PRIVATE QJS_TEST_OWN_BYTECODE_TAIL=1)
+    add_test(NAME interpreter-own-bytecode-tail COMMAND interpreter-test-compiler_memory
+                                                        --own-bytecode-tail)
+endif()
+if(WIN32
+   AND CMAKE_C_COMPILER_ID STREQUAL "GNU"
+   AND QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "WIN_X86_64"
+   AND NOT BUILD_SHARED_LIBS)
+    target_compile_definitions(interpreter-test-compiler_memory PRIVATE QJS_TEST_WRAP_MINGW_ARENA=1)
+    target_link_options(interpreter-test-compiler_memory PRIVATE "-Wl,--wrap=malloc,--wrap=free")
+endif()
+if(NOT BUILD_SHARED_LIBS
+   AND CMAKE_SYSTEM_NAME STREQUAL "Linux"
+   AND NOT ANDROID
+   AND NOT EMSCRIPTEN)
+    target_compile_definitions(interpreter-test-compiler_memory PRIVATE QJS_TEST_WRAP_MALLOC_TRIM=1)
+    target_link_options(interpreter-test-compiler_memory PRIVATE "-Wl,--wrap=malloc_trim")
+endif()
+add_test(NAME interpreter-compiler-memory COMMAND interpreter-test-compiler_memory)
+
+if(Python3_EXECUTABLE)
+    set(qjs_cm_contract_args --build-dir "${CMAKE_CURRENT_BINARY_DIR}")
+    if(QJS_OWN_BYTECODE_RECEIPT_FILE)
+        list(APPEND qjs_cm_contract_args --require-receipt "${QJS_OWN_BYTECODE_RECEIPT_FILE}")
+        if(NOT QJS_USE_PREGEN_ASM)
+            add_test(
+                NAME interpreter-pregen-compiler-memory
+                COMMAND
+                    "${Python3_EXECUTABLE}" -B
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_pregen_compiler_memory.py"
+                    --cmake "${CMAKE_COMMAND}" --ctest "${CMAKE_CTEST_COMMAND}" --build-dir
+                    "${CMAKE_CURRENT_BINARY_DIR}" --cache-dir "${CMAKE_BINARY_DIR}" --receipt
+                    "${QJS_OWN_BYTECODE_RECEIPT_FILE}")
+        endif()
+    endif()
+    add_test(
+        NAME interpreter-compiler-memory-contracts
+        COMMAND
+            "${Python3_EXECUTABLE}" -B
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_compiler_memory_contracts.py"
+            ${qjs_cm_contract_args})
+
+    if(CMAKE_BUILD_TYPE MATCHES "Debug"
+       AND NOT EMSCRIPTEN
+       AND NOT CMAKE_SYSTEM_NAME STREQUAL "WASI")
+        add_test(
+            NAME interpreter-bytecode-dump-bounds
+            COMMAND
+                "${Python3_EXECUTABLE}" -B
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_bytecode_dump_bounds.py" --exe
+                "$<TARGET_FILE:qjs_exe>" --runner ${CMAKE_CROSSCOMPILING_EMULATOR})
+        set_tests_properties(interpreter-bytecode-dump-bounds
+                             PROPERTIES PASS_REGULAR_EXPRESSION "BYTECODE_DUMP_BOUNDS_PASS")
+    endif()
+endif()

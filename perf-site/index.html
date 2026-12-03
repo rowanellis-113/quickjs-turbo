@@ -3,10 +3,10 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>QuickJS-Turbo — V8 --jitless Parity, Zero JIT, 100% quickjs.h ABI</title>
+    <title>QuickJS-Turbo — V8 --jitless Speed, Zero JIT, 100% quickjs.h ABI</title>
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <link rel="shortcut icon" href="./favicon.svg" />
-    <meta name="theme-color" content="#080a0f" />
+    <meta name="theme-color" content="#090b10" />
     <meta
       name="description"
       content="QuickJS-Turbo brings V8 --jitless throughput to QuickJS-NG 0.17.0 with zero JIT, 0 RWX memory, and 100% quickjs.h ABI compatibility."
@@ -24,20 +24,21 @@
     <header class="site-header">
       <div class="container header-inner">
         <a href="#top" class="brand">
-          <span class="brand-mark">⚡</span>
+          <span class="brand-mark" aria-hidden="true">⚡</span>
           <span>QuickJS-Turbo</span>
-          <span class="brand-ver" id="header-version">v0.17.0-turbo.7</span>
+          <span class="brand-ver" id="header-version">v0.17.0-turbo.8</span>
         </a>
         <nav class="nav-links" aria-label="Primary">
           <a href="#platforms">Benchmarks</a>
+          <a href="#memory">Memory</a>
           <a href="#history">History</a>
-          <a href="#architecture">Architecture</a>
+          <a href="#architecture">Design</a>
           <a href="#quickstart">Quick Start</a>
         </nav>
         <div class="header-actions">
           <button
             type="button"
-            class="theme-toggle"
+            class="icon-btn"
             id="theme-toggle"
             aria-label="Toggle color theme"
           >
@@ -49,7 +50,7 @@
             target="_blank"
             rel="noopener"
           >
-            GitHub
+            GitHub ↗
           </a>
         </div>
       </div>
@@ -60,48 +61,50 @@
       <section class="hero">
         <div class="container">
           <div class="hero-grid">
-            <div>
-              <div class="eyebrow">Zero JIT · 0 RWX · 100% quickjs.h ABI Drop-In</div>
+            <div class="hero-copy">
+              <div class="eyebrow">Zero JIT · 0 RWX · 100% quickjs.h Drop-In</div>
               <h1>
                 <span class="mono">V8 --jitless</span> speed in a
                 <span class="accent">QuickJS-sized</span> binary.
               </h1>
               <p class="hero-lead">
-                Compare QuickJS-Turbo with Node <code>--jitless</code>, Bellard QuickJS 2026-06-04 and QuickJS-NG on Linux x86-64, Linux ARM64 and Windows x64 (MSVC and MinGW).
+                Ahead-of-time native register VMs layered over unmodified QuickJS-NG
+                <code>0.17.0</code>. Same-host verified on Linux x86-64, Linux ARM64, and Windows x64.
               </p>
               <div class="hero-cta">
                 <a class="btn btn-primary" href="#platforms">Explore Benchmarks</a>
                 <a class="btn btn-secondary" href="#quickstart">Quick Start</a>
                 <a
-                  class="btn btn-secondary"
+                  class="btn btn-ghost"
                   href="https://github.com/rowanellis-113/quickjs-turbo/releases"
                   target="_blank"
                   rel="noopener"
-                  >SDKs ↗</a
+                  >Prebuilt SDKs ↗</a
                 >
               </div>
             </div>
 
-            <div class="panel-card">
-              <div class="hero-metric-tabs" id="hero-metric-tabs" role="tablist"></div>
-              <div class="panel-header" style="margin-bottom: 14px">
+            <div class="panel-card hero-chart-card">
+              <div class="segmented-tabs" id="hero-metric-tabs" role="tablist" aria-label="Hero benchmark metric"></div>
+              <div class="panel-header compact">
                 <div>
                   <h2 class="panel-title" id="hero-title">V8-v7 Whole Score</h2>
                   <p class="panel-subtitle" id="hero-cohort">
-                    v0.17.0-turbo.7 · Linux x86-64 · Ryzen 3 3300X · GCC 13.3 · CPU 2
+                    v0.17.0-turbo.8 · Linux x86-64 · Ryzen 3 3300X · CPU 2
                   </p>
                 </div>
                 <span class="badge" id="hero-badge">Higher is better</span>
               </div>
               <div class="bar-list" id="hero-bars"></div>
               <div class="bar-footnote">
-                <span id="hero-footnote">Median of four runs per engine. All eight subtests completed.</span>
+                <span id="hero-footnote">Median of four runs per engine.</span>
                 <a
-                  href="https://github.com/rowanellis-113/quickjs-turbo/blob/v0.17.0-turbo.7/vm/docs/benchmarks/turbo.7/BENCHMARK-turbo.7.md"
+                  id="hero-report-link"
+                  href="https://github.com/rowanellis-113/quickjs-turbo/blob/v0.17.0-turbo.8/vm/docs/benchmarks/turbo.8/BENCHMARK-turbo.8.md"
                   target="_blank"
                   rel="noopener"
-                  class="mono"
-                  >Release measurements ↗</a
+                  class="mono link-accent"
+                  >Receipts &amp; hashes ↗</a
                 >
               </div>
             </div>
@@ -114,35 +117,66 @@
               <div class="kpi-label" id="kpi-node-scores"></div>
             </div>
             <div class="kpi-card">
-              <div class="kpi-value" id="kpi-bellard-v8">—</div>
-              <div class="kpi-title">V8-v7 vs Bellard QuickJS</div>
-              <div class="kpi-label">2026-06-04 release</div>
+              <div class="kpi-value" id="kpi-node-micro">—</div>
+              <div class="kpi-title">micro56 vs Node --jitless</div>
+              <div class="kpi-label" id="kpi-node-micro-sub"></div>
             </div>
             <div class="kpi-card">
               <div class="kpi-value" id="kpi-turbo-rss">—</div>
-              <div class="kpi-title">Turbo V8-v7 peak RSS</div>
+              <div class="kpi-title">Peak RSS (V8-v7)</div>
               <div class="kpi-label" id="kpi-node-rss"></div>
             </div>
             <div class="kpi-card">
-              <div class="kpi-value">0 RWX</div>
-              <div class="kpi-title">Zero JIT Safety</div>
-              <div class="kpi-label">Native interpreter</div>
+              <div class="kpi-value green" id="kpi-compile-heap">—</div>
+              <div class="kpi-title">Bundle Compile Heap</div>
+              <div class="kpi-label" id="kpi-compile-sub">vs turbo.7 · 0 RWX</div>
             </div>
           </div>
         </div>
       </section>
 
-      <!-- Cross-Platform Benchmarks (Primary Focus) -->
+      <!-- Platform Benchmarks -->
       <section class="section" id="platforms">
         <div class="container">
-          <div class="section-head">
-            <h2>Release benchmarks by platform</h2>
-            <p>Compare seven configurations on each host. Select a platform and a reference engine to inspect the individual workloads.</p>
+          <div class="section-row">
+            <div class="section-head">
+              <div class="section-kicker">Four-Platform Verification</div>
+              <h2>Release Benchmarks</h2>
+              <p>Six configurations measured in alternating order on each host.</p>
+            </div>
+            <div
+              class="segmented-tabs platform-tabs"
+              id="platform-tabs"
+              role="tablist"
+              aria-label="Platform and toolchain"
+            ></div>
           </div>
 
-          <label for="benchmark-platform">Platform and toolchain</label>
-          <select id="benchmark-platform" class="tab-btn"></select>
           <div id="platform-panel"></div>
+        </div>
+      </section>
+
+      <!-- Whole-Bundle Compiler Memory -->
+      <section class="section" id="memory">
+        <div class="container">
+          <div class="section-row">
+            <div class="section-head">
+              <div class="section-kicker">Compiler &amp; Source Footprint</div>
+              <h2>Whole-Bundle Compile Memory</h2>
+              <p id="cm-subtitle">
+                Shared immutable source slabs with single-pass atomic GC shrink cut post-compile heap by half.
+              </p>
+            </div>
+            <a
+              id="cm-receipt-link"
+              class="btn btn-secondary btn-sm mono"
+              href="https://github.com/rowanellis-113/quickjs-turbo/blob/v0.17.0-turbo.8/vm/docs/benchmarks/turbo.8/compiler-memory-bundles.json"
+              target="_blank"
+              rel="noopener"
+              >Raw JSON ↗</a
+            >
+          </div>
+          <div id="compiler-memory-grid" class="cm-grid"></div>
         </div>
       </section>
 
@@ -152,17 +186,15 @@
           <div class="section-head">
             <div class="section-kicker">Release Trajectory</div>
             <h2>Performance Across Releases</h2>
-            <p>
-              Select a point on the chart to see its Linux x86-64 score and measurement date. The latest release and its predecessor were measured in the same session.
-            </p>
+            <p>Click or use arrow keys on the chart to inspect any release on Linux x86-64.</p>
           </div>
 
           <div class="history-grid">
             <div class="panel-card">
-              <div class="panel-header">
+              <div class="panel-header compact">
                 <div>
-                  <h3 class="panel-title">V8-v7 Score History (Linux x86-64)</h3>
-                  <p class="panel-subtitle">Ryzen 3 3300X · GCC 13.3 · CPU2 serial</p>
+                  <h3 class="panel-title">V8-v7 Score History</h3>
+                  <p class="panel-subtitle">Ryzen 3 3300X · GCC 13.3 · CPU 2 serial</p>
                 </div>
                 <span class="badge badge-green" id="history-gain-badge"></span>
               </div>
@@ -171,119 +203,55 @@
 
             <div class="panel-card" id="version-inspector"></div>
           </div>
-
-          <div class="panel-card" style="margin-top: 16px">
-            <div class="panel-header" style="margin-bottom: 10px">
-              <div>
-                <h3 class="panel-title" id="subtest-title">V8-v7 Subtests</h3>
-                <p class="panel-subtitle" id="subtest-subtitle">vs same-session Stock QuickJS-NG</p>
-              </div>
-              <span class="badge" id="subtest-version-badge"></span>
-            </div>
-            <div class="subtest-grid" id="subtest-grid"></div>
-          </div>
         </div>
       </section>
 
-      <!-- Architecture & Supported Targets (Concise) -->
+      <!-- Architecture -->
       <section class="section" id="architecture">
         <div class="container">
           <div class="section-head">
-            <div class="section-kicker">Design &amp; Targets</div>
+            <div class="section-kicker">Engine Design</div>
             <h2>Built for Production Embedding</h2>
-            <p>QuickJS footprint and strict security invariants without sacrificing speed.</p>
+            <p>Predictable security, drop-in C ABI, and zero runtime code generation.</p>
           </div>
 
           <div class="feature-grid">
             <article class="feature-card">
               <span class="feature-tag">01 · ZERO JIT</span>
-              <h3>Strict W^X &amp; CET-IBT</h3>
-              <p>
-                Ahead-of-time native assembly VMs with full DWARF CFI / Win64 SEH unwind and zero
-                executable heap pages.
-              </p>
-              <div class="feature-metric">PIE · NX stack · CET-IBT</div>
+              <h3>Strict W^X &amp; Full Unwind</h3>
+              <p>Ahead-of-time native assembly VMs with DWARF CFI, Win64 SEH, and CET-IBT. Zero executable heap pages.</p>
+              <div class="feature-metric">PIE · NX stack · 0 RWX</div>
             </article>
 
             <article class="feature-card">
               <span class="feature-tag">02 · EXECUTION</span>
               <h3>Register VM, CVM &amp; ICs</h3>
-              <p>
-                Register-pinned dispatch across x86-64/Win64/ARM64, zero-spill CVM coroutines,
-                Tier-5 constructors, and adaptive Property ICs.
-              </p>
+              <p>Callee-saved register dispatch across x86-64 and ARM64, zero-spill native coroutines, and adaptive Property ICs.</p>
               <div class="feature-metric" id="feature-regexp"></div>
             </article>
 
             <article class="feature-card">
               <span class="feature-tag">03 · MEMORY</span>
-              <h3>Hybrid RC &amp; Cold Control</h3>
-              <p>
-                Generational partial cycle GC limits full scans. Embedders can tune IC warmup
-                and release idle slabs through quickjs-turbo.h.
-              </p>
+              <h3>Shared Source &amp; Hybrid GC</h3>
+              <p>Immutable shared source slabs with atomic GC shrink, generational partial cycle GC, and idle IC slab purging.</p>
               <div class="feature-metric" id="feature-memory"></div>
             </article>
 
             <article class="feature-card">
               <span class="feature-tag">04 · DROP-IN ABI</span>
               <h3>100% quickjs.h Compatible</h3>
-              <p>
-                The C API retains the QuickJS-NG 0.17.0 headers. Promise reactions use the handler’s
-                Realm by default. Offline SDKs record the selected Realm policy.
-              </p>
-              <div class="feature-metric"><a href="https://github.com/rowanellis-113/quickjs-turbo/actions/workflows/test262.yml">Test262 results ↗</a></div>
+              <p>Unmodified QuickJS-NG 0.17.0 public C API, Realm-isolated Promises by default, and optional Chrome DevTools CDP.</p>
+              <div class="feature-metric">
+                <a href="https://github.com/rowanellis-113/quickjs-turbo/actions/workflows/test262.yml" target="_blank" rel="noopener">
+                  Test262 CI · 5,203/5,203 CTest ↗
+                </a>
+              </div>
             </article>
           </div>
 
-          <div class="table-wrap" style="margin-top: 18px">
-            <table>
-              <thead>
-                <tr>
-                  <th>Platform</th>
-                  <th>Backend</th>
-                  <th>Toolchains</th>
-                  <th>Highlights</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <td><strong>Linux x86-64</strong></td>
-                  <td class="mono">LINUX_X86_64</td>
-                  <td>GCC 13/14+ (glibc / musl)</td>
-                  <td>Native ELF VM + CVM, Tier-5 constructors, PIE + CFI + CET endbr64</td>
-                </tr>
-                <tr>
-                  <td><strong>Windows x86-64</strong></td>
-                  <td class="mono">WIN_X86_64</td>
-                  <td>MSVC / clang-cl / MinGW</td>
-                  <td>Unified ASM VM + CVM, native PE TLS, SEH unwind, /MT KERNEL32-only</td>
-                </tr>
-                <tr>
-                  <td><strong>Linux ARM64</strong></td>
-                  <td class="mono">LINUX_AARCH64</td>
-                  <td>GCC 13/14+ (glibc / musl)</td>
-                  <td>Native ELF VM (161 ops) + zero-spill CVM + Tier-5 constructors</td>
-                </tr>
-                <tr>
-                  <td><strong>macOS x86-64</strong></td>
-                  <td class="mono">MACOS_X86_64</td>
-                  <td>Apple Clang 15+</td>
-                  <td>Native Mach-O ASM VM + CVM, PIE + full DWARF CFI + Clang spill tuning</td>
-                </tr>
-                <tr>
-                  <td><strong>macOS ARM64 &amp; Sanitizers</strong></td>
-                  <td class="mono">PORTABLE</td>
-                  <td>Clang / GCC / MSVC</td>
-                  <td>AUTO fallback · ASan/UBSan/TSan/MSan · ARM64 SDK cross-compiled on CI</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-
-          <details class="compact-details" style="margin-top: 14px">
+          <details class="compact-details" id="abi-jit" style="margin-top: 16px">
             <summary>
-              <span>ABI Contract &amp; Proposed Opt-In Baseline JIT Roadmap (Future · Not Shipped)</span>
+              <span>ABI Contract &amp; Proposed Opt-In Baseline JIT Roadmap (Not Shipped)</span>
               <span class="mono details-hint">Expand ▾</span>
             </summary>
             <div class="details-body">
@@ -291,24 +259,24 @@
                 <div>
                   <h4 class="details-heading">Shipping Two-Layer ABI</h4>
                   <ul class="inspector-list">
-                    <li>Unmodified <span class="mono">quickjs.h</span> public C ABI and v29 bytecode. RegExp literals with 255–65,535 captures require a reader with extended capture support.</li>
-                    <li>Callee-saved register-frame ABI + Clean/Dirty lazy safepoint publication.</li>
-                    <li>SHA-256 build receipts, DWARF CFI, CET <span class="mono">endbr64</span>, and Win64 SEH.</li>
+                    <li>Unmodified <span class="mono">quickjs.h</span> public C ABI and v29 bytecode (extended capture encoding for 255–65,535 groups).</li>
+                    <li>Callee-saved register-frame ABI with lazy Clean/Dirty safepoint publication.</li>
+                    <li>513 SHA-256 build receipts, DWARF CFI, Linux CET <span class="mono">endbr64</span>, and Win64 SEH.</li>
                   </ul>
                 </div>
                 <div>
-                  <h4 class="details-heading">Proposed Opt-In Baseline JIT (Roadmap Only)</h4>
+                  <h4 class="details-heading">Proposed Opt-In Baseline JIT (Future Only)</h4>
                   <ul class="inspector-list">
                     <li>Direct <span class="mono">JSFunctionBytecode</span> → Copy-and-Patch stencils without an AST.</li>
-                    <li>Zero-bridge interop with native ASM VM, direct-baked Property ICs, and Loop OSR.</li>
-                    <li>Strictly opt-in (<span class="mono">RW → RX</span> only); default stays <span class="mono">0 RWX</span> / Zero JIT.</li>
+                    <li>Zero-bridge interop with native ASM VM, baked Property ICs, and Loop OSR.</li>
+                    <li>Strictly opt-in (<span class="mono">RW → RX</span> only); default remains <span class="mono">0 RWX</span> / Zero JIT.</li>
                   </ul>
                   <a
                     class="mono details-link"
                     href="https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/common/ABI-AND-BASELINE-JIT.txt"
                     target="_blank"
                     rel="noopener"
-                    >Read ABI-AND-BASELINE-JIT.txt ↗</a
+                    >ABI-AND-BASELINE-JIT.txt ↗</a
                   >
                 </div>
               </div>
@@ -320,13 +288,14 @@
       <!-- Quick Start -->
       <section class="section" id="quickstart">
         <div class="container">
-          <div class="section-head">
-            <div class="section-kicker">Embed in 30 Seconds</div>
-            <h2>Quick Start</h2>
-            <p>Link via CMake with zero quickjs.h changes, or tune density via quickjs-turbo.h.</p>
+          <div class="section-row">
+            <div class="section-head">
+              <div class="section-kicker">Embed in 30 Seconds</div>
+              <h2>Quick Start</h2>
+              <p>Zero changes to existing <code>quickjs.h</code> code.</p>
+            </div>
+            <div class="segmented-tabs" id="qs-tabs" role="tablist" aria-label="Quick start snippet"></div>
           </div>
-
-          <div class="tabs" id="qs-tabs" role="tablist"></div>
 
           <div class="code-card">
             <div class="code-toolbar">
@@ -339,14 +308,13 @@
       </section>
 
       <!-- Capsid Companion Strip -->
-      <section class="section" style="padding: 36px 0">
+      <section class="section slim-section">
         <div class="container">
           <div class="capsid-strip">
             <div>
               <h3>Need an AI or untrusted-code JS sandbox?</h3>
               <p>
-                <strong>Capsid</strong> wraps QuickJS-Turbo with OS process isolation, CPU/memory
-                quotas, egress policies, and Web-standard ESM + <span class="mono">fetch()</span>.
+                <strong>Capsid</strong> wraps QuickJS-Turbo with OS isolation, CPU/memory quotas, egress policies, and Web-standard ESM + <code>fetch()</code>.
               </p>
             </div>
             <div class="capsid-actions">
@@ -355,7 +323,7 @@
                 href="https://github.com/rowanellis-113/capsid"
                 target="_blank"
                 rel="noopener"
-                >Capsid GitHub ↗</a
+                >GitHub ↗</a
               >
               <a
                 class="btn btn-secondary btn-sm"
@@ -373,25 +341,13 @@
     <footer class="site-footer">
       <div class="container footer-inner">
         <div>
-          <strong>QuickJS-Turbo</strong> · MIT · Built on QuickJS-NG 0.17.0 (Fabrice Bellard,
-          Charlie Gordon &amp; QuickJS-NG).
+          <strong>QuickJS-Turbo</strong> · MIT · Built on QuickJS-NG 0.17.0 (Fabrice Bellard, Charlie Gordon &amp; QuickJS-NG).
         </div>
         <div class="footer-links">
-          <a href="https://github.com/rowanellis-113/quickjs-turbo" target="_blank" rel="noopener"
-            >Repository</a
-          >
-          <a
-            href="https://github.com/rowanellis-113/quickjs-turbo/releases"
-            target="_blank"
-            rel="noopener"
-            >Releases</a
-          >
-          <a
-            href="https://github.com/rowanellis-113/quickjs-turbo/actions/workflows/test262.yml"
-            target="_blank"
-            rel="noopener"
-            >Test262 CI</a
-          >
+          <a href="https://github.com/rowanellis-113/quickjs-turbo" target="_blank" rel="noopener">Repository</a>
+          <a href="https://github.com/rowanellis-113/quickjs-turbo/releases" target="_blank" rel="noopener">Releases</a>
+          <a href="https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.8/AUDIT-SUMMARY-turbo.8.md" target="_blank" rel="noopener">Audit Summary</a>
+          <a href="https://github.com/rowanellis-113/quickjs-turbo/actions/workflows/test262.yml" target="_blank" rel="noopener">Test262 CI</a>
         </div>
       </div>
     </footer>

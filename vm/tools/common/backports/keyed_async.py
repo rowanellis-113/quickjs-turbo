@@ -353,7 +353,7 @@ def value_fast_paths(text):
     text = replace_exact_lines(
         text,
         "    void *libc_opaque;\n    JSRuntimeFinalizerState *finalizers;\n};",
-        "    void *libc_opaque;\n    JSRuntimeFinalizerState *finalizers; uint8_t fast_pool_ok; struct QJSFastValuePools *fast_pools;\n};",
+        "    void *libc_opaque;\n    JSRuntimeFinalizerState *finalizers; uint8_t fast_pool_ok; struct QJSFastValuePools *fast_pools; struct QJSSharedSource *shared_source_list, *shared_source_root; const char *compile_input_start, *compile_input_end, *compile_source_base; struct QJSSharedSource *compile_source_owner;\n};",
     )
     text = replace_exact_lines(
         text,
@@ -940,7 +940,247 @@ def free_and_generator_fast_paths(text):
     return text
 
 
+def shared_source_and_compile_trim(text):
+    before_lines = text.count("\n")
+    text = replace_exact_lines(
+        text,
+        "\nstatic void gc_scan(JSRuntime *rt)",
+        '#include "src/common/memory/shared-source.inc"\nstatic void gc_scan(JSRuntime *rt)',
+    )
+    text = replace_exact_lines(
+        text,
+        "        js_free_rt(rt, p);\n    }\n\n    init_list_head(&rt->gc_zero_ref_count_list);\n}",
+        "        js_free_rt(rt, p);\n    }\n    init_list_head(&rt->gc_zero_ref_count_list);\n    js_shared_source_shrink_bloated(rt);\n}",
+    )
+    text = replace_exact_lines(
+        text,
+        "    memory_used_count++;\n    js_func_size += b->source_len + 1;",
+        "    if (b->source && !js_shared_source_find(b->realm ? b->realm->rt : NULL, b->source)) { memory_used_count++; js_func_size += b->source_len + 1; }",
+    )
+    text = replace_exact_lines(
+        text,
+        "    s->js_func_count = mem.js_func_count;\n    s->js_func_size = round(mem.js_func_size);",
+        "    s->js_func_count = mem.js_func_count;\n"
+        "    s->js_func_size = round(mem.js_func_size); for (QJSSharedSource *_ss = rt->shared_source_list; _ss; _ss = _ss->next) { s->memory_used_count++; s->js_func_size += sizeof(*_ss) + _ss->len + 1; }",
+    )
+    text = replace_exact_lines(
+        text,
+        "    /* store the class source code in the constructor. */\n"
+        "    js_free(ctx, ctor_fd->source);\n"
+        "    ctor_fd->source_len = s->buf_ptr - class_start_ptr;\n"
+        "    ctor_fd->source = js_strndup(ctx, (const char *)class_start_ptr, ctor_fd->source_len);\n"
+        "    if (!ctor_fd->source)\n"
+        "        goto fail;",
+        "    /* store the class source code in the constructor. */\n"
+        "    js_func_free_source(ctx->rt, ctor_fd->source, (size_t)ctor_fd->source_len);\n"
+        "    ctor_fd->source_len = s->buf_ptr - class_start_ptr;\n"
+        "    ctor_fd->source = (char *)class_start_ptr;",
+    )
+    text = replace_exact_lines(
+        text,
+        "    js_free(ctx, fd->source);",
+        "    js_func_free_source(ctx->rt, fd->source, (size_t)fd->source_len);",
+    )
+    text = replace_exact_lines(
+        text,
+        "static const char *skip_lines(const char *p, int n) {\n"
+        "    while (p && n-- > 0 && *p) {\n"
+        "        while (*p && *p++ != '\\n')\n"
+        "            continue;\n"
+        "    }\n"
+        "    return p;\n"
+        "}\n\n"
+        "static void print_lines(const char *source, int line, int line1) {\n"
+        "    const char *s = source;\n"
+        "    const char *p = skip_lines(s, line);\n"
+        "    if (p && *p) {\n"
+        "        while (line++ < line1) {\n"
+        "            p = skip_lines(s = p, 1);\n"
+        '            printf(";; %.*s", (int)(p - s), s);\n'
+        "            if (!*p) {\n"
+        "                if (p[-1] != '\\n')\n"
+        '                    printf("\\n");\n'
+        "                break;\n"
+        "            }\n"
+        "        }\n"
+        "    }\n"
+        "}",
+        "static const char *skip_lines(const char *p, const char *p_end, int n) {\n"
+        "    while (p && n-- > 0 && p < p_end && *p) {\n"
+        "        while (p < p_end && *p && *p++ != '\\n')\n"
+        "            continue;\n"
+        "    }\n"
+        "    return p;\n"
+        "}\n\n"
+        "static void print_lines(const char *source, int source_len, int line, int line1) {\n"
+        "    const char *s = source, *p_end = source ? (source_len >= 0 ? source + source_len : source + strlen(source)) : NULL;\n"
+        "    const char *p = skip_lines(s, p_end, line);\n"
+        "    if (p && p < p_end && *p) {\n"
+        "        while (line++ < line1) {\n"
+        "            p = skip_lines(s = p, p_end, 1);\n"
+        '            printf(";; %.*s", (int)(p - s), s);\n'
+        "            if (p >= p_end || !*p) {\n"
+        "                if (p > s && p[-1] != '\\n')\n"
+        '                    printf("\\n");\n'
+        "                break;\n"
+        "            }\n"
+        "        }\n"
+        "    }\n"
+        "}",
+    )
+    text = replace_exact_lines(
+        text,
+        "                           const char *source, int line_num,",
+        "                           const char *source, int source_len, int line_num,",
+    )
+    text = replace_exact_lines(
+        text,
+        "        print_lines(source, 0, 1);",
+        "        print_lines(source, source_len, 0, 1);",
+    )
+    text = replace_exact_lines(
+        text,
+        "                print_lines(source, line, line1);",
+        "                print_lines(source, source_len, line, line1);",
+    )
+    text = replace_exact_lines(
+        text,
+        "        print_lines(source, line, INT32_MAX);",
+        "        print_lines(source, source_len, line, INT32_MAX);",
+    )
+    text = replace_exact_lines(
+        text,
+        "                   NULL, b->line_num,",
+        "                   NULL, 0, b->line_num,",
+    )
+    text = replace_exact_lines(
+        text,
+        "    print_lines(b->source, 0, 1);",
+        "    print_lines(b->source, b->source_len, 0, 1);",
+    )
+    text = replace_exact_lines(
+        text,
+        "                   b->source, b->line_num, NULL, b, 0);",
+        "                   b->source, b->source_len, b->line_num, NULL, b, 0);",
+    )
+    text = replace_exact_lines(
+        text,
+        '        printf("pass 1\\n");\n'
+        "        dump_byte_code(ctx, 1, fd->byte_code.buf, fd->byte_code.size,\n"
+        "                       fd->args, fd->arg_count, fd->vars, fd->var_count,\n"
+        "                       fd->closure_var, fd->closure_var_count,\n"
+        "                       fd->cpool, fd->cpool_count, fd->source, fd->line_num,",
+        '        printf("pass 1\\n");\n'
+        "        dump_byte_code(ctx, 1, fd->byte_code.buf, fd->byte_code.size,\n"
+        "                       fd->args, fd->arg_count, fd->vars, fd->var_count,\n"
+        "                       fd->closure_var, fd->closure_var_count,\n"
+        "                       fd->cpool, fd->cpool_count, fd->source, fd->source_len, fd->line_num,",
+    )
+    text = replace_exact_lines(
+        text,
+        '        printf("pass 2\\n");\n'
+        "        dump_byte_code(ctx, 2, fd->byte_code.buf, fd->byte_code.size,\n"
+        "                       fd->args, fd->arg_count, fd->vars, fd->var_count,\n"
+        "                       fd->closure_var, fd->closure_var_count,\n"
+        "                       fd->cpool, fd->cpool_count, fd->source, fd->line_num,",
+        '        printf("pass 2\\n");\n'
+        "        dump_byte_code(ctx, 2, fd->byte_code.buf, fd->byte_code.size,\n"
+        "                       fd->args, fd->arg_count, fd->vars, fd->var_count,\n"
+        "                       fd->closure_var, fd->closure_var_count,\n"
+        "                       fd->cpool, fd->cpool_count, fd->source, fd->source_len, fd->line_num,",
+    )
+    text = replace_exact_lines(
+        text,
+        "\nstatic JSValue js_create_function(JSContext *ctx, JSFunctionDef *fd)",
+        "static int js_func_materialize_source(JSContext *ctx, JSFunctionDef *fd) { JSRuntime *rt = ctx->rt; if (!fd->source || !js_source_is_borrowed(rt, fd->source)) return 0; const char *raw = fd->source; size_t len = (size_t)fd->source_len; if (rt->compile_source_owner && rt->compile_source_owner->ref_count < UINT32_MAX) { uintptr_t ur = (uintptr_t)raw, ub = (uintptr_t)rt->compile_source_base; if (ur >= ub && (ur - ub) + len <= (size_t)rt->compile_source_owner->len && !(list_empty(&fd->child_list) && len <= 64 && rt->compile_source_owner->len >= 1024)) { QJSSharedSource *sh = rt->compile_source_owner; sh->ref_count++; sh->live_bytes += (uint64_t)len + 1u; fd->source = sh->buf + (ur - ub); return 0; } } if (!list_empty(&fd->child_list) && len >= 512 && len <= UINT32_MAX) { QJSSharedSource *sh = js_shared_source_create(ctx, raw, len); if (!sh) return -1; fd->source = sh->buf; rt->compile_source_owner = sh; rt->compile_source_base = raw; return 0; } char *copy = js_strndup(ctx, raw, len); if (!copy) return -1; fd->source = copy; return 0; }\n"
+        "static JSValue js_create_function(JSContext *ctx, JSFunctionDef *fd)",
+    )
+    text = replace_exact_lines(
+        text,
+        "    /* first create all the child functions */\n"
+        "    list_for_each_safe(el, el1, &fd->child_list) {\n"
+        "        JSFunctionDef *fd1;\n"
+        "        int cpool_idx;\n\n"
+        "        fd1 = list_entry(el, JSFunctionDef, link);\n"
+        "        cpool_idx = fd1->parent_cpool_idx;\n"
+        "        func_obj = js_create_function(ctx, fd1);\n"
+        "        if (JS_IsException(func_obj))\n"
+        "            goto fail;\n"
+        "        /* save it in the constant pool */\n"
+        "        assert(cpool_idx >= 0);\n"
+        "        fd->cpool[cpool_idx] = func_obj;\n"
+        "    }",
+        "    { QJSSharedSource *_prev_so = ctx->rt->compile_source_owner; const char *_prev_sb = ctx->rt->compile_source_base;\n"
+        "    if (js_func_materialize_source(ctx, fd) < 0) { ctx->rt->compile_source_owner = _prev_so; ctx->rt->compile_source_base = _prev_sb; goto fail; }\n"
+        "    list_for_each_safe(el, el1, &fd->child_list) {\n"
+        "        JSFunctionDef *fd1 = list_entry(el, JSFunctionDef, link);\n"
+        "        int cpool_idx = fd1->parent_cpool_idx;\n"
+        "        func_obj = js_create_function(ctx, fd1);\n"
+        "        if (JS_IsException(func_obj)) { ctx->rt->compile_source_owner = _prev_so; ctx->rt->compile_source_base = _prev_sb; goto fail; }\n"
+        "        assert(cpool_idx >= 0);\n"
+        "        fd->cpool[cpool_idx] = func_obj;\n"
+        "    }\n"
+        "    ctx->rt->compile_source_owner = _prev_so; ctx->rt->compile_source_base = _prev_sb; }",
+    )
+    text = replace_exact_lines(
+        text,
+        "    js_free_rt(rt, b->source);",
+        "    js_func_free_source(rt, b->source, (size_t)b->source_len);",
+    )
+    text = replace_exact_lines(
+        text,
+        "            fd->source_len = s->last_ptr - ptr;\n"
+        "            fd->source = js_strndup(ctx, (const char *)ptr, fd->source_len);\n"
+        "            if (!fd->source)\n"
+        "                goto fail;",
+        "            fd->source_len = s->last_ptr - ptr;\n            fd->source = (char *)ptr;",
+    )
+    text = replace_exact_lines(
+        text,
+        "        fd->source_len = s->buf_ptr - ptr;\n"
+        "        fd->source = js_strndup(ctx, (const char *)ptr, fd->source_len);\n"
+        "        if (!fd->source)\n"
+        "            goto fail;",
+        "        fd->source_len = s->buf_ptr - ptr;\n        fd->source = (char *)ptr;",
+    )
+    text = replace_exact_lines(
+        text,
+        "    fd = js_new_function_def(ctx, NULL, true, false, filename, line, 1);",
+        "    const char *_prev_is = ctx->rt->compile_input_start, *_prev_ie = ctx->rt->compile_input_end; size_t _prev_ms = ctx->rt->malloc_state.malloc_size; (void)_prev_ms; ctx->rt->compile_input_start = input; ctx->rt->compile_input_end = input + input_len; fd = js_new_function_def(ctx, NULL, true, false, filename, line, 1);",
+    )
+    text = replace_exact_lines(
+        text,
+        "    /* Could add a flag to avoid resolution if necessary */\n"
+        "    if (m) {\n"
+        "        m->func_obj = fun_obj;\n"
+        "        if (js_resolve_module(ctx, m) < 0)\n"
+        "            goto fail1;\n"
+        "        fun_obj = JS_NewModuleValue(ctx, m);\n"
+        "    }",
+        "    ctx->rt->compile_input_start = _prev_is; ctx->rt->compile_input_end = _prev_ie;\n"
+        "#if defined(__GLIBC__)\n"
+        "    if (unlikely(input_len >= 65536 && ctx->rt->fast_pool_ok && ctx->rt->malloc_state.malloc_size >= _prev_ms + 65536)) { extern int malloc_trim(size_t); malloc_trim(0); }\n"
+        "#endif\n"
+        "    if (m) { m->func_obj = fun_obj; if (js_resolve_module(ctx, m) < 0) goto fail1; fun_obj = JS_NewModuleValue(ctx, m); }",
+    )
+    text = replace_exact_lines(
+        text,
+        " fail1:\n"
+        "    /* XXX: should free all the unresolved dependencies */\n"
+        "    if (m)\n"
+        "        js_free_module_def(ctx, m);",
+        " fail1:\n"
+        "    ctx->rt->compile_input_start = _prev_is; ctx->rt->compile_input_end = _prev_ie;\n"
+        "    if (m) js_free_module_def(ctx, m);",
+    )
+    if text.count("\n") != before_lines:
+        raise ValueError("shared_source_and_compile_trim overlay changed logical line count")
+    return text
+
+
 def core_overlay(text):
-    return free_and_generator_fast_paths(
-        string_key_lookup(value_fast_paths(async_output(map_keys(text))))
+    return shared_source_and_compile_trim(
+        free_and_generator_fast_paths(
+            string_key_lookup(value_fast_paths(async_output(map_keys(text))))
+        )
     )

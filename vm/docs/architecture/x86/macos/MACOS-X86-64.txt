@@ -1,7 +1,7 @@
 macOS x86-64 native Mach-O ASM VM (MACOS_X86_64)
 ==============================================
-The turbo.7 macOS SDKs are published with the release. The four-platform turbo.7 timing session covered Linux and Windows. The Intel Mac measurements below retain their original versions and dates.
-https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.7
+The turbo.8 macOS SDKs are published with the release. The four-platform turbo.8 timing session covered Linux and Windows. The Intel Mac measurements below retain their original versions and dates.
+https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.8
 
 Historical qualification
 

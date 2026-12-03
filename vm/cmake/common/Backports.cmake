@@ -176,6 +176,7 @@ function(qjs_apply_declared_backports target)
                  "${CMAKE_CURRENT_SOURCE_DIR}/tools/common/backports/hybrid_gc.py"
                  "${CMAKE_CURRENT_SOURCE_DIR}/src/common/memory/hybrid-gc.h"
                  "${CMAKE_CURRENT_SOURCE_DIR}/src/common/memory/hybrid-gc.inc"
+                 "${CMAKE_CURRENT_SOURCE_DIR}/src/common/memory/shared-source.inc"
                  "${CMAKE_CURRENT_SOURCE_DIR}/tools/common/backports/keyed_async.py"
                  "${CMAKE_CURRENT_SOURCE_DIR}/src/common/value/bigint-divrem-fast.inc"
                  "${CMAKE_CURRENT_SOURCE_DIR}/src/common/value/dtoa-fast.inc"

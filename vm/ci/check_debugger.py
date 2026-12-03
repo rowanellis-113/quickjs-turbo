@@ -17,10 +17,16 @@ CASES = {
     "interpreter-" + name
     for name in ("debugger-core", "cdp-protocol", "cli-inspect", "debugger-bytecode")
 }
-# Generated core from the reviewed d2e7f988 build with the realm-isolation
-# overlay enabled, excluding its absolute #line path. The realm overlay is a
-# default-on core change; this pin is its reviewed debugger-OFF baseline.
-OFF_CORE_SHA256 = "1d670b0a87f8c89cf5fe3f16ae922b8468a7c4153b15bd549297a7083bd9ada3"
+# Generated core from the reviewed v0.17.0-turbo.8 build (with realm isolation,
+# multi-platform interpreter opts, MinGW arena tuning, and shared-source compiler
+# memory), excluding its absolute #line path.
+OFF_CORE_SHA256 = "dc8bf86d4fed226cfbcfb31601f66b4ff9d82fad7aad53d26bc4d2b0da7355e8"
+FORBIDDEN_OFF_TOKENS = (
+    b"qjs_debug_",
+    b"QJS_DEBUG_",
+    b"QJSDebug",
+    b"quickjs-debug-interp.inc",
+)
 
 
 def main():
@@ -91,6 +97,9 @@ def main():
                     f"first={first[:80]!r} core_bytes={len(core)} "
                     f"expected={OFF_CORE_SHA256} actual={actual}"
                 )
+            leaked = [tok.decode("ascii") for tok in FORBIDDEN_OFF_TOKENS if tok in core]
+            if leaked:
+                raise RuntimeError(f"Debugger-OFF generated core leaked debugger tokens: {leaked}")
             continue
         for case in cases:
             if any(p["name"] == "PASS_REGULAR_EXPRESSION" for p in case["properties"]):

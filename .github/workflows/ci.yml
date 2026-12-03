@@ -89,6 +89,7 @@ jobs:
           set -euo pipefail
           CC=gcc-13 CXX=g++-13 QJS_BUILD_JOBS=4 \
             bash vm/tools/x86/linux/build/product-linux.sh build/linux-native out/sdk-linux-native
+          python3 -B vm/ci/check_sdk_probes.py --build build/linux-native --sdk out/sdk-linux-native
           python3 -c 'import json; d = json.load(open("build/linux-native/interpreter-backend.json", encoding="utf-8")); assert d["effective"] == "LINUX_X86_64", d; print("Verified effective backend:", d["effective"])'
 
       - name: Verify C & C++11 SDK consumer
@@ -159,6 +160,7 @@ jobs:
           set -euo pipefail
           CC=gcc-13 CXX=g++-13 QJS_BUILD_JOBS=4 \
             bash vm/tools/arm64/build/product-linux-aarch64.sh build/arm64-native out/sdk-arm64-native
+          python3 -B vm/ci/check_sdk_probes.py --build build/arm64-native --sdk out/sdk-arm64-native
           python3 -c 'import json; d = json.load(open("build/arm64-native/interpreter-backend.json", encoding="utf-8")); assert d["effective"] == "LINUX_AARCH64", d; print("Verified effective backend:", d["effective"])'
 
       - name: Verify ARM64 C & C++11 SDK consumer
@@ -170,6 +172,16 @@ jobs:
             -DCMAKE_PREFIX_PATH="$PWD/out/sdk-arm64-native"
           cmake --build build/consumer-arm64 --parallel 4
           ctest --test-dir build/consumer-arm64 --output-on-failure
+
+      - name: Check instrumented ARM64 bytecode reservations
+        run: |
+          CC=gcc-13 cmake -S vm -B build/arm64-instrumented -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release -DQJS_FRAME_BACKEND=LINUX_AARCH64 \
+            -DQJS_AARCH64_VM_INSTRUMENT=ON -DQJS_PROPERTY_IC=ON -DQJS_FRAME_BUILD_TESTS=ON
+          cmake --build build/arm64-instrumented --parallel 4 --target aarch64-property-hints interpreter-test-compiler_memory
+          for name in aarch64-property-hints-oom-reserve aarch64-property-hints-oom-original compiler-memory-contracts own-bytecode-tail; do
+            ctest --test-dir build/arm64-instrumented --no-tests=error --output-on-failure -R "^interpreter-${name}$"
+          done
 
       - name: Build, CTest & verify PORTABLE + ABI checks
         shell: bash
@@ -297,6 +309,17 @@ jobs:
             if ('${{ matrix.runtime }}' -eq 'MT') {
               python -B vm/ci/verify_pe_imports.py --allow KERNEL32.dll "$buildDir/qjs.exe" "$buildDir/qjsc.exe"
               if ($LASTEXITCODE -ne 0) { throw "Static CRT PE import verification failed" }
+              python -B vm/ci/check_sdk_probes.py --tool dumpbin --build $buildDir --sdk $sdkDir
+              if ($LASTEXITCODE -ne 0) { throw "Test probe symbols in the SDK" }
+
+              & $cmake -S vm -B build/msvc-mt-debug -G Ninja "-DCMAKE_MAKE_PROGRAM=$ninja" `
+                -DCMAKE_BUILD_TYPE=Debug -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDebug `
+                -DQJS_FRAME_BACKEND=WIN_X86_64 -DQJS_FRAME_BUILD_TESTS=ON
+              if ($LASTEXITCODE -ne 0) { throw "Debug runtime configure failed" }
+              & $cmake --build build/msvc-mt-debug --parallel 4 --target interpreter-test-p0_p2_host
+              if ($LASTEXITCODE -ne 0) { throw "Debug host build failed" }
+              & $ctest --test-dir build/msvc-mt-debug --no-tests=error --output-on-failure -R '^interpreter-p0-p2-host$'
+              if ($LASTEXITCODE -ne 0) { throw "Debug host regression" }
 
               $libSdk = "$PWD/out/sdk-msvc-mt-libonly"
               & $cmake -S vm -B build/msvc-mt-libonly -G Ninja `
@@ -324,6 +347,8 @@ jobs:
               -DCMAKE_BUILD_TYPE=Release `
               "-DCMAKE_PREFIX_PATH=$sdkDir"
             if ($LASTEXITCODE -ne 0) { throw "MinGW consumer configure failed" }
+            python -B vm/ci/check_sdk_probes.py --build $buildDir --sdk $sdkDir
+            if ($LASTEXITCODE -ne 0) { throw "Test probe symbols in the SDK" }
             & $cmake --build build/consumer-mingw --parallel 4
             if ($LASTEXITCODE -ne 0) { throw "MinGW consumer build failed" }
             & $ctest --test-dir build/consumer-mingw --no-tests=error --output-on-failure
@@ -346,6 +371,10 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "MinGW shared build failed" }
             & $ctest --test-dir build/mingw-shared --no-tests=error --output-on-failure --parallel 4
             if ($LASTEXITCODE -ne 0) { throw "MinGW shared CTest failed" }
+            & $cmake --install build/mingw-shared --prefix "$PWD/out/sdk-mingw-shared"
+            if ($LASTEXITCODE -ne 0) { throw "MinGW shared SDK install failed" }
+            python -B vm/ci/check_sdk_probes.py --build build/mingw-shared --sdk out/sdk-mingw-shared --shared
+            if ($LASTEXITCODE -ne 0) { throw "Test probe symbols in shared SDK" }
           }
 
   portable-sanitizers:
@@ -466,6 +495,7 @@ jobs:
             bash vm/tools/x86/macos/build/product-macos.sh \
               build/macos-x86_64-native \
               out/sdk-macos-x86_64
+          python3 -B vm/ci/check_sdk_probes.py --build build/macos-x86_64-native --sdk out/sdk-macos-x86_64
           python3 -c 'import json; d = json.load(open("build/macos-x86_64-native/BUILD.json", encoding="utf-8")); assert d["backend"] == "MACOS_X86_64" and d["wx_clean"] and d["PIE"] and d["nonexec_stack"], d; print("Verified MACOS_X86_64 BUILD.json")'
           cmake -S vm/tests/common/consumer -B build/consumer-macos-x86_64 -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \

@@ -92,6 +92,7 @@ def prepare(source, output, layout, *, reference_controls=False):
 FRAME_CODE void JS_FrameOwnBytecodeDisable(void);
 FRAME_CODE void *JS_FrameOwnBytecodeAllocateRT(JSRuntime *,size_t,size_t);
 FRAME_CODE void *JS_FrameOwnBytecodeAllocateContext(JSContext *,size_t);
+FRAME_CODE void *JS_FrameOwnBytecodeAllocateCodeContext(JSContext *,size_t,size_t);
 """
     suffix = """
 static __attribute__((constructor,noipa)) void js_arm_own_startup(void)
@@ -133,10 +134,11 @@ void qjs_aarch64_vm_own_allocation_counts(uintptr_t words[6])
             "JS_FrameOwnBytecodeConfigure",
             "JS_FrameOwnBytecodeAllocateRT",
             "JS_FrameOwnBytecodeAllocateContext",
+            "JS_FrameOwnBytecodeAllocateCodeContext",
             "js_arm_own_startup",
         ],
         lifetime="Both original creator allocations and frees;zeroed bounded tail;optional allocation failure permanently disables before original-size allocation",
-        reservation="6+min(original allocation bytes,2048);native bytecode length<=2048",
+        reservation="code_len in 1..2048: 6+code_len (JS_FrameOwnBytecodeAllocateCodeContext); 0 otherwise; legacy JS_FrameOwnBytecodeAllocateContext: 6+min(original allocation bytes,2048)",
         fences="Acquire/release atomic byte lock plus C11 seq_cst StoreLoad fence;AAPCS64 compiler emits target barrier",
         new_frame_fields=0,
         new_state_fields=0,
@@ -160,7 +162,10 @@ def finish(output, record, measured):
 
 
 def generate(source, output, core, layout, record):
-    decl = '\n__attribute__((visibility("hidden"))) void *JS_FrameOwnBytecodeAllocateContext(JSContext *,size_t);\n'
+    decl = (
+        '\n__attribute__((visibility("hidden"))) void *JS_FrameOwnBytecodeAllocateContext(JSContext *,size_t);\n'
+        '__attribute__((visibility("hidden"))) void *JS_FrameOwnBytecodeAllocateCodeContext(JSContext *,size_t,size_t);\n'
+    )
     core = replace_one(
         core,
         '#include "quickjs.h"',
@@ -170,14 +175,14 @@ def generate(source, output, core, layout, record):
     core = replace_one(
         core,
         "b = js_mallocz(ctx, function_size);",
-        "b = JS_FrameOwnBytecodeAllocateContext(ctx, function_size);",
+        "b = JS_FrameOwnBytecodeAllocateCodeContext(ctx, function_size, fd->byte_code.size);",
         "original compiler creator",
     )
     wire = (Path(layout["compiler_input"]).parent / "quickjs-portable-regexp-wire.h").read_text()
     wire = replace_one(
         wire,
         "b = js_mallocz(ctx, function_size);",
-        "b = JS_FrameOwnBytecodeAllocateContext(ctx, function_size);",
+        "b = JS_FrameOwnBytecodeAllocateCodeContext(ctx, function_size, bc.byte_code_len);",
         "original wire reader creator",
     )
     path = output / "interpreter-aarch64-own-wire.h"

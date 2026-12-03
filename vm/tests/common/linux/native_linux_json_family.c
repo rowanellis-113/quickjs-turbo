@@ -161,6 +161,8 @@ static size_t trial(const char *name, size_t fault)
         }
         JS_FreeValue(ctx, value);
     }
+    AllocatorArenaDrain drain = {0};
+    oom_drain_arenas(rt, &memory, &drain);
     size_t before = memory.sequence;
     memory.fail_at = fault ? before + fault : 0;
     value = JS_Call(ctx, fn, JS_UNDEFINED, 0, NULL);
@@ -181,6 +183,7 @@ static size_t trial(const char *name, size_t fault)
     assert(!strncmp(name, "runWrite", 8) ? JS_IsString(value) : JS_IsObject(value));
     JS_FreeValue(ctx, value);
     JS_FreeValue(ctx, fn);
+    oom_undrain_arenas(rt, &drain);
     JS_RunGC(rt);
     JS_FreeContext(ctx);
     JS_FreeRuntime(rt);

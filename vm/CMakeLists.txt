@@ -506,6 +506,17 @@ if(QJS_ENABLE_INTERP_FRAME)
         endif()
     endforeach()
 endif()
+if(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "WIN_X86_64"
+   AND MINGW
+   AND CMAKE_C_COMPILER_ID STREQUAL "GNU")
+    foreach(_qjs_mingw_target IN ITEMS qjs-core qjs)
+        if(TARGET ${_qjs_mingw_target})
+            target_compile_options(
+                ${_qjs_mingw_target}
+                PRIVATE "$<$<COMPILE_LANGUAGE:C>:-falign-functions=32;-falign-loops=32>")
+        endif()
+    endforeach()
+endif()
 if(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_X86_64" AND CMAKE_C_COMPILER_ID MATCHES "Clang")
     foreach(_qjs_macos_target IN ITEMS qjs-core qjs)
         if(TARGET ${_qjs_macos_target})

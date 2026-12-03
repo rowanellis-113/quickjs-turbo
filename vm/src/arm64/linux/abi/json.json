@@ -11,7 +11,7 @@
     "src/common/kernel/json-callback.inc": "7d81868aa338a85cd43a306924d5ebf1ebd2916f2a0136ec32b81761c13f768e",
     "src/common/kernel/prepared-callback.inc": "e2a5b646169416e8496b2e0fbcba95ac16a7b905e12a1d1d7ab1338d9e536d8e",
     "src/common/linux/interpreter-linux-prepared-callback.inc": "f61574edaa151b0c8c47f29a6647708dd136f8dd34c23470748ddaef730b8560",
-    "src/arm64/common/json-vector.h": "86335f45d7756204127850daec575e2fbfdd2f65d125da67096b5a39cb9d1ec5"
+    "src/arm64/common/json-vector.h": "db27ed9dcd422bc68680ccec638dc3338be92226c3bed80cf821fae2482ef726"
   },
   "algorithm": "Complete source-owned parser/writer/reviver/source-record/toJSON slot family;original fallback chains and observers retained",
   "vectors": "Actual AdvSIMD operations for the accepted fully bounded Latin1/UTF16 scanner,quote and byte-to-wide copies;original mask/ctz and surrogate policy",

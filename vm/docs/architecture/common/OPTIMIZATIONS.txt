@@ -27,7 +27,7 @@ Ordinary literal capacity reserve  src/common/kernel/ordinary-literal.c; arm64/w
 Map/Set string-key fast paths      src/common/value/map-string-keys.inc, tools/common/backports/keyed_async.py
 Compiler lexical planning          src/common/bytecode; subsystems/COMPILER-PLAN.txt
 Resolved Symbol conditions         subsystems/SYMBOL-CONDITIONS.txt
-Memory, Hybrid RC + Cycle GC       src/common/memory, HYBRID-GC.txt (large-heap hybrid GC tuning)
+Memory, Hybrid RC + Shared Source  src/common/memory (shared-source.inc AVL + O(G log M) GC shrink, 96B MinGW arena bucket, 64KiB malloc_trim gate), HYBRID-GC.txt
 
 Cross-architecture fast-path matrix:
 Optimization                       ARM64 Linux     x86_64 Linux    x86_64 Win64

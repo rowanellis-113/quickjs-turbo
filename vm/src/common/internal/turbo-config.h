@@ -36,6 +36,16 @@ uint32_t qjs_turbo_default_property_ic_warmup(void);
 int qjs_turbo_default_frame_backend_disabled(void);
 int qjs_turbo_default_hybrid_gc_disabled(void);
 int qjs_turbo_default_binding_cell_disabled(void);
+uint64_t qjs_turbo_next_runtime_mega_epoch(void);
+
+#ifdef QJS_TEST_CTOR_CACHE_PROBES
+void qjs_test_ctor_cache_record_hit(void);
+void qjs_test_ctor_cache_record_miss(void);
+void qjs_test_ctor_cache_record_decline(void);
+void qjs_test_ctor_cache_get_stats(uint64_t out[3]);
+void qjs_test_ctor_cache_reset_stats(void);
+uint32_t qjs_test_runtime_mega_serial_swap(uint32_t new_val);
+#endif
 
 #ifdef __cplusplus
 }

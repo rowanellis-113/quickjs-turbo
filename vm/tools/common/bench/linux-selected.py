@@ -28,12 +28,151 @@ from target_runner import (
 )
 
 
+SUPPORTED_ENGINES = ("quickjs-ng", "node", "primjs", "hermes")
+INTERACTIVE_ENGINES = {"quickjs-ng", "node"}
+
+
 def sha(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
 def load(path):
     return json.loads(Path(path).read_text(encoding="utf-8-sig"))
+
+
+def write_jetstream_host(kind, config, runner, output, case_name):
+    common = "config:" + json.dumps(config)
+    if kind == "quickjs-ng":
+        host = output / (case_name + "-host.js")
+        host.write_text(
+            "globalThis.__jetExtra={"
+            + common
+            + ",now:()=>os.now()/1000,read:p=>std.loadFile(p),load:p=>std.loadScript(p),"
+            "flush:()=>std.out.flush(),readline:()=>std.in.getline(),exit:n=>std.exit(n)};\n"
+            "__jetExtra.load(" + json.dumps(str(runner)) + ");\n"
+        )
+        return host
+    if kind == "node":
+        host = output / (case_name + "-node-host.cjs")
+        host.write_text(
+            "const fs=require('node:fs'),vm=require('node:vm');\n"
+            "const nativePerformance=require('node:perf_hooks').performance;\n"
+            "globalThis.print=(...v)=>fs.writeSync(1,v.map(String).join(' ')+'\\n');\n"
+            "globalThis.__jetExtra={"
+            + common
+            + ",now:()=>nativePerformance.now(),read:p=>fs.readFileSync(p,'utf8'),"
+            "load:p=>vm.runInThisContext(fs.readFileSync(p,'utf8'),{filename:p}),flush:()=>{},"
+            "readline:()=>{let s='',b=Buffer.alloc(1);while(fs.readSync(0,b,0,1,null))"
+            "{if(b[0]===10)break;s+=b.toString('utf8');}return s.replace(/\\r$/,'');},"
+            "exit:n=>process.exit(n)};\n"
+            "__jetExtra.load(" + json.dumps(str(runner)) + ");\n"
+        )
+        return host
+    if kind == "primjs":
+        host = output / (case_name + "-primjs-host.js")
+        host.write_text(
+            "const __primLoad=globalThis.load,__primRead=globalThis.read;\n"
+            "let __step=0;globalThis.__jetExtra={"
+            + common
+            + ",now:()=>__date_clock()/1000,read:p=>__primRead(p),load:p=>__primLoad(p),"
+            "flush:()=>{},readline:()=>(__step++===0?'GO':'CHECK'),"
+            "exit:n=>{if(n)throw Error('exit:'+n);}};\n"
+            "__jetExtra.load(" + json.dumps(str(runner)) + ");\n"
+        )
+        return host
+    if kind == "hermes":
+        pre_map = {}
+        for key, path in config["preload"].items():
+            if not key.endswith(".wasm"):
+                pre_map[path] = Path(path).read_bytes().decode("utf-8")
+        if case_name == "bigint-noble-ed25519" and len(config["files"]) >= 2:
+            f1 = config["files"][1]
+            pre_map[f1] = Path(f1).read_bytes().decode("utf-8")
+        parts = [
+            "const __HERMES_FILES=" + json.dumps(pre_map, separators=(",", ":")) + ";\n"
+            "let __step=0;globalThis.self=globalThis;\n"
+            "globalThis.__jetExtra={" + common + ",now:()=>Date.now(),"
+            "read:p=>{if(!(p in __HERMES_FILES))throw Error('Missing preload: '+p);"
+            "return __HERMES_FILES[p];},"
+            "load:p=>{},flush:()=>{},readline:()=>(__step++===0?'GO':'CHECK'),"
+            "exit:n=>quit(n)};\n"
+        ]
+        if config["randomScript"]:
+            parts.append(Path(config["randomScript"]).read_bytes().decode("utf-8") + "\n;\n")
+        for fp in config["files"]:
+            parts.append(Path(fp).read_bytes().decode("utf-8") + "\n;\n")
+        parts.append(Path(runner).read_bytes().decode("utf-8") + "\n")
+        host = output / (case_name + "-hermes-host.js")
+        host.write_text("".join(parts), encoding="utf-8")
+        return host
+    raise ValueError("Unsupported engine kind: " + kind)
+
+
+def write_v8_host(kind, harness, output):
+    combined = harness / "corpus/combined.js"
+    if kind == "quickjs-ng":
+        original_host = harness / "v8-hosts/quickjs-ng.js"
+        text = original_host.read_text()
+        text, count = re.subn(
+            r'__v8Host\.load\("D:.*?combined\.js"\);',
+            lambda _: "__v8Host.load(" + json.dumps(str(combined)) + ");",
+            text,
+        )
+        if count != 1:
+            raise ValueError("Expected one host-only path adaptation")
+        host = output / "bench-v8-host.js"
+        host.write_text(text)
+        return host, original_host
+    if kind == "node":
+        host = output / "bench-v8-node-host.cjs"
+        host.write_text(
+            "const fs=require('node:fs'),vm=require('node:vm');\n"
+            "const nativePerformance=require('node:perf_hooks').performance;\n"
+            "globalThis.print=(...v)=>fs.writeSync(1,v.map(String).join(' ')+'\\n');\n"
+            "globalThis.performance={now:()=>nativePerformance.now()};\n"
+            "globalThis.__v8Host={load:p=>vm.runInThisContext(fs.readFileSync(p,'utf8'),{filename:p}),"
+            "flush:()=>{},readline:()=>{let s='',b=Buffer.alloc(1);"
+            "while(fs.readSync(0,b,0,1,null)){if(b[0]===10)break;s+=b.toString('utf8');}"
+            "return s.replace(/\\r$/,'');}};\n"
+            'print("READY bench-v8");if(__v8Host.readline()!=="GO")throw Error("GO");\n'
+            f"__v8Host.load({json.dumps(str(combined))});\n"
+        )
+        return host, None
+    if kind == "primjs":
+        host = output / "bench-v8-primjs-host.js"
+        host.write_text(
+            "const __primLoad=globalThis.load;\n"
+            "globalThis.performance={now:()=>__date_clock()/1000};\n"
+            "globalThis.__v8Host={load:p=>__primLoad(p),flush:()=>{},readline:()=>'GO'};\n"
+            'print("READY bench-v8");\n'
+            f"__v8Host.load({json.dumps(str(combined))});\n"
+        )
+        return host, None
+    if kind == "hermes":
+        host = output / "bench-v8-hermes-host.js"
+        host.write_text(
+            "globalThis.performance={now:()=>Date.now()};\n"
+            "globalThis.__v8Host={load:()=>{},flush:()=>{},readline:()=>'GO'};\n"
+            'print("READY bench-v8");\n' + combined.read_bytes().decode("utf-8") + "\n",
+            encoding="utf-8",
+        )
+        return host, None
+    raise ValueError("Unsupported engine kind: " + kind)
+
+
+def engine_argv(engine, host):
+    kind = engine.get("engine", "quickjs-ng")
+    args = list(engine.get("arguments", []))
+    if kind == "quickjs-ng":
+        if "--std" not in args:
+            args.append("--std")
+    elif kind == "node":
+        if "--jitless" not in args:
+            args.append("--jitless")
+    elif kind == "hermes":
+        if not any(a.startswith("-O") for a in args):
+            args.append("-O")
+    return [*args, str(host)]
 
 
 def main():
@@ -75,6 +214,9 @@ def main():
         raise ValueError("Supply nonempty, uniquely named engine records")
     executions = {}
     for engine in engines:
+        kind = engine.setdefault("engine", "quickjs-ng")
+        if kind not in SUPPORTED_ENGINES:
+            raise ValueError("Unsupported engine kind: " + str(kind))
         engine["binary"] = str(Path(engine["binary"]).resolve())
         actual_sha = sha(engine["binary"])
         if engine.get("sha256", actual_sha) != actual_sha:
@@ -85,6 +227,7 @@ def main():
         ):
             raise ValueError("Engine arguments must be a JSON string list")
         executions[engine["name"]] = target_identity(engine)
+    engine_kinds = sorted({e["engine"] for e in engines})
     bindings, configs, hosts = {}, {}, {}
 
     def bind(path):
@@ -163,15 +306,10 @@ def main():
                 if key.endswith(".wasm"):
                     config["binaryPreloads"][path] = list(Path(path).read_bytes())
             configs[case["name"]] = config
-            host = output / (case["name"] + "-host.js")
-            host.write_text(
-                "globalThis.__jetExtra={config:"
-                + json.dumps(config)
-                + ",now:()=>os.now()/1000,read:p=>std.loadFile(p),load:p=>std.loadScript(p),"
-                "flush:()=>std.out.flush(),readline:()=>std.in.getline(),exit:n=>std.exit(n)};\n"
-                "__jetExtra.load(" + json.dumps(str(runner)) + ");\n"
-            )
-            hosts[case["name"]] = host
+            for kind in engine_kinds:
+                hosts[(case["name"], kind)] = write_jetstream_host(
+                    kind, config, runner, output, case["name"]
+                )
         names = list(configs)
     else:
         preparation = load(harness / "PREPARATION.json")
@@ -186,19 +324,13 @@ def main():
             if sha(actual) != digest:
                 raise ValueError("V8 source bytes differ: " + str(relative))
             bind(actual)
-        original_host = harness / "v8-hosts/quickjs-ng.js"
-        bind(original_host)
-        text = original_host.read_text()
-        text, count = re.subn(
-            r'__v8Host\.load\("D:.*?combined\.js"\);',
-            lambda _: "__v8Host.load(" + json.dumps(str(harness / "corpus/combined.js")) + ");",
-            text,
-        )
-        if count != 1:
-            raise ValueError("Expected one host-only path adaptation")
-        host = output / "bench-v8-host.js"
-        host.write_text(text)
-        hosts, names, checks, compatible = {"bench-v8": host}, ["bench-v8"], {}, {}
+        hosts = {}
+        for kind in engine_kinds:
+            host, orig = write_v8_host(kind, harness, output)
+            if orig is not None:
+                bind(orig)
+            hosts[("bench-v8", kind)] = host
+        names, checks, compatible = ["bench-v8"], {}, {}
     for path in hosts.values():
         bind(path)
     report = dict(
@@ -272,22 +404,28 @@ def main():
             env = {
                 k: v for k, v in os.environ.items() if not k.startswith(("QJS_", "JSC_", "BENCH_"))
             }
-            env.update(QJS_EXPERIMENT_ALLOCATOR="256")
+            kind = engine["engine"]
+            if kind == "quickjs-ng":
+                env.update(QJS_EXPERIMENT_ALLOCATOR="256")
             env.update(engine.get("env", {}))
             execution = executions[engine["name"]]
+            interactive = kind in INTERACTIVE_ENGINES
+            host_path = hosts[(name, kind)]
             command = [
                 "taskset",
                 "-c",
                 str(a.cpu),
-                *target_command(execution, *engine.get("arguments", []), "--std", str(hosts[name])),
+                *target_command(execution, *engine_argv(engine, host_path)),
             ]
             peak_file = run / "engine-peak-rss-kib"
-            if a.suite == "v8":
+            use_gnu_time = a.suite == "v8" or not interactive
+            if use_gnu_time:
                 command = ["/usr/bin/time", "-f", "%M", "-o", str(peak_file), *command]
             row = dict(
                 block=block,
                 case=name,
                 engine=engine["name"],
+                engine_kind=kind,
                 passed=False,
                 command=command,
                 execution_mode=execution["execution_mode"],
@@ -303,59 +441,66 @@ def main():
                         command,
                         cwd=output,
                         env=env,
-                        stdin=subprocess.PIPE,
+                        stdin=subprocess.PIPE if interactive else subprocess.DEVNULL,
                         stdout=so,
                         stderr=se,
                         start_new_session=True,
                     )
                     row["wrapper_pid"] = child.pid
-                    wait_marker(child, out, "READY " + name, deadline)
-                    engine_pid = child.pid
-                    if a.suite == "v8":
-                        children = (
-                            Path(
-                                "/proc/" + str(child.pid) + "/task/" + str(child.pid) + "/children"
+                    if interactive:
+                        wait_marker(child, out, "READY " + name, deadline)
+                        engine_pid = child.pid
+                        if use_gnu_time:
+                            children = (
+                                Path(
+                                    "/proc/"
+                                    + str(child.pid)
+                                    + "/task/"
+                                    + str(child.pid)
+                                    + "/children"
+                                )
+                                .read_text()
+                                .split()
                             )
-                            .read_text()
-                            .split()
+                            if len(children) != 1:
+                                raise ValueError("Expected one GNU time engine child")
+                            engine_pid = int(children[0])
+                        row["pid"] = engine_pid
+                        before = observe_process(execution, engine_pid)
+                        if before["affinity"] != [a.cpu]:
+                            raise ValueError("Observed CPU differs")
+                        row["observed_process"] = {
+                            k: v for k, v in before.items() if k not in ("maps", "status")
+                        }
+                        (run / "execution.json").write_text(
+                            json.dumps(row["observed_process"], indent=2) + "\n"
                         )
-                        if len(children) != 1:
-                            raise ValueError("Expected one GNU time engine child")
-                        engine_pid = int(children[0])
-                    row["pid"] = engine_pid
-                    before = observe_process(execution, engine_pid)
-                    if before["affinity"] != [a.cpu]:
-                        raise ValueError("Observed CPU differs")
-                    row["observed_process"] = {
-                        k: v for k, v in before.items() if k not in ("maps", "status")
-                    }
-                    (run / "execution.json").write_text(
-                        json.dumps(row["observed_process"], indent=2) + "\n"
-                    )
-                    (run / "before.maps").write_text(before["maps"])
-                    (run / "before.status").write_text(before["status"])
-                    child.stdin.write(b"GO\n")
-                    child.stdin.flush()
-                    if a.suite == "jetstream":
-                        wait_marker(child, out, "MEASURED " + name, deadline)
-                        after = observe_process(execution, engine_pid)
-                        (run / "measured.status").write_text(after["status"])
-                        key = (
-                            "host_emulator_measured_peak_rss_kib"
-                            if execution["runner"]
-                            else "measured_peak_rss_kib"
-                        )
-                        row[key] = int(re.search(r"^VmHWM:\s+(\d+) kB", after["status"], re.M)[1])
-                        row["memory_scope"] = (
-                            "Host emulator VmHWM including TCG and guest;not guest engine RSS"
-                            if execution["runner"]
-                            else "Engine VmHWM at MEASURED,before supplemental validation"
-                        )
-                        child.stdin.write(b"CHECK\n")
+                        (run / "before.maps").write_text(before["maps"])
+                        (run / "before.status").write_text(before["status"])
+                        child.stdin.write(b"GO\n")
                         child.stdin.flush()
-                    child.stdin.close()
+                        if a.suite == "jetstream":
+                            wait_marker(child, out, "MEASURED " + name, deadline)
+                            after = observe_process(execution, engine_pid)
+                            (run / "measured.status").write_text(after["status"])
+                            key = (
+                                "host_emulator_measured_peak_rss_kib"
+                                if execution["runner"]
+                                else "measured_peak_rss_kib"
+                            )
+                            row[key] = int(
+                                re.search(r"^VmHWM:\s+(\d+) kB", after["status"], re.M)[1]
+                            )
+                            row["memory_scope"] = (
+                                "Host emulator VmHWM including TCG and guest;not guest engine RSS"
+                                if execution["runner"]
+                                else "Engine VmHWM at MEASURED,before supplemental validation"
+                            )
+                            child.stdin.write(b"CHECK\n")
+                            child.stdin.flush()
+                        child.stdin.close()
                     row["exit_code"] = child.wait(timeout=max(1, deadline - time.monotonic()))
-                    if a.suite == "v8" and row["exit_code"] == 0:
+                    if use_gnu_time and row["exit_code"] == 0:
                         value = peak_file.read_text().strip()
                         if not value.isdecimal() or int(value) <= 0:
                             raise ValueError("Missing actual engine peak RSS")
@@ -373,7 +518,8 @@ def main():
                     for line in out.read_text().splitlines()
                     if line.startswith(prefix)
                 ]
-                if row["exit_code"] or len(rows) != 1 or err.read_bytes():
+                err_bytes = err.read_bytes()
+                if row["exit_code"] or len(rows) != 1 or (kind == "quickjs-ng" and err_bytes):
                     raise ValueError("Engine/harness failed; inspect retained logs")
                 raw = rows[0]
                 row["raw"] = raw

@@ -231,7 +231,9 @@ int main(void)
     assert(JS_IsUndefined(uv));
     JS_FreeValue(context, uv);
     counts(b);
-    if (cache && !getenv("QJS_DISABLE_FRAME_GLOBAL_UNDEFINED"))
+    if (cells)
+        assert(b[0] > a[0]);
+    else if (cache && !getenv("QJS_DISABLE_FRAME_GLOBAL_UNDEFINED"))
         assert(b[7] > a[7]);
     JS_FreeValue(context, undef);
     JS_FreeValue(context, loop);

@@ -230,6 +230,27 @@ static void *js_arena_malloc(JSRuntime *rt, size_t size)
     )
     text = replace_exact_lines(
         text,
+        """        if (unlikely(ar->n_used_blocks == ar->n_blocks))
+            list_add(&ar->free_link,
+                     &rt->arena_state.free_arena_list[block_size_idx]);
+        ar->n_used_blocks--;
+        if (unlikely(ar->n_used_blocks == 0)) {
+            list_del(&ar->link);
+            list_del(&ar->free_link);
+            rt->mf.js_free(rt->malloc_state.opaque, ar);
+        }""",
+        """        if (unlikely(ar->n_used_blocks == ar->n_blocks))
+            list_add(&ar->free_link, &rt->arena_state.free_arena_list[block_size_idx]);
+        ar->n_used_blocks--;
+#ifdef __MINGW32__
+        if (unlikely(ar->n_used_blocks == 0 && (!rt->fast_pool_ok || ar->free_link.next != ar->free_link.prev))) {
+#else
+        if (unlikely(ar->n_used_blocks == 0)) {
+#endif
+            list_del(&ar->link); list_del(&ar->free_link); rt->mf.js_free(rt->malloc_state.opaque, ar); }""",
+    )
+    text = replace_exact_lines(
+        text,
         """void js_free_rt(JSRuntime *rt, void *ptr)
 {
     JSMallocState *s;
@@ -249,21 +270,20 @@ static void *js_arena_malloc(JSRuntime *rt, size_t size)
 }""",
         """void js_free_rt(JSRuntime *rt, void *ptr)
 {   if (!ptr) return;
-    JSMallocState *s = &rt->malloc_state;
-    JSMallocBlockHeader *b = container_of(ptr, JSMallocBlockHeader, user_data);
+    JSMallocState *s = &rt->malloc_state; JSMallocBlockHeader *b = container_of(ptr, JSMallocBlockHeader, user_data);
     if (likely(b->u.block_idx != JS_ARENA_FREE_NIL)) {
-        unsigned int bidx = b->u.block_idx, sidx = b->block_size_idx, bsz = arena_block_sizes[sidx];
-        size_t free_size = bsz - sizeof(JSMallocBlockHeader) + MALLOC_OVERHEAD;
+        unsigned int bidx = b->u.block_idx, sidx = b->block_size_idx, bsz = arena_block_sizes[sidx]; size_t free_size = bsz - sizeof(JSMallocBlockHeader) + MALLOC_OVERHEAD;
         if (unlikely(free_size > s->malloc_size)) { printf("js_free_rt: malloc_size underflow: freeing %zu but only %zu tracked\\n", free_size, s->malloc_size); abort(); }
         s->malloc_count--; s->malloc_size -= free_size;
-        JSArena *ar = (JSArena *)((uint8_t *)b - (size_t)bsz * bidx - sizeof(JSArena));
-        b->u.free_next = ar->first_free_block; ar->first_free_block = bidx;
+        JSArena *ar = (JSArena *)((uint8_t *)b - (size_t)bsz * bidx - sizeof(JSArena)); b->u.free_next = ar->first_free_block; ar->first_free_block = bidx;
         if (unlikely(ar->n_used_blocks == ar->n_blocks)) list_add(&ar->free_link, &rt->arena_state.free_arena_list[sidx]);
+#ifdef __MINGW32__
+        if (unlikely(--ar->n_used_blocks == 0) && unlikely(!rt->fast_pool_ok || ar->free_link.next != ar->free_link.prev)) { list_del(&ar->link); list_del(&ar->free_link); rt->mf.js_free(s->opaque, ar); }
+#else
         if (unlikely(--ar->n_used_blocks == 0)) { list_del(&ar->link); list_del(&ar->free_link); rt->mf.js_free(s->opaque, ar); }
-        return;
-    }
-    size_t free_size = js_arena_usable_size(rt, ptr) + MALLOC_OVERHEAD; if (unlikely(free_size > s->malloc_size)) { printf("js_free_rt: malloc_size underflow: freeing %zu but only %zu tracked\\n", free_size, s->malloc_size); abort(); } s->malloc_count--; s->malloc_size -= free_size; js_arena_free(rt, ptr);
-}""",
+#endif
+        return; }
+    size_t free_size = js_arena_usable_size(rt, ptr) + MALLOC_OVERHEAD; if (unlikely(free_size > s->malloc_size)) { printf("js_free_rt: malloc_size underflow: freeing %zu but only %zu tracked\\n", free_size, s->malloc_size); abort(); } s->malloc_count--; s->malloc_size -= free_size; js_arena_free(rt, ptr); }""",
     )
 
     # 2. Include hybrid-gc.h cleanly right before js_trigger_gc while preserving line numbers

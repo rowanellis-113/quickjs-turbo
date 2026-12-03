@@ -238,6 +238,13 @@ JSValue JS_LinuxCallPublicFallback(JSContext *ctx, JSValueConst func_obj, JSValu
         from inline_objects import core_storage
 
         text = core_storage(text, property_ic=layout["property_ic"])
+        text += (
+            "\n#if defined(__ELF__)\n"
+            '#define QJS_FAST_SLOW_OP_ATTR __attribute__((visibility("hidden"), noipa, '
+            'section(".qjs_linux_opt")))\n'
+            "#endif\n"
+            '#include "src/common/kernel/fast-slow-ops.inc"\n'
+        )
     generated = output / "quickjs-linux-foundation.c"
     generated.write_text(text)
     from layout_input import find_compile_commands

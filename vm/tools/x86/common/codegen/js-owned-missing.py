@@ -245,7 +245,7 @@ def append(masm, gas, diagnostics, out):
         f"cmp BYTE PTR [r10+{abi_fields['JSRuntime.module_loader_has_attr'] + 7}], 0",
         "jne interp_slow",
         f"movzx eax, BYTE PTR [r9+{abi_fields['JSFunctionBytecode.byte_code_buf'] - 3}]",
-        "cmp eax, 128",
+        "cmp eax, 255",
         "ja interp_slow",
         "mov r10, rax",
         "shl r10, 4",

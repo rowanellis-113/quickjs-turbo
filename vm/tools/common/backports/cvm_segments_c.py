@@ -213,6 +213,7 @@ def core_overlay(text, raw, root, build):
     bool use_native;
     uint8_t *last_bail_pc = initial_bail_pc;
     const uint8_t *cvm_bc_end;
+    JSCVMFastState cvm_fast_state;
 #elif defined(QJS_CVM_NATIVE_OPS)
     bool use_native;
     JSCVMSegmentState native_state;
@@ -245,8 +246,17 @@ def core_overlay(text, raw, root, build):
 #if defined(QJS_CVM_FAST_NATIVE)
     use_native = js_cvm_segment_mode() == 1;
     cvm_bc_end = b->byte_code_buf + b->byte_code_len;
+    if (use_native) {
+        cvm_fast_state.locals = var_buf;
+        cvm_fast_state.args = arg_buf;
+        cvm_fast_state.refs = var_refs;
+        cvm_fast_state.ctx = ctx;
+        cvm_fast_state.bc = b;
+        cvm_fast_state.rt = rt;
+    }
     (void)last_bail_pc;
     (void)cvm_bc_end;
+    (void)cvm_fast_state;
 #elif defined(QJS_CVM_NATIVE_OPS)
     use_native = js_cvm_segment_mode() == 1;
     if (use_native) {

@@ -3238,6 +3238,238 @@ static void m4_run_sab_and_high_class_id_suite(int disable_hybrid_gc)
     CHECK(sstats.frees == sstats.allocs);
 }
 
+static void test_m4_shared_source_heap_snapshot(void)
+{
+    JSRuntime *rt = JS_NewRuntime();
+    JSContext *ctx = JS_NewContext(rt);
+    QJSDebugHeapSnapshotOptions opts;
+    M4HeapBuf hbuf;
+    JSValue g, v;
+    int32_t ok = 0;
+
+    CHECK(rt && ctx);
+    memset(&opts, 0, sizeof(opts));
+    opts.struct_size = (uint32_t)sizeof(opts);
+
+    /* Helper that inspects all "system / SharedSource" nodes and their incoming edges. */
+    v = eval_str(
+        ctx,
+        "globalThis.__inspectSS = function(snap) {\n"
+        "  const nf = snap.snapshot.meta.node_fields.length;\n"
+        "  const ef = snap.snapshot.meta.edge_fields.length;\n"
+        "  const ntypes = snap.snapshot.meta.node_types[0];\n"
+        "  const etypes = snap.snapshot.meta.edge_types[0];\n"
+        "  const nodes = snap.nodes, edges = snap.edges, strs = snap.strings;\n"
+        "  const nc = snap.snapshot.node_count;\n"
+        "  const ss = new Map();\n"
+        "  const codeSizes = {};\n"
+        "  for (let i = 0; i < nc; i++) {\n"
+        "    const off = i * nf;\n"
+        "    const tp = ntypes[nodes[off]];\n"
+        "    const nm = strs[nodes[off + 1]];\n"
+        "    const id = nodes[off + 2];\n"
+        "    const sz = nodes[off + 3];\n"
+        "    if (nm === 'system / SharedSource')\n"
+        "      ss.set(off, { id, type: tp, size: sz, inc: [] });\n"
+        "    if (tp === 'code' && (nm === 'outerSS' || nm === 'childSS1' || nm === 'childSS2' || nm === 'bigSS'))\n"
+        "      codeSizes[nm] = sz;\n"
+        "  }\n"
+        "  let ep = 0;\n"
+        "  for (let i = 0; i < nc; i++) {\n"
+        "    const off = i * nf;\n"
+        "    const fromName = strs[nodes[off + 1]];\n"
+        "    const ec = nodes[off + 4];\n"
+        "    for (let j = 0; j < ec; j++) {\n"
+        "      const et = etypes[edges[ep]];\n"
+        "      const en = et === 'element' ? String(edges[ep + 1]) : strs[edges[ep + 1]];\n"
+        "      const toOff = edges[ep + 2];\n"
+        "      if (ss.has(toOff)) ss.get(toOff).inc.push(fromName + ':' + et + ':' + en);\n"
+        "      ep += ef;\n"
+        "    }\n"
+        "  }\n"
+        "  const arr = Array.from(ss.values());\n"
+        "  for (const x of arr) x.inc.sort();\n"
+        "  return { ss: arr, codeSizes };\n"
+        "};\n",
+        "ss_inspect.js", JS_EVAL_TYPE_GLOBAL);
+    CHECK(!JS_IsException(v));
+    JS_FreeValue(ctx, v);
+
+    /* State 1: 16 KiB outerSS with two >64B children sharing a single QJSSharedSource. */
+    {
+        char *pad = (char *)malloc(16385u);
+        char *src = (char *)malloc(18000u);
+        CHECK(pad && src);
+        memset(pad, 'x', 16384u);
+        pad[16384] = '\0';
+        snprintf(
+            src, 18000u,
+            "globalThis.outerSS = function outerSS(){/*%s*/ "
+            "function childSS1(a,b){/*child_ss1_padding_over_64_bytes_for_shared_source_test*/return a+b+1;} "
+            "function childSS2(a,b){/*child_ss2_padding_over_64_bytes_for_shared_source_test*/return a+b+2;} "
+            "return childSS1;};",
+            pad);
+        v = eval_str(ctx, src, "ss_s1.js", JS_EVAL_TYPE_GLOBAL);
+        CHECK(!JS_IsException(v));
+        JS_FreeValue(ctx, v);
+        free(src);
+        free(pad);
+    }
+
+    memset(&hbuf, 0, sizeof(hbuf));
+    CHECK(QJS_DebugTakeHeapSnapshot(rt, ctx, &opts, m4_heap_chunk_cb, NULL, &hbuf) == 0);
+    {
+        JSValue parsed = JS_ParseJSON(ctx, hbuf.data, hbuf.len, "<ss_snap1>");
+        CHECK(!JS_IsException(parsed));
+        g = JS_GetGlobalObject(ctx);
+        CHECK(JS_SetPropertyStr(ctx, g, "__snap", parsed) >= 0);
+        JS_FreeValue(ctx, g);
+        v = eval_str(
+            ctx,
+            "(function(){\n"
+            "  const r = __inspectSS(__snap); __snap = null;\n"
+            "  if (r.ss.length !== 1) return -1;\n"
+            "  const node = r.ss[0];\n"
+            "  if (node.type !== 'hidden' || node.size < 16384) return -2;\n"
+            "  if (node.inc.join(',') !== 'childSS1:internal:shared_source,childSS2:internal:shared_source,outerSS:internal:shared_source') return -3;\n"
+            "  if (r.codeSizes.outerSS >= 16384 || r.codeSizes.childSS1 >= 1024) return -4;\n"
+            "  globalThis.__ssId1 = node.id;\n"
+            "  globalThis.__child1PreSz = r.codeSizes.childSS1;\n"
+            "  return 1;\n"
+            "})()",
+            "ss_chk1.js", JS_EVAL_TYPE_GLOBAL);
+        CHECK(!JS_IsException(v) && JS_ToInt32(ctx, &ok, v) == 0 && ok == 1);
+        JS_FreeValue(ctx, v);
+    }
+    free(hbuf.data);
+
+    /* State 2: Drop outerSS keeping only childSS1, BEFORE JS_RunGC -> same SharedSource ID. */
+    v = eval_str(ctx, "globalThis.leafSS = globalThis.outerSS(); globalThis.outerSS = null;",
+                 "ss_drop.js", JS_EVAL_TYPE_GLOBAL);
+    CHECK(!JS_IsException(v));
+    JS_FreeValue(ctx, v);
+
+    memset(&hbuf, 0, sizeof(hbuf));
+    CHECK(QJS_DebugTakeHeapSnapshot(rt, ctx, &opts, m4_heap_chunk_cb, NULL, &hbuf) == 0);
+    {
+        JSValue parsed = JS_ParseJSON(ctx, hbuf.data, hbuf.len, "<ss_snap2>");
+        CHECK(!JS_IsException(parsed));
+        g = JS_GetGlobalObject(ctx);
+        CHECK(JS_SetPropertyStr(ctx, g, "__snap", parsed) >= 0);
+        JS_FreeValue(ctx, g);
+        v = eval_str(
+            ctx,
+            "(function(){\n"
+            "  const r = __inspectSS(__snap); __snap = null;\n"
+            "  if (r.ss.length !== 1 || r.ss[0].id !== __ssId1) return -1;\n"
+            "  if (r.ss[0].inc.join(',') !== 'childSS1:internal:shared_source') return -2;\n"
+            "  return 1;\n"
+            "})()",
+            "ss_chk2.js", JS_EVAL_TYPE_GLOBAL);
+        CHECK(!JS_IsException(v) && JS_ToInt32(ctx, &ok, v) == 0 && ok == 1);
+        JS_FreeValue(ctx, v);
+    }
+    free(hbuf.data);
+
+    /* State 3: After JS_RunGC -> bloated 16 KiB block is shrunk & freed; childSS1 owns its source. */
+    JS_RunGC(rt);
+    memset(&hbuf, 0, sizeof(hbuf));
+    CHECK(QJS_DebugTakeHeapSnapshot(rt, ctx, &opts, m4_heap_chunk_cb, NULL, &hbuf) == 0);
+    {
+        JSValue parsed = JS_ParseJSON(ctx, hbuf.data, hbuf.len, "<ss_snap3>");
+        CHECK(!JS_IsException(parsed));
+        g = JS_GetGlobalObject(ctx);
+        CHECK(JS_SetPropertyStr(ctx, g, "__snap", parsed) >= 0);
+        JS_FreeValue(ctx, g);
+        v = eval_str(ctx,
+                     "(function(){\n"
+                     "  if (leafSS(10, 20) !== 31) return -10;\n"
+                     "  const r = __inspectSS(__snap); __snap = null;\n"
+                     "  if (r.ss.length !== 0) return -1;\n"
+                     "  if (r.codeSizes.childSS1 <= __child1PreSz) return -2;\n"
+                     "  return 1;\n"
+                     "})()",
+                     "ss_chk3.js", JS_EVAL_TYPE_GLOBAL);
+        CHECK(!JS_IsException(v) && JS_ToInt32(ctx, &ok, v) == 0 && ok == 1);
+        JS_FreeValue(ctx, v);
+    }
+    free(hbuf.data);
+
+    v = eval_str(ctx, "globalThis.leafSS = null;", "ss_clr1.js", JS_EVAL_TYPE_GLOBAL);
+    CHECK(!JS_IsException(v));
+    JS_FreeValue(ctx, v);
+    JS_RunGC(rt);
+
+    /* State 4: Non-bloated >50% slice stays shared across GC with a fresh SharedSource node ID. */
+    {
+        char *ps = (char *)malloc(1025u);
+        char *pc = (char *)malloc(12289u);
+        char *src = (char *)malloc(14000u);
+        CHECK(ps && pc && src);
+        memset(ps, 'y', 1024u);
+        ps[1024] = '\0';
+        memset(pc, 'z', 12288u);
+        pc[12288] = '\0';
+        snprintf(
+            src, 14000u,
+            "globalThis.bigLeafSS = (function outer2(){/*%s*/return function bigSS(){/*%s*/return 99;};})();",
+            ps, pc);
+        v = eval_str(ctx, src, "ss_s4.js", JS_EVAL_TYPE_GLOBAL);
+        CHECK(!JS_IsException(v));
+        JS_FreeValue(ctx, v);
+        free(src);
+        free(pc);
+        free(ps);
+    }
+    JS_RunGC(rt);
+    memset(&hbuf, 0, sizeof(hbuf));
+    CHECK(QJS_DebugTakeHeapSnapshot(rt, ctx, &opts, m4_heap_chunk_cb, NULL, &hbuf) == 0);
+    {
+        JSValue parsed = JS_ParseJSON(ctx, hbuf.data, hbuf.len, "<ss_snap4>");
+        CHECK(!JS_IsException(parsed));
+        g = JS_GetGlobalObject(ctx);
+        CHECK(JS_SetPropertyStr(ctx, g, "__snap", parsed) >= 0);
+        JS_FreeValue(ctx, g);
+        v = eval_str(
+            ctx,
+            "(function(){\n"
+            "  const r = __inspectSS(__snap); __snap = null;\n"
+            "  if (r.ss.length !== 1 || r.ss[0].id === __ssId1) return -1;\n"
+            "  if (r.ss[0].size < 13000 || r.ss[0].inc.join(',') !== 'bigSS:internal:shared_source') return -2;\n"
+            "  return 1;\n"
+            "})()",
+            "ss_chk4.js", JS_EVAL_TYPE_GLOBAL);
+        CHECK(!JS_IsException(v) && JS_ToInt32(ctx, &ok, v) == 0 && ok == 1);
+        JS_FreeValue(ctx, v);
+    }
+    free(hbuf.data);
+
+    /* State 5: Drop bigLeafSS + GC -> SharedSource node completely reclaimed. */
+    v = eval_str(ctx, "globalThis.bigLeafSS = null;", "ss_clr2.js", JS_EVAL_TYPE_GLOBAL);
+    CHECK(!JS_IsException(v));
+    JS_FreeValue(ctx, v);
+    JS_RunGC(rt);
+    memset(&hbuf, 0, sizeof(hbuf));
+    CHECK(QJS_DebugTakeHeapSnapshot(rt, ctx, &opts, m4_heap_chunk_cb, NULL, &hbuf) == 0);
+    {
+        JSValue parsed = JS_ParseJSON(ctx, hbuf.data, hbuf.len, "<ss_snap5>");
+        CHECK(!JS_IsException(parsed));
+        g = JS_GetGlobalObject(ctx);
+        CHECK(JS_SetPropertyStr(ctx, g, "__snap", parsed) >= 0);
+        JS_FreeValue(ctx, g);
+        v = eval_str(
+            ctx,
+            "(function(){ const r = __inspectSS(__snap); __snap = null; return r.ss.length === 0 ? 1 : -1; })()",
+            "ss_chk5.js", JS_EVAL_TYPE_GLOBAL);
+        CHECK(!JS_IsException(v) && JS_ToInt32(ctx, &ok, v) == 0 && ok == 1);
+        JS_FreeValue(ctx, v);
+    }
+    free(hbuf.data);
+
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
+}
+
 static void test_m4_profiler_and_heap_snapshot(void)
 {
     /* A. Native-speed CPU sampling: FRAME_STATE(rt) NOT forced to 2 when debug_interp_enabled=0. */
@@ -3546,6 +3778,328 @@ static void test_retained_script_context_lifetime(void)
     QJS_DebugReleaseScripts(second);
 }
 
+/* ============================================================================
+ * 10. Turbo native fast-path x Debugger Attach/Detach matrix & HeapProfiler
+ *     memory-conservation invariant
+ * ============================================================================ */
+
+typedef struct FastPathDebugState {
+    int hit_ctor;
+    int hit_ic;
+    int hit_loop;
+    int hit_async;
+    int hit_gen;
+    int hit_leaf;
+    int step_after_ic;
+    int eval_ok;
+} FastPathDebugState;
+
+static QJSDebugResumeAction fp_on_pause(JSContext *ctx, const QJSDebugPauseInfo *info, void *opaque)
+{
+    FastPathDebugState *st = (FastPathDebugState *)opaque;
+    QJSDebugEvalResult ev;
+    int32_t ival = 0;
+
+    if (info->reason == QJS_DEBUG_PAUSE_STEP) {
+        st->step_after_ic++;
+        return QJS_DEBUG_RESUME_CONTINUE;
+    }
+    if (info->reason != QJS_DEBUG_PAUSE_BREAKPOINT)
+        return QJS_DEBUG_RESUME_CONTINUE;
+
+    switch (info->location.line) {
+    case 3: /* FastPoint Tier-5 VA constructor body */
+        st->hit_ctor++;
+        memset(&ev, 0, sizeof(ev));
+        CHECK(QJS_DebugEvalInFrame(ctx, 0, "a + b + c", 9, &ev) == 0 && ev.threw == 0);
+        CHECK(JS_ToInt32(ctx, &ival, ev.value) == 0 && ival == 18);
+        JS_FreeValue(ctx, ev.value);
+        st->eval_ok++;
+        return QJS_DEBUG_RESUME_CONTINUE;
+    case 8: /* readProp Property IC body */
+        st->hit_ic++;
+        memset(&ev, 0, sizeof(ev));
+        CHECK(QJS_DebugEvalInFrame(ctx, 0, "p.x + p.y + p.z", 15, &ev) == 0 && ev.threw == 0);
+        CHECK(JS_ToInt32(ctx, &ival, ev.value) == 0 && ival == 18);
+        JS_FreeValue(ctx, ev.value);
+        st->eval_ok++;
+        return QJS_DEBUG_RESUME_STEP_OVER;
+    case 14: /* fusedLoop compare-branch body */
+        st->hit_loop++;
+        memset(&ev, 0, sizeof(ev));
+        CHECK(QJS_DebugEvalInFrame(ctx, 0, "n", 1, &ev) == 0 && ev.threw == 0);
+        CHECK(JS_ToInt32(ctx, &ival, ev.value) == 0 && ival == 10);
+        JS_FreeValue(ctx, ev.value);
+        st->eval_ok++;
+        return QJS_DEBUG_RESUME_CONTINUE;
+    case 19: /* asyncDrive after await (CVM resume) */
+        st->hit_async++;
+        memset(&ev, 0, sizeof(ev));
+        CHECK(QJS_DebugEvalInFrame(ctx, 0, "v", 1, &ev) == 0 && ev.threw == 0);
+        CHECK(JS_ToInt32(ctx, &ival, ev.value) == 0 && ival == 7);
+        JS_FreeValue(ctx, ev.value);
+        st->eval_ok++;
+        return QJS_DEBUG_RESUME_CONTINUE;
+    case 24: /* genDrive yield body */
+        st->hit_gen++;
+        memset(&ev, 0, sizeof(ev));
+        CHECK(QJS_DebugEvalInFrame(ctx, 0, "x * 2", 5, &ev) == 0 && ev.threw == 0);
+        CHECK(JS_ToInt32(ctx, &ival, ev.value) == 0 && ival == 14);
+        JS_FreeValue(ctx, ev.value);
+        st->eval_ok++;
+        return QJS_DEBUG_RESUME_CONTINUE;
+    case 29: /* leafAdd shared-source escaping leaf */
+        st->hit_leaf++;
+        memset(&ev, 0, sizeof(ev));
+        CHECK(QJS_DebugEvalInFrame(ctx, 0, "u + w", 5, &ev) == 0 && ev.threw == 0);
+        CHECK(JS_ToInt32(ctx, &ival, ev.value) == 0 && ival == 9);
+        JS_FreeValue(ctx, ev.value);
+        st->eval_ok++;
+        return QJS_DEBUG_RESUME_CONTINUE;
+    default:
+        return QJS_DEBUG_RESUME_CONTINUE;
+    }
+}
+
+static void test_turbo_fastpath_attach_detach_matrix(void)
+{
+    JSRuntime *rt = JS_NewRuntime();
+    JSContext *ctx = JS_NewContext(rt);
+    QJSDebugScriptRegistry *reg = QJS_DebugRetainScripts(rt);
+    QJSTurboInfo ti0, ti1, ti2;
+    QJSDebugCallbacks cbs;
+    FastPathDebugState st;
+    JSValue v;
+    int32_t expected_res = 0, debug_res = 0, post_res = 0;
+    const int bp_lines[6] = {3, 8, 14, 19, 24, 29};
+    int i;
+    char *pad = (char *)malloc(2049u);
+    char *script = (char *)malloc(4096u);
+    CHECK(reg && pad && script);
+    memset(pad, 'p', 2048u);
+    pad[2048] = '\0';
+
+    /* Line numbers are pinned so breakpoints hit exact statements inside each fast path. */
+    snprintf(script, 4096u,
+             "function FastPoint(a, b, c) {\n"                                /* 1 */
+             "  this.x = a; this.y = b;\n"                                    /* 2 */
+             "  this.z = c;\n"                                                /* 3: ctor BP */
+             "}\n"                                                            /* 4 */
+             "function readProp(p) {\n"                                       /* 5 */
+             "  let t = p.x + p.y;\n"                                         /* 6 */
+             "  t += p.z;\n"                                                  /* 7 */
+             "  const r = t + 1;\n"                                           /* 8: IC BP + step */
+             "  return r;\n"                                                  /* 9 */
+             "}\n"                                                            /* 10 */
+             "function fusedLoop(n) {\n"                                      /* 11 */
+             "  let s = 0;\n"                                                 /* 12 */
+             "  for (let i = n; i > 0; i--) s += i;\n"                        /* 13 */
+             "  return s;\n"                                                  /* 14: loop BP */
+             "}\n"                                                            /* 15 */
+             "async function asyncDrive(x) {\n"                               /* 16 */
+             "  const v = await Promise.resolve(x);\n"                        /* 17 */
+             "  const re = /([0-9]+)/.exec('id42');\n"                        /* 18 */
+             "  return v + Number(re[1]) + Number(10n + 2n);\n"               /* 19: async BP */
+             "}\n"                                                            /* 20 */
+             "function* genDrive(x) {\n"                                      /* 21 */
+             "  yield x;\n"                                                   /* 22 */
+             "  const d = x * 2;\n"                                           /* 23 */
+             "  return d;\n"                                                  /* 24: gen BP */
+             "}\n"                                                            /* 25 */
+             "function makeLeaf() {\n"                                        /* 26 */
+             "  const _pad = '%s';\n"                                         /* 27 */
+             "  return function leafAdd(u, w) {\n"                            /* 28 */
+             "    return u + w;\n"                                            /* 29: leaf BP */
+             "  };\n"                                                         /* 30 */
+             "}\n"                                                            /* 31 */
+             "globalThis.__leaf = makeLeaf();\n"                              /* 32 */
+             "globalThis.__runOnce = async function() {\n"                    /* 33 */
+             "  const pt = new FastPoint(5, 6, 7);\n"                         /* 34 */
+             "  const a = readProp(pt);\n"                                    /* 35 */
+             "  const b = fusedLoop(10);\n"                                   /* 36 */
+             "  const c = await asyncDrive(7);\n"                             /* 37 */
+             "  const g = genDrive(7); g.next(); const d = g.next().value;\n" /* 38 */
+             "  const e = globalThis.__leaf(4, 5);\n"                         /* 39 */
+             "  const j = JSON.parse(JSON.stringify({ k: 3 })).k;\n"          /* 40 */
+             "  return a + b + c + d + e + j;\n"                              /* 41 */
+             "};\n",                                                          /* 42 */
+             pad);
+
+    CHECK(QJS_GetTurboInfo(rt, &ti0) == 0);
+    v = eval_str(ctx, script, "fp_matrix.js", JS_EVAL_TYPE_GLOBAL);
+    CHECK(!JS_IsException(v));
+    JS_FreeValue(ctx, v);
+    free(script);
+    free(pad);
+
+    /* Phase A (Detached): warm up all native ASM / IC / CVM / Tier-5 fast paths. */
+    v = eval_str(ctx,
+                 "globalThis.__out = 0; (async () => {\n"
+                 "  let r = 0;\n"
+                 "  for (let i = 0; i < 200; i++) r = await globalThis.__runOnce();\n"
+                 "  globalThis.__out = r;\n"
+                 "})();",
+                 "fp_warm.js", JS_EVAL_TYPE_GLOBAL);
+    CHECK(!JS_IsException(v));
+    JS_FreeValue(ctx, v);
+    drain_jobs(rt);
+    v = eval_str(ctx, "globalThis.__out", "fp_rd0.js", JS_EVAL_TYPE_GLOBAL);
+    CHECK(!JS_IsException(v) && JS_ToInt32(ctx, &expected_res, v) == 0 && expected_res == 161);
+    JS_FreeValue(ctx, v);
+
+    /* Phase B (Attach mid-runtime): every warmed-up fast path must route through debug interp. */
+    memset(&cbs, 0, sizeof(cbs));
+    memset(&st, 0, sizeof(st));
+    cbs.struct_size = sizeof(cbs);
+    cbs.on_pause = fp_on_pause;
+    CHECK(QJS_DebugAttach(rt, ctx, &cbs, &st) == 0);
+    CHECK(QJS_GetTurboInfo(rt, &ti1) == 0 && ti1.native_vm_active == 0);
+
+    for (i = 0; i < 6; i++) {
+        QJSDebugBreakpointSpec spec;
+        uint32_t bp_id = 0;
+        QJSDebugLocation locs[4];
+        uint32_t loc_count = 0;
+        memset(&spec, 0, sizeof(spec));
+        spec.url = "fp_matrix.js";
+        spec.line = bp_lines[i];
+        spec.col = 0;
+        CHECK(QJS_DebugSetBreakpoint(rt, &spec, &bp_id, locs, 4, &loc_count) == 0);
+        CHECK(bp_id != 0 && loc_count >= 1);
+    }
+
+    v = eval_str(ctx, "globalThis.__runOnce().then(r => { globalThis.__dbgOut = r; });",
+                 "fp_dbg_run.js", JS_EVAL_TYPE_GLOBAL);
+    CHECK(!JS_IsException(v));
+    JS_FreeValue(ctx, v);
+    drain_jobs(rt);
+    v = eval_str(ctx, "globalThis.__dbgOut", "fp_rd1.js", JS_EVAL_TYPE_GLOBAL);
+    CHECK(!JS_IsException(v) && JS_ToInt32(ctx, &debug_res, v) == 0 && debug_res == expected_res);
+    JS_FreeValue(ctx, v);
+
+    CHECK(st.hit_ctor == 1);
+    CHECK(st.hit_ic == 1);
+    CHECK(st.step_after_ic == 1);
+    CHECK(st.hit_loop == 1);
+    CHECK(st.hit_async == 1);
+    CHECK(st.hit_gen == 1);
+    CHECK(st.hit_leaf == 1);
+    CHECK(st.eval_ok == 6);
+
+    /* Phase C (Detach): native ASM VM cleanly re-engages and matches exact result. */
+    QJS_DebugDetach(rt);
+    CHECK(QJS_GetTurboInfo(rt, &ti2) == 0 && ti2.native_vm_active == ti0.native_vm_active);
+    v = eval_str(ctx,
+                 "(async () => {\n"
+                 "  let r = 0;\n"
+                 "  for (let i = 0; i < 200; i++) r = await globalThis.__runOnce();\n"
+                 "  globalThis.__postOut = r;\n"
+                 "})();",
+                 "fp_post.js", JS_EVAL_TYPE_GLOBAL);
+    CHECK(!JS_IsException(v));
+    JS_FreeValue(ctx, v);
+    drain_jobs(rt);
+    v = eval_str(ctx, "globalThis.__postOut", "fp_rd2.js", JS_EVAL_TYPE_GLOBAL);
+    CHECK(!JS_IsException(v) && JS_ToInt32(ctx, &post_res, v) == 0 && post_res == expected_res);
+    JS_FreeValue(ctx, v);
+
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
+    QJS_DebugReleaseScripts(reg);
+}
+
+static int64_t sum_heap_snapshot_self_size(JSContext *ctx, const char *json, size_t len)
+{
+    JSValue parsed = JS_ParseJSON(ctx, json, len, "<cons_snap>");
+    JSValue g, v;
+    int64_t total = -1;
+    CHECK(!JS_IsException(parsed));
+    g = JS_GetGlobalObject(ctx);
+    CHECK(JS_SetPropertyStr(ctx, g, "__consSnap", parsed) >= 0);
+    JS_FreeValue(ctx, g);
+    v = eval_str(ctx,
+                 "(function(){\n"
+                 "  const s = __consSnap; __consSnap = null;\n"
+                 "  const fields = s.snapshot.meta.node_fields;\n"
+                 "  const stride = fields.length;\n"
+                 "  const szIdx = fields.indexOf('self_size');\n"
+                 "  let sum = 0;\n"
+                 "  for (let i = szIdx; i < s.nodes.length; i += stride) sum += s.nodes[i];\n"
+                 "  return sum;\n"
+                 "})()",
+                 "cons_sum.js", JS_EVAL_TYPE_GLOBAL);
+    CHECK(!JS_IsException(v) && JS_ToInt64(ctx, &total, v) == 0 && total > 0);
+    JS_FreeValue(ctx, v);
+    return total;
+}
+
+static void test_heap_snapshot_memory_conservation(void)
+{
+    JSRuntime *rt = JS_NewRuntime();
+    JSContext *ctx = JS_NewContext(rt);
+    QJSDebugHeapSnapshotOptions opts;
+    M4HeapBuf hbuf;
+    JSMemoryUsage m0, m1;
+    int64_t snap0, snap1, snap_delta, malloc_delta;
+    JSValue v;
+    char *pad = (char *)malloc(262145u);
+    char *src = (char *)malloc(263000u);
+    CHECK(pad && src);
+
+    memset(&opts, 0, sizeof(opts));
+    opts.struct_size = sizeof(opts);
+
+    /* Baseline snapshot & memory usage. */
+    JS_RunGC(rt);
+    JS_ComputeMemoryUsage(rt, &m0);
+    memset(&hbuf, 0, sizeof(hbuf));
+    CHECK(QJS_DebugTakeHeapSnapshot(rt, ctx, &opts, m4_heap_chunk_cb, NULL, &hbuf) == 0);
+    snap0 = sum_heap_snapshot_self_size(ctx, hbuf.data, hbuf.len);
+    free(hbuf.data);
+
+    /* Retain a multi-subsystem payload (~256 KiB shared source + 128 KiB TypedArray + 64 KiB string
+     * + Property IC objects + RegExp + BigInt) so any un-accounted slab trips the ratio check. */
+    memset(pad, 'q', 262144u);
+    pad[262144] = '\0';
+    snprintf(
+        src, 263000u,
+        "globalThis.__consRoot = (function() {\n"
+        "  const bigSrc = function outerCons() {\n"
+        "    const filler = '%s';\n"
+        "    return function innerCons(x) { return x + filler.length; };\n"
+        "  };\n"
+        "  const buf = new Uint8Array(131072);\n"
+        "  buf[0] = 1; buf[131071] = 2;\n"
+        "  const str = 's'.repeat(65536);\n"
+        "  const objs = [];\n"
+        "  for (let i = 0; i < 64; i++) objs.push({ a: i, b: i + 1, c: /ab+c/gi, d: BigInt(i) << 128n });\n"
+        "  return { bigSrc, buf, str, objs };\n"
+        "})();",
+        pad);
+    v = eval_str(ctx, src, "cons_payload.js", JS_EVAL_TYPE_GLOBAL);
+    CHECK(!JS_IsException(v));
+    JS_FreeValue(ctx, v);
+    free(src);
+    free(pad);
+
+    JS_RunGC(rt);
+    JS_ComputeMemoryUsage(rt, &m1);
+    memset(&hbuf, 0, sizeof(hbuf));
+    CHECK(QJS_DebugTakeHeapSnapshot(rt, ctx, &opts, m4_heap_chunk_cb, NULL, &hbuf) == 0);
+    snap1 = sum_heap_snapshot_self_size(ctx, hbuf.data, hbuf.len);
+    free(hbuf.data);
+
+    malloc_delta = (m1.malloc_size - m0.malloc_size) - (m1.atom_size - m0.atom_size);
+    snap_delta = snap1 - snap0;
+    CHECK(malloc_delta > 400000);
+    /* HeapProfiler must account for >=80% (and not double-count >130%) of retained non-atom heap. */
+    CHECK(snap_delta * 100 >= malloc_delta * 80);
+    CHECK(snap_delta * 100 <= malloc_delta * 130);
+
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
+}
+
 int main(int argc, char **argv)
 {
     if (argc > 1 && strcmp(argv[1], "--bench-latency") == 0) {
@@ -3560,7 +4114,10 @@ int main(int argc, char **argv)
     test_breakpoints_stepping_async_json();
     test_audit_m1_regressions();
     test_m4_profiler_and_heap_snapshot();
+    test_m4_shared_source_heap_snapshot();
     test_retained_script_context_lifetime();
+    test_turbo_fastpath_attach_detach_matrix();
+    test_heap_snapshot_memory_conservation();
     printf("DEBUGGER_CORE_PASS\n");
     return 0;
 }

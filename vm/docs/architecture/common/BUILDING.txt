@@ -84,5 +84,5 @@ Full Test262 verification
 The v0.17.0-turbo.6 Linux x86-64 release run recorded 40 known failures in
 82,220 cases, 4,802 excluded, 5,736 skipped and zero new or changed failures.
 These counts describe the November 30 run. See PRODUCT-BASELINE.txt for dated qualification records and the current SDK release.
-For turbo.7, QJS_REALM_ISOLATION defaults to ON. A pre-generated SDK must match the consumer setting. Bundles produced before this option use OFF.
+Since turbo.7 (including turbo.8), QJS_REALM_ISOLATION defaults to ON. A pre-generated SDK must match the consumer setting. Bundles produced before this option use OFF.
 Formatting setup and boundary checks: see `FORMAT.txt`.

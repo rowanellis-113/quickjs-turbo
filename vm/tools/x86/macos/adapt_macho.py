@@ -9,6 +9,10 @@ import shutil
 ASM_SECTION_MAP = {
     ".text.qjs_linux_vm": "__TEXT,__qjs_vm,regular,pure_instructions",
     ".text.qjs_linux_cold": "__TEXT,__qjs_cold,regular,pure_instructions",
+    ".text.qjs_linux_ic_ext": "__TEXT,__qjs_icext,regular,pure_instructions",
+    ".text.qjs_linux_opt": "__TEXT,__qjs_opt,regular,pure_instructions",
+    ".qjs_linux_ic_ext": "__TEXT,__qjs_icext,regular,pure_instructions",
+    ".qjs_linux_opt": "__TEXT,__qjs_opt,regular,pure_instructions",
     ".qjs_linux_slots": "__TEXT,__qjs_slots,regular,pure_instructions",
     ".qjs_linux_stack": "__TEXT,__qjs_stack,regular,pure_instructions",
     ".text.qjs_linux_forward": "__TEXT,__qjs_fwd,regular,pure_instructions",
@@ -56,6 +60,8 @@ def map_c_section(name):
         return name
     if name == "qjs_virtual_text":
         return "__TEXT,__qjs_varg"
+    if name == ".qjs_linux_opt":
+        return "__TEXT,__qjs_opt"
     if name.startswith(
         (
             ".text.",

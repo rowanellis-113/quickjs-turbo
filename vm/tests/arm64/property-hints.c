@@ -16,7 +16,7 @@ typedef struct {
     Allocator memory;
     int armed, fail_original, targeted, fallback_seen;
     uintptr_t allocations, base_bytes;
-    size_t original_request, reservation_request;
+    size_t expected_code_len, original_request, reservation_request;
     unsigned reservation_rejects;
 } State;
 static int reject_reservation(State *s, size_t n)
@@ -30,8 +30,8 @@ static int reject_reservation(State *s, size_t n)
         s->targeted = 1;
         s->original_request = a[2] - s->base_bytes;
         s->reservation_request = n;
-        assert(n == ARM_SIZE_JSMallocBlockHeader + s->original_request + 6 +
-                        (s->original_request < 2048 ? s->original_request : 2048));
+        assert(s->expected_code_len > 0 && s->expected_code_len <= 2048);
+        assert(n == ARM_SIZE_JSMallocBlockHeader + s->original_request + 6 + s->expected_code_len);
     }
     if (!s->targeted)
         return 0;
@@ -393,6 +393,31 @@ static void allocation_failure(int fail_original)
     assert(JS_SetPropertyStr(ctx, o, "value", JS_NewInt32(ctx, 123)) >= 0);
     for (unsigned i = 0; i < 16; i++)
         integer(ctx, old, o, 123);
+    /* Both the bytecode and its optional hint tail must reach the backing allocator. */
+    char text[2048] = "(function(o){";
+    for (unsigned i = 0; i < 160; ++i)
+        strcat(text, "o.value;");
+    strcat(text, "return o.value})");
+    {
+        /* Measure the exact compiled bytecode length independently before arming the fault. */
+        JSRuntime *prt = JS_NewRuntime();
+        assert(prt);
+        JSContext *pctx = JS_NewContext(prt);
+        assert(pctx);
+        JSMemoryUsage u0, u1;
+        JS_RunGC(prt);
+        JS_ComputeMemoryUsage(prt, &u0);
+        JSValue pf = eval(pctx, text, JS_EVAL_TYPE_GLOBAL);
+        JS_RunGC(prt);
+        JS_ComputeMemoryUsage(prt, &u1);
+        assert(u1.js_func_count - u0.js_func_count == 1);
+        assert(u1.js_func_code_size > u0.js_func_code_size);
+        s.expected_code_len = (size_t)(u1.js_func_code_size - u0.js_func_code_size);
+        assert(s.expected_code_len > 0 && s.expected_code_len <= 2048);
+        JS_FreeValue(pctx, pf);
+        JS_FreeContext(pctx);
+        JS_FreeRuntime(prt);
+    }
     uintptr_t counts[6];
     qjs_aarch64_vm_own_allocation_counts(counts);
     assert(counts[0] == 1);
@@ -400,11 +425,6 @@ static void allocation_failure(int fail_original)
     s.base_bytes = counts[2];
     s.fail_original = fail_original;
     s.armed = 1;
-    /* Both the bytecode and its optional hint tail must reach the backing allocator. */
-    char text[2048] = "(function(o){";
-    for (unsigned i = 0; i < 160; ++i)
-        strcat(text, "o.value;");
-    strcat(text, "return o.value})");
     JSValue f = JS_Eval(ctx, text, strlen(text), "arm-own-fault", JS_EVAL_TYPE_GLOBAL);
     s.armed = 0;
     assert(s.targeted && s.fallback_seen && s.reservation_rejects);

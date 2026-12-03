@@ -16,6 +16,44 @@ permissions:
   contents: read
 
 jobs:
+  portable-checks:
+    name: Portable debugger (${{ matrix.mode }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [debug, asan-ubsan, tsan]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build and exercise the selected configuration
+        shell: bash
+        env:
+          MODE: ${{ matrix.mode }}
+          CC: clang
+          ASAN_OPTIONS: detect_leaks=1:halt_on_error=1:allocator_may_return_null=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+          TSAN_OPTIONS: halt_on_error=1
+        run: |
+          set -eu
+          opts=(-DCMAKE_BUILD_TYPE=RelWithDebInfo)
+          targets=(interpreter-test-debugger_core interpreter-test-cdp_protocol)
+          cases=(debugger-core cdp-protocol)
+          case "$MODE" in
+            debug) opts=(-DCMAKE_BUILD_TYPE=Debug); targets=(qjs_exe); cases=(bytecode-dump-bounds) ;;
+            asan-ubsan) opts+=(-DQJS_ENABLE_ASAN=ON -DQJS_ENABLE_UBSAN=ON); targets+=(qjs_exe); cases+=(bigint-boundaries) ;;
+            tsan) opts+=(-DQJS_ENABLE_TSAN=ON) ;;
+          esac
+          cmake -S vm -B build/check -G Ninja "${opts[@]}" -DQJS_FRAME_BACKEND=PORTABLE \
+            -DQJS_DEBUGGER=ON -DQJS_FRAME_BUILD_TESTS=ON
+          cmake --build build/check --parallel 3 --target "${targets[@]}"
+          runner=()
+          if [[ "$MODE" == tsan ]] && setarch "$(uname -m)" -R true; then
+            runner=(setarch "$(uname -m)" -R)
+          fi
+          for name in "${cases[@]}"; do
+            "${runner[@]}" ctest --test-dir build/check --output-on-failure --no-tests=error -R "^interpreter-${name}$"
+          done
+
   debugger:
     strategy:
       fail-fast: false

@@ -23,11 +23,46 @@ _Static_assert(ATOMIC_CHAR_LOCK_FREE == 2 && sizeof(JSValue) == 16 &&
 LINUX_STRING_CODE JSValue JS_FrameLinuxSharedConcatSelect(JSContext *ctx, JSValue left,
                                                           JSValue right)
 {
-    if (JS_VALUE_GET_TAG(left) == JS_TAG_STRING && JS_VALUE_GET_TAG(right) == JS_TAG_STRING) {
+    int ltag = JS_VALUE_GET_TAG(left), rtag = JS_VALUE_GET_TAG(right);
+    if (ltag == JS_TAG_STRING && rtag == JS_TAG_STRING) {
         JSString *a = JS_VALUE_GET_STRING(left), *b = JS_VALUE_GET_STRING(right);
         if (a->len > JS_STRING_ROPE_SHORT_LEN && a->len <= JS_STRING_ROPE_SHORT2_LEN &&
             JS_REF_COUNT(a) > 1 && b->len && b->len <= JS_STRING_ROPE_SHORT_LEN)
             return JS_FrameSharedConcatRope(ctx, left, right);
+    } else {
+        JSValue empty_val, num_val;
+        int ntag;
+        if (ltag == JS_TAG_STRING && JS_VALUE_GET_STRING(left)->len == 0 &&
+            (rtag == JS_TAG_INT || JS_TAG_IS_FLOAT64(rtag))) {
+            empty_val = left;
+            num_val = right;
+            ntag = rtag;
+        } else if (rtag == JS_TAG_STRING && JS_VALUE_GET_STRING(right)->len == 0 &&
+                   (ltag == JS_TAG_INT || JS_TAG_IS_FLOAT64(ltag))) {
+            empty_val = right;
+            num_val = left;
+            ntag = ltag;
+        } else {
+            return JS_ConcatString(ctx, left, right);
+        }
+        JSString *pe = JS_VALUE_GET_STRING(empty_val);
+        JSValue res;
+        if (ntag == JS_TAG_INT) {
+#ifdef QJS_INT_TO_STRING_FAST_AVAILABLE
+            res = qjs_int_to_string_fast(ctx, JS_VALUE_GET_INT(num_val));
+#else
+            char buf[16];
+            int len = (int)i32toa(buf, JS_VALUE_GET_INT(num_val));
+            res = js_new_string8_len(ctx, buf, len);
+#endif
+        } else {
+            res = js_dtoa2(ctx, JS_VALUE_GET_FLOAT64(num_val), 10, 0, JS_DTOA_FORMAT_FREE);
+        }
+        if (likely(JS_REF_COUNT(pe) > 1))
+            --JS_REF_COUNT(pe);
+        else
+            JS_FreeValue(ctx, empty_val);
+        return res;
     }
     return JS_ConcatString(ctx, left, right);
 }

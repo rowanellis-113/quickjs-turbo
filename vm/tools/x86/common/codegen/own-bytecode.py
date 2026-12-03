@@ -1451,7 +1451,7 @@ def bytecode_source_contract(source):
         allocation_source_lines=alloc,
         bytecode_is_final_member_in_both_creators=True,
         all_bytecode_buffer_assignments_enumerated=True,
-        reservation="Schema2,extra=6+min(original_function_allocation_bytes,FRAME_MAX_CODE2048). Both producers4-align code_buf. Cell=align4(code_end)+(PC_offset&~3)=(PC&~3)+ceil4(code_len). All property instructions are5bytes, so distinct valid starts have distinct floor(PC/4), with no collisions. Pad<=3;ceil4(len)<=len+3;fresh plane end<=old_end+6+len<=old_end+extra. Bound is conservative,not exact minimal metadata.",
+        reservation="Schema2. Production creators (js_create_function, JS_ReadFunctionBytecode) call JS_FrameOwnBytecodeAllocateCodeContext(ctx, function_size, code_len): extra=6+code_len for 0<code_len<=FRAME_MAX_CODE(2048), 0 otherwise (code_len 0/1/2047/2048/2049 -> extra 0/7/2053/2054/0 B). Legacy compatibility entry JS_FrameOwnBytecodeAllocateContext(ctx, function_size) retains extra=6+min(original_function_allocation_bytes,FRAME_MAX_CODE(2048)). Both producers 4-align code_buf; Cell=align4(code_end)+(PC_offset&~3)=(PC&~3)+ceil4(code_len); all property instructions are 5 bytes so distinct valid starts have distinct floor(PC/4) with no collisions.",
         fallback="Optional nonthrowing enlarged calloc failure or pre-CRT allocation permanently disables native hint mode before returning an original-size block. Configure CAS can initialize only mode0 and never reenables mode2. Existing ON opcode has no C/GC safepoint and can only hold a previously enlarged live bytecode. No weak owner or extra JS roots.",
     )
 

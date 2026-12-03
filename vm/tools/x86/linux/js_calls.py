@@ -143,7 +143,7 @@ def append(source, stream, layout):
     ]
     broad = guard + [
         f"movzx eax, BYTE PTR [r9+{code - 3}]",
-        "cmp eax, 128",
+        "cmp eax, 255",
         "ja interp_slow",
         "mov r10, rax",
         "shl r10, 4",

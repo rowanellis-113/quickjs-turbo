@@ -173,6 +173,7 @@ def apply_regression_fast_paths(stream, handlers, layout, slot_blocks=()):
         raise ValueError("Unexpected layout constants for native regression fast paths")
 
     extra_blocks = []
+    opt_blocks = []
 
     # 1. OP_dup2: duplicates top two stack slots (used heavily by compound array/indexed updates).
     if handlers.get("dup2", "interp_slow") == "interp_slow":
@@ -201,16 +202,20 @@ def apply_regression_fast_paths(stream, handlers, layout, slot_blocks=()):
         extra_blocks.append(("JS_LinuxDup2", dup2_rows))
         handlers["dup2"] = "JS_LinuxDup2"
 
-    # 2. OP_put_var: direct own-property write on global_var_obj / global_obj when slot is writable
-    # normal data and previous value is non-refcounted (refcounted/exotic/readonly/TDZ fall back).
+    # 2. OP_put_var: Global-Cell Write IC + hash-probe fallback + rc > 1 inline dec +
+    # rc == 1 string/rope leaf drop + rc == 1 object JS_FrameInterpFree (no interp_slow/reload).
     if handlers.get("put_var", "interp_slow") == "interp_slow":
         gvar_off = offs["JSContext.global_var_obj"]
         gobj_off = offs["JSContext.global_obj"]
         shape_off = offs["JSObject.shape"]
         prop_off = offs["JSObject.prop"]
         mask_off = offs["JSShape.prop_hash_mask"]
+        cur_pc_off = offs["JSStackFrame.cur_pc"]
+        cur_sp_off = offs["JSStackFrame.cur_sp"]
+        bc_code_off_pv = offs["JSFunctionBytecode.byte_code_buf"]
         flags_mask = consts["JS_PROP_TMASK"] | consts["JS_PROP_LENGTH"] | consts["JS_PROP_WRITABLE"]
         flags_writable = consts["JS_PROP_WRITABLE"]
+        drc_off_pv = offs.get("JSRuntime.drc_ok")
 
         def put_var_hash(obj_off):
             if prefix_rc:
@@ -240,7 +245,88 @@ def apply_regression_fast_paths(stream, handlers, layout, slot_blocks=()):
                 f"lea r11, [r10+{offs['JSShape.prop']}]",
             ]
 
+        ic_probe_rows = []
+        if layout.get("property_ic") and "JSFunctionBytecode.property_ic" in offs:
+            bc_ic = offs["JSFunctionBytecode.property_ic"]
+            ic_realm = offs["JSPropertyIC.binding_realm"]
+            ic_map = offs["JSPropertyIC.map"]
+            ic_probe_rows = [
+                "mov r11, QWORD PTR [rbp+80]",
+                f"mov r10, QWORD PTR [r11+{bc_ic}]",
+                "cmp r10, 4095",
+                "jbe linux_put_var_ic_unready",
+                f"cmp QWORD PTR [r10+{ic_realm}], rsi",
+                "jne linux_put_var_hash_path",
+                "mov rcx, r12",
+                f"sub rcx, QWORD PTR [r11+{bc_code_off_pv}]",
+                "shr rcx, 2",
+                f"mov r10, QWORD PTR [r10+rcx*8+{ic_map}]",
+                "test r10b, 1",
+                "jz linux_put_var_hash_path",
+                "mov ecx, r10d",
+                "and r10, -4",
+                "test ecx, 2",
+                "jnz linux_put_var_cell_check_rc",
+                "cmp DWORD PTR [r10+8], 4",
+                "je interp_slow",
+                "linux_put_var_cell_check_rc:",
+                "mov edx, DWORD PTR [r10+8]",
+                "test edx, edx",
+                "js linux_put_var_old_ref",
+                "jmp linux_put_var_store",
+                "linux_put_var_ic_unready:",
+                "cmp r10, 1",
+                "je linux_put_var_hash_path",
+                "mov r10, QWORD PTR [rbx+56]",
+                f"cmp DWORD PTR [r10+{offs['JSRuntime.property_ic_mode']}], 1",
+                "jne linux_put_var_hash_path",
+                "mov QWORD PTR [rbx], rbp",
+                "mov QWORD PTR [rbx+16], r12",
+                "mov QWORD PTR [rbx+24], r13",
+                "mov rcx, rbx",
+                "call JS_FastPutVarInitCell",
+                "mov r11, QWORD PTR [rbp+80]",
+                f"mov r10, QWORD PTR [r11+{bc_ic}]",
+                "cmp r10, 4095",
+                "jbe linux_put_var_hash_path",
+                f"cmp QWORD PTR [r10+{ic_realm}], rsi",
+                "jne linux_put_var_hash_path",
+                "mov rcx, r12",
+                f"sub rcx, QWORD PTR [r11+{bc_code_off_pv}]",
+                "shr rcx, 2",
+                f"mov r10, QWORD PTR [r10+rcx*8+{ic_map}]",
+                "test r10b, 1",
+                "jnz linux_put_var_cell_hit_after_init",
+                "jmp linux_put_var_hash_path",
+                "linux_put_var_cell_hit_after_init:",
+                "mov ecx, r10d",
+                "and r10, -4",
+                "test ecx, 2",
+                "jnz linux_put_var_cell_check_rc",
+                "cmp DWORD PTR [r10+8], 4",
+                "je interp_slow",
+                "jmp linux_put_var_cell_check_rc",
+                "linux_put_var_hash_path:",
+            ]
+
+        rc1_str_drop_rows = (
+            [
+                "mov r10, QWORD PTR [rbx+56]",
+                f"cmp BYTE PTR [r10+{drc_off_pv}], 1",
+                "jne linux_put_var_free_c",
+                "sub edx, -7",
+                "cmp edx, 1",
+                "ja linux_put_var_free_c",
+                "call JS_LinuxHybridDropString1",
+                "movzx eax, BYTE PTR [r12]",
+                "jmp QWORD PTR [rdi+rax*8]",
+            ]
+            if drc_off_pv is not None
+            else []
+        )
+
         put_var_rows = [
+            *ic_probe_rows,
             "mov r9d, DWORD PTR [r12+1]",
             *put_var_hash(gvar_off),
             "linux_put_var_lex_probe:",
@@ -257,22 +343,22 @@ def apply_regression_fast_paths(stream, handlers, layout, slot_blocks=()):
             "shr edx, 26",
             f"and edx, {flags_mask}",
             f"cmp edx, {flags_writable}",
-            "jne linux_put_var_slow",
+            "jne interp_slow",
             "dec ecx",
             "shl rcx, 4",
             f"mov r10, QWORD PTR [r8+{prop_off}]",
             "add r10, rcx",
             "mov edx, DWORD PTR [r10+8]",
             "cmp edx, 4",
-            "je linux_put_var_slow",
+            "je interp_slow",
             "test edx, edx",
-            "js linux_put_var_slow",
+            "js linux_put_var_old_ref",
             "jmp linux_put_var_store",
             "linux_put_var_global:",
             *put_var_hash(gobj_off),
             "linux_put_var_obj_probe:",
             "test ecx, ecx",
-            "jz linux_put_var_slow",
+            "jz interp_slow",
             "lea rax, [r11+rcx*8-8]",
             "cmp DWORD PTR [rax+4], r9d",
             "je linux_put_var_obj_found",
@@ -284,13 +370,14 @@ def apply_regression_fast_paths(stream, handlers, layout, slot_blocks=()):
             "shr edx, 26",
             f"and edx, {flags_mask}",
             f"cmp edx, {flags_writable}",
-            "jne linux_put_var_slow",
+            "jne interp_slow",
             "dec ecx",
             "shl rcx, 4",
             f"mov r10, QWORD PTR [r8+{prop_off}]",
             "add r10, rcx",
-            "cmp DWORD PTR [r10+8], 0",
-            "jl linux_put_var_slow",
+            "mov edx, DWORD PTR [r10+8]",
+            "test edx, edx",
+            "js linux_put_var_old_ref",
             "linux_put_var_store:",
             "mov rax, QWORD PTR [r13-16]",
             "mov rdx, QWORD PTR [r13-8]",
@@ -300,13 +387,34 @@ def apply_regression_fast_paths(stream, handlers, layout, slot_blocks=()):
             "add r12, 5",
             "movzx eax, BYTE PTR [r12]",
             "jmp QWORD PTR [rdi+rax*8]",
-            "linux_put_var_slow:",
-            "lea rax, [rip+JS_FramePublishDirtyTable]",
-            "cmp rdi, rax",
-            "je dirty_interp_slow",
-            "jmp interp_slow",
+            "linux_put_var_old_ref:",
+            "mov rax, QWORD PTR [r10]",
+            f"cmp DWORD PTR [rax{rc_off:+d}], 1",
+            "je linux_put_var_old_rc1",
+            "jl interp_slow",
+            f"dec DWORD PTR [rax{rc_off:+d}]",
+            "jmp linux_put_var_store",
+            "linux_put_var_old_rc1:",
+            "mov rcx, QWORD PTR [r13-16]",
+            "mov r11, QWORD PTR [r13-8]",
+            "movdqu xmm0, XMMWORD PTR [r10]",
+            "mov QWORD PTR [r10], rcx",
+            "mov QWORD PTR [r10+8], r11",
+            "sub r13, 16",
+            "add r12, 5",
+            *rc1_str_drop_rows,
+            "linux_put_var_free_c:",
+            "movdqu XMMWORD PTR [rsp+32], xmm0",
+            f"mov QWORD PTR [rbp+{cur_pc_off}], r12",
+            f"mov QWORD PTR [rbp+{cur_sp_off}], r13",
+            "mov rcx, rbx",
+            "mov rdx, rsi",
+            "lea r8, [rsp+32]",
+            "call JS_FrameInterpFree",
+            "movzx eax, BYTE PTR [r12]",
+            "jmp QWORD PTR [rdi+rax*8]",
         ]
-        extra_blocks.append(("JS_LinuxPutVar", put_var_rows))
+        opt_blocks.append(("JS_LinuxPutVar", put_var_rows))
         handlers["put_var"] = "JS_LinuxPutVar"
 
     # 3. Normalize exact int32 FLOAT64 operands to JS_TAG_INT on cold inc/dec branches
@@ -432,9 +540,12 @@ def apply_regression_fast_paths(stream, handlers, layout, slot_blocks=()):
         "jnz interp_meta_supported_unready",
         f"cmp BYTE PTR [r9+{kind_off}], 2",
         "je linux_forward_original_host",
+        "interp_meta_bail:",
         "jmp interp_slow",
         "interp_meta_supported_unready:",
     ]
+    if call_code[-2:] == ["interp_meta_bail:", "jmp interp_slow"]:
+        del call_code[-2:]
 
     # 6. OP_set_loc_uninitialized: handle refcounted locals (rc > 1 inline dec, rc == 1 string/rope
     # leaf drop) in cold block instead of falling through the 7-layer interp_slow chain.
@@ -940,7 +1051,410 @@ def apply_regression_fast_paths(stream, handlers, layout, slot_blocks=()):
             )
         )
         handlers["rot5l"] = "JS_LinuxRot5l"
-    return extra_blocks
+
+    # 10. Wave 2 Slow-Opcode Ping-Pong Elimination (isolated in .text.qjs_linux_opt so
+    # hot VM blocks keep exact cache-line / 4K-page alignments).
+    ids = {name: i for i, name in enumerate(stream["opcodes"])}
+    obj_class_off = offs["JSObject.class_id"]
+    obj_shape_off = offs["JSObject.shape"]
+    obj_prop_off = offs["JSObject.prop"]
+    obj_size_off = offs["JSObject.u.array.u1"]
+    obj_values_off = offs["JSObject.u.array.u.values"]
+    obj_count_off = offs["JSObject.u.array.count"]
+    cproto_off = offs["JSObject.u.cfunc.cproto"]
+    cfunc_fn_off = offs["JSObject.u.cfunc.c_function"]
+    ctx_poll_off = offs["JSContext.interrupt_counter"]
+    fast_arr_byte, fast_arr_mask = layout["bits"]["JSObject.fast_array"][0]
+    ext_byte, ext_mask = layout["bits"]["JSObject.extensible"][0]
+    str_data_off = layout["sizes"]["JSString"]
+    drc_off_w2 = offs.get("JSRuntime.drc_ok")
+
+    def fast_c_leaf_stub(prefix, helper, fallback):
+        return [
+            "mov QWORD PTR [rbx], rbp",
+            "mov QWORD PTR [rbx+16], r12",
+            "mov QWORD PTR [rbx+24], r13",
+            "mov rcx, rbx",
+            "call " + helper,
+            "cmp eax, 2",
+            "je " + prefix + "_resume",
+            "cmp eax, 3",
+            "je " + fallback,
+            "test eax, eax",
+            "jz interp_reload",
+            "mov rbp, QWORD PTR [rbx]",
+            "mov r12, QWORD PTR [rbx+16]",
+            "mov r13, QWORD PTR [rbx+24]",
+            "jmp interp_exit",
+            prefix + "_resume:",
+            "mov r12, QWORD PTR [rbx+16]",
+            "mov r13, QWORD PTR [rbx+24]",
+            "movzx eax, BYTE PTR [r12]",
+            "jmp QWORD PTR [rdi+rax*8]",
+        ]
+
+    # 10a. OP_get_array_el numeric-ASCII string key dense-array fast path (array_for_in).
+    if "interp_get_array_el:" in code and drc_off_w2 is not None:
+        ga_idx = code.index("interp_get_array_el:")
+        if code[ga_idx + 1 : ga_idx + 3] == ["cmp DWORD PTR [r13-8], 0", "jne interp_slow"]:
+            code[ga_idx + 2] = "jne JS_LinuxGetArrayElStrKey"
+            opt_blocks.append(
+                (
+                    "JS_LinuxGetArrayElStrKey",
+                    [
+                        "cmp DWORD PTR [r13-8], -7",
+                        "jne interp_slow",
+                        "cmp DWORD PTR [r13-24], -1",
+                        "jne interp_slow",
+                        "mov r8, QWORD PTR [r13-32]",
+                        f"cmp DWORD PTR [r8{rc_off:+d}], 1",
+                        "jle interp_slow",
+                        f"cmp WORD PTR [r8+{obj_class_off}], 2",
+                        "jne interp_slow",
+                        f"test BYTE PTR [r8+{fast_arr_byte}], {fast_arr_mask}",
+                        "jz interp_slow",
+                        "mov r9, QWORD PTR [r13-16]",
+                        "mov edx, DWORD PTR [r9]",
+                        "test edx, edx",
+                        "js interp_slow",
+                        "jz interp_slow",
+                        "cmp edx, 9",
+                        "ja interp_slow",
+                        "test BYTE PTR [r9+7], 48",
+                        "jnz interp_slow",
+                        f"movzx eax, BYTE PTR [r9+{str_data_off}]",
+                        "sub eax, 48",
+                        "cmp eax, 9",
+                        "ja interp_slow",
+                        "cmp edx, 1",
+                        "je linux_get_el_str_parsed",
+                        "test eax, eax",
+                        "jz interp_slow",
+                        "mov ecx, 1",
+                        "linux_get_el_str_loop:",
+                        f"movzx r11d, BYTE PTR [r9+rcx+{str_data_off}]",
+                        "sub r11d, 48",
+                        "cmp r11d, 9",
+                        "ja interp_slow",
+                        "lea eax, [rax+rax*4]",
+                        "lea eax, [r11+rax*2]",
+                        "inc ecx",
+                        "cmp ecx, edx",
+                        "jb linux_get_el_str_loop",
+                        "linux_get_el_str_parsed:",
+                        f"cmp eax, DWORD PTR [r8+{obj_count_off}]",
+                        "jae interp_slow",
+                        f"mov r11d, DWORD PTR [r9{rc_off:+d}]",
+                        "cmp r11d, 1",
+                        "jg linux_get_el_str_load",
+                        "jl interp_slow",
+                        "mov r10, QWORD PTR [rbx+56]",
+                        f"cmp BYTE PTR [r10+{drc_off_w2}], 1",
+                        "jne interp_slow",
+                        "linux_get_el_str_load:",
+                        f"mov r10, QWORD PTR [r8+{obj_values_off}]",
+                        "shl rax, 4",
+                        "mov rcx, QWORD PTR [r10+rax]",
+                        "mov rdx, QWORD PTR [r10+rax+8]",
+                        "test edx, edx",
+                        "jns linux_get_el_str_no_inc",
+                        f"inc DWORD PTR [rcx{rc_off:+d}]",
+                        "linux_get_el_str_no_inc:",
+                        f"dec DWORD PTR [r8{rc_off:+d}]",
+                        "mov QWORD PTR [r13-32], rcx",
+                        "mov QWORD PTR [r13-24], rdx",
+                        "sub r13, 16",
+                        "cmp r11d, 1",
+                        "je linux_get_el_str_drop1",
+                        f"dec DWORD PTR [r9{rc_off:+d}]",
+                        "inc r12",
+                        "movzx eax, BYTE PTR [r12]",
+                        "jmp QWORD PTR [rdi+rax*8]",
+                        "linux_get_el_str_drop1:",
+                        "mov rax, r9",
+                        "mov r10, QWORD PTR [rbx+56]",
+                        "call JS_LinuxHybridDropString1",
+                        "inc r12",
+                        "movzx eax, BYTE PTR [r12]",
+                        "jmp QWORD PTR [rdi+rax*8]",
+                    ],
+                )
+            )
+
+    # 10b. OP_put_array_el miss on JS_CLASS_OBJECT + int key (prop_delete).
+    if "interp_put_array_el_typed:" in code:
+        pat_idx = code.index("interp_put_array_el_typed:")
+        pat_next = code.index("interp_put_array_el_typed_int32:", pat_idx)
+        pat_jmp_idx = pat_next - 1
+        assert code[pat_jmp_idx].startswith("jmp "), code[pat_jmp_idx]
+        pat_old_target = code[pat_jmp_idx].split(" ", 1)[1]
+        code[pat_jmp_idx] = "jmp JS_LinuxPutArrayElObjInt"
+        opt_blocks.append(
+            (
+                "JS_LinuxPutArrayElObjInt",
+                [
+                    f"cmp WORD PTR [r8+{obj_class_off}], 1",
+                    "jne " + pat_old_target,
+                    *fast_c_leaf_stub("linux_put_obj_int", "JS_FastPutObjectIntEl", pat_old_target),
+                ],
+            )
+        )
+
+    # 10c. OP_for_in_next fast-resume C leaf (array_for_in + ordinary objects).
+    if handlers.get("for_in_next", "interp_slow") == "interp_slow":
+        opt_blocks.append(
+            (
+                "JS_LinuxForInNext",
+                fast_c_leaf_stub("linux_for_in_next", "JS_FastForInNext", "interp_slow"),
+            )
+        )
+        handlers["for_in_next"] = "JS_LinuxForInNext"
+
+    # 10d. OP_for_of_start fast-resume C leaf for standard dense arrays (local/global_destruct).
+    if handlers.get("for_of_start") == "JS_LinuxIteratorOpcode_for_of_start":
+        opt_blocks.append(
+            (
+                "JS_LinuxForOfStart",
+                fast_c_leaf_stub(
+                    "linux_for_of_start", "JS_FastForOfStart", "JS_LinuxIteratorOpcode_for_of_start"
+                ),
+            )
+        )
+        handlers["for_of_start"] = "JS_LinuxForOfStart"
+
+    # 10e. OP_for_of_next inline ASM dense-array step + exhaustion fast leaf + drop/if_true8 fusion.
+    if handlers.get("for_of_next") == "JS_LinuxIteratorOpcode_for_of_next":
+        opt_blocks.append(
+            (
+                "JS_LinuxForOfNext",
+                [
+                    "movzx eax, BYTE PTR [r12+1]",
+                    "add eax, 3",
+                    "neg rax",
+                    "shl rax, 4",
+                    "lea r9, [r13+rax]",
+                    "mov edx, DWORD PTR [r9+8]",
+                    "cmp edx, 3",
+                    "je linux_for_of_already_done",
+                    "cmp edx, -1",
+                    "jne JS_LinuxIteratorOpcode_for_of_next",
+                    "cmp DWORD PTR [r9+24], -1",
+                    "jne JS_LinuxIteratorOpcode_for_of_next",
+                    "mov rcx, QWORD PTR [rbp+80]",
+                    f"test BYTE PTR [rcx+{bc_code_off - 2}], 4",
+                    "jz JS_LinuxIteratorOpcode_for_of_next",
+                    "mov r10, QWORD PTR [r9+16]",
+                    f"cmp WORD PTR [r10+{obj_class_off}], 12",
+                    "jne JS_LinuxIteratorOpcode_for_of_next",
+                    f"cmp BYTE PTR [r10+{cproto_off}], 12",
+                    "jne JS_LinuxIteratorOpcode_for_of_next",
+                    "mov rax, QWORD PTR [rip+qjs_native_array_iterator_next_fn]",
+                    f"cmp QWORD PTR [r10+{cfunc_fn_off}], rax",
+                    "jne JS_LinuxIteratorOpcode_for_of_next",
+                    "mov r8, QWORD PTR [r9]",
+                    f"cmp WORD PTR [r8+{obj_class_off}], 46",
+                    "jne JS_LinuxIteratorOpcode_for_of_next",
+                    "mov r10, QWORD PTR [r8+48]",
+                    "test r10, r10",
+                    "jz JS_LinuxIteratorOpcode_for_of_next",
+                    "cmp DWORD PTR [r10+16], 1",
+                    "jne JS_LinuxIteratorOpcode_for_of_next",
+                    "cmp DWORD PTR [r10+8], -1",
+                    "jne JS_LinuxIteratorOpcode_for_of_next",
+                    "mov r8, QWORD PTR [r10]",
+                    f"cmp WORD PTR [r8+{obj_class_off}], 2",
+                    "jne JS_LinuxIteratorOpcode_for_of_next",
+                    f"test BYTE PTR [r8+{fast_arr_byte}], {fast_arr_mask}",
+                    "jz JS_LinuxIteratorOpcode_for_of_next",
+                    f"mov rcx, QWORD PTR [r8+{obj_prop_off}]",
+                    "cmp DWORD PTR [rcx+8], 0",
+                    "jne JS_LinuxIteratorOpcode_for_of_next",
+                    "mov edx, DWORD PTR [rcx]",
+                    "test edx, edx",
+                    "js JS_LinuxIteratorOpcode_for_of_next",
+                    "mov eax, DWORD PTR [r10+20]",
+                    "cmp eax, edx",
+                    "jae linux_for_of_exhaust",
+                    f"cmp eax, DWORD PTR [r8+{obj_count_off}]",
+                    "jae JS_LinuxIteratorOpcode_for_of_next",
+                    "lea ecx, [rax+1]",
+                    "mov DWORD PTR [r10+20], ecx",
+                    f"mov r11, QWORD PTR [r8+{obj_values_off}]",
+                    "shl rax, 4",
+                    "mov rcx, QWORD PTR [r11+rax]",
+                    "mov rdx, QWORD PTR [r11+rax+8]",
+                    "test edx, edx",
+                    "jns linux_for_of_push",
+                    f"inc DWORD PTR [rcx{rc_off:+d}]",
+                    "linux_for_of_push:",
+                    "mov QWORD PTR [r13], rcx",
+                    "mov QWORD PTR [r13+8], rdx",
+                    "movzx eax, BYTE PTR [r12+2]",
+                    f"cmp al, {ids['drop']}",
+                    "je linux_for_of_fuse_drop",
+                    f"cmp al, {ids['if_true8']}",
+                    "je linux_for_of_fuse_if_true8",
+                    "mov QWORD PTR [r13+16], 0",
+                    "mov QWORD PTR [r13+24], 1",
+                    "add r13, 32",
+                    "add r12, 2",
+                    "jmp QWORD PTR [rdi+rax*8]",
+                    "linux_for_of_fuse_drop:",
+                    "add r13, 16",
+                    "add r12, 3",
+                    "movzx eax, BYTE PTR [r12]",
+                    "jmp QWORD PTR [rdi+rax*8]",
+                    "linux_for_of_fuse_if_true8:",
+                    f"cmp DWORD PTR [rsi+{ctx_poll_off}], 1",
+                    "jle linux_for_of_push_false",
+                    f"dec DWORD PTR [rsi+{ctx_poll_off}]",
+                    "add r13, 16",
+                    "add r12, 4",
+                    "movzx eax, BYTE PTR [r12]",
+                    "jmp QWORD PTR [rdi+rax*8]",
+                    "linux_for_of_push_false:",
+                    "mov QWORD PTR [r13+16], 0",
+                    "mov QWORD PTR [r13+24], 1",
+                    "add r13, 32",
+                    "add r12, 2",
+                    f"mov eax, {ids['if_true8']}",
+                    "jmp QWORD PTR [rdi+rax*8]",
+                    "linux_for_of_already_done:",
+                    "mov QWORD PTR [r13], 0",
+                    "mov QWORD PTR [r13+8], 3",
+                    "mov QWORD PTR [r13+16], 1",
+                    "mov QWORD PTR [r13+24], 1",
+                    "add r13, 32",
+                    "add r12, 2",
+                    "movzx eax, BYTE PTR [r12]",
+                    "jmp QWORD PTR [rdi+rax*8]",
+                    "linux_for_of_exhaust:",
+                    *fast_c_leaf_stub(
+                        "linux_for_of_exhaust",
+                        "JS_FastForOfExhaust",
+                        "JS_LinuxIteratorOpcode_for_of_next",
+                    ),
+                ],
+            )
+        )
+        handlers["for_of_next"] = "JS_LinuxForOfNext"
+
+    # 10f. OP_iterator_close inline ASM when iterator is already undefined (exhausted).
+    if handlers.get("iterator_close") == "JS_LinuxIteratorOpcode_iterator_close":
+        opt_blocks.append(
+            (
+                "JS_LinuxIteratorClose",
+                [
+                    "cmp DWORD PTR [r13-40], 3",
+                    "jne JS_LinuxIteratorOpcode_iterator_close",
+                    "cmp DWORD PTR [r13-8], 0",
+                    "jl JS_LinuxIteratorOpcode_iterator_close",
+                    "cmp DWORD PTR [r13-24], 0",
+                    "jge linux_iter_close_pop",
+                    "mov rax, QWORD PTR [r13-32]",
+                    f"cmp DWORD PTR [rax{rc_off:+d}], 1",
+                    "jle JS_LinuxIteratorOpcode_iterator_close",
+                    f"dec DWORD PTR [rax{rc_off:+d}]",
+                    "linux_iter_close_pop:",
+                    "sub r13, 48",
+                    "inc r12",
+                    "movzx eax, BYTE PTR [r12]",
+                    "jmp QWORD PTR [rdi+rax*8]",
+                ],
+            )
+        )
+        handlers["iterator_close"] = "JS_LinuxIteratorClose"
+
+    # 10g. OP_define_array_el inline ASM in-capacity dense append (rest destructuring / literals).
+    if handlers.get("define_array_el", "interp_slow") == "interp_slow":
+        sh_prop_check = (
+            [
+                f"mov rcx, QWORD PTR [r8+{obj_shape_off}]",
+                f"mov edx, DWORD PTR [rcx+{offs['JSShape.prop_hash_mask']}]",
+                f"mov edx, DWORD PTR [rcx+rdx*4+{offs['JSShape.hash_table'] + 4}]",
+                "shr edx, 26",
+                f"and edx, {consts['JS_PROP_TMASK'] | consts['JS_PROP_WRITABLE']}",
+                f"cmp edx, {consts['JS_PROP_WRITABLE']}",
+                "jne interp_slow",
+            ]
+            if prefix_rc
+            else [
+                f"mov rcx, QWORD PTR [r8+{obj_shape_off}]",
+                f"mov edx, DWORD PTR [rcx+{offs['JSShape.prop']}]",
+                "shr edx, 26",
+                f"and edx, {consts['JS_PROP_TMASK'] | consts['JS_PROP_WRITABLE']}",
+                f"cmp edx, {consts['JS_PROP_WRITABLE']}",
+                "jne interp_slow",
+            ]
+        )
+        opt_blocks.append(
+            (
+                "JS_LinuxDefineArrayEl",
+                [
+                    "cmp DWORD PTR [r13-40], -1",
+                    "jne interp_slow",
+                    "cmp DWORD PTR [r13-24], 0",
+                    "jne interp_slow",
+                    "mov r8, QWORD PTR [r13-48]",
+                    f"cmp WORD PTR [r8+{obj_class_off}], 2",
+                    "jne interp_slow",
+                    f"test BYTE PTR [r8+{fast_arr_byte}], {fast_arr_mask}",
+                    "jz interp_slow",
+                    f"test BYTE PTR [r8+{ext_byte}], {ext_mask}",
+                    "jz interp_slow",
+                    "mov eax, DWORD PTR [r13-32]",
+                    f"cmp eax, DWORD PTR [r8+{obj_count_off}]",
+                    "jne interp_slow",
+                    f"cmp eax, DWORD PTR [r8+{obj_size_off}]",
+                    "jae interp_slow",
+                    f"mov r10, QWORD PTR [r8+{obj_prop_off}]",
+                    "cmp DWORD PTR [r10+8], 0",
+                    "jne interp_slow",
+                    "cmp DWORD PTR [r10], eax",
+                    "jne interp_slow",
+                    "cmp eax, 2147483647",
+                    "jae interp_slow",
+                    *sh_prop_check,
+                    f"mov r9, QWORD PTR [r8+{obj_values_off}]",
+                    "mov ecx, eax",
+                    "shl rcx, 4",
+                    "mov r11, QWORD PTR [r13-16]",
+                    "mov rdx, QWORD PTR [r13-8]",
+                    "mov QWORD PTR [r9+rcx], r11",
+                    "mov QWORD PTR [r9+rcx+8], rdx",
+                    "inc eax",
+                    f"mov DWORD PTR [r8+{obj_count_off}], eax",
+                    "mov DWORD PTR [r10], eax",
+                    "sub r13, 16",
+                    "inc r12",
+                    "movzx eax, BYTE PTR [r12]",
+                    "jmp QWORD PTR [rdi+rax*8]",
+                ],
+            )
+        )
+        handlers["define_array_el"] = "JS_LinuxDefineArrayEl"
+
+    # 10h. OP_array_from direct return-2 fast leaf (preserving single-spread fusion).
+    if handlers.get("array_from", "interp_slow") == "interp_slow":
+        opt_blocks.append(
+            (
+                "JS_LinuxArrayFrom",
+                fast_c_leaf_stub("linux_array_from", "JS_FastArrayFromDirect", "interp_slow"),
+            )
+        )
+        handlers["array_from"] = "JS_LinuxArrayFrom"
+
+    # 10i. OP_delete fast-resume C leaf for JS_CLASS_OBJECT + int key (prop_delete).
+    if handlers.get("delete", "interp_slow") == "interp_slow":
+        opt_blocks.append(
+            (
+                "JS_LinuxDelete",
+                fast_c_leaf_stub("linux_delete", "JS_FastDelete", "interp_slow"),
+            )
+        )
+        handlers["delete"] = "JS_LinuxDelete"
+
+    return extra_blocks, opt_blocks
 
 
 def main():
@@ -1210,12 +1724,20 @@ def main():
             slot_blocks, slot_contract = append_slots(source, stream, layout)
             blocks += slot_blocks
         hybrid_blocks, hybrid_leaves = [], []
-        extra_fast_blocks = []
+        extra_fast_blocks, opt_fast_blocks = [], []
         if native_c_invoke:
             hybrid_blocks, hybrid_leaves = apply_hybrid_gc_native(stream, handlers, layout)
             blocks += hybrid_blocks
             forward_leaves += hybrid_leaves
-            extra_fast_blocks = apply_regression_fast_paths(stream, handlers, layout, slot_blocks)
+            extra_fast_blocks, opt_fast_blocks = apply_regression_fast_paths(
+                stream, handlers, layout, slot_blocks
+            )
+            blocks += opt_fast_blocks
+        opt_block_names = (
+            {n for n, _ in opt_fast_blocks}
+            | {"dirty_" + n for n, _ in opt_fast_blocks}
+            | {"JS_FrameLinuxNullProtoOpcode", "dirty_JS_FrameLinuxNullProtoOpcode"}
+        )
         if a.sysv_bridges and a.shared_entry and native_c_invoke:
             cold_code = stream["cold_code"]
             cc_idx = cold_code.index("interp_property_slow_call_constructor:")
@@ -1319,6 +1841,7 @@ def main():
         lines = [
             "/* Generated real Linux ELF; development VM foundation. */",
             ".intel_syntax noprefix",
+            *([".hidden qjs_native_array_iterator_next_fn"] if opt_fast_blocks else []),
             '.section .text.qjs_linux_vm,"ax",@progbits',
             ".p2align 12" if (hybrid_blocks or publication) else ".p2align 4",
             *([".fill 16, 1, 0x90"] if (hybrid_blocks or publication) else []),
@@ -1389,7 +1912,15 @@ def main():
                 ".qjs_linux_slots"
                 if name in ("JS_LinuxSlotCold", "dirty_JS_LinuxSlotCold")
                 else (
-                    ".qjs_linux_stack" if name == "JS_LinuxStackInsert" else ".text.qjs_linux_cold"
+                    ".qjs_linux_stack"
+                    if name == "JS_LinuxStackInsert"
+                    else (
+                        ".text.qjs_linux_ic_ext"
+                        if name.endswith("Ext")
+                        else (
+                            ".qjs_linux_opt" if name in opt_block_names else ".text.qjs_linux_cold"
+                        )
+                    )
                 )
             )
             align_lines = [".p2align 4"]
@@ -1404,7 +1935,12 @@ def main():
                 "dirty_JS_FrameBorrowedField",
             ):
                 align_lines = [".p2align 6", ".fill 16, 1, 0x90"]
-            elif name in ("JS_FrameOwnBytecodeM3", "dirty_JS_FrameOwnBytecodeM3"):
+            elif name in (
+                "JS_FrameOwnBytecodeM3",
+                "dirty_JS_FrameOwnBytecodeM3",
+                "JS_LinuxBorrowedLoc01ArrayGet",
+                "dirty_JS_LinuxBorrowedLoc01ArrayGet",
+            ):
                 align_lines = [".p2align 6"]
             lines += [
                 ".section " + section + ',"ax",@progbits',

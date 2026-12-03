@@ -19,6 +19,7 @@ enum {
     QJS_HS_KIND_NATIVE_BUF = 6,
     QJS_HS_KIND_NUMBER = 7,
     QJS_HS_KIND_GC_INTERNAL = 8,
+    QJS_HS_KIND_SHARED_SOURCE = 9,
 };
 
 #define QJS_HS_FIRST_PERSISTENT_ID UINT64_C(15)
@@ -1042,8 +1043,15 @@ static uint32_t qjs_hs_ensure_gc_obj(struct QjsHsBuilder *b, JSGCObjectHeader *g
         JSFunctionBytecode *bc = (JSFunctionBytecode *)gp;
         size_t sz = sizeof(JSFunctionBytecode) + (size_t)bc->byte_code_len +
                     (size_t)bc->cpool_count * sizeof(JSValue) +
-                    (size_t)bc->closure_var_count * sizeof(JSClosureVar) + (size_t)bc->pc2line_len +
-                    (size_t)bc->source_len;
+                    (size_t)bc->closure_var_count * sizeof(JSClosureVar) + (size_t)bc->pc2line_len;
+        if (bc->source) {
+#ifdef QJS_SHARED_SOURCE_OVERLAY
+            if (!js_shared_source_find(b->rt, bc->source))
+                sz += (size_t)bc->source_len;
+#else
+            sz += (size_t)bc->source_len;
+#endif
+        }
         if (bc->vardefs)
             sz += (size_t)(bc->arg_count + bc->var_count) * sizeof(JSVarDef);
         node_type = QJS_HS_NODE_CODE;
@@ -1189,6 +1197,29 @@ static uint32_t qjs_hs_ensure_symbol(struct QjsHsBuilder *b, JSAtomStruct *sym)
     }
     return qjs_hs_add_node(b, QJS_HS_NODE_SYMBOL, QJS_HS_KIND_SYMBOL, name_idx, id, sz, sym);
 }
+
+#ifdef QJS_SHARED_SOURCE_OVERLAY
+static uint32_t qjs_hs_ensure_shared_source(struct QjsHsBuilder *b, QJSSharedSource *sh)
+{
+    uint32_t idx;
+    uint64_t id;
+    size_t sz;
+
+    if (!sh || b->oom)
+        return UINT32_MAX;
+    if (qjs_hs_ptr_find(b, sh, QJS_HS_KIND_SHARED_SOURCE, &idx))
+        return idx;
+    sz = sizeof(QJSSharedSource) + (size_t)sh->len + 1u;
+    id = qjs_dbg_heap_id_assign(b->host, sh, QJS_HS_KIND_SHARED_SOURCE, 0);
+    if (id == 0) {
+        b->oom = 1;
+        return UINT32_MAX;
+    }
+    return qjs_hs_add_node(b, QJS_HS_NODE_HIDDEN, QJS_HS_KIND_SHARED_SOURCE,
+                           qjs_hs_intern_cstr(b, "system / SharedSource"), id,
+                           (sz > UINT32_MAX) ? UINT32_MAX : (uint32_t)sz, sh);
+}
+#endif
 
 static uint32_t qjs_hs_value_to_node(struct QjsHsBuilder *b, JSValueConst val)
 {
@@ -1519,6 +1550,17 @@ static void qjs_hs_extract_node_edges(struct QjsHsBuilder *b, uint32_t idx)
                     qjs_hs_add_edge(b, idx, QJS_HS_EDGE_INTERNAL, qjs_hs_intern_cstr(b, "realm"),
                                     rn);
             }
+#ifdef QJS_SHARED_SOURCE_OVERLAY
+            if (bc->source) {
+                QJSSharedSource *sh = js_shared_source_find(b->rt, bc->source);
+                if (sh) {
+                    uint32_t sn = qjs_hs_ensure_shared_source(b, sh);
+                    if (sn != UINT32_MAX)
+                        qjs_hs_add_edge(b, idx, QJS_HS_EDGE_INTERNAL,
+                                        qjs_hs_intern_cstr(b, "shared_source"), sn);
+                }
+            }
+#endif
             break;
         }
         case JS_GC_OBJ_TYPE_VAR_REF: {

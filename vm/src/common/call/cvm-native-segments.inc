@@ -121,25 +121,6 @@ static inline unsigned char js_cvm_segment_mode(void)
 }
 
 #if defined(QJS_CVM_FAST_NATIVE)
-static QJS_CVM_COLD_CODE uint8_t *
-js_cvm_reenter_segment(JSAsyncFunctionState *s, JSFunctionBytecode *b, JSRuntime *rt, uint8_t *pc)
-{
-    JSStackFrame *sf = &s->frame;
-    JSObject *p = JS_VALUE_GET_OBJ(sf->cur_func);
-    JSCVMFastState st;
-    st.pc = pc;
-    st.sp = sf->cur_sp;
-    st.locals = sf->var_buf;
-    st.args = sf->arg_buf;
-    st.refs = p->u.func.var_refs;
-    st.ctx = b->realm;
-    st.bc = b;
-    st.rt = rt;
-    JS_CVMRunFastSegment(&st);
-    sf->cur_sp = st.sp;
-    return st.pc;
-}
-
 static JSValue JS_CVMResumeEntry(JSContext *caller_ctx, JSValueConst func, JSValueConst this_val,
                                  JSValueConst new_target, int argc, JSValueConst *argv, int flags)
 {
@@ -271,26 +252,29 @@ JSValue JS_CVMResumeEntry(JSContext *ctx, JSValueConst func, JSValueConst this_v
                      (unsigned)((cvm_s0_ = JS_CVMFastEligible[*pc]) - 1u) < 254u &&                \
                      (unsigned)((cvm_s1_ = JS_CVMFastEligible[pc[cvm_s0_]]) - 1u) < 254u &&        \
                      JS_CVMFastEligible[pc[cvm_s0_ + cvm_s1_]] != 0)) {                            \
-            sf->cur_sp = sp;                                                                       \
-            pc = js_cvm_reenter_segment(s, b, rt, pc);                                             \
-            sp = sf->cur_sp;                                                                       \
-            sf->cur_sp = NULL;                                                                     \
+            cvm_fast_state.pc = pc;                                                                \
+            cvm_fast_state.sp = sp;                                                                \
+            JS_CVMRunFastSegment(&cvm_fast_state);                                                 \
+            pc = cvm_fast_state.pc;                                                                \
+            sp = cvm_fast_state.sp;                                                                \
         }                                                                                          \
     } while (0);
 #elif defined(QJS_CVM_FAST_NATIVE)
 #define CVM_SEGMENT_TRY()                                                                          \
     do {                                                                                           \
-        if (use_native && QJS_CVM_DEBUG_GATE(rt) && JS_CVMFastEligible[*pc]) {                     \
-            if (likely(pc != last_bail_pc)) {                                                      \
-                sf->cur_sp = sp;                                                                   \
-                pc = js_cvm_reenter_segment(s, b, rt, pc);                                         \
-                sp = sf->cur_sp;                                                                   \
-                sf->cur_sp = NULL;                                                                 \
-                last_bail_pc = pc;                                                                 \
-            } else {                                                                               \
-                last_bail_pc = NULL;                                                               \
-            }                                                                                      \
-        } else {                                                                                   \
+        uint8_t cvm_s0_, cvm_s1_;                                                                  \
+        if (unlikely(use_native && QJS_CVM_DEBUG_GATE(rt) && pc != last_bail_pc &&                 \
+                     pc + 10 < cvm_bc_end &&                                                       \
+                     (unsigned)((cvm_s0_ = JS_CVMFastEligible[*pc]) - 1u) < 254u &&                \
+                     (unsigned)((cvm_s1_ = JS_CVMFastEligible[pc[cvm_s0_]]) - 1u) < 254u &&        \
+                     JS_CVMFastEligible[pc[cvm_s0_ + cvm_s1_]] != 0)) {                            \
+            cvm_fast_state.pc = pc;                                                                \
+            cvm_fast_state.sp = sp;                                                                \
+            JS_CVMRunFastSegment(&cvm_fast_state);                                                 \
+            pc = cvm_fast_state.pc;                                                                \
+            sp = cvm_fast_state.sp;                                                                \
+            last_bail_pc = pc;                                                                     \
+        } else if (pc == last_bail_pc) {                                                           \
             last_bail_pc = NULL;                                                                   \
         }                                                                                          \
     } while (0);

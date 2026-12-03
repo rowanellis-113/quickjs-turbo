@@ -2327,26 +2327,31 @@ def generate(
     # bytes 18..21 are verified padding in the ORIGINAL bytecode type. Both
     # compiler and serialized-bytecode constructors zero the complete header.
     # Keep the live object/class/qualification guards; cache no target pointers.
+    assert bc_vars == bc_args + 2, "expected adjacent uint16 arg_count/var_count"
     call_code += [
-        f"movzx eax, WORD PTR [r9+{bc_vars}]",
+        f"mov eax, DWORD PTR [r9+{bc_args}]",
+        "test eax, -16711936",
+        "jnz interp_meta_bail",
+        f"mov BYTE PTR [r9+{bc_cached_args}], al",
+        "shr eax, 16",
         f"mov BYTE PTR [r9+{bc_cached_vars}], al",
         f"movzx r10d, WORD PTR [r9+{bc_stack}]",
-        "add eax, r10d",
-        "shl rax, 4",
-        "add rax, 160",
+        "lea eax, [rax+r10+10]",
+        "shl eax, 4",
         f"test BYTE PTR [r9+{bc_kind}], 8",
         "jz interp_meta_size_cached",
         f"movzx r10d, WORD PTR [r9+{bc_refs}]",
-        "shl r10, 3",
-        "add r10, 15",
-        "and r10, -16",
-        "add rax, r10",
+        "inc r10d",
+        "and r10d, -2",
+        "lea eax, [rax+r10*8]",
         "interp_meta_size_cached:",
+        "test eax, -65536",
+        "jnz interp_meta_bail",
         f"mov WORD PTR [r9+{bc_meta}], ax",
-        f"movzx r10d, WORD PTR [r9+{bc_args}]",
-        f"mov BYTE PTR [r9+{bc_cached_args}], r10b",
         f"or BYTE PTR [r9+{bc_kind}], 16",
         "jmp interp_meta_ready",
+        "interp_meta_bail:",
+        "jmp interp_slow",
     ]
     # Like Interp strictEqOp, immediates need no C call or ownership release.
     # Preserve the existing integer lane and every main label position. Only

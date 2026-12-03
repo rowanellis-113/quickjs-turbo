@@ -36,6 +36,7 @@ JS_EXTERN int JS_SetRuntimeTurboOptions(JSRuntime *rt, const QJSTurboOptions *op
 #ifdef QJS_PROPERTY_IC
     if (opts->property_ic == QJS_TURBO_OFF) {
         rt->property_ic_mode = 2;
+        js_property_ic_free_mega(rt);
     } else if (opts->property_ic == QJS_TURBO_ON) {
         rt->property_ic_mode = 1;
     }

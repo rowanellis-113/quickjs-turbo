@@ -106,6 +106,22 @@ function(qjs_load_pregen_bundle bundle_slug)
         message(FATAL_ERROR "Pregen manifest contains no files: ${manifest_path}")
     endif()
     set(manifest_files "")
+    if(QJS_OWN_BYTECODE_RECEIPT_FILE)
+        file(RELATIVE_PATH own_receipt "${CMAKE_CURRENT_BINARY_DIR}"
+             "${QJS_OWN_BYTECODE_RECEIPT_FILE}")
+        string(
+            JSON
+            own_sha
+            ERROR_VARIABLE
+            missing
+            GET
+            "${manifest_json}"
+            files
+            "${own_receipt}")
+        if(missing)
+            message(FATAL_ERROR "Missing required pregen receipt in manifest: ${own_receipt}")
+        endif()
+    endif()
     math(EXPR last_idx "${file_count} - 1")
     foreach(idx RANGE 0 ${last_idx})
         string(JSON rel_path MEMBER "${manifest_json}" files ${idx})

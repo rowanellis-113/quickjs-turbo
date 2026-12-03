@@ -8,7 +8,7 @@ import tempfile
 
 TOOLS_DIR = Path(__file__).resolve().parents[3] / "tools"
 sys.path.insert(0, str(TOOLS_DIR))
-from x86.macos.adapt_macho import adapt_asm_files
+from x86.macos.adapt_macho import adapt_asm_files, adapt_c_text, map_c_section
 from x86.macos.macho64 import CPU_TYPE_X86_64, MH_MAGIC_64, MH_OBJECT, MachO64
 
 _rn_spec = importlib.util.spec_from_file_location(
@@ -69,6 +69,26 @@ with tempfile.TemporaryDirectory() as tmp:
         ".cfi_adjust_cfa_offset -72\n"
         "ret\n"
         ".cfi_endproc\n"
+        '.section .text.qjs_linux_ic_ext,"ax",@progbits\n'
+        ".hidden ic_ext_blk\n"
+        "ic_ext_blk:\n"
+        ".cfi_startproc simple\n"
+        ".cfi_def_cfa rsp, 144\n"
+        ".cfi_offset rip, -8\n"
+        "jmp ic_ext_inner\n"
+        "ic_ext_inner:\n"
+        "ret\n"
+        ".cfi_endproc\n"
+        '.section .qjs_linux_opt,"ax",@progbits\n'
+        ".hidden opt_blk\n"
+        "opt_blk:\n"
+        ".cfi_startproc simple\n"
+        ".cfi_def_cfa rsp, 144\n"
+        ".cfi_offset rip, -8\n"
+        "jmp opt_inner\n"
+        "opt_inner:\n"
+        "ret\n"
+        ".cfi_endproc\n"
         '.section .data.rel.ro.local.qjs_linux_dispatch,"aw",@progbits\n'
         "dispatch_tbl:\n"
         ".quad done_label\n",
@@ -83,6 +103,31 @@ with tempfile.TemporaryDirectory() as tmp:
     assert "jmp L_done_label\n" in rendered, rendered
     assert ".quad L_done_label\n" in rendered, rendered
     assert "dispatch_tbl:\n" in rendered, rendered
+    assert ".section __TEXT,__qjs_icext,regular,pure_instructions\n" in rendered, rendered
+    assert ".section __TEXT,__qjs_opt,regular,pure_instructions\n" in rendered, rendered
+    assert "_ic_ext_blk:\n" in rendered and "L_ic_ext_inner:\n" in rendered, rendered
+    assert "_opt_blk:\n" in rendered and "L_opt_inner:\n" in rendered, rendered
+
+    # Verify C foundation section attributes emitted by Linux build-foundation.py adapt cleanly.
+    import re
+
+    assert map_c_section(".qjs_linux_opt") == "__TEXT,__qjs_opt"
+    rejects(lambda: map_c_section(".qjs_unmapped_section"))
+    c_foundation = (
+        "#if defined(__ELF__)\n"
+        '#define QJS_FAST_SLOW_OP_ATTR __attribute__((visibility("hidden"), noipa, '
+        'section(".qjs_linux_opt")))\n'
+        "#endif\n"
+    )
+    adapted_c = adapt_c_text(c_foundation)
+    assert 'section("__TEXT,__qjs_opt")' in adapted_c, adapted_c
+    assert 'section(".qjs_linux_opt")' not in adapted_c, adapted_c
+    assert "noinline" in adapted_c and "noipa" not in adapted_c, adapted_c
+    bf_src = (TOOLS_DIR / "x86/linux/build-foundation.py").read_text(encoding="utf-8")
+    bf_sections = re.findall(r'section\("([^"]+)"\)', bf_src)
+    assert ".qjs_linux_opt" in bf_sections, bf_sections
+    for sec in bf_sections:
+        assert "," in map_c_section(sec), sec
 
 # Verify CVM DWARF FDE coverage, compact-unwind offset matching, and body-row integrity.
 CVM_BASE = 0x10012B1D0

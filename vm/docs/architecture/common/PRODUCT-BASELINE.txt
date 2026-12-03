@@ -1,20 +1,35 @@
-QuickJS-Turbo product baseline · v0.17.0-turbo.7 · 2026-12-01
+QuickJS-Turbo product baseline · v0.17.0-turbo.8 · 2026-12-03
 ==============================================================
+
+| Platform | V8-v7 score ↑ | micro56 ns/op ↓ | JetStream-17 body ms ↓ | V8 peak MiB ↓ |
+| --- | ---: | ---: | ---: | ---: |
+| Linux x86-64 | 2,400.8 | 35.70 | 129.88 | 156.3 |
+| Linux ARM64 | 1,368.6 | 57.62 | 210.49 | 157.5 |
+| Windows x64 MSVC | 2,208.0 | 39.53 | 142.97 | 185.7 |
+| Windows x64 MinGW | 2,335.5 | 37.26 | 133.28 | 185.9 |
 
 Linux x86-64 same-session peers and controls
 -------------------------------------------
 | Engine | V8-v7 score ↑ | micro56 ns/op ↓ | JetStream-17 body ms ↓ | V8-v7 peak MiB ↓ |
 | --- | ---: | ---: | ---: | ---: |
-| QuickJS-Turbo (turbo.7) | 2,375.2 | 39.06 | 131.37 | 156.7 |
-| Node v24.13.0 --jitless | 2,360.3 | 38.25 | 115.78 | 463.5 |
-| Bellard QuickJS 2026-06-04 | 1,448.8 | 55.64 | 190.25 | 146.1 |
-| QuickJS-NG 0.17.0 | 1,143.8 | 63.12 | 223.19 | 154.6 |
-| QuickJS-Turbo (turbo.7 density) | 2,384.1 | 39.14 | 131.54 | 156.5 |
-| QuickJS-Turbo (turbo.6) | 2,372.7 | 39.49 | 131.25 | 156.8 |
-| Pre-PR #8 (e79a8ab6) | 2,337.2 | 39.03 | 131.78 | 156.7 |
+| QuickJS-Turbo (turbo.8) | 2,400.8 | 35.70 | 129.88 | 156.3 |
+| Node v24.13.0 --jitless | 2,355.9 | 38.44 | 115.77 | 463.0 |
+| Bellard QuickJS 2026-06-04 | 1,455.3 | 55.78 | 188.54 | 146.0 |
+| QuickJS-NG 0.17.0 | 1,160.8 | 62.66 | 220.13 | 154.6 |
+| QuickJS-Turbo (turbo.8 density) | 2,397.2 | 35.84 | 130.06 | 156.3 |
+| QuickJS-Turbo (turbo.7) | 2,379.9 | 39.02 | 130.59 | 156.7 |
 
-See ../../benchmarks/turbo.7/BENCHMARK-turbo.7.md for all four cohorts, including the MSVC stock NG default-stack limit and the 2 MiB supplement.
-Release SDKs and checksums: https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.7
+Whole-bundle compiler memory (Linux x86-64, 4 alternating blocks)
+-----------------------------------------------------------------
+| Bundle | Source | turbo.7 Heap | turbo.8 Heap ↓ | RssAnon ↓ | VmHWM ↓ | Compile Time ↓ |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `acorn.bundle.js` | 252.5 KiB | 1,579,224 B | 766,104 B (-51.5% vs t.7 / -45.8% vs NG) | 2,390 → 1,494 KiB (-37.5%) | 7,294 → 6,654 KiB (-8.8%) | 18.70 → 17.57 ms (-6.0%) |
+| `prettier.bundle.js` | 597.3 KiB | 5,911,296 B | 2,567,864 B (-56.6% vs t.7 / -49.2% vs NG) | 7,936 → 4,236 KiB (-46.6%) | 12,760 → 10,076 KiB (-21.0%) | 76.34 → 73.42 ms (-3.8%) |
+| `typescript-compiler.js` | 1228.6 KiB | 6,594,520 B | 2,726,088 B (-58.7% vs t.7 / -54.0% vs NG) | 8,316 → 3,988 KiB (-52.0%) | 14,416 → 11,092 KiB (-23.1%) | 54.00 → 51.06 ms (-5.4%) |
+
+See ../../benchmarks/turbo.8/BENCHMARK-turbo.8.md for all four cohorts, including the MSVC stock NG default-stack limit and the 2 MiB supplement.
+See ../../benchmarks/turbo.8/AUDIT-SUMMARY-turbo.8.md for the 5,203/5,203 eight-configuration CTest verification matrix and independent audit closures.
+Release SDKs and checksums: https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.8
 
 Historical verification
 -----------------------
@@ -135,3 +150,4 @@ v0.17.0-turbo.4     2026-11-28  2,159.8   1.95x (0.17.0)   Waves 1–18 + ARM64 
 v0.17.0-turbo.5     2026-11-30  2,365.0   2.02x (0.17.0)   Default build, remeasured as previous-release control in the turbo.6 session
 v0.17.0-turbo.6     2026-11-30  2,342.2   2.00x (0.17.0)   Default build in the November 30 turbo.6 session
 v0.17.0-turbo.7     2026-12-01  2,375.2   2.08x (0.17.0)   Default build on Linux x86-64; turbo.6 scored 2,372.7 in this session
+v0.17.0-turbo.8     2026-12-03  2,400.8   2.07x (0.17.0)   Default build on Linux x86-64 (+1.90% vs Node --jitless, micro56 35.70 ns/op, -51.5% to -58.7% compile heap); turbo.7 scored 2,379.9 in this session

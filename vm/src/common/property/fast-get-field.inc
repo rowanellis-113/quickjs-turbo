@@ -6,7 +6,8 @@ __attribute__((visibility("hidden"), noipa)) int JS_FastTypedArrayLenProve(JSCon
     JSProperty *pr = NULL;
     JSShapeProperty *ps;
     if (!obj || !is_typed_array(obj->class_id) || rt->property_ic_mode != 1 ||
-        !rt->property_ic_epoch)
+        !rt->property_ic_epoch || !obj->shape || !obj->shape->is_hashed ||
+        obj->shape->prop_count != 0)
         return 0;
     if (find_own_property(&pr, obj, JS_ATOM_length))
         return 0;
@@ -43,9 +44,11 @@ enum {
 
 typedef struct FastGetFieldCache {
     JSShape *shape;
+    JSObject *proto;
     uint64_t epoch;
     JSContext *ctx;
     JSAtom atom;
+    uint32_t prop_count;
     uint8_t kind;
     int ab_class_id;
     JSAtom field1;
@@ -84,9 +87,12 @@ JS_FastGetField(JSFrameRegisterState *state)
     JSAtom atom = get_u32(pc + 1);
     if (atom & UINT32_C(0x80000000))
         return fg_fallback(state);
+    if (!obj->shape || !obj->shape->is_hashed)
+        return fg_fallback(state);
     uint32_t slot = (((uint32_t)((uintptr_t)obj->shape >> 6)) ^ (uint32_t)atom) & 31u;
     FastGetFieldCache *e = &fg_cache[slot];
-    if (!(e->kind && e->shape == obj->shape && e->epoch == epoch && e->ctx == ctx &&
+    if (!(e->kind && e->shape == obj->shape && e->proto == obj->shape->proto &&
+          e->prop_count == obj->shape->prop_count && e->epoch == epoch && e->ctx == ctx &&
           e->atom == atom)) {
         bool is_ta = is_typed_array(obj->class_id);
         bool is_dv = (obj->class_id == JS_CLASS_DATAVIEW);
@@ -201,6 +207,8 @@ JS_FastGetField(JSFrameRegisterState *state)
         if (!new_kind)
             return fg_fallback(state);
         e->shape = obj->shape;
+        e->proto = obj->shape->proto;
+        e->prop_count = obj->shape->prop_count;
         e->epoch = epoch;
         e->ctx = ctx;
         e->atom = atom;

@@ -19,7 +19,7 @@ def private_types(text, conditional=False):
         ("    uint8_t is_hashed;", "uint8_t property_ic_refs[3];"),
         (
             "    JSRuntimeFinalizerState *finalizers;",
-            "uint64_t property_ic_epoch; uint32_t property_ic_mode, property_ic_gc_mode; struct JSPropertyIC *property_ic_list; uint32_t property_ic_warmup;",
+            "uint64_t property_ic_epoch; uint32_t property_ic_mode, property_ic_gc_mode; struct JSPropertyIC *property_ic_list; uint32_t property_ic_warmup; struct JSPropertyICMegaEntry *property_ic_mega_cache; uint64_t property_ic_mega_epoch;",
         ),
         ("    char *source;\n} JSFunctionBytecode;", "struct JSPropertyIC *property_ic;"),
     ]
@@ -167,7 +167,7 @@ def core_opcode_body(name):
                     JS_FreeValue(ctx, sp[-2]); sp -= 2;
                     BREAK;
                 }
-                if (!(_ic_s && _ic_s->megamorphic)) {
+                {
                     JSAtom atom = get_u32(pc); int ret; pc += 4;
                     sf->cur_pc = pc;
                     ret = js_property_ic_put(ctx, b, pc - 5, sp[-2], atom, sp[-1]);
@@ -213,7 +213,12 @@ def core_overlay(text):
     text = replace_once(
         text,
         "    rt->js_class_id_alloc = JS_CLASS_INIT_COUNT;",
-        '    rt->js_class_id_alloc = JS_CLASS_INIT_COUNT; rt->property_ic_epoch = 1; rt->property_ic_mode = qjs_turbo_default_property_ic_mode(); rt->property_ic_gc_mode = getenv("QJS_DISABLE_PROPERTY_IC_WEAK_PROTO") ? JS_IC_RETAIN_ORPHANS : 0; rt->property_ic_warmup = qjs_turbo_default_property_ic_warmup();',
+        '    rt->js_class_id_alloc = JS_CLASS_INIT_COUNT; rt->property_ic_epoch = 1; rt->property_ic_mega_epoch = qjs_turbo_next_runtime_mega_epoch(); rt->property_ic_mode = qjs_turbo_default_property_ic_mode(); rt->property_ic_gc_mode = getenv("QJS_DISABLE_PROPERTY_IC_WEAK_PROTO") ? JS_IC_RETAIN_ORPHANS : 0; rt->property_ic_warmup = qjs_turbo_default_property_ic_warmup();',
+    )
+    text = replace_once(
+        text,
+        "    rt->shape_hash_count--;\n}",
+        "    rt->shape_hash_count--; if (unlikely(sh->is_hashed & JS_IC_MEGA_CACHED)) { sh->is_hashed &= ~JS_IC_MEGA_CACHED; js_property_ic_bump_mega_epoch(rt); }\n}",
     )
     text = replace_once(
         text,
@@ -305,7 +310,7 @@ def core_overlay(text):
     text = replace_once(
         text,
         "    js_free_rt(rt, rt->atom_hash);\n    js_free_rt(rt, rt->shape_hash);",
-        "    js_free_rt(rt, rt->atom_hash);\n    js_free_rt(rt, rt->shape_hash); assert(rt->property_ic_list == NULL);",
+        "    js_free_rt(rt, rt->atom_hash);\n    js_free_rt(rt, rt->shape_hash); js_property_ic_free_mega(rt); assert(rt->property_ic_list == NULL);",
     )
     text = replace_once(
         text,

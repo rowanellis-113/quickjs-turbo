@@ -92,4 +92,41 @@ FRAME_CODE int JS_FrameOwnBytecodeTailActive(void) {
     )
     allocate = function(text, "FRAME_CODE void *JS_FrameOwnBytecodeAllocateRT(")
     allocate_context = function(text, "FRAME_CODE void *JS_FrameOwnBytecodeAllocateContext(")
-    return prefix + locking + extra + "\n" + configure + "\n" + allocate + "\n" + allocate_context
+    allocate_code = """FRAME_CODE void *JS_FrameOwnBytecodeAllocateCodeContext(JSContext *ctx,size_t n,size_t code_len) {
+ unsigned char mode=atomic_load_explicit(&JS_FrameOwnBytecodeData.mode,memory_order_acquire);
+ if(mode!=1) {
+  if(mode!=2 && mode!=4) JS_FrameOwnBytecodeDisable();
+  void *p=js_calloc_rt(ctx->rt,1,n);
+  if(!p) JS_ThrowOutOfMemory(ctx);
+  return p;
+ }
+ size_t extra=(code_len>0 && code_len<=2048)?(6+code_len):0;
+ void *p=NULL;
+ if(OWN_BYTECODE_DIAG) {
+  atomic_fetch_add_explicit(&JS_FrameOwnBytecodeData.allocations,1,memory_order_relaxed);
+  atomic_fetch_add_explicit(&JS_FrameOwnBytecodeData.base_bytes,n,memory_order_relaxed);
+ }
+ if(n<=SIZE_MAX-extra) p=js_calloc_rt(ctx->rt,1,n+extra);
+ if(p) {
+  if(OWN_BYTECODE_DIAG) atomic_fetch_add_explicit(&JS_FrameOwnBytecodeData.reserved_bytes,extra,memory_order_relaxed);
+  return p;
+ }
+ JS_FrameOwnBytecodeDisable();
+ if(OWN_BYTECODE_DIAG) atomic_fetch_add_explicit(&JS_FrameOwnBytecodeData.fallbacks,1,memory_order_relaxed);
+ p=js_calloc_rt(ctx->rt,1,n);
+ if(!p) JS_ThrowOutOfMemory(ctx);
+ return p;
+}"""
+    return (
+        prefix
+        + locking
+        + extra
+        + "\n"
+        + configure
+        + "\n"
+        + allocate
+        + "\n"
+        + allocate_context
+        + "\n"
+        + allocate_code
+    )
