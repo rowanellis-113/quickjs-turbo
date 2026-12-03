@@ -107,6 +107,19 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ./google-chrome-stable_current_arm64.deb
 
+      - name: Install current stable Chrome on macOS Intel
+        if: matrix.os == 'macos-15-intel'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl --fail --location --retry 3 -o googlechrome.dmg \
+            https://dl.google.com/chrome/mac/universal/stable/GGRO/googlechrome.dmg
+          hdiutil attach googlechrome.dmg -nobrowse -readonly -mountpoint "$RUNNER_TEMP/chrome-dmg"
+          cp -R "$RUNNER_TEMP/chrome-dmg/Google Chrome.app" "$RUNNER_TEMP/Google Chrome.app"
+          hdiutil detach "$RUNNER_TEMP/chrome-dmg"
+          xattr -dr com.apple.quarantine "$RUNNER_TEMP/Google Chrome.app" || true
+
       - name: Build TypeScript and read the profile with Chrome DevTools
         shell: pwsh
         run: |
@@ -117,7 +130,7 @@ jobs:
             $chrome = "${env:ProgramFiles}/Google/Chrome/Application/chrome.exe"
             $qjs = "$env:RUNNER_TEMP/qjs-debug/on/qjs.exe"
           } elseif ($IsMacOS) {
-            $chrome = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+            $chrome = "$env:RUNNER_TEMP/Google Chrome.app/Contents/MacOS/Google Chrome"
             $qjs = "$env:RUNNER_TEMP/qjs-debug/on/qjs"
           } else {
             $chrome = (Get-Command google-chrome -ErrorAction Stop).Source
