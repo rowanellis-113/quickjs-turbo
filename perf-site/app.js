@@ -664,7 +664,7 @@ async function init() {
     setTheme(getTheme() === "light" ? "dark" : "light");
   });
 
-  const res = await fetch("./data/benchmarks.json");
+  const res = await fetch("./data/benchmarks.json", { cache: "no-cache" });
   if (!res.ok) throw new Error("Failed to load benchmarks.json: " + res.status);
   DATA = await res.json();
   selectedVersionIdx = DATA.versionHistory.length - 1;

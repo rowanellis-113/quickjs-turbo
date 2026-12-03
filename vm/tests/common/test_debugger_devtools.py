@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import time
 from urllib.parse import urljoin
@@ -145,9 +146,16 @@ def main():
             check=True,
         )
         profile = root / "chrome"
+        chrome_err = root / "chrome-stderr.log"
         # Only the isolated browser receives debugging commands. Its HTTP endpoint
         # serves the same frontend modules and worker as the installed Memory panel.
-        flags = ["--do-not-de-elevate"] if os.name == "nt" else []
+        flags = []
+        if os.name == "nt":
+            flags.append("--do-not-de-elevate")
+        elif sys.platform == "darwin":
+            # Avoid macOS Keychain access dialogs and GPU init stalls in headless CI VMs.
+            flags.extend(["--use-mock-keychain", "--disable-gpu"])
+        err_fh = chrome_err.open("wb")
         chrome = subprocess.Popen(
             [
                 args.chrome,
@@ -161,12 +169,12 @@ def main():
                 "about:blank",
             ],
             stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
+            stderr=err_fh,
         )
         browser = page = None
         try:
             active = profile / "DevToolsActivePort"
-            deadline = time.monotonic() + 30
+            deadline = time.monotonic() + 60
             while time.monotonic() < deadline:
                 try:
                     endpoint = active.read_text(encoding="ascii").splitlines()
@@ -181,12 +189,19 @@ def main():
                     port, browser_path = endpoint
                     break
                 if chrome.poll() is not None:
+                    err_fh.flush()
+                    tail = chrome_err.read_text(encoding="utf-8", errors="replace")[-2000:]
                     raise RuntimeError(
-                        f"Chrome exited before publishing a debugging port ({chrome.returncode})"
+                        f"Chrome exited before publishing a debugging port ({chrome.returncode}):\n"
+                        + tail
                     )
                 time.sleep(0.1)
             else:
-                raise TimeoutError("Chrome did not publish DevToolsActivePort within 30 seconds")
+                err_fh.flush()
+                tail = chrome_err.read_text(encoding="utf-8", errors="replace")[-2000:]
+                raise TimeoutError(
+                    "Chrome did not publish DevToolsActivePort within 60 seconds:\n" + tail
+                )
             browser = WsClient("127.0.0.1", int(port), browser_path.lstrip("/"))
             target = browser.call("Target.createTarget", url="about:blank")["result"]["targetId"]
             page = WsClient("127.0.0.1", int(port), "devtools/page/" + target)
@@ -218,6 +233,8 @@ def main():
                 except subprocess.TimeoutExpired:
                     chrome.kill()
                     chrome.wait()
+                finally:
+                    err_fh.close()
     print("DEVTOOLS_FRONTEND_PASS")
 
 
