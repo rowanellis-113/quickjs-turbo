@@ -123,6 +123,7 @@ jobs:
             $chrome = (Get-Command google-chrome -ErrorAction Stop).Source
             $qjs = "$env:RUNNER_TEMP/qjs-debug/on/qjs"
           }
+          & $chrome --version
           python -B vm/tests/common/test_debugger_devtools.py --exe $qjs --chrome $chrome --esbuild-module "$tools/node_modules/esbuild"
           exit $LASTEXITCODE
 

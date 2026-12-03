@@ -14,9 +14,19 @@ from test_cli_inspect import WsClient, finish_proc, read_banner, spawn_qjs
 
 
 def evaluate(page, expression):
-    reply = page.call(
-        "Runtime.evaluate", expression=expression, awaitPromise=True, returnByValue=True
-    )
+    try:
+        reply = page.call(
+            "Runtime.evaluate", expression=expression, awaitPromise=True, returnByValue=True
+        )
+    except TimeoutError as exc:
+        logs = [
+            e
+            for e in page.events
+            if e.get("method") in ("Runtime.consoleAPICalled", "Runtime.exceptionThrown")
+        ]
+        raise TimeoutError(
+            f"Runtime.evaluate timed out for {expression[:120]!r}; console/exceptions={logs[-10:]}"
+        ) from exc
     result = reply["result"]
     assert "exceptionDetails" not in result, result.get("exceptionDetails")
     return result["result"].get("value")
@@ -153,8 +163,17 @@ def main():
         if os.name == "nt":
             flags.append("--do-not-de-elevate")
         elif sys.platform == "darwin":
-            # Avoid macOS Keychain access dialogs and GPU init stalls in headless CI VMs.
-            flags.extend(["--use-mock-keychain", "--disable-gpu"])
+            # Avoid macOS Keychain dialogs, GPU init stalls, and occluded-window worker throttling
+            # in headless CI VMs.
+            flags.extend(
+                [
+                    "--use-mock-keychain",
+                    "--disable-gpu",
+                    "--disable-background-timer-throttling",
+                    "--disable-backgrounding-occluded-windows",
+                    "--disable-renderer-backgrounding",
+                ]
+            )
         err_fh = chrome_err.open("wb")
         chrome = subprocess.Popen(
             [
@@ -207,7 +226,9 @@ def main():
             page = WsClient("127.0.0.1", int(port), "devtools/page/" + target)
             page.sock.settimeout(30)
             frontend = f"http://127.0.0.1:{port}/devtools/js_app.html"
+            assert "result" in page.call("Runtime.enable")
             assert "result" in page.call("Page.enable")
+            assert "result" in page.call("Page.bringToFront")
             assert "result" in page.call("Page.setLifecycleEventsEnabled", enabled=True)
             navigation = page.call("Page.navigate", url=frontend)["result"]
             assert "errorText" not in navigation, navigation
