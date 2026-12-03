@@ -1196,7 +1196,7 @@ def apply_regression_fast_paths(stream, handlers, layout, slot_blocks=()):
                 [
                     f"cmp WORD PTR [r8+{obj_class_off}], 1",
                     "jne " + pat_old_target,
-                    *fast_c_leaf_stub("linux_put_obj_int", "JS_FastPutObjectIntEl", pat_old_target),
+                    *fast_c_leaf_stub("linux_put_obj_int", "JS_FastPutObjectIntEl", "interp_slow"),
                 ],
             )
         )
