@@ -45,6 +45,7 @@ const PLATFORM_SHORT_LABELS = {
   "linux-aarch64": "Linux ARM64",
   "win64-msvc": "Win64 MSVC",
   "win64-mingw": "Win64 MinGW",
+  "macos-x86_64": "macOS x86-64",
 };
 
 let DATA = null;

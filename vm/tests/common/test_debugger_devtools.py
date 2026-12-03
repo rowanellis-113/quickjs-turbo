@@ -41,7 +41,8 @@ def check_frontend(page, exe, root):
         assert map_url == (root / "bundle.js.map").as_uri(), map_url
         raw = json.loads((root / "bundle.js.map").read_text(encoding="utf-8"))
         assert set(raw["sources"]) == {"main.ts", "price.ts"}
-        for name, content in zip(raw["sources"], raw["sourcesContent"], strict=True):
+        assert len(raw["sources"]) == len(raw["sourcesContent"])
+        for name, content in zip(raw["sources"], raw["sourcesContent"]):
             assert content == (root / name).read_text(encoding="utf-8")
         loc = evaluate(
             page,

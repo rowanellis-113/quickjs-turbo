@@ -1056,7 +1056,21 @@ def test_64_workers_cdp_wakeup_and_last_worker(cmd_prefix, tmp_dir):
         "};\n",
         encoding="utf-8",
     )
-    proc = spawn_qjs(cmd_prefix, ["--inspect=127.0.0.1:0", "-m", parent.as_posix()])
+    saved_nofile = None
+    if sys.platform != "win32":
+        import resource
+
+        soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+        # 64 os.Worker instances allocate 4 pipe fds each (> macOS default soft limit of 256).
+        target = 1024 if hard == resource.RLIM_INFINITY else min(hard, 1024)
+        if soft != resource.RLIM_INFINITY and soft < target:
+            resource.setrlimit(resource.RLIMIT_NOFILE, (target, hard))
+            saved_nofile = (soft, hard)
+    try:
+        proc = spawn_qjs(cmd_prefix, ["--inspect=127.0.0.1:0", "-m", parent.as_posix()])
+    finally:
+        if saved_nofile is not None:
+            resource.setrlimit(resource.RLIMIT_NOFILE, saved_nofile)
     ws = None
     try:
         host, port, uuid = read_banner(proc)

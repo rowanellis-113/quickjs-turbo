@@ -4033,18 +4033,81 @@ static int64_t sum_heap_snapshot_self_size(JSContext *ctx, const char *json, siz
     return total;
 }
 
-static void test_heap_snapshot_memory_conservation(void)
+typedef struct {
+    size_t req_size;
+    size_t pad;
+} ConsAllocHdr;
+
+static void *cons_malloc(void *opaque, size_t size)
 {
-    JSRuntime *rt = JS_NewRuntime();
+    ConsAllocHdr *h;
+    (void)opaque;
+    if (size > SIZE_MAX - sizeof(ConsAllocHdr))
+        return NULL;
+    h = (ConsAllocHdr *)malloc(sizeof(ConsAllocHdr) + size);
+    if (!h)
+        return NULL;
+    h->req_size = size;
+    h->pad = 0;
+    return (void *)(h + 1);
+}
+
+static void *cons_calloc(void *opaque, size_t count, size_t size)
+{
+    size_t total;
+    void *p;
+    if (count != 0 && size > SIZE_MAX / count)
+        return NULL;
+    total = count * size;
+    p = cons_malloc(opaque, total);
+    if (p)
+        memset(p, 0, total);
+    return p;
+}
+
+static void cons_free(void *opaque, void *ptr)
+{
+    (void)opaque;
+    if (ptr)
+        free(((ConsAllocHdr *)ptr) - 1);
+}
+
+static void *cons_realloc(void *opaque, void *ptr, size_t size)
+{
+    ConsAllocHdr *h;
+    if (!ptr)
+        return cons_malloc(opaque, size);
+    if (size == 0) {
+        cons_free(opaque, ptr);
+        return NULL;
+    }
+    if (size > SIZE_MAX - sizeof(ConsAllocHdr))
+        return NULL;
+    h = (ConsAllocHdr *)realloc(((ConsAllocHdr *)ptr) - 1, sizeof(ConsAllocHdr) + size);
+    if (!h)
+        return NULL;
+    h->req_size = size;
+    return (void *)(h + 1);
+}
+
+static size_t cons_usable_size(const void *ptr)
+{
+    if (!ptr)
+        return 0;
+    return (((const ConsAllocHdr *)ptr) - 1)->req_size;
+}
+
+static void run_heap_snapshot_conservation_case(JSRuntime *rt, bool check_malloc_delta)
+{
     JSContext *ctx = JS_NewContext(rt);
     QJSDebugHeapSnapshotOptions opts;
     M4HeapBuf hbuf;
     JSMemoryUsage m0, m1;
-    int64_t snap0, snap1, snap_delta, malloc_delta;
+    int64_t snap0, snap1, snap_delta, malloc_delta, mem_used_delta;
     JSValue v;
     char *pad = (char *)malloc(262145u);
     char *src = (char *)malloc(263000u);
-    CHECK(pad && src);
+    CHECK(ctx && pad && src);
 
     memset(&opts, 0, sizeof(opts));
     opts.struct_size = sizeof(opts);
@@ -4089,15 +4152,41 @@ static void test_heap_snapshot_memory_conservation(void)
     snap1 = sum_heap_snapshot_self_size(ctx, hbuf.data, hbuf.len);
     free(hbuf.data);
 
-    malloc_delta = (m1.malloc_size - m0.malloc_size) - (m1.atom_size - m0.atom_size);
     snap_delta = snap1 - snap0;
-    CHECK(malloc_delta > 400000);
+    mem_used_delta = (m1.memory_used_size - m0.memory_used_size) - (m1.atom_size - m0.atom_size);
+    CHECK(mem_used_delta > 400000);
     /* HeapProfiler must account for >=80% (and not double-count >130%) of retained non-atom heap. */
-    CHECK(snap_delta * 100 >= malloc_delta * 80);
-    CHECK(snap_delta * 100 <= malloc_delta * 130);
+    CHECK(snap_delta * 100 >= mem_used_delta * 80);
+    CHECK(snap_delta * 100 <= mem_used_delta * 130);
+    if (check_malloc_delta) {
+        malloc_delta = (m1.malloc_size - m0.malloc_size) - (m1.atom_size - m0.atom_size);
+        CHECK(malloc_delta > 400000);
+        CHECK(snap_delta * 100 >= malloc_delta * 80);
+        CHECK(snap_delta * 100 <= malloc_delta * 130);
+    }
 
     JS_FreeContext(ctx);
-    JS_FreeRuntime(rt);
+}
+
+static void test_heap_snapshot_memory_conservation(void)
+{
+    static const JSMallocFunctions exact_mf = {
+        cons_calloc, cons_malloc, cons_free, cons_realloc, cons_usable_size,
+    };
+    /* 1. Exact-size allocator removes OS malloc_usable_size / shrink-in-place slack (e.g. Darwin
+     *    libmalloc large-cache reuse) while still catching any unaccounted js_malloc slab. */
+    JSRuntime *exact_rt = JS_NewRuntime2(&exact_mf, NULL);
+    /* 2. Default runtime exercises the platform allocator and arena pools. */
+    JSRuntime *def_rt = JS_NewRuntime();
+    CHECK(exact_rt && def_rt);
+    run_heap_snapshot_conservation_case(exact_rt, true);
+#if defined(__APPLE__)
+    run_heap_snapshot_conservation_case(def_rt, false);
+#else
+    run_heap_snapshot_conservation_case(def_rt, true);
+#endif
+    JS_FreeRuntime(def_rt);
+    JS_FreeRuntime(exact_rt);
 }
 
 int main(int argc, char **argv)

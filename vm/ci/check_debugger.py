@@ -41,6 +41,7 @@ def main():
         ("win32", "amd64"): "WIN_X86_64",
         ("linux", "x86_64"): "LINUX_X86_64",
         ("linux", "aarch64"): "LINUX_AARCH64",
+        ("darwin", "x86_64"): "MACOS_X86_64",
     }
     backend = backends.get((sys.platform, machine))
     if backend is None:
@@ -77,12 +78,21 @@ def main():
         if receipt["effective"] != backend:
             raise RuntimeError(f"Expected native backend {backend}, got {receipt}")
         targets = ["qjs_exe", "qjsc", "interpreter-test-turbo_api"]
+        if backend == "MACOS_X86_64":
+            targets.append("macos-x86-cvm-unwind")
         if mode == "on":
             targets.extend(["interpreter-test-debugger_core", "interpreter-test-cdp_protocol"])
         subprocess.run(
             ["cmake", "--build", build, "--parallel", "3", "--target", *targets], check=True
         )
         subprocess.run([build / ("interpreter-test-turbo_api" + suffix)], check=True)
+        if backend == "MACOS_X86_64":
+            subprocess.run([build / "macos-x86-cvm-unwind"], check=True)
+            build_receipt = json.loads((build / "BUILD.json").read_text(encoding="utf-8"))
+            if build_receipt.get("debugger") is not (mode == "on"):
+                raise RuntimeError(
+                    f"Expected BUILD.json debugger={mode == 'on'} for {mode}, got {build_receipt}"
+                )
         ctest = ["ctest", "--test-dir", str(build), "-R", selector]
         cases = json.loads(subprocess.check_output([*ctest, "--show-only=json-v1"]))["tests"]
         names = {case["name"] for case in cases}

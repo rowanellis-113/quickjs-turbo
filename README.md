@@ -31,7 +31,7 @@ Same-host Linux x86-64 comparison (**v0.17.0-turbo.8**, Ryzen 3 3300X, GCC 13.3)
 **+1.9% faster than Node `--jitless`** on V8-v7 · **1.08× faster** on micro56 · **3× lower peak RSS** · **−51% to −59% bundle compile heap** vs `turbo.7`.
 
 <details>
-<summary>All four measured platforms (Linux x86-64 / ARM64, Windows MSVC / MinGW)</summary>
+<summary>All five measured platforms (Linux x86-64 / ARM64, Windows MSVC / MinGW, macOS x86-64)</summary>
 
 | Platform | V8-v7 score ↑ | micro56 ns/op ↓ | JetStream-17 body ms ↓ | V8 peak MiB ↓ |
 | --- | ---: | ---: | ---: | ---: |
@@ -39,6 +39,7 @@ Same-host Linux x86-64 comparison (**v0.17.0-turbo.8**, Ryzen 3 3300X, GCC 13.3)
 | Linux ARM64 (Graviton2) | 1,368.6 | 57.62 | 210.49 | 157.5 |
 | Windows x64 MSVC `/MT` | 2,208.0 | 39.53 | 142.97 | 185.7 |
 | Windows x64 MinGW | 2,335.5 | 37.26 | 133.28 | 185.9 |
+| macOS x86-64 (i5-7360U) | 2,092.9 | 43.56 | 152.85 | 173.3 |
 
 </details>
 

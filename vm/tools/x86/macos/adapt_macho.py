@@ -49,6 +49,16 @@ ALIAS_DECL_RE = re.compile(
 LEAQ_RIP_RE = re.compile(r'(__asm__[^(]*\("lea[q]?\s+)([A-Za-z_][A-Za-z0-9_]*)(\(%%rip\))')
 INCLUDE_ANY_RE = re.compile(r'^(\s*#include\s+")([^"\n]+)(")', re.M)
 MACRO_SRC_RE = re.compile(r'^(\s*#define\s+\w+\s+")(src/[^"\n]+)(")', re.M)
+FAST_SLOW_OP_DEF_RE = re.compile(r"^\s*#\s*define\s+QJS_FAST_SLOW_OP_ATTR\b", re.M)
+FAST_SLOW_OP_GUARD_RE = re.compile(
+    r"^(\s*#\s*if\s+)defined\(\s*__ELF__\s*\)(\s*\n\s*#\s*define\s+QJS_FAST_SLOW_OP_ATTR\b)",
+    re.M,
+)
+FAST_SLOW_OP_REWRITTEN_RE = re.compile(
+    r"^\s*#\s*if\s+defined\(\s*__ELF__\s*\)\s*\|\|\s*defined\(\s*__APPLE__\s*\)\s*\n"
+    r"\s*#\s*define\s+QJS_FAST_SLOW_OP_ATTR\b",
+    re.M,
+)
 
 
 def sha(path):
@@ -60,8 +70,8 @@ def map_c_section(name):
         return name
     if name == "qjs_virtual_text":
         return "__TEXT,__qjs_varg"
-    if name == ".qjs_linux_opt":
-        return "__TEXT,__qjs_opt"
+    if name in (".qjs_linux_opt", ".text.qjs_linux_opt"):
+        return "__TEXT,__qjs_opt,regular,pure_instructions"
     if name.startswith(
         (
             ".text.",
@@ -146,13 +156,39 @@ HOT_INLINE_REWRITES = (
         "static inline __attribute__((always_inline)) bool js_linux_try_dense_next(",
         2,
     ),
+    (
+        "qjs_fast_op_idx_to_str",
+        "static inline JSValue qjs_fast_op_idx_to_str(",
+        "static inline __attribute__((always_inline)) JSValue qjs_fast_op_idx_to_str(",
+        1,
+    ),
+    (
+        "qjs_int_to_string_fast",
+        "static inline JSValue qjs_int_to_string_fast(",
+        "static inline __attribute__((always_inline)) JSValue qjs_int_to_string_fast(",
+        1,
+    ),
+    (
+        "js_new_string_char",
+        "static JSValue js_new_string_char(",
+        "static inline __attribute__((always_inline)) JSValue js_new_string_char(",
+        1,
+    ),
 )
 
 
-def adapt_c_text(text, *, is_foundation=False, is_arguments=False, inline_counts=None):
+def adapt_c_text(
+    text,
+    *,
+    is_foundation=False,
+    is_arguments=False,
+    require_fast_slow_op=False,
+    inline_counts=None,
+):
     text = ALIAS_DECL_RE.sub(_rewrite_alias, text)
     text = ATTR_BLOCK_RE.sub(_rewrite_attr_block, text)
     text = LEAQ_RIP_RE.sub(lambda m: f"{m.group(1)}_{m.group(2)}{m.group(3)}", text)
+    text = FAST_SLOW_OP_GUARD_RE.sub(r"\1defined(__ELF__) || defined(__APPLE__)\2", text)
     text = text.replace(
         "defined(__linux__) && defined(__x86_64__)",
         "(defined(__linux__) || defined(__APPLE__)) && defined(__x86_64__)",
@@ -177,6 +213,16 @@ def adapt_c_text(text, *, is_foundation=False, is_arguments=False, inline_counts
             if inline_counts is not None:
                 inline_counts[key] = inline_counts.get(key, 0) + n
     if is_foundation:
+        need_fast_slow_op = (
+            require_fast_slow_op or "QJS_FAST_SLOW_OP_ATTR" in text or "fast-slow-ops.inc" in text
+        )
+        fast_defs = len(FAST_SLOW_OP_DEF_RE.findall(text))
+        fast_rewritten = len(FAST_SLOW_OP_REWRITTEN_RE.findall(text))
+        if need_fast_slow_op and (fast_defs != 1 or fast_rewritten != 1):
+            raise ValueError(
+                "Expected exactly one Apple-enabled QJS_FAST_SLOW_OP_ATTR definition in "
+                f"foundation for Mach-O __qjs_opt (defined={fast_defs}, rewritten={fast_rewritten})"
+            )
         # Expose js_function_apply and js_function_call with hidden linkage so
         # Mach-O symbol aliases (_qjs_linux_core_js_function_{apply,call}) resolve
         # to the exact same addresses without GCC __attribute__((alias(...))).
@@ -255,15 +301,21 @@ def adapt_c_tree(source, output):
         text = MACRO_SRC_RE.sub(repl_macro, text)
         return text
 
+    vm_json = output / "VM.json"
+    require_fast_slow_op = bool(
+        vm_json.is_file() and json.loads(vm_json.read_text(encoding="utf-8")).get("native_c_invoke")
+    )
     adapted_files = {}
     for path in sorted(output.iterdir()):
         if not path.is_file() or path.suffix not in (".c", ".h"):
             continue
         raw = path.read_text(encoding="utf-8")
+        is_foundation = path.name == "quickjs-linux-foundation.c"
         new_text = adapt_c_text(
             raw,
-            is_foundation=(path.name == "quickjs-linux-foundation.c"),
+            is_foundation=is_foundation,
             is_arguments=(path.name == "quickjs-linux-arguments.h"),
+            require_fast_slow_op=(is_foundation and require_fast_slow_op),
             inline_counts=inline_counts,
         )
         new_text = _rewrite_includes(new_text, None)

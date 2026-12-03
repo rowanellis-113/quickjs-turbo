@@ -58,7 +58,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm, windows-latest]
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15-intel, windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -79,6 +79,14 @@ jobs:
           CC: gcc-13
           PERF: ${{ inputs.full_micro && 'full' || 'screen' }}
         run: python -B vm/ci/check_debugger.py "$RUNNER_TEMP/qjs-debug" --performance "$PERF"
+
+      - name: macOS x86-64 native debugger and paired OFF build
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v ninja >/dev/null 2>&1 || brew install ninja
+          python -B vm/ci/check_debugger.py "$RUNNER_TEMP/qjs-debug"
 
       - name: Windows native debugger and paired OFF build
         if: runner.os == 'Windows'
@@ -108,6 +116,9 @@ jobs:
           if ($IsWindows) {
             $chrome = "${env:ProgramFiles}/Google/Chrome/Application/chrome.exe"
             $qjs = "$env:RUNNER_TEMP/qjs-debug/on/qjs.exe"
+          } elseif ($IsMacOS) {
+            $chrome = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+            $qjs = "$env:RUNNER_TEMP/qjs-debug/on/qjs"
           } else {
             $chrome = (Get-Command google-chrome -ErrorAction Stop).Source
             $qjs = "$env:RUNNER_TEMP/qjs-debug/on/qjs"

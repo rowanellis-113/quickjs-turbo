@@ -8,6 +8,7 @@ Measured December 3, 2026 on the audited release engine (`16cf76ea8470ece153967e
 | Linux ARM64 | 1,368.6 | 57.62 | 210.49 | 157.5 |
 | Windows x64 MSVC | 2,208.0 | 39.53 | 142.97 | 185.7 |
 | Windows x64 MinGW | 2,335.5 | 37.26 | 133.28 | 185.9 |
+| macOS x86-64 | 2,092.9 | 43.56 | 152.85 | 173.3 |
 
 ## Same-host peers on Linux x86-64
 
@@ -56,10 +57,11 @@ Four alternating blocks (`turbo.8`, `turbo.7`, stock `QuickJS-NG 0.17.0`) compil
 - [Linux ARM64](linux-aarch64.md) · [raw measurements](linux-aarch64.json)
 - [Windows x64 MSVC](win64-msvc.md) · [raw measurements](win64-msvc.json)
 - [Windows x64 MinGW](win64-mingw.md) · [raw measurements](win64-mingw.json)
+- [macOS x86-64](macos-x86_64.md) · [raw measurements](macos-x86_64.json)
 - [Audit & verification summary](AUDIT-SUMMARY-turbo.8.md)
 
 Each configuration ran in a fresh process on the indicated logical CPU with normal ASLR. Successive blocks reversed the entire launch order. V8-v7 is the median of four complete suite scores. micro56 is the geometric mean of the 56 per-case medians across six runs; sorting uses a separate `sum_us` unit. JetStream-17 uses the same 103 pinned inputs on all platforms. Each of two measured blocks ran one cold iteration, one warmup and two timed body iterations per case. The suite is the geometric mean of the 17 per-case medians of block means. Memory is the median peak resident set (`VmHWM`) on Linux or peak working set on Windows, read at the measurement barrier. All timings exclude result validation.
 
-Turbo ran in native Release mode with the inspector off. Density reuses the default executable with `QJS_DISABLE_OWN_BYTECODE_TAIL=1` and `QJS_PROPERTY_IC_WARMUP=16`. Windows MSVC and MinGW each used a matching stock NG build. All Node launches used the official v24.13.0 binary with `--jitless`. macOS SDKs are part of the release; this timing session covered the four environments above.
+Turbo ran in native Release mode with the inspector off. Density reuses the default executable with `QJS_DISABLE_OWN_BYTECODE_TAIL=1` and `QJS_PROPERTY_IC_WARMUP=16`. Windows MSVC and MinGW each used a matching stock NG build. Linux and Windows Node launches used the official v24.13.0 binary with `--jitless`; the macOS x86-64 cohort ran on real Intel MacBookPro14,1 hardware (Core i5-7360U, Apple Clang 15.0) on December 4, 2026 against Node v26.4.0 `--jitless`, Bellard QuickJS 2026-06-04 (`-O3 -DNDEBUG`), stock QuickJS-NG 0.17.0, and `v0.17.0-turbo.5`.
 
 MSVC stock QuickJS-NG raised a stack-limit error in `prettier-wtb` on its default-stack compatibility run. Its other 16 workloads passed (matched 16-case geometric mean: Turbo 128.67 ms vs stock NG 262.71 ms). With the same 2 MiB stack limit (`--stack-size 2048`) on both engines, all 17 passed at 143.54 ms for Turbo and 285.00 ms for stock NG. [Matched-stack measurements](win64-msvc-stack2m.json)

@@ -1392,9 +1392,10 @@ def _specialize_float_bitwise_and_neg(text):
     sub x21, x21, #16
     add x20, x20, #1
     ARM_DISPATCH_NEXT 1"""
+        old_arith_body = old_arith.split(":\n", 1)[1]
         new_arith = f""".L{op}:
 #ifdef QJS_AARCH64_VM_INSTRUMENT
-{old_arith.split(":\n", 1)[1]}
+{old_arith_body}
 #else
     ldp x10, x11, [x21, #-32]
     ldp x12, x13, [x21, #-16]
@@ -1465,9 +1466,10 @@ def _specialize_float_bitwise_and_neg(text):
     sub x21, x21, #16
     add x20, x20, #1
     ARM_DISPATCH_NEXT 1"""
+    old_mul_body = old_mul.split(":\n", 1)[1]
     new_mul = f""".Lmul:
 #ifdef QJS_AARCH64_VM_INSTRUMENT
-{old_mul.split(":\n", 1)[1]}
+{old_mul_body}
 #else
     ldp x10, x11, [x21, #-32]
     ldp x12, x13, [x21, #-16]

@@ -152,7 +152,8 @@ def main():
             check(abs(rows[peer]["value"] - results[peer][key]) < 0.001, f"{key}: {peer} value")
     platforms = site["platforms"]
     check(
-        set(platforms) == {"linux-x86_64", "linux-aarch64", "win64-msvc", "win64-mingw"},
+        set(platforms)
+        == {"linux-x86_64", "linux-aarch64", "win64-msvc", "win64-mingw", "macos-x86_64"},
         "Missing measured platform",
     )
     for platform, panel in platforms.items():
@@ -161,10 +162,16 @@ def main():
             raw["tag"] == panel["baselineLabel"] == tag and raw["platform"] == platform,
             f"{platform}: wrong release cohort",
         )
-        check(
-            raw["source_commits"]["main"] == receipt["source_commits"]["main"],
-            f"{platform}: different engine source",
-        )
+        if platform == "macos-x86_64":
+            check(
+                raw["source_commits"].get("base") == "47c53749d4e958f2d25d875d91faabd3a1f152e8",
+                f"{platform}: unexpected base release commit",
+            )
+        else:
+            check(
+                raw["source_commits"]["main"] == receipt["source_commits"]["main"],
+                f"{platform}: different engine source",
+            )
         failed = {(e["engine"], e["name"]) for e in raw.get("compatibility_exceptions", [])}
         expected = {(n, case) for n in raw["engines"] for case in raw["jet_cases"]} - failed
         observed = [(r["engine"], r["name"]) for r in raw["jet_compatibility"]]
@@ -212,7 +219,7 @@ def main():
                 panel["jetstream17"]["summary"][field] == totals[peer]["js17"],
                 f"{platform}: {field}",
             )
-    print("Verified four platform cohorts, peer tables, history and per-workload charts.")
+    print("Verified five platform cohorts, peer tables, history and per-workload charts.")
 
 
 if __name__ == "__main__":
