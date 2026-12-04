@@ -198,6 +198,12 @@ static void qjs_debug_on_array_buffer_free_slow(JSRuntime *rt, const JSObject *p
     host = rt->debugger;
     if (!host || host->active_heap_builder != NULL || !qjs_dbg_heap_id_contains(host, abuf->data))
         return;
+    if (qjs_array_buffer_is_alias(abuf)) {
+        /* Aliased ArrayBuffers share one backing store via QJSArrayBufferAliasOwner.
+         * Invalidation happens in qjs_array_buffer_alias_realloc when ref_count reaches 0
+         * so surviving aliases keep a stable heap snapshot ID across detach and GC. */
+        return;
+    }
     if (abuf->shared) {
         /* A SharedArrayBuffer backing store is reference-counted across wrappers and workers.
          * Keep its persistent ID as long as another live SharedArrayBuffer wrapper in this

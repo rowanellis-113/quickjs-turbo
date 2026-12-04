@@ -17,10 +17,11 @@ CASES = {
     "interpreter-" + name
     for name in ("debugger-core", "cdp-protocol", "cli-inspect", "debugger-bytecode")
 }
-# Generated core from the reviewed v0.17.0-turbo.8 build (with realm isolation,
-# multi-platform interpreter opts, MinGW arena tuning, and shared-source compiler
-# memory), excluding its absolute #line path.
-OFF_CORE_SHA256 = "dc8bf86d4fed226cfbcfb31601f66b4ff9d82fad7aad53d26bc4d2b0da7355e8"
+# Generated core from the reviewed v0.17.0-turbo.8+ build (with realm isolation,
+# multi-platform interpreter opts, MinGW arena tuning, shared-source compiler
+# memory, and ArrayBuffer view/transfer safety overlays), excluding its absolute
+# #line path.
+OFF_CORE_SHA256 = "f46fda7004b50643bae805402edf8f58099a7fc4c516cddfa52f0a998840f095"
 FORBIDDEN_OFF_TOKENS = (
     b"qjs_debug_",
     b"QJS_DEBUG_",

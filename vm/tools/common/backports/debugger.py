@@ -712,7 +712,7 @@ def core_overlay(patched: str, raw: str, root: Path, build_root: Path) -> str:
         patched,
         "    if (!abuf || abuf->detached)\n        return;\n    if (abuf->realloc_func) {",
         "    if (!abuf || abuf->detached) return;\n"
-        "    if (abuf->data) qjs_debug_on_heap_entity_free(ctx->rt, abuf->data);\n"
+        "    if (abuf->data) qjs_debug_on_array_buffer_free(ctx->rt, JS_VALUE_GET_OBJ(obj), abuf);\n"
         "    if (abuf->realloc_func) {",
         "JS_DetachArrayBuffer backing store invalidation",
     )

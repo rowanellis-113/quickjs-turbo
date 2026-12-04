@@ -390,5 +390,12 @@ class ReleaseVersionTests(unittest.TestCase):
             self.assertIn(sha, notes_text)
 
 
+class Arm64PrepareVmContractTests(unittest.TestCase):
+    def test_js_call_internal_guards_non_normal_func_kind(self) -> None:
+        prepare_vm = Path(__file__).resolve().parents[1] / "tools/arm64/vm/prepare_vm.py"
+        text = prepare_vm.read_text(encoding="utf-8")
+        self.assertIn("function_bytecode->func_kind!=JS_FUNC_NORMAL", text)
+
+
 if __name__ == "__main__":
     unittest.main()

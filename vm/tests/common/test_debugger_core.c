@@ -3238,6 +3238,138 @@ static void m4_run_sab_and_high_class_id_suite(int disable_hybrid_gc)
     CHECK(sstats.frees == sstats.allocs);
 }
 
+static uint64_t m4_find_single_abuf_data_id(JSRuntime *rt, JSContext *ctx, int64_t expected_size,
+                                            int *out_count)
+{
+    QJSDebugHeapSnapshotOptions opts;
+    M4HeapBuf hbuf;
+    JSValue parsed, g, v;
+    int64_t id = 0;
+    int count = 0;
+
+    memset(&opts, 0, sizeof(opts));
+    opts.struct_size = (uint32_t)sizeof(opts);
+    memset(&hbuf, 0, sizeof(hbuf));
+    CHECK(QJS_DebugTakeHeapSnapshot(rt, ctx, &opts, m4_heap_chunk_cb, NULL, &hbuf) == 0);
+    parsed = JS_ParseJSON(ctx, hbuf.data, hbuf.len, "<alias_snap>");
+    free(hbuf.data);
+    CHECK(!JS_IsException(parsed));
+
+    g = JS_GetGlobalObject(ctx);
+    CHECK(JS_SetPropertyStr(ctx, g, "__aliasSnap", parsed) >= 0);
+    CHECK(JS_SetPropertyStr(ctx, g, "__aliasTargetSz", JS_NewInt64(ctx, expected_size)) >= 0);
+    JS_FreeValue(ctx, g);
+
+    v = eval_str(
+        ctx,
+        "(function(){\n"
+        "  const s = globalThis.__aliasSnap, target = globalThis.__aliasTargetSz, ids = [];\n"
+        "  for (let i = 0; i < s.snapshot.node_count; i++) {\n"
+        "    if (s.strings[s.nodes[i*7+1]] === 'ArrayBufferData' && s.nodes[i*7+3] === target)\n"
+        "      ids.push(s.nodes[i*7+2]);\n"
+        "  }\n"
+        "  globalThis.__aliasSnap = null;\n"
+        "  globalThis.__aliasIds = ids;\n"
+        "  return ids.length;\n"
+        "})()",
+        "alias_snap_scan.js", JS_EVAL_TYPE_GLOBAL);
+    CHECK(!JS_IsException(v) && JS_ToInt32(ctx, &count, v) == 0);
+    JS_FreeValue(ctx, v);
+    if (out_count)
+        *out_count = count;
+    if (count == 1) {
+        v = eval_str(ctx, "globalThis.__aliasIds[0]", "alias_snap_id.js", JS_EVAL_TYPE_GLOBAL);
+        CHECK(!JS_IsException(v) && JS_ToInt64(ctx, &id, v) == 0 && id > 0);
+        JS_FreeValue(ctx, v);
+    }
+    return (uint64_t)id;
+}
+
+static void m4_run_aliased_array_buffer_snapshot_suite(int disable_hybrid_gc)
+{
+    JSRuntime *rt = JS_NewRuntime();
+    JSContext *ctx = JS_NewContext(rt);
+    JSValue g, orig, alias1, alias2, ctrl;
+    size_t sz = 0;
+    uint8_t *orig_ptr, *p;
+    int count = 0;
+    uint64_t id1, id2, id3, id4, id5, id_ctrl;
+
+    if (disable_hybrid_gc) {
+        QJSTurboOptions topts;
+        QJS_TurboOptionsInit(&topts);
+        topts.hybrid_gc = QJS_TURBO_OFF;
+        CHECK(JS_SetRuntimeTurboOptions(rt, &topts) == 0);
+    }
+
+    /* 1. Create a 262,147-byte engine-owned ArrayBuffer and an alias. */
+    orig = eval_str(ctx,
+                    "(function(){ const b = new ArrayBuffer(262147); new Uint8Array(b)[0] = 0x5A;"
+                    " return b; })()",
+                    "alias_orig.js", JS_EVAL_TYPE_GLOBAL);
+    CHECK(!JS_IsException(orig));
+    orig_ptr = JS_GetArrayBuffer(ctx, &sz, orig);
+    CHECK(orig_ptr != NULL && sz == 262147 && orig_ptr[0] == 0x5A);
+
+    alias1 = QJS_NewArrayBufferAlias(ctx, orig);
+    CHECK(!JS_IsException(alias1));
+    g = JS_GetGlobalObject(ctx);
+    CHECK(JS_SetPropertyStr(ctx, g, "alOrig", JS_DupValue(ctx, orig)) >= 0);
+    CHECK(JS_SetPropertyStr(ctx, g, "alKeep", JS_DupValue(ctx, alias1)) >= 0);
+    JS_FreeValue(ctx, g);
+
+    /* 2. Two consecutive snapshots with both wrappers alive -> stable single ID. */
+    id1 = m4_find_single_abuf_data_id(rt, ctx, 262147, &count);
+    CHECK(count == 1 && id1 != 0);
+    id2 = m4_find_single_abuf_data_id(rt, ctx, 262147, &count);
+    CHECK(count == 1 && id2 == id1);
+
+    /* 3. Explicit detach of original wrapper while alias1 survives -> ID stays identical. */
+    JS_DetachArrayBuffer(ctx, orig);
+    p = JS_GetArrayBuffer(ctx, &sz, alias1);
+    CHECK(p == orig_ptr && sz == 262147 && p[0] == 0x5A);
+    id3 = m4_find_single_abuf_data_id(rt, ctx, 262147, &count);
+    CHECK(count == 1 && id3 == id1);
+
+    /* 4. Create a third wrapper from surviving alias1 -> ID stays identical. */
+    alias2 = QJS_NewArrayBufferAlias(ctx, alias1);
+    CHECK(!JS_IsException(alias2));
+    id4 = m4_find_single_abuf_data_id(rt, ctx, 262147, &count);
+    CHECK(count == 1 && id4 == id1);
+
+    /* 5. Finalize alias2 via GC while alias1 survives -> ID stays identical. */
+    JS_FreeValue(ctx, alias2);
+    JS_RunGC(rt);
+    p = JS_GetArrayBuffer(ctx, &sz, alias1);
+    CHECK(p == orig_ptr && sz == 262147 && p[0] == 0x5A);
+    id5 = m4_find_single_abuf_data_id(rt, ctx, 262147, &count);
+    CHECK(count == 1 && id5 == id1);
+
+    /* 6. Release the last surviving wrapper + GC -> node disappears cleanly. */
+    g = JS_GetGlobalObject(ctx);
+    CHECK(JS_SetPropertyStr(ctx, g, "alOrig", JS_NULL) >= 0);
+    CHECK(JS_SetPropertyStr(ctx, g, "alKeep", JS_NULL) >= 0);
+    JS_FreeValue(ctx, g);
+    JS_FreeValue(ctx, orig);
+    JS_FreeValue(ctx, alias1);
+    JS_RunGC(rt);
+    (void)m4_find_single_abuf_data_id(rt, ctx, 262147, &count);
+    CHECK(count == 0);
+
+    /* 7. Control: independent non-aliased ArrayBuffer gets a fresh ID and disappears on detach. */
+    ctrl = eval_str(ctx, "new ArrayBuffer(262147)", "alias_ctrl.js", JS_EVAL_TYPE_GLOBAL);
+    CHECK(!JS_IsException(ctrl));
+    id_ctrl = m4_find_single_abuf_data_id(rt, ctx, 262147, &count);
+    CHECK(count == 1 && id_ctrl != 0 && id_ctrl != id1);
+    JS_DetachArrayBuffer(ctx, ctrl);
+    (void)m4_find_single_abuf_data_id(rt, ctx, 262147, &count);
+    CHECK(count == 0);
+    JS_FreeValue(ctx, ctrl);
+
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
+}
+
 static void test_m4_shared_source_heap_snapshot(void)
 {
     JSRuntime *rt = JS_NewRuntime();
@@ -3627,11 +3759,13 @@ static void test_m4_profiler_and_heap_snapshot(void)
         JS_FreeRuntime(rt);
     }
 
-    /* B. Heap snapshot, SAB lifetime & 16-bit class IDs under both Hybrid GC and standard GC. */
+    /* B. Heap snapshot, SAB lifetime, aliased ArrayBuffer IDs & 16-bit class IDs under both GC modes. */
     m4_run_heap_snapshot_suite(0);
     m4_run_heap_snapshot_suite(1);
     m4_run_sab_and_high_class_id_suite(0);
     m4_run_sab_and_high_class_id_suite(1);
+    m4_run_aliased_array_buffer_snapshot_suite(0);
+    m4_run_aliased_array_buffer_snapshot_suite(1);
 }
 
 /* ============================================================================

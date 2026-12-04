@@ -136,6 +136,7 @@ message(
 
 macro(xcheck_add_c_compiler_flag FLAG)
     string(REPLACE "-" "" FLAG_NO_HYPHEN ${FLAG})
+    string(MAKE_C_IDENTIFIER "${FLAG_NO_HYPHEN}" FLAG_NO_HYPHEN)
     check_c_compiler_flag(${FLAG} COMPILER_SUPPORTS_${FLAG_NO_HYPHEN})
     if(COMPILER_SUPPORTS_${FLAG_NO_HYPHEN})
         add_compile_options("$<$<COMPILE_LANGUAGE:C>:${FLAG}>")
@@ -571,9 +572,15 @@ target_compile_definitions(qjs PRIVATE ${qjs_defines})
 if(QJS_DEBUGGER)
     target_compile_definitions(qjs PUBLIC QJS_DEBUGGER)
 endif()
+configure_file("${CMAKE_CURRENT_SOURCE_DIR}/quickjs-turbo.h"
+               "${CMAKE_CURRENT_BINARY_DIR}/public-include/quickjs-turbo.h" COPYONLY)
+configure_file("${CMAKE_CURRENT_SOURCE_DIR}/quickjs-turbo-debug.h"
+               "${CMAKE_CURRENT_BINARY_DIR}/public-include/quickjs-turbo-debug.h" COPYONLY)
 target_include_directories(
     qjs
-    PUBLIC $<BUILD_INTERFACE:${QJS_UPSTREAM_DIR}> $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
+    PRIVATE $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
+    PUBLIC $<BUILD_INTERFACE:${QJS_UPSTREAM_DIR}>
+           $<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}/public-include>
            $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
 target_link_libraries(qjs PUBLIC ${qjs_libs})
 
@@ -598,9 +605,9 @@ if(QJS_DEBUGGER)
     endif()
     target_include_directories(
         qjs-cdp
-        PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/common/cdp"
+        PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/src/common/cdp"
         PUBLIC $<BUILD_INTERFACE:${QJS_UPSTREAM_DIR}>
-               $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
+               $<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}/public-include>
                $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
     target_link_libraries(qjs-cdp PUBLIC qjs)
     if(NOT WIN32
@@ -922,6 +929,8 @@ if(QJS_FRAME_BUILD_TESTS)
     if(NOT QJS_BUILD_CLI)
         message(FATAL_ERROR "QJS_FRAME_BUILD_TESTS requires QJS_BUILD_CLI=ON")
     endif()
+    # Internal tests may include vm/src/* headers without exposing vm/ on qjs's PUBLIC interface.
+    include_directories("${CMAKE_CURRENT_SOURCE_DIR}")
     include(cmake/common/InterpreterTests.cmake)
     if(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "LINUX_AARCH64")
         include(cmake/arm64/InterpreterTests.cmake)

@@ -97,6 +97,30 @@ JS_EXTERN size_t JS_PurgePropertyIC(JSRuntime *rt);
  * Returns 0 on success, < 0 on invalid arguments. */
 JS_EXTERN int QJS_GetTurboInfo(JSRuntime *rt, QJSTurboInfo *info);
 
+/* Safely read the [[DateValue]] internal slot without invoking user-overridable
+ * Date.prototype methods. Returns 0 on success (writing *epoch_ms, which may be
+ * NaN for an invalid Date), or -1 with a TypeError thrown if v is not a Date. */
+JS_EXTERN int QJS_GetDateValue(JSContext *ctx, JSValueConst v, double *epoch_ms);
+
+/* Create an ordinary fixed-length ArrayBuffer sharing the backing store of obj.
+ * Both wrappers keep the backing allocation alive via reference counting; detaching
+ * either wrapper is independent. Rejects detached, immutable, shared, and resizable
+ * source buffers with a TypeError.
+ *
+ * Host-borrowed storage: if the source buffer was created with a NULL realloc/free
+ * callback, reference counting tracks wrapper lifetime only and cannot extend the
+ * host memory's lifetime; the host must keep the borrowed storage alive until every
+ * wrapper sharing it is detached or finalized.
+ *
+ * Transfer semantics: non-zero same-length mutable transfer()/transferToFixedLength()
+ * hands off the shared wrapper reference without copying (so the underlying free
+ * callback fires only when the last surviving wrapper, including the transferred
+ * result, is detached or finalized); resizing transfers, zero-length transfers
+ * (including 0 -> 0, which detaches the receiver before returning), and
+ * transferToImmutable() allocate a fresh engine-owned buffer and detach only the
+ * receiver, leaving surviving sibling aliases intact. */
+JS_EXTERN JSValue QJS_NewArrayBufferAlias(JSContext *ctx, JSValueConst obj);
+
 #ifdef __cplusplus
 }
 #endif

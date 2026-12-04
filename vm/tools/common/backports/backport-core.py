@@ -388,6 +388,202 @@ fixes.append(
     )
 )
 
+# Guard empty ArrayBuffer TypedArray view updates against NULL pointer arithmetic (UBSan).
+abuf_view_old = (
+    "        if (ta->track_rab) {\n"
+    "            if (len >= (int64_t)ta->offset + size_elem) {\n"
+    "                p->u.array.count = (len - ta->offset) >> size_log2;\n"
+    "                p->u.array.u.ptr = &data[ta->offset];\n"
+    "            }\n"
+    "        } else {\n"
+    "            if (len >= (int64_t)ta->offset + ta->length) {\n"
+    "                p->u.array.count = ta->length >> size_log2;\n"
+    "                p->u.array.u.ptr = &data[ta->offset];\n"
+    "            }\n"
+    "        }"
+)
+abuf_view_new = (
+    "        if (ta->track_rab) {\n"
+    "            if (len >= (int64_t)ta->offset + size_elem) {\n"
+    "                p->u.array.count = (len - ta->offset) >> size_log2;\n"
+    "                p->u.array.u.ptr = data ? data + ta->offset : NULL;\n"
+    "            }\n"
+    "        } else {\n"
+    "            if (len >= (int64_t)ta->offset + ta->length) {\n"
+    "                p->u.array.count = ta->length >> size_log2;\n"
+    "                p->u.array.u.ptr = data ? data + ta->offset : NULL;\n"
+    "            }\n"
+    "        }"
+)
+if patched.count(abuf_view_old) != 1:
+    raise ValueError("array buffer view update anchor changed")
+patched = patched.replace(abuf_view_old, abuf_view_new, 1)
+fixes.append(
+    dict(
+        mechanism="Guard empty ArrayBuffer view updates against NULL pointer offset UB",
+        source="quickjs.c:js_array_buffer_update_typed_arrays",
+    )
+)
+
+# Deduplicate shared aliased ArrayBuffer backing stores in JS_ComputeMemoryUsage.
+mem_usage_head_old = (
+    "void JS_ComputeMemoryUsage(JSRuntime *rt, JSMemoryUsage *s)\n"
+    "{\n"
+    "    struct list_head *el, *el1;\n"
+    "    int i;\n"
+    "    JSMemoryUsage_helper mem = { 0 }, *hp = &mem;"
+)
+mem_usage_head_new = (
+    "static bool qjs_array_buffer_is_alias(const JSArrayBuffer *abuf); static void qjs_array_buffer_compute_memory_usage(const JSArrayBuffer *abuf, JSMemoryUsage *s, bool *any_alias);\n"
+    "static void qjs_array_buffer_clear_memory_usage_marks(JSRuntime *rt);\n"
+    "void JS_ComputeMemoryUsage(JSRuntime *rt, JSMemoryUsage *s) { struct list_head *el, *el1;\n"
+    "    int i; bool any_alias = false;\n"
+    "    JSMemoryUsage_helper mem = { 0 }, *hp = &mem;"
+)
+assert mem_usage_head_old.count("\n") == mem_usage_head_new.count("\n")
+if patched.count(mem_usage_head_old) != 1:
+    raise ValueError("JS_ComputeMemoryUsage head anchor changed")
+patched = patched.replace(mem_usage_head_old, mem_usage_head_new, 1)
+
+mem_usage_abuf_old = (
+    "        case JS_CLASS_ARRAY_BUFFER:      /* u.array_buffer */\n"
+    "        case JS_CLASS_SHARED_ARRAY_BUFFER: /* u.array_buffer */\n"
+    "            {\n"
+    "                JSArrayBuffer *abuf = p->u.array_buffer;\n"
+    "                if (abuf) {\n"
+    "                    s->memory_used_count += 1;\n"
+    "                    s->memory_used_size += sizeof(*abuf);\n"
+    "                    if (abuf->data) {\n"
+    "                        s->memory_used_count += 1;\n"
+    "                        s->memory_used_size += abuf->byte_length;\n"
+    "                    }\n"
+    "                }\n"
+    "            }\n"
+    "            break;"
+)
+mem_usage_abuf_new = (
+    "        case JS_CLASS_ARRAY_BUFFER:      /* u.array_buffer */\n"
+    "        case JS_CLASS_SHARED_ARRAY_BUFFER: /* u.array_buffer */\n"
+    "            {\n"
+    "                JSArrayBuffer *abuf = p->u.array_buffer;\n"
+    "                if (abuf) {\n"
+    "                    /* deduplicated alias accounting */\n"
+    "                    qjs_array_buffer_compute_memory_usage(\n"
+    "                        abuf,\n"
+    "                        s,\n"
+    "                        &any_alias\n"
+    "                    );\n"
+    "                }\n"
+    "            }\n"
+    "            break;"
+)
+assert mem_usage_abuf_old.count("\n") == mem_usage_abuf_new.count("\n")
+if patched.count(mem_usage_abuf_old) != 1:
+    raise ValueError("JS_ComputeMemoryUsage ArrayBuffer anchor changed")
+patched = patched.replace(mem_usage_abuf_old, mem_usage_abuf_new, 1)
+
+mem_usage_tail_old = "    s->obj_size += s->obj_count * sizeof(JSObject);"
+mem_usage_tail_new = "    if (unlikely(any_alias)) qjs_array_buffer_clear_memory_usage_marks(rt); s->obj_size += s->obj_count * sizeof(JSObject);"
+if patched.count(mem_usage_tail_old) != 1:
+    raise ValueError("JS_ComputeMemoryUsage tail anchor changed")
+patched = patched.replace(mem_usage_tail_old, mem_usage_tail_new, 1)
+fixes.append(
+    dict(
+        mechanism="Deduplicate aliased ArrayBuffer backing store bytes in JS_ComputeMemoryUsage",
+        source="quickjs.c:JS_ComputeMemoryUsage",
+    )
+)
+
+# Make ArrayBuffer.prototype.transfer atomically OOM-safe across default, external, and aliased buffers.
+abuf_transfer_old = (
+    "    /* create an empty AB */\n"
+    "    if (new_len == 0) {\n"
+    "        JS_DetachArrayBuffer(ctx, this_val);\n"
+    "        ret = js_array_buffer_constructor2(ctx, JS_UNDEFINED, 0, pmax_len,\n"
+    "                                           JS_CLASS_ARRAY_BUFFER);\n"
+    "        goto fini;\n"
+    "    }\n"
+    "    bs = abuf->data;\n"
+    "    old_len = abuf->byte_length;\n"
+    "    realloc_func = abuf->realloc_func;\n"
+    "    opaque = abuf->opaque;\n"
+    "    /* if length mismatch, realloc. Otherwise, use the same backing buffer. */\n"
+    "    if (new_len != old_len) {\n"
+    "        if (!realloc_func)\n"
+    '            return JS_ThrowTypeError(ctx, "array buffer is not resizable");\n'
+    "        /* XXX: we are currently limited to 2 GB; check before reallocating,\n"
+    "           new_len does not necessarily fit in a size_t */\n"
+    "        if (new_len > INT32_MAX)\n"
+    '            return JS_ThrowRangeError(ctx, "invalid array buffer length");\n'
+    "        new_bs = realloc_func(ctx->rt, opaque, bs, new_len);\n"
+    "        if (!new_bs)\n"
+    "            return JS_ThrowOutOfMemory(ctx);\n"
+    "        bs = new_bs;\n"
+    "        if (new_len > old_len)\n"
+    "            memset(bs + old_len, 0, new_len - old_len);\n"
+    "    }\n"
+    "    /* neuter the source */\n"
+    "    abuf->data = NULL;\n"
+    "    abuf->byte_length = 0;\n"
+    "    abuf->detached = true;\n"
+    "    abuf->realloc_func = NULL;\n"
+    "    abuf->opaque = NULL;\n"
+    "    js_array_buffer_update_typed_arrays(abuf);\n"
+    "    ret = js_array_buffer_constructor3(ctx, JS_UNDEFINED, new_len, pmax_len,\n"
+    "                                       JS_CLASS_ARRAY_BUFFER, bs,\n"
+    "                                       realloc_func, opaque,\n"
+    "                                       /*alloc_flag*/false);"
+)
+abuf_transfer_new = (
+    "    /* create an empty AB (detach source only after destination succeeds) */\n"
+    "    if (new_len == 0) {\n"
+    "        ret = js_array_buffer_constructor2(ctx, JS_UNDEFINED, 0, pmax_len,\n"
+    "                                           JS_CLASS_ARRAY_BUFFER);\n"
+    "        if (!JS_IsException(ret)) JS_DetachArrayBuffer(ctx, this_val);\n"
+    "        goto fini;\n"
+    "    }\n"
+    "    bs = abuf->data;\n"
+    "    old_len = abuf->byte_length;\n"
+    "    realloc_func = abuf->realloc_func;\n"
+    "    opaque = abuf->opaque;\n"
+    "    if (qjs_array_buffer_is_alias(abuf)) { if (new_len != old_len || magic == JS_ARRAY_BUFFER_TRANSFER_TO_IMMUTABLE) { ret = js_array_buffer_constructor2(ctx, JS_UNDEFINED, new_len, pmax_len, JS_CLASS_ARRAY_BUFFER); if (JS_IsException(ret)) return ret; if (bs && old_len > 0) { JSArrayBuffer *dest = JS_GetOpaque(ret, JS_CLASS_ARRAY_BUFFER); memcpy(dest->data, bs, (size_t)(new_len < old_len ? new_len : old_len)); } JS_DetachArrayBuffer(ctx, this_val); } else { ret = js_array_buffer_constructor3(ctx, JS_UNDEFINED, new_len, pmax_len, JS_CLASS_ARRAY_BUFFER, bs, realloc_func, opaque, false); if (JS_IsException(ret)) return ret; abuf->data = NULL; abuf->byte_length = 0; abuf->detached = true; abuf->realloc_func = NULL; abuf->opaque = NULL; js_array_buffer_update_typed_arrays(abuf); } goto fini; }\n"
+    "    if (new_len != old_len) {\n"
+    '        if (!realloc_func) return JS_ThrowTypeError(ctx, "array buffer is not resizable"); if (new_len > INT32_MAX) return JS_ThrowRangeError(ctx, "invalid array buffer length");\n'
+    "        ret = js_array_buffer_constructor3(ctx, JS_UNDEFINED, new_len, pmax_len, JS_CLASS_ARRAY_BUFFER, bs, realloc_func, opaque, false);\n"
+    "        if (JS_IsException(ret))\n"
+    "            return ret;\n"
+    "        new_bs = realloc_func(ctx->rt, opaque, bs, new_len);\n"
+    "        if (!new_bs) {\n"
+    "            JSArrayBuffer *dest = JS_GetOpaque(ret, JS_CLASS_ARRAY_BUFFER);\n"
+    "            dest->data = NULL; dest->byte_length = 0; dest->detached = true; dest->realloc_func = NULL; dest->opaque = NULL;\n"
+    "            JS_FreeValue(ctx, ret);\n"
+    "            return JS_ThrowOutOfMemory(ctx);\n"
+    "        }\n"
+    "        bs = new_bs;\n"
+    "        if (new_len > old_len)\n"
+    "            memset(bs + old_len, 0, new_len - old_len);\n"
+    "        { JSArrayBuffer *dest = JS_GetOpaque(ret, JS_CLASS_ARRAY_BUFFER);\n"
+    "          dest->data = bs; }\n"
+    "    } else {\n"
+    "        ret = js_array_buffer_constructor3(ctx, JS_UNDEFINED, new_len, pmax_len,\n"
+    "                                           JS_CLASS_ARRAY_BUFFER, bs,\n"
+    "                                           realloc_func, opaque, false);\n"
+    "        if (JS_IsException(ret)) return ret;\n"
+    "    }\n"
+    "    abuf->data = NULL; abuf->byte_length = 0; abuf->detached = true;\n"
+    "    abuf->realloc_func = NULL; abuf->opaque = NULL; js_array_buffer_update_typed_arrays(abuf);"
+)
+assert abuf_transfer_old.count("\n") == abuf_transfer_new.count("\n")
+if patched.count(abuf_transfer_old) != 1:
+    raise ValueError("array buffer transfer anchor changed")
+patched = patched.replace(abuf_transfer_old, abuf_transfer_new, 1)
+fixes.append(
+    dict(
+        mechanism="Atomically OOM-safe and external/aliased-safe ArrayBuffer.prototype.transfer",
+        source="quickjs.c:js_array_buffer_transfer",
+    )
+)
+
 if args.debugger:
     from debugger import core_overlay as debugger_overlay
 
