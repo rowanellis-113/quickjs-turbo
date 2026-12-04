@@ -2,6 +2,7 @@
  * Included in the overlaid core TU so it has direct access to JSRuntime fields. */
 #include "src/common/internal/turbo-config.h"
 #include "src/common/internal/interpreter-env.h"
+#include "src/common/internal/framework-fastpaths.inc"
 
 #ifndef QJS_TURBO_FRAME_STATE_PTR
 #define QJS_TURBO_FRAME_STATE_PTR(rt_)                                                             \

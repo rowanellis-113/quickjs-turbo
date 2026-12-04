@@ -117,7 +117,8 @@ QJS_FAST_SLOW_OP_ATTR int JS_FastForInNext(JSFrameRegisterState *state)
         }
         it->idx = idx + 1;
     } else {
-        JSShape *sh = p->shape;
+        JSShape *fast_sh = it->fast_shape;
+        JSShape *sh = fast_sh ? fast_sh : p->shape;
         JSShapeProperty *props = get_shape_prop(sh);
         JSObject *target;
         JSAtom prop = JS_ATOM_NULL;
@@ -135,6 +136,15 @@ QJS_FAST_SLOW_OP_ATTR int JS_FastForInNext(JSFrameRegisterState *state)
             it->idx++;
             if (cand == JS_ATOM_NULL || !(prs->flags & JS_PROP_ENUMERABLE))
                 continue;
+            if (fast_sh) {
+                if (!__JS_AtomIsTaggedInt(cand) &&
+                    ctx->rt->atom_array[cand]->atom_type != JS_ATOM_TYPE_STRING)
+                    continue;
+                if (likely(target->shape == fast_sh)) {
+                    prop = cand;
+                    break;
+                }
+            }
             int has = qjs_fast_op_has_own_or_proto(target, cand);
             if (unlikely(has < 0)) {
                 it->idx = orig_idx;

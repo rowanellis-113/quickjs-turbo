@@ -24,7 +24,15 @@ static JSValue eval_val(JSContext *ctx, const char *code, const char *filename)
 static int32_t eval_int32(JSContext *ctx, const char *code, const char *filename)
 {
     JSValue val = eval_val(ctx, code, filename);
-    assert(!JS_IsException(val));
+    if (JS_IsException(val)) {
+        JSValue exc = JS_GetException(ctx);
+        const char *s = JS_ToCString(ctx, exc);
+        fprintf(stderr, "eval_int32 EXCEPTION in %s: %s\n", filename, s ? s : "(null)");
+        if (s)
+            JS_FreeCString(ctx, s);
+        JS_FreeValue(ctx, exc);
+        assert(0);
+    }
     int32_t out = 0;
     assert(JS_ToInt32(ctx, &out, val) == 0);
     JS_FreeValue(ctx, val);
@@ -880,6 +888,401 @@ static void test_hybrid_gc_root_free_immediate_finalization(void)
     JS_FreeRuntime(rt);
 }
 
+static void test_wave_f1_spread_shape_clone_hit(void)
+{
+    JSRuntime *rt = JS_NewRuntime();
+    assert(rt != NULL);
+    JSContext *ctx = JS_NewContext(rt);
+    assert(ctx != NULL);
+
+    /* Use fresh unique property names (__f1k1..__f1m3) so no pre-existing intermediate 1-key
+     * shape could mask a bypassed Shape clone. */
+    JSValue fn_empty = eval_val(ctx, "(function() { return {}; })", "f1_empty.js");
+    JSValue fn_clone = eval_val(ctx, "(function(s) { return { ...s }; })", "f1_clone.js");
+    JSValue fn_assign =
+        eval_val(ctx, "(function(s) { return Object.assign({}, s); })", "f1_assign.js");
+    JSValue src2 = eval_val(ctx, "({ __f1k1: 1, __f1k2: 2 })", "f1_src2.js");
+    JSValue src2_noclone = eval_val(
+        ctx,
+        "(function(){ const o = { __f1k1: 1, __f1k2: 2 };"
+        "  Object.defineProperty(o, '__f1hid', { value: 0, enumerable: false }); return o; })()",
+        "f1_src2_noclone.js");
+    JSValue src3 = eval_val(ctx, "({ __f1m1: 10, __f1m2: 20, __f1m3: 30 })", "f1_src3.js");
+    JSValue src3_noclone = eval_val(
+        ctx,
+        "(function(){ const o = { __f1m1: 10, __f1m2: 20, __f1m3: 30 };"
+        "  Object.defineProperty(o, '__f1hid', { value: 0, enumerable: false }); return o; })()",
+        "f1_src3_noclone.js");
+    assert(!JS_IsException(fn_empty) && !JS_IsException(fn_clone) && !JS_IsException(fn_assign) &&
+           !JS_IsException(src2) && !JS_IsException(src2_noclone) && !JS_IsException(src3) &&
+           !JS_IsException(src3_noclone));
+
+    /* Warm up helper functions with an unrelated object so lazy Property IC allocation on
+     * Object.assign does not trigger during tight memory-limit checks. */
+    JSValue warm_src = eval_val(ctx, "({ __f1warm: 1 })", "f1_warm.js");
+    assert(!JS_IsException(warm_src));
+    for (int i = 0; i < 32; i++) {
+        JSValue w1 = JS_Call(ctx, fn_clone, JS_UNDEFINED, 1, &warm_src);
+        JSValue w2 = JS_Call(ctx, fn_assign, JS_UNDEFINED, 1, &warm_src);
+        assert(!JS_IsException(w1) && !JS_IsException(w2));
+        JS_FreeValue(ctx, w1);
+        JS_FreeValue(ctx, w2);
+    }
+    JS_FreeValue(ctx, warm_src);
+
+    /* Keep one empty {} alive so the empty Object.prototype shape stays hashed with refcount >= 1:
+     * then OP_object shares it (0 shape allocs) while add_property must js_clone_shape (ref > 1). */
+    JSValue empty_anchor = JS_Call(ctx, fn_empty, JS_UNDEFINED, 0, NULL);
+    assert(!JS_IsException(empty_anchor));
+
+    /* Measure the exact heap footprint of a single empty object literal {}. */
+    JSMemoryUsage mu0, mu1;
+    JS_ComputeMemoryUsage(rt, &mu0);
+    JSValue empty_obj = JS_Call(ctx, fn_empty, JS_UNDEFINED, 0, NULL);
+    assert(!JS_IsException(empty_obj));
+    JS_ComputeMemoryUsage(rt, &mu1);
+    assert(mu1.malloc_size > mu0.malloc_size);
+    size_t empty_obj_bytes = (size_t)(mu1.malloc_size - mu0.malloc_size);
+    JS_FreeValue(ctx, empty_obj);
+
+    /* 1. 2-key spread & empty-target Object.assign under exact empty_obj_bytes headroom
+     *    (0 extra bytes beyond OP_object): succeeds ONLY when Shape clone reuses dst->prop
+     *    without allocating an intermediate JSShape (js_clone_shape) or JSPropertyEnum[]. */
+    JS_ComputeMemoryUsage(rt, &mu0);
+    JS_SetMemoryLimit(rt, (size_t)mu0.malloc_size + empty_obj_bytes);
+    JSValue out2 = JS_Call(ctx, fn_clone, JS_UNDEFINED, 1, &src2);
+    assert(!JS_IsException(out2));
+    JS_SetMemoryLimit(rt, (size_t)-1);
+
+    JS_ComputeMemoryUsage(rt, &mu0);
+    JS_SetMemoryLimit(rt, (size_t)mu0.malloc_size + empty_obj_bytes);
+    JSValue outA2 = JS_Call(ctx, fn_assign, JS_UNDEFINED, 1, &src2);
+    assert(!JS_IsException(outA2));
+    JS_SetMemoryLimit(rt, (size_t)-1);
+
+    /* Negative control: same 2 enumerable keys but non-cloneable shape (extra non-enumerable
+     * property) MUST OOM under the exact same empty_obj_bytes limit because add_property must
+     * allocate an intermediate JSShape via js_clone_shape. */
+    JS_ComputeMemoryUsage(rt, &mu0);
+    JS_SetMemoryLimit(rt, (size_t)mu0.malloc_size + empty_obj_bytes);
+    JSValue fail2 = JS_Call(ctx, fn_clone, JS_UNDEFINED, 1, &src2_noclone);
+    assert(JS_IsException(fail2));
+    JS_SetMemoryLimit(rt, (size_t)-1);
+    JS_FreeValue(ctx, JS_GetException(ctx));
+
+    /* 2. 3-key spread & empty-target Object.assign: measure steady-state 3-key clone size
+     *    plus temporary prop[2] overlap during js_realloc(prop[2] -> prop[4]), which is still
+     *    strictly below the extra JSShape allocation needed when Shape clone is bypassed. */
+    JS_ComputeMemoryUsage(rt, &mu0);
+    JSValue probe3 = JS_Call(ctx, fn_clone, JS_UNDEFINED, 1, &src3);
+    assert(!JS_IsException(probe3));
+    JS_ComputeMemoryUsage(rt, &mu1);
+    assert(mu1.malloc_size > mu0.malloc_size);
+    size_t obj3_bytes = (size_t)(mu1.malloc_size - mu0.malloc_size);
+    JS_FreeValue(ctx, probe3);
+
+    size_t clone3_budget = obj3_bytes + 48;
+    JS_ComputeMemoryUsage(rt, &mu0);
+    JS_SetMemoryLimit(rt, (size_t)mu0.malloc_size + clone3_budget);
+    JSValue out3 = JS_Call(ctx, fn_clone, JS_UNDEFINED, 1, &src3);
+    assert(!JS_IsException(out3));
+    JS_SetMemoryLimit(rt, (size_t)-1);
+
+    JS_ComputeMemoryUsage(rt, &mu0);
+    JS_SetMemoryLimit(rt, (size_t)mu0.malloc_size + clone3_budget);
+    JSValue outA3 = JS_Call(ctx, fn_assign, JS_UNDEFINED, 1, &src3);
+    assert(!JS_IsException(outA3));
+    JS_SetMemoryLimit(rt, (size_t)-1);
+
+    /* Negative control for 3-key spread: non-cloneable shape MUST OOM under clone3_budget. */
+    JS_ComputeMemoryUsage(rt, &mu0);
+    JS_SetMemoryLimit(rt, (size_t)mu0.malloc_size + clone3_budget);
+    JSValue fail3 = JS_Call(ctx, fn_clone, JS_UNDEFINED, 1, &src3_noclone);
+    assert(JS_IsException(fail3));
+    JS_SetMemoryLimit(rt, (size_t)-1);
+    JS_FreeValue(ctx, JS_GetException(ctx));
+
+    /* Verify cloned objects are independent and hold exact values. */
+    JSValue global = JS_GetGlobalObject(ctx);
+    JS_SetPropertyStr(ctx, global, "__o2", out2);
+    JS_SetPropertyStr(ctx, global, "__oA2", outA2);
+    JS_SetPropertyStr(ctx, global, "__o3", out3);
+    JS_SetPropertyStr(ctx, global, "__oA3", outA3);
+    JS_FreeValue(ctx, global);
+    assert(eval_int32(ctx,
+                      "(function(){"
+                      "  __o3.__f1m1 = 99;"
+                      "  return (__o2.__f1k1 === 1 && __o2.__f1k2 === 2 &&"
+                      "          __oA2.__f1k1 === 1 && __oA2.__f1k2 === 2 &&"
+                      "          __o3.__f1m1 === 99 && __o3.__f1m2 === 20 && __o3.__f1m3 === 30 &&"
+                      "          __oA3.__f1m1 === 10 && __oA3.__f1m2 === 20 && __oA3.__f1m3 === 30)"
+                      "          ? 1 : -1;"
+                      "})()",
+                      "f1_clone_verify.js") == 1);
+
+    JS_FreeValue(ctx, empty_anchor);
+    JS_FreeValue(ctx, fn_empty);
+    JS_FreeValue(ctx, fn_clone);
+    JS_FreeValue(ctx, fn_assign);
+    JS_FreeValue(ctx, src2);
+    JS_FreeValue(ctx, src2_noclone);
+    JS_FreeValue(ctx, src3);
+    JS_FreeValue(ctx, src3_noclone);
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
+}
+
+static void test_wave_f1_fastpaths(void)
+{
+    JSRuntime *rt = JS_NewRuntime();
+    assert(rt != NULL);
+    JSContext *ctx = JS_NewContext(rt);
+    assert(ctx != NULL);
+
+    /* F1.1: for..in shape-backed zero-copy iterator & all spec edge cases. */
+    const char *for_in_src =
+        "(function() {"
+        "  function isNotEmpty(o) { for (const _ in o) return true; return false; }"
+        "  if (isNotEmpty({}) || isNotEmpty(Object.create(null))) return -1;"
+        "  const hdrs = { 'cache-control': 'no-store', 'x-framework': 'elysia', 'x-id': '1' };"
+        "  if (!isNotEmpty(hdrs)) return -2;"
+        "  const nullObj = Object.assign(Object.create(null), hdrs);"
+        "  const k1 = [], k2 = [];"
+        "  for (const k in hdrs) k1.push(k);"
+        "  for (const k in nullObj) k2.push(k);"
+        "  if (k1.join(',') !== 'cache-control,x-framework,x-id') return -3;"
+        "  if (k2.join(',') !== 'cache-control,x-framework,x-id') return -4;"
+        "  /* Deletion and addition during iteration. */"
+        "  const mut = { a: 1, b: 2, c: 3 };"
+        "  const seen = [];"
+        "  for (const k in mut) {"
+        "    seen.push(k);"
+        "    if (k === 'a') { delete mut.c; mut.d = 4; mut.b = 99; }"
+        "  }"
+        "  if (seen.join(',') !== 'a,b') return -5;"
+        "  /* Symbol skipped, integer indices sorted before string keys. */"
+        "  const sym = Symbol('s');"
+        "  const mixed = { b: 1, '2': 2, [sym]: 9, '0': 0, a: 3, '10': 10 };"
+        "  const mk = [];"
+        "  for (const k in mixed) mk.push(k);"
+        "  if (mk.join(',') !== '0,2,10,b,a') return -6;"
+        "  /* Symbol-only object with hashed shape. */"
+        "  const symObj = { [sym]: 1, x: 2 };"
+        "  const sk = [];"
+        "  for (const k in symObj) sk.push(k);"
+        "  if (sk.join(',') !== 'x') return -7;"
+        "  /* Prototype enumerable keys and non-enumerable own shadowing. */"
+        "  const proto = { p1: 1, p2: 2 };"
+        "  const child = Object.create(proto);"
+        "  child.own = 3;"
+        "  Object.defineProperty(child, 'p1', { value: 10, enumerable: false });"
+        "  const pk = [];"
+        "  for (const k in child) pk.push(k);"
+        "  if (pk.join(',') !== 'own,p2') return -8;"
+        "  /* Generator suspended mid-for..in to exercise GC mark/finalizer on fast_shape. */"
+        "  function* genKeys(o) { for (const k in o) yield k; }"
+        "  globalThis.__f1Gen = genKeys({ alpha: 1, beta: 2, gamma: 3 });"
+        "  if (globalThis.__f1Gen.next().value !== 'alpha') return -9;"
+        "  return 1;"
+        "})()";
+    assert(eval_int32(ctx, for_in_src, "f1_for_in.js") == 1);
+    JS_RunGC(rt);
+    assert(eval_int32(ctx,
+                      "(function(){ const r = __f1Gen.next().value + ',' + __f1Gen.next().value +"
+                      "  ',' + __f1Gen.next().done; globalThis.__f1Gen = null;"
+                      "  return r === 'beta,gamma,true' ? 1 : -1; })()",
+                      "f1_for_in_gc.js") == 1);
+    JS_RunGC(rt);
+
+    /* F1.2: toLowerCase / toUpperCase ASCII zero-alloc & Unicode fallback. */
+    const char *case_src =
+        "(function() {"
+        "  if ('x-trace'.toLowerCase() !== 'x-trace') return -1;"
+        "  if ('X-Trace-123'.toLowerCase() !== 'x-trace-123') return -2;"
+        "  if ('GET'.toUpperCase() !== 'GET') return -3;"
+        "  if ('get/Post'.toUpperCase() !== 'GET/POST') return -4;"
+        "  if (''.toLowerCase() !== '' || ''.toUpperCase() !== '') return -5;"
+        "  if ('\\u00C9'.toLowerCase() !== '\\u00E9') return -6;"
+        "  if ('\\u00DF'.toUpperCase() !== 'SS') return -7;"
+        "  if ('\\u039F\\u0394\\u039F\\u03A3'.toLowerCase() !== '\\u03BF\\u03B4\\u03BF\\u03C2')"
+        "    return -8;"
+        "  const rope = ('X-' + 'Header-') + ('Alpha-' + '0123456789');"
+        "  if (rope.toLowerCase() !== 'x-header-alpha-0123456789') return -9;"
+        "  return 1;"
+        "})()";
+    assert(eval_int32(ctx, case_src, "f1_case.js") == 1);
+
+    /* F1.3: String.prototype.split(1-byte) edge cases including > 32 segments & limits. */
+    const char *split_src =
+        "(function() {"
+        "  const a = '/bench/api/tenants/acme/orders/16'.split('/');"
+        "  if (a.length !== 7 || a[0] !== '' || a[4] !== 'acme' || a[6] !== '16') return -1;"
+        "  const b = '/a/b/'.split('/');"
+        "  if (b.length !== 4 || b[0] !== '' || b[1] !== 'a' || b[3] !== '') return -2;"
+        "  const c = '///'.split('/');"
+        "  if (c.length !== 4 || c.join('|') !== '|||') return -3;"
+        "  const d = 'abc'.split('/');"
+        "  if (d.length !== 1 || d[0] !== 'abc') return -4;"
+        "  if ('a/b/c'.split('/', 0).length !== 0) return -5;"
+        "  const e = '/a/b'.split('/', 1);"
+        "  if (e.length !== 1 || e[0] !== '') return -6;"
+        "  const f = 'a/b/c'.split('/', 2);"
+        "  if (f.length !== 2 || f[0] !== 'a' || f[1] !== 'b') return -7;"
+        "  const big = Array.from({ length: 50 }, (_, i) => 's' + i).join('/');"
+        "  const g = big.split('/');"
+        "  if (g.length !== 50 || g[0] !== 's0' || g[49] !== 's49') return -8;"
+        "  const w = 'a/\\u03B2/c'.split('/');"
+        "  if (w.length !== 3 || w[1] !== '\\u03B2') return -9;"
+        "  return 1;"
+        "})()";
+    assert(eval_int32(ctx, split_src, "f1_split.js") == 1);
+
+    /* F1.4: Object.assign & {...spread} (JS_CopyDataProperties) edge cases. */
+    const char *copy_src =
+        "(function() {"
+        "  const src = { a: 1, b: 'two', c: true };"
+        "  const clone = { ...src };"
+        "  clone.a = 99;"
+        "  if (src.a !== 1 || clone.a !== 99 || clone.b !== 'two' || clone.c !== true) return -1;"
+        "  const ctxObj = { request: 1, store: 2, params: 3 };"
+        "  Object.assign(ctxObj, { reqMeta: { t: 'x' }, store: 20 });"
+        "  if (ctxObj.store !== 20 || ctxObj.reqMeta.t !== 'x' || ctxObj.params !== 3) return -2;"
+        "  /* Non-enumerable property must NOT be copied. */"
+        "  const withHidden = { vis: 1 };"
+        "  Object.defineProperty(withHidden, 'hid', { value: 2, enumerable: false });"
+        "  const c2 = { ...withHidden };"
+        "  if ('hid' in c2 || c2.vis !== 1) return -3;"
+        "  /* Target setter MUST fire for Object.assign, NOT for spread. */"
+        "  let setLog = 0;"
+        "  const dstSetter = { set a(v) { setLog += v; } };"
+        "  Object.assign(dstSetter, { a: 7 });"
+        "  if (setLog !== 7) return -4;"
+        "  const protoSetter = { set x(v) { setLog += v; } };"
+        "  const childDst = Object.create(protoSetter);"
+        "  Object.assign(childDst, { x: 5 });"
+        "  if (setLog !== 12) return -5;"
+        "  /* Non-writable target throws TypeError on Object.assign. */"
+        "  const ro = {};"
+        "  Object.defineProperty(ro, 'k', { value: 1, writable: false });"
+        "  let threw = false;"
+        "  try { Object.assign(ro, { k: 2 }); } catch (e) { threw = (e instanceof TypeError); }"
+        "  if (!threw) return -6;"
+        "  /* Source getter and Symbol + numeric keys preserve exact ES semantics. */"
+        "  const sym = Symbol('k');"
+        "  let getCount = 0;"
+        "  const gSrc = { get v() { getCount++; return 42; }, [sym]: 9, 2: 'two', 0: 'zero' };"
+        "  const out = Object.assign({}, gSrc);"
+        "  if (getCount !== 1 || out.v !== 42 || out[sym] !== 9 || out[0] !== 'zero') return -7;"
+        "  /* Self-assign & null-proto target. */"
+        "  Object.assign(src, src);"
+        "  const np = Object.assign(Object.create(null), src);"
+        "  if (Object.getPrototypeOf(np) !== null || np.b !== 'two') return -8;"
+        "  /* P1-01a: setter calling Object.preventExtensions(this) MUST block subsequent keys. */"
+        "  const peDst = { set a(v) { Object.preventExtensions(this); } };"
+        "  let peThrew = false;"
+        "  try { Object.assign(peDst, { a: 1, b: 2 }); } catch (e) {"
+        "    peThrew = (e instanceof TypeError);"
+        "  }"
+        "  if (!peThrew || 'b' in peDst) return -9;"
+        "  /* P1-01b: setter calling Object.setPrototypeOf(this, protoWithSetter) MUST invoke"
+        "   * the new prototype setter and NOT create an own property. */"
+        "  let protoBVal = -1;"
+        "  const newProto = { set b(v) { protoBVal = v; } };"
+        "  const spDst = { set a(v) { Object.setPrototypeOf(this, newProto); } };"
+        "  Object.assign(spDst, { a: 1, b: 2 });"
+        "  if (protoBVal !== 2 || Object.prototype.hasOwnProperty.call(spDst, 'b')) return -10;"
+        "  /* Object rest exclusion list MUST exclude specified keys while copying others. */"
+        "  const { a: exA, ...restObj } = { a: 10, b: 20, c: 30 };"
+        "  if (exA !== 10 || 'a' in restObj || restObj.b !== 20 || restObj.c !== 30) return -11;"
+        "  /* Object.assign with __proto__ invokes setter; spread defines own data property. */"
+        "  const pTarget = {};"
+        "  const pVal = { tag: 77 };"
+        "  Object.assign(pTarget, { ['__proto__']: pVal });"
+        "  if (Object.getPrototypeOf(pTarget) !== pVal ||"
+        "      Object.prototype.hasOwnProperty.call(pTarget, '__proto__')) return -12;"
+        "  const pSpread = { ...{ ['__proto__']: pVal } };"
+        "  if (Object.getPrototypeOf(pSpread) !== Object.prototype ||"
+        "      !Object.prototype.hasOwnProperty.call(pSpread, '__proto__') ||"
+        "      pSpread.__proto__ !== pVal) return -13;"
+        "  return 1;"
+        "})()";
+    assert(eval_int32(ctx, copy_src, "f1_copy.js") == 1);
+    test_wave_f1_spread_shape_clone_hit();
+
+    /* F1.5: RegExp.prototype.test zero-alloc & trailing required-byte prefilter edge cases. */
+    const char *re_src =
+        "(function() {"
+        "  const honoRe = /(?:^|&)[^=&]*[%+]/;"
+        "  if (honoRe.test('region=eu-west&sort=desc&currency=EUR&limit=8')) return -1;"
+        "  if (!honoRe.test('region=eu-west&foo%20=bar')) return -2;"
+        "  if (!honoRe.test('a+b=1')) return -3;"
+        "  if (!honoRe.test('%20=1')) return -4;"
+        "  if (honoRe.test('a=b%20c')) return -5;"
+        "  /* Global & sticky lastIndex tracking. */"
+        "  const gRe = /ab/g;"
+        "  if (!gRe.test('xxabxxab') || gRe.lastIndex !== 4) return -6;"
+        "  if (!gRe.test('xxabxxab') || gRe.lastIndex !== 8) return -7;"
+        "  if (gRe.test('xxabxxab') || gRe.lastIndex !== 0) return -8;"
+        "  const yRe = /ab/y;"
+        "  yRe.lastIndex = 2;"
+        "  if (!yRe.test('xxab') || yRe.lastIndex !== 4) return -9;"
+        "  if (yRe.test('xxab') || yRe.lastIndex !== 0) return -10;"
+        "  /* Custom exec override MUST still be called. */"
+        "  const custom = /abc/;"
+        "  let execCalls = 0;"
+        "  custom.exec = function() { execCalls++; return ['ok']; };"
+        "  if (!custom.test('zzz') || execCalls !== 1) return -11;"
+        "  /* Observable lastIndex valueOf MUST still run on non-global regex. */"
+        "  const obs = /abc/;"
+        "  let liReads = 0;"
+        "  obs.lastIndex = { valueOf() { liReads++; return 0; } };"
+        "  if (!obs.test('abc') || liReads !== 1) return -12;"
+        "  /* Alternation, lookbehind, lookahead, case-insensitive, and Unicode folding soundness. */"
+        "  if (!/(?:a|b)/.test('a') || !/(?:a|b)/.test('b') || /(?:a|b)/.test('c')) return -13;"
+        "  if (!/(?<=a)b/.test('ab') || /(?<=a)b/.test('cb')) return -14;"
+        "  if (!/a(?=b)/.test('ab') || /a(?=b)/.test('ac')) return -15;"
+        "  if (!/foo[a]/i.test('FOOA') || /foo[a]/i.test('FOOB')) return -16;"
+        "  if (!/k/iu.test('\\u212A')) return -17;"
+        "  /* P1-02a: ToString(S) MUST run before checking R.exec (installing custom exec). */"
+        "  const reCoerce1 = /abc/;"
+        "  if (!reCoerce1.test('abc')) return -18;"
+        "  let c1ExecCalls = 0, c1ToStrCalls = 0;"
+        "  const c1Res = reCoerce1.test({"
+        "    toString() {"
+        "      c1ToStrCalls++;"
+        "      reCoerce1.exec = function() { c1ExecCalls++; return ['hit']; };"
+        "      return 'nomatch';"
+        "    }"
+        "  });"
+        "  if (c1Res !== true || c1ExecCalls !== 1 || c1ToStrCalls !== 1) return -19;"
+        "  /* P1-02b: ToString(S) installing exec getter MUST observe coerce -> get order. */"
+        "  const reCoerce2 = /abc/;"
+        "  if (!reCoerce2.test('abc')) return -20;"
+        "  const c2Order = [];"
+        "  const c2Res = reCoerce2.test({"
+        "    toString() {"
+        "      c2Order.push('coerce');"
+        "      Object.defineProperty(reCoerce2, 'exec', {"
+        "        get() { c2Order.push('get'); return function() { return null; }; }"
+        "      });"
+        "      return 'abc';"
+        "    }"
+        "  });"
+        "  if (c2Res !== false || c2Order.join(',') !== 'coerce,get') return -21;"
+        "  /* F1.5: Anchored regexes (32 B & 4096 B) preserve exact results without full scan. */"
+        "  const anc = /^GET[+%]/;"
+        "  const longMiss = 'x' + 'a'.repeat(4095);"
+        "  if (anc.test('x' + 'a'.repeat(31)) || anc.test(longMiss)) return -22;"
+        "  if (!anc.test('GET%20') || !anc.test('GET+1')) return -23;"
+        "  if (anc.test('x' + 'a'.repeat(4094) + '%')) return -24;"
+        "  return 1;"
+        "})()";
+    assert(eval_int32(ctx, re_src, "f1_regexp.js") == 1);
+
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
+}
+
 int main(void)
 {
 #ifdef QJS_DEBUGGER
@@ -895,6 +1298,7 @@ int main(void)
     test_array_buffer_alias_and_transfer();
     test_array_buffer_memory_usage_and_oom();
     test_hybrid_gc_root_free_immediate_finalization();
+    test_wave_f1_fastpaths();
     puts("TURBO_API_PASS");
     return 0;
 }

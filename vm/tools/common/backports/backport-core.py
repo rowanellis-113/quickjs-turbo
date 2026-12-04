@@ -584,6 +584,225 @@ fixes.append(
     )
 )
 
+# Wave F1.1: Shape-backed zero-copy for..in iterator (no JSPropertyEnum[] / enum_obj shape rebuild).
+for_in_struct_old = "    uint32_t array_length;\n    uint32_t idx;\n} JSForInIterator;"
+for_in_struct_new = (
+    "    uint32_t array_length;\n    uint32_t idx; struct JSShape *fast_shape;\n} JSForInIterator;"
+)
+if patched.count(for_in_struct_old) != 1:
+    raise ValueError("JSForInIterator struct anchor changed")
+patched = patched.replace(for_in_struct_old, for_in_struct_new, 1)
+
+for_in_gc_old = (
+    "static void js_for_in_iterator_finalizer(JSRuntime *rt, JSValueConst val)\n"
+    "{\n"
+    "    JSObject *p = JS_VALUE_GET_OBJ(val);\n"
+    "    JSForInIterator *it = p->u.for_in_iterator;\n"
+    "    JS_FreeValueRT(rt, it->obj);\n"
+    "    js_free_rt(rt, it);\n"
+    "}\n"
+    "\n"
+    "static void js_for_in_iterator_mark(JSRuntime *rt, JSValueConst val,\n"
+    "                                JS_MarkFunc *mark_func)\n"
+    "{\n"
+    "    JSObject *p = JS_VALUE_GET_OBJ(val);\n"
+    "    JSForInIterator *it = p->u.for_in_iterator;\n"
+    "    JS_MarkValue(rt, it->obj, mark_func);\n"
+    "}"
+)
+for_in_gc_new = (
+    "static void js_for_in_iterator_finalizer(JSRuntime *rt, JSValueConst val)\n"
+    "{\n"
+    "    JSObject *p = JS_VALUE_GET_OBJ(val);\n"
+    "    JSForInIterator *it = p->u.for_in_iterator;\n"
+    "    if (it->fast_shape) js_free_shape(rt, it->fast_shape); JS_FreeValueRT(rt, it->obj);\n"
+    "    js_free_rt(rt, it);\n"
+    "}\n"
+    "\n"
+    "static void js_for_in_iterator_mark(JSRuntime *rt, JSValueConst val,\n"
+    "                                JS_MarkFunc *mark_func)\n"
+    "{\n"
+    "    JSObject *p = JS_VALUE_GET_OBJ(val);\n"
+    "    JSForInIterator *it = p->u.for_in_iterator;\n"
+    "    if (it->fast_shape) mark_func(rt, &it->fast_shape->header); JS_MarkValue(rt, it->obj, mark_func);\n"
+    "}"
+)
+assert for_in_gc_old.count("\n") == for_in_gc_new.count("\n")
+if patched.count(for_in_gc_old) != 1:
+    raise ValueError("js_for_in_iterator finalizer/mark anchor changed")
+patched = patched.replace(for_in_gc_old, for_in_gc_new, 1)
+
+for_in_build_old = "static JSValue build_for_in_iterator(JSContext *ctx, JSValue obj)\n{\n"
+for_in_build_new = (
+    "static int qjs_build_for_in_fast(JSContext *ctx, JSForInIterator *it, JSValueConst obj);\n"
+    "static JSValue build_for_in_iterator(JSContext *ctx, JSValue obj) {\n"
+)
+assert for_in_build_old.count("\n") == for_in_build_new.count("\n")
+if patched.count(for_in_build_old) != 1:
+    raise ValueError("build_for_in_iterator header anchor changed")
+patched = patched.replace(for_in_build_old, for_in_build_new, 1)
+
+for_in_init_old = (
+    "    it->is_array = false;\n"
+    "    it->obj = obj;\n"
+    "    it->idx = 0;\n"
+    "    p = JS_VALUE_GET_OBJ(enum_obj);\n"
+    "    p->u.for_in_iterator = it;\n"
+    "\n"
+    "    if (tag == JS_TAG_NULL || tag == JS_TAG_UNDEFINED)\n"
+    "        return enum_obj;"
+)
+for_in_init_new = (
+    "    it->is_array = false;\n"
+    "    it->obj = obj;\n"
+    "    it->idx = 0; it->fast_shape = NULL;\n"
+    "    p = JS_VALUE_GET_OBJ(enum_obj);\n"
+    "    p->u.for_in_iterator = it;\n"
+    "\n"
+    "    if (tag == JS_TAG_NULL || tag == JS_TAG_UNDEFINED || qjs_build_for_in_fast(ctx, it, obj) > 0)\n"
+    "        return enum_obj;"
+)
+assert for_in_init_old.count("\n") == for_in_init_new.count("\n")
+if patched.count(for_in_init_old) != 1:
+    raise ValueError("build_for_in_iterator init anchor changed")
+patched = patched.replace(for_in_init_old, for_in_init_new, 1)
+
+for_in_next_old = (
+    "        } else {\n"
+    "            JSShape *sh = p->shape;\n"
+    "            JSShapeProperty *prs;\n"
+    "            if (it->idx >= sh->prop_count)\n"
+    "                goto done;\n"
+    "            prs = &get_shape_prop(sh)[it->idx];\n"
+    "            prop = prs->atom;\n"
+    "            it->idx++;\n"
+    "            if (prop == JS_ATOM_NULL || !(prs->flags & JS_PROP_ENUMERABLE))\n"
+    "                continue;\n"
+    "        }"
+)
+for_in_next_new = (
+    "        } else {\n"
+    "            JSShape *fast_sh = it->fast_shape; JSShape *sh = fast_sh ? fast_sh : p->shape;\n"
+    "            JSShapeProperty *prs;\n"
+    "            if (it->idx >= sh->prop_count)\n"
+    "                goto done;\n"
+    "            prs = &get_shape_prop(sh)[it->idx];\n"
+    "            prop = prs->atom;\n"
+    "            it->idx++;\n"
+    "            if (prop == JS_ATOM_NULL || !(prs->flags & JS_PROP_ENUMERABLE) || (fast_sh && !__JS_AtomIsTaggedInt(prop) && ctx->rt->atom_array[prop]->atom_type != JS_ATOM_TYPE_STRING))\n"
+    "                continue;\n"
+    "            if (fast_sh && JS_VALUE_GET_TAG(it->obj) == JS_TAG_OBJECT && JS_VALUE_GET_OBJ(it->obj)->shape == fast_sh) break; }"
+)
+assert for_in_next_old.count("\n") == for_in_next_new.count("\n")
+if patched.count(for_in_next_old) != 1:
+    raise ValueError("js_for_in_next anchor changed")
+patched = patched.replace(for_in_next_old, for_in_next_new, 1)
+
+# Wave F1.4: JS_CopyDataProperties ordinary-object shape fast path.
+copy_props_old = (
+    "static __exception int JS_CopyDataProperties(JSContext *ctx,\n"
+    "                                             JSValue target,\n"
+    "                                             JSValue source,\n"
+    "                                             JSValue excluded,\n"
+    "                                             bool setprop)\n"
+    "{\n"
+)
+copy_props_new = (
+    "static int qjs_copy_data_properties_fast(JSContext *ctx, JSValue target, JSValue source, bool setprop);\n"
+    "static __exception int JS_CopyDataProperties(JSContext *ctx,\n"
+    "                                             JSValue target,\n"
+    "                                             JSValue source,\n"
+    "                                             JSValue excluded,\n"
+    "                                             bool setprop) {\n"
+)
+assert copy_props_old.count("\n") == copy_props_new.count("\n")
+if patched.count(copy_props_old) != 1:
+    raise ValueError("JS_CopyDataProperties header anchor changed")
+patched = patched.replace(copy_props_old, copy_props_new, 1)
+
+copy_props_body_old = "    if (JS_VALUE_GET_TAG(source) != JS_TAG_OBJECT)\n        return 0;\n"
+copy_props_body_new = (
+    "    if (JS_VALUE_GET_TAG(source) != JS_TAG_OBJECT) return 0;\n"
+    "    if (JS_VALUE_GET_TAG(excluded) != JS_TAG_OBJECT) { int fast_r = qjs_copy_data_properties_fast(ctx, target, source, setprop); if (fast_r != 0) return fast_r < 0 ? -1 : 0; }\n"
+)
+assert copy_props_body_old.count("\n") == copy_props_body_new.count("\n")
+if patched.count(copy_props_body_old) != 1:
+    raise ValueError("JS_CopyDataProperties body anchor changed")
+patched = patched.replace(copy_props_body_old, copy_props_body_new, 1)
+
+# Wave F1.3: String.prototype.split(1-byte) memchr + direct fast-array fast path.
+split_head_old = (
+    "static JSValue js_string_split(JSContext *ctx, JSValueConst this_val,\n"
+    "                               int argc, JSValueConst *argv)\n"
+    "{\n"
+)
+split_head_new = (
+    "static int qjs_string_split_single_byte_fast(JSContext *ctx, JSString *sp, uint8_t sep, uint32_t lim, JSValue A);\n"
+    "static JSValue js_string_split(JSContext *ctx, JSValueConst this_val,\n"
+    "                               int argc, JSValueConst *argv) {\n"
+)
+assert split_head_old.count("\n") == split_head_new.count("\n")
+if patched.count(split_head_old) != 1:
+    raise ValueError("js_string_split header anchor changed")
+patched = patched.replace(split_head_old, split_head_new, 1)
+
+split_loop_old = "    q = p;\n    for (q = p; (q += !r) <= s - r - !r; q = p = e + r) {"
+split_loop_new = (
+    "    if (r == 1 && !sp->is_wide_char && !rp->is_wide_char) { if (qjs_string_split_single_byte_fast(ctx, sp, str8(rp)[0], lim, A) < 0) goto exception; goto done; } q = p;\n"
+    "    for (q = p; (q += !r) <= s - r - !r; q = p = e + r) {"
+)
+assert split_loop_old.count("\n") == split_loop_new.count("\n")
+if patched.count(split_loop_old) != 1:
+    raise ValueError("js_string_split loop anchor changed")
+patched = patched.replace(split_loop_old, split_loop_new, 1)
+
+# Wave F1.2: String.prototype.toLowerCase / toUpperCase ASCII zero-alloc fast path.
+tolower_old = (
+    "static JSValue js_string_toLowerCase(JSContext *ctx, JSValueConst this_val,\n"
+    "                                     int argc, JSValueConst *argv, int to_lower)\n"
+    "{\n"
+    "    JSValue val;\n"
+    "    StringBuffer b_s, *b = &b_s;\n"
+    "    JSString *p;\n"
+    "    int i, c, j, l;\n"
+    "    uint32_t res[LRE_CC_RES_LEN_MAX];\n"
+    "\n"
+    "    val = JS_ToStringCheckObject(ctx, this_val);\n"
+    "    if (JS_IsException(val))\n"
+    "        return val;\n"
+    "    p = JS_VALUE_GET_STRING(val);\n"
+    "    if (p->len == 0)\n"
+    "        return val;"
+)
+tolower_new = (
+    "static JSValue qjs_string_ascii_case_fast(JSContext *ctx, JSValue val, int to_lower);\n"
+    "static JSValue js_string_toLowerCase(JSContext *ctx, JSValueConst this_val,\n"
+    "                                     int argc, JSValueConst *argv, int to_lower) {\n"
+    "    JSValue val;\n"
+    "    StringBuffer b_s, *b = &b_s;\n"
+    "    JSString *p;\n"
+    "    int i, c, j, l;\n"
+    "    uint32_t res[LRE_CC_RES_LEN_MAX];\n"
+    "\n"
+    "    val = JS_ToStringCheckObject(ctx, this_val);\n"
+    "    if (JS_IsException(val))\n"
+    "        return val;\n"
+    "    p = JS_VALUE_GET_STRING(val);\n"
+    "    if (p->len == 0) return val;\n"
+    "    { JSValue fast_v = qjs_string_ascii_case_fast(ctx, val, to_lower); if (!JS_IsUndefined(fast_v)) return fast_v; }"
+)
+assert tolower_old.count("\n") == tolower_new.count("\n")
+if patched.count(tolower_old) != 1:
+    raise ValueError("js_string_toLowerCase anchor changed")
+patched = patched.replace(tolower_old, tolower_new, 1)
+
+fixes.append(
+    dict(
+        mechanism="Wave F1 common-C fast paths (shape for..in, ASCII case, 1-byte split, ordinary CopyDataProperties)",
+        source="src/common/internal/framework-fastpaths.inc",
+    )
+)
+
 if args.debugger:
     from debugger import core_overlay as debugger_overlay
 

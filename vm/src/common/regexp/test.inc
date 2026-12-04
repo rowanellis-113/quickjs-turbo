@@ -1,20 +1,180 @@
-/* RegExp.prototype.test: validate R, ToString(S), then RegExpExec(R, S).
- * Keep the converted string owned across getters, reentry and GC. Flat and
- * rope strings are already language strings; duplicating either is ToString.
- * The complete original exec protocol, matcher and result cleanup remain.
+/* RegExp.prototype.test: validate R, ToString(S), then fast zero-alloc exec
+ * when R is an ordinary RegExp with unmodified intrinsic exec (preserving exact
+ * observable lastIndex read/write semantics), falling back to JS_RegExpExec
+ * whenever exec is overridden, exotic, or under interrupt hooks.
  */
+int lre_get_alloc_count(const uint8_t *bc_buf);
+
+static inline bool js_regexp_test_has_intrinsic_exec(JSContext *ctx, JSObject *ro)
+{
+    JSObject *cur = ro;
+    unsigned depth = 0;
+    while (cur && !cur->is_exotic && depth++ < 4) {
+        JSProperty *pr;
+        JSShapeProperty *prs = find_own_property(&pr, cur, JS_ATOM_exec);
+        if (prs) {
+            if ((prs->flags & JS_PROP_TMASK) != JS_PROP_NORMAL)
+                return false;
+            if (!JS_IsCFunction(ctx, pr->u.value,
+#ifdef QJS_REGEXP_TEST_NATIVE_EXEC
+                                JS_FrameRegExpExec,
+#else
+                                js_regexp_exec,
+#endif
+                                0))
+                return false;
+            return JS_VALUE_GET_OBJ(pr->u.value)->u.cfunc.realm == ctx;
+        }
+        cur = cur->shape->proto;
+    }
+    return false;
+}
+
 JSValue JS_FrameRegExpTest(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv)
 {
-    JSValue str, val;
+    JSValue str_val, val;
+    bool borrowed_str = false;
     bool ret;
 
     if (!JS_IsObject(this_val))
         return JS_ThrowTypeErrorNotAnObject(ctx);
-    str = JS_IsString(argv[0]) ? js_dup(argv[0]) : JS_ToString(ctx, argv[0]);
-    if (JS_IsException(str))
-        return JS_EXCEPTION;
-    val = JS_RegExpExec(ctx, this_val, str);
-    JS_FreeValue(ctx, str);
+
+    /* ES 22.2.6.15 step 3: ToString(S) MUST run before inspecting R.exec. */
+    if (likely(argc >= 1 && JS_VALUE_GET_TAG(argv[0]) == JS_TAG_STRING)) {
+        str_val = argv[0];
+        borrowed_str = true;
+    } else {
+        str_val = JS_ToString(ctx, argc >= 1 ? argv[0] : JS_UNDEFINED);
+        if (unlikely(JS_IsException(str_val)))
+            return JS_EXCEPTION;
+    }
+
+    {
+        JSObject *ro = JS_VALUE_GET_OBJ(this_val);
+        if (likely(ro->class_id == JS_CLASS_REGEXP && !ro->is_exotic &&
+                   !ctx->rt->interrupt_handler && !js_check_stack_overflow(ctx->rt, 4096) &&
+                   js_regexp_test_has_intrinsic_exec(ctx, ro))) {
+            JSRegExp *re = &ro->u.regexp;
+            int64_t last_index = 0;
+            uint8_t *re_bytecode;
+            int re_flags, alloc_count, shift, rc;
+            uint8_t *small_capture[32];
+            uint8_t **capture = NULL;
+            JSString *s;
+            uint8_t *str_buf;
+
+            /* Read lastIndex non-observably from slot 0 when standard int32; else fall back. */
+            if (likely(ro->shape->prop_count >= 1 &&
+                       get_shape_prop(ro->shape)[0].atom == JS_ATOM_lastIndex &&
+                       (get_shape_prop(ro->shape)[0].flags & JS_PROP_TMASK) == JS_PROP_NORMAL &&
+                       JS_VALUE_GET_TAG(ro->prop[0].u.value) == JS_TAG_INT)) {
+                int32_t li = JS_VALUE_GET_INT(ro->prop[0].u.value);
+                last_index = li > 0 ? (int64_t)li : 0;
+            } else {
+                if (borrowed_str) {
+                    str_val = js_dup(str_val);
+                    borrowed_str = false;
+                }
+                val = JS_GetProperty(ctx, this_val, JS_ATOM_lastIndex);
+                if (unlikely(JS_IsException(val) || JS_ToLengthFree(ctx, &last_index, val))) {
+                    JS_FreeValue(ctx, str_val);
+                    return JS_EXCEPTION;
+                }
+            }
+
+            re_bytecode = str8(re->bytecode);
+            re_flags = lre_get_flags(re_bytecode);
+            if ((re_flags & (LRE_FLAG_GLOBAL | LRE_FLAG_STICKY)) == 0)
+                last_index = 0;
+            s = JS_VALUE_GET_STRING(str_val);
+            alloc_count = lre_get_alloc_count(re_bytecode);
+            if (alloc_count > 0) {
+                if (likely(alloc_count <= (int)countof(small_capture))) {
+                    capture = small_capture;
+                } else {
+                    capture = (uint8_t **)js_malloc(ctx, sizeof(capture[0]) * (size_t)alloc_count);
+                    if (unlikely(!capture)) {
+                        if (!borrowed_str)
+                            JS_FreeValue(ctx, str_val);
+                        return JS_EXCEPTION;
+                    }
+                }
+            }
+            shift = s->is_wide_char;
+            str_buf = str8(s);
+            if (last_index > s->len) {
+                rc = 2;
+            } else {
+                rc = lre_exec(capture, re_bytecode, str_buf, (int)last_index, s->len, shift, ctx);
+            }
+            if (unlikely(rc < 0)) {
+                if (capture && capture != small_capture)
+                    js_free(ctx, capture);
+                if (!borrowed_str)
+                    JS_FreeValue(ctx, str_val);
+                switch (rc) {
+                case LRE_RET_TIMEOUT:
+                    JS_ThrowInterrupted(ctx);
+                    return JS_EXCEPTION;
+                case LRE_RET_MEMORY_ERROR:
+                    return JS_ThrowOutOfMemory(ctx);
+                case LRE_RET_BYTECODE_ERROR:
+                    return JS_ThrowInternalError(ctx, "corrupted bytecode in regexp execution");
+                default:
+                    abort();
+                }
+            }
+            if (rc == 1) {
+                if (re_flags & (LRE_FLAG_GLOBAL | LRE_FLAG_STICKY)) {
+                    int32_t new_li = (int32_t)((capture[1] - str_buf) >> shift);
+                    if (likely(!ro->is_exotic && ro->shape->prop_count >= 1 &&
+                               get_shape_prop(ro->shape)[0].atom == JS_ATOM_lastIndex &&
+                               (get_shape_prop(ro->shape)[0].flags &
+                                (JS_PROP_TMASK | JS_PROP_WRITABLE)) == JS_PROP_WRITABLE)) {
+                        JSValue old_li = ro->prop[0].u.value;
+                        ro->prop[0].u.value = js_int32(new_li);
+                        if (unlikely(JS_VALUE_HAS_REF_COUNT(old_li)))
+                            JS_FreeValue(ctx, old_li);
+                    } else {
+                        if (capture && capture != small_capture)
+                            js_free(ctx, capture);
+                        if (!borrowed_str)
+                            JS_FreeValue(ctx, str_val);
+                        if (JS_SetProperty(ctx, this_val, JS_ATOM_lastIndex, js_int32(new_li)) < 0)
+                            return JS_EXCEPTION;
+                        return JS_TRUE;
+                    }
+                }
+                if (capture && capture != small_capture)
+                    js_free(ctx, capture);
+                if (!borrowed_str)
+                    JS_FreeValue(ctx, str_val);
+                return JS_TRUE;
+            }
+            if (capture && capture != small_capture)
+                js_free(ctx, capture);
+            if (!borrowed_str)
+                JS_FreeValue(ctx, str_val);
+            if (rc == 2 || (re_flags & (LRE_FLAG_GLOBAL | LRE_FLAG_STICKY))) {
+                if (likely(!ro->is_exotic && ro->shape->prop_count >= 1 &&
+                           get_shape_prop(ro->shape)[0].atom == JS_ATOM_lastIndex &&
+                           (get_shape_prop(ro->shape)[0].flags &
+                            (JS_PROP_TMASK | JS_PROP_WRITABLE)) == JS_PROP_WRITABLE)) {
+                    JSValue old_li = ro->prop[0].u.value;
+                    ro->prop[0].u.value = js_int32(0);
+                    if (unlikely(JS_VALUE_HAS_REF_COUNT(old_li)))
+                        JS_FreeValue(ctx, old_li);
+                } else if (JS_SetProperty(ctx, this_val, JS_ATOM_lastIndex, js_int32(0)) < 0) {
+                    return JS_EXCEPTION;
+                }
+            }
+            return JS_FALSE;
+        }
+    }
+
+    val = JS_RegExpExec(ctx, this_val, str_val);
+    if (!borrowed_str)
+        JS_FreeValue(ctx, str_val);
     if (JS_IsException(val))
         return JS_EXCEPTION;
     ret = !JS_IsNull(val);
