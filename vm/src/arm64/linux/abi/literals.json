@@ -4,11 +4,12 @@
   "source_owners": {
     "tools/common/elf/literal_shapes_c.py": "c7e214c20852670030532269888778a9911c56392e7479cbe8f4df5141ace7fc",
     "tools/common/c_extract/iterator_c.py": "0554c241dc5c6214a70ba221b6f30ae106bb125403b1b9891488e4bf400cd679",
-    "src/common/kernel/ordinary-literal.c": "5693bea842806b8058df863a751a91dbef5b3b2757eb9f15d1213b96a6b33f4d",
+    "src/common/kernel/ordinary-literal.c": "acda85627d5001ff0a7772011ba516fcc8bac9eb4f497080ffd79e4f1dcfc680",
     "src/arm64/linux/interpreter-literals.inc": "aa20dd8171c2a7b4585ac65295a4bd9f3c9157dc22f008b9dd91c6716d725d84",
     "asm/arm64/common/register-literals.inc": "36130b209baca66867942ae1f09b803e1b14ce354ded902c21849484ed4564a0",
     "asm/arm64/common/register-branch.inc": "ff42cb1fce4c4136e40e3f5cd1d02a208567b89d2ae4b9d04857a1c6308d182f",
-    "src/arm64/linux/interpreter-shared-supplements.inc": "713f9c0741e065ef37a7b190379ad8542bbbc3f458031ac7f5b8fe7ad4605dc9"
+    "src/arm64/linux/interpreter-shared-supplements.inc": "713f9c0741e065ef37a7b190379ad8542bbbc3f458031ac7f5b8fe7ad4605dc9",
+    "src/common/kernel/literal-field-scan.h": "6b52fe5b192fcd3a306d24e3b5efec9140e870d5c8a0f591b6da1be7d7bfc2f5"
   },
   "scope": "Complete original activation-owned strong shape lifetime and native opcode kernels;fused scalar call leaves separately open",
   "whole_qualification": false,

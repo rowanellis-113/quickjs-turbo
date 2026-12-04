@@ -1543,26 +1543,42 @@ WIN64_HOST_FAST_CODE int JS_Win64ArrayFrom(JSFrameRegisterState *state)
     return 2;
 }
 
-static SHARED_INLINE unsigned win64_literal_val_op_size(uint8_t op)
+#include "src/common/kernel/literal-field-scan.h"
+
+typedef struct Win64ObjReserveHint {
+    uintptr_t pc_tag;
+    uint32_t bc_len;
+    uint32_t first_u32;
+    uint8_t reserve;
+} Win64ObjReserveHint;
+
+QJS_FAST_TLS_ARRAY(Win64ObjReserveHint, win64_obj_reserve_cache, 128, 3072)
+
+static SHARED_INLINE JSValue win64_new_reserved_object(JSContext *ctx, JSObject *proto,
+                                                       unsigned reserve)
 {
-    if ((op >= OP_push_minus1 && op <= OP_push_7) || (op >= OP_get_loc0 && op <= OP_get_loc3) ||
-        (op >= OP_get_arg0 && op <= OP_get_arg3) ||
-        (op >= OP_get_var_ref0 && op <= OP_get_var_ref3) || op == OP_undefined || op == OP_null ||
-        op == OP_push_false || op == OP_push_true || op == OP_push_empty_string ||
-        op == OP_push_this)
-        return 1;
-    if (op == OP_push_i8 || op == OP_push_const8 || op == OP_get_loc8)
-        return 2;
-    if (op == OP_push_i16 || op == OP_get_loc || op == OP_get_loc_check || op == OP_get_arg ||
-        op == OP_get_var_ref || op == OP_get_var_ref_check)
-        return 3;
-    if (op == OP_push_i32 || op == OP_push_const || op == OP_push_atom_value)
-        return 5;
-    return 0;
+    JSRuntime *rt = ctx->rt;
+    uint32_t hash = shape_initial_hash(proto) ^ hash32(reserve);
+    uint32_t bucket = hash >> (32 - rt->shape_hash_bits);
+    for (JSShape *sh = rt->shape_hash[bucket]; sh != NULL; sh = sh->shape_hash_next) {
+        if (sh->hash == hash && sh->proto == proto && sh->prop_count == 0 &&
+            sh->prop_size == (int)reserve && sh->prop_hash_mask == reserve - 1) {
+            return JS_NewObjectFromShape(ctx, js_dup_shape(sh), JS_CLASS_OBJECT, NULL);
+        }
+    }
+    if (2 * (rt->shape_hash_count + 1) > rt->shape_hash_size)
+        resize_shape_hash(rt, rt->shape_hash_bits + 1);
+    JSShape *sh = js_new_shape_nohash(ctx, proto, (int)reserve, (int)reserve);
+    if (unlikely(!sh))
+        return JS_EXCEPTION;
+    sh->hash = hash;
+    sh->is_hashed = true;
+    js_shape_hash_link(rt, sh);
+    return JS_NewObjectFromShape(ctx, sh, JS_CLASS_OBJECT, NULL);
 }
 
-/* Fast Win64 OP_object: reserves 4 inline slots only when >=3 literal fields
- * follow, keeping 0..2 field literals at the compact 2-slot inline footprint. */
+/* Fast Win64 OP_object: pre-reserves 2/4/8/16 slots (4 and 8 co-allocated
+ * inline inside JSObject) using bounded expression-aware literal scanning. */
 WIN64_HOST_FAST_CODE int JS_Win64Object(JSFrameRegisterState *state)
 {
     uint8_t *pc = state->pc;
@@ -1571,15 +1587,23 @@ WIN64_HOST_FAST_CODE int JS_Win64Object(JSFrameRegisterState *state)
     JSContext *ctx = frame->bytecode->realm;
     JSRuntime *rt = state->rt;
     uint8_t *next_pc = pc + 1;
-    const uint8_t *scan = next_pc;
-    const uint8_t *end = frame->bytecode->byte_code_buf + frame->bytecode->byte_code_len;
-    unsigned fields = 0;
-    while (fields < 3 && scan < end) {
-        unsigned sz = win64_literal_val_op_size(*scan);
-        if (!sz || end - scan < (ptrdiff_t)(sz + 5u) || scan[sz] != OP_define_field)
-            break;
-        scan += sz + 5u;
-        fields++;
+    uint32_t bc_len = (uint32_t)frame->bytecode->byte_code_len;
+    const uint8_t *end = frame->bytecode->byte_code_buf + bc_len;
+    uint32_t first_u32 = (end - next_pc >= 4) ? get_u32(next_pc) : 0;
+    uint32_t hidx = (uint32_t)((((uintptr_t)pc >> 2) ^ ((uintptr_t)pc >> 9)) & 127u);
+    Win64ObjReserveHint *hint = &win64_obj_reserve_cache_tls_ptr()[hidx];
+    unsigned reserve;
+    if (likely(hint->pc_tag == (uintptr_t)pc && hint->bc_len == bc_len &&
+               hint->first_u32 == first_u32)) {
+        reserve = hint->reserve;
+    } else {
+        unsigned fields = qjs_scan_literal_fields(next_pc, end);
+        reserve = fields <= JS_PROP_INITIAL_SIZE ? JS_PROP_INITIAL_SIZE
+                                                 : (fields <= 4 ? 4u : (fields <= 8 ? 8u : 16u));
+        hint->pc_tag = (uintptr_t)pc;
+        hint->bc_len = bc_len;
+        hint->first_u32 = first_u32;
+        hint->reserve = (uint8_t)reserve;
     }
     frame->saved_sp = sp;
     frame->sf.cur_sp = sp;
@@ -1588,14 +1612,13 @@ WIN64_HOST_FAST_CODE int JS_Win64Object(JSFrameRegisterState *state)
     JSValue obj;
     if (likely(JS_IsObject(ctx->class_proto[JS_CLASS_OBJECT]))) {
         JSObject *proto = JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_OBJECT]);
-        JSShape *sh = find_hashed_shape_proto(rt, proto);
-        sh = sh ? js_dup_shape(sh) : js_new_shape(ctx, proto);
-        if (unlikely(!sh)) {
-            obj = JS_EXCEPTION;
+        if (reserve > JS_PROP_INITIAL_SIZE) {
+            obj = win64_new_reserved_object(ctx, proto, reserve);
         } else {
-            JSProperty dummy_prop;
-            dummy_prop.u.value = JS_UNDEFINED;
-            obj = JS_NewObjectFromShape(ctx, sh, JS_CLASS_OBJECT, fields >= 3 ? &dummy_prop : NULL);
+            JSShape *sh = find_hashed_shape_proto(rt, proto);
+            sh = sh ? js_dup_shape(sh) : js_new_shape(ctx, proto);
+            obj = unlikely(!sh) ? JS_EXCEPTION
+                                : JS_NewObjectFromShape(ctx, sh, JS_CLASS_OBJECT, NULL);
         }
     } else {
         obj = JS_NewObject(ctx);
@@ -1621,8 +1644,9 @@ WIN64_HOST_FAST_CODE int JS_Win64Object(JSFrameRegisterState *state)
     return 2;
 }
 
-/* Fast Win64 OP_define_field: zero-alloc hashed-shape transition into inline
- * capacity, with direct JS_DefinePropertyValue fallback and fast PC/SP resume. */
+/* Fast Win64 OP_define_field: O(1) inline Property IC transition hit (zero C
+ * frame boundary, zero hash lookup), falling through to js_property_ic_define
+ * or direct hashed-shape transition when Property IC is off. */
 WIN64_HOST_FAST_CODE int JS_Win64DefineField(JSFrameRegisterState *state)
 {
     uint8_t *pc = state->pc;
@@ -1635,19 +1659,20 @@ WIN64_HOST_FAST_CODE int JS_Win64DefineField(JSFrameRegisterState *state)
     if (likely(JS_VALUE_GET_TAG(sp[-2]) == JS_TAG_OBJECT)) {
         JSObject *p = JS_VALUE_GET_OBJ(sp[-2]);
         JSShape *sh = p->shape;
-        JSProperty *pr;
-        if (likely(p->class_id == JS_CLASS_OBJECT && !p->is_exotic && p->extensible &&
-                   !p->is_prototype && sh->is_hashed && !sh->deleted_prop_count &&
-                   !__JS_AtomIsTaggedInt(atom) && !find_own_property(&pr, p, atom))) {
-            JSShape *next_sh = find_hashed_shape_prop(rt, sh, atom, JS_PROP_C_W_E);
-            if (likely(next_sh != NULL)) {
-                uint32_t cap = qjs_inline_property_current(p)
-                                   ? qjs_inline_property_header(p)->property_capacity
-                                   : (uint32_t)sh->prop_size;
-                if (likely((uint32_t)next_sh->prop_size <= cap)) {
-                    p->prop[sh->prop_count].u.value = sp[-1];
+#ifdef QJS_PROPERTY_IC
+        JSPropertyIC *ic = frame->bytecode->property_ic;
+        if (likely(js_property_ic_is_ptr(ic))) {
+            uint32_t pos = (uint32_t)(pc - frame->bytecode->byte_code_buf) >> 2;
+            JSPropertyICSite *site = pos < ic->map_count ? ic->map[pos] : NULL;
+            if (likely(site && !site->megamorphic && site->count > 0)) {
+                JSPropertyICWay *way = &site->primary;
+                if (likely(way->shape == sh && way->kind == JS_IC_TRANSITION &&
+                           rt->property_ic_epoch && way->epoch == rt->property_ic_epoch &&
+                           p->class_id == JS_CLASS_OBJECT && p->extensible && !p->is_exotic &&
+                           !p->is_prototype)) {
+                    p->prop[way->slot].u.value = sp[-1];
                     sp[-1] = JS_UNDEFINED;
-                    p->shape = js_dup_shape(next_sh);
+                    p->shape = js_dup_shape(way->transition);
                     js_free_shape(rt, sh);
                     state->pc = next_pc;
                     state->sp = sp - 1;
@@ -1656,6 +1681,33 @@ WIN64_HOST_FAST_CODE int JS_Win64DefineField(JSFrameRegisterState *state)
                     if (!FRAME_CHECKPOINT(frame))
                         frame->sf.cur_sp = NULL;
                     return 2;
+                }
+            }
+        } else if (rt->property_ic_mode != 1 || ic == JS_IC_DISABLED)
+#endif
+        {
+            if (likely(p->class_id == JS_CLASS_OBJECT && !p->is_exotic && p->extensible &&
+                       !p->is_prototype && sh->is_hashed && !sh->deleted_prop_count &&
+                       !__JS_AtomIsTaggedInt(atom))) {
+                /* Hashed shapes never contain duplicate atoms, so a hit proves atom is new. */
+                JSShape *next_sh = find_hashed_shape_prop(rt, sh, atom, JS_PROP_C_W_E);
+                if (likely(next_sh != NULL)) {
+                    uint32_t cap = qjs_inline_property_current(p)
+                                       ? qjs_inline_property_header(p)->property_capacity
+                                       : (uint32_t)sh->prop_size;
+                    if (likely((uint32_t)next_sh->prop_size <= cap)) {
+                        p->prop[sh->prop_count].u.value = sp[-1];
+                        sp[-1] = JS_UNDEFINED;
+                        p->shape = js_dup_shape(next_sh);
+                        js_free_shape(rt, sh);
+                        state->pc = next_pc;
+                        state->sp = sp - 1;
+                        frame->saved_sp = sp - 1;
+                        frame->sf.cur_pc = next_pc;
+                        if (!FRAME_CHECKPOINT(frame))
+                            frame->sf.cur_sp = NULL;
+                        return 2;
+                    }
                 }
             }
         }
@@ -1667,7 +1719,13 @@ WIN64_HOST_FAST_CODE int JS_Win64DefineField(JSFrameRegisterState *state)
     frame->sf.cur_sp = sp - 1;
     frame->sf.cur_pc = next_pc;
     js_frame_begin_c(state);
+#ifdef QJS_PROPERTY_IC
+    int ret = (rt->property_ic_mode == 1 && frame->bytecode->property_ic != JS_IC_DISABLED)
+                  ? js_property_ic_define(ctx, frame->bytecode, pc, sp[-2], atom, val)
+                  : JS_DefinePropertyValue(ctx, sp[-2], atom, val, JS_PROP_C_W_E | JS_PROP_THROW);
+#else
     int ret = JS_DefinePropertyValue(ctx, sp[-2], atom, val, JS_PROP_C_W_E | JS_PROP_THROW);
+#endif
     if (unlikely(ret < 0)) {
         state->pc = next_pc;
         state->sp = sp - 1;

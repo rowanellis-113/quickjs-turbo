@@ -1283,6 +1283,313 @@ static void test_wave_f1_fastpaths(void)
     JS_FreeRuntime(rt);
 }
 
+static void test_wave_f2_literals_and_string_keys(void)
+{
+    JSRuntime *rt = JS_NewRuntime();
+    assert(rt != NULL);
+    QJSTurboOptions rt_opts;
+    QJS_TurboOptionsInit(&rt_opts);
+    rt_opts.property_ic_warmup = 0;
+    assert(JS_SetRuntimeTurboOptions(rt, &rt_opts) == 0);
+    JSContext *ctx = JS_NewContext(rt);
+    assert(ctx != NULL);
+
+    /* F2.1 + F2.2: Expression-valued multi-field object literals (8+ & 12+ fields),
+     * ternaries, short-circuit logic, nested literals, duplicate keys, getters,
+     * computed __proto__, ES2022 class public fields, and exotic/non-extensible receivers. */
+    const char *f2_lit_src =
+        "(function() {"
+        "  'use strict';"
+        "  function makeOrder(tenant, region, currency, tier, rank) {"
+        "    const base = 100 + rank * 7;"
+        "    return {"
+        "      id: `${tenant}-${rank}`,"
+        "      sku: `SKU-${1000 + rank}`,"
+        "      tenant,"
+        "      region,"
+        "      amount: base,"
+        "      currency,"
+        "      status: rank % 3 === 0 ? 'paid' : 'pending',"
+        "      tags: [region, tier, rank % 2 === 0 ? 'priority' : 'standard'],"
+        "    };"
+        "  }"
+        "  for (let i = 0; i < 64; i++) {"
+        "    const o = makeOrder('acme', 'eu-west', 'EUR', 'pro', i);"
+        "    if (o.id !== 'acme-' + i || o.sku !== 'SKU-' + (1000 + i) ||"
+        "        o.tenant !== 'acme' || o.region !== 'eu-west' || o.amount !== 100 + i * 7 ||"
+        "        o.currency !== 'EUR' || o.status !== (i % 3 === 0 ? 'paid' : 'pending') ||"
+        "        o.tags.length !== 3 || o.tags[2] !== (i % 2 === 0 ? 'priority' : 'standard'))"
+        "      return -1;"
+        "    if (Object.keys(o).join(',') !== 'id,sku,tenant,region,amount,currency,status,tags')"
+        "      return -2;"
+        "  }"
+        "  /* 12-field literal (exceeds 8-slot inline cap, exercises 16-slot reserve & IC). */"
+        "  function makeWide(x) {"
+        "    return { f0: x || 1, f1: x + 1, f2: x + 2, f3: x + 3, f4: x + 4, f5: x + 5,"
+        "             f6: x + 6, f7: x + 7, f8: { a: x, b: x * 2 }, f9: x + 9, f10: x + 10,"
+        "             f11: x ?? 0 };"
+        "  }"
+        "  for (let i = 0; i < 40; i++) {"
+        "    const w = makeWide(i);"
+        "    if (w.f0 !== (i || 1) || w.f8.b !== i * 2 || w.f11 !== i) return -3;"
+        "  }"
+        "  /* Duplicate keys, getter overwritten by data field, numeric keys, __proto__. */"
+        "  for (let i = 0; i < 32; i++) {"
+        "    const dup = { a: 1, b: 2, a: i + 10 };"
+        "    if (dup.a !== i + 10 || dup.b !== 2) return -4;"
+        "    const ov = { get k() { return -1; }, k: i + 5 };"
+        "    if (ov.k !== i + 5 || Object.getOwnPropertyDescriptor(ov, 'k').get !== undefined)"
+        "      return -5;"
+        "    const num = { b: 'b', 2: 'two', 0: 'zero', a: 'a' };"
+        "    if (Object.keys(num).join(',') !== '0,2,b,a') return -6;"
+        "    const p = { inherited: 77 };"
+        "    const ownP = { ['__proto__']: p, a: 1 };"
+        "    if (Object.getPrototypeOf(ownP) !== Object.prototype ||"
+        "        !Object.prototype.hasOwnProperty.call(ownP, '__proto__') ||"
+        "        ownP.__proto__ !== p) return -7;"
+        "    const realP = { __proto__: p, a: 1, b: 2, c: 3, d: 4 };"
+        "    if (Object.getPrototypeOf(realP) !== p || realP.inherited !== 77 || realP.d !== 4)"
+        "      return -8;"
+        "  }"
+        "  /* ES2022 class public fields (like Hono Context / H3Event) + exotic/sealed edge cases. */"
+        "  class ReqCtx {"
+        "    f1 = 1; f2 = 2; f3 = 3; f4 = 4; f5 = 5; f6 = 6;"
+        "    getSum = () => this.f1 + this.f6;"
+        "    constructor(v) { this.f1 = v; }"
+        "  }"
+        "  for (let i = 0; i < 40; i++) {"
+        "    const c = new ReqCtx(i);"
+        "    if (c.getSum() !== i + 6 || c.f4 !== 4) return -9;"
+        "  }"
+        "  class SealBase { constructor(seal) { if (seal) Object.preventExtensions(this); } }"
+        "  class SealChild extends SealBase { x = 1; }"
+        "  for (let i = 0; i < 32; i++) {"
+        "    const ok = new SealChild(false);"
+        "    if (ok.x !== 1) return -10;"
+        "  }"
+        "  let sealThrew = false;"
+        "  try { new SealChild(true); } catch (e) { sealThrew = (e instanceof TypeError); }"
+        "  if (!sealThrew) return -11;"
+        "  let proxyDefines = 0;"
+        "  class ProxyBase {"
+        "    constructor(wrap) {"
+        "      if (wrap) return new Proxy({}, {"
+        "        defineProperty(t, k, d) { proxyDefines++; return Reflect.defineProperty(t, k, d); }"
+        "      });"
+        "    }"
+        "  }"
+        "  class ProxyChild extends ProxyBase { p1 = 10; p2 = 20; }"
+        "  for (let i = 0; i < 32; i++) new ProxyChild(false);"
+        "  const pc = new ProxyChild(true);"
+        "  if (proxyDefines !== 2 || pc.p1 !== 10 || pc.p2 !== 20) return -12;"
+        "  /* Prototype setter MUST NOT intercept OP_define_field on object literals. */"
+        "  let protoSetCalls = 0;"
+        "  Object.defineProperty(Object.prototype, '__f2LitSetter', {"
+        "    configurable: true, set(v) { protoSetCalls += v; }"
+        "  });"
+        "  try {"
+        "    for (let i = 0; i < 32; i++) {"
+        "      const lit = { a: 1, __f2LitSetter: 42, b: 2 };"
+        "      if (lit.__f2LitSetter !== 42 || protoSetCalls !== 0) return -13;"
+        "    }"
+        "  } finally {"
+        "    delete Object.prototype.__f2LitSetter;"
+        "  }"
+        "  return 1;"
+        "})()";
+    assert(eval_int32(ctx, f2_lit_src, "f2_literals.js") == 1);
+
+    /* Hold the same function handles across JS_PurgePropertyIC to verify OP_define_field IC
+     * installation, teardown to zero, and clean re-installation without re-evaluating source. */
+    JS_PurgePropertyIC(rt);
+    JSValue fn_lit_ic = eval_val(
+        ctx, "(function(x) { return { a: x, b: x + 1, c: x + 2, d: x + 3 }; })", "f2_lit_ic.js");
+    JSValue fn_spread_ic =
+        eval_val(ctx, "(function(x, s) { return { ...s, a: x, b: x + 1, c: x + 2, d: x + 3 }; })",
+                 "f2_spread_ic.js");
+    JSValue empty_src = eval_val(ctx, "({})", "f2_empty_src.js");
+    assert(!JS_IsException(fn_lit_ic) && !JS_IsException(fn_spread_ic) &&
+           !JS_IsException(empty_src));
+    for (int phase = 0; phase < 2; phase++) {
+        for (int i = 0; i < 40; i++) {
+            JSValue x = JS_NewInt32(ctx, i);
+            JSValue r1 = JS_Call(ctx, fn_lit_ic, JS_UNDEFINED, 1, &x);
+            assert(!JS_IsException(r1));
+            JSValue d1 = JS_GetPropertyStr(ctx, r1, "d");
+            int32_t v1 = 0;
+            assert(JS_ToInt32(ctx, &v1, d1) == 0 && v1 == i + 3);
+            JS_FreeValue(ctx, d1);
+            JS_FreeValue(ctx, r1);
+
+            JSValue sargs[2] = {x, empty_src};
+            JSValue r2 = JS_Call(ctx, fn_spread_ic, JS_UNDEFINED, 2, sargs);
+            assert(!JS_IsException(r2));
+            JSValue d2 = JS_GetPropertyStr(ctx, r2, "d");
+            int32_t v2 = 0;
+            assert(JS_ToInt32(ctx, &v2, d2) == 0 && v2 == i + 3);
+            JS_FreeValue(ctx, d2);
+            JS_FreeValue(ctx, r2);
+        }
+        if (phase == 0) {
+            QJSTurboInfo ic_before, ic_purged;
+            assert(QJS_GetTurboInfo(rt, &ic_before) == 0);
+            if (ic_before.property_ic_compiled && ic_before.property_ic_enabled &&
+                (ic_before.backend == QJS_TURBO_BACKEND_C_FALLBACK ||
+                 ic_before.backend == QJS_TURBO_BACKEND_WIN_X86_64)) {
+                assert(ic_before.property_ic_slab_count >= 2);
+                assert(ic_before.property_ic_bytes > 0);
+            }
+            size_t freed = JS_PurgePropertyIC(rt);
+            assert(QJS_GetTurboInfo(rt, &ic_purged) == 0);
+            assert(ic_purged.property_ic_slab_count == 0);
+            assert(ic_purged.property_ic_bytes == 0);
+            if (ic_before.property_ic_slab_count > 0)
+                assert(freed > 0);
+        } else {
+            QJSTurboInfo ic_after;
+            assert(QJS_GetTurboInfo(rt, &ic_after) == 0);
+            if (ic_after.property_ic_compiled && ic_after.property_ic_enabled &&
+                (ic_after.backend == QJS_TURBO_BACKEND_C_FALLBACK ||
+                 ic_after.backend == QJS_TURBO_BACKEND_WIN_X86_64)) {
+                assert(ic_after.property_ic_slab_count >= 2);
+                assert(ic_after.property_ic_bytes > 0);
+            }
+        }
+    }
+    JS_FreeValue(ctx, empty_src);
+    JS_FreeValue(ctx, fn_spread_ic);
+    JS_FreeValue(ctx, fn_lit_ic);
+
+    /* F2.3: Dynamic string-key add & overwrite on Object.create(null) and ordinary objects. */
+    const char *f2_strkey_src =
+        "(function() {"
+        "  'use strict';"
+        "  function parseQ(qs) {"
+        "    const out = Object.create(null);"
+        "    let i = 0;"
+        "    while (i < qs.length) {"
+        "      let amp = qs.indexOf('&', i);"
+        "      if (amp === -1) amp = qs.length;"
+        "      const eq = qs.indexOf('=', i);"
+        "      if (eq !== -1 && eq < amp) {"
+        "        const k = qs.slice(i, eq);"
+        "        const v = qs.slice(eq + 1, amp);"
+        "        out[k] = v;"
+        "      }"
+        "      i = amp + 1;"
+        "    }"
+        "    return out;"
+        "  }"
+        "  const qs = 'region=eu-west&sort=desc&currency=EUR&limit=8';"
+        "  for (let i = 0; i < 64; i++) {"
+        "    const q = parseQ(qs);"
+        "    if (q.region !== 'eu-west' || q.sort !== 'desc' ||"
+        "        q.currency !== 'EUR' || q.limit !== '8') return -1;"
+        "    /* Dynamic overwrite & readback on newly added keys. */"
+        "    const k = 're' + 'gion';"
+        "    q[k] = 'us-east';"
+        "    if (q[k] !== 'us-east') return -2;"
+        "  }"
+        "  /* Non-extensible null-proto object MUST throw TypeError in strict mode. */"
+        "  const frozenNull = Object.preventExtensions(Object.create(null));"
+        "  let fThrew = false;"
+        "  try { frozenNull['re' + 'gion'] = 'x'; } catch (e) { fThrew = (e instanceof TypeError); }"
+        "  if (!fThrew || 'region' in frozenNull) return -3;"
+        "  /* 1-hop & 2-hop prototype setters MUST still intercept dynamic string-key add. */"
+        "  let p1Val = 0, p2Val = 0;"
+        "  const proto1 = { set dynA(v) { p1Val = v; } };"
+        "  const child1 = Object.create(proto1);"
+        "  child1['dyn' + 'A'] = 11;"
+        "  if (p1Val !== 11 || Object.prototype.hasOwnProperty.call(child1, 'dynA')) return -4;"
+        "  const proto2 = Object.create({ set dynB(v) { p2Val = v; } });"
+        "  const child2 = Object.create(proto2);"
+        "  child2['dyn' + 'B'] = 22;"
+        "  if (p2Val !== 22 || Object.prototype.hasOwnProperty.call(child2, 'dynB')) return -5;"
+        "  /* Dynamic '__proto__' key: invokes setter on {}, defines own data on null-proto. */"
+        "  const pp = { tag: 9 };"
+        "  const ordObj = {};"
+        "  ordObj['__pro' + 'to__'] = pp;"
+        "  if (Object.getPrototypeOf(ordObj) !== pp ||"
+        "      Object.prototype.hasOwnProperty.call(ordObj, '__proto__')) return -6;"
+        "  const nullObj = Object.create(null);"
+        "  nullObj['__pro' + 'to__'] = pp;"
+        "  if (Object.getPrototypeOf(nullObj) !== null || nullObj['__proto__'] !== pp) return -7;"
+        "  /* Numeric string keys & wide Unicode keys remain spec-exact. */"
+        "  const arr = [];"
+        "  arr['' + 2] = 99;"
+        "  if (arr.length !== 3 || arr[2] !== 99) return -8;"
+        "  const uObj = Object.create(null);"
+        "  const uk = '\\u03B1' + '\\u03B2';"
+        "  uObj[uk] = 7;"
+        "  if (uObj[uk] !== 7) return -9;"
+        "  return 1;"
+        "})()";
+    assert(eval_int32(ctx, f2_strkey_src, "f2_strkey.js") == 1);
+
+    /* OOM during dynamic string-key add inside js_try_set_property_string:
+     * hold a live atom anchor before setting the memory limit and pass a runtime non-interned
+     * string with identical content so js_find_existing_string_atom hits and add_property OOMs. */
+    JSValue fn_add_oom = eval_val(ctx, "(function(o, k, v) { o[k] = v; })", "f2_strkey_oom_fn.js");
+    JSValue fn_key_cnt =
+        eval_val(ctx, "(function(o) { return Object.keys(o).length; })", "f2_strkey_cnt_fn.js");
+    JSValue atom_anchor = eval_val(ctx, "({ oom_dyn_add_key: 1 })", "f2_atom_anchor.js");
+    JSValue oom_target = eval_val(ctx, "Object.create(null)", "f2_strkey_oom_obj.js");
+    JSValue oom_key =
+        eval_val(ctx, "((a, b) => a + b)('oom_dyn_', 'add_key')", "f2_strkey_oom_key.js");
+    JSValue oom_val = eval_val(ctx, "({ payload: 123 })", "f2_strkey_oom_val.js");
+    JSValue warm_target = eval_val(ctx, "Object.create(null)", "f2_strkey_warm_obj.js");
+    JSValue warm_key = eval_val(ctx, "((a, b) => a + b)('warm_', 'key')", "f2_strkey_warm_key.js");
+    assert(!JS_IsException(fn_add_oom) && !JS_IsException(fn_key_cnt) &&
+           !JS_IsException(atom_anchor) && !JS_IsException(oom_target) &&
+           !JS_IsException(oom_key) && !JS_IsException(oom_val) && !JS_IsException(warm_target) &&
+           !JS_IsException(warm_key));
+    /* Pre-warm fn_add_oom so no lazy IC/frame allocation fires before add_property. */
+    JSValue warm_args[3] = {warm_target, warm_key, oom_val};
+    JSValue warm_r = JS_Call(ctx, fn_add_oom, JS_UNDEFINED, 3, warm_args);
+    assert(!JS_IsException(warm_r));
+    JS_FreeValue(ctx, warm_r);
+    JS_FreeValue(ctx, warm_key);
+    JS_FreeValue(ctx, warm_target);
+    /* Keep empty null-proto shape refcount >= 2 so add_property must allocate a new shape. */
+    JSValue null_anchor = eval_val(ctx, "Object.create(null)", "f2_null_anchor.js");
+    assert(!JS_IsException(null_anchor));
+    JSMemoryUsage cur;
+    JS_ComputeMemoryUsage(rt, &cur);
+    JS_SetMemoryLimit(rt, (size_t)cur.malloc_size);
+    JSValue oom_args[3] = {oom_target, oom_key, oom_val};
+    JSValue oom_r = JS_Call(ctx, fn_add_oom, JS_UNDEFINED, 3, oom_args);
+    assert(JS_IsException(oom_r));
+    JS_SetMemoryLimit(rt, (size_t)-1);
+    JS_FreeValue(ctx, JS_GetException(ctx));
+    /* Target must remain unmodified with zero own keys after failed add_property. */
+    JSValue cnt_before = JS_Call(ctx, fn_key_cnt, JS_UNDEFINED, 1, &oom_target);
+    int32_t n_before = -1;
+    assert(!JS_IsException(cnt_before) && JS_ToInt32(ctx, &n_before, cnt_before) == 0 &&
+           n_before == 0);
+    JS_FreeValue(ctx, cnt_before);
+    /* After lifting the limit, retrying the exact same call must succeed. */
+    JSValue retry_r = JS_Call(ctx, fn_add_oom, JS_UNDEFINED, 3, oom_args);
+    assert(!JS_IsException(retry_r));
+    JS_FreeValue(ctx, retry_r);
+    JSValue cnt_after = JS_Call(ctx, fn_key_cnt, JS_UNDEFINED, 1, &oom_target);
+    int32_t n_after = -1;
+    assert(!JS_IsException(cnt_after) && JS_ToInt32(ctx, &n_after, cnt_after) == 0 && n_after == 1);
+    JS_FreeValue(ctx, cnt_after);
+    JSValue check_val = JS_GetPropertyStr(ctx, oom_target, "oom_dyn_add_key");
+    assert(!JS_IsException(check_val) && JS_IsStrictEqual(ctx, check_val, oom_val) == 1);
+    JS_FreeValue(ctx, check_val);
+    JS_FreeValue(ctx, null_anchor);
+    JS_FreeValue(ctx, oom_val);
+    JS_FreeValue(ctx, oom_key);
+    JS_FreeValue(ctx, oom_target);
+    JS_FreeValue(ctx, atom_anchor);
+    JS_FreeValue(ctx, fn_key_cnt);
+    JS_FreeValue(ctx, fn_add_oom);
+
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
+}
+
 int main(void)
 {
 #ifdef QJS_DEBUGGER
@@ -1299,6 +1606,7 @@ int main(void)
     test_array_buffer_memory_usage_and_oom();
     test_hybrid_gc_root_free_immediate_finalization();
     test_wave_f1_fastpaths();
+    test_wave_f2_literals_and_string_keys();
     puts("TURBO_API_PASS");
     return 0;
 }

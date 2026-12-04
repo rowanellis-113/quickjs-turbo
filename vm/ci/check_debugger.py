@@ -21,7 +21,7 @@ CASES = {
 # multi-platform interpreter opts, MinGW arena tuning, shared-source compiler
 # memory, and ArrayBuffer view/transfer safety overlays), excluding its absolute
 # #line path.
-OFF_CORE_SHA256 = "0ebd9d04bc3a72af80825026d47c8f808156924e61d26d443572d4fb3ff65c0f"
+OFF_CORE_SHA256 = "88d37e63d1516a63dbb55beaacc334d1f0187c68261c02e5f5aa061f198bec26"
 FORBIDDEN_OFF_TOKENS = (
     b"qjs_debug_",
     b"QJS_DEBUG_",

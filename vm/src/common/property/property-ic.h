@@ -166,6 +166,8 @@ JSValue js_property_ic_get(JSContext *, JSFunctionBytecode *, const uint8_t *, J
                            JSAtom);
 int js_property_ic_put(JSContext *, JSFunctionBytecode *, const uint8_t *, JSValueConst, JSAtom,
                        JSValue);
+int js_property_ic_define(JSContext *, JSFunctionBytecode *, const uint8_t *, JSValueConst, JSAtom,
+                          JSValue);
 void js_property_ic_free(JSRuntime *, JSFunctionBytecode *);
 void js_property_ic_shape_released(JSRuntime *, JSShape *);
 void js_property_ic_release_shape_ref(JSRuntime *, JSShape *);
