@@ -501,3 +501,561 @@ static bool qjs_proxy_invariant_fast_ok(JSValueConst target, JSAtom atom)
     }
     return false;
 }
+
+/* F4.1: Batch 8-bit JSON string quoting and zero-overhead JSON.stringify fast path
+ * for plain objects, dense fast arrays, and primitives when replacer and space are omitted. */
+static int qjs_json_emit_quoted_str8(StringBuffer *b, const uint8_t *s, uint32_t len)
+{
+    static const uint8_t hex[17] = "0123456789abcdef";
+    uint32_t i = 0, run = 0;
+    if (unlikely(string_buffer_putc8(b, '"')))
+        return -1;
+    while (i < len) {
+        uint8_t c = s[i];
+        if (likely(c >= 0x20 && c != '"' && c != '\\')) {
+            i++;
+            continue;
+        }
+        if (i > run && unlikely(string_buffer_write8(b, s + run, (int)(i - run))))
+            return -1;
+        uint8_t esc[6];
+        int elen = 2;
+        esc[0] = '\\';
+        switch (c) {
+        case '\t':
+            esc[1] = 't';
+            break;
+        case '\r':
+            esc[1] = 'r';
+            break;
+        case '\n':
+            esc[1] = 'n';
+            break;
+        case '\b':
+            esc[1] = 'b';
+            break;
+        case '\f':
+            esc[1] = 'f';
+            break;
+        case '"':
+        case '\\':
+            esc[1] = c;
+            break;
+        default:
+            esc[1] = 'u';
+            esc[2] = '0';
+            esc[3] = '0';
+            esc[4] = hex[c >> 4];
+            esc[5] = hex[c & 0xf];
+            elen = 6;
+            break;
+        }
+        if (unlikely(string_buffer_write8(b, esc, elen)))
+            return -1;
+        run = ++i;
+    }
+    if (len > run && unlikely(string_buffer_write8(b, s + run, (int)(len - run))))
+        return -1;
+    return string_buffer_putc8(b, '"');
+}
+
+static JSValue qjs_to_quoted_string8_fast(JSContext *ctx, JSString *p)
+{
+    StringBuffer b_s;
+    if (unlikely(string_buffer_init(ctx, &b_s, p->len + 2)))
+        return JS_EXCEPTION;
+    if (unlikely(qjs_json_emit_quoted_str8(&b_s, str8(p), p->len))) {
+        string_buffer_free(&b_s);
+        return JS_EXCEPTION;
+    }
+    return string_buffer_end(&b_s);
+}
+
+static inline bool qjs_json_proto_clean(JSObject *proto)
+{
+    unsigned depth = 0;
+    while (proto) {
+        if (unlikely((proto->is_exotic && proto->class_id != JS_CLASS_ARRAY) || ++depth > 4))
+            return false;
+        JSProperty *pr;
+        if (unlikely(find_own_property(&pr, proto, JS_ATOM_toJSON) != NULL))
+            return false;
+        proto = proto->shape->proto;
+    }
+    return true;
+}
+
+static inline bool qjs_json_is_dense_fast_array(const JSObject *p)
+{
+    return p->class_id == JS_CLASS_ARRAY && p->fast_array && p->shape->prop_count == 1 &&
+           get_shape_prop(p->shape)[0].atom == JS_ATOM_length &&
+           JS_VALUE_GET_TAG(p->prop[0].u.value) == JS_TAG_INT &&
+           JS_VALUE_GET_INT(p->prop[0].u.value) >= 0 &&
+           (uint32_t)JS_VALUE_GET_INT(p->prop[0].u.value) == p->u.array.count;
+}
+
+static inline bool qjs_json_func_has_no_tojson(JSObject *fp)
+{
+    if (unlikely(fp->is_exotic))
+        return false;
+    JSProperty *pr;
+    if (unlikely(find_own_property(&pr, fp, JS_ATOM_toJSON) != NULL))
+        return false;
+    return qjs_json_proto_clean(fp->shape->proto);
+}
+
+/* Returns: 1 = emitted, 0 = decline (0 JS side effects), -1 = OOM/error. */
+static int qjs_json_emit_val(JSContext *ctx, StringBuffer *b, JSValueConst val,
+                             const JSObject **seen, int depth)
+{
+    JSRuntime *rt = ctx->rt;
+    if (unlikely(depth >= 64 || js_check_stack_overflow(rt, 0)))
+        return 0;
+    switch (JS_VALUE_GET_NORM_TAG(val)) {
+    case JS_TAG_INT: {
+        char nbuf[16];
+        size_t n = i32toa(nbuf, JS_VALUE_GET_INT(val));
+        return string_buffer_write8(b, (const uint8_t *)nbuf, (int)n) ? -1 : 1;
+    }
+    case JS_TAG_BOOL:
+        if (JS_VALUE_GET_BOOL(val))
+            return string_buffer_write8(b, (const uint8_t *)"true", 4) ? -1 : 1;
+        return string_buffer_write8(b, (const uint8_t *)"false", 5) ? -1 : 1;
+    case JS_TAG_NULL:
+        return string_buffer_write8(b, (const uint8_t *)"null", 4) ? -1 : 1;
+    case JS_TAG_FLOAT64: {
+        double d = JS_VALUE_GET_FLOAT64(val);
+        if (!isfinite(d))
+            return string_buffer_write8(b, (const uint8_t *)"null", 4) ? -1 : 1;
+        char dbuf[64];
+        JSDTOATempMem dtoa_mem;
+        int dn = js_dtoa(dbuf, d, 10, 0, JS_DTOA_FORMAT_FREE, &dtoa_mem);
+        return string_buffer_write8(b, (const uint8_t *)dbuf, dn) ? -1 : 1;
+    }
+    case JS_TAG_STRING: {
+        JSString *sp = JS_VALUE_GET_STRING(val);
+        if (likely(!sp->is_wide_char))
+            return qjs_json_emit_quoted_str8(b, str8(sp), sp->len) ? -1 : 1;
+        JSValue q = JS_ToQuotedString(ctx, val);
+        if (unlikely(JS_IsException(q)))
+            return -1;
+        return string_buffer_concat_value_free(b, q) ? -1 : 1;
+    }
+    case JS_TAG_STRING_ROPE: {
+        JSValue q = JS_ToQuotedString(ctx, val);
+        if (unlikely(JS_IsException(q)))
+            return -1;
+        return string_buffer_concat_value_free(b, q) ? -1 : 1;
+    }
+    case JS_TAG_OBJECT: {
+        JSObject *p = JS_VALUE_GET_OBJ(val);
+        for (int k = 0; k < depth; k++) {
+            if (unlikely(seen[k] == p))
+                return 0;
+        }
+        if (qjs_json_is_dense_fast_array(p)) {
+            if (unlikely(!qjs_json_proto_clean(p->shape->proto)))
+                return 0;
+            seen[depth] = p;
+            if (unlikely(string_buffer_putc8(b, '[')))
+                return -1;
+            uint32_t count = p->u.array.count;
+            for (uint32_t i = 0; i < count; i++) {
+                if (i > 0 && unlikely(string_buffer_putc8(b, ',')))
+                    return -1;
+                JSValue elem = p->u.array.u.values[i];
+                uint32_t etag = JS_VALUE_GET_NORM_TAG(elem);
+                if (etag == JS_TAG_UNDEFINED || etag == JS_TAG_SYMBOL) {
+                    if (unlikely(string_buffer_write8(b, (const uint8_t *)"null", 4)))
+                        return -1;
+                } else if (etag == JS_TAG_OBJECT && JS_IsFunction(ctx, elem)) {
+                    if (!qjs_json_func_has_no_tojson(JS_VALUE_GET_OBJ(elem)))
+                        return 0;
+                    if (unlikely(string_buffer_write8(b, (const uint8_t *)"null", 4)))
+                        return -1;
+                } else {
+                    int r = qjs_json_emit_val(ctx, b, elem, seen, depth + 1);
+                    if (r <= 0)
+                        return r;
+                }
+            }
+            return string_buffer_putc8(b, ']') ? -1 : 1;
+        }
+        if (p->class_id == JS_CLASS_OBJECT && !p->is_exotic && (p->shape->is_hashed & 1)) {
+            if (unlikely(!qjs_json_proto_clean(p->shape->proto)))
+                return 0;
+            JSShape *sh = p->shape;
+            JSShapeProperty *prs = get_shape_prop(sh);
+            uint32_t pc = (uint32_t)sh->prop_count;
+            for (uint32_t i = 0; i < pc; i++) {
+                JSAtom atom = prs[i].atom;
+                if (unlikely(atom == JS_ATOM_toJSON))
+                    return 0;
+                if (atom == JS_ATOM_NULL || !(prs[i].flags & JS_PROP_ENUMERABLE))
+                    continue;
+                if (!qjs_atom_is_string_key(rt, atom))
+                    continue;
+                if (unlikely((prs[i].flags & JS_PROP_TMASK) != 0 ||
+                             qjs_atom_may_be_array_index(rt, atom)))
+                    return 0;
+            }
+            seen[depth] = p;
+            if (unlikely(string_buffer_putc8(b, '{')))
+                return -1;
+            bool has = false;
+            for (uint32_t i = 0; i < pc; i++) {
+                JSAtom atom = prs[i].atom;
+                if (atom == JS_ATOM_NULL || !(prs[i].flags & JS_PROP_ENUMERABLE))
+                    continue;
+                if (!qjs_atom_is_string_key(rt, atom))
+                    continue;
+                JSValue v = p->prop[i].u.value;
+                uint32_t vtag = JS_VALUE_GET_NORM_TAG(v);
+                if (vtag == JS_TAG_UNDEFINED || vtag == JS_TAG_SYMBOL)
+                    continue;
+                if (vtag == JS_TAG_OBJECT && JS_IsFunction(ctx, v)) {
+                    if (!qjs_json_func_has_no_tojson(JS_VALUE_GET_OBJ(v)))
+                        return 0;
+                    continue;
+                }
+                if (has && unlikely(string_buffer_putc8(b, ',')))
+                    return -1;
+                JSAtomStruct *ap = rt->atom_array[atom];
+                if (likely(!ap->is_wide_char)) {
+                    if (unlikely(qjs_json_emit_quoted_str8(b, str8(ap), ap->len)))
+                        return -1;
+                } else {
+                    JSValue qk = JS_ToQuotedString(ctx, JS_MKPTR(JS_TAG_STRING, ap));
+                    if (unlikely(JS_IsException(qk)))
+                        return -1;
+                    if (unlikely(string_buffer_concat_value_free(b, qk)))
+                        return -1;
+                }
+                if (unlikely(string_buffer_putc8(b, ':')))
+                    return -1;
+                int r = qjs_json_emit_val(ctx, b, v, seen, depth + 1);
+                if (r <= 0)
+                    return r;
+                has = true;
+            }
+            return string_buffer_putc8(b, '}') ? -1 : 1;
+        }
+        return 0;
+    }
+    default:
+        return 0;
+    }
+}
+
+/* Returns: 1 = handled (*out set), 0 = fallback to generic JS_JSONStringify, -1 = exception. */
+static int qjs_json_stringify_fast(JSContext *ctx, JSValueConst obj, JSValue *out)
+{
+    uint32_t tag = JS_VALUE_GET_NORM_TAG(obj);
+    if (tag == JS_TAG_UNDEFINED || tag == JS_TAG_SYMBOL) {
+        *out = JS_UNDEFINED;
+        return 1;
+    }
+    if (tag == JS_TAG_OBJECT) {
+        JSObject *p = JS_VALUE_GET_OBJ(obj);
+        if (!((p->class_id == JS_CLASS_OBJECT && !p->is_exotic && (p->shape->is_hashed & 1)) ||
+              qjs_json_is_dense_fast_array(p)))
+            return 0;
+    } else if (tag != JS_TAG_INT && tag != JS_TAG_FLOAT64 && tag != JS_TAG_BOOL &&
+               tag != JS_TAG_NULL && tag != JS_TAG_STRING && tag != JS_TAG_STRING_ROPE) {
+        return 0;
+    }
+    StringBuffer b_s;
+    const JSObject *seen[64];
+    if (unlikely(string_buffer_init(ctx, &b_s, 256)))
+        return -1;
+    int r = qjs_json_emit_val(ctx, &b_s, obj, seen, 0);
+    if (r <= 0) {
+        string_buffer_free(&b_s);
+        return r;
+    }
+    JSValue res = string_buffer_end(&b_s);
+    if (unlikely(JS_IsException(res)))
+        return -1;
+    *out = res;
+    return 1;
+}
+
+/* F4.2: Zero-intermediate-string stack-buffer concat for 8-bit string + int32 / int32 + string
+ * (plus in-place slack append when LHS has refcount == 1). Consumes operands on hit/OOM;
+ * returns JS_UNDEFINED without consuming operands to fall back to generic JS_ConcatString. */
+static JSValue qjs_concat_string_int_fast(JSContext *ctx, JSValue op1, JSValue op2)
+{
+    uint32_t t1 = JS_VALUE_GET_TAG(op1);
+    uint32_t t2 = JS_VALUE_GET_TAG(op2);
+    if (t1 == JS_TAG_STRING && t2 == JS_TAG_INT) {
+        JSString *p1 = JS_VALUE_GET_STRING(op1);
+        if (likely(!p1->is_wide_char && p1->len <= JS_STRING_ROPE_SHORT2_LEN)) {
+            int32_t v = JS_VALUE_GET_INT(op2);
+            if (p1->len == 0 && (uint32_t)v < 10u) {
+                JS_FreeValue(ctx, op1);
+                return js_new_string_char(ctx, '0' + v);
+            }
+            char buf[16];
+            size_t ilen = i32toa(buf, v);
+            size_t nlen = (size_t)p1->len + ilen;
+            if (unlikely(nlen > JS_STRING_LEN_MAX))
+                return JS_UNDEFINED;
+            if (JS_REF_COUNT(p1) == 1 && !p1->atom_type && p1->kind == JS_STRING_KIND_NORMAL &&
+                js_malloc_usable_size(ctx, p1) >= sizeof(JSString) + nlen + 1) {
+                if (unlikely(p1->hash))
+                    p1->hash = 0;
+                memcpy(str8(p1) + p1->len, buf, ilen);
+                p1->len = (uint32_t)nlen;
+                str8(p1)[nlen] = '\0';
+                return op1;
+            }
+            JSString *res = js_alloc_string(ctx, (int)nlen, 0);
+            if (unlikely(!res)) {
+                JS_FreeValue(ctx, op1);
+                return JS_EXCEPTION;
+            }
+            uint8_t *dst = str8(res);
+            if (p1->len > 0)
+                memcpy(dst, str8(p1), p1->len);
+            memcpy(dst + p1->len, buf, ilen);
+            dst[nlen] = '\0';
+            JS_FreeValue(ctx, op1);
+            return JS_MKPTR(JS_TAG_STRING, res);
+        }
+    } else if (t1 == JS_TAG_INT && t2 == JS_TAG_STRING) {
+        JSString *p2 = JS_VALUE_GET_STRING(op2);
+        if (likely(!p2->is_wide_char && p2->len <= JS_STRING_ROPE_SHORT2_LEN)) {
+            int32_t v = JS_VALUE_GET_INT(op1);
+            if (p2->len == 0 && (uint32_t)v < 10u) {
+                JS_FreeValue(ctx, op2);
+                return js_new_string_char(ctx, '0' + v);
+            }
+            char buf[16];
+            size_t ilen = i32toa(buf, v);
+            size_t nlen = ilen + (size_t)p2->len;
+            if (unlikely(nlen > JS_STRING_LEN_MAX))
+                return JS_UNDEFINED;
+            JSString *res = js_alloc_string(ctx, (int)nlen, 0);
+            if (unlikely(!res)) {
+                JS_FreeValue(ctx, op2);
+                return JS_EXCEPTION;
+            }
+            uint8_t *dst = str8(res);
+            memcpy(dst, buf, ilen);
+            if (p2->len > 0)
+                memcpy(dst + ilen, str8(p2), p2->len);
+            dst[nlen] = '\0';
+            JS_FreeValue(ctx, op2);
+            return JS_MKPTR(JS_TAG_STRING, res);
+        }
+    }
+    return JS_UNDEFINED;
+}
+
+/* F4.3: Direct JS_TAG_STRING + JS_TAG_INT fast paths for String.prototype.slice & substring. */
+static JSValue qjs_string_slice_fast(JSContext *ctx, JSValueConst this_val, int argc,
+                                     JSValueConst *argv)
+{
+    if (likely(JS_VALUE_GET_TAG(this_val) == JS_TAG_STRING)) {
+        JSValueConst a0 = argc > 0 ? argv[0] : JS_UNDEFINED;
+        JSValueConst a1 = argc > 1 ? argv[1] : JS_UNDEFINED;
+        uint32_t t0 = JS_VALUE_GET_TAG(a0);
+        uint32_t t1 = JS_VALUE_GET_TAG(a1);
+        if (likely((t0 == JS_TAG_INT || t0 == JS_TAG_UNDEFINED) &&
+                   (t1 == JS_TAG_INT || t1 == JS_TAG_UNDEFINED))) {
+            JSString *p = JS_VALUE_GET_STRING(this_val);
+            int len = p->len;
+            int start = 0;
+            if (t0 == JS_TAG_INT) {
+                int64_t s64 = JS_VALUE_GET_INT(a0);
+                start =
+                    s64 < 0 ? (s64 + len > 0 ? (int)(s64 + len) : 0) : (s64 < len ? (int)s64 : len);
+            }
+            int end = len;
+            if (t1 == JS_TAG_INT) {
+                int64_t e64 = JS_VALUE_GET_INT(a1);
+                end =
+                    e64 < 0 ? (e64 + len > 0 ? (int)(e64 + len) : 0) : (e64 < len ? (int)e64 : len);
+            }
+            if (end <= start)
+                return js_empty_string(ctx->rt);
+            if (start == 0 && end == len)
+                return js_dup(this_val);
+            if (likely(!p->is_wide_char)) {
+                int n = end - start;
+                if (n == 1)
+                    return js_new_string_char(ctx, str8(p)[start]);
+                if (likely(n <= JS_STRING_SLICE_LEN_MAX))
+                    return js_new_string8_len(ctx, (const char *)(str8(p) + start), n);
+            }
+            return js_sub_string(ctx, p, start, end);
+        }
+    }
+    return JS_UNDEFINED;
+}
+
+static JSValue qjs_string_substring_fast(JSContext *ctx, JSValueConst this_val, int argc,
+                                         JSValueConst *argv)
+{
+    if (likely(JS_VALUE_GET_TAG(this_val) == JS_TAG_STRING)) {
+        JSValueConst a0 = argc > 0 ? argv[0] : JS_UNDEFINED;
+        JSValueConst a1 = argc > 1 ? argv[1] : JS_UNDEFINED;
+        uint32_t t0 = JS_VALUE_GET_TAG(a0);
+        uint32_t t1 = JS_VALUE_GET_TAG(a1);
+        if (likely((t0 == JS_TAG_INT || t0 == JS_TAG_UNDEFINED) &&
+                   (t1 == JS_TAG_INT || t1 == JS_TAG_UNDEFINED))) {
+            JSString *p = JS_VALUE_GET_STRING(this_val);
+            int len = p->len;
+            int a = 0;
+            if (t0 == JS_TAG_INT) {
+                int v = JS_VALUE_GET_INT(a0);
+                a = v < 0 ? 0 : (v > len ? len : v);
+            }
+            int b = len;
+            if (t1 == JS_TAG_INT) {
+                int v = JS_VALUE_GET_INT(a1);
+                b = v < 0 ? 0 : (v > len ? len : v);
+            }
+            int start = a < b ? a : b;
+            int end = a < b ? b : a;
+            if (end <= start)
+                return js_empty_string(ctx->rt);
+            if (start == 0 && end == len)
+                return js_dup(this_val);
+            if (likely(!p->is_wide_char)) {
+                int n = end - start;
+                if (n == 1)
+                    return js_new_string_char(ctx, str8(p)[start]);
+                if (likely(n <= JS_STRING_SLICE_LEN_MAX))
+                    return js_new_string8_len(ctx, (const char *)(str8(p) + start), n);
+            }
+            return js_sub_string(ctx, p, start, end);
+        }
+    }
+    return JS_UNDEFINED;
+}
+
+/* F4.4: Direct pending-Promise reaction for async/await (zero JS_CLASS_ASYNC_FUNCTION_RESOLVE/REJECT
+ * allocations, pooled JSPromiseReactionData, and direct 2-arg job2_pool resume for both fulfill &
+ * reject). Encoded in JSPromiseReactionData via rd->handler = JS_MKPTR(JS_TAG_UNINITIALIZED, s)
+ * and rd->resolving_funcs[0] = JS_MKPTR(JS_TAG_INT, await_ctx) (owning JS_DupContext ref). */
+static inline JSPromiseReactionData *qjs_reaction_alloc_fast(JSContext *ctx)
+{
+#ifndef FORCE_GC_AT_MALLOC
+    QJSFastValuePools *fp = ctx->rt->fast_pools;
+    if (likely(fp && fp->reaction_count && !ctx->rt->malloc_state.malloc_limit))
+        return (JSPromiseReactionData *)fp->reaction_pool[--fp->reaction_count];
+#endif
+    return (JSPromiseReactionData *)js_malloc(ctx, sizeof(JSPromiseReactionData));
+}
+
+static inline void qjs_reaction_free_slot(JSRuntime *rt, JSPromiseReactionData *rd)
+{
+#ifndef FORCE_GC_AT_MALLOC
+    if (likely(rt->fast_pool_ok && !rt->in_free && !rt->malloc_state.malloc_limit &&
+               (rt->fast_pools ||
+                (rt->fast_pool_ok >= 8
+                     ? (rt->fast_pools = js_mallocz_rt(rt, sizeof(QJSFastValuePools))) != NULL
+                     : (++rt->fast_pool_ok, false))) &&
+               rt->fast_pools->reaction_count < 16u)) {
+        rt->fast_pools->reaction_pool[rt->fast_pools->reaction_count++] = rd;
+        return;
+    }
+#endif
+    js_free_rt(rt, rd);
+}
+
+static void qjs_async_direct_reaction_free(JSRuntime *rt, JSPromiseReactionData *rd)
+{
+    JSAsyncFunctionData *as = (JSAsyncFunctionData *)JS_VALUE_GET_PTR(rd->handler);
+    JSContext *ac = (JSContext *)JS_VALUE_GET_PTR(rd->resolving_funcs[0]);
+    if (as)
+        js_async_function_free(rt, as);
+    if (ac)
+        JS_FreeContext(ac);
+    qjs_reaction_free_slot(rt, rd);
+}
+
+static void qjs_async_direct_reaction_fire(JSContext *ctx, JSPromiseReactionData *rd,
+                                           JSValueConst value, bool is_reject)
+{
+    JSRuntime *rt = ctx->rt;
+    JSAsyncFunctionData *as = (JSAsyncFunctionData *)JS_VALUE_GET_PTR(rd->handler);
+    JSContext *ac = (JSContext *)JS_VALUE_GET_PTR(rd->resolving_funcs[0]);
+    JSJobEntry *job;
+    if (likely(ac == ctx)) {
+        job = (!rt->malloc_state.malloc_limit)
+                  ? qjs_job2_alloc_fast(ctx)
+                  : (JSJobEntry *)js_malloc(ctx, sizeof(JSJobEntry) + 2 * sizeof(JSValue));
+        if (unlikely(!job)) {
+            qjs_async_direct_reaction_free(rt, rd);
+            return;
+        }
+        job->ctx = ctx;
+        job->job_func = js_async_func_fast_resume_job;
+        job->argc = 2;
+        job->argv[0] = JS_MKPTR(is_reject ? JS_TAG_BOOL : JS_TAG_INT, as);
+        job->argv[1] = js_dup(value);
+    } else {
+        job = (JSJobEntry *)js_malloc(ac, sizeof(JSJobEntry) + 3 * sizeof(JSValue));
+        if (unlikely(!job)) {
+            qjs_async_direct_reaction_free(rt, rd);
+            return;
+        }
+        job->ctx = ac;
+        job->job_func = js_async_func_fast_resume_job;
+        job->argc = 3;
+        job->argv[0] = JS_MKPTR(is_reject ? JS_TAG_BOOL : JS_TAG_INT, as);
+        job->argv[1] = js_dup(value);
+        job->argv[2] = js_dup(ac->function_proto);
+    }
+    list_add_tail(&job->link, &rt->job_list);
+    if (ac)
+        JS_FreeContext(ac);
+    qjs_reaction_free_slot(rt, rd);
+}
+
+/* 1 = attached direct reaction, 0 = decline (fallback to standard await), -1 = OOM. */
+static int js_async_promise_try_attach_pending(JSContext *ctx, JSAsyncFunctionData *s,
+                                               JSValueConst value)
+{
+    if (unlikely(ctx->link.next != ctx->link.prev || !js_async_promise_proto_ctor_std(ctx)))
+        return 0;
+    JSObject *po = JS_VALUE_GET_OBJ(value);
+    JSPromiseData *d = po->u.promise_data;
+    if (!d || d->promise_state != JS_PROMISE_PENDING || po->is_exotic ||
+        po->shape->prop_count != 0 ||
+        po->shape->proto != JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_PROMISE]))
+        return 0;
+    JSPromiseReactionData *rd0 = qjs_reaction_alloc_fast(ctx);
+    if (unlikely(!rd0))
+        return -1;
+    JSPromiseReactionData *rd1 = qjs_reaction_alloc_fast(ctx);
+    if (unlikely(!rd1)) {
+        qjs_reaction_free_slot(ctx->rt, rd0);
+        return -1;
+    }
+    d = po->u.promise_data;
+    if (unlikely(ctx->rt->promise_hook || ctx->link.next != ctx->link.prev ||
+                 !js_async_promise_proto_ctor_std(ctx) || !d ||
+                 d->promise_state != JS_PROMISE_PENDING || po->is_exotic ||
+                 po->shape->prop_count != 0 ||
+                 po->shape->proto != JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_PROMISE]))) {
+        qjs_reaction_free_slot(ctx->rt, rd0);
+        qjs_reaction_free_slot(ctx->rt, rd1);
+        return 0;
+    }
+    JS_REF_COUNT(s) += 2;
+    JS_DupContext(ctx);
+    JS_DupContext(ctx);
+    rd0->resolving_funcs[0] = JS_MKPTR(JS_TAG_INT, ctx);
+    rd0->resolving_funcs[1] = JS_UNDEFINED;
+    rd0->handler = JS_MKPTR(JS_TAG_UNINITIALIZED, s);
+    rd1->resolving_funcs[0] = JS_MKPTR(JS_TAG_INT, ctx);
+    rd1->resolving_funcs[1] = JS_UNDEFINED;
+    rd1->handler = JS_MKPTR(JS_TAG_UNINITIALIZED, s);
+    list_add_tail(&rd0->link, &d->promise_reactions[0]);
+    list_add_tail(&rd1->link, &d->promise_reactions[1]);
+    d->is_handled = true;
+    return 1;
+}

@@ -1935,6 +1935,770 @@ static void test_wave_f3_private_getters_proxy_bound(void)
     JS_FreeRuntime(rt);
 }
 
+static void test_wave_f4_json_concat_slice(void)
+{
+    JSRuntime *rt = JS_NewRuntime();
+    assert(rt != NULL);
+    JSContext *ctx = JS_NewContext(rt);
+    assert(ctx != NULL);
+
+    /* F4.1: JSON.stringify fast path + batch 8-bit quoting + full spec bailouts. */
+    const char *f4_json_src =
+        "(function() {"
+        "  'use strict';"
+        "  /* Complex nested DTO with null-proto, arrays, ints, floats, booleans, null, skips. */"
+        "  const np = Object.create(null); np.k = 'v'; np.u = undefined; np.fn = () => 1;"
+        "  const dto = {"
+        "    id: 'ord-42', n0: 0, nMin: -2147483648, nMax: 2147483647,"
+        "    fNeg0: -0, fNaN: NaN, fInf: Infinity, fNInf: -Infinity, fVal: 1.5,"
+        "    bT: true, bF: false, z: null, undef: undefined, sym: Symbol('s'), fn: () => 2,"
+        "    arr: [1, undefined, Symbol('a'), () => 3, 'ok', -0, NaN, true, false, null],"
+        "    np,"
+        "  };"
+        "  const expectDto = '{\"id\":\"ord-42\",\"n0\":0,\"nMin\":-2147483648,\"nMax\":2147483647,'"
+        "    + '\"fNeg0\":0,\"fNaN\":null,\"fInf\":null,\"fNInf\":null,\"fVal\":1.5,'"
+        "    + '\"bT\":true,\"bF\":false,\"z\":null,'"
+        "    + '\"arr\":[1,null,null,null,\"ok\",0,null,true,false,null],\"np\":{\"k\":\"v\"}}';"
+        "  for (let i = 0; i < 32; i++) {"
+        "    if (JSON.stringify(dto) !== expectDto) return -1;"
+        "  }"
+        "  /* String escapes: empty, quotes, backslashes, controls 0x00..0x1f, Latin-1, UTF-16, lone surrogates. */"
+        "  if (JSON.stringify('') !== '\"\"') return -2;"
+        "  if (JSON.stringify('a\"b\\\\c\\bd\\fe\\nf\\rg\\th') !== '\"a\\\\\"b\\\\\\\\c\\\\bd\\\\fe\\\\nf\\\\rg\\\\th\"') return -3;"
+        "  if (JSON.stringify('\\x00\\x07\\x0b\\x1f\\x7f\\u00e9\\u00ff') !== '\"\\\\u0000\\\\u0007\\\\u000b\\\\u001f\\x7f\\u00e9\\u00ff\"') return -4;"
+        "  if (JSON.stringify('\\u4e2d\\u6587\\u{1F680}') !== '\"\\u4e2d\\u6587\\u{1F680}\"') return -5;"
+        "  if (JSON.stringify('\\uD800a\\uDFFF') !== '\"\\\\ud800a\\\\udfff\"') return -6;"
+        "  /* Pretty-print (space != undefined) exercises JS_ToQuotedString 8-bit fast path. */"
+        "  if (JSON.stringify({ a: 'x\\n\"y' }, null, 2) !== '{\\n  \"a\": \"x\\\\n\\\\\"y\"\\n}') return -7;"
+        "  /* Top-level undefined/symbol/function -> undefined. */"
+        "  if (JSON.stringify(undefined) !== undefined || JSON.stringify(Symbol()) !== undefined ||"
+        "      JSON.stringify(() => 1) !== undefined) return -8;"
+        "  /* Own enumerable & non-enumerable toJSON MUST be called. */"
+        "  const nonEnumTJ = { a: 1 };"
+        "  Object.defineProperty(nonEnumTJ, 'toJSON', { value() { return 'custom'; }, enumerable: false });"
+        "  if (JSON.stringify({ x: nonEnumTJ }) !== '{\"x\":\"custom\"}') return -9;"
+        "  /* Prototype toJSON on Object.prototype, Array.prototype, Function.prototype MUST be called. */"
+        "  Object.prototype.toJSON = function() { return 99; };"
+        "  try { if (JSON.stringify({ a: 1 }) !== '99') return -10; } finally { delete Object.prototype.toJSON; }"
+        "  Array.prototype.toJSON = function() { return 'arr'; };"
+        "  try { if (JSON.stringify([1, 2]) !== '\"arr\"') return -11; } finally { delete Array.prototype.toJSON; }"
+        "  Function.prototype.toJSON = function() { return 'fn'; };"
+        "  try {"
+        "    if (JSON.stringify({ f: () => 1 }) !== '{\"f\":\"fn\"}') return -12;"
+        "    if (JSON.stringify([() => 1]) !== '[\"fn\"]') return -13;"
+        "  } finally { delete Function.prototype.toJSON; }"
+        "  /* Date, boxed primitives, BigInt error, circular ref error, numeric key order, getter, sparse, Proxy. */"
+        "  if (JSON.stringify({ d: new Date(0), n: new Number(7), s: new String('hi'), b: new Boolean(false) }) !=="
+        "      '{\"d\":\"1970-01-01T00:00:00.000Z\",\"n\":7,\"s\":\"hi\",\"b\":false}') return -14;"
+        "  let biThrew = false; try { JSON.stringify({ x: 1n }); } catch (e) { biThrew = (e instanceof TypeError); }"
+        "  if (!biThrew) return -15;"
+        "  const cyc = {}; cyc.self = cyc;"
+        "  let cycThrew = false; try { JSON.stringify(cyc); } catch (e) { cycThrew = (e instanceof TypeError); }"
+        "  if (!cycThrew) return -16;"
+        "  const cycA = []; cycA.push(cycA);"
+        "  let cycAThrew = false; try { JSON.stringify(cycA); } catch (e) { cycAThrew = (e instanceof TypeError); }"
+        "  if (!cycAThrew) return -17;"
+        "  if (JSON.stringify({ b: 1, '2': 2, '0': 0, a: 3 }) !== '{\"0\":0,\"2\":2,\"b\":1,\"a\":3}') return -18;"
+        "  let gCalls = 0;"
+        "  if (JSON.stringify({ get g() { gCalls++; return 8; } }) !== '{\"g\":8}' || gCalls !== 1) return -19;"
+        "  const sparse = [1, , 3];"
+        "  if (JSON.stringify(sparse) !== '[1,null,3]') return -20;"
+        "  let pTraps = 0;"
+        "  const px = new Proxy({ k: 5 }, { get(t, k) { pTraps++; return t[k]; } });"
+        "  if (JSON.stringify(px) !== '{\"k\":5}' || pTraps === 0) return -21;"
+        "  /* String rope inside JSON. */"
+        "  const rope = 'a'.repeat(128) + 'b'.repeat(128);"
+        "  if (JSON.stringify({ r: rope }).length !== 256 + 8) return -22;"
+        "  return 1;"
+        "})()";
+    assert(eval_int32(ctx, f4_json_src, "f4_json.js") == 1);
+
+    /* IsHTMLDDA inside JSON.stringify (matches QuickJS-NG {}). */
+    JSValue dda = JS_NewObject(ctx);
+    JS_SetIsHTMLDDA(ctx, dda);
+    JSValue fn_json_dda =
+        eval_val(ctx, "(function(d) { return JSON.stringify({ x: d }); })", "f4_json_dda.js");
+    JSValue jd_res = JS_Call(ctx, fn_json_dda, JS_UNDEFINED, 1, &dda);
+    const char *jd_str = JS_ToCString(ctx, jd_res);
+    assert(jd_str && strcmp(jd_str, "{\"x\":{}}") == 0);
+    JS_FreeCString(ctx, jd_str);
+    JS_FreeValue(ctx, jd_res);
+    JS_FreeValue(ctx, fn_json_dda);
+    JS_FreeValue(ctx, dda);
+
+    /* F4.2 + F4.3: string+int32 / int32+string concat and String.slice / substring fast paths. */
+    const char *f4_str_src =
+        "(function() {"
+        "  'use strict';"
+        "  /* Template literals and string+int32 / int32+string edge values. */"
+        "  for (let i = 0; i < 64; i++) {"
+        "    const s1 = `acme-${i}`;"
+        "    const s2 = `SKU-${1000 + i}`;"
+        "    if (s1 !== 'acme-' + String(i) || s2 !== 'SKU-' + String(1000 + i)) return -1;"
+        "    if (i + '-tail' !== String(i) + '-tail') return -2;"
+        "  }"
+        "  if ('' + 0 !== '0' || '' + 9 !== '9' || 0 + '' !== '0' || 9 + '' !== '9') return -3;"
+        "  if ('min=' + -2147483648 !== 'min=-2147483648') return -4;"
+        "  if (2147483647 + '=max' !== '2147483647=max') return -5;"
+        "  if ('\\u03b1\\u03b2' + 42 !== '\\u03b1\\u03b242' || 42 + '\\u03b1\\u03b2' !== '42\\u03b1\\u03b2') return -6;"
+        "  const longLhs = 'z'.repeat(200);"
+        "  if ((longLhs + 99).length !== 202 || !(longLhs + 99).endsWith('99')) return -7;"
+        "  /* String.prototype.slice & substring fast paths + INT32_MIN / wide / coercion edges. */"
+        "  const qs = 'region=eu-west&sort=desc&currency=EUR&limit=8';"
+        "  for (let i = 0; i < 64; i++) {"
+        "    if (qs.slice(0, 6) !== 'region' || qs.slice(7, 14) !== 'eu-west') return -8;"
+        "    if (qs.slice(0) !== qs || qs.slice(0, qs.length) !== qs) return -9;"
+        "    if (qs.slice(10, 5) !== '' || qs.slice(-1) !== '8' || qs.slice(-7, -2) !== 'limit') return -10;"
+        "    if (qs.slice(-2147483648, 6) !== 'region' || qs.slice(0, 2147483647) !== qs) return -11;"
+        "    if (qs.substring(0, 6) !== 'region' || qs.substring(6, 0) !== 'region') return -12;"
+        "    if (qs.substring(-100, 6) !== 'region' || qs.substring(0) !== qs) return -13;"
+        "    if (qs.substring(5, 5) !== '' || qs.substring(qs.length - 1) !== '8') return -14;"
+        "  }"
+        "  const ws = '\\u03b1\\u03b2\\u03b3\\u03b4';"
+        "  if (ws.slice(1, 3) !== '\\u03b2\\u03b3' || ws.substring(3, 1) !== '\\u03b2\\u03b3') return -15;"
+        "  if (qs.slice(1.9, NaN) !== '' || qs.slice({ valueOf() { return 0; } }, 6) !== 'region') return -16;"
+        "  if (String.prototype.slice.call(12345, 1, 4) !== '234') return -17;"
+        "  if (String.prototype.substring.call(12345, 4, 1) !== '234') return -18;"
+        "  /* P1-01: JSON arrays with trailing holes / inherited getters MUST fall back cleanly. */"
+        "  const emptyNullArr = Object.setPrototypeOf(new Array(3), null);"
+        "  if (JSON.stringify(emptyNullArr) !== '[null,null,null]') return -19;"
+        "  const holeProto = {};"
+        "  let holeGets = 0;"
+        "  Object.defineProperty(holeProto, 2, { get() { holeGets++; return 'inherited'; } });"
+        "  const tailHole = [1];"
+        "  tailHole.length = 3;"
+        "  Object.setPrototypeOf(tailHole, holeProto);"
+        "  if (JSON.stringify(tailHole) !== '[1,null,\"inherited\"]' || holeGets !== 1) return -20;"
+        "  if (JSON.stringify([tailHole]) !== '[[1,null,\"inherited\"]]' || holeGets !== 2) return -21;"
+        "  if (JSON.stringify([1, 2, 3]) !== '[1,2,3]') return -22;"
+        "  if (JSON.stringify({ id: 5, rows: [1, 2, 3] }) !== '{\"id\":5,\"rows\":[1,2,3]}') return -23;"
+        "  /* P1-02: Threshold-adjacent short (1024) and long (1025) 8-bit slice/substring parity. */"
+        "  const big8 = 'a'.repeat(4096);"
+        "  if (big8.slice(1, 1025).length !== 1024 || big8.slice(1, 1026).length !== 1025) return -24;"
+        "  if (big8.substring(1, 1025).length !== 1024 || big8.substring(1, 1026).length !== 1025) return -25;"
+        "  return 1;"
+        "})()";
+    assert(eval_int32(ctx, f4_str_src, "f4_str_slice.js") == 1);
+
+    /* P1-02: Long 8-bit slice() & substring() MUST share parent via JS_STRING_KIND_SLICE
+     * (low retained memory across 32x64 KiB slices AND succeeding under an 8,192 B budget). */
+    {
+        JSValue long_s = eval_val(ctx, "'x'.repeat(65536)", "f4_long_s.js");
+        JSValue fn_sl32 = eval_val(
+            ctx,
+            "(function(s, useSub) {"
+            "  const out = new Array(32);"
+            "  for (let i = 0; i < 32; i++)"
+            "    out[i] = useSub ? s.substring(i + 1, 65536 - i) : s.slice(i + 1, 65536 - i);"
+            "  return out;"
+            "})",
+            "f4_sl32.js");
+        JSValue fn_one_sl =
+            eval_val(ctx, "(function(s) { return s.slice(1, 65535); })", "f4_sl1.js");
+        JSValue fn_one_sub =
+            eval_val(ctx, "(function(s) { return s.substring(1, 65535); })", "f4_sub1.js");
+        assert(!JS_IsException(long_s) && !JS_IsException(fn_sl32) && !JS_IsException(fn_one_sl) &&
+               !JS_IsException(fn_one_sub));
+        for (int use_sub = 0; use_sub < 2; use_sub++) {
+            JSValue args[2] = {long_s, JS_NewBool(ctx, use_sub)};
+            JS_RunGC(rt);
+            JSMemoryUsage m0, m1;
+            JS_ComputeMemoryUsage(rt, &m0);
+            JSValue arr = JS_Call(ctx, fn_sl32, JS_UNDEFINED, 2, args);
+            assert(!JS_IsException(arr));
+            JS_ComputeMemoryUsage(rt, &m1);
+            /* 32 shared JS_STRING_KIND_SLICE descriptors cost ~1.5 KiB, NOT ~2 MiB! */
+            assert(m1.malloc_size - m0.malloc_size < 16384);
+            JS_FreeValue(ctx, arr);
+        }
+        /* Tight 8,192 B headroom: both slice() and substring() on a 64 KiB string MUST succeed. */
+        JSValue w_sl = JS_Call(ctx, fn_one_sl, JS_UNDEFINED, 1, &long_s);
+        JSValue w_sub = JS_Call(ctx, fn_one_sub, JS_UNDEFINED, 1, &long_s);
+        assert(!JS_IsException(w_sl) && !JS_IsException(w_sub));
+        JS_FreeValue(ctx, w_sl);
+        JS_FreeValue(ctx, w_sub);
+        JS_RunGC(rt);
+        JSMemoryUsage mb;
+        JS_ComputeMemoryUsage(rt, &mb);
+        JS_SetMemoryLimit(rt, (size_t)mb.malloc_size + 8192);
+        JSValue r_sl = JS_Call(ctx, fn_one_sl, JS_UNDEFINED, 1, &long_s);
+        JSValue r_sub = JS_Call(ctx, fn_one_sub, JS_UNDEFINED, 1, &long_s);
+        JS_SetMemoryLimit(rt, (size_t)-1);
+        assert(!JS_IsException(r_sl) && !JS_IsException(r_sub));
+        size_t sl_len = 0, sub_len = 0;
+        const char *sl_p = JS_ToCStringLen(ctx, &sl_len, r_sl);
+        const char *sub_p = JS_ToCStringLen(ctx, &sub_len, r_sub);
+        assert(sl_p && sub_p && sl_len == 65534 && sub_len == 65534);
+        JS_FreeCString(ctx, sl_p);
+        JS_FreeCString(ctx, sub_p);
+        JS_FreeValue(ctx, r_sl);
+        JS_FreeValue(ctx, r_sub);
+        JS_FreeValue(ctx, fn_one_sub);
+        JS_FreeValue(ctx, fn_one_sl);
+        JS_FreeValue(ctx, fn_sl32);
+        JS_FreeValue(ctx, long_s);
+    }
+
+    /* OOM during JSON.stringify fast path & string+int32 concat (clean throw, zero leak). */
+    JSValue fn_joom = eval_val(ctx, "(function(o) { return JSON.stringify(o); })", "f4_joom_fn.js");
+    JSValue big_dto =
+        eval_val(ctx, "({ a: 'x'.repeat(200), b: [1, 2, 3, 'y'.repeat(200)] })", "f4_joom_dto.js");
+    JSValue fn_coom = eval_val(ctx, "(function(s, n) { return s + n; })", "f4_coom_fn.js");
+    JSValue c_str = eval_val(ctx, "'prefix-'.repeat(4)", "f4_coom_str.js");
+    JSValue c_num = JS_NewInt32(ctx, 123456);
+    assert(!JS_IsException(fn_joom) && !JS_IsException(big_dto) && !JS_IsException(fn_coom) &&
+           !JS_IsException(c_str));
+    /* Pre-warm both functions. */
+    JSValue w1 = JS_Call(ctx, fn_joom, JS_UNDEFINED, 1, &big_dto);
+    JSValue cargs[2] = {c_str, c_num};
+    JSValue w2 = JS_Call(ctx, fn_coom, JS_UNDEFINED, 2, cargs);
+    assert(!JS_IsException(w1) && !JS_IsException(w2));
+    JS_FreeValue(ctx, w1);
+    JS_FreeValue(ctx, w2);
+    JSMemoryUsage cur;
+    JS_ComputeMemoryUsage(rt, &cur);
+    JS_SetMemoryLimit(rt, (size_t)cur.malloc_size);
+    JSValue r_joom = JS_Call(ctx, fn_joom, JS_UNDEFINED, 1, &big_dto);
+    assert(JS_IsException(r_joom));
+    JS_SetMemoryLimit(rt, (size_t)-1);
+    JS_FreeValue(ctx, JS_GetException(ctx));
+    JS_ComputeMemoryUsage(rt, &cur);
+    JS_SetMemoryLimit(rt, (size_t)cur.malloc_size);
+    JSValue r_coom = JS_Call(ctx, fn_coom, JS_UNDEFINED, 2, cargs);
+    assert(JS_IsException(r_coom));
+    JS_SetMemoryLimit(rt, (size_t)-1);
+    JS_FreeValue(ctx, JS_GetException(ctx));
+    /* Retry both after lifting limit must succeed. */
+    JSValue r_jok = JS_Call(ctx, fn_joom, JS_UNDEFINED, 1, &big_dto);
+    JSValue r_cok = JS_Call(ctx, fn_coom, JS_UNDEFINED, 2, cargs);
+    assert(!JS_IsException(r_jok) && !JS_IsException(r_cok));
+    JS_FreeValue(ctx, r_jok);
+    JS_FreeValue(ctx, r_cok);
+    JS_FreeValue(ctx, c_str);
+    JS_FreeValue(ctx, fn_coom);
+    JS_FreeValue(ctx, big_dto);
+    JS_FreeValue(ctx, fn_joom);
+
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
+}
+
+typedef struct F4TrackAlloc {
+    size_t live_allocs;
+    size_t live_bytes;
+    size_t total_allocs;
+    size_t fail_countdown;
+    size_t failed_allocs;
+} F4TrackAlloc;
+
+static size_t f4_track_hdr_size(const void *ptr)
+{
+    const size_t *hdr = (const size_t *)((const uint8_t *)ptr - 16);
+    return hdr[0];
+}
+
+static void *f4_track_malloc(void *opaque, size_t size)
+{
+    F4TrackAlloc *st = (F4TrackAlloc *)opaque;
+    if (st->fail_countdown > 0 && --st->fail_countdown == 0) {
+        st->failed_allocs++;
+        return NULL;
+    }
+    size_t alloc_sz = size ? size : 1;
+    uint8_t *raw = (uint8_t *)malloc(alloc_sz + 16);
+    if (!raw)
+        return NULL;
+    ((size_t *)raw)[0] = size;
+    st->live_allocs++;
+    st->live_bytes += size;
+    st->total_allocs++;
+    return raw + 16;
+}
+
+static void *f4_track_calloc(void *opaque, size_t count, size_t size)
+{
+    size_t total = count * size;
+    void *p = f4_track_malloc(opaque, total);
+    if (p && total)
+        memset(p, 0, total);
+    return p;
+}
+
+static void f4_track_free(void *opaque, void *ptr)
+{
+    F4TrackAlloc *st = (F4TrackAlloc *)opaque;
+    if (!ptr)
+        return;
+    size_t old_sz = f4_track_hdr_size(ptr);
+    assert(st->live_allocs > 0 && st->live_bytes >= old_sz);
+    st->live_allocs--;
+    st->live_bytes -= old_sz;
+    free((uint8_t *)ptr - 16);
+}
+
+static void *f4_track_realloc(void *opaque, void *ptr, size_t size)
+{
+    F4TrackAlloc *st = (F4TrackAlloc *)opaque;
+    if (!ptr)
+        return f4_track_malloc(opaque, size);
+    if (size == 0) {
+        f4_track_free(opaque, ptr);
+        return NULL;
+    }
+    if (st->fail_countdown > 0 && --st->fail_countdown == 0) {
+        st->failed_allocs++;
+        return NULL;
+    }
+    size_t old_sz = f4_track_hdr_size(ptr);
+    uint8_t *raw = (uint8_t *)realloc((uint8_t *)ptr - 16, size + 16);
+    if (!raw)
+        return NULL;
+    ((size_t *)raw)[0] = size;
+    st->live_bytes = st->live_bytes - old_sz + size;
+    st->total_allocs++;
+    return raw + 16;
+}
+
+static size_t f4_track_usable(const void *ptr)
+{
+    return ptr ? f4_track_hdr_size(ptr) : 0;
+}
+
+static const JSMallocFunctions f4_track_mf = {
+    f4_track_calloc, f4_track_malloc, f4_track_free, f4_track_realloc, f4_track_usable,
+};
+
+static void test_wave_f4_json_dense_array_hit(void)
+{
+    /* P2-01: Verify standard dense arrays and array-bearing DTOs actually hit the fast
+     * JSON.stringify path (both PORTABLE qjs_json_stringify_fast and native json.inc)
+     * by proving they succeed under a tight memory headroom where the generic replacer=null
+     * path (which allocates jsc->stack, JSPropertyEnum, JS_ToString, etc.) fails with OOM. */
+    F4TrackAlloc st;
+    memset(&st, 0, sizeof(st));
+    JSRuntime *rt = JS_NewRuntime2(&f4_track_mf, &st);
+    assert(rt != NULL);
+    JSContext *ctx = JS_NewContext(rt);
+    assert(ctx != NULL);
+
+    JSValue arr_v = eval_val(ctx, "[[[[[1000, 2000, 3000]]]]]", "f4_jd_arr.js");
+    JSValue dto_v = eval_val(
+        ctx, "({ a: 1000, b: 2000, c: 3000, d: 4000, e: 5000, f: 6000, rows: [1000, 2000, 3000] })",
+        "f4_jd_dto.js");
+    assert(!JS_IsException(arr_v) && !JS_IsException(dto_v));
+
+    JSValue inputs[2] = {arr_v, dto_v};
+    const char *expected[2] = {
+        "[[[[[1000,2000,3000]]]]]",
+        "{\"a\":1000,\"b\":2000,\"c\":3000,\"d\":4000,\"e\":5000,\"f\":6000,\"rows\":[1000,2000,3000]}",
+    };
+    for (int k = 0; k < 2; k++) {
+        /* Measure peak headroom: fast path needs only StringBuffer(256) (~300 B) with stack
+         * seen[64]; generic path allocates jsc->stack + js_object_keys + JS_ToString (> 500 B). */
+        JS_RunGC(rt);
+        JSMemoryUsage cur;
+        JS_ComputeMemoryUsage(rt, &cur);
+        size_t tight_limit = (size_t)cur.malloc_size + 448;
+
+        JS_SetMemoryLimit(rt, tight_limit);
+        JSValue rf = JS_JSONStringify(ctx, inputs[k], JS_UNDEFINED, JS_UNDEFINED);
+        JS_SetMemoryLimit(rt, (size_t)-1);
+        assert(!JS_IsException(rf));
+        const char *sf = JS_ToCString(ctx, rf);
+        assert(sf && strcmp(sf, expected[k]) == 0);
+        JS_FreeCString(ctx, sf);
+        JS_FreeValue(ctx, rf);
+
+        JS_RunGC(rt);
+        JS_ComputeMemoryUsage(rt, &cur);
+        JS_SetMemoryLimit(rt, (size_t)cur.malloc_size + 448);
+        JSValue rs = JS_JSONStringify(ctx, inputs[k], JS_NULL, JS_UNDEFINED);
+        JS_SetMemoryLimit(rt, (size_t)-1);
+        assert(JS_IsException(rs));
+        JS_FreeValue(ctx, JS_GetException(ctx));
+    }
+
+    JS_FreeValue(ctx, dto_v);
+    JS_FreeValue(ctx, arr_v);
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
+    assert(st.live_allocs == 0 && st.live_bytes == 0);
+}
+
+static void f4_rejection_tracker(JSContext *ctx, JSValueConst promise, JSValueConst reason,
+                                 bool is_handled, void *opaque)
+{
+    (void)ctx;
+    (void)promise;
+    (void)reason;
+    int *cnt = (int *)opaque;
+    if (!is_handled)
+        (*cnt)++;
+}
+
+static void f4_promise_hook(JSContext *ctx, JSPromiseHookType type, JSValueConst promise,
+                            JSValueConst parent_promise, void *opaque)
+{
+    (void)ctx;
+    (void)promise;
+    (void)parent_promise;
+    int *cnt = (int *)opaque;
+    if (type == JS_PROMISE_HOOK_INIT || type == JS_PROMISE_HOOK_RESOLVE)
+        (*cnt)++;
+}
+
+static void drain_jobs(JSRuntime *rt)
+{
+    JSContext *jctx = NULL;
+    int r;
+    while ((r = JS_ExecutePendingJob(rt, &jctx)) > 0) {}
+    assert(r == 0);
+}
+
+static void test_wave_f4_pending_await(void)
+{
+    /* 1. 5-level async compose, FIFO microtask order (fulfill & reject),
+     * rejection catch with 0 unhandled rejections, and Promise subclass/ctor fallback. */
+    JSRuntime *rt = JS_NewRuntime();
+    assert(rt != NULL);
+    int unhandled = 0;
+    JS_SetHostPromiseRejectionTracker(rt, f4_rejection_tracker, &unhandled);
+    JSContext *ctx = JS_NewContext(rt);
+    assert(ctx != NULL);
+
+    const char *f4_await_src =
+        "globalThis.__f4Done = 0;\n"
+        "globalThis.__f4Err = '';\n"
+        "(async function() {\n"
+        "  /* 5-level pending middleware compose chain (repeated to exercise reaction/job2 pools). */\n"
+        "  async function compose(depth) {\n"
+        "    if (depth === 0) {\n"
+        "      let r; const p = new Promise(res => { r = res; });\n"
+        "      Promise.resolve().then(() => r(42));\n"
+        "      return await p;\n"
+        "    }\n"
+        "    const v = await compose(depth - 1);\n"
+        "    return v + depth;\n"
+        "  }\n"
+        "  for (let i = 0; i < 40; i++) {\n"
+        "    const v = await compose(5);\n"
+        "    if (v !== 42 + 15) throw new Error('compose:' + v);\n"
+        "  }\n"
+        "  /* Exact FIFO order: await before .then, and .then before await (fulfill). */\n"
+        "  const ord1 = [];\n"
+        "  let res1;\n"
+        "  const p1 = new Promise(r => { res1 = r; });\n"
+        "  const a1 = (async () => { const x = await p1; ord1.push('A:' + x); })();\n"
+        "  const t1 = p1.then(x => { ord1.push('T:' + x); });\n"
+        "  res1(7);\n"
+        "  await Promise.all([a1, t1]);\n"
+        "  if (ord1.join(',') !== 'A:7,T:7') throw new Error('fifo1:' + ord1.join(','));\n"
+        "  const ord2 = [];\n"
+        "  let res2;\n"
+        "  const p2 = new Promise(r => { res2 = r; });\n"
+        "  const t2 = p2.then(x => { ord2.push('T:' + x); });\n"
+        "  const a2 = (async () => { const x = await p2; ord2.push('A:' + x); })();\n"
+        "  res2(8);\n"
+        "  await Promise.all([a2, t2]);\n"
+        "  if (ord2.join(',') !== 'T:8,A:8') throw new Error('fifo2:' + ord2.join(','));\n"
+        "  /* Exact FIFO order + handled suppression on pending rejection. */\n"
+        "  const ord3 = [];\n"
+        "  let rej3;\n"
+        "  const p3 = new Promise((_, j) => { rej3 = j; });\n"
+        "  const a3 = (async () => { try { await p3; } catch (e) { ord3.push('A:' + e); } })();\n"
+        "  const t3 = p3.catch(e => { ord3.push('C:' + e); });\n"
+        "  rej3('boom');\n"
+        "  await Promise.all([a3, t3]);\n"
+        "  if (ord3.join(',') !== 'A:boom,C:boom') throw new Error('fifo3:' + ord3.join(','));\n"
+        "  /* Nested pending rejection bubbling through 4 async frames. */\n"
+        "  async function failChain(d) {\n"
+        "    if (d === 0) {\n"
+        "      let j; const p = new Promise((_, rj) => { j = rj; });\n"
+        "      Promise.resolve().then(() => j('deep-err'));\n"
+        "      return await p;\n"
+        "    }\n"
+        "    return await failChain(d - 1);\n"
+        "  }\n"
+        "  let caught = '';\n"
+        "  try { await failChain(4); } catch (e) { caught = String(e); }\n"
+        "  if (caught !== 'deep-err') throw new Error('failChain:' + caught);\n"
+        "  /* Own constructor property on pending Promise MUST bypass fast path. */\n"
+        "  let ctorReads = 0;\n"
+        "  let res4;\n"
+        "  const p4 = new Promise(r => { res4 = r; });\n"
+        "  Object.defineProperty(p4, 'constructor', { configurable: true, get() { ctorReads++; return Promise; } });\n"
+        "  const a4 = (async () => await p4)();\n"
+        "  res4(99);\n"
+        "  if (await a4 !== 99 || ctorReads !== 1) throw new Error('ownCtor:' + ctorReads);\n"
+        "  /* Subclass of Promise MUST bypass fast path. */\n"
+        "  class SubP extends Promise {}\n"
+        "  let res5;\n"
+        "  const p5 = new SubP(r => { res5 = r; });\n"
+        "  const a5 = (async () => await p5)();\n"
+        "  res5(123);\n"
+        "  if (await a5 !== 123) throw new Error('subP');\n"
+        "  /* Cyclic unsettled pending Promise MUST be collected by GC without leaking. */\n"
+        "  for (let i = 0; i < 8; i++) {\n"
+        "    let resolveHeld;\n"
+        "    const never = new Promise(r => { resolveHeld = r; });\n"
+        "    const cyc = (async () => { const keep = never; await never; return keep || resolveHeld; })();\n"
+        "    never._cyc = cyc;\n"
+        "  }\n"
+        "  globalThis.__f4Done = 1;\n"
+        "})().catch(e => { globalThis.__f4Err = String(e); });\n";
+    JSValue rv =
+        JS_Eval(ctx, f4_await_src, strlen(f4_await_src), "f4_await.js", JS_EVAL_TYPE_GLOBAL);
+    assert(!JS_IsException(rv));
+    JS_FreeValue(ctx, rv);
+    drain_jobs(rt);
+    JS_RunGC(rt);
+    assert(eval_int32(ctx, "globalThis.__f4Done", "f4_await_check.js") == 1);
+    assert(unhandled == 0);
+
+    /* 2. Active promise_hook must observe INIT/RESOLVE cleanly. */
+    int hook_hits = 0;
+    JS_SetPromiseHook(rt, f4_promise_hook, &hook_hits);
+    const char *hook_src = "globalThis.__f4Hook = 0;\n"
+                           "(async () => {\n"
+                           "  let r; const p = new Promise(res => { r = res; });\n"
+                           "  Promise.resolve().then(() => r(55));\n"
+                           "  globalThis.__f4Hook = await p;\n"
+                           "})();\n";
+    rv = JS_Eval(ctx, hook_src, strlen(hook_src), "f4_hook.js", JS_EVAL_TYPE_GLOBAL);
+    assert(!JS_IsException(rv));
+    JS_FreeValue(ctx, rv);
+    drain_jobs(rt);
+    assert(eval_int32(ctx, "globalThis.__f4Hook", "f4_hook_check.js") == 55);
+    assert(hook_hits > 0);
+    JS_SetPromiseHook(rt, NULL, NULL);
+
+    /* 3. Post-attach 2nd-realm creation & cross-realm settlement + multi-realm fallback. */
+    const char *xrealm_setup =
+        "globalThis.__xrVal = 0;\n"
+        "globalThis.__xrRes = null;\n"
+        "globalThis.__xrP = new Promise(r => { globalThis.__xrRes = r; });\n"
+        "(async () => { globalThis.__xrVal = await globalThis.__xrP; })();\n";
+    rv = JS_Eval(ctx, xrealm_setup, strlen(xrealm_setup), "f4_xr1.js", JS_EVAL_TYPE_GLOBAL);
+    assert(!JS_IsException(rv));
+    JS_FreeValue(ctx, rv);
+    /* Create 2nd realm AFTER direct reaction attached; settle from ctx2 to test ac != ctx path. */
+    JSContext *ctx2 = JS_NewContext(rt);
+    assert(ctx2 != NULL);
+    JSValue g1 = JS_GetGlobalObject(ctx);
+    JSValue res_fn = JS_GetPropertyStr(ctx, g1, "__xrRes");
+    JSValue arg42 = JS_NewInt32(ctx2, 4242);
+    JSValue call_r = JS_Call(ctx2, res_fn, JS_UNDEFINED, 1, &arg42);
+    assert(!JS_IsException(call_r));
+    JS_FreeValue(ctx2, call_r);
+    JS_FreeValue(ctx, res_fn);
+    JS_FreeValue(ctx, g1);
+    drain_jobs(rt);
+    assert(eval_int32(ctx, "globalThis.__xrVal", "f4_xr_check.js") == 4242);
+    /* Also run a pending await while 2 realms exist (multi-realm fallback path). */
+    const char *xrealm2 =
+        "globalThis.__xr2 = 0;\n"
+        "(async () => { let r; const p = new Promise(f => { r = f; }); Promise.resolve().then(() => r(77)); globalThis.__xr2 = await p; })();\n";
+    rv = JS_Eval(ctx, xrealm2, strlen(xrealm2), "f4_xr2.js", JS_EVAL_TYPE_GLOBAL);
+    assert(!JS_IsException(rv));
+    JS_FreeValue(ctx, rv);
+    drain_jobs(rt);
+    assert(eval_int32(ctx, "globalThis.__xr2", "f4_xr2_check.js") == 77);
+    JS_FreeContext(ctx2);
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
+
+    /* 4. P2-03a: Fresh single-context runtime proving direct pending-await fast path runs
+     * (fewer allocations than promise_hook-forced generic path) + deterministic OOM sweep across
+     * rd0 alloc fail, rd1 alloc fail, and settle job alloc fail with 0 live bytes after teardown. */
+    {
+        F4TrackAlloc st;
+        memset(&st, 0, sizeof(st));
+        JSRuntime *ort = JS_NewRuntime2(&f4_track_mf, &st);
+        assert(ort != NULL);
+        JSContext *octx = JS_NewContext(ort);
+        assert(octx != NULL);
+
+        JSValue mk_p = eval_val(
+            octx, "(function() { let r; const p = new Promise(f => { r = f; }); return [p, r]; })",
+            "f4_mkp.js");
+        JSValue await_fn =
+            eval_val(octx, "(async function(pr) { return (await pr) + 1; })", "f4_awfn.js");
+        assert(!JS_IsException(mk_p) && !JS_IsException(await_fn));
+
+        /* Warm up both functions. */
+        for (int i = 0; i < 8; i++) {
+            JSValue pair = JS_Call(octx, mk_p, JS_UNDEFINED, 0, NULL);
+            JSValue p = JS_GetPropertyUint32(octx, pair, 0);
+            JSValue r = JS_GetPropertyUint32(octx, pair, 1);
+            JSValue ap = JS_Call(octx, await_fn, JS_UNDEFINED, 1, &p);
+            JSValue v1 = JS_NewInt32(octx, i);
+            JSValue sr = JS_Call(octx, r, JS_UNDEFINED, 1, &v1);
+            assert(!JS_IsException(ap) && !JS_IsException(sr));
+            JS_FreeValue(octx, sr);
+            JS_FreeValue(octx, ap);
+            JS_FreeValue(octx, r);
+            JS_FreeValue(octx, p);
+            JS_FreeValue(octx, pair);
+            drain_jobs(ort);
+        }
+
+        /* Measure live malloc_count delta while pending (before settle) on direct single-context
+         * fast path vs promise_hook generic path. Direct path avoids the 2 resolver JSObjects. */
+        int64_t fast_pending_allocs = 0, slow_pending_allocs = 0;
+        for (int mode = 0; mode < 2; mode++) {
+            int hooks = 0;
+            if (mode == 1)
+                JS_SetPromiseHook(ort, f4_promise_hook, &hooks);
+            JSValue pair = JS_Call(octx, mk_p, JS_UNDEFINED, 0, NULL);
+            JSValue p = JS_GetPropertyUint32(octx, pair, 0);
+            JSValue r = JS_GetPropertyUint32(octx, pair, 1);
+            JSMemoryUsage m0, m1;
+            JS_ComputeMemoryUsage(ort, &m0);
+            JSValue ap = JS_Call(octx, await_fn, JS_UNDEFINED, 1, &p);
+            JS_ComputeMemoryUsage(ort, &m1);
+            assert(!JS_IsException(ap));
+            if (mode == 0)
+                fast_pending_allocs = m1.malloc_count - m0.malloc_count;
+            else
+                slow_pending_allocs = m1.malloc_count - m0.malloc_count;
+            JSValue v7 = JS_NewInt32(octx, 7);
+            JSValue sr = JS_Call(octx, r, JS_UNDEFINED, 1, &v7);
+            assert(!JS_IsException(sr));
+            JS_FreeValue(octx, sr);
+            JS_FreeValue(octx, ap);
+            JS_FreeValue(octx, r);
+            JS_FreeValue(octx, p);
+            JS_FreeValue(octx, pair);
+            drain_jobs(ort);
+            if (mode == 1)
+                JS_SetPromiseHook(ort, NULL, NULL);
+        }
+        /* Direct pending-await skips at least the 2 JS_CLASS_ASYNC_FUNCTION_RESOLVE/REJECT objs. */
+        assert(fast_pending_allocs > 0 && fast_pending_allocs + 2 <= slow_pending_allocs);
+
+        /* Deterministic JS_SetMemoryLimit OOM sweep across attach (hits JSAsyncFunctionData,
+         * Promise, rd0, and rd1 failure branches on a guaranteed single-context runtime). */
+        int attach_ooms = 0, attach_oks = 0;
+        for (size_t budget = 0; budget <= 640; budget += 16) {
+            JSValue pair = JS_Call(octx, mk_p, JS_UNDEFINED, 0, NULL);
+            JSValue p = JS_GetPropertyUint32(octx, pair, 0);
+            JSValue r = JS_GetPropertyUint32(octx, pair, 1);
+            JSMemoryUsage cur;
+            JS_ComputeMemoryUsage(ort, &cur);
+            JS_SetMemoryLimit(ort, (size_t)cur.malloc_size + budget);
+            JSValue ap = JS_Call(octx, await_fn, JS_UNDEFINED, 1, &p);
+            JS_SetMemoryLimit(ort, (size_t)-1);
+            if (JS_IsException(ap)) {
+                attach_ooms++;
+                JS_FreeValue(octx, JS_GetException(octx));
+            } else {
+                /* When rd0/rd1 OOM happens inside js_async_function_resume, await_fn returns a
+                 * rejected promise (OutOfMemory) rather than a pending promise. */
+                if (JS_PromiseState(octx, ap) == JS_PROMISE_REJECTED)
+                    attach_ooms++;
+                else
+                    attach_oks++;
+                JS_FreeValue(octx, ap);
+            }
+            JSValue v1 = JS_NewInt32(octx, 1);
+            JSValue sr = JS_Call(octx, r, JS_UNDEFINED, 1, &v1);
+            assert(!JS_IsException(sr));
+            JS_FreeValue(octx, sr);
+            JS_FreeValue(octx, r);
+            JS_FreeValue(octx, p);
+            JS_FreeValue(octx, pair);
+            drain_jobs(ort);
+        }
+        assert(attach_ooms >= 4 && attach_oks >= 1);
+
+        /* Deterministic JS_SetMemoryLimit OOM on settle (hits qjs_async_direct_reaction_fire job
+         * alloc failure: with 0 headroom, settle drops the job cleanly with 0 leaks). */
+        int settle_job_dropped = 0, settle_job_queued = 0;
+        for (int tight = 1; tight >= 0; tight--) {
+            JSValue pair = JS_Call(octx, mk_p, JS_UNDEFINED, 0, NULL);
+            JSValue p = JS_GetPropertyUint32(octx, pair, 0);
+            JSValue r = JS_GetPropertyUint32(octx, pair, 1);
+            JSValue ap = JS_Call(octx, await_fn, JS_UNDEFINED, 1, &p);
+            assert(!JS_IsException(ap) && JS_PromiseState(octx, ap) == JS_PROMISE_PENDING);
+            JSMemoryUsage cur;
+            JS_ComputeMemoryUsage(ort, &cur);
+            if (tight)
+                JS_SetMemoryLimit(ort, (size_t)cur.malloc_size);
+            JSValue v9 = JS_NewInt32(octx, 9);
+            JSValue sr = JS_Call(octx, r, JS_UNDEFINED, 1, &v9);
+            JS_SetMemoryLimit(ort, (size_t)-1);
+            if (JS_IsException(sr))
+                JS_FreeValue(octx, JS_GetException(octx));
+            else
+                JS_FreeValue(octx, sr);
+            if (tight) {
+                assert(JS_IsJobPending(ort) == 0);
+                settle_job_dropped++;
+            } else {
+                assert(JS_IsJobPending(ort) == 1);
+                settle_job_queued++;
+            }
+            drain_jobs(ort);
+            JS_FreeValue(octx, ap);
+            JS_FreeValue(octx, r);
+            JS_FreeValue(octx, p);
+            JS_FreeValue(octx, pair);
+        }
+        assert(settle_job_dropped == 1 && settle_job_queued == 1);
+
+        JS_FreeValue(octx, await_fn);
+        JS_FreeValue(octx, mk_p);
+        JS_FreeContext(octx);
+        JS_FreeRuntime(ort);
+        assert(st.live_allocs == 0 && st.live_bytes == 0);
+    }
+
+    /* 5. P2-03b: Fresh single-context teardown with live unsettled direct reaction AND queued
+     * fulfill + reject fast-resume jobs (both tracked JS_NewRuntime2 -> 0 bytes, and pooled
+     * default JS_NewRuntime with active reaction_pool/job2_pool). */
+    const char *teardown_src = "(() => {\n"
+                               "  let r1, j2;\n"
+                               "  const pUnsettled = new Promise(() => {});\n"
+                               "  const pFul = new Promise(r => { r1 = r; });\n"
+                               "  const pRej = new Promise((_, j) => { j2 = j; });\n"
+                               "  (async () => await pUnsettled)();\n"
+                               "  (async () => await pFul)();\n"
+                               "  (async () => { try { await pRej; } catch (_) {} })();\n"
+                               "  r1(1); j2(2);\n"
+                               "})();\n";
+    for (int pooled = 0; pooled < 2; pooled++) {
+        F4TrackAlloc st;
+        memset(&st, 0, sizeof(st));
+        JSRuntime *trt = pooled ? JS_NewRuntime() : JS_NewRuntime2(&f4_track_mf, &st);
+        assert(trt != NULL);
+        JSContext *tctx = JS_NewContext(trt);
+        assert(tctx != NULL);
+        if (pooled) {
+            /* Warm pools so reaction_pool & job2_pool are populated before teardown. */
+            const char *warm_src = "for (let i = 0; i < 16; i++) {\n"
+                                   "  let rs; const p = new Promise(r => { rs = r; });\n"
+                                   "  (async () => await p)(); rs(i);\n"
+                                   "}\n";
+            JSValue wv =
+                JS_Eval(tctx, warm_src, strlen(warm_src), "f4_td_warm.js", JS_EVAL_TYPE_GLOBAL);
+            assert(!JS_IsException(wv));
+            JS_FreeValue(tctx, wv);
+            drain_jobs(trt);
+        }
+        JSValue trv = JS_Eval(tctx, teardown_src, strlen(teardown_src), "f4_teardown.js",
+                              JS_EVAL_TYPE_GLOBAL);
+        assert(!JS_IsException(trv));
+        JS_FreeValue(tctx, trv);
+        /* Verify queued fulfill & reject fast-resume jobs exist prior to teardown! */
+        assert(JS_IsJobPending(trt) == 1);
+        /* Intentionally do NOT drain jobs before tearing down context & runtime. */
+        JS_FreeContext(tctx);
+        JS_FreeRuntime(trt);
+        if (!pooled)
+            assert(st.live_allocs == 0 && st.live_bytes == 0);
+    }
+}
+
 int main(void)
 {
 #ifdef QJS_DEBUGGER
@@ -1953,6 +2717,9 @@ int main(void)
     test_wave_f1_fastpaths();
     test_wave_f2_literals_and_string_keys();
     test_wave_f3_private_getters_proxy_bound();
+    test_wave_f4_json_concat_slice();
+    test_wave_f4_json_dense_array_hit();
+    test_wave_f4_pending_await();
     puts("TURBO_API_PASS");
     return 0;
 }

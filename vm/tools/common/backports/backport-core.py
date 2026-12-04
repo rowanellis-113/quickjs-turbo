@@ -1004,6 +1004,96 @@ fixes.append(
     )
 )
 
+# Wave F4.2: Stack-buffer string+int32 / int32+string concat fast path in JS_ConcatString.
+concat_int_old = (
+    "static JSValue JS_ConcatString(JSContext *ctx, JSValue op1, JSValue op2)\n"
+    "{\n"
+    "    JSString *p1, *p2;"
+)
+concat_int_new = (
+    "static JSValue qjs_concat_string_int_fast(JSContext *ctx, JSValue op1, JSValue op2);\n"
+    "static JSValue JS_ConcatString(JSContext *ctx, JSValue op1, JSValue op2) {\n"
+    "    JSString *p1, *p2; { JSValue fast_s = qjs_concat_string_int_fast(ctx, op1, op2); if (!JS_IsUndefined(fast_s)) return fast_s; }"
+)
+assert concat_int_old.count("\n") == concat_int_new.count("\n")
+if patched.count(concat_int_old) != 1:
+    raise ValueError("JS_ConcatString anchor changed")
+patched = patched.replace(concat_int_old, concat_int_new, 1)
+
+# Wave F4.1a: Batch 8-bit quoting in JS_ToQuotedString.
+quote_old = (
+    "static JSValue JS_ToQuotedString(JSContext *ctx, JSValueConst val1)\n{\n    JSValue val;"
+)
+quote_new = (
+    "static JSValue qjs_to_quoted_string8_fast(JSContext *ctx, JSString *p);\n"
+    "static JSValue JS_ToQuotedString(JSContext *ctx, JSValueConst val1) {\n"
+    "    JSValue val; if (likely(JS_VALUE_GET_TAG(val1) == JS_TAG_STRING && !JS_VALUE_GET_STRING(val1)->is_wide_char)) return qjs_to_quoted_string8_fast(ctx, JS_VALUE_GET_STRING(val1));"
+)
+assert quote_old.count("\n") == quote_new.count("\n")
+if patched.count(quote_old) != 1:
+    raise ValueError("JS_ToQuotedString anchor changed")
+patched = patched.replace(quote_old, quote_new, 1)
+
+# Wave F4.3: Direct JS_TAG_STRING + JS_TAG_INT fast paths in js_string_substring & js_string_slice.
+substr_old = (
+    "static JSValue js_string_substring(JSContext *ctx, JSValueConst this_val,\n"
+    "                                   int argc, JSValueConst *argv)\n"
+    "{\n"
+    "    JSValue str, ret;"
+)
+substr_new = (
+    "static JSValue qjs_string_substring_fast(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv);\n"
+    "static JSValue js_string_substring(JSContext *ctx, JSValueConst this_val,\n"
+    "                                   int argc, JSValueConst *argv) {\n"
+    "    JSValue str, ret; { JSValue fast_r = qjs_string_substring_fast(ctx, this_val, argc, argv); if (!JS_IsUndefined(fast_r)) return fast_r; }"
+)
+assert substr_old.count("\n") == substr_new.count("\n")
+if patched.count(substr_old) != 1:
+    raise ValueError("js_string_substring anchor changed")
+patched = patched.replace(substr_old, substr_new, 1)
+
+slice_old = (
+    "static JSValue js_string_slice(JSContext *ctx, JSValueConst this_val,\n"
+    "                               int argc, JSValueConst *argv)\n"
+    "{\n"
+    "    JSValue str, ret;"
+)
+slice_new = (
+    "static JSValue qjs_string_slice_fast(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv);\n"
+    "static JSValue js_string_slice(JSContext *ctx, JSValueConst this_val,\n"
+    "                               int argc, JSValueConst *argv) {\n"
+    "    JSValue str, ret; { JSValue fast_r = qjs_string_slice_fast(ctx, this_val, argc, argv); if (!JS_IsUndefined(fast_r)) return fast_r; }"
+)
+assert slice_old.count("\n") == slice_new.count("\n")
+if patched.count(slice_old) != 1:
+    raise ValueError("js_string_slice anchor changed")
+patched = patched.replace(slice_old, slice_new, 1)
+
+# Wave F4.1b: Zero-overhead fast path in JS_JSONStringify when replacer and space are omitted.
+json_old = (
+    "JSValue JS_JSONStringify(JSContext *ctx, JSValueConst obj,\n"
+    "                         JSValueConst replacer, JSValueConst space0)\n"
+    "{\n"
+    "    StringBuffer b_s;"
+)
+json_new = (
+    "static int qjs_json_stringify_fast(JSContext *ctx, JSValueConst obj, JSValue *out);\n"
+    "JSValue JS_JSONStringify(JSContext *ctx, JSValueConst obj,\n"
+    "                         JSValueConst replacer, JSValueConst space0) {\n"
+    "    StringBuffer b_s; if (JS_IsUndefined(replacer) && JS_IsUndefined(space0)) { JSValue fast_ret; int fast_r = qjs_json_stringify_fast(ctx, obj, &fast_ret); if (fast_r != 0) return fast_r < 0 ? JS_EXCEPTION : fast_ret; }"
+)
+assert json_old.count("\n") == json_new.count("\n")
+if patched.count(json_old) != 1:
+    raise ValueError("JS_JSONStringify anchor changed")
+patched = patched.replace(json_old, json_new, 1)
+
+fixes.append(
+    dict(
+        mechanism="Wave F4 common-C fast paths (JSON.stringify fast path + batch 8-bit quoting, string+int32 concat, String.slice/substring)",
+        source="src/common/internal/framework-fastpaths.inc",
+    )
+)
+
 if args.debugger:
     from debugger import core_overlay as debugger_overlay
 

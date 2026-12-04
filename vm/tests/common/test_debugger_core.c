@@ -4323,6 +4323,137 @@ static void test_heap_snapshot_memory_conservation(void)
     JS_FreeRuntime(exact_rt);
 }
 
+static void run_f4_pending_await_heap_case(int is_reject)
+{
+    JSRuntime *rt = JS_NewRuntime();
+    JSContext *ctx = JS_NewContext(rt);
+    JSRuntime *chk_rt = JS_NewRuntime();
+    JSContext *chk_ctx = JS_NewContext(chk_rt);
+    QJSDebugHeapSnapshotOptions opts;
+    M4HeapBuf hbuf;
+    JSValue v, g, local_ref, parsed, check_v;
+    uint64_t target_hid = 0;
+    int32_t ok = 0;
+    char check_js[2048];
+    const char *setup_src =
+        is_reject ? "globalThis.__res = 0;\n"
+                    "let settle;\n"
+                    "const p = new Promise((_, rj) => { settle = rj; });\n"
+                    "const localObj = { tag: 'f4_rej_local', v: 20 };\n"
+                    "globalThis.__tmpLocal = localObj;\n"
+                    "async function run(o) {\n"
+                    "  try { await p; return -1; } catch (e) { globalThis.__res = e + o.v; }\n"
+                    "}\n"
+                    "run(localObj);\n"
+                    "globalThis.__settle = () => settle(0);\n"
+                  : "globalThis.__res = 0;\n"
+                    "let settle;\n"
+                    "const p = new Promise(rs => { settle = rs; });\n"
+                    "const localObj = { tag: 'f4_ful_local', v: 2 };\n"
+                    "globalThis.__tmpLocal = localObj;\n"
+                    "async function run(o) {\n"
+                    "  const x = await p; globalThis.__res = x + o.v;\n"
+                    "}\n"
+                    "run(localObj);\n"
+                    "globalThis.__settle = () => settle(40);\n";
+
+    CHECK(rt && ctx && chk_rt && chk_ctx);
+    v = eval_str(ctx, setup_src, "f4_heap_await.js", JS_EVAL_TYPE_GLOBAL);
+    CHECK(!JS_IsException(v));
+    JS_FreeValue(ctx, v);
+
+    g = JS_GetGlobalObject(ctx);
+    local_ref = JS_GetPropertyStr(ctx, g, "__tmpLocal");
+    CHECK(JS_IsObject(local_ref));
+    CHECK(QJS_DebugGetHeapObjectId(rt, local_ref, &target_hid) == 0 && target_hid >= 15);
+    JS_FreeValue(ctx, local_ref);
+    JS_FreeValue(ctx, g);
+
+    /* Remove temporary global ref and settle so the ONLY retaining path is via (Jobs). */
+    v = eval_str(ctx,
+                 "delete globalThis.__tmpLocal; globalThis.__settle(); delete globalThis.__settle;",
+                 "f4_heap_settle.js", JS_EVAL_TYPE_GLOBAL);
+    CHECK(!JS_IsException(v));
+    JS_FreeValue(ctx, v);
+    CHECK(JS_IsJobPending(rt) == 1);
+
+    memset(&opts, 0, sizeof(opts));
+    opts.struct_size = (uint32_t)sizeof(opts);
+    opts.treat_global_objects_as_roots = 1;
+    memset(&hbuf, 0, sizeof(hbuf));
+    CHECK(QJS_DebugTakeHeapSnapshot(rt, ctx, &opts, m4_heap_chunk_cb, NULL, &hbuf) == 0);
+    CHECK(hbuf.data != NULL && hbuf.len > 100);
+
+    /* Parse and BFS strong edges from (Jobs) -> AsyncFunctionState -> target_hid in chk_ctx. */
+    parsed = JS_ParseJSON(chk_ctx, hbuf.data, hbuf.len, "<f4-jobs-snap>");
+    CHECK(!JS_IsException(parsed));
+    g = JS_GetGlobalObject(chk_ctx);
+    CHECK(JS_SetPropertyStr(chk_ctx, g, "__snap", parsed) >= 0);
+    JS_FreeValue(chk_ctx, g);
+
+    snprintf(
+        check_js, sizeof(check_js),
+        "(function() {\n"
+        "  const s = __snap, m = s.snapshot.meta;\n"
+        "  const nf = m.node_fields.length, ef = m.edge_fields.length;\n"
+        "  const nName = m.node_fields.indexOf('name'), nId = m.node_fields.indexOf('id'), nEc = m.node_fields.indexOf('edge_count');\n"
+        "  const eType = m.edge_fields.indexOf('type'), eTo = m.edge_fields.indexOf('to_node');\n"
+        "  const weakIdx = m.edge_types[0].indexOf('weak');\n"
+        "  const N = s.nodes.length / nf;\n"
+        "  const starts = new Int32Array(N + 1);\n"
+        "  let jobsIdx = -1, targetIdx = -1;\n"
+        "  for (let i = 0; i < N; i++) {\n"
+        "    starts[i + 1] = starts[i] + s.nodes[i * nf + nEc];\n"
+        "    if (s.strings[s.nodes[i * nf + nName]] === '(Jobs)') jobsIdx = i;\n"
+        "    if (s.nodes[i * nf + nId] === %llu) targetIdx = i;\n"
+        "  }\n"
+        "  if (jobsIdx < 0 || targetIdx < 0) return -1;\n"
+        "  if (s.nodes[jobsIdx * nf + nEc] <= 0) return -2;\n"
+        "  const prev = new Int32Array(N).fill(-1);\n"
+        "  const q = [jobsIdx]; prev[jobsIdx] = jobsIdx;\n"
+        "  for (let qi = 0; qi < q.length; qi++) {\n"
+        "    const u = q[qi];\n"
+        "    if (u === targetIdx) break;\n"
+        "    for (let e = starts[u]; e < starts[u + 1]; e++) {\n"
+        "      if (s.edges[e * ef + eType] === weakIdx) continue;\n"
+        "      const v = s.edges[e * ef + eTo] / nf;\n"
+        "      if (prev[v] === -1) { prev[v] = u; q.push(v); }\n"
+        "    }\n"
+        "  }\n"
+        "  if (prev[targetIdx] === -1) return -3;\n"
+        "  let sawAsync = false;\n"
+        "  for (let cur = targetIdx; cur !== jobsIdx; cur = prev[cur]) {\n"
+        "    const nm = s.strings[s.nodes[cur * nf + nName]] || '';\n"
+        "    if (nm.indexOf('AsyncFunction') >= 0) sawAsync = true;\n"
+        "  }\n"
+        "  return sawAsync ? 1 : -4;\n"
+        "})()",
+        (unsigned long long)target_hid);
+    check_v = eval_str(chk_ctx, check_js, "f4_jobs_bfs.js", JS_EVAL_TYPE_GLOBAL);
+    CHECK(!JS_IsException(check_v));
+    CHECK(JS_ToInt32(chk_ctx, &ok, check_v) == 0 && ok == 1);
+    JS_FreeValue(chk_ctx, check_v);
+
+    /* Now drain the job and confirm exact JS completion value. */
+    drain_jobs(rt);
+    v = eval_str(ctx, "globalThis.__res", "f4_heap_res.js", JS_EVAL_TYPE_GLOBAL);
+    CHECK(!JS_IsException(v));
+    CHECK(JS_ToInt32(ctx, &ok, v) == 0 && ok == (is_reject ? 20 : 42));
+    JS_FreeValue(ctx, v);
+
+    free(hbuf.data);
+    JS_FreeContext(chk_ctx);
+    JS_FreeRuntime(chk_rt);
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
+}
+
+static void test_wave_f4_pending_await_heap_snapshot(void)
+{
+    run_f4_pending_await_heap_case(0);
+    run_f4_pending_await_heap_case(1);
+}
+
 int main(int argc, char **argv)
 {
     if (argc > 1 && strcmp(argv[1], "--bench-latency") == 0) {
@@ -4341,6 +4472,7 @@ int main(int argc, char **argv)
     test_retained_script_context_lifetime();
     test_turbo_fastpath_attach_detach_matrix();
     test_heap_snapshot_memory_conservation();
+    test_wave_f4_pending_await_heap_snapshot();
     printf("DEBUGGER_CORE_PASS\n");
     return 0;
 }

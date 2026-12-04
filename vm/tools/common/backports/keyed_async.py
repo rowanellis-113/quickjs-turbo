@@ -343,6 +343,41 @@ static JSValue js_promise_resolve_function_call(JSContext *ctx, JSValueConst fun
         "    if (JS_IsException(result_promise)) return result_promise;\n"
         "    ret = JS_Call(ctx, resolving_funcs[is_reject], JS_UNDEFINED, 1, argv);",
     )
+    text = replace_exact_lines(
+        text,
+        "static void promise_reaction_data_free(JSRuntime *rt,\n"
+        "                                       JSPromiseReactionData *rd)\n"
+        "{\n"
+        "    JS_FreeValueRT(rt, rd->resolving_funcs[0]);\n"
+        "    JS_FreeValueRT(rt, rd->resolving_funcs[1]);\n"
+        "    JS_FreeValueRT(rt, rd->handler);\n"
+        "    js_free_rt(rt, rd);\n"
+        "}",
+        "static void qjs_async_direct_reaction_free(JSRuntime *rt, JSPromiseReactionData *rd);\n"
+        "static void qjs_async_direct_reaction_fire(JSContext *ctx, JSPromiseReactionData *rd, JSValueConst value, bool is_reject);\n"
+        "static void promise_reaction_data_free(JSRuntime *rt, JSPromiseReactionData *rd) {\n"
+        "    if (unlikely(JS_VALUE_GET_TAG(rd->handler) == JS_TAG_UNINITIALIZED)) { qjs_async_direct_reaction_free(rt, rd); return; }\n"
+        "    JS_FreeValueRT(rt, rd->resolving_funcs[0]);\n"
+        "    JS_FreeValueRT(rt, rd->resolving_funcs[1]);\n"
+        "    JS_FreeValueRT(rt, rd->handler);\n"
+        "    js_free_rt(rt, rd); }",
+    )
+    text = replace_exact_lines(
+        text,
+        "    list_for_each_safe(el, el1, &s->promise_reactions[is_reject]) {\n"
+        "        rd = list_entry(el, JSPromiseReactionData, link);",
+        "    list_for_each_safe(el, el1, &s->promise_reactions[is_reject]) {\n"
+        "        rd = list_entry(el, JSPromiseReactionData, link); if (likely(JS_VALUE_GET_TAG(rd->handler) == JS_TAG_UNINITIALIZED)) { list_del(&rd->link); qjs_async_direct_reaction_fire(ctx, rd, value, is_reject); continue; }",
+    )
+    text = replace_exact_lines(
+        text,
+        "            JS_MarkValue(rt, rd->resolving_funcs[0], mark_func);\n"
+        "            JS_MarkValue(rt, rd->resolving_funcs[1], mark_func);\n"
+        "            JS_MarkValue(rt, rd->handler, mark_func);",
+        "            if (unlikely(JS_VALUE_GET_TAG(rd->handler) == JS_TAG_UNINITIALIZED)) { JSAsyncFunctionData *_as = (JSAsyncFunctionData *)JS_VALUE_GET_PTR(rd->handler); JSContext *_ac = (JSContext *)JS_VALUE_GET_PTR(rd->resolving_funcs[0]); if (_as) mark_func(rt, &_as->header); if (_ac) mark_func(rt, &_ac->header); } else {\n"
+        "            JS_MarkValue(rt, rd->resolving_funcs[0], mark_func); JS_MarkValue(rt, rd->resolving_funcs[1], mark_func);\n"
+        "            JS_MarkValue(rt, rd->handler, mark_func); }",
+    )
     if text.count("\n") != before_lines:
         raise ValueError("async_output overlay changed logical line count")
     return text
@@ -365,7 +400,7 @@ def value_fast_paths(text):
         "/* return < 0 if exception, 0 if no job pending, 1 if a job was\n"
         "   executed successfully. the context of the job is stored in '*pctx' */\n"
         "int JS_ExecutePendingJob(JSRuntime *rt, JSContext **pctx)",
-        "typedef struct QJSFastValuePools { JSBigInt *bigint_pool[19][8]; uint8_t bigint_count[19]; JSString *small_int_strings[90]; void *job2_pool[16]; uint8_t job2_count; void *promise_data_pool[16]; uint8_t promise_data_count; JSShape *iter_result_shape; } QJSFastValuePools; static JSValue js_async_func_fast_resume_job(JSContext *, int, JSValueConst *); static void qjs_runtime_drain_fast_pools(JSRuntime *rt);\n"
+        "typedef struct QJSFastValuePools { JSBigInt *bigint_pool[19][8]; uint8_t bigint_count[19]; JSString *small_int_strings[90]; void *job2_pool[16]; uint8_t job2_count; void *promise_data_pool[16]; uint8_t promise_data_count; void *reaction_pool[16]; uint8_t reaction_count; JSShape *iter_result_shape; } QJSFastValuePools; static JSValue js_async_func_fast_resume_job(JSContext *, int, JSValueConst *); static void qjs_runtime_drain_fast_pools(JSRuntime *rt);\n"
         "static inline JSJobEntry *qjs_job2_alloc_fast(JSContext *ctx) { QJSFastValuePools *fp = ctx->rt->fast_pools; if (likely(fp && fp->job2_count)) return (JSJobEntry *)fp->job2_pool[--fp->job2_count]; return js_malloc(ctx, sizeof(JSJobEntry) + 2 * sizeof(JSValue)); }\n"
         "int JS_ExecutePendingJob(JSRuntime *rt, JSContext **pctx)",
     )

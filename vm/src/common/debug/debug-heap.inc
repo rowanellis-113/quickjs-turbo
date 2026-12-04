@@ -1877,8 +1877,17 @@ JS_EXTERN int QJS_DebugTakeHeapSnapshot(JSRuntime *rt, JSContext *ctx,
     list_for_each(el, &rt->job_list)
     {
         JSJobEntry *je = list_entry(el, JSJobEntry, link);
-        int k;
-        for (k = 0; k < je->argc; k++)
+        int k = 0;
+        if (je->job_func == js_async_func_fast_resume_job && je->argc >= 1) {
+            JSAsyncFunctionData *as = (JSAsyncFunctionData *)JS_VALUE_GET_PTR(je->argv[0]);
+            if (as) {
+                uint32_t as_node = qjs_hs_ensure_gc_obj(&b, &as->header);
+                if (as_node != UINT32_MAX)
+                    qjs_hs_add_edge(&b, job_root, QJS_HS_EDGE_ELEMENT, job_elem++, as_node);
+            }
+            k = 1;
+        }
+        for (; k < je->argc; k++)
             qjs_hs_add_val_edge(&b, job_root, QJS_HS_EDGE_ELEMENT, job_elem++, je->argv[k]);
     }
     qjs_hs_add_val_edge(&b, gc_roots, QJS_HS_EDGE_INTERNAL,

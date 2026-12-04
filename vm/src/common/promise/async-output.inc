@@ -7,6 +7,7 @@ static JSValue js_promise_new(JSContext *, JSValueConst, JSValue *);
 static bool js_async_function_resume(JSContext *, JSAsyncFunctionData *);
 static void fulfill_or_reject_promise(JSContext *, JSValueConst, JSValueConst, bool);
 static int js_async_promise_try_fulfilled(JSContext *, JSValueConst, JSValueConst *);
+static int js_async_promise_try_attach_pending(JSContext *, JSAsyncFunctionData *, JSValueConst);
 static void js_async_promise_mark_handled(JSValueConst);
 
 static inline bool js_async_value_non_thenable(JSContext *ctx, JSValueConst value)
@@ -70,21 +71,29 @@ static inline bool js_async_promise_proto_ctor_std(JSContext *ctx)
 
 static JSValue js_async_func_fast_resume_job(JSContext *ctx, int argc, JSValueConst *argv)
 {
-    JSAsyncFunctionData *s = JS_VALUE_GET_PTR(argv[0]);
+    JSAsyncFunctionData *s = (JSAsyncFunctionData *)JS_VALUE_GET_PTR(argv[0]);
+    bool is_reject = (JS_VALUE_GET_TAG(argv[0]) == JS_TAG_BOOL);
     bool ok;
     (void)argc;
     if (unlikely(js_poll_interrupts(ctx))) {
         js_async_function_free(ctx->rt, s);
         return JS_EXCEPTION;
     }
-    s->func_state.throw_flag = false;
-    s->func_state.frame.cur_sp[-1] = js_dup(argv[1]);
+    s->func_state.throw_flag = is_reject;
+    if (unlikely(is_reject)) {
+#ifdef QJS_DEBUGGER
+        qjs_debug_defer_resume_throw(ctx);
+#endif
+        JS_Throw(ctx, js_dup(argv[1]));
+    } else {
+        s->func_state.frame.cur_sp[-1] = js_dup(argv[1]);
+    }
     ok = js_async_function_resume(ctx, s);
     js_async_function_free(ctx->rt, s);
     return ok ? JS_UNDEFINED : JS_EXCEPTION;
 }
 
-/* 1=enqueued fast, 0=use original await path, -1=allocation error. */
+/* 1=enqueued/attached fast, 0=use original await path, -1=allocation error. */
 static int js_async_function_await_fast(JSContext *ctx, JSAsyncFunctionData *s, JSValueConst value)
 {
     JSValueConst resolved_val = value;
@@ -97,7 +106,7 @@ static int js_async_function_await_fast(JSContext *ctx, JSAsyncFunctionData *s, 
         JSObject *po = JS_VALUE_GET_OBJ(value);
         if (po->class_id == JS_CLASS_PROMISE) {
             if (!js_async_promise_try_fulfilled(ctx, value, &resolved_val))
-                return 0;
+                return js_async_promise_try_attach_pending(ctx, s, value);
             direct = false;
         } else if (ctx->interrupt_counter <= 1 || !js_async_value_non_thenable(ctx, value)) {
             return 0;

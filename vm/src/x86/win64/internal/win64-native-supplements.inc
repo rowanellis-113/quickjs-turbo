@@ -1003,6 +1003,10 @@ WIN64_HOST_FAST_CODE int JS_Win64AddSlow(JSFrameRegisterState *state)
         (left == JS_TAG_INT || JS_TAG_IS_FLOAT64(left))) {
         return win64_empty_str_num_step(state, sp[-1], sp[-2]);
     }
+    if ((left == JS_TAG_STRING && right == JS_TAG_INT) ||
+        (left == JS_TAG_INT && right == JS_TAG_STRING)) {
+        return win64_string_concat_step(state);
+    }
     return JS_FrameInterpBig_add(state);
 }
 
