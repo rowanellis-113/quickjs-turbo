@@ -47,13 +47,17 @@ def detect_core_option(build_dir: Path, field: str) -> str:
 
 def _load_macos_adapt_filter(
     effective: str, generated_dir: Path
-) -> tuple[set[str], dict[str, str]] | None:
-    """Return allowed (root_files, adapted_include_hashes) from MACOS-ADAPT.json when present."""
-    if effective != "MACOS_X86_64":
+) -> tuple[str, set[str], dict[str, str]] | None:
+    """Return allowed (subdir, root_files, adapted_include_hashes) from MACOS-ADAPT.json."""
+    if not effective.startswith("MACOS_"):
         return None
-    adapt_path = generated_dir / "macos-native/MACOS-ADAPT.json"
-    if not adapt_path.is_file():
-        raise FileNotFoundError(f"Missing macOS adapt receipt: {adapt_path}")
+    matches = sorted(generated_dir.glob("*/MACOS-ADAPT.json"))
+    if len(matches) != 1:
+        raise FileNotFoundError(
+            f"Expected unique generated/*/MACOS-ADAPT.json for {effective}, found {len(matches)}"
+        )
+    adapt_path = matches[0]
+    subdir = adapt_path.parent.name
     adapt = json.loads(adapt_path.read_text(encoding="utf-8"))
     for field, expected_type in (
         ("c_files", dict),
@@ -77,7 +81,7 @@ def _load_macos_adapt_filter(
         **adapt["asm_files"],
         **adapt["adapted_include_files"],
     }
-    return allowed_root, expected_hashes
+    return subdir, allowed_root, expected_hashes
 
 
 def export_bundle(source_root: Path, build_dir: Path, out_root: Path) -> Path:
@@ -114,9 +118,9 @@ def export_bundle(source_root: Path, build_dir: Path, out_root: Path) -> Path:
         if src.suffix not in INCLUDED_SUFFIXES:
             continue
         rel = src.relative_to(build_dir).as_posix()
-        if macos_filter is not None and rel.startswith("generated/macos-native/"):
-            allowed_root, expected_hashes = macos_filter
-            sub_rel = rel[len("generated/macos-native/") :]
+        if macos_filter is not None and rel.startswith(f"generated/{macos_filter[0]}/"):
+            subdir, allowed_root, expected_hashes = macos_filter
+            sub_rel = rel[len(f"generated/{subdir}/") :]
             if sub_rel.startswith("macos-inc/"):
                 if sub_rel not in expected_hashes:
                     continue
@@ -133,9 +137,9 @@ def export_bundle(source_root: Path, build_dir: Path, out_root: Path) -> Path:
         files_manifest[rel] = hashlib.sha256(raw).hexdigest()
 
     if macos_filter is not None:
-        _, expected_hashes = macos_filter
+        subdir, _, expected_hashes = macos_filter
         for sub_rel, expected_sha in sorted(expected_hashes.items()):
-            manifest_key = "generated/macos-native/" + sub_rel
+            manifest_key = f"generated/{subdir}/" + sub_rel
             actual_sha = files_manifest.get(manifest_key)
             if actual_sha != expected_sha:
                 raise RuntimeError(

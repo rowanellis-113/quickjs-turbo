@@ -1,0 +1,41 @@
+# Apple Silicon (M1 Pro, 128B L1I cache line, 16KB page) hot-function order file for ld64.
+# Derived from macOS sample + Xcode xctrace CPU Counters profiles across V8-v7, JetStream-17, micro56.
+
+# Hot __TEXT,__qjs_text cluster (adjacent to __TEXT,__qjs_vm)
+_JS_FastConstructCall
+_JS_FastCompoundLeaf
+_JS_FastInstanceOf
+_JS_FastGetField
+_JS_FrameMacosArm64HostDirectValue
+_JS_FrameMacosArm64HostValue
+_JS_MacosArm64FastSlowStep
+_JS_FrameInterpFree
+_JS_FrameInterpProperty_get_field
+_JS_FrameInterpProperty_put_field
+_JS_RunFrame
+_JS_CVMResumeInternal
+_JS_FrameCallEntryShared
+_js_linux_virtual_arguments_step
+_JS_AArch64ExtendedStep
+_JS_FrameOrdinaryLiteralStep
+
+# Hot __TEXT,__text cluster (allocators, GC, objects, property IC, RegExp, strings, legacy interp)
+_JS_NewObjectFromShape
+_js_hybrid_free_object_root
+_js_hybrid_gc_minor
+_js_hybrid_full_decref
+_js_hybrid_full_scan
+_js_malloc_rt
+_js_free_rt
+_js_create_from_ctor
+_js_property_ic_get
+_js_ic_evict_group
+_JS_GetPropertyInternal
+_JS_SetPropertyInternal
+_js_map_find_record_hash
+_lre_exec_backtrack8
+_lre_exec_backtrack16
+_js_string_concat
+_js_free_string0
+_JS_CallInternal
+_JS_LegacyCallInternal

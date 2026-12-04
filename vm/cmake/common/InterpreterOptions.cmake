@@ -53,14 +53,14 @@ if(NOT DEFINED QJS_FRAME_BACKEND)
             WIN_X86_64
             CACHE
                 STRING
-                "Frame backend: PORTABLE, AUTO, WIN_X86_64, LINUX_X86_64, LINUX_AARCH64 or MACOS_X86_64"
+                "Frame backend: PORTABLE, AUTO, WIN_X86_64, LINUX_X86_64, LINUX_AARCH64, MACOS_X86_64 or MACOS_ARM64"
         )
     else()
         set(QJS_FRAME_BACKEND
             PORTABLE
             CACHE
                 STRING
-                "Frame backend: PORTABLE, AUTO, WIN_X86_64, LINUX_X86_64, LINUX_AARCH64 or MACOS_X86_64"
+                "Frame backend: PORTABLE, AUTO, WIN_X86_64, LINUX_X86_64, LINUX_AARCH64, MACOS_X86_64 or MACOS_ARM64"
         )
     endif()
 endif()
@@ -72,14 +72,23 @@ set_property(
              WIN_X86_64
              LINUX_X86_64
              LINUX_AARCH64
-             MACOS_X86_64)
+             MACOS_X86_64
+             MACOS_ARM64)
 string(TOUPPER "${QJS_FRAME_BACKEND}" frame_requested)
 if(NOT frame_requested MATCHES
-   "^(PORTABLE|AUTO|WIN_X86_64|LINUX_X86_64|LINUX_AARCH64|MACOS_X86_64)$")
+   "^(PORTABLE|AUTO|WIN_X86_64|LINUX_X86_64|LINUX_AARCH64|MACOS_X86_64|MACOS_ARM64)$")
     message(
         FATAL_ERROR
-            "QJS_FRAME_BACKEND must be PORTABLE, AUTO, WIN_X86_64, LINUX_X86_64, LINUX_AARCH64 or MACOS_X86_64"
+            "QJS_FRAME_BACKEND must be PORTABLE, AUTO, WIN_X86_64, LINUX_X86_64, LINUX_AARCH64, MACOS_X86_64 or MACOS_ARM64"
     )
+endif()
+
+if(frame_requested STREQUAL "MACOS_ARM64"
+   OR (frame_requested STREQUAL "AUTO"
+       AND CMAKE_SYSTEM_NAME STREQUAL "Darwin"
+       AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm64|aarch64|ARM64)$"))
+    include("${CMAKE_CURRENT_LIST_DIR}/../arm64/macos/InterpreterOptions.cmake")
+    return()
 endif()
 
 if(frame_requested STREQUAL "LINUX_AARCH64"

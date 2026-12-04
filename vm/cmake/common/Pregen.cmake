@@ -142,6 +142,11 @@ function(qjs_load_pregen_bundle bundle_slug)
         get_filename_component(dst_parent "${dst_file}" DIRECTORY)
         file(MAKE_DIRECTORY "${dst_parent}")
         configure_file("${src_file}" "${dst_file}" COPYONLY)
+        # Restore a deleted build-tree copy through the same manifest/hash checks.
+        set_property(
+            DIRECTORY
+            APPEND
+            PROPERTY CMAKE_CONFIGURE_DEPENDS "${dst_file}")
     endforeach()
     set_property(
         DIRECTORY

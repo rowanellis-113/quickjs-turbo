@@ -51,7 +51,7 @@ Same-host Linux x86-64 comparison (**v0.17.0-turbo.8**, Ryzen 3 3300X, GCC 13.3)
 - **Zero JIT, `0 RWX`** — Ahead-of-time native assembly VMs with full DWARF CFI, Win64 SEH, and CET-IBT support.
 - **100% `quickjs.h` Drop-In** — Unmodified QuickJS-NG `0.17.0` C API; optional `quickjs-turbo.h` for density & slab purging.
 - **Lean Memory** — Shared source slabs with atomic GC shrink and hybrid RC/cycle GC keep memory ~3× below Node.
-- **Cross-Platform** — Native backends on Linux x86-64/ARM64, Windows x64 (MSVC/MinGW), and Intel macOS; portable C fallback elsewhere.
+- **Cross-Platform** — Native backends on Linux x86-64/ARM64, Windows x64 (MSVC/MinGW), and macOS x86-64/ARM64; portable C fallback elsewhere.
 
 ## Quick Start
 
@@ -76,6 +76,10 @@ target_link_libraries(my_app PRIVATE quickjs-turbo::qjs)
 bash vm/tools/x86/linux/build/product-linux.sh build/linux out/sdk
 bash vm/tools/arm64/build/product-linux-aarch64.sh build/arm64 out/sdk
 bash vm/tools/x86/macos/build/product-macos.sh build/macos-x86_64 out/sdk
+
+# macOS ARM64 native build (Python 3.10+)
+cmake -S vm -B build/macos-arm64 -G Ninja -DCMAKE_BUILD_TYPE=Release -DQJS_FRAME_BACKEND=MACOS_ARM64
+cmake --build build/macos-arm64 --parallel
 
 # Windows static CRT (/MT, KERNEL32.dll only)
 cmake -S vm -B build/mt -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
@@ -106,7 +110,10 @@ QJS_SetTurboDefaults(&opts);
 | Linux ARM64 | `LINUX_AARCH64` | GCC 13/14+ (`glibc` / `musl`) |
 | Windows x64 | `WIN_X86_64` | MSVC (`/MT` / `/MD`), `clang-cl`, MinGW GCC 13+ |
 | macOS x86-64 | `MACOS_X86_64` | Apple Clang 15+ |
-| macOS ARM64 & Sanitizers | `PORTABLE` | Clang / GCC / MSVC (`AUTO` fallback) |
+| macOS ARM64 | `MACOS_ARM64` | Apple Clang |
+| Sanitizers and standalone fuzzing | `PORTABLE` | Clang / GCC / MSVC |
+
+On Apple Silicon, `AUTO` selects `MACOS_ARM64` for compatible builds. [macOS ARM64 build and migration notes](vm/docs/architecture/arm64/MACOS-ARM64-RELEASE.txt).
 
 ## Chrome DevTools Inspector
 
