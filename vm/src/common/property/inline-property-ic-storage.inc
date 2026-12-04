@@ -318,7 +318,7 @@ JSValue js_property_ic_get(JSContext *ctx, JSFunctionBytecode *b, const uint8_t 
             return js_ic_invoke_getter(ctx, receiver, getter, obj);
         }
         if ((way->kind == JS_IC_GETTER_FIELD || way->kind == JS_IC_GETTER_BOOL) &&
-            js_ic_inline_getter_enabled() && ctx->interrupt_counter > 2
+            js_ic_inline_getter_allowed(ctx->rt) && ctx->interrupt_counter > 2
 #ifdef ENABLE_DUMPS
             && !ctx->rt->dump_flags
 #endif

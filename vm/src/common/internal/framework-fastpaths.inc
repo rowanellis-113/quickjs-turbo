@@ -346,3 +346,158 @@ static int qjs_copy_data_properties_fast(JSContext *ctx, JSValue target, JSValue
     }
     return 1;
 }
+
+/* F3.1: Direct-mapped TLS shape-slot cache for ES2022 #private fields and hashed-shape
+ * transition fast path for JS_DefinePrivateField (0 per-isolate memory overhead). */
+typedef struct PrivFieldSlotCache {
+    uintptr_t rt_id;
+    uintptr_t shape_id;
+    uint32_t atom;
+    uint32_t slot;
+} PrivFieldSlotCache;
+
+#ifndef QJS_FAST_TLS_ARRAY
+#if defined(_MSC_VER)
+#define QJS_FAST_TLS_ARRAY(type, name, count, bytes)                                               \
+    static __declspec(thread) type name[count];                                                    \
+    static inline type *name##_tls_ptr(void)                                                       \
+    {                                                                                              \
+        return name;                                                                               \
+    }
+#else
+#define QJS_FAST_TLS_ARRAY(type, name, count, bytes)                                               \
+    static _Thread_local type name[count];                                                         \
+    static inline type *name##_tls_ptr(void)                                                       \
+    {                                                                                              \
+        return name;                                                                               \
+    }
+#endif
+#endif
+
+QJS_FAST_TLS_ARRAY(PrivFieldSlotCache, js_priv_field_cache, 256, 6144)
+
+static bool qjs_priv_field_get_fast(JSContext *ctx, JSObject *p, JSAtom prop, JSValue *out)
+{
+    JSRuntime *rt = ctx->rt;
+    JSShape *sh = p->shape;
+    uint32_t idx =
+        (uint32_t)((((uintptr_t)sh >> 5) ^ (uint32_t)prop ^ ((uint32_t)prop >> 8)) & 255u);
+    PrivFieldSlotCache *e = &js_priv_field_cache_tls_ptr()[idx];
+    if (likely(e->rt_id == (uintptr_t)rt && e->shape_id == (uintptr_t)sh &&
+               e->atom == (uint32_t)prop && e->slot < (uint32_t)sh->prop_count)) {
+        JSShapeProperty *prs = &get_shape_prop(sh)[e->slot];
+        if (likely(prs->atom == prop && !(prs->flags & JS_PROP_TMASK))) {
+            *out = js_dup(p->prop[e->slot].u.value);
+            return true;
+        }
+    }
+    JSProperty *pr;
+    JSShapeProperty *prs = find_own_property(&pr, p, prop);
+    if (likely(prs && !(prs->flags & JS_PROP_TMASK))) {
+        e->rt_id = (uintptr_t)rt;
+        e->shape_id = (uintptr_t)sh;
+        e->atom = (uint32_t)prop;
+        e->slot = (uint32_t)(pr - p->prop);
+        *out = js_dup(pr->u.value);
+        return true;
+    }
+    return false;
+}
+
+static bool qjs_priv_field_set_fast(JSContext *ctx, JSObject *p, JSAtom prop, JSValue val)
+{
+    JSRuntime *rt = ctx->rt;
+    JSShape *sh = p->shape;
+    uint32_t idx =
+        (uint32_t)((((uintptr_t)sh >> 5) ^ (uint32_t)prop ^ ((uint32_t)prop >> 8)) & 255u);
+    PrivFieldSlotCache *e = &js_priv_field_cache_tls_ptr()[idx];
+    if (likely(e->rt_id == (uintptr_t)rt && e->shape_id == (uintptr_t)sh &&
+               e->atom == (uint32_t)prop && e->slot < (uint32_t)sh->prop_count)) {
+        JSShapeProperty *prs = &get_shape_prop(sh)[e->slot];
+        if (likely(prs->atom == prop && !(prs->flags & JS_PROP_TMASK))) {
+            set_value(ctx, &p->prop[e->slot].u.value, val);
+            return true;
+        }
+    }
+    JSProperty *pr;
+    JSShapeProperty *prs = find_own_property(&pr, p, prop);
+    if (likely(prs && !(prs->flags & JS_PROP_TMASK))) {
+        e->rt_id = (uintptr_t)rt;
+        e->shape_id = (uintptr_t)sh;
+        e->atom = (uint32_t)prop;
+        e->slot = (uint32_t)(pr - p->prop);
+        set_value(ctx, &pr->u.value, val);
+        return true;
+    }
+    return false;
+}
+
+/* Returns: 1 = defined (val consumed), 0 = fallback (val NOT consumed), -1 = OOM (val freed). */
+static int qjs_priv_field_define_fast(JSContext *ctx, JSObject *p, JSAtom prop, JSValue val)
+{
+    JSRuntime *rt = ctx->rt;
+    JSShape *sh = p->shape;
+    if (likely(p->extensible && !p->is_exotic && p->class_id == JS_CLASS_OBJECT &&
+               !p->is_prototype && sh->is_hashed && !sh->deleted_prop_count &&
+               !__JS_AtomIsTaggedInt(prop))) {
+        /* Hashed shapes never hold duplicate atoms, so a transition hit proves prop is new. */
+        JSShape *next_sh = find_hashed_shape_prop(rt, sh, prop, JS_PROP_C_W_E);
+        if (likely(next_sh != NULL)) {
+            uint32_t cap =
+#if defined(QJS_HYBRID_INLINE_PROPERTIES) && !defined(QJS_VM_INSTRUMENT)
+                qjs_inline_property_current(p) ? qjs_inline_property_header(p)->property_capacity :
+#endif
+                                               (uint32_t)sh->prop_size;
+            if ((uint32_t)next_sh->prop_size > cap) {
+                size_t need = sizeof(JSProperty) * (size_t)next_sh->prop_size;
+#ifdef QJS_HYBRID_INLINE_PROPERTIES
+                JSProperty *new_prop = qjs_inline_property_realloc(ctx, p, need);
+#else
+                JSProperty *new_prop = js_realloc(ctx, p->prop, need);
+#endif
+                if (unlikely(!new_prop)) {
+                    JS_FreeValue(ctx, val);
+                    return -1;
+                }
+                p->prop = new_prop;
+            }
+            p->prop[sh->prop_count].u.value = val;
+            p->shape = js_dup_shape(next_sh);
+            js_free_shape(rt, sh);
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* F3.3: Fast own-property lookup for Proxy handler traps and invariant fast-skip for
+ * non-exotic Proxy targets when the target property is absent or configurable. */
+static bool qjs_proxy_get_method_fast(JSValueConst handler, JSAtom name, JSValue *out)
+{
+    if (likely(JS_VALUE_GET_TAG(handler) == JS_TAG_OBJECT)) {
+        JSObject *hp = JS_VALUE_GET_OBJ(handler);
+        if (likely(!hp->is_exotic)) {
+            JSProperty *pr;
+            JSShapeProperty *prs = find_own_property(&pr, hp, name);
+            if (likely(prs && !(prs->flags & JS_PROP_TMASK))) {
+                *out = js_dup(pr->u.value);
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+static bool qjs_proxy_invariant_fast_ok(JSValueConst target, JSAtom atom)
+{
+    JSObject *tp = JS_VALUE_GET_OBJ(target);
+    if (likely(!tp->is_exotic)) {
+        JSProperty *pr;
+        JSShapeProperty *prs = find_own_property(&pr, tp, atom);
+        if (!prs || ((prs->flags & JS_PROP_CONFIGURABLE) &&
+                     (prs->flags & JS_PROP_TMASK) != JS_PROP_AUTOINIT)) {
+            return true;
+        }
+    }
+    return false;
+}

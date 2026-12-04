@@ -234,6 +234,14 @@ def _generate_debug_interp(patched: str, build_root: Path) -> Path:
         "static JSValue JS_CallInternalDebug(JSContext *caller_ctx, JSValueConst func_obj,\n",
         1,
     )
+    getter_ic_fast = (
+        "if ((_k == JS_IC_GETTER_FIELD || _k == JS_IC_GETTER_BOOL) && ctx->interrupt_counter > 2) {"
+    )
+    if getter_ic_fast in dbg:
+        dbg = dbg.replace(
+            getter_ic_fast,
+            "if (0 && (_k == JS_IC_GETTER_FIELD || _k == JS_IC_GETTER_BOOL) && ctx->interrupt_counter > 2) {",
+        )
 
     # Initialize opcode = 0 and declare QJSDebugFrame + explicit async-return exit flag.
     if dbg.count("    int opcode, arg_allocated_size, i;\n") != 1:
@@ -645,11 +653,19 @@ def core_overlay(patched: str, raw: str, root: Path, build_root: Path) -> str:
     # 5. Generate isolated JS_CallInternalDebug BEFORE patching JS_CallInternal's entry redirect,
     #    then insert the entry redirect, exact-PC branch poll hooks, and #include "quickjs-debug-interp.inc".
     _generate_debug_interp(patched, build_root)
+    getter_ic_fast = (
+        "if ((_k == JS_IC_GETTER_FIELD || _k == JS_IC_GETTER_BOOL) && ctx->interrupt_counter > 2) {"
+    )
+    getter_ic_guarded = "if ((_k == JS_IC_GETTER_FIELD || _k == JS_IC_GETTER_BOOL) && ctx->interrupt_counter > 2 && !qjs_debug_use_debug_interp(ctx->rt)) {"
+    if getter_ic_fast in patched:
+        patched = patched.replace(getter_ic_fast, getter_ic_guarded)
     patched = _patch_branch_poll_pcs(patched, "JS_CallInternal branch interrupt PCs")
     cvm_inc = build_root.resolve() / "generated/backports/quickjs-coroutine-resume.inc"
     if cvm_inc.exists():
         cvm_src = cvm_inc.read_text(encoding="utf-8")
         cvm_patched = _patch_branch_poll_pcs(cvm_src, "JS_CVMResumeInternal branch interrupt PCs")
+        if getter_ic_fast in cvm_patched:
+            cvm_patched = cvm_patched.replace(getter_ic_fast, getter_ic_guarded)
         cvm_bytes = cvm_patched.encode("utf-8")
         if cvm_inc.read_bytes() != cvm_bytes:
             cvm_inc.write_bytes(cvm_bytes)

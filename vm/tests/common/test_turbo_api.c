@@ -1590,6 +1590,351 @@ static void test_wave_f2_literals_and_string_keys(void)
     JS_FreeRuntime(rt);
 }
 
+static JSValue f3_pass_obj_ctor(JSContext *ctx, JSValueConst new_target, int argc,
+                                JSValueConst *argv)
+{
+    (void)new_target;
+    return argc > 0 ? JS_DupValue(ctx, argv[0]) : JS_UNDEFINED;
+}
+
+static JSClassID f3_priv_oom_class_id;
+static int f3_priv_oom_finalized;
+static JSValue f3_priv_oom_holder;
+
+static void f3_priv_oom_finalizer(JSRuntime *rt, JSValue val)
+{
+    (void)rt;
+    (void)val;
+    f3_priv_oom_finalized++;
+}
+
+static JSValue f3_get_oom_val(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv)
+{
+    (void)this_val;
+    (void)argc;
+    (void)argv;
+    return JS_DupValue(ctx, f3_priv_oom_holder);
+}
+
+static void test_wave_f3_private_getters_proxy_bound(void)
+{
+    JSRuntime *rt = JS_NewRuntime();
+    assert(rt != NULL);
+    QJSTurboOptions rt_opts;
+    QJS_TurboOptionsInit(&rt_opts);
+    rt_opts.property_ic_warmup = 0;
+    assert(JS_SetRuntimeTurboOptions(rt, &rt_opts) == 0);
+    JSContext *ctx = JS_NewContext(rt);
+    assert(ctx != NULL);
+
+    /* F3.1 + F3.2: ES2022 #private fields (12 fields crossing inline->heap growth, duplicate/
+     * non-extensible/Proxy stamping, distinct class symbols) and frame-free #private / Symbol
+     * lazy & guarded getters (Hono Context.req/res/executionCtx + H3 H3Event.res patterns). */
+    const char *f3_priv_src =
+        "(function() {"
+        "  'use strict';"
+        "  let reqInits = 0, resInits = 0, h3Inits = 0;"
+        "  const kEventRes = Symbol('h3.res');"
+        "  class FakeCtx {"
+        "    #f1; #f2; #f3; #f4; #f5; #f6; #f7; #f8; #f9; #req; #res; #exec;"
+        "    constructor(id, exec) {"
+        "      this.#f1 = id; this.#f2 = id + 1; this.#f3 = id + 2; this.#f4 = id + 3;"
+        "      this.#f5 = id + 4; this.#f6 = id + 5; this.#f7 = id + 6; this.#f8 = id + 7;"
+        "      this.#f9 = id + 8; this.#req = undefined; this.#res = undefined; this.#exec = exec;"
+        "    }"
+        "    get raw() { return this.#f1; }"
+        "    setRaw(v) { this.#f1 = v; }"
+        "    sumAll() {"
+        "      return this.#f1 + this.#f2 + this.#f3 + this.#f4 + this.#f5 +"
+        "             this.#f6 + this.#f7 + this.#f8 + this.#f9;"
+        "    }"
+        "    get req() { this.#req ?\?= { id: this.#f1, n: ++reqInits }; return this.#req; }"
+        "    setReqRaw(v) { this.#req = v; }"
+        "    get res() { return this.#res ||= { id: this.#f2, n: ++resInits }; }"
+        "    setResRaw(v) { this.#res = v; }"
+        "    get executionCtx() { if (this.#exec) return this.#exec; throw new Error('no exec'); }"
+        "    get h3res() { return this[kEventRes] ||= { id: this.#f3, n: ++h3Inits }; }"
+        "  }"
+        "  function readGetters(c) { return [c.raw, c.req, c.res, c.executionCtx, c.h3res]; }"
+        "  const execObj = { waitUntil: 1 };"
+        "  for (let i = 0; i < 48; i++) {"
+        "    const c = new FakeCtx(i, execObj);"
+        "    if (c.sumAll() !== 9 * i + 36) return -1;"
+        "    const r0 = readGetters(c);"
+        "    const r1 = readGetters(c);"
+        "    if (r0[0] !== i || r1[0] !== i) return -2;"
+        "    if (r0[1] !== r1[1] || r0[1].id !== i) return -3;"
+        "    if (r0[2] !== r1[2] || r0[2].id !== i + 1) return -4;"
+        "    if (r0[3] !== execObj || r1[3] !== execObj) return -5;"
+        "    if (r0[4] !== r1[4] || r0[4].id !== i + 2) return -6;"
+        "    c.setRaw(i + 100);"
+        "    if (c.raw !== i + 100) return -7;"
+        "  }"
+        "  if (reqInits !== 48 || resInits !== 48 || h3Inits !== 48) return -8;"
+        "  /* Non-nullish falsy values (0, '', false) MUST NOT re-trigger nullish assign, but MUST re-trigger ||=. */"
+        "  const cEdge = new FakeCtx(7, null);"
+        "  cEdge.setReqRaw(0); if (cEdge.req !== 0 || reqInits !== 48) return -9;"
+        "  cEdge.setReqRaw(''); if (cEdge.req !== '' || reqInits !== 48) return -10;"
+        "  cEdge.setReqRaw(false); if (cEdge.req !== false || reqInits !== 48) return -11;"
+        "  cEdge.setReqRaw(null); const reReq = cEdge.req;"
+        "  if (!reReq || reqInits !== 49) return -12;"
+        "  cEdge.setResRaw(0); const reRes = cEdge.res;"
+        "  if (!reRes || resInits !== 49) return -13;"
+        "  /* Guarded getter MUST throw when private field is falsy. */"
+        "  let execThrew = false;"
+        "  try { void cEdge.executionCtx; } catch (e) { execThrew = (e.message === 'no exec'); }"
+        "  if (!execThrew) return -14;"
+        "  /* Foreign receiver without private brand MUST throw TypeError on all private getters. */"
+        "  for (const prop of ['raw', 'req', 'res', 'executionCtx']) {"
+        "    let threw = false;"
+        "    try { Reflect.get(FakeCtx.prototype, prop, {}); } catch (e) { threw = (e instanceof TypeError); }"
+        "    if (!threw) return -15;"
+        "  }"
+        "  /* Own accessor for kEventRes or exotic Proxy receiver MUST NOT be bypassed by Symbol getter. */"
+        "  const cAcc = new FakeCtx(1, execObj);"
+        "  let ownSymGets = 0;"
+        "  const customH3 = { custom: true };"
+        "  Object.defineProperty(cAcc, kEventRes, { configurable: true, get() { ownSymGets++; return customH3; } });"
+        "  if (cAcc.h3res !== customH3 || ownSymGets !== 1) return -16;"
+        "  let proxySymGets = 0;"
+        "  const pEv = new Proxy(new FakeCtx(2, execObj), {"
+        "    get(t, k, r) { if (k === kEventRes) { proxySymGets++; return customH3; } return Reflect.get(t, k, r); }"
+        "  });"
+        "  if (pEv.h3res !== customH3 || proxySymGets !== 1) return -17;"
+        "  /* Duplicate private field, non-extensible receiver, Proxy stamping, distinct class symbols. */"
+        "  class PassBase { constructor(o) { if (o !== undefined) return o; } }"
+        "  class PrivSub extends PassBase { #x = 42; getX() { return this.#x; } setX(v) { this.#x = v; } }"
+        "  const ps = new PrivSub();"
+        "  let dupThrew = false;"
+        "  try { new PrivSub(ps); } catch (e) { dupThrew = (e instanceof TypeError); }"
+        "  if (!dupThrew) return -18;"
+        "  let nonExtThrew = false;"
+        "  try { new PrivSub(Object.preventExtensions({})); } catch (e) { nonExtThrew = (e instanceof TypeError); }"
+        "  if (!nonExtThrew) return -19;"
+        "  const stampedProxy = new PrivSub(new Proxy({}, {}));"
+        "  if (PrivSub.prototype.getX.call(stampedProxy) !== 42) return -20;"
+        "  PrivSub.prototype.setX.call(stampedProxy, 99);"
+        "  if (PrivSub.prototype.getX.call(stampedProxy) !== 99) return -21;"
+        "  const mkClass = () => class { #k; constructor(v) { this.#k = v; } get k() { return this.#k; } };"
+        "  const C1 = mkClass(), C2 = mkClass();"
+        "  const i1 = new C1(11), i2 = new C2(22);"
+        "  if (i1.k !== 11 || i2.k !== 22) return -22;"
+        "  let crossThrew = false;"
+        "  try { Reflect.get(C1.prototype, 'k', i2); } catch (e) { crossThrew = (e instanceof TypeError); }"
+        "  if (!crossThrew) return -23;"
+        "  /* Replacing prototype direct-private getter MUST invalidate JS_IC_GETTER_FIELD. */"
+        "  function readK(o) { return o.k; }"
+        "  for (let i = 0; i < 32; i++) if (readK(i1) !== 11) return -24;"
+        "  Object.defineProperty(C1.prototype, 'k', { configurable: true, get() { return 777; } });"
+        "  if (readK(i1) !== 777) return -25;"
+        "  return 1;"
+        "})()";
+    assert(eval_int32(ctx, f3_priv_src, "f3_priv_getters.js") == 1);
+
+    /* F3.3: Proxy get/set invariant fast-skip, plain/accessor/inherited handler traps,
+     * and zero-bound-arg Function.prototype.bind direct dispatch. */
+    const char *f3_proxy_bound_src =
+        "(function() {"
+        "  'use strict';"
+        "  /* Hot configurable & absent target properties on Proxy (itty-router pattern). */"
+        "  const target = { a: 1, b: 2 };"
+        "  const p = new Proxy(target, {"
+        "    get(t, k, r) { return k in t ? t[k] * 10 : 'dyn:' + String(k); },"
+        "    set(t, k, v) { t[k] = v; return true; }"
+        "  });"
+        "  for (let i = 0; i < 64; i++) {"
+        "    if (p.a !== 10 || p.b !== 20 || p.missing !== 'dyn:missing') return -1;"
+        "    p.c = i;"
+        "    if (target.c !== i) return -2;"
+        "  }"
+        "  /* Non-configurable non-writable data invariant MUST throw on mismatch. */"
+        "  Object.defineProperty(target, 'locked', { value: 5, writable: false, configurable: false });"
+        "  let invGetThrew = false;"
+        "  try { void p.locked; } catch (e) { invGetThrew = (e instanceof TypeError); }"
+        "  if (!invGetThrew) return -3;"
+        "  const pMatch = new Proxy(target, { get(t, k) { return t[k]; }, set() { return true; } });"
+        "  if (pMatch.locked !== 5) return -4;"
+        "  let invSetThrew = false;"
+        "  try { pMatch.locked = 6; } catch (e) { invSetThrew = (e instanceof TypeError); }"
+        "  if (!invSetThrew) return -5;"
+        "  /* Non-configurable accessor with undefined getter/setter MUST enforce invariants. */"
+        "  Object.defineProperty(target, 'writeOnly', { set() {}, configurable: false });"
+        "  const pAcc = new Proxy(target, { get() { return 1; }, set() { return true; } });"
+        "  let invAccGetThrew = false;"
+        "  try { void pAcc.writeOnly; } catch (e) { invAccGetThrew = (e instanceof TypeError); }"
+        "  if (!invAccGetThrew) return -6;"
+        "  Object.defineProperty(target, 'readOnly', { get() { return 3; }, configurable: false });"
+        "  let invAccSetThrew = false;"
+        "  try { pAcc.readOnly = 9; } catch (e) { invAccSetThrew = (e instanceof TypeError); }"
+        "  if (!invAccSetThrew) return -7;"
+        "  /* Handler with accessor trap & inherited trap MUST still be observed. */"
+        "  let hTrapGets = 0;"
+        "  const pGetterH = new Proxy({ x: 3 }, {"
+        "    get get() { hTrapGets++; return (t, k) => t[k] + 1; }"
+        "  });"
+        "  if (pGetterH.x !== 4 || hTrapGets !== 1) return -8;"
+        "  const protoH = { get(t, k) { return t[k] + 2; } };"
+        "  const pInhH = new Proxy({ x: 3 }, Object.create(protoH));"
+        "  if (pInhH.x !== 5) return -9;"
+        "  /* Nested Proxy target (exotic target) MUST run inner getOwnPropertyDescriptor trap. */"
+        "  let innerGopd = 0;"
+        "  const innerP = new Proxy({ z: 1 }, {"
+        "    getOwnPropertyDescriptor(t, k) { innerGopd++; return Reflect.getOwnPropertyDescriptor(t, k); }"
+        "  });"
+        "  const outerP = new Proxy(innerP, { get() { return 99; } });"
+        "  if (outerP.z !== 99 || innerGopd !== 1) return -10;"
+        "  /* Revoked Proxy MUST throw TypeError. */"
+        "  const rev = Proxy.revocable({ a: 1 }, { get(t, k) { return t[k]; } });"
+        "  rev.revoke();"
+        "  let revThrew = false;"
+        "  try { void rev.proxy.a; } catch (e) { revThrew = (e instanceof TypeError); }"
+        "  if (!revThrew) return -11;"
+        "  /* Zero-bound-arg Function.prototype.bind direct dispatch + construct + new.target. */"
+        "  const host = { base: 100 };"
+        "  function add(a, b, c) { return this.base + a + (b || 0) + (c || 0); }"
+        "  const b0 = add.bind(host);"
+        "  const b2 = add.bind(host, 10, 20);"
+        "  const bChain = b0.bind({ base: 999 });"
+        "  for (let i = 0; i < 64; i++) {"
+        "    if (b0(i, 1, 2) !== 103 + i) return -12;"
+        "    if (b2(i) !== 130 + i) return -13;"
+        "    if (bChain(i) !== 100 + i) return -14;"
+        "  }"
+        "  class Box { constructor(x, y) { this.x = x; this.y = y; this.nt = new.target; } }"
+        "  class SubBox extends Box {}"
+        "  const BoundBox = Box.bind(null);"
+        "  const bx1 = new BoundBox(3, 4);"
+        "  if (bx1.x !== 3 || bx1.y !== 4 || bx1.nt !== Box) return -15;"
+        "  const bx2 = Reflect.construct(BoundBox, [5, 6], SubBox);"
+        "  if (bx2.x !== 5 || bx2.y !== 6 || bx2.nt !== SubBox) return -16;"
+        "  return 1;"
+        "})()";
+    assert(eval_int32(ctx, f3_proxy_bound_src, "f3_proxy_bound.js") == 1);
+
+    /* P1-01: IsHTMLDDA host objects have Boolean(obj) === false; ||=/if-guard getters MUST
+     * run their fallback/RHS initializer while ??= MUST preserve the IsHTMLDDA object. */
+    JSValue dda_obj = JS_NewObject(ctx);
+    assert(!JS_IsException(dda_obj));
+    JS_SetIsHTMLDDA(ctx, dda_obj);
+    JSValue fn_dda = eval_val(
+        ctx,
+        "(function(dda) {"
+        "  'use strict';"
+        "  if (Boolean(dda) !== false) return -1;"
+        "  let reqInits = 0, resInits = 0, symInits = 0;"
+        "  const kSym = Symbol('dda.res');"
+        "  class DdaCtx {"
+        "    #req; #res; #exec;"
+        "    constructor(v) { this.#req = v; this.#res = v; this.#exec = v; this[kSym] = v; }"
+        "    get req() { this.#req ?\?= { tag: 'req', n: ++reqInits }; return this.#req; }"
+        "    get res() { return this.#res ||= { tag: 'res', n: ++resInits }; }"
+        "    get exec() { if (this.#exec) return this.#exec; throw new Error('no exec'); }"
+        "    get symRes() { return this[kSym] ||= { tag: 'sym', n: ++symInits }; }"
+        "  }"
+        "  const warm = new DdaCtx({ truthy: true });"
+        "  function readAll(c) { return [c.req, c.res, c.exec, c.symRes]; }"
+        "  for (let i = 0; i < 32; i++) readAll(warm);"
+        "  if (reqInits !== 0 || resInits !== 0 || symInits !== 0) return -2;"
+        "  const c = new DdaCtx(dda);"
+        "  /* nullish assign MUST preserve IsHTMLDDA with 0 RHS side effects. */"
+        "  if (c.req !== dda || reqInits !== 0) return -3;"
+        "  /* ||= on #private MUST run RHS initializer once and replace dda. */"
+        "  const r1 = c.res;"
+        "  if (r1 === dda || !r1 || r1.tag !== 'res' || resInits !== 1) return -4;"
+        "  if (c.res !== r1 || resInits !== 1) return -5;"
+        "  /* Guarded if (this.#exec) MUST treat IsHTMLDDA as falsy and throw. */"
+        "  let execThrew = false;"
+        "  try { void c.exec; } catch (e) { execThrew = (e.message === 'no exec'); }"
+        "  if (!execThrew) return -6;"
+        "  /* ||= on Symbol MUST run RHS initializer once and replace dda. */"
+        "  const s1 = c.symRes;"
+        "  if (s1 === dda || !s1 || s1.tag !== 'sym' || symInits !== 1) return -7;"
+        "  if (c.symRes !== s1 || symInits !== 1) return -8;"
+        "  return 1;"
+        "})",
+        "f3_ishtmldda.js");
+    assert(!JS_IsException(fn_dda));
+    JSValue dda_res = JS_Call(ctx, fn_dda, JS_UNDEFINED, 1, &dda_obj);
+    int32_t dda_code = 0;
+    assert(!JS_IsException(dda_res) && JS_ToInt32(ctx, &dda_code, dda_res) == 0 && dda_code == 1);
+    JS_FreeValue(ctx, dda_res);
+    JS_FreeValue(ctx, fn_dda);
+    JS_FreeValue(ctx, dda_obj);
+
+    /* OOM during JS_DefinePrivateField transition (must fail cleanly and release refcounted val):
+     * C base constructor returns o with zero allocation in super(o), #p = getVal() supplies a
+     * refcounted host object with an observable finalizer directly to OP_define_private_field,
+     * and 2-slot {a:1,b:2} forces qjs_priv_field_define_fast to grow prop storage 2 -> 6 slots. */
+    f3_priv_oom_class_id = 0;
+    f3_priv_oom_finalized = 0;
+    JS_NewClassID(rt, &f3_priv_oom_class_id);
+    JSClassDef oom_cls_def = {"F3PrivOomProbe", f3_priv_oom_finalizer, NULL, NULL, NULL};
+    assert(JS_NewClass(rt, f3_priv_oom_class_id, &oom_cls_def) == 0);
+    JSValue priv_val = JS_NewObjectClass(ctx, f3_priv_oom_class_id);
+    assert(!JS_IsException(priv_val));
+    f3_priv_oom_holder = priv_val;
+    JSValue pass_base =
+        JS_NewCFunction2(ctx, f3_pass_obj_ctor, "PassBase", 1, JS_CFUNC_constructor, 0);
+    assert(JS_SetPropertyStr(ctx, pass_base, "prototype", JS_NewObject(ctx)) >= 0);
+    JSValue get_val_fn = JS_NewCFunction(ctx, f3_get_oom_val, "getVal", 0);
+    JSValue mk_oom = eval_val(ctx,
+                              "(function(Base, getVal) {"
+                              "  class S extends Base {"
+                              "    #p = getVal();"
+                              "    constructor(o) { super(o); }"
+                              "    static read(o) { return o.#p; }"
+                              "  }"
+                              "  return { S, read: (o) => S.read(o) };"
+                              "})",
+                              "f3_priv_oom_fn.js");
+    JSValue mk_args[2] = {pass_base, get_val_fn};
+    JSValue fn_priv_oom = JS_Call(ctx, mk_oom, JS_UNDEFINED, 2, mk_args);
+    JS_FreeValue(ctx, mk_oom);
+    JS_FreeValue(ctx, get_val_fn);
+    JS_FreeValue(ctx, pass_base);
+    JSValue ctor_s = JS_GetPropertyStr(ctx, fn_priv_oom, "S");
+    JSValue fn_read = JS_GetPropertyStr(ctx, fn_priv_oom, "read");
+    JSValue priv_warm_obj = eval_val(ctx, "({ a: 1, b: 2 })", "f3_priv_warm_obj.js");
+    JSValue priv_oom_obj = eval_val(ctx, "({ a: 1, b: 2 })", "f3_priv_oom_obj.js");
+    assert(!JS_IsException(fn_priv_oom) && !JS_IsException(ctor_s) && !JS_IsException(fn_read) &&
+           !JS_IsException(priv_warm_obj) && !JS_IsException(priv_oom_obj));
+    JSValue pwarm_r = JS_CallConstructor(ctx, ctor_s, 1, &priv_warm_obj);
+    assert(!JS_IsException(pwarm_r));
+    JS_FreeValue(ctx, pwarm_r);
+    JSMemoryUsage pcur;
+    JS_ComputeMemoryUsage(rt, &pcur);
+    JS_SetMemoryLimit(rt, (size_t)pcur.malloc_size);
+    JSValue poom_r = JS_CallConstructor(ctx, ctor_s, 1, &priv_oom_obj);
+    assert(JS_IsException(poom_r));
+    JS_SetMemoryLimit(rt, (size_t)-1);
+    JS_FreeValue(ctx, JS_GetException(ctx));
+    /* External ref must remain alive and failed define must NOT have stamped #p. */
+    assert(f3_priv_oom_finalized == 0);
+    JSValue pread_fail = JS_Call(ctx, fn_read, JS_UNDEFINED, 1, &priv_oom_obj);
+    assert(JS_IsException(pread_fail));
+    JS_FreeValue(ctx, JS_GetException(ctx));
+    /* Retry after lifting memory limit must succeed and expose #p === priv_val. */
+    JSValue pretry_r = JS_CallConstructor(ctx, ctor_s, 1, &priv_oom_obj);
+    assert(!JS_IsException(pretry_r));
+    JS_FreeValue(ctx, pretry_r);
+    JSValue pread_ok = JS_Call(ctx, fn_read, JS_UNDEFINED, 1, &priv_oom_obj);
+    assert(!JS_IsException(pread_ok) && JS_IsStrictEqual(ctx, pread_ok, priv_val) == 1);
+    JS_FreeValue(ctx, pread_ok);
+    JS_FreeValue(ctx, priv_oom_obj);
+    JS_FreeValue(ctx, priv_warm_obj);
+    JS_FreeValue(ctx, fn_read);
+    JS_FreeValue(ctx, ctor_s);
+    JS_FreeValue(ctx, fn_priv_oom);
+    f3_priv_oom_holder = JS_UNDEFINED;
+    JS_FreeValue(ctx, priv_val);
+    JS_RunGC(rt);
+    /* Releasing the final external reference must finalize priv_val exactly once (no leak). */
+    assert(f3_priv_oom_finalized == 1);
+
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
+}
+
 int main(void)
 {
 #ifdef QJS_DEBUGGER
@@ -1607,6 +1952,7 @@ int main(void)
     test_hybrid_gc_root_free_immediate_finalization();
     test_wave_f1_fastpaths();
     test_wave_f2_literals_and_string_keys();
+    test_wave_f3_private_getters_proxy_bound();
     puts("TURBO_API_PASS");
     return 0;
 }

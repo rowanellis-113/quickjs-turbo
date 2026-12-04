@@ -803,6 +803,207 @@ fixes.append(
     )
 )
 
+# Wave F3.1: ES2022 #private field TLS slot cache and hashed-shape define transition.
+priv_old = (
+    "static int JS_DefinePrivateField(JSContext *ctx, JSValueConst obj,\n"
+    "                                 JSValue name, JSValue val)\n"
+    "{\n"
+    "    JSObject *p;\n"
+    "    JSShapeProperty *prs;\n"
+    "    JSProperty *pr;\n"
+    "    JSAtom prop;\n"
+    "\n"
+    "    if (unlikely(JS_VALUE_GET_TAG(obj) != JS_TAG_OBJECT)) {\n"
+    "        JS_ThrowTypeErrorNotAnObject(ctx);\n"
+    "        goto fail;\n"
+    "    }\n"
+    "    /* safety check */\n"
+    "    if (unlikely(JS_VALUE_GET_TAG(name) != JS_TAG_SYMBOL)) {\n"
+    "        JS_ThrowTypeErrorNotASymbol(ctx);\n"
+    "        goto fail;\n"
+    "    }\n"
+    "    prop = js_symbol_to_atom(ctx, name);\n"
+    "    p = JS_VALUE_GET_OBJ(obj);\n"
+    "    if (unlikely(!p->extensible)) {\n"
+    '        JS_ThrowTypeError(ctx, "object is not extensible");\n'
+    "        goto fail;\n"
+    "    }\n"
+    "    prs = find_own_property(&pr, p, prop);"
+)
+priv_new = (
+    "static int qjs_priv_field_define_fast(JSContext *ctx, JSObject *p, JSAtom prop, JSValue val); static bool qjs_priv_field_get_fast(JSContext *ctx, JSObject *p, JSAtom prop, JSValue *out); static bool qjs_priv_field_set_fast(JSContext *ctx, JSObject *p, JSAtom prop, JSValue val);\n"
+    "static int JS_DefinePrivateField(JSContext *ctx, JSValueConst obj,\n"
+    "                                 JSValue name, JSValue val) {\n"
+    "    JSObject *p;\n"
+    "    JSShapeProperty *prs;\n"
+    "    JSProperty *pr;\n"
+    "    JSAtom prop;\n"
+    "\n"
+    "    if (unlikely(JS_VALUE_GET_TAG(obj) != JS_TAG_OBJECT)) {\n"
+    "        JS_ThrowTypeErrorNotAnObject(ctx);\n"
+    "        goto fail;\n"
+    "    }\n"
+    "    /* safety check */\n"
+    "    if (unlikely(JS_VALUE_GET_TAG(name) != JS_TAG_SYMBOL)) {\n"
+    "        JS_ThrowTypeErrorNotASymbol(ctx);\n"
+    "        goto fail;\n"
+    "    }\n"
+    "    prop = js_symbol_to_atom(ctx, name);\n"
+    "    p = JS_VALUE_GET_OBJ(obj);\n"
+    "    if (unlikely(!p->extensible)) {\n"
+    '        JS_ThrowTypeError(ctx, "object is not extensible");\n'
+    "        goto fail;\n"
+    "    }\n"
+    "    { int fast_r = qjs_priv_field_define_fast(ctx, p, prop, val); if (fast_r != 0) return fast_r < 0 ? -1 : 0; } prs = find_own_property(&pr, p, prop);"
+)
+assert priv_old.count("\n") == priv_new.count("\n")
+if patched.count(priv_old) != 1:
+    raise ValueError("JS_DefinePrivateField anchor changed")
+patched = patched.replace(priv_old, priv_new, 1)
+
+priv_get_old = (
+    "    prop = js_symbol_to_atom(ctx, name);\n"
+    "    p = JS_VALUE_GET_OBJ(obj);\n"
+    "    prs = find_own_property(&pr, p, prop);\n"
+    "    if (!prs) {\n"
+    "        JS_ThrowTypeErrorPrivateNotFound(ctx, prop);\n"
+    "        return JS_EXCEPTION;\n"
+    "    }"
+)
+priv_get_new = (
+    "    prop = js_symbol_to_atom(ctx, name);\n"
+    "    p = JS_VALUE_GET_OBJ(obj);\n"
+    "    { JSValue out; if (likely(qjs_priv_field_get_fast(ctx, p, prop, &out))) return out; } prs = find_own_property(&pr, p, prop);\n"
+    "    if (!prs) {\n"
+    "        JS_ThrowTypeErrorPrivateNotFound(ctx, prop);\n"
+    "        return JS_EXCEPTION;\n"
+    "    }"
+)
+assert priv_get_old.count("\n") == priv_get_new.count("\n")
+if patched.count(priv_get_old) != 1:
+    raise ValueError("JS_GetPrivateField anchor changed")
+patched = patched.replace(priv_get_old, priv_get_new, 1)
+
+priv_set_old = (
+    "    prop = js_symbol_to_atom(ctx, name);\n"
+    "    p = JS_VALUE_GET_OBJ(obj);\n"
+    "    prs = find_own_property(&pr, p, prop);\n"
+    "    if (!prs) {\n"
+    "        JS_ThrowTypeErrorPrivateNotFound(ctx, prop);\n"
+    "    fail:"
+)
+priv_set_new = (
+    "    prop = js_symbol_to_atom(ctx, name);\n"
+    "    p = JS_VALUE_GET_OBJ(obj);\n"
+    "    if (likely(qjs_priv_field_set_fast(ctx, p, prop, val))) return 0; prs = find_own_property(&pr, p, prop);\n"
+    "    if (!prs) {\n"
+    "        JS_ThrowTypeErrorPrivateNotFound(ctx, prop);\n"
+    "    fail:"
+)
+assert priv_set_old.count("\n") == priv_set_new.count("\n")
+if patched.count(priv_set_old) != 1:
+    raise ValueError("JS_SetPrivateField anchor changed")
+patched = patched.replace(priv_set_old, priv_set_new, 1)
+
+# Wave F3.3: Zero-bound-arg direct dispatch in js_call_bound_function.
+bound_old = (
+    "    p = JS_VALUE_GET_OBJ(func_obj);\n"
+    "    bf = p->u.bound_function;\n"
+    "    arg_count = bf->argc + argc;"
+)
+bound_new = (
+    "    p = JS_VALUE_GET_OBJ(func_obj);\n"
+    "    bf = p->u.bound_function;\n"
+    "    if (bf->argc == 0) { if (unlikely(js_check_stack_overflow(ctx->rt, 0))) return JS_ThrowStackOverflow(ctx); if (!(flags & JS_CALL_FLAG_CONSTRUCTOR)) return JS_Call(ctx, bf->func_obj, bf->this_val, argc, argv); new_target = js_same_value(ctx, func_obj, this_obj) ? bf->func_obj : this_obj; return JS_CallConstructor2(ctx, bf->func_obj, new_target, argc, argv); } arg_count = bf->argc + argc;"
+)
+assert bound_old.count("\n") == bound_new.count("\n")
+if patched.count(bound_old) != 1:
+    raise ValueError("js_call_bound_function anchor changed")
+patched = patched.replace(bound_old, bound_new, 1)
+
+# Wave F3.3: Proxy plain-handler trap lookup and non-exotic target invariant fast-skip.
+proxy_method_old = (
+    "static JSProxyData *get_proxy_method(JSContext *ctx, JSValue *pmethod,\n"
+    "                                     JSValueConst obj, JSAtom name)\n"
+    "{\n"
+    "    JSProxyData *s = JS_GetOpaque(obj, JS_CLASS_PROXY);\n"
+    "    JSValue method;\n"
+    "\n"
+    "    /* safer to test recursion in all proxy methods */\n"
+    "    if (js_check_stack_overflow(ctx->rt, 0)) {\n"
+    "        JS_ThrowStackOverflow(ctx);\n"
+    "        return NULL;\n"
+    "    }\n"
+    "\n"
+    "    /* 's' should never be NULL */\n"
+    "    if (s->is_revoked) {\n"
+    "        JS_ThrowTypeErrorRevokedProxy(ctx);\n"
+    "        return NULL;\n"
+    "    }\n"
+    "    method = JS_GetProperty(ctx, s->handler, name);"
+)
+proxy_method_new = (
+    "static bool qjs_proxy_get_method_fast(JSValueConst handler, JSAtom name, JSValue *out); static bool qjs_proxy_invariant_fast_ok(JSValueConst target, JSAtom atom);\n"
+    "static JSProxyData *get_proxy_method(JSContext *ctx, JSValue *pmethod,\n"
+    "                                     JSValueConst obj, JSAtom name) {\n"
+    "    JSProxyData *s = JS_GetOpaque(obj, JS_CLASS_PROXY);\n"
+    "    JSValue method;\n"
+    "\n"
+    "    /* safer to test recursion in all proxy methods */\n"
+    "    if (js_check_stack_overflow(ctx->rt, 0)) {\n"
+    "        JS_ThrowStackOverflow(ctx);\n"
+    "        return NULL;\n"
+    "    }\n"
+    "\n"
+    "    /* 's' should never be NULL */\n"
+    "    if (s->is_revoked) {\n"
+    "        JS_ThrowTypeErrorRevokedProxy(ctx);\n"
+    "        return NULL;\n"
+    "    }\n"
+    "    if (!qjs_proxy_get_method_fast(s->handler, name, &method)) method = JS_GetProperty(ctx, s->handler, name);"
+)
+assert proxy_method_old.count("\n") == proxy_method_new.count("\n")
+if patched.count(proxy_method_old) != 1:
+    raise ValueError("get_proxy_method anchor changed")
+patched = patched.replace(proxy_method_old, proxy_method_new, 1)
+
+proxy_get_old = (
+    "    if (JS_IsException(ret))\n"
+    "        return JS_EXCEPTION;\n"
+    "    res = JS_GetOwnPropertyInternal(ctx, &desc, JS_VALUE_GET_OBJ(s->target), atom);"
+)
+proxy_get_new = (
+    "    if (JS_IsException(ret))\n"
+    "        return JS_EXCEPTION;\n"
+    "    if (likely(qjs_proxy_invariant_fast_ok(s->target, atom))) return ret; res = JS_GetOwnPropertyInternal(ctx, &desc, JS_VALUE_GET_OBJ(s->target), atom);"
+)
+assert proxy_get_old.count("\n") == proxy_get_new.count("\n")
+if patched.count(proxy_get_old) != 1:
+    raise ValueError("js_proxy_get invariant anchor changed")
+patched = patched.replace(proxy_get_old, proxy_get_new, 1)
+
+proxy_set_old = (
+    "    if (ret) {\n"
+    "        JSPropertyDescriptor desc;\n"
+    "        res = JS_GetOwnPropertyInternal(ctx, &desc, JS_VALUE_GET_OBJ(s->target), atom);"
+)
+proxy_set_new = (
+    "    if (ret) {\n"
+    "        JSPropertyDescriptor desc;\n"
+    "        if (likely(qjs_proxy_invariant_fast_ok(s->target, atom))) return true; res = JS_GetOwnPropertyInternal(ctx, &desc, JS_VALUE_GET_OBJ(s->target), atom);"
+)
+assert proxy_set_old.count("\n") == proxy_set_new.count("\n")
+if patched.count(proxy_set_old) != 1:
+    raise ValueError("js_proxy_set invariant anchor changed")
+patched = patched.replace(proxy_set_old, proxy_set_new, 1)
+
+fixes.append(
+    dict(
+        mechanism="Wave F3 common-C fast paths (#private field cache/define, Proxy trap/invariant fast-skip, zero-arg bound call)",
+        source="src/common/internal/framework-fastpaths.inc",
+    )
+)
+
 if args.debugger:
     from debugger import core_overlay as debugger_overlay
 
