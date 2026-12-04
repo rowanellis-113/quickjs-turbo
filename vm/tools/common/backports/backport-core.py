@@ -1094,6 +1094,150 @@ fixes.append(
     )
 )
 
+# Wave F5.1: Single-pass memchr/table fast paths in decodeURI/decodeURIComponent & encodeURI/encodeURIComponent
+# (post-JS_ToString so wrapped String objects & ropes also hit batch 8-bit decoding, and clean slices copy compactly).
+dec_uri_old = (
+    "static JSValue js_global_decodeURI(JSContext *ctx, JSValueConst this_val,\n"
+    "                                   int argc, JSValueConst *argv, int isComponent)\n"
+    "{\n"
+    "    JSValue str;\n"
+    "    StringBuffer b_s, *b = &b_s;\n"
+    "    JSString *p;\n"
+    "    int k, c, c1, n, c_min;\n"
+    "\n"
+    "    str = JS_ToString(ctx, argv[0]);\n"
+    "    if (JS_IsException(str))\n"
+    "        return str;"
+)
+dec_uri_new = (
+    "static JSValue qjs_decode_uri_str_fast(JSContext *ctx, JSValue str, int isComponent);\n"
+    "static JSValue js_global_decodeURI(JSContext *ctx, JSValueConst this_val,\n"
+    "                                   int argc, JSValueConst *argv, int isComponent) {\n"
+    "    JSValue str;\n"
+    "    StringBuffer b_s, *b = &b_s;\n"
+    "    JSString *p;\n"
+    "    int k, c, c1, n, c_min;\n"
+    "\n"
+    "    str = JS_ToString(ctx, argv[0]);\n"
+    "    if (JS_IsException(str))\n"
+    "        return str; { JSValue fast_u = qjs_decode_uri_str_fast(ctx, str, isComponent); if (!JS_IsUndefined(fast_u)) return fast_u; }"
+)
+assert dec_uri_old.count("\n") == dec_uri_new.count("\n")
+if patched.count(dec_uri_old) != 1:
+    raise ValueError("js_global_decodeURI anchor changed")
+patched = patched.replace(dec_uri_old, dec_uri_new, 1)
+
+enc_uri_old = (
+    "static JSValue js_global_encodeURI(JSContext *ctx, JSValueConst this_val,\n"
+    "                                   int argc, JSValueConst *argv,\n"
+    "                                   int isComponent)\n"
+    "{\n"
+    "    JSValue str;\n"
+    "    StringBuffer b_s, *b = &b_s;\n"
+    "    JSString *p;\n"
+    "    int k, c, c1;\n"
+    "\n"
+    "    str = JS_ToString(ctx, argv[0]);\n"
+    "    if (JS_IsException(str))\n"
+    "        return str;"
+)
+enc_uri_new = (
+    "static JSValue qjs_encode_uri_str_fast(JSContext *ctx, JSValue str, int isComponent);\n"
+    "static JSValue js_global_encodeURI(JSContext *ctx, JSValueConst this_val,\n"
+    "                                   int argc, JSValueConst *argv,\n"
+    "                                   int isComponent) {\n"
+    "    JSValue str;\n"
+    "    StringBuffer b_s, *b = &b_s;\n"
+    "    JSString *p;\n"
+    "    int k, c, c1;\n"
+    "\n"
+    "    str = JS_ToString(ctx, argv[0]);\n"
+    "    if (JS_IsException(str))\n"
+    "        return str; { JSValue fast_e = qjs_encode_uri_str_fast(ctx, str, isComponent); if (!JS_IsUndefined(fast_e)) return fast_e; }"
+)
+assert enc_uri_old.count("\n") == enc_uri_new.count("\n")
+if patched.count(enc_uri_old) != 1:
+    raise ValueError("js_global_encodeURI anchor changed")
+patched = patched.replace(enc_uri_old, enc_uri_new, 1)
+
+# Wave F5.2: Zero-alloc 8-bit decimal parseInt fast path.
+pint_old = (
+    "static JSValue js_parseInt(JSContext *ctx, JSValueConst this_val,\n"
+    "                           int argc, JSValueConst *argv)\n"
+    "{\n"
+    "    const char *str, *p;"
+)
+pint_new = (
+    "static JSValue qjs_parse_int_fast(JSContext *ctx, int argc, JSValueConst *argv);\n"
+    "static JSValue js_parseInt(JSContext *ctx, JSValueConst this_val,\n"
+    "                           int argc, JSValueConst *argv) {\n"
+    "    const char *str, *p; { JSValue fast_i = qjs_parse_int_fast(ctx, argc, argv); if (!JS_IsUndefined(fast_i)) return fast_i; }"
+)
+assert pint_old.count("\n") == pint_new.count("\n")
+if patched.count(pint_old) != 1:
+    raise ValueError("js_parseInt anchor changed")
+patched = patched.replace(pint_old, pint_new, 1)
+
+# Wave F5.3: memchr/memcmp fast paths for indexOf/lastIndexOf and includes/startsWith/endsWith.
+idxof_old = (
+    "static JSValue js_string_indexOf(JSContext *ctx, JSValueConst this_val,\n"
+    "                                 int argc, JSValueConst *argv, int lastIndexOf)\n"
+    "{\n"
+    "    JSValue str, v;"
+)
+idxof_new = (
+    "static JSValue qjs_string_indexof_fast(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv, int lastIndexOf);\n"
+    "static JSValue js_string_indexOf(JSContext *ctx, JSValueConst this_val,\n"
+    "                                 int argc, JSValueConst *argv, int lastIndexOf) {\n"
+    "    JSValue str, v; { JSValue fast_ix = qjs_string_indexof_fast(ctx, this_val, argc, argv, lastIndexOf); if (!JS_IsUndefined(fast_ix)) return fast_ix; }"
+)
+assert idxof_old.count("\n") == idxof_new.count("\n")
+if patched.count(idxof_old) != 1:
+    raise ValueError("js_string_indexOf anchor changed")
+patched = patched.replace(idxof_old, idxof_new, 1)
+
+incl_old = (
+    "static JSValue js_string_includes(JSContext *ctx, JSValueConst this_val,\n"
+    "                                  int argc, JSValueConst *argv, int magic)\n"
+    "{\n"
+    "    JSValue str, v = JS_UNDEFINED;"
+)
+incl_new = (
+    "static JSValue qjs_string_includes_fast(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv, int magic);\n"
+    "static JSValue js_string_includes(JSContext *ctx, JSValueConst this_val,\n"
+    "                                  int argc, JSValueConst *argv, int magic) {\n"
+    "    JSValue str, v = JS_UNDEFINED; { JSValue fast_inc = qjs_string_includes_fast(ctx, this_val, argc, argv, magic); if (!JS_IsUndefined(fast_inc)) return fast_inc; }"
+)
+assert incl_old.count("\n") == incl_new.count("\n")
+if patched.count(incl_old) != 1:
+    raise ValueError("js_string_includes anchor changed")
+patched = patched.replace(incl_old, incl_new, 1)
+
+# Wave F5.4: Fast path for String.prototype.padStart / padEnd.
+pad_old = (
+    "static JSValue js_string_pad(JSContext *ctx, JSValueConst this_val,\n"
+    "                             int argc, JSValueConst *argv, int padEnd)\n"
+    "{\n"
+    "    JSValue str, v = JS_UNDEFINED;"
+)
+pad_new = (
+    "static JSValue qjs_string_pad_fast(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv, int padEnd);\n"
+    "static JSValue js_string_pad(JSContext *ctx, JSValueConst this_val,\n"
+    "                             int argc, JSValueConst *argv, int padEnd) {\n"
+    "    JSValue str, v = JS_UNDEFINED; { JSValue fast_p = qjs_string_pad_fast(ctx, this_val, argc, argv, padEnd); if (!JS_IsUndefined(fast_p)) return fast_p; }"
+)
+assert pad_old.count("\n") == pad_new.count("\n")
+if patched.count(pad_old) != 1:
+    raise ValueError("js_string_pad anchor changed")
+patched = patched.replace(pad_old, pad_new, 1)
+
+fixes.append(
+    dict(
+        mechanism="Wave F5 common-C fast paths (decodeURI/encodeURI, parseInt decimal, indexOf/includes/startsWith/endsWith, padStart/padEnd)",
+        source="src/common/internal/framework-fastpaths.inc",
+    )
+)
+
 if args.debugger:
     from debugger import core_overlay as debugger_overlay
 

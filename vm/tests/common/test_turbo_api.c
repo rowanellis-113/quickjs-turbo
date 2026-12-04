@@ -2699,6 +2699,337 @@ static void test_wave_f4_pending_await(void)
     }
 }
 
+static void test_wave_f5_uri_parseint_string_fastpaths(void)
+{
+    F4TrackAlloc st;
+    memset(&st, 0, sizeof(st));
+    JSRuntime *rt = JS_NewRuntime2(&f4_track_mf, &st);
+    assert(rt != NULL);
+    JSContext *ctx = JS_NewContext(rt);
+    assert(ctx != NULL);
+
+    const char *f5_src =
+        "(function() {\n"
+        "  'use strict';\n"
+        "  /* F5.1: decodeURI / decodeURIComponent / encodeURI / encodeURIComponent */\n"
+        "  const clean8 = ['region', 'eu-west', 'sort', 'desc', 'currency', 'EUR', 'limit', '8', ''];\n"
+        "  for (let r = 0; r < 32; r++) {\n"
+        "    for (const s of clean8) {\n"
+        "      if (decodeURIComponent(s) !== s || decodeURI(s) !== s) return -1;\n"
+        "      if (encodeURIComponent(s) !== s || encodeURI(s) !== s) return -2;\n"
+        "    }\n"
+        "  }\n"
+        "  /* Wide string without '%' (including lone surrogate) MUST pass decode unchanged. */\n"
+        "  const wideClean = '\\u03b1\\uD800\\u03b2';\n"
+        "  if (decodeURIComponent(wideClean) !== wideClean || decodeURI(wideClean) !== wideClean) return -3;\n"
+        "  /* Reserved chars: preserved in encodeURI, escaped in encodeURIComponent. */\n"
+        "  const uriAll = 'http://example.com:8080/a/b?x=1&y=2+3,4$5;6@7#frag';\n"
+        "  if (encodeURI(uriAll) !== uriAll) return -4;\n"
+        "  if (encodeURIComponent(uriAll) === uriAll) return -5;\n"
+        "  if (decodeURIComponent('a%20b%2Fc') !== 'a b/c') return -6;\n"
+        "  if (decodeURI('a%20b%2Fc') !== 'a b%2Fc') return -7;\n"
+        "  if (decodeURIComponent() !== 'undefined' || encodeURIComponent(123) !== '123') return -8;\n"
+        "  let uriErrs = 0;\n"
+        "  try { decodeURIComponent('%ZZ'); } catch (e) { if (e instanceof URIError) uriErrs++; }\n"
+        "  try { decodeURIComponent('%E0%A4%A'); } catch (e) { if (e instanceof URIError) uriErrs++; }\n"
+        "  try { encodeURIComponent('\\uD800'); } catch (e) { if (e instanceof URIError) uriErrs++; }\n"
+        "  if (uriErrs !== 3) return -9;\n"
+        "  /* Verify every ASCII byte 0..127 matches ECMA-262 encodeURI/encodeURIComponent. */\n"
+        "  const compOk = \"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.!~*'()\";\n"
+        "  const resOk = ';/?:@&=+$,#';\n"
+        "  for (let c = 0; c < 128; c++) {\n"
+        "    const ch = String.fromCharCode(c);\n"
+        "    const ec = encodeURIComponent(ch), eu = encodeURI(ch);\n"
+        "    const inC = compOk.indexOf(ch) !== -1, inR = resOk.indexOf(ch) !== -1;\n"
+        "    if ((ec === ch) !== inC) return -10;\n"
+        "    if ((eu === ch) !== (inC || inR)) return -11;\n"
+        "  }\n"
+        "  /* F5.2: parseInt decimal fast path & spec edges */\n"
+        "  for (let i = 0; i < 64; i++) {\n"
+        "    if (parseInt('16', 10) !== 16 || parseInt('8', 10) !== 8) return -12;\n"
+        "    if (parseInt('  \\t\\n\\v\\f\\r+42px', 10) !== 42) return -13;\n"
+        "    if (parseInt('-999999999', 10) !== -999999999) return -14;\n"
+        "    if (parseInt('000000000000123', 10) !== 123 || parseInt('0000', 10) !== 0) return -15;\n"
+        "    if (parseInt('08') !== 8 || parseInt(42, 10) !== 42 || parseInt(-2147483648) !== -2147483648) return -16;\n"
+        "  }\n"
+        "  if (parseInt('0x10') !== 16 || parseInt('0X1a', 0) !== 26 || parseInt('0x10', 10) !== 0) return -17;\n"
+        "  if (!Object.is(parseInt('-0', 10), -0) || !Object.is(parseInt('-0x10', 10), -0)) return -18;\n"
+        "  if (parseInt('\\u00a0 42', 10) !== 42 || parseInt('2147483647', 10) !== 2147483647) return -19;\n"
+        "  if (parseInt('9007199254740991', 10) !== 9007199254740991) return -20;\n"
+        "  if (!Number.isNaN(parseInt('', 10)) || !Number.isNaN(parseInt('abc', 10)) || !Number.isNaN(parseInt('+', 10))) return -21;\n"
+        "  if (parseInt('ff', 16) !== 255 || !Number.isNaN(parseInt('10', 1)) || !Number.isNaN(parseInt('10', 37))) return -22;\n"
+        "  let radSide = 0;\n"
+        "  if (parseInt('10', { valueOf() { radSide++; return 16; } }) !== 16 || radSide !== 1) return -23;\n"
+        "  /* F5.3: indexOf / lastIndexOf / includes / startsWith / endsWith */\n"
+        "  const u = 'http://localhost:3000/bench/api/tenants/acme/orders/16?region=eu-west&limit=8';\n"
+        "  for (let i = 0; i < 64; i++) {\n"
+        "    if (u.indexOf('?') !== 54 || u.indexOf('/', 8) !== 21 || u.indexOf('missing') !== -1) return -24;\n"
+        "    if (u.indexOf('', -5) !== 0 || u.indexOf('', 999) !== u.length) return -25;\n"
+        "    if (u.lastIndexOf('/') !== 51 || u.lastIndexOf('/', 20) !== 6 || u.lastIndexOf('orders') !== 45) return -26;\n"
+        "    if (u.lastIndexOf('z') !== -1 || 'ab'.lastIndexOf('abcd') !== -1 || 'ab'.lastIndexOf('', 99) !== 2) return -27;\n"
+        "    if (!u.startsWith('http://') || u.startsWith('https://') || !u.startsWith('bench', 22)) return -28;\n"
+        "    if (!u.endsWith('limit=8') || u.endsWith('limit=9') || !u.endsWith('acme', 44)) return -29;\n"
+        "    if (!u.includes('tenants') || u.includes('tenants', 40) || !u.includes('', 999)) return -30;\n"
+        "  }\n"
+        "  if ('\\u03b1\\u03b2\\u03b3'.indexOf('\\u03b2') !== 1 || !'\\u03b1\\u03b2'.endsWith('\\u03b2')) return -31;\n"
+        "  let reThrew = 0;\n"
+        "  for (const m of ['includes', 'startsWith', 'endsWith']) {\n"
+        "    try { 'abc'[m](/a/); } catch (e) { if (e instanceof TypeError) reThrew++; }\n"
+        "  }\n"
+        "  if (reThrew !== 3) return -32;\n"
+        "  /* F5.4: padStart / padEnd + ASCII toLowerCase/toUpperCase */\n"
+        "  for (let i = 0; i < 64; i++) {\n"
+        "    if ('7c9c2924'.padStart(8, '0') !== '7c9c2924') return -33;\n"
+        "    if ('c9c2924'.padStart(8, '0') !== '0c9c2924' || 'ab'.padStart(5) !== '   ab') return -34;\n"
+        "    if ('ab'.padEnd(5, '0') !== 'ab000' || ''.padStart(4, 'x') !== 'xxxx') return -35;\n"
+        "    if ('ab'.padStart(10, '') !== 'ab' || 'ab'.padStart(-3, '0') !== 'ab') return -36;\n"
+        "    if ('ab'.padStart(6, 'xy') !== 'xyxyab' || 'X-Trace'.toLowerCase() !== 'x-trace') return -37;\n"
+        "    if ('x-trace'.toLowerCase() !== 'x-trace' || 'x-trace'.toUpperCase() !== 'X-TRACE') return -38;\n"
+        "  }\n"
+        "  /* len >= n MUST NOT coerce fillString (ECMA-262 StringPad step 4). */\n"
+        "  if ('abcd'.padStart(2, { toString() { throw new Error('boom'); } }) !== 'abcd') return -39;\n"
+        "  if ('\\u00c9'.toLowerCase() !== '\\u00e9') return -40;\n"
+        "  return 1;\n"
+        "})()";
+    assert(eval_int32(ctx, f5_src, "f5_fastpaths.js") == 1);
+
+    /* Non-bypassable 0-byte-headroom proof: clean decodeURI/encodeURI, decimal parseInt,
+     * already-long-enough padStart, and already-lowercase toLowerCase allocate 0 bytes! */
+    JSValue fn_dec = eval_val(ctx, "(function(s) { return decodeURIComponent(s); })", "f5_zdec.js");
+    JSValue fn_enc = eval_val(ctx, "(function(s) { return encodeURIComponent(s); })", "f5_zenc.js");
+    JSValue fn_pi = eval_val(ctx, "(function(s) { return parseInt(s, 10); })", "f5_zpi.js");
+    JSValue fn_pad0 = eval_val(ctx, "(function(s) { return s.padStart(8, '0'); })", "f5_zpad0.js");
+    JSValue fn_pad1 = eval_val(ctx, "(function(s) { return s.padStart(64, '0'); })", "f5_zpad1.js");
+    JSValue fn_low = eval_val(ctx, "(function(s) { return s.toLowerCase(); })", "f5_zlow.js");
+    JSValue s_clean = eval_val(ctx, "'eu-west-region-long-0123456789'", "f5_sc.js");
+    JSValue s_num = eval_val(ctx, "'123456789'", "f5_sn.js");
+    JSValue s_short = eval_val(ctx, "'abc'", "f5_ss.js");
+    assert(!JS_IsException(fn_dec) && !JS_IsException(fn_enc) && !JS_IsException(fn_pi) &&
+           !JS_IsException(fn_pad0) && !JS_IsException(fn_pad1) && !JS_IsException(fn_low) &&
+           !JS_IsException(s_clean) && !JS_IsException(s_num) && !JS_IsException(s_short));
+    /* Warm all 6 functions so no one-time IC/frame allocations happen under 0 headroom. */
+    JSValue w;
+    w = JS_Call(ctx, fn_dec, JS_UNDEFINED, 1, &s_clean);
+    assert(!JS_IsException(w));
+    JS_FreeValue(ctx, w);
+    w = JS_Call(ctx, fn_enc, JS_UNDEFINED, 1, &s_clean);
+    assert(!JS_IsException(w));
+    JS_FreeValue(ctx, w);
+    w = JS_Call(ctx, fn_pi, JS_UNDEFINED, 1, &s_num);
+    assert(!JS_IsException(w));
+    JS_FreeValue(ctx, w);
+    w = JS_Call(ctx, fn_pad0, JS_UNDEFINED, 1, &s_num);
+    assert(!JS_IsException(w));
+    JS_FreeValue(ctx, w);
+    w = JS_Call(ctx, fn_pad1, JS_UNDEFINED, 1, &s_short);
+    assert(!JS_IsException(w));
+    JS_FreeValue(ctx, w);
+    w = JS_Call(ctx, fn_low, JS_UNDEFINED, 1, &s_clean);
+    assert(!JS_IsException(w));
+    JS_FreeValue(ctx, w);
+
+    JS_RunGC(rt);
+    JSMemoryUsage cur;
+    JS_ComputeMemoryUsage(rt, &cur);
+    JS_SetMemoryLimit(rt, (size_t)cur.malloc_size);
+    /* All 5 zero-alloc fast paths MUST succeed with 0 bytes headroom! */
+    JSValue r1 = JS_Call(ctx, fn_dec, JS_UNDEFINED, 1, &s_clean);
+    JSValue r2 = JS_Call(ctx, fn_enc, JS_UNDEFINED, 1, &s_clean);
+    JSValue r3 = JS_Call(ctx, fn_pi, JS_UNDEFINED, 1, &s_num);
+    JSValue r4 = JS_Call(ctx, fn_pad0, JS_UNDEFINED, 1, &s_num);
+    JSValue r5 = JS_Call(ctx, fn_low, JS_UNDEFINED, 1, &s_clean);
+    /* Allocating padStart(64, '0') under 0 headroom MUST throw OOM cleanly. */
+    JSValue r_oom = JS_Call(ctx, fn_pad1, JS_UNDEFINED, 1, &s_short);
+    JS_SetMemoryLimit(rt, (size_t)-1);
+    assert(!JS_IsException(r1) && !JS_IsException(r2) && !JS_IsException(r3) &&
+           !JS_IsException(r4) && !JS_IsException(r5));
+    int32_t pi_v = 0;
+    assert(JS_ToInt32(ctx, &pi_v, r3) == 0 && pi_v == 123456789);
+    assert(JS_IsException(r_oom));
+    JS_FreeValue(ctx, JS_GetException(ctx));
+    JS_FreeValue(ctx, r1);
+    JS_FreeValue(ctx, r2);
+    JS_FreeValue(ctx, r3);
+    JS_FreeValue(ctx, r4);
+    JS_FreeValue(ctx, r5);
+
+    /* P2-01: Long 8-bit escaped URI inputs (start/middle/end '%2F', wrapped String, UTF-8
+     * multi-byte mid-stream promotion, Latin-1 encode, and decodeURI vs decodeURIComponent). */
+    const char *f5_long_uri_src =
+        "(function() {\n"
+        "  'use strict';\n"
+        "  const body = 'a'.repeat(4097);\n"
+        "  const endEsc = body + '%2F';\n"
+        "  const startEsc = '%2F' + body;\n"
+        "  const midUtf8 = body + '%E4%B8%AD' + body + '%20tail';\n"
+        "  if (decodeURIComponent(endEsc) !== body + '/') return -1;\n"
+        "  if (decodeURI(endEsc) !== endEsc) return -2;\n"
+        "  if (decodeURIComponent(startEsc) !== '/' + body) return -3;\n"
+        "  if (decodeURI(startEsc) !== startEsc) return -4;\n"
+        "  if (decodeURIComponent(new String(endEsc)) !== body + '/') return -5;\n"
+        "  if (decodeURIComponent(midUtf8) !== body + '\\u4e2d' + body + ' tail') return -6;\n"
+        "  const encIn = body + ' /\\u00e9' + body;\n"
+        "  if (encodeURIComponent(encIn) !== body + '%20%2F%C3%A9' + body) return -7;\n"
+        "  if (encodeURI(encIn) !== body + '%20/%C3%A9' + body) return -8;\n"
+        "  if (encodeURIComponent(new String(encIn)) !== body + '%20%2F%C3%A9' + body) return -9;\n"
+        "  return 1;\n"
+        "})()";
+    assert(eval_int32(ctx, f5_long_uri_src, "f5_long_uri.js") == 1);
+
+    /* P1-01: URI functions on a 2,048-char slice of a 1 MiB / 4 MiB parent MUST NOT retain
+     * the parent string once parent and input slice are released (all 4 URI functions, 8-bit
+     * and 16-bit slices, returning to baseline after releasing the returned string). */
+    {
+        const char *uri_fns[4] = {"encodeURI", "encodeURIComponent", "decodeURI",
+                                  "decodeURIComponent"};
+        const size_t parent_lens[2] = {1024u * 1024u, 4u * 1024u * 1024u};
+        JSValue g = JS_GetGlobalObject(ctx);
+        for (int p_idx = 0; p_idx < 2; p_idx++) {
+            for (int fn_idx = 0; fn_idx < 4; fn_idx++) {
+                JSValue uri_fn = JS_GetPropertyStr(ctx, g, uri_fns[fn_idx]);
+                assert(JS_IsFunction(ctx, uri_fn));
+                JS_RunGC(rt);
+                JSMemoryUsage m_base;
+                JS_ComputeMemoryUsage(rt, &m_base);
+
+                /* Build huge parent, slice 2,048 ASCII chars, call URI fn, drop parent & slice. */
+                char script[256];
+                snprintf(
+                    script, sizeof(script),
+                    "(function(fn) { const p = 'a'.repeat(%zu); const sl = p.slice(100, 2148); return fn(sl); })",
+                    parent_lens[p_idx]);
+                JSValue runner = eval_val(ctx, script, "f5_p1_retain.js");
+                assert(!JS_IsException(runner));
+                JSValue res = JS_Call(ctx, runner, JS_UNDEFINED, 1, &uri_fn);
+                JS_FreeValue(ctx, runner);
+                assert(!JS_IsException(res));
+                JS_RunGC(rt);
+
+                JSMemoryUsage m_held;
+                JS_ComputeMemoryUsage(rt, &m_held);
+                int64_t retained = m_held.malloc_size - m_base.malloc_size;
+                /* Result is 2,048 B (+ header); MUST be bounded (<= 16 KiB), NEVER 1 MiB / 4 MiB! */
+                assert(retained >= 2000 && retained <= 16384);
+
+                size_t rlen = 0;
+                const char *rptr = JS_ToCStringLen(ctx, &rlen, res);
+                assert(rptr && rlen == 2048 && rptr[0] == 'a' && rptr[2047] == 'a');
+                JS_FreeCString(ctx, rptr);
+                JS_FreeValue(ctx, res);
+                JS_FreeValue(ctx, uri_fn);
+                JS_RunGC(rt);
+                JSMemoryUsage m_after;
+                JS_ComputeMemoryUsage(rt, &m_after);
+                assert(m_after.malloc_size <= m_base.malloc_size + 512);
+            }
+        }
+        /* Wide 16-bit slice retention check on decodeURI / decodeURIComponent. */
+        for (int fn_idx = 2; fn_idx < 4; fn_idx++) {
+            JSValue uri_fn = JS_GetPropertyStr(ctx, g, uri_fns[fn_idx]);
+            JS_RunGC(rt);
+            JSMemoryUsage m_base;
+            JS_ComputeMemoryUsage(rt, &m_base);
+            JSValue runner = eval_val(
+                ctx,
+                "(function(fn) { const p = '\\u03b1'.repeat(524288); const sl = p.slice(100, 2148); return fn(sl); })",
+                "f5_p1_wide.js");
+            assert(!JS_IsException(runner));
+            JSValue res = JS_Call(ctx, runner, JS_UNDEFINED, 1, &uri_fn);
+            JS_FreeValue(ctx, runner);
+            assert(!JS_IsException(res));
+            JS_RunGC(rt);
+            JSMemoryUsage m_held;
+            JS_ComputeMemoryUsage(rt, &m_held);
+            int64_t retained = m_held.malloc_size - m_base.malloc_size;
+            assert(retained >= 4000 && retained <= 16384);
+            JS_FreeValue(ctx, res);
+            JS_FreeValue(ctx, uri_fn);
+        }
+        JS_FreeValue(ctx, g);
+    }
+
+    /* P2-02: Dense percent-encoded inputs MUST succeed under progressive-growth memory quotas
+     * matching F4 (64 KiB for 96 KiB->32 KiB ASCII; 192 KiB for 144 KiB->32 KiB UTF-16) and
+     * throw OOM cleanly when budget is genuinely insufficient (< 32 KiB output size). */
+    {
+        const char *dec_names[2] = {"decodeURI", "decodeURIComponent"};
+        for (int fi = 0; fi < 2; fi++) {
+            /* Case 1: '%41'.repeat(32768) (96 KiB -> 32 KiB ASCII) under 64 KiB quota -> PASS,
+             * and under 16 KiB quota -> real OOM. */
+            F4TrackAlloc qst;
+            memset(&qst, 0, sizeof(qst));
+            JSRuntime *qrt = JS_NewRuntime2(&f4_track_mf, &qst);
+            assert(qrt != NULL);
+            JSContext *qctx = JS_NewContext(qrt);
+            assert(qctx != NULL);
+            JSValue qg = JS_GetGlobalObject(qctx);
+            JSValue dfn = JS_GetPropertyStr(qctx, qg, dec_names[fi]);
+            JSValue in_ascii = eval_val(qctx, "'%41'.repeat(32768)", "f5_q_ascii.js");
+            JSValue in_utf16 = eval_val(qctx, "'%E6%9D%B1%E4%BA%AC'.repeat(8192)", "f5_q_utf16.js");
+            assert(JS_IsFunction(qctx, dfn) && !JS_IsException(in_ascii) &&
+                   !JS_IsException(in_utf16));
+
+            /* Warm once to avoid one-time setup, then GC and test exact 64 KiB quota. */
+            JS_RunGC(qrt);
+            JSMemoryUsage qb;
+            JS_ComputeMemoryUsage(qrt, &qb);
+            JS_SetMemoryLimit(qrt, (size_t)qb.malloc_size + 65536u);
+            JSValue r_asc = JS_Call(qctx, dfn, JS_UNDEFINED, 1, &in_ascii);
+            JS_SetMemoryLimit(qrt, (size_t)-1);
+            assert(!JS_IsException(r_asc));
+            size_t alen = 0;
+            const char *aptr = JS_ToCStringLen(qctx, &alen, r_asc);
+            assert(aptr && alen == 32768u && aptr[0] == 'A' && aptr[32767] == 'A');
+            JS_FreeCString(qctx, aptr);
+            JS_FreeValue(qctx, r_asc);
+
+            /* Case 2: UTF-8 '東京' x 8192 (144 KiB -> 16384 UTF-16 code units = 32 KiB) under 192 KiB. */
+            JS_RunGC(qrt);
+            JS_ComputeMemoryUsage(qrt, &qb);
+            JS_SetMemoryLimit(qrt, (size_t)qb.malloc_size + 196608u);
+            JSValue r_u16 = JS_Call(qctx, dfn, JS_UNDEFINED, 1, &in_utf16);
+            JS_SetMemoryLimit(qrt, (size_t)-1);
+            assert(!JS_IsException(r_u16));
+            size_t ulen = 0;
+            const char *uptr = JS_ToCStringLen(qctx, &ulen, r_u16);
+            /* 8192 * 6 UTF-8 bytes ('東京') = 49152 bytes. */
+            assert(uptr && ulen == 49152u && (uint8_t)uptr[0] == 0xE6 && (uint8_t)uptr[1] == 0x9D);
+            JS_FreeCString(qctx, uptr);
+            JS_FreeValue(qctx, r_u16);
+
+            /* Case 3: Genuinely insufficient 16 KiB quota for 32 KiB output MUST fail with OOM. */
+            JS_RunGC(qrt);
+            JS_ComputeMemoryUsage(qrt, &qb);
+            JS_SetMemoryLimit(qrt, (size_t)qb.malloc_size + 16384u);
+            JSValue r_oom2 = JS_Call(qctx, dfn, JS_UNDEFINED, 1, &in_ascii);
+            JS_SetMemoryLimit(qrt, (size_t)-1);
+            assert(JS_IsException(r_oom2));
+            JS_FreeValue(qctx, JS_GetException(qctx));
+
+            JS_FreeValue(qctx, in_utf16);
+            JS_FreeValue(qctx, in_ascii);
+            JS_FreeValue(qctx, dfn);
+            JS_FreeValue(qctx, qg);
+            JS_FreeContext(qctx);
+            JS_FreeRuntime(qrt);
+            assert(qst.live_allocs == 0 && qst.live_bytes == 0);
+        }
+    }
+
+    JS_FreeValue(ctx, s_short);
+    JS_FreeValue(ctx, s_num);
+    JS_FreeValue(ctx, s_clean);
+    JS_FreeValue(ctx, fn_low);
+    JS_FreeValue(ctx, fn_pad1);
+    JS_FreeValue(ctx, fn_pad0);
+    JS_FreeValue(ctx, fn_pi);
+    JS_FreeValue(ctx, fn_enc);
+    JS_FreeValue(ctx, fn_dec);
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
+    assert(st.live_allocs == 0 && st.live_bytes == 0);
+}
+
 int main(void)
 {
 #ifdef QJS_DEBUGGER
@@ -2720,6 +3051,7 @@ int main(void)
     test_wave_f4_json_concat_slice();
     test_wave_f4_json_dense_array_hit();
     test_wave_f4_pending_await();
+    test_wave_f5_uri_parseint_string_fastpaths();
     puts("TURBO_API_PASS");
     return 0;
 }

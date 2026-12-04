@@ -1059,3 +1059,460 @@ static int js_async_promise_try_attach_pending(JSContext *ctx, JSAsyncFunctionDa
     d->is_handled = true;
     return 1;
 }
+
+/* F5.1: Single-pass memchr/table fast paths for decodeURI/decodeURIComponent and
+ * encodeURI/encodeURIComponent.
+ * - Normal clean strings return js_dup without allocation.
+ * - Clean JS_STRING_KIND_SLICE inputs copy compactly so a short URI return value never
+ *   retains a multi-megabyte parent string (P1-01).
+ * - Escaped 8-bit inputs batch-copy clean runs via string_buffer_write8 (P2-01). */
+static const uint8_t qjs_uri_tbl[128] = {
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, /* 0x00..0x0f */
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, /* 0x10..0x1f */
+    0, 1, 0, 2, 2, 0, 2, 1, 1, 1, 1, 2, 2, 1, 1, 2, /* 0x20..0x2f */
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 0, 2, 0, 2, /* 0x30..0x3f */
+    2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, /* 0x40..0x4f */
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 1, /* 0x50..0x5f */
+    0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, /* 0x60..0x6f */
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 1, 0, /* 0x70..0x7f */
+};
+
+/* Consumes owned 8-bit JS_TAG_STRING `str`. `first_pct` is the exact offset of the first '%'. */
+static JSValue qjs_decode_uri_8bit_escaped(JSContext *ctx, JSValue str, int isComponent,
+                                           uint32_t first_pct)
+{
+    JSString *p = JS_VALUE_GET_STRING(str);
+    const uint8_t *s = str8(p);
+    uint32_t len = p->len;
+    StringBuffer b_s, *b = &b_s;
+
+    if (unlikely(string_buffer_init(ctx, b, 0))) {
+        JS_FreeValue(ctx, str);
+        return JS_EXCEPTION;
+    }
+    uint32_t k = first_pct;
+    if (first_pct > 0 && unlikely(string_buffer_write8(b, s, (int)first_pct)))
+        goto fail;
+    while (k < len) {
+        if (s[k] != '%') {
+            const uint8_t *hit = (const uint8_t *)memchr(s + k, '%', (size_t)(len - k));
+            uint32_t end = hit ? (uint32_t)(hit - s) : len;
+            if (unlikely(string_buffer_write8(b, s + k, (int)(end - k))))
+                goto fail;
+            k = end;
+            if (k >= len)
+                break;
+        }
+        int c = hex_decode(ctx, p, (int)k);
+        if (unlikely(c < 0))
+            goto fail;
+        k += 3;
+        if (c < 0x80) {
+            if (!isComponent && isURIReserved(c)) {
+                c = '%';
+                k -= 2;
+            }
+        } else {
+            int n, c_min, c1;
+            if (c >= 0xc0 && c <= 0xdf) {
+                n = 1;
+                c_min = 0x80;
+                c &= 0x1f;
+            } else if (c >= 0xe0 && c <= 0xef) {
+                n = 2;
+                c_min = 0x800;
+                c &= 0xf;
+            } else if (c >= 0xf0 && c <= 0xf7) {
+                n = 3;
+                c_min = 0x10000;
+                c &= 0x7;
+            } else {
+                n = 0;
+                c_min = 1;
+                c = 0;
+            }
+            while (n-- > 0) {
+                c1 = hex_decode(ctx, p, (int)k);
+                if (unlikely(c1 < 0))
+                    goto fail;
+                k += 3;
+                if ((c1 & 0xc0) != 0x80) {
+                    c = 0;
+                    break;
+                }
+                c = (c << 6) | (c1 & 0x3f);
+            }
+            if (c < c_min || c > 0x10FFFF || is_surrogate(c)) {
+                js_throw_URIError(ctx, "malformed UTF-8");
+                goto fail;
+            }
+        }
+        if (unlikely(string_buffer_putc(b, (uint32_t)c)))
+            goto fail;
+    }
+    JS_FreeValue(ctx, str);
+    return string_buffer_end(b);
+fail:
+    JS_FreeValue(ctx, str);
+    string_buffer_free(b);
+    return JS_EXCEPTION;
+}
+
+/* Consumes owned JS_TAG_STRING `str` on hit/OOM; returns JS_UNDEFINED without consuming `str`
+ * only for wide strings that contain '%' (handled by the original loop). */
+static JSValue qjs_decode_uri_str_fast(JSContext *ctx, JSValue str, int isComponent)
+{
+    JSString *p = JS_VALUE_GET_STRING(str);
+    if (likely(!p->is_wide_char)) {
+        const uint8_t *s = str8(p);
+        uint32_t len = p->len;
+        const uint8_t *hit = len ? (const uint8_t *)memchr(s, '%', len) : NULL;
+        if (!hit) {
+            if (likely(p->kind != JS_STRING_KIND_SLICE))
+                return str;
+            JSValue copy = js_new_string8_len(ctx, (const char *)s, (int)len);
+            JS_FreeValue(ctx, str);
+            return copy;
+        }
+        return qjs_decode_uri_8bit_escaped(ctx, str, isComponent, (uint32_t)(hit - s));
+    }
+    const uint16_t *s16 = str16(p);
+    uint32_t len = p->len;
+    for (uint32_t i = 0; i < len; i++) {
+        if (s16[i] == '%')
+            return JS_UNDEFINED;
+    }
+    if (likely(p->kind != JS_STRING_KIND_SLICE))
+        return str;
+    JSValue copy = js_new_string16_len(ctx, s16, (int)len);
+    JS_FreeValue(ctx, str);
+    return copy;
+}
+
+/* Consumes owned 8-bit JS_TAG_STRING `str`. `first_bad` is the index of the first byte
+ * requiring percent-encoding (or p->len if none). */
+static JSValue qjs_encode_uri_8bit_from(JSContext *ctx, JSValue str, int isComponent,
+                                        uint32_t first_bad)
+{
+    JSString *p = JS_VALUE_GET_STRING(str);
+    const uint8_t *s = str8(p);
+    uint32_t len = p->len;
+    if (first_bad == len) {
+        if (likely(p->kind != JS_STRING_KIND_SLICE))
+            return str;
+        JSValue copy = js_new_string8_len(ctx, (const char *)s, (int)len);
+        JS_FreeValue(ctx, str);
+        return copy;
+    }
+    StringBuffer b_s, *b = &b_s;
+    if (unlikely(string_buffer_init(ctx, b, (int)len))) {
+        JS_FreeValue(ctx, str);
+        return JS_EXCEPTION;
+    }
+    uint8_t mask = isComponent ? 1u : 3u;
+    uint32_t run = 0;
+    uint32_t k = first_bad;
+    for (;;) {
+        if (k > run && unlikely(string_buffer_write8(b, s + run, (int)(k - run))))
+            goto fail;
+        if (k >= len)
+            break;
+        uint8_t c = s[k++];
+        if (c < 0x80) {
+            if (unlikely(encodeURI_hex(b, c)))
+                goto fail;
+        } else {
+            if (unlikely(encodeURI_hex(b, (c >> 6) | 0xc0) || encodeURI_hex(b, (c & 0x3f) | 0x80)))
+                goto fail;
+        }
+        run = k;
+        while (k < len && s[k] < 128u && (qjs_uri_tbl[s[k]] & mask))
+            k++;
+    }
+    JS_FreeValue(ctx, str);
+    return string_buffer_end(b);
+fail:
+    JS_FreeValue(ctx, str);
+    string_buffer_free(b);
+    return JS_EXCEPTION;
+}
+
+static inline uint32_t qjs_encode_uri_scan8(const uint8_t *s, uint32_t len, int isComponent)
+{
+    uint8_t mask = isComponent ? 1u : 3u;
+    for (uint32_t i = 0; i < len; i++) {
+        uint8_t c = s[i];
+        if (unlikely(c >= 128u || !(qjs_uri_tbl[c] & mask)))
+            return i;
+    }
+    return len;
+}
+
+static JSValue qjs_encode_uri_str_fast(JSContext *ctx, JSValue str, int isComponent)
+{
+    JSString *p = JS_VALUE_GET_STRING(str);
+    if (likely(!p->is_wide_char)) {
+        uint32_t first_bad = qjs_encode_uri_scan8(str8(p), p->len, isComponent);
+        return qjs_encode_uri_8bit_from(ctx, str, isComponent, first_bad);
+    }
+    return JS_UNDEFINED;
+}
+
+/* F5.2: Zero-allocation 8-bit decimal fast path for parseInt(str[, radix]).
+ * Bails with JS_UNDEFINED on non-ASCII whitespace, hex prefix (radix==0), -0,
+ * >9 significant digits, or non-10/0 radix so generic js_parseInt preserves full spec. */
+static JSValue qjs_parse_int_fast(JSContext *ctx, int argc, JSValueConst *argv)
+{
+    (void)ctx;
+    if (unlikely(argc < 1))
+        return JS_UNDEFINED;
+    int32_t radix = 0;
+    if (argc >= 2 && !JS_IsUndefined(argv[1])) {
+        if (unlikely(JS_VALUE_GET_TAG(argv[1]) != JS_TAG_INT))
+            return JS_UNDEFINED;
+        radix = JS_VALUE_GET_INT(argv[1]);
+        if (radix != 10 && radix != 0)
+            return JS_UNDEFINED;
+    }
+    uint32_t t0 = JS_VALUE_GET_TAG(argv[0]);
+    if (t0 == JS_TAG_INT)
+        return argv[0];
+    if (likely(t0 == JS_TAG_STRING)) {
+        JSString *p = JS_VALUE_GET_STRING(argv[0]);
+        if (likely(!p->is_wide_char)) {
+            const uint8_t *s = str8(p);
+            uint32_t len = p->len;
+            uint32_t i = 0;
+            while (i < len && (s[i] == ' ' || (s[i] >= '\t' && s[i] <= '\r')))
+                i++;
+            if (i < len && unlikely(s[i] >= 0x80))
+                return JS_UNDEFINED;
+            bool neg = false;
+            if (i < len && (s[i] == '-' || s[i] == '+')) {
+                neg = (s[i] == '-');
+                i++;
+            }
+            if (radix == 0 && i + 1 < len && s[i] == '0' && (s[i + 1] == 'x' || s[i + 1] == 'X'))
+                return JS_UNDEFINED;
+            if (i >= len || s[i] < '0' || s[i] > '9')
+                return JS_NAN;
+            while (i < len && s[i] == '0')
+                i++;
+            uint32_t acc = 0;
+            uint32_t ndigits = 0;
+            while (i < len && (unsigned)(s[i] - '0') < 10u) {
+                if (unlikely(++ndigits > 9))
+                    return JS_UNDEFINED;
+                acc = acc * 10u + (uint32_t)(s[i] - '0');
+                i++;
+            }
+            if (neg) {
+                if (unlikely(acc == 0))
+                    return JS_UNDEFINED; /* preserve -0 via generic path */
+                return js_int32(-(int32_t)acc);
+            }
+            return js_int32((int32_t)acc);
+        }
+    }
+    return JS_UNDEFINED;
+}
+
+/* F5.3: Hardware memchr/memcmp 8-bit fast paths for indexOf/lastIndexOf and
+ * includes/startsWith/endsWith. Returns JS_UNDEFINED to fall back. */
+static JSValue qjs_string_indexof_fast(JSContext *ctx, JSValueConst this_val, int argc,
+                                       JSValueConst *argv, int lastIndexOf)
+{
+    (void)ctx;
+    if (likely(JS_VALUE_GET_TAG(this_val) == JS_TAG_STRING && argc >= 1 &&
+               JS_VALUE_GET_TAG(argv[0]) == JS_TAG_STRING)) {
+        JSValueConst a1 = argc > 1 ? argv[1] : JS_UNDEFINED;
+        uint32_t t1 = JS_VALUE_GET_TAG(a1);
+        if (likely(t1 == JS_TAG_INT || t1 == JS_TAG_UNDEFINED)) {
+            JSString *p = JS_VALUE_GET_STRING(this_val);
+            JSString *p1 = JS_VALUE_GET_STRING(argv[0]);
+            if (likely(!p->is_wide_char && !p1->is_wide_char)) {
+                int len = (int)p->len;
+                int v_len = (int)p1->len;
+                const uint8_t *s = str8(p);
+                const uint8_t *s1 = str8(p1);
+                if (!lastIndexOf) {
+                    int pos = 0;
+                    if (t1 == JS_TAG_INT) {
+                        int n = JS_VALUE_GET_INT(a1);
+                        pos = n < 0 ? 0 : (n > len ? len : n);
+                    }
+                    if (v_len == 0)
+                        return js_int32(pos);
+                    if (pos > len - v_len)
+                        return js_int32(-1);
+                    uint8_t c0 = s1[0];
+                    const uint8_t *cur = s + pos;
+                    const uint8_t *end = s + (len - v_len) + 1;
+                    while (cur < end) {
+                        const uint8_t *hit = (const uint8_t *)memchr(cur, c0, (size_t)(end - cur));
+                        if (!hit)
+                            return js_int32(-1);
+                        if (v_len == 1 || memcmp(hit + 1, s1 + 1, (size_t)(v_len - 1)) == 0)
+                            return js_int32((int)(hit - s));
+                        cur = hit + 1;
+                    }
+                    return js_int32(-1);
+                } else {
+                    if (v_len > len)
+                        return js_int32(-1);
+                    int max_pos = len - v_len;
+                    int pos = max_pos;
+                    if (t1 == JS_TAG_INT) {
+                        int n = JS_VALUE_GET_INT(a1);
+                        pos = n < 0 ? 0 : (n > max_pos ? max_pos : n);
+                    }
+                    if (v_len == 0)
+                        return js_int32(pos);
+                    uint8_t c0 = s1[0];
+                    for (int i = pos; i >= 0; i--) {
+                        if (s[i] == c0 &&
+                            (v_len == 1 || memcmp(s + i + 1, s1 + 1, (size_t)(v_len - 1)) == 0))
+                            return js_int32(i);
+                    }
+                    return js_int32(-1);
+                }
+            }
+        }
+    }
+    return JS_UNDEFINED;
+}
+
+static JSValue qjs_string_includes_fast(JSContext *ctx, JSValueConst this_val, int argc,
+                                        JSValueConst *argv, int magic)
+{
+    (void)ctx;
+    if (likely(JS_VALUE_GET_TAG(this_val) == JS_TAG_STRING && argc >= 1 &&
+               JS_VALUE_GET_TAG(argv[0]) == JS_TAG_STRING)) {
+        JSValueConst a1 = argc > 1 ? argv[1] : JS_UNDEFINED;
+        uint32_t t1 = JS_VALUE_GET_TAG(a1);
+        if (likely(t1 == JS_TAG_INT || t1 == JS_TAG_UNDEFINED)) {
+            JSString *p = JS_VALUE_GET_STRING(this_val);
+            JSString *p1 = JS_VALUE_GET_STRING(argv[0]);
+            if (likely(!p->is_wide_char && !p1->is_wide_char)) {
+                int len = (int)p->len;
+                int v_len = (int)p1->len;
+                const uint8_t *s = str8(p);
+                const uint8_t *s1 = str8(p1);
+                int pos = (magic == 2) ? len : 0;
+                if (t1 == JS_TAG_INT) {
+                    int n = JS_VALUE_GET_INT(a1);
+                    pos = n < 0 ? 0 : (n > len ? len : n);
+                }
+                if (v_len == 0)
+                    return JS_TRUE;
+                if (magic == 1) {
+                    if (pos > len - v_len)
+                        return JS_FALSE;
+                    return js_bool(memcmp(s + pos, s1, (size_t)v_len) == 0);
+                }
+                if (magic == 2) {
+                    if (pos < v_len)
+                        return JS_FALSE;
+                    return js_bool(memcmp(s + (pos - v_len), s1, (size_t)v_len) == 0);
+                }
+                if (pos > len - v_len)
+                    return JS_FALSE;
+                uint8_t c0 = s1[0];
+                const uint8_t *cur = s + pos;
+                const uint8_t *end = s + (len - v_len) + 1;
+                while (cur < end) {
+                    const uint8_t *hit = (const uint8_t *)memchr(cur, c0, (size_t)(end - cur));
+                    if (!hit)
+                        return JS_FALSE;
+                    if (v_len == 1 || memcmp(hit + 1, s1 + 1, (size_t)(v_len - 1)) == 0)
+                        return JS_TRUE;
+                    cur = hit + 1;
+                }
+                return JS_FALSE;
+            }
+        }
+    }
+    return JS_UNDEFINED;
+}
+
+/* F5.4: Fast path for String.prototype.padStart / padEnd (zero-alloc when len >= n or
+ * fill is empty; single-alloc memset+memcpy for short 8-bit 1-byte fills). */
+static JSValue qjs_string_pad_fast(JSContext *ctx, JSValueConst this_val, int argc,
+                                   JSValueConst *argv, int padEnd)
+{
+    if (likely(JS_VALUE_GET_TAG(this_val) == JS_TAG_STRING && argc >= 1 &&
+               JS_VALUE_GET_TAG(argv[0]) == JS_TAG_INT)) {
+        JSString *p = JS_VALUE_GET_STRING(this_val);
+        int len = (int)p->len;
+        int n = JS_VALUE_GET_INT(argv[0]);
+        if (len >= n)
+            return js_dup(this_val);
+        if (likely(!p->is_wide_char && n <= 128)) {
+            uint8_t fill_ch = ' ';
+            if (argc >= 2 && !JS_IsUndefined(argv[1])) {
+                if (unlikely(JS_VALUE_GET_TAG(argv[1]) != JS_TAG_STRING))
+                    return JS_UNDEFINED;
+                JSString *p1 = JS_VALUE_GET_STRING(argv[1]);
+                if (p1->len == 0)
+                    return js_dup(this_val);
+                if (p1->len != 1 || p1->is_wide_char)
+                    return JS_UNDEFINED;
+                fill_ch = str8(p1)[0];
+            }
+            JSString *res = js_alloc_string(ctx, n, 0);
+            if (unlikely(!res))
+                return JS_EXCEPTION;
+            uint8_t *dst = str8(res);
+            int pad = n - len;
+            if (padEnd) {
+                if (len > 0)
+                    memcpy(dst, str8(p), (size_t)len);
+                memset(dst + len, fill_ch, (size_t)pad);
+            } else {
+                memset(dst, fill_ch, (size_t)pad);
+                if (len > 0)
+                    memcpy(dst + pad, str8(p), (size_t)len);
+            }
+            dst[n] = '\0';
+            return JS_MKPTR(JS_TAG_STRING, res);
+        }
+    }
+    return JS_UNDEFINED;
+}
+
+/* Non-consuming ASCII case fast path for native fast-cfunc dispatchers (zero-alloc when
+ * already in target case, single-alloc when ASCII conversion is needed, JS_UNDEFINED on
+ * non-ASCII so caller falls back to full Unicode case folding). */
+static __maybe_unused JSValue qjs_string_ascii_case_borrow(JSContext *ctx, JSValueConst this_val,
+                                                           int to_lower)
+{
+    JSString *p = JS_VALUE_GET_STRING(this_val);
+    if (unlikely(p->is_wide_char))
+        return JS_UNDEFINED;
+    uint32_t len = p->len;
+    const uint8_t *src = str8(p);
+    uint8_t lo = to_lower ? 'A' : 'a';
+    uint8_t hi = to_lower ? 'Z' : 'z';
+    uint32_t first_change = len;
+    for (uint32_t i = 0; i < len; i++) {
+        uint8_t c = src[i];
+        if (unlikely(c >= 0x80))
+            return JS_UNDEFINED;
+        if (first_change == len && c >= lo && c <= hi)
+            first_change = i;
+    }
+    if (first_change == len)
+        return js_dup(this_val);
+    JSString *out = js_alloc_string(ctx, (int)len, 0);
+    if (unlikely(!out))
+        return JS_EXCEPTION;
+    uint8_t *dst = str8(out);
+    if (first_change > 0)
+        memcpy(dst, src, first_change);
+    for (uint32_t i = first_change; i < len; i++) {
+        uint8_t c = src[i];
+        dst[i] = (c >= lo && c <= hi) ? (uint8_t)(c ^ 0x20) : c;
+    }
+    dst[len] = '\0';
+    return JS_MKPTR(JS_TAG_STRING, out);
+}
