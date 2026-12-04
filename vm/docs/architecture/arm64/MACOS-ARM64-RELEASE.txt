@@ -112,3 +112,6 @@ slowed more, increasing the speedup ratio by 0.86%. The Mac workload hash
 starts with eb2a6e8d and the Linux shared workload hash with 269ad58d.
 The script-mode comparison isolates loading on macOS. The four-way run
 above supplies the candidate's formal micro56 result.
+
+Same-host peak RSS and post-GC compiler heap measurements with all four
+engines are in ../../benchmarks/turbo.8/macos-arm64-memory.md.

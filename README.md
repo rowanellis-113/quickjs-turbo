@@ -50,7 +50,7 @@ Same-host Linux x86-64 comparison (**v0.17.0-turbo.8**, Ryzen 3 3300X, GCC 13.3)
 
 - **Zero JIT, `0 RWX`** — Ahead-of-time native assembly VMs with full DWARF CFI, Win64 SEH, and CET-IBT support.
 - **100% `quickjs.h` Drop-In** — Unmodified QuickJS-NG `0.17.0` C API; optional `quickjs-turbo.h` for density & slab purging.
-- **Lean Memory** — Shared source slabs with atomic GC shrink and hybrid RC/cycle GC keep memory ~3× below Node.
+- **Lean Memory** — On Linux x86-64, V8-v7 peak RSS was 156.3 MiB versus 463.0 MiB for Node `--jitless`. [Apple Silicon RSS and compiler heap measurements](vm/docs/benchmarks/turbo.8/macos-arm64-memory.md).
 - **Cross-Platform** — Native backends on Linux x86-64/ARM64, Windows x64 (MSVC/MinGW), and macOS x86-64/ARM64; portable C fallback elsewhere.
 
 ## Quick Start
