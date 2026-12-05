@@ -1130,6 +1130,9 @@ def _inject_fast_ops_win64(masm_lines, gas_lines, upstream, layout):
     drc_off = layout["offsets"].get("JSRuntime.drc_ok")
     html_byte, html_mask = layout["bits"]["JSObject.is_HTMLDDA"][0]
     cproto_off = layout["offsets"]["JSObject.u.cfunc.cproto"]
+    cfunc_off = layout["offsets"]["JSObject.u.cfunc.c_function"]
+    ctx_ic_off = layout["offsets"]["JSContext.interrupt_counter"]
+    dump_byte = layout["bits"]["JSRuntime.dump_flags"][0][0]
     cproto_magic = layout["constants"]["JS_CFUNC_generic_magic"]
     cproto_ff = layout["constants"]["JS_CFUNC_f_f"]
     cproto_fff = layout["constants"]["JS_CFUNC_f_f_f"]
@@ -1151,6 +1154,7 @@ def _inject_fast_ops_win64(masm_lines, gas_lines, upstream, layout):
         "EXTERN JS_Win64HostNumericFast:PROC",
         "EXTERN JS_Win64HostCtorFuncFast:PROC",
         "EXTERN JS_Win64HostBoundFast:PROC",
+        "EXTERN JS_Win64HostLeafTable:QWORD",
         "EXTERN JS_Win64AddSlow:PROC",
         "EXTERN JS_Win64AddLocalString:PROC",
         "EXTERN JS_Win64StringIndexStep:PROC",
@@ -1176,6 +1180,7 @@ def _inject_fast_ops_win64(masm_lines, gas_lines, upstream, layout):
         "JS_Win64PutArrayElObjInt PROTO",
         "JS_Win64PutArrayElStrKey PROTO",
         "JS_Win64GetField2Prim PROTO",
+        "JS_Win64HostLeafAsm PROTO",
         "JS_Win64FloatIncLoc PROTO",
         "JS_Win64FloatDecLoc PROTO",
         "JS_Win64FloatInc PROTO",
@@ -1228,6 +1233,14 @@ def _inject_fast_ops_win64(masm_lines, gas_lines, upstream, layout):
             "cmp DWORD PTR [r13-24], -1\njne NEAR PTR JS_Win64StringIndexCold",
             f"Win64 MASM {op_arr} string-index route",
         )
+    masm_text_tmp = replace_once(
+        masm_text_tmp,
+        "interp_host_call::\nmov eax, DWORD PTR [rsp+56]",
+        f"interp_host_call::\ncmp WORD PTR [rdx+{obj_class_off}], 12\n"
+        "je NEAR PTR JS_Win64HostLeafAsm\n"
+        "interp_host_call_slow::\nmov eax, DWORD PTR [rsp+56]",
+        "Win64 MASM pure-ASM host leaf route",
+    )
     masm_text_tmp = replace_once(
         masm_text_tmp,
         "interp_get_field2::\ncmp DWORD PTR [r13-8], -1\njne interp_property_slow_get_field2",
@@ -1325,6 +1338,14 @@ def _inject_fast_ops_win64(masm_lines, gas_lines, upstream, layout):
             "cmp DWORD PTR [r13-24], -1\njne JS_Win64StringIndexCold",
             f"Win64 GAS {op_arr} string-index route",
         )
+    gas_text_tmp = replace_once(
+        gas_text_tmp,
+        "interp_host_call:\nmov eax, DWORD PTR [rsp+56]",
+        f"interp_host_call:\ncmp WORD PTR [rdx+{obj_class_off}], 12\n"
+        "je JS_Win64HostLeafAsm\n"
+        "interp_host_call_slow:\nmov eax, DWORD PTR [rsp+56]",
+        "Win64 GAS pure-ASM host leaf route",
+    )
     gas_text_tmp = replace_once(
         gas_text_tmp,
         "interp_get_field2:\ncmp DWORD PTR [r13-8], -1\njne interp_property_slow_get_field2",
@@ -2335,15 +2356,17 @@ def _inject_fast_ops_win64(masm_lines, gas_lines, upstream, layout):
         gas_lines[gas_tbl + op_idx] = f".quad {fn_name}"
 
     def masm_inst(inst):
+        out = re.sub(r"\[rip\+([^\]]+)\]", r"[\1]", inst)
         m = re.match(
             r"^(j\w+)\s+(interp_slow|interp_exit|interp_reload|interp_win64_strict_c|"
             r"interp_primitive_eq_store|interp_primitive_eq_true|interp_property_slow_drop_c|"
+            r"interp_host_call_slow|interp_property_slow_get_field2|interp_call_method|"
             r"JS_FrameSlotFreeBorrowed)$",
-            inst,
+            out,
         )
         if m:
             return f"{m.group(1)} NEAR PTR {m.group(2)}"
-        return inst
+        return out
 
     def float_loc_stub(op_instr):
         return [
@@ -2625,6 +2648,104 @@ def _inject_fast_ops_win64(masm_lines, gas_lines, upstream, layout):
                 "movzx eax, BYTE PTR [r12]",
                 f"cmp al, {call_method_op}",
                 "je interp_call_method",
+                "jmp QWORD PTR [rdi+rax*8]",
+            ],
+        ),
+        (
+            "JS_Win64HostLeafAsm",
+            [
+                f"cmp BYTE PTR [rdx+{cproto_off}], 0",
+                "jne interp_host_call_slow",
+                "cmp DWORD PTR [rsp+52], 0",
+                "jne interp_host_call_slow",
+                f"mov rax, QWORD PTR [rdx+{cfunc_off}]",
+                "cmp rax, QWORD PTR [rip+JS_Win64HostLeafTable]",
+                "je win64_leaf_charcodeat",
+                "cmp rax, QWORD PTR [rip+JS_Win64HostLeafTable+8]",
+                "jne interp_host_call_slow",
+                "cmp ecx, 2",
+                "jne interp_host_call_slow",
+                "mov eax, DWORD PTR [r8+8]",
+                "or eax, DWORD PTR [r8+24]",
+                "jnz interp_host_call_slow",
+                f"cmp DWORD PTR [rsi+{ctx_ic_off}], 1",
+                "jle interp_host_call_slow",
+                "cmp rsp, QWORD PTR [rbx+72]",
+                "jb interp_host_call_slow",
+                "mov r10, QWORD PTR [rbx+56]",
+                f"test BYTE PTR [r10+{dump_byte}], 128",
+                "jnz interp_host_call_slow",
+                f"cmp DWORD PTR [rdx{rc_disp}], 1",
+                "jle interp_host_call_slow",
+                "mov eax, DWORD PTR [r8]",
+                "imul eax, DWORD PTR [r8+16]",
+                "cmp DWORD PTR [rsp+48], 0",
+                "je win64_leaf_imul_nomethod",
+                "cmp DWORD PTR [r8-24], 0",
+                "jge win64_leaf_imul_m_store",
+                "mov r9, QWORD PTR [r8-32]",
+                f"cmp DWORD PTR [r9{rc_disp}], 1",
+                "jle interp_host_call_slow",
+                f"dec DWORD PTR [r9{rc_disp}]",
+                "win64_leaf_imul_m_store:",
+                f"dec DWORD PTR [rdx{rc_disp}]",
+                f"dec DWORD PTR [rsi+{ctx_ic_off}]",
+                "mov QWORD PTR [r8-32], rax",
+                "mov QWORD PTR [r8-24], 0",
+                "lea r13, [r8-16]",
+                "mov eax, DWORD PTR [rsp+56]",
+                "add r12, rax",
+                "movzx eax, BYTE PTR [r12]",
+                "jmp QWORD PTR [rdi+rax*8]",
+                "win64_leaf_imul_nomethod:",
+                f"dec DWORD PTR [rdx{rc_disp}]",
+                f"dec DWORD PTR [rsi+{ctx_ic_off}]",
+                "mov QWORD PTR [r8-16], rax",
+                "mov QWORD PTR [r8-8], 0",
+                "mov r13, r8",
+                "mov eax, DWORD PTR [rsp+56]",
+                "add r12, rax",
+                "movzx eax, BYTE PTR [r12]",
+                "jmp QWORD PTR [rdi+rax*8]",
+                "win64_leaf_charcodeat:",
+                "cmp DWORD PTR [rsp+48], 1",
+                "jne interp_host_call_slow",
+                "cmp ecx, 1",
+                "jne interp_host_call_slow",
+                f"cmp DWORD PTR [r8-24], {tag_str}",
+                "jne interp_host_call_slow",
+                "cmp DWORD PTR [r8+8], 0",
+                "jne interp_host_call_slow",
+                f"cmp DWORD PTR [rsi+{ctx_ic_off}], 1",
+                "jle interp_host_call_slow",
+                "cmp rsp, QWORD PTR [rbx+72]",
+                "jb interp_host_call_slow",
+                "mov r10, QWORD PTR [rbx+56]",
+                f"test BYTE PTR [r10+{dump_byte}], 128",
+                "jnz interp_host_call_slow",
+                f"cmp DWORD PTR [rdx{rc_disp}], 1",
+                "jle interp_host_call_slow",
+                "mov r9, QWORD PTR [r8-32]",
+                f"cmp DWORD PTR [r9{rc_disp}], 1",
+                "jle interp_host_call_slow",
+                f"test BYTE PTR [r9+{str_kind_byte}], {str_kind_mask3}",
+                "jnz interp_host_call_slow",
+                f"mov r10d, DWORD PTR [r9+{str_len_byte}]",
+                "test r10d, r10d",
+                "js interp_host_call_slow",
+                "mov eax, DWORD PTR [r8]",
+                "cmp eax, r10d",
+                "jae interp_host_call_slow",
+                f"movzx eax, BYTE PTR [r9+rax+{str_size}]",
+                f"dec DWORD PTR [rdx{rc_disp}]",
+                f"dec DWORD PTR [r9{rc_disp}]",
+                f"dec DWORD PTR [rsi+{ctx_ic_off}]",
+                "mov QWORD PTR [r8-32], rax",
+                "mov QWORD PTR [r8-24], 0",
+                "lea r13, [r8-16]",
+                "mov eax, DWORD PTR [rsp+56]",
+                "add r12, rax",
+                "movzx eax, BYTE PTR [r12]",
                 "jmp QWORD PTR [rdi+rax*8]",
             ],
         ),

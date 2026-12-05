@@ -1331,6 +1331,9 @@ _Static_assert(JS_CFUNC_constructor_or_func == 4 && JS_CFUNC_f_f == 6 &&
                    JS_CLASS_NUMBER == JS_CLASS_STRING - 1,
                "Win64 host dispatch cproto and primitive class_proto layout");
 
+/* Pure-leaf C function pointer table matched directly by JS_Win64HostLeafAsm. */
+void *const JS_Win64HostLeafTable[2] = {(void *)js_string_charCodeAt, (void *)js_math_imul};
+
 /* Zero-JSStackFrame fast lane for constructor-or-func builtins called without 'new':
  * String(x), Number(x), Boolean(x). Routed only on misses of generic/numeric cprotos. */
 WIN64_HOST_COLD_CODE int JS_Win64HostCtorFuncFast(JSFrameRegisterState *state, JSValue *argv,

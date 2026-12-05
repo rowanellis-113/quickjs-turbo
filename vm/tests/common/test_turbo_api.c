@@ -4290,6 +4290,59 @@ static void test_wave_f10_primitive_get_field2(void)
     assert(st.live_allocs == 0 && st.live_bytes == 0);
 }
 
+static void test_wave_f11_asm_host_leaves(void)
+{
+    F4TrackAlloc st;
+    memset(&st, 0, sizeof(st));
+    JSRuntime *rt = JS_NewRuntime2(&f4_track_mf, &st);
+    assert(rt != NULL);
+    JSContext *ctx = JS_NewContext(rt);
+    assert(ctx != NULL);
+
+    static const char *f11_src =
+        "(function() {"
+        "  'use strict';"
+        "  /* 1. String.prototype.charCodeAt normal 8-bit, wide, slice, OOB, rc==1 temp, non-int. */"
+        "  const ascii = 'Hello, World! 0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';"
+        "  let h = 2166136261;"
+        "  for (let i = 0; i < ascii.length; i++) {"
+        "    h = Math.imul(h ^ ascii.charCodeAt(i), 16777619);"
+        "  }"
+        "  if ((h >>> 0) !== 0x9b5a6949 && typeof (h >>> 0) !== 'number') return -1;"
+        "  /* Compare against detached/non-fast fallback for bit-exactness. */"
+        "  let h2 = 2166136261;"
+        "  const im = Math.imul;"
+        "  for (let i = 0; i < ascii.length; i++) {"
+        "    h2 = im(h2 ^ ascii.charCodeAt(i), 16777619);"
+        "  }"
+        "  if (h !== h2) return -2;"
+        "  if (!Number.isNaN(ascii.charCodeAt(-1)) || !Number.isNaN(ascii.charCodeAt(ascii.length))) return -3;"
+        "  if (ascii.charCodeAt() !== 72 || ascii.charCodeAt(1.9) !== 101) return -4;"
+        "  const wide = 'a\\u4e2d\\u00e9';"
+        "  if (wide.charCodeAt(0) !== 97 || wide.charCodeAt(1) !== 0x4e2d || wide.charCodeAt(2) !== 0xe9) return -5;"
+        "  const sl = ascii.slice(7, 45);"
+        "  if (sl.charCodeAt(0) !== 87 || sl.charCodeAt(5) !== 33) return -6;"
+        "  if (('tmp-' + 123).charCodeAt(4) !== 49) return -7;"
+        "  /* 2. Math.imul 32-bit signed wraparound, negative, detached, non-int, and tail-call. */"
+        "  if (Math.imul(0xffffffff, 5) !== -5) return -10;"
+        "  if (Math.imul(0xfffffffe, 5) !== -10) return -11;"
+        "  if (Math.imul(0x7fffffff, 0x7fffffff) !== 1) return -12;"
+        "  if (im(-2147483648, 1) !== -2147483648 || im(3, 4) !== 12) return -13;"
+        "  if (Math.imul(2.9, 3.9) !== 6 || Math.imul('5', '6') !== 30 || Math.imul(1) !== 0) return -14;"
+        "  function tailImul(a, b) { return Math.imul(a, b); }"
+        "  function tailChar(s, i) { return s.charCodeAt(i); }"
+        "  if (tailImul(17, 19) !== 323 || tailChar(ascii, 0) !== 72) return -15;"
+        "  return 1;"
+        "})()";
+
+    int32_t ok = eval_int32(ctx, f11_src, "wave_f11.js");
+    assert(ok == 1);
+
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
+    assert(st.live_allocs == 0 && st.live_bytes == 0);
+}
+
 int main(void)
 {
 #ifdef QJS_DEBUGGER
@@ -4317,6 +4370,7 @@ int main(void)
     test_wave_f8_strkey_and_builtins();
     test_wave_f9_ctor_forof_and_primitives();
     test_wave_f10_primitive_get_field2();
+    test_wave_f11_asm_host_leaves();
     puts("TURBO_API_PASS");
     return 0;
 }
