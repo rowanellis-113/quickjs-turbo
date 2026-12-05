@@ -98,11 +98,11 @@ function renderPeerSummary() {
 
   const cm = DATA.compilerMemory;
   if (cm && cm.bundles.length) {
-    const pcts = cm.bundles.map((b) => Math.abs(b.deltaVsPrevPct));
+    const pcts = cm.bundles.map((b) => Math.abs(b.deltaVsNgPct));
     const lo = Math.min(...pcts).toFixed(0);
     const hi = Math.max(...pcts).toFixed(0);
     document.getElementById("kpi-compile-heap").textContent = `−${lo}% to −${hi}%`;
-    document.getElementById("kpi-compile-sub").textContent = "vs turbo.7 · 0 RWX";
+    document.getElementById("kpi-compile-sub").textContent = "vs QuickJS-NG 0.17 · 0 RWX";
   } else {
     document.getElementById("kpi-compile-heap").textContent = "0 RWX";
   }
@@ -454,8 +454,11 @@ function renderCompilerMemory() {
   const grid = document.getElementById("compiler-memory-grid");
   if (!cm || !grid) return;
 
+  const shortVer = DATA.latestVersion.split("-").pop();
+  const prevVer = cm.previousVersion || "previous";
+
   document.getElementById("cm-subtitle").textContent =
-    `${cm.platform}. Post-compile heap after new Function(src) + std.gc().`;
+    `${cm.platform}. Post-compile heap vs Stock QuickJS-NG 0.17.0 after new Function(src) + std.gc().`;
 
   const fmtMiB = (bytes) => (bytes / (1024 * 1024)).toFixed(2) + " MiB";
 
@@ -463,10 +466,12 @@ function renderCompilerMemory() {
     .map((b) => {
       const maxB = Math.max(b.prevBytes, b.ngBytes, b.turboBytes);
       const rows = [
-        { label: "turbo.8", bytes: b.turboBytes, cls: "is-turbo" },
-        { label: "QuickJS-NG 0.17", bytes: b.ngBytes, cls: "" },
-        { label: "turbo.7", bytes: b.prevBytes, cls: "" },
+        { label: shortVer, bytes: b.turboBytes, cls: "is-turbo" },
+        { label: prevVer, bytes: b.prevBytes, cls: "" },
+        { label: "QuickJS-NG 0.17.0", bytes: b.ngBytes, cls: "" },
       ];
+      const ngRssMiB = ((b.ngRssAnonKiB ?? b.prevRssAnonKiB) / 1024).toFixed(1);
+      const turboRssMiB = (b.turboRssAnonKiB / 1024).toFixed(1);
       return `
         <article class="cm-card">
           <div class="cm-head">
@@ -474,7 +479,7 @@ function renderCompilerMemory() {
               <div class="cm-name">${b.name}</div>
               <div class="cm-src">${b.sourceKiB.toFixed(1)} KiB source</div>
             </div>
-            <span class="badge badge-green">${b.deltaVsPrevPct.toFixed(1)}% vs t.7</span>
+            <span class="badge badge-green">${b.deltaVsNgPct.toFixed(1)}% vs NG</span>
           </div>
           <div class="cm-bars">
             ${rows
@@ -493,7 +498,7 @@ function renderCompilerMemory() {
               .join("")}
           </div>
           <div class="cm-foot">
-            <span>RssAnon ${(b.prevRssAnonKiB / 1024).toFixed(1)} → ${(b.turboRssAnonKiB / 1024).toFixed(1)} MiB</span>
+            <span>RssAnon ${ngRssMiB} → ${turboRssMiB} MiB (NG → ${shortVer})</span>
             <span>${b.turboCompileMs.toFixed(1)} ms</span>
           </div>
         </article>`;
@@ -728,8 +733,14 @@ async function init() {
   const regexp = linux.v8SubtestBars.find((row) => row.name === "RegExp");
   document.getElementById("feature-regexp").textContent =
     `${linux.baselineLabel} · V8-v7 RegExp · ${(regexp.turbo / regexp.stock).toFixed(2)}× stock NG`;
-  document.getElementById("feature-memory").textContent =
-    `${linux.baselineLabel} · −51.5% to −58.7% compile heap`;
+  const cmBundles = DATA.compilerMemory?.bundles || [];
+  if (cmBundles.length) {
+    const ngPcts = cmBundles.map((b) => Math.abs(b.deltaVsNgPct));
+    document.getElementById("feature-memory").textContent =
+      `${linux.baselineLabel} · −${Math.min(...ngPcts).toFixed(1)}% to −${Math.max(...ngPcts).toFixed(1)}% compile heap vs NG`;
+  } else {
+    document.getElementById("feature-memory").textContent = `${linux.baselineLabel} · 0 RWX`;
+  }
 
   renderQuickStart();
 }

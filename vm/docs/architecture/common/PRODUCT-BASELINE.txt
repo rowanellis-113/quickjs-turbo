@@ -28,6 +28,14 @@ Real-world Web Frameworks & JSON Date (6 balanced CPU-2 blocks)
 | Windows x64 MSVC `/MT` | **+61.33%** | **2.62×** | 23.70 | 57.70 | **1.62** (15.11× t.8 / 4.32× Node) |
 | Windows x64 MinGW | **+52.48%** | **2.32×** | 22.30 | 54.30 | **1.76** (12.94× t.8 / 3.98× Node) |
 
+Whole-bundle compiler memory (Linux x86-64, 4 alternating blocks, vs Stock QuickJS-NG 0.17.0)
+---------------------------------------------------------------------------------------------
+| Bundle | Source | QuickJS-NG 0.17.0 Heap | turbo.9 Heap ↓ (vs NG) | RssAnon ↓ (NG → t.9) | Compile Time (NG → t.9) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `acorn.bundle.js` | 252.5 KiB | 1,413,760 B | 766,072 B (-45.8%) | 2,248 → 1,512 KiB (-32.7%) | 20.02 → 19.30 ms (-3.6%) |
+| `prettier.bundle.js` | 597.3 KiB | 5,052,144 B | 2,567,896 B (-49.2%) | 7,764 → 4,164 KiB (-46.4%) | 76.53 → 79.36 ms (+3.7%) |
+| `typescript-compiler.js` | 1,228.6 KiB | 5,931,960 B | 2,725,944 B (-54.0%) | 8,148 → 4,038 KiB (-50.4%) | 57.95 → 54.57 ms (-5.8%) |
+
 See ../../benchmarks/turbo.9/BENCHMARK-turbo.9.md for all cohorts, including the MSVC stock NG default-stack limit and the 2 MiB supplement.
 See ../../benchmarks/turbo.9/AUDIT-SUMMARY-turbo.9.md for the multi-round external audit closures and 21/21 CI/Debugger/Test262 matrix.
 Release SDKs and checksums: https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.9

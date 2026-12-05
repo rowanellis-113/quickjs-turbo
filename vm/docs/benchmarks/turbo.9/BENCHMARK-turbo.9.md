@@ -51,6 +51,18 @@ Six-endpoint Web Framework Orders API bundle (`Direct`, `Hono 4.13.23`, `H3 2.0.
 | Windows x64 MSVC `/MT` | **+61.33%** | **2.62×** | 23.70 | 57.70 | **1.62** (15.11× t.8 / 4.32× Node) |
 | Windows x64 MinGW | **+52.48%** | **2.32×** | 22.30 | 54.30 | **1.76** (12.94× t.8 / 3.98× Node) |
 
+## Whole-bundle compiler memory (Linux x86-64)
+
+Four alternating blocks (`v0.17.0-turbo.9`, `v0.17.0-turbo.8`, stock `QuickJS-NG 0.17.0`) compiling real-world bundles via `new Function(src)` followed by `std.gc()` on Ryzen 3 3300X CPU 2. Compared to stock `QuickJS-NG 0.17.0`, post-compile heap drops **45.8%–54.0%** and `RssAnon` drops **32.7%–50.4%** (unchanged within ±0.01% vs `turbo.8`):
+
+| Bundle | Source | QuickJS-NG 0.17.0 Heap | turbo.9 Heap ↓ (vs NG) | RssAnon ↓ (NG → t.9) | VmHWM (NG → t.9) | Compile Time (NG → t.9) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `acorn.bundle.js` | 252.5 KiB | 1,413,760 B | 766,072 B (-45.8%) | 2,248 → 1,512 KiB (-32.7%) | 6,136 → 6,668 KiB (+8.7%) | 20.02 → 19.30 ms (-3.6%) |
+| `prettier.bundle.js` | 597.3 KiB | 5,052,144 B | 2,567,896 B (-49.2%) | 7,764 → 4,164 KiB (-46.4%) | 11,604 → 10,088 KiB (-13.1%) | 76.53 → 79.36 ms (+3.7%) |
+| `typescript-compiler.js` | 1,228.6 KiB | 5,931,960 B | 2,725,944 B (-54.0%) | 8,148 → 4,038 KiB (-50.4%) | 13,260 → 11,232 KiB (-15.3%) | 57.95 → 54.57 ms (-5.8%) |
+
+[Raw compiler-memory measurements](compiler-memory-bundles.json)
+
 ## Workloads, configurations and hashes
 
 - [Linux x86-64](linux-x86_64.md) · [raw measurements](linux-x86_64.json)
@@ -58,6 +70,7 @@ Six-endpoint Web Framework Orders API bundle (`Direct`, `Hono 4.13.23`, `H3 2.0.
 - [Windows x64 MSVC](win64-msvc.md) · [raw measurements](win64-msvc.json) · [2 MiB matched-stack supplement](win64-msvc-stack2m.json)
 - [Windows x64 MinGW](win64-mingw.md) · [raw measurements](win64-mingw.json)
 - [macOS x86-64 (turbo.8 Intel Mac reference)](../turbo.8/macos-x86_64.md) · [raw measurements](../turbo.8/macos-x86_64.json)
+- [Whole-bundle compiler memory raw measurements](compiler-memory-bundles.json)
 - [Web Frameworks & JSON Date raw measurements](frameworks-orders.json)
 - [Audit & verification summary](AUDIT-SUMMARY-turbo.9.md)
 

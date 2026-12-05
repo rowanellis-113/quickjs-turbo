@@ -101,7 +101,7 @@
                 <span id="hero-footnote">Median of four runs per engine.</span>
                 <a
                   id="hero-report-link"
-                  href="https://github.com/rowanellis-113/quickjs-turbo/blob/v0.17.0-turbo.9/vm/docs/benchmarks/turbo.9/BENCHMARK-turbo.9.md"
+                  href="https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.9/BENCHMARK-turbo.9.md"
                   target="_blank"
                   rel="noopener"
                   class="mono link-accent"
@@ -130,7 +130,7 @@
             <div class="kpi-card">
               <div class="kpi-value green" id="kpi-compile-heap">—</div>
               <div class="kpi-title">Bundle Compile Heap</div>
-              <div class="kpi-label" id="kpi-compile-sub">vs turbo.7 · 0 RWX</div>
+              <div class="kpi-label" id="kpi-compile-sub">vs QuickJS-NG 0.17 · 0 RWX</div>
             </div>
           </div>
         </div>
@@ -165,13 +165,13 @@
               <div class="section-kicker">Compiler &amp; Source Footprint</div>
               <h2>Whole-Bundle Compile Memory</h2>
               <p id="cm-subtitle">
-                Shared immutable source slabs with single-pass atomic GC shrink cut post-compile heap by half.
+                Shared immutable source slabs with single-pass atomic GC shrink cut post-compile heap roughly in half vs Stock QuickJS-NG 0.17.0.
               </p>
             </div>
             <a
               id="cm-receipt-link"
               class="btn btn-secondary btn-sm mono"
-              href="https://github.com/rowanellis-113/quickjs-turbo/blob/v0.17.0-turbo.9/vm/docs/benchmarks/turbo.8/compiler-memory-bundles.json"
+              href="https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.9/compiler-memory-bundles.json"
               target="_blank"
               rel="noopener"
               >Raw JSON ↗</a
@@ -354,6 +354,6 @@
       </div>
     </footer>
 
-    <script type="module" src="./app.js?v=20261205"></script>
+    <script type="module" src="./app.js?v=20261205b"></script>
   </body>
 </html>
