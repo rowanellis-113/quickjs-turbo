@@ -169,6 +169,53 @@ JSValue JS_FrameJSONToJSONProperty(JSContext *, JSValueConst, JSAtom, JSValueCon
     )
 
     base = source_text(source, "linux-json.inc")
+    stringify_guard = (
+        "    if ((mode & JSON_NO_STRINGIFY) || !JS_IsUndefined(replacer) || !JS_IsUndefined(space))\n"
+        "        goto original;"
+    )
+    if base.count(stringify_guard) != 2:
+        raise ValueError("ELF JSON stringify guard changed")
+    base = base.replace(
+        stringify_guard,
+        stringify_guard
+        + "\n    if (unlikely(qjs_json_decline_hit(ctx, obj)))\n"
+        + "        goto original;\n"
+        + "    if (JS_IsObject(obj)) {\n"
+        + "        JSValue fast_ret;\n"
+        + "        int fast_r = qjs_json_stringify_fast(ctx, obj, &fast_ret);\n"
+        + "        if (likely(fast_r != 0))\n"
+        + "            return fast_r < 0 ? JS_EXCEPTION : fast_ret;\n"
+        + "        qjs_json_decline_set(ctx, obj);\n"
+        + "    }",
+    )
+    base = base.replace(
+        "    if (!r)\n        return string_buffer_end(&w.buffer);",
+        "    if (!r) {\n        qjs_json_decline_clear();\n        return string_buffer_end(&w.buffer);\n    }",
+    )
+    base = base.replace(
+        "    if (r < 0)\n        return JS_EXCEPTION;",
+        "    if (r < 0) {\n        qjs_json_decline_clear();\n        return JS_EXCEPTION;\n    }",
+    )
+    elf_orig = (
+        "original:\n"
+        "    if (!(mode & (JSON_NO_STRINGIFY | JSON_NO_CALLBACK)))\n"
+        "        return JS_FrameJSONCallbackStringify(ctx, obj, replacer, space);\n"
+        "    return JS_LegacyJSONStringify(ctx, obj, replacer, space);"
+    )
+    base = replace_one(
+        base,
+        elf_orig,
+        "original: {\n"
+        "    JSValue orig_ret;\n"
+        "    if (!(mode & (JSON_NO_STRINGIFY | JSON_NO_CALLBACK)))\n"
+        "        orig_ret = JS_FrameJSONCallbackStringify(ctx, obj, replacer, space);\n"
+        "    else\n"
+        "        orig_ret = JS_LegacyJSONStringify(ctx, obj, replacer, space);\n"
+        "    qjs_json_decline_clear();\n"
+        "    return orig_ret;\n"
+        "}",
+        "ELF JSON stringify original fallback decline clear",
+    )
     # Two typed parser fallback operands enter value->source->codeunit->core.
     count = len(re.findall(r"\bjs_json_parse\(", base))
     if count != 2:

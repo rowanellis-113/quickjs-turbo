@@ -1107,6 +1107,8 @@ def apply_regression_fast_paths(stream, handlers, layout, slot_blocks=()):
                         "cmp DWORD PTR [r13-24], -1",
                         "jne interp_slow",
                         "mov r8, QWORD PTR [r13-32]",
+                        f"cmp WORD PTR [r8+{obj_class_off}], 1",
+                        "je JS_LinuxGetArrayElStrObj",
                         f"cmp DWORD PTR [r8{rc_off:+d}], 1",
                         "jle interp_slow",
                         f"cmp WORD PTR [r8+{obj_class_off}], 2",
@@ -1182,7 +1184,34 @@ def apply_regression_fast_paths(stream, handlers, layout, slot_blocks=()):
                 )
             )
 
-    # 10b. OP_put_array_el miss on JS_CLASS_OBJECT + int key (prop_delete).
+    # 10b. OP_put_array_el miss on JS_CLASS_OBJECT + int key (prop_delete) and string key.
+    if "interp_put_array_el:" in code:
+        pa_idx = code.index("interp_put_array_el:")
+        if code[pa_idx + 1 : pa_idx + 3] == ["cmp DWORD PTR [r13-24], 0", "jne interp_slow"]:
+            code[pa_idx + 2] = "jne JS_LinuxPutArrayElStrKey"
+            opt_blocks.append(
+                (
+                    "JS_LinuxGetArrayElStrObj",
+                    fast_c_leaf_stub("linux_get_obj_str", "JS_FastGetArrayElStrObj", "interp_slow"),
+                )
+            )
+            opt_blocks.append(
+                (
+                    "JS_LinuxPutArrayElStrKey",
+                    [
+                        "cmp DWORD PTR [r13-24], -7",
+                        "jne interp_slow",
+                        "cmp DWORD PTR [r13-40], -1",
+                        "jne interp_slow",
+                        "mov r8, QWORD PTR [r13-48]",
+                        f"cmp WORD PTR [r8+{obj_class_off}], 1",
+                        "jne interp_slow",
+                        *fast_c_leaf_stub(
+                            "linux_put_obj_str", "JS_FastPutArrayElStrObj", "interp_slow"
+                        ),
+                    ],
+                )
+            )
     if "interp_put_array_el_typed:" in code:
         pat_idx = code.index("interp_put_array_el_typed:")
         pat_next = code.index("interp_put_array_el_typed_int32:", pat_idx)
@@ -1201,7 +1230,7 @@ def apply_regression_fast_paths(stream, handlers, layout, slot_blocks=()):
             )
         )
 
-    # 10c. OP_for_in_next fast-resume C leaf (array_for_in + ordinary objects).
+    # 10c. OP_for_in_next & #private field fast-resume C leaves.
     if handlers.get("for_in_next", "interp_slow") == "interp_slow":
         opt_blocks.append(
             (
@@ -1210,6 +1239,33 @@ def apply_regression_fast_paths(stream, handlers, layout, slot_blocks=()):
             )
         )
         handlers["for_in_next"] = "JS_LinuxForInNext"
+    if handlers.get("define_field") == "JS_FrameOrdinaryLiteralOpClean":
+        opt_blocks.append(
+            (
+                "JS_LinuxDefineField",
+                fast_c_leaf_stub(
+                    "linux_def_field", "JS_FastDefineField", "JS_FrameOrdinaryLiteralOpClean"
+                ),
+            )
+        )
+        handlers["define_field"] = "JS_LinuxDefineField"
+    for op_name, lbl, tag, cfn in (
+        ("fclosure", "JS_LinuxFClosure", "linux_fclosure", "JS_FastFClosure8"),
+        ("fclosure8", "JS_LinuxFClosure8", "linux_fclosure8", "JS_FastFClosure8"),
+        ("check_brand", "JS_LinuxCheckBrand", "linux_chk_brand", "JS_FastCheckBrand"),
+        ("add_brand", "JS_LinuxAddBrand", "linux_add_brand", "JS_FastAddBrand"),
+        ("get_private_field", "JS_LinuxGetPrivateField", "linux_get_priv", "JS_FastGetPrivateField"),
+        ("put_private_field", "JS_LinuxPutPrivateField", "linux_put_priv", "JS_FastPutPrivateField"),
+        (
+            "define_private_field",
+            "JS_LinuxDefinePrivateField",
+            "linux_def_priv",
+            "JS_FastDefinePrivateField",
+        ),
+    ):
+        if handlers.get(op_name, "interp_slow") == "interp_slow":
+            opt_blocks.append((lbl, fast_c_leaf_stub(tag, cfn, "interp_slow")))
+            handlers[op_name] = lbl
 
     # 10d. OP_for_of_start fast-resume C leaf for standard dense arrays (local/global_destruct).
     if handlers.get("for_of_start") == "JS_LinuxIteratorOpcode_for_of_start":
