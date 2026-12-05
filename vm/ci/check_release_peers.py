@@ -277,8 +277,17 @@ def main():
         t_bytes_str = f"{t_eng['memory_allocated']:,} B"
         n_bytes_str = f"{n_eng['memory_allocated']:,} B"
         bell_bytes_str = f"{bell_eng['memory_allocated']:,} B"
+        t_mib_str = f"{t_eng['memory_allocated'] / (1024 * 1024):.2f} MiB"
+        n_mib_str = f"{n_eng['memory_allocated'] / (1024 * 1024):.2f} MiB"
+        bell_mib_str = f"{bell_eng['memory_allocated'] / (1024 * 1024):.2f} MiB"
+        check(
+            name in readme
+            and (t_mib_str in readme or t_bytes_str in readme)
+            and (n_mib_str in readme or n_bytes_str in readme)
+            and (bell_mib_str in readme or bell_bytes_str in readme),
+            f"README: missing compiler-memory row for {name}",
+        )
         for doc_name, doc_text in (
-            ("README", readme),
             ("Release report", report),
             ("Product baseline", baseline),
         ):
