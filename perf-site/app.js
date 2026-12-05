@@ -56,7 +56,9 @@ let selectedVersionIdx = 0;
 let selectedQs = "cmake";
 
 function getTheme() {
-  return document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark";
+  return document.documentElement.getAttribute("data-theme") === "light"
+    ? "light"
+    : "dark";
 }
 
 function setTheme(theme) {
@@ -76,7 +78,9 @@ function updateThemeButton() {
 function renderPeerSummary() {
   const measurements = (id) =>
     Object.fromEntries(
-      DATA.heroMetrics.find((m) => m.id === id).engines.map((e) => [e.id, e.value]),
+      DATA.heroMetrics
+        .find((m) => m.id === id)
+        .engines.map((e) => [e.id, e.value]),
     );
   const scores = measurements("v8v7");
   const micro = measurements("micro56");
@@ -92,7 +96,8 @@ function renderPeerSummary() {
   document.getElementById("kpi-node-micro-sub").textContent =
     `${micro.turbo.toFixed(2)} vs ${micro.node.toFixed(2)} ns/op`;
 
-  document.getElementById("kpi-turbo-rss").textContent = rss.turbo.toFixed(1) + " MiB";
+  document.getElementById("kpi-turbo-rss").textContent =
+    rss.turbo.toFixed(1) + " MiB";
   document.getElementById("kpi-node-rss").textContent =
     `${(rss.node / rss.turbo).toFixed(1)}× lower than Node (${rss.node.toFixed(0)} MiB)`;
 
@@ -101,8 +106,10 @@ function renderPeerSummary() {
     const pcts = cm.bundles.map((b) => Math.abs(b.deltaVsNgPct));
     const lo = Math.min(...pcts).toFixed(0);
     const hi = Math.max(...pcts).toFixed(0);
-    document.getElementById("kpi-compile-heap").textContent = `−${lo}% to −${hi}%`;
-    document.getElementById("kpi-compile-sub").textContent = "vs QuickJS-NG 0.17 · 0 RWX";
+    document.getElementById("kpi-compile-heap").textContent =
+      `−${lo}% to −${hi}%`;
+    document.getElementById("kpi-compile-sub").textContent =
+      "vs QuickJS-NG 0.17 · 0 RWX";
   } else {
     document.getElementById("kpi-compile-heap").textContent = "0 RWX";
   }
@@ -169,7 +176,12 @@ function renderHero() {
   document.getElementById("hero-bars").innerHTML = active.engines
     .map((e) => {
       const pct = ((e.value / maxVal) * 100).toFixed(1);
-      const cls = e.role === "turbo" ? "is-turbo" : e.role === "reference" ? "is-ref" : "";
+      const cls =
+        e.role === "turbo"
+          ? "is-turbo"
+          : e.role === "reference"
+            ? "is-ref"
+            : "";
       const formatted = e.value.toLocaleString("en-US", {
         maximumFractionDigits: e.value < 100 ? 2 : 1,
       });
@@ -219,8 +231,14 @@ function renderPlatformTabs() {
 }
 
 function renderV8SubtestChart(p, peer) {
-  const labels = { node: "Node --jitless", bellard: "Bellard", stock: "Stock NG" };
-  const bars = [...p.v8SubtestBars].sort((a, b) => b.turbo / b[peer] - a.turbo / a[peer]);
+  const labels = {
+    node: "Node --jitless",
+    bellard: "Bellard",
+    stock: "Stock NG",
+  };
+  const bars = [...p.v8SubtestBars].sort(
+    (a, b) => b.turbo / b[peer] - a.turbo / a[peer],
+  );
   const maxScore = Math.max(...bars.map((b) => Math.max(b.turbo, b[peer])));
   const ahead = bars.filter((b) => b.turbo > b[peer]).length;
 
@@ -455,22 +473,26 @@ function renderCompilerMemory() {
   if (!cm || !grid) return;
 
   const shortVer = DATA.latestVersion.split("-").pop();
-  const prevVer = cm.previousVersion || "previous";
+  const ngVer = DATA.upstream?.version || "0.17.0";
 
   document.getElementById("cm-subtitle").textContent =
-    `${cm.platform}. Post-compile heap vs Stock QuickJS-NG 0.17.0 after new Function(src) + std.gc().`;
+    `${cm.platform}. Post-compile heap vs QuickJS-NG ${ngVer} & Bellard QuickJS 2026-06-04 after new Function(src) + std.gc().`;
 
   const fmtMiB = (bytes) => (bytes / (1024 * 1024)).toFixed(2) + " MiB";
 
   grid.innerHTML = cm.bundles
     .map((b) => {
-      const maxB = Math.max(b.prevBytes, b.ngBytes, b.turboBytes);
+      const maxB = Math.max(b.bellardBytes, b.ngBytes, b.turboBytes);
       const rows = [
-        { label: shortVer, bytes: b.turboBytes, cls: "is-turbo" },
-        { label: prevVer, bytes: b.prevBytes, cls: "" },
-        { label: "QuickJS-NG 0.17.0", bytes: b.ngBytes, cls: "" },
+        {
+          label: `QuickJS-Turbo (${shortVer})`,
+          bytes: b.turboBytes,
+          cls: "is-turbo",
+        },
+        { label: `QuickJS-NG ${ngVer}`, bytes: b.ngBytes, cls: "" },
+        { label: "Bellard QuickJS 2026-06-04", bytes: b.bellardBytes, cls: "" },
       ];
-      const ngRssMiB = ((b.ngRssAnonKiB ?? b.prevRssAnonKiB) / 1024).toFixed(1);
+      const ngRssMiB = (b.ngRssAnonKiB / 1024).toFixed(1);
       const turboRssMiB = (b.turboRssAnonKiB / 1024).toFixed(1);
       return `
         <article class="cm-card">
@@ -515,10 +537,14 @@ function renderHistoryChart() {
   const right = chart.clientWidth < 400 ? 12 : 24;
   const top = 28;
   const bottom = height - 52;
-  const width = Math.max(chart.clientWidth, left + right + 28 * (items.length - 1));
+  const width = Math.max(
+    chart.clientWidth,
+    left + right + 28 * (items.length - 1),
+  );
   const step = (width - left - right) / Math.max(1, items.length - 1);
   const xAt = (index) => left + index * step;
-  const yAt = (score) => bottom - ((score - 800) / (2600 - 800)) * (bottom - top);
+  const yAt = (score) =>
+    bottom - ((score - 800) / (2600 - 800)) * (bottom - top);
 
   const grid = [1000, 1500, 2000, 2500]
     .map(
@@ -529,15 +555,23 @@ function renderHistoryChart() {
     .join("");
 
   const stockScore = (item) => item.baselineV8Score || items[0].v8Score;
-  const line = items.map((d, i) => `${i ? "L" : "M"}${xAt(i)},${yAt(d.v8Score)}`).join(" ");
-  const stock = items.map((d, i) => `${i ? "L" : "M"}${xAt(i)},${yAt(stockScore(d))}`).join(" ");
+  const line = items
+    .map((d, i) => `${i ? "L" : "M"}${xAt(i)},${yAt(d.v8Score)}`)
+    .join(" ");
+  const stock = items
+    .map((d, i) => `${i ? "L" : "M"}${xAt(i)},${yAt(stockScore(d))}`)
+    .join(" ");
   const end = xAt(items.length - 1);
 
   const groups = [];
-  for (let first = 0; first < items.length; ) {
+  for (let first = 0; first < items.length;) {
     const version = items[first].baselineVersion;
     let last = first;
-    while (last + 1 < items.length && items[last + 1].baselineVersion === version) last++;
+    while (
+      last + 1 < items.length &&
+      items[last + 1].baselineVersion === version
+    )
+      last++;
     const x1 = Math.max(4, xAt(first) - step / 2 + 4);
     const x2 = Math.min(width - 4, xAt(last) + step / 2 - 4);
     groups.push(
@@ -553,9 +587,17 @@ function renderHistoryChart() {
       const y = yAt(d.v8Score);
       const active = i === selectedVersionIdx;
       const release = d.shortLabel.replace(/^(?:turbo|[\d.]+-t)\./, "");
-      const tick = d.isBaseline ? "NG" : (step >= 64 ? "turbo." : ".") + release;
-      const score = d.v8Score.toLocaleString("en-US", { maximumFractionDigits: 1 });
-      const fill = d.isBaseline ? "var(--chart-base-dot)" : active ? "var(--accent-bright)" : "var(--accent)";
+      const tick = d.isBaseline
+        ? "NG"
+        : (step >= 64 ? "turbo." : ".") + release;
+      const score = d.v8Score.toLocaleString("en-US", {
+        maximumFractionDigits: 1,
+      });
+      const fill = d.isBaseline
+        ? "var(--chart-base-dot)"
+        : active
+          ? "var(--accent-bright)"
+          : "var(--accent)";
       return `
         <g class="chart-node" data-idx="${i}" role="radio" aria-checked="${active}" tabindex="${active ? 0 : -1}"
           aria-label="${d.version}, ${score} points">
@@ -591,7 +633,10 @@ function renderHistoryChart() {
       ${nodes}
       ${groups.join("")}
     </svg>`;
-  if (hadFocus) chart.querySelector('[aria-checked="true"]')?.focus({ preventScroll: true });
+  if (hadFocus)
+    chart
+      .querySelector('[aria-checked="true"]')
+      ?.focus({ preventScroll: true });
 }
 
 function renderHistory() {
@@ -601,12 +646,17 @@ function renderHistory() {
 
   const baseVer = current.baselineVersion || "0.15.1";
   const baseV8Score = current.baselineV8Score || baseline.v8Score;
-  const pctGain = (((current.v8Score - baseV8Score) / baseV8Score) * 100).toFixed(1);
+  const pctGain = (
+    ((current.v8Score - baseV8Score) / baseV8Score) *
+    100
+  ).toFixed(1);
   document.getElementById("history-gain-badge").textContent = current.isBaseline
     ? `Baseline (NG ${baseVer})`
     : `+${pctGain}% vs NG ${baseVer}`;
 
-  const rssLine = current.peakRssKiB ? `${(current.peakRssKiB / 1024).toFixed(1)} MiB` : "—";
+  const rssLine = current.peakRssKiB
+    ? `${(current.peakRssKiB / 1024).toFixed(1)} MiB`
+    : "—";
   const baseSubtests = current.baselineSubtests || baseline.subtests;
   const subtestPills = Object.entries(current.subtests)
     .map(([name, val]) => {
@@ -658,7 +708,9 @@ function renderQuickStart() {
     });
   });
 
-  const active = QUICKSTART_SNIPPETS.find((s) => s.id === selectedQs) || QUICKSTART_SNIPPETS[0];
+  const active =
+    QUICKSTART_SNIPPETS.find((s) => s.id === selectedQs) ||
+    QUICKSTART_SNIPPETS[0];
   document.getElementById("qs-filename").textContent = active.filename;
   document.getElementById("qs-code").textContent = active.code;
 }
@@ -739,7 +791,8 @@ async function init() {
     document.getElementById("feature-memory").textContent =
       `${linux.baselineLabel} · −${Math.min(...ngPcts).toFixed(1)}% to −${Math.max(...ngPcts).toFixed(1)}% compile heap vs NG`;
   } else {
-    document.getElementById("feature-memory").textContent = `${linux.baselineLabel} · 0 RWX`;
+    document.getElementById("feature-memory").textContent =
+      `${linux.baselineLabel} · 0 RWX`;
   }
 
   renderQuickStart();

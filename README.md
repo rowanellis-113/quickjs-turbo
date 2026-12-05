@@ -48,11 +48,11 @@ Same-host Linux x86-64 comparison (**v0.17.0-turbo.9**, Ryzen 3 3300X, GCC 13.3)
 
 Post-compile heap (`new Function(src)` + `std.gc()`, Ryzen 3 3300X, CPU 2, 4 alternating blocks; [raw measurements](vm/docs/benchmarks/turbo.9/compiler-memory-bundles.json)):
 
-| Bundle | Source | QuickJS-NG 0.17.0 Heap | `turbo.9` Heap ↓ (vs NG) | RssAnon ↓ (NG → `turbo.9`) | Compile Time (NG → `turbo.9`) |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| `acorn.bundle.js` | 252.5 KiB | 1,413,760 B | 766,072 B (−45.8%) | 2,248 → 1,512 KiB (−32.7%) | 20.02 → 19.30 ms (−3.6%) |
-| `prettier.bundle.js` | 597.3 KiB | 5,052,144 B | 2,567,896 B (−49.2%) | 7,764 → 4,164 KiB (−46.4%) | 76.53 → 79.36 ms (+3.7%) |
-| `typescript-compiler.js` | 1,228.6 KiB | 5,931,960 B | 2,725,944 B (−54.0%) | 8,148 → 4,038 KiB (−50.4%) | 57.95 → 54.57 ms (−5.8%) |
+| Bundle | Source | `turbo.9` Heap ↓ | QuickJS-NG 0.17.0 Heap | Bellard 2026-06-04 Heap | RssAnon (t.9 / NG / Bellard) | Compile ms (t.9 / NG / Bellard) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `acorn.bundle.js` | 252.5 KiB | **766,840 B** (−45.8% NG / −50.4% Bellard) | 1,414,400 B | 1,545,920 B | 1,500 / 2,256 / 2,178 KiB | 18.8 / 19.8 / 22.2 |
+| `prettier.bundle.js` | 597.3 KiB | **2,568,544 B** (−49.2% NG / −53.6% Bellard) | 5,052,696 B | 5,537,056 B | 4,220 / 7,768 / 8,280 KiB | 78.0 / 76.5 / 84.8 |
+| `typescript-compiler.js` | 1,228.6 KiB | **2,726,872 B** (−54.0% NG / −56.4% Bellard) | 5,932,392 B | 6,259,424 B | 3,992 / 8,160 / 9,228 KiB | 54.2 / 59.3 / 67.5 |
 
 [Full turbo.9 report & hashes](vm/docs/benchmarks/turbo.9/BENCHMARK-turbo.9.md) · [Audit summary (21/21 CI + Test262)](vm/docs/benchmarks/turbo.9/AUDIT-SUMMARY-turbo.9.md) · [Interactive charts ↗](https://rowanellis-113.github.io/quickjs-turbo/#platforms)
 

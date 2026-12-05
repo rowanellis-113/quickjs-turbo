@@ -53,13 +53,13 @@ Six-endpoint Web Framework Orders API bundle (`Direct`, `Hono 4.13.23`, `H3 2.0.
 
 ## Whole-bundle compiler memory (Linux x86-64)
 
-Four alternating blocks (`v0.17.0-turbo.9`, `v0.17.0-turbo.8`, stock `QuickJS-NG 0.17.0`) compiling real-world bundles via `new Function(src)` followed by `std.gc()` on Ryzen 3 3300X CPU 2. Compared to stock `QuickJS-NG 0.17.0`, post-compile heap drops **45.8%–54.0%** and `RssAnon` drops **32.7%–50.4%** (unchanged within ±0.01% vs `turbo.8`):
+Four alternating blocks (`v0.17.0-turbo.9`, `Bellard QuickJS 2026-06-04`, stock `QuickJS-NG 0.17.0`) compiling real-world bundles via `new Function(src)` followed by `std.gc()` on Ryzen 3 3300X CPU 2. Post-compile heap drops **45.8%–54.0% vs QuickJS-NG 0.17.0** and **50.4%–56.4% vs Bellard QuickJS 2026-06-04** (`RssAnon` **−33.5% to −51.1% vs NG**, **−31.1% to −56.7% vs Bellard**), while compiling **8.0%–19.8% faster than Bellard**:
 
-| Bundle | Source | QuickJS-NG 0.17.0 Heap | turbo.9 Heap ↓ (vs NG) | RssAnon ↓ (NG → t.9) | VmHWM (NG → t.9) | Compile Time (NG → t.9) |
+| Bundle | Source | `turbo.9` Heap ↓ | QuickJS-NG 0.17.0 Heap | Bellard 2026-06-04 Heap | RssAnon (t.9 / NG / Bellard) | Compile ms (t.9 / NG / Bellard) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `acorn.bundle.js` | 252.5 KiB | 1,413,760 B | 766,072 B (-45.8%) | 2,248 → 1,512 KiB (-32.7%) | 6,136 → 6,668 KiB (+8.7%) | 20.02 → 19.30 ms (-3.6%) |
-| `prettier.bundle.js` | 597.3 KiB | 5,052,144 B | 2,567,896 B (-49.2%) | 7,764 → 4,164 KiB (-46.4%) | 11,604 → 10,088 KiB (-13.1%) | 76.53 → 79.36 ms (+3.7%) |
-| `typescript-compiler.js` | 1,228.6 KiB | 5,931,960 B | 2,725,944 B (-54.0%) | 8,148 → 4,038 KiB (-50.4%) | 13,260 → 11,232 KiB (-15.3%) | 57.95 → 54.57 ms (-5.8%) |
+| `acorn.bundle.js` | 252.5 KiB | **766,840 B** (-45.8% NG / -50.4% Bellard) | 1,414,400 B | 1,545,920 B | 1,500 / 2,256 / 2,178 KiB | 18.82 / 19.76 / 22.22 |
+| `prettier.bundle.js` | 597.3 KiB | **2,568,544 B** (-49.2% NG / -53.6% Bellard) | 5,052,696 B | 5,537,056 B | 4,220 / 7,768 / 8,280 KiB | 77.99 / 76.46 / 84.78 |
+| `typescript-compiler.js` | 1,228.6 KiB | **2,726,872 B** (-54.0% NG / -56.4% Bellard) | 5,932,392 B | 6,259,424 B | 3,992 / 8,160 / 9,228 KiB | 54.17 / 59.32 / 67.53 |
 
 [Raw compiler-memory measurements](compiler-memory-bundles.json)
 

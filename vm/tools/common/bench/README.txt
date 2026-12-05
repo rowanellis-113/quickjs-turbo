@@ -199,3 +199,19 @@ Notes on peer engine execution and compatibility:
   text preloads (preserving CRLF bytes). Unsupported ES features (such as async
   generators in async-fs and lazy-collections) are recorded transparently in
   summary.json alongside both full-17 and common-passed geometric means.
+
+Whole-Bundle Compiler Memory Benchmark (Turbo vs Bellard QuickJS vs QuickJS-NG)
+===============================================================================
+linux-compiler-memory.py measures post-compile heap (memory_allocated/used via
+qjs -d), RssAnon, VmHWM, and compile time across acorn.bundle.js,
+prettier.bundle.js, and typescript-compiler.js in 4 alternating blocks on a
+single pinned CPU:
+  python3 -B tools/common/bench/linux-compiler-memory.py \
+    --turbo /path/to/turbo/qjs --turbo-version v0.17.0-turbo.9 \
+    --bellard /path/to/quickjs-2026-06-04/qjs --bellard-version 2026-06-04 \
+    --ng /path/to/quickjs-ng-0.17.0/qjs --ng-version 0.17.0 \
+    --corpus /path/to/prepared-jet \
+    --output vm/docs/benchmarks/turbo.9/compiler-memory-bundles.json --cpu 2 --blocks 4
+vm/ci/check_release_peers.py verifies the published compiler-memory receipt
+against perf-site/data/benchmarks.json, README.md, the release benchmark report,
+and PRODUCT-BASELINE.txt.
