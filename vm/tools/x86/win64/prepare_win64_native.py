@@ -539,6 +539,22 @@ def _prepare_win64_json(source, output_dir):
         "    }",
         "Win64 JSON js_atod parser",
     )
+    stringify_guard = (
+        "    if ((mode & JSON_NO_STRINGIFY) || !JS_IsUndefined(replacer) || !JS_IsUndefined(space))\n"
+        "        goto original;"
+    )
+    if text.count(stringify_guard) != 2:
+        raise ValueError("Win64 JSON stringify guard changed")
+    text = text.replace(
+        stringify_guard,
+        stringify_guard
+        + "\n    {\n"
+        + "        JSValue fast_ret;\n"
+        + "        int fast_r = qjs_json_stringify_fast(ctx, obj, &fast_ret);\n"
+        + "        if (likely(fast_r != 0))\n"
+        + "            return fast_r < 0 ? JS_EXCEPTION : fast_ret;\n"
+        + "    }",
+    )
     (output_dir / "quickjs-win64-json.h").write_text(text, encoding="utf-8", newline="\n")
 
 

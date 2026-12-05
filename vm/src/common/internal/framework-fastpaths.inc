@@ -504,12 +504,68 @@ static bool qjs_proxy_invariant_fast_ok(JSValueConst target, JSAtom atom)
 
 /* F4.1: Batch 8-bit JSON string quoting and zero-overhead JSON.stringify fast path
  * for plain objects, dense fast arrays, and primitives when replacer and space are omitted. */
-static int qjs_json_emit_quoted_str8(StringBuffer *b, const uint8_t *s, uint32_t len)
+static inline bool qjs_json_str8_is_clean(const uint8_t *s, uint32_t len)
+{
+    for (uint32_t i = 0; i < len; i++) {
+        uint8_t c = s[i];
+        if (unlikely(c < 0x20 || c == '"' || c == '\\'))
+            return false;
+    }
+    return true;
+}
+
+static inline int qjs_json_buf_ensure8(StringBuffer *b, uint64_t extra)
+{
+    uint64_t new_len = (uint64_t)(uint32_t)b->len + extra;
+    if (unlikely(new_len > (uint64_t)(uint32_t)b->size)) {
+        int req = new_len > (uint64_t)JS_STRING_LEN_MAX ? JS_STRING_LEN_MAX + 1 : (int)new_len;
+        if (unlikely(string_buffer_realloc(b, req, 0)))
+            return -1;
+    }
+    return 0;
+}
+
+static inline int qjs_json_putc8_fast(StringBuffer *b, uint8_t c)
+{
+    if (likely(!b->is_wide_char && b->len < b->size)) {
+        str8(b->str)[b->len++] = c;
+        return 0;
+    }
+    return string_buffer_putc8(b, c);
+}
+
+static no_inline int qjs_json_emit_quoted_str8_ex(StringBuffer *b, const uint8_t *s, uint32_t len,
+                                                  bool with_comma, bool with_colon)
 {
     static const uint8_t hex[17] = "0123456789abcdef";
-    uint32_t i = 0, run = 0;
+    uint32_t i = 0;
+    while (i < len) {
+        uint8_t c = s[i];
+        if (unlikely(c < 0x20 || c == '"' || c == '\\'))
+            break;
+        i++;
+    }
+    if (likely(i == len && !b->is_wide_char)) {
+        uint64_t need = (uint64_t)len + 2u + (uint64_t)with_comma + (uint64_t)with_colon;
+        if (unlikely(qjs_json_buf_ensure8(b, need)))
+            return -1;
+        uint8_t *dst = str8(b->str) + b->len;
+        if (with_comma)
+            *dst++ = ',';
+        *dst++ = '"';
+        if (len > 0)
+            memcpy(dst, s, len);
+        dst[len] = '"';
+        if (with_colon)
+            dst[len + 1] = ':';
+        b->len += (int)need;
+        return 0;
+    }
+    if (with_comma && unlikely(string_buffer_putc8(b, ',')))
+        return -1;
     if (unlikely(string_buffer_putc8(b, '"')))
         return -1;
+    uint32_t run = 0;
     while (i < len) {
         uint8_t c = s[i];
         if (likely(c >= 0x20 && c != '"' && c != '\\')) {
@@ -556,7 +612,14 @@ static int qjs_json_emit_quoted_str8(StringBuffer *b, const uint8_t *s, uint32_t
     }
     if (len > run && unlikely(string_buffer_write8(b, s + run, (int)(len - run))))
         return -1;
-    return string_buffer_putc8(b, '"');
+    if (unlikely(string_buffer_putc8(b, '"')))
+        return -1;
+    return with_colon ? string_buffer_putc8(b, ':') : 0;
+}
+
+static inline int qjs_json_emit_quoted_str8(StringBuffer *b, const uint8_t *s, uint32_t len)
+{
+    return qjs_json_emit_quoted_str8_ex(b, s, len, false, false);
 }
 
 static JSValue qjs_to_quoted_string8_fast(JSContext *ctx, JSString *p)
@@ -604,15 +667,44 @@ static inline bool qjs_json_func_has_no_tojson(JSObject *fp)
     return qjs_json_proto_clean(fp->shape->proto);
 }
 
+typedef struct {
+    JSObject *obj_proto;        /* first verified clean non-NULL object prototype */
+    JSObject *arr_proto;        /* first verified clean non-NULL array prototype */
+    const JSShape *clean_shape; /* last verified clean plain-object shape */
+    bool clean_shape_fast_keys; /* all slots are enumerable clean 8-bit string atoms */
+    const JSObject *seen[64];
+} QJSJsonFastState;
+
+static inline bool qjs_json_proto_clean_cached(QJSJsonFastState *st, JSObject *proto, bool is_array)
+{
+    if (!proto)
+        return true;
+    JSObject **slot = is_array ? &st->arr_proto : &st->obj_proto;
+    if (likely(*slot == proto))
+        return true;
+    if (unlikely(!qjs_json_proto_clean(proto)))
+        return false;
+    if (!*slot)
+        *slot = proto;
+    return true;
+}
+
 /* Returns: 1 = emitted, 0 = decline (0 JS side effects), -1 = OOM/error. */
-static int qjs_json_emit_val(JSContext *ctx, StringBuffer *b, JSValueConst val,
-                             const JSObject **seen, int depth)
+static no_inline int qjs_json_emit_val(JSContext *ctx, StringBuffer *b, JSValueConst val,
+                                       QJSJsonFastState *st, int depth)
 {
     JSRuntime *rt = ctx->rt;
     if (unlikely(depth >= 64 || js_check_stack_overflow(rt, 0)))
         return 0;
     switch (JS_VALUE_GET_NORM_TAG(val)) {
     case JS_TAG_INT: {
+        if (likely(!b->is_wide_char &&
+                   (uint64_t)(uint32_t)b->len + 12u <= (uint64_t)JS_STRING_LEN_MAX)) {
+            if (unlikely(qjs_json_buf_ensure8(b, 12u)))
+                return -1;
+            b->len += (int)i32toa((char *)(str8(b->str) + b->len), JS_VALUE_GET_INT(val));
+            return 1;
+        }
         char nbuf[16];
         size_t n = i32toa(nbuf, JS_VALUE_GET_INT(val));
         return string_buffer_write8(b, (const uint8_t *)nbuf, (int)n) ? -1 : 1;
@@ -650,21 +742,53 @@ static int qjs_json_emit_val(JSContext *ctx, StringBuffer *b, JSValueConst val,
     case JS_TAG_OBJECT: {
         JSObject *p = JS_VALUE_GET_OBJ(val);
         for (int k = 0; k < depth; k++) {
-            if (unlikely(seen[k] == p))
+            if (unlikely(st->seen[k] == p))
                 return 0;
         }
         if (qjs_json_is_dense_fast_array(p)) {
-            if (unlikely(!qjs_json_proto_clean(p->shape->proto)))
+            if (unlikely(!qjs_json_proto_clean_cached(st, p->shape->proto, true)))
                 return 0;
-            seen[depth] = p;
-            if (unlikely(string_buffer_putc8(b, '[')))
+            st->seen[depth] = p;
+            if (unlikely(qjs_json_putc8_fast(b, '[')))
                 return -1;
             uint32_t count = p->u.array.count;
             for (uint32_t i = 0; i < count; i++) {
-                if (i > 0 && unlikely(string_buffer_putc8(b, ',')))
-                    return -1;
                 JSValue elem = p->u.array.u.values[i];
                 uint32_t etag = JS_VALUE_GET_NORM_TAG(elem);
+                if (likely(!b->is_wide_char)) {
+                    if (etag == JS_TAG_STRING) {
+                        JSString *sp = JS_VALUE_GET_STRING(elem);
+                        if (likely(!sp->is_wide_char &&
+                                   qjs_json_str8_is_clean(str8(sp), sp->len))) {
+                            uint32_t slen = sp->len;
+                            uint64_t need = (uint64_t)(i > 0) + (uint64_t)slen + 2u;
+                            if (unlikely(qjs_json_buf_ensure8(b, need)))
+                                return -1;
+                            uint8_t *dst = str8(b->str) + b->len;
+                            if (i > 0)
+                                *dst++ = ',';
+                            *dst++ = '"';
+                            if (slen > 0)
+                                memcpy(dst, str8(sp), slen);
+                            dst[slen] = '"';
+                            b->len += (int)need;
+                            continue;
+                        }
+                    } else if (etag == JS_TAG_INT &&
+                               (uint64_t)(uint32_t)b->len + 13u <= (uint64_t)JS_STRING_LEN_MAX) {
+                        if (unlikely(qjs_json_buf_ensure8(b, 13u)))
+                            return -1;
+                        uint8_t *dst = str8(b->str) + b->len;
+                        uint8_t *p0 = dst;
+                        if (i > 0)
+                            *dst++ = ',';
+                        dst += i32toa((char *)dst, JS_VALUE_GET_INT(elem));
+                        b->len += (int)(dst - p0);
+                        continue;
+                    }
+                }
+                if (i > 0 && unlikely(qjs_json_putc8_fast(b, ',')))
+                    return -1;
                 if (etag == JS_TAG_UNDEFINED || etag == JS_TAG_SYMBOL) {
                     if (unlikely(string_buffer_write8(b, (const uint8_t *)"null", 4)))
                         return -1;
@@ -674,71 +798,175 @@ static int qjs_json_emit_val(JSContext *ctx, StringBuffer *b, JSValueConst val,
                     if (unlikely(string_buffer_write8(b, (const uint8_t *)"null", 4)))
                         return -1;
                 } else {
-                    int r = qjs_json_emit_val(ctx, b, elem, seen, depth + 1);
+                    int r = qjs_json_emit_val(ctx, b, elem, st, depth + 1);
                     if (r <= 0)
                         return r;
                 }
             }
-            return string_buffer_putc8(b, ']') ? -1 : 1;
+            return qjs_json_putc8_fast(b, ']') ? -1 : 1;
         }
         if (p->class_id == JS_CLASS_OBJECT && !p->is_exotic && (p->shape->is_hashed & 1)) {
-            if (unlikely(!qjs_json_proto_clean(p->shape->proto)))
-                return 0;
             JSShape *sh = p->shape;
+            bool fast_keys;
+            if (likely(sh == st->clean_shape)) {
+                fast_keys = st->clean_shape_fast_keys;
+            } else {
+                if (unlikely(!qjs_json_proto_clean_cached(st, sh->proto, false)))
+                    return 0;
+                JSShapeProperty *prs = get_shape_prop(sh);
+                uint32_t pc = (uint32_t)sh->prop_count;
+                fast_keys = true;
+                for (uint32_t i = 0; i < pc; i++) {
+                    JSAtom atom = prs[i].atom;
+                    if (unlikely(atom == JS_ATOM_toJSON))
+                        return 0;
+                    if (atom == JS_ATOM_NULL || !(prs[i].flags & JS_PROP_ENUMERABLE)) {
+                        fast_keys = false;
+                        continue;
+                    }
+                    if (!qjs_atom_is_string_key(rt, atom)) {
+                        fast_keys = false;
+                        continue;
+                    }
+                    if (unlikely((prs[i].flags & JS_PROP_TMASK) != 0 ||
+                                 qjs_atom_may_be_array_index(rt, atom)))
+                        return 0;
+                    JSAtomStruct *ap = rt->atom_array[atom];
+                    if (unlikely(ap->is_wide_char || !qjs_json_str8_is_clean(str8(ap), ap->len)))
+                        fast_keys = false;
+                }
+                st->clean_shape = sh;
+                st->clean_shape_fast_keys = fast_keys;
+            }
+            st->seen[depth] = p;
+            if (unlikely(qjs_json_putc8_fast(b, '{')))
+                return -1;
             JSShapeProperty *prs = get_shape_prop(sh);
             uint32_t pc = (uint32_t)sh->prop_count;
-            for (uint32_t i = 0; i < pc; i++) {
-                JSAtom atom = prs[i].atom;
-                if (unlikely(atom == JS_ATOM_toJSON))
-                    return 0;
-                if (atom == JS_ATOM_NULL || !(prs[i].flags & JS_PROP_ENUMERABLE))
-                    continue;
-                if (!qjs_atom_is_string_key(rt, atom))
-                    continue;
-                if (unlikely((prs[i].flags & JS_PROP_TMASK) != 0 ||
-                             qjs_atom_may_be_array_index(rt, atom)))
-                    return 0;
-            }
-            seen[depth] = p;
-            if (unlikely(string_buffer_putc8(b, '{')))
-                return -1;
             bool has = false;
             for (uint32_t i = 0; i < pc; i++) {
                 JSAtom atom = prs[i].atom;
-                if (atom == JS_ATOM_NULL || !(prs[i].flags & JS_PROP_ENUMERABLE))
-                    continue;
-                if (!qjs_atom_is_string_key(rt, atom))
-                    continue;
+                if (!fast_keys) {
+                    if (atom == JS_ATOM_NULL || !(prs[i].flags & JS_PROP_ENUMERABLE))
+                        continue;
+                    if (!qjs_atom_is_string_key(rt, atom))
+                        continue;
+                }
                 JSValue v = p->prop[i].u.value;
                 uint32_t vtag = JS_VALUE_GET_NORM_TAG(v);
-                if (vtag == JS_TAG_UNDEFINED || vtag == JS_TAG_SYMBOL)
+                if (unlikely(vtag == JS_TAG_UNDEFINED || vtag == JS_TAG_SYMBOL))
                     continue;
-                if (vtag == JS_TAG_OBJECT && JS_IsFunction(ctx, v)) {
+                if (unlikely(vtag == JS_TAG_OBJECT && JS_IsFunction(ctx, v))) {
                     if (!qjs_json_func_has_no_tojson(JS_VALUE_GET_OBJ(v)))
                         return 0;
                     continue;
                 }
-                if (has && unlikely(string_buffer_putc8(b, ',')))
-                    return -1;
                 JSAtomStruct *ap = rt->atom_array[atom];
-                if (likely(!ap->is_wide_char)) {
-                    if (unlikely(qjs_json_emit_quoted_str8(b, str8(ap), ap->len)))
+                if (likely(fast_keys && !b->is_wide_char)) {
+                    uint32_t klen = ap->len;
+                    const uint8_t *ks = str8(ap);
+                    if (vtag == JS_TAG_STRING) {
+                        JSString *sp = JS_VALUE_GET_STRING(v);
+                        if (likely(!sp->is_wide_char &&
+                                   qjs_json_str8_is_clean(str8(sp), sp->len))) {
+                            uint32_t vlen = sp->len;
+                            uint64_t need = (uint64_t)has + (uint64_t)klen + (uint64_t)vlen + 5u;
+                            if (unlikely(qjs_json_buf_ensure8(b, need)))
+                                return -1;
+                            uint8_t *dst = str8(b->str) + b->len;
+                            if (has)
+                                *dst++ = ',';
+                            *dst++ = '"';
+                            if (klen > 0)
+                                memcpy(dst, ks, klen);
+                            dst += klen;
+                            dst[0] = '"';
+                            dst[1] = ':';
+                            dst[2] = '"';
+                            dst += 3;
+                            if (vlen > 0)
+                                memcpy(dst, str8(sp), vlen);
+                            dst[vlen] = '"';
+                            b->len += (int)need;
+                            has = true;
+                            continue;
+                        }
+                    } else if (vtag == JS_TAG_INT) {
+                        uint64_t max_need = (uint64_t)has + (uint64_t)klen + 15u;
+                        if (likely((uint64_t)(uint32_t)b->len + max_need <=
+                                   (uint64_t)JS_STRING_LEN_MAX)) {
+                            if (unlikely(qjs_json_buf_ensure8(b, max_need)))
+                                return -1;
+                            uint8_t *dst = str8(b->str) + b->len;
+                            uint8_t *p0 = dst;
+                            if (has)
+                                *dst++ = ',';
+                            *dst++ = '"';
+                            if (klen > 0)
+                                memcpy(dst, ks, klen);
+                            dst += klen;
+                            dst[0] = '"';
+                            dst[1] = ':';
+                            dst += 2;
+                            dst += i32toa((char *)dst, JS_VALUE_GET_INT(v));
+                            b->len += (int)(dst - p0);
+                            has = true;
+                            continue;
+                        }
+                    } else if (vtag == JS_TAG_BOOL || vtag == JS_TAG_NULL) {
+                        const char *lit = vtag == JS_TAG_NULL
+                                              ? "null"
+                                              : (JS_VALUE_GET_BOOL(v) ? "true" : "false");
+                        uint32_t llen = (vtag == JS_TAG_BOOL && !JS_VALUE_GET_BOOL(v)) ? 5u : 4u;
+                        uint64_t need = (uint64_t)has + (uint64_t)klen + 3u + (uint64_t)llen;
+                        if (unlikely(qjs_json_buf_ensure8(b, need)))
+                            return -1;
+                        uint8_t *dst = str8(b->str) + b->len;
+                        if (has)
+                            *dst++ = ',';
+                        *dst++ = '"';
+                        if (klen > 0)
+                            memcpy(dst, ks, klen);
+                        dst += klen;
+                        dst[0] = '"';
+                        dst[1] = ':';
+                        memcpy(dst + 2, lit, llen);
+                        b->len += (int)need;
+                        has = true;
+                        continue;
+                    }
+                    uint64_t kneed = (uint64_t)has + (uint64_t)klen + 3u;
+                    if (unlikely(qjs_json_buf_ensure8(b, kneed)))
+                        return -1;
+                    uint8_t *dst = str8(b->str) + b->len;
+                    if (has)
+                        *dst++ = ',';
+                    *dst++ = '"';
+                    if (klen > 0)
+                        memcpy(dst, ks, klen);
+                    dst[klen] = '"';
+                    dst[klen + 1] = ':';
+                    b->len += (int)kneed;
+                } else if (likely(!ap->is_wide_char)) {
+                    if (unlikely(qjs_json_emit_quoted_str8_ex(b, str8(ap), ap->len, has, true)))
                         return -1;
                 } else {
+                    if (has && unlikely(string_buffer_putc8(b, ',')))
+                        return -1;
                     JSValue qk = JS_ToQuotedString(ctx, JS_MKPTR(JS_TAG_STRING, ap));
                     if (unlikely(JS_IsException(qk)))
                         return -1;
                     if (unlikely(string_buffer_concat_value_free(b, qk)))
                         return -1;
+                    if (unlikely(string_buffer_putc8(b, ':')))
+                        return -1;
                 }
-                if (unlikely(string_buffer_putc8(b, ':')))
-                    return -1;
-                int r = qjs_json_emit_val(ctx, b, v, seen, depth + 1);
+                int r = qjs_json_emit_val(ctx, b, v, st, depth + 1);
                 if (r <= 0)
                     return r;
                 has = true;
             }
-            return string_buffer_putc8(b, '}') ? -1 : 1;
+            return qjs_json_putc8_fast(b, '}') ? -1 : 1;
         }
         return 0;
     }
@@ -751,24 +979,42 @@ static int qjs_json_emit_val(JSContext *ctx, StringBuffer *b, JSValueConst val,
 static int qjs_json_stringify_fast(JSContext *ctx, JSValueConst obj, JSValue *out)
 {
     uint32_t tag = JS_VALUE_GET_NORM_TAG(obj);
+    int init_cap = 256;
     if (tag == JS_TAG_UNDEFINED || tag == JS_TAG_SYMBOL) {
         *out = JS_UNDEFINED;
         return 1;
     }
     if (tag == JS_TAG_OBJECT) {
         JSObject *p = JS_VALUE_GET_OBJ(obj);
-        if (!((p->class_id == JS_CLASS_OBJECT && !p->is_exotic && (p->shape->is_hashed & 1)) ||
-              qjs_json_is_dense_fast_array(p)))
+        if (p->class_id == JS_CLASS_OBJECT && !p->is_exotic && (p->shape->is_hashed & 1)) {
+            if (ctx->rt->fast_pool_ok && !ctx->rt->malloc_state.malloc_limit &&
+                p->shape->prop_count >= 5)
+                init_cap = 1536;
+        } else if (qjs_json_is_dense_fast_array(p)) {
+            if (ctx->rt->fast_pool_ok && !ctx->rt->malloc_state.malloc_limit &&
+                p->u.array.count >= 5)
+                init_cap = 1024;
+        } else {
             return 0;
+        }
     } else if (tag != JS_TAG_INT && tag != JS_TAG_FLOAT64 && tag != JS_TAG_BOOL &&
                tag != JS_TAG_NULL && tag != JS_TAG_STRING && tag != JS_TAG_STRING_ROPE) {
         return 0;
     }
     StringBuffer b_s;
-    const JSObject *seen[64];
-    if (unlikely(string_buffer_init(ctx, &b_s, 256)))
-        return -1;
-    int r = qjs_json_emit_val(ctx, &b_s, obj, seen, 0);
+    QJSJsonFastState st;
+    st.obj_proto = NULL;
+    st.arr_proto = NULL;
+    st.clean_shape = NULL;
+    st.clean_shape_fast_keys = false;
+    if (unlikely(string_buffer_init(ctx, &b_s, init_cap))) {
+        if (init_cap <= 256)
+            return -1;
+        JS_FreeValue(ctx, JS_GetException(ctx));
+        if (unlikely(string_buffer_init(ctx, &b_s, 256)))
+            return -1;
+    }
+    int r = qjs_json_emit_val(ctx, &b_s, obj, &st, 0);
     if (r <= 0) {
         string_buffer_free(&b_s);
         return r;
@@ -1480,29 +1726,31 @@ static JSValue qjs_string_pad_fast(JSContext *ctx, JSValueConst this_val, int ar
     return JS_UNDEFINED;
 }
 
-/* Non-consuming ASCII case fast path for native fast-cfunc dispatchers (zero-alloc when
- * already in target case, single-alloc when ASCII conversion is needed, JS_UNDEFINED on
- * non-ASCII so caller falls back to full Unicode case folding). */
-static __maybe_unused JSValue qjs_string_ascii_case_borrow(JSContext *ctx, JSValueConst this_val,
-                                                           int to_lower)
+/* Non-consuming ASCII case helpers for native fast-cfunc dispatchers:
+ * qjs_string_ascii_case_scan8 returns:
+ *   len        -> already in target ASCII case (caller returns js_dup without C-frame setup)
+ *   < len      -> index of first ASCII letter needing conversion (stops immediately)
+ *   UINT32_MAX -> non-ASCII byte >= 0x80 found before any change (fallback to Unicode path) */
+static inline uint32_t qjs_string_ascii_case_scan8(const uint8_t *src, uint32_t len, int to_lower)
 {
-    JSString *p = JS_VALUE_GET_STRING(this_val);
-    if (unlikely(p->is_wide_char))
-        return JS_UNDEFINED;
-    uint32_t len = p->len;
-    const uint8_t *src = str8(p);
     uint8_t lo = to_lower ? 'A' : 'a';
-    uint8_t hi = to_lower ? 'Z' : 'z';
-    uint32_t first_change = len;
     for (uint32_t i = 0; i < len; i++) {
         uint8_t c = src[i];
         if (unlikely(c >= 0x80))
-            return JS_UNDEFINED;
-        if (first_change == len && c >= lo && c <= hi)
-            first_change = i;
+            return UINT32_MAX;
+        if ((uint8_t)(c - lo) <= (uint8_t)('Z' - 'A'))
+            return i;
     }
-    if (first_change == len)
-        return js_dup(this_val);
+    return len;
+}
+
+static inline __maybe_unused JSValue qjs_string_ascii_case_alloc8(JSContext *ctx, JSString *p,
+                                                                  int to_lower,
+                                                                  uint32_t first_change)
+{
+    uint32_t len = p->len;
+    const uint8_t *src = str8(p);
+    uint8_t lo = to_lower ? 'A' : 'a';
     JSString *out = js_alloc_string(ctx, (int)len, 0);
     if (unlikely(!out))
         return JS_EXCEPTION;
@@ -1511,8 +1759,280 @@ static __maybe_unused JSValue qjs_string_ascii_case_borrow(JSContext *ctx, JSVal
         memcpy(dst, src, first_change);
     for (uint32_t i = first_change; i < len; i++) {
         uint8_t c = src[i];
-        dst[i] = (c >= lo && c <= hi) ? (uint8_t)(c ^ 0x20) : c;
+        if (unlikely(c >= 0x80)) {
+            JS_FreeValue(ctx, JS_MKPTR(JS_TAG_STRING, out));
+            return JS_UNDEFINED;
+        }
+        dst[i] = ((uint8_t)(c - lo) <= (uint8_t)('Z' - 'A')) ? (uint8_t)(c ^ 0x20) : c;
     }
     dst[len] = '\0';
     return JS_MKPTR(JS_TAG_STRING, out);
+}
+
+/* ============================================================================
+ * Wave F6: Object.keys/values/entries direct shape builder, standard-array
+ * OP_for_of_start + JS_IteratorClose fast paths, builtin constructor fast paths,
+ * and exact-int64 Number.prototype.toString.
+ * ============================================================================ */
+
+/* F6.1: Direct shape-backed builder for Object.keys / Object.values / Object.entries
+ * on ordinary non-exotic objects without array-index keys (and without accessors for
+ * values/entries). Returns JS_UNINITIALIZED on decline. */
+static no_inline JSValue qjs_object_keys_fast(JSContext *ctx, JSValueConst obj1, int flags,
+                                              int kind)
+{
+    JSRuntime *rt = ctx->rt;
+    JSObject *p, *ro;
+    JSShape *sh;
+    JSShapeProperty *prs;
+    uint32_t prop_count, enum_count = 0, i, j = 0;
+    bool need_val;
+    JSValue r;
+
+    if (unlikely(flags != (JS_GPN_ENUM_ONLY | JS_GPN_STRING_MASK)))
+        return JS_UNINITIALIZED;
+    if (unlikely(JS_VALUE_GET_TAG(obj1) != JS_TAG_OBJECT))
+        return JS_UNINITIALIZED;
+    p = JS_VALUE_GET_OBJ(obj1);
+    if (unlikely(p->is_exotic || p->fast_array))
+        return JS_UNINITIALIZED;
+
+    sh = p->shape;
+    prop_count = (uint32_t)sh->prop_count;
+    prs = get_shape_prop(sh);
+    need_val = (kind != JS_ITERATOR_KIND_KEY);
+    for (i = 0; i < prop_count; i++) {
+        JSAtom atom = prs[i].atom;
+        if (atom == JS_ATOM_NULL || !(prs[i].flags & JS_PROP_ENUMERABLE))
+            continue;
+        if (!qjs_atom_is_string_key(rt, atom))
+            continue;
+        if (unlikely(qjs_atom_may_be_array_index(rt, atom)))
+            return JS_UNINITIALIZED;
+        if (need_val && unlikely((prs[i].flags & JS_PROP_TMASK) != JS_PROP_NORMAL))
+            return JS_UNINITIALIZED;
+        enum_count++;
+    }
+
+    r = JS_NewArray(ctx);
+    if (unlikely(JS_IsException(r)))
+        return JS_EXCEPTION;
+    if (enum_count == 0)
+        return r;
+
+    ro = JS_VALUE_GET_OBJ(r);
+    if (unlikely(expand_fast_array(ctx, ro, enum_count) < 0)) {
+        JS_FreeValue(ctx, r);
+        return JS_EXCEPTION;
+    }
+    ro->u.array.count = 0;
+
+    for (i = 0; i < prop_count; i++) {
+        JSAtom atom = prs[i].atom;
+        JSValue elem;
+        if (atom == JS_ATOM_NULL || !(prs[i].flags & JS_PROP_ENUMERABLE))
+            continue;
+        if (!qjs_atom_is_string_key(rt, atom))
+            continue;
+        if (kind == JS_ITERATOR_KIND_KEY) {
+            elem = JS_AtomToString(ctx, atom);
+            if (unlikely(JS_IsException(elem))) {
+                JS_FreeValue(ctx, r);
+                return JS_EXCEPTION;
+            }
+        } else if (kind == JS_ITERATOR_KIND_VALUE) {
+            elem = js_dup(p->prop[i].u.value);
+        } else {
+            JSValue pair[2];
+            pair[0] = JS_AtomToString(ctx, atom);
+            if (unlikely(JS_IsException(pair[0]))) {
+                JS_FreeValue(ctx, r);
+                return JS_EXCEPTION;
+            }
+            pair[1] = js_dup(p->prop[i].u.value);
+            elem = JS_NewArrayFrom(ctx, 2, pair);
+            if (unlikely(JS_IsException(elem))) {
+                JS_FreeValue(ctx, r);
+                return JS_EXCEPTION;
+            }
+        }
+        ro->u.array.u.values[j++] = elem;
+        ro->u.array.count = j;
+    }
+    ro->prop[0].u.value = js_int32((int32_t)j);
+    return r;
+}
+
+/* F6.3a: Direct standard-Array fast path for js_for_of_start (skips JS_GetIterator,
+ * JS_Call(js_create_array_iterator), and JS_GetProperty("next") while verifying live
+ * Array.prototype[Symbol.iterator] and ArrayIterator.prototype.next).
+ * Returns: 1 = handled, 0 = decline, -1 = exception. */
+static no_inline int qjs_for_of_start_array_fast(JSContext *ctx, JSValue *sp, bool is_async)
+{
+    JSValue op1, enum_obj;
+    JSObject *arr, *ap, *aip, *fn;
+    JSProperty *pr = NULL, *pr_next = NULL;
+    JSShapeProperty *prs, *prs_next;
+    JSArrayIteratorData *it;
+
+    if (unlikely(is_async))
+        return 0;
+    op1 = sp[-1];
+    if (unlikely(JS_VALUE_GET_TAG(op1) != JS_TAG_OBJECT))
+        return 0;
+    arr = JS_VALUE_GET_OBJ(op1);
+    if (unlikely(arr->class_id != JS_CLASS_ARRAY || !arr->fast_array ||
+                 arr->shape->prop_count != 1))
+        return 0;
+    if (unlikely(!JS_IsObject(ctx->class_proto[JS_CLASS_ARRAY]) ||
+                 !JS_IsObject(ctx->class_proto[JS_CLASS_ARRAY_ITERATOR])))
+        return 0;
+    ap = JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_ARRAY]);
+    if (unlikely(arr->shape->proto != ap))
+        return 0;
+
+    prs = find_own_property(&pr, ap, JS_ATOM_Symbol_iterator);
+    if (unlikely(!prs || (prs->flags & JS_PROP_TMASK) != JS_PROP_NORMAL ||
+                 !JS_IsObject(pr->u.value)))
+        return 0;
+    fn = JS_VALUE_GET_OBJ(pr->u.value);
+    if (unlikely(fn->class_id != JS_CLASS_C_FUNCTION ||
+                 fn->u.cfunc.cproto != JS_CFUNC_generic_magic ||
+                 fn->u.cfunc.c_function.generic_magic != js_create_array_iterator ||
+                 fn->u.cfunc.magic != JS_ITERATOR_KIND_VALUE || fn->u.cfunc.realm != ctx))
+        return 0;
+
+    aip = JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_ARRAY_ITERATOR]);
+    if (unlikely(aip->is_exotic))
+        return 0;
+    prs_next = find_own_property(&pr_next, aip, JS_ATOM_next);
+    if (unlikely(!prs_next || (prs_next->flags & JS_PROP_TMASK) != JS_PROP_NORMAL))
+        return 0;
+
+    enum_obj = JS_NewObjectProtoClass(ctx, ctx->class_proto[JS_CLASS_ARRAY_ITERATOR],
+                                      JS_CLASS_ARRAY_ITERATOR);
+    if (unlikely(JS_IsException(enum_obj)))
+        return -1;
+    it = (JSArrayIteratorData *)js_malloc(ctx, sizeof(*it));
+    if (unlikely(!it)) {
+        JS_FreeValue(ctx, enum_obj);
+        return -1;
+    }
+    it->obj = op1; /* transfer sp[-1] ownership without dup+free */
+    it->kind = JS_ITERATOR_KIND_VALUE;
+    it->idx = 0;
+    JS_SetOpaqueInternal(enum_obj, it);
+    sp[-1] = enum_obj;
+    sp[0] = js_dup(pr_next->u.value);
+    return 1;
+}
+
+/* F6.3b: Side-effect-free no-op check for JS_IteratorClose when neither enum_obj nor
+ * any non-exotic prototype along its chain defines a "return" property. */
+static no_inline bool qjs_iterator_close_noop_fast(JSValueConst enum_obj)
+{
+    JSObject *p, *proto;
+    JSProperty *pr = NULL;
+    unsigned depth = 0;
+
+    if (unlikely(JS_VALUE_GET_TAG(enum_obj) != JS_TAG_OBJECT))
+        return false;
+    p = JS_VALUE_GET_OBJ(enum_obj);
+    if (unlikely(p->is_exotic))
+        return false;
+    if (p->shape->prop_count != 0) {
+        if (unlikely(p->shape->prop_count > 2 || find_own_property(&pr, p, JS_ATOM_return) != NULL))
+            return false;
+    }
+    proto = p->shape->proto;
+    while (proto) {
+        if (unlikely(proto->is_exotic || ++depth > 8))
+            return false;
+        if (unlikely(find_own_property(&pr, proto, JS_ATOM_return) != NULL))
+            return false;
+        proto = proto->shape->proto;
+    }
+    return true;
+}
+
+/* F6.4a: Fast Array(len) / new Array(len) for non-negative small integer length
+ * (0 <= len <= 1024). Preserves exact prototype resolution under JS_SetClassProto
+ * (using JS_NewArray only when the resolved prototype matches ctx->array_shape->proto)
+ * and keeps sparse element backing unallocated until first write so memory quotas match
+ * upstream identically. */
+static no_inline JSValue qjs_array_new_len_fast(JSContext *ctx, JSValueConst new_target, int len)
+{
+    JSObject *proto = NULL;
+    JSValue obj;
+    JSObject *p;
+
+    if (JS_IsUndefined(new_target)) {
+        if (likely(JS_VALUE_GET_TAG(ctx->class_proto[JS_CLASS_ARRAY]) == JS_TAG_OBJECT))
+            proto = JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_ARRAY]);
+    } else if (likely(JS_VALUE_GET_TAG(new_target) == JS_TAG_OBJECT)) {
+        JSObject *cp = JS_VALUE_GET_OBJ(new_target);
+        if (likely(!cp->is_exotic)) {
+            JSProperty *cpr = NULL;
+            JSShapeProperty *cprs = find_own_property(&cpr, cp, JS_ATOM_prototype);
+            if (likely(cprs && (cprs->flags & JS_PROP_TMASK) == JS_PROP_NORMAL &&
+                       JS_VALUE_GET_TAG(cpr->u.value) == JS_TAG_OBJECT))
+                proto = JS_VALUE_GET_OBJ(cpr->u.value);
+        }
+    }
+
+    if (likely(proto && ctx->array_shape && proto == ctx->array_shape->proto))
+        obj = JS_NewArray(ctx);
+    else
+        obj = js_create_from_ctor(ctx, new_target, JS_CLASS_ARRAY);
+    if (unlikely(JS_IsException(obj)))
+        return JS_EXCEPTION;
+    p = JS_VALUE_GET_OBJ(obj);
+    p->prop[0].u.value = js_int32(len);
+    return obj;
+}
+
+/* F6.4b: Fast empty Map/Set/WeakMap/WeakSet constructor delegating object creation
+ * to js_create_from_ctor so new_target.prototype and JS_SetClassProto semantics match
+ * upstream identically while skipping iterable handling when no iterable is given. */
+static no_inline JSValue qjs_map_new_empty_fast(JSContext *ctx, JSValueConst new_target,
+                                                int class_id, bool is_weak)
+{
+    JSValue obj = js_create_from_ctor(ctx, new_target, class_id);
+    JSMapState *s;
+
+    if (unlikely(JS_IsException(obj)))
+        return JS_EXCEPTION;
+    s = (JSMapState *)js_mallocz(ctx, sizeof(*s));
+    if (unlikely(!s)) {
+        JS_FreeValue(ctx, obj);
+        return JS_EXCEPTION;
+    }
+    init_list_head(&s->records);
+    s->is_weak = is_weak;
+    JS_SetOpaqueInternal(obj, s);
+    s->hash_size = 1;
+    s->hash_table = (struct list_head *)js_malloc(ctx, sizeof(s->hash_table[0]));
+    if (unlikely(!s->hash_table)) {
+        JS_FreeValue(ctx, obj);
+        return JS_EXCEPTION;
+    }
+    init_list_head(&s->hash_table[0]);
+    s->record_count_threshold = 4;
+    return obj;
+}
+
+/* F6.4c: Exact int64 float64 radix formatting for Number.prototype.toString(radix).
+ * Every exact integer double in [-(2^53 - 1), 2^53 - 1] formats identically to
+ * i64toa_radix for all radices 2..36 (including -0.0 -> "0", never scientific notation). */
+static JSValue qjs_number_to_string_int64_fast(JSContext *ctx, double d, int base)
+{
+    if (likely(isfinite(d) && d >= -9007199254740991.0 && d <= 9007199254740991.0)) {
+        int64_t iv = (int64_t)d;
+        if (likely((double)iv == d)) {
+            char buf1[70];
+            int len = (int)i64toa_radix(buf1, iv, base);
+            return js_new_string8_len(ctx, buf1, len);
+        }
+    }
+    return JS_UNDEFINED;
 }

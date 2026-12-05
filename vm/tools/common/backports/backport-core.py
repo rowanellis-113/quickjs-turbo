@@ -1238,6 +1238,168 @@ fixes.append(
     )
 )
 
+# Wave F6.1: Direct shape-backed builder for Object.keys / Object.values / Object.entries.
+gpn2_old = (
+    "static JSValue JS_GetOwnPropertyNames2(JSContext *ctx, JSValueConst obj1,\n"
+    "                                       int flags, int kind)\n"
+    "{\n"
+    "    JSValue obj, r, val, key, value;"
+)
+gpn2_new = (
+    "static JSValue qjs_object_keys_fast(JSContext *ctx, JSValueConst obj1, int flags, int kind);\n"
+    "static JSValue JS_GetOwnPropertyNames2(JSContext *ctx, JSValueConst obj1,\n"
+    "                                       int flags, int kind) {\n"
+    "    JSValue obj, r, val, key, value; { JSValue fast_k = qjs_object_keys_fast(ctx, obj1, flags, kind); if (!JS_IsUninitialized(fast_k)) return fast_k; }"
+)
+assert gpn2_old.count("\n") == gpn2_new.count("\n")
+if patched.count(gpn2_old) != 1:
+    raise ValueError("JS_GetOwnPropertyNames2 anchor changed")
+patched = patched.replace(gpn2_old, gpn2_new, 1)
+
+# Wave F6.3a: Standard-Array fast path in js_for_of_start.
+for_of_start_old = (
+    "static __exception int js_for_of_start(JSContext *ctx, JSValue *sp,\n"
+    "                                       bool is_async)\n"
+    "{\n"
+    "    JSValue op1, obj, method;"
+)
+for_of_start_new = (
+    "static int qjs_for_of_start_array_fast(JSContext *ctx, JSValue *sp, bool is_async);\n"
+    "static __exception int js_for_of_start(JSContext *ctx, JSValue *sp,\n"
+    "                                       bool is_async) {\n"
+    "    JSValue op1, obj, method; { int fast_fo = qjs_for_of_start_array_fast(ctx, sp, is_async); if (fast_fo != 0) return fast_fo < 0 ? -1 : 0; }"
+)
+assert for_of_start_old.count("\n") == for_of_start_new.count("\n")
+if patched.count(for_of_start_old) != 1:
+    raise ValueError("js_for_of_start anchor changed")
+patched = patched.replace(for_of_start_old, for_of_start_new, 1)
+
+# Wave F6.3b: Side-effect-free no-op fast path in JS_IteratorClose.
+iter_close_old = (
+    "static int JS_IteratorClose(JSContext *ctx, JSValueConst enum_obj,\n"
+    "                            bool is_exception_pending)\n"
+    "{"
+)
+iter_close_new = (
+    "static bool qjs_iterator_close_noop_fast(JSValueConst enum_obj);\n"
+    "static int JS_IteratorClose(JSContext *ctx, JSValueConst enum_obj,\n"
+    "                            bool is_exception_pending) { if (likely(qjs_iterator_close_noop_fast(enum_obj))) return is_exception_pending ? -1 : 0;"
+)
+assert iter_close_old.count("\n") == iter_close_new.count("\n")
+if patched.count(iter_close_old) != 1:
+    raise ValueError("JS_IteratorClose anchor changed")
+patched = patched.replace(iter_close_old, iter_close_new, 1)
+
+# Wave F6.4a: Direct own-prototype lookup in js_create_from_ctor.
+ctor_proto_old = (
+    "    if (JS_IsUndefined(ctor)) {\n"
+    "        proto = js_dup(ctx->class_proto[class_id]);\n"
+    "    } else {"
+)
+ctor_proto_new = (
+    "    if (JS_IsUndefined(ctor)) {\n"
+    "        proto = js_dup(ctx->class_proto[class_id]);\n"
+    "    } else { if (likely(JS_VALUE_GET_TAG(ctor) == JS_TAG_OBJECT)) { JSObject *_cp = JS_VALUE_GET_OBJ(ctor); if (likely(!_cp->is_exotic)) { JSProperty *_cpr = NULL; JSShapeProperty *_cprs = find_own_property(&_cpr, _cp, JS_ATOM_prototype); if (likely(_cprs && (_cprs->flags & JS_PROP_TMASK) == JS_PROP_NORMAL && JS_IsObject(_cpr->u.value))) return JS_NewObjectProtoClass(ctx, _cpr->u.value, class_id); } }"
+)
+assert ctor_proto_old.count("\n") == ctor_proto_new.count("\n")
+if patched.count(ctor_proto_old) != 1:
+    raise ValueError("js_create_from_ctor anchor changed")
+patched = patched.replace(ctor_proto_old, ctor_proto_new, 1)
+
+# Wave F6.4b: Fast new Array(len) for small non-negative integer length.
+arr_ctor_old = (
+    "static JSValue js_array_constructor(JSContext *ctx, JSValueConst new_target,\n"
+    "                                    int argc, JSValueConst *argv)\n"
+    "{\n"
+    "    JSValue obj;"
+)
+arr_ctor_new = (
+    "static JSValue qjs_array_new_len_fast(JSContext *ctx, JSValueConst new_target, int len);\n"
+    "static JSValue js_array_constructor(JSContext *ctx, JSValueConst new_target,\n"
+    "                                    int argc, JSValueConst *argv) {\n"
+    "    JSValue obj; if (argc == 1 && JS_VALUE_GET_TAG(argv[0]) == JS_TAG_INT) { int _alen = JS_VALUE_GET_INT(argv[0]); if (_alen >= 0 && _alen <= 1024 && (JS_IsUndefined(new_target) || (JS_IsObject(new_target) && JS_VALUE_GET_OBJ(new_target)->class_id == JS_CLASS_C_FUNCTION && JS_VALUE_GET_OBJ(new_target)->u.cfunc.cproto == JS_CFUNC_constructor_or_func && JS_VALUE_GET_OBJ(new_target)->u.cfunc.c_function.constructor == js_array_constructor && JS_VALUE_GET_OBJ(new_target)->u.cfunc.realm == ctx))) return qjs_array_new_len_fast(ctx, new_target, _alen); }"
+)
+assert arr_ctor_old.count("\n") == arr_ctor_new.count("\n")
+if patched.count(arr_ctor_old) != 1:
+    raise ValueError("js_array_constructor anchor changed")
+patched = patched.replace(arr_ctor_old, arr_ctor_new, 1)
+
+# Wave F6.4c: Fast empty new Map() / new Set() when new_target is the intrinsic constructor.
+map_ctor_old = (
+    "static JSValue js_map_constructor(JSContext *ctx, JSValueConst new_target,\n"
+    "                                  int argc, JSValueConst *argv, int magic)\n"
+    "{\n"
+    "    JSMapState *s;"
+)
+map_ctor_new = (
+    "static JSValue qjs_map_new_empty_fast(JSContext *ctx, JSValueConst new_target, int class_id, bool is_weak);\n"
+    "static JSValue js_map_constructor(JSContext *ctx, JSValueConst new_target,\n"
+    "                                  int argc, JSValueConst *argv, int magic) {\n"
+    "    JSMapState *s; if ((argc == 0 || JS_IsUndefined(argv[0]) || JS_IsNull(argv[0])) && (JS_IsUndefined(new_target) || (JS_IsObject(new_target) && JS_VALUE_GET_OBJ(new_target)->class_id == JS_CLASS_C_FUNCTION && JS_VALUE_GET_OBJ(new_target)->u.cfunc.cproto == JS_CFUNC_constructor_magic && JS_VALUE_GET_OBJ(new_target)->u.cfunc.c_function.constructor_magic == js_map_constructor && JS_VALUE_GET_OBJ(new_target)->u.cfunc.magic == magic && JS_VALUE_GET_OBJ(new_target)->u.cfunc.realm == ctx))) return qjs_map_new_empty_fast(ctx, new_target, JS_CLASS_MAP + magic, (magic & MAGIC_WEAK) != 0);"
+)
+assert map_ctor_old.count("\n") == map_ctor_new.count("\n")
+if patched.count(map_ctor_old) != 1:
+    raise ValueError("js_map_constructor anchor changed")
+patched = patched.replace(map_ctor_old, map_ctor_new, 1)
+
+# Wave F6.4d: Zero-overhead String(str) identity fast path.
+str_ctor_old = (
+    "static JSValue js_string_constructor(JSContext *ctx, JSValueConst new_target,\n"
+    "                                     int argc, JSValueConst *argv)\n"
+    "{\n"
+    "    JSValue val, obj;"
+)
+str_ctor_new = (
+    "static JSValue js_string_constructor(JSContext *ctx, JSValueConst new_target,\n"
+    "                                     int argc, JSValueConst *argv) {\n"
+    "    JSValue val, obj;\n"
+    "    if (likely(JS_IsUndefined(new_target) && argc >= 1 && JS_VALUE_GET_TAG(argv[0]) == JS_TAG_STRING)) return js_dup(argv[0]);"
+)
+assert str_ctor_old.count("\n") == str_ctor_new.count("\n")
+if patched.count(str_ctor_old) != 1:
+    raise ValueError("js_string_constructor anchor changed")
+patched = patched.replace(str_ctor_old, str_ctor_new, 1)
+
+# Wave F6.4e: Exact int64 float64 radix formatting in Number.prototype.toString(radix).
+num_tostr_old = (
+    "static JSValue js_number_toString(JSContext *ctx, JSValueConst this_val,\n"
+    "                                  int argc, JSValueConst *argv, int magic)\n"
+    "{\n"
+    "    JSValue val;"
+)
+num_tostr_new = (
+    "static JSValue qjs_number_to_string_int64_fast(JSContext *ctx, double d, int base);\n"
+    "static JSValue js_number_toString(JSContext *ctx, JSValueConst this_val,\n"
+    "                                  int argc, JSValueConst *argv, int magic) {\n"
+    "    JSValue val;"
+)
+assert num_tostr_old.count("\n") == num_tostr_new.count("\n")
+if patched.count(num_tostr_old) != 1:
+    raise ValueError("js_number_toString header anchor changed")
+patched = patched.replace(num_tostr_old, num_tostr_new, 1)
+
+num_tostr_body_old = (
+    "    if (JS_ToFloat64Free(ctx, &d, val))\n"
+    "        return JS_EXCEPTION;\n"
+    "    flags = JS_DTOA_FORMAT_FREE;"
+)
+num_tostr_body_new = (
+    "    if (JS_ToFloat64Free(ctx, &d, val))\n"
+    "        return JS_EXCEPTION;\n"
+    "    { JSValue _nt = qjs_number_to_string_int64_fast(ctx, d, base); if (!JS_IsUndefined(_nt)) return _nt; } flags = JS_DTOA_FORMAT_FREE;"
+)
+assert num_tostr_body_old.count("\n") == num_tostr_body_new.count("\n")
+if patched.count(num_tostr_body_old) != 1:
+    raise ValueError("js_number_toString body anchor changed")
+patched = patched.replace(num_tostr_body_old, num_tostr_body_new, 1)
+
+fixes.append(
+    dict(
+        mechanism="Wave F6 common-C fast paths (Object.keys/values/entries direct builder, array for..of start + IteratorClose noop, builtin constructors, int64 Number.toString)",
+        source="src/common/internal/framework-fastpaths.inc",
+    )
+)
+
 if args.debugger:
     from debugger import core_overlay as debugger_overlay
 
