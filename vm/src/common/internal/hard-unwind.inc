@@ -156,10 +156,12 @@ static void qjs_hard_unwind_throw(JSContext *ctx)
 
     rt->suppress_debug_throw_depth++;
     rt->hard_unwind_active = 1;
-    if (!JS_IsUninitialized(rt->oom_interrupt_error))
+    if (!JS_IsUninitialized(rt->oom_interrupt_error)) {
+        JS_SetUncatchableError(ctx, rt->oom_interrupt_error);
         rt->current_exception = JS_DupValue(ctx, rt->oom_interrupt_error);
-    else
+    } else {
         rt->current_exception = JS_NULL;
+    }
 #ifdef QJS_DEBUGGER
     qjs_debug_clear_deferred_resume_throw(rt);
 #endif

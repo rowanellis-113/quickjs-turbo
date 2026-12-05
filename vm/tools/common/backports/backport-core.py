@@ -1609,6 +1609,19 @@ if patched.count(hu_bt_old) != 1:
     raise ValueError("build_backtrace entry anchor changed")
 patched = patched.replace(hu_bt_old, hu_bt_new, 1)
 
+hu_prim_old = (
+    "    JSValue method, ret;\n    if (JS_VALUE_GET_TAG(val) != JS_TAG_OBJECT)\n        return val;"
+)
+hu_prim_new = (
+    "    JSValue method, ret;\n"
+    "    if (JS_VALUE_GET_TAG(val) != JS_TAG_OBJECT) return val;\n"
+    '    if (unlikely(qjs_hard_unwind_is_sentinel(ctx->rt, val))) { JS_FreeValue(ctx, val); return JS_NewStringLen(ctx, "InternalError: interrupted", 26); }'
+)
+assert hu_prim_old.count("\n") == hu_prim_new.count("\n")
+if patched.count(hu_prim_old) != 1:
+    raise ValueError("JS_ToPrimitiveFree anchor changed")
+patched = patched.replace(hu_prim_old, hu_prim_new, 1)
+
 hu_thr_old = (
     "static void JS_ThrowInterrupted(JSContext *ctx)\n"
     "{\n"
