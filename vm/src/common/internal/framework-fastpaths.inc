@@ -721,10 +721,12 @@ static inline bool qjs_json_decline_consume(JSContext *ctx, JSValueConst obj)
 
 static inline bool qjs_json_date_proto_ok(JSContext *ctx, QJSJsonFastState *st, JSObject *dp)
 {
+    if (unlikely(!dp || !JS_IsObject(ctx->class_proto[JS_CLASS_DATE]) ||
+                 dp != JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_DATE])))
+        return false;
     if (st->date_proto_ok != 0)
         return st->date_proto_ok > 0;
-    if (unlikely(!dp || dp->is_exotic || !JS_IsObject(ctx->class_proto[JS_CLASS_DATE]) ||
-                 dp != JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_DATE]))) {
+    if (unlikely(dp->is_exotic)) {
         st->date_proto_ok = -1;
         return false;
     }
@@ -2497,11 +2499,11 @@ static no_inline JSValue qjs_array_indexof_fast(JSContext *ctx, JSValueConst thi
                 JSString *ep = JS_VALUE_GET_STRING(vals[i]);
                 if (ep == sp)
                     return is_includes ? JS_TRUE : js_int32((int32_t)i);
-                if (ep->len == slen && ep->is_wide_char == swide) {
-                    if (!swide) {
+                if (ep->len == slen) {
+                    if (likely(!swide && !ep->is_wide_char)) {
                         if (slen == 0 || memcmp(str8(ep), str8(sp), slen) == 0)
                             return is_includes ? JS_TRUE : js_int32((int32_t)i);
-                    } else if (js_string_memcmp(ep, sp, slen) == 0) {
+                    } else if (slen == 0 || js_string_memcmp(ep, sp, slen) == 0) {
                         return is_includes ? JS_TRUE : js_int32((int32_t)i);
                     }
                 }

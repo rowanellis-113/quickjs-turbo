@@ -4343,6 +4343,118 @@ static void test_wave_f11_asm_host_leaves(void)
     assert(st.live_allocs == 0 && st.live_bytes == 0);
 }
 
+static void test_wave_f7_f11_audit_regressions(void)
+{
+    F4TrackAlloc st;
+    memset(&st, 0, sizeof(st));
+    JSRuntime *rt = JS_NewRuntime2(&f4_track_mf, &st);
+    assert(rt != NULL);
+    JSContext *ctx = JS_NewContext(rt);
+    JSContext *foreign = JS_NewContext(rt);
+    assert(ctx != NULL && foreign != NULL);
+
+    /* P1-01 (same realm): standard Date + custom-prototype / null-prototype Date in both orders. */
+    static const char *p1_01_src =
+        "(function() {"
+        "  'use strict';"
+        "  const iso = '1970-01-01T00:00:00.000Z';"
+        "  const plain = new Date(0);"
+        "  for (let i = 0; i < 16; i++) {"
+        "    if (JSON.stringify([plain]) !== '[' + JSON.stringify(iso) + ']') return -1;"
+        "  }"
+        "  let hooks = 0;"
+        "  const customProto = Object.create(Date.prototype);"
+        "  customProto.toJSON = function(key) { hooks++; return 'hook-' + key; };"
+        "  const customDate = new Date(0);"
+        "  Object.setPrototypeOf(customDate, customProto);"
+        "  const s1 = JSON.stringify([plain, customDate]);"
+        "  if (hooks !== 1 || s1 !== '[\"' + iso + '\",\"hook-1\"]') return -2;"
+        "  hooks = 0;"
+        "  const s2 = JSON.stringify([customDate, plain]);"
+        "  if (hooks !== 1 || s2 !== '[\"hook-0\",\"' + iso + '\"]') return -3;"
+        "  const nullDate = new Date(0);"
+        "  Object.setPrototypeOf(nullDate, null);"
+        "  if (JSON.stringify([plain, nullDate]) !== '[\"' + iso + '\",{}]') return -4;"
+        "  if (JSON.stringify([nullDate, plain]) !== '[{},\"' + iso + '\"]') return -5;"
+        "  /* Repeated batches must remain consistent and not leak cached proto state. */"
+        "  hooks = 0;"
+        "  for (let i = 0; i < 8; i++) {"
+        "    if (JSON.stringify([plain, customDate]) !== '[\"' + iso + '\",\"hook-1\"]') return -6;"
+        "  }"
+        "  if (hooks !== 8) return -7;"
+        "  return 1;"
+        "})()";
+    assert(eval_int32(ctx, p1_01_src, "audit_p1_01_same_realm.js") == 1);
+
+    /* P1-01 (cross realm): standard local Date + foreign-realm Date with custom toJSON in both orders. */
+    JSValue f_date = eval_val(
+        foreign,
+        "(function() { globalThis.__hits = 0; Date.prototype.toJSON = function(k) { globalThis.__hits++; return 'foreign-' + k; }; return new Date(7); })()",
+        "audit_p1_01_foreign.js");
+    assert(!JS_IsException(f_date));
+    JSValue g = JS_GetGlobalObject(ctx);
+    assert(JS_SetPropertyStr(ctx, g, "__foreignDate", f_date) >= 0);
+    JS_FreeValue(ctx, g);
+    static const char *p1_01_xrealm = "(function() {"
+                                      "  'use strict';"
+                                      "  const iso = '1970-01-01T00:00:00.000Z';"
+                                      "  const d = new Date(0);"
+                                      "  for (let i = 0; i < 16; i++) JSON.stringify([d]);"
+                                      "  const a = JSON.stringify([d, globalThis.__foreignDate]);"
+                                      "  const b = JSON.stringify([globalThis.__foreignDate, d]);"
+                                      "  if (a !== '[\"' + iso + '\",\"foreign-1\"]') return -10;"
+                                      "  if (b !== '[\"foreign-0\",\"' + iso + '\"]') return -11;"
+                                      "  return 1;"
+                                      "})()";
+    assert(eval_int32(ctx, p1_01_xrealm, "audit_p1_01_xrealm.js") == 1);
+    assert(eval_int32(foreign, "globalThis.__hits", "audit_p1_01_hits.js") == 2);
+
+    /* P1-02: Array.prototype.indexOf / includes across mixed 8-bit and 16-bit strings in both directions. */
+    static const uint16_t u16_abc[3] = {'a', 'b', 'c'};
+    static const uint16_t u16_abd[3] = {'a', 'b', 'd'};
+    JSValue s8_abc = JS_NewString(ctx, "abc");
+    JSValue s8_abd = JS_NewString(ctx, "abd");
+    JSValue s16_abc = JS_NewStringUTF16(ctx, u16_abc, 3);
+    JSValue s16_abd = JS_NewStringUTF16(ctx, u16_abd, 3);
+    assert(!JS_IsException(s8_abc) && !JS_IsException(s8_abd) && !JS_IsException(s16_abc) &&
+           !JS_IsException(s16_abd));
+    JSValue g2 = JS_GetGlobalObject(ctx);
+    assert(JS_SetPropertyStr(ctx, g2, "__s8_abc", s8_abc) >= 0);
+    assert(JS_SetPropertyStr(ctx, g2, "__s8_abd", s8_abd) >= 0);
+    assert(JS_SetPropertyStr(ctx, g2, "__s16_abc", s16_abc) >= 0);
+    assert(JS_SetPropertyStr(ctx, g2, "__s16_abd", s16_abd) >= 0);
+    JS_FreeValue(ctx, g2);
+
+    static const char *p1_02_src =
+        "(function() {"
+        "  'use strict';"
+        "  const a8 = globalThis.__s8_abc, d8 = globalThis.__s8_abd;"
+        "  const a16 = globalThis.__s16_abc, d16 = globalThis.__s16_abd;"
+        "  const slicedWide = ('abc\\u4e2d').slice(0, 3);"
+        "  const pairs = [[a8, a16, d8, d16], [a8, slicedWide, d8, ('abd\\u4e2d').slice(0, 3)]];"
+        "  for (let round = 0; round < 32; round++) {"
+        "    for (let p = 0; p < pairs.length; p++) {"
+        "      const [n8, n16, m8, m16] = pairs[p];"
+        "      if (n8 !== n16) return -1;"
+        "      const arr8 = [n8], arr16 = [n16], mix = ['zzz', n16, n8];"
+        "      if (arr8.indexOf(n16) !== 0 || !arr8.includes(n16)) return -2;"
+        "      if (arr16.indexOf(n8) !== 0 || !arr16.includes(n8)) return -3;"
+        "      if (arr8.indexOf(m16) !== -1 || arr8.includes(m16)) return -4;"
+        "      if (arr16.indexOf(m8) !== -1 || arr16.includes(m8)) return -5;"
+        "      if (mix.indexOf(n8) !== 1 || mix.indexOf(n16, 2) !== 2) return -6;"
+        "      if (!mix.includes(n8) || !mix.includes(n16) || mix.includes(m8) || mix.includes(m16)) return -7;"
+        "    }"
+        "  }"
+        "  return 1;"
+        "})()";
+    assert(eval_int32(ctx, p1_02_src, "audit_p1_02_str_width.js") == 1);
+
+    JS_FreeContext(foreign);
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
+    assert(st.live_allocs == 0 && st.live_bytes == 0);
+}
+
 int main(void)
 {
 #ifdef QJS_DEBUGGER
@@ -4371,6 +4483,7 @@ int main(void)
     test_wave_f9_ctor_forof_and_primitives();
     test_wave_f10_primitive_get_field2();
     test_wave_f11_asm_host_leaves();
+    test_wave_f7_f11_audit_regressions();
     puts("TURBO_API_PASS");
     return 0;
 }

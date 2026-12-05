@@ -237,7 +237,20 @@ static WIN64_HOST_COLD_CODE int win64_host_direct_extra(JSFrameRegisterState *st
                 JSFrame *frame = state->frame;
                 frame->sf.cur_sp = state->sp;
                 js_frame_begin_c(state);
-                JSValue res = JS_NewObjectProto(ctx, JS_NULL);
+                JSValue res;
+                if (likely(!rt->malloc_state.malloc_limit)) {
+                    JSShape *sh = find_hashed_shape_proto(rt, NULL);
+                    sh = sh ? js_dup_shape(sh) : js_new_shape(ctx, NULL);
+                    if (unlikely(!sh)) {
+                        res = JS_EXCEPTION;
+                    } else {
+                        JSProperty dummy_prop;
+                        dummy_prop.u.value = JS_UNDEFINED;
+                        res = JS_NewObjectFromShape(ctx, sh, JS_CLASS_OBJECT, &dummy_prop);
+                    }
+                } else {
+                    res = JS_NewObjectProto(ctx, JS_NULL);
+                }
                 if (!FRAME_CHECKPOINT(frame))
                     frame->sf.cur_sp = NULL;
                 js_frame_finish_c(state);
