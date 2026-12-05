@@ -1148,6 +1148,35 @@ pre {
   color: var(--code-text);
 }
 
+.tok-comment {
+  color: #64748b;
+  font-style: italic;
+}
+
+.tok-kw {
+  color: #c084fc;
+}
+
+.tok-fn {
+  color: #38bdf8;
+}
+
+.tok-type {
+  color: #fbbf24;
+}
+
+.tok-str {
+  color: #34d399;
+}
+
+.tok-num {
+  color: #fb923c;
+}
+
+.tok-prop {
+  color: #93c5fd;
+}
+
 /* Capsid Strip */
 .capsid-strip {
   display: flex;

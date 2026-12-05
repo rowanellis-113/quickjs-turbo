@@ -2,6 +2,7 @@ const QUICKSTART_SNIPPETS = [
   {
     id: "cmake",
     label: "CMake",
+    lang: "cmake",
     filename: "CMakeLists.txt",
     code: `# Vendor directly or link a prebuilt SDK
 add_subdirectory(vendor/quickjs-turbo/vm)
@@ -12,6 +13,7 @@ target_link_libraries(my_app PRIVATE quickjs-turbo::qjs)`,
   {
     id: "build",
     label: "Build",
+    lang: "sh",
     filename: "build.sh",
     code: `# Configure and build native backend automatically (AUTO)
 cmake -S vm -B build/release -G Ninja -DCMAKE_BUILD_TYPE=Release
@@ -23,6 +25,7 @@ cmake --build build/release --parallel
   {
     id: "capi",
     label: "C API",
+    lang: "c",
     filename: "embed.c",
     code: `#include "quickjs.h"
 #include "quickjs-turbo.h"
@@ -692,6 +695,65 @@ function renderHistory() {
   `;
 }
 
+function escapeHtml(text) {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+function span(cls, text) {
+  return `<span class="tok-${cls}">${escapeHtml(text)}</span>`;
+}
+
+function highlightCode(code, lang) {
+  const tokenizers = {
+    cmake:
+      /(#[^\n]*)|(\b[a-z_][a-z0-9_]*)(?=\s*\()|\b(PRIVATE|PUBLIC|INTERFACE|CONFIG|REQUIRED)\b|([A-Za-z0-9_-]+::[A-Za-z0-9_-]+)|([A-Za-z0-9_.-]+\/[A-Za-z0-9_./-]+)/g,
+    sh: /(#[^\n]*)|(^|\n)(cmake|bash|python3|ninja)\b|(-D)([A-Z0-9_]+)(=)([^\s]+)|(\s)(--?[A-Za-z][A-Za-z0-9-]*)|([A-Za-z0-9_.-]+\/[A-Za-z0-9_./-]+)/g,
+    c: /(\/\*[\s\S]*?\*\/|\/\/[^\n]*)|(#[a-z]+)|("(?:[^"\\]|\\.)*")|\b(void|const|return|int|static|struct|if|else)\b|\b(QJSTurboOptions|JSRuntime|JSContext|JSValue)\b|\b(QJS_TURBO_OFF|QJS_TURBO_ON|NULL)\b|\b([A-Za-z_][A-Za-z0-9_]*)(?=\s*\()|(\.)([A-Za-z_][A-Za-z0-9_]*)|\b(\d+)\b/g,
+  };
+  const re = tokenizers[lang];
+  if (!re) return escapeHtml(code);
+
+  let out = "";
+  let last = 0;
+  for (const m of code.matchAll(re)) {
+    if (m.index > last) out += escapeHtml(code.slice(last, m.index));
+    if (lang === "cmake") {
+      if (m[1]) out += span("comment", m[1]);
+      else if (m[2]) out += span("fn", m[2]);
+      else if (m[3]) out += span("kw", m[3]);
+      else if (m[4]) out += span("type", m[4]);
+      else if (m[5]) out += span("str", m[5]);
+    } else if (lang === "sh") {
+      if (m[1]) out += span("comment", m[1]);
+      else if (m[3]) out += escapeHtml(m[2]) + span("fn", m[3]);
+      else if (m[4])
+        out +=
+          span("kw", m[4]) +
+          span("type", m[5]) +
+          escapeHtml(m[6]) +
+          span("str", m[7]);
+      else if (m[9]) out += escapeHtml(m[8]) + span("kw", m[9]);
+      else if (m[10]) out += span("str", m[10]);
+    } else if (lang === "c") {
+      if (m[1]) out += span("comment", m[1]);
+      else if (m[2]) out += span("kw", m[2]);
+      else if (m[3]) out += span("str", m[3]);
+      else if (m[4]) out += span("kw", m[4]);
+      else if (m[5]) out += span("type", m[5]);
+      else if (m[6]) out += span("num", m[6]);
+      else if (m[7]) out += span("fn", m[7]);
+      else if (m[8]) out += escapeHtml(m[8]) + span("prop", m[9]);
+      else if (m[10]) out += span("num", m[10]);
+    }
+    last = m.index + m[0].length;
+  }
+  if (last < code.length) out += escapeHtml(code.slice(last));
+  return out;
+}
+
 function renderQuickStart() {
   const tabs = document.getElementById("qs-tabs");
   tabs.innerHTML = QUICKSTART_SNIPPETS.map(
@@ -712,7 +774,10 @@ function renderQuickStart() {
     QUICKSTART_SNIPPETS.find((s) => s.id === selectedQs) ||
     QUICKSTART_SNIPPETS[0];
   document.getElementById("qs-filename").textContent = active.filename;
-  document.getElementById("qs-code").textContent = active.code;
+  document.getElementById("qs-code").innerHTML = highlightCode(
+    active.code,
+    active.lang,
+  );
 }
 
 async function init() {
