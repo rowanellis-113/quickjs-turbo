@@ -44,6 +44,16 @@ Same-host Linux x86-64 comparison (**v0.17.0-turbo.9**, Ryzen 3 3300X, GCC 13.3)
 
 </details>
 
+### Whole-Bundle Compile Memory (Linux x86-64)
+
+Post-compile heap (`new Function(src)` + `std.gc()`, Ryzen 3 3300X, CPU 2, 4 alternating blocks; [raw measurements](vm/docs/benchmarks/turbo.9/compiler-memory-bundles.json)):
+
+| Bundle | Source | QuickJS-NG 0.17.0 Heap | `turbo.9` Heap ↓ (vs NG) | RssAnon ↓ (NG → `turbo.9`) | Compile Time (NG → `turbo.9`) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `acorn.bundle.js` | 252.5 KiB | 1,413,760 B | 766,072 B (−45.8%) | 2,248 → 1,512 KiB (−32.7%) | 20.02 → 19.30 ms (−3.6%) |
+| `prettier.bundle.js` | 597.3 KiB | 5,052,144 B | 2,567,896 B (−49.2%) | 7,764 → 4,164 KiB (−46.4%) | 76.53 → 79.36 ms (+3.7%) |
+| `typescript-compiler.js` | 1,228.6 KiB | 5,931,960 B | 2,725,944 B (−54.0%) | 8,148 → 4,038 KiB (−50.4%) | 57.95 → 54.57 ms (−5.8%) |
+
 [Full turbo.9 report & hashes](vm/docs/benchmarks/turbo.9/BENCHMARK-turbo.9.md) · [Audit summary (21/21 CI + Test262)](vm/docs/benchmarks/turbo.9/AUDIT-SUMMARY-turbo.9.md) · [Interactive charts ↗](https://rowanellis-113.github.io/quickjs-turbo/#platforms)
 
 ## Highlights
