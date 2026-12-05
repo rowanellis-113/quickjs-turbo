@@ -772,8 +772,8 @@ QJS_FAST_SLOW_OP_ATTR int JS_FastFClosure8(JSFrameRegisterState *state)
         idx = pc[1];
         next_pc = pc + 2;
     } else if (pc[0] == OP_fclosure) {
-        idx = get_u16(pc + 1);
-        next_pc = pc + 3;
+        idx = get_u32(pc + 1);
+        next_pc = pc + 5;
     } else {
         return 3;
     }

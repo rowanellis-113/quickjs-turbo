@@ -144,4 +144,15 @@ for (const count of [0, 1, 22, 23, 40]) {
     check(closure() === (count * (count - 1)) / 2, "capture vector boundary " + count);
   }
 }
+// Exercise 5-byte OP_fclosure (constant pool index >= 256) in a native frame.
+{
+  const fillers = Array.from({ length: 270 }, (_, i) => `"cpool_filler_${i}"`).join(",");
+  const wideMaker = Function(
+    "base",
+    `const t = [${fillers}]; const f = (x) => base + x + t.length; return f(5);`,
+  );
+  for (let round = 0; round < 20; round++) {
+    check(wideMaker(round) === round + 275, "wide OP_fclosure cpool >= 256");
+  }
+}
 print("CLOSURE_SEMANTICS_OK checks=" + checks + " gc=" + collections);
