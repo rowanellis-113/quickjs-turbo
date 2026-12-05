@@ -114,9 +114,11 @@ def main():
     ap.add_argument("--number-dataflow", action="store_true")
     ap.add_argument("--linear-return", action="store_true")
     ap.add_argument("--fast-vm", action="store_true")
+    ap.add_argument("--target-os", choices=("linux", "macos"), default="linux")
     for name in ("source", "build", "output"):
         ap.add_argument("--" + name, type=Path, required=True)
     a = ap.parse_args()
+    is_macos = a.target_os == "macos"
     source, build, out = (p.resolve() for p in (a.source, a.build, a.output))
     out.mkdir(parents=True, exist_ok=True)
     core_path = out / "quickjs-aarch64.c"
@@ -263,7 +265,10 @@ def main():
     if global_enabled:
         HOT.update(get_var="get_var", get_var_undef="get_var")
     triple = subprocess.check_output([actual.compiler, "-dumpmachine"], text=True).strip()
-    if not triple.startswith("aarch64"):
+    if is_macos:
+        if not triple.startswith(("arm64", "aarch64")) or "darwin" not in triple:
+            raise ValueError("An actual macOS ARM64 compiler target is required, got: " + triple)
+    elif not triple.startswith("aarch64"):
         raise ValueError("An actual AArch64 compiler target is required")
     if any(f.startswith(("-flto", "-fsanitize")) for f in flags):
         raise ValueError("AArch64 VM is not qualified with LTO/sanitizers")
@@ -282,9 +287,29 @@ def main():
         raise ValueError("Native numeric semantics require reviewed IEEE compiler flags")
     commands = []
 
+    if is_macos:
+        from arm64.macos.macho_arm64 import (
+            MH_OBJECT,
+            MachOArm64,
+            MachOProbeView,
+            adapt_probe_source,
+        )
+
     def probe(name, text, section):
         src, obj = out / (name + ".c"), out / (name + ".o")
-        put(src, text)
+        probe_text = adapt_probe_source(text) if is_macos else text
+        if is_macos:
+            compat_src = (source / "src/arm64/linux/interpreter-compat.inc").read_text()
+            compat_macos = compat_src.replace(
+                '__attribute__((section(".text.qjs_slow_host"), noipa))',
+                '__attribute__((section("__TEXT,__qjs_slwh"), noinline))',
+            )
+            put(out / "macos-probe-compat.inc", compat_macos)
+            probe_text = probe_text.replace(
+                '#include "src/arm64/linux/interpreter-compat.inc"',
+                '#include "macos-probe-compat.inc"',
+            )
+        put(src, probe_text)
         argv = [
             actual.compiler,
             "-I" + str(actual.core.parent),
@@ -310,16 +335,28 @@ def main():
             if err:
                 sys.stderr.write(err)
             raise subprocess.CalledProcessError(proc.returncode, argv)
+        if is_macos:
+            macho = MachOArm64.read(obj)
+            if macho.filetype != MH_OBJECT:
+                raise ValueError("Probe must be ARM64 Mach-O MH_OBJECT")
+            view = MachOProbeView(macho)
+            raw = view.section_data(view.section(section))
+            return view, list(struct.unpack("<" + "Q" * (len(raw) // 8), raw))
         elf = Elf64.read(obj, expected_machine=183)
         if elf.kind != 1:
             raise ValueError("Probe must be AArch64 ET_REL")
         raw = elf.section_data(elf.section(section))
         return elf, list(struct.unpack("<" + "Q" * (len(raw) // 8), raw))
 
-    checks = """
-#if !defined(__aarch64__) || !defined(__linux__) || !defined(__LP64__) || __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
-#error Linux AArch64 LE LP64 required
-#endif
+    os_guard = (
+        "#if !defined(__aarch64__) || !defined(__APPLE__) || !defined(__LP64__) || __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__\n"
+        "#error macOS ARM64 LE LP64 required\n#endif"
+        if is_macos
+        else "#if !defined(__aarch64__) || !defined(__linux__) || !defined(__LP64__) || __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__\n"
+        "#error Linux AArch64 LE LP64 required\n#endif"
+    )
+    checks = f"""
+{os_guard}
 #if defined(__ARM_FEATURE_BTI_DEFAULT) || defined(__ARM_FEATURE_PAC_DEFAULT)
 #error BTI/PAC register executor is not qualified yet
 #endif
@@ -723,7 +760,10 @@ _Static_assert(sizeof(double)==8 && FLT_RADIX==2 && DBL_MANT_DIG==53 && DBL_MAX_
     from arm64.workers.reference_stores import generate as generate_reference_stores
 
     reference_record = generate_reference_stores(source, out, layout, primitive_record, measured)
-    from arm64.vm.c_return import generate as generate_c_return
+    if is_macos:
+        from arm64.macos.c_return_macos import generate as generate_c_return
+    else:
+        from arm64.vm.c_return import generate as generate_c_return
 
     c_return_record = generate_c_return(source, out, actual, probe, preamble, checks)
     put(
@@ -1233,7 +1273,7 @@ FRAME_CODE int JS_FrameAArch64FinishCall(JSFrameRegisterState *state)
         varargs_record = finish_varargs(out)
     receipt = dict(
         schema=1,
-        platform="linux-aarch64-aapcs64",
+        platform="macos-arm64-darwin" if is_macos else "linux-aarch64-aapcs64",
         qualification="experimental functional tier",
         target=triple,
         probe_executed=False,
