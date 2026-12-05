@@ -3255,6 +3255,45 @@ static void test_cdp_embedder_hooks_and_serverless_controls(void)
               "T9-P1-4 statements after executor reject() did NOT execute");
         JS_FreeValue(ctx2, chk2);
 
+        /* Followup P1: Terminate from CDP pause inside Promise.resolve(obj) synchronous
+         * obj.then getter and inside Promise microtask obj.then(). */
+        const char *js_then_get = "globalThis.__afterThenGet = 0;\n"
+                                  "const o = { get then() { debugger; } };\n"
+                                  "Promise.resolve(o);\n"
+                                  "globalThis.__afterThenGet = 1;\n";
+        JSValue rv3 =
+            JS_Eval(ctx2, js_then_get, strlen(js_then_get), "cdp_then_get.js", JS_EVAL_TYPE_GLOBAL);
+        CHECK(JS_IsException(rv3), "T9-P1-4b Promise.resolve(obj.then getter) terminated");
+        JSHardUnwindDiag d3;
+        CHECK(JS_ConsumeHardUnwindException(ctx2, &d3) == 1,
+              "T9-P1-4b hard unwind consumed after obj.then getter");
+        JSValue chk3 = JS_Eval(ctx2, "__afterThenGet", 14, "chk3.js", JS_EVAL_TYPE_GLOBAL);
+        int32_t v3 = -1;
+        CHECK(!JS_IsException(chk3) && JS_ToInt32(ctx2, &v3, chk3) == 0 && v3 == 0,
+              "T9-P1-4b statement after Promise.resolve(obj) did NOT execute");
+        JS_FreeValue(ctx2, chk3);
+
+        const char *js_then_micro =
+            "globalThis.__caughtCdpMicro = 0;\n"
+            "const t = { then(res, rej) { debugger; } };\n"
+            "Promise.resolve(t).catch(() => { globalThis.__caughtCdpMicro = 1; });\n";
+        JSValue rv4 = JS_Eval(ctx2, js_then_micro, strlen(js_then_micro), "cdp_then_micro.js",
+                              JS_EVAL_TYPE_GLOBAL);
+        CHECK(!JS_IsException(rv4), "T9-P1-4c microtask queued cleanly");
+        JS_FreeValue(ctx2, rv4);
+        CHECK(JS_IsJobPending(rt2), "T9-P1-4c pending job exists");
+        JSContext *jctx2 = NULL;
+        int jrc = JS_ExecutePendingJob(rt2, &jctx2);
+        CHECK(jrc == -1, "T9-P1-4c JS_ExecutePendingJob returned -1 on terminate");
+        JSHardUnwindDiag d4;
+        CHECK(JS_ConsumeHardUnwindException(ctx2, &d4) == 1,
+              "T9-P1-4c hard unwind consumed after microtask obj.then()");
+        JSValue chk4 = JS_Eval(ctx2, "__caughtCdpMicro", 16, "chk4.js", JS_EVAL_TYPE_GLOBAL);
+        int32_t v4 = -1;
+        CHECK(!JS_IsException(chk4) && JS_ToInt32(ctx2, &v4, chk4) == 0 && v4 == 0,
+              "T9-P1-4c .catch() did NOT execute after microtask termination");
+        JS_FreeValue(ctx2, chk4);
+
         QJS_CdpOnClientDisconnected(s2);
         QJS_CdpDestroy(s2);
         harness_free(&h2);

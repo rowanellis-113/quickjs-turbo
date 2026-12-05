@@ -1965,6 +1965,58 @@ JS_EXTERN int QJS_DebugGetHeapSnapshotMemoryStats(JSRuntime *rt, size_t *out_las
     return 0;
 }
 
+JS_EXTERN int qjs_debug_test_hs_realloc_shrink_probe(const QJSDebugSnapshotAllocator *alloc,
+                                                     size_t max_bytes, size_t initial_bytes,
+                                                     size_t shrink_bytes, int *out_shrunk,
+                                                     size_t *out_live_bytes, size_t *out_peak_bytes)
+{
+    QjsHsMemLedger l;
+    uint8_t *p, *np;
+    size_t i, final_bytes;
+
+    if (initial_bytes == 0 || shrink_bytes == 0 || shrink_bytes >= initial_bytes)
+        return -1;
+    memset(&l, 0, sizeof(l));
+    l.alloc = alloc ? alloc : &k_qjs_hs_default_allocator;
+    l.max_bytes = max_bytes;
+
+    p = (uint8_t *)qjs_hs_alloc(&l, initial_bytes);
+    if (!p)
+        return -1;
+    for (i = 0; i < initial_bytes; i++)
+        p[i] = (uint8_t)((i * 13u + 7u) & 0xFFu);
+
+    np = (uint8_t *)qjs_hs_realloc(&l, p, initial_bytes, shrink_bytes);
+    if (np) {
+        for (i = 0; i < shrink_bytes; i++) {
+            if (np[i] != (uint8_t)((i * 13u + 7u) & 0xFFu)) {
+                qjs_hs_free(&l, np, shrink_bytes);
+                return -2;
+            }
+        }
+        p = np;
+        final_bytes = shrink_bytes;
+        if (out_shrunk)
+            *out_shrunk = 1;
+    } else {
+        for (i = 0; i < initial_bytes; i++) {
+            if (p[i] != (uint8_t)((i * 13u + 7u) & 0xFFu)) {
+                qjs_hs_free(&l, p, initial_bytes);
+                return -3;
+            }
+        }
+        final_bytes = initial_bytes;
+        if (out_shrunk)
+            *out_shrunk = 0;
+    }
+    if (out_live_bytes)
+        *out_live_bytes = l.live_bytes;
+    if (out_peak_bytes)
+        *out_peak_bytes = l.peak_bytes;
+    qjs_hs_free(&l, p, final_bytes);
+    return l.live_bytes == 0 ? 0 : -4;
+}
+
 JS_EXTERN int QJS_DebugTakeHeapSnapshot(JSRuntime *rt, JSContext *ctx,
                                         const QJSDebugHeapSnapshotOptions *opts,
                                         QJSDebugHeapChunkFn chunk_fn,

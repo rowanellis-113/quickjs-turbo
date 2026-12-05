@@ -4688,10 +4688,11 @@ static void test_hard_unwind_oom_and_diagnostics(void)
         assert(eval_int32(ctx, "__prepCalls", "chk_prep0.js") == 0);
 
         /* 3. Tagged-int JSAtom filename "123" (0x8000007b) exact FNV-1a64 vector. */
+        const char *spin_loop = "for (let i = 0; i < 1e9; i++) {}";
+        size_t spin_loop_len = strlen(spin_loop);
         g_hu_interrupt_fire = 1;
         countdown = 0;
-        JSValue r123 =
-            JS_Eval(ctx, "for (let i = 0; i < 1e9; i++) {}", 31, "123", JS_EVAL_TYPE_GLOBAL);
+        JSValue r123 = JS_Eval(ctx, spin_loop, spin_loop_len, "123", JS_EVAL_TYPE_GLOBAL);
         g_hu_interrupt_fire = 0;
         assert(JS_IsException(r123));
         assert(JS_ConsumeHardUnwindException(ctx, &diag) == 1);
@@ -4737,8 +4738,7 @@ static void test_hard_unwind_oom_and_diagnostics(void)
 
             g_hu_interrupt_fire = 1;
             countdown = 0;
-            JSValue ru = JS_Eval(ctx, "for (let i = 0; i < 1e9; i++) {}", 31, utf8_name,
-                                 JS_EVAL_TYPE_GLOBAL);
+            JSValue ru = JS_Eval(ctx, spin_loop, spin_loop_len, utf8_name, JS_EVAL_TYPE_GLOBAL);
             g_hu_interrupt_fire = 0;
             assert(JS_IsException(ru));
             assert(JS_ConsumeHardUnwindException(ctx, &diag) == 1);
@@ -4760,14 +4760,12 @@ static void test_hard_unwind_oom_and_diagnostics(void)
             memset(&da, 0, sizeof(da));
             memset(&db, 0, sizeof(db));
             g_hu_interrupt_fire = 1;
-            JSValue ra =
-                JS_Eval(ctx, "for (let i = 0; i < 1e9; i++) {}", 31, long_a, JS_EVAL_TYPE_GLOBAL);
+            JSValue ra = JS_Eval(ctx, spin_loop, spin_loop_len, long_a, JS_EVAL_TYPE_GLOBAL);
             g_hu_interrupt_fire = 0;
             assert(JS_IsException(ra) && JS_ConsumeHardUnwindException(ctx, &da) == 1);
 
             g_hu_interrupt_fire = 1;
-            JSValue rb =
-                JS_Eval(ctx, "for (let i = 0; i < 1e9; i++) {}", 31, long_b, JS_EVAL_TYPE_GLOBAL);
+            JSValue rb = JS_Eval(ctx, spin_loop, spin_loop_len, long_b, JS_EVAL_TYPE_GLOBAL);
             g_hu_interrupt_fire = 0;
             assert(JS_IsException(rb) && JS_ConsumeHardUnwindException(ctx, &db) == 1);
 
@@ -4783,8 +4781,7 @@ static void test_hard_unwind_oom_and_diagnostics(void)
         {
             g_hu_interrupt_fire = 1;
             countdown = 0;
-            JSValue ri1 = JS_Eval(ctx, "for (let i = 0; i < 1e9; i++) {}", 31, "p1_1a.js",
-                                  JS_EVAL_TYPE_GLOBAL);
+            JSValue ri1 = JS_Eval(ctx, spin_loop, spin_loop_len, "p1_1a.js", JS_EVAL_TYPE_GLOBAL);
             g_hu_interrupt_fire = 0;
             assert(JS_IsException(ri1));
             JS_ResetUncatchableError(ctx);
@@ -4875,8 +4872,7 @@ static void test_hard_unwind_oom_and_diagnostics(void)
             const char *cesu8_name = "pre_\xED\xA0\x80_mid_\xED\xB0\x80_suf.js";
             g_hu_interrupt_fire = 1;
             countdown = 0;
-            JSValue rsurr = JS_Eval(ctx, "for (let i = 0; i < 1e9; i++) {}", 31, cesu8_name,
-                                    JS_EVAL_TYPE_GLOBAL);
+            JSValue rsurr = JS_Eval(ctx, spin_loop, spin_loop_len, cesu8_name, JS_EVAL_TYPE_GLOBAL);
             g_hu_interrupt_fire = 0;
             assert(JS_IsException(rsurr));
             JSHardUnwindDiag dsurr;
@@ -4888,6 +4884,98 @@ static void test_hard_unwind_oom_and_diagnostics(void)
             assert(strcmp(dsurr.filename, expected) == 0);
             assert(dsurr.filename_utf8_len == (uint32_t)strlen(expected));
             assert(dsurr.filename_fnv1a64 == hu_fnv1a64(expected, strlen(expected)));
+        }
+
+        /* 9. Shared Promise/Iterator hard-unwind propagation (works in both DEBUGGER=OFF and ON):
+         *    a) Promise.resolve(obj) synchronous obj.then getter must unwind immediately
+         *    b) Promise microtask obj.then() must fail JS_ExecutePendingJob with -1 (no .catch)
+         *    c) Promise.try / Promise.all / Promise.race must not turn hard unwind into rejection
+         *       and JS_IteratorClose must not invoke iter.return() during hard unwind. */
+        {
+            /* 9a. Promise.resolve(obj) synchronous obj.then getter */
+            const char *getter_js =
+                "globalThis.__afterGetter = 0;\n"
+                "const obj = { get then() { for (let i = 0; i < 1e9; i++) {} } };\n"
+                "Promise.resolve(obj);\n"
+                "globalThis.__afterGetter = 1;\n";
+            g_hu_interrupt_fire = 1;
+            countdown = 0;
+            JSValue rg =
+                JS_Eval(ctx, getter_js, strlen(getter_js), "prom_getter.js", JS_EVAL_TYPE_GLOBAL);
+            g_hu_interrupt_fire = 0;
+            assert(JS_IsException(rg));
+            assert(JS_ConsumeHardUnwindException(ctx, &diag) == 1);
+            assert(eval_int32(ctx, "__afterGetter", "chk_getter.js") == 0);
+
+            /* 9b. Promise microtask obj.then() */
+            const char *micro_js =
+                "globalThis.__caughtMicro = 0;\n"
+                "const thenable = { then(res, rej) { for (let i = 0; i < 1e9; i++) {} } };\n"
+                "Promise.resolve(thenable).catch(() => { globalThis.__caughtMicro = 1; });\n";
+            JSValue rm =
+                JS_Eval(ctx, micro_js, strlen(micro_js), "prom_micro.js", JS_EVAL_TYPE_GLOBAL);
+            assert(!JS_IsException(rm));
+            JS_FreeValue(ctx, rm);
+            assert(JS_IsJobPending(rt));
+            g_hu_interrupt_fire = 1;
+            countdown = 0;
+            JSContext *jctx = NULL;
+            int job_rc = JS_ExecutePendingJob(rt, &jctx);
+            g_hu_interrupt_fire = 0;
+            assert(job_rc == -1);
+            assert(JS_ConsumeHardUnwindException(ctx, &diag) == 1);
+            assert(eval_int32(ctx, "__caughtMicro", "chk_micro.js") == 0);
+
+            /* 9c. Promise.try + Promise.all/race + JS_IteratorClose(return) suppression */
+            const char *ptry_js = "globalThis.__afterTry = 0;\n"
+                                  "Promise.try(() => { for (let i = 0; i < 1e9; i++) {} });\n"
+                                  "globalThis.__afterTry = 1;\n";
+            g_hu_interrupt_fire = 1;
+            countdown = 0;
+            JSValue rtry =
+                JS_Eval(ctx, ptry_js, strlen(ptry_js), "prom_try.js", JS_EVAL_TYPE_GLOBAL);
+            g_hu_interrupt_fire = 0;
+            assert(JS_IsException(rtry));
+            assert(JS_ConsumeHardUnwindException(ctx, &diag) == 1);
+            assert(eval_int32(ctx, "__afterTry", "chk_try.js") == 0);
+
+            const char *pall_js =
+                "globalThis.__afterAll = 0; globalThis.__iterRet = 0;\n"
+                "const it = {\n"
+                "  [Symbol.iterator]() { return this; },\n"
+                "  next() { return { value: { get then() { for (let i = 0; i < 1e9; i++) {} } }, done: false }; },\n"
+                "  return() { globalThis.__iterRet = 1; return { done: true }; }\n"
+                "};\n"
+                "Promise.all(it);\n"
+                "globalThis.__afterAll = 1;\n";
+            g_hu_interrupt_fire = 1;
+            countdown = 0;
+            JSValue rall =
+                JS_Eval(ctx, pall_js, strlen(pall_js), "prom_all.js", JS_EVAL_TYPE_GLOBAL);
+            g_hu_interrupt_fire = 0;
+            assert(JS_IsException(rall));
+            assert(JS_ConsumeHardUnwindException(ctx, &diag) == 1);
+            assert(eval_int32(ctx, "__afterAll", "chk_all.js") == 0);
+            assert(eval_int32(ctx, "__iterRet", "chk_iter_ret.js") == 0);
+
+            const char *prace_js =
+                "globalThis.__afterRace = 0; globalThis.__raceRet = 0;\n"
+                "const it2 = {\n"
+                "  [Symbol.iterator]() { return this; },\n"
+                "  next() { return { value: { get then() { for (let i = 0; i < 1e9; i++) {} } }, done: false }; },\n"
+                "  return() { globalThis.__raceRet = 1; return { done: true }; }\n"
+                "};\n"
+                "Promise.race(it2);\n"
+                "globalThis.__afterRace = 1;\n";
+            g_hu_interrupt_fire = 1;
+            countdown = 0;
+            JSValue rrace =
+                JS_Eval(ctx, prace_js, strlen(prace_js), "prom_race.js", JS_EVAL_TYPE_GLOBAL);
+            g_hu_interrupt_fire = 0;
+            assert(JS_IsException(rrace));
+            assert(JS_ConsumeHardUnwindException(ctx, &diag) == 1);
+            assert(eval_int32(ctx, "__afterRace", "chk_race.js") == 0);
+            assert(eval_int32(ctx, "__raceRet", "chk_race_ret.js") == 0);
         }
 
         JS_SetInterruptHandler(rt, NULL, NULL);

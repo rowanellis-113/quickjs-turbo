@@ -541,15 +541,15 @@ def core_overlay(patched: str, raw: str, root: Path, build_root: Path) -> str:
         "    JSValue method, ret, ex_obj;\n"
         "    int res;\n\n"
         "    if (is_exception_pending) {\n"
-        "        ex_obj = ctx->rt->current_exception;\n"
-        "        ctx->rt->current_exception = JS_UNINITIALIZED;\n"
+        "        if (unlikely(ctx->rt->hard_unwind_active)) return -1;\n"
+        "        ex_obj = ctx->rt->current_exception; ctx->rt->current_exception = JS_UNINITIALIZED;\n"
         "        res = -1;\n"
         "    } else {",
         "    JSValue method, ret, ex_obj;\n"
         "    int res; uint64_t dbg_seq_ = 0; uint8_t dbg_rep_ = 0;\n\n"
         "    if (is_exception_pending) {\n"
-        "        ex_obj = ctx->rt->current_exception;\n"
-        "        ctx->rt->current_exception = JS_UNINITIALIZED;\n"
+        "        if (unlikely(ctx->rt->hard_unwind_active)) return -1;\n"
+        "        ex_obj = ctx->rt->current_exception; ctx->rt->current_exception = JS_UNINITIALIZED;\n"
         "        qjs_debug_save_pending_throw(ctx, &dbg_seq_, &dbg_rep_); res = -1;\n"
         "    } else {",
         "JS_IteratorClose save pending throw",

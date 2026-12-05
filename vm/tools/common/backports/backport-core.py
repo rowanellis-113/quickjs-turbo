@@ -1650,6 +1650,85 @@ if patched.count(hu_pctor_old) != 1:
     raise ValueError("js_promise_constructor hard unwind anchor changed")
 patched = patched.replace(hu_pctor_old, hu_pctor_new, 1)
 
+hu_psettle_old = "    if (JS_IsException(then)) { JSValue error; fail_reject: error = JS_GetException(ctx); fulfill_or_reject_promise(ctx, promise, error, true); JS_FreeValue(ctx, error); }"
+hu_psettle_new = "    if (JS_IsException(then)) { JSValue error; fail_reject: if (unlikely(ctx->rt->hard_unwind_active)) return JS_EXCEPTION; error = JS_GetException(ctx); fulfill_or_reject_promise(ctx, promise, error, true); JS_FreeValue(ctx, error); }"
+assert hu_psettle_old.count("\n") == hu_psettle_new.count("\n")
+if patched.count(hu_psettle_old) != 1:
+    raise ValueError("js_promise_settle hard unwind anchor changed")
+patched = patched.replace(hu_psettle_old, hu_psettle_new, 1)
+
+hu_pthenjob_old = (
+    "    if (JS_IsException(res)) {\n"
+    "        JSValue error = JS_GetException(ctx);\n"
+    "        res = JS_Call(ctx, args[1], JS_UNDEFINED, 1, vc(&error));\n"
+    "        JS_FreeValue(ctx, error);\n"
+    "    }"
+)
+hu_pthenjob_new = (
+    "    if (JS_IsException(res)) {\n"
+    "        if (unlikely(ctx->rt->hard_unwind_active)) { JS_FreeValue(ctx, args[0]); JS_FreeValue(ctx, args[1]); return JS_EXCEPTION; }\n"
+    "        JSValue error = JS_GetException(ctx);\n"
+    "        res = JS_Call(ctx, args[1], JS_UNDEFINED, 1, vc(&error)); JS_FreeValue(ctx, error);\n"
+    "    }"
+)
+assert hu_pthenjob_old.count("\n") == hu_pthenjob_new.count("\n")
+if patched.count(hu_pthenjob_old) != 1:
+    raise ValueError("js_promise_resolve_thenable_job hard unwind anchor changed")
+patched = patched.replace(hu_pthenjob_old, hu_pthenjob_new, 1)
+
+hu_ptry_old = (
+    "    if (JS_IsException(ret)) {\n"
+    "        is_reject = 1;\n"
+    "        ret = JS_GetException(ctx);\n"
+    "    }"
+)
+hu_ptry_new = (
+    "    if (JS_IsException(ret)) {\n"
+    "        if (unlikely(ctx->rt->hard_unwind_active)) { JS_FreeValue(ctx, resolving_funcs[0]); JS_FreeValue(ctx, resolving_funcs[1]); JS_FreeValue(ctx, result_promise); return JS_EXCEPTION; }\n"
+    "        is_reject = 1; ret = JS_GetException(ctx);\n"
+    "    }"
+)
+assert hu_ptry_old.count("\n") == hu_ptry_new.count("\n")
+if patched.count(hu_ptry_old) != 1:
+    raise ValueError("js_promise_try hard unwind anchor changed")
+patched = patched.replace(hu_ptry_old, hu_ptry_new, 1)
+
+hu_pall_race_old = (
+    "    if (JS_IsException(iter)) {\n"
+    "        JSValue error;\n"
+    "    fail_reject:\n"
+    "        error = JS_GetException(ctx);"
+)
+hu_pall_race_new = (
+    "    if (JS_IsException(iter)) {\n"
+    "        JSValue error;\n"
+    "    fail_reject:\n"
+    "        if (unlikely(ctx->rt->hard_unwind_active)) goto fail; error = JS_GetException(ctx);"
+)
+assert hu_pall_race_old.count("\n") == hu_pall_race_new.count("\n")
+if patched.count(hu_pall_race_old) != 2:
+    raise ValueError("js_promise_all/race hard unwind anchor changed")
+patched = patched.replace(hu_pall_race_old, hu_pall_race_new)
+
+hu_iterclose_old = (
+    "    if (is_exception_pending) {\n"
+    "        ex_obj = ctx->rt->current_exception;\n"
+    "        ctx->rt->current_exception = JS_UNINITIALIZED;\n"
+    "        res = -1;\n"
+    "    }"
+)
+hu_iterclose_new = (
+    "    if (is_exception_pending) {\n"
+    "        if (unlikely(ctx->rt->hard_unwind_active)) return -1;\n"
+    "        ex_obj = ctx->rt->current_exception; ctx->rt->current_exception = JS_UNINITIALIZED;\n"
+    "        res = -1;\n"
+    "    }"
+)
+assert hu_iterclose_old.count("\n") == hu_iterclose_new.count("\n")
+if patched.count(hu_iterclose_old) != 1:
+    raise ValueError("JS_IteratorClose hard unwind anchor changed")
+patched = patched.replace(hu_iterclose_old, hu_iterclose_new, 1)
+
 hu_prim_old = (
     "    JSValue method, ret;\n    if (JS_VALUE_GET_TAG(val) != JS_TAG_OBJECT)\n        return val;"
 )

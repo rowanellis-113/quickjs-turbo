@@ -1946,6 +1946,11 @@ static void audit_async_count_rej(JSContext *ctx, JSValueConst promise, JSValueC
 /* Internal test-only probe exported by debug-core.inc to verify GC cleanup of session tables. */
 JS_EXTERN int qjs_debug_test_get_pending_counts(JSRuntime *rt, uint32_t *out_promise_records,
                                                 uint32_t *out_throw_records);
+JS_EXTERN int qjs_debug_test_hs_realloc_shrink_probe(const QJSDebugSnapshotAllocator *alloc,
+                                                     size_t max_bytes, size_t initial_bytes,
+                                                     size_t shrink_bytes, int *out_shrunk,
+                                                     size_t *out_live_bytes,
+                                                     size_t *out_peak_bytes);
 
 static void run_async_dedup_case(const char *name, const char *src, QJSDebugPauseOnExceptions mode,
                                  int exp_throws, int exp_rej_pauses, int exp_notifs, bool run_gc)
@@ -4620,6 +4625,50 @@ static void test_heap_snapshot_four_class_ledger_and_abort(void)
                                         discard_chunk_cb, NULL, &bytes_out) == 0);
         CHECK(bytes_out > 1000);
         free(v1);
+    }
+
+    /* 3c. P2-3: Lock all 3 exact qjs_hs_realloc shrink coexistence & quota boundaries
+     *     (relocating unlimited -> 120 B peak, relocating cap=120 -> 120 B ok,
+     *      relocating cap=100 -> rejected/80 B intact, in-place cap=100 -> 40 B live/80 B peak). */
+    {
+        int shrunk = -1;
+        size_t live_b = 0, peak_b = 0;
+
+        /* Relocating allocator (try_expand_in_place_fn == NULL). */
+        LedgerAllocTrack tr_reloc;
+        QJSDebugSnapshotAllocator alloc_reloc = {
+            ledger_test_malloc, ledger_test_calloc, NULL, ledger_test_free, &tr_reloc,
+        };
+        memset(&tr_reloc, 0, sizeof(tr_reloc));
+        CHECK(qjs_debug_test_hs_realloc_shrink_probe(&alloc_reloc, 0, 80, 40, &shrunk, &live_b,
+                                                     &peak_b) == 0);
+        CHECK(shrunk == 1 && live_b == 40 && peak_b == 120);
+        CHECK(tr_reloc.live_bytes == 0 && tr_reloc.peak_bytes == 120);
+
+        memset(&tr_reloc, 0, sizeof(tr_reloc));
+        CHECK(qjs_debug_test_hs_realloc_shrink_probe(&alloc_reloc, 120, 80, 40, &shrunk, &live_b,
+                                                     &peak_b) == 0);
+        CHECK(shrunk == 1 && live_b == 40 && peak_b == 120);
+        CHECK(tr_reloc.live_bytes == 0 && tr_reloc.peak_bytes == 120);
+
+        memset(&tr_reloc, 0, sizeof(tr_reloc));
+        CHECK(qjs_debug_test_hs_realloc_shrink_probe(&alloc_reloc, 100, 80, 40, &shrunk, &live_b,
+                                                     &peak_b) == 0);
+        CHECK(shrunk == 0 && live_b == 80 && peak_b == 80);
+        CHECK(tr_reloc.live_bytes == 0 && tr_reloc.peak_bytes == 80);
+
+        /* In-place shrink allocator (try_expand_in_place_fn succeeds for shrink). */
+        LedgerAllocTrack tr_inplace;
+        QJSDebugSnapshotAllocator alloc_inplace = {
+            ledger_test_malloc, ledger_test_calloc, ledger_test_try_expand,
+            ledger_test_free,   &tr_inplace,
+        };
+        memset(&tr_inplace, 0, sizeof(tr_inplace));
+        tr_inplace.allow_inplace = 1;
+        CHECK(qjs_debug_test_hs_realloc_shrink_probe(&alloc_inplace, 100, 80, 40, &shrunk, &live_b,
+                                                     &peak_b) == 0);
+        CHECK(shrunk == 1 && live_b == 40 && peak_b == 80);
+        CHECK(tr_inplace.live_bytes == 0 && tr_inplace.peak_bytes == 80);
     }
 
     /* 4. QJS_DebugDetach frees persistent heap ID table (persistent_bytes -> 0) without freeing
