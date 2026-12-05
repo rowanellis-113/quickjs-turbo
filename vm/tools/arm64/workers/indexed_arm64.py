@@ -3429,6 +3429,8 @@ def _specialize_iterators(text, arr_iter_id, cfunc_iter_next):
     ldr x21, [x19, #ARM_OFF_JSFrameRegisterState_sp]
     ARM_DISPATCH_NEXT 2
 .Lfast_cfunc_for_of_slow:
+    cmp w0, #3
+    b.eq .Literator_for_of_next_c
     cbz w0, .Lreload
     b .Ldone
 """
@@ -3487,6 +3489,8 @@ def _specialize_iterators(text, arr_iter_id, cfunc_iter_next):
     cmn x5, #1
     b.ne .L{p}iterator_for_of_next_c
     ldrh w6, [x4, #ARM_OFF_JSObject_class_id]
+    cmp w6, #ARM_CONST_JS_CLASS_BYTECODE_FUNCTION
+    b.eq .Lfast_cfunc_for_of_next
     cmp w6, #ARM_CONST_JS_CLASS_C_FUNCTION
     b.ne .L{p}iterator_for_of_next_c
     ldrb w6, [x4, #ARM_OFF_JSObject_u_cfunc_cproto]

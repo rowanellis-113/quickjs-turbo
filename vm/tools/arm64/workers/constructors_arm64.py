@@ -500,7 +500,7 @@ def _specialize_constructors_and_host(text):
 .Lrel_fast_math_imul_chk:
     and w14, w17, #3
     cmp w14, #1
-    b.ne .Lrel_fast_host_fallback
+    b.hi .Lrel_fast_host_fallback
     ldr w14, [sp, #ARM_VM_POLICY_OFF]
     tbz w14, #20, .Lrel_fast_host_fallback
     ldr x14, [x3, #ARM_OFF_JSObject_u_cfunc_c_function]
@@ -515,6 +515,7 @@ def _specialize_constructors_and_host(text):
     ldur w14, [x3, #ARM_REF_COUNT_OFFSET]
     cmp w14, #1
     b.le .Lrel_fast_host_fallback
+    tbz w17, #0, .Lrel_fast_imul_nomethod
     ldp x9, x10, [x2, #-32]
     tbz x10, #63, .Lrel_fast_imul_recv_ok
     cmp x9, x3
@@ -538,6 +539,20 @@ def _specialize_constructors_and_host(text):
     sxtw x5, w5
     stp x5, xzr, [x2, #-32]
     sub x21, x2, #16
+    mov x20, x1
+    ARM_DISPATCH_NEXT 1
+.Lrel_fast_imul_nomethod:
+    ldr x11, [x26, #ARM_OFF_JSFunctionBytecode_realm]
+    ldr w13, [x11, #ARM_OFF_JSContext_interrupt_counter]
+    subs w13, w13, #1
+    b.le .Lrel_fast_host_fallback
+    str w13, [x11, #ARM_OFF_JSContext_interrupt_counter]
+    sub w14, w14, #1
+    stur w14, [x3, #ARM_REF_COUNT_OFFSET]
+    mul w5, w5, w7
+    sxtw x5, w5
+    stp x5, xzr, [x2, #-16]
+    mov x21, x2
     mov x20, x1
     ARM_DISPATCH_NEXT 1
 

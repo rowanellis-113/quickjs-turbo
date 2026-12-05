@@ -1852,6 +1852,8 @@ def main():
                     helpers.add(match[1])
         helpers.update(("JS_FrameInterpHostDirect", "JS_FrameInterpHost"))
         if native_c_invoke:
+            helpers.add("JS_LinuxHostExtraFast")
+        if native_c_invoke:
             helpers.add("JS_LinuxCInvokeInit")
         if any(not name.startswith("JS_") for name in helpers):
             raise ValueError(
@@ -2054,7 +2056,17 @@ def main():
             "jne qjs_linux_host_legacy",
             "mov rax, QWORD PTR [rdx-16]",
             "cmp WORD PTR [rax+" + str(layout["offsets"]["JSObject.class_id"]) + "], 12",
-            "jne qjs_linux_host_legacy",
+            *(
+                [
+                    "je qjs_linux_host_c_func",
+                    "cmp WORD PTR [rax+" + str(layout["offsets"]["JSObject.class_id"]) + "], 14",
+                    "je " + mapping["JS_LinuxHostExtraFast"],
+                    "jmp qjs_linux_host_legacy",
+                    "qjs_linux_host_c_func:",
+                ]
+                if native_c_invoke
+                else ["jne qjs_linux_host_legacy"]
+            ),
             "cmp BYTE PTR [rax+" + str(layout["offsets"]["JSObject.u.cfunc.cproto"]) + "], 1",
             *(
                 [
@@ -2066,7 +2078,12 @@ def main():
                     "cmp BYTE PTR [rax+"
                     + str(layout["offsets"]["JSObject.u.cfunc.cproto"])
                     + "], 7",
-                    "jne qjs_linux_host_legacy",
+                    "je qjs_linux_host_c_ready",
+                    "cmp BYTE PTR [rax+"
+                    + str(layout["offsets"]["JSObject.u.cfunc.cproto"])
+                    + "], 4",
+                    "je " + mapping["JS_LinuxHostExtraFast"],
+                    "jmp qjs_linux_host_legacy",
                     "qjs_linux_host_c_ready:",
                 ]
                 if native_c_invoke

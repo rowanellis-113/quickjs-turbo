@@ -463,7 +463,8 @@ JSValue JS_LinuxCallPublicFallback(JSContext *ctx, JSValueConst func_obj, JSValu
                         + ")"
                     )
                 if (profile == "host") != (
-                    helper in ("JS_FrameInterpHost", "JS_FrameInterpHostDirect")
+                    helper
+                    in ("JS_FrameInterpHost", "JS_FrameInterpHostDirect", "JS_LinuxHostExtraFast")
                 ) or (profile == "free") != (helper == "JS_FrameInterpFree"):
                     raise ValueError("Helper identity/signature boundary changed: " + helper)
                 helper_profiles.append(

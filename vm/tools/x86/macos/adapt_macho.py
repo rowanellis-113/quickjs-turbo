@@ -234,6 +234,13 @@ def adapt_c_text(
                 old,
                 f'__attribute__((used, noinline, visibility("hidden"))) JSValue {fn}(',
             )
+        for fn in ("js_string_charCodeAt", "js_object_create", "js_reflect_apply"):
+            old = f"static JSValue {fn}("
+            if text.count(old) >= 1:
+                text = text.replace(
+                    old,
+                    f'__attribute__((used, noinline, visibility("hidden"))) JSValue {fn}(',
+                )
     if is_arguments:
         old = "static FRAME_CODE bool js_frame_arguments_push("
         if text.count(old) != 1:
