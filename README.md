@@ -29,9 +29,9 @@ Same-host Linux x86-64 comparison (**v0.17.0-turbo.9**, Ryzen 3 3300X, GCC 13.3)
 | Bellard QuickJS 2026-06-04 | 1,454.2 | 55.92 | 190.55 | 146.0 |
 | QuickJS-NG 0.17.0 | 1,152.2 | 63.03 | 223.86 | 154.6 |
 
-- **vs Node `--jitless`**: **+0.7%** V8-v7 · **1.07×** micro56 · **7/17** JetStream-17 wins (−3.2% vs `turbo.8`)
-- **Memory**: **2.7×** lower V8 RSS vs Node · **−45.8% to −54.0%** bundle compile heap vs NG 0.17
-- **Web & JSON** *(vs `turbo.8`)*: **+35%–61%** Orders QPS · **10×–15×** mixed-`Date` `JSON.stringify`
+- **vs QuickJS-NG 0.17**: **2.06×** V8-v7 · **1.75×** micro56 · **1.76×** JetStream-17 · **1.73×–2.62×** Web Orders QPS · **10×–15×** mixed-`Date` JSON
+- **vs Node `--jitless`**: **+0.7%** V8-v7 · **1.07×** micro56 · **7/17** JetStream-17 wins · **2.7×** lower V8 RSS
+- **Compile memory**: **−45.8% to −54.0%** bundle compile heap vs NG 0.17 (**−50.4% to −56.4%** vs Bellard)
 
 <details>
 <summary>All five measured platforms (Linux x86-64 / ARM64, Windows MSVC / MinGW, macOS x86-64)</summary>
