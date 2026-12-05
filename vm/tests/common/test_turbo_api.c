@@ -4048,6 +4048,173 @@ static void test_wave_f8_strkey_and_builtins(void)
     assert(st.live_allocs == 0 && st.live_bytes == 0);
 }
 
+static void test_wave_f9_ctor_forof_and_primitives(void)
+{
+    F4TrackAlloc st;
+    memset(&st, 0, sizeof(st));
+    JSRuntime *rt = JS_NewRuntime2(&f4_track_mf, &st);
+    assert(rt != NULL);
+    JSContext *ctx = JS_NewContext(rt);
+    assert(ctx != NULL);
+
+    static const char *f9_src =
+        "(function() {"
+        "  'use strict';"
+        "  /* F9.1: ES6 class constructors (complex bodies, default args, #private, nested new, return override, throws). */"
+        "  class Inner {"
+        "    constructor(k, v) { this.k = String(k); this.v = v === undefined ? 'dflt' : String(v); }"
+        "  }"
+        "  class ComplexCtor {"
+        "    #tag = 'priv';"
+        "    #count;"
+        "    constructor(name = 'anon', items = null) {"
+        "      this.name = String(name);"
+        "      this.#count = items ? items.length : 0;"
+        "      this.inner = new Inner('n', this.#count);"
+        "      if (this.#count > 1) this.extra = items[0];"
+        "    }"
+        "    summary() { return this.#tag + ':' + this.name + ':' + this.#count + ':' + this.inner.v; }"
+        "  }"
+        "  for (let i = 0; i < 64; i++) {"
+        "    const c1 = new ComplexCtor('a', ['x', 'y']);"
+        "    if (c1.summary() !== 'priv:a:2:2' || c1.extra !== 'x') return -1;"
+        "    const c2 = new ComplexCtor();"
+        "    if (c2.summary() !== 'priv:anon:0:0' || c2.extra !== undefined) return -2;"
+        "  }"
+        "  let noNewOk = false;"
+        "  try { ComplexCtor('bad'); } catch (e) { noNewOk = e instanceof TypeError; }"
+        "  if (!noNewOk) return -3;"
+        "  class NoThisCtor { constructor(x) { if (x < 0) throw new RangeError('neg'); } }"
+        "  for (let i = 0; i < 32; i++) {"
+        "    const nt = new NoThisCtor(i);"
+        "    if (!(nt instanceof NoThisCtor)) return -4;"
+        "  }"
+        "  let ctorThrow = false;"
+        "  try { new NoThisCtor(-1); } catch (e) { ctorThrow = e instanceof RangeError; }"
+        "  if (!ctorThrow) return -5;"
+        "  const customRet = { sentinel: 99 };"
+        "  class RetOverride { constructor(flag) { this.a = 1; if (flag) return customRet; return 42; } }"
+        "  for (let i = 0; i < 16; i++) {"
+        "    if (new RetOverride(true) !== customRet) return -6;"
+        "    const r = new RetOverride(false);"
+        "    if (r === customRet || r.a !== 1) return -7;"
+        "  }"
+        "  class NewTargetCtor { constructor() { this.nt = new.target === NewTargetCtor; } }"
+        "  if (!new NewTargetCtor().nt) return -8;"
+        "  class DerivedCtor extends Inner { constructor(k, v) { super(k, v); this.d = true; } }"
+        "  const dc = new DerivedCtor('dk', 7);"
+        "  if (dc.k !== 'dk' || dc.v !== '7' || !dc.d) return -9;"
+        "  /* F9.2: Custom bytecode iterator for..of fast path & edge cases. */"
+        "  class PairBox {"
+        "    constructor(list) { this._list = list; }"
+        "    [Symbol.iterator]() {"
+        "      let i = 0; const arr = this._list;"
+        "      return {"
+        "        next() {"
+        "          return i < arr.length ? { value: arr[i++], done: false } : { value: undefined, done: true };"
+        "        }"
+        "      };"
+        "    }"
+        "  }"
+        "  const box = new PairBox([['a', '1'], ['b', '2'], ['c', '3'], ['d', '4']]);"
+        "  for (let iter = 0; iter < 64; iter++) {"
+        "    const out = Object.create(null);"
+        "    for (const [k, v] of box) out[k] = v;"
+        "    if (out.a !== '1' || out.b !== '2' || out.c !== '3' || out.d !== '4') return -20;"
+        "  }"
+        "  /* Omitted done property + getter value/done + break calling return(). */"
+        "  let closed = 0;"
+        "  const customIt = {"
+        "    [Symbol.iterator]() {"
+        "      let n = 0;"
+        "      return {"
+        "        next() {"
+        "          if (n === 0) { n++; return { value: 10 }; }"
+        "          if (n === 1) { n++; return { get done() { return false; }, get value() { return 20; } }; }"
+        "          return { done: true, get value() { throw new Error('must not read value when done'); } };"
+        "        },"
+        "        return() { closed++; return { done: true }; }"
+        "      };"
+        "    }"
+        "  };"
+        "  let sum = 0;"
+        "  for (const x of customIt) sum += x;"
+        "  if (sum !== 30 || closed !== 0) return -21;"
+        "  for (const x of customIt) { if (x === 10) break; }"
+        "  if (closed !== 1) return -22;"
+        "  /* Non-object iterator result & throwing next() must throw cleanly. */"
+        "  const badIter = { [Symbol.iterator]() { return { next() { return 123; } }; } };"
+        "  let badResOk = false;"
+        "  try { for (const x of badIter) sum += x; } catch (e) { badResOk = e instanceof TypeError; }"
+        "  if (!badResOk) return -23;"
+        "  const throwIter = { [Symbol.iterator]() { return { next() { throw new RangeError('boom'); } }; } };"
+        "  let throwItOk = false;"
+        "  try { for (const x of throwIter) sum += x; } catch (e) { throwItOk = e instanceof RangeError; }"
+        "  if (!throwItOk) return -24;"
+        "  class CtorAsNext { constructor() { this.done = true; } }"
+        "  const ctorNextIter = { [Symbol.iterator]() { return { next: CtorAsNext }; } };"
+        "  let ctorNextOk = false;"
+        "  try { for (const x of ctorNextIter) sum += x; } catch (e) { ctorNextOk = e instanceof TypeError; }"
+        "  if (!ctorNextOk) return -25;"
+        "  /* F9.3: String(), Number(), Boolean() constructor-or-func calls vs new. */"
+        "  for (let i = 0; i < 64; i++) {"
+        "    if (String() !== '' || String('abc') !== 'abc' || String(42) !== '42' || String(-17) !== '-17') return -40;"
+        "    if (String(Symbol('s')) !== 'Symbol(s)') return -41;"
+        "    if (Number() !== 0 || Number(7) !== 7 || Number(3.5) !== 3.5 || Number(true) !== 1 || Number(false) !== 0 || Number('12') !== 12) return -42;"
+        "    if (Boolean() !== false || Boolean(0) !== false || Boolean(1) !== true || Boolean('') !== false || Boolean('x') !== true) return -43;"
+        "    if (Boolean(NaN) !== false || Boolean(null) !== false || Boolean(undefined) !== false || Boolean({}) !== true) return -44;"
+        "  }"
+        "  if (typeof new String('x') !== 'object' || new String('x').valueOf() !== 'x') return -45;"
+        "  if (typeof new Number(5) !== 'object' || new Number(5).valueOf() !== 5) return -46;"
+        "  if (typeof new Boolean(false) !== 'object' || new Boolean(false).valueOf() !== false) return -47;"
+        "  return 1;"
+        "})()";
+
+    JSValue r = eval_val(ctx, f9_src, "wave_f9.js");
+    if (JS_IsException(r)) {
+        JSValue exc = JS_GetException(ctx);
+        const char *msg = JS_ToCString(ctx, exc);
+        fprintf(stderr, "wave_f9 exception: %s\n", msg ? msg : "(null)");
+        JS_FreeCString(ctx, msg);
+        JS_FreeValue(ctx, exc);
+        assert(0);
+    }
+    int32_t code = 0;
+    assert(JS_ToInt32(ctx, &code, r) == 0);
+    if (code != 1)
+        fprintf(stderr, "wave_f9 failed with code=%d\n", code);
+    assert(code == 1);
+    JS_FreeValue(ctx, r);
+
+    /* OOM cleanup verification for class ctor + bytecode for..of under tight memory limit. */
+    JSValue fn_oom = eval_val(ctx,
+                              "(function() {"
+                              "  class Box { constructor(n) { this.a = new Array(n).fill('z'); } }"
+                              "  return function(n) { return new Box(n); };"
+                              "})()",
+                              "f9_oom.js");
+    assert(JS_IsFunction(ctx, fn_oom));
+    JSValue small_n = JS_NewInt32(ctx, 4);
+    JSValue warm = JS_Call(ctx, fn_oom, JS_UNDEFINED, 1, &small_n);
+    assert(!JS_IsException(warm));
+    JS_FreeValue(ctx, warm);
+
+    JS_RunGC(rt);
+    JSMemoryUsage mu;
+    JS_ComputeMemoryUsage(rt, &mu);
+    JS_SetMemoryLimit(rt, (size_t)mu.malloc_size + 256u);
+    JSValue big_n = JS_NewInt32(ctx, 2048);
+    JSValue oom_res = JS_Call(ctx, fn_oom, JS_UNDEFINED, 1, &big_n);
+    JS_SetMemoryLimit(rt, (size_t)-1);
+    assert(JS_IsException(oom_res));
+    JS_FreeValue(ctx, JS_GetException(ctx));
+
+    JS_FreeValue(ctx, fn_oom);
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
+    assert(st.live_allocs == 0 && st.live_bytes == 0);
+}
+
 int main(void)
 {
 #ifdef QJS_DEBUGGER
@@ -4073,6 +4240,7 @@ int main(void)
     test_wave_f6_keys_iter_ctor_tostring();
     test_wave_f7_date_json_template_reflect_bound_private();
     test_wave_f8_strkey_and_builtins();
+    test_wave_f9_ctor_forof_and_primitives();
     puts("TURBO_API_PASS");
     return 0;
 }

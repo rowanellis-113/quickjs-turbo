@@ -1124,6 +1124,7 @@ def _inject_fast_ops_win64(masm_lines, gas_lines, upstream, layout):
     cproto_magic = layout["constants"]["JS_CFUNC_generic_magic"]
     cproto_ff = layout["constants"]["JS_CFUNC_f_f"]
     cproto_fff = layout["constants"]["JS_CFUNC_f_f_f"]
+    cproto_ctor_func = layout["constants"].get("JS_CFUNC_constructor_or_func", cproto_ff - 2)
     flags_mask = (
         layout["constants"]["JS_PROP_TMASK"]
         | layout["constants"]["JS_PROP_LENGTH"]
@@ -1139,6 +1140,7 @@ def _inject_fast_ops_win64(masm_lines, gas_lines, upstream, layout):
     masm_lines[masm_ext_idx + 1 : masm_ext_idx + 1] = [
         "EXTERN JS_Win64HostDirectFast:PROC",
         "EXTERN JS_Win64HostNumericFast:PROC",
+        "EXTERN JS_Win64HostCtorFuncFast:PROC",
         "EXTERN JS_Win64HostBoundFast:PROC",
         "EXTERN JS_Win64AddSlow:PROC",
         "EXTERN JS_Win64AddLocalString:PROC",
@@ -1244,7 +1246,10 @@ def _inject_fast_ops_win64(masm_lines, gas_lines, upstream, layout):
         f"cmp BYTE PTR [rax+{cproto_off}], {cproto_ff}\n"
         "je interp_host_dispatch_numeric\n"
         f"cmp BYTE PTR [rax+{cproto_off}], {cproto_fff}\n"
+        "je interp_host_dispatch_numeric\n"
+        f"cmp BYTE PTR [rax+{cproto_off}], {cproto_ctor_func}\n"
         "jne interp_host_dispatch_legacy\n"
+        "jmp JS_Win64HostCtorFuncFast\n"
         "interp_host_dispatch_numeric::\n"
         "jmp JS_Win64HostNumericFast\n"
         "interp_host_dispatch_direct::\n"
@@ -1325,7 +1330,10 @@ def _inject_fast_ops_win64(masm_lines, gas_lines, upstream, layout):
         f"cmp BYTE PTR [rax+{cproto_off}], {cproto_ff}\n"
         "je interp_host_dispatch_numeric\n"
         f"cmp BYTE PTR [rax+{cproto_off}], {cproto_fff}\n"
+        "je interp_host_dispatch_numeric\n"
+        f"cmp BYTE PTR [rax+{cproto_off}], {cproto_ctor_func}\n"
         "jne interp_host_dispatch_legacy\n"
+        "jmp JS_Win64HostCtorFuncFast\n"
         "interp_host_dispatch_numeric:\n"
         "jmp JS_Win64HostNumericFast\n"
         "interp_host_dispatch_direct:\n"
