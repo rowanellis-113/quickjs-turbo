@@ -960,6 +960,10 @@ static ARM_C_COLD bool js_arm_zero_sf_extra(JSFrameRegisterState *state, JSConte
                 *out_res = out;
                 return true;
             }
+            qjs_json_decline_set(ctx, argv[0]);
+            *out_res = js_arm_generic_invoke_inl(state, argv, argc, method);
+            qjs_json_decline_clear();
+            return true;
         } else if (fp == (void *)js_reflect_apply && argc >= 3 && JS_IsObject(argv[0]) &&
                    JS_IsObject(argv[2]) && ctx->interrupt_counter > 2 &&
                    js_frame_shared_enabled(rt) && !(FRAME_SHARED_BITS(rt) & 8) &&
@@ -971,11 +975,20 @@ static ARM_C_COLD bool js_arm_zero_sf_extra(JSFrameRegisterState *state, JSConte
                         arg_obj->class_id == JS_CLASS_ARGUMENTS) &&
                        target_obj->class_id == JS_CLASS_BYTECODE_FUNCTION)) {
                 uint32_t arr_len = arg_obj->u.array.count;
-                bool len_ok = (arg_obj->class_id == JS_CLASS_ARGUMENTS);
-                if (!len_ok) {
-                    JSProperty *lp = &arg_obj->prop[0];
-                    len_ok = (JS_VALUE_GET_TAG(lp->u.value) == JS_TAG_INT &&
-                              (uint32_t)JS_VALUE_GET_INT(lp->u.value) == arr_len);
+                bool len_ok = false;
+                if (arg_obj->shape->prop_count <= 32) {
+                    JSShapeProperty *props = get_shape_prop(arg_obj->shape);
+                    for (int pi = 0; pi < arg_obj->shape->prop_count; pi++) {
+                        if (props[pi].atom == JS_ATOM_length) {
+                            JSValue lv = arg_obj->prop[pi].u.value;
+                            if ((props[pi].flags & JS_PROP_TMASK) == JS_PROP_NORMAL &&
+                                JS_VALUE_GET_TAG(lv) == JS_TAG_INT && JS_VALUE_GET_INT(lv) >= 0 &&
+                                (uint32_t)JS_VALUE_GET_INT(lv) == arr_len) {
+                                len_ok = true;
+                            }
+                            break;
+                        }
+                    }
                 }
                 if (likely(len_ok && arr_len <= 16u)) {
                     JSFunctionBytecode *tb = target_obj->u.func.function_bytecode;
@@ -983,7 +996,6 @@ static ARM_C_COLD bool js_arm_zero_sf_extra(JSFrameRegisterState *state, JSConte
                                !tb->is_derived_class_constructor && FRAME_SUPPORTED(tb))) {
                         JSFrameSharedAnchor **slot, anchor;
                         unsigned char active;
-                        int fwd_flags = FRAME_READONLY_ARGS(tb) ? 0 : JS_CALL_FLAG_COPY_ARGV;
                         frame->saved_sp = state->sp;
                         frame->sf.cur_sp = state->sp;
                         js_frame_begin_c(state);
@@ -997,7 +1009,7 @@ static ARM_C_COLD bool js_arm_zero_sf_extra(JSFrameRegisterState *state, JSConte
                         --ctx->interrupt_counter;
                         JSValue res = js_frame_run_shared(ctx, argv[0], argv[1], (int)arr_len,
                                                           (JSValueConst *)arg_obj->u.array.u.values,
-                                                          fwd_flags, tb, &anchor);
+                                                          JS_CALL_FLAG_COPY_ARGV, tb, &anchor);
                         *slot = anchor.prev;
                         FRAME_SHARED_BITS(rt) = (FRAME_SHARED_BITS(rt) & ~4) | active;
                         if (!FRAME_CHECKPOINT(frame))
