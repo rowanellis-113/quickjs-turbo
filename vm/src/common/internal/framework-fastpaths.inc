@@ -672,8 +672,196 @@ typedef struct {
     JSObject *arr_proto;        /* first verified clean non-NULL array prototype */
     const JSShape *clean_shape; /* last verified clean plain-object shape */
     bool clean_shape_fast_keys; /* all slots are enumerable clean 8-bit string atoms */
+    int8_t date_proto_ok;       /* 0 = unchecked, 1 = standard Date.prototype, -1 = modified */
     const JSObject *seen[64];
 } QJSJsonFastState;
+
+/* Reentrant-safe single-use decline token so declined JSON.stringify calls invoke
+ * qjs_json_stringify_fast at most once across native/wrapper/fallback layers. */
+typedef struct {
+    JSContext *ctx;
+    uint64_t tag_bits;
+    const void *ptr;
+} QJSJsonDeclineToken;
+
+QJS_FAST_TLS_ARRAY(QJSJsonDeclineToken, qjs_json_decline_tok, 1, 24)
+
+static inline void qjs_json_decline_set(JSContext *ctx, JSValueConst obj)
+{
+    QJSJsonDeclineToken *t = qjs_json_decline_tok_tls_ptr();
+    t->ctx = ctx;
+    t->tag_bits = (uint64_t)(uint32_t)JS_VALUE_GET_TAG(obj);
+    t->ptr = JS_VALUE_HAS_REF_COUNT(obj) ? JS_VALUE_GET_PTR(obj) : NULL;
+}
+
+static inline void qjs_json_decline_clear(void)
+{
+    qjs_json_decline_tok_tls_ptr()->ctx = NULL;
+}
+
+static inline bool qjs_json_decline_hit(JSContext *ctx, JSValueConst obj)
+{
+    QJSJsonDeclineToken *t = qjs_json_decline_tok_tls_ptr();
+    if (likely(t->ctx != ctx))
+        return false;
+    const void *p = JS_VALUE_HAS_REF_COUNT(obj) ? JS_VALUE_GET_PTR(obj) : NULL;
+    return t->tag_bits == (uint64_t)(uint32_t)JS_VALUE_GET_TAG(obj) && t->ptr == p;
+}
+
+static inline bool qjs_json_decline_consume(JSContext *ctx, JSValueConst obj)
+{
+    QJSJsonDeclineToken *t = qjs_json_decline_tok_tls_ptr();
+    if (likely(t->ctx != ctx))
+        return false;
+    const void *p = JS_VALUE_HAS_REF_COUNT(obj) ? JS_VALUE_GET_PTR(obj) : NULL;
+    bool hit = (t->tag_bits == (uint64_t)(uint32_t)JS_VALUE_GET_TAG(obj) && t->ptr == p);
+    t->ctx = NULL;
+    return hit;
+}
+
+static inline bool qjs_json_date_proto_ok(JSContext *ctx, QJSJsonFastState *st, JSObject *dp)
+{
+    if (st->date_proto_ok != 0)
+        return st->date_proto_ok > 0;
+    if (unlikely(!dp || dp->is_exotic || !JS_IsObject(ctx->class_proto[JS_CLASS_DATE]) ||
+                 dp != JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_DATE]))) {
+        st->date_proto_ok = -1;
+        return false;
+    }
+    JSProperty *pr = NULL;
+    JSShapeProperty *ps;
+    JSObject *fn;
+
+    ps = find_own_property(&pr, dp, JS_ATOM_toJSON);
+    if (unlikely(!ps || (ps->flags & JS_PROP_TMASK) != JS_PROP_NORMAL || !JS_IsObject(pr->u.value)))
+        goto bad;
+    fn = JS_VALUE_GET_OBJ(pr->u.value);
+    if (unlikely(fn->class_id != JS_CLASS_C_FUNCTION || fn->u.cfunc.cproto != JS_CFUNC_generic ||
+                 fn->u.cfunc.c_function.generic != js_date_toJSON))
+        goto bad;
+
+    ps = find_own_property(&pr, dp, JS_ATOM_Symbol_toPrimitive);
+    if (unlikely(!ps || (ps->flags & JS_PROP_TMASK) != JS_PROP_NORMAL || !JS_IsObject(pr->u.value)))
+        goto bad;
+    fn = JS_VALUE_GET_OBJ(pr->u.value);
+    if (unlikely(fn->class_id != JS_CLASS_C_FUNCTION || fn->u.cfunc.cproto != JS_CFUNC_generic ||
+                 fn->u.cfunc.c_function.generic != js_date_Symbol_toPrimitive))
+        goto bad;
+
+    ps = find_own_property(&pr, dp, JS_ATOM_valueOf);
+    if (unlikely(!ps || (ps->flags & JS_PROP_TMASK) != JS_PROP_NORMAL || !JS_IsObject(pr->u.value)))
+        goto bad;
+    fn = JS_VALUE_GET_OBJ(pr->u.value);
+    if (unlikely(fn->class_id != JS_CLASS_C_FUNCTION || fn->u.cfunc.cproto != JS_CFUNC_generic ||
+                 fn->u.cfunc.c_function.generic != js_date_getTime))
+        goto bad;
+
+    /* Locate own "toISOString" on Date.prototype without allocating an atom. */
+    JSRuntime *rt = ctx->rt;
+    JSShape *dsh = dp->shape;
+    JSShapeProperty *dprs = get_shape_prop(dsh);
+    bool iso_ok = false;
+    for (uint32_t i = 0; i < (uint32_t)dsh->prop_count; i++) {
+        JSAtom atom = dprs[i].atom;
+        if (atom == JS_ATOM_NULL || __JS_AtomIsTaggedInt(atom) ||
+            (uint32_t)atom >= (uint32_t)rt->atom_size)
+            continue;
+        JSAtomStruct *ap = rt->atom_array[atom];
+        if (!ap || ap->atom_type != JS_ATOM_TYPE_STRING || ap->is_wide_char || ap->len != 11)
+            continue;
+        if (memcmp(str8(ap), "toISOString", 11) == 0) {
+            if ((dprs[i].flags & JS_PROP_TMASK) == JS_PROP_NORMAL &&
+                JS_IsObject(dp->prop[i].u.value)) {
+                fn = JS_VALUE_GET_OBJ(dp->prop[i].u.value);
+                if (fn->class_id == JS_CLASS_C_FUNCTION &&
+                    fn->u.cfunc.cproto == JS_CFUNC_generic_magic &&
+                    fn->u.cfunc.c_function.generic_magic == get_date_string &&
+                    fn->u.cfunc.magic == 0x23) {
+                    iso_ok = true;
+                }
+            }
+            break;
+        }
+    }
+    if (unlikely(!iso_ok))
+        goto bad;
+    st->date_proto_ok = 1;
+    return true;
+bad:
+    st->date_proto_ok = -1;
+    return false;
+}
+
+/* Direct ISO-8601 emission for unmodified Date instances (matches Date.prototype.toJSON). */
+static no_inline int qjs_json_emit_date_fast(JSContext *ctx, StringBuffer *b, JSValueConst val,
+                                             JSObject *p, QJSJsonFastState *st)
+{
+    if (unlikely(p->is_exotic || p->shape->prop_count != 0 ||
+                 !qjs_json_date_proto_ok(ctx, st, p->shape->proto)))
+        return 0;
+    double fields[9];
+    int res = get_date_fields(ctx, val, fields, 0, 0);
+    if (unlikely(res < 0))
+        return 0;
+    if (!res)
+        return string_buffer_write8(b, (const uint8_t *)"null", 4) ? -1 : 1;
+
+    int y = (int)fields[0];
+    int mon = (int)fields[1] + 1;
+    int d = (int)fields[2];
+    int h = (int)fields[3];
+    int m = (int)fields[4];
+    int s = (int)fields[5];
+    int ms = (int)fields[6];
+    uint8_t buf[32];
+    uint8_t *q = buf;
+    *q++ = '"';
+    if (likely(y >= 0 && y <= 9999)) {
+        *q++ = (uint8_t)('0' + (y / 1000) % 10);
+        *q++ = (uint8_t)('0' + (y / 100) % 10);
+        *q++ = (uint8_t)('0' + (y / 10) % 10);
+        *q++ = (uint8_t)('0' + y % 10);
+    } else {
+        int ay = y < 0 ? -y : y;
+        *q++ = y < 0 ? '-' : '+';
+        *q++ = (uint8_t)('0' + (ay / 100000) % 10);
+        *q++ = (uint8_t)('0' + (ay / 10000) % 10);
+        *q++ = (uint8_t)('0' + (ay / 1000) % 10);
+        *q++ = (uint8_t)('0' + (ay / 100) % 10);
+        *q++ = (uint8_t)('0' + (ay / 10) % 10);
+        *q++ = (uint8_t)('0' + ay % 10);
+    }
+    *q++ = '-';
+    *q++ = (uint8_t)('0' + mon / 10);
+    *q++ = (uint8_t)('0' + mon % 10);
+    *q++ = '-';
+    *q++ = (uint8_t)('0' + d / 10);
+    *q++ = (uint8_t)('0' + d % 10);
+    *q++ = 'T';
+    *q++ = (uint8_t)('0' + h / 10);
+    *q++ = (uint8_t)('0' + h % 10);
+    *q++ = ':';
+    *q++ = (uint8_t)('0' + m / 10);
+    *q++ = (uint8_t)('0' + m % 10);
+    *q++ = ':';
+    *q++ = (uint8_t)('0' + s / 10);
+    *q++ = (uint8_t)('0' + s % 10);
+    *q++ = '.';
+    *q++ = (uint8_t)('0' + (ms / 100) % 10);
+    *q++ = (uint8_t)('0' + (ms / 10) % 10);
+    *q++ = (uint8_t)('0' + ms % 10);
+    *q++ = 'Z';
+    *q++ = '"';
+    int n = (int)(q - buf);
+    if (likely(!b->is_wide_char)) {
+        if (unlikely(qjs_json_buf_ensure8(b, (uint64_t)n)))
+            return -1;
+        memcpy(str8(b->str) + b->len, buf, (size_t)n);
+        b->len += n;
+        return 1;
+    }
+    return string_buffer_write8(b, buf, n) ? -1 : 1;
+}
 
 static inline bool qjs_json_proto_clean_cached(QJSJsonFastState *st, JSObject *proto, bool is_array)
 {
@@ -968,6 +1156,8 @@ static no_inline int qjs_json_emit_val(JSContext *ctx, StringBuffer *b, JSValueC
             }
             return qjs_json_putc8_fast(b, '}') ? -1 : 1;
         }
+        if (p->class_id == JS_CLASS_DATE)
+            return qjs_json_emit_date_fast(ctx, b, val, p, st);
         return 0;
     }
     default:
@@ -994,6 +1184,8 @@ static int qjs_json_stringify_fast(JSContext *ctx, JSValueConst obj, JSValue *ou
             if (ctx->rt->fast_pool_ok && !ctx->rt->malloc_state.malloc_limit &&
                 p->u.array.count >= 5)
                 init_cap = 1024;
+        } else if (p->class_id == JS_CLASS_DATE && !p->is_exotic && p->shape->prop_count == 0) {
+            init_cap = 64;
         } else {
             return 0;
         }
@@ -1007,6 +1199,7 @@ static int qjs_json_stringify_fast(JSContext *ctx, JSValueConst obj, JSValue *ou
     st.arr_proto = NULL;
     st.clean_shape = NULL;
     st.clean_shape_fast_keys = false;
+    st.date_proto_ok = 0;
     if (unlikely(string_buffer_init(ctx, &b_s, init_cap))) {
         if (init_cap <= 256)
             return -1;

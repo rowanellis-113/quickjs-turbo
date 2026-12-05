@@ -3654,6 +3654,211 @@ static void test_wave_f6_keys_iter_ctor_tostring(void)
     assert(st.live_allocs == 0 && st.live_bytes == 0);
 }
 
+static void test_wave_f7_date_json_template_reflect_bound_private(void)
+{
+    F4TrackAlloc st;
+    memset(&st, 0, sizeof(st));
+    JSRuntime *rt = JS_NewRuntime2(&f4_track_mf, &st);
+    assert(rt != NULL);
+    JSContext *ctx = JS_NewContext(rt);
+    assert(ctx != NULL);
+
+    const char *f7_src =
+        "(function() {"
+        "  'use strict';"
+        "  /* 1. JSON.stringify direct Date emission & override guards. */"
+        "  const d0 = new Date(0);"
+        "  const d1 = new Date('2026-12-05T04:30:15.123Z');"
+        "  const dNeg = new Date(Date.UTC(-1, 0, 2, 3, 4, 5, 6));"
+        "  const dBig = new Date(Date.UTC(10000, 11, 31, 23, 59, 59, 999));"
+        "  const dNan = new Date(NaN);"
+        "  if (JSON.stringify(d0) !== '\"1970-01-01T00:00:00.000Z\"') return -1;"
+        "  if (JSON.stringify(d1) !== '\"2026-12-05T04:30:15.123Z\"') return -2;"
+        "  if (JSON.stringify(dNeg) !== '\"-000001-01-02T03:04:05.006Z\"') return -3;"
+        "  if (JSON.stringify(dBig) !== '\"+010000-12-31T23:59:59.999Z\"') return -4;"
+        "  if (JSON.stringify(dNan) !== 'null') return -5;"
+        "  const payload = { id: 'o1', items: [d0, d1, dNan], tail: d1 };"
+        "  const expect = '{\"id\":\"o1\",\"items\":[\"1970-01-01T00:00:00.000Z\",\"2026-12-05T04:30:15.123Z\",null],\"tail\":\"2026-12-05T04:30:15.123Z\"}';"
+        "  for (let i = 0; i < 40; i++) {"
+        "    if (JSON.stringify(payload) !== expect) return -6;"
+        "  }"
+        "  /* Own property on Date must decline and preserve custom toJSON / toISOString. */"
+        "  const dOwn = new Date(0);"
+        "  dOwn.toJSON = () => 'custom-own';"
+        "  if (JSON.stringify({ d: dOwn }) !== '{\"d\":\"custom-own\"}') return -7;"
+        "  const dOwnIso = new Date(0);"
+        "  dOwnIso.toISOString = () => 'own-iso';"
+        "  if (JSON.stringify({ d: dOwnIso }) !== '{\"d\":\"own-iso\"}') return -8;"
+        "  /* Date.prototype overrides: toJSON, toISOString, valueOf, Symbol.toPrimitive. */"
+        "  const origToJson = Date.prototype.toJSON;"
+        "  const origToIso = Date.prototype.toISOString;"
+        "  const origValOf = Date.prototype.valueOf;"
+        "  const origToPrim = Date.prototype[Symbol.toPrimitive];"
+        "  try {"
+        "    let nestedSeen = '';"
+        "    Date.prototype.toJSON = function() { nestedSeen = JSON.stringify({ k: 1 }); return 'proto-tj'; };"
+        "    if (JSON.stringify({ d: d1 }) !== '{\"d\":\"proto-tj\"}' || nestedSeen !== '{\"k\":1}') return -9;"
+        "    Date.prototype.toJSON = origToJson;"
+        "    Date.prototype.toISOString = function() { return 'proto-iso'; };"
+        "    if (JSON.stringify({ d: d1 }) !== '{\"d\":\"proto-iso\"}') return -10;"
+        "    Date.prototype.toISOString = origToIso;"
+        "    Date.prototype.valueOf = function() { return NaN; };"
+        "    if (JSON.stringify({ d: d1 }) !== '{\"d\":null}') return -11;"
+        "    Date.prototype.valueOf = origValOf;"
+        "    Object.defineProperty(Date.prototype, Symbol.toPrimitive, { value: function() { return NaN; }, configurable: true });"
+        "    if (JSON.stringify({ d: d1 }) !== '{\"d\":null}') return -12;"
+        "  } finally {"
+        "    Date.prototype.toJSON = origToJson;"
+        "    Date.prototype.toISOString = origToIso;"
+        "    Date.prototype.valueOf = origValOf;"
+        "    Object.defineProperty(Date.prototype, Symbol.toPrimitive, { value: origToPrim, writable: false, enumerable: false, configurable: true });"
+        "  }"
+        "  if (JSON.stringify({ d: d1 }) !== '{\"d\":\"2026-12-05T04:30:15.123Z\"}') return -13;"
+        ""
+        "  /* 2. Multi-part template literals, empty-string identity, and rope+int32 concat. */"
+        "  const prefix = 'prefix-0123456789-abcdefghijklmnopqrstuvwxyz-';"
+        "  for (let i = 0; i < 40; i++) {"
+        "    const s1 = `${''}${'abc'}${''}`;"
+        "    if (s1 !== 'abc') return -20;"
+        "    const s2 = `${prefix}|${i}|${i * 10}|end-${i + 1}`;"
+        "    if (s2 !== prefix + '|' + i + '|' + (i * 10) + '|end-' + (i + 1)) return -21;"
+        "    const wide = `${prefix}東京-${i}-ω`;"
+        "    if (!wide.endsWith('東京-' + i + '-ω')) return -22;"
+        "    let r = prefix + 'a';"
+        "    r = r + 'b' + i + 'c';"
+        "    if (!r.endsWith('ab' + i + 'c')) return -23;"
+        "  }"
+        ""
+        "  /* 3. Reflect.apply on bytecode & native functions, argList mutation, and errors. */"
+        "  function sumThis(a, b, c) { return this.base + a + b + (c || 0); }"
+        "  const recv = { base: 100 };"
+        "  for (let i = 0; i < 40; i++) {"
+        "    if (Reflect.apply(sumThis, recv, [1, 2, i]) !== 103 + i) return -30;"
+        "    if (Reflect.apply(String.prototype.slice, 'hello-world', [0, 5]) !== 'hello') return -31;"
+        "    if (Reflect.apply(String.prototype.slice, 'hello', [1]) !== 'ello') return -32;"
+        "  }"
+        "  const mutArr = ['x', 'y', 'z'];"
+        "  if (Reflect.apply(Array.prototype.pop, mutArr, mutArr) !== 'z' || mutArr.length !== 2) return -33;"
+        "  let errOk = false;"
+        "  try { Reflect.apply(sumThis, recv, null); } catch (e) { errOk = e instanceof TypeError; }"
+        "  if (!errOk) return -34;"
+        "  errOk = false;"
+        "  try { Reflect.apply(123, recv, []); } catch (e) { errOk = e instanceof TypeError; }"
+        "  if (!errOk) return -35;"
+        "  function boom(x) { if (x < 0) throw new RangeError('neg'); return x; }"
+        "  errOk = false;"
+        "  try { Reflect.apply(boom, null, [-1]); } catch (e) { errOk = e instanceof RangeError; }"
+        "  if (!errOk) return -36;"
+        ""
+        "  /* 4. Bound functions: 0-arg, multi-arg, nested bind, strict this, new Bound. */"
+        "  function add3(a, b, c) { return this.v + a + b + c; }"
+        "  const b0 = add3.bind({ v: 10 });"
+        "  const b1 = add3.bind({ v: 20 }, 1);"
+        "  const b2 = add3.bind({ v: 30 }, 1, 2);"
+        "  const bNested = b1.bind({ v: 999 }, 2);"
+        "  for (let i = 0; i < 40; i++) {"
+        "    if (b0(1, 2, i) !== 13 + i) return -40;"
+        "    if (b1(2, i) !== 23 + i) return -41;"
+        "    if (b2(i) !== 33 + i) return -42;"
+        "    if (bNested(i) !== 23 + i) return -43;"
+        "  }"
+        "  const bBoom = boom.bind(null, -5);"
+        "  errOk = false;"
+        "  try { bBoom(); } catch (e) { errOk = e instanceof RangeError; }"
+        "  if (!errOk) return -44;"
+        "  function Pair(a, b) { this.a = a; this.b = b; }"
+        "  const BoundPair = Pair.bind(null, 7);"
+        "  const bp = new BoundPair(9);"
+        "  if (bp.a !== 7 || bp.b !== 9 || !(bp instanceof Pair)) return -45;"
+        ""
+        "  /* 5. Private fields, private getters/methods, brands, and #x in obj. */"
+        "  class Box {"
+        "    #a; #b; #c; #d; #e; #f;"
+        "    constructor(v) { this.#a = v; this.#b = v + 1; this.#c = null; this.#d = 's'; this.#e = 0; this.#f = true; }"
+        "    #double(x) { return x * 2; }"
+        "    get #computed() { return this.#a + this.#b; }"
+        "    step(k) {"
+        "      this.#e = this.#double(k);"
+        "      this.#c = this.#computed + this.#e;"
+        "      return this.#c + (this.#f ? 1 : 0);"
+        "    }"
+        "    static hasA(o) { return #a in o; }"
+        "    static readA(o) { return o.#a; }"
+        "  }"
+        "  for (let i = 0; i < 40; i++) {"
+        "    const bx = new Box(i);"
+        "    if (bx.step(3) !== (2 * i + 1) + 6 + 1) return -50;"
+        "    if (!Box.hasA(bx) || Box.hasA({})) return -51;"
+        "  }"
+        "  errOk = false;"
+        "  try { Box.readA({}); } catch (e) { errOk = e instanceof TypeError; }"
+        "  if (!errOk) return -52;"
+        "  errOk = false;"
+        "  try { Box.prototype.step.call({}, 1); } catch (e) { errOk = e instanceof TypeError; }"
+        "  if (!errOk) return -53;"
+        "  return 1;"
+        "})()";
+
+    JSValue r = eval_val(ctx, f7_src, "wave_f7.js");
+    if (JS_IsException(r)) {
+        JSValue exc = JS_GetException(ctx);
+        const char *msg = JS_ToCString(ctx, exc);
+        fprintf(stderr, "wave_f7 exception: %s\n", msg ? msg : "(null)");
+        JS_FreeCString(ctx, msg);
+        JS_FreeValue(ctx, exc);
+        assert(0);
+    }
+    int32_t code = 0;
+    assert(JS_ToInt32(ctx, &code, r) == 0);
+    if (code != 1)
+        fprintf(stderr, "wave_f7 failed with code=%d\n", code);
+    assert(code == 1);
+    JS_FreeValue(ctx, r);
+
+    /* Cross-realm Date with modified Date.prototype.toJSON MUST decline fast Date path. */
+    JSContext *ctx2 = JS_NewContext(rt);
+    assert(ctx2 != NULL);
+    JSValue xdate = eval_val(ctx2,
+                             "(function(){ Date.prototype.toJSON = function(){ return 'realm2'; }; "
+                             "return new Date(0); })()",
+                             "f7_realm2.js");
+    assert(!JS_IsException(xdate));
+    JSValue g1 = JS_GetGlobalObject(ctx);
+    assert(JS_SetPropertyStr(ctx, g1, "__xdate", JS_DupValue(ctx2, xdate)) >= 0);
+    JSValue xr =
+        eval_val(ctx, "JSON.stringify({ d: __xdate }) === '{\"d\":\"realm2\"}'", "f7_xr.js");
+    assert(JS_IsBool(xr) && JS_ToBool(ctx, xr) == 1);
+    JS_FreeValue(ctx, xr);
+    JSAtom xatom = JS_NewAtom(ctx, "__xdate");
+    JS_DeleteProperty(ctx, g1, xatom, 0);
+    JS_FreeAtom(ctx, xatom);
+    JS_FreeValue(ctx, g1);
+    JS_FreeValue(ctx2, xdate);
+    JS_FreeContext(ctx2);
+
+    /* Tight custom-allocator quota check for JSON.stringify(Date) + OOM cleanup. */
+    JSValue dt_arr =
+        eval_val(ctx, "Array.from({length: 64}, (_, i) => new Date(1700000000000 + i * 1000))",
+                 "f7_dt_arr.js");
+    assert(!JS_IsException(dt_arr));
+    JSValue ok_s = JS_JSONStringify(ctx, dt_arr, JS_UNDEFINED, JS_UNDEFINED);
+    assert(!JS_IsException(ok_s));
+    JS_FreeValue(ctx, ok_s);
+    JS_RunGC(rt);
+    JSMemoryUsage base_mu;
+    JS_ComputeMemoryUsage(rt, &base_mu);
+    JS_SetMemoryLimit(rt, (size_t)base_mu.malloc_size + 512u);
+    JSValue oom_s = JS_JSONStringify(ctx, dt_arr, JS_UNDEFINED, JS_UNDEFINED);
+    JS_SetMemoryLimit(rt, (size_t)-1);
+    assert(JS_IsException(oom_s));
+    JS_FreeValue(ctx, JS_GetException(ctx));
+    JS_FreeValue(ctx, dt_arr);
+
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
+    assert(st.live_allocs == 0 && st.live_bytes == 0);
+}
+
 int main(void)
 {
 #ifdef QJS_DEBUGGER
@@ -3677,6 +3882,7 @@ int main(void)
     test_wave_f4_pending_await();
     test_wave_f5_uri_parseint_string_fastpaths();
     test_wave_f6_keys_iter_ctor_tostring();
+    test_wave_f7_date_json_template_reflect_bound_private();
     puts("TURBO_API_PASS");
     return 0;
 }

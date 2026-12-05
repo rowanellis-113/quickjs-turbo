@@ -1077,10 +1077,10 @@ json_old = (
     "    StringBuffer b_s;"
 )
 json_new = (
-    "static int qjs_json_stringify_fast(JSContext *ctx, JSValueConst obj, JSValue *out);\n"
+    "static int qjs_json_stringify_fast(JSContext *ctx, JSValueConst obj, JSValue *out); static inline bool qjs_json_decline_consume(JSContext *ctx, JSValueConst obj);\n"
     "JSValue JS_JSONStringify(JSContext *ctx, JSValueConst obj,\n"
     "                         JSValueConst replacer, JSValueConst space0) {\n"
-    "    StringBuffer b_s; if (JS_IsUndefined(replacer) && JS_IsUndefined(space0)) { JSValue fast_ret; int fast_r = qjs_json_stringify_fast(ctx, obj, &fast_ret); if (fast_r != 0) return fast_r < 0 ? JS_EXCEPTION : fast_ret; }"
+    "    StringBuffer b_s; if (JS_IsUndefined(replacer) && JS_IsUndefined(space0) && !qjs_json_decline_consume(ctx, obj)) { JSValue fast_ret; int fast_r = qjs_json_stringify_fast(ctx, obj, &fast_ret); if (fast_r != 0) return fast_r < 0 ? JS_EXCEPTION : fast_ret; }"
 )
 assert json_old.count("\n") == json_new.count("\n")
 if patched.count(json_old) != 1:

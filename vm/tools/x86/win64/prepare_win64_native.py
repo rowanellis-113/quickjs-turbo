@@ -336,6 +336,13 @@ def _prepare_win64_admission(source, output_dir, layout):
         case OP_define_method_computed:
         case OP_define_class:
         case OP_define_class_computed:
+        case OP_private_symbol:
+        case OP_check_brand:
+        case OP_add_brand:
+        case OP_get_private_field:
+        case OP_put_private_field:
+        case OP_define_private_field:
+        case OP_private_in:
             if (js_win64_admit_flags() & 4u)
                 return false;
             break;
@@ -548,11 +555,14 @@ def _prepare_win64_json(source, output_dir):
     text = text.replace(
         stringify_guard,
         stringify_guard
-        + "\n    {\n"
+        + "\n    if (unlikely(qjs_json_decline_hit(ctx, obj)))\n"
+        + "        goto original;\n"
+        + "    {\n"
         + "        JSValue fast_ret;\n"
         + "        int fast_r = qjs_json_stringify_fast(ctx, obj, &fast_ret);\n"
         + "        if (likely(fast_r != 0))\n"
         + "            return fast_r < 0 ? JS_EXCEPTION : fast_ret;\n"
+        + "        qjs_json_decline_set(ctx, obj);\n"
         + "    }",
     )
     (output_dir / "quickjs-win64-json.h").write_text(text, encoding="utf-8", newline="\n")
@@ -1129,6 +1139,7 @@ def _inject_fast_ops_win64(masm_lines, gas_lines, upstream, layout):
     masm_lines[masm_ext_idx + 1 : masm_ext_idx + 1] = [
         "EXTERN JS_Win64HostDirectFast:PROC",
         "EXTERN JS_Win64HostNumericFast:PROC",
+        "EXTERN JS_Win64HostBoundFast:PROC",
         "EXTERN JS_Win64AddSlow:PROC",
         "EXTERN JS_Win64AddLocalString:PROC",
         "EXTERN JS_Win64StringIndexStep:PROC",
@@ -1136,6 +1147,9 @@ def _inject_fast_ops_win64(masm_lines, gas_lines, upstream, layout):
         "EXTERN JS_Win64ArrayFrom:PROC",
         "EXTERN JS_Win64Object:PROC",
         "EXTERN JS_Win64DefineField:PROC",
+        "EXTERN JS_Win64GetPrivateField:PROC",
+        "EXTERN JS_Win64PutPrivateField:PROC",
+        "EXTERN JS_Win64DefinePrivateField:PROC",
         "EXTERN JS_FastForInNext:PROC",
         "EXTERN JS_FastForOfStart:PROC",
         "EXTERN JS_FastDelete:PROC",
@@ -1207,11 +1221,15 @@ def _inject_fast_ops_win64(masm_lines, gas_lines, upstream, layout):
     )
     masm_text_tmp = replace_once(
         masm_text_tmp,
+        f"cmp WORD PTR [rax+{obj_class_off}], 12\n"
+        "jne interp_host_dispatch_legacy\n"
         f"cmp BYTE PTR [rax+{cproto_off}], {cproto_magic}\n"
         "ja interp_host_dispatch_legacy\n"
         "jmp JS_FrameInterpHostDirectScoped\n"
         "interp_host_dispatch_legacy::\n"
         "jmp JS_FrameInterpHostScoped",
+        f"cmp WORD PTR [rax+{obj_class_off}], 12\n"
+        "jne interp_host_dispatch_non_cfunc\n"
         f"cmp BYTE PTR [rax+{cproto_off}], {cproto_magic}\n"
         "jbe interp_host_dispatch_direct\n"
         f"cmp BYTE PTR [rax+{cproto_off}], {cproto_ff}\n"
@@ -1222,8 +1240,13 @@ def _inject_fast_ops_win64(masm_lines, gas_lines, upstream, layout):
         "jmp JS_Win64HostNumericFast\n"
         "interp_host_dispatch_direct::\n"
         "jmp JS_Win64HostDirectFast\n"
+        "interp_host_dispatch_non_cfunc::\n"
+        f"cmp WORD PTR [rax+{obj_class_off}], 14\n"
+        "je interp_host_dispatch_bound\n"
         "interp_host_dispatch_legacy::\n"
-        "jmp JS_FrameInterpHostShared",
+        "jmp JS_FrameInterpHostShared\n"
+        "interp_host_dispatch_bound::\n"
+        "jmp JS_Win64HostBoundFast",
         "Win64 MASM fast host dispatch",
     )
     masm_lines = masm_text_tmp.splitlines()
@@ -1273,11 +1296,15 @@ def _inject_fast_ops_win64(masm_lines, gas_lines, upstream, layout):
     )
     gas_text_tmp = replace_once(
         gas_text_tmp,
+        f"cmp WORD PTR [rax+{obj_class_off}], 12\n"
+        "jne interp_host_dispatch_legacy\n"
         f"cmp BYTE PTR [rax+{cproto_off}], {cproto_magic}\n"
         "ja interp_host_dispatch_legacy\n"
         "jmp JS_FrameInterpHostDirectScoped\n"
         "interp_host_dispatch_legacy:\n"
         "jmp JS_FrameInterpHostScoped",
+        f"cmp WORD PTR [rax+{obj_class_off}], 12\n"
+        "jne interp_host_dispatch_non_cfunc\n"
         f"cmp BYTE PTR [rax+{cproto_off}], {cproto_magic}\n"
         "jbe interp_host_dispatch_direct\n"
         f"cmp BYTE PTR [rax+{cproto_off}], {cproto_ff}\n"
@@ -1288,8 +1315,13 @@ def _inject_fast_ops_win64(masm_lines, gas_lines, upstream, layout):
         "jmp JS_Win64HostNumericFast\n"
         "interp_host_dispatch_direct:\n"
         "jmp JS_Win64HostDirectFast\n"
+        "interp_host_dispatch_non_cfunc:\n"
+        f"cmp WORD PTR [rax+{obj_class_off}], 14\n"
+        "je interp_host_dispatch_bound\n"
         "interp_host_dispatch_legacy:\n"
-        "jmp JS_FrameInterpHostShared",
+        "jmp JS_FrameInterpHostShared\n"
+        "interp_host_dispatch_bound:\n"
+        "jmp JS_Win64HostBoundFast",
         "Win64 GAS fast host dispatch",
     )
     gas_lines = gas_text_tmp.splitlines()
@@ -2215,6 +2247,21 @@ def _inject_fast_ops_win64(masm_lines, gas_lines, upstream, layout):
         ("array_from", "JS_Win64ArrayFromEntry", fast_c_op("JS_Win64ArrayFrom", "arrfrom")),
         ("object", "JS_Win64ObjectEntry", fast_c_op("JS_Win64Object", "obj")),
         ("define_field", "JS_Win64DefineFieldEntry", fast_c_op("JS_Win64DefineField", "deffield")),
+        (
+            "get_private_field",
+            "JS_Win64GetPrivateFieldEntry",
+            fast_c_op("JS_Win64GetPrivateField", "getpriv"),
+        ),
+        (
+            "put_private_field",
+            "JS_Win64PutPrivateFieldEntry",
+            fast_c_op("JS_Win64PutPrivateField", "putpriv"),
+        ),
+        (
+            "define_private_field",
+            "JS_Win64DefinePrivateFieldEntry",
+            fast_c_op("JS_Win64DefinePrivateField", "defpriv"),
+        ),
     ]
 
     masm_tbl = masm_lines.index("interp_table LABEL QWORD") + 1
@@ -3307,6 +3354,96 @@ def main():
                     goto exception;
             }
             BREAK;
+        CASE(OP_private_symbol):
+            {
+                JSAtom atom = get_u32(pc);
+                JSValue val;
+                pc += 4;
+                sf->cur_pc = pc;
+                val = JS_NewSymbolFromAtom(ctx, atom, JS_ATOM_TYPE_PRIVATE);
+                if (unlikely(JS_IsException(val)))
+                    goto exception;
+                *sp++ = val;
+            }
+            BREAK;
+        CASE(OP_check_brand):
+            {
+                int ret;
+                sf->cur_pc = pc;
+                ret = JS_CheckBrand(ctx, sp[-2], sp[-1]);
+                if (unlikely(ret < 0))
+                    goto exception;
+                if (unlikely(!ret)) {
+                    JS_ThrowTypeError(ctx, "invalid brand on object");
+                    goto exception;
+                }
+            }
+            BREAK;
+        CASE(OP_add_brand):
+            {
+                sf->cur_pc = pc;
+                if (unlikely(JS_AddBrand(ctx, sp[-2], sp[-1]) < 0))
+                    goto exception;
+                JSValue v0 = sp[-2], v1 = sp[-1];
+                sp[-2] = JS_UNDEFINED;
+                sp[-1] = JS_UNDEFINED;
+                sp -= 2;
+                JS_FreeValue(ctx, v0);
+                JS_FreeValue(ctx, v1);
+            }
+            BREAK;
+        CASE(OP_get_private_field):
+            {
+                JSValue val, v0 = sp[-2], v1 = sp[-1];
+                sf->cur_pc = pc;
+                val = JS_GetPrivateField(ctx, v0, v1);
+                sp[-2] = val;
+                sp[-1] = JS_UNDEFINED;
+                sp--;
+                JS_FreeValue(ctx, v1);
+                JS_FreeValue(ctx, v0);
+                if (unlikely(JS_IsException(val)))
+                    goto exception;
+            }
+            BREAK;
+        CASE(OP_put_private_field):
+            {
+                JSValue v0 = sp[-3], v1 = sp[-2], v2 = sp[-1];
+                int ret;
+                sf->cur_pc = pc;
+                sp[-3] = JS_UNDEFINED;
+                sp[-2] = JS_UNDEFINED;
+                sp[-1] = JS_UNDEFINED;
+                sp -= 3;
+                ret = JS_SetPrivateField(ctx, v0, v2, v1);
+                JS_FreeValue(ctx, v0);
+                JS_FreeValue(ctx, v2);
+                if (unlikely(ret < 0))
+                    goto exception;
+            }
+            BREAK;
+        CASE(OP_define_private_field):
+            {
+                JSValue v0 = sp[-3], v1 = sp[-2], v2 = sp[-1];
+                int ret;
+                sf->cur_pc = pc;
+                sp[-2] = JS_UNDEFINED;
+                sp[-1] = JS_UNDEFINED;
+                sp -= 2;
+                ret = JS_DefinePrivateField(ctx, v0, v1, v2);
+                JS_FreeValue(ctx, v1);
+                if (unlikely(ret < 0))
+                    goto exception;
+            }
+            BREAK;
+        CASE(OP_private_in):
+            {
+                sf->cur_pc = pc;
+                if (unlikely(js_operator_private_in(ctx, sp)))
+                    goto exception;
+                sp--;
+            }
+            BREAK;
         CASE(OP_special_object):
             {
                 int arg = *pc++;
@@ -3415,6 +3552,13 @@ def main():
         "define_method_computed",
         "define_class",
         "define_class_computed",
+        "private_symbol",
+        "check_brand",
+        "add_brand",
+        "get_private_field",
+        "put_private_field",
+        "define_private_field",
+        "private_in",
         "special_object",
         "catch",
         "gosub",
