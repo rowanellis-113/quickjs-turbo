@@ -1317,6 +1317,21 @@ foreach(mode on prepared-off)
 endforeach()
 set_tests_properties(interpreter-aarch64-json-oom-prepared-off
                      PROPERTIES ENVIRONMENT "QJS_DISABLE_PREPARED_CALLBACK=0")
+if(CMAKE_CROSSCOMPILING_EMULATOR)
+    list(GET CMAKE_CROSSCOMPILING_EMULATOR 0 qjs_arm_json_emu)
+    if(qjs_arm_json_emu MATCHES "qemu")
+        add_test(
+            NAME interpreter-aarch64-json-attempts
+            COMMAND
+                "${Python3_EXECUTABLE}" -B
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/arm64/check_json_attempts.py" --exe
+                "$<TARGET_FILE:qjs_exe>" --runner ${CMAKE_CROSSCOMPILING_EMULATOR})
+        set_tests_properties(
+            interpreter-aarch64-json-attempts
+            PROPERTIES PASS_REGULAR_EXPRESSION "AARCH64_JSON_ATTEMPTS_OK plain=24 getter=24"
+                       TIMEOUT 120)
+    endif()
+endif()
 foreach(mode direct-off direct-zero settled-off settled-zero output-off output-zero)
     if(mode MATCHES "^direct")
         set(async_control QJS_DISABLE_DIRECT_AWAIT)

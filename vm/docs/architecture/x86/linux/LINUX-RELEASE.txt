@@ -1,8 +1,8 @@
 Linux x86-64 release qualification
 ==================================
-v0.17.0-turbo.8 · native Linux x86-64
+v0.17.0-turbo.9 · native Linux x86-64
 ------------------------------------
-See ../../../benchmarks/turbo.8/linux-x86_64.md for all six configurations, ../../../benchmarks/turbo.8/AUDIT-SUMMARY-turbo.8.md for the 972/972 Linux CTest & 5,203/5,203 eight-configuration matrix, and ../../common/PRODUCT-BASELINE.txt for the release SDK link.
+See ../../../benchmarks/turbo.9/linux-x86_64.md for all six configurations, ../../../benchmarks/turbo.9/AUDIT-SUMMARY-turbo.9.md for the 972/972 Linux CTest & 5,203/5,203 eight-configuration matrix, and ../../common/PRODUCT-BASELINE.txt for the release SDK link.
 
 Historical verification
 

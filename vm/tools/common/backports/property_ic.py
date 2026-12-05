@@ -72,11 +72,20 @@ def opcode_body(name):
             }
             BREAK;
 """
+    if name == "define_field":
+        return """            { JSAtom atom = get_u32(pc); int ret; pc += 4;
+                sf->cur_pc = pc;
+                ret = js_property_ic_define(ctx, b, pc - 5, sp[-2], atom, sp[-1]);
+                sp--;
+                if (unlikely(ret < 0)) goto exception;
+            }
+            BREAK;
+"""
     raise ValueError(name)
 
 
 def opcode_guard(name):
-    slot = "-2" if name == "put_field" else "-1"
+    slot = "-2" if name in ("put_field", "define_field") else "-1"
     return (
         "JS_VALUE_GET_TAG(sp[" + slot + "]) == JS_TAG_OBJECT && "
         "!JS_VALUE_GET_OBJ(sp[" + slot + "])->is_exotic && "
@@ -172,6 +181,32 @@ def core_opcode_body(name):
                     sf->cur_pc = pc;
                     ret = js_property_ic_put(ctx, b, pc - 5, sp[-2], atom, sp[-1]);
                     JS_FreeValue(ctx, sp[-2]); sp -= 2;
+                    if (unlikely(ret < 0)) goto exception;
+                    BREAK;
+                }
+            }
+"""
+    if name == "define_field":
+        return """            { JSObject *_ic_r = JS_VALUE_GET_OBJ(sp[-2]); JSPropertyIC *_ic = b->property_ic;
+                uint32_t _ic_pos = (uint32_t)(pc - 1 - b->byte_code_buf) >> 2;
+                JSPropertyICSite *_ic_s = js_property_ic_is_ptr(_ic) && _ic_pos < _ic->map_count ? _ic->map[_ic_pos] : NULL;
+                if (_ic_s && _ic_s->primary.shape == _ic_r->shape && _ic_s->primary.kind == JS_IC_TRANSITION &&
+                    ctx->rt->property_ic_epoch && _ic_s->primary.epoch == ctx->rt->property_ic_epoch &&
+                    _ic_r->class_id == JS_CLASS_OBJECT && _ic_r->extensible && !_ic_r->is_prototype) {
+                    JSShape *_ic_old = _ic_r->shape;
+                    pc += 4;
+                    sf->cur_pc = pc;
+                    _ic_r->prop[_ic_s->primary.slot].u.value = sp[-1];
+                    _ic_r->shape = js_dup_shape(_ic_s->primary.transition);
+                    js_free_shape(ctx->rt, _ic_old);
+                    sp--;
+                    BREAK;
+                }
+                {
+                    JSAtom atom = get_u32(pc); int ret; pc += 4;
+                    sf->cur_pc = pc;
+                    ret = js_property_ic_define(ctx, b, pc - 5, sp[-2], atom, sp[-1]);
+                    sp--;
                     if (unlikely(ret < 0)) goto exception;
                     BREAK;
                 }
@@ -329,7 +364,7 @@ def core_overlay(text):
         "                val = JS_GetGlobalVar(ctx, atom, opcode - OP_get_var_undef);",
         "                val = js_global_binding_cell_get(ctx, b, pc - 5, atom, opcode - OP_get_var_undef);",
     )
-    for name in ("get_field", "get_field2", "put_field"):
+    for name in ("get_field", "get_field2", "put_field", "define_field"):
         start = text.index("        CASE(OP_" + name + "):")
         end = text.index("        CASE(", start + 1)
         old = text[start:end]

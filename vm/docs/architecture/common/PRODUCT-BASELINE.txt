@@ -1,35 +1,50 @@
-QuickJS-Turbo product baseline · v0.17.0-turbo.8 · 2026-12-03
+QuickJS-Turbo product baseline · v0.17.0-turbo.9 · 2026-12-05
 ==============================================================
 
 | Platform | V8-v7 score ↑ | micro56 ns/op ↓ | JetStream-17 body ms ↓ | V8 peak MiB ↓ |
 | --- | ---: | ---: | ---: | ---: |
-| Linux x86-64 | 2,400.8 | 35.70 | 129.88 | 156.3 |
-| Linux ARM64 | 1,368.6 | 57.62 | 210.49 | 157.5 |
-| Windows x64 MSVC | 2,208.0 | 39.53 | 142.97 | 185.7 |
-| Windows x64 MinGW | 2,335.5 | 37.26 | 133.28 | 185.9 |
+| Linux x86-64 | 2,376.5 | 36.08 | 127.30 | 171.8 |
+| Linux ARM64 | 1,364.4 | 57.35 | 204.57 | 172.5 |
+| Windows x64 MSVC | 2,208.7 | 38.72 | 137.31 | 204.5 |
+| Windows x64 MinGW | 2,342.6 | 36.75 | 127.07 | 204.6 |
+| macOS x86-64 (i5-7360U) | 2,034.8 | 43.68 | 151.05 | 179.6 |
 
 Linux x86-64 same-session peers and controls
 -------------------------------------------
 | Engine | V8-v7 score ↑ | micro56 ns/op ↓ | JetStream-17 body ms ↓ | V8-v7 peak MiB ↓ |
 | --- | ---: | ---: | ---: | ---: |
-| QuickJS-Turbo (turbo.8) | 2,400.8 | 35.70 | 129.88 | 156.3 |
-| Node v24.13.0 --jitless | 2,355.9 | 38.44 | 115.77 | 463.0 |
-| Bellard QuickJS 2026-06-04 | 1,455.3 | 55.78 | 188.54 | 146.0 |
-| QuickJS-NG 0.17.0 | 1,160.8 | 62.66 | 220.13 | 154.6 |
-| QuickJS-Turbo (turbo.8 density) | 2,397.2 | 35.84 | 130.06 | 156.3 |
-| QuickJS-Turbo (turbo.7) | 2,379.9 | 39.02 | 130.59 | 156.7 |
+| QuickJS-Turbo (turbo.9) | 2,376.5 | 36.08 | 127.30 | 171.8 |
+| Node v24.13.0 --jitless | 2,359.9 | 38.55 | 116.93 | 463.5 |
+| Bellard QuickJS 2026-06-04 | 1,454.2 | 55.92 | 190.55 | 146.0 |
+| QuickJS-NG 0.17.0 | 1,152.2 | 63.03 | 223.86 | 154.6 |
+| QuickJS-Turbo (turbo.9 density) | 2,385.0 | 36.14 | 127.78 | 171.9 |
+| QuickJS-Turbo (turbo.8) | 2,381.5 | 35.81 | 131.50 | 156.3 |
 
-Whole-bundle compiler memory (Linux x86-64, 4 alternating blocks)
------------------------------------------------------------------
-| Bundle | Source | turbo.7 Heap | turbo.8 Heap ↓ | RssAnon ↓ | VmHWM ↓ | Compile Time ↓ |
+Real-world Web Frameworks & JSON Date (6 balanced CPU-2 blocks)
+---------------------------------------------------------------
+| Platform | Orders Geomean QPS vs t.8 ↑ | Orders vs Stock NG ↑ | Direct Orders µs ↓ | Hono µs ↓ | JSON `lastDate` µs ↓ (vs t.8 / Node) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Linux x86-64 | **+35.39%** | **1.73×** | 28.60 | 65.60 | **1.84** (10.75× t.8 / 3.42× Node) |
+| Windows x64 MSVC `/MT` | **+61.33%** | **2.62×** | 23.70 | 57.70 | **1.62** (15.11× t.8 / 4.32× Node) |
+| Windows x64 MinGW | **+52.48%** | **2.32×** | 22.30 | 54.30 | **1.76** (12.94× t.8 / 3.98× Node) |
+
+Whole-bundle compiler memory (Linux x86-64, 4 alternating blocks: turbo.9 vs NG 0.17.0 vs Bellard 2026-06-04)
+-------------------------------------------------------------------------------------------------------------
+| Bundle | Source | turbo.9 Heap ↓ | QuickJS-NG 0.17.0 Heap | Bellard 2026-06-04 Heap | RssAnon (t.9 / NG / Bellard) | Compile ms (t.9 / NG / Bellard) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `acorn.bundle.js` | 252.5 KiB | 1,579,224 B | 766,104 B (-51.5% vs t.7 / -45.8% vs NG) | 2,390 → 1,494 KiB (-37.5%) | 7,294 → 6,654 KiB (-8.8%) | 18.70 → 17.57 ms (-6.0%) |
-| `prettier.bundle.js` | 597.3 KiB | 5,911,296 B | 2,567,864 B (-56.6% vs t.7 / -49.2% vs NG) | 7,936 → 4,236 KiB (-46.6%) | 12,760 → 10,076 KiB (-21.0%) | 76.34 → 73.42 ms (-3.8%) |
-| `typescript-compiler.js` | 1228.6 KiB | 6,594,520 B | 2,726,088 B (-58.7% vs t.7 / -54.0% vs NG) | 8,316 → 3,988 KiB (-52.0%) | 14,416 → 11,092 KiB (-23.1%) | 54.00 → 51.06 ms (-5.4%) |
+| `acorn.bundle.js` | 252.5 KiB | 766,840 B (-45.8% NG / -50.4% Bellard) | 1,414,400 B | 1,545,920 B | 1,500 / 2,256 / 2,178 KiB | 18.82 / 19.76 / 22.22 |
+| `prettier.bundle.js` | 597.3 KiB | 2,568,544 B (-49.2% NG / -53.6% Bellard) | 5,052,696 B | 5,537,056 B | 4,220 / 7,768 / 8,280 KiB | 77.99 / 76.46 / 84.78 |
+| `typescript-compiler.js` | 1,228.6 KiB | 2,726,872 B (-54.0% NG / -56.4% Bellard) | 5,932,392 B | 6,259,424 B | 3,992 / 8,160 / 9,228 KiB | 54.17 / 59.32 / 67.53 |
 
-See ../../benchmarks/turbo.8/BENCHMARK-turbo.8.md for all four cohorts, including the MSVC stock NG default-stack limit and the 2 MiB supplement.
-See ../../benchmarks/turbo.8/AUDIT-SUMMARY-turbo.8.md for the 5,203/5,203 eight-configuration CTest verification matrix and independent audit closures.
-Release SDKs and checksums: https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.8
+See ../../benchmarks/turbo.9/BENCHMARK-turbo.9.md for all cohorts, including the MSVC stock NG default-stack limit and the 2 MiB supplement.
+See ../../benchmarks/turbo.9/AUDIT-SUMMARY-turbo.9.md for the multi-round external audit closures and 21/21 CI/Debugger/Test262 matrix.
+Release SDKs and checksums: https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.9
+
+Release verification (v0.17.0-turbo.9, ff322850)
+------------------------------------------------
+- CI (9/9 jobs across Linux x86-64, Linux ARM64, Windows MSVC/MinGW, macOS x86-64/ARM64, Sanitizers, Format & Receipts): https://github.com/rowanellis-113/quickjs-turbo/actions/runs/47512931480
+- Debugger & CDP Inspector (7/7 jobs across Linux, Windows, macOS, Debug/ASan/TSan): https://github.com/rowanellis-113/quickjs-turbo/actions/runs/47512931477
+- Test262 (5/5 jobs across Linux x86-64, Linux ARM64, Windows MSVC, Windows MinGW, and PORTABLE): https://github.com/rowanellis-113/quickjs-turbo/actions/runs/47512931513
 
 Release verification (v0.17.0-turbo.8, f9cda551)
 ------------------------------------------------
@@ -157,3 +172,4 @@ v0.17.0-turbo.5     2026-11-30  2,365.0   2.02x (0.17.0)   Default build, remeas
 v0.17.0-turbo.6     2026-11-30  2,342.2   2.00x (0.17.0)   Default build in the November 30 turbo.6 session
 v0.17.0-turbo.7     2026-12-01  2,375.2   2.08x (0.17.0)   Default build on Linux x86-64; turbo.6 scored 2,372.7 in this session
 v0.17.0-turbo.8     2026-12-03  2,400.8   2.07x (0.17.0)   Default build on Linux x86-64 (+1.90% vs Node --jitless, micro56 35.70 ns/op, -51.5% to -58.7% compile heap); turbo.7 scored 2,379.9 in this session
+v0.17.0-turbo.9     2026-12-05  2,376.5   2.06x (0.17.0)   Default build on Linux x86-64 (+0.70% vs Node --jitless, JetStream-17 127.30 ms [-3.20% vs t.8], +35.4% Orders QPS, 10.75x Date JSON); turbo.8 scored 2,381.5 in this session

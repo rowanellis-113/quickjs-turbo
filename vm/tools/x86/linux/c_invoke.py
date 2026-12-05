@@ -35,7 +35,10 @@ def render(source, layout, mapping):
         INIT_BRIDGE=mapping["JS_LinuxCInvokeInit"],
         FALLBACK_BRIDGE=mapping["JS_FrameInterpHostDirect"],
         GENERIC_BRIDGE=mapping["JS_FrameInterpHost"],
+        HOST_EXTRA_BRIDGE=mapping["JS_LinuxHostExtraFast"],
         RT_SHARED=offsets["JSRuntime.current_stack_frame"] - 5,
+        STR_SIZE=layout["sizes"]["JSString"],
+        TAG_NULL=2,
     )
     values.update(
         OBJ_ARRAY_FLAGS=fast[0][0],
@@ -87,6 +90,7 @@ def render(source, layout, mapping):
         CPROTO_BINARY="JS_CFUNC_f_f_f",
         TAG_FLOAT="JS_TAG_FLOAT64",
         TAG_INT="JS_TAG_INT",
+        TAG_STRING="JS_TAG_STRING",
         CLASS_ARRAY="JS_CLASS_ARRAY",
         ATOM_LENGTH="JS_ATOM_length",
     ).items():

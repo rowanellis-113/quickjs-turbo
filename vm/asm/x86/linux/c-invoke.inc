@@ -73,8 +73,12 @@ linux_c_invoke_guard:
     cmp BYTE PTR [rax+@OBJ_CPROTO@], @CPROTO_MAGIC@
     ja linux_c_numeric_guard
 /* Borrowed builtin views share the checked C boundary and its caller poll. */
+    cmp WORD PTR [rax+@OBJ_LENGTH@], 1
+    je linux_c_charcodeat_check
     cmp WORD PTR [rax+@OBJ_LENGTH@], 2
     je linux_c_builtin_slice
+    cmp WORD PTR [rax+@OBJ_LENGTH@], 3
+    je linux_c_reflect_apply_check
     cmp WORD PTR [rax+@OBJ_LENGTH@], 257
     jne linux_c_minmax_check
     test r8d, r8d
@@ -85,6 +89,40 @@ linux_c_invoke_guard:
     jnz linux_c_builtin_miss
     mov r11, QWORD PTR [rip+JS_LinuxBuiltinTargets+8]
     jmp linux_c_builtin_identity
+linux_c_charcodeat_check:
+    cmp r8d, 1
+    jne linux_c_builtin_miss
+    test r9d, r9d
+    jz linux_c_builtin_miss
+    lea r11, [rip+qjs_linux_core_js_string_charCodeAt]
+    cmp QWORD PTR [rax+@OBJ_FUNCTION@], r11
+    jne linux_c_builtin_miss
+    cmp QWORD PTR [rdx+8], @TAG_INT@
+    jne linux_c_builtin_miss
+    cmp QWORD PTR [rdx-24], @TAG_STRING@
+    jne linux_c_builtin_miss
+    mov r11, QWORD PTR [rdx-32]
+    mov eax, DWORD PTR [r11]
+    test eax, eax
+    js linux_c_builtin_miss
+    test BYTE PTR [r11+7], 48
+    jnz linux_c_builtin_miss
+    cmp DWORD PTR [rdx], eax
+    jae linux_c_builtin_miss
+    cmp QWORD PTR [r10+@RT_LIMIT@], 0
+    je qjs_linux_charcodeat_private
+    lea r11, [rsp-368]
+    cmp r11, QWORD PTR [r10+@RT_LIMIT@]
+    jae qjs_linux_charcodeat_private
+    jmp linux_c_builtin_miss
+linux_c_reflect_apply_check:
+    cmp r8d, 3
+    jb linux_c_builtin_miss
+    lea r11, [rip+qjs_linux_core_js_reflect_apply]
+    cmp QWORD PTR [rax+@OBJ_FUNCTION@], r11
+    jne linux_c_builtin_miss
+    mov rcx, rbx
+    jmp @HOST_EXTRA_BRIDGE@
 linux_c_minmax_check:
     cmp WORD PTR [rax+@OBJ_LENGTH@], 258
     jne linux_c_builtin_miss
@@ -107,6 +145,8 @@ linux_c_builtin_slice:
     mov r11, QWORD PTR [rip+JS_LinuxBuiltinTargets]
     cmp QWORD PTR [rax+@OBJ_FUNCTION@], r11
     je linux_c_builtin_matched
+    cmp r8d, 1
+    je linux_c_obj_create_check
     cmp r8d, 2
     jne linux_c_builtin_miss
     lea r11, [rip+qjs_linux_core_js_math_imul]
@@ -122,6 +162,14 @@ linux_c_builtin_slice:
     cmp r11, QWORD PTR [r10+@RT_LIMIT@]
     jae qjs_linux_math_imul_private
     jmp linux_c_builtin_miss
+linux_c_obj_create_check:
+    cmp QWORD PTR [rdx+8], @TAG_NULL@
+    jne linux_c_builtin_miss
+    lea r11, [rip+qjs_linux_core_js_object_create]
+    cmp QWORD PTR [rax+@OBJ_FUNCTION@], r11
+    jne linux_c_builtin_miss
+    mov rcx, rbx
+    jmp @HOST_EXTRA_BRIDGE@
 linux_c_builtin_identity:
     cmp QWORD PTR [rax+@OBJ_FUNCTION@], r11
     jne linux_c_builtin_miss

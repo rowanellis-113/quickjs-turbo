@@ -2,6 +2,8 @@
  * Included in the overlaid core TU so it has direct access to JSRuntime fields. */
 #include "src/common/internal/turbo-config.h"
 #include "src/common/internal/interpreter-env.h"
+#include "src/common/internal/framework-fastpaths.inc"
+#include "src/common/internal/hard-unwind.inc"
 
 #ifndef QJS_TURBO_FRAME_STATE_PTR
 #define QJS_TURBO_FRAME_STATE_PTR(rt_)                                                             \
@@ -135,4 +137,136 @@ JS_EXTERN int QJS_GetTurboInfo(JSRuntime *rt, QJSTurboInfo *info)
 #endif
     info->pregenerated_asm = (QJS_TURBO_PREGEN_ASM != 0) ? 1u : 0u;
     return 0;
+}
+
+JS_EXTERN int QJS_GetDateValue(JSContext *ctx, JSValueConst v, double *epoch_ms)
+{
+    double d;
+    if (!ctx || !epoch_ms)
+        return -1;
+    if (JS_ThisTimeValue(ctx, &d, v) < 0)
+        return -1;
+    *epoch_ms = d;
+    return 0;
+}
+
+typedef struct QJSArrayBufferAliasOwner {
+    size_t ref_count;
+    JSReallocArrayBufferDataFunc *realloc_func;
+    void *opaque;
+    uint8_t mem_seen;
+} QJSArrayBufferAliasOwner;
+
+static void *qjs_array_buffer_alias_realloc(JSRuntime *rt, void *opaque, void *ptr, size_t size)
+{
+    QJSArrayBufferAliasOwner *owner = (QJSArrayBufferAliasOwner *)opaque;
+    /* Aliased backing stores cannot be resized in place. */
+    if (size != 0)
+        return NULL;
+    assert(owner && owner->ref_count > 0);
+    if (--owner->ref_count == 0) {
+#ifdef QJS_DEBUGGER
+        if (ptr)
+            qjs_debug_on_heap_entity_free(rt, ptr);
+#endif
+        if (owner->realloc_func)
+            owner->realloc_func(rt, owner->opaque, ptr, 0);
+        js_free_rt(rt, owner);
+    }
+    return NULL;
+}
+
+static bool qjs_array_buffer_is_alias(const JSArrayBuffer *abuf)
+{
+    return abuf != NULL && abuf->realloc_func == qjs_array_buffer_alias_realloc;
+}
+
+static void qjs_array_buffer_compute_memory_usage(const JSArrayBuffer *abuf, JSMemoryUsage *s,
+                                                  bool *any_alias)
+{
+    s->memory_used_count += 1;
+    s->memory_used_size += sizeof(*abuf);
+    if (qjs_array_buffer_is_alias(abuf)) {
+        QJSArrayBufferAliasOwner *owner = (QJSArrayBufferAliasOwner *)abuf->opaque;
+        if (owner && !owner->mem_seen) {
+            owner->mem_seen = 1;
+            *any_alias = true;
+            s->memory_used_count += 1;
+            s->memory_used_size += sizeof(*owner);
+            if (abuf->data) {
+                s->memory_used_count += 1;
+                s->memory_used_size += abuf->byte_length;
+            }
+        }
+    } else if (abuf->data) {
+        s->memory_used_count += 1;
+        s->memory_used_size += abuf->byte_length;
+    }
+}
+
+static void qjs_array_buffer_clear_memory_usage_marks(JSRuntime *rt)
+{
+    struct list_head *el;
+    list_for_each(el, &rt->gc_obj_list)
+    {
+#ifdef QJS_HYBRID_GC_OVERLAY
+        if (el == &rt->hybrid_gc_boundary.node.link)
+            continue;
+#endif
+        JSGCObjectHeader *gp = list_entry(el, JSGCObjectHeader, link);
+        if (JS_GC_TYPE(gp) == JS_GC_OBJ_TYPE_JS_OBJECT) {
+            JSObject *p = (JSObject *)gp;
+            if (p->class_id == JS_CLASS_ARRAY_BUFFER && p->u.array_buffer &&
+                qjs_array_buffer_is_alias(p->u.array_buffer)) {
+                QJSArrayBufferAliasOwner *owner =
+                    (QJSArrayBufferAliasOwner *)p->u.array_buffer->opaque;
+                if (owner)
+                    owner->mem_seen = 0;
+            }
+        }
+    }
+}
+
+JS_EXTERN JSValue QJS_NewArrayBufferAlias(JSContext *ctx, JSValueConst obj)
+{
+    JSArrayBuffer *abuf;
+    QJSArrayBufferAliasOwner *owner;
+    JSValue ret;
+    bool existing;
+    if (!ctx)
+        return JS_EXCEPTION;
+    abuf = JS_GetOpaque2(ctx, obj, JS_CLASS_ARRAY_BUFFER);
+    if (!abuf)
+        return JS_EXCEPTION;
+    if (abuf->detached)
+        return JS_ThrowTypeErrorDetachedArrayBuffer(ctx);
+    if (abuf->shared || abuf->immutable || array_buffer_is_resizable(abuf))
+        return JS_ThrowTypeError(ctx, "alias requires a mutable fixed-length ArrayBuffer");
+    if (!abuf->data)
+        return JS_NewArrayBufferCopy(ctx, NULL, 0);
+    existing = (abuf->realloc_func == qjs_array_buffer_alias_realloc);
+    if (existing) {
+        owner = (QJSArrayBufferAliasOwner *)abuf->opaque;
+        if (owner->ref_count == SIZE_MAX)
+            return JS_ThrowOutOfMemory(ctx);
+    } else {
+        owner = js_malloc(ctx, sizeof(*owner));
+        if (!owner)
+            return JS_EXCEPTION;
+        owner->ref_count = 1;
+        owner->realloc_func = abuf->realloc_func;
+        owner->opaque = abuf->opaque;
+        owner->mem_seen = 0;
+    }
+    ret = JS_NewArrayBuffer(ctx, abuf->data, abuf->byte_length, 0, qjs_array_buffer_alias_realloc,
+                            owner, false);
+    if (JS_IsException(ret)) {
+        if (!existing)
+            js_free(ctx, owner);
+        return ret;
+    }
+    ++owner->ref_count;
+    abuf->realloc_func = qjs_array_buffer_alias_realloc;
+    abuf->opaque = owner;
+    return ret;
 }

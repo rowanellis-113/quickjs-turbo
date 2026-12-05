@@ -136,6 +136,7 @@ message(
 
 macro(xcheck_add_c_compiler_flag FLAG)
     string(REPLACE "-" "" FLAG_NO_HYPHEN ${FLAG})
+    string(MAKE_C_IDENTIFIER "${FLAG_NO_HYPHEN}" FLAG_NO_HYPHEN)
     check_c_compiler_flag(${FLAG} COMPILER_SUPPORTS_${FLAG_NO_HYPHEN})
     if(COMPILER_SUPPORTS_${FLAG_NO_HYPHEN})
         add_compile_options("$<$<COMPILE_LANGUAGE:C>:${FLAG}>")
@@ -614,9 +615,15 @@ target_compile_definitions(qjs PRIVATE ${qjs_defines})
 if(QJS_DEBUGGER)
     target_compile_definitions(qjs PUBLIC QJS_DEBUGGER)
 endif()
+configure_file("${CMAKE_CURRENT_SOURCE_DIR}/quickjs-turbo.h"
+               "${CMAKE_CURRENT_BINARY_DIR}/public-include/quickjs-turbo.h" COPYONLY)
+configure_file("${CMAKE_CURRENT_SOURCE_DIR}/quickjs-turbo-debug.h"
+               "${CMAKE_CURRENT_BINARY_DIR}/public-include/quickjs-turbo-debug.h" COPYONLY)
 target_include_directories(
     qjs
-    PUBLIC $<BUILD_INTERFACE:${QJS_UPSTREAM_DIR}> $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
+    PRIVATE $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
+    PUBLIC $<BUILD_INTERFACE:${QJS_UPSTREAM_DIR}>
+           $<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}/public-include>
            $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
 target_link_libraries(qjs PUBLIC ${qjs_libs})
 
@@ -630,10 +637,24 @@ if(QJS_LIB_TYPE STREQUAL "SHARED_LIBRARY")
 endif()
 
 if(QJS_DEBUGGER)
-    add_library(
-        qjs-cdp STATIC
-        src/common/cdp/cdp-json.c src/common/cdp/cdp-remote-object.c src/common/cdp/cdp-profiler.c
-        src/common/cdp/cdp-protocol.c src/common/cdp/cdp-server.c)
+    # Layer 2 serverless CDP protocol core: zero socket or background-thread symbols.
+    add_library(qjs-cdp-core STATIC src/common/cdp/cdp-json.c src/common/cdp/cdp-remote-object.c
+                                    src/common/cdp/cdp-profiler.c src/common/cdp/cdp-protocol.c)
+    add_library(quickjs-turbo::qjs-cdp-core ALIAS qjs-cdp-core)
+    target_compile_features(qjs-cdp-core PRIVATE c_std_11)
+    if(BUILD_SHARED_LIBS)
+        set_target_properties(qjs-cdp-core PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    endif()
+    target_include_directories(
+        qjs-cdp-core
+        PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/src/common/cdp"
+        PUBLIC $<BUILD_INTERFACE:${QJS_UPSTREAM_DIR}>
+               $<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}/public-include>
+               $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+    target_link_libraries(qjs-cdp-core PUBLIC qjs)
+
+    # Layer 3 built-in HTTP/WebSocket dev server (thin shell over qjs-cdp-core).
+    add_library(qjs-cdp STATIC src/common/cdp/cdp-server.c)
     add_library(quickjs-turbo::qjs-cdp ALIAS qjs-cdp)
     target_compile_features(qjs-cdp PRIVATE c_std_11)
     if(BUILD_SHARED_LIBS)
@@ -641,11 +662,11 @@ if(QJS_DEBUGGER)
     endif()
     target_include_directories(
         qjs-cdp
-        PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/common/cdp"
+        PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/src/common/cdp"
         PUBLIC $<BUILD_INTERFACE:${QJS_UPSTREAM_DIR}>
-               $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
+               $<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}/public-include>
                $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
-    target_link_libraries(qjs-cdp PUBLIC qjs)
+    target_link_libraries(qjs-cdp PUBLIC qjs-cdp-core)
     if(NOT WIN32
        AND NOT EMSCRIPTEN
        AND NOT CMAKE_SYSTEM_NAME STREQUAL "WASI")
@@ -947,7 +968,7 @@ if(QJS_ENABLE_INSTALL)
         ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
     if(QJS_DEBUGGER)
         install(
-            TARGETS qjs-cdp
+            TARGETS qjs-cdp-core qjs-cdp
             EXPORT quickjs-turboConfig
             RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
             LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
@@ -976,6 +997,8 @@ if(QJS_FRAME_BUILD_TESTS)
     if(NOT QJS_BUILD_CLI)
         message(FATAL_ERROR "QJS_FRAME_BUILD_TESTS requires QJS_BUILD_CLI=ON")
     endif()
+    # Internal tests may include vm/src/* headers without exposing vm/ on qjs's PUBLIC interface.
+    include_directories("${CMAKE_CURRENT_SOURCE_DIR}")
     include(cmake/common/InterpreterTests.cmake)
     if(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "LINUX_AARCH64")
         include(cmake/arm64/InterpreterTests.cmake)

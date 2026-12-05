@@ -245,8 +245,9 @@ def semantic_source(source, inline=None, include_independent=True):
             exec_body(source, text, native=True)
             + "\n"
             + native_standard_exec(text, source)
-            + "\n"
+            + "\n#define QJS_REGEXP_TEST_NATIVE_EXEC 1\n"
             + body
+            + "\n#undef QJS_REGEXP_TEST_NATIVE_EXEC\n"
         )
         builtin_routes["js_regexp_exec"] = "JS_FrameRegExpExec"
     return body, builtin_routes

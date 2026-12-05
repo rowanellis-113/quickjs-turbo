@@ -984,6 +984,131 @@ static inline int js_fast_construct_try_impl(JSFrameRegisterState *state)
         js_frame_finish_c(state);
         return 2;
     }
+    if (callee->class_id == JS_CLASS_C_FUNCTION && callee->is_constructor && !callee->is_exotic &&
+        callee->u.cfunc.realm == ctx && FRAME_REGISTER_STATE(rt) == 1 && !rt->dump_flags &&
+        ctx->interrupt_counter > 2 && !state->iterator_checkpoint_depth) {
+        if (incoming_argc == 1 && callee->u.cfunc.cproto == JS_CFUNC_constructor_or_func &&
+            callee->u.cfunc.c_function.constructor == js_array_constructor &&
+            JS_VALUE_GET_TAG(argv[0]) == JS_TAG_INT) {
+            int alen = JS_VALUE_GET_INT(argv[0]);
+            if (likely(alen >= 0 && alen <= 1024 &&
+                       JS_IsObject(ctx->class_proto[JS_CLASS_ARRAY]))) {
+                frame->saved_sp = sp;
+                frame->sf.cur_sp = sp;
+                frame->sf.cur_pc = pc + 3;
+                state->pc = pc + 3;
+                state->sp = sp;
+                js_frame_begin_c(state);
+                JSValue arr = qjs_array_new_len_fast(ctx, argv[-1], alen);
+                if (unlikely(JS_IsException(arr))) {
+                    state->exception_pending = true;
+                    js_frame_finish_c(state);
+                    return JS_FrameInterpSlow(state);
+                }
+                ctx->interrupt_counter--;
+                JSValue old_f0 = argv[-2], old_f1 = argv[-1];
+                JSValue *new_sp = argv - 1;
+                argv[-2] = arr;
+                argv[-1] = JS_UNDEFINED;
+                argv[0] = JS_UNDEFINED;
+                state->pc = pc + 3;
+                state->sp = new_sp;
+                frame->saved_sp = new_sp;
+                frame->sf.cur_sp = new_sp;
+                frame->sf.cur_pc = pc + 3;
+                if (JS_REF_COUNT(callee) > 2) {
+                    JS_REF_COUNT(callee) -= 2;
+                } else {
+                    JS_FreeValue(ctx, old_f0);
+                    JS_FreeValue(ctx, old_f1);
+                }
+                if (!FRAME_CHECKPOINT(frame))
+                    frame->sf.cur_sp = NULL;
+                js_frame_finish_c(state);
+                return 2;
+            }
+        } else if (incoming_argc == 0 && callee->u.cfunc.cproto == JS_CFUNC_constructor_magic &&
+                   callee->u.cfunc.c_function.constructor_magic == js_map_constructor &&
+                   (unsigned)callee->u.cfunc.magic <= 3u) {
+            int magic = callee->u.cfunc.magic;
+            if (likely(JS_IsObject(ctx->class_proto[JS_CLASS_MAP + magic]))) {
+                frame->saved_sp = sp;
+                frame->sf.cur_sp = sp;
+                frame->sf.cur_pc = pc + 3;
+                state->pc = pc + 3;
+                state->sp = sp;
+                js_frame_begin_c(state);
+                JSValue mobj = qjs_map_new_empty_fast(ctx, argv[-1], JS_CLASS_MAP + magic,
+                                                      (magic & MAGIC_WEAK) != 0);
+                if (unlikely(JS_IsException(mobj))) {
+                    state->exception_pending = true;
+                    js_frame_finish_c(state);
+                    return JS_FrameInterpSlow(state);
+                }
+                ctx->interrupt_counter--;
+                JSValue old_f0 = argv[-2], old_f1 = argv[-1];
+                JSValue *new_sp = argv - 1;
+                argv[-2] = mobj;
+                argv[-1] = JS_UNDEFINED;
+                state->pc = pc + 3;
+                state->sp = new_sp;
+                frame->saved_sp = new_sp;
+                frame->sf.cur_sp = new_sp;
+                frame->sf.cur_pc = pc + 3;
+                if (JS_REF_COUNT(callee) > 2) {
+                    JS_REF_COUNT(callee) -= 2;
+                } else {
+                    JS_FreeValue(ctx, old_f0);
+                    JS_FreeValue(ctx, old_f1);
+                }
+                if (!FRAME_CHECKPOINT(frame))
+                    frame->sf.cur_sp = NULL;
+                js_frame_finish_c(state);
+                return 2;
+            }
+        } else if (incoming_argc == 2 && callee->u.cfunc.cproto == JS_CFUNC_constructor &&
+                   callee->u.cfunc.c_function.constructor == js_proxy_constructor &&
+                   JS_VALUE_GET_TAG(argv[0]) == JS_TAG_OBJECT &&
+                   JS_VALUE_GET_TAG(argv[1]) == JS_TAG_OBJECT) {
+            frame->saved_sp = sp;
+            frame->sf.cur_sp = sp;
+            frame->sf.cur_pc = pc + 3;
+            state->pc = pc + 3;
+            state->sp = sp;
+            js_frame_begin_c(state);
+            JSValue pobj = JS_NewProxy(ctx, argv[0], argv[1]);
+            if (unlikely(JS_IsException(pobj))) {
+                state->exception_pending = true;
+                js_frame_finish_c(state);
+                return JS_FrameInterpSlow(state);
+            }
+            ctx->interrupt_counter--;
+            JSValue old_f0 = argv[-2], old_f1 = argv[-1];
+            JSValue old_a0 = argv[0], old_a1 = argv[1];
+            JSValue *new_sp = argv - 1;
+            argv[-2] = pobj;
+            argv[-1] = JS_UNDEFINED;
+            argv[0] = JS_UNDEFINED;
+            argv[1] = JS_UNDEFINED;
+            state->pc = pc + 3;
+            state->sp = new_sp;
+            frame->saved_sp = new_sp;
+            frame->sf.cur_sp = new_sp;
+            frame->sf.cur_pc = pc + 3;
+            if (JS_REF_COUNT(callee) > 2) {
+                JS_REF_COUNT(callee) -= 2;
+            } else {
+                JS_FreeValue(ctx, old_f0);
+                JS_FreeValue(ctx, old_f1);
+            }
+            JS_FreeValue(ctx, old_a0);
+            JS_FreeValue(ctx, old_a1);
+            if (!FRAME_CHECKPOINT(frame))
+                frame->sf.cur_sp = NULL;
+            js_frame_finish_c(state);
+            return 2;
+        }
+    }
     if (callee->class_id != JS_CLASS_BYTECODE_FUNCTION || !callee->is_constructor ||
         callee->is_exotic)
         return fast_ctor_decline(state);

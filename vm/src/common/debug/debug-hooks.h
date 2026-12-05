@@ -82,6 +82,8 @@ static JSValue JS_CallInternalDebug(JSContext *caller_ctx, JSValueConst func_obj
 
 /* Lifecycle, interrupt, exception, promise, parser & bytecode hooks (implemented in debug-core.inc). */
 static void qjs_debug_on_runtime_free(JSRuntime *rt);
+static uint32_t qjs_debug_lookup_script_id_noalloc(JSRuntime *rt, JSFunctionBytecode *b);
+static void qjs_debug_clear_deferred_resume_throw(JSRuntime *rt);
 static void qjs_debug_on_context_created(JSContext *ctx);
 static void qjs_debug_on_context_final_free(JSContext *ctx);
 static void qjs_debug_set_saved_frame_state(JSRuntime *rt, unsigned char state);

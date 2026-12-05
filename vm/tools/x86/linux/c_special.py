@@ -160,6 +160,16 @@ mov BYTE PTR [rbx+160], 0
 xor eax, eax
 ret
 """.strip().splitlines()
+    charcodeat_leaf = """
+dec DWORD PTR [rsi+@CTX_INTERRUPT@]
+mov r11, QWORD PTR [rdx-32]
+mov eax, DWORD PTR [rdx]
+movzx eax, BYTE PTR [r11+rax+@STR_SIZE@]
+movq xmm0, rax
+mov BYTE PTR [rbx+160], 0
+xor eax, eax
+ret
+""".strip().splitlines()
     packed = [
         "movq xmm0, rax",
         "movq xmm1, rdx",
@@ -170,6 +180,7 @@ ret
         ".hidden JS_LinuxNumericControl, JS_LinuxNumericTrampoline",
         ".hidden JS_LinuxDensePopControl, JS_LinuxDensePopLeafControl, JS_FrameDenseArrayPop",
         ".hidden qjs_linux_core_js_array_push, qjs_linux_core_js_math_imul, qjs_linux_core_js_math_min_max",
+        ".hidden qjs_linux_core_js_string_charCodeAt, qjs_linux_core_js_object_create, qjs_linux_core_js_reflect_apply",
     ]
     for name, body in [
         ("qjs_linux_numeric_invoke_private", numeric),
@@ -201,6 +212,7 @@ ret
         ("qjs_linux_dense_push_private", push_leaf),
         ("qjs_linux_math_imul_private", imul_leaf),
         ("qjs_linux_math_minmax_private", minmax_leaf),
+        ("qjs_linux_charcodeat_private", charcodeat_leaf),
     ]:
         lines += [
             '.section .text.qjs_linux_c_special,"ax",@progbits',

@@ -544,6 +544,26 @@ if((QJS_ENABLE_INTERP_FRAME OR QJS_BACKPORT_PORTABLE_REGEXP) AND NOT BUILD_SHARE
     add_test(NAME interpreter-regexp-compile-oom COMMAND interpreter-test-regexp_compile_oom)
 endif()
 if(QJS_ENABLE_INTERP_FRAME OR QJS_BACKPORT_PORTABLE_REGEXP)
+    add_executable(
+        interpreter-test-regexp_trailing_prefilter
+        tests/common/native_regexp_trailing_prefilter.c src/common/regexp/libregexp.c
+        src/common/regexp/unicode/regexp-unicode.c "${QJS_UPSTREAM_DIR}/libunicode.c")
+    target_include_directories(interpreter-test-regexp_trailing_prefilter
+                               PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${QJS_UPSTREAM_DIR}")
+    target_compile_definitions(
+        interpreter-test-regexp_trailing_prefilter
+        PRIVATE ${qjs_defines} QJS_FRAME_REGEXP_PRIVATE_UNICODE=1
+                QJS_TEST_REGEXP_TRAILING_SCAN_COUNTER=1)
+    target_compile_features(interpreter-test-regexp_trailing_prefilter PRIVATE c_std_11)
+    if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+        target_compile_options(interpreter-test-regexp_trailing_prefilter PRIVATE -UNDEBUG)
+    elseif(WIN32)
+        target_compile_options(interpreter-test-regexp_trailing_prefilter PRIVATE /UNDEBUG)
+    else()
+        target_compile_options(interpreter-test-regexp_trailing_prefilter PRIVATE -UNDEBUG)
+    endif()
+    add_test(NAME interpreter-regexp-trailing-prefilter
+             COMMAND interpreter-test-regexp_trailing_prefilter)
     foreach(regexp_empty_mode native disabled)
         add_test(NAME interpreter-regexp-empty-replace-${regexp_empty_mode}
                  COMMAND qjs_exe -m

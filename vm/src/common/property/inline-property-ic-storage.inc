@@ -38,7 +38,8 @@ static JSPropertyICSite *js_ic_site(JSContext *ctx, JSFunctionBytecode *b, const
             n = js_ic_opcode_sizes[op];
             if (!n || n > (uint32_t)b->byte_code_len - pos)
                 return NULL;
-            if (op == OP_get_field || op == OP_get_field2 || op == OP_put_field)
+            if (op == OP_get_field || op == OP_get_field2 || op == OP_put_field ||
+                op == OP_define_field)
                 count++;
             else if (bind_globals &&
                      (op == OP_get_var || op == OP_get_var_undef || op == OP_put_var))
@@ -83,7 +84,8 @@ static JSPropertyICSite *js_ic_site(JSContext *ctx, JSFunctionBytecode *b, const
         for (pos = 0; pos < (uint32_t)b->byte_code_len;
              pos += js_ic_opcode_sizes[b->byte_code_buf[pos]]) {
             uint32_t op = b->byte_code_buf[pos];
-            if (op == OP_get_field || op == OP_get_field2 || op == OP_put_field)
+            if (op == OP_get_field || op == OP_get_field2 || op == OP_put_field ||
+                op == OP_define_field)
                 ic->map[pos / 4] = &ic->sites[index++];
             else if (bind_globals && (op == OP_get_var || op == OP_get_var_undef)) {
                 assert(!ic->map[pos / 4]);
@@ -316,7 +318,7 @@ JSValue js_property_ic_get(JSContext *ctx, JSFunctionBytecode *b, const uint8_t 
             return js_ic_invoke_getter(ctx, receiver, getter, obj);
         }
         if ((way->kind == JS_IC_GETTER_FIELD || way->kind == JS_IC_GETTER_BOOL) &&
-            js_ic_inline_getter_enabled() && ctx->interrupt_counter > 2
+            js_ic_inline_getter_allowed(ctx->rt) && ctx->interrupt_counter > 2
 #ifdef ENABLE_DUMPS
             && !ctx->rt->dump_flags
 #endif
@@ -544,6 +546,71 @@ int js_property_ic_put(JSContext *ctx, JSFunctionBytecode *b, const uint8_t *pc,
         return true;
     }
     return JS_SetPropertyInternal2(ctx, obj, atom, value, obj, JS_PROP_THROW_STRICT);
+}
+
+int js_property_ic_define(JSContext *ctx, JSFunctionBytecode *b, const uint8_t *pc,
+                          JSValueConst obj, JSAtom atom, JSValue value)
+{
+    JSPropertyICSite *site;
+    JSPropertyICWay fresh = {0}, *way;
+    JSObject *p;
+    JSShape *old;
+    JSProperty *pr;
+    JSShapeProperty *prs;
+    int slot;
+    if (unlikely(JS_VALUE_GET_TAG(obj) != JS_TAG_OBJECT))
+        return JS_DefinePropertyValue(ctx, obj, atom, value, JS_PROP_C_W_E | JS_PROP_THROW);
+    p = JS_VALUE_GET_OBJ(obj);
+    site = js_ic_site(ctx, b, pc);
+    way = js_ic_match(ctx->rt, site, p->shape);
+    if (likely(way && (way->kind == JS_IC_TRANSITION || way->kind == JS_IC_TRANSITION_RESIZE) &&
+               p->class_id == JS_CLASS_OBJECT && p->extensible && !p->is_exotic &&
+               !p->is_prototype)) {
+        if (way->kind == JS_IC_TRANSITION_RESIZE) {
+            JSProperty *props = qjs_inline_property_realloc(
+                ctx, p, (size_t)way->transition->prop_size * sizeof(p->prop[0]));
+            if (unlikely(!props)) {
+                JS_FreeValue(ctx, value);
+                return -1;
+            }
+            p->prop = props;
+        }
+        old = p->shape;
+        p->shape = js_dup_shape(way->transition);
+        p->prop[way->slot].u.value = value;
+        js_free_shape(ctx->rt, old);
+        return true;
+    }
+    if (likely(site && !site->megamorphic && ctx->rt->property_ic_epoch &&
+               p->class_id == JS_CLASS_OBJECT && p->extensible && !p->is_exotic &&
+               !p->is_prototype && p->shape->is_hashed && !p->shape->deleted_prop_count &&
+               !__JS_AtomIsTaggedInt(atom))) {
+        prs = find_own_property(&pr, p, atom);
+        if (likely(!prs)) {
+            old = js_dup_shape(p->shape);
+            slot = old->prop_count;
+            pr = add_property(ctx, p, atom, JS_PROP_C_W_E);
+            if (unlikely(!pr)) {
+                js_free_shape(ctx->rt, old);
+                JS_FreeValue(ctx, value);
+                return -1;
+            }
+            pr->u.value = value;
+            if (p->shape->is_hashed && !p->shape->deleted_prop_count &&
+                p->shape->prop_count == slot + 1) {
+                fresh.shape = old;
+                fresh.slot = slot;
+                fresh.kind = p->shape->prop_size == old->prop_size ? JS_IC_TRANSITION
+                                                                   : JS_IC_TRANSITION_RESIZE;
+                fresh.epoch = ctx->rt->property_ic_epoch;
+                fresh.transition = p->shape;
+                js_ic_install(ctx, b, site, &fresh);
+            }
+            js_free_shape(ctx->rt, old);
+            return true;
+        }
+    }
+    return JS_DefinePropertyValue(ctx, obj, atom, value, JS_PROP_C_W_E | JS_PROP_THROW);
 }
 
 void js_property_ic_mark(JSRuntime *rt, JSFunctionBytecode *b, JS_MarkFunc *mark)

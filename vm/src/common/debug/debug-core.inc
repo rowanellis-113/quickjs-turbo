@@ -281,8 +281,72 @@ struct QJSDebugHost {
     uint32_t heap_id_len;
     uint32_t heap_id_tombstones;
     uint64_t next_heap_obj_id;
+    size_t persistent_heap_id_bytes;
+    size_t last_snapshot_peak_bytes;
+    uint8_t terminate_requested;
     struct QjsHsBuilder *active_heap_builder;
 };
+
+static uint32_t qjs_debug_lookup_script_id_noalloc(JSRuntime *rt, JSFunctionBytecode *b)
+{
+    QJSDebugScriptRegistry *reg;
+    uint32_t i;
+    if (!rt || !rt->debugger || !b)
+        return 0;
+    reg = rt->debugger->head.scripts;
+    if (!reg)
+        return 0;
+    for (i = 0; i < reg->bc_meta_len; i++) {
+        if (reg->bc_metas[i].b == b)
+            return reg->bc_metas[i].script_id;
+    }
+    return 0;
+}
+
+static void qjs_debug_clear_deferred_resume_throw(JSRuntime *rt)
+{
+    if (rt && rt->debugger && rt->debugger->head.active_session)
+        rt->debugger->head.active_session->deferred_resume_throw = 0;
+}
+
+static QJSDebugHost *qjs_dbg_get_or_create_host(JSRuntime *rt);
+
+JS_EXTERN void QJS_DebugRequestTerminate(JSRuntime *rt)
+{
+    QJSDebugHost *host;
+    if (!rt || rt->in_free)
+        return;
+    host = qjs_dbg_get_or_create_host(rt);
+    if (!host)
+        return;
+    host->terminate_requested = 1;
+    if (host->head.active_session && host->head.active_session->signal)
+        qjs_dbg_store_release(&host->head.active_session->signal->abort_eval, 1u);
+}
+
+JS_EXTERN void QJS_DebugClearPendingTerminate(JSRuntime *rt)
+{
+    if (rt && rt->debugger)
+        rt->debugger->terminate_requested = 0;
+}
+
+JS_EXTERN int QJS_DebugCheckAndThrowPendingTerminate(JSContext *ctx, JSValue *inout_val)
+{
+    JSRuntime *rt;
+    if (!ctx || !ctx->rt)
+        return 0;
+    rt = ctx->rt;
+    if (!rt->debugger || !rt->debugger->terminate_requested)
+        return 0;
+    rt->debugger->terminate_requested = 0;
+    if (inout_val && !JS_IsException(*inout_val)) {
+        JS_FreeValue(ctx, *inout_val);
+        *inout_val = JS_EXCEPTION;
+    }
+    if (!rt->hard_unwind_active)
+        qjs_hard_unwind_throw(ctx);
+    return 1;
+}
 
 static void qjs_dbg_heap_ids_free(QJSDebugHost *host);
 
@@ -902,8 +966,10 @@ JS_EXTERN void QJS_DebugDetach(JSRuntime *rt)
         *QJS_TURBO_FRAME_STATE_PTR(rt) = host->head.saved_frame_state;
     }
 
-    /* 3. Drop host's reference; if an in-flight Watch holds a ref, destruction
-     *    completes cleanly in QJS_DebugEvalInFrame's unified exit block. */
+    /* 3. Drop persistent heap IDs (never touching rt->oom_interrupt_error) and
+     *    release host's session reference; if an in-flight Watch holds a ref,
+     *    destruction completes cleanly in QJS_DebugEvalInFrame's unified exit block. */
+    qjs_dbg_heap_ids_free(host);
     qjs_dbg_clear_step_return(rt, s);
     qjs_dbg_session_release(rt, s);
 }
@@ -932,9 +998,13 @@ JS_EXTERN void QJS_DebugReleaseContextRoots(JSRuntime *rt, JSContext *ctx)
 
 JS_EXTERN void QJS_DebugSetSkipAllPauses(JSRuntime *rt, int skip)
 {
+    QJSDebugSession *s;
     if (!qjs_debug_session_active(rt))
         return;
-    rt->debugger->head.active_session->skip_all_pauses = skip ? 1 : 0;
+    s = rt->debugger->head.active_session;
+    s->skip_all_pauses = skip ? 1 : 0;
+    if (skip && s->signal)
+        qjs_dbg_store_release(&s->signal->pause_requested, 0u);
 }
 
 JS_EXTERN int QJS_DebugGetSkipAllPauses(JSRuntime *rt)
@@ -2022,17 +2092,18 @@ static QJSDebugFrame *qjs_dbg_find_debug_frame(JSRuntime *rt, JSStackFrame *sf)
     return NULL;
 }
 
-static void qjs_dbg_trigger_pause(JSContext *ctx, QJSDebugSession *s, QJSDebugPauseReason reason,
-                                  const QJSDebugLocation *loc, uint32_t hit_bp_id, JSValueConst exc,
-                                  uint8_t is_uncaught)
+static int qjs_dbg_trigger_pause(JSContext *ctx, QJSDebugSession *s, QJSDebugPauseReason reason,
+                                 const QJSDebugLocation *loc, uint32_t hit_bp_id, JSValueConst exc,
+                                 uint8_t is_uncaught)
 {
     JSRuntime *rt = ctx->rt;
     uint64_t expected_id = s->session_id;
     QJSDebugPauseInfo info;
     QJSDebugResumeAction action = QJS_DEBUG_RESUME_CONTINUE;
+    int terminate = 0;
 
     if (s->in_pause || s->skip_all_pauses || !s->cbs.on_pause)
-        return;
+        return 0;
 
     memset(&info, 0, sizeof(info));
     info.session_id = expected_id;
@@ -2062,18 +2133,35 @@ static void qjs_dbg_trigger_pause(JSContext *ctx, QJSDebugSession *s, QJSDebugPa
         s->in_pause = 0;
         s->has_paused_pc = 0;
         qjs_dbg_clear_step_return(rt, s);
-        s->step_mode = action;
-        if (action != QJS_DEBUG_RESUME_CONTINUE) {
-            s->step_start_depth = qjs_dbg_current_stack_depth(rt);
-            s->step_start_script_id = loc ? loc->script_id : 0;
-            s->step_start_line = loc ? loc->line : -1;
-            s->step_start_col = loc ? loc->col : -1;
+        if (action == QJS_DEBUG_RESUME_TERMINATE || rt->debugger->terminate_requested) {
+            s->step_mode = QJS_DEBUG_RESUME_CONTINUE;
+            rt->debugger->terminate_requested = 0;
+            terminate = 1;
+        } else {
+            s->step_mode = action;
+            if (action != QJS_DEBUG_RESUME_CONTINUE) {
+                s->step_start_depth = qjs_dbg_current_stack_depth(rt);
+                s->step_start_script_id = loc ? loc->script_id : 0;
+                s->step_start_line = loc ? loc->line : -1;
+                s->step_start_col = loc ? loc->col : -1;
+            }
         }
     } else {
         s->in_pause = 0;
         s->has_paused_pc = 0;
+        if (action == QJS_DEBUG_RESUME_TERMINATE ||
+            (rt->debugger && rt->debugger->terminate_requested)) {
+            if (rt->debugger)
+                rt->debugger->terminate_requested = 0;
+            terminate = 1;
+        }
     }
     qjs_dbg_session_release(rt, s);
+    if (terminate) {
+        qjs_hard_unwind_throw(ctx);
+        return -1;
+    }
+    return 0;
 }
 
 static bool qjs_dbg_eval_bp_condition(JSContext *ctx, const char *cond)
@@ -2133,6 +2221,12 @@ static int qjs_debug_before_op(JSContext *ctx, QJSDebugFrame *f, const uint8_t *
     }
 
     s = host->head.active_session;
+    if ((!s || !s->in_pause) && unlikely(rt->hard_unwind_active || host->terminate_requested)) {
+        host->terminate_requested = 0;
+        if (!rt->hard_unwind_active)
+            qjs_hard_unwind_throw(ctx);
+        return -1;
+    }
     if (!s || s->in_pause)
         return 0;
 
@@ -2277,7 +2371,8 @@ static int qjs_debug_before_op(JSContext *ctx, QJSDebugFrame *f, const uint8_t *
         loc.line = line > 0 ? line : f->b->line_num;
         loc.col = line > 0 ? col : f->b->col_num;
         loc.pc_offset = pc_off;
-        qjs_dbg_trigger_pause(ctx, s, reason, &loc, hit_bp_id, JS_UNDEFINED, 0);
+        if (qjs_dbg_trigger_pause(ctx, s, reason, &loc, hit_bp_id, JS_UNDEFINED, 0) < 0)
+            return -1;
     }
     return 0;
 }
@@ -2309,9 +2404,14 @@ static int qjs_debug_on_interrupt(JSContext *ctx)
         return 0;
     if (host->head.eval_top != NULL) {
         QJSDebugSession *es = host->head.eval_top->session;
-        if (es->detached || qjs_dbg_load_acquire(&es->signal->abort_eval) != 0u)
+        if (es->detached || host->terminate_requested ||
+            qjs_dbg_load_acquire(&es->signal->abort_eval) != 0u)
             return 1;
         return 0;
+    }
+    if (unlikely(host->terminate_requested)) {
+        host->terminate_requested = 0;
+        return 1;
     }
     s = host->head.active_session;
     if (host->interrupt_cb && host->in_interrupt_cb == 0 && (!s || !s->in_pause) &&
@@ -2366,8 +2466,14 @@ static int qjs_debug_on_interrupt(JSContext *ctx)
                     loc.pc_offset = pc_off;
                 }
             }
-            qjs_dbg_trigger_pause(ctx, s, QJS_DEBUG_PAUSE_REQUEST, &loc, 0, JS_UNDEFINED, 0);
+            if (qjs_dbg_trigger_pause(ctx, s, QJS_DEBUG_PAUSE_REQUEST, &loc, 0, JS_UNDEFINED, 0) <
+                0)
+                return 1;
         }
+    }
+    if (rt->debugger && unlikely(rt->debugger->terminate_requested)) {
+        rt->debugger->terminate_requested = 0;
+        return 1;
     }
     return 0;
 }
@@ -2678,7 +2784,8 @@ static void qjs_debug_on_throw(JSContext *ctx, JSValueConst exc)
 
     if (!qjs_debug_session_active(rt) || qjs_debug_in_eval(rt))
         return;
-    if (rt->in_build_stack_trace || rt->in_out_of_memory || JS_IsUncatchableError(exc))
+    if (rt->in_build_stack_trace || rt->in_out_of_memory || rt->hard_unwind_active ||
+        rt->suppress_debug_throw_depth > 0 || JS_IsUncatchableError(exc))
         return;
     s = rt->debugger->head.active_session;
     if (s->in_pause || s->skip_all_pauses)

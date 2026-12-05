@@ -53,23 +53,47 @@ def generate(source, output, core, adapter, layout):
             return 2;
         }
         if (JS_REF_COUNT(p1) == 1 && !p1->atom_type && p1->kind == JS_STRING_KIND_NORMAL &&
-            p1->is_wide_char == p2->is_wide_char &&
-            js_malloc_usable_size(ctx, p1) >=
-                sizeof(*p1) + (((size_t)p1->len + (size_t)p2->len) << p1->is_wide_char) + 1 -
-                    p1->is_wide_char) {
-            if (p1->is_wide_char) {
-                memcpy(str16(p1) + p1->len, str16(p2), (size_t)p2->len << 1);
-                p1->len += p2->len;
-            } else {
-                memcpy(str8(p1) + p1->len, str8(p2), p2->len);
-                p1->len += p2->len;
-                str8(p1)[p1->len] = '\\0';
+            p1->is_wide_char == p2->is_wide_char) {
+            size_t need = sizeof(*p1) +
+                          (((size_t)p1->len + (size_t)p2->len) << p1->is_wide_char) + 1 -
+                          p1->is_wide_char;
+            bool can_append = js_malloc_usable_size(ctx, p1) >= need;
+            if (!can_append && !p1->is_wide_char && p1->len >= 24u && ctx->rt->fast_pool_ok &&
+                !ctx->rt->malloc_state.malloc_limit && need <= 256u) {
+                size_t grow_bytes = need <= 128u ? 128u : 256u;
+                JSString *grown;
+#ifdef ENABLE_DUMPS
+                list_del(&p1->link);
+#endif
+                grown = (JSString *)js_realloc_rt(ctx->rt, p1, grow_bytes);
+                if (grown) {
+#ifdef ENABLE_DUMPS
+                    list_add_tail(&grown->link, &ctx->rt->string_list);
+#endif
+                    p1 = grown;
+                    *pv = JS_MKPTR(JS_TAG_STRING, p1);
+                    can_append = true;
+                } else {
+#ifdef ENABLE_DUMPS
+                    list_add_tail(&p1->link, &ctx->rt->string_list);
+#endif
+                }
             }
-            if (unlikely(p1->hash))
-                p1->hash = 0;
-            JS_FreeValue(ctx, sp[-1]);
-            js_frame_finish_c(state);
-            return 2;
+            if (can_append) {
+                if (p1->is_wide_char) {
+                    memcpy(str16(p1) + p1->len, str16(p2), (size_t)p2->len << 1);
+                    p1->len += p2->len;
+                } else {
+                    memcpy(str8(p1) + p1->len, str8(p2), p2->len);
+                    p1->len += p2->len;
+                    str8(p1)[p1->len] = '\\0';
+                }
+                if (unlikely(p1->hash))
+                    p1->hash = 0;
+                JS_FreeValue(ctx, sp[-1]);
+                js_frame_finish_c(state);
+                return 2;
+            }
         }
     } else if (JS_VALUE_GET_TAG(*pv) == JS_TAG_STRING_ROPE &&
                JS_VALUE_GET_TAG(sp[-1]) == JS_TAG_STRING) {

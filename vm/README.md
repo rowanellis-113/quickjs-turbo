@@ -11,7 +11,7 @@ See the repository root [README](../README.md) for the project overview and embe
 
 ## Latest release measurement
 
-On Linux x86-64, turbo.8 scored **2,400.8** on V8-v7 (**+1.90% above Node v24.13.0 --jitless**, **1.65× Bellard QuickJS 2026-06-04**), and led Node `--jitless` on micro56 (**35.70** vs **38.44 ns/op**, **1.077×**). Node led on JetStream-17 body time (115.77 vs 129.88 ms). [Release SDKs (`v0.17.0-turbo.8`)](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.8) · [Four-platform release benchmarks](docs/benchmarks/turbo.8/BENCHMARK-turbo.8.md) · [Audit summary](docs/benchmarks/turbo.8/AUDIT-SUMMARY-turbo.8.md)
+On Linux x86-64, turbo.9 scored **2,376.5** on V8-v7 (**+0.70% vs Node v24.13.0 --jitless**, **1.63× Bellard QuickJS 2026-06-04**), led Node `--jitless` on micro56 (**36.08** vs **38.55 ns/op**, **1.069×**), and cut JetStream-17 body time **3.20%** vs `turbo.8` (**127.30** vs **131.50 ms**, **7/17** workloads faster than Node `--jitless`). [Release SDKs (`v0.17.0-turbo.9`)](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.9) · [Four-platform release benchmarks](docs/benchmarks/turbo.9/BENCHMARK-turbo.9.md) · [Audit summary](docs/benchmarks/turbo.9/AUDIT-SUMMARY-turbo.9.md)
 
 ## Getting Started
 

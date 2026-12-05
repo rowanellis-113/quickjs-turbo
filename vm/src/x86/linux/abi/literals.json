@@ -2,8 +2,9 @@
   "schema": 1,
   "owners": {
     "tools/x86/common/codegen/iterator-literal.py": "01d72a67046c0bdb490f012974713c7232932b13a94904806a43cae4fec11ac8",
-    "src/x86/win64/mingw64/mingw-ordinary_literal.c": "5693bea842806b8058df863a751a91dbef5b3b2757eb9f15d1213b96a6b33f4d",
-    "asm/x86/win64/mingw64/mingw-ordinary_literal_entry.S": "28e7069cc80c55c03c13b55bec840bce459411be141b9a0ab15967b31183e9d4"
+    "src/x86/win64/mingw64/mingw-ordinary_literal.c": "acda85627d5001ff0a7772011ba516fcc8bac9eb4f497080ffd79e4f1dcfc680",
+    "asm/x86/win64/mingw64/mingw-ordinary_literal_entry.S": "28e7069cc80c55c03c13b55bec840bce459411be141b9a0ab15967b31183e9d4",
+    "src/common/kernel/literal-field-scan.h": "6b52fe5b192fcd3a306d24e3b5efec9140e870d5c8a0f591b6da1be7d7bfc2f5"
   },
   "state_constants": {
     "FRAME_STATE_LITERAL_ACTIVE": 162,

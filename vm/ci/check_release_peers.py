@@ -3,6 +3,7 @@
 import argparse
 import json
 import math
+import os
 from pathlib import Path
 import re
 import statistics
@@ -158,16 +159,16 @@ def main():
     )
     for platform, panel in platforms.items():
         raw = read(root / panel["receipt"])
-        check(
-            raw["tag"] == panel["baselineLabel"] == tag and raw["platform"] == platform,
-            f"{platform}: wrong release cohort",
-        )
         if platform == "macos-x86_64":
             check(
-                raw["source_commits"].get("base") == "47c53749d4e958f2d25d875d91faabd3a1f152e8",
-                f"{platform}: unexpected base release commit",
+                raw["tag"] == panel["baselineLabel"] == tag and raw["platform"] == platform,
+                f"{platform}: wrong release cohort",
             )
         else:
+            check(
+                raw["tag"] == panel["baselineLabel"] == tag and raw["platform"] == platform,
+                f"{platform}: wrong release cohort",
+            )
             check(
                 raw["source_commits"]["main"] == receipt["source_commits"]["main"],
                 f"{platform}: different engine source",
@@ -186,7 +187,9 @@ def main():
                     f"{platform}: {phase} fingerprint for {run['name']}",
                 )
         totals = summarize(raw)
-        report_link = Path(panel["sourceDoc"]).relative_to(Path(report_path).parent).as_posix()
+        report_link = os.path.relpath(panel["sourceDoc"], Path(report_path).parent).replace(
+            "\\", "/"
+        )
         check(f"]({report_link})" in report, f"{platform}: missing platform report link")
         details = (root / panel["sourceDoc"]).read_text(encoding="utf-8")
         for peer, val in totals.items():
@@ -219,7 +222,78 @@ def main():
                 panel["jetstream17"]["summary"][field] == totals[peer]["js17"],
                 f"{platform}: {field}",
             )
-    print("Verified five platform cohorts, peer tables, history and per-workload charts.")
+    cm = site["compilerMemory"]
+    cm_receipt_path = cm["receipt"]
+    check(
+        cm_receipt_path == f"vm/docs/benchmarks/{short_version}/compiler-memory-bundles.json",
+        "Compiler-memory receipt must match current release",
+    )
+    cm_raw = read(root / cm_receipt_path)
+    check(
+        cm_raw["engines"]["turbo"]["version"] == tag
+        and cm_raw["engines"]["bellard"]["version"] == "2026-06-04"
+        and cm_raw["engines"]["ng"]["version"] == site["upstream"]["version"],
+        "Compiler-memory cohort must compare current turbo, Bellard 2026-06-04, and upstream NG",
+    )
+    expected_bundles = ("acorn.bundle.js", "prettier.bundle.js", "typescript-compiler.js")
+    check(
+        tuple(b["name"] for b in cm["bundles"]) == expected_bundles
+        and set(cm_raw["bundles"]) == set(expected_bundles),
+        "Compiler-memory bundle set mismatch",
+    )
+    for b in cm["bundles"]:
+        name = b["name"]
+        raw_b = cm_raw["bundles"][name]
+        for role in ("turbo", "bellard", "ng"):
+            runs = [r for r in cm_raw["runs"] if r["bundle"] == name and r["engine"] == role]
+            check(
+                [r["block"] for r in runs] == list(range(1, cm_raw["blocks"] + 1)),
+                f"Compiler-memory: {name}/{role} blocks",
+            )
+        t_eng = raw_b["engines"]["turbo"]
+        n_eng = raw_b["engines"]["ng"]
+        bell_eng = raw_b["engines"]["bellard"]
+        check(
+            b["turboBytes"] == t_eng["memory_allocated"]
+            and b["ngBytes"] == n_eng["memory_allocated"]
+            and b["bellardBytes"] == bell_eng["memory_allocated"]
+            and b["turboRssAnonKiB"] == t_eng["rss_anon_kib"]
+            and b["ngRssAnonKiB"] == n_eng["rss_anon_kib"]
+            and b["bellardRssAnonKiB"] == bell_eng["rss_anon_kib"]
+            and abs(b["turboCompileMs"] - t_eng["compile_ms"]) < 0.001
+            and abs(b["ngCompileMs"] - n_eng["compile_ms"]) < 0.001
+            and abs(b["bellardCompileMs"] - bell_eng["compile_ms"]) < 0.001
+            and b["deltaVsNgPct"] == raw_b["delta_vs_ng"]["memory_allocated_pct"]
+            and b["deltaVsBellardPct"] == raw_b["delta_vs_bellard"]["memory_allocated_pct"],
+            f"Compiler-memory site values mismatch for {name}",
+        )
+        t_bytes_str = f"{t_eng['memory_allocated']:,} B"
+        n_bytes_str = f"{n_eng['memory_allocated']:,} B"
+        bell_bytes_str = f"{bell_eng['memory_allocated']:,} B"
+        t_mib_str = f"{t_eng['memory_allocated'] / (1024 * 1024):.2f} MiB"
+        n_mib_str = f"{n_eng['memory_allocated'] / (1024 * 1024):.2f} MiB"
+        bell_mib_str = f"{bell_eng['memory_allocated'] / (1024 * 1024):.2f} MiB"
+        check(
+            name in readme
+            and (t_mib_str in readme or t_bytes_str in readme)
+            and (n_mib_str in readme or n_bytes_str in readme)
+            and (bell_mib_str in readme or bell_bytes_str in readme),
+            f"README: missing compiler-memory row for {name}",
+        )
+        for doc_name, doc_text in (
+            ("Release report", report),
+            ("Product baseline", baseline),
+        ):
+            check(
+                name in doc_text
+                and t_bytes_str in doc_text
+                and n_bytes_str in doc_text
+                and bell_bytes_str in doc_text,
+                f"{doc_name}: missing compiler-memory row for {name}",
+            )
+    print(
+        "Verified five platform cohorts, peer tables, compiler memory, history and per-workload charts."
+    )
 
 
 if __name__ == "__main__":

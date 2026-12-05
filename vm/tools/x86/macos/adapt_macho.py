@@ -174,6 +174,18 @@ HOT_INLINE_REWRITES = (
         "static inline __attribute__((always_inline)) JSValue js_new_string_char(",
         1,
     ),
+    (
+        "qjs_json_buf_ensure8",
+        "static inline int qjs_json_buf_ensure8(",
+        "static inline __attribute__((always_inline)) int qjs_json_buf_ensure8(",
+        1,
+    ),
+    (
+        "qjs_json_putc8_fast",
+        "static inline int qjs_json_putc8_fast(",
+        "static inline __attribute__((always_inline)) int qjs_json_putc8_fast(",
+        1,
+    ),
 )
 
 
@@ -234,6 +246,13 @@ def adapt_c_text(
                 old,
                 f'__attribute__((used, noinline, visibility("hidden"))) JSValue {fn}(',
             )
+        for fn in ("js_string_charCodeAt", "js_object_create", "js_reflect_apply"):
+            old = f"static JSValue {fn}("
+            if text.count(old) >= 1:
+                text = text.replace(
+                    old,
+                    f'__attribute__((used, noinline, visibility("hidden"))) JSValue {fn}(',
+                )
     if is_arguments:
         old = "static FRAME_CODE bool js_frame_arguments_push("
         if text.count(old) != 1:

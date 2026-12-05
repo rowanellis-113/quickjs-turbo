@@ -172,6 +172,14 @@ def append(source, output, stream, blocks, handlers, leaves, layout, *, shared_g
         .replace("jmp JS_FrameProtoLoadEntry", "jmp JS_FrameProtoDirectMString")
         for r in prototype
     ]
+    if prototype[:2] == ["cmp DWORD PTR [r13-8], -7", "jne JS_FrameNumberPropertyEntry"]:
+        prototype[:2] = [
+            "cmp DWORD PTR [r13-8], -7",
+            "je linux_proto_load_str_ok",
+            "cmp DWORD PTR [r13-8], -6",
+            "jne JS_FrameNumberPropertyEntry",
+            "linux_proto_load_str_ok:",
+        ]
     # These are native returning probes at CFA8. Their pure C fill tail is a
     # checked SysV bridge and preserves the private RSI/RDI publication token.
     persistent = [r.replace("JS_FrameProtoPersistentFill", "JS_LinuxProtoFill") for r in persistent]

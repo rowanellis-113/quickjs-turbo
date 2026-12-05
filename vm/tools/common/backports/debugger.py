@@ -234,6 +234,14 @@ def _generate_debug_interp(patched: str, build_root: Path) -> Path:
         "static JSValue JS_CallInternalDebug(JSContext *caller_ctx, JSValueConst func_obj,\n",
         1,
     )
+    getter_ic_fast = (
+        "if ((_k == JS_IC_GETTER_FIELD || _k == JS_IC_GETTER_BOOL) && ctx->interrupt_counter > 2) {"
+    )
+    if getter_ic_fast in dbg:
+        dbg = dbg.replace(
+            getter_ic_fast,
+            "if (0 && (_k == JS_IC_GETTER_FIELD || _k == JS_IC_GETTER_BOOL) && ctx->interrupt_counter > 2) {",
+        )
 
     # Initialize opcode = 0 and declare QJSDebugFrame + explicit async-return exit flag.
     if dbg.count("    int opcode, arg_allocated_size, i;\n") != 1:
@@ -481,12 +489,12 @@ def core_overlay(patched: str, raw: str, root: Path, build_root: Path) -> str:
     #    JS_FreeContext (strictly AFTER assert(JS_REF_COUNT(ctx) == 0)).
     patched = _replace_exact_lines(
         patched,
-        "    if (JS_AddIntrinsicBasicObjects(ctx)) {\n"
+        "    if (JS_AddIntrinsicBasicObjects(ctx) || qjs_hard_unwind_ensure_resident(ctx) < 0) {\n"
         "        JS_FreeContext(ctx);\n"
         "        return NULL;\n"
         "    }\n"
         "    return ctx;",
-        "    if (JS_AddIntrinsicBasicObjects(ctx)) {\n"
+        "    if (JS_AddIntrinsicBasicObjects(ctx) || qjs_hard_unwind_ensure_resident(ctx) < 0) {\n"
         "        JS_FreeContext(ctx);\n"
         "        return NULL;\n"
         "    }\n"
@@ -495,8 +503,8 @@ def core_overlay(patched: str, raw: str, root: Path, build_root: Path) -> str:
     )
     patched = _replace_exact_lines(
         patched,
-        "    JS_FreeValueRT(rt, rt->current_exception);",
-        "    qjs_debug_on_runtime_free(rt); JS_FreeValueRT(rt, rt->current_exception);",
+        "    qjs_hard_unwind_free_runtime(rt); JS_FreeValueRT(rt, rt->current_exception);",
+        "    qjs_debug_on_runtime_free(rt); qjs_hard_unwind_free_runtime(rt); JS_FreeValueRT(rt, rt->current_exception);",
         "JS_FreeRuntime hook",
     )
     patched = _replace_exact_lines(
@@ -533,15 +541,15 @@ def core_overlay(patched: str, raw: str, root: Path, build_root: Path) -> str:
         "    JSValue method, ret, ex_obj;\n"
         "    int res;\n\n"
         "    if (is_exception_pending) {\n"
-        "        ex_obj = ctx->rt->current_exception;\n"
-        "        ctx->rt->current_exception = JS_UNINITIALIZED;\n"
+        "        if (unlikely(ctx->rt->hard_unwind_active)) return -1;\n"
+        "        ex_obj = ctx->rt->current_exception; ctx->rt->current_exception = JS_UNINITIALIZED;\n"
         "        res = -1;\n"
         "    } else {",
         "    JSValue method, ret, ex_obj;\n"
         "    int res; uint64_t dbg_seq_ = 0; uint8_t dbg_rep_ = 0;\n\n"
         "    if (is_exception_pending) {\n"
-        "        ex_obj = ctx->rt->current_exception;\n"
-        "        ctx->rt->current_exception = JS_UNINITIALIZED;\n"
+        "        if (unlikely(ctx->rt->hard_unwind_active)) return -1;\n"
+        "        ex_obj = ctx->rt->current_exception; ctx->rt->current_exception = JS_UNINITIALIZED;\n"
         "        qjs_debug_save_pending_throw(ctx, &dbg_seq_, &dbg_rep_); res = -1;\n"
         "    } else {",
         "JS_IteratorClose save pending throw",
@@ -645,11 +653,19 @@ def core_overlay(patched: str, raw: str, root: Path, build_root: Path) -> str:
     # 5. Generate isolated JS_CallInternalDebug BEFORE patching JS_CallInternal's entry redirect,
     #    then insert the entry redirect, exact-PC branch poll hooks, and #include "quickjs-debug-interp.inc".
     _generate_debug_interp(patched, build_root)
+    getter_ic_fast = (
+        "if ((_k == JS_IC_GETTER_FIELD || _k == JS_IC_GETTER_BOOL) && ctx->interrupt_counter > 2) {"
+    )
+    getter_ic_guarded = "if ((_k == JS_IC_GETTER_FIELD || _k == JS_IC_GETTER_BOOL) && ctx->interrupt_counter > 2 && !qjs_debug_use_debug_interp(ctx->rt)) {"
+    if getter_ic_fast in patched:
+        patched = patched.replace(getter_ic_fast, getter_ic_guarded)
     patched = _patch_branch_poll_pcs(patched, "JS_CallInternal branch interrupt PCs")
     cvm_inc = build_root.resolve() / "generated/backports/quickjs-coroutine-resume.inc"
     if cvm_inc.exists():
         cvm_src = cvm_inc.read_text(encoding="utf-8")
         cvm_patched = _patch_branch_poll_pcs(cvm_src, "JS_CVMResumeInternal branch interrupt PCs")
+        if getter_ic_fast in cvm_patched:
+            cvm_patched = cvm_patched.replace(getter_ic_fast, getter_ic_guarded)
         cvm_bytes = cvm_patched.encode("utf-8")
         if cvm_inc.read_bytes() != cvm_bytes:
             cvm_inc.write_bytes(cvm_bytes)
@@ -712,7 +728,7 @@ def core_overlay(patched: str, raw: str, root: Path, build_root: Path) -> str:
         patched,
         "    if (!abuf || abuf->detached)\n        return;\n    if (abuf->realloc_func) {",
         "    if (!abuf || abuf->detached) return;\n"
-        "    if (abuf->data) qjs_debug_on_heap_entity_free(ctx->rt, abuf->data);\n"
+        "    if (abuf->data) qjs_debug_on_array_buffer_free(ctx->rt, JS_VALUE_GET_OBJ(obj), abuf);\n"
         "    if (abuf->realloc_func) {",
         "JS_DetachArrayBuffer backing store invalidation",
     )
@@ -998,6 +1014,16 @@ def core_overlay(patched: str, raw: str, root: Path, build_root: Path) -> str:
         "        qjs_debug_on_promise_rejection(ctx, promise, s->promise_result, is_handled);\n"
         "    }",
         "call_promise_rejection_tracker chain hook",
+    )
+    patched = _replace_exact_lines(
+        patched,
+        "    else { args[0] = promise; args[1] = resolution; args[2] = then; JS_EnqueueJob(ctx, js_promise_resolve_thenable_job, 3, args); JS_FreeValue(ctx, then); }\n"
+        "    return JS_UNDEFINED;\n"
+        "}",
+        "    else { args[0] = promise; args[1] = resolution; args[2] = then; JS_EnqueueJob(ctx, js_promise_resolve_thenable_job, 3, args); JS_FreeValue(ctx, then); }\n"
+        "    return unlikely(ctx->rt->hard_unwind_active) ? JS_EXCEPTION : JS_UNDEFINED;\n"
+        "}",
+        "js_promise_settle hard unwind return hook",
     )
     patched = _replace_exact_lines(
         patched,

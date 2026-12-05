@@ -76,9 +76,24 @@ def _unify_publication_release(text, output, op_ids):
             )
     typeof_slot = op_ids["typeof"]
     pbi_slot = op_ids["push_bigint_i32"]
+    def_field_slot = op_ids["define_field"]
     dirty_words[typeof_slot] = "    .word .Lpub_literal_typeof - qjs_aarch64_publish_dirty"
     dirty_words[pbi_slot] = "    .word .Lpub_slow - qjs_aarch64_publish_dirty"
     clean_prefix = list(ptab_lines[: dirty_idx + 1])
+    if (
+        ".Lliteral_define_field - qjs_aarch64_publish_clean"
+        in clean_prefix[clean_idx + 1 + def_field_slot]
+    ):
+        clean_prefix[clean_idx + 1 + def_field_slot] = (
+            "#ifdef QJS_AARCH64_VM_INSTRUMENT\n"
+            "    .word .Lliteral_define_field - qjs_aarch64_publish_clean\n"
+            "#else\n"
+            "    .word .Lfast_define_field - qjs_aarch64_publish_clean\n"
+            "#endif"
+        )
+        rel_dirty_words[def_field_slot] = (
+            "    .word .Lfast_define_field - qjs_aarch64_publish_dirty"
+        )
     clean_prefix[clean_idx + 1 + typeof_slot] = (
         "#ifdef QJS_AARCH64_VM_INSTRUMENT\n"
         "    .word .Lliteral_typeof - qjs_aarch64_publish_clean\n"
@@ -123,7 +138,13 @@ def _unify_publication_release(text, output, op_ids):
         ("for_in_next", ".Lfast_for_in_next"),
         ("delete", ".Lfast_delete"),
         ("in", ".Lfast_in"),
+        ("fclosure", ".Lfast_fclosure8"),
         ("fclosure8", ".Lfast_fclosure8"),
+        ("check_brand", ".Lfast_check_brand"),
+        ("add_brand", ".Lfast_add_brand"),
+        ("get_private_field", ".Lfast_get_private_field"),
+        ("put_private_field", ".Lfast_put_private_field"),
+        ("define_private_field", ".Lfast_define_private_field"),
         ("plus", ".Lfast_plus"),
         ("close_loc", ".Lfast_close_loc"),
         ("pow", ".Lfast_pow"),
@@ -189,6 +210,14 @@ def _unify_publication_release(text, output, op_ids):
     disp_lines = disp_path.read_text().splitlines()
     if len(disp_lines) != 256:
         raise ValueError("Unexpected line count in interpreter-aarch64-dispatch.inc")
+    if disp_lines[def_field_slot].strip() == ".word .Lliteral_define_field - .Ldispatch_table":
+        disp_lines[def_field_slot] = (
+            "#ifdef QJS_AARCH64_VM_INSTRUMENT\n"
+            ".word .Lliteral_define_field - .Ldispatch_table\n"
+            "#else\n"
+            ".word .Lfast_define_field - .Ldispatch_table\n"
+            "#endif"
+        )
     for op_name, fast_lbl in slow_direct_ops:
         slot = op_ids[op_name]
         if disp_lines[slot].strip() == ".word .Lslow - .Ldispatch_table":

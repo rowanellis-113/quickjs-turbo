@@ -394,9 +394,13 @@ js_arm_zero_sf_builtin(JSFrameRegisterState *state, JSContext *ctx, JSRuntime *r
                                 res = js_new_string8_len(ctx, buf1, len);
                             }
                         } else {
-                            int flags =
-                                JS_DTOA_FORMAT_FREE | (base != 10 ? JS_DTOA_EXP_DISABLED : 0);
-                            res = js_dtoa2(ctx, JS_VALUE_GET_FLOAT64(argv[-2]), base, 0, flags);
+                            double d = JS_VALUE_GET_FLOAT64(argv[-2]);
+                            res = qjs_number_to_string_int64_fast(ctx, d, base);
+                            if (JS_IsUndefined(res)) {
+                                int flags =
+                                    JS_DTOA_FORMAT_FREE | (base != 10 ? JS_DTOA_EXP_DISABLED : 0);
+                                res = js_dtoa2(ctx, d, base, 0, flags);
+                            }
                         }
                         if (!FRAME_CHECKPOINT(frame))
                             frame->sf.cur_sp = NULL;
@@ -780,7 +784,20 @@ js_arm_zero_sf_builtin(JSFrameRegisterState *state, JSContext *ctx, JSRuntime *r
         JSFrame *frame = state->frame;
         frame->sf.cur_sp = state->sp;
         js_frame_begin_c(state);
-        JSValue res = JS_NewObjectProto(ctx, JS_NULL);
+        JSValue res;
+        if (likely(rt->fast_pool_ok && !rt->malloc_state.malloc_limit)) {
+            JSShape *sh = find_hashed_shape_proto(rt, NULL);
+            sh = sh ? js_dup_shape(sh) : js_new_shape(ctx, NULL);
+            if (unlikely(!sh)) {
+                res = JS_EXCEPTION;
+            } else {
+                JSProperty dummy_prop;
+                dummy_prop.u.value = JS_UNDEFINED;
+                res = JS_NewObjectFromShape(ctx, sh, JS_CLASS_OBJECT, &dummy_prop);
+            }
+        } else {
+            res = JS_NewObjectProto(ctx, JS_NULL);
+        }
         if (!FRAME_CHECKPOINT(frame))
             frame->sf.cur_sp = NULL;
         js_frame_finish_c(state);
@@ -801,8 +818,600 @@ js_arm_zero_sf_builtin(JSFrameRegisterState *state, JSContext *ctx, JSRuntime *r
     }
     return false;
 }
-static inline __attribute__((always_inline)) JSValue js_arm_c_invoke_inl(
-    JSFrameRegisterState *state, JSValue *argv, int argc, bool method, bool class_route)
+
+#define ARM_C_COLD __attribute__((noinline, cold, section(".text.qjs_arm_c_entry_cold")))
+
+static ARM_C_COLD bool js_arm_zero_sf_extra(JSFrameRegisterState *state, JSContext *ctx,
+                                            JSRuntime *rt, JSObject *fn, JSValue *argv, int argc,
+                                            bool method, unsigned proto, JSValue *out_res)
+{
+    if (unlikely(rt->dump_flags || fn->u.cfunc.realm != ctx || !arm_host_stack_ok(state, rt, 1024)))
+        return false;
+    void *fp = (void *)fn->u.cfunc.c_function.generic;
+    JSFrame *frame = state->frame;
+    if (proto == JS_CFUNC_generic) {
+        if (method) {
+            if ((fp == (void *)js_array_indexOf || fp == (void *)js_array_includes) &&
+                JS_VALUE_GET_TAG(argv[-2]) == JS_TAG_OBJECT) {
+                JSValue res = qjs_array_indexof_fast(ctx, argv[-2], argc, (JSValueConst *)argv,
+                                                     fp == (void *)js_array_includes);
+                if (likely(!JS_IsUninitialized(res))) {
+                    --ctx->interrupt_counter;
+                    state->exception_pending = false;
+                    *out_res = res;
+                    return true;
+                }
+                return false;
+            }
+            if (fp == (void *)js_string_split && argc >= 1 &&
+                JS_VALUE_GET_TAG(argv[-2]) == JS_TAG_STRING &&
+                JS_VALUE_GET_TAG(argv[0]) == JS_TAG_STRING &&
+                (argc < 2 || JS_IsUndefined(argv[1]))) {
+                JSString *sp = JS_VALUE_GET_STRING(argv[-2]);
+                JSString *rp = JS_VALUE_GET_STRING(argv[0]);
+                if (likely(!sp->is_wide_char && !rp->is_wide_char && rp->len == 1)) {
+                    frame->sf.cur_sp = state->sp;
+                    js_frame_begin_c(state);
+                    JSValue res = JS_NewArray(ctx);
+                    if (likely(!JS_IsException(res))) {
+                        if (unlikely(qjs_string_split_single_byte_fast(ctx, sp, str8(rp)[0],
+                                                                       UINT32_MAX, res) < 0)) {
+                            JS_FreeValue(ctx, res);
+                            res = JS_EXCEPTION;
+                        }
+                    }
+                    if (!FRAME_CHECKPOINT(frame))
+                        frame->sf.cur_sp = NULL;
+                    js_frame_finish_c(state);
+                    --ctx->interrupt_counter;
+                    state->exception_pending = JS_IsException(res);
+                    if (unlikely(state->exception_pending))
+                        state->result = res;
+                    *out_res = res;
+                    return true;
+                }
+            }
+        }
+        if (fp == (void *)js_parseInt && argc >= 1) {
+            JSValue res = qjs_parse_int_fast(ctx, argc, (JSValueConst *)argv);
+            if (likely(!JS_IsUndefined(res))) {
+                --ctx->interrupt_counter;
+                state->exception_pending = false;
+                *out_res = res;
+                return true;
+            }
+        } else if (fp == (void *)js_number_isFinite) {
+            bool fin = false;
+            if (argc >= 1) {
+                int tag = JS_VALUE_GET_TAG(argv[0]);
+                if (tag == JS_TAG_INT)
+                    fin = true;
+                else if (tag == JS_TAG_FLOAT64)
+                    fin = isfinite(JS_VALUE_GET_FLOAT64(argv[0])) != 0;
+            }
+            --ctx->interrupt_counter;
+            state->exception_pending = false;
+            *out_res = js_bool(fin);
+            return true;
+        } else if (fp == (void *)js_array_isArray) {
+            if (argc == 0 || JS_VALUE_GET_TAG(argv[0]) != JS_TAG_OBJECT) {
+                --ctx->interrupt_counter;
+                state->exception_pending = false;
+                *out_res = JS_FALSE;
+                return true;
+            }
+            JSObject *ao = JS_VALUE_GET_OBJ(argv[0]);
+            if (likely(ao->class_id != JS_CLASS_PROXY)) {
+                --ctx->interrupt_counter;
+                state->exception_pending = false;
+                *out_res = js_bool(ao->class_id == JS_CLASS_ARRAY);
+                return true;
+            }
+        } else if (fp == (void *)js_object_assign && argc == 2 &&
+                   JS_VALUE_GET_TAG(argv[0]) == JS_TAG_OBJECT &&
+                   JS_VALUE_GET_TAG(argv[1]) == JS_TAG_OBJECT) {
+            frame->sf.cur_sp = state->sp;
+            js_frame_begin_c(state);
+            int rc = qjs_copy_data_properties_fast(ctx, argv[0], argv[1], true);
+            if (!FRAME_CHECKPOINT(frame))
+                frame->sf.cur_sp = NULL;
+            js_frame_finish_c(state);
+            if (likely(rc != 0)) {
+                --ctx->interrupt_counter;
+                JSValue res = rc < 0 ? JS_EXCEPTION : js_dup(argv[0]);
+                state->exception_pending = rc < 0;
+                if (unlikely(state->exception_pending))
+                    state->result = res;
+                *out_res = res;
+                return true;
+            }
+        } else if (fp == (void *)js_object_fromEntries && argc >= 1 &&
+                   JS_VALUE_GET_TAG(argv[0]) == JS_TAG_OBJECT) {
+            frame->sf.cur_sp = state->sp;
+            js_frame_begin_c(state);
+            JSValue res = qjs_object_from_entries_fast(ctx, argv[0]);
+            if (!FRAME_CHECKPOINT(frame))
+                frame->sf.cur_sp = NULL;
+            js_frame_finish_c(state);
+            if (likely(!JS_IsUninitialized(res))) {
+                --ctx->interrupt_counter;
+                state->exception_pending = JS_IsException(res);
+                if (unlikely(state->exception_pending))
+                    state->result = res;
+                *out_res = res;
+                return true;
+            }
+        } else if (fp == (void *)JS_FrameJSONStringify && argc >= 1 &&
+                   (argc < 2 || JS_IsUndefined(argv[1])) && (argc < 3 || JS_IsUndefined(argv[2])) &&
+                   arm_host_stack_ok(state, rt, 2048)) {
+            frame->sf.cur_sp = state->sp;
+            js_frame_begin_c(state);
+            JSValue res = JS_UNDEFINED;
+            int rc = qjs_json_stringify_fast(ctx, argv[0], &res);
+            if (!FRAME_CHECKPOINT(frame))
+                frame->sf.cur_sp = NULL;
+            js_frame_finish_c(state);
+            if (likely(rc != 0)) {
+                --ctx->interrupt_counter;
+                JSValue out = rc < 0 ? JS_EXCEPTION : res;
+                state->exception_pending = rc < 0;
+                if (unlikely(state->exception_pending))
+                    state->result = out;
+                *out_res = out;
+                return true;
+            }
+            qjs_json_decline_set(ctx, argv[0]);
+            *out_res = js_arm_generic_invoke_inl(state, argv, argc, method);
+            qjs_json_decline_clear();
+            return true;
+        } else if (fp == (void *)js_reflect_apply && argc >= 3 && JS_IsObject(argv[0]) &&
+                   JS_IsObject(argv[2]) && ctx->interrupt_counter > 2 &&
+                   js_frame_shared_enabled(rt) && !(FRAME_SHARED_BITS(rt) & 8) &&
+                   FRAME_STATE(rt) == 1 && arm_host_stack_ok(state, rt, 4096)) {
+            JSObject *target_obj = JS_VALUE_GET_OBJ(argv[0]);
+            JSObject *arg_obj = JS_VALUE_GET_OBJ(argv[2]);
+            if (likely(arg_obj->fast_array &&
+                       (arg_obj->class_id == JS_CLASS_ARRAY ||
+                        arg_obj->class_id == JS_CLASS_ARGUMENTS) &&
+                       target_obj->class_id == JS_CLASS_BYTECODE_FUNCTION)) {
+                uint32_t arr_len = arg_obj->u.array.count;
+                bool len_ok = false;
+                if (arg_obj->shape->prop_count <= 32) {
+                    JSShapeProperty *props = get_shape_prop(arg_obj->shape);
+                    for (int pi = 0; pi < arg_obj->shape->prop_count; pi++) {
+                        if (props[pi].atom == JS_ATOM_length) {
+                            JSValue lv = arg_obj->prop[pi].u.value;
+                            if ((props[pi].flags & JS_PROP_TMASK) == JS_PROP_NORMAL &&
+                                JS_VALUE_GET_TAG(lv) == JS_TAG_INT && JS_VALUE_GET_INT(lv) >= 0 &&
+                                (uint32_t)JS_VALUE_GET_INT(lv) == arr_len) {
+                                len_ok = true;
+                            }
+                            break;
+                        }
+                    }
+                }
+                if (likely(len_ok && arr_len <= 16u)) {
+                    JSFunctionBytecode *tb = target_obj->u.func.function_bytecode;
+                    if (likely(tb->func_kind == JS_FUNC_NORMAL && tb->realm == ctx &&
+                               !tb->is_derived_class_constructor && FRAME_SUPPORTED(tb))) {
+                        JSFrameSharedAnchor **slot, anchor;
+                        unsigned char active;
+                        frame->saved_sp = state->sp;
+                        frame->sf.cur_sp = state->sp;
+                        js_frame_begin_c(state);
+                        slot = js_frame_shared_slot();
+                        anchor.prev = *slot;
+                        anchor.state = state;
+                        anchor.kind = 0;
+                        active = FRAME_SHARED_ACTIVE(rt);
+                        FRAME_SHARED_BITS(rt) |= 4;
+                        *slot = &anchor;
+                        --ctx->interrupt_counter;
+                        JSValue res = js_frame_run_shared(ctx, argv[0], argv[1], (int)arr_len,
+                                                          (JSValueConst *)arg_obj->u.array.u.values,
+                                                          JS_CALL_FLAG_COPY_ARGV, tb, &anchor);
+                        *slot = anchor.prev;
+                        FRAME_SHARED_BITS(rt) = (FRAME_SHARED_BITS(rt) & ~4) | active;
+                        if (!FRAME_CHECKPOINT(frame))
+                            frame->sf.cur_sp = NULL;
+                        js_frame_finish_c(state);
+                        state->exception_pending = JS_IsException(res);
+                        if (unlikely(state->exception_pending))
+                            state->result = res;
+                        *out_res = res;
+                        return true;
+                    }
+                }
+            }
+        }
+    } else if (proto == JS_CFUNC_generic_magic) {
+        if (method) {
+            if (fp == (void *)js_string_toLowerCase &&
+                (fn->u.cfunc.magic == 0 || fn->u.cfunc.magic == 1) &&
+                JS_VALUE_GET_TAG(argv[-2]) == JS_TAG_STRING) {
+                JSString *p = JS_VALUE_GET_STRING(argv[-2]);
+                if (likely(!p->is_wide_char)) {
+                    uint32_t first_change =
+                        qjs_string_ascii_case_scan8(str8(p), p->len, fn->u.cfunc.magic);
+                    if (first_change == p->len) {
+                        --ctx->interrupt_counter;
+                        state->exception_pending = false;
+                        *out_res = js_dup(argv[-2]);
+                        return true;
+                    }
+                    if (likely(first_change != UINT32_MAX)) {
+                        frame->sf.cur_sp = state->sp;
+                        js_frame_begin_c(state);
+                        JSValue res =
+                            qjs_string_ascii_case_alloc8(ctx, p, fn->u.cfunc.magic, first_change);
+                        if (!FRAME_CHECKPOINT(frame))
+                            frame->sf.cur_sp = NULL;
+                        js_frame_finish_c(state);
+                        if (likely(!JS_IsUndefined(res))) {
+                            --ctx->interrupt_counter;
+                            state->exception_pending = JS_IsException(res);
+                            if (unlikely(state->exception_pending))
+                                state->result = res;
+                            *out_res = res;
+                            return true;
+                        }
+                    }
+                }
+            } else if (fp == (void *)js_string_includes && (unsigned)fn->u.cfunc.magic <= 2u &&
+                       argc >= 1 && JS_VALUE_GET_TAG(argv[-2]) == JS_TAG_STRING &&
+                       JS_VALUE_GET_TAG(argv[0]) == JS_TAG_STRING) {
+                JSValue res = qjs_string_includes_fast(ctx, argv[-2], argc, (JSValueConst *)argv,
+                                                       fn->u.cfunc.magic);
+                if (likely(!JS_IsUndefined(res))) {
+                    --ctx->interrupt_counter;
+                    state->exception_pending = false;
+                    *out_res = res;
+                    return true;
+                }
+            } else if (fp == (void *)js_string_pad &&
+                       (fn->u.cfunc.magic == 0 || fn->u.cfunc.magic == 1) && argc >= 1 &&
+                       JS_VALUE_GET_TAG(argv[-2]) == JS_TAG_STRING &&
+                       JS_VALUE_GET_TAG(argv[0]) == JS_TAG_INT) {
+                frame->sf.cur_sp = state->sp;
+                js_frame_begin_c(state);
+                JSValue res = qjs_string_pad_fast(ctx, argv[-2], argc, (JSValueConst *)argv,
+                                                  fn->u.cfunc.magic);
+                if (!FRAME_CHECKPOINT(frame))
+                    frame->sf.cur_sp = NULL;
+                js_frame_finish_c(state);
+                if (likely(!JS_IsUndefined(res))) {
+                    --ctx->interrupt_counter;
+                    state->exception_pending = JS_IsException(res);
+                    if (unlikely(state->exception_pending))
+                        state->result = res;
+                    *out_res = res;
+                    return true;
+                }
+            } else if (fp == (void *)js_string_trim &&
+                       JS_VALUE_GET_TAG(argv[-2]) == JS_TAG_STRING) {
+                frame->sf.cur_sp = state->sp;
+                js_frame_begin_c(state);
+                JSValue res = qjs_string_trim_fast(ctx, argv[-2], fn->u.cfunc.magic);
+                if (!FRAME_CHECKPOINT(frame))
+                    frame->sf.cur_sp = NULL;
+                js_frame_finish_c(state);
+                if (likely(!JS_IsUndefined(res))) {
+                    --ctx->interrupt_counter;
+                    state->exception_pending = JS_IsException(res);
+                    if (unlikely(state->exception_pending))
+                        state->result = res;
+                    *out_res = res;
+                    return true;
+                }
+            } else if (fp == (void *)js_string_replace && fn->u.cfunc.magic == 0 && argc >= 2 &&
+                       JS_VALUE_GET_TAG(argv[-2]) == JS_TAG_STRING &&
+                       JS_VALUE_GET_TAG(argv[0]) == JS_TAG_STRING &&
+                       JS_VALUE_GET_TAG(argv[1]) == JS_TAG_STRING) {
+                frame->sf.cur_sp = state->sp;
+                js_frame_begin_c(state);
+                JSValue res =
+                    qjs_string_replace_str_fast(ctx, argv[-2], argc, (JSValueConst *)argv, 0);
+                if (!FRAME_CHECKPOINT(frame))
+                    frame->sf.cur_sp = NULL;
+                js_frame_finish_c(state);
+                if (likely(!JS_IsUndefined(res))) {
+                    --ctx->interrupt_counter;
+                    state->exception_pending = JS_IsException(res);
+                    if (unlikely(state->exception_pending))
+                        state->result = res;
+                    *out_res = res;
+                    return true;
+                }
+            } else if (fp == (void *)js_array_join && fn->u.cfunc.magic == 0 &&
+                       JS_VALUE_GET_TAG(argv[-2]) == JS_TAG_OBJECT) {
+                frame->sf.cur_sp = state->sp;
+                js_frame_begin_c(state);
+                JSValue res = qjs_array_join_fast(ctx, argv[-2], argc, (JSValueConst *)argv, 0);
+                if (!FRAME_CHECKPOINT(frame))
+                    frame->sf.cur_sp = NULL;
+                js_frame_finish_c(state);
+                if (likely(!JS_IsUndefined(res))) {
+                    --ctx->interrupt_counter;
+                    state->exception_pending = JS_IsException(res);
+                    if (unlikely(state->exception_pending))
+                        state->result = res;
+                    *out_res = res;
+                    return true;
+                }
+            } else if (fp == (void *)js_array_slice && fn->u.cfunc.magic == 0 &&
+                       JS_VALUE_GET_TAG(argv[-2]) == JS_TAG_OBJECT) {
+                frame->sf.cur_sp = state->sp;
+                js_frame_begin_c(state);
+                JSValue res = qjs_array_slice_fast(ctx, argv[-2], argc, (JSValueConst *)argv, 0);
+                if (!FRAME_CHECKPOINT(frame))
+                    frame->sf.cur_sp = NULL;
+                js_frame_finish_c(state);
+                if (likely(!JS_IsUninitialized(res))) {
+                    --ctx->interrupt_counter;
+                    state->exception_pending = JS_IsException(res);
+                    if (unlikely(state->exception_pending))
+                        state->result = res;
+                    *out_res = res;
+                    return true;
+                }
+            }
+        }
+        if (fp == (void *)js_global_decodeURI && argc >= 1 &&
+            JS_VALUE_GET_TAG(argv[0]) == JS_TAG_STRING) {
+            JSString *p = JS_VALUE_GET_STRING(argv[0]);
+            if (likely(!p->is_wide_char)) {
+                const uint8_t *s = str8(p);
+                const uint8_t *hit = p->len ? (const uint8_t *)memchr(s, '%', p->len) : NULL;
+                if (!hit && likely(p->kind != JS_STRING_KIND_SLICE)) {
+                    --ctx->interrupt_counter;
+                    state->exception_pending = false;
+                    *out_res = js_dup(argv[0]);
+                    return true;
+                }
+                frame->sf.cur_sp = state->sp;
+                js_frame_begin_c(state);
+                JSValue res =
+                    hit ? qjs_decode_uri_8bit_escaped(ctx, js_dup(argv[0]), fn->u.cfunc.magic,
+                                                      (uint32_t)(hit - s))
+                        : js_new_string8_len(ctx, (const char *)s, (int)p->len);
+                if (!FRAME_CHECKPOINT(frame))
+                    frame->sf.cur_sp = NULL;
+                js_frame_finish_c(state);
+                --ctx->interrupt_counter;
+                state->exception_pending = JS_IsException(res);
+                if (unlikely(state->exception_pending))
+                    state->result = res;
+                *out_res = res;
+                return true;
+            }
+        } else if (fp == (void *)js_global_encodeURI && argc >= 1 &&
+                   JS_VALUE_GET_TAG(argv[0]) == JS_TAG_STRING) {
+            JSString *p = JS_VALUE_GET_STRING(argv[0]);
+            if (likely(!p->is_wide_char)) {
+                const uint8_t *s = str8(p);
+                uint32_t len = p->len;
+                uint32_t first_bad = qjs_encode_uri_scan8(s, len, fn->u.cfunc.magic);
+                if (first_bad == len && likely(p->kind != JS_STRING_KIND_SLICE)) {
+                    --ctx->interrupt_counter;
+                    state->exception_pending = false;
+                    *out_res = js_dup(argv[0]);
+                    return true;
+                }
+                frame->sf.cur_sp = state->sp;
+                js_frame_begin_c(state);
+                JSValue res =
+                    qjs_encode_uri_8bit_from(ctx, js_dup(argv[0]), fn->u.cfunc.magic, first_bad);
+                if (!FRAME_CHECKPOINT(frame))
+                    frame->sf.cur_sp = NULL;
+                js_frame_finish_c(state);
+                --ctx->interrupt_counter;
+                state->exception_pending = JS_IsException(res);
+                if (unlikely(state->exception_pending))
+                    state->result = res;
+                *out_res = res;
+                return true;
+            }
+        } else if (fp == (void *)js_object_getPrototypeOf && argc >= 1 &&
+                   JS_VALUE_GET_TAG(argv[0]) == JS_TAG_OBJECT) {
+            JSObject *o = JS_VALUE_GET_OBJ(argv[0]);
+            if (likely(!o->is_exotic || o->fast_array)) {
+                --ctx->interrupt_counter;
+                state->exception_pending = false;
+                *out_res =
+                    o->shape->proto ? js_dup(JS_MKPTR(JS_TAG_OBJECT, o->shape->proto)) : JS_NULL;
+                return true;
+            }
+        } else if (fp == (void *)js_object_keys && argc >= 1 &&
+                   JS_VALUE_GET_TAG(argv[0]) == JS_TAG_OBJECT) {
+            frame->sf.cur_sp = state->sp;
+            js_frame_begin_c(state);
+            JSValue res = qjs_object_keys_fast(ctx, argv[0], JS_GPN_ENUM_ONLY | JS_GPN_STRING_MASK,
+                                               fn->u.cfunc.magic);
+            if (!FRAME_CHECKPOINT(frame))
+                frame->sf.cur_sp = NULL;
+            js_frame_finish_c(state);
+            if (likely(!JS_IsUninitialized(res))) {
+                --ctx->interrupt_counter;
+                state->exception_pending = JS_IsException(res);
+                if (unlikely(state->exception_pending))
+                    state->result = res;
+                *out_res = res;
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+static ARM_C_COLD bool js_arm_bound_fast(JSFrameRegisterState *state, JSContext *ctx, JSRuntime *rt,
+                                         JSObject *fn, JSValue *argv, int argc, JSValue *out_res)
+{
+    JSBoundFunction *bf = fn->u.bound_function;
+    if (likely(bf && bf->argc <= 4 && argc <= 8 &&
+               JS_VALUE_GET_TAG(bf->func_obj) == JS_TAG_OBJECT && ctx->interrupt_counter > 2 &&
+               !rt->dump_flags && FRAME_STATE(rt) == 1 && arm_host_stack_ok(state, rt, 4096))) {
+        JSObject *target_obj = JS_VALUE_GET_OBJ(bf->func_obj);
+        if (likely(target_obj->class_id == JS_CLASS_BYTECODE_FUNCTION)) {
+            JSFunctionBytecode *tb = target_obj->u.func.function_bytecode;
+            if (likely(tb->func_kind == JS_FUNC_NORMAL && tb->realm == ctx &&
+                       !tb->is_derived_class_constructor && FRAME_SUPPORTED(tb))) {
+                JSValue combined[12];
+                int fwd_argc;
+                JSValueConst *fwd_argv;
+                int fwd_flags;
+                if (likely(bf->argc == 0)) {
+                    fwd_argc = argc;
+                    fwd_argv = (JSValueConst *)argv;
+                    fwd_flags = FRAME_READONLY_ARGS(tb) ? 0 : JS_CALL_FLAG_COPY_ARGV;
+                } else {
+                    for (int i = 0; i < bf->argc; i++)
+                        combined[i] = bf->argv[i];
+                    for (int i = 0; i < argc; i++)
+                        combined[bf->argc + i] = argv[i];
+                    fwd_argc = bf->argc + argc;
+                    fwd_argv = (JSValueConst *)combined;
+                    fwd_flags = JS_CALL_FLAG_COPY_ARGV;
+                }
+                JSFrame *frame = state->frame;
+                JSFrameSharedAnchor **slot, anchor;
+                unsigned char active;
+                frame->saved_sp = state->sp;
+                frame->sf.cur_sp = state->sp;
+                js_frame_begin_c(state);
+                slot = js_frame_shared_slot();
+                anchor.prev = *slot;
+                anchor.state = state;
+                anchor.kind = 0;
+                active = FRAME_SHARED_ACTIVE(rt);
+                FRAME_SHARED_BITS(rt) |= 4;
+                *slot = &anchor;
+                --ctx->interrupt_counter;
+                JSValue res = js_frame_run_shared(ctx, bf->func_obj, bf->this_val, fwd_argc,
+                                                  fwd_argv, fwd_flags, tb, &anchor);
+                *slot = anchor.prev;
+                FRAME_SHARED_BITS(rt) = (FRAME_SHARED_BITS(rt) & ~4) | active;
+                if (!FRAME_CHECKPOINT(frame))
+                    frame->sf.cur_sp = NULL;
+                js_frame_finish_c(state);
+                state->exception_pending = JS_IsException(res);
+                if (unlikely(state->exception_pending))
+                    state->result = res;
+                *out_res = res;
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+static ARM_C_COLD bool js_arm_ctor_func_fast(JSFrameRegisterState *state, JSContext *ctx,
+                                             JSRuntime *rt, JSObject *fn, JSValue *argv, int argc,
+                                             JSValue *out_res)
+{
+    if (unlikely(rt->dump_flags || !arm_host_stack_ok(state, rt, 256)))
+        return false;
+    void *fp = (void *)fn->u.cfunc.c_function.constructor;
+    if (fp == (void *)js_string_constructor) {
+        if (argc == 0) {
+            --ctx->interrupt_counter;
+            state->exception_pending = false;
+            *out_res = js_empty_string(rt);
+            return true;
+        }
+        int t0 = JS_VALUE_GET_TAG(argv[0]);
+        if (likely(t0 == JS_TAG_STRING)) {
+            --ctx->interrupt_counter;
+            state->exception_pending = false;
+            *out_res = js_dup(argv[0]);
+            return true;
+        }
+        if (t0 == JS_TAG_INT && fn->u.cfunc.realm == ctx) {
+            JSFrame *frame = state->frame;
+            frame->sf.cur_sp = state->sp;
+            js_frame_begin_c(state);
+#ifdef QJS_INT_TO_STRING_FAST_AVAILABLE
+            JSValue res = qjs_int_to_string_fast(ctx, JS_VALUE_GET_INT(argv[0]));
+#else
+            char buf[16];
+            int len = (int)i32toa(buf, JS_VALUE_GET_INT(argv[0]));
+            JSValue res = js_new_string8_len(ctx, buf, len);
+#endif
+            if (!FRAME_CHECKPOINT(frame))
+                frame->sf.cur_sp = NULL;
+            js_frame_finish_c(state);
+            --ctx->interrupt_counter;
+            state->exception_pending = JS_IsException(res);
+            if (unlikely(state->exception_pending))
+                state->result = res;
+            *out_res = res;
+            return true;
+        }
+    } else if (fp == (void *)js_number_constructor) {
+        if (argc == 0) {
+            --ctx->interrupt_counter;
+            state->exception_pending = false;
+            *out_res = js_int32(0);
+            return true;
+        }
+        int t0 = JS_VALUE_GET_TAG(argv[0]);
+        if (t0 == JS_TAG_INT || t0 == JS_TAG_FLOAT64) {
+            --ctx->interrupt_counter;
+            state->exception_pending = false;
+            *out_res = argv[0];
+            return true;
+        }
+        if (t0 == JS_TAG_BOOL) {
+            --ctx->interrupt_counter;
+            state->exception_pending = false;
+            *out_res = js_int32(JS_VALUE_GET_BOOL(argv[0]));
+            return true;
+        }
+    } else if (fp == (void *)js_boolean_constructor) {
+        if (argc == 0) {
+            --ctx->interrupt_counter;
+            state->exception_pending = false;
+            *out_res = JS_FALSE;
+            return true;
+        }
+        int t0 = JS_VALUE_GET_TAG(argv[0]);
+        int bv = -1;
+        switch (t0) {
+        case JS_TAG_INT:
+        case JS_TAG_BOOL:
+            bv = JS_VALUE_GET_INT(argv[0]) != 0;
+            break;
+        case JS_TAG_NULL:
+        case JS_TAG_UNDEFINED:
+            bv = 0;
+            break;
+        case JS_TAG_FLOAT64: {
+            double d = JS_VALUE_GET_FLOAT64(argv[0]);
+            bv = !(d != d) && d != 0.0;
+            break;
+        }
+        case JS_TAG_STRING:
+            bv = JS_VALUE_GET_STRING(argv[0])->len != 0;
+            break;
+        case JS_TAG_OBJECT:
+            bv = !JS_VALUE_GET_OBJ(argv[0])->is_HTMLDDA;
+            break;
+        default:
+            break;
+        }
+        if (likely(bv >= 0)) {
+            --ctx->interrupt_counter;
+            state->exception_pending = false;
+            *out_res = js_bool(bv);
+            return true;
+        }
+    }
+    return false;
+}
+#undef ARM_C_COLD
+static inline
+    __attribute__((always_inline)) JSValue js_arm_c_invoke_inl(JSFrameRegisterState *state,
+                                                               JSValue *argv, int argc, bool method,
+                                                               bool class_route)
 {
     JSRuntime *rt = state->rt;
     JSObject *function;
@@ -826,13 +1435,21 @@ static inline __attribute__((always_inline)) JSValue js_arm_c_invoke_inl(
     if (unlikely(JS_VALUE_GET_TAG(argv[-1]) != JS_TAG_OBJECT))
         goto original;
     function = JS_VALUE_GET_OBJ(argv[-1]);
-    if (unlikely(function->class_id != JS_CLASS_C_FUNCTION || function->u.cfunc.realm->rt != rt))
+    if (unlikely(function->class_id != JS_CLASS_C_FUNCTION)) {
+        JSValue bound_res;
+        if (function->class_id == JS_CLASS_BOUND_FUNCTION &&
+            js_arm_bound_fast(state, caller, rt, function, argv, argc, &bound_res))
+            return bound_res;
+        goto original;
+    }
+    if (unlikely(function->u.cfunc.realm->rt != rt))
         goto original;
     proto = function->u.cfunc.cproto;
     if (likely(proto == JS_CFUNC_generic || proto == JS_CFUNC_generic_magic)) {
         JSValue fast_res;
         if (js_arm_zero_sf_builtin(state, caller, rt, function, argv, argc, method, proto, control,
-                                   &fast_res))
+                                   &fast_res) ||
+            js_arm_zero_sf_extra(state, caller, rt, function, argv, argc, method, proto, &fast_res))
             return fast_res;
         js_frame_begin_c(state);
         js_frame_finish_c(state);
@@ -850,6 +1467,12 @@ static inline __attribute__((always_inline)) JSValue js_arm_c_invoke_inl(
         if ((slice || number) && (control & 7) != 2)
             return js_arm_builtin_invoke_inl(state, argv, argc, method);
         return js_arm_generic_invoke_inl(state, argv, argc, method);
+    }
+    if (proto == JS_CFUNC_constructor_or_func) {
+        JSValue cf_res;
+        if (js_arm_ctor_func_fast(state, caller, rt, function, argv, argc, &cf_res))
+            return cf_res;
+        goto original;
     }
     if (proto != JS_CFUNC_f_f && proto != JS_CFUNC_f_f_f)
         goto original;

@@ -1,4 +1,5 @@
 #include "src/common/call/interpreter-retained-context.inc"
+#include "src/common/kernel/literal-field-scan.h"
 
 #include <stdatomic.h>
 extern void qjs_literal_core_js_free_shape0(JSRuntime *, JSShape *);
@@ -277,58 +278,6 @@ static FRAME_INLINE bool ord_transition(JSShape *a, JSShape *b, JSAtom atom)
     return bp[a->prop_count].atom == atom && bp[a->prop_count].flags == JS_PROP_C_W_E;
 }
 
-/* Only a simple value push followed by define_field contributes to the hint.
-   Stop at the first complex initializer, control flow, or nested literal. */
-static FRAME_INLINE unsigned ord_literal_value_op_size(unsigned op)
-{
-    switch (op) {
-    case OP_push_minus1:
-    case OP_push_0:
-    case OP_push_1:
-    case OP_push_2:
-    case OP_push_3:
-    case OP_push_4:
-    case OP_push_5:
-    case OP_push_6:
-    case OP_push_7:
-    case OP_push_empty_string:
-    case OP_undefined:
-    case OP_null:
-    case OP_push_false:
-    case OP_push_true:
-    case OP_get_loc0:
-    case OP_get_loc1:
-    case OP_get_loc2:
-    case OP_get_loc3:
-    case OP_get_arg0:
-    case OP_get_arg1:
-    case OP_get_arg2:
-    case OP_get_arg3:
-    case OP_get_var_ref0:
-    case OP_get_var_ref1:
-    case OP_get_var_ref2:
-    case OP_get_var_ref3:
-        return 1;
-    case OP_push_i8:
-    case OP_push_const8:
-    case OP_get_loc8:
-        return 2;
-    case OP_push_i16:
-    case OP_get_loc:
-    case OP_get_loc_check:
-    case OP_get_arg:
-    case OP_get_var_ref:
-    case OP_get_var_ref_check:
-        return 3;
-    case OP_push_i32:
-    case OP_push_const:
-    case OP_push_atom_value:
-        return 5;
-    default:
-        return 0;
-    }
-}
-
 static FRAME_INLINE uint32_t ord_shape_initial_hash(JSObject *proto)
 {
     uint32_t h = hash32(1u + (uint32_t)(uintptr_t)proto);
@@ -341,14 +290,7 @@ static FRAME_CODE JSValue ord_literal_new(JSContext *ctx, JSObject *proto,
                                           const JSFunctionBytecode *b, const uint8_t *pc)
 {
     const uint8_t *end = b->byte_code_buf + b->byte_code_len;
-    unsigned fields = 0;
-    while (fields < 16 && pc < end) {
-        unsigned size = ord_literal_value_op_size(*pc);
-        if (!size || end - pc < (ptrdiff_t)(size + 5u) || pc[size] != OP_define_field)
-            break;
-        pc += size + 5u;
-        fields++;
-    }
+    unsigned fields = qjs_scan_literal_fields(pc, end);
     if (fields <= JS_PROP_INITIAL_SIZE)
         return JS_NewObject(ctx);
 

@@ -1747,6 +1747,168 @@ def test_help_localhost_and_invalid_spec(cmd_prefix):
             proc_lo.wait()
 
 
+def test_private_getter_step_into_warm_before_and_after_attach(cmd_prefix, tmp_dir):
+    """P1-02: Debugger.stepInto must enter both direct and lazy #private getters
+    whether Property IC warmed after attach or before attach."""
+    script_attached = tmp_dir / "priv_getter_step_attached.js"
+    script_attached.write_text(
+        "class Example {\n"
+        "  #value = 42;\n"
+        "  #req;\n"
+        "  get value() {\n"
+        "    return this.#value;\n"
+        "  }\n"
+        "  get req() {\n"
+        "    this.#req ??= { v: this.#value };\n"
+        "    return this.#req;\n"
+        "  }\n"
+        "}\n"
+        "const o = new Example();\n"
+        "function readDirect(obj, stop) {\n"
+        "  if (stop) { debugger; }\n"
+        "  return obj.value;\n"
+        "}\n"
+        "function readLazy(obj, stop) {\n"
+        "  if (stop) { debugger; }\n"
+        "  return obj.req;\n"
+        "}\n"
+        "for (let i = 0; i < 40; i++) { readDirect(o, false); readLazy(o, false); }\n"
+        "if (readDirect(o, true) !== 42) throw Error('direct');\n"
+        "if (readLazy(o, true).v !== 42) throw Error('lazy');\n"
+        "debugger;\n",
+        encoding="utf-8",
+    )
+
+    # Case 1: Attached BEFORE warmup (--inspect-brk).
+    proc = spawn_qjs(cmd_prefix, ["--inspect-brk=127.0.0.1:0", str(script_attached)])
+    ws = None
+    try:
+        ws = WsClient(*read_banner(proc))
+        for method in ("Runtime.enable", "Debugger.enable", "Runtime.runIfWaitingForDebugger"):
+            assert "result" in ws.call(method)
+        ws.wait_event("Debugger.paused")
+        ws.call("Debugger.resume")
+        # Step through readDirect(o, true) -> must enter `get value()` (lines 3-5, 0-based).
+        ev = ws.wait_event("Debugger.paused")
+        direct_lines = []
+        for _ in range(10):
+            top = ev["params"]["callFrames"][0]
+            direct_lines.append((top["functionName"], top["location"]["lineNumber"]))
+            if top["location"]["lineNumber"] in (3, 4):
+                break
+            ws.call("Debugger.stepInto")
+            ev = ws.wait_event("Debugger.paused")
+        assert any(ln in (3, 4) for _, ln in direct_lines), direct_lines
+        ws.call("Debugger.resume")
+        # Step through readLazy(o, true) -> must enter `get req()` (lines 6-9, 0-based).
+        ev = ws.wait_event("Debugger.paused")
+        lazy_lines = []
+        for _ in range(10):
+            top = ev["params"]["callFrames"][0]
+            lazy_lines.append((top["functionName"], top["location"]["lineNumber"]))
+            if top["location"]["lineNumber"] in (6, 7, 8):
+                break
+            ws.call("Debugger.stepInto")
+            ev = ws.wait_event("Debugger.paused")
+        assert any(ln in (6, 7, 8) for _, ln in lazy_lines), lazy_lines
+        ws.call("Debugger.resume")
+        ws.wait_event("Debugger.paused")  # final debugger;
+        ws.call("Debugger.resume")
+        ws.close()
+        ws = None
+        rc, _, err = finish_proc(proc)
+        assert rc == 0, (rc, err)
+    finally:
+        if ws is not None:
+            ws.close()
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+
+    # Case 2: Warmed up BEFORE Debugger.enable (--inspect-wait).
+    script_prewarm = tmp_dir / "priv_getter_step_prewarm.js"
+    script_prewarm.write_text(
+        "class Example {\n"
+        "  #value = 42;\n"
+        "  #req;\n"
+        "  get value() {\n"
+        "    return this.#value;\n"
+        "  }\n"
+        "  get req() {\n"
+        "    this.#req ??= { v: this.#value };\n"
+        "    return this.#req;\n"
+        "  }\n"
+        "}\n"
+        "globalThis.o = new Example();\n"
+        "globalThis.readDirect = function readDirect(obj, stop) {\n"
+        "  if (stop) { debugger; }\n"
+        "  return obj.value;\n"
+        "};\n"
+        "globalThis.readLazy = function readLazy(obj, stop) {\n"
+        "  if (stop) { debugger; }\n"
+        "  return obj.req;\n"
+        "};\n"
+        "for (let i = 0; i < 64; i++) { readDirect(o, false); readLazy(o, false); }\n",
+        encoding="utf-8",
+    )
+    proc2 = spawn_qjs(cmd_prefix, ["--inspect-wait=127.0.0.1:0", str(script_prewarm)])
+    ws = None
+    try:
+        ws = WsClient(*read_banner(proc2))
+        assert "result" in ws.call("Runtime.enable")
+        assert "result" in ws.call("Debugger.enable")
+        # Trigger pre-warmed readDirect(o, true) now that Debugger is attached.
+        req_id = ws.send_call(
+            "Runtime.evaluate", expression="readDirect(o, true)", returnByValue=True
+        )
+        ev = ws.wait_event("Debugger.paused")
+        pre_direct = []
+        for _ in range(10):
+            top = ev["params"]["callFrames"][0]
+            pre_direct.append((top["functionName"], top["location"]["lineNumber"]))
+            if top["location"]["lineNumber"] in (3, 4):
+                break
+            ws.call("Debugger.stepInto")
+            ev = ws.wait_event("Debugger.paused")
+        assert any(ln in (3, 4) for _, ln in pre_direct), pre_direct
+        ws.call("Debugger.resume")
+        while True:
+            msg = ws.events.pop(0) if ws.events else ws.recv_message()
+            if msg.get("id") == req_id:
+                assert msg["result"]["result"]["value"] == 42, msg
+                break
+        # Trigger pre-warmed readLazy(o, true) now that Debugger is attached.
+        req_id2 = ws.send_call(
+            "Runtime.evaluate", expression="readLazy(o, true).v", returnByValue=True
+        )
+        ev = ws.wait_event("Debugger.paused")
+        pre_lazy = []
+        for _ in range(10):
+            top = ev["params"]["callFrames"][0]
+            pre_lazy.append((top["functionName"], top["location"]["lineNumber"]))
+            if top["location"]["lineNumber"] in (6, 7, 8):
+                break
+            ws.call("Debugger.stepInto")
+            ev = ws.wait_event("Debugger.paused")
+        assert any(ln in (6, 7, 8) for _, ln in pre_lazy), pre_lazy
+        ws.call("Debugger.resume")
+        while True:
+            msg = ws.events.pop(0) if ws.events else ws.recv_message()
+            if msg.get("id") == req_id2:
+                assert msg["result"]["result"]["value"] == 42, msg
+                break
+        ws.close()
+        ws = None
+        rc, _, err = finish_proc(proc2)
+        assert rc == 0, (rc, err)
+    finally:
+        if ws is not None:
+            ws.close()
+        if proc2.poll() is None:
+            proc2.kill()
+            proc2.wait()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--exe", required=True, help="Path to qjs executable")
@@ -1773,6 +1935,7 @@ def main():
         test_no_inspector_timer_vs_microtasks_compat(cmd_prefix, tmp_dir, off_cmd_prefix)
         test_m4_cpu_profiler_and_heap_snapshot(cmd_prefix, tmp_dir)
         test_help_localhost_and_invalid_spec(cmd_prefix)
+        test_private_getter_step_into_warm_before_and_after_attach(cmd_prefix, tmp_dir)
 
     print("CLI_INSPECT_PASS")
     return 0

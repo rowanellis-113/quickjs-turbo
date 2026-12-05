@@ -19,7 +19,9 @@ static const struct Fixture {
     {PREFIX "a:i,b:i,c:i" SUFFIX, 3, 4, 3, 5},
     {PREFIX "a:i,b:i,c:i,d:i,e:i" SUFFIX, 5, 8, 6, 5},
     {PREFIX "a:i,b:i,c:i,d:i,e:i,f:i,g:i,h:i,i:i" SUFFIX, 9, 16, 9, 5},
-    {PREFIX "a:i+10,b:i,c:i,d:i,e:i" SUFFIX, 5, 6, 6, 15},
+    {PREFIX "a:i+10,b:i,c:i,d:i,e:i" SUFFIX, 5, 8, 6, 15},
+    {PREFIX "a:(i%2===0?i+10:i+10),b:i,c:i,d:i,e:i" SUFFIX, 5, 8, 6, 15},
+    {PREFIX "...{},a:i,b:i,c:i,d:i,e:i" SUFFIX, 5, 6, 6, 5},
     {PREFIX "a:\"\",b:i,c:i" SUFFIX, 3, 4, 3, -1},
 };
 

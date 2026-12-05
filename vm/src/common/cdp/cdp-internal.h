@@ -130,6 +130,13 @@ struct QJSCdpSession {
     struct CdpProfilerState *profiler;
     uint8_t heap_profiler_enabled;
 
+    /* Embedder lifecycle & resource-governance hooks (used by both serverless
+     * embedders linking qjs-cdp-core and the built-in Layer 3 server). */
+    QJSCdpEmbedderHooks embedder_hooks;
+    void *embedder_opaque;
+    uint8_t has_embedder_hooks;
+    uint8_t output_aborted;
+
     /* Optional owning Layer 3 dev server (NULL for standalone Layer 2 sessions). */
     QJSCdpServer *server;
 };
@@ -147,9 +154,10 @@ void cdp_send_result(QJSCdpSession *s, const CdpJsonVal *id_val, const char *res
 void cdp_send_error(QJSCdpSession *s, const CdpJsonVal *id_val, int code, const char *msg);
 uint64_t cdp_find_context_id(const QJSCdpSession *s, JSContext *ctx);
 
-/* Server callback bridge (called by cdp-protocol.c / cdp-profiler.c when attached to a server). */
-void cdp_server_update_signal(QJSCdpServer *srv, QJSDebugSignal *new_sig);
-void cdp_server_set_sampling(QJSCdpServer *srv, int active, uint32_t interval_us);
+/* Embedder hook dispatch helpers (zero dependency on Layer 3 cdp-server.c). */
+void cdp_notify_signal_update(QJSCdpSession *s, QJSDebugSignal *new_sig);
+void cdp_notify_sampling(QJSCdpSession *s, int active, uint32_t interval_us);
+void cdp_notify_pause_state(QJSCdpSession *s, int is_paused);
 
 /* M4 Profiler & HeapProfiler domains (cdp-profiler.c) */
 void cdp_profiler_init(QJSCdpSession *s);

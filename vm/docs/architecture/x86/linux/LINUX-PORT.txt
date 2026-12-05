@@ -1,6 +1,6 @@
 Linux x86-64 native port: qualification and completion gates
 ==========================================================
-QuickJS-Turbo v0.17.0-turbo.8 uses QuickJS-NG 0.17.0 at `7b5f588e0f9b643e2996f291bfc861abeaceddc2`.
+QuickJS-Turbo v0.17.0-turbo.9 uses QuickJS-NG 0.17.0 at `7b5f588e0f9b643e2996f291bfc861abeaceddc2`.
 Build wrapper:
   bash vm/tools/x86/linux/build/product-linux.sh build/linux-native out/sdk-linux-native
   QJS_EXPERIMENT_ALLOCATOR=512 ./out/sdk-linux-native/bin/qjs -e 'print(1 + 2)'
@@ -8,7 +8,7 @@ Build wrapper:
 Qualification status & boundaries
 ---------------------------------
 - `LINUX-RELEASE.txt` links the current release and records the turbo.4 qualification matrix.
-- `../../../benchmarks/turbo.8/linux-x86_64.md` reports V8-v7, micro56, sorting, JetStream-17 and peak RSS for six configurations.
+- `../../../benchmarks/turbo.9/linux-x86_64.md` reports V8-v7, micro56, sorting, JetStream-17 and peak RSS for six configurations.
 - Detailed mechanism inventory and explicit GNU exclusions (optional default-OFF weak VM call
   links and MSVC-only native coroutine segments) live in `LINUX-MECHANISM-COVERAGE.txt` and
   `LINUX-MECHANISMS.json`; per-worker ABI notes live in `workers/LINUX-*.txt`.

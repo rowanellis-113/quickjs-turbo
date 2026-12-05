@@ -17,10 +17,15 @@ CASES = {
     "interpreter-" + name
     for name in ("debugger-core", "cdp-protocol", "cli-inspect", "debugger-bytecode")
 }
-# Generated core from the reviewed v0.17.0-turbo.8 build (with realm isolation,
-# multi-platform interpreter opts, MinGW arena tuning, and shared-source compiler
-# memory), excluding its absolute #line path.
-OFF_CORE_SHA256 = "dc8bf86d4fed226cfbcfb31601f66b4ff9d82fad7aad53d26bc4d2b0da7355e8"
+# Generated core from the reviewed v0.17.0-turbo.9+ build (with realm isolation,
+# multi-platform interpreter opts, MinGW arena tuning, shared-source compiler
+# memory, ArrayBuffer view/transfer safety, and runtime-owned OOM-proof hard
+# unwind overlays), excluding its absolute #line path.
+OFF_CORE_SHA256 = "8f6ad10b2de719ad360ec066bc6dee4a13f1fe39c8aee10e8987f83aabf41822"
+FORBIDDEN_CDP_CORE_SYMBOL_RE = re.compile(
+    r"cdp_server|QJS_CdpStart|QJS_CdpStop|QJS_CdpPoll|QJS_CdpWaitForAttach|"
+    r"pthread|socket|listen|bind|setsockopt|accept"
+)
 FORBIDDEN_OFF_TOKENS = (
     b"qjs_debug_",
     b"QJS_DEBUG_",
@@ -81,7 +86,14 @@ def main():
         if backend == "MACOS_X86_64":
             targets.append("macos-x86-cvm-unwind")
         if mode == "on":
-            targets.extend(["interpreter-test-debugger_core", "interpreter-test-cdp_protocol"])
+            targets.extend(
+                [
+                    "qjs-cdp-core",
+                    "qjs-cdp",
+                    "interpreter-test-debugger_core",
+                    "interpreter-test-cdp_protocol",
+                ]
+            )
         subprocess.run(
             ["cmake", "--build", build, "--parallel", "3", "--target", *targets], check=True
         )
@@ -120,6 +132,18 @@ def main():
                     raise RuntimeError(
                         "CLI scheduling test must exercise the paired OFF executable"
                     )
+        if not windows:
+            cdp_core_lib = build / "libqjs-cdp-core.a"
+            if not cdp_core_lib.is_file():
+                raise RuntimeError(f"Expected serverless CDP core archive: {cdp_core_lib}")
+            nm_out = subprocess.check_output(["nm", str(cdp_core_lib)], text=True)
+            bad_syms = [
+                line for line in nm_out.splitlines() if FORBIDDEN_CDP_CORE_SYMBOL_RE.search(line)
+            ]
+            if bad_syms:
+                raise RuntimeError(
+                    f"Serverless qjs-cdp-core leaked server/socket/thread symbols: {bad_syms[:8]}"
+                )
         subprocess.run(
             [*ctest, "--no-tests=error", "--output-on-failure", "--timeout", "180"], check=True
         )

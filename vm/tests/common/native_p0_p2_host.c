@@ -453,7 +453,7 @@ static int has_native_ctor_cache(JSRuntime *rt)
     memset(&info, 0, sizeof(info));
     info.struct_size = (uint32_t)sizeof(info);
     assert(QJS_GetTurboInfo(rt, &info) == 0);
-    return info.backend != QJS_TURBO_BACKEND_C_FALLBACK;
+    return info.backend != QJS_TURBO_BACKEND_C_FALLBACK && info.property_ic_compiled;
 #endif
 }
 

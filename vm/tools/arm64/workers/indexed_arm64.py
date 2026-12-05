@@ -191,7 +191,14 @@ def _specialize_indexed_and_borrows(text, f32_id, f64_id):
                 "    b.ne .Lindexed_put_array_el_fallback_orig\n"
                 "    ldp x2, x3, [x21, #-32]\n"
                 "    cmp x3, #ARM_CONST_JS_TAG_INT\n"
+                "    b.eq .Lindexed_put_array_el_check_int\n"
+                "    cmn x3, #7\n"
                 "    b.ne .Lindexed_put_array_el_fallback_orig\n"
+                "    ldrh w4, [x0, #ARM_OFF_JSObject_class_id]\n"
+                "    cmp w4, #ARM_CONST_JS_CLASS_OBJECT\n"
+                "    b.eq .Lfast_put_obj_str_el\n"
+                "    b .Lindexed_put_array_el_fallback_orig\n"
+                ".Lindexed_put_array_el_check_int:\n"
                 "    tbnz w2, #31, .Lindexed_put_array_el_fallback_orig\n"
                 "    ldrh w4, [x0, #ARM_OFF_JSObject_class_id]\n"
                 "    cmp w4, #ARM_CONST_JS_CLASS_OBJECT\n"
@@ -1229,6 +1236,30 @@ def _specialize_indexed_and_borrows(text, f32_id, f64_id):
     b.eq .Lindexed_put_array_el_fallback_orig
     cbz w0, .Lreload
     b .Ldone
+
+.Lfast_put_obj_str_el:
+    str x22, [x19, #ARM_OFF_JSFrameRegisterState_frame]
+    str x20, [x19, #ARM_OFF_JSFrameRegisterState_pc]
+    str x21, [x19, #ARM_OFF_JSFrameRegisterState_sp]
+    adrp x10, qjs_aarch64_publish_clean
+    add x10, x10, :lo12:qjs_aarch64_publish_clean
+    cmp x25, x10
+    b.eq 1f
+    adrp x11, qjs_aarch64_publish_dirty
+    add x11, x11, :lo12:qjs_aarch64_publish_dirty
+    cmp x25, x11
+    b.ne 1f
+    mov x25, x10
+    ldr x9, [x19, #ARM_OFF_JSFrameRegisterState_rt]
+    str x22, [x9, #ARM_OFF_JSRuntime_current_stack_frame]
+1:
+    mov x0, x19
+    bl JS_FastPutArrayElStrObj
+    cmp w0, #2
+    b.ne .Lfast_put_obj_int_el_ret
+    ldr x20, [x19, #ARM_OFF_JSFrameRegisterState_pc]
+    ldr x21, [x19, #ARM_OFF_JSFrameRegisterState_sp]
+    ARM_DISPATCH_NEXT 1
 #endif
 #endif
 """)
@@ -1877,6 +1908,155 @@ def _specialize_stack_and_globals(text, output, op_ids):
     ldr x21, [x19, #ARM_OFF_JSFrameRegisterState_sp]
     ARM_DISPATCH_NEXT 1
 
+.Lfast_define_field:
+    str x22, [x19, #ARM_OFF_JSFrameRegisterState_frame]
+    str x20, [x19, #ARM_OFF_JSFrameRegisterState_pc]
+    str x21, [x19, #ARM_OFF_JSFrameRegisterState_sp]
+    adrp x10, qjs_aarch64_publish_clean
+    add x10, x10, :lo12:qjs_aarch64_publish_clean
+    cmp x25, x10
+    b.eq 1f
+    adrp x11, qjs_aarch64_publish_dirty
+    add x11, x11, :lo12:qjs_aarch64_publish_dirty
+    cmp x25, x11
+    b.ne 1f
+    mov x25, x10
+    ldr x9, [x19, #ARM_OFF_JSFrameRegisterState_rt]
+    str x22, [x9, #ARM_OFF_JSRuntime_current_stack_frame]
+1:
+    mov x0, x19
+    bl JS_FastDefineField
+    cmp w0, #2
+    b.ne .Lfast_define_field_ret
+    ldr x20, [x19, #ARM_OFF_JSFrameRegisterState_pc]
+    ldr x21, [x19, #ARM_OFF_JSFrameRegisterState_sp]
+    ARM_DISPATCH_NEXT 1
+.Lfast_define_field_ret:
+    cmp w0, #3
+    b.eq .Lliteral_define_field
+    cbz w0, .Lreload
+    b .Ldone
+
+.Lfast_check_brand:
+    str x22, [x19, #ARM_OFF_JSFrameRegisterState_frame]
+    str x20, [x19, #ARM_OFF_JSFrameRegisterState_pc]
+    str x21, [x19, #ARM_OFF_JSFrameRegisterState_sp]
+    adrp x10, qjs_aarch64_publish_clean
+    add x10, x10, :lo12:qjs_aarch64_publish_clean
+    cmp x25, x10
+    b.eq 1f
+    adrp x11, qjs_aarch64_publish_dirty
+    add x11, x11, :lo12:qjs_aarch64_publish_dirty
+    cmp x25, x11
+    b.ne 1f
+    mov x25, x10
+    ldr x9, [x19, #ARM_OFF_JSFrameRegisterState_rt]
+    str x22, [x9, #ARM_OFF_JSRuntime_current_stack_frame]
+1:
+    mov x0, x19
+    bl JS_FastCheckBrand
+    cmp w0, #2
+    b.ne .Lfast_slowop_ret
+    ldr x20, [x19, #ARM_OFF_JSFrameRegisterState_pc]
+    ldr x21, [x19, #ARM_OFF_JSFrameRegisterState_sp]
+    ARM_DISPATCH_NEXT 1
+
+.Lfast_add_brand:
+    str x22, [x19, #ARM_OFF_JSFrameRegisterState_frame]
+    str x20, [x19, #ARM_OFF_JSFrameRegisterState_pc]
+    str x21, [x19, #ARM_OFF_JSFrameRegisterState_sp]
+    adrp x10, qjs_aarch64_publish_clean
+    add x10, x10, :lo12:qjs_aarch64_publish_clean
+    cmp x25, x10
+    b.eq 1f
+    adrp x11, qjs_aarch64_publish_dirty
+    add x11, x11, :lo12:qjs_aarch64_publish_dirty
+    cmp x25, x11
+    b.ne 1f
+    mov x25, x10
+    ldr x9, [x19, #ARM_OFF_JSFrameRegisterState_rt]
+    str x22, [x9, #ARM_OFF_JSRuntime_current_stack_frame]
+1:
+    mov x0, x19
+    bl JS_FastAddBrand
+    cmp w0, #2
+    b.ne .Lfast_slowop_ret
+    ldr x20, [x19, #ARM_OFF_JSFrameRegisterState_pc]
+    ldr x21, [x19, #ARM_OFF_JSFrameRegisterState_sp]
+    ARM_DISPATCH_NEXT 1
+
+.Lfast_get_private_field:
+    str x22, [x19, #ARM_OFF_JSFrameRegisterState_frame]
+    str x20, [x19, #ARM_OFF_JSFrameRegisterState_pc]
+    str x21, [x19, #ARM_OFF_JSFrameRegisterState_sp]
+    adrp x10, qjs_aarch64_publish_clean
+    add x10, x10, :lo12:qjs_aarch64_publish_clean
+    cmp x25, x10
+    b.eq 1f
+    adrp x11, qjs_aarch64_publish_dirty
+    add x11, x11, :lo12:qjs_aarch64_publish_dirty
+    cmp x25, x11
+    b.ne 1f
+    mov x25, x10
+    ldr x9, [x19, #ARM_OFF_JSFrameRegisterState_rt]
+    str x22, [x9, #ARM_OFF_JSRuntime_current_stack_frame]
+1:
+    mov x0, x19
+    bl JS_FastGetPrivateField
+    cmp w0, #2
+    b.ne .Lfast_slowop_ret
+    ldr x20, [x19, #ARM_OFF_JSFrameRegisterState_pc]
+    ldr x21, [x19, #ARM_OFF_JSFrameRegisterState_sp]
+    ARM_DISPATCH_NEXT 1
+
+.Lfast_put_private_field:
+    str x22, [x19, #ARM_OFF_JSFrameRegisterState_frame]
+    str x20, [x19, #ARM_OFF_JSFrameRegisterState_pc]
+    str x21, [x19, #ARM_OFF_JSFrameRegisterState_sp]
+    adrp x10, qjs_aarch64_publish_clean
+    add x10, x10, :lo12:qjs_aarch64_publish_clean
+    cmp x25, x10
+    b.eq 1f
+    adrp x11, qjs_aarch64_publish_dirty
+    add x11, x11, :lo12:qjs_aarch64_publish_dirty
+    cmp x25, x11
+    b.ne 1f
+    mov x25, x10
+    ldr x9, [x19, #ARM_OFF_JSFrameRegisterState_rt]
+    str x22, [x9, #ARM_OFF_JSRuntime_current_stack_frame]
+1:
+    mov x0, x19
+    bl JS_FastPutPrivateField
+    cmp w0, #2
+    b.ne .Lfast_slowop_ret
+    ldr x20, [x19, #ARM_OFF_JSFrameRegisterState_pc]
+    ldr x21, [x19, #ARM_OFF_JSFrameRegisterState_sp]
+    ARM_DISPATCH_NEXT 1
+
+.Lfast_define_private_field:
+    str x22, [x19, #ARM_OFF_JSFrameRegisterState_frame]
+    str x20, [x19, #ARM_OFF_JSFrameRegisterState_pc]
+    str x21, [x19, #ARM_OFF_JSFrameRegisterState_sp]
+    adrp x10, qjs_aarch64_publish_clean
+    add x10, x10, :lo12:qjs_aarch64_publish_clean
+    cmp x25, x10
+    b.eq 1f
+    adrp x11, qjs_aarch64_publish_dirty
+    add x11, x11, :lo12:qjs_aarch64_publish_dirty
+    cmp x25, x11
+    b.ne 1f
+    mov x25, x10
+    ldr x9, [x19, #ARM_OFF_JSFrameRegisterState_rt]
+    str x22, [x9, #ARM_OFF_JSRuntime_current_stack_frame]
+1:
+    mov x0, x19
+    bl JS_FastDefinePrivateField
+    cmp w0, #2
+    b.ne .Lfast_slowop_ret
+    ldr x20, [x19, #ARM_OFF_JSFrameRegisterState_pc]
+    ldr x21, [x19, #ARM_OFF_JSFrameRegisterState_sp]
+    ARM_DISPATCH_NEXT 1
+
 .Lfast_delete:
     str x22, [x19, #ARM_OFF_JSFrameRegisterState_frame]
     str x20, [x19, #ARM_OFF_JSFrameRegisterState_pc]
@@ -2217,13 +2397,44 @@ def _specialize_stack_and_globals(text, output, op_ids):
     add x20, x20, #1
     ARM_DISPATCH_NEXT 1
 
+.Lfast_get_obj_str_el:
+    str x22, [x19, #ARM_OFF_JSFrameRegisterState_frame]
+    str x20, [x19, #ARM_OFF_JSFrameRegisterState_pc]
+    str x21, [x19, #ARM_OFF_JSFrameRegisterState_sp]
+    adrp x10, qjs_aarch64_publish_clean
+    add x10, x10, :lo12:qjs_aarch64_publish_clean
+    cmp x25, x10
+    b.eq 1f
+    adrp x11, qjs_aarch64_publish_dirty
+    add x11, x11, :lo12:qjs_aarch64_publish_dirty
+    cmp x25, x11
+    b.ne 1f
+    mov x25, x10
+    ldr x9, [x19, #ARM_OFF_JSFrameRegisterState_rt]
+    str x22, [x9, #ARM_OFF_JSRuntime_current_stack_frame]
+1:
+    mov x0, x19
+    bl JS_FastGetArrayElStrObj
+    cmp w0, #2
+    b.ne .Lfast_get_obj_str_el_ret
+    ldr x20, [x19, #ARM_OFF_JSFrameRegisterState_pc]
+    ldr x21, [x19, #ARM_OFF_JSFrameRegisterState_sp]
+    ARM_DISPATCH_NEXT 1
+.Lfast_get_obj_str_el_ret:
+    cmp w0, #3
+    b.eq .Lindexed_get_array_el_fallback
+    cbz w0, .Lreload
+    b .Ldone
+
 .Lfast_get_array_el_str_key:
     cmn x3, #7
     b.ne .Lindexed_get_array_el_fallback
+    ldrh w4, [x0, #ARM_OFF_JSObject_class_id]
+    cmp w4, #ARM_CONST_JS_CLASS_OBJECT
+    b.eq .Lfast_get_obj_str_el
     ldur w8, [x0, #ARM_REF_COUNT_OFFSET]
     cmp w8, #1
     b.le .Lindexed_get_array_el_fallback
-    ldrh w4, [x0, #ARM_OFF_JSObject_class_id]
     cmp w4, #ARM_CONST_JS_CLASS_ARRAY
     b.ne .Lindexed_get_array_el_fallback
     ldrb w5, [x0, #ARM_BIT_JSObject_fast_array_BYTE]
@@ -3218,6 +3429,8 @@ def _specialize_iterators(text, arr_iter_id, cfunc_iter_next):
     ldr x21, [x19, #ARM_OFF_JSFrameRegisterState_sp]
     ARM_DISPATCH_NEXT 2
 .Lfast_cfunc_for_of_slow:
+    cmp w0, #3
+    b.eq .Literator_for_of_next_c
     cbz w0, .Lreload
     b .Ldone
 """
@@ -3276,6 +3489,8 @@ def _specialize_iterators(text, arr_iter_id, cfunc_iter_next):
     cmn x5, #1
     b.ne .L{p}iterator_for_of_next_c
     ldrh w6, [x4, #ARM_OFF_JSObject_class_id]
+    cmp w6, #ARM_CONST_JS_CLASS_BYTECODE_FUNCTION
+    b.eq .Lfast_cfunc_for_of_next
     cmp w6, #ARM_CONST_JS_CLASS_C_FUNCTION
     b.ne .L{p}iterator_for_of_next_c
     ldrb w6, [x4, #ARM_OFF_JSObject_u_cfunc_cproto]

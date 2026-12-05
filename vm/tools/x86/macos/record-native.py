@@ -126,6 +126,20 @@ def verify_hot_opt_section(opt_section, const_section):
         )
 
 
+def verify_alias_identity(defined_symbols, pairs):
+    """Verify Mach-O symbol aliases resolve to the exact addresses of their target functions."""
+    for alias_name, target_name in pairs:
+        alias_sym = defined_symbols.get("_" + alias_name)
+        target_sym = defined_symbols.get("_" + target_name)
+        if alias_sym is None or target_sym is None:
+            raise ValueError(f"Missing Mach-O alias pair: {alias_name} -> {target_name}")
+        if alias_sym["value"] != target_sym["value"]:
+            raise ValueError(
+                f"Mach-O alias address mismatch: {alias_name} ({hex(alias_sym['value'])}) "
+                f"!= {target_name} ({hex(target_sym['value'])})"
+            )
+
+
 def parse_eh_frame_fdes(eh_text):
     """Parse dwarfdump --eh-frame FDE blocks into (fde_offset, lo, hi, block_text)."""
     return [
@@ -315,6 +329,14 @@ def main():
         "JS_FastNullProto",
         "JS_FastIn",
         "JS_FastFClosure8",
+        "JS_FastDefineField",
+        "JS_FastCheckBrand",
+        "JS_FastAddBrand",
+        "JS_FastGetPrivateField",
+        "JS_FastPutPrivateField",
+        "JS_FastDefinePrivateField",
+        "JS_FastGetArrayElStrObj",
+        "JS_FastPutArrayElStrObj",
     )
     required = [
         vm["private_entry"],
@@ -333,6 +355,14 @@ def main():
         "JS_CVMRunFastSegment",
         "JS_CVMFastEligible",
     ]
+    if vm.get("native_c_invoke"):
+        required.extend(
+            (
+                "JS_LinuxHostExtraFast",
+                "qjs_linux_charcodeat_private",
+                "qjs_linux_math_imul_private",
+            )
+        )
     missing = [name for name in sorted(set(required)) if ("_" + name) not in defined_symbols]
     if missing:
         raise ValueError("Missing required native Mach-O symbols: " + ", ".join(missing[:20]))
@@ -347,9 +377,46 @@ def main():
     require_in_section("JS_LinuxVirtualArgumentsStep", varg_section, "__TEXT,__qjs_varg")
     for leaf_sym in fast_opt_leaves:
         require_in_section(leaf_sym, opt_section, "__TEXT,__qjs_opt")
-    for opt_asm_sym in ("JS_LinuxGetArrayElStrKey", "JS_LinuxPutArrayElObjInt"):
+    for opt_asm_sym in (
+        "JS_LinuxGetArrayElStrKey",
+        "JS_LinuxPutArrayElObjInt",
+        "JS_LinuxGetArrayElStrObj",
+        "JS_LinuxPutArrayElStrKey",
+        "JS_LinuxDefineField",
+        "JS_LinuxFClosure",
+        "JS_LinuxFClosure8",
+        "JS_LinuxCheckBrand",
+        "JS_LinuxAddBrand",
+        "JS_LinuxGetPrivateField",
+        "JS_LinuxPutPrivateField",
+        "JS_LinuxDefinePrivateField",
+    ):
         if ("_" + opt_asm_sym) in defined_symbols:
             require_in_section(opt_asm_sym, opt_section, "__TEXT,__qjs_opt")
+    if vm.get("native_c_invoke"):
+        cspc_section = macho.section("__TEXT", "__qjs_cspc")
+        if cspc_section["size"] == 0:
+            raise ValueError("Empty C-special fast-leaf code section")
+        if (cspc_section["flags"] & S_ATTR_PURE_INSTRUCTIONS) != S_ATTR_PURE_INSTRUCTIONS:
+            raise ValueError(
+                "Expected S_ATTR_PURE_INSTRUCTIONS on __TEXT,__qjs_cspc, got flags="
+                + hex(cspc_section["flags"])
+            )
+        require_in_section("qjs_linux_charcodeat_private", cspc_section, "__TEXT,__qjs_cspc")
+        require_in_section("qjs_linux_math_imul_private", cspc_section, "__TEXT,__qjs_cspc")
+        verify_alias_identity(
+            defined_symbols,
+            (
+                ("qjs_linux_core_js_function_apply", "js_function_apply"),
+                ("qjs_linux_core_js_function_call", "js_function_call"),
+                ("qjs_linux_core_js_array_push", "js_array_push"),
+                ("qjs_linux_core_js_math_imul", "js_math_imul"),
+                ("qjs_linux_core_js_math_min_max", "js_math_min_max"),
+                ("qjs_linux_core_js_string_charCodeAt", "js_string_charCodeAt"),
+                ("qjs_linux_core_js_object_create", "js_object_create"),
+                ("qjs_linux_core_js_reflect_apply", "js_reflect_apply"),
+            ),
+        )
 
     # Verify DWARF EH frame coverage for assembly VM entries and compact unwind / EH frame
     # coverage for compiled C entries.

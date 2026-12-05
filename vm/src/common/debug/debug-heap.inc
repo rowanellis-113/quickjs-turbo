@@ -42,6 +42,182 @@ static uint64_t qjs_hs_hash_u64(uint64_t x)
     return x;
 }
 
+static void *qjs_hs_def_malloc(void *opaque, size_t size)
+{
+    (void)opaque;
+    return malloc(size);
+}
+
+static void *qjs_hs_def_calloc(void *opaque, size_t count, size_t elem_size)
+{
+    (void)opaque;
+    return calloc(count, elem_size);
+}
+
+static void qjs_hs_def_free(void *opaque, void *ptr, size_t size)
+{
+    (void)opaque;
+    (void)size;
+    free(ptr);
+}
+
+static const QJSDebugSnapshotAllocator k_qjs_hs_default_allocator = {
+    qjs_hs_def_malloc, qjs_hs_def_calloc, NULL, qjs_hs_def_free, NULL,
+};
+
+typedef struct QjsHsMemLedger {
+    size_t live_bytes;
+    size_t peak_bytes;
+    size_t max_bytes; /* 0 = unlimited */
+    const QJSDebugSnapshotAllocator *alloc;
+} QjsHsMemLedger;
+
+static int qjs_hs_ledger_can_add(const QjsHsMemLedger *l, size_t bytes)
+{
+    if (!l || l->max_bytes == 0)
+        return 1;
+    if (bytes > l->max_bytes || bytes > l->max_bytes - l->live_bytes)
+        return 0;
+    return 1;
+}
+
+static void qjs_hs_ledger_add(QjsHsMemLedger *l, size_t bytes)
+{
+    if (!l)
+        return;
+    l->live_bytes += bytes;
+    if (l->live_bytes > l->peak_bytes)
+        l->peak_bytes = l->live_bytes;
+}
+
+static void qjs_hs_ledger_sub(QjsHsMemLedger *l, size_t bytes)
+{
+    if (!l)
+        return;
+    if (bytes <= l->live_bytes)
+        l->live_bytes -= bytes;
+    else
+        l->live_bytes = 0;
+}
+
+static void *qjs_hs_alloc(QjsHsMemLedger *l, size_t size)
+{
+    void *p;
+    if (size == 0)
+        size = 1;
+    if (!qjs_hs_ledger_can_add(l, size))
+        return NULL;
+    p = l->alloc->malloc_fn(l->alloc->opaque, size);
+    if (!p)
+        return NULL;
+    qjs_hs_ledger_add(l, size);
+    return p;
+}
+
+static void *qjs_hs_calloc(QjsHsMemLedger *l, size_t count, size_t elem_size)
+{
+    size_t total;
+    void *p;
+    if (count == 0 || elem_size == 0)
+        return qjs_hs_alloc(l, 1);
+    if (count > SIZE_MAX / elem_size)
+        return NULL;
+    total = count * elem_size;
+    if (!qjs_hs_ledger_can_add(l, total))
+        return NULL;
+    p = l->alloc->calloc_fn(l->alloc->opaque, count, elem_size);
+    if (!p)
+        return NULL;
+    qjs_hs_ledger_add(l, total);
+    return p;
+}
+
+static void qjs_hs_free(QjsHsMemLedger *l, void *ptr, size_t size)
+{
+    if (!ptr)
+        return;
+    l->alloc->free_fn(l->alloc->opaque, ptr, size);
+    qjs_hs_ledger_sub(l, size);
+}
+
+static void *qjs_hs_realloc(QjsHsMemLedger *l, void *ptr, size_t old_bytes, size_t new_bytes)
+{
+    if (new_bytes == old_bytes)
+        return ptr;
+    if (!ptr)
+        return qjs_hs_alloc(l, new_bytes);
+    if (new_bytes == 0) {
+        qjs_hs_free(l, ptr, old_bytes);
+        return NULL;
+    }
+    /* Class IV: shrink (in-place deducts without peak change; relocating shrink
+     * accounts for transient old_bytes + new_bytes coexistence peak). */
+    if (new_bytes < old_bytes) {
+        if (l->alloc->try_expand_in_place_fn &&
+            l->alloc->try_expand_in_place_fn(l->alloc->opaque, ptr, old_bytes, new_bytes)) {
+            qjs_hs_ledger_sub(l, old_bytes - new_bytes);
+            return ptr;
+        }
+        if (!qjs_hs_ledger_can_add(l, new_bytes))
+            return NULL;
+        if (l->alloc == &k_qjs_hs_default_allocator) {
+            void *np;
+            qjs_hs_ledger_add(l, new_bytes);
+            np = realloc(ptr, new_bytes);
+            if (!np) {
+                qjs_hs_ledger_sub(l, new_bytes);
+                return NULL;
+            }
+            qjs_hs_ledger_sub(l, old_bytes);
+            return np;
+        }
+        {
+            void *np = l->alloc->malloc_fn(l->alloc->opaque, new_bytes);
+            if (!np)
+                return NULL;
+            qjs_hs_ledger_add(l, new_bytes);
+            memcpy(np, ptr, new_bytes);
+            l->alloc->free_fn(l->alloc->opaque, ptr, old_bytes);
+            qjs_hs_ledger_sub(l, old_bytes);
+            return np;
+        }
+    }
+    /* Class III: contiguous growth — try observable in-place expansion first,
+     * then observable relocating coexistence (malloc + memcpy + free). */
+    {
+        size_t delta = new_bytes - old_bytes;
+        void *np;
+        if (!qjs_hs_ledger_can_add(l, delta))
+            return NULL;
+        if (l->alloc->try_expand_in_place_fn &&
+            l->alloc->try_expand_in_place_fn(l->alloc->opaque, ptr, old_bytes, new_bytes)) {
+            qjs_hs_ledger_add(l, delta);
+            return ptr;
+        }
+        if (!qjs_hs_ledger_can_add(l, new_bytes))
+            return NULL;
+        np = l->alloc->malloc_fn(l->alloc->opaque, new_bytes);
+        if (!np)
+            return NULL;
+        qjs_hs_ledger_add(l, new_bytes);
+        memcpy(np, ptr, old_bytes);
+        l->alloc->free_fn(l->alloc->opaque, ptr, old_bytes);
+        qjs_hs_ledger_sub(l, old_bytes);
+        return np;
+    }
+}
+
+static char *qjs_hs_strdup_len(QjsHsMemLedger *l, const char *s, size_t len)
+{
+    char *copy = (char *)qjs_hs_alloc(l, len + 1u);
+    if (!copy)
+        return NULL;
+    if (len > 0)
+        memcpy(copy, s, len);
+    copy[len] = '\0';
+    return copy;
+}
+
 static void qjs_dbg_heap_ids_free(QJSDebugHost *host)
 {
     if (!host)
@@ -52,18 +228,33 @@ static void qjs_dbg_heap_ids_free(QJSDebugHost *host)
     host->heap_id_cap = 0;
     host->heap_id_len = 0;
     host->heap_id_tombstones = 0;
+    host->persistent_heap_id_bytes = 0;
 }
+
+static QjsHsMemLedger *qjs_hs_active_ledger(QJSDebugHost *host);
 
 static int qjs_dbg_heap_ids_rehash(QJSDebugHost *host, uint32_t new_cap)
 {
     QJSDebugHeapIdEntry *old_entries = host->heap_id_entries;
     uint32_t old_cap = host->heap_id_cap;
-    QJSDebugHeapIdEntry *entries =
-        (QJSDebugHeapIdEntry *)calloc(new_cap, sizeof(QJSDebugHeapIdEntry));
+    size_t old_bytes = (size_t)old_cap * sizeof(QJSDebugHeapIdEntry);
+    size_t new_bytes;
+    QjsHsMemLedger *ledger = qjs_hs_active_ledger(host);
+    QJSDebugHeapIdEntry *entries;
     uint32_t i, mask = new_cap - 1u;
 
+    size_t cap_sz = (size_t)new_cap;
+    if (cap_sz == 0 || cap_sz > SIZE_MAX / sizeof(QJSDebugHeapIdEntry))
+        return -1;
+    new_bytes = cap_sz * sizeof(QJSDebugHeapIdEntry);
+    /* Class II: dual-table hash rebuild pre-check & peak coexistence accounting. */
+    if (ledger && !qjs_hs_ledger_can_add(ledger, new_bytes))
+        return -1;
+    entries = (QJSDebugHeapIdEntry *)calloc(new_cap, sizeof(QJSDebugHeapIdEntry));
     if (!entries)
         return -1;
+    if (ledger)
+        qjs_hs_ledger_add(ledger, new_bytes);
     for (i = 0; i < old_cap; i++) {
         if (old_entries[i].used != 1)
             continue;
@@ -73,9 +264,12 @@ static int qjs_dbg_heap_ids_rehash(QJSDebugHost *host, uint32_t new_cap)
         entries[slot] = old_entries[i];
     }
     free(old_entries);
+    if (ledger)
+        qjs_hs_ledger_sub(ledger, old_bytes);
     host->heap_id_entries = entries;
     host->heap_id_cap = new_cap;
     host->heap_id_tombstones = 0;
+    host->persistent_heap_id_bytes = new_bytes;
     return 0;
 }
 
@@ -198,6 +392,12 @@ static void qjs_debug_on_array_buffer_free_slow(JSRuntime *rt, const JSObject *p
     host = rt->debugger;
     if (!host || host->active_heap_builder != NULL || !qjs_dbg_heap_id_contains(host, abuf->data))
         return;
+    if (qjs_array_buffer_is_alias(abuf)) {
+        /* Aliased ArrayBuffers share one backing store via QJSArrayBufferAliasOwner.
+         * Invalidation happens in qjs_array_buffer_alias_realloc when ref_count reaches 0
+         * so surviving aliases keep a stable heap snapshot ID across detach and GC. */
+        return;
+    }
     if (abuf->shared) {
         /* A SharedArrayBuffer backing store is reference-counted across wrappers and workers.
          * Keep its persistent ID as long as another live SharedArrayBuffer wrapper in this
@@ -431,8 +631,13 @@ typedef struct QjsHsPtrSlot {
 struct QjsHsBuilder {
     JSRuntime *rt;
     QJSDebugHost *host;
+    QjsHsMemLedger ledger;
+    QJSDebugSnapshotAbortCheckFn should_abort;
+    void *abort_opaque;
+    uint32_t abort_poll_counter;
     uint8_t capture_numeric;
     uint8_t oom;
+    uint8_t aborted;
 
     /* Pre-escaped deduplicated string table. */
     QjsHsStrEntry *strs;
@@ -461,6 +666,26 @@ struct QjsHsBuilder {
     uint32_t str_internal_idx;
 };
 
+static QjsHsMemLedger *qjs_hs_active_ledger(QJSDebugHost *host)
+{
+    if (!host || !host->active_heap_builder)
+        return NULL;
+    return &host->active_heap_builder->ledger;
+}
+
+static int qjs_hs_check_abort(struct QjsHsBuilder *b)
+{
+    if (!b || b->aborted)
+        return 1;
+    if (!b->should_abort)
+        return 0;
+    if ((b->abort_poll_counter++ & 63u) == 0u && b->should_abort(b->abort_opaque)) {
+        b->aborted = 1;
+        return 1;
+    }
+    return 0;
+}
+
 static uint64_t qjs_hs_fnv1a(const char *s, size_t len)
 {
     uint64_t h = UINT64_C(0xcbf29ce484222325);
@@ -473,6 +698,7 @@ static uint64_t qjs_hs_fnv1a(const char *s, size_t len)
 }
 
 typedef struct QjsHsEscBuf {
+    QjsHsMemLedger *ledger;
     char *data;
     size_t len;
     size_t cap;
@@ -488,7 +714,7 @@ static void qjs_hs_eb_put(QjsHsEscBuf *eb, const char *s, size_t n)
         char *nd;
         while (ncap < eb->len + n + 1)
             ncap *= 2;
-        nd = (char *)realloc(eb->data, ncap);
+        nd = (char *)qjs_hs_realloc(eb->ledger, eb->data, eb->cap, ncap);
         if (!nd) {
             eb->err = 1;
             return;
@@ -607,7 +833,7 @@ static void qjs_hs_eb_escape_jsstring(QjsHsEscBuf *eb, JSString *str, uint32_t m
 
 static int qjs_hs_str_rehash(struct QjsHsBuilder *b, uint32_t new_cap)
 {
-    uint32_t *nb = (uint32_t *)calloc(new_cap, sizeof(uint32_t));
+    uint32_t *nb = (uint32_t *)qjs_hs_calloc(&b->ledger, new_cap, sizeof(uint32_t));
     uint32_t i, mask = new_cap - 1u;
     if (!nb) {
         b->oom = 1;
@@ -619,7 +845,7 @@ static int qjs_hs_str_rehash(struct QjsHsBuilder *b, uint32_t new_cap)
             slot = (slot + 1u) & mask;
         nb[slot] = i + 1u;
     }
-    free(b->str_hash_buckets);
+    qjs_hs_free(&b->ledger, b->str_hash_buckets, (size_t)b->str_hash_cap * sizeof(uint32_t));
     b->str_hash_buckets = nb;
     b->str_hash_cap = new_cap;
     return 0;
@@ -631,7 +857,7 @@ static uint32_t qjs_hs_intern_escaped(struct QjsHsBuilder *b, const char *esc, s
     uint32_t mask, slot;
     char *copy;
 
-    if (b->oom)
+    if (b->oom || b->aborted)
         return 0;
     if (!esc) {
         esc = "";
@@ -655,7 +881,8 @@ static uint32_t qjs_hs_intern_escaped(struct QjsHsBuilder *b, const char *esc, s
     }
     if (b->str_len == b->str_cap) {
         uint32_t ncap = b->str_cap ? b->str_cap * 2u : 256u;
-        QjsHsStrEntry *ns = (QjsHsStrEntry *)realloc(b->strs, ncap * sizeof(*ns));
+        QjsHsStrEntry *ns = (QjsHsStrEntry *)qjs_hs_realloc(
+            &b->ledger, b->strs, (size_t)b->str_cap * sizeof(*ns), (size_t)ncap * sizeof(*ns));
         if (!ns) {
             b->oom = 1;
             return 0;
@@ -663,7 +890,7 @@ static uint32_t qjs_hs_intern_escaped(struct QjsHsBuilder *b, const char *esc, s
         b->strs = ns;
         b->str_cap = ncap;
     }
-    copy = qjs_dbg_strdup_len(esc, len);
+    copy = qjs_hs_strdup_len(&b->ledger, esc, len);
     if (!copy) {
         b->oom = 1;
         return 0;
@@ -685,14 +912,15 @@ static uint32_t qjs_hs_intern_cstr(struct QjsHsBuilder *b, const char *s)
     if (!s || !s[0])
         return 0;
     memset(&eb, 0, sizeof(eb));
+    eb.ledger = &b->ledger;
     qjs_hs_eb_escape_utf8(&eb, s, strlen(s));
     if (eb.err) {
-        free(eb.data);
+        qjs_hs_free(&b->ledger, eb.data, eb.cap);
         b->oom = 1;
         return 0;
     }
     idx = qjs_hs_intern_escaped(b, eb.data ? eb.data : "", eb.len);
-    free(eb.data);
+    qjs_hs_free(&b->ledger, eb.data, eb.cap);
     return idx;
 }
 
@@ -703,14 +931,15 @@ static uint32_t qjs_hs_intern_jsstring(struct QjsHsBuilder *b, JSString *str, ui
     if (!str || str->len == 0)
         return 0;
     memset(&eb, 0, sizeof(eb));
+    eb.ledger = &b->ledger;
     qjs_hs_eb_escape_jsstring(&eb, str, max_units);
     if (eb.err) {
-        free(eb.data);
+        qjs_hs_free(&b->ledger, eb.data, eb.cap);
         b->oom = 1;
         return 0;
     }
     idx = qjs_hs_intern_escaped(b, eb.data ? eb.data : "", eb.len);
-    free(eb.data);
+    qjs_hs_free(&b->ledger, eb.data, eb.cap);
     return idx;
 }
 
@@ -732,17 +961,18 @@ static uint32_t qjs_hs_intern_atom(struct QjsHsBuilder *b, JSAtom atom)
                 QjsHsEscBuf eb;
                 uint32_t idx;
                 memset(&eb, 0, sizeof(eb));
+                eb.ledger = &b->ledger;
                 qjs_hs_eb_put(&eb, "Symbol(", 7);
                 if (p->len > 0)
                     qjs_hs_eb_escape_jsstring(&eb, p, QJS_HS_STR_PREVIEW_MAX);
                 qjs_hs_eb_putc(&eb, ')');
                 if (eb.err) {
-                    free(eb.data);
+                    qjs_hs_free(&b->ledger, eb.data, eb.cap);
                     b->oom = 1;
                     return 0;
                 }
                 idx = qjs_hs_intern_escaped(b, eb.data ? eb.data : "", eb.len);
-                free(eb.data);
+                qjs_hs_free(&b->ledger, eb.data, eb.cap);
                 return idx;
             }
             return qjs_hs_intern_jsstring(b, p, QJS_HS_STR_PREVIEW_MAX);
@@ -753,7 +983,7 @@ static uint32_t qjs_hs_intern_atom(struct QjsHsBuilder *b, JSAtom atom)
 
 static int qjs_hs_ptr_rehash(struct QjsHsBuilder *b, uint32_t new_cap)
 {
-    QjsHsPtrSlot *ns = (QjsHsPtrSlot *)calloc(new_cap, sizeof(*ns));
+    QjsHsPtrSlot *ns = (QjsHsPtrSlot *)qjs_hs_calloc(&b->ledger, new_cap, sizeof(*ns));
     uint32_t i, mask = new_cap - 1u;
     if (!ns) {
         b->oom = 1;
@@ -769,7 +999,7 @@ static int qjs_hs_ptr_rehash(struct QjsHsBuilder *b, uint32_t new_cap)
             slot = (slot + 1u) & mask;
         ns[slot] = b->ptr_slots[i];
     }
-    free(b->ptr_slots);
+    qjs_hs_free(&b->ledger, b->ptr_slots, (size_t)b->ptr_cap * sizeof(*ns));
     b->ptr_slots = ns;
     b->ptr_cap = new_cap;
     return 0;
@@ -826,11 +1056,12 @@ static uint32_t qjs_hs_add_node(struct QjsHsBuilder *b, uint8_t type, uint8_t ki
                                 uint32_t name_idx, uint64_t id, uint32_t self_size, const void *ptr)
 {
     uint32_t idx;
-    if (b->oom)
+    if (b->oom || b->aborted)
         return UINT32_MAX;
     if (b->node_len == b->node_cap) {
         uint32_t ncap = b->node_cap ? b->node_cap * 2u : 512u;
-        QjsHsNode *nn = (QjsHsNode *)realloc(b->nodes, ncap * sizeof(*nn));
+        QjsHsNode *nn = (QjsHsNode *)qjs_hs_realloc(
+            &b->ledger, b->nodes, (size_t)b->node_cap * sizeof(*nn), (size_t)ncap * sizeof(*nn));
         if (!nn) {
             b->oom = 1;
             return UINT32_MAX;
@@ -864,11 +1095,12 @@ static void qjs_hs_add_edge(struct QjsHsBuilder *b, uint32_t from_node, uint8_t 
                             uint32_t name_or_index, uint32_t to_node)
 {
     QjsHsEdge *e;
-    if (b->oom || from_node >= b->node_len || to_node >= b->node_len)
+    if (b->oom || b->aborted || from_node >= b->node_len || to_node >= b->node_len)
         return;
     if (b->edge_len == b->edge_cap) {
         uint32_t ncap = b->edge_cap ? b->edge_cap * 2u : 1024u;
-        QjsHsEdge *ne = (QjsHsEdge *)realloc(b->edges, ncap * sizeof(*ne));
+        QjsHsEdge *ne = (QjsHsEdge *)qjs_hs_realloc(
+            &b->ledger, b->edges, (size_t)b->edge_cap * sizeof(*ne), (size_t)ncap * sizeof(*ne));
         if (!ne) {
             b->oom = 1;
             return;
@@ -1183,12 +1415,15 @@ static uint32_t qjs_hs_ensure_symbol(struct QjsHsBuilder *b, JSAtomStruct *sym)
     if (qjs_hs_ptr_find(b, sym, QJS_HS_KIND_SYMBOL, &idx))
         return idx;
     memset(&eb, 0, sizeof(eb));
+    eb.ledger = &b->ledger;
     qjs_hs_eb_put(&eb, "Symbol(", 7);
     if (sym->len > 0)
         qjs_hs_eb_escape_jsstring(&eb, sym, QJS_HS_STR_PREVIEW_MAX);
     qjs_hs_eb_putc(&eb, ')');
+    if (eb.err)
+        b->oom = 1;
     name_idx = eb.err ? 0 : qjs_hs_intern_escaped(b, eb.data ? eb.data : "", eb.len);
-    free(eb.data);
+    qjs_hs_free(&b->ledger, eb.data, eb.cap);
     sz = (uint32_t)(sizeof(JSString) + ((size_t)sym->len << sym->is_wide_char));
     id = qjs_dbg_heap_id_assign(b->host, sym, QJS_HS_KIND_SYMBOL, 0);
     if (id == 0) {
@@ -1710,12 +1945,76 @@ static void qjs_hs_builder_free(struct QjsHsBuilder *b)
 {
     uint32_t i;
     for (i = 0; i < b->str_len; i++)
-        free(b->strs[i].escaped);
-    free(b->strs);
-    free(b->str_hash_buckets);
-    free(b->ptr_slots);
-    free(b->nodes);
-    free(b->edges);
+        qjs_hs_free(&b->ledger, b->strs[i].escaped, (size_t)b->strs[i].len + 1u);
+    qjs_hs_free(&b->ledger, b->strs, (size_t)b->str_cap * sizeof(*b->strs));
+    qjs_hs_free(&b->ledger, b->str_hash_buckets, (size_t)b->str_hash_cap * sizeof(uint32_t));
+    qjs_hs_free(&b->ledger, b->ptr_slots, (size_t)b->ptr_cap * sizeof(*b->ptr_slots));
+    qjs_hs_free(&b->ledger, b->nodes, (size_t)b->node_cap * sizeof(*b->nodes));
+    qjs_hs_free(&b->ledger, b->edges, (size_t)b->edge_cap * sizeof(*b->edges));
+}
+
+JS_EXTERN int QJS_DebugGetHeapSnapshotMemoryStats(JSRuntime *rt, size_t *out_last_peak_bytes,
+                                                  size_t *out_persistent_id_bytes)
+{
+    if (!rt)
+        return -1;
+    if (out_last_peak_bytes)
+        *out_last_peak_bytes = rt->debugger ? rt->debugger->last_snapshot_peak_bytes : 0;
+    if (out_persistent_id_bytes)
+        *out_persistent_id_bytes = rt->debugger ? rt->debugger->persistent_heap_id_bytes : 0;
+    return 0;
+}
+
+JS_EXTERN int qjs_debug_test_hs_realloc_shrink_probe(const QJSDebugSnapshotAllocator *alloc,
+                                                     size_t max_bytes, size_t initial_bytes,
+                                                     size_t shrink_bytes, int *out_shrunk,
+                                                     size_t *out_live_bytes, size_t *out_peak_bytes)
+{
+    QjsHsMemLedger l;
+    uint8_t *p, *np;
+    size_t i, final_bytes;
+
+    if (initial_bytes == 0 || shrink_bytes == 0 || shrink_bytes >= initial_bytes)
+        return -1;
+    memset(&l, 0, sizeof(l));
+    l.alloc = alloc ? alloc : &k_qjs_hs_default_allocator;
+    l.max_bytes = max_bytes;
+
+    p = (uint8_t *)qjs_hs_alloc(&l, initial_bytes);
+    if (!p)
+        return -1;
+    for (i = 0; i < initial_bytes; i++)
+        p[i] = (uint8_t)((i * 13u + 7u) & 0xFFu);
+
+    np = (uint8_t *)qjs_hs_realloc(&l, p, initial_bytes, shrink_bytes);
+    if (np) {
+        for (i = 0; i < shrink_bytes; i++) {
+            if (np[i] != (uint8_t)((i * 13u + 7u) & 0xFFu)) {
+                qjs_hs_free(&l, np, shrink_bytes);
+                return -2;
+            }
+        }
+        p = np;
+        final_bytes = shrink_bytes;
+        if (out_shrunk)
+            *out_shrunk = 1;
+    } else {
+        for (i = 0; i < initial_bytes; i++) {
+            if (p[i] != (uint8_t)((i * 13u + 7u) & 0xFFu)) {
+                qjs_hs_free(&l, p, initial_bytes);
+                return -3;
+            }
+        }
+        final_bytes = initial_bytes;
+        if (out_shrunk)
+            *out_shrunk = 0;
+    }
+    if (out_live_bytes)
+        *out_live_bytes = l.live_bytes;
+    if (out_peak_bytes)
+        *out_peak_bytes = l.peak_bytes;
+    qjs_hs_free(&l, p, final_bytes);
+    return l.live_bytes == 0 ? 0 : -4;
 }
 
 JS_EXTERN int QJS_DebugTakeHeapSnapshot(JSRuntime *rt, JSContext *ctx,
@@ -1733,16 +2032,26 @@ JS_EXTERN int QJS_DebugTakeHeapSnapshot(JSRuntime *rt, JSContext *ctx,
     QjsHsEdge *sorted_edges = NULL;
     uint8_t *visited = NULL;
     uint32_t *bfs_q = NULL;
+    size_t edge_starts_bytes = 0, edge_cursor_bytes = 0, sorted_edges_bytes = 0;
+    size_t visited_bytes = 0, bfs_q_bytes = 0, st_buf_bytes = 0;
     QjsHsStream st;
     int report_progress = 0;
     int treat_globals_as_roots = 0;
+    int has_ext_opts = 0;
     int rc = -1;
 
     (void)ctx;
     if (!rt || !chunk_fn)
         return -1;
-    if (opts && opts->struct_size != 0 && opts->struct_size != sizeof(*opts))
-        return -1;
+    if (opts) {
+        if (opts->struct_size == 0 ||
+            opts->struct_size == offsetof(QJSDebugHeapSnapshotOptions, max_native_bytes))
+            has_ext_opts = 0;
+        else if (opts->struct_size == sizeof(*opts))
+            has_ext_opts = 1;
+        else
+            return -1;
+    }
     if (rt->in_free || rt->gc_phase != JS_GC_PHASE_NONE)
         return -1;
 
@@ -1758,8 +2067,28 @@ JS_EXTERN int QJS_DebugTakeHeapSnapshot(JSRuntime *rt, JSContext *ctx,
     }
 
     memset(&b, 0, sizeof(b));
+    memset(&st, 0, sizeof(st));
     b.rt = rt;
     b.host = host;
+    b.ledger.alloc = &k_qjs_hs_default_allocator;
+    b.ledger.live_bytes = host->persistent_heap_id_bytes;
+    b.ledger.peak_bytes = host->persistent_heap_id_bytes;
+    if (has_ext_opts && opts) {
+        b.ledger.max_bytes = opts->max_native_bytes;
+        if (opts->allocator) {
+            if (!opts->allocator->malloc_fn || !opts->allocator->calloc_fn ||
+                !opts->allocator->free_fn)
+                return -1;
+            b.ledger.alloc = opts->allocator;
+        }
+        b.should_abort = opts->should_abort;
+        b.abort_opaque = opts->abort_opaque;
+    }
+    if (b.ledger.max_bytes > 0 && b.ledger.live_bytes > b.ledger.max_bytes) {
+        host->last_snapshot_peak_bytes = b.ledger.peak_bytes;
+        return -1;
+    }
+    host->active_heap_builder = &b;
     b.capture_numeric = (opts && opts->capture_numeric_value) ? 1 : 0;
     /* Fixed synthetic roots use 1, 2, 4, 6, 8, 10, 12; ephemeral numeric nodes use even >= 14;
      * persistent heap entities use monotonic odd IDs >= 15 stored on host->heap_id_entries. */
@@ -1795,8 +2124,10 @@ JS_EXTERN int QJS_DebugTakeHeapSnapshot(JSRuntime *rt, JSContext *ctx,
             continue;
 #endif
         JSGCObjectHeader *gp = list_entry(el, JSGCObjectHeader, link);
+        if (qjs_hs_check_abort(&b))
+            goto cleanup;
         (void)qjs_hs_ensure_gc_obj(&b, gp);
-        if (b.oom)
+        if (b.oom || b.aborted)
             goto cleanup;
     }
 
@@ -1871,30 +2202,44 @@ JS_EXTERN int QJS_DebugTakeHeapSnapshot(JSRuntime *rt, JSContext *ctx,
     list_for_each(el, &rt->job_list)
     {
         JSJobEntry *je = list_entry(el, JSJobEntry, link);
-        int k;
-        for (k = 0; k < je->argc; k++)
+        int k = 0;
+        if (je->job_func == js_async_func_fast_resume_job && je->argc >= 1) {
+            JSAsyncFunctionData *as = (JSAsyncFunctionData *)JS_VALUE_GET_PTR(je->argv[0]);
+            if (as) {
+                uint32_t as_node = qjs_hs_ensure_gc_obj(&b, &as->header);
+                if (as_node != UINT32_MAX)
+                    qjs_hs_add_edge(&b, job_root, QJS_HS_EDGE_ELEMENT, job_elem++, as_node);
+            }
+            k = 1;
+        }
+        for (; k < je->argc; k++)
             qjs_hs_add_val_edge(&b, job_root, QJS_HS_EDGE_ELEMENT, job_elem++, je->argv[k]);
     }
     qjs_hs_add_val_edge(&b, gc_roots, QJS_HS_EDGE_INTERNAL,
                         qjs_hs_intern_cstr(&b, "current_exception"), rt->current_exception);
 
     /* 4. Extract outgoing edges from all nodes (growing loop handles newly discovered strings/ropes). */
-    host->active_heap_builder = &b;
     for (i = 0; i < b.node_len; i++) {
+        if (qjs_hs_check_abort(&b))
+            break;
         qjs_hs_extract_node_edges(&b, i);
-        if (b.oom)
+        if (b.oom || b.aborted)
             break;
     }
-    host->active_heap_builder = NULL;
-    if (b.oom)
+    if (b.oom || b.aborted)
         goto cleanup;
 
     /* 5. Reachability BFS from super_root so every live node is dominated by node 0. */
-    edge_starts = (uint32_t *)malloc((b.node_len + 1u) * sizeof(uint32_t));
-    edge_cursor = (uint32_t *)malloc(b.node_len * sizeof(uint32_t));
-    sorted_edges = (QjsHsEdge *)malloc((b.edge_len ? b.edge_len : 1u) * sizeof(QjsHsEdge));
-    visited = (uint8_t *)calloc(b.node_len, sizeof(uint8_t));
-    bfs_q = (uint32_t *)malloc(b.node_len * sizeof(uint32_t));
+    edge_starts_bytes = (size_t)(b.node_len + 1u) * sizeof(uint32_t);
+    edge_cursor_bytes = (size_t)b.node_len * sizeof(uint32_t);
+    sorted_edges_bytes = (size_t)(b.edge_len ? b.edge_len : 1u) * sizeof(QjsHsEdge);
+    visited_bytes = (size_t)b.node_len * sizeof(uint8_t);
+    bfs_q_bytes = (size_t)b.node_len * sizeof(uint32_t);
+    edge_starts = (uint32_t *)qjs_hs_alloc(&b.ledger, edge_starts_bytes);
+    edge_cursor = (uint32_t *)qjs_hs_alloc(&b.ledger, edge_cursor_bytes);
+    sorted_edges = (QjsHsEdge *)qjs_hs_alloc(&b.ledger, sorted_edges_bytes);
+    visited = (uint8_t *)qjs_hs_calloc(&b.ledger, b.node_len, sizeof(uint8_t));
+    bfs_q = (uint32_t *)qjs_hs_alloc(&b.ledger, bfs_q_bytes);
     if (!edge_starts || !edge_cursor || !sorted_edges || !visited || !bfs_q)
         goto cleanup;
 
@@ -1949,12 +2294,14 @@ JS_EXTERN int QJS_DebugTakeHeapSnapshot(JSRuntime *rt, JSContext *ctx,
             }
         }
     }
-    if (b.oom)
+    if (b.oom || b.aborted || qjs_hs_check_abort(&b))
         goto cleanup;
 
     /* 6. Final linear counting-sort of edges strictly grouped by from_node = 0 .. node_len - 1. */
-    free(sorted_edges);
-    sorted_edges = (QjsHsEdge *)malloc((b.edge_len ? b.edge_len : 1u) * sizeof(QjsHsEdge));
+    qjs_hs_free(&b.ledger, sorted_edges, sorted_edges_bytes);
+    sorted_edges = NULL;
+    sorted_edges_bytes = (size_t)(b.edge_len ? b.edge_len : 1u) * sizeof(QjsHsEdge);
+    sorted_edges = (QjsHsEdge *)qjs_hs_alloc(&b.ledger, sorted_edges_bytes);
     if (!sorted_edges)
         goto cleanup;
     {
@@ -1972,8 +2319,8 @@ JS_EXTERN int QJS_DebugTakeHeapSnapshot(JSRuntime *rt, JSContext *ctx,
     }
 
     /* 7. Stream V8 .heapsnapshot JSON in 64 KiB chunks. */
-    memset(&st, 0, sizeof(st));
-    st.buf = (char *)malloc(QJS_HS_STREAM_CHUNK_SIZE);
+    st_buf_bytes = QJS_HS_STREAM_CHUNK_SIZE;
+    st.buf = (char *)qjs_hs_alloc(&b.ledger, st_buf_bytes);
     if (!st.buf)
         goto cleanup;
     st.cap = QJS_HS_STREAM_CHUNK_SIZE;
@@ -2006,6 +2353,10 @@ JS_EXTERN int QJS_DebugTakeHeapSnapshot(JSRuntime *rt, JSContext *ctx,
 
         for (i = 0; i < b.node_len && !st.err; i++) {
             const QjsHsNode *nd = &b.nodes[i];
+            if (qjs_hs_check_abort(&b)) {
+                st.err = 1;
+                break;
+            }
             if (i > 0)
                 qjs_hs_stream_write(&st, ",", 1);
             qjs_hs_stream_u64(&st, nd->type);
@@ -2025,6 +2376,10 @@ JS_EXTERN int QJS_DebugTakeHeapSnapshot(JSRuntime *rt, JSContext *ctx,
         qjs_hs_stream_puts(&st, "],\"edges\":[");
         for (i = 0; i < b.edge_len && !st.err; i++) {
             const QjsHsEdge *ed = &sorted_edges[i];
+            if (qjs_hs_check_abort(&b)) {
+                st.err = 1;
+                break;
+            }
             if (i > 0)
                 qjs_hs_stream_write(&st, ",", 1);
             qjs_hs_stream_u64(&st, ed->type);
@@ -2041,6 +2396,10 @@ JS_EXTERN int QJS_DebugTakeHeapSnapshot(JSRuntime *rt, JSContext *ctx,
             &st, "],\"trace_function_infos\":[],\"trace_tree\":[],\"samples\":[],\"locations\":[],"
                  "\"strings\":[");
         for (i = 0; i < b.str_len && !st.err; i++) {
+            if (qjs_hs_check_abort(&b)) {
+                st.err = 1;
+                break;
+            }
             if (i > 0)
                 qjs_hs_stream_write(&st, ",", 1);
             qjs_hs_stream_write(&st, "\"", 1);
@@ -2051,21 +2410,22 @@ JS_EXTERN int QJS_DebugTakeHeapSnapshot(JSRuntime *rt, JSContext *ctx,
         qjs_hs_stream_puts(&st, "]}");
         qjs_hs_stream_flush(&st);
 
-        if (!st.err) {
+        if (!st.err && !b.aborted) {
             if (report_progress && progress_fn)
                 progress_fn(prog_total, prog_total, 1, opaque);
             rc = 0;
         }
     }
-    free(st.buf);
 
 cleanup:
     host->active_heap_builder = NULL;
-    free(bfs_q);
-    free(visited);
-    free(sorted_edges);
-    free(edge_cursor);
-    free(edge_starts);
+    host->last_snapshot_peak_bytes = b.ledger.peak_bytes;
+    qjs_hs_free(&b.ledger, st.buf, st_buf_bytes);
+    qjs_hs_free(&b.ledger, bfs_q, bfs_q_bytes);
+    qjs_hs_free(&b.ledger, visited, visited_bytes);
+    qjs_hs_free(&b.ledger, sorted_edges, sorted_edges_bytes);
+    qjs_hs_free(&b.ledger, edge_cursor, edge_cursor_bytes);
+    qjs_hs_free(&b.ledger, edge_starts, edge_starts_bytes);
     qjs_hs_builder_free(&b);
     return rc;
 }

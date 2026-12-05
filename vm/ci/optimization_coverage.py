@@ -10,7 +10,7 @@ import subprocess
 
 VM = Path(__file__).resolve().parents[1]
 SUFFIXES = {".c", ".h", ".inc", ".S", ".s", ".asm", ".py"}
-TARGETS = ("qjs-core", "qjs", "qjs-libc", "qjs-cdp")
+TARGETS = ("qjs-core", "qjs", "qjs-libc", "qjs-cdp-core", "qjs-cdp")
 
 
 def inventory():

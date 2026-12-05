@@ -3547,6 +3547,187 @@ int lre_get_alloc_count(const uint8_t *bc_buf)
     return re_capture_count(bc_buf) * 2 + bc_buf[RE_HEADER_REGISTER_COUNT];
 }
 
+#ifndef DUMP_EXEC
+#ifdef QJS_TEST_REGEXP_TRAILING_SCAN_COUNTER
+extern uint64_t qjs_test_regexp_trailing_scan_count;
+#endif
+/* Sound stateless prefilter for compact unanchored 8-bit regexes whose final consuming atom
+ * strictly dominates REOP_save_end(0) + REOP_match (e.g., /(?:^|&)[^=&]*[%+]/).
+ * Anchored and sticky regexes (re_search_prefix_len != 11) are declined immediately so
+ * O(1) start-position mismatches never scan the full input.
+ * Returns 1 if match is impossible (fast reject), 0 to proceed with full lre_exec. */
+static int re_exec_trailing_ascii_reject(const uint8_t *bc_buf, size_t size, const uint8_t *cbuf,
+                                         int cindex, int clen)
+{
+    const uint8_t *bc = bc_buf + RE_HEADER_LEN;
+    uint32_t pos = 11, last_op_pc = 11, max_jump = 11;
+    uint8_t req[4] = {0};
+    unsigned n_req = 0;
+
+    if (size < 17 || size > 128 || cindex < 0 || cindex > clen || (clen - cindex) > 65536)
+        return 0;
+    if (re_search_prefix_len(bc, size) != 11)
+        return 0;
+    if (bc[size - 3] != REOP_save_end || bc[size - 2] != 0 || bc[size - 1] != REOP_match)
+        return 0;
+
+    uint32_t body_end = (uint32_t)(size - 3);
+    while (pos < body_end) {
+        uint8_t op = bc[pos];
+        if (op >= REOP_COUNT)
+            return 0;
+        uint32_t len = reopcode_info[op].size;
+        if (!len || len > body_end - pos)
+            return 0;
+        switch (op) {
+        case REOP_match:
+        case REOP_prev:
+        case REOP_backward_back_reference:
+        case REOP_backward_back_reference_i:
+        case REOP_backward_back_reference16:
+        case REOP_backward_back_reference_i16:
+            return 0;
+        case REOP_goto:
+        case REOP_split_goto_first:
+        case REOP_split_next_first:
+        case REOP_split_guard_goto_first:
+        case REOP_split_guard_next_first:
+        case REOP_lookahead:
+        case REOP_negative_lookahead: {
+            int64_t tgt = (int64_t)pos + len + (int32_t)get_u32(bc + pos + 1);
+            if (tgt < 0 || tgt > (int64_t)size)
+                return 0;
+            if ((uint32_t)tgt > max_jump)
+                max_jump = (uint32_t)tgt;
+            break;
+        }
+        case REOP_loop: {
+            int64_t tgt = (int64_t)pos + len + (int32_t)get_u32(bc + pos + 2);
+            if (tgt < 0 || tgt > (int64_t)size)
+                return 0;
+            if ((uint32_t)tgt > max_jump)
+                max_jump = (uint32_t)tgt;
+            break;
+        }
+        case REOP_loop_split_goto_first:
+        case REOP_loop_split_next_first:
+        case REOP_loop_check_adv_split_goto_first:
+        case REOP_loop_check_adv_split_next_first: {
+            int64_t tgt = (int64_t)pos + len + (int32_t)get_u32(bc + pos + 6);
+            if (tgt < 0 || tgt > (int64_t)size)
+                return 0;
+            if ((uint32_t)tgt > max_jump)
+                max_jump = (uint32_t)tgt;
+            break;
+        }
+        case REOP_range:
+        case REOP_range_i:
+            len += (uint32_t)get_u16(bc + pos + 1) * 4;
+            break;
+        case REOP_range32:
+        case REOP_range32_i:
+            len += (uint32_t)get_u16(bc + pos + 1) * 8;
+            break;
+        case REOP_back_reference:
+        case REOP_back_reference_i:
+            len += bc[pos + 1];
+            break;
+        case REOP_back_reference16:
+        case REOP_back_reference_i16:
+            len += (uint32_t)get_u16(bc + pos + 1) * 2;
+            break;
+        case REOP_search_lookahead:
+            len = (uint32_t)re_search_lookahead_size(bc + pos, body_end - pos, false);
+            if (!len)
+                return 0;
+            break;
+        default:
+            break;
+        }
+        if (len > body_end - pos)
+            return 0;
+        last_op_pc = pos;
+        pos += len;
+    }
+    if (pos != body_end || max_jump > last_op_pc)
+        return 0;
+
+    uint8_t tail_op = bc[last_op_pc];
+    if (tail_op == REOP_char) {
+        uint16_t c = get_u16(bc + last_op_pc + 1);
+        if (c >= 0x80)
+            return 0;
+        req[0] = (uint8_t)c;
+        n_req = 1;
+    } else if (tail_op == REOP_char_i) {
+        uint16_t c = get_u16(bc + last_op_pc + 1);
+        if (c >= 0x80)
+            return 0;
+        if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) {
+            req[0] = (uint8_t)(c | 0x20);
+            req[1] = (uint8_t)(c & ~0x20);
+            n_req = 2;
+        } else {
+            req[0] = (uint8_t)c;
+            n_req = 1;
+        }
+    } else if (tail_op == REOP_range) {
+        unsigned n = get_u16(bc + last_op_pc + 1);
+        if (n == 0 || n > 4)
+            return 0;
+        const uint8_t *rp = bc + last_op_pc + 3;
+        for (unsigned i = 0; i < n; i++) {
+            uint16_t lo = get_u16(rp + i * 4);
+            uint16_t hi = get_u16(rp + i * 4 + 2);
+            if (hi >= 0x80 || hi < lo || n_req >= 4 || (unsigned)(hi - lo + 1) > 4u - n_req)
+                return 0;
+            for (uint16_t c = lo; c <= hi; c++) {
+                if (n_req >= 4)
+                    return 0;
+                req[n_req++] = (uint8_t)c;
+            }
+        }
+    } else {
+        return 0;
+    }
+
+#ifdef QJS_TEST_REGEXP_TRAILING_SCAN_COUNTER
+    qjs_test_regexp_trailing_scan_count++;
+#endif
+    const uint8_t *scan = cbuf + cindex;
+    size_t scan_len = (size_t)(clen - cindex);
+    if (n_req == 1)
+        return memchr(scan, req[0], scan_len) == NULL;
+    if (n_req == 2) {
+        uint8_t b0 = req[0], b1 = req[1];
+        for (size_t i = 0; i < scan_len; i++) {
+            uint8_t ch = scan[i];
+            if (ch == b0 || ch == b1)
+                return 0;
+        }
+        return 1;
+    }
+    if (n_req == 3) {
+        uint8_t b0 = req[0], b1 = req[1], b2 = req[2];
+        for (size_t i = 0; i < scan_len; i++) {
+            uint8_t ch = scan[i];
+            if (ch == b0 || ch == b1 || ch == b2)
+                return 0;
+        }
+        return 1;
+    }
+    {
+        uint8_t b0 = req[0], b1 = req[1], b2 = req[2], b3 = req[3];
+        for (size_t i = 0; i < scan_len; i++) {
+            uint8_t ch = scan[i];
+            if (ch == b0 || ch == b1 || ch == b2 || ch == b3)
+                return 0;
+        }
+        return 1;
+    }
+}
+#endif
+
 int lre_exec(uint8_t **capture, const uint8_t *bc_buf, const uint8_t *cbuf, int cindex, int clen,
              int cbuf_type, void *opaque)
 {
@@ -3555,6 +3736,8 @@ int lre_exec(uint8_t **capture, const uint8_t *bc_buf, const uint8_t *cbuf, int 
     if (size >= 11 + RE_LITERAL_HINT_SIZE && bc_buf[RE_HEADER_LEN + 11] == REOP_literal_hint &&
         (unsigned)cbuf_type <= 1 && re_literal_prefix_len(bc_buf + RE_HEADER_LEN, size) == 11)
         return re_exec_literal_hint(capture, bc_buf, cbuf, cindex, clen, cbuf_type, opaque);
+    if (cbuf_type == 0 && re_exec_trailing_ascii_reject(bc_buf, size, cbuf, cindex, clen))
+        return 0;
 #endif
     return lre_exec_registers(capture, bc_buf, cbuf, cindex, clen, cbuf_type, opaque);
 }

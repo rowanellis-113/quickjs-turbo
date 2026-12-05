@@ -207,6 +207,13 @@ EXTRA_LINUX_OPS = (
     "define_method_computed",
     "define_class",
     "define_class_computed",
+    "private_symbol",
+    "check_brand",
+    "add_brand",
+    "get_private_field",
+    "put_private_field",
+    "define_private_field",
+    "private_in",
 )
 
 
@@ -425,6 +432,113 @@ def extra_linux_bodies():
                 sf->cur_pc = pc;
                 if (js_linux_construct_host_define_class(state, frame, segment, used_bytes, pc, sp, ctx, atom, class_flags, JS_VALUE_GET_OBJ(sf->cur_func)->u.func.var_refs, sf, true) < 0)
                     goto exception;
+            }
+            BREAK;""",
+        "private_symbol": """        CASE(OP_private_symbol):
+            {
+                JSAtom atom = get_u32(pc);
+                JSValue val;
+                pc += 4;
+                sf->cur_pc = pc;
+                val = JS_NewSymbolFromAtom(ctx, atom, JS_ATOM_TYPE_PRIVATE);
+                if (unlikely(JS_IsException(val)))
+                    goto exception;
+                *sp++ = val;
+            }
+            BREAK;""",
+        "check_brand": """        CASE(OP_check_brand):
+            {
+                int ret;
+                sf->cur_pc = pc;
+                ret = JS_CheckBrand(ctx, sp[-2], sp[-1]);
+                if (unlikely(ret < 0))
+                    goto exception;
+                if (unlikely(!ret)) {
+                    JS_ThrowTypeError(ctx, "invalid brand on object");
+                    goto exception;
+                }
+            }
+            BREAK;""",
+        "add_brand": """        CASE(OP_add_brand):
+            {
+                JSValue v0, v1;
+                sf->cur_pc = pc;
+                if (unlikely(JS_AddBrand(ctx, sp[-2], sp[-1]) < 0))
+                    goto exception;
+                v0 = sp[-2];
+                v1 = sp[-1];
+                sp[-2] = JS_UNDEFINED;
+                sp[-1] = JS_UNDEFINED;
+                sp -= 2;
+                state->sp = sp;
+                frame->saved_sp = sp;
+                sf->cur_sp = sp;
+                JS_FreeValue(ctx, v0);
+                JS_FreeValue(ctx, v1);
+            }
+            BREAK;""",
+        "get_private_field": """        CASE(OP_get_private_field):
+            {
+                JSValue val, v0 = sp[-2], v1 = sp[-1];
+                sf->cur_pc = pc;
+                val = JS_GetPrivateField(ctx, v0, v1);
+                sp[-2] = val;
+                sp[-1] = JS_UNDEFINED;
+                sp--;
+                state->sp = sp;
+                frame->saved_sp = sp;
+                sf->cur_sp = sp;
+                JS_FreeValue(ctx, v1);
+                JS_FreeValue(ctx, v0);
+                if (unlikely(JS_IsException(val)))
+                    goto exception;
+            }
+            BREAK;""",
+        "put_private_field": """        CASE(OP_put_private_field):
+            {
+                JSValue v0 = sp[-3], v1 = sp[-2], v2 = sp[-1];
+                int ret;
+                sf->cur_pc = pc;
+                sp[-3] = JS_UNDEFINED;
+                sp[-2] = JS_UNDEFINED;
+                sp[-1] = JS_UNDEFINED;
+                sp -= 3;
+                state->sp = sp;
+                frame->saved_sp = sp;
+                sf->cur_sp = sp;
+                ret = JS_SetPrivateField(ctx, v0, v2, v1);
+                JS_FreeValue(ctx, v0);
+                JS_FreeValue(ctx, v2);
+                if (unlikely(ret < 0))
+                    goto exception;
+            }
+            BREAK;""",
+        "define_private_field": """        CASE(OP_define_private_field):
+            {
+                JSValue v0 = sp[-3], v1 = sp[-2], v2 = sp[-1];
+                int ret;
+                sf->cur_pc = pc;
+                sp[-2] = JS_UNDEFINED;
+                sp[-1] = JS_UNDEFINED;
+                sp -= 2;
+                state->sp = sp;
+                frame->saved_sp = sp;
+                sf->cur_sp = sp;
+                ret = JS_DefinePrivateField(ctx, v0, v1, v2);
+                JS_FreeValue(ctx, v1);
+                if (unlikely(ret < 0))
+                    goto exception;
+            }
+            BREAK;""",
+        "private_in": """        CASE(OP_private_in):
+            {
+                sf->cur_pc = pc;
+                if (unlikely(js_operator_private_in(ctx, sp)))
+                    goto exception;
+                sp--;
+                state->sp = sp;
+                frame->saved_sp = sp;
+                sf->cur_sp = sp;
             }
             BREAK;""",
         "special_object": """        CASE(OP_special_object):

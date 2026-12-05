@@ -1,7 +1,7 @@
 macOS x86-64 native Mach-O ASM VM (MACOS_X86_64)
 ==============================================
-The turbo.8 macOS x86-64 alignment cohort was measured on real Intel Mac hardware (2026-12-04) and integrated into `perf-site` and `vm/docs/benchmarks/turbo.8/macos-x86_64.md`. Historical `v0.17.0-turbo.5` and `v0.15.1` runs remain dated below.
-https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.8
+The turbo.9 macOS x86-64 alignment cohort was measured on real Intel Mac hardware (2026-12-05) and integrated into `perf-site` and `vm/docs/benchmarks/turbo.9/macos-x86_64.md`. Historical `v0.17.0-turbo.8`, `v0.17.0-turbo.5`, and `v0.15.1` runs remain dated below.
+https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.9
 
 Historical qualification
 
@@ -45,6 +45,35 @@ Build and mechanism
   `-mllvm -tail-dup-indirect-size=4` and `-mllvm -tail-dup-placement-threshold=8` on
   `qjs_macos_core`, while `Release`/`MinSizeRel` builds enable `-fomit-frame-pointer` on
   `qjs-core`/`qjs` (preserving frame pointers in `Debug` and `RelWithDebInfo`).
+- Verification (`v0.17.0-turbo.9` alignment, Apple Clang 15.0.0.15000100, Darwin 22.6.0,
+  Intel Core i5-7360U, 2026-12-05):
+  - `adapt_macho.py` adapts `35` C/H files, `33` includes (SHA-256 verified), and `3`
+    assembly files, enforcing `always_inline` on `qjs_json_buf_ensure8` and `qjs_json_putc8_fast`
+    (eliminating out-of-line JSON serializer calls emitted by Apple Clang 15, cutting mixed-Date
+    `JSON.stringify` latency `-3.8%` [`7.76 -> 7.46 us`] across 4/4 alternating rounds).
+  - `record-native.py` verifies all `18` `QJS_FAST_SLOW_OP_ATTR` C leaves and `12` Wave L1–L3
+    ASM opt stubs inside `__TEXT,__qjs_opt` (`S_ATTR_PURE_INSTRUCTIONS`, placed before
+    `__TEXT,__const`), `__TEXT,__qjs_cspc` (`S_ATTR_PURE_INSTRUCTIONS` containing
+    `qjs_linux_charcodeat_private` and `qjs_linux_math_imul_private`), `JS_LinuxHostExtraFast`,
+    and exact Mach-O symbol address identity across all `8` `qjs_linux_core_*` aliases.
+  - Full native CTest (`QJS_DEBUGGER=OFF`, `-DQJS_FRAME_BUILD_TESTS=ON`): `976/976` passed, plus
+    zero-Python `QJS_USE_PREGEN_ASM=ON` build (`136` files), `test_macho_x86.py`, `validate_layout.py
+    --require-native`, `test_arch_boundaries.py`, and `515/515` source receipts (`0` stale).
+  - Full 6-engine same-host release cohort (`../../../benchmarks/turbo.9/macos-x86_64.md` ·
+    `../../../benchmarks/turbo.9/macos-x86_64.json`, MacBookPro14,1, Intel Core i5-7360U,
+    Darwin 22.6.0, Apple Clang 15.0, 2026-12-05, serial under `caffeinate -ims`, alternating
+    forward/reverse blocks):
+    - `JetStream-17` (102 compatibility checks + 2 bench blocks): `151.05 ms` (`density 150.82 ms`;
+      `-2.17%` vs `v0.17.0-turbo.8` `154.41 ms` [`13/17` wins: `js-tokens -9.41%`, `async-fs -8.70%`,
+      `prettier-wtb -4.58%`, `acorn-wtb -4.19%`, `pdfjs -4.01%`]; `1.72x` stock NG `260.08 ms`
+      [`17/17` sweep]; `1.56x` Bellard `235.36 ms` [`16/17`]; `81.1%` of Node `v26.4.0 --jitless`
+      `122.50 ms` [`4/17` wins: `crypto 1.48x`, `lazy-collections 1.32x`, `bigint-noble-ed25519 1.32x`,
+      `js-tokens 1.13x`] at `6.66x` lower median peak RSS [`11.0` vs `73.2 MiB`]).
+    - `micro56` (6 blocks): `43.68 ns/op` (`sort_bench 0.820`; `98.6%` of Node `43.06 ns/op`,
+      `1.78x` stock NG `77.89`, `1.68x` Bellard `73.59`).
+    - V8-v7 (4 blocks): `2,034.8` (`density 2,045.4`; `93.6%` of Node `2,174.9` at `2.16x` lower
+      peak RSS [`179.6` vs `387.8 MiB`], `2.01x` stock NG `1,012.7` [`8/8`], `1.71x` Bellard
+      `1,186.6` [`8/8`]).
 - Verification (`v0.17.0-turbo.8` alignment, Apple Clang 15.0.0.15000100, Darwin 22.6.0,
   Intel Core i5-7360U):
   - `adapt_macho.py` adapts `35` C/H files, `31` includes (SHA-256 verified), and `3`

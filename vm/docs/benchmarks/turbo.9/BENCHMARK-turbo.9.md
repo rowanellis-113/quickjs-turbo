@@ -1,0 +1,82 @@
+# v0.17.0-turbo.9 release benchmarks
+
+Measured December 5, 2026 on the audited release engine (`ff322850`; Intel macOS cohort includes the `MACOS_X86_64` `turbo.9` alignment). All five native cohorts (Linux x86-64, AWS Graviton2 Linux ARM64, Windows x64 MSVC `/MT`, Windows x64 MinGW, Intel macOS x86-64) ran on clean hosts with zero cross-platform CPU contention. The hashes in the receipts identify the measured executables. See [Audit & verification summary](AUDIT-SUMMARY-turbo.9.md) for the multi-round external audit closures and full 21/21 CI / Debugger / Test262 verification matrix.
+
+| Platform | V8-v7 score ↑ | micro56 ns/op ↓ | JetStream-17 body ms ↓ | V8 peak MiB ↓ |
+| --- | ---: | ---: | ---: | ---: |
+| Linux x86-64 | 2,376.5 | 36.08 | 127.30 | 171.8 |
+| Linux ARM64 | 1,364.4 | 57.35 | 204.57 | 172.5 |
+| Windows x64 MSVC | 2,208.7 | 38.72 | 137.31 | 204.5 |
+| Windows x64 MinGW | 2,342.6 | 36.75 | 127.07 | 204.6 |
+| macOS x86-64 (i5-7360U) | 2,034.8 | 43.68 | 151.05 | 179.6 |
+
+## Same-host peers on Linux x86-64
+
+| Engine | V8-v7 score ↑ | micro56 ns/op ↓ | JetStream-17 body ms ↓ | V8-v7 peak MiB ↓ |
+| --- | ---: | ---: | ---: | ---: |
+| QuickJS-Turbo (turbo.9) | 2,376.5 | 36.08 | 127.30 | 171.8 |
+| Node v24.13.0 --jitless | 2,359.9 | 38.55 | 116.93 | 463.5 |
+| Bellard QuickJS 2026-06-04 | 1,454.2 | 55.92 | 190.55 | 146.0 |
+| QuickJS-NG 0.17.0 | 1,152.2 | 63.03 | 223.86 | 154.6 |
+| QuickJS-Turbo (turbo.9 density) | 2,385.0 | 36.14 | 127.78 | 171.9 |
+| QuickJS-Turbo (turbo.8) | 2,381.5 | 35.81 | 131.50 | 156.3 |
+
+On Linux x86-64, turbo.9 scored **2,376.5** on V8-v7 (**+0.70% vs Node v24.13.0 --jitless**, **1.63× Bellard QuickJS 2026-06-04**), led Node `--jitless` on micro56 (**36.08** vs **38.55 ns/op**, **1.069×**), and cut JetStream-17 body time **3.20%** vs `turbo.8` (**127.30** vs **131.50 ms**, **7/17** workloads faster than Node `--jitless`).
+
+## Change since v0.17.0-turbo.8
+
+Same-session comparisons against `v0.17.0-turbo.8` (`16cf76ea+turbo.8`; macOS against `47c53749+macos-align`). Positive V8-v7 changes and negative latency/time changes indicate improvements. Every platform improved substantially on **JetStream-17** (`-2.17%` to `-4.83%`):
+
+| Platform | V8-v7 score ↑ | micro56 time ↓ | JetStream-17 body time ↓ | JetStream wins vs t.8 |
+| --- | ---: | ---: | ---: | ---: |
+| Linux x86-64 | -0.21% | +0.75% | -3.20% | 12/17 |
+| Linux ARM64 | -0.26% | -0.36% | -2.53% | 14/17 |
+| Windows x64 MSVC | +0.72% | -2.14% | -4.83% | 12/17 |
+| Windows x64 MinGW | +0.39% | -1.34% | -4.48% | 15/17 |
+| macOS x86-64 | -1.76% | +0.31% | -2.17% | 13/17 |
+
+Key drivers of the `turbo.9` release:
+- **Cross-platform Web Framework & Modern-JS Fast-Path Parity (Waves F1–F11 + Waves L1–L3)**:
+  - **JSON Date & shape-cached serializer**: direct ISO-8601 `Date` serialization with per-object prototype & `toJSON` validation and single-attempt decline token (`10.75×–15.11×` faster on mixed-Date payloads vs `turbo.8`, `3.42×–4.32×` faster than `Node v24.13.0 --jitless`; JetStream `json-stringify-inspector` drops `-11.5%` on ARM64 and `-17.5%` on Win64 MinGW).
+  - **Native `#private` / brand / `OP_define_field` / `OP_fclosure` & dynamic string-key ops**: O(1) `JS_IC_TRANSITION` field definition, 5-byte `u32` `OP_fclosure` & 2-byte `OP_fclosure8` fast leaves, `#private` field & brand fast-resume leaves, and dynamic string-key `get/put_array_el` across `WIN_X86_64`, `LINUX_X86_64`, `MACOS_X86_64`, and `LINUX_AARCH64`.
+  - **Host & constructor fast lanes**: pure-ASM zero-C-call `String.prototype.charCodeAt` & `Math.imul`, `new Array(n)` / `new Map()` / `new Set()` / `new Proxy()`, bytecode `for..of` next fusion, `Reflect.apply` (with observable `arguments.length` check & unconditional `JS_CALL_FLAG_COPY_ARGV`), `BoundFunction`, `String`/`Number`/`Boolean` calls, exact-int64 `Number.prototype.toString`, and `Object.create(null)` 4-slot inline allocation gated on `rt->fast_pool_ok && !rt->malloc_state.malloc_limit` (preserving strict embedder custom-allocator quotas).
+  - **Template/rope pre-growth & primitive rope property access**: 128 B / 256 B pre-growth on owned string/rope appends (quota-gated) and `JS_TAG_STRING_ROPE` support in native prototype property fast paths; plus URI single-pass codecs, `parseInt`, `Array.indexOf`/`includes` (mixed-width safe), `String.slice`/`substring`/`split`/ASCII case, `Object.keys`/`assign`/spread shape-clone, pending-promise direct `await`, and Capsid Stage 1 embedder APIs (`JS_NewArrayBuffer` safety & runtime guards).
+
+## Real-world Web Frameworks & JSON Date (6 balanced CPU-2 blocks)
+
+Six-endpoint Web Framework Orders API bundle (`Direct`, `Hono 4.13.23`, `H3 2.0.8`, `itty-router AutoRouter`, `itty-router Router`, `Elysia 1.4.32 AOT`) and 8-order mixed-`Date` `JSON.stringify` measured on Ryzen 3 3300X CPU 2 in alternating forward/reverse order ([raw measurements](frameworks-orders.json)):
+
+| Platform | Orders Geomean QPS vs t.8 ↑ | Orders vs Stock NG ↑ | Direct Orders µs ↓ | Hono µs ↓ | JSON `lastDate` µs ↓ (vs t.8 / Node) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Linux x86-64 | **+35.39%** | **1.73×** | 28.60 | 65.60 | **1.84** (10.75× t.8 / 3.42× Node) |
+| Windows x64 MSVC `/MT` | **+61.33%** | **2.62×** | 23.70 | 57.70 | **1.62** (15.11× t.8 / 4.32× Node) |
+| Windows x64 MinGW | **+52.48%** | **2.32×** | 22.30 | 54.30 | **1.76** (12.94× t.8 / 3.98× Node) |
+
+## Whole-bundle compiler memory (Linux x86-64)
+
+Four alternating blocks (`v0.17.0-turbo.9`, `Bellard QuickJS 2026-06-04`, stock `QuickJS-NG 0.17.0`) compiling real-world bundles via `new Function(src)` followed by `std.gc()` on Ryzen 3 3300X CPU 2. Post-compile heap drops **45.8%–54.0% vs QuickJS-NG 0.17.0** and **50.4%–56.4% vs Bellard QuickJS 2026-06-04** (`RssAnon` **−33.5% to −51.1% vs NG**, **−31.1% to −56.7% vs Bellard**), while compiling **8.0%–19.8% faster than Bellard**:
+
+| Bundle | Source | `turbo.9` Heap ↓ | QuickJS-NG 0.17.0 Heap | Bellard 2026-06-04 Heap | RssAnon (t.9 / NG / Bellard) | Compile ms (t.9 / NG / Bellard) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `acorn.bundle.js` | 252.5 KiB | **766,840 B** (-45.8% NG / -50.4% Bellard) | 1,414,400 B | 1,545,920 B | 1,500 / 2,256 / 2,178 KiB | 18.82 / 19.76 / 22.22 |
+| `prettier.bundle.js` | 597.3 KiB | **2,568,544 B** (-49.2% NG / -53.6% Bellard) | 5,052,696 B | 5,537,056 B | 4,220 / 7,768 / 8,280 KiB | 77.99 / 76.46 / 84.78 |
+| `typescript-compiler.js` | 1,228.6 KiB | **2,726,872 B** (-54.0% NG / -56.4% Bellard) | 5,932,392 B | 6,259,424 B | 3,992 / 8,160 / 9,228 KiB | 54.17 / 59.32 / 67.53 |
+
+[Raw compiler-memory measurements](compiler-memory-bundles.json)
+
+## Workloads, configurations and hashes
+
+- [Linux x86-64](linux-x86_64.md) · [raw measurements](linux-x86_64.json)
+- [Linux ARM64](linux-aarch64.md) · [raw measurements](linux-aarch64.json)
+- [Windows x64 MSVC](win64-msvc.md) · [raw measurements](win64-msvc.json) · [2 MiB matched-stack supplement](win64-msvc-stack2m.json)
+- [Windows x64 MinGW](win64-mingw.md) · [raw measurements](win64-mingw.json)
+- [macOS x86-64](macos-x86_64.md) · [raw measurements](macos-x86_64.json)
+- [Whole-bundle compiler memory raw measurements](compiler-memory-bundles.json)
+- [Web Frameworks & JSON Date raw measurements](frameworks-orders.json)
+- [Audit & verification summary](AUDIT-SUMMARY-turbo.9.md)
+
+Each configuration ran in a fresh process on the indicated logical CPU with normal ASLR. Successive blocks reversed the entire launch order. V8-v7 is the median of four complete suite scores. micro56 is the geometric mean of the 56 per-case medians across six runs; sorting uses a separate `sum_us` unit. JetStream-17 uses the same 103 pinned inputs on all platforms. Each of two measured blocks ran one cold iteration, one warmup and two timed body iterations per case. The suite is the geometric mean of the 17 per-case medians of block means. Memory is the median peak resident set (`VmHWM`) on Linux or peak working set on Windows, read at the measurement barrier. All timings exclude result validation.
+
+Turbo ran in native Release mode with the inspector off. Density reuses the default executable with `QJS_DISABLE_OWN_BYTECODE_TAIL=1` and `QJS_PROPERTY_IC_WARMUP=16`. Windows MSVC and MinGW each used a matching stock NG build. Linux and Windows Node launches used the official v24.13.0 binary with `--jitless`; Intel macOS (`MacBookPro14,1`, Core i5-7360U, Apple Clang 15.0) ran on bare metal under `caffeinate -ims` against Node `v26.4.0 --jitless`, Bellard QuickJS `2026-06-04` (`-O3 -DNDEBUG`), stock QuickJS-NG `0.17.0`, and `v0.17.0-turbo.8`, cutting JetStream-17 body time `-2.17%` (`151.05` vs `154.41 ms`, `13/17` wins vs `turbo.8`, `js-tokens -9.41%`, `async-fs -8.70%`, `4/17` faster than Node `--jitless`, `17/17` sweep vs stock NG at `1.72×`, `6.66×` lower median peak RSS than Node).
+
+MSVC stock QuickJS-NG raised a stack-limit error in `prettier-wtb` on its default-stack compatibility run. Its other 16 workloads passed. With the same 2 MiB stack limit (`--stack-size 2048`) on both engines, all 17 passed at **137.49 ms** for Turbo and **286.50 ms** for stock NG. [Matched-stack measurements](win64-msvc-stack2m.json)
