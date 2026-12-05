@@ -1119,9 +1119,13 @@ QJS_FAST_SLOW_OP_ATTR int JS_FastDefinePrivateField(JSFrameRegisterState *state)
                    !__JS_AtomIsTaggedInt(prop))) {
             JSShape *next_sh = find_hashed_shape_prop(rt, sh, prop, JS_PROP_C_W_E);
             if (likely(next_sh != NULL)) {
-                uint32_t cap = qjs_inline_property_current(p)
-                                   ? qjs_inline_property_header(p)->property_capacity
-                                   : (uint32_t)sh->prop_size;
+                uint32_t cap =
+#ifdef QJS_HYBRID_INLINE_PROPERTIES
+                    qjs_inline_property_current(p)
+                        ? qjs_inline_property_header(p)->property_capacity
+                        :
+#endif
+                        (uint32_t)sh->prop_size;
                 uint8_t *next_pc = pc + 1;
                 JSAtomStruct *sym = (JSAtomStruct *)JS_VALUE_GET_PTR(name);
                 if (likely((uint32_t)next_sh->prop_size <= cap && JS_REF_COUNT(sym) > 1)) {
@@ -1358,9 +1362,13 @@ QJS_FAST_SLOW_OP_ATTR int JS_FastPutArrayElStrObj(JSFrameRegisterState *state)
             if (likely(!may_num && atom != JS_ATOM_NULL && !__JS_AtomIsTaggedInt(atom))) {
                 JSShape *next_sh = find_hashed_shape_prop(rt, sh, atom, JS_PROP_C_W_E);
                 if (likely(next_sh != NULL)) {
-                    uint32_t cap = qjs_inline_property_current(obj)
-                                       ? qjs_inline_property_header(obj)->property_capacity
-                                       : (uint32_t)sh->prop_size;
+                    uint32_t cap =
+#ifdef QJS_HYBRID_INLINE_PROPERTIES
+                        qjs_inline_property_current(obj)
+                            ? qjs_inline_property_header(obj)->property_capacity
+                            :
+#endif
+                            (uint32_t)sh->prop_size;
                     if (likely((uint32_t)next_sh->prop_size <= cap)) {
                         obj->prop[sh->prop_count].u.value = val;
                         obj->shape = js_dup_shape(next_sh);

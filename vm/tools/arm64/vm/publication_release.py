@@ -205,6 +205,14 @@ def _unify_publication_release(text, output, op_ids):
     disp_lines = disp_path.read_text().splitlines()
     if len(disp_lines) != 256:
         raise ValueError("Unexpected line count in interpreter-aarch64-dispatch.inc")
+    if disp_lines[def_field_slot].strip() == ".word .Lliteral_define_field - .Ldispatch_table":
+        disp_lines[def_field_slot] = (
+            "#ifdef QJS_AARCH64_VM_INSTRUMENT\n"
+            ".word .Lliteral_define_field - .Ldispatch_table\n"
+            "#else\n"
+            ".word .Lfast_define_field - .Ldispatch_table\n"
+            "#endif"
+        )
     for op_name, fast_lbl in slow_direct_ops:
         slot = op_ids[op_name]
         if disp_lines[slot].strip() == ".word .Lslow - .Ldispatch_table":
