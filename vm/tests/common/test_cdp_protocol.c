@@ -3208,6 +3208,60 @@ static void test_cdp_embedder_hooks_and_serverless_controls(void)
     }
     CHECK(saw_resumed == 0, "T9-EMB QJS_CdpAbortOutput suppressed Debugger.resumed");
 
+    /* P1-4: Terminate from Promise rejection pause must abort execution immediately so
+     * subsequent statements never execute (both Promise.reject and new Promise executor). */
+    {
+        JSRuntime *rt2 = JS_NewRuntime();
+        JSContext *ctx2 = JS_NewContext(rt2);
+        MemHarness h2;
+        QJSCdpSession *s2;
+        const char *r2;
+
+        harness_init(&h2);
+        s2 = QJS_CdpCreate(ctx2, harness_send_cb, spy_terminate_pump, &h2);
+        CHECK(s2 != NULL, "T9-P1-4 QJS_CdpCreate");
+        CHECK(QJS_CdpOnClientConnected(s2) == 0, "T9-P1-4 connect");
+        r2 = dispatch_and_get(s2, &h2, 1, "{\"id\":1,\"method\":\"Debugger.enable\"}");
+        CHECK(r2 != NULL && strstr(r2, "\"debuggerId\"") != NULL, "T9-P1-4 Debugger.enable");
+        r2 = dispatch_and_get(
+            s2, &h2, 2,
+            "{\"id\":2,\"method\":\"Debugger.setPauseOnExceptions\",\"params\":{\"state\":\"uncaught\"}}");
+        CHECK(r2 != NULL && strstr(r2, "\"result\":{}") != NULL,
+              "T9-P1-4 setPauseOnExceptions(uncaught)");
+
+        const char *js_rej =
+            "globalThis.__afterRej = 0; Promise.reject('boom'); globalThis.__afterRej = 1;";
+        JSValue rv1 = JS_Eval(ctx2, js_rej, strlen(js_rej), "cdp_rej1.js", JS_EVAL_TYPE_GLOBAL);
+        CHECK(JS_IsException(rv1), "T9-P1-4 Promise.reject pause terminated cleanly");
+        JSHardUnwindDiag d1;
+        CHECK(JS_ConsumeHardUnwindException(ctx2, &d1) == 1,
+              "T9-P1-4 hard unwind consumed after Promise.reject");
+        JSValue chk1 = JS_Eval(ctx2, "__afterRej", 10, "chk1.js", JS_EVAL_TYPE_GLOBAL);
+        int32_t v1 = -1;
+        CHECK(!JS_IsException(chk1) && JS_ToInt32(ctx2, &v1, chk1) == 0 && v1 == 0,
+              "T9-P1-4 statement after Promise.reject did NOT execute");
+        JS_FreeValue(ctx2, chk1);
+
+        const char *js_ctor =
+            "globalThis.__afterCtor = 0; new Promise((_, rej) => { rej('boom2'); globalThis.__afterCtor = 2; }); globalThis.__afterCtor = 3;";
+        JSValue rv2 = JS_Eval(ctx2, js_ctor, strlen(js_ctor), "cdp_rej2.js", JS_EVAL_TYPE_GLOBAL);
+        CHECK(JS_IsException(rv2), "T9-P1-4 new Promise(reject) pause terminated cleanly");
+        JSHardUnwindDiag d2;
+        CHECK(JS_ConsumeHardUnwindException(ctx2, &d2) == 1,
+              "T9-P1-4 hard unwind consumed after new Promise(reject)");
+        JSValue chk2 = JS_Eval(ctx2, "__afterCtor", 11, "chk2.js", JS_EVAL_TYPE_GLOBAL);
+        int32_t v2 = -1;
+        CHECK(!JS_IsException(chk2) && JS_ToInt32(ctx2, &v2, chk2) == 0 && v2 == 0,
+              "T9-P1-4 statements after executor reject() did NOT execute");
+        JS_FreeValue(ctx2, chk2);
+
+        QJS_CdpOnClientDisconnected(s2);
+        QJS_CdpDestroy(s2);
+        harness_free(&h2);
+        JS_FreeContext(ctx2);
+        JS_FreeRuntime(rt2);
+    }
+
     QJS_CdpOnClientDisconnected(s);
     CHECK(spy.signal_null_count >= 1, "T9-EMB on_signal_update(NULL) fired on disconnect");
 

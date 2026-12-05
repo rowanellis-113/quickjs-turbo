@@ -88,7 +88,7 @@ static void qjs_hard_unwind_free_runtime(JSRuntime *rt)
     rt->hard_unwind_active = 0;
 }
 
-static void qjs_hard_unwind_capture_loc(JSContext *ctx)
+static void qjs_hard_unwind_capture_loc(JSContext *ctx, bool finalize_pc)
 {
     JSRuntime *rt = ctx->rt;
     JSStackFrame *sf;
@@ -114,7 +114,8 @@ static void qjs_hard_unwind_capture_loc(JSContext *ctx)
 #endif
         if (b->byte_code_buf && sf->cur_pc >= b->byte_code_buf &&
             sf->cur_pc <= b->byte_code_buf + b->byte_code_len) {
-            rt->last_hard_unwind_loc.pc_captured = 1;
+            if (finalize_pc)
+                rt->last_hard_unwind_loc.pc_captured = 1;
             if (b->pc2line_buf != NULL && b->pc2line_len > 0) {
                 uint32_t pc_off = (sf->cur_pc > b->byte_code_buf)
                                       ? (uint32_t)(sf->cur_pc - b->byte_code_buf - 1)
@@ -137,7 +138,15 @@ static void qjs_hard_unwind_on_backtrace(JSContext *ctx)
     JSRuntime *rt = ctx->rt;
     if (!rt || rt->last_hard_unwind_loc.pc_captured)
         return;
-    qjs_hard_unwind_capture_loc(ctx);
+    qjs_hard_unwind_capture_loc(ctx, true);
+}
+
+static void qjs_hard_unwind_on_get_exception(JSRuntime *rt)
+{
+    if (!rt || !rt->hard_unwind_active)
+        return;
+    rt->hard_unwind_active = 0;
+    qjs_hard_unwind_clear_loc(rt);
 }
 
 static void qjs_hard_unwind_throw(JSContext *ctx)
@@ -145,7 +154,7 @@ static void qjs_hard_unwind_throw(JSContext *ctx)
     JSRuntime *rt = ctx->rt;
     JSValue old_exc;
 
-    qjs_hard_unwind_capture_loc(ctx);
+    qjs_hard_unwind_capture_loc(ctx, false);
 
     old_exc = rt->current_exception;
     rt->current_exception = JS_UNINITIALIZED;
@@ -235,12 +244,20 @@ static void qjs_hard_unwind_format_atom(JSRuntime *rt, JSAtom atom, JSHardUnwind
                     uint32_t cp = buf[i];
                     uint8_t u[4];
                     size_t ulen;
-                    if (cp >= 0xD800u && cp <= 0xDBFFu && i + 1u < p->len) {
-                        uint32_t lo = buf[i + 1u];
-                        if (lo >= 0xDC00u && lo <= 0xDFFFu) {
-                            cp = 0x10000u + (((cp - 0xD800u) << 10) | (lo - 0xDC00u));
-                            i++;
+                    if (cp >= 0xD800u && cp <= 0xDBFFu) {
+                        if (i + 1u < p->len) {
+                            uint32_t lo = buf[i + 1u];
+                            if (lo >= 0xDC00u && lo <= 0xDFFFu) {
+                                cp = 0x10000u + (((cp - 0xD800u) << 10) | (lo - 0xDC00u));
+                                i++;
+                            } else {
+                                cp = 0xFFFDu;
+                            }
+                        } else {
+                            cp = 0xFFFDu;
                         }
+                    } else if (cp >= 0xDC00u && cp <= 0xDFFFu) {
+                        cp = 0xFFFDu;
                     }
                     if (cp < 0x80u) {
                         u[0] = (uint8_t)cp;
@@ -270,9 +287,18 @@ static void qjs_hard_unwind_format_atom(JSRuntime *rt, JSAtom atom, JSHardUnwind
     }
 }
 
+static bool qjs_hard_unwind_exception_matches(JSRuntime *rt)
+{
+    if (!rt || !rt->hard_unwind_active)
+        return false;
+    if (qjs_hard_unwind_is_sentinel(rt, rt->current_exception))
+        return true;
+    return JS_IsUninitialized(rt->oom_interrupt_error) && JS_IsNull(rt->current_exception);
+}
+
 JS_EXTERN int JS_IsHardUnwindActive(JSRuntime *rt)
 {
-    return (rt != NULL && rt->hard_unwind_active != 0) ? 1 : 0;
+    return qjs_hard_unwind_exception_matches(rt) ? 1 : 0;
 }
 
 JS_EXTERN int JS_ConsumeHardUnwindException(JSContext *ctx, JSHardUnwindDiag *out_diag)
@@ -285,6 +311,11 @@ JS_EXTERN int JS_ConsumeHardUnwindException(JSContext *ctx, JSHardUnwindDiag *ou
     rt = ctx->rt;
     if (!rt->hard_unwind_active)
         return 0;
+    if (!qjs_hard_unwind_exception_matches(rt)) {
+        rt->hard_unwind_active = 0;
+        qjs_hard_unwind_clear_loc(rt);
+        return 0;
+    }
 
     old_exc = rt->current_exception;
     rt->current_exception = JS_UNINITIALIZED;

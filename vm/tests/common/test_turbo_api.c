@@ -4778,6 +4778,118 @@ static void test_hard_unwind_oom_and_diagnostics(void)
             assert(db.filename_fnv1a64 == hu_fnv1a64(long_b, 300));
         }
 
+        /* 6. P1-1: JS_ToCString on sentinel returns "InternalError: interrupted", and after
+         *    JS_ResetUncatchableError the next interrupt re-arms uncatchable cleanly. */
+        {
+            g_hu_interrupt_fire = 1;
+            countdown = 0;
+            JSValue ri1 = JS_Eval(ctx, "for (let i = 0; i < 1e9; i++) {}", 31, "p1_1a.js",
+                                  JS_EVAL_TYPE_GLOBAL);
+            g_hu_interrupt_fire = 0;
+            assert(JS_IsException(ri1));
+            JS_ResetUncatchableError(ctx);
+            JSValue exc1 = JS_GetException(ctx);
+            assert(JS_IsError(exc1));
+            assert(!JS_IsUncatchableError(exc1));
+            const char *s1 = JS_ToCString(ctx, exc1);
+            assert(s1 != NULL && strstr(s1, "InternalError: interrupted") != NULL);
+            JS_FreeCString(ctx, s1);
+            JS_FreeValue(ctx, exc1);
+            /* P1-2: JS_GetException must have cleared hard_unwind_active so a subsequent
+             * normal InternalError is NEVER consumed by JS_ConsumeHardUnwindException. */
+            assert(JS_IsHardUnwindActive(rt) == 0);
+            JSValue norm = eval_val(ctx, "throw new InternalError('normal');", "p1_2.js");
+            assert(JS_IsException(norm));
+            assert(JS_IsHardUnwindActive(rt) == 0);
+            assert(JS_ConsumeHardUnwindException(ctx, &diag) == 0);
+            assert(JS_HasException(ctx) == 1);
+            JSValue norm_exc = JS_GetException(ctx);
+            const char *ns = JS_ToCString(ctx, norm_exc);
+            assert(ns != NULL && strstr(ns, "normal") != NULL);
+            JS_FreeCString(ctx, ns);
+            JS_FreeValue(ctx, norm_exc);
+
+            /* Next interrupt must be uncatchable again despite earlier JS_ResetUncatchableError. */
+            g_hu_interrupt_fire = 1;
+            countdown = 0;
+            JSValue ri2 =
+                JS_Eval(ctx, "try { for (let i = 0; i < 1e9; i++) {} } catch (e) { __caught = 9; }",
+                        68, "p1_1b.js", JS_EVAL_TYPE_GLOBAL);
+            g_hu_interrupt_fire = 0;
+            assert(JS_IsException(ri2));
+            assert(JS_IsHardUnwindActive(rt) == 1);
+            JSValue exc2 = JS_GetException(ctx);
+            assert(JS_IsUncatchableError(exc2));
+            JS_FreeValue(ctx, exc2);
+            assert(JS_IsHardUnwindActive(rt) == 0);
+            assert(eval_int32(ctx, "__caught", "chk_caught_rearm.js") == 0);
+        }
+
+        /* 7. P2-1: Two distinct loops after a call must report their own exact loop lines,
+         *    not the stale sf->cur_pc from the preceding call site. */
+        {
+            const char *two_loops_src = "function __h() { return 1; }\n"
+                                        "globalThis.__twoLoops = function(which) {\n"
+                                        "  __h();\n"
+                                        "  if (which === 1) {\n"
+                                        "    for (let i = 0; i < 1e9; i++) {}\n"
+                                        "  } else {\n"
+                                        "    for (let j = 0; j < 1e9; j++) {}\n"
+                                        "  }\n"
+                                        "};\n";
+            JSValue tl_setup = eval_val(ctx, two_loops_src, "two_loops.js");
+            assert(!JS_IsException(tl_setup));
+            JS_FreeValue(ctx, tl_setup);
+
+            JSValue g = JS_GetGlobalObject(ctx);
+            JSValue fn = JS_GetPropertyStr(ctx, g, "__twoLoops");
+            JS_FreeValue(ctx, g);
+            JSValue arg1 = JS_NewInt32(ctx, 1);
+            JSValue arg2 = JS_NewInt32(ctx, 2);
+
+            JSHardUnwindDiag d1, d2;
+            memset(&d1, 0, sizeof(d1));
+            memset(&d2, 0, sizeof(d2));
+            g_hu_interrupt_fire = 1;
+            countdown = 0;
+            JSValue r1 = JS_Call(ctx, fn, JS_UNDEFINED, 1, &arg1);
+            g_hu_interrupt_fire = 0;
+            assert(JS_IsException(r1) && JS_ConsumeHardUnwindException(ctx, &d1) == 1);
+
+            g_hu_interrupt_fire = 1;
+            countdown = 0;
+            JSValue r2 = JS_Call(ctx, fn, JS_UNDEFINED, 1, &arg2);
+            g_hu_interrupt_fire = 0;
+            assert(JS_IsException(r2) && JS_ConsumeHardUnwindException(ctx, &d2) == 1);
+            JS_FreeValue(ctx, fn);
+
+            assert(d1.has_frame == 1 && d1.has_line_info == 1);
+            assert(d2.has_frame == 1 && d2.has_line_info == 1);
+            assert(d1.line_num == 5);
+            assert(d2.line_num == 7);
+        }
+
+        /* 8. P2-2: Lone UTF-16 surrogates in script filename (CESU-8 U+D800 / U+DC00) must be
+         *    replaced with U+FFFD so diag.filename is always strict valid UTF-8. */
+        {
+            const char *cesu8_name = "pre_\xED\xA0\x80_mid_\xED\xB0\x80_suf.js";
+            g_hu_interrupt_fire = 1;
+            countdown = 0;
+            JSValue rsurr = JS_Eval(ctx, "for (let i = 0; i < 1e9; i++) {}", 31, cesu8_name,
+                                    JS_EVAL_TYPE_GLOBAL);
+            g_hu_interrupt_fire = 0;
+            assert(JS_IsException(rsurr));
+            JSHardUnwindDiag dsurr;
+            memset(&dsurr, 0, sizeof(dsurr));
+            assert(JS_ConsumeHardUnwindException(ctx, &dsurr) == 1);
+            assert(dsurr.has_frame == 1);
+            /* Expect "pre_\xEF\xBF\xBD_mid_\xEF\xBF\xBD_suf.js" (22 bytes). */
+            const char *expected = "pre_\xEF\xBF\xBD_mid_\xEF\xBF\xBD_suf.js";
+            assert(strcmp(dsurr.filename, expected) == 0);
+            assert(dsurr.filename_utf8_len == (uint32_t)strlen(expected));
+            assert(dsurr.filename_fnv1a64 == hu_fnv1a64(expected, strlen(expected)));
+        }
+
         JS_SetInterruptHandler(rt, NULL, NULL);
         JS_FreeContext(ctx);
         JS_FreeRuntime(rt);

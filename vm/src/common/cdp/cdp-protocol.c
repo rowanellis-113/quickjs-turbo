@@ -1246,7 +1246,7 @@ QJS_CDP_EXTERN void QJS_CdpSetEmbedderHooks(QJSCdpSession *session,
         session->has_embedder_hooks = 0;
         return;
     }
-    if (hooks->struct_size != 0 && hooks->struct_size != sizeof(*hooks))
+    if (hooks->struct_size != sizeof(*hooks))
         return;
     session->embedder_hooks = *hooks;
     session->embedder_opaque = opaque;

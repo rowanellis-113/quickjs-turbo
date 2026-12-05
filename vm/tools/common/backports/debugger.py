@@ -1017,6 +1017,16 @@ def core_overlay(patched: str, raw: str, root: Path, build_root: Path) -> str:
     )
     patched = _replace_exact_lines(
         patched,
+        "    else { args[0] = promise; args[1] = resolution; args[2] = then; JS_EnqueueJob(ctx, js_promise_resolve_thenable_job, 3, args); JS_FreeValue(ctx, then); }\n"
+        "    return JS_UNDEFINED;\n"
+        "}",
+        "    else { args[0] = promise; args[1] = resolution; args[2] = then; JS_EnqueueJob(ctx, js_promise_resolve_thenable_job, 3, args); JS_FreeValue(ctx, then); }\n"
+        "    return unlikely(ctx->rt->hard_unwind_active) ? JS_EXCEPTION : JS_UNDEFINED;\n"
+        "}",
+        "js_promise_settle hard unwind return hook",
+    )
+    patched = _replace_exact_lines(
+        patched,
         "static void async_func_free(JSRuntime *rt, JSAsyncFunctionState *s)\n"
         "{\n"
         "    JSStackFrame *sf;\n"

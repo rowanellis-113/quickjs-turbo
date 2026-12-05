@@ -2221,17 +2221,18 @@ static int qjs_debug_before_op(JSContext *ctx, QJSDebugFrame *f, const uint8_t *
     }
 
     s = host->head.active_session;
+    if ((!s || !s->in_pause) && unlikely(rt->hard_unwind_active || host->terminate_requested)) {
+        host->terminate_requested = 0;
+        if (!rt->hard_unwind_active)
+            qjs_hard_unwind_throw(ctx);
+        return -1;
+    }
     if (!s || s->in_pause)
         return 0;
 
     /* Always keep sf->cur_pc synchronized to op_pc + 1 so build_backtrace and
      * exception hooks observe the exact start PC (cur_pc - 1 == op_pc). */
     f->sf->cur_pc = (uint8_t *)(op_pc + 1);
-    if (unlikely(host->terminate_requested)) {
-        host->terminate_requested = 0;
-        qjs_hard_unwind_throw(ctx);
-        return -1;
-    }
     if (s->skip_all_pauses)
         return 0;
 

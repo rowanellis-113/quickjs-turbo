@@ -1553,6 +1553,7 @@ hu_decl_new = (
     "static void qjs_hard_unwind_free_runtime(JSRuntime *rt); "
     "static void qjs_hard_unwind_throw(JSContext *ctx); "
     "static void qjs_hard_unwind_on_backtrace(JSContext *ctx); "
+    "static void qjs_hard_unwind_on_get_exception(JSRuntime *rt); "
     "static bool qjs_hard_unwind_is_sentinel(JSRuntime *rt, JSValueConst val); "
     "JSRuntime *JS_NewRuntime2(const JSMallocFunctions *mf, void *opaque)\n{"
 )
@@ -1601,13 +1602,53 @@ patched = patched.replace(hu_free_old, hu_free_new, 1)
 
 hu_bt_old = "    if (rt->in_build_stack_trace)\n        return;"
 hu_bt_new = (
-    "    if (rt->hard_unwind_active || qjs_hard_unwind_is_sentinel(rt, error_val)) { qjs_hard_unwind_on_backtrace(ctx); return; }\n"
+    "    if (qjs_hard_unwind_is_sentinel(rt, error_val) || (rt->hard_unwind_active && JS_IsNull(error_val))) { qjs_hard_unwind_on_backtrace(ctx); return; }\n"
     "    if (rt->in_build_stack_trace) return;"
 )
 assert hu_bt_old.count("\n") == hu_bt_new.count("\n")
 if patched.count(hu_bt_old) != 1:
     raise ValueError("build_backtrace entry anchor changed")
 patched = patched.replace(hu_bt_old, hu_bt_new, 1)
+
+hu_getexc_old = (
+    "JSValue JS_GetException(JSContext *ctx)\n"
+    "{\n"
+    "    JSValue val;\n"
+    "    JSRuntime *rt = ctx->rt;\n"
+    "    val = rt->current_exception;\n"
+    "    rt->current_exception = JS_UNINITIALIZED;\n"
+    "    return val;\n"
+    "}"
+)
+hu_getexc_new = (
+    "JSValue JS_GetException(JSContext *ctx)\n"
+    "{\n"
+    "    JSValue val;\n"
+    "    JSRuntime *rt = ctx->rt;\n"
+    "    val = rt->current_exception;\n"
+    "    rt->current_exception = JS_UNINITIALIZED; qjs_hard_unwind_on_get_exception(rt);\n"
+    "    return val;\n"
+    "}"
+)
+assert hu_getexc_old.count("\n") == hu_getexc_new.count("\n")
+if patched.count(hu_getexc_old) != 1:
+    raise ValueError("JS_GetException anchor changed")
+patched = patched.replace(hu_getexc_old, hu_getexc_new, 1)
+
+hu_pctor_old = (
+    "    if (JS_IsException(ret)) {\n"
+    "        JSValue ret2, error;\n"
+    "        error = JS_GetException(ctx);"
+)
+hu_pctor_new = (
+    "    if (JS_IsException(ret)) {\n"
+    "        JSValue ret2, error; if (unlikely(ctx->rt->hard_unwind_active)) goto fail;\n"
+    "        error = JS_GetException(ctx);"
+)
+assert hu_pctor_old.count("\n") == hu_pctor_new.count("\n")
+if patched.count(hu_pctor_old) != 1:
+    raise ValueError("js_promise_constructor hard unwind anchor changed")
+patched = patched.replace(hu_pctor_old, hu_pctor_new, 1)
 
 hu_prim_old = (
     "    JSValue method, ret;\n    if (JS_VALUE_GET_TAG(val) != JS_TAG_OBJECT)\n        return val;"

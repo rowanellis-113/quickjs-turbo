@@ -4602,6 +4602,26 @@ static void test_heap_snapshot_four_class_ledger_and_abort(void)
     CHECK(abort_polls >= 2);
     CHECK(tr.live_bytes == 0);
 
+    /* 3b. P1-3: Legacy 8-byte v1 struct with struct_size == 0 must NEVER read v2 fields
+     *     past offset 8 (verified with poisoned trailing bytes and ASan). */
+    {
+        struct LegacyV1SnapshotOpts {
+            uint32_t struct_size;
+            uint8_t report_progress;
+            uint8_t treat_global_objects_as_roots;
+            uint8_t capture_numeric_value;
+            uint8_t reserved;
+        };
+        struct LegacyV1SnapshotOpts *v1 = (struct LegacyV1SnapshotOpts *)malloc(sizeof(*v1));
+        CHECK(v1 != NULL);
+        memset(v1, 0, sizeof(*v1)); /* struct_size == 0 */
+        bytes_out = 0;
+        CHECK(QJS_DebugTakeHeapSnapshot(rt, ctx, (const QJSDebugHeapSnapshotOptions *)v1,
+                                        discard_chunk_cb, NULL, &bytes_out) == 0);
+        CHECK(bytes_out > 1000);
+        free(v1);
+    }
+
     /* 4. QJS_DebugDetach frees persistent heap ID table (persistent_bytes -> 0) without freeing
      *    rt->oom_interrupt_error so post-detach timeout still hard-unwinds cleanly. */
     QJSDebugCallbacks cbs;

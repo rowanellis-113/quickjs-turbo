@@ -150,27 +150,35 @@ static void *qjs_hs_realloc(QjsHsMemLedger *l, void *ptr, size_t old_bytes, size
         qjs_hs_free(l, ptr, old_bytes);
         return NULL;
     }
-    /* Class IV: shrink (deducts live_bytes without modifying peak_bytes). */
+    /* Class IV: shrink (in-place deducts without peak change; relocating shrink
+     * accounts for transient old_bytes + new_bytes coexistence peak). */
     if (new_bytes < old_bytes) {
         if (l->alloc->try_expand_in_place_fn &&
             l->alloc->try_expand_in_place_fn(l->alloc->opaque, ptr, old_bytes, new_bytes)) {
             qjs_hs_ledger_sub(l, old_bytes - new_bytes);
             return ptr;
         }
+        if (!qjs_hs_ledger_can_add(l, new_bytes))
+            return NULL;
         if (l->alloc == &k_qjs_hs_default_allocator) {
-            void *np = realloc(ptr, new_bytes);
-            if (!np)
+            void *np;
+            qjs_hs_ledger_add(l, new_bytes);
+            np = realloc(ptr, new_bytes);
+            if (!np) {
+                qjs_hs_ledger_sub(l, new_bytes);
                 return NULL;
-            qjs_hs_ledger_sub(l, old_bytes - new_bytes);
+            }
+            qjs_hs_ledger_sub(l, old_bytes);
             return np;
         }
         {
             void *np = l->alloc->malloc_fn(l->alloc->opaque, new_bytes);
             if (!np)
                 return NULL;
+            qjs_hs_ledger_add(l, new_bytes);
             memcpy(np, ptr, new_bytes);
             l->alloc->free_fn(l->alloc->opaque, ptr, old_bytes);
-            qjs_hs_ledger_sub(l, old_bytes - new_bytes);
+            qjs_hs_ledger_sub(l, old_bytes);
             return np;
         }
     }
@@ -1983,15 +1991,14 @@ JS_EXTERN int QJS_DebugTakeHeapSnapshot(JSRuntime *rt, JSContext *ctx,
     (void)ctx;
     if (!rt || !chunk_fn)
         return -1;
-    if (opts && opts->struct_size != 0) {
-        if (opts->struct_size == sizeof(*opts))
-            has_ext_opts = 1;
-        else if (opts->struct_size == offsetof(QJSDebugHeapSnapshotOptions, max_native_bytes))
+    if (opts) {
+        if (opts->struct_size == 0 ||
+            opts->struct_size == offsetof(QJSDebugHeapSnapshotOptions, max_native_bytes))
             has_ext_opts = 0;
+        else if (opts->struct_size == sizeof(*opts))
+            has_ext_opts = 1;
         else
             return -1;
-    } else if (opts) {
-        has_ext_opts = 1;
     }
     if (rt->in_free || rt->gc_phase != JS_GC_PHASE_NONE)
         return -1;
