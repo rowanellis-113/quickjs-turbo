@@ -941,10 +941,7 @@ WIN64_HOST_FAST_CODE int JS_Win64HostDirectFast(JSFrameRegisterState *state, JSV
 
     if (cproto == JS_CFUNC_generic) {
         if (method) {
-            if (fp == (void *)js_function_call && JS_VALUE_GET_TAG(argv[-2]) == JS_TAG_OBJECT) {
-                return win64_host_call_forward(state, argv, argc, fn);
-            } else if (fp == (void *)js_string_charCodeAt &&
-                       JS_VALUE_GET_TAG(argv[-2]) == JS_TAG_STRING) {
+            if (fp == (void *)js_string_charCodeAt && JS_VALUE_GET_TAG(argv[-2]) == JS_TAG_STRING) {
                 int t0 = argc >= 1 ? JS_VALUE_GET_TAG(argv[0]) : JS_TAG_UNDEFINED;
                 if (likely(t0 == JS_TAG_INT || t0 == JS_TAG_UNDEFINED)) {
                     JSContext *ctx = state->frame->bytecode->realm;
@@ -961,6 +958,9 @@ WIN64_HOST_FAST_CODE int JS_Win64HostDirectFast(JSFrameRegisterState *state, JSV
                         return 0;
                     }
                 }
+            } else if (fp == (void *)js_function_call &&
+                       JS_VALUE_GET_TAG(argv[-2]) == JS_TAG_OBJECT) {
+                return win64_host_call_forward(state, argv, argc, fn);
             } else if (fp == (void *)js_string_slice &&
                        JS_VALUE_GET_TAG(argv[-2]) == JS_TAG_STRING) {
                 int t0 = argc >= 1 ? JS_VALUE_GET_TAG(argv[0]) : JS_TAG_UNDEFINED;
@@ -1024,19 +1024,8 @@ WIN64_HOST_FAST_CODE int JS_Win64HostDirectFast(JSFrameRegisterState *state, JSV
                 }
             }
         }
-        if (fp == (void *)js_Date_now) {
-            JSContext *ctx = state->frame->bytecode->realm;
-            JSRuntime *rt = state->rt;
-            if (likely(ctx->interrupt_counter > 1 && !rt->dump_flags &&
-                       win64_host_stack_ok(state, rt, 256))) {
-                ctx->interrupt_counter--;
-                state->result = js_int64(date_now());
-                state->exception_pending = false;
-                return 0;
-            }
-        } else if (fp == (void *)js_math_imul && argc == 2 &&
-                   JS_VALUE_GET_TAG(argv[0]) == JS_TAG_INT &&
-                   JS_VALUE_GET_TAG(argv[1]) == JS_TAG_INT) {
+        if (fp == (void *)js_math_imul && argc == 2 && JS_VALUE_GET_TAG(argv[0]) == JS_TAG_INT &&
+            JS_VALUE_GET_TAG(argv[1]) == JS_TAG_INT) {
             JSContext *ctx = state->frame->bytecode->realm;
             JSRuntime *rt = state->rt;
             if (likely(ctx->interrupt_counter > 1 && !rt->dump_flags &&
@@ -1045,6 +1034,16 @@ WIN64_HOST_FAST_CODE int JS_Win64HostDirectFast(JSFrameRegisterState *state, JSV
                 int32_t prod = (int32_t)((uint32_t)JS_VALUE_GET_INT(argv[0]) *
                                          (uint32_t)JS_VALUE_GET_INT(argv[1]));
                 state->result = JS_MKVAL(JS_TAG_INT, prod);
+                state->exception_pending = false;
+                return 0;
+            }
+        } else if (fp == (void *)js_Date_now) {
+            JSContext *ctx = state->frame->bytecode->realm;
+            JSRuntime *rt = state->rt;
+            if (likely(ctx->interrupt_counter > 1 && !rt->dump_flags &&
+                       win64_host_stack_ok(state, rt, 256))) {
+                ctx->interrupt_counter--;
+                state->result = js_int64(date_now());
                 state->exception_pending = false;
                 return 0;
             }
@@ -1328,8 +1327,9 @@ WIN64_HOST_FAST_CODE int JS_Win64HostNumericFast(JSFrameRegisterState *state, JS
     return JS_FrameInterpHostShared(state, argv, argc, method);
 }
 
-_Static_assert(JS_CFUNC_constructor_or_func == 4 && JS_CFUNC_f_f == 6,
-               "Win64 host dispatch cproto layout");
+_Static_assert(JS_CFUNC_constructor_or_func == 4 && JS_CFUNC_f_f == 6 &&
+                   JS_CLASS_NUMBER == JS_CLASS_STRING - 1,
+               "Win64 host dispatch cproto and primitive class_proto layout");
 
 /* Zero-JSStackFrame fast lane for constructor-or-func builtins called without 'new':
  * String(x), Number(x), Boolean(x). Routed only on misses of generic/numeric cprotos. */

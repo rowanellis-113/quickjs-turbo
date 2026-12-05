@@ -1112,6 +1112,15 @@ def _inject_fast_ops_win64(masm_lines, gas_lines, upstream, layout):
     arr_count_off = layout["offsets"]["JSObject.u.array.count"]
     obj_fast_byte, obj_fast_mask = layout["bits"]["JSObject.fast_array"][0]
     obj_ext_byte, obj_ext_mask = layout["bits"]["JSObject.extensible"][0]
+    obj_exotic_byte, obj_exotic_mask = layout["bits"]["JSObject.is_exotic"][0]
+    ctx_cproto_off = layout["offsets"]["JSContext.class_proto"]
+    tag_str = layout["constants"]["JS_TAG_STRING"]
+    tag_rope = layout["constants"]["JS_TAG_STRING_ROPE"]
+    tag_f64 = layout["constants"]["JS_TAG_FLOAT64"]
+    cls_str = layout["constants"]["JS_CLASS_STRING"]
+    cls_str_off = cls_str * 16
+    cls_num_off = (cls_str - 1) * 16
+    call_method_op = opcodes.index("call_method")
     js_prop_length = layout["constants"]["JS_PROP_LENGTH"]
     js_atom_length = layout["constants"]["JS_ATOM_length"]
     str_len_byte = layout["bits"]["JSString.len"][0][0]
@@ -1166,6 +1175,7 @@ def _inject_fast_ops_win64(masm_lines, gas_lines, upstream, layout):
         "JS_Win64GetArrayElStrKey PROTO",
         "JS_Win64PutArrayElObjInt PROTO",
         "JS_Win64PutArrayElStrKey PROTO",
+        "JS_Win64GetField2Prim PROTO",
         "JS_Win64FloatIncLoc PROTO",
         "JS_Win64FloatDecLoc PROTO",
         "JS_Win64FloatInc PROTO",
@@ -1217,6 +1227,19 @@ def _inject_fast_ops_win64(masm_lines, gas_lines, upstream, layout):
             f"{op_arr}::\ncmp DWORD PTR [r13-8], 0\n{str_key_jmp}\n"
             "cmp DWORD PTR [r13-24], -1\njne NEAR PTR JS_Win64StringIndexCold",
             f"Win64 MASM {op_arr} string-index route",
+        )
+    masm_text_tmp = replace_once(
+        masm_text_tmp,
+        "interp_get_field2::\ncmp DWORD PTR [r13-8], -1\njne interp_property_slow_get_field2",
+        "interp_get_field2::\ncmp DWORD PTR [r13-8], -1\njne NEAR PTR JS_Win64GetField2Prim",
+        "Win64 MASM get_field2 primitive prototype route",
+    )
+    if bc_pic_off is not None:
+        masm_text_tmp = replace_once(
+            masm_text_tmp,
+            "property_ic_M2_primitive:\njmp NEAR PTR interp_get_field2",
+            "property_ic_M2_primitive:\njmp NEAR PTR JS_Win64GetField2Prim",
+            "Win64 MASM M2 PIC primitive prototype route",
         )
     masm_text_tmp = replace_once(
         masm_text_tmp,
@@ -1301,6 +1324,19 @@ def _inject_fast_ops_win64(masm_lines, gas_lines, upstream, layout):
             f"{op_arr}:\ncmp DWORD PTR [r13-8], 0\n{str_key_jmp}\n"
             "cmp DWORD PTR [r13-24], -1\njne JS_Win64StringIndexCold",
             f"Win64 GAS {op_arr} string-index route",
+        )
+    gas_text_tmp = replace_once(
+        gas_text_tmp,
+        "interp_get_field2:\ncmp DWORD PTR [r13-8], -1\njne interp_property_slow_get_field2",
+        "interp_get_field2:\ncmp DWORD PTR [r13-8], -1\njne JS_Win64GetField2Prim",
+        "Win64 GAS get_field2 primitive prototype route",
+    )
+    if bc_pic_off is not None:
+        gas_text_tmp = replace_once(
+            gas_text_tmp,
+            "property_ic_M2_primitive:\njmp interp_get_field2",
+            "property_ic_M2_primitive:\njmp JS_Win64GetField2Prim",
+            "Win64 GAS M2 PIC primitive prototype route",
         )
     gas_text_tmp = replace_once(
         gas_text_tmp,
@@ -2506,6 +2542,90 @@ def _inject_fast_ops_win64(masm_lines, gas_lines, upstream, layout):
                 f"cmp WORD PTR [r8+{obj_class_off}], 1",
                 "jne interp_slow",
                 *fast_c_op("JS_Win64PutArrayElStrObj", "paeskobj", True),
+            ],
+        ),
+        (
+            "JS_Win64GetField2Prim",
+            [
+                "mov eax, DWORD PTR [r13-8]",
+                f"cmp eax, {tag_str}",
+                "je win64_gf2p_str",
+                f"cmp eax, {tag_rope}",
+                "je win64_gf2p_str",
+                "test eax, eax",
+                "jz win64_gf2p_num",
+                f"cmp eax, {tag_f64}",
+                "jne interp_property_slow_get_field2",
+                "win64_gf2p_num:",
+                "mov r9d, DWORD PTR [r12+1]",
+                f"mov rax, QWORD PTR [rsi+{ctx_cproto_off}]",
+                f"cmp DWORD PTR [rax+{cls_num_off + 8}], -1",
+                "jne interp_property_slow_get_field2",
+                f"mov r8, QWORD PTR [rax+{cls_num_off}]",
+                f"test BYTE PTR [r8+{obj_exotic_byte}], {obj_exotic_mask}",
+                "jnz interp_property_slow_get_field2",
+                "jmp win64_gf2p_probe_start",
+                "win64_gf2p_str:",
+                "mov r9d, DWORD PTR [r12+1]",
+                "test r9d, r9d",
+                "js interp_property_slow_get_field2",
+                f"cmp r9d, {js_atom_length}",
+                "je interp_property_slow_get_field2",
+                f"mov rax, QWORD PTR [rsi+{ctx_cproto_off}]",
+                f"cmp DWORD PTR [rax+{cls_str_off + 8}], -1",
+                "jne interp_property_slow_get_field2",
+                f"mov r8, QWORD PTR [rax+{cls_str_off}]",
+                f"cmp WORD PTR [r8+{obj_class_off}], {cls_str}",
+                "je win64_gf2p_probe_start",
+                f"test BYTE PTR [r8+{obj_exotic_byte}], {obj_exotic_mask}",
+                "jnz interp_property_slow_get_field2",
+                "win64_gf2p_probe_start:",
+                f"mov r10, QWORD PTR [r8+{obj_shape_off}]",
+                f"mov ecx, DWORD PTR [r10+{mask_off}]",
+                *(
+                    [f"lea r11, [r10+rcx*4+{shape_hash_off + 4}]"]
+                    if prefix_rc
+                    else [f"lea r11, [r10+{layout['offsets']['JSShape.prop']}]"]
+                ),
+                "inc ecx",
+                "mov edx, r9d",
+                "mov rax, 7046029254386353131",
+                "imul rdx, rax",
+                "shr rdx, 32",
+                "imul rdx, rcx",
+                "shr rdx, 32",
+                "neg rdx",
+                "mov ecx, DWORD PTR [r11+rdx*4-4]",
+                "win64_gf2p_loop:",
+                "test ecx, ecx",
+                "jz interp_property_slow_get_field2",
+                "lea rax, [r11+rcx*8-8]",
+                "cmp DWORD PTR [rax+4], r9d",
+                "je win64_gf2p_found",
+                "mov ecx, DWORD PTR [rax]",
+                "and ecx, 67108863",
+                "jmp win64_gf2p_loop",
+                "win64_gf2p_found:",
+                "test DWORD PTR [rax], 3221225472",
+                "jnz interp_property_slow_get_field2",
+                "dec ecx",
+                "shl rcx, 4",
+                f"mov r10, QWORD PTR [r8+{obj_prop_off}]",
+                "add r10, rcx",
+                "mov rax, QWORD PTR [r10]",
+                "mov rdx, QWORD PTR [r10+8]",
+                "test edx, edx",
+                "jns win64_gf2p_noref",
+                f"inc DWORD PTR [rax{rc_disp}]",
+                "win64_gf2p_noref:",
+                "add r12, 5",
+                "mov QWORD PTR [r13], rax",
+                "mov QWORD PTR [r13+8], rdx",
+                "add r13, 16",
+                "movzx eax, BYTE PTR [r12]",
+                f"cmp al, {call_method_op}",
+                "je interp_call_method",
+                "jmp QWORD PTR [rdi+rax*8]",
             ],
         ),
         ("JS_Win64FloatIncLoc", float_loc_stub("add eax, 1")),

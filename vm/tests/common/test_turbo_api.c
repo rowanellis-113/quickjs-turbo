@@ -4215,6 +4215,81 @@ static void test_wave_f9_ctor_forof_and_primitives(void)
     assert(st.live_allocs == 0 && st.live_bytes == 0);
 }
 
+static void test_wave_f10_primitive_get_field2(void)
+{
+    F4TrackAlloc st;
+    memset(&st, 0, sizeof(st));
+    JSRuntime *rt = JS_NewRuntime2(&f4_track_mf, &st);
+    assert(rt != NULL);
+    JSContext *ctx = JS_NewContext(rt);
+    assert(ctx != NULL);
+
+    static const char *f10_src =
+        "(function() {"
+        "  'use strict';"
+        "  /* 1. String & rope & Number method calls (normal data properties on prototypes). */"
+        "  const s = 'hello-world-0123456789';"
+        "  let sum = 0;"
+        "  for (let i = 0; i < 64; i++) {"
+        "    sum += s.charCodeAt(i % s.length);"
+        "    if (s.slice(0, 5) !== 'hello' || s.indexOf('world') !== 6) return -1;"
+        "    if (s.toUpperCase().toLowerCase() !== s) return -2;"
+        "    if ((255).toString(16) !== 'ff' || (3.5).toFixed(1) !== '3.5') return -3;"
+        "    const rope = ('prefix-' + i) + ('-suffix-' + (i * 2));"
+        "    if (rope.indexOf('suffix') < 0 || rope.slice(0, 6) !== 'prefix') return -4;"
+        "  }"
+        "  if (sum <= 0) return -5;"
+        "  /* 2. String indices and .length must bypass String.prototype method fast path. */"
+        "  if (s[0] !== 'h' || s['1'] !== 'e' || s.length !== 22) return -6;"
+        "  /* 3. Inherited Object.prototype method on primitive string/number still works. */"
+        "  if (!s.hasOwnProperty('0') || s.hasOwnProperty('charCodeAt')) return -7;"
+        "  if ((42).hasOwnProperty('toString')) return -8;"
+        "  /* 4. Live prototype mutation (override, delete, getter) must be observed immediately. */"
+        "  const origCharCodeAt = String.prototype.charCodeAt;"
+        "  try {"
+        "    String.prototype.charCodeAt = function(idx) { return 777 + idx; };"
+        "    if ('abc'.charCodeAt(2) !== 779) return -9;"
+        "    Object.defineProperty(String.prototype, 'f10Getter', { configurable: true, get() { return function() { return this.length + 100; }; } });"
+        "    if ('abcd'.f10Getter() !== 104) return -10;"
+        "    delete String.prototype.f10Getter;"
+        "    if (typeof 'abcd'.f10Getter !== 'undefined') return -11;"
+        "  } finally {"
+        "    String.prototype.charCodeAt = origCharCodeAt;"
+        "  }"
+        "  const origNumToStr = Number.prototype.toString;"
+        "  try {"
+        "    Number.prototype.toString = function() { return 'override-num'; };"
+        "    if ((123).toString() !== 'override-num' || (1.5).toString() !== 'override-num') return -12;"
+        "  } finally {"
+        "    Number.prototype.toString = origNumToStr;"
+        "  }"
+        "  return 1;"
+        "})()";
+
+    int32_t ok = eval_int32(ctx, f10_src, "wave_f10.js");
+    assert(ok == 1);
+
+    /* 5. Replacing String class_proto with a Proxy or JS_NULL must fall back cleanly. */
+    JSValue str_probe = eval_val(ctx, "new String('x')", "f10_str_probe.js");
+    assert(!JS_IsException(str_probe));
+    JSClassID str_cid = JS_GetClassID(str_probe);
+    JS_FreeValue(ctx, str_probe);
+    JSValue orig_str_proto = JS_GetClassProto(ctx, str_cid);
+    JSValue proxy_proto = eval_val(
+        ctx, "new Proxy({}, { get(t, k) { return k === 'ping' ? (() => 42) : undefined; } })",
+        "f10_proxy_proto.js");
+    assert(!JS_IsException(orig_str_proto) && !JS_IsException(proxy_proto));
+    JS_SetClassProto(ctx, str_cid, JS_DupValue(ctx, proxy_proto));
+    int32_t proxy_ok = eval_int32(ctx, "(function(){ return 'x'.ping(); })()", "f10_proxy_call.js");
+    assert(proxy_ok == 42);
+    JS_SetClassProto(ctx, str_cid, orig_str_proto);
+    JS_FreeValue(ctx, proxy_proto);
+
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
+    assert(st.live_allocs == 0 && st.live_bytes == 0);
+}
+
 int main(void)
 {
 #ifdef QJS_DEBUGGER
@@ -4241,6 +4316,7 @@ int main(void)
     test_wave_f7_date_json_template_reflect_bound_private();
     test_wave_f8_strkey_and_builtins();
     test_wave_f9_ctor_forof_and_primitives();
+    test_wave_f10_primitive_get_field2();
     puts("TURBO_API_PASS");
     return 0;
 }
