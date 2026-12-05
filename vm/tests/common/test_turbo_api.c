@@ -4453,6 +4453,116 @@ static void test_wave_f7_f11_audit_regressions(void)
     JS_FreeContext(ctx);
     JS_FreeRuntime(rt);
     assert(st.live_allocs == 0 && st.live_bytes == 0);
+
+    /* P2-01a: Custom-allocator runtimes retaining 4,096 empty Object.create(null) objects must
+     * not trigger speculative inline-slot pre-allocation and must succeed under a 640 KiB host
+     * quota whether the engine memory limit is left at 0 or set explicitly to SIZE_MAX. */
+    for (int mode = 0; mode < 2; mode++) {
+        F4TrackAlloc qst;
+        memset(&qst, 0, sizeof(qst));
+        JSRuntime *qrt = JS_NewRuntime2(&f4_track_mf, &qst);
+        assert(qrt != NULL);
+        JSContext *qctx = JS_NewContext(qrt);
+        assert(qctx != NULL);
+
+        JSValue build_fn =
+            eval_val(qctx,
+                     "(function build(n) {"
+                     "  const result = [];"
+                     "  for (let i = 0; i < n; i++) { result.push(Object.create(null)); }"
+                     "  return result;"
+                     "})",
+                     "audit_p2_01a_custom_quota.js");
+        assert(JS_IsFunction(qctx, build_fn));
+
+        for (int i = 0; i < 50; i++) {
+            JSValue n_warm = JS_NewInt32(qctx, 16);
+            JSValue w = JS_Call(qctx, build_fn, JS_UNDEFINED, 1, &n_warm);
+            assert(!JS_IsException(w));
+            JS_FreeValue(qctx, w);
+        }
+
+        JS_RunGC(qrt);
+        size_t base_live = qst.live_bytes;
+        qst.byte_limit = base_live + 640u * 1024u;
+        if (mode == 1)
+            JS_SetMemoryLimit(qrt, SIZE_MAX);
+
+        JSValue n_batch = JS_NewInt32(qctx, 4096);
+        JSValue batch = JS_Call(qctx, build_fn, JS_UNDEFINED, 1, &n_batch);
+        size_t delta_live = qst.live_bytes - base_live;
+        qst.byte_limit = 0;
+        JS_SetMemoryLimit(qrt, 0);
+
+        assert(!JS_IsException(batch));
+        assert(delta_live <= 640u * 1024u);
+        JSValue last = JS_GetPropertyUint32(qctx, batch, 4095);
+        JSValue proto = JS_GetPrototype(qctx, last);
+        assert(JS_IsNull(proto));
+        JS_FreeValue(qctx, proto);
+        JS_FreeValue(qctx, last);
+
+        JS_FreeValue(qctx, batch);
+        JS_FreeValue(qctx, build_fn);
+        JS_FreeContext(qctx);
+        JS_FreeRuntime(qrt);
+        assert(qst.live_allocs == 0 && qst.live_bytes == 0);
+    }
+
+    /* Also exercise the default-allocator Object.create(null) fast path with 0 and 4 keys,
+     * plus bounded engine memory limit under 640 KiB headroom. */
+    {
+        JSRuntime *drt = JS_NewRuntime();
+        assert(drt != NULL);
+        JSContext *dctx = JS_NewContext(drt);
+        assert(dctx != NULL);
+
+        JSValue build0 = eval_val(dctx,
+                                  "(function build0(n) {"
+                                  "  const out = [];"
+                                  "  for (let i = 0; i < n; i++) { out.push(Object.create(null)); }"
+                                  "  return out;"
+                                  "})",
+                                  "audit_p2_01a_default0.js");
+        JSValue build4 = eval_val(dctx,
+                                  "(function build4(n) {"
+                                  "  let s = 0;"
+                                  "  for (let i = 0; i < n; i++) {"
+                                  "    const o = Object.create(null);"
+                                  "    o.a = 1; o.b = 2; o.c = 3; o.d = i;"
+                                  "    s += o.a + o.b + o.c + o.d;"
+                                  "  }"
+                                  "  return s;"
+                                  "})",
+                                  "audit_p2_01a_default4.js");
+        assert(JS_IsFunction(dctx, build0) && JS_IsFunction(dctx, build4));
+
+        for (int i = 0; i < 50; i++) {
+            JSValue nw = JS_NewInt32(dctx, 16);
+            JSValue w0 = JS_Call(dctx, build0, JS_UNDEFINED, 1, &nw);
+            assert(!JS_IsException(w0));
+            JS_FreeValue(dctx, w0);
+            JSValue w4 = JS_Call(dctx, build4, JS_UNDEFINED, 1, &nw);
+            int32_t sum4 = 0;
+            assert(!JS_IsException(w4) && JS_ToInt32(dctx, &sum4, w4) == 0 && sum4 == 216);
+            JS_FreeValue(dctx, w4);
+        }
+
+        JS_RunGC(drt);
+        JSMemoryUsage before_def;
+        JS_ComputeMemoryUsage(drt, &before_def);
+        JS_SetMemoryLimit(drt, (size_t)before_def.malloc_size + 640u * 1024u);
+        JSValue nb = JS_NewInt32(dctx, 4096);
+        JSValue batch0 = JS_Call(dctx, build0, JS_UNDEFINED, 1, &nb);
+        JS_SetMemoryLimit(drt, 0);
+        assert(!JS_IsException(batch0));
+        JS_FreeValue(dctx, batch0);
+
+        JS_FreeValue(dctx, build4);
+        JS_FreeValue(dctx, build0);
+        JS_FreeContext(dctx);
+        JS_FreeRuntime(drt);
+    }
 }
 
 int main(void)
