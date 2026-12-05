@@ -945,26 +945,28 @@ static void test_wave_f1_spread_shape_clone_hit(void)
     size_t empty_obj_bytes = (size_t)(mu1.malloc_size - mu0.malloc_size);
     JS_FreeValue(ctx, empty_obj);
 
-    /* 1. 2-key spread & empty-target Object.assign under exact empty_obj_bytes headroom
-     *    (0 extra bytes beyond OP_object): succeeds ONLY when Shape clone reuses dst->prop
-     *    without allocating an intermediate JSShape (js_clone_shape) or JSPropertyEnum[]. */
+    /* 1. 2-key spread & empty-target Object.assign under empty_obj_bytes + 8 headroom
+     *    (covers js_malloc_rt's strict `< malloc_limit - 1` check when MALLOC_OVERHEAD == 0 on
+     *    macOS, while staying far below an extra JSShape allocation >= 96 B): succeeds ONLY when
+     *    Shape clone reuses dst->prop without allocating an intermediate JSShape or enum array. */
+    size_t clone2_budget = empty_obj_bytes + 8;
     JS_ComputeMemoryUsage(rt, &mu0);
-    JS_SetMemoryLimit(rt, (size_t)mu0.malloc_size + empty_obj_bytes);
+    JS_SetMemoryLimit(rt, (size_t)mu0.malloc_size + clone2_budget);
     JSValue out2 = JS_Call(ctx, fn_clone, JS_UNDEFINED, 1, &src2);
     assert(!JS_IsException(out2));
     JS_SetMemoryLimit(rt, (size_t)-1);
 
     JS_ComputeMemoryUsage(rt, &mu0);
-    JS_SetMemoryLimit(rt, (size_t)mu0.malloc_size + empty_obj_bytes);
+    JS_SetMemoryLimit(rt, (size_t)mu0.malloc_size + clone2_budget);
     JSValue outA2 = JS_Call(ctx, fn_assign, JS_UNDEFINED, 1, &src2);
     assert(!JS_IsException(outA2));
     JS_SetMemoryLimit(rt, (size_t)-1);
 
     /* Negative control: same 2 enumerable keys but non-cloneable shape (extra non-enumerable
-     * property) MUST OOM under the exact same empty_obj_bytes limit because add_property must
-     * allocate an intermediate JSShape via js_clone_shape. */
+     * property) MUST OOM under the exact same clone2_budget because add_property must allocate
+     * an intermediate JSShape via js_clone_shape. */
     JS_ComputeMemoryUsage(rt, &mu0);
-    JS_SetMemoryLimit(rt, (size_t)mu0.malloc_size + empty_obj_bytes);
+    JS_SetMemoryLimit(rt, (size_t)mu0.malloc_size + clone2_budget);
     JSValue fail2 = JS_Call(ctx, fn_clone, JS_UNDEFINED, 1, &src2_noclone);
     assert(JS_IsException(fail2));
     JS_SetMemoryLimit(rt, (size_t)-1);
