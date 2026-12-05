@@ -282,8 +282,8 @@ static inline int js_fast_cfunc_for_of_next_impl(JSFrameRegisterState *state)
 }
 
 #ifdef QJS_EMIT_FAST_FOR_OF_NEXT_SYMBOL
-__attribute__((visibility("hidden"), section(".text.qjs_frame"), noipa)) int
-JS_FastCfuncForOfNext(JSFrameRegisterState *state)
+__attribute__((visibility("hidden"), section(".text.qjs_frame"),
+               noipa)) int JS_FastCfuncForOfNext(JSFrameRegisterState *state)
 {
     return js_fast_cfunc_for_of_next_impl(state);
 }

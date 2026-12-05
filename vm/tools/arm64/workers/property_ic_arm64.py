@@ -138,8 +138,7 @@ def _specialize_property_ic(text):
             )
             text = _replace_exact(
                 text,
-                "    cmp x1, #ARM_CONST_JS_TAG_STRING\n"
-                "    b.eq .Lproperty_string_method\n",
+                "    cmp x1, #ARM_CONST_JS_TAG_STRING\n    b.eq .Lproperty_string_method\n",
                 "    cmp x1, #ARM_CONST_JS_TAG_STRING\n"
                 "    b.eq .Lproperty_string_method\n"
                 "#ifndef QJS_AARCH64_VM_INSTRUMENT\n"

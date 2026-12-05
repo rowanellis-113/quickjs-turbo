@@ -1920,14 +1920,14 @@ static inline int js_fast_construct_try_impl(JSFrameRegisterState *state)
 }
 
 #ifdef QJS_FAST_CONSTRUCT_TRY_MODE
-__attribute__((visibility("hidden"), section(".text.qjs_frame"), noipa)) int
-JS_FastConstructTry(JSFrameRegisterState *state)
+__attribute__((visibility("hidden"), section(".text.qjs_frame"),
+               noipa)) int JS_FastConstructTry(JSFrameRegisterState *state)
 {
     return js_fast_construct_try_impl(state);
 }
 #else
-__attribute__((visibility("hidden"), section(".text.qjs_frame"), noipa)) int
-JS_FastConstructCall(JSFrameRegisterState *state)
+__attribute__((visibility("hidden"), section(".text.qjs_frame"),
+               noipa)) int JS_FastConstructCall(JSFrameRegisterState *state)
 {
     return js_fast_construct_try_impl(state);
 }

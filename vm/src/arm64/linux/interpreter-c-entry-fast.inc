@@ -1408,8 +1408,10 @@ static ARM_C_COLD bool js_arm_ctor_func_fast(JSFrameRegisterState *state, JSCont
     return false;
 }
 #undef ARM_C_COLD
-static inline __attribute__((always_inline)) JSValue js_arm_c_invoke_inl(
-    JSFrameRegisterState *state, JSValue *argv, int argc, bool method, bool class_route)
+static inline
+    __attribute__((always_inline)) JSValue js_arm_c_invoke_inl(JSFrameRegisterState *state,
+                                                               JSValue *argv, int argc, bool method,
+                                                               bool class_route)
 {
     JSRuntime *rt = state->rt;
     JSObject *function;

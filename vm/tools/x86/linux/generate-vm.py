@@ -1254,8 +1254,18 @@ def apply_regression_fast_paths(stream, handlers, layout, slot_blocks=()):
         ("fclosure8", "JS_LinuxFClosure8", "linux_fclosure8", "JS_FastFClosure8"),
         ("check_brand", "JS_LinuxCheckBrand", "linux_chk_brand", "JS_FastCheckBrand"),
         ("add_brand", "JS_LinuxAddBrand", "linux_add_brand", "JS_FastAddBrand"),
-        ("get_private_field", "JS_LinuxGetPrivateField", "linux_get_priv", "JS_FastGetPrivateField"),
-        ("put_private_field", "JS_LinuxPutPrivateField", "linux_put_priv", "JS_FastPutPrivateField"),
+        (
+            "get_private_field",
+            "JS_LinuxGetPrivateField",
+            "linux_get_priv",
+            "JS_FastGetPrivateField",
+        ),
+        (
+            "put_private_field",
+            "JS_LinuxPutPrivateField",
+            "linux_put_priv",
+            "JS_FastPutPrivateField",
+        ),
         (
             "define_private_field",
             "JS_LinuxDefinePrivateField",

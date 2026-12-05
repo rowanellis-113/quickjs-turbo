@@ -80,7 +80,10 @@ def _unify_publication_release(text, output, op_ids):
     dirty_words[typeof_slot] = "    .word .Lpub_literal_typeof - qjs_aarch64_publish_dirty"
     dirty_words[pbi_slot] = "    .word .Lpub_slow - qjs_aarch64_publish_dirty"
     clean_prefix = list(ptab_lines[: dirty_idx + 1])
-    if ".Lliteral_define_field - qjs_aarch64_publish_clean" in clean_prefix[clean_idx + 1 + def_field_slot]:
+    if (
+        ".Lliteral_define_field - qjs_aarch64_publish_clean"
+        in clean_prefix[clean_idx + 1 + def_field_slot]
+    ):
         clean_prefix[clean_idx + 1 + def_field_slot] = (
             "#ifdef QJS_AARCH64_VM_INSTRUMENT\n"
             "    .word .Lliteral_define_field - qjs_aarch64_publish_clean\n"
@@ -88,7 +91,9 @@ def _unify_publication_release(text, output, op_ids):
             "    .word .Lfast_define_field - qjs_aarch64_publish_clean\n"
             "#endif"
         )
-        rel_dirty_words[def_field_slot] = "    .word .Lfast_define_field - qjs_aarch64_publish_dirty"
+        rel_dirty_words[def_field_slot] = (
+            "    .word .Lfast_define_field - qjs_aarch64_publish_dirty"
+        )
     clean_prefix[clean_idx + 1 + typeof_slot] = (
         "#ifdef QJS_AARCH64_VM_INSTRUMENT\n"
         "    .word .Lliteral_typeof - qjs_aarch64_publish_clean\n"
