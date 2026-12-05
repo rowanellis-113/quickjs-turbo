@@ -192,7 +192,6 @@ recursive.call(receiver, 0);
 check(invoke(recursive, receiver, [100]) === 10, "nested same activation cleanup");
 collectApplyTest();
 if (typeof __applyGate === "function") __applyGate("after-semantics");
-print("APPLY_SEMANTICS_OK collections=" + applyTestCollections);
 
 ("use strict");
 // Additional admission boundaries; kept separate from the already sealed fixture.
@@ -436,4 +435,5 @@ extraCheck(applyBound(extraReceiver, [3, 4]) === 17, "bound apply fallback");
     "JSON.stringify getter fallback count=" + jsonGetterCalls + " len=" + totalLen,
   );
 })();
+print("APPLY_SEMANTICS_OK collections=" + applyTestCollections);
 print("APPLY_EXTRA_SEMANTICS_OK");
