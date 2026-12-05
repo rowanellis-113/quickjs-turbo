@@ -46,13 +46,13 @@ Same-host Linux x86-64 comparison (**v0.17.0-turbo.9**, Ryzen 3 3300X, GCC 13.3)
 
 ### Whole-Bundle Compile Memory (Linux x86-64)
 
-Post-compile heap (`new Function(src)` + `std.gc()`, Ryzen 3 3300X, CPU 2, 4 alternating blocks; [raw measurements](vm/docs/benchmarks/turbo.9/compiler-memory-bundles.json)):
+Post-compile heap (`new Function(src)` + `std.gc()`, Ryzen 3 3300X, CPU 2; `RssAnon` −34% to −51% vs NG · [raw data](vm/docs/benchmarks/turbo.9/compiler-memory-bundles.json)):
 
-| Bundle | `turbo.9` ↓ | NG 0.17.0 | Bellard 2026-06-04 | vs NG / Bellard | RssAnon (t.9 / NG / Bellard) |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| `acorn.bundle.js` (253 KiB) | **0.73 MiB** | 1.35 MiB | 1.47 MiB | **−45.8% / −50.4%** | 1.5 / 2.2 / 2.1 MiB |
-| `prettier.bundle.js` (597 KiB) | **2.45 MiB** | 4.82 MiB | 5.28 MiB | **−49.2% / −53.6%** | 4.1 / 7.6 / 8.1 MiB |
-| `typescript-compiler.js` (1.20 MiB) | **2.60 MiB** | 5.66 MiB | 5.97 MiB | **−54.0% / −56.4%** | 3.9 / 8.0 / 9.0 MiB |
+| Bundle | `turbo.9`&nbsp;↓ | NG&nbsp;0.17 | Bellard | vs&nbsp;NG&nbsp;/&nbsp;Bellard |
+| --- | ---: | ---: | ---: | ---: |
+| `acorn.bundle.js` (253 KiB) | **0.73 MiB** | 1.35 MiB | 1.47 MiB | **−45.8% / −50.4%** |
+| `prettier.bundle.js` (597 KiB) | **2.45 MiB** | 4.82 MiB | 5.28 MiB | **−49.2% / −53.6%** |
+| `typescript-compiler.js` (1.2 MiB) | **2.60 MiB** | 5.66 MiB | 5.97 MiB | **−54.0% / −56.4%** |
 
 [Full turbo.9 report & hashes](vm/docs/benchmarks/turbo.9/BENCHMARK-turbo.9.md) · [Audit summary (21/21 CI + Test262)](vm/docs/benchmarks/turbo.9/AUDIT-SUMMARY-turbo.9.md) · [Interactive charts ↗](https://rowanellis-113.github.io/quickjs-turbo/#platforms)
 
