@@ -1400,6 +1400,140 @@ fixes.append(
     )
 )
 
+# Wave F8.2a: Zero-alloc 8-bit ASCII fast path in js_string_trim.
+trim_old = (
+    "static JSValue js_string_trim(JSContext *ctx, JSValueConst this_val,\n"
+    "                              int argc, JSValueConst *argv, int magic)\n"
+    "{\n"
+    "    JSValue str, ret;"
+)
+trim_new = (
+    "static JSValue qjs_string_trim_fast(JSContext *ctx, JSValueConst this_val, int magic);\n"
+    "static JSValue js_string_trim(JSContext *ctx, JSValueConst this_val,\n"
+    "                              int argc, JSValueConst *argv, int magic) {\n"
+    "    JSValue str, ret; { JSValue _ft = qjs_string_trim_fast(ctx, this_val, magic); if (!JS_IsUndefined(_ft)) return _ft; }"
+)
+assert trim_old.count("\n") == trim_new.count("\n")
+if patched.count(trim_old) != 1:
+    raise ValueError("js_string_trim anchor changed")
+patched = patched.replace(trim_old, trim_new, 1)
+
+# Wave F8.2b: Direct 8-bit literal fast path in js_string_replace.
+replace_old = (
+    "static JSValue js_string_replace(JSContext *ctx, JSValueConst this_val,\n"
+    "                                 int argc, JSValueConst *argv,\n"
+    "                                 int is_replaceAll)\n"
+    "{\n"
+    "    // replace(rx, rep)"
+)
+replace_new = (
+    "static JSValue qjs_string_replace_str_fast(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv, int is_replaceAll);\n"
+    "static JSValue js_string_replace(JSContext *ctx, JSValueConst this_val,\n"
+    "                                 int argc, JSValueConst *argv,\n"
+    "                                 int is_replaceAll) {\n"
+    "    { JSValue _fr = qjs_string_replace_str_fast(ctx, this_val, argc, argv, is_replaceAll); if (!JS_IsUndefined(_fr)) return _fr; }"
+)
+assert replace_old.count("\n") == replace_new.count("\n")
+if patched.count(replace_old) != 1:
+    raise ValueError("js_string_replace anchor changed")
+patched = patched.replace(replace_old, replace_new, 1)
+
+# Wave F8.3a: Single-alloc 8-bit fast path in js_array_join.
+join_old = (
+    "static JSValue js_array_join(JSContext *ctx, JSValueConst this_val,\n"
+    "                             int argc, JSValueConst *argv, int toLocaleString)\n"
+    "{\n"
+    "    JSValue obj, sep = JS_UNDEFINED, el;"
+)
+join_new = (
+    "static JSValue qjs_array_join_fast(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv, int toLocaleString);\n"
+    "static JSValue js_array_join(JSContext *ctx, JSValueConst this_val,\n"
+    "                             int argc, JSValueConst *argv, int toLocaleString) {\n"
+    "    JSValue obj, sep = JS_UNDEFINED, el; { JSValue _fj = qjs_array_join_fast(ctx, this_val, argc, argv, toLocaleString); if (!JS_IsUndefined(_fj)) return _fj; }"
+)
+assert join_old.count("\n") == join_new.count("\n")
+if patched.count(join_old) != 1:
+    raise ValueError("js_array_join anchor changed")
+patched = patched.replace(join_old, join_new, 1)
+
+# Wave F8.3b: Direct dense fast-array scan in js_array_includes and js_array_indexOf.
+arr_inc_old = (
+    "static JSValue js_array_includes(JSContext *ctx, JSValueConst this_val,\n"
+    "                                 int argc, JSValueConst *argv)\n"
+    "{\n"
+    "    JSValue obj, val;"
+)
+arr_inc_new = (
+    "static JSValue qjs_array_indexof_fast(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv, bool is_includes);\n"
+    "static JSValue js_array_includes(JSContext *ctx, JSValueConst this_val,\n"
+    "                                 int argc, JSValueConst *argv) {\n"
+    "    JSValue obj, val; { JSValue _fi = qjs_array_indexof_fast(ctx, this_val, argc, argv, true); if (!JS_IsUninitialized(_fi)) return _fi; }"
+)
+assert arr_inc_old.count("\n") == arr_inc_new.count("\n")
+if patched.count(arr_inc_old) != 1:
+    raise ValueError("js_array_includes anchor changed")
+patched = patched.replace(arr_inc_old, arr_inc_new, 1)
+
+arr_idx_old = (
+    "static JSValue js_array_indexOf(JSContext *ctx, JSValueConst this_val,\n"
+    "                                int argc, JSValueConst *argv)\n"
+    "{\n"
+    "    JSValue obj, val;"
+)
+arr_idx_new = (
+    "static JSValue js_array_indexOf(JSContext *ctx, JSValueConst this_val,\n"
+    "                                int argc, JSValueConst *argv) {\n"
+    "    JSValue obj, val;\n"
+    "    { JSValue _fx = qjs_array_indexof_fast(ctx, this_val, argc, argv, false); if (!JS_IsUninitialized(_fx)) return _fx; }"
+)
+assert arr_idx_old.count("\n") == arr_idx_new.count("\n")
+if patched.count(arr_idx_old) != 1:
+    raise ValueError("js_array_indexOf anchor changed")
+patched = patched.replace(arr_idx_old, arr_idx_new, 1)
+
+# Wave F8.3c: Bulk fast-array slice in js_array_slice.
+arr_slice_old = (
+    "static JSValue js_array_slice(JSContext *ctx, JSValueConst this_val,\n"
+    "                              int argc, JSValueConst *argv, int splice)\n"
+    "{\n"
+    "    JSValue obj, arr, val, len_val;"
+)
+arr_slice_new = (
+    "static JSValue qjs_array_slice_fast(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv, int splice);\n"
+    "static JSValue js_array_slice(JSContext *ctx, JSValueConst this_val,\n"
+    "                              int argc, JSValueConst *argv, int splice) {\n"
+    "    JSValue obj, arr, val, len_val; { JSValue _fs = qjs_array_slice_fast(ctx, this_val, argc, argv, splice); if (!JS_IsUninitialized(_fs)) return _fs; }"
+)
+assert arr_slice_old.count("\n") == arr_slice_new.count("\n")
+if patched.count(arr_slice_old) != 1:
+    raise ValueError("js_array_slice anchor changed")
+patched = patched.replace(arr_slice_old, arr_slice_new, 1)
+
+# Wave F8.4: Direct dense-array builder in js_object_fromEntries.
+from_entries_old = (
+    "static JSValue js_object_fromEntries(JSContext *ctx, JSValueConst this_val,\n"
+    "                                     int argc, JSValueConst *argv)\n"
+    "{\n"
+    "    JSValue obj, iter, next_method = JS_UNDEFINED;"
+)
+from_entries_new = (
+    "static JSValue qjs_object_from_entries_fast(JSContext *ctx, JSValueConst iterable);\n"
+    "static JSValue js_object_fromEntries(JSContext *ctx, JSValueConst this_val,\n"
+    "                                     int argc, JSValueConst *argv) {\n"
+    "    JSValue obj, iter, next_method = JS_UNDEFINED; if (argc >= 1) { JSValue _fe = qjs_object_from_entries_fast(ctx, argv[0]); if (!JS_IsUninitialized(_fe)) return _fe; }"
+)
+assert from_entries_old.count("\n") == from_entries_new.count("\n")
+if patched.count(from_entries_old) != 1:
+    raise ValueError("js_object_fromEntries anchor changed")
+patched = patched.replace(from_entries_old, from_entries_new, 1)
+
+fixes.append(
+    dict(
+        mechanism="Wave F8 common-C fast paths (String.trim/replace, Array.join/indexOf/includes/slice, Object.fromEntries)",
+        source="src/common/internal/framework-fastpaths.inc",
+    )
+)
+
 if args.debugger:
     from debugger import core_overlay as debugger_overlay
 

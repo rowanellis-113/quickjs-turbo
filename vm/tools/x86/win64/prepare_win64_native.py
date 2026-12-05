@@ -1150,6 +1150,8 @@ def _inject_fast_ops_win64(masm_lines, gas_lines, upstream, layout):
         "EXTERN JS_Win64GetPrivateField:PROC",
         "EXTERN JS_Win64PutPrivateField:PROC",
         "EXTERN JS_Win64DefinePrivateField:PROC",
+        "EXTERN JS_Win64GetArrayElStrObj:PROC",
+        "EXTERN JS_Win64PutArrayElStrObj:PROC",
         "EXTERN JS_FastForInNext:PROC",
         "EXTERN JS_FastForOfStart:PROC",
         "EXTERN JS_FastDelete:PROC",
@@ -1161,6 +1163,7 @@ def _inject_fast_ops_win64(masm_lines, gas_lines, upstream, layout):
         "JS_Win64StringIndexCold PROTO",
         "JS_Win64GetArrayElStrKey PROTO",
         "JS_Win64PutArrayElObjInt PROTO",
+        "JS_Win64PutArrayElStrKey PROTO",
         "JS_Win64FloatIncLoc PROTO",
         "JS_Win64FloatDecLoc PROTO",
         "JS_Win64FloatInc PROTO",
@@ -1213,6 +1216,12 @@ def _inject_fast_ops_win64(masm_lines, gas_lines, upstream, layout):
             "cmp DWORD PTR [r13-24], -1\njne NEAR PTR JS_Win64StringIndexCold",
             f"Win64 MASM {op_arr} string-index route",
         )
+    masm_text_tmp = replace_once(
+        masm_text_tmp,
+        "interp_put_array_el::\ncmp DWORD PTR [r13-24], 0\njne interp_slow",
+        "interp_put_array_el::\ncmp DWORD PTR [r13-24], 0\njne NEAR PTR JS_Win64PutArrayElStrKey",
+        "Win64 MASM put_array_el string-key route",
+    )
     masm_text_tmp = replace_once(
         masm_text_tmp,
         f"cmp WORD PTR [r8+{obj_class_off}], 32\nje NEAR PTR interp_put_array_el_typed_float32\njmp interp_slow",
@@ -1288,6 +1297,12 @@ def _inject_fast_ops_win64(masm_lines, gas_lines, upstream, layout):
             "cmp DWORD PTR [r13-24], -1\njne JS_Win64StringIndexCold",
             f"Win64 GAS {op_arr} string-index route",
         )
+    gas_text_tmp = replace_once(
+        gas_text_tmp,
+        "interp_put_array_el:\ncmp DWORD PTR [r13-24], 0\njne interp_slow",
+        "interp_put_array_el:\ncmp DWORD PTR [r13-24], 0\njne JS_Win64PutArrayElStrKey",
+        "Win64 GAS put_array_el string-key route",
+    )
     gas_text_tmp = replace_once(
         gas_text_tmp,
         f"cmp WORD PTR [r8+{obj_class_off}], 32\nje interp_put_array_el_typed_float32\njmp interp_slow",
@@ -2407,7 +2422,7 @@ def _inject_fast_ops_win64(masm_lines, gas_lines, upstream, layout):
                 "jne interp_slow",
                 "mov r8, QWORD PTR [r13-32]",
                 f"cmp WORD PTR [r8+{obj_class_off}], 2",
-                "jne interp_slow",
+                "jne win64_gaesk_check_obj",
                 f"test BYTE PTR [r8+{obj_fast_byte}], {obj_fast_mask}",
                 "jz interp_slow",
                 f"cmp DWORD PTR [r8{rc_disp}], 1",
@@ -2458,6 +2473,10 @@ def _inject_fast_ops_win64(masm_lines, gas_lines, upstream, layout):
                 "mov QWORD PTR [r13-24], rdx",
                 "sub r13, 16",
                 *dispatch,
+                "win64_gaesk_check_obj:",
+                f"cmp WORD PTR [r8+{obj_class_off}], 1",
+                "jne interp_slow",
+                *fast_c_op("JS_Win64GetArrayElStrObj", "gaeskobj", True),
             ],
         ),
         (
@@ -2466,6 +2485,19 @@ def _inject_fast_ops_win64(masm_lines, gas_lines, upstream, layout):
                 f"cmp WORD PTR [r8+{obj_class_off}], 1",
                 "jne interp_slow",
                 *fast_c_op("JS_FastPutObjectIntEl", "putobjint", True),
+            ],
+        ),
+        (
+            "JS_Win64PutArrayElStrKey",
+            [
+                "cmp DWORD PTR [r13-24], -7",
+                "jne interp_slow",
+                "cmp DWORD PTR [r13-40], -1",
+                "jne interp_slow",
+                "mov r8, QWORD PTR [r13-48]",
+                f"cmp WORD PTR [r8+{obj_class_off}], 1",
+                "jne interp_slow",
+                *fast_c_op("JS_Win64PutArrayElStrObj", "paeskobj", True),
             ],
         ),
         ("JS_Win64FloatIncLoc", float_loc_stub("add eax, 1")),

@@ -3859,6 +3859,195 @@ static void test_wave_f7_date_json_template_reflect_bound_private(void)
     assert(st.live_allocs == 0 && st.live_bytes == 0);
 }
 
+static void test_wave_f8_strkey_and_builtins(void)
+{
+    F4TrackAlloc st;
+    memset(&st, 0, sizeof(st));
+    JSRuntime *rt = JS_NewRuntime2(&f4_track_mf, &st);
+    assert(rt != NULL);
+    JSContext *ctx = JS_NewContext(rt);
+    assert(ctx != NULL);
+
+    const char *f8_src =
+        "(function() {"
+        "  'use strict';"
+        "  /* 1. Dynamic string-key get/set on null-proto & plain objects + edge cases. */"
+        "  const keys = ['region', 'sort', 'currency', 'limit', 'x-trace-id', ''];"
+        "  for (let iter = 0; iter < 40; iter++) {"
+        "    const np = Object.create(null);"
+        "    const po = {};"
+        "    for (let i = 0; i < keys.length; i++) {"
+        "      const k = keys[i].slice(0);"
+        "      np[k] = 'v' + i + '-' + iter;"
+        "      po[k] = i + iter;"
+        "    }"
+        "    np['region'] = 'updated-' + iter;"
+        "    if (np['region'] !== 'updated-' + iter || np[''] !== 'v5-' + iter) return -1;"
+        "    if (po['currency'] !== 2 + iter || po['missing'] !== undefined) return -2;"
+        "    if (np['missing'] !== undefined) return -3;"
+        "  }"
+        "  /* Non-writable own property MUST throw TypeError in strict mode. */"
+        "  const ro = {}; Object.defineProperty(ro, 'k', { value: 1, writable: false });"
+        "  let errOk = false;"
+        "  try { ro['k'] = 2; } catch (e) { errOk = e instanceof TypeError; }"
+        "  if (!errOk || ro['k'] !== 1) return -4;"
+        "  /* Setter on Object.prototype MUST run on plain object dynamic set. */"
+        "  let setterVal = 0;"
+        "  Object.defineProperty(Object.prototype, '__f8_trap', {"
+        "    configurable: true, set(v) { setterVal = v; }, get() { return setterVal; }"
+        "  });"
+        "  try {"
+        "    const t = {}; t['__f8_trap'] = 77;"
+        "    if (setterVal !== 77 || t['__f8_trap'] !== 77) return -5;"
+        "  } finally { delete Object.prototype.__f8_trap; }"
+        "  /* Wide key & numeric key on plain object. */"
+        "  const wo = {}; wo['東京'] = 9; wo['0'] = 42;"
+        "  if (wo['東京'] !== 9 || wo[0] !== 42) return -6;"
+        ""
+        "  /* 2. String.prototype.trim / trimStart / trimEnd. */"
+        "  for (let i = 0; i < 40; i++) {"
+        "    if ('clean'.trim() !== 'clean') return -10;"
+        "    if ('  \\t\\nhello\\r\\n  '.trim() !== 'hello') return -11;"
+        "    if ('   '.trim() !== '') return -12;"
+        "    if ('  x  '.trimStart() !== 'x  ' || '  x  '.trimEnd() !== '  x') return -13;"
+        "    if ('  a  '.trim() !== 'a') return -14;"
+        "    if ('\\u00a0hi\\u00a0'.trim() !== 'hi') return -15;"
+        "    if ('\\u2003ok\\u2003'.trim() !== 'ok') return -16;"
+        "    if ('  aéb  '.trim() !== 'aéb') return -17;"
+        "    if (String.prototype.trim.call(123) !== '123') return -18;"
+        "  }"
+        ""
+        "  /* 3. String.prototype.replace / replaceAll. */"
+        "  for (let i = 0; i < 40; i++) {"
+        "    if ('hello-world-world'.replace('world', 'qjs') !== 'hello-qjs-world') return -20;"
+        "    if ('hello'.replace('zzz', 'qjs') !== 'hello') return -21;"
+        "    if ('abc'.replace('', 'X') !== 'Xabc') return -22;"
+        "    if ('abc'.replace('abc', '') !== '') return -23;"
+        "    if ('a-b'.replace('b', '[$&]') !== 'a-[b]') return -24;"
+        "    if ('a-b'.replace('b', '$$') !== 'a-$') return -25;"
+        "    if ('a-b-b'.replaceAll('b', 'c') !== 'a-c-c') return -26;"
+        "    if ('foo123'.replace(/\\d+/, 'X') !== 'fooX') return -27;"
+        "    if ('東京-大阪'.replace('大阪', '京都') !== '東京-京都') return -28;"
+        "  }"
+        "  const customRep = { [Symbol.replace](s, r) { return s + ':' + r; } };"
+        "  if ('hi'.replace(customRep, 'ok') !== 'hi:ok') return -29;"
+        ""
+        "  /* 4. Array.prototype.join. */"
+        "  for (let i = 0; i < 40; i++) {"
+        "    if (['a', 'b', 'c'].join() !== 'a,b,c') return -30;"
+        "    if (['a', 'b', 'c'].join('') !== 'abc') return -31;"
+        "    if (['a', 'b', 'c'].join(' - ') !== 'a - b - c') return -32;"
+        "    if ([1, null, undefined, 'x', -42].join('|') !== '1|||x|-42') return -33;"
+        "    if ([].join(',') !== '' || ['only'].join(',') !== 'only' || [null].join(',') !== '') return -34;"
+        "    if ([7].join(',') !== '7') return -35;"
+        "    if ([{ toString() { return 'obj'; } }, 'z'].join(':') !== 'obj:z') return -36;"
+        "  }"
+        ""
+        "  /* 5. Array.prototype.indexOf & includes. */"
+        "  const arrMix = ['alpha', 'beta', 42, -0, NaN, true, false, null, undefined, ro];"
+        "  for (let i = 0; i < 40; i++) {"
+        "    const dynBeta = ('be' + 'ta');"
+        "    if (arrMix.indexOf(dynBeta) !== 1 || !arrMix.includes(dynBeta)) return -40;"
+        "    if (arrMix.indexOf('nope') !== -1 || arrMix.includes('nope')) return -41;"
+        "    if (arrMix.indexOf(42) !== 2 || !arrMix.includes(42, 2) || arrMix.includes(42, 3)) return -42;"
+        "    if (arrMix.indexOf(0) !== 3 || !arrMix.includes(0)) return -43;"
+        "    if (arrMix.indexOf(NaN) !== -1 || !arrMix.includes(NaN)) return -44;"
+        "    if (arrMix.indexOf(true) !== 5 || arrMix.indexOf(false) !== 6) return -45;"
+        "    if (arrMix.indexOf(null) !== 7 || arrMix.indexOf(undefined) !== 8) return -46;"
+        "    if (arrMix.indexOf(ro) !== 9 || arrMix.indexOf(ro, -1) !== 9) return -47;"
+        "  }"
+        ""
+        "  /* 6. Array.prototype.slice + subclass / Symbol.species preservation. */"
+        "  const src = [10, 20, 30, 40, 50, 60];"
+        "  for (let i = 0; i < 40; i++) {"
+        "    if (src.slice(1, 4).join(',') !== '20,30,40') return -50;"
+        "    if (src.slice(-2).join(',') !== '50,60') return -51;"
+        "    if (src.slice(4, 2).length !== 0) return -52;"
+        "    if (src.slice().join(',') !== '10,20,30,40,50,60') return -53;"
+        "  }"
+        "  class SubArr extends Array {}"
+        "  const sub = new SubArr(1, 2, 3);"
+        "  const subSl = sub.slice(1);"
+        "  if (!(subSl instanceof SubArr) || subSl.join(',') !== '2,3') return -54;"
+        "  const customSpeciesArr = [1, 2, 3];"
+        "  customSpeciesArr.constructor = { [Symbol.species]: SubArr };"
+        "  if (!(customSpeciesArr.slice(0, 2) instanceof SubArr)) return -55;"
+        ""
+        "  /* 7. Object.fromEntries + monkey-patch & error semantics. */"
+        "  for (let i = 0; i < 40; i++) {"
+        "    const entries = [['a', 1], ['b', 'two'], ['a', 3], ['c', true]];"
+        "    const res = Object.fromEntries(entries);"
+        "    if (res.a !== 3 || res.b !== 'two' || res.c !== true || Object.keys(res).join(',') !== 'a,b,c') return -60;"
+        "  }"
+        "  const numRes = Object.fromEntries([['0', 'z'], ['k', 1]]);"
+        "  if (numRes[0] !== 'z' || numRes.k !== 1) return -61;"
+        "  const m = new Map([['x', 10], ['y', 20]]);"
+        "  const mRes = Object.fromEntries(m);"
+        "  if (mRes.x !== 10 || mRes.y !== 20) return -62;"
+        "  errOk = false;"
+        "  try { Object.fromEntries([123]); } catch (e) { errOk = e instanceof TypeError; }"
+        "  if (!errOk) return -63;"
+        "  const origIter = Array.prototype[Symbol.iterator];"
+        "  try {"
+        "    Array.prototype[Symbol.iterator] = function() { let d = 0; return { next() { return d++ ? { done: true } : { done: false, value: ['patched', 9] }; } }; };"
+        "    const pr = Object.fromEntries([['ignored', 1]]);"
+        "    if (pr.patched !== 9 || pr.ignored !== undefined) return -64;"
+        "  } finally { Array.prototype[Symbol.iterator] = origIter; }"
+        "  return 1;"
+        "})()";
+
+    JSValue r = eval_val(ctx, f8_src, "wave_f8.js");
+    if (JS_IsException(r)) {
+        JSValue exc = JS_GetException(ctx);
+        const char *msg = JS_ToCString(ctx, exc);
+        fprintf(stderr, "wave_f8 exception: %s\n", msg ? msg : "(null)");
+        JS_FreeCString(ctx, msg);
+        JS_FreeValue(ctx, exc);
+        assert(0);
+    }
+    int32_t code = 0;
+    assert(JS_ToInt32(ctx, &code, r) == 0);
+    if (code != 1)
+        fprintf(stderr, "wave_f8 failed with code=%d\n", code);
+    assert(code == 1);
+    JS_FreeValue(ctx, r);
+
+    /* OOM cleanup verification for Wave F8 allocating fast paths under tight quota. */
+    JSValue big_arr = eval_val(ctx, "Array.from({length: 512}, (_, i) => 'seg-' + i)", "f8_big.js");
+    JSValue fn_join = eval_val(ctx, "(function(a) { return a.join(','); })", "f8_join.js");
+    JSValue fn_slice = eval_val(ctx, "(function(a) { return a.slice(0, 512); })", "f8_slice.js");
+    assert(!JS_IsException(big_arr) && JS_IsFunction(ctx, fn_join) && JS_IsFunction(ctx, fn_slice));
+    JSValue w1 = JS_Call(ctx, fn_join, JS_UNDEFINED, 1, &big_arr);
+    JSValue w2 = JS_Call(ctx, fn_slice, JS_UNDEFINED, 1, &big_arr);
+    assert(!JS_IsException(w1) && !JS_IsException(w2));
+    JS_FreeValue(ctx, w1);
+    JS_FreeValue(ctx, w2);
+
+    JS_RunGC(rt);
+    JSMemoryUsage mu;
+    JS_ComputeMemoryUsage(rt, &mu);
+    JS_SetMemoryLimit(rt, (size_t)mu.malloc_size + 256u);
+    JSValue oom1 = JS_Call(ctx, fn_join, JS_UNDEFINED, 1, &big_arr);
+    JS_SetMemoryLimit(rt, (size_t)-1);
+    assert(JS_IsException(oom1));
+    JS_FreeValue(ctx, JS_GetException(ctx));
+
+    JS_RunGC(rt);
+    JS_ComputeMemoryUsage(rt, &mu);
+    JS_SetMemoryLimit(rt, (size_t)mu.malloc_size + 256u);
+    JSValue oom2 = JS_Call(ctx, fn_slice, JS_UNDEFINED, 1, &big_arr);
+    JS_SetMemoryLimit(rt, (size_t)-1);
+    assert(JS_IsException(oom2));
+    JS_FreeValue(ctx, JS_GetException(ctx));
+
+    JS_FreeValue(ctx, fn_slice);
+    JS_FreeValue(ctx, fn_join);
+    JS_FreeValue(ctx, big_arr);
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
+    assert(st.live_allocs == 0 && st.live_bytes == 0);
+}
+
 int main(void)
 {
 #ifdef QJS_DEBUGGER
@@ -3883,6 +4072,7 @@ int main(void)
     test_wave_f5_uri_parseint_string_fastpaths();
     test_wave_f6_keys_iter_ctor_tostring();
     test_wave_f7_date_json_template_reflect_bound_private();
+    test_wave_f8_strkey_and_builtins();
     puts("TURBO_API_PASS");
     return 0;
 }
