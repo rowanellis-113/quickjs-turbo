@@ -174,6 +174,18 @@ HOT_INLINE_REWRITES = (
         "static inline __attribute__((always_inline)) JSValue js_new_string_char(",
         1,
     ),
+    (
+        "qjs_json_buf_ensure8",
+        "static inline int qjs_json_buf_ensure8(",
+        "static inline __attribute__((always_inline)) int qjs_json_buf_ensure8(",
+        1,
+    ),
+    (
+        "qjs_json_putc8_fast",
+        "static inline int qjs_json_putc8_fast(",
+        "static inline __attribute__((always_inline)) int qjs_json_putc8_fast(",
+        1,
+    ),
 )
 
 

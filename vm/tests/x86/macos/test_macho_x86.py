@@ -27,6 +27,7 @@ CVM_PROLOGUE_BYTES = _rn_mod.CVM_PROLOGUE_BYTES
 parse_eh_frame_fdes = _rn_mod.parse_eh_frame_fdes
 sha = _rn_mod.sha
 verify_adapt_receipt = _rn_mod.verify_adapt_receipt
+verify_alias_identity = _rn_mod.verify_alias_identity
 verify_cvm_unwind = _rn_mod.verify_cvm_unwind
 verify_hot_opt_section = _rn_mod.verify_hot_opt_section
 
@@ -192,6 +193,49 @@ with tempfile.TemporaryDirectory() as tmp:
     )
     assert 'section("__TEXT,__qjs_opt,regular,pure_instructions")' in adapt_c_text(
         c_foundation, is_foundation=True, require_fast_slow_op=True
+    )
+    wave_l2_foundation = (
+        c_foundation
+        + "static JSValue js_string_charCodeAt(void) { return 0; }\n"
+        + "static JSValue js_object_create(void) { return 0; }\n"
+        + "static JSValue js_reflect_apply(void) { return 0; }\n"
+        + "static inline int qjs_json_buf_ensure8(void *b) { return 0; }\n"
+        + "static inline int qjs_json_putc8_fast(void *b) { return 0; }\n"
+    )
+    inline_hits = {}
+    adapted_l2 = adapt_c_text(
+        wave_l2_foundation,
+        is_foundation=True,
+        require_fast_slow_op=True,
+        inline_counts=inline_hits,
+    )
+    for fn in ("js_string_charCodeAt", "js_object_create", "js_reflect_apply"):
+        assert f'__attribute__((used, noinline, visibility("hidden"))) JSValue {fn}(' in adapted_l2
+    assert inline_hits.get("qjs_json_buf_ensure8") == 1, inline_hits
+    assert inline_hits.get("qjs_json_putc8_fast") == 1, inline_hits
+    verify_alias_identity(
+        {
+            "_qjs_linux_core_js_reflect_apply": {"value": 0x100053BF0},
+            "_js_reflect_apply": {"value": 0x100053BF0},
+        },
+        (("qjs_linux_core_js_reflect_apply", "js_reflect_apply"),),
+    )
+    rejects(
+        lambda: verify_alias_identity(
+            {
+                "_qjs_linux_core_js_reflect_apply": {"value": 0x100053BF0},
+                "_js_reflect_apply": {"value": 0x100053C00},
+            },
+            (("qjs_linux_core_js_reflect_apply", "js_reflect_apply"),),
+        ),
+        match="mismatch",
+    )
+    rejects(
+        lambda: verify_alias_identity(
+            {"_js_reflect_apply": {"value": 0x100053BF0}},
+            (("qjs_linux_core_js_reflect_apply", "js_reflect_apply"),),
+        ),
+        match="Missing Mach-O alias pair",
     )
     verify_hot_opt_section(
         dict(addr=0x100130D40, size=12793, flags=S_ATTR_PURE_INSTRUCTIONS | 0x400),

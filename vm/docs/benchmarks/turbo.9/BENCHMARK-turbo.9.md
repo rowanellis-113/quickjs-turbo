@@ -1,6 +1,6 @@
 # v0.17.0-turbo.9 release benchmarks
 
-Measured December 5, 2026 on the audited release engine (`ff322850`). All four native cohorts (Linux x86-64, AWS Graviton2 Linux ARM64, Windows x64 MSVC `/MT`, Windows x64 MinGW) ran on clean hosts with zero cross-platform CPU contention. The hashes in the receipts identify the measured executables. See [Audit & verification summary](AUDIT-SUMMARY-turbo.9.md) for the multi-round external audit closures and full 21/21 CI / Debugger / Test262 verification matrix.
+Measured December 5, 2026 on the audited release engine (`ff322850`; Intel macOS cohort includes the `MACOS_X86_64` `turbo.9` alignment). All five native cohorts (Linux x86-64, AWS Graviton2 Linux ARM64, Windows x64 MSVC `/MT`, Windows x64 MinGW, Intel macOS x86-64) ran on clean hosts with zero cross-platform CPU contention. The hashes in the receipts identify the measured executables. See [Audit & verification summary](AUDIT-SUMMARY-turbo.9.md) for the multi-round external audit closures and full 21/21 CI / Debugger / Test262 verification matrix.
 
 | Platform | V8-v7 score ↑ | micro56 ns/op ↓ | JetStream-17 body ms ↓ | V8 peak MiB ↓ |
 | --- | ---: | ---: | ---: | ---: |
@@ -8,7 +8,7 @@ Measured December 5, 2026 on the audited release engine (`ff322850`). All four n
 | Linux ARM64 | 1,364.4 | 57.35 | 204.57 | 172.5 |
 | Windows x64 MSVC | 2,208.7 | 38.72 | 137.31 | 204.5 |
 | Windows x64 MinGW | 2,342.6 | 36.75 | 127.07 | 204.6 |
-| macOS x86-64 (i5-7360U, t.8 baseline) | 2,092.9 | 43.56 | 152.85 | 173.3 |
+| macOS x86-64 (i5-7360U) | 2,034.8 | 43.68 | 151.05 | 179.6 |
 
 ## Same-host peers on Linux x86-64
 
@@ -25,7 +25,7 @@ On Linux x86-64, turbo.9 scored **2,376.5** on V8-v7 (**+0.70% vs Node v24.13.0 
 
 ## Change since v0.17.0-turbo.8
 
-Same-session comparisons against `v0.17.0-turbo.8` (`16cf76ea+turbo.8`). Positive V8-v7 changes and negative latency/time changes indicate improvements. Every platform improved substantially on **JetStream-17** (`-2.53%` to `-4.83%`):
+Same-session comparisons against `v0.17.0-turbo.8` (`16cf76ea+turbo.8`; macOS against `47c53749+macos-align`). Positive V8-v7 changes and negative latency/time changes indicate improvements. Every platform improved substantially on **JetStream-17** (`-2.17%` to `-4.83%`):
 
 | Platform | V8-v7 score ↑ | micro56 time ↓ | JetStream-17 body time ↓ | JetStream wins vs t.8 |
 | --- | ---: | ---: | ---: | ---: |
@@ -33,6 +33,7 @@ Same-session comparisons against `v0.17.0-turbo.8` (`16cf76ea+turbo.8`). Positiv
 | Linux ARM64 | -0.26% | -0.36% | -2.53% | 14/17 |
 | Windows x64 MSVC | +0.72% | -2.14% | -4.83% | 12/17 |
 | Windows x64 MinGW | +0.39% | -1.34% | -4.48% | 15/17 |
+| macOS x86-64 | -1.76% | +0.31% | -2.17% | 13/17 |
 
 Key drivers of the `turbo.9` release:
 - **Cross-platform Web Framework & Modern-JS Fast-Path Parity (Waves F1–F11 + Waves L1–L3)**:
@@ -69,13 +70,13 @@ Four alternating blocks (`v0.17.0-turbo.9`, `Bellard QuickJS 2026-06-04`, stock 
 - [Linux ARM64](linux-aarch64.md) · [raw measurements](linux-aarch64.json)
 - [Windows x64 MSVC](win64-msvc.md) · [raw measurements](win64-msvc.json) · [2 MiB matched-stack supplement](win64-msvc-stack2m.json)
 - [Windows x64 MinGW](win64-mingw.md) · [raw measurements](win64-mingw.json)
-- [macOS x86-64 (turbo.8 Intel Mac reference)](../turbo.8/macos-x86_64.md) · [raw measurements](../turbo.8/macos-x86_64.json)
+- [macOS x86-64](macos-x86_64.md) · [raw measurements](macos-x86_64.json)
 - [Whole-bundle compiler memory raw measurements](compiler-memory-bundles.json)
 - [Web Frameworks & JSON Date raw measurements](frameworks-orders.json)
 - [Audit & verification summary](AUDIT-SUMMARY-turbo.9.md)
 
 Each configuration ran in a fresh process on the indicated logical CPU with normal ASLR. Successive blocks reversed the entire launch order. V8-v7 is the median of four complete suite scores. micro56 is the geometric mean of the 56 per-case medians across six runs; sorting uses a separate `sum_us` unit. JetStream-17 uses the same 103 pinned inputs on all platforms. Each of two measured blocks ran one cold iteration, one warmup and two timed body iterations per case. The suite is the geometric mean of the 17 per-case medians of block means. Memory is the median peak resident set (`VmHWM`) on Linux or peak working set on Windows, read at the measurement barrier. All timings exclude result validation.
 
-Turbo ran in native Release mode with the inspector off. Density reuses the default executable with `QJS_DISABLE_OWN_BYTECODE_TAIL=1` and `QJS_PROPERTY_IC_WARMUP=16`. Windows MSVC and MinGW each used a matching stock NG build. Linux and Windows Node launches used the official v24.13.0 binary with `--jitless`. Intel macOS (`MACOS_X86_64`) receives full Wave L1–L3 parity via `adapt_macho.py` and passes macOS CI (`976/976` CTest + `macos-15-intel` Debugger CI); its row above retains the December 4, 2026 bare-metal MacBookPro14,1 `turbo.8` hardware baseline until the next physical Intel Mac measurement session.
+Turbo ran in native Release mode with the inspector off. Density reuses the default executable with `QJS_DISABLE_OWN_BYTECODE_TAIL=1` and `QJS_PROPERTY_IC_WARMUP=16`. Windows MSVC and MinGW each used a matching stock NG build. Linux and Windows Node launches used the official v24.13.0 binary with `--jitless`; Intel macOS (`MacBookPro14,1`, Core i5-7360U, Apple Clang 15.0) ran on bare metal under `caffeinate -ims` against Node `v26.4.0 --jitless`, Bellard QuickJS `2026-06-04` (`-O3 -DNDEBUG`), stock QuickJS-NG `0.17.0`, and `v0.17.0-turbo.8`, cutting JetStream-17 body time `-2.17%` (`151.05` vs `154.41 ms`, `13/17` wins vs `turbo.8`, `js-tokens -9.41%`, `async-fs -8.70%`, `4/17` faster than Node `--jitless`, `17/17` sweep vs stock NG at `1.72×`, `6.66×` lower median peak RSS than Node).
 
 MSVC stock QuickJS-NG raised a stack-limit error in `prettier-wtb` on its default-stack compatibility run. Its other 16 workloads passed. With the same 2 MiB stack limit (`--stack-size 2048`) on both engines, all 17 passed at **137.49 ms** for Turbo and **286.50 ms** for stock NG. [Matched-stack measurements](win64-msvc-stack2m.json)

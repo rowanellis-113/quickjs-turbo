@@ -161,16 +161,9 @@ def main():
         raw = read(root / panel["receipt"])
         if platform == "macos-x86_64":
             check(
-                raw["tag"] == panel["baselineLabel"]
-                and raw["tag"] in (tag, "v0.17.0-turbo.8")
-                and raw["platform"] == platform,
+                raw["tag"] == panel["baselineLabel"] == tag and raw["platform"] == platform,
                 f"{platform}: wrong release cohort",
             )
-            if raw["tag"] == "v0.17.0-turbo.8":
-                check(
-                    raw["source_commits"].get("base") == "47c53749d4e958f2d25d875d91faabd3a1f152e8",
-                    f"{platform}: unexpected base release commit",
-                )
         else:
             check(
                 raw["tag"] == panel["baselineLabel"] == tag and raw["platform"] == platform,
