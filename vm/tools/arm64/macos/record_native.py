@@ -15,6 +15,7 @@ from arm64.macos.macho_arm64 import (
     MH_ALLOW_STACK_EXECUTION,
     MH_EXECUTE,
     MH_PIE,
+    S_ATTR_PURE_INSTRUCTIONS,
     VM_PROT_EXECUTE,
     VM_PROT_READ,
     VM_PROT_WRITE,
@@ -74,6 +75,36 @@ def verify_adapt_receipt(adapt, generated_dir):
             raise ValueError("Generated macOS ARM64 native input changed or missing: " + name)
 
 
+def verify_hot_opt_section(opt_section, const_section):
+    """Verify __TEXT,__qjs_opt keeps S_ATTR_PURE_INSTRUCTIONS and stays before __TEXT,__const."""
+    if opt_section["size"] == 0:
+        raise ValueError("Empty optimized fast-path code section")
+    if (opt_section["flags"] & S_ATTR_PURE_INSTRUCTIONS) != S_ATTR_PURE_INSTRUCTIONS:
+        raise ValueError(
+            "Expected S_ATTR_PURE_INSTRUCTIONS on __TEXT,__qjs_opt, got flags="
+            + hex(opt_section["flags"])
+        )
+    if opt_section["addr"] >= const_section["addr"]:
+        raise ValueError(
+            f"Expected __TEXT,__qjs_opt ({hex(opt_section['addr'])}) before __TEXT,__const "
+            f"({hex(const_section['addr'])})"
+        )
+
+
+def verify_alias_identity(defined_symbols, pairs):
+    """Verify Mach-O symbol aliases resolve to the exact addresses of their target functions."""
+    for alias_name, target_name in pairs:
+        alias_sym = defined_symbols.get("_" + alias_name)
+        target_sym = defined_symbols.get("_" + target_name)
+        if alias_sym is None or target_sym is None:
+            raise ValueError(f"Missing Mach-O alias pair: {alias_name} -> {target_name}")
+        if alias_sym["value"] != target_sym["value"]:
+            raise ValueError(
+                f"Mach-O alias address mismatch: {alias_name} ({hex(alias_sym['value'])}) "
+                f"!= {target_name} ({hex(target_sym['value'])})"
+            )
+
+
 def parse_eh_frame_fdes(eh_text):
     return [
         (int(m.group(1), 16), int(m.group(2), 16), int(m.group(3), 16), m.group(0))
@@ -116,12 +147,53 @@ def main():
     vm_section = macho.section("__TEXT", "__qjs_vm")
     if vm_section["size"] == 0:
         raise ValueError("Empty __TEXT,__qjs_vm section")
+    if (vm_section["flags"] & S_ATTR_PURE_INSTRUCTIONS) != S_ATTR_PURE_INSTRUCTIONS:
+        raise ValueError(
+            "Expected S_ATTR_PURE_INSTRUCTIONS on __TEXT,__qjs_vm, got flags="
+            + hex(vm_section["flags"])
+        )
     cvm_section = macho.section("__TEXT", "__qjs_cvm")
     if cvm_section["size"] == 0:
         raise ValueError("Empty __TEXT,__qjs_cvm section")
+    if (cvm_section["flags"] & S_ATTR_PURE_INSTRUCTIONS) != S_ATTR_PURE_INSTRUCTIONS:
+        raise ValueError(
+            "Expected S_ATTR_PURE_INSTRUCTIONS on __TEXT,__qjs_cvm, got flags="
+            + hex(cvm_section["flags"])
+        )
     const_section = macho.section("__TEXT", "__const")
+    opt_section = macho.section("__TEXT", "__qjs_opt")
+    verify_hot_opt_section(opt_section, const_section)
+    for sec_name in ("__qjs_text", "__qjs_varg"):
+        sec = macho.section("__TEXT", sec_name)
+        if sec["size"] == 0:
+            raise ValueError(f"Empty __TEXT,{sec_name} section")
+        if (sec["flags"] & S_ATTR_PURE_INSTRUCTIONS) != S_ATTR_PURE_INSTRUCTIONS:
+            raise ValueError(
+                f"Expected S_ATTR_PURE_INSTRUCTIONS on __TEXT,{sec_name}, got flags="
+                + hex(sec["flags"])
+            )
 
     defined_symbols = {s["name"]: s for s in macho.symbols() if s["defined"]}
+    fast_opt_leaves = (
+        "JS_FastForInNext",
+        "JS_FastForOfStart",
+        "JS_FastForOfExhaust",
+        "JS_FastArrayFromDirect",
+        "JS_FastPutVarInitCell",
+        "JS_FastDelete",
+        "JS_FastPutObjectIntEl",
+        "JS_FastNullProto",
+        "JS_FastIn",
+        "JS_FastFClosure8",
+        "JS_FastDefineField",
+        "JS_FastCheckBrand",
+        "JS_FastAddBrand",
+        "JS_FastGetPrivateField",
+        "JS_FastPutPrivateField",
+        "JS_FastDefinePrivateField",
+        "JS_FastGetArrayElStrObj",
+        "JS_FastPutArrayElStrObj",
+    )
     required = [
         "JS_FrameInterp",
         "qjs_aarch64_vm_end",
@@ -131,9 +203,13 @@ def main():
         "JS_CVMRunFastSegment",
         "JS_CVMFastEligible",
         "qjs_macos_arm64_get_fast_vm_tls",
+        "JS_FrameMacosArm64HostDirectValue",
+        "JS_FrameMacosArm64HostValue",
+        "JS_MacosArm64FastSlowStep",
         "JS_CompilerFunctionPlan",
         "JS_FrameAtod",
         "JS_LinuxVirtualArgumentsStep",
+        *fast_opt_leaves,
     ]
     missing = [name for name in sorted(set(required)) if ("_" + name) not in defined_symbols]
     if missing:
@@ -151,6 +227,22 @@ def main():
     require_in_section("JS_FrameInterp", vm_section, "__TEXT,__qjs_vm")
     require_in_section("JS_CVMRunFastSegment", cvm_section, "__TEXT,__qjs_cvm")
     require_in_section("JS_CVMFastEligible", const_section, "__TEXT,__const")
+    for leaf_sym in fast_opt_leaves:
+        require_in_section(leaf_sym, opt_section, "__TEXT,__qjs_opt")
+    verify_alias_identity(
+        defined_symbols,
+        (
+            ("qjs_linux_core_js_function_apply", "js_function_apply"),
+            ("qjs_aarch64_core_js_function_call", "js_function_call"),
+            ("qjs_linux_core_js_array_push", "js_array_push"),
+            ("qjs_linux_core_js_math_imul", "js_math_imul"),
+            ("qjs_linux_core_js_math_min_max", "js_math_min_max"),
+            ("qjs_linux_core_js_string_charCodeAt", "js_string_charCodeAt"),
+            ("qjs_linux_core_js_object_create", "js_object_create"),
+            ("qjs_linux_core_js_reflect_apply", "js_reflect_apply"),
+            ("JS_LinuxVirtualArgumentsPush", "js_frame_arguments_push"),
+        ),
+    )
 
     cvm_section_symbols = [
         sym["name"]
@@ -213,11 +305,13 @@ def main():
     cvm_c_enabled = (
         "_JS_CVMResumeEntry" in defined_symbols and "_JS_CVMResumeInternal" in defined_symbols
     )
+    debugger_enabled = "_QJS_DebugAttach" in defined_symbols
     record = dict(
         status="built-normal-CMake-macos-arm64-native-backend",
         register_vm=True,
         cvm_asm_linked=True,
         cvm_fast_segments=cvm_c_enabled,
+        debugger=debugger_enabled,
         native_opcodes=len(vm["native_opcodes"]),
         vm_aligned_64=True,
         source=str(source),

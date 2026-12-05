@@ -25,7 +25,7 @@ pregen builds these settings must match the values recorded in VM.json.
 
 Source and SDK build
 --------------------
-Use an ARM64 Apple Clang toolchain, CMake 3.20 or newer, Ninja, Python 3.10 or
+Use an ARM64 Apple Clang toolchain, CMake 3.20 or newer, Ninja, Python 3.9 or
 newer, and Xcode Command Line Tools providing otool and dwarfdump.
 
     cmake -S vm -B build/macos-arm64 -G Ninja \

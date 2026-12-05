@@ -10,18 +10,30 @@ from arm64.macos.adapt_macho import (
     SCALAR_CONTROL_SYMBOLS,
     _adapt_one_asm,
     _relax_scalar_control_loads,
+    adapt_c_entry_fast,
+    adapt_c_text,
+    map_c_section,
 )
-from arm64.macos.macho_arm64 import CPU_TYPE_ARM64, MH_MAGIC_64, MH_OBJECT, MachOArm64
+from arm64.macos.macho_arm64 import (
+    CPU_TYPE_ARM64,
+    MH_MAGIC_64,
+    MH_OBJECT,
+    S_ATTR_PURE_INSTRUCTIONS,
+    MachOArm64,
+)
+from arm64.macos.record_native import verify_alias_identity, verify_hot_opt_section
 
 
 def fixture(cputype=CPU_TYPE_ARM64, magic=MH_MAGIC_64):
     return struct.pack("<IIIIIIII", magic, cputype, 0, MH_OBJECT, 0, 0, 0, 0)
 
 
-def rejects(action):
+def rejects(action, *, match=None):
     try:
         action()
-    except ValueError:
+    except ValueError as exc:
+        if match is not None and match not in str(exc):
+            raise AssertionError(f"Expected {match!r} in ValueError, got {exc!r}") from exc
         return
     raise AssertionError("Unreviewed/wrong ARM64 Mach-O accepted")
 
@@ -103,4 +115,147 @@ rejects(
     )
 )
 
-print(f"MACHO_ARM64_POLICY_OK cputype={hex(CPU_TYPE_ARM64)} rejects=wrong,32bit,truncated,invalid")
+# Verify __TEXT,__qjs_opt section mapping, Apple QJS_FAST_SLOW_OP_ATTR rewrite, hot inline
+# rewrites, Mach-O alias target exposure, and Wave L1-L3 verification helpers.
+assert map_c_section(".qjs_linux_opt") == "__TEXT,__qjs_opt,regular,pure_instructions"
+assert map_c_section(".text.qjs_linux_opt") == "__TEXT,__qjs_opt,regular,pure_instructions"
+assert map_c_section("qjs_virtual_text") == "__TEXT,__qjs_varg,regular,pure_instructions"
+assert map_c_section(".text.qjs_arm_c_entry_cold") == "__TEXT,__qjs_text,regular,pure_instructions"
+
+fast_slow_sample = (
+    "#elif defined(__ELF__)\n"
+    "#define QJS_FAST_SLOW_OP_ATTR \\\n"
+    '    __attribute__((visibility("hidden"), noipa, section(".text.qjs_linux_opt")))\n'
+    "#elif defined(__APPLE__)\n"
+    "#define QJS_FAST_SLOW_OP_ATTR \\\n"
+    '    __attribute__((visibility("hidden"), noinline, section("__TEXT,__qjs_text")))\n'
+    "static inline JSValue qjs_fast_op_idx_to_str(void *ctx, unsigned idx) { return 0; }\n"
+)
+fast_inline_hits = {}
+adapted_fast = adapt_c_text(
+    fast_slow_sample, is_fast_slow_ops=True, inline_counts=fast_inline_hits
+)
+assert (
+    '#elif defined(__APPLE__)\n#define QJS_FAST_SLOW_OP_ATTR \\\n'
+    '    __attribute__((visibility("hidden"), noinline, '
+    'section("__TEXT,__qjs_opt,regular,pure_instructions")))'
+) in adapted_fast, adapted_fast
+assert fast_inline_hits.get("qjs_fast_op_idx_to_str") == 1, fast_inline_hits
+rejects(
+    lambda: adapt_c_text("int no_apple_macro(void) { return 0; }\n", is_fast_slow_ops=True),
+    match="QJS_FAST_SLOW_OP_ATTR",
+)
+
+core_sample = (
+    "".join(
+        f"static JSValue {fn}(void) {{ return 0; }}\n"
+        for fn in (
+            "js_function_apply",
+            "js_function_call",
+            "js_array_push",
+            "js_math_imul",
+            "js_math_min_max",
+            "js_string_charCodeAt",
+            "js_object_create",
+            "js_reflect_apply",
+        )
+    )
+    + "static inline JSValue qjs_int_to_string_fast(void *c, int v) { return 0; }\n"
+    + "static JSValue js_new_string_char(void *c, unsigned ch) { return 0; }\n"
+    + "static inline int qjs_json_buf_ensure8(void *b) { return 0; }\n"
+    + "static inline int qjs_json_putc8_fast(void *b) { return 0; }\n"
+)
+core_inline_hits = {}
+adapted_core = adapt_c_text(core_sample, is_core=True, inline_counts=core_inline_hits)
+for fn in (
+    "js_function_apply",
+    "js_function_call",
+    "js_array_push",
+    "js_math_imul",
+    "js_math_min_max",
+    "js_string_charCodeAt",
+    "js_object_create",
+    "js_reflect_apply",
+):
+    assert (
+        f'__attribute__((used, noinline, visibility("hidden"))) JSValue {fn}(' in adapted_core
+    ), fn
+for k in (
+    "qjs_int_to_string_fast",
+    "js_new_string_char",
+    "qjs_json_buf_ensure8",
+    "qjs_json_putc8_fast",
+):
+    assert core_inline_hits.get(k) == 1, (k, core_inline_hits)
+
+# Verify real src/arm64/linux/interpreter-c-entry-fast.inc adapts cleanly while keeping all
+# Zero-SF host fast paths and zero _tlv_get_addr on hot paths.
+c_entry_src = (
+    Path(__file__).resolve().parents[2] / "src/arm64/linux/interpreter-c-entry-fast.inc"
+).read_text(encoding="utf-8")
+adapted_entry = adapt_c_entry_fast(c_entry_src)
+for expected_fn in (
+    "js_arm_zero_sf_builtin",
+    "js_arm_zero_sf_extra",
+    "js_arm_bound_fast",
+    "js_arm_ctor_func_fast",
+    "JS_FrameMacosArm64HostDirectValue",
+    "JS_FrameMacosArm64HostValue",
+    "JS_MacosArm64FastSlowStep",
+):
+    assert expected_fn in adapted_entry, expected_fn
+
+verify_hot_opt_section(
+    dict(addr=0x100100000, size=4096, flags=S_ATTR_PURE_INSTRUCTIONS | 0x400),
+    dict(addr=0x100120000, size=65536, flags=0),
+)
+rejects(
+    lambda: verify_hot_opt_section(
+        dict(addr=0x100100000, size=0, flags=S_ATTR_PURE_INSTRUCTIONS),
+        dict(addr=0x100120000, size=65536, flags=0),
+    ),
+    match="Empty",
+)
+rejects(
+    lambda: verify_hot_opt_section(
+        dict(addr=0x100100000, size=4096, flags=0),
+        dict(addr=0x100120000, size=65536, flags=0),
+    ),
+    match="S_ATTR_PURE_INSTRUCTIONS",
+)
+rejects(
+    lambda: verify_hot_opt_section(
+        dict(addr=0x100130000, size=4096, flags=S_ATTR_PURE_INSTRUCTIONS),
+        dict(addr=0x100120000, size=65536, flags=0),
+    ),
+    match="before __TEXT,__const",
+)
+verify_alias_identity(
+    {
+        "_qjs_linux_core_js_reflect_apply": {"value": 0x100053BF0},
+        "_js_reflect_apply": {"value": 0x100053BF0},
+    },
+    (("qjs_linux_core_js_reflect_apply", "js_reflect_apply"),),
+)
+rejects(
+    lambda: verify_alias_identity(
+        {
+            "_qjs_linux_core_js_reflect_apply": {"value": 0x100053BF0},
+            "_js_reflect_apply": {"value": 0x100053C00},
+        },
+        (("qjs_linux_core_js_reflect_apply", "js_reflect_apply"),),
+    ),
+    match="mismatch",
+)
+rejects(
+    lambda: verify_alias_identity(
+        {"_js_reflect_apply": {"value": 0x100053BF0}},
+        (("qjs_linux_core_js_reflect_apply", "js_reflect_apply"),),
+    ),
+    match="Missing Mach-O alias pair",
+)
+
+print(
+    f"MACHO_ARM64_POLICY_OK cputype={hex(CPU_TYPE_ARM64)} "
+    "rejects=wrong,32bit,truncated,invalid,opt-section,aliases"
+)

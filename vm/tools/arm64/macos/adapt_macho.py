@@ -55,6 +55,16 @@ ALIAS_DECL_RE = re.compile(
 )
 INCLUDE_ANY_RE = re.compile(r'^(\s*#include\s+")([^"\n]+)(")', re.M)
 MACRO_SRC_RE = re.compile(r'^(\s*#define\s+\w+\s+")(src/[^"\n]+)(")', re.M)
+FAST_SLOW_OP_APPLE_RE = re.compile(
+    r"(#\s*elif\s+defined\(\s*__APPLE__\s*\)\s*\n"
+    r"\s*#\s*define\s+QJS_FAST_SLOW_OP_ATTR\s*\\\s*\n"
+    r'\s*__attribute__\(\(visibility\("hidden"\),\s*noinline,\s*section\()"__TEXT,__qjs_text"(\)\)\))',
+    re.M,
+)
+FAST_SLOW_OP_GUARD_RE = re.compile(
+    r"^(\s*#\s*if\s+)defined\(\s*__ELF__\s*\)(\s*\n\s*#\s*define\s+QJS_FAST_SLOW_OP_ATTR\b)",
+    re.M,
+)
 
 TLS_IC_C_SOURCE = """/* Thread-local fast-VM inline caches and shared anchor slot for macOS ARM64 (Darwin TLV). MIT. */
 #include <stddef.h>
@@ -71,6 +81,13 @@ typedef struct QJSMacosArm64FastVMTLS {
     uint64_t fg_cache[288];           /* 2304 B @ 6856 */
     uint64_t cl_cache[1536];          /* 12288 B @ 9160 */
     uint64_t fast_ctor_cache[12800];  /* 102400 B @ 21448 */
+    uint64_t priv_field_cache[768];   /* 6144 B @ 123848 */
+    uint64_t str_key_cache[1024];     /* 8192 B @ 129992 */
+    uint64_t str_atom_cache[768];     /* 6144 B @ 138184 */
+    uint64_t regexp_empty_cache[16];  /* 128 B @ 144328 */
+    uint64_t linux_re_empty_cache[16];/* 128 B @ 144456 */
+    uint64_t va_cache[192];           /* 1536 B @ 144584 */
+    uint64_t json_decline_tok[4];     /* 32 B @ 146120 */
 } QJSMacosArm64FastVMTLS;
 
 _Static_assert(offsetof(QJSMacosArm64FastVMTLS, shared_top) == 2240 &&
@@ -79,415 +96,39 @@ _Static_assert(offsetof(QJSMacosArm64FastVMTLS, shared_top) == 2240 &&
                    offsetof(QJSMacosArm64FastVMTLS, fast_instof_cache) == 2760 &&
                    offsetof(QJSMacosArm64FastVMTLS, fg_cache) == 6856 &&
                    offsetof(QJSMacosArm64FastVMTLS, cl_cache) == 9160 &&
-                   offsetof(QJSMacosArm64FastVMTLS, fast_ctor_cache) == 21448,
+                   offsetof(QJSMacosArm64FastVMTLS, fast_ctor_cache) == 21448 &&
+                   offsetof(QJSMacosArm64FastVMTLS, priv_field_cache) == 123848 &&
+                   offsetof(QJSMacosArm64FastVMTLS, str_key_cache) == 129992 &&
+                   offsetof(QJSMacosArm64FastVMTLS, str_atom_cache) == 138184 &&
+                   offsetof(QJSMacosArm64FastVMTLS, regexp_empty_cache) == 144328 &&
+                   offsetof(QJSMacosArm64FastVMTLS, linux_re_empty_cache) == 144456 &&
+                   offsetof(QJSMacosArm64FastVMTLS, va_cache) == 144584 &&
+                   offsetof(QJSMacosArm64FastVMTLS, json_decline_tok) == 146120,
                "macOS ARM64 fast-VM TLS slot offset contract");
 
 static _Thread_local QJSMacosArm64FastVMTLS qjs_macos_arm64_fast_vm_tls;
 
-__attribute__((visibility("hidden"), noinline)) void *qjs_macos_arm64_get_fast_vm_tls(void)
+__attribute__((visibility("hidden"), noinline, const)) void *qjs_macos_arm64_get_fast_vm_tls(void)
 {
     return &qjs_macos_arm64_fast_vm_tls;
 }
 
-__attribute__((visibility("hidden"), noinline)) void **qjs_macos_arm64_get_shared_slot(void)
+__attribute__((visibility("hidden"), noinline, const)) void **qjs_macos_arm64_get_shared_slot(void)
 {
     return &qjs_macos_arm64_fast_vm_tls.shared_top;
 }
 """
 
 SHARED_TLS_MACOS_INC = """/* Shared thread-local anchor slot unified with QJSMacosArm64FastVMTLS. MIT. */
-extern void **qjs_macos_arm64_get_shared_slot(void) __attribute__((visibility("hidden")));
+extern void *qjs_macos_arm64_get_fast_vm_tls(void) __attribute__((visibility("hidden"), const));
+extern void **qjs_macos_arm64_get_shared_slot(void) __attribute__((visibility("hidden"), const));
 static SHARED_INLINE JSFrameSharedAnchor **js_frame_shared_slot(void)
 {
     return (JSFrameSharedAnchor **)qjs_macos_arm64_get_shared_slot();
 }
 """
 
-C_ENTRY_FAST_MACOS_INC = """/* Release-flattened AAPCS64 C invocation specialized for macOS ARM64 (zero TLV, zero stack canary). MIT. */
-#define ARM_C_ENTRY __attribute__((visibility("hidden"), section("__TEXT,__qjs_text,regular,pure_instructions"), noinline))
-__attribute__((visibility("hidden"))) void *const qjs_fast_core_js_math_min_max =
-    (void *)(uintptr_t)&js_math_min_max;
-__attribute__((visibility("hidden"))) void *const qjs_fast_core_js_math_imul =
-    (void *)(uintptr_t)&js_math_imul;
-typedef struct JSAArch64CInvokeScope {
-    JSLinuxCInvokeFrame frame;
-    JSFrameSharedAnchor anchor;
-    JSFrameSharedAnchor **slot;
-} JSAArch64CInvokeScope;
-__attribute__((visibility("hidden"), used))
-const uintptr_t qjs_aarch64_c_entry_geometry[] = {sizeof(JSLinuxCInvokeFrame),
-                                                  _Alignof(JSLinuxCInvokeFrame),
-                                                  sizeof(JSAArch64CInvokeScope),
-                                                  _Alignof(JSAArch64CInvokeScope),
-                                                  offsetof(JSAArch64CInvokeScope, anchor),
-                                                  offsetof(JSAArch64CInvokeScope, slot),
-                                                  sizeof(JSLinuxBuiltinView),
-                                                  _Alignof(JSLinuxBuiltinView),
-                                                  offsetof(JSLinuxBuiltinView, anchor),
-                                                  offsetof(JSLinuxBuiltinView, slot),
-                                                  offsetof(JSLinuxBuiltinView, active),
-                                                  offsetof(JSLinuxBuiltinView, transient_segment),
-                                                  sizeof(JSFrameRegisterState),
-                                                  sizeof(JSFrame)};
-
-static inline __attribute__((always_inline)) void
-js_arm_c_publish_slot(JSFrameRegisterState *state, JSAArch64CInvokeScope *scope, JSValue *argv,
-                      int argc, int visible, JSFrameSharedAnchor **slot)
-{
-    JSRuntime *rt = state->rt;
-    scope->frame.sf.prev_frame = rt->current_stack_frame;
-    scope->frame.sf.cur_func = argv[-1];
-    scope->frame.sf.arg_buf = argv;
-    scope->frame.sf.var_buf = NULL;
-    scope->frame.sf.var_refs = NULL;
-    scope->frame.sf.cur_pc = NULL;
-    scope->frame.sf.var_ref_count = 0;
-    scope->frame.sf.arg_count = (uint16_t)visible;
-    scope->frame.sf.is_strict_mode = false;
-    scope->frame.sf.is_constructor = false;
-    scope->frame.sf.cur_sp = NULL;
-    scope->frame.sf.cur_gc_obj = NULL;
-    scope->frame.dispatch = 0;
-    scope->frame.caller_context = 0;
-    scope->frame.argc = argc;
-    scope->frame.active = FRAME_SHARED_ACTIVE(rt);
-    scope->frame.reserved = 0;
-    scope->frame.formal = 0;
-    scope->slot = slot;
-    scope->anchor.prev = *slot;
-    scope->anchor.state = state;
-    scope->anchor.kind = 0;
-    rt->current_stack_frame = &scope->frame.sf;
-    FRAME_SHARED_BITS(rt) |= 4;
-    *slot = &scope->anchor;
-}
-static ARM_C_ENTRY void js_arm_budget_sync_cold(JSFrameRegisterState *state)
-{
-    js_frame_begin_c(state);
-    js_frame_finish_c(state);
-}
-static inline __attribute__((always_inline)) void js_arm_budget_sync_fast(JSFrameRegisterState *state)
-{
-    if (unlikely(state->used_bytes != state->committed_bytes ||
-                 state->shared_stack_limit != state->rt->stack_limit))
-        js_arm_budget_sync_cold(state);
-}
-static inline __attribute__((always_inline)) JSValue
-js_arm_c_restore(JSFrameRegisterState *state, JSAArch64CInvokeScope *scope, JSValue result)
-{
-    JSRuntime *rt = state->rt;
-    bool exc = JS_IsException(result);
-    state->exception_pending = exc;
-    if (unlikely(exc))
-        state->result = result;
-    *scope->slot = scope->anchor.prev;
-    FRAME_SHARED_BITS(rt) = (FRAME_SHARED_BITS(rt) & ~4) | scope->frame.active;
-    rt->current_stack_frame = scope->frame.sf.prev_frame;
-    if (unlikely(state->committed_bytes != state->used_bytes ||
-                 state->shared_stack_limit != rt->stack_limit))
-        js_arm_budget_sync_cold(state);
-    return result;
-}
-static inline __attribute__((always_inline)) void js_arm_c_observe(unsigned kind, unsigned proto)
-{
-    (void)kind;
-    (void)proto;
-}
-static ARM_C_ENTRY bool
-js_arm_dense_pop_cold(JSObject *function, JSValue receiver, int argc, bool method, JSValue *out)
-{
-    JSObject *p;
-    JSShapeProperty *length;
-    uint32_t n;
-    if (argc || !method || function->u.cfunc.cproto != JS_CFUNC_generic_magic ||
-        function->u.cfunc.length || function->u.cfunc.magic ||
-        function->u.cfunc.c_function.generic_magic != JS_FrameDenseArrayPop ||
-        atomic_load_explicit(&JS_LinuxDensePopControl, memory_order_relaxed) != 1 ||
-        atomic_load_explicit(&JS_LinuxDensePopLeafControl, memory_order_relaxed) != 1 ||
-        JS_VALUE_GET_TAG(receiver) != JS_TAG_OBJECT)
-        return false;
-    p = JS_VALUE_GET_OBJ(receiver);
-    if (p->class_id != JS_CLASS_ARRAY || !p->fast_array || !p->extensible)
-        return false;
-    length = &get_shape_prop(p->shape)[0];
-    n = p->u.array.count;
-    if (length->atom != JS_ATOM_length || length->flags != (JS_PROP_WRITABLE | JS_PROP_LENGTH) ||
-        JS_VALUE_GET_TAG(p->prop[0].u.value) != JS_TAG_INT || n > INT32_MAX ||
-        (uint32_t)JS_VALUE_GET_INT(p->prop[0].u.value) != n)
-        return false;
-    if (!n)
-        *out = JS_UNDEFINED;
-    else {
-        *out = p->u.array.u.values[--n];
-        p->u.array.count = n;
-        p->prop[0].u.value = js_int32(n);
-    }
-    return true;
-}
-static inline __attribute__((always_inline)) bool
-js_arm_dense_pop(JSObject *function, JSValue receiver, int argc, bool method, JSValue *out)
-{
-    if (likely(argc != 0 || !method || function->u.cfunc.cproto != JS_CFUNC_generic_magic ||
-               function->u.cfunc.c_function.generic_magic != JS_FrameDenseArrayPop))
-        return false;
-    return js_arm_dense_pop_cold(function, receiver, argc, method, out);
-}
-static ARM_C_ENTRY JSValue js_arm_generic_invoke_padded_slot(
-    JSFrameRegisterState *state, JSValue *argv, int argc, bool method, JSFrameSharedAnchor **slot)
-{
-    JSObject *function = JS_VALUE_GET_OBJ(argv[-1]);
-    unsigned proto = function->u.cfunc.cproto;
-    JSContext *caller = state->frame->bytecode->realm;
-    JSValue receiver =
-        (method && proto != JS_CFUNC_constructor_or_func &&
-         proto != JS_CFUNC_constructor_or_func_magic)
-            ? argv[-2]
-            : JS_UNDEFINED;
-    JSAArch64CInvokeScope scope;
-    JSValue result;
-    unsigned formal = function->u.cfunc.length;
-    JSValue *args = alloca(sizeof(JSValue) * formal);
-    for (unsigned i = 0; i < (unsigned)argc; i++)
-        args[i] = argv[i];
-    for (unsigned i = (unsigned)argc; i < formal; i++)
-        args[i] = JS_UNDEFINED;
-    --caller->interrupt_counter;
-    js_arm_c_publish_slot(state, &scope, argv, argc, (int)formal, slot);
-    scope.frame.sf.arg_buf = args;
-    js_arm_c_observe(0, proto);
-    if (!js_arm_dense_pop(function, receiver, argc, method, &result)) {
-        if (proto == JS_CFUNC_generic || proto == JS_CFUNC_constructor_or_func)
-            result = function->u.cfunc.c_function.generic(function->u.cfunc.realm, receiver, argc,
-                                                          vc(args));
-        else
-            result = function->u.cfunc.c_function.generic_magic(
-                function->u.cfunc.realm, receiver, argc, vc(args), function->u.cfunc.magic);
-    }
-    return js_arm_c_restore(state, &scope, result);
-}
-static inline __attribute__((always_inline)) JSValue js_arm_generic_invoke_slot(
-    JSFrameRegisterState *state, JSValue *argv, int argc, bool method, JSFrameSharedAnchor **slot)
-{
-    JSObject *function = JS_VALUE_GET_OBJ(argv[-1]);
-    unsigned formal = function->u.cfunc.length;
-    if (unlikely((unsigned)argc < formal))
-        return js_arm_generic_invoke_padded_slot(state, argv, argc, method, slot);
-    unsigned proto = function->u.cfunc.cproto;
-    JSContext *caller = state->frame->bytecode->realm;
-    JSValue receiver =
-        (method && proto != JS_CFUNC_constructor_or_func &&
-         proto != JS_CFUNC_constructor_or_func_magic)
-            ? argv[-2]
-            : JS_UNDEFINED;
-    JSAArch64CInvokeScope scope;
-    JSValue result;
-    --caller->interrupt_counter;
-    js_arm_c_publish_slot(state, &scope, argv, argc, argc, slot);
-    js_arm_c_observe(0, proto);
-    if (!js_arm_dense_pop(function, receiver, argc, method, &result)) {
-        if (proto == JS_CFUNC_generic || proto == JS_CFUNC_constructor_or_func)
-            result = function->u.cfunc.c_function.generic(function->u.cfunc.realm, receiver, argc,
-                                                          vc(argv));
-        else
-            result = function->u.cfunc.c_function.generic_magic(
-                function->u.cfunc.realm, receiver, argc, vc(argv), function->u.cfunc.magic);
-    }
-    return js_arm_c_restore(state, &scope, result);
-}
-static ARM_C_ENTRY JSValue js_arm_numeric_invoke_slot(
-    JSFrameRegisterState *state, JSValue *argv, int argc, bool method, JSFrameSharedAnchor **slot)
-{
-    (void)method;
-    JSObject *function = JS_VALUE_GET_OBJ(argv[-1]);
-    JSAArch64CInvokeScope scope;
-    JSValue result;
-    --state->frame->bytecode->realm->interrupt_counter;
-    js_arm_c_publish_slot(state, &scope, argv, argc, argc, slot);
-    unsigned control = atomic_load_explicit(&JS_LinuxNumericControl, memory_order_relaxed);
-    js_arm_c_observe(control & 1 ? 1 : 2, function->u.cfunc.cproto);
-    if (control & 1) {
-        double a = JS_VALUE_GET_TAG(argv[0]) == JS_TAG_INT ? JS_VALUE_GET_INT(argv[0])
-                                                           : JS_VALUE_GET_FLOAT64(argv[0]);
-        if (function->u.cfunc.cproto == JS_CFUNC_f_f)
-            result = js_number(function->u.cfunc.c_function.f_f(a));
-        else {
-            double b = JS_VALUE_GET_TAG(argv[1]) == JS_TAG_INT ? JS_VALUE_GET_INT(argv[1])
-                                                               : JS_VALUE_GET_FLOAT64(argv[1]);
-            result = js_number(function->u.cfunc.c_function.f_f_f(a, b));
-        }
-    } else
-        result = JS_LinuxNumericTrampoline(&scope.frame.sf);
-    return js_arm_c_restore(state, &scope, result);
-}
-static ARM_C_ENTRY JSValue js_arm_builtin_invoke_slot(
-    JSFrameRegisterState *state, JSValue *argv, int argc, bool method, JSFrameSharedAnchor **slot)
-{
-    JSRuntime *rt = state->rt;
-    JSLinuxBuiltinView stack, *view = NULL;
-    JSValue receiver = method ? argv[-2] : JS_UNDEFINED;
-    JSValue result;
-    unsigned mode = atomic_load_explicit(&JS_LinuxBuiltinControl, memory_order_relaxed) & 7;
-    if (mode != 3) {
-        if (mode == 1 && state->arities == (uintptr_t)state->frame &&
-            (FRAME_FLAGS(state->frame) & FRAME_FLAG_C_WINDOW)) {
-            view = (JSLinuxBuiltinView *)(uintptr_t)state->pushes;
-            view->transient_segment = NULL;
-        } else
-            view = JS_LinuxBuiltinPrepare(state);
-    }
-    if (unlikely(!view)) {
-        view = &stack;
-        view->transient_segment = NULL;
-    }
-    --state->frame->bytecode->realm->interrupt_counter;
-    view->sf.prev_frame = rt->current_stack_frame;
-    view->sf.cur_func = argv[-1];
-    view->sf.arg_buf = argv;
-    view->sf.var_buf = &receiver;
-    view->sf.var_refs = NULL;
-    view->sf.cur_pc = NULL;
-    view->sf.var_ref_count = 0;
-    view->sf.arg_count = (uint16_t)argc;
-    view->sf.is_strict_mode = false;
-    view->sf.is_constructor = false;
-    view->sf.cur_sp = NULL;
-    view->sf.cur_gc_obj = NULL;
-    view->slot = slot;
-    view->anchor.prev = *slot;
-    view->anchor.state = state;
-    view->anchor.kind = 0;
-    view->active = FRAME_SHARED_ACTIVE(rt);
-    js_frame_finish_c(state);
-    rt->current_stack_frame = &view->sf;
-    FRAME_SHARED_BITS(rt) |= 4;
-    *slot = &view->anchor;
-    js_arm_c_observe(view->transient_segment ? 4
-                     : view == &stack        ? 3
-                                             : 7,
-                     JS_VALUE_GET_OBJ(argv[-1])->u.cfunc.cproto);
-    JS_LinuxBuiltinRun(&view->sf, &result);
-    bool exc = JS_IsException(result);
-    state->exception_pending = exc;
-    if (unlikely(exc))
-        state->result = result;
-    *slot = view->anchor.prev;
-    FRAME_SHARED_BITS(rt) = (FRAME_SHARED_BITS(rt) & ~4) | view->active;
-    rt->current_stack_frame = view->sf.prev_frame;
-    if (unlikely(view->transient_segment != NULL)) {
-        view->transient_segment->used -= sizeof(*view);
-        js_frame_charge_stack(rt, (size_t)0 - sizeof(*view));
-    }
-    js_frame_finish_c(state);
-    return result;
-}
-static ARM_C_ENTRY JSValue js_arm_c_invoke_original(
-    JSFrameRegisterState *state, JSValue *argv, int argc, bool method, bool class_route)
-{
-    if (class_route)
-        JS_FrameInterpHostSharedOriginal(state, argv, argc, method);
-    else
-        JS_FrameInterpHostDirectSharedOriginal(state, argv, argc, method);
-    return state->result;
-}
-static ARM_C_ENTRY JSValue js_arm_c_invoke_slow_dispatch(
-    JSFrameRegisterState *state, JSValue *argv, int argc, bool method, bool class_route,
-    JSFrameSharedAnchor **slot)
-{
-    JSRuntime *rt = state->rt;
-    JSObject *function;
-    unsigned proto, formal, num_ctrl;
-    if (!atomic_load_explicit(&JS_LinuxCInvokeControl, memory_order_relaxed) ||
-        !atomic_load_explicit(&JS_LinuxNumericControl, memory_order_relaxed) ||
-        !atomic_load_explicit(&JS_LinuxBuiltinControl, memory_order_relaxed)) {
-        if (!JS_LinuxCInvokeInit(state))
-            return js_arm_c_invoke_original(state, argv, argc, method, class_route);
-    }
-    if (atomic_load_explicit(&JS_LinuxCInvokeControl, memory_order_relaxed) != 1 ||
-        !js_frame_shared_enabled(rt) || (FRAME_SHARED_BITS(rt) & 8) ||
-        JS_VALUE_GET_TAG(argv[-1]) != JS_TAG_OBJECT)
-        return js_arm_c_invoke_original(state, argv, argc, method, class_route);
-    function = JS_VALUE_GET_OBJ(argv[-1]);
-    if (function->class_id != JS_CLASS_C_FUNCTION || function->u.cfunc.realm->rt != rt)
-        return js_arm_c_invoke_original(state, argv, argc, method, class_route);
-    proto = function->u.cfunc.cproto;
-    formal = function->u.cfunc.length;
-    size_t padding = (unsigned)argc < formal ? sizeof(JSValue) * formal : 0;
-    if (js_check_stack_overflow(rt, sizeof(JSAArch64CInvokeScope) + sizeof(JSLinuxBuiltinView) +
-                                        512 + padding))
-        return js_arm_c_invoke_original(state, argv, argc, method, class_route);
-    if (proto == JS_CFUNC_generic || proto == JS_CFUNC_generic_magic ||
-        proto == JS_CFUNC_constructor_or_func || proto == JS_CFUNC_constructor_or_func_magic) {
-        unsigned b_ctrl = atomic_load_explicit(&JS_LinuxBuiltinControl, memory_order_relaxed);
-        bool slice = proto == JS_CFUNC_generic && formal == 2 &&
-                     function->u.cfunc.c_function.generic == JS_LinuxBuiltinTargets[0].generic;
-        bool number =
-            proto == JS_CFUNC_generic_magic && formal == 1 && !argc && !function->u.cfunc.magic &&
-            !(b_ctrl & 32) &&
-            function->u.cfunc.c_function.generic_magic == JS_LinuxBuiltinTargets[1].generic_magic;
-        if ((slice || number) && (b_ctrl & 7) != 2)
-            return js_arm_builtin_invoke_slot(state, argv, argc, method, slot);
-        return js_arm_generic_invoke_slot(state, argv, argc, method, slot);
-    }
-    if (proto != JS_CFUNC_f_f && proto != JS_CFUNC_f_f_f)
-        return js_arm_c_invoke_original(state, argv, argc, method, class_route);
-    num_ctrl = atomic_load_explicit(&JS_LinuxNumericControl, memory_order_relaxed);
-    if ((unsigned)argc < formal || argc < (proto == JS_CFUNC_f_f ? 1 : 2) || !(num_ctrl & 3))
-        return js_arm_c_invoke_original(state, argv, argc, method, class_route);
-    for (unsigned i = 0; i < (proto == JS_CFUNC_f_f ? 1u : 2u); i++) {
-        int tag = JS_VALUE_GET_TAG(argv[i]);
-        if (tag != JS_TAG_INT && tag != JS_TAG_FLOAT64)
-            return js_arm_c_invoke_original(state, argv, argc, method, class_route);
-    }
-    return js_arm_numeric_invoke_slot(state, argv, argc, method, slot);
-}
-static inline __attribute__((always_inline)) JSValue js_arm_c_invoke_slot(
-    JSFrameRegisterState *state, JSValue *argv, int argc, bool method, bool class_route,
-    JSFrameSharedAnchor **slot)
-{
-    JSRuntime *rt = state->rt;
-    JSObject *function;
-    unsigned proto, formal, c_ctrl, b_ctrl;
-    JSContext *caller = state->frame->bytecode->realm;
-    if (unlikely(FRAME_REGISTER_STATE(rt) != 1 || !state->direct_host_calls ||
-                 (unsigned)argc > 65535u || rt->current_stack_frame != &state->frame->sf ||
-                 caller->interrupt_counter <= 1))
-        return js_arm_c_invoke_original(state, argv, argc, method, class_route);
-    js_arm_budget_sync_fast(state);
-    c_ctrl = atomic_load_explicit(&JS_LinuxCInvokeControl, memory_order_relaxed);
-    b_ctrl = atomic_load_explicit(&JS_LinuxBuiltinControl, memory_order_relaxed);
-    if (unlikely(c_ctrl != 1 || !b_ctrl ||
-                 !atomic_load_explicit(&JS_LinuxNumericControl, memory_order_relaxed) ||
-                 !js_frame_shared_enabled(rt) || (FRAME_SHARED_BITS(rt) & 8)))
-        return js_arm_c_invoke_slow_dispatch(state, argv, argc, method, class_route, slot);
-    if (unlikely(JS_VALUE_GET_TAG(argv[-1]) != JS_TAG_OBJECT))
-        return js_arm_c_invoke_original(state, argv, argc, method, class_route);
-    function = JS_VALUE_GET_OBJ(argv[-1]);
-    if (unlikely(function->class_id != JS_CLASS_C_FUNCTION || function->u.cfunc.realm->rt != rt))
-        return js_arm_c_invoke_original(state, argv, argc, method, class_route);
-    proto = function->u.cfunc.cproto;
-    formal = function->u.cfunc.length;
-    if (unlikely(js_check_stack_overflow(rt, sizeof(JSAArch64CInvokeScope) +
-                                                 sizeof(JSLinuxBuiltinView) + 512 +
-                                                 ((unsigned)argc < formal ? sizeof(JSValue) * formal
-                                                                          : 0))))
-        return js_arm_c_invoke_original(state, argv, argc, method, class_route);
-    if (likely(proto == JS_CFUNC_generic || proto == JS_CFUNC_generic_magic ||
-               proto == JS_CFUNC_constructor_or_func ||
-               proto == JS_CFUNC_constructor_or_func_magic)) {
-        if (unlikely((proto == JS_CFUNC_generic && formal == 2 &&
-                      function->u.cfunc.c_function.generic == JS_LinuxBuiltinTargets[0].generic) ||
-                     (proto == JS_CFUNC_generic_magic && formal == 1 && !argc &&
-                      !function->u.cfunc.magic && !(b_ctrl & 32) &&
-                      function->u.cfunc.c_function.generic_magic ==
-                          JS_LinuxBuiltinTargets[1].generic_magic))) {
-            if (likely((b_ctrl & 7) != 2))
-                return js_arm_builtin_invoke_slot(state, argv, argc, method, slot);
-        }
-        return js_arm_generic_invoke_slot(state, argv, argc, method, slot);
-    }
-    return js_arm_c_invoke_slow_dispatch(state, argv, argc, method, class_route, slot);
-}
-ARM_C_ENTRY int JS_MacosArm64FastSlowStep(JSFrameRegisterState *state)
+MACOS_ARM64_FAST_SLOW_AND_HOST_TAIL = """ARM_C_ENTRY int JS_MacosArm64FastSlowStep(JSFrameRegisterState *state)
 {
     JSFrame *frame = state->frame;
     if (unlikely(state->exception_pending || !frame))
@@ -504,141 +145,6 @@ ARM_C_ENTRY int JS_MacosArm64FastSlowStep(JSFrameRegisterState *state)
     }
     JSStackFrame *sf = &frame->sf;
     JSContext *ctx = frame->bytecode->realm;
-    if (op == OP_for_in_next) {
-        JSValue enum_obj = sp[-1];
-        if (likely(JS_VALUE_GET_TAG(enum_obj) == JS_TAG_OBJECT)) {
-            JSObject *p = JS_VALUE_GET_OBJ(enum_obj);
-            if (likely(p->class_id == JS_CLASS_FOR_IN_ITERATOR)) {
-                JSForInIterator *it = p->u.for_in_iterator;
-                if (likely(it->is_array && JS_VALUE_GET_TAG(it->obj) == JS_TAG_OBJECT)) {
-                    JSObject *target = JS_VALUE_GET_OBJ(it->obj);
-                    if (likely(target->class_id == JS_CLASS_ARRAY && target->fast_array)) {
-                        uint32_t idx = it->idx;
-                        if (likely(idx < it->array_length && idx < target->u.array.count)) {
-                            js_frame_begin_c(state);
-                            sf->cur_pc = pc + 1;
-                            frame->saved_sp = sp;
-                            JSValue key = likely(idx <= (uint32_t)INT32_MAX)
-                                              ? qjs_int_to_string_fast(ctx, (int32_t)idx)
-                                              : JS_AtomToValue(ctx, __JS_AtomFromUInt32(idx));
-                            if (unlikely(JS_IsException(key))) {
-                                state->pc = pc + 1;
-                                state->sp = sp;
-                                state->exception_pending = true;
-                                js_frame_finish_c(state);
-                                return JS_FrameInterpSlow(state);
-                            }
-                            it->idx = idx + 1;
-                            sp[0] = key;
-                            if (likely(pc[1] == OP_if_true8 && ctx->interrupt_counter > 1)) {
-                                ctx->interrupt_counter--;
-                                pc += 3;
-                                sp += 1;
-                            } else {
-                                sp[1] = JS_FALSE;
-                                pc += 1;
-                                sp += 2;
-                            }
-                            state->pc = pc;
-                            state->sp = frame->saved_sp = sp;
-                            sf->cur_pc = pc;
-                            js_frame_finish_c(state);
-                            return 0;
-                        }
-                        if (idx >= it->array_length) {
-                            sp[0] = JS_UNDEFINED;
-                            if (likely(pc[1] == OP_if_true8 && ctx->interrupt_counter > 1)) {
-                                ctx->interrupt_counter--;
-                                pc = pc + 2 + (int8_t)pc[2];
-                                sp += 1;
-                            } else {
-                                sp[1] = JS_TRUE;
-                                pc += 1;
-                                sp += 2;
-                            }
-                            state->pc = pc;
-                            state->sp = frame->saved_sp = sp;
-                            sf->cur_pc = pc;
-                            return 0;
-                        }
-                    }
-                }
-            }
-        }
-        return JS_FrameInterpSlow(state);
-    }
-    if (op == OP_delete) {
-        JSValue op1 = sp[-2];
-        JSValue op2 = sp[-1];
-        if (likely(JS_VALUE_GET_TAG(op1) == JS_TAG_OBJECT)) {
-            JSObject *target = JS_VALUE_GET_OBJ(op1);
-            if (likely(!target->is_exotic)) {
-                int tag2 = JS_VALUE_GET_TAG(op2);
-                if (likely(tag2 == JS_TAG_INT)) {
-                    int32_t idx = JS_VALUE_GET_INT(op2);
-                    if (likely(idx >= 0)) {
-                        js_frame_begin_c(state);
-                        sf->cur_pc = pc + 1;
-                        frame->saved_sp = sp;
-                        int ret = JS_DeleteProperty(ctx, op1, __JS_AtomFromUInt32((uint32_t)idx),
-                                                    JS_PROP_THROW_STRICT);
-                        if (unlikely(ret < 0)) {
-                            state->pc = pc + 1;
-                            state->sp = sp;
-                            state->exception_pending = true;
-                            js_frame_finish_c(state);
-                            return JS_FrameInterpSlow(state);
-                        }
-                        JS_FreeValue(ctx, op1);
-                        sp[-2] = js_bool(ret);
-                        sp -= 1;
-                        state->pc = pc + 1;
-                        state->sp = frame->saved_sp = sp;
-                        sf->cur_pc = pc + 1;
-                        js_frame_finish_c(state);
-                        return 0;
-                    }
-                } else if (tag2 == JS_TAG_STRING) {
-                    js_frame_begin_c(state);
-                    sf->cur_pc = pc + 1;
-                    frame->saved_sp = sp;
-                    if (unlikely(js_operator_delete(ctx, sp))) {
-                        state->pc = pc + 1;
-                        state->sp = sp;
-                        state->exception_pending = true;
-                        js_frame_finish_c(state);
-                        return JS_FrameInterpSlow(state);
-                    }
-                    sp -= 1;
-                    state->pc = pc + 1;
-                    state->sp = frame->saved_sp = sp;
-                    sf->cur_pc = pc + 1;
-                    js_frame_finish_c(state);
-                    return 0;
-                }
-            }
-        }
-        return JS_FrameInterpSlow(state);
-    }
-    if (op == OP_array_from && get_u16(pc + 1) == 0) {
-        js_frame_begin_c(state);
-        sf->cur_pc = pc + 3;
-        frame->saved_sp = sp;
-        JSValue arr = JS_NewArray(ctx);
-        if (unlikely(JS_IsException(arr))) {
-            state->pc = pc + 3;
-            state->sp = sp;
-            state->exception_pending = true;
-            js_frame_finish_c(state);
-            return JS_FrameInterpSlow(state);
-        }
-        *sp++ = arr;
-        state->pc = pc + 3;
-        state->sp = frame->saved_sp = sp;
-        sf->cur_pc = pc + 3;
-        js_frame_finish_c(state);
-        return 0;
-    }
     if (op == OP_define_array_el) {
         JSValue obj = sp[-3];
         JSValue idx_val = sp[-2];
@@ -717,59 +223,483 @@ ARM_C_ENTRY int JS_MacosArm64FastSlowStep(JSFrameRegisterState *state)
 ARM_C_ENTRY JSValue JS_FrameMacosArm64HostDirectValue(JSFrameRegisterState *state, JSValue *argv,
                                                       int argc, bool method, void *tls_base)
 {
-    return js_arm_c_invoke_slot(state, argv, argc, method, false,
-                                (JSFrameSharedAnchor **)((char *)tls_base + 2240));
+    return js_arm_c_invoke_inl(state, argv, argc, method, false,
+                               (JSFrameSharedAnchor **)((char *)tls_base + 2240));
 }
 ARM_C_ENTRY JSValue JS_FrameMacosArm64HostValue(JSFrameRegisterState *state, JSValue *argv,
                                                 int argc, bool method, void *tls_base)
 {
-    return js_arm_c_invoke_slot(state, argv, argc, method, true,
-                                (JSFrameSharedAnchor **)((char *)tls_base + 2240));
+    return js_arm_c_invoke_inl(state, argv, argc, method, true,
+                               (JSFrameSharedAnchor **)((char *)tls_base + 2240));
 }
-ARM_C_ENTRY JSValue JS_FrameAArch64GenericInvoke(JSFrameRegisterState *state, JSValue *argv,
-                                                 int argc, bool method)
-{
-    return js_arm_generic_invoke_slot(state, argv, argc, method, js_frame_shared_slot());
-}
-ARM_C_ENTRY JSValue JS_FrameAArch64NumericInvoke(JSFrameRegisterState *state, JSValue *argv,
-                                                 int argc, bool method)
-{
-    return js_arm_numeric_invoke_slot(state, argv, argc, method, js_frame_shared_slot());
-}
-ARM_C_ENTRY JSValue JS_FrameAArch64BuiltinInvoke(JSFrameRegisterState *state, JSValue *argv,
-                                                 int argc, bool method)
-{
-    return js_arm_builtin_invoke_slot(state, argv, argc, method, js_frame_shared_slot());
-}
-ARM_C_ENTRY JSValue JS_FrameAArch64CInvoke(JSFrameRegisterState *state, JSValue *argv, int argc,
-                                           bool method, bool class_route)
-{
-    return js_arm_c_invoke_slot(state, argv, argc, method, class_route, js_frame_shared_slot());
-}
-ARM_C_ENTRY JSValue JS_FrameAArch64HostDirectValue(JSFrameRegisterState *state, JSValue *argv,
-                                                   int argc, bool method)
-{
-    return js_arm_c_invoke_slot(state, argv, argc, method, false, js_frame_shared_slot());
-}
-ARM_C_ENTRY JSValue JS_FrameAArch64HostValue(JSFrameRegisterState *state, JSValue *argv, int argc,
-                                             bool method)
-{
-    return js_arm_c_invoke_slot(state, argv, argc, method, true, js_frame_shared_slot());
-}
-ARM_C_ENTRY int JS_FrameInterpHostDirectShared(JSFrameRegisterState *state, JSValue *argv, int argc,
-                                               bool method)
-{
-    state->result = js_arm_c_invoke_slot(state, argv, argc, method, false, js_frame_shared_slot());
-    return state->exception_pending;
-}
-ARM_C_ENTRY int JS_FrameInterpHostShared(JSFrameRegisterState *state, JSValue *argv, int argc,
-                                         bool method)
-{
-    state->result = js_arm_c_invoke_slot(state, argv, argc, method, true, js_frame_shared_slot());
-    return state->exception_pending;
-}
-#undef ARM_C_ENTRY
 """
+
+
+def _replace_exact(text, old, new, label):
+    n = text.count(old)
+    if n != 1:
+        raise ValueError(f"Expected exactly 1 occurrence of {label} in macOS ARM64 adapter, got {n}")
+    return text.replace(old, new, 1)
+
+
+def adapt_c_entry_fast(raw, *, inline_counts=None):
+    """Adapt src/arm64/linux/interpreter-c-entry-fast.inc preserving all Zero-SF fast paths
+    while threading the cached Darwin TLV shared anchor slot (zero _tlv_get_addr calls) and
+    keeping JS_FrameMacosArm64Host* lean with zero stack canary overhead."""
+    text = adapt_c_text(raw, inline_counts=inline_counts)
+    replacements = (
+        (
+            "static inline void js_arm_c_publish(JSFrameRegisterState *state, JSAArch64CInvokeScope *scope,\n"
+            "                                    JSValue *argv, int argc, int visible)",
+            "static inline void js_arm_c_publish(JSFrameRegisterState *state, JSAArch64CInvokeScope *scope,\n"
+            "                                    JSValue *argv, int argc, int visible,\n"
+            "                                    JSFrameSharedAnchor **slot)",
+            "js_arm_c_publish signature",
+        ),
+        (
+            "    scope->slot = js_frame_shared_slot();",
+            "    scope->slot = slot;",
+            "js_arm_c_publish slot",
+        ),
+        (
+            "static __attribute__((noinline, cold)) JSValue js_arm_generic_invoke_padded(\n"
+            "    JSFrameRegisterState *state, JSValue *argv, int argc, bool method, unsigned formal)",
+            "static __attribute__((noinline, cold)) JSValue js_arm_generic_invoke_padded(\n"
+            "    JSFrameRegisterState *state, JSValue *argv, int argc, bool method, unsigned formal,\n"
+            "    JSFrameSharedAnchor **slot)",
+            "js_arm_generic_invoke_padded signature",
+        ),
+        (
+            "    js_arm_c_publish(state, &scope, argv, argc, (int)formal);",
+            "    js_arm_c_publish(state, &scope, argv, argc, (int)formal, slot);",
+            "js_arm_generic_invoke_padded publish call",
+        ),
+        (
+            "static inline __attribute__((always_inline)) JSValue\n"
+            "js_arm_generic_invoke_inl(JSFrameRegisterState *state, JSValue *argv, int argc, bool method)",
+            "static inline __attribute__((always_inline)) JSValue\n"
+            "js_arm_generic_invoke_inl(JSFrameRegisterState *state, JSValue *argv, int argc, bool method,\n"
+            "                          JSFrameSharedAnchor **slot)",
+            "js_arm_generic_invoke_inl signature",
+        ),
+        (
+            "        return js_arm_generic_invoke_padded(state, argv, argc, method, formal);",
+            "        return js_arm_generic_invoke_padded(state, argv, argc, method, formal, slot);",
+            "js_arm_generic_invoke_inl padded call",
+        ),
+        (
+            "    js_arm_c_publish(state, &scope, argv, argc, argc);\n"
+            "    js_arm_c_observe(0, function->u.cfunc.cproto);",
+            "    js_arm_c_publish(state, &scope, argv, argc, argc, slot);\n"
+            "    js_arm_c_observe(0, function->u.cfunc.cproto);",
+            "js_arm_generic_invoke_inl publish call",
+        ),
+        (
+            "static inline __attribute__((always_inline)) JSValue\n"
+            "js_arm_numeric_invoke_inl(JSFrameRegisterState *state, JSValue *argv, int argc, bool method)\n"
+            "{\n"
+            "    (void)method;\n"
+            "    JSObject *function = JS_VALUE_GET_OBJ(argv[-1]);\n"
+            "    JSRuntime *rt = state->rt;\n"
+            "    unsigned control = atomic_load_explicit(&JS_LinuxNumericControl, memory_order_relaxed);\n"
+            "    if (likely((control & 1) && !rt->dump_flags)) {\n"
+            "        --state->frame->bytecode->realm->interrupt_counter;\n"
+            "        double a = JS_VALUE_GET_TAG(argv[0]) == JS_TAG_INT ? JS_VALUE_GET_INT(argv[0])\n"
+            "                                                           : JS_VALUE_GET_FLOAT64(argv[0]);\n"
+            "        JSValue result;\n"
+            "        if (function->u.cfunc.cproto == JS_CFUNC_f_f)\n"
+            "            result = js_number(function->u.cfunc.c_function.f_f(a));\n"
+            "        else {\n"
+            "            double b = JS_VALUE_GET_TAG(argv[1]) == JS_TAG_INT ? JS_VALUE_GET_INT(argv[1])\n"
+            "                                                               : JS_VALUE_GET_FLOAT64(argv[1]);\n"
+            "            result = js_number(function->u.cfunc.c_function.f_f_f(a, b));\n"
+            "        }\n"
+            "        state->exception_pending = false;\n"
+            "        return result;\n"
+            "    }\n"
+            "    JSAArch64CInvokeScope scope;\n"
+            "    JSValue result;\n"
+            "    --state->frame->bytecode->realm->interrupt_counter;\n"
+            "    js_arm_c_publish(state, &scope, argv, argc, argc);\n"
+            "    js_arm_c_observe(control & 1 ? 1 : 2, function->u.cfunc.cproto);\n"
+            "    if (control & 1) {\n"
+            "        double a = JS_VALUE_GET_TAG(argv[0]) == JS_TAG_INT ? JS_VALUE_GET_INT(argv[0])\n"
+            "                                                           : JS_VALUE_GET_FLOAT64(argv[0]);\n"
+            "        if (function->u.cfunc.cproto == JS_CFUNC_f_f)\n"
+            "            result = js_number(function->u.cfunc.c_function.f_f(a));\n"
+            "        else {\n"
+            "            double b = JS_VALUE_GET_TAG(argv[1]) == JS_TAG_INT ? JS_VALUE_GET_INT(argv[1])\n"
+            "                                                               : JS_VALUE_GET_FLOAT64(argv[1]);\n"
+            "            result = js_number(function->u.cfunc.c_function.f_f_f(a, b));\n"
+            "        }\n"
+            "    } else\n"
+            "        result = JS_LinuxNumericTrampoline(&scope.frame.sf);\n"
+            "    return js_arm_c_restore(state, &scope, result);\n"
+            "}",
+            "static __attribute__((noinline, cold)) JSValue\n"
+            "js_arm_numeric_invoke_slow(JSFrameRegisterState *state, JSValue *argv, int argc,\n"
+            "                           unsigned control, JSFrameSharedAnchor **slot)\n"
+            "{\n"
+            "    JSObject *function = JS_VALUE_GET_OBJ(argv[-1]);\n"
+            "    JSAArch64CInvokeScope scope;\n"
+            "    JSValue result;\n"
+            "    --state->frame->bytecode->realm->interrupt_counter;\n"
+            "    js_arm_c_publish(state, &scope, argv, argc, argc, slot);\n"
+            "    js_arm_c_observe(control & 1 ? 1 : 2, function->u.cfunc.cproto);\n"
+            "    if (control & 1) {\n"
+            "        double a = JS_VALUE_GET_TAG(argv[0]) == JS_TAG_INT ? JS_VALUE_GET_INT(argv[0])\n"
+            "                                                           : JS_VALUE_GET_FLOAT64(argv[0]);\n"
+            "        if (function->u.cfunc.cproto == JS_CFUNC_f_f)\n"
+            "            result = js_number(function->u.cfunc.c_function.f_f(a));\n"
+            "        else {\n"
+            "            double b = JS_VALUE_GET_TAG(argv[1]) == JS_TAG_INT ? JS_VALUE_GET_INT(argv[1])\n"
+            "                                                               : JS_VALUE_GET_FLOAT64(argv[1]);\n"
+            "            result = js_number(function->u.cfunc.c_function.f_f_f(a, b));\n"
+            "        }\n"
+            "    } else\n"
+            "        result = JS_LinuxNumericTrampoline(&scope.frame.sf);\n"
+            "    return js_arm_c_restore(state, &scope, result);\n"
+            "}\n"
+            "static inline __attribute__((always_inline)) JSValue\n"
+            "js_arm_numeric_invoke_inl(JSFrameRegisterState *state, JSValue *argv, int argc, bool method,\n"
+            "                          JSFrameSharedAnchor **slot)\n"
+            "{\n"
+            "    (void)method;\n"
+            "    JSObject *function = JS_VALUE_GET_OBJ(argv[-1]);\n"
+            "    JSRuntime *rt = state->rt;\n"
+            "    unsigned control = atomic_load_explicit(&JS_LinuxNumericControl, memory_order_relaxed);\n"
+            "    if (likely((control & 1) && !rt->dump_flags)) {\n"
+            "        --state->frame->bytecode->realm->interrupt_counter;\n"
+            "        double a = JS_VALUE_GET_TAG(argv[0]) == JS_TAG_INT ? JS_VALUE_GET_INT(argv[0])\n"
+            "                                                           : JS_VALUE_GET_FLOAT64(argv[0]);\n"
+            "        JSValue result;\n"
+            "        if (function->u.cfunc.cproto == JS_CFUNC_f_f)\n"
+            "            result = js_number(function->u.cfunc.c_function.f_f(a));\n"
+            "        else {\n"
+            "            double b = JS_VALUE_GET_TAG(argv[1]) == JS_TAG_INT ? JS_VALUE_GET_INT(argv[1])\n"
+            "                                                               : JS_VALUE_GET_FLOAT64(argv[1]);\n"
+            "            result = js_number(function->u.cfunc.c_function.f_f_f(a, b));\n"
+            "        }\n"
+            "        state->exception_pending = false;\n"
+            "        return result;\n"
+            "    }\n"
+            "    return js_arm_numeric_invoke_slow(state, argv, argc, control, slot);\n"
+            "}",
+            "js_arm_numeric_invoke_inl split",
+        ),
+        (
+            "static inline __attribute__((always_inline)) JSValue\n"
+            "js_arm_builtin_invoke_inl(JSFrameRegisterState *state, JSValue *argv, int argc, bool method)",
+            "static ARM_C_ENTRY JSValue\n"
+            "js_arm_builtin_invoke_inl(JSFrameRegisterState *state, JSValue *argv, int argc, bool method,\n"
+            "                          JSFrameSharedAnchor **slot)",
+            "js_arm_builtin_invoke_inl signature",
+        ),
+        (
+            "    view->slot = js_frame_shared_slot();",
+            "    view->slot = slot;",
+            "js_arm_builtin_invoke_inl slot",
+        ),
+        (
+            "static inline __attribute__((always_inline)) bool\n"
+            "js_arm_zero_sf_builtin(JSFrameRegisterState *state, JSContext *ctx, JSRuntime *rt,",
+            "static __attribute__((noinline, cold)) JSValue\n"
+            "js_arm_int_to_string_radix_cold(JSContext *ctx, int32_t v, int base)\n"
+            "{\n"
+            "    char buf1[70];\n"
+            "    int len = i64toa_radix(buf1, v, base);\n"
+            "    return js_new_string8_len(ctx, buf1, len);\n"
+            "}\n"
+            "static ARM_C_ENTRY bool\n"
+            "js_arm_zero_sf_builtin(JSFrameRegisterState *state, JSContext *ctx, JSRuntime *rt,",
+            "js_arm_zero_sf_builtin radix cold helper",
+        ),
+        (
+            "            if (argc == 1 && JS_VALUE_GET_TAG(argv[0]) == JS_TAG_STRING) {\n"
+            "                JSFrame *frame = state->frame;\n"
+            "                frame->sf.cur_sp = state->sp;\n"
+            "                js_frame_begin_c(state);\n"
+            "                JSValue res = js_string_concat(ctx, argv[-2], 1, vc(argv));",
+            "            if ((argc == 1 && JS_VALUE_GET_TAG(argv[0]) == JS_TAG_STRING) ||\n"
+            "                (argc == 2 && JS_VALUE_GET_TAG(argv[0]) == JS_TAG_STRING &&\n"
+            "                 JS_VALUE_GET_TAG(argv[1]) == JS_TAG_STRING)) {\n"
+            "                JSFrame *frame = state->frame;\n"
+            "                frame->sf.cur_sp = state->sp;\n"
+            "                js_frame_begin_c(state);\n"
+            "                JSValue res = js_string_concat(ctx, argv[-2], argc, vc(argv));",
+            "js_arm_zero_sf_builtin 1-or-2-arg string_concat",
+        ),
+        (
+            "                            if (likely(base == 10)) {\n"
+            "#ifdef QJS_INT_TO_STRING_FAST_AVAILABLE\n"
+            "                                res = qjs_int_to_string_fast(ctx, JS_VALUE_GET_INT(argv[-2]));\n"
+            "#else\n"
+            "                                char buf[16];\n"
+            "                                int len = (int)i32toa(buf, JS_VALUE_GET_INT(argv[-2]));\n"
+            "                                res = js_new_string8_len(ctx, buf, len);\n"
+            "#endif\n"
+            "                            } else {\n"
+            "                                char buf1[70];\n"
+            "                                int len = i64toa_radix(buf1, JS_VALUE_GET_INT(argv[-2]), base);\n"
+            "                                res = js_new_string8_len(ctx, buf1, len);\n"
+            "                            }",
+            "                            if (likely(base == 10)) {\n"
+            "#ifdef QJS_INT_TO_STRING_FAST_AVAILABLE\n"
+            "                                res = qjs_int_to_string_fast(ctx, JS_VALUE_GET_INT(argv[-2]));\n"
+            "#else\n"
+            "                                res = js_arm_int_to_string_radix_cold(\n"
+            "                                    ctx, JS_VALUE_GET_INT(argv[-2]), 10);\n"
+            "#endif\n"
+            "                            } else {\n"
+            "                                res = js_arm_int_to_string_radix_cold(\n"
+            "                                    ctx, JS_VALUE_GET_INT(argv[-2]), base);\n"
+            "                            }",
+            "js_arm_zero_sf_builtin radix cold",
+        ),
+        (
+            "static ARM_C_COLD bool js_arm_zero_sf_extra(JSFrameRegisterState *state, JSContext *ctx,\n"
+            "                                            JSRuntime *rt, JSObject *fn, JSValue *argv, int argc,\n"
+            "                                            bool method, unsigned proto, JSValue *out_res)",
+            "static ARM_C_COLD bool js_arm_zero_sf_extra(JSFrameRegisterState *state, JSContext *ctx,\n"
+            "                                            JSRuntime *rt, JSObject *fn, JSValue *argv, int argc,\n"
+            "                                            bool method, unsigned proto, JSValue *out_res,\n"
+            "                                            JSFrameSharedAnchor **slot)",
+            "js_arm_zero_sf_extra signature",
+        ),
+        (
+            "            *out_res = js_arm_generic_invoke_inl(state, argv, argc, method);",
+            "            *out_res = js_arm_generic_invoke_inl(state, argv, argc, method, slot);",
+            "js_arm_zero_sf_extra json decline call",
+        ),
+        (
+            "                        JSFrameSharedAnchor **slot, anchor;\n"
+            "                        unsigned char active;\n"
+            "                        frame->saved_sp = state->sp;\n"
+            "                        frame->sf.cur_sp = state->sp;\n"
+            "                        js_frame_begin_c(state);\n"
+            "                        slot = js_frame_shared_slot();",
+            "                        JSFrameSharedAnchor anchor;\n"
+            "                        unsigned char active;\n"
+            "                        frame->saved_sp = state->sp;\n"
+            "                        frame->sf.cur_sp = state->sp;\n"
+            "                        js_frame_begin_c(state);",
+            "js_arm_zero_sf_extra reflect.apply slot",
+        ),
+        (
+            "static ARM_C_COLD bool js_arm_bound_fast(JSFrameRegisterState *state, JSContext *ctx, JSRuntime *rt,\n"
+            "                                         JSObject *fn, JSValue *argv, int argc, JSValue *out_res)",
+            "static ARM_C_COLD bool js_arm_bound_fast(JSFrameRegisterState *state, JSContext *ctx, JSRuntime *rt,\n"
+            "                                         JSObject *fn, JSValue *argv, int argc, JSValue *out_res,\n"
+            "                                         JSFrameSharedAnchor **slot)",
+            "js_arm_bound_fast signature",
+        ),
+        (
+            "                JSFrameSharedAnchor **slot, anchor;\n"
+            "                unsigned char active;\n"
+            "                frame->saved_sp = state->sp;\n"
+            "                frame->sf.cur_sp = state->sp;\n"
+            "                js_frame_begin_c(state);\n"
+            "                slot = js_frame_shared_slot();",
+            "                JSFrameSharedAnchor anchor;\n"
+            "                unsigned char active;\n"
+            "                frame->saved_sp = state->sp;\n"
+            "                frame->sf.cur_sp = state->sp;\n"
+            "                js_frame_begin_c(state);",
+            "js_arm_bound_fast slot",
+        ),
+        (
+            "    __attribute__((always_inline)) JSValue js_arm_c_invoke_inl(JSFrameRegisterState *state,\n"
+            "                                                               JSValue *argv, int argc, bool method,\n"
+            "                                                               bool class_route)",
+            "    __attribute__((always_inline)) JSValue js_arm_c_invoke_inl(JSFrameRegisterState *state,\n"
+            "                                                               JSValue *argv, int argc, bool method,\n"
+            "                                                               bool class_route,\n"
+            "                                                               JSFrameSharedAnchor **slot)",
+            "js_arm_c_invoke_inl signature",
+        ),
+        (
+            "            js_arm_bound_fast(state, caller, rt, function, argv, argc, &bound_res))",
+            "            js_arm_bound_fast(state, caller, rt, function, argv, argc, &bound_res, slot))",
+            "js_arm_c_invoke_inl bound call",
+        ),
+        (
+            "    if (likely(proto == JS_CFUNC_generic || proto == JS_CFUNC_generic_magic)) {\n"
+            "        JSValue fast_res;\n"
+            "        if (js_arm_zero_sf_builtin(state, caller, rt, function, argv, argc, method, proto, control,\n"
+            "                                   &fast_res) ||\n"
+            "            js_arm_zero_sf_extra(state, caller, rt, function, argv, argc, method, proto, &fast_res))\n"
+            "            return fast_res;",
+            "    if (likely(proto == JS_CFUNC_generic || proto == JS_CFUNC_generic_magic)) {\n"
+            "        if (likely(!rt->dump_flags && function->u.cfunc.realm == caller)) {\n"
+            "            void *fp = (void *)function->u.cfunc.c_function.generic;\n"
+            "            if (proto == JS_CFUNC_generic) {\n"
+            "                if (fp == (void *)js_Date_now && arm_host_stack_ok(state, rt, 256)) {\n"
+            "                    --caller->interrupt_counter;\n"
+            "                    state->exception_pending = false;\n"
+            "                    int64_t t = date_now();\n"
+            "                    if (unlikely(t == (int32_t)t))\n"
+            "                        return JS_MKVAL(JS_TAG_INT, (int32_t)t);\n"
+            "                    return __JS_NewFloat64((double)t);\n"
+            "                }\n"
+            "                if (method && fp == (void *)js_regexp_exec && argc >= 1 &&\n"
+            "                    JS_VALUE_GET_TAG(argv[-2]) == JS_TAG_OBJECT &&\n"
+            "                    JS_VALUE_GET_TAG(argv[0]) == JS_TAG_STRING && !rt->interrupt_handler &&\n"
+            "                    caller->interrupt_counter > 2 && arm_host_stack_ok(state, rt, 4096)) {\n"
+            "                    JSObject *ro = JS_VALUE_GET_OBJ(argv[-2]);\n"
+            "                    if (likely(ro->class_id == JS_CLASS_REGEXP && !ro->is_exotic &&\n"
+            "                               ro->shape->prop_count >= 1)) {\n"
+            "                        JSShapeProperty *prs = get_shape_prop(ro->shape);\n"
+            "                        if (likely(prs[0].atom == JS_ATOM_lastIndex &&\n"
+            "                                   (prs[0].flags & (JS_PROP_TMASK | JS_PROP_WRITABLE)) ==\n"
+            "                                       JS_PROP_WRITABLE &&\n"
+            "                                   JS_VALUE_GET_TAG(ro->prop[0].u.value) == JS_TAG_INT)) {\n"
+            "                            JSFrame *frame = state->frame;\n"
+            "                            frame->sf.cur_sp = state->sp;\n"
+            "                            js_frame_begin_c(state);\n"
+            "                            JSValue res = js_regexp_exec(caller, argv[-2], 1, vc(argv));\n"
+            "                            if (!FRAME_CHECKPOINT(frame))\n"
+            "                                frame->sf.cur_sp = NULL;\n"
+            "                            js_frame_finish_c(state);\n"
+            "                            --caller->interrupt_counter;\n"
+            "                            state->exception_pending = JS_IsException(res);\n"
+            "                            if (unlikely(state->exception_pending))\n"
+            "                                state->result = res;\n"
+            "                            return res;\n"
+            "                        }\n"
+            "                    }\n"
+            "                }\n"
+            "            } else if (fp == (void *)js_math_min_max && argc == 2 &&\n"
+            "                       JS_VALUE_GET_TAG(argv[0]) == JS_TAG_INT &&\n"
+            "                       JS_VALUE_GET_TAG(argv[1]) == JS_TAG_INT &&\n"
+            "                       arm_host_stack_ok(state, rt, 256)) {\n"
+            "                int32_t a = JS_VALUE_GET_INT(argv[0]);\n"
+            "                int32_t b = JS_VALUE_GET_INT(argv[1]);\n"
+            "                int32_t r = function->u.cfunc.magic ? (a > b ? a : b) : (a < b ? a : b);\n"
+            "                --caller->interrupt_counter;\n"
+            "                state->exception_pending = false;\n"
+            "                return JS_MKVAL(JS_TAG_INT, r);\n"
+            "            }\n"
+            "            JSValue fast_res;\n"
+            "            if (js_arm_zero_sf_builtin(state, caller, rt, function, argv, argc, method,\n"
+            "                                       proto, control, &fast_res) ||\n"
+            "                js_arm_zero_sf_extra(state, caller, rt, function, argv, argc, method, proto,\n"
+            "                                     &fast_res, slot))\n"
+            "                return fast_res;\n"
+            "        }",
+            "js_arm_c_invoke_inl zero-sf fast leaves & extra call",
+        ),
+        (
+            "        if ((slice || number) && (control & 7) != 2)\n"
+            "            return js_arm_builtin_invoke_inl(state, argv, argc, method);\n"
+            "        return js_arm_generic_invoke_inl(state, argv, argc, method);",
+            "        if ((slice || number) && (control & 7) != 2)\n"
+            "            return js_arm_builtin_invoke_inl(state, argv, argc, method, slot);\n"
+            "        return js_arm_generic_invoke_inl(state, argv, argc, method, slot);",
+            "js_arm_c_invoke_inl generic/builtin calls",
+        ),
+        (
+            "    return js_arm_numeric_invoke_inl(state, argv, argc, method);\noriginal:",
+            "    return js_arm_numeric_invoke_inl(state, argv, argc, method, slot);\noriginal:",
+            "js_arm_c_invoke_inl numeric call",
+        ),
+        (
+            "ARM_C_ENTRY JSValue JS_FrameAArch64GenericInvoke(JSFrameRegisterState *state, JSValue *argv,\n"
+            "                                                 int argc, bool method)\n"
+            "{\n"
+            "    return js_arm_generic_invoke_inl(state, argv, argc, method);\n"
+            "}\n"
+            "ARM_C_ENTRY JSValue JS_FrameAArch64NumericInvoke(JSFrameRegisterState *state, JSValue *argv,\n"
+            "                                                 int argc, bool method)\n"
+            "{\n"
+            "    return js_arm_numeric_invoke_inl(state, argv, argc, method);\n"
+            "}\n"
+            "ARM_C_ENTRY JSValue JS_FrameAArch64BuiltinInvoke(JSFrameRegisterState *state, JSValue *argv,\n"
+            "                                                 int argc, bool method)\n"
+            "{\n"
+            "    return js_arm_builtin_invoke_inl(state, argv, argc, method);\n"
+            "}\n"
+            "ARM_C_ENTRY JSValue JS_FrameAArch64CInvoke(JSFrameRegisterState *state, JSValue *argv, int argc,\n"
+            "                                           bool method, bool class_route)\n"
+            "{\n"
+            "    return js_arm_c_invoke_inl(state, argv, argc, method, class_route);\n"
+            "}\n"
+            "ARM_C_ENTRY JSValue JS_FrameAArch64HostDirectValue(JSFrameRegisterState *state, JSValue *argv,\n"
+            "                                                   int argc, bool method)\n"
+            "{\n"
+            "    return js_arm_c_invoke_inl(state, argv, argc, method, false);\n"
+            "}\n"
+            "ARM_C_ENTRY JSValue JS_FrameAArch64HostValue(JSFrameRegisterState *state, JSValue *argv, int argc,\n"
+            "                                             bool method)\n"
+            "{\n"
+            "    return js_arm_c_invoke_inl(state, argv, argc, method, true);\n"
+            "}\n"
+            "ARM_C_ENTRY int JS_FrameInterpHostDirectShared(JSFrameRegisterState *state, JSValue *argv, int argc,\n"
+            "                                               bool method)\n"
+            "{\n"
+            "    state->result = js_arm_c_invoke_inl(state, argv, argc, method, false);\n"
+            "    return state->exception_pending;\n"
+            "}\n"
+            "ARM_C_ENTRY int JS_FrameInterpHostShared(JSFrameRegisterState *state, JSValue *argv, int argc,\n"
+            "                                         bool method)\n"
+            "{\n"
+            "    state->result = js_arm_c_invoke_inl(state, argv, argc, method, true);\n"
+            "    return state->exception_pending;\n"
+            "}\n"
+            "#undef ARM_C_ENTRY",
+            MACOS_ARM64_FAST_SLOW_AND_HOST_TAIL
+            + "ARM_C_ENTRY JSValue JS_FrameAArch64GenericInvoke(JSFrameRegisterState *state, JSValue *argv,\n"
+            "                                                 int argc, bool method)\n"
+            "{\n"
+            "    return js_arm_generic_invoke_inl(state, argv, argc, method, js_frame_shared_slot());\n"
+            "}\n"
+            "ARM_C_ENTRY JSValue JS_FrameAArch64NumericInvoke(JSFrameRegisterState *state, JSValue *argv,\n"
+            "                                                 int argc, bool method)\n"
+            "{\n"
+            "    return js_arm_numeric_invoke_inl(state, argv, argc, method, js_frame_shared_slot());\n"
+            "}\n"
+            "ARM_C_ENTRY JSValue JS_FrameAArch64BuiltinInvoke(JSFrameRegisterState *state, JSValue *argv,\n"
+            "                                                 int argc, bool method)\n"
+            "{\n"
+            "    return js_arm_builtin_invoke_inl(state, argv, argc, method, js_frame_shared_slot());\n"
+            "}\n"
+            "ARM_C_ENTRY JSValue JS_FrameAArch64CInvoke(JSFrameRegisterState *state, JSValue *argv, int argc,\n"
+            "                                           bool method, bool class_route)\n"
+            "{\n"
+            "    return js_arm_c_invoke_inl(state, argv, argc, method, class_route, js_frame_shared_slot());\n"
+            "}\n"
+            "ARM_C_ENTRY JSValue JS_FrameAArch64HostDirectValue(JSFrameRegisterState *state, JSValue *argv,\n"
+            "                                                   int argc, bool method)\n"
+            "{\n"
+            "    return js_arm_c_invoke_inl(state, argv, argc, method, false, js_frame_shared_slot());\n"
+            "}\n"
+            "ARM_C_ENTRY JSValue JS_FrameAArch64HostValue(JSFrameRegisterState *state, JSValue *argv, int argc,\n"
+            "                                             bool method)\n"
+            "{\n"
+            "    return js_arm_c_invoke_inl(state, argv, argc, method, true, js_frame_shared_slot());\n"
+            "}\n"
+            "ARM_C_ENTRY int JS_FrameInterpHostDirectShared(JSFrameRegisterState *state, JSValue *argv, int argc,\n"
+            "                                               bool method)\n"
+            "{\n"
+            "    state->result = js_arm_c_invoke_inl(state, argv, argc, method, false, js_frame_shared_slot());\n"
+            "    return state->exception_pending;\n"
+            "}\n"
+            "ARM_C_ENTRY int JS_FrameInterpHostShared(JSFrameRegisterState *state, JSValue *argv, int argc,\n"
+            "                                         bool method)\n"
+            "{\n"
+            "    state->result = js_arm_c_invoke_inl(state, argv, argc, method, true, js_frame_shared_slot());\n"
+            "    return state->exception_pending;\n"
+            "}\n"
+            "#undef ARM_C_ENTRY",
+            "c-entry exported wrappers",
+        ),
+    )
+    for old, new, label in replacements:
+        text = _replace_exact(text, old, new, label)
+    # Only the 8 legacy/generic wrappers may call js_frame_shared_slot(); hot paths use cached slot.
+    head_end = text.index("ARM_C_ENTRY JSValue JS_FrameAArch64GenericInvoke(")
+    if "js_frame_shared_slot(" in text[:head_end]:
+        raise ValueError("Unexpected residual js_frame_shared_slot() call in hot macOS ARM64 C-entry")
+    return text
 
 # ARM64 registers and assembler keywords that must never receive a Mach-O '_' prefix.
 ARM64_RESERVED = frozenset(
@@ -829,6 +759,8 @@ def map_c_section(name):
         return name
     if name == "qjs_virtual_text":
         return "__TEXT,__qjs_varg,regular,pure_instructions"
+    if name in (".qjs_linux_opt", ".text.qjs_linux_opt"):
+        return "__TEXT,__qjs_opt,regular,pure_instructions"
     if name.startswith(
         (
             ".text.",
@@ -914,12 +846,71 @@ HOT_INLINE_REWRITES = (
         "static bool js_linux_try_dense_next(",
         "static inline __attribute__((always_inline)) bool js_linux_try_dense_next(",
     ),
+    (
+        "qjs_fast_op_idx_to_str",
+        "static inline JSValue qjs_fast_op_idx_to_str(",
+        "static inline __attribute__((always_inline)) JSValue qjs_fast_op_idx_to_str(",
+    ),
+    (
+        "qjs_int_to_string_fast",
+        "static inline JSValue qjs_int_to_string_fast(",
+        "static __attribute__((noinline)) JSValue qjs_int_to_string_i32toa_slow(JSContext *ctx, int32_t v)\n"
+        "{\n"
+        "    char buf[16];\n"
+        "    int len = (int)i32toa(buf, v);\n"
+        "    return js_new_string8_len(ctx, buf, len);\n"
+        "}\n"
+        "static inline __attribute__((always_inline)) JSValue qjs_int_to_string_fast(",
+    ),
+    (
+        "qjs_int_to_string_fast_slow_call",
+        "    char buf[16];\n"
+        "    int len = (int)i32toa(buf, v);\n"
+        "    return js_new_string8_len(ctx, buf, len);\n"
+        "}\n"
+        "\n"
+        "static void qjs_runtime_drain_fast_pools(",
+        "    return qjs_int_to_string_i32toa_slow(ctx, v);\n"
+        "}\n"
+        "\n"
+        "static void qjs_runtime_drain_fast_pools(",
+    ),
+    (
+        "js_new_string_char",
+        "static JSValue js_new_string_char(",
+        "static inline __attribute__((always_inline)) JSValue js_new_string_char(",
+    ),
+    (
+        "qjs_number_to_string_int64_fast_noinline",
+        "static JSValue qjs_number_to_string_int64_fast(",
+        "static __attribute__((noinline)) JSValue qjs_number_to_string_int64_fast(",
+    ),
+    (
+        "qjs_json_buf_ensure8",
+        "static inline int qjs_json_buf_ensure8(",
+        "static inline __attribute__((always_inline)) int qjs_json_buf_ensure8(",
+    ),
+    (
+        "qjs_json_putc8_fast",
+        "static inline int qjs_json_putc8_fast(",
+        "static inline __attribute__((always_inline)) int qjs_json_putc8_fast(",
+    ),
 )
 
 
-def adapt_c_text(text, *, is_core=False, is_arguments=False, inline_counts=None):
+def adapt_c_text(
+    text, *, is_core=False, is_arguments=False, is_fast_slow_ops=False, inline_counts=None
+):
     text = ALIAS_DECL_RE.sub(_rewrite_alias, text)
     text = ATTR_BLOCK_RE.sub(_rewrite_attr_block, text)
+    text = FAST_SLOW_OP_GUARD_RE.sub(r"\1defined(__ELF__) || defined(__APPLE__)\2", text)
+    text, apple_opt_n = FAST_SLOW_OP_APPLE_RE.subn(
+        r'\1"__TEXT,__qjs_opt,regular,pure_instructions"\2', text
+    )
+    if is_fast_slow_ops and apple_opt_n != 1:
+        raise ValueError(
+            f"Expected exactly 1 Apple QJS_FAST_SLOW_OP_ATTR rewrite in fast-slow-ops.inc, got {apple_opt_n}"
+        )
     text = text.replace(
         "!defined(__aarch64__) || !defined(__linux__)",
         "!defined(__aarch64__) || (!defined(__linux__) && !defined(__APPLE__))",
@@ -940,7 +931,16 @@ def adapt_c_text(text, *, is_core=False, is_arguments=False, inline_counts=None)
             if inline_counts is not None:
                 inline_counts[key] = inline_counts.get(key, 0) + n
     if is_core:
-        for fn in ("js_function_apply", "js_function_call"):
+        for fn in (
+            "js_function_apply",
+            "js_function_call",
+            "js_array_push",
+            "js_math_imul",
+            "js_math_min_max",
+            "js_string_charCodeAt",
+            "js_object_create",
+            "js_reflect_apply",
+        ):
             old = f"static JSValue {fn}("
             if text.count(old) < 1:
                 raise ValueError("Expected static definition for Mach-O alias target: " + fn)
@@ -1411,7 +1411,135 @@ def adapt_c_tree(source, output):
         if rel_path == "src/common/linux/interpreter-linux-shared-tls.inc":
             transformed = SHARED_TLS_MACOS_INC
         elif rel_path == "src/arm64/linux/interpreter-c-entry-fast.inc":
-            transformed = C_ENTRY_FAST_MACOS_INC
+            transformed = adapt_c_entry_fast(raw, inline_counts=inline_counts)
+            transformed = _rewrite_includes(transformed, src_path.parent)
+        elif rel_path == "src/common/kernel/fast-slow-ops.inc":
+            transformed = adapt_c_text(raw, is_fast_slow_ops=True, inline_counts=inline_counts)
+            # Pass cached VM tls_base directly into #private field fast leaves (zero _tlv_get_addr).
+            transformed = _replace_exact(
+                transformed,
+                "QJS_FAST_SLOW_OP_ATTR int JS_FastGetPrivateField(JSFrameRegisterState *state)\n"
+                "{\n"
+                "    uint8_t *pc = state->pc;\n"
+                "    JSValue *sp = state->sp;\n"
+                "    JSFrame *frame = state->frame;\n"
+                "    JSContext *ctx = frame->bytecode->realm;\n"
+                "    JSValue obj = sp[-2];\n"
+                "    JSValue name = sp[-1];\n"
+                "    if (likely(JS_VALUE_GET_TAG(obj) == JS_TAG_OBJECT && JS_VALUE_GET_TAG(name) == JS_TAG_SYMBOL)) {\n"
+                "        JSObject *p = JS_VALUE_GET_OBJ(obj);\n"
+                "        JSAtom prop = js_symbol_to_atom(ctx, name);\n"
+                "        JSValue val;\n"
+                "        if (likely(qjs_priv_field_get_fast(ctx, p, prop, &val))) {",
+                "QJS_FAST_SLOW_OP_ATTR int JS_FastGetPrivateField(JSFrameRegisterState *state, void *tls_base)\n"
+                "{\n"
+                "    uint8_t *pc = state->pc;\n"
+                "    JSValue *sp = state->sp;\n"
+                "    JSFrame *frame = state->frame;\n"
+                "    JSContext *ctx = frame->bytecode->realm;\n"
+                "    JSValue obj = sp[-2];\n"
+                "    JSValue name = sp[-1];\n"
+                "    if (likely(JS_VALUE_GET_TAG(obj) == JS_TAG_OBJECT && JS_VALUE_GET_TAG(name) == JS_TAG_SYMBOL)) {\n"
+                "        JSObject *p = JS_VALUE_GET_OBJ(obj);\n"
+                "        JSAtom prop = js_symbol_to_atom(ctx, name);\n"
+                "        JSValue val;\n"
+                "        if (likely(qjs_priv_field_get_fast_tls(ctx, p, prop, &val,\n"
+                "                                               (PrivFieldSlotCache *)((char *)tls_base + 123848)))) {",
+                "JS_FastGetPrivateField tls_base",
+            )
+            transformed = _replace_exact(
+                transformed,
+                "QJS_FAST_SLOW_OP_ATTR int JS_FastPutPrivateField(JSFrameRegisterState *state)\n",
+                "QJS_FAST_SLOW_OP_ATTR int JS_FastPutPrivateField(JSFrameRegisterState *state, void *tls_base)\n",
+                "JS_FastPutPrivateField sig",
+            )
+            transformed = _replace_exact(
+                transformed,
+                "        PrivFieldSlotCache *e = &js_priv_field_cache_tls_ptr()[idx];",
+                "        PrivFieldSlotCache *e = &((PrivFieldSlotCache *)((char *)tls_base + 123848))[idx];",
+                "JS_FastPutPrivateField cache",
+            )
+            transformed = _rewrite_includes(transformed, src_path.parent)
+        elif rel_path == "src/common/internal/framework-fastpaths.inc":
+            transformed = adapt_c_text(raw, inline_counts=inline_counts)
+            # Route js_priv_field_cache through unified QJSMacosArm64FastVMTLS (prevents GlobalOpt TLV split)
+            # and expose zero-TLV qjs_priv_field_get_fast_tls for JS_FastGetPrivateField.
+            transformed = _replace_exact(
+                transformed,
+                "QJS_FAST_TLS_ARRAY(PrivFieldSlotCache, js_priv_field_cache, 256, 6144)\n\n"
+                "static bool qjs_priv_field_get_fast(JSContext *ctx, JSObject *p, JSAtom prop, JSValue *out)\n"
+                "{\n"
+                "    JSRuntime *rt = ctx->rt;\n"
+                "    JSShape *sh = p->shape;\n"
+                "    uint32_t idx =\n"
+                "        (uint32_t)((((uintptr_t)sh >> 5) ^ (uint32_t)prop ^ ((uint32_t)prop >> 8)) & 255u);\n"
+                "    PrivFieldSlotCache *e = &js_priv_field_cache_tls_ptr()[idx];",
+                'extern void *qjs_macos_arm64_get_fast_vm_tls(void) __attribute__((visibility("hidden"), const));\n'
+                '_Static_assert(sizeof(PrivFieldSlotCache) * 256 <= 6144, "macOS ARM64 priv_field_cache size");\n'
+                "static inline PrivFieldSlotCache *js_priv_field_cache_tls_ptr(void)\n"
+                "{\n"
+                "    return (PrivFieldSlotCache *)((char *)qjs_macos_arm64_get_fast_vm_tls() + 123848);\n"
+                "}\n\n"
+                "static inline __attribute__((always_inline)) bool\n"
+                "qjs_priv_field_get_fast_tls(JSContext *ctx, JSObject *p, JSAtom prop, JSValue *out,\n"
+                "                            PrivFieldSlotCache *cache)\n"
+                "{\n"
+                "    JSRuntime *rt = ctx->rt;\n"
+                "    JSShape *sh = p->shape;\n"
+                "    uint32_t idx =\n"
+                "        (uint32_t)((((uintptr_t)sh >> 5) ^ (uint32_t)prop ^ ((uint32_t)prop >> 8)) & 255u);\n"
+                "    PrivFieldSlotCache *e = &cache[idx];",
+                "framework-fastpaths priv_field_cache header",
+            )
+            transformed = _replace_exact(
+                transformed,
+                "        *out = js_dup(pr->u.value);\n"
+                "        return true;\n"
+                "    }\n"
+                "    return false;\n"
+                "}\n",
+                "        *out = js_dup(pr->u.value);\n"
+                "        return true;\n"
+                "    }\n"
+                "    return false;\n"
+                "}\n\n"
+                "static bool qjs_priv_field_get_fast(JSContext *ctx, JSObject *p, JSAtom prop, JSValue *out)\n"
+                "{\n"
+                "    return qjs_priv_field_get_fast_tls(ctx, p, prop, out, js_priv_field_cache_tls_ptr());\n"
+                "}\n",
+                "framework-fastpaths priv_field_get_fast wrapper",
+            )
+            transformed = _replace_exact(
+                transformed,
+                "QJS_FAST_TLS_ARRAY(QJSJsonDeclineToken, qjs_json_decline_tok, 1, 24)",
+                '_Static_assert(sizeof(QJSJsonDeclineToken) <= 32, "macOS ARM64 json_decline_tok size");\n'
+                "static inline QJSJsonDeclineToken *qjs_json_decline_tok_tls_ptr(void)\n"
+                "{\n"
+                "    return (QJSJsonDeclineToken *)((char *)qjs_macos_arm64_get_fast_vm_tls() + 146120);\n"
+                "}",
+                "framework-fastpaths json_decline_tok unified TLS",
+            )
+            transformed = _rewrite_includes(transformed, src_path.parent)
+        elif rel_path == "src/common/property/string-key-lookup.inc":
+            transformed = adapt_c_text(raw, inline_counts=inline_counts)
+            transformed = _replace_exact(
+                transformed,
+                "QJS_FAST_TLS_ARRAY(StrKeySlotCache, js_str_key_cache, 256, 8192)\n"
+                "QJS_FAST_TLS_ARRAY(StrAtomCache, js_str_atom_cache, 256, 6144)",
+                'extern void *qjs_macos_arm64_get_fast_vm_tls(void) __attribute__((visibility("hidden"), const));\n'
+                '_Static_assert(sizeof(StrKeySlotCache) * 256 <= 8192, "macOS ARM64 str_key_cache size");\n'
+                '_Static_assert(sizeof(StrAtomCache) * 256 <= 6144, "macOS ARM64 str_atom_cache size");\n'
+                "static inline StrKeySlotCache *js_str_key_cache_tls_ptr(void)\n"
+                "{\n"
+                "    return (StrKeySlotCache *)((char *)qjs_macos_arm64_get_fast_vm_tls() + 129992);\n"
+                "}\n"
+                "static inline StrAtomCache *js_str_atom_cache_tls_ptr(void)\n"
+                "{\n"
+                "    return (StrAtomCache *)((char *)qjs_macos_arm64_get_fast_vm_tls() + 138184);\n"
+                "}",
+                "string-key-lookup unified TLS",
+            )
+            transformed = _rewrite_includes(transformed, src_path.parent)
         elif rel_path == "src/common/value/dtoa-fast.inc":
             transformed = adapt_c_text(raw, inline_counts=inline_counts) + DTOA_FIXED_MACOS_APPEND
             transformed = _rewrite_includes(transformed, src_path.parent)
@@ -1476,6 +1604,104 @@ def adapt_c_tree(source, output):
                 ).replace(old_call, "if (js_macos_arm64_for_of_start(ctx, sp))", 1)
             elif signature in new_text or old_call in new_text:
                 raise ValueError("Unexpected AArch64 iterator-start body in the Mach-O adapter")
+        if path.name == "quickjs-linux-regexp.h":
+            new_text = _replace_exact(
+                new_text,
+                "QJS_FAST_TLS_VAR(js_linux_regexp_empty_proto_cache_t, js_linux_regexp_empty_cache, 96)",
+                'extern void *qjs_macos_arm64_get_fast_vm_tls(void) __attribute__((visibility("hidden"), const));\n'
+                '_Static_assert(sizeof(js_linux_regexp_empty_proto_cache_t) <= 128, "macOS ARM64 linux_re_empty_cache size");\n'
+                "static inline js_linux_regexp_empty_proto_cache_t *js_linux_regexp_empty_cache_tls_ptr(void)\n"
+                "{\n"
+                "    return (js_linux_regexp_empty_proto_cache_t *)((char *)qjs_macos_arm64_get_fast_vm_tls() + 144456);\n"
+                "}",
+                "quickjs-linux-regexp.h unified TLS",
+            )
+        if path.name in ("quickjs-linux-virtual-arguments.c", "quickjs-linux-arguments.h"):
+            va_decl = (
+                "    static _Thread_local struct {\n"
+                "        JSFunctionBytecode *caller;\n"
+                "        JSContext *ctx;\n"
+                "        JSShape *recv_shape;\n"
+                "        JSObject *holder;\n"
+                "        JSShape *holder_shape;\n"
+                "        uint32_t method_slot;\n"
+                "        JSAtom method_atom;\n"
+                "        uint8_t proto_depth;\n"
+                "        uint64_t epoch;\n"
+                "        JSObject *function;\n"
+                "        JSObject *apply;\n"
+                "        JSFunctionBytecode *callee_b;\n"
+                "    } va_cache[16];"
+            )
+            if path.name == "quickjs-linux-virtual-arguments.c":
+                new_text = _replace_exact(
+                    new_text,
+                    "static FRAME_CODE int js_linux_virtual_arguments_step(JSFrameRegisterState *state)",
+                    'extern void *qjs_macos_arm64_get_fast_vm_tls(void) __attribute__((visibility("hidden"), const));\n'
+                    "static FRAME_CODE int js_linux_virtual_arguments_step(JSFrameRegisterState *state, void *tls_base)",
+                    "virtual-arguments step sig",
+                )
+                new_text = _replace_exact(
+                    new_text,
+                    va_decl,
+                    "    typedef struct QJSMacosArm64VaCache {\n"
+                    "        JSFunctionBytecode *caller;\n"
+                    "        JSContext *ctx;\n"
+                    "        JSShape *recv_shape;\n"
+                    "        JSObject *holder;\n"
+                    "        JSShape *holder_shape;\n"
+                    "        uint32_t method_slot;\n"
+                    "        JSAtom method_atom;\n"
+                    "        uint8_t proto_depth;\n"
+                    "        uint64_t epoch;\n"
+                    "        JSObject *function;\n"
+                    "        JSObject *apply;\n"
+                    "        JSFunctionBytecode *callee_b;\n"
+                    "    } QJSMacosArm64VaCache;\n"
+                    '    _Static_assert(sizeof(QJSMacosArm64VaCache) * 16 <= 1536, "macOS ARM64 va_cache size");\n'
+                    "    QJSMacosArm64VaCache *va_cache = (QJSMacosArm64VaCache *)((char *)tls_base + 144584);",
+                    "virtual-arguments va_cache unified TLS",
+                )
+                new_text = _replace_exact(
+                    new_text,
+                    "int JS_LinuxVirtualArgumentsStep(JSFrameRegisterState *state)\n"
+                    "{\n"
+                    "    return js_linux_virtual_arguments_step(state);\n"
+                    "}",
+                    "int JS_LinuxVirtualArgumentsStep(JSFrameRegisterState *state)\n"
+                    "{\n"
+                    "    return js_linux_virtual_arguments_step(state, qjs_macos_arm64_get_fast_vm_tls());\n"
+                    "}\n"
+                    '__attribute__((visibility("hidden"))) FRAME_CODE\n'
+                    "int JS_MacosArm64VirtualArgumentsStep(JSFrameRegisterState *state, void *tls_base)\n"
+                    "{\n"
+                    "    return js_linux_virtual_arguments_step(state, tls_base);\n"
+                    "}",
+                    "JS_MacosArm64VirtualArgumentsStep wrapper",
+                )
+            else:
+                new_text = _replace_exact(
+                    new_text,
+                    va_decl,
+                    '    extern void *qjs_macos_arm64_get_fast_vm_tls(void) __attribute__((visibility("hidden"), const));\n'
+                    "    typedef struct QJSMacosArm64VaCache {\n"
+                    "        JSFunctionBytecode *caller;\n"
+                    "        JSContext *ctx;\n"
+                    "        JSShape *recv_shape;\n"
+                    "        JSObject *holder;\n"
+                    "        JSShape *holder_shape;\n"
+                    "        uint32_t method_slot;\n"
+                    "        JSAtom method_atom;\n"
+                    "        uint8_t proto_depth;\n"
+                    "        uint64_t epoch;\n"
+                    "        JSObject *function;\n"
+                    "        JSObject *apply;\n"
+                    "        JSFunctionBytecode *callee_b;\n"
+                    "    } QJSMacosArm64VaCache;\n"
+                    '    _Static_assert(sizeof(QJSMacosArm64VaCache) * 16 <= 1536, "macOS ARM64 va_cache size");\n'
+                    "    QJSMacosArm64VaCache *va_cache = (QJSMacosArm64VaCache *)((char *)qjs_macos_arm64_get_fast_vm_tls() + 144584);",
+                    "quickjs-linux-arguments.h va_cache unified TLS",
+                )
         if path.name == "quickjs-linux-arrays.h":
             new_text = _adapt_default_string_sort(new_text)
         if path.name == "quickjs-linux-builtin.h":
@@ -1497,6 +1723,19 @@ def adapt_c_tree(source, output):
                     1,
                 )
         if path.name == "quickjs-aarch64.c":
+            new_text = _replace_exact(
+                new_text,
+                '#include "quickjs-portable-js_regexp_Symbol_replace.h"',
+                'extern void *qjs_macos_arm64_get_fast_vm_tls(void) __attribute__((visibility("hidden"), const));\n'
+                "#define QJS_FAST_TLS_VAR(type, name, bytes) \\\n"
+                '    _Static_assert(sizeof(type) <= 128, "macOS ARM64 regexp_empty_cache size"); \\\n'
+                "    static inline type *name##_tls_ptr(void) { \\\n"
+                "        return (type *)((char *)qjs_macos_arm64_get_fast_vm_tls() + 144328); \\\n"
+                "    }\n"
+                '#include "quickjs-portable-js_regexp_Symbol_replace.h"\n'
+                "#undef QJS_FAST_TLS_VAR",
+                "quickjs-aarch64.c portable regexp_empty_cache unified TLS",
+            )
             old_dtoa = (
                 "if (likely(radix == 10 && n_digits == 0 && flags == JS_DTOA_FORMAT_FREE)) "
                 "{ len = qjs_dtoa_fast_free10(static_buf, d); return js_new_string8_len(ctx, static_buf, len); }"
@@ -1621,9 +1860,9 @@ def adapt_c_tree(source, output):
                 (
                     "static inline int js_fast_construct_try_impl(JSFrameRegisterState *state)",
                     "#ifdef QJS_AARCH64_VM_INSTRUMENT\n"
-                    "static inline int js_fast_construct_try_impl(JSFrameRegisterState *state)\n"
+                    "static inline __attribute__((always_inline)) int js_fast_construct_try_impl(JSFrameRegisterState *state)\n"
                     "#else\n"
-                    "static inline int js_fast_construct_try_impl(JSFrameRegisterState *state, void *tls_base)\n"
+                    "static inline __attribute__((always_inline)) int js_fast_construct_try_impl(JSFrameRegisterState *state, void *tls_base)\n"
                     "#endif",
                     "js_fast_construct_try_impl sig",
                 ),
@@ -1879,12 +2118,14 @@ def _rewrite_tls_ic_in_vm(text):
             1,
         )
 
-    # Phase 1: pass cached tls_base ([x29, #112]) to the 4 hot VM C helpers (zero _tlv_get_addr).
+    # Pass cached tls_base ([x29, #112]) to hot VM C helpers (zero _tlv_get_addr).
     for old_call, reg in (
         ("    b JS_FastConstructCall\n", "x1"),
         ("    bl JS_FastGetField\n", "x1"),
         ("    bl JS_FastInstanceOf\n", "x2"),
         ("    bl JS_FastCompoundLeaf\n", "x6"),
+        ("    bl JS_FastGetPrivateField\n", "x1"),
+        ("    bl JS_FastPutPrivateField\n", "x1"),
     ):
         if text.count(old_call) < 1:
             raise ValueError(f"Expected call site {old_call.strip()} in ARM64 VM")
@@ -1892,6 +2133,19 @@ def _rewrite_tls_ic_in_vm(text):
             old_call,
             f"#ifndef QJS_AARCH64_VM_INSTRUMENT\n    ldr {reg}, [x29, #112]\n#endif\n{old_call}",
         )
+    old_va_call = "    bl JS_LinuxVirtualArgumentsStep\n"
+    if text.count(old_va_call) != 1:
+        raise ValueError("Expected unique JS_LinuxVirtualArgumentsStep call in ARM64 VM")
+    text = text.replace(
+        old_va_call,
+        "#ifndef QJS_AARCH64_VM_INSTRUMENT\n"
+        "    ldr x1, [x29, #112]\n"
+        "    bl JS_MacosArm64VirtualArgumentsStep\n"
+        "#else\n"
+        "    bl JS_LinuxVirtualArgumentsStep\n"
+        "#endif\n",
+        1,
+    )
 
     old_slow_tail = "    b JS_FrameInterpSlow\n"
     if text.count(old_slow_tail) != 1:

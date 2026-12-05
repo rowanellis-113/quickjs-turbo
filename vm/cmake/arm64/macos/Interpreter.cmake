@@ -193,6 +193,8 @@ add_custom_command(
                "${qjs_arm_vm_dir}/macos-inc/src/common/call/interpreter-context-types.inc"
                "${qjs_arm_vm_dir}/macos-inc/src/common/call/interpreter-retained-context.inc"
                "${qjs_arm_vm_dir}/macos-inc/src/common/call/large-code-policy.inc"
+               "${qjs_arm_vm_dir}/macos-inc/src/common/internal/framework-fastpaths.inc"
+               "${qjs_arm_vm_dir}/macos-inc/src/common/internal/turbo-runtime.inc"
                "${qjs_arm_vm_dir}/macos-inc/src/common/kernel/fast-array-from.inc"
                "${qjs_arm_vm_dir}/macos-inc/src/common/kernel/fast-slow-ops.inc"
                "${qjs_arm_vm_dir}/macos-inc/src/common/linux/interpreter-linux-builtin.inc"

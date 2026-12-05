@@ -217,9 +217,9 @@ if(NOT frame_unavailable)
         _qjs_macos_arm64_check_abi()
     endif()
     if(NOT frame_unavailable AND NOT QJS_USE_PREGEN_ASM)
-        find_package(Python3 3.10 QUIET COMPONENTS Interpreter)
+        find_package(Python3 3.9 QUIET COMPONENTS Interpreter)
         if(NOT Python3_Interpreter_FOUND)
-            set(frame_unavailable "MACOS_ARM64 native generation requires Python 3.10 or newer")
+            set(frame_unavailable "MACOS_ARM64 native generation requires Python 3.9 or newer")
         endif()
         find_program(
             QJS_MACOS_OTOOL

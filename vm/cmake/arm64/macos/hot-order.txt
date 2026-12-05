@@ -8,6 +8,7 @@ _JS_FastInstanceOf
 _JS_FastGetField
 _JS_FrameMacosArm64HostDirectValue
 _JS_FrameMacosArm64HostValue
+_js_arm_zero_sf_builtin
 _JS_MacosArm64FastSlowStep
 _JS_FrameInterpFree
 _JS_FrameInterpProperty_get_field
@@ -15,12 +16,35 @@ _JS_FrameInterpProperty_put_field
 _JS_RunFrame
 _JS_CVMResumeInternal
 _JS_FrameCallEntryShared
+_JS_MacosArm64VirtualArgumentsStep
 _js_linux_virtual_arguments_step
 _JS_AArch64ExtendedStep
 _JS_FrameOrdinaryLiteralStep
+_js_arm_zero_sf_extra
+
+# Hot __TEXT,__qjs_opt cluster (Wave L1-L3 fast-resume leaves)
+_JS_FastForInNext
+_JS_FastForOfStart
+_JS_FastForOfExhaust
+_JS_FastArrayFromDirect
+_JS_FastPutVarInitCell
+_JS_FastDelete
+_JS_FastPutObjectIntEl
+_JS_FastNullProto
+_JS_FastIn
+_JS_FastFClosure8
+_JS_FastDefineField
+_JS_FastCheckBrand
+_JS_FastAddBrand
+_JS_FastGetPrivateField
+_JS_FastPutPrivateField
+_JS_FastDefinePrivateField
+_JS_FastGetArrayElStrObj
+_JS_FastPutArrayElStrObj
 
 # Hot __TEXT,__text cluster (allocators, GC, objects, property IC, RegExp, strings, legacy interp)
 _JS_NewObjectFromShape
+_js_free_shape
 _js_hybrid_free_object_root
 _js_hybrid_gc_minor
 _js_hybrid_full_decref
@@ -35,6 +59,10 @@ _JS_SetPropertyInternal
 _js_map_find_record_hash
 _lre_exec_backtrack8
 _lre_exec_backtrack16
+_lre_exec_registers
+_lre_exec
+_js_regexp_exec
+_qjs_json_stringify_fast
 _js_string_concat
 _js_free_string0
 _JS_CallInternal

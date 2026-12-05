@@ -14,6 +14,7 @@ from common.macho.macho64 import (
     N_SECT,
     N_STAB,
     N_TYPE,
+    S_ATTR_PURE_INSTRUCTIONS,
     VM_PROT_EXECUTE,
     VM_PROT_READ,
     VM_PROT_WRITE,
@@ -21,7 +22,6 @@ from common.macho.macho64 import (
 )
 
 CPU_TYPE_X86_64 = 0x01000007
-S_ATTR_PURE_INSTRUCTIONS = 0x80000000
 
 
 class MachO64(_CommonMachO64):

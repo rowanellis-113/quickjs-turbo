@@ -16,6 +16,7 @@ from common.macho.macho64 import (
     N_SECT,
     N_STAB,
     N_TYPE,
+    S_ATTR_PURE_INSTRUCTIONS,
     VM_PROT_EXECUTE,
     VM_PROT_READ,
     VM_PROT_WRITE,
