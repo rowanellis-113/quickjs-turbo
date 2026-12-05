@@ -489,12 +489,12 @@ def core_overlay(patched: str, raw: str, root: Path, build_root: Path) -> str:
     #    JS_FreeContext (strictly AFTER assert(JS_REF_COUNT(ctx) == 0)).
     patched = _replace_exact_lines(
         patched,
-        "    if (JS_AddIntrinsicBasicObjects(ctx)) {\n"
+        "    if (JS_AddIntrinsicBasicObjects(ctx) || qjs_hard_unwind_ensure_resident(ctx) < 0) {\n"
         "        JS_FreeContext(ctx);\n"
         "        return NULL;\n"
         "    }\n"
         "    return ctx;",
-        "    if (JS_AddIntrinsicBasicObjects(ctx)) {\n"
+        "    if (JS_AddIntrinsicBasicObjects(ctx) || qjs_hard_unwind_ensure_resident(ctx) < 0) {\n"
         "        JS_FreeContext(ctx);\n"
         "        return NULL;\n"
         "    }\n"
@@ -503,8 +503,8 @@ def core_overlay(patched: str, raw: str, root: Path, build_root: Path) -> str:
     )
     patched = _replace_exact_lines(
         patched,
-        "    JS_FreeValueRT(rt, rt->current_exception);",
-        "    qjs_debug_on_runtime_free(rt); JS_FreeValueRT(rt, rt->current_exception);",
+        "    qjs_hard_unwind_free_runtime(rt); JS_FreeValueRT(rt, rt->current_exception);",
+        "    qjs_debug_on_runtime_free(rt); qjs_hard_unwind_free_runtime(rt); JS_FreeValueRT(rt, rt->current_exception);",
         "JS_FreeRuntime hook",
     )
     patched = _replace_exact_lines(

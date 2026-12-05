@@ -1534,6 +1534,103 @@ fixes.append(
     )
 )
 
+# Runtime-owned OOM-proof zero-callback hard unwind (available in both QJS_DEBUGGER=ON and OFF).
+import re as _re_hu
+
+_hu_rt_re = _re_hu.compile(r"(    JSRuntimeFinalizerState \*finalizers;[^\n]*)\n(\};)")
+if len(list(_hu_rt_re.finditer(patched))) != 1:
+    raise ValueError("JSRuntime finalizers anchor changed for hard-unwind fields")
+patched = _hu_rt_re.sub(
+    r"\1 JSValue oom_interrupt_error; uint8_t hard_unwind_active; uint8_t suppress_debug_throw_depth; "
+    r"struct { int has_frame; int has_line_info; int pc_captured; uint32_t script_id; int line_num; int col_num; JSAtom filename; } last_hard_unwind_loc;\n\2",
+    patched,
+    count=1,
+)
+
+hu_decl_old = "JSRuntime *JS_NewRuntime2(const JSMallocFunctions *mf, void *opaque)\n{"
+hu_decl_new = (
+    "static int qjs_hard_unwind_ensure_resident(JSContext *ctx); "
+    "static void qjs_hard_unwind_free_runtime(JSRuntime *rt); "
+    "static void qjs_hard_unwind_throw(JSContext *ctx); "
+    "static void qjs_hard_unwind_on_backtrace(JSContext *ctx); "
+    "static bool qjs_hard_unwind_is_sentinel(JSRuntime *rt, JSValueConst val); "
+    "JSRuntime *JS_NewRuntime2(const JSMallocFunctions *mf, void *opaque)\n{"
+)
+assert hu_decl_old.count("\n") == hu_decl_new.count("\n")
+if patched.count(hu_decl_old) != 1:
+    raise ValueError("JS_NewRuntime2 declaration anchor changed")
+patched = patched.replace(hu_decl_old, hu_decl_new, 1)
+
+hu_init_old = (
+    "    init_list_head(&rt->gc_zero_ref_count_list);\n    rt->gc_phase = JS_GC_PHASE_NONE;"
+)
+hu_init_new = (
+    "    init_list_head(&rt->gc_zero_ref_count_list);\n"
+    "    rt->gc_phase = JS_GC_PHASE_NONE; rt->oom_interrupt_error = JS_UNINITIALIZED; "
+    "rt->last_hard_unwind_loc.line_num = -1; rt->last_hard_unwind_loc.col_num = -1;"
+)
+assert hu_init_old.count("\n") == hu_init_new.count("\n")
+if patched.count(hu_init_old) != 1:
+    raise ValueError("JS_NewRuntime2 gc_phase anchor changed")
+patched = patched.replace(hu_init_old, hu_init_new, 1)
+
+hu_ctx_old = (
+    "    if (JS_AddIntrinsicBasicObjects(ctx)) {\n"
+    "        JS_FreeContext(ctx);\n"
+    "        return NULL;\n"
+    "    }\n"
+    "    return ctx;"
+)
+hu_ctx_new = (
+    "    if (JS_AddIntrinsicBasicObjects(ctx) || qjs_hard_unwind_ensure_resident(ctx) < 0) {\n"
+    "        JS_FreeContext(ctx);\n"
+    "        return NULL;\n"
+    "    }\n"
+    "    return ctx;"
+)
+assert hu_ctx_old.count("\n") == hu_ctx_new.count("\n")
+if patched.count(hu_ctx_old) != 1:
+    raise ValueError("JS_NewContextRaw basic objects anchor changed")
+patched = patched.replace(hu_ctx_old, hu_ctx_new, 1)
+
+hu_free_old = "    JS_FreeValueRT(rt, rt->current_exception);"
+hu_free_new = "    qjs_hard_unwind_free_runtime(rt); JS_FreeValueRT(rt, rt->current_exception);"
+if patched.count(hu_free_old) != 1:
+    raise ValueError("JS_FreeRuntime current_exception anchor changed")
+patched = patched.replace(hu_free_old, hu_free_new, 1)
+
+hu_bt_old = "    if (rt->in_build_stack_trace)\n        return;"
+hu_bt_new = (
+    "    if (rt->hard_unwind_active || qjs_hard_unwind_is_sentinel(rt, error_val)) { qjs_hard_unwind_on_backtrace(ctx); return; }\n"
+    "    if (rt->in_build_stack_trace) return;"
+)
+assert hu_bt_old.count("\n") == hu_bt_new.count("\n")
+if patched.count(hu_bt_old) != 1:
+    raise ValueError("build_backtrace entry anchor changed")
+patched = patched.replace(hu_bt_old, hu_bt_new, 1)
+
+hu_thr_old = (
+    "static void JS_ThrowInterrupted(JSContext *ctx)\n"
+    "{\n"
+    '    JS_ThrowInternalError(ctx, "interrupted");\n'
+    "    JS_SetUncatchableError(ctx, ctx->rt->current_exception);\n"
+    "}"
+)
+hu_thr_new = (
+    "static void JS_ThrowInterrupted(JSContext *ctx)\n{\n    qjs_hard_unwind_throw(ctx);\n\n}"
+)
+assert hu_thr_old.count("\n") == hu_thr_new.count("\n")
+if patched.count(hu_thr_old) != 1:
+    raise ValueError("JS_ThrowInterrupted anchor changed")
+patched = patched.replace(hu_thr_old, hu_thr_new, 1)
+
+fixes.append(
+    dict(
+        mechanism="Runtime-owned OOM-proof zero-callback hard unwind and diagnostics",
+        source="src/common/internal/hard-unwind.inc",
+    )
+)
+
 if args.debugger:
     from debugger import core_overlay as debugger_overlay
 

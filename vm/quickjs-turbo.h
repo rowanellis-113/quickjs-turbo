@@ -121,6 +121,30 @@ JS_EXTERN int QJS_GetDateValue(JSContext *ctx, JSValueConst v, double *epoch_ms)
  * receiver, leaving surviving sibling aliases intact. */
 JS_EXTERN JSValue QJS_NewArrayBufferAlias(JSContext *ctx, JSValueConst obj);
 
+/* Zero-heap-allocation diagnostics captured on an engine hard unwind
+ * (interrupt handler timeout or debugger terminate-from-pause). */
+typedef struct JSHardUnwindDiag {
+    int has_frame;      /* 1 = valid bytecode frame & PC found; 0 = no bytecode frame */
+    int has_line_info;  /* 1 = non-empty pc2line_buf decoded; 0 = no line table (line=-1, col=-1) */
+    uint32_t script_id; /* unique non-zero debugger scriptId if registered, else 0 */
+    int line_num;       /* 1-based line when has_line_info == 1; strictly -1 otherwise */
+    int col_num;        /* 1-based col when has_line_info == 1; strictly -1 otherwise */
+    uint32_t filename_utf8_len; /* full untruncated UTF-8 byte length (incl. int atom text) */
+    uint64_t filename_fnv1a64;  /* streaming FNV-1a 64-bit digest of full untruncated filename */
+    uint8_t filename_truncated; /* 1 = full UTF-8 len > 255; prefix stops before overflowing cp */
+    char filename[256];         /* NUL-terminated valid UTF-8 prefix */
+} JSHardUnwindDiag;
+
+/* Returns 1 if rt->hard_unwind_active is currently set, 0 otherwise. */
+JS_EXTERN int JS_IsHardUnwindActive(JSRuntime *rt);
+
+/* Consume an active hard-unwind exception without allocating JS heap memory or
+ * invoking JS callbacks.
+ * Returns 1 if a hard unwind was active and consumed (populating *out_diag when non-NULL
+ * and draining rt->current_exception), 0 if no hard unwind is active (leaving ordinary
+ * exceptions untouched), or -1 on invalid arguments. */
+JS_EXTERN int JS_ConsumeHardUnwindException(JSContext *ctx, JSHardUnwindDiag *out_diag);
+
 #ifdef __cplusplus
 }
 #endif

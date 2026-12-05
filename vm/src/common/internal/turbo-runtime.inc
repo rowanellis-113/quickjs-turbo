@@ -3,6 +3,7 @@
 #include "src/common/internal/turbo-config.h"
 #include "src/common/internal/interpreter-env.h"
 #include "src/common/internal/framework-fastpaths.inc"
+#include "src/common/internal/hard-unwind.inc"
 
 #ifndef QJS_TURBO_FRAME_STATE_PTR
 #define QJS_TURBO_FRAME_STATE_PTR(rt_)                                                             \

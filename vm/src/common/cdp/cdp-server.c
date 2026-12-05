@@ -20,19 +20,6 @@
 
 #if defined(__EMSCRIPTEN__) || defined(__wasi__)
 
-void cdp_server_update_signal(QJSCdpServer *srv, QJSDebugSignal *new_sig)
-{
-    (void)srv;
-    (void)new_sig;
-}
-
-void cdp_server_set_sampling(QJSCdpServer *srv, int active, uint32_t interval_us)
-{
-    (void)srv;
-    (void)active;
-    (void)interval_us;
-}
-
 QJS_CDP_EXTERN void QJS_CdpServerOptionsInit(QJSCdpServerOptions *opts)
 {
     if (!opts)
@@ -713,8 +700,9 @@ static void cdp_drain_js_wake(QJSCdpServer *srv)
 #endif
 }
 
-void cdp_server_update_signal(QJSCdpServer *srv, QJSDebugSignal *new_sig)
+static void cdp_server_update_signal_cb(QJSDebugSignal *new_sig, void *opaque)
 {
+    QJSCdpServer *srv = (QJSCdpServer *)opaque;
     QJSDebugSignal *old_sig;
     if (!srv)
         return;
@@ -733,8 +721,9 @@ void cdp_server_update_signal(QJSCdpServer *srv, QJSDebugSignal *new_sig)
         QJS_DebugReleaseSignal(old_sig);
 }
 
-void cdp_server_set_sampling(QJSCdpServer *srv, int active, uint32_t interval_us)
+static void cdp_server_set_sampling_cb(int active, uint32_t interval_us, void *opaque)
 {
+    QJSCdpServer *srv = (QJSCdpServer *)opaque;
     if (!srv)
         return;
     cdp_lock_sig(srv);
@@ -2394,6 +2383,7 @@ static void cdp_server_stop_internal(QJSCdpSession *session)
     }
 
     (void)QJS_DebugSetInterruptCallback(session->rt, NULL, NULL);
+    QJS_CdpSetEmbedderHooks(session, NULL, NULL);
     session->server = NULL;
     QJS_CdpDestroy(session);
     cdp_server_cleanup_partial(srv);
@@ -2578,6 +2568,14 @@ QJS_CDP_EXTERN QJSCdpSession *QJS_CdpStartServer(JSContext *ctx, const QJSCdpSer
     if (!sess) {
         cdp_server_cleanup_partial(srv);
         return NULL;
+    }
+    {
+        QJSCdpEmbedderHooks hooks;
+        memset(&hooks, 0, sizeof(hooks));
+        hooks.struct_size = (uint32_t)sizeof(hooks);
+        hooks.on_signal_update = cdp_server_update_signal_cb;
+        hooks.on_sampling_change = cdp_server_set_sampling_cb;
+        QJS_CdpSetEmbedderHooks(sess, &hooks, srv);
     }
     sess->server = srv;
     srv->session = sess;

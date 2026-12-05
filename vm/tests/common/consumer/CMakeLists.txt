@@ -18,6 +18,17 @@ if(CMAKE_CXX_COMPILER)
                    CXX_EXTENSIONS OFF)
     target_link_libraries(interpreter-installed-consumer-cxx PRIVATE qjs)
     add_test(NAME installed-public-api-cxx11 COMMAND interpreter-installed-consumer-cxx)
+    if(TARGET quickjs-turbo::qjs-cdp-core)
+        add_executable(interpreter-installed-consumer-cdp-core cdp_core_consumer.cc)
+        set_target_properties(
+            interpreter-installed-consumer-cdp-core
+            PROPERTIES CXX_STANDARD 11
+                       CXX_STANDARD_REQUIRED ON
+                       CXX_EXTENSIONS OFF)
+        target_link_libraries(interpreter-installed-consumer-cdp-core
+                              PRIVATE quickjs-turbo::qjs-cdp-core)
+        add_test(NAME installed-cdp-core-cxx11 COMMAND interpreter-installed-consumer-cdp-core)
+    endif()
     if(TARGET quickjs-turbo::qjs-cdp)
         add_executable(interpreter-installed-consumer-cdp cdp_consumer.cc)
         set_target_properties(

@@ -3079,6 +3079,144 @@ static void test_m4_cdp_profiler_and_heap_profiler(void)
     JS_FreeRuntime(rt);
 }
 
+typedef struct EmbedderHookSpy {
+    int signal_nonnull_count;
+    int signal_null_count;
+    int sampling_on_count;
+    int sampling_off_count;
+    uint32_t last_interval_us;
+    int pause_enter_count;
+    int pause_exit_count;
+    int abort_snapshots;
+    int terminate_in_pump;
+} EmbedderHookSpy;
+
+static void spy_on_signal_update(QJSDebugSignal *sig, void *opaque)
+{
+    EmbedderHookSpy *spy = (EmbedderHookSpy *)opaque;
+    if (sig)
+        spy->signal_nonnull_count++;
+    else
+        spy->signal_null_count++;
+}
+
+static void spy_on_sampling(int active, uint32_t interval_us, void *opaque)
+{
+    EmbedderHookSpy *spy = (EmbedderHookSpy *)opaque;
+    if (active) {
+        spy->sampling_on_count++;
+        spy->last_interval_us = interval_us;
+    } else {
+        spy->sampling_off_count++;
+    }
+}
+
+static void spy_on_pause_state(QJSCdpSession *session, int is_paused, void *opaque)
+{
+    EmbedderHookSpy *spy = (EmbedderHookSpy *)opaque;
+    (void)session;
+    if (is_paused)
+        spy->pause_enter_count++;
+    else
+        spy->pause_exit_count++;
+}
+
+static int spy_should_abort_snapshot(void *opaque)
+{
+    EmbedderHookSpy *spy = (EmbedderHookSpy *)opaque;
+    return spy->abort_snapshots;
+}
+
+static int spy_terminate_pump(QJSCdpSession *session, int wait_ms, void *opaque)
+{
+    MemHarness *h = (MemHarness *)opaque;
+    (void)wait_ms;
+    (void)h;
+    QJS_CdpAbortOutput(session);
+    QJS_CdpTerminateFromPause(session);
+    return 0;
+}
+
+static void test_cdp_embedder_hooks_and_serverless_controls(void)
+{
+    JSRuntime *rt = JS_NewRuntime();
+    JSContext *ctx = JS_NewContext(rt);
+    MemHarness h;
+    EmbedderHookSpy spy;
+    QJSCdpEmbedderHooks hooks;
+    QJSCdpSession *s;
+    const char *resp;
+
+    harness_init(&h);
+    memset(&spy, 0, sizeof(spy));
+    memset(&hooks, 0, sizeof(hooks));
+    hooks.struct_size = (uint32_t)sizeof(hooks);
+    hooks.on_signal_update = spy_on_signal_update;
+    hooks.on_sampling_change = spy_on_sampling;
+    hooks.on_pause_state_change = spy_on_pause_state;
+    hooks.should_abort_snapshot = spy_should_abort_snapshot;
+
+    s = QJS_CdpCreate(ctx, harness_send_cb, spy_terminate_pump, &h);
+    CHECK(s != NULL, "T9-EMB QJS_CdpCreate");
+    QJS_CdpSetEmbedderHooks(s, &hooks, &spy);
+
+    CHECK(QJS_CdpOnClientConnected(s) == 0, "T9-EMB connect");
+    CHECK(spy.signal_nonnull_count == 1, "T9-EMB on_signal_update(non-null) fired");
+
+    /* Fast pause must be gated (0) before Debugger.enable. */
+    CHECK(QJS_CdpRequestFastPause(s) == 0, "T9-EMB fast pause gated when Debugger disabled");
+
+    resp = dispatch_and_get(s, &h, 1, "{\"id\":1,\"method\":\"Profiler.enable\"}");
+    CHECK(resp != NULL && strstr(resp, "\"result\":{}") != NULL, "T9-EMB Profiler.enable");
+    resp = dispatch_and_get(s, &h, 2,
+                            "{\"id\":2,\"method\":\"Profiler.setSamplingInterval\","
+                            "\"params\":{\"interval\":250}}");
+    CHECK(resp != NULL && strstr(resp, "\"result\":{}") != NULL, "T9-EMB setSamplingInterval");
+    resp = dispatch_and_get(s, &h, 3, "{\"id\":3,\"method\":\"Profiler.start\"}");
+    CHECK(resp != NULL && strstr(resp, "\"result\":{}") != NULL, "T9-EMB Profiler.start");
+    CHECK(spy.sampling_on_count == 1 && spy.last_interval_us == 250u,
+          "T9-EMB on_sampling_change(1, 250)");
+    resp = dispatch_and_get(s, &h, 4, "{\"id\":4,\"method\":\"Profiler.stop\"}");
+    CHECK(resp != NULL && strstr(resp, "\"profile\"") != NULL, "T9-EMB Profiler.stop");
+    CHECK(spy.sampling_off_count >= 1, "T9-EMB on_sampling_change(0)");
+
+    /* Embedder abort hook cancels HeapProfiler.takeHeapSnapshot cleanly. */
+    spy.abort_snapshots = 1;
+    resp = dispatch_and_get(s, &h, 5, "{\"id\":5,\"method\":\"HeapProfiler.takeHeapSnapshot\"}");
+    CHECK(resp != NULL && strstr(resp, "\"error\"") != NULL,
+          "T9-EMB HeapProfiler.takeHeapSnapshot aborted by embedder hook");
+    spy.abort_snapshots = 0;
+
+    /* Enable Debugger, trigger pause, pump aborts output + terminates from pause. */
+    resp = dispatch_and_get(s, &h, 6, "{\"id\":6,\"method\":\"Debugger.enable\"}");
+    CHECK(resp != NULL && strstr(resp, "\"debuggerId\"") != NULL, "T9-EMB Debugger.enable");
+    CHECK(QJS_CdpRequestFastPause(s) == 1, "T9-EMB QJS_CdpRequestFastPause signaled");
+
+    size_t count_before = h.count;
+    JSValue rv = JS_Eval(ctx, "debugger;", 9, "cdp_term.js", JS_EVAL_TYPE_GLOBAL);
+    CHECK(JS_IsException(rv), "T9-EMB terminate-from-pause threw exception");
+    CHECK(spy.pause_enter_count == 1 && spy.pause_exit_count == 1,
+          "T9-EMB on_pause_state_change(1 -> 0)");
+    JSHardUnwindDiag diag;
+    CHECK(JS_ConsumeHardUnwindException(ctx, &diag) == 1,
+          "T9-EMB hard unwind consumed after QJS_CdpTerminateFromPause");
+    /* Verify QJS_CdpAbortOutput suppressed Debugger.resumed after pause exit. */
+    int saw_resumed = 0;
+    for (size_t i = count_before; i < h.count; i++) {
+        if (strstr(h.msgs[i].json, "\"Debugger.resumed\"") != NULL)
+            saw_resumed = 1;
+    }
+    CHECK(saw_resumed == 0, "T9-EMB QJS_CdpAbortOutput suppressed Debugger.resumed");
+
+    QJS_CdpOnClientDisconnected(s);
+    CHECK(spy.signal_null_count >= 1, "T9-EMB on_signal_update(NULL) fired on disconnect");
+
+    QJS_CdpDestroy(s);
+    harness_free(&h);
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
+}
+
 int main(void)
 {
     CHECK(QJS_DebugIsSupported() == 1, "QJS_DebugIsSupported == 1");
@@ -3090,6 +3228,7 @@ int main(void)
     test_console_hooks_and_watch_isolation();
     test_audit_m2_protocol_regressions();
     test_m4_cdp_profiler_and_heap_profiler();
+    test_cdp_embedder_hooks_and_serverless_controls();
 #if !defined(__EMSCRIPTEN__) && !defined(__wasi__)
     test_loopback_http_and_ws_server();
     test_audit_m2_server_regressions();

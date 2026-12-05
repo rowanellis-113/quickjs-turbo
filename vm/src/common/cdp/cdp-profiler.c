@@ -246,8 +246,7 @@ void cdp_profiler_reset(QJSCdpSession *s)
 {
     if (!s)
         return;
-    if (s->server)
-        cdp_server_set_sampling(s->server, 0, 0);
+    cdp_notify_sampling(s, 0, 0);
     if (s->profiler) {
         s->profiler->running = 0;
         s->profiler->enabled = 0;
@@ -418,8 +417,7 @@ int cdp_dispatch_profiler(QJSCdpSession *s, const char *method, const CdpJsonVal
     } else if (strcmp(method, "Profiler.disable") == 0) {
         if (p->running) {
             p->running = 0;
-            if (s->server)
-                cdp_server_set_sampling(s->server, 0, 0);
+            cdp_notify_sampling(s, 0, 0);
         }
         cdp_prof_clear_data(p);
         p->enabled = 0;
@@ -457,8 +455,7 @@ int cdp_dispatch_profiler(QJSCdpSession *s, const char *method, const CdpJsonVal
         p->start_time_us = cdp_monotonic_us();
         p->last_sample_time_us = p->start_time_us;
         p->running = 1;
-        if (s->server)
-            cdp_server_set_sampling(s->server, 1, p->interval_us);
+        cdp_notify_sampling(s, 1, p->interval_us);
         cdp_send_result(s, id_val, "{}", 2);
     } else if (strcmp(method, "Profiler.stop") == 0) {
         uint64_t end_us;
@@ -468,8 +465,7 @@ int cdp_dispatch_profiler(QJSCdpSession *s, const char *method, const CdpJsonVal
             return 1;
         }
         p->running = 0;
-        if (s->server)
-            cdp_server_set_sampling(s->server, 0, 0);
+        cdp_notify_sampling(s, 0, 0);
         end_us = cdp_monotonic_us();
         if (end_us < p->last_sample_time_us)
             end_us = p->last_sample_time_us;
@@ -625,6 +621,12 @@ static int cdp_take_heap_snapshot_common(QJSCdpSession *s, const CdpJsonVal *par
     opts.treat_global_objects_as_roots =
         cdp_json_get_bool(params, "treatGlobalObjectsAsRoots", 0) ? 1u : 0u;
     opts.capture_numeric_value = cdp_json_get_bool(params, "captureNumericValue", 0) ? 1u : 0u;
+    if (s->has_embedder_hooks) {
+        opts.max_native_bytes = s->embedder_hooks.max_snapshot_native_bytes;
+        opts.allocator = s->embedder_hooks.snapshot_allocator;
+        opts.should_abort = s->embedder_hooks.should_abort_snapshot;
+        opts.abort_opaque = s->embedder_opaque;
+    }
     memset(&hc, 0, sizeof(hc));
     hc.s = s;
     cdp_sb_init(&hc.raw);

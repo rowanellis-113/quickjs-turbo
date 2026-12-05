@@ -45,6 +45,7 @@ typedef enum QJSDebugResumeAction {
     QJS_DEBUG_RESUME_STEP_INTO = 1,
     QJS_DEBUG_RESUME_STEP_OVER = 2,
     QJS_DEBUG_RESUME_STEP_OUT = 3,
+    QJS_DEBUG_RESUME_TERMINATE = 4, /* exit pause into zero-allocation, zero-callback hard unwind */
 } QJSDebugResumeAction;
 
 typedef enum QJSDebugPauseOnExceptions {
@@ -216,11 +217,25 @@ JS_EXTERN int QJS_DebugCaptureSampleStack(JSRuntime *rt, QJSDebugSampleFrame *ou
 
 /* Read-only streaming V8 .heapsnapshot capture & stable heap object IDs.
  * Strictly read-only on rt->gc_obj_list and safe with Hybrid GC boundaries. */
+typedef struct QJSDebugSnapshotAllocator {
+    void *(*malloc_fn)(void *opaque, size_t size);
+    void *(*calloc_fn)(void *opaque, size_t count, size_t elem_size);
+    int (*try_expand_in_place_fn)(void *opaque, void *ptr, size_t old_size, size_t new_size);
+    void (*free_fn)(void *opaque, void *ptr, size_t size);
+    void *opaque;
+} QJSDebugSnapshotAllocator;
+
+typedef int (*QJSDebugSnapshotAbortCheckFn)(void *opaque);
+
 typedef struct QJSDebugHeapSnapshotOptions {
     uint32_t struct_size;
     uint8_t report_progress;
     uint8_t treat_global_objects_as_roots;
     uint8_t capture_numeric_value;
+    size_t max_native_bytes;                    /* 0 = unlimited; > 0 = hard live C-heap cap */
+    const QJSDebugSnapshotAllocator *allocator; /* NULL uses default C-heap allocator */
+    QJSDebugSnapshotAbortCheckFn should_abort;  /* optional abort poll callback */
+    void *abort_opaque;                         /* opaque passed to should_abort */
 } QJSDebugHeapSnapshotOptions;
 
 typedef int (*QJSDebugHeapChunkFn)(const char *chunk, size_t len, void *opaque);
@@ -233,6 +248,13 @@ JS_EXTERN int QJS_DebugTakeHeapSnapshot(JSRuntime *rt, JSContext *ctx,
 JS_EXTERN int QJS_DebugGetHeapObjectId(JSRuntime *rt, JSValueConst val, uint64_t *out_id);
 JS_EXTERN int QJS_DebugGetHeapObjectById(JSRuntime *rt, JSContext *ctx, uint64_t heap_id,
                                          JSValue *out_val);
+JS_EXTERN int QJS_DebugGetHeapSnapshotMemoryStats(JSRuntime *rt, size_t *out_last_peak_bytes,
+                                                  size_t *out_persistent_id_bytes);
+
+/* Pending debugger terminate control (Layer 1, engine thread). */
+JS_EXTERN void QJS_DebugRequestTerminate(JSRuntime *rt);
+JS_EXTERN int QJS_DebugCheckAndThrowPendingTerminate(JSContext *ctx, JSValue *inout_val);
+JS_EXTERN void QJS_DebugClearPendingTerminate(JSRuntime *rt);
 
 /* Breakpoints (engine thread only).
  * Both QJS_DebugSetBreakpoint and QJS_DebugGetPossibleBreakpoints write at most
@@ -316,7 +338,8 @@ JS_EXTERN int QJS_DebugEvalFunctionIsolated(JSContext *ctx, JSValueConst func_ob
 JS_EXTERN int QJS_DebugCallIsolated(JSContext *ctx, JSValueConst func, JSValueConst this_obj,
                                     int argc, JSValueConst *argv, QJSDebugEvalResult *out_res);
 
-/* --- Layer 2+3: CDP Protocol Engine & Built-in Dev Server (quickjs-turbo::qjs-cdp) --- */
+/* --- Layer 2: Serverless CDP Protocol Core (quickjs-turbo::qjs-cdp-core) ---
+ * --- Layer 3: Built-in Dev Server (quickjs-turbo::qjs-cdp) --- */
 
 typedef struct QJSCdpSession QJSCdpSession;
 
@@ -327,6 +350,22 @@ typedef void (*QJSCdpSendFn)(const char *json, size_t len, void *opaque);
  * Waits up to wait_ms for incoming messages and feeds them into QJS_CdpDispatch,
  * or calls QJS_CdpOnClientDisconnected on disconnect. Returns >= 0 normally, < 0 on close. */
 typedef int (*QJSCdpPumpFn)(QJSCdpSession *session, int wait_ms, void *opaque);
+
+/* Embedder lifecycle & resource-governance hooks (used by both Layer 3 server and
+ * custom serverless embedders linking quickjs-turbo::qjs-cdp-core). */
+typedef void (*QJSCdpSignalUpdateFn)(QJSDebugSignal *sig, void *opaque);
+typedef void (*QJSCdpSamplingFn)(int active, uint32_t interval_us, void *opaque);
+typedef void (*QJSCdpPauseStateFn)(QJSCdpSession *session, int is_paused, void *opaque);
+
+typedef struct QJSCdpEmbedderHooks {
+    uint32_t struct_size;
+    QJSCdpSignalUpdateFn on_signal_update;
+    QJSCdpSamplingFn on_sampling_change;
+    QJSCdpPauseStateFn on_pause_state_change;
+    QJSDebugSnapshotAbortCheckFn should_abort_snapshot;
+    size_t max_snapshot_native_bytes;                    /* 0 = unlimited; > 0 = hard C-heap cap */
+    const QJSDebugSnapshotAllocator *snapshot_allocator; /* NULL uses default allocator */
+} QJSCdpEmbedderHooks;
 
 #define QJS_CDP_CONSOLE_WRAP_EXISTING (1u << 0)
 #define QJS_CDP_CONSOLE_INSTALL_MISSING (1u << 1)
@@ -360,6 +399,11 @@ QJS_CDP_EXTERN int QJS_CdpInstallConsoleHooks(QJSCdpSession *session, uint32_t f
 QJS_CDP_EXTERN void QJS_CdpEmitConsoleAPI(QJSCdpSession *session, const char *type, int argc,
                                           JSValueConst *argv);
 QJS_CDP_EXTERN QJSDebugSignal *QJS_CdpAcquireSignal(QJSCdpSession *session);
+QJS_CDP_EXTERN void QJS_CdpSetEmbedderHooks(QJSCdpSession *session,
+                                            const QJSCdpEmbedderHooks *hooks, void *opaque);
+QJS_CDP_EXTERN void QJS_CdpAbortOutput(QJSCdpSession *session);
+QJS_CDP_EXTERN int QJS_CdpRequestFastPause(QJSCdpSession *session);
+QJS_CDP_EXTERN void QJS_CdpTerminateFromPause(QJSCdpSession *session);
 
 /* Layer 3: Built-in Cross-Platform HTTP /json + RFC 6455 WebSocket Dev Server. */
 QJS_CDP_EXTERN void QJS_CdpServerOptionsInit(QJSCdpServerOptions *opts);

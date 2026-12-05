@@ -4567,6 +4567,223 @@ static void test_wave_f7_f11_audit_regressions(void)
     }
 }
 
+static int g_hu_interrupt_fire = 0;
+
+static int hu_interrupt_handler(JSContext *ctx, void *opaque)
+{
+    int *counter = (int *)opaque;
+    (void)ctx;
+    if (counter && *counter > 0) {
+        (*counter)--;
+        return 0;
+    }
+    return g_hu_interrupt_fire;
+}
+
+static uint64_t hu_fnv1a64(const char *s, size_t len)
+{
+    uint64_t h = UINT64_C(0xcbf29ce484222325);
+    for (size_t i = 0; i < len; i++) {
+        h ^= (uint8_t)s[i];
+        h *= UINT64_C(0x100000001b3);
+    }
+    return h;
+}
+
+static void test_hard_unwind_oom_and_diagnostics(void)
+{
+    /* 1. Resident error OOM rollback on first JS_NewContext + multi-context reuse & free. */
+    {
+        JSRuntime *rt = JS_NewRuntime();
+        assert(rt != NULL);
+        /* Sweep very tight limits near JS_NewContextRaw threshold to exercise OOM rollback. */
+        for (size_t lim = 16 * 1024; lim <= 96 * 1024; lim += 4 * 1024) {
+            JS_SetMemoryLimit(rt, lim);
+            JSContext *c = JS_NewContext(rt);
+            if (c)
+                JS_FreeContext(c);
+        }
+        JS_SetMemoryLimit(rt, 0);
+        JSContext *c1 = JS_NewContext(rt);
+        JSContext *c2 = JS_NewContext(rt);
+        assert(c1 != NULL && c2 != NULL);
+        JS_FreeContext(c1); /* must not fail assert(JS_REF_COUNT(ctx) == 0) */
+        JS_FreeContext(c2);
+        JS_FreeRuntime(rt);
+    }
+
+    /* 2. Zero-allocation hard unwind under 0 bytes free + Error.prepareStackTrace == 0
+     *    + negative control for app-thrown InternalError. */
+    {
+        JSRuntime *rt = JS_NewRuntime();
+        JSContext *ctx = JS_NewContext(rt);
+        assert(rt && ctx);
+        int countdown = 0;
+        g_hu_interrupt_fire = 0;
+        JS_SetInterruptHandler(rt, hu_interrupt_handler, &countdown);
+
+        JSValue setup = eval_val(
+            ctx,
+            "globalThis.__prepCalls = 0;\n"
+            "globalThis.__caught = 0;\n"
+            "Error.prepareStackTrace = function(err, frames) { __prepCalls++; return 'custom'; };\n"
+            "globalThis.__spin = function() {\n"
+            "  try {\n"
+            "    for (let i = 0; i < 1e9; i++) {}\n"
+            "  } catch (e) {\n"
+            "    __caught = 1;\n"
+            "  }\n"
+            "};\n",
+            "spin_test.js");
+        assert(!JS_IsException(setup));
+        JS_FreeValue(ctx, setup);
+
+        /* Negative control: app-thrown InternalError must NOT trigger hard_unwind_active
+         * and MUST invoke Error.prepareStackTrace. */
+        JSValue app_err = eval_val(ctx, "throw new InternalError('app');", "app_err.js");
+        assert(JS_IsException(app_err));
+        assert(JS_IsHardUnwindActive(rt) == 0);
+        JSHardUnwindDiag diag;
+        assert(JS_ConsumeHardUnwindException(ctx, &diag) == 0);
+        JSValue exc = JS_GetException(ctx);
+        assert(!JS_IsUndefined(exc));
+        JSValue stack_prop = JS_GetPropertyStr(ctx, exc, "stack");
+        JS_FreeValue(ctx, stack_prop);
+        JS_FreeValue(ctx, exc);
+        assert(eval_int32(ctx, "__prepCalls", "chk_prep.js") >= 1);
+
+        /* Reset counter, lock memory limit to exact current malloc_size (0 bytes free), and fire interrupt. */
+        JSValue reset_v = eval_val(ctx, "__prepCalls = 0; __caught = 0;", "reset.js");
+        assert(!JS_IsException(reset_v));
+        JS_FreeValue(ctx, reset_v);
+
+        JSValue global = JS_GetGlobalObject(ctx);
+        JSValue spin_fn = JS_GetPropertyStr(ctx, global, "__spin");
+        JS_FreeValue(ctx, global);
+
+        JSMemoryUsage mu;
+        JS_ComputeMemoryUsage(rt, &mu);
+        JS_SetMemoryLimit(rt, (size_t)mu.malloc_size);
+        g_hu_interrupt_fire = 1;
+        countdown = 0;
+        JSValue r = JS_Call(ctx, spin_fn, JS_UNDEFINED, 0, NULL);
+        g_hu_interrupt_fire = 0;
+        JS_SetMemoryLimit(rt, 0);
+        JS_FreeValue(ctx, spin_fn);
+
+        assert(JS_IsException(r));
+        assert(JS_IsHardUnwindActive(rt) == 1);
+        memset(&diag, 0xAA, sizeof(diag));
+        assert(JS_ConsumeHardUnwindException(ctx, &diag) == 1);
+        assert(JS_IsHardUnwindActive(rt) == 0);
+        assert(JS_ConsumeHardUnwindException(ctx, &diag) == 0);
+        assert(diag.has_frame == 1);
+        assert(diag.has_line_info == 1);
+        assert(diag.line_num > 0 && diag.col_num > 0);
+        assert(strcmp(diag.filename, "spin_test.js") == 0);
+        assert(diag.filename_utf8_len == 12);
+        assert(diag.filename_truncated == 0);
+        assert(diag.filename_fnv1a64 == hu_fnv1a64("spin_test.js", 12));
+        assert(eval_int32(ctx, "__caught", "chk_caught.js") == 0);
+        assert(eval_int32(ctx, "__prepCalls", "chk_prep0.js") == 0);
+
+        /* 3. Tagged-int JSAtom filename "123" (0x8000007b) exact FNV-1a64 vector. */
+        g_hu_interrupt_fire = 1;
+        countdown = 0;
+        JSValue r123 =
+            JS_Eval(ctx, "for (let i = 0; i < 1e9; i++) {}", 31, "123", JS_EVAL_TYPE_GLOBAL);
+        g_hu_interrupt_fire = 0;
+        assert(JS_IsException(r123));
+        assert(JS_ConsumeHardUnwindException(ctx, &diag) == 1);
+        assert(diag.has_frame == 1 && diag.has_line_info == 1);
+        assert(strcmp(diag.filename, "123") == 0);
+        assert(diag.filename_utf8_len == 3);
+        assert(diag.filename_truncated == 0);
+        assert(diag.filename_fnv1a64 == UINT64_C(0x456fc2181822c4db));
+
+        /* 4. STRIP_DEBUG bytecode: has_frame=1, has_line_info=0, line_num=-1, col_num=-1. */
+        {
+            const char *src = "for (let i = 0; i < 1e9; i++) {}";
+            JSValue compiled = JS_Eval(ctx, src, strlen(src), "stripped.qjsb",
+                                       JS_EVAL_TYPE_GLOBAL | JS_EVAL_FLAG_COMPILE_ONLY);
+            assert(!JS_IsException(compiled));
+            size_t bc_len = 0;
+            uint8_t *bc_buf = JS_WriteObject(ctx, &bc_len, compiled,
+                                             JS_WRITE_OBJ_BYTECODE | JS_WRITE_OBJ_STRIP_DEBUG);
+            JS_FreeValue(ctx, compiled);
+            assert(bc_buf != NULL && bc_len > 0);
+            JSValue loaded = JS_ReadObject(ctx, bc_buf, bc_len, JS_READ_OBJ_BYTECODE);
+            js_free(ctx, bc_buf);
+            assert(!JS_IsException(loaded));
+            g_hu_interrupt_fire = 1;
+            countdown = 0;
+            JSValue rs = JS_EvalFunction(ctx, loaded);
+            g_hu_interrupt_fire = 0;
+            assert(JS_IsException(rs));
+            assert(JS_ConsumeHardUnwindException(ctx, &diag) == 1);
+            assert(diag.has_frame == 1);
+            assert(diag.has_line_info == 0);
+            assert(diag.line_num == -1 && diag.col_num == -1);
+        }
+
+        /* 5. Multi-byte UTF-8 boundary truncation at byte 255 + 300B last-byte digest diff. */
+        {
+            char utf8_name[264];
+            memset(utf8_name, 'a', 253);
+            /* 3-byte UTF-8 U+4E2D ('中') at bytes 253..255 crosses the 255-byte prefix cap,
+             * followed by ASCII 'Z' which must NOT be appended after truncation. */
+            memcpy(utf8_name + 253, "\xE4\xB8\xADZ", 4);
+            utf8_name[257] = '\0';
+
+            g_hu_interrupt_fire = 1;
+            countdown = 0;
+            JSValue ru = JS_Eval(ctx, "for (let i = 0; i < 1e9; i++) {}", 31, utf8_name,
+                                 JS_EVAL_TYPE_GLOBAL);
+            g_hu_interrupt_fire = 0;
+            assert(JS_IsException(ru));
+            assert(JS_ConsumeHardUnwindException(ctx, &diag) == 1);
+            assert(diag.has_frame == 1);
+            assert(diag.filename_truncated == 1);
+            assert(strlen(diag.filename) == 253);
+            assert(diag.filename_utf8_len == 257);
+            assert(diag.filename_fnv1a64 == hu_fnv1a64(utf8_name, 257));
+
+            char long_a[301], long_b[301];
+            memset(long_a, 'x', 300);
+            memset(long_b, 'x', 300);
+            long_a[299] = 'A';
+            long_b[299] = 'B';
+            long_a[300] = '\0';
+            long_b[300] = '\0';
+
+            JSHardUnwindDiag da, db;
+            memset(&da, 0, sizeof(da));
+            memset(&db, 0, sizeof(db));
+            g_hu_interrupt_fire = 1;
+            JSValue ra =
+                JS_Eval(ctx, "for (let i = 0; i < 1e9; i++) {}", 31, long_a, JS_EVAL_TYPE_GLOBAL);
+            g_hu_interrupt_fire = 0;
+            assert(JS_IsException(ra) && JS_ConsumeHardUnwindException(ctx, &da) == 1);
+
+            g_hu_interrupt_fire = 1;
+            JSValue rb =
+                JS_Eval(ctx, "for (let i = 0; i < 1e9; i++) {}", 31, long_b, JS_EVAL_TYPE_GLOBAL);
+            g_hu_interrupt_fire = 0;
+            assert(JS_IsException(rb) && JS_ConsumeHardUnwindException(ctx, &db) == 1);
+
+            assert(da.filename_truncated == 1 && db.filename_truncated == 1);
+            assert(da.filename_utf8_len == 300 && db.filename_utf8_len == 300);
+            assert(da.filename_fnv1a64 != db.filename_fnv1a64);
+            assert(da.filename_fnv1a64 == hu_fnv1a64(long_a, 300));
+            assert(db.filename_fnv1a64 == hu_fnv1a64(long_b, 300));
+        }
+
+        JS_SetInterruptHandler(rt, NULL, NULL);
+        JS_FreeContext(ctx);
+        JS_FreeRuntime(rt);
+    }
+}
+
 int main(void)
 {
 #ifdef QJS_DEBUGGER
@@ -4596,6 +4813,7 @@ int main(void)
     test_wave_f10_primitive_get_field2();
     test_wave_f11_asm_host_leaves();
     test_wave_f7_f11_audit_regressions();
+    test_hard_unwind_oom_and_diagnostics();
     puts("TURBO_API_PASS");
     return 0;
 }
