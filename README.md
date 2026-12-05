@@ -8,11 +8,11 @@ Zero JIT · `0 RWX` · 100% `quickjs.h` drop-in on [QuickJS-NG](https://github.c
 [![CI](https://github.com/rowanellis-113/quickjs-turbo/actions/workflows/ci.yml/badge.svg)](https://github.com/rowanellis-113/quickjs-turbo/actions/workflows/ci.yml)
 [![Test262](https://github.com/rowanellis-113/quickjs-turbo/actions/workflows/test262.yml/badge.svg)](https://github.com/rowanellis-113/quickjs-turbo/actions/workflows/test262.yml)
 [![Fuzz CI](https://img.shields.io/github/actions/workflow/status/rowanellis-113/quickjs-turbo/optimization.yml?branch=main&label=fuzz)](https://github.com/rowanellis-113/quickjs-turbo/actions/workflows/optimization.yml)
-[![Release](https://img.shields.io/github/v/release/rowanellis-113/quickjs-turbo?include_prereleases&label=release)](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.8)
+[![Release](https://img.shields.io/github/v/release/rowanellis-113/quickjs-turbo?include_prereleases&label=release)](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.9)
 [![Benchmarks](https://img.shields.io/badge/benchmarks-perf--site-f59e0b)](https://rowanellis-113.github.io/quickjs-turbo/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-[Interactive Benchmarks](https://rowanellis-113.github.io/quickjs-turbo/#platforms) · [Quick Start](#quick-start) · [Release Guide](docs/docs/quickjs-turbo.md) · [Prebuilt SDKs (`v0.17.0-turbo.8`)](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.8)
+[Interactive Benchmarks](https://rowanellis-113.github.io/quickjs-turbo/#platforms) · [Quick Start](#quick-start) · [Release Guide](docs/docs/quickjs-turbo.md) · [Prebuilt SDKs (`v0.17.0-turbo.9`)](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.9)
 
 </div>
 
@@ -20,31 +20,31 @@ Zero JIT · `0 RWX` · 100% `quickjs.h` drop-in on [QuickJS-NG](https://github.c
 
 ## Benchmarks
 
-Same-host Linux x86-64 comparison (**v0.17.0-turbo.8**, Ryzen 3 3300X, GCC 13.3):
+Same-host Linux x86-64 comparison (**v0.17.0-turbo.9**, Ryzen 3 3300X, GCC 13.3):
 
 | Engine | V8-v7<br>score&nbsp;↑ | micro56<br>ns/op&nbsp;↓ | JetStream-17<br>body&nbsp;ms&nbsp;↓ | V8-v7&nbsp;RSS<br>peak&nbsp;MiB&nbsp;↓ |
 | --- | ---: | ---: | ---: | ---: |
-| QuickJS-Turbo (turbo.8) | 2,400.8 | 35.70 | 129.88 | 156.3 |
-| `Node v24.13.0 --jitless` | 2,355.9 | 38.44 | 115.77 | 463.0 |
-| Bellard QuickJS 2026-06-04 | 1,455.3 | 55.78 | 188.54 | 146.0 |
-| QuickJS-NG 0.17.0 | 1,160.8 | 62.66 | 220.13 | 154.6 |
+| QuickJS-Turbo (turbo.9) | 2,376.5 | 36.08 | 127.30 | 171.8 |
+| `Node v24.13.0 --jitless` | 2,359.9 | 38.55 | 116.93 | 463.5 |
+| Bellard QuickJS 2026-06-04 | 1,454.2 | 55.92 | 190.55 | 146.0 |
+| QuickJS-NG 0.17.0 | 1,152.2 | 63.03 | 223.86 | 154.6 |
 
-**+1.9% faster than Node `--jitless`** on V8-v7 · **1.08× faster** on micro56 · **3× lower peak RSS** · **−51% to −59% bundle compile heap** vs `turbo.7`.
+**+0.7% vs Node `--jitless`** on V8-v7 · **1.07× faster** on micro56 · **3.2% faster JetStream-17** vs `turbo.8` (**7/17** faster than Node `--jitless`) · **+35% to +61% Web Framework Orders QPS** & **10×–15× faster mixed-Date JSON** vs `turbo.8`.
 
 <details>
 <summary>All five measured platforms (Linux x86-64 / ARM64, Windows MSVC / MinGW, macOS x86-64)</summary>
 
 | Platform | V8-v7 score ↑ | micro56 ns/op ↓ | JetStream-17 body ms ↓ | V8 peak MiB ↓ |
 | --- | ---: | ---: | ---: | ---: |
-| Linux x86-64 | 2,400.8 | 35.70 | 129.88 | 156.3 |
-| Linux ARM64 (Graviton2) | 1,368.6 | 57.62 | 210.49 | 157.5 |
-| Windows x64 MSVC `/MT` | 2,208.0 | 39.53 | 142.97 | 185.7 |
-| Windows x64 MinGW | 2,335.5 | 37.26 | 133.28 | 185.9 |
-| macOS x86-64 (i5-7360U) | 2,092.9 | 43.56 | 152.85 | 173.3 |
+| Linux x86-64 | 2,376.5 | 36.08 | 127.30 | 171.8 |
+| Linux ARM64 | 1,364.4 | 57.35 | 204.57 | 172.5 |
+| Windows x64 MSVC | 2,208.7 | 38.72 | 137.31 | 204.5 |
+| Windows x64 MinGW | 2,342.6 | 36.75 | 127.07 | 204.6 |
+| macOS x86-64 (i5-7360U, t.8 baseline) | 2,092.9 | 43.56 | 152.85 | 173.3 |
 
 </details>
 
-[Full turbo.8 report & hashes](vm/docs/benchmarks/turbo.8/BENCHMARK-turbo.8.md) · [Audit summary (5,203/5,203 CTest)](vm/docs/benchmarks/turbo.8/AUDIT-SUMMARY-turbo.8.md) · [Interactive charts ↗](https://rowanellis-113.github.io/quickjs-turbo/#platforms)
+[Full turbo.9 report & hashes](vm/docs/benchmarks/turbo.9/BENCHMARK-turbo.9.md) · [Audit summary (21/21 CI + Test262)](vm/docs/benchmarks/turbo.9/AUDIT-SUMMARY-turbo.9.md) · [Interactive charts ↗](https://rowanellis-113.github.io/quickjs-turbo/#platforms)
 
 ## Highlights
 
@@ -55,7 +55,7 @@ Same-host Linux x86-64 comparison (**v0.17.0-turbo.8**, Ryzen 3 3300X, GCC 13.3)
 
 ## Quick Start
 
-Download prebuilt SDKs (`libqjs`, `qjs`, `qjsc`) from **[v0.17.0-turbo.8 Release](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.8)**, or build from source (CMake `3.20+`, Ninja, Python `3.9+`):
+Download prebuilt SDKs (`libqjs`, `qjs`, `qjsc`) from **[v0.17.0-turbo.9 Release](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.9)**, or build from source (CMake `3.20+`, Ninja, Python `3.9+`):
 
 ```sh
 cmake -S vm -B build/release -G Ninja -DCMAKE_BUILD_TYPE=Release

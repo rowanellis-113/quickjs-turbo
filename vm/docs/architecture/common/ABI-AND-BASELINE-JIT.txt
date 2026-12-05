@@ -1,6 +1,6 @@
 QuickJS-Turbo ABI Contract & Proposed Baseline JIT Architecture
 ===============================================================
-v0.17.0-turbo.8 on QuickJS-NG 0.17.0
+v0.17.0-turbo.9 on QuickJS-NG 0.17.0
 
 Status Note
 -----------
@@ -47,7 +47,7 @@ the internal register-frame execution ABI:
   Fast-path instructions execute without committing `cur_pc`/`cur_sp` until an
   observing boundary (C helper, JS call, GC safepoint, exception, or finalizer).
 - Build-time ABI verification:
-  `core-fields.json` and `513` SHA-256 source/ABI receipts (`contracts.py`,
+  `core-fields.json` and `515` SHA-256 source/ABI receipts (`contracts.py`,
   `test_arch_boundaries.py`, `validate_layout.py`, `check_vm.py`) fail closed
   on any offset or layout drift.
 

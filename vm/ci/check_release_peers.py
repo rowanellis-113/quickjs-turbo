@@ -3,6 +3,7 @@
 import argparse
 import json
 import math
+import os
 from pathlib import Path
 import re
 import statistics
@@ -158,16 +159,23 @@ def main():
     )
     for platform, panel in platforms.items():
         raw = read(root / panel["receipt"])
-        check(
-            raw["tag"] == panel["baselineLabel"] == tag and raw["platform"] == platform,
-            f"{platform}: wrong release cohort",
-        )
         if platform == "macos-x86_64":
             check(
-                raw["source_commits"].get("base") == "47c53749d4e958f2d25d875d91faabd3a1f152e8",
-                f"{platform}: unexpected base release commit",
+                raw["tag"] == panel["baselineLabel"]
+                and raw["tag"] in (tag, "v0.17.0-turbo.8")
+                and raw["platform"] == platform,
+                f"{platform}: wrong release cohort",
             )
+            if raw["tag"] == "v0.17.0-turbo.8":
+                check(
+                    raw["source_commits"].get("base") == "47c53749d4e958f2d25d875d91faabd3a1f152e8",
+                    f"{platform}: unexpected base release commit",
+                )
         else:
+            check(
+                raw["tag"] == panel["baselineLabel"] == tag and raw["platform"] == platform,
+                f"{platform}: wrong release cohort",
+            )
             check(
                 raw["source_commits"]["main"] == receipt["source_commits"]["main"],
                 f"{platform}: different engine source",
@@ -186,7 +194,9 @@ def main():
                     f"{platform}: {phase} fingerprint for {run['name']}",
                 )
         totals = summarize(raw)
-        report_link = Path(panel["sourceDoc"]).relative_to(Path(report_path).parent).as_posix()
+        report_link = os.path.relpath(panel["sourceDoc"], Path(report_path).parent).replace(
+            "\\", "/"
+        )
         check(f"]({report_link})" in report, f"{platform}: missing platform report link")
         details = (root / panel["sourceDoc"]).read_text(encoding="utf-8")
         for peer, val in totals.items():

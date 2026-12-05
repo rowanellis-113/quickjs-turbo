@@ -1,7 +1,7 @@
 Default-active GNU mechanism coverage (Linux x86-64)
 ====================================================
 Release CI and Test262: `LINUX-RELEASE.txt`.
-Linux x86-64 release benchmarks: `../../../benchmarks/turbo.8/linux-x86_64.md`.
+Linux x86-64 release benchmarks: `../../../benchmarks/turbo.9/linux-x86_64.md`.
 The turbo.4 six-engine comparison and hotspot analysis are in `LINUX-FINAL-REVIEW.txt`.
 Per-worker ABI and bring-up notes: `workers/LINUX-*.txt`.
 

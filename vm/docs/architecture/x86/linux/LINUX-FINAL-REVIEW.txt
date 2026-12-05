@@ -1,6 +1,6 @@
 Linux x86-64 6-engine benchmark review, 2026-11-28 (v0.17.0-turbo.4)
 ====================================================================
-For the turbo.8 same-host peer comparison, see ../../../benchmarks/turbo.8/linux-x86_64.md.
+For the turbo.9 same-host peer comparison, see ../../../benchmarks/turbo.9/linux-x86_64.md.
 
 Simultaneous 6-engine comparison on the Reference Linux x86-64 Host (AMD Ryzen 3
 3300X, Ubuntu 24.04 / WSL2, GCC 13.3, CPU2 serial, normal ASLR) comparing Stock
