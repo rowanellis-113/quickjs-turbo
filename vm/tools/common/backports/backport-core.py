@@ -1729,6 +1729,61 @@ if patched.count(hu_iterclose_old) != 1:
     raise ValueError("JS_IteratorClose hard unwind anchor changed")
 patched = patched.replace(hu_iterclose_old, hu_iterclose_new, 1)
 
+hu_iterdone_old = " done:\n    if (is_exception_pending) {\n        JS_Throw(ctx, ex_obj);\n    }\n    return res;"
+hu_iterdone_new = (
+    " done:\n"
+    "    if (is_exception_pending) {\n"
+    "        if (unlikely(ctx->rt->hard_unwind_active)) JS_FreeValue(ctx, ex_obj); else JS_Throw(ctx, ex_obj);\n"
+    "    }\n"
+    "    return res;"
+)
+assert hu_iterdone_old.count("\n") == hu_iterdone_new.count("\n")
+if patched.count(hu_iterdone_old) != 1:
+    raise ValueError("JS_IteratorClose done anchor changed")
+patched = patched.replace(hu_iterdone_old, hu_iterdone_new, 1)
+
+hu_using_old = (
+    "                ret = JS_Call(ctx, method, val, 0, NULL);\n"
+    "                if (JS_IsException(ret)) {\n"
+    "                    JSValue new_error = JS_GetException(ctx);"
+)
+hu_using_new = (
+    "                ret = JS_Call(ctx, method, val, 0, NULL);\n"
+    "                if (JS_IsException(ret)) {\n"
+    "                    if (unlikely(rt->hard_unwind_active)) goto exception; JSValue new_error = JS_GetException(ctx);"
+)
+assert hu_using_old.count("\n") == hu_using_new.count("\n")
+if patched.count(hu_using_old) != 1:
+    raise ValueError("OP_using_dispose_sync hard unwind anchor changed")
+patched = patched.replace(hu_using_old, hu_using_new, 1)
+
+hu_dstack_old = (
+    "        if (JS_IsException(ret)) {\n"
+    "            JSValue new_error = JS_GetException(ctx);\n"
+    "            if (has_error) {"
+)
+hu_dstack_new = (
+    "        if (JS_IsException(ret)) {\n"
+    "            if (unlikely(ctx->rt->hard_unwind_active)) { if (has_error) JS_FreeValue(ctx, error); while (i-- > 0) { JS_FreeValue(ctx, ds->resources[i].value); JS_FreeValue(ctx, ds->resources[i].method); } ds->resource_count = 0; return -1; }\n"
+    "            JSValue new_error = JS_GetException(ctx); if (has_error) {"
+)
+assert hu_dstack_old.count("\n") == hu_dstack_new.count("\n")
+if patched.count(hu_dstack_old) != 1:
+    raise ValueError("js_disposable_stack_dispose hard unwind anchor changed")
+patched = patched.replace(hu_dstack_old, hu_dstack_new, 1)
+
+hu_catch_iter_old = (
+    "                    JS_IteratorClose(ctx, sp[-1], true);\n                } else {"
+)
+hu_catch_iter_new = (
+    "                    JS_IteratorClose(ctx, sp[-1], true); if (unlikely(JS_IsUncatchableError(rt->current_exception))) break;\n"
+    "                } else {"
+)
+assert hu_catch_iter_old.count("\n") == hu_catch_iter_new.count("\n")
+if patched.count(hu_catch_iter_old) != 1:
+    raise ValueError("JS_CallInternal iterator close break anchor changed")
+patched = patched.replace(hu_catch_iter_old, hu_catch_iter_new, 1)
+
 hu_prim_old = (
     "    JSValue method, ret;\n    if (JS_VALUE_GET_TAG(val) != JS_TAG_OBJECT)\n        return val;"
 )

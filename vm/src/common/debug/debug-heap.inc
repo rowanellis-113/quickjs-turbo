@@ -1965,6 +1965,7 @@ JS_EXTERN int QJS_DebugGetHeapSnapshotMemoryStats(JSRuntime *rt, size_t *out_las
     return 0;
 }
 
+#ifdef QJS_DEBUGGER_TEST_PROBES
 JS_EXTERN int qjs_debug_test_hs_realloc_shrink_probe(const QJSDebugSnapshotAllocator *alloc,
                                                      size_t max_bytes, size_t initial_bytes,
                                                      size_t shrink_bytes, int *out_shrunk,
@@ -2016,6 +2017,7 @@ JS_EXTERN int qjs_debug_test_hs_realloc_shrink_probe(const QJSDebugSnapshotAlloc
     qjs_hs_free(&l, p, final_bytes);
     return l.live_bytes == 0 ? 0 : -4;
 }
+#endif
 
 JS_EXTERN int QJS_DebugTakeHeapSnapshot(JSRuntime *rt, JSContext *ctx,
                                         const QJSDebugHeapSnapshotOptions *opts,

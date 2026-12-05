@@ -3294,6 +3294,33 @@ static void test_cdp_embedder_hooks_and_serverless_controls(void)
               "T9-P1-4c .catch() did NOT execute after microtask termination");
         JS_FreeValue(ctx2, chk4);
 
+        /* Final audit P1: for..of body throws 7, then CDP terminates inside iter.return() or
+         * get return() -> hard unwind wins over 7 and outer catch/statements never run. */
+        const char *js_iter_cdp =
+            "globalThis.__cdpIterCaught = -1; globalThis.__cdpIterAfter = 0;\n"
+            "const it5 = {\n"
+            "  [Symbol.iterator]() { return this; },\n"
+            "  next() { return { value: 1, done: false }; },\n"
+            "  return() { debugger; return { done: true }; }\n"
+            "};\n"
+            "try { for (const x of it5) { throw 7; } } catch (e) { globalThis.__cdpIterCaught = e; }\n"
+            "globalThis.__cdpIterAfter = 1;\n";
+        JSValue rv5 = JS_Eval(ctx2, js_iter_cdp, strlen(js_iter_cdp), "cdp_iter_close.js",
+                              JS_EVAL_TYPE_GLOBAL);
+        CHECK(JS_IsException(rv5), "T9-P1-5 for..of throw-7 then iter.return() terminated");
+        JSHardUnwindDiag d5;
+        CHECK(JS_ConsumeHardUnwindException(ctx2, &d5) == 1,
+              "T9-P1-5 hard unwind consumed after iter.return() terminate");
+        JSValue chk5a = JS_Eval(ctx2, "__cdpIterCaught", 15, "chk5a.js", JS_EVAL_TYPE_GLOBAL);
+        JSValue chk5b = JS_Eval(ctx2, "__cdpIterAfter", 14, "chk5b.js", JS_EVAL_TYPE_GLOBAL);
+        int32_t v5a = 0, v5b = -1;
+        CHECK(!JS_IsException(chk5a) && JS_ToInt32(ctx2, &v5a, chk5a) == 0 && v5a == -1,
+              "T9-P1-5 outer catch did NOT receive 7 after iter.return() terminate");
+        CHECK(!JS_IsException(chk5b) && JS_ToInt32(ctx2, &v5b, chk5b) == 0 && v5b == 0,
+              "T9-P1-5 statement after outer try/catch did NOT execute");
+        JS_FreeValue(ctx2, chk5a);
+        JS_FreeValue(ctx2, chk5b);
+
         QJS_CdpOnClientDisconnected(s2);
         QJS_CdpDestroy(s2);
         harness_free(&h2);

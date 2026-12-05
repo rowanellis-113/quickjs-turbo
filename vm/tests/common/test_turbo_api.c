@@ -4978,6 +4978,90 @@ static void test_hard_unwind_oom_and_diagnostics(void)
             assert(eval_int32(ctx, "__raceRet", "chk_race_ret.js") == 0);
         }
 
+        /* 10. JS_IteratorClose throw-then-terminate order (both return() and get return()),
+         *     same-frame and cross-frame outer catch, plus normal cleanup error preserving 7,
+         *     plus `using` [Symbol.dispose] host termination. */
+        {
+            /* 10a. Body throws 7, then host terminates inside iter.return() (same-frame catch). */
+            const char *iter_ret_term_js =
+                "globalThis.__iterCaught = -1; globalThis.__iterAfter = 0;\n"
+                "const it10a = {\n"
+                "  [Symbol.iterator]() { return this; },\n"
+                "  next() { return { value: 1, done: false }; },\n"
+                "  return() { for (let i = 0; i < 1e9; i++) {} return { done: true }; }\n"
+                "};\n"
+                "try { for (const x of it10a) { throw 7; } } catch (e) { globalThis.__iterCaught = e; }\n"
+                "globalThis.__iterAfter = 1;\n";
+            g_hu_interrupt_fire = 1;
+            countdown = 0;
+            JSValue r_ret = JS_Eval(ctx, iter_ret_term_js, strlen(iter_ret_term_js),
+                                    "iter_ret_term.js", JS_EVAL_TYPE_GLOBAL);
+            g_hu_interrupt_fire = 0;
+            assert(JS_IsException(r_ret));
+            assert(JS_ConsumeHardUnwindException(ctx, &diag) == 1);
+            assert(eval_int32(ctx, "__iterCaught", "chk_ic1.js") == -1);
+            assert(eval_int32(ctx, "__iterAfter", "chk_ia1.js") == 0);
+
+            /* 10b. Body throws 7, then host terminates inside get return() getter (cross-frame). */
+            const char *iter_get_term_js =
+                "globalThis.__iterCaught2 = -1; globalThis.__iterAfter2 = 0;\n"
+                "const it10b = {\n"
+                "  [Symbol.iterator]() { return this; },\n"
+                "  next() { return { value: 1, done: false }; },\n"
+                "  get return() { for (let i = 0; i < 1e9; i++) {} return () => ({ done: true }); }\n"
+                "};\n"
+                "function __innerIter() { for (const x of it10b) { throw 7; } }\n"
+                "try { __innerIter(); } catch (e) { globalThis.__iterCaught2 = e; }\n"
+                "globalThis.__iterAfter2 = 1;\n";
+            g_hu_interrupt_fire = 1;
+            countdown = 0;
+            JSValue r_get = JS_Eval(ctx, iter_get_term_js, strlen(iter_get_term_js),
+                                    "iter_get_term.js", JS_EVAL_TYPE_GLOBAL);
+            g_hu_interrupt_fire = 0;
+            assert(JS_IsException(r_get));
+            assert(JS_ConsumeHardUnwindException(ctx, &diag) == 1);
+            assert(eval_int32(ctx, "__iterCaught2", "chk_ic2.js") == -1);
+            assert(eval_int32(ctx, "__iterAfter2", "chk_ia2.js") == 0);
+
+            /* 10c. Spec preservation: body throws 7 and iter.return() throws normal error 99 ->
+             *      outer catch MUST still receive original exception 7 and hard_unwind == 0. */
+            const char *iter_norm_js =
+                "globalThis.__iterNormCaught = -1;\n"
+                "const it10c = {\n"
+                "  [Symbol.iterator]() { return this; },\n"
+                "  next() { return { value: 1, done: false }; },\n"
+                "  return() { throw new Error('cleanup_99'); }\n"
+                "};\n"
+                "try { for (const x of it10c) { throw 7; } } catch (e) { globalThis.__iterNormCaught = e; }\n";
+            JSValue r_norm = JS_Eval(ctx, iter_norm_js, strlen(iter_norm_js), "iter_norm.js",
+                                     JS_EVAL_TYPE_GLOBAL);
+            assert(!JS_IsException(r_norm));
+            JS_FreeValue(ctx, r_norm);
+            assert(JS_ConsumeHardUnwindException(ctx, &diag) == 0);
+            assert(eval_int32(ctx, "__iterNormCaught", "chk_inorm.js") == 7);
+
+            /* 10d. `using` disposer throwing host termination after body throws 7 must unwind
+             *      immediately rather than wrapping into a catchable SuppressedError. */
+            const char *using_term_js =
+                "globalThis.__usingCaught = -1; globalThis.__usingAfter = 0;\n"
+                "try {\n"
+                "  {\n"
+                "    using r = { [Symbol.dispose]() { for (let i = 0; i < 1e9; i++) {} } };\n"
+                "    throw 7;\n"
+                "  }\n"
+                "} catch (e) { globalThis.__usingCaught = 1; }\n"
+                "globalThis.__usingAfter = 1;\n";
+            g_hu_interrupt_fire = 1;
+            countdown = 0;
+            JSValue r_using = JS_Eval(ctx, using_term_js, strlen(using_term_js), "using_term.js",
+                                      JS_EVAL_TYPE_GLOBAL);
+            g_hu_interrupt_fire = 0;
+            assert(JS_IsException(r_using));
+            assert(JS_ConsumeHardUnwindException(ctx, &diag) == 1);
+            assert(eval_int32(ctx, "__usingCaught", "chk_uc.js") == -1);
+            assert(eval_int32(ctx, "__usingAfter", "chk_ua.js") == 0);
+        }
+
         JS_SetInterruptHandler(rt, NULL, NULL);
         JS_FreeContext(ctx);
         JS_FreeRuntime(rt);
