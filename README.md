@@ -37,13 +37,13 @@ Same-host Linux x86-64 comparison (**v0.17.0-turbo.9**, Ryzen 3 3300X, GCC 13.3)
 <details>
 <summary>All five measured platforms (Linux x86-64 / ARM64, Windows MSVC / MinGW, macOS x86-64)</summary>
 
-| Platform | V8-v7 score ↑ | micro56 ns/op ↓ | JetStream-17 body ms ↓ | V8 peak MiB ↓ |
+| Platform | V8-v7<br>score&nbsp;↑ | micro56<br>ns/op&nbsp;↓ | JetStream-17<br>body&nbsp;ms&nbsp;↓ | V8&nbsp;RSS<br>peak&nbsp;MiB&nbsp;↓ |
 | --- | ---: | ---: | ---: | ---: |
 | Linux x86-64 | 2,376.5 | 36.08 | 127.30 | 171.8 |
 | Linux ARM64 | 1,364.4 | 57.35 | 204.57 | 172.5 |
 | Windows x64 MSVC | 2,208.7 | 38.72 | 137.31 | 204.5 |
 | Windows x64 MinGW | 2,342.6 | 36.75 | 127.07 | 204.6 |
-| macOS x86-64 (i5-7360U, t.8 baseline) | 2,092.9 | 43.56 | 152.85 | 173.3 |
+| macOS x86-64 (t.8 baseline) | 2,092.9 | 43.56 | 152.85 | 173.3 |
 
 </details>
 
