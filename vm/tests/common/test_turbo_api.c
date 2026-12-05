@@ -5062,6 +5062,108 @@ static void test_hard_unwind_oom_and_diagnostics(void)
             assert(eval_int32(ctx, "__usingAfter", "chk_ua.js") == 0);
         }
 
+        /* 11. AsyncDisposableStack.disposeAsync() host termination (both first synchronous
+         *     cleanup callback and subsequent microtask cleanup callback after prior throw 7),
+         *     SuppressedError ordering preservation, plus AsyncGenerator / AsyncIterator dispose. */
+        {
+            /* 11a. First (top) cleanup throws 7, second (microtask) cleanup triggers host
+             *      termination -> JS_ExecutePendingJob returns -1, hard unwind consumed once,
+             *      remaining cleanup count == 0, .catch() does NOT execute. */
+            const char *ad_micro_js =
+                "globalThis.__adRem = 0; globalThis.__adCatch = 0;\n"
+                "const ads11a = new AsyncDisposableStack();\n"
+                "ads11a.defer(() => { globalThis.__adRem++; });\n"
+                "ads11a.defer(() => { for (let i = 0; i < 1e9; i++) {} });\n"
+                "ads11a.defer(() => { throw 7; });\n"
+                "ads11a.disposeAsync().catch(() => { globalThis.__adCatch = 1; });\n";
+            JSValue r_ad1 =
+                JS_Eval(ctx, ad_micro_js, strlen(ad_micro_js), "ad_micro.js", JS_EVAL_TYPE_GLOBAL);
+            assert(!JS_IsException(r_ad1));
+            JS_FreeValue(ctx, r_ad1);
+            g_hu_interrupt_fire = 1;
+            countdown = 0;
+            JSContext *jctx = NULL;
+            int job_rc = 0;
+            while ((job_rc = JS_ExecutePendingJob(rt, &jctx)) > 0) {}
+            g_hu_interrupt_fire = 0;
+            assert(job_rc == -1);
+            assert(jctx == ctx);
+            assert(JS_ConsumeHardUnwindException(ctx, &diag) == 1);
+            assert(JS_ConsumeHardUnwindException(ctx, &diag) == 0);
+            /* Even if host checks pending jobs again, no remaining cleanup or .catch() runs. */
+            while ((job_rc = JS_ExecutePendingJob(rt, &jctx)) > 0) {}
+            assert(job_rc == 0);
+            assert(eval_int32(ctx, "__adRem", "chk_ad_rem.js") == 0);
+            assert(eval_int32(ctx, "__adCatch", "chk_ad_cat.js") == 0);
+
+            /* 11b. First (synchronous) cleanup callback inside disposeAsync() triggers host
+             *      termination -> JS_Eval fails immediately, subsequent callbacks, .catch(),
+             *      and trailing statements never execute. */
+            const char *ad_sync_js =
+                "globalThis.__adSyncRem = 0; globalThis.__adSyncCatch = 0; globalThis.__adSyncAfter = 0;\n"
+                "const ads11b = new AsyncDisposableStack();\n"
+                "ads11b.defer(() => { globalThis.__adSyncRem++; });\n"
+                "ads11b.defer(() => { for (let i = 0; i < 1e9; i++) {} });\n"
+                "ads11b.disposeAsync().catch(() => { globalThis.__adSyncCatch = 1; });\n"
+                "globalThis.__adSyncAfter = 1;\n";
+            g_hu_interrupt_fire = 1;
+            countdown = 0;
+            JSValue r_ad2 =
+                JS_Eval(ctx, ad_sync_js, strlen(ad_sync_js), "ad_sync.js", JS_EVAL_TYPE_GLOBAL);
+            g_hu_interrupt_fire = 0;
+            assert(JS_IsException(r_ad2));
+            assert(JS_ConsumeHardUnwindException(ctx, &diag) == 1);
+            while ((job_rc = JS_ExecutePendingJob(rt, &jctx)) > 0) {}
+            assert(job_rc == 0);
+            assert(eval_int32(ctx, "__adSyncRem", "chk_ads_rem.js") == 0);
+            assert(eval_int32(ctx, "__adSyncCatch", "chk_ads_cat.js") == 0);
+            assert(eval_int32(ctx, "__adSyncAfter", "chk_ads_aft.js") == 0);
+
+            /* 11c. Spec preservation: normal errors in AsyncDisposableStack.disposeAsync()
+             *      still produce SuppressedError in exact LIFO chaining order (9 over (8 over 7)). */
+            const char *ad_spec_js =
+                "globalThis.__adSpecOk = 0;\n"
+                "const ads11c = new AsyncDisposableStack();\n"
+                "ads11c.defer(() => { throw 9; });\n"
+                "ads11c.defer(() => { throw 8; });\n"
+                "ads11c.defer(() => { throw 7; });\n"
+                "ads11c.disposeAsync().catch((e) => {\n"
+                "  if (e instanceof SuppressedError && e.error === 9 &&\n"
+                "      e.suppressed instanceof SuppressedError && e.suppressed.error === 8 &&\n"
+                "      e.suppressed.suppressed === 7) {\n"
+                "    globalThis.__adSpecOk = 1;\n"
+                "  }\n"
+                "});\n";
+            JSValue r_ad3 =
+                JS_Eval(ctx, ad_spec_js, strlen(ad_spec_js), "ad_spec.js", JS_EVAL_TYPE_GLOBAL);
+            assert(!JS_IsException(r_ad3));
+            JS_FreeValue(ctx, r_ad3);
+            while ((job_rc = JS_ExecutePendingJob(rt, &jctx)) > 0) {}
+            assert(job_rc == 0);
+            assert(JS_ConsumeHardUnwindException(ctx, &diag) == 0);
+            assert(eval_int32(ctx, "__adSpecOk", "chk_ad_spec.js") == 1);
+
+            /* 11d. AsyncIterator[Symbol.asyncDispose] host termination. */
+            const char *aidisp_js =
+                "globalThis.__aiCatch = 0; globalThis.__aiAfter = 0;\n"
+                "const aiProto = Object.getPrototypeOf(Object.getPrototypeOf((async function*(){})()));\n"
+                "const obj11d = Object.create(aiProto);\n"
+                "obj11d.return = () => { for (let i = 0; i < 1e9; i++) {} };\n"
+                "obj11d[Symbol.asyncDispose]().catch(() => { globalThis.__aiCatch = 1; });\n"
+                "globalThis.__aiAfter = 1;\n";
+            g_hu_interrupt_fire = 1;
+            countdown = 0;
+            JSValue r_ai =
+                JS_Eval(ctx, aidisp_js, strlen(aidisp_js), "ai_disp.js", JS_EVAL_TYPE_GLOBAL);
+            g_hu_interrupt_fire = 0;
+            assert(JS_IsException(r_ai));
+            assert(JS_ConsumeHardUnwindException(ctx, &diag) == 1);
+            while ((job_rc = JS_ExecutePendingJob(rt, &jctx)) > 0) {}
+            assert(job_rc == 0);
+            assert(eval_int32(ctx, "__aiCatch", "chk_ai_cat.js") == 0);
+            assert(eval_int32(ctx, "__aiAfter", "chk_ai_aft.js") == 0);
+        }
+
         JS_SetInterruptHandler(rt, NULL, NULL);
         JS_FreeContext(ctx);
         JS_FreeRuntime(rt);

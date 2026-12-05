@@ -1772,6 +1772,232 @@ if patched.count(hu_dstack_old) != 1:
     raise ValueError("js_disposable_stack_dispose hard unwind anchor changed")
 patched = patched.replace(hu_dstack_old, hu_dstack_new, 1)
 
+hu_adstep_old = (
+    "    if (JS_IsException(ret)) {\n"
+    "        JSValue new_err = JS_GetException(ctx);\n"
+    "        if (has_prev_err) {"
+)
+hu_adstep_new = (
+    "    if (JS_IsException(ret)) {\n"
+    "        if (unlikely(ctx->rt->hard_unwind_active)) return JS_EXCEPTION;\n"
+    "        JSValue new_err = JS_GetException(ctx); if (has_prev_err) {"
+)
+assert hu_adstep_old.count("\n") == hu_adstep_new.count("\n")
+if patched.count(hu_adstep_old) != 1:
+    raise ValueError("js_async_dispose_step hard unwind anchor changed")
+patched = patched.replace(hu_adstep_old, hu_adstep_new, 1)
+
+hu_adfirst_old = (
+    "                if (JS_IsException(ret)) {\n"
+    "                    JSValue err = JS_GetException(ctx);\n"
+    "                    chain = js_promise_resolve(ctx, ctx->promise_ctor, 1,\n"
+    "                                               vc(&err), /*is_reject*/1);\n"
+    "                    JS_FreeValue(ctx, err);\n"
+    "                } else {"
+)
+hu_adfirst_new = (
+    "                if (JS_IsException(ret)) {\n"
+    "                    if (unlikely(ctx->rt->hard_unwind_active)) { chain = JS_EXCEPTION; } else {\n"
+    "                    JSValue err = JS_GetException(ctx);\n"
+    "                    chain = js_promise_resolve(ctx, ctx->promise_ctor, 1, vc(&err), /*is_reject*/1);\n"
+    "                    JS_FreeValue(ctx, err); }\n"
+    "                } else {"
+)
+assert hu_adfirst_old.count("\n") == hu_adfirst_new.count("\n")
+if patched.count(hu_adfirst_old) != 1:
+    raise ValueError("js_disposable_stack_dispose async first hard unwind anchor changed")
+patched = patched.replace(hu_adfirst_old, hu_adfirst_new, 1)
+
+hu_aiter_disp1_old = (
+    "    if (JS_IsException(method)) {\n"
+    "        JSValue exc = JS_GetException(ctx);\n"
+    "        JSValue p = js_promise_resolve(ctx, ctx->promise_ctor, 1, vc(&exc), 1);\n"
+    "        JS_FreeValue(ctx, exc);\n"
+    "        return p;\n"
+    "    }"
+)
+hu_aiter_disp1_new = (
+    "    if (JS_IsException(method)) {\n"
+    "        if (unlikely(ctx->rt->hard_unwind_active)) return JS_EXCEPTION;\n"
+    "        JSValue exc = JS_GetException(ctx);\n"
+    "        JSValue p = js_promise_resolve(ctx, ctx->promise_ctor, 1, vc(&exc), 1);\n"
+    "        JS_FreeValue(ctx, exc); return p;\n"
+    "    }"
+)
+assert hu_aiter_disp1_old.count("\n") == hu_aiter_disp1_new.count("\n")
+if patched.count(hu_aiter_disp1_old) != 1:
+    raise ValueError("js_async_iterator_proto_dispose method hard unwind anchor changed")
+patched = patched.replace(hu_aiter_disp1_old, hu_aiter_disp1_new, 1)
+
+hu_aiter_disp2_old = (
+    "    if (JS_IsException(ret)) {\n"
+    "        JSValue exc = JS_GetException(ctx);\n"
+    "        JSValue p = js_promise_resolve(ctx, ctx->promise_ctor, 1, vc(&exc), 1);\n"
+    "        JS_FreeValue(ctx, exc);\n"
+    "        return p;\n"
+    "    }"
+)
+hu_aiter_disp2_new = (
+    "    if (JS_IsException(ret)) {\n"
+    "        if (unlikely(ctx->rt->hard_unwind_active)) return JS_EXCEPTION;\n"
+    "        JSValue exc = JS_GetException(ctx);\n"
+    "        JSValue p = js_promise_resolve(ctx, ctx->promise_ctor, 1, vc(&exc), 1);\n"
+    "        JS_FreeValue(ctx, exc); return p;\n"
+    "    }"
+)
+assert hu_aiter_disp2_old.count("\n") == hu_aiter_disp2_new.count("\n")
+if patched.count(hu_aiter_disp2_old) != 1:
+    raise ValueError("js_async_iterator_proto_dispose ret hard unwind anchor changed")
+patched = patched.replace(hu_aiter_disp2_old, hu_aiter_disp2_new, 1)
+
+hu_afsi1_old = (
+    "            } else if (JS_IteratorClose(ctx, s->sync_iter, false)) {\n"
+    "                err = JS_GetException(ctx);\n"
+    "                is_reject = 1;"
+)
+hu_afsi1_new = (
+    "            } else if (JS_IteratorClose(ctx, s->sync_iter, false)) {\n"
+    "                if (unlikely(ctx->rt->hard_unwind_active)) { JS_FreeValue(ctx, resolving_funcs[0]); JS_FreeValue(ctx, resolving_funcs[1]); JS_FreeValue(ctx, promise); return JS_EXCEPTION; }\n"
+    "                err = JS_GetException(ctx); is_reject = 1;"
+)
+assert hu_afsi1_old.count("\n") == hu_afsi1_new.count("\n")
+if patched.count(hu_afsi1_old) != 1:
+    raise ValueError("js_async_from_sync_iterator_next close hard unwind anchor changed")
+patched = patched.replace(hu_afsi1_old, hu_afsi1_new, 1)
+
+hu_afsi2_old = "    reject:\n        err = JS_GetException(ctx);\n        is_reject = 1;"
+hu_afsi2_new = (
+    "    reject:\n"
+    "        if (unlikely(ctx->rt->hard_unwind_active)) { JS_FreeValue(ctx, resolving_funcs[0]); JS_FreeValue(ctx, resolving_funcs[1]); JS_FreeValue(ctx, promise); return JS_EXCEPTION; }\n"
+    "        err = JS_GetException(ctx); is_reject = 1;"
+)
+assert hu_afsi2_old.count("\n") == hu_afsi2_new.count("\n")
+if patched.count(hu_afsi2_old) != 1:
+    raise ValueError("js_async_from_sync_iterator_next reject hard unwind anchor changed")
+patched = patched.replace(hu_afsi2_old, hu_afsi2_new, 1)
+
+hu_tacvt_old = (
+    "                if (flags & JS_PROP_REFLECT_DEFINE_PROPERTY) {\n"
+    "                    JS_FreeValue(ctx, JS_GetException(ctx));\n"
+    "                    return false;\n"
+    "                }"
+)
+hu_tacvt_new = (
+    "                if (flags & JS_PROP_REFLECT_DEFINE_PROPERTY) {\n"
+    "                    if (unlikely(ctx->rt->hard_unwind_active)) return -1;\n"
+    "                    JS_FreeValue(ctx, JS_GetException(ctx)); return false;\n"
+    "                }"
+)
+assert hu_tacvt_old.count("\n") == hu_tacvt_new.count("\n")
+if patched.count(hu_tacvt_old) != 1:
+    raise ValueError("ta_cvt_fail hard unwind anchor changed")
+patched = patched.replace(hu_tacvt_old, hu_tacvt_new, 1)
+
+hu_loadmod_old = (
+    "    fail:\n"
+    "        err = JS_GetException(ctx);\n"
+    "        ret = JS_Call(ctx, resolving_funcs[1], JS_UNDEFINED, 1, vc(&err));"
+)
+hu_loadmod_new = (
+    "    fail:\n"
+    "        if (unlikely(ctx->rt->hard_unwind_active)) return; err = JS_GetException(ctx);\n"
+    "        ret = JS_Call(ctx, resolving_funcs[1], JS_UNDEFINED, 1, vc(&err));"
+)
+assert hu_loadmod_old.count("\n") == hu_loadmod_new.count("\n")
+if patched.count(hu_loadmod_old) != 1:
+    raise ValueError("JS_LoadModuleInternal hard unwind anchor changed")
+patched = patched.replace(hu_loadmod_old, hu_loadmod_new, 1)
+
+hu_loadmod_ret_old = (
+    "    JS_LoadModuleInternal(ctx, basename, filename, vc(resolving_funcs),\n"
+    "                          attributes);\n"
+    "    JS_FreeValue(ctx, resolving_funcs[0]);\n"
+    "    JS_FreeValue(ctx, resolving_funcs[1]);\n"
+    "    return promise;"
+)
+hu_loadmod_ret_new = (
+    "    JS_LoadModuleInternal(ctx, basename, filename, vc(resolving_funcs),\n"
+    "                          attributes);\n"
+    "    JS_FreeValue(ctx, resolving_funcs[0]);\n"
+    "    JS_FreeValue(ctx, resolving_funcs[1]);\n"
+    "    if (unlikely(ctx->rt->hard_unwind_active)) { JS_FreeValue(ctx, promise); return JS_EXCEPTION; } return promise;"
+)
+assert hu_loadmod_ret_old.count("\n") == hu_loadmod_ret_new.count("\n")
+if patched.count(hu_loadmod_ret_old) != 1:
+    raise ValueError("JS_LoadModule hard unwind anchor changed")
+patched = patched.replace(hu_loadmod_ret_old, hu_loadmod_ret_new, 1)
+
+hu_dynimp_job_old = (
+    "    JS_FreeCString(ctx, filename);\n"
+    "    JS_FreeCString(ctx, basename);\n"
+    "    return JS_UNDEFINED;\n"
+    " exception:\n"
+    "    err = JS_GetException(ctx);"
+)
+hu_dynimp_job_new = (
+    "    JS_FreeCString(ctx, filename);\n"
+    "    JS_FreeCString(ctx, basename);\n"
+    "    return unlikely(ctx->rt->hard_unwind_active) ? JS_EXCEPTION : JS_UNDEFINED;\n"
+    " exception:\n"
+    "    if (unlikely(ctx->rt->hard_unwind_active)) { JS_FreeValue(ctx, token); JS_FreeCString(ctx, basename); JS_FreeCString(ctx, filename); return JS_EXCEPTION; } err = JS_GetException(ctx);"
+)
+assert hu_dynimp_job_old.count("\n") == hu_dynimp_job_new.count("\n")
+if patched.count(hu_dynimp_job_old) != 1:
+    raise ValueError("js_dynamic_import_job hard unwind anchor changed")
+patched = patched.replace(hu_dynimp_job_old, hu_dynimp_job_new, 1)
+
+hu_dynimp_old = (
+    " exception:\n    JS_FreeValue(ctx, attributes_obj);\n    err = JS_GetException(ctx);"
+)
+hu_dynimp_new = (
+    " exception:\n"
+    "    JS_FreeValue(ctx, attributes_obj);\n"
+    "    if (unlikely(ctx->rt->hard_unwind_active)) { JS_FreeValue(ctx, promise); promise = JS_EXCEPTION; goto done; } err = JS_GetException(ctx);"
+)
+assert hu_dynimp_old.count("\n") == hu_dynimp_new.count("\n")
+if patched.count(hu_dynimp_old) != 1:
+    raise ValueError("js_dynamic_import hard unwind anchor changed")
+patched = patched.replace(hu_dynimp_old, hu_dynimp_new, 1)
+
+hu_syncmod_old = (
+    "        fail:\n            *pvalue = JS_GetException(ctx);\n            return -1;"
+)
+hu_syncmod_new = (
+    "        fail:\n"
+    "            if (unlikely(ctx->rt->hard_unwind_active)) { *pvalue = JS_UNDEFINED; return -1; } *pvalue = JS_GetException(ctx);\n"
+    "            return -1;"
+)
+assert hu_syncmod_old.count("\n") == hu_syncmod_new.count("\n")
+if patched.count(hu_syncmod_old) != 1:
+    raise ValueError("js_execute_sync_module hard unwind anchor changed")
+patched = patched.replace(hu_syncmod_old, hu_syncmod_new, 1)
+
+hu_tlamod_old = (
+    "            ctx->rt->module_async_evaluation_next_timestamp++;\n"
+    "        js_execute_async_module(ctx, m);"
+)
+hu_tlamod_new = (
+    "            ctx->rt->module_async_evaluation_next_timestamp++;\n"
+    "        if (js_execute_async_module(ctx, m) < 0 && unlikely(ctx->rt->hard_unwind_active)) { *pvalue = JS_UNDEFINED; return -1; }"
+)
+assert hu_tlamod_old.count("\n") == hu_tlamod_new.count("\n")
+if patched.count(hu_tlamod_old) != 1:
+    raise ValueError("js_inner_module_evaluation tla hard unwind anchor changed")
+patched = patched.replace(hu_tlamod_old, hu_tlamod_new, 1)
+
+hu_evalmod_old = (
+    "    if (js_inner_module_evaluation(ctx, m, 0, &stack_top, &result) < 0) {\n"
+    "        while (stack_top != NULL) {"
+)
+hu_evalmod_new = (
+    "    if (js_inner_module_evaluation(ctx, m, 0, &stack_top, &result) < 0) {\n"
+    "        if (unlikely(ctx->rt->hard_unwind_active)) { while (stack_top != NULL) { m1 = stack_top; m1->status = JS_MODULE_STATUS_EVALUATED; m1->cycle_root = m; stack_top = m1->stack_prev; } return JS_EXCEPTION; } while (stack_top != NULL) {"
+)
+assert hu_evalmod_old.count("\n") == hu_evalmod_new.count("\n")
+if patched.count(hu_evalmod_old) != 1:
+    raise ValueError("js_evaluate_module hard unwind anchor changed")
+patched = patched.replace(hu_evalmod_old, hu_evalmod_new, 1)
+
 hu_catch_iter_old = (
     "                    JS_IteratorClose(ctx, sp[-1], true);\n                } else {"
 )
