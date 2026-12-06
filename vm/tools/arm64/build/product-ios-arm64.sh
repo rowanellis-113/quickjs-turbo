@@ -111,6 +111,21 @@ if [ "$with_macos" -eq 1 ]; then
 fi
 
 xcf_out="$out_dir/QuickJSTurbo.xcframework"
-rm -rf "$xcf_out"
-xcodebuild -create-xcframework "${xcf_args[@]}" -output "$xcf_out"
+xcf_stage_dir="$(mktemp -d "$out_dir/.QuickJSTurbo.xcframework.stage.XXXXXX")"
+xcf_tmp="$xcf_stage_dir/QuickJSTurbo.xcframework"
+cleanup_xcf_stage() {
+    rm -rf "$xcf_stage_dir"
+}
+trap cleanup_xcf_stage EXIT
+xcodebuild -create-xcframework "${xcf_args[@]}" -output "$xcf_tmp"
+if [ -e "$xcf_out" ]; then
+    xcf_prev="$xcf_stage_dir/QuickJSTurbo.xcframework.prev"
+    mv "$xcf_out" "$xcf_prev"
+    if ! mv "$xcf_tmp" "$xcf_out"; then
+        mv "$xcf_prev" "$xcf_out" || true
+        exit 1
+    fi
+else
+    mv "$xcf_tmp" "$xcf_out"
+fi
 printf '%s\n' "Apple ARM64 ($backend) XCFramework created: $xcf_out"

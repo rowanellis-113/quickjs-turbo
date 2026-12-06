@@ -91,6 +91,26 @@ cmake_policy(PUSH)
 if(POLICY CMP0137)
     cmake_policy(SET CMP0137 NEW)
 endif()
+function(_qjs_macos_arm64_write_probe_inputs out_file options_var definitions_var includes_var)
+    set(_content "")
+    foreach(_pair "QJS_PROBE_OPTIONS:${options_var}" "QJS_PROBE_DEFINITIONS:${definitions_var}"
+                  "QJS_PROBE_INCLUDES:${includes_var}")
+        string(REPLACE ":" ";" _parts "${_pair}")
+        list(GET _parts 0 _dst)
+        list(GET _parts 1 _src)
+        string(APPEND _content "set(${_dst}")
+        foreach(_item IN LISTS ${_src})
+            string(REPLACE "\\" "\\\\" _escaped "${_item}")
+            string(REPLACE "\"" "\\\"" _escaped "${_escaped}")
+            string(REPLACE "\$" "\\\$" _escaped "${_escaped}")
+            string(REPLACE ";" "\\;" _escaped "${_escaped}")
+            string(APPEND _content " \"${_escaped}\"")
+        endforeach()
+        string(APPEND _content ")\n")
+    endforeach()
+    file(WRITE "${out_file}" "${_content}")
+endfunction()
+
 function(_qjs_macos_arm64_check_abi)
     set(_source "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/abi-probe")
     set_property(
@@ -99,13 +119,16 @@ function(_qjs_macos_arm64_check_abi)
         PROPERTY CMAKE_CONFIGURE_DEPENDS "${_source}/CMakeLists.txt" "${_source}/abi.c")
     get_directory_property(_options COMPILE_OPTIONS)
     get_directory_property(_definitions COMPILE_DEFINITIONS)
+    get_directory_property(_includes INCLUDE_DIRECTORIES)
     # A separate project cannot resolve properties of the embedding project's targets.
-    if("${_options};${_definitions}" MATCHES [[\$<TARGET_]])
+    if("${_options};${_definitions};${_includes}" MATCHES [[\$<TARGET_]])
         set(frame_unavailable
             "MACOS_ARM64 cannot qualify target-dependent compiler settings"
             PARENT_SCOPE)
         return()
     endif()
+    set(_probe_inputs "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/qjs-arm64-abi-inputs.cmake")
+    _qjs_macos_arm64_write_probe_inputs("${_probe_inputs}" _options _definitions _includes)
     foreach(_config IN LISTS _qjs_macos_arm64_configs)
         if(NOT _qjs_macos_arm64_is_multi AND NOT CMAKE_BUILD_TYPE)
             set(_config "")
@@ -131,8 +154,7 @@ function(_qjs_macos_arm64_check_abi)
                 "-DCMAKE_OSX_DEPLOYMENT_TARGET:STRING=${CMAKE_OSX_DEPLOYMENT_TARGET}"
                 "-DCMAKE_C_FLAGS:STRING=${CMAKE_C_FLAGS}"
                 "-DCMAKE_C_FLAGS_${_upper}:STRING=${CMAKE_C_FLAGS_${_upper}}"
-                "-DQJS_PROBE_OPTIONS:STRING=${_options}"
-                "-DQJS_PROBE_DEFINITIONS:STRING=${_definitions}")
+                "-DQJS_PROBE_INPUTS:FILEPATH=${_probe_inputs}")
         # Check the same C options the probe received, including active generator expressions.
         separate_arguments(_flags UNIX_COMMAND "${CMAKE_C_FLAGS} ${CMAKE_C_FLAGS_${_upper}}")
         file(READ "${_probe_dir}/compile-options.txt" _evaluated_options)

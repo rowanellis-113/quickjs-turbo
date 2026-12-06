@@ -1,5 +1,25 @@
 # Pure-CMake pre-generated assembly bundle loader (zero Python dependency).
 # Verifies upstream pin and per-file SHA256 hashes from PREGEN-MANIFEST.json.
+function(_qjs_pregen_write_probe_inputs out_file options_var definitions_var includes_var)
+    set(_content "")
+    foreach(_pair "QJS_PROBE_OPTIONS:${options_var}" "QJS_PROBE_DEFINITIONS:${definitions_var}"
+                  "QJS_PROBE_INCLUDES:${includes_var}")
+        string(REPLACE ":" ";" _parts "${_pair}")
+        list(GET _parts 0 _dst)
+        list(GET _parts 1 _src)
+        string(APPEND _content "set(${_dst}")
+        foreach(_item IN LISTS ${_src})
+            string(REPLACE "\\" "\\\\" _escaped "${_item}")
+            string(REPLACE "\"" "\\\"" _escaped "${_escaped}")
+            string(REPLACE "\$" "\\\$" _escaped "${_escaped}")
+            string(REPLACE ";" "\\;" _escaped "${_escaped}")
+            string(APPEND _content " \"${_escaped}\"")
+        endforeach()
+        string(APPEND _content ")\n")
+    endforeach()
+    file(WRITE "${out_file}" "${_content}")
+endfunction()
+
 function(_qjs_pregen_verify_ndebug manifest_path bundle_debug_build configs is_multi)
     if(bundle_debug_build STREQUAL "ON")
         set(_expect_debug 1)
@@ -44,12 +64,16 @@ function(_qjs_pregen_verify_ndebug manifest_path bundle_debug_build configs is_m
                  "${_probe_src}/ndebug_probe.c")
     get_directory_property(_options COMPILE_OPTIONS)
     get_directory_property(_definitions COMPILE_DEFINITIONS)
-    if("${_options};${_definitions}" MATCHES [[\$<TARGET_]])
+    get_directory_property(_includes INCLUDE_DIRECTORIES)
+    if("${_options};${_definitions};${_includes}" MATCHES [[\$<TARGET_]])
         message(
             FATAL_ERROR
-                "Pregen bundle (${manifest_path}) cannot verify effective NDEBUG ABI when directory compile options/definitions depend on $<TARGET_...> generator expressions"
+                "Pregen bundle (${manifest_path}) cannot verify effective NDEBUG ABI when directory compile options/definitions/includes depend on $<TARGET_...> generator expressions"
         )
     endif()
+
+    set(_probe_inputs "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/qjs-pregen-abi-inputs.cmake")
+    _qjs_pregen_write_probe_inputs("${_probe_inputs}" _options _definitions _includes)
 
     cmake_policy(PUSH)
     if(POLICY CMP0137)
@@ -73,8 +97,7 @@ function(_qjs_pregen_verify_ndebug manifest_path bundle_debug_build configs is_m
             "-DCMAKE_SYSTEM_NAME:STRING=${CMAKE_SYSTEM_NAME}"
             "-DCMAKE_C_COMPILER:FILEPATH=${CMAKE_C_COMPILER}"
             "-DCMAKE_C_FLAGS:STRING=${CMAKE_C_FLAGS}"
-            "-DQJS_PROBE_OPTIONS:STRING=${_options}"
-            "-DQJS_PROBE_DEFINITIONS:STRING=${_definitions}"
+            "-DQJS_PROBE_INPUTS:FILEPATH=${_probe_inputs}"
             "-DQJS_PREGEN_EXPECT_DEBUG_BUILD:STRING=${_expect_debug}")
         if(is_multi)
             list(APPEND _cmake_flags "-DCMAKE_CONFIGURATION_TYPES:STRING=${_cfg_arg}")
