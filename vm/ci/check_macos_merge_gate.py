@@ -1,17 +1,29 @@
-"""Repeatable macOS merge gate covering header search, conditional interfaces, consumer run, and XCFramework staging."""
+"""Repeatable macOS merge gate covering header search, conditional interfaces, target options, Debug/pregen ABI, consumer run, and XCFramework staging."""
 
 from __future__ import annotations
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+import fcntl
 import json
 import os
 from pathlib import Path
+import re
 import signal
 import subprocess
-import sys
 import tempfile
 import time
+
+DEFAULT_NDEBUG_ABI_ERRORS = (
+    "Pregen bundle requires debug_build=OFF (NDEBUG defined, 24-byte JSString)",
+    "MACOS_ARM64 requires NDEBUG (24-byte JSString ABI)",
+    "MACOS_X86_64 requires NDEBUG (24-byte JSString layout)",
+)
+ARM64_FORBIDDEN_OPT_ERRORS = ("MACOS_ARM64 forbidden compile option '-fno-signed-zeros'",)
+_DIAG_LINE_RE = re.compile(
+    r"(?:^|\s)(?:fatal\s+)?error:|static_assert failed|CMake Error|MACOS_ARM64 forbidden compile option",
+    re.IGNORECASE,
+)
 
 
 def _run(cmd, *, cwd=None, env=None):
@@ -22,16 +34,21 @@ def _deploy_target(arch):
     return "12.0" if arch == "arm64" else "13.0"
 
 
+def _extract_diagnostic_lines(output: str) -> list[str]:
+    return [line for line in output.splitlines() if _DIAG_LINE_RE.search(line)]
+
+
 def _write_parent_case(
     case_dir: Path,
     *,
     vm_source: Path,
-    pregen_dir: Path,
+    pregen_dir: Path | None,
     backend: str,
     debugger: str,
     setup_cmake: str,
     headers: dict[str, str],
     with_consumer: bool = False,
+    use_pregen: bool = True,
 ):
     src = case_dir / "src"
     src.mkdir(parents=True, exist_ok=True)
@@ -62,6 +79,15 @@ def _write_parent_case(
             "add_executable(gate_consumer consumer.c)\n"
             "target_link_libraries(gate_consumer PRIVATE quickjs-turbo::qjs)\n"
         )
+    pregen_lines = ""
+    if use_pregen:
+        assert pregen_dir is not None
+        pregen_lines = (
+            'set(QJS_USE_PREGEN_ASM ON CACHE BOOL "" FORCE)\n'
+            f'set(QJS_PREGEN_DIR "{pregen_dir.as_posix()}" CACHE PATH "" FORCE)\n'
+        )
+    else:
+        pregen_lines = 'set(QJS_USE_PREGEN_ASM OFF CACHE BOOL "" FORCE)\n'
     (src / "CMakeLists.txt").write_text(
         "cmake_minimum_required(VERSION 3.20)\n"
         f"project(gate_{case_dir.name} LANGUAGES C)\n"
@@ -70,8 +96,7 @@ def _write_parent_case(
         'set(QJS_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)\n'
         'set(QJS_PROPERTY_IC ON CACHE BOOL "" FORCE)\n'
         f'set(QJS_DEBUGGER {debugger} CACHE BOOL "" FORCE)\n'
-        'set(QJS_USE_PREGEN_ASM ON CACHE BOOL "" FORCE)\n'
-        f'set(QJS_PREGEN_DIR "{pregen_dir.as_posix()}" CACHE PATH "" FORCE)\n'
+        f"{pregen_lines}"
         f'set(QJS_FRAME_BACKEND "{backend}" CACHE STRING "" FORCE)\n'
         f'add_subdirectory("{vm_source.as_posix()}" qjs_sub)\n'
         f"{consumer_block}",
@@ -85,19 +110,21 @@ def _check_case(
     *,
     name: str,
     vm_source: Path,
-    pregen_dir: Path,
+    pregen_dir: Path | None,
     arch: str,
     backend: str,
     debugger: str,
     setup_cmake: str,
     headers: dict[str, str],
     expect_build_ok: bool,
-    expect_err_substr: str = "NDEBUG",
+    expect_err_substrs: tuple[str, ...] = DEFAULT_NDEBUG_ABI_ERRORS,
     target: str = "qjs",
     with_consumer: bool = False,
     generator: str = "Ninja",
     config: str = "Release",
     extra_cmake: tuple[str, ...] = (),
+    use_pregen: bool = True,
+    expected_effective: str | None = None,
 ):
     src, bld = _write_parent_case(
         work / name,
@@ -108,6 +135,7 @@ def _check_case(
         setup_cmake=setup_cmake,
         headers=headers,
         with_consumer=with_consumer,
+        use_pregen=use_pregen,
     )
     cfg_cmd = [
         "cmake",
@@ -129,9 +157,10 @@ def _check_case(
             f"[{arch}/{name}] unexpected configure failure:\n{cfg.stdout}\n{cfg.stderr}"
         )
     backend_info = json.loads((bld / "qjs_sub/interpreter-backend.json").read_text("utf-8"))
-    if backend_info["effective"] != backend:
+    want_effective = expected_effective if expected_effective is not None else backend
+    if backend_info["effective"] != want_effective:
         raise AssertionError(
-            f"[{arch}/{name}] expected backend {backend}, got {backend_info}"
+            f"[{arch}/{name}] expected backend {want_effective}, got {backend_info}"
         )
     bld_cmd = ["cmake", "--build", str(bld), "--parallel", "4", "--target", target]
     if generator != "Ninja":
@@ -144,11 +173,15 @@ def _check_case(
     else:
         if res.returncode == 0:
             raise AssertionError(
-                f"[{arch}/{name}] expected build rejection with {expect_err_substr!r}, but build succeeded"
+                f"[{arch}/{name}] expected build rejection matching {expect_err_substrs!r}, but build succeeded"
             )
-        if expect_err_substr not in combined:
+        diag_lines = _extract_diagnostic_lines(combined)
+        if not any(
+            substr in line for line in diag_lines for substr in expect_err_substrs
+        ):
             raise AssertionError(
-                f"[{arch}/{name}] expected {expect_err_substr!r} in build error:\n{combined}"
+                f"[{arch}/{name}] expected diagnostic line matching {expect_err_substrs!r}, "
+                f"got diagnostic lines {diag_lines!r}\nFull output:\n{combined}"
             )
     return bld
 
@@ -156,6 +189,33 @@ def _check_case(
 def check_header_and_conditional_matrix(
     work: Path, vm_source: Path, pregen_dir: Path, arch: str, backend: str, debugger: str
 ):
+    # Self-test: unrelated compiler failure MUST NOT be misclassified as an ABI diagnostic pass.
+    unrelated_masked = False
+    try:
+        _check_case(
+            work,
+            name="selftest_unrelated_error",
+            vm_source=vm_source,
+            pregen_dir=pregen_dir,
+            arch=arch,
+            backend=backend,
+            debugger=debugger,
+            setup_cmake=(
+                'include_directories("${CMAKE_CURRENT_SOURCE_DIR}/inc")\n'
+                "add_compile_options(-include application_config.h)"
+            ),
+            headers={"inc/application_config.h": "#error UNRELATED_COMPILE_FAILURE"},
+            expect_build_ok=False,
+        )
+        unrelated_masked = True
+    except AssertionError as exc:
+        if "expected diagnostic line matching" not in str(exc):
+            raise
+    if unrelated_masked:
+        raise AssertionError(
+            f"[{arch}] gate falsely accepted #error UNRELATED_COMPILE_FAILURE as an ABI error"
+        )
+
     # Row 1: Header search (two normal dirs, SYSTEM + normal dir, mixed dir + INTERFACE target)
     _check_case(
         work,
@@ -328,6 +388,194 @@ def check_header_and_conditional_matrix(
     print(f"MERGE_GATE_HEADERS_AND_COND_IFACE_OK arch={arch} backend={backend}")
 
 
+def check_arm64_interface_fp_options(
+    work: Path, vm_source: Path, pregen_dir: Path, debugger: str
+):
+    # Verify forbidden FP flags (e.g. -fno-signed-zeros) passed via parent INTERFACE
+    # libraries (unconditional, conditional Release, transitive) are rejected on BOTH
+    # qjs-core and qjs, while Debug-only conditional flags remain accepted in Release.
+    for target in ("qjs-core", "qjs"):
+        _check_case(
+            work,
+            name=f"arm64_iface_nsz_{target.replace('-', '_')}",
+            vm_source=vm_source,
+            pregen_dir=pregen_dir,
+            arch="arm64",
+            backend="MACOS_ARM64",
+            debugger=debugger,
+            setup_cmake=(
+                "add_library(fp_cfg INTERFACE)\n"
+                "target_compile_options(fp_cfg INTERFACE -fno-signed-zeros)\n"
+                "link_libraries(fp_cfg)"
+            ),
+            headers={},
+            expect_build_ok=False,
+            expect_err_substrs=ARM64_FORBIDDEN_OPT_ERRORS,
+            target=target,
+        )
+    _check_case(
+        work,
+        name="arm64_iface_nsz_release_cond",
+        vm_source=vm_source,
+        pregen_dir=pregen_dir,
+        arch="arm64",
+        backend="MACOS_ARM64",
+        debugger=debugger,
+        setup_cmake=(
+            "add_library(leaf_fp INTERFACE)\n"
+            "target_compile_options(leaf_fp INTERFACE $<$<CONFIG:Release>:-fno-signed-zeros>)\n"
+            "add_library(mid_fp INTERFACE)\n"
+            "target_link_libraries(mid_fp INTERFACE $<$<CONFIG:Release>:leaf_fp>)\n"
+            "link_libraries(mid_fp)"
+        ),
+        headers={},
+        expect_build_ok=False,
+        expect_err_substrs=ARM64_FORBIDDEN_OPT_ERRORS,
+        target="qjs",
+    )
+    _check_case(
+        work,
+        name="arm64_iface_nsz_debug_only_ok",
+        vm_source=vm_source,
+        pregen_dir=pregen_dir,
+        arch="arm64",
+        backend="MACOS_ARM64",
+        debugger=debugger,
+        setup_cmake=(
+            "add_library(fp_cfg INTERFACE)\n"
+            "target_compile_options(fp_cfg INTERFACE $<$<CONFIG:Debug>:-fno-signed-zeros>)\n"
+            "link_libraries(fp_cfg)"
+        ),
+        headers={},
+        expect_build_ok=True,
+        target="qjs",
+    )
+    print("MERGE_GATE_ARM64_IFACE_FP_OK rejects=unconditional,release-transitive accepts=debug-only")
+
+
+def check_x86_debug_and_pregen_ndebug(
+    work: Path,
+    vm_source: Path,
+    pregen_dir: Path,
+    debugger: str,
+    run_native: bool,
+):
+    # 1. Default Debug source build + AUTO -> falls back to PORTABLE and runs 21 * 2 == 42
+    bld_auto = _check_case(
+        work,
+        name="x86_src_debug_auto_portable",
+        vm_source=vm_source,
+        pregen_dir=None,
+        arch="x86_64",
+        backend="AUTO",
+        expected_effective="PORTABLE",
+        debugger=debugger,
+        setup_cmake="",
+        headers={},
+        expect_build_ok=True,
+        target="gate_consumer",
+        with_consumer=True,
+        config="Debug",
+        use_pregen=False,
+    )
+    exe_auto = bld_auto / "gate_consumer"
+    archs = _run(["lipo", "-archs", str(exe_auto)]).stdout.strip()
+    if archs != "x86_64":
+        raise AssertionError(f"Expected Debug PORTABLE consumer arch x86_64, got {archs!r}")
+    if run_native:
+        out = _run([str(exe_auto)])
+        if out.returncode != 0 or out.stdout.strip() != "42":
+            raise AssertionError(
+                f"Debug PORTABLE consumer 21 * 2 != 42: rc={out.returncode} out={out.stdout!r} err={out.stderr!r}"
+            )
+
+    # 2. Default Debug source build + explicit MACOS_X86_64 -> fails fast at configure time
+    src_exp, bld_exp = _write_parent_case(
+        work / "x86_src_debug_explicit_reject",
+        vm_source=vm_source,
+        pregen_dir=None,
+        backend="MACOS_X86_64",
+        debugger=debugger,
+        setup_cmake="",
+        headers={},
+        with_consumer=False,
+        use_pregen=False,
+    )
+    cfg_exp = _run(
+        [
+            "cmake",
+            "-S",
+            str(src_exp),
+            "-B",
+            str(bld_exp),
+            "-G",
+            "Ninja",
+            "-DCMAKE_BUILD_TYPE=Debug",
+            "-DCMAKE_OSX_ARCHITECTURES=x86_64",
+            "-DCMAKE_OSX_DEPLOYMENT_TARGET=13.0",
+        ]
+    )
+    cfg_exp_text = " ".join((cfg_exp.stdout + " " + cfg_exp.stderr).split())
+    if cfg_exp.returncode == 0 or "MACOS_X86_64 requires NDEBUG (24-byte JSString layout)" not in cfg_exp_text:
+        raise AssertionError(
+            f"Expected explicit MACOS_X86_64 Debug source configure rejection:\n{cfg_exp.stdout}\n{cfg_exp.stderr}"
+        )
+
+    # 3. Single-config Debug + -DNDEBUG + Release pregen -> selects MACOS_X86_64 and returns 42
+    bld_dbg_nd = _check_case(
+        work,
+        name="x86_pregen_debug_with_ndebug",
+        vm_source=vm_source,
+        pregen_dir=pregen_dir,
+        arch="x86_64",
+        backend="AUTO",
+        expected_effective="MACOS_X86_64",
+        debugger=debugger,
+        setup_cmake="",
+        headers={},
+        expect_build_ok=True,
+        target="gate_consumer",
+        with_consumer=True,
+        config="Debug",
+        extra_cmake=("-DCMAKE_C_FLAGS=-DNDEBUG",),
+        use_pregen=True,
+    )
+    exe_dbg_nd = bld_dbg_nd / "gate_consumer"
+    archs = _run(["lipo", "-archs", str(exe_dbg_nd)]).stdout.strip()
+    if archs != "x86_64":
+        raise AssertionError(f"Expected Debug+NDEBUG consumer arch x86_64, got {archs!r}")
+    if run_native:
+        out = _run([str(exe_dbg_nd)])
+        if out.returncode != 0 or out.stdout.strip() != "42":
+            raise AssertionError(
+                f"Debug+NDEBUG consumer 21 * 2 != 42: rc={out.returncode} out={out.stdout!r} err={out.stderr!r}"
+            )
+
+    # 4. Single-config Debug + -DNDEBUG overridden by INTERFACE -UNDEBUG -> real targets still reject
+    for target in ("qjs-core", "qjs"):
+        _check_case(
+            work,
+            name=f"x86_pregen_debug_ndebug_iface_undef_{target.replace('-', '_')}",
+            vm_source=vm_source,
+            pregen_dir=pregen_dir,
+            arch="x86_64",
+            backend="MACOS_X86_64",
+            debugger=debugger,
+            setup_cmake=(
+                "add_library(undef_cfg INTERFACE)\n"
+                "target_compile_options(undef_cfg INTERFACE -UNDEBUG)\n"
+                "link_libraries(undef_cfg)"
+            ),
+            headers={},
+            expect_build_ok=False,
+            target=target,
+            config="Debug",
+            extra_cmake=("-DCMAKE_C_FLAGS=-DNDEBUG",),
+            use_pregen=True,
+        )
+    print(f"MERGE_GATE_X86_DEBUG_ABI_OK executed={run_native}")
+
+
 def check_consumer(
     work: Path,
     vm_source: Path,
@@ -366,7 +614,8 @@ def check_consumer(
 
 
 def check_xcframework_publish(work: Path, vm_source: Path):
-    # Row 4: Real product-ios-arm64.sh failure/SIGTERM preservation + concurrent native/portable slice isolation
+    # Row 4: Real product-ios-arm64.sh failure/SIGTERM (during build AND while blocked on publish lock)
+    # preservation + concurrent native/portable slice isolation
     script = vm_source / "tools/arm64/build/product-ios-arm64.sh"
     fakebin = work / "xcf_fakebin"
     fakebin.mkdir(parents=True, exist_ok=True)
@@ -436,7 +685,10 @@ def check_xcframework_publish(work: Path, vm_source: Path):
         "    dst = out / slice_name\n"
         "    dst.mkdir(parents=True, exist_ok=True)\n"
         "    shutil.copy2(lib, dst / 'libqjs.a')\n"
-        "(out / 'manifest.json').write_text(json.dumps(slices, sort_keys=True))\n",
+        "(out / 'manifest.json').write_text(json.dumps(slices, sort_keys=True))\n"
+        "done_marker = os.environ.get('FAKE_XCB_DONE')\n"
+        "if done_marker:\n"
+        "    Path(done_marker).write_text('done')\n",
         encoding="utf-8",
     )
     fake_xcbuild.chmod(0o755)
@@ -482,13 +734,52 @@ def check_xcframework_publish(work: Path, vm_source: Path):
     proc.send_signal(signal.SIGTERM)
     proc.wait(timeout=10)
     if (xcf / "sentinel.txt").read_text("utf-8").strip() != "OLD_BUNDLE":
-        raise AssertionError("Old XCFramework lost after SIGTERM")
+        raise AssertionError("Old XCFramework lost after SIGTERM during xcodebuild")
     if list(out_dir.glob(".QuickJSTurbo.xcframework.stage.*")) or list(
         build_root.glob(".apple-arm64.stage.*")
     ):
-        raise AssertionError("Leftover staging directory after SIGTERM")
+        raise AssertionError("Leftover staging directory after SIGTERM during xcodebuild")
 
-    # 4C: Concurrent native + portable builds sharing the exact same build_root & out_dir
+    # 4C: SIGTERM while blocked waiting on publish lock -> cancelled publish MUST NOT replace old bundle
+    lock_path = out_dir / ".QuickJSTurbo.xcframework.lock"
+    xcb_done = work / "lock_wait_xcb_done"
+    with open(lock_path, "a+") as lock_fd:
+        fcntl.flock(lock_fd.fileno(), fcntl.LOCK_EX)
+        env_lock = dict(base_env, FAKE_XCB_DONE=str(xcb_done), FAKE_RUN_ID="cancelled_lock_wait")
+        proc_lock = subprocess.Popen(
+            ["bash", str(script), str(build_root), str(out_dir), "--with-macos"],
+            env=env_lock,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        deadline = time.time() + 10
+        while not xcb_done.exists() and time.time() < deadline:
+            time.sleep(0.05)
+        if not xcb_done.exists():
+            proc_lock.kill()
+            raise AssertionError("Simulated xcodebuild never finished before lock-wait SIGTERM test")
+        # Allow script to enter Python flock wait while we hold LOCK_EX.
+        time.sleep(0.3)
+        if proc_lock.poll() is not None:
+            raise AssertionError(
+                f"Publish process exited unexpectedly while lock was held: rc={proc_lock.returncode}"
+            )
+        proc_lock.send_signal(signal.SIGTERM)
+        rc_lock = proc_lock.wait(timeout=10)
+        if rc_lock == 0:
+            raise AssertionError("Cancelled publish process unexpectedly returned 0")
+    # Lock is now released; give any stray child a moment to reveal a race if it survived.
+    time.sleep(0.2)
+    if not (xcf / "sentinel.txt").exists() or (xcf / "sentinel.txt").read_text("utf-8").strip() != "OLD_BUNDLE":
+        raise AssertionError("Cancelled XCFramework publish replaced old bundle after lock release")
+    if (xcf / "manifest.json").exists():
+        raise AssertionError("Cancelled XCFramework publish leaked new manifest into old bundle")
+    if list(out_dir.glob(".QuickJSTurbo.xcframework.stage.*")) or list(
+        build_root.glob(".apple-arm64.stage.*")
+    ):
+        raise AssertionError("Leftover staging directory after lock-wait SIGTERM")
+
+    # 4D: Concurrent native + portable builds sharing the exact same build_root & out_dir
     def publish(idx: int, portable: bool):
         env = dict(
             base_env,
@@ -522,7 +813,7 @@ def check_xcframework_publish(work: Path, vm_source: Path):
     origins = {(v.split(":")[0], v.split(":")[1]) for v in manifest.values()}
     if len(origins) != 1:
         raise AssertionError(f"Mixed slices from different builds in XCFramework: {manifest}")
-    print(f"MERGE_GATE_XCFRAMEWORK_OK origin={next(iter(origins))} slices=3")
+    print(f"MERGE_GATE_XCFRAMEWORK_OK origin={next(iter(origins))} slices=3 lock_cancel=OK")
 
 
 def main():
@@ -543,6 +834,12 @@ def main():
         check_header_and_conditional_matrix(
             work, vm_source, pregen_dir, args.arch, args.backend, args.debugger
         )
+        if args.arch == "arm64":
+            check_arm64_interface_fp_options(work, vm_source, pregen_dir, args.debugger)
+        else:
+            check_x86_debug_and_pregen_ndebug(
+                work, vm_source, pregen_dir, args.debugger, args.run_consumer
+            )
         check_consumer(
             work, vm_source, pregen_dir, args.arch, args.backend, args.debugger, args.run_consumer
         )

@@ -64,7 +64,7 @@ cleanup_xcf_stage() {
 handle_signal() {
     local sig="$1"
     if [ -n "$child_pid" ]; then
-        kill "-$sig" "$child_pid" 2> /dev/null || true
+        kill -TERM "$child_pid" 2> /dev/null || true
         wait "$child_pid" 2> /dev/null || true
     fi
     cleanup_xcf_stage
@@ -138,12 +138,16 @@ xcodebuild -create-xcframework "${xcf_args[@]}" -output "$xcf_tmp" &
 child_pid=$!
 wait "$child_pid"
 child_pid=""
-python3 - "$xcf_tmp" "$xcf_out" "$xcf_lock" << 'PY'
+python3 - "$xcf_tmp" "$xcf_out" "$xcf_lock" << 'PY' &
 import ctypes
 import errno
 import fcntl
 import os
+import signal
 import sys
+
+signal.signal(signal.SIGINT, signal.SIG_DFL)
+signal.signal(signal.SIGTERM, signal.SIG_DFL)
 
 src, dst, lock_path = sys.argv[1], sys.argv[2], sys.argv[3]
 libc = ctypes.CDLL(None, use_errno=True)
@@ -163,4 +167,7 @@ with open(lock_path, "a+") as lock_fd:
             err = ctypes.get_errno()
             raise OSError(err, os.strerror(err), src, None, dst)
 PY
+child_pid=$!
+wait "$child_pid"
+child_pid=""
 printf '%s\n' "Apple ARM64 ($backend) XCFramework created: $xcf_out"

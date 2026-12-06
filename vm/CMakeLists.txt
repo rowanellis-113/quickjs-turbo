@@ -563,6 +563,19 @@ if(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_ARM64")
     file(WRITE "${_qjs_macos_arm64_lib_abi_check}"
          "#include \"${CMAKE_CURRENT_SOURCE_DIR}/cmake/arm64/macos/abi-probe/abi.c\"\n")
     target_sources(qjs PRIVATE "${_qjs_macos_arm64_lib_abi_check}")
+    include(cmake/arm64/macos/CompileOptionsCheck.cmake)
+    qjs_macos_arm64_register_flag_checks()
+elseif(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_X86_64" AND NOT QJS_USE_PREGEN_ASM)
+    set(_qjs_macos_x86_abi_dir "${CMAKE_CURRENT_BINARY_DIR}/generated/macos-x86-abi")
+    file(MAKE_DIRECTORY "${_qjs_macos_x86_abi_dir}")
+    string(CONCAT _qjs_macos_x86_abi_src "#ifndef NDEBUG\n"
+                  "#error MACOS_X86_64 requires NDEBUG (24-byte JSString layout)\n" "#endif\n")
+    file(WRITE "${_qjs_macos_x86_abi_dir}/macos-x86-abi-check-core.c"
+         "${_qjs_macos_x86_abi_src}typedef int qjs_macos_x86_abi_check_core;\n")
+    file(WRITE "${_qjs_macos_x86_abi_dir}/macos-x86-abi-check-lib.c"
+         "${_qjs_macos_x86_abi_src}typedef int qjs_macos_x86_abi_check_lib;\n")
+    target_sources(qjs-core PRIVATE "${_qjs_macos_x86_abi_dir}/macos-x86-abi-check-core.c")
+    target_sources(qjs PRIVATE "${_qjs_macos_x86_abi_dir}/macos-x86-abi-check-lib.c")
 endif()
 add_library(qjs::qjs ALIAS qjs)
 add_library(quickjs-turbo::qjs ALIAS qjs)

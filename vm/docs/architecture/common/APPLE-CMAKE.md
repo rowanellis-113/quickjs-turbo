@@ -14,7 +14,7 @@ QuickJS-Turbo uses **zero JIT** and allocates **0 RWX** memory pages, so its ahe
 | iOS & iPadOS Simulator | `arm64` (`iphonesimulator`) | **`MACOS_ARM64`** | Native Mach-O ARM64 register VM + CVM; `QJS_BUILD_CLI=OFF` auto-defaulted. |
 | iOS & iPadOS Simulator | `x86_64` (`iphonesimulator`) | **`MACOS_X86_64`** | Native Mach-O x86-64 register VM + CVM; `QJS_BUILD_CLI=OFF` auto-defaulted. |
 | Property inline caches disabled | `arm64` | `PORTABLE` | The native ARM64 generator requires `QJS_PROPERTY_IC=ON`. |
-| Single-pass fat / Sanitizers / `arm64e` | `arm64;x86_64` / `arm64e` / ASan | `PORTABLE` *(auto fallback)* | Build per-arch slices separately for native Mach-O backends, or let `AUTO` fall back to `PORTABLE`. On `arm64`, `Debug`/`-O0` also falls back to `PORTABLE` (on Intel `x86_64` with Ninja, `Debug` + `AUTO` still selects `MACOS_X86_64`). |
+| Single-pass fat / Sanitizers / `arm64e` / `Debug` | `arm64;x86_64` / `arm64e` / ASan / `Debug` | `PORTABLE` *(auto fallback)* | Build per-arch slices separately for native Mach-O backends, or let `AUTO` fall back to `PORTABLE`. Default `Debug` builds (without `-DNDEBUG`, 40-byte `JSString`) fall back to `PORTABLE` on both `arm64` and `x86_64` (and fail fast when `MACOS_ARM64` or `MACOS_X86_64` is explicitly requested). |
 
 ---
 
@@ -55,9 +55,9 @@ target_link_libraries(my_app PRIVATE quickjs-turbo::qjs)
 > **Note for multi-config generators (`-G Xcode`, `-G "Ninja Multi-Config"`)**:
 > - Source-generated native assembly requires `-G Ninja` (for `compile_commands.json` and build ordering).
 > - To use `-G Xcode` or `-G "Ninja Multi-Config"` with a Release pregen bundle (`MACOS_ARM64` / `MACOS_X86_64`), export the bundle once with Ninja (`python3 vm/tools/common/export-pregen.py`), then pass `-DQJS_USE_PREGEN_ASM=ON -DQJS_PREGEN_DIR=<path> -DCMAKE_CONFIGURATION_TYPES=Release` (or another Release-ABI configuration list without `Debug`, because `Debug` and `Release` have incompatible `JSString` struct layouts: `40 B` vs `24 B`).
-> - If `CMAKE_CONFIGURATION_TYPES` still includes `Debug`: on `arm64`, `QJS_FRAME_BACKEND=AUTO` falls back to `PORTABLE` for the entire multi-config tree; on `x86_64` (or explicit `MACOS_ARM64` / `MACOS_X86_64`), pregen configuration fails fast until `CMAKE_CONFIGURATION_TYPES` matches the bundle's `debug_build` ABI.
-> - Without pregen, `QJS_FRAME_BACKEND=AUTO` falls back to `PORTABLE` on multi-config generators and on `arm64` `Debug` builds (on Intel `x86_64` with single-config `-G Ninja`, `Debug` + `AUTO` still selects `MACOS_X86_64`).
-> - In single-pass `add_subdirectory` embedding, configure-time checks reject known incompatibilities (`Debug`, sanitizers, multi-arch fat builds, unsupported compiler flags), while final ABI verification (`NDEBUG`, `sizeof(JSString)`, force-included headers, and conditional interface target flags) is enforced directly when compiling the real `qjs-core` and `qjs` targets.
+> - If `CMAKE_CONFIGURATION_TYPES` still includes `Debug` (without `-DNDEBUG`), `QJS_FRAME_BACKEND=AUTO` falls back to `PORTABLE` for the entire multi-config tree on both `arm64` and `x86_64`, while explicit `MACOS_ARM64` / `MACOS_X86_64` fails fast at configure time with the ABI reason.
+> - Without pregen, `QJS_FRAME_BACKEND=AUTO` falls back to `PORTABLE` on multi-config generators and on default `Debug` builds (without `-DNDEBUG`) on both `arm64` and `x86_64`. On `x86_64`, single-config `Debug` with explicit `-DNDEBUG` (24-byte `JSString`) remains compatible with `MACOS_X86_64` (source and Release pregen).
+> - In single-pass `add_subdirectory` embedding, configure-time checks reject known incompatibilities (`Debug` without `-DNDEBUG`, sanitizers, multi-arch fat builds, unsupported compiler flags), while final ABI verification (`NDEBUG`, `sizeof(JSString)`, force-included headers, conditional interface target flags, and `MACOS_ARM64` effective compile options) is enforced directly on the real `qjs-core` and `qjs` targets.
 
 ---
 

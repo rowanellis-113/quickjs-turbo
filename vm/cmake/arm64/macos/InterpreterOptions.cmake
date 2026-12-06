@@ -244,7 +244,7 @@ function(_qjs_macos_arm64_check_abi)
             elseif(
                 _flag
                 MATCHES
-                "^(-Ofast|-ffast-math|-ffinite-math-only|-funsafe-math-optimizations|-fno-signed-zeros|-freciprocal-math|-fassociative-math|-fno-trapping-math|-fsingle-precision-constant)$"
+                "^(-Ofast|-ffast-math|-ffinite-math-only|-funsafe-math-optimizations|-fno-signed-zeros|-freciprocal-math|-fassociative-math|-fno-trapping-math|-fsingle-precision-constant|-ffp-contract=fast|-fno-honor-nans|-fno-honor-infinities)$"
             )
                 set(frame_unavailable
                     "MACOS_ARM64 requires IEEE double arithmetic, signed zero and NaN semantics"
