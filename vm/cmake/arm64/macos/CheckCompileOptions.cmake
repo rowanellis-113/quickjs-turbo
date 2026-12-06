@@ -195,7 +195,11 @@ endif()
 
 # Expand any @response-file arguments referenced in target/source/File API fragments.
 # Keep the regex match and filesystem check in separate if() statements so
-# CMAKE_MATCH_1 is expanded after MATCHES rather than before it.
+# CMAKE_MATCH_1 is expanded after MATCHES rather than before it. Resolve relative
+# response files strictly against QJS_CHECK_COMPILE_DIR (the generator's actual
+# compiler working directory: top-level CMAKE_BINARY_DIR for Ninja, target binary
+# directory for Makefiles) so a same-named file in another directory cannot shadow
+# the response file that the compiler actually reads.
 set(_expanded_flags "")
 set(_rsp_queue "${_flags}")
 set(_rsp_seen "")
@@ -205,20 +209,27 @@ while(_rsp_queue)
     if(_f_item MATCHES "^@(.+)$")
         set(_rsp_candidate "${CMAKE_MATCH_1}")
         set(_rsp_resolved "")
-        if(EXISTS "${_rsp_candidate}" AND NOT IS_DIRECTORY "${_rsp_candidate}")
-            set(_rsp_resolved "${_rsp_candidate}")
+        if(IS_ABSOLUTE "${_rsp_candidate}")
+            if(EXISTS "${_rsp_candidate}" AND NOT IS_DIRECTORY "${_rsp_candidate}")
+                set(_rsp_resolved "${_rsp_candidate}")
+            endif()
+        elseif(DEFINED QJS_CHECK_COMPILE_DIR AND NOT QJS_CHECK_COMPILE_DIR STREQUAL "")
+            if(EXISTS "${QJS_CHECK_COMPILE_DIR}/${_rsp_candidate}"
+               AND NOT IS_DIRECTORY "${QJS_CHECK_COMPILE_DIR}/${_rsp_candidate}")
+                set(_rsp_resolved "${QJS_CHECK_COMPILE_DIR}/${_rsp_candidate}")
+            endif()
         elseif(
-            NOT IS_ABSOLUTE "${_rsp_candidate}"
-            AND DEFINED QJS_CHECK_BINARY_DIR
-            AND EXISTS "${QJS_CHECK_BINARY_DIR}/${_rsp_candidate}"
-            AND NOT IS_DIRECTORY "${QJS_CHECK_BINARY_DIR}/${_rsp_candidate}")
-            set(_rsp_resolved "${QJS_CHECK_BINARY_DIR}/${_rsp_candidate}")
-        elseif(
-            NOT IS_ABSOLUTE "${_rsp_candidate}"
-            AND DEFINED QJS_CHECK_TOP_BINARY_DIR
+            DEFINED QJS_CHECK_TOP_BINARY_DIR
             AND EXISTS "${QJS_CHECK_TOP_BINARY_DIR}/${_rsp_candidate}"
             AND NOT IS_DIRECTORY "${QJS_CHECK_TOP_BINARY_DIR}/${_rsp_candidate}")
             set(_rsp_resolved "${QJS_CHECK_TOP_BINARY_DIR}/${_rsp_candidate}")
+        elseif(
+            DEFINED QJS_CHECK_BINARY_DIR
+            AND EXISTS "${QJS_CHECK_BINARY_DIR}/${_rsp_candidate}"
+            AND NOT IS_DIRECTORY "${QJS_CHECK_BINARY_DIR}/${_rsp_candidate}")
+            set(_rsp_resolved "${QJS_CHECK_BINARY_DIR}/${_rsp_candidate}")
+        elseif(EXISTS "${_rsp_candidate}" AND NOT IS_DIRECTORY "${_rsp_candidate}")
+            set(_rsp_resolved "${_rsp_candidate}")
         endif()
         if(_rsp_resolved)
             set(_rsp_loaded TRUE)

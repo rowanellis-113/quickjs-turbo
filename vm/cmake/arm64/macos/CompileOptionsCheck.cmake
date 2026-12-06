@@ -53,9 +53,16 @@ function(_qjs_macos_arm64_write_target_flag_file target_name bin_dir top_bin_dir
         endforeach()
     endif()
 
+    if(CMAKE_GENERATOR MATCHES "Makefiles")
+        set(_compile_dir "${bin_dir}")
+    else()
+        set(_compile_dir "${top_bin_dir}")
+    endif()
+
     string(
         CONCAT _content
                "set(QJS_CHECK_CONFIG [======[$<CONFIG>]======])\n"
+               "set(QJS_CHECK_COMPILE_DIR [======[${_compile_dir}]======])\n"
                "set(QJS_CHECK_BINARY_DIR [======[${bin_dir}]======])\n"
                "set(QJS_CHECK_TOP_BINARY_DIR [======[${top_bin_dir}]======])\n"
                "set(QJS_CHECK_C_FLAGS [======[${_vm_c_flags}]======])\n"
@@ -113,6 +120,12 @@ function(qjs_macos_arm64_register_flag_checks)
         endif()
     endforeach()
 
+    if(CMAKE_GENERATOR MATCHES "Makefiles")
+        set(_check_work_dir "${CMAKE_CURRENT_BINARY_DIR}")
+    else()
+        set(_check_work_dir "${CMAKE_BINARY_DIR}")
+    endif()
+
     foreach(_pair "qjs-core:qjs-macos-arm64-flags-check-core" "qjs:qjs-macos-arm64-flags-check-lib")
         string(REPLACE ":" ";" _parts "${_pair}")
         list(GET _parts 0 _target_name)
@@ -124,6 +137,7 @@ function(qjs_macos_arm64_register_flag_checks)
             "${_check_target}"
             COMMAND "${CMAKE_COMMAND}" "-DQJS_FLAGS_FILE=${_flags_file}"
                     "-DQJS_TARGET_NAME=${_target_name}" -P "${_script}"
+            WORKING_DIRECTORY "${_check_work_dir}"
             COMMENT "Verify MACOS_ARM64 effective compile options for ${_target_name}")
         add_dependencies("${_target_name}" "${_check_target}")
         get_target_property(_existing_launch "${_target_name}" RULE_LAUNCH_COMPILE)

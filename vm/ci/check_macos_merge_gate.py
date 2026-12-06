@@ -696,6 +696,86 @@ def check_arm64_interface_fp_options(work: Path, vm_source: Path, pregen_dir: Pa
         expect_build_ok=True,
         target="qjs",
     )
+    # Relative @sdk-flags.rsp shadowing check under Ninja: Ninja runs clang from the
+    # top-level build directory, NOT the VM subdirectory (qjs_sub/).
+    # - Case A: top-level sdk-flags.rsp has -Wall, qjs_sub/sdk-flags.rsp has -fno-signed-zeros
+    #   -> BOTH standalone CheckCompileOptions and full qjs build MUST SUCCEED.
+    # - Case B (swapped): top-level has -fno-signed-zeros, qjs_sub/ has -Wall
+    #   -> standalone CheckCompileOptions MUST REJECT AND full qjs build MUST FAIL before extra.c.o.
+    for rel_name, top_rsp, sub_rsp, expect_ok in (
+        ("arm64_rel_rsp_top_wall_sub_nsz_ok", "-Wall\n", "-fno-signed-zeros\n", True),
+        ("arm64_rel_rsp_top_nsz_sub_wall_reject", "-fno-signed-zeros\n", "-Wall\n", False),
+    ):
+        src_rel, bld_rel = _write_parent_case(
+            work / rel_name,
+            vm_source=vm_source,
+            pregen_dir=pregen_dir,
+            backend="MACOS_ARM64",
+            debugger=debugger,
+            setup_cmake="",
+            post_cmake=(
+                "target_sources(qjs PRIVATE $<$<CONFIG:Release>:${CMAKE_CURRENT_SOURCE_DIR}/extra.c>)\n"
+                'set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/extra.c" '
+                'TARGET_DIRECTORY qjs PROPERTIES COMPILE_OPTIONS "@sdk-flags.rsp")'
+            ),
+            headers={"extra.c": "int qjs_extra_tu(void) { return 1; }"},
+            with_consumer=False,
+        )
+        cfg_rel = _run(
+            [
+                "cmake",
+                "-S",
+                str(src_rel),
+                "-B",
+                str(bld_rel),
+                "-G",
+                "Ninja",
+                "-DCMAKE_BUILD_TYPE=Release",
+                "-DCMAKE_OSX_ARCHITECTURES=arm64",
+                f"-DCMAKE_OSX_DEPLOYMENT_TARGET={_deploy_target('arm64')}",
+            ]
+        )
+        if cfg_rel.returncode != 0:
+            raise AssertionError(
+                f"[arm64/{rel_name}] unexpected configure failure:\n{cfg_rel.stdout}\n{cfg_rel.stderr}"
+            )
+        (bld_rel / "sdk-flags.rsp").write_text(top_rsp, encoding="utf-8")
+        (bld_rel / "qjs_sub" / "sdk-flags.rsp").write_text(sub_rsp, encoding="utf-8")
+        chk_rel = _run(
+            ["cmake", "--build", str(bld_rel), "--target", "qjs-macos-arm64-flags-check-lib"]
+        )
+        chk_out = chk_rel.stdout + "\n" + chk_rel.stderr
+        if expect_ok:
+            if chk_rel.returncode != 0:
+                raise AssertionError(
+                    f"[arm64/{rel_name}] standalone precheck wrongly rejected top=-Wall sub=-fno-signed-zeros:\n{chk_out}"
+                )
+            bld_r = _run(["cmake", "--build", str(bld_rel), "--parallel", "4", "--target", "qjs"])
+            if bld_r.returncode != 0:
+                raise AssertionError(
+                    f"[arm64/{rel_name}] qjs build failed despite top=-Wall:\n{bld_r.stdout}\n{bld_r.stderr}"
+                )
+        else:
+            if chk_rel.returncode == 0:
+                raise AssertionError(
+                    f"[arm64/{rel_name}] standalone precheck wrongly accepted top=-fno-signed-zeros sub=-Wall"
+                )
+            rel_diags = _extract_diagnostic_lines(chk_out)
+            if not any(
+                substr in line for line in rel_diags for substr in ARM64_FORBIDDEN_OPT_ERRORS
+            ):
+                raise AssertionError(
+                    f"[arm64/{rel_name}] standalone precheck failed with unexpected diagnostics: {rel_diags!r}\n{chk_out}"
+                )
+            bld_r = _run(["cmake", "--build", str(bld_rel), "--parallel", "4", "--target", "qjs"])
+            if bld_r.returncode == 0:
+                raise AssertionError(
+                    f"[arm64/{rel_name}] qjs build unexpectedly succeeded with top=-fno-signed-zeros"
+                )
+            if list(bld_rel.rglob("*extra.c.o")):
+                raise AssertionError(
+                    f"[arm64/{rel_name}] produced extra.c.o despite top=-fno-signed-zeros"
+                )
     _check_case(
         work,
         name="arm64_cond_source_debug_only_ok",
@@ -967,17 +1047,12 @@ def check_x86_debug_and_pregen_ndebug(
         )
     # 8. Sibling sdk/ subdirectory using a PARENT FUNCTION (must NEVER be re-executed by
     # NdebugProbe!) and exporting a private non-GLOBAL IMPORTED warning-only target:
-    # - Any IMPORTED_TARGETS lookup MUST be guarded for CMake >= 3.21 (3.20.5 compatible).
+    # - Must NOT use CMake 3.21+ IMPORTED_TARGETS property.
     # - Under AUTO: safely falls back to PORTABLE (opaque private dep) and returns 42.
     # - Under explicit MACOS_X86_64: defers to real qjs-core/qjs macro assertions and returns 42.
     ndebug_probe_text = (vm_source / "cmake/common/NdebugProbe.cmake").read_text(encoding="utf-8")
-    if "IMPORTED_TARGETS" in ndebug_probe_text and (
-        "CMAKE_VERSION VERSION_LESS 3.21" not in ndebug_probe_text
-        and "CMAKE_VERSION VERSION_GREATER_EQUAL 3.21" not in ndebug_probe_text
-    ):
-        raise AssertionError(
-            "NdebugProbe.cmake must guard CMake 3.21+ IMPORTED_TARGETS behind a CMAKE_VERSION check"
-        )
+    if "IMPORTED_TARGETS" in ndebug_probe_text:
+        raise AssertionError("NdebugProbe.cmake must not use CMake 3.21+ IMPORTED_TARGETS property")
 
     sib_consumer_src = (
         '#include "quickjs.h"\n'
@@ -1655,8 +1730,106 @@ def check_x86_debug_and_pregen_ndebug(
                     f"System sqlite3 ({link_arg}) consumer 21 * 2 != 42: rc={out.returncode} out={out.stdout!r}"
                 )
 
+    # 14: Sibling sdk/ passes -UNDEBUG via (A) a private ALIAS (bare name without "::")
+    # and (B) a private IMPORTED target literally named "sqlite3":
+    # AUTO MUST conservatively fall back to PORTABLE (both source and pregen) and run returning 42!
+    priv_cases = [
+        (
+            "sib_priv_alias_src",
+            False,
+            "add_library(Hidden::opts INTERFACE IMPORTED)\n"
+            "set_target_properties(Hidden::opts PROPERTIES INTERFACE_COMPILE_OPTIONS -UNDEBUG)\n"
+            "add_library(priv_alias ALIAS Hidden::opts)\n"
+            "add_library(SDK::alias_pub INTERFACE IMPORTED GLOBAL)\n"
+            'set_target_properties(SDK::alias_pub PROPERTIES INTERFACE_LINK_LIBRARIES "$<TARGET_NAME_IF_EXISTS:priv_alias>")\n',
+            "link_libraries(SDK::alias_pub)\n",
+        ),
+        (
+            "sib_priv_alias_pregen",
+            True,
+            "add_library(Hidden::opts INTERFACE IMPORTED)\n"
+            "set_target_properties(Hidden::opts PROPERTIES INTERFACE_COMPILE_OPTIONS -UNDEBUG)\n"
+            "add_library(priv_alias ALIAS Hidden::opts)\n"
+            "add_library(SDK::alias_pub INTERFACE IMPORTED GLOBAL)\n"
+            'set_target_properties(SDK::alias_pub PROPERTIES INTERFACE_LINK_LIBRARIES "priv_alias")\n',
+            "link_libraries(SDK::alias_pub)\n",
+        ),
+        (
+            "sib_priv_named_sqlite3_pregen",
+            True,
+            "add_library(sqlite3 INTERFACE IMPORTED)\n"
+            "set_target_properties(sqlite3 PROPERTIES INTERFACE_COMPILE_OPTIONS -UNDEBUG)\n"
+            "add_library(sdk_sq_pub INTERFACE)\n"
+            "target_link_libraries(sdk_sq_pub INTERFACE sqlite3)\n",
+            "link_libraries(sdk_sq_pub)\n",
+        ),
+    ]
+    for pname, use_pg, sdk_cm, root_link in priv_cases:
+        pcase = work / f"x86_{pname}"
+        psrc = pcase / "src"
+        (psrc / "sdk").mkdir(parents=True, exist_ok=True)
+        (psrc / "consumer.c").write_text(sib_consumer_src, encoding="utf-8")
+        (psrc / "sdk/CMakeLists.txt").write_text(sdk_cm, encoding="utf-8")
+        pg_lines = (
+            'set(QJS_USE_PREGEN_ASM ON CACHE BOOL "" FORCE)\n'
+            f'set(QJS_PREGEN_DIR "{pregen_dir.as_posix()}" CACHE PATH "" FORCE)\n'
+            if use_pg
+            else 'set(QJS_USE_PREGEN_ASM OFF CACHE BOOL "" FORCE)\n'
+        )
+        (psrc / "CMakeLists.txt").write_text(
+            "cmake_minimum_required(VERSION 3.20)\n"
+            f"project(gate_x86_{pname} LANGUAGES C)\n"
+            "add_subdirectory(sdk)\n"
+            f"{root_link}"
+            'set(QJS_BUILD_CLI OFF CACHE BOOL "" FORCE)\n'
+            'set(QJS_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)\n'
+            'set(QJS_PROPERTY_IC ON CACHE BOOL "" FORCE)\n'
+            f'set(QJS_DEBUGGER {debugger} CACHE BOOL "" FORCE)\n'
+            f"{pg_lines}"
+            'set(QJS_FRAME_BACKEND "AUTO" CACHE STRING "" FORCE)\n'
+            f'add_subdirectory("{vm_source.as_posix()}" qjs_sub)\n'
+            "add_executable(gate_consumer consumer.c)\n"
+            "target_link_libraries(gate_consumer PRIVATE quickjs-turbo::qjs)\n",
+            encoding="utf-8",
+        )
+        pbld = pcase / "bld"
+        cfg_p = _run(
+            [
+                "cmake",
+                "-S",
+                str(psrc),
+                "-B",
+                str(pbld),
+                "-G",
+                "Ninja",
+                "-DCMAKE_BUILD_TYPE=Release",
+                "-DCMAKE_OSX_ARCHITECTURES=x86_64",
+                "-DCMAKE_OSX_DEPLOYMENT_TARGET=13.0",
+            ]
+        )
+        if cfg_p.returncode != 0:
+            raise AssertionError(
+                f"[x86_64/{pname}] configure failed:\n{cfg_p.stdout}\n{cfg_p.stderr}"
+            )
+        p_backend = json.loads((pbld / "qjs_sub/interpreter-backend.json").read_text("utf-8"))
+        if p_backend["effective"] != "PORTABLE":
+            raise AssertionError(
+                f"Expected PORTABLE for sibling private target/alias ({pname}), got {p_backend}"
+            )
+        bld_p = _run(
+            ["cmake", "--build", str(pbld), "--parallel", "4", "--target", "gate_consumer"]
+        )
+        if bld_p.returncode != 0:
+            raise AssertionError(f"[x86_64/{pname}] build failed:\n{bld_p.stdout}\n{bld_p.stderr}")
+        if run_native:
+            out = _run([str(pbld / "gate_consumer")])
+            if out.returncode != 0 or out.stdout.strip() != "42":
+                raise AssertionError(
+                    f"Sibling private target/alias ({pname}) consumer 21 * 2 != 42: rc={out.returncode} out={out.stdout!r}"
+                )
+
     print(
-        f"MERGE_GATE_X86_DEBUG_ABI_OK executed={run_native} iface_ndebug=OK target_type_wall=OK sibling_sdk_parent_fn_var=OK opt_dep=OK target_exists_visibility=OK sib_opt_hidden=OK syslib_sqlite3=OK"
+        f"MERGE_GATE_X86_DEBUG_ABI_OK executed={run_native} iface_ndebug=OK target_type_wall=OK sibling_sdk_parent_fn_var=OK opt_dep=OK target_exists_visibility=OK sib_opt_hidden=OK syslib_sqlite3=OK sib_priv_alias_and_sqlite3=OK"
     )
 
 
