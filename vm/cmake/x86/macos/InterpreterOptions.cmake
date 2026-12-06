@@ -81,9 +81,21 @@ if(NOT frame_unavailable)
             set(_qjs_macos_x86_configs "__QJS_DEFAULT__")
         endif()
         include("${CMAKE_CURRENT_LIST_DIR}/../../common/NdebugProbe.cmake")
-        qjs_probe_effective_ndebug(_qjs_x86_ndebug_ok _qjs_x86_failed_cfg "qjs-macos-x86-abi" 0
-                                   "${_qjs_macos_x86_configs}" "${_qjs_macos_x86_is_multi}")
-        if(NOT _qjs_x86_ndebug_ok)
+        qjs_probe_effective_ndebug(
+            _qjs_x86_ndebug_ok
+            _qjs_x86_failed_cfg
+            _qjs_x86_opaque_dep
+            "qjs-macos-x86-abi"
+            0
+            "${_qjs_macos_x86_configs}"
+            "${_qjs_macos_x86_is_multi}")
+        if(_qjs_x86_opaque_dep)
+            if(NOT frame_requested STREQUAL "MACOS_X86_64")
+                set(frame_unavailable
+                    "MACOS_X86_64 AUTO cannot verify NDEBUG ABI across opaque private dependency '${_qjs_x86_opaque_dep}' at configure time; pass -DQJS_FRAME_BACKEND=MACOS_X86_64 to defer ABI verification to target compilation"
+                )
+            endif()
+        elseif(NOT _qjs_x86_ndebug_ok)
             set(frame_unavailable
                 "MACOS_X86_64 requires NDEBUG (24-byte JSString layout); configuration '${_qjs_x86_failed_cfg}' compiles without NDEBUG (40-byte JSString)"
             )

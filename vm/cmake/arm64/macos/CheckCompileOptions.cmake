@@ -193,6 +193,23 @@ if(DEFINED QJS_CHECK_TOP_BINARY_DIR AND EXISTS "${QJS_CHECK_TOP_BINARY_DIR}/.cma
     endif()
 endif()
 
+# Expand any @response-file arguments referenced in target/source/File API fragments.
+set(_expanded_flags "")
+set(_rsp_queue "${_flags}")
+while(_rsp_queue)
+    list(POP_FRONT _rsp_queue _f_item)
+    if(_f_item MATCHES "^@(.+)$" AND EXISTS "${CMAKE_MATCH_1}")
+        file(READ "${CMAKE_MATCH_1}" _rsp_text)
+        separate_arguments(_rsp_toks UNIX_COMMAND "${_rsp_text}")
+        if(_rsp_toks)
+            list(APPEND _rsp_queue ${_rsp_toks})
+        endif()
+    else()
+        list(APPEND _expanded_flags "${_f_item}")
+    endif()
+endwhile()
+set(_flags "${_expanded_flags}")
+
 foreach(_flag IN LISTS _flags)
     if(_flag STREQUAL "-O0")
         message(

@@ -42,9 +42,15 @@ function(_qjs_pregen_verify_ndebug manifest_path bundle_debug_build configs is_m
         return()
     endif()
 
-    qjs_probe_effective_ndebug(_probe_ok _failed_cfg "qjs-pregen-ndebug-probe" "${_expect_debug}"
-                               "${configs}" "${is_multi}")
-    if(NOT _probe_ok)
+    qjs_probe_effective_ndebug(
+        _probe_ok
+        _failed_cfg
+        _opaque_dep
+        "qjs-pregen-ndebug-probe"
+        "${_expect_debug}"
+        "${configs}"
+        "${is_multi}")
+    if(NOT _probe_ok AND NOT _opaque_dep)
         if(is_multi)
             message(
                 FATAL_ERROR
