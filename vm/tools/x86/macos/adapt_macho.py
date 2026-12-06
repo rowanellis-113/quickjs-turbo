@@ -69,7 +69,7 @@ FAST_SLOW_OP_REWRITTEN_RE = re.compile(
 
 
 def map_c_section(name):
-    return _common_map_c_section(name, pure_code_attrs=False, target_label="Mach-O")
+    return _common_map_c_section(name, pure_code_attrs=True, target_label="Mach-O")
 
 
 def _rewrite_attr_block(match):

@@ -123,8 +123,8 @@ with tempfile.TemporaryDirectory() as tmp:
 
     assert map_c_section(".qjs_linux_opt") == "__TEXT,__qjs_opt,regular,pure_instructions"
     assert map_c_section(".text.qjs_linux_opt") == "__TEXT,__qjs_opt,regular,pure_instructions"
-    assert map_c_section("qjs_virtual_text") == "__TEXT,__qjs_varg"
-    assert map_c_section(".text.qjs_linux_cold") == "__TEXT,__qjs_text"
+    assert map_c_section("qjs_virtual_text") == "__TEXT,__qjs_varg,regular,pure_instructions"
+    assert map_c_section(".text.qjs_linux_cold") == "__TEXT,__qjs_text,regular,pure_instructions"
     rejects(lambda: map_c_section(".qjs_unmapped_section"))
     c_foundation = (
         "#if defined(__ELF__)\n"

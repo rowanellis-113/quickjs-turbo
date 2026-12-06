@@ -12,7 +12,8 @@
     __attribute__((visibility("hidden"), noipa, section(".text.qjs_linux_opt")))
 #elif defined(__APPLE__)
 #define QJS_FAST_SLOW_OP_ATTR                                                                      \
-    __attribute__((visibility("hidden"), noinline, section("__TEXT,__qjs_text")))
+    __attribute__(                                                                                 \
+        (visibility("hidden"), noinline, section("__TEXT,__qjs_text,regular,pure_instructions")))
 #elif defined(_WIN32)
 #define QJS_FAST_SLOW_OP_ATTR __attribute__((noinline))
 #else
