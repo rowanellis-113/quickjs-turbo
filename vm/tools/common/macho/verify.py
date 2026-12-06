@@ -42,6 +42,9 @@ FDE_BLOCK_RE = re.compile(
     re.M,
 )
 FDE_ROW_RE = re.compile(r"^\s*0x([0-9a-fA-F]+):\s*(.+)$", re.M)
+TOP_LEVEL_UNWIND_RE = re.compile(
+    r"\[\d+\]:\s+function offset=0x([0-9a-fA-F]+),\s+2nd level page offset=0x([0-9a-fA-F]+)"
+)
 COMPACT_UNWIND_RE = re.compile(
     r"\[\d+\]:\s+function offset=0x([0-9a-fA-F]+),\s+encoding(?:\[\d+\])?=0x([0-9a-fA-F]+)"
 )
@@ -203,16 +206,51 @@ def parse_eh_frame_fdes(eh_text):
 
 
 def parse_compact_unwind(unwind_text, text_base):
-    entries = [
+    """Parse compact unwind entries together with top-level sentinel and gap bounds."""
+    top_entries = [
         (text_base + int(m.group(1), 16), int(m.group(2), 16))
-        for m in COMPACT_UNWIND_RE.finditer(unwind_text)
+        for m in TOP_LEVEL_UNWIND_RE.finditer(unwind_text)
     ]
+    if not top_entries or top_entries[-1][1] != 0:
+        raise ValueError("Missing terminating top-level sentinel in compact unwind table")
+    for (prev_addr, _), (next_addr, _) in zip(top_entries, top_entries[1:]):
+        if next_addr < prev_addr:
+            raise ValueError(
+                f"Unsorted compact unwind top-level indices: {hex(prev_addr)} > {hex(next_addr)}"
+            )
+    active_ranges = [
+        (top_entries[i][0], top_entries[i + 1][0])
+        for i in range(len(top_entries) - 1)
+        if top_entries[i][1] != 0
+    ]
+    sentinel_end = top_entries[-1][0]
+    gap_starts = [
+        top_entries[i][0]
+        for i in range(len(top_entries) - 1)
+        if top_entries[i][1] == 0 and top_entries[i][0] < sentinel_end
+    ]
+
+    entries = [
+        (addr, enc)
+        for m in COMPACT_UNWIND_RE.finditer(unwind_text)
+        for addr, enc in ((text_base + int(m.group(1), 16), int(m.group(2), 16)),)
+        if any(lo <= addr < hi for lo, hi in active_ranges)
+    ]
+    for gap_addr in gap_starts:
+        entries.append((gap_addr, 0))
     entries.sort(key=lambda item: item[0])
+    entries.append((sentinel_end, 0))
     return entries
 
 
-def lookup_compact_unwind(compact_entries, addr):
-    lo_i, hi_i = 0, len(compact_entries) - 1
+def _lookup_compact_unwind_index(compact_entries, addr):
+    if not compact_entries:
+        return -1
+    if compact_entries[-1][1] != 0:
+        raise ValueError("Compact unwind table missing terminating sentinel entry")
+    if addr < compact_entries[0][0] or addr >= compact_entries[-1][0]:
+        return -1
+    lo_i, hi_i = 0, len(compact_entries) - 2
     found = -1
     while lo_i <= hi_i:
         mid = (lo_i + hi_i) // 2
@@ -221,7 +259,12 @@ def lookup_compact_unwind(compact_entries, addr):
             lo_i = mid + 1
         else:
             hi_i = mid - 1
-    return compact_entries[found] if found >= 0 else None
+    return found
+
+
+def lookup_compact_unwind(compact_entries, addr):
+    idx = _lookup_compact_unwind_index(compact_entries, addr)
+    return compact_entries[idx] if idx >= 0 else None
 
 
 def has_unwind_coverage(addr, spans, compact_entries):
@@ -241,8 +284,11 @@ def verify_compact_unwind_entry(
     end_addr=None,
     require_dwarf=False,
 ):
-    """Verify a function's compact unwind entry and, for DWARF mode, its referenced FDE."""
-    entry = lookup_compact_unwind(compact_entries, addr)
+    """Verify a function's compact unwind entry and half-open range coverage."""
+    if end_addr is not None and end_addr <= addr:
+        raise ValueError(f"Invalid address range [{hex(addr)}..{hex(end_addr)}) for {sym_name}")
+    idx = _lookup_compact_unwind_index(compact_entries, addr)
+    entry = compact_entries[idx] if idx >= 0 else None
     if entry is None or entry[1] == 0:
         raise ValueError(f"Missing compact unwind entry for {sym_name} at {hex(addr)}: got {entry}")
     encoding = entry[1]
@@ -254,12 +300,24 @@ def verify_compact_unwind_entry(
         )
     if not is_dwarf:
         # Non-DWARF compact encodings may be run-length coalesced across adjacent
-        # functions with identical unwind rules; ensure the same rule spans [addr..end_addr).
+        # functions with identical unwind rules; walk half-open intervals [lo..hi)
+        # until [addr..end_addr) is covered with the exact same encoding.
         if end_addr is not None:
-            for e_addr, e_enc in compact_entries:
-                if addr < e_addr < end_addr and e_enc != encoding:
+            cur = idx
+            while True:
+                span_hi = compact_entries[cur + 1][0]
+                if span_hi >= end_addr:
+                    break
+                cur += 1
+                next_addr, next_enc = compact_entries[cur]
+                if next_enc == 0:
                     raise ValueError(
-                        f"Compact unwind change to {hex(e_enc)} at {hex(e_addr)} inside "
+                        f"Compact unwind coverage for {sym_name} [{hex(addr)}..{hex(end_addr)}) "
+                        f"ends early at {hex(next_addr)}"
+                    )
+                if next_enc != encoding:
+                    raise ValueError(
+                        f"Compact unwind change to {hex(next_enc)} at {hex(next_addr)} inside "
                         f"{sym_name} [{hex(addr)}..{hex(end_addr)}) (expected {hex(encoding)})"
                     )
         return encoding, None
@@ -291,12 +349,18 @@ def verify_compact_unwind_entry(
             f"does not cover full range [{hex(addr)}..{hex(end_addr)})"
         )
     if end_addr is not None:
-        for e_addr, e_enc in compact_entries:
-            if addr < e_addr < end_addr:
+        span_hi = compact_entries[idx + 1][0]
+        if span_hi < end_addr:
+            next_addr, next_enc = compact_entries[idx + 1]
+            if next_enc == 0:
                 raise ValueError(
-                    f"Unexpected interior compact unwind entry {hex(e_enc)} at {hex(e_addr)} "
-                    f"inside DWARF function {sym_name} [{hex(addr)}..{hex(end_addr)})"
+                    f"Compact unwind coverage for DWARF function {sym_name} "
+                    f"[{hex(addr)}..{hex(end_addr)}) ends early at {hex(next_addr)}"
                 )
+            raise ValueError(
+                f"Unexpected interior compact unwind entry {hex(next_enc)} at {hex(next_addr)} "
+                f"inside DWARF function {sym_name} [{hex(addr)}..{hex(end_addr)})"
+            )
     return encoding, (fde_offset, fde_lo, fde_hi)
 
 

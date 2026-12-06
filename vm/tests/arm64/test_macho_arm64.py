@@ -36,6 +36,11 @@ from arm64.macos.record_native import (
     verify_compact_unwind_entry,
     verify_hot_opt_section,
 )
+from common.macho.verify import (
+    has_unwind_coverage,
+    lookup_compact_unwind,
+    parse_compact_unwind,
+)
 
 
 def fixture(cputype=CPU_TYPE_ARM64, magic=MH_MAGIC_64, subtype=0):
@@ -308,7 +313,7 @@ sample_fdes = [
 good_enc, good_fde = verify_compact_unwind_entry(
     "JS_FrameInterp",
     vm_lo,
-    [(vm_lo, UNWIND_ARM64_MODE_DWARF | 0x14)],
+    [(vm_lo, UNWIND_ARM64_MODE_DWARF | 0x14), (vm_hi, 0)],
     sample_fdes,
     dwarf_mode=UNWIND_ARM64_MODE_DWARF,
     end_addr=vm_hi,
@@ -319,7 +324,7 @@ rejects(
     lambda: verify_compact_unwind_entry(
         "JS_FrameInterp",
         vm_lo,
-        [(vm_lo, UNWIND_ARM64_MODE_DWARF | 0x3F8)],
+        [(vm_lo, UNWIND_ARM64_MODE_DWARF | 0x3F8), (vm_hi, 0)],
         sample_fdes,
         dwarf_mode=UNWIND_ARM64_MODE_DWARF,
         end_addr=vm_hi,
@@ -331,7 +336,7 @@ rejects(
     lambda: verify_compact_unwind_entry(
         "JS_FrameInterp",
         vm_lo,
-        [(vm_lo, UNWIND_ARM64_MODE_DWARF | 0x14)],
+        [(vm_lo, UNWIND_ARM64_MODE_DWARF | 0x14), (vm_hi, 0)],
         [(0x14, vm_lo, vm_hi - 4, "")],
         dwarf_mode=UNWIND_ARM64_MODE_DWARF,
         end_addr=vm_hi,
@@ -343,7 +348,7 @@ rejects(
     lambda: verify_compact_unwind_entry(
         "JS_FrameInterp",
         vm_lo,
-        [(vm_lo, UNWIND_ARM64_MODE_DWARF | 0x999)],
+        [(vm_lo, UNWIND_ARM64_MODE_DWARF | 0x999), (vm_hi, 0)],
         sample_fdes,
         dwarf_mode=UNWIND_ARM64_MODE_DWARF,
         end_addr=vm_hi,
@@ -359,6 +364,7 @@ rejects(
         [
             (vm_lo, UNWIND_ARM64_MODE_DWARF | 0x14),
             (vm_lo + 0x300, UNWIND_ARM64_MODE_FRAMELESS),
+            (vm_hi, 0),
         ],
         sample_fdes,
         dwarf_mode=UNWIND_ARM64_MODE_DWARF,
@@ -367,12 +373,38 @@ rejects(
     ),
     match="interior compact unwind",
 )
+# Reject compact unwind table terminating 16 bytes before DWARF VM end or lacking a sentinel.
+rejects(
+    lambda: verify_compact_unwind_entry(
+        "JS_FrameInterp",
+        vm_lo,
+        [(vm_lo, UNWIND_ARM64_MODE_DWARF | 0x14), (vm_hi - 0x10, 0)],
+        sample_fdes,
+        dwarf_mode=UNWIND_ARM64_MODE_DWARF,
+        end_addr=vm_hi,
+        require_dwarf=True,
+    ),
+    match="ends early",
+)
+rejects(
+    lambda: verify_compact_unwind_entry(
+        "JS_FrameInterp",
+        vm_lo,
+        [(vm_lo, UNWIND_ARM64_MODE_DWARF | 0x14)],
+        sample_fdes,
+        dwarf_mode=UNWIND_ARM64_MODE_DWARF,
+        end_addr=vm_hi,
+        require_dwarf=True,
+    ),
+    match="terminating sentinel",
+)
 cvm_enc, cvm_fde = verify_compact_unwind_entry(
     "JS_CVMRunFastSegment",
     0x100189880,
-    [(0x100189880, UNWIND_ARM64_MODE_FRAMELESS)],
+    [(0x100189880, UNWIND_ARM64_MODE_FRAMELESS), (0x1001898C0, 0)],
     sample_fdes,
     dwarf_mode=UNWIND_ARM64_MODE_DWARF,
+    end_addr=0x1001898C0,
 )
 assert cvm_enc == UNWIND_ARM64_MODE_FRAMELESS and cvm_fde is None
 
@@ -470,13 +502,14 @@ rejects(
 
 syn_cvm_addr = 0x100189880
 syn_cvm_bytes = ARM64_CVM_ENTRY_INSN + nop_insn * 15
+syn_cvm_end = syn_cvm_addr + len(syn_cvm_bytes)
 syn_cvm_sec = dict(addr=syn_cvm_addr, size=len(syn_cvm_bytes))
 assert (
     verify_arm64_cvm_unwind(
         syn_cvm_addr,
         syn_cvm_sec,
         syn_cvm_bytes,
-        [(syn_cvm_addr, UNWIND_ARM64_MODE_FRAMELESS)],
+        [(syn_cvm_addr, UNWIND_ARM64_MODE_FRAMELESS), (syn_cvm_end, 0)],
         sample_fdes,
     )
     == UNWIND_ARM64_MODE_FRAMELESS
@@ -491,7 +524,7 @@ for bad_cvm_enc in (
             syn_cvm_addr,
             syn_cvm_sec,
             syn_cvm_bytes,
-            [(syn_cvm_addr, enc)],
+            [(syn_cvm_addr, enc), (syn_cvm_end, 0)],
             sample_fdes,
         ),
         match="0-byte frameless",
@@ -505,13 +538,94 @@ rejects(
         syn_cvm_addr,
         dict(addr=syn_cvm_addr, size=len(bad_cvm_sp_bytes)),
         bad_cvm_sp_bytes,
-        [(syn_cvm_addr, UNWIND_ARM64_MODE_FRAMELESS)],
+        [(syn_cvm_addr, UNWIND_ARM64_MODE_FRAMELESS), (syn_cvm_addr + len(bad_cvm_sp_bytes), 0)],
         sample_fdes,
     ),
     match="ldr_str_writeback_sp",
 )
 
+# Control pair for compact unwind top-level sentinel end address:
+# CVM covers [0x100192000..0x100192fc4); exact sentinel at 0x192fc4 passes,
+# while truncating the sentinel 16 bytes early to 0x192fb4 is rejected.
+ctrl_text_base = 0x100000000
+ctrl_cvm_off = 0x192000
+ctrl_cvm_size = 0xFC4
+ctrl_cvm_addr = ctrl_text_base + ctrl_cvm_off
+ctrl_cvm_end = ctrl_cvm_addr + ctrl_cvm_size
+ctrl_cvm_bytes = ARM64_CVM_ENTRY_INSN + nop_insn * ((ctrl_cvm_size // 4) - 1)
+ctrl_cvm_sec = dict(addr=ctrl_cvm_addr, size=ctrl_cvm_size)
+
+
+def _unwind_dump(sentinel_off, *, include_sentinel=True, extra_top=""):
+    sentinel_line = (
+        f"    [1]: function offset=0x{sentinel_off:08x}, "
+        "2nd level page offset=0x00000000, LSDA offset=0x00000080\n"
+        if include_sentinel
+        else ""
+    )
+    return (
+        "  Top level indices:\n"
+        f"    [0]: function offset=0x{ctrl_cvm_off:08x}, "
+        "2nd level page offset=0x00000080, LSDA offset=0x00000080\n"
+        f"{extra_top}"
+        f"{sentinel_line}"
+        "  Second level indices:\n"
+        f"    Second level index[0]: offset in section=0x00000080, "
+        f"base function offset=0x{ctrl_cvm_off:08x}\n"
+        f"      [0]: function offset=0x{ctrl_cvm_off:08x}, encoding[1]=0x02000000\n"
+    )
+
+
+exact_entries = parse_compact_unwind(_unwind_dump(0x192FC4), ctrl_text_base)
+assert lookup_compact_unwind(exact_entries, ctrl_cvm_end - 4) == (
+    ctrl_cvm_addr,
+    UNWIND_ARM64_MODE_FRAMELESS,
+)
+assert lookup_compact_unwind(exact_entries, ctrl_cvm_end) is None
+assert not has_unwind_coverage(ctrl_cvm_end, [], exact_entries)
+assert (
+    verify_arm64_cvm_unwind(ctrl_cvm_addr, ctrl_cvm_sec, ctrl_cvm_bytes, exact_entries, sample_fdes)
+    == UNWIND_ARM64_MODE_FRAMELESS
+)
+
+early_entries = parse_compact_unwind(_unwind_dump(0x192FB4), ctrl_text_base)
+assert lookup_compact_unwind(early_entries, ctrl_cvm_end - 20) == (
+    ctrl_cvm_addr,
+    UNWIND_ARM64_MODE_FRAMELESS,
+)
+assert lookup_compact_unwind(early_entries, ctrl_cvm_end - 16) is None
+assert not has_unwind_coverage(ctrl_cvm_end - 16, [], early_entries)
+rejects(
+    lambda: verify_arm64_cvm_unwind(
+        ctrl_cvm_addr, ctrl_cvm_sec, ctrl_cvm_bytes, early_entries, sample_fdes
+    ),
+    match="ends early at 0x100192fb4",
+)
+rejects(
+    lambda: parse_compact_unwind(_unwind_dump(0x192FC4, include_sentinel=False), ctrl_text_base),
+    match="terminating top-level sentinel",
+)
+gap_entries = parse_compact_unwind(
+    _unwind_dump(
+        0x193000,
+        extra_top=(
+            "    [1]: function offset=0x00192fb4, "
+            "2nd level page offset=0x00000000, LSDA offset=0x00000080\n"
+            "    [2]: function offset=0x00192fc4, "
+            "2nd level page offset=0x00000e80, LSDA offset=0x00000080\n"
+        ),
+    ),
+    ctrl_text_base,
+)
+rejects(
+    lambda: verify_arm64_cvm_unwind(
+        ctrl_cvm_addr, ctrl_cvm_sec, ctrl_cvm_bytes, gap_entries, sample_fdes
+    ),
+    match="ends early at 0x100192fb4",
+)
+
 print(
     f"MACHO_ARM64_POLICY_OK cputype={hex(CPU_TYPE_ARM64)} "
-    "rejects=wrong,32bit,truncated,invalid,opt-section,aliases,unwind-fde,interior-unwind,pure-code,vm-reg-slot,vm-sp-write,cvm-stack-depth,cvm-sp-write"
+    "rejects=wrong,32bit,truncated,invalid,opt-section,aliases,unwind-fde,interior-unwind,"
+    "sentinel-end,pure-code,vm-reg-slot,vm-sp-write,cvm-stack-depth,cvm-sp-write"
 )
