@@ -122,8 +122,8 @@ cmake --build build/wasi --target qjs_exe --parallel
 QuickJS-Turbo focuses on **performance and developer experience** — ECMAScript standards and language compatibility track upstream [QuickJS-NG](https://github.com/quickjs-ng/quickjs) directly.
 
 - **Zero JIT, `0 RWX`** — AOT native assembly VMs with DWARF CFI, Win64 SEH, and CET-IBT.
-- **Developer Experience** — 100% `quickjs.h` drop-in, Chrome DevTools / CDP inspector, and prebuilt SDKs across 8 targets.
 - **Lean Memory** — Shared source slabs and hybrid GC keep memory ~3× below Node.
+- **Developer Experience** — 100% `quickjs.h` drop-in, Chrome DevTools / CDP inspector, and prebuilt SDKs across 8 targets.
 - **Low-Coupling Upstream Sync** — All Turbo code stays isolated in `vm/` over byte-identical QuickJS-NG root files, keeping upstream rebases fast and low-cost.
 
 ## Platforms
