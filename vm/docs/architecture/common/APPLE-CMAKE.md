@@ -43,7 +43,7 @@ include(FetchContent)
 FetchContent_Declare(
     quickjs_turbo
     GIT_REPOSITORY https://github.com/rowanellis-113/quickjs-turbo.git
-    GIT_TAG        main # or a release tag containing MACOS_ARM64 (after v0.17.0-turbo.9)
+    GIT_TAG        main # or a release tag such as v0.17.0-turbo.9
     SOURCE_SUBDIR  vm
 )
 set(QJS_FRAME_BACKEND "AUTO" CACHE STRING "" FORCE)

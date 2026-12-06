@@ -132,7 +132,7 @@ def main():
         f"README: missing report link labelled {short_version}",
     )
     report = (root / report_path).read_text(encoding="utf-8").replace("`", "")
-    baseline_path = root / "vm/docs/architecture/common/PRODUCT-BASELINE.txt"
+    baseline_path = root / "vm/docs/architecture/common/PRODUCT-BASELINE.md"
     baseline = baseline_path.read_text(encoding="utf-8")
     for peer in results:
         values = results[peer]

@@ -1,0 +1,58 @@
+# Integrated Optimization Components
+
+Use [BUILDING.md](BUILDING.md) to build the product configuration on the pinned QuickJS-NG `0.17.0` (`7b5f588e0f`) public API. Sources are organized strictly under `vm/{src,asm,tools,cmake,tests}/{common,arm64,x86,wasm}`. See [ABI-AND-BASELINE-JIT.md](ABI-AND-BASELINE-JIT.md) for the shipping register-frame ABI contracts and the proposed optional bytecode-driven Baseline JIT roadmap.
+
+## Component Map
+
+| Component | Main Owner / Documentation |
+| --- | --- |
+| Call frames and dispatch | `src/common/call/{fast-root-leaf,core-spread-call}.inc`, `src/x86/win64/`, `tools/x86/{linux,macos,win64}/`, `asm/{x86,arm64}/` |
+| Native CVM coroutine executors | `tools/x86/common/codegen/cvm_fast_native.py` (Linux CET-IBT `endbr64`, macOS full DWARF CFI, Win64 SEH), `tools/arm64/workers/cvm_fast_arm64.py`; [COROUTINES.md](subsystems/COROUTINES.md) |
+| Tier-5 VA constructor compiler | `src/common/kernel/fast-construct.inc` (`LINUX_X86_64`, `MACOS_X86_64`, `WIN_X86_64`, `LINUX_AARCH64`, `MACOS_ARM64`, `ANDROID_ARM64`) |
+| Property get/set and method caches | `src/common/property/{property-ic,property-ic-getter,string-key-lookup}.inc` (5–16 way native PIC + runtime MSC, tagged warmup, `JS_PurgePropertyIC`) |
+| Native slow-opcode fast paths | `src/common/kernel/fast-slow-ops.inc` (`put_var`, `for_in_next`, `for_of_start/next`, `define_field`, `#private`/brand, `fclosure`/`fclosure8`, `delete`, `array_from`, dynamic string-key `get/put_array_el`) |
+| Web framework & modern-JS fast paths | `src/common/internal/framework-fastpaths.inc` (shape-cached `JSON.stringify` + ISO-8601 `Date`, URI single-pass codecs, `parseInt`, ASCII case, `split`, `Object.assign`/spread shape-clone, `Object.keys`, `Reflect.apply`, `BoundFunction`) |
+| Runtime config & diagnostics API | `quickjs-turbo.h`, `src/common/internal/turbo-config.{h,c}`, `turbo-runtime.inc` |
+| Chrome DevTools / CDP inspector | `quickjs-turbo-debug.h`, `src/common/{debug,cdp}/`, `quickjs-turbo::qjs-cdp-core` (serverless) / `quickjs-turbo::qjs-cdp` (built-in server), [CDP-DEBUGGING.md](CDP-DEBUGGING.md) (off by default; zero-compile overlay contract via `test_debugger_overlay_contract.py`) |
+| Win64 source-level native ASM VM | `tools/x86/win64/`, `src/x86/win64/internal/win64-native-supplements.inc` (native PE TLS on MinGW); [WIN-X86-64.md](../x86/win64/WIN-X86-64.md) |
+| macOS x86-64 Mach-O ASM VM | `tools/x86/macos/{adapt_macho,macho64,prepare-native,record-native}.py`; [MACOS-X86-64.md](../x86/macos/MACOS-X86-64.md) |
+| macOS / iOS ARM64 Mach-O ASM VM | `tools/arm64/macos/`, `cmake/arm64/`; [APPLE-CMAKE.md](APPLE-CMAKE.md), [MACOS-ARM64-RELEASE.md](../arm64/MACOS-ARM64-RELEASE.md) |
+| Android ARM64 NDK ASM VM | `tools/arm64/android/`, `ci/build_android_ndk.py`; [ANDROID-NDK.md](ANDROID-NDK.md) |
+| WebAssembly `WASM32_TURBO` VM | `src/wasm/{wasm32-hot-ops,wasm32-runtime}.inc`, `tools/wasm/prepare_wasm32.py`; [WASM32-TURBO.md](../wasm/WASM32-TURBO.md) |
+| Pre-generated assembly bundles | `tools/common/export-pregen.py`, `cmake/common/Pregen.cmake` |
+| Strings, slice, rope & JSArena append | `src/common/string/locale-compare.inc`, `src/common/kernel/slice-native.inc`, `src/common/linux/interpreter-string.inc`, `asm/arm64/common/register-string-append.inc` |
+| Fast numeric `dtoa` / `atod` | `src/common/value/dtoa-fast.inc`, `tools/common/elf/json_workers.py` (`JS_FrameAtod`) |
+| JSON parse/stringify | `src/common/json/`, `src/common/internal/framework-fastpaths.inc`, `tools/common/elf/json_workers.py` |
+| RegExp and Unicode | `src/common/regexp/{exec,regexp-vm,test}.inc`, `libregexp.c` (zero-JIT range/sticky/greedy scan), `src/common/wire/`; [REGEXP.md](subsystems/REGEXP.md) |
+| Arrays, splice & sort | `src/common/array/` (copy-grow splice, DataView, iterator-result shape); [ARRAY-SORT.md](subsystems/ARRAY-SORT.md) |
+| Async generator & async output | `src/common/promise/` (zero-alloc ready await, pending-promise direct await); [ASYNC-GENERATORS.md](subsystems/ASYNC-GENERATORS.md) |
+| Ordinary literal capacity reserve | `src/common/kernel/{ordinary-literal.c,literal-field-scan.h}`; [LINUX-AARCH64-LITERALS.txt](../arm64/workers/LINUX-AARCH64-LITERALS.txt) |
+| Map/Set string-key fast paths | `src/common/value/map-string-keys.inc`, `tools/common/backports/keyed_async.py` |
+| Compiler lexical planning | `src/common/bytecode/`; [COMPILER-PLAN.md](subsystems/COMPILER-PLAN.md) |
+| Resolved Symbol conditions | [SYMBOL-CONDITIONS.md](subsystems/SYMBOL-CONDITIONS.md) |
+| Memory, Hybrid RC & Shared Source | `src/common/memory/{hybrid-gc.{h,inc},shared-source.inc}` (AVL + O(G log M) GC shrink, 96B MinGW arena bucket, 64 KiB `malloc_trim` gate); [HYBRID-GC.md](HYBRID-GC.md) |
+
+## Cross-Architecture Fast-Path Matrix
+
+> `MACOS_X86_64` adapts `LINUX_X86_64` via `adapt_macho.py` (DWARF CFI instead of ELF CET `endbr64`); `MACOS_ARM64` and `ANDROID_ARM64` share the `LINUX_AARCH64` 161-opcode VM/CVM foundation with Darwin Mach-O / Bionic ELF adaptations. `WASM32_TURBO` uses a dedicated zero-shadow-stack Hot-Core Split-Loop C/Wasm backend + all `src/common/` overlays.
+
+| Optimization | ARM64 (Linux / macOS / Android) | x86-64 (Linux / macOS) | x86-64 (Win64) | WebAssembly (`WASM32_TURBO`) |
+| --- | --- | --- | --- | --- |
+| Native VM / CVM executor | `cvm_fast_arm64` (`161` ops) | `cvm_fast_native` (CET / DWARF) | `cvm_fast_native` (MSVC / MinGW) | Hot-Core Split-Loop + 256 KiB arena |
+| Tier-5 VA constructor compiler | `fast-construct.inc` | `fast-construct.inc` | `fast-construct.inc` | `fast-construct.inc` (common C) |
+| Fused cmp-branch / pre-dec loops | Native AArch64 ASM | Fused x86-64 ASM | Fused ASM (MinGW PE TLS) | Split-loop direct C dispatch |
+| Hybrid RC & partial cycle GC | `common/memory` | `common/memory` | `common/memory` (+ large-heap tuning) | `common/memory` |
+| Float32Array / Float64Array / DV | `tools/arm64` | `tools/x86/linux` | `eq_code` split + DataView | Common C |
+| Flat Latin-1 relational compare | `eq_code` split | `eq_code` split | Shared C | Shared C |
+| Epoch IC `instanceof` leaf | `instanceof-fast.inc` | `instanceof-fast.inc` | `instanceof-fast.inc` | `instanceof-fast.inc` |
+| Fast `dtoa` / `atod` & JSON Date | `dtoa-fast` + `JS_FrameAtod` + shape-cached JSON | `dtoa-fast` + `JS_FrameAtod` + shape-cached JSON | `dtoa-fast` + shape-cached JSON | `dtoa-fast` + shape-cached JSON |
+| Zero-JIT RegExp range/sticky/tail | `common/regexp` | `common/regexp` | `common/regexp` (+ owned replace/flags) | `common/regexp` |
+| Native `String.prototype.slice` & `charCodeAt` | `slice-native.inc` + AArch64 leaf | `slice-native.inc` + pure-ASM `charCodeAt` / `Math.imul` | `slice-native.inc` + pure-ASM `charCodeAt` / `Math.imul` | Common C |
+| `for..of` / `OP_define_field` / `#private` / `OP_fclosure` | `fast-for-of-next.inc` + `fast-slow-ops.inc` | `fast-for-of-next.inc` + `fast-slow-ops.inc` (`__qjs_opt`) | Win64 native + `fast-slow-ops.inc` | Common C |
+| Inline property storage & Property IC / MSC | `inline-*.{h,inc}` + `property-ic*` | `inline-*.{h,inc}` + `property-ic*` | `property-ic*` | `property-ic*` |
+| Ordinary literal capacity reserve | `ordinary-literal.c` | `ordinary-literal.c` | `ordinary-literal.c` (MinGW / MSVC) | `ordinary-literal.c` |
+| Map/Set string-key hash & flatten | `map-string-keys.inc` | `map-string-keys.inc` | `map-string-keys.inc` | `map-string-keys.inc` |
+| Zero-alloc ready & pending `await` | `async-output.inc` | `async-output.inc` | `async-output.inc` | `async-output.inc` |
+| 256-bit / Curve25519 BigInt | `bigint-divrem-fast.inc` + `OP_push_bigint_i32` | `bigint-divrem-fast.inc` | `bigint-divrem-fast.inc` | `bigint-divrem-fast.inc` |
+
+Component controls (`QJS_DISABLE_*`, `quickjs-turbo.h`) and automatic `PORTABLE` fallbacks support diagnostics, sanitizers, and high-density multi-tenant hosts.

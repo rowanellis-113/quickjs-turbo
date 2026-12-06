@@ -231,4 +231,4 @@ single pinned CPU:
     --output vm/docs/benchmarks/turbo.9/compiler-memory-bundles.json --cpu 2 --blocks 4
 vm/ci/check_release_peers.py verifies the published compiler-memory receipt
 against perf-site/data/benchmarks.json, README.md, the release benchmark report,
-and PRODUCT-BASELINE.txt.
+and PRODUCT-BASELINE.md.

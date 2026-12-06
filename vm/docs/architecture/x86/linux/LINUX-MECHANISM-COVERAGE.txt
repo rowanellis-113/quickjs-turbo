@@ -36,7 +36,7 @@ Hybrid RC/GC mechanisms in native SysV ELF/ABI modules:
 Explicit boundaries
 -------------------
 - Optional default-OFF weak VM call links and MSVC-only native coroutine resume
-  segments (`COROUTINES.txt`) remain outside GNU ELF parity; all active builtin C
+  segments (`COROUTINES.md`) remain outside GNU ELF parity; all active builtin C
   dispatch, capability-free ordinary async output Promises, and async-generator
   capability ownership are active on Linux.
 - The turbo.4 Linux x86-64 qualification covered all 22 families, passed

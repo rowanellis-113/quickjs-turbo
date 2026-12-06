@@ -18,6 +18,9 @@ Zero JIT · `0 RWX` · 100% `quickjs.h` drop-in on [QuickJS-NG](https://github.c
 
 ---
 
+> [!TIP]
+> Need an AI/untrusted JS sandbox? **[Capsid](https://github.com/rowanellis-113/capsid)** — OS-isolated, 8.5 ms cold, 730 workers / 2 GiB.
+
 ## Benchmarks
 
 <a href="https://rowanellis-113.github.io/quickjs-turbo/#platforms">
@@ -125,7 +128,7 @@ cmake --build build/wasi --target qjs_exe --parallel
 | --- | --- | --- | --- |
 | Linux | `x86-64` | `LINUX_X86_64` | GCC 13, Clang |
 | Linux | `ARM64` | `LINUX_AARCH64` | GCC 13, Clang |
-| Android | `arm64-v8a` | `ANDROID_ARM64` | NDK r29 (Clang) |
+| Android | `arm64-v8a` | `ANDROID_ARM64` | NDK r26+ (CI: r29, Clang) |
 | Windows | `x64` | `WIN_X86_64` | MSVC (`/MD`, `/MT`), MinGW |
 | macOS | `x86-64` | `MACOS_X86_64` | Apple Clang |
 | macOS | `ARM64` | `MACOS_ARM64` | Apple Clang |
@@ -184,11 +187,15 @@ Off by default. Build with `-DQJS_DEBUGGER=ON`, run `qjs --inspect-brk app.js`, 
 
 ![Chrome DevTools Inspector](vm/docs/architecture/common/assets/cdp-inspector.webp)
 
+## Documentation
+
+| Category | Guides |
+| --- | --- |
+| **Getting Started** | [Release Guide](docs/docs/quickjs-turbo.md) · [Build & Embed](vm/docs/architecture/common/BUILDING.md) · [Chrome DevTools / CDP](vm/docs/architecture/common/CDP-DEBUGGING.md) · [Upstream Manual](docs/docs/intro.md) |
+| **Platform Backends** | [Linux x86-64](vm/docs/architecture/x86/linux/LINUX-PORT.txt) · [Linux ARM64](vm/docs/architecture/arm64/LINUX-AARCH64-RELEASE.txt) · [Windows x64](vm/docs/architecture/x86/win64/WIN-X86-64.md) · [Apple CMake (macOS / iOS)](vm/docs/architecture/common/APPLE-CMAKE.md) · [macOS ARM64](vm/docs/architecture/arm64/MACOS-ARM64-RELEASE.md) · [macOS x86-64](vm/docs/architecture/x86/macos/MACOS-X86-64.md) · [Android NDK](vm/docs/architecture/common/ANDROID-NDK.md) · [WebAssembly (`WASM32_TURBO`)](vm/docs/architecture/wasm/WASM32-TURBO.md) |
+| **Architecture & Internals** | [Documentation Index](vm/docs/architecture/common/README.md) · [Optimizations](vm/docs/architecture/common/OPTIMIZATIONS.md) · [Hybrid GC & Memory](vm/docs/architecture/common/HYBRID-GC.md) · [ABI & Baseline JIT](vm/docs/architecture/common/ABI-AND-BASELINE-JIT.md) · [Directory Layout](vm/docs/architecture/common/DIRECTORY-LAYOUT.md) |
+| **Quality & Benchmarks** | [Benchmarks (`turbo.9`)](vm/docs/benchmarks/turbo.9/BENCHMARK-turbo.9.md) · [Audit Summary](vm/docs/benchmarks/turbo.9/AUDIT-SUMMARY-turbo.9.md) · [Product Baseline](vm/docs/architecture/common/PRODUCT-BASELINE.md) · [Optimization Fuzzing](vm/docs/architecture/common/OPTIMIZATION-TESTS.md) · [Formatting & Contracts](vm/docs/architecture/common/FORMAT.md) · [Engineering Policy](vm/AGENTS.md) |
+
 ---
-
-> [!TIP]
-> Need an AI or untrusted-code JS sandbox with OS isolation, quotas, and `fetch()`? See **[Capsid](https://github.com/rowanellis-113/capsid)** — built on QuickJS-Turbo.
-
-**Docs**: [Release Guide](docs/docs/quickjs-turbo.md) · [Build & Embed](vm/docs/architecture/common/BUILDING.txt) · [WASM32_TURBO](vm/docs/architecture/wasm/WASM32-TURBO.md) · [Architecture Index](vm/docs/architecture/common/README.txt) · [Optimizations](vm/docs/architecture/common/OPTIMIZATIONS.txt) · [Policy](vm/AGENTS.md)
 
 **License**: MIT ([`LICENSE`](LICENSE), [`vm/THIRD_PARTY_NOTICES.txt`](vm/THIRD_PARTY_NOTICES.txt)) — built on Fabrice Bellard, Charlie Gordon, and [QuickJS-NG](https://github.com/quickjs-ng/quickjs).

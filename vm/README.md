@@ -31,9 +31,9 @@ ASM VM on supported platforms via `-DQJS_FRAME_BACKEND=AUTO`:
 Embedders can link `quickjs-turbo::qjs` (with local host-LTO isolation and
 `add_subdirectory()` support), configure density/IC behavior via `quickjs-turbo.h`
 (`JS_PurgePropertyIC`), and export Python-free offline assembly bundles with
-`QJS_USE_PREGEN_ASM`. See [OPTIMIZATIONS.txt](docs/architecture/common/OPTIMIZATIONS.txt),
-[HYBRID-GC.txt](docs/architecture/common/HYBRID-GC.txt), and
-[ABI-AND-BASELINE-JIT.txt](docs/architecture/common/ABI-AND-BASELINE-JIT.txt).
+`QJS_USE_PREGEN_ASM`. See [OPTIMIZATIONS.md](docs/architecture/common/OPTIMIZATIONS.md),
+[HYBRID-GC.md](docs/architecture/common/HYBRID-GC.md), and
+[ABI-AND-BASELINE-JIT.md](docs/architecture/common/ABI-AND-BASELINE-JIT.md).
 
 ### Realm and RegExp compatibility
 
@@ -63,7 +63,7 @@ cmake -S vm -B build/win-msvc-mt -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_MSV
 cmake --build build/win-msvc-mt --parallel
 ```
 
-See [WIN-X86-64.txt](docs/architecture/x86/win64/WIN-X86-64.txt) for ABI, SEH unwind, `/MT` PE import checks, and benchmarks.
+See [WIN-X86-64.md](docs/architecture/x86/win64/WIN-X86-64.md) for ABI, SEH unwind, `/MT` PE import checks, and benchmarks.
 
 ### Linux x86-64 (`LINUX_X86_64`)
 
@@ -72,7 +72,7 @@ bash vm/tools/x86/linux/build/product-linux.sh build/linux-native out/sdk-linux-
 QJS_EXPERIMENT_ALLOCATOR=512 ./out/sdk-linux-native/bin/qjs -e 'print(1 + 2)'
 ```
 
-See [LINUX-PORT.txt](docs/architecture/x86/linux/LINUX-PORT.txt), [LINUX-RELEASE.txt](docs/architecture/x86/linux/LINUX-RELEASE.txt), and the [current Linux benchmark](docs/benchmarks/turbo.8/linux-x86_64.md).
+See [LINUX-PORT.txt](docs/architecture/x86/linux/LINUX-PORT.txt), [LINUX-RELEASE.txt](docs/architecture/x86/linux/LINUX-RELEASE.txt), and the [current Linux benchmark](docs/benchmarks/turbo.9/linux-x86_64.md).
 
 ### macOS x86-64 (`MACOS_X86_64`)
 
@@ -80,7 +80,7 @@ See [LINUX-PORT.txt](docs/architecture/x86/linux/LINUX-PORT.txt), [LINUX-RELEASE
 bash vm/tools/x86/macos/build/product-macos.sh build/macos-x86_64 out/sdk-macos-x86_64
 ```
 
-See [MACOS-X86-64.txt](docs/architecture/x86/macos/MACOS-X86-64.txt).
+See [MACOS-X86-64.md](docs/architecture/x86/macos/MACOS-X86-64.md) and [macos-x86_64.md](docs/benchmarks/turbo.9/macos-x86_64.md).
 
 ### macOS ARM64 & Apple Targets (`MACOS_ARM64`)
 
@@ -92,7 +92,7 @@ bash vm/tools/arm64/build/product-macos-arm64.sh build/macos-arm64 out/sdk-macos
 bash vm/tools/arm64/build/product-ios-arm64.sh build/apple-arm64 out/xcframework --with-macos
 ```
 
-See [APPLE-CMAKE.md](docs/architecture/common/APPLE-CMAKE.md), [MACOS-ARM64-RELEASE.txt](docs/architecture/arm64/MACOS-ARM64-RELEASE.txt), and [macos-arm64.md](docs/benchmarks/turbo.9/macos-arm64.md).
+See [APPLE-CMAKE.md](docs/architecture/common/APPLE-CMAKE.md), [MACOS-ARM64-RELEASE.md](docs/architecture/arm64/MACOS-ARM64-RELEASE.md), and [macos-arm64.md](docs/benchmarks/turbo.9/macos-arm64.md).
 
 ### Linux ARM64 (`LINUX_AARCH64`)
 
@@ -132,8 +132,11 @@ See [WASM32-TURBO.md](docs/architecture/wasm/WASM32-TURBO.md) and [wasm32-wasi.m
 
 ## Documentation Index
 
-- [Product Baseline](docs/architecture/common/PRODUCT-BASELINE.txt) · [ABI & Baseline JIT](docs/architecture/common/ABI-AND-BASELINE-JIT.txt) · [Build & Embed Guide](docs/architecture/common/BUILDING.txt) · [Apple CMake Guide](docs/architecture/common/APPLE-CMAKE.md) · [Android NDK Guide](docs/architecture/common/ANDROID-NDK.md) · [WASM32_TURBO Guide](docs/architecture/wasm/WASM32-TURBO.md) · [CDP Inspector](docs/architecture/common/CDP-DEBUGGING.md) · [Directory Layout](docs/architecture/common/DIRECTORY-LAYOUT.txt)
-- [Documentation Index](docs/architecture/common/README.txt) · [Formatting & Contracts](docs/architecture/common/FORMAT.txt) · [Upstream Manual](../docs/docs/intro.md)
+| Category | Guides |
+| --- | --- |
+| **Core Guides** | [Build & Embed](docs/architecture/common/BUILDING.md) · [CDP Inspector](docs/architecture/common/CDP-DEBUGGING.md) · [Apple CMake](docs/architecture/common/APPLE-CMAKE.md) · [Android NDK](docs/architecture/common/ANDROID-NDK.md) · [WASM32_TURBO](docs/architecture/wasm/WASM32-TURBO.md) · [Upstream Manual](../docs/docs/intro.md) |
+| **Architecture** | [Full Index](docs/architecture/common/README.md) · [Optimizations](docs/architecture/common/OPTIMIZATIONS.md) · [Hybrid GC](docs/architecture/common/HYBRID-GC.md) · [ABI & Baseline JIT](docs/architecture/common/ABI-AND-BASELINE-JIT.md) · [Directory Layout](docs/architecture/common/DIRECTORY-LAYOUT.md) |
+| **Quality & Baselines** | [Product Baseline](docs/architecture/common/PRODUCT-BASELINE.md) · [Optimization Fuzzing](docs/architecture/common/OPTIMIZATION-TESTS.md) · [Formatting & Contracts](docs/architecture/common/FORMAT.md) · [Engineering Policy](AGENTS.md) |
 
 ## Authors
 

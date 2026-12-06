@@ -1,0 +1,142 @@
+# Building and Embedding QuickJS-Turbo
+
+Current pinned base: **QuickJS-NG `0.17.0`** (`7b5f588e0f9b643e2996f291bfc861abeaceddc2`, aligned with `txiki.js v26.11.0`, `BC_VERSION 29`). Updating upstream is a reviewed port validated by [`vm/cmake/QuickJSUpstreamPin.cmake`](../../../cmake/QuickJSUpstreamPin.cmake), not part of a normal build.
+
+> [!NOTE]
+> Preserve LF line endings (`core.autocrlf=false`) in Git checkouts; source pins and native input receipts are SHA-256 verified.
+
+## Prerequisites
+
+All native platforms require **CMake 3.20+**, **Ninja**, **Python 3.9+** (3.10+ recommended), and a 64-bit C11 compiler:
+
+| Target | Backend | Toolchain Requirements |
+| --- | --- | --- |
+| Linux `x86-64` | `LINUX_X86_64` | GCC 13/14+ or Clang (`glibc` / `musl`), GNU binutils (`readelf`, `objdump`, `as`) |
+| Linux `ARM64` | `LINUX_AARCH64` | Native GCC 13/14+ or `aarch64-linux-gnu-gcc` + `qemu-aarch64` (`qemu-user`) for cross-testing |
+| Android `arm64-v8a` | `ANDROID_ARM64` | Android NDK r26+ (CI: r29) Clang + Bionic (`ANDROID_NDK_HOME`; `PORTABLE` on `armeabi-v7a`, `x86_64`, `x86`). See [ANDROID-NDK.md](ANDROID-NDK.md) |
+| macOS `x86-64` | `MACOS_X86_64` | Apple Clang 15+, Xcode Command Line Tools (`otool`, `dwarfdump`). See [MACOS-X86-64.md](../x86/macos/MACOS-X86-64.md) |
+| macOS / iOS `ARM64` | `MACOS_ARM64` | Apple Clang 14+, Xcode Command Line Tools (`otool`, `dwarfdump`). See [APPLE-CMAKE.md](APPLE-CMAKE.md) & [MACOS-ARM64-RELEASE.md](../arm64/MACOS-ARM64-RELEASE.md) |
+| Windows `x86-64` | `WIN_X86_64` | MSVC 19+ (`cl` + `ml64`), LLVM `clang-cl`, or MinGW-w64 GCC 13+ (zero GNU binutils required for MSVC/`clang-cl`; keep MinGW `bin/` first on `PATH` so 32-bit `libwinpthread-1.dll` cannot shadow 64-bit DLLs). See [WIN-X86-64.md](../x86/win64/WIN-X86-64.md) |
+| WebAssembly `wasm32` | `WASM32_TURBO` | `wasi-sdk` (`wasm32-wasip1`, Clang + WASI sysroot) or Emscripten (`emcmake`). See [WASM32-TURBO.md](../wasm/WASM32-TURBO.md) |
+
+`QJS_FRAME_BACKEND=AUTO` (default) selects the native register-frame ASM VM on supported targets (including `MACOS_ARM64`, `MACOS_X86_64`, `ANDROID_ARM64`, and `WASM32_TURBO`) and automatically falls back to `PORTABLE` C for single-pass multi-arch fat builds, shared libraries, default `Debug` builds without `-DNDEBUG` (40-byte `JSString`, on both `arm64` and `x86_64`; single-config `x86_64` `Debug` with explicit `-DNDEBUG` keeps `MACOS_X86_64`), sanitizers (`ASan`/`UBSan`/`TSan`/`MSan`/Fuzz), and `FORCE_GC_AT_MALLOC`. Strict backend names fail at configure time if prerequisites are missing.
+
+## Build Commands by Platform
+
+### Linux x86-64 (`LINUX_X86_64`)
+
+```sh
+# Full product wrapper + SDK + CTest
+bash vm/tools/x86/linux/build/product-linux.sh build/linux out/sdk-linux
+QJS_EXPERIMENT_ALLOCATOR=512 ./out/sdk-linux/bin/qjs -e 'print(1 + 2)'
+
+# Minimal CMake build
+cmake -S vm -B build/linux-min -G Ninja -DCMAKE_BUILD_TYPE=Release -DQJS_FRAME_BACKEND=AUTO
+cmake --build build/linux-min --parallel
+```
+
+### Linux ARM64 (`LINUX_AARCH64`)
+
+```sh
+# Native or x86 cross + QEMU
+bash vm/tools/arm64/build/product-linux-aarch64.sh build/arm64 out/sdk-arm64
+
+# Portable C fallback on ARM64
+bash vm/tools/arm64/build/product-linux-aarch64-portable.sh build/arm64-c out/sdk-arm64-c
+```
+
+### Android NDK (`ANDROID_ARM64` + Multi-ABI)
+
+See [ANDROID-NDK.md](ANDROID-NDK.md) for full Gradle/CMake integration details.
+
+```sh
+ANDROID_NDK_HOME=/path/to/android-ndk bash vm/tools/arm64/build/product-android-arm64.sh build/android-arm64 out/sdk-android-arm64
+
+# Multi-ABI SDK + pregen export + ELF/JNI consumer verification
+python3 -B vm/ci/build_android_ndk.py --ndk "$ANDROID_NDK_HOME" --build build/android-ndk --out out/sdk-android-ndk --abis arm64-v8a,armeabi-v7a,x86_64 --api 24 --export-pregen --verify-pregen --verify-consumer --verify-elf
+```
+
+### macOS x86-64 & ARM64 (`MACOS_X86_64`, `MACOS_ARM64`)
+
+See [APPLE-CMAKE.md](APPLE-CMAKE.md) for iOS/iPadOS/XCFramework builds.
+
+```sh
+# Intel macOS (MACOS_X86_64)
+bash vm/tools/x86/macos/build/product-macos.sh build/macos-x86_64 out/sdk-macos
+
+# Apple Silicon macOS (MACOS_ARM64)
+bash vm/tools/arm64/build/product-macos-arm64.sh build/macos-arm64 out/sdk-macos-arm64
+```
+
+### Windows x86-64 (`WIN_X86_64`)
+
+Unified CMake flow for MSVC, `clang-cl`, or MinGW:
+
+```powershell
+cmake -S vm -B build/win-x86_64 -G Ninja -DCMAKE_BUILD_TYPE=Release `
+  -DQJS_FRAME_BACKEND=AUTO -DQJS_PROPERTY_IC=ON -DQJS_FRAME_BUILD_TESTS=ON
+cmake --build build/win-x86_64 --parallel
+ctest --test-dir build/win-x86_64 --output-on-failure
+```
+
+- MSVC defaults to `/MD`; pass `-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded` for static CRT `/MT` (`vm/ci/verify_pe_imports.py` checks `KERNEL32.dll`-only PE imports).
+- Pass `-DQJS_DEFAULT_EXPERIMENT_ALLOCATOR=256` (or `512` on Linux) when embedding into hosts that do not set `QJS_EXPERIMENT_ALLOCATOR` in the process environment.
+
+### Portable C Fallback (`PORTABLE`)
+
+```sh
+cmake -S vm -B build/portable -G Ninja -DCMAKE_BUILD_TYPE=Release -DQJS_FRAME_BACKEND=PORTABLE -DQJS_FRAME_BUILD_TESTS=ON
+cmake --build build/portable --parallel
+ctest --test-dir build/portable --output-on-failure
+```
+
+### WebAssembly `wasm32` (`WASM32_TURBO`)
+
+See [WASM32-TURBO.md](../wasm/WASM32-TURBO.md) for WASI/Emscripten integration and memory/size measurements.
+
+```sh
+cmake -S . -B build/wasi -G Ninja -DCMAKE_TOOLCHAIN_FILE="$WASI_SDK/share/cmake/wasi-sdk-p1.cmake" \
+  -DCMAKE_BUILD_TYPE=Release -DQJS_BUILD_CLI=ON
+cmake --build build/wasi --target qjs_exe --parallel
+
+# Compile-time downgrade to PORTABLE (CMake or C macro, including Pregen bundles):
+#   -DQJS_WASM_TAILCALL=OFF                 (CMake configure-time downgrade)
+#   -DCMAKE_C_FLAGS="-DQJS_WASM_TAILCALL=0" (C preprocessor downgrade; 0 hot-loop symbols)
+```
+
+## Embedding (`quickjs-turbo::qjs` & `quickjs-turbo.h`)
+
+Consume either an installed SDK via `find_package(quickjs-turbo CONFIG REQUIRED)` or vendor `add_subdirectory(vendor/quickjs-turbo/vm)` directly:
+
+```cmake
+target_link_libraries(your_app PRIVATE quickjs-turbo::qjs)
+```
+
+- Under `add_subdirectory()`, `QJS_BUILD_CLI` and `QJS_ENABLE_INSTALL` default to `OFF`.
+- Host LTO (`-flto`, `/GL`) stays enabled for the application; native ASM/bridge objects isolate `-fno-lto` / `/GL-` locally on `qjs` / `qjs-core`.
+- When built with `-DQJS_DEBUGGER=ON`, two additional CMake targets are exported: `quickjs-turbo::qjs-cdp-core` (serverless JSON-RPC CDP protocol engine with zero sockets/threads) and `quickjs-turbo::qjs-cdp` (adds the built-in HTTP/WebSocket inspector server). See [CDP-DEBUGGING.md](CDP-DEBUGGING.md).
+- Use `#include "quickjs-turbo.h"` for additive embedder controls and helpers without `getenv()`: `QJS_TurboOptionsInit`, `QJS_SetTurboDefaults`, `QJS_GetTurboDefaults`, `JS_SetRuntimeTurboOptions`, `JS_PurgePropertyIC`, `QJS_GetTurboInfo`, `QJS_GetDateValue`, `QJS_NewArrayBufferAlias`, `JS_IsHardUnwindActive`, and `JS_ConsumeHardUnwindException`.
+- Since `v0.17.0-turbo.7`, `QJS_REALM_ISOLATION` defaults to `ON`. A pre-generated SDK must match the consumer setting (bundles produced before this option use `OFF`).
+
+## Offline Python-Free Builds (`QJS_USE_PREGEN_ASM`)
+
+Export a SHA-256 verified assembly bundle once, then build with zero Python:
+
+```sh
+python3 -B vm/tools/common/export-pregen.py --source vm --build <build-dir> --output <pregen-dir>
+cmake -S vm -B build/offline -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DQJS_FRAME_BACKEND=<LINUX_X86_64|LINUX_AARCH64|ANDROID_ARM64|MACOS_X86_64|MACOS_ARM64|WIN_X86_64|WASM32_TURBO> \
+  -DQJS_PROPERTY_IC=ON -DQJS_USE_PREGEN_ASM=ON -DQJS_PREGEN_DIR=<pregen-dir>
+```
+
+## Full Test262 Verification
+
+```sh
+git -c core.autocrlf=false -c submodule.test262.update=checkout submodule update --init test262
+python3 -B vm/ci/verify_test262.py --runner build/linux/run-test262 --name linux-x86_64 \
+  --threads 8 --output build/linux/test262-report.json
+```
+
+All five Test262 CI cohorts (Linux x86-64, Linux ARM64, Windows MSVC, Windows MinGW, and `PORTABLE`) plus native `MACOS_ARM64` pass with zero new or changed failures across `82,220` cases (`40` inherited upstream failures). See [PRODUCT-BASELINE.md](PRODUCT-BASELINE.md) and [AUDIT-SUMMARY-turbo.9.md](../../benchmarks/turbo.9/AUDIT-SUMMARY-turbo.9.md) for CI, Debugger, and Test262 run links.
+
+Formatting setup and boundary checks: see [FORMAT.md](FORMAT.md).

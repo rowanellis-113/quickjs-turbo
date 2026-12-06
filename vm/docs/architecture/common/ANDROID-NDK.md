@@ -1,6 +1,6 @@
 # Android NDK Build & Integration Guide
 
-QuickJS-Turbo supports **Android NDK r26+ / r27+** (Clang + Bionic) with automatic backend selection via `-DQJS_FRAME_BACKEND=AUTO`:
+QuickJS-Turbo supports **Android NDK r26+ (CI tested on r29)** (Clang + Bionic) with automatic backend selection via `-DQJS_FRAME_BACKEND=AUTO`:
 
 - **`arm64-v8a` (64-bit ARM64)** → **`ANDROID_ARM64` native Turbo register-frame ASM VM** (`161` native AArch64 opcodes + zero-spill AArch64 CVM coroutine executor + Tier-5 VA constructors + Property IC + Hybrid GC + Portable RegExp + Realm Isolation + OOM-proof Hard Unwind).
 - **`armeabi-v7a`, `x86_64`, `x86`** → **`PORTABLE` C** with the full cross-architecture Turbo overlay stack (Property IC, Hybrid GC, Portable RegExp, Realm Isolation, OOM-proof Hard Unwind, optional CDP debugger).

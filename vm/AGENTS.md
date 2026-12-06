@@ -10,7 +10,7 @@ existing notices and consolidate all product changes inside `vm/`.
 
 - Product builds invoke CMake with `-S vm`; common implementation belongs under
   `vm/src/`; platform-specific C and assembly belong under their architecture,
-  operating system and compiler directories (`vm/src/{arm64,x86}/`,
+  operating system and compiler directories (`vm/src/{arm64,x86,wasm}/`,
   `vm/asm/{arm64,x86}/`).
 - Source and generator catalogues, backend hashes, ABI declarations and native
   inputs are part of the build contract. Update and verify them with changes.

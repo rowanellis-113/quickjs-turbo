@@ -149,7 +149,7 @@ function renderHero() {
   }
   const abiDocLink = document.getElementById("abi-doc-link");
   if (abiDocLink) {
-    abiDocLink.href = `https://github.com/rowanellis-113/quickjs-turbo/blob/${ref}/vm/docs/architecture/common/ABI-AND-BASELINE-JIT.txt`;
+    abiDocLink.href = `https://github.com/rowanellis-113/quickjs-turbo/blob/${ref}/vm/docs/architecture/common/ABI-AND-BASELINE-JIT.md`;
   }
   const footerAuditLink = document.getElementById("footer-audit-link");
   if (footerAuditLink) {
