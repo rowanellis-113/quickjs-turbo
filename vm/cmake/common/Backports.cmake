@@ -75,7 +75,9 @@ function(qjs_apply_declared_backports target)
     if(NOT QJS_ENABLE_TURBO_CORE_OVERLAY)
         return()
     endif()
-    if(QJS_USE_PREGEN_ASM AND QJS_PREGEN_BACKPORTS_READY)
+    if(QJS_USE_PREGEN_ASM
+       AND QJS_ENABLE_INTERP_FRAME
+       AND QJS_PREGEN_BACKPORTS_READY)
         if(EXISTS "${CMAKE_CURRENT_BINARY_DIR}/generated/backports/quickjs-libc.c")
             target_include_directories(${target} BEFORE
                                        PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated/backports")
@@ -176,6 +178,7 @@ function(qjs_apply_declared_backports target)
                  "${CMAKE_CURRENT_SOURCE_DIR}/tools/common/backports/hybrid_gc.py"
                  "${CMAKE_CURRENT_SOURCE_DIR}/src/common/memory/hybrid-gc.h"
                  "${CMAKE_CURRENT_SOURCE_DIR}/src/common/memory/hybrid-gc.inc"
+                 "${CMAKE_CURRENT_SOURCE_DIR}/src/common/memory/shared-source.inc"
                  "${CMAKE_CURRENT_SOURCE_DIR}/tools/common/backports/keyed_async.py"
                  "${CMAKE_CURRENT_SOURCE_DIR}/src/common/value/bigint-divrem-fast.inc"
                  "${CMAKE_CURRENT_SOURCE_DIR}/src/common/value/dtoa-fast.inc"

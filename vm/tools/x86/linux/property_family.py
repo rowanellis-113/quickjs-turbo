@@ -134,7 +134,7 @@ def append(source, output, stream, blocks, handlers, leaves, layout, *, shared_g
             if n == name:
                 rows[:0] = ["cmp BYTE PTR [rip+JS_FrameOwnBytecodeData+5], 1", "jne interp_" + op]
         handlers[op] = name
-    old_names = {"JS_FrameOwnBytecodeM" + str(k) for k in (1, 2, 3)}
+    old_names = {"JS_FrameOwnBytecodeM" + str(k) + suf for k in (1, 2, 3) for suf in ("", "Ext")}
     blocks[:] = [(n, r) for n, r in blocks if n not in old_names]
     from x86.common.codegen.property_ic_native import blocks as property_blocks
 
@@ -143,8 +143,10 @@ def append(source, output, stream, blocks, handlers, leaves, layout, *, shared_g
     extra, _, _, borrowed_contracts = property_blocks(
         None, layout, dict(aliases=["M", "P"], msvc=False, diagnostics=False)
     )
-    borrowed = [(n, r) for n, r in extra if n == "JS_FrameBorrowedField"]
-    if len(borrowed) != 1:
+    borrowed = [
+        (n, r) for n, r in extra if n in ("JS_FrameBorrowedField", "JS_FrameBorrowedFieldExt")
+    ]
+    if len(borrowed) != 2:
         raise ValueError("Missing original borrowed-slot property kernel")
     added = own_blocks + borrowed
     symbol_contracts = []
@@ -170,6 +172,14 @@ def append(source, output, stream, blocks, handlers, leaves, layout, *, shared_g
         .replace("jmp JS_FrameProtoLoadEntry", "jmp JS_FrameProtoDirectMString")
         for r in prototype
     ]
+    if prototype[:2] == ["cmp DWORD PTR [r13-8], -7", "jne JS_FrameNumberPropertyEntry"]:
+        prototype[:2] = [
+            "cmp DWORD PTR [r13-8], -7",
+            "je linux_proto_load_str_ok",
+            "cmp DWORD PTR [r13-8], -6",
+            "jne JS_FrameNumberPropertyEntry",
+            "linux_proto_load_str_ok:",
+        ]
     # These are native returning probes at CFA8. Their pure C fill tail is a
     # checked SysV bridge and preserves the private RSI/RDI publication token.
     persistent = [r.replace("JS_FrameProtoPersistentFill", "JS_LinuxProtoFill") for r in persistent]
@@ -307,7 +317,44 @@ FRAME_CODE int JS_FrameOwnBytecodeTailActive(void) {
     )
     allocate = function(text, "FRAME_CODE void *JS_FrameOwnBytecodeAllocateRT(")
     allocate_context = function(text, "FRAME_CODE void *JS_FrameOwnBytecodeAllocateContext(")
-    return prefix + locking + extra + "\n" + configure + "\n" + allocate + "\n" + allocate_context
+    allocate_code = """FRAME_CODE void *JS_FrameOwnBytecodeAllocateCodeContext(JSContext *ctx,size_t n,size_t code_len) {
+ unsigned char mode=atomic_load_explicit(&JS_FrameOwnBytecodeData.mode,memory_order_acquire);
+ if(mode!=1) {
+  if(mode!=2 && mode!=4) JS_FrameOwnBytecodeDisable();
+  void *p=js_calloc_rt(ctx->rt,1,n);
+  if(!p) JS_ThrowOutOfMemory(ctx);
+  return p;
+ }
+ size_t extra=(code_len>0 && code_len<=2048)?(6+code_len):0;
+ void *p=NULL;
+ if(OWN_BYTECODE_DIAG) {
+  atomic_fetch_add_explicit(&JS_FrameOwnBytecodeData.allocations,1,memory_order_relaxed);
+  atomic_fetch_add_explicit(&JS_FrameOwnBytecodeData.base_bytes,n,memory_order_relaxed);
+ }
+ if(n<=SIZE_MAX-extra) p=js_calloc_rt(ctx->rt,1,n+extra);
+ if(p) {
+  if(OWN_BYTECODE_DIAG) atomic_fetch_add_explicit(&JS_FrameOwnBytecodeData.reserved_bytes,extra,memory_order_relaxed);
+  return p;
+ }
+ JS_FrameOwnBytecodeDisable();
+ if(OWN_BYTECODE_DIAG) atomic_fetch_add_explicit(&JS_FrameOwnBytecodeData.fallbacks,1,memory_order_relaxed);
+ p=js_calloc_rt(ctx->rt,1,n);
+ if(!p) JS_ThrowOutOfMemory(ctx);
+ return p;
+}"""
+    return (
+        prefix
+        + locking
+        + extra
+        + "\n"
+        + configure
+        + "\n"
+        + allocate
+        + "\n"
+        + allocate_context
+        + "\n"
+        + allocate_code
+    )
 
 
 def generate(source, output, core, layout, *, reference_controls=False):
@@ -316,6 +363,7 @@ def generate(source, output, core, layout, *, reference_controls=False):
     inventory = module(source, "own-bytecode").bytecode_source_contract(source)
     declaration = """
 __attribute__((visibility("hidden"))) void *JS_FrameOwnBytecodeAllocateContext(JSContext *,size_t);
+__attribute__((visibility("hidden"))) void *JS_FrameOwnBytecodeAllocateCodeContext(JSContext *,size_t,size_t);
 """
     core = replace_one(
         core,
@@ -326,7 +374,7 @@ __attribute__((visibility("hidden"))) void *JS_FrameOwnBytecodeAllocateContext(J
     core = replace_one(
         core,
         "b = js_mallocz(ctx, function_size);",
-        "b = JS_FrameOwnBytecodeAllocateContext(ctx, function_size);",
+        "b = JS_FrameOwnBytecodeAllocateCodeContext(ctx, function_size, fd->byte_code.size);",
         "complete compiler producer",
     )
     compiler_input = Path(layout["compiler_input"])
@@ -334,7 +382,7 @@ __attribute__((visibility("hidden"))) void *JS_FrameOwnBytecodeAllocateContext(J
     wire = replace_one(
         wire,
         "b = js_mallocz(ctx, function_size);",
-        "b = JS_FrameOwnBytecodeAllocateContext(ctx, function_size);",
+        "b = JS_FrameOwnBytecodeAllocateCodeContext(ctx, function_size, bc.byte_code_len);",
         "complete serialized reader producer",
     )
     wire_path = output / "quickjs-linux-property-wire.h"
@@ -403,6 +451,7 @@ static void __attribute__((constructor)) js_linux_property_configure(void) {
         entries=[
             "JS_FrameOwnBytecodeAllocateRT",
             "JS_FrameOwnBytecodeAllocateContext",
+            "JS_FrameOwnBytecodeAllocateCodeContext",
             "JS_FrameOwnBytecodeConfigure",
             "JS_FrameOwnBytecodeDisable",
             "JS_FrameLengthConfigure",
@@ -412,7 +461,7 @@ static void __attribute__((constructor)) js_linux_property_configure(void) {
         ],
         lifetime="Two original creators and original allocation frees;zeroed bounded tail,no separate allocation/free hook or JS root",
         bytecode_hint_cap=2048,
-        tail_bound="6+min(original allocation bytes,2048)",
+        tail_bound="code_len in 1..2048: 6+code_len (JS_FrameOwnBytecodeAllocateCodeContext); 0 otherwise; legacy JS_FrameOwnBytecodeAllocateContext: 6+min(original allocation bytes,2048)",
         persistent_weak_bytes=128 * 32 + 64,
         control_lifetime="Same-image CRT constructor,pre-CRT producer disables permanently",
         frame_growth=0,

@@ -2,7 +2,7 @@
   "schema": 1,
   "target": "Linux AArch64 LE LP64/glibc/GCC/AAPCS64",
   "source_owners": {
-    "src/common/linux/interpreter-linux-c-invoke.inc": "cf90557b8d35eac553671e4c8d15ebfaaa5d814b99d78e06be6effca6ceb7a4f",
+    "src/common/linux/interpreter-linux-c-invoke.inc": "dad67f6e17455d0ec17e36e7b0a9ba1ab12d3ddca2c3b65d34f84e294bcec60f",
     "src/common/linux/interpreter-linux-builtin.inc": "b28bb347afe0217ed33df77d456be1dece375bb7940dcb9ff752217424b03c97",
     "src/arm64/linux/interpreter-c-entry.inc": "8d7cadc4a77e4a970d469c389bdd03e3fb026c9047d7830ad13ea0f564b7a246",
     "tools/arm64/vm/c_entry.py": "483fe3b34bc829bc0241054574a87a0179d06f5d5c015cd9f44e21dbc71b3f38",

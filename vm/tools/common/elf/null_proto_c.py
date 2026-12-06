@@ -135,8 +135,8 @@ def generate(
     platform = source / platform_binding
     from arguments_c import scoped
 
-    wrapper = scoped(source, "js_linux_null_proto_body", "JS_FrameLinuxNullProtoStep")
-    wrapper = wrapper.replace("FRAME_CODE", "QJS_LINUX_NULL_CODE")
+    wrapper = scoped(source, "js_linux_null_proto_body", "js_linux_null_proto_slow")
+    wrapper = wrapper.replace("FRAME_CODE", "static QJS_LINUX_NULL_CODE", 1)
     header = (
         """/* Generated from the accepted null allocator and actual Linux types. */
 #define FRAME_NULL_CODE __attribute__((section(".text.qjs_linux_null_proto"),noipa))
@@ -147,10 +147,12 @@ def generate(
         + """
 _Static_assert(__builtin_types_compatible_p(__typeof__(&JS_LinuxNewNullObject),
                __typeof__(&JS_NewObjectProtoClass)),"actual native JSValue allocation ABI");
+#define QJS_LINUX_NULL_ARENA_FAST 1
 #include "src/common/linux/interpreter-null-proto.inc"
 """
         + wrapper
         + """
+#undef QJS_LINUX_NULL_ARENA_FAST
 #undef QJS_LINUX_NULL_CODE
 #undef FRAME_NULL_CODE
 #undef FRAME_NULL_INLINE

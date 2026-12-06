@@ -1,5 +1,4 @@
 /* Property IC variant routing resize transitions through inline property storage. */
-#define JS_IC_MAX_SITES 1024
 #define JS_IC_GC_SHAPE 0x100u
 #define JS_IC_GC_TARGET 0x200u
 #define JS_IC_KIND_MASK 0xffu
@@ -28,6 +27,9 @@ static JSPropertyICSite *js_ic_site(JSContext *ctx, JSFunctionBytecode *b, const
                 return NULL;
             }
         }
+        uint32_t branches = 0;
+        bool has_global = false;
+        bool bind_globals = b->realm == ctx && !qjs_turbo_default_binding_cell_disabled();
         count = 0;
         for (pos = 0; pos < (uint32_t)b->byte_code_len; pos += n) {
             uint32_t op = b->byte_code_buf[pos];
@@ -36,10 +38,27 @@ static JSPropertyICSite *js_ic_site(JSContext *ctx, JSFunctionBytecode *b, const
             n = js_ic_opcode_sizes[op];
             if (!n || n > (uint32_t)b->byte_code_len - pos)
                 return NULL;
-            if (op == OP_get_field || op == OP_get_field2 || op == OP_put_field)
+            if (op == OP_get_field || op == OP_get_field2 || op == OP_put_field ||
+                op == OP_define_field)
                 count++;
+            else if (bind_globals &&
+                     (op == OP_get_var || op == OP_get_var_undef || op == OP_put_var))
+                has_global = true;
+            else if (branches < 4u) {
+                if (op == OP_if_false8 || op == OP_if_true8 || op == OP_if_false ||
+                    op == OP_if_true)
+                    branches++;
+                else if (op == OP_goto8 && (int8_t)b->byte_code_buf[pos + 1] < 0)
+                    branches = 4u;
+                else if (op == OP_goto16 && (int16_t)get_u16(b->byte_code_buf + pos + 1) < 0)
+                    branches = 4u;
+                else if (op == OP_goto && (int32_t)get_u32(b->byte_code_buf + pos + 1) < 0)
+                    branches = 4u;
+            }
         }
-        if (!count || count > JS_IC_MAX_SITES) {
+        uint32_t max_sites = branches >= 4u ? JS_IC_MAX_SITES : 1024u;
+        size_t max_bytes = branches >= 4u ? JS_IC_MAX_BYTES : (128u * 1024u);
+        if ((!count && !has_global) || count > max_sites) {
             b->property_ic = JS_IC_DISABLED;
             return NULL;
         }
@@ -47,7 +66,7 @@ static JSPropertyICSite *js_ic_site(JSContext *ctx, JSFunctionBytecode *b, const
         map_bytes = (size_t)map_count * sizeof(JSPropertyICSite *);
         map_bytes = (map_bytes + 7) & ~(size_t)7;
         bytes = sizeof(*ic) + map_bytes + (size_t)count * sizeof(JSPropertyICSite);
-        if (bytes > JS_IC_MAX_BYTES) {
+        if (bytes > max_bytes) {
             b->property_ic = JS_IC_DISABLED;
             return NULL;
         }
@@ -61,17 +80,23 @@ static JSPropertyICSite *js_ic_site(JSContext *ctx, JSFunctionBytecode *b, const
         ic->site_count = count;
         ic->bytes = bytes;
         assert(!((uintptr_t)b->byte_code_buf & 3));
-        bool bind_globals = b->realm == ctx && !qjs_turbo_default_binding_cell_disabled();
         index = 0;
         for (pos = 0; pos < (uint32_t)b->byte_code_len;
              pos += js_ic_opcode_sizes[b->byte_code_buf[pos]]) {
             uint32_t op = b->byte_code_buf[pos];
-            if (op == OP_get_field || op == OP_get_field2 || op == OP_put_field)
+            if (op == OP_get_field || op == OP_get_field2 || op == OP_put_field ||
+                op == OP_define_field)
                 ic->map[pos / 4] = &ic->sites[index++];
             else if (bind_globals && (op == OP_get_var || op == OP_get_var_undef)) {
                 assert(!ic->map[pos / 4]);
                 uintptr_t binding =
                     js_global_binding_cell_resolve(ctx, ic, get_u32(b->byte_code_buf + pos + 1));
+                if (binding != 2)
+                    ic->map[pos / 4] = (JSPropertyICSite *)binding;
+            } else if (bind_globals && op == OP_put_var) {
+                assert(!ic->map[pos / 4]);
+                uintptr_t binding = js_global_binding_cell_resolve_write(
+                    ctx, ic, get_u32(b->byte_code_buf + pos + 1));
                 if (binding != 2)
                     ic->map[pos / 4] = (JSPropertyICSite *)binding;
             }
@@ -153,7 +178,10 @@ static void js_ic_install(JSContext *ctx, JSFunctionBytecode *b, JSPropertyICSit
                 site->megamorphic = 1;
                 for (index = 0; index < site->count; index++)
                     js_ic_release_way(ctx->rt, js_ic_way(site, index));
+                js_free_rt(ctx->rt, site->secondary);
+                site->secondary = NULL;
                 site->count = 0;
+                site->capacity = 0;
                 return;
             }
             index = site->next++ & (site->count - 1);
@@ -199,6 +227,49 @@ static JSPropertyICWay *js_ic_match(JSRuntime *rt, JSPropertyICSite *site, JSSha
     return NULL;
 }
 
+static inline uint32_t js_ic_mega_index(const JSShape *shape, JSAtom atom)
+{
+    return (uint32_t)(((uintptr_t)shape >> 6) ^ (uint32_t)atom ^
+                      ((uint32_t)atom >> JS_IC_MEGA_BITS)) &
+           JS_IC_MEGA_MASK;
+}
+
+static inline JSPropertyICMegaEntry *js_ic_mega_lookup(JSRuntime *rt, JSShape *shape, JSAtom atom)
+{
+    JSPropertyICMegaEntry *table = rt->property_ic_mega_cache;
+    uint64_t epoch = rt->property_ic_mega_epoch;
+    JSPropertyICMegaEntry *entry;
+    if (!table || !epoch)
+        return NULL;
+    entry = &table[js_ic_mega_index(shape, atom)];
+    if (entry->shape == shape && entry->atom == atom && entry->epoch == epoch)
+        return entry;
+    return NULL;
+}
+
+static void js_ic_mega_install(JSRuntime *rt, JSShape *shape, JSAtom atom, uint32_t slot,
+                               uint32_t kind, JSObject *holder)
+{
+    JSPropertyICMegaEntry *table = rt->property_ic_mega_cache;
+    JSPropertyICMegaEntry *entry;
+    if (!rt->property_ic_mega_epoch || slot >= (1u << 24) || !shape->is_hashed ||
+        __JS_AtomIsTaggedInt(atom))
+        return;
+    if (!table) {
+        table = js_calloc_rt(rt, JS_IC_MEGA_SIZE, sizeof(JSPropertyICMegaEntry));
+        if (!table)
+            return;
+        rt->property_ic_mega_cache = table;
+    }
+    shape->is_hashed |= JS_IC_MEGA_CACHED;
+    entry = &table[js_ic_mega_index(shape, atom)];
+    entry->shape = shape;
+    entry->holder = holder;
+    entry->epoch = rt->property_ic_mega_epoch;
+    entry->atom = atom;
+    entry->slot_kind = (slot << 8) | (kind & 0xffu);
+}
+
 #include "src/common/property/property-ic-getter.inc"
 
 JSValue js_property_ic_get(JSContext *ctx, JSFunctionBytecode *b, const uint8_t *pc,
@@ -210,11 +281,25 @@ JSValue js_property_ic_get(JSContext *ctx, JSFunctionBytecode *b, const uint8_t 
     JSProperty *pr;
     JSShapeProperty *prs;
     uint32_t depth = 0;
-    bool cacheable;
+    bool cacheable, mega_cacheable;
     if (JS_VALUE_GET_TAG(obj) != JS_TAG_OBJECT)
         return JS_GetPropertyInternal(ctx, obj, atom, obj, false);
     receiver = JS_VALUE_GET_OBJ(obj);
     site = js_ic_site(ctx, b, pc);
+    if (site && site->megamorphic && !receiver->is_exotic && receiver->shape->is_hashed &&
+        !__JS_AtomIsTaggedInt(atom)) {
+        JSPropertyICMegaEntry *me = js_ic_mega_lookup(ctx->rt, receiver->shape, atom);
+        if (me) {
+            uint32_t mk = me->slot_kind & 0xffu;
+            uint32_t ms = me->slot_kind >> 8;
+            if (mk == JS_IC_OWN || mk == JS_IC_REPLACE)
+                return js_dup(receiver->prop[ms].u.value);
+            if (mk == JS_IC_PROTO)
+                return js_dup(me->holder->prop[ms].u.value);
+            if (mk == JS_IC_UNSET)
+                return JS_UNDEFINED;
+        }
+    }
     way = js_ic_match(ctx->rt, site, receiver->shape);
     if (way && way->kind != JS_IC_OWN && receiver->is_exotic)
         way = NULL;
@@ -233,7 +318,7 @@ JSValue js_property_ic_get(JSContext *ctx, JSFunctionBytecode *b, const uint8_t 
             return js_ic_invoke_getter(ctx, receiver, getter, obj);
         }
         if ((way->kind == JS_IC_GETTER_FIELD || way->kind == JS_IC_GETTER_BOOL) &&
-            js_ic_inline_getter_enabled() && ctx->interrupt_counter > 2
+            js_ic_inline_getter_allowed(ctx->rt) && ctx->interrupt_counter > 2
 #ifdef ENABLE_DUMPS
             && !ctx->rt->dump_flags
 #endif
@@ -252,9 +337,11 @@ JSValue js_property_ic_get(JSContext *ctx, JSFunctionBytecode *b, const uint8_t 
     }
     cacheable =
         site && !site->megamorphic && receiver->shape->is_hashed && !__JS_AtomIsTaggedInt(atom);
+    mega_cacheable = site && site->megamorphic && !receiver->is_exotic &&
+                     receiver->shape->is_hashed && !__JS_AtomIsTaggedInt(atom);
     p = receiver;
     for (;;) {
-        if (cacheable && p != receiver)
+        if ((cacheable || mega_cacheable) && p != receiver)
             p->is_prototype = true;
         prs = find_own_property(&pr, p, atom);
         if (prs) {
@@ -307,12 +394,28 @@ JSValue js_property_ic_get(JSContext *ctx, JSFunctionBytecode *b, const uint8_t 
                 js_ic_install(ctx, b, site, &fresh);
                 return result;
             }
+            if (mega_cacheable && (p == receiver || ctx->rt->property_ic_epoch)) {
+                uint32_t slot = (uint32_t)(pr - p->prop);
+                uint32_t mkind =
+                    p == receiver
+                        ? (((prs->flags & (JS_PROP_TMASK | JS_PROP_WRITABLE | JS_PROP_LENGTH)) ==
+                            JS_PROP_WRITABLE)
+                               ? JS_IC_REPLACE
+                               : JS_IC_OWN)
+                        : JS_IC_PROTO;
+                JSValue result = js_dup(pr->u.value);
+                js_ic_mega_install(ctx->rt, receiver->shape, atom, slot, mkind,
+                                   p == receiver ? NULL : p);
+                return result;
+            }
             return js_dup(pr->u.value);
         }
         if (p->is_exotic)
             break;
-        if (++depth > 32)
+        if (++depth > 32) {
             cacheable = false;
+            mega_cacheable = false;
+        }
         p = p->shape->proto;
         if (!p) {
             if (cacheable && ctx->rt->property_ic_epoch) {
@@ -320,6 +423,8 @@ JSValue js_property_ic_get(JSContext *ctx, JSFunctionBytecode *b, const uint8_t 
                 fresh.kind = JS_IC_UNSET;
                 fresh.epoch = ctx->rt->property_ic_epoch;
                 js_ic_install(ctx, b, site, &fresh);
+            } else if (mega_cacheable && ctx->rt->property_ic_epoch) {
+                js_ic_mega_install(ctx->rt, receiver->shape, atom, 0, JS_IC_UNSET, NULL);
             }
             return JS_UNDEFINED;
         }
@@ -365,6 +470,14 @@ int js_property_ic_put(JSContext *ctx, JSFunctionBytecode *b, const uint8_t *pc,
         return JS_SetPropertyInternal2(ctx, obj, atom, value, obj, JS_PROP_THROW_STRICT);
     p = JS_VALUE_GET_OBJ(obj);
     site = js_ic_site(ctx, b, pc);
+    if (site && site->megamorphic && !p->is_exotic && p->shape->is_hashed &&
+        !__JS_AtomIsTaggedInt(atom)) {
+        JSPropertyICMegaEntry *me = js_ic_mega_lookup(ctx->rt, p->shape, atom);
+        if (me && (me->slot_kind & 0xffu) == JS_IC_REPLACE) {
+            set_value(ctx, &p->prop[me->slot_kind >> 8].u.value, value);
+            return true;
+        }
+    }
     way = js_ic_match(ctx->rt, site, p->shape);
     if (way) {
         if (way->kind == JS_IC_REPLACE) {
@@ -395,11 +508,17 @@ int js_property_ic_put(JSContext *ctx, JSFunctionBytecode *b, const uint8_t *pc,
             JS_PROP_WRITABLE) {
             slot = (int)(pr - p->prop);
             if (site && p->shape->is_hashed && !__JS_AtomIsTaggedInt(atom)) {
-                fresh.shape = p->shape;
-                fresh.slot = slot;
-                fresh.kind = JS_IC_REPLACE;
-                js_ic_install(ctx, b, site, &fresh);
-                pr = &p->prop[slot];
+                if (site->megamorphic) {
+                    if (!p->is_exotic)
+                        js_ic_mega_install(ctx->rt, p->shape, atom, (uint32_t)slot, JS_IC_REPLACE,
+                                           NULL);
+                } else {
+                    fresh.shape = p->shape;
+                    fresh.slot = slot;
+                    fresh.kind = JS_IC_REPLACE;
+                    js_ic_install(ctx, b, site, &fresh);
+                    pr = &p->prop[slot];
+                }
             }
             set_value(ctx, &pr->u.value, value);
             return true;
@@ -429,6 +548,71 @@ int js_property_ic_put(JSContext *ctx, JSFunctionBytecode *b, const uint8_t *pc,
     return JS_SetPropertyInternal2(ctx, obj, atom, value, obj, JS_PROP_THROW_STRICT);
 }
 
+int js_property_ic_define(JSContext *ctx, JSFunctionBytecode *b, const uint8_t *pc,
+                          JSValueConst obj, JSAtom atom, JSValue value)
+{
+    JSPropertyICSite *site;
+    JSPropertyICWay fresh = {0}, *way;
+    JSObject *p;
+    JSShape *old;
+    JSProperty *pr;
+    JSShapeProperty *prs;
+    int slot;
+    if (unlikely(JS_VALUE_GET_TAG(obj) != JS_TAG_OBJECT))
+        return JS_DefinePropertyValue(ctx, obj, atom, value, JS_PROP_C_W_E | JS_PROP_THROW);
+    p = JS_VALUE_GET_OBJ(obj);
+    site = js_ic_site(ctx, b, pc);
+    way = js_ic_match(ctx->rt, site, p->shape);
+    if (likely(way && (way->kind == JS_IC_TRANSITION || way->kind == JS_IC_TRANSITION_RESIZE) &&
+               p->class_id == JS_CLASS_OBJECT && p->extensible && !p->is_exotic &&
+               !p->is_prototype)) {
+        if (way->kind == JS_IC_TRANSITION_RESIZE) {
+            JSProperty *props = qjs_inline_property_realloc(
+                ctx, p, (size_t)way->transition->prop_size * sizeof(p->prop[0]));
+            if (unlikely(!props)) {
+                JS_FreeValue(ctx, value);
+                return -1;
+            }
+            p->prop = props;
+        }
+        old = p->shape;
+        p->shape = js_dup_shape(way->transition);
+        p->prop[way->slot].u.value = value;
+        js_free_shape(ctx->rt, old);
+        return true;
+    }
+    if (likely(site && !site->megamorphic && ctx->rt->property_ic_epoch &&
+               p->class_id == JS_CLASS_OBJECT && p->extensible && !p->is_exotic &&
+               !p->is_prototype && p->shape->is_hashed && !p->shape->deleted_prop_count &&
+               !__JS_AtomIsTaggedInt(atom))) {
+        prs = find_own_property(&pr, p, atom);
+        if (likely(!prs)) {
+            old = js_dup_shape(p->shape);
+            slot = old->prop_count;
+            pr = add_property(ctx, p, atom, JS_PROP_C_W_E);
+            if (unlikely(!pr)) {
+                js_free_shape(ctx->rt, old);
+                JS_FreeValue(ctx, value);
+                return -1;
+            }
+            pr->u.value = value;
+            if (p->shape->is_hashed && !p->shape->deleted_prop_count &&
+                p->shape->prop_count == slot + 1) {
+                fresh.shape = old;
+                fresh.slot = slot;
+                fresh.kind = p->shape->prop_size == old->prop_size ? JS_IC_TRANSITION
+                                                                   : JS_IC_TRANSITION_RESIZE;
+                fresh.epoch = ctx->rt->property_ic_epoch;
+                fresh.transition = p->shape;
+                js_ic_install(ctx, b, site, &fresh);
+            }
+            js_free_shape(ctx->rt, old);
+            return true;
+        }
+    }
+    return JS_DefinePropertyValue(ctx, obj, atom, value, JS_PROP_C_W_E | JS_PROP_THROW);
+}
+
 void js_property_ic_mark(JSRuntime *rt, JSFunctionBytecode *b, JS_MarkFunc *mark)
 {
     JSPropertyIC *ic = b->property_ic;
@@ -453,6 +637,7 @@ void js_property_ic_free(JSRuntime *rt, JSFunctionBytecode *b)
 {
     JSPropertyIC *ic = b->property_ic;
     uint32_t i, j;
+    js_property_ic_bump_mega_epoch(rt);
     b->property_ic = NULL;
     if (!js_property_ic_is_ptr(ic))
         return;
@@ -617,8 +802,14 @@ static bool js_property_ic_owner_active(JSRuntime *rt, const JSFunctionBytecode 
 size_t js_property_ic_purge(JSRuntime *rt)
 {
     size_t freed_bytes = 0;
-    if (!rt || !rt->property_ic_list)
+    if (!rt)
         return 0;
+    if (rt->property_ic_mega_cache) {
+        freed_bytes += (size_t)JS_IC_MEGA_SIZE * sizeof(JSPropertyICMegaEntry);
+        js_property_ic_free_mega(rt);
+    }
+    if (!rt->property_ic_list)
+        return freed_bytes;
     if (!rt->current_stack_frame) {
         while (rt->property_ic_list) {
             JSFunctionBytecode *owner = rt->property_ic_list->owner;
@@ -659,6 +850,8 @@ void js_property_ic_stats(JSRuntime *rt, uint32_t *slab_count, size_t *total_byt
             count++;
             bytes += js_property_ic_memory_size(ic->owner, &allocs);
         }
+        if (rt->property_ic_mega_cache)
+            bytes += (size_t)JS_IC_MEGA_SIZE * sizeof(JSPropertyICMegaEntry);
     }
     if (slab_count)
         *slab_count = count;

@@ -228,16 +228,17 @@ def _specialize_constructors_and_host(text):
 .Lrel_fast_math_go:
     sub w16, w16, #1
     str w16, [x15, #ARM_OFF_JSContext_interrupt_counter]
-    mov w28, w0
-    orr w28, w28, w17, lsl #16
+    mov w15, w0
+    orr w15, w15, w17, lsl #16
     sub x14, x1, x20
-    orr w28, w28, w14, lsl #24
+    orr w15, w15, w14, lsl #24
+    str w15, [sp, #104]
     ldr x14, [x3, #ARM_OFF_JSObject_u_cfunc_c_function]
     blr x14
-    uxth w0, w28
-    ubfx w17, w28, #16, #3
-    lsr w14, w28, #24
-    mov x28, #0
+    ldr w15, [sp, #104]
+    uxth w0, w15
+    ubfx w17, w15, #16, #3
+    lsr w14, w15, #24
     add x1, x20, x14
     strb wzr, [x19, #ARM_OFF_JSFrameRegisterState_exception_pending]
     fmov x5, d0
@@ -269,6 +270,8 @@ def _specialize_constructors_and_host(text):
     and w14, w17, #3
     cmp w14, #1
     b.ne .Lrel_fast_host_fallback
+    cmp w0, #2
+    b.eq .Lrel_fast_math_minmax_chk
     ldrh w14, [x3, #ARM_OFF_JSObject_u_cfunc_magic]
     cbnz w14, .Lrel_fast_host_fallback
     cmp w0, #1
@@ -282,18 +285,15 @@ def _specialize_constructors_and_host(text):
     cmp x14, x15
     b.ne .Lrel_fast_host_fallback
     adrp x14, JS_LinuxCInvokeControl
-    add x14, x14, :lo12:JS_LinuxCInvokeControl
-    ldarb w14, [x14]
+    ldrb w14, [x14, :lo12:JS_LinuxCInvokeControl]
     cmp w14, #1
     b.ne .Lrel_fast_host_fallback
     adrp x14, JS_LinuxDensePopControl
-    add x14, x14, :lo12:JS_LinuxDensePopControl
-    ldarb w14, [x14]
+    ldrb w14, [x14, :lo12:JS_LinuxDensePopControl]
     cmp w14, #1
     b.ne .Lrel_fast_host_fallback
     adrp x14, JS_LinuxDensePopLeafControl
-    add x14, x14, :lo12:JS_LinuxDensePopLeafControl
-    ldarb w14, [x14]
+    ldrb w14, [x14, :lo12:JS_LinuxDensePopLeafControl]
     cmp w14, #1
     b.ne .Lrel_fast_host_fallback
     ldur w14, [x3, #ARM_REF_COUNT_OFFSET]
@@ -447,9 +447,120 @@ def _specialize_constructors_and_host(text):
     mov x20, x1
     ARM_DISPATCH_NEXT 1
 
-.Lrel_fast_host_generic_chk:
-    cmp w0, #1
+.Lrel_fast_math_minmax_chk:
+    ldr w14, [sp, #ARM_VM_POLICY_OFF]
+    tbz w14, #20, .Lrel_fast_host_fallback
+    ldrh w12, [x3, #ARM_OFF_JSObject_u_cfunc_magic]
+    cmp w12, #1
+    b.hi .Lrel_fast_host_fallback
+    ldr x14, [x3, #ARM_OFF_JSObject_u_cfunc_c_function]
+    adrp x15, qjs_fast_core_js_math_min_max
+    ldr x15, [x15, :lo12:qjs_fast_core_js_math_min_max]
+    cmp x14, x15
     b.ne .Lrel_fast_host_fallback
+    ldp x5, x6, [x2]
+    cbnz x6, .Lrel_fast_host_fallback
+    ldp x7, x8, [x2, #16]
+    cbnz x8, .Lrel_fast_host_fallback
+    ldur w14, [x3, #ARM_REF_COUNT_OFFSET]
+    cmp w14, #1
+    b.le .Lrel_fast_host_fallback
+    ldp x9, x10, [x2, #-32]
+    tbz x10, #63, .Lrel_fast_minmax_recv_ok
+    cmp x9, x3
+    b.eq .Lrel_fast_host_fallback
+    ldur w15, [x9, #ARM_REF_COUNT_OFFSET]
+    cmp w15, #1
+    b.le .Lrel_fast_host_fallback
+.Lrel_fast_minmax_recv_ok:
+    ldr x11, [x26, #ARM_OFF_JSFunctionBytecode_realm]
+    ldr w13, [x11, #ARM_OFF_JSContext_interrupt_counter]
+    subs w13, w13, #1
+    b.le .Lrel_fast_host_fallback
+    str w13, [x11, #ARM_OFF_JSContext_interrupt_counter]
+    sub w14, w14, #1
+    stur w14, [x3, #ARM_REF_COUNT_OFFSET]
+    tbz x10, #63, .Lrel_fast_minmax_calc
+    sub w15, w15, #1
+    stur w15, [x9, #ARM_REF_COUNT_OFFSET]
+.Lrel_fast_minmax_calc:
+    cmp w5, w7
+    cbnz w12, .Lrel_fast_minmax_max
+    csel w5, w5, w7, lt
+    b .Lrel_fast_minmax_commit
+.Lrel_fast_minmax_max:
+    csel w5, w5, w7, gt
+.Lrel_fast_minmax_commit:
+    sxtw x5, w5
+    stp x5, xzr, [x2, #-32]
+    sub x21, x2, #16
+    mov x20, x1
+    ARM_DISPATCH_NEXT 1
+
+.Lrel_fast_math_imul_chk:
+    and w14, w17, #3
+    cmp w14, #1
+    b.hi .Lrel_fast_host_fallback
+    ldr w14, [sp, #ARM_VM_POLICY_OFF]
+    tbz w14, #20, .Lrel_fast_host_fallback
+    ldr x14, [x3, #ARM_OFF_JSObject_u_cfunc_c_function]
+    adrp x15, qjs_fast_core_js_math_imul
+    ldr x15, [x15, :lo12:qjs_fast_core_js_math_imul]
+    cmp x14, x15
+    b.ne .Lrel_fast_host_fallback
+    ldp x5, x6, [x2]
+    cbnz x6, .Lrel_fast_host_fallback
+    ldp x7, x8, [x2, #16]
+    cbnz x8, .Lrel_fast_host_fallback
+    ldur w14, [x3, #ARM_REF_COUNT_OFFSET]
+    cmp w14, #1
+    b.le .Lrel_fast_host_fallback
+    tbz w17, #0, .Lrel_fast_imul_nomethod
+    ldp x9, x10, [x2, #-32]
+    tbz x10, #63, .Lrel_fast_imul_recv_ok
+    cmp x9, x3
+    b.eq .Lrel_fast_host_fallback
+    ldur w15, [x9, #ARM_REF_COUNT_OFFSET]
+    cmp w15, #1
+    b.le .Lrel_fast_host_fallback
+.Lrel_fast_imul_recv_ok:
+    ldr x11, [x26, #ARM_OFF_JSFunctionBytecode_realm]
+    ldr w13, [x11, #ARM_OFF_JSContext_interrupt_counter]
+    subs w13, w13, #1
+    b.le .Lrel_fast_host_fallback
+    str w13, [x11, #ARM_OFF_JSContext_interrupt_counter]
+    sub w14, w14, #1
+    stur w14, [x3, #ARM_REF_COUNT_OFFSET]
+    tbz x10, #63, .Lrel_fast_imul_calc
+    sub w15, w15, #1
+    stur w15, [x9, #ARM_REF_COUNT_OFFSET]
+.Lrel_fast_imul_calc:
+    mul w5, w5, w7
+    sxtw x5, w5
+    stp x5, xzr, [x2, #-32]
+    sub x21, x2, #16
+    mov x20, x1
+    ARM_DISPATCH_NEXT 1
+.Lrel_fast_imul_nomethod:
+    ldr x11, [x26, #ARM_OFF_JSFunctionBytecode_realm]
+    ldr w13, [x11, #ARM_OFF_JSContext_interrupt_counter]
+    subs w13, w13, #1
+    b.le .Lrel_fast_host_fallback
+    str w13, [x11, #ARM_OFF_JSContext_interrupt_counter]
+    sub w14, w14, #1
+    stur w14, [x3, #ARM_REF_COUNT_OFFSET]
+    mul w5, w5, w7
+    sxtw x5, w5
+    stp x5, xzr, [x2, #-16]
+    mov x21, x2
+    mov x20, x1
+    ARM_DISPATCH_NEXT 1
+
+.Lrel_fast_host_generic_chk:
+    cmp w0, #2
+    b.eq .Lrel_fast_math_imul_chk
+    cmp w0, #1
+    b.hi .Lrel_fast_host_fallback
     and w14, w17, #3
     cmp w14, #1
     b.ne .Lrel_fast_host_fallback
@@ -472,10 +583,6 @@ def _specialize_constructors_and_host(text):
     cmp w15, #1
     b.le .Lrel_fast_host_fallback
     ldr x12, [x3, #ARM_OFF_JSObject_u_cfunc_c_function]
-    adrp x13, JS_FrameLocaleCompare
-    add x13, x13, :lo12:JS_FrameLocaleCompare
-    cmp x12, x13
-    b.eq .Lrel_fast_locale_compare
     mov w8, #0
     adrp x13, qjs_fast_core_js_string_charCodeAt
     ldr x13, [x13, :lo12:qjs_fast_core_js_string_charCodeAt]
@@ -485,10 +592,23 @@ def _specialize_constructors_and_host(text):
     adrp x13, qjs_fast_core_js_string_codePointAt
     ldr x13, [x13, :lo12:qjs_fast_core_js_string_codePointAt]
     cmp x12, x13
+    b.eq .Lrel_fast_str_char
+    cmp w0, #1
     b.ne .Lrel_fast_host_fallback
+    adrp x13, JS_FrameLocaleCompare
+    add x13, x13, :lo12:JS_FrameLocaleCompare
+    cmp x12, x13
+    b.ne .Lrel_fast_host_fallback
+    b .Lrel_fast_locale_compare
 .Lrel_fast_str_char:
+    cbz w0, .Lrel_fast_str_char_zero
     ldp x12, x13, [x2]
-    cbnz x13, .Lrel_fast_host_fallback
+    cbz x13, .Lrel_fast_str_char_idx
+    cmp x13, #ARM_CONST_JS_TAG_UNDEFINED
+    b.ne .Lrel_fast_host_fallback
+.Lrel_fast_str_char_zero:
+    mov w12, #0
+.Lrel_fast_str_char_idx:
     ldr w16, [x11, #ARM_OFF_JSContext_interrupt_counter]
     cmp w16, #1
     b.le .Lrel_fast_host_fallback

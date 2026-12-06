@@ -8,6 +8,7 @@
 #if !defined(__STDC_NO_ATOMICS__)
 #include <stdatomic.h>
 #define QJS_TURBO_ATOMIC_I32 _Atomic(int32_t)
+#define QJS_TURBO_ATOMIC_U32 _Atomic(uint32_t)
 #define QJS_TURBO_ATOMIC_PTR(T) _Atomic(T)
 #define QJS_TURBO_LOAD_I32(p) atomic_load_explicit((p), memory_order_acquire)
 #define QJS_TURBO_STORE_I32(p, v) atomic_store_explicit((p), (v), memory_order_release)
@@ -16,6 +17,7 @@
 #elif defined(_WIN32)
 #include <windows.h>
 #define QJS_TURBO_ATOMIC_I32 volatile LONG
+#define QJS_TURBO_ATOMIC_U32 volatile LONG
 #define QJS_TURBO_ATOMIC_PTR(T) T volatile
 #define QJS_TURBO_LOAD_I32(p) ((int32_t)InterlockedCompareExchange((LONG *)(p), 0, 0))
 #define QJS_TURBO_STORE_I32(p, v) ((void)InterlockedExchange((LONG *)(p), (LONG)(v)))
@@ -23,7 +25,11 @@
 #define QJS_TURBO_STORE_PTR(p, v)                                                                  \
     ((void)InterlockedExchangePointer((PVOID volatile *)(p), (PVOID)(v)))
 #else
+#if !defined(__GNUC__) && !defined(__clang__)
+#include <pthread.h>
+#endif
 #define QJS_TURBO_ATOMIC_I32 volatile int32_t
+#define QJS_TURBO_ATOMIC_U32 uint32_t
 #define QJS_TURBO_ATOMIC_PTR(T) T volatile
 #define QJS_TURBO_LOAD_I32(p) (*(p))
 #define QJS_TURBO_STORE_I32(p, v) (*(p) = (v))
@@ -37,6 +43,10 @@ static QJS_TURBO_ATOMIC_I32 g_property_ic_warmup = -1;
 static QJS_TURBO_ATOMIC_I32 g_frame_backend = QJS_TURBO_DEFAULT;
 static QJS_TURBO_ATOMIC_I32 g_hybrid_gc = QJS_TURBO_DEFAULT;
 static QJS_TURBO_ATOMIC_I32 g_binding_cell = QJS_TURBO_DEFAULT;
+static QJS_TURBO_ATOMIC_U32 g_runtime_mega_serial = 0;
+#if defined(__STDC_NO_ATOMICS__) && !defined(_WIN32) && !defined(__GNUC__) && !defined(__clang__)
+static pthread_mutex_t g_runtime_mega_serial_lock = PTHREAD_MUTEX_INITIALIZER;
+#endif
 
 static QJS_TURBO_ATOMIC_PTR(qjs_turbo_tail_apply_fn) g_tail_apply_hook;
 static QJS_TURBO_ATOMIC_PTR(qjs_turbo_tail_query_fn) g_tail_query_hook;
@@ -191,6 +201,113 @@ JS_EXTERN int QJS_DebugIsSupported(void)
     return 0;
 #endif
 }
+
+static uint32_t turbo_alloc_runtime_mega_serial(void)
+{
+#if !defined(__STDC_NO_ATOMICS__)
+    uint32_t cur = atomic_load_explicit(&g_runtime_mega_serial, memory_order_relaxed);
+    for (;;) {
+        if (cur == UINT32_MAX)
+            return 0u;
+        if (atomic_compare_exchange_weak_explicit(&g_runtime_mega_serial, &cur, cur + 1u,
+                                                  memory_order_relaxed, memory_order_relaxed))
+            return cur + 1u;
+    }
+#elif defined(_WIN32)
+    for (;;) {
+        uint32_t cur = (uint32_t)InterlockedCompareExchange(&g_runtime_mega_serial, 0, 0);
+        if (cur == UINT32_MAX)
+            return 0u;
+        uint32_t next = cur + 1u;
+        if ((uint32_t)InterlockedCompareExchange(&g_runtime_mega_serial, (LONG)next, (LONG)cur) ==
+            cur)
+            return next;
+    }
+#elif defined(__GNUC__) || defined(__clang__)
+    uint32_t cur = __atomic_load_n(&g_runtime_mega_serial, __ATOMIC_RELAXED);
+    for (;;) {
+        if (cur == UINT32_MAX)
+            return 0u;
+        if (__atomic_compare_exchange_n(&g_runtime_mega_serial, &cur, cur + 1u, 1, __ATOMIC_RELAXED,
+                                        __ATOMIC_RELAXED))
+            return cur + 1u;
+    }
+#else
+    uint32_t res = 0u;
+    pthread_mutex_lock(&g_runtime_mega_serial_lock);
+    if (g_runtime_mega_serial < UINT32_MAX)
+        res = ++g_runtime_mega_serial;
+    pthread_mutex_unlock(&g_runtime_mega_serial_lock);
+    return res;
+#endif
+}
+
+uint64_t qjs_turbo_next_runtime_mega_epoch(void)
+{
+    uint32_t serial = turbo_alloc_runtime_mega_serial();
+    if (!serial)
+        return 0ull;
+    return ((uint64_t)serial << 32) | 1ull;
+}
+
+#ifdef QJS_TEST_CTOR_CACHE_PROBES
+#if defined(_MSC_VER)
+#define QJS_TEST_TLS __declspec(thread)
+#else
+#define QJS_TEST_TLS _Thread_local
+#endif
+
+static QJS_TEST_TLS uint64_t g_test_ctor_hits = 0;
+static QJS_TEST_TLS uint64_t g_test_ctor_misses = 0;
+static QJS_TEST_TLS uint64_t g_test_ctor_declines = 0;
+
+void qjs_test_ctor_cache_record_hit(void)
+{
+    g_test_ctor_hits++;
+}
+
+void qjs_test_ctor_cache_record_miss(void)
+{
+    g_test_ctor_misses++;
+}
+
+void qjs_test_ctor_cache_record_decline(void)
+{
+    g_test_ctor_declines++;
+}
+
+void qjs_test_ctor_cache_get_stats(uint64_t out[3])
+{
+    out[0] = g_test_ctor_hits;
+    out[1] = g_test_ctor_misses;
+    out[2] = g_test_ctor_declines;
+}
+
+void qjs_test_ctor_cache_reset_stats(void)
+{
+    g_test_ctor_hits = 0;
+    g_test_ctor_misses = 0;
+    g_test_ctor_declines = 0;
+}
+
+uint32_t qjs_test_runtime_mega_serial_swap(uint32_t new_val)
+{
+#if !defined(__STDC_NO_ATOMICS__)
+    return atomic_exchange_explicit(&g_runtime_mega_serial, new_val, memory_order_acq_rel);
+#elif defined(_WIN32)
+    return (uint32_t)InterlockedExchange(&g_runtime_mega_serial, (LONG)new_val);
+#elif defined(__GNUC__) || defined(__clang__)
+    return __atomic_exchange_n(&g_runtime_mega_serial, new_val, __ATOMIC_ACQ_REL);
+#else
+    uint32_t prev;
+    pthread_mutex_lock(&g_runtime_mega_serial_lock);
+    prev = g_runtime_mega_serial;
+    g_runtime_mega_serial = new_val;
+    pthread_mutex_unlock(&g_runtime_mega_serial_lock);
+    return prev;
+#endif
+}
+#endif
 
 #ifdef QJS_TURBO_NO_CORE_OVERLAY
 /* Fallback definitions when built without the declared core overlay. */

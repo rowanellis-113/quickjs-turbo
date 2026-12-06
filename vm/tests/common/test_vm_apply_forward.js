@@ -192,7 +192,6 @@ recursive.call(receiver, 0);
 check(invoke(recursive, receiver, [100]) === 10, "nested same activation cleanup");
 collectApplyTest();
 if (typeof __applyGate === "function") __applyGate("after-semantics");
-print("APPLY_SEMANTICS_OK collections=" + applyTestCollections);
 
 ("use strict");
 // Additional admission boundaries; kept separate from the already sealed fixture.
@@ -309,4 +308,132 @@ extraCheck(applyBound(extraReceiver, [3, 4]) === 17, "bound apply fallback");
   segmentSource = null;
   collectApplyTest();
 })();
+
+// Reflect.apply observable arguments.length (P1-01) and caller-array mutation isolation (P1-02),
+// plus JSON.stringify getter fallback observable count (P2-01).
+(() => {
+  const apply = Reflect.apply;
+  let targetCalls = 0;
+  function pair(a, b) {
+    targetCalls++;
+    return [a, b];
+  }
+  function argsFor() {
+    return arguments;
+  }
+  function callMethod(args) {
+    return Reflect.apply(pair, null, args);
+  }
+  function callDetached(args) {
+    return apply(pair, null, args);
+  }
+  function viaLoop(args) {
+    let r;
+    for (let i = 0; i < 4; i++) r = Reflect.apply(pair, null, args);
+    return r;
+  }
+  for (const [invoke, mult] of [
+    [callMethod, 1],
+    [callDetached, 1],
+    [viaLoop, 4],
+  ]) {
+    for (let i = 0; i < 200; i++) invoke(argsFor(11, 22));
+    // Positive control: untouched arguments
+    targetCalls = 0;
+    const ord = invoke(argsFor(11, 22));
+    extraCheck(
+      ord[0] === 11 && ord[1] === 22 && targetCalls === mult,
+      "Reflect.apply ordinary arguments: " + invoke.name,
+    );
+    // Shortened arguments.length
+    const shortArgs = argsFor(11, 22);
+    shortArgs.length = 1;
+    targetCalls = 0;
+    const sh = invoke(shortArgs);
+    extraCheck(
+      sh[0] === 11 && sh[1] === undefined && targetCalls === mult,
+      "Reflect.apply shortened arguments.length: " + invoke.name,
+    );
+    // Getter arguments.length returning 0
+    let reads = 0;
+    const getArgs = argsFor(11, 22);
+    Object.defineProperty(getArgs, "length", {
+      get() {
+        reads++;
+        return 0;
+      },
+    });
+    targetCalls = 0;
+    const gt = invoke(getArgs);
+    extraCheck(
+      gt[0] === undefined && gt[1] === undefined && reads === mult && targetCalls === mult,
+      "Reflect.apply getter arguments.length: " + invoke.name + " reads=" + reads,
+    );
+    // Throwing arguments.length getter must propagate and skip target
+    reads = 0;
+    targetCalls = 0;
+    const throwArgs = argsFor(11, 22);
+    Object.defineProperty(throwArgs, "length", {
+      get() {
+        reads++;
+        throw new Error("length");
+      },
+    });
+    let threw = "";
+    try {
+      invoke(throwArgs);
+    } catch (e) {
+      threw = e.message;
+    }
+    extraCheck(
+      threw === "length" && reads === 1 && targetCalls === 0,
+      "Reflect.apply throwing arguments.length: " + invoke.name,
+    );
+  }
+
+  // P1-02: Pure numeric counterexample — mutating caller's array inside callee must not alter formals
+  let numbers = [11, 22];
+  function readSecond(a, b) {
+    numbers[1] = 99;
+    return b;
+  }
+  function fromList() {
+    let sum = 0;
+    for (let i = 0; i < 10; i++) {
+      numbers[1] = 22;
+      sum += Reflect.apply(readSecond, null, numbers);
+    }
+    return sum;
+  }
+  function fromListDetached() {
+    let sum = 0;
+    for (let i = 0; i < 10; i++) {
+      numbers[1] = 22;
+      sum += apply(readSecond, null, numbers);
+    }
+    return sum;
+  }
+  for (let i = 0; i < 10; i++) {
+    extraCheck(fromList() === 220, "Reflect.apply numeric argv snapshot");
+    extraCheck(fromListDetached() === 220, "Reflect.apply detached numeric argv snapshot");
+  }
+
+  // P2-01: JSON.stringify getter fallback observable count and output
+  let jsonGetterCalls = 0;
+  const rec = { a: 1, b: 2, c: 3, d: 4, e: 5 };
+  Object.defineProperty(rec, "e", {
+    enumerable: true,
+    get() {
+      jsonGetterCalls++;
+      return 5;
+    },
+  });
+  let totalLen = 0;
+  for (let i = 0; i < 24; i++) totalLen += JSON.stringify(rec).length;
+  extraCheck(
+    totalLen === 744 && jsonGetterCalls === 24,
+    "JSON.stringify getter fallback count=" + jsonGetterCalls + " len=" + totalLen,
+  );
+})();
+print("APPLY_SEMANTICS_OK collections=" + applyTestCollections);
 print("APPLY_EXTRA_SEMANTICS_OK");

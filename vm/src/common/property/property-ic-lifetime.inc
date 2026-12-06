@@ -110,9 +110,42 @@ void js_property_ic_binding_invalidate(JSRuntime *rt, JSObject *holder)
     }
 }
 
+void js_property_ic_free_mega(JSRuntime *rt)
+{
+    if (!rt)
+        return;
+    if (rt->property_ic_mega_cache) {
+        js_free_rt(rt, rt->property_ic_mega_cache);
+        rt->property_ic_mega_cache = NULL;
+    }
+    js_property_ic_bump_mega_epoch(rt);
+}
+
 void js_property_ic_prototype_free(JSRuntime *rt, JSObject *proto)
 {
     js_property_ic_binding_invalidate(rt, proto);
+    js_property_ic_bump_mega_epoch(rt);
     if (rt->property_ic_list && !(rt->property_ic_gc_mode & JS_IC_RETAIN_ORPHANS))
         js_ic_evict_group(rt, proto);
 }
+
+#ifdef QJS_TEST_CTOR_CACHE_PROBES
+uint64_t qjs_test_rt_get_mega_epoch(JSRuntime *rt)
+{
+    return rt ? rt->property_ic_mega_epoch : 0ull;
+}
+
+void qjs_test_rt_set_mega_epoch(JSRuntime *rt, uint64_t epoch)
+{
+    if (rt)
+        rt->property_ic_mega_epoch = epoch;
+}
+
+uint64_t qjs_test_rt_bump_mega_epoch(JSRuntime *rt)
+{
+    if (!rt)
+        return 0ull;
+    js_property_ic_bump_mega_epoch(rt);
+    return rt->property_ic_mega_epoch;
+}
+#endif

@@ -34,6 +34,11 @@ def blocks(build, abi, generation, fallbacks=None, method_learning=False):
     exotic_byte, exotic_mask = abi["bits"]["JSObject.is_exotic"][0]
     proto_byte, proto_mask = abi["bits"]["JSObject.is_prototype"][0]
     ext_byte, ext_mask = abi["bits"]["JSObject.extensible"][0]
+    html_byte, html_mask = abi["bits"]["JSObject.is_HTMLDDA"][0]
+    assert html_mask == 1
+    inline_prop_off = (abi["sizes"]["JSObject"] + 8 + 15) & ~15
+    inline_cap_off = inline_prop_off - 4
+    shape_prop_size_off = fields["JSShape.prop_size"]
     from pathlib import Path
     import re
     from common.paths import source_file
@@ -51,7 +56,7 @@ def blocks(build, abi, generation, fallbacks=None, method_learning=False):
     win64_m2_direct_call = bool(
         generation.get("borrowed_field") and "P" not in generation["aliases"]
     )
-    entries, external, contracts = [], {"JS_FrameInterpPropertyCold_unwind"}, []
+    entries, ext_entries, external, contracts = [], [], {"JS_FrameInterpPropertyCold_unwind"}, []
     for family in generation["aliases"]:
         original_prefix = "" if family == "M" else "dirty_"
         for kind, op in ((1, "get_field"), (2, "get_field2"), (3, "put_field")):
@@ -99,6 +104,7 @@ def blocks(build, abi, generation, fallbacks=None, method_learning=False):
                     "cmp DWORD PTR [r11+12], 4",
                     "jne " + p + "_transition",
                     "mov ecx, DWORD PTR [r11+8]",
+                    p + "_replace_slot:",
                     "shl rcx, 4",
                     f"add rcx, QWORD PTR [r8+{fields['JSObject.prop']}]",
                     "cmp DWORD PTR [rcx+8], 0",
@@ -129,7 +135,8 @@ def blocks(build, abi, generation, fallbacks=None, method_learning=False):
                     "jmp " + p + "_old_ref_safe",
                     p + "_transition:",
                     "cmp DWORD PTR [r11+12], 5",
-                    "jne " + miss,
+                    "jne " + p + "_kind6_cold",
+                    p + "_transition_ready:",
                     f"test BYTE PTR [r8+{ext_byte}], {ext_mask}",
                     "jz " + slow,
                     f"test BYTE PTR [r8+{proto_byte}], {proto_mask}",
@@ -281,22 +288,76 @@ def blocks(build, abi, generation, fallbacks=None, method_learning=False):
                     "mov edx, 3",
                     "jmp " + ready,
                 ]
-            # All four ways are native hits. Merely promoting a secondary
-            # through C would turn alternating shapes into a C call on EVERY
-            # access, losing the parent's cross-shape slot-hint coverage.
+            # All ways (up to 16) are native hits; megamorphic sites probe the
+            # bounded runtime stub cache directly without leaving native ASM.
+            mega_dispatch = (
+                [
+                    "cmp al, 4",
+                    "jne " + miss,
+                    "jmp " + p + "_replace_slot",
+                ]
+                if kind == 3
+                else (
+                    [
+                        "cmp al, 2",
+                        "je " + p + "_mega_proto",
+                        "cmp al, 1",
+                        "je " + p + "_mega_own",
+                        "cmp al, 4",
+                        "je " + p + "_mega_own",
+                        "cmp al, 3",
+                        "jne " + miss,
+                        "xor eax, eax",
+                        "mov edx, 3",
+                        "jmp " + ready,
+                        p + "_mega_own:",
+                        "shl rcx, 4",
+                        f"mov rdx, QWORD PTR [r8+{fields['JSObject.prop']}]",
+                        "jmp " + p + "_load",
+                        p + "_mega_proto:",
+                        "mov r10, QWORD PTR [r11+8]",
+                        "shl rcx, 4",
+                        f"mov rdx, QWORD PTR [r10+{fields['JSObject.prop']}]",
+                        "jmp " + p + "_load",
+                    ]
+                    if kind == 2
+                    else [
+                        "cmp al, 1",
+                        "je " + p + "_mega_own",
+                        "cmp al, 4",
+                        "je " + p + "_mega_own",
+                        "cmp al, 2",
+                        "je " + p + "_mega_proto",
+                        "cmp al, 3",
+                        "jne " + miss,
+                        "xor eax, eax",
+                        "mov edx, 3",
+                        "jmp " + ready,
+                        p + "_mega_own:",
+                        "shl rcx, 4",
+                        f"mov rdx, QWORD PTR [r8+{fields['JSObject.prop']}]",
+                        "jmp " + p + "_load",
+                        p + "_mega_proto:",
+                        "mov r10, QWORD PTR [r11+8]",
+                        "shl rcx, 4",
+                        f"mov rdx, QWORD PTR [r10+{fields['JSObject.prop']}]",
+                        "jmp " + p + "_load",
+                    ]
+                )
+            )
             g += [
                 p + "_site_miss:",
-                "cmp BYTE PTR [r11+54], 0",
-                "jne " + legacy,
                 "mov rax, QWORD PTR [r11+40]",
                 "test rax, rax",
-                "jz " + miss,
+                "jz " + p + "_mega_cold",
                 "cmp QWORD PTR [rax], r10",
                 "je " + p + "_secondary0",
                 "cmp QWORD PTR [rax+40], r10",
                 "je " + p + "_secondary1",
                 "cmp QWORD PTR [rax+80], r10",
-                "jne " + miss,
+                "je " + p + "_secondary2",
+                "jmp " + p + "_ext_cold",
+                p + "_secondary2:",
                 "lea r11, [rax+80]",
                 "jmp " + p + "_matched",
                 p + "_secondary1:",
@@ -336,14 +397,83 @@ def blocks(build, abi, generation, fallbacks=None, method_learning=False):
                 "je " + legacy,
                 "jmp " + miss,
             ]
-            local = {line[:-1] for line in g if line.endswith(":")}
-            for line in g:
+            ext_name = name + "Ext"
+            ext_body = [
+                p + "_ext_cold:",
+                "movzx ecx, BYTE PTR [r11+52]",
+                "cmp ecx, 4",
+                "jbe " + miss,
+                "lea rdx, [rax+120]",
+                "sub ecx, 4",
+                p + "_ext_loop:",
+                "cmp QWORD PTR [rdx], r10",
+                "je " + p + "_ext_hit",
+                "add rdx, 40",
+                "dec ecx",
+                "jnz " + p + "_ext_loop",
+                "jmp " + miss,
+                p + "_ext_hit:",
+                "mov r11, rdx",
+                "jmp " + p + "_matched",
+                p + "_mega_cold:",
+                "cmp BYTE PTR [r11+54], 0",
+                "je " + miss,
+                "mov rax, QWORD PTR [rbx+56]",
+                f"mov r11, QWORD PTR [rax+{rt_extra + 32}]",
+                "test r11, r11",
+                "jz " + miss,
+                f"cmp QWORD PTR [rax+{rt_extra + 40}], 0",
+                "jz " + legacy,
+                "mov ecx, DWORD PTR [r12+1]",
+                "mov rax, r10",
+                "shr rax, 6",
+                "xor eax, ecx",
+                "mov edx, ecx",
+                "shr edx, 10",
+                "xor eax, edx",
+                "and eax, 1023",
+                "shl rax, 5",
+                "add r11, rax",
+                "cmp QWORD PTR [r11], r10",
+                "jne " + miss,
+                "cmp DWORD PTR [r11+24], ecx",
+                "jne " + miss,
+                "mov rax, QWORD PTR [rbx+56]",
+                f"mov rdx, QWORD PTR [rax+{rt_extra + 40}]",
+                "cmp QWORD PTR [r11+16], rdx",
+                "jne " + miss,
+                "mov ecx, DWORD PTR [r11+28]",
+                "movzx eax, cl",
+                "shr ecx, 8",
+                *mega_dispatch,
+            ]
+            if kind == 3:
+                ext_body += [
+                    p + "_kind6_cold:",
+                    "cmp DWORD PTR [r11+12], 6",
+                    "jne " + miss,
+                    f"mov al, BYTE PTR [r8+{html_byte}]",
+                    "and al, 192",
+                    "cmp al, 64",
+                    "jne " + miss,
+                    f"lea rcx, [r8+{inline_prop_off}]",
+                    f"cmp QWORD PTR [r8+{fields['JSObject.prop']}], rcx",
+                    "jne " + miss,
+                    "mov rcx, QWORD PTR [r11+32]",
+                    f"mov eax, DWORD PTR [rcx+{shape_prop_size_off}]",
+                    f"cmp eax, DWORD PTR [r8+{inline_cap_off}]",
+                    "ja " + miss,
+                    "jmp " + p + "_transition_ready",
+                ]
+            local = {line[:-1] for line in g + ext_body if line.endswith(":")}
+            for line in g + ext_body:
                 assert not line.startswith(("call ", "ret", "push ", "pop ")) and "rsp" not in line
                 if line.startswith(("j",)):
                     target = line.split(" ", 1)[1]
                     if target not in local and not target.startswith("QWORD "):
                         external.add(target)
             entries.append((name, g))
+            ext_entries.append((ext_name, ext_body))
             contracts.append(
                 dict(
                     family=family,
@@ -405,7 +535,7 @@ def blocks(build, abi, generation, fallbacks=None, method_learning=False):
         )
     # Whole-suite net supports the GNU backend and Win64 source-level native VM.
     if "P" not in generation["aliases"] and not generation.get("borrowed_field"):
-        return entries, external, generation, contracts
+        return entries + ext_entries, external, generation, contracts
     # A live local/argument/closure slot already owns the receiver. Between
     # this load and a proven data-property hit there is no call or safepoint.
     # Reuse exactly the ordinary PIC proof, but materialize only its result.
@@ -485,7 +615,12 @@ def blocks(build, abi, generation, fallbacks=None, method_learning=False):
         "jmp QWORD PTR [rdi+rax*8]",
     ]
     local = {line[:-1] for line in body if line.endswith(":")}
-    allowed_external = {"property_ic_M2_probe", "property_ic_M2_legacy"}
+    allowed_external = {
+        "property_ic_M2_probe",
+        "property_ic_M2_legacy",
+        "property_ic_borrowed_ext_cold",
+        "property_ic_borrowed_mega_cold",
+    }
     assert all(
         not line.startswith(("call ", "ret", "push ", "pop ")) and "rsp" not in line
         for line in body
@@ -495,7 +630,14 @@ def blocks(build, abi, generation, fallbacks=None, method_learning=False):
         for line in body
         if line.startswith("j")
     )
+    ordinary_ext = next(b for name, b in ext_entries if name == "JS_FrameOwnBytecodeM1Ext")
+    borrowed_ext = []
+    for line in ordinary_ext:
+        line = re.sub(r"\b\w+\b", lambda m: replacements.get(m[0], m[0]), line)
+        line = line.replace("property_ic_M1_", "property_ic_borrowed_")
+        borrowed_ext.append(line)
     entries.append(("JS_FrameBorrowedField", body))
+    ext_entries.append(("JS_FrameBorrowedFieldExt", borrowed_ext))
     external.add("JS_FrameOwnBytecodeData")
     external.update(allowed_external)
     contracts.append(
@@ -507,7 +649,7 @@ def blocks(build, abi, generation, fallbacks=None, method_learning=False):
             status="unqualified experiment",
         )
     )
-    return entries, external, generation, contracts
+    return entries + ext_entries, external, generation, contracts
 
 
 def global_cell_probe(abi, prefix, ready, relink, *, measured_tail=False):

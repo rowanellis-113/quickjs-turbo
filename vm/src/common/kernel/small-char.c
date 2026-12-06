@@ -70,6 +70,10 @@ static FRAME_INLINE unsigned small_mode(void)
 }
 static FRAME_INLINE int small_slot(JSRuntime *rt, unsigned mode)
 {
+    for (unsigned i = 0; i < SMALL_RT_COUNT; i++) {
+        if (atomic_load_explicit(&JS_FrameSmallCharOwners[i], memory_order_relaxed) == rt)
+            return (int)i;
+    }
     for (unsigned attempt = 0; attempt < 2; attempt++) {
         int empty = -1;
         for (unsigned i = 0; i < SMALL_RT_COUNT; i++) {

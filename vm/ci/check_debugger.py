@@ -17,10 +17,21 @@ CASES = {
     "interpreter-" + name
     for name in ("debugger-core", "cdp-protocol", "cli-inspect", "debugger-bytecode")
 }
-# Generated core from the reviewed d2e7f988 build with the realm-isolation
-# overlay enabled, excluding its absolute #line path. The realm overlay is a
-# default-on core change; this pin is its reviewed debugger-OFF baseline.
-OFF_CORE_SHA256 = "1d670b0a87f8c89cf5fe3f16ae922b8468a7c4153b15bd549297a7083bd9ada3"
+# Generated core from the reviewed v0.17.0-turbo.9+ build (with realm isolation,
+# multi-platform interpreter opts, MinGW arena tuning, shared-source compiler
+# memory, ArrayBuffer view/transfer safety, and runtime-owned OOM-proof hard
+# unwind overlays), excluding its absolute #line path.
+OFF_CORE_SHA256 = "557b5d04f5a47726eeee5510a768e9b9a10f3eb4fbc8cd77c7e8f0be0398606b"
+FORBIDDEN_CDP_CORE_SYMBOL_RE = re.compile(
+    r"cdp_server|QJS_CdpStart|QJS_CdpStop|QJS_CdpPoll|QJS_CdpWaitForAttach|"
+    r"pthread|socket|listen|bind|setsockopt|accept"
+)
+FORBIDDEN_OFF_TOKENS = (
+    b"qjs_debug_",
+    b"QJS_DEBUG_",
+    b"QJSDebug",
+    b"quickjs-debug-interp.inc",
+)
 
 
 def main():
@@ -35,6 +46,7 @@ def main():
         ("win32", "amd64"): "WIN_X86_64",
         ("linux", "x86_64"): "LINUX_X86_64",
         ("linux", "aarch64"): "LINUX_AARCH64",
+        ("darwin", "x86_64"): "MACOS_X86_64",
     }
     backend = backends.get((sys.platform, machine))
     if backend is None:
@@ -71,12 +83,28 @@ def main():
         if receipt["effective"] != backend:
             raise RuntimeError(f"Expected native backend {backend}, got {receipt}")
         targets = ["qjs_exe", "qjsc", "interpreter-test-turbo_api"]
+        if backend == "MACOS_X86_64":
+            targets.append("macos-x86-cvm-unwind")
         if mode == "on":
-            targets.extend(["interpreter-test-debugger_core", "interpreter-test-cdp_protocol"])
+            targets.extend(
+                [
+                    "qjs-cdp-core",
+                    "qjs-cdp",
+                    "interpreter-test-debugger_core",
+                    "interpreter-test-cdp_protocol",
+                ]
+            )
         subprocess.run(
             ["cmake", "--build", build, "--parallel", "3", "--target", *targets], check=True
         )
         subprocess.run([build / ("interpreter-test-turbo_api" + suffix)], check=True)
+        if backend == "MACOS_X86_64":
+            subprocess.run([build / "macos-x86-cvm-unwind"], check=True)
+            build_receipt = json.loads((build / "BUILD.json").read_text(encoding="utf-8"))
+            if build_receipt.get("debugger") is not (mode == "on"):
+                raise RuntimeError(
+                    f"Expected BUILD.json debugger={mode == 'on'} for {mode}, got {build_receipt}"
+                )
         ctest = ["ctest", "--test-dir", str(build), "-R", selector]
         cases = json.loads(subprocess.check_output([*ctest, "--show-only=json-v1"]))["tests"]
         names = {case["name"] for case in cases}
@@ -91,6 +119,9 @@ def main():
                     f"first={first[:80]!r} core_bytes={len(core)} "
                     f"expected={OFF_CORE_SHA256} actual={actual}"
                 )
+            leaked = [tok.decode("ascii") for tok in FORBIDDEN_OFF_TOKENS if tok in core]
+            if leaked:
+                raise RuntimeError(f"Debugger-OFF generated core leaked debugger tokens: {leaked}")
             continue
         for case in cases:
             if any(p["name"] == "PASS_REGULAR_EXPRESSION" for p in case["properties"]):
@@ -101,6 +132,18 @@ def main():
                     raise RuntimeError(
                         "CLI scheduling test must exercise the paired OFF executable"
                     )
+        if not windows:
+            cdp_core_lib = build / "libqjs-cdp-core.a"
+            if not cdp_core_lib.is_file():
+                raise RuntimeError(f"Expected serverless CDP core archive: {cdp_core_lib}")
+            nm_out = subprocess.check_output(["nm", str(cdp_core_lib)], text=True)
+            bad_syms = [
+                line for line in nm_out.splitlines() if FORBIDDEN_CDP_CORE_SYMBOL_RE.search(line)
+            ]
+            if bad_syms:
+                raise RuntimeError(
+                    f"Serverless qjs-cdp-core leaked server/socket/thread symbols: {bad_syms[:8]}"
+                )
         subprocess.run(
             [*ctest, "--no-tests=error", "--output-on-failure", "--timeout", "180"], check=True
         )

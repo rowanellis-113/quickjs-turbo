@@ -106,9 +106,26 @@ def append(source, output, blocks, layout):
     text = "\n".join(rows)
     assert text.count("jne interp_slow") == 2
     rows[:] = text.replace("jne interp_slow", "jne JS_FrameLinuxNullProtoOpcode").splitlines()
-    from admission import vm_block
-
-    body = [r.replace("JS_FrameInterpRegExp", "JS_FrameLinuxNullProtoStep") for r in vm_block()]
+    body = [
+        "mov QWORD PTR [rbx], rbp",
+        "mov QWORD PTR [rbx+16], r12",
+        "mov QWORD PTR [rbx+24], r13",
+        "mov rcx, rbx",
+        "call JS_FrameLinuxNullProtoStep",
+        "cmp eax, 2",
+        "je linux_null_proto_fast_resume",
+        "test eax, eax",
+        "jz interp_reload",
+        "mov rbp, QWORD PTR [rbx]",
+        "mov r12, QWORD PTR [rbx+16]",
+        "mov r13, QWORD PTR [rbx+24]",
+        "jmp interp_exit",
+        "linux_null_proto_fast_resume:",
+        "mov r12, QWORD PTR [rbx+16]",
+        "mov r13, QWORD PTR [rbx+24]",
+        "movzx eax, BYTE PTR [r12]",
+        "jmp QWORD PTR [rdi+rax*8]",
+    ]
     record = dict(
         status="generated-not-qualified",
         owners=data["owners"],
@@ -158,8 +175,8 @@ def generate(source, output, core, layout, *, admission_header="quickjs-linux-ad
     platform = source / "src/common/linux/interpreter-null-proto.inc"
     from arguments import scoped
 
-    wrapper = scoped(source, "js_linux_null_proto_body", "JS_FrameLinuxNullProtoStep")
-    wrapper = wrapper.replace("FRAME_CODE", "QJS_LINUX_NULL_CODE")
+    wrapper = scoped(source, "js_linux_null_proto_body", "js_linux_null_proto_slow")
+    wrapper = wrapper.replace("FRAME_CODE", "static QJS_LINUX_NULL_CODE", 1)
     header = (
         """/* Generated from the accepted null allocator and actual Linux types. */
 #define FRAME_NULL_CODE __attribute__((section(".text.qjs_linux_null_proto"),noipa))
@@ -170,10 +187,12 @@ def generate(source, output, core, layout, *, admission_header="quickjs-linux-ad
         + """
 _Static_assert(__builtin_types_compatible_p(__typeof__(&JS_LinuxNewNullObject),
                __typeof__(&JS_NewObjectProtoClass)),"actual SysV JSValue allocation ABI");
+#define QJS_LINUX_NULL_ARENA_FAST 1
 #include "src/common/linux/interpreter-null-proto.inc"
 """
         + wrapper
         + """
+#undef QJS_LINUX_NULL_ARENA_FAST
 #undef QJS_LINUX_NULL_CODE
 #undef FRAME_NULL_CODE
 #undef FRAME_NULL_INLINE

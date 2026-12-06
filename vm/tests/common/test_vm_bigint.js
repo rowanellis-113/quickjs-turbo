@@ -2061,4 +2061,14 @@ for (const op of [addBig, mulBig]) {
     check(op(2n, 3n), op === addBig ? 5n : 6n);
   }
 }
+for (const value of [1n << 64n, -(1n << 64n)]) {
+  check(value >> 2147483647n, value < 0n ? -1n : 0n);
+  let failed = false;
+  try {
+    value >> -2147483648n;
+  } catch (error) {
+    failed = error instanceof RangeError;
+  }
+  check(failed, true);
+}
 print("bigint-boundary PASS", corpus.length, "golden operand pairs");

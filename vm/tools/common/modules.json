@@ -84,6 +84,8 @@
   "linux-screen": "x86/linux/screen.py",
   "linux-test262": "x86/linux/check-test262.py",
   "linux-selected": "common/bench/linux-selected.py",
+  "linux-peers": "common/bench/linux-peers.py",
+  "linux-build-peers": "common/bench/linux-build-peers.py",
   "linux-check-shared": "x86/linux/check-shared.py",
   "linux-prepare-native": "x86/linux/prepare-native.py",
   "linux-record-native": "x86/linux/record-native.py",

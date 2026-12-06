@@ -28,7 +28,7 @@ Pinned formatters & policies
 - CMake: cmakelang 0.6.13 (`.cmake-format.json`, token-equivalence verified).
 - Shell / PowerShell / Meson: shfmt-py 4.2.0, PSScriptAnalyzer 1.24.0, Meson 1.12.1.
 - Receipts & Boundaries: `format:contracts:check` (`vm/tools/common/format/contracts.py`,
-  511 source receipts on `v0.17.0-turbo.1`, 0 stale) verifies input hashes and Python
+  513 source receipts on `v0.17.0-turbo.8`, 0 stale) verifies input hashes and Python
   `OWNER`/`OWNER_SHA` pins without rewriting compiler fingerprints.
 
 Run safety and layout checks before shipping changes:

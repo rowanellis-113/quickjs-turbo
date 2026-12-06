@@ -1,5 +1,6 @@
 /* Public API semantic/GC/OOM fixture plus private installed-cache inspection. */
 #include "quickjs.h"
+#include "quickjs-turbo.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -179,6 +180,86 @@ static int inspect(JSContext *ctx, const char *name, unsigned kind, unsigned min
         return -1;
     return 0;
 }
+static int define_field_purge_rebuild(JSContext *ctx, JSRuntime *rt)
+{
+    const char *lit_src = "(function(x){return {a:x,b:x+1,c:x+2,d:x+3}})";
+    const char *spread_src = "(function(x,s){return {...s,a:x,b:x+1,c:x+2,d:x+3}})";
+    JSValue fn_lit =
+        JS_Eval(ctx, lit_src, strlen(lit_src), "define-purge-lit", JS_EVAL_TYPE_GLOBAL);
+    JSValue fn_spread =
+        JS_Eval(ctx, spread_src, strlen(spread_src), "define-purge-spread", JS_EVAL_TYPE_GLOBAL);
+    JSValue empty_src = JS_NewObject(ctx);
+    QJSTurboInfo info;
+    uint32_t c1[7], c2[7], z1[7], z2[7], r1[7], r2[7];
+    int sites1 = 0, sites2 = 0, rs1 = 0, rs2 = 0, phase, i;
+    int ic_disabled = getenv("QJS_DISABLE_PROPERTY_IC") != NULL;
+    int force_c = getenv("QJS_DISABLE_INTERP_FRAME") != NULL;
+    if (JS_IsException(fn_lit) || JS_IsException(fn_spread) || JS_IsException(empty_src) ||
+        QJS_GetTurboInfo(rt, &info) != 0)
+        return -1;
+    for (phase = 0; phase < 2; phase++) {
+        for (i = 0; i < 40; i++) {
+            JSValue x = JS_NewInt32(ctx, i);
+            JSValue sargs[2] = {x, empty_src};
+            JSValue v1 = JS_Call(ctx, fn_lit, JS_UNDEFINED, 1, &x);
+            JSValue v2 = JS_Call(ctx, fn_spread, JS_UNDEFINED, 2, sargs);
+            JSValue d1, d2;
+            int32_t n1 = 0, n2 = 0;
+            if (JS_IsException(v1) || JS_IsException(v2))
+                return -1;
+            d1 = JS_GetPropertyStr(ctx, v1, "d");
+            d2 = JS_GetPropertyStr(ctx, v2, "d");
+            if (JS_ToInt32(ctx, &n1, d1) || n1 != i + 3 || JS_ToInt32(ctx, &n2, d2) || n2 != i + 3)
+                return -1;
+            JS_FreeValue(ctx, d1);
+            JS_FreeValue(ctx, d2);
+            JS_FreeValue(ctx, v1);
+            JS_FreeValue(ctx, v2);
+        }
+        if (phase == 0) {
+            size_t freed;
+            int expect_c_ic =
+                !ic_disabled && (force_c || info.backend == QJS_TURBO_BACKEND_C_FALLBACK);
+            int expect_win64_ic =
+                !ic_disabled && !force_c && info.backend == QJS_TURBO_BACKEND_WIN_X86_64;
+            sites1 = js_property_ic_inspect(fn_lit, c1);
+            sites2 = js_property_ic_inspect(fn_spread, c2);
+            if (sites1 < 0 || sites2 < 0)
+                return -1;
+            if (ic_disabled) {
+                if (sites1 != 0 || sites2 != 0)
+                    return -1;
+            } else if (expect_c_ic) {
+                if (sites1 != 4 || c1[5] != 2 || c1[6] != 2 || sites2 != 4 || c2[5] != 2 ||
+                    c2[6] != 2)
+                    return -1;
+            } else if (expect_win64_ic) {
+                if (sites1 != 4 || c1[5] == 0 || c1[5] + c1[6] != 4 || sites2 != 4 || c2[5] == 0 ||
+                    c2[6] == 0 || c2[5] + c2[6] != 4)
+                    return -1;
+            }
+            freed = JS_PurgePropertyIC(rt);
+            if (js_property_ic_inspect(fn_lit, z1) != 0 || z1[5] != 0 || z1[6] != 0 ||
+                js_property_ic_inspect(fn_spread, z2) != 0 || z2[5] != 0 || z2[6] != 0)
+                return -1;
+            if ((sites1 > 0 || sites2 > 0) && freed == 0)
+                return -1;
+        } else {
+            rs1 = js_property_ic_inspect(fn_lit, r1);
+            rs2 = js_property_ic_inspect(fn_spread, r2);
+            if (rs1 != sites1 || r1[5] != c1[5] || r1[6] != c1[6] || rs2 != sites2 ||
+                r2[5] != c2[5] || r2[6] != c2[6])
+                return -1;
+        }
+    }
+    JS_FreeValue(ctx, empty_src);
+    JS_FreeValue(ctx, fn_spread);
+    JS_FreeValue(ctx, fn_lit);
+    printf("DEFINE_FIELD IC purge/rebuild sites=%d/%d tr=%u/%u rz=%u/%u PASS\n", sites1, sites2,
+           c1[5], c2[5], c1[6], c2[6]);
+    return 0;
+}
+
 int main(void)
 {
     JSRuntime *rt = JS_NewRuntime();
@@ -375,6 +456,8 @@ int main(void)
         return 32;
     if (cycle_anchor_lifetime(ctx, rt, probe_class))
         return 33;
+    if (define_field_purge_rebuild(ctx, rt))
+        return 34;
     JS_FreeContext(ctx);
     JS_RunGC(rt);
     /* Repeated cycles must return to the same live allocation count after GC.

@@ -181,7 +181,35 @@ def specialize(source, output, enabled, vm_receipt):
 
     c_updates = _specialize_c_owners(source, output)
 
-    env_island = """.Lfast_vm_leaf_env_init:
+    ptab_lines_init = (
+        (output / "interpreter-aarch64-publication-tables.inc").read_text().splitlines()
+    )
+    clean_start_init = ptab_lines_init.index("qjs_aarch64_publish_clean:") + 1
+    clean_words_init = ptab_lines_init[clean_start_init : clean_start_init + 256]
+    pol16_ops = [i for i, w in enumerate(clean_words_init) if ".Lscalar_" in w]
+    pol3_ops = [i for i, w in enumerate(clean_words_init) if "var_ref" in w]
+    pol1_ops = [op_ids[k] for k in ("if_false", "if_true", "if_false8", "if_true8")]
+    pol23_op = op_ids["insert3"]
+    if len(pol16_ops) != 22 or len(pol3_ops) != 18:
+        raise ValueError(
+            f"Unexpected init-time policy slot counts: bit16={len(pol16_ops)}, bit3={len(pol3_ops)}"
+        )
+    if any(op >= 255 for op in pol16_ops + pol3_ops + pol1_ops + [pol23_op]):
+        raise ValueError("Policy opcode slot collided with 255 sentinel")
+    pol16_bytes = ", ".join(str(x) for x in pol16_ops + [255])
+    pol3_bytes = ", ".join(str(x) for x in pol3_ops + [255])
+    pol1_bytes = ", ".join(str(x) for x in pol1_ops + [255])
+
+    env_island = f""".Lfast_vm_leaf_env_init:
+    adrp x1, .Lfast_vm_leaf_env
+    add x1, x1, :lo12:.Lfast_vm_leaf_env
+.Lfast_env_claim_loop:
+    ldaxr w0, [x1]
+    tbnz w0, #30, .Lfast_env_wait_done
+    cbnz w0, .Lfast_env_spin
+    mov w2, #1
+    stlxr w3, w2, [x1]
+    cbnz w3, .Lfast_env_claim_loop
     mov w21, #0x40000000
 #ifdef QJS_AARCH64_SCALAR_OPS
     bl qjs_aarch64_vm_scalar_policy
@@ -320,6 +348,54 @@ def specialize(source, output, enabled, vm_receipt):
     add w8, w8, #1
     cmp w8, #256
     b.lo .Lfast_ptrs_loop2
+    adrp x7, .Lslow
+    add x7, x7, :lo12:.Lslow
+    adrp x4, .Lfast_clean_ptrs
+    add x4, x4, :lo12:.Lfast_clean_ptrs
+    add x5, x4, #2048
+    add x6, x4, #4096
+    tbnz w21, #16, .Lfast_pol_p1
+    adrp x9, .Lfast_pol_ops_16
+    add x9, x9, :lo12:.Lfast_pol_ops_16
+.Lfast_pol_l16:
+    ldrb w8, [x9], #1
+    cmp w8, #255
+    b.eq .Lfast_pol_p1
+    str x7, [x4, x8, lsl #3]
+    str x7, [x5, x8, lsl #3]
+    str x7, [x6, x8, lsl #3]
+    b .Lfast_pol_l16
+.Lfast_pol_p1:
+    tbnz w21, #3, .Lfast_pol_p2
+    adrp x9, .Lfast_pol_ops_3
+    add x9, x9, :lo12:.Lfast_pol_ops_3
+.Lfast_pol_l3:
+    ldrb w8, [x9], #1
+    cmp w8, #255
+    b.eq .Lfast_pol_p2
+    str x7, [x4, x8, lsl #3]
+    str x7, [x5, x8, lsl #3]
+    str x7, [x6, x8, lsl #3]
+    b .Lfast_pol_l3
+.Lfast_pol_p2:
+    tbnz w21, #1, .Lfast_pol_p3
+    adrp x9, .Lfast_pol_ops_1
+    add x9, x9, :lo12:.Lfast_pol_ops_1
+.Lfast_pol_l1:
+    ldrb w8, [x9], #1
+    cmp w8, #255
+    b.eq .Lfast_pol_p3
+    str x7, [x4, x8, lsl #3]
+    str x7, [x5, x8, lsl #3]
+    str x7, [x6, x8, lsl #3]
+    b .Lfast_pol_l1
+.Lfast_pol_p3:
+    tbnz w21, #23, .Lfast_pol_done
+    mov w8, #{pol23_op}
+    str x7, [x4, x8, lsl #3]
+    str x7, [x5, x8, lsl #3]
+    str x7, [x6, x8, lsl #3]
+.Lfast_pol_done:
     mov w22, #0
     adrp x0, .Lfast_env_s14
     add x0, x0, :lo12:.Lfast_env_s14
@@ -342,6 +418,16 @@ def specialize(source, output, enabled, vm_receipt):
     stlr w21, [x1]
     mov w0, w21
     b .Lfast_vm_leaf_env_ready
+.Lfast_env_spin:
+    clrex
+.Lfast_env_spin_loop:
+    yield
+    ldar w0, [x1]
+    tbz w0, #30, .Lfast_env_spin_loop
+    b .Lfast_vm_leaf_env_ready
+.Lfast_env_wait_done:
+    clrex
+    b .Lfast_vm_leaf_env_ready
 """
     anchor = ".cfi_endproc\n.size JS_FrameInterp"
     if text.count(anchor) != 1:
@@ -363,7 +449,7 @@ def specialize(source, output, enabled, vm_receipt):
     text = text.replace(anchor, "\n" + combined_islands + "\n" + anchor)
 
     stack_note = '.section .note.GNU-stack,"",%progbits'
-    env_sections = """.section .rodata.str1.1,"aMS",%progbits,1
+    env_sections = f""".section .rodata.str1.1,"aMS",%progbits,1
 .Lfast_env_s0:
     .asciz "QJS_DISABLE_FRAME_LEAF_ENTRY"
 .Lfast_env_s1:
@@ -396,21 +482,31 @@ def specialize(source, output, enabled, vm_receipt):
     .asciz "QJS_DISABLE_LOCALE_COMPARE_LATIN1"
 .Lfast_env_s15:
     .asciz "QJS_DISABLE_FRAME_COMPOUND_LEAF"
-.section .bss.qjs_aarch64_fast_vm,"aw",%nobits
-.p2align 3
-.Lfast_array_iter_fn:
-    .zero 8
 #ifndef QJS_AARCH64_VM_INSTRUMENT
-.Lfast_orig_ptrs:
-    .zero 2048
+.section .rodata.qjs_aarch64_fast_pol,"a",%progbits
+.Lfast_pol_ops_16:
+    .byte {pol16_bytes}
+.Lfast_pol_ops_3:
+    .byte {pol3_bytes}
+.Lfast_pol_ops_1:
+    .byte {pol1_bytes}
+#endif
+.section .bss.qjs_aarch64_fast_vm,"aw",%nobits
+#ifndef QJS_AARCH64_VM_INSTRUMENT
+.p2align 13
 .Lfast_clean_ptrs:
     .zero 2048
 .Lfast_dirty_ptrs:
+    .zero 2048
+.Lfast_orig_ptrs:
     .zero 2048
 .p2align 2
 .Lfast_vm_ext_env:
     .zero 4
 #endif
+.p2align 3
+.Lfast_array_iter_fn:
+    .zero 8
 .p2align 2
 .Lfast_vm_leaf_env:
     .zero 4
@@ -423,6 +519,10 @@ def specialize(source, output, enabled, vm_receipt):
     .zero 64
 .Lfast_ta_len_ic:
     .zero 128
+.Lfast_num_method_ic:
+    .zero 256
+.Lfast_str_method_ic:
+    .zero 256
 #endif
 """
     from arm64.workers.cvm_fast_arm64 import emit_arm64_cvm_fast

@@ -413,6 +413,37 @@ function testFastDropStringAndRope() {
   );
 }
 
+// 8. Large retained cyclic graph turnover must promote low-yield minor GC within 1.5x envelope
+function testOldGenCyclicTurnoverBounded() {
+  function makeCyclicBatch(n) {
+    const arr = new Array(n);
+    for (let i = 0; i < n; i++) {
+      const a = { i, pad: [i, i + 1, i + 2, i + 3] };
+      const b = { peer: a, tag: "cy_" + (i & 63) };
+      a.peer = b;
+      arr[i] = a;
+    }
+    return arr;
+  }
+
+  let prev = makeCyclicBatch(12000);
+  // Trigger a natural low-yield full GC while prev stays live (mirrors compiler AST retention)
+  maybeGC();
+  const extra = makeCyclicBatch(12000);
+  const wrPrev = new WeakRef(prev[0]);
+  // Drop prev and allocate ~0.60x of current live heap without calling std.gc():
+  // total heap crosses 1.5x post-full baseline, so low-yield minor GC must promote to full GC.
+  prev = null;
+  const next = makeCyclicBatch(14000);
+  if (HAS_STD_GC) {
+    assert(
+      wrPrev.deref() === undefined,
+      "Dropped old-gen cyclic batch must be reclaimed within 1.5x GC envelope without explicit std.gc()",
+    );
+  }
+  assert(extra.length === 12000 && next.length === 14000, "live batches intact");
+}
+
 testCrossGenCycles();
 testPropertyICAndProtoPruning();
 testZCTBoundaries();
@@ -420,4 +451,5 @@ testBorrowedDenseArrayHazards();
 testDeepIterativeTreeAndReentrantFree();
 testPromotedOldGenCycleBound();
 testFastDropStringAndRope();
+testOldGenCyclicTurnoverBounded();
 print("HYBRID_GC_AB_TORTURE_OK");

@@ -16,6 +16,6 @@ cmake -S "$task_root" -B "$task_build" -G Ninja \
     -DQJS_PROPERTY_IC=ON -DQJS_BACKPORT_PORTABLE_REGEXP=ON \
     -DCMAKE_INSTALL_PREFIX="$task_prefix"
 cmake --build "$task_build" --parallel "${QJS_BUILD_JOBS:-1}"
-ctest --test-dir "$task_build" --output-on-failure --parallel "${QJS_BUILD_JOBS:-1}"
+ctest --test-dir "$task_build" --no-tests=error --output-on-failure --parallel "${QJS_BUILD_JOBS:-1}"
 cmake --install "$task_build"
 printf '%s\n' "macOS x86-64 native build/tests/install finished: $task_prefix"

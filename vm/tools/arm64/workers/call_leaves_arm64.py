@@ -147,7 +147,7 @@ def _specialize_call_leaves(text):
     bic w14, w14, #0x02
     cmp w14, #0xc1
     b.eq {fast_ready_tgt}
-    tbz x28, #62, .L{p}call_prep_not_dec
+    tbz w17, #3, .L{p}call_prep_not_dec
     tbz w12, #4, .L{p}call_prep_not_dec
     orr w12, w12, #192
     strb w12, [x7, #ARM_FRAME_KIND_OFFSET]
@@ -180,9 +180,12 @@ def _specialize_call_leaves(text):
     tbnz x28, #62, .L{p}call_leaf_original"""
         new_quota = f""".L{p}call_quota_ready:
 #ifdef QJS_AARCH64_CALL_LEAVES
-    // x28 is the existing VM scratch register,not a data-frame field.
-    // A decline restarts ordinary admission with original PC/SP/arguments.
+    // x28 is the existing VM scratch register in instrumented mode; w17 bit 3 in Release.
+#ifdef QJS_AARCH64_VM_INSTRUMENT
     tbnz x28, #62, .L{p}call_leaf_original
+#else
+    tbnz w17, #3, .L{p}call_leaf_original
+#endif
     ldrb w12, [x7, #ARM_FRAME_KIND_OFFSET]
     tst w12, #128
     b.ne .L{p}call_leaf_original"""
@@ -192,11 +195,11 @@ def _specialize_call_leaves(text):
             f".L{p}call_leaf_original:\n\n#endif\n",
             f".L{p}call_leaf_original:\n"
             "#ifndef QJS_AARCH64_VM_INSTRUMENT\n"
-            "    bic x28, x28, #0x4000000000000000\n"
+            "    bic w17, w17, #8\n"
             "#endif\n"
             "#endif\n",
             1,
-            f"{p}call_leaf_original clear x28 bit 62",
+            f"{p}call_leaf_original clear w17 bit 3",
         )
 
         islands.append(
@@ -2130,6 +2133,7 @@ def _specialize_call_leaves(text):
     mov x22, x10
     mov x26, x7
     mov x27, #0
+    ldr x28, [x26, #ARM_OFF_JSFunctionBytecode_realm]
     ldr x3, [x7, #ARM_OFF_JSFunctionBytecode_property_ic]
     cmp x3, #4095
     b.ls .Lrel_fcr_ic_done
@@ -2163,7 +2167,7 @@ def _specialize_call_leaves(text):
     b.hi .Lrel_fast_leaf_mark_nonleaf
     ldrh w14, [x7, #ARM_OFF_JSFunctionBytecode_var_ref_count]
     cbnz w14, .Lrel_fast_leaf_mark_nonleaf
-    tbnz x28, #62, .Lrel_fast_leaf_decline
+    tbnz w17, #3, .Lrel_fast_leaf_decline
     ldr x14, [x19, #ARM_OFF_JSFrameRegisterState_rt]
     ldrb w15, [x14, #(ARM_OFF_JSRuntime_module_loader_has_attr + 1)]
     cmp w15, #2
@@ -3485,7 +3489,7 @@ def _specialize_call_leaves(text):
     stp x0, x1, [sp]
     stp x2, x3, [sp, #16]
     stp x4, x7, [sp, #32]
-    stp x17, x28, [sp, #48]
+    str x17, [sp, #48]
     str w10, [sp, #80]
     mov x3, x0
     mov x0, x19
@@ -3499,7 +3503,7 @@ def _specialize_call_leaves(text):
     ldp x0, x1, [sp]
     ldp x2, x3, [sp, #16]
     ldp x4, x7, [sp, #32]
-    ldp x17, x28, [sp, #48]
+    ldr x17, [sp, #48]
     add sp, sp, #96
 .cfi_adjust_cfa_offset -96
     cmp w9, #0

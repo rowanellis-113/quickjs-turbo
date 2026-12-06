@@ -34,8 +34,14 @@ def _specialize_compare_branch_and_loops(text):
     mov x11, #ARM_CONST_JS_TAG_BOOL
     stp x10, x11, [x21, #-32]
     sub x21, x21, #16
+#ifdef QJS_AARCH64_VM_INSTRUMENT
     add x20, x20, #1
     ARM_DISPATCH_NEXT 1
+#else
+    ldrb w9, [x20, #1]!
+    ldr x10, [x25, x9, lsl #3]
+    br x10
+#endif
 .endm"""
     text = _replace_exact(text, old_macro, new_macro, 1, "ARM_INT_COMPARE macro")
 
@@ -1025,12 +1031,55 @@ def _specialize_float_bitwise_and_neg(text):
     ldr x9, [x19, #ARM_OFF_JSFrameRegisterState_frame]
     cmp x9, x22
     b.ne .Lreload
-    mov x27, #0
+    ldr x20, [x19, #ARM_OFF_JSFrameRegisterState_pc]
+    ldr x21, [x19, #ARM_OFF_JSFrameRegisterState_sp]
+    ARM_DISPATCH_NEXT 1
+
+.Lfast_string_add_local_resume:
     ldr x20, [x19, #ARM_OFF_JSFrameRegisterState_pc]
     ldr x21, [x19, #ARM_OFF_JSFrameRegisterState_sp]
     ARM_DISPATCH_NEXT 1
 #endif
 """)
+
+        if not p:
+            text = _replace_exact(
+                text,
+                "    bl JS_FrameAddLocalString\n    cmp w0, #2\n    b.eq .Lreload\n",
+                "    bl JS_FrameAddLocalString\n"
+                "    cmp w0, #2\n"
+                "#ifndef QJS_AARCH64_VM_INSTRUMENT\n"
+                "    b.eq .Lfast_string_add_local_resume\n"
+                "#else\n"
+                "    b.eq .Lreload\n"
+                "#endif\n",
+                1,
+                "string_add_local fast resume",
+            )
+            text = _replace_exact(
+                text,
+                "    bl JS_FrameLinuxStringAdd\n    cbz w0, .Lreload\n",
+                "    bl JS_FrameLinuxStringAdd\n"
+                "#ifndef QJS_AARCH64_VM_INSTRUMENT\n"
+                "    cbz w0, .Lfast_numeric_c_resume\n"
+                "#else\n"
+                "    cbz w0, .Lreload\n"
+                "#endif\n",
+                1,
+                "string_binary fast resume",
+            )
+            text = _replace_exact(
+                text,
+                "    bl JS_FrameStringIndexStep\n    cbz w0, .Lreload\n",
+                "    bl JS_FrameStringIndexStep\n"
+                "#ifndef QJS_AARCH64_VM_INSTRUMENT\n"
+                "    cbz w0, .Lfast_numeric_c_resume\n"
+                "#else\n"
+                "    cbz w0, .Lreload\n"
+                "#endif\n",
+                1,
+                "string_index fast resume",
+            )
 
         # Direct sub/div C step in Release when non-number misses numeric_binary (e.g. string_to_float r -= s)
         old_nb = f""".L{p}numeric_binary:
@@ -1309,4 +1358,155 @@ def _specialize_float_bitwise_and_neg(text):
 """)
         if p:
             islands[-1] = f"#ifdef QJS_AARCH64_VM_INSTRUMENT\n{islands[-1]}\n#endif"
+    for op, ins in (("add", "adds"), ("sub", "subs")):
+        old_arith = f""".L{op}:
+    ldp x10, x11, [x21, #-32]
+    ldp x12, x13, [x21, #-16]
+    orr x14, x11, x13
+    cbz x14, .Ldataflow_{op}_integers
+    cmp x14, #ARM_CONST_JS_TAG_FLOAT64
+    b.ne .Lvalueflow_nonnumber_{op}
+.Ldataflow_{op}_known:
+    fmov d0, x10
+    cbnz x11, .Ldataflow_{op}_lhs_ready
+    scvtf d0, w10
+.Ldataflow_{op}_lhs_ready:
+    fmov d1, x12
+    cbnz x13, .Ldataflow_{op}_rhs_ready
+    scvtf d1, w12
+.Ldataflow_{op}_rhs_ready:
+    f{op} d0, d0, d1
+    b .Ldataflow_{op}_float_result
+.Ldataflow_{op}_integers:
+    {ins} w14, w10, w12
+    b.vs .Ldataflow_{op}_known
+.Ldataflow_{op}_int_result:
+    mov w10, w14
+    mov x11, #ARM_CONST_JS_TAG_INT
+    b .Ldataflow_{op}_store
+.Ldataflow_{op}_float_result:
+    fmov x10, d0
+    mov x11, #ARM_CONST_JS_TAG_FLOAT64
+.Ldataflow_{op}_store:
+    stp x10, x11, [x21, #-32]
+    sub x21, x21, #16
+    add x20, x20, #1
+    ARM_DISPATCH_NEXT 1"""
+        old_arith_body = old_arith.split(":\n", 1)[1]
+        new_arith = f""".L{op}:
+#ifdef QJS_AARCH64_VM_INSTRUMENT
+{old_arith_body}
+#else
+    ldp x10, x11, [x21, #-32]
+    ldp x12, x13, [x21, #-16]
+    orr x14, x11, x13
+    cbnz x14, .Ldataflow_{op}_nonint
+    {ins} w14, w10, w12
+    b.vs .Ldataflow_{op}_known
+    stp x14, xzr, [x21, #-32]
+    sub x21, x21, #16
+    add x20, x20, #1
+    ARM_DISPATCH_NEXT 1
+.Ldataflow_{op}_nonint:
+    cmp x14, #ARM_CONST_JS_TAG_FLOAT64
+    b.ne .Lvalueflow_nonnumber_{op}
+.Ldataflow_{op}_known:
+    fmov d0, x10
+    cbnz x11, .Ldataflow_{op}_lhs_ready
+    scvtf d0, w10
+.Ldataflow_{op}_lhs_ready:
+    fmov d1, x12
+    cbnz x13, .Ldataflow_{op}_rhs_ready
+    scvtf d1, w12
+.Ldataflow_{op}_rhs_ready:
+    f{op} d0, d0, d1
+    fmov x10, d0
+    mov x11, #ARM_CONST_JS_TAG_FLOAT64
+    stp x10, x11, [x21, #-32]
+    sub x21, x21, #16
+    add x20, x20, #1
+    ARM_DISPATCH_NEXT 1
+#endif"""
+        text = _replace_exact(text, old_arith, new_arith, 1, f"fall-through int32 {op}")
+
+    old_mul = """.Lmul:
+    ldp x10, x11, [x21, #-32]
+    ldp x12, x13, [x21, #-16]
+    orr x14, x11, x13
+    cbz x14, .Ldataflow_mul_integers
+    cmp x14, #ARM_CONST_JS_TAG_FLOAT64
+    b.ne .Lvalueflow_nonnumber_mul
+.Ldataflow_mul_known:
+    fmov d0, x10
+    cbnz x11, .Ldataflow_mul_lhs_ready
+    scvtf d0, w10
+.Ldataflow_mul_lhs_ready:
+    fmov d1, x12
+    cbnz x13, .Ldataflow_mul_rhs_ready
+    scvtf d1, w12
+.Ldataflow_mul_rhs_ready:
+    fmul d0, d0, d1
+    b .Ldataflow_mul_float_result
+.Ldataflow_mul_integers:
+    smull x14, w10, w12
+    cmp x14, w14, sxtw
+    b.ne .Ldataflow_mul_known
+    cbnz x14, .Ldataflow_mul_int_result
+    orr w15, w10, w12
+    tbnz w15, #31, .Ldataflow_mul_known
+.Ldataflow_mul_int_result:
+    mov w10, w14
+    mov x11, #ARM_CONST_JS_TAG_INT
+    b .Ldataflow_mul_store
+.Ldataflow_mul_float_result:
+    fmov x10, d0
+    mov x11, #ARM_CONST_JS_TAG_FLOAT64
+.Ldataflow_mul_store:
+    stp x10, x11, [x21, #-32]
+    sub x21, x21, #16
+    add x20, x20, #1
+    ARM_DISPATCH_NEXT 1"""
+    old_mul_body = old_mul.split(":\n", 1)[1]
+    new_mul = f""".Lmul:
+#ifdef QJS_AARCH64_VM_INSTRUMENT
+{old_mul_body}
+#else
+    ldp x10, x11, [x21, #-32]
+    ldp x12, x13, [x21, #-16]
+    orr x14, x11, x13
+    cbnz x14, .Ldataflow_mul_nonint
+    smull x14, w10, w12
+    cmp x14, w14, sxtw
+    b.ne .Ldataflow_mul_known
+    cbnz x14, .Ldataflow_mul_int_ok
+    orr w15, w10, w12
+    tbnz w15, #31, .Ldataflow_mul_known
+.Ldataflow_mul_int_ok:
+    mov w14, w14
+    stp x14, xzr, [x21, #-32]
+    sub x21, x21, #16
+    add x20, x20, #1
+    ARM_DISPATCH_NEXT 1
+.Ldataflow_mul_nonint:
+    cmp x14, #ARM_CONST_JS_TAG_FLOAT64
+    b.ne .Lvalueflow_nonnumber_mul
+.Ldataflow_mul_known:
+    fmov d0, x10
+    cbnz x11, .Ldataflow_mul_lhs_ready
+    scvtf d0, w10
+.Ldataflow_mul_lhs_ready:
+    fmov d1, x12
+    cbnz x13, .Ldataflow_mul_rhs_ready
+    scvtf d1, w12
+.Ldataflow_mul_rhs_ready:
+    fmul d0, d0, d1
+    fmov x10, d0
+    mov x11, #ARM_CONST_JS_TAG_FLOAT64
+    stp x10, x11, [x21, #-32]
+    sub x21, x21, #16
+    add x20, x20, #1
+    ARM_DISPATCH_NEXT 1
+#endif"""
+    text = _replace_exact(text, old_mul, new_mul, 1, "fall-through int32 mul")
+
     return text, "\n".join(islands)

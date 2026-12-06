@@ -266,9 +266,9 @@ def _specialize_c_owners(source, output):
         "#define QJS_VM_INSTRUMENT\n"
         "#else\n"
         "#define QJS_INLINE_PROPERTY_DEFINE_REALLOC_RT\n"
+        "#define QJS_HYBRID_INLINE_PROPERTIES 1\n"
         "#endif\n"
         '#include "src/common/property/inline-properties.h"\n'
-        "#define QJS_HYBRID_INLINE_PROPERTIES 1\n"
         "#undef QJS_INLINE_PROPERTY_DEFINE_REALLOC_RT\n"
         "#undef QJS_VM_INSTRUMENT\n\n"
     )
@@ -385,6 +385,7 @@ def _specialize_c_owners(source, output):
         "#define QJS_EMIT_FAST_FOR_OF_NEXT_SYMBOL\n"
         '#include "src/common/call/fast-for-of-next.inc"\n'
         "#undef QJS_EMIT_FAST_FOR_OF_NEXT_SYMBOL\n"
+        '#include "src/common/kernel/fast-slow-ops.inc"\n'
         "#endif\n"
     )
     core_path.write_text(core)
@@ -405,8 +406,8 @@ def _specialize_c_owners(source, output):
     null_text = null_path.read_text()
     n_null = len(re.findall(r"\bp->is_prototype\s*=\s*0\s*;", null_text))
     n_null_flags = len(re.findall(r"\bp->turbo_obj_flags\s*=\s*0\s*;", null_text))
-    if n_null != 1 or n_null_flags < 1:
-        raise ValueError(f"Expected 1 null-proto birth initializer, got {n_null}/{n_null_flags}")
+    if n_null not in (1, 2) or n_null_flags < n_null:
+        raise ValueError(f"Expected 1-2 null-proto birth initializers, got {n_null}/{n_null_flags}")
     updated["null_proto"] = sha(null_path)
 
     return updated

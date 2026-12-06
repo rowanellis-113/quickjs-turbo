@@ -262,9 +262,24 @@ def main():
     global_enabled = "-DQJS_AARCH64_GLOBAL_BINDING" in flags
     if global_enabled:
         HOT.update(get_var="get_var", get_var_undef="get_var")
-    triple = subprocess.check_output([actual.compiler, "-dumpmachine"], text=True).strip()
+    target_flags = []
+    idx = 0
+    while idx < len(flags):
+        flag = flags[idx]
+        if flag.startswith("--target="):
+            target_flags.append(flag)
+            idx += 1
+        elif flag == "-target" and idx + 1 < len(flags):
+            target_flags.extend((flag, flags[idx + 1]))
+            idx += 2
+        else:
+            idx += 1
+    triple = subprocess.check_output(
+        [actual.compiler, *target_flags, "-dumpmachine"], text=True
+    ).strip()
     if not triple.startswith("aarch64"):
         raise ValueError("An actual AArch64 compiler target is required")
+    is_clang = "clang" in Path(actual.compiler).name.lower() or bool(target_flags)
     if any(f.startswith(("-flto", "-fsanitize")) for f in flags):
         raise ValueError("AArch64 VM is not qualified with LTO/sanitizers")
     unsafe = (
@@ -293,6 +308,7 @@ def main():
             "-Wno-unused-function",
             "-Wno-unused-const-variable",
             "-Wno-unused-variable",
+            *(["-Wno-unknown-attributes"] if is_clang else []),
             "-c",
             str(src),
             "-o",
@@ -954,7 +970,8 @@ static JSValue JS_CallInternal(JSContext *ctx, JSValueConst func_obj,
 {
     if ((flags & ~JS_CALL_FLAG_COPY_ARGV) || FRAME_STATE(ctx->rt)==2 ||
         JS_VALUE_GET_TAG(func_obj)!=JS_TAG_OBJECT ||
-        JS_VALUE_GET_OBJ(func_obj)->class_id!=JS_CLASS_BYTECODE_FUNCTION)
+        JS_VALUE_GET_OBJ(func_obj)->class_id!=JS_CLASS_BYTECODE_FUNCTION ||
+        JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->func_kind!=JS_FUNC_NORMAL)
         return JS_LegacyCallInternal(ctx,func_obj,this_obj,new_target,argc,argv,flags);
     if (unlikely(!FRAME_INTERNAL_STATE(ctx->rt)))
         FRAME_INTERNAL_STATE(ctx->rt)=qjs_internal_interp_internal_disabled()?2:1;

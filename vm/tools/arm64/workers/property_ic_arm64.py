@@ -98,6 +98,70 @@ def _specialize_property_ic(text):
 .Lfast_push_this_orig:
 #endif"""
             text = _replace_exact(text, old_pt, new_pt, 1, "push_this prologue gf fuse")
+
+            text = _replace_exact(
+                text,
+                ".Lproperty_number_method:\n",
+                ".Lproperty_number_method:\n"
+                "#ifndef QJS_AARCH64_VM_INSTRUMENT\n"
+                "    b .Lfast_num_method_check\n"
+                ".Lproperty_number_method_orig:\n"
+                "#endif\n",
+                1,
+                "property_number_method fast IC hook",
+            )
+            text = _replace_exact(
+                text,
+                ".Lproperty_live_value:\n    sub w4, w4, #1\n",
+                ".Lproperty_live_value:\n"
+                "    sub w4, w4, #1\n"
+                "#ifndef QJS_AARCH64_VM_INSTRUMENT\n"
+                "    cmp w16, #3\n"
+                "    b.eq .Lfast_num_method_populate\n"
+                ".Lfast_num_method_populated:\n"
+                "#endif\n",
+                1,
+                "property_live_value num IC populate",
+            )
+            text = _replace_exact(
+                text,
+                ".Lproperty_proto_string:\n    ldp x0, x1, [x21, #-16]\n    ldur w8, [x20, #1]\n",
+                ".Lproperty_proto_string:\n"
+                "    ldp x0, x1, [x21, #-16]\n"
+                "    ldur w8, [x20, #1]\n"
+                "#ifndef QJS_AARCH64_VM_INSTRUMENT\n"
+                "    b .Lfast_str_method_check\n"
+                ".Lproperty_proto_string_orig:\n"
+                "#endif\n",
+                1,
+                "property_proto_string fast IC hook",
+            )
+            text = _replace_exact(
+                text,
+                "    cmp x1, #ARM_CONST_JS_TAG_STRING\n    b.eq .Lproperty_string_method\n",
+                "    cmp x1, #ARM_CONST_JS_TAG_STRING\n"
+                "    b.eq .Lproperty_string_method\n"
+                "#ifndef QJS_AARCH64_VM_INSTRUMENT\n"
+                "    cmn x1, #6\n"
+                "    b.eq .Lproperty_string_method\n"
+                "#endif\n",
+                1,
+                "property_method_live rope string method route",
+            )
+            text = _replace_exact(
+                text,
+                ".Lproperty_proto_value:\n",
+                ".Lproperty_proto_value:\n"
+                "#ifndef QJS_AARCH64_VM_INSTRUMENT\n"
+                "    cmp x1, #ARM_CONST_JS_TAG_STRING\n"
+                "    b.eq .Lfast_str_method_populate\n"
+                "    cmn x1, #6\n"
+                "    b.eq .Lfast_str_method_populate\n"
+                ".Lfast_str_method_populated:\n"
+                "#endif\n",
+                1,
+                "property_proto_value str IC populate",
+            )
         old_ready_folded = f""".L{p}property_receiver_ready:
     ldrb w9, [x0, #ARM_BIT_JSObject_is_exotic_BYTE]
     tst w9, #ARM_BIT_JSObject_is_exotic_MASK
@@ -380,6 +444,9 @@ def _specialize_property_ic(text):
 #endif
 
 .L{p}fast_pair_put_field:
+#ifndef QJS_AARCH64_VM_INSTRUMENT
+    ldr w12, [sp, #ARM_VM_POLICY_OFF]
+#endif
     tst w12, #2048
     b.eq .L{p}scalar_get_loc0_loc1_orig
     cmp x27, #1
@@ -479,6 +546,7 @@ def _specialize_property_ic(text):
 
         old_load = f""".L{p}property_load:
     ldr w10, [x5, #ARM_OFF_JSPropertyICWay_slot]
+.L{p}property_load_slot:
     ldr x7, [x7, #ARM_OFF_JSObject_prop]
     add x7, x7, x10, lsl #4
     ldp x8, x16, [x7, #ARM_OFF_JSProperty_u_value]
@@ -487,6 +555,7 @@ def _specialize_property_ic(text):
         new_load = (
             f""".L{p}property_load:
     ldr w10, [x5, #ARM_OFF_JSPropertyICWay_slot]
+.L{p}property_load_slot:
     ldr x7, [x7, #ARM_OFF_JSObject_prop]
     add x7, x7, x10, lsl #4
     ldp x8, x16, [x7, #ARM_OFF_JSProperty_u_value]
@@ -553,6 +622,20 @@ def _specialize_property_ic(text):
 
     islands.append("""#ifndef QJS_AARCH64_VM_INSTRUMENT
 .Lfast_prop_transition_resize:
+    ldrb w13, [x0, #ARM_BIT_JSObject_is_HTMLDDA_BYTE]
+    and w13, w13, #192
+    cmp w13, #64
+    b.ne .Lfast_prop_transition_resize_call
+    ldr x13, [x0, #ARM_OFF_JSObject_prop]
+    add x11, x0, #((ARM_SIZE_JSObject + 8 + 15) & ~15)
+    cmp x13, x11
+    b.ne .Lfast_prop_transition_resize_call
+    ldr x13, [x5, #ARM_OFF_JSPropertyICWay_transition]
+    ldr w13, [x13, #ARM_OFF_JSShape_prop_size]
+    ldr w11, [x0, #(((ARM_SIZE_JSObject + 8 + 15) & ~15) - 4)]
+    cmp w13, w11
+    b.ls .Lproperty_transition_apply
+.Lfast_prop_transition_resize_call:
     mov x2, x5
     mov x1, x0
     mov x0, x9
@@ -1035,7 +1118,6 @@ def _specialize_property_ic(text):
     mov x2, x21
     mov x3, x8
     mov x4, x16
-    mov x28, #0
     cmp w13, #ARM_OP_call_method
     mov w17, #1
     mov w14, #3
@@ -1246,7 +1328,6 @@ def _specialize_property_ic(text):
     sub x2, x21, #32
     mov x3, x8
     mov x4, x16
-    mov x28, #0
     cmp w10, #ARM_OP_call_method
     mov w17, #1
     mov w15, #3
@@ -1329,12 +1410,136 @@ def _specialize_property_ic(text):
     sub x2, x21, #16
     mov x3, x8
     mov x4, x16
-    mov x28, #0
     cmp w14, #ARM_OP_call_method
     mov w17, #1
     mov w15, #3
     csel w17, w17, w15, eq
     b .Lpub_call_have_callee
+
+.Lfast_num_method_check:
+    ldr x2, [x26, #ARM_OFF_JSFunctionBytecode_realm]
+    ldr x2, [x2, #ARM_OFF_JSContext_class_proto]
+    ldp x2, x3, [x2, #(ARM_CONST_JS_CLASS_NUMBER*16)]
+    cmn x3, #1
+    b.ne .Lproperty_number_method_orig
+    ldr x4, [x2, #ARM_OFF_JSObject_shape]
+    ldr x5, [x19, #ARM_OFF_JSFrameRegisterState_rt]
+    ldr x5, [x5, #(ARM_OFF_JSRuntime_property_ic_epoch + 40)]
+    cbz x5, .Lproperty_number_method_orig
+    lsr x6, x20, #2
+    and x6, x6, #7
+    mrs x7, tpidr_el0
+    add x7, x7, :tprel_hi12:.Lfast_num_method_ic
+    add x7, x7, :tprel_lo12_nc:.Lfast_num_method_ic
+    add x7, x7, x6, lsl #5
+    ldp x9, x10, [x7]
+    cmp x9, x20
+    b.ne .Lproperty_number_method_orig
+    cmp x10, x4
+    b.ne .Lproperty_number_method_orig
+    ldp x9, x10, [x7, #16]
+    cmp x9, x5
+    b.ne .Lproperty_number_method_orig
+    cmp w10, w8
+    b.ne .Lproperty_number_method_orig
+    lsr x9, x10, #32
+    ldr x3, [x2, #ARM_OFF_JSObject_prop]
+    add x3, x3, x9, lsl #4
+    ldp x8, x16, [x3, #ARM_OFF_JSProperty_u_value]
+    tbz x16, #63, .Lfast_prim_method_push
+    ldur w9, [x8, #ARM_REF_COUNT_OFFSET]
+    add w9, w9, #1
+    stur w9, [x8, #ARM_REF_COUNT_OFFSET]
+    stp x8, x16, [x21], #16
+    cmn x16, #1
+    b.eq .Lfast_method_call_fuse
+    add x20, x20, #5
+    ARM_DISPATCH_NEXT 1
+.Lfast_prim_method_push:
+    stp x8, x16, [x21], #16
+    add x20, x20, #5
+    ARM_DISPATCH_NEXT 1
+
+.Lfast_num_method_populate:
+    ldrb w9, [x2, #ARM_BIT_JSObject_is_prototype_BYTE]
+    tst w9, #ARM_BIT_JSObject_is_prototype_MASK
+    b.eq .Lfast_num_method_populated
+    ldr x11, [x19, #ARM_OFF_JSFrameRegisterState_rt]
+    ldr x11, [x11, #(ARM_OFF_JSRuntime_property_ic_epoch + 40)]
+    cbz x11, .Lfast_num_method_populated
+    ldr x9, [x2, #ARM_OFF_JSObject_shape]
+    lsr x12, x20, #2
+    and x12, x12, #7
+    mrs x13, tpidr_el0
+    add x13, x13, :tprel_hi12:.Lfast_num_method_ic
+    add x13, x13, :tprel_lo12_nc:.Lfast_num_method_ic
+    add x13, x13, x12, lsl #5
+    mov w10, w8
+    orr x10, x10, x4, lsl #32
+    stp x20, x9, [x13]
+    stp x11, x10, [x13, #16]
+    b .Lfast_num_method_populated
+
+.Lfast_str_method_check:
+    ldr x2, [x26, #ARM_OFF_JSFunctionBytecode_realm]
+    ldr x2, [x2, #ARM_OFF_JSContext_class_proto]
+    ldp x2, x3, [x2, #(ARM_CONST_JS_CLASS_STRING*16)]
+    cmn x3, #1
+    b.ne .Lproperty_proto_string_orig
+    ldr x4, [x2, #ARM_OFF_JSObject_shape]
+    ldr x5, [x19, #ARM_OFF_JSFrameRegisterState_rt]
+    ldr x5, [x5, #(ARM_OFF_JSRuntime_property_ic_epoch + 40)]
+    cbz x5, .Lproperty_proto_string_orig
+    lsr x6, x20, #2
+    and x6, x6, #7
+    mrs x7, tpidr_el0
+    add x7, x7, :tprel_hi12:.Lfast_str_method_ic
+    add x7, x7, :tprel_lo12_nc:.Lfast_str_method_ic
+    add x7, x7, x6, lsl #5
+    ldp x9, x10, [x7]
+    cmp x9, x20
+    b.ne .Lproperty_proto_string_orig
+    cmp x10, x4
+    b.ne .Lproperty_proto_string_orig
+    ldp x9, x10, [x7, #16]
+    cmp x9, x5
+    b.ne .Lproperty_proto_string_orig
+    cmp w10, w8
+    b.ne .Lproperty_proto_string_orig
+    lsr x9, x10, #32
+    ldr x3, [x2, #ARM_OFF_JSObject_prop]
+    add x3, x3, x9, lsl #4
+    ldp x8, x16, [x3, #ARM_OFF_JSProperty_u_value]
+    tbz x16, #63, .Lfast_prim_method_push
+    ldur w9, [x8, #ARM_REF_COUNT_OFFSET]
+    add w9, w9, #1
+    stur w9, [x8, #ARM_REF_COUNT_OFFSET]
+    stp x8, x16, [x21], #16
+    cmn x16, #1
+    b.eq .Lfast_method_call_fuse
+    add x20, x20, #5
+    ARM_DISPATCH_NEXT 1
+
+.Lfast_str_method_populate:
+    ldrb w9, [x2, #ARM_BIT_JSObject_is_prototype_BYTE]
+    tst w9, #ARM_BIT_JSObject_is_prototype_MASK
+    b.eq .Lfast_str_method_populated
+    ldr x11, [x19, #ARM_OFF_JSFrameRegisterState_rt]
+    ldr x11, [x11, #(ARM_OFF_JSRuntime_property_ic_epoch + 40)]
+    cbz x11, .Lfast_str_method_populated
+    ldr x9, [x2, #ARM_OFF_JSObject_shape]
+    lsr x12, x20, #2
+    and x12, x12, #7
+    mrs x13, tpidr_el0
+    add x13, x13, :tprel_hi12:.Lfast_str_method_ic
+    add x13, x13, :tprel_lo12_nc:.Lfast_str_method_ic
+    add x13, x13, x12, lsl #5
+    mov w10, w8
+    mov w12, w5
+    orr x10, x10, x12, lsl #32
+    stp x20, x9, [x13]
+    stp x11, x10, [x13, #16]
+    b .Lfast_str_method_populated
 #endif
 """)
 

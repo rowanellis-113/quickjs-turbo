@@ -19,7 +19,7 @@ def private_types(text, conditional=False):
         ("    uint8_t is_hashed;", "uint8_t property_ic_refs[3];"),
         (
             "    JSRuntimeFinalizerState *finalizers;",
-            "uint64_t property_ic_epoch; uint32_t property_ic_mode, property_ic_gc_mode; struct JSPropertyIC *property_ic_list; uint32_t property_ic_warmup;",
+            "uint64_t property_ic_epoch; uint32_t property_ic_mode, property_ic_gc_mode; struct JSPropertyIC *property_ic_list; uint32_t property_ic_warmup; struct JSPropertyICMegaEntry *property_ic_mega_cache; uint64_t property_ic_mega_epoch;",
         ),
         ("    char *source;\n} JSFunctionBytecode;", "struct JSPropertyIC *property_ic;"),
     ]
@@ -72,11 +72,20 @@ def opcode_body(name):
             }
             BREAK;
 """
+    if name == "define_field":
+        return """            { JSAtom atom = get_u32(pc); int ret; pc += 4;
+                sf->cur_pc = pc;
+                ret = js_property_ic_define(ctx, b, pc - 5, sp[-2], atom, sp[-1]);
+                sp--;
+                if (unlikely(ret < 0)) goto exception;
+            }
+            BREAK;
+"""
     raise ValueError(name)
 
 
 def opcode_guard(name):
-    slot = "-2" if name == "put_field" else "-1"
+    slot = "-2" if name in ("put_field", "define_field") else "-1"
     return (
         "JS_VALUE_GET_TAG(sp[" + slot + "]) == JS_TAG_OBJECT && "
         "!JS_VALUE_GET_OBJ(sp[" + slot + "])->is_exotic && "
@@ -167,11 +176,37 @@ def core_opcode_body(name):
                     JS_FreeValue(ctx, sp[-2]); sp -= 2;
                     BREAK;
                 }
-                if (!(_ic_s && _ic_s->megamorphic)) {
+                {
                     JSAtom atom = get_u32(pc); int ret; pc += 4;
                     sf->cur_pc = pc;
                     ret = js_property_ic_put(ctx, b, pc - 5, sp[-2], atom, sp[-1]);
                     JS_FreeValue(ctx, sp[-2]); sp -= 2;
+                    if (unlikely(ret < 0)) goto exception;
+                    BREAK;
+                }
+            }
+"""
+    if name == "define_field":
+        return """            { JSObject *_ic_r = JS_VALUE_GET_OBJ(sp[-2]); JSPropertyIC *_ic = b->property_ic;
+                uint32_t _ic_pos = (uint32_t)(pc - 1 - b->byte_code_buf) >> 2;
+                JSPropertyICSite *_ic_s = js_property_ic_is_ptr(_ic) && _ic_pos < _ic->map_count ? _ic->map[_ic_pos] : NULL;
+                if (_ic_s && _ic_s->primary.shape == _ic_r->shape && _ic_s->primary.kind == JS_IC_TRANSITION &&
+                    ctx->rt->property_ic_epoch && _ic_s->primary.epoch == ctx->rt->property_ic_epoch &&
+                    _ic_r->class_id == JS_CLASS_OBJECT && _ic_r->extensible && !_ic_r->is_prototype) {
+                    JSShape *_ic_old = _ic_r->shape;
+                    pc += 4;
+                    sf->cur_pc = pc;
+                    _ic_r->prop[_ic_s->primary.slot].u.value = sp[-1];
+                    _ic_r->shape = js_dup_shape(_ic_s->primary.transition);
+                    js_free_shape(ctx->rt, _ic_old);
+                    sp--;
+                    BREAK;
+                }
+                {
+                    JSAtom atom = get_u32(pc); int ret; pc += 4;
+                    sf->cur_pc = pc;
+                    ret = js_property_ic_define(ctx, b, pc - 5, sp[-2], atom, sp[-1]);
+                    sp--;
                     if (unlikely(ret < 0)) goto exception;
                     BREAK;
                 }
@@ -213,7 +248,12 @@ def core_overlay(text):
     text = replace_once(
         text,
         "    rt->js_class_id_alloc = JS_CLASS_INIT_COUNT;",
-        '    rt->js_class_id_alloc = JS_CLASS_INIT_COUNT; rt->property_ic_epoch = 1; rt->property_ic_mode = qjs_turbo_default_property_ic_mode(); rt->property_ic_gc_mode = getenv("QJS_DISABLE_PROPERTY_IC_WEAK_PROTO") ? JS_IC_RETAIN_ORPHANS : 0; rt->property_ic_warmup = qjs_turbo_default_property_ic_warmup();',
+        '    rt->js_class_id_alloc = JS_CLASS_INIT_COUNT; rt->property_ic_epoch = 1; rt->property_ic_mega_epoch = qjs_turbo_next_runtime_mega_epoch(); rt->property_ic_mode = qjs_turbo_default_property_ic_mode(); rt->property_ic_gc_mode = getenv("QJS_DISABLE_PROPERTY_IC_WEAK_PROTO") ? JS_IC_RETAIN_ORPHANS : 0; rt->property_ic_warmup = qjs_turbo_default_property_ic_warmup();',
+    )
+    text = replace_once(
+        text,
+        "    rt->shape_hash_count--;\n}",
+        "    rt->shape_hash_count--; if (unlikely(sh->is_hashed & JS_IC_MEGA_CACHED)) { sh->is_hashed &= ~JS_IC_MEGA_CACHED; js_property_ic_bump_mega_epoch(rt); }\n}",
     )
     text = replace_once(
         text,
@@ -305,7 +345,7 @@ def core_overlay(text):
     text = replace_once(
         text,
         "    js_free_rt(rt, rt->atom_hash);\n    js_free_rt(rt, rt->shape_hash);",
-        "    js_free_rt(rt, rt->atom_hash);\n    js_free_rt(rt, rt->shape_hash); assert(rt->property_ic_list == NULL);",
+        "    js_free_rt(rt, rt->atom_hash);\n    js_free_rt(rt, rt->shape_hash); js_property_ic_free_mega(rt); assert(rt->property_ic_list == NULL);",
     )
     text = replace_once(
         text,
@@ -324,7 +364,7 @@ def core_overlay(text):
         "                val = JS_GetGlobalVar(ctx, atom, opcode - OP_get_var_undef);",
         "                val = js_global_binding_cell_get(ctx, b, pc - 5, atom, opcode - OP_get_var_undef);",
     )
-    for name in ("get_field", "get_field2", "put_field"):
+    for name in ("get_field", "get_field2", "put_field", "define_field"):
         start = text.index("        CASE(OP_" + name + "):")
         end = text.index("        CASE(", start + 1)
         old = text[start:end]

@@ -142,7 +142,8 @@ def _reclaim_x26_x27(text):
         "    adrp x1, .Lfast_vm_leaf_env\n"
         "    add x1, x1, :lo12:.Lfast_vm_leaf_env\n"
         "    ldar w0, [x1]\n"
-        "    cbz w0, .Lfast_vm_leaf_env_init\n"
+        "    tst w0, #0x40000000\n"
+        "    b.eq .Lfast_vm_leaf_env_init\n"
         ".Lfast_vm_leaf_env_ready:\n"
         "    str w0, [sp, #ARM_VM_POLICY_OFF]\n",
         1,
@@ -164,14 +165,14 @@ def _reclaim_x26_x27(text):
     if folded + moved < 15:
         raise ValueError(f"Expected >=15 bytecode pointer folds, got {folded + moved}")
 
-    # 3. Maintain x26 = frame->bytecode and x27 = 0 at all 15 frame updates.
+    # 3. Maintain x26 = frame->bytecode, x27 = 0, and (in Release) x28 = bytecode->realm at all 15 frame updates.
     text, n_reload = re.subn(
         r"(?m)^    ldr x22, \[x19, #ARM_OFF_JSFrameRegisterState_frame\]\n",
         "    ldr x22, [x19, #ARM_OFF_JSFrameRegisterState_frame]\n"
         "    ldr x26, [x22, #ARM_OFF_JSFrame_bytecode]\n"
         "    mov x27, #0\n"
         "#ifndef QJS_AARCH64_VM_INSTRUMENT\n"
-        "    mov x28, #0\n"
+        "    ldr x28, [x26, #ARM_OFF_JSFunctionBytecode_realm]\n"
         "#endif\n",
         text,
     )
@@ -180,7 +181,12 @@ def _reclaim_x26_x27(text):
 
     text, n_child = re.subn(
         r"(?m)^    mov x22, x10\n",
-        "    mov x22, x10\n    mov x26, x7\n    mov x27, #0\n",
+        "    mov x22, x10\n"
+        "    mov x26, x7\n"
+        "    mov x27, #0\n"
+        "#ifndef QJS_AARCH64_VM_INSTRUMENT\n"
+        "    ldr x28, [x26, #ARM_OFF_JSFunctionBytecode_realm]\n"
+        "#endif\n",
         text,
     )
     if n_child != 4:
@@ -188,7 +194,12 @@ def _reclaim_x26_x27(text):
 
     text, n_parent = re.subn(
         r"(?m)^    mov x22, x4\n",
-        "    mov x22, x4\n    ldr x26, [x22, #ARM_OFF_JSFrame_bytecode]\n    mov x27, #0\n",
+        "    mov x22, x4\n"
+        "    ldr x26, [x22, #ARM_OFF_JSFrame_bytecode]\n"
+        "    mov x27, #0\n"
+        "#ifndef QJS_AARCH64_VM_INSTRUMENT\n"
+        "    ldr x28, [x26, #ARM_OFF_JSFunctionBytecode_realm]\n"
+        "#endif\n",
         text,
     )
     if n_parent != 9:

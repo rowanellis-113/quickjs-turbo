@@ -64,6 +64,7 @@
 #endif
 .Lproperty_load:
     ldr w10, [x5, #ARM_OFF_JSPropertyICWay_slot]
+.Lproperty_load_slot:
     ldr x7, [x7, #ARM_OFF_JSObject_prop]
     add x7, x7, x10, lsl #4
     ldp x8, x16, [x7, #ARM_OFF_JSProperty_u_value]
@@ -190,6 +191,7 @@
     b.ne .Lproperty_transition
 .Lproperty_replace:
     ldr w10, [x5, #ARM_OFF_JSPropertyICWay_slot]
+.Lproperty_replace_slot:
     ldr x7, [x0, #ARM_OFF_JSObject_prop]
     add x7, x7, x10, lsl #4
     ldp x8, x16, [x7, #ARM_OFF_JSProperty_u_value]
@@ -296,10 +298,8 @@
     add x7, x7, x10, lsl #4
     b .Lproperty_store
 .Lproperty_site_miss:
-    ldrb w9, [x5, #ARM_OFF_JSPropertyICSite_megamorphic]
-    cbnz w9, .Lproperty_method_legacy
     ldr x7, [x5, #ARM_OFF_JSPropertyICSite_secondary]
-    cbz x7, .Lproperty_no_cache
+    cbz x7, .Lproperty_mega_check
     ldr x9, [x7, #ARM_OFF_JSPropertyICWay_shape]
     cmp x9, x6
     b.eq .Lproperty_secondary
@@ -310,11 +310,70 @@
     add x7, x7, #ARM_SIZE_JSPropertyICWay
     ldr x9, [x7, #ARM_OFF_JSPropertyICWay_shape]
     cmp x9, x6
-    b.ne .Lproperty_no_cache
+    b.eq .Lproperty_secondary
+    ldrb w11, [x5, #(ARM_OFF_JSPropertyICSite_megamorphic - 2)]
+    subs w11, w11, #4
+    b.le .Lproperty_no_cache
+.Lproperty_ext_loop:
+    add x7, x7, #ARM_SIZE_JSPropertyICWay
+    ldr x9, [x7, #ARM_OFF_JSPropertyICWay_shape]
+    cmp x9, x6
+    b.eq .Lproperty_secondary
+    subs w11, w11, #1
+    b.gt .Lproperty_ext_loop
+    b .Lproperty_no_cache
 .Lproperty_secondary:
     mov x5, x7
     mov w2, #1
     b .Lproperty_matched
+.Lproperty_mega_check:
+    ldrb w9, [x5, #ARM_OFF_JSPropertyICSite_megamorphic]
+    cbz w9, .Lproperty_no_cache
+.Lproperty_mega:
+    ldr x9, [x19, #ARM_OFF_JSFrameRegisterState_rt]
+    ldr x7, [x9, #(ARM_OFF_JSRuntime_property_ic_epoch + 32)]
+    cbz x7, .Lproperty_no_cache
+    ldr x11, [x9, #(ARM_OFF_JSRuntime_property_ic_epoch + 40)]
+    cbz x11, .Lproperty_method_legacy
+    ldur w10, [x20, #1]
+    lsr x12, x6, #6
+    eor w12, w12, w10
+    eor w12, w12, w10, lsr #10
+    and w12, w12, #1023
+    add x7, x7, x12, lsl #5
+    ldr x13, [x7]
+    cmp x13, x6
+    b.ne .Lproperty_no_cache
+    ldr w13, [x7, #24]
+    cmp w13, w10
+    b.ne .Lproperty_no_cache
+    ldr x13, [x7, #16]
+    cmp x13, x11
+    b.ne .Lproperty_no_cache
+    ldr w12, [x7, #28]
+    and w13, w12, #255
+    lsr w10, w12, #8
+    cmp w17, #3
+    b.eq .Lproperty_mega_put
+    cmp w13, #1
+    b.eq .Lproperty_mega_own
+    cmp w13, #4
+    b.eq .Lproperty_mega_own
+    cmp w13, #2
+    b.eq .Lproperty_mega_proto
+    cmp w13, #3
+    b.eq .Lproperty_unset
+    b .Lproperty_no_cache
+.Lproperty_mega_own:
+    mov x7, x0
+    b .Lproperty_load_slot
+.Lproperty_mega_proto:
+    ldr x7, [x7, #8]
+    b .Lproperty_load_slot
+.Lproperty_mega_put:
+    cmp w13, #4
+    b.ne .Lproperty_no_cache
+    b .Lproperty_replace_slot
 .Lproperty_ic_cold:
     cmp x3, #1
     b.eq .Lproperty_method_legacy

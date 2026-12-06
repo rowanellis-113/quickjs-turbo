@@ -9,12 +9,12 @@ Hierarchy rule inside `vm/`: `common/ | arm64/ | x86/` across `src/`, `asm/`,
 
 Owned sources (`vm/src/` & `vm/asm/`)
 -------------------------------------
-- Common C overlays: `src/common/{abi,array,bytecode,call,function,internal,io,
+- Common C overlays: `src/common/{abi,array,bytecode,call,cdp,debug,function,internal,io,
   json,kernel,linux,memory,promise,property,regexp,string,value,wire}/`
   (includes `property/inline-*.{h,inc}`, `property/fast-*.inc`,
   `value/{instanceof-fast,bigint-divrem-fast}.inc`, `call/{compound-leaf,fast-for-of-next}.inc`,
-  `kernel/{fast-construct,fast-array-from}.inc`, `linux/virtual-arguments-fast.inc`,
-  and `memory/hybrid-gc.{h,inc}`).
+  `kernel/{fast-construct,fast-array-from,fast-slow-ops}.inc`,
+  `linux/virtual-arguments-fast.inc`, and `memory/{hybrid-gc.{h,inc},shared-source.inc}`).
 - ARM64: `src/arm64/{common,linux/abi}/` and `asm/arm64/{common,linux}/`.
 - x86: `src/x86/{common,linux/abi,win64/{abi,common,internal,mingw64}}/` and
   `asm/x86/{linux,win64/{common,mingw64}}/`.
@@ -31,8 +31,11 @@ CMake, tests, docs, CI (`vm/`)
 - CMake: `cmake/{common,arm64,x86/{linux,macos,win64}}/` & `cmake/QuickJSUpstreamPin.cmake`
 - Tests: `tests/{common,arm64,x86/{common,linux,macos}}/` (upstream tests stay untouched at `../tests/`)
 - Docs: `docs/architecture/{common,common/subsystems,arm64,arm64/workers,x86/{linux,linux/workers,macos,win64}}/`
-- Metadata & CI helpers: `VERSION`, `quickjs-turbo.h`, `src/sources.json`,
-  `ci/{install_win64_mingw.py,release_version.py,test_ci_helpers.py,verify_pe_imports.py,verify_test262.py}`
+  and `docs/benchmarks/`
+- Metadata & CI helpers: `VERSION`, `quickjs-turbo.h`, `quickjs-turbo-debug.h`, `src/sources.json`,
+  `ci/{check_debugger.py,check_release_peers.py,check_sdk_probes.py,guard_vm_integration.py,
+  install_win64_mingw.py,optimization_coverage.py,release_version.py,test_ci_helpers.py,
+  verify_pe_imports.py,verify_test262.py}`
   (GitHub Actions workflows live at `../.github/workflows/`).
 
 Build artifacts belong under `../build/` and `../out/`, never inside tracked

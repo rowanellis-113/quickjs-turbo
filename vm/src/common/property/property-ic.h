@@ -16,10 +16,19 @@ enum {
     JS_IC_GETTER_BOOL,
     JS_IC_GETTER
 };
-enum { JS_IC_INLINE_WAYS = 4, JS_IC_MAX_WAYS = 16, JS_IC_MAX_BYTES = 1024 * 1024 };
+enum {
+    JS_IC_INLINE_WAYS = 4,
+    JS_IC_MAX_WAYS = 16,
+    JS_IC_MAX_SITES = 8192,
+    JS_IC_MAX_BYTES = 4 * 1024 * 1024,
+    JS_IC_MEGA_BITS = 10,
+    JS_IC_MEGA_SIZE = 1u << JS_IC_MEGA_BITS,
+    JS_IC_MEGA_MASK = JS_IC_MEGA_SIZE - 1u
+};
 enum {
     JS_IC_GC_SCAN = 1u,
     JS_IC_RETAIN_ORPHANS = 4u,
+    JS_IC_MEGA_CACHED = 0x20u,
     JS_IC_PROTO_WEAK = 0x40u,
     JS_IC_MAX_SHAPE_REFS = 0xffffffu,
     JS_IC_SHAPE_REFS_VALID = 0x80u,
@@ -64,8 +73,8 @@ static inline void js_property_ic_set_shape_refs(JSShape *shape, uint32_t refs)
     p[0] = (uint8_t)refs;
     p[1] = (uint8_t)(refs >> 8);
     p[2] = (uint8_t)(refs >> 16);
-    shape->is_hashed =
-        (shape->is_hashed & (1u | JS_IC_PROTO_WEAK)) | (refs ? JS_IC_SHAPE_REFS_VALID : 0u);
+    shape->is_hashed = (shape->is_hashed & (1u | JS_IC_MEGA_CACHED | JS_IC_PROTO_WEAK)) |
+                       (refs ? JS_IC_SHAPE_REFS_VALID : 0u);
 }
 
 /* An ordinary shape acquisition restores exactly one prototype edge. The
@@ -108,16 +117,44 @@ typedef struct JSPropertyIC {
     JSPropertyICSite *map[]; /* floor(PC/4): owned by-id site or borrowed tagged value cell */
 } JSPropertyIC;
 
+typedef struct JSPropertyICMegaEntry {
+    JSShape *shape;     /* borrowed hashed shape; guarded by JS_IC_MEGA_CACHED + mega_epoch */
+    JSObject *holder;   /* borrowed prototype holder for JS_IC_PROTO, else NULL */
+    uint64_t epoch;     /* must match rt->property_ic_mega_epoch != 0 */
+    uint32_t atom;      /* non-tagged-int JSAtom */
+    uint32_t slot_kind; /* (slot << 8) | (kind & 0xff) */
+} JSPropertyICMegaEntry;
+
 /* Called only at structural mutation boundaries, never for value replacement.
  * An epoch reaching zero disables prototype-dependent caching permanently.
  * Each runtime executes on one host thread at a time, like the upstream VM. */
 void js_property_ic_binding_invalidate(JSRuntime *, JSObject *);
+static inline void js_property_ic_bump_mega_epoch(JSRuntime *rt)
+{
+    uint64_t cur = rt->property_ic_mega_epoch;
+    if (unlikely(!cur))
+        return;
+    uint32_t lo = (uint32_t)cur + 1u;
+    if (unlikely(lo == 0u)) {
+        if (rt->property_ic_mega_cache)
+            memset(rt->property_ic_mega_cache, 0,
+                   (size_t)JS_IC_MEGA_SIZE * sizeof(JSPropertyICMegaEntry));
+        /* Allocate a fresh process-wide upper-32 serial so TLS constructor caches
+         * on any thread never collide with a wrapped low-32 epoch; returns 0 if the
+         * serial space is exhausted, permanently disabling mega/ctor caching. */
+        rt->property_ic_mega_epoch = qjs_turbo_next_runtime_mega_epoch();
+        return;
+    }
+    rt->property_ic_mega_epoch = (cur & 0xffffffff00000000ull) | (uint64_t)lo;
+}
+void js_property_ic_free_mega(JSRuntime *);
 static inline void js_property_ic_invalidate_proto(JSContext *ctx, JSObject *p)
 {
     if (p->is_prototype) {
         /* Also covers foreign-realm globals:the cold helper compares the
          * actual object with each metadata owner's retained realm. */
         js_property_ic_binding_invalidate(ctx->rt, p);
+        js_property_ic_bump_mega_epoch(ctx->rt);
         if (ctx->rt->property_ic_epoch)
             ctx->rt->property_ic_epoch++;
     }
@@ -129,6 +166,8 @@ JSValue js_property_ic_get(JSContext *, JSFunctionBytecode *, const uint8_t *, J
                            JSAtom);
 int js_property_ic_put(JSContext *, JSFunctionBytecode *, const uint8_t *, JSValueConst, JSAtom,
                        JSValue);
+int js_property_ic_define(JSContext *, JSFunctionBytecode *, const uint8_t *, JSValueConst, JSAtom,
+                          JSValue);
 void js_property_ic_free(JSRuntime *, JSFunctionBytecode *);
 void js_property_ic_shape_released(JSRuntime *, JSShape *);
 void js_property_ic_release_shape_ref(JSRuntime *, JSShape *);
@@ -153,11 +192,23 @@ _Static_assert(sizeof(JSPropertyICWay) == 40 && sizeof(JSPropertyICSite) == 64 &
                    offsetof(JSPropertyICWay, epoch) == 24 &&
                    offsetof(JSPropertyICWay, transition) == 32,
                "property IC C/native metadata contract");
-_Static_assert(offsetof(JSPropertyICSite, megamorphic) == 54 &&
+_Static_assert(offsetof(JSPropertyICSite, secondary) == 40 &&
+                   offsetof(JSPropertyICSite, count) == 52 &&
+                   offsetof(JSPropertyICSite, megamorphic) == 54 &&
                    offsetof(JSPropertyICSite, capacity) == 55 &&
                    offsetof(JSPropertyIC, binding_realm) == 24 &&
                    offsetof(JSShape, is_hashed) == sizeof(JSGCObjectHeader),
                "property IC native fallback fields");
+_Static_assert(sizeof(JSPropertyICMegaEntry) == 32 && offsetof(JSPropertyICMegaEntry, shape) == 0 &&
+                   offsetof(JSPropertyICMegaEntry, holder) == 8 &&
+                   offsetof(JSPropertyICMegaEntry, epoch) == 16 &&
+                   offsetof(JSPropertyICMegaEntry, atom) == 24 &&
+                   offsetof(JSPropertyICMegaEntry, slot_kind) == 28 &&
+                   offsetof(JSRuntime, property_ic_mega_cache) ==
+                       offsetof(JSRuntime, property_ic_epoch) + 32 &&
+                   offsetof(JSRuntime, property_ic_mega_epoch) ==
+                       offsetof(JSRuntime, property_ic_epoch) + 40,
+               "megamorphic stub cache C/native layout contract");
 _Static_assert(JS_IC_INLINE_WAYS == 4 && JS_IC_MAX_WAYS == 16,
                "four native ways; bounded power-of-two C growth");
 _Static_assert(offsetof(JSShape, property_ic_refs) == offsetof(JSShape, is_hashed) + 1 &&

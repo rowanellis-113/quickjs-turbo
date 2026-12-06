@@ -51,6 +51,12 @@ _Static_assert(offsetof(JSRuntime,module_loader_has_attr)+6<offsetof(JSRuntime,u
         + "\n"
         + link
         + """
+static FRAME_NULL_INLINE JSValue frame_null_try_arena(JSContext *ctx)
+{
+    (void)ctx;
+    return JS_UNINITIALIZED;
+}
+
 FRAME_NULL_CODE JSValue JS_FrameNewNullObject(JSContext *ctx, JSValueConst proto_val, JSClassID class_id)
 {
     JSRuntime *rt=ctx->rt;
@@ -140,53 +146,95 @@ static FRAME_NULL_INLINE void *frame_null_take(JSArena *ar, unsigned block_size)
     return b->user_data;
 }
 
-FRAME_NULL_CODE JSValue JS_FrameNewNullObject(JSContext *ctx, JSValueConst proto_val, JSClassID class_id)
+static FRAME_NULL_INLINE JSValue frame_null_try_arena(JSContext *ctx)
 {
 #if !JS_ARENA_LARGE_BLOCKS_ONLY
-    enum { OB=((sizeof(JSObject)+7)&~7)+8,
-           PB=((sizeof(JSProperty)*JS_PROP_INITIAL_SIZE+7)&~7)+8,
-           OI=OB/8-2, PI=PB/8-2 };
+    const JSClassID class_id=JS_CLASS_OBJECT;
     JSRuntime *rt=ctx->rt;
     JSShape *sh;
     JSObject *p;
-    JSProperty *props;
-    JSArena *oa,*pa;
-    struct list_head *oh,*ph;
     size_t used,limit,budget;
     uint32_t hash;
-    if (class_id!=JS_CLASS_OBJECT || !JS_IsNull(proto_val) ||
-        ((unsigned char *)rt)[offsetof(JSRuntime,module_loader_has_attr)+6] || rt->gc_phase!=JS_GC_PHASE_NONE)
-        goto slow;
-    used=rt->malloc_state.malloc_size;
-    /* Original constructor triggers GC before the object allocation. */
-    if (used>rt->malloc_gc_threshold ||
-        sizeof(JSObject)>rt->malloc_gc_threshold-used)
-        goto slow;
-    budget=(OB-8)+(PB-8)+2*MALLOC_OVERHEAD;
-    limit=rt->malloc_state.malloc_limit-1; /* zero is unlimited */
-    if (used>limit || budget>limit-used)
-        goto slow;
+    if (((unsigned char *)rt)[offsetof(JSRuntime,module_loader_has_attr)+6] || rt->gc_phase!=JS_GC_PHASE_NONE)
+        return JS_UNINITIALIZED;
     hash=frame_null_shape_hash(frame_null_shape_hash(1,0),0);
     for (sh=rt->shape_hash[hash>>(32-rt->shape_hash_bits)];sh;sh=sh->shape_hash_next) {
         if (sh->hash==hash && sh->proto==NULL && sh->prop_count==0)
             break;
     }
     if (!sh || sh->prop_size!=JS_PROP_INITIAL_SIZE)
-        goto slow;
+        return JS_UNINITIALIZED;
+#if defined(QJS_HYBRID_INLINE_PROPERTIES) && !defined(QJS_VM_INSTRUMENT) && !defined(QJS_AARCH64_VM_INSTRUMENT)
+    enum { INLINE_OFF = ((sizeof(JSObject)+sizeof(QJSInlinePropertyHeader)+15)&~15),
+           INLINE_BYTES = INLINE_OFF + sizeof(JSProperty)*JS_PROP_INITIAL_SIZE,
+           IB = ((INLINE_BYTES+7)&~7)+8,
+           II = IB/8-2 };
+    if (IB <= 128) {
+        JSArena *oa;
+        struct list_head *oh;
+        used=rt->malloc_state.malloc_size;
+        if (used>rt->malloc_gc_threshold ||
+            INLINE_BYTES>rt->malloc_gc_threshold-used)
+            return JS_UNINITIALIZED;
+        budget=(IB-8)+MALLOC_OVERHEAD;
+        limit=rt->malloc_state.malloc_limit-1; /* zero is unlimited */
+        if (used>limit || budget>limit-used)
+            return JS_UNINITIALIZED;
+        oh=&rt->arena_state.free_arena_list[II];
+        if (oh->next==oh)
+            return JS_UNINITIALIZED;
+        oa=list_entry(oh->next,JSArena,free_link);
+        if ((unsigned)oa->n_used_blocks+1>=oa->n_blocks)
+            return JS_UNINITIALIZED;
+        /* No GC, native callback, allocation failure or reentry after this point. */
+        JS_REF_COUNT(sh)++;
+        p=frame_null_take(oa,IB);
+        rt->malloc_state.malloc_count+=1;
+        rt->malloc_state.malloc_size+=budget;
+"""
+        + initialize
+        + """    p->turbo_obj_flags=0;
+#ifdef QJS_HYBRID_GC
+    JS_HYBRID_YOUNG(p)=0;
+#endif
+    p->prop=qjs_inline_property_initialize(p,sh,0,INLINE_BYTES);
+    JS_REF_COUNT(p)=1;
+    JS_GC_MARK(p)=0;
+    JS_GC_TYPE(p)=JS_GC_OBJ_TYPE_JS_OBJECT;
+    list_add_tail(&p->header.link,&rt->gc_obj_list);
+    return JS_MKPTR(JS_TAG_OBJECT,p);
+    }
+#endif
+    {
+    enum { OB=((sizeof(JSObject)+7)&~7)+8,
+           PB=((sizeof(JSProperty)*JS_PROP_INITIAL_SIZE+7)&~7)+8,
+           OI=OB/8-2, PI=PB/8-2 };
+    JSProperty *props;
+    JSArena *oa,*pa;
+    struct list_head *oh,*ph;
+    used=rt->malloc_state.malloc_size;
+    /* Original constructor triggers GC before the object allocation. */
+    if (used>rt->malloc_gc_threshold ||
+        sizeof(JSObject)>rt->malloc_gc_threshold-used)
+        return JS_UNINITIALIZED;
+    budget=(OB-8)+(PB-8)+2*MALLOC_OVERHEAD;
+    limit=rt->malloc_state.malloc_limit-1; /* zero is unlimited */
+    if (used>limit || budget>limit-used)
+        return JS_UNINITIALIZED;
     oh=&rt->arena_state.free_arena_list[OI];
     ph=&rt->arena_state.free_arena_list[PI];
     if (oh->next==oh || ph->next==ph)
-        goto slow;
+        return JS_UNINITIALIZED;
     oa=list_entry(oh->next,JSArena,free_link);
     pa=list_entry(ph->next,JSArena,free_link);
     /* Leave at least one free cell, so no free-list removal is needed.
        The same-arena case reserves both cells before either is committed. */
     if (oa==pa) {
         if ((unsigned)oa->n_used_blocks+2>=oa->n_blocks)
-            goto slow;
+            return JS_UNINITIALIZED;
     } else if ((unsigned)oa->n_used_blocks+1>=oa->n_blocks ||
                (unsigned)pa->n_used_blocks+1>=pa->n_blocks) {
-        goto slow;
+        return JS_UNINITIALIZED;
     }
     /* No GC, native callback, allocation failure or reentry after this point. */
     JS_REF_COUNT(sh)++;
@@ -208,8 +256,20 @@ FRAME_NULL_CODE JSValue JS_FrameNewNullObject(JSContext *ctx, JSValueConst proto
     JS_GC_TYPE(p)=JS_GC_OBJ_TYPE_JS_OBJECT;
     list_add_tail(&p->header.link,&rt->gc_obj_list);
     return JS_MKPTR(JS_TAG_OBJECT,p);
-slow:
+    }
+#else
+    (void)ctx;
+    return JS_UNINITIALIZED;
 #endif
+}
+
+FRAME_NULL_CODE JSValue JS_FrameNewNullObject(JSContext *ctx, JSValueConst proto_val, JSClassID class_id)
+{
+    if (likely(class_id==JS_CLASS_OBJECT && JS_IsNull(proto_val))) {
+        JSValue fast=frame_null_try_arena(ctx);
+        if (likely(!JS_IsUninitialized(fast)))
+            return fast;
+    }
     /* GC, sanitizer/stress allocation, arena refill/full, memory limit, cold
        shape and unsupported class/prototype retain the complete old path. */
     return JS_NewObjectProtoClass(ctx,proto_val,class_id);

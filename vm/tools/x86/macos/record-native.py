@@ -18,6 +18,7 @@ from x86.macos.macho64 import (
     MH_ALLOW_STACK_EXECUTION,
     MH_EXECUTE,
     MH_PIE,
+    S_ATTR_PURE_INSTRUCTIONS,
     VM_PROT_EXECUTE,
     VM_PROT_READ,
     VM_PROT_WRITE,
@@ -107,6 +108,36 @@ def verify_adapt_receipt(adapt, generated_dir):
         target = generated_dir / name
         if not target.is_file() or sha(target) != expected_hash:
             raise ValueError("Generated macOS native input changed or missing: " + name)
+
+
+def verify_hot_opt_section(opt_section, const_section):
+    """Verify __TEXT,__qjs_opt keeps S_ATTR_PURE_INSTRUCTIONS and stays before __TEXT,__const."""
+    if opt_section["size"] == 0:
+        raise ValueError("Empty optimized fast-path code section")
+    if (opt_section["flags"] & S_ATTR_PURE_INSTRUCTIONS) != S_ATTR_PURE_INSTRUCTIONS:
+        raise ValueError(
+            "Expected S_ATTR_PURE_INSTRUCTIONS on __TEXT,__qjs_opt, got flags="
+            + hex(opt_section["flags"])
+        )
+    if opt_section["addr"] >= const_section["addr"]:
+        raise ValueError(
+            f"Expected __TEXT,__qjs_opt ({hex(opt_section['addr'])}) before __TEXT,__const "
+            f"({hex(const_section['addr'])})"
+        )
+
+
+def verify_alias_identity(defined_symbols, pairs):
+    """Verify Mach-O symbol aliases resolve to the exact addresses of their target functions."""
+    for alias_name, target_name in pairs:
+        alias_sym = defined_symbols.get("_" + alias_name)
+        target_sym = defined_symbols.get("_" + target_name)
+        if alias_sym is None or target_sym is None:
+            raise ValueError(f"Missing Mach-O alias pair: {alias_name} -> {target_name}")
+        if alias_sym["value"] != target_sym["value"]:
+            raise ValueError(
+                f"Mach-O alias address mismatch: {alias_name} ({hex(alias_sym['value'])}) "
+                f"!= {target_name} ({hex(target_sym['value'])})"
+            )
 
 
 def parse_eh_frame_fdes(eh_text):
@@ -242,6 +273,7 @@ def main():
     generated = build / "generated/macos-native"
     adapt = json.loads((generated / "MACOS-ADAPT.json").read_text(encoding="utf-8"))
     vm = json.loads((generated / "VM.json").read_text(encoding="utf-8"))
+    layout = json.loads((build / "generated/macos-abi/layout.json").read_text(encoding="utf-8"))
 
     verify_adapt_receipt(adapt, generated)
 
@@ -267,15 +299,52 @@ def main():
     cvm_section = macho.section("__TEXT", "__qjs_cvm")
     if cvm_section["size"] == 0:
         raise ValueError("Empty CVM fast-segment code section")
+    if (cvm_section["flags"] & S_ATTR_PURE_INSTRUCTIONS) != S_ATTR_PURE_INSTRUCTIONS:
+        raise ValueError(
+            "Expected S_ATTR_PURE_INSTRUCTIONS on __TEXT,__qjs_cvm, got flags="
+            + hex(cvm_section["flags"])
+        )
     const_section = macho.section("__TEXT", "__const")
+    opt_section = macho.section("__TEXT", "__qjs_opt")
+    verify_hot_opt_section(opt_section, const_section)
+    if layout.get("property_ic"):
+        icext_section = macho.section("__TEXT", "__qjs_icext")
+        if icext_section["size"] == 0:
+            raise ValueError("Empty extended IC code section")
+        if (icext_section["flags"] & S_ATTR_PURE_INSTRUCTIONS) != S_ATTR_PURE_INSTRUCTIONS:
+            raise ValueError(
+                "Expected S_ATTR_PURE_INSTRUCTIONS on __TEXT,__qjs_icext, got flags="
+                + hex(icext_section["flags"])
+            )
 
     defined_symbols = {s["name"]: s for s in macho.symbols() if s["defined"]}
+    fast_opt_leaves = (
+        "JS_FastForInNext",
+        "JS_FastForOfStart",
+        "JS_FastForOfExhaust",
+        "JS_FastArrayFromDirect",
+        "JS_FastPutVarInitCell",
+        "JS_FastDelete",
+        "JS_FastPutObjectIntEl",
+        "JS_FastNullProto",
+        "JS_FastIn",
+        "JS_FastFClosure8",
+        "JS_FastDefineField",
+        "JS_FastCheckBrand",
+        "JS_FastAddBrand",
+        "JS_FastGetPrivateField",
+        "JS_FastPutPrivateField",
+        "JS_FastDefinePrivateField",
+        "JS_FastGetArrayElStrObj",
+        "JS_FastPutArrayElStrObj",
+    )
     required = [
         vm["private_entry"],
         *vm["helper_mapping"].values(),
         *vm.get("extra_native_functions", []),
         *vm.get("extra_vm_functions", []),
         *vm.get("returning_forward_functions", []),
+        *fast_opt_leaves,
         "JS_Call",
         "JS_FrameCallEntryDispatch",
         "JS_LinuxVirtualArgumentsStep",
@@ -286,6 +355,14 @@ def main():
         "JS_CVMRunFastSegment",
         "JS_CVMFastEligible",
     ]
+    if vm.get("native_c_invoke"):
+        required.extend(
+            (
+                "JS_LinuxHostExtraFast",
+                "qjs_linux_charcodeat_private",
+                "qjs_linux_math_imul_private",
+            )
+        )
     missing = [name for name in sorted(set(required)) if ("_" + name) not in defined_symbols]
     if missing:
         raise ValueError("Missing required native Mach-O symbols: " + ", ".join(missing[:20]))
@@ -298,6 +375,48 @@ def main():
     require_in_section("JS_CVMRunFastSegment", cvm_section, "__TEXT,__qjs_cvm")
     require_in_section("JS_CVMFastEligible", const_section, "__TEXT,__const")
     require_in_section("JS_LinuxVirtualArgumentsStep", varg_section, "__TEXT,__qjs_varg")
+    for leaf_sym in fast_opt_leaves:
+        require_in_section(leaf_sym, opt_section, "__TEXT,__qjs_opt")
+    for opt_asm_sym in (
+        "JS_LinuxGetArrayElStrKey",
+        "JS_LinuxPutArrayElObjInt",
+        "JS_LinuxGetArrayElStrObj",
+        "JS_LinuxPutArrayElStrKey",
+        "JS_LinuxDefineField",
+        "JS_LinuxFClosure",
+        "JS_LinuxFClosure8",
+        "JS_LinuxCheckBrand",
+        "JS_LinuxAddBrand",
+        "JS_LinuxGetPrivateField",
+        "JS_LinuxPutPrivateField",
+        "JS_LinuxDefinePrivateField",
+    ):
+        if ("_" + opt_asm_sym) in defined_symbols:
+            require_in_section(opt_asm_sym, opt_section, "__TEXT,__qjs_opt")
+    if vm.get("native_c_invoke"):
+        cspc_section = macho.section("__TEXT", "__qjs_cspc")
+        if cspc_section["size"] == 0:
+            raise ValueError("Empty C-special fast-leaf code section")
+        if (cspc_section["flags"] & S_ATTR_PURE_INSTRUCTIONS) != S_ATTR_PURE_INSTRUCTIONS:
+            raise ValueError(
+                "Expected S_ATTR_PURE_INSTRUCTIONS on __TEXT,__qjs_cspc, got flags="
+                + hex(cspc_section["flags"])
+            )
+        require_in_section("qjs_linux_charcodeat_private", cspc_section, "__TEXT,__qjs_cspc")
+        require_in_section("qjs_linux_math_imul_private", cspc_section, "__TEXT,__qjs_cspc")
+        verify_alias_identity(
+            defined_symbols,
+            (
+                ("qjs_linux_core_js_function_apply", "js_function_apply"),
+                ("qjs_linux_core_js_function_call", "js_function_call"),
+                ("qjs_linux_core_js_array_push", "js_array_push"),
+                ("qjs_linux_core_js_math_imul", "js_math_imul"),
+                ("qjs_linux_core_js_math_min_max", "js_math_min_max"),
+                ("qjs_linux_core_js_string_charCodeAt", "js_string_charCodeAt"),
+                ("qjs_linux_core_js_object_create", "js_object_create"),
+                ("qjs_linux_core_js_reflect_apply", "js_reflect_apply"),
+            ),
+        )
 
     # Verify DWARF EH frame coverage for assembly VM entries and compact unwind / EH frame
     # coverage for compiled C entries.
@@ -365,11 +484,13 @@ def main():
     cvm_c_enabled = (
         "_JS_CVMResumeEntry" in defined_symbols and "_JS_CVMResumeInternal" in defined_symbols
     )
+    debugger_enabled = "_QJS_DebugAttach" in defined_symbols
     record = dict(
         status="built-normal-CMake-macos-x86_64-native-backend",
         register_vm=True,
         cvm_asm_linked=True,
         cvm_fast_segments=cvm_c_enabled,
+        debugger=debugger_enabled,
         internal_quota=True,
         internal_entry_routed=True,
         source=str(source),

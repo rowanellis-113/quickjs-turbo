@@ -16,11 +16,49 @@ permissions:
   contents: read
 
 jobs:
+  portable-checks:
+    name: Portable debugger (${{ matrix.mode }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [debug, asan-ubsan, tsan]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build and exercise the selected configuration
+        shell: bash
+        env:
+          MODE: ${{ matrix.mode }}
+          CC: clang
+          ASAN_OPTIONS: detect_leaks=1:halt_on_error=1:allocator_may_return_null=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+          TSAN_OPTIONS: halt_on_error=1
+        run: |
+          set -eu
+          opts=(-DCMAKE_BUILD_TYPE=RelWithDebInfo)
+          targets=(interpreter-test-debugger_core interpreter-test-cdp_protocol)
+          cases=(debugger-core cdp-protocol)
+          case "$MODE" in
+            debug) opts=(-DCMAKE_BUILD_TYPE=Debug); targets=(qjs_exe); cases=(bytecode-dump-bounds) ;;
+            asan-ubsan) opts+=(-DQJS_ENABLE_ASAN=ON -DQJS_ENABLE_UBSAN=ON); targets+=(qjs_exe); cases+=(bigint-boundaries) ;;
+            tsan) opts+=(-DQJS_ENABLE_TSAN=ON) ;;
+          esac
+          cmake -S vm -B build/check -G Ninja "${opts[@]}" -DQJS_FRAME_BACKEND=PORTABLE \
+            -DQJS_DEBUGGER=ON -DQJS_FRAME_BUILD_TESTS=ON
+          cmake --build build/check --parallel 3 --target "${targets[@]}"
+          runner=()
+          if [[ "$MODE" == tsan ]] && setarch "$(uname -m)" -R true; then
+            runner=(setarch "$(uname -m)" -R)
+          fi
+          for name in "${cases[@]}"; do
+            "${runner[@]}" ctest --test-dir build/check --output-on-failure --no-tests=error -R "^interpreter-${name}$"
+          done
+
   debugger:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm, windows-latest]
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15-intel, windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -42,6 +80,14 @@ jobs:
           PERF: ${{ inputs.full_micro && 'full' || 'screen' }}
         run: python -B vm/ci/check_debugger.py "$RUNNER_TEMP/qjs-debug" --performance "$PERF"
 
+      - name: macOS x86-64 native debugger and paired OFF build
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v ninja >/dev/null 2>&1 || brew install ninja
+          python -B vm/ci/check_debugger.py "$RUNNER_TEMP/qjs-debug"
+
       - name: Windows native debugger and paired OFF build
         if: runner.os == 'Windows'
         shell: pwsh
@@ -61,6 +107,19 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ./google-chrome-stable_current_arm64.deb
 
+      - name: Install current stable Chrome on macOS Intel
+        if: matrix.os == 'macos-15-intel'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl --fail --location --retry 3 -o googlechrome.dmg \
+            https://dl.google.com/chrome/mac/universal/stable/GGRO/googlechrome.dmg
+          hdiutil attach googlechrome.dmg -nobrowse -readonly -mountpoint "$RUNNER_TEMP/chrome-dmg"
+          cp -R "$RUNNER_TEMP/chrome-dmg/Google Chrome.app" "$RUNNER_TEMP/Google Chrome.app"
+          hdiutil detach "$RUNNER_TEMP/chrome-dmg"
+          xattr -dr com.apple.quarantine "$RUNNER_TEMP/Google Chrome.app" || true
+
       - name: Build TypeScript and read the profile with Chrome DevTools
         shell: pwsh
         run: |
@@ -70,10 +129,14 @@ jobs:
           if ($IsWindows) {
             $chrome = "${env:ProgramFiles}/Google/Chrome/Application/chrome.exe"
             $qjs = "$env:RUNNER_TEMP/qjs-debug/on/qjs.exe"
+          } elseif ($IsMacOS) {
+            $chrome = "$env:RUNNER_TEMP/Google Chrome.app/Contents/MacOS/Google Chrome"
+            $qjs = "$env:RUNNER_TEMP/qjs-debug/on/qjs"
           } else {
             $chrome = (Get-Command google-chrome -ErrorAction Stop).Source
             $qjs = "$env:RUNNER_TEMP/qjs-debug/on/qjs"
           }
+          & $chrome --version
           python -B vm/tests/common/test_debugger_devtools.py --exe $qjs --chrome $chrome --esbuild-module "$tools/node_modules/esbuild"
           exit $LASTEXITCODE
 

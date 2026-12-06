@@ -181,15 +181,26 @@ static no_inline int js_ready_generator_enqueue(JSContext *ctx, JSAsyncGenerator
             promise_data->is_handled = true;
         return 1;
     }
-    job = js_malloc(ctx, sizeof(*job) + 2 * sizeof(JSValue));
-    if (!job)
-        return -1;
-    if (ctx->rt->promise_hook ||
-        (direct && (ctx->interrupt_counter <= 1 || js_check_stack_overflow(ctx->rt, 4096) ||
-                    !js_ready_await_non_thenable(value))) ||
-        (!direct && promise_data->promise_state != JS_PROMISE_FULFILLED)) {
-        js_free(ctx, job);
-        return 0;
+    {
+        bool from_pool = false;
+        QJSFastValuePools *fp = ctx->rt->fast_pools;
+        if (likely(fp && fp->job2_count)) {
+            job = (JSJobEntry *)fp->job2_pool[--fp->job2_count];
+            from_pool = true;
+        } else {
+            job = js_malloc(ctx, sizeof(*job) + 2 * sizeof(JSValue));
+            if (!job)
+                return -1;
+        }
+        if (unlikely(!from_pool &&
+                     (ctx->rt->promise_hook ||
+                      (direct &&
+                       (ctx->interrupt_counter <= 1 || js_check_stack_overflow(ctx->rt, 4096) ||
+                        !js_ready_await_non_thenable(value))) ||
+                      (!direct && promise_data->promise_state != JS_PROMISE_FULFILLED)))) {
+            js_free(ctx, job);
+            return 0;
+        }
     }
     assert(!ctx->rt->in_free);
     if (direct)

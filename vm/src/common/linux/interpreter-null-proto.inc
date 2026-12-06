@@ -1,7 +1,6 @@
-/* The NULL_PROTO opcode produces one new owning value. The original warm
- * allocator pins its shape before GC/allocator reentry and releases it on
- * either allocation failure. Publish only the preexisting live stack while
- * allocating; commit the result before resuming the register VM. */
+/* The NULL_PROTO opcode produces one new owning value. On the non-observing
+ * warm arena fast path no GC/reentry/failure can occur, so return 2 resumes
+ * the register VM directly without TLS scope setup or interp_reload. */
 static QJS_LINUX_NULL_CODE int js_linux_null_proto_body(JSFrameRegisterState *state)
 {
     JSFrame *frame = state->frame;
@@ -23,5 +22,31 @@ static QJS_LINUX_NULL_CODE int js_linux_null_proto_body(JSFrameRegisterState *st
         state->exception_pending = true;
         return JS_FrameInterpSlow(state);
     }
+#ifdef QJS_LINUX_NULL_ARENA_FAST
+    return 2;
+#else
     return 0;
+#endif
 }
+
+#ifdef QJS_LINUX_NULL_ARENA_FAST
+static QJS_LINUX_NULL_CODE int js_linux_null_proto_slow(JSFrameRegisterState *state);
+
+QJS_LINUX_NULL_CODE int JS_FrameLinuxNullProtoStep(JSFrameRegisterState *state)
+{
+    uint8_t *pc = state->pc;
+    if (likely(*pc == OP_special_object && pc[1] == OP_SPECIAL_OBJECT_NULL_PROTO)) {
+        JSFrame *frame = state->frame;
+        JSContext *ctx = frame->bytecode->realm;
+        JSValue result = frame_null_try_arena(ctx);
+        if (likely(!JS_IsUninitialized(result))) {
+            JSValue *sp = state->sp;
+            *sp++ = result;
+            state->pc = pc + 2;
+            state->sp = frame->saved_sp = sp;
+            return 2;
+        }
+    }
+    return js_linux_null_proto_slow(state);
+}
+#endif

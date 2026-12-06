@@ -1,0 +1,133 @@
+"""Zero-compile contract test ensuring core/interpreter edits never break QJS_DEBUGGER=ON overlays
+or leak debugger symbols into QJS_DEBUGGER=OFF generated sources."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+
+
+FORBIDDEN_OFF_TOKENS = (
+    "qjs_debug_",
+    "QJS_DEBUG_",
+    "QJSDebug",
+    "quickjs-debug-interp.inc",
+)
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--source-root", type=Path, required=True)
+    return parser.parse_args()
+
+
+def run_backport(source_root: Path, build_root: Path, debugger: bool) -> Path:
+    cmd = [
+        sys.executable,
+        "-B",
+        str(source_root / "tools/common/backports/backport-core.py"),
+        "--source-root",
+        str(source_root),
+        "--build-root",
+        str(build_root),
+        "--portable-regexp",
+        "--map-pointer-hash",
+        "--property-ic",
+        "--coroutine-segments",
+        "--hybrid-gc",
+        "--realm-isolation",
+        "--generate-only",
+    ]
+    if debugger:
+        cmd.append("--debugger")
+    res = subprocess.run(cmd, capture_output=True, text=True)
+    if res.returncode != 0:
+        raise RuntimeError(
+            f"backport-core.py (debugger={debugger}) failed (rc={res.returncode}):\n"
+            f"{res.stdout}\n{res.stderr}"
+        )
+    out = build_root / "generated/backports/quickjs.c"
+    if not out.is_file():
+        raise RuntimeError(f"Expected generated file missing: {out}")
+    return out
+
+
+def main() -> int:
+    args = parse_args()
+    vm_root = args.source_root.resolve()
+    check_dbg = (vm_root / "ci/check_debugger.py").read_text(encoding="utf-8")
+    m = re.search(r'^OFF_CORE_SHA256\s*=\s*"([0-9a-f]{64})"', check_dbg, re.M)
+    if not m:
+        raise RuntimeError("Could not locate OFF_CORE_SHA256 in vm/ci/check_debugger.py")
+    pinned_off_sha = m.group(1)
+
+    with tempfile.TemporaryDirectory(prefix="qjs-dbg-overlay-") as tmp:
+        tmp_path = Path(tmp)
+        off_build = tmp_path / "off"
+        on_build = tmp_path / "on"
+
+        # 1. Generate debugger-OFF core and verify zero leakage + pinned SHA match.
+        off_core = run_backport(vm_root, off_build, debugger=False)
+        off_bytes = off_core.read_bytes()
+        first, _, rest = off_bytes.partition(b"\n")
+        if not first.startswith(b'#line 1 "'):
+            raise RuntimeError(f"Unexpected #line header in debugger-OFF core: {first[:80]!r}")
+        off_sha = hashlib.sha256(rest).hexdigest()
+        if off_sha != pinned_off_sha:
+            raise RuntimeError(
+                "Debugger-OFF generated quickjs.c SHA-256 differs from vm/ci/check_debugger.py "
+                f"OFF_CORE_SHA256 (pinned={pinned_off_sha}, actual={off_sha}). "
+                "Update OFF_CORE_SHA256 after reviewing core overlay changes."
+            )
+        off_text = rest.decode("utf-8")
+        for token in FORBIDDEN_OFF_TOKENS:
+            if token in off_text:
+                raise RuntimeError(f"Debugger token {token!r} leaked into QJS_DEBUGGER=OFF core")
+
+        # 2. Generate debugger-ON core and verify exact line preservation + isolated debug loop.
+        on_core = run_backport(vm_root, on_build, debugger=True)
+        on_bytes = on_core.read_bytes()
+        off_lines = off_bytes.count(b"\n")
+        on_lines = on_bytes.count(b"\n")
+        if off_lines != on_lines:
+            raise RuntimeError(
+                "Debugger-ON overlay changed logical line count of quickjs.c: "
+                f"off={off_lines} on={on_lines}"
+            )
+        dbg_inc = on_build / "generated/backports/quickjs-debug-interp.inc"
+        dbg_receipt = on_build / "generated/backports/DEBUG-INTERP.json"
+        if not dbg_inc.is_file() or not dbg_receipt.is_file():
+            raise RuntimeError("Missing generated quickjs-debug-interp.inc or DEBUG-INTERP.json")
+        receipt = json.loads(dbg_receipt.read_text(encoding="utf-8"))
+        actual_inc_sha = hashlib.sha256(dbg_inc.read_bytes()).hexdigest()
+        if receipt.get("generated_sha256") != actual_inc_sha:
+            raise RuntimeError("DEBUG-INTERP.json SHA-256 mismatch")
+
+        # 3. Verify quickjs-libc.c (debugger=True) and qjs.c CLI inspector overlays cleanly apply.
+        sys.path.insert(0, str(vm_root / "tools/common/backports"))
+        from file_loader import compiler_input as libc_compiler_input
+        from qjs_cli import compiler_input as cli_compiler_input
+
+        libc_out = Path(libc_compiler_input(vm_root, on_build, debugger=True))
+        if not libc_out.is_file() or "libc-cdp-wakeup.inc" not in libc_out.read_text("utf-8"):
+            raise RuntimeError("quickjs-libc.c debugger wakeup overlay missing")
+        cli_out = Path(cli_compiler_input(vm_root, on_build))
+        if not cli_out.is_file() or "qjs-cli-inspect.inc" not in cli_out.read_text("utf-8"):
+            raise RuntimeError("qjs.c CLI inspector overlay missing")
+
+    off_lines = off_bytes.count(b"\n")
+    print(
+        f"DEBUGGER_OVERLAY_CONTRACT_OK off_sha={off_sha[:12]} lines={off_lines} "
+        f"debug_interp_sha={actual_inc_sha[:12]}"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -13,6 +13,7 @@ typedef struct FastCtorMeta {
     uintptr_t rt_id;
     uintptr_t callee_id;
     uintptr_t bc_id;
+    uintptr_t bc_buf_id;
     uintptr_t callee_shape_id;
     uintptr_t proto_id;
     uintptr_t proto_shape_id;
@@ -24,6 +25,9 @@ typedef struct FastCtorMeta {
     uintptr_t fn_proto_shape_id;
     uintptr_t apply_id;
     uint64_t epoch;
+    uint64_t mega_epoch;
+    uint32_t bc_len;
+    uint32_t bc_sig;
     uint32_t proto_slot;
     uint32_t init_slot;
     uint32_t apply_slot;
@@ -950,7 +954,9 @@ static inline int js_fast_construct_try_impl(JSFrameRegisterState *state)
             js_frame_finish_c(state);
             return JS_FrameInterpSlow(state);
         }
-        JSValue this_obj = JS_NewObjectFromShape(ctx, sh, JS_CLASS_OBJECT, NULL);
+        JSProperty dummy_prop;
+        dummy_prop.u.value = JS_UNDEFINED;
+        JSValue this_obj = JS_NewObjectFromShape(ctx, sh, JS_CLASS_OBJECT, &dummy_prop);
         if (JS_IsException(this_obj)) {
             state->pc = pc + 3;
             state->exception_pending = true;
@@ -978,6 +984,131 @@ static inline int js_fast_construct_try_impl(JSFrameRegisterState *state)
         js_frame_finish_c(state);
         return 2;
     }
+    if (callee->class_id == JS_CLASS_C_FUNCTION && callee->is_constructor && !callee->is_exotic &&
+        callee->u.cfunc.realm == ctx && FRAME_REGISTER_STATE(rt) == 1 && !rt->dump_flags &&
+        ctx->interrupt_counter > 2 && !state->iterator_checkpoint_depth) {
+        if (incoming_argc == 1 && callee->u.cfunc.cproto == JS_CFUNC_constructor_or_func &&
+            callee->u.cfunc.c_function.constructor == js_array_constructor &&
+            JS_VALUE_GET_TAG(argv[0]) == JS_TAG_INT) {
+            int alen = JS_VALUE_GET_INT(argv[0]);
+            if (likely(alen >= 0 && alen <= 1024 &&
+                       JS_IsObject(ctx->class_proto[JS_CLASS_ARRAY]))) {
+                frame->saved_sp = sp;
+                frame->sf.cur_sp = sp;
+                frame->sf.cur_pc = pc + 3;
+                state->pc = pc + 3;
+                state->sp = sp;
+                js_frame_begin_c(state);
+                JSValue arr = qjs_array_new_len_fast(ctx, argv[-1], alen);
+                if (unlikely(JS_IsException(arr))) {
+                    state->exception_pending = true;
+                    js_frame_finish_c(state);
+                    return JS_FrameInterpSlow(state);
+                }
+                ctx->interrupt_counter--;
+                JSValue old_f0 = argv[-2], old_f1 = argv[-1];
+                JSValue *new_sp = argv - 1;
+                argv[-2] = arr;
+                argv[-1] = JS_UNDEFINED;
+                argv[0] = JS_UNDEFINED;
+                state->pc = pc + 3;
+                state->sp = new_sp;
+                frame->saved_sp = new_sp;
+                frame->sf.cur_sp = new_sp;
+                frame->sf.cur_pc = pc + 3;
+                if (JS_REF_COUNT(callee) > 2) {
+                    JS_REF_COUNT(callee) -= 2;
+                } else {
+                    JS_FreeValue(ctx, old_f0);
+                    JS_FreeValue(ctx, old_f1);
+                }
+                if (!FRAME_CHECKPOINT(frame))
+                    frame->sf.cur_sp = NULL;
+                js_frame_finish_c(state);
+                return 2;
+            }
+        } else if (incoming_argc == 0 && callee->u.cfunc.cproto == JS_CFUNC_constructor_magic &&
+                   callee->u.cfunc.c_function.constructor_magic == js_map_constructor &&
+                   (unsigned)callee->u.cfunc.magic <= 3u) {
+            int magic = callee->u.cfunc.magic;
+            if (likely(JS_IsObject(ctx->class_proto[JS_CLASS_MAP + magic]))) {
+                frame->saved_sp = sp;
+                frame->sf.cur_sp = sp;
+                frame->sf.cur_pc = pc + 3;
+                state->pc = pc + 3;
+                state->sp = sp;
+                js_frame_begin_c(state);
+                JSValue mobj = qjs_map_new_empty_fast(ctx, argv[-1], JS_CLASS_MAP + magic,
+                                                      (magic & MAGIC_WEAK) != 0);
+                if (unlikely(JS_IsException(mobj))) {
+                    state->exception_pending = true;
+                    js_frame_finish_c(state);
+                    return JS_FrameInterpSlow(state);
+                }
+                ctx->interrupt_counter--;
+                JSValue old_f0 = argv[-2], old_f1 = argv[-1];
+                JSValue *new_sp = argv - 1;
+                argv[-2] = mobj;
+                argv[-1] = JS_UNDEFINED;
+                state->pc = pc + 3;
+                state->sp = new_sp;
+                frame->saved_sp = new_sp;
+                frame->sf.cur_sp = new_sp;
+                frame->sf.cur_pc = pc + 3;
+                if (JS_REF_COUNT(callee) > 2) {
+                    JS_REF_COUNT(callee) -= 2;
+                } else {
+                    JS_FreeValue(ctx, old_f0);
+                    JS_FreeValue(ctx, old_f1);
+                }
+                if (!FRAME_CHECKPOINT(frame))
+                    frame->sf.cur_sp = NULL;
+                js_frame_finish_c(state);
+                return 2;
+            }
+        } else if (incoming_argc == 2 && callee->u.cfunc.cproto == JS_CFUNC_constructor &&
+                   callee->u.cfunc.c_function.constructor == js_proxy_constructor &&
+                   JS_VALUE_GET_TAG(argv[0]) == JS_TAG_OBJECT &&
+                   JS_VALUE_GET_TAG(argv[1]) == JS_TAG_OBJECT) {
+            frame->saved_sp = sp;
+            frame->sf.cur_sp = sp;
+            frame->sf.cur_pc = pc + 3;
+            state->pc = pc + 3;
+            state->sp = sp;
+            js_frame_begin_c(state);
+            JSValue pobj = JS_NewProxy(ctx, argv[0], argv[1]);
+            if (unlikely(JS_IsException(pobj))) {
+                state->exception_pending = true;
+                js_frame_finish_c(state);
+                return JS_FrameInterpSlow(state);
+            }
+            ctx->interrupt_counter--;
+            JSValue old_f0 = argv[-2], old_f1 = argv[-1];
+            JSValue old_a0 = argv[0], old_a1 = argv[1];
+            JSValue *new_sp = argv - 1;
+            argv[-2] = pobj;
+            argv[-1] = JS_UNDEFINED;
+            argv[0] = JS_UNDEFINED;
+            argv[1] = JS_UNDEFINED;
+            state->pc = pc + 3;
+            state->sp = new_sp;
+            frame->saved_sp = new_sp;
+            frame->sf.cur_sp = new_sp;
+            frame->sf.cur_pc = pc + 3;
+            if (JS_REF_COUNT(callee) > 2) {
+                JS_REF_COUNT(callee) -= 2;
+            } else {
+                JS_FreeValue(ctx, old_f0);
+                JS_FreeValue(ctx, old_f1);
+            }
+            JS_FreeValue(ctx, old_a0);
+            JS_FreeValue(ctx, old_a1);
+            if (!FRAME_CHECKPOINT(frame))
+                frame->sf.cur_sp = NULL;
+            js_frame_finish_c(state);
+            return 2;
+        }
+    }
     if (callee->class_id != JS_CLASS_BYTECODE_FUNCTION || !callee->is_constructor ||
         callee->is_exotic)
         return fast_ctor_decline(state);
@@ -995,6 +1126,12 @@ static inline int js_fast_construct_try_impl(JSFrameRegisterState *state)
         !rt->property_ic_epoch || ctx->interrupt_counter <= 2 || state->iterator_checkpoint_depth ||
         !(ORD_ACTIVE(state) == 4 || (ORD_ACTIVE(state) == 0 && ORD_LAZY(state) == 1)))
         return fast_ctor_decline(state);
+    if (unlikely(!rt->property_ic_mega_epoch)) {
+#ifdef QJS_TEST_CTOR_CACHE_PROBES
+        qjs_test_ctor_cache_record_decline();
+#endif
+        return fast_ctor_decline(state);
+    }
 
     unsigned mode = atomic_load_explicit(&JS_FrameOrdinaryLiteralMode, memory_order_relaxed);
     if (!mode || !(mode & 1) || (mode & 16))
@@ -1006,10 +1143,18 @@ static inline int js_fast_construct_try_impl(JSFrameRegisterState *state)
     FastCtorMeta *m = &fast_ctor_cache[slot];
     JSObject *proto_obj = NULL;
     JSFunctionBytecode *init_b = NULL;
+    uint32_t bc_sig =
+        b->byte_code_len >= 4
+            ? (get_u32(b->byte_code_buf) ^ get_u32(b->byte_code_buf + b->byte_code_len - 4) ^
+               (uint32_t)b->byte_code_buf[b->byte_code_len >> 1])
+            : (b->byte_code_len ? (uint32_t)b->byte_code_buf[0] : 0u);
     if (m->rt_id == (uintptr_t)rt && m->tier != 0 &&
         (is_va_wrapper ? (m->tier >= 3) : (m->tier <= 2)) && m->callee_id == (uintptr_t)callee &&
-        m->bc_id == (uintptr_t)b && m->callee_shape_id == (uintptr_t)callee->shape &&
-        m->epoch == rt->property_ic_epoch && m->proto_slot < (uint32_t)callee->shape->prop_count &&
+        m->bc_id == (uintptr_t)b && m->bc_buf_id == (uintptr_t)b->byte_code_buf &&
+        m->bc_len == b->byte_code_len && m->bc_sig == bc_sig &&
+        m->callee_shape_id == (uintptr_t)callee->shape && m->epoch == rt->property_ic_epoch &&
+        m->mega_epoch == rt->property_ic_mega_epoch &&
+        m->proto_slot < (uint32_t)callee->shape->prop_count &&
         get_shape_prop(callee->shape)[m->proto_slot].atom == JS_ATOM_prototype &&
         (get_shape_prop(callee->shape)[m->proto_slot].flags & JS_PROP_TMASK) == JS_PROP_NORMAL) {
         JSValue pval = callee->prop[m->proto_slot].u.value;
@@ -1061,6 +1206,10 @@ static inline int js_fast_construct_try_impl(JSFrameRegisterState *state)
         if (!init_b)
             proto_obj = NULL;
     }
+#ifdef QJS_TEST_CTOR_CACHE_PROBES
+    if (proto_obj)
+        qjs_test_ctor_cache_record_hit();
+#endif
     if (!proto_obj) {
         JSProperty *pr = NULL;
         JSShapeProperty *ps = find_own_property(&pr, callee, JS_ATOM_prototype);
@@ -1070,15 +1219,22 @@ static inline int js_fast_construct_try_impl(JSFrameRegisterState *state)
         if (proto_obj->is_exotic || proto_obj->class_id != JS_CLASS_OBJECT)
             return fast_ctor_decline(state);
         proto_obj->is_prototype = true;
+#ifdef QJS_TEST_CTOR_CACHE_PROBES
+        qjs_test_ctor_cache_record_miss();
+#endif
 
         m->rt_id = (uintptr_t)rt;
         m->callee_id = (uintptr_t)callee;
         m->bc_id = (uintptr_t)b;
+        m->bc_buf_id = (uintptr_t)b->byte_code_buf;
+        m->bc_len = b->byte_code_len;
+        m->bc_sig = bc_sig;
         m->callee_shape_id = (uintptr_t)callee->shape;
         m->proto_id = (uintptr_t)proto_obj;
         m->proto_shape_id = (uintptr_t)proto_obj->shape;
         m->proto_slot = (uint32_t)(pr - callee->prop);
         m->epoch = rt->property_ic_epoch;
+        m->mega_epoch = rt->property_ic_mega_epoch;
         m->init_holder_id = 0;
         m->init_holder_shape_id = 0;
         m->init_depth = 0;
@@ -1258,7 +1414,7 @@ static inline int js_fast_construct_try_impl(JSFrameRegisterState *state)
         if (m->tier == 2) {
             uint8_t puts = 0;
             bool has_call = false;
-            for (uint32_t pos = 0; pos < len && puts <= 4;) {
+            for (uint32_t pos = 0; pos < len && puts <= 8;) {
                 uint8_t op = buf[pos];
                 uint8_t sz = op < countof(js_frame_opcode_sizes) ? js_frame_opcode_sizes[op] : 0;
                 if (unlikely(!sz))
@@ -1273,7 +1429,7 @@ static inline int js_fast_construct_try_impl(JSFrameRegisterState *state)
                 }
                 pos += sz;
             }
-            m->want_inline = (!has_call && puts >= 1 && puts <= 4) ? 1 : 0;
+            m->want_inline = (!has_call && puts >= 1 && puts <= 8) ? 1 : 0;
         }
     }
 

@@ -165,3 +165,59 @@ cross-ISA hardware parity. Keep the quick filter andstable results separate.
 
 Ctrl-C also reaps the owned benchmark process group before interruption exits.
 Repeat uncertain/noisy native cohorts;two reversed blocks alone do not establish statistical significance.
+
+
+Linux 64-bit Default Peer Benchmark Suite (Node --jitless, PrimJS, Hermes)
+==========================================================================
+Strictly scoped to 64-bit Linux hosts (ELF e_machine 62 and 183). Windows and
+macOS benchmark runners are unchanged and do not include PrimJS or Hermes.
+
+linux-selected.py accepts an optional "engine" field on each Linux engine
+record ("quickjs-ng" default, "node", "primjs", or "hermes").
+
+linux-peers.py provides the unified Linux default peer runner across V8-v7
+(4 alternating blocks), micro56 (6 alternating blocks), and retained
+JetStream-17 (2 alternating blocks) with SHA-256 verification, single-CPU
+affinity via taskset, and kernel peak RSS via GNU /usr/bin/time -f %M.
+
+Build pinned PrimJS (ae19f3f) and Hermes (64d47e2) binaries outside the product
+tree and generate engines.json (automatically enabling PrimJS pre-generated
+snapshot assembly + compatible MM on ELF machine 183 hosts):
+  python3 -B tools/common/bench/linux-build-peers.py --output /var/tmp/qjs-peers --qjs /path/to/build/qjs --qjs-base /path/to/base/qjs --fetch-node
+
+Run the full Linux multi-engine peer cohort:
+  python3 -B tools/common/bench/linux-peers.py all --corpus /path/to/corpus --engines /var/tmp/qjs-peers/engines.json --output /var/tmp/qjs-peer-results --cpu 1
+
+Or run individual suites ("v8", "micro", "jetstream"):
+  python3 -B tools/common/bench/linux-peers.py jetstream --jet-phase compatibility --corpus /path/to/corpus --engines /var/tmp/qjs-peers/engines.json --output /var/tmp/qjs-peer-compat --cpu 1
+
+Notes on peer engine execution and compatibility:
+- Node runs with --jitless (V8 Ignition interpreter).
+- On Linux ELF machine 183 hosts, --android-cohort builds a static Bionic API 29+
+  Android native ASM VM benchmark binary (qjs-android-static-bionic) via Android NDK
+  and writes an engines.json manifest excluding Node --jitless (pass --android-portable
+  to also include an Android PORTABLE static Bionic baseline):
+    python3 -B tools/common/bench/linux-build-peers.py --output /var/tmp/qjs-android-bench --android-cohort --android-ndk "$ANDROID_NDK_HOME" --qjs /path/to/linux/qjs
+    python3 -B tools/common/bench/linux-peers.py all --corpus /path/to/corpus --engines /var/tmp/qjs-android-bench/engines.json --output /var/tmp/qjs-android-results --cpu 1
+- PrimJS uses its native load/read/__date_clock helpers; ELF machine 183 builds
+  enable the pre-generated template interpreter snapshot and tracing GC.
+- Hermes runs with -O on statically assembled workload bundles using raw UTF-8
+  text preloads (preserving CRLF bytes). Unsupported ES features (such as async
+  generators in async-fs and lazy-collections) are recorded transparently in
+  summary.json alongside both full-17 and common-passed geometric means.
+
+Whole-Bundle Compiler Memory Benchmark (Turbo vs Bellard QuickJS vs QuickJS-NG)
+===============================================================================
+linux-compiler-memory.py measures post-compile heap (memory_allocated/used via
+qjs -d), RssAnon, VmHWM, and compile time across acorn.bundle.js,
+prettier.bundle.js, and typescript-compiler.js in 4 alternating blocks on a
+single pinned CPU:
+  python3 -B tools/common/bench/linux-compiler-memory.py \
+    --turbo /path/to/turbo/qjs --turbo-version v0.17.0-turbo.9 \
+    --bellard /path/to/quickjs-2026-06-04/qjs --bellard-version 2026-06-04 \
+    --ng /path/to/quickjs-ng-0.17.0/qjs --ng-version 0.17.0 \
+    --corpus /path/to/prepared-jet \
+    --output vm/docs/benchmarks/turbo.9/compiler-memory-bundles.json --cpu 2 --blocks 4
+vm/ci/check_release_peers.py verifies the published compiler-memory receipt
+against perf-site/data/benchmarks.json, README.md, the release benchmark report,
+and PRODUCT-BASELINE.txt.
