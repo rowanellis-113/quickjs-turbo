@@ -64,6 +64,7 @@ const PLATFORM_SHORT_LABELS = {
   "win64-msvc": "Win64 MSVC",
   "win64-mingw": "Win64 MinGW",
   "macos-x86_64": "macOS x86-64",
+  "macos-arm64": "macOS ARM64",
   "wasm32-wasi": "WASM32 (WASI)",
 };
 

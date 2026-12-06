@@ -622,6 +622,28 @@ const globalConstVal = 42;
   for (const x of customIter) cSum += x;
   assertEq(cSum, 42, "for..of custom iterator");
 
+  function destructureFirst(array) {
+    const [first] = array;
+    return first;
+  }
+  const observedArray = [19, 23];
+  let iteratorLookups = 0;
+  Object.defineProperty(observedArray, Symbol.iterator, {
+    configurable: true,
+    get() {
+      iteratorLookups++;
+      return Array.prototype.values;
+    },
+  });
+  assertEq(destructureFirst(observedArray), 19, "array iterator getter forwards to builtin");
+  assertEq(iteratorLookups, 1, "array iterator is looked up once");
+  Object.defineProperty(observedArray, Symbol.iterator, {
+    value: Array.prototype.keys,
+  });
+  assertEq(destructureFirst(observedArray), 0, "custom array iterator mode remains observable");
+  Object.defineProperty(observedArray, Symbol.iterator, { value: null });
+  assertThrows(() => destructureFirst(observedArray), TypeError, "non-callable array iterator");
+
   // 8b. Borrowed arr[i++] (arg & loc) + while (--n >= 0) (arg5 & loc)
   function cryptoKernel(i, x, w, j, c, n) {
     var a = this;

@@ -5,8 +5,8 @@ set(frame_unavailable "")
 set(_qjs_macos_all_flags
     "${CMAKE_C_FLAGS} ${CMAKE_C_FLAGS_DEBUG} ${CMAKE_C_FLAGS_RELEASE} ${CMAKE_C_FLAGS_RELWITHDEBINFO} ${CMAKE_C_FLAGS_MINSIZEREL} ${CMAKE_EXE_LINKER_FLAGS}"
 )
-if(NOT CMAKE_SYSTEM_NAME STREQUAL "Darwin" OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
-    set(frame_unavailable "macOS x86-64 native backend requires a macOS LP64 x86-64 target")
+if(NOT CMAKE_SYSTEM_NAME MATCHES "^(Darwin|iOS|tvOS|visionOS)$" OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
+    set(frame_unavailable "macOS x86-64 native backend requires an Apple LP64 x86-64 target")
 elseif(NOT CMAKE_C_COMPILER_ID MATCHES "Clang")
     set(frame_unavailable "macOS x86-64 native backend requires AppleClang or Clang")
 elseif((NOT QJS_USE_PREGEN_ASM AND NOT CMAKE_GENERATOR STREQUAL "Ninja") OR CMAKE_VERSION
@@ -48,19 +48,66 @@ endforeach()
 if(NOT frame_unavailable)
     include(CheckCSourceCompiles)
     unset(QJS_MACOS_NATIVE_TARGET CACHE)
+    set(_qjs_saved_try_compile_type "${CMAKE_TRY_COMPILE_TARGET_TYPE}")
+    if(NOT CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+        set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+    endif()
     check_c_source_compiles(
-        "#if !defined(__APPLE__) || !defined(__x86_64__) || !defined(__LP64__) || defined(_WIN32) || __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__\n#error macOS LP64 little-endian x86-64 required\n#endif\n_Static_assert(sizeof(long)==8 && sizeof(void*)==8,\"LP64\");\nint main(void){return 0;}"
+        "#if !defined(__APPLE__) || !defined(__x86_64__) || !defined(__LP64__) || defined(_WIN32) || __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__\n#error Apple LP64 little-endian x86-64 required\n#endif\n_Static_assert(sizeof(long)==8 && sizeof(void*)==8,\"LP64\");\nint main(void){return 0;}"
         QJS_MACOS_NATIVE_TARGET)
+    if(_qjs_saved_try_compile_type)
+        set(CMAKE_TRY_COMPILE_TARGET_TYPE "${_qjs_saved_try_compile_type}")
+    else()
+        unset(CMAKE_TRY_COMPILE_TARGET_TYPE)
+    endif()
     if(NOT QJS_MACOS_NATIVE_TARGET)
         set(frame_unavailable "Compiler target failed the macOS x86-64 LP64 capability probe")
+    else()
+        # MACOS_X86_64 native kernels require NDEBUG (24-byte JSString layout) in
+        # both source and pregen builds. Probe actual per-configuration NDEBUG
+        # (including directory LINK_LIBRARIES INTERFACE/IMPORTED targets) so
+        # default Debug builds fall back cleanly under AUTO (and fail fast under
+        # explicit MACOS_X86_64), while compatible Debug + -DNDEBUG builds succeed.
+        get_property(_qjs_macos_x86_is_multi GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+        if(_qjs_macos_x86_is_multi)
+            if(CMAKE_CONFIGURATION_TYPES)
+                set(_qjs_macos_x86_configs ${CMAKE_CONFIGURATION_TYPES})
+            else()
+                set(_qjs_macos_x86_configs "Debug" "Release" "MinSizeRel" "RelWithDebInfo")
+            endif()
+        elseif(CMAKE_BUILD_TYPE)
+            set(_qjs_macos_x86_configs "${CMAKE_BUILD_TYPE}")
+        else()
+            set(_qjs_macos_x86_configs "__QJS_DEFAULT__")
+        endif()
+        include("${CMAKE_CURRENT_LIST_DIR}/../../common/NdebugProbe.cmake")
+        qjs_probe_effective_ndebug(
+            _qjs_x86_ndebug_ok
+            _qjs_x86_failed_cfg
+            _qjs_x86_opaque_dep
+            "qjs-macos-x86-abi"
+            0
+            "${_qjs_macos_x86_configs}"
+            "${_qjs_macos_x86_is_multi}")
+        if(_qjs_x86_opaque_dep)
+            if(NOT frame_requested STREQUAL "MACOS_X86_64")
+                set(frame_unavailable
+                    "MACOS_X86_64 AUTO cannot verify NDEBUG ABI across opaque private dependency '${_qjs_x86_opaque_dep}' at configure time; pass -DQJS_FRAME_BACKEND=MACOS_X86_64 to defer ABI verification to target compilation"
+                )
+            endif()
+        elseif(NOT _qjs_x86_ndebug_ok)
+            set(frame_unavailable
+                "MACOS_X86_64 requires NDEBUG (24-byte JSString layout); configuration '${_qjs_x86_failed_cfg}' compiles without NDEBUG (40-byte JSString)"
+            )
+        endif()
     endif()
-    if(QJS_USE_PREGEN_ASM)
+    if(NOT frame_unavailable AND QJS_USE_PREGEN_ASM)
         if(NOT EXISTS "${QJS_PREGEN_DIR}/macos_x86_64/PREGEN-MANIFEST.json")
             set(frame_unavailable
                 "QJS_USE_PREGEN_ASM=ON requires ${QJS_PREGEN_DIR}/macos_x86_64/PREGEN-MANIFEST.json"
             )
         endif()
-    else()
+    elseif(NOT frame_unavailable)
         find_package(Python3 3.9 QUIET COMPONENTS Interpreter)
         if(NOT Python3_Interpreter_FOUND)
             set(frame_unavailable "macOS native generation requires Python 3.9 or newer")

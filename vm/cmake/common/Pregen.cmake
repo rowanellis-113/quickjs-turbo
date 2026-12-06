@@ -1,5 +1,76 @@
 # Pure-CMake pre-generated assembly bundle loader (zero Python dependency).
-# Verifies upstream pin and per-file SHA256 hashes from PREGEN-MANIFEST.json.
+# Verifies upstream pin and per-file SHA256 hashes from PREGEN-MANIFEST.json,
+# probes effective per-configuration NDEBUG ABI (headerless, including directory
+# LINK_LIBRARIES INTERFACE/IMPORTED targets), and emits compile-time ABI
+# verification translation units compiled directly by the real qjs-core and qjs
+# targets.
+include("${CMAKE_CURRENT_LIST_DIR}/NdebugProbe.cmake")
+
+function(_qjs_pregen_verify_ndebug manifest_path bundle_debug_build configs is_multi ptr_size)
+    if(bundle_debug_build STREQUAL "ON")
+        set(_expect_debug 1)
+    else()
+        set(_expect_debug 0)
+    endif()
+    if(ptr_size STREQUAL "4")
+        set(_dbg_jsstring_bytes 24)
+        set(_rel_jsstring_bytes 16)
+    else()
+        set(_dbg_jsstring_bytes 40)
+        set(_rel_jsstring_bytes 24)
+    endif()
+    # Script-mode (-P) unit tests have no generator or compiler; fall back to
+    # configuration-name matching there.
+    if(CMAKE_SCRIPT_MODE_FILE OR NOT CMAKE_GENERATOR)
+        foreach(_cfg IN LISTS configs)
+            if(NOT is_multi AND _cfg STREQUAL "__QJS_DEFAULT__")
+                set(_cfg "")
+            endif()
+            string(TOUPPER "${_cfg}" _upper)
+            if(_upper STREQUAL "DEBUG")
+                set(_cfg_debug "ON")
+            else()
+                set(_cfg_debug "OFF")
+            endif()
+            if(NOT bundle_debug_build STREQUAL _cfg_debug)
+                if(is_multi)
+                    message(
+                        FATAL_ERROR
+                            "Configuration '${_cfg}' in CMAKE_CONFIGURATION_TYPES=${configs} (debug_build=${_cfg_debug}) does not match pregen bundle (${manifest_path} has debug_build=${bundle_debug_build}); ABI struct layouts differ between Debug and Release. Restrict CMAKE_CONFIGURATION_TYPES (for example -DCMAKE_CONFIGURATION_TYPES=Release) or use -DQJS_FRAME_BACKEND=PORTABLE."
+                    )
+                else()
+                    message(
+                        FATAL_ERROR
+                            "CMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE} (debug_build=${_cfg_debug}) does not match pregen bundle (${manifest_path} has debug_build=${bundle_debug_build}); ABI struct layouts differ between Debug and Release"
+                    )
+                endif()
+            endif()
+        endforeach()
+        return()
+    endif()
+
+    qjs_probe_effective_ndebug(
+        _probe_ok
+        _failed_cfg
+        _opaque_dep
+        "qjs-pregen-ndebug-probe"
+        "${_expect_debug}"
+        "${configs}"
+        "${is_multi}")
+    if(NOT _probe_ok AND NOT _opaque_dep)
+        if(is_multi)
+            message(
+                FATAL_ERROR
+                    "Configuration '${_failed_cfg}' in CMAKE_CONFIGURATION_TYPES=${configs} effective NDEBUG ABI does not match pregen bundle (${manifest_path} has debug_build=${bundle_debug_build}); ABI struct layouts differ between Debug (${_dbg_jsstring_bytes}-byte JSString) and Release (${_rel_jsstring_bytes}-byte JSString). Restrict CMAKE_CONFIGURATION_TYPES (for example -DCMAKE_CONFIGURATION_TYPES=Release), pass matching -DNDEBUG/-UNDEBUG flags, or use -DQJS_FRAME_BACKEND=PORTABLE."
+            )
+        else()
+            message(
+                FATAL_ERROR
+                    "Configuration '${_failed_cfg}' (CMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}) effective NDEBUG ABI does not match pregen bundle (${manifest_path} has debug_build=${bundle_debug_build}); ABI struct layouts differ between Debug (${_dbg_jsstring_bytes}-byte JSString) and Release (${_rel_jsstring_bytes}-byte JSString). Pass matching -DNDEBUG/-UNDEBUG flags or use -DQJS_FRAME_BACKEND=PORTABLE."
+            )
+        endif()
+    endif()
+endfunction()
 function(qjs_load_pregen_bundle bundle_slug)
     set(bundle_dir "${QJS_PREGEN_DIR}/${bundle_slug}")
     set(manifest_path "${bundle_dir}/PREGEN-MANIFEST.json")
@@ -126,6 +197,7 @@ function(qjs_load_pregen_bundle bundle_slug)
     endforeach()
     set(_qjs_inferred_debug_build "")
     set(_qjs_abi_js_string_size "")
+    set(_qjs_abi_ptr_size "")
     set(_qjs_abi_receipt_rel "")
     if(_qjs_abi_layout_rel)
         set(_qjs_abi_receipt_rel "${_qjs_abi_layout_rel}")
@@ -229,18 +301,35 @@ function(qjs_load_pregen_bundle bundle_slug)
             )
         endif()
     endif()
-    string(TOUPPER "${CMAKE_BUILD_TYPE}" _qjs_pregen_bt_upper)
-    if(_qjs_pregen_bt_upper STREQUAL "DEBUG")
-        set(expected_debug_build "ON")
+    get_property(_qjs_pregen_is_multi GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+    if(CMAKE_SCRIPT_MODE_FILE
+       AND NOT CMAKE_GENERATOR
+       AND CMAKE_CONFIGURATION_TYPES)
+        set(_qjs_pregen_use_multi TRUE)
     else()
-        set(expected_debug_build "OFF")
+        set(_qjs_pregen_use_multi "${_qjs_pregen_is_multi}")
     endif()
-    if(NOT bundle_debug_build STREQUAL expected_debug_build)
-        message(
-            FATAL_ERROR
-                "CMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE} (debug_build=${expected_debug_build}) does not match pregen bundle (${manifest_path} has debug_build=${bundle_debug_build}); ABI struct layouts differ between Debug and Release"
-        )
+    if(_qjs_pregen_use_multi)
+        if(CMAKE_CONFIGURATION_TYPES)
+            set(_qjs_pregen_configs ${CMAKE_CONFIGURATION_TYPES})
+        else()
+            set(_qjs_pregen_configs "Debug" "Release" "MinSizeRel" "RelWithDebInfo")
+        endif()
+    elseif(CMAKE_BUILD_TYPE)
+        set(_qjs_pregen_configs "${CMAKE_BUILD_TYPE}")
+    else()
+        set(_qjs_pregen_configs "__QJS_DEFAULT__")
     endif()
+    set(_qjs_expect_ptr_size "${_qjs_abi_ptr_size}")
+    if(NOT _qjs_expect_ptr_size)
+        if(bundle_slug MATCHES "^wasm32" OR CMAKE_SIZEOF_VOID_P EQUAL 4)
+            set(_qjs_expect_ptr_size "4")
+        else()
+            set(_qjs_expect_ptr_size "8")
+        endif()
+    endif()
+    _qjs_pregen_verify_ndebug("${manifest_path}" "${bundle_debug_build}" "${_qjs_pregen_configs}"
+                              "${_qjs_pregen_use_multi}" "${_qjs_expect_ptr_size}")
     set(manifest_files "")
     set(_qjs_required_receipt "${QJS_OWN_BYTECODE_RECEIPT_FILE}")
     if(NOT _qjs_required_receipt AND QJS_BACKEND_RECEIPT_FILE)
@@ -281,6 +370,11 @@ function(qjs_load_pregen_bundle bundle_slug)
         get_filename_component(dst_parent "${dst_file}" DIRECTORY)
         file(MAKE_DIRECTORY "${dst_parent}")
         configure_file("${src_file}" "${dst_file}" COPYONLY)
+        # Restore a deleted build-tree copy through the same manifest/hash checks.
+        set_property(
+            DIRECTORY
+            APPEND
+            PROPERTY CMAKE_CONFIGURE_DEPENDS "${dst_file}")
     endforeach()
     set_property(
         DIRECTORY
@@ -314,6 +408,78 @@ function(qjs_load_pregen_bundle bundle_slug)
         file(REMOVE "${CMAKE_CURRENT_BINARY_DIR}/generated/cli/qjs.c")
         set(QJS_PREGEN_HAS_CLI
             FALSE
+            PARENT_SCOPE)
+    endif()
+    if(NOT CMAKE_SCRIPT_MODE_FILE)
+        if(_qjs_expect_ptr_size STREQUAL "4")
+            if(bundle_debug_build STREQUAL "ON")
+                set(_qjs_expect_debug_int 1)
+                set(_qjs_expect_jsstring_size 24)
+            else()
+                set(_qjs_expect_debug_int 0)
+                set(_qjs_expect_jsstring_size 16)
+            endif()
+        else()
+            if(bundle_debug_build STREQUAL "ON")
+                set(_qjs_expect_debug_int 1)
+                set(_qjs_expect_jsstring_size 40)
+            else()
+                set(_qjs_expect_debug_int 0)
+                set(_qjs_expect_jsstring_size 24)
+            endif()
+        endif()
+        set(_qjs_receipt_jsstring_check "")
+        if(NOT _qjs_abi_js_string_size STREQUAL "")
+            set(_qjs_receipt_jsstring_check
+                "_Static_assert(sizeof(QJSPregenJSStringABI) == ${_qjs_abi_js_string_size},\n               \"Effective JSString size does not match verified pregen ABI receipt (${_qjs_abi_js_string_size} bytes)\");\n"
+            )
+        endif()
+        set(_qjs_abi_check_dir "${CMAKE_CURRENT_BINARY_DIR}/generated/pregen-abi")
+        file(MAKE_DIRECTORY "${_qjs_abi_check_dir}")
+        string(
+            CONCAT
+                _qjs_abi_check_src
+                "/* Generated by Pregen.cmake: verify real target compile flags match pregen bundle ABI. */\n"
+                "#include <float.h>\n"
+                "#include <stddef.h>\n"
+                "#include <stdint.h>\n"
+                "#if ${_qjs_expect_debug_int}\n"
+                "#ifdef NDEBUG\n"
+                "#error Pregen bundle requires debug_build=ON (NDEBUG undefined, ${_qjs_expect_jsstring_size}-byte JSString), but target defines NDEBUG\n"
+                "#endif\n"
+                "#else\n"
+                "#ifndef NDEBUG\n"
+                "#error Pregen bundle requires debug_build=OFF (NDEBUG defined, ${_qjs_expect_jsstring_size}-byte JSString), but target does not define NDEBUG\n"
+                "#endif\n"
+                "#endif\n"
+                "typedef struct QJSPregenJSStringABI {\n"
+                "    uint32_t len_flags;\n"
+                "    uint32_t hash_flags;\n"
+                "    uint32_t hash_next;\n"
+                "    void *first_weak_ref;\n"
+                "#ifndef NDEBUG\n"
+                "    void *link_prev;\n"
+                "    void *link_next;\n"
+                "#endif\n"
+                "} QJSPregenJSStringABI;\n"
+                "_Static_assert(sizeof(QJSPregenJSStringABI) == ${_qjs_expect_jsstring_size},\n"
+                "               \"Effective JSString ABI size does not match pregen bundle (expected ${_qjs_expect_jsstring_size} bytes)\");\n"
+                "${_qjs_receipt_jsstring_check}"
+                "_Static_assert(sizeof(void *) == ${_qjs_expect_ptr_size} && sizeof(double) == 8 && FLT_RADIX == 2 &&\n"
+                "               DBL_MANT_DIG == 53 && DBL_MAX_EXP == 1024,\n"
+                "               \"Pregen bundle requires ${_qjs_expect_ptr_size}-byte pointer IEEE binary64 target ABI\");\n"
+        )
+        set(_qjs_abi_check_core "${_qjs_abi_check_dir}/pregen-abi-check-core.c")
+        set(_qjs_abi_check_lib "${_qjs_abi_check_dir}/pregen-abi-check-lib.c")
+        file(WRITE "${_qjs_abi_check_core}"
+             "${_qjs_abi_check_src}typedef int qjs_pregen_abi_check_core;\n")
+        file(WRITE "${_qjs_abi_check_lib}"
+             "${_qjs_abi_check_src}typedef int qjs_pregen_abi_check_lib;\n")
+        set(QJS_PREGEN_ABI_CHECK_CORE
+            "${_qjs_abi_check_core}"
+            PARENT_SCOPE)
+        set(QJS_PREGEN_ABI_CHECK_LIB
+            "${_qjs_abi_check_lib}"
             PARENT_SCOPE)
     endif()
     message(STATUS "QuickJS pre-generated bundle verified: ${bundle_dir} (${file_count} files)")

@@ -62,7 +62,9 @@ def probe_types(actual, text, names, numeric, projection):
     return text, names
 
 
-def generate(source, output, core, layout, actual, numeric, projection, measured):
+def generate(
+    source, output, core, layout, actual, numeric, projection, measured, *, is_macos=False
+):
     path = source / "src/arm64/linux/abi/numeric-workers.json"
     contract = json.loads(path.read_text())
     for n, h in contract["source_owners"].items():
@@ -177,7 +179,16 @@ __attribute__((visibility("hidden"),noipa)) void qjs_aarch64_vm_numeric_counts(u
             decimal_sha256=sha(output / "quickjs-linux-atod.c"),
             loop_after_sha256=sha(loop),
             ABI="actual AAPCS64 void(ctx,JSValue),int(state),double C converter",
-            rounding="actual glibc FPCR Rmode constants,no foreign SIMD intrinsic",
+            rounding=(
+                "actual Darwin libSystem FPCR Rmode constants,no foreign SIMD intrinsic"
+                if is_macos
+                else "actual glibc FPCR Rmode constants,no foreign SIMD intrinsic"
+            ),
+            decimal_source=(
+                "Complete unchanged common converter body;Mach-O section spelling only"
+                if is_macos
+                else rec["decimal_source"]
+            ),
             frame_growth=0,
             state_growth=0,
         )
@@ -234,7 +245,11 @@ __attribute__((visibility("hidden"),noipa)) void qjs_aarch64_vm_numeric_counts(u
             enabled=True,
             generated_sha256=sha(p),
             private_sha256=sha(output / "quickjs-linux-compiler-private.h"),
-            actual_target="AArch64 GCC;independent original typed FD projection;no runtime retained metadata",
+            actual_target=(
+                "Apple Clang Darwin AAPCS64;independent original typed FD projection;no runtime retained metadata"
+                if is_macos
+                else "AArch64 GCC;independent original typed FD projection;no runtime retained metadata"
+            ),
         )
         records["projection"] = rec
     else:

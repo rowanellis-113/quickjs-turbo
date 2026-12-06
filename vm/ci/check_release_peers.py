@@ -24,7 +24,8 @@ def check(condition, message):
 
 def summarize(receipt):
     engines = receipt["engines"]
-    check(set(ROLES) <= set(engines), "Incomplete release cohort")
+    expected_roles = (*PEERS, "density") if receipt.get("platform") == "macos-arm64" else ROLES
+    check(set(expected_roles) <= set(engines), "Incomplete release cohort")
     check("--jitless" in engines["node"]["args"], "Node reference requires --jitless")
     check(engines["bellard"]["version"] == "2026-06-04", "Bellard reference version differs")
     summaries = {}
@@ -161,6 +162,7 @@ def main():
             "win64-msvc",
             "win64-mingw",
             "macos-x86_64",
+            "macos-arm64",
             "wasm32-wasi",
         },
         "Missing measured platform",
@@ -204,9 +206,8 @@ def main():
                 bs["turbo"]["opt_oz_gzip9_bytes"] - bs["portable"]["opt_oz_gzip9_bytes"]
             ) / 1024.0
             oz_delta_pct = (
-                (bs["turbo"]["opt_oz_gzip9_bytes"] / bs["portable"]["opt_oz_gzip9_bytes"] - 1.0)
-                * 100.0
-            )
+                bs["turbo"]["opt_oz_gzip9_bytes"] / bs["portable"]["opt_oz_gzip9_bytes"] - 1.0
+            ) * 100.0
             check(
                 f"+{oz_delta_kib:.1f} KiB (+{oz_delta_pct:.1f}%)"
                 in stats["WASM Size (stripped / -Oz+gz)"]["sub"],
@@ -362,7 +363,7 @@ def main():
                 f"{platform}: stockBodyMs",
             )
             continue
-        if platform == "macos-x86_64":
+        if platform in ("macos-x86_64", "macos-arm64"):
             check(
                 raw["tag"] == panel["baselineLabel"] == tag and raw["platform"] == platform,
                 f"{platform}: wrong release cohort",
@@ -495,7 +496,7 @@ def main():
                 f"{doc_name}: missing compiler-memory row for {name}",
             )
     print(
-        "Verified seven platform cohorts, peer tables, compiler memory, history and per-workload charts."
+        "Verified eight platform cohorts, peer tables, compiler memory, history and per-workload charts."
     )
 
 

@@ -42,10 +42,17 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR OR QJS_PARENT_IS_TOP_LEVEL
 else()
     set(qjs_default_top_level OFF)
 endif()
+if(qjs_default_top_level
+   AND NOT IOS
+   AND NOT CMAKE_SYSTEM_NAME MATCHES "^(iOS|tvOS|watchOS|visionOS)$")
+    set(qjs_default_build_cli ON)
+else()
+    set(qjs_default_build_cli OFF)
+endif()
 xoption(QJS_ENABLE_INSTALL "Enable quickjs installation" ${qjs_default_top_level})
 xoption(QJS_BUILD_WERROR "Build with -Werror" OFF)
 xoption(QJS_BUILD_EXAMPLES "Build examples" OFF)
-xoption(QJS_BUILD_CLI "Build CLI and standalone tool executables" ${qjs_default_top_level})
+xoption(QJS_BUILD_CLI "Build CLI and standalone tool executables" ${qjs_default_build_cli})
 xoption(QJS_BUILD_CLI_STATIC "Build a static qjs executable" OFF)
 xoption(QJS_BUILD_CLI_WITH_MIMALLOC "Build the qjs executable with mimalloc" OFF)
 xoption(QJS_BUILD_CLI_WITH_STATIC_MIMALLOC
@@ -336,6 +343,7 @@ if(QJS_BACKPORT_PORTABLE_REGEXP
    OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "LINUX_X86_64"
    OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_X86_64"
    OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "LINUX_AARCH64"
+   OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_ARM64"
    OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "ANDROID_ARM64"
    OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "WIN_X86_64")
     # Native workers share this common engine and its wire translation;
@@ -396,6 +404,9 @@ elseif(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_X86_64")
 elseif(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "WIN_X86_64")
     set(qjs_turbo_backend_id 4)
     set(qjs_turbo_backend_name "WIN_X86_64")
+elseif(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_ARM64")
+    set(qjs_turbo_backend_id 5)
+    set(qjs_turbo_backend_name "MACOS_ARM64")
 elseif(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "ANDROID_ARM64")
     set(qjs_turbo_backend_id 6)
     set(qjs_turbo_backend_name "ANDROID_ARM64")
@@ -448,6 +459,26 @@ if(QJS_ENABLE_INTERP_FRAME)
             asm/arm64/linux/forwarding-owned.S
             asm/arm64/linux/forwarding-prepared.S
             src/arm64/linux/interpreter-policy.c)
+    elseif(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_ARM64")
+        include(cmake/arm64/macos/Interpreter.cmake)
+        add_library(qjs-core OBJECT "${qjs_arm_vm_core}")
+        target_compile_definitions(
+            qjs-core PRIVATE QJS_INTERP_FRAME_LINUX QJS_INTERP_FRAME_INTERNAL_ENTRY
+                             QJS_INTERP_FRAME_REGISTER_ABI QJS_LINUX_REGISTER_FOUNDATION)
+        target_include_directories(
+            qjs-core BEFORE PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated/backports"
+                                    "${qjs_arm_vm_dir}")
+        list(
+            APPEND
+            qjs_sources
+            "${qjs_arm_vm_assembly}"
+            "${qjs_macos_arm64_cmp_asm}"
+            "${qjs_macos_arm64_array_own_asm}"
+            "${qjs_macos_arm64_fwd_probe_asm}"
+            "${qjs_macos_arm64_fwd_owned_asm}"
+            "${qjs_macos_arm64_fwd_prep_asm}"
+            "${qjs_macos_arm64_policy_c}"
+            "${qjs_macos_arm64_tls_ic_c}")
     elseif(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "ANDROID_ARM64")
         include(cmake/arm64/android/Interpreter.cmake)
         add_library(qjs-core OBJECT "${qjs_arm_vm_core}")
@@ -507,6 +538,13 @@ if(QJS_ENABLE_INTERP_FRAME)
     target_compile_definitions(qjs-core PRIVATE ${qjs_defines})
     target_include_directories(qjs-core PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${QJS_UPSTREAM_DIR}"
                                                 "${CMAKE_CURRENT_BINARY_DIR}")
+    if(QJS_USE_PREGEN_ASM AND QJS_PREGEN_ABI_CHECK_CORE)
+        target_sources(qjs-core PRIVATE "${QJS_PREGEN_ABI_CHECK_CORE}")
+    endif()
+    if(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_ARM64")
+        target_sources(qjs-core
+                       PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/cmake/arm64/macos/abi-probe/abi.c")
+    endif()
     list(APPEND qjs_sources $<TARGET_OBJECTS:qjs-core>)
 endif()
 if(QJS_BACKPORT_CONTEXT_OOM)
@@ -526,6 +564,31 @@ if(QJS_BUILD_LIBC
     endif()
 endif()
 add_library(qjs ${qjs_sources})
+if(QJS_ENABLE_INTERP_FRAME
+   AND QJS_USE_PREGEN_ASM
+   AND QJS_PREGEN_ABI_CHECK_LIB)
+    target_sources(qjs PRIVATE "${QJS_PREGEN_ABI_CHECK_LIB}")
+endif()
+if(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_ARM64")
+    set(_qjs_macos_arm64_lib_abi_check
+        "${CMAKE_CURRENT_BINARY_DIR}/generated/aarch64-vm/macos-arm64-abi-check-lib.c")
+    file(WRITE "${_qjs_macos_arm64_lib_abi_check}"
+         "#include \"${CMAKE_CURRENT_SOURCE_DIR}/cmake/arm64/macos/abi-probe/abi.c\"\n")
+    target_sources(qjs PRIVATE "${_qjs_macos_arm64_lib_abi_check}")
+    include(cmake/arm64/macos/CompileOptionsCheck.cmake)
+    qjs_macos_arm64_register_flag_checks()
+elseif(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_X86_64" AND NOT QJS_USE_PREGEN_ASM)
+    set(_qjs_macos_x86_abi_dir "${CMAKE_CURRENT_BINARY_DIR}/generated/macos-x86-abi")
+    file(MAKE_DIRECTORY "${_qjs_macos_x86_abi_dir}")
+    string(CONCAT _qjs_macos_x86_abi_src "#ifndef NDEBUG\n"
+                  "#error MACOS_X86_64 requires NDEBUG (24-byte JSString layout)\n" "#endif\n")
+    file(WRITE "${_qjs_macos_x86_abi_dir}/macos-x86-abi-check-core.c"
+         "${_qjs_macos_x86_abi_src}typedef int qjs_macos_x86_abi_check_core;\n")
+    file(WRITE "${_qjs_macos_x86_abi_dir}/macos-x86-abi-check-lib.c"
+         "${_qjs_macos_x86_abi_src}typedef int qjs_macos_x86_abi_check_lib;\n")
+    target_sources(qjs-core PRIVATE "${_qjs_macos_x86_abi_dir}/macos-x86-abi-check-core.c")
+    target_sources(qjs PRIVATE "${_qjs_macos_x86_abi_dir}/macos-x86-abi-check-lib.c")
+endif()
 add_library(qjs::qjs ALIAS qjs)
 add_library(quickjs-turbo::qjs ALIAS qjs)
 
@@ -576,9 +639,15 @@ if(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "WASM32_TURBO")
     add_dependencies(qjs qjs-wasm32-vm-inputs)
     target_compile_options(qjs PRIVATE ${qjs_wasm_compile_flags})
 endif()
-if(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "LINUX_AARCH64" OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL
-                                                           "ANDROID_ARM64")
-    if(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "ANDROID_ARM64")
+if(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "LINUX_AARCH64"
+   OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_ARM64"
+   OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "ANDROID_ARM64")
+    if(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_ARM64")
+        add_dependencies(qjs qjs-macos-arm64-vm-inputs)
+        if(QJS_INTERP_FRAME_SCALAR_OPS)
+            target_sources(qjs PRIVATE "${qjs_macos_arm64_scalar_policy_c}")
+        endif()
+    elseif(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "ANDROID_ARM64")
         add_dependencies(qjs qjs-android-arm64-vm-inputs)
         target_compile_options(qjs PRIVATE "$<$<COMPILE_LANGUAGE:C>:-Wno-unknown-attributes>")
         target_compile_options(qjs-core PRIVATE "$<$<COMPILE_LANGUAGE:C>:-Wno-unknown-attributes>")
@@ -606,27 +675,37 @@ if(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "LINUX_AARCH64" OR QJS_FRAME_BACKEND_EFF
     endif()
     if(QJS_INTERP_FRAME_CALL_LEAVES)
         set(qjs_arm_leaves "${qjs_arm_vm_dir}/quickjs-aarch64-call-leaves.c")
-        set_source_files_properties("${qjs_arm_leaves}" PROPERTIES GENERATED TRUE)
+        if(NOT QJS_USE_PREGEN_ASM)
+            set_source_files_properties("${qjs_arm_leaves}" PROPERTIES GENERATED TRUE)
+        endif()
         target_sources(qjs PRIVATE "${qjs_arm_leaves}")
     endif()
     if(QJS_INTERP_FRAME_NATIVE_NUMERIC)
         set(qjs_arm_atod "${qjs_arm_vm_dir}/quickjs-linux-atod.c")
-        set_source_files_properties("${qjs_arm_atod}" PROPERTIES GENERATED TRUE)
-        target_sources(qjs PRIVATE "${qjs_arm_atod}" asm/arm64/linux/bigint-release.S)
+        if(NOT QJS_USE_PREGEN_ASM)
+            set_source_files_properties("${qjs_arm_atod}" PROPERTIES GENERATED TRUE)
+        endif()
+        if(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_ARM64")
+            target_sources(qjs PRIVATE "${qjs_arm_atod}" "${qjs_macos_arm64_bigint_asm}")
+        else()
+            target_sources(qjs PRIVATE "${qjs_arm_atod}" asm/arm64/linux/bigint-release.S)
+        endif()
     endif()
     if(QJS_INTERP_FRAME_COMPILER_PROJECTION AND QJS_BACKPORT_CONTEXT_OOM)
         set(qjs_arm_projection "${qjs_arm_vm_dir}/quickjs-linux-compiler-projection.c")
+        if(NOT QJS_USE_PREGEN_ASM)
+            set_source_files_properties("${qjs_arm_projection}" PROPERTIES GENERATED TRUE)
+        endif()
         set_source_files_properties(
             "${qjs_arm_projection}"
             PROPERTIES
-                GENERATED TRUE
                 COMPILE_DEFINITIONS
                 "QJS_INTERP_FRAME_INTERNAL_ENTRY;QJS_INTERP_FRAME_REGISTER_ABI;QJS_INTERP_FRAME_LINUX;QJS_LINUX_REGISTER_FOUNDATION;QJS_INTERP_FRAME_LINUX_SHARED"
         )
         target_sources(qjs PRIVATE "${qjs_arm_projection}")
     endif()
     target_include_directories(qjs PRIVATE "${qjs_arm_vm_dir}")
-    if(QJS_AARCH64_VM_INSTRUMENT)
+    if(QJS_AARCH64_VM_INSTRUMENT AND QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "LINUX_AARCH64")
         target_compile_definitions(qjs PRIVATE QJS_AARCH64_VM_INSTRUMENT)
         target_compile_definitions(qjs-core PRIVATE QJS_AARCH64_VM_INSTRUMENT)
         target_sources(qjs PRIVATE src/arm64/linux/interpreter-observe.c)
@@ -826,6 +905,15 @@ if(QJS_BUILD_CLI)
                    COMPILE_PDB_NAME "qjs_cli")
     target_compile_definitions(qjs_exe PRIVATE ${qjs_defines})
     target_link_libraries(qjs_exe PRIVATE qjs)
+    if(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_ARM64")
+        set(qjs_macos_arm64_order_file
+            "${CMAKE_CURRENT_SOURCE_DIR}/cmake/arm64/macos/hot-order.txt")
+        target_link_options(qjs_exe PRIVATE "LINKER:-order_file,${qjs_macos_arm64_order_file}")
+        set_property(
+            TARGET qjs_exe
+            APPEND
+            PROPERTY LINK_DEPENDS "${qjs_macos_arm64_order_file}")
+    endif()
     if(QJS_DEBUGGER)
         target_include_directories(qjs_exe PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
         target_link_libraries(qjs_exe PRIVATE quickjs-turbo::qjs-cdp)
@@ -1028,6 +1116,8 @@ elseif(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_X86_64")
 endif()
 if(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "LINUX_AARCH64")
     include(cmake/arm64/Install.cmake)
+elseif(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_ARM64")
+    include(cmake/arm64/macos/Install.cmake)
 elseif(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "ANDROID_ARM64")
     include(cmake/arm64/android/Install.cmake)
 endif()
@@ -1046,6 +1136,8 @@ if(QJS_FRAME_BUILD_TESTS)
     include(cmake/common/InterpreterTests.cmake)
     if(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "LINUX_AARCH64")
         include(cmake/arm64/InterpreterTests.cmake)
+    elseif(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_ARM64")
+        include(cmake/arm64/macos/InterpreterTests.cmake)
     elseif(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "LINUX_X86_64")
         include(cmake/x86/linux/InterpreterTests.cmake)
     elseif(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_X86_64")

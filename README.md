@@ -29,7 +29,7 @@ Zero JIT · `0 RWX` · 100% `quickjs.h` drop-in on [QuickJS-NG](https://github.c
 </a>
 
 <details>
-<summary>Full benchmark numbers (Linux x86-64, all 7 platforms &amp; whole-bundle compile memory)</summary>
+<summary>Full benchmark numbers (Linux x86-64, all 8 platforms &amp; whole-bundle compile memory)</summary>
 
 **Linux x86-64 (v0.17.0-turbo.9, Ryzen 3 3300X, GCC 13.3)**
 
@@ -60,6 +60,12 @@ Zero JIT · `0 RWX` · 100% `quickjs.h` drop-in on [QuickJS-NG](https://github.c
 | Platform | V8-v7 ↑ | micro56 ↓ | JS-17 ms ↓ | RSS MiB ↓ | vs Node |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | macOS x86-64 (Clang 15.0) | 2,034.8 | 43.68 | 151.05 | 179.6 | 93.6% |
+
+**macOS ARM64 — Apple M1 (iMac21,2)**
+
+| Platform | V8-v7 ↑ | micro56 ↓ | JS-17 ms ↓ | RSS MiB ↓ | vs Node |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| macOS ARM64 (Clang 14.0) | 3,402.0 | 21.55 | 80.28 | 178.9 | 107.2% |
 
 <sub>\* `dev 0c9dce8c` static Bionic on Graviton2 · WebAssembly (`wasm32`) numbers are in the WebAssembly section below.</sub>
 
@@ -122,8 +128,11 @@ cmake --build build/wasi --target qjs_exe --parallel
 | Android | `arm64-v8a` | `ANDROID_ARM64` | NDK r29 (Clang) |
 | Windows | `x64` | `WIN_X86_64` | MSVC (`/MD`, `/MT`), MinGW |
 | macOS | `x86-64` | `MACOS_X86_64` | Apple Clang |
+| macOS | `ARM64` | `MACOS_ARM64` | Apple Clang |
 | WebAssembly | `wasm32` | `WASM32_TURBO` | WASI SDK, Emscripten |
-| Other / Apple Silicon | Any | `PORTABLE` | Automatic (`AUTO`) fallback |
+| Other / Sanitizers | Any | `PORTABLE` | Automatic (`AUTO`) fallback |
+
+[Apple CMake guide](vm/docs/architecture/common/APPLE-CMAKE.md) · [macOS ARM64 notes](vm/docs/architecture/arm64/MACOS-ARM64-RELEASE.txt)
 
 ## Quick Start
 
@@ -148,6 +157,7 @@ target_link_libraries(my_app PRIVATE quickjs-turbo::qjs)
 bash vm/tools/x86/linux/build/product-linux.sh build/linux out/sdk
 bash vm/tools/arm64/build/product-linux-aarch64.sh build/arm64 out/sdk
 bash vm/tools/x86/macos/build/product-macos.sh build/macos-x86_64 out/sdk
+bash vm/tools/arm64/build/product-macos-arm64.sh build/macos-arm64 out/sdk
 
 # Windows static CRT (/MT, KERNEL32.dll only)
 cmake -S vm -B build/mt -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded

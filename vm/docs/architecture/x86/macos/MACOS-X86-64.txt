@@ -13,8 +13,9 @@ Overview
 --------
 `MACOS_X86_64` provides the native Mach-O register-frame assembly VM for Intel
 macOS (Darwin x86-64 LP64) with Apple Clang 15+ and Xcode Command Line Tools
-(`otool`, `dwarfdump`). On Apple Silicon (`Darwin arm64`) and under sanitizers or
-fuzzers, `QJS_FRAME_BACKEND=AUTO` automatically falls back to `PORTABLE`.
+(`otool`, `dwarfdump`). On Apple Silicon, `AUTO` selects the native backend when
+its requirements are met. See `../../arm64/MACOS-ARM64-RELEASE.txt`. Sanitizer
+and instrumented fuzz builds use `PORTABLE`.
 
 Build and mechanism
 -------------------

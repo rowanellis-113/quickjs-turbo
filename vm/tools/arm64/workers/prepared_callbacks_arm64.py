@@ -99,5 +99,8 @@ static const uint64_t qjs_aarch64_callback_abi[]={
     )
 
 
-def generate(source, output, core, adapter):
-    return shared_generate(source, output, core, adapter, arch_adapt=_adapt)
+def generate(source, output, core, adapter, *, is_macos=False):
+    core, record = shared_generate(source, output, core, adapter, arch_adapt=_adapt)
+    if is_macos:
+        record["tls"] = "Darwin TLV; unified fast-VM TLS shared anchor slot"
+    return core, record

@@ -58,7 +58,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15-intel, windows-latest]
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15-intel, macos-15, windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -80,7 +80,7 @@ jobs:
           PERF: ${{ inputs.full_micro && 'full' || 'screen' }}
         run: python -B vm/ci/check_debugger.py "$RUNNER_TEMP/qjs-debug" --performance "$PERF"
 
-      - name: macOS x86-64 native debugger and paired OFF build
+      - name: macOS native debugger and paired OFF build
         if: runner.os == 'macOS'
         shell: bash
         run: |
@@ -107,8 +107,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ./google-chrome-stable_current_arm64.deb
 
-      - name: Install current stable Chrome on macOS Intel
-        if: matrix.os == 'macos-15-intel'
+      - name: Install current stable Chrome on macOS
+        if: runner.os == 'macOS'
         shell: bash
         run: |
           set -euo pipefail

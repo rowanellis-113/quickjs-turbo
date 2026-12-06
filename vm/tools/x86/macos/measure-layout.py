@@ -20,6 +20,7 @@ from pathlib import Path
 import struct
 import subprocess
 from layout_input import load_input, requests
+from common.macho.verify import compiler_target_triple
 from x86.macos.macho64 import MH_OBJECT, MachO64
 
 
@@ -139,7 +140,7 @@ def main():
         public_header_sha256=sha(source_file(source, "quickjs.h")),
         catalogue_sha256=sha(catalogue_path),
         compiler=subprocess.check_output([compiler, "--version"], text=True).splitlines()[0],
-        target=subprocess.check_output([compiler, "-dumpmachine"], text=True).strip(),
+        target=compiler_target_triple(compiler, flags),
         flags=flags,
         property_ic=receipt["property_ic"],
         value64_header=receipt["value64_header"],

@@ -34,7 +34,7 @@ int JS_FrameArgumentsConstructCall(struct JSFrameRegisterState *);
     return loop
 
 
-def generate(source, output, core, layout, actual_input, enabled):
+def generate(source, output, core, layout, actual_input, enabled, *, is_macos=False):
     path = source / "src/arm64/linux/abi/arguments.json"
     contract = json.loads(path.read_text())
     for n, h in contract["source_owners"].items():
@@ -145,6 +145,11 @@ JSValue JS_FrameArgumentsRootBridge(JSContext *,JSValueConst,JSValueConst,JSValu
             enabled=True,
             generated_sha256=sha(p),
             architecture="actual AAPCS64 C aggregates and state-only opcode/child bridge",
+            scope=(
+                "Complete source-owned argument workers plus actual Darwin C root/constructor/scoped boundary and measured native entry/access/forwarding"
+                if is_macos
+                else record["scope"]
+            ),
             native_ready=True,
             native_access=True,
             native_forward_probe=True,

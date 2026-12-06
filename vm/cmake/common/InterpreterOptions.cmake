@@ -53,14 +53,14 @@ if(NOT DEFINED QJS_FRAME_BACKEND)
             WIN_X86_64
             CACHE
                 STRING
-                "Frame backend: PORTABLE, AUTO, WIN_X86_64, LINUX_X86_64, LINUX_AARCH64, MACOS_X86_64, ANDROID_ARM64 or WASM32_TURBO"
+                "Frame backend: PORTABLE, AUTO, WIN_X86_64, LINUX_X86_64, LINUX_AARCH64, MACOS_X86_64, MACOS_ARM64, ANDROID_ARM64 or WASM32_TURBO"
         )
     else()
         set(QJS_FRAME_BACKEND
             PORTABLE
             CACHE
                 STRING
-                "Frame backend: PORTABLE, AUTO, WIN_X86_64, LINUX_X86_64, LINUX_AARCH64, MACOS_X86_64, ANDROID_ARM64 or WASM32_TURBO"
+                "Frame backend: PORTABLE, AUTO, WIN_X86_64, LINUX_X86_64, LINUX_AARCH64, MACOS_X86_64, MACOS_ARM64, ANDROID_ARM64 or WASM32_TURBO"
         )
     endif()
 endif()
@@ -73,15 +73,18 @@ set_property(
              LINUX_X86_64
              LINUX_AARCH64
              MACOS_X86_64
+             MACOS_ARM64
              ANDROID_ARM64
              WASM32_TURBO)
 string(TOUPPER "${QJS_FRAME_BACKEND}" frame_requested)
-if(NOT frame_requested MATCHES
-   "^(PORTABLE|AUTO|WIN_X86_64|LINUX_X86_64|LINUX_AARCH64|MACOS_X86_64|ANDROID_ARM64|WASM32_TURBO)$"
+if(NOT
+   frame_requested
+   MATCHES
+   "^(PORTABLE|AUTO|WIN_X86_64|LINUX_X86_64|LINUX_AARCH64|MACOS_X86_64|MACOS_ARM64|ANDROID_ARM64|WASM32_TURBO)$"
 )
     message(
         FATAL_ERROR
-            "QJS_FRAME_BACKEND must be PORTABLE, AUTO, WIN_X86_64, LINUX_X86_64, LINUX_AARCH64, MACOS_X86_64, ANDROID_ARM64 or WASM32_TURBO"
+            "QJS_FRAME_BACKEND must be PORTABLE, AUTO, WIN_X86_64, LINUX_X86_64, LINUX_AARCH64, MACOS_X86_64, MACOS_ARM64, ANDROID_ARM64 or WASM32_TURBO"
     )
 endif()
 
@@ -128,6 +131,86 @@ if(frame_requested STREQUAL "AUTO" AND ANDROID)
     return()
 endif()
 
+set(_qjs_apple_target FALSE)
+if(CMAKE_SYSTEM_NAME MATCHES "^(Darwin|iOS|tvOS|visionOS)$")
+    set(_qjs_apple_target TRUE)
+endif()
+set(_qjs_darwin_target_arch "")
+set(_qjs_darwin_multi_arch FALSE)
+if(_qjs_apple_target)
+    if(CMAKE_OSX_ARCHITECTURES)
+        list(LENGTH CMAKE_OSX_ARCHITECTURES _qjs_osx_arch_count)
+        if(_qjs_osx_arch_count EQUAL 1)
+            list(GET CMAKE_OSX_ARCHITECTURES 0 _qjs_darwin_target_arch)
+        elseif(_qjs_osx_arch_count GREATER 1)
+            set(_qjs_darwin_multi_arch TRUE)
+        endif()
+    endif()
+    if(NOT _qjs_darwin_multi_arch AND NOT _qjs_darwin_target_arch)
+        if(CMAKE_C_COMPILER_TARGET MATCHES "^([^;-]+)-")
+            set(_qjs_darwin_target_arch "${CMAKE_MATCH_1}")
+        endif()
+    endif()
+    if(NOT _qjs_darwin_multi_arch
+       AND NOT _qjs_darwin_target_arch
+       AND CMAKE_C_FLAGS)
+        string(REGEX MATCHALL "(^|[ \t])-arch[ \t]+([^ \t;]+)" _qjs_cflag_archs "${CMAKE_C_FLAGS}")
+        list(LENGTH _qjs_cflag_archs _qjs_cflag_arch_count)
+        if(_qjs_cflag_arch_count GREATER 1)
+            set(_qjs_darwin_multi_arch TRUE)
+        elseif(_qjs_cflag_arch_count EQUAL 1)
+            string(REGEX REPLACE "^.*-arch[ \t]+" "" _qjs_darwin_target_arch "${_qjs_cflag_archs}")
+        elseif(CMAKE_C_FLAGS MATCHES "(^|[ \t])(--target=|-target[ \t]+)([^ \t;-]+)-")
+            set(_qjs_darwin_target_arch "${CMAKE_MATCH_3}")
+        endif()
+    endif()
+    if(NOT _qjs_darwin_multi_arch AND NOT _qjs_darwin_target_arch)
+        if(CMAKE_SYSTEM_NAME MATCHES "^(iOS|tvOS|visionOS)$")
+            set(_qjs_darwin_target_arch "arm64")
+        else()
+            set(_qjs_darwin_target_arch "${CMAKE_SYSTEM_PROCESSOR}")
+        endif()
+    endif()
+endif()
+
+if(frame_requested STREQUAL "AUTO" AND _qjs_darwin_multi_arch)
+    set(QJS_ENABLE_INTERP_FRAME OFF)
+    set(QJS_FRAME_BACKEND_EFFECTIVE PORTABLE)
+    set(frame_unavailable
+        "Multi-architecture Apple builds (CMAKE_OSX_ARCHITECTURES=${CMAKE_OSX_ARCHITECTURES}) use PORTABLE; build per-architecture slices and combine with lipo for native Mach-O backends"
+    )
+    message(STATUS "QuickJS frame AUTO fallback: ${frame_unavailable}")
+    foreach(
+        frame_option
+        DIAGNOSTICS
+        REGISTER_ABI
+        INTERNAL_ENTRY
+        TAIL_ENTRY
+        INLINE_WINDOW
+        ITERATOR_LITERAL
+        GLOBAL_BINDING
+        LEAF_ENTRY)
+        set(QJS_INTERP_FRAME_${frame_option} OFF)
+    endforeach()
+    message(
+        STATUS
+            "QuickJS frame backend: ${QJS_FRAME_BACKEND_EFFECTIVE} (requested ${frame_requested})")
+    file(
+        WRITE "${CMAKE_CURRENT_BINARY_DIR}/interpreter-backend.json"
+        "{\"schema\":1,\"requested\":\"${frame_requested}\",\"effective\":\"${QJS_FRAME_BACKEND_EFFECTIVE}\",\"fallback_reason\":\"${frame_unavailable}\"}\n"
+    )
+    return()
+endif()
+
+if(frame_requested STREQUAL "MACOS_ARM64"
+   OR (frame_requested STREQUAL "AUTO"
+       AND _qjs_apple_target
+       AND NOT _qjs_darwin_multi_arch
+       AND _qjs_darwin_target_arch MATCHES "^(arm64|aarch64|ARM64)$"
+      ))
+    include("${CMAKE_CURRENT_LIST_DIR}/../arm64/macos/InterpreterOptions.cmake")
+    return()
+endif()
 if(frame_requested STREQUAL "LINUX_AARCH64"
    OR (frame_requested STREQUAL "AUTO"
        AND CMAKE_SYSTEM_NAME STREQUAL "Linux"
@@ -138,9 +221,40 @@ endif()
 
 if(frame_requested STREQUAL "MACOS_X86_64"
    OR (frame_requested STREQUAL "AUTO"
-       AND CMAKE_SYSTEM_NAME STREQUAL "Darwin"
-       AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$"))
+       AND _qjs_apple_target
+       AND NOT _qjs_darwin_multi_arch
+       AND _qjs_darwin_target_arch MATCHES "^(x86_64|AMD64)$"
+      ))
     include("${CMAKE_CURRENT_LIST_DIR}/../x86/macos/InterpreterOptions.cmake")
+    return()
+endif()
+
+if(frame_requested STREQUAL "AUTO" AND _qjs_apple_target)
+    set(QJS_ENABLE_INTERP_FRAME OFF)
+    set(QJS_FRAME_BACKEND_EFFECTIVE PORTABLE)
+    set(frame_unavailable
+        "Unsupported Apple architecture '${_qjs_darwin_target_arch}' for native Mach-O backends; using PORTABLE"
+    )
+    message(STATUS "QuickJS frame AUTO fallback: ${frame_unavailable}")
+    foreach(
+        frame_option
+        DIAGNOSTICS
+        REGISTER_ABI
+        INTERNAL_ENTRY
+        TAIL_ENTRY
+        INLINE_WINDOW
+        ITERATOR_LITERAL
+        GLOBAL_BINDING
+        LEAF_ENTRY)
+        set(QJS_INTERP_FRAME_${frame_option} OFF)
+    endforeach()
+    message(
+        STATUS
+            "QuickJS frame backend: ${QJS_FRAME_BACKEND_EFFECTIVE} (requested ${frame_requested})")
+    file(
+        WRITE "${CMAKE_CURRENT_BINARY_DIR}/interpreter-backend.json"
+        "{\"schema\":1,\"requested\":\"${frame_requested}\",\"effective\":\"${QJS_FRAME_BACKEND_EFFECTIVE}\",\"fallback_reason\":\"${frame_unavailable}\"}\n"
+    )
     return()
 endif()
 
@@ -150,7 +264,13 @@ if(frame_requested STREQUAL "LINUX_X86_64"
     return()
 endif()
 
-include("${CMAKE_CURRENT_LIST_DIR}/../x86/win64/InterpreterOptions.cmake")
+if(_qjs_apple_target AND frame_requested STREQUAL "PORTABLE")
+    # Win64 defaults in the cache would override the Apple profile on a later AUTO configure.
+    set(QJS_ENABLE_INTERP_FRAME OFF)
+    set(QJS_FRAME_BACKEND_EFFECTIVE PORTABLE)
+else()
+    include("${CMAKE_CURRENT_LIST_DIR}/../x86/win64/InterpreterOptions.cmake")
+endif()
 if(NOT QJS_ENABLE_INTERP_FRAME)
     # Normal variables shadow cached feature preferences for a coherent fallback.
     foreach(

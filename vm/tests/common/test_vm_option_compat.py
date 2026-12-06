@@ -42,7 +42,9 @@ def check_pregen_realm(cmake, root, directory):
         }
         if listed:
             files[receipt] = hashlib.sha256((bundle / receipt).read_bytes()).hexdigest()
-        manifest = dict(schema=1, upstream_revision="test", property_ic="OFF", files=files)
+        manifest = dict(
+            schema=1, upstream_revision="test", property_ic="OFF", debug_build="OFF", files=files
+        )
         if field is not None:
             manifest["realm_isolation"] = field
         (bundle / "PREGEN-MANIFEST.json").write_text(json.dumps(manifest), encoding="utf-8")
@@ -144,6 +146,40 @@ def check_pregen_debug_build(cmake, root, directory):
     )
     if res.returncode == 0 or "sizeof(JSString)=40" not in res.stderr:
         raise AssertionError(("contradictory-manifest", res.stderr))
+
+    # Multi-config CMAKE_CONFIGURATION_TYPES must match bundle debug_build for every config
+    write_manifest("OFF", (header_rel, b"#define QJS_ABI_SIZE_JSString (24)\n"))
+    for cfg_types, ok in (
+        ("Release", True),
+        ("Release;RelWithDebInfo", True),
+        ("Debug;Release;RelWithDebInfo", False),
+        ("Debug", False),
+    ):
+        res = subprocess.run(
+            [cmake, f"-DCMAKE_CONFIGURATION_TYPES={cfg_types}", "-P", str(script)],
+            cwd=directory,
+            capture_output=True,
+            text=True,
+        )
+        if (res.returncode == 0) != ok:
+            raise AssertionError(("multi-config-release-bundle", cfg_types, res.stderr))
+        if not ok and "CMAKE_CONFIGURATION_TYPES" not in res.stderr:
+            raise AssertionError(("multi-config-release-msg", cfg_types, res.stderr))
+
+    write_manifest("ON", (layout_rel, b'{"sizes": {"JSString": 40}}\n'))
+    for cfg_types, ok in (
+        ("Debug", True),
+        ("Debug;Release", False),
+        ("Release", False),
+    ):
+        res = subprocess.run(
+            [cmake, f"-DCMAKE_CONFIGURATION_TYPES={cfg_types}", "-P", str(script)],
+            cwd=directory,
+            capture_output=True,
+            text=True,
+        )
+        if (res.returncode == 0) != ok:
+            raise AssertionError(("multi-config-debug-bundle", cfg_types, res.stderr))
 
 
 def main():
