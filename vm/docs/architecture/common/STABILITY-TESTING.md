@@ -1,0 +1,58 @@
+# QuickJS-Turbo Stability, Compliance & Fuzzing Architecture
+
+This document defines the production stability verification matrix for QuickJS-Turbo across four pillars: **standard compliance**, **memory stability**, **sandbox fault recovery**, and **continuous fuzzing**.
+
+## 1. Test Suites & Entrypoints
+
+| Pillar | Suite | Path | Gate / Invariant |
+| --- | --- | --- | --- |
+| Memory Stability | Systematic OOM Sweep | `vm/tests/common/stability/test_oom_sweep.c` | Deterministic `fail_at = 1..K` `malloc`/`realloc` failure sweep across 8 subsystems (compile slab, Property IC, generators/async, JSON/Date, RegExp/Unicode, collections/Proxy, bytecode round-trip, private-brand class init); strictly verifies every target ordinal rejects, `K + 1` succeeds, `max_align_t` allocator alignment, exact `live == 0 && bytes == 0`, and post-OOM recovery |
+| Memory Stability | Memory Soak & Drift Gate | `vm/tests/common/stability/test_soak_memory.c` | Multi-tenant `JSContext` churn + single-context IC/cycle-GC/rope/exception torture + `JS_SetGCThreshold(rt, 0)` bursts; strict `drift_pct <= 5.0%` and `peak_drift_pct <= 5.0%` over warmup baseline (no additive byte slack), `property_ic_bytes == 0` after `JS_PurgePropertyIC`, exact `live == 0 && bytes == 0` |
+| Fault Isolation | Sandbox Recovery | `vm/tests/common/stability/test_fault_recovery.c` | Clean recovery on the **same live `JSContext`** (verifying preserved global sentinel state) after 5 `JS_SetInterruptHandler` preemptions (including queued Promise microtask execution + healthy follow-up job), 5 `JS_SetMaxStackSize` exhaustions, and 20 verified `JS_SetMemoryLimit` OOM quota hits (with built-in negative controls rejecting `TypeError` and `InternalError: string too long`) |
+| Concurrency | Multi-Runtime MT Torture | `vm/tests/common/stability/test_mt_runtime.c` | Concurrent isolated `JSRuntime` workers exercising native VMs, `#private`, JSON/Date, RegExp, `JS_RunGC`, and `JS_PurgePropertyIC` (Release + TSan) |
+| Standard Compliance | Bytecode Round-Trip | `vm/tests/common/stability/test_bytecode_roundtrip.c` | Exact output parity between `JS_Eval` and `JS_WriteObject` -> `JS_ReadObject` -> `JS_EvalFunction` across 8 engine-compiled ES2023+ programs + 200 truncated/bit-flipped `JS_ReadObject` resilience cases |
+| Standard Compliance | Ecosystem Differential Oracle | `vm/tests/common/stability/test_ecosystem_differential.py` | 12 real-world & spec-edge JS workloads compared bit-for-bit against Stock QuickJS-NG 0.17 (`QJS_ENABLE_TURBO=OFF`); requires both engines to exit `0` with identical non-empty stdout |
+| Fuzzing | Bytecode Deserializer Fuzz | `vm/tests/common/fuzzing/fuzz_bytecode_read.c` | LibFuzzer (`LLVMFuzzerTestOneInput`) + standalone smoke (`QJS_FUZZ_STANDALONE=1`) strictly fuzzing untrusted `JS_ReadObject` deserialization and teardown (never executes arbitrary untrusted fuzzer bytes; trusted bytecode execution is covered separately by `stability-bytecode-roundtrip`) |
+| Fuzzing | RegExp & JSON Fuzz | `vm/tests/common/fuzzing/fuzz_regexp_json.c` | LibFuzzer + standalone smoke targeting `libregexp` and `JSON.parse`/`JSON.stringify` fast paths |
+| Fuzzing | Grammar Differential Fuzz | `vm/tests/common/fuzzing/fuzz_eval_diff.py` | Seeded ES2023+ random program generator comparing QuickJS-Turbo vs Stock QuickJS-NG; requires positive `--count`, both engines exiting `0`, recognizable `FUZZ_RES:` stdout marker, and exact output match |
+| Harness | CTest Exit + Marker Wrapper | `vm/tests/common/stability/run_stability_test.py` | Enforces **both** `returncode == 0` and required stdout marker regex for all 7 `stability-*` CTests (preventing `PASS_REGULAR_EXPRESSION` from masking non-zero exit codes) |
+
+## 2. CI Execution Tiers
+
+- **L1 (Every PR — `ci.yml` + `test262.yml`)**:
+  - All 7 C stability & fuzz-smoke targets run via CTest (`stability-*`, wrapped by `run_stability_test.py`) on every platform build (Linux x86-64/ARM64, Windows MSVC/MinGW, macOS x86-64/Portable, Linux ASan+UBSan, and WASI `WASM32_TURBO` via `--no-tests=error`).
+  - Full Test262 on 6 targets (`linux-x86_64`, `linux-aarch64`, `macos-x86_64`, `windows-msvc`, `windows-mingw`, `portable`).
+- **L2 (Nightly & Manual — `stability.yml` + `test262.yml`)**:
+  - `LINUX_X86_64` and `LINUX_AARCH64` (`RelWithDebInfo`) plus `PORTABLE` (`Debug`, `DUMP_LEAKS`) with `QJS_OOM_SWEEP_FULL=1` (exhaustive `N=1..K`) and scaled soak (`QJS_SOAK_SCALE=6`).
+  - `PORTABLE` ASan + LSan (`detect_leaks=1`) + UBSan with `QJS_OOM_SWEEP_FULL=1`, Clang TSan (`--threads 8 --rounds 80`), and `QJS_ENABLE_GC_STRESS=ON` (`FORCE_GC_AT_MALLOC`).
+  - Turbo (`IC=ON` & `QJS_DISABLE_PROPERTY_IC=1`) vs Stock QuickJS-NG differential ecosystem oracle + grammar fuzzer.
+  - Clang libFuzzer (`-fsanitize=fuzzer,address,undefined`) smoke on `fuzz_bytecode_read` and `fuzz_regexp_json`.
+  - WASI `WASM32_TURBO` stability suite executed on Wasmtime with `--no-tests=error`.
+  - Scheduled Test262 variants: `linux-x86_64-ic-off` (`--extra-env QJS_DISABLE_PROPERTY_IC=1`) and `linux-gc-stress` (`QJS_ENABLE_GC_STRESS=ON`).
+
+## 3. Local Reproduction Commands
+
+```sh
+# 1. Native RelWithDebInfo + exhaustive OOM sweep + scaled soak
+CC=gcc-13 cmake -S vm -B build/stab-native -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+  -DQJS_FRAME_BACKEND=LINUX_X86_64 -DQJS_FRAME_BUILD_TESTS=ON -DQJS_BUILD_WERROR=ON
+cmake --build build/stab-native --parallel --target \
+  stability-oom-sweep stability-soak-memory stability-fault-recovery \
+  stability-mt-runtime stability-bytecode-roundtrip \
+  stability-fuzz-bytecode-read stability-fuzz-regexp-json
+QJS_OOM_SWEEP_FULL=1 QJS_SOAK_SCALE=4 ctest --test-dir build/stab-native --no-tests=error -R '^stability-' --output-on-failure --verbose
+
+# 2. PORTABLE ASan + LSan + UBSan (with exhaustive OOM sweep)
+CC=gcc-13 cmake -S vm -B build/stab-asan -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+  -DQJS_FRAME_BACKEND=PORTABLE -DQJS_ENABLE_ASAN=ON -DQJS_ENABLE_UBSAN=ON -DQJS_FRAME_BUILD_TESTS=ON
+cmake --build build/stab-asan --parallel --target \
+  stability-oom-sweep stability-soak-memory stability-fault-recovery \
+  stability-mt-runtime stability-bytecode-roundtrip \
+  stability-fuzz-bytecode-read stability-fuzz-regexp-json
+ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 QJS_OOM_SWEEP_FULL=1 QJS_SOAK_SCALE=2 \
+  ctest --test-dir build/stab-asan --no-tests=error -R '^stability-' --output-on-failure --verbose
+
+# 3. Differential Ecosystem Oracle & Grammar Fuzzer (Turbo vs Stock NG)
+python3 -B vm/tests/common/stability/test_ecosystem_differential.py --candidate build/turbo/qjs --reference build/stock/qjs
+python3 -B vm/tests/common/fuzzing/fuzz_eval_diff.py --candidate build/turbo/qjs --reference build/stock/qjs --count 200
+```

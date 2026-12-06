@@ -2262,6 +2262,70 @@ fixes.append(
     )
 )
 
+# Guard upstream js_parse_class & resolve_labels DynBuf OOM writes (same-line, 0 line drift).
+oom_guards = (
+    (
+        "    put_u32(fd->byte_code.buf + ctor_cpool_offset, ctor_fd->parent_cpool_idx);",
+        "    if (dbuf_error(&fd->byte_code)) goto fail; put_u32(fd->byte_code.buf + ctor_cpool_offset, ctor_fd->parent_cpool_idx);",
+        "js_parse_class ctor_cpool_offset OOM guard",
+    ),
+    (
+        "            cf->fields_init_fd->byte_code.buf[cf->brand_push_pos] = OP_push_true;",
+        "            if (dbuf_error(&cf->fields_init_fd->byte_code)) goto fail; cf->fields_init_fd->byte_code.buf[cf->brand_push_pos] = OP_push_true;",
+        "js_parse_class brand_push_pos OOM guard",
+    ),
+    (
+        "                    re_next = re->next;\n                    switch (re->size) {",
+        "                    re_next = re->next;\n                    if (!dbuf_error(&bc_out) && (size_t)re->addr + (size_t)re->size <= bc_out.size) switch (re->size) {",
+        "resolve_labels bc_out OOM relocation guard",
+    ),
+    (
+        "    /* recompute scope linkage */\n    for (scope = 0; scope < fd->scope_count; scope++) {",
+        "    /* recompute scope linkage */\n    if (dbuf_error(&fd->byte_code) || dbuf_error(&fd->pc2line)) { JS_ThrowOutOfMemory(ctx); goto fail; } for (scope = 0; scope < fd->scope_count; scope++) {",
+        "js_create_function truncated byte_code OOM guard",
+    ),
+    (
+        "    for (i = 0, jp = s->jump_slots; i < s->jump_count; i++, jp++) {",
+        "    for (i = 0, jp = s->jump_slots; !dbuf_error(&bc_out) && i < s->jump_count; i++, jp++) {",
+        "resolve_labels jump_slots shrink OOM guard",
+    ),
+    (
+        " fail:\n    /* XXX: not safe */\n    dbuf_free(&bc_out);",
+        " fail:\n    for (i = 0; i < s->label_count; i++) { for (re = label_slots[i].first_reloc; re != NULL; re = re_next) { re_next = re->next; js_free(ctx, re); } label_slots[i].first_reloc = NULL; }\n    dbuf_free(&bc_out);",
+        "resolve_labels fail path RelocEntry leak fix",
+    ),
+    (
+        "        if (dbuf_claim(bc, chunk_size))\n            return -1;\n        dbuf_put(bc, bc->buf + pos_next, chunk_size);",
+        "        if (dbuf_error(bc) || !bc->buf || dbuf_claim(bc, chunk_size))\n            return -1;\n        dbuf_put(bc, bc->buf + pos_next, chunk_size);",
+        "js_parse_for_in_of bc->buf OOM guard",
+    ),
+    (
+        "                if (dbuf_claim(bc, chunk_size))\n                    return -1;\n                dbuf_put(bc, bc->buf + pos_cont, chunk_size);",
+        "                if (dbuf_error(bc) || !bc->buf || dbuf_claim(bc, chunk_size))\n                    return -1;\n                dbuf_put(bc, bc->buf + pos_cont, chunk_size);",
+        "js_parse_for bc->buf OOM guard",
+    ),
+    (
+        "    if (js_resize_array(s->ctx, (void *)&fd->cpool, sizeof(fd->cpool[0]),\n"
+        "                        &fd->cpool_size, fd->cpool_count + 1))\n"
+        "        return -1;",
+        "    if (js_resize_array(s->ctx, (void *)&fd->cpool, sizeof(fd->cpool[0]),\n"
+        "                        &fd->cpool_size, fd->cpool_count + 1))\n"
+        "        { JS_FreeValue(s->ctx, val); return -1; }",
+        "cpool_add OOM val leak fix",
+    ),
+)
+for oom_old, oom_new, oom_desc in oom_guards:
+    assert oom_old.count("\n") == oom_new.count("\n")
+    if patched.count(oom_old) != 1:
+        raise ValueError(f"{oom_desc} anchor changed")
+    patched = patched.replace(oom_old, oom_new, 1)
+fixes.append(
+    dict(
+        mechanism="Parser class-init & label-relocation DynBuf OOM write guards",
+        source="tools/common/backports/backport-core.py",
+    )
+)
+
 if args.debugger:
     from debugger import core_overlay as debugger_overlay
 

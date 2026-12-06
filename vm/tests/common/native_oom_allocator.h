@@ -1,9 +1,27 @@
 /* Shared exact-allocation fault and leak ledger for public API fixtures. MIT. */
 #ifndef QJS_TEST_OOM_ALLOCATOR_H
 #define QJS_TEST_OOM_ALLOCATOR_H
+#include <stddef.h>
+#if defined(_MSC_VER)
+#define QJS_TEST_ALLOC_ALIGN (sizeof(void *) * 2u)
+typedef union {
+    size_t bytes;
+    unsigned char pad[QJS_TEST_ALLOC_ALIGN];
+} Header;
+#elif defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L
+#define QJS_TEST_ALLOC_ALIGN (_Alignof(max_align_t))
+typedef struct {
+    _Alignas(max_align_t) size_t bytes;
+    size_t reserved;
+} Header;
+_Static_assert(sizeof(Header) % _Alignof(max_align_t) == 0,
+               "Header size must preserve max_align_t alignment");
+#else
+#define QJS_TEST_ALLOC_ALIGN (sizeof(void *) * 2u)
 typedef struct {
     size_t bytes, reserved;
 } Header;
+#endif
 typedef struct {
     size_t live, bytes, peak, sequence, fail_at;
     size_t reallocs, requested, max_request;

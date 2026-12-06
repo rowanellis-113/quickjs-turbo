@@ -727,9 +727,12 @@ jobs:
             -DCMAKE_CROSSCOMPILING_EMULATOR="$WASMTIME;--dir=/"
           python3 -c 'import json; d = json.load(open("build/wasi-tests/vm/interpreter-backend.json", encoding="utf-8")); assert d["effective"] == "WASM32_TURBO", d; print("Verified effective backend:", d["effective"])'
           cmake --build build/wasi-tests --parallel 4 --target \
-            qjs_exe interpreter-test-wasm32_turbo interpreter-test-compiler_memory
+            qjs_exe interpreter-test-wasm32_turbo interpreter-test-compiler_memory \
+            stability-oom-sweep stability-soak-memory stability-fault-recovery \
+            stability-mt-runtime stability-bytecode-roundtrip \
+            stability-fuzz-bytecode-read stability-fuzz-regexp-json
 
-          FILTER='^(interpreter-wasm32-turbo|interpreter-p0-p2-opt|interpreter-compiler-memory-contracts|interpreter-compiler-memory)$'
+          FILTER='^(interpreter-wasm32-turbo|interpreter-p0-p2-opt|interpreter-compiler-memory-contracts|interpreter-compiler-memory|stability-oom-sweep|stability-soak-memory|stability-fault-recovery|stability-mt-runtime|stability-bytecode-roundtrip|stability-fuzz-bytecode-read|stability-fuzz-regexp-json)$'
           ctest --test-dir build/wasi-tests/vm -N -R "$FILTER" | python3 -c '
           import re, sys
           names = set(re.findall(r"Test\s+#\d+:\s+(\S+)", sys.stdin.read()))
@@ -738,9 +741,16 @@ jobs:
               "interpreter-p0-p2-opt",
               "interpreter-compiler-memory-contracts",
               "interpreter-compiler-memory",
+              "stability-oom-sweep",
+              "stability-soak-memory",
+              "stability-fault-recovery",
+              "stability-mt-runtime",
+              "stability-bytecode-roundtrip",
+              "stability-fuzz-bytecode-read",
+              "stability-fuzz-regexp-json",
           }
           assert expected.issubset(names), f"Missing CTest registrations: {sorted(expected - names)} (saw {sorted(names)})"
-          print("Verified all 4 WASI CTest targets registered:", sorted(expected))
+          print("Verified all 11 WASI CTest targets registered:", sorted(expected))
           '
           ctest --test-dir build/wasi-tests/vm --no-tests=error --output-on-failure -R "$FILTER"
 
