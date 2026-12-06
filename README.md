@@ -3,7 +3,8 @@
 # ⚡ QuickJS-Turbo
 
 **`V8 --jitless` speed in a QuickJS-sized binary.**<br>
-Zero JIT · `0 RWX` · 100% `quickjs.h` drop-in on [QuickJS-NG](https://github.com/quickjs-ng/quickjs) `0.17.0`
+Zero JIT · `0 RWX` · 100% `quickjs.h` drop-in on [QuickJS-NG](https://github.com/quickjs-ng/quickjs) `0.17.0`<br>
+<sub>Focused on performance &amp; developer experience; ECMAScript standards &amp; compatibility track upstream QuickJS-NG directly.</sub>
 
 [![CI](https://github.com/rowanellis-113/quickjs-turbo/actions/workflows/ci.yml/badge.svg)](https://github.com/rowanellis-113/quickjs-turbo/actions/workflows/ci.yml)
 [![Test262](https://github.com/rowanellis-113/quickjs-turbo/actions/workflows/test262.yml/badge.svg)](https://github.com/rowanellis-113/quickjs-turbo/actions/workflows/test262.yml)
@@ -118,10 +119,12 @@ cmake --build build/wasi --target qjs_exe --parallel
 
 ## Highlights
 
+QuickJS-Turbo focuses on **performance and developer experience** — ECMAScript standards and language compatibility track upstream [QuickJS-NG](https://github.com/quickjs-ng/quickjs) directly.
+
 - **Zero JIT, `0 RWX`** — AOT native assembly VMs with DWARF CFI, Win64 SEH, and CET-IBT.
-- **100% `quickjs.h` Drop-In** — Unmodified QuickJS-NG `0.17.0` C API plus optional `quickjs-turbo.h`.
+- **Developer Experience** — 100% `quickjs.h` drop-in, Chrome DevTools / CDP inspector, and prebuilt SDKs across 8 targets.
 - **Lean Memory** — Shared source slabs and hybrid GC keep memory ~3× below Node.
-- **Low-Coupling Overlay** — All changes live in `vm/` over byte-identical QuickJS-NG root files, keeping upstream syncs fast and low-cost.
+- **Low-Coupling Upstream Sync** — All Turbo code stays isolated in `vm/` over byte-identical QuickJS-NG root files, keeping upstream rebases fast and low-cost.
 
 ## Platforms
 
