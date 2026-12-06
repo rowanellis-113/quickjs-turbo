@@ -249,9 +249,7 @@ def parse_compact_unwind(unwind_text, text_base):
                 f"for range [{hex(page_lo)}..{hex(page_hi)})"
             )
         page_entries = [
-            (addr, enc)
-            for addr, enc in pages_by_offset[page_off]
-            if page_lo <= addr < page_hi
+            (addr, enc) for addr, enc in pages_by_offset[page_off] if page_lo <= addr < page_hi
         ]
         page_entries.sort(key=lambda item: item[0])
         if not page_entries:
