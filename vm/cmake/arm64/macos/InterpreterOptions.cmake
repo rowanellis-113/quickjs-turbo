@@ -2,13 +2,14 @@
 # AUTO falls back safely to PORTABLE on unsupported toolchains or sanitizers;
 # explicit MACOS_ARM64 fails fast.
 set(frame_unavailable "")
-if(NOT CMAKE_SYSTEM_NAME STREQUAL "Darwin"
+if(NOT CMAKE_SYSTEM_NAME MATCHES "^(Darwin|iOS|tvOS|visionOS)$"
    OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8
    OR NOT CMAKE_C_COMPILER_ID MATCHES "Clang"
    OR (NOT QJS_USE_PREGEN_ASM AND NOT CMAKE_GENERATOR STREQUAL "Ninja")
    OR CMAKE_VERSION VERSION_LESS 3.20)
     set(frame_unavailable
-        "MACOS_ARM64 requires macOS LP64, AppleClang/Clang, CMake 3.20+ and Ninja")
+        "MACOS_ARM64 requires Apple Darwin/iOS/tvOS/visionOS LP64, AppleClang/Clang, CMake 3.20+ and Ninja"
+    )
 elseif(
     BUILD_SHARED_LIBS
     OR QJS_BUILD_CLI_STATIC
@@ -115,6 +116,7 @@ function(_qjs_macos_arm64_check_abi)
             "${_source}" qjs_arm64_abi qjs-core
             CMAKE_FLAGS
                 "${_config_flag}"
+                "-DCMAKE_SYSTEM_NAME:STRING=${CMAKE_SYSTEM_NAME}"
                 "-DCMAKE_C_COMPILER:FILEPATH=${CMAKE_C_COMPILER}"
                 "-DCMAKE_C_COMPILER_TARGET:STRING=${CMAKE_C_COMPILER_TARGET}"
                 "-DCMAKE_OSX_ARCHITECTURES:STRING=${CMAKE_OSX_ARCHITECTURES}"
@@ -176,9 +178,18 @@ cmake_policy(POP)
 if(NOT frame_unavailable)
     include(CheckCSourceCompiles)
     unset(QJS_MACOS_ARM64_VM_TARGET CACHE)
+    set(_qjs_saved_try_compile_type "${CMAKE_TRY_COMPILE_TARGET_TYPE}")
+    if(NOT CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+        set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+    endif()
     check_c_source_compiles(
-        "#if !defined(__APPLE__) || !defined(__aarch64__) || !defined(__LP64__) || __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__\n#error macOS ARM64 LE LP64 required\n#endif\n#if defined(__ARM_FEATURE_BTI_DEFAULT) || defined(__ARM_FEATURE_PAC_DEFAULT)\n#error BTI/PAC not qualified\n#endif\n_Static_assert(sizeof(long)==8 && sizeof(void*)==8,\"LP64\");\nint main(void){return 0;}"
+        "#if !defined(__APPLE__) || !defined(__aarch64__) || !defined(__LP64__) || __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__\n#error Apple ARM64 LE LP64 required\n#endif\n#if defined(__ARM_FEATURE_BTI_DEFAULT) || defined(__ARM_FEATURE_PAC_DEFAULT)\n#error BTI/PAC not qualified\n#endif\n_Static_assert(sizeof(long)==8 && sizeof(void*)==8,\"LP64\");\nint main(void){return 0;}"
         QJS_MACOS_ARM64_VM_TARGET)
+    if(_qjs_saved_try_compile_type)
+        set(CMAKE_TRY_COMPILE_TARGET_TYPE "${_qjs_saved_try_compile_type}")
+    else()
+        unset(CMAKE_TRY_COMPILE_TARGET_TYPE)
+    endif()
     if(NOT QJS_MACOS_ARM64_VM_TARGET)
         set(frame_unavailable
             "MACOS_ARM64 requires an actual Darwin ARM64 LE LP64 compiler without BTI/PAC")

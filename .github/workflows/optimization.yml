@@ -37,7 +37,7 @@ jobs:
           - {os: ubuntu-24.04, backend: LINUX_X86_64, cc: gcc-13}
           - {os: ubuntu-24.04-arm, backend: LINUX_AARCH64, cc: gcc-13}
           - {os: macos-15-intel, backend: MACOS_X86_64, cc: clang}
-          - {os: macos-15, backend: PORTABLE, cc: clang}
+          - {os: macos-15, backend: MACOS_ARM64, cc: clang}
           - {os: ubuntu-24.04, backend: PORTABLE, cc: gcc-13}
           - {os: windows-latest, backend: WIN_X86_64, cc: cl}
           - {os: windows-latest, backend: WIN_X86_64, cc: clang-cl}
@@ -62,7 +62,7 @@ jobs:
         if: runner.os != 'Windows'
         shell: bash
         run: |
-          if [[ "$RUNNER_OS" == macOS && "$BACKEND" == PORTABLE ]]; then test "$(uname -m)" = arm64; fi
+          if [[ "$RUNNER_OS" == macOS && "$BACKEND" == MACOS_ARM64 ]]; then test "$(uname -m)" = arm64; fi
           symbols=()
           if [[ "$BACKEND" == LINUX_AARCH64 ]]; then
             symbols+=("-DCMAKE_ASM_FLAGS=-Wa,-L" "-DCMAKE_EXE_LINKER_FLAGS=-Wl,--discard-none")

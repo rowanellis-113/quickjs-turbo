@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Build iOS / iPadOS (and optional macOS ARM64) static SDKs and package an Apple XCFramework.
+# Build native ARM64 Mach-O static SDKs for iOS / iPadOS (and optional macOS ARM64)
+# and package them into QuickJSTurbo.xcframework.
 #
 # Usage:
-#   bash vm/tools/arm64/build/product-ios-arm64.sh [build_root] [out_dir] [--with-macos]
+#   bash vm/tools/arm64/build/product-ios-arm64.sh [build_root] [out_dir] [--with-macos] [--portable]
 #
 # Environment overrides:
 #   IOS_DEPLOYMENT_TARGET    Minimum iOS / iPadOS deployment target (default: 14.0)
@@ -12,14 +13,16 @@ set -eu
 
 task_root=$(CDPATH= cd -- "$(dirname -- "$0")/../../.." && pwd)
 task_repo=$(dirname -- "$task_root")
-build_root="$task_repo/build/apple-sdk"
-out_dir="$task_repo/out/apple-sdk"
+build_root="$task_repo/build/apple-arm64-sdk"
+out_dir="$task_repo/out/apple-arm64-sdk"
 with_macos=0
+backend="MACOS_ARM64"
 
 pos=0
 for arg in "$@"; do
     case "$arg" in
         --with-macos) with_macos=1 ;;
+        --portable) backend="PORTABLE" ;;
         *)
             pos=$((pos + 1))
             if [ "$pos" -eq 1 ]; then
@@ -62,11 +65,13 @@ build_ios_slice() {
         -DCMAKE_OSX_SYSROOT="$sysroot" \
         -DCMAKE_OSX_ARCHITECTURES=arm64 \
         -DCMAKE_OSX_DEPLOYMENT_TARGET="$ios_target" \
-        -DQJS_FRAME_BACKEND=PORTABLE \
+        -DQJS_FRAME_BACKEND="$backend" \
         -DQJS_BUILD_CLI=OFF \
         -DQJS_ENABLE_INSTALL=ON \
         -DQJS_PROPERTY_IC=ON \
         -DCMAKE_INSTALL_PREFIX="$pdir"
+    python3 -c 'import json,sys; d=json.load(open(sys.argv[1],encoding="utf-8")); assert d["effective"]==sys.argv[2], d' \
+        "$bdir/interpreter-backend.json" "$backend"
     cmake --build "$bdir" --parallel "$jobs"
     cmake --install "$bdir"
     write_modulemap "$pdir/include"
@@ -89,11 +94,13 @@ if [ "$with_macos" -eq 1 ]; then
         -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_OSX_ARCHITECTURES=arm64 \
         -DCMAKE_OSX_DEPLOYMENT_TARGET="$macos_target" \
-        -DQJS_FRAME_BACKEND=MACOS_ARM64 \
+        -DQJS_FRAME_BACKEND="$backend" \
         -DQJS_BUILD_CLI=OFF \
         -DQJS_ENABLE_INSTALL=ON \
         -DQJS_PROPERTY_IC=ON \
         -DCMAKE_INSTALL_PREFIX="$pdir"
+    python3 -c 'import json,sys; d=json.load(open(sys.argv[1],encoding="utf-8")); assert d["effective"]==sys.argv[2], d' \
+        "$bdir/interpreter-backend.json" "$backend"
     cmake --build "$bdir" --parallel "$jobs"
     cmake --install "$bdir"
     write_modulemap "$pdir/include"
@@ -106,4 +113,4 @@ fi
 xcf_out="$out_dir/QuickJSTurbo.xcframework"
 rm -rf "$xcf_out"
 xcodebuild -create-xcframework "${xcf_args[@]}" -output "$xcf_out"
-printf '%s\n' "Apple XCFramework created: $xcf_out"
+printf '%s\n' "Apple ARM64 ($backend) XCFramework created: $xcf_out"

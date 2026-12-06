@@ -21,6 +21,8 @@ on:
           - all
           - linux-x86_64
           - linux-aarch64
+          - macos-arm64
+          - macos-x86_64
           - windows-msvc
           - windows-mingw
           - portable
@@ -365,3 +367,101 @@ jobs:
             build/test262-mingw/report.json
             build/test262-mingw/windows-mingw.stdout
             build/test262-mingw/windows-mingw.stderr
+
+  macos-arm64:
+    name: Test262 macOS ARM64
+    if: github.event_name != 'workflow_dispatch' || inputs.target == 'all' || inputs.target == 'macos-arm64'
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Cache pinned Test262 corpus
+        id: cache-test262
+        uses: actions/cache@v6
+        with:
+          path: |
+            test262
+            .git/modules/test262
+          key: test262-5ef1e5723be95296f36afb0386676fed0205869c-${{ runner.os }}
+
+      - name: Initialize pinned Test262 corpus
+        if: steps.cache-test262.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          git -c core.autocrlf=false -c submodule.test262.update=checkout submodule update --init --checkout --depth 1 test262 \
+            || git -c core.autocrlf=false -c submodule.test262.update=checkout submodule update --init --checkout test262
+
+      - name: Build MACOS_ARM64 run-test262 & run Test262
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v ninja >/dev/null 2>&1 || brew install ninja
+          cmake -S vm -B build/test262-macos-arm64 -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DQJS_FRAME_BACKEND=MACOS_ARM64 \
+            -DQJS_FRAME_BUILD_TESTS=OFF \
+            -DQJS_PROPERTY_IC=ON
+          cmake --build build/test262-macos-arm64 --target run-test262 --parallel 4
+          python3 -B vm/ci/verify_test262.py \
+            --runner build/test262-macos-arm64/run-test262 \
+            --name macos-arm64 \
+            --output build/test262-macos-arm64/report.json
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: test262-macos-arm64
+          path: |
+            build/test262-macos-arm64/report.json
+            build/test262-macos-arm64/macos-arm64.stdout
+            build/test262-macos-arm64/macos-arm64.stderr
+
+  macos-x86_64:
+    name: Test262 macOS x86-64
+    if: github.event_name != 'workflow_dispatch' || inputs.target == 'all' || inputs.target == 'macos-x86_64'
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Cache pinned Test262 corpus
+        id: cache-test262
+        uses: actions/cache@v6
+        with:
+          path: |
+            test262
+            .git/modules/test262
+          key: test262-5ef1e5723be95296f36afb0386676fed0205869c-${{ runner.os }}
+
+      - name: Initialize pinned Test262 corpus
+        if: steps.cache-test262.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          git -c core.autocrlf=false -c submodule.test262.update=checkout submodule update --init --checkout --depth 1 test262 \
+            || git -c core.autocrlf=false -c submodule.test262.update=checkout submodule update --init --checkout test262
+
+      - name: Build MACOS_X86_64 run-test262 & run Test262
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v ninja >/dev/null 2>&1 || brew install ninja
+          cmake -S vm -B build/test262-macos-x86_64 -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DQJS_FRAME_BACKEND=MACOS_X86_64 \
+            -DQJS_FRAME_BUILD_TESTS=OFF \
+            -DQJS_PROPERTY_IC=ON
+          cmake --build build/test262-macos-x86_64 --target run-test262 --parallel 4
+          python3 -B vm/ci/verify_test262.py \
+            --runner build/test262-macos-x86_64/run-test262 \
+            --name macos-x86_64 \
+            --output build/test262-macos-x86_64/report.json
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: test262-macos-x86_64
+          path: |
+            build/test262-macos-x86_64/report.json
+            build/test262-macos-x86_64/macos-x86_64.stdout
+            build/test262-macos-x86_64/macos-x86_64.stderr

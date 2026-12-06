@@ -62,6 +62,34 @@ def find_xcode_tool(name):
     raise FileNotFoundError(f"Required macOS Xcode Command Line Tool not found: {name}")
 
 
+def compiler_target_triple(compiler, flags=()):
+    """Query compiler -dumpmachine while honoring cross-target Apple/Clang flags."""
+    cmd = [compiler]
+    i = 0
+    flags = list(flags)
+    while i < len(flags):
+        flag = flags[i]
+        if flag in ("-arch", "-target", "--target", "-isysroot") and i + 1 < len(flags):
+            cmd.extend([flag, flags[i + 1]])
+            i += 2
+            continue
+        if flag.startswith(
+            (
+                "--target=",
+                "-mmacosx-version-min=",
+                "-miphoneos-version-min=",
+                "-mios-version-min=",
+                "-mios-simulator-version-min=",
+                "-mtvos-version-min=",
+                "-mxros-version-min=",
+            )
+        ):
+            cmd.append(flag)
+        i += 1
+    cmd.append("-dumpmachine")
+    return subprocess.check_output(cmd, text=True).strip()
+
+
 def verify_adapt_receipt(adapt, generated_dir, *, label="macOS"):
     """Verify MACOS-ADAPT.json completeness and SHA-256 hashes of all adapted inputs."""
     generated_dir = Path(generated_dir)

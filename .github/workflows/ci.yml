@@ -66,6 +66,7 @@ jobs:
           python -B vm/tests/x86/linux/test_elf_machine_x86.py
           python -B vm/tests/arm64/test_elf_machine_arm64.py
           python -B vm/tests/x86/macos/test_macho_x86.py
+          python -B vm/tests/arm64/test_macho_arm64.py
           python -B vm/ci/release_version.py
           python -B vm/ci/test_ci_helpers.py
 
@@ -502,3 +503,99 @@ jobs:
             -DCMAKE_PREFIX_PATH="$PWD/out/sdk-macos-x86_64"
           cmake --build build/consumer-macos-x86_64 --parallel 4
           ctest --test-dir build/consumer-macos-x86_64 --output-on-failure
+
+      - name: Verify cross-compiled MACOS_ARM64 slice via AUTO
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -S vm -B build/macos-x64-cross-arm64 -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0 \
+            -DQJS_FRAME_BACKEND=AUTO \
+            -DQJS_PROPERTY_IC=ON \
+            -DQJS_BUILD_CLI=OFF \
+            -DQJS_ENABLE_INSTALL=ON \
+            -DCMAKE_INSTALL_PREFIX="$PWD/out/sdk-macos-cross-arm64"
+          python3 -c 'import json; d = json.load(open("build/macos-x64-cross-arm64/interpreter-backend.json", encoding="utf-8")); assert d["effective"] == "MACOS_ARM64", d; print("Verified cross-arch AUTO backend:", d["effective"])'
+          cmake --build build/macos-x64-cross-arm64 --parallel 4
+          cmake --install build/macos-x64-cross-arm64
+          test "$(lipo -archs out/sdk-macos-cross-arm64/lib/libqjs.a)" = "arm64"
+
+  macos-arm64:
+    name: macOS ARM64 & Apple Targets (MACOS_ARM64 + MACOS_X86_64)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build, CTest & install MACOS_ARM64 native SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v ninja >/dev/null 2>&1 || brew install ninja
+          QJS_BUILD_JOBS=4 \
+            bash vm/tools/arm64/build/product-macos-arm64.sh \
+              build/macos-arm64-native \
+              out/sdk-macos-arm64
+          python3 -B vm/ci/check_sdk_probes.py --build build/macos-arm64-native --sdk out/sdk-macos-arm64
+          python3 -c 'import json; d = json.load(open("build/macos-arm64-native/BUILD.json", encoding="utf-8")); assert d["backend"] == "MACOS_ARM64" and d["wx_clean"] and d["PIE"] and d["nonexec_stack"], d; print("Verified MACOS_ARM64 BUILD.json")'
+          cmake -S vm/tests/common/consumer -B build/consumer-macos-arm64 -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH="$PWD/out/sdk-macos-arm64"
+          cmake --build build/consumer-macos-arm64 --parallel 4
+          ctest --test-dir build/consumer-macos-arm64 --output-on-failure
+
+      - name: Verify Python-free pregen bundle on MACOS_ARM64
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B vm/tools/common/export-pregen.py \
+            --source vm \
+            --build build/macos-arm64-native \
+            --output out/pregen-macos-arm64
+          cmake -S vm -B build/macos-arm64-pregen -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DQJS_FRAME_BACKEND=MACOS_ARM64 \
+            -DQJS_USE_PREGEN_ASM=ON \
+            -DQJS_PREGEN_DIR="$PWD/out/pregen-macos-arm64" \
+            -DQJS_PROPERTY_IC=ON \
+            -DQJS_FRAME_BUILD_TESTS=ON
+          cmake --build build/macos-arm64-pregen --parallel 4
+          ctest --test-dir build/macos-arm64-pregen --no-tests=error --output-on-failure --parallel 4
+
+      - name: Verify cross-arch macOS x86_64 & iOS/iPadOS native AUTO targets
+        shell: bash
+        run: |
+          set -euo pipefail
+          check_apple_target() {
+            local slug="$1" sys_name="$2" sysroot="$3" arch="$4" deploy="$5" expected="$6"
+            local bdir="build/apple-${slug}"
+            local extra=()
+            if [[ -n "$sys_name" ]]; then extra+=("-DCMAKE_SYSTEM_NAME=${sys_name}"); fi
+            if [[ -n "$sysroot" ]]; then extra+=("-DCMAKE_OSX_SYSROOT=${sysroot}"); fi
+            cmake -S vm -B "$bdir" -G Ninja \
+              ${extra[@]+"${extra[@]}"} \
+              -DCMAKE_BUILD_TYPE=Release \
+              -DCMAKE_OSX_ARCHITECTURES="$arch" \
+              -DCMAKE_OSX_DEPLOYMENT_TARGET="$deploy" \
+              -DQJS_FRAME_BACKEND=AUTO \
+              -DQJS_PROPERTY_IC=ON \
+              -DQJS_BUILD_CLI=OFF \
+              -DQJS_ENABLE_INSTALL=OFF
+            python3 -c 'import json,sys; d = json.load(open(sys.argv[1], encoding="utf-8")); assert d["effective"] == sys.argv[2], d; print("Verified", sys.argv[3], "->", d["effective"])' \
+              "${bdir}/interpreter-backend.json" "$expected" "$slug"
+            cmake --build "$bdir" --parallel 4 --target qjs
+            test "$(lipo -archs "${bdir}/libqjs.a")" = "$arch"
+          }
+          check_apple_target macos-x86_64 "" "" x86_64 13.0 MACOS_X86_64
+          check_apple_target iphoneos-arm64 iOS iphoneos arm64 14.0 MACOS_ARM64
+          check_apple_target iphonesim-arm64 iOS iphonesimulator arm64 14.0 MACOS_ARM64
+          check_apple_target iphonesim-x86_64 iOS iphonesimulator x86_64 14.0 MACOS_X86_64
+          # Verify single-pass multi-arch AUTO cleanly falls back to PORTABLE
+          cmake -S vm -B build/macos-multiarch-portable -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" \
+            -DQJS_FRAME_BACKEND=AUTO \
+            -DQJS_BUILD_CLI=OFF \
+            -DQJS_ENABLE_INSTALL=OFF
+          python3 -c 'import json; d = json.load(open("build/macos-multiarch-portable/interpreter-backend.json", encoding="utf-8")); assert d["effective"] == "PORTABLE" and "Multi-architecture Apple" in d["fallback_reason"], d; print("Verified multi-arch AUTO fallback:", d["effective"])'

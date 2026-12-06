@@ -264,10 +264,15 @@ def main():
     global_enabled = "-DQJS_AARCH64_GLOBAL_BINDING" in flags
     if global_enabled:
         HOT.update(get_var="get_var", get_var_undef="get_var")
-    triple = subprocess.check_output([actual.compiler, "-dumpmachine"], text=True).strip()
     if is_macos:
-        if not triple.startswith(("arm64", "aarch64")) or "darwin" not in triple:
-            raise ValueError("An actual macOS ARM64 compiler target is required, got: " + triple)
+        from common.macho.verify import compiler_target_triple
+
+        triple = compiler_target_triple(actual.compiler, flags)
+    else:
+        triple = subprocess.check_output([actual.compiler, "-dumpmachine"], text=True).strip()
+    if is_macos:
+        if not triple.startswith(("arm64", "aarch64")) or "-apple-" not in triple:
+            raise ValueError("An actual Apple ARM64 compiler target is required, got: " + triple)
     elif not triple.startswith("aarch64"):
         raise ValueError("An actual AArch64 compiler target is required")
     if any(f.startswith(("-flto", "-fsanitize")) for f in flags):

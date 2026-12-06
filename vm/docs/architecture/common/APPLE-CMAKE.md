@@ -1,28 +1,31 @@
 # Apple CMake Integration (macOS, iOS & iPadOS)
 
-QuickJS-Turbo uses **zero JIT** and allocates **0 RWX** memory pages, making it directly compliant with Apple Hardened Runtime and App Store review policies across macOS, iOS, and iPadOS.
+QuickJS-Turbo uses **zero JIT** and allocates **0 RWX** memory pages, so its ahead-of-time native Mach-O register VMs (`MACOS_ARM64` and `MACOS_X86_64`) are directly compliant with Apple Hardened Runtime and App Store review policies across macOS, iOS, and iPadOS.
 
 ## Backend Selection Matrix
 
-| Target Platform | Architecture | Recommended Backend | Notes |
+`QJS_FRAME_BACKEND=AUTO` inspects `CMAKE_OSX_ARCHITECTURES` on Apple platforms (`Darwin`, `iOS`, `tvOS`, `visionOS`) so both native and cross-architecture builds automatically select the matching Mach-O register VM:
+
+| Target Platform | Architecture | Selected Backend (`AUTO`) | Notes |
 | --- | --- | --- | --- |
-| macOS (Apple Silicon) | `arm64` | `MACOS_ARM64` *(default via `AUTO`)* | Native Mach-O register VM + CVM (`Release` / `RelWithDebInfo`); Ninja for source builds, Xcode or any generator with `QJS_USE_PREGEN_ASM=ON`. |
-| macOS (Intel) | `x86_64` | `MACOS_X86_64` *(default via `AUTO`)* | Native Mach-O register VM + CVM; Ninja for source builds or `QJS_USE_PREGEN_ASM=ON`. |
-| iOS & iPadOS Device | `arm64` (`iphoneos`) | `PORTABLE` *(default via `AUTO`)* | Static `libqjs.a`, `QJS_BUILD_CLI=OFF` auto-defaulted, 0 RWX. |
-| iOS & iPadOS Simulator | `arm64` / `x86_64` (`iphonesimulator`) | `PORTABLE` *(default via `AUTO`)* | Static `libqjs.a`, `QJS_BUILD_CLI=OFF` auto-defaulted. |
-| Debug / Sanitizers / Universal single-pass | any | `PORTABLE` *(auto fallback)* | `AUTO` falls back safely when `-O0`, `Debug`, sanitizers, or multi-arch fat flags are active. |
+| macOS (Apple Silicon) | `arm64` | **`MACOS_ARM64`** | Native Mach-O ARM64 register VM + CVM (0 RWX); cross-compilable from Intel macOS too. |
+| macOS (Intel) | `x86_64` | **`MACOS_X86_64`** | Native Mach-O x86-64 register VM + CVM (0 RWX); cross-compilable from Apple Silicon too. |
+| iOS & iPadOS Device | `arm64` (`iphoneos`) | **`MACOS_ARM64`** | Native Mach-O ARM64 register VM + CVM (0 RWX, App Store compliant); `QJS_BUILD_CLI=OFF` auto-defaulted. |
+| iOS & iPadOS Simulator | `arm64` (`iphonesimulator`) | **`MACOS_ARM64`** | Native Mach-O ARM64 register VM + CVM; `QJS_BUILD_CLI=OFF` auto-defaulted. |
+| iOS & iPadOS Simulator | `x86_64` (`iphonesimulator`) | **`MACOS_X86_64`** | Native Mach-O x86-64 register VM + CVM; `QJS_BUILD_CLI=OFF` auto-defaulted. |
+| Single-pass fat / Debug / Sanitizers | `arm64;x86_64` or Debug | `PORTABLE` *(auto fallback)* | Build per-arch slices and `lipo` them for a native Universal binary, or let `AUTO` fall back to `PORTABLE`. |
 
 ---
 
 ## 1. Embedding Directly via `add_subdirectory` or `FetchContent`
 
-Works identically for **macOS**, **iOS**, and **iPadOS** CMake projects (`QJS_BUILD_CLI` and `QJS_ENABLE_INSTALL` automatically default to `OFF` when embedded):
+Works identically for **macOS (`arm64` / `x86_64`)**, **iOS**, and **iPadOS** CMake projects (`QJS_BUILD_CLI` and `QJS_ENABLE_INSTALL` automatically default to `OFF` when embedded):
 
 ```cmake
 cmake_minimum_required(VERSION 3.20)
 project(MyAppleApp LANGUAGES C CXX OBJC OBJCXX)
 
-# Optional: force AUTO (native on macOS Release, PORTABLE on iOS/iPadOS/Debug)
+# AUTO selects MACOS_ARM64 on arm64 (macOS / iOS / iPadOS) and MACOS_X86_64 on x86_64
 set(QJS_FRAME_BACKEND "AUTO" CACHE STRING "" FORCE)
 set(QJS_PROPERTY_IC ON CACHE BOOL "" FORCE)
 
@@ -48,14 +51,14 @@ FetchContent_MakeAvailable(quickjs_turbo)
 target_link_libraries(my_app PRIVATE quickjs-turbo::qjs)
 ```
 
-> **Note for Xcode multi-config generators (`-G Xcode`) on macOS**:
-> - Source-generated native assembly requires `-G Ninja` (for `compile_commands.json` / build ordering).
-> - To use `-G Xcode` with the **native `MACOS_ARM64` / `MACOS_X86_64` backend**, first export a Python-free pregen bundle once with Ninja (`python3 vm/tools/common/export-pregen.py`), then pass `-DQJS_USE_PREGEN_ASM=ON -DQJS_PREGEN_DIR=<path>` to your Xcode project (and build a `Release` / `RelWithDebInfo` configuration).
-> - If you use `-G Xcode` without pregen (or build `Debug`), `QJS_FRAME_BACKEND=AUTO` automatically selects `PORTABLE`.
+> **Note for Xcode multi-config generators (`-G Xcode`)**:
+> - Source-generated native assembly requires `-G Ninja` (for `compile_commands.json` and build ordering).
+> - To use `-G Xcode` with native `MACOS_ARM64` / `MACOS_X86_64`, export a Python-free pregen bundle once with Ninja (`python3 vm/tools/common/export-pregen.py`), then pass `-DQJS_USE_PREGEN_ASM=ON -DQJS_PREGEN_DIR=<path>` to your Xcode project (or link the prebuilt `QuickJSTurbo.xcframework` below).
+> - If you use `-G Xcode` without pregen (or build `Debug`), `QJS_FRAME_BACKEND=AUTO` automatically falls back to `PORTABLE`.
 
 ---
 
-## 2. Standalone CMake Commands
+## 2. Standalone CMake Commands (macOS `arm64` + `x86_64` & iOS / iPadOS)
 
 ### macOS Apple Silicon (`MACOS_ARM64` native)
 
@@ -63,12 +66,12 @@ target_link_libraries(my_app PRIVATE quickjs-turbo::qjs)
 # Full wrapper (build + CTest + install SDK)
 bash vm/tools/arm64/build/product-macos-arm64.sh build/macos-arm64 out/sdk-macos-arm64
 
-# Or direct CMake:
+# Or direct CMake (works natively on Apple Silicon or cross-compiled from Intel Mac):
 cmake -S vm -B build/macos-arm64 -G Ninja \
   -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_OSX_ARCHITECTURES=arm64 \
   -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0 \
-  -DQJS_FRAME_BACKEND=MACOS_ARM64 \
+  -DQJS_FRAME_BACKEND=AUTO \
   -DCMAKE_INSTALL_PREFIX=out/sdk-macos-arm64
 cmake --build build/macos-arm64 --parallel
 cmake --install build/macos-arm64
@@ -77,21 +80,21 @@ cmake --install build/macos-arm64
 ### macOS Intel (`MACOS_X86_64` native)
 
 ```sh
+# Full wrapper on Intel Mac (build + CTest + install SDK)
 bash vm/tools/x86/macos/build/product-macos.sh build/macos-x86_64 out/sdk-macos-x86_64
+
+# Or direct CMake (works natively on Intel Mac or cross-compiled from Apple Silicon):
+cmake -S vm -B build/macos-x86_64 -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_OSX_ARCHITECTURES=x86_64 \
+  -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0 \
+  -DQJS_FRAME_BACKEND=AUTO \
+  -DCMAKE_INSTALL_PREFIX=out/sdk-macos-x86_64
+cmake --build build/macos-x86_64 --parallel
+cmake --install build/macos-x86_64
 ```
 
-### macOS Universal (`arm64` + `x86_64`)
-
-Because native Mach-O assembly is architecture-specific, build each slice separately and combine with `lipo`:
-
-```sh
-lipo -create \
-  out/sdk-macos-arm64/lib/libqjs.a \
-  out/sdk-macos-x86_64/lib/libqjs.a \
-  -output out/libqjs-macos-universal.a
-```
-
-### iOS & iPadOS Device (`iphoneos`, `arm64`)
+### iOS & iPadOS Device (`iphoneos`, `arm64` → native `MACOS_ARM64`)
 
 Requires full Xcode (`xcode-select -s /Applications/Xcode.app/Contents/Developer`). `QJS_BUILD_CLI` defaults to `OFF` automatically for `iOS`, `tvOS`, `watchOS`, and `visionOS`.
 
@@ -102,51 +105,53 @@ cmake -S vm -B build/ios-device -G Ninja \
   -DCMAKE_OSX_SYSROOT=iphoneos \
   -DCMAKE_OSX_ARCHITECTURES=arm64 \
   -DCMAKE_OSX_DEPLOYMENT_TARGET=14.0 \
-  -DQJS_FRAME_BACKEND=PORTABLE \
+  -DQJS_FRAME_BACKEND=AUTO \
   -DCMAKE_INSTALL_PREFIX=out/sdk-ios-device
 cmake --build build/ios-device --parallel
 cmake --install build/ios-device
 ```
 
-### iOS & iPadOS Simulator (`iphonesimulator`, `arm64` / `x86_64`)
+### iOS & iPadOS Simulator (`iphonesimulator`, `arm64` or `x86_64` → native VM)
 
 ```sh
-# Apple Silicon host simulator (arm64); use "arm64;x86_64" for fat simulator static lib
-cmake -S vm -B build/ios-sim -G Ninja \
+# Apple Silicon simulator (selects MACOS_ARM64); change arch to x86_64 for Intel simulator (selects MACOS_X86_64)
+cmake -S vm -B build/ios-sim-arm64 -G Ninja \
   -DCMAKE_SYSTEM_NAME=iOS \
   -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_OSX_SYSROOT=iphonesimulator \
   -DCMAKE_OSX_ARCHITECTURES=arm64 \
   -DCMAKE_OSX_DEPLOYMENT_TARGET=14.0 \
-  -DQJS_FRAME_BACKEND=PORTABLE \
-  -DCMAKE_INSTALL_PREFIX=out/sdk-ios-sim
-cmake --build build/ios-sim --parallel
-cmake --install build/ios-sim
+  -DQJS_FRAME_BACKEND=AUTO \
+  -DCMAKE_INSTALL_PREFIX=out/sdk-ios-sim-arm64
+cmake --build build/ios-sim-arm64 --parallel
+cmake --install build/ios-sim-arm64
 ```
 
 ### Consuming an Installed SDK via `find_package`
 
 ```cmake
-list(APPEND CMAKE_PREFIX_PATH "${CMAKE_SOURCE_DIR}/out/sdk-macos-arm64") # or out/sdk-ios-device
+list(APPEND CMAKE_PREFIX_PATH "${CMAKE_SOURCE_DIR}/out/sdk-macos-arm64") # or sdk-macos-x86_64 / sdk-ios-device
 find_package(quickjs-turbo CONFIG REQUIRED)
 target_link_libraries(my_app PRIVATE quickjs-turbo::qjs)
 ```
 
 ---
 
-## 3. Building an Apple `XCFramework` (Xcode / Swift / Obj-C++)
+## 3. Optional Apple `XCFramework` Packaging (Xcode / Swift / Obj-C++)
 
-For Xcode app targets (iOS, iPadOS, macOS) or Swift Package Manager binary targets, use the provided packaging script:
+In normal CMake projects (`add_subdirectory` / `FetchContent` / `find_package`), each target architecture builds its own native library directly via `-DQJS_FRAME_BACKEND=AUTO` — no fat-binary merge is required.
+
+If your Xcode / Swift project prefers a prebuilt `XCFramework` for iOS / iPadOS (optionally including macOS ARM64), run:
 
 ```sh
-# iOS + iPadOS (device + simulator) XCFramework:
-bash vm/tools/arm64/build/product-ios-arm64.sh build/apple-sdk out/apple-sdk
+# iOS / iPadOS native MACOS_ARM64 XCFramework (device + simulator):
+bash vm/tools/arm64/build/product-ios-arm64.sh build/apple-arm64 out/apple-arm64
 
-# Include native MACOS_ARM64 slice in the same XCFramework:
-bash vm/tools/arm64/build/product-ios-arm64.sh build/apple-sdk out/apple-sdk --with-macos
+# Include macOS ARM64 slice in the same XCFramework:
+bash vm/tools/arm64/build/product-ios-arm64.sh build/apple-arm64 out/apple-arm64 --with-macos
 ```
 
-This produces `out/apple-sdk/QuickJSTurbo.xcframework` with a generated `module.modulemap` (`module QuickJSTurbo`) so Swift files can directly `import QuickJSTurbo` and C/Objective-C++ files can `#include "quickjs.h"` and `#include "quickjs-turbo.h"`.
+Each slice installs a `module.modulemap` (`module QuickJSTurbo`), so Swift targets can directly `import QuickJSTurbo` and C/Objective-C++ targets can `#include "quickjs.h"` and `#include "quickjs-turbo.h"`.
 
 ### Recommended Mobile / Low-Memory Runtime Configuration
 

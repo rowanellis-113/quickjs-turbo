@@ -5,7 +5,7 @@ sidebar_label: QuickJS-Turbo
 
 # QuickJS-Turbo v0.17.0-turbo.9
 
-QuickJS-Turbo ships native interpreter backends for Linux x86-64, Linux ARM64, Windows x64, macOS x86-64, and macOS ARM64, plus a zero-JIT portable C backend for iOS, iPadOS, and sanitizers. The public C API uses QuickJS-NG 0.17.0 at revision `7b5f588e0f`. [Release SDKs and checksums](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.9)
+QuickJS-Turbo ships zero-JIT (`0 RWX`) native interpreter backends for Linux x86-64, Linux ARM64, Windows x64, macOS x86-64/ARM64, and iOS/iPadOS (`MACOS_ARM64` / `MACOS_X86_64`), plus a portable C fallback for Debug and sanitizers. The public C API uses QuickJS-NG 0.17.0 at revision `7b5f588e0f`. [Release SDKs and checksums](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.9)
 
 ## Build and embed
 

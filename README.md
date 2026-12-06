@@ -92,8 +92,8 @@ bash vm/tools/arm64/build/product-linux-aarch64.sh build/arm64 out/sdk
 bash vm/tools/x86/macos/build/product-macos.sh build/macos-x86_64 out/sdk
 bash vm/tools/arm64/build/product-macos-arm64.sh build/macos-arm64 out/sdk
 
-# iOS / iPadOS (+ optional macOS ARM64) Apple XCFramework
-bash vm/tools/arm64/build/product-ios-arm64.sh build/apple-sdk out/apple-sdk --with-macos
+# iOS / iPadOS native ARM64 XCFramework (optional --with-macos)
+bash vm/tools/arm64/build/product-ios-arm64.sh build/apple-arm64 out/apple-arm64 --with-macos
 
 # Windows static CRT (/MT, KERNEL32.dll only)
 cmake -S vm -B build/mt -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
@@ -125,10 +125,10 @@ QJS_SetTurboDefaults(&opts);
 | Windows x64 | `WIN_X86_64` | MSVC (`/MT` / `/MD`), `clang-cl`, MinGW GCC 13+ |
 | macOS x86-64 | `MACOS_X86_64` | Apple Clang 15+ |
 | macOS ARM64 | `MACOS_ARM64` | Apple Clang |
-| iOS & iPadOS | `PORTABLE` | Apple Clang (`iphoneos` / `iphonesimulator`, 0 RWX) |
+| iOS & iPadOS | `MACOS_ARM64` / `MACOS_X86_64` | Apple Clang (`iphoneos` arm64, `iphonesimulator` arm64/x86_64, 0 RWX) |
 | Sanitizers and standalone fuzzing | `PORTABLE` | Clang / GCC / MSVC |
 
-On Apple Silicon, `AUTO` selects `MACOS_ARM64` for compatible builds; on iOS/iPadOS it safely selects `PORTABLE`. [Apple CMake & XCFramework guide (macOS / iOS / iPadOS)](vm/docs/architecture/common/APPLE-CMAKE.md) · [macOS ARM64 build and migration notes](vm/docs/architecture/arm64/MACOS-ARM64-RELEASE.txt).
+On Apple platforms, `AUTO` selects `MACOS_ARM64` for `arm64` (macOS, iOS, iPadOS) and `MACOS_X86_64` for `x86_64`, falling back to `PORTABLE` for Debug, sanitizers, or single-pass fat builds. [Apple CMake & XCFramework guide (macOS / iOS / iPadOS)](vm/docs/architecture/common/APPLE-CMAKE.md) · [macOS ARM64 build and migration notes](vm/docs/architecture/arm64/MACOS-ARM64-RELEASE.txt).
 
 ## Chrome DevTools Inspector
 
