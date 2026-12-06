@@ -24,8 +24,8 @@ from arm64.macos.macho_arm64 import (
 from arm64.macos.record_native import verify_alias_identity, verify_hot_opt_section
 
 
-def fixture(cputype=CPU_TYPE_ARM64, magic=MH_MAGIC_64):
-    return struct.pack("<IIIIIIII", magic, cputype, 0, MH_OBJECT, 0, 0, 0, 0)
+def fixture(cputype=CPU_TYPE_ARM64, magic=MH_MAGIC_64, subtype=0):
+    return struct.pack("<IIIIIIII", magic, cputype, subtype, MH_OBJECT, 0, 0, 0, 0)
 
 
 def rejects(action, *, match=None):
@@ -41,6 +41,9 @@ def rejects(action, *, match=None):
 arm = fixture(CPU_TYPE_ARM64)
 foreign = fixture(0x01000007)
 assert MachOArm64(arm).cputype == CPU_TYPE_ARM64
+assert MachOArm64(fixture(subtype=1)).cpusubtype == 1
+for subtype in (2, 0x80000002):
+    rejects(lambda: MachOArm64(fixture(subtype=subtype)), match="CPU subtype")
 rejects(lambda: MachOArm64(foreign))
 rejects(lambda: MachOArm64(fixture(magic=0xFEEDFACE)))
 rejects(lambda: MachOArm64(arm[:31]))

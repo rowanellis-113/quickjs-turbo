@@ -10,6 +10,8 @@ if(NOT CMAKE_SYSTEM_NAME MATCHES "^(Darwin|iOS|tvOS|visionOS)$"
     set(frame_unavailable
         "MACOS_ARM64 requires Apple Darwin/iOS/tvOS/visionOS LP64, AppleClang/Clang, CMake 3.20+ and Ninja"
     )
+elseif(NOT QJS_PROPERTY_IC)
+    set(frame_unavailable "MACOS_ARM64 requires QJS_PROPERTY_IC=ON")
 elseif(
     BUILD_SHARED_LIBS
     OR QJS_BUILD_CLI_STATIC
@@ -237,6 +239,18 @@ if(NOT frame_unavailable)
         set(_vm_receipt "${QJS_PREGEN_DIR}/macos_arm64/generated/aarch64-vm/VM.json")
         if(EXISTS "${_vm_receipt}")
             file(READ "${_vm_receipt}" _vm_json)
+            string(
+                JSON
+                _bundle_target
+                ERROR_VARIABLE
+                _target_error
+                GET
+                "${_vm_json}"
+                target)
+            if(_target_error OR NOT _bundle_target MATCHES "^(arm64|aarch64)-apple-")
+                set(frame_unavailable
+                    "MACOS_ARM64 pregen requires an ordinary Apple ARM64 target in VM.json")
+            endif()
             foreach(
                 _feature_path
                 "fast_vm"

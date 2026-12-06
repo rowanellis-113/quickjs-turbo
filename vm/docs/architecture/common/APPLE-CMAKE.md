@@ -13,6 +13,7 @@ QuickJS-Turbo uses **zero JIT** and allocates **0 RWX** memory pages, so its ahe
 | iOS & iPadOS Device | `arm64` (`iphoneos`) | **`MACOS_ARM64`** | Native Mach-O ARM64 register VM + CVM (0 RWX, App Store compliant); `QJS_BUILD_CLI=OFF` auto-defaulted. |
 | iOS & iPadOS Simulator | `arm64` (`iphonesimulator`) | **`MACOS_ARM64`** | Native Mach-O ARM64 register VM + CVM; `QJS_BUILD_CLI=OFF` auto-defaulted. |
 | iOS & iPadOS Simulator | `x86_64` (`iphonesimulator`) | **`MACOS_X86_64`** | Native Mach-O x86-64 register VM + CVM; `QJS_BUILD_CLI=OFF` auto-defaulted. |
+| Property inline caches disabled | `arm64` | `PORTABLE` | The native ARM64 generator requires `QJS_PROPERTY_IC=ON`. |
 | Single-pass fat / Sanitizers / `arm64e` | `arm64;x86_64` / `arm64e` / ASan | `PORTABLE` *(auto fallback)* | Build per-arch slices separately for native Mach-O backends, or let `AUTO` fall back to `PORTABLE`. On `arm64`, `Debug`/`-O0` also falls back to `PORTABLE` (on Intel `x86_64` with Ninja, `Debug` + `AUTO` still selects `MACOS_X86_64`). |
 
 ---

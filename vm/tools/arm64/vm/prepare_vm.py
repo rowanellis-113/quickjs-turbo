@@ -271,14 +271,8 @@ def main():
     else:
         triple = subprocess.check_output([actual.compiler, "-dumpmachine"], text=True).strip()
     if is_macos:
-        if (
-            triple.startswith("arm64e")
-            or not triple.startswith(("arm64", "aarch64"))
-            or "-apple-" not in triple
-        ):
-            raise ValueError(
-                "An actual Apple ARM64 (non-arm64e) compiler target is required, got: " + triple
-            )
+        if not triple.startswith(("arm64-apple-", "aarch64-apple-")):
+            raise ValueError("An actual Apple ARM64 compiler target is required, got: " + triple)
     elif not triple.startswith("aarch64"):
         raise ValueError("An actual AArch64 compiler target is required")
     if any(f.startswith(("-flto", "-fsanitize")) for f in flags):
@@ -1313,7 +1307,11 @@ FRAME_CODE int JS_FrameAArch64FinishCall(JSFrameRegisterState *state)
             class_control="QJS_DISABLE_AARCH64_CLASS_HOST",
         ),
         shared_entry=dict(
-            tls="Compiler-managed ELF TLS; actual common anchor type",
+            tls=(
+                "Darwin TLV; shared anchor in the unified fast-VM TLS"
+                if is_macos
+                else "Compiler-managed ELF TLS; actual common anchor type"
+            ),
             host_bridges=["JS_FrameInterpHostDirectShared", "JS_FrameInterpHostShared"],
             vm_owner="JS_FrameAArch64Run with kind3 blocked activation",
             child="Original synchronous arena/ownership/quota/capture owner",

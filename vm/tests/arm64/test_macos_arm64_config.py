@@ -1,5 +1,7 @@
 """Exercise the macOS ARM64 source/pregen CMake contract on an Apple Silicon host."""
 
+from __future__ import annotations
+
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -46,6 +48,7 @@ class Case:
     multi: bool = False
     builds: tuple = ()  # Build and smoke-test each listed configuration.
     recover_header: bool = False
+    portable_first: bool = False
 
     @property
     def label(self):
@@ -60,12 +63,13 @@ def receipt_variant(work, bundle, field, value):
     path = target / RECEIPT
     vm = json.loads(path.read_text())
     node = vm
-    for key in field.split("."):
-        node = node[key]
+    *parents, key = field.split(".")
+    for parent in parents:
+        node = node[parent]
     if value is None:
-        del node["enabled"]
+        del node[key]
     else:
-        node["enabled"] = value
+        node[key] = value
     path.write_text(json.dumps(vm) + "\n")
     manifest = target / "PREGEN-MANIFEST.json"
     data = json.loads(manifest.read_text())
@@ -104,12 +108,20 @@ def cases(work, bundle):
     fast_math = parent_project(
         work, "fast-math", 'add_compile_options("$<$<COMPILE_LANGUAGE:C>:-ffast-math>")'
     )
+    branch_protection = parent_project(
+        work,
+        "branch-protection",
+        'add_compile_options("$<$<COMPILE_LANGUAGE:C>:-mbranch-protection=standard>")',
+    )
     debug_only = parent_project(
         work, "debug-only", 'add_compile_options("$<$<CONFIG:Debug>:SHELL:-fno-signed-zeros>")'
     )
     for mode, pregen in (("source", None), ("pregen", bundle)):
         for name, parent, flags, reason in (
             ("target-property", target_property, (), "target-dependent"),
+            ("branch-protection", branch_protection, (), "BTI/PAC"),
+            ("property-ic-off", None, ("-DQJS_PROPERTY_IC=OFF",), "QJS_PROPERTY_IC=ON"),
+            ("arm64e", None, ("-DCMAKE_OSX_ARCHITECTURES=arm64e",), "arm64e"),
             ("signed-zero", signed_zero, (), "IEEE"),
             ("fast-math", fast_math, (), "IEEE"),
             ("inactive-debug", debug_only, ("-DCMAKE_C_FLAGS_DEBUG=-g -fsanitize=address",), ""),
@@ -156,11 +168,39 @@ def cases(work, bundle):
                     matrix.append(
                         Case("new", f"direct-{mode}-{name}", request, flags, reason, bundle=pregen)
                     )
+    matrix.append(Case("regression", "portable-to-auto", portable_first=True))
+    matrix += paired(
+        "regression",
+        "pregen-arm64e-receipt",
+        reason="ordinary Apple ARM64",
+        bundle=receipt_variant(work, bundle, "target", "arm64e-apple-macos12"),
+    )
+    matrix.append(
+        Case(
+            "regression",
+            "compiler-target",
+            flags=(
+                "-DCMAKE_SYSTEM_NAME=Darwin",
+                "-DCMAKE_SYSTEM_PROCESSOR=AMD64",
+                "-DCMAKE_OSX_ARCHITECTURES=",
+                "-DCMAKE_C_COMPILER_TARGET=arm64-apple-macos12",
+                "-DCMAKE_ASM_COMPILER_TARGET=arm64-apple-macos12",
+            ),
+        )
+    )
+    matrix.append(
+        Case(
+            "regression",
+            "ipo",
+            flags=("-DCMAKE_INTERPROCEDURAL_OPTIMIZATION=ON",),
+            builds=("Release",),
+        )
+    )
     matrix += paired(
         "round1",
         "no-iterators",
         reason="iterators.enabled",
-        bundle=receipt_variant(work, bundle, "iterators", False),
+        bundle=receipt_variant(work, bundle, "iterators.enabled", False),
     )
 
     for opt in REQUIRED:
@@ -173,7 +213,7 @@ def cases(work, bundle):
         "round2",
         "no-projection",
         reason="numeric_workers.projection.enabled",
-        bundle=receipt_variant(work, bundle, "numeric_workers.projection", False),
+        bundle=receipt_variant(work, bundle, "numeric_workers.projection.enabled", False),
     )
     parent = parent_project(work, "embed", "add_compile_options(-UNDEBUG)")
     matrix.append(Case("round2", "parent", parent=parent, reason="NDEBUG", builds=("Release",)))
@@ -219,7 +259,7 @@ def cases(work, bundle):
         matrix += paired(
             "new", f"request-{opt}-off", bundle=bundle, flags=flags, reason=f"{field}.enabled=OFF"
         )
-        missing = receipt_variant(work, bundle, field, None)
+        missing = receipt_variant(work, bundle, f"{field}.enabled", None)
         for setting, extra in (("on", ()), ("off", flags)):
             matrix += paired(
                 "new",
@@ -233,7 +273,7 @@ def cases(work, bundle):
             "new",
             f"numeric-{value}",
             reason="numeric_workers.numeric.enabled",
-            bundle=receipt_variant(work, bundle, "numeric_workers.numeric", value),
+            bundle=receipt_variant(work, bundle, "numeric_workers.numeric.enabled", value),
         )
     return matrix
 
@@ -271,9 +311,18 @@ def run_case(case, work, output):
             cmd += ["-DCMAKE_CONFIGURATION_TYPES=Release;RelWithDebInfo"]
         if case.bundle:
             cmd += ["-DQJS_USE_PREGEN_ASM=ON", f"-DQJS_PREGEN_DIR={case.bundle}"]
+        backend_file = product / "interpreter-backend.json"
+        if case.portable_first:
+            initial = run([*cmd, *case.flags, "-DQJS_FRAME_BACKEND=PORTABLE"])
+            receipt = json.loads(backend_file.read_text()) if backend_file.is_file() else {}
+            ok = initial.returncode == 0 and receipt.get("effective") == "PORTABLE"
+            rows.append(
+                dict(group=case.group, case=case.label, stage="initial-portable", passed=ok)
+            )
+            if not ok:
+                return rows
         result = run([*cmd, *case.flags])
         rejected = bool(case.reason) and case.request == NATIVE
-        backend_file = product / "interpreter-backend.json"
         receipt = json.loads(backend_file.read_text()) if backend_file.is_file() else {}
         if rejected:
             ok = (

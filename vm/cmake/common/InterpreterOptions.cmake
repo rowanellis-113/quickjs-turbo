@@ -217,7 +217,13 @@ if(frame_requested STREQUAL "LINUX_X86_64"
     return()
 endif()
 
-include("${CMAKE_CURRENT_LIST_DIR}/../x86/win64/InterpreterOptions.cmake")
+if(_qjs_apple_target AND frame_requested STREQUAL "PORTABLE")
+    # Win64 defaults in the cache would override the Apple profile on a later AUTO configure.
+    set(QJS_ENABLE_INTERP_FRAME OFF)
+    set(QJS_FRAME_BACKEND_EFFECTIVE PORTABLE)
+else()
+    include("${CMAKE_CURRENT_LIST_DIR}/../x86/win64/InterpreterOptions.cmake")
+endif()
 if(NOT QJS_ENABLE_INTERP_FRAME)
     # Normal variables shadow cached feature preferences for a coherent fallback.
     foreach(

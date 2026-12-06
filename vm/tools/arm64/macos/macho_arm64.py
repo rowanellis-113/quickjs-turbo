@@ -32,6 +32,9 @@ class MachOArm64(_CommonMachO64):
 
     def __init__(self, data, *, expected_cputype=CPU_TYPE_ARM64):
         super().__init__(data, expected_cputype=expected_cputype)
+        # CPU_SUBTYPE_ARM64_ALL and CPU_SUBTYPE_ARM64_V8 use the ordinary ABI.
+        if (self.cpusubtype & 0x00FFFFFF) not in (0, 1):
+            raise ValueError(f"Unsupported Mach-O ARM64 CPU subtype: {self.cpusubtype:#x}")
 
     @classmethod
     def read(cls, path, *, expected_cputype=CPU_TYPE_ARM64):
