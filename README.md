@@ -40,20 +40,34 @@ Zero JIT · `0 RWX` · 100% `quickjs.h` drop-in on [QuickJS-NG](https://github.c
 | Bellard QuickJS 2026-06-04 | 1,454.2 | 55.92 | 190.55 | 146.0 |
 | QuickJS-NG 0.17.0 | 1,152.2 | 63.03 | 223.86 | 154.6 |
 
-**All 8 measured platforms**
+**x86-64 — AMD Ryzen 3 3300X (CPU 2)**
 
-| Platform | V8-v7 ↑ | micro56 ↓ | JS-17 ms ↓ | RSS MiB ↓ |
-| --- | ---: | ---: | ---: | ---: |
-| Linux x86-64 | 2,376.5 | 36.08 | 127.30 | 171.8 |
-| Linux ARM64 | 1,364.4 | 57.35 | 204.57 | 172.5 |
-| Android arm64-v8a\* | 1,305.8 | 58.98 | 226.40 | 173.1 |
-| Windows x64 MSVC | 2,208.7 | 38.72 | 137.31 | 204.5 |
-| Windows x64 MinGW | 2,342.6 | 36.75 | 127.07 | 204.6 |
-| macOS x86-64 | 2,034.8 | 43.68 | 151.05 | 179.6 |
-| macOS ARM64 | 3,402.0 | 21.55 | 80.28 | 178.9 |
-| WebAssembly wasm32† | 1,342.4 | 8,673.6† | 153.71† | 94.2† |
+| Platform | V8-v7 ↑ | micro56 ↓ | JS-17 ms ↓ | RSS MiB ↓ | vs Node |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Linux x86-64 (GCC 13.3) | 2,376.5 | 36.08 | 127.30 | 171.8 | 100.7% |
+| Windows x64 MinGW (GCC 13.1) | 2,342.6 | 36.75 | 127.07 | 204.6 | 97.9% |
+| Windows x64 MSVC (19.50 `/MT`) | 2,208.7 | 38.72 | 137.31 | 204.5 | 93.4% |
 
-<sub>\* `dev 0c9dce8c`, Bionic · † WASI / Node v24 (`micro56` total ns, JetStream-11 ms, linear peak MiB)</sub>
+**ARM64 — AWS Graviton2 (CPU 1)**
+
+| Platform | V8-v7 ↑ | micro56 ↓ | JS-17 ms ↓ | RSS MiB ↓ | vs Peer |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Linux ARM64 (GCC 13.4) | 1,364.4 | 57.35 | 204.57 | 172.5 | 99.1% Node |
+| Android arm64-v8a\* (Bionic) | 1,305.8 | 58.98 | 226.40 | 173.1 | 1.84× NG |
+
+**macOS x86-64 — Intel Core i5-7360U (MacBookPro14,1)**
+
+| Platform | V8-v7 ↑ | micro56 ↓ | JS-17 ms ↓ | RSS MiB ↓ | vs Node |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| macOS x86-64 (Clang 15.0) | 2,034.8 | 43.68 | 151.05 | 179.6 | 93.6% |
+
+**macOS ARM64 — Apple M1 (iMac21,2)**
+
+| Platform | V8-v7 ↑ | micro56 ↓ | JS-17 ms ↓ | RSS MiB ↓ | vs Node |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| macOS ARM64 (Clang 14.0) | 3,402.0 | 21.55 | 80.28 | 178.9 | 107.2% |
+
+<sub>\* `dev 0c9dce8c` static Bionic on Graviton2 · WebAssembly (`wasm32`) numbers are in the WebAssembly section below.</sub>
 
 **Whole-bundle compile heap (Linux x86-64, post-`std.gc()`)**
 
@@ -80,7 +94,7 @@ Zero JIT · `0 RWX` · 100% `quickjs.h` drop-in on [QuickJS-NG](https://github.c
 <details>
 <summary>Full WebAssembly numbers &amp; WASI build commands</summary>
 
-**Node v24 / Wasmtime 48 · Size: `-Oz`+gz · Linear peak: V8 / JSON**
+**AMD Ryzen 3 3300X · Node v24 / Wasmtime 48 · Size: `-Oz`+gz · Linear peak: V8 / JSON**
 
 | Engine | V8-v7 ↑ | JS-11 ms ↓ | Size KiB ↓ | Linear MiB ↓ |
 | --- | ---: | ---: | ---: | ---: |
