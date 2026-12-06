@@ -69,7 +69,7 @@
                 <span class="accent">QuickJS-sized</span> binary.
               </h1>
               <p class="hero-lead">
-                AOT native VMs over unmodified QuickJS-NG <code>0.17.0</code> — Linux, Android, Windows, macOS &amp; WebAssembly.
+                Focused on <strong>performance &amp; developer experience</strong> across Linux, Android, Windows, macOS &amp; WebAssembly — tracking unmodified QuickJS-NG <code>0.17.0</code> directly for ES standards.
               </p>
               <div class="hero-cta">
                 <a class="btn btn-primary" href="#platforms">Explore Benchmarks</a>
@@ -237,7 +237,7 @@
           <div class="section-head">
             <div class="section-kicker">Engine Design</div>
             <h2>Built for Production Embedding</h2>
-            <p>Zero JIT, drop-in C ABI, predictable memory.</p>
+            <p>Focused on performance &amp; developer experience — isolated in <code>vm/</code> so ES standards track upstream QuickJS-NG with low-cost syncs.</p>
           </div>
 
           <div class="feature-grid">
@@ -263,9 +263,9 @@
             </article>
 
             <article class="feature-card">
-              <span class="feature-tag">04 · DROP-IN ABI</span>
-              <h3>100% quickjs.h Compatible</h3>
-              <p>Unmodified QuickJS-NG 0.17.0 C API with optional Chrome DevTools CDP.</p>
+              <span class="feature-tag">04 · DX &amp; UPSTREAM SYNC</span>
+              <h3>Drop-In ABI &amp; Low-Coupling Overlay</h3>
+              <p>100% <code>quickjs.h</code> drop-in, Chrome DevTools CDP, and byte-identical QuickJS-NG root files for fast upstream syncs.</p>
               <div class="feature-metric">
                 <a href="https://github.com/rowanellis-113/quickjs-turbo/actions/workflows/test262.yml" target="_blank" rel="noopener">
                   Test262 CI · 21/21 CI Jobs ↗
@@ -340,7 +340,7 @@
             <div>
               <h3>Need an AI or untrusted-code JS sandbox?</h3>
               <p>
-                <strong>Capsid</strong> wraps QuickJS-Turbo with OS isolation, CPU/memory quotas, egress policies, and Web-standard ESM + <code>fetch()</code>.
+                <strong>Capsid</strong> wraps QuickJS-Turbo in OS sandboxes — <code>8.5 ms</code> cold start, <code>730</code> workers / 2 GiB, quotas, egress policies, and Web-standard ESM + <code>fetch()</code>.
               </p>
             </div>
             <div class="capsid-actions">
