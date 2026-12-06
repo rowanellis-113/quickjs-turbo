@@ -35,12 +35,13 @@ Same-host Linux x86-64 comparison (**v0.17.0-turbo.9**, Ryzen 3 3300X, GCC 13.3)
 - **Compile memory**: **−45.8% to −54.0%** heap vs NG 0.17 (**−50.4% to −56.4%** vs Bellard)
 
 <details>
-<summary>All six measured platforms (Linux x86-64 / ARM64, Windows MSVC / MinGW, macOS x86-64 / ARM64)</summary>
+<summary>All seven measured platforms (Linux x86-64 / ARM64, Android arm64-v8a, Windows MSVC / MinGW, macOS x86-64 / ARM64)</summary>
 
 | Platform | V8-v7<br>score&nbsp;↑ | micro56<br>ns/op&nbsp;↓ | JetStream-17<br>body&nbsp;ms&nbsp;↓ | V8&nbsp;RSS<br>peak&nbsp;MiB&nbsp;↓ |
 | --- | ---: | ---: | ---: | ---: |
 | Linux x86-64 | 2,376.5 | 36.08 | 127.30 | 171.8 |
 | Linux ARM64 | 1,364.4 | 57.35 | 204.57 | 172.5 |
+| Android `arm64-v8a` *(Graviton2 static Bionic)* | 1,305.8 | 58.98 | 226.40 | 173.1 |
 | Windows x64 MSVC | 2,208.7 | 38.72 | 137.31 | 204.5 |
 | Windows x64 MinGW | 2,342.6 | 36.75 | 127.07 | 204.6 |
 | macOS x86-64 | 2,034.8 | 43.68 | 151.05 | 179.6 |

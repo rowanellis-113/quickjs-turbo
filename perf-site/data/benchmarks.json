@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updatedAt": "2026-12-05",
+  "updatedAt": "2026-12-06",
   "latestVersion": "v0.17.0-turbo.9",
   "sourceRef": "main",
   "upstream": {
@@ -1188,6 +1188,276 @@
             "v8": 2148.8899415,
             "stock": 3624.205249965191,
             "bellard": 3080.59153598547
+          }
+        ]
+      }
+    },
+    "android-arm64": {
+      "title": "Android arm64-v8a (ANDROID_ARM64)",
+      "backend": "ANDROID_ARM64",
+      "toolchain": "Android NDK r27c Clang 18 · API 29 static Bionic · Graviton2 CPU 1",
+      "baselineLabel": "v0.17.0-turbo.9",
+      "sourceRef": "main",
+      "sourceDoc": "vm/docs/benchmarks/turbo.9/android-arm64.md",
+      "receipt": "vm/docs/benchmarks/turbo.9/android-arm64.json",
+      "headlineStats": [
+        {
+          "label": "V8-v7 Score",
+          "value": "1,305.8",
+          "sub": "1.84× Stock NG · +26.2% vs Android Portable"
+        },
+        {
+          "label": "micro56 Geomean",
+          "value": "58.98 ns",
+          "sub": "1.77× Stock NG · 1.41× Android Portable"
+        },
+        {
+          "label": "JetStream-17",
+          "value": "226.40 ms",
+          "sub": "1.52× Stock NG · 17/17 pass (no Node --jitless)"
+        },
+        {
+          "label": "Peak RSS (V8 / JS-17)",
+          "value": "173.1 / 10.0 MiB",
+          "sub": "TS-Octane max 146.2 MiB after Hybrid GC fix (−28.3%)"
+        }
+      ],
+      "v8SubtestBars": [
+        {
+          "name": "Richards",
+          "turbo": 755.1349924582875,
+          "portable": 577.7392507619129,
+          "linuxArm64": 774.9350621389659,
+          "stock": 458.43748623384545,
+          "ratio": 1.6471929437138106
+        },
+        {
+          "name": "DeltaBlue",
+          "turbo": 764.5036832588653,
+          "portable": 589.1061272263587,
+          "linuxArm64": 800.4860742713571,
+          "stock": 478.3530426533464,
+          "ratio": 1.5981996874490187
+        },
+        {
+          "name": "Crypto",
+          "turbo": 865.7050689338506,
+          "portable": 554.2910332018275,
+          "linuxArm64": 834.9634396883349,
+          "stock": 498.35837106468,
+          "ratio": 1.7371135295357447
+        },
+        {
+          "name": "RayTrace",
+          "turbo": 2062.7965811245936,
+          "portable": 1187.6724611837558,
+          "linuxArm64": 2298.4250786227694,
+          "stock": 971.6538497885053,
+          "ratio": 2.122974742058184
+        },
+        {
+          "name": "EarleyBoyer",
+          "turbo": 1542.4749905135086,
+          "portable": 1323.2959745617145,
+          "linuxArm64": 1830.0892527847946,
+          "stock": 1189.3009743924642,
+          "ratio": 1.2969593262979187
+        },
+        {
+          "name": "RegExp",
+          "turbo": 1342.896927735748,
+          "portable": 1401.600324927559,
+          "linuxArm64": 1325.150345833956,
+          "stock": 220.32711232004596,
+          "ratio": 6.095014424666282
+        },
+        {
+          "name": "Splay",
+          "turbo": 2742.1226294715048,
+          "portable": 2559.663617260405,
+          "linuxArm64": 2805.2008034424834,
+          "stock": 2174.3668512494805,
+          "ratio": 1.261113150200836
+        },
+        {
+          "name": "NavierStokes",
+          "turbo": 1441.088984689306,
+          "portable": 1232.0969068340091,
+          "linuxArm64": 1447.0538656592687,
+          "stock": 1064.8867293312987,
+          "ratio": 1.353279128188822
+        }
+      ],
+      "targetedSpeedups": [
+        {
+          "name": "V8-v7 vs Stock NG 0.17",
+          "before": "710.1 pts",
+          "after": "1,305.8 pts",
+          "speedup": 1.8388180821905695
+        },
+        {
+          "name": "V8-v7 vs Android Portable",
+          "before": "1,034.7 pts",
+          "after": "1,305.8 pts",
+          "speedup": 1.2620379479657013
+        },
+        {
+          "name": "micro56 vs Stock NG 0.17",
+          "before": "104.37 ns/op",
+          "after": "58.98 ns/op",
+          "speedup": 1.7695105981410109
+        },
+        {
+          "name": "micro56 vs Android Portable",
+          "before": "82.97 ns/op",
+          "after": "58.98 ns/op",
+          "speedup": 1.4067653976076289
+        },
+        {
+          "name": "JetStream-17 vs Stock NG 0.17",
+          "before": "343.45 ms",
+          "after": "226.40 ms",
+          "speedup": 1.517023156985342
+        },
+        {
+          "name": "JetStream-17 vs Android Portable",
+          "before": "252.42 ms",
+          "after": "226.40 ms",
+          "speedup": 1.1149490652418057
+        }
+      ],
+      "note": "Measured 2026-12-06 natively on AWS Graviton2 (CPU 1, ASLR=2, zero QEMU) via static Bionic API 29 CLI (NDK r27c Clang 18.0.3, PIC-safe TLS, zero x18, 16 KB ELF aligned). Excludes Node --jitless. Hybrid GC fix 8b121a08 cut typescript-octane peak RSS from 203.93 MiB to 146.16 MiB (−28.3%). ANDROID_ARM64 SHA-256: af6c7c497f60…; Android PORTABLE: efd9404f59c7….",
+      "jetstream17": {
+        "title": "JetStream-17 Application Suite",
+        "subtitle": "17 pinned workloads · 2 alternating blocks · Android NDK r27c static Bionic on Graviton2 CPU 1 (excludes Node --jitless)",
+        "summary": {
+          "turboBodyMs": 226.39605298219746,
+          "portableBodyMs": 252.42006764693537,
+          "linuxArm64BodyMs": 206.07028387803805,
+          "stockBodyMs": 343.44805502407394,
+          "vsStock": 1.517023156985342,
+          "vsPortable": 1.1149490652418057,
+          "rssNote": "Median peak RSS 10.0 MiB · TS-Octane 146.2 MiB post-GC fix"
+        },
+        "cases": [
+          {
+            "name": "Air",
+            "turbo": 80.34624993801117,
+            "portable": 72.591000020504,
+            "linuxArm64": 70.4357500076294,
+            "stock": 95.49275010824203
+          },
+          {
+            "name": "delta-blue",
+            "turbo": 170.0607500076294,
+            "portable": 222.5057499408722,
+            "linuxArm64": 166.10874998569489,
+            "stock": 278.8814999461174
+          },
+          {
+            "name": "Babylon",
+            "turbo": 99.32375007867813,
+            "portable": 110.40500003099442,
+            "linuxArm64": 85.56850004196167,
+            "stock": 125.22574990987778
+          },
+          {
+            "name": "cdjs",
+            "turbo": 518.4557499289513,
+            "portable": 684.5247499346733,
+            "linuxArm64": 474.86725002527237,
+            "stock": 807.8875000476837
+          },
+          {
+            "name": "FlightPlanner",
+            "turbo": 53.4210000038147,
+            "portable": 58.218000054359436,
+            "linuxArm64": 48.039000034332275,
+            "stock": 84.16025000810623
+          },
+          {
+            "name": "pdfjs",
+            "turbo": 317.7649999856949,
+            "portable": 457.35199999809265,
+            "linuxArm64": 291.9577499628067,
+            "stock": 481.64050006866455
+          },
+          {
+            "name": "typescript-octane",
+            "turbo": 3675.131750047207,
+            "portable": 3648.6794999837875,
+            "linuxArm64": 3201.135250031948,
+            "stock": 3584.4840000271797
+          },
+          {
+            "name": "crypto",
+            "turbo": 139.18149989843369,
+            "portable": 218.47725003957748,
+            "linuxArm64": 145.84350007772446,
+            "stock": 241.91499996185303
+          },
+          {
+            "name": "richards",
+            "turbo": 235.73299998044968,
+            "portable": 302.4637499451637,
+            "linuxArm64": 239.08550000190735,
+            "stock": 383.0157499909401
+          },
+          {
+            "name": "json-parse-inspector",
+            "turbo": 83.30299997329712,
+            "portable": 139.65275007486343,
+            "linuxArm64": 63.63924998044968,
+            "stock": 117.25450003147125
+          },
+          {
+            "name": "json-stringify-inspector",
+            "turbo": 43.96599996089935,
+            "portable": 43.544000029563904,
+            "linuxArm64": 26.109499990940094,
+            "stock": 184.89674997329712
+          },
+          {
+            "name": "acorn-wtb",
+            "turbo": 2493.6510001420975,
+            "portable": 2620.3502498865128,
+            "linuxArm64": 2360.505249977112,
+            "stock": 3880.4424999952316
+          },
+          {
+            "name": "prettier-wtb",
+            "turbo": 1146.4370000362396,
+            "portable": 993.2384999990463,
+            "linuxArm64": 1072.458249926567,
+            "stock": 1105.9924998879433
+          },
+          {
+            "name": "async-fs",
+            "turbo": 163.73849993944168,
+            "portable": 172.15449994802475,
+            "linuxArm64": 164.10675007104874,
+            "stock": 352.17800003290176
+          },
+          {
+            "name": "lazy-collections",
+            "turbo": 118.70974999666214,
+            "portable": 101.12174993753433,
+            "linuxArm64": 118.52974992990494,
+            "stock": 121.27724993228912
+          },
+          {
+            "name": "js-tokens",
+            "turbo": 141.91224992275238,
+            "portable": 136.97925001382828,
+            "linuxArm64": 141.9025000333786,
+            "stock": 239.9744999408722
+          },
+          {
+            "name": "bigint-noble-ed25519",
+            "turbo": 259.2522500157356,
+            "portable": 231.8315001130104,
+            "linuxArm64": 252.16124993562698,
+            "stock": 372.1075000166893
           }
         ]
       }

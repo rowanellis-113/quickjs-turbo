@@ -158,6 +158,7 @@ def main():
         == {
             "linux-x86_64",
             "linux-aarch64",
+            "android-arm64",
             "win64-msvc",
             "win64-mingw",
             "macos-x86_64",
@@ -167,6 +168,53 @@ def main():
     )
     for platform, panel in platforms.items():
         raw = read(root / panel["receipt"])
+        if platform == "android-arm64":
+            check(
+                raw["tag"] == panel["baselineLabel"] == tag and raw["platform"] == platform,
+                f"{platform}: wrong release cohort",
+            )
+            check(
+                raw.get("excludes_node_jitless") is True and "node" not in raw["engines"],
+                f"{platform}: Android benchmark cohort must exclude Node --jitless",
+            )
+            report_link = os.path.relpath(panel["sourceDoc"], Path(report_path).parent).replace(
+                "\\", "/"
+            )
+            check(f"]({report_link})" in report, f"{platform}: missing platform report link")
+            v8_s = raw["suites"]["v8"]
+            jet_s = raw["suites"]["jetstream17"]
+            for row in panel["v8SubtestBars"]:
+                name = row["name"]
+                check(row["turbo"] == v8_s["android"]["cases"][name], f"{platform}: v8/{name}")
+                check(
+                    row["portable"] == v8_s["android-portable"]["cases"][name],
+                    f"{platform}: v8/portable/{name}",
+                )
+                check(
+                    row["linuxArm64"] == v8_s["linux-aarch64"]["cases"][name],
+                    f"{platform}: v8/linuxArm64/{name}",
+                )
+                check(row["stock"] == v8_s["ng"]["cases"][name], f"{platform}: v8/stock/{name}")
+            check(len(panel["jetstream17"]["cases"]) == 17, f"{platform}: requires 17 JS cases")
+            for row in panel["jetstream17"]["cases"]:
+                name = row["name"]
+                check(row["turbo"] == jet_s["android"]["cases"][name], f"{platform}: jet/{name}")
+                check(
+                    row["portable"] == jet_s["android-portable"]["cases"][name],
+                    f"{platform}: jet/portable/{name}",
+                )
+                check(row["stock"] == jet_s["ng"]["cases"][name], f"{platform}: jet/stock/{name}")
+            check(
+                panel["jetstream17"]["summary"]["turboBodyMs"]
+                == jet_s["android"]["all_cases_geomean_ms"],
+                f"{platform}: turboBodyMs",
+            )
+            check(
+                panel["jetstream17"]["summary"]["stockBodyMs"]
+                == jet_s["ng"]["all_cases_geomean_ms"],
+                f"{platform}: stockBodyMs",
+            )
+            continue
         if platform in ("macos-x86_64", "macos-arm64"):
             check(
                 raw["tag"] == panel["baselineLabel"] == tag and raw["platform"] == platform,
@@ -300,7 +348,7 @@ def main():
                 f"{doc_name}: missing compiler-memory row for {name}",
             )
     print(
-        "Verified six platform cohorts, peer tables, compiler memory, history and per-workload charts."
+        "Verified seven platform cohorts, peer tables, compiler memory, history and per-workload charts."
     )
 
 

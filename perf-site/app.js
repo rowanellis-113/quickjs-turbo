@@ -46,6 +46,7 @@ void init_worker(void) {
 const PLATFORM_SHORT_LABELS = {
   "linux-x86_64": "Linux x86-64",
   "linux-aarch64": "Linux ARM64",
+  "android-arm64": "Android arm64",
   "win64-msvc": "Win64 MSVC",
   "win64-mingw": "Win64 MinGW",
   "macos-x86_64": "macOS x86-64",
@@ -235,22 +236,29 @@ function renderPlatformTabs() {
 }
 
 function renderV8SubtestChart(p, peer) {
-  const labels = {
+  const allLabels = {
     node: "Node --jitless",
     bellard: "Bellard",
+    portable: "Android Portable",
+    linuxArm64: "Linux ARM64",
     stock: "Stock NG",
   };
-  const bars = [...p.v8SubtestBars].sort(
-    (a, b) => b.turbo / b[peer] - a.turbo / a[peer],
+  const sample = p.v8SubtestBars[0] || {};
+  const labels = Object.fromEntries(
+    Object.entries(allLabels).filter(([id]) => Number.isFinite(sample[id])),
   );
-  const maxScore = Math.max(...bars.map((b) => Math.max(b.turbo, b[peer])));
-  const ahead = bars.filter((b) => b.turbo > b[peer]).length;
+  const activePeer = labels[peer] ? peer : Object.keys(labels)[0];
+  const bars = [...p.v8SubtestBars].sort(
+    (a, b) => b.turbo / b[activePeer] - a.turbo / a[activePeer],
+  );
+  const maxScore = Math.max(...bars.map((b) => Math.max(b.turbo, b[activePeer])));
+  const ahead = bars.filter((b) => b.turbo > b[activePeer]).length;
 
   const rowsHtml = bars
     .map((b) => {
       const turboPct = ((b.turbo / maxScore) * 100).toFixed(1);
-      const peerPct = ((b[peer] / maxScore) * 100).toFixed(1);
-      const ratio = b.turbo / b[peer];
+      const peerPct = ((b[activePeer] / maxScore) * 100).toFixed(1);
+      const ratio = b.turbo / b[activePeer];
       return `
         <div class="speedup-row">
           <span class="speedup-name" title="${b.name}">${b.name}</span>
@@ -268,7 +276,7 @@ function renderV8SubtestChart(p, peer) {
       <div class="panel-header compact">
         <div>
           <h3 class="panel-title">V8-v7 Subtests</h3>
-          <p class="panel-subtitle">Turbo vs ${labels[peer]} · higher is faster</p>
+          <p class="panel-subtitle">Turbo vs ${labels[activePeer]} · higher is faster</p>
         </div>
         <span class="badge ${ahead >= 4 ? "badge-green" : ""}">${ahead}/${bars.length} ahead</span>
       </div>
@@ -276,8 +284,8 @@ function renderV8SubtestChart(p, peer) {
         ${Object.entries(labels)
           .map(
             ([id, label]) => `
-            <button type="button" role="tab" aria-selected="${peer === id}"
-              class="seg-btn sm ${peer === id ? "active" : ""}" data-subtest-peer="${id}">
+            <button type="button" role="tab" aria-selected="${activePeer === id}"
+              class="seg-btn sm ${activePeer === id ? "active" : ""}" data-subtest-peer="${id}">
               ${label}
             </button>`,
           )
@@ -286,7 +294,7 @@ function renderV8SubtestChart(p, peer) {
       <div class="speedup-bars">${rowsHtml}</div>
       <div class="legend-inline">
         <span><span class="legend-dot" style="background:var(--accent)"></span>QuickJS-Turbo</span>
-        <span><span class="legend-dot" style="background:var(--bar-peer)"></span>${labels[peer]}</span>
+        <span><span class="legend-dot" style="background:var(--bar-peer)"></span>${labels[activePeer]}</span>
       </div>
     </div>`;
 }
@@ -295,6 +303,8 @@ function renderJetStreamCard(js) {
   if (!js) return "";
   const s = js.summary;
   const hasV8 = Number.isFinite(s.v8BodyMs);
+  const hasBellard = Number.isFinite(s.bellardBodyMs);
+  const hasPortable = !hasBellard && Number.isFinite(s.portableBodyMs);
 
   const topCases = js.cases
     .filter((c) => Number.isFinite(c.stock))
@@ -318,22 +328,31 @@ function renderJetStreamCard(js) {
   const rows = js.cases
     .map((c) => {
       const vsStock = Number.isFinite(c.stock) ? c.stock / c.turbo : null;
-      const vsBel = c.bellard / c.turbo;
+      const vsBel = hasBellard && Number.isFinite(c.bellard) ? c.bellard / c.turbo : null;
+      const vsPort = hasPortable && Number.isFinite(c.portable) ? c.portable / c.turbo : null;
       const rowHasV8 = hasV8 && Number.isFinite(c.v8);
       const vsV8 = rowHasV8 ? c.v8 / c.turbo : null;
       return `
         <tr>
           <td class="mono">${c.name}</td>
           <td class="num">${c.stock?.toFixed(1) ?? "—"}</td>
-          <td class="num">${c.bellard.toFixed(1)}</td>
+          ${hasBellard ? `<td class="num">${c.bellard.toFixed(1)}</td>` : ""}
+          ${hasPortable ? `<td class="num">${c.portable.toFixed(1)}</td>` : ""}
           <td class="num"><strong>${c.turbo.toFixed(1)}</strong></td>
           ${hasV8 ? `<td class="num">${rowHasV8 ? c.v8.toFixed(1) : "—"}</td>` : ""}
           <td class="num"><span class="pill-speed ${vsStock !== null && vsStock < 1.01 ? "pill-neutral" : ""}">${vsStock === null ? "—" : vsStock.toFixed(2) + "×"}</span></td>
-          <td class="num"><span class="pill-speed ${vsBel < 1.01 ? "pill-neutral" : ""}">${vsBel.toFixed(2)}×</span></td>
+          ${hasBellard ? `<td class="num"><span class="pill-speed ${vsBel < 1.01 ? "pill-neutral" : ""}">${vsBel.toFixed(2)}×</span></td>` : ""}
+          ${hasPortable ? `<td class="num"><span class="pill-speed ${vsPort < 1.01 ? "pill-neutral" : ""}">${vsPort.toFixed(2)}×</span></td>` : ""}
           ${hasV8 ? `<td class="num"><span class="pill-speed ${vsV8 !== null && vsV8 < 1.0 ? "pill-neutral" : ""}">${vsV8 === null ? "—" : vsV8.toFixed(2) + "×"}</span></td>` : ""}
         </tr>`;
     })
     .join("");
+
+  const badgePeer = hasBellard
+    ? `${s.vsBellard.toFixed(2)}× Bel`
+    : hasPortable
+      ? `${s.vsPortable.toFixed(2)}× Portable`
+      : "";
 
   return `
     <div class="panel-card js17-card">
@@ -343,7 +362,7 @@ function renderJetStreamCard(js) {
           <p class="panel-subtitle">${js.subtitle}</p>
         </div>
         <div class="js17-summary">
-          <span class="badge badge-green">${s.turboBodyMs.toFixed(1)} ms (${s.vsStock === null ? "" : s.vsStock.toFixed(2) + "× NG · "}${s.vsBellard.toFixed(2)}× Bel)</span>
+          <span class="badge badge-green">${s.turboBodyMs.toFixed(1)} ms (${s.vsStock === null ? "" : s.vsStock.toFixed(2) + "× NG"}${badgePeer ? " · " + badgePeer : ""})</span>
           <span class="badge">${s.rssNote}</span>
         </div>
       </div>
@@ -359,11 +378,13 @@ function renderJetStreamCard(js) {
               <tr>
                 <th>Workload (ms ↓)</th>
                 <th class="num">NG 0.17</th>
-                <th class="num">Bellard</th>
+                ${hasBellard ? `<th class="num">Bellard</th>` : ""}
+                ${hasPortable ? `<th class="num">Android Portable</th>` : ""}
                 <th class="num">Turbo</th>
                 ${hasV8 ? `<th class="num">Node --jitless</th>` : ""}
                 <th class="num">vs NG</th>
-                <th class="num">vs Bel</th>
+                ${hasBellard ? `<th class="num">vs Bel</th>` : ""}
+                ${hasPortable ? `<th class="num">vs Portable</th>` : ""}
                 ${hasV8 ? `<th class="num">vs Node</th>` : ""}
               </tr>
             </thead>
@@ -372,11 +393,13 @@ function renderJetStreamCard(js) {
               <tr class="js17-geomean-row">
                 <td><strong>17-Case Geomean</strong></td>
                 <td class="num"><strong>${s.stockBodyMs?.toFixed(1) ?? "—"}</strong></td>
-                <td class="num"><strong>${s.bellardBodyMs.toFixed(1)}</strong></td>
+                ${hasBellard ? `<td class="num"><strong>${s.bellardBodyMs.toFixed(1)}</strong></td>` : ""}
+                ${hasPortable ? `<td class="num"><strong>${s.portableBodyMs.toFixed(1)}</strong></td>` : ""}
                 <td class="num"><strong style="color:var(--accent-bright)">${s.turboBodyMs.toFixed(1)}</strong></td>
                 ${hasV8 ? `<td class="num"><strong>${s.v8BodyMs.toFixed(1)}</strong></td>` : ""}
                 <td class="num"><span class="pill-speed">${s.vsStock === null ? "—" : s.vsStock.toFixed(2) + "×"}</span></td>
-                <td class="num"><span class="pill-speed">${s.vsBellard.toFixed(2)}×</span></td>
+                ${hasBellard ? `<td class="num"><span class="pill-speed">${s.vsBellard.toFixed(2)}×</span></td>` : ""}
+                ${hasPortable ? `<td class="num"><span class="pill-speed">${s.vsPortable.toFixed(2)}×</span></td>` : ""}
                 ${hasV8 ? `<td class="num"><span class="pill-speed pill-neutral">${s.vsV8Pct.toFixed(1)}%</span></td>` : ""}
               </tr>
             </tbody>

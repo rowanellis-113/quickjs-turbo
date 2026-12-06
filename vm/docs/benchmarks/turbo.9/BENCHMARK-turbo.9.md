@@ -6,6 +6,7 @@ Measured December 5–6, 2026 on the audited release engine (`ff322850`; Intel m
 | --- | ---: | ---: | ---: | ---: |
 | Linux x86-64 | 2,376.5 | 36.08 | 127.30 | 171.8 |
 | Linux ARM64 | 1,364.4 | 57.35 | 204.57 | 172.5 |
+| Android `arm64-v8a` (`ANDROID_ARM64`, Graviton2 static Bionic) | 1,305.8 | 58.98 | 226.40 | 173.1 |
 | Windows x64 MSVC | 2,208.7 | 38.72 | 137.31 | 204.5 |
 | Windows x64 MinGW | 2,342.6 | 36.75 | 127.07 | 204.6 |
 | macOS x86-64 (i5-7360U) | 2,034.8 | 43.68 | 151.05 | 179.6 |
@@ -69,6 +70,7 @@ Four alternating blocks (`v0.17.0-turbo.9`, `Bellard QuickJS 2026-06-04`, stock 
 
 - [Linux x86-64](linux-x86_64.md) · [raw measurements](linux-x86_64.json)
 - [Linux ARM64](linux-aarch64.md) · [raw measurements](linux-aarch64.json)
+- [Android arm64-v8a](android-arm64.md) · [raw measurements](android-arm64.json)
 - [Windows x64 MSVC](win64-msvc.md) · [raw measurements](win64-msvc.json) · [2 MiB matched-stack supplement](win64-msvc-stack2m.json)
 - [Windows x64 MinGW](win64-mingw.md) · [raw measurements](win64-mingw.json)
 - [macOS x86-64](macos-x86_64.md) · [raw measurements](macos-x86_64.json)
