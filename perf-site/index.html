@@ -18,7 +18,7 @@
         document.documentElement.setAttribute("data-theme", theme);
       })();
     </script>
-    <link rel="stylesheet" href="./styles.css?v=20261206w" />
+    <link rel="stylesheet" href="./styles.css?v=20261206y" />
   </head>
   <body>
     <header class="site-header">
@@ -69,8 +69,7 @@
                 <span class="accent">QuickJS-sized</span> binary.
               </h1>
               <p class="hero-lead">
-                Ahead-of-time native register VMs layered over unmodified QuickJS-NG
-                <code>0.17.0</code>. Same-host verified on Linux x86-64, Linux ARM64, Android arm64-v8a, Windows x64, macOS x86-64 / ARM64, and WebAssembly <code>wasm32</code>.
+                AOT native VMs over unmodified QuickJS-NG <code>0.17.0</code> — Linux, Android, Windows, macOS &amp; WebAssembly.
               </p>
               <div class="hero-cta">
                 <a class="btn btn-primary" href="#platforms">Explore Benchmarks</a>
@@ -144,7 +143,7 @@
             <div class="section-head">
               <div class="section-kicker">Eight-Platform Verification</div>
               <h2>Release Benchmarks</h2>
-              <p>Alternating same-host cohorts across Linux, Android arm64-v8a, Windows, macOS x86-64 / ARM64, and WebAssembly wasm32.</p>
+              <p>Same-host benchmarks across 8 platforms.</p>
             </div>
             <div
               class="segmented-tabs platform-tabs"
@@ -166,7 +165,7 @@
               <div class="section-kicker">Compiler &amp; Source Footprint</div>
               <h2>Whole-Bundle Compile Memory</h2>
               <p id="cm-subtitle">
-                Shared immutable source slabs with single-pass atomic GC shrink cut post-compile heap roughly in half vs QuickJS-NG 0.17.0 and Bellard QuickJS 2026-06-04.
+                Post-compile heap after <code>new Function(src)</code> + <code>std.gc()</code>.
               </p>
             </div>
             <a
@@ -212,7 +211,7 @@
           <div class="section-head">
             <div class="section-kicker">Release Trajectory</div>
             <h2>Performance Across Releases</h2>
-            <p>Click or use arrow keys on the chart to inspect any release on Linux x86-64.</p>
+            <p>Click any release to inspect Linux x86-64 benchmarks.</p>
           </div>
 
           <div class="history-grid">
@@ -238,35 +237,35 @@
           <div class="section-head">
             <div class="section-kicker">Engine Design</div>
             <h2>Built for Production Embedding</h2>
-            <p>Predictable security, drop-in C ABI, and zero runtime code generation.</p>
+            <p>Zero JIT, drop-in C ABI, predictable memory.</p>
           </div>
 
           <div class="feature-grid">
             <article class="feature-card">
               <span class="feature-tag">01 · ZERO JIT</span>
               <h3>Strict W^X &amp; Full Unwind</h3>
-              <p>Ahead-of-time native assembly VMs with DWARF CFI, Win64 SEH, and CET-IBT. Zero executable heap pages.</p>
+              <p>AOT native assembly VMs with DWARF CFI, Win64 SEH, and CET-IBT.</p>
               <div class="feature-metric">PIE · NX stack · 0 RWX</div>
             </article>
 
             <article class="feature-card">
               <span class="feature-tag">02 · EXECUTION</span>
               <h3>Register VM, CVM &amp; ICs</h3>
-              <p>Callee-saved register dispatch across x86-64 and ARM64, zero-spill native coroutines, and adaptive Property ICs.</p>
+              <p>Callee-saved register dispatch, native coroutines, and adaptive Property ICs.</p>
               <div class="feature-metric" id="feature-regexp"></div>
             </article>
 
             <article class="feature-card">
               <span class="feature-tag">03 · MEMORY</span>
               <h3>Shared Source &amp; Hybrid GC</h3>
-              <p>Immutable shared source slabs with atomic GC shrink, generational partial cycle GC, and idle IC slab purging.</p>
+              <p>Shared source slabs, generational cycle GC, and idle IC purging.</p>
               <div class="feature-metric" id="feature-memory"></div>
             </article>
 
             <article class="feature-card">
               <span class="feature-tag">04 · DROP-IN ABI</span>
               <h3>100% quickjs.h Compatible</h3>
-              <p>Unmodified QuickJS-NG 0.17.0 public C API, Realm-isolated Promises by default, and optional Chrome DevTools CDP.</p>
+              <p>Unmodified QuickJS-NG 0.17.0 C API with optional Chrome DevTools CDP.</p>
               <div class="feature-metric">
                 <a href="https://github.com/rowanellis-113/quickjs-turbo/actions/workflows/test262.yml" target="_blank" rel="noopener">
                   Test262 CI · 21/21 CI Jobs ↗
@@ -379,6 +378,6 @@
       </div>
     </footer>
 
-    <script type="module" src="./app.js?v=20261206w"></script>
+    <script type="module" src="./app.js?v=20261206y"></script>
   </body>
 </html>

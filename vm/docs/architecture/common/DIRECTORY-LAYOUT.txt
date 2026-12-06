@@ -26,7 +26,7 @@ Tools & build orchestration (`vm/tools/`)
 - ARM64: `tools/arm64/{build,verify,vm,workers,paths_arm64.py}`
 - x86: `tools/x86/{common/{abi,codegen,coff_probe.py,build_tools.py,paths_x86.py},
   linux/{build,...},macos/{build,...},win64/{codegen,measure_layout_win64.py,prepare_win64_native.py}}`
-- WebAssembly: `tools/wasm/prepare_wasm32.py`
+- WebAssembly: `tools/wasm/{prepare_wasm32.py,bench_wasm32.py}`
 
 CMake, tests, docs, CI (`vm/`)
 ------------------------------

@@ -48,7 +48,7 @@
       "badge": "Higher is better",
       "higherIsBetter": true,
       "unit": "",
-      "footnote": "Median of four full V8-v7 scores per configuration, using monotonic elapsed time.",
+      "footnote": "Median of 4 runs (monotonic clock).",
       "engines": [
         {
           "id": "turbo",
@@ -84,7 +84,7 @@
       "badge": "Lower is better",
       "higherIsBetter": false,
       "unit": " ns",
-      "footnote": "Geometric mean of 56 per-case medians from six runs. The report lists sorting separately.",
+      "footnote": "Geomean of 56 per-case medians (6 runs).",
       "engines": [
         {
           "id": "turbo",
@@ -120,7 +120,7 @@
       "badge": "Lower is better",
       "higherIsBetter": false,
       "unit": " ms",
-      "footnote": "Geometric mean of 17 workload body times. Two reversed blocks with two timed iterations each.",
+      "footnote": "Geomean of 17 workload body times (2 reversed blocks).",
       "engines": [
         {
           "id": "node",
@@ -156,7 +156,7 @@
       "badge": "Lower is better",
       "higherIsBetter": false,
       "unit": " MiB",
-      "footnote": "Median peak resident memory during the four V8-v7 runs per configuration.",
+      "footnote": "Median peak RSS during V8-v7 runs.",
       "engines": [
         {
           "id": "bellard",
@@ -2639,22 +2639,22 @@
         {
           "label": "V8-v7 Score (Node v24 / WT48)",
           "value": "1,342.4 / 1,080.2",
-          "sub": "Node 1.43× NG · 1.12× Portable | WT48 1.17× Portable"
+          "sub": "1.43× NG · 1.12×–1.17× Portable"
         },
         {
           "label": "JetStream-11 (Node v24 / WT48)",
           "value": "153.71 / 176.09 ms",
-          "sub": "1.48× Stock NG on both runtimes · 1.05×–1.11× vs Portable"
+          "sub": "1.48× NG · 1.05×–1.11× Portable"
         },
         {
           "label": "WASM Size (stripped / -Oz+gz)",
           "value": "1,521.0 / 505.4 KiB",
-          "sub": "+14.1 KiB (+2.9%) -Oz+gz vs Portable · init 1,536 KiB (-31% vs NG)"
+          "sub": "+14.1 KiB (+2.9%) -Oz+gz vs Portable"
         },
         {
           "label": "Linear Peak (Startup / V8 / JSON)",
           "value": "1.69 / 94.2 / 54.2 MiB",
-          "sub": "Constant +4 Wasm pages (+0.25 MiB) single-thread linear peak vs Portable · -29.5% JSON vs NG"
+          "sub": "+4 Wasm pages (+0.25 MiB) single-thread linear peak vs Portable"
         }
       ],
       "v8SubtestBars": [
@@ -2775,7 +2775,7 @@
       ],
       "jetstream17": {
         "title": "JetStream-11 Pure-JS Workloads (Node.js v24 V8 TurboFan)",
-        "subtitle": "11 pure-JS JetStream 3.0 workloads · zero CLI flags · Wasmtime 48 Cranelift geomean 176.09 ms (1.48× NG · 1.41× Bellard · 1.11× Portable)",
+        "subtitle": "11 pure-JS workloads · zero CLI flags · Wasmtime 48: 176.09 ms (1.48× NG)",
         "portableLabel": "WASM32 Portable",
         "summary": {
           "turboBodyMs": 153.71,

@@ -119,15 +119,13 @@ function renderPeerSummary() {
   document.getElementById("kpi-turbo-rss").textContent =
     rss.turbo.toFixed(1) + " MiB";
   document.getElementById("kpi-node-rss").textContent =
-    `${(rss.node / rss.turbo).toFixed(1)}× lower than Node (${rss.node.toFixed(0)} MiB)`;
+    `${(rss.node / rss.turbo).toFixed(1)}× lower than Node`;
 
   const cm = DATA.compilerMemory;
   if (cm && cm.bundles.length) {
     const pcts = cm.bundles.map((b) => Math.abs(b.deltaVsNgPct));
-    const lo = Math.min(...pcts).toFixed(0);
     const hi = Math.max(...pcts).toFixed(0);
-    document.getElementById("kpi-compile-heap").textContent =
-      `−${lo}% to −${hi}%`;
+    document.getElementById("kpi-compile-heap").textContent = `Up to −${hi}%`;
     document.getElementById("kpi-compile-sub").textContent =
       "vs QuickJS-NG 0.17 · 0 RWX";
   } else {
@@ -465,12 +463,12 @@ function renderWasmFootprintCard(fp) {
     <div class="panel-card" style="margin-top: 14px">
       <div class="panel-header compact">
         <div>
-          <h3 class="panel-title">WASM Binary Size &amp; Runtime Memory Footprint</h3>
-          <p class="panel-subtitle">wasi-sdk-34 Clang 23.1.0 -O3 -DNDEBUG · 1 MiB stack · exact linear peak (64 KiB pages) &amp; Wasmtime 48 warm Peak RSS</p>
+          <h3 class="panel-title">Binary Size &amp; Linear Memory</h3>
+          <p class="panel-subtitle">wasi-sdk-34 Clang 23.1.0 -O3 · 64 KiB linear pages &amp; Wasmtime 48 Peak RSS</p>
         </div>
-        <span class="badge badge-green">+14.1 KiB (-Oz+gz) · +4 pages (+0.25 MiB) linear peak vs Portable</span>
+        <span class="badge badge-green">+14.1 KiB (-Oz+gz) · +4 pages (+0.25 MiB) vs Portable</span>
       </div>
-      <div class="two-col">
+      <div class="wasm-footprint-stack">
         <div class="table-wrap">
           <table>
             <thead>
@@ -523,7 +521,7 @@ function renderWasmSpotlight() {
     .join("");
 
   host.innerHTML = `
-    <div class="kpi-strip" style="margin-top: 0">${statsHtml}</div>
+    <div class="kpi-strip kpi-compact" style="margin-top: 0">${statsHtml}</div>
     ${renderWasmFootprintCard(p.wasmFootprint)}`;
 
   const openTabBtn = document.getElementById("wasm-open-tab");
@@ -579,7 +577,7 @@ function renderPlatformPanel() {
       </div>
     </div>
 
-    <div class="platform-stats">${statsHtml}</div>
+    <div class="platform-stats${p.headlineStats.length === 4 ? " cols-4 kpi-compact" : ""}">${statsHtml}</div>
 
     <div class="two-col">
       ${renderV8SubtestChart(p, selectedPeer)}
@@ -633,7 +631,7 @@ function renderCompilerMemory() {
   const ngVer = DATA.upstream?.version || "0.17.0";
 
   document.getElementById("cm-subtitle").textContent =
-    `${cm.platform}. Post-compile heap vs QuickJS-NG ${ngVer} & Bellard QuickJS 2026-06-04 after new Function(src) + std.gc().`;
+    `${cm.platform} · post-compile heap after new Function(src) + std.gc().`;
 
   const fmtMiB = (bytes) => (bytes / (1024 * 1024)).toFixed(2) + " MiB";
 
