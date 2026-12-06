@@ -1,0 +1,109 @@
+#!/usr/bin/env bash
+# Build iOS / iPadOS (and optional macOS ARM64) static SDKs and package an Apple XCFramework.
+#
+# Usage:
+#   bash vm/tools/arm64/build/product-ios-arm64.sh [build_root] [out_dir] [--with-macos]
+#
+# Environment overrides:
+#   IOS_DEPLOYMENT_TARGET    Minimum iOS / iPadOS deployment target (default: 14.0)
+#   MACOS_DEPLOYMENT_TARGET  Minimum macOS deployment target when --with-macos is set (default: 12.0)
+#   QJS_BUILD_JOBS           Parallel build jobs (default: logical CPU count)
+set -eu
+
+task_root=$(CDPATH= cd -- "$(dirname -- "$0")/../../.." && pwd)
+task_repo=$(dirname -- "$task_root")
+build_root="$task_repo/build/apple-sdk"
+out_dir="$task_repo/out/apple-sdk"
+with_macos=0
+
+pos=0
+for arg in "$@"; do
+    case "$arg" in
+        --with-macos) with_macos=1 ;;
+        *)
+            pos=$((pos + 1))
+            if [ "$pos" -eq 1 ]; then
+                build_root="$arg"
+            elif [ "$pos" -eq 2 ]; then
+                out_dir="$arg"
+            else
+                printf 'Unexpected argument: %s\n' "$arg" >&2
+                exit 2
+            fi
+            ;;
+    esac
+done
+
+build_root=$(python3 -c 'import os,sys; print(os.path.abspath(sys.argv[1]))' "$build_root")
+out_dir=$(python3 -c 'import os,sys; print(os.path.abspath(sys.argv[1]))' "$out_dir")
+ios_target=${IOS_DEPLOYMENT_TARGET:-14.0}
+macos_target=${MACOS_DEPLOYMENT_TARGET:-12.0}
+jobs=${QJS_BUILD_JOBS:-$(sysctl -n hw.logicalcpu 2>/dev/null || echo 4)}
+
+write_modulemap() {
+    local inc_dir="$1"
+    cat >"$inc_dir/module.modulemap" <<'EOF'
+module QuickJSTurbo {
+    header "quickjs.h"
+    header "quickjs-turbo.h"
+    export *
+}
+EOF
+}
+
+build_ios_slice() {
+    local name="$1"
+    local sysroot="$2"
+    local bdir="$build_root/$name"
+    local pdir="$out_dir/$name"
+    cmake -S "$task_root" -B "$bdir" -G Ninja \
+        -DCMAKE_SYSTEM_NAME=iOS \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_OSX_SYSROOT="$sysroot" \
+        -DCMAKE_OSX_ARCHITECTURES=arm64 \
+        -DCMAKE_OSX_DEPLOYMENT_TARGET="$ios_target" \
+        -DQJS_FRAME_BACKEND=PORTABLE \
+        -DQJS_BUILD_CLI=OFF \
+        -DQJS_ENABLE_INSTALL=ON \
+        -DQJS_PROPERTY_IC=ON \
+        -DCMAKE_INSTALL_PREFIX="$pdir"
+    cmake --build "$bdir" --parallel "$jobs"
+    cmake --install "$bdir"
+    write_modulemap "$pdir/include"
+}
+
+build_ios_slice "iphoneos-arm64" "iphoneos"
+build_ios_slice "iphonesimulator-arm64" "iphonesimulator"
+
+xcf_args=(
+    -library "$out_dir/iphoneos-arm64/lib/libqjs.a"
+    -headers "$out_dir/iphoneos-arm64/include"
+    -library "$out_dir/iphonesimulator-arm64/lib/libqjs.a"
+    -headers "$out_dir/iphonesimulator-arm64/include"
+)
+
+if [ "$with_macos" -eq 1 ]; then
+    bdir="$build_root/macosx-arm64"
+    pdir="$out_dir/macosx-arm64"
+    cmake -S "$task_root" -B "$bdir" -G Ninja \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_OSX_ARCHITECTURES=arm64 \
+        -DCMAKE_OSX_DEPLOYMENT_TARGET="$macos_target" \
+        -DQJS_FRAME_BACKEND=MACOS_ARM64 \
+        -DQJS_BUILD_CLI=OFF \
+        -DQJS_ENABLE_INSTALL=ON \
+        -DQJS_PROPERTY_IC=ON \
+        -DCMAKE_INSTALL_PREFIX="$pdir"
+    cmake --build "$bdir" --parallel "$jobs"
+    cmake --install "$bdir"
+    write_modulemap "$pdir/include"
+    xcf_args+=(
+        -library "$pdir/lib/libqjs.a"
+        -headers "$pdir/include"
+    )
+fi
+
+xcf_out="$out_dir/QuickJSTurbo.xcframework"
+rm -rf "$xcf_out"
+xcodebuild -create-xcframework "${xcf_args[@]}" -output "$xcf_out"
+printf '%s\n' "Apple XCFramework created: $xcf_out"

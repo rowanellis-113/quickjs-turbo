@@ -12,13 +12,15 @@ All native platforms: CMake 3.20+, Ninja, Python 3.10+, and a 64-bit C11 compile
 - Linux x86-64 (`LINUX_X86_64`): GCC 13/14+ (`glibc` or `musl`), GNU binutils (`readelf`, `objdump`, `as`).
 - Linux ARM64 (`LINUX_AARCH64`): native GCC 13/14+ or `aarch64-linux-gnu-gcc` + `qemu-aarch64` (`qemu-user`) for x86 cross testing.
 - macOS x86-64 (`MACOS_X86_64`): Apple Clang 15+, Xcode Command Line Tools (`otool`, `dwarfdump`).
+- macOS ARM64 (`MACOS_ARM64`): Apple Clang 14+, Xcode Command Line Tools (`otool`, `dwarfdump`).
+- iOS / iPadOS (`PORTABLE`, 0 RWX): Xcode (`iphoneos` / `iphonesimulator` SDKs); see `APPLE-CMAKE.md`.
 - Windows x86-64 (`WIN_X86_64`): MSVC 19+ (`cl` + `ml64`), LLVM `clang-cl`, or MinGW-w64 GCC 13+ (zero GNU binutils required for MSVC/`clang-cl`; keep MinGW `bin/` first on `PATH` when running MinGW binaries/CTests so 32-bit `libwinpthread-1.dll` elsewhere on `PATH` cannot shadow 64-bit runtime DLLs).
 
 `QJS_FRAME_BACKEND=AUTO` (default) selects the native register-frame ASM VM on
-supported targets and automatically falls back to `PORTABLE` C on macOS ARM64,
-shared-library builds, or under sanitizers (`ASan`/`UBSan`/`TSan`/`MSan`/Fuzz) and
-`FORCE_GC_AT_MALLOC`. Strict backend names fail at configure time if prerequisites
-are missing.
+supported targets (including `MACOS_ARM64` on Apple Silicon) and automatically
+falls back to `PORTABLE` C on iOS/iPadOS, shared-library builds, or under
+sanitizers (`ASan`/`UBSan`/`TSan`/`MSan`/Fuzz) and `FORCE_GC_AT_MALLOC`. Strict
+backend names fail at configure time if prerequisites are missing.
 
 Build commands by platform
 --------------------------
@@ -37,6 +39,12 @@ Linux ARM64 (`LINUX_AARCH64` native or x86 cross + QEMU):
 
 macOS x86-64 (`MACOS_X86_64`):
   bash vm/tools/x86/macos/build/product-macos.sh build/macos-x86_64 out/sdk-macos
+
+macOS ARM64 (`MACOS_ARM64`):
+  bash vm/tools/arm64/build/product-macos-arm64.sh build/macos-arm64 out/sdk-macos-arm64
+
+iOS & iPadOS (+ optional macOS ARM64 XCFramework — see `APPLE-CMAKE.md`):
+  bash vm/tools/arm64/build/product-ios-arm64.sh build/apple-sdk out/apple-sdk --with-macos
 
 Windows x86-64 (`WIN_X86_64` — unified CMake flow for MSVC, `clang-cl`, or MinGW):
   cmake -S vm -B build/win-x86_64 -G Ninja -DCMAKE_BUILD_TYPE=Release ^

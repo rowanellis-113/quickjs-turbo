@@ -42,10 +42,17 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR OR QJS_PARENT_IS_TOP_LEVEL
 else()
     set(qjs_default_top_level OFF)
 endif()
+if(qjs_default_top_level
+   AND NOT IOS
+   AND NOT CMAKE_SYSTEM_NAME MATCHES "^(iOS|tvOS|watchOS|visionOS)$")
+    set(qjs_default_build_cli ON)
+else()
+    set(qjs_default_build_cli OFF)
+endif()
 xoption(QJS_ENABLE_INSTALL "Enable quickjs installation" ${qjs_default_top_level})
 xoption(QJS_BUILD_WERROR "Build with -Werror" OFF)
 xoption(QJS_BUILD_EXAMPLES "Build examples" OFF)
-xoption(QJS_BUILD_CLI "Build CLI and standalone tool executables" ${qjs_default_top_level})
+xoption(QJS_BUILD_CLI "Build CLI and standalone tool executables" ${qjs_default_build_cli})
 xoption(QJS_BUILD_CLI_STATIC "Build a static qjs executable" OFF)
 xoption(QJS_BUILD_CLI_WITH_MIMALLOC "Build the qjs executable with mimalloc" OFF)
 xoption(QJS_BUILD_CLI_WITH_STATIC_MIMALLOC
