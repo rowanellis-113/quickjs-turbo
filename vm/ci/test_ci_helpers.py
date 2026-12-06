@@ -415,6 +415,9 @@ class AndroidNdkHelperTests(unittest.TestCase):
             self.assertEqual(build_android_ndk.find_ndk(ndk), ndk.resolve())
             with self.assertRaises(FileNotFoundError):
                 build_android_ndk.find_ndk(Path(td) / "missing")
+            with patch.dict(os.environ, {}, clear=True):
+                with self.assertRaises(FileNotFoundError):
+                    build_android_ndk.find_ndk(None)
 
     def test_linux_build_peers_android_cohort_excludes_node_jitless(self) -> None:
         script = Path(__file__).resolve().parents[1] / "tools/common/bench/linux-build-peers.py"

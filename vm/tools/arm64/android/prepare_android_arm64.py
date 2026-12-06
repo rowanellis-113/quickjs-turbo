@@ -164,6 +164,7 @@ def main() -> int:
     ap.add_argument("--source", type=Path, required=True)
     ap.add_argument("--build", type=Path, required=True)
     ap.add_argument("--output", type=Path, required=True)
+    ap.add_argument("--compiler", type=Path, help="Optional NDK C compiler path for llvm-objdump")
     args = ap.parse_args()
 
     source, build, out = (p.resolve() for p in (args.source, args.build, args.output))
@@ -173,22 +174,31 @@ def main() -> int:
     env = os.environ.copy()
     shim_dir: Path | None = None
     # Provide NDK llvm-objdump as aarch64-linux-gnu-objdump so upstream c_return.py
-    # stays byte-identical while working on hosts without GNU binutils.
-    compile_cmds = build / "compile_commands.json"
+    # stays byte-identical while working on hosts without GNU binutils (including add_subdirectory).
     ndk_objdump: Path | None = None
-    if compile_cmds.is_file():
-        for entry in json.loads(compile_cmds.read_text(encoding="utf-8")):
-            cmd_str = entry.get("command", "")
-            first = cmd_str.split()[0].strip('"') if cmd_str.split() else ""
-            if first:
-                cand = Path(first).parent / "llvm-objdump"
-                if cand.is_file():
-                    ndk_objdump = cand
-                    break
+    if args.compiler is not None:
+        cand = args.compiler.resolve().parent / "llvm-objdump"
+        if cand.is_file():
+            ndk_objdump = cand
+    if ndk_objdump is None:
+        for base in (build, *build.parents):
+            compile_cmds = base / "compile_commands.json"
+            if not compile_cmds.is_file():
+                continue
+            for entry in json.loads(compile_cmds.read_text(encoding="utf-8")):
+                cmd_str = entry.get("command", "")
+                first = cmd_str.split()[0].strip('"') if cmd_str.split() else ""
+                if first:
+                    cand = Path(first).parent / "llvm-objdump"
+                    if cand.is_file():
+                        ndk_objdump = cand
+                        break
+            if ndk_objdump is not None:
+                break
     if ndk_objdump is not None:
         shim_dir = Path(tempfile.mkdtemp(prefix="qjs-ndk-objdump-"))
-        link = shim_dir / "aarch64-linux-gnu-objdump"
-        link.symlink_to(ndk_objdump)
+        for alias in ("aarch64-linux-gnu-objdump", "objdump"):
+            (shim_dir / alias).symlink_to(ndk_objdump)
         env["PATH"] = str(shim_dir) + os.pathsep + env.get("PATH", "")
     try:
         subprocess.run(

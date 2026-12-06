@@ -63,9 +63,14 @@ def run(cmd: list[str | Path], *, env: dict[str, str] | None = None, capture: bo
 
 
 def find_ndk(explicit: Path | None) -> Path:
-    candidates = []
     if explicit is not None:
-        candidates.append(explicit)
+        resolved = explicit.resolve()
+        if (resolved / "build/cmake/android.toolchain.cmake").is_file():
+            return resolved
+        raise FileNotFoundError(
+            f"Android NDK toolchain not found under explicit --ndk path: {resolved}"
+        )
+    candidates = []
     for var in ("ANDROID_NDK_HOME", "ANDROID_NDK_LATEST_HOME", "ANDROID_NDK_ROOT", "ANDROID_NDK"):
         val = os.environ.get(var)
         if val:

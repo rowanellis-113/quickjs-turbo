@@ -191,7 +191,7 @@ add_custom_command(
         "${Python3_EXECUTABLE}" -B
         "${CMAKE_CURRENT_SOURCE_DIR}/tools/arm64/android/prepare_android_arm64.py" --source
         "${CMAKE_CURRENT_SOURCE_DIR}" --build "${CMAKE_CURRENT_BINARY_DIR}" --output
-        "${qjs_arm_vm_dir}"
+        "${qjs_arm_vm_dir}" --compiler "${CMAKE_C_COMPILER}"
     DEPENDS ${qjs_android_arm64_inputs}
             "${QJS_UPSTREAM_DIR}/quickjs.c"
             "${QJS_UPSTREAM_DIR}/quickjs.h"
