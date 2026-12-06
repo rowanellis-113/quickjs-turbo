@@ -1,4 +1,4 @@
-/* Runtime Darwin libunwind + unw_step register-restoration test for macOS ARM64 VM & CVM. */
+/* Runtime Darwin libunwind + immediate single-step unw_step register verification for ARM64 VM/CVM. */
 #include <libunwind.h>
 #include <mach-o/dyld.h>
 #include <mach-o/getsect.h>
@@ -83,36 +83,91 @@ static const uint64_t kCalleeSavedSentinels[10] = {
     0x2727c0ffee123456ULL, 0x282876543210fedcULL,
 };
 
+enum {
+    kArm64VmSaveBytes = 128,
+};
+
 static uintptr_t g_vm_lo;
 static uintptr_t g_vm_hi;
 static int g_probe_calls;
 
-static void check_proc_info_at(const char *label, uintptr_t pc, uintptr_t expected_lo,
-                               uintptr_t expected_min_hi)
+static void check_vm_direct_step(const char *label, uintptr_t vm_pc, uintptr_t vm_lo,
+                                 uintptr_t vm_hi, size_t extra_sp_bytes)
 {
+    /* Build an aligned stack frame matching JS_FrameInterp's prologue save layout
+     * ([cfa - 128 .. cfa - 40] = fp, lr, x19..x28) plus any active sub-sp delta,
+     * and verify the FIRST unw_step out of JS_FrameInterp restores every caller
+     * register (SP, IP/LR, FP, x19..x28) without any intermediate C frame. */
+    _Alignas(16) uint64_t fake_stack[64];
+    memset(fake_stack, 0x55, sizeof(fake_stack));
+    size_t sp_words = extra_sp_bytes / sizeof(uint64_t);
+    uint64_t fake_fp = 0x000000016fde1230ULL;
+    uint64_t fake_lr = (uint64_t)(uintptr_t)&qjs_unwind_sentinel_trampoline + 16;
+    fake_stack[sp_words + 0] = fake_fp;
+    fake_stack[sp_words + 1] = fake_lr;
+    for (int i = 0; i < 10; i++)
+        fake_stack[sp_words + 2 + i] = kCalleeSavedSentinels[i];
+
+    uintptr_t fake_sp = (uintptr_t)&fake_stack[0];
+    uintptr_t expected_caller_sp = fake_sp + extra_sp_bytes + kArm64VmSaveBytes;
+
     unw_context_t ctx;
     unw_cursor_t cur;
     unw_proc_info_t info;
     if (unw_getcontext(&ctx) != 0 || unw_init_local(&cur, &ctx) != 0) {
-        fprintf(stderr, "libunwind init failed\n");
+        fprintf(stderr, "libunwind init failed for %s\n", label);
         exit(1);
     }
-    if (unw_set_reg(&cur, UNW_REG_IP, (unw_word_t)pc) != 0) {
-        fprintf(stderr, "unw_set_reg failed for %s at 0x%lx\n", label, (unsigned long)pc);
+    if (unw_set_reg(&cur, UNW_REG_IP, (unw_word_t)vm_pc) != 0 ||
+        unw_set_reg(&cur, UNW_REG_SP, (unw_word_t)fake_sp) != 0 ||
+        unw_set_reg(&cur, UNW_ARM64_FP, (unw_word_t)(uintptr_t)&fake_stack[sp_words]) != 0) {
+        fprintf(stderr, "unw_set_reg failed for %s\n", label);
         exit(1);
     }
-    if (unw_get_proc_info(&cur, &info) != 0) {
-        fprintf(stderr, "unw_get_proc_info failed for %s at 0x%lx\n", label, (unsigned long)pc);
+    /* Poison current-frame x19..x28 so recovery must come from the VM FDE save slots. */
+    for (int i = 0; i < 10; i++) {
+        if (unw_set_reg(&cur, UNW_ARM64_X19 + i, 0xbad0000000000000ULL | (uint64_t)i) != 0) {
+            fprintf(stderr, "unw_set_reg poison x%d failed for %s\n", 19 + i, label);
+            exit(1);
+        }
+    }
+    if (unw_get_proc_info(&cur, &info) != 0 || vm_pc < info.start_ip || vm_pc >= info.end_ip ||
+        info.start_ip != vm_lo || info.end_ip < vm_hi) {
+        fprintf(stderr, "VM proc info mismatch for %s: [0x%lx..0x%lx) vs [0x%lx..0x%lx)\n", label,
+                (unsigned long)info.start_ip, (unsigned long)info.end_ip, (unsigned long)vm_lo,
+                (unsigned long)vm_hi);
         exit(1);
     }
-    if (pc < info.start_ip || pc >= info.end_ip || info.start_ip != expected_lo ||
-        info.end_ip < expected_min_hi) {
-        fprintf(
-            stderr,
-            "unwind span mismatch for %s: pc=0x%lx info=[0x%lx..0x%lx) expected=[0x%lx..0x%lx)\n",
-            label, (unsigned long)pc, (unsigned long)info.start_ip, (unsigned long)info.end_ip,
-            (unsigned long)expected_lo, (unsigned long)expected_min_hi);
+    int rc = unw_step(&cur);
+    if (rc <= 0) {
+        fprintf(stderr, "direct unw_step failed from %s at 0x%lx (rc=%d)\n", label,
+                (unsigned long)vm_pc, rc);
         exit(1);
+    }
+    unw_word_t next_ip = 0, next_sp = 0, next_fp = 0;
+    if (unw_get_reg(&cur, UNW_REG_IP, &next_ip) != 0 ||
+        unw_get_reg(&cur, UNW_REG_SP, &next_sp) != 0 ||
+        unw_get_reg(&cur, UNW_ARM64_FP, &next_fp) != 0) {
+        fprintf(stderr, "unw_get_reg(IP/SP/FP) failed after direct step %s\n", label);
+        exit(1);
+    }
+    if (next_sp != expected_caller_sp || next_ip != fake_lr || next_fp != fake_fp) {
+        fprintf(stderr,
+                "direct VM step caller frame mismatch for %s: sp=0x%lx (exp 0x%lx) ip=0x%lx (exp "
+                "0x%lx) fp=0x%lx (exp 0x%lx)\n",
+                label, (unsigned long)next_sp, (unsigned long)expected_caller_sp,
+                (unsigned long)next_ip, (unsigned long)fake_lr, (unsigned long)next_fp,
+                (unsigned long)fake_fp);
+        exit(1);
+    }
+    for (int i = 0; i < 10; i++) {
+        unw_word_t reg_val = 0;
+        if (unw_get_reg(&cur, UNW_ARM64_X19 + i, &reg_val) != 0 ||
+            reg_val != kCalleeSavedSentinels[i]) {
+            fprintf(stderr, "direct VM step x%d mismatch for %s: got 0x%016lx expected 0x%016lx\n",
+                    19 + i, label, (unsigned long)reg_val, (unsigned long)kCalleeSavedSentinels[i]);
+            exit(1);
+        }
     }
 }
 
@@ -123,7 +178,7 @@ static void check_cvm_frameless_step(const char *label, uintptr_t cvm_pc, uintpt
     unw_cursor_t cur;
     unw_proc_info_t info;
     unw_word_t fake_sp = 0x000000016fdff000ULL;
-    unw_word_t fake_lr = (unw_word_t)(uintptr_t)&check_proc_info_at + 4;
+    unw_word_t fake_lr = (unw_word_t)(uintptr_t)&qjs_unwind_sentinel_trampoline + 16;
     if (unw_getcontext(&ctx) != 0 || unw_init_local(&cur, &ctx) != 0) {
         fprintf(stderr, "libunwind init failed for %s\n", label);
         exit(1);
@@ -193,6 +248,7 @@ static __attribute__((noinline)) JSValue js_unwind_probe(JSContext *ctx, JSValue
     uintptr_t tramp_hi = (uintptr_t)&qjs_unwind_sentinel_trampoline_end;
     int saw_vm = 0;
     int saw_tramp = 0;
+    int verified_vm_immediate_caller = 0;
     int vm_depth = -1;
     int tramp_depth = -1;
     int depth = 0;
@@ -229,6 +285,55 @@ static __attribute__((noinline)) JSValue js_unwind_probe(JSContext *ctx, JSValue
             saw_vm = 1;
             if (vm_depth < 0)
                 vm_depth = depth;
+
+            /* Read JS_FrameInterp's own prologue-saved caller frame at x29 before stepping out,
+             * then verify the VERY FIRST unw_step out of JS_FrameInterp restores exact caller
+             * SP, IP (LR), FP, and x19..x28 before any outer C frame can mask a mismatch. */
+            unw_word_t vm_fp = 0;
+            if (unw_get_reg(&cur, UNW_ARM64_FP, &vm_fp) != 0 || vm_fp == 0 || (vm_fp & 15) != 0) {
+                fprintf(stderr, "invalid JS_FrameInterp FP=0x%lx\n", (unsigned long)vm_fp);
+                exit(1);
+            }
+            uint64_t saved_slots[12];
+            memcpy(saved_slots, (const void *)(uintptr_t)vm_fp, sizeof(saved_slots));
+            uintptr_t expected_caller_sp = (uintptr_t)vm_fp + kArm64VmSaveBytes;
+
+            unw_cursor_t vm_step_cur = cur;
+            int step_rc = unw_step(&vm_step_cur);
+            if (step_rc <= 0) {
+                fprintf(stderr, "immediate unw_step out of JS_FrameInterp failed (rc=%d)\n",
+                        step_rc);
+                exit(1);
+            }
+            unw_word_t caller_sp = 0, caller_ip = 0, caller_fp = 0;
+            if (unw_get_reg(&vm_step_cur, UNW_REG_SP, &caller_sp) != 0 ||
+                unw_get_reg(&vm_step_cur, UNW_REG_IP, &caller_ip) != 0 ||
+                unw_get_reg(&vm_step_cur, UNW_ARM64_FP, &caller_fp) != 0) {
+                fprintf(stderr, "failed reading immediate caller SP/IP/FP after JS_FrameInterp\n");
+                exit(1);
+            }
+            if (caller_sp != expected_caller_sp || caller_fp != saved_slots[0] ||
+                caller_ip != saved_slots[1]) {
+                fprintf(stderr,
+                        "immediate JS_FrameInterp caller mismatch: sp=0x%lx (exp 0x%lx) "
+                        "fp=0x%lx (exp 0x%lx) ip=0x%lx (exp 0x%lx)\n",
+                        (unsigned long)caller_sp, (unsigned long)expected_caller_sp,
+                        (unsigned long)caller_fp, (unsigned long)saved_slots[0],
+                        (unsigned long)caller_ip, (unsigned long)saved_slots[1]);
+                exit(1);
+            }
+            for (int i = 0; i < 10; i++) {
+                unw_word_t reg_val = 0;
+                if (unw_get_reg(&vm_step_cur, UNW_ARM64_X19 + i, &reg_val) != 0 ||
+                    reg_val != saved_slots[2 + i]) {
+                    fprintf(stderr,
+                            "immediate JS_FrameInterp caller x%d mismatch: got 0x%016lx "
+                            "expected 0x%016lx\n",
+                            19 + i, (unsigned long)reg_val, (unsigned long)saved_slots[2 + i]);
+                    exit(1);
+                }
+            }
+            verified_vm_immediate_caller = 1;
         }
         if (ip >= tramp_lo && ip < tramp_hi) {
             for (int i = 0; i < 10; i++) {
@@ -252,10 +357,11 @@ static __attribute__((noinline)) JSValue js_unwind_probe(JSContext *ctx, JSValue
         }
     }
 
-    if (!saw_vm || !saw_tramp || vm_depth >= tramp_depth) {
-        fprintf(stderr,
-                "live unw_step chain incomplete: saw_vm=%d(depth=%d) saw_tramp=%d(depth=%d)\n",
-                saw_vm, vm_depth, saw_tramp, tramp_depth);
+    if (!saw_vm || !verified_vm_immediate_caller || !saw_tramp || vm_depth >= tramp_depth) {
+        fprintf(
+            stderr,
+            "live unw_step chain incomplete: saw_vm=%d(depth=%d) imm=%d saw_tramp=%d(depth=%d)\n",
+            saw_vm, vm_depth, verified_vm_immediate_caller, saw_tramp, tramp_depth);
         exit(1);
     }
     g_probe_calls++;
@@ -307,9 +413,12 @@ int main(void)
                 (unsigned long)g_vm_hi);
         return 1;
     }
-    check_proc_info_at("vm_entry", g_vm_lo + 16, g_vm_lo, g_vm_hi);
-    check_proc_info_at("vm_mid", g_vm_lo + (vm_size / 2) - ((vm_size / 2) % 4), g_vm_lo, g_vm_hi);
-    check_proc_info_at("vm_tail", g_vm_hi - 4, g_vm_lo, g_vm_hi);
+    /* Direct single-step unw_step out of JS_FrameInterp with 12 distinct sentinels.
+     * Pass g_vm_lo + 32 because libunwind queries pc - 1 for return-address frames. */
+    check_vm_direct_step("vm_post_prologue", g_vm_lo + 32, g_vm_lo, g_vm_hi, 0);
+    check_vm_direct_step("vm_body_mid", g_vm_lo + (vm_size / 2) - ((vm_size / 2) % 4), g_vm_lo,
+                         g_vm_hi, 0);
+    check_vm_direct_step("vm_tail", g_vm_hi - 4, g_vm_lo, g_vm_hi, 0);
 
     JSRuntime *rt = JS_NewRuntime();
     JSContext *ctx = JS_NewContext(rt);
@@ -353,8 +462,8 @@ int main(void)
     JS_FreeValue(ctx, v);
     JS_FreeContext(ctx);
     JS_FreeRuntime(rt);
-    printf(
-        "MACOS_ARM64_UNWIND_OK cvm_size=%lu vm_size=%lu live_unw_step_probes=%d regs_verified=x19..x28\n",
-        cvm_size, vm_size, g_probe_calls);
+    printf("MACOS_ARM64_UNWIND_OK cvm_size=%lu vm_size=%lu live_unw_step_probes=%d "
+           "immediate_caller_verified=1 regs_verified=x19..x28\n",
+           cvm_size, vm_size, g_probe_calls);
     return 0;
 }

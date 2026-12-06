@@ -3,9 +3,10 @@
 Consolidates all hot _Thread_local caches into one struct (QJSMacosArm64FastVMTLS)
 accessed via a single __attribute__((const)) getter or the VM's cached tls_base
 register slot ([x29, #112]), preventing Apple Clang GlobalOpt TLV scalarization.
-All typed cache slots are backed by 16-byte-aligned raw unsigned char storage and
-accessed through __attribute__((__may_alias__)) typedefs with compile-time size
-and alignment assertions so strict aliasing and ThinLTO remain sound.
+The shared anchor pointer slot uses its real pointer type (`struct JSFrameSharedAnchor *`),
+and every opaque typed cache slot is backed by 16-byte-aligned raw unsigned char
+storage whose consumer struct definition carries `__attribute__((__may_alias__))`
+together with compile-time size and alignment assertions.
 """
 
 # (field_name, c_type, count_or_none, elem_size, align, asm_label_or_none)
@@ -13,7 +14,7 @@ TLS_SLOTS = (
     ("leaf_ic", "uint8_t", 2048, 1, 1, ".Lfast_leaf_ic"),
     ("arr_proto_ic", "uint8_t", 64, 1, 1, ".Lfast_arr_proto_ic"),
     ("ta_len_ic", "uint8_t", 128, 1, 1, ".Lfast_ta_len_ic"),
-    ("shared_top", "unsigned char", 8, 1, 8, None),
+    ("shared_top", "struct JSFrameSharedAnchor *", None, 8, 8, None),
     ("num_method_ic", "uint8_t", 256, 1, 1, ".Lfast_num_method_ic"),
     ("str_method_ic", "uint8_t", 256, 1, 1, ".Lfast_str_method_ic"),
     ("fast_instof_cache", "unsigned char", 4096, 1, 16, None),
@@ -56,11 +57,11 @@ QJS_MACOS_TLS_ASSERT_SLOT(JSFrameSharedAnchor *, 1, QJS_MACOS_TLS_SIZE_SHARED_TO
                           QJS_MACOS_TLS_ALIGN_SHARED_TOP, "macOS ARM64 shared_top layout");
 static SHARED_INLINE JSFrameSharedAnchor **js_frame_shared_slot(void)
 {
-    return (JSFrameSharedAnchor **)qjs_macos_arm64_get_shared_slot();
+    return qjs_macos_arm64_get_shared_slot();
 }
 """
 
-VA_CACHE_STRUCT_DECL = """    typedef struct QJSMacosArm64VaCache {
+VA_CACHE_STRUCT_DECL = """    typedef struct __attribute__((__may_alias__)) QJSMacosArm64VaCache {
         JSFunctionBytecode *caller;
         JSContext *ctx;
         JSShape *recv_shape;
@@ -74,7 +75,6 @@ VA_CACHE_STRUCT_DECL = """    typedef struct QJSMacosArm64VaCache {
         JSObject *apply;
         JSFunctionBytecode *callee_b;
     } QJSMacosArm64VaCache;
-    QJS_MACOS_TLS_TYPEDEF(QJSMacosArm64VaCache, QJSMacosTlsVaCache);
     QJS_MACOS_TLS_ASSERT_SLOT(QJSMacosArm64VaCache, 16, QJS_MACOS_TLS_SIZE_VA_CACHE,
                               QJS_MACOS_TLS_ALIGN_VA_CACHE, "macOS ARM64 va_cache layout");"""
 
@@ -87,8 +87,10 @@ def render_tls_header():
         "",
         "#include <stddef.h>",
         "",
+        "struct JSFrameSharedAnchor;",
+        "",
         'extern void *qjs_macos_arm64_get_fast_vm_tls(void) __attribute__((visibility("hidden"), const));',
-        'extern void **qjs_macos_arm64_get_shared_slot(void) __attribute__((visibility("hidden"), const));',
+        'extern struct JSFrameSharedAnchor **qjs_macos_arm64_get_shared_slot(void) __attribute__((visibility("hidden"), const));',
         "",
     ]
     for name, _ctype, _count, _elem_size, _align, _asm_label in TLS_SLOTS:
@@ -104,12 +106,10 @@ def render_tls_header():
             "                       _Alignof(type) <= (size_t)(slot_align) && \\",
             "                       ((size_t)(slot_align) % _Alignof(type)) == 0, \\",
             "                   msg)",
-            "#define QJS_MACOS_TLS_TYPEDEF(type, alias_name) \\",
-            "    typedef type __attribute__((__may_alias__)) alias_name",
-            "#define QJS_MACOS_TLS_PTR(base, off, alias_type) \\",
-            "    ((alias_type *)((unsigned char *)(base) + (off)))",
-            "#define QJS_MACOS_TLS_GLOBAL_PTR(off, alias_type) \\",
-            "    ((alias_type *)((unsigned char *)qjs_macos_arm64_get_fast_vm_tls() + (off)))",
+            "#define QJS_MACOS_TLS_PTR(base, off, type) \\",
+            "    ((type *)((unsigned char *)(base) + (off)))",
+            "#define QJS_MACOS_TLS_GLOBAL_PTR(off, type) \\",
+            "    ((type *)((unsigned char *)qjs_macos_arm64_get_fast_vm_tls() + (off)))",
             "",
             "#endif /* QJS_MACOS_ARM64_TLS_IC_H */",
             "",
@@ -132,7 +132,7 @@ def render_tls_source():
             )
         else:
             decl = f"    {align_prefix}{ctype} {name}[{count}];"
-        fields.append(f"{decl:<52s}/* {TLS_SIZES[name]} B @ {TLS_OFFSETS[name]} (align {align}) */")
+        fields.append(f"{decl:<56s}/* {TLS_SIZES[name]} B @ {TLS_OFFSETS[name]} (align {align}) */")
         checks.append(f"offsetof(QJSMacosArm64FastVMTLS, {name}) == QJS_MACOS_TLS_OFF_{upper}")
         checks.append(
             f"sizeof(((QJSMacosArm64FastVMTLS *)0)->{name}) == QJS_MACOS_TLS_SIZE_{upper}"
@@ -158,8 +158,8 @@ def render_tls_source():
         "{\n"
         "    return &qjs_macos_arm64_fast_vm_tls;\n"
         "}\n\n"
-        '__attribute__((visibility("hidden"), noinline, const)) void **qjs_macos_arm64_get_shared_slot(void)\n'
+        '__attribute__((visibility("hidden"), noinline, const)) struct JSFrameSharedAnchor **qjs_macos_arm64_get_shared_slot(void)\n'
         "{\n"
-        "    return (void **)(unsigned char *)&qjs_macos_arm64_fast_vm_tls.shared_top;\n"
+        "    return &qjs_macos_arm64_fast_vm_tls.shared_top;\n"
         "}\n"
     )

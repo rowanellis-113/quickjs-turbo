@@ -3,6 +3,8 @@
 import argparse
 import json
 from pathlib import Path
+import re
+import struct
 import subprocess
 import sys
 
@@ -27,7 +29,174 @@ from common.macho.verify import (
     verify_pure_code_section,
 )
 
+UNWIND_ARM64_MODE_FRAMELESS = 0x02000000
 UNWIND_ARM64_MODE_DWARF = 0x03000000
+
+ARM64_VM_SAVE_BYTES = 128
+ARM64_VM_PROLOGUE_BYTES = bytes.fromhex(
+    "fd7bb8a9"  # stp x29, x30, [sp, #-128]!
+    "fd030091"  # mov x29, sp
+    "f35301a9"  # stp x19, x20, [sp, #16]
+    "f55b02a9"  # stp x21, x22, [sp, #32]
+    "f76303a9"  # stp x23, x24, [sp, #48]
+    "f96b04a9"  # stp x25, x26, [sp, #64]
+    "fb7305a9"  # stp x27, x28, [sp, #80]
+)
+ARM64_VM_EPILOGUE_BYTES = bytes.fromhex(
+    "f35341a9"  # ldp x19, x20, [sp, #16]
+    "f55b42a9"  # ldp x21, x22, [sp, #32]
+    "f76343a9"  # ldp x23, x24, [sp, #48]
+    "f96b44a9"  # ldp x25, x26, [sp, #64]
+    "fb7345a9"  # ldp x27, x28, [sp, #80]
+    "fd7bc8a8"  # ldp x29, x30, [sp], #128
+    "c0035fd6"  # ret
+)
+ARM64_VM_FP_LR_REGS = {
+    "W29": f"[CFA-{ARM64_VM_SAVE_BYTES}]",
+    "W30": f"[CFA-{ARM64_VM_SAVE_BYTES - 8}]",
+}
+ARM64_VM_ALL_SAVED_REGS = {
+    **ARM64_VM_FP_LR_REGS,
+    **{f"W{reg}": f"[CFA-{ARM64_VM_SAVE_BYTES - (16 + 8 * (reg - 19))}]" for reg in range(19, 29)},
+}
+ARM64_CVM_ENTRY_INSN = bytes.fromhex("ef0300aa")  # mov x15, x0
+ARM64_CFA_RE = re.compile(r"^CFA=WSP(?:\+(\d+))?(?::\s*(.*))?$")
+
+
+def _parse_arm64_fde_row(rule):
+    """Parse a dwarfdump --eh-frame ARM64 row into (cfa_offset, {reg: expr})."""
+    m = ARM64_CFA_RE.match(rule.strip())
+    if not m:
+        raise ValueError(f"Unrecognized ARM64 DWARF CFA rule: {rule!r}")
+    cfa_off = int(m.group(1)) if m.group(1) is not None else 0
+    regs = {}
+    rest = (m.group(2) or "").strip()
+    if rest:
+        for item in rest.split(","):
+            tok = item.strip()
+            if "=" not in tok:
+                raise ValueError(f"Malformed ARM64 DWARF register rule {tok!r} in {rule!r}")
+            reg, expr = tok.split("=", 1)
+            regs[reg.strip()] = expr.strip()
+    return cfa_off, regs
+
+
+def verify_arm64_vm_fde(vm_addr, vm_end, vm_bytes, vm_fde_offset, fde_blocks):
+    """Verify JS_FrameInterp DWARF FDE rows match actual ARM64 prologue/epilogue/SP instructions."""
+    vm_size = vm_end - vm_addr
+    if vm_size < 256 or len(vm_bytes) != vm_size or (vm_size % 4) != 0:
+        raise ValueError(f"Invalid __TEXT,__qjs_vm machine-code size: {vm_size}")
+    if not vm_bytes.startswith(ARM64_VM_PROLOGUE_BYTES):
+        raise ValueError(
+            f"Unexpected JS_FrameInterp prologue bytes: {vm_bytes[: len(ARM64_VM_PROLOGUE_BYTES)].hex()}"
+        )
+    epilogue_off = vm_bytes.find(ARM64_VM_EPILOGUE_BYTES)
+    if epilogue_off < len(ARM64_VM_PROLOGUE_BYTES) or (epilogue_off % 4) != 0:
+        raise ValueError(
+            f"Missing aligned JS_FrameInterp epilogue sequence (offset={epilogue_off})"
+        )
+    if vm_bytes.find(ARM64_VM_EPILOGUE_BYTES, epilogue_off + 4) != -1:
+        raise ValueError("Expected unique JS_FrameInterp epilogue sequence")
+
+    vm_fde_txt = next(txt for off, _, _, txt in fde_blocks if off == vm_fde_offset)
+    rows = [(int(m.group(1), 16), m.group(2).strip()) for m in FDE_ROW_RE.finditer(vm_fde_txt)]
+    if not rows:
+        raise ValueError("Missing decoded DWARF rows in JS_FrameInterp FDE")
+
+    # Build expected (pc, cfa_off, saved_regs) timeline directly from actual machine instructions.
+    expected = [
+        (vm_addr, 0, {}),
+        (vm_addr + 4, ARM64_VM_SAVE_BYTES, ARM64_VM_FP_LR_REGS),
+        (vm_addr + len(ARM64_VM_PROLOGUE_BYTES), ARM64_VM_SAVE_BYTES, ARM64_VM_ALL_SAVED_REGS),
+        (vm_addr + epilogue_off, ARM64_VM_SAVE_BYTES, ARM64_VM_ALL_SAVED_REGS),
+        (vm_addr + epilogue_off + 20, ARM64_VM_SAVE_BYTES, ARM64_VM_FP_LR_REGS),
+        (vm_addr + epilogue_off + 24, 0, {}),
+        (vm_addr + epilogue_off + 28, ARM64_VM_SAVE_BYTES, ARM64_VM_ALL_SAVED_REGS),
+    ]
+    body_start = epilogue_off + len(ARM64_VM_EPILOGUE_BYTES)
+    cur_cfa = ARM64_VM_SAVE_BYTES
+    for off in range(body_start, vm_size, 4):
+        insn = struct.unpack_from("<I", vm_bytes, off)[0]
+        if (insn & 0xFFC003FF) == 0xD10003FF:  # sub sp, sp, #imm12
+            imm = (insn >> 10) & 0xFFF
+            cur_cfa += imm
+            expected.append((vm_addr + off + 4, cur_cfa, ARM64_VM_ALL_SAVED_REGS))
+        elif (insn & 0xFFC003FF) == 0x910003FF:  # add sp, sp, #imm12
+            imm = (insn >> 10) & 0xFFF
+            cur_cfa -= imm
+            if cur_cfa < ARM64_VM_SAVE_BYTES:
+                raise ValueError(
+                    f"Unbalanced add sp at JS_FrameInterp+{hex(off)} drops CFA to {cur_cfa}"
+                )
+            expected.append((vm_addr + off + 4, cur_cfa, ARM64_VM_ALL_SAVED_REGS))
+        elif (insn & 0x3BC003E0) in (0x28C003E0, 0x298003E0, 0x29C003E0, 0x288003E0):
+            raise ValueError(f"Unexpected pre/post-indexed SP stp/ldp at JS_FrameInterp+{hex(off)}")
+    if cur_cfa != ARM64_VM_SAVE_BYTES:
+        raise ValueError(f"Unbalanced SP adjustments in JS_FrameInterp body: end CFA={cur_cfa}")
+
+    if len(rows) != len(expected):
+        raise ValueError(
+            f"JS_FrameInterp FDE row count mismatch: got {len(rows)}, expected {len(expected)}"
+        )
+    for idx, ((row_pc, row_rule), (exp_pc, exp_cfa, exp_regs)) in enumerate(zip(rows, expected)):
+        got_cfa, got_regs = _parse_arm64_fde_row(row_rule)
+        if row_pc != exp_pc or got_cfa != exp_cfa or got_regs != exp_regs:
+            raise ValueError(
+                f"JS_FrameInterp FDE row {idx} mismatch at {hex(row_pc)} (expected {hex(exp_pc)}): "
+                f"got CFA=WSP+{got_cfa} regs={got_regs}, expected CFA=WSP+{exp_cfa} regs={exp_regs}"
+            )
+    return len(rows)
+
+
+def verify_arm64_cvm_unwind(cvm_addr, cvm_section, cvm_bytes, compact_entries, fde_blocks):
+    """Verify JS_CVMRunFastSegment is a 0-byte frameless leaf with exact 0x02000000 compact unwind."""
+    sec_addr = cvm_section["addr"]
+    sec_size = cvm_section["size"]
+    sec_end = sec_addr + sec_size
+    if sec_size < 64 or len(cvm_bytes) != sec_size or (sec_size % 4) != 0:
+        raise ValueError(f"Invalid __TEXT,__qjs_cvm section size: {sec_size}")
+    if cvm_addr != sec_addr:
+        raise ValueError(
+            f"Expected JS_CVMRunFastSegment at __TEXT,__qjs_cvm start {hex(sec_addr)}, "
+            f"got {hex(cvm_addr)}"
+        )
+    if not cvm_bytes.startswith(ARM64_CVM_ENTRY_INSN):
+        raise ValueError(
+            f"Unexpected JS_CVMRunFastSegment entry instruction: {cvm_bytes[:4].hex()} "
+            f"(expected {ARM64_CVM_ENTRY_INSN.hex()})"
+        )
+    for off in range(0, sec_size, 4):
+        insn = struct.unpack_from("<I", cvm_bytes, off)[0]
+        if (insn & 0xBF80001F) in (0x9100001F, 0xD100001F) or (insn & 0x3BC003E0) in (
+            0x28C003E0,
+            0x298003E0,
+            0x29C003E0,
+            0x288003E0,
+        ):
+            raise ValueError(
+                f"Frameless JS_CVMRunFastSegment unexpectedly modifies SP at +{hex(off)}: {hex(insn)}"
+            )
+    cvm_encoding, _ = verify_compact_unwind_entry(
+        "JS_CVMRunFastSegment",
+        cvm_addr,
+        compact_entries,
+        fde_blocks,
+        dwarf_mode=UNWIND_ARM64_MODE_DWARF,
+        end_addr=sec_end,
+    )
+    if cvm_encoding != UNWIND_ARM64_MODE_FRAMELESS:
+        raise ValueError(
+            f"Expected 0-byte frameless compact unwind {hex(UNWIND_ARM64_MODE_FRAMELESS)} for "
+            f"JS_CVMRunFastSegment, got {hex(cvm_encoding)}"
+        )
+    for e_addr, e_enc in compact_entries:
+        if cvm_addr < e_addr < sec_end and e_enc != UNWIND_ARM64_MODE_FRAMELESS:
+            raise ValueError(
+                f"Unexpected compact unwind change at {hex(e_addr)} inside JS_CVMRunFastSegment: "
+                f"{hex(e_enc)}"
+            )
+    return cvm_encoding
+
 
 REQUIRED_ALIASES = (
     ("qjs_linux_core_js_function_apply", "js_function_apply"),
@@ -174,30 +343,11 @@ def main():
         end_addr=vm_end,
         require_dwarf=True,
     )
-    vm_fde_txt = next(txt for off, _, _, txt in fde_blocks if off == vm_fde[0])
-    vm_rows = [(int(m.group(1), 16), m.group(2).strip()) for m in FDE_ROW_RE.finditer(vm_fde_txt)]
-    body_rows = [(pc, rule) for pc, rule in vm_rows if pc > vm_addr + 200]
-    if not body_rows:
-        raise ValueError("Missing decoded post-epilogue DWARF rows in JS_FrameInterp FDE")
-    required_regs = tuple(f"W{r}=[CFA-" for r in (*range(19, 31),))
-    for row_pc, row_rule in body_rows:
-        if not row_rule.startswith("CFA=WSP+"):
-            raise ValueError(
-                f"JS_FrameInterp FDE body row at {hex(row_pc)} lost CFA frame offset: {row_rule!r}"
-            )
-        cfa_off = int(row_rule.split("CFA=WSP+", 1)[1].split(":", 1)[0])
-        if cfa_off < 128 or not all(tok in row_rule for tok in required_regs):
-            raise ValueError(
-                f"JS_FrameInterp FDE body row at {hex(row_pc)} has invalid CFA/register rules: "
-                f"{row_rule!r}"
-            )
-    cvm_encoding, _ = verify_compact_unwind_entry(
-        "JS_CVMRunFastSegment",
-        cvm_addr,
-        compact_entries,
-        fde_blocks,
-        dwarf_mode=UNWIND_ARM64_MODE_DWARF,
-        end_addr=cvm_section_end,
+    vm_fde_rows = verify_arm64_vm_fde(
+        vm_addr, vm_end, macho.section_data(vm_section), vm_fde[0], fde_blocks
+    )
+    cvm_encoding = verify_arm64_cvm_unwind(
+        cvm_addr, cvm_section, macho.section_data(cvm_section), compact_entries, fde_blocks
     )
     for sym in ("JS_Call", "JS_FrameInterpSlow"):
         addr = defined_symbols["_" + sym]["value"]
@@ -244,6 +394,7 @@ def main():
         compact_unwind_count=len(compact_entries),
         vm_compact_unwind=hex(vm_encoding),
         vm_fde_offset=hex(vm_fde[0]),
+        vm_fde_rows=vm_fde_rows,
         cvm_compact_unwind=hex(cvm_encoding),
         required_symbols_verified=len(set(required)),
         adapt_sha256=sha(generated / "MACOS-ADAPT.json"),

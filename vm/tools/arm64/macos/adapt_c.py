@@ -660,7 +660,7 @@ def _patch_fast_slow_ops(text):
         "        if (likely(qjs_priv_field_get_fast_tls(\n"
         "                ctx, p, prop, &val,\n"
         "                QJS_MACOS_TLS_PTR(tls_base, QJS_MACOS_TLS_OFF_PRIV_FIELD_CACHE,\n"
-        "                                  QJSMacosTlsPrivFieldSlotCache)))) {",
+        "                                  PrivFieldSlotCache)))) {",
         "JS_FastGetPrivateField tls_base",
     )
     text = replace_exact(
@@ -672,14 +672,34 @@ def _patch_fast_slow_ops(text):
     return replace_exact(
         text,
         "        PrivFieldSlotCache *e = &js_priv_field_cache_tls_ptr()[idx];",
-        "        QJSMacosTlsPrivFieldSlotCache *e =\n"
+        "        PrivFieldSlotCache *e =\n"
         "            &QJS_MACOS_TLS_PTR(tls_base, QJS_MACOS_TLS_OFF_PRIV_FIELD_CACHE,\n"
-        "                               QJSMacosTlsPrivFieldSlotCache)[idx];",
+        "                               PrivFieldSlotCache)[idx];",
         "JS_FastPutPrivateField cache",
     )
 
 
 def _patch_framework_fastpaths(text):
+    text = replace_exact(
+        text,
+        "typedef struct PrivFieldSlotCache {",
+        "typedef struct __attribute__((__may_alias__)) PrivFieldSlotCache {",
+        "PrivFieldSlotCache may_alias struct",
+    )
+    text = replace_exact(
+        text,
+        "typedef struct {\n"
+        "    JSContext *ctx;\n"
+        "    uint64_t tag_bits;\n"
+        "    const void *ptr;\n"
+        "} QJSJsonDeclineToken;",
+        "typedef struct __attribute__((__may_alias__)) {\n"
+        "    JSContext *ctx;\n"
+        "    uint64_t tag_bits;\n"
+        "    const void *ptr;\n"
+        "} QJSJsonDeclineToken;",
+        "QJSJsonDeclineToken may_alias struct",
+    )
     text = replace_exact(
         text,
         "QJS_FAST_TLS_ARRAY(PrivFieldSlotCache, js_priv_field_cache, 256, 6144)\n\n"
@@ -691,23 +711,22 @@ def _patch_framework_fastpaths(text):
         "        (uint32_t)((((uintptr_t)sh >> 5) ^ (uint32_t)prop ^ ((uint32_t)prop >> 8)) & 255u);\n"
         "    PrivFieldSlotCache *e = &js_priv_field_cache_tls_ptr()[idx];",
         '#include "macos-arm64-tls-ic.h"\n'
-        "QJS_MACOS_TLS_TYPEDEF(PrivFieldSlotCache, QJSMacosTlsPrivFieldSlotCache);\n"
         "QJS_MACOS_TLS_ASSERT_SLOT(PrivFieldSlotCache, 256, QJS_MACOS_TLS_SIZE_PRIV_FIELD_CACHE,\n"
         '                          QJS_MACOS_TLS_ALIGN_PRIV_FIELD_CACHE, "macOS ARM64 priv_field_cache layout");\n'
-        "static inline QJSMacosTlsPrivFieldSlotCache *js_priv_field_cache_tls_ptr(void)\n"
+        "static inline PrivFieldSlotCache *js_priv_field_cache_tls_ptr(void)\n"
         "{\n"
         "    return QJS_MACOS_TLS_GLOBAL_PTR(QJS_MACOS_TLS_OFF_PRIV_FIELD_CACHE,\n"
-        "                                    QJSMacosTlsPrivFieldSlotCache);\n"
+        "                                    PrivFieldSlotCache);\n"
         "}\n\n"
         "static inline __attribute__((always_inline)) bool\n"
         "qjs_priv_field_get_fast_tls(JSContext *ctx, JSObject *p, JSAtom prop, JSValue *out,\n"
-        "                            QJSMacosTlsPrivFieldSlotCache *cache)\n"
+        "                            PrivFieldSlotCache *cache)\n"
         "{\n"
         "    JSRuntime *rt = ctx->rt;\n"
         "    JSShape *sh = p->shape;\n"
         "    uint32_t idx =\n"
         "        (uint32_t)((((uintptr_t)sh >> 5) ^ (uint32_t)prop ^ ((uint32_t)prop >> 8)) & 255u);\n"
-        "    QJSMacosTlsPrivFieldSlotCache *e = &cache[idx];",
+        "    PrivFieldSlotCache *e = &cache[idx];",
         "framework-fastpaths priv_field_cache header",
     )
     text = replace_exact(
@@ -727,39 +746,48 @@ def _patch_framework_fastpaths(text):
     return replace_exact(
         text,
         "QJS_FAST_TLS_ARRAY(QJSJsonDeclineToken, qjs_json_decline_tok, 1, 24)",
-        "QJS_MACOS_TLS_TYPEDEF(QJSJsonDeclineToken, QJSMacosTlsJsonDeclineToken);\n"
         "QJS_MACOS_TLS_ASSERT_SLOT(QJSJsonDeclineToken, 1, QJS_MACOS_TLS_SIZE_JSON_DECLINE_TOK,\n"
         '                          QJS_MACOS_TLS_ALIGN_JSON_DECLINE_TOK, "macOS ARM64 json_decline_tok layout");\n'
-        "static inline QJSMacosTlsJsonDeclineToken *qjs_json_decline_tok_tls_ptr(void)\n"
+        "static inline QJSJsonDeclineToken *qjs_json_decline_tok_tls_ptr(void)\n"
         "{\n"
         "    return QJS_MACOS_TLS_GLOBAL_PTR(QJS_MACOS_TLS_OFF_JSON_DECLINE_TOK,\n"
-        "                                    QJSMacosTlsJsonDeclineToken);\n"
+        "                                    QJSJsonDeclineToken);\n"
         "}",
         "framework-fastpaths json_decline_tok unified TLS",
     )
 
 
 def _patch_string_key_lookup(text):
+    text = replace_exact(
+        text,
+        "typedef struct StrKeySlotCache {",
+        "typedef struct __attribute__((__may_alias__)) StrKeySlotCache {",
+        "StrKeySlotCache may_alias struct",
+    )
+    text = replace_exact(
+        text,
+        "typedef struct StrAtomCache {",
+        "typedef struct __attribute__((__may_alias__)) StrAtomCache {",
+        "StrAtomCache may_alias struct",
+    )
     return replace_exact(
         text,
         "QJS_FAST_TLS_ARRAY(StrKeySlotCache, js_str_key_cache, 256, 8192)\n"
         "QJS_FAST_TLS_ARRAY(StrAtomCache, js_str_atom_cache, 256, 6144)",
         '#include "macos-arm64-tls-ic.h"\n'
-        "QJS_MACOS_TLS_TYPEDEF(StrKeySlotCache, QJSMacosTlsStrKeySlotCache);\n"
-        "QJS_MACOS_TLS_TYPEDEF(StrAtomCache, QJSMacosTlsStrAtomCache);\n"
         "QJS_MACOS_TLS_ASSERT_SLOT(StrKeySlotCache, 256, QJS_MACOS_TLS_SIZE_STR_KEY_CACHE,\n"
         '                          QJS_MACOS_TLS_ALIGN_STR_KEY_CACHE, "macOS ARM64 str_key_cache layout");\n'
         "QJS_MACOS_TLS_ASSERT_SLOT(StrAtomCache, 256, QJS_MACOS_TLS_SIZE_STR_ATOM_CACHE,\n"
         '                          QJS_MACOS_TLS_ALIGN_STR_ATOM_CACHE, "macOS ARM64 str_atom_cache layout");\n'
-        "static inline QJSMacosTlsStrKeySlotCache *js_str_key_cache_tls_ptr(void)\n"
+        "static inline StrKeySlotCache *js_str_key_cache_tls_ptr(void)\n"
         "{\n"
         "    return QJS_MACOS_TLS_GLOBAL_PTR(QJS_MACOS_TLS_OFF_STR_KEY_CACHE,\n"
-        "                                    QJSMacosTlsStrKeySlotCache);\n"
+        "                                    StrKeySlotCache);\n"
         "}\n"
-        "static inline QJSMacosTlsStrAtomCache *js_str_atom_cache_tls_ptr(void)\n"
+        "static inline StrAtomCache *js_str_atom_cache_tls_ptr(void)\n"
         "{\n"
         "    return QJS_MACOS_TLS_GLOBAL_PTR(QJS_MACOS_TLS_OFF_STR_ATOM_CACHE,\n"
-        "                                    QJSMacosTlsStrAtomCache);\n"
+        "                                    StrAtomCache);\n"
         "}",
         "string-key-lookup unified TLS",
     )
@@ -780,21 +808,35 @@ def _patch_constructors(text):
 
 
 def _patch_regexp_header(text):
+    text = replace_exact(
+        text,
+        "typedef struct js_linux_regexp_empty_proto_cache {",
+        "typedef struct __attribute__((__may_alias__)) js_linux_regexp_empty_proto_cache {",
+        "js_linux_regexp_empty_proto_cache may_alias struct",
+    )
     return replace_exact(
         text,
         "QJS_FAST_TLS_VAR(js_linux_regexp_empty_proto_cache_t, js_linux_regexp_empty_cache, 96)",
         '#include "macos-arm64-tls-ic.h"\n'
-        "QJS_MACOS_TLS_TYPEDEF(js_linux_regexp_empty_proto_cache_t, QJSMacosTlsLinuxReEmptyCache);\n"
         "QJS_MACOS_TLS_ASSERT_SLOT(js_linux_regexp_empty_proto_cache_t, 1,\n"
         "                          QJS_MACOS_TLS_SIZE_LINUX_RE_EMPTY_CACHE,\n"
         "                          QJS_MACOS_TLS_ALIGN_LINUX_RE_EMPTY_CACHE,\n"
         '                          "macOS ARM64 linux_re_empty_cache layout");\n'
-        "static inline QJSMacosTlsLinuxReEmptyCache *js_linux_regexp_empty_cache_tls_ptr(void)\n"
+        "static inline js_linux_regexp_empty_proto_cache_t *js_linux_regexp_empty_cache_tls_ptr(void)\n"
         "{\n"
         "    return QJS_MACOS_TLS_GLOBAL_PTR(QJS_MACOS_TLS_OFF_LINUX_RE_EMPTY_CACHE,\n"
-        "                                    QJSMacosTlsLinuxReEmptyCache);\n"
+        "                                    js_linux_regexp_empty_proto_cache_t);\n"
         "}",
         "quickjs-linux-regexp.h unified TLS",
+    )
+
+
+def _patch_regexp_replace_empty(text):
+    return replace_exact(
+        text,
+        "typedef struct js_regexp_empty_proto_cache {",
+        "typedef struct __attribute__((__may_alias__)) js_regexp_empty_proto_cache {",
+        "js_regexp_empty_proto_cache may_alias struct",
     )
 
 
@@ -811,8 +853,8 @@ def _patch_virtual_arguments(text, *, is_c_unit):
             text,
             VA_CACHE_LINUX_DECL,
             VA_CACHE_STRUCT_DECL
-            + "\n    QJSMacosTlsVaCache *va_cache =\n"
-            + "        QJS_MACOS_TLS_PTR(tls_base, QJS_MACOS_TLS_OFF_VA_CACHE, QJSMacosTlsVaCache);",
+            + "\n    QJSMacosArm64VaCache *va_cache =\n"
+            + "        QJS_MACOS_TLS_PTR(tls_base, QJS_MACOS_TLS_OFF_VA_CACHE, QJSMacosArm64VaCache);",
             "virtual-arguments va_cache unified TLS",
         )
         return replace_exact(
@@ -836,8 +878,8 @@ def _patch_virtual_arguments(text, *, is_c_unit):
         text,
         VA_CACHE_LINUX_DECL,
         VA_CACHE_STRUCT_DECL
-        + "\n    QJSMacosTlsVaCache *va_cache =\n"
-        + "        QJS_MACOS_TLS_GLOBAL_PTR(QJS_MACOS_TLS_OFF_VA_CACHE, QJSMacosTlsVaCache);",
+        + "\n    QJSMacosArm64VaCache *va_cache =\n"
+        + "        QJS_MACOS_TLS_GLOBAL_PTR(QJS_MACOS_TLS_OFF_VA_CACHE, QJSMacosArm64VaCache);",
         "quickjs-linux-arguments.h va_cache unified TLS",
     )
 
@@ -879,11 +921,10 @@ def _patch_core(text):
         '#include "quickjs-portable-js_regexp_Symbol_replace.h"',
         '#include "macos-arm64-tls-ic.h"\n'
         "#define QJS_FAST_TLS_VAR(type, name, bytes) \\\n"
-        "    QJS_MACOS_TLS_TYPEDEF(type, name##_macos_tls_t); \\\n"
         "    QJS_MACOS_TLS_ASSERT_SLOT(type, 1, QJS_MACOS_TLS_SIZE_REGEXP_EMPTY_CACHE, \\\n"
         '                              QJS_MACOS_TLS_ALIGN_REGEXP_EMPTY_CACHE, "macOS ARM64 regexp_empty_cache layout"); \\\n'
-        "    static inline name##_macos_tls_t *name##_tls_ptr(void) { \\\n"
-        "        return QJS_MACOS_TLS_GLOBAL_PTR(QJS_MACOS_TLS_OFF_REGEXP_EMPTY_CACHE, name##_macos_tls_t); \\\n"
+        "    static inline type *name##_tls_ptr(void) { \\\n"
+        "        return QJS_MACOS_TLS_GLOBAL_PTR(QJS_MACOS_TLS_OFF_REGEXP_EMPTY_CACHE, type); \\\n"
         "    }\n"
         '#include "quickjs-portable-js_regexp_Symbol_replace.h"\n'
         "#undef QJS_FAST_TLS_VAR",
@@ -942,11 +983,84 @@ def _patch_literals_header(text):
     text = '#include "macos-arm64-tls-ic.h"\n' + text
     for old_s, new_s, label in (
         (
+            "typedef struct FastCtorMeta {",
+            "typedef struct __attribute__((__may_alias__)) FastCtorMeta {",
+            "FastCtorMeta may_alias struct",
+        ),
+        (
+            "typedef struct {\n"
+            "    JSObject *ctor;\n"
+            "    JSShape *ctor_shape;\n"
+            "    uint64_t epoch;\n"
+            "    JSContext *ctx;\n"
+            "    JSObject *holder;\n"
+            "    JSShape *holder_shape;\n"
+            "    JSObject *method;\n"
+            "    uint16_t ctor_prop_count;\n"
+            "    uint16_t holder_prop_count;\n"
+            "    uint16_t has_inst_slot;\n"
+            "    uint8_t proto_slot;\n"
+            "    uint8_t holder_depth;\n"
+            "} FastInstOfEntry;",
+            "typedef struct __attribute__((__may_alias__)) {\n"
+            "    JSObject *ctor;\n"
+            "    JSShape *ctor_shape;\n"
+            "    uint64_t epoch;\n"
+            "    JSContext *ctx;\n"
+            "    JSObject *holder;\n"
+            "    JSShape *holder_shape;\n"
+            "    JSObject *method;\n"
+            "    uint16_t ctor_prop_count;\n"
+            "    uint16_t holder_prop_count;\n"
+            "    uint16_t has_inst_slot;\n"
+            "    uint8_t proto_slot;\n"
+            "    uint8_t holder_depth;\n"
+            "} FastInstOfEntry;",
+            "FastInstOfEntry may_alias struct",
+        ),
+        (
+            "typedef struct FastGetFieldCache {",
+            "typedef struct __attribute__((__may_alias__)) FastGetFieldCache {",
+            "FastGetFieldCache may_alias struct",
+        ),
+        (
+            "typedef struct {\n"
+            "    JSContext *ctx;\n"
+            "    uint64_t epoch;\n"
+            "    JSFunctionBytecode *b;\n"
+            "    uint64_t bc_head;\n"
+            "    uint64_t bc_tail;\n"
+            "    int bc_len;\n"
+            "    uint8_t kind;\n"
+            "    uint8_t op_extra;\n"
+            "    uint8_t glob1_which;\n"
+            "    uint8_t glob2_which;\n"
+            "    JSAtom a0, a1, a2, a3, a4;\n"
+            "    JSShape *sh0, *sh0_alt, *sh1, *sh2, *sh_g1, *sh_g1_alt, *sh_g2, *sh_g2_alt;\n"
+            "    uint32_t slot0, slot0_alt, slot1, slot2, slot2_alt, slot3, slot3_alt, slot_g1, slot_g2;\n"
+            "} CLCacheEntry;",
+            "typedef struct __attribute__((__may_alias__)) {\n"
+            "    JSContext *ctx;\n"
+            "    uint64_t epoch;\n"
+            "    JSFunctionBytecode *b;\n"
+            "    uint64_t bc_head;\n"
+            "    uint64_t bc_tail;\n"
+            "    int bc_len;\n"
+            "    uint8_t kind;\n"
+            "    uint8_t op_extra;\n"
+            "    uint8_t glob1_which;\n"
+            "    uint8_t glob2_which;\n"
+            "    JSAtom a0, a1, a2, a3, a4;\n"
+            "    JSShape *sh0, *sh0_alt, *sh1, *sh2, *sh_g1, *sh_g1_alt, *sh_g2, *sh_g2_alt;\n"
+            "    uint32_t slot0, slot0_alt, slot1, slot2, slot2_alt, slot3, slot3_alt, slot_g1, slot_g2;\n"
+            "} CLCacheEntry;",
+            "CLCacheEntry may_alias struct",
+        ),
+        (
             "static _Thread_local FastCtorMeta fast_ctor_cache[256];",
             "#ifdef QJS_AARCH64_VM_INSTRUMENT\n"
             "static _Thread_local FastCtorMeta fast_ctor_cache[256];\n"
             "#else\n"
-            "QJS_MACOS_TLS_TYPEDEF(FastCtorMeta, QJSMacosTlsFastCtorMeta);\n"
             "QJS_MACOS_TLS_ASSERT_SLOT(FastCtorMeta, 256, QJS_MACOS_TLS_SIZE_FAST_CTOR_CACHE,\n"
             '                          QJS_MACOS_TLS_ALIGN_FAST_CTOR_CACHE, "macOS ARM64 fast_ctor_cache layout");\n'
             "#endif",
@@ -966,7 +1080,7 @@ def _patch_literals_header(text):
             "#ifdef QJS_AARCH64_VM_INSTRUMENT\n"
             "    FastCtorMeta *m = &fast_ctor_cache[slot];\n"
             "#else\n"
-            "    QJSMacosTlsFastCtorMeta *m = &QJS_MACOS_TLS_PTR(tls_base, QJS_MACOS_TLS_OFF_FAST_CTOR_CACHE, QJSMacosTlsFastCtorMeta)[slot];\n"
+            "    FastCtorMeta *m = &QJS_MACOS_TLS_PTR(tls_base, QJS_MACOS_TLS_OFF_FAST_CTOR_CACHE, FastCtorMeta)[slot];\n"
             "#endif",
             "fast_ctor_cache use",
         ),
@@ -990,10 +1104,9 @@ def _patch_literals_header(text):
         ),
         (
             "static inline int js_fast_instanceof_impl(JSContext *ctx, JSRuntime *rt, JSValue *sp)",
-            "QJS_MACOS_TLS_TYPEDEF(FastInstOfEntry, QJSMacosTlsFastInstOfEntry);\n"
             "QJS_MACOS_TLS_ASSERT_SLOT(FastInstOfEntry, 64, QJS_MACOS_TLS_SIZE_FAST_INSTOF_CACHE,\n"
             '                          QJS_MACOS_TLS_ALIGN_FAST_INSTOF_CACHE, "macOS ARM64 fast_instof_cache layout");\n'
-            "static inline int js_fast_instanceof_impl(JSContext *ctx, JSRuntime *rt, JSValue *sp, QJSMacosTlsFastInstOfEntry *instof_cache)",
+            "static inline int js_fast_instanceof_impl(JSContext *ctx, JSRuntime *rt, JSValue *sp, FastInstOfEntry *instof_cache)",
             "js_fast_instanceof_impl sig",
         ),
         (
@@ -1016,7 +1129,7 @@ def _patch_literals_header(text):
             "{\n"
             "    return js_fast_instanceof_impl(\n"
             "        state->frame->bytecode->realm, state->rt, sp,\n"
-            "        QJS_MACOS_TLS_PTR(tls_base, QJS_MACOS_TLS_OFF_FAST_INSTOF_CACHE, QJSMacosTlsFastInstOfEntry));\n"
+            "        QJS_MACOS_TLS_PTR(tls_base, QJS_MACOS_TLS_OFF_FAST_INSTOF_CACHE, FastInstOfEntry));\n"
             "}\n"
             "#endif",
             "JS_FastInstanceOf sig",
@@ -1031,7 +1144,6 @@ def _patch_literals_header(text):
             "#ifdef QJS_AARCH64_VM_INSTRUMENT\n"
             "static _Thread_local FastGetFieldCache fg_cache[32];\n"
             "#else\n"
-            "QJS_MACOS_TLS_TYPEDEF(FastGetFieldCache, QJSMacosTlsFastGetFieldCache);\n"
             "QJS_MACOS_TLS_ASSERT_SLOT(FastGetFieldCache, 32, QJS_MACOS_TLS_SIZE_FG_CACHE,\n"
             '                          QJS_MACOS_TLS_ALIGN_FG_CACHE, "macOS ARM64 fg_cache layout");\n'
             "#endif",
@@ -1051,7 +1163,7 @@ def _patch_literals_header(text):
             "#ifdef QJS_AARCH64_VM_INSTRUMENT\n"
             "    FastGetFieldCache *e = &fg_cache[slot];\n"
             "#else\n"
-            "    QJSMacosTlsFastGetFieldCache *e = &QJS_MACOS_TLS_PTR(tls_base, QJS_MACOS_TLS_OFF_FG_CACHE, QJSMacosTlsFastGetFieldCache)[slot];\n"
+            "    FastGetFieldCache *e = &QJS_MACOS_TLS_PTR(tls_base, QJS_MACOS_TLS_OFF_FG_CACHE, FastGetFieldCache)[slot];\n"
             "#endif",
             "fg_cache use",
         ),
@@ -1060,7 +1172,6 @@ def _patch_literals_header(text):
             "#ifdef QJS_AARCH64_VM_INSTRUMENT\n"
             "static _Thread_local CLCacheEntry cl_cache[64];\n"
             "#else\n"
-            "QJS_MACOS_TLS_TYPEDEF(CLCacheEntry, QJSMacosTlsCLCacheEntry);\n"
             "QJS_MACOS_TLS_ASSERT_SLOT(CLCacheEntry, 64, QJS_MACOS_TLS_SIZE_CL_CACHE,\n"
             '                          QJS_MACOS_TLS_ALIGN_CL_CACHE, "macOS ARM64 cl_cache layout");\n'
             "#endif",
@@ -1083,7 +1194,7 @@ def _patch_literals_header(text):
             "#ifdef QJS_AARCH64_VM_INSTRUMENT\n"
             "    CLCacheEntry *e = &cl_cache[((uintptr_t)b >> 4) & 63u];\n"
             "#else\n"
-            "    QJSMacosTlsCLCacheEntry *e = &QJS_MACOS_TLS_PTR(tls_base, QJS_MACOS_TLS_OFF_CL_CACHE, QJSMacosTlsCLCacheEntry)[((uintptr_t)b >> 4) & 63u];\n"
+            "    CLCacheEntry *e = &QJS_MACOS_TLS_PTR(tls_base, QJS_MACOS_TLS_OFF_CL_CACHE, CLCacheEntry)[((uintptr_t)b >> 4) & 63u];\n"
             "#endif",
             "cl_cache use",
         ),
@@ -1137,6 +1248,11 @@ def adapt_c_tree(source, output):
             transformed = rewrite_includes(transformed, src_path.parent, source, adapt_included_rel)
         elif rel_path == "src/common/property/string-key-lookup.inc":
             transformed = _patch_string_key_lookup(adapt_c_text(raw, inline_counts=inline_counts))
+            transformed = rewrite_includes(transformed, src_path.parent, source, adapt_included_rel)
+        elif rel_path == "src/common/regexp/replace-empty.inc":
+            transformed = _patch_regexp_replace_empty(
+                adapt_c_text(raw, inline_counts=inline_counts)
+            )
             transformed = rewrite_includes(transformed, src_path.parent, source, adapt_included_rel)
         elif rel_path == "src/common/value/dtoa-fast.inc":
             transformed = (

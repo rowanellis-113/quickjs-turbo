@@ -23,8 +23,16 @@ from arm64.macos.macho_arm64 import (
     MachOArm64,
 )
 from arm64.macos.record_native import (
+    ARM64_CVM_ENTRY_INSN,
+    ARM64_VM_ALL_SAVED_REGS,
+    ARM64_VM_EPILOGUE_BYTES,
+    ARM64_VM_FP_LR_REGS,
+    ARM64_VM_PROLOGUE_BYTES,
     UNWIND_ARM64_MODE_DWARF,
+    UNWIND_ARM64_MODE_FRAMELESS,
     verify_alias_identity,
+    verify_arm64_cvm_unwind,
+    verify_arm64_vm_fde,
     verify_compact_unwind_entry,
     verify_hot_opt_section,
 )
@@ -346,13 +354,108 @@ rejects(
 cvm_enc, cvm_fde = verify_compact_unwind_entry(
     "JS_CVMRunFastSegment",
     0x100189880,
-    [(0x100189880, 0x02000000)],
+    [(0x100189880, UNWIND_ARM64_MODE_FRAMELESS)],
     sample_fdes,
     dwarf_mode=UNWIND_ARM64_MODE_DWARF,
 )
-assert cvm_enc == 0x02000000 and cvm_fde is None
+assert cvm_enc == UNWIND_ARM64_MODE_FRAMELESS and cvm_fde is None
+
+# Regression tests for exact VM register-slot offsets (X19 moved to X20 slot) and
+# exact CVM 0-byte frameless stack depth (0x02000000 vs 16-byte 0x02010000).
+nop_insn = bytes.fromhex("1f2003d5")
+sub_sp_32 = bytes.fromhex("ff8300d1")
+add_sp_32 = bytes.fromhex("ff830091")
+syn_vm_addr = 0x100100000
+syn_epilogue_off = 0x40
+syn_sub_off = 0x80
+syn_add_off = 0x88
+syn_vm_bytes = (
+    ARM64_VM_PROLOGUE_BYTES
+    + nop_insn * ((syn_epilogue_off - len(ARM64_VM_PROLOGUE_BYTES)) // 4)
+    + ARM64_VM_EPILOGUE_BYTES
+    + nop_insn * ((syn_sub_off - (syn_epilogue_off + len(ARM64_VM_EPILOGUE_BYTES))) // 4)
+    + sub_sp_32
+    + nop_insn
+    + add_sp_32
+    + nop_insn * 30
+)
+syn_vm_end = syn_vm_addr + len(syn_vm_bytes)
+fp_lr_str = ", ".join(f"{k}={v}" for k, v in ARM64_VM_FP_LR_REGS.items())
+all_regs_str = ", ".join(f"{k}={v}" for k, v in ARM64_VM_ALL_SAVED_REGS.items())
+syn_fde_txt = "\n".join(
+    [
+        f"  {hex(syn_vm_addr)}: CFA=WSP",
+        f"  {hex(syn_vm_addr + 4)}: CFA=WSP+128: {fp_lr_str}",
+        f"  {hex(syn_vm_addr + len(ARM64_VM_PROLOGUE_BYTES))}: CFA=WSP+128: {all_regs_str}",
+        f"  {hex(syn_vm_addr + syn_epilogue_off)}: CFA=WSP+128: {all_regs_str}",
+        f"  {hex(syn_vm_addr + syn_epilogue_off + 20)}: CFA=WSP+128: {fp_lr_str}",
+        f"  {hex(syn_vm_addr + syn_epilogue_off + 24)}: CFA=WSP",
+        f"  {hex(syn_vm_addr + syn_epilogue_off + 28)}: CFA=WSP+128: {all_regs_str}",
+        f"  {hex(syn_vm_addr + syn_sub_off + 4)}: CFA=WSP+160: {all_regs_str}",
+        f"  {hex(syn_vm_addr + syn_add_off + 4)}: CFA=WSP+128: {all_regs_str}",
+    ]
+)
+assert (
+    verify_arm64_vm_fde(
+        syn_vm_addr,
+        syn_vm_end,
+        syn_vm_bytes,
+        0x14,
+        [(0x14, syn_vm_addr, syn_vm_end, syn_fde_txt)],
+    )
+    == 9
+)
+# Mutate X19 save slot to X20's stack slot ([CFA-104]) while keeping machine bytes identical.
+bad_x19_fde_txt = syn_fde_txt.replace("W19=[CFA-112]", "W19=[CFA-104]")
+rejects(
+    lambda: verify_arm64_vm_fde(
+        syn_vm_addr,
+        syn_vm_end,
+        syn_vm_bytes,
+        0x14,
+        [(0x14, syn_vm_addr, syn_vm_end, bad_x19_fde_txt)],
+    ),
+    match="FDE row",
+)
+# Mutate body SP adjustment CFA from +160 to +128 while keeping sub sp, sp, #32 intact.
+bad_cfa_fde_txt = syn_fde_txt.replace("CFA=WSP+160", "CFA=WSP+128")
+rejects(
+    lambda: verify_arm64_vm_fde(
+        syn_vm_addr,
+        syn_vm_end,
+        syn_vm_bytes,
+        0x14,
+        [(0x14, syn_vm_addr, syn_vm_end, bad_cfa_fde_txt)],
+    ),
+    match="FDE row",
+)
+
+syn_cvm_addr = 0x100189880
+syn_cvm_bytes = ARM64_CVM_ENTRY_INSN + nop_insn * 15
+syn_cvm_sec = dict(addr=syn_cvm_addr, size=len(syn_cvm_bytes))
+assert (
+    verify_arm64_cvm_unwind(
+        syn_cvm_addr,
+        syn_cvm_sec,
+        syn_cvm_bytes,
+        [(syn_cvm_addr, UNWIND_ARM64_MODE_FRAMELESS)],
+        sample_fdes,
+    )
+    == UNWIND_ARM64_MODE_FRAMELESS
+)
+# Mutate zero-stack frameless CVM unwind to 16-byte stack depth (0x02010000).
+rejects(
+    lambda: verify_arm64_cvm_unwind(
+        syn_cvm_addr,
+        syn_cvm_sec,
+        syn_cvm_bytes,
+        [(syn_cvm_addr, UNWIND_ARM64_MODE_FRAMELESS | 0x00010000)],
+        sample_fdes,
+    ),
+    match="0-byte frameless",
+)
 
 print(
     f"MACHO_ARM64_POLICY_OK cputype={hex(CPU_TYPE_ARM64)} "
-    "rejects=wrong,32bit,truncated,invalid,opt-section,aliases,unwind-fde,pure-code"
+    "rejects=wrong,32bit,truncated,invalid,opt-section,aliases,unwind-fde,pure-code,vm-reg-slot,cvm-stack-depth"
 )
