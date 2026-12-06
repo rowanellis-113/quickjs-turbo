@@ -113,19 +113,35 @@ fi
 xcf_out="$out_dir/QuickJSTurbo.xcframework"
 xcf_stage_dir="$(mktemp -d "$out_dir/.QuickJSTurbo.xcframework.stage.XXXXXX")"
 xcf_tmp="$xcf_stage_dir/QuickJSTurbo.xcframework"
+xcf_lock="$out_dir/.QuickJSTurbo.xcframework.lock"
 cleanup_xcf_stage() {
     rm -rf "$xcf_stage_dir"
 }
 trap cleanup_xcf_stage EXIT
 xcodebuild -create-xcframework "${xcf_args[@]}" -output "$xcf_tmp"
-if [ -e "$xcf_out" ]; then
-    xcf_prev="$xcf_stage_dir/QuickJSTurbo.xcframework.prev"
-    mv "$xcf_out" "$xcf_prev"
-    if ! mv "$xcf_tmp" "$xcf_out"; then
-        mv "$xcf_prev" "$xcf_out" || true
-        exit 1
-    fi
-else
-    mv "$xcf_tmp" "$xcf_out"
-fi
+python3 - "$xcf_tmp" "$xcf_out" "$xcf_lock" << 'PY'
+import ctypes
+import errno
+import fcntl
+import os
+import sys
+
+src, dst, lock_path = sys.argv[1], sys.argv[2], sys.argv[3]
+libc = ctypes.CDLL(None, use_errno=True)
+renamex_np = libc.renamex_np
+renamex_np.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint]
+renamex_np.restype = ctypes.c_int
+RENAME_SWAP = 0x00000002
+
+with open(lock_path, "a+") as lock_fd:
+    fcntl.flock(lock_fd.fileno(), fcntl.LOCK_EX)
+    try:
+        os.rename(src, dst)
+    except OSError as exc:
+        if exc.errno not in (errno.EEXIST, errno.ENOTEMPTY, errno.EISDIR, errno.ENOTDIR):
+            raise
+        if renamex_np(os.fsencode(src), os.fsencode(dst), RENAME_SWAP) != 0:
+            err = ctypes.get_errno()
+            raise OSError(err, os.strerror(err), src, None, dst)
+PY
 printf '%s\n' "Apple ARM64 ($backend) XCFramework created: $xcf_out"

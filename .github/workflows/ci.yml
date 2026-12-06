@@ -688,8 +688,10 @@ jobs:
           python3 -c 'import json; d = json.load(open("build/mc-x86-rwdi-with-ndebug/interpreter-backend.json", encoding="utf-8")); assert d["effective"] == "MACOS_X86_64", d'
           cmake --build build/mc-x86-rwdi-with-ndebug --config RelWithDebInfo --parallel 4 --target qjs
           # Verify parent COMPILE_OPTIONS/COMPILE_DEFINITIONS list items (>1) and INCLUDE_DIRECTORIES
-          mkdir -p build/parent-probe/app_inc
+          mkdir -p build/parent-probe/app_inc build/parent-probe/sys_inc build/parent-probe/usr_inc
           printf '#define APP_CONFIG_INCLUDED 1\n' > build/parent-probe/app_inc/application_config.h
+          printf '#define NDEBUG 1\n' > build/parent-probe/sys_inc/application_config.h
+          printf '#undef NDEBUG\n' > build/parent-probe/usr_inc/application_config.h
           cat > build/parent-probe/CMakeLists.txt <<'EOF'
           cmake_minimum_required(VERSION 3.20)
           project(parent_probe LANGUAGES C)
@@ -699,6 +701,10 @@ jobs:
             add_compile_definitions(FOO=1 NDEBUG)
           elseif(TEST_MODE STREQUAL "inc_force")
             include_directories("${CMAKE_CURRENT_SOURCE_DIR}/app_inc")
+            add_compile_options(-include application_config.h)
+          elseif(TEST_MODE STREQUAL "sys_shadow")
+            include_directories(SYSTEM "${CMAKE_CURRENT_SOURCE_DIR}/sys_inc")
+            include_directories("${CMAKE_CURRENT_SOURCE_DIR}/usr_inc")
             add_compile_options(-include application_config.h)
           endif()
           set(QJS_BUILD_CLI OFF CACHE BOOL "" FORCE)
@@ -714,6 +720,18 @@ jobs:
             echo "Expected 2nd compile option -UNDEBUG to reject Release x86_64 pregen" >&2
             exit 1
           fi
+          if cmake -S build/parent-probe -B build/parent-x86-sys-shadow -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=x86_64 -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0 \
+            -DQJS_VM_DIR="$PWD/vm" -DQJS_FRAME_BACKEND=MACOS_X86_64 \
+            -DQJS_PREGEN_DIR="$PWD/out/pregen-macos-x86_64" -DTEST_MODE=sys_shadow; then
+            echo "Expected SYSTEM/user shadowed header undefining NDEBUG to reject Release x86_64 pregen" >&2
+            exit 1
+          fi
+          cmake -S build/parent-probe -B build/parent-arm64-sys-shadow-auto -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DQJS_VM_DIR="$PWD/vm" -DQJS_FRAME_BACKEND=AUTO \
+            -DQJS_PREGEN_DIR="$PWD/out/pregen-macos-arm64" -DTEST_MODE=sys_shadow
+          python3 -c 'import json; d = json.load(open("build/parent-arm64-sys-shadow-auto/qjs_sub/interpreter-backend.json", encoding="utf-8")); assert d["effective"] == "PORTABLE", d'
           cmake -S build/parent-probe -B build/parent-x86-def2-ndebug -G "Ninja Multi-Config" \
             -DCMAKE_CONFIGURATION_TYPES=RelWithDebInfo -DCMAKE_C_FLAGS_RELWITHDEBINFO="-O2 -g" \
             -DCMAKE_OSX_ARCHITECTURES=x86_64 -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0 \

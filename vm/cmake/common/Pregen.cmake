@@ -1,24 +1,6 @@
 # Pure-CMake pre-generated assembly bundle loader (zero Python dependency).
 # Verifies upstream pin and per-file SHA256 hashes from PREGEN-MANIFEST.json.
-function(_qjs_pregen_write_probe_inputs out_file options_var definitions_var includes_var)
-    set(_content "")
-    foreach(_pair "QJS_PROBE_OPTIONS:${options_var}" "QJS_PROBE_DEFINITIONS:${definitions_var}"
-                  "QJS_PROBE_INCLUDES:${includes_var}")
-        string(REPLACE ":" ";" _parts "${_pair}")
-        list(GET _parts 0 _dst)
-        list(GET _parts 1 _src)
-        string(APPEND _content "set(${_dst}")
-        foreach(_item IN LISTS ${_src})
-            string(REPLACE "\\" "\\\\" _escaped "${_item}")
-            string(REPLACE "\"" "\\\"" _escaped "${_escaped}")
-            string(REPLACE "\$" "\\\$" _escaped "${_escaped}")
-            string(REPLACE ";" "\\;" _escaped "${_escaped}")
-            string(APPEND _content " \"${_escaped}\"")
-        endforeach()
-        string(APPEND _content ")\n")
-    endforeach()
-    file(WRITE "${out_file}" "${_content}")
-endfunction()
+include("${CMAKE_CURRENT_LIST_DIR}/ProbeInputs.cmake")
 
 function(_qjs_pregen_verify_ndebug manifest_path bundle_debug_build configs is_multi)
     if(bundle_debug_build STREQUAL "ON")
@@ -62,18 +44,21 @@ function(_qjs_pregen_verify_ndebug manifest_path bundle_debug_build configs is_m
         APPEND
         PROPERTY CMAKE_CONFIGURE_DEPENDS "${_probe_src}/CMakeLists.txt"
                  "${_probe_src}/ndebug_probe.c")
-    get_directory_property(_options COMPILE_OPTIONS)
-    get_directory_property(_definitions COMPILE_DEFINITIONS)
-    get_directory_property(_includes INCLUDE_DIRECTORIES)
-    if("${_options};${_definitions};${_includes}" MATCHES [[\$<TARGET_]])
+    _qjs_collect_probe_context(_options _definitions _dir_includes _target_includes
+                               _system_includes _has_target_genex)
+    if(_has_target_genex)
         message(
             FATAL_ERROR
                 "Pregen bundle (${manifest_path}) cannot verify effective NDEBUG ABI when directory compile options/definitions/includes depend on $<TARGET_...> generator expressions"
         )
     endif()
 
-    set(_probe_inputs "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/qjs-pregen-abi-inputs.cmake")
-    _qjs_pregen_write_probe_inputs("${_probe_inputs}" _options _definitions _includes)
+    list(LENGTH _dir_includes _dir_inc_len)
+    if(_dir_inc_len GREATER 1)
+        math(EXPR _max_sys_prefix "${_dir_inc_len} - 1")
+    else()
+        set(_max_sys_prefix 0)
+    endif()
 
     cmake_policy(PUSH)
     if(POLICY CMP0137)
@@ -92,23 +77,23 @@ function(_qjs_pregen_verify_ndebug manifest_path bundle_debug_build configs is_m
             set(_dir_slug "${_cfg}")
         endif()
         set(CMAKE_TRY_COMPILE_CONFIGURATION "${_cfg_arg}")
-        set(_cmake_flags
+        set(_base_cmake_flags
             "-DCMAKE_TRY_COMPILE_TARGET_TYPE:STRING=STATIC_LIBRARY"
             "-DCMAKE_SYSTEM_NAME:STRING=${CMAKE_SYSTEM_NAME}"
             "-DCMAKE_C_COMPILER:FILEPATH=${CMAKE_C_COMPILER}"
             "-DCMAKE_C_FLAGS:STRING=${CMAKE_C_FLAGS}"
-            "-DQJS_PROBE_INPUTS:FILEPATH=${_probe_inputs}"
             "-DQJS_PREGEN_EXPECT_DEBUG_BUILD:STRING=${_expect_debug}")
         if(is_multi)
-            list(APPEND _cmake_flags "-DCMAKE_CONFIGURATION_TYPES:STRING=${_cfg_arg}")
+            list(APPEND _base_cmake_flags "-DCMAKE_CONFIGURATION_TYPES:STRING=${_cfg_arg}")
         else()
-            list(APPEND _cmake_flags "-DCMAKE_BUILD_TYPE:STRING=${_cfg_arg}")
+            list(APPEND _base_cmake_flags "-DCMAKE_BUILD_TYPE:STRING=${_cfg_arg}")
         endif()
         if(_upper)
-            list(APPEND _cmake_flags "-DCMAKE_C_FLAGS_${_upper}:STRING=${CMAKE_C_FLAGS_${_upper}}")
+            list(APPEND _base_cmake_flags
+                 "-DCMAKE_C_FLAGS_${_upper}:STRING=${CMAKE_C_FLAGS_${_upper}}")
         endif()
         if(CMAKE_TOOLCHAIN_FILE)
-            list(APPEND _cmake_flags "-DCMAKE_TOOLCHAIN_FILE:FILEPATH=${CMAKE_TOOLCHAIN_FILE}")
+            list(APPEND _base_cmake_flags "-DCMAKE_TOOLCHAIN_FILE:FILEPATH=${CMAKE_TOOLCHAIN_FILE}")
         endif()
         foreach(
             _var
@@ -123,34 +108,60 @@ function(_qjs_pregen_verify_ndebug manifest_path bundle_debug_build configs is_m
             CMAKE_ANDROID_ARCH_ABI
             CMAKE_ANDROID_API)
             if(DEFINED ${_var} AND NOT "${${_var}}" STREQUAL "")
-                list(APPEND _cmake_flags "-D${_var}:STRING=${${_var}}")
+                list(APPEND _base_cmake_flags "-D${_var}:STRING=${${_var}}")
             endif()
         endforeach()
         if(APPLE)
-            list(APPEND _cmake_flags "-DCMAKE_OSX_ARCHITECTURES:STRING=${CMAKE_OSX_ARCHITECTURES}"
-                 "-DCMAKE_OSX_SYSROOT:STRING=${CMAKE_OSX_SYSROOT}"
-                 "-DCMAKE_OSX_DEPLOYMENT_TARGET:STRING=${CMAKE_OSX_DEPLOYMENT_TARGET}")
+            list(
+                APPEND
+                _base_cmake_flags
+                "-DCMAKE_OSX_ARCHITECTURES:STRING=${CMAKE_OSX_ARCHITECTURES}"
+                "-DCMAKE_OSX_SYSROOT:STRING=${CMAKE_OSX_SYSROOT}"
+                "-DCMAKE_OSX_DEPLOYMENT_TARGET:STRING=${CMAKE_OSX_DEPLOYMENT_TARGET}")
         endif()
-        set(_probe_dir "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/qjs-pregen-abi/${_dir_slug}")
-        unset(_qjs_pregen_ndebug_ok CACHE)
-        try_compile(
-            _qjs_pregen_ndebug_ok "${_probe_dir}"
-            "${_probe_src}" qjs_pregen_abi qjs-core
-            CMAKE_FLAGS ${_cmake_flags})
-        if(NOT _qjs_pregen_ndebug_ok)
-            cmake_policy(POP)
-            if(is_multi)
-                message(
-                    FATAL_ERROR
-                        "Configuration '${_cfg_label}' in CMAKE_CONFIGURATION_TYPES=${configs} compiles with effective NDEBUG incompatible with pregen bundle (${manifest_path} has debug_build=${bundle_debug_build}); ABI struct layouts differ between NDEBUG (24-byte JSString) and non-NDEBUG (40-byte JSString). Ensure each enabled configuration defines/undefines NDEBUG matching the bundle, restrict CMAKE_CONFIGURATION_TYPES (for example -DCMAKE_CONFIGURATION_TYPES=Release), or use -DQJS_FRAME_BACKEND=PORTABLE."
-                )
-            else()
-                message(
-                    FATAL_ERROR
-                        "Configuration '${_cfg_label}' (CMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}) compiles with effective NDEBUG incompatible with pregen bundle (${manifest_path} has debug_build=${bundle_debug_build}); ABI struct layouts differ between NDEBUG (24-byte JSString) and non-NDEBUG (40-byte JSString)."
-                )
+
+        foreach(_sys_prefix RANGE 0 ${_max_sys_prefix})
+            set(_pass_includes ${_target_includes})
+            set(_pass_sys_includes ${_system_includes})
+            if(_dir_inc_len GREATER 0)
+                if(_sys_prefix EQUAL 0)
+                    list(PREPEND _pass_includes ${_dir_includes})
+                else()
+                    list(SUBLIST _dir_includes 0 ${_sys_prefix} _head_sys)
+                    list(SUBLIST _dir_includes ${_sys_prefix} -1 _tail_norm)
+                    list(PREPEND _pass_includes ${_tail_norm})
+                    list(PREPEND _pass_sys_includes ${_head_sys})
+                endif()
             endif()
-        endif()
+            set(_probe_inputs
+                "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/qjs-pregen-abi-${_dir_slug}-p${_sys_prefix}-inputs.cmake"
+            )
+            _qjs_write_probe_inputs("${_probe_inputs}" _options _definitions _pass_includes
+                                    _pass_sys_includes)
+            set(_cmake_flags ${_base_cmake_flags} "-DQJS_PROBE_INPUTS:FILEPATH=${_probe_inputs}")
+            set(_probe_dir
+                "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/qjs-pregen-abi/${_dir_slug}-p${_sys_prefix}"
+            )
+            unset(_qjs_pregen_ndebug_ok CACHE)
+            try_compile(
+                _qjs_pregen_ndebug_ok "${_probe_dir}"
+                "${_probe_src}" qjs_pregen_abi qjs-core
+                CMAKE_FLAGS ${_cmake_flags})
+            if(NOT _qjs_pregen_ndebug_ok)
+                cmake_policy(POP)
+                if(is_multi)
+                    message(
+                        FATAL_ERROR
+                            "Configuration '${_cfg_label}' in CMAKE_CONFIGURATION_TYPES=${configs} compiles with effective NDEBUG incompatible with pregen bundle (${manifest_path} has debug_build=${bundle_debug_build}); ABI struct layouts differ between NDEBUG (24-byte JSString) and non-NDEBUG (40-byte JSString). Ensure each enabled configuration defines/undefines NDEBUG matching the bundle, restrict CMAKE_CONFIGURATION_TYPES (for example -DCMAKE_CONFIGURATION_TYPES=Release), or use -DQJS_FRAME_BACKEND=PORTABLE."
+                    )
+                else()
+                    message(
+                        FATAL_ERROR
+                            "Configuration '${_cfg_label}' (CMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}) compiles with effective NDEBUG incompatible with pregen bundle (${manifest_path} has debug_build=${bundle_debug_build}); ABI struct layouts differ between NDEBUG (24-byte JSString) and non-NDEBUG (40-byte JSString)."
+                    )
+                endif()
+            endif()
+        endforeach()
     endforeach()
     cmake_policy(POP)
 endfunction()

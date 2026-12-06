@@ -6,7 +6,12 @@ if(QJS_PROBE_INPUTS)
 endif()
 
 add_library(qjs-core OBJECT ndebug_probe.c)
-target_include_directories(qjs-core PRIVATE ${QJS_PROBE_INCLUDES})
+if(QJS_PROBE_INCLUDES)
+    target_include_directories(qjs-core PRIVATE ${QJS_PROBE_INCLUDES})
+endif()
+if(QJS_PROBE_SYSTEM_INCLUDES)
+    target_include_directories(qjs-core SYSTEM PRIVATE ${QJS_PROBE_SYSTEM_INCLUDES})
+endif()
 target_compile_options(qjs-core PRIVATE ${QJS_PROBE_OPTIONS})
 target_compile_definitions(
     qjs-core PRIVATE ${QJS_PROBE_DEFINITIONS}
