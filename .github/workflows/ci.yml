@@ -633,6 +633,60 @@ jobs:
             -DQJS_ENABLE_INSTALL=OFF
           python3 -c 'import json; d = json.load(open("build/mc-arm64-auto-debug/interpreter-backend.json", encoding="utf-8")); assert d["effective"] == "PORTABLE", d'
           cmake --build build/mc-arm64-auto-debug --config Debug --parallel 4 --target qjs
+          # Single-config Ninja must ignore stray CMAKE_CONFIGURATION_TYPES=Release
+          cmake -S vm -B build/sc-arm64-debug-stray-mc -G Ninja \
+            -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_CONFIGURATION_TYPES=Release \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DQJS_FRAME_BACKEND=AUTO \
+            -DQJS_USE_PREGEN_ASM=ON \
+            -DQJS_PREGEN_DIR="$PWD/out/pregen-macos-arm64" \
+            -DQJS_PROPERTY_IC=ON \
+            -DQJS_BUILD_CLI=OFF \
+            -DQJS_ENABLE_INSTALL=OFF
+          python3 -c 'import json; d = json.load(open("build/sc-arm64-debug-stray-mc/interpreter-backend.json", encoding="utf-8")); assert d["effective"] == "PORTABLE", d'
+          if cmake -S vm -B build/sc-x86-debug-stray-mc -G Ninja \
+            -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_CONFIGURATION_TYPES=Release \
+            -DCMAKE_OSX_ARCHITECTURES=x86_64 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0 \
+            -DQJS_FRAME_BACKEND=AUTO \
+            -DQJS_USE_PREGEN_ASM=ON \
+            -DQJS_PREGEN_DIR="$PWD/out/pregen-macos-x86_64" \
+            -DQJS_PROPERTY_IC=ON \
+            -DQJS_BUILD_CLI=OFF \
+            -DQJS_ENABLE_INSTALL=OFF; then
+            echo "Expected single-config Ninja Debug with stray CMAKE_CONFIGURATION_TYPES=Release to reject Release x86_64 pregen" >&2
+            exit 1
+          fi
+          # Multi-config RelWithDebInfo must verify effective -DNDEBUG, not just config name
+          if cmake -S vm -B build/mc-x86-rwdi-no-ndebug -G "Ninja Multi-Config" \
+            -DCMAKE_CONFIGURATION_TYPES=RelWithDebInfo \
+            -DCMAKE_C_FLAGS_RELWITHDEBINFO="-O2 -g" \
+            -DCMAKE_OSX_ARCHITECTURES=x86_64 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0 \
+            -DQJS_FRAME_BACKEND=AUTO \
+            -DQJS_USE_PREGEN_ASM=ON \
+            -DQJS_PREGEN_DIR="$PWD/out/pregen-macos-x86_64" \
+            -DQJS_PROPERTY_IC=ON \
+            -DQJS_BUILD_CLI=OFF \
+            -DQJS_ENABLE_INSTALL=OFF; then
+            echo "Expected RelWithDebInfo without -DNDEBUG to reject Release x86_64 pregen" >&2
+            exit 1
+          fi
+          cmake -S vm -B build/mc-x86-rwdi-with-ndebug -G "Ninja Multi-Config" \
+            -DCMAKE_CONFIGURATION_TYPES=RelWithDebInfo \
+            -DCMAKE_C_FLAGS_RELWITHDEBINFO="-O2 -g -DNDEBUG" \
+            -DCMAKE_OSX_ARCHITECTURES=x86_64 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0 \
+            -DQJS_FRAME_BACKEND=AUTO \
+            -DQJS_USE_PREGEN_ASM=ON \
+            -DQJS_PREGEN_DIR="$PWD/out/pregen-macos-x86_64" \
+            -DQJS_PROPERTY_IC=ON \
+            -DQJS_BUILD_CLI=OFF \
+            -DQJS_ENABLE_INSTALL=OFF
+          python3 -c 'import json; d = json.load(open("build/mc-x86-rwdi-with-ndebug/interpreter-backend.json", encoding="utf-8")); assert d["effective"] == "MACOS_X86_64", d'
+          cmake --build build/mc-x86-rwdi-with-ndebug --config RelWithDebInfo --parallel 4 --target qjs
 
   android-ndk:
     name: Android NDK (ANDROID_ARM64 + Multi-ABI PORTABLE)

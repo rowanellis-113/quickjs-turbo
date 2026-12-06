@@ -1,5 +1,137 @@
 # Pure-CMake pre-generated assembly bundle loader (zero Python dependency).
 # Verifies upstream pin and per-file SHA256 hashes from PREGEN-MANIFEST.json.
+function(_qjs_pregen_verify_ndebug manifest_path bundle_debug_build configs is_multi)
+    if(bundle_debug_build STREQUAL "ON")
+        set(_expect_debug 1)
+    else()
+        set(_expect_debug 0)
+    endif()
+    # Script-mode (-P) unit tests have no generator or compiler; fall back to
+    # configuration-name matching there.
+    if(NOT CMAKE_GENERATOR)
+        foreach(_cfg IN LISTS configs)
+            if(NOT is_multi AND _cfg STREQUAL "__QJS_DEFAULT__")
+                set(_cfg "")
+            endif()
+            string(TOUPPER "${_cfg}" _upper)
+            if(_upper STREQUAL "DEBUG")
+                set(_cfg_debug "ON")
+            else()
+                set(_cfg_debug "OFF")
+            endif()
+            if(NOT bundle_debug_build STREQUAL _cfg_debug)
+                if(is_multi)
+                    message(
+                        FATAL_ERROR
+                            "Configuration '${_cfg}' in CMAKE_CONFIGURATION_TYPES=${configs} (debug_build=${_cfg_debug}) does not match pregen bundle (${manifest_path} has debug_build=${bundle_debug_build}); ABI struct layouts differ between Debug and Release. Restrict CMAKE_CONFIGURATION_TYPES (for example -DCMAKE_CONFIGURATION_TYPES=Release) or use -DQJS_FRAME_BACKEND=PORTABLE."
+                    )
+                else()
+                    message(
+                        FATAL_ERROR
+                            "CMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE} (debug_build=${_cfg_debug}) does not match pregen bundle (${manifest_path} has debug_build=${bundle_debug_build}); ABI struct layouts differ between Debug and Release"
+                    )
+                endif()
+            endif()
+        endforeach()
+        return()
+    endif()
+
+    set(_probe_src "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/pregen-abi-probe")
+    set_property(
+        DIRECTORY
+        APPEND
+        PROPERTY CMAKE_CONFIGURE_DEPENDS "${_probe_src}/CMakeLists.txt"
+                 "${_probe_src}/ndebug_probe.c")
+    get_directory_property(_options COMPILE_OPTIONS)
+    get_directory_property(_definitions COMPILE_DEFINITIONS)
+    if("${_options};${_definitions}" MATCHES [[\$<TARGET_]])
+        message(
+            FATAL_ERROR
+                "Pregen bundle (${manifest_path}) cannot verify effective NDEBUG ABI when directory compile options/definitions depend on $<TARGET_...> generator expressions"
+        )
+    endif()
+
+    cmake_policy(PUSH)
+    if(POLICY CMP0137)
+        cmake_policy(SET CMP0137 NEW)
+    endif()
+    foreach(_cfg IN LISTS configs)
+        if(NOT is_multi AND _cfg STREQUAL "__QJS_DEFAULT__")
+            set(_cfg_arg "")
+            set(_cfg_label "<default>")
+            set(_upper "")
+            set(_dir_slug "default")
+        else()
+            set(_cfg_arg "${_cfg}")
+            set(_cfg_label "${_cfg}")
+            string(TOUPPER "${_cfg}" _upper)
+            set(_dir_slug "${_cfg}")
+        endif()
+        set(CMAKE_TRY_COMPILE_CONFIGURATION "${_cfg_arg}")
+        set(_cmake_flags
+            "-DCMAKE_TRY_COMPILE_TARGET_TYPE:STRING=STATIC_LIBRARY"
+            "-DCMAKE_SYSTEM_NAME:STRING=${CMAKE_SYSTEM_NAME}"
+            "-DCMAKE_C_COMPILER:FILEPATH=${CMAKE_C_COMPILER}"
+            "-DCMAKE_C_FLAGS:STRING=${CMAKE_C_FLAGS}"
+            "-DQJS_PROBE_OPTIONS:STRING=${_options}"
+            "-DQJS_PROBE_DEFINITIONS:STRING=${_definitions}"
+            "-DQJS_PREGEN_EXPECT_DEBUG_BUILD:STRING=${_expect_debug}")
+        if(is_multi)
+            list(APPEND _cmake_flags "-DCMAKE_CONFIGURATION_TYPES:STRING=${_cfg_arg}")
+        else()
+            list(APPEND _cmake_flags "-DCMAKE_BUILD_TYPE:STRING=${_cfg_arg}")
+        endif()
+        if(_upper)
+            list(APPEND _cmake_flags "-DCMAKE_C_FLAGS_${_upper}:STRING=${CMAKE_C_FLAGS_${_upper}}")
+        endif()
+        if(CMAKE_TOOLCHAIN_FILE)
+            list(APPEND _cmake_flags "-DCMAKE_TOOLCHAIN_FILE:FILEPATH=${CMAKE_TOOLCHAIN_FILE}")
+        endif()
+        foreach(
+            _var
+            CMAKE_C_COMPILER_TARGET
+            CMAKE_SYSROOT
+            CMAKE_SYSTEM_PROCESSOR
+            ANDROID_ABI
+            ANDROID_PLATFORM
+            ANDROID_STL
+            ANDROID_NDK
+            CMAKE_ANDROID_NDK
+            CMAKE_ANDROID_ARCH_ABI
+            CMAKE_ANDROID_API)
+            if(DEFINED ${_var} AND NOT "${${_var}}" STREQUAL "")
+                list(APPEND _cmake_flags "-D${_var}:STRING=${${_var}}")
+            endif()
+        endforeach()
+        if(APPLE)
+            list(APPEND _cmake_flags "-DCMAKE_OSX_ARCHITECTURES:STRING=${CMAKE_OSX_ARCHITECTURES}"
+                 "-DCMAKE_OSX_SYSROOT:STRING=${CMAKE_OSX_SYSROOT}"
+                 "-DCMAKE_OSX_DEPLOYMENT_TARGET:STRING=${CMAKE_OSX_DEPLOYMENT_TARGET}")
+        endif()
+        set(_probe_dir "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/qjs-pregen-abi/${_dir_slug}")
+        unset(_qjs_pregen_ndebug_ok CACHE)
+        try_compile(
+            _qjs_pregen_ndebug_ok "${_probe_dir}"
+            "${_probe_src}" qjs_pregen_abi qjs-core
+            CMAKE_FLAGS ${_cmake_flags})
+        if(NOT _qjs_pregen_ndebug_ok)
+            cmake_policy(POP)
+            if(is_multi)
+                message(
+                    FATAL_ERROR
+                        "Configuration '${_cfg_label}' in CMAKE_CONFIGURATION_TYPES=${configs} compiles with effective NDEBUG incompatible with pregen bundle (${manifest_path} has debug_build=${bundle_debug_build}); ABI struct layouts differ between NDEBUG (24-byte JSString) and non-NDEBUG (40-byte JSString). Ensure each enabled configuration defines/undefines NDEBUG matching the bundle, restrict CMAKE_CONFIGURATION_TYPES (for example -DCMAKE_CONFIGURATION_TYPES=Release), or use -DQJS_FRAME_BACKEND=PORTABLE."
+                )
+            else()
+                message(
+                    FATAL_ERROR
+                        "Configuration '${_cfg_label}' (CMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}) compiles with effective NDEBUG incompatible with pregen bundle (${manifest_path} has debug_build=${bundle_debug_build}); ABI struct layouts differ between NDEBUG (24-byte JSString) and non-NDEBUG (40-byte JSString)."
+                )
+            endif()
+        endif()
+    endforeach()
+    cmake_policy(POP)
+endfunction()
+
 function(qjs_load_pregen_bundle bundle_slug)
     set(bundle_dir "${QJS_PREGEN_DIR}/${bundle_slug}")
     set(manifest_path "${bundle_dir}/PREGEN-MANIFEST.json")
@@ -205,40 +337,26 @@ function(qjs_load_pregen_bundle bundle_slug)
         endif()
     endif()
     get_property(_qjs_pregen_is_multi GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
-    if(CMAKE_CONFIGURATION_TYPES OR _qjs_pregen_is_multi)
+    if(CMAKE_SCRIPT_MODE_FILE
+       AND NOT CMAKE_GENERATOR
+       AND CMAKE_CONFIGURATION_TYPES)
+        set(_qjs_pregen_use_multi TRUE)
+    else()
+        set(_qjs_pregen_use_multi "${_qjs_pregen_is_multi}")
+    endif()
+    if(_qjs_pregen_use_multi)
         if(CMAKE_CONFIGURATION_TYPES)
             set(_qjs_pregen_configs ${CMAKE_CONFIGURATION_TYPES})
         else()
             set(_qjs_pregen_configs "Debug" "Release" "MinSizeRel" "RelWithDebInfo")
         endif()
-        foreach(_qjs_pregen_cfg IN LISTS _qjs_pregen_configs)
-            string(TOUPPER "${_qjs_pregen_cfg}" _qjs_pregen_cfg_upper)
-            if(_qjs_pregen_cfg_upper STREQUAL "DEBUG")
-                set(expected_debug_build "ON")
-            else()
-                set(expected_debug_build "OFF")
-            endif()
-            if(NOT bundle_debug_build STREQUAL expected_debug_build)
-                message(
-                    FATAL_ERROR
-                        "Configuration '${_qjs_pregen_cfg}' in CMAKE_CONFIGURATION_TYPES=${_qjs_pregen_configs} (debug_build=${expected_debug_build}) does not match pregen bundle (${manifest_path} has debug_build=${bundle_debug_build}); ABI struct layouts differ between Debug and Release. Restrict CMAKE_CONFIGURATION_TYPES (for example -DCMAKE_CONFIGURATION_TYPES=Release) or use -DQJS_FRAME_BACKEND=PORTABLE."
-                )
-            endif()
-        endforeach()
+    elseif(CMAKE_BUILD_TYPE)
+        set(_qjs_pregen_configs "${CMAKE_BUILD_TYPE}")
     else()
-        string(TOUPPER "${CMAKE_BUILD_TYPE}" _qjs_pregen_bt_upper)
-        if(_qjs_pregen_bt_upper STREQUAL "DEBUG")
-            set(expected_debug_build "ON")
-        else()
-            set(expected_debug_build "OFF")
-        endif()
-        if(NOT bundle_debug_build STREQUAL expected_debug_build)
-            message(
-                FATAL_ERROR
-                    "CMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE} (debug_build=${expected_debug_build}) does not match pregen bundle (${manifest_path} has debug_build=${bundle_debug_build}); ABI struct layouts differ between Debug and Release"
-            )
-        endif()
+        set(_qjs_pregen_configs "__QJS_DEFAULT__")
     endif()
+    _qjs_pregen_verify_ndebug("${manifest_path}" "${bundle_debug_build}" "${_qjs_pregen_configs}"
+                              "${_qjs_pregen_use_multi}")
     set(manifest_files "")
     if(QJS_OWN_BYTECODE_RECEIPT_FILE)
         file(RELATIVE_PATH own_receipt "${CMAKE_CURRENT_BINARY_DIR}"
