@@ -143,6 +143,11 @@ def write_release_notes(md_path: Path, info: ReleaseInfo, *, git_sha: str) -> Pa
             f"- `quickjs-turbo-{info.tag}-linux-aarch64-sdk.tar.gz` "
             "(`LINUX_AARCH64` native register VM + pre-generated ASM bundle)"
         ),
+        (
+            f"- `quickjs-turbo-{info.tag}-android-ndk-sdk.tar.gz` "
+            "(`ANDROID_ARM64` native register VM on `arm64-v8a` + `PORTABLE` on "
+            "`armeabi-v7a`/`x86_64`/`x86` + `android_arm64` pre-generated ASM bundle)"
+        ),
         f"- `quickjs-turbo-{info.tag}-macos-x86_64-sdk.tar.gz` (`MACOS_X86_64` native Mach-O register VM + pre-generated ASM bundle)",
         f"- `quickjs-turbo-{info.tag}-macos-arm64-sdk.tar.gz` (`MACOS_ARM64` native Mach-O register VM + pre-generated ASM bundle)",
         f"- `quickjs-turbo-{info.tag}-windows-x86_64-msvc-md-sdk.zip` (`WIN_X86_64` MSVC `/MD` + pre-generated ASM bundle)",

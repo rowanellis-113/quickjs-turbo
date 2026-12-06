@@ -53,14 +53,14 @@ if(NOT DEFINED QJS_FRAME_BACKEND)
             WIN_X86_64
             CACHE
                 STRING
-                "Frame backend: PORTABLE, AUTO, WIN_X86_64, LINUX_X86_64, LINUX_AARCH64, MACOS_X86_64 or MACOS_ARM64"
+                "Frame backend: PORTABLE, AUTO, WIN_X86_64, LINUX_X86_64, LINUX_AARCH64, MACOS_X86_64, MACOS_ARM64 or ANDROID_ARM64"
         )
     else()
         set(QJS_FRAME_BACKEND
             PORTABLE
             CACHE
                 STRING
-                "Frame backend: PORTABLE, AUTO, WIN_X86_64, LINUX_X86_64, LINUX_AARCH64, MACOS_X86_64 or MACOS_ARM64"
+                "Frame backend: PORTABLE, AUTO, WIN_X86_64, LINUX_X86_64, LINUX_AARCH64, MACOS_X86_64, MACOS_ARM64 or ANDROID_ARM64"
         )
     endif()
 endif()
@@ -73,14 +73,52 @@ set_property(
              LINUX_X86_64
              LINUX_AARCH64
              MACOS_X86_64
-             MACOS_ARM64)
+             MACOS_ARM64
+             ANDROID_ARM64)
 string(TOUPPER "${QJS_FRAME_BACKEND}" frame_requested)
 if(NOT frame_requested MATCHES
-   "^(PORTABLE|AUTO|WIN_X86_64|LINUX_X86_64|LINUX_AARCH64|MACOS_X86_64|MACOS_ARM64)$")
+   "^(PORTABLE|AUTO|WIN_X86_64|LINUX_X86_64|LINUX_AARCH64|MACOS_X86_64|MACOS_ARM64|ANDROID_ARM64)$")
     message(
         FATAL_ERROR
-            "QJS_FRAME_BACKEND must be PORTABLE, AUTO, WIN_X86_64, LINUX_X86_64, LINUX_AARCH64, MACOS_X86_64 or MACOS_ARM64"
+            "QJS_FRAME_BACKEND must be PORTABLE, AUTO, WIN_X86_64, LINUX_X86_64, LINUX_AARCH64, MACOS_X86_64, MACOS_ARM64 or ANDROID_ARM64"
     )
+endif()
+
+if(frame_requested STREQUAL "ANDROID_ARM64"
+   OR (frame_requested STREQUAL "AUTO"
+       AND ANDROID
+       AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64|ARM64)$"))
+    include("${CMAKE_CURRENT_LIST_DIR}/../arm64/android/InterpreterOptions.cmake")
+    return()
+endif()
+
+if(frame_requested STREQUAL "AUTO" AND ANDROID)
+    set(QJS_ENABLE_INTERP_FRAME OFF)
+    set(QJS_FRAME_BACKEND_EFFECTIVE PORTABLE)
+    set(frame_fallback_reason
+        "Android native ASM VM is qualified on 64-bit arm64-v8a; using PORTABLE C on ${CMAKE_ANDROID_ARCH_ABI}/${CMAKE_SYSTEM_PROCESSOR}"
+    )
+    foreach(
+        frame_option
+        DIAGNOSTICS
+        REGISTER_ABI
+        INTERNAL_ENTRY
+        TAIL_ENTRY
+        INLINE_WINDOW
+        ITERATOR_LITERAL
+        GLOBAL_BINDING
+        LEAF_ENTRY)
+        set(QJS_INTERP_FRAME_${frame_option} OFF)
+    endforeach()
+    message(STATUS "QuickJS frame AUTO fallback: ${frame_fallback_reason}")
+    message(
+        STATUS
+            "QuickJS frame backend: ${QJS_FRAME_BACKEND_EFFECTIVE} (requested ${frame_requested})")
+    file(
+        WRITE "${CMAKE_CURRENT_BINARY_DIR}/interpreter-backend.json"
+        "{\"schema\":1,\"requested\":\"${frame_requested}\",\"effective\":\"${QJS_FRAME_BACKEND_EFFECTIVE}\",\"fallback_reason\":\"${frame_fallback_reason}\",\"android_abi\":\"${CMAKE_ANDROID_ARCH_ABI}\",\"android_api\":\"${ANDROID_PLATFORM_LEVEL}\"}\n"
+    )
+    return()
 endif()
 
 set(_qjs_apple_target FALSE)
@@ -158,12 +196,10 @@ if(frame_requested STREQUAL "MACOS_ARM64"
    OR (frame_requested STREQUAL "AUTO"
        AND _qjs_apple_target
        AND NOT _qjs_darwin_multi_arch
-       AND _qjs_darwin_target_arch MATCHES "^(arm64|aarch64|ARM64)$"
-      ))
+       AND _qjs_darwin_target_arch MATCHES "^(arm64|aarch64|ARM64)$"))
     include("${CMAKE_CURRENT_LIST_DIR}/../arm64/macos/InterpreterOptions.cmake")
     return()
 endif()
-
 if(frame_requested STREQUAL "LINUX_AARCH64"
    OR (frame_requested STREQUAL "AUTO"
        AND CMAKE_SYSTEM_NAME STREQUAL "Linux"

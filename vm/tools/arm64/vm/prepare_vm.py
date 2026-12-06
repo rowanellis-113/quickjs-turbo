@@ -264,17 +264,32 @@ def main():
     global_enabled = "-DQJS_AARCH64_GLOBAL_BINDING" in flags
     if global_enabled:
         HOT.update(get_var="get_var", get_var_undef="get_var")
+    target_flags = []
     if is_macos:
         from common.macho.verify import compiler_target_triple
 
         triple = compiler_target_triple(actual.compiler, flags)
     else:
-        triple = subprocess.check_output([actual.compiler, "-dumpmachine"], text=True).strip()
+        idx = 0
+        while idx < len(flags):
+            flag = flags[idx]
+            if flag.startswith("--target="):
+                target_flags.append(flag)
+                idx += 1
+            elif flag == "-target" and idx + 1 < len(flags):
+                target_flags.extend((flag, flags[idx + 1]))
+                idx += 2
+            else:
+                idx += 1
+        triple = subprocess.check_output(
+            [actual.compiler, *target_flags, "-dumpmachine"], text=True
+        ).strip()
     if is_macos:
         if not triple.startswith(("arm64-apple-", "aarch64-apple-")):
             raise ValueError("An actual Apple ARM64 compiler target is required, got: " + triple)
     elif not triple.startswith("aarch64"):
         raise ValueError("An actual AArch64 compiler target is required")
+    is_clang = "clang" in Path(actual.compiler).name.lower() or bool(target_flags)
     if any(f.startswith(("-flto", "-fsanitize")) for f in flags):
         raise ValueError("AArch64 VM is not qualified with LTO/sanitizers")
     unsafe = (
@@ -323,6 +338,7 @@ def main():
             "-Wno-unused-function",
             "-Wno-unused-const-variable",
             "-Wno-unused-variable",
+            *(["-Wno-unknown-attributes"] if is_clang else []),
             "-c",
             str(src),
             "-o",

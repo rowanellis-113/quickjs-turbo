@@ -193,6 +193,12 @@ Or run individual suites ("v8", "micro", "jetstream"):
 
 Notes on peer engine execution and compatibility:
 - Node runs with --jitless (V8 Ignition interpreter).
+- On Linux ELF machine 183 hosts, --android-cohort builds a static Bionic API 29+
+  Android native ASM VM benchmark binary (qjs-android-static-bionic) via Android NDK
+  and writes an engines.json manifest excluding Node --jitless (pass --android-portable
+  to also include an Android PORTABLE static Bionic baseline):
+    python3 -B tools/common/bench/linux-build-peers.py --output /var/tmp/qjs-android-bench --android-cohort --android-ndk "$ANDROID_NDK_HOME" --qjs /path/to/linux/qjs
+    python3 -B tools/common/bench/linux-peers.py all --corpus /path/to/corpus --engines /var/tmp/qjs-android-bench/engines.json --output /var/tmp/qjs-android-results --cpu 1
 - PrimJS uses its native load/read/__date_clock helpers; ELF machine 183 builds
   enable the pre-generated template interpreter snapshot and tracing GC.
 - Hermes runs with -O on statically assembled workload bundles using raw UTF-8

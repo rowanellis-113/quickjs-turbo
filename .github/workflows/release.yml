@@ -343,12 +343,60 @@ jobs:
           name: sdk-macos-x86_64
           path: quickjs-turbo-*-macos-x86_64-sdk.tar.gz
 
+  android-ndk:
+    name: SDK Android NDK (ANDROID_ARM64 + Multi-ABI)
+    needs: meta
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Ninja & QEMU user-mode emulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build qemu-user
+
+      - name: Build, verify & package Android NDK multi-ABI SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          NDK_DIR="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}}"
+          test -d "${NDK_DIR}" || { echo "Android NDK not found on runner" >&2; exit 1; }
+          TAG="${{ needs.meta.outputs.tag }}"
+          SDK_NAME="quickjs-turbo-${TAG}-android-ndk-sdk"
+          python3 -B vm/ci/build_android_ndk.py \
+            --ndk "${NDK_DIR}" \
+            --build build/android-ndk-sdk \
+            --out "dist/${SDK_NAME}" \
+            --abis arm64-v8a,armeabi-v7a,x86_64,x86 \
+            --api 29 \
+            --debugger OFF \
+            --build-cli \
+            --export-pregen \
+            --verify-pregen \
+            --verify-consumer \
+            --verify-elf \
+            --verify-qemu \
+            --jobs 4
+          python3 -B vm/ci/release_version.py \
+            --write-sdk-metadata "dist/${SDK_NAME}" \
+            --platform android-ndk \
+            --git-sha "${{ github.sha }}"
+          tar -C dist -czf "${SDK_NAME}.tar.gz" "${SDK_NAME}"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sdk-android-ndk
+          path: quickjs-turbo-*-android-ndk-sdk.tar.gz
+
   publish:
     name: Generate SHA256SUMS & Publish Release
     needs:
       - meta
       - linux-x86_64
       - linux-aarch64
+      - android-ndk
       - windows-x86_64
       - macos-arm64
       - macos-x86_64

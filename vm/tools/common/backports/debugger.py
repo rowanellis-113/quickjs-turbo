@@ -354,7 +354,7 @@ def _generate_debug_interp(patched: str, build_root: Path) -> Path:
         "                    /* enumerator: close it with a throw */\n"
         "                    JS_FreeValue(ctx, sp[-1]); /* drop the next method */\n"
         "                    sp--;\n"
-        "                    JS_IteratorClose(ctx, sp[-1], true);\n"
+        "                    JS_IteratorClose(ctx, sp[-1], true); if (unlikely(JS_IsUncatchableError(rt->current_exception))) break;\n"
         "                } else {\n"
         "                    *sp++ = rt->current_exception;\n"
         "                    rt->current_exception = JS_UNINITIALIZED;\n"
@@ -376,7 +376,7 @@ def _generate_debug_interp(patched: str, build_root: Path) -> Path:
         "                    /* enumerator: close it with a throw */\n"
         "                    JS_FreeValue(ctx, sp[-1]); /* drop the next method */\n"
         "                    sp--;\n"
-        "                    JS_IteratorClose(ctx, sp[-1], true);\n"
+        "                    JS_IteratorClose(ctx, sp[-1], true); if (unlikely(JS_IsUncatchableError(rt->current_exception))) break;\n"
         "                } else {\n"
         "                    uint32_t exc_slot = (uint32_t)(sp - stack_buf);\n"
         "                    *sp++ = rt->current_exception;\n"
@@ -556,8 +556,16 @@ def core_overlay(patched: str, raw: str, root: Path, build_root: Path) -> str:
     )
     patched = _replace_exact_lines(
         patched,
-        " done:\n    if (is_exception_pending) {\n        JS_Throw(ctx, ex_obj);\n    }\n    return res;",
-        " done:\n    if (is_exception_pending) {\n        qjs_debug_restore_pending_throw(ctx, dbg_seq_, dbg_rep_); JS_Throw(ctx, ex_obj);\n    }\n    return res;",
+        " done:\n"
+        "    if (is_exception_pending) {\n"
+        "        if (unlikely(ctx->rt->hard_unwind_active)) JS_FreeValue(ctx, ex_obj); else JS_Throw(ctx, ex_obj);\n"
+        "    }\n"
+        "    return res;",
+        " done:\n"
+        "    if (is_exception_pending) {\n"
+        "        if (unlikely(ctx->rt->hard_unwind_active)) JS_FreeValue(ctx, ex_obj); else { qjs_debug_restore_pending_throw(ctx, dbg_seq_, dbg_rep_); JS_Throw(ctx, ex_obj); }\n"
+        "    }\n"
+        "    return res;",
         "JS_IteratorClose restore pending throw",
     )
     patched = _replace_exact_lines(

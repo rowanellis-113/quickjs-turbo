@@ -14,8 +14,10 @@ Architecture overview
    allocated since the last collection sit after this boundary with a 1-bit
    `hybrid_young` flag inside `JSGCObjectHeader` (zero struct growth).
    Minor collections traverse only `O(|Young| + |OutEdges(Young)|)` without write
-   barriers and fall back to full trial-deletion every 8 minor collections, when
-   heap growth exceeds 1.75x post-full baseline, or near `malloc_limit`.
+   barriers and fall back to full trial-deletion every 12 minor collections, when
+   heap growth exceeds 1.75x post-full baseline, when a minor collection leaves the
+   heap >= 1.375x post-full baseline while reclaiming < 12.5% (preventing old-gen
+   cyclic turnover from overshooting the 1.5x RSS envelope), or near `malloc_limit`.
 
 2. Specialized inline GC graph walker:
    `JS_HYBRID_DEFINE_WALKER` specializes decref/scan1/scan2 walks inline for

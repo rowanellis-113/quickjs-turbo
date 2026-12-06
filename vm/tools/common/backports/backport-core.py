@@ -1541,11 +1541,116 @@ _hu_rt_re = _re_hu.compile(r"(    JSRuntimeFinalizerState \*finalizers;[^\n]*)\n
 if len(list(_hu_rt_re.finditer(patched))) != 1:
     raise ValueError("JSRuntime finalizers anchor changed for hard-unwind fields")
 patched = _hu_rt_re.sub(
-    r"\1 JSValue oom_interrupt_error; uint8_t hard_unwind_active; uint8_t suppress_debug_throw_depth; "
+    r"\1 JSValue oom_interrupt_error; JSValue oom_module_interrupt_error; uint8_t hard_unwind_active; uint8_t suppress_debug_throw_depth; uint32_t hard_unwind_deferred_modules; "
     r"struct { int has_frame; int has_line_info; int pc_captured; uint32_t script_id; int line_num; int col_num; JSAtom filename; } last_hard_unwind_loc;\n\2",
     patched,
     count=1,
 )
+
+hu_moddef_old = "    JSValue private_value; /* private value for C modules */\n};"
+hu_moddef_new = (
+    "    JSValue private_value; /* private value for C modules */ uint8_t hard_unwind_deferred;\n};"
+)
+assert hu_moddef_old.count("\n") == hu_moddef_new.count("\n")
+if patched.count(hu_moddef_old) != 1:
+    raise ValueError("JSModuleDef private_value anchor changed")
+patched = patched.replace(hu_moddef_old, hu_moddef_new, 1)
+
+hu_modfree_old = (
+    "static void js_free_module_def(JSContext *ctx, JSModuleDef *m)\n"
+    "{\n"
+    "    int i;\n"
+    "\n"
+    "    JS_FreeAtom(ctx, m->module_name);"
+)
+hu_modfree_new = (
+    "static void js_free_module_def(JSContext *ctx, JSModuleDef *m)\n"
+    "{\n"
+    "    int i;\n"
+    "    if (m->hard_unwind_deferred) { m->hard_unwind_deferred = 0; if (ctx->rt->hard_unwind_deferred_modules > 0) ctx->rt->hard_unwind_deferred_modules--; }\n"
+    "    JS_FreeAtom(ctx, m->module_name);"
+)
+assert hu_modfree_old.count("\n") == hu_modfree_new.count("\n")
+if patched.count(hu_modfree_old) != 1:
+    raise ValueError("js_free_module_def anchor changed")
+patched = patched.replace(hu_modfree_old, hu_modfree_new, 1)
+
+hu_modrej_old = (
+    "    module->eval_has_exception = true;\n"
+    "    module->eval_exception = js_dup(error);\n"
+    "    module->status = JS_MODULE_STATUS_EVALUATED;"
+)
+hu_modrej_new = (
+    "    module->eval_has_exception = true;\n"
+    "    module->eval_exception = js_dup(error);\n"
+    "    module->async_evaluation = false; module->status = JS_MODULE_STATUS_EVALUATED; if (module->hard_unwind_deferred) { module->hard_unwind_deferred = 0; if (ctx->rt->hard_unwind_deferred_modules > 0) ctx->rt->hard_unwind_deferred_modules--; JS_FreeContext(ctx); }"
+)
+assert hu_modrej_old.count("\n") == hu_modrej_new.count("\n")
+if patched.count(hu_modrej_old) != 1:
+    raise ValueError("js_async_module_execution_rejected anchor changed")
+patched = patched.replace(hu_modrej_old, hu_modrej_new, 1)
+
+hu_seteval_old = (
+    "static void js_set_module_evaluated(JSContext *ctx, JSModuleDef *m)\n"
+    "{\n"
+    "    m->status = JS_MODULE_STATUS_EVALUATED;"
+)
+hu_seteval_new = (
+    "static void js_set_module_evaluated(JSContext *ctx, JSModuleDef *m)\n"
+    "{\n"
+    "    m->async_evaluation = false; m->status = JS_MODULE_STATUS_EVALUATED;"
+)
+assert hu_seteval_old.count("\n") == hu_seteval_new.count("\n")
+if patched.count(hu_seteval_old) != 1:
+    raise ValueError("js_set_module_evaluated anchor changed")
+patched = patched.replace(hu_seteval_old, hu_seteval_new, 1)
+
+hu_jobpend_old = (
+    "bool JS_IsJobPending(JSRuntime *rt)\n"
+    "{\n"
+    "    return !list_empty(&rt->job_list);\n"
+    "}\n"
+    "\n"
+    "JSContext *JS_GetPendingJobContext(JSRuntime *rt)\n"
+    "{\n"
+    "    if (JS_IsJobPending(rt)) {\n"
+    "        return list_entry(rt->job_list.next, JSJobEntry, link)->ctx;\n"
+    "    }\n"
+    "    return NULL;\n"
+    "}"
+)
+hu_jobpend_new = (
+    "static JSModuleDef *qjs_find_next_deferred_module(JSRuntime *rt, JSContext **out_ctx); static JSValue qjs_async_module_resume_deferred(JSContext *ctx, JSModuleDef *m); bool JS_IsJobPending(JSRuntime *rt)\n"
+    "{\n"
+    "    return !list_empty(&rt->job_list) || (unlikely(rt->hard_unwind_deferred_modules != 0) && qjs_find_next_deferred_module(rt, NULL) != NULL);\n"
+    "}\n"
+    "\n"
+    "JSContext *JS_GetPendingJobContext(JSRuntime *rt)\n"
+    "{\n"
+    "    { JSContext *dctx = NULL; if (unlikely(rt->hard_unwind_deferred_modules != 0) && qjs_find_next_deferred_module(rt, &dctx) != NULL) return dctx; } if (!list_empty(&rt->job_list)) {\n"
+    "        return list_entry(rt->job_list.next, JSJobEntry, link)->ctx;\n"
+    "    }\n"
+    "    return NULL;\n"
+    "}"
+)
+assert hu_jobpend_old.count("\n") == hu_jobpend_new.count("\n")
+if patched.count(hu_jobpend_old) != 1:
+    raise ValueError("JS_IsJobPending/JS_GetPendingJobContext anchor changed")
+patched = patched.replace(hu_jobpend_old, hu_jobpend_new, 1)
+
+hu_execjob_old = (
+    "    if (list_empty(&rt->job_list)) {\n        *pctx = NULL;\n        return 0;\n    }"
+)
+hu_execjob_new = (
+    "    if (unlikely(rt->hard_unwind_deferred_modules != 0)) { JSContext *dctx = NULL; JSModuleDef *dm = qjs_find_next_deferred_module(rt, &dctx); if (dm) { dm->hard_unwind_deferred = 0; if (rt->hard_unwind_deferred_modules > 0) rt->hard_unwind_deferred_modules--; res = qjs_async_module_resume_deferred(dctx, dm); ret = JS_IsException(res) ? -1 : 1; JS_FreeValue(dctx, res); *pctx = dctx; JS_FreeContext(dctx); return ret; } }\n"
+    "    if (list_empty(&rt->job_list)) {\n"
+    "        *pctx = NULL; return 0;\n"
+    "    }"
+)
+assert hu_execjob_old.count("\n") == hu_execjob_new.count("\n")
+if patched.count(hu_execjob_old) != 1:
+    raise ValueError("JS_ExecutePendingJob deferred module anchor changed")
+patched = patched.replace(hu_execjob_old, hu_execjob_new, 1)
 
 hu_decl_old = "JSRuntime *JS_NewRuntime2(const JSMallocFunctions *mf, void *opaque)\n{"
 hu_decl_new = (
@@ -1555,6 +1660,7 @@ hu_decl_new = (
     "static void qjs_hard_unwind_on_backtrace(JSContext *ctx); "
     "static void qjs_hard_unwind_on_get_exception(JSRuntime *rt); "
     "static bool qjs_hard_unwind_is_sentinel(JSRuntime *rt, JSValueConst val); "
+    "static bool qjs_hard_unwind_is_module_error(JSRuntime *rt, JSValueConst val); "
     "JSRuntime *JS_NewRuntime2(const JSMallocFunctions *mf, void *opaque)\n{"
 )
 assert hu_decl_old.count("\n") == hu_decl_new.count("\n")
@@ -1567,7 +1673,7 @@ hu_init_old = (
 )
 hu_init_new = (
     "    init_list_head(&rt->gc_zero_ref_count_list);\n"
-    "    rt->gc_phase = JS_GC_PHASE_NONE; rt->oom_interrupt_error = JS_UNINITIALIZED; "
+    "    rt->gc_phase = JS_GC_PHASE_NONE; rt->oom_interrupt_error = JS_UNINITIALIZED; rt->oom_module_interrupt_error = JS_UNINITIALIZED; "
     "rt->last_hard_unwind_loc.line_num = -1; rt->last_hard_unwind_loc.col_num = -1;"
 )
 assert hu_init_old.count("\n") == hu_init_new.count("\n")
@@ -1729,13 +1835,405 @@ if patched.count(hu_iterclose_old) != 1:
     raise ValueError("JS_IteratorClose hard unwind anchor changed")
 patched = patched.replace(hu_iterclose_old, hu_iterclose_new, 1)
 
+hu_iterdone_old = " done:\n    if (is_exception_pending) {\n        JS_Throw(ctx, ex_obj);\n    }\n    return res;"
+hu_iterdone_new = (
+    " done:\n"
+    "    if (is_exception_pending) {\n"
+    "        if (unlikely(ctx->rt->hard_unwind_active)) JS_FreeValue(ctx, ex_obj); else JS_Throw(ctx, ex_obj);\n"
+    "    }\n"
+    "    return res;"
+)
+assert hu_iterdone_old.count("\n") == hu_iterdone_new.count("\n")
+if patched.count(hu_iterdone_old) != 1:
+    raise ValueError("JS_IteratorClose done anchor changed")
+patched = patched.replace(hu_iterdone_old, hu_iterdone_new, 1)
+
+hu_using_old = (
+    "                ret = JS_Call(ctx, method, val, 0, NULL);\n"
+    "                if (JS_IsException(ret)) {\n"
+    "                    JSValue new_error = JS_GetException(ctx);"
+)
+hu_using_new = (
+    "                ret = JS_Call(ctx, method, val, 0, NULL);\n"
+    "                if (JS_IsException(ret)) {\n"
+    "                    if (unlikely(rt->hard_unwind_active)) goto exception; JSValue new_error = JS_GetException(ctx);"
+)
+assert hu_using_old.count("\n") == hu_using_new.count("\n")
+if patched.count(hu_using_old) != 1:
+    raise ValueError("OP_using_dispose_sync hard unwind anchor changed")
+patched = patched.replace(hu_using_old, hu_using_new, 1)
+
+hu_dstack_old = (
+    "        if (JS_IsException(ret)) {\n"
+    "            JSValue new_error = JS_GetException(ctx);\n"
+    "            if (has_error) {"
+)
+hu_dstack_new = (
+    "        if (JS_IsException(ret)) {\n"
+    "            if (unlikely(ctx->rt->hard_unwind_active)) { if (has_error) JS_FreeValue(ctx, error); while (i-- > 0) { JS_FreeValue(ctx, ds->resources[i].value); JS_FreeValue(ctx, ds->resources[i].method); } ds->resource_count = 0; return -1; }\n"
+    "            JSValue new_error = JS_GetException(ctx); if (has_error) {"
+)
+assert hu_dstack_old.count("\n") == hu_dstack_new.count("\n")
+if patched.count(hu_dstack_old) != 1:
+    raise ValueError("js_disposable_stack_dispose hard unwind anchor changed")
+patched = patched.replace(hu_dstack_old, hu_dstack_new, 1)
+
+hu_adstep_old = (
+    "    if (JS_IsException(ret)) {\n"
+    "        JSValue new_err = JS_GetException(ctx);\n"
+    "        if (has_prev_err) {"
+)
+hu_adstep_new = (
+    "    if (JS_IsException(ret)) {\n"
+    "        if (unlikely(ctx->rt->hard_unwind_active)) return JS_EXCEPTION;\n"
+    "        JSValue new_err = JS_GetException(ctx); if (has_prev_err) {"
+)
+assert hu_adstep_old.count("\n") == hu_adstep_new.count("\n")
+if patched.count(hu_adstep_old) != 1:
+    raise ValueError("js_async_dispose_step hard unwind anchor changed")
+patched = patched.replace(hu_adstep_old, hu_adstep_new, 1)
+
+hu_adfirst_old = (
+    "                if (JS_IsException(ret)) {\n"
+    "                    JSValue err = JS_GetException(ctx);\n"
+    "                    chain = js_promise_resolve(ctx, ctx->promise_ctor, 1,\n"
+    "                                               vc(&err), /*is_reject*/1);\n"
+    "                    JS_FreeValue(ctx, err);\n"
+    "                } else {"
+)
+hu_adfirst_new = (
+    "                if (JS_IsException(ret)) {\n"
+    "                    if (unlikely(ctx->rt->hard_unwind_active)) { chain = JS_EXCEPTION; } else {\n"
+    "                    JSValue err = JS_GetException(ctx);\n"
+    "                    chain = js_promise_resolve(ctx, ctx->promise_ctor, 1, vc(&err), /*is_reject*/1);\n"
+    "                    JS_FreeValue(ctx, err); }\n"
+    "                } else {"
+)
+assert hu_adfirst_old.count("\n") == hu_adfirst_new.count("\n")
+if patched.count(hu_adfirst_old) != 1:
+    raise ValueError("js_disposable_stack_dispose async first hard unwind anchor changed")
+patched = patched.replace(hu_adfirst_old, hu_adfirst_new, 1)
+
+hu_aiter_disp1_old = (
+    "    if (JS_IsException(method)) {\n"
+    "        JSValue exc = JS_GetException(ctx);\n"
+    "        JSValue p = js_promise_resolve(ctx, ctx->promise_ctor, 1, vc(&exc), 1);\n"
+    "        JS_FreeValue(ctx, exc);\n"
+    "        return p;\n"
+    "    }"
+)
+hu_aiter_disp1_new = (
+    "    if (JS_IsException(method)) {\n"
+    "        if (unlikely(ctx->rt->hard_unwind_active)) return JS_EXCEPTION;\n"
+    "        JSValue exc = JS_GetException(ctx);\n"
+    "        JSValue p = js_promise_resolve(ctx, ctx->promise_ctor, 1, vc(&exc), 1);\n"
+    "        JS_FreeValue(ctx, exc); return p;\n"
+    "    }"
+)
+assert hu_aiter_disp1_old.count("\n") == hu_aiter_disp1_new.count("\n")
+if patched.count(hu_aiter_disp1_old) != 1:
+    raise ValueError("js_async_iterator_proto_dispose method hard unwind anchor changed")
+patched = patched.replace(hu_aiter_disp1_old, hu_aiter_disp1_new, 1)
+
+hu_aiter_disp2_old = (
+    "    if (JS_IsException(ret)) {\n"
+    "        JSValue exc = JS_GetException(ctx);\n"
+    "        JSValue p = js_promise_resolve(ctx, ctx->promise_ctor, 1, vc(&exc), 1);\n"
+    "        JS_FreeValue(ctx, exc);\n"
+    "        return p;\n"
+    "    }"
+)
+hu_aiter_disp2_new = (
+    "    if (JS_IsException(ret)) {\n"
+    "        if (unlikely(ctx->rt->hard_unwind_active)) return JS_EXCEPTION;\n"
+    "        JSValue exc = JS_GetException(ctx);\n"
+    "        JSValue p = js_promise_resolve(ctx, ctx->promise_ctor, 1, vc(&exc), 1);\n"
+    "        JS_FreeValue(ctx, exc); return p;\n"
+    "    }"
+)
+assert hu_aiter_disp2_old.count("\n") == hu_aiter_disp2_new.count("\n")
+if patched.count(hu_aiter_disp2_old) != 1:
+    raise ValueError("js_async_iterator_proto_dispose ret hard unwind anchor changed")
+patched = patched.replace(hu_aiter_disp2_old, hu_aiter_disp2_new, 1)
+
+hu_afsi1_old = (
+    "            } else if (JS_IteratorClose(ctx, s->sync_iter, false)) {\n"
+    "                err = JS_GetException(ctx);\n"
+    "                is_reject = 1;"
+)
+hu_afsi1_new = (
+    "            } else if (JS_IteratorClose(ctx, s->sync_iter, false)) {\n"
+    "                if (unlikely(ctx->rt->hard_unwind_active)) { JS_FreeValue(ctx, resolving_funcs[0]); JS_FreeValue(ctx, resolving_funcs[1]); JS_FreeValue(ctx, promise); return JS_EXCEPTION; }\n"
+    "                err = JS_GetException(ctx); is_reject = 1;"
+)
+assert hu_afsi1_old.count("\n") == hu_afsi1_new.count("\n")
+if patched.count(hu_afsi1_old) != 1:
+    raise ValueError("js_async_from_sync_iterator_next close hard unwind anchor changed")
+patched = patched.replace(hu_afsi1_old, hu_afsi1_new, 1)
+
+hu_afsi2_old = "    reject:\n        err = JS_GetException(ctx);\n        is_reject = 1;"
+hu_afsi2_new = (
+    "    reject:\n"
+    "        if (unlikely(ctx->rt->hard_unwind_active)) { JS_FreeValue(ctx, resolving_funcs[0]); JS_FreeValue(ctx, resolving_funcs[1]); JS_FreeValue(ctx, promise); return JS_EXCEPTION; }\n"
+    "        err = JS_GetException(ctx); is_reject = 1;"
+)
+assert hu_afsi2_old.count("\n") == hu_afsi2_new.count("\n")
+if patched.count(hu_afsi2_old) != 1:
+    raise ValueError("js_async_from_sync_iterator_next reject hard unwind anchor changed")
+patched = patched.replace(hu_afsi2_old, hu_afsi2_new, 1)
+
+hu_tacvt_old = (
+    "                if (flags & JS_PROP_REFLECT_DEFINE_PROPERTY) {\n"
+    "                    JS_FreeValue(ctx, JS_GetException(ctx));\n"
+    "                    return false;\n"
+    "                }"
+)
+hu_tacvt_new = (
+    "                if (flags & JS_PROP_REFLECT_DEFINE_PROPERTY) {\n"
+    "                    if (unlikely(ctx->rt->hard_unwind_active)) return -1;\n"
+    "                    JS_FreeValue(ctx, JS_GetException(ctx)); return false;\n"
+    "                }"
+)
+assert hu_tacvt_old.count("\n") == hu_tacvt_new.count("\n")
+if patched.count(hu_tacvt_old) != 1:
+    raise ValueError("ta_cvt_fail hard unwind anchor changed")
+patched = patched.replace(hu_tacvt_old, hu_tacvt_new, 1)
+
+hu_loadmod_old = (
+    "    fail:\n"
+    "        err = JS_GetException(ctx);\n"
+    "        ret = JS_Call(ctx, resolving_funcs[1], JS_UNDEFINED, 1, vc(&err));"
+)
+hu_loadmod_new = (
+    "    fail:\n"
+    "        if (unlikely(ctx->rt->hard_unwind_active)) return; err = JS_GetException(ctx);\n"
+    "        ret = JS_Call(ctx, resolving_funcs[1], JS_UNDEFINED, 1, vc(&err));"
+)
+assert hu_loadmod_old.count("\n") == hu_loadmod_new.count("\n")
+if patched.count(hu_loadmod_old) != 1:
+    raise ValueError("JS_LoadModuleInternal hard unwind anchor changed")
+patched = patched.replace(hu_loadmod_old, hu_loadmod_new, 1)
+
+hu_loadmod_ret_old = (
+    "    JS_LoadModuleInternal(ctx, basename, filename, vc(resolving_funcs),\n"
+    "                          attributes);\n"
+    "    JS_FreeValue(ctx, resolving_funcs[0]);\n"
+    "    JS_FreeValue(ctx, resolving_funcs[1]);\n"
+    "    return promise;"
+)
+hu_loadmod_ret_new = (
+    "    JS_LoadModuleInternal(ctx, basename, filename, vc(resolving_funcs),\n"
+    "                          attributes);\n"
+    "    JS_FreeValue(ctx, resolving_funcs[0]);\n"
+    "    JS_FreeValue(ctx, resolving_funcs[1]);\n"
+    "    if (unlikely(ctx->rt->hard_unwind_active)) { JS_FreeValue(ctx, promise); return JS_EXCEPTION; } return promise;"
+)
+assert hu_loadmod_ret_old.count("\n") == hu_loadmod_ret_new.count("\n")
+if patched.count(hu_loadmod_ret_old) != 1:
+    raise ValueError("JS_LoadModule hard unwind anchor changed")
+patched = patched.replace(hu_loadmod_ret_old, hu_loadmod_ret_new, 1)
+
+hu_dynimp_job_old = (
+    "    JS_FreeCString(ctx, filename);\n"
+    "    JS_FreeCString(ctx, basename);\n"
+    "    return JS_UNDEFINED;\n"
+    " exception:\n"
+    "    err = JS_GetException(ctx);"
+)
+hu_dynimp_job_new = (
+    "    JS_FreeCString(ctx, filename);\n"
+    "    JS_FreeCString(ctx, basename);\n"
+    "    return unlikely(ctx->rt->hard_unwind_active) ? JS_EXCEPTION : JS_UNDEFINED;\n"
+    " exception:\n"
+    "    if (unlikely(ctx->rt->hard_unwind_active)) { JS_FreeValue(ctx, token); JS_FreeCString(ctx, basename); JS_FreeCString(ctx, filename); return JS_EXCEPTION; } err = JS_GetException(ctx);"
+)
+assert hu_dynimp_job_old.count("\n") == hu_dynimp_job_new.count("\n")
+if patched.count(hu_dynimp_job_old) != 1:
+    raise ValueError("js_dynamic_import_job hard unwind anchor changed")
+patched = patched.replace(hu_dynimp_job_old, hu_dynimp_job_new, 1)
+
+hu_dynimp_old = (
+    " exception:\n    JS_FreeValue(ctx, attributes_obj);\n    err = JS_GetException(ctx);"
+)
+hu_dynimp_new = (
+    " exception:\n"
+    "    JS_FreeValue(ctx, attributes_obj);\n"
+    "    if (unlikely(ctx->rt->hard_unwind_active)) { JS_FreeValue(ctx, promise); promise = JS_EXCEPTION; goto done; } err = JS_GetException(ctx);"
+)
+assert hu_dynimp_old.count("\n") == hu_dynimp_new.count("\n")
+if patched.count(hu_dynimp_old) != 1:
+    raise ValueError("js_dynamic_import hard unwind anchor changed")
+patched = patched.replace(hu_dynimp_old, hu_dynimp_new, 1)
+
+hu_syncmod_old = (
+    "        fail:\n            *pvalue = JS_GetException(ctx);\n            return -1;"
+)
+hu_syncmod_new = (
+    "        fail:\n"
+    "            if (unlikely(ctx->rt->hard_unwind_active)) { *pvalue = JS_UNDEFINED; return -1; } *pvalue = JS_GetException(ctx);\n"
+    "            return -1;"
+)
+assert hu_syncmod_old.count("\n") == hu_syncmod_new.count("\n")
+if patched.count(hu_syncmod_old) != 1:
+    raise ValueError("js_execute_sync_module hard unwind anchor changed")
+patched = patched.replace(hu_syncmod_old, hu_syncmod_new, 1)
+
+hu_tlamod_old = (
+    "            ctx->rt->module_async_evaluation_next_timestamp++;\n"
+    "        js_execute_async_module(ctx, m);"
+)
+hu_tlamod_new = (
+    "            ctx->rt->module_async_evaluation_next_timestamp++;\n"
+    "        if (js_execute_async_module(ctx, m) < 0 && unlikely(ctx->rt->hard_unwind_active)) { *pvalue = JS_UNDEFINED; return -1; }"
+)
+assert hu_tlamod_old.count("\n") == hu_tlamod_new.count("\n")
+if patched.count(hu_tlamod_old) != 1:
+    raise ValueError("js_inner_module_evaluation tla hard unwind anchor changed")
+patched = patched.replace(hu_tlamod_old, hu_tlamod_new, 1)
+
+hu_prejsil_old = "static JSValue promise_reaction_job(JSContext *ctx, int argc,"
+hu_prejsil_new = (
+    "static void qjs_promise_reject_silent(JSContext *ctx, JSValueConst promise, JSValueConst value) { JSPromiseData *s = JS_GetOpaque(promise, JS_CLASS_PROMISE); struct list_head *el, *el1; int i; if (!s || s->promise_state != JS_PROMISE_PENDING) return; set_value(ctx, &s->promise_result, js_dup(value)); s->promise_state = JS_PROMISE_REJECTED; s->is_handled = true; for (i = 0; i < 2; i++) { list_for_each_safe(el, el1, &s->promise_reactions[i]) { JSPromiseReactionData *rd = list_entry(el, JSPromiseReactionData, link); list_del(&rd->link); promise_reaction_data_free(ctx->rt, rd); } } } "
+    "static JSValue promise_reaction_job(JSContext *ctx, int argc,"
+)
+assert hu_prejsil_old.count("\n") == hu_prejsil_new.count("\n")
+if patched.count(hu_prejsil_old) != 1:
+    raise ValueError("promise_reaction_job hard unwind anchor changed")
+patched = patched.replace(hu_prejsil_old, hu_prejsil_new, 1)
+
+hu_modhelp_old = "static void js_promise_set_handled(JSContext *ctx, JSValueConst promise);"
+hu_modhelp_new = (
+    "static void js_promise_set_handled(JSContext *ctx, JSValueConst promise); "
+    "static void qjs_promise_reject_silent(JSContext *ctx, JSValueConst promise, JSValueConst value); "
+    'static JSValue qjs_module_hard_unwind_error(JSContext *ctx) { JSRuntime *rt = ctx->rt; JSValue saved_exc = rt->current_exception; uint8_t saved_hu = rt->hard_unwind_active; JSValue err; rt->current_exception = JS_UNINITIALIZED; rt->hard_unwind_active = 0; rt->suppress_debug_throw_depth++; err = JS_MakeError2(ctx, JS_INTERNAL_ERROR, false, "interrupted"); if (JS_IsException(err)) { JS_FreeValue(ctx, rt->current_exception); rt->current_exception = JS_UNINITIALIZED; err = !JS_IsUninitialized(rt->oom_module_interrupt_error) ? js_dup(rt->oom_module_interrupt_error) : JS_UNDEFINED; } rt->suppress_debug_throw_depth--; rt->current_exception = saved_exc; rt->hard_unwind_active = saved_hu; return err; } '
+    "static void qjs_module_fail_hard_unwind_async_rec(JSContext *ctx, JSModuleDef *module, JSValueConst error) { int i; if (!module || module->status == JS_MODULE_STATUS_EVALUATED) return; if (module->hard_unwind_deferred) { module->hard_unwind_deferred = 0; if (ctx->rt->hard_unwind_deferred_modules > 0) ctx->rt->hard_unwind_deferred_modules--; JS_FreeContext(ctx); } module->async_evaluation = false; module->eval_has_exception = true; module->eval_exception = js_dup(error); module->status = JS_MODULE_STATUS_EVALUATED; for (i = 0; i < module->async_parent_modules_count; i++) qjs_module_fail_hard_unwind_async_rec(ctx, module->async_parent_modules[i], error); if (module->cycle_root && module->cycle_root != module && module->cycle_root->status != JS_MODULE_STATUS_EVALUATED) qjs_module_fail_hard_unwind_async_rec(ctx, module->cycle_root, error); if (!JS_IsUndefined(module->promise)) qjs_promise_reject_silent(ctx, module->promise, error); } "
+    "static void qjs_module_fail_hard_unwind_async_func(JSContext *ctx, JSValueConst cur_func) { struct list_head *el; if (JS_VALUE_GET_TAG(cur_func) != JS_TAG_OBJECT) return; list_for_each(el, &ctx->loaded_modules) { JSModuleDef *m = list_entry(el, JSModuleDef, link); if (m->status == JS_MODULE_STATUS_EVALUATING_ASYNC && JS_VALUE_GET_TAG(m->func_obj) == JS_TAG_OBJECT && JS_VALUE_GET_OBJ(m->func_obj) == JS_VALUE_GET_OBJ(cur_func)) { JSValue fail_err = qjs_module_hard_unwind_error(ctx); qjs_module_fail_hard_unwind_async_rec(ctx, m, fail_err); JS_FreeValue(ctx, fail_err); break; } } }"
+)
+assert hu_modhelp_old.count("\n") == hu_modhelp_new.count("\n")
+if patched.count(hu_modhelp_old) != 1:
+    raise ValueError("module hard unwind helpers anchor changed")
+patched = patched.replace(hu_modhelp_old, hu_modhelp_new, 1)
+
+hu_sibjob_old = (
+    "static JSValue js_async_module_execution_fulfilled(JSContext *ctx, JSValueConst this_val,"
+)
+hu_sibjob_new = (
+    "static JSModuleDef *qjs_find_next_deferred_module(JSRuntime *rt, JSContext **out_ctx) { struct list_head *cel, *cel1, *mel; JSModuleDef *best = NULL; JSContext *best_ctx = NULL; if (rt->hard_unwind_deferred_modules == 0) return NULL; list_for_each_safe(cel, cel1, &rt->context_list) { JSContext *c = list_entry(cel, JSContext, link); uint32_t stale = 0; list_for_each(mel, &c->loaded_modules) { JSModuleDef *m = list_entry(mel, JSModuleDef, link); if (!m->hard_unwind_deferred) continue; if (m->status != JS_MODULE_STATUS_EVALUATING_ASYNC) { m->hard_unwind_deferred = 0; if (rt->hard_unwind_deferred_modules > 0) rt->hard_unwind_deferred_modules--; stale++; continue; } if (!best || m->async_evaluation_timestamp < best->async_evaluation_timestamp) { best = m; best_ctx = c; } } while (stale-- > 0) JS_FreeContext(c); } if (out_ctx) *out_ctx = best_ctx; return best; } "
+    "static JSValue qjs_async_module_resume_deferred(JSContext *ctx, JSModuleDef *m) { if (!m || m->status != JS_MODULE_STATUS_EVALUATING_ASYNC) return JS_UNDEFINED; if (m->has_tla) { if (js_execute_async_module(ctx, m) < 0 && unlikely(ctx->rt->hard_unwind_active)) { JSValue fail_err = qjs_module_hard_unwind_error(ctx); qjs_module_fail_hard_unwind_async_rec(ctx, m, fail_err); JS_FreeValue(ctx, fail_err); return JS_EXCEPTION; } return JS_UNDEFINED; } else { JSValue error; if (js_execute_sync_module(ctx, m, &error) < 0) { if (unlikely(ctx->rt->hard_unwind_active)) { JSValue fail_err = qjs_module_hard_unwind_error(ctx); JS_FreeValue(ctx, error); qjs_module_fail_hard_unwind_async_rec(ctx, m, fail_err); JS_FreeValue(ctx, fail_err); return JS_EXCEPTION; } JSValue m_obj = JS_NewModuleValue(ctx, m); js_async_module_execution_rejected(ctx, JS_UNDEFINED, 1, vc(&error), 0, vc(&m_obj)); JS_FreeValue(ctx, m_obj); JS_FreeValue(ctx, error); } else { js_set_module_evaluated(ctx, m); } return unlikely(ctx->rt->hard_unwind_active) ? JS_EXCEPTION : JS_UNDEFINED; } } "
+    "static void qjs_module_defer_siblings_hard_unwind(JSContext *ctx, ExecModuleList *exec_list, int start) { int j; for (j = start; j < exec_list->count; j++) { JSModuleDef *rem = exec_list->tab[j]; if (rem->status != JS_MODULE_STATUS_EVALUATED && !rem->hard_unwind_deferred) { rem->hard_unwind_deferred = 1; ctx->rt->hard_unwind_deferred_modules++; JS_DupContext(ctx); } } } "
+    "static JSValue js_async_module_execution_fulfilled(JSContext *ctx, JSValueConst this_val,"
+)
+assert hu_sibjob_old.count("\n") == hu_sibjob_new.count("\n")
+if patched.count(hu_sibjob_old) != 1:
+    raise ValueError("js_async_module_execution_fulfilled decl anchor changed")
+patched = patched.replace(hu_sibjob_old, hu_sibjob_new, 1)
+
+hu_afres_old = (
+    "static bool js_async_function_resume(JSContext *ctx, JSAsyncFunctionData *s)\n"
+    "{\n"
+    "    bool is_success = true;\n"
+    "    JSValue func_ret, ret2;\n"
+    "\n"
+    "    func_ret = async_func_resume(ctx, &s->func_state);\n"
+    "    if (JS_IsException(func_ret)) {\n"
+    "    fail:\n"
+    "        if (unlikely(JS_IsUncatchableError(ctx->rt->current_exception))) {\n"
+    "            is_success = false;"
+)
+hu_afres_new = (
+    "static void qjs_module_fail_hard_unwind_async_func(JSContext *ctx, JSValueConst cur_func); static bool js_async_function_resume(JSContext *ctx, JSAsyncFunctionData *s)\n"
+    "{\n"
+    "    bool is_success = true;\n"
+    "    JSValue func_ret, ret2;\n"
+    "\n"
+    "    func_ret = async_func_resume(ctx, &s->func_state);\n"
+    "    if (JS_IsException(func_ret)) {\n"
+    "    fail:\n"
+    "        if (unlikely(JS_IsUncatchableError(ctx->rt->current_exception))) {\n"
+    "            is_success = false; if (unlikely(ctx->rt->hard_unwind_active)) qjs_module_fail_hard_unwind_async_func(ctx, s->func_state.frame.cur_func);"
+)
+assert hu_afres_old.count("\n") == hu_afres_new.count("\n")
+if patched.count(hu_afres_old) != 1:
+    raise ValueError("js_async_function_resume hard unwind anchor changed")
+patched = patched.replace(hu_afres_old, hu_afres_new, 1)
+
+hu_amodful_old = (
+    "        } else if (m->has_tla) {\n"
+    "            js_execute_async_module(ctx, m);\n"
+    "        } else {\n"
+    "            JSValue error;\n"
+    "            if (js_execute_sync_module(ctx, m, &error) < 0) {\n"
+    "                JSValue m_obj = JS_NewModuleValue(ctx, m);\n"
+    "                js_async_module_execution_rejected(ctx, JS_UNDEFINED,\n"
+    "                                                   1, vc(&error),\n"
+    "                                                   0, vc(&m_obj));\n"
+    "                JS_FreeValue(ctx, m_obj);\n"
+    "                JS_FreeValue(ctx, error);\n"
+    "            } else {\n"
+    "                js_set_module_evaluated(ctx, m);\n"
+    "            }\n"
+    "        }\n"
+    "    }\n"
+    "    js_free(ctx, exec_list->tab);\n"
+    "    return JS_UNDEFINED;"
+)
+hu_amodful_new = (
+    "        } else if (m->has_tla) {\n"
+    "            if (js_execute_async_module(ctx, m) < 0 && unlikely(ctx->rt->hard_unwind_active)) { JSValue fail_err = qjs_module_hard_unwind_error(ctx); qjs_module_fail_hard_unwind_async_rec(ctx, m, fail_err); qjs_module_defer_siblings_hard_unwind(ctx, exec_list, i + 1); JS_FreeValue(ctx, fail_err); js_free(ctx, exec_list->tab); return JS_EXCEPTION; }\n"
+    "        } else {\n"
+    "            JSValue error;\n"
+    "            if (js_execute_sync_module(ctx, m, &error) < 0) {\n"
+    "                if (unlikely(ctx->rt->hard_unwind_active)) { JSValue fail_err = qjs_module_hard_unwind_error(ctx); JS_FreeValue(ctx, error); qjs_module_fail_hard_unwind_async_rec(ctx, m, fail_err); qjs_module_defer_siblings_hard_unwind(ctx, exec_list, i + 1); JS_FreeValue(ctx, fail_err); js_free(ctx, exec_list->tab); return JS_EXCEPTION; } JSValue m_obj = JS_NewModuleValue(ctx, m);\n"
+    "                js_async_module_execution_rejected(ctx, JS_UNDEFINED,\n"
+    "                                                   1, vc(&error),\n"
+    "                                                   0, vc(&m_obj));\n"
+    "                JS_FreeValue(ctx, m_obj);\n"
+    "                JS_FreeValue(ctx, error);\n"
+    "            } else {\n"
+    "                js_set_module_evaluated(ctx, m);\n"
+    "            }\n"
+    "        }\n"
+    "    }\n"
+    "    js_free(ctx, exec_list->tab);\n"
+    "    return unlikely(ctx->rt->hard_unwind_active) ? JS_EXCEPTION : JS_UNDEFINED;"
+)
+assert hu_amodful_old.count("\n") == hu_amodful_new.count("\n")
+if patched.count(hu_amodful_old) != 1:
+    raise ValueError("js_async_module_execution_fulfilled hard unwind anchor changed")
+patched = patched.replace(hu_amodful_old, hu_amodful_new, 1)
+
+hu_evalmod_old = (
+    "    if (js_inner_module_evaluation(ctx, m, 0, &stack_top, &result) < 0) {\n"
+    "        while (stack_top != NULL) {"
+)
+hu_evalmod_new = (
+    "    if (js_inner_module_evaluation(ctx, m, 0, &stack_top, &result) < 0) {\n"
+    "        if (unlikely(ctx->rt->hard_unwind_active)) { JSValue fail_err = qjs_module_hard_unwind_error(ctx); while (stack_top != NULL) { m1 = stack_top; m1->status = JS_MODULE_STATUS_EVALUATED; m1->async_evaluation = false; m1->eval_has_exception = true; m1->eval_exception = js_dup(fail_err); m1->cycle_root = m; stack_top = m1->stack_prev; } if (!m->eval_has_exception) { m->status = JS_MODULE_STATUS_EVALUATED; m->async_evaluation = false; m->eval_has_exception = true; m->eval_exception = js_dup(fail_err); m->cycle_root = m; } qjs_promise_reject_silent(ctx, m->promise, fail_err); JS_FreeValue(ctx, fail_err); return JS_EXCEPTION; } while (stack_top != NULL) {"
+)
+assert hu_evalmod_old.count("\n") == hu_evalmod_new.count("\n")
+if patched.count(hu_evalmod_old) != 1:
+    raise ValueError("js_evaluate_module hard unwind anchor changed")
+patched = patched.replace(hu_evalmod_old, hu_evalmod_new, 1)
+
+hu_catch_iter_old = (
+    "                    JS_IteratorClose(ctx, sp[-1], true);\n                } else {"
+)
+hu_catch_iter_new = (
+    "                    JS_IteratorClose(ctx, sp[-1], true); if (unlikely(JS_IsUncatchableError(rt->current_exception))) break;\n"
+    "                } else {"
+)
+assert hu_catch_iter_old.count("\n") == hu_catch_iter_new.count("\n")
+if patched.count(hu_catch_iter_old) != 1:
+    raise ValueError("JS_CallInternal iterator close break anchor changed")
+patched = patched.replace(hu_catch_iter_old, hu_catch_iter_new, 1)
+
 hu_prim_old = (
     "    JSValue method, ret;\n    if (JS_VALUE_GET_TAG(val) != JS_TAG_OBJECT)\n        return val;"
 )
 hu_prim_new = (
     "    JSValue method, ret;\n"
     "    if (JS_VALUE_GET_TAG(val) != JS_TAG_OBJECT) return val;\n"
-    '    if (unlikely(qjs_hard_unwind_is_sentinel(ctx->rt, val))) { JS_FreeValue(ctx, val); return JS_NewStringLen(ctx, "InternalError: interrupted", 26); }'
+    '    if (unlikely(qjs_hard_unwind_is_sentinel(ctx->rt, val) || qjs_hard_unwind_is_module_error(ctx->rt, val))) { JS_FreeValue(ctx, val); return JS_NewStringLen(ctx, "InternalError: interrupted", 26); }'
 )
 assert hu_prim_old.count("\n") == hu_prim_new.count("\n")
 if patched.count(hu_prim_old) != 1:

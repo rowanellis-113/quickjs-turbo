@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import io
 import json
 import os
@@ -15,6 +16,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import build_android_ndk
 import install_win64_mingw
 import release_version
 import verify_pe_imports
@@ -395,6 +397,92 @@ class Arm64PrepareVmContractTests(unittest.TestCase):
         prepare_vm = Path(__file__).resolve().parents[1] / "tools/arm64/vm/prepare_vm.py"
         text = prepare_vm.read_text(encoding="utf-8")
         self.assertIn("function_bytecode->func_kind!=JS_FUNC_NORMAL", text)
+
+
+class AndroidNdkHelperTests(unittest.TestCase):
+    def test_abi_routing_matrix(self) -> None:
+        self.assertEqual(build_android_ndk.ABI_METADATA["arm64-v8a"]["expected_backend"], "ANDROID_ARM64")
+        self.assertTrue(build_android_ndk.ABI_METADATA["arm64-v8a"]["is_64bit"])
+        for abi in ("armeabi-v7a", "x86_64", "x86"):
+            self.assertEqual(build_android_ndk.ABI_METADATA[abi]["expected_backend"], "PORTABLE")
+
+    def test_find_ndk_validates_toolchain_file(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            ndk = Path(td) / "ndk"
+            tc = ndk / "build/cmake/android.toolchain.cmake"
+            tc.parent.mkdir(parents=True)
+            tc.write_text("# mock toolchain\n", encoding="utf-8", newline="\n")
+            self.assertEqual(build_android_ndk.find_ndk(ndk), ndk.resolve())
+            with self.assertRaises(FileNotFoundError):
+                build_android_ndk.find_ndk(Path(td) / "missing")
+            with patch.dict(os.environ, {}, clear=True):
+                with self.assertRaises(FileNotFoundError):
+                    build_android_ndk.find_ndk(None)
+
+    def test_linux_build_peers_android_cohort_excludes_node_jitless(self) -> None:
+        script = Path(__file__).resolve().parents[1] / "tools/common/bench/linux-build-peers.py"
+        spec = importlib.util.spec_from_file_location("linux_build_peers_mod", script)
+        assert spec is not None and spec.loader is not None
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td).resolve()
+            out_dir = root / "peers-out"
+            qjs_linux = root / "qjs-linux"
+            qjs_android = root / "qjs-android"
+            fake_node = root / "node"
+            for bin_path in (qjs_linux, qjs_android, fake_node):
+                bin_path.write_bytes(b"\x7fELF-mock-" + bin_path.name.encode("ascii"))
+
+            with patch.object(mod, "host_elf_machine", return_value=183):
+                with self.assertRaises(SystemExit):
+                    mod.main(
+                        [
+                            "--output",
+                            str(out_dir),
+                            "--android-cohort",
+                            "--qjs-android",
+                            str(qjs_android),
+                            "--fetch-node",
+                            "--skip-primjs",
+                            "--skip-hermes",
+                        ]
+                    )
+                with self.assertRaises(SystemExit):
+                    mod.main(
+                        [
+                            "--output",
+                            str(out_dir),
+                            "--android-cohort",
+                            "--qjs-android",
+                            str(qjs_android),
+                            "--node",
+                            str(fake_node),
+                            "--skip-primjs",
+                            "--skip-hermes",
+                        ]
+                    )
+                rc = mod.main(
+                    [
+                        "--output",
+                        str(out_dir),
+                        "--android-cohort",
+                        "--qjs",
+                        str(qjs_linux),
+                        "--qjs-android",
+                        str(qjs_android),
+                        "--skip-primjs",
+                        "--skip-hermes",
+                    ]
+                )
+            self.assertEqual(rc, 0)
+            engines = json.loads((out_dir / "engines.json").read_text(encoding="utf-8"))
+            names = [e["name"] for e in engines]
+            kinds = {e["engine"] for e in engines}
+            self.assertEqual(names, ["cand", "android"])
+            self.assertNotIn("node", kinds)
+            self.assertNotIn("node", names)
 
 
 if __name__ == "__main__":

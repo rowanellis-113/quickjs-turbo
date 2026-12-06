@@ -11,6 +11,7 @@ Prerequisites
 All native platforms: CMake 3.20+, Ninja, Python 3.10+, and a 64-bit C11 compiler:
 - Linux x86-64 (`LINUX_X86_64`): GCC 13/14+ (`glibc` or `musl`), GNU binutils (`readelf`, `objdump`, `as`).
 - Linux ARM64 (`LINUX_AARCH64`): native GCC 13/14+ or `aarch64-linux-gnu-gcc` + `qemu-aarch64` (`qemu-user`) for x86 cross testing.
+- Android NDK (`ANDROID_ARM64` on `arm64-v8a`; `PORTABLE` on `armeabi-v7a`, `x86_64`, `x86`): Android NDK r26+/r27+ Clang + Bionic (`ANDROID_NDK_HOME`; optional `qemu-aarch64` for API 29+ static Bionic tests). See `ANDROID-NDK.md`.
 - macOS x86-64 (`MACOS_X86_64`): Apple Clang 15+, Xcode Command Line Tools (`otool`, `dwarfdump`).
 - macOS ARM64 (`MACOS_ARM64`): Apple Clang 14+, Xcode Command Line Tools (`otool`, `dwarfdump`).
 - iOS / iPadOS (`MACOS_ARM64` device & simulator arm64, `MACOS_X86_64` simulator x86_64, 0 RWX): Xcode (`iphoneos` / `iphonesimulator` SDKs); see `APPLE-CMAKE.md`.
@@ -37,6 +38,11 @@ Linux ARM64 (`LINUX_AARCH64` native or x86 cross + QEMU):
   bash vm/tools/arm64/build/product-linux-aarch64.sh build/arm64 out/sdk-arm64
   # Portable C fallback on ARM64:
   bash vm/tools/arm64/build/product-linux-aarch64-portable.sh build/arm64-c out/sdk-arm64-c
+
+Android NDK (`ANDROID_ARM64` on `arm64-v8a`, `PORTABLE` on other ABIs; see `ANDROID-NDK.md`):
+  ANDROID_NDK_HOME=/path/to/android-ndk bash vm/tools/arm64/build/product-android-arm64.sh build/android-arm64 out/sdk-android-arm64
+  # Multi-ABI SDK + pregen export + ELF/JNI consumer verification:
+  python3 -B vm/ci/build_android_ndk.py --ndk "$ANDROID_NDK_HOME" --build build/android-ndk --out out/sdk-android-ndk --abis arm64-v8a,armeabi-v7a,x86_64 --api 24 --export-pregen --verify-pregen --verify-consumer --verify-elf
 
 macOS x86-64 (`MACOS_X86_64`):
   bash vm/tools/x86/macos/build/product-macos.sh build/macos-x86_64 out/sdk-macos
@@ -81,7 +87,7 @@ Offline Python-free builds (`QJS_USE_PREGEN_ASM`)
 Export a SHA-256 verified assembly bundle once, then build with zero Python:
   python3 -B vm/tools/common/export-pregen.py --source vm --build <build-dir> --output <pregen-dir>
   cmake -S vm -B build/offline -G Ninja -DCMAKE_BUILD_TYPE=Release \
-    -DQJS_FRAME_BACKEND=<LINUX_X86_64|LINUX_AARCH64|MACOS_X86_64|WIN_X86_64> \
+    -DQJS_FRAME_BACKEND=<LINUX_X86_64|LINUX_AARCH64|ANDROID_ARM64|MACOS_X86_64|WIN_X86_64> \
     -DQJS_PROPERTY_IC=ON -DQJS_USE_PREGEN_ASM=ON -DQJS_PREGEN_DIR=<pregen-dir>
 
 Full Test262 verification

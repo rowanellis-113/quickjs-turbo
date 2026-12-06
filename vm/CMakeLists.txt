@@ -344,6 +344,7 @@ if(QJS_BACKPORT_PORTABLE_REGEXP
    OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_X86_64"
    OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "LINUX_AARCH64"
    OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_ARM64"
+   OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "ANDROID_ARM64"
    OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "WIN_X86_64")
     # Native workers share this common engine and its wire translation;
     # the portable backend selects the same ordinary C through its option.
@@ -376,9 +377,14 @@ if(WATCHOS)
     list(APPEND qjs_defines _WATCHOS)
 endif()
 list(APPEND qjs_libs ${CMAKE_DL_LIBS})
-find_package(Threads)
-if(NOT CMAKE_SYSTEM_NAME STREQUAL "WASI")
+if(NOT CMAKE_SYSTEM_NAME STREQUAL "WASI" AND NOT ANDROID)
+    find_package(Threads)
     list(APPEND qjs_libs ${CMAKE_THREAD_LIBS_INIT})
+endif()
+
+if(ANDROID)
+    option(QJS_ANDROID_16KB_PAGE_SIZE
+           "Emit 16 KB ELF PT_LOAD alignment (-Wl,-z,max-page-size=16384) on 64-bit Android" ON)
 endif()
 
 # Always compile the runtime configuration API and environment helpers into qjs.
@@ -401,6 +407,9 @@ elseif(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "WIN_X86_64")
 elseif(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_ARM64")
     set(qjs_turbo_backend_id 5)
     set(qjs_turbo_backend_name "MACOS_ARM64")
+elseif(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "ANDROID_ARM64")
+    set(qjs_turbo_backend_id 6)
+    set(qjs_turbo_backend_name "ANDROID_ARM64")
 endif()
 if(QJS_USE_PREGEN_ASM AND QJS_ENABLE_INTERP_FRAME)
     set(qjs_turbo_pregen_asm 1)
@@ -467,6 +476,26 @@ if(QJS_ENABLE_INTERP_FRAME)
             "${qjs_macos_arm64_fwd_prep_asm}"
             "${qjs_macos_arm64_policy_c}"
             "${qjs_macos_arm64_tls_ic_c}")
+    elseif(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "ANDROID_ARM64")
+        include(cmake/arm64/android/Interpreter.cmake)
+        add_library(qjs-core OBJECT "${qjs_arm_vm_core}")
+        target_compile_definitions(
+            qjs-core PRIVATE QJS_INTERP_FRAME_LINUX QJS_INTERP_FRAME_INTERNAL_ENTRY
+                             QJS_INTERP_FRAME_REGISTER_ABI QJS_LINUX_REGISTER_FOUNDATION)
+        target_include_directories(
+            qjs-core BEFORE PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated/backports"
+                                    "${qjs_arm_vm_dir}")
+        list(
+            APPEND
+            qjs_sources
+            "${qjs_arm_vm_assembly}"
+            asm/arm64/linux/comparison-identity.S
+            asm/arm64/linux/array-own.S
+            asm/arm64/linux/forwarding-probe.S
+            asm/arm64/linux/forwarding-owned.S
+            asm/arm64/linux/forwarding-prepared.S
+            "${qjs_android_arm64_policy_c}"
+            "${qjs_android_arm64_tls_ic_c}")
     elseif(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_X86_64")
         include(cmake/x86/macos/Interpreter.cmake)
         add_library(qjs-core OBJECT "${qjs_macos_core}" "${qjs_macos_numeric}"
@@ -560,17 +589,37 @@ if(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_X86_64" AND CMAKE_C_COMPILER_ID M
         endif()
     endforeach()
 endif()
-if(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "LINUX_AARCH64" OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL
-                                                           "MACOS_ARM64")
+if(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "LINUX_AARCH64"
+   OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_ARM64"
+   OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "ANDROID_ARM64")
     if(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_ARM64")
         add_dependencies(qjs qjs-macos-arm64-vm-inputs)
+        if(QJS_INTERP_FRAME_SCALAR_OPS)
+            target_sources(qjs PRIVATE "${qjs_macos_arm64_scalar_policy_c}")
+        endif()
+    elseif(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "ANDROID_ARM64")
+        add_dependencies(qjs qjs-android-arm64-vm-inputs)
+        target_compile_options(qjs PRIVATE "$<$<COMPILE_LANGUAGE:C>:-Wno-unknown-attributes>")
+        target_compile_options(qjs-core PRIVATE "$<$<COMPILE_LANGUAGE:C>:-Wno-unknown-attributes>")
+        if(QJS_INTERP_FRAME_SCALAR_OPS)
+            target_sources(qjs PRIVATE "${qjs_android_arm64_scalar_policy_c}")
+        endif()
+        if(qjs_arm_arguments_enabled)
+            set(qjs_arm_virtual "${qjs_arm_vm_dir}/quickjs-linux-virtual-arguments.c")
+            set_source_files_properties(
+                "${qjs_arm_virtual}"
+                PROPERTIES
+                    GENERATED TRUE
+                    COMPILE_DEFINITIONS
+                    "QJS_INTERP_FRAME_INTERNAL_ENTRY;QJS_INTERP_FRAME_REGISTER_ABI;QJS_INTERP_FRAME_LINUX;QJS_LINUX_REGISTER_FOUNDATION"
+            )
+            target_sources(qjs PRIVATE "${qjs_arm_virtual}")
+            target_include_directories(qjs
+                                       PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated/backports")
+        endif()
     else()
         add_dependencies(qjs qjs-aarch64-vm-inputs)
-    endif()
-    if(QJS_INTERP_FRAME_SCALAR_OPS)
-        if(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_ARM64")
-            target_sources(qjs PRIVATE "${qjs_macos_arm64_scalar_policy_c}")
-        else()
+        if(QJS_INTERP_FRAME_SCALAR_OPS)
             target_sources(qjs PRIVATE src/arm64/linux/scalar-policy.c)
         endif()
     endif()
@@ -633,6 +682,14 @@ target_include_directories(
            $<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}/public-include>
            $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
 target_link_libraries(qjs PUBLIC ${qjs_libs})
+if(ANDROID
+   AND QJS_ANDROID_16KB_PAGE_SIZE
+   AND CMAKE_SIZEOF_VOID_P EQUAL 8)
+    target_link_options(qjs INTERFACE "-Wl,-z,max-page-size=16384")
+    if(BUILD_SHARED_LIBS)
+        target_link_options(qjs PRIVATE "-Wl,-z,max-page-size=16384")
+    endif()
+endif()
 
 # Pass a compiler definition so that Windows gets its declspec's right.
 get_target_property(QJS_LIB_TYPE qjs TYPE)
@@ -676,6 +733,7 @@ if(QJS_DEBUGGER)
     target_link_libraries(qjs-cdp PUBLIC qjs-cdp-core)
     if(NOT WIN32
        AND NOT EMSCRIPTEN
+       AND NOT ANDROID
        AND NOT CMAKE_SYSTEM_NAME STREQUAL "WASI")
         find_package(Threads REQUIRED)
         target_link_libraries(qjs-cdp PRIVATE ${CMAKE_THREAD_LIBS_INIT})
@@ -999,10 +1057,18 @@ if(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "LINUX_AARCH64")
     include(cmake/arm64/Install.cmake)
 elseif(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_ARM64")
     include(cmake/arm64/macos/Install.cmake)
+elseif(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "ANDROID_ARM64")
+    include(cmake/arm64/android/Install.cmake)
 endif()
 if(QJS_FRAME_BUILD_TESTS)
     if(NOT QJS_BUILD_CLI)
         message(FATAL_ERROR "QJS_FRAME_BUILD_TESTS requires QJS_BUILD_CLI=ON")
+    endif()
+    if(QJS_DEBUGGER)
+        target_compile_definitions(qjs PRIVATE QJS_DEBUGGER_TEST_PROBES=1)
+        if(TARGET qjs-core)
+            target_compile_definitions(qjs-core PRIVATE QJS_DEBUGGER_TEST_PROBES=1)
+        endif()
     endif()
     # Internal tests may include vm/src/* headers without exposing vm/ on qjs's PUBLIC interface.
     include_directories("${CMAKE_CURRENT_SOURCE_DIR}")

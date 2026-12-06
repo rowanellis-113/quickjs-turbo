@@ -530,3 +530,71 @@ jobs:
             -DQJS_BUILD_CLI=OFF \
             -DQJS_ENABLE_INSTALL=OFF
           python3 -c 'import json; d = json.load(open("build/macos-multiarch-portable/interpreter-backend.json", encoding="utf-8")); assert d["effective"] == "PORTABLE" and "Multi-architecture Apple" in d["fallback_reason"], d; print("Verified multi-arch AUTO fallback:", d["effective"])'
+
+  android-ndk:
+    name: Android NDK (ANDROID_ARM64 + Multi-ABI PORTABLE)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Ninja & QEMU user-mode emulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build qemu-user
+
+      - name: Build & verify Android NDK API 29 (4 ABIs, Debugger ON, Pregen, JNI .so & QEMU)
+        shell: bash
+        run: |
+          set -euo pipefail
+          NDK_DIR="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}}"
+          test -d "${NDK_DIR}" || { echo "Android NDK not found on runner" >&2; exit 1; }
+          echo "Using Android NDK: ${NDK_DIR}"
+          python3 -B vm/ci/build_android_ndk.py \
+            --ndk "${NDK_DIR}" \
+            --build build/android-api29-on \
+            --out out/sdk-android-api29-on \
+            --abis arm64-v8a,armeabi-v7a,x86_64,x86 \
+            --api 29 \
+            --debugger ON \
+            --build-cli \
+            --build-static-bench-cli \
+            --build-tests \
+            --export-pregen \
+            --verify-pregen \
+            --verify-consumer \
+            --verify-elf \
+            --verify-qemu \
+            --jobs 4
+
+      - name: Verify API 21 emutls (ANDROID_ARM64) & BUILD_SHARED_LIBS=ON fallback
+        shell: bash
+        run: |
+          set -euo pipefail
+          NDK_DIR="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}}"
+          python3 -B vm/ci/build_android_ndk.py \
+            --ndk "${NDK_DIR}" \
+            --build build/android-api21-off \
+            --out out/sdk-android-api21-off \
+            --abis arm64-v8a \
+            --api 21 \
+            --debugger OFF \
+            --verify-consumer \
+            --verify-elf \
+            --jobs 4
+
+          cmake -S vm -B build/android-shared-fallback -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="${NDK_DIR}/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_PLATFORM=android-24 \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_SHARED_LIBS=ON \
+            -DQJS_FRAME_BACKEND=AUTO \
+            -DQJS_PROPERTY_IC=ON \
+            -DQJS_BUILD_CLI=OFF \
+            -DQJS_ENABLE_INSTALL=OFF
+          python3 -c 'import json; d = json.load(open("build/android-shared-fallback/interpreter-backend.json", encoding="utf-8")); assert d["effective"] == "PORTABLE", d; print("Verified shared AUTO fallback:", d["effective"])'
+          cmake --build build/android-shared-fallback --parallel 4 --target qjs
+          READELF="${NDK_DIR}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          "${READELF}" -lW build/android-shared-fallback/libqjs.so | grep -E 'LOAD.*0x4000'

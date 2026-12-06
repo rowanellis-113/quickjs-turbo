@@ -64,8 +64,8 @@ Post-compile heap (`new Function(src)` + `std.gc()`, Ryzen 3 3300X, CPU 2; `RssA
 
 - **Zero JIT, `0 RWX`** — Ahead-of-time native assembly VMs with full DWARF CFI, Win64 SEH, and CET-IBT support.
 - **100% `quickjs.h` Drop-In** — Unmodified QuickJS-NG `0.17.0` C API; optional `quickjs-turbo.h` for density & slab purging.
-- **Lean Memory** — On Linux x86-64, V8-v7 peak RSS was 156.3 MiB versus 463.0 MiB for Node `--jitless`; on Apple Silicon (`MACOS_ARM64`), JetStream-17 median peak RSS is 11.3 MiB vs 73.7 MiB for Node `--jitless` ([macOS ARM64 turbo.9 report](vm/docs/benchmarks/turbo.9/macos-arm64.md)).
-- **Cross-Platform** — Native backends on Linux x86-64/ARM64, Windows x64 (MSVC/MinGW), and macOS x86-64/ARM64; portable C fallback elsewhere.
+- **Lean Memory** — Shared source slabs with atomic GC shrink and hybrid RC/cycle GC keep memory ~3× below Node (e.g., 156.3 MiB vs 463.0 MiB on Linux x86-64 V8-v7; 11.3 MiB vs 73.7 MiB on Apple Silicon `MACOS_ARM64` JetStream-17 — [macOS ARM64 turbo.9 report](vm/docs/benchmarks/turbo.9/macos-arm64.md)).
+- **Cross-Platform** — Native backends on Linux x86-64/ARM64, Android `arm64-v8a`, Windows x64 (MSVC/MinGW), and macOS/iOS/iPadOS x86-64/ARM64; portable C fallback elsewhere.
 
 ## Quick Start
 
@@ -122,11 +122,12 @@ QJS_SetTurboDefaults(&opts);
 | --- | --- | --- |
 | Linux x86-64 | `LINUX_X86_64` | GCC 13/14+ (`glibc` / `musl`) |
 | Linux ARM64 | `LINUX_AARCH64` | GCC 13/14+ (`glibc` / `musl`) |
+| Android `arm64-v8a` | `ANDROID_ARM64` | Android NDK r26+/r27+ Clang + Bionic (`16 KB` aligned, zero `x18`) |
 | Windows x64 | `WIN_X86_64` | MSVC (`/MT` / `/MD`), `clang-cl`, MinGW GCC 13+ |
 | macOS x86-64 | `MACOS_X86_64` | Apple Clang 15+ |
 | macOS ARM64 | `MACOS_ARM64` | Apple Clang |
 | iOS & iPadOS | `MACOS_ARM64` / `MACOS_X86_64` | Apple Clang (`iphoneos` arm64, `iphonesimulator` arm64/x86_64, 0 RWX) |
-| Sanitizers and standalone fuzzing | `PORTABLE` | Clang / GCC / MSVC |
+| Android `armeabi-v7a`/`x86_64`/`x86`, Sanitizers & fuzzing | `PORTABLE` | Clang / GCC / MSVC (`AUTO` fallback) |
 
 On Apple platforms, `AUTO` selects `MACOS_ARM64` for `arm64` (macOS, iOS, iPadOS) and `MACOS_X86_64` for `x86_64`, falling back to `PORTABLE` for Debug, sanitizers, or single-pass fat builds. [Apple CMake & XCFramework guide (macOS / iOS / iPadOS)](vm/docs/architecture/common/APPLE-CMAKE.md) · [macOS ARM64 build and migration notes](vm/docs/architecture/arm64/MACOS-ARM64-RELEASE.txt).
 

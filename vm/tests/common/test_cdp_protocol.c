@@ -3294,6 +3294,70 @@ static void test_cdp_embedder_hooks_and_serverless_controls(void)
               "T9-P1-4c .catch() did NOT execute after microtask termination");
         JS_FreeValue(ctx2, chk4);
 
+        /* Final audit P1: for..of body throws 7, then CDP terminates inside iter.return() or
+         * get return() -> hard unwind wins over 7 and outer catch/statements never run. */
+        const char *js_iter_cdp =
+            "globalThis.__cdpIterCaught = -1; globalThis.__cdpIterAfter = 0;\n"
+            "const it5 = {\n"
+            "  [Symbol.iterator]() { return this; },\n"
+            "  next() { return { value: 1, done: false }; },\n"
+            "  return() { debugger; return { done: true }; }\n"
+            "};\n"
+            "try { for (const x of it5) { throw 7; } } catch (e) { globalThis.__cdpIterCaught = e; }\n"
+            "globalThis.__cdpIterAfter = 1;\n";
+        JSValue rv5 = JS_Eval(ctx2, js_iter_cdp, strlen(js_iter_cdp), "cdp_iter_close.js",
+                              JS_EVAL_TYPE_GLOBAL);
+        CHECK(JS_IsException(rv5), "T9-P1-5 for..of throw-7 then iter.return() terminated");
+        JSHardUnwindDiag d5;
+        CHECK(JS_ConsumeHardUnwindException(ctx2, &d5) == 1,
+              "T9-P1-5 hard unwind consumed after iter.return() terminate");
+        JSValue chk5a = JS_Eval(ctx2, "__cdpIterCaught", 15, "chk5a.js", JS_EVAL_TYPE_GLOBAL);
+        JSValue chk5b = JS_Eval(ctx2, "__cdpIterAfter", 14, "chk5b.js", JS_EVAL_TYPE_GLOBAL);
+        int32_t v5a = 0, v5b = -1;
+        CHECK(!JS_IsException(chk5a) && JS_ToInt32(ctx2, &v5a, chk5a) == 0 && v5a == -1,
+              "T9-P1-5 outer catch did NOT receive 7 after iter.return() terminate");
+        CHECK(!JS_IsException(chk5b) && JS_ToInt32(ctx2, &v5b, chk5b) == 0 && v5b == 0,
+              "T9-P1-5 statement after outer try/catch did NOT execute");
+        JS_FreeValue(ctx2, chk5a);
+        JS_FreeValue(ctx2, chk5b);
+
+        /* T9-P1-6: AsyncDisposableStack.disposeAsync() throws 7 in first callback, then CDP
+         * terminates inside second (microtask) callback -> remaining callbacks & .catch() do
+         * NOT execute and JS_ConsumeHardUnwindException returns 1. */
+        QJS_CdpOnClientDisconnected(s2);
+        CHECK(QJS_CdpOnClientConnected(s2) == 0, "T9-P1-6 reconnect");
+        r2 = dispatch_and_get(s2, &h2, 3, "{\"id\":3,\"method\":\"Debugger.enable\"}");
+        CHECK(r2 != NULL && strstr(r2, "\"debuggerId\"") != NULL, "T9-P1-6 Debugger.enable");
+        const char *js_ad_cdp =
+            "globalThis.__cdpAdRem = 0; globalThis.__cdpAdCatch = 0;\n"
+            "const ads6 = new AsyncDisposableStack();\n"
+            "ads6.defer(() => { globalThis.__cdpAdRem++; });\n"
+            "ads6.defer(() => { debugger; });\n"
+            "ads6.defer(() => { throw 7; });\n"
+            "ads6.disposeAsync().catch(() => { globalThis.__cdpAdCatch = 1; });\n";
+        JSValue rv6 = JS_Eval(ctx2, js_ad_cdp, strlen(js_ad_cdp), "cdp_async_dispose.js",
+                              JS_EVAL_TYPE_GLOBAL);
+        CHECK(!JS_IsException(rv6), "T9-P1-6 disposeAsync() setup succeeded");
+        JS_FreeValue(ctx2, rv6);
+        JSContext *jctx6 = NULL;
+        int jrc6 = 0;
+        while ((jrc6 = JS_ExecutePendingJob(rt2, &jctx6)) > 0) {}
+        CHECK(jrc6 == -1, "T9-P1-6 JS_ExecutePendingJob returned -1 on CDP terminate");
+        JSHardUnwindDiag d6;
+        CHECK(JS_ConsumeHardUnwindException(ctx2, &d6) == 1,
+              "T9-P1-6 hard unwind consumed after disposeAsync() microtask terminate");
+        while ((jrc6 = JS_ExecutePendingJob(rt2, &jctx6)) > 0) {}
+        CHECK(jrc6 == 0, "T9-P1-6 no further jobs fail after hard unwind consumed");
+        JSValue chk6a = JS_Eval(ctx2, "__cdpAdRem", 10, "chk6a.js", JS_EVAL_TYPE_GLOBAL);
+        JSValue chk6b = JS_Eval(ctx2, "__cdpAdCatch", 12, "chk6b.js", JS_EVAL_TYPE_GLOBAL);
+        int32_t v6a = -1, v6b = -1;
+        CHECK(!JS_IsException(chk6a) && JS_ToInt32(ctx2, &v6a, chk6a) == 0 && v6a == 0,
+              "T9-P1-6 remaining AsyncDisposableStack cleanup callback count == 0");
+        CHECK(!JS_IsException(chk6b) && JS_ToInt32(ctx2, &v6b, chk6b) == 0 && v6b == 0,
+              "T9-P1-6 disposeAsync().catch() did NOT execute");
+        JS_FreeValue(ctx2, chk6a);
+        JS_FreeValue(ctx2, chk6b);
+
         QJS_CdpOnClientDisconnected(s2);
         QJS_CdpDestroy(s2);
         harness_free(&h2);
