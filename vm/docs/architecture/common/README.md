@@ -40,15 +40,15 @@ Complete index of QuickJS-Turbo build guides, platform architecture documents, s
 
 - **[Windows x86-64 (`WIN_X86_64`)](../x86/win64/WIN-X86-64.md)** — Unified source-level native ASM VM (`MSVC` / `clang-cl` / `MinGW`), Win64 SEH unwind, `/MT` `KERNEL32.dll`-only PE verification, and benchmarks.
 - **[macOS x86-64 (`MACOS_X86_64`)](../x86/macos/MACOS-X86-64.md)** — Mach-O ASM VM adapter (`adapt_macho.py`), Apple Clang `indirectbr` spill mitigation, full DWARF CFI unwind, and Intel Mac benchmarks.
-- **[Linux x86-64 Port Scope](../x86/linux/LINUX-PORT.txt)** & **[Linux Release Qualification](../x86/linux/LINUX-RELEASE.txt)** — Native port scope, six completion gates, and Linux qualification history.
-- **Internal x86-64 references**: [Final Review](../x86/linux/LINUX-FINAL-REVIEW.txt), [Mechanism Coverage](../x86/linux/LINUX-MECHANISM-COVERAGE.txt) ([JSON](../x86/linux/LINUX-MECHANISMS.json)), and 29 per-worker ABI notes in `../x86/linux/workers/LINUX-*.txt`.
+- **[Linux x86-64 Port Scope](../x86/linux/LINUX-PORT.md)** & **[Linux Release Qualification](../x86/linux/LINUX-RELEASE.md)** — Native port scope, six completion gates, and Linux qualification history.
+- **Internal x86-64 references**: [Final Review](../x86/linux/LINUX-FINAL-REVIEW.md), [Mechanism Coverage](../x86/linux/LINUX-MECHANISM-COVERAGE.md) ([JSON](../x86/linux/LINUX-MECHANISMS.json)), and 29 per-worker ABI notes in `../x86/linux/workers/LINUX-*.md`.
 
 ### ARM64 (`arm64/`)
 
 - **[macOS ARM64 (`MACOS_ARM64`)](../arm64/MACOS-ARM64-RELEASE.md)** — Apple Silicon native Mach-O AArch64 VM, pregen bundle verification, and M1 benchmarks.
-- **[Linux ARM64 Release](../arm64/LINUX-AARCH64-RELEASE.txt)** & **[Hardware Notes](../arm64/LINUX-AARCH64-HARDWARE.txt)** — Graviton2 measurements, native AArch64 VM design, and dated CI qualification.
+- **[Linux ARM64 Release](../arm64/LINUX-AARCH64-RELEASE.md)** & **[Hardware Notes](../arm64/LINUX-AARCH64-HARDWARE.md)** — Graviton2 measurements, native AArch64 VM design, and dated CI qualification.
 - **[Android NDK (`ANDROID_ARM64`)](ANDROID-NDK.md)** — Bionic `arm64-v8a` native ASM VM and multi-ABI Gradle/CMake integration.
-- **Internal ARM64 references**: [Portable C Bring-up](../arm64/LINUX-AARCH64.txt), [Mechanism Inventory](../arm64/LINUX-AARCH64-MECHANISMS.json), and 27 per-worker ABI notes in `../arm64/workers/LINUX-AARCH64-*.txt`.
+- **Internal ARM64 references**: [Portable C Bring-up](../arm64/LINUX-AARCH64.md), [Mechanism Inventory](../arm64/LINUX-AARCH64-MECHANISMS.json), and 27 per-worker ABI notes in `../arm64/workers/LINUX-AARCH64-*.md`.
 
 ### WebAssembly (`wasm/`)
 

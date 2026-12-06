@@ -174,7 +174,7 @@ def main():
     (destination / "ARM64-BUILD.json").write_text(json.dumps(receipt, indent=2) + "\n")
     shutil.copyfile(build / "interpreter-backend.json", destination / "interpreter-backend.json")
     shutil.copyfile(
-        source / "docs/architecture/arm64/LINUX-AARCH64.txt", destination / "LINUX-AARCH64.txt"
+        source / "docs/architecture/arm64/LINUX-AARCH64.md", destination / "LINUX-AARCH64.md"
     )
     print("ARM64_PORTABLE_RECEIPT_OK members=" + str(len(members)) + " pins=" + str(len(pins)))
 

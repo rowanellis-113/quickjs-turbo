@@ -72,7 +72,7 @@ bash vm/tools/x86/linux/build/product-linux.sh build/linux-native out/sdk-linux-
 QJS_EXPERIMENT_ALLOCATOR=512 ./out/sdk-linux-native/bin/qjs -e 'print(1 + 2)'
 ```
 
-See [LINUX-PORT.txt](docs/architecture/x86/linux/LINUX-PORT.txt), [LINUX-RELEASE.txt](docs/architecture/x86/linux/LINUX-RELEASE.txt), and the [current Linux benchmark](docs/benchmarks/turbo.9/linux-x86_64.md).
+See [LINUX-PORT.md](docs/architecture/x86/linux/LINUX-PORT.md), [LINUX-RELEASE.md](docs/architecture/x86/linux/LINUX-RELEASE.md), and the [current Linux benchmark](docs/benchmarks/turbo.9/linux-x86_64.md).
 
 ### macOS x86-64 (`MACOS_X86_64`)
 
@@ -102,7 +102,7 @@ bash vm/tools/arm64/build/product-linux-aarch64.sh build/arm64 out/sdk-arm64
 bash vm/tools/arm64/build/product-linux-aarch64-portable.sh build/arm64-c out/sdk-arm64-c
 ```
 
-See [LINUX-AARCH64-RELEASE.txt](docs/architecture/arm64/LINUX-AARCH64-RELEASE.txt) and [LINUX-AARCH64-HARDWARE.txt](docs/architecture/arm64/LINUX-AARCH64-HARDWARE.txt).
+See [LINUX-AARCH64-RELEASE.md](docs/architecture/arm64/LINUX-AARCH64-RELEASE.md) and [LINUX-AARCH64-HARDWARE.md](docs/architecture/arm64/LINUX-AARCH64-HARDWARE.md).
 
 ### Android NDK (`ANDROID_ARM64` + Multi-ABI)
 

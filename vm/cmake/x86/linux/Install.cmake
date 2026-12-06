@@ -15,9 +15,9 @@ if(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "LINUX_X86_64")
             GLOB
             qjs_linux_install_docs
             CONFIGURE_DEPENDS
-            "${CMAKE_CURRENT_SOURCE_DIR}/docs/architecture/x86/linux/LINUX-*.txt"
+            "${CMAKE_CURRENT_SOURCE_DIR}/docs/architecture/x86/linux/LINUX-*.md"
             "${CMAKE_CURRENT_SOURCE_DIR}/docs/architecture/x86/linux/LINUX-*.json"
-            "${CMAKE_CURRENT_SOURCE_DIR}/docs/architecture/x86/linux/workers/LINUX-*.txt")
+            "${CMAKE_CURRENT_SOURCE_DIR}/docs/architecture/x86/linux/workers/LINUX-*.md")
         set(qjs_linux_install_files "${CMAKE_CURRENT_BINARY_DIR}/interpreter-backend.json"
                                     ${qjs_linux_install_docs})
         if(TARGET qjs_exe AND NOT QJS_USE_PREGEN_ASM)

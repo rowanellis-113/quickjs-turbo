@@ -28,4 +28,4 @@ cmake --build "$task_build" --parallel "${QJS_BUILD_JOBS:-1}"
 ctest --test-dir "$task_build" --output-on-failure --parallel 1
 cmake --install "$task_build"
 printf '%s\n' "Linux AArch64 build/tests/install finished: $task_prefix" \
-    'Functional qualification and hardware-performance boundaries: docs/architecture/arm64/LINUX-AARCH64-RELEASE.txt.'
+    'Functional qualification and hardware-performance boundaries: docs/architecture/arm64/LINUX-AARCH64-RELEASE.md.'

@@ -26,7 +26,7 @@ Use [BUILDING.md](BUILDING.md) to build the product configuration on the pinned 
 | RegExp and Unicode | `src/common/regexp/{exec,regexp-vm,test}.inc`, `libregexp.c` (zero-JIT range/sticky/greedy scan), `src/common/wire/`; [REGEXP.md](subsystems/REGEXP.md) |
 | Arrays, splice & sort | `src/common/array/` (copy-grow splice, DataView, iterator-result shape); [ARRAY-SORT.md](subsystems/ARRAY-SORT.md) |
 | Async generator & async output | `src/common/promise/` (zero-alloc ready await, pending-promise direct await); [ASYNC-GENERATORS.md](subsystems/ASYNC-GENERATORS.md) |
-| Ordinary literal capacity reserve | `src/common/kernel/{ordinary-literal.c,literal-field-scan.h}`; [LINUX-AARCH64-LITERALS.txt](../arm64/workers/LINUX-AARCH64-LITERALS.txt) |
+| Ordinary literal capacity reserve | `src/common/kernel/{ordinary-literal.c,literal-field-scan.h}`; [LINUX-AARCH64-LITERALS.md](../arm64/workers/LINUX-AARCH64-LITERALS.md) |
 | Map/Set string-key fast paths | `src/common/value/map-string-keys.inc`, `tools/common/backports/keyed_async.py` |
 | Compiler lexical planning | `src/common/bytecode/`; [COMPILER-PLAN.md](subsystems/COMPILER-PLAN.md) |
 | Resolved Symbol conditions | [SYMBOL-CONDITIONS.md](subsystems/SYMBOL-CONDITIONS.md) |

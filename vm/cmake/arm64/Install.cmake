@@ -17,56 +17,56 @@ if(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "LINUX_AARCH64" AND QJS_ENABLE_INSTALL)
         FILES
             "${qjs_arm_vm_dir}/VM.json"
             "${qjs_arm_vm_dir}/LITERALS.json"
-            "${CMAKE_CURRENT_SOURCE_DIR}/docs/architecture/arm64/workers/LINUX-AARCH64-LITERALS.txt"
+            "${CMAKE_CURRENT_SOURCE_DIR}/docs/architecture/arm64/workers/LINUX-AARCH64-LITERALS.md"
             "${qjs_arm_vm_dir}/INDEXED.json"
-            "${CMAKE_CURRENT_SOURCE_DIR}/docs/architecture/arm64/workers/LINUX-AARCH64-INDEXED.txt"
+            "${CMAKE_CURRENT_SOURCE_DIR}/docs/architecture/arm64/workers/LINUX-AARCH64-INDEXED.md"
             "${qjs_arm_vm_dir}/VARARGS.json"
-            "${CMAKE_CURRENT_SOURCE_DIR}/docs/architecture/arm64/workers/LINUX-AARCH64-VARARGS.txt"
+            "${CMAKE_CURRENT_SOURCE_DIR}/docs/architecture/arm64/workers/LINUX-AARCH64-VARARGS.md"
             "${qjs_arm_vm_dir}/ARGUMENTS.json"
             "${qjs_arm_vm_dir}/VIRTUAL-ARGUMENTS.json"
-            "${CMAKE_CURRENT_SOURCE_DIR}/docs/architecture/arm64/workers/LINUX-AARCH64-ARGUMENTS.txt"
+            "${CMAKE_CURRENT_SOURCE_DIR}/docs/architecture/arm64/workers/LINUX-AARCH64-ARGUMENTS.md"
             "${qjs_arm_vm_dir}/FORWARDING.json"
             "${qjs_arm_vm_dir}/NULL-PROTO.json"
-            "${CMAKE_CURRENT_SOURCE_DIR}/docs/architecture/arm64/workers/LINUX-AARCH64-NULL-PROTO.txt"
+            "${CMAKE_CURRENT_SOURCE_DIR}/docs/architecture/arm64/workers/LINUX-AARCH64-NULL-PROTO.md"
             "${qjs_arm_vm_dir}/ARRAY-WORKERS.json"
-            "${CMAKE_CURRENT_SOURCE_DIR}/docs/architecture/arm64/workers/LINUX-AARCH64-ARRAY-WORKERS.txt"
+            "${CMAKE_CURRENT_SOURCE_DIR}/docs/architecture/arm64/workers/LINUX-AARCH64-ARRAY-WORKERS.md"
             "${CMAKE_CURRENT_BINARY_DIR}/interpreter-backend.json"
-            "${CMAKE_CURRENT_SOURCE_DIR}/docs/architecture/arm64/workers/LINUX-AARCH64-REGISTER.txt"
-            "${CMAKE_CURRENT_SOURCE_DIR}/docs/architecture/arm64/workers/LINUX-AARCH64-PUBLICATION.txt"
-            "${CMAKE_CURRENT_SOURCE_DIR}/docs/architecture/arm64/workers/LINUX-AARCH64-C-ENTRY.txt"
-            "${CMAKE_CURRENT_SOURCE_DIR}/docs/architecture/arm64/workers/LINUX-AARCH64-C-RETURN.txt"
-            "${CMAKE_CURRENT_SOURCE_DIR}/docs/architecture/arm64/workers/LINUX-AARCH64-PROPERTIES.txt"
-            "${CMAKE_CURRENT_SOURCE_DIR}/docs/architecture/arm64/workers/LINUX-AARCH64-PROPERTY-PRIMITIVES.txt"
-            "${CMAKE_CURRENT_SOURCE_DIR}/docs/architecture/arm64/workers/LINUX-AARCH64-PROPERTY-HINTS.txt"
-            "${CMAKE_CURRENT_SOURCE_DIR}/docs/architecture/arm64/workers/LINUX-AARCH64-PROPERTY-PROTOTYPES.txt"
-            "${CMAKE_CURRENT_SOURCE_DIR}/docs/architecture/arm64/workers/LINUX-AARCH64-REFERENCE-STORES.txt"
-            "${CMAKE_CURRENT_SOURCE_DIR}/docs/architecture/arm64/workers/LINUX-AARCH64-GLOBAL-BINDINGS.txt"
-            "${CMAKE_CURRENT_SOURCE_DIR}/docs/architecture/arm64/workers/LINUX-AARCH64-COMPARISONS.txt"
-            "${CMAKE_CURRENT_SOURCE_DIR}/docs/architecture/arm64/workers/LINUX-AARCH64-CONSTRUCTORS.txt"
-            "${CMAKE_CURRENT_SOURCE_DIR}/docs/architecture/arm64/workers/LINUX-AARCH64-ITERATORS.txt"
-            "${CMAKE_CURRENT_SOURCE_DIR}/docs/architecture/arm64/workers/LINUX-AARCH64-NUMERIC-WORKERS.txt"
-            "${CMAKE_CURRENT_SOURCE_DIR}/docs/architecture/arm64/workers/LINUX-AARCH64-STRINGS.txt"
-            "${CMAKE_CURRENT_SOURCE_DIR}/docs/architecture/arm64/workers/LINUX-AARCH64-STACK-INSERT.txt"
-            "${CMAKE_CURRENT_SOURCE_DIR}/docs/architecture/arm64/workers/LINUX-AARCH64-ARRAY-OWN.txt"
-            "${CMAKE_CURRENT_SOURCE_DIR}/docs/architecture/arm64/workers/LINUX-AARCH64-FORWARDING.txt"
+            "${CMAKE_CURRENT_SOURCE_DIR}/docs/architecture/arm64/workers/LINUX-AARCH64-REGISTER.md"
+            "${CMAKE_CURRENT_SOURCE_DIR}/docs/architecture/arm64/workers/LINUX-AARCH64-PUBLICATION.md"
+            "${CMAKE_CURRENT_SOURCE_DIR}/docs/architecture/arm64/workers/LINUX-AARCH64-C-ENTRY.md"
+            "${CMAKE_CURRENT_SOURCE_DIR}/docs/architecture/arm64/workers/LINUX-AARCH64-C-RETURN.md"
+            "${CMAKE_CURRENT_SOURCE_DIR}/docs/architecture/arm64/workers/LINUX-AARCH64-PROPERTIES.md"
+            "${CMAKE_CURRENT_SOURCE_DIR}/docs/architecture/arm64/workers/LINUX-AARCH64-PROPERTY-PRIMITIVES.md"
+            "${CMAKE_CURRENT_SOURCE_DIR}/docs/architecture/arm64/workers/LINUX-AARCH64-PROPERTY-HINTS.md"
+            "${CMAKE_CURRENT_SOURCE_DIR}/docs/architecture/arm64/workers/LINUX-AARCH64-PROPERTY-PROTOTYPES.md"
+            "${CMAKE_CURRENT_SOURCE_DIR}/docs/architecture/arm64/workers/LINUX-AARCH64-REFERENCE-STORES.md"
+            "${CMAKE_CURRENT_SOURCE_DIR}/docs/architecture/arm64/workers/LINUX-AARCH64-GLOBAL-BINDINGS.md"
+            "${CMAKE_CURRENT_SOURCE_DIR}/docs/architecture/arm64/workers/LINUX-AARCH64-COMPARISONS.md"
+            "${CMAKE_CURRENT_SOURCE_DIR}/docs/architecture/arm64/workers/LINUX-AARCH64-CONSTRUCTORS.md"
+            "${CMAKE_CURRENT_SOURCE_DIR}/docs/architecture/arm64/workers/LINUX-AARCH64-ITERATORS.md"
+            "${CMAKE_CURRENT_SOURCE_DIR}/docs/architecture/arm64/workers/LINUX-AARCH64-NUMERIC-WORKERS.md"
+            "${CMAKE_CURRENT_SOURCE_DIR}/docs/architecture/arm64/workers/LINUX-AARCH64-STRINGS.md"
+            "${CMAKE_CURRENT_SOURCE_DIR}/docs/architecture/arm64/workers/LINUX-AARCH64-STACK-INSERT.md"
+            "${CMAKE_CURRENT_SOURCE_DIR}/docs/architecture/arm64/workers/LINUX-AARCH64-ARRAY-OWN.md"
+            "${CMAKE_CURRENT_SOURCE_DIR}/docs/architecture/arm64/workers/LINUX-AARCH64-FORWARDING.md"
             "${CMAKE_CURRENT_SOURCE_DIR}/docs/architecture/arm64/LINUX-AARCH64-MECHANISMS.json"
         DESTINATION "${CMAKE_INSTALL_DOCDIR}")
     install(
         FILES "${qjs_arm_vm_dir}/CHECK.json"
         OPTIONAL
         DESTINATION "${CMAKE_INSTALL_DOCDIR}")
-    install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/docs/architecture/arm64/LINUX-AARCH64-RELEASE.txt"
+    install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/docs/architecture/arm64/LINUX-AARCH64-RELEASE.md"
                   "${CMAKE_CURRENT_SOURCE_DIR}/tools/arm64/build/product-linux-aarch64.sh"
             DESTINATION "${CMAKE_INSTALL_DOCDIR}")
     install(
         FILES
             "${qjs_arm_vm_dir}/SCALAR-OPS.json"
-            "${CMAKE_CURRENT_SOURCE_DIR}/docs/architecture/arm64/workers/LINUX-AARCH64-SCALAR-OPS.txt"
+            "${CMAKE_CURRENT_SOURCE_DIR}/docs/architecture/arm64/workers/LINUX-AARCH64-SCALAR-OPS.md"
         DESTINATION "${CMAKE_INSTALL_DOCDIR}")
     install(
         FILES
             "${qjs_arm_vm_dir}/CALL-LEAVES.json"
-            "${CMAKE_CURRENT_SOURCE_DIR}/docs/architecture/arm64/workers/LINUX-AARCH64-CALL-LEAVES.txt"
+            "${CMAKE_CURRENT_SOURCE_DIR}/docs/architecture/arm64/workers/LINUX-AARCH64-CALL-LEAVES.md"
         DESTINATION "${CMAKE_INSTALL_DOCDIR}")
     install(FILES "${qjs_arm_vm_dir}/STACK-INSERT.json" DESTINATION "${CMAKE_INSTALL_DOCDIR}")
     install(
@@ -82,7 +82,7 @@ if(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "LINUX_AARCH64" AND QJS_ENABLE_INSTALL)
     install(
         FILES
             "${qjs_arm_vm_dir}/NUMBER-DATAFLOW.json"
-            "${CMAKE_CURRENT_SOURCE_DIR}/docs/architecture/arm64/workers/LINUX-AARCH64-VALUE-FLOW.txt"
+            "${CMAKE_CURRENT_SOURCE_DIR}/docs/architecture/arm64/workers/LINUX-AARCH64-VALUE-FLOW.md"
         DESTINATION "${CMAKE_INSTALL_DOCDIR}")
     install(
         FILES "${CMAKE_CURRENT_SOURCE_DIR}/src/arm64/linux/abi/number-dataflow.json"

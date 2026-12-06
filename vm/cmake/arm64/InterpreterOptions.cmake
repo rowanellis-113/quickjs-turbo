@@ -99,6 +99,6 @@ message(
     STATUS "QuickJS frame backend: ${QJS_FRAME_BACKEND_EFFECTIVE} (requested ${frame_requested})")
 file(
     WRITE "${CMAKE_CURRENT_BINARY_DIR}/interpreter-backend.json"
-    "{\"schema\":1,\"requested\":\"${frame_requested}\",\"effective\":\"${QJS_FRAME_BACKEND_EFFECTIVE}\",\"fallback_reason\":\"${frame_unavailable}\",\"qualification\":\"build receipt only; source-bound acceptance in docs/architecture/arm64/LINUX-AARCH64-RELEASE.txt\"}\n"
+    "{\"schema\":1,\"requested\":\"${frame_requested}\",\"effective\":\"${QJS_FRAME_BACKEND_EFFECTIVE}\",\"fallback_reason\":\"${frame_unavailable}\",\"qualification\":\"build receipt only; source-bound acceptance in docs/architecture/arm64/LINUX-AARCH64-RELEASE.md\"}\n"
 )
 set(QJS_BACKPORT_PORTABLE_REGEXP_REQUIRED ON)

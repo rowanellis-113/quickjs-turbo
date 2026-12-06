@@ -123,7 +123,7 @@ message(
     STATUS "QuickJS frame backend: ${QJS_FRAME_BACKEND_EFFECTIVE} (requested ${frame_requested})")
 file(
     WRITE "${CMAKE_CURRENT_BINARY_DIR}/interpreter-backend.json"
-    "{\"schema\":1,\"requested\":\"${frame_requested}\",\"effective\":\"${QJS_FRAME_BACKEND_EFFECTIVE}\",\"fallback_reason\":\"${frame_unavailable}\",\"qualification\":\"See docs/architecture/x86/linux/LINUX-PORT.txt for the current qualification scope\"}\n"
+    "{\"schema\":1,\"requested\":\"${frame_requested}\",\"effective\":\"${QJS_FRAME_BACKEND_EFFECTIVE}\",\"fallback_reason\":\"${frame_unavailable}\",\"qualification\":\"See docs/architecture/x86/linux/LINUX-PORT.md for the current qualification scope\"}\n"
 )
 
 if(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "LINUX_X86_64")

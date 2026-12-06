@@ -92,7 +92,7 @@ profiles. A large reduction in fallback counts is not itself a speedup.
 On Linux, use the documented product build rather than the manual foundation
 tools. Qualify the actual installed ELF image, SysV aggregate calls, PIE/PIC,
 nonexecutable stack and complete CFI. Keep all 19 source pins byte-identical.
-Read docs/architecture/x86/linux/LINUX-MECHANISM-COVERAGE.txt before calling a mechanism missing; a
+Read docs/architecture/x86/linux/LINUX-MECHANISM-COVERAGE.md before calling a mechanism missing; a
 Win64 configuration switch is not necessarily the Linux implementation switch.
 
 For Linux sampling, a root collector may attach perf cpu-clock:u at 499 Hz
@@ -110,7 +110,7 @@ Do not change runtime private memory, registers or controls through a debugger
 to force admission. Read-only original-caller observations are separate from
 speed data. Reject a local heuristic when complete suite costs erase its gain;
 do not start an unbounded port-time optimization campaign. The six original
-completion gates in docs/architecture/x86/linux/LINUX-PORT.txt remain the release audit contract.
+completion gates in docs/architecture/x86/linux/LINUX-PORT.md remain the release audit contract.
 
 For independent optional builtin workers, retain inherited function entries
 and use compatible existing late code/readonly/writable input families. A new
@@ -191,7 +191,7 @@ function and shift the VM. Append new assembly workers after inherited entries;
 compare actual VM bytes/addresses, table positions and constructor deltas before
 crediting a mechanism. Address preservation is evidence, not a speed guarantee.
 Retain observing/overflow/TDZ/-0 fallback and test live captured cells under GC.
-For native scalar child leaves, see docs/architecture/x86/linux/workers/LINUX-SCALAR-LEAVES.txt.
+For native scalar child leaves, see docs/architecture/x86/linux/workers/LINUX-SCALAR-LEAVES.md.
 
 Retain microbench clock source, adaptive N and every mode. On this pinned Linux
 host os.cputime counts user CPU, whereas os.now measures elapsed time; a separate
@@ -206,8 +206,8 @@ historical scores and rerun the actual retained image. Preserve all sample
 modes and ranges; never use a favorable component/launch to declare parity.
 Mechanism inventory alone does not prove the hot route is equally efficient.
 Profile repeated classification and actual default decisions before assuming
-an architectural ceiling. See docs/architecture/x86/linux/LINUX-FINAL-REVIEW.txt for the bounded source-platform review,
-remaining per-case gaps and feature-work exit. docs/architecture/x86/linux/workers/LINUX-SLOW-ROUTING.txt
+an architectural ceiling. See docs/architecture/x86/linux/LINUX-FINAL-REVIEW.md for the bounded source-platform review,
+remaining per-case gaps and feature-work exit. docs/architecture/x86/linux/workers/LINUX-SLOW-ROUTING.md
 retains the historical routing increment.
 
 For an independent noncalling ELF continuation, prefer an executable input
@@ -218,7 +218,7 @@ borrowed VM CFA explicitly and test an actual unwind through the new section.
 Compare linked text, tables, segments and memory as well as paired timings;
 preserved code alone does not prove unchanged performance. Audit every reader
 of an inherited disable control before calling its result a pure ablation.
-See docs/architecture/x86/linux/workers/LINUX-STACK-INSERT.txt for the qualified example and shared switch.
+See docs/architecture/x86/linux/workers/LINUX-STACK-INSERT.md for the qualified example and shared switch.
 
 
 Reference-slot replacement must preserve the complete incoming alias/dup or
@@ -229,10 +229,10 @@ release implementation justifies its cost. A family disable includes both
 nonlast decrement and last dispatch; it is not a decrement-only ablation.
 Check actual unused runtime padding and scratch leases against the measured
 ABI. Keep normal and Dirty observing boundaries and real CFI. See
-docs/architecture/x86/linux/workers/LINUX-REFERENCE-SLOTS.txt for the qualified Linux example and its explicit
+docs/architecture/x86/linux/workers/LINUX-REFERENCE-SLOTS.md for the qualified Linux example and its explicit
 old continuation move; fixed main entries do not prove whole-image identity.
 
-Keep independent new-path policy out of inherited inline initializers. A few getenv calls can change compiler inlining and move unrelated VM code; restore the old policy body and measure the actual ON/OFF image rather than choosing addresses. See docs/architecture/x86/linux/workers/LINUX-VIRTUAL-ARGUMENTS.txt.
+Keep independent new-path policy out of inherited inline initializers. A few getenv calls can change compiler inlining and move unrelated VM code; restore the old policy body and measure the actual ON/OFF image rather than choosing addresses. See docs/architecture/x86/linux/workers/LINUX-VIRTUAL-ARGUMENTS.md.
 
 On the pinned Linux host, short user-CPU minima can be multimodal even for an immutable accepted image. Preserve the original full list/calibration/all modes, then use a separately labeled elapsed-clock diagnostic for a confirmed concern. Bind the exact one-line clock change and never mix the two timing panels or rename diagnostics as upstream scores.
 
@@ -252,4 +252,4 @@ permit;clear uncommitted window scratch first. Test readonly and original owned
 metadata/path expectations under both proof disable values,including zero
 arity,captured recursion,GC/reentry and escaping closure detachment. Keep the
 generic C FRAME_READONLY_ARGS rule unchanged and prove compiledOFF core/VM
-identity. See docs/architecture/arm64/workers/LINUX-AARCH64-FORWARDING.txt.
+identity. See docs/architecture/arm64/workers/LINUX-AARCH64-FORWARDING.md.

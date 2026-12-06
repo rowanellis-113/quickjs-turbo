@@ -300,7 +300,7 @@
       "implemented": "Reviewed GNU boundary: original computed-goto/suspended-generator owner; no MSVC-only native coroutine/extra-method machinery",
       "source_sha256": {
         "src/common/promise/generator-capability.inc": "ee423f7aa6398eae5c2e665db4d53490a8569764ac22f6e5e4f429a6677f1318",
-        "docs/architecture/x86/linux/LINUX-PORT.txt": "3175a6852e236caaff36c26ac78db15e1f714b1d22229c4b0cd3b5270c5eef59"
+        "docs/architecture/x86/linux/LINUX-PORT.md": "09c21f13b71540438004db53dc8f068eea047ed69ffa577532b670cc3d94a46f"
       },
       "proof_test_examples": [
         "interpreter-property-generator",
@@ -494,7 +494,7 @@
     }
   ],
   "hardware_followup": {
-    "report": "docs/architecture/arm64/LINUX-AARCH64-HARDWARE.txt",
+    "report": "docs/architecture/arm64/LINUX-AARCH64-HARDWARE.md",
     "scope": "Original source/functional bindings above remain historical. Current source hashes, actual hardware execution and performance are bound by the follow-up report and external final acceptance manifest."
   },
   "rebased_upstream": {

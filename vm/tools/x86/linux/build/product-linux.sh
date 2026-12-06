@@ -19,4 +19,4 @@ cmake --build "$task_build" --parallel "${QJS_BUILD_JOBS:-1}"
 ctest --test-dir "$task_build" --output-on-failure --parallel 1
 cmake --install "$task_build"
 printf '%s\n' "Linux native build/tests/install finished: $task_prefix" \
-    'Backend scope, validation and release status: docs/architecture/x86/linux/LINUX-PORT.txt.'
+    'Backend scope, validation and release status: docs/architecture/x86/linux/LINUX-PORT.md.'
