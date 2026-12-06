@@ -1,20 +1,20 @@
-# v0.17.0-turbo.9 · Android `arm64-v8a` (`ANDROID_ARM64`)
+# Post-`v0.17.0-turbo.9` Dev Snapshot (`0c9dce8c`) · Android `arm64-v8a` (`ANDROID_ARM64`)
 
-Host: `AWS Graviton2 · Android NDK r27c Clang 18.0.3 (API 29 static Bionic) · CPU 1` · Date: `2026-12-06` · Cohort excludes `Node --jitless`.
+Host: `AWS Graviton2 · Android NDK r27c Clang 18.0.3 (API 29 static Bionic) · CPU 1` · Date: `2026-12-06` · Primary cohort commit: `0c9dce8c` (post-`v0.17.0-turbo.9` dev snapshot; not included in the `v0.17.0-turbo.9` tag `c686813b` release assets) · Cohort excludes `Node --jitless`.
 
-Executed natively on Linux ARM64 hardware (zero QEMU emulation) via `vm/ci/build_android_ndk.py --build-static-bench-cli` and `vm/tools/common/bench/linux-peers.py` (4 alternating blocks V8-v7, 6 alternating blocks micro56, 17/17 JetStream compatibility + 2 alternating blocks JetStream-17).
+Executed natively on Linux ARM64 hardware (zero QEMU emulation) via `vm/ci/build_android_ndk.py --build-static-bench-cli` and `vm/tools/common/bench/linux-peers.py` (4 alternating blocks V8-v7, 6 alternating blocks micro56, 17/17 JetStream compatibility + 2 alternating blocks JetStream-17). Note: the Dec 6 static Bionic bench binaries below were linked before `-Wl,-z,max-page-size=16384` was added to `build_static_bionic_cli` (4 KiB `PT_LOAD`); CMake-built Android 64-bit JNI `.so` libraries and dynamic CLIs enforce 16 KiB (`0x4000`) `PT_LOAD` alignment.
 
-| Engine | V8-v7 score ↑ | micro56 ns/op ↓ | JetStream-17 body ms ↓ | V8-v7 peak MiB ↓ | JS-17 median MiB ↓ |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Android arm64-v8a (ANDROID_ARM64) | 1,305.8 | 58.98 | 226.40 | 173.1 | 10.05 |
-| Android arm64-v8a (PORTABLE) | 1,034.7 | 82.97 | 252.42 | 155.7 | 9.12 |
-| Linux ARM64 (LINUX_AARCH64) | 1,356.6 | 57.39 | 206.07 | 172.1 | 11.92 |
-| QuickJS-NG 0.17.0 | 710.1 | 104.37 | 343.45 | 155.4 | 10.21 |
+| Engine | V8-v7 score ↑ | micro56 ns/op ↓ | JetStream-17 body ms ↓ | V8-v7 peak MiB ↓ | JS-17 median MiB ↓ | JS-17 batch max MiB ↓ |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Android arm64-v8a (ANDROID_ARM64, `0c9dce8c`) | 1,305.8 | 58.98 | 226.40 | 173.1 | 10.05 | 203.93 |
+| Android arm64-v8a (PORTABLE, `0c9dce8c`) | 1,034.7 | 82.97 | 252.42 | 155.7 | 9.12 | 213.48 |
+| Linux ARM64 (LINUX_AARCH64) | 1,356.6 | 57.39 | 206.07 | 172.1 | 11.92 | 199.53 |
+| QuickJS-NG 0.17.0 | 710.1 | 104.37 | 343.45 | 155.4 | 10.21 | 138.21 |
 
 - **vs Stock QuickJS-NG 0.17.0**: **1.84×** V8-v7 · **1.77×** micro56 · **1.52×** JetStream-17 (`17/17` compatibility & sweep).
 - **vs Android `arm64-v8a` `PORTABLE` (Clang 18)**: **+26.2%** V8-v7 · **1.41×** micro56 · **-10.3%** JetStream-17 body time.
 - **vs GCC 13 `LINUX_AARCH64` (same Graviton2 CPU 1)**: **96.3%** V8-v7 · **97.3%** micro56 (`+1.59 ns/op` for PIC-safe Bionic TLS & zero `x18`) · **91.0%** JetStream-17.
-- **Hybrid GC `typescript-octane` peak RSS fix (`8b121a08`)**: bounding non-Windows low-yield full-GC backoff and promoting low-yield minor collections at `1.375×` post-full baseline cut Android `arm64-v8a` `typescript-octane` peak RSS from **203.93 MiB → 146.16 MiB** (**-57.78 MiB / -28.3%**, within **+7.94 MiB** of Stock NG `138.21 MiB`).
+- **Separate follow-up single-case binary (`8b121a08`, Hybrid GC RSS fix)**: bounding non-Windows low-yield full-GC backoff and promoting low-yield minor collections at `1.375×` post-full baseline cut Android `arm64-v8a` `typescript-octane` peak RSS from **203.93 MiB (`0c9dce8c`) → 146.16 MiB (`8b121a08`, `26496457…`)** (**-57.78 MiB / -28.3%**, within **+7.94 MiB** of Stock NG `138.21 MiB`).
 
 ## Block stability
 

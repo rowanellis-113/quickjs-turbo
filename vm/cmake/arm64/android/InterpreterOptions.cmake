@@ -2,6 +2,12 @@
 # AUTO falls back safely to PORTABLE on unsupported toolchains, shared libraries
 # or sanitizers; explicit ANDROID_ARM64 fails fast.
 set(frame_unavailable "")
+string(TOUPPER "${CMAKE_BUILD_TYPE}" _qjs_android_build_type_upper)
+set(_qjs_android_active_c_flags "${CMAKE_C_FLAGS}")
+if(_qjs_android_build_type_upper AND DEFINED CMAKE_C_FLAGS_${_qjs_android_build_type_upper})
+    set(_qjs_android_active_c_flags
+        "${_qjs_android_active_c_flags} ${CMAKE_C_FLAGS_${_qjs_android_build_type_upper}}")
+endif()
 set(_qjs_android_arm64_all_flags
     "${CMAKE_C_FLAGS} ${CMAKE_C_FLAGS_DEBUG} ${CMAKE_C_FLAGS_RELEASE} ${CMAKE_C_FLAGS_RELWITHDEBINFO} ${CMAKE_C_FLAGS_MINSIZEREL} ${CMAKE_EXE_LINKER_FLAGS}"
 )
@@ -12,16 +18,29 @@ if(NOT ANDROID
    OR CMAKE_VERSION VERSION_LESS 3.20)
     set(frame_unavailable
         "ANDROID_ARM64 requires Android NDK Clang LP64 (arm64-v8a), CMake 3.20+ and Ninja")
+elseif(NOT QJS_PROPERTY_IC)
+    set(frame_unavailable
+        "ANDROID_ARM64 requires QJS_PROPERTY_IC=ON (disable IC with QJS_FRAME_BACKEND=PORTABLE or AUTO)"
+    )
+elseif(
+    CMAKE_CONFIGURATION_TYPES
+    OR _qjs_android_build_type_upper STREQUAL "DEBUG"
+    OR _qjs_android_active_c_flags MATCHES "(^|[ \t])-D(DUMP_LEAKS|ENABLE_DUMPS)(=|[ \t]|$)")
+    set(frame_unavailable
+        "ANDROID_ARM64 requires a non-Debug Release/RelWithDebInfo/MinSizeRel layout (sizeof(JSString)==24 without ENABLE_DUMPS/DUMP_LEAKS)"
+    )
 elseif(
     BUILD_SHARED_LIBS
     OR QJS_ENABLE_ASAN
     OR QJS_ENABLE_MSAN
     OR QJS_ENABLE_TSAN
     OR QJS_ENABLE_UBSAN
+    OR QJS_ENABLE_GC_STRESS
     OR QJS_INTERP_FRAME_DIAGNOSTICS
     OR NOT QJS_BACKPORT_CONTEXT_OOM)
     set(frame_unavailable
-        "ANDROID_ARM64 requires static qjs, source overlays, no sanitizers or old VM diagnostics")
+        "ANDROID_ARM64 requires static qjs, source overlays, no sanitizers, GC stress, or old VM diagnostics"
+    )
 elseif(_qjs_android_arm64_all_flags MATCHES "-mabi=|-fpack-struct|-fshort-enums|-fsanitize")
     set(frame_unavailable "ANDROID_ARM64 does not admit ABI-altering or sanitizer/fuzz flags")
 elseif(
@@ -49,12 +68,19 @@ endforeach()
 if(NOT frame_unavailable)
     include(CheckCSourceCompiles)
     unset(QJS_ANDROID_ARM64_VM_TARGET CACHE)
+    set(_qjs_saved_required_flags "${CMAKE_REQUIRED_FLAGS}")
+    if(_qjs_android_build_type_upper AND DEFINED CMAKE_C_FLAGS_${_qjs_android_build_type_upper})
+        set(CMAKE_REQUIRED_FLAGS
+            "${CMAKE_REQUIRED_FLAGS} ${CMAKE_C_FLAGS_${_qjs_android_build_type_upper}}")
+    endif()
     check_c_source_compiles(
-        "#if !defined(__aarch64__) || !defined(__ANDROID__) || !defined(__LP64__) || __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__\n#error Android AArch64 LE LP64 required\n#endif\n#if defined(__ARM_FEATURE_BTI_DEFAULT) || defined(__ARM_FEATURE_PAC_DEFAULT)\n#error BTI/PAC not qualified\n#endif\nint main(void){return 0;}"
+        "#if !defined(__aarch64__) || !defined(__ANDROID__) || !defined(__LP64__) || __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__\n#error Android AArch64 LE LP64 required\n#endif\n#if defined(__ARM_FEATURE_BTI_DEFAULT) || defined(__ARM_FEATURE_PAC_DEFAULT)\n#error BTI/PAC not qualified\n#endif\n#if !defined(NDEBUG) || defined(DUMP_LEAKS) || defined(ENABLE_DUMPS)\n#error Release NDEBUG JSString layout (24B) required\n#endif\nint main(void){return 0;}"
         QJS_ANDROID_ARM64_VM_TARGET)
+    set(CMAKE_REQUIRED_FLAGS "${_qjs_saved_required_flags}")
     if(NOT QJS_ANDROID_ARM64_VM_TARGET)
         set(frame_unavailable
-            "ANDROID_ARM64 requires an Android AArch64 LE LP64 NDK Clang target without BTI/PAC")
+            "ANDROID_ARM64 requires an Android AArch64 LE LP64 NDK Clang NDEBUG target (sizeof(JSString)==24) without BTI/PAC"
+        )
     endif()
     if(NOT QJS_USE_PREGEN_ASM)
         find_package(Python3 3.10 QUIET COMPONENTS Interpreter)

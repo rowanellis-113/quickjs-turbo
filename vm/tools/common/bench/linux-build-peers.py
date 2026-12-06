@@ -393,6 +393,15 @@ def main(argv: list[str] | None = None) -> int:
     if a.android_cohort and (a.node or a.fetch_node):
         raise SystemExit("--android-cohort excludes Node --jitless; omit --node and --fetch-node")
 
+    for flag, explicit_path in (
+        ("--qjs", a.qjs),
+        ("--qjs-base", a.qjs_base),
+        ("--qjs-android", a.qjs_android),
+        ("--node", a.node),
+    ):
+        if explicit_path is not None and not explicit_path.resolve().is_file():
+            raise SystemExit(f"Missing binary for {flag}: {explicit_path}")
+
     out = a.output.resolve()
     if out.is_relative_to(VM_ROOT.parent):
         raise SystemExit(f"--output must be outside the repository tree: {out}")
@@ -439,6 +448,10 @@ def main(argv: list[str] | None = None) -> int:
         hermes_bin=hermes_bin if hermes_bin.is_file() else None,
         exclude_node=a.android_cohort,
     )
+    if not manifest:
+        raise SystemExit(
+            "No benchmark engines selected for engines.json; specify at least one engine binary or peer"
+        )
 
     manifest_path = out / "engines.json"
     manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")

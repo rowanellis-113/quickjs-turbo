@@ -4,7 +4,7 @@ QuickJS-Turbo supports **Android NDK r26+ / r27+** (Clang + Bionic) with automat
 
 - **`arm64-v8a` (64-bit ARM64)** → **`ANDROID_ARM64` native Turbo register-frame ASM VM** (`161` native AArch64 opcodes + zero-spill AArch64 CVM coroutine executor + Tier-5 VA constructors + Property IC + Hybrid GC + Portable RegExp + Realm Isolation + OOM-proof Hard Unwind).
 - **`armeabi-v7a`, `x86_64`, `x86`** → **`PORTABLE` C** with the full cross-architecture Turbo overlay stack (Property IC, Hybrid GC, Portable RegExp, Realm Isolation, OOM-proof Hard Unwind, optional CDP debugger).
-- **`BUILD_SHARED_LIBS=ON` or Sanitizers (`ASan`/`UBSan`)** → automatically falls back to **`PORTABLE` C** under `AUTO`.
+- **`BUILD_SHARED_LIBS=ON`, `CMAKE_BUILD_TYPE=Debug` (non-`NDEBUG` / `sizeof(JSString)==40`), `QJS_PROPERTY_IC=OFF`, or Sanitizers (`ASan`/`UBSan`)** → automatically falls back to **`PORTABLE` C** under `AUTO` (explicit `-DQJS_FRAME_BACKEND=ANDROID_ARM64` fails fast at configure time with a clear diagnostic).
 
 ## Backend & Compatibility Matrix
 
@@ -81,9 +81,9 @@ out/sdk-android-ndk/
 ├── arm64-v8a/          # ANDROID_ARM64 native ASM VM (lib/libqjs.a, include/, lib/cmake/quickjs-turbo/)
 ├── armeabi-v7a/        # PORTABLE C + full Turbo overlays
 ├── x86_64/             # PORTABLE C + full Turbo overlays
-├── share/quickjs-turbo/pregen/
+├── pregen/
 │   └── android_arm64/  # Python-free offline ASM bundle + PREGEN-MANIFEST.json
-└── android-ndk-sdk-manifest.json
+└── android-ndk-manifest.json
 ```
 
 ## Integrating into Android Apps (Gradle + CMake)
@@ -207,14 +207,14 @@ python3 -B vm/tools/common/bench/linux-peers.py all \
   --cpu 1
 ```
 
-### Measured Graviton2 Results (2026-12-06, CPU 1, static Bionic NDK r27c API 29, no `node --jitless`)
+### Measured Graviton2 Results (post-`turbo.9` dev snapshot `0c9dce8c`, 2026-12-06, CPU 1, static Bionic NDK r27c API 29, no `node --jitless`)
 
-| Engine | V8-v7 score ↑ | micro56 ns/op ↓ | JetStream-17 body ms ↓ | V8 peak MiB ↓ | JS-17 median MiB ↓ |
-| :--- | ---: | ---: | ---: | ---: | ---: |
-| **Android `arm64-v8a` (`ANDROID_ARM64`)** | **1,305.8** | **58.98** | **226.40** | 173.1 | 10.05 |
-| Android `arm64-v8a` (`PORTABLE`) | 1,034.7 | 82.97 | 252.42 | 155.7 | 9.12 |
-| Linux ARM64 (`LINUX_AARCH64`, GCC 13) | 1,356.6 | 57.39 | 206.07 | 172.1 | 11.92 |
-| Stock QuickJS-NG `0.17.0` | 710.1 | 104.37 | 343.45 | 155.4 | 10.21 |
+| Engine | V8-v7 score ↑ | micro56 ns/op ↓ | JetStream-17 body ms ↓ | V8 peak MiB ↓ | JS-17 median MiB ↓ | JS-17 batch max MiB ↓ |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| **Android `arm64-v8a` (`ANDROID_ARM64`, `0c9dce8c`)** | **1,305.8** | **58.98** | **226.40** | 173.1 | 10.05 | 203.93 |
+| Android `arm64-v8a` (`PORTABLE`, `0c9dce8c`) | 1,034.7 | 82.97 | 252.42 | 155.7 | 9.12 | 213.48 |
+| Linux ARM64 (`LINUX_AARCH64`, GCC 13) | 1,356.6 | 57.39 | 206.07 | 172.1 | 11.92 | 199.53 |
+| Stock QuickJS-NG `0.17.0` | 710.1 | 104.37 | 343.45 | 155.4 | 10.21 | 138.21 |
 
-`ANDROID_ARM64` delivers **1.84×** V8-v7, **1.77×** micro56, and **1.52×** JetStream-17 over Stock QuickJS-NG `0.17.0`, and **+26.2%** V8-v7 / **1.41×** micro56 / **−10.3%** JetStream-17 over Android `PORTABLE`. With the Hybrid GC fix (`8b121a08`), Android `typescript-octane` peak RSS drops from **203.93 MiB → 146.16 MiB** (**−28.3%**). See [full per-workload report & binary SHA-256 receipts](../../benchmarks/turbo.9/android-arm64.md).
+`ANDROID_ARM64` delivers **1.84×** V8-v7, **1.77×** micro56, and **1.52×** JetStream-17 over Stock QuickJS-NG `0.17.0`, and **+26.2%** V8-v7 / **1.41×** micro56 / **−10.3%** JetStream-17 over Android `PORTABLE`. In a separate single-case follow-up binary (`8b121a08`, Hybrid GC fix), Android `typescript-octane` peak RSS dropped from **203.93 MiB → 146.16 MiB** (**−28.3%**). See [full per-workload report & binary SHA-256 receipts](../../benchmarks/turbo.9/android-arm64.md).
 
