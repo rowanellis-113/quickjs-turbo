@@ -19,6 +19,8 @@ DEFAULT_NDEBUG_ABI_ERRORS = (
     "effective NDEBUG ABI does not match pregen bundle",
     "MACOS_ARM64 requires NDEBUG (24-byte JSString ABI)",
     "MACOS_X86_64 requires NDEBUG (24-byte JSString layout)",
+    "macOS size: JSString",
+    "aarch64 size: JSString",
 )
 ARM64_FORBIDDEN_OPT_ERRORS = ("MACOS_ARM64 forbidden compile option '-fno-signed-zeros'",)
 _DIAG_LINE_RE = re.compile(
