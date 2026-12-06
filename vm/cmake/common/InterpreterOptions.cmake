@@ -121,8 +121,8 @@ if(frame_requested STREQUAL "AUTO" AND _qjs_darwin_multi_arch)
         set(QJS_INTERP_FRAME_${frame_option} OFF)
     endforeach()
     message(
-        STATUS "QuickJS frame backend: ${QJS_FRAME_BACKEND_EFFECTIVE} (requested ${frame_requested})"
-    )
+        STATUS
+            "QuickJS frame backend: ${QJS_FRAME_BACKEND_EFFECTIVE} (requested ${frame_requested})")
     file(
         WRITE "${CMAKE_CURRENT_BINARY_DIR}/interpreter-backend.json"
         "{\"schema\":1,\"requested\":\"${frame_requested}\",\"effective\":\"${QJS_FRAME_BACKEND_EFFECTIVE}\",\"fallback_reason\":\"${frame_unavailable}\"}\n"
@@ -134,7 +134,8 @@ if(frame_requested STREQUAL "MACOS_ARM64"
    OR (frame_requested STREQUAL "AUTO"
        AND _qjs_apple_target
        AND NOT _qjs_darwin_multi_arch
-       AND _qjs_darwin_target_arch MATCHES "^(arm64|aarch64|ARM64)$"))
+       AND _qjs_darwin_target_arch MATCHES "^(arm64|aarch64|ARM64)$"
+      ))
     include("${CMAKE_CURRENT_LIST_DIR}/../arm64/macos/InterpreterOptions.cmake")
     return()
 endif()
@@ -151,7 +152,8 @@ if(frame_requested STREQUAL "MACOS_X86_64"
    OR (frame_requested STREQUAL "AUTO"
        AND _qjs_apple_target
        AND NOT _qjs_darwin_multi_arch
-       AND _qjs_darwin_target_arch MATCHES "^(x86_64|AMD64)$"))
+       AND _qjs_darwin_target_arch MATCHES "^(x86_64|AMD64)$"
+      ))
     include("${CMAKE_CURRENT_LIST_DIR}/../x86/macos/InterpreterOptions.cmake")
     return()
 endif()

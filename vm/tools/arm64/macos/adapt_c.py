@@ -622,7 +622,9 @@ def adapt_c_entry_fast(raw, *, inline_counts=None):
         text = replace_exact(text, old, new, label)
     head_end = text.index("ARM_C_ENTRY JSValue JS_FrameAArch64GenericInvoke(")
     if "js_frame_shared_slot(" in text[:head_end]:
-        raise ValueError("Unexpected residual js_frame_shared_slot() call in hot macOS ARM64 C-entry")
+        raise ValueError(
+            "Unexpected residual js_frame_shared_slot() call in hot macOS ARM64 C-entry"
+        )
     return text
 
 
@@ -688,7 +690,7 @@ def _patch_framework_fastpaths(text):
         "        (uint32_t)((((uintptr_t)sh >> 5) ^ (uint32_t)prop ^ ((uint32_t)prop >> 8)) & 255u);\n"
         "    PrivFieldSlotCache *e = &js_priv_field_cache_tls_ptr()[idx];",
         '#include "macos-arm64-tls-ic.h"\n'
-        '_Static_assert(sizeof(PrivFieldSlotCache) * 256 <= QJS_MACOS_TLS_SIZE_PRIV_FIELD_CACHE,\n'
+        "_Static_assert(sizeof(PrivFieldSlotCache) * 256 <= QJS_MACOS_TLS_SIZE_PRIV_FIELD_CACHE,\n"
         '               "macOS ARM64 priv_field_cache size");\n'
         "static inline PrivFieldSlotCache *js_priv_field_cache_tls_ptr(void)\n"
         "{\n"
@@ -707,11 +709,7 @@ def _patch_framework_fastpaths(text):
     )
     text = replace_exact(
         text,
-        "        *out = js_dup(pr->u.value);\n"
-        "        return true;\n"
-        "    }\n"
-        "    return false;\n"
-        "}\n",
+        "        *out = js_dup(pr->u.value);\n        return true;\n    }\n    return false;\n}\n",
         "        *out = js_dup(pr->u.value);\n"
         "        return true;\n"
         "    }\n"
@@ -726,7 +724,7 @@ def _patch_framework_fastpaths(text):
     return replace_exact(
         text,
         "QJS_FAST_TLS_ARRAY(QJSJsonDeclineToken, qjs_json_decline_tok, 1, 24)",
-        '_Static_assert(sizeof(QJSJsonDeclineToken) <= QJS_MACOS_TLS_SIZE_JSON_DECLINE_TOK,\n'
+        "_Static_assert(sizeof(QJSJsonDeclineToken) <= QJS_MACOS_TLS_SIZE_JSON_DECLINE_TOK,\n"
         '               "macOS ARM64 json_decline_tok size");\n'
         "static inline QJSJsonDeclineToken *qjs_json_decline_tok_tls_ptr(void)\n"
         "{\n"
@@ -742,9 +740,9 @@ def _patch_string_key_lookup(text):
         "QJS_FAST_TLS_ARRAY(StrKeySlotCache, js_str_key_cache, 256, 8192)\n"
         "QJS_FAST_TLS_ARRAY(StrAtomCache, js_str_atom_cache, 256, 6144)",
         '#include "macos-arm64-tls-ic.h"\n'
-        '_Static_assert(sizeof(StrKeySlotCache) * 256 <= QJS_MACOS_TLS_SIZE_STR_KEY_CACHE,\n'
+        "_Static_assert(sizeof(StrKeySlotCache) * 256 <= QJS_MACOS_TLS_SIZE_STR_KEY_CACHE,\n"
         '               "macOS ARM64 str_key_cache size");\n'
-        '_Static_assert(sizeof(StrAtomCache) * 256 <= QJS_MACOS_TLS_SIZE_STR_ATOM_CACHE,\n'
+        "_Static_assert(sizeof(StrAtomCache) * 256 <= QJS_MACOS_TLS_SIZE_STR_ATOM_CACHE,\n"
         '               "macOS ARM64 str_atom_cache size");\n'
         "static inline StrKeySlotCache *js_str_key_cache_tls_ptr(void)\n"
         "{\n"
@@ -777,7 +775,7 @@ def _patch_regexp_header(text):
         text,
         "QJS_FAST_TLS_VAR(js_linux_regexp_empty_proto_cache_t, js_linux_regexp_empty_cache, 96)",
         '#include "macos-arm64-tls-ic.h"\n'
-        '_Static_assert(sizeof(js_linux_regexp_empty_proto_cache_t) <= QJS_MACOS_TLS_SIZE_LINUX_RE_EMPTY_CACHE,\n'
+        "_Static_assert(sizeof(js_linux_regexp_empty_proto_cache_t) <= QJS_MACOS_TLS_SIZE_LINUX_RE_EMPTY_CACHE,\n"
         '               "macOS ARM64 linux_re_empty_cache size");\n'
         "static inline js_linux_regexp_empty_proto_cache_t *js_linux_regexp_empty_cache_tls_ptr(void)\n"
         "{\n"
@@ -869,7 +867,7 @@ def _patch_core(text):
         '#include "quickjs-portable-js_regexp_Symbol_replace.h"',
         '#include "macos-arm64-tls-ic.h"\n'
         "#define QJS_FAST_TLS_VAR(type, name, bytes) \\\n"
-        '    _Static_assert(sizeof(type) <= QJS_MACOS_TLS_SIZE_REGEXP_EMPTY_CACHE, \\\n'
+        "    _Static_assert(sizeof(type) <= QJS_MACOS_TLS_SIZE_REGEXP_EMPTY_CACHE, \\\n"
         '                   "macOS ARM64 regexp_empty_cache size"); \\\n'
         "    static inline type *name##_tls_ptr(void) { \\\n"
         "        return QJS_MACOS_TLS_GLOBAL_PTR(QJS_MACOS_TLS_OFF_REGEXP_EMPTY_CACHE, type); \\\n"
@@ -935,7 +933,7 @@ def _patch_literals_header(text):
             "#ifdef QJS_AARCH64_VM_INSTRUMENT\n"
             "static _Thread_local FastCtorMeta fast_ctor_cache[256];\n"
             "#else\n"
-            '_Static_assert(sizeof(FastCtorMeta) * 256 <= QJS_MACOS_TLS_SIZE_FAST_CTOR_CACHE,\n'
+            "_Static_assert(sizeof(FastCtorMeta) * 256 <= QJS_MACOS_TLS_SIZE_FAST_CTOR_CACHE,\n"
             '               "macOS ARM64 fast_ctor_cache size");\n'
             "#endif",
             "fast_ctor_cache decl",
@@ -978,7 +976,7 @@ def _patch_literals_header(text):
         ),
         (
             "static inline int js_fast_instanceof_impl(JSContext *ctx, JSRuntime *rt, JSValue *sp)",
-            '_Static_assert(sizeof(FastInstOfEntry) * 64 <= QJS_MACOS_TLS_SIZE_FAST_INSTOF_CACHE,\n'
+            "_Static_assert(sizeof(FastInstOfEntry) * 64 <= QJS_MACOS_TLS_SIZE_FAST_INSTOF_CACHE,\n"
             '               "macOS ARM64 fast_instof_cache size");\n'
             "static inline int js_fast_instanceof_impl(JSContext *ctx, JSRuntime *rt, JSValue *sp, FastInstOfEntry *instof_cache)",
             "js_fast_instanceof_impl sig",
@@ -1018,7 +1016,7 @@ def _patch_literals_header(text):
             "#ifdef QJS_AARCH64_VM_INSTRUMENT\n"
             "static _Thread_local FastGetFieldCache fg_cache[32];\n"
             "#else\n"
-            '_Static_assert(sizeof(FastGetFieldCache) * 32 <= QJS_MACOS_TLS_SIZE_FG_CACHE,\n'
+            "_Static_assert(sizeof(FastGetFieldCache) * 32 <= QJS_MACOS_TLS_SIZE_FG_CACHE,\n"
             '               "macOS ARM64 fg_cache size");\n'
             "#endif",
             "fg_cache decl",
@@ -1046,7 +1044,7 @@ def _patch_literals_header(text):
             "#ifdef QJS_AARCH64_VM_INSTRUMENT\n"
             "static _Thread_local CLCacheEntry cl_cache[64];\n"
             "#else\n"
-            '_Static_assert(sizeof(CLCacheEntry) * 64 <= QJS_MACOS_TLS_SIZE_CL_CACHE,\n'
+            "_Static_assert(sizeof(CLCacheEntry) * 64 <= QJS_MACOS_TLS_SIZE_CL_CACHE,\n"
             '               "macOS ARM64 cl_cache size");\n'
             "#endif",
             "cl_cache decl",
@@ -1118,9 +1116,7 @@ def adapt_c_tree(source, output):
             )
             transformed = rewrite_includes(transformed, src_path.parent, source, adapt_included_rel)
         elif rel_path == "src/common/internal/framework-fastpaths.inc":
-            transformed = _patch_framework_fastpaths(
-                adapt_c_text(raw, inline_counts=inline_counts)
-            )
+            transformed = _patch_framework_fastpaths(adapt_c_text(raw, inline_counts=inline_counts))
             transformed = rewrite_includes(transformed, src_path.parent, source, adapt_included_rel)
         elif rel_path == "src/common/property/string-key-lookup.inc":
             transformed = _patch_string_key_lookup(adapt_c_text(raw, inline_counts=inline_counts))

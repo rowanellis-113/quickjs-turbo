@@ -110,9 +110,7 @@ def render_tls_source():
             decl = f"    {ctype} {name}[{count}];"
         fields.append(f"{decl:<42s}/* {TLS_SIZES[name]} B @ {TLS_OFFSETS[name]} */")
         if TLS_OFFSETS[name] > 0:
-            checks.append(
-                f"offsetof(QJSMacosArm64FastVMTLS, {name}) == QJS_MACOS_TLS_OFF_{upper}"
-            )
+            checks.append(f"offsetof(QJSMacosArm64FastVMTLS, {name}) == QJS_MACOS_TLS_OFF_{upper}")
     fields_block = "\n".join(fields)
     checks_block = " &&\n                   ".join(checks)
     return (

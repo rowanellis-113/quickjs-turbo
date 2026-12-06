@@ -41,11 +41,11 @@ build_root=$(python3 -c 'import os,sys; print(os.path.abspath(sys.argv[1]))' "$b
 out_dir=$(python3 -c 'import os,sys; print(os.path.abspath(sys.argv[1]))' "$out_dir")
 ios_target=${IOS_DEPLOYMENT_TARGET:-14.0}
 macos_target=${MACOS_DEPLOYMENT_TARGET:-12.0}
-jobs=${QJS_BUILD_JOBS:-$(sysctl -n hw.logicalcpu 2>/dev/null || echo 4)}
+jobs=${QJS_BUILD_JOBS:-$(sysctl -n hw.logicalcpu 2> /dev/null || echo 4)}
 
 write_modulemap() {
     local inc_dir="$1"
-    cat >"$inc_dir/module.modulemap" <<'EOF'
+    cat > "$inc_dir/module.modulemap" << 'EOF'
 module QuickJSTurbo {
     header "quickjs.h"
     header "quickjs-turbo.h"

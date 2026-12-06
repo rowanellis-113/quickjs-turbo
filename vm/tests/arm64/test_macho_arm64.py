@@ -132,11 +132,9 @@ fast_slow_sample = (
     "static inline JSValue qjs_fast_op_idx_to_str(void *ctx, unsigned idx) { return 0; }\n"
 )
 fast_inline_hits = {}
-adapted_fast = adapt_c_text(
-    fast_slow_sample, is_fast_slow_ops=True, inline_counts=fast_inline_hits
-)
+adapted_fast = adapt_c_text(fast_slow_sample, is_fast_slow_ops=True, inline_counts=fast_inline_hits)
 assert (
-    '#elif defined(__APPLE__)\n#define QJS_FAST_SLOW_OP_ATTR \\\n'
+    "#elif defined(__APPLE__)\n#define QJS_FAST_SLOW_OP_ATTR \\\n"
     '    __attribute__((visibility("hidden"), noinline, '
     'section("__TEXT,__qjs_opt,regular,pure_instructions")))'
 ) in adapted_fast, adapted_fast
@@ -177,9 +175,9 @@ for fn in (
     "js_object_create",
     "js_reflect_apply",
 ):
-    assert (
-        f'__attribute__((used, noinline, visibility("hidden"))) JSValue {fn}(' in adapted_core
-    ), fn
+    assert f'__attribute__((used, noinline, visibility("hidden"))) JSValue {fn}(' in adapted_core, (
+        fn
+    )
 for k in (
     "qjs_int_to_string_fast",
     "js_new_string_char",

@@ -7,7 +7,7 @@ task_build=${1:-"$task_repo/build/macos-arm64-native"}
 task_prefix=${2:-"$task_build/install"}
 task_build=$(python3 -c 'import os,sys; print(os.path.abspath(sys.argv[1]))' "$task_build")
 task_prefix=$(python3 -c 'import os,sys; print(os.path.abspath(sys.argv[1]))' "$task_prefix")
-jobs=${QJS_BUILD_JOBS:-$(sysctl -n hw.logicalcpu 2>/dev/null || echo 4)}
+jobs=${QJS_BUILD_JOBS:-$(sysctl -n hw.logicalcpu 2> /dev/null || echo 4)}
 
 cmake -S "$task_root" -B "$task_build" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
