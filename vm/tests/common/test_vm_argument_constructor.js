@@ -166,5 +166,33 @@
     },
   });
   ok(new proxy(83).value === 83 && proxyCalls === 1);
+  // Vary the remaining frame-segment space before forwarding initialize.apply.
+  function Forwarded() {
+    this.initialize.apply(this, arguments);
+  }
+  const marker = {};
+  Forwarded.prototype.initialize = function (value, fail) {
+    this.box = { value };
+    if (fail) throw value;
+  };
+  function descend(depth, fail) {
+    if (!depth) return new Forwarded(marker, fail);
+    const object = descend(depth - 1, fail);
+    if (object.box.value !== marker) throw Error("lost forwarded argument");
+    return object;
+  }
+  for (let round = 0; round < 12; ++round) {
+    for (let depth = 48; depth >= 0; --depth) {
+      const fail = (depth + round) % 5 === 0;
+      let caught = false;
+      try {
+        descend(depth, fail);
+      } catch (e) {
+        if (e !== marker) throw e;
+        caught = true;
+      }
+      ok(caught === fail);
+    }
+  }
   globalThis.ARGUMENT_CONSTRUCTOR_CHECKS = checks;
 })();

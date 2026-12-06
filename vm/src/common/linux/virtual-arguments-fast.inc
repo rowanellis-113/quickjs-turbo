@@ -47,6 +47,24 @@ _Static_assert(sizeof(JSStackFrame) == QJS_ABI_SIZE_JSStackFrame && FRAME_FORWAR
                    FRAME_ROOT_OFFSET == 62 && FRAME_FLAGS_OFFSET == 63,
                "virtual arguments uses the qualified logical frame ABI");
 
+#if defined(__APPLE__) && defined(__aarch64__)
+/* The caller has proved that both frames fit in this empty segment.
+   Keep the live parent published until the ordinary push succeeds. */
+static FRAME_CODE bool js_macos_push_forward_successor(JSFrameRegisterState *state,
+                                                       JSFrameSegment *next, JSValueConst func,
+                                                       JSValueConst receiver, JSFunctionBytecode *b,
+                                                       unsigned argc, JSValueConst *argv)
+{
+    JSFrameRegisterState pending = *state;
+    pending.segment = next;
+    if (!js_frame_arguments_push(&pending, func, receiver, b, argc, argv, JS_CALL_FLAG_COPY_ARGV,
+                                 false))
+        return false;
+    *state = pending;
+    return true;
+}
+#endif
+
 static FRAME_CODE int js_linux_virtual_arguments_step(JSFrameRegisterState *state)
 {
     JSFrame *parent = state->frame;
@@ -186,8 +204,17 @@ va_cached_hit: {
                      sizeof(JSValue) * (capacity + b->var_count + b->stack_size) +
                      FRAME_CAPTURE_BYTES(b);
     size_t need = regular + FRAME_FORWARD_BYTES;
+#if defined(__APPLE__) && defined(__aarch64__)
+    JSFrameSegment *next = NULL;
+    if (need > state->segment->capacity - state->segment->used) {
+        next = state->segment->next;
+        if (!next || next->used || next->capacity < need)
+            return 0;
+    }
+#else
     if (need > state->segment->capacity - state->segment->used)
         return 0;
+#endif
     js_frame_begin_c(state);
     if (js_check_stack_overflow(rt, need + 8192)) {
         js_frame_finish_c(state);
@@ -205,8 +232,16 @@ va_cached_hit: {
     parent->sf.cur_sp = sp + 4;
     parent->pending = 4;
     ctx->interrupt_counter--;
-    if (!js_frame_arguments_push(state, func, receiver, b, length, vc(parent->sf.arg_buf),
-                                 JS_CALL_FLAG_COPY_ARGV, false)) {
+    bool pushed;
+#if defined(__APPLE__) && defined(__aarch64__)
+    if (next)
+        pushed = js_macos_push_forward_successor(state, next, func, receiver, b, length,
+                                                 vc(parent->sf.arg_buf));
+    else
+#endif
+        pushed = js_frame_arguments_push(state, func, receiver, b, length, vc(parent->sf.arg_buf),
+                                         JS_CALL_FLAG_COPY_ARGV, false);
+    if (!pushed) {
         state->pc = p + 20;
         state->sp = sp + 4;
         state->exception_pending = true;

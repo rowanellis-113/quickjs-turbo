@@ -33,7 +33,7 @@
     "src/common/call/fast-for-of-next.inc": "2789b22caca478476eae39c499db5874204d16ac27998e006d1c56e8ffcdf56f",
     "src/common/kernel/fast-construct.inc": "573eafa62dc3286e37e63c8c37a6eda3d3eac527d385bbe54adfacc33a3a875c",
     "src/common/kernel/fast-array-from.inc": "998c6c39e22f82656797184d7885550b534097cad1f596170100dac60733232e",
-    "src/common/linux/virtual-arguments-fast.inc": "7944220e9bcb6de469351f0202991b602b2135e363643a8091d61d1dd7ffb695",
+    "src/common/linux/virtual-arguments-fast.inc": "a936be6683189e6c56368d3074671c272c16165f51ed688609d0f3d386850740",
     "src/arm64/linux/interpreter-literals-fast.inc": "c1b61ab348f524b22b9ee5c34b84ccff76840da93498587eea3c96ba7abf08bd",
     "src/arm64/linux/interpreter-c-entry-fast.inc": "ac3dd5fb5532852eb89911e9af225d9e30e34e1892abb09fc62a6f26d87dbd89",
     "src/arm64/linux/interpreter-call-leaves-fast.inc": "7c89c97d73c6ec8181508035d6883b389ca8922dec136bce944dbd6fa5013d93"
