@@ -1005,6 +1005,23 @@ if(QJS_PROPERTY_IC)
                          PROPERTIES ENVIRONMENT "QJS_DISABLE_OWN_BYTECODE_TAIL=1")
 endif()
 
+add_test(NAME interpreter-string-key-numeric
+         COMMAND qjs_exe "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_string_key_numeric.js")
+add_test(NAME interpreter-string-key-numeric-c
+         COMMAND qjs_exe "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_string_key_numeric.js")
+set_tests_properties(
+    interpreter-string-key-numeric-c
+    PROPERTIES ENVIRONMENT "QJS_DISABLE_INTERP_FRAME=1;QJS_DISABLE_INTERNAL_INTERP=1")
+add_test(NAME interpreter-string-key-numeric-disabled
+         COMMAND qjs_exe "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_string_key_numeric.js")
+set_tests_properties(interpreter-string-key-numeric-disabled
+                     PROPERTIES ENVIRONMENT "QJS_DISABLE_STRING_KEY_FAST=1")
+set_tests_properties(
+    interpreter-string-key-numeric interpreter-string-key-numeric-c
+    interpreter-string-key-numeric-disabled
+    PROPERTIES PASS_REGULAR_EXPRESSION "STRING_KEY_NUMERIC_OK" FAIL_REGULAR_EXPRESSION
+               "FAIL|Error:|Assertion failed")
+
 add_test(NAME interpreter-p0-p2-opt
          COMMAND qjs_exe "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_vm_interp_p0_p2.js")
 add_test(NAME interpreter-bigint-boundaries
