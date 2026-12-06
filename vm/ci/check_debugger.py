@@ -21,7 +21,7 @@ CASES = {
 # multi-platform interpreter opts, MinGW arena tuning, shared-source compiler
 # memory, ArrayBuffer view/transfer safety, and runtime-owned OOM-proof hard
 # unwind overlays), excluding its absolute #line path.
-OFF_CORE_SHA256 = "0dff361202ec2b4e89ae2e18b454f1f37d603e31819e28eb88bed576cdc551b4"
+OFF_CORE_SHA256 = "a370b85b8111069a8b0c98ceb9d907f5e812d51bdff386717ea3716afd5a13a8"
 FORBIDDEN_CDP_CORE_SYMBOL_RE = re.compile(
     r"cdp_server|QJS_CdpStart|QJS_CdpStop|QJS_CdpPoll|QJS_CdpWaitForAttach|"
     r"pthread|socket|listen|bind|setsockopt|accept"

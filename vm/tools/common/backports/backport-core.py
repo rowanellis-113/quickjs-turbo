@@ -1985,13 +1985,110 @@ if patched.count(hu_tlamod_old) != 1:
     raise ValueError("js_inner_module_evaluation tla hard unwind anchor changed")
 patched = patched.replace(hu_tlamod_old, hu_tlamod_new, 1)
 
+hu_prejsil_old = "static JSValue promise_reaction_job(JSContext *ctx, int argc,"
+hu_prejsil_new = (
+    "static void qjs_promise_reject_silent(JSContext *ctx, JSValueConst promise, JSValueConst value) { JSPromiseData *s = JS_GetOpaque(promise, JS_CLASS_PROMISE); struct list_head *el, *el1; int i; if (!s || s->promise_state != JS_PROMISE_PENDING) return; set_value(ctx, &s->promise_result, js_dup(value)); s->promise_state = JS_PROMISE_REJECTED; s->is_handled = true; for (i = 0; i < 2; i++) { list_for_each_safe(el, el1, &s->promise_reactions[i]) { JSPromiseReactionData *rd = list_entry(el, JSPromiseReactionData, link); list_del(&rd->link); promise_reaction_data_free(ctx->rt, rd); } } } "
+    "static JSValue promise_reaction_job(JSContext *ctx, int argc,"
+)
+assert hu_prejsil_old.count("\n") == hu_prejsil_new.count("\n")
+if patched.count(hu_prejsil_old) != 1:
+    raise ValueError("promise_reaction_job hard unwind anchor changed")
+patched = patched.replace(hu_prejsil_old, hu_prejsil_new, 1)
+
+hu_modhelp_old = "static void js_promise_set_handled(JSContext *ctx, JSValueConst promise);"
+hu_modhelp_new = (
+    "static void js_promise_set_handled(JSContext *ctx, JSValueConst promise); "
+    "static void qjs_promise_reject_silent(JSContext *ctx, JSValueConst promise, JSValueConst value); "
+    'static JSValue qjs_module_hard_unwind_error(JSContext *ctx) { JSRuntime *rt = ctx->rt; JSValue saved_exc = rt->current_exception; uint8_t saved_hu = rt->hard_unwind_active; JSValue err; rt->current_exception = JS_UNINITIALIZED; rt->hard_unwind_active = 0; rt->suppress_debug_throw_depth++; err = JS_MakeError2(ctx, JS_INTERNAL_ERROR, false, "interrupted"); if (JS_IsException(err)) { JS_FreeValue(ctx, rt->current_exception); rt->current_exception = JS_UNINITIALIZED; err = JS_UNDEFINED; } rt->suppress_debug_throw_depth--; rt->current_exception = saved_exc; rt->hard_unwind_active = saved_hu; return err; } '
+    "static void qjs_module_fail_hard_unwind_async_rec(JSContext *ctx, JSModuleDef *module, JSValueConst error) { int i; if (!module || module->status == JS_MODULE_STATUS_EVALUATED) return; module->async_evaluation = false; module->eval_has_exception = true; module->eval_exception = js_dup(error); module->status = JS_MODULE_STATUS_EVALUATED; for (i = 0; i < module->async_parent_modules_count; i++) qjs_module_fail_hard_unwind_async_rec(ctx, module->async_parent_modules[i], error); if (module->cycle_root && module->cycle_root != module && module->cycle_root->status != JS_MODULE_STATUS_EVALUATED) qjs_module_fail_hard_unwind_async_rec(ctx, module->cycle_root, error); if (!JS_IsUndefined(module->promise)) qjs_promise_reject_silent(ctx, module->promise, error); } "
+    "static void qjs_module_fail_hard_unwind_async_func(JSContext *ctx, JSValueConst cur_func) { struct list_head *el; if (JS_VALUE_GET_TAG(cur_func) != JS_TAG_OBJECT) return; list_for_each(el, &ctx->loaded_modules) { JSModuleDef *m = list_entry(el, JSModuleDef, link); if (m->status == JS_MODULE_STATUS_EVALUATING_ASYNC && JS_VALUE_GET_TAG(m->func_obj) == JS_TAG_OBJECT && JS_VALUE_GET_OBJ(m->func_obj) == JS_VALUE_GET_OBJ(cur_func)) { JSValue fail_err = qjs_module_hard_unwind_error(ctx); qjs_module_fail_hard_unwind_async_rec(ctx, m, fail_err); JS_FreeValue(ctx, fail_err); break; } } }"
+)
+assert hu_modhelp_old.count("\n") == hu_modhelp_new.count("\n")
+if patched.count(hu_modhelp_old) != 1:
+    raise ValueError("module hard unwind helpers anchor changed")
+patched = patched.replace(hu_modhelp_old, hu_modhelp_new, 1)
+
+hu_afres_old = (
+    "static bool js_async_function_resume(JSContext *ctx, JSAsyncFunctionData *s)\n"
+    "{\n"
+    "    bool is_success = true;\n"
+    "    JSValue func_ret, ret2;\n"
+    "\n"
+    "    func_ret = async_func_resume(ctx, &s->func_state);\n"
+    "    if (JS_IsException(func_ret)) {\n"
+    "    fail:\n"
+    "        if (unlikely(JS_IsUncatchableError(ctx->rt->current_exception))) {\n"
+    "            is_success = false;"
+)
+hu_afres_new = (
+    "static void qjs_module_fail_hard_unwind_async_func(JSContext *ctx, JSValueConst cur_func); static bool js_async_function_resume(JSContext *ctx, JSAsyncFunctionData *s)\n"
+    "{\n"
+    "    bool is_success = true;\n"
+    "    JSValue func_ret, ret2;\n"
+    "\n"
+    "    func_ret = async_func_resume(ctx, &s->func_state);\n"
+    "    if (JS_IsException(func_ret)) {\n"
+    "    fail:\n"
+    "        if (unlikely(JS_IsUncatchableError(ctx->rt->current_exception))) {\n"
+    "            is_success = false; if (unlikely(ctx->rt->hard_unwind_active)) qjs_module_fail_hard_unwind_async_func(ctx, s->func_state.frame.cur_func);"
+)
+assert hu_afres_old.count("\n") == hu_afres_new.count("\n")
+if patched.count(hu_afres_old) != 1:
+    raise ValueError("js_async_function_resume hard unwind anchor changed")
+patched = patched.replace(hu_afres_old, hu_afres_new, 1)
+
+hu_amodful_old = (
+    "        } else if (m->has_tla) {\n"
+    "            js_execute_async_module(ctx, m);\n"
+    "        } else {\n"
+    "            JSValue error;\n"
+    "            if (js_execute_sync_module(ctx, m, &error) < 0) {\n"
+    "                JSValue m_obj = JS_NewModuleValue(ctx, m);\n"
+    "                js_async_module_execution_rejected(ctx, JS_UNDEFINED,\n"
+    "                                                   1, vc(&error),\n"
+    "                                                   0, vc(&m_obj));\n"
+    "                JS_FreeValue(ctx, m_obj);\n"
+    "                JS_FreeValue(ctx, error);\n"
+    "            } else {\n"
+    "                js_set_module_evaluated(ctx, m);\n"
+    "            }\n"
+    "        }\n"
+    "    }\n"
+    "    js_free(ctx, exec_list->tab);\n"
+    "    return JS_UNDEFINED;"
+)
+hu_amodful_new = (
+    "        } else if (m->has_tla) {\n"
+    "            if (js_execute_async_module(ctx, m) < 0 && unlikely(ctx->rt->hard_unwind_active)) { JSValue fail_err = qjs_module_hard_unwind_error(ctx); for (; i < exec_list->count; i++) qjs_module_fail_hard_unwind_async_rec(ctx, exec_list->tab[i], fail_err); JS_FreeValue(ctx, fail_err); js_free(ctx, exec_list->tab); return JS_EXCEPTION; }\n"
+    "        } else {\n"
+    "            JSValue error;\n"
+    "            if (js_execute_sync_module(ctx, m, &error) < 0) {\n"
+    "                if (unlikely(ctx->rt->hard_unwind_active)) { JSValue fail_err = qjs_module_hard_unwind_error(ctx); JS_FreeValue(ctx, error); for (; i < exec_list->count; i++) qjs_module_fail_hard_unwind_async_rec(ctx, exec_list->tab[i], fail_err); JS_FreeValue(ctx, fail_err); js_free(ctx, exec_list->tab); return JS_EXCEPTION; } JSValue m_obj = JS_NewModuleValue(ctx, m);\n"
+    "                js_async_module_execution_rejected(ctx, JS_UNDEFINED,\n"
+    "                                                   1, vc(&error),\n"
+    "                                                   0, vc(&m_obj));\n"
+    "                JS_FreeValue(ctx, m_obj);\n"
+    "                JS_FreeValue(ctx, error);\n"
+    "            } else {\n"
+    "                js_set_module_evaluated(ctx, m);\n"
+    "            }\n"
+    "        }\n"
+    "    }\n"
+    "    js_free(ctx, exec_list->tab);\n"
+    "    return unlikely(ctx->rt->hard_unwind_active) ? JS_EXCEPTION : JS_UNDEFINED;"
+)
+assert hu_amodful_old.count("\n") == hu_amodful_new.count("\n")
+if patched.count(hu_amodful_old) != 1:
+    raise ValueError("js_async_module_execution_fulfilled hard unwind anchor changed")
+patched = patched.replace(hu_amodful_old, hu_amodful_new, 1)
+
 hu_evalmod_old = (
     "    if (js_inner_module_evaluation(ctx, m, 0, &stack_top, &result) < 0) {\n"
     "        while (stack_top != NULL) {"
 )
 hu_evalmod_new = (
     "    if (js_inner_module_evaluation(ctx, m, 0, &stack_top, &result) < 0) {\n"
-    "        if (unlikely(ctx->rt->hard_unwind_active)) { while (stack_top != NULL) { m1 = stack_top; m1->status = JS_MODULE_STATUS_EVALUATED; m1->cycle_root = m; stack_top = m1->stack_prev; } return JS_EXCEPTION; } while (stack_top != NULL) {"
+    "        if (unlikely(ctx->rt->hard_unwind_active)) { JSValue fail_err = qjs_module_hard_unwind_error(ctx); while (stack_top != NULL) { m1 = stack_top; m1->status = JS_MODULE_STATUS_EVALUATED; m1->async_evaluation = false; m1->eval_has_exception = true; m1->eval_exception = js_dup(fail_err); m1->cycle_root = m; stack_top = m1->stack_prev; } if (!m->eval_has_exception) { m->status = JS_MODULE_STATUS_EVALUATED; m->async_evaluation = false; m->eval_has_exception = true; m->eval_exception = js_dup(fail_err); m->cycle_root = m; } qjs_promise_reject_silent(ctx, m->promise, fail_err); JS_FreeValue(ctx, fail_err); return JS_EXCEPTION; } while (stack_top != NULL) {"
 )
 assert hu_evalmod_old.count("\n") == hu_evalmod_new.count("\n")
 if patched.count(hu_evalmod_old) != 1:

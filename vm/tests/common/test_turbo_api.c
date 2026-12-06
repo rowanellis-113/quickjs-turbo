@@ -5170,6 +5170,251 @@ static void test_hard_unwind_oom_and_diagnostics(void)
     }
 }
 
+typedef struct TestMemModule {
+    const char *name;
+    const char *src;
+} TestMemModule;
+
+static JSModuleDef *hu_mem_module_loader(JSContext *ctx, const char *module_name, void *opaque)
+{
+    const TestMemModule *mods = (const TestMemModule *)opaque;
+    for (int i = 0; mods[i].name != NULL; i++) {
+        if (strcmp(mods[i].name, module_name) == 0) {
+            JSValue func_val = JS_Eval(ctx, mods[i].src, strlen(mods[i].src), module_name,
+                                       JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
+            if (JS_IsException(func_val))
+                return NULL;
+            JSModuleDef *m = (JSModuleDef *)JS_VALUE_GET_PTR(func_val);
+            JS_FreeValue(ctx, func_val);
+            return m;
+        }
+    }
+    JS_ThrowReferenceError(ctx, "module not found: %s", module_name);
+    return NULL;
+}
+
+static JSPromiseStateEnum hu_load_module_and_drain(JSRuntime *rt, JSContext *ctx, const char *name,
+                                                   int *out_job_rc, JSContext **out_jctx)
+{
+    JSValue p = JS_LoadModule(ctx, "<host>", name, JS_UNDEFINED);
+    if (JS_IsException(p)) {
+        if (out_job_rc)
+            *out_job_rc = 0;
+        if (out_jctx)
+            *out_jctx = ctx;
+        return (JSPromiseStateEnum)-1;
+    }
+    JSContext *jctx = NULL;
+    int jrc = 0;
+    while ((jrc = JS_ExecutePendingJob(rt, &jctx)) > 0) {}
+    if (out_job_rc)
+        *out_job_rc = jrc;
+    if (out_jctx)
+        *out_jctx = jctx;
+    JSPromiseStateEnum st = JS_PromiseState(ctx, p);
+    JS_FreeValue(ctx, p);
+    return st;
+}
+
+static void test_hard_unwind_module_evaluation(void)
+{
+    /* P1-01 matrix: 5 independent runtimes covering normal, normal throw 7,
+     * sync hard unwind, pre-await TLA hard unwind, and post-await TLA hard unwind. */
+    struct {
+        const char *base_src;
+        int arm_sync_interrupt;
+        int arm_job_interrupt;
+        int expect_first_exc;
+        int expect_first_job_neg1;
+        JSPromiseStateEnum expect_first_state;
+        JSPromiseStateEnum expect_reload_state;
+        JSPromiseStateEnum expect_dep_state;
+        int expect_base_done;
+        int expect_dep_ran;
+    } cases[5] = {
+        /* 0. Normal completion */
+        {"globalThis.__mDone = 1; export const v = 42;\n", 0, 0, 0, 0, JS_PROMISE_FULFILLED,
+         JS_PROMISE_FULFILLED, JS_PROMISE_FULFILLED, 1, 1},
+        /* 1. Normal exception throw 7 */
+        {"throw 7; globalThis.__mDone = 1; export const v = 42;\n", 0, 0, 0, 0, JS_PROMISE_REJECTED,
+         JS_PROMISE_REJECTED, JS_PROMISE_REJECTED, 0, 0},
+        /* 2. Sync hard unwind, consumed by host -> deterministic failure cached */
+        {"for (let i = 0; i < 1e9; i++) {} globalThis.__mDone = 1; export const v = 42;\n", 1, 0, 1,
+         0, (JSPromiseStateEnum)-1, JS_PROMISE_REJECTED, JS_PROMISE_REJECTED, 0, 0},
+        /* 3. TLA hard unwind BEFORE first await, consumed by host -> deterministic failure */
+        {"for (let i = 0; i < 1e9; i++) {} await Promise.resolve(1); globalThis.__mDone = 1; export const v = 42;\n",
+         1, 0, 1, 0, (JSPromiseStateEnum)-1, JS_PROMISE_REJECTED, JS_PROMISE_REJECTED, 0, 0},
+        /* 4. TLA hard unwind AFTER first await, consumed by host -> deterministic failure */
+        {"await Promise.resolve(1); for (let i = 0; i < 1e9; i++) {} globalThis.__mDone = 1; export const v = 42;\n",
+         0, 1, 0, 1, JS_PROMISE_PENDING, JS_PROMISE_REJECTED, JS_PROMISE_REJECTED, 0, 0},
+    };
+
+    for (int ci = 0; ci < 5; ci++) {
+        JSRuntime *rt = JS_NewRuntime();
+        JSContext *ctx = JS_NewContext(rt);
+        JSHardUnwindDiag diag;
+        int countdown = 0;
+        TestMemModule mods[] = {
+            {"base.js", cases[ci].base_src},
+            {"dep.js", "import 'base.js'; globalThis.__mDepRan = 1;\n"},
+            {"indep.js", "globalThis.__mIndepRan = 1;\n"},
+            {NULL, NULL},
+        };
+        JS_SetModuleLoaderFunc(rt, NULL, hu_mem_module_loader, mods);
+        JS_SetInterruptHandler(rt, hu_interrupt_handler, &countdown);
+        const char *init_js =
+            "globalThis.__mDone = 0; globalThis.__mDepRan = 0; globalThis.__mIndepRan = 0;";
+        JSValue init_v = JS_Eval(ctx, init_js, strlen(init_js), "init.js", JS_EVAL_TYPE_GLOBAL);
+        assert(!JS_IsException(init_v));
+        JS_FreeValue(ctx, init_v);
+
+        g_hu_interrupt_fire = cases[ci].arm_sync_interrupt;
+        countdown = 0;
+        JSValue p1 = JS_LoadModule(ctx, "<host>", "base.js", JS_UNDEFINED);
+        g_hu_interrupt_fire = 0;
+        if (cases[ci].expect_first_exc) {
+            assert(JS_IsException(p1));
+            assert(JS_ConsumeHardUnwindException(ctx, &diag) == 1);
+            assert(JS_ConsumeHardUnwindException(ctx, &diag) == 0);
+            JSContext *jctx = NULL;
+            int jrc = 0;
+            while ((jrc = JS_ExecutePendingJob(rt, &jctx)) > 0) {}
+            assert(jrc == 0);
+        } else {
+            assert(!JS_IsException(p1));
+            g_hu_interrupt_fire = cases[ci].arm_job_interrupt;
+            countdown = 0;
+            JSContext *jctx = NULL;
+            int jrc = 0;
+            while ((jrc = JS_ExecutePendingJob(rt, &jctx)) > 0) {}
+            g_hu_interrupt_fire = 0;
+            if (cases[ci].expect_first_job_neg1) {
+                assert(jrc == -1);
+                assert(jctx == ctx);
+                assert(JS_ConsumeHardUnwindException(ctx, &diag) == 1);
+                assert(JS_ConsumeHardUnwindException(ctx, &diag) == 0);
+            } else {
+                assert(jrc == 0);
+                assert(JS_ConsumeHardUnwindException(ctx, &diag) == 0);
+                assert(JS_PromiseState(ctx, p1) == cases[ci].expect_first_state);
+            }
+            JS_FreeValue(ctx, p1);
+        }
+
+        /* Reload original module in same Context */
+        int jrc2 = 0;
+        JSPromiseStateEnum st_reload = hu_load_module_and_drain(rt, ctx, "base.js", &jrc2, NULL);
+        assert(jrc2 == 0);
+        assert(st_reload == cases[ci].expect_reload_state);
+
+        /* Load static dependent module in same Context */
+        int jrc3 = 0;
+        JSPromiseStateEnum st_dep = hu_load_module_and_drain(rt, ctx, "dep.js", &jrc3, NULL);
+        assert(jrc3 == 0);
+        assert(st_dep == cases[ci].expect_dep_state);
+
+        /* Load unrelated module in same Context -> must always fulfill */
+        int jrc4 = 0;
+        JSPromiseStateEnum st_indep = hu_load_module_and_drain(rt, ctx, "indep.js", &jrc4, NULL);
+        assert(jrc4 == 0);
+        assert(st_indep == JS_PROMISE_FULFILLED);
+
+        assert(eval_int32(ctx, "__mDone", "chk_md.js") == cases[ci].expect_base_done);
+        assert(eval_int32(ctx, "__mDepRan", "chk_mr.js") == cases[ci].expect_dep_ran);
+        assert(eval_int32(ctx, "__mIndepRan", "chk_mi.js") == 1);
+        assert(JS_ConsumeHardUnwindException(ctx, &diag) == 0);
+
+        JS_SetInterruptHandler(rt, NULL, NULL);
+        JS_FreeContext(ctx);
+        JS_FreeRuntime(rt);
+    }
+
+    /* P1-02 matrix: Async dependency fulfills -> parent module interrupted in microtask.
+     * Both sync parent and TLA parent MUST cause JS_ExecutePendingJob to return -1 with
+     * correct ctx on BOTH Debugger OFF and Debugger ON, and consume hard unwind once. */
+    const char *parent_srcs[2] = {
+        /* 0. Sync parent after async dep */
+        "import { d } from 'adep.js'; for (let i = 0; i < 1e9; i++) {} globalThis.__pDone = d;\n",
+        /* 1. TLA parent after async dep (interrupted before parent's own await) */
+        "import { d } from 'adep.js'; for (let i = 0; i < 1e9; i++) {} await Promise.resolve(2); globalThis.__pDone = d;\n",
+    };
+    for (int pi = 0; pi < 2; pi++) {
+        JSRuntime *rt = JS_NewRuntime();
+        JSContext *ctx = JS_NewContext(rt);
+        JSHardUnwindDiag diag;
+        int countdown = 0;
+        TestMemModule mods[] = {
+            {"adep.js",
+             "await Promise.resolve(1); globalThis.__adDone = 1; export const d = 10;\n"},
+            {"parent.js", parent_srcs[pi]},
+            {"consumer.js", "import 'parent.js'; globalThis.__cRan = 1;\n"},
+            {NULL, NULL},
+        };
+        JS_SetModuleLoaderFunc(rt, NULL, hu_mem_module_loader, mods);
+        JS_SetInterruptHandler(rt, hu_interrupt_handler, &countdown);
+        const char *init_pjs =
+            "globalThis.__adDone = 0; globalThis.__pDone = 0; globalThis.__cRan = 0;";
+        JSValue init_v = JS_Eval(ctx, init_pjs, strlen(init_pjs), "init_p.js", JS_EVAL_TYPE_GLOBAL);
+        assert(!JS_IsException(init_v));
+        JS_FreeValue(ctx, init_v);
+
+        JSValue p = JS_LoadModule(ctx, "<host>", "parent.js", JS_UNDEFINED);
+        assert(!JS_IsException(p));
+        g_hu_interrupt_fire = 1;
+        countdown = 0;
+        JSContext *jctx = NULL;
+        int jrc = 0;
+        while ((jrc = JS_ExecutePendingJob(rt, &jctx)) > 0) {}
+        g_hu_interrupt_fire = 0;
+        assert(jrc == -1);
+        assert(jctx == ctx);
+        assert(JS_ConsumeHardUnwindException(ctx, &diag) == 1);
+        assert(JS_ConsumeHardUnwindException(ctx, &diag) == 0);
+        JS_FreeValue(ctx, p);
+
+        /* Drain any remaining jobs cleanly */
+        while ((jrc = JS_ExecutePendingJob(rt, &jctx)) > 0) {}
+        assert(jrc == 0);
+        assert(eval_int32(ctx, "__adDone", "chk_ad.js") == 1);
+        assert(eval_int32(ctx, "__pDone", "chk_pd.js") == 0);
+
+        /* Reload parent and load new consumer -> both deterministically rejected, consumer never
+         * executes */
+        JSPromiseStateEnum st_rel = hu_load_module_and_drain(rt, ctx, "parent.js", &jrc, NULL);
+        assert(jrc == 0 && st_rel == JS_PROMISE_REJECTED);
+        JSPromiseStateEnum st_con = hu_load_module_and_drain(rt, ctx, "consumer.js", &jrc, NULL);
+        assert(jrc == 0 && st_con == JS_PROMISE_REJECTED);
+        assert(eval_int32(ctx, "__cRan", "chk_cr.js") == 0);
+
+        JS_SetInterruptHandler(rt, NULL, NULL);
+        JS_FreeContext(ctx);
+        JS_FreeRuntime(rt);
+    }
+
+    /* P1-02 normal control: async dep + normal sync parent + normal throwing sync parent */
+    {
+        JSRuntime *rt = JS_NewRuntime();
+        JSContext *ctx = JS_NewContext(rt);
+        JSHardUnwindDiag diag;
+        TestMemModule mods[] = {
+            {"adep.js", "await Promise.resolve(1); export const d = 10;\n"},
+            {"ok_parent.js", "import { d } from 'adep.js'; globalThis.__okP = d;\n"},
+            {"err_parent.js", "import { d } from 'adep.js'; throw 7;\n"},
+            {NULL, NULL},
+        };
+        JS_SetModuleLoaderFunc(rt, NULL, hu_mem_module_loader, mods);
+        int jrc = 0;
+        JSPromiseStateEnum st_ok = hu_load_module_and_drain(rt, ctx, "ok_parent.js", &jrc, NULL);
+        assert(jrc == 0 && st_ok == JS_PROMISE_FULFILLED);
+        assert(eval_int32(ctx, "__okP", "chk_okp.js") == 10);
+        JSPromiseStateEnum st_err = hu_load_module_and_drain(rt, ctx, "err_parent.js", &jrc, NULL);
+        assert(jrc == 0 && st_err == JS_PROMISE_REJECTED);
+        assert(JS_ConsumeHardUnwindException(ctx, &diag) == 0);
+        JS_FreeContext(ctx);
+        JS_FreeRuntime(rt);
+    }
+}
+
 int main(void)
 {
 #ifdef QJS_DEBUGGER
@@ -5200,6 +5445,7 @@ int main(void)
     test_wave_f11_asm_host_leaves();
     test_wave_f7_f11_audit_regressions();
     test_hard_unwind_oom_and_diagnostics();
+    test_hard_unwind_module_evaluation();
     puts("TURBO_API_PASS");
     return 0;
 }
