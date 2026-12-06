@@ -16,6 +16,7 @@ import time
 
 DEFAULT_NDEBUG_ABI_ERRORS = (
     "Pregen bundle requires debug_build=OFF (NDEBUG defined, 24-byte JSString)",
+    "effective NDEBUG ABI does not match pregen bundle",
     "MACOS_ARM64 requires NDEBUG (24-byte JSString ABI)",
     "MACOS_X86_64 requires NDEBUG (24-byte JSString layout)",
 )
@@ -49,6 +50,7 @@ def _write_parent_case(
     headers: dict[str, str],
     with_consumer: bool = False,
     use_pregen: bool = True,
+    post_cmake: str = "",
 ):
     src = case_dir / "src"
     src.mkdir(parents=True, exist_ok=True)
@@ -99,6 +101,7 @@ def _write_parent_case(
         f"{pregen_lines}"
         f'set(QJS_FRAME_BACKEND "{backend}" CACHE STRING "" FORCE)\n'
         f'add_subdirectory("{vm_source.as_posix()}" qjs_sub)\n'
+        f"{post_cmake}\n"
         f"{consumer_block}",
         encoding="utf-8",
     )
@@ -125,6 +128,8 @@ def _check_case(
     extra_cmake: tuple[str, ...] = (),
     use_pregen: bool = True,
     expected_effective: str | None = None,
+    allow_configure_reject: bool = False,
+    post_cmake: str = "",
 ):
     src, bld = _write_parent_case(
         work / name,
@@ -136,6 +141,7 @@ def _check_case(
         headers=headers,
         with_consumer=with_consumer,
         use_pregen=use_pregen,
+        post_cmake=post_cmake,
     )
     cfg_cmd = [
         "cmake",
@@ -153,6 +159,14 @@ def _check_case(
         cfg_cmd.append(f"-DCMAKE_BUILD_TYPE={config}")
     cfg = _run(cfg_cmd)
     if cfg.returncode != 0:
+        if not expect_build_ok and allow_configure_reject:
+            cfg_collapsed = " ".join((cfg.stdout + " " + cfg.stderr).split())
+            if not any(substr in cfg_collapsed for substr in expect_err_substrs):
+                raise AssertionError(
+                    f"[{arch}/{name}] configure rejected without expected ABI diagnostic {expect_err_substrs!r}:\n"
+                    f"{cfg.stdout}\n{cfg.stderr}"
+                )
+            return bld
         raise AssertionError(
             f"[{arch}/{name}] unexpected configure failure:\n{cfg.stdout}\n{cfg.stderr}"
         )
@@ -352,6 +366,7 @@ def check_header_and_conditional_matrix(
         ),
         headers={},
         expect_build_ok=False,
+        allow_configure_reject=True,
     )
     _check_case(
         work,
@@ -384,6 +399,26 @@ def check_header_and_conditional_matrix(
         ),
         headers={},
         expect_build_ok=False,
+        allow_configure_reject=True,
+    )
+    # Late-attached INTERFACE -UNDEBUG (after add_subdirectory) must still be caught at build time.
+    _check_case(
+        work,
+        name="cond_iface_late_release_undef",
+        vm_source=vm_source,
+        pregen_dir=pregen_dir,
+        arch=arch,
+        backend=backend,
+        debugger=debugger,
+        setup_cmake="",
+        post_cmake=(
+            "add_library(late_undef INTERFACE)\n"
+            "target_compile_options(late_undef INTERFACE $<$<CONFIG:Release>:-UNDEBUG>)\n"
+            "target_link_libraries(qjs PRIVATE late_undef)"
+        ),
+        headers={},
+        expect_build_ok=False,
+        allow_configure_reject=False,
     )
     print(f"MERGE_GATE_HEADERS_AND_COND_IFACE_OK arch={arch} backend={backend}")
 
@@ -450,7 +485,103 @@ def check_arm64_interface_fp_options(
         expect_build_ok=True,
         target="qjs",
     )
-    print("MERGE_GATE_ARM64_IFACE_FP_OK rejects=unconditional,release-transitive accepts=debug-only")
+    # Legal target-type-gated -Wall (via both INTERFACE target and direct add_compile_options)
+    # must succeed through CMake generate and compile on both qjs-core (OBJECT) and qjs (STATIC).
+    _check_case(
+        work,
+        name="arm64_target_type_wall_iface_ok",
+        vm_source=vm_source,
+        pregen_dir=pregen_dir,
+        arch="arm64",
+        backend="MACOS_ARM64",
+        debugger=debugger,
+        setup_cmake=(
+            "add_library(warn_cfg INTERFACE)\n"
+            "target_compile_options(warn_cfg INTERFACE $<$<STREQUAL:$<TARGET_PROPERTY:TYPE>,STATIC_LIBRARY>:-Wall>)\n"
+            "link_libraries(warn_cfg)"
+        ),
+        headers={},
+        expect_build_ok=True,
+        target="qjs",
+    )
+    _check_case(
+        work,
+        name="arm64_target_type_wall_dir_ok",
+        vm_source=vm_source,
+        pregen_dir=pregen_dir,
+        arch="arm64",
+        backend="MACOS_ARM64",
+        debugger=debugger,
+        setup_cmake=(
+            "add_compile_options($<$<STREQUAL:$<TARGET_PROPERTY:TYPE>,STATIC_LIBRARY>:-Wall>)"
+        ),
+        headers={},
+        expect_build_ok=True,
+        target="qjs",
+    )
+    # Directory-scoped non-GLOBAL IMPORTED target created inside an sdk/ subdirectory
+    # injecting -fno-signed-zeros must be caught on BOTH qjs-core and qjs.
+    for target in ("qjs-core", "qjs"):
+        case_dir = work / f"arm64_sdk_imported_nsz_{target.replace('-', '_')}"
+        src = case_dir / "src"
+        sdk_dir = src / "sdk"
+        sdk_dir.mkdir(parents=True, exist_ok=True)
+        (src / "CMakeLists.txt").write_text(
+            "cmake_minimum_required(VERSION 3.20)\n"
+            f"project(gate_{case_dir.name} LANGUAGES C)\n"
+            "add_subdirectory(sdk)\n",
+            encoding="utf-8",
+        )
+        (sdk_dir / "CMakeLists.txt").write_text(
+            "add_library(sdk_fp INTERFACE IMPORTED)\n"
+            "set_target_properties(sdk_fp PROPERTIES INTERFACE_COMPILE_OPTIONS -fno-signed-zeros)\n"
+            "link_libraries(sdk_fp)\n"
+            'set(QJS_BUILD_CLI OFF CACHE BOOL "" FORCE)\n'
+            'set(QJS_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)\n'
+            'set(QJS_PROPERTY_IC ON CACHE BOOL "" FORCE)\n'
+            f'set(QJS_DEBUGGER {debugger} CACHE BOOL "" FORCE)\n'
+            'set(QJS_USE_PREGEN_ASM ON CACHE BOOL "" FORCE)\n'
+            f'set(QJS_PREGEN_DIR "{pregen_dir.as_posix()}" CACHE PATH "" FORCE)\n'
+            'set(QJS_FRAME_BACKEND "MACOS_ARM64" CACHE STRING "" FORCE)\n'
+            f'add_subdirectory("{vm_source.as_posix()}" qjs_sub)\n',
+            encoding="utf-8",
+        )
+        bld = case_dir / "bld"
+        cfg = _run(
+            [
+                "cmake",
+                "-S",
+                str(src),
+                "-B",
+                str(bld),
+                "-G",
+                "Ninja",
+                "-DCMAKE_BUILD_TYPE=Release",
+                "-DCMAKE_OSX_ARCHITECTURES=arm64",
+                f"-DCMAKE_OSX_DEPLOYMENT_TARGET={_deploy_target('arm64')}",
+            ]
+        )
+        if cfg.returncode != 0:
+            raise AssertionError(
+                f"[arm64/{case_dir.name}] unexpected configure failure:\n{cfg.stdout}\n{cfg.stderr}"
+            )
+        res = _run(["cmake", "--build", str(bld), "--parallel", "4", "--target", target])
+        combined = res.stdout + "\n" + res.stderr
+        if res.returncode == 0:
+            raise AssertionError(
+                f"[arm64/{case_dir.name}] expected SDK IMPORTED -fno-signed-zeros rejection on {target}, but build succeeded"
+            )
+        diag_lines = _extract_diagnostic_lines(combined)
+        if not any(
+            substr in line for line in diag_lines for substr in ARM64_FORBIDDEN_OPT_ERRORS
+        ):
+            raise AssertionError(
+                f"[arm64/{case_dir.name}] expected diagnostic line matching {ARM64_FORBIDDEN_OPT_ERRORS!r}, "
+                f"got {diag_lines!r}\nFull output:\n{combined}"
+            )
+    print(
+        "MERGE_GATE_ARM64_IFACE_FP_OK rejects=unconditional,release-transitive,sdk-imported accepts=debug-only,target-type-wall"
+    )
 
 
 def check_x86_debug_and_pregen_ndebug(
@@ -551,7 +682,7 @@ def check_x86_debug_and_pregen_ndebug(
                 f"Debug+NDEBUG consumer 21 * 2 != 42: rc={out.returncode} out={out.stdout!r} err={out.stderr!r}"
             )
 
-    # 4. Single-config Debug + -DNDEBUG overridden by INTERFACE -UNDEBUG -> real targets still reject
+    # 4. Single-config Debug + -DNDEBUG overridden by INTERFACE -UNDEBUG -> rejected with ABI diagnostic
     for target in ("qjs-core", "qjs"):
         _check_case(
             work,
@@ -568,12 +699,135 @@ def check_x86_debug_and_pregen_ndebug(
             ),
             headers={},
             expect_build_ok=False,
+            allow_configure_reject=True,
             target=target,
             config="Debug",
             extra_cmake=("-DCMAKE_C_FLAGS=-DNDEBUG",),
             use_pregen=True,
         )
-    print(f"MERGE_GATE_X86_DEBUG_ABI_OK executed={run_native}")
+
+    # 5. Single-config Debug + NDEBUG defined via parent INTERFACE library -> accepted by both
+    # MACOS_X86_64 and common pregen, builds consumer and runs 21 * 2 == 42
+    bld_iface_nd = _check_case(
+        work,
+        name="x86_pregen_debug_iface_ndebug",
+        vm_source=vm_source,
+        pregen_dir=pregen_dir,
+        arch="x86_64",
+        backend="AUTO",
+        expected_effective="MACOS_X86_64",
+        debugger=debugger,
+        setup_cmake=(
+            "add_library(ndebug_cfg INTERFACE)\n"
+            "target_compile_definitions(ndebug_cfg INTERFACE NDEBUG)\n"
+            "link_libraries(ndebug_cfg)"
+        ),
+        headers={},
+        expect_build_ok=True,
+        target="gate_consumer",
+        with_consumer=True,
+        config="Debug",
+        use_pregen=True,
+    )
+    exe_iface_nd = bld_iface_nd / "gate_consumer"
+    archs = _run(["lipo", "-archs", str(exe_iface_nd)]).stdout.strip()
+    if archs != "x86_64":
+        raise AssertionError(f"Expected Debug+INTERFACE NDEBUG consumer arch x86_64, got {archs!r}")
+    if run_native:
+        out = _run([str(exe_iface_nd)])
+        if out.returncode != 0 or out.stdout.strip() != "42":
+            raise AssertionError(
+                f"Debug+INTERFACE NDEBUG consumer 21 * 2 != 42: rc={out.returncode} out={out.stdout!r} err={out.stderr!r}"
+            )
+
+    # 6. Default Debug + target-type-gated -Wall (both direct and INTERFACE) MUST keep AUTO on PORTABLE
+    for slug, setup in (
+        (
+            "dir",
+            "add_compile_options($<$<STREQUAL:$<TARGET_PROPERTY:TYPE>,STATIC_LIBRARY>:-Wall>)",
+        ),
+        (
+            "iface",
+            "add_library(warn_cfg INTERFACE)\n"
+            "target_compile_options(warn_cfg INTERFACE $<$<STREQUAL:$<TARGET_PROPERTY:TYPE>,STATIC_LIBRARY>:-Wall>)\n"
+            "link_libraries(warn_cfg)",
+        ),
+    ):
+        bld_warn = _check_case(
+            work,
+            name=f"x86_src_debug_target_type_wall_{slug}",
+            vm_source=vm_source,
+            pregen_dir=None,
+            arch="x86_64",
+            backend="AUTO",
+            expected_effective="PORTABLE",
+            debugger=debugger,
+            setup_cmake=setup,
+            headers={},
+            expect_build_ok=True,
+            target="gate_consumer",
+            with_consumer=True,
+            config="Debug",
+            use_pregen=False,
+        )
+        if run_native:
+            out = _run([str(bld_warn / "gate_consumer")])
+            if out.returncode != 0 or out.stdout.strip() != "42":
+                raise AssertionError(
+                    f"Debug+target-type-Wall ({slug}) consumer 21 * 2 != 42: rc={out.returncode} out={out.stdout!r}"
+                )
+
+    # 7. Default Debug source build + sdk/ directory-scoped non-GLOBAL IMPORTED target defining NDEBUG
+    sdk_case = work / "x86_src_debug_sdk_imported_ndebug"
+    sdk_src = sdk_case / "src"
+    (sdk_src / "sdk").mkdir(parents=True, exist_ok=True)
+    (sdk_src / "CMakeLists.txt").write_text(
+        "cmake_minimum_required(VERSION 3.20)\n"
+        "project(gate_x86_sdk_ndebug LANGUAGES C)\n"
+        "add_subdirectory(sdk)\n",
+        encoding="utf-8",
+    )
+    (sdk_src / "sdk/CMakeLists.txt").write_text(
+        "add_library(sdk_ndebug INTERFACE IMPORTED)\n"
+        "set_target_properties(sdk_ndebug PROPERTIES INTERFACE_COMPILE_DEFINITIONS NDEBUG)\n"
+        "link_libraries(sdk_ndebug)\n"
+        'set(QJS_BUILD_CLI OFF CACHE BOOL "" FORCE)\n'
+        'set(QJS_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)\n'
+        'set(QJS_PROPERTY_IC ON CACHE BOOL "" FORCE)\n'
+        f'set(QJS_DEBUGGER {debugger} CACHE BOOL "" FORCE)\n'
+        'set(QJS_USE_PREGEN_ASM OFF CACHE BOOL "" FORCE)\n'
+        'set(QJS_FRAME_BACKEND "AUTO" CACHE STRING "" FORCE)\n'
+        f'add_subdirectory("{vm_source.as_posix()}" qjs_sub)\n',
+        encoding="utf-8",
+    )
+    sdk_bld = sdk_case / "bld"
+    cfg_sdk = _run(
+        [
+            "cmake",
+            "-S",
+            str(sdk_src),
+            "-B",
+            str(sdk_bld),
+            "-G",
+            "Ninja",
+            "-DCMAKE_BUILD_TYPE=Debug",
+            "-DCMAKE_OSX_ARCHITECTURES=x86_64",
+            "-DCMAKE_OSX_DEPLOYMENT_TARGET=13.0",
+        ]
+    )
+    if cfg_sdk.returncode != 0:
+        raise AssertionError(
+            f"[x86_64/sdk_imported_ndebug] unexpected configure failure:\n{cfg_sdk.stdout}\n{cfg_sdk.stderr}"
+        )
+    sdk_backend = json.loads((sdk_bld / "sdk/qjs_sub/interpreter-backend.json").read_text("utf-8"))
+    if sdk_backend["effective"] != "MACOS_X86_64":
+        raise AssertionError(f"Expected MACOS_X86_64 with sdk IMPORTED NDEBUG, got {sdk_backend}")
+    bld_sdk = _run(["cmake", "--build", str(sdk_bld), "--parallel", "4", "--target", "qjs"])
+    if bld_sdk.returncode != 0:
+        raise AssertionError(
+            f"[x86_64/sdk_imported_ndebug] build failed:\n{bld_sdk.stdout}\n{bld_sdk.stderr}"
+        )
+    print(f"MERGE_GATE_X86_DEBUG_ABI_OK executed={run_native} iface_ndebug=OK target_type_wall=OK")
 
 
 def check_consumer(

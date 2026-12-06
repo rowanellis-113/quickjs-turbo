@@ -12,4 +12,5 @@ target_compile_definitions(qjs-core PRIVATE ${QJS_PROBE_DEFINITIONS})
 file(
     GENERATE
     OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/compile-options.txt"
-    CONTENT "$<TARGET_PROPERTY:qjs-core,COMPILE_OPTIONS>" TARGET qjs-core)
+    CONTENT "$<TARGET_PROPERTY:COMPILE_OPTIONS>"
+    CONDITION $<COMPILE_LANGUAGE:C> TARGET qjs-core)

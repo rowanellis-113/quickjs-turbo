@@ -163,8 +163,11 @@ function(_qjs_macos_arm64_check_abi)
         PROPERTY CMAKE_CONFIGURE_DEPENDS "${_source}/CMakeLists.txt" "${_source}/abi.c")
     get_directory_property(_raw_options COMPILE_OPTIONS)
     get_directory_property(_definitions COMPILE_DEFINITIONS)
-    # A separate project cannot resolve properties of the embedding project's targets.
-    if("${_raw_options};${_definitions}" MATCHES [[\$<TARGET_]])
+    # A separate project cannot resolve properties of external embedding targets,
+    # while self-target queries like $<TARGET_PROPERTY:TYPE> are valid on qjs-core.
+    string(REGEX REPLACE [[\$<TARGET_PROPERTY:[^,<>]+>]] "" _non_self_target_check
+                         "${_raw_options};${_definitions}")
+    if(_non_self_target_check MATCHES [[\$<TARGET_]])
         set(frame_unavailable
             "MACOS_ARM64 cannot qualify target-dependent compiler settings"
             PARENT_SCOPE)
