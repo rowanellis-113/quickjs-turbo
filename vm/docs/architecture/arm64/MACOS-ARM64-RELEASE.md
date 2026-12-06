@@ -49,20 +49,20 @@ python3 vm/tests/arm64/test_macos_arm64_config.py \
 
 ## `v0.17.0-turbo.9` Alignment & 5-Role Peer Receipt (2026-12-06)
 
-After merging `main` (`turbo.9+`, Waves F1–F11 / L1–L3, CDP hard-unwind), unifying Darwin TLS and hot codegen, and modularizing the Mach-O adapter, a full five-role same-host receipt (Apple M1 `iMac21,2`, Darwin 25.5.0, Apple Clang 14.0.3, `caffeinate -ims`) recorded:
+After merging `main` (`098a4183`, `turbo.9+` Waves F1–F11 / L1–L3, hybrid-GC RSS backoff fix, CDP hard-unwind), unifying Darwin TLS and hot codegen, and modularizing the Mach-O adapter, a full five-role same-host receipt (Apple M1 `iMac21,2`, Darwin 25.5.0, Apple Clang 14.0.3, `caffeinate -ims` + `taskpolicy -a -t 0 -l 0` P-core lock) recorded:
 
 | Suite | Turbo .9 | Density | Node `--jitless` | Bellard `-O3` | Stock NG |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| V8-v7 score (4 blocks) ↑ | **3,402.0** | 3,403.8 | 3,172.5 | 2,083.3 | 1,834.6 |
-| micro56 ns/op (6 blocks) ↓ | **21.55** | 21.55 | 30.30 | 37.04 | 38.25 |
-| JetStream-17 body ms ↓ | **80.28** | 80.10 | 79.62 | 119.72 | 131.20 |
-| JetStream-17 cold ms ↓ | **80.46** | 80.34 | 85.19 | 120.51 | 132.06 |
-| JetStream-17 median MiB ↓ | **11.30** | 11.24 | 73.65 | 9.90 | 10.30 |
+| V8-v7 score (4 blocks) ↑ | **3,439.9** | 3,448.1 | 3,178.4 | 2,075.5 | 1,854.3 |
+| micro56 ns/op (6 blocks) ↓ | **21.60** | 21.62 | 30.35 | 36.94 | 38.14 |
+| JetStream-17 body ms ↓ | **79.91** | 80.21 | 79.05 | 119.31 | 130.75 |
+| JetStream-17 cold ms ↓ | **81.65** | 82.69 | 84.54 | 119.82 | 131.27 |
+| JetStream-17 median MiB ↓ | **9.96** | 9.89 | 73.39 | 9.92 | 10.20 |
 
-- **vs Stock NG**: `1.85×` V8-v7 · `1.77×` micro56 · `1.63×` JetStream-17 (`16/17`).
-- **vs Bellard `2026-06-04` (`-O3 -DNDEBUG`)**: `1.63×` V8-v7 · `1.72×` micro56 · `1.49×` JS-17.
-- **vs Node `v20.10.0 --jitless`**: **+7.2%** V8-v7 · **1.41×** micro56 · `99.2%` JS-17 warm (`8/17` wins) · **+5.9%** JS-17 cold · **6.5×** lower median JetStream peak RSS.
-- **`typescript-octane` peak RSS note**: the `~222 MiB` peak RSS (vs `~130 MiB` Stock NG) is shared across non-Windows builds (`PORTABLE` also peaks at `~213 MiB`) and comes from the low-yield full-GC threshold backoff in `vm/src/common/memory/hybrid-gc.inc` (`#ifndef _WIN32`). Disabling partial-cycle GC (`QJS_DISABLE_PARTIAL_CYCLE=1`) reduces peak RSS to `147.0 MiB` (Darwin physical peak memory footprint `125.2 MiB` vs Stock `118.3 MiB`).
+- **vs Stock NG**: `1.86×` V8-v7 · `1.77×` micro56 · `1.64×` JetStream-17 (`16/17`) · lower JetStream median peak RSS (`9.96` vs `10.20 MiB`).
+- **vs Bellard `2026-06-04` (`-O3 -DNDEBUG`)**: `1.66×` V8-v7 · `1.71×` micro56 · `1.49×` JS-17 (`14/17`).
+- **vs Node `v20.10.0 --jitless`**: **+8.2%** V8-v7 · **1.40×** micro56 · `98.9%` JS-17 warm (`8/17` wins) · **+3.5%** JS-17 cold · **7.4×** lower median JetStream peak RSS (`9.96` vs `73.39 MiB`).
+- **`typescript-octane` peak RSS**: with the merged hybrid-GC backoff fix on `main`, `typescript-octane` peak RSS dropped from `222.77 MiB` to **`146.87 MiB`** (`106.6 MiB` below Node `--jitless`'s `253.48 MiB`, within `6.8 MiB` of Bellard's `140.04 MiB`).
 
 ## Historical Bring-Up Qualification (2026-12-03, `f9cda55` + port)
 

@@ -65,11 +65,11 @@ Zero JIT · `0 RWX` · 100% `quickjs.h` drop-in on [QuickJS-NG](https://github.c
 | --- | ---: | ---: | ---: | ---: | ---: |
 | macOS x86-64 (Clang 15.0) | 2,034.8 | 43.68 | 151.05 | 179.6 | 93.6% |
 
-**macOS ARM64 — Apple M1 (iMac21,2)**
+**macOS ARM64 — Apple M1 (iMac21,2, P-core locked)**
 
 | Platform | V8-v7 ↑ | micro56 ↓ | JS-17 ms ↓ | RSS MiB ↓ | vs Node |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| macOS ARM64 (Clang 14.0) | 3,402.0 | 21.55 | 80.28 | 178.9 | 107.2% |
+| macOS ARM64 (Clang 14.0) | 3,439.9 | 21.60 | 79.91 | 178.9 | 108.2% |
 
 <sub>\* `dev 0c9dce8c` static Bionic on Graviton2 · WebAssembly (`wasm32`) numbers are in the WebAssembly section below.</sub>
 

@@ -10,7 +10,7 @@
 | Windows x64 MSVC | 2,208.7 | 38.72 | 137.31 | 204.5 |
 | Windows x64 MinGW | 2,342.6 | 36.75 | 127.07 | 204.6 |
 | macOS x86-64 (i5-7360U) | 2,034.8 | 43.68 | 151.05 | 179.6 |
-| macOS ARM64 (Apple M1) | 3,402.0 | 21.55 | 80.28 | 178.9 |
+| macOS ARM64 (Apple M1) | 3,439.9 | 21.60 | 79.91 | 178.9 |
 | WebAssembly `wasm32` *(post-`turbo.9` dev `5771403a+wasm32-turbo`, WASI / Node v24)* | 1,342.4 | 8,673.6 *(total)* | 153.71 *(JS-11)* | 94.2 *(linear)* |
 
 ## Linux x86-64 Same-Session Peers and Controls
