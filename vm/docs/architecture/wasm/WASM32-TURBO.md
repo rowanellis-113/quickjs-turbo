@@ -36,6 +36,9 @@ QuickJS-Turbo targets WebAssembly JIT hosts (V8 TurboFan in browsers/Node.js/Wor
   Pass `-DQJS_WASM_TAILCALL=0` or `-DQJS_WASM_FALLBACK_PORTABLE=1` in `CMAKE_C_FLAGS` when compiling generated `quickjs-wasm32.c` (including from an exported Pregen bundle). All `WASM32_TURBO` hot/cold/arena symbols (`qjs_wasm_hot_loop`, `qjs_wasm_cold_step`, `qjs_wasm_arena_buf`) are completely compiled out, leaving pure `PORTABLE` `JS_CallInternal`, and `QJS_GetTurboInfo()` truthfully reports `C_FALLBACK` (`backend=0`, `native_vm_compiled=0`, `native_vm_active=0`).
 - **Pregen (zero Python at consumer build time)**:
   Export with `python3 vm/tools/common/export-pregen.py --source vm --build build-wasi/vm --output pregen`, then build consumers with `-DQJS_USE_PREGEN_ASM=ON -DQJS_PREGEN_DIR=pregen -DCMAKE_DISABLE_FIND_PACKAGE_Python3=ON`.
+- **Unified Benchmark, Size & Memory Runner**:
+  Run performance (`V8-v7`, `micro56`, `JetStream-11` on Wasmtime + Node `node:wasi`), binary size (`llvm-strip` → `wasm-opt --all-features -Oz` → GNU `gzip -n -9` + `qjs_wasm_hot_loop` WAT audit), and runtime memory (exact Wasm linear memory peak in 64 KiB pages + Wasmtime Peak RSS) in a single command:
+  `python3 vm/tools/wasm/bench_wasm32.py --wasi-sdk "$WASI_SDK" --wasmtime "$WASMTIME" --binaryen "$BINARYEN/bin" --v8-dir /path/to/v8 --jetstream-dir /path/to/prepared-jet --out /tmp/wasm32-bench.json`
 - **Runtime Fallback**:
   Set `QJS_DISABLE_INTERP_FRAME=1` (or `QJS_SetTurboDefaults`) to dispatch through the preserved `JS_CallInternalPortableFallback` without rebuilding.
 

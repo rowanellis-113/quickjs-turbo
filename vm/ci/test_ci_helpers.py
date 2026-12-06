@@ -657,5 +657,96 @@ class AndroidNdkHelperTests(unittest.TestCase):
             self.assertEqual(mod.detect_debug_build(hdr_build), "ON")
 
 
+class UnifiedBenchAndChartTests(unittest.TestCase):
+    def _load_module(self, name: str, rel_path: str):
+        script = Path(__file__).resolve().parents[2] / rel_path
+        spec = importlib.util.spec_from_file_location(name, script)
+        assert spec is not None and spec.loader is not None
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+
+    def test_run_bench_target_detection_and_parsers(self) -> None:
+        mod = self._load_module("run_bench_mod", "vm/tools/common/bench/run_bench.py")
+
+        class Args:
+            target = "auto"
+            wasi_sdk = None
+            wasmtime = None
+            binaryen = None
+            engine = None
+            android_cohort = False
+            android_ndk = None
+
+        self.assertEqual(mod.detect_target(Args(), "linux"), "linux")
+        self.assertEqual(mod.detect_target(Args(), "darwin"), "macos")
+        self.assertEqual(mod.detect_target(Args(), "win32"), "windows")
+
+        wasm_args = Args()
+        wasm_args.engine = ["turbo=/tmp/qjs.wasm"]
+        self.assertEqual(mod.detect_target(wasm_args, "linux"), "wasm")
+
+        android_args = Args()
+        android_args.android_cohort = True
+        self.assertEqual(mod.detect_target(android_args, "linux"), "android")
+
+        self.assertEqual(
+            mod.parse_peak_rss_mib(" 134217728  maximum resident set size\n", "darwin"), 128.0
+        )
+        self.assertEqual(mod.parse_peak_rss_mib("QJS_MAXRSS_KB=16384\n", "linux"), 16.0)
+        self.assertEqual(
+            mod.parse_peak_rss_mib("Maximum resident set size (kbytes): 20480\n", "linux"), 20.0
+        )
+
+        v8_score, v8_cases = mod.parse_v8_output(
+            "Richards: 3100\nDeltaBlue: 2400\nScore (version 7): 2376.5\n"
+        )
+        self.assertEqual(v8_score, 2376.5)
+        self.assertEqual(v8_cases["Richards"], 3100.0)
+
+        micro = mod.parse_micro56_output(
+            " TEST N TIME (ns)\n empty_loop 200000 10.00\n prop_read 50000 40.00\n total 50.00\n"
+        )
+        self.assertEqual(micro["case_count"], 2)
+        self.assertEqual(micro["geomean_ns_per_op"], 20.0)
+        self.assertEqual(micro["total_ns"], 50.0)
+
+    def test_wasm_bench_parsers_and_manifests(self) -> None:
+        mod = self._load_module("bench_wasm32_mod", "vm/tools/wasm/bench_wasm32.py")
+        # Minimal valid wasm binary: magic + version + section 10 (code, 3 bytes)
+        wasm_blob = b"\x00asm\x01\x00\x00\x00\x0a\x03\x00\x00\x00"
+        self.assertEqual(mod.parse_wasm_sections(wasm_blob), {10: 3})
+
+        for wl in mod.JETSTREAM11_WORKLOADS:
+            kind, case = mod.load_jetstream_case(wl)
+            self.assertIn(kind, ("jet10", "extra8"))
+            self.assertEqual(case["name"], wl)
+
+        self.assertEqual(
+            mod.parse_jetstream_ms(
+                'JETSTREAM10_RESULT {"name":"Air","cold_ms":50.0,"samples_ms":[40.0,44.0]}\n',
+                "Air",
+            ),
+            42.0,
+        )
+        self.assertEqual(
+            mod.parse_jetstream_ms(
+                'DONE {"name":"js-tokens","cold":{"body_ms":10},"samples":[{"body_ms":8},{"body_ms":12}]}\n',
+                "js-tokens",
+            ),
+            10.0,
+        )
+
+    def test_readme_svg_charts_are_fresh(self) -> None:
+        script = Path(__file__).resolve().parent / "generate_readme_charts.py"
+        proc = subprocess.run(
+            [sys.executable, "-B", str(script), "--check"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
