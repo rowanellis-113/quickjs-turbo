@@ -1,0 +1,224 @@
+name: Stability & Memory Torture
+
+on:
+  schedule:
+    - cron: "15 3 * * *"
+  workflow_dispatch:
+    inputs:
+      soak_scale:
+        description: Soak iteration scale multiplier (default 6 for nightly)
+        type: string
+        default: "6"
+      fuzz_count:
+        description: Differential grammar fuzzer program count
+        type: string
+        default: "200"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: stability-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  native-and-debug-soak:
+    name: Native Exhaustive OOM Sweep & Soak (${{ matrix.label }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {label: Linux x86-64, os: ubuntu-24.04, backend: LINUX_X86_64, build_type: RelWithDebInfo}
+          - {label: Linux ARM64, os: ubuntu-24.04-arm, backend: LINUX_AARCH64, build_type: RelWithDebInfo}
+          - {label: Portable Debug Zero-Leak, os: ubuntu-24.04, backend: PORTABLE, build_type: Debug}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-13 binutils cmake ninja-build python3
+
+      - name: Build stability suite (${{ matrix.backend }} / ${{ matrix.build_type }})
+        shell: bash
+        run: |
+          set -euo pipefail
+          CC=gcc-13 cmake -S vm -B build/stability -G Ninja \
+            -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} \
+            -DQJS_FRAME_BACKEND=${{ matrix.backend }} \
+            -DQJS_PROPERTY_IC=ON \
+            -DQJS_FRAME_BUILD_TESTS=ON
+          cmake --build build/stability --parallel 4 \
+            --target stability-oom-sweep stability-soak-memory stability-fault-recovery \
+                     stability-mt-runtime stability-bytecode-roundtrip \
+                     stability-fuzz-bytecode-read stability-fuzz-regexp-json
+
+      - name: Run full stability suite
+        shell: bash
+        env:
+          QJS_OOM_SWEEP_FULL: "1"
+          SOAK_SCALE_INPUT: ${{ inputs.soak_scale || '6' }}
+        run: |
+          set -euo pipefail
+          python3 -c 'import os, re; v = os.environ["SOAK_SCALE_INPUT"]; assert re.fullmatch(r"[1-9][0-9]*", v) and 1 <= int(v) <= 100, f"Invalid soak_scale: {v!r}"'
+          export QJS_SOAK_SCALE="$SOAK_SCALE_INPUT"
+          ctest --test-dir build/stability --no-tests=error -R '^stability-' --output-on-failure --verbose
+
+  sanitizers-and-gc-stress:
+    name: Sanitizers (ASan+LSan+UBSan, TSan, GC Stress)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-13 clang cmake ninja-build python3
+
+      - name: ASan + LSan + UBSan stability suite
+        shell: bash
+        env:
+          ASAN_OPTIONS: detect_leaks=1:halt_on_error=1:abort_on_error=1
+          UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+          QJS_OOM_SWEEP_FULL: "1"
+          QJS_SOAK_SCALE: "2"
+        run: |
+          set -euo pipefail
+          CC=gcc-13 cmake -S vm -B build/asan-stability -G Ninja \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DQJS_ENABLE_ASAN=ON -DQJS_ENABLE_UBSAN=ON \
+            -DQJS_PROPERTY_IC=ON -DQJS_FRAME_BUILD_TESTS=ON
+          cmake --build build/asan-stability --parallel 4 \
+            --target stability-oom-sweep stability-soak-memory stability-fault-recovery \
+                     stability-mt-runtime stability-bytecode-roundtrip \
+                     stability-fuzz-bytecode-read stability-fuzz-regexp-json
+          ctest --test-dir build/asan-stability --no-tests=error -R '^stability-' --output-on-failure --verbose
+
+      - name: ThreadSanitizer multi-runtime concurrency torture
+        shell: bash
+        run: |
+          set -euo pipefail
+          CC=clang cmake -S vm -B build/tsan-stability -G Ninja \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DQJS_ENABLE_TSAN=ON -DQJS_PROPERTY_IC=ON -DQJS_FRAME_BUILD_TESTS=ON
+          cmake --build build/tsan-stability --parallel 4 --target stability-mt-runtime
+          setarch "$(uname -m)" -R ./build/tsan-stability/stability-mt-runtime --threads 8 --rounds 80
+
+      - name: GC Stress (FORCE_GC_AT_MALLOC) stability suite
+        shell: bash
+        run: |
+          set -euo pipefail
+          CC=gcc-13 cmake -S vm -B build/gc-stress -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DQJS_ENABLE_GC_STRESS=ON -DQJS_PROPERTY_IC=ON -DQJS_FRAME_BUILD_TESTS=ON
+          cmake --build build/gc-stress --parallel 4 \
+            --target stability-fault-recovery stability-bytecode-roundtrip \
+                     stability-fuzz-bytecode-read stability-fuzz-regexp-json
+          ctest --test-dir build/gc-stress --no-tests=error \
+            -R '^stability-(fault-recovery|bytecode-roundtrip|fuzz-)' \
+            --output-on-failure --verbose
+
+  differential-and-libfuzzer:
+    name: Differential Fuzz (Turbo vs Stock NG) & LibFuzzer Smoke
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-13 clang cmake ninja-build python3
+
+      - name: Build Turbo and Stock QuickJS-NG reference
+        shell: bash
+        run: |
+          set -euo pipefail
+          CC=gcc-13 cmake -S vm -B build/turbo -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DQJS_FRAME_BACKEND=LINUX_X86_64 -DQJS_PROPERTY_IC=ON -DQJS_FRAME_BUILD_TESTS=OFF
+          cmake --build build/turbo --target qjs_exe --parallel 4
+
+          CC=gcc-13 cmake -S . -B build/stock-ng -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DQJS_ENABLE_TURBO=OFF
+          cmake --build build/stock-ng --target qjs_exe --parallel 4
+
+      - name: Run Ecosystem Differential Oracle & Grammar Fuzzer
+        shell: bash
+        env:
+          FUZZ_COUNT_INPUT: ${{ inputs.fuzz_count || '200' }}
+        run: |
+          set -euo pipefail
+          python3 -c 'import os, re; v = os.environ["FUZZ_COUNT_INPUT"]; assert re.fullmatch(r"[1-9][0-9]*", v) and 1 <= int(v) <= 50000, f"Invalid fuzz_count: {v!r}"'
+          python3 -B vm/tests/common/stability/test_ecosystem_differential.py \
+            --candidate build/turbo/qjs --reference build/stock-ng/qjs \
+            --out build/ecosystem-diff.json
+          QJS_DISABLE_PROPERTY_IC=1 python3 -B vm/tests/common/stability/test_ecosystem_differential.py \
+            --candidate build/turbo/qjs --reference build/stock-ng/qjs \
+            --out build/ecosystem-diff-noic.json
+          python3 -B vm/tests/common/fuzzing/fuzz_eval_diff.py \
+            --candidate build/turbo/qjs --reference build/stock-ng/qjs \
+            --count "$FUZZ_COUNT_INPUT" \
+            --out build/diff-fuzz.json
+
+      - name: Build and run Clang libFuzzer (ASan+UBSan) smoke
+        shell: bash
+        run: |
+          set -euo pipefail
+          CC=clang cmake -S vm -B build/libfuzzer -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DQJS_ENABLE_ASAN=ON -DQJS_ENABLE_UBSAN=ON -DQJS_FRAME_BUILD_TESTS=OFF \
+            "-DCMAKE_C_FLAGS=-fsanitize=fuzzer-no-link"
+          cmake --build build/libfuzzer --target qjs --parallel 4
+
+          clang -O1 -g -fsanitize=fuzzer,address,undefined -I. -Ivm \
+            vm/tests/common/fuzzing/fuzz_bytecode_read.c build/libfuzzer/libqjs.a -lm -lpthread \
+            -o build/libfuzzer/fuzz_bytecode_read
+          clang -O1 -g -fsanitize=fuzzer,address,undefined -I. -Ivm \
+            vm/tests/common/fuzzing/fuzz_regexp_json.c build/libfuzzer/libqjs.a -lm -lpthread \
+            -o build/libfuzzer/fuzz_regexp_json
+
+          ./build/libfuzzer/fuzz_bytecode_read -max_total_time=30 -max_len=4096
+          ./build/libfuzzer/fuzz_regexp_json -max_total_time=30 -max_len=2048
+
+  wasm32-stability:
+    name: WebAssembly (WASM32_TURBO) Stability Suite
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install WASI SDK 34 & Wasmtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake ninja-build python3 curl xz-utils
+          curl -fsSL https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-34/wasi-sdk-34.0-x86_64-linux.tar.gz \
+            | tar -xz -C /tmp
+          curl -fsSL https://github.com/bytecodealliance/wasmtime/releases/download/v48.0.11/wasmtime-v48.0.11-x86_64-linux.tar.xz \
+            | tar -xJ -C /tmp
+
+      - name: Build and execute WASM32_TURBO stability suite on Wasmtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          WASI_SDK=/tmp/wasi-sdk-34.0-x86_64-linux
+          WASMTIME=/tmp/wasmtime-v48.0.11-x86_64-linux/wasmtime
+          cmake -S . -B build/wasi-stability -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="${WASI_SDK}/share/cmake/wasi-sdk-p1.cmake" \
+            -DWASI_SDK_PREFIX="${WASI_SDK}" \
+            -DCMAKE_CROSSCOMPILING_EMULATOR="${WASMTIME}" \
+            -DCMAKE_BUILD_TYPE=Release -DQJS_BUILD_CLI=ON -DQJS_FRAME_BUILD_TESTS=ON
+          cmake --build build/wasi-stability --parallel 4 \
+            --target stability-oom-sweep stability-soak-memory stability-fault-recovery \
+                     stability-mt-runtime stability-bytecode-roundtrip \
+                     stability-fuzz-bytecode-read stability-fuzz-regexp-json
+          ctest --test-dir build/wasi-stability/vm --no-tests=error -R '^stability-' --output-on-failure --verbose

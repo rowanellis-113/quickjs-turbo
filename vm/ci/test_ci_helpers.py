@@ -8,6 +8,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import struct
 import subprocess
 import sys
@@ -746,6 +747,480 @@ class UnifiedBenchAndChartTests(unittest.TestCase):
             check=False,
         )
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+
+    def test_test262_ic_off_workflow_and_env_forwarding(self) -> None:
+        repo_root = Path(__file__).resolve().parents[2]
+        wf_text = (repo_root / ".github" / "workflows" / "test262.yml").read_text(encoding="utf-8")
+        m = re.search(r"(?m)^  linux-x86_64-ic-off:\n(.*?)(?:^  \S|\Z)", wf_text, re.S)
+        self.assertIsNotNone(m, "linux-x86_64-ic-off job missing from test262.yml")
+        job_block = m.group(1)
+        self.assertIn("--extra-env QJS_DISABLE_PROPERTY_IC=1", job_block)
+        self.assertNotIn("QJS_DISABLE_PROPERTY_IC=1 python3", job_block)
+
+        verifier = repo_root / "vm" / "ci" / "verify_test262.py"
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            (tmp / "test262_errors.txt").write_text("", encoding="utf-8")
+            probe_py = tmp / "fake_runner.py"
+            probe_py.write_text(
+                "import os, sys\n"
+                "val = os.environ.get('QJS_DISABLE_PROPERTY_IC', 'unset')\n"
+                "print(f'IC_ENV={val}')\n"
+                "print('Result: 0/1 errors, 0 excluded, 0 skipped', file=sys.stderr)\n",
+                encoding="utf-8",
+            )
+            if sys.platform.startswith("win"):
+                runner = tmp / "fake_runner.cmd"
+                runner.write_text(
+                    f'@echo off\r\n"{sys.executable}" -B "{probe_py}" %*\r\n',
+                    encoding="utf-8",
+                )
+            else:
+                runner = tmp / "fake_runner.sh"
+                runner.write_text(
+                    f'#!/bin/sh\nexec "{sys.executable}" -B "{probe_py}" "$@"\n',
+                    encoding="utf-8",
+                )
+                runner.chmod(0o755)
+
+            parent_env = dict(os.environ)
+            parent_env["QJS_DISABLE_PROPERTY_IC"] = "1"
+
+            # Control 1: default invocation must strip inherited QJS_* from parent env.
+            out_default = tmp / "default.json"
+            p1 = subprocess.run(
+                [
+                    sys.executable,
+                    "-B",
+                    str(verifier),
+                    "--repo-root",
+                    str(tmp),
+                    "--skip-corpus-pin",
+                    "--runner",
+                    str(runner),
+                    "--name",
+                    "default",
+                    "--output",
+                    str(out_default),
+                ],
+                env=parent_env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(p1.returncode, 0, p1.stdout + p1.stderr)
+            self.assertIn("IC_ENV=unset", (tmp / "default.stdout").read_text(encoding="utf-8"))
+
+            # Control 2: explicit --extra-env must deliver QJS_DISABLE_PROPERTY_IC=1 to child.
+            out_ic_off = tmp / "ic-off.json"
+            p2 = subprocess.run(
+                [
+                    sys.executable,
+                    "-B",
+                    str(verifier),
+                    "--repo-root",
+                    str(tmp),
+                    "--skip-corpus-pin",
+                    "--runner",
+                    str(runner),
+                    "--extra-env",
+                    "QJS_DISABLE_PROPERTY_IC=1",
+                    "--name",
+                    "ic-off",
+                    "--output",
+                    str(out_ic_off),
+                ],
+                env=parent_env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(p2.returncode, 0, p2.stdout + p2.stderr)
+            self.assertIn("IC_ENV=1", (tmp / "ic-off.stdout").read_text(encoding="utf-8"))
+
+    def test_stability_wrapper_enforces_exit_code_and_marker(self) -> None:
+        repo_root = Path(__file__).resolve().parents[2]
+        wrapper = repo_root / "vm" / "tests" / "common" / "stability" / "run_stability_test.py"
+        marker = r"STABILITY_SOAK_MEMORY_OK.*drift_pct=.*live=0 bytes=0"
+
+        # 1. Valid marker + non-zero exit code 23 -> MUST fail with 23.
+        p_nz = subprocess.run(
+            [
+                sys.executable,
+                "-B",
+                str(wrapper),
+                "--expect-regex",
+                marker,
+                "--",
+                sys.executable,
+                "-c",
+                "import sys; print('STABILITY_SOAK_MEMORY_OK drift_pct=0.00 live=0 bytes=0'); sys.exit(23)",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(p_nz.returncode, 23, p_nz.stdout + p_nz.stderr)
+
+        # 2. Exit code 0 + missing marker -> MUST fail non-zero.
+        p_miss = subprocess.run(
+            [
+                sys.executable,
+                "-B",
+                str(wrapper),
+                "--expect-regex",
+                marker,
+                "--",
+                sys.executable,
+                "-c",
+                "print('WRONG_OUTPUT')",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertNotEqual(p_miss.returncode, 0, p_miss.stdout + p_miss.stderr)
+
+        # 3. Exit code 0 + valid marker -> MUST pass.
+        p_ok = subprocess.run(
+            [
+                sys.executable,
+                "-B",
+                str(wrapper),
+                "--expect-regex",
+                marker,
+                "--",
+                sys.executable,
+                "-c",
+                "print('STABILITY_SOAK_MEMORY_OK drift_pct=0.00 live=0 bytes=0')",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(p_ok.returncode, 0, p_ok.stdout + p_ok.stderr)
+
+    def test_differential_scripts_reject_mutual_failure_and_empty_output(self) -> None:
+        repo_root = Path(__file__).resolve().parents[2]
+        fuzz_script = repo_root / "vm" / "tests" / "common" / "fuzzing" / "fuzz_eval_diff.py"
+        eco_script = (
+            repo_root / "vm" / "tests" / "common" / "stability" / "test_ecosystem_differential.py"
+        )
+
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            fail_stub = tmp / "fail_stub.py"
+            fail_stub.write_text("import sys; sys.exit(1)\n", encoding="utf-8")
+            empty_stub = tmp / "empty_stub.py"
+            empty_stub.write_text("import sys; sys.exit(0)\n", encoding="utf-8")
+            bare_prefix_stub = tmp / "bare_prefix.py"
+            bare_prefix_stub.write_text(
+                "import sys; sys.stdout.buffer.write(b'FUZZ_RES:\\n')\n", encoding="utf-8"
+            )
+            ok_lf_stub = tmp / "ok_lf.py"
+            ok_lf_stub.write_text(
+                "import re, sys\n"
+                "m = re.search(r'fuzz_(\\d+)\\.js$', sys.argv[1])\n"
+                "seed = m.group(1) if m else '0'\n"
+                "sys.stdout.buffer.write(f'FUZZ_RES:seed={seed}|1|2|3|4|5\\n'.encode())\n",
+                encoding="utf-8",
+            )
+            ok_crlf_stub = tmp / "ok_crlf.py"
+            ok_crlf_stub.write_text(
+                "import re, sys\n"
+                "m = re.search(r'fuzz_(\\d+)\\.js$', sys.argv[1])\n"
+                "seed = m.group(1) if m else '0'\n"
+                "sys.stdout.buffer.write(f'FUZZ_RES:seed={seed}|1|2|3|4|5\\r\\n'.encode())\n",
+                encoding="utf-8",
+            )
+            ok_diff_stub = tmp / "ok_diff.py"
+            ok_diff_stub.write_text(
+                "import re, sys\n"
+                "m = re.search(r'fuzz_(\\d+)\\.js$', sys.argv[1])\n"
+                "seed = m.group(1) if m else '0'\n"
+                "sys.stdout.buffer.write(f'FUZZ_RES:seed={seed}|9|8|7|6|5\\n'.encode())\n",
+                encoding="utf-8",
+            )
+
+            def cmd_for(stub: Path) -> str:
+                return f'"{sys.executable}" -B "{stub}"'
+
+            # Mutual exit 1 -> fuzz_eval_diff MUST fail.
+            r1 = subprocess.run(
+                [
+                    sys.executable,
+                    "-B",
+                    str(fuzz_script),
+                    "--candidate",
+                    cmd_for(fail_stub),
+                    "--reference",
+                    cmd_for(fail_stub),
+                    "--count",
+                    "3",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(r1.returncode, 0, r1.stdout + r1.stderr)
+
+            # Mutual exit 0 + empty stdout -> fuzz_eval_diff MUST fail.
+            r2 = subprocess.run(
+                [
+                    sys.executable,
+                    "-B",
+                    str(fuzz_script),
+                    "--candidate",
+                    cmd_for(empty_stub),
+                    "--reference",
+                    cmd_for(empty_stub),
+                    "--count",
+                    "3",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(r2.returncode, 0, r2.stdout + r2.stderr)
+
+            # Mutual bare prefix `FUZZ_RES:` without structured payload -> MUST fail.
+            r_bare = subprocess.run(
+                [
+                    sys.executable,
+                    "-B",
+                    str(fuzz_script),
+                    "--candidate",
+                    cmd_for(bare_prefix_stub),
+                    "--reference",
+                    cmd_for(bare_prefix_stub),
+                    "--count",
+                    "2",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(r_bare.returncode, 0, r_bare.stdout + r_bare.stderr)
+
+            # LF vs CRLF line ending difference -> raw byte check MUST fail.
+            r_crlf = subprocess.run(
+                [
+                    sys.executable,
+                    "-B",
+                    str(fuzz_script),
+                    "--candidate",
+                    cmd_for(ok_lf_stub),
+                    "--reference",
+                    cmd_for(ok_crlf_stub),
+                    "--count",
+                    "2",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(r_crlf.returncode, 0, r_crlf.stdout + r_crlf.stderr)
+
+            # Single-sided mismatch -> fuzz_eval_diff MUST fail.
+            r3 = subprocess.run(
+                [
+                    sys.executable,
+                    "-B",
+                    str(fuzz_script),
+                    "--candidate",
+                    cmd_for(ok_lf_stub),
+                    "--reference",
+                    cmd_for(ok_diff_stub),
+                    "--count",
+                    "2",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(r3.returncode, 0, r3.stdout + r3.stderr)
+
+            # Non-positive --count -> fuzz_eval_diff MUST fail.
+            for bad_count in ("0", "-2"):
+                r_bad = subprocess.run(
+                    [
+                        sys.executable,
+                        "-B",
+                        str(fuzz_script),
+                        "--candidate",
+                        cmd_for(ok_lf_stub),
+                        "--reference",
+                        cmd_for(ok_lf_stub),
+                        "--count",
+                        bad_count,
+                    ],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertNotEqual(r_bad.returncode, 0, r_bad.stdout + r_bad.stderr)
+
+            # Matching valid structured payload bytes -> fuzz_eval_diff MUST pass.
+            r_ok = subprocess.run(
+                [
+                    sys.executable,
+                    "-B",
+                    str(fuzz_script),
+                    "--candidate",
+                    cmd_for(ok_lf_stub),
+                    "--reference",
+                    cmd_for(ok_lf_stub),
+                    "--count",
+                    "2",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(r_ok.returncode, 0, r_ok.stdout + r_ok.stderr)
+
+            # Mutual exit 0 + empty stdout -> ecosystem diff MUST fail.
+            e_empty = subprocess.run(
+                [
+                    sys.executable,
+                    "-B",
+                    str(eco_script),
+                    "--candidate",
+                    cmd_for(empty_stub),
+                    "--reference",
+                    cmd_for(empty_stub),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(e_empty.returncode, 0, e_empty.stdout + e_empty.stderr)
+
+            # LF vs CRLF raw byte mismatch -> ecosystem diff MUST fail.
+            e_crlf = subprocess.run(
+                [
+                    sys.executable,
+                    "-B",
+                    str(eco_script),
+                    "--candidate",
+                    cmd_for(ok_lf_stub),
+                    "--reference",
+                    cmd_for(ok_crlf_stub),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(e_crlf.returncode, 0, e_crlf.stdout + e_crlf.stderr)
+
+            # Matching non-empty raw bytes -> ecosystem diff MUST pass.
+            e_ok = subprocess.run(
+                [
+                    sys.executable,
+                    "-B",
+                    str(eco_script),
+                    "--candidate",
+                    cmd_for(ok_lf_stub),
+                    "--reference",
+                    cmd_for(ok_lf_stub),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(e_ok.returncode, 0, e_ok.stdout + e_ok.stderr)
+
+    def test_stability_and_wasi_pr_workflow_contracts(self) -> None:
+        repo_root = Path(__file__).resolve().parents[2]
+        stab_wf = (repo_root / ".github" / "workflows" / "stability.yml").read_text(encoding="utf-8")
+        # P2-04: never expand workflow_dispatch inputs directly inside run: shell scripts.
+        in_run = False
+        run_indent = 0
+        for lineno, line in enumerate(stab_wf.splitlines(), 1):
+            stripped = line.lstrip()
+            indent = len(line) - len(stripped)
+            if re.match(r"run:\s*\|", stripped):
+                in_run = True
+                run_indent = indent
+                continue
+            if in_run:
+                if stripped and indent <= run_indent:
+                    in_run = False
+                elif "${{ inputs." in line or "${{ github.event.inputs." in line:
+                    self.fail(f"Direct input expansion in stability.yml run block line {lineno}")
+
+        # P1-02: sanitizer job must run exhaustive OOM sweep.
+        m_san = re.search(r"(?m)^  sanitizers-and-gc-stress:\n(.*?)(?:^  \S|\Z)", stab_wf, re.S)
+        self.assertIsNotNone(m_san)
+        self.assertIn('QJS_OOM_SWEEP_FULL: "1"', m_san.group(1))
+
+        # P2-01 (round 2): arbitrary-precision input validators must reject 64-bit overflow & bad bounds.
+        validators = re.findall(r"python3 -c '([^']+)'", stab_wf)
+        self.assertEqual(len(validators), 2, f"Expected 2 input validators, found {len(validators)}")
+        scale_validator, fuzz_validator = validators
+        for val, should_pass in (
+            ("1", True),
+            ("6", True),
+            ("100", True),
+            ("0", False),
+            ("-1", False),
+            ("01", False),
+            ("101", False),
+            ("9223372036854775808", False),
+            ("9999999999999999999999999999", False),
+            ("1; id", False),
+        ):
+            env = dict(os.environ, SOAK_SCALE_INPUT=val)
+            p = subprocess.run(
+                [sys.executable, "-c", scale_validator],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(p.returncode == 0, should_pass, f"soak_scale={val!r}: {p.stderr}")
+        for val, should_pass in (
+            ("1", True),
+            ("200", True),
+            ("50000", True),
+            ("0", False),
+            ("-5", False),
+            ("0200", False),
+            ("50001", False),
+            ("9223372036854775808", False),
+            ("9999999999999999999999999999", False),
+            ("200 && uname", False),
+        ):
+            env = dict(os.environ, FUZZ_COUNT_INPUT=val)
+            p = subprocess.run(
+                [sys.executable, "-c", fuzz_validator],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(p.returncode == 0, should_pass, f"fuzz_count={val!r}: {p.stderr}")
+
+        # P2-02: PR WASI job in ci.yml must build and filter all 7 stability targets with --no-tests=error.
+        ci_wf = (repo_root / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        m_wasi = re.search(
+            r"Build WASM32_TURBO & run WASI CTest regression suite(.*?)Verify zero-Python Pregen",
+            ci_wf,
+            re.S,
+        )
+        self.assertIsNotNone(m_wasi)
+        wasi_block = m_wasi.group(1)
+        self.assertIn("--no-tests=error", wasi_block)
+        for target in (
+            "stability-oom-sweep",
+            "stability-soak-memory",
+            "stability-fault-recovery",
+            "stability-mt-runtime",
+            "stability-bytecode-roundtrip",
+            "stability-fuzz-bytecode-read",
+            "stability-fuzz-regexp-json",
+        ):
+            self.assertIn(target, wasi_block)
 
 
 if __name__ == "__main__":

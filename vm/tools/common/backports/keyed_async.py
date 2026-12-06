@@ -1152,7 +1152,7 @@ def shared_source_and_compile_trim(text):
         "        int cpool_idx = fd1->parent_cpool_idx;\n"
         "        func_obj = js_create_function(ctx, fd1);\n"
         "        if (JS_IsException(func_obj)) { ctx->rt->compile_source_owner = _prev_so; ctx->rt->compile_source_base = _prev_sb; goto fail; }\n"
-        "        assert(cpool_idx >= 0);\n"
+        "        if (unlikely(cpool_idx < 0 || cpool_idx >= fd->cpool_count)) { JS_FreeValue(ctx, func_obj); ctx->rt->compile_source_owner = _prev_so; ctx->rt->compile_source_base = _prev_sb; JS_ThrowOutOfMemory(ctx); goto fail; }\n"
         "        fd->cpool[cpool_idx] = func_obj;\n"
         "    }\n"
         "    ctx->rt->compile_source_owner = _prev_so; ctx->rt->compile_source_base = _prev_sb; }",
