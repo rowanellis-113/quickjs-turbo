@@ -802,9 +802,10 @@ static no_inline void js_hybrid_trigger_gc_slow(JSRuntime *rt)
             size_t after;
             js_hybrid_gc_minor(rt);
             after = rt->malloc_state.malloc_size;
-            if (after >= base + (base >> 1) && after >= before - (before >> 3)) {
-                /* Minor collection could not reclaim old-generation cycles at 1.5x base:
-                 * promote immediately so peak RSS stays within the 1.5x full-GC envelope. */
+            if (after >= base + (base >> 2) + (base >> 3) && after >= before - (before >> 3)) {
+                /* Minor collection at ~1.5x base reclaimed < 12.5% and left the heap
+                 * >= 1.375x post-full baseline: old-generation cycles dominate, so
+                 * promote immediately within the 1.5x full-GC envelope. */
                 JS_RunGC(rt);
                 rt->malloc_gc_threshold =
                     rt->malloc_state.malloc_size + (rt->malloc_state.malloc_size >> 1);
