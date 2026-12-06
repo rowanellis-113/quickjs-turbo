@@ -1,30 +1,30 @@
 # v0.17.0-turbo.9 release benchmarks
 
-Measured December 5–6, 2026 on the audited release engine (`ff322850`; Intel macOS includes the `MACOS_X86_64` `turbo.9` alignment and Apple Silicon adds the native `MACOS_ARM64` backend), alongside post-`turbo.9` dev cohorts for Android `arm64-v8a` (`0c9dce8c`) and WebAssembly `wasm32` (`5771403a+wasm32-turbo`). All eight cohorts ran on clean hosts with zero cross-platform CPU contention. The hashes in the receipts identify the measured executables. See [Audit & verification summary](AUDIT-SUMMARY-turbo.9.md) for the multi-round external audit closures and full 21/21 CI / Debugger / Test262 verification matrix.
+Refreshed December 6–7, 2026 on `main@80f3ca32` (Linux x86-64, AWS Graviton2 Linux ARM64, Android `arm64-v8a` static Bionic with 16 KiB `PT_LOAD` & integrated Hybrid GC RSS fix, Windows x64 MinGW, and WebAssembly `wasm32-wasi`; Windows x64 MSVC `/MT` retains `ff322850`, Intel macOS x86-64 retains `41bd3c3e+macos-t9-align`, and Apple Silicon macOS ARM64 retains the P-core locked Apple M1 cohort). All eight cohorts ran on clean hosts with zero cross-platform CPU contention. The hashes in the receipts identify the measured executables. See [Audit & verification summary](AUDIT-SUMMARY-turbo.9.md) for the multi-round external audit closures and full 21/21 CI / Debugger / Test262 verification matrix.
 
 | Platform | V8-v7 score ↑ | micro56 ns/op ↓ | JetStream-17 body ms ↓ | V8 peak MiB ↓ |
 | --- | ---: | ---: | ---: | ---: |
-| Linux x86-64 | 2,376.5 | 36.08 | 127.30 | 171.8 |
-| Linux ARM64 | 1,364.4 | 57.35 | 204.57 | 172.5 |
-| Android `arm64-v8a` *(post-`turbo.9` dev `0c9dce8c`, Graviton2 static Bionic)* | 1,305.8 | 58.98 | 226.40 | 173.1 |
-| Windows x64 MSVC | 2,208.7 | 38.72 | 137.31 | 204.5 |
-| Windows x64 MinGW | 2,342.6 | 36.75 | 127.07 | 204.6 |
+| Linux x86-64 (`80f3ca32`) | 2,374.4 | 35.99 | 128.66 | 172.0 |
+| Linux ARM64 (`80f3ca32`) | 1,352.2 | 57.52 | 205.29 | 173.0 |
+| Android `arm64-v8a` *(post-`turbo.9` dev `80f3ca32`, Graviton2 static Bionic)* | 1,301.5 | 58.72 | 226.74 | 173.1 |
+| Windows x64 MSVC (`ff322850`) | 2,208.7 | 38.72 | 137.31 | 204.5 |
+| Windows x64 MinGW (`80f3ca32`) | 2,300.8 | 37.32 | 129.77 | 204.7 |
 | macOS x86-64 (i5-7360U) | 2,034.8 | 43.68 | 151.05 | 179.6 |
 | macOS ARM64 (Apple M1) | 3,439.9 | 21.60 | 79.91 | 178.9 |
-| WebAssembly `wasm32` *(post-`turbo.9` dev `5771403a+wasm32-turbo`, WASI / Node v24 V8 TurboFan; JetStream-11; linear peak)* | 1,342.4 | 8,673.6 *(total)* | 153.71 *(JS-11)* | 94.2 *(linear)* |
+| WebAssembly `wasm32` *(post-`turbo.9` dev `80f3ca32`, WASI / Node v24 V8 TurboFan; JetStream-11; linear peak)* | 1,322.0 | 8,521.5 *(total)* | 160.70 *(JS-11)* | 94.2 *(linear)* |
 
 ## Same-host peers on Linux x86-64
 
 | Engine | V8-v7 score ↑ | micro56 ns/op ↓ | JetStream-17 body ms ↓ | V8-v7 peak MiB ↓ |
 | --- | ---: | ---: | ---: | ---: |
-| QuickJS-Turbo (turbo.9) | 2,376.5 | 36.08 | 127.30 | 171.8 |
-| Node v24.13.0 --jitless | 2,359.9 | 38.55 | 116.93 | 463.5 |
-| Bellard QuickJS 2026-06-04 | 1,454.2 | 55.92 | 190.55 | 146.0 |
-| QuickJS-NG 0.17.0 | 1,152.2 | 63.03 | 223.86 | 154.6 |
-| QuickJS-Turbo (turbo.9 density) | 2,385.0 | 36.14 | 127.78 | 171.9 |
-| QuickJS-Turbo (turbo.8) | 2,381.5 | 35.81 | 131.50 | 156.3 |
+| QuickJS-Turbo (turbo.9) | 2,374.4 | 35.99 | 128.66 | 172.0 |
+| Node v24.13.0 --jitless | 2,341.4 | 38.51 | 117.03 | 463.8 |
+| Bellard QuickJS 2026-06-04 | 1,440.1 | 55.72 | 190.60 | 146.0 |
+| QuickJS-NG 0.17.0 | 1,176.0 | 62.75 | 220.62 | 154.6 |
+| QuickJS-Turbo (turbo.9 density) | 2,376.8 | 36.00 | 128.25 | 171.9 |
+| QuickJS-Turbo (turbo.8) | 2,382.7 | 35.84 | 132.11 | 156.2 |
 
-On Linux x86-64, turbo.9 scored **2,376.5** on V8-v7 (**+0.70% vs Node v24.13.0 --jitless**, **1.63× Bellard QuickJS 2026-06-04**), led Node `--jitless` on micro56 (**36.08** vs **38.55 ns/op**, **1.069×**), and cut JetStream-17 body time **3.20%** vs `turbo.8` (**127.30** vs **131.50 ms**, **7/17** workloads faster than Node `--jitless`).
+On Linux x86-64 (`80f3ca32`), turbo.9 scored **2,374.4** on V8-v7 (**+1.41% vs Node v24.13.0 --jitless**, **1.65× Bellard QuickJS 2026-06-04**), led Node `--jitless` on micro56 (**35.99** vs **38.51 ns/op**, **1.070×**), and cut JetStream-17 body time **2.61%** vs `turbo.8` (**128.66** vs **132.11 ms**, **7/17** workloads faster than Node `--jitless`).
 
 ## Change since v0.17.0-turbo.8
 
@@ -32,10 +32,10 @@ Same-session comparisons against `v0.17.0-turbo.8` (`16cf76ea+turbo.8`; macOS ag
 
 | Platform | V8-v7 score ↑ | micro56 time ↓ | JetStream-17 body time ↓ | JetStream wins vs t.8 |
 | --- | ---: | ---: | ---: | ---: |
-| Linux x86-64 | -0.21% | +0.75% | -3.20% | 12/17 |
-| Linux ARM64 | -0.26% | -0.36% | -2.53% | 14/17 |
+| Linux x86-64 | -0.35% | +0.43% | -2.61% | 9/17 |
+| Linux ARM64 | -1.13% | -0.14% | -2.50% | 11/17 |
 | Windows x64 MSVC | +0.72% | -2.14% | -4.83% | 12/17 |
-| Windows x64 MinGW | +0.39% | -1.34% | -4.48% | 15/17 |
+| Windows x64 MinGW | -1.09% | +0.18% | -2.44% | 10/17 |
 | macOS x86-64 | -1.76% | +0.31% | -2.17% | 13/17 |
 
 Key drivers of the `turbo.9` release:

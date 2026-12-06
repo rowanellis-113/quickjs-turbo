@@ -42,7 +42,7 @@ QuickJS-Turbo targets WebAssembly JIT hosts (V8 TurboFan in browsers/Node.js/Wor
 - **Runtime Fallback**:
   Set `QJS_DISABLE_INTERP_FRAME=1` (or `QJS_SetTurboDefaults`) to dispatch through the preserved `JS_CallInternalPortableFallback` without rebuilding.
 
-## Benchmark Results (wasi-sdk-34, Clang 23.1.0 `-O3 -DNDEBUG`, 1 MiB WASI Stack)
+## Benchmark Results (wasi-sdk-34, Clang 23.1.0 `-O3 -DNDEBUG`, 1 MiB WASI Stack, commit `80f3ca32`)
 
 Evaluated across 4 engines (`qjs-ng` 0.17.0, Bellard `qjs-260604`, Turbo `PORTABLE`, Turbo `WASM32_TURBO`), 2 runtimes (Wasmtime 48 Cranelift and Node.js v24.13.0 V8 TurboFan with zero CLI flags), and 3 suites (`micro56`, `V8-v7`, `JetStream 11` pure-JS workloads).
 
@@ -50,17 +50,17 @@ Evaluated across 4 engines (`qjs-ng` 0.17.0, Bellard `qjs-260604`, Turbo `PORTAB
 
 | Suite | `qjs-ng` 0.17.0 | `qjs-260604` | `PORTABLE` | `WASM32_TURBO` | vs `PORTABLE` | vs `260604` | vs `qjs-ng` |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `micro56` (ns, ↓) | `12,661.9` | `15,661.9` | `10,812.7` | **`9,192.4`** | **1.18×** | **1.70×** | **1.38×** |
-| `V8-v7` (score, ↑, 3-run median) | `744.6` | `801.1` | `924.3` | **`1,080.2`** | **1.17×** | **1.35×** | **1.45×** |
-| `JetStream 11` GM (ms, ↓) | `260.34` | `247.72` | `194.58` | **`176.09`** | **1.11×** | **1.41×** | **1.48×** |
+| `micro56` (ns, ↓) | `12,790.0` | `15,747.3` | `10,883.9` | **`9,139.5`** | **1.19×** | **1.72×** | **1.40×** |
+| `V8-v7` (score, ↑, 3-run median) | `753.8` | `790.5` | `923.6` | **`1,073.4`** | **1.16×** | **1.36×** | **1.42×** |
+| `JetStream 11` GM (ms, ↓) | `259.83` | `244.27` | `194.04` | **`177.14`** | **1.10×** | **1.38×** | **1.47×** |
 
 ### Node.js v24.13.0 (V8 TurboFan, Zero CLI Flags)
 
 | Suite | `qjs-ng` 0.17.0 | `qjs-260604` | `PORTABLE` | `WASM32_TURBO` | vs `PORTABLE` | vs `260604` | vs `qjs-ng` |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `micro56` (ns, ↓) | `11,227.0` | `14,495.0` | `9,640.2` | **`8,673.6`** | **1.11×** | **1.67×** | **1.29×** |
-| `V8-v7` (score, ↑, 3-run median) | `936.4` | `970.5` | `1,193.7` | **`1,342.4`** | **1.12×** | **1.38×** | **1.43×** |
-| `JetStream 11` GM (ms, ↓) | `227.50` | `204.20` | `161.98` | **`153.71`** | **1.05×** | **1.33×** | **1.48×** |
+| `micro56` (ns, ↓) | `11,133.8` | `15,007.6` | `9,545.4` | **`8,521.5`** | **1.12×** | **1.76×** | **1.31×** |
+| `V8-v7` (score, ↑, 3-run median) | `911.4` | `926.8` | `1,197.3` | **`1,322.0`** | **1.10×** | **1.43×** | **1.45×** |
+| `JetStream 11` GM (ms, ↓) | `229.99` | `215.92` | `169.91` | **`160.70`** | **1.06×** | **1.34×** | **1.43×** |
 
 ## Binary Size & Memory Footprint
 
@@ -68,27 +68,27 @@ Evaluated across 4 engines (`qjs-ng` 0.17.0, Bellard `qjs-260604`, Turbo `PORTAB
 
 | Engine | Raw `.wasm` | `llvm-strip` | `code` / `data` | `gzip -9` | `wasm-opt -Oz` | `-Oz` + `gzip -9` | Initial Linear Memory |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `qjs-ng` 0.17.0 | `1,572.4 KiB` | `1,151.9 KiB` | `1,015.8 / 131.6 KiB` | `398.7 KiB` | `1,038.8 KiB` | `380.8 KiB` | `35 pages (2,240 KiB)` |
-| `qjs-260604` *(minimal runner)* | `1,336.4 KiB` | `970.5 KiB` | `875.2 / 91.9 KiB` | `329.6 KiB` | `885.1 KiB` | `317.0 KiB` | `18 pages (1,152 KiB)` |
-| `qjs-portable` | `1,868.5 KiB` | `1,442.1 KiB` | `1,232.4 / 204.9 KiB` | `509.7 KiB` | `1,314.5 KiB` | `491.3 KiB` | `20 pages (1,280 KiB)` |
-| **`qjs-turbo` (`WASM32_TURBO`)** | **`1,948.5 KiB`** | **`1,521.0 KiB`** | **`1,311.2 / 205.0 KiB`** | **`526.2 KiB`** | **`1,388.0 KiB`** | **`505.4 KiB`** | **`24 pages (1,536 KiB)`** |
+| `qjs-ng` 0.17.0 | `1,572.4 KiB` | `1,151.9 KiB` | `1,015.8 / 131.6 KiB` | `399.7 KiB` | `1,039.8 KiB` | `381.8 KiB` | `35 pages (2,240 KiB)` |
+| `qjs-260604` *(minimal runner)* | `1,339.5 KiB` | `973.4 KiB` | `878.0 / 92.0 KiB` | `330.2 KiB` | `887.4 KiB` | `317.7 KiB` | `18 pages (1,152 KiB)` |
+| `qjs-portable` | `1,870.5 KiB` | `1,444.1 KiB` | `1,234.4 / 204.9 KiB` | `510.3 KiB` | `1,316.3 KiB` | `491.2 KiB` | `20 pages (1,280 KiB)` |
+| **`qjs-turbo` (`WASM32_TURBO`)** | **`1,950.5 KiB`** | **`1,522.9 KiB`** | **`1,313.1 / 205.0 KiB`** | **`526.9 KiB`** | **`1,389.8 KiB`** | **`505.9 KiB`** | **`24 pages (1,536 KiB)`** |
 
-- Measured through the identical pipeline (`wasi-sdk-34` Clang `23.1.0` → `llvm-strip` → `wasm-opt --all-features -Oz` Binaryen 134 → GNU `gzip 1.12 -n -9`; `WASM32_TURBO` raw `1,995,224 B` / `SHA-256 = 50b54a56565e…`, `PORTABLE` raw `1,913,385 B` / `SHA-256 = 765d162333cd…`), `WASM32_TURBO` adds **`+78.9 KiB` (`+5.5%`, `+80,771 B`)** stripped / **`+16.6 KiB` (`+3.3%`, `+16,971 B`)** `gzip -n -9` / **`+14.1 KiB` (`+2.9%`, `+14,443 B`)** after `wasm-opt --all-features -Oz + gzip -n -9` over `PORTABLE`.
+- Measured through the identical pipeline (`wasi-sdk-34` Clang `23.1.0` → `llvm-strip` → `wasm-opt --all-features -Oz` Binaryen 134 → GNU `gzip 1.12 -n -9`; `WASM32_TURBO` raw `1,997,267 B` / `SHA-256 = 5b1dfabc0933…`, `PORTABLE` raw `1,915,428 B` / `SHA-256 = 1a32435acce5…`), `WASM32_TURBO` adds **`+78.9 KiB` (`+5.5%`, `+80,771 B`)** stripped / **`+16.6 KiB` (`+3.3%`, `+17,034 B`)** `gzip -n -9` / **`+14.8 KiB` (`+3.0%`, `+15,121 B`)** after `wasm-opt --all-features -Oz + gzip -n -9` over `PORTABLE`.
 - Initial linear memory is `+256 KiB` (`+4` pages for `qjs_wasm_arena_buf`; thread-local per thread when atomics are enabled) vs `PORTABLE`, while staying **`704 KiB` (`-31%`) below `qjs-ng`**.
 
 ### Exact Wasm Linear Memory Peak & Wasmtime 48 Peak RSS (MiB ↓)
 
 | Workload | Linear Peak: NG / 260604 / PORT / **TURBO** | TURBO vs PORT | TURBO vs NG | Wasmtime Peak RSS: NG / 260604 / PORT / **TURBO** |
 | --- | ---: | ---: | ---: | ---: |
-| `startup` (`-e '1+1'`) | `2.31 / 1.25 / 1.44 / 1.69` | `+0.25 MiB` | **`-26.8%`** | `20.75 / 19.88 / 21.75 / 22.12` |
-| `V8-v7` | `94.81 / 127.44 / 93.94 / 94.19` | `+0.25 MiB` | **`-0.7%`** | `112.18 / 144.82 / 113.11 / 113.09` |
-| `Air` | `4.25 / 4.75 / 3.38 / 3.62` | `+0.25 MiB` | **`-14.8%`** | `21.49 / 22.65 / 22.04 / 22.39` |
-| `cdjs` | `3.94 / 57.44 / 3.31 / 3.56` | `+0.25 MiB` | **`-9.6%`** | `21.14 / 75.05 / 22.05 / 22.25` |
-| `pdfjs` | `13.25 / 12.00 / 12.00 / 12.25` | `+0.25 MiB` | **`-7.5%`** | `30.47 / 29.64 / 30.49 / 30.75` |
-| `typescript-octane` | `65.88 / 129.00 / 72.31 / 72.56` | `+0.25 MiB` | `+10.1%` | `83.05 / 146.64 / 91.39 / 91.50` |
-| `json-parse-inspector` | `76.94 / 58.00 / 54.00 / 54.25` | `+0.25 MiB` | **`-29.5%`** | `90.88 / 74.98 / 72.80 / 73.01` |
-| `bigint-noble-ed25519` | `8.69 / 8.00 / 6.31 / 6.56` | `+0.25 MiB` | **`-24.5%`** | `26.21 / 25.58 / 25.12 / 25.66` |
+| `startup` (`-e '1+1'`) | `2.31 / 1.25 / 1.38 / 1.62` | `+0.25 MiB` | **`-29.9%`** | `20.25 / 19.88 / 22.00 / 22.00` |
+| `V8-v7` | `94.81 / 126.88 / 94.00 / 94.25` | `+0.25 MiB` | **`-0.6%`** | `112.38 / 145.17 / 112.87 / 113.08` |
+| `Air` | `4.12 / 4.69 / 3.38 / 3.62` | `+0.25 MiB` | **`-12.1%`** | `21.47 / 22.70 / 22.35 / 22.45` |
+| `cdjs` | `4.00 / 57.38 / 3.25 / 3.50` | `+0.25 MiB` | **`-12.5%`** | `21.56 / 75.33 / 22.06 / 22.20` |
+| `pdfjs` | `13.19 / 12.00 / 11.81 / 12.06` | `+0.25 MiB` | **`-8.6%`** | `30.47 / 30.04 / 30.73 / 30.86` |
+| `typescript-octane` | `65.62 / 128.94 / 74.12 / 74.38` | `+0.25 MiB` | `+13.3%` | `82.94 / 146.62 / 93.24 / 93.46` |
+| `json-parse-inspector` | `80.00 / 66.88 / 69.44 / 69.69` | `+0.25 MiB` | **`-12.9%`** | `93.93 / 83.87 / 88.01 / 88.51` |
+| `bigint-noble-ed25519` | `8.69 / 8.00 / 6.31 / 6.56` | `+0.25 MiB` | **`-24.5%`** | `26.11 / 25.95 / 25.40 / 25.32` |
 
-Across all 8 single-threaded workloads, `WASM32_TURBO` adds a constant **`+0.25 MiB`** (+4 Wasm pages for the 256 KiB BSS frame arena; thread-local per thread when atomics are enabled) to linear memory peak vs `PORTABLE` and lowers linear memory by **0.7%–29.5%** vs `qjs-ng` on 7/8 workloads (`V8-v7` `94.81 → 94.19 MiB` / `-0.7%`; `typescript-octane` is `65.88 → 72.56 MiB` / `+10.1%`). Full per-workload receipts: [wasm32-wasi.md](../../benchmarks/turbo.9/wasm32-wasi.md) · [wasm32-wasi.json](../../benchmarks/turbo.9/wasm32-wasi.json).
+Across all 8 single-threaded workloads, `WASM32_TURBO` adds a constant **`+0.25 MiB`** (+4 Wasm pages for the 256 KiB BSS frame arena; thread-local per thread when atomics are enabled) to linear memory peak vs `PORTABLE` and lowers linear memory by **0.6%–29.9%** vs `qjs-ng` on 7/8 workloads (`V8-v7` `94.81 → 94.25 MiB` / `-0.6%`; `typescript-octane` is `65.62 → 74.38 MiB` / `+13.3%`). Full per-workload receipts: [wasm32-wasi.md](../../benchmarks/turbo.9/wasm32-wasi.md) · [wasm32-wasi.json](../../benchmarks/turbo.9/wasm32-wasi.json).
 
 Cold-opcode profiler (`-DQJS_WASM_PROFILE_COLD=1`, opt-in with zero overhead when unset; atomic under `__wasm_atomics__`) confirms `0.00%` cold ops on `NavierStokes` and `pdfjs`, `0.02%` on `bigint-noble-ed25519`, `0.03%` on `V8-v7` (`call_misses = 9,036 / 90.53M calls = 0.010%`, `99.99%` fast-path hit rate), `0.24%` on `lazy-collections`, and `0.38%` on `Air` (`qjs_wasm_hot_loop` = `18,714` WAT lines, `0 $__stack_pointer` refs, `158` direct `call` + `1` `call_indirect`). Note: `micro56` reports the `tests/microbench.js` total sum (`ns`), distinct from the per-case geometric mean (`ns/op`) in native release tables.

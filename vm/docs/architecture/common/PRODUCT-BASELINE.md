@@ -1,28 +1,28 @@
-# QuickJS-Turbo Product Baseline · `v0.17.0-turbo.9` · 2026-12-05
+# QuickJS-Turbo Product Baseline · `v0.17.0-turbo.9` (`80f3ca32`) · 2026-12-07
 
 ## Platform Summary
 
 | Platform | V8-v7 score ↑ | micro56 ns/op ↓ | JetStream-17 body ms ↓ | V8 peak MiB ↓ |
 | --- | ---: | ---: | ---: | ---: |
-| Linux x86-64 | 2,376.5 | 36.08 | 127.30 | 171.8 |
-| Linux ARM64 | 1,364.4 | 57.35 | 204.57 | 172.5 |
-| Android arm64-v8a *(post-`turbo.9` dev `0c9dce8c`, static Bionic)* | 1,305.8 | 58.98 | 226.40 | 173.1 |
-| Windows x64 MSVC | 2,208.7 | 38.72 | 137.31 | 204.5 |
-| Windows x64 MinGW | 2,342.6 | 36.75 | 127.07 | 204.6 |
+| Linux x86-64 (`80f3ca32`) | 2,374.4 | 35.99 | 128.66 | 172.0 |
+| Linux ARM64 (`80f3ca32`) | 1,352.2 | 57.52 | 205.29 | 173.0 |
+| Android arm64-v8a *(post-`turbo.9` dev `80f3ca32`, static Bionic)* | 1,301.5 | 58.72 | 226.74 | 173.1 |
+| Windows x64 MSVC (`ff322850`) | 2,208.7 | 38.72 | 137.31 | 204.5 |
+| Windows x64 MinGW (`80f3ca32`) | 2,300.8 | 37.32 | 129.77 | 204.7 |
 | macOS x86-64 (i5-7360U) | 2,034.8 | 43.68 | 151.05 | 179.6 |
 | macOS ARM64 (Apple M1) | 3,439.9 | 21.60 | 79.91 | 178.9 |
-| WebAssembly `wasm32` *(post-`turbo.9` dev `5771403a+wasm32-turbo`, WASI / Node v24)* | 1,342.4 | 8,673.6 *(total)* | 153.71 *(JS-11)* | 94.2 *(linear)* |
+| WebAssembly `wasm32` *(post-`turbo.9` dev `80f3ca32`, WASI / Node v24)* | 1,322.0 | 8,521.5 *(total)* | 160.70 *(JS-11)* | 94.2 *(linear)* |
 
 ## Linux x86-64 Same-Session Peers and Controls
 
 | Engine | V8-v7 score ↑ | micro56 ns/op ↓ | JetStream-17 body ms ↓ | V8-v7 peak MiB ↓ |
 | --- | ---: | ---: | ---: | ---: |
-| QuickJS-Turbo (turbo.9) | 2,376.5 | 36.08 | 127.30 | 171.8 |
-| Node v24.13.0 --jitless | 2,359.9 | 38.55 | 116.93 | 463.5 |
-| Bellard QuickJS 2026-06-04 | 1,454.2 | 55.92 | 190.55 | 146.0 |
-| QuickJS-NG 0.17.0 | 1,152.2 | 63.03 | 223.86 | 154.6 |
-| QuickJS-Turbo (turbo.9 density) | 2,385.0 | 36.14 | 127.78 | 171.9 |
-| QuickJS-Turbo (turbo.8) | 2,381.5 | 35.81 | 131.50 | 156.3 |
+| QuickJS-Turbo (turbo.9) | 2,374.4 | 35.99 | 128.66 | 172.0 |
+| Node v24.13.0 --jitless | 2,341.4 | 38.51 | 117.03 | 463.8 |
+| Bellard QuickJS 2026-06-04 | 1,440.1 | 55.72 | 190.60 | 146.0 |
+| QuickJS-NG 0.17.0 | 1,176.0 | 62.75 | 220.62 | 154.6 |
+| QuickJS-Turbo (turbo.9 density) | 2,376.8 | 36.00 | 128.25 | 171.9 |
+| QuickJS-Turbo (turbo.8) | 2,382.7 | 35.84 | 132.11 | 156.2 |
 
 ## Real-World Web Frameworks & JSON Date (6 Balanced CPU-2 Blocks)
 
@@ -176,4 +176,4 @@ Cold-Worker Heap (`cold_heap_probe_t4` on `6ed860a` `libqjs.a`, exact binary KiB
 | `v0.17.0-turbo.6` | 2026-11-30 | 2,342.2 | 2.00× (0.17.0) | Default build in the November 30 `turbo.6` session |
 | `v0.17.0-turbo.7` | 2026-12-01 | 2,375.2 | 2.08× (0.17.0) | Default build on Linux x86-64; `turbo.6` scored `2,372.7` in this session |
 | `v0.17.0-turbo.8` | 2026-12-03 | 2,400.8 | 2.07× (0.17.0) | Default build on Linux x86-64 (`+1.90%` vs Node `--jitless`, micro56 `35.70 ns/op`, −51.5% to −58.7% compile heap); `turbo.7` scored `2,379.9` in this session |
-| `v0.17.0-turbo.9` | 2026-12-05 | 2,376.5 | 2.06× (0.17.0) | Default build on Linux x86-64 (`+0.70%` vs Node `--jitless`, JetStream-17 `127.30 ms` [`-3.20%` vs t.8], `+35.4%` Orders QPS, `10.75×` Date JSON); `turbo.8` scored `2,381.5` in this session |
+| `v0.17.0-turbo.9` | 2026-12-06 | 2,374.4 | 2.02× (0.17.0) | Default build on Linux x86-64 (`80f3ca32`, `+1.41%` vs Node `--jitless`, JetStream-17 `128.66 ms` [`-2.61%` vs t.8], `+35.4%` Orders QPS, `10.75×` Date JSON); `turbo.8` scored `2,382.7` in this session |

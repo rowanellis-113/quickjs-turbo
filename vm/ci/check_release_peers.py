@@ -363,7 +363,7 @@ def main():
                 f"{platform}: stockBodyMs",
             )
             continue
-        if platform in ("macos-x86_64", "macos-arm64"):
+        if platform in ("macos-x86_64", "macos-arm64", "win64-msvc"):
             check(
                 raw["tag"] == panel["baselineLabel"] == tag and raw["platform"] == platform,
                 f"{platform}: wrong release cohort",
