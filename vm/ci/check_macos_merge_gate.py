@@ -616,8 +616,48 @@ def check_arm64_interface_fp_options(
         expect_err_substrs=ARM64_FORBIDDEN_OPT_ERRORS,
         target="qjs",
     )
+    # Conditional per-source C file ($<$<CONFIG:Release>:extra.c>) carrying -fno-signed-zeros
+    # must be caught on first clean build (works on CMake 3.20+ via RULE_LAUNCH_COMPILE and
+    # conditional-source check), while Debug-only conditional source must pass in Release.
+    _check_case(
+        work,
+        name="arm64_cond_source_release_nsz",
+        vm_source=vm_source,
+        pregen_dir=pregen_dir,
+        arch="arm64",
+        backend="MACOS_ARM64",
+        debugger=debugger,
+        setup_cmake="",
+        post_cmake=(
+            'target_sources(qjs PRIVATE $<$<CONFIG:Release>:${CMAKE_CURRENT_SOURCE_DIR}/extra.c>)\n'
+            'set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/extra.c" '
+            "TARGET_DIRECTORY qjs PROPERTIES COMPILE_OPTIONS -fno-signed-zeros)"
+        ),
+        headers={"extra.c": "int qjs_extra_tu(void) { return 1; }"},
+        expect_build_ok=False,
+        expect_err_substrs=ARM64_FORBIDDEN_OPT_ERRORS,
+        target="qjs",
+    )
+    _check_case(
+        work,
+        name="arm64_cond_source_debug_only_ok",
+        vm_source=vm_source,
+        pregen_dir=pregen_dir,
+        arch="arm64",
+        backend="MACOS_ARM64",
+        debugger=debugger,
+        setup_cmake="",
+        post_cmake=(
+            'target_sources(qjs PRIVATE $<$<CONFIG:Debug>:${CMAKE_CURRENT_SOURCE_DIR}/extra.c>)\n'
+            'set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/extra.c" '
+            "TARGET_DIRECTORY qjs PROPERTIES COMPILE_OPTIONS -fno-signed-zeros)"
+        ),
+        headers={"extra.c": "int qjs_extra_tu(void) { return 1; }"},
+        expect_build_ok=True,
+        target="qjs",
+    )
     print(
-        "MERGE_GATE_ARM64_IFACE_FP_OK rejects=unconditional,release-transitive,sdk-imported,per-source-dtoa accepts=debug-only,target-type-wall"
+        "MERGE_GATE_ARM64_IFACE_FP_OK rejects=unconditional,release-transitive,sdk-imported,per-source-dtoa,cond-source-release accepts=debug-only,target-type-wall,cond-source-debug"
     )
 
 
@@ -1021,8 +1061,194 @@ def check_x86_debug_and_pregen_ndebug(
         config="Release",
         use_pregen=True,
     )
+    # 10. Sibling sdk/ private IMPORTED target propagating -UNDEBUG (Release) and NDEBUG (Debug):
+    # 10A: Private sdk::priv_undef passes -UNDEBUG -> Release AUTO MUST fall back to PORTABLE (and return 42)
+    sib_u_case = work / "x86_sibling_sdk_private_undef"
+    sib_u_src = sib_u_case / "src"
+    (sib_u_src / "sdk").mkdir(parents=True, exist_ok=True)
+    (sib_u_src / "consumer.c").write_text(
+        (sib_src / "consumer.c").read_text(encoding="utf-8"), encoding="utf-8"
+    )
+    (sib_u_src / "sdk/CMakeLists.txt").write_text(
+        "add_library(sdk::priv_undef INTERFACE IMPORTED)\n"
+        "set_target_properties(sdk::priv_undef PROPERTIES INTERFACE_COMPILE_OPTIONS -UNDEBUG)\n"
+        "add_library(sdk_pub INTERFACE)\n"
+        "target_link_libraries(sdk_pub INTERFACE sdk::priv_undef)\n",
+        encoding="utf-8",
+    )
+    (sib_u_src / "CMakeLists.txt").write_text(
+        "cmake_minimum_required(VERSION 3.20)\n"
+        "project(gate_x86_sib_undef LANGUAGES C)\n"
+        "add_subdirectory(sdk)\n"
+        "link_libraries(sdk_pub)\n"
+        'set(QJS_BUILD_CLI OFF CACHE BOOL "" FORCE)\n'
+        'set(QJS_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)\n'
+        'set(QJS_PROPERTY_IC ON CACHE BOOL "" FORCE)\n'
+        f'set(QJS_DEBUGGER {debugger} CACHE BOOL "" FORCE)\n'
+        'set(QJS_USE_PREGEN_ASM ON CACHE BOOL "" FORCE)\n'
+        f'set(QJS_PREGEN_DIR "{pregen_dir.as_posix()}" CACHE PATH "" FORCE)\n'
+        'set(QJS_FRAME_BACKEND "AUTO" CACHE STRING "" FORCE)\n'
+        f'add_subdirectory("{vm_source.as_posix()}" qjs_sub)\n'
+        "add_executable(gate_consumer consumer.c)\n"
+        "target_link_libraries(gate_consumer PRIVATE quickjs-turbo::qjs)\n",
+        encoding="utf-8",
+    )
+    sib_u_bld = sib_u_case / "bld"
+    cfg_su = _run(
+        [
+            "cmake",
+            "-S",
+            str(sib_u_src),
+            "-B",
+            str(sib_u_bld),
+            "-G",
+            "Ninja",
+            "-DCMAKE_BUILD_TYPE=Release",
+            "-DCMAKE_OSX_ARCHITECTURES=x86_64",
+            "-DCMAKE_OSX_DEPLOYMENT_TARGET=13.0",
+        ]
+    )
+    if cfg_su.returncode != 0:
+        raise AssertionError(
+            f"[x86_64/sibling_sdk_private_undef] configure failed:\n{cfg_su.stdout}\n{cfg_su.stderr}"
+        )
+    su_backend = json.loads((sib_u_bld / "qjs_sub/interpreter-backend.json").read_text("utf-8"))
+    if su_backend["effective"] != "PORTABLE":
+        raise AssertionError(
+            f"Expected PORTABLE fallback when sibling SDK private target sets -UNDEBUG, got {su_backend}"
+        )
+    bld_su = _run(["cmake", "--build", str(sib_u_bld), "--parallel", "4", "--target", "gate_consumer"])
+    if bld_su.returncode != 0:
+        raise AssertionError(
+            f"[x86_64/sibling_sdk_private_undef] build failed:\n{bld_su.stdout}\n{bld_su.stderr}"
+        )
+    if run_native:
+        out = _run([str(sib_u_bld / "gate_consumer")])
+        if out.returncode != 0 or out.stdout.strip() != "42":
+            raise AssertionError(
+                f"Sibling SDK private -UNDEBUG PORTABLE consumer 21 * 2 != 42: rc={out.returncode} out={out.stdout!r}"
+            )
+
+    # 10B: Private sdk::priv_ndebug defines NDEBUG -> Debug AUTO + Release pregen MUST select MACOS_X86_64
+    sib_n_case = work / "x86_sibling_sdk_private_ndebug"
+    sib_n_src = sib_n_case / "src"
+    (sib_n_src / "sdk").mkdir(parents=True, exist_ok=True)
+    (sib_n_src / "consumer.c").write_text(
+        (sib_src / "consumer.c").read_text(encoding="utf-8"), encoding="utf-8"
+    )
+    (sib_n_src / "sdk/CMakeLists.txt").write_text(
+        "add_library(sdk::priv_ndebug INTERFACE IMPORTED)\n"
+        "set_target_properties(sdk::priv_ndebug PROPERTIES INTERFACE_COMPILE_DEFINITIONS NDEBUG)\n"
+        "add_library(sdk_pub INTERFACE)\n"
+        "target_link_libraries(sdk_pub INTERFACE sdk::priv_ndebug)\n",
+        encoding="utf-8",
+    )
+    (sib_n_src / "CMakeLists.txt").write_text(
+        "cmake_minimum_required(VERSION 3.20)\n"
+        "project(gate_x86_sib_ndebug LANGUAGES C)\n"
+        "add_subdirectory(sdk)\n"
+        "link_libraries(sdk_pub)\n"
+        'set(QJS_BUILD_CLI OFF CACHE BOOL "" FORCE)\n'
+        'set(QJS_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)\n'
+        'set(QJS_PROPERTY_IC ON CACHE BOOL "" FORCE)\n'
+        f'set(QJS_DEBUGGER {debugger} CACHE BOOL "" FORCE)\n'
+        'set(QJS_USE_PREGEN_ASM ON CACHE BOOL "" FORCE)\n'
+        f'set(QJS_PREGEN_DIR "{pregen_dir.as_posix()}" CACHE PATH "" FORCE)\n'
+        'set(QJS_FRAME_BACKEND "AUTO" CACHE STRING "" FORCE)\n'
+        f'add_subdirectory("{vm_source.as_posix()}" qjs_sub)\n'
+        "add_executable(gate_consumer consumer.c)\n"
+        "target_link_libraries(gate_consumer PRIVATE quickjs-turbo::qjs)\n",
+        encoding="utf-8",
+    )
+    sib_n_bld = sib_n_case / "bld"
+    cfg_sn = _run(
+        [
+            "cmake",
+            "-S",
+            str(sib_n_src),
+            "-B",
+            str(sib_n_bld),
+            "-G",
+            "Ninja",
+            "-DCMAKE_BUILD_TYPE=Debug",
+            "-DCMAKE_OSX_ARCHITECTURES=x86_64",
+            "-DCMAKE_OSX_DEPLOYMENT_TARGET=13.0",
+        ]
+    )
+    if cfg_sn.returncode != 0:
+        raise AssertionError(
+            f"[x86_64/sibling_sdk_private_ndebug] configure failed:\n{cfg_sn.stdout}\n{cfg_sn.stderr}"
+        )
+    sn_backend = json.loads((sib_n_bld / "qjs_sub/interpreter-backend.json").read_text("utf-8"))
+    if sn_backend["effective"] != "MACOS_X86_64":
+        raise AssertionError(
+            f"Expected MACOS_X86_64 when sibling SDK private target defines NDEBUG in Debug, got {sn_backend}"
+        )
+    bld_sn = _run(["cmake", "--build", str(sib_n_bld), "--parallel", "4", "--target", "gate_consumer"])
+    if bld_sn.returncode != 0:
+        raise AssertionError(
+            f"[x86_64/sibling_sdk_private_ndebug] build failed:\n{bld_sn.stdout}\n{bld_sn.stderr}"
+        )
+    if run_native:
+        out = _run([str(sib_n_bld / "gate_consumer")])
+        if out.returncode != 0 or out.stdout.strip() != "42":
+            raise AssertionError(
+                f"Sibling SDK private NDEBUG consumer 21 * 2 != 42: rc={out.returncode} out={out.stdout!r}"
+            )
+
+    # 11. $<TARGET_EXISTS:SDK::feature> controlling compile options (present vs absent):
+    # 11A: SDK::feature exists in project (not linked) -> NOT $<TARGET_EXISTS> does NOT emit -UNDEBUG -> MACOS_X86_64
+    bld_te_ok = _check_case(
+        work,
+        name="x86_target_exists_feature_present",
+        vm_source=vm_source,
+        pregen_dir=pregen_dir,
+        arch="x86_64",
+        backend="AUTO",
+        expected_effective="MACOS_X86_64",
+        debugger=debugger,
+        setup_cmake=(
+            "add_library(SDK::feature INTERFACE IMPORTED GLOBAL)\n"
+            "add_library(sdk_feat_cfg INTERFACE)\n"
+            "target_compile_options(sdk_feat_cfg INTERFACE $<$<NOT:$<TARGET_EXISTS:SDK::feature>>:-UNDEBUG>)\n"
+            "link_libraries(sdk_feat_cfg)"
+        ),
+        headers={},
+        expect_build_ok=True,
+        target="gate_consumer",
+        with_consumer=True,
+        config="Release",
+        use_pregen=True,
+    )
+    if run_native:
+        out = _run([str(bld_te_ok / "gate_consumer")])
+        if out.returncode != 0 or out.stdout.strip() != "42":
+            raise AssertionError(
+                f"TARGET_EXISTS present consumer 21 * 2 != 42: rc={out.returncode} out={out.stdout!r}"
+            )
+    # 11B: SDK::missing does NOT exist -> NOT $<TARGET_EXISTS> emits -UNDEBUG -> AUTO falls back to PORTABLE
+    _check_case(
+        work,
+        name="x86_target_exists_feature_absent",
+        vm_source=vm_source,
+        pregen_dir=pregen_dir,
+        arch="x86_64",
+        backend="AUTO",
+        expected_effective="PORTABLE",
+        debugger=debugger,
+        setup_cmake=(
+            "add_library(sdk_feat_cfg INTERFACE)\n"
+            "target_compile_options(sdk_feat_cfg INTERFACE $<$<NOT:$<TARGET_EXISTS:SDK::missing>>:-UNDEBUG>)\n"
+            "link_libraries(sdk_feat_cfg)"
+        ),
+        headers={},
+        expect_build_ok=True,
+        target="qjs",
+        config="Release",
+        use_pregen=True,
+    )
     print(
-        f"MERGE_GATE_X86_DEBUG_ABI_OK executed={run_native} iface_ndebug=OK target_type_wall=OK sibling_sdk=OK opt_dep=OK"
+        f"MERGE_GATE_X86_DEBUG_ABI_OK executed={run_native} iface_ndebug=OK target_type_wall=OK sibling_sdk=OK sibling_sdk_priv_abi=OK opt_dep=OK target_exists=OK"
     )
 
 
