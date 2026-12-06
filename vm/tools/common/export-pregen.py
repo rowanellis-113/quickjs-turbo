@@ -31,17 +31,66 @@ def parse_upstream_pin(source_root: Path) -> str:
     return m.group(1)
 
 
+def find_cmake_cache(build_dir: Path) -> Path | None:
+    """Locate CMakeCache.txt in build_dir or an ancestor root build directory."""
+    for candidate in (build_dir, *build_dir.parents):
+        cache = candidate / "CMakeCache.txt"
+        if cache.is_file():
+            return cache
+    return None
+
+
 def detect_core_option(build_dir: Path, field: str) -> str:
     receipt = build_dir / "generated/backports/BACKPORTS.json"
     if receipt.is_file():
         options = json.loads(receipt.read_text(encoding="utf-8"))
         return "ON" if options.get(field) else "OFF"
-    cache = build_dir / "CMakeCache.txt"
+    cache = find_cmake_cache(build_dir)
     if (
-        cache.is_file()
+        cache is not None
         and f"QJS_{field.upper()}:BOOL=ON" in cache.read_text(encoding="utf-8").splitlines()
     ):
         return "ON"
+    return "OFF"
+
+
+def detect_abi_js_string_size(generated_dir: Path) -> int | None:
+    """Read measured sizeof(JSString) from generated backend ABI receipts."""
+    for layout_path in sorted(generated_dir.rglob("layout.json")):
+        data = json.loads(layout_path.read_text(encoding="utf-8"))
+        sizes = data.get("sizes")
+        if isinstance(sizes, dict) and isinstance(sizes.get("JSString"), int):
+            return sizes["JSString"]
+    for abi_hdr in sorted(generated_dir.rglob("interpreter-private-abi.h")):
+        m = re.search(
+            r"#define\s+QJS_ABI_SIZE_JSString\s+\(?(\d+)\)?",
+            abi_hdr.read_text(encoding="utf-8"),
+        )
+        if m:
+            return int(m.group(1))
+    return None
+
+
+def detect_debug_build(build_dir: Path) -> str:
+    """Detect effective Debug (ENABLE_DUMPS, 40 B JSString) vs Release (24 B) layout."""
+    generated_dir = build_dir / "generated"
+    if generated_dir.is_dir():
+        js_string_size = detect_abi_js_string_size(generated_dir)
+        if js_string_size is not None:
+            if js_string_size == 40:
+                return "ON"
+            if js_string_size == 24:
+                return "OFF"
+            raise RuntimeError(
+                f"Unexpected measured sizeof(JSString)={js_string_size} under {generated_dir}; "
+                "expected 24 (Release/NDEBUG) or 40 (Debug/ENABLE_DUMPS)"
+            )
+    cache = find_cmake_cache(build_dir)
+    if cache is not None:
+        for line in cache.read_text(encoding="utf-8").splitlines():
+            if line.startswith("CMAKE_BUILD_TYPE:STRING="):
+                val = line.split("=", 1)[1].strip().lower()
+                return "ON" if val == "debug" else "OFF"
     return "OFF"
 
 
@@ -172,6 +221,7 @@ def export_bundle(source_root: Path, build_dir: Path, out_root: Path) -> Path:
         "property_ic": detect_core_option(build_dir, "property_ic"),
         "debugger": detect_core_option(build_dir, "debugger"),
         "realm_isolation": detect_core_option(build_dir, "realm_isolation"),
+        "debug_build": detect_debug_build(build_dir),
         "file_count": len(files_manifest),
         "files": files_manifest,
     }

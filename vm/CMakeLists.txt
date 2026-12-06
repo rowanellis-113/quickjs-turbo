@@ -531,7 +531,9 @@ endif()
 if(QJS_BACKPORT_CONTEXT_OOM)
     list(APPEND qjs_sources src/common/bytecode/compiler-plan.c)
 endif()
-if(QJS_BUILD_LIBC AND QJS_USE_PREGEN_ASM)
+if(QJS_BUILD_LIBC
+   AND QJS_USE_PREGEN_ASM
+   AND QJS_ENABLE_INTERP_FRAME)
     if(QJS_PREGEN_HAS_LIBC)
         list(REMOVE_ITEM qjs_sources "${QJS_UPSTREAM_DIR}/quickjs-libc.c")
         list(APPEND qjs_sources "${CMAKE_CURRENT_BINARY_DIR}/generated/libc/quickjs-libc.c")
@@ -755,7 +757,7 @@ endif()
 
 if(NOT QJS_BUILD_LIBC)
     set(qjs_libc_source "${QJS_UPSTREAM_DIR}/quickjs-libc.c")
-    if(QJS_USE_PREGEN_ASM)
+    if(QJS_USE_PREGEN_ASM AND QJS_ENABLE_INTERP_FRAME)
         if(QJS_PREGEN_HAS_LIBC)
             set(qjs_libc_source "${CMAKE_CURRENT_BINARY_DIR}/generated/libc/quickjs-libc.c")
         elseif(QJS_DEBUGGER)
@@ -806,7 +808,7 @@ if(QJS_BUILD_CLI)
     set(qjs_cli_source "${QJS_UPSTREAM_DIR}/qjs.c")
     if(QJS_DEBUGGER)
         set(qjs_cli_gen "${CMAKE_CURRENT_BINARY_DIR}/generated/cli/qjs.c")
-        if(QJS_USE_PREGEN_ASM)
+        if(QJS_USE_PREGEN_ASM AND QJS_ENABLE_INTERP_FRAME)
             if(NOT QJS_PREGEN_HAS_CLI)
                 message(
                     FATAL_ERROR

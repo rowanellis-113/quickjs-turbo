@@ -30,7 +30,7 @@ cmake --build build/turbo
 | --- | ---: | ---: | ---: | ---: |
 | Linux x86-64 | 2,376.5 | 36.08 | 127.30 | 171.8 |
 | Linux ARM64 | 1,364.4 | 57.35 | 204.57 | 172.5 |
-| Android `arm64-v8a` *(Graviton2 static Bionic, no Node)* | 1,305.8 | 58.98 | 226.40 | 173.1 |
+| Android `arm64-v8a` *(post-`turbo.9` dev `0c9dce8c`, Graviton2 static Bionic, no Node)* | 1,305.8 | 58.98 | 226.40 | 173.1 |
 | Windows x64 MSVC | 2,208.7 | 38.72 | 137.31 | 204.5 |
 | Windows x64 MinGW | 2,342.6 | 36.75 | 127.07 | 204.6 |
 | macOS x86-64 (i5-7360U) | 2,034.8 | 43.68 | 151.05 | 179.6 |

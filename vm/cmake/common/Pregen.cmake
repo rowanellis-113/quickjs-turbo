@@ -76,6 +76,13 @@ function(qjs_load_pregen_bundle bundle_slug)
             "${receipt_rel}")
         set(receipt_path "${bundle_dir}/${receipt_rel}")
         if(NOT receipt_missing AND EXISTS "${receipt_path}")
+            file(SHA256 "${receipt_path}" actual_receipt_sha)
+            if(NOT actual_receipt_sha STREQUAL "${receipt_hash}")
+                message(
+                    FATAL_ERROR
+                        "SHA256 mismatch for pregen file ${receipt_rel}: expected ${receipt_hash}, got ${actual_receipt_sha}"
+                )
+            endif()
             file(READ "${receipt_path}" core_receipt)
             string(
                 JSON
@@ -104,6 +111,110 @@ function(qjs_load_pregen_bundle bundle_slug)
     string(JSON file_count LENGTH "${manifest_json}" files)
     if(file_count EQUAL 0)
         message(FATAL_ERROR "Pregen manifest contains no files: ${manifest_path}")
+    endif()
+    set(_qjs_abi_layout_rel "")
+    set(_qjs_abi_header_rel "")
+    math(EXPR _qjs_scan_last "${file_count} - 1")
+    foreach(_qjs_scan_idx RANGE 0 ${_qjs_scan_last})
+        string(JSON _qjs_scan_rel MEMBER "${manifest_json}" files ${_qjs_scan_idx})
+        if(_qjs_scan_rel MATCHES "^generated/[^/]+/layout\\.json$" AND NOT _qjs_abi_layout_rel)
+            set(_qjs_abi_layout_rel "${_qjs_scan_rel}")
+        elseif(_qjs_scan_rel MATCHES "^generated/[^/]+/interpreter-private-abi\\.h$"
+               AND NOT _qjs_abi_header_rel)
+            set(_qjs_abi_header_rel "${_qjs_scan_rel}")
+        endif()
+    endforeach()
+    set(_qjs_inferred_debug_build "")
+    set(_qjs_abi_js_string_size "")
+    set(_qjs_abi_receipt_rel "")
+    if(_qjs_abi_layout_rel)
+        set(_qjs_abi_receipt_rel "${_qjs_abi_layout_rel}")
+    elseif(_qjs_abi_header_rel)
+        set(_qjs_abi_receipt_rel "${_qjs_abi_header_rel}")
+    endif()
+    if(_qjs_abi_receipt_rel)
+        string(JSON _qjs_abi_expected_sha GET "${manifest_json}" files "${_qjs_abi_receipt_rel}")
+        set(_qjs_abi_src_path "${bundle_dir}/${_qjs_abi_receipt_rel}")
+        if(NOT EXISTS "${_qjs_abi_src_path}")
+            message(FATAL_ERROR "Missing pregen ABI receipt file: ${_qjs_abi_src_path}")
+        endif()
+        file(SHA256 "${_qjs_abi_src_path}" _qjs_abi_actual_sha)
+        if(NOT _qjs_abi_actual_sha STREQUAL "${_qjs_abi_expected_sha}")
+            message(
+                FATAL_ERROR
+                    "SHA256 mismatch for pregen ABI receipt ${_qjs_abi_receipt_rel}: expected ${_qjs_abi_expected_sha}, got ${_qjs_abi_actual_sha}"
+            )
+        endif()
+        file(READ "${_qjs_abi_src_path}" _qjs_abi_text)
+        if(_qjs_abi_receipt_rel MATCHES "layout\\.json$")
+            string(
+                JSON
+                _qjs_abi_js_string_size
+                ERROR_VARIABLE
+                _qjs_abi_size_err
+                GET
+                "${_qjs_abi_text}"
+                sizes
+                JSString)
+            if(_qjs_abi_size_err)
+                set(_qjs_abi_js_string_size "")
+            endif()
+        else()
+            string(REGEX MATCH "#define[ \t]+QJS_ABI_SIZE_JSString[ \t]+\\(?([0-9]+)\\)?"
+                         _qjs_abi_match "${_qjs_abi_text}")
+            if(_qjs_abi_match)
+                set(_qjs_abi_js_string_size "${CMAKE_MATCH_1}")
+            endif()
+        endif()
+        if(_qjs_abi_js_string_size STREQUAL "40")
+            set(_qjs_inferred_debug_build "ON")
+        elseif(_qjs_abi_js_string_size STREQUAL "24")
+            set(_qjs_inferred_debug_build "OFF")
+        endif()
+    endif()
+    string(
+        JSON
+        bundle_debug_build
+        ERROR_VARIABLE
+        debug_build_err
+        GET
+        "${manifest_json}"
+        debug_build)
+    if(debug_build_err)
+        if(NOT _qjs_inferred_debug_build STREQUAL "")
+            set(bundle_debug_build "${_qjs_inferred_debug_build}")
+        else()
+            message(
+                FATAL_ERROR
+                    "Legacy pregen manifest ${manifest_path} omits 'debug_build' and verified ABI receipts do not report a recognized sizeof(JSString) (24 or 40); re-export the bundle with vm/tools/common/export-pregen.py"
+            )
+        endif()
+    else()
+        if(NOT bundle_debug_build STREQUAL "ON" AND NOT bundle_debug_build STREQUAL "OFF")
+            message(
+                FATAL_ERROR
+                    "Invalid debug_build='${bundle_debug_build}' in ${manifest_path}; expected ON or OFF"
+            )
+        endif()
+        if(NOT _qjs_inferred_debug_build STREQUAL "" AND NOT bundle_debug_build STREQUAL
+                                                         _qjs_inferred_debug_build)
+            message(
+                FATAL_ERROR
+                    "Pregen manifest ${manifest_path} declares debug_build=${bundle_debug_build}, but verified ABI receipt ${_qjs_abi_receipt_rel} measures sizeof(JSString)=${_qjs_abi_js_string_size} (debug_build=${_qjs_inferred_debug_build}); re-export the bundle with vm/tools/common/export-pregen.py"
+            )
+        endif()
+    endif()
+    string(TOUPPER "${CMAKE_BUILD_TYPE}" _qjs_pregen_bt_upper)
+    if(_qjs_pregen_bt_upper STREQUAL "DEBUG")
+        set(expected_debug_build "ON")
+    else()
+        set(expected_debug_build "OFF")
+    endif()
+    if(NOT bundle_debug_build STREQUAL expected_debug_build)
+        message(
+            FATAL_ERROR
+                "CMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE} (debug_build=${expected_debug_build}) does not match pregen bundle (${manifest_path} has debug_build=${bundle_debug_build}); ABI struct layouts differ between Debug and Release"
+        )
     endif()
     set(manifest_files "")
     if(QJS_OWN_BYTECODE_RECEIPT_FILE)

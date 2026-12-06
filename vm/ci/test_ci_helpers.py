@@ -484,6 +484,137 @@ class AndroidNdkHelperTests(unittest.TestCase):
             self.assertNotIn("node", kinds)
             self.assertNotIn("node", names)
 
+            # Reject missing explicit engine paths and empty manifests
+            with patch.object(mod, "host_elf_machine", return_value=183):
+                with self.assertRaises(SystemExit):
+                    mod.main(
+                        [
+                            "--output",
+                            str(root / "missing-out"),
+                            "--qjs",
+                            str(root / "does-not-exist"),
+                            "--skip-primjs",
+                            "--skip-hermes",
+                        ]
+                    )
+                with self.assertRaises(SystemExit):
+                    mod.main(
+                        [
+                            "--output",
+                            str(root / "empty-out"),
+                            "--skip-primjs",
+                            "--skip-hermes",
+                        ]
+                    )
+
+    def test_cdp_core_symbol_gate_catches_exact_and_prefixed_symbols(self) -> None:
+        nm_clean = "cdp-protocol.c.o:\n                 U malloc\n                 U JS_Eval\n"
+        self.assertEqual(build_android_ndk.find_forbidden_cdp_core_symbols(nm_clean), [])
+
+        for sym in ("pthread_create", "cdp_server_poll", "QJS_CdpStartServer", "socket"):
+            nm_bad = f"bad.c.o:\n                 U malloc\n                 U {sym}\n"
+            self.assertEqual(build_android_ndk.find_forbidden_cdp_core_symbols(nm_bad), [sym])
+
+    def test_prepare_android_arm64_windows_objdump_discovery_and_shim(self) -> None:
+        script = (
+            Path(__file__).resolve().parents[1] / "tools/arm64/android/prepare_android_arm64.py"
+        )
+        spec = importlib.util.spec_from_file_location("prepare_android_arm64_mod", script)
+        assert spec is not None and spec.loader is not None
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td).resolve()
+            ndk_bin = root / "Android SDK/ndk/toolchains/llvm/prebuilt/windows-x86_64/bin"
+            ndk_bin.mkdir(parents=True)
+            clang_exe = ndk_bin / "clang.exe"
+            objdump_exe = ndk_bin / "llvm-objdump.exe"
+            clang_exe.write_bytes(b"")
+            objdump_exe.write_bytes(b"")
+
+            bld = root / "build/sub"
+            bld.mkdir(parents=True)
+            # Quoted POSIX-slash command string with spaces in directory path
+            (root / "build/compile_commands.json").write_text(
+                json.dumps([{"command": f'"{clang_exe.as_posix()}" -c foo.c'}]),
+                encoding="utf-8",
+            )
+            self.assertEqual(mod.find_ndk_objdump(clang_exe, bld), objdump_exe)
+            self.assertEqual(mod.find_ndk_objdump(None, bld), objdump_exe)
+
+            # Quoted native-separator command string with spaces in directory path
+            (root / "build/compile_commands.json").write_text(
+                json.dumps([{"command": f'"{clang_exe}" -c foo.c'}]),
+                encoding="utf-8",
+            )
+            self.assertEqual(mod.find_ndk_objdump(None, bld), objdump_exe)
+
+            # Structured arguments[] list with spaces in directory path
+            (root / "build/compile_commands.json").write_text(
+                json.dumps([{"arguments": [str(clang_exe), "-c", "foo.c"]}]),
+                encoding="utf-8",
+            )
+            self.assertEqual(mod.find_ndk_objdump(None, bld), objdump_exe)
+
+            shim_dir = root / "shim"
+            mod.prepare_objdump_shim(objdump_exe, shim_dir, is_windows=True)
+            self.assertTrue((shim_dir / "aarch64-linux-gnu-objdump.cmd").is_file())
+            self.assertTrue((shim_dir / "objdump.cmd").is_file())
+            self.assertIn(
+                str(objdump_exe),
+                (shim_dir / "aarch64-linux-gnu-objdump.cmd").read_text(encoding="utf-8"),
+            )
+
+    def test_export_pregen_detects_debug_from_abi_receipt_and_parent_cache(self) -> None:
+        script = Path(__file__).resolve().parents[1] / "tools/common/export-pregen.py"
+        spec = importlib.util.spec_from_file_location("export_pregen_mod", script)
+        assert spec is not None and spec.loader is not None
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td).resolve()
+            # Root build: CMakeCache.txt in parent, generated ABI receipt in child vm/
+            parent_build = root / "root-dbg"
+            sub_build = parent_build / "vm"
+            abi_dir = sub_build / "generated/abi"
+            abi_dir.mkdir(parents=True)
+            (parent_build / "CMakeCache.txt").write_text(
+                "CMAKE_BUILD_TYPE:STRING=Debug\nQJS_PROPERTY_IC:BOOL=ON\n",
+                encoding="utf-8",
+            )
+            (abi_dir / "layout.json").write_text(
+                json.dumps({"sizes": {"JSString": 40}}) + "\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(mod.detect_debug_build(sub_build), "ON")
+            self.assertEqual(mod.detect_core_option(sub_build, "property_ic"), "ON")
+
+            # Measured ABI receipt wins even without CMakeCache.txt (e.g. header-only backend)
+            hdr_build = root / "hdr-rel"
+            hdr_dir = hdr_build / "generated/vm"
+            hdr_dir.mkdir(parents=True)
+            (hdr_dir / "interpreter-private-abi.h").write_text(
+                "#define QJS_ABI_SIZE_JSString (24)\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(mod.detect_debug_build(hdr_build), "OFF")
+            (hdr_dir / "interpreter-private-abi.h").write_text(
+                "#define QJS_ABI_SIZE_JSString (40)\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(mod.detect_debug_build(hdr_build), "ON")
+
+            # Parent CMakeCache.txt fallback when no ABI receipt exists
+            cache_only = root / "cache-only/vm"
+            cache_only.mkdir(parents=True)
+            (cache_only.parent / "CMakeCache.txt").write_text(
+                "CMAKE_BUILD_TYPE:STRING=Debug\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(mod.detect_debug_build(cache_only), "ON")
+
 
 if __name__ == "__main__":
     unittest.main()

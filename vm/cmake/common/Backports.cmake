@@ -75,7 +75,9 @@ function(qjs_apply_declared_backports target)
     if(NOT QJS_ENABLE_TURBO_CORE_OVERLAY)
         return()
     endif()
-    if(QJS_USE_PREGEN_ASM AND QJS_PREGEN_BACKPORTS_READY)
+    if(QJS_USE_PREGEN_ASM
+       AND QJS_ENABLE_INTERP_FRAME
+       AND QJS_PREGEN_BACKPORTS_READY)
         if(EXISTS "${CMAKE_CURRENT_BINARY_DIR}/generated/backports/quickjs-libc.c")
             target_include_directories(${target} BEFORE
                                        PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated/backports")

@@ -313,14 +313,67 @@ jobs:
               python -B vm/ci/check_sdk_probes.py --tool dumpbin --build $buildDir --sdk $sdkDir
               if ($LASTEXITCODE -ne 0) { throw "Test probe symbols in the SDK" }
 
-              & $cmake -S vm -B build/msvc-mt-debug -G Ninja "-DCMAKE_MAKE_PROGRAM=$ninja" `
+              & $cmake -S . -B build/msvc-mt-root-debug -G Ninja "-DCMAKE_MAKE_PROGRAM=$ninja" `
                 -DCMAKE_BUILD_TYPE=Debug -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDebug `
-                -DQJS_FRAME_BACKEND=WIN_X86_64 -DQJS_FRAME_BUILD_TESTS=ON
-              if ($LASTEXITCODE -ne 0) { throw "Debug runtime configure failed" }
-              & $cmake --build build/msvc-mt-debug --parallel 4 --target interpreter-test-p0_p2_host
-              if ($LASTEXITCODE -ne 0) { throw "Debug host build failed" }
-              & $ctest --test-dir build/msvc-mt-debug --no-tests=error --output-on-failure -R '^interpreter-p0-p2-host$'
+                -DQJS_FRAME_BACKEND=WIN_X86_64 -DQJS_PROPERTY_IC=ON -DQJS_FRAME_BUILD_TESTS=ON
+              if ($LASTEXITCODE -ne 0) { throw "Root Debug runtime configure failed" }
+              & $cmake --build build/msvc-mt-root-debug --parallel 4 --target qjs_exe interpreter-test-p0_p2_host
+              if ($LASTEXITCODE -ne 0) { throw "Root Debug host build failed" }
+              & $ctest --test-dir build/msvc-mt-root-debug --no-tests=error --output-on-failure -R '^interpreter-p0-p2-host$'
               if ($LASTEXITCODE -ne 0) { throw "Debug host regression" }
+
+              # Verify root-build Debug pregen export records debug_build=ON, consumes cleanly,
+              # accepts legacy Debug manifests (omitting debug_build), and rejects Release mismatch.
+              python -B vm/tools/common/export-pregen.py --source vm --build build/msvc-mt-root-debug/vm --output out/pregen-root-debug
+              if ($LASTEXITCODE -ne 0) { throw "Root Debug pregen export failed" }
+              $dbgManifest = Get-Content out/pregen-root-debug/win_x86_64/PREGEN-MANIFEST.json -Raw | ConvertFrom-Json
+              if ($dbgManifest.debug_build -ne 'ON') { throw "Expected debug_build=ON for root Debug pregen, got $($dbgManifest.debug_build)" }
+              & $cmake -S vm -B build/msvc-mt-pregen-debug -G Ninja "-DCMAKE_MAKE_PROGRAM=$ninja" `
+                -DCMAKE_BUILD_TYPE=Debug -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDebug `
+                -DQJS_FRAME_BACKEND=WIN_X86_64 -DQJS_PROPERTY_IC=ON `
+                -DQJS_USE_PREGEN_ASM=ON "-DQJS_PREGEN_DIR=$PWD/out/pregen-root-debug"
+              if ($LASTEXITCODE -ne 0) { throw "Debug pregen consume configure failed" }
+              & $cmake --build build/msvc-mt-pregen-debug --parallel 4 --target qjs_exe
+              if ($LASTEXITCODE -ne 0) { throw "Debug pregen consume build failed" }
+              $dbgOut = (& build/msvc-mt-pregen-debug/qjs.exe -e "print(20+22)").Trim()
+              if ($LASTEXITCODE -ne 0 -or $dbgOut -ne '42') { throw "Debug pregen CLI failed: $dbgOut" }
+
+              Copy-Item -Recurse out/pregen-root-debug out/pregen-legacy-debug
+              python -c "import json, pathlib; p = pathlib.Path('out/pregen-legacy-debug/win_x86_64/PREGEN-MANIFEST.json'); d = json.loads(p.read_text(encoding='utf-8')); d.pop('debug_build', None); p.write_text(json.dumps(d, indent=2) + '\n', encoding='utf-8')"
+              if ($LASTEXITCODE -ne 0) { throw "Failed to strip debug_build for legacy Debug pregen test" }
+              & $cmake -S vm -B build/msvc-mt-pregen-legacy-debug -G Ninja "-DCMAKE_MAKE_PROGRAM=$ninja" `
+                -DCMAKE_BUILD_TYPE=Debug -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDebug `
+                -DQJS_FRAME_BACKEND=WIN_X86_64 -DQJS_PROPERTY_IC=ON `
+                -DQJS_USE_PREGEN_ASM=ON "-DQJS_PREGEN_DIR=$PWD/out/pregen-legacy-debug"
+              if ($LASTEXITCODE -ne 0) { throw "Legacy Debug pregen consume configure failed" }
+              & $cmake --build build/msvc-mt-pregen-legacy-debug --parallel 4 --target qjs_exe
+              if ($LASTEXITCODE -ne 0) { throw "Legacy Debug pregen consume build failed" }
+              $legOut = (& build/msvc-mt-pregen-legacy-debug/qjs.exe -e "print(20+22)").Trim()
+              if ($LASTEXITCODE -ne 0 -or $legOut -ne '42') { throw "Legacy Debug pregen CLI failed: $legOut" }
+              & $cmake -S vm -B build/msvc-mt-pregen-legacy-rel-reject -G Ninja "-DCMAKE_MAKE_PROGRAM=$ninja" `
+                -DCMAKE_BUILD_TYPE=Release -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded `
+                -DQJS_FRAME_BACKEND=WIN_X86_64 -DQJS_PROPERTY_IC=ON `
+                -DQJS_USE_PREGEN_ASM=ON "-DQJS_PREGEN_DIR=$PWD/out/pregen-legacy-debug"
+              if ($LASTEXITCODE -eq 0) { throw "Expected legacy Debug pregen to be rejected in Release build" }
+
+              # Verify legacy Release pregen manifest (omitting debug_build) infers OFF from verified 24 B layout.json
+              python -B vm/tools/common/export-pregen.py --source vm --build $buildDir --output out/pregen-release
+              if ($LASTEXITCODE -ne 0) { throw "Release pregen export failed" }
+              $relManifest = Get-Content out/pregen-release/win_x86_64/PREGEN-MANIFEST.json -Raw | ConvertFrom-Json
+              if ($relManifest.debug_build -ne 'OFF') { throw "Expected debug_build=OFF for Release pregen, got $($relManifest.debug_build)" }
+              Copy-Item -Recurse out/pregen-release out/pregen-legacy-release
+              python -c "import json, pathlib; p = pathlib.Path('out/pregen-legacy-release/win_x86_64/PREGEN-MANIFEST.json'); d = json.loads(p.read_text(encoding='utf-8')); d.pop('debug_build', None); p.write_text(json.dumps(d, indent=2) + '\n', encoding='utf-8')"
+              if ($LASTEXITCODE -ne 0) { throw "Failed to strip debug_build for legacy Release pregen test" }
+              & $cmake -S vm -B build/msvc-mt-pregen-legacy-release -G Ninja "-DCMAKE_MAKE_PROGRAM=$ninja" `
+                -DCMAKE_BUILD_TYPE=Release -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded `
+                -DQJS_FRAME_BACKEND=WIN_X86_64 -DQJS_PROPERTY_IC=ON `
+                -DQJS_USE_PREGEN_ASM=ON "-DQJS_PREGEN_DIR=$PWD/out/pregen-legacy-release" `
+                -DCMAKE_DISABLE_FIND_PACKAGE_Python3=ON
+              if ($LASTEXITCODE -ne 0) { throw "Legacy Release pregen consume configure failed" }
+              & $cmake --build build/msvc-mt-pregen-legacy-release --parallel 4 --target qjs_exe
+              if ($LASTEXITCODE -ne 0) { throw "Legacy Release pregen consume build failed" }
+              $legRelOut = (& build/msvc-mt-pregen-legacy-release/qjs.exe -e "print(20+22)").Trim()
+              if ($LASTEXITCODE -ne 0 -or $legRelOut -ne '42') { throw "Legacy Release pregen CLI failed: $legRelOut" }
 
               $libSdk = "$PWD/out/sdk-msvc-mt-libonly"
               & $cmake -S vm -B build/msvc-mt-libonly -G Ninja `
@@ -598,3 +651,68 @@ jobs:
           cmake --build build/android-shared-fallback --parallel 4 --target qjs
           READELF="${NDK_DIR}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
           "${READELF}" -lW build/android-shared-fallback/libqjs.so | grep -E 'LOAD.*0x4000'
+
+          # Verify AUTO fallback on Debug layout and QJS_PROPERTY_IC=OFF (both source and Pregen+Debugger CLI), plus explicit ANDROID_ARM64 rejection
+          cmake -S vm -B build/android-debug-fallback -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="${NDK_DIR}/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_PLATFORM=android-29 \
+            -DCMAKE_BUILD_TYPE=Debug \
+            -DQJS_FRAME_BACKEND=AUTO \
+            -DQJS_PROPERTY_IC=ON \
+            -DQJS_DEBUGGER=ON \
+            -DQJS_USE_PREGEN_ASM=ON \
+            -DQJS_PREGEN_DIR="$PWD/out/sdk-android-api29-on/pregen" \
+            -DQJS_BUILD_CLI=ON \
+            -DQJS_ENABLE_INSTALL=OFF
+          python3 -c 'import json; d = json.load(open("build/android-debug-fallback/interpreter-backend.json", encoding="utf-8")); assert d["effective"] == "PORTABLE", d; print("Verified Debug Pregen+Debugger AUTO fallback:", d["effective"])'
+          cmake --build build/android-debug-fallback --parallel 4 --target qjs_exe
+
+          cmake -S vm -B build/android-noic-fallback -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="${NDK_DIR}/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_PLATFORM=android-29 \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DQJS_FRAME_BACKEND=AUTO \
+            -DQJS_PROPERTY_IC=OFF \
+            -DQJS_DEBUGGER=ON \
+            -DQJS_USE_PREGEN_ASM=ON \
+            -DQJS_PREGEN_DIR="$PWD/out/sdk-android-api29-on/pregen" \
+            -DQJS_BUILD_CLI=ON \
+            -DQJS_ENABLE_INSTALL=OFF
+          python3 -c 'import json; d = json.load(open("build/android-noic-fallback/interpreter-backend.json", encoding="utf-8")); assert d["effective"] == "PORTABLE", d; print("Verified no-IC Pregen+Debugger AUTO fallback:", d["effective"])'
+          cmake --build build/android-noic-fallback --parallel 4 --target qjs_exe
+
+          if cmake -S vm -B build/android-debug-explicit -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="${NDK_DIR}/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-29 -DCMAKE_BUILD_TYPE=Debug \
+            -DQJS_FRAME_BACKEND=ANDROID_ARM64 -DQJS_PROPERTY_IC=ON 2>&1; then
+            echo "Expected explicit ANDROID_ARM64 + Debug to fail at configure" >&2
+            exit 1
+          fi
+          if cmake -S vm -B build/android-noic-explicit -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="${NDK_DIR}/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-29 -DCMAKE_BUILD_TYPE=Release \
+            -DQJS_FRAME_BACKEND=ANDROID_ARM64 -DQJS_PROPERTY_IC=OFF 2>&1; then
+            echo "Expected explicit ANDROID_ARM64 + QJS_PROPERTY_IC=OFF to fail at configure" >&2
+            exit 1
+          fi
+
+          # Verify legacy Android Release pregen manifest (omitting debug_build) infers OFF from verified 24 B ABI header without Python
+          rm -rf out/pregen-android-legacy-release
+          cp -a out/sdk-android-api29-on/pregen out/pregen-android-legacy-release
+          python3 -c 'import json, pathlib; p = pathlib.Path("out/pregen-android-legacy-release/android_arm64/PREGEN-MANIFEST.json"); d = json.loads(p.read_text(encoding="utf-8")); d.pop("debug_build", None); p.write_text(json.dumps(d, indent=2) + "\n", encoding="utf-8")'
+          cmake -S vm -B build/android-pregen-legacy-release -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="${NDK_DIR}/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_PLATFORM=android-29 \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DQJS_FRAME_BACKEND=ANDROID_ARM64 \
+            -DQJS_PROPERTY_IC=ON \
+            -DQJS_DEBUGGER=ON \
+            -DQJS_USE_PREGEN_ASM=ON \
+            -DQJS_PREGEN_DIR="$PWD/out/pregen-android-legacy-release" \
+            -DCMAKE_DISABLE_FIND_PACKAGE_Python3=ON \
+            -DQJS_BUILD_CLI=ON \
+            -DQJS_ENABLE_INSTALL=OFF
+          cmake --build build/android-pregen-legacy-release --parallel 4 --target qjs_exe

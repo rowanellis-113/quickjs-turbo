@@ -1196,7 +1196,7 @@
       "title": "Android arm64-v8a (ANDROID_ARM64)",
       "backend": "ANDROID_ARM64",
       "toolchain": "Android NDK r27c Clang 18 · API 29 static Bionic · Graviton2 CPU 1",
-      "baselineLabel": "v0.17.0-turbo.9",
+      "baselineLabel": "post-turbo.9 dev (0c9dce8c)",
       "sourceRef": "main",
       "sourceDoc": "vm/docs/benchmarks/turbo.9/android-arm64.md",
       "receipt": "vm/docs/benchmarks/turbo.9/android-arm64.json",
@@ -1217,9 +1217,9 @@
           "sub": "1.52× Stock NG · 17/17 pass (no Node --jitless)"
         },
         {
-          "label": "Peak RSS (V8 / JS-17)",
+          "label": "V8 Peak / JS-17 Median RSS",
           "value": "173.1 / 10.0 MiB",
-          "sub": "TS-Octane max 146.2 MiB after Hybrid GC fix (−28.3%)"
+          "sub": "Batch JS-17 max 203.9 MiB (0c9dce8c); separate GC fix 8b121a08 TS-Octane 146.2 MiB"
         }
       ],
       "v8SubtestBars": [
@@ -1326,10 +1326,10 @@
           "speedup": 1.1149490652418057
         }
       ],
-      "note": "Measured 2026-12-06 natively on AWS Graviton2 (CPU 1, ASLR=2, zero QEMU) via static Bionic API 29 CLI (NDK r27c Clang 18.0.3, PIC-safe TLS, zero x18, 16 KB ELF aligned). Excludes Node --jitless. Hybrid GC fix 8b121a08 cut typescript-octane peak RSS from 203.93 MiB to 146.16 MiB (−28.3%). ANDROID_ARM64 SHA-256: af6c7c497f60…; Android PORTABLE: efd9404f59c7….",
+      "note": "Post-v0.17.0-turbo.9 dev snapshot (0c9dce8c), measured 2026-12-06 natively on AWS Graviton2 (CPU 1, ASLR=2, zero QEMU) via static Bionic API 29 CLI (NDK r27c Clang 18.0.3, PIC-safe TLS, zero x18). Excludes Node --jitless. CMake-built Android 64-bit JNI .so and dynamic CLIs enforce 16 KiB (0x4000) PT_LOAD alignment; the Dec 6 static bench binaries (af6c7c497f60…, efd9404f59c7…, 26496457b59e…) were linked prior to adding -Wl,-z,max-page-size=16384 to build_static_bionic_cli. Same-batch JS-17 max RSS was 203.93 MiB (0c9dce8c); separate single-case follow-up binary 8b121a08 (26496457b59e…) reduced typescript-octane peak RSS to 146.16 MiB (−28.3%).",
       "jetstream17": {
         "title": "JetStream-17 Application Suite",
-        "subtitle": "17 pinned workloads · 2 alternating blocks · Android NDK r27c static Bionic on Graviton2 CPU 1 (excludes Node --jitless)",
+        "subtitle": "17 pinned workloads · 2 alternating blocks · post-turbo.9 dev 0c9dce8c static Bionic on Graviton2 CPU 1 (excludes Node --jitless)",
         "summary": {
           "turboBodyMs": 226.39605298219746,
           "portableBodyMs": 252.42006764693537,
@@ -1337,7 +1337,7 @@
           "stockBodyMs": 343.44805502407394,
           "vsStock": 1.517023156985342,
           "vsPortable": 1.1149490652418057,
-          "rssNote": "Median peak RSS 10.0 MiB · TS-Octane 146.2 MiB post-GC fix"
+          "rssNote": "Median 10.0 MiB · Batch max 203.9 MiB (0c9dce8c) · GC fix 8b121a08 TS-Octane 146.2 MiB"
         },
         "cases": [
           {

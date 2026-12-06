@@ -47,9 +47,14 @@ ABI_METADATA = {
 }
 
 ALLOWED_BIONIC_NEEDED = frozenset({"libc.so", "libm.so", "libdl.so", "liblog.so", "libz.so"})
-FORBIDDEN_CDP_CORE_RE = re.compile(
-    r"\b(?:cdp_server|QJS_CdpStart|QJS_CdpStop|QJS_CdpPoll|QJS_CdpWaitForAttach|"
-    r"pthread_|socket|listen|bind|setsockopt|accept)\b"
+FORBIDDEN_CDP_CORE_EXACT = frozenset({"socket", "listen", "bind", "setsockopt", "accept"})
+FORBIDDEN_CDP_CORE_PREFIXES = (
+    "pthread_",
+    "cdp_server",
+    "QJS_CdpStart",
+    "QJS_CdpStop",
+    "QJS_CdpPoll",
+    "QJS_CdpWaitForAttach",
 )
 
 
@@ -107,6 +112,7 @@ def verify_elf_image(
     *,
     expect_16kb: bool = True,
     require_bionic_only: bool = True,
+    is_shared_lib: bool = False,
 ) -> None:
     meta = ABI_METADATA[abi]
     readelf = llvm_bin / ("llvm-readelf.exe" if os.name == "nt" else "llvm-readelf")
@@ -129,10 +135,15 @@ def verify_elf_image(
     if expect_16kb and meta["is_64bit"]:
         bad_align = [hex(a) for a in load_aligns if a < 0x4000 or (a % 0x4000) != 0]
         if bad_align:
-            raise RuntimeError(f"Expected 16 KB (0x4000) PT_LOAD alignment in {image}, got {load_aligns}")
-    if abi == "arm64-v8a" and tls_aligns:
+            raise RuntimeError(
+                f"Expected 16 KB (0x4000) PT_LOAD alignment in {image}, got {[hex(a) for a in load_aligns]}"
+            )
+    # Bionic enforces >= 64 B static TLS alignment for main ARM64 executables, not DSOs.
+    if abi == "arm64-v8a" and not is_shared_lib and tls_aligns:
         if any(a < 0x40 for a in tls_aligns):
-            raise RuntimeError(f"ARM64 Bionic requires PT_TLS alignment >= 64 in {image}, got {tls_aligns}")
+            raise RuntimeError(
+                f"ARM64 Bionic executable requires PT_TLS alignment >= 64 in {image}, got {tls_aligns}"
+            )
 
     dyn = run([readelf, "-dW", image], capture=True)
     if "TEXTREL" in dyn:
@@ -156,10 +167,31 @@ def verify_arm64_archive(llvm_bin: Path, archive: Path) -> None:
     print(f"ARCHIVE_TLS_OK {archive.name}: 0 local-exec TLS relocations")
 
 
+def find_forbidden_cdp_core_symbols(nm_output: str) -> list[str]:
+    """Return sorted forbidden undefined symbols from `llvm-nm -u` output."""
+    bad: set[str] = set()
+    for line in nm_output.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.endswith(":"):
+            continue
+        parts = stripped.split()
+        if len(parts) >= 2 and parts[-2] in {"U", "u", "w"}:
+            sym = parts[-1].split("@", 1)[0]
+        elif len(parts) == 1:
+            sym = parts[0].split("@", 1)[0]
+        else:
+            continue
+        if sym in FORBIDDEN_CDP_CORE_EXACT or any(
+            sym.startswith(prefix) for prefix in FORBIDDEN_CDP_CORE_PREFIXES
+        ):
+            bad.add(sym)
+    return sorted(bad)
+
+
 def verify_cdp_core_archive(llvm_bin: Path, archive: Path) -> None:
     nm = llvm_bin / ("llvm-nm.exe" if os.name == "nt" else "llvm-nm")
     out = run([nm, "-u", archive], capture=True)
-    bad = [line.strip() for line in out.splitlines() if FORBIDDEN_CDP_CORE_RE.search(line)]
+    bad = find_forbidden_cdp_core_symbols(out)
     if bad:
         raise RuntimeError(f"Forbidden transport/thread symbols in {archive}: {bad}")
     print(f"CDP_CORE_OK {archive.name}: 0 forbidden symbols")
@@ -176,7 +208,10 @@ def verify_jni_consumer(
     work_dir: Path,
     debugger: bool,
     jobs: int,
+    expected_backend: str,
+    backend_arg: str = "AUTO",
     use_subdirectory: bool = False,
+    verify_qemu: bool = False,
 ) -> Path:
     mode = "subdir" if use_subdirectory else "installed"
     src_dir = work_dir / f"jni-consumer-src-{abi}-{mode}"
@@ -185,10 +220,9 @@ def verify_jni_consumer(
         shutil.rmtree(bld_dir)
     src_dir.mkdir(parents=True, exist_ok=True)
 
-    meta = ABI_METADATA[abi]
     expect_enum = (
         "QJS_TURBO_BACKEND_ANDROID_ARM64"
-        if meta["expected_backend"] == "ANDROID_ARM64"
+        if expected_backend == "ANDROID_ARM64"
         else "QJS_TURBO_BACKEND_C_FALLBACK"
     )
     cdp_check = (
@@ -270,7 +304,7 @@ target_link_libraries(qjs_jni_consumer PRIVATE {link_target})
         f"-DANDROID_ABI={abi}",
         f"-DANDROID_PLATFORM=android-{api}",
         "-DCMAKE_BUILD_TYPE=Release",
-        "-DQJS_FRAME_BACKEND=AUTO",
+        f"-DQJS_FRAME_BACKEND={backend_arg}",
     ]
     if use_subdirectory:
         cmake_args.append(f"-DQJS_DEBUGGER={'ON' if debugger else 'OFF'}")
@@ -281,7 +315,57 @@ target_link_libraries(qjs_jni_consumer PRIVATE {link_target})
     so_path = bld_dir / "libqjs_jni_consumer.so"
     if not so_path.is_file():
         raise FileNotFoundError(f"Expected JNI consumer shared library missing: {so_path}")
-    verify_elf_image(llvm_bin, so_path, abi, expect_16kb=True, require_bionic_only=True)
+    verify_elf_image(
+        llvm_bin,
+        so_path,
+        abi,
+        expect_16kb=True,
+        require_bionic_only=True,
+        is_shared_lib=True,
+    )
+    if verify_qemu and abi == "arm64-v8a" and api >= 29 and not use_subdirectory:
+        qemu = shutil.which("qemu-aarch64") or shutil.which("qemu-aarch64-static")
+        if not qemu:
+            raise FileNotFoundError("qemu-aarch64 is required to execute JNI bridge smoke check")
+        clang = llvm_bin / f"aarch64-linux-android{api}-clang"
+        driver_c = bld_dir / "jni_smoke_driver.c"
+        driver_c.write_text(
+            """#include <stdio.h>
+_Alignas(64) static _Thread_local unsigned char qjs_bionic_tls_pad[64];
+extern int Java_com_quickjsturbo_Bridge_smoke(void);
+int main(void) {
+    qjs_bionic_tls_pad[0] = 1;
+    int rc = Java_com_quickjsturbo_Bridge_smoke();
+    printf("JNI_BRIDGE_SMOKE_RC=%d\\n", rc);
+    return rc == 42 ? 0 : 1;
+}
+""",
+            encoding="utf-8",
+            newline="\n",
+        )
+        bridge_obj = bld_dir / "CMakeFiles/qjs_jni_consumer.dir/jni_bridge.cc.o"
+        libs = [sdk_dir / "lib/libqjs.a"]
+        if debugger:
+            libs = [sdk_dir / "lib/libqjs-cdp-core.a", sdk_dir / "lib/libqjs.a"]
+        smoke_exe = bld_dir / "jni_smoke_static"
+        run(
+            [
+                clang,
+                "-O2",
+                "-static",
+                "-Wl,-z,max-page-size=16384",
+                driver_c,
+                bridge_obj,
+                *libs,
+                "-lm",
+                "-o",
+                smoke_exe,
+            ]
+        )
+        out = run([qemu, smoke_exe], capture=True)
+        if "JNI_BRIDGE_SMOKE_RC=42" not in out:
+            raise RuntimeError(f"Unexpected JNI bridge smoke result: {out!r}")
+        print(f"JNI_BRIDGE_QEMU_OK abi={abi} backend={expected_backend}: {out.strip()}")
     return so_path
 
 
@@ -374,10 +458,31 @@ const char *dlerror(void) { return "dlopen is unavailable in static Bionic bench
             build_dir / "libqjs.a",
         ]
     out_exe.parent.mkdir(parents=True, exist_ok=True)
-    run([clang, "-O2", "-static", *qjs_objs, stub_c, *libs, "-lm", "-o", out_exe])
+    run(
+        [
+            clang,
+            "-O2",
+            "-static",
+            "-Wl,-z,max-page-size=16384",
+            *qjs_objs,
+            stub_c,
+            *libs,
+            "-lm",
+            "-o",
+            out_exe,
+        ]
+    )
     phdrs = run([llvm_bin / "llvm-readelf", "-lW", out_exe], capture=True)
     if "INTERP" in phdrs:
         raise RuntimeError(f"Expected static ELF without PT_INTERP: {out_exe}")
+    verify_elf_image(
+        llvm_bin,
+        out_exe,
+        "arm64-v8a",
+        expect_16kb=True,
+        require_bionic_only=False,
+        is_shared_lib=False,
+    )
     print(f"STATIC_BIONIC_CLI_OK {out_exe}")
     if verify_qemu:
         qemu = shutil.which("qemu-aarch64") or shutil.which("qemu-aarch64-static")
@@ -529,7 +634,10 @@ def main(argv: list[str] | None = None) -> int:
                 work_dir=build_root / "consumers",
                 debugger=debugger_on,
                 jobs=args.jobs,
+                expected_backend=backend_info["effective"],
+                backend_arg=args.backend,
                 use_subdirectory=False,
+                verify_qemu=args.verify_qemu,
             )
             if abi == "arm64-v8a":
                 verify_jni_consumer(
@@ -542,7 +650,10 @@ def main(argv: list[str] | None = None) -> int:
                     work_dir=build_root / "consumers",
                     debugger=debugger_on,
                     jobs=args.jobs,
+                    expected_backend=backend_info["effective"],
+                    backend_arg=args.backend,
                     use_subdirectory=True,
+                    verify_qemu=False,
                 )
 
         if args.verify_qemu and abi == "arm64-v8a":

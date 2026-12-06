@@ -1,10 +1,13 @@
 {
   "schema": 1,
-  "tag": "v0.17.0-turbo.9",
+  "cohort": "post-v0.17.0-turbo.9-dev",
+  "base_release_tag": "v0.17.0-turbo.9",
+  "source_commit": "0c9dce8c",
   "platform": "android-arm64",
   "backend": "ANDROID_ARM64",
   "date_utc": "2026-12-06T04:16:42.937651+00:00",
   "host": "AWS Graviton2 (Linux 7.0.0-1016-aws aarch64, CPU 1, static Bionic NDK r27c API 29)",
+  "static_bench_cli_load_align_note": "Dec 6 Graviton2 static Bionic bench binaries (af6c7c49..., efd9404f..., 26496457...) were linked prior to adding -Wl,-z,max-page-size=16384 to build_static_bionic_cli (4 KiB PT_LOAD); CMake-built Android 64-bit JNI .so and dynamic CLIs enforce 16 KiB (0x4000) PT_LOAD alignment.",
   "affinity_cpu": 1,
   "aslr_mode": 2,
   "excludes_node_jitless": true,
@@ -551,7 +554,7 @@
     }
   },
   "hybrid_gc_rss_followup": {
-    "commit": "8b121a08",
+    "source_commit": "8b121a08",
     "sha256": "26496457b59e514875e7e4abfd81ace73e637376ad8ca15b38ac3703b3a60fbf",
     "case": "typescript-octane",
     "before_peak_rss_mib": 203.93359375,
