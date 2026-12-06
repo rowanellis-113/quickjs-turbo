@@ -165,7 +165,7 @@ QJS_SetTurboDefaults(&opts);
 
 Off by default. Build with `-DQJS_DEBUGGER=ON`, run `qjs --inspect-brk app.js`, and attach Chrome DevTools ([guide](vm/docs/architecture/common/CDP-DEBUGGING.md)).
 
-![Chrome DevTools Inspector](vm/docs/architecture/common/assets/cdp-inspector.gif)
+![Chrome DevTools Inspector](vm/docs/architecture/common/assets/cdp-inspector.webp)
 
 ---
 
