@@ -28,10 +28,6 @@ Zero JIT · `0 RWX` · 100% `quickjs.h` drop-in on [QuickJS-NG](https://github.c
   </picture>
 </a>
 
-- **vs QuickJS-NG 0.17**: **2.06×** V8-v7 · **1.75×** micro56 (`36.08` vs `63.03 ns/op`) · **1.76×** JetStream-17 · **10×–15×** mixed-`Date` JSON
-- **vs Node `v24 --jitless`**: **+0.7%** V8-v7 · **1.07×** micro56 · **7/17** JetStream-17 · **2.7×** lower RSS (`171.8` vs `463.5 MiB`)
-- **Compile memory**: **−45.8% to −54.0%** post-compile heap vs NG 0.17 (**−50.4% to −56.4%** vs Bellard)
-
 <details>
 <summary>Full benchmark numbers (Linux x86-64, all 7 platforms &amp; whole-bundle compile memory)</summary>
 
@@ -78,10 +74,6 @@ Zero JIT · `0 RWX` · 100% `quickjs.h` drop-in on [QuickJS-NG](https://github.c
   </picture>
 </a>
 
-- **Design**: zero-shadow-stack Hot-Core Split-Loop (`0 $__stack_pointer`, `158+1` calls) + 256 KiB BSS arena + zero-flag V8 TurboFan OSR
-- **Speed & Size**: **1.43×–1.48×** vs NG · **1.12×–1.17×** V8-v7 vs `PORTABLE` · only **`+14.1 KiB` (`+2.9%`)** `-Oz`+gz
-- **Controls**: compile-time downgrade via `-DQJS_WASM_TAILCALL=OFF` (CMake) or `-DQJS_WASM_TAILCALL=0` (C macro / zero-Python Pregen)
-
 <details>
 <summary>Full WebAssembly numbers &amp; WASI build commands</summary>
 
@@ -95,6 +87,7 @@ Zero JIT · `0 RWX` · 100% `quickjs.h` drop-in on [QuickJS-NG](https://github.c
 ```sh
 cmake -S . -B build/wasi -G Ninja -DCMAKE_TOOLCHAIN_FILE="$WASI_SDK/share/cmake/wasi-sdk-p1.cmake" -DCMAKE_BUILD_TYPE=Release -DQJS_BUILD_CLI=ON
 cmake --build build/wasi --target qjs_exe --parallel
+# Disable tail-call hot core: -DQJS_WASM_TAILCALL=OFF (CMake) or -DQJS_WASM_TAILCALL=0 (C macro)
 ```
 
 </details>
@@ -103,10 +96,10 @@ cmake --build build/wasi --target qjs_exe --parallel
 
 ## Highlights
 
-- **Zero JIT, `0 RWX`** — Ahead-of-time native assembly VMs with full DWARF CFI, Win64 SEH, and CET-IBT support.
-- **100% `quickjs.h` Drop-In** — Unmodified QuickJS-NG `0.17.0` C API; optional `quickjs-turbo.h` for density & slab purging.
-- **Lean Memory** — Shared source slabs with atomic GC shrink and hybrid RC/cycle GC keep memory ~3× below Node.
-- **Platforms** — **Native ASM VM**: Linux (`x86-64`, `ARM64`), Android (`arm64-v8a`), Windows (`MSVC`, `MinGW`), macOS (`x86-64`) · **WebAssembly**: `WASM32_TURBO` (WASI / Emscripten) · **Portable C**: Apple Silicon, remaining Android ABIs & sanitizers (`AUTO` fallback).
+- **Zero JIT, `0 RWX`** — AOT native assembly VMs with DWARF CFI, Win64 SEH, and CET-IBT.
+- **100% `quickjs.h` Drop-In** — Unmodified QuickJS-NG `0.17.0` C API plus optional `quickjs-turbo.h`.
+- **Lean Memory** — Shared source slabs and hybrid GC keep memory ~3× below Node.
+- **Platforms** — Linux (`x86-64`, `ARM64`), Android (`arm64-v8a`), Windows (`MSVC`, `MinGW`), macOS (`x86-64`), WebAssembly (`WASM32_TURBO`), plus `PORTABLE` fallback.
 
 ## Quick Start
 
