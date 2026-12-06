@@ -5,7 +5,7 @@ sidebar_label: QuickJS-Turbo
 
 # QuickJS-Turbo v0.17.0-turbo.9
 
-QuickJS-Turbo ships zero-JIT (`0 RWX`) native interpreter backends for Linux x86-64, Linux ARM64, Android `arm64-v8a` (`ANDROID_ARM64`), Windows x64, macOS x86-64/ARM64, and iOS/iPadOS (`MACOS_ARM64` / `MACOS_X86_64`), plus portable C builds for other Android ABIs (`armeabi-v7a`, `x86_64`, `x86`), Debug, and sanitizers. The public C API uses QuickJS-NG 0.17.0 at revision `7b5f588e0f`. [Release SDKs and checksums](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.9)
+QuickJS-Turbo ships zero-JIT (`0 RWX`) native interpreter backends for Linux x86-64, Linux ARM64, Android `arm64-v8a` (`ANDROID_ARM64`), Windows x64, and macOS x86-64/ARM64, plus portable C builds for other Android ABIs (`armeabi-v7a`, `x86_64`, `x86`), Debug, and sanitizers. The public C API uses QuickJS-NG 0.17.0 at revision `7b5f588e0f`. [Release SDKs and checksums](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.9)
 
 ## Build and embed
 
@@ -16,7 +16,7 @@ cmake -S vm -B build/turbo -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build/turbo
 ```
 
-[Build and embedding guide](https://github.com/rowanellis-113/quickjs-turbo/blob/v0.17.0-turbo.9/vm/docs/architecture/common/BUILDING.txt) · [Apple CMake guide (macOS / iOS / iPadOS)](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/common/APPLE-CMAKE.md) · [Android NDK guide](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/common/ANDROID-NDK.md) · [Inspector guide](https://github.com/rowanellis-113/quickjs-turbo/blob/v0.17.0-turbo.9/vm/docs/architecture/common/CDP-DEBUGGING.md)
+[Build and embedding guide](https://github.com/rowanellis-113/quickjs-turbo/blob/v0.17.0-turbo.9/vm/docs/architecture/common/BUILDING.txt) · [Apple CMake guide](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/common/APPLE-CMAKE.md) · [Android NDK guide](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/common/ANDROID-NDK.md) · [Inspector guide](https://github.com/rowanellis-113/quickjs-turbo/blob/v0.17.0-turbo.9/vm/docs/architecture/common/CDP-DEBUGGING.md)
 
 ## Runtime and performance changes in turbo.9
 

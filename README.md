@@ -66,7 +66,7 @@ Post-compile heap (`new Function(src)` + `std.gc()`, Ryzen 3 3300X, CPU 2; `RssA
 - **Zero JIT, `0 RWX`** — Ahead-of-time native assembly VMs with full DWARF CFI, Win64 SEH, and CET-IBT support.
 - **100% `quickjs.h` Drop-In** — Unmodified QuickJS-NG `0.17.0` C API; optional `quickjs-turbo.h` for density & slab purging.
 - **Lean Memory** — Shared source slabs with atomic GC shrink and hybrid RC/cycle GC keep memory ~3× below Node (e.g., 156.3 MiB vs 463.0 MiB on Linux x86-64 V8-v7; 11.3 MiB vs 73.7 MiB on Apple Silicon `MACOS_ARM64` JetStream-17 — [macOS ARM64 turbo.9 report](vm/docs/benchmarks/turbo.9/macos-arm64.md)).
-- **Cross-Platform** — Native backends on Linux x86-64/ARM64, Android `arm64-v8a`, Windows x64 (MSVC/MinGW), and macOS/iOS/iPadOS x86-64/ARM64; portable C fallback elsewhere.
+- **Cross-Platform** — Native backends on Linux x86-64/ARM64, Android `arm64-v8a`, Windows x64 (MSVC/MinGW), and macOS x86-64/ARM64; portable C fallback elsewhere.
 
 ## Quick Start
 
@@ -92,9 +92,6 @@ bash vm/tools/x86/linux/build/product-linux.sh build/linux out/sdk
 bash vm/tools/arm64/build/product-linux-aarch64.sh build/arm64 out/sdk
 bash vm/tools/x86/macos/build/product-macos.sh build/macos-x86_64 out/sdk
 bash vm/tools/arm64/build/product-macos-arm64.sh build/macos-arm64 out/sdk
-
-# iOS / iPadOS native ARM64 XCFramework (optional --with-macos)
-bash vm/tools/arm64/build/product-ios-arm64.sh build/apple-arm64 out/apple-arm64 --with-macos
 
 # Windows static CRT (/MT, KERNEL32.dll only)
 cmake -S vm -B build/mt -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
@@ -126,11 +123,10 @@ QJS_SetTurboDefaults(&opts);
 | Android `arm64-v8a` | `ANDROID_ARM64` | Android NDK r26+/r27+ Clang + Bionic (`16 KB` aligned, zero `x18`) |
 | Windows x64 | `WIN_X86_64` | MSVC (`/MT` / `/MD`), `clang-cl`, MinGW GCC 13+ |
 | macOS x86-64 | `MACOS_X86_64` | Apple Clang 15+ |
-| macOS ARM64 | `MACOS_ARM64` | Apple Clang |
-| iOS & iPadOS | `MACOS_ARM64` / `MACOS_X86_64` | Apple Clang (`iphoneos` arm64, `iphonesimulator` arm64/x86_64, 0 RWX) |
+| macOS ARM64 | `MACOS_ARM64` | Apple Clang 14+ |
 | Android `armeabi-v7a`/`x86_64`/`x86`, Sanitizers & fuzzing | `PORTABLE` | Clang / GCC / MSVC (`AUTO` fallback) |
 
-On Apple platforms, `AUTO` selects `MACOS_ARM64` for `arm64` (macOS, iOS, iPadOS) and `MACOS_X86_64` for `x86_64`, falling back to `PORTABLE` for Debug, sanitizers, or single-pass fat builds. [Apple CMake & XCFramework guide (macOS / iOS / iPadOS)](vm/docs/architecture/common/APPLE-CMAKE.md) · [macOS ARM64 build and migration notes](vm/docs/architecture/arm64/MACOS-ARM64-RELEASE.txt).
+On macOS, `AUTO` selects `MACOS_ARM64` on Apple Silicon and `MACOS_X86_64` on Intel, falling back to `PORTABLE` for Debug, sanitizers, or single-pass fat builds. [Apple CMake guide](vm/docs/architecture/common/APPLE-CMAKE.md) · [macOS ARM64 build and migration notes](vm/docs/architecture/arm64/MACOS-ARM64-RELEASE.txt).
 
 ## Chrome DevTools Inspector
 

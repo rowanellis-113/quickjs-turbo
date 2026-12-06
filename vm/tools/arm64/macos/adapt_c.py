@@ -33,7 +33,7 @@ STANDALONE_C_SOURCES = (
 FAST_SLOW_OP_APPLE_RE = re.compile(
     r"(#\s*elif\s+defined\(\s*__APPLE__\s*\)\s*\n"
     r"\s*#\s*define\s+QJS_FAST_SLOW_OP_ATTR\s*\\\s*\n"
-    r'\s*__attribute__\(\s*(?:\\\s*\n\s*)?\(visibility\("hidden"\),\s*noinline,\s*section\()'
+    r'\s*__attribute__\(\(visibility\("hidden"\),\s*noinline,\s*(?:\\\s*\n\s*)?section\()'
     r'"__TEXT,__qjs_text(?:,regular,pure_instructions)?"(\)\)\))',
     re.M,
 )
