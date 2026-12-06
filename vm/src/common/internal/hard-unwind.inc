@@ -118,7 +118,27 @@ static void qjs_hard_unwind_free_runtime(JSRuntime *rt)
         JS_FreeValueRT(rt, merr);
     }
     rt->hard_unwind_active = 0;
-    rt->hard_unwind_deferred_modules = 0;
+    if (rt->hard_unwind_deferred_modules != 0) {
+        struct list_head *cel, *cel1, *mel;
+        list_for_each_safe(cel, cel1, &rt->context_list)
+        {
+            JSContext *c = list_entry(cel, JSContext, link);
+            uint32_t rel = 0;
+            list_for_each(mel, &c->loaded_modules)
+            {
+                JSModuleDef *m = list_entry(mel, JSModuleDef, link);
+                if (m->hard_unwind_deferred) {
+                    m->hard_unwind_deferred = 0;
+                    if (rt->hard_unwind_deferred_modules > 0)
+                        rt->hard_unwind_deferred_modules--;
+                    rel++;
+                }
+            }
+            while (rel-- > 0)
+                JS_FreeContext(c);
+        }
+        rt->hard_unwind_deferred_modules = 0;
+    }
 }
 
 static void qjs_hard_unwind_capture_loc(JSContext *ctx, bool finalize_pc)

@@ -5175,6 +5175,18 @@ typedef struct TestMemModule {
     const char *src;
 } TestMemModule;
 
+static int g_hu_host_b_hits = 0;
+
+static JSValue hu_host_hit_cb(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv)
+{
+    (void)ctx;
+    (void)this_val;
+    (void)argc;
+    (void)argv;
+    g_hu_host_b_hits++;
+    return JS_UNDEFINED;
+}
+
 static int hu_tight_quota_interrupt_handler(JSContext *ctx, void *opaque)
 {
     int tight = opaque ? *(int *)opaque : 0;
@@ -5723,6 +5735,98 @@ static void test_hard_unwind_module_evaluation(void)
 
                 JS_SetInterruptHandler(rt, NULL, NULL);
                 JS_FreeContext(ctx);
+                JS_FreeRuntime(rt);
+            }
+        }
+
+        /* P1 GC lifetime: after interrupting A (normal quota or 1 B quota) and consuming,
+         * releasing work_ctx and running JS_RunGC(rt) MUST NOT collect deferred sibling B
+         * (sync or TLA): JS_IsJobPending stays true, draining executes B's host callback
+         * exactly once, and the queue finishes empty. Also verify undrained teardown after
+         * releasing work_ctx + JS_RunGC does not leak or abort under ASan+UBSan. */
+        {
+            struct {
+                int tight;
+                const char *b_src;
+                int drain;
+            } gc_cases[6] = {
+                /* 0. Normal quota, sync B, free work_ctx + JS_RunGC + drain */
+                {0, "import 'shared.js'; __hostHitB();\n", 1},
+                /* 1. 1 B quota, sync B, free work_ctx + JS_RunGC + drain */
+                {2, "import 'shared.js'; __hostHitB();\n", 1},
+                /* 2. Normal quota, TLA B, free work_ctx + JS_RunGC + drain (with mid-drain GC) */
+                {0, "import 'shared.js'; await 0; __hostHitB();\n", 1},
+                /* 3. 1 B quota, TLA B, free work_ctx + JS_RunGC + drain (with mid-drain GC) */
+                {2, "import 'shared.js'; await 0; __hostHitB();\n", 1},
+                /* 4. Normal quota, sync B, free work_ctx + JS_RunGC + undrained JS_FreeRuntime */
+                {0, "import 'shared.js'; __hostHitB();\n", 0},
+                /* 5. 1 B quota, sync B, free work_ctx + JS_RunGC + undrained JS_FreeRuntime */
+                {2, "import 'shared.js'; __hostHitB();\n", 0},
+            };
+
+            for (int gi = 0; gi < 6; gi++) {
+                JSRuntime *rt = JS_NewRuntime();
+                JSContext *keep_ctx = JS_NewContext(rt);
+                JSContext *work_ctx = JS_NewContext(rt);
+                JSHardUnwindDiag diag;
+                int tight = gc_cases[gi].tight;
+                TestMemModule mods[] = {
+                    {"shared.js", "await 0;\n"},
+                    {"a.js", "import 'shared.js'; for (let i = 0; i < 1e9; i++) {}\n"},
+                    {"b.js", gc_cases[gi].b_src},
+                    {NULL, NULL},
+                };
+                g_hu_host_b_hits = 0;
+                JS_SetModuleLoaderFunc(rt, NULL, hu_mem_module_loader, mods);
+                JS_SetInterruptHandler(rt, hu_tight_quota_interrupt_handler, &tight);
+
+                JSValue gobj = JS_GetGlobalObject(work_ctx);
+                JS_SetPropertyStr(work_ctx, gobj, "__hostHitB",
+                                  JS_NewCFunction(work_ctx, hu_host_hit_cb, "__hostHitB", 0));
+                JS_FreeValue(work_ctx, gobj);
+
+                JSValue pA = JS_LoadModule(work_ctx, "<host>", "a.js", JS_UNDEFINED);
+                JSValue pB = JS_LoadModule(work_ctx, "<host>", "b.js", JS_UNDEFINED);
+                assert(!JS_IsException(pA) && !JS_IsException(pB));
+
+                g_hu_interrupt_fire = 1;
+                JSContext *jctx = NULL;
+                int jrc = 0;
+                while ((jrc = JS_ExecutePendingJob(rt, &jctx)) > 0) {}
+                g_hu_interrupt_fire = 0;
+                assert(jrc == -1 && jctx == work_ctx);
+                assert(JS_ConsumeHardUnwindException(work_ctx, &diag) == 1);
+                assert(JS_ConsumeHardUnwindException(work_ctx, &diag) == 0);
+                JS_SetMemoryLimit(rt, (size_t)-1);
+                assert(JS_IsJobPending(rt));
+
+                /* Release Promises and host's work_ctx reference, then force full GC */
+                JS_FreeValue(work_ctx, pA);
+                JS_FreeValue(work_ctx, pB);
+                JS_FreeContext(work_ctx);
+                JS_RunGC(rt);
+
+                /* Deferred B must survive GC */
+                assert(JS_IsJobPending(rt));
+                assert(JS_GetPendingJobContext(rt) != NULL);
+
+                if (gc_cases[gi].drain) {
+                    int first_rc = JS_ExecutePendingJob(rt, &jctx);
+                    assert(first_rc == 1);
+                    JS_RunGC(rt);
+                    while ((jrc = JS_ExecutePendingJob(rt, &jctx)) > 0) {
+                        JS_RunGC(rt);
+                    }
+                    assert(jrc == 0);
+                    assert(!JS_IsJobPending(rt));
+                    assert(g_hu_host_b_hits == 1);
+                    JS_RunGC(rt);
+                } else {
+                    assert(g_hu_host_b_hits == 0);
+                }
+
+                JS_SetInterruptHandler(rt, NULL, NULL);
+                JS_FreeContext(keep_ctx);
                 JS_FreeRuntime(rt);
             }
         }
