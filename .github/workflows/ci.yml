@@ -688,3 +688,135 @@ jobs:
             -DQJS_BUILD_CLI=ON \
             -DQJS_ENABLE_INSTALL=OFF
           cmake --build build/android-pregen-legacy-release --parallel 4 --target qjs_exe
+
+  wasm32-wasi:
+    name: WebAssembly 32-bit WASI (WASM32_TURBO + CTest + Pregen)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install pinned WASI SDK 34, Wasmtime 48.0.11, Binaryen 134 & Ninja
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build xz-utils
+          TOOLS_DIR="$RUNNER_TEMP/wasm-tools"
+          mkdir -p "$TOOLS_DIR"
+          curl -fsSL https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-34/wasi-sdk-34.0-x86_64-linux.tar.gz \
+            | tar -xz -C "$TOOLS_DIR"
+          curl -fsSL https://github.com/bytecodealliance/wasmtime/releases/download/v48.0.11/wasmtime-v48.0.11-x86_64-linux.tar.xz \
+            | tar -xJ -C "$TOOLS_DIR"
+          curl -fsSL https://github.com/WebAssembly/binaryen/releases/download/version_134.a/binaryen-version_134.a-x86_64-linux.tar.gz \
+            | tar -xz -C "$TOOLS_DIR"
+          echo "WASI_SDK=$TOOLS_DIR/wasi-sdk-34.0-x86_64-linux" >> "$GITHUB_ENV"
+          echo "WASMTIME=$TOOLS_DIR/wasmtime-v48.0.11-x86_64-linux/wasmtime" >> "$GITHUB_ENV"
+          echo "WASM_DIS=$TOOLS_DIR/binaryen-version_134.a/bin/wasm-dis" >> "$GITHUB_ENV"
+
+      - name: Build WASM32_TURBO & run WASI CTest regression suite
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -S . -B build/wasi-tests -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$WASI_SDK/share/cmake/wasi-sdk-p1.cmake" \
+            -DWASI_SDK_PREFIX="$WASI_SDK" \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DQJS_BUILD_CLI=ON \
+            -DQJS_FRAME_BUILD_TESTS=ON \
+            -DCMAKE_CROSSCOMPILING_EMULATOR="$WASMTIME;--dir=/"
+          python3 -c 'import json; d = json.load(open("build/wasi-tests/vm/interpreter-backend.json", encoding="utf-8")); assert d["effective"] == "WASM32_TURBO", d; print("Verified effective backend:", d["effective"])'
+          cmake --build build/wasi-tests --parallel 4 --target \
+            qjs_exe interpreter-test-wasm32_turbo interpreter-test-compiler_memory
+
+          FILTER='^(interpreter-wasm32-turbo|interpreter-p0-p2-opt|interpreter-compiler-memory-contracts|interpreter-compiler-memory)$'
+          ctest --test-dir build/wasi-tests/vm -N -R "$FILTER" | python3 -c '
+          import re, sys
+          names = set(re.findall(r"Test\s+#\d+:\s+(\S+)", sys.stdin.read()))
+          expected = {
+              "interpreter-wasm32-turbo",
+              "interpreter-p0-p2-opt",
+              "interpreter-compiler-memory-contracts",
+              "interpreter-compiler-memory",
+          }
+          assert expected.issubset(names), f"Missing CTest registrations: {sorted(expected - names)} (saw {sorted(names)})"
+          print("Verified all 4 WASI CTest targets registered:", sorted(expected))
+          '
+          ctest --test-dir build/wasi-tests/vm --no-tests=error --output-on-failure -R "$FILTER"
+
+          # Verify P0-P2 JS regression with Property IC disabled
+          "$WASMTIME" --env QJS_DISABLE_PROPERTY_IC=1 --dir="$PWD" \
+            build/wasi-tests/vm/qjs "$PWD/vm/tests/common/test_vm_interp_p0_p2.js"
+
+          # Verify 0 shadow-stack pointer refs in qjs_wasm_hot_loop
+          "$WASM_DIS" build/wasi-tests/vm/qjs -o "$RUNNER_TEMP/qjs.wat"
+          python3 - "$RUNNER_TEMP/qjs.wat" << 'PY'
+          import re, sys
+          wat = open(sys.argv[1], encoding="utf-8").read()
+          m = re.search(r"\(func \$qjs_wasm_hot_loop\b.*?(?=\n \(func |\n \(export |\Z)", wat, re.S)
+          assert m, "qjs_wasm_hot_loop not found in WAT"
+          sp_refs = m.group(0).count("$__stack_pointer")
+          assert sp_refs == 0, f"Expected 0 $__stack_pointer refs, got {sp_refs}"
+          print("Verified qjs_wasm_hot_loop: 0 $__stack_pointer refs")
+          PY
+
+      - name: Verify zero-Python Pregen, C-macro downgrade & atomics build
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -S . -B build/wasi-rel -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$WASI_SDK/share/cmake/wasi-sdk-p1.cmake" \
+            -DWASI_SDK_PREFIX="$WASI_SDK" \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DQJS_BUILD_CLI=ON
+          cmake --build build/wasi-rel --parallel 4 --target qjs_exe
+
+          python3 -B vm/tools/common/export-pregen.py \
+            --source vm --build build/wasi-rel/vm --output out/pregen-wasi
+
+          cmake -S . -B build/wasi-pregen -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$WASI_SDK/share/cmake/wasi-sdk-p1.cmake" \
+            -DWASI_SDK_PREFIX="$WASI_SDK" \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DQJS_BUILD_CLI=ON \
+            -DQJS_USE_PREGEN_ASM=ON \
+            -DQJS_PREGEN_DIR="$PWD/out/pregen-wasi" \
+            -DCMAKE_DISABLE_FIND_PACKAGE_Python3=ON
+          cmake --build build/wasi-pregen --parallel 4 --target qjs_exe
+          cmp -s build/wasi-rel/vm/qjs build/wasi-pregen/vm/qjs
+          echo "Verified byte-identical source vs zero-Python Pregen CLI"
+
+          # Verify Debug consumer rejects Release Pregen bundle
+          if cmake -S . -B build/wasi-pregen-debug-reject -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$WASI_SDK/share/cmake/wasi-sdk-p1.cmake" \
+            -DWASI_SDK_PREFIX="$WASI_SDK" \
+            -DCMAKE_BUILD_TYPE=Debug \
+            -DQJS_BUILD_CLI=OFF \
+            -DQJS_USE_PREGEN_ASM=ON \
+            -DQJS_PREGEN_DIR="$PWD/out/pregen-wasi" \
+            -DCMAKE_DISABLE_FIND_PACKAGE_Python3=ON 2>&1; then
+            echo "Expected Release Pregen bundle to be rejected in Debug build" >&2
+            exit 1
+          fi
+
+          # Verify C-macro downgrade on source build & truthful QJS_GetTurboInfo()
+          cmake -S . -B build/wasi-tailcall0 -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$WASI_SDK/share/cmake/wasi-sdk-p1.cmake" \
+            -DWASI_SDK_PREFIX="$WASI_SDK" \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DQJS_BUILD_CLI=ON \
+            -DQJS_FRAME_BUILD_TESTS=ON \
+            -DCMAKE_C_FLAGS="-DQJS_WASM_TAILCALL=0" \
+            -DCMAKE_CROSSCOMPILING_EMULATOR="$WASMTIME;--dir=/"
+          cmake --build build/wasi-tailcall0 --parallel 4 --target interpreter-test-wasm32_turbo
+          ctest --test-dir build/wasi-tailcall0/vm --no-tests=error --output-on-failure -V -R '^interpreter-wasm32-turbo$'
+          "$WASM_DIS" build/wasi-tailcall0/vm/interpreter-test-wasm32_turbo -o "$RUNNER_TEMP/tailcall0.wat"
+          test "$(grep -c qjs_wasm_hot_loop "$RUNNER_TEMP/tailcall0.wat" || true)" -eq 0
+
+          # Verify WASI atomics + atomic cold profiler compilation
+          cmake -S . -B build/wasi-atomics -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$WASI_SDK/share/cmake/wasi-sdk-p1.cmake" \
+            -DWASI_SDK_PREFIX="$WASI_SDK" \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DQJS_BUILD_CLI=OFF \
+            -DCMAKE_C_FLAGS="-matomics -mbulk-memory -DQJS_WASM_PROFILE_COLD=1"
+          cmake --build build/wasi-atomics --parallel 4 --target qjs

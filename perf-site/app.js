@@ -41,6 +41,20 @@ void init_worker(void) {
     JS_PurgePropertyIC(rt);                 /* reclaim idle slabs */
 }`,
   },
+  {
+    id: "wasm",
+    label: "WASM32",
+    lang: "sh",
+    filename: "build-wasi.sh",
+    code: `# WASI Release build (AUTO selects WASM32_TURBO)
+cmake -S . -B build/wasi -G Ninja \\
+  -DCMAKE_TOOLCHAIN_FILE="$WASI_SDK/share/cmake/wasi-sdk-p1.cmake" \\
+  -DCMAKE_BUILD_TYPE=Release -DQJS_BUILD_CLI=ON
+cmake --build build/wasi --target qjs_exe --parallel
+
+# Compile-time downgrade to PORTABLE (CMake or C macro):
+#   -DQJS_WASM_TAILCALL=OFF  or  -DCMAKE_C_FLAGS="-DQJS_WASM_TAILCALL=0"`,
+  },
 ];
 
 const PLATFORM_SHORT_LABELS = {
@@ -50,6 +64,7 @@ const PLATFORM_SHORT_LABELS = {
   "win64-msvc": "Win64 MSVC",
   "win64-mingw": "Win64 MinGW",
   "macos-x86_64": "macOS x86-64",
+  "wasm32-wasi": "WASM32 (WASI)",
 };
 
 let DATA = null;
@@ -238,7 +253,7 @@ function renderV8SubtestChart(p, peer) {
   const allLabels = {
     node: "Node --jitless",
     bellard: "Bellard",
-    portable: "Android Portable",
+    portable: p.portableLabel || "Android Portable",
     linuxArm64: "Linux ARM64",
     stock: "Stock NG",
   };
@@ -303,7 +318,9 @@ function renderJetStreamCard(js) {
   const s = js.summary;
   const hasV8 = Number.isFinite(s.v8BodyMs);
   const hasBellard = Number.isFinite(s.bellardBodyMs);
-  const hasPortable = !hasBellard && Number.isFinite(s.portableBodyMs);
+  const hasPortable = Number.isFinite(s.portableBodyMs);
+  const portableLabel = js.portableLabel || "Android Portable";
+  const caseCount = js.cases.length;
 
   const topCases = js.cases
     .filter((c) => Number.isFinite(c.stock))
@@ -368,7 +385,7 @@ function renderJetStreamCard(js) {
       <div class="js17-highlights">${highlightTiles}</div>
       <details class="compact-details">
         <summary>
-          <span>All 17 JetStream workloads (geomean ${s.turboBodyMs.toFixed(1)} ms vs ${s.stockBodyMs === null ? "incomplete NG cohort" : s.stockBodyMs.toFixed(1) + " ms NG"})</span>
+          <span>All ${caseCount} JetStream workloads (geomean ${s.turboBodyMs.toFixed(1)} ms vs ${s.stockBodyMs === null ? "incomplete NG cohort" : s.stockBodyMs.toFixed(1) + " ms NG"})</span>
           <span class="mono details-hint">Expand ▾</span>
         </summary>
         <div class="table-wrap" style="border:none; border-radius:0; box-shadow:none">
@@ -378,7 +395,7 @@ function renderJetStreamCard(js) {
                 <th>Workload (ms ↓)</th>
                 <th class="num">NG 0.17</th>
                 ${hasBellard ? `<th class="num">Bellard</th>` : ""}
-                ${hasPortable ? `<th class="num">Android Portable</th>` : ""}
+                ${hasPortable ? `<th class="num">${portableLabel}</th>` : ""}
                 <th class="num">Turbo</th>
                 ${hasV8 ? `<th class="num">Node --jitless</th>` : ""}
                 <th class="num">vs NG</th>
@@ -390,7 +407,7 @@ function renderJetStreamCard(js) {
             <tbody>
               ${rows}
               <tr class="js17-geomean-row">
-                <td><strong>17-Case Geomean</strong></td>
+                <td><strong>${caseCount}-Case Geomean</strong></td>
                 <td class="num"><strong>${s.stockBodyMs?.toFixed(1) ?? "—"}</strong></td>
                 ${hasBellard ? `<td class="num"><strong>${s.bellardBodyMs.toFixed(1)}</strong></td>` : ""}
                 ${hasPortable ? `<td class="num"><strong>${s.portableBodyMs.toFixed(1)}</strong></td>` : ""}
@@ -406,6 +423,171 @@ function renderJetStreamCard(js) {
         </div>
       </details>
     </div>`;
+}
+
+function renderWasmFootprintCard(fp) {
+  if (!fp) return "";
+  const sizeRows = fp.binarySize
+    .map(
+      (r) => `
+      <tr>
+        <td>${r.id === "turbo" ? `<strong>${r.engine}</strong>` : r.engine}</td>
+        <td class="num">${r.stripped_kib.toFixed(1)}</td>
+        <td class="num">${r.gzip9_kib.toFixed(1)}</td>
+        <td class="num">${r.id === "turbo" ? `<strong style="color:var(--accent-bright)">${r.opt_oz_gzip9_kib.toFixed(1)}</strong>` : r.opt_oz_gzip9_kib.toFixed(1)}</td>
+        <td class="num">${r.init_pages}p (${r.init_kib})</td>
+      </tr>`,
+    )
+    .join("");
+
+  const memRows = fp.memoryWorkloads
+    .map((w) => {
+      const l = w.linear;
+      const vsNgPct = ((l.turbo / l.ng - 1) * 100).toFixed(1);
+      const deltaPages = Math.round(l.turbo * 16) - Math.round(l.portable * 16);
+      const deltaPort = (deltaPages / 16).toFixed(2);
+      return `
+      <tr>
+        <td class="mono">${w.name}</td>
+        <td class="num">${l.ng.toFixed(2)}</td>
+        <td class="num">${l.bellard.toFixed(2)}</td>
+        <td class="num">${l.portable.toFixed(2)}</td>
+        <td class="num"><strong>${l.turbo.toFixed(2)}</strong></td>
+        <td class="num">+${deltaPort}</td>
+        <td class="num"><span class="pill-speed ${l.turbo > l.ng ? "pill-neutral" : ""}">${vsNgPct > 0 ? "+" : ""}${vsNgPct}%</span></td>
+        <td class="num">${w.wasmtimeRss.turbo.toFixed(1)}</td>
+      </tr>`;
+    })
+    .join("");
+
+  return `
+    <div class="panel-card" style="margin-top: 14px">
+      <div class="panel-header compact">
+        <div>
+          <h3 class="panel-title">WASM Binary Size &amp; Runtime Memory Footprint</h3>
+          <p class="panel-subtitle">wasi-sdk-34 Clang 23.1.0 -O3 -DNDEBUG · 1 MiB stack · exact linear peak (64 KiB pages) &amp; Wasmtime 48 warm Peak RSS</p>
+        </div>
+        <span class="badge badge-green">+14.1 KiB (-Oz+gz) · +4 pages (+0.25 MiB) linear peak vs Portable</span>
+      </div>
+      <div class="two-col">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Binary Size (KiB ↓)</th>
+                <th class="num">Stripped</th>
+                <th class="num">gzip -9</th>
+                <th class="num">-Oz + gz</th>
+                <th class="num">Init Mem</th>
+              </tr>
+            </thead>
+            <tbody>${sizeRows}</tbody>
+          </table>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Linear Peak (MiB ↓)</th>
+                <th class="num">NG</th>
+                <th class="num">Bel</th>
+                <th class="num">Port</th>
+                <th class="num">Turbo</th>
+                <th class="num">vs Port</th>
+                <th class="num">vs NG</th>
+                <th class="num">WT RSS</th>
+              </tr>
+            </thead>
+            <tbody>${memRows}</tbody>
+          </table>
+        </div>
+      </div>
+    </div>`;
+}
+
+function renderWasmSpotlight() {
+  const host = document.getElementById("wasm-spotlight");
+  const p = DATA.platforms["wasm32-wasi"];
+  if (!host || !p) return;
+
+  const statsHtml = p.headlineStats
+    .map(
+      (s) => `
+      <div class="kpi-card">
+        <div class="kpi-value accent">${s.value}</div>
+        <div class="kpi-title">${s.label}</div>
+        <div class="kpi-label">${s.sub}</div>
+      </div>`,
+    )
+    .join("");
+
+  const speedupRows = p.targetedSpeedups
+    .map(
+      (r) => `
+      <tr>
+        <td>${r.name}</td>
+        <td class="num">${r.before}</td>
+        <td class="num"><strong>${r.after}</strong></td>
+        <td class="num"><span class="pill-speed ${r.speedup !== null && r.speedup < 1 ? "pill-neutral" : ""}">${r.speedup === null ? "—" : r.speedup.toFixed(2) + "×"}</span></td>
+      </tr>`,
+    )
+    .join("");
+
+  host.innerHTML = `
+    <div class="kpi-strip" style="margin-top: 0">${statsHtml}</div>
+    <div class="panel-card" style="margin-top: 14px">
+      <div class="panel-header compact">
+        <div>
+          <h3 class="panel-title">Dual-Runtime 4-Engine Speedups (Node v24 V8 TurboFan &amp; Wasmtime 48)</h3>
+          <p class="panel-subtitle">${p.backend} · ${p.toolchain}</p>
+        </div>
+        <span class="badge">${p.baselineLabel}</span>
+      </div>
+      <div class="table-wrap" style="border:none; border-radius:0; box-shadow:none">
+        <table>
+          <thead>
+            <tr>
+              <th>Comparison</th>
+              <th class="num">Baseline</th>
+              <th class="num">WASM32_TURBO</th>
+              <th class="num">Speedup</th>
+            </tr>
+          </thead>
+          <tbody>${speedupRows}</tbody>
+        </table>
+      </div>
+    </div>
+    ${renderWasmFootprintCard(p.wasmFootprint)}
+    <div class="feature-grid" style="margin-top: 14px">
+      <article class="feature-card">
+        <span class="feature-tag">WASM · DISPATCH</span>
+        <h3>Hot-Core Split-Loop</h3>
+        <p>Isolates ~100 hot opcodes into register-pinned <code>qjs_wasm_hot_loop</code> with a single <code>noinline</code> cold step and Property IC miss helpers.</p>
+        <div class="feature-metric">18,714 WAT lines · 0 $__stack_pointer · 158+1 calls</div>
+      </article>
+      <article class="feature-card">
+        <span class="feature-tag">WASM · CALLS &amp; OSR</span>
+        <h3>256 KiB BSS Arena + Auto OSR</h3>
+        <p>In-loop arena frames execute ordinary JS→JS calls in linear memory (<code>_Thread_local</code> under atomics) while piggybacking on <code>interrupt_counter</code> for zero-flag V8 TurboFan tier-up.</p>
+        <div class="feature-metric">+4 Wasm pages (+0.25 MiB) linear peak vs Portable</div>
+      </article>
+      <article class="feature-card">
+        <span class="feature-tag">WASM · EMBEDDING</span>
+        <h3>Zero-Python Pregen &amp; Downgrade</h3>
+        <p>Export byte-identical offline Pregen bundles, or downgrade to <code>PORTABLE</code> at configure time (<code>-DQJS_WASM_TAILCALL=OFF</code>) or C compile time (<code>-DQJS_WASM_TAILCALL=0</code>).</p>
+        <div class="feature-metric">WASI CI 4/4 CTest · Emscripten -pthread verified</div>
+      </article>
+    </div>`;
+
+  const openTabBtn = document.getElementById("wasm-open-tab");
+  if (openTabBtn) {
+    openTabBtn.addEventListener("click", () => {
+      selectedPlatform = "wasm32-wasi";
+      renderPlatformTabs();
+      renderPlatformPanel();
+      document.getElementById("platforms")?.scrollIntoView({ behavior: "smooth" });
+    });
+  }
 }
 
 function renderPlatformPanel() {
@@ -471,6 +653,8 @@ function renderPlatformPanel() {
     </div>
 
     ${renderJetStreamCard(p.jetstream17)}
+
+    ${renderWasmFootprintCard(p.wasmFootprint)}
 
     ${
       p.note
@@ -834,6 +1018,7 @@ async function init() {
   renderPlatformTabs();
   renderPlatformPanel();
   renderCompilerMemory();
+  renderWasmSpotlight();
 
   const chart = document.getElementById("history-chart");
   chart.addEventListener("click", (event) => {

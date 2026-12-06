@@ -14,6 +14,16 @@
 #define QJS_TURBO_BACKEND_NAME "C_FALLBACK"
 #endif
 
+#if (QJS_TURBO_BACKEND_ID == 7) &&                                                                 \
+    ((defined(QJS_WASM_FALLBACK_PORTABLE) && QJS_WASM_FALLBACK_PORTABLE) ||                        \
+     (defined(QJS_WASM_TAILCALL) && !QJS_WASM_TAILCALL))
+#define QJS_TURBO_EFFECTIVE_BACKEND_ID 0
+#define QJS_TURBO_EFFECTIVE_BACKEND_NAME "C_FALLBACK"
+#else
+#define QJS_TURBO_EFFECTIVE_BACKEND_ID QJS_TURBO_BACKEND_ID
+#define QJS_TURBO_EFFECTIVE_BACKEND_NAME QJS_TURBO_BACKEND_NAME
+#endif
+
 #ifndef QJS_TURBO_PREGEN_ASM
 #define QJS_TURBO_PREGEN_ASM 0
 #endif

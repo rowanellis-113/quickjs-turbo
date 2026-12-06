@@ -10,6 +10,7 @@ Measured December 5, 2026 on the audited release engine (`ff322850`; Intel macOS
 | Windows x64 MSVC | 2,208.7 | 38.72 | 137.31 | 204.5 |
 | Windows x64 MinGW | 2,342.6 | 36.75 | 127.07 | 204.6 |
 | macOS x86-64 (i5-7360U) | 2,034.8 | 43.68 | 151.05 | 179.6 |
+| WebAssembly `wasm32` *(post-`turbo.9` dev `5771403a+wasm32-turbo`, WASI / Node v24 V8 TurboFan; JetStream-11; linear peak)* | 1,342.4 | 8,673.6 *(total)* | 153.71 *(JS-11)* | 94.2 *(linear)* |
 
 ## Same-host peers on Linux x86-64
 
@@ -73,6 +74,7 @@ Four alternating blocks (`v0.17.0-turbo.9`, `Bellard QuickJS 2026-06-04`, stock 
 - [Windows x64 MSVC](win64-msvc.md) · [raw measurements](win64-msvc.json) · [2 MiB matched-stack supplement](win64-msvc-stack2m.json)
 - [Windows x64 MinGW](win64-mingw.md) · [raw measurements](win64-mingw.json)
 - [macOS x86-64](macos-x86_64.md) · [raw measurements](macos-x86_64.json)
+- [WebAssembly wasm32 (WASI)](wasm32-wasi.md) · [raw measurements](wasm32-wasi.json)
 - [Whole-bundle compiler memory raw measurements](compiler-memory-bundles.json)
 - [Web Frameworks & JSON Date raw measurements](frameworks-orders.json)
 - [Audit & verification summary](AUDIT-SUMMARY-turbo.9.md)

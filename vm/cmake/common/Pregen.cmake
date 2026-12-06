@@ -146,6 +146,7 @@ function(qjs_load_pregen_bundle bundle_slug)
             )
         endif()
         file(READ "${_qjs_abi_src_path}" _qjs_abi_text)
+        set(_qjs_abi_ptr_size "8")
         if(_qjs_abi_receipt_rel MATCHES "layout\\.json$")
             string(
                 JSON
@@ -159,17 +160,41 @@ function(qjs_load_pregen_bundle bundle_slug)
             if(_qjs_abi_size_err)
                 set(_qjs_abi_js_string_size "")
             endif()
+            string(
+                JSON
+                _qjs_abi_ptr_json
+                ERROR_VARIABLE
+                _qjs_abi_ptr_err
+                GET
+                "${_qjs_abi_text}"
+                pointer_size)
+            if(NOT _qjs_abi_ptr_err AND _qjs_abi_ptr_json)
+                set(_qjs_abi_ptr_size "${_qjs_abi_ptr_json}")
+            endif()
         else()
             string(REGEX MATCH "#define[ \t]+QJS_ABI_SIZE_JSString[ \t]+\\(?([0-9]+)\\)?"
                          _qjs_abi_match "${_qjs_abi_text}")
             if(_qjs_abi_match)
                 set(_qjs_abi_js_string_size "${CMAKE_MATCH_1}")
             endif()
+            string(REGEX MATCH "#define[ \t]+QJS_ABI_POINTER_SIZE[ \t]+\\(?([0-9]+)\\)?"
+                         _qjs_abi_ptr_match "${_qjs_abi_text}")
+            if(_qjs_abi_ptr_match)
+                set(_qjs_abi_ptr_size "${CMAKE_MATCH_1}")
+            endif()
         endif()
-        if(_qjs_abi_js_string_size STREQUAL "40")
-            set(_qjs_inferred_debug_build "ON")
-        elseif(_qjs_abi_js_string_size STREQUAL "24")
-            set(_qjs_inferred_debug_build "OFF")
+        if(_qjs_abi_ptr_size STREQUAL "4")
+            if(_qjs_abi_js_string_size STREQUAL "24")
+                set(_qjs_inferred_debug_build "ON")
+            elseif(_qjs_abi_js_string_size STREQUAL "16")
+                set(_qjs_inferred_debug_build "OFF")
+            endif()
+        else()
+            if(_qjs_abi_js_string_size STREQUAL "40")
+                set(_qjs_inferred_debug_build "ON")
+            elseif(_qjs_abi_js_string_size STREQUAL "24")
+                set(_qjs_inferred_debug_build "OFF")
+            endif()
         endif()
     endif()
     string(
@@ -217,9 +242,12 @@ function(qjs_load_pregen_bundle bundle_slug)
         )
     endif()
     set(manifest_files "")
-    if(QJS_OWN_BYTECODE_RECEIPT_FILE)
-        file(RELATIVE_PATH own_receipt "${CMAKE_CURRENT_BINARY_DIR}"
-             "${QJS_OWN_BYTECODE_RECEIPT_FILE}")
+    set(_qjs_required_receipt "${QJS_OWN_BYTECODE_RECEIPT_FILE}")
+    if(NOT _qjs_required_receipt AND QJS_BACKEND_RECEIPT_FILE)
+        set(_qjs_required_receipt "${QJS_BACKEND_RECEIPT_FILE}")
+    endif()
+    if(_qjs_required_receipt)
+        file(RELATIVE_PATH own_receipt "${CMAKE_CURRENT_BINARY_DIR}" "${_qjs_required_receipt}")
         string(
             JSON
             own_sha

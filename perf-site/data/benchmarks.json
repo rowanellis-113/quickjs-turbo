@@ -2348,6 +2348,427 @@
           }
         ]
       }
+    },
+    "wasm32-wasi": {
+      "title": "WebAssembly wasm32 (WASM32_TURBO)",
+      "backend": "WASM32_TURBO",
+      "toolchain": "wasi-sdk-34 Clang 23.1.0 -O3 -DNDEBUG · 1 MiB WASI stack · Node v24 V8 TurboFan + Wasmtime 48 Cranelift",
+      "baselineLabel": "post-turbo.9 dev (5771403a+wasm32-turbo)",
+      "sourceRef": "main",
+      "sourceDoc": "vm/docs/benchmarks/turbo.9/wasm32-wasi.md",
+      "receipt": "vm/docs/benchmarks/turbo.9/wasm32-wasi.json",
+      "portableLabel": "WASM32 Portable",
+      "headlineStats": [
+        {
+          "label": "V8-v7 Score (Node v24 / WT48)",
+          "value": "1,342.4 / 1,080.2",
+          "sub": "Node 1.43× NG · 1.12× Portable | WT48 1.17× Portable"
+        },
+        {
+          "label": "JetStream-11 (Node v24 / WT48)",
+          "value": "153.71 / 176.09 ms",
+          "sub": "1.48× Stock NG on both runtimes · 1.05×–1.11× vs Portable"
+        },
+        {
+          "label": "WASM Size (stripped / -Oz+gz)",
+          "value": "1,521.0 / 505.4 KiB",
+          "sub": "+14.1 KiB (+2.9%) -Oz+gz vs Portable · init 1,536 KiB (-31% vs NG)"
+        },
+        {
+          "label": "Linear Peak (Startup / V8 / JSON)",
+          "value": "1.69 / 94.2 / 54.2 MiB",
+          "sub": "Constant +4 Wasm pages (+0.25 MiB) single-thread linear peak vs Portable · -29.5% JSON vs NG"
+        }
+      ],
+      "v8SubtestBars": [
+        {
+          "name": "Richards",
+          "turbo": 831.4,
+          "portable": 626.4,
+          "bellard": 726.4,
+          "stock": 638.9,
+          "ratio": 1.3012991078416027
+        },
+        {
+          "name": "DeltaBlue",
+          "turbo": 845.9,
+          "portable": 726.5,
+          "bellard": 739.3,
+          "stock": 697.1,
+          "ratio": 1.2134557452302395
+        },
+        {
+          "name": "Crypto",
+          "turbo": 669.5,
+          "portable": 619.3,
+          "bellard": 687.7,
+          "stock": 648.0,
+          "ratio": 1.033179012345679
+        },
+        {
+          "name": "RayTrace",
+          "turbo": 1233.8,
+          "portable": 1188.5,
+          "bellard": 1209.1,
+          "stock": 1040.6,
+          "ratio": 1.1856621180088411
+        },
+        {
+          "name": "EarleyBoyer",
+          "turbo": 2033.9,
+          "portable": 1819.9,
+          "bellard": 1171.4,
+          "stock": 1586.6,
+          "ratio": 1.2819236102357243
+        },
+        {
+          "name": "RegExp",
+          "turbo": 1446.5,
+          "portable": 1441.1,
+          "bellard": 393.0,
+          "stock": 313.3,
+          "ratio": 4.6169805298436
+        },
+        {
+          "name": "Splay",
+          "turbo": 3725.8,
+          "portable": 3196.5,
+          "bellard": 2996.3,
+          "stock": 2638.7,
+          "ratio": 1.4119831735324215
+        },
+        {
+          "name": "NavierStokes",
+          "turbo": 1643.8,
+          "portable": 1468.2,
+          "bellard": 1277.4,
+          "stock": 1501.0,
+          "ratio": 1.0951365756162559
+        }
+      ],
+      "targetedSpeedups": [
+        {
+          "name": "Node v24 V8-v7 vs Stock NG 0.17",
+          "before": "936.4 pts",
+          "after": "1,342.4 pts",
+          "speedup": 1.4336
+        },
+        {
+          "name": "Node v24 V8-v7 vs Bellard 2026-06-04",
+          "before": "970.5 pts",
+          "after": "1,342.4 pts",
+          "speedup": 1.3832
+        },
+        {
+          "name": "Node v24 V8-v7 vs WASM32 Portable",
+          "before": "1,193.7 pts",
+          "after": "1,342.4 pts",
+          "speedup": 1.1246
+        },
+        {
+          "name": "Wasmtime 48 V8-v7 vs Stock NG 0.17",
+          "before": "744.6 pts",
+          "after": "1,080.2 pts",
+          "speedup": 1.4507
+        },
+        {
+          "name": "Wasmtime 48 V8-v7 vs WASM32 Portable",
+          "before": "924.3 pts",
+          "after": "1,080.2 pts",
+          "speedup": 1.1687
+        },
+        {
+          "name": "Node v24 micro56 total vs Stock NG",
+          "before": "11,227.0 ns",
+          "after": "8,673.6 ns",
+          "speedup": 1.2944
+        },
+        {
+          "name": "Wasmtime 48 micro56 total vs Stock NG",
+          "before": "12,661.9 ns",
+          "after": "9,192.4 ns",
+          "speedup": 1.3774
+        },
+        {
+          "name": "Wasmtime 48 JetStream-11 vs Portable",
+          "before": "194.58 ms",
+          "after": "176.09 ms",
+          "speedup": 1.105
+        }
+      ],
+      "jetstream17": {
+        "title": "JetStream-11 Pure-JS Workloads (Node.js v24 V8 TurboFan)",
+        "subtitle": "11 pure-JS JetStream 3.0 workloads · zero CLI flags · Wasmtime 48 Cranelift geomean 176.09 ms (1.48× NG · 1.41× Bellard · 1.11× Portable)",
+        "portableLabel": "WASM32 Portable",
+        "summary": {
+          "turboBodyMs": 153.71,
+          "stockBodyMs": 227.5,
+          "bellardBodyMs": 204.2,
+          "portableBodyMs": 161.98,
+          "vsStock": 1.4801,
+          "vsBellard": 1.3285,
+          "vsPortable": 1.0538,
+          "rssNote": "WT48 176.09 ms (1.11× Port) · 0.00%–0.38% cold ops"
+        },
+        "cases": [
+          {
+            "name": "Air",
+            "stock": 85.69,
+            "bellard": 72.68,
+            "portable": 79.2,
+            "turbo": 79.74
+          },
+          {
+            "name": "Babylon",
+            "stock": 119.37,
+            "bellard": 111.53,
+            "portable": 105.02,
+            "turbo": 98.1
+          },
+          {
+            "name": "cdjs",
+            "stock": 635.36,
+            "bellard": 675.59,
+            "portable": 573.79,
+            "turbo": 494.59
+          },
+          {
+            "name": "FlightPlanner",
+            "stock": 88.22,
+            "bellard": 61.95,
+            "portable": 51.78,
+            "turbo": 48.23
+          },
+          {
+            "name": "pdfjs",
+            "stock": 384.81,
+            "bellard": 347.64,
+            "portable": 368.09,
+            "turbo": 335.38
+          },
+          {
+            "name": "typescript-octane",
+            "stock": 3034.83,
+            "bellard": 3092.4,
+            "portable": 3137.86,
+            "turbo": 2951.22
+          },
+          {
+            "name": "json-parse-inspector",
+            "stock": 101.5,
+            "bellard": 109.42,
+            "portable": 102.17,
+            "turbo": 102.22
+          },
+          {
+            "name": "json-stringify-inspector",
+            "stock": 167.88,
+            "bellard": 121.07,
+            "portable": 20.61,
+            "turbo": 20.33
+          },
+          {
+            "name": "lazy-collections",
+            "stock": 107.1,
+            "bellard": 99.67,
+            "portable": 89.12,
+            "turbo": 90.72
+          },
+          {
+            "name": "js-tokens",
+            "stock": 217.83,
+            "bellard": 176.46,
+            "portable": 148.43,
+            "turbo": 136.7
+          },
+          {
+            "name": "bigint-noble-ed25519",
+            "stock": 317.42,
+            "bellard": 302.87,
+            "portable": 253.25,
+            "turbo": 237.83
+          }
+        ]
+      },
+      "wasmFootprint": {
+        "binarySize": [
+          {
+            "engine": "QuickJS-NG 0.17.0",
+            "id": "ng",
+            "raw_kib": 1572.4,
+            "stripped_kib": 1151.9,
+            "code_kib": 1015.8,
+            "data_kib": 131.6,
+            "gzip9_kib": 398.7,
+            "opt_oz_kib": 1038.8,
+            "opt_oz_gzip9_kib": 380.8,
+            "init_pages": 35,
+            "init_kib": 2240
+          },
+          {
+            "engine": "Bellard 2026-06-04 (minimal runner)",
+            "id": "bellard",
+            "raw_kib": 1336.4,
+            "stripped_kib": 970.5,
+            "code_kib": 875.2,
+            "data_kib": 91.9,
+            "gzip9_kib": 329.6,
+            "opt_oz_kib": 885.1,
+            "opt_oz_gzip9_kib": 317.0,
+            "init_pages": 18,
+            "init_kib": 1152
+          },
+          {
+            "engine": "QuickJS-Turbo PORTABLE",
+            "id": "portable",
+            "raw_kib": 1868.5,
+            "stripped_kib": 1442.1,
+            "code_kib": 1232.4,
+            "data_kib": 204.9,
+            "gzip9_kib": 509.7,
+            "opt_oz_kib": 1314.5,
+            "opt_oz_gzip9_kib": 491.3,
+            "init_pages": 20,
+            "init_kib": 1280
+          },
+          {
+            "engine": "QuickJS-Turbo WASM32_TURBO",
+            "id": "turbo",
+            "raw_kib": 1948.5,
+            "stripped_kib": 1521.0,
+            "code_kib": 1311.2,
+            "data_kib": 205.0,
+            "gzip9_kib": 526.2,
+            "opt_oz_kib": 1388.0,
+            "opt_oz_gzip9_kib": 505.4,
+            "init_pages": 24,
+            "init_kib": 1536
+          }
+        ],
+        "memoryWorkloads": [
+          {
+            "name": "startup",
+            "linear": {
+              "ng": 2.31,
+              "bellard": 1.25,
+              "portable": 1.44,
+              "turbo": 1.69
+            },
+            "wasmtimeRss": {
+              "ng": 20.75,
+              "bellard": 19.88,
+              "portable": 21.75,
+              "turbo": 22.12
+            }
+          },
+          {
+            "name": "V8-v7",
+            "linear": {
+              "ng": 94.81,
+              "bellard": 127.44,
+              "portable": 93.94,
+              "turbo": 94.19
+            },
+            "wasmtimeRss": {
+              "ng": 112.18,
+              "bellard": 144.82,
+              "portable": 113.11,
+              "turbo": 113.09
+            }
+          },
+          {
+            "name": "Air",
+            "linear": {
+              "ng": 4.25,
+              "bellard": 4.75,
+              "portable": 3.38,
+              "turbo": 3.62
+            },
+            "wasmtimeRss": {
+              "ng": 21.49,
+              "bellard": 22.65,
+              "portable": 22.04,
+              "turbo": 22.39
+            }
+          },
+          {
+            "name": "cdjs",
+            "linear": {
+              "ng": 3.94,
+              "bellard": 57.44,
+              "portable": 3.31,
+              "turbo": 3.56
+            },
+            "wasmtimeRss": {
+              "ng": 21.14,
+              "bellard": 75.05,
+              "portable": 22.05,
+              "turbo": 22.25
+            }
+          },
+          {
+            "name": "pdfjs",
+            "linear": {
+              "ng": 13.25,
+              "bellard": 12.0,
+              "portable": 12.0,
+              "turbo": 12.25
+            },
+            "wasmtimeRss": {
+              "ng": 30.47,
+              "bellard": 29.64,
+              "portable": 30.49,
+              "turbo": 30.75
+            }
+          },
+          {
+            "name": "typescript-octane",
+            "linear": {
+              "ng": 65.88,
+              "bellard": 129.0,
+              "portable": 72.31,
+              "turbo": 72.56
+            },
+            "wasmtimeRss": {
+              "ng": 83.05,
+              "bellard": 146.64,
+              "portable": 91.39,
+              "turbo": 91.5
+            }
+          },
+          {
+            "name": "json-parse-inspector",
+            "linear": {
+              "ng": 76.94,
+              "bellard": 58.0,
+              "portable": 54.0,
+              "turbo": 54.25
+            },
+            "wasmtimeRss": {
+              "ng": 90.88,
+              "bellard": 74.98,
+              "portable": 72.8,
+              "turbo": 73.01
+            }
+          },
+          {
+            "name": "bigint-noble-ed25519",
+            "linear": {
+              "ng": 8.69,
+              "bellard": 8.0,
+              "portable": 6.31,
+              "turbo": 6.56
+            },
+            "wasmtimeRss": {
+              "ng": 26.21,
+              "bellard": 25.58,
+              "portable": 25.12,
+              "turbo": 25.66
+            }
+          }
+        ]
+      },
+      "note": "All four engines compiled with identical wasi-sdk-34 Clang 23.1.0 -O3 -DNDEBUG and 1 MiB WASI stack (-Wl,-z,stack-size=1048576). Binary sizes measured through identical pipeline: llvm-strip -> wasm-opt --all-features -Oz (Binaryen 134) -> GNU gzip 1.12 -n -9 (TURBO raw 1,995,224 B SHA-256 50b54a56565e...; PORTABLE raw 1,913,385 B SHA-256 765d162333cd...; -Oz+gz delta +14,443 B = +14.1 KiB / +2.9%). qjs_wasm_hot_loop has 18,714 WAT lines, 0 $__stack_pointer refs, and 158 direct call + 1 call_indirect. Compile-time downgrade to PORTABLE is supported via -DQJS_WASM_TAILCALL=OFF (CMake) or -DQJS_WASM_TAILCALL=0 (C preprocessor, including zero-Python Pregen bundles; QJS_GetTurboInfo reports C_FALLBACK/0). Cold-opcode traffic (-DQJS_WASM_PROFILE_COLD=1, opt-in, atomic under __wasm_atomics__): NavierStokes 0.00%, pdfjs 0.00%, bigint-noble-ed25519 0.02%, V8-v7 0.03% (call_misses = 9,036 / 90.53M calls = 0.010%), lazy-collections 0.24%, Air 0.38%. micro56 reports the tests/microbench.js total sum (ns), distinct from native per-case geomean (ns/op). Bellard 2026-06-04 links a minimal WASI host runner without quickjs-libc/repl/standalone."
     }
   },
   "compilerMemory": {

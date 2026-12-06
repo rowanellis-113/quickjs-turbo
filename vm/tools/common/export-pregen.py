@@ -54,36 +54,42 @@ def detect_core_option(build_dir: Path, field: str) -> str:
     return "OFF"
 
 
-def detect_abi_js_string_size(generated_dir: Path) -> int | None:
-    """Read measured sizeof(JSString) from generated backend ABI receipts."""
+def detect_abi_layout(generated_dir: Path) -> tuple[int, int] | None:
+    """Return (pointer_size, sizeof_JSString) from generated backend ABI receipts."""
     for layout_path in sorted(generated_dir.rglob("layout.json")):
         data = json.loads(layout_path.read_text(encoding="utf-8"))
         sizes = data.get("sizes")
         if isinstance(sizes, dict) and isinstance(sizes.get("JSString"), int):
-            return sizes["JSString"]
+            ptr_size = data.get("pointer_size")
+            if not isinstance(ptr_size, int):
+                ptr_size = 4 if sizes.get("JSValue") == 8 else 8
+            return ptr_size, sizes["JSString"]
     for abi_hdr in sorted(generated_dir.rglob("interpreter-private-abi.h")):
-        m = re.search(
-            r"#define\s+QJS_ABI_SIZE_JSString\s+\(?(\d+)\)?",
-            abi_hdr.read_text(encoding="utf-8"),
-        )
+        text = abi_hdr.read_text(encoding="utf-8")
+        m = re.search(r"#define\s+QJS_ABI_SIZE_JSString\s+\(?(\d+)\)?", text)
         if m:
-            return int(m.group(1))
+            pm = re.search(r"#define\s+QJS_ABI_POINTER_SIZE\s+\(?(\d+)\)?", text)
+            ptr_size = int(pm.group(1)) if pm else 8
+            return ptr_size, int(m.group(1))
     return None
 
 
 def detect_debug_build(build_dir: Path) -> str:
-    """Detect effective Debug (ENABLE_DUMPS, 40 B JSString) vs Release (24 B) layout."""
+    """Detect effective Debug (ENABLE_DUMPS) vs Release (NDEBUG) JSString layout."""
     generated_dir = build_dir / "generated"
     if generated_dir.is_dir():
-        js_string_size = detect_abi_js_string_size(generated_dir)
-        if js_string_size is not None:
-            if js_string_size == 40:
+        abi_layout = detect_abi_layout(generated_dir)
+        if abi_layout is not None:
+            ptr_size, js_string_size = abi_layout
+            release_size, debug_size = (16, 24) if ptr_size == 4 else (24, 40)
+            if js_string_size == debug_size:
                 return "ON"
-            if js_string_size == 24:
+            if js_string_size == release_size:
                 return "OFF"
             raise RuntimeError(
-                f"Unexpected measured sizeof(JSString)={js_string_size} under {generated_dir}; "
-                "expected 24 (Release/NDEBUG) or 40 (Debug/ENABLE_DUMPS)"
+                f"Unexpected measured sizeof(JSString)={js_string_size} "
+                f"(pointer_size={ptr_size}) under {generated_dir}; "
+                f"expected {release_size} (Release/NDEBUG) or {debug_size} (Debug/ENABLE_DUMPS)"
             )
     cache = find_cmake_cache(build_dir)
     if cache is not None:

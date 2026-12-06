@@ -60,7 +60,7 @@ JS_EXTERN int JS_SetRuntimeTurboOptions(JSRuntime *rt, const QJSTurboOptions *op
         *QJS_TURBO_FRAME_STATE_PTR(rt) = 2;
 #endif
     } else if (opts->frame_backend == QJS_TURBO_ON) {
-        unsigned char desired_state = (QJS_TURBO_BACKEND_ID != 0) ? 1 : 0;
+        unsigned char desired_state = (QJS_TURBO_EFFECTIVE_BACKEND_ID != 0) ? 1 : 0;
 #ifdef QJS_DEBUGGER
         if (qjs_debug_session_active(rt))
             qjs_debug_set_saved_frame_state(rt, desired_state);
@@ -101,11 +101,11 @@ JS_EXTERN int QJS_GetTurboInfo(JSRuntime *rt, QJSTurboInfo *info)
     if (!info)
         return -1;
     memset(info, 0, sizeof(*info));
-    native_compiled = (QJS_TURBO_BACKEND_ID != 0) ? 1 : 0;
+    native_compiled = (QJS_TURBO_EFFECTIVE_BACKEND_ID != 0) ? 1 : 0;
     info->struct_size = (uint32_t)sizeof(*info);
     info->api_version = QJS_TURBO_API_VERSION;
-    info->backend = (QJSTurboBackend)QJS_TURBO_BACKEND_ID;
-    info->backend_name = QJS_TURBO_BACKEND_NAME;
+    info->backend = (QJSTurboBackend)QJS_TURBO_EFFECTIVE_BACKEND_ID;
+    info->backend_name = QJS_TURBO_EFFECTIVE_BACKEND_NAME;
     info->native_vm_compiled = (uint8_t)native_compiled;
     if (native_compiled) {
         if (rt) {
