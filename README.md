@@ -104,7 +104,21 @@ cmake --build build/wasi --target qjs_exe --parallel
 - **Zero JIT, `0 RWX`** — AOT native assembly VMs with DWARF CFI, Win64 SEH, and CET-IBT.
 - **100% `quickjs.h` Drop-In** — Unmodified QuickJS-NG `0.17.0` C API plus optional `quickjs-turbo.h`.
 - **Lean Memory** — Shared source slabs and hybrid GC keep memory ~3× below Node.
-- **Platforms** — Linux (`x86-64`, `ARM64`), Android (`arm64-v8a`), Windows (`MSVC`, `MinGW`), macOS (`x86-64`, `ARM64`), WebAssembly (`WASM32_TURBO`), plus `PORTABLE` fallback ([Apple CMake guide](vm/docs/architecture/common/APPLE-CMAKE.md) · [macOS ARM64 notes](vm/docs/architecture/arm64/MACOS-ARM64-RELEASE.txt)).
+
+## Platforms
+
+| Target | Arch | Backend | Toolchains |
+| --- | --- | --- | --- |
+| Linux | `x86-64` | `LINUX_X86_64` | GCC 13, Clang |
+| Linux | `ARM64` | `LINUX_AARCH64` | GCC 13, Clang |
+| Android | `arm64-v8a` | `ANDROID_ARM64` | NDK r29 (Clang) |
+| Windows | `x64` | `WIN_X86_64` | MSVC (`/MD`, `/MT`), MinGW |
+| macOS | `x86-64` | `MACOS_X86_64` | Apple Clang |
+| macOS | `ARM64` | `MACOS_ARM64` | Apple Clang |
+| WebAssembly | `wasm32` | `WASM32_TURBO` | WASI SDK, Emscripten |
+| Other / Sanitizers | Any | `PORTABLE` | Automatic (`AUTO`) fallback |
+
+[Apple CMake guide](vm/docs/architecture/common/APPLE-CMAKE.md) · [macOS ARM64 notes](vm/docs/architecture/arm64/MACOS-ARM64-RELEASE.txt)
 
 ## Quick Start
 
@@ -156,7 +170,7 @@ QJS_SetTurboDefaults(&opts);
 
 Off by default. Build with `-DQJS_DEBUGGER=ON`, run `qjs --inspect-brk app.js`, and attach Chrome DevTools ([guide](vm/docs/architecture/common/CDP-DEBUGGING.md)).
 
-![Chrome DevTools Inspector](vm/docs/architecture/common/assets/cdp-inspector.gif)
+![Chrome DevTools Inspector](vm/docs/architecture/common/assets/cdp-inspector.webp)
 
 ---
 

@@ -2629,8 +2629,8 @@
     "wasm32-wasi": {
       "title": "WebAssembly wasm32 (WASM32_TURBO)",
       "backend": "WASM32_TURBO",
-      "toolchain": "wasi-sdk-34 Clang 23.1.0 -O3 -DNDEBUG · 1 MiB WASI stack · Node v24 V8 TurboFan + Wasmtime 48 Cranelift",
-      "baselineLabel": "post-turbo.9 dev (5771403a+wasm32-turbo)",
+      "toolchain": "wasi-sdk-34 Clang 23.1 · Node v24 + Wasmtime 48",
+      "baselineLabel": "post-turbo.9 (5771403a+wasm32-turbo)",
       "sourceRef": "main",
       "sourceDoc": "vm/docs/benchmarks/turbo.9/wasm32-wasi.md",
       "receipt": "vm/docs/benchmarks/turbo.9/wasm32-wasi.json",
@@ -2654,7 +2654,7 @@
         {
           "label": "Linear Peak (Startup / V8 / JSON)",
           "value": "1.69 / 94.2 / 54.2 MiB",
-          "sub": "+4 Wasm pages (+0.25 MiB) single-thread linear peak vs Portable"
+          "sub": "+4 Wasm pages (+0.25 MiB) · single-thread peak"
         }
       ],
       "v8SubtestBars": [
@@ -2725,58 +2725,58 @@
       ],
       "targetedSpeedups": [
         {
-          "name": "Node v24 V8-v7 vs Stock NG 0.17",
-          "before": "936.4 pts",
-          "after": "1,342.4 pts",
+          "name": "Node v24 · V8-v7 vs NG",
+          "before": "936.4",
+          "after": "1,342.4",
           "speedup": 1.4336
         },
         {
-          "name": "Node v24 V8-v7 vs Bellard 2026-06-04",
-          "before": "970.5 pts",
-          "after": "1,342.4 pts",
+          "name": "Node v24 · V8-v7 vs Bellard",
+          "before": "970.5",
+          "after": "1,342.4",
           "speedup": 1.3832
         },
         {
-          "name": "Node v24 V8-v7 vs WASM32 Portable",
-          "before": "1,193.7 pts",
-          "after": "1,342.4 pts",
+          "name": "Node v24 · V8-v7 vs Portable",
+          "before": "1,193.7",
+          "after": "1,342.4",
           "speedup": 1.1246
         },
         {
-          "name": "Wasmtime 48 V8-v7 vs Stock NG 0.17",
-          "before": "744.6 pts",
-          "after": "1,080.2 pts",
+          "name": "WT48 · V8-v7 vs NG",
+          "before": "744.6",
+          "after": "1,080.2",
           "speedup": 1.4507
         },
         {
-          "name": "Wasmtime 48 V8-v7 vs WASM32 Portable",
-          "before": "924.3 pts",
-          "after": "1,080.2 pts",
+          "name": "WT48 · V8-v7 vs Portable",
+          "before": "924.3",
+          "after": "1,080.2",
           "speedup": 1.1687
         },
         {
-          "name": "Node v24 micro56 total vs Stock NG",
-          "before": "11,227.0 ns",
-          "after": "8,673.6 ns",
+          "name": "Node v24 · micro56 vs NG",
+          "before": "11,227 ns",
+          "after": "8,674 ns",
           "speedup": 1.2944
         },
         {
-          "name": "Wasmtime 48 micro56 total vs Stock NG",
-          "before": "12,661.9 ns",
-          "after": "9,192.4 ns",
+          "name": "WT48 · micro56 vs NG",
+          "before": "12,662 ns",
+          "after": "9,192 ns",
           "speedup": 1.3774
         },
         {
-          "name": "Wasmtime 48 JetStream-11 vs Portable",
-          "before": "194.58 ms",
-          "after": "176.09 ms",
+          "name": "WT48 · JS-11 vs Portable",
+          "before": "194.6 ms",
+          "after": "176.1 ms",
           "speedup": 1.105
         }
       ],
       "jetstream17": {
-        "title": "JetStream-11 Pure-JS Workloads (Node.js v24 V8 TurboFan)",
+        "title": "JetStream-11 (Node v24)",
         "subtitle": "11 pure-JS workloads · zero CLI flags · Wasmtime 48: 176.09 ms (1.48× NG)",
-        "portableLabel": "WASM32 Portable",
+        "portableLabel": "Portable",
         "summary": {
           "turboBodyMs": 153.71,
           "stockBodyMs": 227.5,
@@ -2785,7 +2785,7 @@
           "vsStock": 1.4801,
           "vsBellard": 1.3285,
           "vsPortable": 1.0538,
-          "rssNote": "WT48 176.09 ms (1.11× Port) · 0.00%–0.38% cold ops"
+          "rssNote": "WT48 176.09 ms (1.11× Port)"
         },
         "cases": [
           {
@@ -2883,7 +2883,7 @@
             "init_kib": 2240
           },
           {
-            "engine": "Bellard 2026-06-04 (minimal runner)",
+            "engine": "Bellard 2026-06-04 (minimal)",
             "id": "bellard",
             "raw_kib": 1336.4,
             "stripped_kib": 970.5,
