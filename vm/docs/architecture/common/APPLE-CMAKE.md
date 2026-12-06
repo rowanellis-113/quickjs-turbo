@@ -57,6 +57,7 @@ target_link_libraries(my_app PRIVATE quickjs-turbo::qjs)
 > - To use `-G Xcode` or `-G "Ninja Multi-Config"` with a Release pregen bundle (`MACOS_ARM64` / `MACOS_X86_64`), export the bundle once with Ninja (`python3 vm/tools/common/export-pregen.py`), then pass `-DQJS_USE_PREGEN_ASM=ON -DQJS_PREGEN_DIR=<path> -DCMAKE_CONFIGURATION_TYPES=Release` (or another Release-ABI configuration list without `Debug`, because `Debug` and `Release` have incompatible `JSString` struct layouts: `40 B` vs `24 B`).
 > - If `CMAKE_CONFIGURATION_TYPES` still includes `Debug`: on `arm64`, `QJS_FRAME_BACKEND=AUTO` falls back to `PORTABLE` for the entire multi-config tree; on `x86_64` (or explicit `MACOS_ARM64` / `MACOS_X86_64`), pregen configuration fails fast until `CMAKE_CONFIGURATION_TYPES` matches the bundle's `debug_build` ABI.
 > - Without pregen, `QJS_FRAME_BACKEND=AUTO` falls back to `PORTABLE` on multi-config generators and on `arm64` `Debug` builds (on Intel `x86_64` with single-config `-G Ninja`, `Debug` + `AUTO` still selects `MACOS_X86_64`).
+> - In single-pass `add_subdirectory` embedding, configure-time checks reject known incompatibilities (`Debug`, sanitizers, multi-arch fat builds, unsupported compiler flags), while final ABI verification (`NDEBUG`, `sizeof(JSString)`, force-included headers, and conditional interface target flags) is enforced directly when compiling the real `qjs-core` and `qjs` targets.
 
 ---
 

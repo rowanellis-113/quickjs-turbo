@@ -526,6 +526,13 @@ if(QJS_ENABLE_INTERP_FRAME)
     target_compile_definitions(qjs-core PRIVATE ${qjs_defines})
     target_include_directories(qjs-core PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${QJS_UPSTREAM_DIR}"
                                                 "${CMAKE_CURRENT_BINARY_DIR}")
+    if(QJS_USE_PREGEN_ASM AND QJS_PREGEN_ABI_CHECK_CORE)
+        target_sources(qjs-core PRIVATE "${QJS_PREGEN_ABI_CHECK_CORE}")
+    endif()
+    if(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_ARM64")
+        target_sources(qjs-core
+                       PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/cmake/arm64/macos/abi-probe/abi.c")
+    endif()
     list(APPEND qjs_sources $<TARGET_OBJECTS:qjs-core>)
 endif()
 if(QJS_BACKPORT_CONTEXT_OOM)
@@ -545,6 +552,18 @@ if(QJS_BUILD_LIBC
     endif()
 endif()
 add_library(qjs ${qjs_sources})
+if(QJS_ENABLE_INTERP_FRAME
+   AND QJS_USE_PREGEN_ASM
+   AND QJS_PREGEN_ABI_CHECK_LIB)
+    target_sources(qjs PRIVATE "${QJS_PREGEN_ABI_CHECK_LIB}")
+endif()
+if(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_ARM64")
+    set(_qjs_macos_arm64_lib_abi_check
+        "${CMAKE_CURRENT_BINARY_DIR}/generated/aarch64-vm/macos-arm64-abi-check-lib.c")
+    file(WRITE "${_qjs_macos_arm64_lib_abi_check}"
+         "#include \"${CMAKE_CURRENT_SOURCE_DIR}/cmake/arm64/macos/abi-probe/abi.c\"\n")
+    target_sources(qjs PRIVATE "${_qjs_macos_arm64_lib_abi_check}")
+endif()
 add_library(qjs::qjs ALIAS qjs)
 add_library(quickjs-turbo::qjs ALIAS qjs)
 

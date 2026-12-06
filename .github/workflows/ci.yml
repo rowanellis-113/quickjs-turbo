@@ -506,6 +506,21 @@ jobs:
           cmake --install build/macos-x64-cross-arm64
           test "$(lipo -archs out/sdk-macos-cross-arm64/lib/libqjs.a)" = "arm64"
 
+      - name: Run macOS x86-64 merge gate (headers, conditional iface, 21*2==42)
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B vm/tools/common/export-pregen.py \
+            --source vm \
+            --build build/macos-x86_64-native \
+            --output out/pregen-macos-x86_64
+          python3 -B vm/ci/check_macos_merge_gate.py \
+            --source vm \
+            --arch x86_64 \
+            --backend MACOS_X86_64 \
+            --pregen out/pregen-macos-x86_64 \
+            --run-consumer
+
   macos-arm64:
     name: macOS ARM64 & Apple Targets (MACOS_ARM64 + MACOS_X86_64)
     runs-on: macos-15
@@ -659,8 +674,8 @@ jobs:
             echo "Expected single-config Ninja Debug with stray CMAKE_CONFIGURATION_TYPES=Release to reject Release x86_64 pregen" >&2
             exit 1
           fi
-          # Multi-config RelWithDebInfo must verify effective -DNDEBUG, not just config name
-          if cmake -S vm -B build/mc-x86-rwdi-no-ndebug -G "Ninja Multi-Config" \
+          # Multi-config RelWithDebInfo must verify effective -DNDEBUG in real qjs-core/qjs builds
+          cmake -S vm -B build/mc-x86-rwdi-no-ndebug -G "Ninja Multi-Config" \
             -DCMAKE_CONFIGURATION_TYPES=RelWithDebInfo \
             -DCMAKE_C_FLAGS_RELWITHDEBINFO="-O2 -g" \
             -DCMAKE_OSX_ARCHITECTURES=x86_64 \
@@ -670,8 +685,9 @@ jobs:
             -DQJS_PREGEN_DIR="$PWD/out/pregen-macos-x86_64" \
             -DQJS_PROPERTY_IC=ON \
             -DQJS_BUILD_CLI=OFF \
-            -DQJS_ENABLE_INSTALL=OFF; then
-            echo "Expected RelWithDebInfo without -DNDEBUG to reject Release x86_64 pregen" >&2
+            -DQJS_ENABLE_INSTALL=OFF
+          if cmake --build build/mc-x86-rwdi-no-ndebug --config RelWithDebInfo --parallel 4 --target qjs; then
+            echo "Expected RelWithDebInfo without -DNDEBUG to fail compiling real qjs-core/qjs targets" >&2
             exit 1
           fi
           cmake -S vm -B build/mc-x86-rwdi-with-ndebug -G "Ninja Multi-Config" \
@@ -687,61 +703,23 @@ jobs:
             -DQJS_ENABLE_INSTALL=OFF
           python3 -c 'import json; d = json.load(open("build/mc-x86-rwdi-with-ndebug/interpreter-backend.json", encoding="utf-8")); assert d["effective"] == "MACOS_X86_64", d'
           cmake --build build/mc-x86-rwdi-with-ndebug --config RelWithDebInfo --parallel 4 --target qjs
-          # Verify parent COMPILE_OPTIONS/COMPILE_DEFINITIONS list items (>1) and INCLUDE_DIRECTORIES
-          mkdir -p build/parent-probe/app_inc build/parent-probe/sys_inc build/parent-probe/usr_inc
-          printf '#define APP_CONFIG_INCLUDED 1\n' > build/parent-probe/app_inc/application_config.h
-          printf '#define NDEBUG 1\n' > build/parent-probe/sys_inc/application_config.h
-          printf '#undef NDEBUG\n' > build/parent-probe/usr_inc/application_config.h
-          cat > build/parent-probe/CMakeLists.txt <<'EOF'
-          cmake_minimum_required(VERSION 3.20)
-          project(parent_probe LANGUAGES C)
-          if(TEST_MODE STREQUAL "opt2_undef")
-            add_compile_options(-Wall -UNDEBUG)
-          elseif(TEST_MODE STREQUAL "def2_ndebug")
-            add_compile_definitions(FOO=1 NDEBUG)
-          elseif(TEST_MODE STREQUAL "inc_force")
-            include_directories("${CMAKE_CURRENT_SOURCE_DIR}/app_inc")
-            add_compile_options(-include application_config.h)
-          elseif(TEST_MODE STREQUAL "sys_shadow")
-            include_directories(SYSTEM "${CMAKE_CURRENT_SOURCE_DIR}/sys_inc")
-            include_directories("${CMAKE_CURRENT_SOURCE_DIR}/usr_inc")
-            add_compile_options(-include application_config.h)
-          endif()
-          set(QJS_BUILD_CLI OFF CACHE BOOL "" FORCE)
-          set(QJS_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
-          set(QJS_PROPERTY_IC ON CACHE BOOL "" FORCE)
-          set(QJS_USE_PREGEN_ASM ON CACHE BOOL "" FORCE)
-          add_subdirectory("${QJS_VM_DIR}" qjs_sub)
-          EOF
-          if cmake -S build/parent-probe -B build/parent-x86-opt2-undef -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=x86_64 -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0 \
-            -DQJS_VM_DIR="$PWD/vm" -DQJS_FRAME_BACKEND=MACOS_X86_64 \
-            -DQJS_PREGEN_DIR="$PWD/out/pregen-macos-x86_64" -DTEST_MODE=opt2_undef; then
-            echo "Expected 2nd compile option -UNDEBUG to reject Release x86_64 pregen" >&2
-            exit 1
-          fi
-          if cmake -S build/parent-probe -B build/parent-x86-sys-shadow -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=x86_64 -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0 \
-            -DQJS_VM_DIR="$PWD/vm" -DQJS_FRAME_BACKEND=MACOS_X86_64 \
-            -DQJS_PREGEN_DIR="$PWD/out/pregen-macos-x86_64" -DTEST_MODE=sys_shadow; then
-            echo "Expected SYSTEM/user shadowed header undefining NDEBUG to reject Release x86_64 pregen" >&2
-            exit 1
-          fi
-          cmake -S build/parent-probe -B build/parent-arm64-sys-shadow-auto -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 \
-            -DQJS_VM_DIR="$PWD/vm" -DQJS_FRAME_BACKEND=AUTO \
-            -DQJS_PREGEN_DIR="$PWD/out/pregen-macos-arm64" -DTEST_MODE=sys_shadow
-          python3 -c 'import json; d = json.load(open("build/parent-arm64-sys-shadow-auto/qjs_sub/interpreter-backend.json", encoding="utf-8")); assert d["effective"] == "PORTABLE", d'
-          cmake -S build/parent-probe -B build/parent-x86-def2-ndebug -G "Ninja Multi-Config" \
-            -DCMAKE_CONFIGURATION_TYPES=RelWithDebInfo -DCMAKE_C_FLAGS_RELWITHDEBINFO="-O2 -g" \
-            -DCMAKE_OSX_ARCHITECTURES=x86_64 -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0 \
-            -DQJS_VM_DIR="$PWD/vm" -DQJS_FRAME_BACKEND=MACOS_X86_64 \
-            -DQJS_PREGEN_DIR="$PWD/out/pregen-macos-x86_64" -DTEST_MODE=def2_ndebug
-          cmake -S build/parent-probe -B build/parent-x86-inc-force -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=x86_64 -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0 \
-            -DQJS_VM_DIR="$PWD/vm" -DQJS_FRAME_BACKEND=MACOS_X86_64 \
-            -DQJS_PREGEN_DIR="$PWD/out/pregen-macos-x86_64" -DTEST_MODE=inc_force
-          cmake --build build/parent-x86-inc-force --parallel 4 --target qjs
+
+      - name: Run macOS ARM64 & cross-x86-64 merge gate (headers, cond iface, 21*2==42, XCFramework)
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B vm/ci/check_macos_merge_gate.py \
+            --source vm \
+            --arch arm64 \
+            --backend MACOS_ARM64 \
+            --pregen out/pregen-macos-arm64 \
+            --run-consumer \
+            --check-xcframework
+          python3 -B vm/ci/check_macos_merge_gate.py \
+            --source vm \
+            --arch x86_64 \
+            --backend MACOS_X86_64 \
+            --pregen out/pregen-macos-x86_64
 
   android-ndk:
     name: Android NDK (ANDROID_ARM64 + Multi-ABI PORTABLE)

@@ -54,11 +54,32 @@ module QuickJSTurbo {
 EOF
 }
 
+mkdir -p "$build_root" "$out_dir"
+build_stage="$(mktemp -d "$build_root/.apple-arm64.stage.XXXXXX")"
+xcf_stage_dir="$(mktemp -d "$out_dir/.QuickJSTurbo.xcframework.stage.XXXXXX")"
+child_pid=""
+cleanup_xcf_stage() {
+    rm -rf "$xcf_stage_dir" "$build_stage"
+}
+handle_signal() {
+    local sig="$1"
+    if [ -n "$child_pid" ]; then
+        kill "-$sig" "$child_pid" 2> /dev/null || true
+        wait "$child_pid" 2> /dev/null || true
+    fi
+    cleanup_xcf_stage
+    trap - "$sig" EXIT
+    kill "-$sig" "$$"
+}
+trap cleanup_xcf_stage EXIT
+trap 'handle_signal INT' INT
+trap 'handle_signal TERM' TERM
+
 build_ios_slice() {
     local name="$1"
     local sysroot="$2"
-    local bdir="$build_root/$name"
-    local pdir="$out_dir/$name"
+    local bdir="$build_stage/$name"
+    local pdir="$xcf_stage_dir/$name"
     cmake -S "$task_root" -B "$bdir" -G Ninja \
         -DCMAKE_SYSTEM_NAME=iOS \
         -DCMAKE_BUILD_TYPE=Release \
@@ -81,15 +102,15 @@ build_ios_slice "iphoneos-arm64" "iphoneos"
 build_ios_slice "iphonesimulator-arm64" "iphonesimulator"
 
 xcf_args=(
-    -library "$out_dir/iphoneos-arm64/lib/libqjs.a"
-    -headers "$out_dir/iphoneos-arm64/include"
-    -library "$out_dir/iphonesimulator-arm64/lib/libqjs.a"
-    -headers "$out_dir/iphonesimulator-arm64/include"
+    -library "$xcf_stage_dir/iphoneos-arm64/lib/libqjs.a"
+    -headers "$xcf_stage_dir/iphoneos-arm64/include"
+    -library "$xcf_stage_dir/iphonesimulator-arm64/lib/libqjs.a"
+    -headers "$xcf_stage_dir/iphonesimulator-arm64/include"
 )
 
 if [ "$with_macos" -eq 1 ]; then
-    bdir="$build_root/macosx-arm64"
-    pdir="$out_dir/macosx-arm64"
+    bdir="$build_stage/macosx-arm64"
+    pdir="$xcf_stage_dir/macosx-arm64"
     cmake -S "$task_root" -B "$bdir" -G Ninja \
         -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_OSX_ARCHITECTURES=arm64 \
@@ -111,14 +132,12 @@ if [ "$with_macos" -eq 1 ]; then
 fi
 
 xcf_out="$out_dir/QuickJSTurbo.xcframework"
-xcf_stage_dir="$(mktemp -d "$out_dir/.QuickJSTurbo.xcframework.stage.XXXXXX")"
 xcf_tmp="$xcf_stage_dir/QuickJSTurbo.xcframework"
 xcf_lock="$out_dir/.QuickJSTurbo.xcframework.lock"
-cleanup_xcf_stage() {
-    rm -rf "$xcf_stage_dir"
-}
-trap cleanup_xcf_stage EXIT
-xcodebuild -create-xcframework "${xcf_args[@]}" -output "$xcf_tmp"
+xcodebuild -create-xcframework "${xcf_args[@]}" -output "$xcf_tmp" &
+child_pid=$!
+wait "$child_pid"
+child_pid=""
 python3 - "$xcf_tmp" "$xcf_out" "$xcf_lock" << 'PY'
 import ctypes
 import errno

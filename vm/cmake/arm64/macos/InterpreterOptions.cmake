@@ -91,7 +91,69 @@ cmake_policy(PUSH)
 if(POLICY CMP0137)
     cmake_policy(SET CMP0137 NEW)
 endif()
-include("${CMAKE_CURRENT_LIST_DIR}/../../common/ProbeInputs.cmake")
+function(_qjs_macos_arm64_filter_probe_options out_var options_list)
+    # Strip force-included headers (-include/-imacros) from the headerless configure
+    # probe; the real qjs-core and qjs targets compile abi.c with the exact parent
+    # include search order, SYSTEM flags, and conditional interface libraries.
+    set(_filtered "")
+    set(_skip_next FALSE)
+    foreach(_item IN LISTS ${options_list})
+        if(_skip_next)
+            set(_skip_next FALSE)
+            continue()
+        endif()
+        if(_item STREQUAL "-include" OR _item STREQUAL "-imacros")
+            set(_skip_next TRUE)
+            continue()
+        elseif(_item MATCHES "^-(include|imacros)")
+            continue()
+        elseif(_item MATCHES "^SHELL:(.*)$")
+            separate_arguments(_shell_args UNIX_COMMAND "${CMAKE_MATCH_1}")
+            set(_shell_kept "")
+            set(_shell_skip FALSE)
+            foreach(_tok IN LISTS _shell_args)
+                if(_shell_skip)
+                    set(_shell_skip FALSE)
+                    continue()
+                endif()
+                if(_tok STREQUAL "-include" OR _tok STREQUAL "-imacros")
+                    set(_shell_skip TRUE)
+                    continue()
+                elseif(_tok MATCHES "^-(include|imacros)")
+                    continue()
+                endif()
+                list(APPEND _shell_kept "${_tok}")
+            endforeach()
+            if(_shell_kept)
+                list(APPEND _filtered ${_shell_kept})
+            endif()
+        else()
+            list(APPEND _filtered "${_item}")
+        endif()
+    endforeach()
+    set(${out_var}
+        "${_filtered}"
+        PARENT_SCOPE)
+endfunction()
+
+function(_qjs_macos_arm64_write_probe_inputs out_file options_var definitions_var)
+    set(_content "")
+    foreach(_pair "QJS_PROBE_OPTIONS:${options_var}" "QJS_PROBE_DEFINITIONS:${definitions_var}")
+        string(REPLACE ":" ";" _parts "${_pair}")
+        list(GET _parts 0 _dst)
+        list(GET _parts 1 _src)
+        string(APPEND _content "set(${_dst}")
+        foreach(_item IN LISTS ${_src})
+            string(REPLACE "\\" "\\\\" _escaped "${_item}")
+            string(REPLACE "\"" "\\\"" _escaped "${_escaped}")
+            string(REPLACE "\$" "\\\$" _escaped "${_escaped}")
+            string(REPLACE ";" "\\;" _escaped "${_escaped}")
+            string(APPEND _content " \"${_escaped}\"")
+        endforeach()
+        string(APPEND _content ")\n")
+    endforeach()
+    file(WRITE "${out_file}" "${_content}")
+endfunction()
 
 function(_qjs_macos_arm64_check_abi)
     set(_source "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/abi-probe")
@@ -99,21 +161,18 @@ function(_qjs_macos_arm64_check_abi)
         DIRECTORY
         APPEND
         PROPERTY CMAKE_CONFIGURE_DEPENDS "${_source}/CMakeLists.txt" "${_source}/abi.c")
-    _qjs_collect_probe_context(_options _definitions _dir_includes _target_includes
-                               _system_includes _has_target_genex)
+    get_directory_property(_raw_options COMPILE_OPTIONS)
+    get_directory_property(_definitions COMPILE_DEFINITIONS)
     # A separate project cannot resolve properties of the embedding project's targets.
-    if(_has_target_genex)
+    if("${_raw_options};${_definitions}" MATCHES [[\$<TARGET_]])
         set(frame_unavailable
             "MACOS_ARM64 cannot qualify target-dependent compiler settings"
             PARENT_SCOPE)
         return()
     endif()
-    list(LENGTH _dir_includes _dir_inc_len)
-    if(_dir_inc_len GREATER 1)
-        math(EXPR _max_sys_prefix "${_dir_inc_len} - 1")
-    else()
-        set(_max_sys_prefix 0)
-    endif()
+    _qjs_macos_arm64_filter_probe_options(_options _raw_options)
+    set(_probe_inputs "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/qjs-arm64-abi-inputs.cmake")
+    _qjs_macos_arm64_write_probe_inputs("${_probe_inputs}" _options _definitions)
     foreach(_config IN LISTS _qjs_macos_arm64_configs)
         if(NOT _qjs_macos_arm64_is_multi AND NOT CMAKE_BUILD_TYPE)
             set(_config "")
@@ -128,51 +187,29 @@ function(_qjs_macos_arm64_check_abi)
         else()
             set(_config_flag "-DCMAKE_BUILD_TYPE:STRING=${_config}")
         endif()
-        foreach(_sys_prefix RANGE 0 ${_max_sys_prefix})
-            set(_pass_includes ${_target_includes})
-            set(_pass_sys_includes ${_system_includes})
-            if(_dir_inc_len GREATER 0)
-                if(_sys_prefix EQUAL 0)
-                    list(PREPEND _pass_includes ${_dir_includes})
-                else()
-                    list(SUBLIST _dir_includes 0 ${_sys_prefix} _head_sys)
-                    list(SUBLIST _dir_includes ${_sys_prefix} -1 _tail_norm)
-                    list(PREPEND _pass_includes ${_tail_norm})
-                    list(PREPEND _pass_sys_includes ${_head_sys})
-                endif()
-            endif()
-            set(_probe_inputs
-                "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/qjs-arm64-abi-${_dir_slug}-p${_sys_prefix}-inputs.cmake"
-            )
-            _qjs_write_probe_inputs("${_probe_inputs}" _options _definitions _pass_includes
-                                    _pass_sys_includes)
-            set(_probe_dir
-                "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/qjs-arm64-abi/${_dir_slug}-p${_sys_prefix}")
-            unset(QJS_MACOS_ARM64_VM_ABI_OK CACHE)
-            try_compile(
-                QJS_MACOS_ARM64_VM_ABI_OK "${_probe_dir}"
-                "${_source}" qjs_arm64_abi qjs-core
-                CMAKE_FLAGS
-                    "${_config_flag}"
-                    "-DCMAKE_SYSTEM_NAME:STRING=${CMAKE_SYSTEM_NAME}"
-                    "-DCMAKE_C_COMPILER:FILEPATH=${CMAKE_C_COMPILER}"
-                    "-DCMAKE_C_COMPILER_TARGET:STRING=${CMAKE_C_COMPILER_TARGET}"
-                    "-DCMAKE_OSX_ARCHITECTURES:STRING=${CMAKE_OSX_ARCHITECTURES}"
-                    "-DCMAKE_OSX_SYSROOT:STRING=${CMAKE_OSX_SYSROOT}"
-                    "-DCMAKE_OSX_DEPLOYMENT_TARGET:STRING=${CMAKE_OSX_DEPLOYMENT_TARGET}"
-                    "-DCMAKE_C_FLAGS:STRING=${CMAKE_C_FLAGS}"
-                    "-DCMAKE_C_FLAGS_${_upper}:STRING=${CMAKE_C_FLAGS_${_upper}}"
-                    "-DQJS_PROBE_INPUTS:FILEPATH=${_probe_inputs}")
-            if(_sys_prefix EQUAL 0)
-                set(_eval_probe_dir "${_probe_dir}")
-            endif()
-            if(NOT QJS_MACOS_ARM64_VM_ABI_OK)
-                break()
-            endif()
-        endforeach()
+        set(_probe_dir "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/qjs-arm64-abi/${_dir_slug}")
+        unset(QJS_MACOS_ARM64_VM_ABI_OK CACHE)
+        try_compile(
+            QJS_MACOS_ARM64_VM_ABI_OK "${_probe_dir}"
+            "${_source}" qjs_arm64_abi qjs-core
+            CMAKE_FLAGS
+                "${_config_flag}"
+                "-DCMAKE_SYSTEM_NAME:STRING=${CMAKE_SYSTEM_NAME}"
+                "-DCMAKE_C_COMPILER:FILEPATH=${CMAKE_C_COMPILER}"
+                "-DCMAKE_C_COMPILER_TARGET:STRING=${CMAKE_C_COMPILER_TARGET}"
+                "-DCMAKE_OSX_ARCHITECTURES:STRING=${CMAKE_OSX_ARCHITECTURES}"
+                "-DCMAKE_OSX_SYSROOT:STRING=${CMAKE_OSX_SYSROOT}"
+                "-DCMAKE_OSX_DEPLOYMENT_TARGET:STRING=${CMAKE_OSX_DEPLOYMENT_TARGET}"
+                "-DCMAKE_C_FLAGS:STRING=${CMAKE_C_FLAGS}"
+                "-DCMAKE_C_FLAGS_${_upper}:STRING=${CMAKE_C_FLAGS_${_upper}}"
+                "-DQJS_PROBE_INPUTS:FILEPATH=${_probe_inputs}")
         # Check the same C options the probe received, including active generator expressions.
         separate_arguments(_flags UNIX_COMMAND "${CMAKE_C_FLAGS} ${CMAKE_C_FLAGS_${_upper}}")
-        file(READ "${_eval_probe_dir}/compile-options.txt" _evaluated_options)
+        if(EXISTS "${_probe_dir}/compile-options.txt")
+            file(READ "${_probe_dir}/compile-options.txt" _evaluated_options)
+        else()
+            set(_evaluated_options "")
+        endif()
         foreach(_option IN LISTS _evaluated_options)
             if(_option MATCHES "^SHELL:(.*)$")
                 separate_arguments(_group UNIX_COMMAND "${CMAKE_MATCH_1}")
