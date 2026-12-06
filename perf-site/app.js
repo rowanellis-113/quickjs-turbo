@@ -521,63 +521,9 @@ function renderWasmSpotlight() {
     )
     .join("");
 
-  const speedupRows = p.targetedSpeedups
-    .map(
-      (r) => `
-      <tr>
-        <td>${r.name}</td>
-        <td class="num">${r.before}</td>
-        <td class="num"><strong>${r.after}</strong></td>
-        <td class="num"><span class="pill-speed ${r.speedup !== null && r.speedup < 1 ? "pill-neutral" : ""}">${r.speedup === null ? "—" : r.speedup.toFixed(2) + "×"}</span></td>
-      </tr>`,
-    )
-    .join("");
-
   host.innerHTML = `
     <div class="kpi-strip" style="margin-top: 0">${statsHtml}</div>
-    <div class="panel-card" style="margin-top: 14px">
-      <div class="panel-header compact">
-        <div>
-          <h3 class="panel-title">Dual-Runtime 4-Engine Speedups (Node v24 V8 TurboFan &amp; Wasmtime 48)</h3>
-          <p class="panel-subtitle">${p.backend} · ${p.toolchain}</p>
-        </div>
-        <span class="badge">${p.baselineLabel}</span>
-      </div>
-      <div class="table-wrap" style="border:none; border-radius:0; box-shadow:none">
-        <table>
-          <thead>
-            <tr>
-              <th>Comparison</th>
-              <th class="num">Baseline</th>
-              <th class="num">WASM32_TURBO</th>
-              <th class="num">Speedup</th>
-            </tr>
-          </thead>
-          <tbody>${speedupRows}</tbody>
-        </table>
-      </div>
-    </div>
-    ${renderWasmFootprintCard(p.wasmFootprint)}
-    <div class="feature-grid" style="margin-top: 14px">
-      <article class="feature-card">
-        <span class="feature-tag">WASM · DISPATCH</span>
-        <h3>Hot-Core Split-Loop</h3>
-        <p>Isolates ~100 hot opcodes into register-pinned <code>qjs_wasm_hot_loop</code> with a single <code>noinline</code> cold step and Property IC miss helpers.</p>
-        <div class="feature-metric">18,714 WAT lines · 0 $__stack_pointer · 158+1 calls</div>
-      </article>
-      <article class="feature-card">
-        <span class="feature-tag">WASM · CALLS &amp; OSR</span>
-        <h3>256 KiB BSS Arena + Auto OSR</h3>
-        <p>In-loop arena frames execute ordinary JS→JS calls in linear memory (<code>_Thread_local</code> under atomics) while piggybacking on <code>interrupt_counter</code> for zero-flag V8 TurboFan tier-up.</p>
-        <div class="feature-metric">+4 Wasm pages (+0.25 MiB) linear peak vs Portable</div>
-      </article>
-      <article class="feature-card">
-        <span class="feature-tag">WASM · EMBEDDING</span>
-        <h3>Zero-Python Pregen &amp; Downgrade</h3>
-        <p>Export byte-identical offline Pregen bundles, or downgrade to <code>PORTABLE</code> at configure time (<code>-DQJS_WASM_TAILCALL=OFF</code>) or C compile time (<code>-DQJS_WASM_TAILCALL=0</code>).</p>
-        <div class="feature-metric">WASI CI 4/4 CTest · Emscripten -pthread verified</div>
-      </article>
-    </div>`;
+    ${renderWasmFootprintCard(p.wasmFootprint)}`;
 
   const openTabBtn = document.getElementById("wasm-open-tab");
   if (openTabBtn) {

@@ -12,7 +12,7 @@ Zero JIT · `0 RWX` · 100% `quickjs.h` drop-in on [QuickJS-NG](https://github.c
 [![Benchmarks](https://img.shields.io/badge/benchmarks-perf--site-f59e0b)](https://rowanellis-113.github.io/quickjs-turbo/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-[Interactive Benchmarks](https://rowanellis-113.github.io/quickjs-turbo/#platforms) · [WebAssembly (`WASM32_TURBO`)](#webassembly-wasm32_turbo) · [Quick Start](#quick-start) · [Release Guide](docs/docs/quickjs-turbo.md) · [Prebuilt SDKs (`v0.17.0-turbo.9`)](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.9)
+[Benchmarks](https://rowanellis-113.github.io/quickjs-turbo/#platforms) · [WebAssembly](#webassembly-wasm32_turbo) · [Quick Start](#quick-start) · [Release Guide](docs/docs/quickjs-turbo.md) · [SDKs (`v0.17.0-turbo.9`)](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.9)
 
 </div>
 
@@ -45,7 +45,7 @@ Same-host Linux x86-64 comparison (**v0.17.0-turbo.9**, Ryzen 3 3300X, GCC 13.3)
 | Windows x64 MSVC | 2,208.7 | 38.72 | 137.31 | 204.5 |
 | Windows x64 MinGW | 2,342.6 | 36.75 | 127.07 | 204.6 |
 | macOS x86-64 | 2,034.8 | 43.68 | 151.05 | 179.6 |
-| WebAssembly `wasm32` *(post-`turbo.9` dev `5771403a+wasm32-turbo`, WASI / Node v24 V8 TurboFan; JetStream-11; linear peak)* | 1,342.4 | 8,673.6 *(total)* | 153.71 *(JS-11)* | 94.2 *(linear)* |
+| WebAssembly `wasm32` *(WASI / Node v24)* | 1,342.4 | 8,673.6 *(total)* | 153.71 *(JS-11)* | 94.2 *(linear)* |
 
 </details>
 
@@ -63,34 +63,20 @@ Post-compile heap (`new Function(src)` + `std.gc()`, Ryzen 3 3300X, CPU 2; `RssA
 
 ## WebAssembly (`WASM32_TURBO`)
 
-`WASM32_TURBO` (`QJS_TURBO_BACKEND_WASM32_TURBO = 7`, post-`turbo.9` dev) is a dedicated 32-bit WebAssembly interpreter backend targeting WASI (`wasm32-wasip1`) and Emscripten (`wasm32-emscripten`) with zero shadow-stack spills and zero runtime JIT codegen:
+Zero-shadow-stack Hot-Core Split-Loop (`0 $__stack_pointer`, `158+1` calls) + 256 KiB arena + zero-flag V8 TurboFan OSR for WASI & Emscripten (`wasi-sdk-34`, 1 MiB stack):
 
-- **Hot-Core Split-Loop**: isolates the hottest ~100 opcodes into a register-pinned `qjs_wasm_hot_loop` (`18,714` WAT lines, **`0 $__stack_pointer` refs**, `158` direct `call` + `1` `call_indirect`) with a single `noinline` `qjs_wasm_cold_step()` and `noinline` Property IC miss helpers.
-- **256 KiB BSS In-Loop Arena & Zero-Flag V8 TurboFan OSR**: executes ordinary JS→JS calls in linear-memory arena frames (`_Thread_local` under `__wasm_atomics__`) and piggybacks on `interrupt_counter` to exit/re-enter `qjs_wasm_hot_loop()`, triggering automatic V8 Liftoff → TurboFan tier-up with zero CLI flags.
-- **Dual-Layer Compile-Time Downgrade & Zero-Python Pregen**: pass `-DQJS_WASM_TAILCALL=OFF` (CMake) or `-DCMAKE_C_FLAGS="-DQJS_WASM_TAILCALL=0"` (C preprocessor, including zero-Python Pregen bundles) to compile out all `WASM32_TURBO` symbols into pure `PORTABLE` (`QJS_GetTurboInfo()` reports `C_FALLBACK / 0`).
+| Engine | V8-v7 (Node/WT)&nbsp;↑ | JS-11 ms (Node/WT)&nbsp;↓ | `-Oz`+gz&nbsp;↓ | Linear Peak (V8/JSON)&nbsp;↓ |
+| --- | ---: | ---: | ---: | ---: |
+| **WASM32_TURBO** | **1,342.4 / 1,080.2** | **153.71 / 176.09** | **505.4 KiB** | **94.19 / 54.25 MiB** |
+| PORTABLE | 1,193.7 / 924.3 | 161.98 / 194.58 | 491.3 KiB | 93.94 / 54.00 MiB |
+| Bellard 260604 | 970.5 / 801.1 | 204.20 / 247.72 | 317.0 KiB\* | 127.44 / 58.00 MiB |
+| QuickJS-NG 0.17 | 936.4 / 744.6 | 227.50 / 260.34 | 380.8 KiB | 94.81 / 76.94 MiB |
 
-Same-toolchain 4-engine × 2-runtime comparison (`wasi-sdk-34` Clang `23.1.0 -O3 -DNDEBUG`, 1 MiB WASI stack; sizes via `llvm-strip` → `wasm-opt --all-features -Oz` Binaryen 134 → GNU `gzip 1.12 -n -9`):
+- **Speed**: **1.43×–1.48×** vs NG · **1.33×–1.41×** vs Bellard · **1.12×–1.17×** V8-v7 vs `PORTABLE`
+- **Footprint**: **`+14.1 KiB` (`+2.9%`)** `-Oz`+gz · **`+4` pages (`+0.25 MiB`)** linear peak vs `PORTABLE` · **0.7%–29.5%** below NG (7/8)
+- **Downgrade**: `-DQJS_WASM_TAILCALL=OFF` (CMake) or `-DQJS_WASM_TAILCALL=0` (C macro / Pregen) → `PORTABLE` (`*` minimal runner)
 
-| Engine | Node v24 V8-v7&nbsp;↑ | Wasmtime 48 V8-v7&nbsp;↑ | Node / WT JS-11&nbsp;ms&nbsp;↓ | Stripped / `-Oz`+gz&nbsp;↓ | V8-v7 / `json-parse` Linear Peak&nbsp;↓ |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| **QuickJS-Turbo `WASM32_TURBO`** | **1,342.4** | **1,080.2** | **153.71 / 176.09** | **1,521.0 / 505.4 KiB** | **94.19 / 54.25 MiB** |
-| QuickJS-Turbo `PORTABLE` | 1,193.7 | 924.3 | 161.98 / 194.58 | 1,442.1 / 491.3 KiB | 93.94 / 54.00 MiB |
-| Bellard QuickJS `2026-06-04` | 970.5 | 801.1 | 204.20 / 247.72 | 970.5 / 317.0 KiB\* | 127.44 / 58.00 MiB |
-| QuickJS-NG `0.17.0` | 936.4 | 744.6 | 227.50 / 260.34 | 1,151.9 / 380.8 KiB | 94.81 / 76.94 MiB |
-
-- **Speed**: **1.43×–1.48×** vs Stock NG 0.17 · **1.33×–1.41×** vs Bellard `2026-06-04` · **1.12×–1.17×** V8-v7 & **1.05×–1.11×** JetStream-11 vs `PORTABLE` on both Node v24 (V8 TurboFan) and Wasmtime 48 (Cranelift).
-- **Footprint**: only **`+14.1 KiB` (`+2.9%`, `+14,443 B`)** after `wasm-opt --all-features -Oz` + GNU `gzip 1.12 -n -9` and a constant **`+4` Wasm pages (`+0.25 MiB`)** single-thread linear peak delta (256 KiB BSS frame arena; thread-local per thread under atomics) vs `PORTABLE`, while using **0.7%–29.5% less linear memory** than Stock NG on 7/8 workloads (`typescript-octane` is `+10.1%`; `*` Bellard links a minimal WASI runner without `quickjs-libc`/`repl`).
-
-```sh
-# WASI Release CLI + libqjs.a (AUTO selects WASM32_TURBO)
-cmake -S . -B build/wasi -G Ninja -DCMAKE_TOOLCHAIN_FILE="$WASI_SDK/share/cmake/wasi-sdk-p1.cmake" -DCMAKE_BUILD_TYPE=Release -DQJS_BUILD_CLI=ON
-cmake --build build/wasi --target qjs_exe --parallel
-
-# Compile-time downgrade to PORTABLE (CMake or C preprocessor / zero-Python Pregen)
-cmake -S . -B build/wasi-portable -G Ninja -DCMAKE_TOOLCHAIN_FILE="$WASI_SDK/share/cmake/wasi-sdk-p1.cmake" -DCMAKE_BUILD_TYPE=Release -DQJS_WASM_TAILCALL=OFF
-```
-
-[Architecture & downgrade guide](vm/docs/architecture/wasm/WASM32-TURBO.md) · [Full WASI benchmark report](vm/docs/benchmarks/turbo.9/wasm32-wasi.md) · [Raw JSON receipt](vm/docs/benchmarks/turbo.9/wasm32-wasi.json) · [Interactive WASM section ↗](https://rowanellis-113.github.io/quickjs-turbo/#wasm)
+[Architecture & build](vm/docs/architecture/wasm/WASM32-TURBO.md) · [WASI report & hashes](vm/docs/benchmarks/turbo.9/wasm32-wasi.md) · [Interactive charts ↗](https://rowanellis-113.github.io/quickjs-turbo/#wasm)
 
 ## Highlights
 

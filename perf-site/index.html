@@ -31,7 +31,7 @@
         <nav class="nav-links" aria-label="Primary">
           <a href="#platforms">Benchmarks</a>
           <a href="#memory">Memory</a>
-          <a href="#wasm">WebAssembly</a>
+          <a href="#wasm">WASM</a>
           <a href="#history">History</a>
           <a href="#architecture">Design</a>
           <a href="#quickstart">Quick Start</a>
@@ -182,26 +182,17 @@
         </div>
       </section>
 
-      <!-- WebAssembly WASM32_TURBO Spotlight -->
+      <!-- WebAssembly WASM32_TURBO -->
       <section class="section" id="wasm">
         <div class="container">
           <div class="section-row">
             <div class="section-head">
-              <div class="section-kicker">WebAssembly · WASM32_TURBO (post-turbo.9 dev)</div>
-              <h2>Zero-Shadow-Stack Wasm32 VM</h2>
-              <p>
-                Hot-Core Split-Loop (<code>0 $__stack_pointer</code> refs, <code>158</code> direct + <code>1</code> indirect calls), 256 KiB BSS In-Loop Arena, and automatic zero-flag V8 TurboFan OSR for WASI &amp; Emscripten.
-              </p>
+              <div class="section-kicker">WebAssembly · WASM32_TURBO</div>
+              <h2>WebAssembly (wasm32)</h2>
+              <p>Hot-Core Split-Loop (<code>0 $__stack_pointer</code>) · 256 KiB arena · zero-flag V8 TurboFan OSR.</p>
             </div>
-            <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center">
-              <button type="button" class="btn btn-primary btn-sm" id="wasm-open-tab">Full WASM Tab</button>
-              <a
-                class="btn btn-secondary btn-sm mono"
-                href="https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/wasm/WASM32-TURBO.md"
-                target="_blank"
-                rel="noopener"
-                >Architecture ↗</a
-              >
+            <div style="display:flex; gap:8px; align-items:center">
+              <button type="button" class="btn btn-primary btn-sm" id="wasm-open-tab">WASM Tab</button>
               <a
                 class="btn btn-secondary btn-sm mono"
                 href="https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.9/wasm32-wasi.md"
