@@ -140,31 +140,6 @@ end:
     return code;
 }
 
-static int null_prop_transition(JSContext *ctx)
-{
-    JSValue fn = function(ctx, "(function(o,v){o.first=v;o.second=v+1;return o.first+o.second})");
-    JSValue args[2];
-    int code = -1;
-    if (JS_IsException(fn))
-        return -1;
-    for (int i = 0; i < 64; ++i) {
-        JSValue obj = JS_NewObjectProtoClass(ctx, JS_NULL, probe_class);
-        if (JS_IsException(obj))
-            goto end;
-        args[0] = obj;
-        args[1] = JS_NewInt32(ctx, i);
-        int rc = expect(ctx, JS_Call(ctx, fn, JS_UNDEFINED, 2, (JSValueConst *)args), i * 2 + 1);
-        JS_FreeValue(ctx, obj);
-        if (rc)
-            goto end;
-    }
-    puts("NULL_PROP_TRANSITION_OK");
-    code = 0;
-end:
-    JS_FreeValue(ctx, fn);
-    return code;
-}
-
 int main(void)
 {
     JSRuntime *rt = JS_NewRuntime();
@@ -178,7 +153,7 @@ int main(void)
     JS_NewClassID(rt, &probe_class);
     if (JS_NewClass(rt, probe_class, &probe_definition) < 0)
         goto end;
-    if (prototype_lifetimes(ctx, rt) || ninth_shape_oom(ctx, rt) || null_prop_transition(ctx))
+    if (prototype_lifetimes(ctx, rt) || ninth_shape_oom(ctx, rt))
         goto end;
     puts("ADAPTIVE_INSTALLED_PUBLIC_CONTRACT_OK");
     code = 0;

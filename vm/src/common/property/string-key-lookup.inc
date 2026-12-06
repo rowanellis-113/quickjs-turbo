@@ -212,10 +212,12 @@ static no_inline bool js_try_get_property_string(JSContext *ctx, JSValueConst th
             JS_FreeValue(ctx, prop);
             return true;
         }
-        /* Numeric string keys on ordinary objects use the tagged-int atom in
-         * the shape, not the interned string atom. Look it up directly instead
-         * of bailing to the generic path, which would re-atomize this string
-         * back to its string-atom form and miss the property. */
+        /* Numeric string keys on ordinary objects are stored as tagged-int
+         * atoms in the shape (the generic JS_ValueToAtomInternal /
+         * JS_NewAtomStr path normalizes them to tagged-int atoms too; the old
+         * fast path missed them because it returned early on interned ASCII
+         * digit atoms). Resolve ordinary own tagged-int properties directly
+         * here as a shortcut to avoid falling back to the generic path. */
         if (atom != JS_ATOM_NULL && !obj->is_exotic) {
             JSProperty *pr;
             JSShapeProperty *prs = find_own_property(&pr, obj, atom);

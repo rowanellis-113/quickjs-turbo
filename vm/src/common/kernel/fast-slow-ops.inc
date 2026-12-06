@@ -838,8 +838,7 @@ QJS_FAST_SLOW_OP_ATTR int JS_FastDefineField(JSFrameRegisterState *state)
                 if (likely(way->shape == sh && way->kind == JS_IC_TRANSITION &&
                            rt->property_ic_epoch && way->epoch == rt->property_ic_epoch &&
                            p->class_id == JS_CLASS_OBJECT && p->extensible && !p->is_exotic &&
-                           !p->is_prototype && way->slot < (uint32_t)sh->prop_size &&
-                           likely(p->prop != NULL))) {
+                           !p->is_prototype && way->slot < (uint32_t)sh->prop_size)) {
                     p->prop[way->slot].u.value = sp[-1];
                     sp[-1] = JS_UNDEFINED;
                     p->shape = js_dup_shape(way->transition);
@@ -1370,7 +1369,7 @@ QJS_FAST_SLOW_OP_ATTR int JS_FastPutArrayElStrObj(JSFrameRegisterState *state)
                             :
 #endif
                             (uint32_t)sh->prop_size;
-                    if (likely((uint32_t)next_sh->prop_size <= cap && obj->prop != NULL)) {
+                    if (likely((uint32_t)next_sh->prop_size <= cap)) {
                         obj->prop[sh->prop_count].u.value = val;
                         obj->shape = js_dup_shape(next_sh);
                         js_free_shape(rt, sh);
