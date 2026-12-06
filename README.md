@@ -132,8 +132,6 @@ cmake --build build/wasi --target qjs_exe --parallel
 | WebAssembly | `wasm32` | `WASM32_TURBO` | WASI SDK, Emscripten |
 | Other / Sanitizers | Any | `PORTABLE` | Automatic (`AUTO`) fallback |
 
-[Apple CMake guide](vm/docs/architecture/common/APPLE-CMAKE.md) · [macOS ARM64 notes](vm/docs/architecture/arm64/MACOS-ARM64-RELEASE.txt)
-
 ## Quick Start
 
 Download prebuilt SDKs (`libqjs`, `qjs`, `qjsc`) from **[v0.17.0-turbo.9 Release](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.9)**, or build from source (CMake `3.20+`, Ninja, Python `3.9+`):
