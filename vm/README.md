@@ -11,7 +11,7 @@ See the repository root [README](../README.md) for the project overview and embe
 
 ## Latest release measurement
 
-On Linux x86-64, turbo.9 scored **2,376.5** on V8-v7 (**+0.70% vs Node v24.13.0 --jitless**, **1.63× Bellard QuickJS 2026-06-04**), led Node `--jitless` on micro56 (**36.08** vs **38.55 ns/op**, **1.069×**), and cut JetStream-17 body time **3.20%** vs `turbo.8` (**127.30** vs **131.50 ms**, **7/17** workloads faster than Node `--jitless`). [Release SDKs (`v0.17.0-turbo.9`)](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.9) · [Four-platform release benchmarks](docs/benchmarks/turbo.9/BENCHMARK-turbo.9.md) · [Audit summary](docs/benchmarks/turbo.9/AUDIT-SUMMARY-turbo.9.md)
+On Linux x86-64, turbo.9 scored **2,376.5** on V8-v7 (**+0.70% vs Node v24.13.0 --jitless**, **1.63× Bellard QuickJS 2026-06-04**), led Node `--jitless` on micro56 (**36.08** vs **38.55 ns/op**, **1.069×**), and cut JetStream-17 body time **3.20%** vs `turbo.8` (**127.30** vs **131.50 ms**, **7/17** workloads faster than Node `--jitless`). [Release SDKs (`v0.17.0-turbo.9`)](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.9) · [Eight-platform release benchmarks](docs/benchmarks/turbo.9/BENCHMARK-turbo.9.md) · [Audit summary](docs/benchmarks/turbo.9/AUDIT-SUMMARY-turbo.9.md)
 
 ## Getting Started
 
@@ -21,11 +21,12 @@ ASM VM on supported platforms via `-DQJS_FRAME_BACKEND=AUTO`:
 
 - **Linux `x86-64`** (`LINUX_X86_64`, `glibc` & `musl`, GCC 13/14+, native ASM VM + CET-IBT `endbr64` CVM)
 - **macOS `x86-64`** (`MACOS_X86_64`, Apple Clang 15+, Mach-O ASM VM + CVM, full DWARF CFI + Clang `indirectbr` spill tuning)
+- **macOS `ARM64` & Apple Targets** (`MACOS_ARM64`, Apple Clang 14+, Mach-O `161`-opcode ASM VM + CVM + Tier-5 VA constructors, iOS/tvOS/visionOS XCFramework)
 - **Windows `x86-64`** (`WIN_X86_64`, MSVC / `clang-cl` + `ml64` with zero GNU binutils, or MinGW GCC 13+ with native PE TLS)
 - **Linux `ARM64`** (`LINUX_AARCH64`, `glibc` & `musl`, GCC 13/14+, `161` native opcodes + zero-spill AArch64 CVM + Tier-5 VA constructors)
 - **Android `arm64-v8a`** (`ANDROID_ARM64`, Android NDK Clang + Bionic, PIC-safe TLS, zero `x18`, 16 KB ELF alignment, `161` native opcodes + CVM + Tier-5 VA constructors; `armeabi-v7a`/`x86_64`/`x86` auto-route to `PORTABLE` C + full Turbo overlays)
 - **WebAssembly `wasm32`** (`WASM32_TURBO`, `wasi-sdk` / Emscripten, zero-shadow-stack Hot-Core Split-Loop, 256 KiB BSS In-Loop Arena, zero-flag V8 TurboFan OSR, Python-free Pregen, and compile-time `PORTABLE` downgrade via `-DQJS_WASM_TAILCALL=OFF` or `-DQJS_WASM_TAILCALL=0`)
-- **`PORTABLE` fallback**: auto-selected on macOS ARM64 *(cross-compiled and link-checked on Intel CI; Apple Silicon native runtime validation pending)*, non-`arm64-v8a` Android ABIs, shared builds, Sanitizers, and `FORCE_GC_AT_MALLOC`.
+- **`PORTABLE` fallback**: auto-selected on non-`arm64-v8a` Android ABIs, Debug builds without `-DNDEBUG`, single-pass universal/fat builds, shared builds, Sanitizers, and `FORCE_GC_AT_MALLOC`.
 
 Embedders can link `quickjs-turbo::qjs` (with local host-LTO isolation and
 `add_subdirectory()` support), configure density/IC behavior via `quickjs-turbo.h`
@@ -81,6 +82,18 @@ bash vm/tools/x86/macos/build/product-macos.sh build/macos-x86_64 out/sdk-macos-
 
 See [MACOS-X86-64.txt](docs/architecture/x86/macos/MACOS-X86-64.txt).
 
+### macOS ARM64 & Apple Targets (`MACOS_ARM64`)
+
+```sh
+# macOS Apple Silicon native ASM VM SDK:
+bash vm/tools/arm64/build/product-macos-arm64.sh build/macos-arm64 out/sdk-macos-arm64
+
+# Apple XCFramework (iOS + iOS Simulator + optional macOS ARM64):
+bash vm/tools/arm64/build/product-ios-arm64.sh build/apple-arm64 out/xcframework --with-macos
+```
+
+See [APPLE-CMAKE.md](docs/architecture/common/APPLE-CMAKE.md), [MACOS-ARM64-RELEASE.txt](docs/architecture/arm64/MACOS-ARM64-RELEASE.txt), and [macos-arm64.md](docs/benchmarks/turbo.9/macos-arm64.md).
+
 ### Linux ARM64 (`LINUX_AARCH64`)
 
 ```sh
@@ -119,7 +132,7 @@ See [WASM32-TURBO.md](docs/architecture/wasm/WASM32-TURBO.md) and [wasm32-wasi.m
 
 ## Documentation Index
 
-- [Product Baseline](docs/architecture/common/PRODUCT-BASELINE.txt) · [ABI & Baseline JIT](docs/architecture/common/ABI-AND-BASELINE-JIT.txt) · [Build & Embed Guide](docs/architecture/common/BUILDING.txt) · [Android NDK Guide](docs/architecture/common/ANDROID-NDK.md) · [WASM32_TURBO Guide](docs/architecture/wasm/WASM32-TURBO.md) · [CDP Inspector](docs/architecture/common/CDP-DEBUGGING.md) · [Directory Layout](docs/architecture/common/DIRECTORY-LAYOUT.txt)
+- [Product Baseline](docs/architecture/common/PRODUCT-BASELINE.txt) · [ABI & Baseline JIT](docs/architecture/common/ABI-AND-BASELINE-JIT.txt) · [Build & Embed Guide](docs/architecture/common/BUILDING.txt) · [Apple CMake Guide](docs/architecture/common/APPLE-CMAKE.md) · [Android NDK Guide](docs/architecture/common/ANDROID-NDK.md) · [WASM32_TURBO Guide](docs/architecture/wasm/WASM32-TURBO.md) · [CDP Inspector](docs/architecture/common/CDP-DEBUGGING.md) · [Directory Layout](docs/architecture/common/DIRECTORY-LAYOUT.txt)
 - [Documentation Index](docs/architecture/common/README.txt) · [Formatting & Contracts](docs/architecture/common/FORMAT.txt) · [Upstream Manual](../docs/docs/intro.md)
 
 ## Authors

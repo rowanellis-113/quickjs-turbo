@@ -496,7 +496,7 @@ def main():
                 f"{doc_name}: missing compiler-memory row for {name}",
             )
     print(
-        "Verified seven platform cohorts, peer tables, compiler memory, history and per-workload charts."
+        "Verified eight platform cohorts, peer tables, compiler memory, history and per-workload charts."
     )
 
 
