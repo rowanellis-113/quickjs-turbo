@@ -467,7 +467,7 @@ function renderWasmFootprintCard(fp) {
         </div>
         <span class="badge badge-green">+14.1 KiB (-Oz+gz) · +4 pages (+0.25 MiB) vs Portable</span>
       </div>
-      <div class="two-col">
+      <div class="wasm-footprint-stack">
         <div class="table-wrap">
           <table>
             <thead>
@@ -520,7 +520,7 @@ function renderWasmSpotlight() {
     .join("");
 
   host.innerHTML = `
-    <div class="kpi-strip" style="margin-top: 0">${statsHtml}</div>
+    <div class="kpi-strip kpi-compact" style="margin-top: 0">${statsHtml}</div>
     ${renderWasmFootprintCard(p.wasmFootprint)}`;
 
   const openTabBtn = document.getElementById("wasm-open-tab");
@@ -576,7 +576,7 @@ function renderPlatformPanel() {
       </div>
     </div>
 
-    <div class="platform-stats">${statsHtml}</div>
+    <div class="platform-stats${p.headlineStats.length === 4 ? " cols-4 kpi-compact" : ""}">${statsHtml}</div>
 
     <div class="two-col">
       ${renderV8SubtestChart(p, selectedPeer)}
