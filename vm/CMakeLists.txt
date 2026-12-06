@@ -399,6 +399,9 @@ elseif(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "WIN_X86_64")
 elseif(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "ANDROID_ARM64")
     set(qjs_turbo_backend_id 6)
     set(qjs_turbo_backend_name "ANDROID_ARM64")
+elseif(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "WASM32_TURBO")
+    set(qjs_turbo_backend_id 7)
+    set(qjs_turbo_backend_name "WASM32_TURBO")
 endif()
 if(QJS_USE_PREGEN_ASM AND QJS_ENABLE_INTERP_FRAME)
     set(qjs_turbo_pregen_asm 1)
@@ -465,6 +468,15 @@ if(QJS_ENABLE_INTERP_FRAME)
             asm/arm64/linux/forwarding-prepared.S
             "${qjs_android_arm64_policy_c}"
             "${qjs_android_arm64_tls_ic_c}")
+    elseif(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "WASM32_TURBO")
+        include(cmake/wasm/Interpreter.cmake)
+        add_library(qjs-core OBJECT "${qjs_wasm_core}")
+        add_dependencies(qjs-core qjs-wasm32-vm-inputs)
+        target_compile_definitions(qjs-core PRIVATE QJS_WASM32_TURBO)
+        target_compile_options(qjs-core PRIVATE ${qjs_wasm_compile_flags})
+        target_include_directories(
+            qjs-core BEFORE PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated/backports"
+                                    "${qjs_wasm_vm_dir}")
     elseif(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_X86_64")
         include(cmake/x86/macos/Interpreter.cmake)
         add_library(qjs-core OBJECT "${qjs_macos_core}" "${qjs_macos_numeric}"
@@ -559,6 +571,10 @@ if(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_X86_64" AND CMAKE_C_COMPILER_ID M
             )
         endif()
     endforeach()
+endif()
+if(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "WASM32_TURBO")
+    add_dependencies(qjs qjs-wasm32-vm-inputs)
+    target_compile_options(qjs PRIVATE ${qjs_wasm_compile_flags})
 endif()
 if(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "LINUX_AARCH64" OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL
                                                            "ANDROID_ARM64")
@@ -728,9 +744,17 @@ if(NOT QJS_BUILD_LIBC)
 endif()
 
 if(EMSCRIPTEN)
-    add_executable(qjs_wasm ${qjs_sources})
+    set(qjs_wasm_sources ${qjs_sources})
+    if(QJS_ENABLE_INTERP_FRAME)
+        list(APPEND qjs_wasm_sources $<TARGET_OBJECTS:qjs-core>)
+    endif()
+    add_executable(qjs_wasm ${qjs_wasm_sources})
     target_include_directories(qjs_wasm PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${QJS_UPSTREAM_DIR}")
     qjs_apply_declared_backports(qjs_wasm)
+    if(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "WASM32_TURBO")
+        add_dependencies(qjs_wasm qjs-wasm32-vm-inputs)
+        target_compile_options(qjs_wasm PRIVATE ${qjs_wasm_compile_flags})
+    endif()
     target_link_options(
         qjs_wasm
         PRIVATE
@@ -790,6 +814,9 @@ if(QJS_BUILD_CLI)
     endif()
     add_executable(qjs_exe "${QJS_UPSTREAM_DIR}/gen/repl.c" "${QJS_UPSTREAM_DIR}/gen/standalone.c"
                            "${qjs_cli_source}")
+    if(CMAKE_SYSTEM_NAME STREQUAL "WASI")
+        target_link_options(qjs_exe PRIVATE -Wl,-z,stack-size=1048576)
+    endif()
     add_qjs_libc_if_needed(qjs_exe)
     add_static_if_needed(qjs_exe)
     set_target_properties(
@@ -1023,6 +1050,11 @@ if(QJS_FRAME_BUILD_TESTS)
         include(cmake/x86/linux/InterpreterTests.cmake)
     elseif(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_X86_64")
         include(cmake/x86/macos/InterpreterTests.cmake)
+    elseif(
+        QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "WASM32_TURBO"
+        OR CMAKE_SYSTEM_NAME STREQUAL "WASI"
+        OR EMSCRIPTEN)
+        include(cmake/wasm/InterpreterTests.cmake)
     endif()
     if(TARGET linux-argument-constructor OR TARGET aarch64-arguments-constructor)
         set(qjs_test_has_argument_counter ON)

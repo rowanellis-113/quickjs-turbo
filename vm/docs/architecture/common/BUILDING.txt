@@ -14,6 +14,7 @@ All native platforms: CMake 3.20+, Ninja, Python 3.10+, and a 64-bit C11 compile
 - Android NDK (`ANDROID_ARM64` on `arm64-v8a`; `PORTABLE` on `armeabi-v7a`, `x86_64`, `x86`): Android NDK r26+/r27+ Clang + Bionic (`ANDROID_NDK_HOME`; optional `qemu-aarch64` for API 29+ static Bionic tests). See `ANDROID-NDK.md`.
 - macOS x86-64 (`MACOS_X86_64`): Apple Clang 15+, Xcode Command Line Tools (`otool`, `dwarfdump`).
 - Windows x86-64 (`WIN_X86_64`): MSVC 19+ (`cl` + `ml64`), LLVM `clang-cl`, or MinGW-w64 GCC 13+ (zero GNU binutils required for MSVC/`clang-cl`; keep MinGW `bin/` first on `PATH` when running MinGW binaries/CTests so 32-bit `libwinpthread-1.dll` elsewhere on `PATH` cannot shadow 64-bit runtime DLLs).
+- WebAssembly `wasm32` (`WASM32_TURBO`): `wasi-sdk` (`wasm32-wasip1`, Clang + WASI sysroot) or Emscripten (`emcmake`). See `../wasm/WASM32-TURBO.md`.
 
 `QJS_FRAME_BACKEND=AUTO` (default) selects the native register-frame ASM VM on
 supported targets and automatically falls back to `PORTABLE` C on macOS ARM64,
@@ -58,6 +59,14 @@ hosts that do not set `QJS_EXPERIMENT_ALLOCATOR` in the process environment.
 Portable C fallback (macOS ARM64 / sanitizers / generic targets):
   cmake -S vm -B build/portable -G Ninja -DCMAKE_BUILD_TYPE=Release -DQJS_FRAME_BACKEND=PORTABLE -DQJS_FRAME_BUILD_TESTS=ON
   cmake --build build/portable --parallel && ctest --test-dir build/portable --output-on-failure
+
+WebAssembly `wasm32` (`WASM32_TURBO`, WASI / Emscripten; see `../wasm/WASM32-TURBO.md`):
+  cmake -S . -B build/wasi -G Ninja -DCMAKE_TOOLCHAIN_FILE="$WASI_SDK/share/cmake/wasi-sdk-p1.cmake" \
+    -DCMAKE_BUILD_TYPE=Release -DQJS_BUILD_CLI=ON
+  cmake --build build/wasi --target qjs_exe --parallel
+  # Compile-time downgrade to PORTABLE (CMake or C macro, including Pregen bundles):
+  #   -DQJS_WASM_TAILCALL=OFF   (CMake configure-time downgrade)
+  #   -DCMAKE_C_FLAGS="-DQJS_WASM_TAILCALL=0"  (C preprocessor downgrade; 0 hot-loop symbols)
 
 Embedding (`quickjs-turbo::qjs` & `quickjs-turbo.h`)
 ----------------------------------------------------

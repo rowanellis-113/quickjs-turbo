@@ -41,3 +41,7 @@ subsystems/SYMBOL-CONDITIONS.txt: resolved Symbol condition folding and controls
 ../arm64/LINUX-AARCH64-HARDWARE.txt: turbo.4 AWS Graviton2 V8-v7, micro57 and JetStream-17 measurements.
 ../arm64/LINUX-AARCH64-MECHANISMS.json: AArch64 GNU mechanism inventory and test mapping.
 ../arm64/workers/LINUX-AARCH64-*.txt: 27 per-worker AArch64 ABI and codegen notes.
+
+5. WebAssembly backend (`wasm/`)
+--------------------------------
+../wasm/WASM32-TURBO.md: WASM32_TURBO Hot-Core Split-Loop + 256 KiB In-Loop Arena architecture, zero-flag V8 TurboFan OSR, compile-time PORTABLE downgrade (-DQJS_WASM_TAILCALL=OFF / -DQJS_WASM_TAILCALL=0), offline Pregen, and dual-runtime size/memory/speed benchmarks.

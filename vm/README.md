@@ -24,6 +24,7 @@ ASM VM on supported platforms via `-DQJS_FRAME_BACKEND=AUTO`:
 - **Windows `x86-64`** (`WIN_X86_64`, MSVC / `clang-cl` + `ml64` with zero GNU binutils, or MinGW GCC 13+ with native PE TLS)
 - **Linux `ARM64`** (`LINUX_AARCH64`, `glibc` & `musl`, GCC 13/14+, `161` native opcodes + zero-spill AArch64 CVM + Tier-5 VA constructors)
 - **Android `arm64-v8a`** (`ANDROID_ARM64`, Android NDK Clang + Bionic, PIC-safe TLS, zero `x18`, 16 KB ELF alignment, `161` native opcodes + CVM + Tier-5 VA constructors; `armeabi-v7a`/`x86_64`/`x86` auto-route to `PORTABLE` C + full Turbo overlays)
+- **WebAssembly `wasm32`** (`WASM32_TURBO`, `wasi-sdk` / Emscripten, zero-shadow-stack Hot-Core Split-Loop, 256 KiB BSS In-Loop Arena, zero-flag V8 TurboFan OSR, Python-free Pregen, and compile-time `PORTABLE` downgrade via `-DQJS_WASM_TAILCALL=OFF` or `-DQJS_WASM_TAILCALL=0`)
 - **`PORTABLE` fallback**: auto-selected on macOS ARM64 *(cross-compiled and link-checked on Intel CI; Apple Silicon native runtime validation pending)*, non-`arm64-v8a` Android ABIs, shared builds, Sanitizers, and `FORCE_GC_AT_MALLOC`.
 
 Embedders can link `quickjs-turbo::qjs` (with local host-LTO isolation and
@@ -102,9 +103,23 @@ python3 -B vm/ci/build_android_ndk.py --ndk "$ANDROID_NDK_HOME" --build build/an
 
 See [ANDROID-NDK.md](docs/architecture/common/ANDROID-NDK.md) for Gradle/CMake integration, API 21–35+ TLS, 16 KB page alignment, and offline `QJS_USE_PREGEN_ASM=ON` builds.
 
+### WebAssembly `wasm32` (`WASM32_TURBO`, WASI & Emscripten)
+
+```sh
+# WASI Release CLI + libqjs.a (AUTO selects WASM32_TURBO):
+cmake -S . -B build/wasi -G Ninja -DCMAKE_TOOLCHAIN_FILE="$WASI_SDK/share/cmake/wasi-sdk-p1.cmake" -DCMAKE_BUILD_TYPE=Release -DQJS_BUILD_CLI=ON
+cmake --build build/wasi --target qjs_exe --parallel
+
+# Compile-time downgrade to PORTABLE (CMake option or C macro for Pregen bundles):
+cmake -S . -B build/wasi-portable -G Ninja -DCMAKE_TOOLCHAIN_FILE="$WASI_SDK/share/cmake/wasi-sdk-p1.cmake" -DCMAKE_BUILD_TYPE=Release -DQJS_WASM_TAILCALL=OFF
+# or with C preprocessor macro: -DCMAKE_C_FLAGS="-DQJS_WASM_TAILCALL=0"
+```
+
+See [WASM32-TURBO.md](docs/architecture/wasm/WASM32-TURBO.md) and [wasm32-wasi.md](docs/benchmarks/turbo.9/wasm32-wasi.md) for architecture, dual-runtime benchmarks (`1.43×–1.48×` vs NG, `1.33×–1.41×` vs Bellard, `1.12×–1.17×` V8-v7 vs `PORTABLE`), binary size (`505.4 KiB` `-Oz`+gz, `+14.1 KiB` / `+2.9%` vs `PORTABLE`), and single-thread linear memory footprint (`+4` Wasm pages / `+0.25 MiB` fixed 256 KiB BSS arena vs `PORTABLE`; `0.7%–29.5%` below NG on 7/8 workloads).
+
 ## Documentation Index
 
-- [Product Baseline](docs/architecture/common/PRODUCT-BASELINE.txt) · [ABI & Baseline JIT](docs/architecture/common/ABI-AND-BASELINE-JIT.txt) · [Build & Embed Guide](docs/architecture/common/BUILDING.txt) · [Android NDK Guide](docs/architecture/common/ANDROID-NDK.md) · [CDP Inspector](docs/architecture/common/CDP-DEBUGGING.md) · [Directory Layout](docs/architecture/common/DIRECTORY-LAYOUT.txt)
+- [Product Baseline](docs/architecture/common/PRODUCT-BASELINE.txt) · [ABI & Baseline JIT](docs/architecture/common/ABI-AND-BASELINE-JIT.txt) · [Build & Embed Guide](docs/architecture/common/BUILDING.txt) · [Android NDK Guide](docs/architecture/common/ANDROID-NDK.md) · [WASM32_TURBO Guide](docs/architecture/wasm/WASM32-TURBO.md) · [CDP Inspector](docs/architecture/common/CDP-DEBUGGING.md) · [Directory Layout](docs/architecture/common/DIRECTORY-LAYOUT.txt)
 - [Documentation Index](docs/architecture/common/README.txt) · [Formatting & Contracts](docs/architecture/common/FORMAT.txt) · [Upstream Manual](../docs/docs/intro.md)
 
 ## Authors

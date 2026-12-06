@@ -334,9 +334,9 @@ JS_EXTERN int QJS_GetTurboInfo(JSRuntime *rt, QJSTurboInfo *info)
     memset(info, 0, sizeof(*info));
     info->struct_size = (uint32_t)sizeof(*info);
     info->api_version = QJS_TURBO_API_VERSION;
-    info->backend = (QJSTurboBackend)QJS_TURBO_BACKEND_ID;
-    info->backend_name = QJS_TURBO_BACKEND_NAME;
-    info->native_vm_compiled = (QJS_TURBO_BACKEND_ID != 0) ? 1u : 0u;
+    info->backend = (QJSTurboBackend)QJS_TURBO_EFFECTIVE_BACKEND_ID;
+    info->backend_name = QJS_TURBO_EFFECTIVE_BACKEND_NAME;
+    info->native_vm_compiled = (QJS_TURBO_EFFECTIVE_BACKEND_ID != 0) ? 1u : 0u;
     info->pregenerated_asm = (QJS_TURBO_PREGEN_ASM != 0) ? 1u : 0u;
     return 0;
 }
