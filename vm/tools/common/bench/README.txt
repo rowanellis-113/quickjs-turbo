@@ -1,3 +1,14 @@
+Unified Cross-Platform Benchmark & Memory Entrypoint
+====================================================
+run_bench.py provides one CLI across Linux, Android, Windows, macOS, and WebAssembly:
+  - WebAssembly (perf + binary size + linear memory pages + Wasmtime RSS):
+      python3 -B tools/common/bench/run_bench.py --target wasm --wasi-sdk "$WASI_SDK" --binaryen "$BINARYEN/bin" --wasmtime "$WASMTIME" --v8-dir /path/to/v8 --jetstream-dir /path/to/prepared-jet --build-dir /tmp/wasm-bench --out /tmp/wasm.json
+  - Windows / macOS / Linux native (V8-v7 + micro56 + compile-memory + OS Peak RSS / Working Set):
+      python3 -B tools/common/bench/run_bench.py --engine turbo=/path/to/qjs --engine ng=/path/to/qjs-ng --v8-dir /path/to/v8 --suites v8,micro56 --runs 3 --out /tmp/native.json
+  - Full Linux / Android alternating multi-peer cohorts remain available directly via
+    linux-build-peers.py, linux-peers.py, and linux-compiler-memory.py below.
+
+
 JetStream 3.0: ten application workloads in QuickJS shells
 =========================================================
 

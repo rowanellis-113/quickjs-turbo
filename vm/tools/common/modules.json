@@ -182,5 +182,7 @@
   "varargs-c": "common/c_extract/varargs_c.py",
   "coff-probe": "x86/common/coff_probe.py",
   "x86-build-tools": "x86/common/build_tools.py",
+  "bench-unified": "common/bench/run_bench.py",
+  "wasm32-bench": "wasm/bench_wasm32.py",
   "wasm32-prepare": "wasm/prepare_wasm32.py"
 }
