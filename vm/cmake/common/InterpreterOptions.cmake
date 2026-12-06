@@ -196,7 +196,8 @@ if(frame_requested STREQUAL "MACOS_ARM64"
    OR (frame_requested STREQUAL "AUTO"
        AND _qjs_apple_target
        AND NOT _qjs_darwin_multi_arch
-       AND _qjs_darwin_target_arch MATCHES "^(arm64|aarch64|ARM64)$"))
+       AND _qjs_darwin_target_arch MATCHES "^(arm64|aarch64|ARM64)$"
+      ))
     include("${CMAKE_CURRENT_LIST_DIR}/../arm64/macos/InterpreterOptions.cmake")
     return()
 endif()
