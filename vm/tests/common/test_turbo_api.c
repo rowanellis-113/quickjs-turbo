@@ -5180,11 +5180,14 @@ static int hu_tight_quota_interrupt_handler(JSContext *ctx, void *opaque)
     int tight = opaque ? *(int *)opaque : 0;
     if (!g_hu_interrupt_fire)
         return 0;
-    if (tight) {
+    if (tight == 1) {
         JSRuntime *rt = JS_GetRuntime(ctx);
         JSMemoryUsage mu;
         JS_ComputeMemoryUsage(rt, &mu);
         JS_SetMemoryLimit(rt, (size_t)mu.malloc_size);
+    } else if (tight == 2) {
+        JSRuntime *rt = JS_GetRuntime(ctx);
+        JS_SetMemoryLimit(rt, 1);
     }
     g_hu_interrupt_fire = 0;
     return 1;
@@ -5613,12 +5616,122 @@ static void test_hard_unwind_module_evaluation(void)
             JS_FreeContext(ctx);
             JS_FreeRuntime(rt);
         }
+        /* P1 zero-alloc 1 B quota sibling matrix: even when A's interrupt handler sets memory
+         * limit to 1 B (blocking JS_EnqueueJob), ready siblings B (sync, TLA, or transitive B->B2)
+         * MUST still be preserved and execute after host consumes A's interrupt and restores quota.
+         * Also verify that if deferred B throws normally, its dependent B2 rejects and never runs. */
+        {
+            struct {
+                const char *a_src;
+                const char *b_src;
+                int b_throws;
+            } oom_sib_cases[4] = {
+                /* 0. Sync A interrupted under 1 B quota; sync B + transitive B2 succeed */
+                {"import 'shared.js'; for (let i = 0; i < 1e9; i++) {} globalThis.__aRuns++;\n",
+                 "import 'shared.js'; globalThis.__bRuns++; export const bv = 7;\n", 0},
+                /* 1. TLA A (pre-await) interrupted under 1 B quota; sync B + B2 succeed */
+                {"import 'shared.js'; for (let i = 0; i < 1e9; i++) {} await 0; globalThis.__aRuns++;\n",
+                 "import 'shared.js'; globalThis.__bRuns++; export const bv = 7;\n", 0},
+                /* 2. Sync A interrupted under 1 B quota; TLA B + B2 succeed */
+                {"import 'shared.js'; for (let i = 0; i < 1e9; i++) {} globalThis.__aRuns++;\n",
+                 "import 'shared.js'; await 0; globalThis.__bRuns++; export const bv = 7;\n", 0},
+                /* 3. Sync A interrupted under 1 B quota; deferred B throws normal 7 -> B2 rejects */
+                {"import 'shared.js'; for (let i = 0; i < 1e9; i++) {} globalThis.__aRuns++;\n",
+                 "import 'shared.js'; globalThis.__bRuns++; throw 7; export const bv = 7;\n", 1},
+            };
+
+            for (int oi = 0; oi < 4; oi++) {
+                JSRuntime *rt = JS_NewRuntime();
+                JSContext *ctx = JS_NewContext(rt);
+                JSHardUnwindDiag diag;
+                int tight_1b = 2;
+                TestMemModule mods[] = {
+                    {"shared.js", "await 0; globalThis.__sharedRuns++;\n"},
+                    {"a.js", oom_sib_cases[oi].a_src},
+                    {"b.js", oom_sib_cases[oi].b_src},
+                    {"b2.js", "import { bv } from 'b.js'; globalThis.__b2Runs += bv;\n"},
+                    {"dep_a.js", "import 'a.js'; globalThis.__depARuns++;\n"},
+                    {NULL, NULL},
+                };
+                JS_SetModuleLoaderFunc(rt, NULL, hu_mem_module_loader, mods);
+                JS_SetInterruptHandler(rt, hu_tight_quota_interrupt_handler, &tight_1b);
+                const char *init_1b =
+                    "globalThis.__sharedRuns = 0; globalThis.__aRuns = 0; "
+                    "globalThis.__bRuns = 0; globalThis.__b2Runs = 0; globalThis.__depARuns = 0;";
+                JSValue init_v =
+                    JS_Eval(ctx, init_1b, strlen(init_1b), "init_1b.js", JS_EVAL_TYPE_GLOBAL);
+                assert(!JS_IsException(init_v));
+                JS_FreeValue(ctx, init_v);
+
+                JSValue pA = JS_LoadModule(ctx, "<host>", "a.js", JS_UNDEFINED);
+                JSValue pB2 = JS_LoadModule(ctx, "<host>", "b2.js", JS_UNDEFINED);
+                assert(!JS_IsException(pA) && !JS_IsException(pB2));
+
+                g_hu_interrupt_fire = 1;
+                JSContext *jctx = NULL;
+                int jrc = 0;
+                while ((jrc = JS_ExecutePendingJob(rt, &jctx)) > 0) {}
+                g_hu_interrupt_fire = 0;
+                assert(jrc == -1 && jctx == ctx);
+                assert(JS_ConsumeHardUnwindException(ctx, &diag) == 1);
+                assert(JS_ConsumeHardUnwindException(ctx, &diag) == 0);
+
+                /* Deferred sibling B must be visible via JS_IsJobPending / JS_GetPendingJobContext */
+                assert(JS_IsJobPending(rt));
+                assert(JS_GetPendingJobContext(rt) == ctx);
+
+                /* Restore quota and drain remaining jobs */
+                JS_SetMemoryLimit(rt, (size_t)-1);
+                while ((jrc = JS_ExecutePendingJob(rt, &jctx)) > 0) {}
+                assert(jrc == 0);
+                assert(!JS_IsJobPending(rt));
+                assert(JS_GetPendingJobContext(rt) == NULL);
+
+                JSPromiseStateEnum expect_b_st =
+                    oom_sib_cases[oi].b_throws ? JS_PROMISE_REJECTED : JS_PROMISE_FULFILLED;
+                assert(JS_PromiseState(ctx, pB2) == expect_b_st);
+                JS_FreeValue(ctx, pA);
+                JS_FreeValue(ctx, pB2);
+
+                JSPromiseStateEnum st_b_rel = hu_load_module_and_drain(rt, ctx, "b.js", &jrc, NULL);
+                assert(jrc == 0 && st_b_rel == expect_b_st);
+                JSPromiseStateEnum st_b2_rel =
+                    hu_load_module_and_drain(rt, ctx, "b2.js", &jrc, NULL);
+                assert(jrc == 0 && st_b2_rel == expect_b_st);
+                assert(eval_int32(ctx, "__sharedRuns", "chk_1b_sr.js") == 1);
+                assert(eval_int32(ctx, "__bRuns", "chk_1b_br.js") == 1);
+                assert(eval_int32(ctx, "__b2Runs", "chk_1b_b2r.js") ==
+                       (oom_sib_cases[oi].b_throws ? 0 : 7));
+                assert(eval_int32(ctx, "__aRuns", "chk_1b_ar.js") == 0);
+
+                /* A and dep_a must still deterministically reject with "InternalError: interrupted" */
+                JSValue pA2 = JS_LoadModule(ctx, "<host>", "a.js", JS_UNDEFINED);
+                assert(!JS_IsException(pA2));
+                while ((jrc = JS_ExecutePendingJob(rt, &jctx)) > 0) {}
+                assert(jrc == 0 && JS_PromiseState(ctx, pA2) == JS_PROMISE_REJECTED);
+                JSValue a_reason = JS_PromiseResult(ctx, pA2);
+                const char *a_rstr = JS_ToCString(ctx, a_reason);
+                assert(a_rstr != NULL && strcmp(a_rstr, "InternalError: interrupted") == 0);
+                JS_FreeCString(ctx, a_rstr);
+                JS_FreeValue(ctx, a_reason);
+                JS_FreeValue(ctx, pA2);
+
+                JSPromiseStateEnum st_da =
+                    hu_load_module_and_drain(rt, ctx, "dep_a.js", &jrc, NULL);
+                assert(jrc == 0 && st_da == JS_PROMISE_REJECTED);
+                assert(eval_int32(ctx, "__depARuns", "chk_1b_dar.js") == 0);
+
+                JS_SetInterruptHandler(rt, NULL, NULL);
+                JS_FreeContext(ctx);
+                JS_FreeRuntime(rt);
+            }
+        }
     }
 
-    /* P2: Tight memory quota during sync module hard unwind must still preserve a recognizable
-     * "InternalError: interrupted" rejection reason on reload (both with quota restored and under
-     * tight quota), matching normal-quota behavior. */
-    for (int tight = 0; tight < 2; tight++) {
+    /* P2: Tight memory quota (normal, malloc_size, and 1 B) during sync and post-await TLA module
+     * hard unwind must preserve both "InternalError: interrupted" text AND strict identity of the
+     * rejected Promise's reason object across reloads (never mutating a settled Promise result). */
+    for (int tight = 0; tight < 3; tight++) {
         JSRuntime *rt = JS_NewRuntime();
         JSContext *ctx = JS_NewContext(rt);
         JSHardUnwindDiag diag;
@@ -5642,7 +5755,7 @@ static void test_hard_unwind_module_evaluation(void)
         assert(JS_ConsumeHardUnwindException(ctx, &diag) == 1);
         assert(JS_ConsumeHardUnwindException(ctx, &diag) == 0);
 
-        /* Restore memory quota before reloading (matches audit sync-room vs sync-tight) */
+        /* Restore memory quota before reloading */
         JS_SetMemoryLimit(rt, (size_t)-1);
 
         JSValue p2 = JS_LoadModule(ctx, "<host>", "oom_mod.js", JS_UNDEFINED);
@@ -5652,14 +5765,23 @@ static void test_hard_unwind_module_evaluation(void)
         while ((jrc = JS_ExecutePendingJob(rt, &jctx)) > 0) {}
         assert(jrc == 0);
         assert(JS_PromiseState(ctx, p2) == JS_PROMISE_REJECTED);
-        JSValue reason = JS_PromiseResult(ctx, p2);
-        const char *rstr = JS_ToCString(ctx, reason);
-        assert(rstr != NULL && strcmp(rstr, "InternalError: interrupted") == 0);
-        JS_FreeCString(ctx, rstr);
-        JS_FreeValue(ctx, reason);
+        JSValue reason1 = JS_PromiseResult(ctx, p2);
+        const char *rstr1 = JS_ToCString(ctx, reason1);
+        assert(rstr1 != NULL && strcmp(rstr1, "InternalError: interrupted") == 0);
+        JS_FreeCString(ctx, rstr1);
+
+        /* Second reload must yield the exact same reason object */
+        JSValue p2b = JS_LoadModule(ctx, "<host>", "oom_mod.js", JS_UNDEFINED);
+        assert(!JS_IsException(p2b));
+        while ((jrc = JS_ExecutePendingJob(rt, &jctx)) > 0) {}
+        assert(jrc == 0 && JS_PromiseState(ctx, p2b) == JS_PROMISE_REJECTED);
+        JSValue reason2 = JS_PromiseResult(ctx, p2b);
+        assert(JS_IsStrictEqual(ctx, reason1, reason2) == 1);
+        JS_FreeValue(ctx, reason2);
+        JS_FreeValue(ctx, p2b);
         JS_FreeValue(ctx, p2);
 
-        /* Dependent module must also reject with "InternalError: interrupted" */
+        /* Dependent module must also reject with the exact same reason object */
         JSValue p3 = JS_LoadModule(ctx, "<host>", "oom_dep.js", JS_UNDEFINED);
         assert(!JS_IsException(p3));
         while ((jrc = JS_ExecutePendingJob(rt, &jctx)) > 0) {}
@@ -5668,11 +5790,90 @@ static void test_hard_unwind_module_evaluation(void)
         JSValue reason3 = JS_PromiseResult(ctx, p3);
         const char *rstr3 = JS_ToCString(ctx, reason3);
         assert(rstr3 != NULL && strcmp(rstr3, "InternalError: interrupted") == 0);
+        assert(JS_IsStrictEqual(ctx, reason1, reason3) == 1);
         JS_FreeCString(ctx, rstr3);
         JS_FreeValue(ctx, reason3);
+        JS_FreeValue(ctx, reason1);
         JS_FreeValue(ctx, p3);
         assert(eval_int32(ctx, "__omDone", "chk_omd.js") == 0);
         assert(eval_int32(ctx, "__odRan", "chk_odr.js") == 0);
+
+        JS_SetInterruptHandler(rt, NULL, NULL);
+        JS_FreeContext(ctx);
+        JS_FreeRuntime(rt);
+    }
+
+    /* P2 immutable Promise rejection reason across JS_EvalFunction reload (TLA post-await under
+     * normal quota vs 1 B tight quota): reading JS_PromiseResult(p1) BEFORE and AFTER reloading
+     * the same compiled module must yield strictly equal reason objects with "InternalError: interrupted". */
+    for (int qi = 0; qi < 2; qi++) {
+        int tight = qi ? 2 : 0;
+        JSRuntime *rt = JS_NewRuntime();
+        JSContext *ctx = JS_NewContext(rt);
+        JSHardUnwindDiag diag;
+        JS_SetInterruptHandler(rt, hu_tight_quota_interrupt_handler, &tight);
+
+        JSValue init_v =
+            JS_Eval(ctx, "globalThis.__tlaDone = 0;", 25, "init_tla_id.js", JS_EVAL_TYPE_GLOBAL);
+        assert(!JS_IsException(init_v));
+        JS_FreeValue(ctx, init_v);
+
+        const char *tla_src =
+            "await Promise.resolve(1);\nfor (let i = 0; i < 1e9; i++) {}\nglobalThis.__tlaDone = 1;\n";
+        JSValue mod_fn = JS_Eval(ctx, tla_src, strlen(tla_src), "tla_id.js",
+                                 JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
+        assert(!JS_IsException(mod_fn));
+
+        JSValue p1 = JS_EvalFunction(ctx, JS_DupValue(ctx, mod_fn));
+        assert(!JS_IsException(p1));
+        g_hu_interrupt_fire = 1;
+        JSContext *jctx = NULL;
+        int jrc = 0;
+        while ((jrc = JS_ExecutePendingJob(rt, &jctx)) > 0) {}
+        g_hu_interrupt_fire = 0;
+        assert(jrc == -1 && jctx == ctx);
+        assert(JS_ConsumeHardUnwindException(ctx, &diag) == 1);
+        assert(JS_ConsumeHardUnwindException(ctx, &diag) == 0);
+
+        /* Restore quota, inspect p1 BEFORE reload */
+        JS_SetMemoryLimit(rt, (size_t)-1);
+        assert(JS_PromiseState(ctx, p1) == JS_PROMISE_REJECTED);
+        JSValue r1 = JS_PromiseResult(ctx, p1);
+        const char *s1 = JS_ToCString(ctx, r1);
+        assert(s1 != NULL && strcmp(s1, "InternalError: interrupted") == 0);
+        JS_FreeCString(ctx, s1);
+
+        JSValue n1 = JS_GetPropertyStr(ctx, r1, "name");
+        JSValue m1 = JS_GetPropertyStr(ctx, r1, "message");
+        const char *ns1 = JS_ToCString(ctx, n1);
+        const char *ms1 = JS_ToCString(ctx, m1);
+        assert(ns1 != NULL && strcmp(ns1, "InternalError") == 0);
+        assert(ms1 != NULL && strcmp(ms1, "interrupted") == 0);
+        JS_FreeCString(ctx, ns1);
+        JS_FreeCString(ctx, ms1);
+        JS_FreeValue(ctx, n1);
+        JS_FreeValue(ctx, m1);
+
+        /* Reload same compiled module -> MUST return the exact same Promise & same reason object */
+        JSValue p2 = JS_EvalFunction(ctx, JS_DupValue(ctx, mod_fn));
+        assert(!JS_IsException(p2));
+        assert(JS_IsStrictEqual(ctx, p1, p2) == 1);
+        assert(JS_PromiseState(ctx, p1) == JS_PROMISE_REJECTED);
+        JSValue r2 = JS_PromiseResult(ctx, p1);
+        JSValue r3 = JS_PromiseResult(ctx, p2);
+        assert(JS_IsStrictEqual(ctx, r1, r2) == 1);
+        assert(JS_IsStrictEqual(ctx, r1, r3) == 1);
+        const char *s2 = JS_ToCString(ctx, r2);
+        assert(s2 != NULL && strcmp(s2, "InternalError: interrupted") == 0);
+        JS_FreeCString(ctx, s2);
+
+        JS_FreeValue(ctx, r3);
+        JS_FreeValue(ctx, r2);
+        JS_FreeValue(ctx, r1);
+        JS_FreeValue(ctx, p2);
+        JS_FreeValue(ctx, p1);
+        JS_FreeValue(ctx, mod_fn);
+        assert(eval_int32(ctx, "__tlaDone", "chk_tla_id.js") == 0);
 
         JS_SetInterruptHandler(rt, NULL, NULL);
         JS_FreeContext(ctx);

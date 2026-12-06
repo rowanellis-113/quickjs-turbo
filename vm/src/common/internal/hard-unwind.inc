@@ -69,6 +69,8 @@ static JSValue qjs_hard_unwind_alloc_error_obj(JSContext *ctx, bool uncatchable)
 
     if (uncatchable)
         JS_SetUncatchableError(ctx, tmp_err);
+    else
+        p->extensible = false;
     return tmp_err;
 
 fail_err:
@@ -116,6 +118,7 @@ static void qjs_hard_unwind_free_runtime(JSRuntime *rt)
         JS_FreeValueRT(rt, merr);
     }
     rt->hard_unwind_active = 0;
+    rt->hard_unwind_deferred_modules = 0;
 }
 
 static void qjs_hard_unwind_capture_loc(JSContext *ctx, bool finalize_pc)
