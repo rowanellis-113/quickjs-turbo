@@ -6,11 +6,18 @@
 # targets.
 include("${CMAKE_CURRENT_LIST_DIR}/NdebugProbe.cmake")
 
-function(_qjs_pregen_verify_ndebug manifest_path bundle_debug_build configs is_multi)
+function(_qjs_pregen_verify_ndebug manifest_path bundle_debug_build configs is_multi ptr_size)
     if(bundle_debug_build STREQUAL "ON")
         set(_expect_debug 1)
     else()
         set(_expect_debug 0)
+    endif()
+    if(ptr_size STREQUAL "4")
+        set(_dbg_jsstring_bytes 24)
+        set(_rel_jsstring_bytes 16)
+    else()
+        set(_dbg_jsstring_bytes 40)
+        set(_rel_jsstring_bytes 24)
     endif()
     # Script-mode (-P) unit tests have no generator or compiler; fall back to
     # configuration-name matching there.
@@ -54,12 +61,12 @@ function(_qjs_pregen_verify_ndebug manifest_path bundle_debug_build configs is_m
         if(is_multi)
             message(
                 FATAL_ERROR
-                    "Configuration '${_failed_cfg}' in CMAKE_CONFIGURATION_TYPES=${configs} effective NDEBUG ABI does not match pregen bundle (${manifest_path} has debug_build=${bundle_debug_build}); ABI struct layouts differ between Debug (40-byte JSString) and Release (24-byte JSString). Restrict CMAKE_CONFIGURATION_TYPES (for example -DCMAKE_CONFIGURATION_TYPES=Release), pass matching -DNDEBUG/-UNDEBUG flags, or use -DQJS_FRAME_BACKEND=PORTABLE."
+                    "Configuration '${_failed_cfg}' in CMAKE_CONFIGURATION_TYPES=${configs} effective NDEBUG ABI does not match pregen bundle (${manifest_path} has debug_build=${bundle_debug_build}); ABI struct layouts differ between Debug (${_dbg_jsstring_bytes}-byte JSString) and Release (${_rel_jsstring_bytes}-byte JSString). Restrict CMAKE_CONFIGURATION_TYPES (for example -DCMAKE_CONFIGURATION_TYPES=Release), pass matching -DNDEBUG/-UNDEBUG flags, or use -DQJS_FRAME_BACKEND=PORTABLE."
             )
         else()
             message(
                 FATAL_ERROR
-                    "Configuration '${_failed_cfg}' (CMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}) effective NDEBUG ABI does not match pregen bundle (${manifest_path} has debug_build=${bundle_debug_build}); ABI struct layouts differ between Debug (40-byte JSString) and Release (24-byte JSString). Pass matching -DNDEBUG/-UNDEBUG flags or use -DQJS_FRAME_BACKEND=PORTABLE."
+                    "Configuration '${_failed_cfg}' (CMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}) effective NDEBUG ABI does not match pregen bundle (${manifest_path} has debug_build=${bundle_debug_build}); ABI struct layouts differ between Debug (${_dbg_jsstring_bytes}-byte JSString) and Release (${_rel_jsstring_bytes}-byte JSString). Pass matching -DNDEBUG/-UNDEBUG flags or use -DQJS_FRAME_BACKEND=PORTABLE."
             )
         endif()
     endif()
@@ -313,8 +320,16 @@ function(qjs_load_pregen_bundle bundle_slug)
     else()
         set(_qjs_pregen_configs "__QJS_DEFAULT__")
     endif()
+    set(_qjs_expect_ptr_size "${_qjs_abi_ptr_size}")
+    if(NOT _qjs_expect_ptr_size)
+        if(bundle_slug MATCHES "^wasm32" OR CMAKE_SIZEOF_VOID_P EQUAL 4)
+            set(_qjs_expect_ptr_size "4")
+        else()
+            set(_qjs_expect_ptr_size "8")
+        endif()
+    endif()
     _qjs_pregen_verify_ndebug("${manifest_path}" "${bundle_debug_build}" "${_qjs_pregen_configs}"
-                              "${_qjs_pregen_use_multi}")
+                              "${_qjs_pregen_use_multi}" "${_qjs_expect_ptr_size}")
     set(manifest_files "")
     set(_qjs_required_receipt "${QJS_OWN_BYTECODE_RECEIPT_FILE}")
     if(NOT _qjs_required_receipt AND QJS_BACKEND_RECEIPT_FILE)
@@ -396,14 +411,6 @@ function(qjs_load_pregen_bundle bundle_slug)
             PARENT_SCOPE)
     endif()
     if(NOT CMAKE_SCRIPT_MODE_FILE)
-        set(_qjs_expect_ptr_size "${_qjs_abi_ptr_size}")
-        if(NOT _qjs_expect_ptr_size)
-            if(bundle_slug MATCHES "^wasm32" OR CMAKE_SIZEOF_VOID_P EQUAL 4)
-                set(_qjs_expect_ptr_size "4")
-            else()
-                set(_qjs_expect_ptr_size "8")
-            endif()
-        endif()
         if(_qjs_expect_ptr_size STREQUAL "4")
             if(bundle_debug_build STREQUAL "ON")
                 set(_qjs_expect_debug_int 1)

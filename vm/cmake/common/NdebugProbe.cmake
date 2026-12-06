@@ -144,24 +144,66 @@ function(_qjs_ndebug_collect_queried_targets out_var raw_list)
         PARENT_SCOPE)
 endfunction()
 
-function(_qjs_ndebug_collect_ancestor_dirs out_var start_dir)
-    set(_dirs "")
-    set(_cur "${start_dir}")
+function(_qjs_ndebug_collect_ancestor_bin_dirs out_var start_bin_dir)
+    set(_bins "")
+    set(_cur "${start_bin_dir}")
+    get_filename_component(_top_src_real "${CMAKE_SOURCE_DIR}" REALPATH)
+    get_filename_component(_top_bin_real "${CMAKE_BINARY_DIR}" REALPATH)
     while(_cur)
-        get_filename_component(_real "${_cur}" REALPATH)
-        if(_real IN_LIST _dirs)
+        get_filename_component(_cur_real "${_cur}" REALPATH)
+        if(_cur_real IN_LIST _bins)
             break()
         endif()
-        list(APPEND _dirs "${_real}")
-        get_directory_property(_parent DIRECTORY "${_cur}" PARENT_DIRECTORY)
-        if(_parent AND NOT _parent STREQUAL "${_cur}")
-            set(_cur "${_parent}")
-        else()
-            set(_cur "")
+        list(APPEND _bins "${_cur_real}")
+        if(_cur_real STREQUAL "${_top_bin_real}")
+            break()
         endif()
+        get_directory_property(_parent_src DIRECTORY "${_cur}" PARENT_DIRECTORY)
+        if(NOT _parent_src)
+            break()
+        endif()
+        get_filename_component(_parent_src_real "${_parent_src}" REALPATH)
+        if(_parent_src_real STREQUAL "${_top_src_real}")
+            set(_cur "${CMAKE_BINARY_DIR}")
+            continue()
+        endif()
+        set(_next_bin "")
+        # Prefer the filesystem parent build directory matching _parent_src_real
+        # so two add_subdirectory(src bld_a) / add_subdirectory(src bld_b)
+        # instances of the same source directory resolve to the exact enclosing
+        # build directory.
+        set(_fs "${_cur}")
+        while(TRUE)
+            get_filename_component(_fs_parent "${_fs}" DIRECTORY)
+            if(NOT _fs_parent OR _fs_parent STREQUAL "${_fs}")
+                break()
+            endif()
+            set(_fs "${_fs_parent}")
+            if(EXISTS "${_fs}/CMakeFiles")
+                get_directory_property(_fs_src DIRECTORY "${_fs}" SOURCE_DIR)
+                if(_fs_src)
+                    get_filename_component(_fs_src_real "${_fs_src}" REALPATH)
+                    if(_fs_src_real STREQUAL "${_parent_src_real}")
+                        set(_next_bin "${_fs}")
+                        break()
+                    endif()
+                endif()
+            endif()
+            get_filename_component(_fs_real "${_fs}" REALPATH)
+            if(_fs_real STREQUAL "${_top_bin_real}")
+                break()
+            endif()
+        endwhile()
+        if(NOT _next_bin)
+            get_directory_property(_def_bin DIRECTORY "${_parent_src}" BINARY_DIR)
+            if(_def_bin)
+                set(_next_bin "${_def_bin}")
+            endif()
+        endif()
+        set(_cur "${_next_bin}")
     endwhile()
     set(${out_var}
-        "${_dirs}"
+        "${_bins}"
         PARENT_SCOPE)
 endfunction()
 
@@ -184,8 +226,14 @@ function(_qjs_ndebug_is_definitely_non_target_link out_var token)
     endif()
 endfunction()
 
-function(_qjs_ndebug_is_verified_target_in_scope out_var token in_ancestors decl_dir_real
-         known_targets_var)
+function(
+    _qjs_ndebug_is_verified_target_in_scope
+    out_var
+    token
+    in_ancestors
+    decl_bin_real
+    ancestor_bins_var
+    known_targets_var)
     if(token STREQUAL "" OR NOT token IN_LIST ${known_targets_var})
         set(${out_var}
             FALSE
@@ -193,18 +241,76 @@ function(_qjs_ndebug_is_verified_target_in_scope out_var token in_ancestors decl
         return()
     endif()
     if(in_ancestors)
+        # In the current build directory or an ancestor build directory, verify
+        # that token is actually visible in decl_bin_real and NOT a directory-
+        # private IMPORTED or private ALIAS target declared only in a strict
+        # descendant (e.g. sub/ between root/ and vm/).
+        list(FIND ${ancestor_bins_var} "${decl_bin_real}" _decl_idx)
+        if(_decl_idx LESS 0)
+            set(${out_var}
+                FALSE
+                PARENT_SCOPE)
+            return()
+        endif()
+        if(_decl_idx EQUAL 0)
+            set(${out_var}
+                TRUE
+                PARENT_SCOPE)
+            return()
+        endif()
+        get_target_property(_tok_alias "${token}" ALIASED_TARGET)
+        set(_tok_real "${token}")
+        if(_tok_alias)
+            set(_tok_real "${_tok_alias}")
+        endif()
+        get_target_property(_tok_imported "${_tok_real}" IMPORTED)
+        if(NOT _tok_imported)
+            set(${out_var}
+                TRUE
+                PARENT_SCOPE)
+            return()
+        endif()
+        get_target_property(_tok_global "${_tok_real}" IMPORTED_GLOBAL)
+        if(_tok_global)
+            set(${out_var}
+                TRUE
+                PARENT_SCOPE)
+            return()
+        endif()
+        if(_tok_alias)
+            # An ALIAS to a non-GLOBAL IMPORTED target is scoped to the alias's
+            # own declaring directory (which CMake does not expose separately from
+            # the aliased target's BINARY_DIR); cannot prove it is visible in a
+            # strict ancestor decl_bin_real.
+            set(${out_var}
+                FALSE
+                PARENT_SCOPE)
+            return()
+        endif()
+        get_target_property(_tok_bin "${_tok_real}" BINARY_DIR)
+        if(_tok_bin)
+            get_filename_component(_tok_bin_real "${_tok_bin}" REALPATH)
+            list(FIND ${ancestor_bins_var} "${_tok_bin_real}" _tok_idx)
+            if(NOT _tok_idx LESS _decl_idx)
+                set(${out_var}
+                    TRUE
+                    PARENT_SCOPE)
+                return()
+            endif()
+        endif()
         set(${out_var}
-            TRUE
+            FALSE
             PARENT_SCOPE)
         return()
     endif()
-    # In a sibling/foreign declaring directory (not an ancestor of the current
-    # directory), a target visible in the current directory (even a normal or
-    # IMPORTED GLOBAL target) can be shadowed by a same-named directory-private
-    # IMPORTED or ALIAS target in the declaring directory. Only confirm identity
-    # when token is NOT an ALIAS and was defined in the exact same declaring
-    # directory (CMake forbids duplicate target names in one directory).
-    if(NOT decl_dir_real)
+    # In a sibling/foreign declaring build directory (not an ancestor of the
+    # current directory), a target visible in the current directory (even a
+    # normal or IMPORTED GLOBAL target, or a second add_subdirectory() build
+    # instance of the same source directory) can be shadowed by a same-named
+    # directory-private IMPORTED or ALIAS target in decl_bin_real. Only confirm
+    # identity when token is NOT an ALIAS and was defined in the exact same
+    # BINARY_DIR (unique per add_subdirectory configuration instance).
+    if(NOT decl_bin_real)
         set(${out_var}
             FALSE
             PARENT_SCOPE)
@@ -217,10 +323,10 @@ function(_qjs_ndebug_is_verified_target_in_scope out_var token in_ancestors decl
             PARENT_SCOPE)
         return()
     endif()
-    get_target_property(_tok_src "${token}" SOURCE_DIR)
-    if(_tok_src)
-        get_filename_component(_tok_src_real "${_tok_src}" REALPATH)
-        if(_tok_src_real STREQUAL "${decl_dir_real}")
+    get_target_property(_tok_bin "${token}" BINARY_DIR)
+    if(_tok_bin)
+        get_filename_component(_tok_bin_real "${_tok_bin}" REALPATH)
+        if(_tok_bin_real STREQUAL "${decl_bin_real}")
             set(${out_var}
                 TRUE
                 PARENT_SCOPE)
@@ -237,7 +343,8 @@ function(
     out_var
     token
     in_ancestors
-    decl_dir_real
+    decl_bin_real
+    ancestor_bins_var
     known_targets_var
     is_target_only)
     if(token STREQUAL "")
@@ -246,22 +353,32 @@ function(
             PARENT_SCOPE)
         return()
     endif()
-    _qjs_ndebug_is_verified_target_in_scope(_is_verified "${token}" "${in_ancestors}"
-                                            "${decl_dir_real}" "${known_targets_var}")
+    _qjs_ndebug_is_verified_target_in_scope(
+        _is_verified "${token}" "${in_ancestors}" "${decl_bin_real}" "${ancestor_bins_var}"
+        "${known_targets_var}")
     if(_is_verified)
         set(${out_var}
             FALSE
             PARENT_SCOPE)
         return()
     endif()
+    if(TARGET "${token}")
+        # A target named "${token}" exists in the current directory scope, yet
+        # could not be verified as visible/identical in decl_bin_real (e.g. a
+        # private IMPORTED/ALIAS target declared only in a strict descendant
+        # between decl_bin_real and the current directory, or a same-named target
+        # from another build directory instance). Treat conservatively as opaque.
+        set(${out_var}
+            TRUE
+            PARENT_SCOPE)
+        return()
+    endif()
     if(is_target_only)
         # Target-only generator expressions ($<TARGET_NAME_IF_EXISTS:...>,
         # $<TARGET_NAME:...>, $<TARGET_EXISTS:...>) evaluate in the declaring
-        # directory scope of the link entry. In ancestor scopes every target
-        # (including private IMPORTED and private ALIAS targets) is visible here
-        # and already in known_targets_var; in sibling/foreign scopes a private
-        # IMPORTED or ALIAS target may exist (or shadow a same-named target from
-        # another directory) even though it is invisible here.
+        # directory scope of the link entry. In ancestor scopes when no target
+        # of this name exists here either, it is absent in decl_bin_real too;
+        # in sibling/foreign scopes a private target may still exist there.
         if(in_ancestors)
             set(${out_var}
                 FALSE
@@ -282,8 +399,8 @@ function(
     endif()
     if(in_ancestors)
         # In the current directory or any ancestor directory, every visible CMake
-        # target is already in known_targets_var. Any remaining bare name without
-        # "::" (e.g. sqlite3) is a plain system library name, not a target.
+        # target is visible here. Any remaining bare name without "::" (e.g.
+        # sqlite3) is a plain system library name, not a target.
         if(token MATCHES "::")
             set(${out_var}
                 TRUE
@@ -340,7 +457,8 @@ function(_qjs_ndebug_strip_ignored_link_genex out_var raw_entry)
         PARENT_SCOPE)
 endfunction()
 
-function(_qjs_ndebug_extract_link_targets out_var raw_links in_ancestors decl_dir_real)
+function(_qjs_ndebug_extract_link_targets out_var raw_links in_ancestors decl_bin_real
+         ancestor_bins_var)
     set(_found "")
     set(_scope_depth 0)
     foreach(_entry IN LISTS raw_links)
@@ -361,9 +479,9 @@ function(_qjs_ndebug_extract_link_targets out_var raw_links in_ancestors decl_di
             set(_entry_in_ancestors FALSE)
         endif()
         if(_scope_depth EQUAL 0)
-            set(_entry_decl_dir "${decl_dir_real}")
+            set(_entry_decl_bin "${decl_bin_real}")
         else()
-            set(_entry_decl_dir "")
+            set(_entry_decl_bin "")
         endif()
         _qjs_ndebug_strip_ignored_link_genex(_cleaned "${_entry}")
         if(_cleaned STREQUAL "")
@@ -382,8 +500,9 @@ function(_qjs_ndebug_extract_link_targets out_var raw_links in_ancestors decl_di
         endif()
         foreach(_cand IN LISTS _candidates)
             set(_cand_list "${_cand}")
-            _qjs_ndebug_is_verified_target_in_scope(_cand_ok "${_cand}" "${_entry_in_ancestors}"
-                                                    "${_entry_decl_dir}" _cand_list)
+            _qjs_ndebug_is_verified_target_in_scope(
+                _cand_ok "${_cand}" "${_entry_in_ancestors}" "${_entry_decl_bin}"
+                "${ancestor_bins_var}" _cand_list)
             if(_cand_ok)
                 list(APPEND _found "${_cand}")
             endif()
@@ -405,7 +524,8 @@ function(
     stub_targets_var
     existence_targets_var
     in_ancestors
-    decl_dir_real)
+    decl_bin_real
+    ancestor_bins_var)
     set(_kept "")
     set(_opaque "${${opaque_var}}")
     set(_all_visible_targets ${${stub_targets_var}} ${${existence_targets_var}})
@@ -428,17 +548,17 @@ function(
             set(_entry_in_ancestors FALSE)
         endif()
         if(_scope_depth EQUAL 0)
-            set(_entry_decl_dir "${decl_dir_real}")
+            set(_entry_decl_bin "${decl_bin_real}")
         else()
-            set(_entry_decl_dir "")
+            set(_entry_decl_bin "")
         endif()
         _qjs_ndebug_strip_ignored_link_genex(_no_link_only "${_entry}")
         if(_no_link_only STREQUAL "")
             continue()
         endif()
         _qjs_ndebug_is_verified_target_in_scope(
-            _is_verified_direct "${_no_link_only}" "${_entry_in_ancestors}" "${_entry_decl_dir}"
-            "${stub_targets_var}")
+            _is_verified_direct "${_no_link_only}" "${_entry_in_ancestors}" "${_entry_decl_bin}"
+            "${ancestor_bins_var}" "${stub_targets_var}")
         if(_is_verified_direct)
             list(APPEND _kept "${_no_link_only}")
         elseif(_no_link_only MATCHES [[\$<]])
@@ -447,17 +567,23 @@ function(
                 continue()
             endif()
             set(_entry_opaque FALSE)
-            # Check target-only wrappers in the declaring directory scope:
+            # Check target-only wrappers in the declaring build directory scope:
             # $<TARGET_NAME_IF_EXISTS:...> and $<TARGET_NAME:...> resolve in the
             # declaring scope (so a sibling SDK's private imported/alias target
-            # may exist or shadow a same-named target from another directory).
+            # or a descendant-only target may differ from the current scope).
             string(REGEX MATCHALL [[\$<(TARGET_NAME_IF_EXISTS|TARGET_NAME):[^<>]+>]] _tn_matches
                          "${_no_link_only}")
             foreach(_m IN LISTS _tn_matches)
                 string(REGEX REPLACE [[^\$\<(TARGET_NAME_IF_EXISTS|TARGET_NAME):([^<>]+)\>$]] "\\2"
                                      _tname "${_m}")
-                _qjs_ndebug_is_opaque_link_token(_tok_opaque "${_tname}" "${_entry_in_ancestors}"
-                                                 "${_entry_decl_dir}" "${stub_targets_var}" TRUE)
+                _qjs_ndebug_is_opaque_link_token(
+                    _tok_opaque
+                    "${_tname}"
+                    "${_entry_in_ancestors}"
+                    "${_entry_decl_bin}"
+                    "${ancestor_bins_var}"
+                    "${stub_targets_var}"
+                    TRUE)
                 if(_tok_opaque)
                     set(_entry_opaque TRUE)
                     if(NOT _opaque)
@@ -468,8 +594,14 @@ function(
             string(REGEX MATCHALL [[\$<TARGET_EXISTS:[^<>]+>]] _te_matches "${_no_link_only}")
             foreach(_m IN LISTS _te_matches)
                 string(REGEX REPLACE [[^\$\<TARGET_EXISTS:([^<>]+)\>$]] "\\1" _tname "${_m}")
-                _qjs_ndebug_is_opaque_link_token(_tok_opaque "${_tname}" "${_entry_in_ancestors}"
-                                                 "${_entry_decl_dir}" _all_visible_targets TRUE)
+                _qjs_ndebug_is_opaque_link_token(
+                    _tok_opaque
+                    "${_tname}"
+                    "${_entry_in_ancestors}"
+                    "${_entry_decl_bin}"
+                    "${ancestor_bins_var}"
+                    _all_visible_targets
+                    TRUE)
                 if(_tok_opaque)
                     set(_entry_opaque TRUE)
                     if(NOT _opaque)
@@ -508,8 +640,14 @@ function(
                 elseif(_tok STREQUAL ":")
                     continue()
                 endif()
-                _qjs_ndebug_is_opaque_link_token(_tok_opaque "${_tok}" "${_entry_in_ancestors}"
-                                                 "${_entry_decl_dir}" "${stub_targets_var}" FALSE)
+                _qjs_ndebug_is_opaque_link_token(
+                    _tok_opaque
+                    "${_tok}"
+                    "${_entry_in_ancestors}"
+                    "${_entry_decl_bin}"
+                    "${ancestor_bins_var}"
+                    "${stub_targets_var}"
+                    FALSE)
                 if(_tok_opaque)
                     set(_entry_opaque TRUE)
                     if(NOT _opaque)
@@ -522,8 +660,13 @@ function(
             endif()
         else()
             _qjs_ndebug_is_opaque_link_token(
-                _tok_opaque "${_no_link_only}" "${_entry_in_ancestors}" "${_entry_decl_dir}"
-                "${stub_targets_var}" FALSE)
+                _tok_opaque
+                "${_no_link_only}"
+                "${_entry_in_ancestors}"
+                "${_entry_decl_bin}"
+                "${ancestor_bins_var}"
+                "${stub_targets_var}"
+                FALSE)
             if(_tok_opaque AND NOT _opaque)
                 set(_opaque "${_no_link_only}")
             endif()
@@ -570,12 +713,12 @@ function(
     _qjs_ndebug_collect_queried_targets(_queried_targets _definitions)
     _qjs_ndebug_collect_queried_targets(_queried_targets _raw_links)
 
-    _qjs_ndebug_collect_ancestor_dirs(_ancestor_dirs "${CMAKE_CURRENT_SOURCE_DIR}")
-    get_filename_component(_cur_dir_real "${CMAKE_CURRENT_SOURCE_DIR}" REALPATH)
+    _qjs_ndebug_collect_ancestor_bin_dirs(_ancestor_bins "${CMAKE_CURRENT_BINARY_DIR}")
+    get_filename_component(_cur_bin_real "${CMAKE_CURRENT_BINARY_DIR}" REALPATH)
 
     # Walk directory LINK_LIBRARIES inside the current directory scope so parent
     # INTERFACE libraries and scope-verified targets are mirrored as stubs.
-    _qjs_ndebug_extract_link_targets(_queue "${_raw_links}" TRUE "${_cur_dir_real}")
+    _qjs_ndebug_extract_link_targets(_queue "${_raw_links}" TRUE "${_cur_bin_real}" _ancestor_bins)
     set(_stubs "")
     while(_queue)
         list(POP_FRONT _queue _dep)
@@ -599,17 +742,17 @@ function(
             if(_dep_alias)
                 set(_dep_real_tgt "${_dep_alias}")
             endif()
-            get_target_property(_dep_src_dir "${_dep_real_tgt}" SOURCE_DIR)
+            get_target_property(_dep_bin_dir "${_dep_real_tgt}" BINARY_DIR)
             set(_dep_in_ancestors FALSE)
-            set(_dep_src_real "")
-            if(_dep_src_dir)
-                get_filename_component(_dep_src_real "${_dep_src_dir}" REALPATH)
-                if(_dep_src_real IN_LIST _ancestor_dirs)
+            set(_dep_bin_real "")
+            if(_dep_bin_dir)
+                get_filename_component(_dep_bin_real "${_dep_bin_dir}" REALPATH)
+                if(_dep_bin_real IN_LIST _ancestor_bins)
                     set(_dep_in_ancestors TRUE)
                 endif()
             endif()
             _qjs_ndebug_extract_link_targets(_next "${_dep_links}" "${_dep_in_ancestors}"
-                                             "${_dep_src_real}")
+                                             "${_dep_bin_real}" _ancestor_bins)
             foreach(_n IN LISTS _next)
                 if(NOT _n IN_LIST _stubs)
                     list(APPEND _queue "${_n}")
@@ -638,7 +781,8 @@ function(
         _stubs
         _existence_stubs
         TRUE
-        "${_cur_dir_real}")
+        "${_cur_bin_real}"
+        _ancestor_bins)
 
     set(_stub_props_content "")
     foreach(_dep IN LISTS _stubs)
@@ -670,12 +814,12 @@ function(
             if(_dep_alias)
                 set(_dep_real_tgt "${_dep_alias}")
             endif()
-            get_target_property(_dep_src_dir "${_dep_real_tgt}" SOURCE_DIR)
+            get_target_property(_dep_bin_dir "${_dep_real_tgt}" BINARY_DIR)
             set(_dep_in_ancestors FALSE)
-            set(_dep_src_real "")
-            if(_dep_src_dir)
-                get_filename_component(_dep_src_real "${_dep_src_dir}" REALPATH)
-                if(_dep_src_real IN_LIST _ancestor_dirs)
+            set(_dep_bin_real "")
+            if(_dep_bin_dir)
+                get_filename_component(_dep_bin_real "${_dep_bin_dir}" REALPATH)
+                if(_dep_bin_real IN_LIST _ancestor_bins)
                     set(_dep_in_ancestors TRUE)
                 endif()
             endif()
@@ -686,7 +830,8 @@ function(
                 _stubs
                 _existence_stubs
                 "${_dep_in_ancestors}"
-                "${_dep_src_real}")
+                "${_dep_bin_real}"
+                _ancestor_bins)
             if(_d_links)
                 string(APPEND _stub_props_content
                        "set_property(TARGET \"${_dep_esc}\" PROPERTY INTERFACE_LINK_LIBRARIES")

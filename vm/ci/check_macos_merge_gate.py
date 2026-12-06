@@ -1852,8 +1852,155 @@ def check_x86_debug_and_pregen_ndebug(
                     f"Sibling private target/alias ({pname}) consumer 21 * 2 != 42: rc={out.returncode} out={out.stdout!r}"
                 )
 
+    # 15A: Same SDK source directory configured into TWO build directories (sdk_a private
+    # SDK::opts -UNDEBUG linked by sdk_pub; sdk_b IMPORTED GLOBAL SDK::opts -Wall):
+    # BINARY_DIR identity MUST distinguish the two instances so Release AUTO falls back to PORTABLE!
+    dup_case = work / "x86_same_src_two_blds"
+    dup_src = dup_case / "src"
+    (dup_src / "sdk").mkdir(parents=True, exist_ok=True)
+    (dup_src / "consumer.c").write_text(sib_consumer_src, encoding="utf-8")
+    (dup_src / "sdk/CMakeLists.txt").write_text(
+        "if(SDK_MAKE_GLOBAL)\n"
+        "  add_library(SDK::opts INTERFACE IMPORTED GLOBAL)\n"
+        "  set_target_properties(SDK::opts PROPERTIES INTERFACE_COMPILE_OPTIONS -Wall)\n"
+        "else()\n"
+        "  add_library(SDK::opts INTERFACE IMPORTED)\n"
+        "  set_target_properties(SDK::opts PROPERTIES INTERFACE_COMPILE_OPTIONS -UNDEBUG)\n"
+        "  add_library(sdk_dup_pub INTERFACE)\n"
+        "  target_link_libraries(sdk_dup_pub INTERFACE SDK::opts)\n"
+        "endif()\n",
+        encoding="utf-8",
+    )
+    (dup_src / "CMakeLists.txt").write_text(
+        "cmake_minimum_required(VERSION 3.20)\n"
+        "project(gate_x86_same_src_two_blds LANGUAGES C)\n"
+        "set(SDK_MAKE_GLOBAL OFF)\n"
+        "add_subdirectory(sdk sdk_a)\n"
+        "set(SDK_MAKE_GLOBAL ON)\n"
+        "add_subdirectory(sdk sdk_b)\n"
+        "link_libraries(sdk_dup_pub)\n"
+        'set(QJS_BUILD_CLI OFF CACHE BOOL "" FORCE)\n'
+        'set(QJS_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)\n'
+        'set(QJS_PROPERTY_IC ON CACHE BOOL "" FORCE)\n'
+        f'set(QJS_DEBUGGER {debugger} CACHE BOOL "" FORCE)\n'
+        'set(QJS_USE_PREGEN_ASM ON CACHE BOOL "" FORCE)\n'
+        f'set(QJS_PREGEN_DIR "{pregen_dir.as_posix()}" CACHE PATH "" FORCE)\n'
+        'set(QJS_FRAME_BACKEND "AUTO" CACHE STRING "" FORCE)\n'
+        f'add_subdirectory("{vm_source.as_posix()}" qjs_sub)\n'
+        "add_executable(gate_consumer consumer.c)\n"
+        "target_link_libraries(gate_consumer PRIVATE quickjs-turbo::qjs)\n",
+        encoding="utf-8",
+    )
+    dup_bld = dup_case / "bld"
+    cfg_dup = _run(
+        [
+            "cmake",
+            "-S",
+            str(dup_src),
+            "-B",
+            str(dup_bld),
+            "-G",
+            "Ninja",
+            "-DCMAKE_BUILD_TYPE=Release",
+            "-DCMAKE_OSX_ARCHITECTURES=x86_64",
+            "-DCMAKE_OSX_DEPLOYMENT_TARGET=13.0",
+        ]
+    )
+    if cfg_dup.returncode != 0:
+        raise AssertionError(
+            f"[x86_64/same_src_two_blds] configure failed:\n{cfg_dup.stdout}\n{cfg_dup.stderr}"
+        )
+    dup_backend = json.loads((dup_bld / "qjs_sub/interpreter-backend.json").read_text("utf-8"))
+    if dup_backend["effective"] != "PORTABLE":
+        raise AssertionError(
+            f"Expected PORTABLE when same SDK source is added to two build dirs, got {dup_backend}"
+        )
+    bld_dup = _run(
+        ["cmake", "--build", str(dup_bld), "--parallel", "4", "--target", "gate_consumer"]
+    )
+    if bld_dup.returncode != 0:
+        raise AssertionError(
+            f"[x86_64/same_src_two_blds] build failed:\n{bld_dup.stdout}\n{bld_dup.stderr}"
+        )
+    if run_native:
+        out = _run([str(dup_bld / "gate_consumer")])
+        if out.returncode != 0 or out.stdout.strip() != "42":
+            raise AssertionError(
+                f"Same-src two-blds consumer 21 * 2 != 42: rc={out.returncode} out={out.stdout!r}"
+            )
+
+    # 15B: Parent interface in root/ references $<TARGET_NAME_IF_EXISTS:Sub::opts> declared
+    # ONLY as a private IMPORTED target in child sub/ (enclosing qjs_sub/) with NDEBUG:
+    # Debug AUTO MUST NOT mistake Sub::opts as visible in root/ and MUST fall back to PORTABLE!
+    pchild_case = work / "x86_parent_opt_child_priv"
+    pchild_src = pchild_case / "src"
+    (pchild_src / "sub").mkdir(parents=True, exist_ok=True)
+    (pchild_src / "sub/consumer.c").write_text(sib_consumer_src, encoding="utf-8")
+    (pchild_src / "CMakeLists.txt").write_text(
+        "cmake_minimum_required(VERSION 3.20)\n"
+        "project(gate_x86_parent_opt_child_priv LANGUAGES C)\n"
+        "add_library(parent_opt_iface INTERFACE)\n"
+        "target_link_libraries(parent_opt_iface INTERFACE $<TARGET_NAME_IF_EXISTS:Sub::opts>)\n"
+        "link_libraries(parent_opt_iface)\n"
+        "add_subdirectory(sub)\n",
+        encoding="utf-8",
+    )
+    (pchild_src / "sub/CMakeLists.txt").write_text(
+        "add_library(Sub::opts INTERFACE IMPORTED)\n"
+        "set_target_properties(Sub::opts PROPERTIES INTERFACE_COMPILE_DEFINITIONS NDEBUG)\n"
+        'set(QJS_BUILD_CLI OFF CACHE BOOL "" FORCE)\n'
+        'set(QJS_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)\n'
+        'set(QJS_PROPERTY_IC ON CACHE BOOL "" FORCE)\n'
+        f'set(QJS_DEBUGGER {debugger} CACHE BOOL "" FORCE)\n'
+        'set(QJS_USE_PREGEN_ASM OFF CACHE BOOL "" FORCE)\n'
+        'set(QJS_FRAME_BACKEND "AUTO" CACHE STRING "" FORCE)\n'
+        f'add_subdirectory("{vm_source.as_posix()}" qjs_sub)\n'
+        "add_executable(gate_consumer consumer.c)\n"
+        "target_link_libraries(gate_consumer PRIVATE quickjs-turbo::qjs)\n",
+        encoding="utf-8",
+    )
+    pchild_bld = pchild_case / "bld"
+    cfg_pc = _run(
+        [
+            "cmake",
+            "-S",
+            str(pchild_src),
+            "-B",
+            str(pchild_bld),
+            "-G",
+            "Ninja",
+            "-DCMAKE_BUILD_TYPE=Debug",
+            "-DCMAKE_OSX_ARCHITECTURES=x86_64",
+            "-DCMAKE_OSX_DEPLOYMENT_TARGET=13.0",
+        ]
+    )
+    if cfg_pc.returncode != 0:
+        raise AssertionError(
+            f"[x86_64/parent_opt_child_priv] configure failed:\n{cfg_pc.stdout}\n{cfg_pc.stderr}"
+        )
+    pc_backend = json.loads(
+        (pchild_bld / "sub/qjs_sub/interpreter-backend.json").read_text("utf-8")
+    )
+    if pc_backend["effective"] != "PORTABLE":
+        raise AssertionError(
+            f"Expected PORTABLE when parent interface references child-only private Sub::opts, got {pc_backend}"
+        )
+    bld_pc = _run(
+        ["cmake", "--build", str(pchild_bld), "--parallel", "4", "--target", "gate_consumer"]
+    )
+    if bld_pc.returncode != 0:
+        raise AssertionError(
+            f"[x86_64/parent_opt_child_priv] build failed:\n{bld_pc.stdout}\n{bld_pc.stderr}"
+        )
+    if run_native:
+        out = _run([str(pchild_bld / "sub/gate_consumer")])
+        if out.returncode != 0 or out.stdout.strip() != "42":
+            raise AssertionError(
+                f"Parent-opt child-priv consumer 21 * 2 != 42: rc={out.returncode} out={out.stdout!r}"
+            )
+
     print(
-        f"MERGE_GATE_X86_DEBUG_ABI_OK executed={run_native} iface_ndebug=OK target_type_wall=OK sibling_sdk_parent_fn_var=OK opt_dep=OK target_exists_visibility=OK sib_opt_hidden=OK syslib_sqlite3=OK sib_priv_alias_and_sqlite3=OK"
+        f"MERGE_GATE_X86_DEBUG_ABI_OK executed={run_native} iface_ndebug=OK target_type_wall=OK sibling_sdk_parent_fn_var=OK opt_dep=OK target_exists_visibility=OK sib_opt_hidden=OK syslib_sqlite3=OK sib_priv_alias_and_sqlite3=OK same_src_two_blds=OK parent_opt_child_priv=OK"
     )
 
 
