@@ -194,16 +194,23 @@ c_entry_src = (
     Path(__file__).resolve().parents[2] / "src/arm64/linux/interpreter-c-entry-fast.inc"
 ).read_text(encoding="utf-8")
 adapted_entry = adapt_c_entry_fast(c_entry_src)
-for expected_fn in (
+for expected_tok in (
     "js_arm_zero_sf_builtin",
     "js_arm_zero_sf_extra",
     "js_arm_bound_fast",
     "js_arm_ctor_func_fast",
+    '#include "src/arm64/macos/fast-slow-host-tail.inc"',
+):
+    assert expected_tok in adapted_entry, expected_tok
+tail_inc = (
+    Path(__file__).resolve().parents[2] / "src/arm64/macos/fast-slow-host-tail.inc"
+).read_text(encoding="utf-8")
+for expected_fn in (
     "JS_FrameMacosArm64HostDirectValue",
     "JS_FrameMacosArm64HostValue",
     "JS_MacosArm64FastSlowStep",
 ):
-    assert expected_fn in adapted_entry, expected_fn
+    assert expected_fn in tail_inc, expected_fn
 
 verify_hot_opt_section(
     dict(addr=0x100100000, size=4096, flags=S_ATTR_PURE_INSTRUCTIONS | 0x400),

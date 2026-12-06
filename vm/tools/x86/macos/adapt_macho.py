@@ -1,10 +1,28 @@
 """Deterministic ELF/GCC -> Mach-O/Clang adapter for generated x86-64 SysV sources."""
 
-import hashlib
 import json
 from pathlib import Path
 import re
 import shutil
+import sys
+
+_TOOLS_DIR = str(Path(__file__).resolve().parents[2])
+if _TOOLS_DIR not in sys.path:
+    sys.path.insert(0, _TOOLS_DIR)
+
+from common.macho.c_adapt import (
+    ALIAS_DECL_RE,
+    ATTR_BLOCK_RE,
+    COMMON_HOT_INLINE_REWRITES as HOT_INLINE_REWRITES,
+    FAST_SLOW_OP_GUARD_RE,
+    apply_inline_rewrites,
+    expose_hidden_static_functions,
+    map_c_section as _common_map_c_section,
+    parse_alias_match,
+    rewrite_attr_block,
+    rewrite_includes,
+    sha,
+)
 
 ASM_SECTION_MAP = {
     ".text.qjs_linux_vm": "__TEXT,__qjs_vm,regular,pure_instructions",
@@ -41,19 +59,8 @@ ASM_SECTION_MAP = {
 
 DROP_SECTIONS = frozenset({".note.GNU-stack", ".note.gnu.property"})
 
-C_SECTION_RE = re.compile(r'section\("([^"]+)"\)')
-ATTR_BLOCK_RE = re.compile(r"__attribute__\(\(([^()]*(?:\([^()]*\)[^()]*)*)\)\)")
-ALIAS_DECL_RE = re.compile(
-    r'extern\s+__typeof__\((\w+)\)\s+(\w+)\s*\n?\s*__attribute__\(\(\s*alias\("(\w+)"\)\s*,\s*visibility\("hidden"\)\s*\)\)\s*;'
-)
 LEAQ_RIP_RE = re.compile(r'(__asm__[^(]*\("lea[q]?\s+)([A-Za-z_][A-Za-z0-9_]*)(\(%%rip\))')
-INCLUDE_ANY_RE = re.compile(r'^(\s*#include\s+")([^"\n]+)(")', re.M)
-MACRO_SRC_RE = re.compile(r'^(\s*#define\s+\w+\s+")(src/[^"\n]+)(")', re.M)
 FAST_SLOW_OP_DEF_RE = re.compile(r"^\s*#\s*define\s+QJS_FAST_SLOW_OP_ATTR\b", re.M)
-FAST_SLOW_OP_GUARD_RE = re.compile(
-    r"^(\s*#\s*if\s+)defined\(\s*__ELF__\s*\)(\s*\n\s*#\s*define\s+QJS_FAST_SLOW_OP_ATTR\b)",
-    re.M,
-)
 FAST_SLOW_OP_REWRITTEN_RE = re.compile(
     r"^\s*#\s*if\s+defined\(\s*__ELF__\s*\)\s*\|\|\s*defined\(\s*__APPLE__\s*\)\s*\n"
     r"\s*#\s*define\s+QJS_FAST_SLOW_OP_ATTR\b",
@@ -61,132 +68,21 @@ FAST_SLOW_OP_REWRITTEN_RE = re.compile(
 )
 
 
-def sha(path):
-    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
-
-
 def map_c_section(name):
-    if "," in name:
-        return name
-    if name == "qjs_virtual_text":
-        return "__TEXT,__qjs_varg"
-    if name in (".qjs_linux_opt", ".text.qjs_linux_opt"):
-        return "__TEXT,__qjs_opt,regular,pure_instructions"
-    if name.startswith(
-        (
-            ".text.",
-            ".text$",
-            ".qjsvm",
-            ".qjsprop",
-            ".qjslng",
-            ".qjscmp$C",
-            ".qjscmp$S",
-            ".qjssrc",
-            ".qjsleaf",
-            ".qjsjson",
-            ".qjscbck",
-            ".qjscbwr",
-            ".qzzec",
-        )
-    ):
-        return "__TEXT,__qjs_text"
-    if name.startswith((".rodata.", ".qjsro")):
-        return "__TEXT,__const"
-    if name.startswith(
-        (
-            ".data.",
-            ".data$",
-            ".bss.",
-            ".qjscmp$D",
-            ".qjsacm",
-            ".qjscbmt",
-            ".qjsem",
-            ".qjslfm",
-            ".qjspmet",
-            ".qjsrfm",
-            ".qjsrmet",
-            ".qjzzpm",
-            ".qzzem",
-        )
-    ):
-        return "__DATA,__qjs_data"
-    raise ValueError("Unmapped ELF C section name for Mach-O: " + name)
+    return _common_map_c_section(name, pure_code_attrs=False, target_label="Mach-O")
 
 
 def _rewrite_attr_block(match):
-    inner = match.group(1)
-    inner = C_SECTION_RE.sub(lambda m: f'section("{map_c_section(m.group(1))}")', inner)
-    inner = re.sub(r"\bnoipa\b", "noinline", inner)
-    return f"__attribute__(({inner}))"
+    return rewrite_attr_block(match, map_c_section, strip_tls_model=False)
 
 
 def _rewrite_alias(match):
-    typeof_sym, alias_name, target_sym = match.group(1), match.group(2), match.group(3)
-    if typeof_sym != target_sym:
-        raise ValueError(f"Unexpected alias target mismatch: {typeof_sym} vs {target_sym}")
+    typeof_sym, alias_name, target_sym = parse_alias_match(match)
     return (
         f'extern __typeof__({typeof_sym}) {alias_name} __attribute__((visibility("hidden")));\n'
         f'__asm__(".globl _{alias_name}\\n.private_extern _{alias_name}\\n'
         f'_{alias_name} = _{target_sym}\\n");'
     )
-
-
-HOT_INLINE_REWRITES = (
-    (
-        "js_str_key_cache_probe",
-        "static inline bool js_str_key_cache_probe(",
-        "static inline __attribute__((always_inline)) bool js_str_key_cache_probe(",
-        1,
-    ),
-    (
-        "js_linux_regexp_empty_guard",
-        "static QJS_LINUX_REGEXP_CODE bool js_linux_regexp_empty_guard(",
-        "static inline __attribute__((always_inline)) bool js_linux_regexp_empty_guard(",
-        1,
-    ),
-    (
-        "js_linux_regexp_split_guard",
-        "static QJS_LINUX_REGEXP_CODE bool js_linux_regexp_split_guard(",
-        "static inline __attribute__((always_inline)) bool js_linux_regexp_split_guard(",
-        1,
-    ),
-    (
-        "js_linux_try_dense_next",
-        "static bool js_linux_try_dense_next(",
-        "static inline __attribute__((always_inline)) bool js_linux_try_dense_next(",
-        2,
-    ),
-    (
-        "qjs_fast_op_idx_to_str",
-        "static inline JSValue qjs_fast_op_idx_to_str(",
-        "static inline __attribute__((always_inline)) JSValue qjs_fast_op_idx_to_str(",
-        1,
-    ),
-    (
-        "qjs_int_to_string_fast",
-        "static inline JSValue qjs_int_to_string_fast(",
-        "static inline __attribute__((always_inline)) JSValue qjs_int_to_string_fast(",
-        1,
-    ),
-    (
-        "js_new_string_char",
-        "static JSValue js_new_string_char(",
-        "static inline __attribute__((always_inline)) JSValue js_new_string_char(",
-        1,
-    ),
-    (
-        "qjs_json_buf_ensure8",
-        "static inline int qjs_json_buf_ensure8(",
-        "static inline __attribute__((always_inline)) int qjs_json_buf_ensure8(",
-        1,
-    ),
-    (
-        "qjs_json_putc8_fast",
-        "static inline int qjs_json_putc8_fast(",
-        "static inline __attribute__((always_inline)) int qjs_json_putc8_fast(",
-        1,
-    ),
-)
 
 
 def adapt_c_text(
@@ -218,12 +114,7 @@ def adapt_c_text(
     text = text.replace("result.d /= (double)scale;", "result.d /= (double)(int64_t)scale;")
     # Restore inlining of small hot internal static helpers that Apple Clang
     # leaves out-of-line due to noipa->noinline conversion or forward decls.
-    for key, old_sig, new_sig, _expected in HOT_INLINE_REWRITES:
-        n = text.count(old_sig)
-        if n:
-            text = text.replace(old_sig, new_sig)
-            if inline_counts is not None:
-                inline_counts[key] = inline_counts.get(key, 0) + n
+    text = apply_inline_rewrites(text, HOT_INLINE_REWRITES, inline_counts=inline_counts)
     if is_foundation:
         need_fast_slow_op = (
             require_fast_slow_op or "QJS_FAST_SLOW_OP_ATTR" in text or "fast-slow-ops.inc" in text
@@ -238,21 +129,12 @@ def adapt_c_text(
         # Expose js_function_apply and js_function_call with hidden linkage so
         # Mach-O symbol aliases (_qjs_linux_core_js_function_{apply,call}) resolve
         # to the exact same addresses without GCC __attribute__((alias(...))).
-        for fn in ("js_function_apply", "js_function_call"):
-            old = f"static JSValue {fn}("
-            if text.count(old) < 1:
-                raise ValueError("Expected static definition for Mach-O alias target: " + fn)
-            text = text.replace(
-                old,
-                f'__attribute__((used, noinline, visibility("hidden"))) JSValue {fn}(',
-            )
-        for fn in ("js_string_charCodeAt", "js_object_create", "js_reflect_apply"):
-            old = f"static JSValue {fn}("
-            if text.count(old) >= 1:
-                text = text.replace(
-                    old,
-                    f'__attribute__((used, noinline, visibility("hidden"))) JSValue {fn}(',
-                )
+        text = expose_hidden_static_functions(
+            text, ("js_function_apply", "js_function_call"), required=True
+        )
+        text = expose_hidden_static_functions(
+            text, ("js_string_charCodeAt", "js_object_create", "js_reflect_apply"), required=False
+        )
     if is_arguments:
         old = "static FRAME_CODE bool js_frame_arguments_push("
         if text.count(old) != 1:
@@ -297,28 +179,7 @@ def adapt_c_tree(source, output):
         return out_rel
 
     def _rewrite_includes(text, current_dir):
-        def repl_include(m):
-            inc = m.group(2)
-            if inc.startswith("src/"):
-                new_rel = adapt_included_rel(inc)
-                return f"{m.group(1)}{new_rel or inc}{m.group(3)}"
-            if current_dir is not None:
-                sibling = (current_dir / inc).resolve()
-                if sibling.is_file() and sibling.is_relative_to(source):
-                    rel = sibling.relative_to(source).as_posix()
-                    new_rel = adapt_included_rel(rel)
-                    return f"{m.group(1)}{new_rel or rel}{m.group(3)}"
-            return m.group(0)
-
-        def repl_macro(m):
-            new_rel = adapt_included_rel(m.group(2))
-            if new_rel:
-                return f"{m.group(1)}{new_rel}{m.group(3)}"
-            return m.group(0)
-
-        text = INCLUDE_ANY_RE.sub(repl_include, text)
-        text = MACRO_SRC_RE.sub(repl_macro, text)
-        return text
+        return rewrite_includes(text, current_dir, source, adapt_included_rel)
 
     vm_json = output / "VM.json"
     require_fast_slow_op = bool(

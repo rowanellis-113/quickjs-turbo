@@ -1,79 +1,6 @@
 # Native macOS ARM64 (Darwin/Mach-O) generation is a normal dependency edge before core compilation.
 enable_language(ASM)
-if(QJS_INTERP_FRAME_SCALAR_OPS)
-    list(APPEND qjs_defines QJS_AARCH64_SCALAR_OPS)
-endif()
-if(QJS_INTERP_FRAME_CALL_LEAVES)
-    list(APPEND qjs_defines QJS_AARCH64_CALL_LEAVES)
-endif()
-if(QJS_INTERP_FRAME_STRING_WORKERS)
-    list(APPEND qjs_defines QJS_AARCH64_STRING_WORKERS)
-endif()
-if(QJS_INTERP_FRAME_NATIVE_NUMERIC)
-    list(APPEND qjs_defines QJS_AARCH64_NUMERIC_WORKERS)
-endif()
-if(QJS_INTERP_FRAME_COMPILER_PROJECTION AND QJS_BACKPORT_CONTEXT_OOM)
-    list(APPEND qjs_defines QJS_AARCH64_COMPILER_PROJECTION)
-endif()
-set(qjs_arm_indexed_enabled OFF)
-if(QJS_INTERP_FRAME_INDEXED
-   AND (QJS_INTERP_FRAME_CONSTRUCT_CONTINUATION
-        OR QJS_INTERP_FRAME_ITERATORS
-        OR QJS_INTERP_FRAME_CALL_FORWARD))
-    set(qjs_arm_indexed_enabled ON)
-    list(APPEND qjs_defines QJS_AARCH64_INDEXED)
-endif()
-if(QJS_INTERP_FRAME_STACK_INSERT AND qjs_arm_indexed_enabled)
-    list(APPEND qjs_defines QJS_AARCH64_STACK_INSERT)
-endif()
-set(qjs_arm_arguments_enabled OFF)
-if(QJS_INTERP_FRAME_ARGUMENTS
-   AND QJS_INTERP_FRAME_CALL_FORWARD
-   AND QJS_INTERP_FRAME_CONSTRUCT_CONTINUATION)
-    set(qjs_arm_arguments_enabled ON)
-    list(APPEND qjs_defines QJS_AARCH64_ARGUMENTS)
-endif()
-set(qjs_arm_varargs_enabled OFF)
-if(QJS_INTERP_FRAME_VARARGS
-   AND qjs_arm_arguments_enabled
-   AND QJS_INTERP_FRAME_ITERATORS)
-    set(qjs_arm_varargs_enabled ON)
-    list(APPEND qjs_defines QJS_AARCH64_VARARGS)
-endif()
-set(qjs_arm_literals_enabled OFF)
-if(QJS_INTERP_FRAME_LITERALS AND qjs_arm_indexed_enabled)
-    set(qjs_arm_literals_enabled ON)
-    list(APPEND qjs_defines QJS_AARCH64_LITERALS)
-endif()
-if(QJS_INTERP_FRAME_NATIVE_NULL_PROTO)
-    list(APPEND qjs_defines QJS_AARCH64_NULL_PROTO)
-endif()
-if(QJS_INTERP_FRAME_ARRAY_SORT)
-    list(APPEND qjs_defines QJS_AARCH64_ARRAY_WORKERS)
-endif()
-if(QJS_INTERP_FRAME_CALL_FORWARD)
-    list(APPEND qjs_defines QJS_AARCH64_FORWARDING)
-endif()
-if(QJS_INTERP_FRAME_ARRAY_OWN)
-    list(APPEND qjs_defines QJS_AARCH64_ARRAY_OWN)
-endif()
-if(QJS_INTERP_FRAME_CONSTRUCT_CONTINUATION
-   OR QJS_INTERP_FRAME_ITERATORS
-   OR QJS_INTERP_FRAME_CALL_FORWARD)
-    list(APPEND qjs_defines QJS_AARCH64_EXTENDED_CALLS)
-endif()
-if(QJS_INTERP_FRAME_ITERATORS)
-    list(APPEND qjs_defines QJS_AARCH64_ITERATORS)
-endif()
-if(QJS_INTERP_FRAME_CONSTRUCT_CONTINUATION)
-    list(APPEND qjs_defines QJS_AARCH64_CONSTRUCTORS QJS_LINUX_CONSTRUCT_CONTINUATION)
-endif()
-if(QJS_INTERP_FRAME_COMPARISONS)
-    list(APPEND qjs_defines QJS_AARCH64_COMPARISONS)
-endif()
-if(QJS_INTERP_FRAME_GLOBAL_BINDING)
-    list(APPEND qjs_defines QJS_AARCH64_GLOBAL_BINDING)
-endif()
+include("${CMAKE_CURRENT_LIST_DIR}/../FeatureDefines.cmake")
 set(qjs_arm_vm_dir "${CMAKE_CURRENT_BINARY_DIR}/generated/aarch64-vm")
 set(qjs_arm_vm_core "${qjs_arm_vm_dir}/quickjs-aarch64.c")
 set(qjs_arm_vm_assembly "${qjs_arm_vm_dir}/interpreter-aarch64-number-dataflow.S")
@@ -135,7 +62,8 @@ add_custom_command(
            "${qjs_arm_vm_dir}/interpreter-aarch64-complete-ops.inc"
            "${qjs_arm_vm_dir}/FAST-VM.json"
     # Headers included transitively by the generated translation units must all have a producer.
-    BYPRODUCTS "${qjs_arm_vm_dir}/interpreter-aarch64-admission.h"
+    BYPRODUCTS "${qjs_arm_vm_dir}/macos-arm64-tls-ic.h"
+               "${qjs_arm_vm_dir}/interpreter-aarch64-admission.h"
                "${qjs_arm_vm_dir}/interpreter-aarch64-array-own.h"
                "${qjs_arm_vm_dir}/interpreter-aarch64-c-entry.h"
                "${qjs_arm_vm_dir}/interpreter-aarch64-captured-readonly.h"

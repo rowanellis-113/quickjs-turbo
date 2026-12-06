@@ -91,21 +91,10 @@ set(QJS_INTERP_FRAME_INTERNAL_ENTRY ${QJS_ENABLE_INTERP_FRAME})
 foreach(feature TAIL_ENTRY INLINE_WINDOW ITERATOR_LITERAL LEAF_ENTRY)
     set(QJS_INTERP_FRAME_${feature} OFF)
 endforeach()
-option(QJS_INTERP_FRAME_GLOBAL_BINDING
-       "Native global cells,activation hints and resolved Symbol continuations" ON)
+include("${CMAKE_CURRENT_LIST_DIR}/FeatureOptions.cmake")
 if(NOT QJS_ENABLE_INTERP_FRAME)
     set(QJS_INTERP_FRAME_GLOBAL_BINDING OFF)
 endif()
-option(QJS_INTERP_FRAME_COMPARISONS "Complete native loose/strict and C identity comparison family"
-       ON)
-option(QJS_INTERP_FRAME_CONSTRUCT_CONTINUATION
-       "Ordinary same-activation construction and complete cleanup" ON)
-option(QJS_INTERP_FRAME_ITERATORS "Complete synchronous iterator/checkpoint and dense-array family"
-       ON)
-option(QJS_INTERP_FRAME_CALL_FORWARD "Logical Function.call forwarding family (experimental)" ON)
-option(QJS_INTERP_FRAME_ARRAY_OWN "Native ordinary numeric-array own-data leaf" ON)
-option(QJS_AARCH64_VM_INSTRUMENT
-       "Instrument completed ARM64 VM activations for functional path proof" OFF)
 message(
     STATUS "QuickJS frame backend: ${QJS_FRAME_BACKEND_EFFECTIVE} (requested ${frame_requested})")
 file(
@@ -113,28 +102,3 @@ file(
     "{\"schema\":1,\"requested\":\"${frame_requested}\",\"effective\":\"${QJS_FRAME_BACKEND_EFFECTIVE}\",\"fallback_reason\":\"${frame_unavailable}\",\"qualification\":\"build receipt only; source-bound acceptance in docs/architecture/arm64/LINUX-AARCH64-RELEASE.txt\"}\n"
 )
 set(QJS_BACKPORT_PORTABLE_REGEXP_REQUIRED ON)
-
-option(QJS_INTERP_FRAME_ARRAY_SORT
-       "Complete array copy and default/cached/prepared sort C owners (experimental)" ON)
-
-option(QJS_INTERP_FRAME_NATIVE_NULL_PROTO
-       "Complete native null-prototype admission and warm allocation" ON)
-
-option(QJS_INTERP_FRAME_ARGUMENTS "Shared argument root,child and object owners (experimental)" ON)
-option(QJS_INTERP_FRAME_SCALAR_OPS
-       "Source-owned base scalar,stack,atom and predicate opcodes (experimental)" ON)
-option(QJS_INTERP_FRAME_CALL_LEAVES
-       "Source-owned frame-free root and child call leaves (experimental)" ON)
-option(QJS_INTERP_FRAME_STACK_INSERT "Enable original GNU native insert3 on AArch64" ON)
-option(QJS_INTERP_FRAME_STRING_WORKERS "Enable original GNU string worker owners on ARM64" ON)
-option(QJS_INTERP_FRAME_NATIVE_NUMERIC "Native BigInt/local/decimal owners (experimental)" ON)
-option(QJS_INTERP_FRAME_COMPILER_PROJECTION "Independent target FD projection (experimental)" ON)
-option(QJS_INTERP_FRAME_LITERALS
-       "Activation literal ownership and native scalar opcodes (experimental)" ON)
-option(QJS_INTERP_FRAME_INDEXED "Native indexed/append/instanceof mechanisms (experimental)" ON)
-option(QJS_INTERP_FRAME_VARARGS "Owned spread,fusion and intrinsic apply (experimental)" ON)
-
-option(
-    QJS_AARCH64_FAST_VM
-    "Enable R89v10e fast VM paths (property IC, call leaves, constructors, numeric/branch, indexed/stack)"
-    ON)
