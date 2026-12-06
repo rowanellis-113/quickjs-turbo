@@ -35,7 +35,9 @@ def check_pregen_realm(cmake, root, directory):
         files = {"fixture.inc": hashlib.sha256(marker).hexdigest()}
         if listed:
             files[receipt] = hashlib.sha256((bundle / receipt).read_bytes()).hexdigest()
-        manifest = dict(schema=1, upstream_revision="test", property_ic="OFF", files=files)
+        manifest = dict(
+            schema=1, upstream_revision="test", property_ic="OFF", debug_build="OFF", files=files
+        )
         if field is not None:
             manifest["realm_isolation"] = field
         (bundle / "PREGEN-MANIFEST.json").write_text(json.dumps(manifest), encoding="utf-8")
