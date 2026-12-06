@@ -33,7 +33,7 @@ Zero JIT · `0 RWX` · 100% `quickjs.h` drop-in on [QuickJS-NG](https://github.c
 
 **Linux x86-64 (v0.17.0-turbo.9, Ryzen 3 3300X, GCC 13.3)**
 
-| Engine | V8-v7 ↑ | micro56 ns/op ↓ | JetStream-17 ms ↓ | V8 RSS MiB ↓ |
+| Engine | V8-v7 ↑ | micro56 ↓ | JS-17 ms ↓ | RSS MiB ↓ |
 | --- | ---: | ---: | ---: | ---: |
 | QuickJS-Turbo (turbo.9) | 2,376.5 | 36.08 | 127.30 | 171.8 |
 | `Node v24.13.0 --jitless` | 2,359.9 | 38.55 | 116.93 | 463.5 |
@@ -42,23 +42,25 @@ Zero JIT · `0 RWX` · 100% `quickjs.h` drop-in on [QuickJS-NG](https://github.c
 
 **All 7 measured platforms**
 
-| Platform | V8-v7 ↑ | micro56 ns/op ↓ | JetStream-17 ms ↓ | V8 RSS MiB ↓ |
+| Platform | V8-v7 ↑ | micro56 ↓ | JS-17 ms ↓ | RSS MiB ↓ |
 | --- | ---: | ---: | ---: | ---: |
 | Linux x86-64 | 2,376.5 | 36.08 | 127.30 | 171.8 |
 | Linux ARM64 | 1,364.4 | 57.35 | 204.57 | 172.5 |
-| Android `arm64-v8a` *(dev `0c9dce8c`, Bionic)* | 1,305.8 | 58.98 | 226.40 | 173.1 |
+| Android arm64-v8a\* | 1,305.8 | 58.98 | 226.40 | 173.1 |
 | Windows x64 MSVC | 2,208.7 | 38.72 | 137.31 | 204.5 |
 | Windows x64 MinGW | 2,342.6 | 36.75 | 127.07 | 204.6 |
 | macOS x86-64 | 2,034.8 | 43.68 | 151.05 | 179.6 |
-| WebAssembly `wasm32` *(WASI / Node v24)* | 1,342.4 | 8,673.6 *(total)* | 153.71 *(JS-11)* | 94.2 *(linear)* |
+| WebAssembly wasm32† | 1,342.4 | 8,673.6† | 153.71† | 94.2† |
+
+<sub>\* `dev 0c9dce8c`, Bionic · † WASI / Node v24 (`micro56` total ns, JetStream-11 ms, linear peak MiB)</sub>
 
 **Whole-bundle compile heap (Linux x86-64, post-`std.gc()`)**
 
-| Bundle | `turbo.9` ↓ | NG 0.17 | Bellard | vs NG / Bellard |
+| Bundle | `turbo.9` ↓ | NG 0.17 | Bellard | vs NG / Bel |
 | --- | ---: | ---: | ---: | ---: |
-| `acorn.bundle.js` (253 KiB) | **0.73 MiB** | 1.35 MiB | 1.47 MiB | **−45.8% / −50.4%** |
-| `prettier.bundle.js` (597 KiB) | **2.45 MiB** | 4.82 MiB | 5.28 MiB | **−49.2% / −53.6%** |
-| `typescript-compiler.js` (1.2 MiB) | **2.60 MiB** | 5.66 MiB | 5.97 MiB | **−54.0% / −56.4%** |
+| `acorn.bundle.js` | **0.73 MiB** | 1.35 MiB | 1.47 MiB | **−45.8% / −50.4%** |
+| `prettier.bundle.js` | **2.45 MiB** | 4.82 MiB | 5.28 MiB | **−49.2% / −53.6%** |
+| `typescript-compiler.js` | **2.60 MiB** | 5.66 MiB | 5.97 MiB | **−54.0% / −56.4%** |
 
 </details>
 
@@ -77,12 +79,14 @@ Zero JIT · `0 RWX` · 100% `quickjs.h` drop-in on [QuickJS-NG](https://github.c
 <details>
 <summary>Full WebAssembly numbers &amp; WASI build commands</summary>
 
-| Engine | V8-v7 (Node/WT) ↑ | JS-11 ms (Node/WT) ↓ | `-Oz`+gz ↓ | Linear Peak (V8/JSON) ↓ |
+**Node v24 / Wasmtime 48 · Size: `-Oz`+gz · Linear peak: V8 / JSON**
+
+| Engine | V8-v7 ↑ | JS-11 ms ↓ | Size KiB ↓ | Linear MiB ↓ |
 | --- | ---: | ---: | ---: | ---: |
-| **WASM32_TURBO** | **1,342.4 / 1,080.2** | **153.71 / 176.09** | **505.4 KiB** | **94.19 / 54.25 MiB** |
-| PORTABLE | 1,193.7 / 924.3 | 161.98 / 194.58 | 491.3 KiB | 93.94 / 54.00 MiB |
-| Bellard 260604 | 970.5 / 801.1 | 204.20 / 247.72 | 317.0 KiB\* | 127.44 / 58.00 MiB |
-| QuickJS-NG 0.17 | 936.4 / 744.6 | 227.50 / 260.34 | 380.8 KiB | 94.81 / 76.94 MiB |
+| **WASM32_TURBO** | **1,342.4 / 1,080.2** | **153.71 / 176.09** | **505.4** | **94.19 / 54.25** |
+| PORTABLE | 1,193.7 / 924.3 | 161.98 / 194.58 | 491.3 | 93.94 / 54.00 |
+| Bellard 260604 | 970.5 / 801.1 | 204.20 / 247.72 | 317.0\* | 127.44 / 58.00 |
+| QuickJS-NG 0.17 | 936.4 / 744.6 | 227.50 / 260.34 | 380.8 | 94.81 / 76.94 |
 
 ```sh
 cmake -S . -B build/wasi -G Ninja -DCMAKE_TOOLCHAIN_FILE="$WASI_SDK/share/cmake/wasi-sdk-p1.cmake" -DCMAKE_BUILD_TYPE=Release -DQJS_BUILD_CLI=ON
