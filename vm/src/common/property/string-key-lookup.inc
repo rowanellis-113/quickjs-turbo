@@ -76,8 +76,8 @@ static inline JSAtom js_find_existing_string_atom(JSRuntime *rt, JSString *str,
      * charAt()/string-index results in the native assembly VM; returning that
      * string atom would miss the tagged-int shape entry. Detect numeric
      * strings first, regardless of atom_type, so both representations agree. */
-    if (str->len > 0 && !str->is_wide_char) {
-        uint8_t c0 = str8(str)[0];
+    if (str->len > 0) {
+        uint32_t c0 = str->is_wide_char ? str16(str)[0] : str8(str)[0];
         if (c0 >= '0' && c0 <= '9') {
             uint32_t n;
             if (is_num_string(&n, str) && n <= JS_ATOM_MAX_INT) {
@@ -133,7 +133,8 @@ static inline JSAtom js_find_existing_string_atom(JSRuntime *rt, JSString *str,
 static inline bool js_str_key_cache_probe(JSRuntime *rt, JSObject *obj, JSString *str,
                                           uint32_t *out_slot, uint32_t *out_idx, uint32_t *out_h)
 {
-    if (unlikely(obj->is_exotic || str->is_wide_char))
+    if (unlikely(obj->is_exotic || str->is_wide_char ||
+                 (str->len > 0 && str8(str)[0] >= '0' && str8(str)[0] <= '9')))
         return false;
     JSShape *sh = obj->shape;
     uint32_t h;
@@ -142,11 +143,6 @@ static inline bool js_str_key_cache_probe(JSRuntime *rt, JSObject *obj, JSString
         direct_atom = js_get_atom_index(rt, str);
         h = (uint32_t)direct_atom;
     } else if (likely(str->atom_type == 0)) {
-        if (str->len > 0) {
-            uint8_t c0 = str8(str)[0];
-            if (c0 >= '0' && c0 <= '9')
-                return false;
-        }
         h = str->hash;
         if (!h) {
             h = hash_string(str, JS_ATOM_TYPE_STRING) & JS_ATOM_HASH_MASK;
@@ -207,8 +203,7 @@ static no_inline bool js_try_get_property_string(JSContext *ctx, JSValueConst th
                 return true;
             }
         }
-        can_cache = (str->atom_type == JS_ATOM_TYPE_STRING) ||
-                    !(str->len > 0 && str8(str)[0] >= '0' && str8(str)[0] <= '9');
+        can_cache = !(str->len > 0 && str8(str)[0] >= '0' && str8(str)[0] <= '9');
     }
     atom = js_find_existing_string_atom(rt, str, &may_num);
     if (may_num) {
@@ -309,8 +304,7 @@ static no_inline bool js_try_set_property_string(JSContext *ctx, JSValueConst th
                 return true;
             }
         }
-        can_cache = (str->atom_type == JS_ATOM_TYPE_STRING) ||
-                    !(str->len > 0 && str8(str)[0] >= '0' && str8(str)[0] <= '9');
+        can_cache = !(str->len > 0 && str8(str)[0] >= '0' && str8(str)[0] <= '9');
     }
     atom = js_find_existing_string_atom(rt, str, &may_num);
     if (may_num || atom == JS_ATOM_NULL || unlikely(__JS_AtomIsTaggedInt(atom)))

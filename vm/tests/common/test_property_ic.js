@@ -309,5 +309,97 @@ for (let i = 0; i < 1000; ++i) {
   eq(Number.isNaN(Number(trailing)), true);
   eq(parseFloat(trailing), Infinity);
 }
+
+// Regression: numeric string object keys produced by charAt / string indexing /
+// UTF-16 wide slices / dynamic cache warmup, across get, set, 'in', Reflect,
+// null-prototype objects, prototype chains, accessors, and non-index digit keys.
+{
+  const digits = "0123456789";
+  const wideDigits = "\u26030123456789";
+  const obj = { 0: "ZERO", 5: "FIVE", 9: "NINE", "00": "DZ", "01": "O1", 9999999999: "BIG" };
+  const nullObj = Object.create(null);
+  nullObj["0"] = "N0";
+  nullObj["3"] = "N3";
+  const protoBase = { 0: "P0", 2: "P2" };
+  const child = Object.create(protoBase);
+  child["2"] = "C2";
+  const withGetter = {};
+  Object.defineProperty(withGetter, "0", {
+    get() {
+      return "G0";
+    },
+    configurable: true,
+  });
+  const arr = ["A0", "A1", "A2"];
+
+  for (let round = 0; round < 64; round++) {
+    const k0 = digits.charAt(0);
+    const k5 = digits[5];
+    const k9 = digits.slice(9, 10);
+    const wk0 = wideDigits.slice(1, 2);
+    const wk5 = wideDigits.charAt(6);
+
+    eq(obj[k0], "ZERO");
+    eq(obj[digits[0]], "ZERO");
+    eq(obj[k5], "FIVE");
+    eq(obj[k9], "NINE");
+    eq(obj[wk0], "ZERO");
+    eq(obj[wk5], "FIVE");
+    eq(obj[k0], Reflect.get(obj, k0));
+    eq(obj[wk0], Reflect.get(obj, wk0));
+    eq(k0 in obj, true);
+    eq(digits[0] in obj, true);
+    eq(wk0 in obj, true);
+    eq(digits.charAt(1) in obj, false);
+
+    // Non-index leading-digit strings stay ordinary string keys.
+    eq(obj["0" + "0"], "DZ");
+    eq(obj[digits.charAt(0) + digits.charAt(1)], "O1");
+    eq(obj["9".repeat(10)], "BIG");
+
+    // Null-prototype, prototype chain, getter, and array.
+    eq(nullObj[k0], "N0");
+    eq(nullObj[digits[3]], "N3");
+    eq(k0 in nullObj, true);
+    eq(child[k0], "P0");
+    eq(child[digits.charAt(2)], "C2");
+    eq(k0 in child, true);
+    eq(withGetter[k0], "G0");
+    eq(arr[k0], "A0");
+    eq(arr[wk0], "A0");
+
+    // Dynamic set with interned single-digit string keys must update the tagged-int slot
+    // rather than creating a shadowed string-atom property or poisoning str_key_cache.
+    const mut = { 0: "init" };
+    mut[k0] = "updated-" + round;
+    eq(mut["0"], "updated-" + round);
+    eq(mut[0], "updated-" + round);
+    eq(mut[k0], "updated-" + round);
+    eq(Object.keys(mut).length, 1);
+
+    const mutNull = Object.create(null);
+    mutNull[k0] = "null-" + round;
+    eq(mutNull["0"], "null-" + round);
+    eq(mutNull[0], "null-" + round);
+    eq(Object.keys(mutNull).length, 1);
+  }
+}
+
+// Regression: Property IC transition on objects/iterators whose p->prop starts NULL
+// (must not dereference NULL under !QJS_HYBRID_INLINE_PROPERTIES / PORTABLE).
+{
+  function stamp(o, v) {
+    o.x = v;
+    o.y = v + 1;
+    return o.x + o.y;
+  }
+  for (let i = 0; i < 64; i++) {
+    const it = [1, 2][Symbol.iterator]();
+    eq(stamp(it, i), i * 2 + 1);
+    const sit = "ab"[Symbol.iterator]();
+    eq(stamp(sit, i), i * 2 + 1);
+  }
+}
+
 gc();
 print("PROPERTY_IC_SMOKE", checks, "PASS");

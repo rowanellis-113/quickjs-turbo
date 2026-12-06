@@ -2832,7 +2832,8 @@ WIN64_HOST_FAST_CODE int JS_Win64DefineField(JSFrameRegisterState *state)
                 if (likely(way->shape == sh && way->kind == JS_IC_TRANSITION &&
                            rt->property_ic_epoch && way->epoch == rt->property_ic_epoch &&
                            p->class_id == JS_CLASS_OBJECT && p->extensible && !p->is_exotic &&
-                           !p->is_prototype)) {
+                           !p->is_prototype && way->slot < (uint32_t)sh->prop_size &&
+                           likely(p->prop != NULL))) {
                     p->prop[way->slot].u.value = sp[-1];
                     sp[-1] = JS_UNDEFINED;
                     p->shape = js_dup_shape(way->transition);
@@ -2858,7 +2859,7 @@ WIN64_HOST_FAST_CODE int JS_Win64DefineField(JSFrameRegisterState *state)
                     uint32_t cap = qjs_inline_property_current(p)
                                        ? qjs_inline_property_header(p)->property_capacity
                                        : (uint32_t)sh->prop_size;
-                    if (likely((uint32_t)next_sh->prop_size <= cap)) {
+                    if (likely((uint32_t)next_sh->prop_size <= cap && p->prop != NULL)) {
                         p->prop[sh->prop_count].u.value = sp[-1];
                         sp[-1] = JS_UNDEFINED;
                         p->shape = js_dup_shape(next_sh);
@@ -3287,7 +3288,7 @@ WIN64_HOST_FAST_CODE int JS_Win64PutArrayElStrObj(JSFrameRegisterState *state)
                     uint32_t cap = qjs_inline_property_current(obj)
                                        ? qjs_inline_property_header(obj)->property_capacity
                                        : (uint32_t)sh->prop_size;
-                    if (likely((uint32_t)next_sh->prop_size <= cap)) {
+                    if (likely((uint32_t)next_sh->prop_size <= cap && obj->prop != NULL)) {
                         obj->prop[sh->prop_count].u.value = val;
                         obj->shape = js_dup_shape(next_sh);
                         js_free_shape(rt, sh);
