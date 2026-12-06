@@ -10,6 +10,14 @@ static bool qjs_hard_unwind_is_sentinel(JSRuntime *rt, JSValueConst val)
            JS_VALUE_GET_OBJ(val) == JS_VALUE_GET_OBJ(rt->oom_interrupt_error);
 }
 
+static bool qjs_hard_unwind_is_module_error(JSRuntime *rt, JSValueConst val)
+{
+    if (!rt || JS_IsUninitialized(rt->oom_module_interrupt_error))
+        return false;
+    return JS_VALUE_GET_TAG(val) == JS_TAG_OBJECT &&
+           JS_VALUE_GET_OBJ(val) == JS_VALUE_GET_OBJ(rt->oom_module_interrupt_error);
+}
+
 static void qjs_hard_unwind_clear_loc(JSRuntime *rt)
 {
     if (!rt)
@@ -26,18 +34,14 @@ static void qjs_hard_unwind_clear_loc(JSRuntime *rt)
     rt->last_hard_unwind_loc.col_num = -1;
 }
 
-static int qjs_hard_unwind_ensure_resident(JSContext *ctx)
+static JSValue qjs_hard_unwind_alloc_error_obj(JSContext *ctx, bool uncatchable)
 {
-    JSRuntime *rt = ctx->rt;
     JSValue tmp_err, empty_str, name_str, msg_str, stack_str;
     JSObject *p;
 
-    if (!JS_IsUninitialized(rt->oom_interrupt_error))
-        return 0;
-
     tmp_err = JS_NewObjectProtoClass(ctx, JS_NULL, JS_CLASS_ERROR);
     if (JS_IsException(tmp_err))
-        goto fail_drain;
+        return JS_EXCEPTION;
 
     empty_str = JS_NewStringLen(ctx, "", 0);
     if (JS_IsException(empty_str))
@@ -63,12 +67,33 @@ static int qjs_hard_unwind_ensure_resident(JSContext *ctx)
     if (JS_DefinePropertyValue(ctx, tmp_err, JS_ATOM_stack, stack_str, 0) < 0)
         goto fail_err;
 
-    JS_SetUncatchableError(ctx, tmp_err);
-    rt->oom_interrupt_error = tmp_err;
-    return 0;
+    if (uncatchable)
+        JS_SetUncatchableError(ctx, tmp_err);
+    return tmp_err;
 
 fail_err:
     JS_FreeValue(ctx, tmp_err);
+    return JS_EXCEPTION;
+}
+
+static int qjs_hard_unwind_ensure_resident(JSContext *ctx)
+{
+    JSRuntime *rt = ctx->rt;
+
+    if (JS_IsUninitialized(rt->oom_interrupt_error)) {
+        JSValue tmp_err = qjs_hard_unwind_alloc_error_obj(ctx, true);
+        if (JS_IsException(tmp_err))
+            goto fail_drain;
+        rt->oom_interrupt_error = tmp_err;
+    }
+    if (JS_IsUninitialized(rt->oom_module_interrupt_error)) {
+        JSValue mod_err = qjs_hard_unwind_alloc_error_obj(ctx, false);
+        if (JS_IsException(mod_err))
+            goto fail_drain;
+        rt->oom_module_interrupt_error = mod_err;
+    }
+    return 0;
+
 fail_drain:
     JS_FreeValueRT(rt, rt->current_exception);
     rt->current_exception = JS_UNINITIALIZED;
@@ -84,6 +109,11 @@ static void qjs_hard_unwind_free_runtime(JSRuntime *rt)
         JSValue err = rt->oom_interrupt_error;
         rt->oom_interrupt_error = JS_UNINITIALIZED;
         JS_FreeValueRT(rt, err);
+    }
+    if (!JS_IsUninitialized(rt->oom_module_interrupt_error)) {
+        JSValue merr = rt->oom_module_interrupt_error;
+        rt->oom_module_interrupt_error = JS_UNINITIALIZED;
+        JS_FreeValueRT(rt, merr);
     }
     rt->hard_unwind_active = 0;
 }

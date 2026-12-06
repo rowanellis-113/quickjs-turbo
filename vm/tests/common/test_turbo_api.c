@@ -5175,6 +5175,21 @@ typedef struct TestMemModule {
     const char *src;
 } TestMemModule;
 
+static int hu_tight_quota_interrupt_handler(JSContext *ctx, void *opaque)
+{
+    int tight = opaque ? *(int *)opaque : 0;
+    if (!g_hu_interrupt_fire)
+        return 0;
+    if (tight) {
+        JSRuntime *rt = JS_GetRuntime(ctx);
+        JSMemoryUsage mu;
+        JS_ComputeMemoryUsage(rt, &mu);
+        JS_SetMemoryLimit(rt, (size_t)mu.malloc_size);
+    }
+    g_hu_interrupt_fire = 0;
+    return 1;
+}
+
 static JSModuleDef *hu_mem_module_loader(JSContext *ctx, const char *module_name, void *opaque)
 {
     const TestMemModule *mods = (const TestMemModule *)opaque;
@@ -5410,6 +5425,256 @@ static void test_hard_unwind_module_evaluation(void)
         JSPromiseStateEnum st_err = hu_load_module_and_drain(rt, ctx, "err_parent.js", &jrc, NULL);
         assert(jrc == 0 && st_err == JS_PROMISE_REJECTED);
         assert(JS_ConsumeHardUnwindException(ctx, &diag) == 0);
+        JS_FreeContext(ctx);
+        JS_FreeRuntime(rt);
+    }
+
+    /* P1 sibling matrix: A and B share an async dependency (shared.js), with no dependency
+     * between A and B. Interrupting A must fail ONLY A (and true dependents of A), preserving
+     * B's execution opportunity after host consumes A's interrupt. */
+    {
+        struct {
+            const char *a_src;
+            int load_b_first;
+            int load_b_after_consume;
+            int expect_interrupt;
+        } sib_cases[5] = {
+            /* 0. Load A then B, A sync-interrupted */
+            {"import 'shared.js'; for (let i = 0; i < 1e9; i++) {} globalThis.__aRuns++;\n", 0, 0,
+             1},
+            /* 1. Load A then B, A TLA interrupted before first await */
+            {"import 'shared.js'; for (let i = 0; i < 1e9; i++) {} await 0; globalThis.__aRuns++;\n",
+             0, 0, 1},
+            /* 2. Load B then A, A sync-interrupted */
+            {"import 'shared.js'; for (let i = 0; i < 1e9; i++) {} globalThis.__aRuns++;\n", 1, 0,
+             1},
+            /* 3. Load A, interrupt & consume, then first-load B */
+            {"import 'shared.js'; for (let i = 0; i < 1e9; i++) {} globalThis.__aRuns++;\n", 0, 1,
+             1},
+            /* 4. Load A then B, A throws normal 7 */
+            {"import 'shared.js'; throw 7;\n", 0, 0, 0},
+        };
+
+        for (int si = 0; si < 5; si++) {
+            JSRuntime *rt = JS_NewRuntime();
+            JSContext *ctx = JS_NewContext(rt);
+            JSHardUnwindDiag diag;
+            int countdown = 0;
+            TestMemModule mods[] = {
+                {"shared.js", "await 0; globalThis.__sharedRuns++;\n"},
+                {"a.js", sib_cases[si].a_src},
+                {"b.js", "import 'shared.js'; globalThis.__bRuns++;\n"},
+                {"dep_a.js", "import 'a.js'; globalThis.__depARuns++;\n"},
+                {NULL, NULL},
+            };
+            JS_SetModuleLoaderFunc(rt, NULL, hu_mem_module_loader, mods);
+            JS_SetInterruptHandler(rt, hu_interrupt_handler, &countdown);
+            const char *init_sjs = "globalThis.__sharedRuns = 0; globalThis.__aRuns = 0; "
+                                   "globalThis.__bRuns = 0; globalThis.__depARuns = 0;";
+            JSValue init_v =
+                JS_Eval(ctx, init_sjs, strlen(init_sjs), "init_s.js", JS_EVAL_TYPE_GLOBAL);
+            assert(!JS_IsException(init_v));
+            JS_FreeValue(ctx, init_v);
+
+            JSValue pA = JS_UNDEFINED, pB = JS_UNDEFINED;
+            if (sib_cases[si].load_b_first) {
+                pB = JS_LoadModule(ctx, "<host>", "b.js", JS_UNDEFINED);
+                pA = JS_LoadModule(ctx, "<host>", "a.js", JS_UNDEFINED);
+            } else {
+                pA = JS_LoadModule(ctx, "<host>", "a.js", JS_UNDEFINED);
+                if (!sib_cases[si].load_b_after_consume)
+                    pB = JS_LoadModule(ctx, "<host>", "b.js", JS_UNDEFINED);
+            }
+            assert(!JS_IsException(pA));
+            if (!sib_cases[si].load_b_after_consume)
+                assert(!JS_IsException(pB));
+
+            g_hu_interrupt_fire = sib_cases[si].expect_interrupt;
+            countdown = 0;
+            JSContext *jctx = NULL;
+            int jrc = 0;
+            while ((jrc = JS_ExecutePendingJob(rt, &jctx)) > 0) {}
+            g_hu_interrupt_fire = 0;
+
+            if (sib_cases[si].expect_interrupt) {
+                assert(jrc == -1);
+                assert(jctx == ctx);
+                assert(JS_ConsumeHardUnwindException(ctx, &diag) == 1);
+                assert(JS_ConsumeHardUnwindException(ctx, &diag) == 0);
+            } else {
+                assert(jrc == 0);
+                assert(JS_ConsumeHardUnwindException(ctx, &diag) == 0);
+            }
+
+            if (sib_cases[si].load_b_after_consume) {
+                pB = JS_LoadModule(ctx, "<host>", "b.js", JS_UNDEFINED);
+                assert(!JS_IsException(pB));
+            }
+
+            /* Continue draining after consuming A's interrupt -> B's original Promise must fulfill */
+            while ((jrc = JS_ExecutePendingJob(rt, &jctx)) > 0) {}
+            assert(jrc == 0);
+            assert(JS_PromiseState(ctx, pB) == JS_PROMISE_FULFILLED);
+            JS_FreeValue(ctx, pA);
+            JS_FreeValue(ctx, pB);
+
+            /* Reload B -> fulfilled, and B body ran exactly once total */
+            JSPromiseStateEnum st_b2 = hu_load_module_and_drain(rt, ctx, "b.js", &jrc, NULL);
+            assert(jrc == 0 && st_b2 == JS_PROMISE_FULFILLED);
+            assert(eval_int32(ctx, "__sharedRuns", "chk_sr.js") == 1);
+            assert(eval_int32(ctx, "__bRuns", "chk_br.js") == 1);
+            assert(eval_int32(ctx, "__aRuns", "chk_ar.js") == 0);
+
+            /* Reload A and load true dependent dep_a -> both rejected, dep_a never executes */
+            JSPromiseStateEnum st_a2 = hu_load_module_and_drain(rt, ctx, "a.js", &jrc, NULL);
+            assert(jrc == 0 && st_a2 == JS_PROMISE_REJECTED);
+            JSPromiseStateEnum st_da = hu_load_module_and_drain(rt, ctx, "dep_a.js", &jrc, NULL);
+            assert(jrc == 0 && st_da == JS_PROMISE_REJECTED);
+            assert(eval_int32(ctx, "__depARuns", "chk_dar.js") == 0);
+
+            JS_SetInterruptHandler(rt, NULL, NULL);
+            JS_FreeContext(ctx);
+            JS_FreeRuntime(rt);
+        }
+
+        /* True dependent C (imports both shared.js and a.js) loaded alongside A -> C MUST fail
+         * and never execute when A is interrupted. */
+        {
+            JSRuntime *rt = JS_NewRuntime();
+            JSContext *ctx = JS_NewContext(rt);
+            JSHardUnwindDiag diag;
+            int countdown = 0;
+            TestMemModule mods[] = {
+                {"shared.js", "await 0;\n"},
+                {"a.js",
+                 "import 'shared.js'; for (let i = 0; i < 1e9; i++) {} export const x = 1;\n"},
+                {"c.js", "import 'shared.js'; import { x } from 'a.js'; globalThis.__cRuns = x;\n"},
+                {NULL, NULL},
+            };
+            JS_SetModuleLoaderFunc(rt, NULL, hu_mem_module_loader, mods);
+            JS_SetInterruptHandler(rt, hu_interrupt_handler, &countdown);
+            JSValue init_v =
+                JS_Eval(ctx, "globalThis.__cRuns = 0;", 23, "init_c.js", JS_EVAL_TYPE_GLOBAL);
+            assert(!JS_IsException(init_v));
+            JS_FreeValue(ctx, init_v);
+            JSValue pA = JS_LoadModule(ctx, "<host>", "a.js", JS_UNDEFINED);
+            JSValue pC = JS_LoadModule(ctx, "<host>", "c.js", JS_UNDEFINED);
+            assert(!JS_IsException(pA) && !JS_IsException(pC));
+            g_hu_interrupt_fire = 1;
+            countdown = 0;
+            JSContext *jctx = NULL;
+            int jrc = 0;
+            while ((jrc = JS_ExecutePendingJob(rt, &jctx)) > 0) {}
+            g_hu_interrupt_fire = 0;
+            assert(jrc == -1 && jctx == ctx);
+            assert(JS_ConsumeHardUnwindException(ctx, &diag) == 1);
+            assert(JS_ConsumeHardUnwindException(ctx, &diag) == 0);
+            while ((jrc = JS_ExecutePendingJob(rt, &jctx)) > 0) {}
+            assert(jrc == 0);
+            JS_FreeValue(ctx, pA);
+            JS_FreeValue(ctx, pC);
+            JSPromiseStateEnum st_c2 = hu_load_module_and_drain(rt, ctx, "c.js", &jrc, NULL);
+            assert(jrc == 0 && st_c2 == JS_PROMISE_REJECTED);
+            assert(eval_int32(ctx, "__cRuns", "chk_cr2.js") == 0);
+            JS_SetInterruptHandler(rt, NULL, NULL);
+            JS_FreeContext(ctx);
+            JS_FreeRuntime(rt);
+        }
+
+        /* Undrained teardown safety: interrupt A with sibling B queued, consume, destroy runtime
+         * without draining -> must not abort or leak under ASan+UBSan in either OFF or ON. */
+        {
+            JSRuntime *rt = JS_NewRuntime();
+            JSContext *ctx = JS_NewContext(rt);
+            JSHardUnwindDiag diag;
+            int countdown = 0;
+            TestMemModule mods[] = {
+                {"shared.js", "await 0;\n"},
+                {"a.js", "import 'shared.js'; for (let i = 0; i < 1e9; i++) {}\n"},
+                {"b.js", "import 'shared.js'; globalThis.__bUndrained = 1;\n"},
+                {NULL, NULL},
+            };
+            JS_SetModuleLoaderFunc(rt, NULL, hu_mem_module_loader, mods);
+            JS_SetInterruptHandler(rt, hu_interrupt_handler, &countdown);
+            JSValue pA = JS_LoadModule(ctx, "<host>", "a.js", JS_UNDEFINED);
+            JSValue pB = JS_LoadModule(ctx, "<host>", "b.js", JS_UNDEFINED);
+            assert(!JS_IsException(pA) && !JS_IsException(pB));
+            g_hu_interrupt_fire = 1;
+            countdown = 0;
+            JSContext *jctx = NULL;
+            int jrc = 0;
+            while ((jrc = JS_ExecutePendingJob(rt, &jctx)) > 0) {}
+            g_hu_interrupt_fire = 0;
+            assert(jrc == -1 && jctx == ctx);
+            assert(JS_ConsumeHardUnwindException(ctx, &diag) == 1);
+            JS_FreeValue(ctx, pA);
+            JS_FreeValue(ctx, pB);
+            JS_SetInterruptHandler(rt, NULL, NULL);
+            JS_FreeContext(ctx);
+            JS_FreeRuntime(rt);
+        }
+    }
+
+    /* P2: Tight memory quota during sync module hard unwind must still preserve a recognizable
+     * "InternalError: interrupted" rejection reason on reload (both with quota restored and under
+     * tight quota), matching normal-quota behavior. */
+    for (int tight = 0; tight < 2; tight++) {
+        JSRuntime *rt = JS_NewRuntime();
+        JSContext *ctx = JS_NewContext(rt);
+        JSHardUnwindDiag diag;
+        TestMemModule mods[] = {
+            {"oom_mod.js", "for (let i = 0; i < 1e9; i++) {} globalThis.__omDone = 1;\n"},
+            {"oom_dep.js", "import 'oom_mod.js'; globalThis.__odRan = 1;\n"},
+            {NULL, NULL},
+        };
+        JS_SetModuleLoaderFunc(rt, NULL, hu_mem_module_loader, mods);
+        JS_SetInterruptHandler(rt, hu_tight_quota_interrupt_handler, &tight);
+        const char *init_ojs = "globalThis.__omDone = 0; globalThis.__odRan = 0;";
+        JSValue init_ov =
+            JS_Eval(ctx, init_ojs, strlen(init_ojs), "init_o.js", JS_EVAL_TYPE_GLOBAL);
+        assert(!JS_IsException(init_ov));
+        JS_FreeValue(ctx, init_ov);
+
+        g_hu_interrupt_fire = 1;
+        JSValue p1 = JS_LoadModule(ctx, "<host>", "oom_mod.js", JS_UNDEFINED);
+        g_hu_interrupt_fire = 0;
+        assert(JS_IsException(p1));
+        assert(JS_ConsumeHardUnwindException(ctx, &diag) == 1);
+        assert(JS_ConsumeHardUnwindException(ctx, &diag) == 0);
+
+        /* Restore memory quota before reloading (matches audit sync-room vs sync-tight) */
+        JS_SetMemoryLimit(rt, (size_t)-1);
+
+        JSValue p2 = JS_LoadModule(ctx, "<host>", "oom_mod.js", JS_UNDEFINED);
+        assert(!JS_IsException(p2));
+        JSContext *jctx = NULL;
+        int jrc = 0;
+        while ((jrc = JS_ExecutePendingJob(rt, &jctx)) > 0) {}
+        assert(jrc == 0);
+        assert(JS_PromiseState(ctx, p2) == JS_PROMISE_REJECTED);
+        JSValue reason = JS_PromiseResult(ctx, p2);
+        const char *rstr = JS_ToCString(ctx, reason);
+        assert(rstr != NULL && strcmp(rstr, "InternalError: interrupted") == 0);
+        JS_FreeCString(ctx, rstr);
+        JS_FreeValue(ctx, reason);
+        JS_FreeValue(ctx, p2);
+
+        /* Dependent module must also reject with "InternalError: interrupted" */
+        JSValue p3 = JS_LoadModule(ctx, "<host>", "oom_dep.js", JS_UNDEFINED);
+        assert(!JS_IsException(p3));
+        while ((jrc = JS_ExecutePendingJob(rt, &jctx)) > 0) {}
+        assert(jrc == 0);
+        assert(JS_PromiseState(ctx, p3) == JS_PROMISE_REJECTED);
+        JSValue reason3 = JS_PromiseResult(ctx, p3);
+        const char *rstr3 = JS_ToCString(ctx, reason3);
+        assert(rstr3 != NULL && strcmp(rstr3, "InternalError: interrupted") == 0);
+        JS_FreeCString(ctx, rstr3);
+        JS_FreeValue(ctx, reason3);
+        JS_FreeValue(ctx, p3);
+        assert(eval_int32(ctx, "__omDone", "chk_omd.js") == 0);
+        assert(eval_int32(ctx, "__odRan", "chk_odr.js") == 0);
+
+        JS_SetInterruptHandler(rt, NULL, NULL);
         JS_FreeContext(ctx);
         JS_FreeRuntime(rt);
     }
