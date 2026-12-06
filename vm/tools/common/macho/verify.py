@@ -254,13 +254,13 @@ def verify_compact_unwind_entry(
         )
     if not is_dwarf:
         # Non-DWARF compact encodings may be run-length coalesced across adjacent
-        # functions with identical unwind rules; ensure coverage spans [addr..end_addr).
+        # functions with identical unwind rules; ensure the same rule spans [addr..end_addr).
         if end_addr is not None:
             for e_addr, e_enc in compact_entries:
-                if addr < e_addr < end_addr and e_enc == 0:
+                if addr < e_addr < end_addr and e_enc != encoding:
                     raise ValueError(
-                        f"Compact unwind gap at {hex(e_addr)} inside {sym_name} "
-                        f"[{hex(addr)}..{hex(end_addr)})"
+                        f"Compact unwind change to {hex(e_enc)} at {hex(e_addr)} inside "
+                        f"{sym_name} [{hex(addr)}..{hex(end_addr)}) (expected {hex(encoding)})"
                     )
         return encoding, None
 
@@ -290,6 +290,13 @@ def verify_compact_unwind_entry(
             f"FDE at __eh_frame+{hex(fde_offset)} [{hex(fde_lo)}..{hex(fde_hi)}) for {sym_name} "
             f"does not cover full range [{hex(addr)}..{hex(end_addr)})"
         )
+    if end_addr is not None:
+        for e_addr, e_enc in compact_entries:
+            if addr < e_addr < end_addr:
+                raise ValueError(
+                    f"Unexpected interior compact unwind entry {hex(e_enc)} at {hex(e_addr)} "
+                    f"inside DWARF function {sym_name} [{hex(addr)}..{hex(end_addr)})"
+                )
     return encoding, (fde_offset, fde_lo, fde_hi)
 
 

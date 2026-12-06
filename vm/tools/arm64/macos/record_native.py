@@ -81,6 +81,68 @@ def _parse_arm64_fde_row(rule):
     return cfa_off, regs
 
 
+def _decode_arm64_sp_write(insn):
+    """Classify any ARM64 instruction that writes SP (R31).
+
+    Returns None when SP is unmodified, ("sub_imm", bytes) or ("add_imm", bytes)
+    for 64-bit `sub/add sp, sp, #imm`, or ("other", kind) for any other SP write
+    (including single-register/pair pre-/post-index writeback, extended-reg add/sub,
+    logical immediate, or mov-to-sp).
+    """
+    if (insn & 0x3F00001F) == 0x1100001F:
+        sf = (insn >> 31) & 1
+        op = (insn >> 30) & 1
+        rn = (insn >> 5) & 0x1F
+        sh = (insn >> 22) & 1
+        imm12 = (insn >> 10) & 0xFFF
+        imm = imm12 << (12 if sh else 0)
+        if sf == 1 and rn == 31 and ((insn >> 23) & 1) == 0:
+            return ("sub_imm" if op else "add_imm", imm)
+        return ("other", "add_sub_imm_sp")
+    if (insn & 0x3F20001F) == 0x0B20001F:
+        return ("other", "add_sub_ext_sp")
+    if (insn & 0x1F80001F) == 0x1200001F and ((insn >> 29) & 3) != 3:
+        return ("other", "logical_imm_sp")
+    if (insn & 0x3A8003E0) == 0x288003E0:
+        return ("other", "ldp_stp_writeback_sp")
+    if (insn & 0x3B2007E0) == 0x380007E0:
+        return ("other", "ldr_str_writeback_sp")
+    if (insn & 0xBF8003E0) in (0x0C8003E0, 0x0D8003E0):
+        return ("other", "simd_ldst_post_sp")
+    return None
+
+
+def _scan_vm_sp_range(vm_addr, vm_bytes, start_off, end_off, expected):
+    """Track every SP-modifying instruction in [start_off..end_off) into expected FDE rows."""
+    cur_cfa = ARM64_VM_SAVE_BYTES
+    for off in range(start_off, end_off, 4):
+        insn = struct.unpack_from("<I", vm_bytes, off)[0]
+        sp_eff = _decode_arm64_sp_write(insn)
+        if sp_eff is None:
+            continue
+        kind, val = sp_eff
+        if kind == "sub_imm":
+            cur_cfa += val
+            expected.append((vm_addr + off + 4, cur_cfa, ARM64_VM_ALL_SAVED_REGS))
+        elif kind == "add_imm":
+            cur_cfa -= val
+            if cur_cfa < ARM64_VM_SAVE_BYTES:
+                raise ValueError(
+                    f"Unbalanced add sp at JS_FrameInterp+{hex(off)} drops CFA to {cur_cfa}"
+                )
+            expected.append((vm_addr + off + 4, cur_cfa, ARM64_VM_ALL_SAVED_REGS))
+        else:
+            raise ValueError(
+                f"Unexpected SP-modifying instruction ({val}) at JS_FrameInterp+{hex(off)}: "
+                f"{hex(insn)}"
+            )
+    if cur_cfa != ARM64_VM_SAVE_BYTES:
+        raise ValueError(
+            f"Unbalanced SP adjustments in JS_FrameInterp [{hex(start_off)}..{hex(end_off)}): "
+            f"end CFA={cur_cfa}"
+        )
+
+
 def verify_arm64_vm_fde(vm_addr, vm_end, vm_bytes, vm_fde_offset, fde_blocks):
     """Verify JS_FrameInterp DWARF FDE rows match actual ARM64 prologue/epilogue/SP instructions."""
     vm_size = vm_end - vm_addr
@@ -103,36 +165,24 @@ def verify_arm64_vm_fde(vm_addr, vm_end, vm_bytes, vm_fde_offset, fde_blocks):
     if not rows:
         raise ValueError("Missing decoded DWARF rows in JS_FrameInterp FDE")
 
-    # Build expected (pc, cfa_off, saved_regs) timeline directly from actual machine instructions.
+    # Build expected (pc, cfa_off, saved_regs) timeline across the entire function,
+    # scanning both [prologue_end..epilogue_off) and [epilogue_end..vm_size).
     expected = [
         (vm_addr, 0, {}),
         (vm_addr + 4, ARM64_VM_SAVE_BYTES, ARM64_VM_FP_LR_REGS),
         (vm_addr + len(ARM64_VM_PROLOGUE_BYTES), ARM64_VM_SAVE_BYTES, ARM64_VM_ALL_SAVED_REGS),
-        (vm_addr + epilogue_off, ARM64_VM_SAVE_BYTES, ARM64_VM_ALL_SAVED_REGS),
-        (vm_addr + epilogue_off + 20, ARM64_VM_SAVE_BYTES, ARM64_VM_FP_LR_REGS),
-        (vm_addr + epilogue_off + 24, 0, {}),
-        (vm_addr + epilogue_off + 28, ARM64_VM_SAVE_BYTES, ARM64_VM_ALL_SAVED_REGS),
     ]
+    _scan_vm_sp_range(vm_addr, vm_bytes, len(ARM64_VM_PROLOGUE_BYTES), epilogue_off, expected)
+    expected.extend(
+        [
+            (vm_addr + epilogue_off, ARM64_VM_SAVE_BYTES, ARM64_VM_ALL_SAVED_REGS),
+            (vm_addr + epilogue_off + 20, ARM64_VM_SAVE_BYTES, ARM64_VM_FP_LR_REGS),
+            (vm_addr + epilogue_off + 24, 0, {}),
+            (vm_addr + epilogue_off + 28, ARM64_VM_SAVE_BYTES, ARM64_VM_ALL_SAVED_REGS),
+        ]
+    )
     body_start = epilogue_off + len(ARM64_VM_EPILOGUE_BYTES)
-    cur_cfa = ARM64_VM_SAVE_BYTES
-    for off in range(body_start, vm_size, 4):
-        insn = struct.unpack_from("<I", vm_bytes, off)[0]
-        if (insn & 0xFFC003FF) == 0xD10003FF:  # sub sp, sp, #imm12
-            imm = (insn >> 10) & 0xFFF
-            cur_cfa += imm
-            expected.append((vm_addr + off + 4, cur_cfa, ARM64_VM_ALL_SAVED_REGS))
-        elif (insn & 0xFFC003FF) == 0x910003FF:  # add sp, sp, #imm12
-            imm = (insn >> 10) & 0xFFF
-            cur_cfa -= imm
-            if cur_cfa < ARM64_VM_SAVE_BYTES:
-                raise ValueError(
-                    f"Unbalanced add sp at JS_FrameInterp+{hex(off)} drops CFA to {cur_cfa}"
-                )
-            expected.append((vm_addr + off + 4, cur_cfa, ARM64_VM_ALL_SAVED_REGS))
-        elif (insn & 0x3BC003E0) in (0x28C003E0, 0x298003E0, 0x29C003E0, 0x288003E0):
-            raise ValueError(f"Unexpected pre/post-indexed SP stp/ldp at JS_FrameInterp+{hex(off)}")
-    if cur_cfa != ARM64_VM_SAVE_BYTES:
-        raise ValueError(f"Unbalanced SP adjustments in JS_FrameInterp body: end CFA={cur_cfa}")
+    _scan_vm_sp_range(vm_addr, vm_bytes, body_start, vm_size, expected)
 
     if len(rows) != len(expected):
         raise ValueError(
@@ -167,14 +217,11 @@ def verify_arm64_cvm_unwind(cvm_addr, cvm_section, cvm_bytes, compact_entries, f
         )
     for off in range(0, sec_size, 4):
         insn = struct.unpack_from("<I", cvm_bytes, off)[0]
-        if (insn & 0xBF80001F) in (0x9100001F, 0xD100001F) or (insn & 0x3BC003E0) in (
-            0x28C003E0,
-            0x298003E0,
-            0x29C003E0,
-            0x288003E0,
-        ):
+        sp_eff = _decode_arm64_sp_write(insn)
+        if sp_eff is not None:
             raise ValueError(
-                f"Frameless JS_CVMRunFastSegment unexpectedly modifies SP at +{hex(off)}: {hex(insn)}"
+                f"Frameless JS_CVMRunFastSegment unexpectedly modifies SP ({sp_eff[0]}:{sp_eff[1]}) "
+                f"at +{hex(off)}: {hex(insn)}"
             )
     cvm_encoding, _ = verify_compact_unwind_entry(
         "JS_CVMRunFastSegment",

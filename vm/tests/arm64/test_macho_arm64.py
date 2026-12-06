@@ -351,6 +351,22 @@ rejects(
     ),
     match="missing FDE",
 )
+# Reject an interior compact unwind entry switching rules mid-function (e.g. VM+0x300).
+rejects(
+    lambda: verify_compact_unwind_entry(
+        "JS_FrameInterp",
+        vm_lo,
+        [
+            (vm_lo, UNWIND_ARM64_MODE_DWARF | 0x14),
+            (vm_lo + 0x300, UNWIND_ARM64_MODE_FRAMELESS),
+        ],
+        sample_fdes,
+        dwarf_mode=UNWIND_ARM64_MODE_DWARF,
+        end_addr=vm_hi,
+        require_dwarf=True,
+    ),
+    match="interior compact unwind",
+)
 cvm_enc, cvm_fde = verify_compact_unwind_entry(
     "JS_CVMRunFastSegment",
     0x100189880,
@@ -430,6 +446,28 @@ rejects(
     match="FDE row",
 )
 
+# Reject unrecorded 16-byte stack allocation placed between prologue and epilogue.
+sub_sp_16 = bytes.fromhex("ff4300d1")  # sub sp, sp, #16
+add_sp_16 = bytes.fromhex("ff430091")  # add sp, sp, #16
+bad_pre_epilogue_vm_bytes = (
+    ARM64_VM_PROLOGUE_BYTES
+    + sub_sp_16
+    + nop_insn
+    + add_sp_16
+    + nop_insn * ((syn_epilogue_off - len(ARM64_VM_PROLOGUE_BYTES) - 12) // 4)
+    + syn_vm_bytes[syn_epilogue_off:]
+)
+rejects(
+    lambda: verify_arm64_vm_fde(
+        syn_vm_addr,
+        syn_vm_end,
+        bad_pre_epilogue_vm_bytes,
+        0x14,
+        [(0x14, syn_vm_addr, syn_vm_end, syn_fde_txt)],
+    ),
+    match="row count mismatch",
+)
+
 syn_cvm_addr = 0x100189880
 syn_cvm_bytes = ARM64_CVM_ENTRY_INSN + nop_insn * 15
 syn_cvm_sec = dict(addr=syn_cvm_addr, size=len(syn_cvm_bytes))
@@ -443,19 +481,37 @@ assert (
     )
     == UNWIND_ARM64_MODE_FRAMELESS
 )
-# Mutate zero-stack frameless CVM unwind to 16-byte stack depth (0x02010000).
+# Mutate zero-stack frameless CVM unwind to 16-byte (0x02001000) and 256-byte (0x02010000).
+for bad_cvm_enc in (
+    UNWIND_ARM64_MODE_FRAMELESS | 0x00001000,
+    UNWIND_ARM64_MODE_FRAMELESS | 0x00010000,
+):
+    rejects(
+        lambda enc=bad_cvm_enc: verify_arm64_cvm_unwind(
+            syn_cvm_addr,
+            syn_cvm_sec,
+            syn_cvm_bytes,
+            [(syn_cvm_addr, enc)],
+            sample_fdes,
+        ),
+        match="0-byte frameless",
+    )
+# Reject single-register str/ldr SP writeback inside frameless CVM.
+str_x0_sp_pre16 = bytes.fromhex("e00f1ff8")  # str x0, [sp, #-16]!
+ldr_x0_sp_post16 = bytes.fromhex("e00741f8")  # ldr x0, [sp], #16
+bad_cvm_sp_bytes = ARM64_CVM_ENTRY_INSN + str_x0_sp_pre16 + ldr_x0_sp_post16 + nop_insn * 13
 rejects(
     lambda: verify_arm64_cvm_unwind(
         syn_cvm_addr,
-        syn_cvm_sec,
-        syn_cvm_bytes,
-        [(syn_cvm_addr, UNWIND_ARM64_MODE_FRAMELESS | 0x00010000)],
+        dict(addr=syn_cvm_addr, size=len(bad_cvm_sp_bytes)),
+        bad_cvm_sp_bytes,
+        [(syn_cvm_addr, UNWIND_ARM64_MODE_FRAMELESS)],
         sample_fdes,
     ),
-    match="0-byte frameless",
+    match="ldr_str_writeback_sp",
 )
 
 print(
     f"MACHO_ARM64_POLICY_OK cputype={hex(CPU_TYPE_ARM64)} "
-    "rejects=wrong,32bit,truncated,invalid,opt-section,aliases,unwind-fde,pure-code,vm-reg-slot,cvm-stack-depth"
+    "rejects=wrong,32bit,truncated,invalid,opt-section,aliases,unwind-fde,interior-unwind,pure-code,vm-reg-slot,vm-sp-write,cvm-stack-depth,cvm-sp-write"
 )
