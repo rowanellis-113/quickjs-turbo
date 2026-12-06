@@ -190,6 +190,7 @@ function(qjs_load_pregen_bundle bundle_slug)
     endforeach()
     set(_qjs_inferred_debug_build "")
     set(_qjs_abi_js_string_size "")
+    set(_qjs_abi_ptr_size "")
     set(_qjs_abi_receipt_rel "")
     if(_qjs_abi_layout_rel)
         set(_qjs_abi_receipt_rel "${_qjs_abi_layout_rel}")
@@ -395,12 +396,30 @@ function(qjs_load_pregen_bundle bundle_slug)
             PARENT_SCOPE)
     endif()
     if(NOT CMAKE_SCRIPT_MODE_FILE)
-        if(bundle_debug_build STREQUAL "ON")
-            set(_qjs_expect_debug_int 1)
-            set(_qjs_expect_jsstring_size 40)
+        set(_qjs_expect_ptr_size "${_qjs_abi_ptr_size}")
+        if(NOT _qjs_expect_ptr_size)
+            if(bundle_slug MATCHES "^wasm32" OR CMAKE_SIZEOF_VOID_P EQUAL 4)
+                set(_qjs_expect_ptr_size "4")
+            else()
+                set(_qjs_expect_ptr_size "8")
+            endif()
+        endif()
+        if(_qjs_expect_ptr_size STREQUAL "4")
+            if(bundle_debug_build STREQUAL "ON")
+                set(_qjs_expect_debug_int 1)
+                set(_qjs_expect_jsstring_size 24)
+            else()
+                set(_qjs_expect_debug_int 0)
+                set(_qjs_expect_jsstring_size 16)
+            endif()
         else()
-            set(_qjs_expect_debug_int 0)
-            set(_qjs_expect_jsstring_size 24)
+            if(bundle_debug_build STREQUAL "ON")
+                set(_qjs_expect_debug_int 1)
+                set(_qjs_expect_jsstring_size 40)
+            else()
+                set(_qjs_expect_debug_int 0)
+                set(_qjs_expect_jsstring_size 24)
+            endif()
         endif()
         set(_qjs_receipt_jsstring_check "")
         if(NOT _qjs_abi_js_string_size STREQUAL "")
@@ -419,18 +438,18 @@ function(qjs_load_pregen_bundle bundle_slug)
                 "#include <stdint.h>\n"
                 "#if ${_qjs_expect_debug_int}\n"
                 "#ifdef NDEBUG\n"
-                "#error Pregen bundle requires debug_build=ON (NDEBUG undefined, 40-byte JSString), but target defines NDEBUG\n"
+                "#error Pregen bundle requires debug_build=ON (NDEBUG undefined, ${_qjs_expect_jsstring_size}-byte JSString), but target defines NDEBUG\n"
                 "#endif\n"
                 "#else\n"
                 "#ifndef NDEBUG\n"
-                "#error Pregen bundle requires debug_build=OFF (NDEBUG defined, 24-byte JSString), but target does not define NDEBUG\n"
+                "#error Pregen bundle requires debug_build=OFF (NDEBUG defined, ${_qjs_expect_jsstring_size}-byte JSString), but target does not define NDEBUG\n"
                 "#endif\n"
                 "#endif\n"
                 "typedef struct QJSPregenJSStringABI {\n"
-                "    uint64_t header;\n"
                 "    uint32_t len_flags;\n"
-                "    uint32_t hash;\n"
+                "    uint32_t hash_flags;\n"
                 "    uint32_t hash_next;\n"
+                "    void *first_weak_ref;\n"
                 "#ifndef NDEBUG\n"
                 "    void *link_prev;\n"
                 "    void *link_next;\n"
@@ -439,9 +458,9 @@ function(qjs_load_pregen_bundle bundle_slug)
                 "_Static_assert(sizeof(QJSPregenJSStringABI) == ${_qjs_expect_jsstring_size},\n"
                 "               \"Effective JSString ABI size does not match pregen bundle (expected ${_qjs_expect_jsstring_size} bytes)\");\n"
                 "${_qjs_receipt_jsstring_check}"
-                "_Static_assert(sizeof(void *) == 8 && sizeof(double) == 8 && FLT_RADIX == 2 &&\n"
+                "_Static_assert(sizeof(void *) == ${_qjs_expect_ptr_size} && sizeof(double) == 8 && FLT_RADIX == 2 &&\n"
                 "               DBL_MANT_DIG == 53 && DBL_MAX_EXP == 1024,\n"
-                "               \"Pregen native bundle requires 64-bit IEEE binary64 target ABI\");\n"
+                "               \"Pregen bundle requires ${_qjs_expect_ptr_size}-byte pointer IEEE binary64 target ABI\");\n"
         )
         set(_qjs_abi_check_core "${_qjs_abi_check_dir}/pregen-abi-check-core.c")
         set(_qjs_abi_check_lib "${_qjs_abi_check_dir}/pregen-abi-check-lib.c")

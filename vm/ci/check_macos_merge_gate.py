@@ -1763,6 +1763,28 @@ def check_x86_debug_and_pregen_ndebug(
             "target_link_libraries(sdk_sq_pub INTERFACE sqlite3)\n",
             "link_libraries(sdk_sq_pub)\n",
         ),
+        (
+            "sib_shadowed_same_name_sdk_opts",
+            True,
+            "add_library(SDK::opts INTERFACE IMPORTED)\n"
+            "set_target_properties(SDK::opts PROPERTIES INTERFACE_COMPILE_OPTIONS -UNDEBUG)\n"
+            "add_library(sdk_sh_pub INTERFACE)\n"
+            "target_link_libraries(sdk_sh_pub INTERFACE SDK::opts)\n",
+            "add_library(SDK::opts INTERFACE IMPORTED)\n"
+            "set_target_properties(SDK::opts PROPERTIES INTERFACE_COMPILE_OPTIONS -Wall)\n"
+            "link_libraries(sdk_sh_pub)\n",
+        ),
+        (
+            "sib_shadowed_same_name_both_linked",
+            False,
+            "add_library(SDK::opts INTERFACE IMPORTED)\n"
+            "set_target_properties(SDK::opts PROPERTIES INTERFACE_COMPILE_OPTIONS -UNDEBUG)\n"
+            "add_library(sdk_sh2_pub INTERFACE)\n"
+            "target_link_libraries(sdk_sh2_pub INTERFACE SDK::opts)\n",
+            "add_library(SDK::opts INTERFACE IMPORTED)\n"
+            "set_target_properties(SDK::opts PROPERTIES INTERFACE_COMPILE_OPTIONS -Wall)\n"
+            "link_libraries(SDK::opts sdk_sh2_pub)\n",
+        ),
     ]
     for pname, use_pg, sdk_cm, root_link in priv_cases:
         pcase = work / f"x86_{pname}"
