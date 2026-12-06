@@ -615,6 +615,47 @@ class AndroidNdkHelperTests(unittest.TestCase):
             )
             self.assertEqual(mod.detect_debug_build(cache_only), "ON")
 
+    def test_export_pregen_detects_32bit_wasm_debug_and_release_abi(self) -> None:
+        script = Path(__file__).resolve().parents[1] / "tools/common/export-pregen.py"
+        spec = importlib.util.spec_from_file_location("export_pregen_wasm_mod", script)
+        assert spec is not None and spec.loader is not None
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td).resolve()
+            rel_build = root / "wasm-rel"
+            rel_dir = rel_build / "generated/wasm32-vm"
+            rel_dir.mkdir(parents=True)
+            (rel_dir / "layout.json").write_text(
+                json.dumps({"pointer_size": 4, "sizes": {"JSValue": 8, "JSString": 16}}) + "\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(mod.detect_debug_build(rel_build), "OFF")
+
+            dbg_build = root / "wasm-dbg"
+            dbg_dir = dbg_build / "generated/wasm32-vm"
+            dbg_dir.mkdir(parents=True)
+            (dbg_dir / "layout.json").write_text(
+                json.dumps({"pointer_size": 4, "sizes": {"JSValue": 8, "JSString": 24}}) + "\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(mod.detect_debug_build(dbg_build), "ON")
+
+            hdr_build = root / "wasm-hdr"
+            hdr_dir = hdr_build / "generated/wasm32-vm"
+            hdr_dir.mkdir(parents=True)
+            (hdr_dir / "interpreter-private-abi.h").write_text(
+                "#define QJS_ABI_POINTER_SIZE (4)\n#define QJS_ABI_SIZE_JSString (16)\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(mod.detect_debug_build(hdr_build), "OFF")
+            (hdr_dir / "interpreter-private-abi.h").write_text(
+                "#define QJS_ABI_POINTER_SIZE (4)\n#define QJS_ABI_SIZE_JSString (24)\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(mod.detect_debug_build(hdr_build), "ON")
+
 
 if __name__ == "__main__":
     unittest.main()

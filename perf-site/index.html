@@ -18,7 +18,7 @@
         document.documentElement.setAttribute("data-theme", theme);
       })();
     </script>
-    <link rel="stylesheet" href="./styles.css?v=20261205d" />
+    <link rel="stylesheet" href="./styles.css?v=20261206w" />
   </head>
   <body>
     <header class="site-header">
@@ -31,6 +31,7 @@
         <nav class="nav-links" aria-label="Primary">
           <a href="#platforms">Benchmarks</a>
           <a href="#memory">Memory</a>
+          <a href="#wasm">WASM</a>
           <a href="#history">History</a>
           <a href="#architecture">Design</a>
           <a href="#quickstart">Quick Start</a>
@@ -69,7 +70,7 @@
               </h1>
               <p class="hero-lead">
                 Ahead-of-time native register VMs layered over unmodified QuickJS-NG
-                <code>0.17.0</code>. Same-host verified on Linux x86-64, Linux ARM64, Android arm64-v8a, Windows x64, and macOS x86-64 / ARM64.
+                <code>0.17.0</code>. Same-host verified on Linux x86-64, Linux ARM64, Android arm64-v8a, Windows x64, macOS x86-64 / ARM64, and WebAssembly <code>wasm32</code>.
               </p>
               <div class="hero-cta">
                 <a class="btn btn-primary" href="#platforms">Explore Benchmarks</a>
@@ -141,9 +142,9 @@
         <div class="container">
           <div class="section-row">
             <div class="section-head">
-              <div class="section-kicker">Seven-Platform Verification</div>
+              <div class="section-kicker">Eight-Platform Verification</div>
               <h2>Release Benchmarks</h2>
-              <p>Alternating same-host cohorts across Linux, Android arm64-v8a, Windows, and macOS x86-64 / ARM64.</p>
+              <p>Alternating same-host cohorts across Linux, Android arm64-v8a, Windows, macOS x86-64 / ARM64, and WebAssembly wasm32.</p>
             </div>
             <div
               class="segmented-tabs platform-tabs"
@@ -178,6 +179,30 @@
             >
           </div>
           <div id="compiler-memory-grid" class="cm-grid"></div>
+        </div>
+      </section>
+
+      <!-- WebAssembly WASM32_TURBO -->
+      <section class="section" id="wasm">
+        <div class="container">
+          <div class="section-row">
+            <div class="section-head">
+              <div class="section-kicker">WebAssembly · WASM32_TURBO</div>
+              <h2>WebAssembly (wasm32)</h2>
+              <p>Hot-Core Split-Loop (<code>0 $__stack_pointer</code>) · 256 KiB arena · zero-flag V8 TurboFan OSR.</p>
+            </div>
+            <div style="display:flex; gap:8px; align-items:center">
+              <button type="button" class="btn btn-primary btn-sm" id="wasm-open-tab">WASM Tab</button>
+              <a
+                class="btn btn-secondary btn-sm mono"
+                href="https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.9/wasm32-wasi.md"
+                target="_blank"
+                rel="noopener"
+                >Report ↗</a
+              >
+            </div>
+          </div>
+          <div id="wasm-spotlight"></div>
         </div>
       </section>
 
@@ -354,6 +379,6 @@
       </div>
     </footer>
 
-    <script type="module" src="./app.js?v=20261205d"></script>
+    <script type="module" src="./app.js?v=20261206w"></script>
   </body>
 </html>

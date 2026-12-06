@@ -5,7 +5,7 @@ sidebar_label: QuickJS-Turbo
 
 # QuickJS-Turbo v0.17.0-turbo.9
 
-QuickJS-Turbo ships zero-JIT (`0 RWX`) native interpreter backends for Linux x86-64, Linux ARM64, Android `arm64-v8a` (`ANDROID_ARM64`), Windows x64, and macOS x86-64/ARM64, plus portable C builds for other Android ABIs (`armeabi-v7a`, `x86_64`, `x86`), Debug, and sanitizers. The public C API uses QuickJS-NG 0.17.0 at revision `7b5f588e0f`. [Release SDKs and checksums](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.9)
+QuickJS-Turbo ships zero-JIT (`0 RWX`) native interpreter backends for Linux x86-64, Linux ARM64, Android `arm64-v8a` (`ANDROID_ARM64`), Windows x64, macOS x86-64/ARM64, and WebAssembly `wasm32` (`WASM32_TURBO` for WASI & Emscripten), plus portable C builds for other Android ABIs (`armeabi-v7a`, `x86_64`, `x86`), Debug, and sanitizers. The public C API uses QuickJS-NG 0.17.0 at revision `7b5f588e0f`. [Release SDKs and checksums](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.9)
 
 ## Build and embed
 
@@ -16,7 +16,7 @@ cmake -S vm -B build/turbo -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build/turbo
 ```
 
-[Build and embedding guide](https://github.com/rowanellis-113/quickjs-turbo/blob/v0.17.0-turbo.9/vm/docs/architecture/common/BUILDING.txt) · [Apple CMake guide](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/common/APPLE-CMAKE.md) · [Android NDK guide](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/common/ANDROID-NDK.md) · [Inspector guide](https://github.com/rowanellis-113/quickjs-turbo/blob/v0.17.0-turbo.9/vm/docs/architecture/common/CDP-DEBUGGING.md)
+[Build and embedding guide](https://github.com/rowanellis-113/quickjs-turbo/blob/v0.17.0-turbo.9/vm/docs/architecture/common/BUILDING.txt) · [Apple CMake guide](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/common/APPLE-CMAKE.md) · [Android NDK guide](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/common/ANDROID-NDK.md) · [WASM32_TURBO guide](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/wasm/WASM32-TURBO.md) · [Inspector guide](https://github.com/rowanellis-113/quickjs-turbo/blob/v0.17.0-turbo.9/vm/docs/architecture/common/CDP-DEBUGGING.md)
 
 ## Runtime and performance changes in turbo.9
 
@@ -35,5 +35,23 @@ cmake --build build/turbo
 | Windows x64 MinGW | 2,342.6 | 36.75 | 127.07 | 204.6 |
 | macOS x86-64 (i5-7360U) | 2,034.8 | 43.68 | 151.05 | 179.6 |
 | macOS ARM64 (Apple M1) | 3,402.0 | 21.55 | 80.28 | 178.9 |
+| WebAssembly `wasm32` *(WASI / Node v24)* | 1,342.4 | 8,673.6 *(total)* | 153.71 *(JS-11)* | 94.2 *(linear)* |
 
 The December 5, 2026 measurements compare six configurations on each host (`turbo.9` default and density, `turbo.8`, stock QuickJS-NG `0.17.0`, Bellard QuickJS `2026-06-04`, and Node `24.13.0 --jitless`). On Windows MSVC, stock NG completed 16 of 17 JetStream cases at its default stack limit; the report includes a separate 2 MiB comparison (Turbo 137.49 ms vs NG 286.50 ms). [Per-workload results, methods and binary hashes](https://github.com/rowanellis-113/quickjs-turbo/blob/v0.17.0-turbo.9/vm/docs/benchmarks/turbo.9/BENCHMARK-turbo.9.md) · [Audit summary](https://github.com/rowanellis-113/quickjs-turbo/blob/v0.17.0-turbo.9/vm/docs/benchmarks/turbo.9/AUDIT-SUMMARY-turbo.9.md) · [Interactive charts](https://rowanellis-113.github.io/quickjs-turbo/#platforms)
+
+## WebAssembly (`WASM32_TURBO`)
+
+Zero-shadow-stack Hot-Core Split-Loop (`0 $__stack_pointer`, `158+1` calls) + 256 KiB BSS arena (`_Thread_local` under atomics) + zero-flag V8 TurboFan OSR for WASI & Emscripten (`wasi-sdk-34`, 1 MiB stack):
+
+| Engine | V8-v7 (Node/WT) ↑ | JS-11 ms (Node/WT) ↓ | `-Oz`+gz ↓ | Linear Peak (V8/JSON) ↓ |
+| --- | ---: | ---: | ---: | ---: |
+| **WASM32_TURBO** | **1,342.4 / 1,080.2** | **153.71 / 176.09** | **505.4 KiB** | **94.19 / 54.25 MiB** |
+| PORTABLE | 1,193.7 / 924.3 | 161.98 / 194.58 | 491.3 KiB | 93.94 / 54.00 MiB |
+| Bellard 260604 | 970.5 / 801.1 | 204.20 / 247.72 | 317.0 KiB\* | 127.44 / 58.00 MiB |
+| QuickJS-NG 0.17 | 936.4 / 744.6 | 227.50 / 260.34 | 380.8 KiB | 94.81 / 76.94 MiB |
+
+- **Speed**: **1.43×–1.48×** vs NG · **1.33×–1.41×** vs Bellard · **1.12×–1.17×** V8-v7 vs `PORTABLE`
+- **Footprint**: **`+14.1 KiB` (`+2.9%`)** `-Oz`+gz · **`+4` pages (`+0.25 MiB`)** linear peak vs `PORTABLE` · **0.7%–29.5%** below NG (7/8)
+- **Downgrade & Pregen**: `-DQJS_WASM_TAILCALL=OFF` (CMake) or `-DQJS_WASM_TAILCALL=0` (C macro / zero-Python Pregen) → `PORTABLE` (`*` minimal runner)
+
+[Architecture & build guide](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/wasm/WASM32-TURBO.md) · [WASI report & hashes](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.9/wasm32-wasi.md) · [Interactive charts](https://rowanellis-113.github.io/quickjs-turbo/#wasm)

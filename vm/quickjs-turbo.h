@@ -29,6 +29,7 @@ typedef enum QJSTurboBackend {
     QJS_TURBO_BACKEND_WIN_X86_64 = 4,
     QJS_TURBO_BACKEND_MACOS_ARM64 = 5,
     QJS_TURBO_BACKEND_ANDROID_ARM64 = 6,
+    QJS_TURBO_BACKEND_WASM32_TURBO = 7,
 } QJSTurboBackend;
 
 typedef struct QJSTurboOptions {

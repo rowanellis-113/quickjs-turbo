@@ -39,7 +39,7 @@ def validate(root):
             continue
         # Functional common C is flat; private and architecture subtrees retain
         # their own ABI and instruction-set contracts below their named roots.
-        if path.relative_to(root / "src").parts[0] in {"x86", "arm64"}:
+        if path.relative_to(root / "src").parts[0] in {"x86", "arm64", "wasm"}:
             continue
         value = path.read_text(encoding="utf-8")
         if re.search(r"\b(?:__asm__?|__m128i?|_mm_\w+)\b", value):
@@ -48,7 +48,7 @@ def validate(root):
             )
         for include in re.findall(r'^#include "(src/[^"\n]+)"', value, re.M):
             input_file(include)
-            if "/x86/" in include or "/arm64/" in include:
+            if "/x86/" in include or "/arm64/" in include or "/wasm/" in include:
                 errors.append("Concrete architecture include in common C: " + include)
 
     pin = (root / "cmake/QuickJSUpstreamPin.cmake").read_text(encoding="utf-8")

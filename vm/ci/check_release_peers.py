@@ -163,11 +163,126 @@ def main():
             "win64-mingw",
             "macos-x86_64",
             "macos-arm64",
+            "wasm32-wasi",
         },
         "Missing measured platform",
     )
     for platform, panel in platforms.items():
         raw = read(root / panel["receipt"])
+        if platform == "wasm32-wasi":
+            check(
+                raw.get("platform") == platform
+                and raw.get("base_release_tag") == tag
+                and raw.get("cohort") == f"post-{tag}-dev"
+                and bool(raw.get("source_commit"))
+                and raw["source_commit"] in panel["baselineLabel"],
+                f"{platform}: wrong dev snapshot cohort attribution",
+            )
+            report_link = os.path.relpath(panel["sourceDoc"], Path(report_path).parent).replace(
+                "\\", "/"
+            )
+            check(f"]({report_link})" in report, f"{platform}: missing platform report link")
+            nv = raw["runtimes"]["node_v24"]
+            wt = raw["runtimes"]["wasmtime_48"]
+            bs = raw["binary_size"]
+            lin = raw["memory"]["wasm_linear_peak_mib"]
+            stats = {s["label"]: s for s in panel["headlineStats"]}
+            check(
+                stats["V8-v7 Score (Node v24 / WT48)"]["value"]
+                == f"{nv['v8']['scores']['turbo']:,.1f} / {wt['v8']['scores']['turbo']:,.1f}",
+                f"{platform}: V8-v7 headlineStat mismatch",
+            )
+            check(
+                stats["JetStream-11 (Node v24 / WT48)"]["value"]
+                == f"{nv['jetstream11']['geomean_ms']['turbo']:.2f} / {wt['jetstream11']['geomean_ms']['turbo']:.2f} ms",
+                f"{platform}: JetStream-11 headlineStat mismatch",
+            )
+            check(
+                stats["WASM Size (stripped / -Oz+gz)"]["value"]
+                == f"{bs['turbo']['stripped_kib']:,.1f} / {bs['turbo']['opt_oz_gzip9_kib']:.1f} KiB",
+                f"{platform}: WASM size headlineStat mismatch",
+            )
+            oz_delta_kib = (
+                bs["turbo"]["opt_oz_gzip9_bytes"] - bs["portable"]["opt_oz_gzip9_bytes"]
+            ) / 1024.0
+            oz_delta_pct = (
+                bs["turbo"]["opt_oz_gzip9_bytes"] / bs["portable"]["opt_oz_gzip9_bytes"] - 1.0
+            ) * 100.0
+            check(
+                f"+{oz_delta_kib:.1f} KiB (+{oz_delta_pct:.1f}%)"
+                in stats["WASM Size (stripped / -Oz+gz)"]["sub"],
+                f"{platform}: WASM size headlineStat sub mismatch",
+            )
+            check(
+                stats["Linear Peak (Startup / V8 / JSON)"]["value"]
+                == f"{lin['startup']['turbo']:.2f} / {lin['V8-v7']['turbo']:.1f} / {lin['json-parse-inspector']['turbo']:.1f} MiB",
+                f"{platform}: linear peak headlineStat mismatch",
+            )
+            lin_sub = stats["Linear Peak (Startup / V8 / JSON)"]["sub"]
+            check(
+                "zero heap" not in lin_sub.lower() and "+4 Wasm pages (+0.25 MiB)" in lin_sub,
+                f"{platform}: linear peak headlineStat sub mismatch: {lin_sub}",
+            )
+            for row in panel["v8SubtestBars"]:
+                name = row["name"]
+                check(row["turbo"] == nv["v8"]["cases"]["turbo"][name], f"{platform}: v8/{name}")
+                check(
+                    row["portable"] == nv["v8"]["cases"]["portable"][name],
+                    f"{platform}: v8/portable/{name}",
+                )
+                check(
+                    row["bellard"] == nv["v8"]["cases"]["bellard"][name],
+                    f"{platform}: v8/bellard/{name}",
+                )
+                check(row["stock"] == nv["v8"]["cases"]["ng"][name], f"{platform}: v8/stock/{name}")
+            check(len(panel["jetstream17"]["cases"]) == 11, f"{platform}: requires 11 JS cases")
+            for row in panel["jetstream17"]["cases"]:
+                name = row["name"]
+                check(
+                    row["turbo"] == nv["jetstream11"]["cases"]["turbo"][name],
+                    f"{platform}: jet/{name}",
+                )
+                check(
+                    row["portable"] == nv["jetstream11"]["cases"]["portable"][name],
+                    f"{platform}: jet/portable/{name}",
+                )
+                check(
+                    row["bellard"] == nv["jetstream11"]["cases"]["bellard"][name],
+                    f"{platform}: jet/bellard/{name}",
+                )
+                check(
+                    row["stock"] == nv["jetstream11"]["cases"]["ng"][name],
+                    f"{platform}: jet/stock/{name}",
+                )
+            check(
+                panel["jetstream17"]["summary"]["turboBodyMs"]
+                == nv["jetstream11"]["geomean_ms"]["turbo"],
+                f"{platform}: turboBodyMs",
+            )
+            check(
+                panel["jetstream17"]["summary"]["stockBodyMs"]
+                == nv["jetstream11"]["geomean_ms"]["ng"],
+                f"{platform}: stockBodyMs",
+            )
+            fp = panel["wasmFootprint"]
+            for row in fp["binarySize"]:
+                ref = bs[row["id"]]
+                for key in (
+                    "raw_kib",
+                    "stripped_kib",
+                    "gzip9_kib",
+                    "opt_oz_kib",
+                    "opt_oz_gzip9_kib",
+                ):
+                    check(row[key] == ref[key], f"{platform}: size/{row['id']}/{key}")
+            for row in fp["memoryWorkloads"]:
+                w = row["name"]
+                check(row["linear"] == lin[w], f"{platform}: linear/{w}")
+                delta_pages = round(row["linear"]["turbo"] * 16) - round(
+                    row["linear"]["portable"] * 16
+                )
+                check(delta_pages == 4, f"{platform}: linear/{w} page delta {delta_pages} != 4")
+            continue
         if platform == "android-arm64":
             check(
                 raw.get("platform") == platform

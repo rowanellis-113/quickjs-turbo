@@ -236,8 +236,9 @@ static void test_default_allocator_arena(void)
  * never fail after churn and GC. */
 static void test_custom_allocator_arena_quota(size_t width)
 {
+    const size_t arena_hdr = 4u * sizeof(void *) + 8u;
     const size_t request = width - 8u;
-    const size_t blocks_per_page = (4096u - 40u) / width;
+    const size_t blocks_per_page = (4096u - arena_hdr) / width;
     QuotaLedger l = {0, 0, 0, 0, SIZE_MAX};
     JSRuntime *rt = JS_NewRuntime2(&g_ql_hooks, &l);
     assert(rt);
@@ -253,7 +254,7 @@ static void test_custom_allocator_arena_quota(size_t width)
     } while (calls == l.calls);
 
     const size_t page = l.last_request;
-    assert(page == 40u + blocks_per_page * width);
+    assert(page == arena_hdr + blocks_per_page * width);
     for (size_t i = 1; i < blocks_per_page; i++) {
         pins[used] = js_malloc_rt(rt, request);
         assert(pins[used]);
@@ -785,7 +786,8 @@ static void test_multi_block_batch_and_boundary_quota(void)
 
     /* C. >64 total multi-refs where flat_bcs allocation itself fails under tight host quota. */
     {
-        const unsigned groups = 40u;
+        /* Keep flat_bcs = 2 * groups * sizeof(void*) == 640 B (> arena max) on both 32/64-bit. */
+        const unsigned groups = (sizeof(void *) >= 8u) ? 40u : 80u;
         QuotaLedger l = {0, 0, 0, 0, SIZE_MAX};
         JSRuntime *rt = JS_NewRuntime2(&g_ql_hooks, &l);
         JSContext *ctx = JS_NewContext(rt);
@@ -799,7 +801,7 @@ static void test_multi_block_batch_and_boundary_quota(void)
         used += (size_t)snprintf(
             src + used, 8192u - used,
             "*/return [function a(){/*%090u*/return 1},function b(){/*%090u*/return 2}]})", 1u, 2u);
-        JSValue parents[40], roots[40];
+        JSValue parents[80], roots[80];
         for (unsigned i = 0; i < groups; i++) {
             parents[i] = JS_Eval(ctx, src, used, "flat_oom.js", JS_EVAL_TYPE_GLOBAL);
             assert(JS_IsFunction(ctx, parents[i]));

@@ -144,6 +144,10 @@ FORBIDDEN_ARM64 = re.compile(
     r"|<(?:emmintrin|immintrin|xmmintrin|intrin)\.h>|_mm_\w+|%%rip|%%rsp|%%gs"
 )
 FORBIDDEN_X86 = re.compile(r"(?i)\b(?:arm64|aarch64)\b")
+FORBIDDEN_WASM = re.compile(
+    r"(?i)\b(?:arm64|aarch64|x86|x86_64|win64|mingw64|mingw|msvc|coff)\b"
+    r"|<(?:emmintrin|immintrin|xmmintrin|intrin)\.h>|_mm_\w+|__asm__|%%rip|%%rsp|%%gs"
+)
 
 TEXT_SUFFIXES = frozenset(
     {
@@ -171,12 +175,12 @@ def main() -> int:
 
     # 1. Symmetric vm/ root structure
     expected_subs = {
-        "src": {"common", "arm64", "x86", "sources.json"},
+        "src": {"common", "arm64", "x86", "wasm", "sources.json"},
         "asm": {"arm64", "x86"},
-        "tools": {"common", "arm64", "x86"},
-        "cmake": {"common", "arm64", "x86", "QuickJSUpstreamPin.cmake"},
-        "tests": {"common", "arm64", "x86"},
-        "docs/architecture": {"common", "arm64", "x86"},
+        "tools": {"common", "arm64", "x86", "wasm"},
+        "cmake": {"common", "arm64", "x86", "wasm", "QuickJSUpstreamPin.cmake"},
+        "tests": {"common", "arm64", "x86", "wasm"},
+        "docs/architecture": {"common", "arm64", "x86", "wasm"},
     }
     for rel, allowed in expected_subs.items():
         actual = {p.name for p in (ROOT / rel).iterdir() if p.name != "__pycache__"}
@@ -297,13 +301,17 @@ def main() -> int:
             m = FORBIDDEN_X86.search(text)
             if m:
                 errors.append(f"X86->ARM64 leak in {rel}: {m.group(0)!r}")
+        elif domain == "wasm":
+            m = FORBIDDEN_WASM.search(text)
+            if m:
+                errors.append(f"WASM->NATIVE leak in {rel}: {m.group(0)!r}")
 
     if errors:
         for e in errors:
             print("BOUNDARY_ERR:", e)
         print(f"ARCH_BOUNDARIES_FAILED ({len(errors)} errors)")
         return 1
-    print("ARCH_BOUNDARIES_OK common/arm64/x86 DAG verified")
+    print("ARCH_BOUNDARIES_OK common/arm64/x86/wasm DAG verified")
     return 0
 
 

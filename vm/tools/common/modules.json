@@ -181,5 +181,6 @@
   "slow-direct-c": "common/c_extract/slow_direct_c.py",
   "varargs-c": "common/c_extract/varargs_c.py",
   "coff-probe": "x86/common/coff_probe.py",
-  "x86-build-tools": "x86/common/build_tools.py"
+  "x86-build-tools": "x86/common/build_tools.py",
+  "wasm32-prepare": "wasm/prepare_wasm32.py"
 }
