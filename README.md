@@ -35,7 +35,7 @@ Same-host Linux x86-64 comparison (**v0.17.0-turbo.9**, Ryzen 3 3300X, GCC 13.3)
 - **Compile memory**: **−45.8% to −54.0%** heap vs NG 0.17 (**−50.4% to −56.4%** vs Bellard)
 
 <details>
-<summary>All five measured platforms (Linux x86-64 / ARM64, Windows MSVC / MinGW, macOS x86-64)</summary>
+<summary>All six measured platforms (Linux x86-64 / ARM64, Windows MSVC / MinGW, macOS x86-64 / ARM64)</summary>
 
 | Platform | V8-v7<br>score&nbsp;↑ | micro56<br>ns/op&nbsp;↓ | JetStream-17<br>body&nbsp;ms&nbsp;↓ | V8&nbsp;RSS<br>peak&nbsp;MiB&nbsp;↓ |
 | --- | ---: | ---: | ---: | ---: |
@@ -44,6 +44,7 @@ Same-host Linux x86-64 comparison (**v0.17.0-turbo.9**, Ryzen 3 3300X, GCC 13.3)
 | Windows x64 MSVC | 2,208.7 | 38.72 | 137.31 | 204.5 |
 | Windows x64 MinGW | 2,342.6 | 36.75 | 127.07 | 204.6 |
 | macOS x86-64 | 2,034.8 | 43.68 | 151.05 | 179.6 |
+| macOS ARM64 | 3,402.0 | 21.55 | 80.28 | 178.9 |
 
 </details>
 
@@ -63,7 +64,7 @@ Post-compile heap (`new Function(src)` + `std.gc()`, Ryzen 3 3300X, CPU 2; `RssA
 
 - **Zero JIT, `0 RWX`** — Ahead-of-time native assembly VMs with full DWARF CFI, Win64 SEH, and CET-IBT support.
 - **100% `quickjs.h` Drop-In** — Unmodified QuickJS-NG `0.17.0` C API; optional `quickjs-turbo.h` for density & slab purging.
-- **Lean Memory** — On Linux x86-64, V8-v7 peak RSS was 156.3 MiB versus 463.0 MiB for Node `--jitless`. [Apple Silicon RSS and compiler heap measurements](vm/docs/benchmarks/turbo.8/macos-arm64-memory.md).
+- **Lean Memory** — On Linux x86-64, V8-v7 peak RSS was 156.3 MiB versus 463.0 MiB for Node `--jitless`; on Apple Silicon (`MACOS_ARM64`), JetStream-17 median peak RSS is 11.3 MiB vs 73.7 MiB for Node `--jitless` ([macOS ARM64 turbo.9 report](vm/docs/benchmarks/turbo.9/macos-arm64.md)).
 - **Cross-Platform** — Native backends on Linux x86-64/ARM64, Windows x64 (MSVC/MinGW), and macOS x86-64/ARM64; portable C fallback elsewhere.
 
 ## Quick Start
@@ -89,10 +90,10 @@ target_link_libraries(my_app PRIVATE quickjs-turbo::qjs)
 bash vm/tools/x86/linux/build/product-linux.sh build/linux out/sdk
 bash vm/tools/arm64/build/product-linux-aarch64.sh build/arm64 out/sdk
 bash vm/tools/x86/macos/build/product-macos.sh build/macos-x86_64 out/sdk
+bash vm/tools/arm64/build/product-macos-arm64.sh build/macos-arm64 out/sdk
 
-# macOS ARM64 native build (Python 3.10+)
-cmake -S vm -B build/macos-arm64 -G Ninja -DCMAKE_BUILD_TYPE=Release -DQJS_FRAME_BACKEND=MACOS_ARM64
-cmake --build build/macos-arm64 --parallel
+# iOS / iPadOS (+ optional macOS ARM64) Apple XCFramework
+bash vm/tools/arm64/build/product-ios-arm64.sh build/apple-sdk out/apple-sdk --with-macos
 
 # Windows static CRT (/MT, KERNEL32.dll only)
 cmake -S vm -B build/mt -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
@@ -124,9 +125,10 @@ QJS_SetTurboDefaults(&opts);
 | Windows x64 | `WIN_X86_64` | MSVC (`/MT` / `/MD`), `clang-cl`, MinGW GCC 13+ |
 | macOS x86-64 | `MACOS_X86_64` | Apple Clang 15+ |
 | macOS ARM64 | `MACOS_ARM64` | Apple Clang |
+| iOS & iPadOS | `PORTABLE` | Apple Clang (`iphoneos` / `iphonesimulator`, 0 RWX) |
 | Sanitizers and standalone fuzzing | `PORTABLE` | Clang / GCC / MSVC |
 
-On Apple Silicon, `AUTO` selects `MACOS_ARM64` for compatible builds. [macOS ARM64 build and migration notes](vm/docs/architecture/arm64/MACOS-ARM64-RELEASE.txt).
+On Apple Silicon, `AUTO` selects `MACOS_ARM64` for compatible builds; on iOS/iPadOS it safely selects `PORTABLE`. [Apple CMake & XCFramework guide (macOS / iOS / iPadOS)](vm/docs/architecture/common/APPLE-CMAKE.md) · [macOS ARM64 build and migration notes](vm/docs/architecture/arm64/MACOS-ARM64-RELEASE.txt).
 
 ## Chrome DevTools Inspector
 

@@ -5,7 +5,7 @@ sidebar_label: QuickJS-Turbo
 
 # QuickJS-Turbo v0.17.0-turbo.9
 
-QuickJS-Turbo ships native interpreter backends for Linux x86-64, Linux ARM64, Windows x64 and Intel macOS, plus a portable interpreter for Apple Silicon. The public C API uses QuickJS-NG 0.17.0 at revision `7b5f588e0f`. [Release SDKs and checksums](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.9)
+QuickJS-Turbo ships native interpreter backends for Linux x86-64, Linux ARM64, Windows x64, macOS x86-64, and macOS ARM64, plus a zero-JIT portable C backend for iOS, iPadOS, and sanitizers. The public C API uses QuickJS-NG 0.17.0 at revision `7b5f588e0f`. [Release SDKs and checksums](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.9)
 
 ## Build and embed
 
@@ -16,7 +16,7 @@ cmake -S vm -B build/turbo -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build/turbo
 ```
 
-[Build and embedding guide](https://github.com/rowanellis-113/quickjs-turbo/blob/v0.17.0-turbo.9/vm/docs/architecture/common/BUILDING.txt) · [Inspector guide](https://github.com/rowanellis-113/quickjs-turbo/blob/v0.17.0-turbo.9/vm/docs/architecture/common/CDP-DEBUGGING.md)
+[Build and embedding guide](https://github.com/rowanellis-113/quickjs-turbo/blob/v0.17.0-turbo.9/vm/docs/architecture/common/BUILDING.txt) · [Apple CMake guide (macOS / iOS / iPadOS)](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/common/APPLE-CMAKE.md) · [Inspector guide](https://github.com/rowanellis-113/quickjs-turbo/blob/v0.17.0-turbo.9/vm/docs/architecture/common/CDP-DEBUGGING.md)
 
 ## Runtime and performance changes in turbo.9
 
@@ -33,5 +33,6 @@ cmake --build build/turbo
 | Windows x64 MSVC | 2,208.7 | 38.72 | 137.31 | 204.5 |
 | Windows x64 MinGW | 2,342.6 | 36.75 | 127.07 | 204.6 |
 | macOS x86-64 (i5-7360U) | 2,034.8 | 43.68 | 151.05 | 179.6 |
+| macOS ARM64 (Apple M1) | 3,402.0 | 21.55 | 80.28 | 178.9 |
 
 The December 5, 2026 measurements compare six configurations on each host (`turbo.9` default and density, `turbo.8`, stock QuickJS-NG `0.17.0`, Bellard QuickJS `2026-06-04`, and Node `24.13.0 --jitless`). On Windows MSVC, stock NG completed 16 of 17 JetStream cases at its default stack limit; the report includes a separate 2 MiB comparison (Turbo 137.49 ms vs NG 286.50 ms). [Per-workload results, methods and binary hashes](https://github.com/rowanellis-113/quickjs-turbo/blob/v0.17.0-turbo.9/vm/docs/benchmarks/turbo.9/BENCHMARK-turbo.9.md) · [Audit summary](https://github.com/rowanellis-113/quickjs-turbo/blob/v0.17.0-turbo.9/vm/docs/benchmarks/turbo.9/AUDIT-SUMMARY-turbo.9.md) · [Interactive charts](https://rowanellis-113.github.io/quickjs-turbo/#platforms)

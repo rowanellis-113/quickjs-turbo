@@ -115,3 +115,34 @@ above supplies the candidate's formal micro56 result.
 
 Same-host peak RSS and post-GC compiler heap measurements with all four
 engines are in ../../benchmarks/turbo.8/macos-arm64-memory.md.
+
+v0.17.0-turbo.9 alignment & 4-engine peer receipt (December 6, 2026)
+--------------------------------------------------------------------
+After merging main (turbo.9+, Waves F1-F11 / L1-L3, CDP hard-unwind),
+unifying Darwin TLS and hot codegen, and modularizing the Mach-O adapter,
+a full five-role same-host receipt (Apple M1 iMac21,2, Darwin 25.5.0,
+Apple Clang 14.0.3, caffeinate -ims) recorded:
+
+Suite                      Turbo .9   Density   Node --jitless   Bellard -O3   Stock NG
+V8-v7 score (4 blocks)       3402.0    3403.8           3172.5        2083.3     1834.6
+micro56 ns/op (6 blocks)      21.55     21.55            30.30         37.04      38.25
+JetStream-17 body ms          80.28     80.10            79.62        119.72     131.20
+JetStream-17 cold ms          80.46     80.34            85.19        120.51     132.06
+JetStream-17 median MiB       11.30     11.24            73.65          9.90      10.30
+
+Speedups vs Stock NG: 1.85x V8-v7, 1.77x micro56, 1.63x JetStream-17 (16/17).
+Speedups vs Bellard 2026-06-04 (-O3 -DNDEBUG): 1.63x V8-v7, 1.72x micro56, 1.49x JS-17.
+Vs Node v20.10.0 --jitless: +7.2% V8-v7, 1.41x micro56, 99.2% JS-17 warm (8/17 wins),
++5.9% JS-17 cold, and 6.5x lower median JetStream peak RSS.
+
+typescript-octane peak RSS root cause:
+The ~222 MiB peak RSS on typescript-octane (vs ~130 MiB Stock NG) is shared
+across non-Windows builds (PORTABLE also peaks at ~213 MiB) and comes from
+the low-yield full-GC threshold backoff in vm/src/common/memory/hybrid-gc.inc
+(#ifndef _WIN32: malloc_gc_threshold = 2.0 * after, hybrid_gc_full_malloc =
+1.5 * after for heaps >= 8 MiB, yielding full_cap = 2.625 * after). Disabling
+partial-cycle GC (QJS_DISABLE_PARTIAL_CYCLE=1) reduces peak RSS to 147.0 MiB
+(Darwin physical peak memory footprint 125.2 MiB vs Stock 118.3 MiB).
+
+Full receipt and per-workload tables: ../../benchmarks/turbo.9/macos-arm64.md
+Apple CMake & iOS/iPadOS integration: ../common/APPLE-CMAKE.md

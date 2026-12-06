@@ -24,7 +24,8 @@ def check(condition, message):
 
 def summarize(receipt):
     engines = receipt["engines"]
-    check(set(ROLES) <= set(engines), "Incomplete release cohort")
+    expected_roles = (*PEERS, "density") if receipt.get("platform") == "macos-arm64" else ROLES
+    check(set(expected_roles) <= set(engines), "Incomplete release cohort")
     check("--jitless" in engines["node"]["args"], "Node reference requires --jitless")
     check(engines["bellard"]["version"] == "2026-06-04", "Bellard reference version differs")
     summaries = {}
@@ -154,12 +155,19 @@ def main():
     platforms = site["platforms"]
     check(
         set(platforms)
-        == {"linux-x86_64", "linux-aarch64", "win64-msvc", "win64-mingw", "macos-x86_64"},
+        == {
+            "linux-x86_64",
+            "linux-aarch64",
+            "win64-msvc",
+            "win64-mingw",
+            "macos-x86_64",
+            "macos-arm64",
+        },
         "Missing measured platform",
     )
     for platform, panel in platforms.items():
         raw = read(root / panel["receipt"])
-        if platform == "macos-x86_64":
+        if platform in ("macos-x86_64", "macos-arm64"):
             check(
                 raw["tag"] == panel["baselineLabel"] == tag and raw["platform"] == platform,
                 f"{platform}: wrong release cohort",
@@ -292,7 +300,7 @@ def main():
                 f"{doc_name}: missing compiler-memory row for {name}",
             )
     print(
-        "Verified five platform cohorts, peer tables, compiler memory, history and per-workload charts."
+        "Verified six platform cohorts, peer tables, compiler memory, history and per-workload charts."
     )
 
 

@@ -1,6 +1,6 @@
 # v0.17.0-turbo.9 release benchmarks
 
-Measured December 5, 2026 on the audited release engine (`ff322850`; Intel macOS cohort includes the `MACOS_X86_64` `turbo.9` alignment). All five native cohorts (Linux x86-64, AWS Graviton2 Linux ARM64, Windows x64 MSVC `/MT`, Windows x64 MinGW, Intel macOS x86-64) ran on clean hosts with zero cross-platform CPU contention. The hashes in the receipts identify the measured executables. See [Audit & verification summary](AUDIT-SUMMARY-turbo.9.md) for the multi-round external audit closures and full 21/21 CI / Debugger / Test262 verification matrix.
+Measured December 5–6, 2026 on the audited release engine (`ff322850`; Intel macOS includes the `MACOS_X86_64` `turbo.9` alignment and Apple Silicon adds the native `MACOS_ARM64` backend). All six native cohorts (Linux x86-64, AWS Graviton2 Linux ARM64, Windows x64 MSVC `/MT`, Windows x64 MinGW, Intel macOS x86-64, Apple Silicon macOS ARM64) ran on clean hosts with zero cross-platform CPU contention. The hashes in the receipts identify the measured executables. See [Audit & verification summary](AUDIT-SUMMARY-turbo.9.md) for the multi-round external audit closures and full 21/21 CI / Debugger / Test262 verification matrix.
 
 | Platform | V8-v7 score ↑ | micro56 ns/op ↓ | JetStream-17 body ms ↓ | V8 peak MiB ↓ |
 | --- | ---: | ---: | ---: | ---: |
@@ -9,6 +9,7 @@ Measured December 5, 2026 on the audited release engine (`ff322850`; Intel macOS
 | Windows x64 MSVC | 2,208.7 | 38.72 | 137.31 | 204.5 |
 | Windows x64 MinGW | 2,342.6 | 36.75 | 127.07 | 204.6 |
 | macOS x86-64 (i5-7360U) | 2,034.8 | 43.68 | 151.05 | 179.6 |
+| macOS ARM64 (Apple M1) | 3,402.0 | 21.55 | 80.28 | 178.9 |
 
 ## Same-host peers on Linux x86-64
 
@@ -71,6 +72,7 @@ Four alternating blocks (`v0.17.0-turbo.9`, `Bellard QuickJS 2026-06-04`, stock 
 - [Windows x64 MSVC](win64-msvc.md) · [raw measurements](win64-msvc.json) · [2 MiB matched-stack supplement](win64-msvc-stack2m.json)
 - [Windows x64 MinGW](win64-mingw.md) · [raw measurements](win64-mingw.json)
 - [macOS x86-64](macos-x86_64.md) · [raw measurements](macos-x86_64.json)
+- [macOS ARM64](macos-arm64.md) · [raw measurements](macos-arm64.json)
 - [Whole-bundle compiler memory raw measurements](compiler-memory-bundles.json)
 - [Web Frameworks & JSON Date raw measurements](frameworks-orders.json)
 - [Audit & verification summary](AUDIT-SUMMARY-turbo.9.md)
