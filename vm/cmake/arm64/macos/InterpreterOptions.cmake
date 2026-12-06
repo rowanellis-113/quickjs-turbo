@@ -149,9 +149,15 @@ function(_qjs_macos_arm64_check_abi)
                            "${CMAKE_EXE_LINKER_FLAGS} ${CMAKE_EXE_LINKER_FLAGS_${_upper}}")
         list(APPEND _flags ${_link_flags})
         foreach(_flag IN LISTS _flags)
-            if(_flag MATCHES "^(-mabi=|-fpack-struct|-fshort-enums|-fsanitize)")
+            if(_flag MATCHES
+               "^(-mabi=|-fpack-struct|-fshort-enums|-fsanitize|-mbranch-protection=)")
                 set(frame_unavailable
-                    "MACOS_ARM64 does not admit ABI-altering or sanitizer/fuzz flags"
+                    "MACOS_ARM64 does not admit ABI-altering, BTI/PAC, or sanitizer/fuzz flags"
+                    PARENT_SCOPE)
+                return()
+            elseif(_flag STREQUAL "arm64e" OR _flag MATCHES "^(--target=|-target=)?arm64e($|-)")
+                set(frame_unavailable
+                    "MACOS_ARM64 does not qualify arm64e (pointer authentication)"
                     PARENT_SCOPE)
                 return()
             elseif(
@@ -167,7 +173,7 @@ function(_qjs_macos_arm64_check_abi)
         endforeach()
         if(NOT QJS_MACOS_ARM64_VM_ABI_OK)
             set(frame_unavailable
-                "MACOS_ARM64 requires NDEBUG, optimized code generation, and IEEE double arithmetic without fast-math (24-byte JSString ABI)"
+                "MACOS_ARM64 requires NDEBUG, optimized code generation, IEEE double arithmetic without fast-math, and no arm64e/BTI/PAC (24-byte JSString ABI)"
                 PARENT_SCOPE)
             return()
         endif()
@@ -176,25 +182,31 @@ endfunction()
 cmake_policy(POP)
 
 if(NOT frame_unavailable)
-    include(CheckCSourceCompiles)
-    unset(QJS_MACOS_ARM64_VM_TARGET CACHE)
-    set(_qjs_saved_try_compile_type "${CMAKE_TRY_COMPILE_TARGET_TYPE}")
-    if(NOT CMAKE_SYSTEM_NAME STREQUAL "Darwin")
-        set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+    if("arm64e" IN_LIST CMAKE_OSX_ARCHITECTURES OR CMAKE_C_COMPILER_TARGET MATCHES "^arm64e($|-)")
+        set(frame_unavailable "MACOS_ARM64 does not qualify arm64e (pointer authentication)")
     endif()
-    check_c_source_compiles(
-        "#if !defined(__APPLE__) || !defined(__aarch64__) || !defined(__LP64__) || __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__\n#error Apple ARM64 LE LP64 required\n#endif\n#if defined(__ARM_FEATURE_BTI_DEFAULT) || defined(__ARM_FEATURE_PAC_DEFAULT)\n#error BTI/PAC not qualified\n#endif\n_Static_assert(sizeof(long)==8 && sizeof(void*)==8,\"LP64\");\nint main(void){return 0;}"
-        QJS_MACOS_ARM64_VM_TARGET)
-    if(_qjs_saved_try_compile_type)
-        set(CMAKE_TRY_COMPILE_TARGET_TYPE "${_qjs_saved_try_compile_type}")
-    else()
-        unset(CMAKE_TRY_COMPILE_TARGET_TYPE)
-    endif()
-    if(NOT QJS_MACOS_ARM64_VM_TARGET)
-        set(frame_unavailable
-            "MACOS_ARM64 requires an actual Darwin ARM64 LE LP64 compiler without BTI/PAC")
-    else()
-        _qjs_macos_arm64_check_abi()
+    if(NOT frame_unavailable)
+        include(CheckCSourceCompiles)
+        unset(QJS_MACOS_ARM64_VM_TARGET CACHE)
+        set(_qjs_saved_try_compile_type "${CMAKE_TRY_COMPILE_TARGET_TYPE}")
+        if(NOT CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+            set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+        endif()
+        check_c_source_compiles(
+            "#if !defined(__APPLE__) || !defined(__aarch64__) || !defined(__LP64__) || __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__\n#error Apple ARM64 LE LP64 required\n#endif\n#if defined(__arm64e__) || defined(__PTRAUTH_INTRINSICS__) || defined(__ptrauth_abi_version__) || defined(__ARM_FEATURE_BTI_DEFAULT) || defined(__ARM_FEATURE_PAC_DEFAULT)\n#error arm64e/BTI/PAC not qualified\n#endif\n#if defined(__has_feature)\n#if __has_feature(ptrauth_calls) || __has_feature(ptrauth_returns) || __has_feature(ptrauth_intrinsics)\n#error Apple pointer authentication not qualified\n#endif\n#endif\n_Static_assert(sizeof(long)==8 && sizeof(void*)==8,\"LP64\");\nint main(void){return 0;}"
+            QJS_MACOS_ARM64_VM_TARGET)
+        if(_qjs_saved_try_compile_type)
+            set(CMAKE_TRY_COMPILE_TARGET_TYPE "${_qjs_saved_try_compile_type}")
+        else()
+            unset(CMAKE_TRY_COMPILE_TARGET_TYPE)
+        endif()
+        if(NOT QJS_MACOS_ARM64_VM_TARGET)
+            set(frame_unavailable
+                "MACOS_ARM64 requires an actual Darwin ARM64 LE LP64 compiler without arm64e/BTI/PAC"
+            )
+        else()
+            _qjs_macos_arm64_check_abi()
+        endif()
     endif()
     if(NOT frame_unavailable AND NOT QJS_USE_PREGEN_ASM)
         find_package(Python3 3.9 QUIET COMPONENTS Interpreter)

@@ -13,7 +13,7 @@ QuickJS-Turbo uses **zero JIT** and allocates **0 RWX** memory pages, so its ahe
 | iOS & iPadOS Device | `arm64` (`iphoneos`) | **`MACOS_ARM64`** | Native Mach-O ARM64 register VM + CVM (0 RWX, App Store compliant); `QJS_BUILD_CLI=OFF` auto-defaulted. |
 | iOS & iPadOS Simulator | `arm64` (`iphonesimulator`) | **`MACOS_ARM64`** | Native Mach-O ARM64 register VM + CVM; `QJS_BUILD_CLI=OFF` auto-defaulted. |
 | iOS & iPadOS Simulator | `x86_64` (`iphonesimulator`) | **`MACOS_X86_64`** | Native Mach-O x86-64 register VM + CVM; `QJS_BUILD_CLI=OFF` auto-defaulted. |
-| Single-pass fat / Debug / Sanitizers | `arm64;x86_64` or Debug | `PORTABLE` *(auto fallback)* | Build per-arch slices and `lipo` them for a native Universal binary, or let `AUTO` fall back to `PORTABLE`. |
+| Single-pass fat / Sanitizers / `arm64e` | `arm64;x86_64` / `arm64e` / ASan | `PORTABLE` *(auto fallback)* | Build per-arch slices separately for native Mach-O backends, or let `AUTO` fall back to `PORTABLE`. On `arm64`, `Debug`/`-O0` also falls back to `PORTABLE` (on Intel `x86_64` with Ninja, `Debug` + `AUTO` still selects `MACOS_X86_64`). |
 
 ---
 
@@ -42,7 +42,7 @@ include(FetchContent)
 FetchContent_Declare(
     quickjs_turbo
     GIT_REPOSITORY https://github.com/rowanellis-113/quickjs-turbo.git
-    GIT_TAG        v0.17.0-turbo.9
+    GIT_TAG        main # or a release tag containing MACOS_ARM64 (after v0.17.0-turbo.9)
     SOURCE_SUBDIR  vm
 )
 set(QJS_FRAME_BACKEND "AUTO" CACHE STRING "" FORCE)
@@ -54,7 +54,7 @@ target_link_libraries(my_app PRIVATE quickjs-turbo::qjs)
 > **Note for Xcode multi-config generators (`-G Xcode`)**:
 > - Source-generated native assembly requires `-G Ninja` (for `compile_commands.json` and build ordering).
 > - To use `-G Xcode` with native `MACOS_ARM64` / `MACOS_X86_64`, export a Python-free pregen bundle once with Ninja (`python3 vm/tools/common/export-pregen.py`), then pass `-DQJS_USE_PREGEN_ASM=ON -DQJS_PREGEN_DIR=<path>` to your Xcode project (or link the prebuilt `QuickJSTurbo.xcframework` below).
-> - If you use `-G Xcode` without pregen (or build `Debug`), `QJS_FRAME_BACKEND=AUTO` automatically falls back to `PORTABLE`.
+> - If you use `-G Xcode` without pregen (or build `Debug` on `arm64`), `QJS_FRAME_BACKEND=AUTO` automatically falls back to `PORTABLE` (on Intel `x86_64` with `-G Ninja`, `Debug` + `AUTO` still selects `MACOS_X86_64`).
 
 ---
 

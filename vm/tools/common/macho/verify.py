@@ -24,7 +24,6 @@ FAST_OPT_LEAVES = (
     "JS_FastPutVarInitCell",
     "JS_FastDelete",
     "JS_FastPutObjectIntEl",
-    "JS_FastNullProto",
     "JS_FastIn",
     "JS_FastFClosure8",
     "JS_FastDefineField",

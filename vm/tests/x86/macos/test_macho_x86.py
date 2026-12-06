@@ -555,12 +555,30 @@ with tempfile.TemporaryDirectory() as tmp:
         "adapted_include_files": {"macos-inc/src/kept.inc": sha(kept_inc)},
     }
     (nat / "MACOS-ADAPT.json").write_text(json.dumps(adapt_json), encoding="utf-8")
+    # Also plant a second stale architecture receipt in the same build directory.
+    other = bld / "generated/other-native"
+    other.mkdir(parents=True, exist_ok=True)
+    (other / "other.c").write_bytes(b"int other(void) { return 0; }\n")
+    (other / "MACOS-ADAPT.json").write_text(
+        json.dumps(
+            {
+                "schema": 1,
+                "target": "macos-other-macho",
+                "c_files": {"other.c": sha(other / "other.c")},
+                "asm_files": {},
+                "adapted_includes": [],
+                "adapted_include_files": {},
+            }
+        ),
+        encoding="utf-8",
+    )
     bundle = export_pregen_bundle(src_vm, bld, out)
     manifest = json.loads((bundle / "PREGEN-MANIFEST.json").read_text(encoding="utf-8"))
     exported = set(manifest["files"].keys())
     assert "generated/macos-native/macos-inc/src/kept.inc" in exported
     assert "generated/macos-native/macos-inc/src/stale-tls.inc" not in exported
     assert "generated/macos-native/stale.c" not in exported
+    assert not any(k.startswith("generated/other-native/") for k in exported)
     assert manifest["file_count"] == 4
 
 print(

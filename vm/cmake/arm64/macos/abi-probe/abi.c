@@ -7,6 +7,16 @@
 #ifndef __OPTIMIZE__
 #error MACOS_ARM64 requires optimized code generation
 #endif
+#if defined(__arm64e__) || defined(__PTRAUTH_INTRINSICS__) || defined(__ptrauth_abi_version__) ||  \
+    defined(__ARM_FEATURE_BTI_DEFAULT) || defined(__ARM_FEATURE_PAC_DEFAULT)
+#error MACOS_ARM64 does not qualify arm64e, pointer authentication (PAC), or BTI
+#endif
+#if defined(__has_feature)
+#if __has_feature(ptrauth_calls) || __has_feature(ptrauth_returns) ||                              \
+    __has_feature(ptrauth_intrinsics)
+#error MACOS_ARM64 does not qualify Apple pointer authentication (arm64e)
+#endif
+#endif
 #if defined(__FAST_MATH__) || (defined(__FINITE_MATH_ONLY__) && __FINITE_MATH_ONLY__ > 0)
 #error MACOS_ARM64 requires IEEE double arithmetic without fast-math
 #endif

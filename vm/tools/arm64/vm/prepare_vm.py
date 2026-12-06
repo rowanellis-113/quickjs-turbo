@@ -271,8 +271,14 @@ def main():
     else:
         triple = subprocess.check_output([actual.compiler, "-dumpmachine"], text=True).strip()
     if is_macos:
-        if not triple.startswith(("arm64", "aarch64")) or "-apple-" not in triple:
-            raise ValueError("An actual Apple ARM64 compiler target is required, got: " + triple)
+        if (
+            triple.startswith("arm64e")
+            or not triple.startswith(("arm64", "aarch64"))
+            or "-apple-" not in triple
+        ):
+            raise ValueError(
+                "An actual Apple ARM64 (non-arm64e) compiler target is required, got: " + triple
+            )
     elif not triple.startswith("aarch64"):
         raise ValueError("An actual AArch64 compiler target is required")
     if any(f.startswith(("-flto", "-fsanitize")) for f in flags):

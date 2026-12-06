@@ -223,6 +223,7 @@ def main():
         *vm.get("extra_vm_functions", []),
         *vm.get("returning_forward_functions", []),
         *FAST_OPT_LEAVES,
+        "JS_FastNullProto",
         "JS_Call",
         "JS_FrameCallEntryDispatch",
         "JS_LinuxVirtualArgumentsStep",
@@ -250,7 +251,7 @@ def main():
     require_in_section(
         defined_symbols, "JS_LinuxVirtualArgumentsStep", varg_section, "__TEXT,__qjs_varg"
     )
-    for leaf_sym in FAST_OPT_LEAVES:
+    for leaf_sym in (*FAST_OPT_LEAVES, "JS_FastNullProto"):
         require_in_section(defined_symbols, leaf_sym, opt_section, "__TEXT,__qjs_opt")
     for opt_asm_sym in (
         "JS_LinuxGetArrayElStrKey",

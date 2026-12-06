@@ -30,7 +30,6 @@ _JS_FastArrayFromDirect
 _JS_FastPutVarInitCell
 _JS_FastDelete
 _JS_FastPutObjectIntEl
-_JS_FastNullProto
 _JS_FastIn
 _JS_FastFClosure8
 _JS_FastDefineField

@@ -47,18 +47,28 @@ def detect_core_option(build_dir: Path, field: str) -> str:
 
 def _load_macos_adapt_filter(
     effective: str, generated_dir: Path
-) -> tuple[str, set[str], dict[str, str]] | None:
-    """Return allowed (subdir, root_files, adapted_include_hashes) from MACOS-ADAPT.json."""
+) -> tuple[str, set[str], dict[str, str], set[str]] | None:
+    """Return allowed (subdir, root_files, adapted_include_hashes, foreign_subdirs) for effective."""
     if not effective.startswith("MACOS_"):
         return None
-    matches = sorted(generated_dir.glob("*/MACOS-ADAPT.json"))
+    expected_target = effective.lower().replace("_", "-", 1) + "-macho"
+    matches = []
+    foreign_subdirs: set[str] = set()
+    for candidate in sorted(generated_dir.glob("*/MACOS-ADAPT.json")):
+        data = json.loads(candidate.read_text(encoding="utf-8"))
+        if data.get("target") == expected_target:
+            matches.append((candidate, data))
+        else:
+            foreign_subdirs.add(candidate.parent.name)
     if len(matches) != 1:
         raise FileNotFoundError(
-            f"Expected unique generated/*/MACOS-ADAPT.json for {effective}, found {len(matches)}"
+            f"Expected unique generated/*/MACOS-ADAPT.json with target={expected_target!r} "
+            f"for {effective}, found {len(matches)}"
         )
-    adapt_path = matches[0]
+    adapt_path, adapt = matches[0]
     subdir = adapt_path.parent.name
-    adapt = json.loads(adapt_path.read_text(encoding="utf-8"))
+    if subdir != "macos-native":
+        foreign_subdirs.add("macos-abi")
     for field, expected_type in (
         ("c_files", dict),
         ("asm_files", dict),
@@ -81,7 +91,7 @@ def _load_macos_adapt_filter(
         **adapt["asm_files"],
         **adapt["adapted_include_files"],
     }
-    return subdir, allowed_root, expected_hashes
+    return subdir, allowed_root, expected_hashes, foreign_subdirs
 
 
 def export_bundle(source_root: Path, build_dir: Path, out_root: Path) -> Path:
@@ -118,15 +128,19 @@ def export_bundle(source_root: Path, build_dir: Path, out_root: Path) -> Path:
         if src.suffix not in INCLUDED_SUFFIXES:
             continue
         rel = src.relative_to(build_dir).as_posix()
-        if macos_filter is not None and rel.startswith(f"generated/{macos_filter[0]}/"):
-            subdir, allowed_root, expected_hashes = macos_filter
-            sub_rel = rel[len(f"generated/{subdir}/") :]
-            if sub_rel.startswith("macos-inc/"):
-                if sub_rel not in expected_hashes:
-                    continue
-            elif "/" not in sub_rel and src.suffix != ".json":
-                if sub_rel not in allowed_root:
-                    continue
+        if macos_filter is not None:
+            subdir, allowed_root, expected_hashes, foreign_subdirs = macos_filter
+            gen_parts = rel.split("/")
+            if len(gen_parts) >= 2 and gen_parts[1] in foreign_subdirs:
+                continue
+            if rel.startswith(f"generated/{subdir}/"):
+                sub_rel = rel[len(f"generated/{subdir}/") :]
+                if sub_rel.startswith("macos-inc/"):
+                    if sub_rel not in expected_hashes:
+                        continue
+                elif "/" not in sub_rel and src.suffix != ".json":
+                    if sub_rel not in allowed_root:
+                        continue
         dst = bundle_dir / rel
         dst.parent.mkdir(parents=True, exist_ok=True)
         raw = src.read_bytes()
@@ -137,7 +151,7 @@ def export_bundle(source_root: Path, build_dir: Path, out_root: Path) -> Path:
         files_manifest[rel] = hashlib.sha256(raw).hexdigest()
 
     if macos_filter is not None:
-        subdir, _, expected_hashes = macos_filter
+        subdir, _, expected_hashes, _ = macos_filter
         for sub_rel, expected_sha in sorted(expected_hashes.items()):
             manifest_key = f"generated/{subdir}/" + sub_rel
             actual_sha = files_manifest.get(manifest_key)
