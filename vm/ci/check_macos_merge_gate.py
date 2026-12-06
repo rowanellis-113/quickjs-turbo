@@ -420,6 +420,24 @@ def check_header_and_conditional_matrix(
         expect_build_ok=False,
         allow_configure_reject=False,
     )
+    # Optional $<TARGET_NAME_IF_EXISTS:...> carrying -UNDEBUG must be caught on common pregen entry.
+    _check_case(
+        work,
+        name="cond_iface_opt_dep_release_undef",
+        vm_source=vm_source,
+        pregen_dir=pregen_dir,
+        arch=arch,
+        backend=backend,
+        debugger=debugger,
+        setup_cmake=(
+            "add_library(opt_undef INTERFACE)\n"
+            "target_compile_options(opt_undef INTERFACE -UNDEBUG)\n"
+            "link_libraries($<TARGET_NAME_IF_EXISTS:opt_undef> $<TARGET_NAME_IF_EXISTS:missing_opt_target>)"
+        ),
+        headers={},
+        expect_build_ok=False,
+        allow_configure_reject=True,
+    )
     print(f"MERGE_GATE_HEADERS_AND_COND_IFACE_OK arch={arch} backend={backend}")
 
 
@@ -579,8 +597,27 @@ def check_arm64_interface_fp_options(
                 f"[arm64/{case_dir.name}] expected diagnostic line matching {ARM64_FORBIDDEN_OPT_ERRORS!r}, "
                 f"got {diag_lines!r}\nFull output:\n{combined}"
             )
+    # Per-source-file -fno-signed-zeros on dtoa.c alone must be caught on qjs.
+    _check_case(
+        work,
+        name="arm64_per_source_dtoa_nsz",
+        vm_source=vm_source,
+        pregen_dir=pregen_dir,
+        arch="arm64",
+        backend="MACOS_ARM64",
+        debugger=debugger,
+        setup_cmake="",
+        post_cmake=(
+            f'set_source_files_properties("{(vm_source.parent / "dtoa.c").as_posix()}" '
+            "TARGET_DIRECTORY qjs PROPERTIES COMPILE_OPTIONS -fno-signed-zeros)"
+        ),
+        headers={},
+        expect_build_ok=False,
+        expect_err_substrs=ARM64_FORBIDDEN_OPT_ERRORS,
+        target="qjs",
+    )
     print(
-        "MERGE_GATE_ARM64_IFACE_FP_OK rejects=unconditional,release-transitive,sdk-imported accepts=debug-only,target-type-wall"
+        "MERGE_GATE_ARM64_IFACE_FP_OK rejects=unconditional,release-transitive,sdk-imported,per-source-dtoa accepts=debug-only,target-type-wall"
     )
 
 
@@ -827,7 +864,166 @@ def check_x86_debug_and_pregen_ndebug(
         raise AssertionError(
             f"[x86_64/sdk_imported_ndebug] build failed:\n{bld_sdk.stdout}\n{bld_sdk.stderr}"
         )
-    print(f"MERGE_GATE_X86_DEBUG_ABI_OK executed={run_native} iface_ndebug=OK target_type_wall=OK")
+    # 8. Sibling sdk/ subdirectory exporting private non-GLOBAL IMPORTED warning-only target
+    # MUST NOT cause a dangling reference in NdebugProbe on Intel Release + AUTO (returns 42).
+    sib_case = work / "x86_sibling_sdk_private_import_warn"
+    sib_src = sib_case / "src"
+    (sib_src / "sdk").mkdir(parents=True, exist_ok=True)
+    (sib_src / "consumer.c").write_text(
+        '#include "quickjs.h"\n'
+        "#include <stdio.h>\n"
+        "int main(void) {\n"
+        "    JSRuntime *rt = JS_NewRuntime();\n"
+        "    JSContext *ctx = JS_NewContext(rt);\n"
+        '    JSValue v = JS_Eval(ctx, "21 * 2", 6, "<sib>", JS_EVAL_TYPE_GLOBAL);\n'
+        "    int32_t out = -1;\n"
+        "    if (JS_IsException(v) || JS_ToInt32(ctx, &out, v) != 0) return 2;\n"
+        '    printf("%d\\n", (int)out);\n'
+        "    JS_FreeValue(ctx, v);\n"
+        "    JS_FreeContext(ctx);\n"
+        "    JS_FreeRuntime(rt);\n"
+        "    return out == 42 ? 0 : 3;\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    (sib_src / "sdk/CMakeLists.txt").write_text(
+        "add_library(sdk::priv_warn INTERFACE IMPORTED)\n"
+        "set_target_properties(sdk::priv_warn PROPERTIES INTERFACE_COMPILE_OPTIONS -Wall)\n"
+        "add_library(sdk_pub INTERFACE)\n"
+        "target_link_libraries(sdk_pub INTERFACE $<$<CONFIG:Release>:sdk::priv_warn>)\n",
+        encoding="utf-8",
+    )
+    (sib_src / "CMakeLists.txt").write_text(
+        "cmake_minimum_required(VERSION 3.20)\n"
+        "project(gate_x86_sib_sdk LANGUAGES C)\n"
+        "add_subdirectory(sdk)\n"
+        "link_libraries(sdk_pub)\n"
+        'set(QJS_BUILD_CLI OFF CACHE BOOL "" FORCE)\n'
+        'set(QJS_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)\n'
+        'set(QJS_PROPERTY_IC ON CACHE BOOL "" FORCE)\n'
+        f'set(QJS_DEBUGGER {debugger} CACHE BOOL "" FORCE)\n'
+        'set(QJS_USE_PREGEN_ASM ON CACHE BOOL "" FORCE)\n'
+        f'set(QJS_PREGEN_DIR "{pregen_dir.as_posix()}" CACHE PATH "" FORCE)\n'
+        'set(QJS_FRAME_BACKEND "AUTO" CACHE STRING "" FORCE)\n'
+        f'add_subdirectory("{vm_source.as_posix()}" qjs_sub)\n'
+        "add_executable(gate_consumer consumer.c)\n"
+        "target_link_libraries(gate_consumer PRIVATE quickjs-turbo::qjs)\n",
+        encoding="utf-8",
+    )
+    sib_bld = sib_case / "bld"
+    cfg_sib = _run(
+        [
+            "cmake",
+            "-S",
+            str(sib_src),
+            "-B",
+            str(sib_bld),
+            "-G",
+            "Ninja",
+            "-DCMAKE_BUILD_TYPE=Release",
+            "-DCMAKE_OSX_ARCHITECTURES=x86_64",
+            "-DCMAKE_OSX_DEPLOYMENT_TARGET=13.0",
+        ]
+    )
+    if cfg_sib.returncode != 0:
+        raise AssertionError(
+            f"[x86_64/sibling_sdk_private_import_warn] configure failed:\n{cfg_sib.stdout}\n{cfg_sib.stderr}"
+        )
+    sib_backend = json.loads((sib_bld / "qjs_sub/interpreter-backend.json").read_text("utf-8"))
+    if sib_backend["effective"] != "MACOS_X86_64":
+        raise AssertionError(f"Expected MACOS_X86_64 with sibling sdk warning target, got {sib_backend}")
+    bld_sib = _run(["cmake", "--build", str(sib_bld), "--parallel", "4", "--target", "gate_consumer"])
+    if bld_sib.returncode != 0:
+        raise AssertionError(
+            f"[x86_64/sibling_sdk_private_import_warn] build failed:\n{bld_sib.stdout}\n{bld_sib.stderr}"
+        )
+    if run_native:
+        out = _run([str(sib_bld / "gate_consumer")])
+        if out.returncode != 0 or out.stdout.strip() != "42":
+            raise AssertionError(
+                f"Sibling SDK consumer 21 * 2 != 42: rc={out.returncode} out={out.stdout!r}"
+            )
+
+    # 9. Optional $<TARGET_NAME_IF_EXISTS:...> interface dependencies:
+    # 9A: Debug + $<TARGET_NAME_IF_EXISTS:opt_ndebug> (defines NDEBUG) -> AUTO selects MACOS_X86_64 & returns 42
+    bld_opt_nd = _check_case(
+        work,
+        name="x86_opt_dep_debug_ndebug",
+        vm_source=vm_source,
+        pregen_dir=pregen_dir,
+        arch="x86_64",
+        backend="AUTO",
+        expected_effective="MACOS_X86_64",
+        debugger=debugger,
+        setup_cmake=(
+            "add_library(opt_ndebug INTERFACE)\n"
+            "target_compile_definitions(opt_ndebug INTERFACE NDEBUG)\n"
+            "link_libraries($<TARGET_NAME_IF_EXISTS:opt_ndebug>)"
+        ),
+        headers={},
+        expect_build_ok=True,
+        target="gate_consumer",
+        with_consumer=True,
+        config="Debug",
+        use_pregen=True,
+    )
+    if run_native:
+        out = _run([str(bld_opt_nd / "gate_consumer")])
+        if out.returncode != 0 or out.stdout.strip() != "42":
+            raise AssertionError(
+                f"Optional TARGET_NAME_IF_EXISTS NDEBUG consumer 21 * 2 != 42: rc={out.returncode} out={out.stdout!r}"
+            )
+    # 9B: Release + $<TARGET_NAME_IF_EXISTS:opt_undef> (-UNDEBUG) -> AUTO falls back to PORTABLE & returns 42
+    bld_opt_ud = _check_case(
+        work,
+        name="x86_opt_dep_release_undef_auto",
+        vm_source=vm_source,
+        pregen_dir=pregen_dir,
+        arch="x86_64",
+        backend="AUTO",
+        expected_effective="PORTABLE",
+        debugger=debugger,
+        setup_cmake=(
+            "add_library(opt_undef INTERFACE)\n"
+            "target_compile_options(opt_undef INTERFACE -UNDEBUG)\n"
+            "link_libraries($<TARGET_NAME_IF_EXISTS:opt_undef>)"
+        ),
+        headers={},
+        expect_build_ok=True,
+        target="gate_consumer",
+        with_consumer=True,
+        config="Release",
+        use_pregen=True,
+    )
+    if run_native:
+        out = _run([str(bld_opt_ud / "gate_consumer")])
+        if out.returncode != 0 or out.stdout.strip() != "42":
+            raise AssertionError(
+                f"Optional TARGET_NAME_IF_EXISTS -UNDEBUG AUTO consumer 21 * 2 != 42: rc={out.returncode} out={out.stdout!r}"
+            )
+    # 9C: Release + $<TARGET_NAME_IF_EXISTS:opt_undef> + explicit MACOS_X86_64 -> rejected with ABI diagnostic
+    _check_case(
+        work,
+        name="x86_opt_dep_release_undef_explicit",
+        vm_source=vm_source,
+        pregen_dir=pregen_dir,
+        arch="x86_64",
+        backend="MACOS_X86_64",
+        debugger=debugger,
+        setup_cmake=(
+            "add_library(opt_undef INTERFACE)\n"
+            "target_compile_options(opt_undef INTERFACE -UNDEBUG)\n"
+            "link_libraries($<TARGET_NAME_IF_EXISTS:opt_undef>)"
+        ),
+        headers={},
+        expect_build_ok=False,
+        allow_configure_reject=True,
+        config="Release",
+        use_pregen=True,
+    )
+    print(
+        f"MERGE_GATE_X86_DEBUG_ABI_OK executed={run_native} iface_ndebug=OK target_type_wall=OK sibling_sdk=OK opt_dep=OK"
+    )
 
 
 def check_consumer(

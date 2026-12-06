@@ -1,11 +1,19 @@
 # Headerless per-configuration NDEBUG probe shared by pregen and native backend
 # option checks. Evaluates C flags, directory options/definitions, and directory
-# LINK_LIBRARIES (including transitive INTERFACE and directory-scoped IMPORTED
-# targets) across both OBJECT and STATIC target types, without emulating parent
-# header include search paths.
+# LINK_LIBRARIES (including transitive INTERFACE, directory-scoped IMPORTED
+# targets, and evaluable optional dependencies like $<TARGET_NAME_IF_EXISTS:...>)
+# across both OBJECT and STATIC target types, without emulating parent header
+# include search paths.
 
 function(_qjs_ndebug_is_external_target_genex out_var raw_item)
-    string(REGEX REPLACE [[\$<TARGET_PROPERTY:[^,<>]+>]] "" _stripped "${raw_item}")
+    set(_stripped "${raw_item}")
+    # Preserve target generator expressions that CMake can evaluate inside the
+    # probe project (self-target properties and target-existence / name queries).
+    string(REGEX REPLACE [[\$<TARGET_PROPERTY:[^,<>]+>]] "" _stripped "${_stripped}")
+    string(REGEX REPLACE [[\$<TARGET_NAME_IF_EXISTS:[^<>]+>]] "" _stripped "${_stripped}")
+    string(REGEX REPLACE [[\$<TARGET_EXISTS:[^<>]+>]] "" _stripped "${_stripped}")
+    string(REGEX REPLACE [[\$<TARGET_NAME:[^<>]+>]] "" _stripped "${_stripped}")
+    string(REGEX REPLACE [[\$<TARGET_POLICY:[^<>]+>]] "" _stripped "${_stripped}")
     if(_stripped MATCHES [[\$<TARGET_]])
         set(${out_var}
             TRUE
@@ -109,12 +117,39 @@ function(_qjs_ndebug_escape_item out_var raw_item)
         PARENT_SCOPE)
 endfunction()
 
+function(_qjs_ndebug_collect_dir_imports out_var start_dir)
+    set(_imps "")
+    set(_cur "${start_dir}")
+    set(_guard 0)
+    while(
+        _cur
+        AND EXISTS "${_cur}"
+        AND _guard LESS 32)
+        math(EXPR _guard "${_guard} + 1")
+        get_directory_property(_d_imps DIRECTORY "${_cur}" IMPORTED_TARGETS)
+        if(_d_imps)
+            list(APPEND _imps ${_d_imps})
+        endif()
+        get_directory_property(_parent DIRECTORY "${_cur}" PARENT_DIRECTORY)
+        if(NOT _parent OR _parent STREQUAL _cur)
+            break()
+        endif()
+        set(_cur "${_parent}")
+    endwhile()
+    if(_imps)
+        list(REMOVE_DUPLICATES _imps)
+    endif()
+    set(${out_var}
+        "${_imps}"
+        PARENT_SCOPE)
+endfunction()
+
 function(_qjs_ndebug_extract_link_targets out_var raw_links)
     set(_cleaned "${raw_links}")
     string(REGEX REPLACE [[\$<LINK_ONLY:[^<>]*>]] "" _cleaned "${_cleaned}")
     set(_found "")
     foreach(_entry IN LISTS _cleaned)
-        if(_entry STREQUAL "")
+        if(_entry STREQUAL "" OR _entry MATCHES "^::@")
             continue()
         endif()
         if(TARGET "${_entry}")
@@ -136,10 +171,12 @@ function(_qjs_ndebug_extract_link_targets out_var raw_links)
         PARENT_SCOPE)
 endfunction()
 
-function(_qjs_ndebug_filter_link_entries out_var raw_links stub_targets_var)
+function(_qjs_ndebug_filter_link_entries out_var placeholders_var raw_links stub_targets_var
+         private_imports_var)
     set(_kept "")
+    set(_placeholders "${${placeholders_var}}")
     foreach(_entry IN LISTS ${raw_links})
-        if(_entry STREQUAL "")
+        if(_entry STREQUAL "" OR _entry MATCHES "^::@")
             continue()
         endif()
         string(REGEX REPLACE [[\$<LINK_ONLY:[^<>]*>]] "" _no_link_only "${_entry}")
@@ -150,13 +187,37 @@ function(_qjs_ndebug_filter_link_entries out_var raw_links stub_targets_var)
             list(APPEND _kept "${_no_link_only}")
         elseif(_no_link_only MATCHES [[\$<]])
             _qjs_ndebug_is_external_target_genex(_is_ext "${_no_link_only}")
-            if(NOT _is_ext)
-                list(APPEND _kept "${_no_link_only}")
+            if(_is_ext)
+                continue()
             endif()
+            # Ensure any unguarded private directory-scoped IMPORTED target (or
+            # namespaced target) referenced inside this generator expression has
+            # an empty placeholder stub so try_compile never hits a dangling
+            # target error. Tokens inside $<TARGET_NAME_IF_EXISTS:...> or
+            # $<TARGET_EXISTS:...> are intentionally optional and must stay absent
+            # when not in stub_targets_var.
+            set(_unguarded "${_no_link_only}")
+            string(REGEX REPLACE [[\$<TARGET_NAME_IF_EXISTS:[^<>]+>]] "" _unguarded "${_unguarded}")
+            string(REGEX REPLACE [[\$<TARGET_EXISTS:[^<>]+>]] "" _unguarded "${_unguarded}")
+            string(REGEX MATCHALL "[A-Za-z0-9_.+-]+(::[A-Za-z0-9_.+-]+)*" _tokens "${_unguarded}")
+            foreach(_tok IN LISTS _tokens)
+                if(NOT _tok IN_LIST ${stub_targets_var})
+                    if(_tok IN_LIST ${private_imports_var} OR _tok MATCHES "::")
+                        list(APPEND _placeholders "${_tok}")
+                    endif()
+                endif()
+            endforeach()
+            list(APPEND _kept "${_no_link_only}")
         endif()
     endforeach()
+    if(_placeholders)
+        list(REMOVE_DUPLICATES _placeholders)
+    endif()
     set(${out_var}
         "${_kept}"
+        PARENT_SCOPE)
+    set(${placeholders_var}
+        "${_placeholders}"
         PARENT_SCOPE)
 endfunction()
 
@@ -186,16 +247,30 @@ function(
     _qjs_ndebug_filter_definitions(_definitions _raw_defs)
 
     # Walk directory LINK_LIBRARIES inside the current directory scope so parent
-    # INTERFACE libraries and subdirectory-scoped non-GLOBAL IMPORTED targets are
-    # all visible, then mirror them as INTERFACE IMPORTED stubs in the probe.
+    # INTERFACE libraries and visible IMPORTED targets are mirrored as stubs.
+    # For each visited target, also record directory-scoped IMPORTED targets from
+    # its defining SOURCE_DIR so private sibling SDK dependencies never become
+    # dangling references in the isolated probe project.
     _qjs_ndebug_extract_link_targets(_queue "${_raw_links}")
     set(_stubs "")
+    set(_private_imports "")
+    _qjs_ndebug_collect_dir_imports(_cur_dir_imports "${CMAKE_CURRENT_SOURCE_DIR}")
+    if(_cur_dir_imports)
+        list(APPEND _private_imports ${_cur_dir_imports})
+    endif()
     while(_queue)
         list(POP_FRONT _queue _dep)
         if(_dep STREQUAL "" OR _dep IN_LIST _stubs)
             continue()
         endif()
         list(APPEND _stubs "${_dep}")
+        get_target_property(_dep_src_dir "${_dep}" SOURCE_DIR)
+        if(_dep_src_dir)
+            _qjs_ndebug_collect_dir_imports(_dep_dir_imps "${_dep_src_dir}")
+            if(_dep_dir_imps)
+                list(APPEND _private_imports ${_dep_dir_imps})
+            endif()
+        endif()
         get_target_property(_dep_links "${_dep}" INTERFACE_LINK_LIBRARIES)
         if(_dep_links)
             _qjs_ndebug_extract_link_targets(_next "${_dep_links}")
@@ -206,7 +281,48 @@ function(
             endforeach()
         endif()
     endwhile()
-    _qjs_ndebug_filter_link_entries(_root_links _raw_links _stubs)
+    if(_private_imports)
+        list(REMOVE_DUPLICATES _private_imports)
+    endif()
+
+    set(_placeholders "")
+    _qjs_ndebug_filter_link_entries(_root_links _placeholders _raw_links _stubs _private_imports)
+
+    set(_stub_props_content "")
+    foreach(_dep IN LISTS _stubs)
+        _qjs_ndebug_escape_item(_dep_esc "${_dep}")
+        get_target_property(_d_opts_raw "${_dep}" INTERFACE_COMPILE_OPTIONS)
+        if(_d_opts_raw)
+            _qjs_ndebug_filter_options(_d_opts _d_opts_raw)
+            if(_d_opts)
+                string(APPEND _stub_props_content
+                       "set_property(TARGET \"${_dep_esc}\" PROPERTY INTERFACE_COMPILE_OPTIONS")
+                _qjs_ndebug_append_quoted_list(_stub_props_content _d_opts)
+                string(APPEND _stub_props_content ")\n")
+            endif()
+        endif()
+        get_target_property(_d_defs_raw "${_dep}" INTERFACE_COMPILE_DEFINITIONS)
+        if(_d_defs_raw)
+            _qjs_ndebug_filter_definitions(_d_defs _d_defs_raw)
+            if(_d_defs)
+                string(APPEND _stub_props_content
+                       "set_property(TARGET \"${_dep_esc}\" PROPERTY INTERFACE_COMPILE_DEFINITIONS")
+                _qjs_ndebug_append_quoted_list(_stub_props_content _d_defs)
+                string(APPEND _stub_props_content ")\n")
+            endif()
+        endif()
+        get_target_property(_d_links_raw "${_dep}" INTERFACE_LINK_LIBRARIES)
+        if(_d_links_raw)
+            _qjs_ndebug_filter_link_entries(_d_links _placeholders _d_links_raw _stubs
+                                            _private_imports)
+            if(_d_links)
+                string(APPEND _stub_props_content
+                       "set_property(TARGET \"${_dep_esc}\" PROPERTY INTERFACE_LINK_LIBRARIES")
+                _qjs_ndebug_append_quoted_list(_stub_props_content _d_links)
+                string(APPEND _stub_props_content ")\n")
+            endif()
+        endif()
+    endforeach()
 
     set(_probe_root "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/${probe_slug}")
     set(_probe_src "${_probe_root}/src")
@@ -225,39 +341,13 @@ function(
         _qjs_ndebug_escape_item(_dep_esc "${_dep}")
         string(APPEND _inputs_content "add_library(\"${_dep_esc}\" INTERFACE IMPORTED)\n")
     endforeach()
-    foreach(_dep IN LISTS _stubs)
-        _qjs_ndebug_escape_item(_dep_esc "${_dep}")
-        get_target_property(_d_opts_raw "${_dep}" INTERFACE_COMPILE_OPTIONS)
-        if(_d_opts_raw)
-            _qjs_ndebug_filter_options(_d_opts _d_opts_raw)
-            if(_d_opts)
-                string(APPEND _inputs_content
-                       "set_property(TARGET \"${_dep_esc}\" PROPERTY INTERFACE_COMPILE_OPTIONS")
-                _qjs_ndebug_append_quoted_list(_inputs_content _d_opts)
-                string(APPEND _inputs_content ")\n")
-            endif()
-        endif()
-        get_target_property(_d_defs_raw "${_dep}" INTERFACE_COMPILE_DEFINITIONS)
-        if(_d_defs_raw)
-            _qjs_ndebug_filter_definitions(_d_defs _d_defs_raw)
-            if(_d_defs)
-                string(APPEND _inputs_content
-                       "set_property(TARGET \"${_dep_esc}\" PROPERTY INTERFACE_COMPILE_DEFINITIONS")
-                _qjs_ndebug_append_quoted_list(_inputs_content _d_defs)
-                string(APPEND _inputs_content ")\n")
-            endif()
-        endif()
-        get_target_property(_d_links_raw "${_dep}" INTERFACE_LINK_LIBRARIES)
-        if(_d_links_raw)
-            _qjs_ndebug_filter_link_entries(_d_links _d_links_raw _stubs)
-            if(_d_links)
-                string(APPEND _inputs_content
-                       "set_property(TARGET \"${_dep_esc}\" PROPERTY INTERFACE_LINK_LIBRARIES")
-                _qjs_ndebug_append_quoted_list(_inputs_content _d_links)
-                string(APPEND _inputs_content ")\n")
-            endif()
+    foreach(_ph IN LISTS _placeholders)
+        if(NOT _ph IN_LIST _stubs)
+            _qjs_ndebug_escape_item(_ph_esc "${_ph}")
+            string(APPEND _inputs_content "add_library(\"${_ph_esc}\" INTERFACE IMPORTED)\n")
         endif()
     endforeach()
+    string(APPEND _inputs_content "${_stub_props_content}")
     file(WRITE "${_probe_inputs}" "${_inputs_content}")
 
     file(

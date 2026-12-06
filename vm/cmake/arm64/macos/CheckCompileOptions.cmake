@@ -20,17 +20,178 @@ if(_upper_cfg AND DEFINED "QJS_CHECK_C_FLAGS_${_upper_cfg}")
     list(APPEND _flags ${_cfg_flags})
 endif()
 
-foreach(_opt IN LISTS QJS_CHECK_OPTIONS)
-    if(_opt STREQUAL "")
-        continue()
-    endif()
-    if(_opt MATCHES "^SHELL:(.*)$")
-        separate_arguments(_group UNIX_COMMAND "${CMAKE_MATCH_1}")
-        list(APPEND _flags ${_group})
-    else()
-        list(APPEND _flags "${_opt}")
+function(_qjs_append_option_list out_var raw_list)
+    set(_acc "${${out_var}}")
+    foreach(_opt IN LISTS raw_list)
+        if(_opt STREQUAL "")
+            continue()
+        endif()
+        if(_opt MATCHES "^SHELL:(.*)$")
+            separate_arguments(_group UNIX_COMMAND "${CMAKE_MATCH_1}")
+            list(APPEND _acc ${_group})
+        else()
+            list(APPEND _acc "${_opt}")
+        endif()
+    endforeach()
+    set(${out_var}
+        "${_acc}"
+        PARENT_SCOPE)
+endfunction()
+
+_qjs_append_option_list(_flags "${QJS_CHECK_OPTIONS}")
+_qjs_append_option_list(_flags "${QJS_CHECK_SOURCE_OPTIONS}")
+foreach(_sf_flag_str IN LISTS QJS_CHECK_SOURCE_FLAGS)
+    if(NOT _sf_flag_str STREQUAL "")
+        separate_arguments(_sf_toks UNIX_COMMAND "${_sf_flag_str}")
+        list(APPEND _flags ${_sf_toks})
     endif()
 endforeach()
+
+# When CMake File API codemodel-v2 reply is present (CMake 3.27+), also inspect
+# every actual C compileGroup for QJS_TARGET_NAME in QJS_CHECK_CONFIG so per-file
+# compile options from any source-file property or generator path are verified.
+if(DEFINED QJS_CHECK_TOP_BINARY_DIR AND EXISTS "${QJS_CHECK_TOP_BINARY_DIR}/.cmake/api/v1/reply")
+    set(_reply_dir "${QJS_CHECK_TOP_BINARY_DIR}/.cmake/api/v1/reply")
+    file(GLOB _idx_files "${_reply_dir}/index-*.json")
+    if(_idx_files)
+        list(SORT _idx_files)
+        list(GET _idx_files -1 _latest_idx)
+        file(READ "${_latest_idx}" _idx_json)
+        string(JSON _obj_len ERROR_VARIABLE _obj_err LENGTH "${_idx_json}" objects)
+        set(_cm_file "")
+        if(NOT _obj_err AND _obj_len GREATER 0)
+            math(EXPR _obj_last "${_obj_len} - 1")
+            foreach(_oi RANGE 0 ${_obj_last})
+                string(
+                    JSON
+                    _kind
+                    ERROR_VARIABLE
+                    _k_err
+                    GET
+                    "${_idx_json}"
+                    objects
+                    ${_oi}
+                    kind)
+                if(NOT _k_err AND _kind STREQUAL "codemodel")
+                    string(
+                        JSON
+                        _cm_file
+                        ERROR_VARIABLE
+                        _f_err
+                        GET
+                        "${_idx_json}"
+                        objects
+                        ${_oi}
+                        jsonFile)
+                    break()
+                endif()
+            endforeach()
+        endif()
+        if(_cm_file AND EXISTS "${_reply_dir}/${_cm_file}")
+            file(READ "${_reply_dir}/${_cm_file}" _cm_json)
+            string(JSON _cfg_len ERROR_VARIABLE _c_err LENGTH "${_cm_json}" configurations)
+            set(_tgt_file "")
+            if(NOT _c_err AND _cfg_len GREATER 0)
+                math(EXPR _cfg_last "${_cfg_len} - 1")
+                foreach(_ci RANGE 0 ${_cfg_last})
+                    string(
+                        JSON
+                        _cname
+                        ERROR_VARIABLE
+                        _cn_err
+                        GET
+                        "${_cm_json}"
+                        configurations
+                        ${_ci}
+                        name)
+                    if(NOT _cn_err AND (_cname STREQUAL "${QJS_CHECK_CONFIG}"
+                                        OR (_cfg_len EQUAL 1 AND _cname STREQUAL "")))
+                        string(JSON _tlen ERROR_VARIABLE _tl_err
+                               LENGTH "${_cm_json}" configurations ${_ci} targets)
+                        if(NOT _tl_err AND _tlen GREATER 0)
+                            math(EXPR _tlast "${_tlen} - 1")
+                            foreach(_ti RANGE 0 ${_tlast})
+                                string(
+                                    JSON
+                                    _tname
+                                    ERROR_VARIABLE
+                                    _tn_err
+                                    GET
+                                    "${_cm_json}"
+                                    configurations
+                                    ${_ci}
+                                    targets
+                                    ${_ti}
+                                    name)
+                                if(NOT _tn_err AND _tname STREQUAL "${QJS_TARGET_NAME}")
+                                    string(
+                                        JSON
+                                        _tgt_file
+                                        ERROR_VARIABLE
+                                        _tf_err
+                                        GET
+                                        "${_cm_json}"
+                                        configurations
+                                        ${_ci}
+                                        targets
+                                        ${_ti}
+                                        jsonFile)
+                                    break()
+                                endif()
+                            endforeach()
+                        endif()
+                        break()
+                    endif()
+                endforeach()
+            endif()
+            if(_tgt_file AND EXISTS "${_reply_dir}/${_tgt_file}")
+                file(READ "${_reply_dir}/${_tgt_file}" _tgt_json)
+                string(JSON _cg_len ERROR_VARIABLE _cg_err LENGTH "${_tgt_json}" compileGroups)
+                if(NOT _cg_err AND _cg_len GREATER 0)
+                    math(EXPR _cg_last "${_cg_len} - 1")
+                    foreach(_gi RANGE 0 ${_cg_last})
+                        string(
+                            JSON
+                            _lang
+                            ERROR_VARIABLE
+                            _l_err
+                            GET
+                            "${_tgt_json}"
+                            compileGroups
+                            ${_gi}
+                            language)
+                        if(NOT _l_err AND _lang STREQUAL "C")
+                            string(JSON _fr_len ERROR_VARIABLE _fr_err
+                                   LENGTH "${_tgt_json}" compileGroups ${_gi}
+                                          compileCommandFragments)
+                            if(NOT _fr_err AND _fr_len GREATER 0)
+                                math(EXPR _fr_last "${_fr_len} - 1")
+                                foreach(_fi RANGE 0 ${_fr_last})
+                                    string(
+                                        JSON
+                                        _frag
+                                        ERROR_VARIABLE
+                                        _fg_err
+                                        GET
+                                        "${_tgt_json}"
+                                        compileGroups
+                                        ${_gi}
+                                        compileCommandFragments
+                                        ${_fi}
+                                        fragment)
+                                    if(NOT _fg_err AND NOT _frag STREQUAL "")
+                                        separate_arguments(_fr_toks UNIX_COMMAND "${_frag}")
+                                        list(APPEND _flags ${_fr_toks})
+                                    endif()
+                                endforeach()
+                            endif()
+                        endif()
+                    endforeach()
+                endif()
+            endif()
+        endif()
+    endif()
+endif()
 
 foreach(_flag IN LISTS _flags)
     if(_flag STREQUAL "-O0")
