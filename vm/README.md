@@ -23,7 +23,8 @@ ASM VM on supported platforms via `-DQJS_FRAME_BACKEND=AUTO`:
 - **macOS `x86-64`** (`MACOS_X86_64`, Apple Clang 15+, Mach-O ASM VM + CVM, full DWARF CFI + Clang `indirectbr` spill tuning)
 - **Windows `x86-64`** (`WIN_X86_64`, MSVC / `clang-cl` + `ml64` with zero GNU binutils, or MinGW GCC 13+ with native PE TLS)
 - **Linux `ARM64`** (`LINUX_AARCH64`, `glibc` & `musl`, GCC 13/14+, `161` native opcodes + zero-spill AArch64 CVM + Tier-5 VA constructors)
-- **`PORTABLE` fallback**: auto-selected on macOS ARM64 *(cross-compiled and link-checked on Intel CI; Apple Silicon native runtime validation pending)*, shared builds, Sanitizers, and `FORCE_GC_AT_MALLOC`.
+- **Android `arm64-v8a`** (`ANDROID_ARM64`, Android NDK Clang + Bionic, PIC-safe TLS, zero `x18`, 16 KB ELF alignment, `161` native opcodes + CVM + Tier-5 VA constructors; `armeabi-v7a`/`x86_64`/`x86` auto-route to `PORTABLE` C + full Turbo overlays)
+- **`PORTABLE` fallback**: auto-selected on macOS ARM64 *(cross-compiled and link-checked on Intel CI; Apple Silicon native runtime validation pending)*, non-`arm64-v8a` Android ABIs, shared builds, Sanitizers, and `FORCE_GC_AT_MALLOC`.
 
 Embedders can link `quickjs-turbo::qjs` (with local host-LTO isolation and
 `add_subdirectory()` support), configure density/IC behavior via `quickjs-turbo.h`
@@ -89,9 +90,21 @@ bash vm/tools/arm64/build/product-linux-aarch64-portable.sh build/arm64-c out/sd
 
 See [LINUX-AARCH64-RELEASE.txt](docs/architecture/arm64/LINUX-AARCH64-RELEASE.txt) and [LINUX-AARCH64-HARDWARE.txt](docs/architecture/arm64/LINUX-AARCH64-HARDWARE.txt).
 
+### Android NDK (`ANDROID_ARM64` + Multi-ABI)
+
+```sh
+# Single-ABI arm64-v8a native ASM VM SDK:
+ANDROID_NDK_HOME=/path/to/android-ndk bash vm/tools/arm64/build/product-android-arm64.sh build/android-arm64 out/sdk-android-arm64
+
+# Multi-ABI SDK (arm64-v8a ANDROID_ARM64 + armeabi-v7a/x86_64 PORTABLE) + pregen & ELF/JNI verification:
+python3 -B vm/ci/build_android_ndk.py --ndk "$ANDROID_NDK_HOME" --build build/android-ndk --out out/sdk-android-ndk --abis arm64-v8a,armeabi-v7a,x86_64 --api 24 --export-pregen --verify-pregen --verify-consumer --verify-elf
+```
+
+See [ANDROID-NDK.md](docs/architecture/common/ANDROID-NDK.md) for Gradle/CMake integration, API 21–35+ TLS, 16 KB page alignment, and offline `QJS_USE_PREGEN_ASM=ON` builds.
+
 ## Documentation Index
 
-- [Product Baseline](docs/architecture/common/PRODUCT-BASELINE.txt) · [ABI & Baseline JIT](docs/architecture/common/ABI-AND-BASELINE-JIT.txt) · [Build & Embed Guide](docs/architecture/common/BUILDING.txt) · [CDP Inspector](docs/architecture/common/CDP-DEBUGGING.md) · [Directory Layout](docs/architecture/common/DIRECTORY-LAYOUT.txt)
+- [Product Baseline](docs/architecture/common/PRODUCT-BASELINE.txt) · [ABI & Baseline JIT](docs/architecture/common/ABI-AND-BASELINE-JIT.txt) · [Build & Embed Guide](docs/architecture/common/BUILDING.txt) · [Android NDK Guide](docs/architecture/common/ANDROID-NDK.md) · [CDP Inspector](docs/architecture/common/CDP-DEBUGGING.md) · [Directory Layout](docs/architecture/common/DIRECTORY-LAYOUT.txt)
 - [Documentation Index](docs/architecture/common/README.txt) · [Formatting & Contracts](docs/architecture/common/FORMAT.txt) · [Upstream Manual](../docs/docs/intro.md)
 
 ## Authors

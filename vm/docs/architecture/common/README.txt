@@ -3,6 +3,7 @@ Product documentation
 
 1. Core guides, baselines & formatting
 -------------------------------------
+ANDROID-NDK.md: Android NDK build & Gradle/CMake integration (ANDROID_ARM64 native ASM VM on arm64-v8a, PORTABLE on other ABIs, 16 KB page alignment, offline pregen).
 BUILDING.txt: configuration, native/portable builds, Test262, installation, and embedding.
 CDP-DEBUGGING.md: connect Chrome DevTools to qjs, debug source, record CPU profiles, take heap snapshots, and embed the inspector.
 DIRECTORY-LAYOUT.txt: owned sources, generators, backends, and test directories under vm/.

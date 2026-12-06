@@ -201,7 +201,150 @@ def fetch_node(work: Path, e_machine: int) -> Path:
     return node_bin
 
 
-def main() -> int:
+def build_android_bionic_qjs(
+    work: Path,
+    out_bin: Path,
+    ndk: Path | None,
+    api: int,
+    backend: str,
+    jobs: int,
+) -> Path:
+    """Build a static Bionic 64-bit Android qjs CLI for native execution on ELF machine 183 Linux."""
+    if api < 29:
+        raise SystemExit(
+            f"Android static Bionic benchmarking requires --android-api >= 29 (got {api})"
+        )
+    abi_64 = "".join(("ar", "m", "64")) + "-v8a"
+    slug = backend.lower()
+    bld = work / f"android-{slug}-build"
+    sdk = work / f"android-{slug}-sdk"
+    cmd = [
+        sys.executable,
+        "-B",
+        str(VM_ROOT / "ci/build_android_ndk.py"),
+        "--build",
+        str(bld),
+        "--out",
+        str(sdk),
+        "--abis",
+        abi_64,
+        "--api",
+        str(api),
+        "--backend",
+        backend,
+        "--debugger",
+        "OFF",
+        "--build-static-bench-cli",
+        "--jobs",
+        str(jobs),
+    ]
+    if ndk is not None:
+        cmd.extend(["--ndk", str(ndk.resolve())])
+    run(cmd)
+    built = sdk / abi_64 / "bin/qjs-static-bionic"
+    if not built.is_file():
+        raise FileNotFoundError(f"Expected Android static Bionic CLI missing: {built}")
+    out_bin.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(built, out_bin)
+    shutil.rmtree(bld, ignore_errors=True)
+    shutil.rmtree(sdk, ignore_errors=True)
+    return out_bin
+
+
+def build_manifest(
+    *,
+    qjs: Path | None = None,
+    qjs_base: Path | None = None,
+    qjs_android: Path | None = None,
+    qjs_android_portable: Path | None = None,
+    node_bin: Path | None = None,
+    primjs_bin: Path | None = None,
+    hermes_bin: Path | None = None,
+    exclude_node: bool = False,
+) -> list[dict]:
+    """Assemble a SHA-256 pinned engines.json manifest for linux-peers.py."""
+    manifest: list[dict] = []
+    if qjs and qjs.is_file():
+        p = qjs.resolve()
+        manifest.append(
+            {
+                "name": "cand",
+                "engine": "quickjs-ng",
+                "binary": str(p),
+                "sha256": sha(p),
+                "arguments": ["--std"],
+            }
+        )
+    if qjs_base and qjs_base.is_file():
+        p = qjs_base.resolve()
+        manifest.append(
+            {
+                "name": "base",
+                "engine": "quickjs-ng",
+                "binary": str(p),
+                "sha256": sha(p),
+                "arguments": ["--std"],
+            }
+        )
+    if qjs_android and qjs_android.is_file():
+        p = qjs_android.resolve()
+        manifest.append(
+            {
+                "name": "android",
+                "engine": "quickjs-ng",
+                "binary": str(p),
+                "sha256": sha(p),
+                "arguments": ["--std"],
+            }
+        )
+    if qjs_android_portable and qjs_android_portable.is_file():
+        p = qjs_android_portable.resolve()
+        manifest.append(
+            {
+                "name": "android-portable",
+                "engine": "quickjs-ng",
+                "binary": str(p),
+                "sha256": sha(p),
+                "arguments": ["--std"],
+            }
+        )
+    if not exclude_node and node_bin and node_bin.is_file():
+        p = node_bin.resolve()
+        manifest.append(
+            {
+                "name": "node",
+                "engine": "node",
+                "binary": str(p),
+                "sha256": sha(p),
+                "arguments": ["--jitless"],
+            }
+        )
+    if primjs_bin and primjs_bin.is_file():
+        p = primjs_bin.resolve()
+        manifest.append(
+            {
+                "name": "primjs",
+                "engine": "primjs",
+                "binary": str(p),
+                "sha256": sha(p),
+                "arguments": [],
+            }
+        )
+    if hermes_bin and hermes_bin.is_file():
+        p = hermes_bin.resolve()
+        manifest.append(
+            {
+                "name": "hermes",
+                "engine": "hermes",
+                "binary": str(p),
+                "sha256": sha(p),
+                "arguments": ["-O"],
+            }
+        )
+    return manifest
+
+
+def main(argv: list[str] | None = None) -> int:
     e_machine = host_elf_machine()
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--output", type=Path, required=True, help="External directory for peer bins")
@@ -210,11 +353,45 @@ def main() -> int:
     ap.add_argument("--jobs", type=int, default=max(1, os.cpu_count() or 2))
     ap.add_argument("--qjs", type=Path, help="Optional candidate qjs binary for engines.json")
     ap.add_argument("--qjs-base", type=Path, help="Optional baseline qjs binary for engines.json")
+    ap.add_argument(
+        "--qjs-android",
+        type=Path,
+        help="Existing static Bionic Android 64-bit qjs CLI binary (ELF machine 183 hosts only)",
+    )
+    ap.add_argument(
+        "--android-ndk",
+        type=Path,
+        help="Build static Bionic Android 64-bit qjs CLI using this Android NDK root (ELF machine 183 hosts only)",
+    )
+    ap.add_argument(
+        "--android-api",
+        type=int,
+        default=29,
+        help="Android API level for static Bionic benchmark CLI (default: 29; must be >= 29)",
+    )
+    ap.add_argument(
+        "--android-portable",
+        action="store_true",
+        help="Also build a static Bionic Android PORTABLE baseline for same-host native vs portable comparison",
+    )
+    ap.add_argument(
+        "--android-cohort",
+        action="store_true",
+        help="Linux ELF machine 183 Android benchmark preset (includes Android static Bionic target and excludes Node --jitless)",
+    )
     ap.add_argument("--node", type=Path, help="Existing node binary (omit with --fetch-node)")
     ap.add_argument("--fetch-node", action="store_true", help=f"Download Node {NODE_VERSION}")
     ap.add_argument("--skip-primjs", action="store_true")
     ap.add_argument("--skip-hermes", action="store_true")
-    a = ap.parse_args()
+    a = ap.parse_args(argv)
+
+    want_android = bool(a.android_cohort or a.android_ndk or a.qjs_android or a.android_portable)
+    if want_android and e_machine != 183:
+        raise SystemExit(
+            f"Android static Bionic native benchmarking requires a Linux ELF machine 183 host (got {e_machine})"
+        )
+    if a.android_cohort and (a.node or a.fetch_node):
+        raise SystemExit("--android-cohort excludes Node --jitless; omit --node and --fetch-node")
 
     out = a.output.resolve()
     if out.is_relative_to(VM_ROOT.parent):
@@ -230,63 +407,38 @@ def main() -> int:
     if not a.skip_hermes and not hermes_bin.is_file():
         build_hermes(work, hermes_bin, a.cc, a.cxx, a.jobs)
 
-    node_bin = a.node.resolve() if a.node else None
-    if node_bin is None and a.fetch_node:
-        node_bin = fetch_node(out, e_machine)
+    android_bin = a.qjs_android.resolve() if a.qjs_android else None
+    if android_bin is None and (a.android_cohort or a.android_ndk):
+        android_bin = out / "qjs-android-static-bionic"
+        if not android_bin.is_file():
+            build_android_bionic_qjs(
+                work, android_bin, a.android_ndk, a.android_api, "AUTO", a.jobs
+            )
 
-    manifest = []
-    if a.qjs:
-        p = a.qjs.resolve()
-        manifest.append(
-            {
-                "name": "cand",
-                "engine": "quickjs-ng",
-                "binary": str(p),
-                "sha256": sha(p),
-                "arguments": ["--std"],
-            }
-        )
-    if a.qjs_base:
-        p = a.qjs_base.resolve()
-        manifest.append(
-            {
-                "name": "base",
-                "engine": "quickjs-ng",
-                "binary": str(p),
-                "sha256": sha(p),
-                "arguments": ["--std"],
-            }
-        )
-    if node_bin and node_bin.is_file():
-        manifest.append(
-            {
-                "name": "node",
-                "engine": "node",
-                "binary": str(node_bin),
-                "sha256": sha(node_bin),
-                "arguments": ["--jitless"],
-            }
-        )
-    if primjs_bin.is_file():
-        manifest.append(
-            {
-                "name": "primjs",
-                "engine": "primjs",
-                "binary": str(primjs_bin),
-                "sha256": sha(primjs_bin),
-                "arguments": [],
-            }
-        )
-    if hermes_bin.is_file():
-        manifest.append(
-            {
-                "name": "hermes",
-                "engine": "hermes",
-                "binary": str(hermes_bin),
-                "sha256": sha(hermes_bin),
-                "arguments": ["-O"],
-            }
-        )
+    android_portable_bin = None
+    if a.android_portable:
+        android_portable_bin = out / "qjs-android-portable-static-bionic"
+        if not android_portable_bin.is_file():
+            build_android_bionic_qjs(
+                work, android_portable_bin, a.android_ndk, a.android_api, "PORTABLE", a.jobs
+            )
+
+    node_bin = None
+    if not a.android_cohort:
+        node_bin = a.node.resolve() if a.node else None
+        if node_bin is None and a.fetch_node:
+            node_bin = fetch_node(out, e_machine)
+
+    manifest = build_manifest(
+        qjs=a.qjs,
+        qjs_base=a.qjs_base,
+        qjs_android=android_bin,
+        qjs_android_portable=android_portable_bin,
+        node_bin=node_bin,
+        primjs_bin=primjs_bin if primjs_bin.is_file() else None,
+        hermes_bin=hermes_bin if hermes_bin.is_file() else None,
+        exclude_node=a.android_cohort,
+    )
 
     manifest_path = out / "engines.json"
     manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
