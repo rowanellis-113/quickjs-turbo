@@ -231,6 +231,68 @@ def has_unwind_coverage(addr, spans, compact_entries):
     return entry is not None and entry[1] != 0
 
 
+def verify_compact_unwind_entry(
+    sym_name,
+    addr,
+    compact_entries,
+    fde_blocks,
+    *,
+    dwarf_mode,
+    end_addr=None,
+    require_dwarf=False,
+):
+    """Verify a function's compact unwind entry and, for DWARF mode, its referenced FDE."""
+    entry = lookup_compact_unwind(compact_entries, addr)
+    if entry is None or entry[1] == 0:
+        raise ValueError(f"Missing compact unwind entry for {sym_name} at {hex(addr)}: got {entry}")
+    encoding = entry[1]
+    is_dwarf = (encoding & 0x0F000000) == dwarf_mode
+    if require_dwarf and not is_dwarf:
+        raise ValueError(
+            f"Expected DWARF compact unwind mode {hex(dwarf_mode)} for {sym_name}, "
+            f"got {hex(encoding)}"
+        )
+    if not is_dwarf:
+        # Non-DWARF compact encodings may be run-length coalesced across adjacent
+        # functions with identical unwind rules; ensure coverage spans [addr..end_addr).
+        if end_addr is not None:
+            for e_addr, e_enc in compact_entries:
+                if addr < e_addr < end_addr and e_enc == 0:
+                    raise ValueError(
+                        f"Compact unwind gap at {hex(e_addr)} inside {sym_name} "
+                        f"[{hex(addr)}..{hex(end_addr)})"
+                    )
+        return encoding, None
+
+    if entry[0] != addr:
+        raise ValueError(
+            f"DWARF compact unwind entry for {sym_name} ({hex(addr)}) starts at wrong address "
+            f"{hex(entry[0])} (encoding={hex(encoding)})"
+        )
+    expected_fde_offset = encoding & 0x00FFFFFF
+    fde = next(
+        ((off, lo, hi, txt) for off, lo, hi, txt in fde_blocks if off == expected_fde_offset),
+        None,
+    )
+    if fde is None:
+        raise ValueError(
+            f"Compact unwind entry {hex(encoding)} for {sym_name} references missing FDE "
+            f"at __eh_frame+{hex(expected_fde_offset)}"
+        )
+    fde_offset, fde_lo, fde_hi, _ = fde
+    if fde_lo != addr:
+        raise ValueError(
+            f"Compact unwind entry {hex(encoding)} for {sym_name} ({hex(addr)}) points to "
+            f"wrong FDE at __eh_frame+{hex(fde_offset)} covering [{hex(fde_lo)}..{hex(fde_hi)})"
+        )
+    if end_addr is not None and fde_hi < end_addr:
+        raise ValueError(
+            f"FDE at __eh_frame+{hex(fde_offset)} [{hex(fde_lo)}..{hex(fde_hi)}) for {sym_name} "
+            f"does not cover full range [{hex(addr)}..{hex(end_addr)})"
+        )
+    return encoding, (fde_offset, fde_lo, fde_hi)
+
+
 def collect_git_metadata(source, git_root):
     git = subprocess.run(
         ["git", "-C", str(git_root), "rev-parse", "--show-toplevel"],

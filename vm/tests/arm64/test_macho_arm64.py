@@ -6,6 +6,7 @@ import sys
 
 TOOLS_DIR = Path(__file__).resolve().parents[2] / "tools"
 sys.path.insert(0, str(TOOLS_DIR))
+from arm64.macos.adapt_asm import _verify_pure_instruction_sections
 from arm64.macos.adapt_macho import (
     SCALAR_CONTROL_SYMBOLS,
     _adapt_one_asm,
@@ -21,7 +22,12 @@ from arm64.macos.macho_arm64 import (
     S_ATTR_PURE_INSTRUCTIONS,
     MachOArm64,
 )
-from arm64.macos.record_native import verify_alias_identity, verify_hot_opt_section
+from arm64.macos.record_native import (
+    UNWIND_ARM64_MODE_DWARF,
+    verify_alias_identity,
+    verify_compact_unwind_entry,
+    verify_hot_opt_section,
+)
 
 
 def fixture(cputype=CPU_TYPE_ARM64, magic=MH_MAGIC_64, subtype=0):
@@ -75,6 +81,27 @@ assert "add x0, x0, _ext_sym@PAGEOFF\n" in rendered, rendered
 assert "L_inner_lbl:\n" in rendered, rendered
 assert "b L_inner_lbl\n" in rendered, rendered
 assert ".note.GNU-stack" not in rendered, rendered
+assert rendered.endswith(".subsections_via_symbols\n"), rendered
+
+# Pure-instruction section guard rejects embedded jump tables or 64-bit literal pools.
+_verify_pure_instruction_sections(
+    "clean.S",
+    ".section __TEXT,__qjs_vm,regular,pure_instructions\nret\n.section __TEXT,__const\n.quad 1\n",
+)
+rejects(
+    lambda: _verify_pure_instruction_sections(
+        "dirty_quad.S",
+        ".section __TEXT,__qjs_vm,regular,pure_instructions\n.quad 0x61c8864680b583eb\n",
+    ),
+    match="pure_instructions",
+)
+rejects(
+    lambda: _verify_pure_instruction_sections(
+        "dirty_word.S",
+        ".section __TEXT,__qjs_vm,regular,pure_instructions\n.word Lslow - _JS_FrameInterp\n",
+    ),
+    match="pure_instructions",
+)
 
 # Verify direct adrp + ldrb [reg, :lo12:sym] translates cleanly to Darwin @PAGE/@PAGEOFF
 # and _relax_scalar_control_loads handles mixed legacy ldarb + shared direct ldrb sites.
@@ -263,7 +290,69 @@ rejects(
     match="Missing Mach-O alias pair",
 )
 
+# Verify compact unwind DWARF FDE offset resolution rejects wrong/truncated/missing FDEs.
+vm_lo, vm_hi = 0x10017A700, 0x100188938
+proxy_lo, proxy_hi = 0x100188BEC, 0x100188C04
+sample_fdes = [
+    (0x14, vm_lo, vm_hi, ""),
+    (0x3F8, proxy_lo, proxy_hi, ""),
+]
+good_enc, good_fde = verify_compact_unwind_entry(
+    "JS_FrameInterp",
+    vm_lo,
+    [(vm_lo, UNWIND_ARM64_MODE_DWARF | 0x14)],
+    sample_fdes,
+    dwarf_mode=UNWIND_ARM64_MODE_DWARF,
+    end_addr=vm_hi,
+    require_dwarf=True,
+)
+assert good_enc == (UNWIND_ARM64_MODE_DWARF | 0x14) and good_fde == (0x14, vm_lo, vm_hi)
+rejects(
+    lambda: verify_compact_unwind_entry(
+        "JS_FrameInterp",
+        vm_lo,
+        [(vm_lo, UNWIND_ARM64_MODE_DWARF | 0x3F8)],
+        sample_fdes,
+        dwarf_mode=UNWIND_ARM64_MODE_DWARF,
+        end_addr=vm_hi,
+        require_dwarf=True,
+    ),
+    match="wrong FDE",
+)
+rejects(
+    lambda: verify_compact_unwind_entry(
+        "JS_FrameInterp",
+        vm_lo,
+        [(vm_lo, UNWIND_ARM64_MODE_DWARF | 0x14)],
+        [(0x14, vm_lo, vm_hi - 4, "")],
+        dwarf_mode=UNWIND_ARM64_MODE_DWARF,
+        end_addr=vm_hi,
+        require_dwarf=True,
+    ),
+    match="does not cover full range",
+)
+rejects(
+    lambda: verify_compact_unwind_entry(
+        "JS_FrameInterp",
+        vm_lo,
+        [(vm_lo, UNWIND_ARM64_MODE_DWARF | 0x999)],
+        sample_fdes,
+        dwarf_mode=UNWIND_ARM64_MODE_DWARF,
+        end_addr=vm_hi,
+        require_dwarf=True,
+    ),
+    match="missing FDE",
+)
+cvm_enc, cvm_fde = verify_compact_unwind_entry(
+    "JS_CVMRunFastSegment",
+    0x100189880,
+    [(0x100189880, 0x02000000)],
+    sample_fdes,
+    dwarf_mode=UNWIND_ARM64_MODE_DWARF,
+)
+assert cvm_enc == 0x02000000 and cvm_fde is None
+
 print(
     f"MACHO_ARM64_POLICY_OK cputype={hex(CPU_TYPE_ARM64)} "
-    "rejects=wrong,32bit,truncated,invalid,opt-section,aliases"
+    "rejects=wrong,32bit,truncated,invalid,opt-section,aliases,unwind-fde,pure-code"
 )

@@ -7,7 +7,7 @@ from common.macho.c_adapt import sha
 
 ASM_SECTION_MAP = {
     ".text": "__TEXT,__qjs_vm,regular,pure_instructions",
-    ".rodata.qjs_aarch64_dispatch": "__TEXT,__qjs_vm,regular,pure_instructions",
+    ".rodata.qjs_aarch64_dispatch": "__TEXT,__const",
     ".text.qjs_cvm_fast": "__TEXT,__qjs_cvm,regular,pure_instructions",
     ".data.rel.ro.local.qjs_cvm_fast": "__DATA_CONST,__const",
     ".rodata.qjs_cvm_fast": "__TEXT,__const",
@@ -358,6 +358,224 @@ def _strip_instrument_ifdefs(text):
     return "\n".join(out) + "\n"
 
 
+PURE_CODE_DATA_RE = re.compile(
+    r"^\.(?:byte|short|hword|2byte|word|long|4byte|quad|xword|8byte|"
+    r"ascii|asciz|string|zero|space|fill)\b"
+)
+
+
+def _rewrite_vm_pure_code_and_tables(rendered):
+    """Keep __TEXT,__qjs_vm and __TEXT,__qjs_cvm strictly pure instructions and split proxies."""
+    old_vm = ".p2align 6\n.globl _JS_FrameInterp\n"
+    if rendered.count(old_vm) != 1:
+        raise ValueError("Expected unique .p2align 6 before _JS_FrameInterp")
+    rendered = rendered.replace(old_vm, ".p2align 7\n.globl _JS_FrameInterp\n", 1)
+
+    # Apple Clang's llvm-mc fails to restore its tracked CFA offset across
+    # `.cfi_remember_state` / `.cfi_def_cfa_offset 0` / `.cfi_restore_state`,
+    # causing subsequent `.cfi_adjust_cfa_offset` directives to reset CFA to SP+0.
+    # Re-establish `ARM_VM_SAVE_BYTES` explicitly right after `.cfi_restore_state`.
+    old_restore = ".cfi_def_cfa_offset 0\nret\n.cfi_restore_state\n"
+    if rendered.count(old_restore) != 1:
+        raise ValueError("Expected unique epilogue .cfi_restore_state in _JS_FrameInterp")
+    rendered = rendered.replace(
+        old_restore,
+        ".cfi_def_cfa_offset 0\nret\n.cfi_restore_state\n.cfi_def_cfa_offset ARM_VM_SAVE_BYTES\n",
+        1,
+    )
+
+    old_cvm = ".section __TEXT,__qjs_cvm,regular,pure_instructions\n.p2align 4\n"
+    if rendered.count(old_cvm) != 1:
+        raise ValueError("Expected unique .p2align 4 for __TEXT,__qjs_cvm")
+    rendered = rendered.replace(
+        old_cvm, ".section __TEXT,__qjs_cvm,regular,pure_instructions\n.p2align 7\n", 1
+    )
+
+    # Relocate the two 64-bit multiplicative hash constants out of pure-instruction sections
+    # into __TEXT,__const so __qjs_vm and __qjs_cvm contain only instructions (no data-in-code).
+    vm_const_block = ".p2align 3\nLfast_hash_mul_const:\n.quad 0x61c8864680b583eb\n"
+    cvm_const_block = ".p2align 3\nLcvm_hash_mul_const:\n.quad 0x61c8864680b583eb\n"
+    if rendered.count(vm_const_block) != 1 or rendered.count(cvm_const_block) != 1:
+        raise ValueError("Expected unique Lfast_hash_mul_const and Lcvm_hash_mul_const pools")
+    rendered = rendered.replace(vm_const_block, "", 1).replace(cvm_const_block, "", 1)
+
+    rendered, n_vm_const = re.subn(
+        r"^ldr (x\d+), Lfast_hash_mul_const$",
+        r"adrp \1, _qjs_macos_arm64_hash_mul_const@PAGE\n"
+        r"ldr \1, [\1, _qjs_macos_arm64_hash_mul_const@PAGEOFF]",
+        rendered,
+        flags=re.M,
+    )
+    rendered, n_cvm_const = re.subn(
+        r"^ldr (x\d+), Lcvm_hash_mul_const$",
+        r"adrp \1, _qjs_macos_arm64_hash_mul_const@PAGE\n"
+        r"ldr \1, [\1, _qjs_macos_arm64_hash_mul_const@PAGEOFF]",
+        rendered,
+        flags=re.M,
+    )
+    if n_vm_const < 1 or n_cvm_const < 1:
+        raise ValueError(
+            f"Expected >=1 hash constant load in VM and CVM, got vm={n_vm_const}, cvm={n_cvm_const}"
+        )
+
+    # Bind _qjs_aarch64_vm_end to _JS_FrameInterp's atom via .alt_entry and isolate the
+    # publication proxy trampolines in their own pure-instruction section (__TEXT,__qjs_pprx).
+    old_vm_end = (
+        ".cfi_endproc\n"
+        ".globl _qjs_aarch64_vm_end\n"
+        ".private_extern _qjs_aarch64_vm_end\n"
+        "_qjs_aarch64_vm_end:\n"
+    )
+    if rendered.count(old_vm_end) != 1:
+        raise ValueError("Expected unique _qjs_aarch64_vm_end marker after _JS_FrameInterp")
+    rendered = rendered.replace(
+        old_vm_end,
+        ".cfi_endproc\n"
+        ".globl _qjs_aarch64_vm_end\n"
+        ".private_extern _qjs_aarch64_vm_end\n"
+        ".alt_entry _qjs_aarch64_vm_end\n"
+        "_qjs_aarch64_vm_end:\n"
+        ".section __TEXT,__qjs_pprx,regular,pure_instructions\n",
+        1,
+    )
+
+    # Frameless proxies use the default ARM64 CFA (sp + 0); omitting redundant
+    # `.cfi_def_cfa sp, 0` lets LLVM emit compact frameless unwind (0x02000000)
+    # instead of 29 redundant DWARF FDEs.
+    rendered = rendered.replace(".cfi_startproc\n.cfi_def_cfa sp, 0\n", ".cfi_startproc\n")
+
+    # Rebase the 3 jump tables in __TEXT,__const relative to _JS_FrameInterp so every
+    # .word entry is a pure assembly-time constant with zero Mach-O relocations.
+    old_init_loops = (
+        "Lfast_env_store:\n"
+        "adrp x4, Ldispatch_table@PAGE\n"
+        "add x4, x4, Ldispatch_table@PAGEOFF\n"
+        "adrp x5, Lfast_orig_ptrs@PAGE\n"
+        "add x5, x5, Lfast_orig_ptrs@PAGEOFF\n"
+        "mov w8, #0\n"
+        "Lfast_ptrs_loop0:\n"
+        "ldrsw x6, [x4, x8, lsl #2]\n"
+        "add x6, x4, x6\n"
+        "str x6, [x5, x8, lsl #3]\n"
+        "add w8, w8, #1\n"
+        "cmp w8, #256\n"
+        "b.lo Lfast_ptrs_loop0\n"
+        "adrp x4, _qjs_aarch64_publish_clean@PAGE\n"
+        "add x4, x4, _qjs_aarch64_publish_clean@PAGEOFF\n"
+        "adrp x5, Lfast_clean_ptrs@PAGE\n"
+        "add x5, x5, Lfast_clean_ptrs@PAGEOFF\n"
+        "mov w8, #0\n"
+        "Lfast_ptrs_loop1:\n"
+        "ldrsw x6, [x4, x8, lsl #2]\n"
+        "add x6, x4, x6\n"
+        "str x6, [x5, x8, lsl #3]\n"
+        "add w8, w8, #1\n"
+        "cmp w8, #256\n"
+        "b.lo Lfast_ptrs_loop1\n"
+        "adrp x4, _qjs_aarch64_publish_dirty@PAGE\n"
+        "add x4, x4, _qjs_aarch64_publish_dirty@PAGEOFF\n"
+        "adrp x5, Lfast_dirty_ptrs@PAGE\n"
+        "add x5, x5, Lfast_dirty_ptrs@PAGEOFF\n"
+        "mov w8, #0\n"
+        "Lfast_ptrs_loop2:\n"
+        "ldrsw x6, [x4, x8, lsl #2]\n"
+        "add x6, x4, x6\n"
+        "str x6, [x5, x8, lsl #3]\n"
+        "add w8, w8, #1\n"
+        "cmp w8, #256\n"
+        "b.lo Lfast_ptrs_loop2\n"
+    )
+    if rendered.count(old_init_loops) != 1:
+        raise ValueError("Expected unique dispatch pointer materialization loops in ARM64 VM")
+    new_init_loops = (
+        old_init_loops.replace(
+            "Lfast_env_store:\n",
+            "Lfast_env_store:\n"
+            "adrp x9, _JS_FrameInterp@PAGE\n"
+            "add x9, x9, _JS_FrameInterp@PAGEOFF\n",
+            1,
+        )
+        .replace(
+            "adrp x4, Ldispatch_table@PAGE\nadd x4, x4, Ldispatch_table@PAGEOFF\n",
+            "adrp x4, _qjs_aarch64_publish_original@PAGE\n"
+            "add x4, x4, _qjs_aarch64_publish_original@PAGEOFF\n",
+            1,
+        )
+        .replace("add x6, x4, x6\n", "add x6, x9, x6\n")
+    )
+    rendered = rendered.replace(old_init_loops, new_init_loops, 1)
+
+    rendered, n_rebased = re.subn(
+        r"^\.word (L[A-Za-z0-9_]+) - (?:Ldispatch_table|_qjs_aarch64_publish_(?:clean|dirty))$",
+        r".word \1 - _JS_FrameInterp",
+        rendered,
+        flags=re.M,
+    )
+    if n_rebased != 768:
+        raise ValueError(f"Expected 768 jump-table entries (3 x 256) to rebase, got {n_rebased}")
+
+    # Anchor anonymous L-prefixed data blocks with non-local Mach-O symbols so
+    # .subsections_via_symbols assigns each block a well-defined atom.
+    anchors = (
+        (
+            ".section __TEXT,__const\nLfast_env_s0:\n",
+            ".section __TEXT,__const\n"
+            ".p2align 3\n"
+            ".private_extern _qjs_macos_arm64_hash_mul_const\n"
+            "_qjs_macos_arm64_hash_mul_const:\n"
+            ".quad 0x61c8864680b583eb\n"
+            ".private_extern _qjs_macos_arm64_fast_env_strs\n"
+            "_qjs_macos_arm64_fast_env_strs:\n"
+            "Lfast_env_s0:\n",
+            "fast_env_s0 anchor",
+        ),
+        (
+            ".section __TEXT,__const\nLfast_pol_ops_16:\n",
+            ".section __TEXT,__const\n"
+            ".private_extern _qjs_macos_arm64_fast_pol_ops\n"
+            "_qjs_macos_arm64_fast_pol_ops:\n"
+            "Lfast_pol_ops_16:\n",
+            "fast_pol_ops_16 anchor",
+        ),
+        (
+            ".section __DATA,__qjs_fvm\n.p2align 13\nLfast_clean_ptrs:\n",
+            ".section __DATA,__qjs_fvm\n"
+            ".p2align 13\n"
+            ".private_extern _qjs_macos_arm64_fast_vm_state\n"
+            "_qjs_macos_arm64_fast_vm_state:\n"
+            "Lfast_clean_ptrs:\n",
+            "fast_clean_ptrs anchor",
+        ),
+        (
+            ".section __DATA_CONST,__const\n.p2align 3\nLcvm_fast_table:\n",
+            ".section __DATA_CONST,__const\n"
+            ".p2align 3\n"
+            ".private_extern _qjs_macos_arm64_cvm_fast_table\n"
+            "_qjs_macos_arm64_cvm_fast_table:\n"
+            "Lcvm_fast_table:\n",
+            "cvm_fast_table anchor",
+        ),
+    )
+    for old, new, label in anchors:
+        if rendered.count(old) != 1:
+            raise ValueError(f"Expected unique {label} in adapted ARM64 VM assembly")
+        rendered = rendered.replace(old, new, 1)
+    return rendered
+
+
+def _verify_pure_instruction_sections(name, rendered):
+    """Fail loudly if any data directive remains inside a pure_instructions Mach-O section."""
+    sec = None
+    for lineno, raw in enumerate(rendered.splitlines(), 1):
+        line = raw.strip()
+        if line.startswith(".section "):
+            sec = line[9:]
+        elif sec and "pure_instructions" in sec and PURE_CODE_DATA_RE.match(line):
+            raise ValueError(
+                f"Data directive {line!r} in pure_instructions section {sec!r} at {name}:{lineno}"
+            )
+
+
 def _adapt_one_asm(name, text, prefixed_global):
     defined, ext, undef = _scan_asm_symbols(text)
     prefixed = (prefixed_global | ext | undef) - ARM64_RESERVED
@@ -398,6 +616,7 @@ def _adapt_one_asm(name, text, prefixed_global):
         return sym_pattern.sub(lambda m: rename_map[m.group(0)], line)
 
     out_lines = []
+    alt_entry_syms = set()
     skip_section = False
     in_cfi = False
     cfi_has_frame = False
@@ -475,15 +694,30 @@ def _adapt_one_asm(name, text, prefixed_global):
         line = re.sub(r"\badrp\s+(x\d+),\s*([A-Za-z_][A-Za-z0-9_]*)$", r"adrp \1, \2@PAGE", line)
         line = re.sub(r":lo12:([A-Za-z_][A-Za-z0-9_]*)", r"\1@PAGEOFF", line)
 
-        # Split multi-entry frameless leaf procedures at global labels so each Mach-O atom has its own FDE.
+        # Split multi-entry frameless leaf procedures at global labels while keeping
+        # fallthrough/shared local labels attached to the parent atom via .alt_entry.
         if in_cfi and not cfi_has_frame and re.fullmatch(r"_[A-Za-z0-9_]+:", line):
+            sym = line[:-1]
+            alt_entry_syms.add(sym)
             out_lines.append(".cfi_endproc")
+            out_lines.append(f".alt_entry {sym}")
             out_lines.append(line)
+            out_lines.append(f"L_alt{sym}:")
             out_lines.append(".cfi_startproc")
             continue
 
         out_lines.append(line)
 
+    # Under .subsections_via_symbols, ARM64 conditional branches must target local labels.
+    if alt_entry_syms:
+        cond_br_re = re.compile(
+            r"^((?:b\.[a-z]{2}|cbn?z\s+[xw]\d+,|tbn?z\s+[xw]\d+,\s*#[^,]+,)\s+)("
+            + "|".join(map(re.escape, sorted(alt_entry_syms, key=len, reverse=True)))
+            + r")$"
+        )
+        out_lines = [cond_br_re.sub(r"\1L_alt\2", ln) for ln in out_lines]
+
+    out_lines.append(".subsections_via_symbols")
     rendered = "\n".join(out_lines) + "\n"
 
     in_cfi = False
@@ -538,16 +772,8 @@ def adapt_asm_files(source, output):
     for name, txt in raw_texts.items():
         rendered = _adapt_one_asm(name, txt, prefixed_global)
         if name == vm_name:
-            old_vm = ".p2align 6\n.globl _JS_FrameInterp\n"
-            if rendered.count(old_vm) != 1:
-                raise ValueError("Expected unique .p2align 6 before _JS_FrameInterp")
-            rendered = rendered.replace(old_vm, ".p2align 7\n.globl _JS_FrameInterp\n", 1)
-            old_cvm = ".section __TEXT,__qjs_cvm,regular,pure_instructions\n.p2align 4\n"
-            if rendered.count(old_cvm) != 1:
-                raise ValueError("Expected unique .p2align 4 for __TEXT,__qjs_cvm")
-            rendered = rendered.replace(
-                old_cvm, ".section __TEXT,__qjs_cvm,regular,pure_instructions\n.p2align 7\n", 1
-            )
+            rendered = _rewrite_vm_pure_code_and_tables(rendered)
+        _verify_pure_instruction_sections(name, rendered)
         dst = output / name
         dst.write_text(rendered, encoding="utf-8")
         asm_hashes[name] = sha(dst)

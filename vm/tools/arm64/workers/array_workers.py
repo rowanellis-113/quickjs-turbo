@@ -8,7 +8,7 @@ def sha(p):
     return hashlib.sha256(p.read_bytes()).hexdigest()
 
 
-def generate(source, output, core, enabled):
+def generate(source, output, core, enabled, *, is_macos=False):
     path = source / "src/arm64/linux/abi/array-workers.json"
     contract = json.loads(path.read_text())
     for name, expected in contract["source_owners"].items():
@@ -30,7 +30,11 @@ def generate(source, output, core, enabled):
         record["architecture"] = "aarch64"
         record["enabled"] = True
         record["private_core_type_mirrors"] = False
-        record["public_abi"] = "actual GCC AAPCS64 aggregate and five-argument rqsort C"
+        record["public_abi"] = (
+            "actual Apple Clang Darwin AAPCS64 aggregate and five-argument rqsort C"
+            if is_macos
+            else "actual GCC AAPCS64 aggregate and five-argument rqsort C"
+        )
     else:
         (output / "quickjs-linux-arrays.h").write_text(
             "/* Array copy/sort compiled OFF;inherited pop retained. */\n"

@@ -1066,7 +1066,7 @@ size_t qjs_aarch64_vm_function_code(JSValueConst function,const uint8_t **code)
     from arm64.workers.prepared_callbacks_arm64 import generate as generate_callbacks
 
     text, callback_record = generate_callbacks(
-        source, out, text, worker_module(source, "object-adapter-c")
+        source, out, text, worker_module(source, "object-adapter-c"), is_macos=is_macos
     )
     from c_workers import generate_async_generator
 
@@ -1075,7 +1075,7 @@ size_t qjs_aarch64_vm_function_code(JSValueConst function,const uint8_t **code)
         out,
         text,
         contract_rel="src/arm64/linux/abi/async-generator.json",
-        public_abi="actual GCC AAPCS64 C",
+        public_abi="actual Apple Clang Darwin AAPCS64 C" if is_macos else "actual GCC AAPCS64 C",
         write_receipt=True,
     )
     if measured["REF_COUNT_OFFSET"] != -4:
@@ -1116,7 +1116,7 @@ size_t qjs_aarch64_vm_function_code(JSValueConst function,const uint8_t **code)
     from arm64.workers.array_workers import generate as generate_array_workers
 
     text, array_workers_record = generate_array_workers(
-        source, out, text, "-DQJS_AARCH64_ARRAY_WORKERS" in flags
+        source, out, text, "-DQJS_AARCH64_ARRAY_WORKERS" in flags, is_macos=is_macos
     )
     from arm64.workers.null_proto import generate as generate_null
 
@@ -1140,7 +1140,7 @@ size_t qjs_aarch64_vm_function_code(JSValueConst function,const uint8_t **code)
     from arm64.workers.arguments import generate as generate_arguments
 
     text, arguments_record = generate_arguments(
-        source, out, text, layout, original, arguments_enabled
+        source, out, text, layout, original, arguments_enabled, is_macos=is_macos
     )
     from arm64.workers.varargs import generate as generate_varargs
 
@@ -1154,7 +1154,15 @@ size_t qjs_aarch64_vm_function_code(JSValueConst function,const uint8_t **code)
     from arm64.workers.numeric_workers import generate as generate_numeric_workers
 
     text, numeric_workers_record = generate_numeric_workers(
-        source, out, text, layout, actual, numeric_workers_enabled, projection_enabled, measured
+        source,
+        out,
+        text,
+        layout,
+        actual,
+        numeric_workers_enabled,
+        projection_enabled,
+        measured,
+        is_macos=is_macos,
     )
     from arm64.workers.strings import generate as generate_strings
 
