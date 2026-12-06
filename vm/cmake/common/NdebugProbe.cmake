@@ -3,8 +3,10 @@
 # options/definitions, visible directory LINK_LIBRARIES (including transitive
 # INTERFACE targets and evaluable optional dependencies such as
 # $<TARGET_NAME_IF_EXISTS:...> and $<TARGET_EXISTS:...>) across both OBJECT and
-# STATIC target types. Never re-executes sibling subdirectories and never uses
-# CMake 3.21+ directory properties; opaque unresolved dependencies are reported
+# STATIC target types. Never re-executes sibling subdirectories; determines by
+# declaring directory scope (using IMPORTED_TARGETS on CMake 3.21+ and safe
+# scope-based fallback on CMake 3.20) whether an unresolved link item is a plain
+# system library or a potentially opaque target, reporting opaque dependencies
 # via out_opaque_dep so AUTO can fall back safely while explicit native builds
 # defer final ABI verification to the real qjs-core and qjs macro assertions.
 
@@ -142,13 +144,73 @@ function(_qjs_ndebug_collect_queried_targets out_var raw_list)
         PARENT_SCOPE)
 endfunction()
 
-function(_qjs_ndebug_is_system_or_file_link out_var token)
+function(_qjs_ndebug_collect_ancestor_dirs out_var start_dir)
+    set(_dirs "")
+    set(_cur "${start_dir}")
+    while(_cur)
+        get_filename_component(_real "${_cur}" REALPATH)
+        if(_real IN_LIST _dirs)
+            break()
+        endif()
+        list(APPEND _dirs "${_real}")
+        get_directory_property(_parent DIRECTORY "${_cur}" PARENT_DIRECTORY)
+        if(_parent AND NOT _parent STREQUAL "${_cur}")
+            set(_cur "${_parent}")
+        else()
+            set(_cur "")
+        endif()
+    endwhile()
+    set(${out_var}
+        "${_dirs}"
+        PARENT_SCOPE)
+endfunction()
+
+function(_qjs_ndebug_collect_dir_imported_targets out_var has_exact_var start_dir)
+    if(CMAKE_VERSION VERSION_LESS 3.21 OR NOT start_dir)
+        set(${out_var}
+            ""
+            PARENT_SCOPE)
+        set(${has_exact_var}
+            FALSE
+            PARENT_SCOPE)
+        return()
+    endif()
+    set(_imps "")
+    set(_seen_dirs "")
+    set(_cur "${start_dir}")
+    while(_cur)
+        get_filename_component(_real "${_cur}" REALPATH)
+        if(_real IN_LIST _seen_dirs)
+            break()
+        endif()
+        list(APPEND _seen_dirs "${_real}")
+        get_directory_property(_dir_imps DIRECTORY "${_cur}" IMPORTED_TARGETS)
+        if(_dir_imps)
+            list(APPEND _imps ${_dir_imps})
+        endif()
+        get_directory_property(_parent DIRECTORY "${_cur}" PARENT_DIRECTORY)
+        if(_parent AND NOT _parent STREQUAL "${_cur}")
+            set(_cur "${_parent}")
+        else()
+            set(_cur "")
+        endif()
+    endwhile()
+    if(_imps)
+        list(REMOVE_DUPLICATES _imps)
+    endif()
+    set(${out_var}
+        "${_imps}"
+        PARENT_SCOPE)
+    set(${has_exact_var}
+        TRUE
+        PARENT_SCOPE)
+endfunction()
+
+function(_qjs_ndebug_is_definitely_non_target_link out_var token)
     if(token STREQUAL ""
        OR token MATCHES "^-"
        OR token MATCHES "[/\\\\]|\\.(a|so|dylib|tbd|lib|dll|framework)$"
-       OR token
-          MATCHES
-          "^(m|c|dl|rt|pthread|z|bz2|lzma|iconv|resolv|util|execinfo|atomic|log|android|System|CoreFoundation|Foundation|Security|AppKit|UIKit|ws2_32|bcrypt|kernel32|user32|advapi32|shell32|ole32)$"
+       OR token MATCHES "^(debug|optimized|general)$"
        OR token
           MATCHES
           "^(0|1|ON|OFF|TRUE|FALSE|Debug|Release|RelWithDebInfo|MinSizeRel|C|CXX|ASM|STATIC_LIBRARY|OBJECT_LIBRARY|SHARED_LIBRARY|EXECUTABLE|INTERFACE_LIBRARY|AppleClang|Clang|GNU)$"
@@ -163,18 +225,157 @@ function(_qjs_ndebug_is_system_or_file_link out_var token)
     endif()
 endfunction()
 
+function(_qjs_ndebug_is_known_system_lib out_var token)
+    if(token
+       MATCHES
+       "^(m|c|dl|rt|pthread|z|bz2|lzma|iconv|resolv|util|execinfo|atomic|log|android|sqlite3|System|CoreFoundation|Foundation|Security|AppKit|UIKit|ws2_32|bcrypt|kernel32|user32|advapi32|shell32|ole32)$"
+    )
+        set(${out_var}
+            TRUE
+            PARENT_SCOPE)
+    else()
+        set(${out_var}
+            FALSE
+            PARENT_SCOPE)
+    endif()
+endfunction()
+
+function(
+    _qjs_ndebug_is_opaque_link_token
+    out_var
+    token
+    in_ancestors
+    has_exact
+    dir_imported_var
+    known_targets_var
+    is_target_only)
+    if(token STREQUAL "" OR token IN_LIST ${known_targets_var})
+        set(${out_var}
+            FALSE
+            PARENT_SCOPE)
+        return()
+    endif()
+    if(is_target_only)
+        # Target-only generator expressions ($<TARGET_NAME_IF_EXISTS:...>,
+        # $<TARGET_NAME:...>, $<TARGET_EXISTS:...>) evaluate in the declaring
+        # directory scope of the link entry. In ancestor scopes every target is
+        # visible here (already in known_targets_var); in foreign/sibling scopes
+        # a private IMPORTED target may exist even though it is invisible here.
+        if(in_ancestors)
+            set(${out_var}
+                FALSE
+                PARENT_SCOPE)
+        elseif(has_exact)
+            if(token IN_LIST ${dir_imported_var})
+                set(${out_var}
+                    TRUE
+                    PARENT_SCOPE)
+            else()
+                set(${out_var}
+                    FALSE
+                    PARENT_SCOPE)
+            endif()
+        else()
+            set(${out_var}
+                TRUE
+                PARENT_SCOPE)
+        endif()
+        return()
+    endif()
+    _qjs_ndebug_is_definitely_non_target_link(_is_non_tgt "${token}")
+    if(_is_non_tgt)
+        set(${out_var}
+            FALSE
+            PARENT_SCOPE)
+        return()
+    endif()
+    if(in_ancestors)
+        # In the current directory or any ancestor directory, every visible CMake
+        # target is already in known_targets_var. Any remaining bare name without
+        # "::" (e.g. sqlite3) is a plain system library name, not a target.
+        if(token MATCHES "::")
+            set(${out_var}
+                TRUE
+                PARENT_SCOPE)
+        else()
+            set(${out_var}
+                FALSE
+                PARENT_SCOPE)
+        endif()
+    elseif(has_exact)
+        if(token IN_LIST ${dir_imported_var} OR token MATCHES "::")
+            set(${out_var}
+                TRUE
+                PARENT_SCOPE)
+        else()
+            set(${out_var}
+                FALSE
+                PARENT_SCOPE)
+        endif()
+    else()
+        _qjs_ndebug_is_known_system_lib(_is_sys "${token}")
+        if(_is_sys)
+            set(${out_var}
+                FALSE
+                PARENT_SCOPE)
+        else()
+            set(${out_var}
+                TRUE
+                PARENT_SCOPE)
+        endif()
+    endif()
+endfunction()
+
+function(_qjs_ndebug_strip_ignored_link_genex out_var raw_entry)
+    set(_s "${raw_entry}")
+    if(_s MATCHES [[\$<(LINK_ONLY|INSTALL_INTERFACE):]])
+        string(REGEX REPLACE [[\$<(LINK_ONLY|INSTALL_INTERFACE):[^<>]*>]] "" _s "${_s}")
+        if(_s MATCHES [[^\$\<(LINK_ONLY|INSTALL_INTERFACE):.*\>$]])
+            string(REGEX REPLACE [[^\$\<(LINK_ONLY|INSTALL_INTERFACE):]] "" _rest "${_s}")
+            string(LENGTH "${_rest}" _len)
+            set(_depth 1)
+            set(_pos 0)
+            set(_covers_all TRUE)
+            while(_pos LESS _len)
+                string(SUBSTRING "${_rest}" ${_pos} 1 _ch)
+                if(_ch STREQUAL "<")
+                    math(EXPR _depth "${_depth} + 1")
+                elseif(_ch STREQUAL ">")
+                    math(EXPR _depth "${_depth} - 1")
+                    if(_depth EQUAL 0)
+                        math(EXPR _next_pos "${_pos} + 1")
+                        if(_next_pos LESS _len)
+                            set(_covers_all FALSE)
+                        endif()
+                        break()
+                    endif()
+                endif()
+                math(EXPR _pos "${_pos} + 1")
+            endwhile()
+            if(_covers_all AND _depth EQUAL 0)
+                set(_s "")
+            endif()
+        endif()
+    endif()
+    set(${out_var}
+        "${_s}"
+        PARENT_SCOPE)
+endfunction()
+
 function(_qjs_ndebug_extract_link_targets out_var raw_links)
-    set(_cleaned "${raw_links}")
-    string(REGEX REPLACE [[\$<LINK_ONLY:[^<>]*>]] "" _cleaned "${_cleaned}")
     set(_found "")
-    foreach(_entry IN LISTS _cleaned)
+    foreach(_entry IN LISTS raw_links)
         if(_entry STREQUAL "" OR _entry MATCHES "^::@")
             continue()
         endif()
-        if(TARGET "${_entry}")
-            list(APPEND _found "${_entry}")
-        elseif(_entry MATCHES [[\$<]])
-            string(REGEX MATCHALL "[A-Za-z0-9_.+-]+(::[A-Za-z0-9_.+-]+)*" _tokens "${_entry}")
+        _qjs_ndebug_strip_ignored_link_genex(_cleaned "${_entry}")
+        if(_cleaned STREQUAL "")
+            continue()
+        endif()
+        if(TARGET "${_cleaned}")
+            list(APPEND _found "${_cleaned}")
+        elseif(_cleaned MATCHES [[\$<]])
+            string(REGEX MATCHALL "[A-Za-z0-9_.+-]+(::[A-Za-z0-9_.+-]+)*" _tokens "${_cleaned}")
             foreach(_tok IN LISTS _tokens)
                 if(TARGET "${_tok}")
                     list(APPEND _found "${_tok}")
@@ -190,14 +391,43 @@ function(_qjs_ndebug_extract_link_targets out_var raw_links)
         PARENT_SCOPE)
 endfunction()
 
-function(_qjs_ndebug_filter_link_entries out_var opaque_var raw_links stub_targets_var)
+function(
+    _qjs_ndebug_filter_link_entries
+    out_var
+    opaque_var
+    raw_links
+    stub_targets_var
+    existence_targets_var
+    in_ancestors
+    has_exact
+    dir_imported_var)
     set(_kept "")
     set(_opaque "${${opaque_var}}")
+    set(_all_visible_targets ${${stub_targets_var}} ${${existence_targets_var}})
+    set(_scope_depth 0)
     foreach(_entry IN LISTS ${raw_links})
-        if(_entry STREQUAL "" OR _entry MATCHES "^::@")
+        if(_entry STREQUAL "")
+            continue()
+        elseif(_entry MATCHES "^::@\\(")
+            math(EXPR _scope_depth "${_scope_depth} + 1")
+            continue()
+        elseif(_entry STREQUAL "::@")
+            if(_scope_depth GREATER 0)
+                math(EXPR _scope_depth "${_scope_depth} - 1")
+            endif()
             continue()
         endif()
-        string(REGEX REPLACE [[\$<LINK_ONLY:[^<>]*>]] "" _no_link_only "${_entry}")
+        if(in_ancestors AND _scope_depth EQUAL 0)
+            set(_entry_in_ancestors TRUE)
+        else()
+            set(_entry_in_ancestors FALSE)
+        endif()
+        if(has_exact AND _scope_depth EQUAL 0)
+            set(_entry_has_exact TRUE)
+        else()
+            set(_entry_has_exact FALSE)
+        endif()
+        _qjs_ndebug_strip_ignored_link_genex(_no_link_only "${_entry}")
         if(_no_link_only STREQUAL "")
             continue()
         endif()
@@ -208,38 +438,108 @@ function(_qjs_ndebug_filter_link_entries out_var opaque_var raw_links stub_targe
             if(_is_ext)
                 continue()
             endif()
-            # Inspect any unguarded value branch inside this generator expression
-            # for unresolved target names (e.g. sibling private imported targets
-            # that are not visible in the current scope). Optional existence
-            # wrappers ($<TARGET_NAME_IF_EXISTS:...>, $<TARGET_EXISTS:...>) are
-            # handled directly by CMake and are never treated as opaque.
-            set(_unguarded "${_no_link_only}")
-            string(REGEX REPLACE [[\$<TARGET_NAME_IF_EXISTS:[^<>]+>]] "" _unguarded "${_unguarded}")
-            string(REGEX REPLACE [[\$<TARGET_EXISTS:[^<>]+>]] "" _unguarded "${_unguarded}")
             set(_entry_opaque FALSE)
-            string(REGEX MATCHALL ":([^:<>]+(::[^:<>]+)*)>" _val_matches "${_unguarded}")
-            foreach(_vm IN LISTS _val_matches)
-                string(REGEX REPLACE "^:(.+)>$" "\\1" _val_body "${_vm}")
-                string(REPLACE "," ";" _val_parts "${_val_body}")
-                foreach(_tok IN LISTS _val_parts)
-                    if(_tok IN_LIST ${stub_targets_var})
-                        continue()
+            # Check target-only wrappers in the declaring directory scope:
+            # $<TARGET_NAME_IF_EXISTS:...> and $<TARGET_NAME:...> resolve in the
+            # declaring scope (so a sibling SDK's private imported target exists
+            # there even though it is invisible here).
+            string(REGEX MATCHALL [[\$<(TARGET_NAME_IF_EXISTS|TARGET_NAME):[^<>]+>]] _tn_matches
+                         "${_no_link_only}")
+            foreach(_m IN LISTS _tn_matches)
+                string(REGEX REPLACE [[^\$\<(TARGET_NAME_IF_EXISTS|TARGET_NAME):([^<>]+)\>$]] "\\2"
+                                     _tname "${_m}")
+                _qjs_ndebug_is_opaque_link_token(
+                    _tok_opaque
+                    "${_tname}"
+                    "${_entry_in_ancestors}"
+                    "${_entry_has_exact}"
+                    "${dir_imported_var}"
+                    "${stub_targets_var}"
+                    TRUE)
+                if(_tok_opaque)
+                    set(_entry_opaque TRUE)
+                    if(NOT _opaque)
+                        set(_opaque "${_tname}")
                     endif()
-                    _qjs_ndebug_is_system_or_file_link(_is_sys "${_tok}")
-                    if(NOT _is_sys)
-                        set(_entry_opaque TRUE)
-                        if(NOT _opaque)
-                            set(_opaque "${_tok}")
-                        endif()
+                endif()
+            endforeach()
+            string(REGEX MATCHALL [[\$<TARGET_EXISTS:[^<>]+>]] _te_matches "${_no_link_only}")
+            foreach(_m IN LISTS _te_matches)
+                string(REGEX REPLACE [[^\$\<TARGET_EXISTS:([^<>]+)\>$]] "\\1" _tname "${_m}")
+                _qjs_ndebug_is_opaque_link_token(
+                    _tok_opaque
+                    "${_tname}"
+                    "${_entry_in_ancestors}"
+                    "${_entry_has_exact}"
+                    "${dir_imported_var}"
+                    _all_visible_targets
+                    TRUE)
+                if(_tok_opaque)
+                    set(_entry_opaque TRUE)
+                    if(NOT _opaque)
+                        set(_opaque "${_tname}")
                     endif()
-                endforeach()
+                endif()
+            endforeach()
+            # Inspect all remaining value tokens inside conditional/wrapper
+            # expressions ($<$<CONFIG:...>:...>, $<IF:...,a,b>, $<BUILD_INTERFACE:...>).
+            set(_unguarded "${_no_link_only}")
+            string(REGEX REPLACE [[\$<TARGET_NAME_IF_EXISTS:[^<>]+>]] "," _unguarded
+                                 "${_unguarded}")
+            string(REGEX REPLACE [[\$<TARGET_NAME:[^<>]+>]] "," _unguarded "${_unguarded}")
+            string(REGEX REPLACE [[\$<TARGET_EXISTS:[^<>]+>]] "," _unguarded "${_unguarded}")
+            string(REGEX REPLACE [[\$<TARGET_POLICY:[^<>]+>]] "," _unguarded "${_unguarded}")
+            string(REGEX REPLACE [[\$<TARGET_PROPERTY:[^<>]+>]] "," _unguarded "${_unguarded}")
+            string(
+                REGEX
+                REPLACE
+                    [[\$<(CONFIG|COMPILE_LANGUAGE|COMPILE_LANG_AND_ID|C_COMPILER_ID|CXX_COMPILER_ID|PLATFORM_ID|LINK_LANGUAGE|LINK_LANG_AND_ID|VERSION_[A-Z_]+|C_COMPILER_VERSION|CXX_COMPILER_VERSION|STREQUAL|IN_LIST):[^<>]*>]]
+                    ","
+                    _unguarded
+                    "${_unguarded}")
+            set(_prev_unguarded "")
+            while(NOT _unguarded STREQUAL "${_prev_unguarded}")
+                set(_prev_unguarded "${_unguarded}")
+                string(REGEX REPLACE [[\$<[A-Za-z0-9_]*:]] "," _unguarded "${_unguarded}")
+                string(REGEX REPLACE [[\$<[,]*>]] "," _unguarded "${_unguarded}")
+                string(REGEX REPLACE "[,]*>:" "," _unguarded "${_unguarded}")
+            endwhile()
+            string(REGEX REPLACE [=[\$<|[<>]]=] "," _unguarded "${_unguarded}")
+            string(REGEX MATCHALL "[^,;]+" _val_parts "${_unguarded}")
+            foreach(_tok IN LISTS _val_parts)
+                if(_tok MATCHES "^:([^:].*)$")
+                    set(_tok "${CMAKE_MATCH_1}")
+                elseif(_tok STREQUAL ":")
+                    continue()
+                endif()
+                _qjs_ndebug_is_opaque_link_token(
+                    _tok_opaque
+                    "${_tok}"
+                    "${_entry_in_ancestors}"
+                    "${_entry_has_exact}"
+                    "${dir_imported_var}"
+                    "${stub_targets_var}"
+                    FALSE)
+                if(_tok_opaque)
+                    set(_entry_opaque TRUE)
+                    if(NOT _opaque)
+                        set(_opaque "${_tok}")
+                    endif()
+                endif()
             endforeach()
             if(NOT _entry_opaque)
                 list(APPEND _kept "${_no_link_only}")
             endif()
         else()
-            _qjs_ndebug_is_system_or_file_link(_is_sys "${_no_link_only}")
-            if(NOT _is_sys AND NOT _opaque)
+            _qjs_ndebug_is_opaque_link_token(
+                _tok_opaque
+                "${_no_link_only}"
+                "${_entry_in_ancestors}"
+                "${_entry_has_exact}"
+                "${dir_imported_var}"
+                "${stub_targets_var}"
+                FALSE)
+            if(_tok_opaque AND NOT _opaque)
                 set(_opaque "${_no_link_only}")
             endif()
         endif()
@@ -327,8 +627,19 @@ function(
         list(REMOVE_DUPLICATES _existence_stubs)
     endif()
 
+    _qjs_ndebug_collect_ancestor_dirs(_ancestor_dirs "${CMAKE_CURRENT_SOURCE_DIR}")
+
     set(_opaque_dep "")
-    _qjs_ndebug_filter_link_entries(_root_links _opaque_dep _raw_links _stubs)
+    set(_empty_imported "")
+    _qjs_ndebug_filter_link_entries(
+        _root_links
+        _opaque_dep
+        _raw_links
+        _stubs
+        _existence_stubs
+        TRUE
+        FALSE
+        _empty_imported)
 
     set(_stub_props_content "")
     foreach(_dep IN LISTS _stubs)
@@ -355,7 +666,33 @@ function(
         endif()
         get_target_property(_d_links_raw "${_dep}" INTERFACE_LINK_LIBRARIES)
         if(_d_links_raw)
-            _qjs_ndebug_filter_link_entries(_d_links _opaque_dep _d_links_raw _stubs)
+            set(_dep_real_tgt "${_dep}")
+            get_target_property(_dep_alias "${_dep}" ALIASED_TARGET)
+            if(_dep_alias)
+                set(_dep_real_tgt "${_dep_alias}")
+            endif()
+            get_target_property(_dep_src_dir "${_dep_real_tgt}" SOURCE_DIR)
+            set(_dep_in_ancestors FALSE)
+            set(_dep_has_exact FALSE)
+            set(_dep_dir_imported "")
+            if(_dep_src_dir)
+                get_filename_component(_dep_src_real "${_dep_src_dir}" REALPATH)
+                if(_dep_src_real IN_LIST _ancestor_dirs)
+                    set(_dep_in_ancestors TRUE)
+                else()
+                    _qjs_ndebug_collect_dir_imported_targets(_dep_dir_imported _dep_has_exact
+                                                             "${_dep_src_dir}")
+                endif()
+            endif()
+            _qjs_ndebug_filter_link_entries(
+                _d_links
+                _opaque_dep
+                _d_links_raw
+                _stubs
+                _existence_stubs
+                "${_dep_in_ancestors}"
+                "${_dep_has_exact}"
+                _dep_dir_imported)
             if(_d_links)
                 string(APPEND _stub_props_content
                        "set_property(TARGET \"${_dep_esc}\" PROPERTY INTERFACE_LINK_LIBRARIES")

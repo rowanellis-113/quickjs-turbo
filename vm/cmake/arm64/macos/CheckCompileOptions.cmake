@@ -194,17 +194,46 @@ if(DEFINED QJS_CHECK_TOP_BINARY_DIR AND EXISTS "${QJS_CHECK_TOP_BINARY_DIR}/.cma
 endif()
 
 # Expand any @response-file arguments referenced in target/source/File API fragments.
+# Keep the regex match and filesystem check in separate if() statements so
+# CMAKE_MATCH_1 is expanded after MATCHES rather than before it.
 set(_expanded_flags "")
 set(_rsp_queue "${_flags}")
+set(_rsp_seen "")
 while(_rsp_queue)
     list(POP_FRONT _rsp_queue _f_item)
-    if(_f_item MATCHES "^@(.+)$" AND EXISTS "${CMAKE_MATCH_1}")
-        file(READ "${CMAKE_MATCH_1}" _rsp_text)
-        separate_arguments(_rsp_toks UNIX_COMMAND "${_rsp_text}")
-        if(_rsp_toks)
-            list(APPEND _rsp_queue ${_rsp_toks})
+    set(_rsp_loaded FALSE)
+    if(_f_item MATCHES "^@(.+)$")
+        set(_rsp_candidate "${CMAKE_MATCH_1}")
+        set(_rsp_resolved "")
+        if(EXISTS "${_rsp_candidate}" AND NOT IS_DIRECTORY "${_rsp_candidate}")
+            set(_rsp_resolved "${_rsp_candidate}")
+        elseif(
+            NOT IS_ABSOLUTE "${_rsp_candidate}"
+            AND DEFINED QJS_CHECK_BINARY_DIR
+            AND EXISTS "${QJS_CHECK_BINARY_DIR}/${_rsp_candidate}"
+            AND NOT IS_DIRECTORY "${QJS_CHECK_BINARY_DIR}/${_rsp_candidate}")
+            set(_rsp_resolved "${QJS_CHECK_BINARY_DIR}/${_rsp_candidate}")
+        elseif(
+            NOT IS_ABSOLUTE "${_rsp_candidate}"
+            AND DEFINED QJS_CHECK_TOP_BINARY_DIR
+            AND EXISTS "${QJS_CHECK_TOP_BINARY_DIR}/${_rsp_candidate}"
+            AND NOT IS_DIRECTORY "${QJS_CHECK_TOP_BINARY_DIR}/${_rsp_candidate}")
+            set(_rsp_resolved "${QJS_CHECK_TOP_BINARY_DIR}/${_rsp_candidate}")
         endif()
-    else()
+        if(_rsp_resolved)
+            set(_rsp_loaded TRUE)
+            get_filename_component(_rsp_real "${_rsp_resolved}" REALPATH)
+            if(NOT _rsp_real IN_LIST _rsp_seen)
+                list(APPEND _rsp_seen "${_rsp_real}")
+                file(READ "${_rsp_resolved}" _rsp_text)
+                separate_arguments(_rsp_toks UNIX_COMMAND "${_rsp_text}")
+                if(_rsp_toks)
+                    list(APPEND _rsp_queue ${_rsp_toks})
+                endif()
+            endif()
+        endif()
+    endif()
+    if(NOT _rsp_loaded)
         list(APPEND _expanded_flags "${_f_item}")
     endif()
 endwhile()

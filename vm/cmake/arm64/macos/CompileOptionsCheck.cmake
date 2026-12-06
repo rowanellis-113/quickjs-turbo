@@ -56,6 +56,7 @@ function(_qjs_macos_arm64_write_target_flag_file target_name bin_dir top_bin_dir
     string(
         CONCAT _content
                "set(QJS_CHECK_CONFIG [======[$<CONFIG>]======])\n"
+               "set(QJS_CHECK_BINARY_DIR [======[${bin_dir}]======])\n"
                "set(QJS_CHECK_TOP_BINARY_DIR [======[${top_bin_dir}]======])\n"
                "set(QJS_CHECK_C_FLAGS [======[${_vm_c_flags}]======])\n"
                "set(QJS_CHECK_OPTIONS [======[$<TARGET_PROPERTY:COMPILE_OPTIONS>]======])\n"
