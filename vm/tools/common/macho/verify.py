@@ -45,6 +45,9 @@ FDE_ROW_RE = re.compile(r"^\s*0x([0-9a-fA-F]+):\s*(.+)$", re.M)
 TOP_LEVEL_UNWIND_RE = re.compile(
     r"\[\d+\]:\s+function offset=0x([0-9a-fA-F]+),\s+2nd level page offset=0x([0-9a-fA-F]+)"
 )
+SECOND_LEVEL_HEADER_RE = re.compile(
+    r"Second level index\[\d+\]:\s+offset in section=0x([0-9a-fA-F]+)"
+)
 COMPACT_UNWIND_RE = re.compile(
     r"\[\d+\]:\s+function offset=0x([0-9a-fA-F]+),\s+encoding(?:\[\d+\])?=0x([0-9a-fA-F]+)"
 )
@@ -206,7 +209,7 @@ def parse_eh_frame_fdes(eh_text):
 
 
 def parse_compact_unwind(unwind_text, text_base):
-    """Parse compact unwind entries together with top-level sentinel and gap bounds."""
+    """Parse compact unwind entries per second-level page with top-level sentinel/gap bounds."""
     top_entries = [
         (text_base + int(m.group(1), 16), int(m.group(2), 16))
         for m in TOP_LEVEL_UNWIND_RE.finditer(unwind_text)
@@ -218,27 +221,48 @@ def parse_compact_unwind(unwind_text, text_base):
             raise ValueError(
                 f"Unsorted compact unwind top-level indices: {hex(prev_addr)} > {hex(next_addr)}"
             )
-    active_ranges = [
-        (top_entries[i][0], top_entries[i + 1][0])
-        for i in range(len(top_entries) - 1)
-        if top_entries[i][1] != 0
-    ]
-    sentinel_end = top_entries[-1][0]
-    gap_starts = [
-        top_entries[i][0]
-        for i in range(len(top_entries) - 1)
-        if top_entries[i][1] == 0 and top_entries[i][0] < sentinel_end
-    ]
 
-    entries = [
-        (addr, enc)
-        for m in COMPACT_UNWIND_RE.finditer(unwind_text)
-        for addr, enc in ((text_base + int(m.group(1), 16), int(m.group(2), 16)),)
-        if any(lo <= addr < hi for lo, hi in active_ranges)
-    ]
-    for gap_addr in gap_starts:
-        entries.append((gap_addr, 0))
-    entries.sort(key=lambda item: item[0])
+    page_headers = list(SECOND_LEVEL_HEADER_RE.finditer(unwind_text))
+    pages_by_offset = {}
+    for p_idx, hdr in enumerate(page_headers):
+        page_off = int(hdr.group(1), 16)
+        start = hdr.end()
+        end = page_headers[p_idx + 1].start() if p_idx + 1 < len(page_headers) else len(unwind_text)
+        pages_by_offset[page_off] = [
+            (text_base + int(m.group(1), 16), int(m.group(2), 16))
+            for m in COMPACT_UNWIND_RE.finditer(unwind_text, start, end)
+        ]
+
+    entries = []
+    sentinel_end = top_entries[-1][0]
+    for i in range(len(top_entries) - 1):
+        page_lo, page_off = top_entries[i]
+        page_hi = top_entries[i + 1][0]
+        if page_lo >= page_hi:
+            continue
+        if page_off == 0:
+            entries.append((page_lo, 0))
+            continue
+        if page_off not in pages_by_offset:
+            raise ValueError(
+                f"Missing second-level compact unwind page at section offset {hex(page_off)} "
+                f"for range [{hex(page_lo)}..{hex(page_hi)})"
+            )
+        page_entries = [
+            (addr, enc)
+            for addr, enc in pages_by_offset[page_off]
+            if page_lo <= addr < page_hi
+        ]
+        page_entries.sort(key=lambda item: item[0])
+        if not page_entries:
+            entries.append((page_lo, 0))
+        else:
+            # A second-level page whose first entry starts after page_lo leaves
+            # [page_lo..page_entries[0][0]) uncovered; libunwind never falls back
+            # to the previous page.
+            if page_entries[0][0] > page_lo:
+                entries.append((page_lo, 0))
+            entries.extend(page_entries)
     entries.append((sentinel_end, 0))
     return entries
 
@@ -264,7 +288,9 @@ def _lookup_compact_unwind_index(compact_entries, addr):
 
 def lookup_compact_unwind(compact_entries, addr):
     idx = _lookup_compact_unwind_index(compact_entries, addr)
-    return compact_entries[idx] if idx >= 0 else None
+    if idx < 0 or compact_entries[idx][1] == 0:
+        return None
+    return compact_entries[idx]
 
 
 def has_unwind_coverage(addr, spans, compact_entries):

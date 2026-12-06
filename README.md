@@ -126,7 +126,7 @@ QJS_SetTurboDefaults(&opts);
 | macOS ARM64 | `MACOS_ARM64` | Apple Clang 14+ |
 | Android `armeabi-v7a`/`x86_64`/`x86`, Sanitizers & fuzzing | `PORTABLE` | Clang / GCC / MSVC (`AUTO` fallback) |
 
-On macOS, `AUTO` selects `MACOS_ARM64` on Apple Silicon and `MACOS_X86_64` on Intel, falling back to `PORTABLE` for Debug, sanitizers, or single-pass fat builds. [Apple CMake guide](vm/docs/architecture/common/APPLE-CMAKE.md) · [macOS ARM64 build and migration notes](vm/docs/architecture/arm64/MACOS-ARM64-RELEASE.txt).
+On macOS, `AUTO` selects `MACOS_ARM64` on Apple Silicon and `MACOS_X86_64` on Intel, falling back to `PORTABLE` for sanitizers, single-pass fat builds, or `Debug` on `arm64` (on Intel `x86_64` with single-config Ninja, `Debug` + `AUTO` still selects `MACOS_X86_64`). [Apple CMake guide](vm/docs/architecture/common/APPLE-CMAKE.md) · [macOS ARM64 build and migration notes](vm/docs/architecture/arm64/MACOS-ARM64-RELEASE.txt).
 
 ## Chrome DevTools Inspector
 

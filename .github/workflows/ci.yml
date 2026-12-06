@@ -583,6 +583,56 @@ jobs:
             -DQJS_BUILD_CLI=OFF \
             -DQJS_ENABLE_INSTALL=OFF
           python3 -c 'import json; d = json.load(open("build/macos-multiarch-portable/interpreter-backend.json", encoding="utf-8")); assert d["effective"] == "PORTABLE" and "Multi-architecture Apple" in d["fallback_reason"], d; print("Verified multi-arch AUTO fallback:", d["effective"])'
+          # Verify Ninja Multi-Config pregen ABI gate for both MACOS_X86_64 and MACOS_ARM64
+          python3 -B vm/tools/common/export-pregen.py \
+            --source vm \
+            --build build/apple-macos-x86_64 \
+            --output out/pregen-macos-x86_64
+          if cmake -S vm -B build/mc-x86-bad -G "Ninja Multi-Config" \
+            -DCMAKE_OSX_ARCHITECTURES=x86_64 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0 \
+            -DQJS_FRAME_BACKEND=AUTO \
+            -DQJS_USE_PREGEN_ASM=ON \
+            -DQJS_PREGEN_DIR="$PWD/out/pregen-macos-x86_64" \
+            -DQJS_PROPERTY_IC=ON \
+            -DQJS_BUILD_CLI=OFF \
+            -DQJS_ENABLE_INSTALL=OFF; then
+            echo "Expected Ninja Multi-Config with Debug to reject Release x86_64 pregen" >&2
+            exit 1
+          fi
+          cmake -S vm -B build/mc-x86-rel -G "Ninja Multi-Config" \
+            -DCMAKE_CONFIGURATION_TYPES=Release \
+            -DCMAKE_OSX_ARCHITECTURES=x86_64 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0 \
+            -DQJS_FRAME_BACKEND=AUTO \
+            -DQJS_USE_PREGEN_ASM=ON \
+            -DQJS_PREGEN_DIR="$PWD/out/pregen-macos-x86_64" \
+            -DQJS_PROPERTY_IC=ON \
+            -DQJS_BUILD_CLI=OFF \
+            -DQJS_ENABLE_INSTALL=OFF
+          python3 -c 'import json; d = json.load(open("build/mc-x86-rel/interpreter-backend.json", encoding="utf-8")); assert d["effective"] == "MACOS_X86_64", d'
+          cmake --build build/mc-x86-rel --config Release --parallel 4 --target qjs
+          cmake -S vm -B build/mc-arm64-rel -G "Ninja Multi-Config" \
+            -DCMAKE_CONFIGURATION_TYPES=Release \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DQJS_FRAME_BACKEND=AUTO \
+            -DQJS_USE_PREGEN_ASM=ON \
+            -DQJS_PREGEN_DIR="$PWD/out/pregen-macos-arm64" \
+            -DQJS_PROPERTY_IC=ON \
+            -DQJS_BUILD_CLI=OFF \
+            -DQJS_ENABLE_INSTALL=OFF
+          python3 -c 'import json; d = json.load(open("build/mc-arm64-rel/interpreter-backend.json", encoding="utf-8")); assert d["effective"] == "MACOS_ARM64", d'
+          cmake --build build/mc-arm64-rel --config Release --parallel 4 --target qjs
+          cmake -S vm -B build/mc-arm64-auto-debug -G "Ninja Multi-Config" \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DQJS_FRAME_BACKEND=AUTO \
+            -DQJS_USE_PREGEN_ASM=ON \
+            -DQJS_PREGEN_DIR="$PWD/out/pregen-macos-arm64" \
+            -DQJS_PROPERTY_IC=ON \
+            -DQJS_BUILD_CLI=OFF \
+            -DQJS_ENABLE_INSTALL=OFF
+          python3 -c 'import json; d = json.load(open("build/mc-arm64-auto-debug/interpreter-backend.json", encoding="utf-8")); assert d["effective"] == "PORTABLE", d'
+          cmake --build build/mc-arm64-auto-debug --config Debug --parallel 4 --target qjs
 
   android-ndk:
     name: Android NDK (ANDROID_ARM64 + Multi-ABI PORTABLE)

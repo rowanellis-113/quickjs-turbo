@@ -605,15 +605,22 @@ rejects(
     lambda: parse_compact_unwind(_unwind_dump(0x192FC4, include_sentinel=False), ctrl_text_base),
     match="terminating top-level sentinel",
 )
+gap_top = (
+    "    [1]: function offset=0x00192fb4, "
+    "2nd level page offset=0x00000000, LSDA offset=0x00000080\n"
+    "    [2]: function offset=0x00192fc4, "
+    "2nd level page offset=0x00000e80, LSDA offset=0x00000080\n"
+)
+rejects(
+    lambda: parse_compact_unwind(_unwind_dump(0x193000, extra_top=gap_top), ctrl_text_base),
+    match="Missing second-level compact unwind page",
+)
 gap_entries = parse_compact_unwind(
-    _unwind_dump(
-        0x193000,
-        extra_top=(
-            "    [1]: function offset=0x00192fb4, "
-            "2nd level page offset=0x00000000, LSDA offset=0x00000080\n"
-            "    [2]: function offset=0x00192fc4, "
-            "2nd level page offset=0x00000e80, LSDA offset=0x00000080\n"
-        ),
+    _unwind_dump(0x193000, extra_top=gap_top)
+    + (
+        "    Second level index[1]: offset in section=0x00000e80, "
+        "base function offset=0x00192fc4\n"
+        "      [0]: function offset=0x00192fc4, encoding[1]=0x02000000\n"
     ),
     ctrl_text_base,
 )
@@ -624,8 +631,81 @@ rejects(
     match="ends early at 0x100192fb4",
 )
 
+# Control pair for compact unwind second-level page leading gap:
+# Page 0 covers [0x00002370..0x0018fd00) ending with a frameless rule at 0x18f000;
+# Page 1 starts at 0x0018fd00. Delaying Page 1's first entry to 0x0018fd10 leaves
+# [0x10018fd00..0x10018fd10) uncovered (libunwind never falls back to Page 0).
+def _two_page_unwind_dump(page1_first_off):
+    return (
+        "  Top level indices: (count = 3)\n"
+        "    [0]: function offset=0x00002370, "
+        "2nd level page offset=0x00000080, LSDA offset=0x00000080\n"
+        "    [1]: function offset=0x0018fd00, "
+        "2nd level page offset=0x00000e80, LSDA offset=0x00000080\n"
+        "    [2]: function offset=0x00192fc4, "
+        "2nd level page offset=0x00000000, LSDA offset=0x00000080\n"
+        "  Second level indices:\n"
+        "    Second level index[0]: offset in section=0x00000080, "
+        "base function offset=0x00002370\n"
+        "      [0]: function offset=0x00002370, encoding[0]=0x0400001f\n"
+        "      [1]: function offset=0x0018f000, encoding[1]=0x02000000\n"
+        "    Second level index[1]: offset in section=0x00000e80, "
+        "base function offset=0x0018fd00\n"
+        f"      [0]: function offset=0x{page1_first_off:08x}, encoding[1]=0x02000000\n"
+    )
+
+
+page_head_cvm_addr = ctrl_text_base + 0x18FD00
+page_head_cvm_size = 0x192FC4 - 0x18FD00
+page_head_cvm_bytes = ARM64_CVM_ENTRY_INSN + nop_insn * ((page_head_cvm_size // 4) - 1)
+page_head_cvm_sec = dict(addr=page_head_cvm_addr, size=page_head_cvm_size)
+
+good_two_page = parse_compact_unwind(_two_page_unwind_dump(0x18FD00), ctrl_text_base)
+assert lookup_compact_unwind(good_two_page, page_head_cvm_addr) == (
+    page_head_cvm_addr,
+    UNWIND_ARM64_MODE_FRAMELESS,
+)
+assert (
+    verify_arm64_cvm_unwind(
+        page_head_cvm_addr, page_head_cvm_sec, page_head_cvm_bytes, good_two_page, sample_fdes
+    )
+    == UNWIND_ARM64_MODE_FRAMELESS
+)
+
+bad_page_head_gap = parse_compact_unwind(_two_page_unwind_dump(0x18FD10), ctrl_text_base)
+assert lookup_compact_unwind(bad_page_head_gap, page_head_cvm_addr) is None
+assert lookup_compact_unwind(bad_page_head_gap, page_head_cvm_addr + 12) is None
+assert not has_unwind_coverage(page_head_cvm_addr, [], bad_page_head_gap)
+assert lookup_compact_unwind(bad_page_head_gap, page_head_cvm_addr + 16) == (
+    page_head_cvm_addr + 16,
+    UNWIND_ARM64_MODE_FRAMELESS,
+)
+rejects(
+    lambda: verify_arm64_cvm_unwind(
+        page_head_cvm_addr, page_head_cvm_sec, page_head_cvm_bytes, bad_page_head_gap, sample_fdes
+    ),
+    match="Missing compact unwind entry",
+)
+# Also reject a function starting on Page 0 (0x18f000) that spans across Page 1's leading gap.
+spanning_cvm_addr = ctrl_text_base + 0x18F000
+spanning_cvm_size = 0x192FC4 - 0x18F000
+spanning_cvm_bytes = ARM64_CVM_ENTRY_INSN + nop_insn * ((spanning_cvm_size // 4) - 1)
+spanning_cvm_sec = dict(addr=spanning_cvm_addr, size=spanning_cvm_size)
+assert (
+    verify_arm64_cvm_unwind(
+        spanning_cvm_addr, spanning_cvm_sec, spanning_cvm_bytes, good_two_page, sample_fdes
+    )
+    == UNWIND_ARM64_MODE_FRAMELESS
+)
+rejects(
+    lambda: verify_arm64_cvm_unwind(
+        spanning_cvm_addr, spanning_cvm_sec, spanning_cvm_bytes, bad_page_head_gap, sample_fdes
+    ),
+    match="ends early at 0x10018fd00",
+)
+
 print(
     f"MACHO_ARM64_POLICY_OK cputype={hex(CPU_TYPE_ARM64)} "
     "rejects=wrong,32bit,truncated,invalid,opt-section,aliases,unwind-fde,interior-unwind,"
-    "sentinel-end,pure-code,vm-reg-slot,vm-sp-write,cvm-stack-depth,cvm-sp-write"
+    "sentinel-end,page-head-gap,pure-code,vm-reg-slot,vm-sp-write,cvm-stack-depth,cvm-sp-write"
 )

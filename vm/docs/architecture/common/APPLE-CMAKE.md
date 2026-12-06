@@ -52,10 +52,11 @@ FetchContent_MakeAvailable(quickjs_turbo)
 target_link_libraries(my_app PRIVATE quickjs-turbo::qjs)
 ```
 
-> **Note for Xcode multi-config generators (`-G Xcode`)**:
+> **Note for multi-config generators (`-G Xcode`, `-G "Ninja Multi-Config"`)**:
 > - Source-generated native assembly requires `-G Ninja` (for `compile_commands.json` and build ordering).
-> - To use `-G Xcode` with native `MACOS_ARM64` / `MACOS_X86_64`, export a Python-free pregen bundle once with Ninja (`python3 vm/tools/common/export-pregen.py`), then pass `-DQJS_USE_PREGEN_ASM=ON -DQJS_PREGEN_DIR=<path>` to your Xcode project (or link the prebuilt `QuickJSTurbo.xcframework` below).
-> - If you use `-G Xcode` without pregen (or build `Debug` on `arm64`), `QJS_FRAME_BACKEND=AUTO` automatically falls back to `PORTABLE` (on Intel `x86_64` with `-G Ninja`, `Debug` + `AUTO` still selects `MACOS_X86_64`).
+> - To use `-G Xcode` or `-G "Ninja Multi-Config"` with a Release pregen bundle (`MACOS_ARM64` / `MACOS_X86_64`), export the bundle once with Ninja (`python3 vm/tools/common/export-pregen.py`), then pass `-DQJS_USE_PREGEN_ASM=ON -DQJS_PREGEN_DIR=<path> -DCMAKE_CONFIGURATION_TYPES=Release` (or another Release-ABI configuration list without `Debug`, because `Debug` and `Release` have incompatible `JSString` struct layouts: `40 B` vs `24 B`).
+> - If `CMAKE_CONFIGURATION_TYPES` still includes `Debug`: on `arm64`, `QJS_FRAME_BACKEND=AUTO` falls back to `PORTABLE` for the entire multi-config tree; on `x86_64` (or explicit `MACOS_ARM64` / `MACOS_X86_64`), pregen configuration fails fast until `CMAKE_CONFIGURATION_TYPES` matches the bundle's `debug_build` ABI.
+> - Without pregen, `QJS_FRAME_BACKEND=AUTO` falls back to `PORTABLE` on multi-config generators and on `arm64` `Debug` builds (on Intel `x86_64` with single-config `-G Ninja`, `Debug` + `AUTO` still selects `MACOS_X86_64`).
 
 ---
 

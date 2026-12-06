@@ -19,7 +19,8 @@ All native platforms: CMake 3.20+, Ninja, Python 3.10+, and a 64-bit C11 compile
 `QJS_FRAME_BACKEND=AUTO` (default) selects the native register-frame ASM VM on
 supported targets (including `MACOS_ARM64` on Apple `arm64` and `MACOS_X86_64`
 on Apple `x86_64`) and automatically falls back to `PORTABLE` C for single-pass
-multi-arch fat builds, shared libraries, Debug, sanitizers
+multi-arch fat builds, shared libraries, `Debug` on `arm64` (Intel `x86_64`
+single-config Ninja `Debug` + `AUTO` still selects `MACOS_X86_64`), sanitizers
 (`ASan`/`UBSan`/`TSan`/`MSan`/Fuzz), and `FORCE_GC_AT_MALLOC`. Strict backend
 names fail at configure time if prerequisites are missing.
 
