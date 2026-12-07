@@ -8,7 +8,7 @@
     "src/common/regexp/regexp-header.h": "145a5f7e7c67d8bbad60178e0aa5214c86bc51b1c343a9733e5c8aef638d60c7",
     "src/common/regexp/test.inc": "f2221e18ed1804b058e9837c86cee2c9011505d12e956dc30aabc268bcb006c3",
     "src/common/regexp/split.inc": "fdce7a627939851ad81e617f7ce248534e6d99691e68fa8e4d8985aee7baac29",
-    "src/common/regexp/replace-empty.inc": "c7af10647353907c61311563cee1967ada1b7bb5201fcc7a03df1e9a66b712ff",
+    "src/common/regexp/replace-empty.inc": "f231fb54a03426385b1c91a9c2a3f9ef99d6808ce534be02f1810b2d6c562054",
     "src/common/regexp/flag-atoms.inc": "2c38453ceb555026ecbf83eacc254cbc03979dce184ef866f042812493f463d0",
     "src/x86/win64/common/quickjs-regexp-replace.inc": "0af0f839daac222a35fb34931d71fedd4f5c034f92e5e59d30f953b04899350e",
     "src/x86/win64/common/quickjs-regexp-flags.inc": "55f1def67125d1be9ff1303e976a26983b71dd5be2fff3de694be2bea276a28f"
