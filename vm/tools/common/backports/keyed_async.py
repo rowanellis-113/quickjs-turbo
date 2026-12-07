@@ -388,7 +388,7 @@ def value_fast_paths(text):
     text = replace_exact_lines(
         text,
         "    void *libc_opaque;\n    JSRuntimeFinalizerState *finalizers;\n};",
-        "    void *libc_opaque;\n    JSRuntimeFinalizerState *finalizers; uint8_t fast_pool_ok; struct QJSFastValuePools *fast_pools; struct QJSSharedSource *shared_source_list, *shared_source_root; const char *compile_input_start, *compile_input_end, *compile_source_base; struct QJSSharedSource *compile_source_owner;\n};",
+        "    void *libc_opaque;\n    JSRuntimeFinalizerState *finalizers; uint8_t fast_pool_ok; struct QJSFastValuePools *fast_pools; struct QJSSharedSource *shared_source_list, *shared_source_root; const char *compile_input_start, *compile_input_end, *compile_source_base; struct QJSSharedSource *compile_source_owner;\n}; typedef struct QJSFastValuePools { struct JSBigInt *bigint_pool[19][8]; uint8_t bigint_count[19]; JSString *small_int_strings[90]; void *job2_pool[16]; uint8_t job2_count; void *promise_data_pool[16]; uint8_t promise_data_count; void *reaction_pool[16]; uint8_t reaction_count; void *var_ref_pool[32]; uint8_t var_ref_count; void *arr4_pool[32]; uint8_t arr4_count; void *pfd_pool[32]; uint8_t pfd_count; void *sr_pool[16]; uint8_t sr_count; void *forin_pool[16]; uint8_t forin_count; JSShape *iter_result_shape; } QJSFastValuePools;",
     )
     text = replace_exact_lines(
         text,
@@ -400,7 +400,7 @@ def value_fast_paths(text):
         "/* return < 0 if exception, 0 if no job pending, 1 if a job was\n"
         "   executed successfully. the context of the job is stored in '*pctx' */\n"
         "int JS_ExecutePendingJob(JSRuntime *rt, JSContext **pctx)",
-        "typedef struct QJSFastValuePools { JSBigInt *bigint_pool[19][8]; uint8_t bigint_count[19]; JSString *small_int_strings[90]; void *job2_pool[16]; uint8_t job2_count; void *promise_data_pool[16]; uint8_t promise_data_count; void *reaction_pool[16]; uint8_t reaction_count; JSShape *iter_result_shape; } QJSFastValuePools; static JSValue js_async_func_fast_resume_job(JSContext *, int, JSValueConst *); static void qjs_runtime_drain_fast_pools(JSRuntime *rt);\n"
+        "static JSValue js_async_func_fast_resume_job(JSContext *, int, JSValueConst *); static void qjs_runtime_drain_fast_pools(JSRuntime *rt);\n"
         "static inline JSJobEntry *qjs_job2_alloc_fast(JSContext *ctx) { QJSFastValuePools *fp = ctx->rt->fast_pools; if (likely(fp && fp->job2_count)) return (JSJobEntry *)fp->job2_pool[--fp->job2_count]; return js_malloc(ctx, sizeof(JSJobEntry) + 2 * sizeof(JSValue)); }\n"
         "int JS_ExecutePendingJob(JSRuntime *rt, JSContext **pctx)",
     )
@@ -550,6 +550,114 @@ def value_fast_paths(text):
         "    littleEndian = argc > 1 && JS_ToBool(ctx, argv[1]);",
         "    if (likely(JS_VALUE_GET_TAG(argv[0]) == JS_TAG_INT && JS_VALUE_GET_INT(argv[0]) >= 0)) pos = (uint32_t)JS_VALUE_GET_INT(argv[0]); else if (JS_ToIndex(ctx, &pos, argv[0])) return JS_EXCEPTION;\n"
         "    littleEndian = argc > 1 && (JS_VALUE_GET_TAG(argv[1]) == JS_TAG_BOOL ? JS_VALUE_GET_BOOL(argv[1]) : JS_ToBool(ctx, argv[1]));",
+    )
+    # Cut A: JSRuntime-owned fast pools for JSVarRef, 4-slot fast arrays, and Promise resolving data.
+    text = replace_exact_lines(
+        text,
+        "static JSVarRef *js_create_var_ref(JSContext *ctx, bool is_gc_object)\n"
+        "{\n"
+        "    JSVarRef *var_ref;\n"
+        "    var_ref = js_malloc(ctx, sizeof(JSVarRef));\n"
+        "    if (!var_ref)\n"
+        "        return NULL;",
+        "static JSVarRef *js_create_var_ref(JSContext *ctx, bool is_gc_object)\n"
+        "{\n"
+        "    JSVarRef *var_ref;\n"
+        "    { JSRuntime *_rt = ctx->rt; QJSFastValuePools *_fp = _rt->fast_pools; if (likely(_fp && _fp->var_ref_count)) var_ref = (JSVarRef *)_fp->var_ref_pool[--_fp->var_ref_count]; else { if (!_fp && _rt->fast_pool_ok && !_rt->in_free && !_rt->malloc_state.malloc_limit && (_rt->fast_pool_ok >= 8 ? (_rt->fast_pools = js_mallocz_rt(_rt, sizeof(QJSFastValuePools))) != NULL : (++_rt->fast_pool_ok, false))) {} var_ref = js_malloc(ctx, sizeof(JSVarRef)); } }\n"
+        "    if (unlikely(!var_ref))\n"
+        "        return NULL;",
+    )
+    text = replace_exact_lines(
+        text,
+        "        /* create a new one */\n"
+        "        var_ref = js_malloc(ctx, sizeof(JSVarRef));\n"
+        "        if (!var_ref)\n"
+        "            return NULL;",
+        "        /* create a new one */\n"
+        "        { JSRuntime *_rt = ctx->rt; QJSFastValuePools *_fp = _rt->fast_pools; if (likely(_fp && _fp->var_ref_count)) var_ref = (JSVarRef *)_fp->var_ref_pool[--_fp->var_ref_count]; else { if (!_fp && _rt->fast_pool_ok && !_rt->in_free && !_rt->malloc_state.malloc_limit && (_rt->fast_pool_ok >= 8 ? (_rt->fast_pools = js_mallocz_rt(_rt, sizeof(QJSFastValuePools))) != NULL : (++_rt->fast_pool_ok, false))) {} var_ref = js_malloc(ctx, sizeof(JSVarRef)); } }\n"
+        "        if (unlikely(!var_ref))\n"
+        "            return NULL;",
+    )
+    text = replace_exact_lines(
+        text,
+        "            js_free_rt(rt, var_ref);\n        }\n    }\n}",
+        "            if (likely(rt->fast_pool_ok && !rt->in_free && !rt->malloc_state.malloc_limit && (rt->fast_pools || (rt->fast_pool_ok >= 8 ? (rt->fast_pools = js_mallocz_rt(rt, sizeof(QJSFastValuePools))) != NULL : (++rt->fast_pool_ok, false))) && rt->fast_pools->var_ref_count < 32u)) rt->fast_pools->var_ref_pool[rt->fast_pools->var_ref_count++] = var_ref; else js_free_rt(rt, var_ref);\n"
+        "        }\n"
+        "    }\n"
+        "}",
+    )
+    text = replace_exact_lines(
+        text,
+        "    old_size = p->u.array.u1.size;\n"
+        "    new_size = old_size + old_size/2;\n"
+        "    if (new_size < old_size) {\n"
+        "        JS_ThrowOutOfMemory(ctx);\n"
+        "        return -1;\n"
+        "    }\n"
+        "    new_size = max_uint32(new_len, new_size);\n"
+        "    new_array_prop = js_realloc(ctx, p->u.array.u.values, sizeof(JSValue) * new_size);",
+        "    old_size = p->u.array.u1.size;\n"
+        "    if (!old_size && new_len <= 4u && !p->u.array.u.values) { JSRuntime *_rt = ctx->rt; QJSFastValuePools *_fp = _rt->fast_pools; if (likely(_fp && _fp->arr4_count)) { p->u.array.u.values = (JSValue *)_fp->arr4_pool[--_fp->arr4_count]; p->u.array.u1.size = 4u; return 0; } if (!_fp && _rt->fast_pool_ok && !_rt->in_free && !_rt->malloc_state.malloc_limit && (_rt->fast_pool_ok >= 8 ? (_rt->fast_pools = js_mallocz_rt(_rt, sizeof(QJSFastValuePools))) != NULL : (++_rt->fast_pool_ok, false))) {} if (likely(_rt->fast_pool_ok && !_rt->malloc_state.malloc_limit)) new_len = 4u; }\n"
+        "    new_size = old_size + old_size/2;\n"
+        "    if (unlikely(new_size < old_size)) {\n"
+        "        JS_ThrowOutOfMemory(ctx); return -1;\n"
+        "    }\n"
+        "    new_size = max_uint32(new_len, new_size);\n"
+        "    new_array_prop = js_realloc(ctx, p->u.array.u.values, sizeof(JSValue) * new_size);",
+    )
+    text = replace_exact_lines(
+        text,
+        "    for(i = 0; i < p->u.array.count; i++) {\n"
+        "        JS_FreeValueRT(rt, p->u.array.u.values[i]);\n"
+        "    }\n"
+        "    js_free_rt(rt, p->u.array.u.values);",
+        "    for(i = 0; i < p->u.array.count; i++) {\n"
+        "        JS_FreeValueRT(rt, p->u.array.u.values[i]);\n"
+        "    }\n"
+        "    if (likely(p->u.array.u.values && p->u.array.u1.size == 4u && rt->fast_pool_ok && !rt->in_free && !rt->malloc_state.malloc_limit && rt->fast_pools && rt->fast_pools->arr4_count < 32u)) rt->fast_pools->arr4_pool[rt->fast_pools->arr4_count++] = p->u.array.u.values; else js_free_rt(rt, p->u.array.u.values);",
+    )
+    text = replace_exact_lines(
+        text,
+        "static void js_promise_resolve_function_free_resolved(JSRuntime *rt,\n"
+        "                                                      JSPromiseFunctionDataResolved *sr)\n"
+        "{\n"
+        "    if (--sr->ref_count == 0) {\n"
+        "        js_free_rt(rt, sr);\n"
+        "    }\n"
+        "}",
+        "static void js_promise_resolve_function_free_resolved(JSRuntime *rt,\n"
+        "                                                      JSPromiseFunctionDataResolved *sr)\n"
+        "{\n"
+        "    if (--sr->ref_count == 0) {\n"
+        "        if (likely(rt->fast_pool_ok && !rt->in_free && !rt->malloc_state.malloc_limit && (rt->fast_pools || (rt->fast_pool_ok >= 8 ? (rt->fast_pools = js_mallocz_rt(rt, sizeof(QJSFastValuePools))) != NULL : (++rt->fast_pool_ok, false))) && rt->fast_pools->sr_count < 16u)) rt->fast_pools->sr_pool[rt->fast_pools->sr_count++] = sr; else js_free_rt(rt, sr);\n"
+        "    }\n"
+        "}",
+    )
+    text = replace_exact_lines(
+        text,
+        "    sr = js_malloc(ctx, sizeof(*sr));\n    if (!sr)\n        return -1;",
+        "    if (likely(ctx->rt->fast_pools && ctx->rt->fast_pools->sr_count)) sr = (JSPromiseFunctionDataResolved *)ctx->rt->fast_pools->sr_pool[--ctx->rt->fast_pools->sr_count]; else sr = js_malloc(ctx, sizeof(*sr));\n"
+        "    if (unlikely(!sr))\n"
+        "        return -1;",
+    )
+    text = replace_exact_lines(
+        text,
+        "        s = js_malloc(ctx, sizeof(*s));\n        if (!s) {",
+        "        if (likely(ctx->rt->fast_pools && ctx->rt->fast_pools->pfd_count)) s = (JSPromiseFunctionData *)ctx->rt->fast_pools->pfd_pool[--ctx->rt->fast_pools->pfd_count]; else s = js_malloc(ctx, sizeof(*s));\n"
+        "        if (unlikely(!s)) {",
+    )
+    text = replace_exact_lines(
+        text,
+        "    if (s) {\n"
+        "        js_promise_resolve_function_free_resolved(rt, s->presolved);\n"
+        "        JS_FreeValueRT(rt, s->promise);\n"
+        "        js_free_rt(rt, s);\n"
+        "    }",
+        "    if (s) {\n"
+        "        js_promise_resolve_function_free_resolved(rt, s->presolved);\n"
+        "        JS_FreeValueRT(rt, s->promise);\n"
+        "        if (likely(rt->fast_pool_ok && !rt->in_free && !rt->malloc_state.malloc_limit && (rt->fast_pools || (rt->fast_pool_ok >= 8 ? (rt->fast_pools = js_mallocz_rt(rt, sizeof(QJSFastValuePools))) != NULL : (++rt->fast_pool_ok, false))) && rt->fast_pools->pfd_count < 32u)) rt->fast_pools->pfd_pool[rt->fast_pools->pfd_count++] = s; else js_free_rt(rt, s);\n"
+        "    }",
     )
     text = replace_exact_lines(
         text,

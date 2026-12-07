@@ -1014,6 +1014,21 @@ static WIN64_HOST_COLD_CODE int win64_host_call_forward(JSFrameRegisterState *st
                                                         int argc, JSObject *fn)
 {
     JSObject *target_obj = JS_VALUE_GET_OBJ(argv[-2]);
+    if (unlikely(target_obj->class_id == JS_CLASS_C_FUNCTION &&
+                 target_obj->u.cfunc.cproto == JS_CFUNC_generic &&
+                 target_obj->u.cfunc.c_function.generic == js_object_hasOwnProperty && argc >= 2)) {
+        JSContext *ctx = state->frame->bytecode->realm;
+        if (likely(ctx->interrupt_counter > 1 && !state->rt->dump_flags)) {
+            JSValue res =
+                qjs_object_has_own_fast(ctx, argv[0], argc - 1, (JSValueConst *)(argv + 1));
+            if (likely(!JS_IsUninitialized(res))) {
+                ctx->interrupt_counter--;
+                state->result = res;
+                state->exception_pending = false;
+                return 0;
+            }
+        }
+    }
     if (likely(target_obj->class_id == JS_CLASS_BYTECODE_FUNCTION)) {
         JSContext *ctx = state->frame->bytecode->realm;
         JSRuntime *rt = state->rt;

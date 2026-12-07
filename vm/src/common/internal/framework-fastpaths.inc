@@ -2427,8 +2427,36 @@ static no_inline JSValue qjs_array_new_len_fast(JSContext *ctx, JSValueConst new
     if (unlikely(JS_IsException(obj)))
         return JS_EXCEPTION;
     p = JS_VALUE_GET_OBJ(obj);
+    if (len > 0 && len <= 64 && ctx->rt->fast_pool_ok && !ctx->rt->malloc_state.malloc_limit) {
+        if (unlikely(expand_fast_array(ctx, p, (uint32_t)len) < 0)) {
+            JS_FreeValue(ctx, obj);
+            return JS_EXCEPTION;
+        }
+    }
     p->prop[0].u.value = js_int32(len);
     return obj;
+}
+
+/* Cut B: O(1) Object.prototype.hasOwnProperty fast path for ordinary objects + string keys. */
+static no_inline JSValue qjs_object_has_own_fast(JSContext *ctx, JSValueConst this_val, int argc,
+                                                 JSValueConst *argv)
+{
+    if (unlikely(argc < 1 || JS_VALUE_GET_TAG(this_val) != JS_TAG_OBJECT ||
+                 JS_VALUE_GET_TAG(argv[0]) != JS_TAG_STRING))
+        return JS_UNINITIALIZED;
+    JSObject *p = JS_VALUE_GET_OBJ(this_val);
+    if (unlikely(p->is_exotic))
+        return JS_UNINITIALIZED;
+    JSString *str = JS_VALUE_GET_STRING(argv[0]);
+    bool may_num = false;
+    JSAtom atom = js_find_existing_string_atom(ctx->rt, str, &may_num);
+    if (atom == JS_ATOM_NULL) {
+        if (!may_num)
+            return JS_FALSE;
+        return JS_UNINITIALIZED;
+    }
+    JSProperty *pr = NULL;
+    return js_bool(p->shape->prop_count != 0 && find_own_property(&pr, p, atom) != NULL);
 }
 
 /* F6.4b: Fast empty Map/Set/WeakMap/WeakSet constructor delegating object creation
@@ -3160,8 +3188,8 @@ static bool qjs_iterator_unpack_fast(JSValueConst obj, JSValue *out_val, int *pd
 /* W5B: Fast String.fromCharCode for 2..16 integer 8-bit char codes (avoids StringBuffer/realloc). */
 static JSValue qjs_string_from_char_code_fast(JSContext *ctx, int argc, JSValueConst *argv)
 {
-    if (likely(argc >= 2 && argc <= 16)) {
-        uint8_t tmp[16];
+    if (likely(argc >= 2 && argc <= 64)) {
+        uint8_t tmp[64];
         for (int i = 0; i < argc; i++) {
             if (unlikely(JS_VALUE_GET_TAG(argv[i]) != JS_TAG_INT))
                 return JS_UNINITIALIZED;
@@ -3176,6 +3204,67 @@ static JSValue qjs_string_from_char_code_fast(JSContext *ctx, int argc, JSValueC
         memcpy(str8(p), tmp, (size_t)argc);
         str8(p)[argc] = '\0';
         return JS_MKPTR(JS_TAG_STRING, p);
+    }
+    if (argc > 64 && argc <= 8192) {
+        for (int i = 0; i < argc; i++) {
+            if (unlikely(JS_VALUE_GET_TAG(argv[i]) != JS_TAG_INT))
+                return JS_UNINITIALIZED;
+            uint16_t c16 = (uint16_t)(uint32_t)JS_VALUE_GET_INT(argv[i]);
+            if (unlikely(c16 > 0xff))
+                return JS_UNINITIALIZED;
+        }
+        JSString *p = js_alloc_string(ctx, argc, 0);
+        if (unlikely(!p))
+            return JS_EXCEPTION;
+        uint8_t *dst = str8(p);
+        for (int i = 0; i < argc; i++)
+            dst[i] = (uint8_t)(uint32_t)JS_VALUE_GET_INT(argv[i]);
+        dst[argc] = '\0';
+        return JS_MKPTR(JS_TAG_STRING, p);
+    }
+    return JS_UNINITIALIZED;
+}
+
+/* Cut C: Direct bulk copy for String.fromCharCode.apply(null, Uint8Array/dense Array)
+ * including String.fromCharCode.bind(String).apply(...) used by base64/binary encoders. */
+static no_inline JSValue qjs_apply_from_char_code_fast(JSContext *ctx, JSValueConst this_val,
+                                                       int argc, JSValueConst *argv, int magic)
+{
+    if (unlikely(magic != 0 || argc < 2 || JS_VALUE_GET_TAG(this_val) != JS_TAG_OBJECT ||
+                 JS_VALUE_GET_TAG(argv[1]) != JS_TAG_OBJECT))
+        return JS_UNINITIALIZED;
+    JSObject *fn = JS_VALUE_GET_OBJ(this_val);
+    if (fn->class_id == JS_CLASS_BOUND_FUNCTION) {
+        JSBoundFunction *bf = fn->u.bound_function;
+        if (unlikely(!bf || bf->argc != 0 || JS_VALUE_GET_TAG(bf->func_obj) != JS_TAG_OBJECT))
+            return JS_UNINITIALIZED;
+        fn = JS_VALUE_GET_OBJ(bf->func_obj);
+    }
+    if (unlikely(fn->class_id != JS_CLASS_C_FUNCTION || fn->u.cfunc.cproto != JS_CFUNC_generic ||
+                 fn->u.cfunc.c_function.generic != js_string_fromCharCode))
+        return JS_UNINITIALIZED;
+    JSObject *arg_obj = JS_VALUE_GET_OBJ(argv[1]);
+    if ((arg_obj->class_id == JS_CLASS_UINT8_ARRAY || arg_obj->class_id == JS_CLASS_UINT8C_ARRAY) &&
+        arg_obj->shape->prop_count == 0) {
+        if (unlikely(typed_array_is_oob(arg_obj)))
+            return JS_UNINITIALIZED;
+        uint32_t len = arg_obj->u.array.count;
+        if (unlikely(len > 65535u))
+            return JS_UNINITIALIZED;
+        JSString *p = js_alloc_string(ctx, (int)len, 0);
+        if (unlikely(!p))
+            return JS_EXCEPTION;
+        if (len > 0)
+            memcpy(str8(p), arg_obj->u.array.u.uint8_ptr, (size_t)len);
+        str8(p)[len] = '\0';
+        return JS_MKPTR(JS_TAG_STRING, p);
+    }
+    if (arg_obj->class_id == JS_CLASS_ARRAY && arg_obj->fast_array &&
+        qjs_json_is_dense_fast_array(arg_obj)) {
+        uint32_t len = arg_obj->u.array.count;
+        if (len >= 2u && len <= 8192u)
+            return qjs_string_from_char_code_fast(ctx, (int)len,
+                                                  (JSValueConst *)arg_obj->u.array.u.values);
     }
     return JS_UNINITIALIZED;
 }

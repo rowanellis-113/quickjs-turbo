@@ -213,11 +213,22 @@ if(MSVC)
     xcheck_add_c_compiler_flag(/wd5045
     )# Compiler will insert Spectre mitigation for memory load if /Qspectre switch specified
     if(CMAKE_C_COMPILER_ID STREQUAL "MSVC")
+        option(QJS_MSVC_LTCG
+               "Enable MSVC Whole Program Optimization (/GL + /LTCG) in Release builds" OFF)
         add_compile_options(
             "$<$<AND:$<COMPILE_LANGUAGE:C>,$<OR:$<CONFIG:Release>,$<CONFIG:RelWithDebInfo>>>:/Ob3>"
             "$<$<AND:$<COMPILE_LANGUAGE:C>,$<OR:$<CONFIG:Release>,$<CONFIG:RelWithDebInfo>>>:/Oi>"
             "$<$<AND:$<COMPILE_LANGUAGE:C>,$<OR:$<CONFIG:Release>,$<CONFIG:RelWithDebInfo>>>:/Ot>"
-            "$<$<AND:$<COMPILE_LANGUAGE:C>,$<OR:$<CONFIG:Release>,$<CONFIG:RelWithDebInfo>>>:/Gw>")
+            "$<$<AND:$<COMPILE_LANGUAGE:C>,$<OR:$<CONFIG:Release>,$<CONFIG:RelWithDebInfo>>>:/Gw>"
+            "$<$<AND:$<COMPILE_LANGUAGE:C>,$<OR:$<CONFIG:Release>,$<CONFIG:RelWithDebInfo>>>:/Gy>")
+        if(QJS_MSVC_LTCG)
+            add_compile_options("$<$<AND:$<COMPILE_LANGUAGE:C>,$<CONFIG:Release>>:/GL>")
+            set(CMAKE_STATIC_LINKER_FLAGS_RELEASE "${CMAKE_STATIC_LINKER_FLAGS_RELEASE} /LTCG")
+            set(CMAKE_EXE_LINKER_FLAGS_RELEASE
+                "${CMAKE_EXE_LINKER_FLAGS_RELEASE} /LTCG /OPT:REF /OPT:ICF")
+            set(CMAKE_SHARED_LINKER_FLAGS_RELEASE
+                "${CMAKE_SHARED_LINKER_FLAGS_RELEASE} /LTCG /OPT:REF /OPT:ICF")
+        endif()
     endif()
 endif()
 

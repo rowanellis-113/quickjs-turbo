@@ -394,6 +394,8 @@ static no_inline bool js_try_set_property_string_miss(JSContext *ctx, JSValueCon
     return false;
 }
 
+static int add_fast_array_element(JSContext *ctx, JSObject *p, JSValue val, int flags);
+
 static no_inline bool js_try_set_property_string(JSContext *ctx, JSValueConst this_obj,
                                                  JSValue prop, JSValue val, int flags, int *out_ret)
 {
@@ -406,9 +408,38 @@ static no_inline bool js_try_set_property_string(JSContext *ctx, JSValueConst th
     if (!js_string_key_lookup_enabled())
         return false;
     obj = JS_VALUE_GET_OBJ(this_obj);
-    if (obj->is_exotic)
-        return false;
     str = JS_VALUE_GET_STRING(prop);
+    if (obj->is_exotic) {
+        if (likely(obj->class_id == JS_CLASS_ARRAY && obj->fast_array && obj->extensible &&
+                   str->len > 0 && !str->is_wide_char)) {
+            uint8_t c0 = str8(str)[0];
+            if (c0 >= '0' && c0 <= '9') {
+                uint32_t idx;
+                if (likely(is_num_string(&idx, str) && idx <= JS_ATOM_MAX_INT)) {
+                    if (idx < obj->u.array.count) {
+                        set_value(ctx, &obj->u.array.u.values[idx], val);
+                        JS_FreeValue(ctx, prop);
+                        *out_ret = true;
+                        return true;
+                    }
+                    if (idx == obj->u.array.count) {
+                        JSObject *ap = obj->shape->proto;
+                        JSAtom iatom = __JS_AtomFromUInt32(idx);
+                        JSProperty *pr;
+                        if (likely(ap && ap->class_id == JS_CLASS_ARRAY && ap->fast_array &&
+                                   ap->u.array.count == 0 && !find_own_property(&pr, ap, iatom) &&
+                                   js_proto_chain_clean_for_add(ap->shape->proto, iatom))) {
+                            int rc = add_fast_array_element(ctx, obj, val, flags);
+                            JS_FreeValue(ctx, prop);
+                            *out_ret = rc;
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+        return false;
+    }
     if (!str->is_wide_char && (str->atom_type == 0 || str->atom_type == JS_ATOM_TYPE_STRING)) {
         if (obj->shape->prop_count != 0 &&
             js_str_key_cache_probe(rt, obj, str, &c_slot, &c_idx, &c_h)) {

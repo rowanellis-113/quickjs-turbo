@@ -616,7 +616,7 @@ for_in_gc_new = (
     "    JSObject *p = JS_VALUE_GET_OBJ(val);\n"
     "    JSForInIterator *it = p->u.for_in_iterator;\n"
     "    if (it->fast_shape) js_free_shape(rt, it->fast_shape); JS_FreeValueRT(rt, it->obj);\n"
-    "    js_free_rt(rt, it);\n"
+    "    if (likely(rt->fast_pool_ok && !rt->in_free && !rt->malloc_state.malloc_limit && (rt->fast_pools || (rt->fast_pool_ok >= 8 ? (rt->fast_pools = js_mallocz_rt(rt, sizeof(QJSFastValuePools))) != NULL : (++rt->fast_pool_ok, false))) && rt->fast_pools->forin_count < 16u)) rt->fast_pools->forin_pool[rt->fast_pools->forin_count++] = it; else js_free_rt(rt, it);\n"
     "}\n"
     "\n"
     "static void js_for_in_iterator_mark(JSRuntime *rt, JSValueConst val,\n"
@@ -641,6 +641,25 @@ assert for_in_build_old.count("\n") == for_in_build_new.count("\n")
 if patched.count(for_in_build_old) != 1:
     raise ValueError("build_for_in_iterator header anchor changed")
 patched = patched.replace(for_in_build_old, for_in_build_new, 1)
+
+for_in_alloc_old = (
+    "    it = js_malloc(ctx, sizeof(*it));\n"
+    "    if (!it) {\n"
+    "        JS_FreeValue(ctx, obj);\n"
+    "        return JS_EXCEPTION;\n"
+    "    }"
+)
+for_in_alloc_new = (
+    "    if (likely(ctx->rt->fast_pools && ctx->rt->fast_pools->forin_count)) it = (JSForInIterator *)ctx->rt->fast_pools->forin_pool[--ctx->rt->fast_pools->forin_count]; else it = js_malloc(ctx, sizeof(*it));\n"
+    "    if (unlikely(!it)) {\n"
+    "        JS_FreeValue(ctx, obj);\n"
+    "        return JS_EXCEPTION;\n"
+    "    }"
+)
+assert for_in_alloc_old.count("\n") == for_in_alloc_new.count("\n")
+if patched.count(for_in_alloc_old) != 1:
+    raise ValueError("build_for_in_iterator alloc anchor changed")
+patched = patched.replace(for_in_alloc_old, for_in_alloc_new, 1)
 
 for_in_init_old = (
     "    it->is_array = false;\n"
@@ -1526,6 +1545,42 @@ assert arr_every_old.count("\n") == arr_every_new.count("\n")
 if patched.count(arr_every_old) != 1:
     raise ValueError("js_array_every anchor changed")
 patched = patched.replace(arr_every_old, arr_every_new, 1)
+
+# Cut B: O(1) Object.prototype.hasOwnProperty fast path for ordinary objects + string keys.
+has_own_old = (
+    "static JSValue js_object_hasOwnProperty(JSContext *ctx, JSValueConst this_val,\n"
+    "                                        int argc, JSValueConst *argv)\n"
+    "{\n"
+    "    JSValue obj;"
+)
+has_own_new = (
+    "static JSValue qjs_object_has_own_fast(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv);\n"
+    "static JSValue js_object_hasOwnProperty(JSContext *ctx, JSValueConst this_val,\n"
+    "                                        int argc, JSValueConst *argv) {\n"
+    "    JSValue obj; { JSValue _ho = qjs_object_has_own_fast(ctx, this_val, argc, argv); if (!JS_IsUninitialized(_ho)) return _ho; }"
+)
+assert has_own_old.count("\n") == has_own_new.count("\n")
+if patched.count(has_own_old) != 1:
+    raise ValueError("js_object_hasOwnProperty anchor changed")
+patched = patched.replace(has_own_old, has_own_new, 1)
+
+# Cut C: Direct bulk copy for String.fromCharCode[.bind(...)].apply(null, Uint8Array/Array).
+apply_fcc_old = (
+    "static JSValue js_function_apply(JSContext *ctx, JSValueConst this_val,\n"
+    "                                 int argc, JSValueConst *argv, int magic)\n"
+    "{\n"
+    "    JSValueConst this_arg, array_arg;"
+)
+apply_fcc_new = (
+    "static JSValue qjs_apply_from_char_code_fast(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv, int magic);\n"
+    "static JSValue js_function_apply(JSContext *ctx, JSValueConst this_val,\n"
+    "                                 int argc, JSValueConst *argv, int magic) {\n"
+    "    JSValueConst this_arg, array_arg; { JSValue _af = qjs_apply_from_char_code_fast(ctx, this_val, argc, argv, magic); if (!JS_IsUninitialized(_af)) return _af; }"
+)
+assert apply_fcc_old.count("\n") == apply_fcc_new.count("\n")
+if patched.count(apply_fcc_old) != 1:
+    raise ValueError("js_function_apply anchor changed")
+patched = patched.replace(apply_fcc_old, apply_fcc_new, 1)
 
 # Wave F8.4: Direct dense-array builder in js_object_fromEntries.
 from_entries_old = (

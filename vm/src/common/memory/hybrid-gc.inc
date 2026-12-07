@@ -354,8 +354,16 @@ static no_inline void js_hybrid_free_object_root(JSRuntime *rt, JSGCObjectHeader
                         js_hybrid_drop_val_fast(rt, vals[j], &next_cur, &stack, &freed_count,
                                                 &freed_size);
                     }
-                    if (vals)
-                        js_hybrid_free_rt_batched(rt, vals, &stack, &freed_count, &freed_size);
+                    if (vals) {
+#ifndef FORCE_GC_AT_MALLOC
+                        if (likely(obj->u.array.u1.size == 4u && rt->fast_pool_ok && !rt->in_free &&
+                                   !rt->malloc_state.malloc_limit && rt->fast_pools &&
+                                   rt->fast_pools->arr4_count < 32u))
+                            rt->fast_pools->arr4_pool[rt->fast_pools->arr4_count++] = vals;
+                        else
+#endif
+                            js_hybrid_free_rt_batched(rt, vals, &stack, &freed_count, &freed_size);
+                    }
                 }
 
                 js_hybrid_free_rt_batched(rt, obj, &stack, &freed_count, &freed_size);
@@ -409,8 +417,16 @@ static no_inline void js_hybrid_free_object_root(JSRuntime *rt, JSGCObjectHeader
                                 list_del(&vr->header.link);
                                 js_hybrid_drop_val_fast(rt, vr->value, &next_cur, &stack,
                                                         &freed_count, &freed_size);
-                                js_hybrid_free_rt_batched(rt, vr, &stack, &freed_count,
-                                                          &freed_size);
+#ifndef FORCE_GC_AT_MALLOC
+                                if (likely(rt->fast_pool_ok && !rt->in_free &&
+                                           !rt->malloc_state.malloc_limit && rt->fast_pools &&
+                                           rt->fast_pools->var_ref_count < 32u))
+                                    rt->fast_pools->var_ref_pool[rt->fast_pools->var_ref_count++] =
+                                        vr;
+                                else
+#endif
+                                    js_hybrid_free_rt_batched(rt, vr, &stack, &freed_count,
+                                                              &freed_size);
                             } else if (vr) {
                                 js_hybrid_flush_malloc(rt, &freed_count, &freed_size);
                                 rt->hybrid_free_stack = stack;
@@ -474,10 +490,25 @@ static no_inline void js_hybrid_free_object_root(JSRuntime *rt, JSGCObjectHeader
                     js_hybrid_free_rt_batched(rt, prop, &stack, &freed_count, &freed_size);
 #endif
                 if (likely(pfd != NULL)) {
-                    if (sr_free)
-                        js_hybrid_free_rt_batched(rt, sr_free, &stack, &freed_count, &freed_size);
+                    if (sr_free) {
+#ifndef FORCE_GC_AT_MALLOC
+                        if (likely(rt->fast_pool_ok && !rt->in_free &&
+                                   !rt->malloc_state.malloc_limit && rt->fast_pools &&
+                                   rt->fast_pools->sr_count < 16u))
+                            rt->fast_pools->sr_pool[rt->fast_pools->sr_count++] = sr_free;
+                        else
+#endif
+                            js_hybrid_free_rt_batched(rt, sr_free, &stack, &freed_count,
+                                                      &freed_size);
+                    }
                     js_hybrid_drop_val_fast(rt, pval, &next_cur, &stack, &freed_count, &freed_size);
-                    js_hybrid_free_rt_batched(rt, pfd, &stack, &freed_count, &freed_size);
+#ifndef FORCE_GC_AT_MALLOC
+                    if (likely(rt->fast_pool_ok && !rt->in_free && !rt->malloc_state.malloc_limit &&
+                               rt->fast_pools && rt->fast_pools->pfd_count < 32u))
+                        rt->fast_pools->pfd_pool[rt->fast_pools->pfd_count++] = pfd;
+                    else
+#endif
+                        js_hybrid_free_rt_batched(rt, pfd, &stack, &freed_count, &freed_size);
                 }
 #ifdef QJS_PROPERTY_IC
                 {
