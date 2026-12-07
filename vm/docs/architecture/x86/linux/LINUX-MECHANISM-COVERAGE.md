@@ -1,7 +1,7 @@
 # Default-Active GNU Mechanism Coverage (Linux x86-64)
 
 - Release CI and Test262: [LINUX-RELEASE.md](LINUX-RELEASE.md)
-- Linux x86-64 release benchmarks: [linux-x86_64.md](../../../benchmarks/turbo.9/linux-x86_64.md)
+- Linux x86-64 release benchmarks: [linux-x86_64.md](../../../benchmarks/turbo.10/linux-x86_64.md)
 - Historical `turbo.4` six-engine comparison and hotspot analysis: [LINUX-FINAL-REVIEW.md](LINUX-FINAL-REVIEW.md)
 - Per-worker ABI and bring-up notes: `workers/LINUX-*.md`
 

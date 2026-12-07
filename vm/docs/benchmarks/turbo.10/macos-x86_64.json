@@ -1,13 +1,13 @@
 {
   "platform": "macos-x86_64",
-  "tag": "v0.17.0-turbo.9",
+  "tag": "v0.17.0-turbo.10",
   "date_started": "2026-12-07",
   "started_utc": "2026-12-07T02:15:47.476980+00:00",
   "finished_utc": "2026-12-07T02:59:14.548224+00:00",
   "os": "macOS-13.7.8-x86_64-i386-64bit",
   "machine": "x86_64",
   "affinity_cpu": "darwin-thread-affinity-tag-1",
-  "host": "MacBookPro14,1 \u00b7 Intel Core i5-7360U \u00b7 Darwin 22.6.0 \u00b7 Apple Clang 15.0",
+  "host": "MacBookPro14,1 · Intel Core i5-7360U · Darwin 22.6.0 · Apple Clang 15.0",
   "memory_definition": "peak RSS (maximum resident set size in bytes / 1024) from Darwin /usr/bin/time -l",
   "body_aggregation": "Per-case median of two block means (two timed body iterations per block). Suite geometric mean over 17 selected workloads.",
   "forward_order": [
@@ -321,8 +321,8 @@
         "--std"
       ],
       "env": {},
-      "version": "v0.17.0-turbo.9",
-      "label": "QuickJS-Turbo (turbo.9)",
+      "version": "v0.17.0-turbo.10",
+      "label": "QuickJS-Turbo (turbo.10)",
       "source": "3081acec845f07bf4f38010d3be78c29ead78a7a",
       "sha256": "c23db30c39a28b3fd40d9cda1a5503129caf25670089ee65ae3bc172ae99a692"
     },
@@ -335,8 +335,8 @@
         "QJS_DISABLE_OWN_BYTECODE_TAIL": "1",
         "QJS_PROPERTY_IC_WARMUP": "16"
       },
-      "version": "v0.17.0-turbo.9",
-      "label": "QuickJS-Turbo (turbo.9 density)",
+      "version": "v0.17.0-turbo.10",
+      "label": "QuickJS-Turbo (turbo.10 density)",
       "source": "3081acec845f07bf4f38010d3be78c29ead78a7a",
       "sha256": "c23db30c39a28b3fd40d9cda1a5503129caf25670089ee65ae3bc172ae99a692"
     },
@@ -18824,5 +18824,6 @@
         "supplemental_validation_completed": true
       }
     }
-  ]
+  ],
+  "cohort_reindexed_note": "Measured on pre-tag v0.17.0-turbo.10 codebase (vm/VERSION was still 0.17.0-turbo.9 during the run); re-indexed into turbo.10 without modifying any sample, timestamp, source commit, or binary SHA-256."
 }

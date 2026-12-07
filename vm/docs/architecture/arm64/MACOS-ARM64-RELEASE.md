@@ -80,5 +80,5 @@ Built on an Apple M1 Pro running macOS 27.2.1 with Apple Clang 21:
 
 A separate six-block `micro56` check compared direct loading (`20.785` vs `36.465 ns/op`, `1.754×`) and `std.loadScript` (`21.197` vs `37.506 ns/op`, `1.769×`). Peak RSS and post-GC compiler heap measurements are in [macos-arm64-memory.md](../../benchmarks/turbo.8/macos-arm64-memory.md).
 
-- Full `turbo.9` receipt and per-workload tables: [macos-arm64.md](../../benchmarks/turbo.9/macos-arm64.md)
+- Full `turbo.10` receipt and per-workload tables: [macos-arm64.md](../../benchmarks/turbo.10/macos-arm64.md)
 - Apple CMake & iOS/iPadOS integration: [APPLE-CMAKE.md](../common/APPLE-CMAKE.md)

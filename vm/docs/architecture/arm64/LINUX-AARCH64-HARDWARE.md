@@ -1,6 +1,6 @@
 # Linux AArch64 Hardware Benchmarks (`v0.17.0-turbo.4`, 2026-11-28)
 
-> For the latest `v0.17.0-turbo.9` Graviton2 session, see [linux-aarch64.md](../../benchmarks/turbo.9/linux-aarch64.md) (and [turbo.8/linux-aarch64.md](../../benchmarks/turbo.8/linux-aarch64.md) for the December 3 session). The measurements below belong to the historical November 28, 2026 `turbo.4` hardware cohort.
+> For the latest `v0.17.0-turbo.10` Graviton2 session, see [linux-aarch64.md](../../benchmarks/turbo.10/linux-aarch64.md) (and [turbo.8/linux-aarch64.md](../../benchmarks/turbo.8/linux-aarch64.md) for the December 3 session). The measurements below belong to the historical November 28, 2026 `turbo.4` hardware cohort.
 
 - **Host**: AWS Graviton2 Neoverse-N1 (Ubuntu, GCC 13.4, CPU 1 serial, normal ASLR, FramePool 256)
 - **Release**: `v0.17.0-turbo.4` (commit `6ed860a`, 2026-11-28)

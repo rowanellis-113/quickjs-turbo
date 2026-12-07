@@ -6,22 +6,22 @@
 | --- | ---: | ---: | ---: | ---: |
 | Linux x86-64 (`80f3ca32`) | 2,374.4 | 35.99 | 128.66 | 172.0 |
 | Linux ARM64 (`80f3ca32`) | 1,352.2 | 57.52 | 205.29 | 173.0 |
-| Android arm64-v8a *(post-`turbo.9` dev `80f3ca32`, static Bionic)* | 1,301.5 | 58.72 | 226.74 | 173.1 |
-| Windows x64 MSVC (`ff322850`) | 2,208.7 | 38.72 | 137.31 | 204.5 |
+| Android arm64-v8a *(`80f3ca32`, static Bionic)* | 1,301.5 | 58.72 | 226.74 | 173.1 |
+| Windows x64 MSVC *(`turbo.9` `ff322850`)* | 2,208.7 | 38.72 | 137.31 | 204.5 |
 | Windows x64 MinGW (`80f3ca32`) | 2,300.8 | 37.32 | 129.77 | 204.7 |
 | macOS x86-64 (i5-7360U, `3081acec`) | 2,035.9 | 43.58 | 153.20 | 186.4 |
-| macOS ARM64 (Apple M1) | 3,439.9 | 21.60 | 79.91 | 178.9 |
-| WebAssembly `wasm32` *(post-`turbo.9` dev `80f3ca32`, WASI / Node v24)* | 1,322.0 | 8,521.5 *(total)* | 160.70 *(JS-11)* | 94.2 *(linear)* |
+| macOS ARM64 (Apple M1, `098a4183`) | 3,439.9 | 21.60 | 79.91 | 178.9 |
+| WebAssembly `wasm32` *(`80f3ca32`, WASI / Node v24)* | 1,322.0 | 8,521.5 *(total)* | 160.70 *(JS-11)* | 94.2 *(linear)* |
 
 ## Linux x86-64 Same-Session Peers and Controls
 
 | Engine | V8-v7 score ↑ | micro56 ns/op ↓ | JetStream-17 body ms ↓ | V8-v7 peak MiB ↓ |
 | --- | ---: | ---: | ---: | ---: |
-| QuickJS-Turbo (turbo.9) | 2,374.4 | 35.99 | 128.66 | 172.0 |
+| QuickJS-Turbo (turbo.10) | 2,374.4 | 35.99 | 128.66 | 172.0 |
 | Node v24.13.0 --jitless | 2,341.4 | 38.51 | 117.03 | 463.8 |
 | Bellard QuickJS 2026-06-04 | 1,440.1 | 55.72 | 190.60 | 146.0 |
 | QuickJS-NG 0.17.0 | 1,176.0 | 62.75 | 220.62 | 154.6 |
-| QuickJS-Turbo (turbo.9 density) | 2,376.8 | 36.00 | 128.25 | 171.9 |
+| QuickJS-Turbo (turbo.10 density) | 2,376.8 | 36.00 | 128.25 | 171.9 |
 | QuickJS-Turbo (turbo.8) | 2,382.7 | 35.84 | 132.11 | 156.2 |
 
 ## Real-World Web Frameworks & JSON Date (6 Balanced CPU-2 Blocks)
@@ -40,8 +40,8 @@
 | `prettier.bundle.js` | 597.3 KiB | 2,568,544 B (-49.2% NG / -53.6% Bellard) | 5,052,696 B | 5,537,056 B | 4,220 / 7,768 / 8,280 KiB | 77.99 / 76.46 / 84.78 |
 | `typescript-compiler.js` | 1,228.6 KiB | 2,726,872 B (-54.0% NG / -56.4% Bellard) | 5,932,392 B | 6,259,424 B | 3,992 / 8,160 / 9,228 KiB | 54.17 / 59.32 / 67.53 |
 
-- Full cohorts (including MSVC stock NG 2 MiB supplement, Apple M1, Android arm64-v8a, and WebAssembly `WASM32_TURBO`): [BENCHMARK-turbo.9.md](../../benchmarks/turbo.9/BENCHMARK-turbo.9.md)
-- Multi-round external audit closures and 21/21 CI/Debugger/Test262 matrix: [AUDIT-SUMMARY-turbo.9.md](../../benchmarks/turbo.9/AUDIT-SUMMARY-turbo.9.md)
+- Full cohorts (including MSVC stock NG 2 MiB supplement, Apple M1, Android arm64-v8a, and WebAssembly `WASM32_TURBO`): [BENCHMARK-turbo.10.md](../../benchmarks/turbo.10/BENCHMARK-turbo.10.md)
+- Audit closures and 8-platform CI / Stability / Debugger / Test262 verification: [AUDIT-SUMMARY-turbo.10.md](../../benchmarks/turbo.10/AUDIT-SUMMARY-turbo.10.md) (historical `turbo.9` 21/21 matrix: [AUDIT-SUMMARY-turbo.9.md](../../benchmarks/turbo.9/AUDIT-SUMMARY-turbo.9.md))
 - Release notes (`v0.17.0-turbo.10`): [v0.17.0-turbo.10.md](../../releases/v0.17.0-turbo.10.md)
 - Release SDKs and checksums: [v0.17.0-turbo.10](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.10)
 

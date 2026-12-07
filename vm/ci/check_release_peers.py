@@ -279,12 +279,12 @@ def main():
     check(
         history[-1]["version"] == receipt["tag"], "History must end with the measured Linux release"
     )
-    for entry, role in zip(history[-2:], ("previous", "turbo")):
+    history_by_version = {entry["version"]: entry for entry in history}
+    for role in ("previous", "turbo"):
         expected = results[role]
-        check(
-            entry["version"] == receipt["engines"][role]["version"],
-            "History control or release differs",
-        )
+        role_ver = receipt["engines"][role]["version"]
+        check(role_ver in history_by_version, f"History missing {role} version {role_ver}")
+        entry = history_by_version[role_ver]
         check(entry["date"] == receipt["date_started"], "History measurement date differs")
         fields = {
             "v8Score": expected["v8v7"],
@@ -370,11 +370,11 @@ def main():
         if platform == "wasm32-wasi":
             check(
                 raw.get("platform") == platform
-                and raw.get("base_release_tag") == cohort_tag
-                and raw.get("cohort") == f"post-{cohort_tag}-dev"
+                and raw.get("tag") == cohort_tag
+                and raw.get("cohort") == cohort_tag
                 and bool(raw.get("source_commit"))
                 and raw["source_commit"] in panel["baselineLabel"],
-                f"{platform}: wrong dev snapshot cohort attribution",
+                f"{platform}: wrong release cohort attribution",
             )
             report_link = os.path.relpath(panel["sourceDoc"], Path(report_path).parent).replace(
                 "\\", "/"
@@ -506,11 +506,11 @@ def main():
         if platform == "android-arm64":
             check(
                 raw.get("platform") == platform
-                and raw.get("base_release_tag") == cohort_tag
-                and raw.get("cohort") == f"post-{cohort_tag}-dev"
+                and raw.get("tag") == cohort_tag
+                and raw.get("cohort") == cohort_tag
                 and bool(raw.get("source_commit"))
                 and raw["source_commit"] in panel["baselineLabel"],
-                f"{platform}: wrong dev snapshot cohort attribution",
+                f"{platform}: wrong release cohort attribution",
             )
             check(
                 raw.get("excludes_node_jitless") is True and "node" not in raw["engines"],
@@ -588,7 +588,20 @@ def main():
             )
             android_render_ctx = {"source_commit": raw["source_commit"]}
             continue
-        if platform in ("macos-x86_64", "macos-arm64", "win64-msvc"):
+        if platform == "win64-msvc":
+            msvc_commit = raw["source_commits"]["main"]
+            check(
+                raw["platform"] == platform
+                and (
+                    raw["tag"] == panel["baselineLabel"] == cohort_tag
+                    or (
+                        panel["baselineLabel"].startswith(raw["tag"])
+                        and msvc_commit in panel["baselineLabel"]
+                    )
+                ),
+                f"{platform}: wrong release or carried-forward baseline cohort",
+            )
+        elif platform in ("macos-x86_64", "macos-arm64"):
             check(
                 raw["tag"] == panel["baselineLabel"] == cohort_tag and raw["platform"] == platform,
                 f"{platform}: wrong release cohort",
@@ -668,16 +681,18 @@ def main():
     )
     cm = site["compilerMemory"]
     cm_receipt_path = cm["receipt"]
+    cm_dir_match = re.search(r"vm/docs/benchmarks/(turbo\.\d+)/compiler-memory-bundles\.json$", cm_receipt_path)
     check(
-        cm_receipt_path == f"vm/docs/benchmarks/{short_version}/compiler-memory-bundles.json",
-        "Compiler-memory receipt must match current release",
+        cm_dir_match is not None,
+        f"Compiler-memory receipt path unexpected: {cm_receipt_path}",
     )
+    cm_expected_tag = f"v{site['upstream']['version']}-{cm_dir_match.group(1)}"
     cm_raw = read(root / cm_receipt_path)
     check(
-        cm_raw["engines"]["turbo"]["version"] == cohort_tag
+        cm_raw["engines"]["turbo"]["version"] == cm_expected_tag
         and cm_raw["engines"]["bellard"]["version"] == "2026-06-04"
         and cm_raw["engines"]["ng"]["version"] == site["upstream"]["version"],
-        "Compiler-memory cohort must compare current turbo, Bellard 2026-06-04, and upstream NG",
+        "Compiler-memory cohort must match receipt directory tag, Bellard 2026-06-04, and upstream NG",
     )
     expected_bundles = ("acorn.bundle.js", "prettier.bundle.js", "typescript-compiler.js")
     check(

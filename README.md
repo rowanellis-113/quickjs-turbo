@@ -28,18 +28,18 @@ Zero JIT · `0 RWX` · 100% `quickjs.h` drop-in on [QuickJS-NG](https://github.c
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="vm/docs/architecture/common/assets/bench-native-dark.svg" />
     <source media="(prefers-color-scheme: light)" srcset="vm/docs/architecture/common/assets/bench-native-light.svg" />
-    <img alt="QuickJS-Turbo v0.17.0-turbo.9 Linux x86-64 Benchmarks" src="vm/docs/architecture/common/assets/bench-native-dark.svg" width="100%" />
+    <img alt="QuickJS-Turbo v0.17.0-turbo.10 Linux x86-64 Benchmarks" src="vm/docs/architecture/common/assets/bench-native-dark.svg" width="100%" />
   </picture>
 </a>
 
 <details>
 <summary>Full benchmark numbers (Linux x86-64, all 8 platforms &amp; whole-bundle compile memory)</summary>
 
-**Linux x86-64 (v0.17.0-turbo.9 · `80f3ca32`, Ryzen 3 3300X, GCC 13.3)**
+**Linux x86-64 (v0.17.0-turbo.10 · `80f3ca32`, Ryzen 3 3300X, GCC 13.3)**
 
 | Engine | V8-v7 ↑ | micro56 ↓ | JS-17 ms ↓ | RSS MiB ↓ |
 | --- | ---: | ---: | ---: | ---: |
-| QuickJS-Turbo (turbo.9) | 2,374.4 | 35.99 | 128.66 | 172.0 |
+| QuickJS-Turbo (turbo.10) | 2,374.4 | 35.99 | 128.66 | 172.0 |
 | `Node v24.13.0 --jitless` | 2,341.4 | 38.51 | 117.03 | 463.8 |
 | Bellard QuickJS 2026-06-04 | 1,440.1 | 55.72 | 190.60 | 146.0 |
 | QuickJS-NG 0.17.0 | 1,176.0 | 62.75 | 220.62 | 154.6 |
@@ -83,7 +83,7 @@ Zero JIT · `0 RWX` · 100% `quickjs.h` drop-in on [QuickJS-NG](https://github.c
 
 </details>
 
-[Full turbo.9 report & hashes](vm/docs/benchmarks/turbo.9/BENCHMARK-turbo.9.md) · [Audit summary (21/21 CI + Test262)](vm/docs/benchmarks/turbo.9/AUDIT-SUMMARY-turbo.9.md) · [Interactive charts ↗](https://rowanellis-113.github.io/quickjs-turbo/#platforms)
+[Full turbo.10 report & hashes](vm/docs/benchmarks/turbo.10/BENCHMARK-turbo.10.md) · [Audit & CI summary](vm/docs/benchmarks/turbo.10/AUDIT-SUMMARY-turbo.10.md) · [Interactive charts ↗](https://rowanellis-113.github.io/quickjs-turbo/#platforms)
 
 ## WebAssembly (`WASM32_TURBO`)
 
@@ -115,7 +115,7 @@ cmake --build build/wasi --target qjs_exe --parallel
 
 </details>
 
-[Architecture & build](vm/docs/architecture/wasm/WASM32-TURBO.md) · [WASI report & hashes](vm/docs/benchmarks/turbo.9/wasm32-wasi.md) · [Interactive charts ↗](https://rowanellis-113.github.io/quickjs-turbo/#wasm)
+[Architecture & build](vm/docs/architecture/wasm/WASM32-TURBO.md) · [WASI report & hashes](vm/docs/benchmarks/turbo.10/wasm32-wasi.md) · [Interactive charts ↗](https://rowanellis-113.github.io/quickjs-turbo/#wasm)
 
 ## Highlights
 
@@ -198,7 +198,7 @@ Off by default. Build with `-DQJS_DEBUGGER=ON`, run `qjs --inspect-brk app.js`, 
 | **Getting Started** | [Release Guide](docs/docs/quickjs-turbo.md) · [v0.17.0-turbo.10 Notes](vm/docs/releases/v0.17.0-turbo.10.md) · [Build & Embed](vm/docs/architecture/common/BUILDING.md) · [Chrome DevTools / CDP](vm/docs/architecture/common/CDP-DEBUGGING.md) · [Upstream Manual](docs/docs/intro.md) |
 | **Platform Backends** | [Linux x86-64](vm/docs/architecture/x86/linux/LINUX-PORT.md) · [Linux ARM64](vm/docs/architecture/arm64/LINUX-AARCH64-RELEASE.md) · [Windows x64](vm/docs/architecture/x86/win64/WIN-X86-64.md) · [Apple CMake (macOS / iOS)](vm/docs/architecture/common/APPLE-CMAKE.md) · [macOS ARM64](vm/docs/architecture/arm64/MACOS-ARM64-RELEASE.md) · [macOS x86-64](vm/docs/architecture/x86/macos/MACOS-X86-64.md) · [Android NDK](vm/docs/architecture/common/ANDROID-NDK.md) · [WebAssembly (`WASM32_TURBO`)](vm/docs/architecture/wasm/WASM32-TURBO.md) |
 | **Architecture & Internals** | [Documentation Index](vm/docs/architecture/common/README.md) · [Optimizations](vm/docs/architecture/common/OPTIMIZATIONS.md) · [Hybrid GC & Memory](vm/docs/architecture/common/HYBRID-GC.md) · [ABI & Baseline JIT](vm/docs/architecture/common/ABI-AND-BASELINE-JIT.md) · [Directory Layout](vm/docs/architecture/common/DIRECTORY-LAYOUT.md) |
-| **Quality & Benchmarks** | [Benchmarks (`turbo.9`)](vm/docs/benchmarks/turbo.9/BENCHMARK-turbo.9.md) · [Audit Summary](vm/docs/benchmarks/turbo.9/AUDIT-SUMMARY-turbo.9.md) · [Product Baseline](vm/docs/architecture/common/PRODUCT-BASELINE.md) · [Optimization Fuzzing](vm/docs/architecture/common/OPTIMIZATION-TESTS.md) · [Formatting & Contracts](vm/docs/architecture/common/FORMAT.md) · [Engineering Policy](vm/AGENTS.md) |
+| **Quality & Benchmarks** | [Benchmarks (`turbo.10`)](vm/docs/benchmarks/turbo.10/BENCHMARK-turbo.10.md) · [Audit Summary](vm/docs/benchmarks/turbo.10/AUDIT-SUMMARY-turbo.10.md) · [Product Baseline](vm/docs/architecture/common/PRODUCT-BASELINE.md) · [Optimization Fuzzing](vm/docs/architecture/common/OPTIMIZATION-TESTS.md) · [Formatting & Contracts](vm/docs/architecture/common/FORMAT.md) · [Engineering Policy](vm/AGENTS.md) |
 
 ---
 

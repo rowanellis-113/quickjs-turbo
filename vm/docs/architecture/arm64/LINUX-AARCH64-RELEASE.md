@@ -1,6 +1,6 @@
 # Linux AArch64 (`LINUX_AARCH64`) Release & Architecture
 
-`v0.17.0-turbo.9` ran on native AWS Graviton2 (`glibc` & `musl`). See [linux-aarch64.md](../../benchmarks/turbo.9/linux-aarch64.md) for all six measured configurations and hashes, and [AUDIT-SUMMARY-turbo.9.md](../../benchmarks/turbo.9/AUDIT-SUMMARY-turbo.9.md) for the `1,276/1,276` Release and `1,835/1,835` Instrumented QEMU CTest verification.
+`v0.17.0-turbo.10` ran on native AWS Graviton2 (`glibc` & `musl`). See [linux-aarch64.md](../../benchmarks/turbo.10/linux-aarch64.md) for all six measured configurations and hashes, and [AUDIT-SUMMARY-turbo.10.md](../../benchmarks/turbo.10/AUDIT-SUMMARY-turbo.10.md) for the `1,276/1,276` Release and `1,835/1,835` Instrumented QEMU CTest verification.
 
 ## Build & Architecture
 

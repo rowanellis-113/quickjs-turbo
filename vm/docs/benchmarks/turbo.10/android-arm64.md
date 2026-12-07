@@ -1,6 +1,6 @@
-# Post-`v0.17.0-turbo.9` Dev Snapshot (`80f3ca32`) · Android `arm64-v8a` (`ANDROID_ARM64`)
+# v0.17.0-turbo.10 (`80f3ca32`) · Android `arm64-v8a` (`ANDROID_ARM64`)
 
-Host: `AWS Graviton2 · Android NDK r27c Clang 18.0.3 (API 29 static Bionic, 16 KiB PT_LOAD) · CPU 1` · Date: `2026-12-06` · Primary cohort commit: `80f3ca32` (post-`v0.17.0-turbo.9` dev snapshot; includes Hybrid GC RSS fix & 3-phase stability suite) · Cohort excludes `Node --jitless`.
+Host: `AWS Graviton2 · Android NDK r27c Clang 18.0.3 (API 29 static Bionic, 16 KiB PT_LOAD) · CPU 1` · Date: `2026-12-06` · Primary cohort commit: `80f3ca32` (v0.17.0-turbo.10 release cohort; includes Hybrid GC RSS fix & 3-phase stability suite) · Cohort excludes `Node --jitless`.
 
 Executed natively on Linux ARM64 hardware (zero QEMU emulation) via `vm/ci/build_android_ndk.py --build-static-bench-cli` and `vm/tools/common/bench/linux-peers.py` (4 alternating blocks V8-v7, 6 alternating blocks micro56, 17/17 JetStream compatibility + 2 alternating blocks JetStream-17). All Android 64-bit binaries (static Bionic bench CLIs, JNI `.so`, and dynamic CLIs) enforce 16 KiB (`0x4000`) `PT_LOAD` alignment.
 

@@ -1,6 +1,6 @@
 # Linux x86-64 6-Engine Benchmark Review (`v0.17.0-turbo.4`, 2026-11-28)
 
-> For the latest `v0.17.0-turbo.9` same-host peer comparison, see [linux-x86_64.md](../../../benchmarks/turbo.9/linux-x86_64.md).
+> For the latest `v0.17.0-turbo.10` same-host peer comparison, see [linux-x86_64.md](../../../benchmarks/turbo.10/linux-x86_64.md).
 
 Simultaneous 6-engine comparison on the Reference Linux x86-64 Host (AMD Ryzen 3 3300X, Ubuntu 24.04 / WSL2, GCC 13.3, CPU 2 serial, normal ASLR) comparing Stock QuickJS-NG `0.17.0` (`7b5f588e0f`), Bellard QuickJS `2026-06-04` (`-O2`), `v0.17.0-turbo.3` (`turbo3_def`), `v0.17.0-turbo.4` (Default & Density `tail=OFF, w=16`), and Node.js `v24.13.0 --jitless`.
 

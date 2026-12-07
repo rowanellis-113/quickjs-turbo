@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "cohort": "post-v0.17.0-turbo.9-dev",
+  "cohort": "v0.17.0-turbo.10",
   "base_release_tag": "v0.17.0-turbo.9",
   "source_commit": "80f3ca32",
   "platform": "android-arm64",
@@ -560,5 +560,7 @@
     "before_peak_rss_mib": 203.93359375,
     "after_peak_rss_mib": 146.09765625,
     "after_body_ms": 3714.6694999337196
-  }
+  },
+  "tag": "v0.17.0-turbo.10",
+  "cohort_reindexed_note": "Measured on pre-tag v0.17.0-turbo.10 codebase (vm/VERSION was still 0.17.0-turbo.9 during the run); re-indexed into turbo.10 without modifying any sample, timestamp, source commit, or binary SHA-256."
 }

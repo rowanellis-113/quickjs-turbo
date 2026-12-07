@@ -12,7 +12,7 @@ QJS_EXPERIMENT_ALLOCATOR=512 ./out/sdk-linux-native/bin/qjs -e 'print(1 + 2)'
 ## Qualification Status & Boundaries
 
 - [LINUX-RELEASE.md](LINUX-RELEASE.md) links the current release and records the `turbo.4` qualification matrix.
-- [linux-x86_64.md](../../../benchmarks/turbo.9/linux-x86_64.md) reports V8-v7, `micro56`, sorting, `JetStream-17`, and peak RSS for six configurations.
+- [linux-x86_64.md](../../../benchmarks/turbo.10/linux-x86_64.md) reports V8-v7, `micro56`, sorting, `JetStream-17`, and peak RSS for six configurations.
 - Detailed mechanism inventory and explicit GNU boundaries live in [LINUX-MECHANISM-COVERAGE.md](LINUX-MECHANISM-COVERAGE.md) and [LINUX-MECHANISMS.json](LINUX-MECHANISMS.json); per-worker ABI notes live in `workers/LINUX-*.md`.
 - Strict `LINUX_X86_64` rejects missing GNU binutils or unsupported build flags; `AUTO` and `PORTABLE` fall back safely to C execution. No PGO, fixed base, or runtime codegen is used.
 

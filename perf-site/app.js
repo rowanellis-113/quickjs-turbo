@@ -641,11 +641,17 @@ function renderCompilerMemory() {
   const grid = document.getElementById("compiler-memory-grid");
   if (!cm || !grid) return;
 
-  const shortVer = (DATA.benchmarkCohort || DATA.latestVersion).split("-").pop();
+  const shortVer =
+    cm.receipt?.match(/\/(turbo\.\d+)\//)?.[1] ||
+    (DATA.benchmarkCohort || DATA.latestVersion).split("-").pop();
   const ngVer = DATA.upstream?.version || "0.17.0";
+  const baselineSuffix =
+    shortVer !== DATA.latestVersion.split("-").pop()
+      ? ` · ${shortVer} baseline`
+      : "";
 
   document.getElementById("cm-subtitle").textContent =
-    `${cm.platform} · post-compile heap after new Function(src) + std.gc().`;
+    `${cm.platform}${baselineSuffix} · post-compile heap after new Function(src) + std.gc().`;
 
   const fmtMiB = (bytes) => (bytes / (1024 * 1024)).toFixed(2) + " MiB";
 

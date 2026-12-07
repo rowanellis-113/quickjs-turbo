@@ -1,6 +1,6 @@
-# Post-`v0.17.0-turbo.9` Dev Snapshot (`80f3ca32`) · WebAssembly `wasm32` (`WASM32_TURBO`)
+# v0.17.0-turbo.10 (`80f3ca32`) · WebAssembly `wasm32` (`WASM32_TURBO`)
 
-Toolchain: `wasi-sdk-34 · Clang 23.1.0 -O3 -DNDEBUG · 1 MiB WASI stack (-Wl,-z,stack-size=1048576)` · Date: `2026-12-07` · Cohort: post-`v0.17.0-turbo.9` dev snapshot (`80f3ca32`, Ryzen 3 3300X WSL2 CPU 2) · Runtimes: **Node.js v24.13.0** (V8 TurboFan, zero CLI flags) and **Wasmtime 48.0.11** (Cranelift AOT).
+Toolchain: `wasi-sdk-34 · Clang 23.1.0 -O3 -DNDEBUG · 1 MiB WASI stack (-Wl,-z,stack-size=1048576)` · Date: `2026-12-07` · Cohort: `v0.17.0-turbo.10` (`80f3ca32`, Ryzen 3 3300X WSL2 CPU 2) · Runtimes: **Node.js v24.13.0** (V8 TurboFan, zero CLI flags) and **Wasmtime 48.0.11** (Cranelift AOT).
 
 All four engines (`QuickJS-NG 0.17.0`, `Bellard QuickJS 2026-06-04`, `QuickJS-Turbo PORTABLE`, and `QuickJS-Turbo WASM32_TURBO`) were compiled with the identical `wasi-sdk-34` toolchain, `-O3 -DNDEBUG`, and 1 MiB WASI linear stack. `WASM32_TURBO` uses a zero-shadow-stack (`0 $__stack_pointer` refs, `18,714` WAT lines) Hot-Core Split-Loop, 256 KiB BSS In-Loop Arena JS→JS frames, and zero-flag automatic V8 TurboFan OSR. See [WASM32-TURBO.md](../../architecture/wasm/WASM32-TURBO.md) for architecture, compile-time `PORTABLE` downgrade (`-DQJS_WASM_TAILCALL=OFF` / `-DQJS_WASM_TAILCALL=0`), and Python-free Pregen instructions. Note: `micro56 total ns` reports the `tests/microbench.js` aggregate `total` line (ns), distinct from the per-case geometric mean (`ns/op`) used in native platform tables.
 

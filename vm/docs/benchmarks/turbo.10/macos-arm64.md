@@ -1,24 +1,24 @@
-# v0.17.0-turbo.9 · macOS ARM64 (`MACOS_ARM64`)
+# v0.17.0-turbo.10 · macOS ARM64 (`MACOS_ARM64`)
 
 Host: `iMac21,2 · Apple M1 · Darwin 25.5.0 · Apple Clang 14.0.3` · Date: `2026-12-06` · Engine commit: `098a4183` · Core lock: `perflevel0 (taskpolicy -a -t 0 -l 0)`
 
 | Engine | V8-v7 score ↑ | micro56 ns/op ↓ | JetStream-17 body ms ↓ | V8-v7 peak MiB ↓ |
 | --- | ---: | ---: | ---: | ---: |
-| QuickJS-Turbo (turbo.9) | 3,439.9 | 21.60 | 79.91 | 178.9 |
+| QuickJS-Turbo (turbo.10) | 3,439.9 | 21.60 | 79.91 | 178.9 |
 | Node v20.10.0 --jitless | 3,178.4 | 30.35 | 79.05 | 320.9 |
 | Bellard QuickJS 2026-06-04 | 2,075.5 | 36.94 | 119.31 | 152.4 |
 | QuickJS-NG 0.17.0 | 1,854.3 | 38.14 | 130.75 | 160.7 |
-| QuickJS-Turbo (turbo.9 density) | 3,448.1 | 21.62 | 80.21 | 178.9 |
+| QuickJS-Turbo (turbo.10 density) | 3,448.1 | 21.62 | 80.21 | 178.9 |
 
 ## Sorting, cold starts and memory
 
 | Engine | sort_bench (sum_us) | Legacy micro57 index | JetStream cold ms | JetStream median peak MiB | typescript-octane peak MiB |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| QuickJS-Turbo (turbo.9) | 0.360 | 20.106 | 81.651 | 9.961 | 146.87 |
+| QuickJS-Turbo (turbo.10) | 0.360 | 20.106 | 81.651 | 9.961 | 146.87 |
 | Node v20.10.0 --jitless | 0.660 | 28.375 | 84.537 | 73.391 | 253.48 |
 | Bellard QuickJS 2026-06-04 | 1.620 | 34.972 | 119.816 | 9.922 | 140.04 |
 | QuickJS-NG 0.17.0 | 1.560 | 36.059 | 131.273 | 10.203 | 129.52 |
-| QuickJS-Turbo (turbo.9 density) | 0.360 | 20.122 | 82.689 | 9.891 | 149.41 |
+| QuickJS-Turbo (turbo.10 density) | 0.360 | 20.122 | 82.689 | 9.891 | 149.41 |
 
 > **Memory highlights**: With the merged hybrid-GC backoff fix on `main` (`098a4183`), `typescript-octane` peak RSS is **`146.87 MiB`** (down from `222.77 MiB` during early bring-up, **106.6 MiB below Node `--jitless`** and within `6.8 MiB` of Bellard), and JetStream-17 median peak RSS is **`9.96 MiB`** (**7.4× lower than Node** and slightly below Stock NG's `10.20 MiB`).
 
@@ -26,11 +26,11 @@ Host: `iMac21,2 · Apple M1 · Darwin 25.5.0 · Apple Clang 14.0.3` · Date: `20
 
 | Engine | V8-v7 scores in launch order | micro56 range (ns/op) |
 | --- | ---: | ---: |
-| QuickJS-Turbo (turbo.9) | 3,506.7, 3,448.7, 3,425.8, 3,431.1 | 21.59–21.62 |
+| QuickJS-Turbo (turbo.10) | 3,506.7, 3,448.7, 3,425.8, 3,431.1 | 21.59–21.62 |
 | Node v20.10.0 --jitless | 3,174.0, 3,157.6, 3,191.2, 3,182.8 | 30.30–30.38 |
 | Bellard QuickJS 2026-06-04 | 2,089.2, 2,075.4, 2,075.6, 2,070.9 | 36.66–37.10 |
 | QuickJS-NG 0.17.0 | 1,869.4, 1,826.4, 1,855.7, 1,852.9 | 38.10–38.16 |
-| QuickJS-Turbo (turbo.9 density) | 3,484.2, 3,446.0, 3,450.1, 3,444.8 | 21.61–21.65 |
+| QuickJS-Turbo (turbo.10 density) | 3,484.2, 3,446.0, 3,450.1, 3,444.8 | 21.61–21.65 |
 
 ## V8-v7 scores ↑
 

@@ -3,7 +3,7 @@
   "platform": "wasm32-wasi",
   "backend": "WASM32_TURBO",
   "base_release_tag": "v0.17.0-turbo.9",
-  "cohort": "post-v0.17.0-turbo.9-dev",
+  "cohort": "v0.17.0-turbo.10",
   "source_commit": "80f3ca32",
   "date": "2026-12-07",
   "toolchain": "wasi-sdk-34 Clang 23.1.0 -O3 -DNDEBUG (-Wl,-z,stack-size=1048576)",
@@ -545,5 +545,7 @@
       "lazy-collections": 0.24,
       "Air": 0.38
     }
-  }
+  },
+  "tag": "v0.17.0-turbo.10",
+  "cohort_reindexed_note": "Measured on pre-tag v0.17.0-turbo.10 codebase (vm/VERSION was still 0.17.0-turbo.9 during the run); re-indexed into turbo.10 without modifying any sample, timestamp, source commit, or binary SHA-256."
 }

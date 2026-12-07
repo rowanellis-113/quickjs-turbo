@@ -1,25 +1,25 @@
-# v0.17.0-turbo.9 · macOS x86-64 (`MACOS_X86_64`)
+# v0.17.0-turbo.10 · macOS x86-64 (`MACOS_X86_64`)
 
 Host: `MacBookPro14,1 · Intel Core i5-7360U · Darwin 22.6.0 · Apple Clang 15.0` · Date: `2026-12-07` · Engine commit: `3081acec845f07bf4f38010d3be78c29ead78a7a` · Affinity: `darwin-thread-affinity-tag-1`
 
 | Engine | V8-v7 score ↑ | micro56 ns/op ↓ | JetStream-17 body ms ↓ | V8-v7 peak MiB ↓ |
 | --- | ---: | ---: | ---: | ---: |
-| QuickJS-Turbo (turbo.9) | 2,035.9 | 43.58 | 153.20 | 186.4 |
+| QuickJS-Turbo (turbo.10) | 2,035.9 | 43.58 | 153.20 | 186.4 |
 | Node v26.4.0 --jitless | 2,198.4 | 43.15 | 124.11 | 375.7 |
 | Bellard QuickJS 2026-06-04 | 1,200.6 | 73.57 | 237.92 | 159.3 |
 | QuickJS-NG 0.17.0 | 1,017.2 | 78.02 | 263.96 | 178.7 |
-| QuickJS-Turbo (turbo.9 density) | 2,068.2 | 43.61 | 154.99 | 184.1 |
+| QuickJS-Turbo (turbo.10 density) | 2,068.2 | 43.61 | 154.99 | 184.1 |
 | QuickJS-Turbo (turbo.8) | 2,083.9 | 43.57 | 159.66 | 171.6 |
 
 ## Sorting, cold starts and memory
 
 | Engine | sort_bench (sum_us) | Legacy micro57 index | JetStream cold ms | JetStream median peak MiB | typescript-octane peak MiB |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| QuickJS-Turbo (turbo.9) | 0.820 | 40.646 | 159.286 | 13.045 | 162.22 |
+| QuickJS-Turbo (turbo.10) | 0.820 | 40.646 | 159.286 | 13.045 | 162.22 |
 | Node v26.4.0 --jitless | 1.055 | 40.428 | 139.093 | 73.205 | 264.07 |
 | Bellard QuickJS 2026-06-04 | 2.570 | 69.366 | 243.406 | 11.016 | 142.23 |
 | QuickJS-NG 0.17.0 | 2.940 | 73.657 | 267.687 | 11.662 | 136.81 |
-| QuickJS-Turbo (turbo.9 density) | 0.825 | 40.681 | 161.137 | 12.285 | 163.67 |
+| QuickJS-Turbo (turbo.10 density) | 0.825 | 40.681 | 161.137 | 12.285 | 163.67 |
 | QuickJS-Turbo (turbo.8) | 0.800 | 40.616 | 157.332 | 11.350 | 230.56 |
 
 > **Hybrid GC RSS improvement (`typescript-octane`)**: bounded non-Windows Hybrid GC backoff (`8b121a0`) reduces `typescript-octane` peak RSS from `230.6 MiB` (`turbo.8`) to **`162.2 MiB`** (`-29.6%`, and `38.6%` below Node's `264.1 MiB`).
@@ -28,11 +28,11 @@ Host: `MacBookPro14,1 · Intel Core i5-7360U · Darwin 22.6.0 · Apple Clang 15.
 
 | Engine | V8-v7 scores in launch order | micro56 range (ns/op) |
 | --- | ---: | ---: |
-| QuickJS-Turbo (turbo.9) | 2,040.0, 2,031.9, 2,063.8, 2,010.2 | 43.56–43.60 |
+| QuickJS-Turbo (turbo.10) | 2,040.0, 2,031.9, 2,063.8, 2,010.2 | 43.56–43.60 |
 | Node v26.4.0 --jitless | 2,199.6, 2,200.6, 2,196.5, 2,197.1 | 43.11–43.24 |
 | Bellard QuickJS 2026-06-04 | 1,144.8, 1,205.3, 1,197.2, 1,204.0 | 73.55–73.65 |
 | QuickJS-NG 0.17.0 | 998.6, 1,022.5, 1,016.6, 1,017.9 | 77.94–78.47 |
-| QuickJS-Turbo (turbo.9 density) | 2,068.9, 2,068.0, 2,003.9, 2,068.4 | 43.52–43.81 |
+| QuickJS-Turbo (turbo.10 density) | 2,068.9, 2,068.0, 2,003.9, 2,068.4 | 43.52–43.81 |
 | QuickJS-Turbo (turbo.8) | 2,096.7, 2,061.8, 2,085.9, 2,082.0 | 43.53–43.65 |
 
 ## V8-v7 scores ↑
@@ -135,11 +135,11 @@ Host: `MacBookPro14,1 · Intel Core i5-7360U · Darwin 22.6.0 · Apple Clang 15.
 
 | Configuration | Source or version | SHA-256 |
 | --- | ---: | ---: |
-| QuickJS-Turbo (turbo.9) | 3081acec845f07bf4f38010d3be78c29ead78a7a | c23db30c39a28b3fd40d9cda1a5503129caf25670089ee65ae3bc172ae99a692 |
+| QuickJS-Turbo (turbo.10) | 3081acec845f07bf4f38010d3be78c29ead78a7a | c23db30c39a28b3fd40d9cda1a5503129caf25670089ee65ae3bc172ae99a692 |
 | Node v26.4.0 --jitless | v26.4.0 | 36f5b3398df70c748daeea902a28be4b8c5d163379c1979d050e8e802c37c225 |
 | Bellard QuickJS 2026-06-04 | 2026-06-04 | e7fac90ea0d8f3ce5b47a255f0d0293c1d1805b387959e304589d7df8b879bc9 |
 | QuickJS-NG 0.17.0 | 7b5f588e0f9b643e2996f291bfc861abeaceddc2 | d738fc7f2f185bb712f76dff88f590a7786ae668d404bebe52bfe49ddb20cfc0 |
-| QuickJS-Turbo (turbo.9 density) | 3081acec845f07bf4f38010d3be78c29ead78a7a | c23db30c39a28b3fd40d9cda1a5503129caf25670089ee65ae3bc172ae99a692 |
+| QuickJS-Turbo (turbo.10 density) | 3081acec845f07bf4f38010d3be78c29ead78a7a | c23db30c39a28b3fd40d9cda1a5503129caf25670089ee65ae3bc172ae99a692 |
 | QuickJS-Turbo (turbo.8) | 47c53749d4e958f2d25d875d91faabd3a1f152e8+macos-align | 30707b69f5dac0e3dc371e280c0859319d11d17b1e172aa776800653561b5821 |
 
 [Raw runs, inputs and validation fingerprints](macos-x86_64.json)

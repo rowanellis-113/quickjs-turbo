@@ -58,8 +58,8 @@ Complete index of QuickJS-Turbo build guides, platform architecture documents, s
 
 | Document | Summary |
 | --- | --- |
-| [`v0.17.0-turbo.9` Benchmarks](../../benchmarks/turbo.9/BENCHMARK-turbo.9.md) | Eight-platform release benchmarks, whole-bundle compiler memory, Web Framework QPS, Node `--jitless` / Bellard comparisons, and raw receipts |
-| [`v0.17.0-turbo.9` Audit Summary](../../benchmarks/turbo.9/AUDIT-SUMMARY-turbo.9.md) | Independent audit rounds and full 21/21 CI / Debugger / Test262 verification matrix |
+| [`v0.17.0-turbo.10` Benchmarks](../../benchmarks/turbo.10/BENCHMARK-turbo.10.md) | Eight-platform release benchmarks, whole-bundle compiler memory, Web Framework QPS, Node `--jitless` / Bellard comparisons, and raw receipts |
+| [`v0.17.0-turbo.10` Audit Summary](../../benchmarks/turbo.10/AUDIT-SUMMARY-turbo.10.md) | Release verification matrix and pre-release audit closures (links to historical `turbo.9` rounds) |
 | [Product Baseline](PRODUCT-BASELINE.md) | Current release figures, compiler-memory baseline, SDK release links, and historical qualification ledger |
 | [Optimization Fuzzing & Tests](OPTIMIZATION-TESTS.md) | Seeded cross-backend differential optimization fuzzing, ASM label tracing, and C coverage methodology |
 | [Formatting & Source Contracts](FORMAT.md) | Pinned formatters (`clang-format`, Ruff, `cmakelang`, Prettier, `shfmt`, PowerShell, Meson) and frozen input rules |

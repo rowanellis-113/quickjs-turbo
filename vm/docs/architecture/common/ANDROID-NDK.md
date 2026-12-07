@@ -216,5 +216,5 @@ python3 -B vm/tools/common/bench/linux-peers.py all \
 | Linux ARM64 (`LINUX_AARCH64`, GCC 13) | 1,356.6 | 57.39 | 206.07 | 172.1 | 11.92 | 199.53 |
 | Stock QuickJS-NG `0.17.0` | 710.1 | 104.37 | 343.45 | 155.4 | 10.21 | 138.21 |
 
-`ANDROID_ARM64` delivers **1.84×** V8-v7, **1.77×** micro56, and **1.52×** JetStream-17 over Stock QuickJS-NG `0.17.0`, and **+26.2%** V8-v7 / **1.41×** micro56 / **−10.3%** JetStream-17 over Android `PORTABLE`. In a separate single-case follow-up binary (`8b121a08`, Hybrid GC fix), Android `typescript-octane` peak RSS dropped from **203.93 MiB → 146.16 MiB** (**−28.3%**). See [full per-workload report & binary SHA-256 receipts](../../benchmarks/turbo.9/android-arm64.md).
+`ANDROID_ARM64` delivers **1.84×** V8-v7, **1.77×** micro56, and **1.52×** JetStream-17 over Stock QuickJS-NG `0.17.0`, and **+26.2%** V8-v7 / **1.41×** micro56 / **−10.3%** JetStream-17 over Android `PORTABLE`. In a separate single-case follow-up binary (`8b121a08`, Hybrid GC fix), Android `typescript-octane` peak RSS dropped from **203.93 MiB → 146.16 MiB** (**−28.3%**). See [full per-workload report & binary SHA-256 receipts](../../benchmarks/turbo.10/android-arm64.md).
 
