@@ -59,11 +59,11 @@ Zero JIT · `0 RWX` · 100% `quickjs.h` drop-in on [QuickJS-NG](https://github.c
 | Linux ARM64 (GCC 13.4) | 1,352.2 | 57.52 | 205.29 | 173.0 | 98.3% Node |
 | Android arm64-v8a\* (Bionic) | 1,301.5 | 58.72 | 226.74 | 173.1 | 1.84× NG |
 
-**macOS x86-64 — Intel Core i5-7360U (MacBookPro14,1)**
+**macOS x86-64 — Intel Core i5-7360U (MacBookPro14,1, affinity-pinned)**
 
 | Platform | V8-v7 ↑ | micro56 ↓ | JS-17 ms ↓ | RSS MiB ↓ | vs Node |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| macOS x86-64 (Clang 15.0) | 2,034.8 | 43.68 | 151.05 | 179.6 | 93.6% |
+| macOS x86-64 (Clang 15.0) | 2,035.9 | 43.58 | 153.20 | 186.4 | 92.6% |
 
 **macOS ARM64 — Apple M1 (iMac21,2, P-core locked)**
 

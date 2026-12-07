@@ -1,6 +1,6 @@
 # v0.17.0-turbo.9 release benchmarks
 
-Refreshed December 6–7, 2026 on `80f3ca32` (pinned tag [`bench-src-80f3ca32`](https://github.com/rowanellis-113/quickjs-turbo/tree/bench-src-80f3ca32), full SHA `80f3ca3284ca5b9d684c04f51ea38d948d74c0de`, covering Linux x86-64, AWS Graviton2 Linux ARM64, Android `arm64-v8a` static Bionic with 16 KiB `PT_LOAD` & integrated Hybrid GC RSS fix, Windows x64 MinGW, and WebAssembly `wasm32-wasi`; Windows x64 MSVC `/MT` retains `ff322850`, Intel macOS x86-64 retains `41bd3c3e+macos-t9-align`, and Apple Silicon macOS ARM64 retains the P-core locked Apple M1 cohort `098a4183`). All eight cohorts ran on clean hosts with zero cross-platform CPU contention. The hashes in the receipts identify the measured executables. See [Audit & verification summary](AUDIT-SUMMARY-turbo.9.md) for the multi-round external audit closures and full 21/21 CI / Debugger / Test262 verification matrix.
+Refreshed December 6–7, 2026 on `80f3ca32` (pinned tag [`bench-src-80f3ca32`](https://github.com/rowanellis-113/quickjs-turbo/tree/bench-src-80f3ca32), full SHA `80f3ca3284ca5b9d684c04f51ea38d948d74c0de`, covering Linux x86-64, AWS Graviton2 Linux ARM64, Android `arm64-v8a` static Bionic with 16 KiB `PT_LOAD` & integrated Hybrid GC RSS fix, Windows x64 MinGW, and WebAssembly `wasm32-wasi`; Windows x64 MSVC `/MT` retains `ff322850`, Darwin affinity-pinned Intel macOS x86-64 uses `3081acec`, and Apple Silicon macOS ARM64 retains the P-core locked Apple M1 cohort `098a4183`). All eight cohorts ran on clean hosts with zero cross-platform CPU contention. The hashes in the receipts identify the measured executables. See [Audit & verification summary](AUDIT-SUMMARY-turbo.9.md) for the multi-round external audit closures and full 21/21 CI / Debugger / Test262 verification matrix.
 
 | Platform | V8-v7 score ↑ | micro56 ns/op ↓ | JetStream-17 body ms ↓ | V8 peak MiB ↓ |
 | --- | ---: | ---: | ---: | ---: |
@@ -9,7 +9,7 @@ Refreshed December 6–7, 2026 on `80f3ca32` (pinned tag [`bench-src-80f3ca32`](
 | Android `arm64-v8a` *(post-`turbo.9` dev `80f3ca32`, Graviton2 static Bionic)* | 1,301.5 | 58.72 | 226.74 | 173.1 |
 | Windows x64 MSVC (`ff322850`) | 2,208.7 | 38.72 | 137.31 | 204.5 |
 | Windows x64 MinGW (`80f3ca32`) | 2,300.8 | 37.32 | 129.77 | 204.7 |
-| macOS x86-64 (i5-7360U) | 2,034.8 | 43.68 | 151.05 | 179.6 |
+| macOS x86-64 (i5-7360U, `3081acec`) | 2,035.9 | 43.58 | 153.20 | 186.4 |
 | macOS ARM64 (Apple M1) | 3,439.9 | 21.60 | 79.91 | 178.9 |
 | WebAssembly `wasm32` *(post-`turbo.9` dev `80f3ca32`, WASI / Node v24 V8 TurboFan; JetStream-11; linear peak)* | 1,322.0 | 8,521.5 *(total)* | 160.70 *(JS-11)* | 94.2 *(linear)* |
 
@@ -28,7 +28,7 @@ On Linux x86-64 (`80f3ca32`), turbo.9 scored **2,374.4** on V8-v7 (**+1.41% vs N
 
 ## Change since v0.17.0-turbo.8
 
-Same-session comparisons against `v0.17.0-turbo.8` (`16cf76ea+turbo.8`; macOS against `47c53749+macos-align`). Positive V8-v7 changes and negative latency/time changes indicate improvements. Every platform improved substantially on **JetStream-17** (`-2.17%` to `-4.83%`):
+Same-session comparisons against `v0.17.0-turbo.8` (`16cf76ea+turbo.8`; macOS against `47c53749+macos-align`). Positive V8-v7 changes and negative latency/time changes indicate improvements. Every platform improved substantially on **JetStream-17** (`-2.44%` to `-4.83%`):
 
 | Platform | V8-v7 score ↑ | micro56 time ↓ | JetStream-17 body time ↓ | JetStream wins vs t.8 |
 | --- | ---: | ---: | ---: | ---: |
@@ -36,7 +36,7 @@ Same-session comparisons against `v0.17.0-turbo.8` (`16cf76ea+turbo.8`; macOS ag
 | Linux ARM64 | -1.13% | -0.14% | -2.50% | 11/17 |
 | Windows x64 MSVC | +0.72% | -2.14% | -4.83% | 12/17 |
 | Windows x64 MinGW | -1.09% | +0.18% | -2.44% | 10/17 |
-| macOS x86-64 | -1.76% | +0.31% | -2.17% | 13/17 |
+| macOS x86-64 | -2.30% | +0.03% | -4.05% | 11/17 |
 
 Key drivers of the `turbo.9` release:
 - **Cross-platform Web Framework & Modern-JS Fast-Path Parity (Waves F1–F11 + Waves L1–L3)**:
@@ -83,6 +83,6 @@ Four alternating blocks (`v0.17.0-turbo.9`, `Bellard QuickJS 2026-06-04`, stock 
 
 Each configuration ran in a fresh process on the indicated logical CPU with normal ASLR. Successive blocks reversed the entire launch order. V8-v7 is the median of four complete suite scores. micro56 is the geometric mean of the 56 per-case medians across six runs; sorting uses a separate `sum_us` unit. JetStream-17 uses the same 103 pinned inputs on all platforms. Each of two measured blocks ran one cold iteration, one warmup and two timed body iterations per case. The suite is the geometric mean of the 17 per-case medians of block means. Memory is the median peak resident set (`VmHWM`) on Linux or peak working set on Windows, read at the measurement barrier. All timings exclude result validation.
 
-Turbo ran in native Release mode with the inspector off. Density reuses the default executable with `QJS_DISABLE_OWN_BYTECODE_TAIL=1` and `QJS_PROPERTY_IC_WARMUP=16`. Windows MSVC and MinGW each used a matching stock NG build. Linux and Windows Node launches used the official v24.13.0 binary with `--jitless`; Intel macOS (`MacBookPro14,1`, Core i5-7360U, Apple Clang 15.0) ran on bare metal under `caffeinate -ims` against Node `v26.4.0 --jitless`, Bellard QuickJS `2026-06-04` (`-O3 -DNDEBUG`), stock QuickJS-NG `0.17.0`, and `v0.17.0-turbo.8`, cutting JetStream-17 body time `-2.17%` (`151.05` vs `154.41 ms`, `13/17` wins vs `turbo.8`, `js-tokens -9.41%`, `async-fs -8.70%`, `4/17` faster than Node `--jitless`, `17/17` sweep vs stock NG at `1.72×`, `6.66×` lower median peak RSS than Node). Apple Silicon macOS (`iMac21,2`, Apple M1, Apple Clang 14.0.3, `main` `098a4183`) ran five roles under `caffeinate -ims` locked to Performance cores (`taskpolicy -a -t 0 -l 0`) against Node `v20.10.0 --jitless`, Bellard QuickJS `2026-06-04` (`-O3 -DNDEBUG`), and stock QuickJS-NG `0.17.0` (`+8.2%` V8-v7, `1.40×` micro56, `8/17` JetStream-17 wins, `7.4×` lower median peak RSS vs Node, and `9.96 MiB` median JetStream peak RSS below stock NG's `10.20 MiB`). Android `arm64-v8a` ran static Bionic NDK r27c (API 29, 16 KiB `PT_LOAD`) executables directly on AWS Graviton2 CPU 1 (4 roles, no Node). WebAssembly `wasm32` ran `wasi-sdk-34` (`Clang 23.1.0 -O3 -DNDEBUG`, 1 MiB WASI stack) across Node.js `v24.13.0` (`node:wasi`, zero CLI flags) and Wasmtime 48 Cranelift on `micro56` (total sum), `V8-v7`, and `JetStream-11`.
+Turbo ran in native Release mode with the inspector off. Density reuses the default executable with `QJS_DISABLE_OWN_BYTECODE_TAIL=1` and `QJS_PROPERTY_IC_WARMUP=16`. Windows MSVC and MinGW each used a matching stock NG build. Linux and Windows Node launches used the official v24.13.0 binary with `--jitless`; Intel macOS (`MacBookPro14,1`, Core i5-7360U, Apple Clang 15.0, `main` `3081acec`) ran on bare metal under `caffeinate -ims` with Darwin `THREAD_AFFINITY_POLICY` core pinning (tag 1) against Node `v26.4.0 --jitless`, Bellard QuickJS `2026-06-04` (`-O3 -DNDEBUG`), stock QuickJS-NG `0.17.0`, and `v0.17.0-turbo.8`, cutting JetStream-17 body time `-4.05%` (`153.20` vs `159.66 ms`, `11/17` wins vs `turbo.8`, `4/17` faster than Node `--jitless`, `17/17` sweep vs stock NG at `1.72×`, `5.61×` lower median peak RSS than Node, and `typescript-octane` peak RSS down `-29.6%` from `230.6` to `162.2 MiB`). Apple Silicon macOS (`iMac21,2`, Apple M1, Apple Clang 14.0.3, `main` `098a4183`) ran five roles under `caffeinate -ims` locked to Performance cores (`taskpolicy -a -t 0 -l 0`) against Node `v20.10.0 --jitless`, Bellard QuickJS `2026-06-04` (`-O3 -DNDEBUG`), and stock QuickJS-NG `0.17.0` (`+8.2%` V8-v7, `1.40×` micro56, `8/17` JetStream-17 wins, `7.4×` lower median peak RSS vs Node, and `9.96 MiB` median JetStream peak RSS below stock NG's `10.20 MiB`). Android `arm64-v8a` ran static Bionic NDK r27c (API 29, 16 KiB `PT_LOAD`) executables directly on AWS Graviton2 CPU 1 (4 roles, no Node). WebAssembly `wasm32` ran `wasi-sdk-34` (`Clang 23.1.0 -O3 -DNDEBUG`, 1 MiB WASI stack) across Node.js `v24.13.0` (`node:wasi`, zero CLI flags) and Wasmtime 48 Cranelift on `micro56` (total sum), `V8-v7`, and `JetStream-11`.
 
 MSVC stock QuickJS-NG raised a stack-limit error in `prettier-wtb` on its default-stack compatibility run. Its other 16 workloads passed. With the same 2 MiB stack limit (`--stack-size 2048`) on both engines, all 17 passed at **137.49 ms** for Turbo and **286.50 ms** for stock NG. [Matched-stack measurements](win64-msvc-stack2m.json)

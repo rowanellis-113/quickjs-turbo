@@ -9,7 +9,7 @@
 | Android arm64-v8a *(post-`turbo.9` dev `80f3ca32`, static Bionic)* | 1,301.5 | 58.72 | 226.74 | 173.1 |
 | Windows x64 MSVC (`ff322850`) | 2,208.7 | 38.72 | 137.31 | 204.5 |
 | Windows x64 MinGW (`80f3ca32`) | 2,300.8 | 37.32 | 129.77 | 204.7 |
-| macOS x86-64 (i5-7360U) | 2,034.8 | 43.68 | 151.05 | 179.6 |
+| macOS x86-64 (i5-7360U, `3081acec`) | 2,035.9 | 43.58 | 153.20 | 186.4 |
 | macOS ARM64 (Apple M1) | 3,439.9 | 21.60 | 79.91 | 178.9 |
 | WebAssembly `wasm32` *(post-`turbo.9` dev `80f3ca32`, WASI / Node v24)* | 1,322.0 | 8,521.5 *(total)* | 160.70 *(JS-11)* | 94.2 *(linear)* |
 
