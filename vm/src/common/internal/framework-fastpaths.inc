@@ -3544,3 +3544,78 @@ static no_inline JSValue qjs_array_reduce_fast(JSContext *ctx, JSValueConst this
     }
     return acc;
 }
+
+/* Tier 2 Cut H: Zero-iterator dense fast-array spread for OP_append ([...arr]).
+ * Returns 1 if handled, 0 on decline, -1 on OOM exception. */
+static no_inline int qjs_append_fast_array(JSContext *ctx, JSValue *sp)
+{
+    if (unlikely(JS_VALUE_GET_TAG(sp[-2]) != JS_TAG_INT ||
+                 JS_VALUE_GET_TAG(sp[-3]) != JS_TAG_OBJECT ||
+                 JS_VALUE_GET_TAG(sp[-1]) != JS_TAG_OBJECT))
+        return 0;
+    int32_t pos_i = JS_VALUE_GET_INT(sp[-2]);
+    if (unlikely(pos_i < 0))
+        return 0;
+    uint32_t pos = (uint32_t)pos_i;
+    JSObject *dst = JS_VALUE_GET_OBJ(sp[-3]);
+    JSObject *src = JS_VALUE_GET_OBJ(sp[-1]);
+    if (unlikely(!qjs_json_is_dense_fast_array(dst) || !dst->extensible ||
+                 dst->u.array.count != pos || dst->shape->prop_count < 1))
+        return 0;
+    if (unlikely(!qjs_json_is_dense_fast_array(src)))
+        return 0;
+    if (unlikely(!JS_IsObject(ctx->class_proto[JS_CLASS_ARRAY]) ||
+                 !JS_IsObject(ctx->class_proto[JS_CLASS_ARRAY_ITERATOR])))
+        return 0;
+    JSObject *ap = JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_ARRAY]);
+    if (unlikely(src->shape->proto != ap))
+        return 0;
+
+    JSShapeProperty *dst_len_p = get_shape_prop(dst->shape);
+    if (unlikely(dst_len_p[0].atom != JS_ATOM_length ||
+                 (dst_len_p[0].flags & (JS_PROP_TMASK | JS_PROP_WRITABLE)) != JS_PROP_WRITABLE))
+        return 0;
+
+    JSProperty *pr = NULL;
+    JSShapeProperty *ps = find_own_property(&pr, ap, JS_ATOM_Symbol_iterator);
+    if (unlikely(!ps || (ps->flags & JS_PROP_TMASK) != JS_PROP_NORMAL || !JS_IsObject(pr->u.value)))
+        return 0;
+    JSObject *fn = JS_VALUE_GET_OBJ(pr->u.value);
+    if (unlikely(fn->class_id != JS_CLASS_C_FUNCTION ||
+                 fn->u.cfunc.cproto != JS_CFUNC_generic_magic ||
+                 fn->u.cfunc.c_function.generic_magic != js_create_array_iterator ||
+                 fn->u.cfunc.magic != JS_ITERATOR_KIND_VALUE || fn->u.cfunc.realm != ctx))
+        return 0;
+
+    JSObject *aip = JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_ARRAY_ITERATOR]);
+    if (unlikely(aip->is_exotic))
+        return 0;
+    ps = find_own_property(&pr, aip, JS_ATOM_next);
+    if (unlikely(!ps || (ps->flags & JS_PROP_TMASK) != JS_PROP_NORMAL || !JS_IsObject(pr->u.value)))
+        return 0;
+    fn = JS_VALUE_GET_OBJ(pr->u.value);
+    if (unlikely(fn->class_id != JS_CLASS_C_FUNCTION ||
+                 fn->u.cfunc.cproto != JS_CFUNC_iterator_next ||
+                 fn->u.cfunc.c_function.iterator_next != js_array_iterator_next))
+        return 0;
+
+    uint32_t src_count = src->u.array.count;
+    if (src_count == 0)
+        return 1;
+    if (unlikely(src_count > (uint32_t)INT32_MAX - pos))
+        return 0;
+    uint32_t new_count = pos + src_count;
+    if (unlikely(expand_fast_array(ctx, dst, new_count) < 0))
+        return -1;
+    JSValue *dst_vals = dst->u.array.u.values + pos;
+    JSValue *src_vals = src->u.array.u.values;
+    for (uint32_t i = 0; i < src_count; i++)
+        dst_vals[i] = js_dup(src_vals[i]);
+    dst->u.array.count = new_count;
+    JSValue old_len = dst->prop[0].u.value;
+    dst->prop[0].u.value = js_int32((int32_t)new_count);
+    if (unlikely(JS_VALUE_HAS_REF_COUNT(old_len)))
+        JS_FreeValue(ctx, old_len);
+    sp[-2] = js_int32((int32_t)new_count);
+    return 1;
+}

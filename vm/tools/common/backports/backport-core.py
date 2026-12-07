@@ -2639,6 +2639,21 @@ fixes.append(
     )
 )
 
+append_old = (
+    "static __exception int js_append_enumerate(JSContext *ctx, JSValue *sp)\n"
+    "{\n"
+    "    JSValue iterator, enumobj, method, value;\n"
+)
+append_new = (
+    "static int qjs_append_fast_array(JSContext *ctx, JSValue *sp);\n"
+    "static __exception int js_append_enumerate(JSContext *ctx, JSValue *sp) {\n"
+    "    JSValue iterator, enumobj, method, value; { int _fa = qjs_append_fast_array(ctx, sp); if (likely(_fa != 0)) return _fa > 0 ? 0 : -1; }\n"
+)
+assert append_old.count("\n") == append_new.count("\n")
+if patched.count(append_old) != 1:
+    raise ValueError("js_append_enumerate anchor changed")
+patched = patched.replace(append_old, append_new, 1)
+
 if args.debugger:
     from debugger import core_overlay as debugger_overlay
 

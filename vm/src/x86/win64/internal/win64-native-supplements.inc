@@ -5137,6 +5137,195 @@ int JS_FrameVarargsConstructCall(JSFrameRegisterState *state)
 #endif
 }
 
+/* Tier 2 Cut H: Direct Win64 native ASM VM leaf ops for instanceof, regexp,
+ * set_name, and append (eliminating interp_slow C switch trips). */
+int JS_Win64InstanceOf(JSFrameRegisterState *state)
+{
+    uint8_t *pc = state->pc;
+    JSValue *sp = state->sp;
+    JSFrame *frame = state->frame;
+    JSContext *ctx = frame->bytecode->realm;
+    JSValue op1 = sp[-2];
+    JSValue op2 = sp[-1];
+    if (unlikely(JS_VALUE_GET_TAG(op2) != JS_TAG_OBJECT))
+        return 3;
+    JSObject *ctor = JS_VALUE_GET_OBJ(op2);
+    if (unlikely(ctor->is_exotic || ctor->class_id == JS_CLASS_BOUND_FUNCTION ||
+                 !JS_IsObject(ctx->function_proto) ||
+                 ctor->shape->proto != JS_VALUE_GET_OBJ(ctx->function_proto) ||
+                 !JS_IsFunction(ctx, op2)))
+        return 3;
+    JSProperty *pr = NULL;
+    if (unlikely(find_own_property(&pr, ctor, JS_ATOM_Symbol_hasInstance) != NULL))
+        return 3;
+    JSObject *fproto = JS_VALUE_GET_OBJ(ctx->function_proto);
+    if (unlikely(fproto->is_exotic))
+        return 3;
+    JSShapeProperty *ps = find_own_property(&pr, fproto, JS_ATOM_Symbol_hasInstance);
+    if (unlikely(!ps || (ps->flags & JS_PROP_TMASK) != JS_PROP_NORMAL ||
+                 !JS_IsCFunction(ctx, pr->u.value, js_function_hasInstance, 0)))
+        return 3;
+
+    bool res = false;
+    if (JS_VALUE_GET_TAG(op1) == JS_TAG_OBJECT) {
+        ps = find_own_property(&pr, ctor, JS_ATOM_prototype);
+        if (unlikely(!ps || (ps->flags & JS_PROP_TMASK) != JS_PROP_NORMAL ||
+                     JS_VALUE_GET_TAG(pr->u.value) != JS_TAG_OBJECT))
+            return 3;
+        JSObject *target_proto = JS_VALUE_GET_OBJ(pr->u.value);
+        JSObject *cur = JS_VALUE_GET_OBJ(op1);
+        if (unlikely(cur->is_exotic))
+            return 3;
+        cur = cur->shape->proto;
+        for (int depth = 0; depth < 8; depth++) {
+            if (!cur) {
+                res = false;
+                goto matched;
+            }
+            if (cur == target_proto) {
+                res = true;
+                goto matched;
+            }
+            if (unlikely(cur->is_exotic))
+                return 3;
+            cur = cur->shape->proto;
+        }
+        return 3;
+    }
+
+matched:
+    sp[-2] = js_bool(res);
+    sp[-1] = JS_UNDEFINED;
+    uint8_t *next_pc = pc + 1;
+    state->pc = next_pc;
+    state->sp = sp - 1;
+    frame->saved_sp = sp - 1;
+    frame->sf.cur_pc = next_pc;
+    if (unlikely(JS_VALUE_HAS_REF_COUNT(op1) && JS_REF_COUNT(JS_VALUE_GET_PTR(op1)) <= 1) ||
+        unlikely(JS_REF_COUNT(ctor) <= 1)) {
+        frame->sf.cur_sp = sp - 1;
+        js_frame_begin_c(state);
+        JS_FreeValue(ctx, op1);
+        JS_FreeValue(ctx, op2);
+        if (!FRAME_CHECKPOINT(frame))
+            frame->sf.cur_sp = NULL;
+        js_frame_finish_c(state);
+    } else {
+        if (JS_VALUE_HAS_REF_COUNT(op1))
+            --JS_REF_COUNT(JS_VALUE_GET_PTR(op1));
+        --JS_REF_COUNT(ctor);
+        if (!FRAME_CHECKPOINT(frame))
+            frame->sf.cur_sp = NULL;
+    }
+    return 2;
+}
+
+int JS_Win64RegExp(JSFrameRegisterState *state)
+{
+    uint8_t *pc = state->pc;
+    JSValue *sp = state->sp;
+    JSFrame *frame = state->frame;
+    JSContext *ctx = frame->bytecode->realm;
+    uint8_t *next_pc = pc + 1;
+    JSValue pat = sp[-2];
+    JSValue bc = sp[-1];
+    sp[-2] = JS_UNDEFINED;
+    sp[-1] = JS_UNDEFINED;
+    state->sp = sp - 2;
+    frame->saved_sp = sp - 2;
+    frame->sf.cur_sp = sp - 2;
+    frame->sf.cur_pc = next_pc;
+    js_frame_begin_c(state);
+    JSValue re = js_regexp_constructor_internal(ctx, JS_UNDEFINED, pat, bc);
+    if (unlikely(JS_IsException(re))) {
+        state->pc = next_pc;
+        state->sp = sp - 2;
+        frame->saved_sp = sp - 2;
+        frame->sf.cur_sp = sp - 2;
+        frame->sf.cur_pc = next_pc;
+        state->exception_pending = true;
+        js_frame_finish_c(state);
+        return JS_FrameInterpSlow(state);
+    }
+    sp[-2] = re;
+    state->pc = next_pc;
+    state->sp = sp - 1;
+    frame->saved_sp = sp - 1;
+    frame->sf.cur_pc = next_pc;
+    if (!FRAME_CHECKPOINT(frame))
+        frame->sf.cur_sp = NULL;
+    js_frame_finish_c(state);
+    return 2;
+}
+
+int JS_Win64SetName(JSFrameRegisterState *state)
+{
+    uint8_t *pc = state->pc;
+    JSValue *sp = state->sp;
+    JSFrame *frame = state->frame;
+    JSContext *ctx = frame->bytecode->realm;
+    JSAtom atom = get_u32(pc + 1);
+    uint8_t *next_pc = pc + 5;
+    frame->saved_sp = sp;
+    frame->sf.cur_sp = sp;
+    frame->sf.cur_pc = next_pc;
+    js_frame_begin_c(state);
+    int ret = JS_DefineObjectName(ctx, sp[-1], atom, JS_PROP_CONFIGURABLE);
+    if (unlikely(ret < 0)) {
+        state->pc = next_pc;
+        state->sp = sp;
+        frame->saved_sp = sp;
+        frame->sf.cur_sp = sp;
+        frame->sf.cur_pc = next_pc;
+        state->exception_pending = true;
+        js_frame_finish_c(state);
+        return JS_FrameInterpSlow(state);
+    }
+    state->pc = next_pc;
+    state->sp = sp;
+    frame->saved_sp = sp;
+    frame->sf.cur_pc = next_pc;
+    if (!FRAME_CHECKPOINT(frame))
+        frame->sf.cur_sp = NULL;
+    js_frame_finish_c(state);
+    return 2;
+}
+
+int JS_Win64Append(JSFrameRegisterState *state)
+{
+    uint8_t *pc = state->pc;
+    JSValue *sp = state->sp;
+    JSFrame *frame = state->frame;
+    JSContext *ctx = frame->bytecode->realm;
+    uint8_t *next_pc = pc + 1;
+    frame->saved_sp = sp;
+    frame->sf.cur_sp = sp;
+    frame->sf.cur_pc = next_pc;
+    js_frame_begin_c(state);
+    int ret = js_append_enumerate(ctx, sp);
+    if (unlikely(ret < 0)) {
+        state->pc = next_pc;
+        state->sp = sp;
+        frame->saved_sp = sp;
+        frame->sf.cur_sp = sp;
+        frame->sf.cur_pc = next_pc;
+        state->exception_pending = true;
+        js_frame_finish_c(state);
+        return JS_FrameInterpSlow(state);
+    }
+    JSValue src = sp[-1];
+    sp[-1] = JS_UNDEFINED;
+    JS_FreeValue(ctx, src);
+    state->pc = next_pc;
+    state->sp = sp - 1;
+    frame->saved_sp = sp - 1;
+    frame->sf.cur_pc = next_pc;
+    if (!FRAME_CHECKPOINT(frame))
+        frame->sf.cur_sp = NULL;
+    js_frame_finish_c(state);
+    return 2;
+}
+
 /* Native Property IC & own-bytecode control block (80-byte ABI).
  * Byte 0: tail mode (1 = tail ON, 2 = OFF, 4 = PIC-only no tail)
  * Byte 5 (reserved[3]): PIC dispatch active (1 = native PIC ON, 2 = OFF) */
