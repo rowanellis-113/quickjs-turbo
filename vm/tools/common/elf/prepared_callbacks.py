@@ -70,6 +70,22 @@ typedef JSFrame JSFrameCallbackHeader;
         "barrier = barrier->prev) {}",
         "Linux blocked VM anchor traversal",
     )
+    runtime = replace_one(
+        runtime,
+        "return frame_callback_loop(ctx, this_val, argc, argv, special, 3, loop,\n"
+        "                               frame_callback_array_every);",
+        "return frame_callback_loop(ctx, this_val, argc, argv, special, 3, loop,\n"
+        "                               qjs_linux_hof_fast_ro);",
+        "Linux dense HOF fast loop (readonly)",
+    )
+    runtime = replace_one(
+        runtime,
+        "return frame_callback_write_loop(ctx, this_val, argc, argv, special, 3, loop,\n"
+        "                                     frame_callback_write_array_every);",
+        "return frame_callback_write_loop(ctx, this_val, argc, argv, special, 3, loop,\n"
+        "                                     qjs_linux_hof_fast_rw);",
+        "Linux dense HOF fast loop (writable)",
+    )
     runtime, selector, extra_record = arch_adapt(
         source,
         runtime,
@@ -80,6 +96,10 @@ static inline __attribute__((always_inline)) JSValue frame_callback_prepared_cal
     JSContext *, JSValueConst, JSValueConst, int, JSValueConst *, void *);
 static inline __attribute__((always_inline)) JSValue frame_callback_write_prepared_call(
     JSContext *, JSValueConst, JSValueConst, int, JSValueConst *, void *);
+static __attribute__((section(".text.qjs_callback_entry"), noipa)) JSValue qjs_linux_hof_fast_ro(
+    JSContext *, JSValueConst, int, JSValueConst *, int, void *);
+static __attribute__((section(".text.qjs_callback_entry"), noipa)) JSValue qjs_linux_hof_fast_rw(
+    JSContext *, JSValueConst, int, JSValueConst *, int, void *);
 """
     worker = prologue + bodies + "\n" + runtime + "\n" + selector
     (output / "quickjs-linux-prepared-callback.h").write_text(worker)

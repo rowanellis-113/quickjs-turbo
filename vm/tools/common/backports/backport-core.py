@@ -1509,6 +1509,24 @@ if patched.count(arr_slice_old) != 1:
     raise ValueError("js_array_slice anchor changed")
 patched = patched.replace(arr_slice_old, arr_slice_new, 1)
 
+# Dense fast-array HOF fast path in js_array_every (every/some/forEach/map/filter).
+arr_every_old = (
+    "static JSValue js_array_every(JSContext *ctx, JSValueConst this_val,\n"
+    "                              int argc, JSValueConst *argv, int special)\n"
+    "{\n"
+    "    JSValue obj, val, index_val, res, ret;"
+)
+arr_every_new = (
+    "static JSValue qjs_array_every_fast(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv, int special);\n"
+    "static JSValue js_array_every(JSContext *ctx, JSValueConst this_val,\n"
+    "                              int argc, JSValueConst *argv, int special) {\n"
+    "    JSValue obj, val, index_val, res, ret; { JSValue _fh = qjs_array_every_fast(ctx, this_val, argc, argv, special); if (!JS_IsUninitialized(_fh)) return _fh; }"
+)
+assert arr_every_old.count("\n") == arr_every_new.count("\n")
+if patched.count(arr_every_old) != 1:
+    raise ValueError("js_array_every anchor changed")
+patched = patched.replace(arr_every_old, arr_every_new, 1)
+
 # Wave F8.4: Direct dense-array builder in js_object_fromEntries.
 from_entries_old = (
     "static JSValue js_object_fromEntries(JSContext *ctx, JSValueConst this_val,\n"
@@ -2347,6 +2365,39 @@ patched = patched.replace(date_cache_old, date_cache_new, 1).replace(
 fixes.append(
     dict(
         mechanism="Single-slot get_date_fields pure calendar decomposition cache (fresh TZ offset)",
+        source="tools/common/backports/backport-core.py",
+    )
+)
+
+# Win32 tick-guarded getTimezoneOffset cache: avoids ~300 ns GetTimeZoneInformation() on every
+# Date getter call within the same ~15.6 ms timer tick while staying 100% KERNEL32.dll-only and
+# observing dynamic OS timezone/DST updates across ticks. Exact line-count preserved.
+win_tz_old = (
+    "    DWORD r;\n"
+    "    TIME_ZONE_INFORMATION t;\n"
+    "    r = GetTimeZoneInformation(&t);\n"
+    "    if (r == TIME_ZONE_ID_INVALID)\n"
+    "        return 0;\n"
+    "    if (r == TIME_ZONE_ID_DAYLIGHT)\n"
+    "         return (int)(t.Bias + t.DaylightBias);\n"
+    "    return (int)t.Bias;"
+)
+win_tz_new = (
+    "    DWORD r; TIME_ZONE_INFORMATION t; uint64_t qjs_nt = GetTickCount64();\n"
+    "#ifdef _MSC_VER\n"
+    "    static __declspec(thread) uint64_t qjs_wtz_t; static __declspec(thread) int qjs_wtz_b; static __declspec(thread) uint8_t qjs_wtz_ok;\n"
+    "#else\n"
+    "    static _Thread_local uint64_t qjs_wtz_t; static _Thread_local int qjs_wtz_b; static _Thread_local uint8_t qjs_wtz_ok;\n"
+    "#endif\n"
+    "    if (likely(qjs_wtz_ok && qjs_nt == qjs_wtz_t)) return qjs_wtz_b;\n"
+    "    r = GetTimeZoneInformation(&t); qjs_wtz_b = (r == TIME_ZONE_ID_INVALID) ? 0 : (r == TIME_ZONE_ID_DAYLIGHT ? (int)(t.Bias + t.DaylightBias) : (int)t.Bias); qjs_wtz_t = qjs_nt; qjs_wtz_ok = 1; return qjs_wtz_b;"
+)
+if patched.count(win_tz_old) != 1:
+    raise ValueError("Win32 getTimezoneOffset anchor changed")
+patched = patched.replace(win_tz_old, win_tz_new, 1)
+fixes.append(
+    dict(
+        mechanism="Win32 GetTickCount64-guarded getTimezoneOffset bias cache (KERNEL32.dll only)",
         source="tools/common/backports/backport-core.py",
     )
 )

@@ -774,6 +774,23 @@ js_arm_zero_sf_builtin(JSFrameRegisterState *state, JSContext *ctx, JSRuntime *r
             state->result = res;
         *out_res = res;
         return true;
+    } else if (fp == (void *)js_string_fromCharCode && argc >= 2 && argc <= 16 &&
+               arm_host_stack_ok(state, rt, 256)) {
+        JSFrame *frame = state->frame;
+        frame->sf.cur_sp = state->sp;
+        js_frame_begin_c(state);
+        JSValue res = qjs_string_from_char_code_fast(ctx, argc, (JSValueConst *)argv);
+        if (!FRAME_CHECKPOINT(frame))
+            frame->sf.cur_sp = NULL;
+        js_frame_finish_c(state);
+        if (likely(!JS_IsUninitialized(res))) {
+            --ctx->interrupt_counter;
+            state->exception_pending = JS_IsException(res);
+            if (unlikely(state->exception_pending))
+                state->result = res;
+            *out_res = res;
+            return true;
+        }
     } else if (fp == (void *)js_Date_now && arm_host_stack_ok(state, rt, 256)) {
         --ctx->interrupt_counter;
         state->exception_pending = false;
@@ -1115,6 +1132,26 @@ static ARM_C_COLD bool js_arm_zero_sf_extra(JSFrameRegisterState *state, JSConte
                     frame->sf.cur_sp = NULL;
                 js_frame_finish_c(state);
                 if (likely(!JS_IsUndefined(res))) {
+                    --ctx->interrupt_counter;
+                    state->exception_pending = JS_IsException(res);
+                    if (unlikely(state->exception_pending))
+                        state->result = res;
+                    *out_res = res;
+                    return true;
+                }
+            } else if (fp == (void *)js_string_replace && argc >= 2 &&
+                       JS_VALUE_GET_TAG(argv[-2]) == JS_TAG_STRING &&
+                       JS_VALUE_GET_TAG(argv[0]) == JS_TAG_OBJECT && !rt->interrupt_handler &&
+                       ctx->interrupt_counter > 2 && arm_host_stack_ok(state, rt, 4096)) {
+                JSObject *ro = JS_VALUE_GET_OBJ(argv[0]);
+                if (likely(ro->class_id == JS_CLASS_REGEXP && !ro->is_exotic)) {
+                    frame->sf.cur_sp = state->sp;
+                    js_frame_begin_c(state);
+                    JSValue res = js_string_replace(ctx, argv[-2], argc, (JSValueConst *)argv,
+                                                    fn->u.cfunc.magic);
+                    if (!FRAME_CHECKPOINT(frame))
+                        frame->sf.cur_sp = NULL;
+                    js_frame_finish_c(state);
                     --ctx->interrupt_counter;
                     state->exception_pending = JS_IsException(res);
                     if (unlikely(state->exception_pending))

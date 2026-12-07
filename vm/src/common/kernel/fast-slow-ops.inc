@@ -890,6 +890,7 @@ QJS_FAST_SLOW_OP_ATTR int JS_FastDefineField(JSFrameRegisterState *state)
     return 3;
 #endif
 }
+#endif
 
 /* Fast OP_check_brand: verify brand on object with direct fast-resume (return 2). */
 QJS_FAST_SLOW_OP_ATTR int JS_FastCheckBrand(JSFrameRegisterState *state)
@@ -955,6 +956,7 @@ QJS_FAST_SLOW_OP_ATTR int JS_FastAddBrand(JSFrameRegisterState *state)
     return 3;
 }
 
+#if !defined(_WIN32)
 /* Fast OP_get_private_field: zero-C-frame TLS shape-slot load when object and
  * private symbol do not trigger destruction. */
 QJS_FAST_SLOW_OP_ATTR int JS_FastGetPrivateField(JSFrameRegisterState *state)
@@ -1450,6 +1452,7 @@ QJS_FAST_SLOW_OP_ATTR int JS_FastPutArrayElStrObj(JSFrameRegisterState *state)
 #endif
     return 3;
 }
+#endif
 
 /* Fast OP_for_in_start: direct fast-resume C leaf avoiding interp_slow frame walks. */
 QJS_FAST_SLOW_OP_ATTR int JS_FastForInStart(JSFrameRegisterState *state)
@@ -1561,5 +1564,4 @@ QJS_FAST_SLOW_OP_ATTR int JS_FastPutArrayElRcFree(JSFrameRegisterState *state)
 #endif
     return 2;
 }
-#endif
 #undef QJS_FAST_SLOW_OP_ATTR

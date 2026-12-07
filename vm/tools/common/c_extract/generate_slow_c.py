@@ -136,8 +136,9 @@ def property_bodies(source):
 
 
 ACCESSOR_FASTPATH_C = r"""
-#if (defined(__x86_64__) || defined(_M_X64)) && defined(QJS_INTERP_FRAME_INTERNAL_ENTRY) && \
-    defined(QJS_PROPERTY_IC) && !defined(QJS_INTERP_FRAME_DIAGNOSTICS)
+#if (defined(__x86_64__) || defined(_M_X64) || defined(__aarch64__) || defined(_M_ARM64)) && \
+    defined(QJS_INTERP_FRAME_INTERNAL_ENTRY) && defined(QJS_PROPERTY_IC) && \
+    !defined(QJS_INTERP_FRAME_DIAGNOSTICS)
 /* Zero-TLS Direct Child JSFrame Push for non-trivial JS_IC_GETTER sites.
  * Reuses the existing per-callsite JSPropertyICSite (preserving JS_IC_GETTER_FIELD/BOOL
  * and adding zero prototype walks on ordinary data properties). */
@@ -265,6 +266,7 @@ static inline int qjs_fast_get_field_accessor(JSFrameRegisterState *state)
         csf->var_ref_count = 0;
     }
 
+    state->arities = 0;
     state->frame = child;
     state->pc = gb->byte_code_buf;
     state->sp = cstack;
@@ -295,7 +297,8 @@ def property_boundaries(
         )
         if name == "get_field":
             output.append(
-                "#if (defined(__x86_64__) || defined(_M_X64)) && defined(QJS_INTERP_FRAME_INTERNAL_ENTRY) && "
+                "#if (defined(__x86_64__) || defined(_M_X64) || defined(__aarch64__) || defined(_M_ARM64)) && "
+                "defined(QJS_INTERP_FRAME_INTERNAL_ENTRY) && "
                 "defined(QJS_PROPERTY_IC) && !defined(QJS_INTERP_FRAME_DIAGNOSTICS)\n"
                 "    if (qjs_fast_get_field_accessor(state))\n"
                 "        return 0;\n"

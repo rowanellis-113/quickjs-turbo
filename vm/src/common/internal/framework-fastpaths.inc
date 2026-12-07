@@ -2799,27 +2799,20 @@ static no_inline JSValue qjs_array_indexof_fast(JSContext *ctx, JSValueConst thi
     return JS_UNINITIALIZED;
 }
 
-/* F8.3c: Bulk fast-array slice for standard Arrays with unmodified constructor & Symbol.species.
- * Returns JS_UNINITIALIZED on decline. */
-static no_inline JSValue qjs_array_slice_fast(JSContext *ctx, JSValueConst this_val, int argc,
-                                              JSValueConst *argv, int splice)
+/* Verify ao has standard Array.prototype and unmodified Array.prototype.constructor / Symbol.species. */
+static inline bool qjs_array_species_is_default(JSContext *ctx, JSObject *ao)
 {
-    if (unlikely(splice || JS_VALUE_GET_TAG(this_val) != JS_TAG_OBJECT))
-        return JS_UNINITIALIZED;
-    JSObject *ao = JS_VALUE_GET_OBJ(this_val);
-    if (unlikely(!qjs_json_is_dense_fast_array(ao)))
-        return JS_UNINITIALIZED;
     if (unlikely(!JS_IsObject(ctx->class_proto[JS_CLASS_ARRAY]) || !JS_IsObject(ctx->array_ctor) ||
                  !ctx->array_shape))
-        return JS_UNINITIALIZED;
+        return false;
     JSObject *ap = JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_ARRAY]);
     if (unlikely(ao->shape->proto != ap || ctx->array_shape->proto != ap))
-        return JS_UNINITIALIZED;
+        return false;
 
     /* Verify Array.prototype.constructor === Array && Array[Symbol.species] === js_get_this. */
     JSObject *ac = JS_VALUE_GET_OBJ(ctx->array_ctor);
     if (unlikely(ac->is_exotic))
-        return JS_UNINITIALIZED;
+        return false;
 #ifdef QJS_PROPERTY_IC
     {
         uint64_t epoch = ctx->rt->property_ic_epoch;
@@ -2847,7 +2840,7 @@ static no_inline JSValue qjs_array_slice_fast(JSContext *ctx, JSValueConst this_
             JSShapeProperty *ps = find_own_property(&pr, ap, JS_ATOM_constructor);
             if (unlikely(!ps || (ps->flags & JS_PROP_TMASK) != JS_PROP_NORMAL ||
                          !JS_IsObject(pr->u.value) || JS_VALUE_GET_OBJ(pr->u.value) != ac))
-                return JS_UNINITIALIZED;
+                return false;
             uint32_t ctor_slot = (uint32_t)(pr - ap->prop);
             ps = find_own_property(&pr, ac, JS_ATOM_Symbol_species);
             if (unlikely(!ps || (ps->flags & JS_PROP_TMASK) != JS_PROP_GETSET ||
@@ -2855,7 +2848,7 @@ static no_inline JSValue qjs_array_slice_fast(JSContext *ctx, JSValueConst this_
                          pr->u.getset.getter->class_id != JS_CLASS_C_FUNCTION ||
                          pr->u.getset.getter->u.cfunc.cproto != JS_CFUNC_getter ||
                          pr->u.getset.getter->u.cfunc.c_function.getter != js_get_this))
-                return JS_UNINITIALIZED;
+                return false;
             if (epoch && mega_epoch) {
                 ap->is_prototype = true;
                 sl->epoch = epoch;
@@ -2877,15 +2870,30 @@ static no_inline JSValue qjs_array_slice_fast(JSContext *ctx, JSValueConst this_
         JSShapeProperty *ps = find_own_property(&pr, ap, JS_ATOM_constructor);
         if (unlikely(!ps || (ps->flags & JS_PROP_TMASK) != JS_PROP_NORMAL ||
                      !JS_IsObject(pr->u.value) || JS_VALUE_GET_OBJ(pr->u.value) != ac))
-            return JS_UNINITIALIZED;
+            return false;
         ps = find_own_property(&pr, ac, JS_ATOM_Symbol_species);
         if (unlikely(!ps || (ps->flags & JS_PROP_TMASK) != JS_PROP_GETSET || !pr->u.getset.getter ||
                      pr->u.getset.getter->class_id != JS_CLASS_C_FUNCTION ||
                      pr->u.getset.getter->u.cfunc.cproto != JS_CFUNC_getter ||
                      pr->u.getset.getter->u.cfunc.c_function.getter != js_get_this))
-            return JS_UNINITIALIZED;
+            return false;
     }
 #endif
+    return true;
+}
+
+/* F8.3c: Bulk fast-array slice for standard Arrays with unmodified constructor & Symbol.species.
+ * Returns JS_UNINITIALIZED on decline. */
+static no_inline JSValue qjs_array_slice_fast(JSContext *ctx, JSValueConst this_val, int argc,
+                                              JSValueConst *argv, int splice)
+{
+    if (unlikely(splice || JS_VALUE_GET_TAG(this_val) != JS_TAG_OBJECT))
+        return JS_UNINITIALIZED;
+    JSObject *ao = JS_VALUE_GET_OBJ(this_val);
+    if (unlikely(!qjs_json_is_dense_fast_array(ao)))
+        return JS_UNINITIALIZED;
+    if (unlikely(!qjs_array_species_is_default(ctx, ao)))
+        return JS_UNINITIALIZED;
 
     JSValueConst a0 = argc > 0 ? argv[0] : JS_UNDEFINED;
     JSValueConst a1 = argc > 1 ? argv[1] : JS_UNDEFINED;
@@ -2925,6 +2933,183 @@ static no_inline JSValue qjs_array_slice_fast(JSContext *ctx, JSValueConst this_
     ro->u.array.count = out_n;
     ro->prop[0].u.value = js_int32((int32_t)out_n);
     return r;
+}
+
+typedef JSValue (*qjs_array_hof_invoke_fn)(JSContext *ctx, JSValueConst func, JSValueConst this_arg,
+                                           int argc, JSValueConst *argv, void *opaque);
+
+static JSValue qjs_array_hof_invoke_js_call(JSContext *ctx, JSValueConst func,
+                                            JSValueConst this_arg, int argc, JSValueConst *argv,
+                                            void *opaque)
+{
+    (void)opaque;
+    return JS_Call(ctx, func, this_arg, argc, argv);
+}
+
+/* Dense fast-array HOF engine for every/some/forEach/map/filter.
+ * Avoids JS_ArraySpeciesCreate, JS_TryGetPropertyInt64, and JS_DefinePropertyValueInt64 on dense
+ * arrays while preserving full mutation/OOM/interrupt semantics and allowing callers to plug in a
+ * reusable sub-frame callback invoker. Returns JS_UNINITIALIZED on decline. */
+static no_inline JSValue qjs_array_hof_dense_loop(JSContext *ctx, JSValueConst this_val, int argc,
+                                                  JSValueConst *argv, int special,
+                                                  qjs_array_hof_invoke_fn invoke, void *opaque)
+{
+    if (unlikely((unsigned)special > special_filter || JS_VALUE_GET_TAG(this_val) != JS_TAG_OBJECT))
+        return JS_UNINITIALIZED;
+    JSObject *ao = JS_VALUE_GET_OBJ(this_val);
+    if (unlikely(!qjs_json_is_dense_fast_array(ao) || argc < 1))
+        return JS_UNINITIALIZED;
+    JSValueConst func = argv[0];
+    if (unlikely(JS_VALUE_GET_TAG(func) != JS_TAG_OBJECT))
+        return JS_UNINITIALIZED;
+    {
+        JSObject *fo = JS_VALUE_GET_OBJ(func);
+        if (unlikely(fo->class_id != JS_CLASS_BYTECODE_FUNCTION &&
+                     fo->class_id != JS_CLASS_C_FUNCTION && !JS_IsFunction(ctx, func)))
+            return JS_UNINITIALIZED;
+    }
+    if ((special == special_map || special == special_filter) &&
+        unlikely(!qjs_array_species_is_default(ctx, ao)))
+        return JS_UNINITIALIZED;
+
+    uint32_t len = ao->u.array.count;
+    if (unlikely(len > (uint32_t)INT32_MAX))
+        return JS_UNINITIALIZED;
+    if (len == 0) {
+        if (special == special_every)
+            return JS_TRUE;
+        if (special == special_some)
+            return JS_FALSE;
+        if (special == special_forEach)
+            return JS_UNDEFINED;
+        return JS_NewArray(ctx);
+    }
+
+    JSValue obj = js_dup(this_val);
+    JSValue val = JS_UNDEFINED;
+    JSValue ret = JS_UNDEFINED;
+    JSObject *ro = NULL;
+    JSValueConst this_arg = argc > 1 ? argv[1] : JS_UNDEFINED;
+    JSValueConst args[3];
+    uint32_t k, n = 0;
+
+    if (special == special_every) {
+        ret = JS_TRUE;
+    } else if (special == special_some) {
+        ret = JS_FALSE;
+    } else if (special == special_map) {
+        ret = JS_NewArray(ctx);
+        if (unlikely(JS_IsException(ret)))
+            goto exception;
+        ro = JS_VALUE_GET_OBJ(ret);
+        if (unlikely(expand_fast_array(ctx, ro, len) < 0))
+            goto exception;
+    } else if (special == special_filter) {
+        ret = JS_NewArray(ctx);
+        if (unlikely(JS_IsException(ret)))
+            goto exception;
+        ro = JS_VALUE_GET_OBJ(ret);
+    }
+
+    for (k = 0; k < len; k++) {
+        int present;
+        if (unlikely(js_poll_interrupts(ctx)))
+            goto exception;
+        if (likely(ao->fast_array && k < ao->u.array.count)) {
+            val = js_dup(ao->u.array.u.values[k]);
+            present = 1;
+        } else {
+            present = JS_TryGetPropertyInt64(ctx, obj, k, &val);
+            if (unlikely(present < 0))
+                goto exception;
+        }
+        if (likely(present)) {
+            JSValue res;
+            args[0] = val;
+            args[1] = js_int32((int32_t)k);
+            args[2] = obj;
+            res = invoke(ctx, func, this_arg, 3, args, opaque);
+            if (unlikely(JS_IsException(res)))
+                goto exception;
+            switch (special) {
+            case special_every:
+                if (!JS_ToBoolFree(ctx, res)) {
+                    ret = JS_FALSE;
+                    goto done;
+                }
+                break;
+            case special_some:
+                if (JS_ToBoolFree(ctx, res)) {
+                    ret = JS_TRUE;
+                    goto done;
+                }
+                break;
+            case special_map:
+                if (likely(ro->fast_array && ro->u.array.count == k && k < ro->u.array.u1.size)) {
+                    ro->u.array.u.values[k] = res;
+                    ro->u.array.count = k + 1;
+                    ro->prop[0].u.value = js_int32((int32_t)(k + 1));
+                } else {
+                    if (JS_DefinePropertyValueInt64(ctx, ret, k, res,
+                                                    JS_PROP_C_W_E | JS_PROP_THROW) < 0)
+                        goto exception;
+                }
+                break;
+            case special_filter:
+                if (JS_ToBoolFree(ctx, res)) {
+                    if (likely(ro->fast_array && ro->u.array.count == n)) {
+                        if (unlikely(n >= ro->u.array.u1.size &&
+                                     expand_fast_array(ctx, ro, n + 1) < 0))
+                            goto exception;
+                        ro->u.array.u.values[n] = val;
+                        val = JS_UNDEFINED;
+                        ro->u.array.count = ++n;
+                        ro->prop[0].u.value = js_int32((int32_t)n);
+                    } else {
+                        if (JS_DefinePropertyValueInt64Const(ctx, ret, n++, val,
+                                                             JS_PROP_C_W_E | JS_PROP_THROW) < 0)
+                            goto exception;
+                    }
+                }
+                break;
+            default:
+                JS_FreeValue(ctx, res);
+                break;
+            }
+            JS_FreeValue(ctx, val);
+            val = JS_UNDEFINED;
+        }
+    }
+done:
+    if (special == special_map && unlikely(!ro->fast_array || ro->u.array.count < len)) {
+        if (ro->fast_array) {
+            if (JS_SetProperty(ctx, ret, JS_ATOM_length, js_int32((int32_t)len)) < 0)
+                goto exception;
+        } else {
+            JSValue lv = JS_GetProperty(ctx, ret, JS_ATOM_length);
+            int64_t cur_len = 0;
+            if (JS_IsException(lv) || JS_ToInt64Free(ctx, &cur_len, lv) < 0)
+                goto exception;
+            if (cur_len < (int64_t)len &&
+                JS_SetProperty(ctx, ret, JS_ATOM_length, js_int32((int32_t)len)) < 0)
+                goto exception;
+        }
+    }
+    JS_FreeValue(ctx, val);
+    JS_FreeValue(ctx, obj);
+    return ret;
+exception:
+    JS_FreeValue(ctx, val);
+    JS_FreeValue(ctx, obj);
+    JS_FreeValue(ctx, ret);
+    return JS_EXCEPTION;
+}
+
+static no_inline JSValue qjs_array_every_fast(JSContext *ctx, JSValueConst this_val, int argc,
+                                              JSValueConst *argv, int special)
+{
+    return qjs_array_hof_dense_loop(ctx, this_val, argc, argv, special,
+                                    qjs_array_hof_invoke_js_call, NULL);
 }
 
 #ifdef QJS_HYBRID_GC_OVERLAY
