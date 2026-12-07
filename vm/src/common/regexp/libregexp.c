@@ -3573,7 +3573,7 @@ static int lre_exec_registers(uint8_t **capture, const uint8_t *bc_buf, const ui
     int re_flags, i, ret;
     const uint8_t *cptr;
     const uint8_t *entry = bc_buf + RE_HEADER_LEN;
-    const uint8_t *filter = NULL, *lookahead = NULL, *tests = NULL;
+    const uint8_t *filter = NULL, *lookahead = NULL, *tests;
     size_t body_len = re_body_len(bc_buf), skip = 0;
     int prefix = re_search_prefix_len(entry, body_len);
     bool sticky_filter_checked = false;
@@ -3643,49 +3643,23 @@ static int lre_exec_registers(uint8_t **capture, const uint8_t *bc_buf, const ui
     int filter_byte = -1;
     uint64_t filter_bm[4];
     bool use_filter_scan8 = false;
-    if (s->cbuf_type == 0 && prefix != 0 && !lookahead) {
-        if (filter) {
-            unsigned fn = get_u16(filter + 1);
-            unsigned fstride = filter[0] == REOP_range ? 4 : 8;
-            uint32_t flo = fstride == 4 ? get_u16(filter + 3) : get_u32(filter + 3);
-            uint32_t fhi = fstride == 4 ? get_u16(filter + 5) : get_u32(filter + 7);
-            if (fn == 1 && flo == fhi && flo <= 255) {
-                filter_byte = (int)flo;
-                use_filter_scan8 = true;
-            } else {
-                lre_build_byte_bitmap8(filter, filter_bm);
-                use_filter_scan8 = true;
-            }
-        } else if (tests && tests + 5 <= s->bytecode_end && tests[0] == REOP_save_start &&
-                   !(re_flags & LRE_FLAG_IGNORECASE)) {
-            uint8_t op2 = tests[2];
-            if (op2 == REOP_char) {
-                uint32_t ch = get_u16(tests + 3);
-                if (ch <= 255) {
-                    filter_byte = (int)ch;
-                    use_filter_scan8 = true;
-                    entry = tests;
-                }
-            } else if ((op2 == REOP_range || op2 == REOP_range32) &&
-                       (size_t)(s->cbuf_end - cptr) >= 128) {
-                unsigned fn = get_u16(tests + 3);
-                unsigned fstride = op2 == REOP_range ? 4 : 8;
-                if (fn > 0 && fn <= 4 && tests + 5 + (size_t)fn * fstride <= s->bytecode_end) {
-                    lre_build_byte_bitmap8(tests + 2, filter_bm);
-                    use_filter_scan8 = true;
-                    entry = tests;
-                }
-            }
+    if (s->cbuf_type == 0 && prefix != 0 && filter && !lookahead) {
+        unsigned fn = get_u16(filter + 1);
+        unsigned fstride = filter[0] == REOP_range ? 4 : 8;
+        uint32_t flo = fstride == 4 ? get_u16(filter + 3) : get_u32(filter + 3);
+        uint32_t fhi = fstride == 4 ? get_u16(filter + 5) : get_u32(filter + 7);
+        if (fn == 1 && flo == fhi && flo <= 255) {
+            filter_byte = (int)flo;
+            use_filter_scan8 = true;
+        } else {
+            lre_build_byte_bitmap8(filter, filter_bm);
+            use_filter_scan8 = true;
         }
     }
 #endif
     for (;;) {
         uint32_t c;
-#ifdef FRAME_RE_WIDTH8_ENABLED
-        bool possible = !filter && !use_filter_scan8;
-#else
         bool possible = !filter;
-#endif
         if (lookahead && (s->cbuf_type == 0 ||
                           (s->cbuf_type == 1 && (lookahead[1] & RE_SEARCH_LOOKAHEAD_WIDE)))) {
             ret = re_scan_search_lookahead(s, lookahead, &cptr, prefix != 0);
@@ -3756,13 +3730,8 @@ static int lre_exec_registers(uint8_t **capture, const uint8_t *bc_buf, const ui
 #else
         ret = possible ? lre_exec_backtrack(s, capture, entry, cptr) : 0;
 #endif
-#ifdef FRAME_RE_WIDTH8_ENABLED
-        if (ret != 0 || (!filter && !lookahead && !use_filter_scan8))
-            break;
-#else
         if (ret != 0 || (!filter && !lookahead))
             break;
-#endif
         /* A rejected first character never ran the VM or changed captures.
            They were cleared initially or after the previous failed attempt.
            Only an actual VM failure can require another reset. */

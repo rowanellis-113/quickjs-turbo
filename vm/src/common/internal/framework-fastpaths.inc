@@ -2427,12 +2427,6 @@ static no_inline JSValue qjs_array_new_len_fast(JSContext *ctx, JSValueConst new
     if (unlikely(JS_IsException(obj)))
         return JS_EXCEPTION;
     p = JS_VALUE_GET_OBJ(obj);
-    if (len > 0 && len <= 64 && ctx->rt->fast_pool_ok && !ctx->rt->malloc_state.malloc_limit) {
-        if (unlikely(expand_fast_array(ctx, p, (uint32_t)len) < 0)) {
-            JS_FreeValue(ctx, obj);
-            return JS_EXCEPTION;
-        }
-    }
     p->prop[0].u.value = js_int32(len);
     return obj;
 }
@@ -3230,50 +3224,6 @@ static JSValue qjs_string_from_char_code_fast(JSContext *ctx, int argc, JSValueC
     return JS_UNINITIALIZED;
 }
 
-/* Cut C: Direct bulk copy for String.fromCharCode.apply(null, Uint8Array/dense Array)
- * including String.fromCharCode.bind(String).apply(...) used by base64/binary encoders. */
-static no_inline JSValue qjs_apply_from_char_code_fast(JSContext *ctx, JSValueConst this_val,
-                                                       int argc, JSValueConst *argv, int magic)
-{
-    if (unlikely(magic != 0 || argc < 2 || JS_VALUE_GET_TAG(this_val) != JS_TAG_OBJECT ||
-                 JS_VALUE_GET_TAG(argv[1]) != JS_TAG_OBJECT))
-        return JS_UNINITIALIZED;
-    JSObject *fn = JS_VALUE_GET_OBJ(this_val);
-    if (fn->class_id == JS_CLASS_BOUND_FUNCTION) {
-        JSBoundFunction *bf = fn->u.bound_function;
-        if (unlikely(!bf || bf->argc != 0 || JS_VALUE_GET_TAG(bf->func_obj) != JS_TAG_OBJECT))
-            return JS_UNINITIALIZED;
-        fn = JS_VALUE_GET_OBJ(bf->func_obj);
-    }
-    if (unlikely(fn->class_id != JS_CLASS_C_FUNCTION || fn->u.cfunc.cproto != JS_CFUNC_generic ||
-                 fn->u.cfunc.c_function.generic != js_string_fromCharCode))
-        return JS_UNINITIALIZED;
-    JSObject *arg_obj = JS_VALUE_GET_OBJ(argv[1]);
-    if ((arg_obj->class_id == JS_CLASS_UINT8_ARRAY || arg_obj->class_id == JS_CLASS_UINT8C_ARRAY) &&
-        arg_obj->shape->prop_count == 0) {
-        if (unlikely(typed_array_is_oob(arg_obj)))
-            return JS_UNINITIALIZED;
-        uint32_t len = arg_obj->u.array.count;
-        if (unlikely(len > 65535u))
-            return JS_UNINITIALIZED;
-        JSString *p = js_alloc_string(ctx, (int)len, 0);
-        if (unlikely(!p))
-            return JS_EXCEPTION;
-        if (len > 0)
-            memcpy(str8(p), arg_obj->u.array.u.uint8_ptr, (size_t)len);
-        str8(p)[len] = '\0';
-        return JS_MKPTR(JS_TAG_STRING, p);
-    }
-    if (arg_obj->class_id == JS_CLASS_ARRAY && arg_obj->fast_array &&
-        qjs_json_is_dense_fast_array(arg_obj)) {
-        uint32_t len = arg_obj->u.array.count;
-        if (len >= 2u && len <= 8192u)
-            return qjs_string_from_char_code_fast(ctx, (int)len,
-                                                  (JSValueConst *)arg_obj->u.array.u.values);
-    }
-    return JS_UNINITIALIZED;
-}
-
 /* W4B: Process-shared .bss cache for lre_compile() bytecode keyed by (pattern, flags).
  * Uses 0 bytes of per-thread static TLS and a non-blocking per-slot atomic try-lock
  * so concurrent threads never spin, never leak, and stay TSan acquire/release clean. */
@@ -3341,6 +3291,39 @@ static uint8_t *qjs_lre_compile_cached(int *plen, char *error_msg, int error_msg
     return lre_compile(plen, error_msg, error_msg_size, buf, buf_len, re_flags, ctx);
 }
 
+/* Verify unmodified Array.prototype[Symbol.iterator] and ArrayIterator.prototype.next
+ * for a dense fast-array with default Array.prototype. */
+static bool qjs_array_default_iter_ok(JSContext *ctx, JSObject *ao)
+{
+    if (unlikely(!JS_IsObject(ctx->class_proto[JS_CLASS_ARRAY]) ||
+                 !JS_IsObject(ctx->class_proto[JS_CLASS_ARRAY_ITERATOR])))
+        return false;
+    JSObject *ap = JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_ARRAY]);
+    if (unlikely(ao->shape->proto != ap))
+        return false;
+
+    JSProperty *pr = NULL;
+    JSShapeProperty *ps = find_own_property(&pr, ap, JS_ATOM_Symbol_iterator);
+    if (unlikely(!ps || (ps->flags & JS_PROP_TMASK) != JS_PROP_NORMAL || !JS_IsObject(pr->u.value)))
+        return false;
+    JSObject *fn = JS_VALUE_GET_OBJ(pr->u.value);
+    if (unlikely(fn->class_id != JS_CLASS_C_FUNCTION ||
+                 fn->u.cfunc.cproto != JS_CFUNC_generic_magic ||
+                 fn->u.cfunc.c_function.generic_magic != js_create_array_iterator ||
+                 fn->u.cfunc.magic != JS_ITERATOR_KIND_VALUE || fn->u.cfunc.realm != ctx))
+        return false;
+
+    JSObject *aip = JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_ARRAY_ITERATOR]);
+    if (unlikely(aip->is_exotic))
+        return false;
+    ps = find_own_property(&pr, aip, JS_ATOM_next);
+    if (unlikely(!ps || (ps->flags & JS_PROP_TMASK) != JS_PROP_NORMAL || !JS_IsObject(pr->u.value)))
+        return false;
+    fn = JS_VALUE_GET_OBJ(pr->u.value);
+    return fn->class_id == JS_CLASS_C_FUNCTION && fn->u.cfunc.cproto == JS_CFUNC_iterator_next &&
+           fn->u.cfunc.c_function.iterator_next == js_array_iterator_next;
+}
+
 /* F8.4: Direct dense-array builder for Object.fromEntries([[k, v], ...]).
  * Verifies unmodified Array.prototype[Symbol.iterator] and ArrayIterator.prototype.next,
  * pre-validates all entries are 2+ element dense fast arrays with 8-bit non-index string keys.
@@ -3350,36 +3333,7 @@ static no_inline JSValue qjs_object_from_entries_fast(JSContext *ctx, JSValueCon
     if (unlikely(JS_VALUE_GET_TAG(iterable) != JS_TAG_OBJECT))
         return JS_UNINITIALIZED;
     JSObject *ao = JS_VALUE_GET_OBJ(iterable);
-    if (unlikely(!qjs_json_is_dense_fast_array(ao)))
-        return JS_UNINITIALIZED;
-    if (unlikely(!JS_IsObject(ctx->class_proto[JS_CLASS_ARRAY]) ||
-                 !JS_IsObject(ctx->class_proto[JS_CLASS_ARRAY_ITERATOR])))
-        return JS_UNINITIALIZED;
-    JSObject *ap = JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_ARRAY]);
-    if (unlikely(ao->shape->proto != ap))
-        return JS_UNINITIALIZED;
-
-    JSProperty *pr = NULL;
-    JSShapeProperty *ps = find_own_property(&pr, ap, JS_ATOM_Symbol_iterator);
-    if (unlikely(!ps || (ps->flags & JS_PROP_TMASK) != JS_PROP_NORMAL || !JS_IsObject(pr->u.value)))
-        return JS_UNINITIALIZED;
-    JSObject *fn = JS_VALUE_GET_OBJ(pr->u.value);
-    if (unlikely(fn->class_id != JS_CLASS_C_FUNCTION ||
-                 fn->u.cfunc.cproto != JS_CFUNC_generic_magic ||
-                 fn->u.cfunc.c_function.generic_magic != js_create_array_iterator ||
-                 fn->u.cfunc.magic != JS_ITERATOR_KIND_VALUE || fn->u.cfunc.realm != ctx))
-        return JS_UNINITIALIZED;
-
-    JSObject *aip = JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_ARRAY_ITERATOR]);
-    if (unlikely(aip->is_exotic))
-        return JS_UNINITIALIZED;
-    ps = find_own_property(&pr, aip, JS_ATOM_next);
-    if (unlikely(!ps || (ps->flags & JS_PROP_TMASK) != JS_PROP_NORMAL || !JS_IsObject(pr->u.value)))
-        return JS_UNINITIALIZED;
-    fn = JS_VALUE_GET_OBJ(pr->u.value);
-    if (unlikely(fn->class_id != JS_CLASS_C_FUNCTION ||
-                 fn->u.cfunc.cproto != JS_CFUNC_iterator_next ||
-                 fn->u.cfunc.c_function.iterator_next != js_array_iterator_next))
+    if (unlikely(!qjs_json_is_dense_fast_array(ao) || !qjs_array_default_iter_ok(ctx, ao)))
         return JS_UNINITIALIZED;
 
     uint32_t count = ao->u.array.count;
@@ -3545,7 +3499,7 @@ static no_inline JSValue qjs_array_reduce_fast(JSContext *ctx, JSValueConst this
     return acc;
 }
 
-/* Tier 2 Cut H: Zero-iterator dense fast-array spread for OP_append ([...arr]).
+/* Zero-iterator dense fast-array spread for OP_append ([...arr]).
  * Returns 1 if handled, 0 on decline, -1 on OOM exception. */
 static no_inline int qjs_append_fast_array(JSContext *ctx, JSValue *sp)
 {
@@ -3560,45 +3514,13 @@ static no_inline int qjs_append_fast_array(JSContext *ctx, JSValue *sp)
     JSObject *dst = JS_VALUE_GET_OBJ(sp[-3]);
     JSObject *src = JS_VALUE_GET_OBJ(sp[-1]);
     if (unlikely(!qjs_json_is_dense_fast_array(dst) || !dst->extensible ||
-                 dst->u.array.count != pos || dst->shape->prop_count < 1))
+                 dst->u.array.count != pos || dst->shape->prop_count < 1 ||
+                 !qjs_json_is_dense_fast_array(src) || !qjs_array_default_iter_ok(ctx, src)))
         return 0;
-    if (unlikely(!qjs_json_is_dense_fast_array(src)))
-        return 0;
-    if (unlikely(!JS_IsObject(ctx->class_proto[JS_CLASS_ARRAY]) ||
-                 !JS_IsObject(ctx->class_proto[JS_CLASS_ARRAY_ITERATOR])))
-        return 0;
-    JSObject *ap = JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_ARRAY]);
-    if (unlikely(src->shape->proto != ap))
-        return 0;
-
     JSShapeProperty *dst_len_p = get_shape_prop(dst->shape);
     if (unlikely(dst_len_p[0].atom != JS_ATOM_length ||
                  (dst_len_p[0].flags & (JS_PROP_TMASK | JS_PROP_WRITABLE)) != JS_PROP_WRITABLE))
         return 0;
-
-    JSProperty *pr = NULL;
-    JSShapeProperty *ps = find_own_property(&pr, ap, JS_ATOM_Symbol_iterator);
-    if (unlikely(!ps || (ps->flags & JS_PROP_TMASK) != JS_PROP_NORMAL || !JS_IsObject(pr->u.value)))
-        return 0;
-    JSObject *fn = JS_VALUE_GET_OBJ(pr->u.value);
-    if (unlikely(fn->class_id != JS_CLASS_C_FUNCTION ||
-                 fn->u.cfunc.cproto != JS_CFUNC_generic_magic ||
-                 fn->u.cfunc.c_function.generic_magic != js_create_array_iterator ||
-                 fn->u.cfunc.magic != JS_ITERATOR_KIND_VALUE || fn->u.cfunc.realm != ctx))
-        return 0;
-
-    JSObject *aip = JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_ARRAY_ITERATOR]);
-    if (unlikely(aip->is_exotic))
-        return 0;
-    ps = find_own_property(&pr, aip, JS_ATOM_next);
-    if (unlikely(!ps || (ps->flags & JS_PROP_TMASK) != JS_PROP_NORMAL || !JS_IsObject(pr->u.value)))
-        return 0;
-    fn = JS_VALUE_GET_OBJ(pr->u.value);
-    if (unlikely(fn->class_id != JS_CLASS_C_FUNCTION ||
-                 fn->u.cfunc.cproto != JS_CFUNC_iterator_next ||
-                 fn->u.cfunc.c_function.iterator_next != js_array_iterator_next))
-        return 0;
-
     uint32_t src_count = src->u.array.count;
     if (src_count == 0)
         return 1;

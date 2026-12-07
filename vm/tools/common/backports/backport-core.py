@@ -1564,24 +1564,6 @@ if patched.count(has_own_old) != 1:
     raise ValueError("js_object_hasOwnProperty anchor changed")
 patched = patched.replace(has_own_old, has_own_new, 1)
 
-# Cut C: Direct bulk copy for String.fromCharCode[.bind(...)].apply(null, Uint8Array/Array).
-apply_fcc_old = (
-    "static JSValue js_function_apply(JSContext *ctx, JSValueConst this_val,\n"
-    "                                 int argc, JSValueConst *argv, int magic)\n"
-    "{\n"
-    "    JSValueConst this_arg, array_arg;"
-)
-apply_fcc_new = (
-    "static JSValue qjs_apply_from_char_code_fast(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv, int magic);\n"
-    "static JSValue js_function_apply(JSContext *ctx, JSValueConst this_val,\n"
-    "                                 int argc, JSValueConst *argv, int magic) {\n"
-    "    JSValueConst this_arg, array_arg; { JSValue _af = qjs_apply_from_char_code_fast(ctx, this_val, argc, argv, magic); if (!JS_IsUninitialized(_af)) return _af; }"
-)
-assert apply_fcc_old.count("\n") == apply_fcc_new.count("\n")
-if patched.count(apply_fcc_old) != 1:
-    raise ValueError("js_function_apply anchor changed")
-patched = patched.replace(apply_fcc_old, apply_fcc_new, 1)
-
 # Wave F8.4: Direct dense-array builder in js_object_fromEntries.
 from_entries_old = (
     "static JSValue js_object_fromEntries(JSContext *ctx, JSValueConst this_val,\n"
@@ -2613,28 +2595,9 @@ patched = patched.replace(arr_red_old, arr_red_new, 1).replace(
     arr_red_body_old, arr_red_body_new, 1
 )
 
-proxy_has_old = (
-    "    ret = JS_ToBoolFree(ctx, ret1);\n"
-    "    if (!ret) {\n"
-    "        int desc_flags;\n"
-    "        p = JS_VALUE_GET_OBJ(s->target);\n"
-    "        res = JS_GetOwnPropertyFlagsInternal(ctx, &desc_flags, p, atom);"
-)
-proxy_has_new = (
-    "    ret = JS_ToBoolFree(ctx, ret1);\n"
-    "    if (!ret && !(JS_VALUE_GET_OBJ(s->target)->extensible && qjs_proxy_invariant_fast_ok(s->target, atom))) {\n"
-    "        int desc_flags;\n"
-    "        p = JS_VALUE_GET_OBJ(s->target);\n"
-    "        res = JS_GetOwnPropertyFlagsInternal(ctx, &desc_flags, p, atom);"
-)
-assert proxy_has_old.count("\n") == proxy_has_new.count("\n")
-if patched.count(proxy_has_old) != 1:
-    raise ValueError("js_proxy_has anchor changed")
-patched = patched.replace(proxy_has_old, proxy_has_new, 1)
-
 fixes.append(
     dict(
-        mechanism="Tier 1 Cuts E-G: ASCII char cache, split(''), normalize ASCII, direct C RegExp test/replace/match/split, dense reduce, Proxy.has invariant skip",
+        mechanism="Tier 1 Cuts E-G & OP_append spread: ASCII char cache, split(''), normalize ASCII, direct C RegExp test/replace/match/split, dense reduce, dense OP_append",
         source="src/common/internal/framework-fastpaths.inc",
     )
 )
