@@ -1157,6 +1157,11 @@ QJS_CDP_EXTERN QJSCdpSession *QJS_CdpCreate(JSContext *ctx, QJSCdpSendFn send_fn
     return s;
 }
 
+QJS_CDP_EXTERN void *QJS_CdpGetOpaque(const QJSCdpSession *session)
+{
+    return session ? session->opaque : NULL;
+}
+
 QJS_CDP_EXTERN int QJS_CdpOnClientConnected(QJSCdpSession *session)
 {
     QJSDebugCallbacks cbs;

@@ -32,3 +32,17 @@ For source display and line breakpoints, launch the JavaScript source. With dese
 The engine debug core lives in `libqjs`. It exposes breakpoints, stack frames, sampling, and peak-bounded heap snapshots through `quickjs-turbo-debug.h`. Link `quickjs-turbo::qjs-cdp-core` for the serverless Chrome DevTools Protocol (CDP) session (zero listener sockets or background threads), creating a session with `QJS_CdpCreate`, registering embedder hooks via `QJS_CdpSetEmbedderHooks`, and feeding incoming messages to `QJS_CdpDispatch`. Link `quickjs-turbo::qjs-cdp` when you also want the built-in loopback HTTP/WebSocket dev server.
 
 For the built-in server, initialize the options with `QJS_CdpServerOptionsInit`, call `QJS_CdpStartServer` on the engine thread, and service `QJS_CdpPoll` from the host event loop. Call `QJS_CdpStopServer` before freeing the host context. [Public API](../../../quickjs-turbo-debug.h) · [Serverless CDP consumer](../../../tests/common/consumer/cdp_core_consumer.cc) · [Built-in server consumer](../../../tests/common/consumer/cdp_consumer.cc)
+
+## Platform support
+
+All targets default to `-DQJS_DEBUGGER=OFF` (including prebuilt Release SDKs). Enable `-DQJS_DEBUGGER=ON` when building from source (cannot be combined with `-DQJS_DISABLE_PARSER=ON`; offline Pregen bundles must match the same `QJS_DEBUGGER` setting).
+
+| Target / Backend | `qjs-cdp-core` (serverless) | `qjs-cdp` (built-in WS / `--inspect`) | Notes |
+| --- | :---: | :---: | --- |
+| Linux `x86-64` / `ARM64` (`LINUX_X86_64`, `LINUX_AARCH64`) | Yes | Yes | CI-verified with real Chrome DevTools (`debugger.yml`) |
+| Windows `x64` MSVC (`/MD`, `/MT`) & MinGW (`WIN_X86_64`) | Yes | Yes | `ws2_32`/`bcrypt` dynamically loaded so `/MT` stays `KERNEL32.dll`-only; MSVC CI-verified with real Chrome |
+| macOS `x86-64` / `ARM64` (`MACOS_X86_64`, `MACOS_ARM64`) | Yes | Yes | CI-verified with real Chrome DevTools (`debugger.yml`) |
+| Android NDK (`ANDROID_ARM64` + multi-ABI `PORTABLE`) | Yes | Yes | Pass `--debugger ON` to `build_android_ndk.py` (build-verified in `ci.yml`) |
+| iOS / Apple XCFramework (`MACOS_ARM64` / `PORTABLE`) | Yes | Yes | Supported via CMake `-DQJS_DEBUGGER=ON` (off by default in `product-ios-arm64.sh`) |
+| WebAssembly (`WASM32_TURBO` / `PORTABLE`, WASI & Emscripten) | Yes | Stub only (host bridges transport) | Includes `qjs-wasi-cdp` flat bridge; WASI Preview 1 / browser sandboxes lack `listen()` sockets; CI-verified on Wasmtime + Node WASI. See [WASI / `quickjs-wasi` CDP guide](../wasm/WASM32-TURBO.md#chrome-devtools-protocol-cdp--quickjs-wasi-integration) |
+| Generic `PORTABLE` (Debug / ASan+UBSan / TSan) | Yes | Yes | CI-verified in `debugger.yml` |

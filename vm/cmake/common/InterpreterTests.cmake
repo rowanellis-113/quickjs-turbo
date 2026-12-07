@@ -702,11 +702,32 @@ if(QJS_BACKPORT_COMPUTED_ASSIGN)
              COMMAND qjs_exe -m
                      "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_vm_computed_assign.js")
 endif()
-add_test(NAME upstream-language COMMAND run-test262 -c tests.conf -f tests/test_language.js)
-add_test(NAME upstream-builtins COMMAND run-test262 -c tests.conf -f tests/test_builtin.js)
-set_tests_properties(upstream-language upstream-builtins PROPERTIES WORKING_DIRECTORY
-                                                                    "${QJS_UPSTREAM_DIR}")
-add_test(NAME upstream-api COMMAND api-test)
+if(TARGET run-test262 AND NOT CMAKE_SYSTEM_NAME STREQUAL "WASI")
+    add_test(NAME upstream-language COMMAND run-test262 -c tests.conf -f tests/test_language.js)
+    add_test(NAME upstream-builtins COMMAND run-test262 -c tests.conf -f tests/test_builtin.js)
+    if(Python3_EXECUTABLE)
+        add_test(
+            NAME upstream-tests-suite
+            COMMAND
+                "${Python3_EXECUTABLE}" -B
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/stability/run_stability_test.py" --stream
+                both --expect-regex "Result: 0/122 errors" -- ${CMAKE_CROSSCOMPILING_EMULATOR}
+                "$<TARGET_FILE:run-test262>" -c tests.conf)
+    else()
+        add_test(NAME upstream-tests-suite COMMAND run-test262 -c tests.conf)
+    endif()
+    set_tests_properties(upstream-language upstream-builtins upstream-tests-suite
+                         PROPERTIES WORKING_DIRECTORY "${QJS_UPSTREAM_DIR}")
+endif()
+if(TARGET api-test)
+    add_test(NAME upstream-api COMMAND api-test)
+endif()
+if(TARGET lre-test)
+    add_test(NAME upstream-lre COMMAND lre-test)
+endif()
+if(TARGET function_source)
+    add_test(NAME upstream-function-source COMMAND function_source)
+endif()
 add_test(NAME interpreter-semantics
          COMMAND qjs_exe -m "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_vm_semantics.js")
 add_test(NAME interpreter-character-set-leaf
@@ -963,11 +984,17 @@ if(QJS_DEBUGGER)
     add_executable(interpreter-test-debugger_core tests/common/test_debugger_core.c)
     target_compile_features(interpreter-test-debugger_core PRIVATE c_std_11)
     target_link_libraries(interpreter-test-debugger_core PRIVATE quickjs-turbo::qjs)
+    if(CMAKE_SYSTEM_NAME STREQUAL "WASI")
+        target_link_options(interpreter-test-debugger_core PRIVATE -Wl,-z,stack-size=1048576)
+    endif()
     add_test(NAME interpreter-debugger-core COMMAND interpreter-test-debugger_core)
 
     add_executable(interpreter-test-cdp_protocol tests/common/test_cdp_protocol.c)
     target_compile_features(interpreter-test-cdp_protocol PRIVATE c_std_11)
     target_link_libraries(interpreter-test-cdp_protocol PRIVATE quickjs-turbo::qjs-cdp)
+    if(CMAKE_SYSTEM_NAME STREQUAL "WASI")
+        target_link_options(interpreter-test-cdp_protocol PRIVATE -Wl,-z,stack-size=1048576)
+    endif()
     add_test(NAME interpreter-cdp-protocol COMMAND interpreter-test-cdp_protocol)
 
     if(Python3_EXECUTABLE

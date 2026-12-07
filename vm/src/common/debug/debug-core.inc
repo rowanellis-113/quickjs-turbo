@@ -4138,6 +4138,21 @@ JS_EXTERN int QJS_DebugSetInterruptCallback(JSRuntime *rt, QJSDebugInterruptCall
     return 0;
 }
 
+JS_EXTERN int QJS_DebugClearInterruptCallbackIfOwner(JSRuntime *rt, QJSDebugInterruptCallback cb,
+                                                     void *opaque)
+{
+    if (!rt)
+        return -1;
+    if (rt->debugger && rt->debugger->interrupt_cb == cb &&
+        rt->debugger->interrupt_opaque == opaque) {
+        rt->debugger->interrupt_cb = NULL;
+        rt->debugger->interrupt_opaque = NULL;
+        qjs_dbg_store_release(&rt->debugger->interrupt_pending, 0u);
+        return 1;
+    }
+    return 0;
+}
+
 JS_EXTERN void QJS_DebugSignalInterrupt(JSRuntime *rt)
 {
     QJSDebugHost *host;

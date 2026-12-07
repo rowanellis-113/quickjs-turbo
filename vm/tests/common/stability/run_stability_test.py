@@ -18,7 +18,13 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
         description="Run a stability test requiring rc==0 and marker match"
     )
-    ap.add_argument("--expect-regex", required=True, help="Regex that must match stdout")
+    ap.add_argument("--expect-regex", required=True, help="Regex that must match target output")
+    ap.add_argument(
+        "--stream",
+        choices=("stdout", "stderr", "both"),
+        default="stdout",
+        help="Output stream to match against --expect-regex (default: stdout)",
+    )
     ap.add_argument("cmd", nargs=argparse.REMAINDER, help="Command after '--'")
     args = ap.parse_args(argv)
 
@@ -44,9 +50,16 @@ def main(argv: list[str] | None = None) -> int:
         )
         return proc.returncode if proc.returncode > 0 else 128 + abs(proc.returncode)
 
-    if not re.search(args.expect_regex, proc.stdout):
+    if args.stream == "stdout":
+        haystack = proc.stdout
+    elif args.stream == "stderr":
+        haystack = proc.stderr
+    else:
+        haystack = proc.stdout + proc.stderr
+
+    if not re.search(args.expect_regex, haystack):
         print(
-            f"STABILITY_WRAPPER_FAIL: expected marker /{args.expect_regex}/ not found in stdout",
+            f"STABILITY_WRAPPER_FAIL: expected marker /{args.expect_regex}/ not found in {args.stream}",
             file=sys.stderr,
         )
         return 1

@@ -328,6 +328,8 @@ JS_EXTERN int QJS_DebugSetRuntimeCleanup(JSRuntime *rt, JSContext *primary_ctx,
                                          QJSDebugRuntimeCleanupCallback cb, void *opaque);
 JS_EXTERN int QJS_DebugSetInterruptCallback(JSRuntime *rt, QJSDebugInterruptCallback cb,
                                             void *opaque);
+JS_EXTERN int QJS_DebugClearInterruptCallbackIfOwner(JSRuntime *rt, QJSDebugInterruptCallback cb,
+                                                     void *opaque);
 JS_EXTERN void QJS_DebugSignalInterrupt(JSRuntime *rt);
 
 /* Isolated global eval / function call with dual-exception & backtrace preservation. */
@@ -387,6 +389,7 @@ typedef struct QJSCdpServerOptions {
 /* Layer 2: Transport-agnostic CDP Protocol Session. */
 QJS_CDP_EXTERN QJSCdpSession *QJS_CdpCreate(JSContext *ctx, QJSCdpSendFn send_fn,
                                             QJSCdpPumpFn pump_fn, void *opaque);
+QJS_CDP_EXTERN void *QJS_CdpGetOpaque(const QJSCdpSession *session);
 QJS_CDP_EXTERN void QJS_CdpDestroy(QJSCdpSession *session);
 QJS_CDP_EXTERN int QJS_CdpOnClientConnected(QJSCdpSession *session);
 QJS_CDP_EXTERN void QJS_CdpOnClientDisconnected(QJSCdpSession *session);

@@ -1311,6 +1311,7 @@ class UnifiedBenchAndChartTests(unittest.TestCase):
                 capture_output=True,
                 text=True,
                 encoding="utf-8",
+                errors="replace",
             )
             self.assertNotEqual(res1.returncode, 0)
             self.assertIn("Wasm footprint badge mismatch", res1.stderr)
@@ -1328,6 +1329,7 @@ class UnifiedBenchAndChartTests(unittest.TestCase):
                 capture_output=True,
                 text=True,
                 encoding="utf-8",
+                errors="replace",
             )
             self.assertNotEqual(res2.returncode, 0)
             self.assertIn("latest summary mismatch", res2.stderr)
@@ -1353,6 +1355,128 @@ class UnifiedBenchAndChartTests(unittest.TestCase):
             self.assertIn("v0.17.0-turbo.10", notes_text)
             self.assertIn("@FoxNick", notes_text)
             self.assertIn("@wangcch", notes_text)
+
+        dbg_wf = (repo_root / ".github" / "workflows" / "debugger.yml").read_text(encoding="utf-8")
+        self.assertIn("wasm32-wasi-debugger:", dbg_wf)
+        self.assertIn('assert d["effective"] == "WASM32_TURBO"', dbg_wf)
+        self.assertIn("interpreter-wasi-cdp-reactor", dbg_wf)
+        self.assertIn("interpreter-wasi-cdp-shipped", dbg_wf)
+        self.assertIn("interpreter-wasi-cdp-shipped-off", dbg_wf)
+        self.assertIn("NODE_WASI_OK", dbg_wf)
+        self.assertIn("v*-turbo.*", dbg_wf)
+
+        stab_wf = (repo_root / ".github" / "workflows" / "stability.yml").read_text(encoding="utf-8")
+        self.assertIn("v*-turbo.*", stab_wf)
+
+        # Verify run_stability_test.py --stream both rejects non-zero exit & 0/0 counts.
+        wrapper = repo_root / "vm" / "tests" / "common" / "stability" / "run_stability_test.py"
+        w_fail_rc = subprocess.run(
+            [
+                sys.executable,
+                "-B",
+                str(wrapper),
+                "--stream",
+                "both",
+                "--expect-regex",
+                "Result: 0/122 errors",
+                "--",
+                sys.executable,
+                "-c",
+                "import sys; sys.stderr.write('Result: 0/122 errors\\n'); sys.exit(23)",
+            ],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        )
+        self.assertEqual(w_fail_rc.returncode, 23)
+        w_fail_zero = subprocess.run(
+            [
+                sys.executable,
+                "-B",
+                str(wrapper),
+                "--stream",
+                "both",
+                "--expect-regex",
+                "Result: 0/122 errors",
+                "--",
+                sys.executable,
+                "-c",
+                "import sys; sys.stderr.write('Result: 0/0 errors\\n')",
+            ],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        )
+        self.assertNotEqual(w_fail_zero.returncode, 0)
+        w_ok = subprocess.run(
+            [
+                sys.executable,
+                "-B",
+                str(wrapper),
+                "--stream",
+                "both",
+                "--expect-regex",
+                "Result: 0/122 errors",
+                "--",
+                sys.executable,
+                "-c",
+                "import sys; sys.stderr.write('Result: 0/122 errors, 9 excluded\\n')",
+            ],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        )
+        self.assertEqual(w_ok.returncode, 0, w_ok.stderr)
+
+        # Upstream QuickJS-NG test suite wiring & Test262 backend enforcement.
+        t262_wf = (repo_root / ".github" / "workflows" / "test262.yml").read_text(encoding="utf-8")
+        for backend in (
+            "LINUX_X86_64",
+            "LINUX_AARCH64",
+            "WIN_X86_64",
+            "MACOS_ARM64",
+            "MACOS_X86_64",
+            "PORTABLE",
+        ):
+            self.assertIn(f"--expect-backend {backend}", t262_wf)
+
+        common_tests = (repo_root / "vm" / "cmake" / "common" / "InterpreterTests.cmake").read_text(
+            encoding="utf-8"
+        )
+        for name in ("upstream-tests-suite", "upstream-lre", "upstream-function-source"):
+            self.assertIn(name, common_tests)
+
+        cmakelists = (repo_root / "vm" / "CMakeLists.txt").read_text(encoding="utf-8")
+        self.assertIn("if(qjs_use_turbo_regexp)", cmakelists)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            fake_runner = tmp_dir / "run-test262"
+            fake_runner.write_text("#!/bin/sh\n", encoding="utf-8")
+            (tmp_dir / "interpreter-backend.json").write_text(
+                json.dumps({"effective": "PORTABLE"}), encoding="utf-8"
+            )
+            bad_be = subprocess.run(
+                [
+                    sys.executable,
+                    "-B",
+                    str(repo_root / "vm" / "ci" / "verify_test262.py"),
+                    "--runner",
+                    str(fake_runner),
+                    "--expect-backend",
+                    "LINUX_X86_64",
+                    "--skip-corpus-pin",
+                    "--name",
+                    "neg-backend",
+                    "--output",
+                    str(tmp_dir / "report.json"),
+                ],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+            )
+            self.assertNotEqual(bad_be.returncode, 0)
+            self.assertIn("effective backend 'PORTABLE' != expected 'LINUX_X86_64'", bad_be.stderr)
 
 
 if __name__ == "__main__":

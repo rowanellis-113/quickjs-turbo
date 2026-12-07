@@ -265,6 +265,7 @@ typedef struct SignalThreadArg {
     int last_rc;
 } SignalThreadArg;
 
+#if !defined(__wasi__) && !defined(__EMSCRIPTEN__)
 #if defined(_WIN32)
 static DWORD WINAPI signal_thread_fn(LPVOID arg)
 {
@@ -283,6 +284,7 @@ static void *signal_thread_fn(void *arg)
     a->last_rc = QJS_DebugSignalPause(a->sig);
     return NULL;
 }
+#endif
 #endif
 
 typedef struct CrossThreadState {
@@ -345,6 +347,7 @@ static void test_cross_thread_and_turbo_options(void)
     st1.reattach_cbs = cbs;
     st1.reattach_state = &st2;
 
+#if !defined(__wasi__) && !defined(__EMSCRIPTEN__)
     CHECK(QJS_DebugAttach(rt, ctx, &cbs, &st1) == 0);
     sig1 = QJS_DebugAcquireSignal(rt);
     CHECK(sig1 != NULL);
@@ -412,6 +415,14 @@ static void test_cross_thread_and_turbo_options(void)
 
     QJS_DebugReleaseSignal(sig1);
     QJS_DebugDetach(rt);
+#else
+    (void)st1;
+    (void)st2;
+    (void)sig1;
+    (void)targ1;
+    (void)targ_late;
+    (void)v;
+#endif
 
     /* 2B: Detach inside active JS_CallInternalDebug frames + update JS_SetRuntimeTurboOptions,
      *     verify unwinding old frames NEVER overwrites the host's post-detach setting! */
@@ -2635,6 +2646,7 @@ typedef struct M4SamplerArg {
 #endif
 } M4SamplerArg;
 
+#if !defined(__wasi__) && !defined(__EMSCRIPTEN__)
 static int m4_sampler_should_stop(M4SamplerArg *a)
 {
 #if defined(_WIN32)
@@ -2673,6 +2685,7 @@ static void *m4_sampler_thread_fn(void *arg)
     }
     return NULL;
 }
+#endif
 #endif
 
 typedef struct M4HeapBuf {
@@ -3635,6 +3648,7 @@ static void test_m4_profiler_and_heap_snapshot(void)
         CHECK(QJS_GetTurboInfo(rt, &ti1) == 0);
         CHECK(ti1.native_vm_active == ti0.native_vm_active);
 
+#if !defined(__wasi__) && !defined(__EMSCRIPTEN__)
         sig = QJS_DebugAcquireSignal(rt);
         CHECK(sig != NULL);
         memset(&sarg, 0, sizeof(sarg));
@@ -3743,6 +3757,11 @@ static void test_m4_profiler_and_heap_snapshot(void)
                 }
             }
         }
+#else
+        (void)sig;
+        (void)sarg;
+        (void)v;
+#endif
 
         /* Verify toggling debug_interp back to 1 deoptimizes, and 0 restores native_vm_active. */
         QJS_DebugSetDebugInterpEnabled(rt, 1);
