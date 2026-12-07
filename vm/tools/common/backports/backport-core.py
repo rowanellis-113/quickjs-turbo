@@ -2326,6 +2326,134 @@ fixes.append(
     )
 )
 
+# Single-slot per-thread cache for pure Gregorian calendar decomposition in get_date_fields.
+# Local timezone offset tz = -getTimezoneOffset(d) is ALWAYS computed fresh before cache lookup,
+# so mid-process TZ / tzset() switches take effect immediately on the very next call.
+date_cache_old = "    /* result is >= 0, we can use % */\n    h = math_mod(d, 86400000);"
+date_cache_new = (
+    "    /* result is >= 0, we can use % */ QjsDateFieldsCache *qjs_dc = qjs_date_fields_cache_tls_ptr(); if (likely(qjs_dc->valid && qjs_dc->d == d)) { memcpy(fields, qjs_dc->fields, 8 * sizeof(double)); fields[8] = tz; return true; }\n"
+    "    h = math_mod(d, 86400000);"
+)
+date_store_old = "    fields[8] = tz;\n    return true;"
+date_store_new = (
+    "    fields[8] = tz;\n"
+    "    qjs_dc->d = d; memcpy(qjs_dc->fields, fields, 8 * sizeof(double)); qjs_dc->valid = 1; return true;"
+)
+if patched.count(date_cache_old) != 1 or patched.count(date_store_old) != 1:
+    raise ValueError("get_date_fields cache anchor changed")
+patched = patched.replace(date_cache_old, date_cache_new, 1).replace(
+    date_store_old, date_store_new, 1
+)
+fixes.append(
+    dict(
+        mechanism="Single-slot get_date_fields pure calendar decomposition cache (fresh TZ offset)",
+        source="tools/common/backports/backport-core.py",
+    )
+)
+
+# W4B: Route js_compile_regexp through TLS compiled-bytecode cache.
+re_compile_decl_old = (
+    "static JSValue js_compile_regexp(JSContext *ctx, JSValueConst pattern,\n"
+    "                                 JSValueConst flags)\n{"
+)
+re_compile_decl_new = (
+    "static uint8_t *qjs_lre_compile_cached(int *, char *, int, const char *, size_t, int, JSContext *); static JSValue js_compile_regexp(JSContext *ctx, JSValueConst pattern,\n"
+    "                                 JSValueConst flags)\n{"
+)
+re_compile_old = (
+    "    re_bytecode_buf = lre_compile(&re_bytecode_len, error_msg,\n"
+    "                                  sizeof(error_msg), str, len, re_flags, ctx);"
+)
+re_compile_new = (
+    "    re_bytecode_buf = qjs_lre_compile_cached(&re_bytecode_len, error_msg,\n"
+    "                                  sizeof(error_msg), str, len, re_flags, ctx);"
+)
+if patched.count(re_compile_decl_old) != 1 or patched.count(re_compile_old) != 1:
+    raise ValueError("js_compile_regexp cache anchor changed")
+patched = patched.replace(re_compile_decl_old, re_compile_decl_new, 1).replace(
+    re_compile_old, re_compile_new, 1
+)
+fixes.append(
+    dict(
+        mechanism="TLS compiled-RegExp bytecode cache in js_compile_regexp",
+        source="src/common/internal/framework-fastpaths.inc",
+    )
+)
+
+# W5B: Fast multi-arg 8-bit String.fromCharCode avoiding StringBuffer/realloc.
+from_cc_old = (
+    "static JSValue js_string_fromCharCode(JSContext *ctx, JSValueConst this_val,\n"
+    "                                      int argc, JSValueConst *argv)\n"
+    "{\n"
+    "    int i;\n"
+    "    StringBuffer b_s, *b = &b_s;"
+)
+from_cc_new = (
+    "static JSValue qjs_string_from_char_code_fast(JSContext *ctx, int argc, JSValueConst *argv); static JSValue js_string_fromCharCode(JSContext *ctx, JSValueConst this_val,\n"
+    "                                      int argc, JSValueConst *argv)\n"
+    "{\n"
+    "    int i; { JSValue fast_fc = qjs_string_from_char_code_fast(ctx, argc, argv); if (!JS_IsUninitialized(fast_fc)) return fast_fc; }\n"
+    "    StringBuffer b_s, *b = &b_s;"
+)
+if patched.count(from_cc_old) != 1:
+    raise ValueError("js_string_fromCharCode fast-path anchor changed")
+patched = patched.replace(from_cc_old, from_cc_new, 1)
+fixes.append(
+    dict(
+        mechanism="Multi-arg 8-bit String.fromCharCode fast path",
+        source="src/common/internal/framework-fastpaths.inc",
+    )
+)
+
+# W6A-3: Fast {value, done} / {done, value} unpack in JS_IteratorNext.
+iter_unpack_old = (
+    "    } else {\n"
+    "        done_val = JS_GetProperty(ctx, obj, JS_ATOM_done);\n"
+    "        if (JS_IsException(done_val))\n"
+    "            goto fail;\n"
+    "        *pdone = JS_ToBoolFree(ctx, done_val);\n"
+    "        value = JS_UNDEFINED;\n"
+    "        if (!*pdone) {\n"
+    "            value = JS_GetProperty(ctx, obj, JS_ATOM_value);\n"
+    "        }\n"
+    "        JS_FreeValue(ctx, obj);\n"
+    "        return value;\n"
+    "    }"
+)
+iter_unpack_new = (
+    "    } else { if (likely(qjs_iterator_unpack_fast(obj, &value, pdone))) { JS_FreeValue(ctx, obj); return value; }\n"
+    "        done_val = JS_GetProperty(ctx, obj, JS_ATOM_done);\n"
+    "        if (JS_IsException(done_val))\n"
+    "            goto fail;\n"
+    "        *pdone = JS_ToBoolFree(ctx, done_val);\n"
+    "        value = JS_UNDEFINED;\n"
+    "        if (!*pdone) {\n"
+    "            value = JS_GetProperty(ctx, obj, JS_ATOM_value);\n"
+    "        }\n"
+    "        JS_FreeValue(ctx, obj);\n"
+    "        return value;\n"
+    "    }"
+)
+iter_decl_old = (
+    "static JSValue JS_IteratorNext(JSContext *ctx, JSValueConst enum_obj,\n"
+    "                               JSValueConst method,"
+)
+iter_decl_new = (
+    "static bool qjs_iterator_unpack_fast(JSValueConst obj, JSValue *out_val, int *pdone); static JSValue JS_IteratorNext(JSContext *ctx, JSValueConst enum_obj,\n"
+    "                               JSValueConst method,"
+)
+if patched.count(iter_unpack_old) != 1 or patched.count(iter_decl_old) != 1:
+    raise ValueError("JS_IteratorNext fast-path anchor changed")
+patched = patched.replace(iter_decl_old, iter_decl_new, 1).replace(
+    iter_unpack_old, iter_unpack_new, 1
+)
+fixes.append(
+    dict(
+        mechanism="Fast {value,done} unpack in JS_IteratorNext",
+        source="src/common/internal/framework-fastpaths.inc",
+    )
+)
+
 if args.debugger:
     from debugger import core_overlay as debugger_overlay
 

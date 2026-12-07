@@ -87,7 +87,9 @@ static inline void js_hybrid_free_rt_fast(JSRuntime *rt, void *ptr)
             JSArena *ar =
                 (JSArena *)((uint8_t *)b - (size_t)block_size * block_idx - sizeof(JSArena));
             JSMallocState *s = &rt->malloc_state;
-            if (likely(free_size <= s->malloc_size && ar->n_used_blocks > 1)) {
+            if (likely(free_size <= s->malloc_size &&
+                       (ar->n_used_blocks > 1 ||
+                        (rt->fast_pool_ok && ar->free_link.next == ar->free_link.prev)))) {
                 s->malloc_count--;
                 s->malloc_size -= free_size;
                 b->u.free_next = ar->first_free_block;
@@ -191,7 +193,8 @@ static QJS_HYBRID_INLINE void js_hybrid_free_rt_batched(JSRuntime *rt, void *ptr
             size_t free_size = (size_t)block_size - sizeof(JSMallocBlockHeader) + MALLOC_OVERHEAD;
             JSArena *ar =
                 (JSArena *)((uint8_t *)b - (size_t)block_size * block_idx - sizeof(JSArena));
-            if (likely(ar->n_used_blocks > 1)) {
+            if (likely(ar->n_used_blocks > 1 ||
+                       (rt->fast_pool_ok && ar->free_link.next == ar->free_link.prev))) {
                 b->u.free_next = ar->first_free_block;
                 ar->first_free_block = block_idx;
                 if (unlikely(ar->n_used_blocks == ar->n_blocks))
@@ -261,6 +264,8 @@ static QJS_HYBRID_INLINE void js_hybrid_drop_val_fast(JSRuntime *rt, JSValue v,
 }
 
 /* Iterative O(1)-C-stack synchronous LIFO destruction using link.next after unlink. */
+static void *qjs_hybrid_take_promise_func_data(JSObject *o, JSValue *out_promise,
+                                               void **out_sr_free);
 static no_inline void js_hybrid_free_object_root(JSRuntime *rt, JSGCObjectHeader *root)
 {
     JSGCObjectHeader *cur, *stack = NULL;
@@ -353,6 +358,148 @@ static no_inline void js_hybrid_free_object_root(JSRuntime *rt, JSGCObjectHeader
                         js_hybrid_free_rt_batched(rt, vals, &stack, &freed_count, &freed_size);
                 }
 
+                js_hybrid_free_rt_batched(rt, obj, &stack, &freed_count, &freed_size);
+                if (unlikely(report))
+                    fast_frees++;
+            } else if (likely(cid == JS_CLASS_BYTECODE_FUNCTION && !obj->first_weak_ref &&
+                              !obj->u.func.home_object && !obj->is_prototype)) {
+                JSShape *sh;
+                JSShapeProperty *pr;
+                JSProperty *prop;
+                uint32_t i, prop_count;
+                JSFunctionBytecode *b;
+                JSVarRef **var_refs;
+
+                obj->free_mark = 1;
+                sh = obj->shape;
+                prop = obj->prop;
+                prop_count = (uint32_t)sh->prop_count;
+                if (likely(prop_count)) {
+                    pr = get_shape_prop(sh);
+                    for (i = 0; i < prop_count; i++) {
+                        if (unlikely(pr[i].flags & JS_PROP_TMASK)) {
+                            js_hybrid_flush_malloc(rt, &freed_count, &freed_size);
+                            rt->hybrid_free_stack = stack;
+                            free_property(rt, &prop[i], pr[i].flags);
+                            stack = rt->hybrid_free_stack;
+                        } else {
+                            js_hybrid_drop_val_fast(rt, prop[i].u.value, &next_cur, &stack,
+                                                    &freed_count, &freed_size);
+                        }
+                    }
+                }
+#ifdef QJS_HYBRID_INLINE_PROPERTIES
+                if (prop && !qjs_inline_property_current(obj))
+                    js_hybrid_free_rt_batched(rt, prop, &stack, &freed_count, &freed_size);
+#else
+                if (prop)
+                    js_hybrid_free_rt_batched(rt, prop, &stack, &freed_count, &freed_size);
+#endif
+                b = obj->u.func.function_bytecode;
+                if (likely(b != NULL)) {
+                    var_refs = obj->u.func.var_refs;
+                    if (var_refs) {
+                        int nrefs = b->closure_var_count;
+                        for (int k = 0; k < nrefs; k++) {
+                            JSVarRef *vr = var_refs[k];
+                            if (likely(vr && JS_REF_COUNT(vr) > 1)) {
+                                --JS_REF_COUNT(vr);
+                            } else if (vr && vr->is_detached) {
+                                /* W6A: Inline detached JSVarRef destruction without flush/call. */
+                                list_del(&vr->header.link);
+                                js_hybrid_drop_val_fast(rt, vr->value, &next_cur, &stack,
+                                                        &freed_count, &freed_size);
+                                js_hybrid_free_rt_batched(rt, vr, &stack, &freed_count,
+                                                          &freed_size);
+                            } else if (vr) {
+                                js_hybrid_flush_malloc(rt, &freed_count, &freed_size);
+                                rt->hybrid_free_stack = stack;
+                                free_var_ref(rt, vr);
+                                stack = rt->hybrid_free_stack;
+                            }
+                        }
+                        if (!(obj->turbo_obj_flags & 64))
+                            js_hybrid_free_rt_batched(rt, var_refs, &stack, &freed_count,
+                                                      &freed_size);
+                    }
+                    if (likely(JS_REF_COUNT(b) > 1)) {
+                        --JS_REF_COUNT(b);
+                    } else {
+                        js_hybrid_flush_malloc(rt, &freed_count, &freed_size);
+                        rt->hybrid_free_stack = stack;
+                        JS_FreeValueRT(rt, JS_MKPTR(JS_TAG_FUNCTION_BYTECODE, b));
+                        stack = rt->hybrid_free_stack;
+                    }
+                }
+#ifdef QJS_PROPERTY_IC
+                {
+                    int32_t sh_rc = --JS_REF_COUNT(sh);
+                    if (unlikely(sh_rc <= (int32_t)js_property_ic_shape_refs(sh))) {
+                        js_hybrid_flush_malloc(rt, &freed_count, &freed_size);
+                        rt->hybrid_free_stack = stack;
+                        if (sh_rc <= 0)
+                            js_free_shape0(rt, sh);
+                        else if ((uint32_t)sh_rc == js_property_ic_shape_refs(sh))
+                            js_property_ic_shape_released(rt, sh);
+                        stack = rt->hybrid_free_stack;
+                    }
+                }
+#else
+                if (unlikely(--JS_REF_COUNT(sh) <= 0)) {
+                    js_hybrid_flush_malloc(rt, &freed_count, &freed_size);
+                    rt->hybrid_free_stack = stack;
+                    js_free_shape0(rt, sh);
+                    stack = rt->hybrid_free_stack;
+                }
+#endif
+                js_hybrid_free_rt_batched(rt, obj, &stack, &freed_count, &freed_size);
+                if (unlikely(report))
+                    fast_frees++;
+            } else if ((cid == JS_CLASS_PROMISE_RESOLVE_FUNCTION ||
+                        cid == JS_CLASS_PROMISE_REJECT_FUNCTION) &&
+                       !obj->first_weak_ref && !obj->is_prototype && obj->shape->prop_count == 0) {
+                /* W6A: Fast inline Promise resolving function destruction (targets p-limit/async). */
+                JSShape *sh = obj->shape;
+                JSProperty *prop = obj->prop;
+                JSValue pval = JS_UNDEFINED;
+                void *sr_free = NULL;
+                void *pfd = qjs_hybrid_take_promise_func_data(obj, &pval, &sr_free);
+
+                obj->free_mark = 1;
+#ifdef QJS_HYBRID_INLINE_PROPERTIES
+                if (prop && !qjs_inline_property_current(obj))
+                    js_hybrid_free_rt_batched(rt, prop, &stack, &freed_count, &freed_size);
+#else
+                if (prop)
+                    js_hybrid_free_rt_batched(rt, prop, &stack, &freed_count, &freed_size);
+#endif
+                if (likely(pfd != NULL)) {
+                    if (sr_free)
+                        js_hybrid_free_rt_batched(rt, sr_free, &stack, &freed_count, &freed_size);
+                    js_hybrid_drop_val_fast(rt, pval, &next_cur, &stack, &freed_count, &freed_size);
+                    js_hybrid_free_rt_batched(rt, pfd, &stack, &freed_count, &freed_size);
+                }
+#ifdef QJS_PROPERTY_IC
+                {
+                    int32_t sh_rc = --JS_REF_COUNT(sh);
+                    if (unlikely(sh_rc <= (int32_t)js_property_ic_shape_refs(sh))) {
+                        js_hybrid_flush_malloc(rt, &freed_count, &freed_size);
+                        rt->hybrid_free_stack = stack;
+                        if (sh_rc <= 0)
+                            js_free_shape0(rt, sh);
+                        else if ((uint32_t)sh_rc == js_property_ic_shape_refs(sh))
+                            js_property_ic_shape_released(rt, sh);
+                        stack = rt->hybrid_free_stack;
+                    }
+                }
+#else
+                if (unlikely(--JS_REF_COUNT(sh) <= 0)) {
+                    js_hybrid_flush_malloc(rt, &freed_count, &freed_size);
+                    rt->hybrid_free_stack = stack;
+                    js_free_shape0(rt, sh);
+                    stack = rt->hybrid_free_stack;
+                }
+#endif
                 js_hybrid_free_rt_batched(rt, obj, &stack, &freed_count, &freed_size);
                 if (unlikely(report))
                     fast_frees++;

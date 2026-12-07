@@ -2,6 +2,55 @@
  * No opcode/serialized input/frame layout changes. No VM allocation or JS
  * runs between the live protocol proof and the owned argument snapshot.
  */
+#ifndef QJS_CORE_FAST_TLS_VAR
+#ifdef QJS_FAST_TLS_VAR
+#define QJS_CORE_FAST_TLS_VAR(type, name, bytes) QJS_FAST_TLS_VAR(type, name, bytes)
+#elif defined(_MSC_VER)
+#define QJS_CORE_FAST_TLS_VAR(type, name, bytes)                                                   \
+    static __declspec(thread) type name;                                                           \
+    static inline type *name##_tls_ptr(void)                                                       \
+    {                                                                                              \
+        return &name;                                                                              \
+    }
+#elif defined(__wasi__) && !defined(_REENTRANT)
+#define QJS_CORE_FAST_TLS_VAR(type, name, bytes)                                                   \
+    static type name;                                                                              \
+    static inline type *name##_tls_ptr(void)                                                       \
+    {                                                                                              \
+        return &name;                                                                              \
+    }
+#elif defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L && !defined(__STDC_NO_THREADS__)
+#define QJS_CORE_FAST_TLS_VAR(type, name, bytes)                                                   \
+    static _Thread_local type name;                                                                \
+    static inline type *name##_tls_ptr(void)                                                       \
+    {                                                                                              \
+        return &name;                                                                              \
+    }
+#elif defined(__GNUC__)
+#define QJS_CORE_FAST_TLS_VAR(type, name, bytes)                                                   \
+    static __thread type name;                                                                     \
+    static inline type *name##_tls_ptr(void)                                                       \
+    {                                                                                              \
+        return &name;                                                                              \
+    }
+#else
+#define QJS_CORE_FAST_TLS_VAR(type, name, bytes)                                                   \
+    static type name;                                                                              \
+    static inline type *name##_tls_ptr(void)                                                       \
+    {                                                                                              \
+        return &name;                                                                              \
+    }
+#endif
+#endif
+
+typedef struct QjsDateFieldsCache {
+    double fields[8];
+    int64_t d;
+    int valid;
+} QjsDateFieldsCache;
+
+QJS_CORE_FAST_TLS_VAR(QjsDateFieldsCache, qjs_date_fields_cache, 96)
+
 static int check_function(JSContext *ctx, JSValueConst obj);
 #define CORE_SPREAD_ARGV_CAP 16u /* Fixed, bounded C scratch; larger calls fall back. */
 #if defined(_MSC_VER)

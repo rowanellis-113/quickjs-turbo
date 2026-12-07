@@ -817,7 +817,7 @@ def _patch_regexp_header(text):
     )
     return replace_exact(
         text,
-        "QJS_FAST_TLS_VAR(js_linux_regexp_empty_proto_cache_t, js_linux_regexp_empty_cache, 96)",
+        "QJS_FAST_TLS_VAR(js_linux_regexp_empty_proto_cache_t, js_linux_regexp_empty_cache, 192)",
         '#include "macos-arm64-tls-ic.h"\n'
         "QJS_MACOS_TLS_ASSERT_SLOT(js_linux_regexp_empty_proto_cache_t, 1,\n"
         "                          QJS_MACOS_TLS_SIZE_LINUX_RE_EMPTY_CACHE,\n"

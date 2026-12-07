@@ -24,8 +24,8 @@ TLS_SLOTS = (
     ("priv_field_cache", "unsigned char", 6144, 1, 16, None),
     ("str_key_cache", "unsigned char", 8192, 1, 16, None),
     ("str_atom_cache", "unsigned char", 6144, 1, 16, None),
-    ("regexp_empty_cache", "unsigned char", 128, 1, 16, None),
-    ("linux_re_empty_cache", "unsigned char", 128, 1, 16, None),
+    ("regexp_empty_cache", "unsigned char", 192, 1, 16, None),
+    ("linux_re_empty_cache", "unsigned char", 192, 1, 16, None),
     ("va_cache", "unsigned char", 1536, 1, 16, None),
     ("json_decline_tok", "unsigned char", 32, 1, 16, None),
 )

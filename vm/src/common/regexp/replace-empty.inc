@@ -43,8 +43,13 @@ static JSShapeProperty *js_regexp_empty_property(JSProperty **property, JSObject
 typedef struct js_regexp_empty_proto_cache {
     JSContext *ctx;
     uint64_t epoch;
+    uint64_t mega_epoch;
     JSObject *proto;
     JSShape *proto_shape;
+    JSObject *ctor_obj;
+    JSObject *exec_obj;
+    JSObject *flags_getter;
+    JSObject *flag_getters[8];
     uint32_t proto_prop_count;
     uint32_t ctor_slot;
     uint32_t exec_slot;
@@ -70,7 +75,7 @@ typedef struct js_regexp_empty_proto_cache {
 #endif
 #endif
 
-QJS_FAST_TLS_VAR(js_regexp_empty_proto_cache_t, js_regexp_empty_cache, 96)
+QJS_FAST_TLS_VAR(js_regexp_empty_proto_cache_t, js_regexp_empty_cache, 192)
 #endif
 
 static bool js_regexp_empty_guard(JSContext *ctx, JSValueConst receiver, JSValueConst input,
@@ -116,52 +121,39 @@ static bool js_regexp_empty_guard(JSContext *ctx, JSValueConst receiver, JSValue
 #ifdef QJS_PROPERTY_IC
     {
         uint64_t epoch = ctx->rt->property_ic_epoch;
+        uint64_t mega_epoch = ctx->rt->property_ic_mega_epoch;
         JSShape *osh = object->shape;
         JSShape *psh = proto->shape;
         js_regexp_empty_proto_cache_t *c = js_regexp_empty_cache_tls_ptr();
-        if (likely(epoch && osh->prop_count == 1 && !osh->deleted_prop_count && !proto->is_exotic &&
-                   proto->is_prototype && c->ctx == ctx && c->epoch == epoch && c->proto == proto &&
-                   c->proto_shape == psh && c->proto_prop_count == (uint32_t)psh->prop_count &&
-                   !psh->deleted_prop_count)) {
+        if (likely(epoch && mega_epoch && osh->prop_count == 1 && !osh->deleted_prop_count &&
+                   !proto->is_exotic && proto->is_prototype && c->ctx == ctx && c->epoch == epoch &&
+                   c->mega_epoch == mega_epoch && c->proto == proto && c->proto_shape == psh &&
+                   c->proto_prop_count == (uint32_t)psh->prop_count && !psh->deleted_prop_count)) {
             JSShapeProperty *own0 = get_shape_prop(osh);
             if (likely(own0->atom == JS_ATOM_lastIndex &&
                        (own0->flags & JS_PROP_TMASK) == JS_PROP_NORMAL &&
                        JS_VALUE_GET_TAG(object->prop[0].u.value) == JS_TAG_INT &&
                        (!(bits & LRE_FLAG_GLOBAL) || (own0->flags & JS_PROP_WRITABLE)))) {
                 JSProperty *pprop = proto->prop;
+                JSValue ctor_v = pprop[c->ctor_slot].u.value;
                 JSValue exec_v = pprop[c->exec_slot].u.value;
-                JSObject *fg = pprop[c->flags_slot].u.getset.getter;
-#ifdef QJS_REGEXP_EMPTY_NATIVE
-                bool exec_ok = JS_IsCFunction(ctx, exec_v, JS_FrameRegExpExec, 0);
-                bool fg_ok = fg && fg->class_id == JS_CLASS_C_FUNCTION &&
-                             fg->u.cfunc.cproto == JS_CFUNC_getter && fg->u.cfunc.realm == ctx &&
-                             (fg->u.cfunc.c_function.getter == js_regexp_get_flags ||
-                              fg->u.cfunc.c_function.getter == JS_RegExpOwnedFlags);
-#else
-                bool exec_ok = JS_IsCFunction(ctx, exec_v, js_regexp_exec, 0);
-                bool fg_ok = fg && fg->class_id == JS_CLASS_C_FUNCTION &&
-                             fg->u.cfunc.cproto == JS_CFUNC_getter && fg->u.cfunc.realm == ctx &&
-                             fg->u.cfunc.c_function.getter == js_regexp_get_flags;
-#endif
-                if (likely(js_same_value(ctx, pprop[c->ctor_slot].u.value, ctx->regexp_ctor) &&
-                           exec_ok && JS_VALUE_GET_OBJ(exec_v)->u.cfunc.realm == ctx && fg_ok)) {
-                    bool ok = true;
-                    for (unsigned i = 0; i < countof(flags); i++) {
-                        JSObject *g = pprop[c->flag_slots[i]].u.getset.getter;
-                        if (unlikely(!g || g->class_id != JS_CLASS_C_FUNCTION ||
-                                     g->u.cfunc.cproto != JS_CFUNC_getter_magic ||
-                                     g->u.cfunc.realm != ctx ||
-                                     g->u.cfunc.c_function.getter_magic != js_regexp_get_flag ||
-                                     g->u.cfunc.magic != flags[i].mask)) {
-                            ok = false;
-                            break;
-                        }
-                    }
-                    if (likely(ok)) {
-                        *last_index = &object->prop[0];
-                        *regexp_flags = bits;
-                        return true;
-                    }
+                if (likely(JS_VALUE_GET_TAG(ctor_v) == JS_TAG_OBJECT &&
+                           JS_VALUE_GET_OBJ(ctor_v) == c->ctor_obj &&
+                           JS_VALUE_GET_OBJ(ctx->regexp_ctor) == c->ctor_obj &&
+                           JS_VALUE_GET_TAG(exec_v) == JS_TAG_OBJECT &&
+                           JS_VALUE_GET_OBJ(exec_v) == c->exec_obj &&
+                           pprop[c->flags_slot].u.getset.getter == c->flags_getter &&
+                           pprop[c->flag_slots[0]].u.getset.getter == c->flag_getters[0] &&
+                           pprop[c->flag_slots[1]].u.getset.getter == c->flag_getters[1] &&
+                           pprop[c->flag_slots[2]].u.getset.getter == c->flag_getters[2] &&
+                           pprop[c->flag_slots[3]].u.getset.getter == c->flag_getters[3] &&
+                           pprop[c->flag_slots[4]].u.getset.getter == c->flag_getters[4] &&
+                           pprop[c->flag_slots[5]].u.getset.getter == c->flag_getters[5] &&
+                           pprop[c->flag_slots[6]].u.getset.getter == c->flag_getters[6] &&
+                           pprop[c->flag_slots[7]].u.getset.getter == c->flag_getters[7])) {
+                    *last_index = &object->prop[0];
+                    *regexp_flags = bits;
+                    return true;
                 }
             }
         }
@@ -220,7 +212,8 @@ static bool js_regexp_empty_guard(JSContext *ctx, JSValueConst receiver, JSValue
             return false;
     }
 #ifdef QJS_PROPERTY_IC
-    if (ctx->rt->property_ic_epoch && !proto->is_exotic && !proto->shape->deleted_prop_count) {
+    if (ctx->rt->property_ic_epoch && ctx->rt->property_ic_mega_epoch && !proto->is_exotic &&
+        !proto->shape->deleted_prop_count) {
         JSProperty *p_ctor, *p_exec, *p_flags;
         JSShapeProperty *s_ctor = find_own_property(&p_ctor, proto, JS_ATOM_constructor);
         JSShapeProperty *s_exec = find_own_property(&p_exec, proto, JS_ATOM_exec);
@@ -229,6 +222,7 @@ static bool js_regexp_empty_guard(JSContext *ctx, JSValueConst receiver, JSValue
             (s_exec->flags & JS_PROP_TMASK) == JS_PROP_NORMAL &&
             (s_flags->flags & JS_PROP_TMASK) == JS_PROP_GETSET) {
             uint32_t fslots[8];
+            JSObject *fgetters[8];
             bool all_on_proto = true;
             for (unsigned i = 0; i < countof(flags); i++) {
                 JSProperty *pf;
@@ -241,14 +235,21 @@ static bool js_regexp_empty_guard(JSContext *ctx, JSValueConst receiver, JSValue
                     break;
                 }
                 fslots[i] = (uint32_t)(pf - proto->prop);
+                fgetters[i] = pf->u.getset.getter;
             }
-            if (all_on_proto) {
+            if (all_on_proto && JS_VALUE_GET_TAG(p_ctor->u.value) == JS_TAG_OBJECT &&
+                JS_VALUE_GET_TAG(p_exec->u.value) == JS_TAG_OBJECT) {
                 js_regexp_empty_proto_cache_t *c = js_regexp_empty_cache_tls_ptr();
                 proto->is_prototype = true;
                 c->ctx = ctx;
                 c->epoch = ctx->rt->property_ic_epoch;
+                c->mega_epoch = ctx->rt->property_ic_mega_epoch;
                 c->proto = proto;
                 c->proto_shape = proto->shape;
+                c->ctor_obj = JS_VALUE_GET_OBJ(p_ctor->u.value);
+                c->exec_obj = JS_VALUE_GET_OBJ(p_exec->u.value);
+                c->flags_getter = p_flags->u.getset.getter;
+                memcpy(c->flag_getters, fgetters, sizeof(fgetters));
                 c->proto_prop_count = (uint32_t)proto->shape->prop_count;
                 c->ctor_slot = (uint32_t)(p_ctor - proto->prop);
                 c->exec_slot = (uint32_t)(p_exec - proto->prop);

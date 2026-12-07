@@ -10,6 +10,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #if defined(__linux__)
 #include <pthread.h>
 #include <sys/wait.h>
@@ -1307,7 +1308,156 @@ static void test_shared_source_shrink_single_pass_probe(void)
     printf("  shared_source_shrink_single_pass_probe ok (groups=%u visits=%llu)\n", groups,
            (unsigned long long)visits);
 }
+
+#if QJS_TEST_HAS_PROPERTY_IC
+/* Regression for P2-01: exhausted mega_epoch (== 0) must disable TLS prototype caches
+ * in for..in, Array.prototype.slice, and RegExp empty replace fast paths. */
+static void test_epoch_exhaustion_fastpaths(void)
+{
+    JSRuntime *rt = JS_NewRuntime();
+    JSContext *ctx = JS_NewContext(rt);
+    assert(rt && ctx);
+
+    /* Force mega_epoch == 0 (exhausted generation) before warming caches. */
+    qjs_test_rt_set_mega_epoch(rt, 0ull);
+    assert(qjs_test_rt_get_mega_epoch(rt) == 0ull);
+
+    const char *js =
+        "(function(){\n"
+        "  var o = { a: 1, b: 2 };\n"
+        "  var k1 = [];\n"
+        "  for (var k in o) k1.push(k);\n"
+        "  if (k1.join(',') !== 'a,b') throw new Error('bad k1:' + k1.join(','));\n"
+        "  Object.defineProperty(Object.prototype, 'toString', { enumerable: true });\n"
+        "  var k2 = [];\n"
+        "  for (var k in o) k2.push(k);\n"
+        "  Object.defineProperty(Object.prototype, 'toString', { enumerable: false });\n"
+        "  if (k2.indexOf('toString') < 0) throw new Error('stale for-in cache:' + k2.join(','));\n"
+        "  var s1 = [1, 2, 3].slice(1);\n"
+        "  if (s1.length !== 2 || s1[0] !== 2) throw new Error('bad s1');\n"
+        "  var speciesCalls = 0;\n"
+        "  var origSpecies = Object.getOwnPropertyDescriptor(Array, Symbol.species);\n"
+        "  Object.defineProperty(Array, Symbol.species, {\n"
+        "    configurable: true,\n"
+        "    get: function() { speciesCalls++; return Array; }\n"
+        "  });\n"
+        "  [1, 2, 3].slice(1);\n"
+        "  Object.defineProperty(Array, Symbol.species, origSpecies);\n"
+        "  if (speciesCalls !== 1) throw new Error('stale slice cache:' + speciesCalls);\n"
+        "  if ('aba'.replace(/a/g, '') !== 'b') throw new Error('bad rep1');\n"
+        "  var execCalls = 0;\n"
+        "  var origExec = RegExp.prototype.exec;\n"
+        "  RegExp.prototype.exec = function(s) { execCalls++; return origExec.call(this, s); };\n"
+        "  var rep2 = 'aba'.replace(/a/g, '');\n"
+        "  RegExp.prototype.exec = origExec;\n"
+        "  if (rep2 !== 'b' || execCalls < 1) throw new Error('stale regexp cache:' + execCalls);\n"
+        "  return 1;\n"
+        "})();";
+    JSValue r = eval_ok(ctx, js, "epoch_exhaustion_fastpaths");
+    int32_t rv = 0;
+    assert(JS_ToInt32(ctx, &rv, r) == 0 && rv == 1);
+    JS_FreeValue(ctx, r);
+
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
+    printf("  epoch_exhaustion_fastpaths ok\n");
+}
 #endif
+#endif
+
+#if !defined(_WIN32) && !defined(__wasi__)
+static void host_set_tz(const char *tz)
+{
+    if (tz)
+        (void)setenv("TZ", tz, 1);
+    else
+        (void)unsetenv("TZ");
+    tzset();
+}
+#endif
+
+/* Regression for P1-02: mid-process TZ + tzset() switch on the exact same Date timestamp
+ * must immediately update local getters (getHours, getFullYear, getDate, getTimezoneOffset). */
+static void test_date_timezone_switch(void)
+{
+    JSRuntime *rt = JS_NewRuntime();
+    JSContext *ctx = JS_NewContext(rt);
+    assert(rt && ctx);
+
+#if defined(_WIN32) || defined(__wasi__)
+    /* Windows getTimezoneOffset() reads OS GetTimeZoneInformation() (not CRT TZ),
+     * and WASI has no POSIX setenv/tzset. Verify exact consistency between local getters,
+     * UTC getters, and getTimezoneOffset(). */
+    JSValue vw = eval_ok(
+        ctx,
+        "(function(){\n"
+        "  var d = new Date(0);\n"
+        "  var off = d.getTimezoneOffset();\n"
+        "  var localAsUtc = Date.UTC(d.getFullYear(), d.getMonth(), d.getDate(),\n"
+        "                            d.getHours(), d.getMinutes(), d.getSeconds(), d.getMilliseconds());\n"
+        "  if (localAsUtc + off * 60000 !== 0) throw new Error('local mismatch');\n"
+        "  if (d.getUTCHours() !== 0 || d.getUTCFullYear() !== 1970) throw new Error('utc mismatch');\n"
+        "  return 1;\n"
+        "})();",
+        "tz_local_consistency");
+    int32_t wv = 0;
+    assert(JS_ToInt32(ctx, &wv, vw) == 0 && wv == 1);
+    JS_FreeValue(ctx, vw);
+#else
+    const char *orig_tz = getenv("TZ");
+    char saved_tz[128];
+    int had_tz = 0;
+    if (orig_tz) {
+        size_t n = strlen(orig_tz);
+        if (n < sizeof(saved_tz)) {
+            memcpy(saved_tz, orig_tz, n + 1);
+            had_tz = 1;
+        }
+    }
+
+    /* End each phase on a local getter and start the next phase with getHours()
+     * so any stale local-offset cache is caught on the very first call after tzset(). */
+    host_set_tz("UTC0");
+    JSValue v1 =
+        eval_ok(ctx,
+                "globalThis.__tzDate = new Date(0);\n"
+                "[__tzDate.getUTCHours(), __tzDate.getTimezoneOffset(), __tzDate.getFullYear(),\n"
+                " __tzDate.getMonth(), __tzDate.getDate(), __tzDate.getHours()].join(',');",
+                "tz_utc0");
+    const char *s1 = JS_ToCString(ctx, v1);
+    assert(s1 && strcmp(s1, "0,0,1970,0,1,0") == 0);
+    JS_FreeCString(ctx, s1);
+    JS_FreeValue(ctx, v1);
+
+    host_set_tz("EST5");
+    JSValue v2 =
+        eval_ok(ctx,
+                "[__tzDate.getHours(), __tzDate.getDate(), __tzDate.getMonth(),\n"
+                " __tzDate.getFullYear(), __tzDate.getTimezoneOffset(), __tzDate.getUTCHours(),\n"
+                " __tzDate.getHours()].join(',');",
+                "tz_est5");
+    const char *s2 = JS_ToCString(ctx, v2);
+    assert(s2 && strcmp(s2, "19,31,11,1969,300,0,19") == 0);
+    JS_FreeCString(ctx, s2);
+    JS_FreeValue(ctx, v2);
+
+    host_set_tz("UTC0");
+    JSValue v3 = eval_ok(
+        ctx,
+        "[__tzDate.getHours(), __tzDate.getDate(), __tzDate.getMonth(),\n"
+        " __tzDate.getFullYear(), __tzDate.getTimezoneOffset(), __tzDate.getUTCHours()].join(',');",
+        "tz_utc0_back");
+    const char *s3 = JS_ToCString(ctx, v3);
+    assert(s3 && strcmp(s3, "0,1,0,1970,0,0") == 0);
+    JS_FreeCString(ctx, s3);
+    JS_FreeValue(ctx, v3);
+
+    host_set_tz(had_tz ? saved_tz : NULL);
+#endif
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
+    printf("  date_timezone_switch ok\n");
+}
 
 int main(int argc, char **argv)
 {
@@ -1327,6 +1477,7 @@ int main(int argc, char **argv)
     test_html_dda_typeof();
     test_get_array_el_str_key_ownership();
     test_typed_array_length_getter_invalidation();
+    test_date_timezone_switch();
 #ifdef QJS_TEST_CTOR_CACHE_PROBES
     for (unsigned count = 128; count <= 1024; count *= 8) {
         test_shared_source_lookup_cost(count, 1);
@@ -1334,6 +1485,9 @@ int main(int argc, char **argv)
         test_shared_source_lookup_cost(count, 53);
     }
     test_shared_source_shrink_single_pass_probe();
+#if QJS_TEST_HAS_PROPERTY_IC
+    test_epoch_exhaustion_fastpaths();
+#endif
 #endif
     printf("P0_P2_HOST_PASS\n");
     return 0;
