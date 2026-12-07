@@ -1155,30 +1155,45 @@ class UnifiedBenchAndChartTests(unittest.TestCase):
         self.assertIn('QJS_OOM_SWEEP_FULL: "1"', m_san.group(1))
 
         # P2-01 (round 2): arbitrary-precision input validators must reject 64-bit overflow & bad bounds.
-        validators = re.findall(r"python3 -c '([^']+)'", stab_wf)
-        self.assertEqual(len(validators), 2, f"Expected 2 input validators, found {len(validators)}")
-        scale_validator, fuzz_validator = validators
-        for val, should_pass in (
-            ("1", True),
-            ("6", True),
-            ("100", True),
-            ("0", False),
-            ("-1", False),
-            ("01", False),
-            ("101", False),
-            ("9223372036854775808", False),
-            ("9999999999999999999999999999", False),
-            ("1; id", False),
-        ):
-            env = dict(os.environ, SOAK_SCALE_INPUT=val)
-            p = subprocess.run(
-                [sys.executable, "-c", scale_validator],
-                env=env,
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            self.assertEqual(p.returncode == 0, should_pass, f"soak_scale={val!r}: {p.stderr}")
+        py_snippets = [
+            m.group(1) or m.group(2)
+            for m in re.finditer(r"""python3? -c (?:'([^']+)'|"([^"]+)")""", stab_wf)
+        ]
+        scale_validators = [s for s in py_snippets if "SOAK_SCALE_INPUT" in s]
+        fuzz_validators = [s for s in py_snippets if "FUZZ_COUNT_INPUT" in s]
+        self.assertEqual(
+            len(scale_validators),
+            3,
+            f"Expected 3 SOAK_SCALE_INPUT validators, found {len(scale_validators)}",
+        )
+        self.assertEqual(
+            len(fuzz_validators),
+            1,
+            f"Expected 1 FUZZ_COUNT_INPUT validator, found {len(fuzz_validators)}",
+        )
+        for scale_validator in scale_validators:
+            for val, should_pass in (
+                ("1", True),
+                ("6", True),
+                ("100", True),
+                ("0", False),
+                ("-1", False),
+                ("01", False),
+                ("101", False),
+                ("9223372036854775808", False),
+                ("9999999999999999999999999999", False),
+                ("1; id", False),
+            ):
+                env = dict(os.environ, SOAK_SCALE_INPUT=val)
+                p = subprocess.run(
+                    [sys.executable, "-c", scale_validator],
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(p.returncode == 0, should_pass, f"soak_scale={val!r}: {p.stderr}")
+        fuzz_validator = fuzz_validators[0]
         for val, should_pass in (
             ("1", True),
             ("200", True),
@@ -1200,6 +1215,28 @@ class UnifiedBenchAndChartTests(unittest.TestCase):
                 check=False,
             )
             self.assertEqual(p.returncode == 0, should_pass, f"fuzz_count={val!r}: {p.stderr}")
+
+        # Verify all 8 platforms are wired into stability.yml with exhaustive OOM sweep.
+        for expected_job in (
+            "native-and-debug-soak",
+            "windows-stability",
+            "macos-stability",
+            "android-arm64-stability",
+            "sanitizers-and-gc-stress",
+            "differential-and-libfuzzer",
+            "wasm32-stability",
+        ):
+            self.assertIn(f"\n  {expected_job}:\n", stab_wf)
+        for expected_backend in (
+            "LINUX_X86_64",
+            "LINUX_AARCH64",
+            "WIN_X86_64",
+            "MACOS_X86_64",
+            "MACOS_ARM64",
+            "ANDROID_ARM64",
+            "WASM32_TURBO",
+        ):
+            self.assertIn(expected_backend, stab_wf)
 
         # P2-02: PR WASI job in ci.yml must build and filter all 7 stability targets with --no-tests=error.
         ci_wf = (repo_root / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")

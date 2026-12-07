@@ -369,6 +369,45 @@ int main(void) {
     return so_path
 
 
+STABILITY_SUITES: tuple[tuple[str, str, str], ...] = (
+    (
+        "stability-oom-sweep",
+        "CMakeFiles/stability-oom-sweep.dir/tests/common/stability/test_oom_sweep.c.o",
+        r"STABILITY_OOM_SWEEP_OK.*live=0 bytes=0",
+    ),
+    (
+        "stability-soak-memory",
+        "CMakeFiles/stability-soak-memory.dir/tests/common/stability/test_soak_memory.c.o",
+        r"STABILITY_SOAK_MEMORY_OK.*drift_pct=.*live=0 bytes=0",
+    ),
+    (
+        "stability-fault-recovery",
+        "CMakeFiles/stability-fault-recovery.dir/tests/common/stability/test_fault_recovery.c.o",
+        r"STABILITY_FAULT_RECOVERY_OK.*live=0 bytes=0",
+    ),
+    (
+        "stability-mt-runtime",
+        "CMakeFiles/stability-mt-runtime.dir/tests/common/stability/test_mt_runtime.c.o",
+        r"STABILITY_MT_RUNTIME_OK.*live=0 bytes=0",
+    ),
+    (
+        "stability-bytecode-roundtrip",
+        "CMakeFiles/stability-bytecode-roundtrip.dir/tests/common/stability/test_bytecode_roundtrip.c.o",
+        r"STABILITY_BYTECODE_ROUNDTRIP_OK.*live=0 bytes=0",
+    ),
+    (
+        "stability-fuzz-bytecode-read",
+        "CMakeFiles/stability-fuzz-bytecode-read.dir/tests/common/fuzzing/fuzz_bytecode_read.c.o",
+        r"FUZZ_BYTECODE_READ_OK.*live=0 bytes=0",
+    ),
+    (
+        "stability-fuzz-regexp-json",
+        "CMakeFiles/stability-fuzz-regexp-json.dir/tests/common/fuzzing/fuzz_regexp_json.c.o",
+        r"FUZZ_REGEXP_JSON_OK.*live=0 bytes=0",
+    ),
+)
+
+
 def verify_qemu_bionic(
     *,
     llvm_bin: Path,
@@ -376,6 +415,8 @@ def verify_qemu_bionic(
     api: int,
     debugger: bool,
     work_dir: Path,
+    vm_root: Path | None = None,
+    include_stability: bool = False,
 ) -> None:
     if api < 29:
         raise RuntimeError(
@@ -413,8 +454,33 @@ def verify_qemu_bionic(
     out_dir.mkdir(parents=True, exist_ok=True)
     for name, obj, libs in suites:
         exe = out_dir / f"android_{name}_static"
-        run([clang, "-O2", "-static", obj, *libs, "-lm", "-o", exe])
+        run([clang, "-O2", "-static", "-Wl,-z,max-page-size=16384", obj, *libs, "-lm", "-o", exe])
         run([qemu, exe])
+    if include_stability:
+        runner = (
+            (vm_root or Path(__file__).resolve().parents[1])
+            / "tests/common/stability/run_stability_test.py"
+        )
+        for st_name, rel_obj, expect_regex in STABILITY_SUITES:
+            obj = build_dir / rel_obj
+            if not obj.is_file():
+                raise FileNotFoundError(f"Missing stability object for {st_name}: {obj}")
+            exe = out_dir / f"android_{st_name}_static"
+            run(
+                [
+                    clang,
+                    "-O2",
+                    "-static",
+                    "-Wl,-z,max-page-size=16384",
+                    obj,
+                    build_dir / "libqjs.a",
+                    "-lm",
+                    "-o",
+                    exe,
+                ]
+            )
+            run([sys.executable, "-B", runner, "--expect-regex", expect_regex, "--", qemu, exe])
+        print(f"ANDROID_STABILITY_QEMU_OK suites={len(STABILITY_SUITES)} api={api}")
 
 
 def build_static_bionic_cli(
@@ -612,6 +678,8 @@ def main(argv: list[str] | None = None) -> int:
             targets.append("interpreter-test-turbo_api")
             if debugger_on:
                 targets.extend(["interpreter-test-debugger_core", "interpreter-test-cdp_protocol"])
+            if abi == "arm64-v8a":
+                targets.extend(st_name for st_name, _, _ in STABILITY_SUITES)
         run(["cmake", "--build", abi_build, "--parallel", str(args.jobs), "--target", *targets])
         run(["cmake", "--install", abi_build])
 
@@ -663,6 +731,8 @@ def main(argv: list[str] | None = None) -> int:
                 api=args.api,
                 debugger=debugger_on,
                 work_dir=build_root / "qemu-arm64",
+                vm_root=vm_root,
+                include_stability=True,
             )
 
         static_cli_path = None

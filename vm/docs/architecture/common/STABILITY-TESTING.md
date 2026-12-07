@@ -17,17 +17,30 @@ This document defines the production stability verification matrix for QuickJS-T
 | Fuzzing | Grammar Differential Fuzz | `vm/tests/common/fuzzing/fuzz_eval_diff.py` | Seeded ES2023+ random program generator comparing QuickJS-Turbo vs Stock QuickJS-NG; requires positive `--count`, both engines exiting `0`, recognizable `FUZZ_RES:` stdout marker, and exact output match |
 | Harness | CTest Exit + Marker Wrapper | `vm/tests/common/stability/run_stability_test.py` | Enforces **both** `returncode == 0` and required stdout marker regex for all 7 `stability-*` CTests (preventing `PASS_REGULAR_EXPRESSION` from masking non-zero exit codes) |
 
-## 2. CI Execution Tiers
+## 2. CI Execution Tiers (All 8 Platforms)
 
-- **L1 (Every PR — `ci.yml` + `test262.yml`)**:
-  - All 7 C stability & fuzz-smoke targets run via CTest (`stability-*`, wrapped by `run_stability_test.py`) on every platform build (Linux x86-64/ARM64, Windows MSVC/MinGW, macOS x86-64/Portable, Linux ASan+UBSan, and WASI `WASM32_TURBO` via `--no-tests=error`).
-  - Full Test262 on 6 targets (`linux-x86_64`, `linux-aarch64`, `macos-x86_64`, `windows-msvc`, `windows-mingw`, `portable`).
+- **L1 (Every Push & PR — `ci.yml` + `test262.yml`)**:
+  - All 7 C stability & fuzz-smoke targets run via `run_stability_test.py` across **all 8 platforms**:
+    1. Linux x86-64 (`LINUX_X86_64`)
+    2. Linux ARM64 (`LINUX_AARCH64`, QEMU)
+    3. Android `arm64-v8a` (`ANDROID_ARM64`, static Bionic under QEMU via `build_android_ndk.py --verify-qemu`)
+    4. Windows x64 MSVC (`/MT` & `/MD`, `WIN_X86_64`)
+    5. Windows x64 MinGW GCC 13.1 (`WIN_X86_64`)
+    6. macOS x86-64 (`MACOS_X86_64`)
+    7. macOS ARM64 (`MACOS_ARM64`)
+    8. WebAssembly `wasm32` (`WASM32_TURBO`, Wasmtime `--no-tests=error`)
+    - Plus Linux `PORTABLE` ASan+UBSan.
+  - Full Test262 on 7 targets (`linux-x86_64`, `linux-aarch64`, `macos-x86_64`, `macos-arm64`, `windows-msvc`, `windows-mingw`, `portable`).
 - **L2 (Nightly & Manual — `stability.yml` + `test262.yml`)**:
-  - `LINUX_X86_64` and `LINUX_AARCH64` (`RelWithDebInfo`) plus `PORTABLE` (`Debug`, `DUMP_LEAKS`) with `QJS_OOM_SWEEP_FULL=1` (exhaustive `N=1..K`) and scaled soak (`QJS_SOAK_SCALE=6`).
+  - **All 8 native/Wasm backends** run exhaustive OOM sweep (`QJS_OOM_SWEEP_FULL=1`, every allocation ordinal `1..K`) and scaled memory soak:
+    - Linux x86-64 (`LINUX_X86_64`), Linux ARM64 (`LINUX_AARCH64` native `ubuntu-24.04-arm`), Portable Debug Zero-Leak (`DUMP_LEAKS`)
+    - Windows x64 MSVC `/MT` & Windows x64 MinGW GCC 13.1 (`WIN_X86_64`)
+    - macOS x86-64 (`MACOS_X86_64` on `macos-15-intel`) & macOS ARM64 (`MACOS_ARM64` on `macos-15`)
+    - Android `arm64-v8a` (`ANDROID_ARM64` static Bionic under QEMU)
+    - WebAssembly `wasm32` (`WASM32_TURBO` on Wasmtime)
   - `PORTABLE` ASan + LSan (`detect_leaks=1`) + UBSan with `QJS_OOM_SWEEP_FULL=1`, Clang TSan (`--threads 8 --rounds 80`), and `QJS_ENABLE_GC_STRESS=ON` (`FORCE_GC_AT_MALLOC`).
   - Turbo (`IC=ON` & `QJS_DISABLE_PROPERTY_IC=1`) vs Stock QuickJS-NG differential ecosystem oracle + grammar fuzzer.
   - Clang libFuzzer (`-fsanitize=fuzzer,address,undefined`) smoke on `fuzz_bytecode_read` and `fuzz_regexp_json`.
-  - WASI `WASM32_TURBO` stability suite executed on Wasmtime with `--no-tests=error`.
   - Scheduled Test262 variants: `linux-x86_64-ic-off` (`--extra-env QJS_DISABLE_PROPERTY_IC=1`) and `linux-gc-stress` (`QJS_ENABLE_GC_STRESS=ON`).
 
 ## 3. Local Reproduction Commands
