@@ -1329,7 +1329,7 @@
       "note": "Post-v0.17.0-turbo.9 dev snapshot (80f3ca32), measured 2026-12-06 natively on AWS Graviton2 (CPU 1, ASLR=2, zero QEMU) via static Bionic API 29 CLI (NDK r27c Clang 18.0.3, PIC-safe TLS, zero x18, 16 KiB PT_LOAD). Excludes Node --jitless. Hybrid GC RSS fix is integrated in 80f3ca32: full-batch JS-17 max RSS is 146.10 MiB (down -28.4% from 203.93 MiB pre-fix).",
       "jetstream17": {
         "title": "JetStream-17 Application Suite",
-        "subtitle": "17 pinned workloads · 2 alternating blocks · post-turbo.9 dev 0c9dce8c static Bionic on Graviton2 CPU 1 (excludes Node --jitless)",
+        "subtitle": "17 pinned workloads · 2 alternating blocks · post-turbo.9 dev 80f3ca32 static Bionic (NDK r27c API 29, 16 KiB PT_LOAD) on Graviton2 CPU 1 (excludes Node --jitless)",
         "summary": {
           "turboBodyMs": 226.73806706640704,
           "portableBodyMs": 256.1808302510131,
@@ -2775,7 +2775,7 @@
       ],
       "jetstream17": {
         "title": "JetStream-11 (Node v24)",
-        "subtitle": "11 pure-JS workloads · zero CLI flags · Wasmtime 48: 176.09 ms (1.48× NG)",
+        "subtitle": "11 pure-JS workloads · zero CLI flags · Wasmtime 48: 177.14 ms (1.47× NG)",
         "portableLabel": "Portable",
         "summary": {
           "turboBodyMs": 160.7,
@@ -2880,7 +2880,8 @@
             "opt_oz_kib": 1039.8,
             "opt_oz_gzip9_kib": 381.8,
             "init_pages": 35,
-            "init_kib": 2240
+            "init_kib": 2240,
+            "opt_oz_gzip9_bytes": 390994
           },
           {
             "engine": "Bellard 2026-06-04 (minimal)",
@@ -2893,7 +2894,8 @@
             "opt_oz_kib": 887.4,
             "opt_oz_gzip9_kib": 317.7,
             "init_pages": 18,
-            "init_kib": 1152
+            "init_kib": 1152,
+            "opt_oz_gzip9_bytes": 325364
           },
           {
             "engine": "QuickJS-Turbo PORTABLE",
@@ -2906,7 +2908,8 @@
             "opt_oz_kib": 1316.3,
             "opt_oz_gzip9_kib": 491.2,
             "init_pages": 20,
-            "init_kib": 1280
+            "init_kib": 1280,
+            "opt_oz_gzip9_bytes": 502938
           },
           {
             "engine": "QuickJS-Turbo WASM32_TURBO",
@@ -2919,7 +2922,8 @@
             "opt_oz_kib": 1389.8,
             "opt_oz_gzip9_kib": 505.9,
             "init_pages": 24,
-            "init_kib": 1536
+            "init_kib": 1536,
+            "opt_oz_gzip9_bytes": 518059
           }
         ],
         "memoryWorkloads": [
@@ -2936,6 +2940,12 @@
               "portable": 22.0,
               "ng": 20.25,
               "bellard": 19.88
+            },
+            "pages": {
+              "turbo": 26,
+              "portable": 22,
+              "ng": 37,
+              "bellard": 20
             }
           },
           {
@@ -2951,6 +2961,12 @@
               "portable": 112.87,
               "ng": 112.38,
               "bellard": 145.17
+            },
+            "pages": {
+              "turbo": 1508,
+              "portable": 1504,
+              "ng": 1517,
+              "bellard": 2030
             }
           },
           {
@@ -2966,6 +2982,12 @@
               "portable": 22.35,
               "ng": 21.47,
               "bellard": 22.7
+            },
+            "pages": {
+              "turbo": 58,
+              "portable": 54,
+              "ng": 66,
+              "bellard": 75
             }
           },
           {
@@ -2981,6 +3003,12 @@
               "portable": 22.06,
               "ng": 21.56,
               "bellard": 75.33
+            },
+            "pages": {
+              "turbo": 56,
+              "portable": 52,
+              "ng": 64,
+              "bellard": 918
             }
           },
           {
@@ -2996,6 +3024,12 @@
               "portable": 30.73,
               "ng": 30.47,
               "bellard": 30.04
+            },
+            "pages": {
+              "turbo": 193,
+              "portable": 189,
+              "ng": 211,
+              "bellard": 192
             }
           },
           {
@@ -3011,6 +3045,12 @@
               "portable": 93.24,
               "ng": 82.94,
               "bellard": 146.62
+            },
+            "pages": {
+              "turbo": 1190,
+              "portable": 1186,
+              "ng": 1050,
+              "bellard": 2063
             }
           },
           {
@@ -3026,6 +3066,12 @@
               "portable": 88.01,
               "ng": 93.93,
               "bellard": 83.87
+            },
+            "pages": {
+              "turbo": 1115,
+              "portable": 1111,
+              "ng": 1280,
+              "bellard": 1070
             }
           },
           {
@@ -3041,6 +3087,12 @@
               "portable": 25.4,
               "ng": 26.11,
               "bellard": 25.95
+            },
+            "pages": {
+              "turbo": 105,
+              "portable": 101,
+              "ng": 139,
+              "bellard": 128
             }
           }
         ]

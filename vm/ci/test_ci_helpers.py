@@ -1238,6 +1238,19 @@ class UnifiedBenchAndChartTests(unittest.TestCase):
         ):
             self.assertIn(expected_backend, stab_wf)
 
+        # P1-01 & P2-01 (audit): WASI L2 job must forward env vars into Wasmtime, assert
+        # effective == WASM32_TURBO, and verify mode=full + scale=2 markers on ctest output.
+        m_wasi_l2 = re.search(r"(?m)^  wasm32-stability:\n(.*?)(?:^  \S|\Z)", stab_wf, re.S)
+        self.assertIsNotNone(m_wasi_l2)
+        wasi_l2 = m_wasi_l2.group(1)
+        self.assertIn("--env;QJS_OOM_SWEEP_FULL=1;--env;QJS_SOAK_SCALE=2", wasi_l2)
+        self.assertIn('assert d["effective"] == "WASM32_TURBO"', wasi_l2)
+        self.assertIn("STABILITY_OOM_SWEEP_OK mode=full", wasi_l2)
+        self.assertIn(
+            "STABILITY_SOAK_MEMORY_OK backend=WASM32_TURBO scale=2 contexts=500 rounds=600",
+            wasi_l2,
+        )
+
         # P2-02: PR WASI job in ci.yml must build and filter all 7 stability targets with --no-tests=error.
         ci_wf = (repo_root / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
         m_wasi = re.search(

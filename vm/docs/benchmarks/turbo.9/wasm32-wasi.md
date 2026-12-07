@@ -47,16 +47,16 @@ Measured with the identical single pipeline (`wasi-sdk-34` Clang `23.1.0` → `l
 
 | Workload | Linear Peak: NG / 260604 / PORT / **TURBO** (MiB ↓) | TURBO vs PORT | TURBO vs NG | Wasmtime Peak RSS: NG / 260604 / PORT / **TURBO** (MiB ↓) |
 | --- | ---: | ---: | ---: | ---: |
-| `startup` (`-e '1+1'`) | 2.31 / 1.25 / 1.38 / **1.62** | +0.25 MiB | **-29.9%** | 20.25 / 19.88 / 22.00 / **22.00** |
+| `startup` (`-e '1+1'`) | 2.31 / 1.25 / 1.38 / **1.62** | +0.25 MiB | **-29.7%** | 20.25 / 19.88 / 22.00 / **22.00** |
 | `V8-v7` | 94.81 / 126.88 / 94.00 / **94.25** | +0.25 MiB | **-0.6%** | 112.38 / 145.17 / 112.87 / **113.08** |
 | `Air` | 4.12 / 4.69 / 3.38 / **3.62** | +0.25 MiB | **-12.1%** | 21.47 / 22.70 / 22.35 / **22.45** |
 | `cdjs` | 4.00 / 57.38 / 3.25 / **3.50** | +0.25 MiB | **-12.5%** | 21.56 / 75.33 / 22.06 / **22.20** |
-| `pdfjs` | 13.19 / 12.00 / 11.81 / **12.06** | +0.25 MiB | **-8.6%** | 30.47 / 30.04 / 30.73 / **30.86** |
+| `pdfjs` | 13.19 / 12.00 / 11.81 / **12.06** | +0.25 MiB | **-8.5%** | 30.47 / 30.04 / 30.73 / **30.86** |
 | `typescript-octane` | 65.62 / 128.94 / 74.12 / **74.38** | +0.25 MiB | +13.3% | 82.94 / 146.62 / 93.24 / **93.46** |
 | `json-parse-inspector` | 80.00 / 66.88 / 69.44 / **69.69** | +0.25 MiB | **-12.9%** | 93.93 / 83.87 / 88.01 / **88.51** |
 | `bigint-noble-ed25519` | 8.69 / 8.00 / 6.31 / **6.56** | +0.25 MiB | **-24.5%** | 26.11 / 25.95 / 25.40 / **25.32** |
 
-Across all 8 single-threaded workloads, `WASM32_TURBO` adds a constant **`+0.25 MiB`** (+4 Wasm pages for the 256 KiB BSS frame arena; thread-local per thread when atomics are enabled) to linear memory peak over `PORTABLE`, and uses **0.6%–29.9% less linear memory** than `QuickJS-NG 0.17.0` on 7/8 workloads (`V8-v7` `94.81 → 94.25 MiB` / `-0.6%`; `typescript-octane` is `65.62 → 74.38 MiB` / `+13.3%`).
+Across all 8 single-threaded workloads, `WASM32_TURBO` adds a constant **`+0.25 MiB`** (+4 Wasm pages for the 256 KiB BSS frame arena; thread-local per thread when atomics are enabled) to linear memory peak over `PORTABLE`, and uses **0.6%–29.7% less linear memory** (computed from exact 64 KiB Wasm page counts) than `QuickJS-NG 0.17.0` on 7/8 workloads (`V8-v7` `1,517 → 1,508` pages / `94.81 → 94.25 MiB` / `-0.6%`; `startup` `37 → 26` pages / `-29.7%`; `pdfjs` `211 → 193` pages / `-8.5%`; `typescript-octane` is `1,050 → 1,190` pages / `+13.3%`).
 
 ## V8-v7 Subtest Scores ↑
 

@@ -264,6 +264,14 @@ def main():
                 == nv["jetstream11"]["geomean_ms"]["ng"],
                 f"{platform}: stockBodyMs",
             )
+            wt_js_turbo = wt["jetstream11"]["geomean_ms"]["turbo"]
+            wt_js_ng = wt["jetstream11"]["geomean_ms"]["ng"]
+            wt_sub = panel["jetstream17"]["subtitle"]
+            check(
+                f"{wt_js_turbo:.2f} ms" in wt_sub
+                and f"{wt_js_ng / wt_js_turbo:.2f}× NG" in wt_sub,
+                f"{platform}: Wasmtime JetStream subtitle mismatch: {wt_sub}",
+            )
             fp = panel["wasmFootprint"]
             for row in fp["binarySize"]:
                 ref = bs[row["id"]]
@@ -273,15 +281,18 @@ def main():
                     "gzip9_kib",
                     "opt_oz_kib",
                     "opt_oz_gzip9_kib",
+                    "opt_oz_gzip9_bytes",
                 ):
                     check(row[key] == ref[key], f"{platform}: size/{row['id']}/{key}")
+            pages_ref = raw["memory"]["wasm_linear_peak_pages"]
             for row in fp["memoryWorkloads"]:
                 w = row["name"]
                 check(row["linear"] == lin[w], f"{platform}: linear/{w}")
-                delta_pages = round(row["linear"]["turbo"] * 16) - round(
-                    row["linear"]["portable"] * 16
-                )
+                check(row["pages"] == pages_ref[w], f"{platform}: pages/{w}")
+                delta_pages = row["pages"]["turbo"] - row["pages"]["portable"]
                 check(delta_pages == 4, f"{platform}: linear/{w} page delta {delta_pages} != 4")
+            app_js = (root / "perf-site/app.js").read_text(encoding="utf-8")
+            check("+14.1 KiB" not in app_js, f"{platform}: hardcoded size badge in perf-site/app.js")
             continue
         if platform == "android-arm64":
             check(
@@ -361,6 +372,10 @@ def main():
                 panel["jetstream17"]["summary"]["stockBodyMs"]
                 == jet_s["ng"]["all_cases_geomean_ms"],
                 f"{platform}: stockBodyMs",
+            )
+            check(
+                raw["source_commit"] in panel["jetstream17"]["subtitle"],
+                f"{platform}: jetstream17 subtitle missing source_commit {raw['source_commit']}",
             )
             continue
         if platform in ("macos-x86_64", "macos-arm64", "win64-msvc"):

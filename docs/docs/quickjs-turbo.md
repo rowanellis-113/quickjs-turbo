@@ -21,37 +21,37 @@ cmake --build build/turbo
 ## Runtime and performance changes in turbo.9
 
 - **Cross-platform Web Framework & Modern-JS Fast-Path Parity (Waves F1–F11 + L1–L3)**: shape-cached `JSON.stringify` with direct ISO-8601 `Date` serialization and single-attempt decline (`10.75×–15.11×` faster on mixed-Date payloads vs `turbo.8`, `3.42×–4.32×` faster than Node `--jitless`), native `#private`/brand/`OP_define_field` O(1) `JS_IC_TRANSITION` & 5-byte `OP_fclosure` fast leaves, pure-ASM `charCodeAt` & `Math.imul`, `new Array(n)`/`Map`/`Set`/`Proxy` & bytecode `for..of` fusion, `Reflect.apply` / `BoundFunction` / `Object.create(null)` quota-gated inline slots, template/rope 128 B/256 B pre-growth, and `JS_TAG_STRING_ROPE` prototype property loads across `WIN_X86_64`, `LINUX_X86_64`, `MACOS_X86_64`, `LINUX_AARCH64`, `MACOS_ARM64`, and `ANDROID_ARM64`.
-- **JetStream-17 & Web Framework gains**: JetStream-17 body time drops **-2.17% to -4.83%** across all five cohorts with same-session `turbo.8` baselines (`127.30 ms` Linux x86-64, `204.57 ms` Graviton2 ARM64, `137.31 ms` Windows MSVC `/MT`, `127.07 ms` Windows MinGW, `151.05 ms` Intel macOS x86-64), while the new native `MACOS_ARM64` backend reaches `79.91 ms` on Apple M1. Real-world 6-endpoint Web Framework Orders API throughput rises **+35.39%** on Linux x86-64, **+61.33%** on Windows MSVC `/MT`, and **+52.48%** on Windows MinGW vs `turbo.8`.
+- **JetStream-17 & Web Framework gains**: JetStream-17 body time drops **-2.17% to -4.83%** across all five cohorts with same-session `turbo.8` baselines (`128.66 ms` Linux x86-64, `205.29 ms` Graviton2 ARM64, `137.31 ms` Windows MSVC `/MT`, `129.77 ms` Windows MinGW, `151.05 ms` Intel macOS x86-64), while the native `MACOS_ARM64` backend reaches `79.91 ms` on Apple M1. Real-world 6-endpoint Web Framework Orders API throughput rises **+35.39%** on Linux x86-64, **+61.33%** on Windows MSVC `/MT`, and **+52.48%** on Windows MinGW vs `turbo.8`.
 - **Capsid Stage 1 embedder hardening & inherited memory reductions**: safe `JS_NewArrayBuffer` / embedder API guards alongside `turbo.8`'s shared immutable source slabs (`-51.5%` to `-58.7%` compile heap), `QJS_REALM_ISOLATION=ON` default, and extended RegExp capture encoding.
 
 ## Performance
 
 | Platform | V8-v7 score ↑ | micro56 ns/op ↓ | JetStream-17 body ms ↓ | V8 peak MiB ↓ |
 | --- | ---: | ---: | ---: | ---: |
-| Linux x86-64 | 2,376.5 | 36.08 | 127.30 | 171.8 |
-| Linux ARM64 | 1,364.4 | 57.35 | 204.57 | 172.5 |
-| Android `arm64-v8a` *(post-`turbo.9` dev `0c9dce8c`, Graviton2 static Bionic, no Node)* | 1,305.8 | 58.98 | 226.40 | 173.1 |
-| Windows x64 MSVC | 2,208.7 | 38.72 | 137.31 | 204.5 |
-| Windows x64 MinGW | 2,342.6 | 36.75 | 127.07 | 204.6 |
+| Linux x86-64 (`80f3ca32`) | 2,374.4 | 35.99 | 128.66 | 172.0 |
+| Linux ARM64 (`80f3ca32`) | 1,352.2 | 57.52 | 205.29 | 173.0 |
+| Android `arm64-v8a` *(post-`turbo.9` dev `80f3ca32`, Graviton2 static Bionic NDK r27c API 29, no Node)* | 1,301.5 | 58.72 | 226.74 | 173.1 |
+| Windows x64 MSVC (`ff322850`) | 2,208.7 | 38.72 | 137.31 | 204.5 |
+| Windows x64 MinGW (`80f3ca32`) | 2,300.8 | 37.32 | 129.77 | 204.7 |
 | macOS x86-64 (i5-7360U) | 2,034.8 | 43.68 | 151.05 | 179.6 |
 | macOS ARM64 (Apple M1) | 3,439.9 | 21.60 | 79.91 | 178.9 |
-| WebAssembly `wasm32` *(WASI / Node v24)* | 1,342.4 | 8,673.6 *(total)* | 153.71 *(JS-11)* | 94.2 *(linear)* |
+| WebAssembly `wasm32` *(post-`turbo.9` dev `80f3ca32`, WASI / Node v24)* | 1,322.0 | 8,521.5 *(total)* | 160.70 *(JS-11)* | 94.2 *(linear)* |
 
-The December 5–6, 2026 native cohorts compare up to six configurations on each host (`turbo.9` default and density, `turbo.8` where applicable, stock QuickJS-NG `0.17.0`, Bellard QuickJS `2026-06-04`, and Node `--jitless`: `v24.13.0` on Linux/Windows, `v26.4.0` on Intel macOS, `v20.10.0` on Apple M1), supplemented by static-Bionic Android `arm64-v8a` and dual-runtime `wasm32` (`wasi-sdk-34`) cohorts. On Windows MSVC, stock NG completed 16 of 17 JetStream cases at its default stack limit; the report includes a separate 2 MiB comparison (Turbo 137.49 ms vs NG 286.50 ms). [Per-workload results, methods and binary hashes](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.9/BENCHMARK-turbo.9.md) · [Audit summary](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.9/AUDIT-SUMMARY-turbo.9.md) · [Interactive charts](https://rowanellis-113.github.io/quickjs-turbo/#platforms)
+The December 5–7, 2026 cohorts (`80f3ca32` pinned at tag `bench-src-80f3ca32` for Linux x86-64, Linux ARM64, Android `arm64-v8a`, Windows MinGW, and WebAssembly `wasm32`; `ff322850` for Windows MSVC `/MT`; `41bd3c3e+macos-t9-align` for Intel macOS; `098a4183` for Apple M1) compare up to six configurations on each host (`turbo.9` default and density, `turbo.8` where applicable, stock QuickJS-NG `0.17.0`, Bellard QuickJS `2026-06-04`, and Node `--jitless`: `v24.13.0` on Linux/Windows, `v26.4.0` on Intel macOS, `v20.10.0` on Apple M1), supplemented by static-Bionic Android `arm64-v8a` and dual-runtime `wasm32` (`wasi-sdk-34`) cohorts. On Windows MSVC, stock NG completed 16 of 17 JetStream cases at its default stack limit; the report includes a separate 2 MiB comparison (Turbo 137.49 ms vs NG 286.50 ms). [Per-workload results, methods and binary hashes](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.9/BENCHMARK-turbo.9.md) · [Audit summary](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.9/AUDIT-SUMMARY-turbo.9.md) · [Interactive charts](https://rowanellis-113.github.io/quickjs-turbo/#platforms)
 
 ## WebAssembly (`WASM32_TURBO`)
 
-Zero-shadow-stack Hot-Core Split-Loop (`0 $__stack_pointer`, `158+1` calls) + 256 KiB BSS arena (`_Thread_local` under atomics) + zero-flag V8 TurboFan OSR for WASI & Emscripten (`wasi-sdk-34`, 1 MiB stack):
+Zero-shadow-stack Hot-Core Split-Loop (`0 $__stack_pointer`, `158+1` calls) + 256 KiB BSS arena (`_Thread_local` under atomics) + zero-flag V8 TurboFan OSR for WASI & Emscripten (`wasi-sdk-34`, 1 MiB stack, commit `80f3ca32`):
 
 | Engine | V8-v7 (Node/WT) ↑ | JS-11 ms (Node/WT) ↓ | `-Oz`+gz ↓ | Linear Peak (V8/JSON) ↓ |
 | --- | ---: | ---: | ---: | ---: |
-| **WASM32_TURBO** | **1,342.4 / 1,080.2** | **153.71 / 176.09** | **505.4 KiB** | **94.19 / 54.25 MiB** |
-| PORTABLE | 1,193.7 / 924.3 | 161.98 / 194.58 | 491.3 KiB | 93.94 / 54.00 MiB |
-| Bellard 260604 | 970.5 / 801.1 | 204.20 / 247.72 | 317.0 KiB\* | 127.44 / 58.00 MiB |
-| QuickJS-NG 0.17 | 936.4 / 744.6 | 227.50 / 260.34 | 380.8 KiB | 94.81 / 76.94 MiB |
+| **WASM32_TURBO** | **1,322.0 / 1,073.4** | **160.70 / 177.14** | **505.9 KiB** | **94.25 / 69.69 MiB** |
+| PORTABLE | 1,197.3 / 923.6 | 169.91 / 194.04 | 491.2 KiB | 94.00 / 69.44 MiB |
+| Bellard 260604 | 926.8 / 790.5 | 215.92 / 244.27 | 317.7 KiB\* | 126.88 / 66.88 MiB |
+| QuickJS-NG 0.17 | 911.4 / 753.8 | 229.99 / 259.83 | 381.8 KiB | 94.81 / 80.00 MiB |
 
-- **Speed**: **1.43×–1.48×** vs NG · **1.33×–1.41×** vs Bellard · **1.12×–1.17×** V8-v7 vs `PORTABLE`
-- **Footprint**: **`+14.1 KiB` (`+2.9%`)** `-Oz`+gz · **`+4` pages (`+0.25 MiB`)** linear peak vs `PORTABLE` · **0.7%–29.5%** below NG (7/8)
+- **Speed**: **1.42×–1.47×** vs NG · **1.34×–1.43×** vs Bellard · **1.10×–1.16×** V8-v7 vs `PORTABLE`
+- **Footprint**: **`+14.8 KiB` (`+3.0%`)** `-Oz`+gz · **`+4` pages (`+0.25 MiB`)** linear peak vs `PORTABLE` · **0.6%–29.7%** below NG (7/8, exact 64 KiB pages)
 - **Downgrade & Pregen**: `-DQJS_WASM_TAILCALL=OFF` (CMake) or `-DQJS_WASM_TAILCALL=0` (C macro / zero-Python Pregen) → `PORTABLE` (`*` minimal runner)
 
 [Architecture & build guide](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/wasm/WASM32-TURBO.md) · [WASI report & hashes](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.9/wasm32-wasi.md) · [Interactive charts](https://rowanellis-113.github.io/quickjs-turbo/#wasm)

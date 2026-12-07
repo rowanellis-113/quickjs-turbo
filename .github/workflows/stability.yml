@@ -359,9 +359,6 @@ jobs:
 
       - name: Build and execute WASM32_TURBO stability suite on Wasmtime
         shell: bash
-        env:
-          QJS_OOM_SWEEP_FULL: "1"
-          QJS_SOAK_SCALE: "2"
         run: |
           set -euo pipefail
           WASI_SDK=/tmp/wasi-sdk-34.0-x86_64-linux
@@ -369,10 +366,19 @@ jobs:
           cmake -S . -B build/wasi-stability -G Ninja \
             -DCMAKE_TOOLCHAIN_FILE="${WASI_SDK}/share/cmake/wasi-sdk-p1.cmake" \
             -DWASI_SDK_PREFIX="${WASI_SDK}" \
-            -DCMAKE_CROSSCOMPILING_EMULATOR="${WASMTIME}" \
+            -DCMAKE_CROSSCOMPILING_EMULATOR="${WASMTIME};--env;QJS_OOM_SWEEP_FULL=1;--env;QJS_SOAK_SCALE=2" \
             -DCMAKE_BUILD_TYPE=Release -DQJS_BUILD_CLI=ON -DQJS_FRAME_BUILD_TESTS=ON
+          python3 -c 'import json; d = json.load(open("build/wasi-stability/vm/interpreter-backend.json", encoding="utf-8")); assert d["effective"] == "WASM32_TURBO", d; print("Verified effective backend:", d["effective"])'
           cmake --build build/wasi-stability --parallel 4 \
             --target stability-oom-sweep stability-soak-memory stability-fault-recovery \
                      stability-mt-runtime stability-bytecode-roundtrip \
                      stability-fuzz-bytecode-read stability-fuzz-regexp-json
-          ctest --test-dir build/wasi-stability/vm --no-tests=error -R '^stability-' --output-on-failure --verbose
+          ctest --test-dir build/wasi-stability/vm --no-tests=error -R '^stability-' --output-on-failure --verbose \
+            | tee build/wasi-stability/ctest.log
+          python3 -c '
+          import pathlib
+          log = pathlib.Path("build/wasi-stability/ctest.log").read_text(encoding="utf-8")
+          assert "STABILITY_OOM_SWEEP_OK mode=full" in log, "WASI L2 did not execute OOM sweep in mode=full"
+          assert "STABILITY_SOAK_MEMORY_OK backend=WASM32_TURBO scale=2 contexts=500 rounds=600" in log, "WASI L2 did not execute soak with backend=WASM32_TURBO scale=2"
+          print("WASI_L2_MARKERS_OK mode=full backend=WASM32_TURBO scale=2")
+          '

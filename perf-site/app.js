@@ -439,11 +439,25 @@ function renderWasmFootprintCard(fp) {
     )
     .join("");
 
+  const turboSize = fp.binarySize.find((r) => r.id === "turbo");
+  const portSize = fp.binarySize.find((r) => r.id === "portable");
+  const ozDeltaKiB =
+    turboSize && portSize
+      ? typeof turboSize.opt_oz_gzip9_bytes === "number" &&
+        typeof portSize.opt_oz_gzip9_bytes === "number"
+        ? ((turboSize.opt_oz_gzip9_bytes - portSize.opt_oz_gzip9_bytes) / 1024).toFixed(1)
+        : (turboSize.opt_oz_gzip9_kib - portSize.opt_oz_gzip9_kib).toFixed(1)
+      : "0.0";
+
   const memRows = fp.memoryWorkloads
     .map((w) => {
       const l = w.linear;
-      const vsNgPct = ((l.turbo / l.ng - 1) * 100).toFixed(1);
-      const deltaPages = Math.round(l.turbo * 16) - Math.round(l.portable * 16);
+      const p = w.pages;
+      const turboPages = p ? p.turbo : Math.round(l.turbo * 16);
+      const portPages = p ? p.portable : Math.round(l.portable * 16);
+      const ngPages = p ? p.ng : Math.round(l.ng * 16);
+      const vsNgPct = ((turboPages / ngPages - 1) * 100).toFixed(1);
+      const deltaPages = turboPages - portPages;
       const deltaPort = (deltaPages / 16).toFixed(2);
       return `
       <tr>
@@ -453,7 +467,7 @@ function renderWasmFootprintCard(fp) {
         <td class="num">${l.portable.toFixed(2)}</td>
         <td class="num"><strong>${l.turbo.toFixed(2)}</strong></td>
         <td class="num">+${deltaPort}</td>
-        <td class="num"><span class="pill-speed ${l.turbo > l.ng ? "pill-neutral" : ""}">${vsNgPct > 0 ? "+" : ""}${vsNgPct}%</span></td>
+        <td class="num"><span class="pill-speed ${turboPages > ngPages ? "pill-neutral" : ""}">${Number(vsNgPct) > 0 ? "+" : ""}${vsNgPct}%</span></td>
         <td class="num">${w.wasmtimeRss.turbo.toFixed(1)}</td>
       </tr>`;
     })
@@ -466,7 +480,7 @@ function renderWasmFootprintCard(fp) {
           <h3 class="panel-title">Binary Size &amp; Linear Memory</h3>
           <p class="panel-subtitle">wasi-sdk-34 Clang 23.1.0 -O3 · 64 KiB linear pages &amp; Wasmtime 48 Peak RSS</p>
         </div>
-        <span class="badge badge-green">+14.1 KiB (-Oz+gz) · +4 pages (+0.25 MiB) vs Portable</span>
+        <span class="badge badge-green">+${ozDeltaKiB} KiB (-Oz+gz) · +4 pages (+0.25 MiB) vs Portable</span>
       </div>
       <div class="wasm-footprint-stack">
         <div class="table-wrap">

@@ -11,7 +11,7 @@ See the repository root [README](../README.md) for the project overview and embe
 
 ## Latest release measurement
 
-On Linux x86-64, turbo.9 scored **2,376.5** on V8-v7 (**+0.70% vs Node v24.13.0 --jitless**, **1.63× Bellard QuickJS 2026-06-04**), led Node `--jitless` on micro56 (**36.08** vs **38.55 ns/op**, **1.069×**), and cut JetStream-17 body time **3.20%** vs `turbo.8` (**127.30** vs **131.50 ms**, **7/17** workloads faster than Node `--jitless`). [Release SDKs (`v0.17.0-turbo.9`)](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.9) · [Eight-platform release benchmarks](docs/benchmarks/turbo.9/BENCHMARK-turbo.9.md) · [Audit summary](docs/benchmarks/turbo.9/AUDIT-SUMMARY-turbo.9.md)
+On Linux x86-64 (`80f3ca32`), turbo.9 scored **2,374.4** on V8-v7 (**+1.41% vs Node v24.13.0 --jitless**, **1.65× Bellard QuickJS 2026-06-04**), led Node `--jitless` on micro56 (**35.99** vs **38.51 ns/op**, **1.070×**), and cut JetStream-17 body time **2.61%** vs `turbo.8` (**128.66** vs **132.11 ms**, **7/17** workloads faster than Node `--jitless`). [Release SDKs (`v0.17.0-turbo.9`)](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.9) · [Eight-platform release benchmarks](docs/benchmarks/turbo.9/BENCHMARK-turbo.9.md) · [Audit summary](docs/benchmarks/turbo.9/AUDIT-SUMMARY-turbo.9.md)
 
 ## Getting Started
 
@@ -128,7 +128,7 @@ cmake -S . -B build/wasi-portable -G Ninja -DCMAKE_TOOLCHAIN_FILE="$WASI_SDK/sha
 # or with C preprocessor macro: -DCMAKE_C_FLAGS="-DQJS_WASM_TAILCALL=0"
 ```
 
-See [WASM32-TURBO.md](docs/architecture/wasm/WASM32-TURBO.md) and [wasm32-wasi.md](docs/benchmarks/turbo.9/wasm32-wasi.md) for architecture, dual-runtime benchmarks (`1.43×–1.48×` vs NG, `1.33×–1.41×` vs Bellard, `1.12×–1.17×` V8-v7 vs `PORTABLE`), binary size (`505.4 KiB` `-Oz`+gz, `+14.1 KiB` / `+2.9%` vs `PORTABLE`), and single-thread linear memory footprint (`+4` Wasm pages / `+0.25 MiB` fixed 256 KiB BSS arena vs `PORTABLE`; `0.7%–29.5%` below NG on 7/8 workloads).
+See [WASM32-TURBO.md](docs/architecture/wasm/WASM32-TURBO.md) and [wasm32-wasi.md](docs/benchmarks/turbo.9/wasm32-wasi.md) for architecture, dual-runtime benchmarks (`80f3ca32`: `1.42×–1.47×` vs NG, `1.34×–1.43×` vs Bellard, `1.10×–1.16×` V8-v7 vs `PORTABLE`), binary size (`505.9 KiB` `-Oz`+gz, `+14.8 KiB` / `+3.0%` vs `PORTABLE`), and single-thread linear memory footprint (`+4` Wasm pages / `+0.25 MiB` fixed 256 KiB BSS arena vs `PORTABLE`; `0.6%–29.7%` below NG on 7/8 workloads).
 
 ## Documentation Index
 
