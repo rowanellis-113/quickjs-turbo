@@ -756,7 +756,7 @@ split_head_old = (
     "{\n"
 )
 split_head_new = (
-    "static int qjs_string_split_single_byte_fast(JSContext *ctx, JSString *sp, uint8_t sep, uint32_t lim, JSValue A);\n"
+    "static int qjs_string_split_single_byte_fast(JSContext *ctx, JSString *sp, uint8_t sep, uint32_t lim, JSValue A); static int qjs_string_split_empty_fast(JSContext *ctx, JSString *sp, uint32_t lim, JSValue A);\n"
     "static JSValue js_string_split(JSContext *ctx, JSValueConst this_val,\n"
     "                               int argc, JSValueConst *argv) {\n"
 )
@@ -767,7 +767,7 @@ patched = patched.replace(split_head_old, split_head_new, 1)
 
 split_loop_old = "    q = p;\n    for (q = p; (q += !r) <= s - r - !r; q = p = e + r) {"
 split_loop_new = (
-    "    if (r == 1 && !sp->is_wide_char && !rp->is_wide_char) { if (qjs_string_split_single_byte_fast(ctx, sp, str8(rp)[0], lim, A) < 0) goto exception; goto done; } q = p;\n"
+    "    if (r == 1 && !sp->is_wide_char && !rp->is_wide_char) { if (qjs_string_split_single_byte_fast(ctx, sp, str8(rp)[0], lim, A) < 0) goto exception; goto done; } if (r == 0 && !sp->is_wide_char) { if (qjs_string_split_empty_fast(ctx, sp, lim, A) < 0) goto exception; goto done; } q = p;\n"
     "    for (q = p; (q += !r) <= s - r - !r; q = p = e + r) {"
 )
 assert split_loop_old.count("\n") == split_loop_new.count("\n")
@@ -2556,6 +2556,85 @@ patched = patched.replace(iter_decl_old, iter_decl_new, 1).replace(
 fixes.append(
     dict(
         mechanism="Fast {value,done} unpack in JS_IteratorNext",
+        source="src/common/internal/framework-fastpaths.inc",
+    )
+)
+
+# Tier 1 Cuts F & G: normalize() ASCII fastpath, direct C RegExp test/replace/match/split,
+# dense fast-array reduce/reduceRight, and Proxy.has invariant fast-skip.
+norm_old = (
+    "static JSValue js_string_normalize(JSContext *ctx, JSValueConst this_val,\n"
+    "                                   int argc, JSValueConst *argv)\n"
+    "{\n"
+)
+norm_new = (
+    "static JSValue qjs_string_normalize_ascii_fast(JSContext *ctx, JSValueConst val, int argc, JSValueConst *argv);\n"
+    "static JSValue js_string_normalize(JSContext *ctx, JSValueConst this_val,\n"
+    "                                   int argc, JSValueConst *argv) {\n"
+)
+norm_body_old = (
+    "    val = JS_ToStringCheckObject(ctx, this_val);\n"
+    "    if (JS_IsException(val))\n"
+    "        return val;\n"
+    "    buf = NULL; // appease bogus -Wmaybe-uninitialized warning"
+)
+norm_body_new = (
+    "    val = JS_ToStringCheckObject(ctx, this_val);\n"
+    "    if (JS_IsException(val))\n"
+    "        return val;\n"
+    "    { JSValue _nf = qjs_string_normalize_ascii_fast(ctx, val, argc, argv); if (!JS_IsUninitialized(_nf)) return _nf; } buf = NULL;"
+)
+assert norm_old.count("\n") == norm_new.count("\n")
+assert norm_body_old.count("\n") == norm_body_new.count("\n")
+if patched.count(norm_old) != 1 or patched.count(norm_body_old) != 1:
+    raise ValueError("js_string_normalize anchor changed")
+patched = patched.replace(norm_old, norm_new, 1).replace(norm_body_old, norm_body_new, 1)
+
+arr_red_old = (
+    "static JSValue js_array_reduce(JSContext *ctx, JSValueConst this_val,\n"
+    "                               int argc, JSValueConst *argv, int special)\n"
+    "{\n"
+)
+arr_red_new = (
+    "static JSValue qjs_array_reduce_fast(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv, int special);\n"
+    "static JSValue js_array_reduce(JSContext *ctx, JSValueConst this_val,\n"
+    "                               int argc, JSValueConst *argv, int special) {\n"
+)
+arr_red_body_old = "    acc = JS_UNDEFINED;\n    val = JS_UNDEFINED;"
+arr_red_body_new = (
+    "    { JSValue _ar = qjs_array_reduce_fast(ctx, this_val, argc, argv, special); if (!JS_IsUninitialized(_ar)) return _ar; }\n"
+    "    acc = JS_UNDEFINED; val = JS_UNDEFINED;"
+)
+assert arr_red_old.count("\n") == arr_red_new.count("\n")
+assert arr_red_body_old.count("\n") == arr_red_body_new.count("\n")
+if patched.count(arr_red_old) != 1 or patched.count(arr_red_body_old) != 1:
+    raise ValueError("js_array_reduce anchor changed")
+patched = patched.replace(arr_red_old, arr_red_new, 1).replace(
+    arr_red_body_old, arr_red_body_new, 1
+)
+
+proxy_has_old = (
+    "    ret = JS_ToBoolFree(ctx, ret1);\n"
+    "    if (!ret) {\n"
+    "        int desc_flags;\n"
+    "        p = JS_VALUE_GET_OBJ(s->target);\n"
+    "        res = JS_GetOwnPropertyFlagsInternal(ctx, &desc_flags, p, atom);"
+)
+proxy_has_new = (
+    "    ret = JS_ToBoolFree(ctx, ret1);\n"
+    "    if (!ret && !(JS_VALUE_GET_OBJ(s->target)->extensible && qjs_proxy_invariant_fast_ok(s->target, atom))) {\n"
+    "        int desc_flags;\n"
+    "        p = JS_VALUE_GET_OBJ(s->target);\n"
+    "        res = JS_GetOwnPropertyFlagsInternal(ctx, &desc_flags, p, atom);"
+)
+assert proxy_has_old.count("\n") == proxy_has_new.count("\n")
+if patched.count(proxy_has_old) != 1:
+    raise ValueError("js_proxy_has anchor changed")
+patched = patched.replace(proxy_has_old, proxy_has_new, 1)
+
+fixes.append(
+    dict(
+        mechanism="Tier 1 Cuts E-G: ASCII char cache, split(''), normalize ASCII, direct C RegExp test/replace/match/split, dense reduce, Proxy.has invariant skip",
         source="src/common/internal/framework-fastpaths.inc",
     )
 )

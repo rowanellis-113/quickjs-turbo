@@ -388,7 +388,30 @@ def value_fast_paths(text):
     text = replace_exact_lines(
         text,
         "    void *libc_opaque;\n    JSRuntimeFinalizerState *finalizers;\n};",
-        "    void *libc_opaque;\n    JSRuntimeFinalizerState *finalizers; uint8_t fast_pool_ok; struct QJSFastValuePools *fast_pools; struct QJSSharedSource *shared_source_list, *shared_source_root; const char *compile_input_start, *compile_input_end, *compile_source_base; struct QJSSharedSource *compile_source_owner;\n}; typedef struct QJSFastValuePools { struct JSBigInt *bigint_pool[19][8]; uint8_t bigint_count[19]; JSString *small_int_strings[90]; void *job2_pool[16]; uint8_t job2_count; void *promise_data_pool[16]; uint8_t promise_data_count; void *reaction_pool[16]; uint8_t reaction_count; void *var_ref_pool[32]; uint8_t var_ref_count; void *arr4_pool[32]; uint8_t arr4_count; void *pfd_pool[32]; uint8_t pfd_count; void *sr_pool[16]; uint8_t sr_count; void *forin_pool[16]; uint8_t forin_count; JSShape *iter_result_shape; } QJSFastValuePools;",
+        "    void *libc_opaque;\n    JSRuntimeFinalizerState *finalizers; uint8_t fast_pool_ok; struct QJSFastValuePools *fast_pools; struct QJSSharedSource *shared_source_list, *shared_source_root; const char *compile_input_start, *compile_input_end, *compile_source_base; struct QJSSharedSource *compile_source_owner;\n}; typedef struct QJSFastValuePools { struct JSBigInt *bigint_pool[19][8]; uint8_t bigint_count[19]; JSString *small_int_strings[90]; JSString *ascii_chars[128]; void *job2_pool[16]; uint8_t job2_count; void *promise_data_pool[16]; uint8_t promise_data_count; void *reaction_pool[16]; uint8_t reaction_count; void *var_ref_pool[32]; uint8_t var_ref_count; void *arr4_pool[32]; uint8_t arr4_count; void *pfd_pool[32]; uint8_t pfd_count; void *sr_pool[16]; uint8_t sr_count; void *forin_pool[16]; uint8_t forin_count; JSShape *iter_result_shape; } QJSFastValuePools;",
+    )
+    text = replace_exact_lines(
+        text,
+        "static JSValue js_new_string8_len(JSContext *ctx, const char *buf, int len)\n"
+        "{\n"
+        "    JSString *str;\n"
+        "    str = js_alloc_string(ctx, len, 0);\n"
+        "    if (!str)\n"
+        "        return JS_EXCEPTION;\n"
+        "    memcpy(str8(str), buf, len);\n"
+        "    str8(str)[len] = '\\0';\n"
+        "    return JS_MKPTR(JS_TAG_STRING, str);\n"
+        "}",
+        "static JSValue js_new_string8_len(JSContext *ctx, const char *buf, int len)\n"
+        "{\n"
+        "    JSString *str;\n"
+        "    if (len == 1 && (uint8_t)buf[0] < 128u) {\n"
+        "        JSRuntime *rt = ctx->rt; QJSFastValuePools *fp = rt->fast_pools; uint8_t ch = (uint8_t)buf[0];\n"
+        "        if (likely(fp && fp->ascii_chars[ch])) { JS_REF_COUNT(fp->ascii_chars[ch])++; return JS_MKPTR(JS_TAG_STRING, fp->ascii_chars[ch]); }\n"
+        "        if (rt->fast_pool_ok && !rt->in_free && !rt->malloc_state.malloc_limit && (fp || (rt->fast_pools = fp = js_mallocz_rt(rt, sizeof(QJSFastValuePools))) != NULL)) { str = js_alloc_string(ctx, 1, 0); if (unlikely(!str)) return JS_EXCEPTION; str8(str)[0] = (char)ch; str8(str)[1] = '\\0'; fp->ascii_chars[ch] = str; JS_REF_COUNT(str)++; return JS_MKPTR(JS_TAG_STRING, str); }\n"
+        "    }\n"
+        "    str = js_alloc_string(ctx, len, 0); if (unlikely(!str)) return JS_EXCEPTION; memcpy(str8(str), buf, len); str8(str)[len] = '\\0'; return JS_MKPTR(JS_TAG_STRING, str);\n"
+        "}",
     )
     text = replace_exact_lines(
         text,

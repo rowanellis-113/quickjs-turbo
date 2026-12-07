@@ -1788,6 +1788,10 @@ static void qjs_runtime_drain_fast_pools(JSRuntime *rt)
             if (fp->small_int_strings[i])
                 JS_FreeValueRT(rt, JS_MKPTR(JS_TAG_STRING, fp->small_int_strings[i]));
         }
+        for (i = 0; i < 128u; i++) {
+            if (fp->ascii_chars[i])
+                JS_FreeValueRT(rt, JS_MKPTR(JS_TAG_STRING, fp->ascii_chars[i]));
+        }
         for (l = 1u; l <= 18u; l++) {
             uint8_t cnt = fp->bigint_count[l];
             for (i = 0; i < cnt; i++) {

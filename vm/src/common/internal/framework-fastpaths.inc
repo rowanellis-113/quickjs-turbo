@@ -3188,6 +3188,11 @@ static bool qjs_iterator_unpack_fast(JSValueConst obj, JSValue *out_val, int *pd
 /* W5B: Fast String.fromCharCode for 2..16 integer 8-bit char codes (avoids StringBuffer/realloc). */
 static JSValue qjs_string_from_char_code_fast(JSContext *ctx, int argc, JSValueConst *argv)
 {
+    if (argc == 1 && likely(JS_VALUE_GET_TAG(argv[0]) == JS_TAG_INT)) {
+        uint16_t c16 = (uint16_t)(uint32_t)JS_VALUE_GET_INT(argv[0]);
+        if (likely(c16 < 128u))
+            return js_new_string_char(ctx, c16);
+    }
     if (likely(argc >= 2 && argc <= 64)) {
         uint8_t tmp[64];
         for (int i = 0; i < argc; i++) {
@@ -3413,4 +3418,129 @@ static no_inline JSValue qjs_object_from_entries_fast(JSContext *ctx, JSValueCon
         }
     }
     return obj;
+}
+
+/* ============================================================================
+ * Tier 1 (Cuts E, F, G): split(""), normalize() ASCII fastpath, direct C
+ * RegExp test/replace/match/split without intermediate match JSArrays or
+ * 8-getter flags strings, and dense fast-array Array.prototype.reduce.
+ * ============================================================================ */
+
+static no_inline int qjs_string_split_empty_fast(JSContext *ctx, JSString *sp, uint32_t lim,
+                                                 JSValue A)
+{
+    uint32_t count = sp->len < lim ? sp->len : lim;
+    JSObject *ao = JS_VALUE_GET_OBJ(A);
+    const uint8_t *buf = str8(sp);
+    if (unlikely(expand_fast_array(ctx, ao, count) < 0))
+        return -1;
+    ao->u.array.count = 0;
+    for (uint32_t i = 0; i < count; i++) {
+        JSValue ch = js_new_string_char(ctx, buf[i]);
+        if (unlikely(JS_IsException(ch)))
+            return -1;
+        ao->u.array.u.values[i] = ch;
+        ao->u.array.count = i + 1;
+    }
+    ao->prop[0].u.value = js_int32((int32_t)count);
+    return 0;
+}
+
+static no_inline JSValue qjs_string_normalize_ascii_fast(JSContext *ctx, JSValueConst val, int argc,
+                                                         JSValueConst *argv)
+{
+    if (argc > 0 && !JS_IsUndefined(argv[0])) {
+        if (unlikely(JS_VALUE_GET_TAG(argv[0]) != JS_TAG_STRING))
+            return JS_UNINITIALIZED;
+        JSString *fp = JS_VALUE_GET_STRING(argv[0]);
+        if (unlikely(fp->is_wide_char || (fp->len != 3 && fp->len != 4)))
+            return JS_UNINITIALIZED;
+        const uint8_t *fs = str8(fp);
+        if (unlikely(fs[0] != 'N' || fs[1] != 'F'))
+            return JS_UNINITIALIZED;
+        if (fp->len == 3) {
+            if (unlikely(fs[2] != 'C' && fs[2] != 'D'))
+                return JS_UNINITIALIZED;
+        } else {
+            if (unlikely(fs[2] != 'K' || (fs[3] != 'C' && fs[3] != 'D')))
+                return JS_UNINITIALIZED;
+        }
+    }
+    JSString *p = JS_VALUE_GET_STRING(val);
+    if (unlikely(p->is_wide_char))
+        return JS_UNINITIALIZED;
+    const uint8_t *src = str8(p);
+    uint32_t len = p->len, i = 0;
+    while (i + 8u <= len) {
+        uint64_t w;
+        memcpy(&w, src + i, 8);
+        if (unlikely(w & UINT64_C(0x8080808080808080)))
+            return JS_UNINITIALIZED;
+        i += 8u;
+    }
+    for (; i < len; i++) {
+        if (unlikely(src[i] & 0x80u))
+            return JS_UNINITIALIZED;
+    }
+    return unsafe_unconst(val);
+}
+
+static no_inline JSValue qjs_array_reduce_fast(JSContext *ctx, JSValueConst this_val, int argc,
+                                               JSValueConst *argv, int special)
+{
+    if (unlikely((special & special_TA) || JS_VALUE_GET_TAG(this_val) != JS_TAG_OBJECT))
+        return JS_UNINITIALIZED;
+    JSObject *p = JS_VALUE_GET_OBJ(this_val);
+    if (unlikely(p->class_id != JS_CLASS_ARRAY || !p->fast_array))
+        return JS_UNINITIALIZED;
+    JSValueConst func = argv[0];
+    if (unlikely(!JS_IsFunction(ctx, func)))
+        return JS_UNINITIALIZED;
+
+    uint32_t len = p->u.array.count;
+    bool right = (special & special_reduceRight) != 0;
+    uint32_t k = 0;
+    JSValue acc;
+
+    if (argc > 1) {
+        acc = js_dup(argv[1]);
+    } else {
+        if (unlikely(len == 0))
+            return JS_ThrowTypeError(ctx, "empty array");
+        uint32_t k1 = right ? (len - 1u) : 0u;
+        acc = js_dup(p->u.array.u.values[k1]);
+        k = 1u;
+    }
+
+    JSValueConst args[4];
+    args[3] = this_val;
+    for (; k < len; k++) {
+        if (unlikely(js_poll_interrupts(ctx))) {
+            JS_FreeValue(ctx, acc);
+            return JS_EXCEPTION;
+        }
+        uint32_t k1 = right ? (len - 1u - k) : k;
+        JSValue val;
+        if (likely(p->fast_array && k1 < p->u.array.count)) {
+            val = js_dup(p->u.array.u.values[k1]);
+        } else {
+            int present = JS_TryGetPropertyInt64(ctx, this_val, (int64_t)k1, &val);
+            if (unlikely(present < 0)) {
+                JS_FreeValue(ctx, acc);
+                return JS_EXCEPTION;
+            }
+            if (!present)
+                continue;
+        }
+        args[0] = acc;
+        args[1] = val;
+        args[2] = js_int32((int32_t)k1);
+        JSValue acc1 = qjs_array_hof_invoke_js_call(ctx, func, JS_UNDEFINED, 4, args, NULL);
+        JS_FreeValue(ctx, val);
+        JS_FreeValue(ctx, acc);
+        if (unlikely(JS_IsException(acc1)))
+            return JS_EXCEPTION;
+        acc = acc1;
+    }
+    return acc;
 }

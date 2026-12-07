@@ -64,6 +64,17 @@ def portable_core(text, source, build):
         after = regexp.pinned_unicode_body(name, before)
         if name == "js_regexp_Symbol_split":
             after = regexp.split_body(source, after)
+        if name == "js_regexp_Symbol_match":
+            anchor = "    // [Symbol.match](str)"
+            assert after.count(anchor) == 1, "Review pinned @@match entry"
+            decl = "static JSValue js_regexp_empty_global_match(JSContext *ctx, JSValueConst receiver, JSValueConst input);\n"
+            entry = """    {
+        JSValue fast_m = js_regexp_empty_global_match(ctx, this_val, argv[0]);
+        if (!JS_IsUninitialized(fast_m))
+            return fast_m;
+    }
+"""
+            after = decl + after.replace(anchor, entry + anchor, 1)
         if name == "js_regexp_Symbol_replace":
             common = (source / "src/common/regexp/replace-empty.inc").read_text(encoding="utf-8")
             anchor = "    // [Symbol.replace](str, rep)"
@@ -72,6 +83,11 @@ def portable_core(text, source, build):
     JSProperty *empty_index;
     if (js_regexp_empty_guard(ctx, this_val, argv[0], argv[1], &empty_flags, &empty_index))
         return js_regexp_empty_search(ctx, this_val, argv[0], empty_flags, empty_index);
+    {
+        JSValue fast_lr = js_regexp_empty_literal_replace(ctx, this_val, argv[0], argv[1]);
+        if (!JS_IsUninitialized(fast_lr))
+            return fast_lr;
+    }
 
 """
             after = common + "\n" + after.replace(anchor, entry + anchor, 1)

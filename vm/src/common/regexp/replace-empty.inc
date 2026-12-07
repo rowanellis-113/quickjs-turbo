@@ -78,9 +78,9 @@ typedef struct js_regexp_empty_proto_cache {
 QJS_FAST_TLS_VAR(js_regexp_empty_proto_cache_t, js_regexp_empty_cache, 192)
 #endif
 
-static bool js_regexp_empty_guard(JSContext *ctx, JSValueConst receiver, JSValueConst input,
-                                  JSValueConst replacement, int *regexp_flags,
-                                  JSProperty **last_index)
+static bool js_regexp_empty_intrinsic_guard(JSContext *ctx, JSValueConst receiver,
+                                            JSValueConst input, int *regexp_flags,
+                                            JSProperty **last_index)
 {
     static const struct {
         char name[12];
@@ -104,7 +104,6 @@ static bool js_regexp_empty_guard(JSContext *ctx, JSValueConst receiver, JSValue
     int bits;
 
     if (JS_VALUE_GET_TAG(receiver) != JS_TAG_OBJECT || JS_VALUE_GET_TAG(input) != JS_TAG_STRING ||
-        JS_VALUE_GET_TAG(replacement) != JS_TAG_STRING || JS_VALUE_GET_STRING(replacement)->len ||
         !JS_IsObject(ctx->class_proto[JS_CLASS_REGEXP]) || !JS_IsObject(ctx->regexp_ctor) ||
         ctx->rt->interrupt_handler || js_check_stack_overflow(ctx->rt, 4096) ||
         !js_regexp_empty_enabled())
@@ -263,6 +262,15 @@ static bool js_regexp_empty_guard(JSContext *ctx, JSValueConst receiver, JSValue
     return true;
 }
 
+static bool js_regexp_empty_guard(JSContext *ctx, JSValueConst receiver, JSValueConst input,
+                                  JSValueConst replacement, int *regexp_flags,
+                                  JSProperty **last_index)
+{
+    if (JS_VALUE_GET_TAG(replacement) != JS_TAG_STRING || JS_VALUE_GET_STRING(replacement)->len)
+        return false;
+    return js_regexp_empty_intrinsic_guard(ctx, receiver, input, regexp_flags, last_index);
+}
+
 static JSValue js_regexp_empty_search(JSContext *ctx, JSValueConst receiver, JSValueConst input,
                                       int flags, JSProperty *last_index)
 {
@@ -337,4 +345,153 @@ done:
     if (capture != small_capture)
         js_free(ctx, capture);
     return result;
+}
+
+static JSValue js_regexp_empty_literal_replace(JSContext *ctx, JSValueConst receiver,
+                                               JSValueConst input, JSValueConst replacement)
+{
+    int flags;
+    JSProperty *last_index;
+    JSString *rp;
+    if (JS_VALUE_GET_TAG(replacement) != JS_TAG_STRING)
+        return JS_UNINITIALIZED;
+    rp = JS_VALUE_GET_STRING(replacement);
+    if (rp->len == 0)
+        return JS_UNINITIALIZED;
+    if (!rp->is_wide_char) {
+        if (memchr(str8(rp), '$', rp->len) != NULL)
+            return JS_UNINITIALIZED;
+    } else {
+        const uint16_t *r16 = str16(rp);
+        for (uint32_t i = 0; i < rp->len; i++) {
+            if (r16[i] == '$')
+                return JS_UNINITIALIZED;
+        }
+    }
+    if (!js_regexp_empty_intrinsic_guard(ctx, receiver, input, &flags, &last_index))
+        return JS_UNINITIALIZED;
+
+    uint8_t *small_capture[64], **capture = small_capture;
+    JSString *string = JS_VALUE_GET_STRING(input);
+    const uint8_t *bytecode = str8(JS_VALUE_GET_OBJ(receiver)->u.regexp.bytecode);
+    int slots = lre_get_alloc_count(bytecode), shift = string->is_wide_char;
+    uint32_t size = string->len, search = 0, next = 0;
+    bool global = (flags & LRE_FLAG_GLOBAL) != 0;
+    bool unicode = (flags & (LRE_FLAG_UNICODE | LRE_FLAG_UNICODE_SETS)) != 0;
+    bool matched = false;
+    StringBuffer buffer, *b = &buffer;
+    JSValue result;
+
+    string_buffer_init(ctx, b, 0);
+    if (global)
+        last_index->u.value = js_int32(0);
+    if (slots > (int)countof(small_capture)) {
+        capture = js_malloc(ctx, (size_t)slots * sizeof(*capture));
+        if (!capture)
+            goto exception;
+    }
+    do {
+        int status = lre_exec(capture, bytecode, str8(string), (int)search, (int)size, shift, ctx);
+        uint32_t start, end;
+        if (status < 0) {
+            if (status == LRE_RET_TIMEOUT)
+                JS_ThrowInterrupted(ctx);
+            else if (status == LRE_RET_BYTECODE_ERROR)
+                JS_ThrowInternalError(ctx, "corrupted bytecode in regexp execution");
+            else
+                JS_ThrowOutOfMemory(ctx);
+            goto exception;
+        }
+        if (status != 1)
+            break;
+        start = (uint32_t)((capture[0] - str8(string)) >> shift);
+        end = (uint32_t)((capture[1] - str8(string)) >> shift);
+        matched = true;
+        if (next < start && string_buffer_concat(b, string, next, start))
+            goto exception;
+        if (string_buffer_concat(b, rp, 0, rp->len))
+            goto exception;
+        next = end;
+        if (!global)
+            break;
+        search = end == start ? (uint32_t)string_advance_index(string, (int)end, unicode) : end;
+    } while (search <= size);
+    if (!matched) {
+        string_buffer_free(b);
+        result = JS_DupValue(ctx, input);
+    } else {
+        if (next < size && string_buffer_concat(b, string, next, size))
+            goto exception;
+        result = string_buffer_end(b);
+    }
+    goto done;
+exception:
+    string_buffer_free(b);
+    result = JS_EXCEPTION;
+done:
+    if (capture != small_capture)
+        js_free(ctx, capture);
+    return result;
+}
+
+static JSValue js_regexp_empty_global_match(JSContext *ctx, JSValueConst receiver,
+                                            JSValueConst input)
+{
+    int flags;
+    JSProperty *last_index;
+    if (!js_regexp_empty_intrinsic_guard(ctx, receiver, input, &flags, &last_index))
+        return JS_UNINITIALIZED;
+    if (!(flags & LRE_FLAG_GLOBAL))
+        return JS_UNINITIALIZED;
+
+    uint8_t *small_capture[64], **capture = small_capture;
+    JSString *string = JS_VALUE_GET_STRING(input);
+    const uint8_t *bytecode = str8(JS_VALUE_GET_OBJ(receiver)->u.regexp.bytecode);
+    int slots = lre_get_alloc_count(bytecode), shift = string->is_wide_char;
+    uint32_t size = string->len, search = 0, n = 0;
+    bool unicode = (flags & (LRE_FLAG_UNICODE | LRE_FLAG_UNICODE_SETS)) != 0;
+    JSValue array = JS_NULL;
+
+    last_index->u.value = js_int32(0);
+    if (slots > (int)countof(small_capture)) {
+        capture = js_malloc(ctx, (size_t)slots * sizeof(*capture));
+        if (!capture)
+            return JS_EXCEPTION;
+    }
+    do {
+        int status = lre_exec(capture, bytecode, str8(string), (int)search, (int)size, shift, ctx);
+        uint32_t start, end;
+        JSValue seg;
+        if (status < 0) {
+            if (status == LRE_RET_TIMEOUT)
+                JS_ThrowInterrupted(ctx);
+            else if (status == LRE_RET_BYTECODE_ERROR)
+                JS_ThrowInternalError(ctx, "corrupted bytecode in regexp execution");
+            else
+                JS_ThrowOutOfMemory(ctx);
+            goto exception;
+        }
+        if (status != 1)
+            break;
+        start = (uint32_t)((capture[0] - str8(string)) >> shift);
+        end = (uint32_t)((capture[1] - str8(string)) >> shift);
+        if (n == 0) {
+            array = JS_NewArray(ctx);
+            if (JS_IsException(array))
+                goto exception;
+        }
+        seg = js_sub_string(ctx, string, (int)start, (int)end);
+        if (JS_IsException(seg) ||
+            JS_DefinePropertyValueUint32(ctx, array, n++, seg, JS_PROP_C_W_E | JS_PROP_THROW) < 0)
+            goto exception;
+        search = end == start ? (uint32_t)string_advance_index(string, (int)end, unicode) : end;
+    } while (search <= size);
+    goto done;
+exception:
+    JS_FreeValue(ctx, array);
+    array = JS_EXCEPTION;
+done:
+    if (capture != small_capture)
+        js_free(ctx, capture);
+    return array;
 }
