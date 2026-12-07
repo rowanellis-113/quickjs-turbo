@@ -135,7 +135,7 @@ function renderPeerSummary() {
 
 function renderHero() {
   const ref = DATA.sourceRef || DATA.latestVersion;
-  const shortVer = DATA.latestVersion.split("-").pop();
+  const shortVer = (DATA.benchmarkCohort || DATA.latestVersion).split("-").pop();
   document.getElementById("header-version").textContent = DATA.latestVersion;
   const releaseUrl = `https://github.com/rowanellis-113/quickjs-turbo/releases/tag/${DATA.latestVersion}`;
   const heroReleaseLink = document.getElementById("hero-release-link");
@@ -641,7 +641,7 @@ function renderCompilerMemory() {
   const grid = document.getElementById("compiler-memory-grid");
   if (!cm || !grid) return;
 
-  const shortVer = DATA.latestVersion.split("-").pop();
+  const shortVer = (DATA.benchmarkCohort || DATA.latestVersion).split("-").pop();
   const ngVer = DATA.upstream?.version || "0.17.0";
 
   document.getElementById("cm-subtitle").textContent =

@@ -1,7 +1,8 @@
 {
   "schema": 1,
   "updatedAt": "2026-12-07",
-  "latestVersion": "v0.17.0-turbo.9",
+  "latestVersion": "v0.17.0-turbo.10",
+  "benchmarkCohort": "v0.17.0-turbo.9",
   "sourceRef": "main",
   "upstream": {
     "name": "QuickJS-NG",

@@ -1,4 +1,4 @@
-# QuickJS-Turbo Product Baseline · `v0.17.0-turbo.9` (`80f3ca32`) · 2026-12-07
+# QuickJS-Turbo Product Baseline · `v0.17.0-turbo.10` (Measured on `80f3ca32` / `0c68203a`) · 2026-12-07
 
 ## Platform Summary
 
@@ -42,9 +42,18 @@
 
 - Full cohorts (including MSVC stock NG 2 MiB supplement, Apple M1, Android arm64-v8a, and WebAssembly `WASM32_TURBO`): [BENCHMARK-turbo.9.md](../../benchmarks/turbo.9/BENCHMARK-turbo.9.md)
 - Multi-round external audit closures and 21/21 CI/Debugger/Test262 matrix: [AUDIT-SUMMARY-turbo.9.md](../../benchmarks/turbo.9/AUDIT-SUMMARY-turbo.9.md)
-- Release SDKs and checksums: [v0.17.0-turbo.9](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.9)
+- Release notes (`v0.17.0-turbo.10`): [v0.17.0-turbo.10.md](../../releases/v0.17.0-turbo.10.md)
+- Release SDKs and checksums: [v0.17.0-turbo.10](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.10)
 
 ## Release Verification
+
+### `v0.17.0-turbo.10` (`1f0c3e7a` / `924d2343`, 8-Platform Stability & Perf-Site Audit)
+
+- **CI** (11/11 jobs across all 8 platforms, Format/Receipts/DAG, rendered perf-site DOM & SDK consumers): [Run 47732763823](https://github.com/rowanellis-113/quickjs-turbo/actions/runs/47732763823)
+- **Stability & Memory Torture** (11/11 jobs across all 8 platforms in `mode=full`, Portable Debug Zero-Leak, Sanitizers, Differential Fuzz): [Run 47732765054](https://github.com/rowanellis-113/quickjs-turbo/actions/runs/47732765054)
+- **Debugger & CDP Inspector** (8/8 jobs across Linux x64/ARM64, Windows, macOS x64/ARM64, Debug/ASan/TSan): [Run 47732763807](https://github.com/rowanellis-113/quickjs-turbo/actions/runs/47732763807)
+- **Test262** (7/7 executed jobs passing): [Run 47732763758](https://github.com/rowanellis-113/quickjs-turbo/actions/runs/47732763758)
+- **Deploy Perf Site to GitHub Pages** (2/2 jobs + live Node.js rendered DOM verification): [Run 47737487043](https://github.com/rowanellis-113/quickjs-turbo/actions/runs/47737487043)
 
 ### `v0.17.0-turbo.9` (`ff322850`)
 

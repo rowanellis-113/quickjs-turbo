@@ -3,9 +3,9 @@ sidebar_position: 2.5
 sidebar_label: QuickJS-Turbo
 ---
 
-# QuickJS-Turbo v0.17.0-turbo.9
+# QuickJS-Turbo v0.17.0-turbo.10
 
-QuickJS-Turbo ships zero-JIT (`0 RWX`) native interpreter backends for Linux x86-64, Linux ARM64, Android `arm64-v8a` (`ANDROID_ARM64`), Windows x64, macOS x86-64/ARM64, and WebAssembly `wasm32` (`WASM32_TURBO` for WASI & Emscripten), plus portable C builds for other Android ABIs (`armeabi-v7a`, `x86_64`, `x86`), Debug, and sanitizers. The public C API uses QuickJS-NG 0.17.0 at revision `7b5f588e0f`. [Release SDKs and checksums](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.9)
+QuickJS-Turbo ships zero-JIT (`0 RWX`) native interpreter backends for Linux x86-64, Linux ARM64, Android `arm64-v8a` (`ANDROID_ARM64`), Windows x64, macOS x86-64/ARM64 (`MACOS_ARM64`), and WebAssembly `wasm32` (`WASM32_TURBO` for WASI & Emscripten), plus portable C builds for other Android ABIs (`armeabi-v7a`, `x86_64`, `x86`), Debug, and sanitizers. The public C API uses QuickJS-NG 0.17.0 at revision `7b5f588e0f`. [Release SDKs and checksums (`v0.17.0-turbo.10`)](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.10) · [Release notes](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/releases/v0.17.0-turbo.10.md)
 
 ## Build and embed
 
@@ -18,7 +18,14 @@ cmake --build build/turbo
 
 [Build and embedding guide](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/common/BUILDING.md) · [Apple CMake guide](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/common/APPLE-CMAKE.md) · [Android NDK guide](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/common/ANDROID-NDK.md) · [WASM32_TURBO guide](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/wasm/WASM32-TURBO.md) · [Inspector guide](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/common/CDP-DEBUGGING.md) · [Documentation index](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/common/README.md)
 
-## Runtime and performance changes in turbo.9
+## What's new in v0.17.0-turbo.10
+
+- **Three new VM backends (8 verified platforms)**: native Apple Silicon `MACOS_ARM64` Mach-O interpreter & SDK (contributed by **@wangcch**, #10), native Android `arm64-v8a` (`ANDROID_ARM64`, 16 KiB `PT_LOAD`) & multi-ABI NDK SDK, and WebAssembly 32-bit `WASM32_TURBO` tail-call backend for WASI & Emscripten (#11).
+- **8-platform L1/L2 stability suite & 9 upstream OOM fixes**: 7 production stability targets (exhaustive per-allocation OOM sweep, multi-context memory soak, fault recovery, multi-threaded runtime, bytecode roundtrip, and bytecode/RegExp/JSON fuzzers) aligned across all 8 platforms in CI and nightly/dispatch torture.
+- **Serverless `qjs-cdp-core` & OOM-proof hard unwind**: transport-agnostic CDP debugger core, 4-class heap ledger, and hardened uncatchable host termination across `Promise`, iterators, `AsyncDisposableStack`, and deferred sibling ES modules.
+- **Core VM & GC fixes**: numeric string object key lookup fix (contributed by **@FoxNick**, #9) with hardened null-prop IC transitions, plus Hybrid GC RSS envelope fix reducing Android JetStream-17 peak RSS by **-57.84 MiB (-28.4%)**.
+
+## Runtime and performance changes (turbo.9 baseline)
 
 - **Cross-platform Web Framework & Modern-JS Fast-Path Parity (Waves F1–F11 + L1–L3)**: shape-cached `JSON.stringify` with direct ISO-8601 `Date` serialization and single-attempt decline (`10.75×–15.11×` faster on mixed-Date payloads vs `turbo.8`, `3.42×–4.32×` faster than Node `--jitless`), native `#private`/brand/`OP_define_field` O(1) `JS_IC_TRANSITION` & 5-byte `OP_fclosure` fast leaves, pure-ASM `charCodeAt` & `Math.imul`, `new Array(n)`/`Map`/`Set`/`Proxy` & bytecode `for..of` fusion, `Reflect.apply` / `BoundFunction` / `Object.create(null)` quota-gated inline slots, template/rope 128 B/256 B pre-growth, and `JS_TAG_STRING_ROPE` prototype property loads across `WIN_X86_64`, `LINUX_X86_64`, `MACOS_X86_64`, `LINUX_AARCH64`, `MACOS_ARM64`, and `ANDROID_ARM64`.
 - **JetStream-17 & Web Framework gains**: JetStream-17 body time drops **-2.44% to -4.83%** across all five cohorts with same-session `turbo.8` baselines (`128.66 ms` Linux x86-64, `205.29 ms` Graviton2 ARM64, `137.31 ms` Windows MSVC `/MT`, `129.77 ms` Windows MinGW, `153.20 ms` Intel macOS x86-64), while the native `MACOS_ARM64` backend reaches `79.91 ms` on Apple M1. Real-world 6-endpoint Web Framework Orders API throughput rises **+35.39%** on Linux x86-64, **+61.33%** on Windows MSVC `/MT`, and **+52.48%** on Windows MinGW vs `turbo.8`.

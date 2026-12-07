@@ -89,6 +89,8 @@ def verify_rendered_perf_site(
     app_js_path,
     site_data_path,
     *,
+    release_tag,
+    cohort_short,
     wasm_ctx,
     android_ctx,
     history_ctx,
@@ -155,6 +157,9 @@ const ctx = vm.createContext({
   await new Promise((r) => setImmediate(r));
   await new Promise((r) => setImmediate(r));
 
+  const headerVersion = document.getElementById("header-version").textContent;
+  const heroReleaseHref = document.getElementById("hero-release-link").href || "";
+  const footerAuditHref = document.getElementById("footer-audit-link").href || "";
   const versionInspectorHtml = document.getElementById("version-inspector").innerHTML;
   const wasmSpotlightHtml = document.getElementById("wasm-spotlight").innerHTML;
 
@@ -165,6 +170,9 @@ const ctx = vm.createContext({
   const androidPanelHtml = document.getElementById("platform-panel").innerHTML;
 
   process.stdout.write(JSON.stringify({
+    headerVersion,
+    heroReleaseHref,
+    footerAuditHref,
     versionInspectorHtml,
     wasmSpotlightHtml,
     wasmPanelHtml,
@@ -186,6 +194,21 @@ const ctx = vm.createContext({
         f"perf-site Node render failed (rc={proc.returncode}): {proc.stderr.strip()}",
     )
     rendered = json.loads(proc.stdout)
+
+    # 0. Release badge, SDK release link, and audit-summary link.
+    check(
+        rendered["headerVersion"] == release_tag,
+        f"Rendered headerVersion mismatch: got {rendered['headerVersion']!r}, expected {release_tag!r}",
+    )
+    check(
+        f"/releases/tag/{release_tag}" in rendered["heroReleaseHref"],
+        f"Rendered heroReleaseHref mismatch: {rendered['heroReleaseHref']!r}",
+    )
+    check(
+        f"vm/docs/benchmarks/{cohort_short}/AUDIT-SUMMARY-{cohort_short}.md"
+        in rendered["footerAuditHref"],
+        f"Rendered footerAuditHref mismatch: {rendered['footerAuditHref']!r}",
+    )
 
     # 1. Wasm footprint compressed size delta badge & exact per-workload page percentages.
     expected_badge = (
@@ -247,7 +270,9 @@ def main():
     linux = site["platforms"]["linux-x86_64"]
     receipt = read(root / linux["receipt"])
     tag = "v" + (root / "vm/VERSION").read_text(encoding="utf-8").strip()
-    check(tag == site["latestVersion"] == receipt["tag"], "Product, site and receipt tags differ")
+    cohort_tag = site.get("benchmarkCohort", tag)
+    check(tag == site["latestVersion"], "Product and site release tags differ")
+    check(cohort_tag == receipt["tag"], "Benchmark cohort and receipt tags differ")
     check(linux["baselineLabel"].split()[0] == receipt["tag"], "Linux cohort and receipt differ")
     results = summarize(receipt)
     history = site["versionHistory"]
@@ -293,7 +318,7 @@ def main():
         )
     readme = (root / "README.md").read_text(encoding="utf-8").replace("`", "")
     report_path = site["heroComparison"]["sourceDoc"]
-    short_version = tag.split("-")[-1]
+    short_version = cohort_tag.split("-")[-1]
     check(Path(report_path).name == f"BENCHMARK-{short_version}.md", "Wrong release report")
     links = re.findall(r"\[([^\]\n]+)\]\(([^)\n]+)\)", readme)
     version_label = re.compile(rf"\b{re.escape(short_version)}\b")
@@ -345,8 +370,8 @@ def main():
         if platform == "wasm32-wasi":
             check(
                 raw.get("platform") == platform
-                and raw.get("base_release_tag") == tag
-                and raw.get("cohort") == f"post-{tag}-dev"
+                and raw.get("base_release_tag") == cohort_tag
+                and raw.get("cohort") == f"post-{cohort_tag}-dev"
                 and bool(raw.get("source_commit"))
                 and raw["source_commit"] in panel["baselineLabel"],
                 f"{platform}: wrong dev snapshot cohort attribution",
@@ -481,8 +506,8 @@ def main():
         if platform == "android-arm64":
             check(
                 raw.get("platform") == platform
-                and raw.get("base_release_tag") == tag
-                and raw.get("cohort") == f"post-{tag}-dev"
+                and raw.get("base_release_tag") == cohort_tag
+                and raw.get("cohort") == f"post-{cohort_tag}-dev"
                 and bool(raw.get("source_commit"))
                 and raw["source_commit"] in panel["baselineLabel"],
                 f"{platform}: wrong dev snapshot cohort attribution",
@@ -565,12 +590,12 @@ def main():
             continue
         if platform in ("macos-x86_64", "macos-arm64", "win64-msvc"):
             check(
-                raw["tag"] == panel["baselineLabel"] == tag and raw["platform"] == platform,
+                raw["tag"] == panel["baselineLabel"] == cohort_tag and raw["platform"] == platform,
                 f"{platform}: wrong release cohort",
             )
         else:
             check(
-                raw["tag"] == panel["baselineLabel"] == tag and raw["platform"] == platform,
+                raw["tag"] == panel["baselineLabel"] == cohort_tag and raw["platform"] == platform,
                 f"{platform}: wrong release cohort",
             )
             check(
@@ -649,7 +674,7 @@ def main():
     )
     cm_raw = read(root / cm_receipt_path)
     check(
-        cm_raw["engines"]["turbo"]["version"] == tag
+        cm_raw["engines"]["turbo"]["version"] == cohort_tag
         and cm_raw["engines"]["bellard"]["version"] == "2026-06-04"
         and cm_raw["engines"]["ng"]["version"] == site["upstream"]["version"],
         "Compiler-memory cohort must compare current turbo, Bellard 2026-06-04, and upstream NG",
@@ -713,6 +738,8 @@ def main():
     verify_rendered_perf_site(
         args.app_js,
         args.site_data,
+        release_tag=tag,
+        cohort_short=short_version,
         wasm_ctx=wasm_render_ctx,
         android_ctx=android_render_ctx,
         history_ctx={

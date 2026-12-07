@@ -1332,6 +1332,28 @@ class UnifiedBenchAndChartTests(unittest.TestCase):
             self.assertNotEqual(res2.returncode, 0)
             self.assertIn("latest summary mismatch", res2.stderr)
 
+            # Release notes generator must embed curated notes for current vm/VERSION when present.
+            notes_out = tmp_dir / "release-notes.md"
+            res3 = subprocess.run(
+                [
+                    sys.executable,
+                    "-B",
+                    str(repo_root / "vm" / "ci" / "release_version.py"),
+                    "--write-release-notes",
+                    str(notes_out),
+                    "--git-sha",
+                    "deadbeef",
+                ],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+            )
+            self.assertEqual(res3.returncode, 0, res3.stderr)
+            notes_text = notes_out.read_text(encoding="utf-8")
+            self.assertIn("v0.17.0-turbo.10", notes_text)
+            self.assertIn("@FoxNick", notes_text)
+            self.assertIn("@wangcch", notes_text)
+
 
 if __name__ == "__main__":
     unittest.main()
