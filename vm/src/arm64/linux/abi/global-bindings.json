@@ -8,8 +8,8 @@
     "src/common/call/reference-config.inc": "cb82244dd9e6840b9d16ffdbc8f379b1053dcfdcc5c39fbed01310b9500f9c78",
     "src/common/call/interpreter-context-types.inc": "d06023f6c75af07582cb92c09c842575fa6e8f5a7d3e0d95f648220ab6078b31",
     "src/common/property/global-binding-cell.inc": "cfa45e760736d8df4554fdbcec9f304f8c28d9772d6baba25a80072d123cca99",
-    "src/common/property/property-ic.h": "1055411186ba4cc4148a50f8795eaa24a7dec53d01579453dc13daf2a592ca08",
-    "src/common/property/property-ic.inc": "05859af7d28dca0866c0e1da0e4ee7ea472a7f1ea23e7ca9837272a023029010",
+    "src/common/property/property-ic.h": "4e1fd39f68db959f4d1134b307ed42913c33fd459de73b7cd6a722d497fed47c",
+    "src/common/property/property-ic.inc": "14dd167b6d3d340f145d8562f252b6b224a9b8b0797d1c852fa03adde11f274b",
     "src/common/property/property-ic-lifetime.inc": "c6a4f4eb5af4440f03fd3c7d9119d18168a60d721496f4d3b7d60fb337f921c8",
     "asm/arm64/common/register-global-bindings.inc": "772f7a0632c778b90a0eb361bcf7972dbfaf5ef6fbca86ed2a156283bf4ee96b"
   },

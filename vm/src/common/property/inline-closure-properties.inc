@@ -21,8 +21,8 @@ static bool js_closure_template_recipe(JSContext *ctx, JSObject *p, JSFunctionBy
     return true;
 }
 
-static no_inline JSValue js_closure_tail_object(JSContext *ctx, JSShape *sh, JSClassID class_id,
-                                                JSProperty *props, size_t tail_bytes)
+static inline JSValue js_closure_tail_object(JSContext *ctx, JSShape *sh, JSClassID class_id,
+                                             JSProperty *props, size_t tail_bytes)
 {
     JSObject *p;
     int i;
@@ -31,7 +31,7 @@ static no_inline JSValue js_closure_tail_object(JSContext *ctx, JSShape *sh, JSC
     js_trigger_gc(ctx->rt, sizeof(JSObject) + tail_bytes);
     size_t inline_bytes = qjs_inline_property_plan(sh, tail_bytes, 0u);
     p = js_malloc(ctx, inline_bytes ? inline_bytes : sizeof(JSObject) + tail_bytes);
-    if (!p)
+    if (unlikely(!p))
         goto fail;
     p->class_id = class_id;
     p->extensible = true;
@@ -52,7 +52,7 @@ static no_inline JSValue js_closure_tail_object(JSContext *ctx, JSShape *sh, JSC
     p->shape = sh;
     p->prop = inline_bytes ? qjs_inline_property_initialize(p, sh, tail_bytes, inline_bytes)
                            : js_malloc(ctx, sizeof(JSProperty) * sh->prop_size);
-    if (!p->prop) {
+    if (unlikely(!p->prop)) {
         js_free(ctx, p);
     fail:
         for (i = 0; i < sh->prop_count; i++)
@@ -67,8 +67,8 @@ static no_inline JSValue js_closure_tail_object(JSContext *ctx, JSShape *sh, JSC
     return JS_MKPTR(JS_TAG_OBJECT, p);
 }
 
-static no_inline JSValue js_closure_tail_bind(JSContext *ctx, JSValue obj, JSFunctionBytecode *b,
-                                              JSVarRef **cur_var_refs, JSStackFrame *sf)
+static inline JSValue js_closure_tail_bind(JSContext *ctx, JSValue obj, JSFunctionBytecode *b,
+                                           JSVarRef **cur_var_refs, JSStackFrame *sf)
 {
     JSObject *p = JS_VALUE_GET_OBJ(obj);
     JSVarRef **var_refs = p->u.func.var_refs;
@@ -92,7 +92,7 @@ static no_inline JSValue js_closure_tail_bind(JSContext *ctx, JSValue obj, JSFun
         default:
             abort();
         }
-        if (!var_ref) {
+        if (unlikely(!var_ref)) {
             JS_FreeValue(ctx, obj);
             return JS_EXCEPTION;
         }
@@ -123,18 +123,18 @@ static no_inline JSValue js_closure_template_create(JSContext *ctx, JSValue bfun
     obj = tail ? js_closure_tail_object(ctx, shape, func_kind_to_class_id[b->func_kind], props,
                                         tail_bytes)
                : JS_NewObjectFromShape(ctx, shape, func_kind_to_class_id[b->func_kind], props);
-    if (JS_IsException(obj)) {
+    if (unlikely(JS_IsException(obj))) {
         JS_FreeValue(ctx, bfunc);
         return obj;
     }
     obj = tail ? js_closure_tail_bind(ctx, obj, b, cur_var_refs, sf)
                : js_closure2(ctx, obj, b, cur_var_refs, sf);
-    if (JS_IsException(obj))
+    if (unlikely(JS_IsException(obj)))
         return obj;
     p = JS_VALUE_GET_OBJ(obj);
-    p->prop[1].u.value = JS_AtomToString(ctx, name);
+    p->prop[1].u.value = js_dup(JS_MKPTR(JS_TAG_STRING, ctx->rt->atom_array[name]));
     if (b->has_prototype)
-        JS_SetConstructorBit(ctx, obj, true);
+        p->is_constructor = true;
     return obj;
 }
 

@@ -192,6 +192,21 @@ JS_LinuxHostExtraFast(JSFrameRegisterState *state, JSValue *argv, int argc, bool
                 }
             } else if (cproto == JS_CFUNC_generic && fn->u.cfunc.realm == ctx) {
                 void *fp = (void *)fn->u.cfunc.c_function.generic;
+                if (fp == (void *)js_string_fromCharCode && argc == 1 &&
+                    JS_VALUE_GET_TAG(argv[0]) == JS_TAG_INT) {
+                    JSFrame *frame = state->frame;
+                    frame->sf.cur_sp = state->sp;
+                    js_frame_begin_c(state);
+                    JSValue res =
+                        JS_FrameSmallCharNew(ctx, (uint16_t)(uint32_t)JS_VALUE_GET_INT(argv[0]));
+                    if (!FRAME_CHECKPOINT(frame))
+                        frame->sf.cur_sp = NULL;
+                    js_frame_finish_c(state);
+                    ctx->interrupt_counter--;
+                    state->result = res;
+                    state->exception_pending = JS_IsException(res);
+                    return state->exception_pending;
+                }
                 if (fp == (void *)js_object_create && argc == 1 && JS_IsNull(argv[0])) {
                     JSFrame *frame = state->frame;
                     frame->sf.cur_sp = state->sp;

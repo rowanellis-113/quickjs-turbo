@@ -12,8 +12,9 @@ JS_FrameLargeGlobalMode:
     cmp DWORD PTR [rip+JS_FrameReferenceMode], 1
     jne \prefix\()_reference_miss
     mov eax, DWORD PTR [r13-24]
-    cmp eax, DWORD PTR [r13-8]
-    jne \prefix\()_reference_miss
+    mov edx, DWORD PTR [r13-8]
+    cmp eax, edx
+    jne \prefix\()_reference_diff
     cmp eax, -8
     je \prefix\()_reference_tag
     cmp eax, QJS_ABI_CONST_JS_TAG_OBJECT
@@ -36,6 +37,43 @@ JS_FrameLargeGlobalMode:
 \prefix\()_reference_release:
     sub DWORD PTR [r8+QJS_ABI_REF_COUNT_OFFSET], 1
     sub DWORD PTR [r9+QJS_ABI_REF_COUNT_OFFSET], 1
+    jmp \prefix\()_commit
+\prefix\()_reference_diff:
+    cmp eax, 3
+    jbe \prefix\()_diff_chk_r
+    cmp eax, QJS_ABI_CONST_JS_TAG_OBJECT
+    je \prefix\()_diff_l_rc
+    cmp eax, -7
+    je \prefix\()_diff_l_rc
+    cmp eax, -8
+    jne \prefix\()_reference_miss
+\prefix\()_diff_l_rc:
+    mov r8, QWORD PTR [r13-32]
+    cmp DWORD PTR [r8+QJS_ABI_REF_COUNT_OFFSET], 1
+    jle \prefix\()_reference_miss
+\prefix\()_diff_chk_r:
+    cmp edx, 3
+    jbe \prefix\()_diff_commit
+    cmp edx, QJS_ABI_CONST_JS_TAG_OBJECT
+    je \prefix\()_diff_r_rc
+    cmp edx, -7
+    je \prefix\()_diff_r_rc
+    cmp edx, -8
+    jne \prefix\()_reference_miss
+\prefix\()_diff_r_rc:
+    mov r9, QWORD PTR [r13-16]
+    cmp DWORD PTR [r9+QJS_ABI_REF_COUNT_OFFSET], 1
+    jle \prefix\()_reference_miss
+\prefix\()_diff_commit:
+    test eax, eax
+    jns \prefix\()_diff_rel_r
+    sub DWORD PTR [r8+QJS_ABI_REF_COUNT_OFFSET], 1
+\prefix\()_diff_rel_r:
+    test edx, edx
+    jns \prefix\()_diff_false
+    sub DWORD PTR [r9+QJS_ABI_REF_COUNT_OFFSET], 1
+\prefix\()_diff_false:
+    xor eax, eax
     jmp \prefix\()_commit
 \prefix\()_reference_miss:
 .endm
