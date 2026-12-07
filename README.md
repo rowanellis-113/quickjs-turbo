@@ -8,12 +8,13 @@ Zero JIT · `0 RWX` · 100% `quickjs.h` drop-in on [QuickJS-NG](https://github.c
 
 [![CI](https://github.com/rowanellis-113/quickjs-turbo/actions/workflows/ci.yml/badge.svg)](https://github.com/rowanellis-113/quickjs-turbo/actions/workflows/ci.yml)
 [![Test262](https://github.com/rowanellis-113/quickjs-turbo/actions/workflows/test262.yml/badge.svg)](https://github.com/rowanellis-113/quickjs-turbo/actions/workflows/test262.yml)
+[![Stability](https://img.shields.io/github/actions/workflow/status/rowanellis-113/quickjs-turbo/stability.yml?branch=main&label=stability)](https://github.com/rowanellis-113/quickjs-turbo/actions/workflows/stability.yml)
 [![Fuzz CI](https://img.shields.io/github/actions/workflow/status/rowanellis-113/quickjs-turbo/optimization.yml?branch=main&label=fuzz)](https://github.com/rowanellis-113/quickjs-turbo/actions/workflows/optimization.yml)
 [![Release](https://img.shields.io/github/v/release/rowanellis-113/quickjs-turbo?include_prereleases&label=release)](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.10)
 [![Benchmarks](https://img.shields.io/badge/benchmarks-perf--site-f59e0b)](https://rowanellis-113.github.io/quickjs-turbo/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-[Interactive Benchmarks](https://rowanellis-113.github.io/quickjs-turbo/#platforms) · [WebAssembly](#webassembly-wasm32_turbo) · [Quick Start](#quick-start) · [Release Guide](docs/docs/quickjs-turbo.md) · [Release Notes](vm/docs/releases/v0.17.0-turbo.10.md) · [SDKs (`v0.17.0-turbo.10`)](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.10)
+[Benchmarks](https://rowanellis-113.github.io/quickjs-turbo/#platforms) · [Quick Start](#quick-start) · [Docs](docs/docs/quickjs-turbo.md) · [SDKs (`v0.17.0-turbo.10`)](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.10)
 
 </div>
 
@@ -85,7 +86,46 @@ Zero JIT · `0 RWX` · 100% `quickjs.h` drop-in on [QuickJS-NG](https://github.c
 
 [Full turbo.10 report & hashes](vm/docs/benchmarks/turbo.10/BENCHMARK-turbo.10.md) · [Audit & CI summary](vm/docs/benchmarks/turbo.10/AUDIT-SUMMARY-turbo.10.md) · [Interactive charts ↗](https://rowanellis-113.github.io/quickjs-turbo/#platforms)
 
-## WebAssembly (`WASM32_TURBO`)
+## Real-World JS · 100 npm Packages
+
+<a href="https://rowanellis-113.github.io/quickjs-turbo/#realworld">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="vm/docs/architecture/common/assets/bench-realworld-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="vm/docs/architecture/common/assets/bench-realworld-light.svg" />
+    <img alt="QuickJS-Turbo Real-World JS · 100 npm Packages Benchmarks" src="vm/docs/architecture/common/assets/bench-realworld-dark.svg" width="100%" />
+  </picture>
+</a>
+
+<details>
+<summary>12-category summary &amp; 9 upstream test suites (55,133 PASS)</summary>
+
+**Linux x86-64 (GCC 13.3, CPU 2) · 100 pure JS/TS npm libraries · 100/100 digest match vs Node v24 · 79.5% of Node `--jitless` at 3.6× lower RSS (`15.3` vs `54.6 MiB`)**
+
+| Category | N | Turbo ms ↓ | vs NG ↑ | vs Bellard ↑ | vs Node ↑ |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Strings, Glob & Search | 9 | **50.3** | **1.79×** | **1.38×** | 0.64× |
+| Crypto & IDs | 9 | **32.7** | **1.53×** | **1.29×** | **1.10×** |
+| Binary & Compression | 7 | **35.8** | **1.43×** | **1.16×** | **1.05×** |
+| Web & Routing | 8 | **23.2** | **1.41×** | **1.20×** | **1.46×** |
+| Utilities & Algorithms | 8 | **32.9** | **1.36×** | **1.07×** | 0.69× |
+| Math & Geometry | 8 | **27.2** | **1.33×** | **1.13×** | 0.84× |
+| Schema & Validation | 9 | **11.7** | **1.33×** | **1.10×** | 0.82× |
+| Parsers & AST | 10 | **92.9** | **1.31×** | **1.12×** | 0.75× |
+| Date & Time | 6 | **14.9** | **1.29×** | **1.12×** | 0.72× |
+| Data Formats | 10 | **64.1** | **1.28×** | **1.10×** | 0.66× |
+| Markdown & Templates | 7 | **33.4** | **1.28×** | **1.15×** | 0.61× |
+| State & Reactivity | 9 | **23.2** | **1.14×** | **1.02×** | 0.62× |
+| **100-Library Geomean** | **100** | **32.9** | **1.37× (94/100)** | **1.15× (78/99\*)** | **79.5%** |
+
+<sub>\* Bellard QuickJS completes 99/100 packages: `p-queue` fails with `ReferenceError: 'DOMException' is not defined` (Turbo, QuickJS-NG 0.17, and Node v24 complete 100/100).</sub>
+
+Unmodified Tier-1 upstream test suites: **9/9 PASS** (`55,133` assertions across `big.js`, `bignumber.js`, `decimal.js`, `smol-toml`, `ms`, `p-limit`, `path-to-regexp`, `clsx`, `dequal`).
+
+</details>
+
+[Full 100-library report](vm/docs/benchmarks/turbo.10/realworld-npm100.md) · [Benchmark harness](vm/tools/common/bench/realworld-npm100/README.md) · [Interactive explorer ↗](https://rowanellis-113.github.io/quickjs-turbo/#realworld)
+
+## WebAssembly · `WASM32_TURBO`
 
 <a href="https://rowanellis-113.github.io/quickjs-turbo/#wasm">
   <picture>
@@ -187,7 +227,15 @@ QJS_SetTurboDefaults(&opts);
 
 ## Chrome DevTools Inspector
 
-Off by default. Build with `-DQJS_DEBUGGER=ON`, run `qjs --inspect-brk app.js`, and attach Chrome DevTools ([guide](vm/docs/architecture/common/CDP-DEBUGGING.md)).
+Off by default (including prebuilt Release SDKs). Build with `-DQJS_DEBUGGER=ON`, run `qjs --inspect-brk app.js`, and attach Chrome DevTools ([CDP guide](vm/docs/architecture/common/CDP-DEBUGGING.md) · [WASI / `quickjs-wasi` CDP guide](vm/docs/architecture/wasm/WASM32-TURBO.md#chrome-devtools-protocol-cdp--quickjs-wasi-integration)).
+
+| Target | Serverless `qjs-cdp-core` | Built-in `qjs-cdp` (`--inspect`) | Notes |
+| --- | :---: | :---: | --- |
+| **Linux / Windows / macOS** (`x86-64`, `ARM64`, `PORTABLE`) | ✅ | ✅ | CI-verified with real Chrome DevTools (`debugger.yml`); Windows `/MT` dynamically loads `ws2_32` |
+| **Android NDK / iOS** (`ANDROID_ARM64`, Apple `ARM64`, `PORTABLE`) | ✅ | ✅ | Opt-in via `-DQJS_DEBUGGER=ON` (`build_android_ndk.py --debugger ON`) |
+| **WebAssembly** (`WASM32_TURBO` / `PORTABLE`, WASI & Emscripten) | ✅ | ⚠️ Host-bridged\* | Includes `qjs-wasi-cdp` bridge; CI-verified on Wasmtime 48 + Node WASI (`debugger.yml`) |
+
+<sub>\* WASI Preview 1 and browser sandboxes cannot open `listen()` TCP sockets inside the guest, so `qjs-cdp` compiles as a stub on `__wasi__` / `__EMSCRIPTEN__`. Embedders such as `quickjs-wasi`, Wasmtime hosts, or Web Worker + `SharedArrayBuffer` hosts bridge WebSocket messages directly into `quickjs-turbo::qjs-wasi-cdp` / `qjs-cdp-core` for full breakpoints, stepping, frame eval, and heap snapshots.</sub>
 
 ![Chrome DevTools Inspector](vm/docs/architecture/common/assets/cdp-inspector.webp)
 

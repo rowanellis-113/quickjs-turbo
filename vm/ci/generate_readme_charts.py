@@ -15,6 +15,7 @@ import sys
 REPO_ROOT = Path(__file__).resolve().parents[2]
 BENCH_JSON = REPO_ROOT / "perf-site/data/benchmarks.json"
 WASM_JSON = REPO_ROOT / "vm/docs/benchmarks/turbo.10/wasm32-wasi.json"
+REALWORLD_JSON = REPO_ROOT / "perf-site/data/realworld-npm100.json"
 OUT_DIR = REPO_ROOT / "vm/docs/architecture/common/assets"
 
 THEMES = {
@@ -286,7 +287,7 @@ def build_wasm_svg(wasm: dict, theme_name: str) -> str:
         f'aria-label="QuickJS-Turbo WASM32_TURBO WebAssembly Benchmarks">',
         f'  <rect width="{w}" height="{h}" rx="12" fill="{t["bg"]}"/>',
         f'  <text x="{pad + 2}" y="22" fill="{t["text"]}" font-family="{FONT_SANS}" '
-        f'font-size="13" font-weight="700">WebAssembly wasm32 (WASM32_TURBO)</text>',
+        f'font-size="13" font-weight="700">WebAssembly · WASM32_TURBO</text>',
         f'  <text x="{w - pad - 2}" y="22" fill="{t["muted"]}" font-family="{FONT_MONO}" '
         f'font-size="10.5" text-anchor="end">wasi-sdk-34 · 0 $__stack_pointer · 256 KiB arena</text>',
     ]
@@ -308,10 +309,34 @@ def build_wasm_svg(wasm: dict, theme_name: str) -> str:
         c1y + 50,
         cw - 28,
         [
-            ("WASM32_TURBO", nv_v8["turbo"], f"{nv_v8['turbo']:,.1f} / {wt_v8['turbo']:,.1f}", "turbo", True),
-            ("PORTABLE", nv_v8["portable"], f"{nv_v8['portable']:,.1f} / {wt_v8['portable']:,.1f}", "portable", False),
-            ("Bellard 260604", nv_v8["bellard"], f"{nv_v8['bellard']:,.1f} / {wt_v8['bellard']:,.1f}", "bellard", False),
-            ("QuickJS-NG 0.17", nv_v8["ng"], f"{nv_v8['ng']:,.1f} / {wt_v8['ng']:,.1f}", "ng", False),
+            (
+                "WASM32_TURBO",
+                nv_v8["turbo"],
+                f"{nv_v8['turbo']:,.1f} / {wt_v8['turbo']:,.1f}",
+                "turbo",
+                True,
+            ),
+            (
+                "PORTABLE",
+                nv_v8["portable"],
+                f"{nv_v8['portable']:,.1f} / {wt_v8['portable']:,.1f}",
+                "portable",
+                False,
+            ),
+            (
+                "Bellard 260604",
+                nv_v8["bellard"],
+                f"{nv_v8['bellard']:,.1f} / {wt_v8['bellard']:,.1f}",
+                "bellard",
+                False,
+            ),
+            (
+                "QuickJS-NG 0.17",
+                nv_v8["ng"],
+                f"{nv_v8['ng']:,.1f} / {wt_v8['ng']:,.1f}",
+                "ng",
+                False,
+            ),
         ],
         max(nv_v8.values()),
         t,
@@ -336,9 +361,27 @@ def build_wasm_svg(wasm: dict, theme_name: str) -> str:
         c2y + 50,
         cw - 28,
         [
-            ("WASM32_TURBO", nv_js["turbo"], f"{nv_js['turbo']:.1f} / {wt_js['turbo']:.1f}", "turbo", True),
-            ("PORTABLE", nv_js["portable"], f"{nv_js['portable']:.1f} / {wt_js['portable']:.1f}", "portable", False),
-            ("Bellard 260604", nv_js["bellard"], f"{nv_js['bellard']:.1f} / {wt_js['bellard']:.1f}", "bellard", False),
+            (
+                "WASM32_TURBO",
+                nv_js["turbo"],
+                f"{nv_js['turbo']:.1f} / {wt_js['turbo']:.1f}",
+                "turbo",
+                True,
+            ),
+            (
+                "PORTABLE",
+                nv_js["portable"],
+                f"{nv_js['portable']:.1f} / {wt_js['portable']:.1f}",
+                "portable",
+                False,
+            ),
+            (
+                "Bellard 260604",
+                nv_js["bellard"],
+                f"{nv_js['bellard']:.1f} / {wt_js['bellard']:.1f}",
+                "bellard",
+                False,
+            ),
             ("QuickJS-NG 0.17", nv_js["ng"], f"{nv_js['ng']:.1f} / {wt_js['ng']:.1f}", "ng", False),
         ],
         max(nv_js.values()),
@@ -363,6 +406,169 @@ def build_wasm_svg(wasm: dict, theme_name: str) -> str:
     return "\n".join(lines)
 
 
+def build_realworld_svg(rw: dict, theme_name: str) -> str:
+    t = THEMES[theme_name]
+    ov = rw["overall"]
+    cats = rw["categories"]
+    up = rw["upstream"]
+    node_disp = ov.get("vs_node_display", f"~{round(ov['vs_node'] * 100)}%")
+
+    w, h = 840, 380
+    pad = 12
+    gap = 12
+    left_w = 356.0
+    right_w = w - 2 * pad - gap - left_w
+    top_y = 34.0
+    c1_h = 152.0
+    c2_h = 144.0
+    right_h = c1_h + gap + c2_h
+
+    lines = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}" role="img" '
+        f'aria-label="QuickJS-Turbo Real-World JS · 100 npm Packages Benchmarks">',
+        f'  <rect width="{w}" height="{h}" rx="12" fill="{t["bg"]}"/>',
+        f'  <text x="{pad + 2}" y="22" fill="{t["text"]}" font-family="{FONT_SANS}" '
+        f'font-size="13" font-weight="700">Real-World JS · 100 npm Packages</text>',
+        f'  <text x="{w - pad - 2}" y="22" fill="{t["muted"]}" font-family="{FONT_MONO}" '
+        f'font-size="10.5" text-anchor="end">Linux x86-64 · GCC 13.3 · 100/100 verified · {up["totalAssertions"]:,} upstream tests</text>',
+    ]
+
+    # Left Card 1: 100-Lib Geomean body_ms
+    lines += _card(
+        pad,
+        top_y,
+        left_w,
+        c1_h,
+        "100-Lib Geomean (ms)",
+        "Lower is better (↓ body_ms)",
+        f"{ov['vs_ng']:.2f}× NG · {node_disp} Node",
+        t,
+    )
+    lines += _bar_rows(
+        pad + 14,
+        top_y + 50,
+        left_w - 28,
+        [
+            ("QuickJS-Turbo", ov["turbo_ms"], f"{ov['turbo_ms']:.1f} ms", "turbo", True),
+            ("Node --jitless", ov["node_ms"], f"{ov['node_ms']:.1f} ms", "node", False),
+            ("Bellard 260604", ov["bellard_ms"], f"{ov['bellard_ms']:.1f} ms", "bellard", False),
+            ("QuickJS-NG 0.17", ov["ng_ms"], f"{ov['ng_ms']:.1f} ms", "ng", False),
+        ],
+        max(ov["turbo_ms"], ov["node_ms"], ov["bellard_ms"], ov["ng_ms"]),
+        t,
+        row_h=24.0,
+        val_w=64.0,
+    )
+
+    # Left Card 2: Median Peak RSS
+    c2_y = top_y + c1_h + gap
+    lines += _card(
+        pad,
+        c2_y,
+        left_w,
+        c2_h,
+        "Median Peak RSS (MiB)",
+        "Lower is better (↓ 100-lib median)",
+        f"{ov['rss_ratio_vs_node']:.1f}× lower vs Node",
+        t,
+    )
+    lines += _bar_rows(
+        pad + 14,
+        c2_y + 49,
+        left_w - 28,
+        [
+            ("QuickJS-Turbo", ov["turbo_rss_mib"], f"{ov['turbo_rss_mib']:.1f} MiB", "turbo", True),
+            ("QuickJS-NG 0.17", ov["ng_rss_mib"], f"{ov['ng_rss_mib']:.1f} MiB", "ng", False),
+            (
+                "Bellard 260604",
+                ov["bellard_rss_mib"],
+                f"{ov['bellard_rss_mib']:.1f} MiB",
+                "bellard",
+                False,
+            ),
+            ("Node --jitless", ov["node_rss_mib"], f"{ov['node_rss_mib']:.1f} MiB", "node", False),
+        ],
+        max(ov["turbo_rss_mib"], ov["node_rss_mib"], ov["bellard_rss_mib"], ov["ng_rss_mib"]),
+        t,
+        row_h=22.5,
+        val_w=64.0,
+    )
+
+    # Right Card: 12 Categories vs QuickJS-NG (+ muted vs Node ratio)
+    rx = pad + left_w + gap
+    lines += _card(
+        rx,
+        top_y,
+        right_w,
+        right_h,
+        "12 Categories vs QuickJS-NG",
+        "Geomean speedup (× ↑) · right: vs Node --jitless",
+        f"{ov['wins_vs_ng']}/{rw['totalPackages']} faster",
+        t,
+    )
+    cat_label_w = 148.0
+    cat_val_w = 112.0
+    bar_x = rx + 14 + cat_label_w
+    bar_max = right_w - 28 - cat_label_w - cat_val_w - 8.0
+    max_ng = max(c["vs_ng"] for c in cats)
+    row_y0 = top_y + 52.0
+    row_h = 20.0
+    x_1x = bar_x + (1.0 / max_ng) * bar_max
+    for idx, c in enumerate(cats):
+        ry = row_y0 + idx * row_h
+        bw = max(6.0, (c["vs_ng"] / max_ng) * bar_max)
+        node_str = f"{c['vs_node']:.2f}×N"
+        node_fill = t["pill_fg"] if c["vs_node"] >= 1.0 else t["muted"]
+        lines.append(
+            f'  <text x="{rx + 14:.1f}" y="{ry + 10.5:.1f}" fill="{t["text"]}" '
+            f'font-family="{FONT_SANS}" font-size="10.8" font-weight="500">{escape(c["name"])}</text>'
+        )
+        lines.append(
+            f'  <rect x="{bar_x:.1f}" y="{ry + 1.5:.1f}" width="{bar_max:.1f}" height="10.5" '
+            f'rx="3.5" fill="{t["track"]}"/>'
+        )
+        lines.append(
+            f'  <rect x="{bar_x:.1f}" y="{ry + 1.5:.1f}" width="{bw:.1f}" height="10.5" '
+            f'rx="3.5" fill="{t["turbo"]}"/>'
+        )
+        lines.append(
+            f'  <text x="{rx + right_w - 64:.1f}" y="{ry + 10.5:.1f}" fill="{t["turbo_text"]}" '
+            f'font-family="{FONT_MONO}" font-size="10.5" font-weight="700" text-anchor="end">'
+            f"{c['vs_ng']:.2f}×</text>"
+        )
+        lines.append(
+            f'  <text x="{rx + right_w - 14:.1f}" y="{ry + 10.5:.1f}" fill="{node_fill}" '
+            f'font-family="{FONT_MONO}" font-size="9.8" font-weight="600" text-anchor="end">'
+            f"{escape(node_str)}</text>"
+        )
+    # Subtle 1.0x reference line drawn over tracks + bottom label
+    ref_y1 = row_y0 + len(cats) * row_h - 3.0
+    lines.append(
+        f'  <line x1="{x_1x:.1f}" y1="{row_y0 - 2:.1f}" x2="{x_1x:.1f}" y2="{ref_y1:.1f}" '
+        f'stroke="{t["text"]}" stroke-opacity="0.35" stroke-width="1" stroke-dasharray="2,2"/>'
+    )
+    lines.append(
+        f'  <text x="{x_1x:.1f}" y="{ref_y1 + 10.5:.1f}" fill="{t["muted"]}" '
+        f'font-family="{FONT_MONO}" font-size="9" text-anchor="middle">1.0× NG</text>'
+    )
+
+    # Compact footer strip
+    fy = top_y + right_h + 10
+    strip_text = (
+        f"100/100 match vs Node v24  ·  {ov['vs_ng']:.2f}× NG ({ov['wins_vs_ng']}/100)  ·  "
+        f"{ov['vs_bellard']:.2f}× Bellard ({ov['wins_vs_bellard']}/{ov['bellard_completed']}; p-queue compat skip)  ·  "
+        f"{node_disp} Node --jitless  ·  {up['totalAssertions']:,} upstream PASS"
+    )
+    lines += [
+        f'  <rect x="{pad}" y="{fy:.1f}" width="{w - 2 * pad}" height="24" rx="6" '
+        f'fill="{t["card"]}" stroke="{t["border"]}" stroke-width="1"/>',
+        f'  <text x="{w / 2:.1f}" y="{fy + 15.5:.1f}" fill="{t["muted"]}" '
+        f'font-family="{FONT_MONO}" font-size="10.2" text-anchor="middle">{escape(strip_text)}</text>',
+    ]
+    lines.append("</svg>\n")
+    return "\n".join(lines)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--check", action="store_true", help="Fail if SVGs are out of date")
@@ -370,6 +576,7 @@ def main() -> int:
 
     bench = json.loads(BENCH_JSON.read_text(encoding="utf-8"))
     wasm = json.loads(WASM_JSON.read_text(encoding="utf-8"))
+    realworld = json.loads(REALWORLD_JSON.read_text(encoding="utf-8"))
     OUT_DIR.mkdir(parents=True, exist_ok=True)
 
     outputs = {
@@ -377,6 +584,8 @@ def main() -> int:
         OUT_DIR / "bench-native-light.svg": build_native_svg(bench, "light"),
         OUT_DIR / "bench-wasm-dark.svg": build_wasm_svg(wasm, "dark"),
         OUT_DIR / "bench-wasm-light.svg": build_wasm_svg(wasm, "light"),
+        OUT_DIR / "bench-realworld-dark.svg": build_realworld_svg(realworld, "dark"),
+        OUT_DIR / "bench-realworld-light.svg": build_realworld_svg(realworld, "light"),
     }
     stale = []
     for path, content in outputs.items():
