@@ -6,7 +6,9 @@ import math
 import os
 from pathlib import Path
 import re
+import shutil
 import statistics
+import subprocess
 
 
 def read(path):
@@ -83,10 +85,163 @@ def summarize(receipt):
     return summaries
 
 
+def verify_rendered_perf_site(
+    app_js_path,
+    site_data_path,
+    *,
+    wasm_ctx,
+    android_ctx,
+    history_ctx,
+):
+    """Execute perf-site/app.js in Node and assert rendered DOM against raw receipts."""
+    node = shutil.which("node")
+    check(node is not None, "Node.js is required on PATH to verify rendered perf-site DOM")
+    driver = r"""
+const fs = require("fs");
+const vm = require("vm");
+
+const [appJsPath, siteDataPath] = process.argv.slice(1);
+const appSrc = fs.readFileSync(appJsPath, "utf8");
+const siteData = JSON.parse(fs.readFileSync(siteDataPath, "utf8"));
+
+const elements = new Map();
+function makeEl(id) {
+  const el = {
+    id,
+    innerHTML: "",
+    textContent: "",
+    clientWidth: 800,
+    dataset: {},
+    attrs: {},
+    style: {},
+    addEventListener() {},
+    setAttribute(k, v) { this.attrs[k] = String(v); },
+    getAttribute(k) { return this.attrs[k] ?? null; },
+    querySelector() { return null; },
+    querySelectorAll() { return []; },
+    contains() { return false; },
+    closest() { return null; },
+    scrollIntoView() {},
+    focus() {},
+  };
+  elements.set(id, el);
+  return el;
+}
+
+const document = {
+  documentElement: makeEl("__html__"),
+  activeElement: null,
+  getElementById(id) {
+    return elements.get(id) || makeEl(id);
+  },
+  querySelectorAll() { return []; },
+};
+
+const ctx = vm.createContext({
+  console,
+  document,
+  window: { matchMedia: () => ({ matches: false }) },
+  localStorage: { getItem: () => null, setItem() {} },
+  navigator: { clipboard: { writeText: async () => {} } },
+  ResizeObserver: class { observe() {} },
+  fetch: async () => ({ ok: true, status: 200, json: async () => siteData }),
+  setTimeout,
+  clearTimeout,
+});
+
+(async () => {
+  vm.runInContext(appSrc, ctx, { filename: appJsPath });
+  // Wait for async init() microtasks to settle.
+  await new Promise((r) => setImmediate(r));
+  await new Promise((r) => setImmediate(r));
+
+  const versionInspectorHtml = document.getElementById("version-inspector").innerHTML;
+  const wasmSpotlightHtml = document.getElementById("wasm-spotlight").innerHTML;
+
+  vm.runInContext('selectedPlatform = "wasm32-wasi"; renderPlatformPanel();', ctx);
+  const wasmPanelHtml = document.getElementById("platform-panel").innerHTML;
+
+  vm.runInContext('selectedPlatform = "android-arm64"; renderPlatformPanel();', ctx);
+  const androidPanelHtml = document.getElementById("platform-panel").innerHTML;
+
+  process.stdout.write(JSON.stringify({
+    versionInspectorHtml,
+    wasmSpotlightHtml,
+    wasmPanelHtml,
+    androidPanelHtml,
+  }));
+})().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
+"""
+    proc = subprocess.run(
+        [node, "-e", driver, str(app_js_path), str(site_data_path)],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    check(
+        proc.returncode == 0,
+        f"perf-site Node render failed (rc={proc.returncode}): {proc.stderr.strip()}",
+    )
+    rendered = json.loads(proc.stdout)
+
+    # 1. Wasm footprint compressed size delta badge & exact per-workload page percentages.
+    expected_badge = (
+        f"+{wasm_ctx['oz_delta_kib']:.1f} KiB (-Oz+gz) · +4 pages (+0.25 MiB) vs Portable"
+    )
+    for region_name in ("wasmSpotlightHtml", "wasmPanelHtml"):
+        html = rendered[region_name]
+        marker = "Binary Size &amp; Linear Memory"
+        check(marker in html, f"Rendered {region_name}: missing Wasm footprint card")
+        card_html = html[html.index(marker) :]
+        check(
+            expected_badge in card_html,
+            f"Rendered {region_name}: Wasm footprint badge mismatch; expected {expected_badge!r}",
+        )
+        for workload, expected_pct in wasm_ctx["page_pcts"].items():
+            m_row = re.search(
+                rf"<td class=\"mono\">{re.escape(workload)}</td>(.*?)</tr>",
+                card_html,
+                re.S,
+            )
+            check(m_row is not None, f"Rendered {region_name}: missing Wasm memory row {workload}")
+            check(
+                f">{expected_pct}</span>" in m_row.group(1),
+                f"Rendered {region_name}: {workload} % vs NG mismatch; expected {expected_pct!r}",
+            )
+
+    # 2. Wasmtime & Android rendered subtitles.
+    check(
+        wasm_ctx["wt_subtitle_token"] in rendered["wasmPanelHtml"],
+        f"Rendered wasmPanelHtml: missing Wasmtime subtitle {wasm_ctx['wt_subtitle_token']!r}",
+    )
+    check(
+        android_ctx["source_commit"] in rendered["androidPanelHtml"]
+        and "NDK r27c API 29" in rendered["androidPanelHtml"],
+        f"Rendered androidPanelHtml: missing Android commit/toolchain ({android_ctx['source_commit']})",
+    )
+
+    # 3. Default-selected latest version history card (#version-inspector).
+    inspector = rendered["versionInspectorHtml"]
+    for label, token in (
+        ("version", history_ctx["version"]),
+        ("v8Score", history_ctx["v8_display"]),
+        ("vsNode", history_ctx["vs_node_display"]),
+        ("summaryRange", history_ctx["summary_range"]),
+    ):
+        check(
+            token in inspector,
+            f"Rendered versionInspectorHtml: missing {label} token {token!r}",
+        )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     root = Path(__file__).resolve().parents[2]
     parser.add_argument("--site-data", type=Path, default=root / "perf-site/data/benchmarks.json")
+    parser.add_argument("--app-js", type=Path, default=root / "perf-site/app.js")
     args = parser.parse_args()
     site = read(args.site_data)
     linux = site["platforms"]["linux-x86_64"]
@@ -121,6 +276,21 @@ def main():
             check(entry[field].keys() == cases.keys(), f"History: {role} {field} case names")
             for case, value in cases.items():
                 check(abs(entry[field][case] - value) < 0.001, f"History: {role} {case}")
+        expected_hl0 = (
+            f"V8-v7 {expected['v8v7'] / results['bellard']['v8v7']:.2f}× "
+            f"Bellard QuickJS 2026-06-04 "
+            f"({100 * expected['v8v7'] / results['node']['v8v7']:.1f}% of Node --jitless)"
+        )
+        expected_hl1 = (
+            f"micro56 {expected['micro56']:.2f} ns/op · JetStream-17 {expected['js17']:.2f} ms"
+        )
+        check(
+            len(entry.get("highlights", [])) >= 2
+            and entry["highlights"][0] == expected_hl0
+            and entry["highlights"][1] == expected_hl1,
+            f"History: {role} highlights mismatch: got {entry.get('highlights')!r}, "
+            f"expected [{expected_hl0!r}, {expected_hl1!r}]",
+        )
     readme = (root / "README.md").read_text(encoding="utf-8").replace("`", "")
     report_path = site["heroComparison"]["sourceDoc"]
     short_version = tag.split("-")[-1]
@@ -167,6 +337,9 @@ def main():
         },
         "Missing measured platform",
     )
+    same_host_js17_drops = {}
+    wasm_render_ctx = None
+    android_render_ctx = None
     for platform, panel in platforms.items():
         raw = read(root / panel["receipt"])
         if platform == "wasm32-wasi":
@@ -285,13 +458,24 @@ def main():
                 ):
                     check(row[key] == ref[key], f"{platform}: size/{row['id']}/{key}")
             pages_ref = raw["memory"]["wasm_linear_peak_pages"]
+            page_pcts = {}
             for row in fp["memoryWorkloads"]:
                 w = row["name"]
                 check(row["linear"] == lin[w], f"{platform}: linear/{w}")
                 check(row["pages"] == pages_ref[w], f"{platform}: pages/{w}")
                 delta_pages = row["pages"]["turbo"] - row["pages"]["portable"]
                 check(delta_pages == 4, f"{platform}: linear/{w} page delta {delta_pages} != 4")
-            app_js = (root / "perf-site/app.js").read_text(encoding="utf-8")
+                pct = (pages_ref[w]["turbo"] / pages_ref[w]["ng"] - 1.0) * 100.0
+                page_pcts[w] = f"+{pct:.1f}%" if pct > 0 else f"{pct:.1f}%"
+            wasm_render_ctx = {
+                "oz_delta_kib": (
+                    bs["turbo"]["opt_oz_gzip9_bytes"] - bs["portable"]["opt_oz_gzip9_bytes"]
+                )
+                / 1024.0,
+                "page_pcts": page_pcts,
+                "wt_subtitle_token": f"{wt_js_turbo:.2f} ms ({wt_js_ng / wt_js_turbo:.2f}× NG)",
+            }
+            app_js = args.app_js.read_text(encoding="utf-8")
             check("+14.1 KiB" not in app_js, f"{platform}: hardcoded size badge in perf-site/app.js")
             continue
         if platform == "android-arm64":
@@ -377,6 +561,7 @@ def main():
                 raw["source_commit"] in panel["jetstream17"]["subtitle"],
                 f"{platform}: jetstream17 subtitle missing source_commit {raw['source_commit']}",
             )
+            android_render_ctx = {"source_commit": raw["source_commit"]}
             continue
         if platform in ("macos-x86_64", "macos-arm64", "win64-msvc"):
             check(
@@ -441,6 +626,21 @@ def main():
                 panel["jetstream17"]["summary"][field] == totals[peer]["js17"],
                 f"{platform}: {field}",
             )
+        if "previous" in totals and totals["previous"]["js17"] and totals["turbo"]["js17"]:
+            same_host_js17_drops[platform] = (
+                1.0 - totals["turbo"]["js17"] / totals["previous"]["js17"]
+            ) * 100.0
+    check(len(same_host_js17_drops) >= 5, f"Expected >=5 same-host JetStream-17 cohorts, got {same_host_js17_drops}")
+    min_drop = min(same_host_js17_drops.values())
+    max_drop = max(same_host_js17_drops.values())
+    expected_summary_range = (
+        f"-{min_drop:.2f}% to -{max_drop:.2f}% JetStream-17 across all "
+        f"{len(same_host_js17_drops)} same-host cohorts"
+    )
+    check(
+        expected_summary_range in history[-1]["summary"],
+        f"History: latest summary mismatch; expected {expected_summary_range!r} in {history[-1]['summary']!r}",
+    )
     cm = site["compilerMemory"]
     cm_receipt_path = cm["receipt"]
     check(
@@ -510,8 +710,21 @@ def main():
                 and bell_bytes_str in doc_text,
                 f"{doc_name}: missing compiler-memory row for {name}",
             )
+    verify_rendered_perf_site(
+        args.app_js,
+        args.site_data,
+        wasm_ctx=wasm_render_ctx,
+        android_ctx=android_render_ctx,
+        history_ctx={
+            "version": history[-1]["version"],
+            "v8_display": f"{results['turbo']['v8v7']:,.1f}",
+            "vs_node_display": f"{100 * results['turbo']['v8v7'] / results['node']['v8v7']:.1f}%",
+            "summary_range": expected_summary_range,
+        },
+    )
     print(
-        "Verified eight platform cohorts, peer tables, compiler memory, history and per-workload charts."
+        "Verified eight platform cohorts, peer tables, compiler memory, history, "
+        "per-workload charts and rendered perf-site DOM."
     )
 
 

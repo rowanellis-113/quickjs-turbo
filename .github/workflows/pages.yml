@@ -31,7 +31,10 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
-      - name: Check release peer measurements
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+      - name: Check release peer measurements & rendered perf-site DOM
         run: python3 vm/ci/check_release_peers.py
       - uses: actions/configure-pages@v6
         with:

@@ -536,8 +536,8 @@
       "ratioVsV8": 101.76356694527638,
       "summary": "Previous release remeasured in the turbo.9 session.",
       "highlights": [
-        "V8-v7 1.64× Bellard QuickJS 2026-06-04 (100.9% of Node --jitless)",
-        "micro56 35.81 ns/op · JetStream-17 131.50 ms"
+        "V8-v7 1.65× Bellard QuickJS 2026-06-04 (101.8% of Node --jitless)",
+        "micro56 35.84 ns/op · JetStream-17 132.11 ms"
       ],
       "baselineSubtests": {
         "Richards": 747.7961888628802,
@@ -572,10 +572,10 @@
       "peakRssKiB": 176094.0,
       "ratioVsNg": 2.019077532130829,
       "ratioVsV8": 101.40749924703346,
-      "summary": "Cross-platform Web Framework & Modern-JS fast-path parity (Waves F1–F11 + L1–L3): -2.5% to -4.8% JetStream-17 across all 4 cohorts, +35%–61% Orders QPS, and 10×–15× mixed-Date JSON.",
+      "summary": "Cross-platform Web Framework & Modern-JS fast-path parity (Waves F1–F11 + L1–L3): -2.17% to -4.83% JetStream-17 across all 5 same-host cohorts, +35%–61% Orders QPS, and 10×–15× mixed-Date JSON.",
       "highlights": [
-        "V8-v7 1.63× Bellard QuickJS 2026-06-04 (100.7% of Node --jitless)",
-        "micro56 36.08 ns/op · JetStream-17 127.30 ms"
+        "V8-v7 1.65× Bellard QuickJS 2026-06-04 (101.4% of Node --jitless)",
+        "micro56 35.99 ns/op · JetStream-17 128.66 ms"
       ],
       "baselineSubtests": {
         "Richards": 747.7961888628802,

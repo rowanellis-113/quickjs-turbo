@@ -1272,6 +1272,66 @@ class UnifiedBenchAndChartTests(unittest.TestCase):
         ):
             self.assertIn(target, wasi_block)
 
+    def test_perf_site_render_gate_and_negative_controls(self):
+        repo_root = Path(__file__).resolve().parents[2]
+        ci_wf = (repo_root / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        pages_wf = (repo_root / ".github" / "workflows" / "pages.yml").read_text(encoding="utf-8")
+        self.assertIn("python -B vm/ci/check_release_peers.py", ci_wf)
+        self.assertIn("actions/setup-node@v7", pages_wf)
+        self.assertIn("python3 vm/ci/check_release_peers.py", pages_wf)
+
+        script = repo_root / "vm" / "ci" / "check_release_peers.py"
+        app_js = repo_root / "perf-site" / "app.js"
+        site_data = repo_root / "perf-site" / "data" / "benchmarks.json"
+
+        # Positive control: current perf-site/app.js + benchmarks.json MUST pass rendered DOM check.
+        res0 = subprocess.run(
+            [sys.executable, "-B", str(script)],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        )
+        self.assertEqual(res0.returncode, 0, res0.stderr)
+        self.assertIn("rendered perf-site DOM", res0.stdout)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            # Negative control 1: / 1024 -> / 1000 produces wrong +15.1 KiB badge and MUST be rejected.
+            bad_app = tmp_dir / "app_bad_badge.js"
+            orig_app = app_js.read_text(encoding="utf-8")
+            mutated_app = orig_app.replace(
+                "(turboSize.opt_oz_gzip9_bytes - portSize.opt_oz_gzip9_bytes) / 1024",
+                "(turboSize.opt_oz_gzip9_bytes - portSize.opt_oz_gzip9_bytes) / 1000",
+                1,
+            )
+            self.assertNotEqual(orig_app, mutated_app)
+            bad_app.write_text(mutated_app, encoding="utf-8")
+            res1 = subprocess.run(
+                [sys.executable, "-B", str(script), "--app-js", str(bad_app)],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+            )
+            self.assertNotEqual(res1.returncode, 0)
+            self.assertIn("Wasm footprint badge mismatch", res1.stderr)
+
+            # Negative control 2: stale 4-cohort history summary MUST be rejected.
+            bad_site = tmp_dir / "benchmarks_stale_history.json"
+            data = json.loads(site_data.read_text(encoding="utf-8"))
+            data["versionHistory"][-1]["summary"] = (
+                "Cross-platform Web Framework & Modern-JS fast-path parity: "
+                "-2.5% to -4.8% JetStream-17 across all 4 cohorts."
+            )
+            bad_site.write_text(json.dumps(data), encoding="utf-8")
+            res2 = subprocess.run(
+                [sys.executable, "-B", str(script), "--site-data", str(bad_site)],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+            )
+            self.assertNotEqual(res2.returncode, 0)
+            self.assertIn("latest summary mismatch", res2.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

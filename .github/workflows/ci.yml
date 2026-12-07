@@ -69,6 +69,7 @@ jobs:
           python -B vm/tests/arm64/test_macho_arm64.py
           python -B vm/ci/release_version.py
           python -B vm/ci/generate_readme_charts.py --check
+          python -B vm/ci/check_release_peers.py
           python -B vm/ci/test_ci_helpers.py
 
   linux-x86_64:
