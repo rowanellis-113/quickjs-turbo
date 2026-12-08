@@ -1045,24 +1045,29 @@ if(QJS_BUILD_CLI)
     else()
         set(_qjs_cli_sanitizer "none")
     endif()
-    set(_qjs_cli_backend "${QJS_FRAME_BACKEND_EFFECTIVE}")
-    if(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "WASM32_TURBO")
-        set(_qjs_cli_all_cflags
-            "${CMAKE_C_FLAGS} ${CMAKE_C_FLAGS_DEBUG} ${CMAKE_C_FLAGS_RELEASE} ${CMAKE_C_FLAGS_RELWITHDEBINFO} ${CMAKE_C_FLAGS_MINSIZEREL}"
-        )
-        if(_qjs_cli_all_cflags MATCHES "(^|[ \t])-DQJS_WASM_TAILCALL=0([ \t]|$)"
-           OR _qjs_cli_all_cflags MATCHES
-              "(^|[ \t])-DQJS_WASM_FALLBACK_PORTABLE(=[1-9][0-9]*|[ \t]|$)")
-            set(_qjs_cli_backend "PORTABLE")
-        endif()
-    endif()
+    # Compile a tiny private non-linked probe object with the exact active config flags
+    # so qjs-cli-build-receipt.json reflects the true preprocessed backend (handling
+    # per-config flags and multi-token -D macros without affecting qjs_exe bytes or SDK).
+    add_library(qjs_cli_backend_probe OBJECT src/common/internal/cli-backend-probe.c)
+    target_include_directories(qjs_cli_backend_probe PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}"
+                                                             "${QJS_UPSTREAM_DIR}")
+    target_compile_definitions(qjs_cli_backend_probe PRIVATE ${qjs_defines})
+    set_target_properties(
+        qjs_cli_backend_probe
+        PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF
+                   INTERPROCEDURAL_OPTIMIZATION_RELEASE OFF
+                   INTERPROCEDURAL_OPTIMIZATION_RELWITHDEBINFO OFF
+                   INTERPROCEDURAL_OPTIMIZATION_MINSIZEREL OFF
+                   INTERPROCEDURAL_OPTIMIZATION_DEBUG OFF)
+    add_dependencies(qjs_exe qjs_cli_backend_probe)
     add_custom_command(
         TARGET qjs_exe
         POST_BUILD
         COMMAND
             "${CMAKE_COMMAND}" "-DFILE=$<TARGET_FILE:qjs_exe>"
+            "-DPROBE_OBJ=$<TARGET_OBJECTS:qjs_cli_backend_probe>"
             "-DOUT=${CMAKE_CURRENT_BINARY_DIR}/qjs-cli-build-receipt.json"
-            "-DBACKEND=${_qjs_cli_backend}" "-DSANITIZER=${_qjs_cli_sanitizer}"
+            "-DBACKEND=${QJS_FRAME_BACKEND_EFFECTIVE}" "-DSANITIZER=${_qjs_cli_sanitizer}"
             "-DHYBRID_GC=$<BOOL:${QJS_HYBRID_GC}>" "-DSYSTEM_NAME=${CMAKE_SYSTEM_NAME}"
             "-DBUILD_TYPE=$<CONFIG>" -P
             "${CMAKE_CURRENT_SOURCE_DIR}/cmake/common/WriteCliBuildReceipt.cmake"
