@@ -1668,10 +1668,22 @@ class DockerBenchEnvTests(unittest.TestCase):
         self.assertIn("fuzz_regexp_json", fuzz_wf)
         pc_in = (repo_root / "vm/cmake/common/quickjs-turbo.pc.in").read_text(encoding="utf-8")
         self.assertIn("Name: quickjs-turbo", pc_in)
+        self.assertIn("prefix=@QJS_TURBO_PC_PREFIX@", pc_in)
+        self.assertIn("libdir=@QJS_TURBO_PC_LIBDIR@", pc_in)
+        self.assertIn("includedir=@QJS_TURBO_PC_INCLUDEDIR@", pc_in)
+        self.assertIn("Libs: -L${libdir} -lqjs@QJS_TURBO_PC_LIBS@", pc_in)
+        vm_cmake = (repo_root / "vm/CMakeLists.txt").read_text(encoding="utf-8")
+        self.assertIn(
+            'file(RELATIVE_PATH _qjs_pc_prefix_rel "/${CMAKE_INSTALL_LIBDIR}/pkgconfig" "/")',
+            vm_cmake,
+        )
+        self.assertIn("foreach(_qjs_lib IN LISTS qjs_libs)", vm_cmake)
         prod_doc = (repo_root / "vm/docs/architecture/common/PRODUCTION.md").read_text(
             encoding="utf-8"
         )
         self.assertIn("QJS_DISABLE_PROPERTY_IC=1", prod_doc)
+        self.assertIn("trusted, integrity-verified writer", prod_doc)
+        self.assertIn("verify bytecode origin", prod_doc)
 
         bs_path = bench_dir / "bootstrap.py"
         spec = importlib.util.spec_from_file_location("qjs_bench_bootstrap", bs_path)

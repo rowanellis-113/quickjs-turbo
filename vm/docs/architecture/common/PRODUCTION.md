@@ -32,7 +32,7 @@ JS_SetInterruptHandler(rt, my_timeout_cb, &deadline);
 | **Memory Protection** | Zero JIT, `0 RWX`, NX stack, PIE/PIC | Native backends ship with full DWARF CFI / Win64 SEH unwind tables and Linux CET-IBT (`endbr64`). |
 | **Windows Static CRT** | `-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded` | Links cleanly against `KERNEL32.dll` only (CI-enforced PE import gate). |
 | **Offline / Python-Free Builds** | `-DQJS_USE_PREGEN_ASM=ON -DQJS_PREGEN_DIR=<sdk>/share/quickjs-turbo/pregen` | Every Release SDK ships pre-generated native/WASM sources so airgapped CI needs zero Python. |
-| **Non-CMake Consumers** | `pkg-config --cflags --libs quickjs-turbo` | Installed at `<prefix>/lib/pkgconfig/quickjs-turbo.pc` alongside `quickjs-turboConfig.cmake`. |
+| **Non-CMake Consumers** | `pkg-config --cflags --libs quickjs-turbo` | Installed at `<prefix>/<libdir>/pkgconfig/quickjs-turbo.pc` alongside `quickjs-turboConfig.cmake` (static SDKs include platform link libs directly in `Libs:`; `--static` also works). |
 
 ---
 
@@ -62,7 +62,7 @@ If an unforeseen edge case appears in production, you can disable individual Tur
 
 - **Release scheme**: `v<upstream>-turbo.<N>` (e.g., `v0.17.0-turbo.10`). `<upstream>` pins the exact byte-identical QuickJS-NG release (`vm/cmake/QuickJSUpstreamPin.cmake`); `<N>` increments for Turbo releases on that upstream pin.
 - **C ABI**: 100% drop-in compatible with unmodified upstream `quickjs.h`; Turbo tuning APIs are additive in `quickjs-turbo.h`.
-- **Bytecode**: Tracks QuickJS-NG v29 bytecode (`JS_WriteObject` / `JS_ReadObject`). Do not load untrusted serialized bytecode without `JS_SetMemoryLimit` and `JS_SetMaxStackSize`; bytecode decoding is continuously fuzzed under ASan+UBSan (`fuzz-continuous.yml`).
+- **Bytecode trust boundary**: Tracks QuickJS-NG v29 bytecode (`JS_WriteObject` / `JS_ReadObject`). **Only load precompiled bytecode produced by a trusted, integrity-verified writer matching the same engine build** — never deserialize untrusted or externally supplied bytecode directly. `JS_SetMemoryLimit`, `JS_SetMaxStackSize`, and `JS_SetInterruptHandler` bound runtime resource consumption only; they do **not** verify bytecode origin, authenticity, or integrity (matching upstream QuickJS-NG guidance). Bytecode decoding is additionally fuzzed under ASan+UBSan (`fuzz-continuous.yml`) as defense-in-depth.
 
 ---
 
