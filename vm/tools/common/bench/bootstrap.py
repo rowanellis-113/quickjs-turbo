@@ -10,9 +10,11 @@ container / Dev Container:
   - WebAssembly WASI (``--mode wasm``): uses installed ``$WASI_SDK`` / ``$WASMTIME`` or
     automatically downloads & caches matching OS/arch releases into ``<cache>/toolchains/``,
     then builds matched WASI peer binaries via ``vm/tools/wasm/build_wasi_peers.py``.
-  - Suites: ``micro56`` (default, ~30s, zero Node/network required), ``npm100`` (100 real-world
-    npm packages with 100/100 Node oracle verification, reusing pre-baked offline Docker
-    bundles when available), or ``all``.
+  - Suites: ``micro56`` (default, ~30s, zero Node/network required), ``v8`` (official
+    V8-v7 8-case suite, SHA-256 verified), ``jetstream`` (pinned JetStream 3.0 subset:
+    Native JetStream-10 via ``jetstream10.py`` and WASI JetStream-11 via
+    ``bench_wasm32.py``), ``npm100`` (100 real-world npm packages with 100/100 Node
+    oracle verification), or ``all`` (all four suites).
 """
 
 from __future__ import annotations
@@ -20,9 +22,11 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import platform
+import re
 import shlex
 import shutil
 import subprocess
@@ -30,15 +34,48 @@ import sys
 import tarfile
 import urllib.request
 import zipfile
+import zlib
 
 ALL_PEERS = ("turbo", "portable", "bellard", "ng")
+ALL_SUITES = ("v8", "micro56", "jetstream", "npm100", "all")
 DEFAULT_PREBAKED_NPM100 = Path("/opt/qjs-bench/realworld-npm100")
+DEFAULT_PREBAKED_V8 = Path("/opt/qjs-bench/v8-v7")
+DEFAULT_PREBAKED_JETSTREAM = Path("/opt/qjs-bench/JetStream")
 
 WASI_SDK_MAJOR = "34"
 WASI_SDK_VERSION = "34.0"
 WASMTIME_VERSION = "48.0.11"
 BELLARD_VERSION = "2026-06-04"
 BELLARD_URL = f"https://bellard.org/quickjs/quickjs-{BELLARD_VERSION}.tar.xz"
+
+V8_V7_TAG = "3.14.5"
+V8_V7_BASE_URL = f"https://raw.githubusercontent.com/v8/v8/{V8_V7_TAG}/benchmarks"
+V8_V7_FILES: dict[str, str] = {
+    "base.js": "ac383759c3cbf5f3a499ade526a4e296f7925733d8c3889b6d5840ce6867ff51",
+    "richards.js": "d86eac4108343a54ba6e10621a77b46f82f554c3b0a46e8fb4032d5cf65a2a11",
+    "deltablue.js": "74b5a95f4877701073c6efef08e4ae306562747067e292925b69cbd629a511b9",
+    "crypto.js": "d8b885eadc8be11c28f79543876beaa85bd70c71cfd5265c020005f43b59f48a",
+    "raytrace.js": "d52183ca324cdb88d9ee3e78326433fe2ca28d6436f0a6c3ec013ab67cb798eb",
+    "earley-boyer.js": "7bfa888839dee0939798d0f5da251f0ecb30fc5ea2ee52747b4adc5b0386e6ad",
+    "regexp.js": "f04a1b4817e5d687363e99d941cc78de9b29b722b46cc034d877f59a269bdfdf",
+    "splay.js": "1f875cec579d03af40d256ceaeb6823f3ef16c883652650ca51d183472a8185d",
+    "navier-stokes.js": "ce241465ffeee77b5c4f7119f522aa971fe1fe92c3aed76f7514ea43e07fec84",
+    "run.js": "11ef403ccc064bccf8230542510fdf2fce0bf09379e05badf5e01663b3d2a576",
+}
+
+JETSTREAM_REPO = "https://github.com/WebKit/JetStream.git"
+JETSTREAM_BRANCH = "JetStream3.0"
+JETSTREAM_REVISION = "06785cf861ac44855f168cbbe829278c2802e6de"
+JETSTREAM_SPARSE_DIRS = (
+    "ARES-6",
+    "cdjs",
+    "Octane",
+    "RexBench",
+    "SeaMonster",
+    "bigint",
+    "generators",
+    "web-tooling-benchmark",
+)
 
 
 def _host_os_arch() -> tuple[str, str]:
@@ -196,6 +233,171 @@ def ensure_bellard_src(
     if not (fetch_bellard and allow_download):
         return None
     return _download_and_extract(BELLARD_URL, "tar.xz", dest, "quickjs.c")
+
+
+def _sha256_file(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def verify_v8_dir(v8_dir: Path) -> bool:
+    """Return True if v8_dir contains all 10 official V8-v7 files with exact SHA-256."""
+    if not v8_dir.is_dir():
+        return False
+    for name, expected_sha in V8_V7_FILES.items():
+        p = v8_dir / name
+        if not p.is_file() or _sha256_file(p) != expected_sha:
+            return False
+    return True
+
+
+def ensure_v8_corpus(
+    explicit: Path | None,
+    cache_dir: Path,
+    allow_download: bool,
+    prebaked_dir: Path | None = None,
+) -> Path:
+    """Resolve or download the 10 official V8-v7 benchmark files (SHA-256 verified)."""
+    if explicit is not None:
+        resolved = explicit.resolve()
+        if not (resolved / "run.js").is_file() or not (resolved / "base.js").is_file():
+            raise SystemExit(f"Invalid --v8-dir (missing run.js/base.js): {resolved}")
+        return resolved
+
+    if prebaked_dir is not None and verify_v8_dir(prebaked_dir):
+        print(f"[v8] Using pre-baked offline V8-v7 corpus: {prebaked_dir}", flush=True)
+        return prebaked_dir
+
+    cached = cache_dir / "corpus/v8-v7"
+    if verify_v8_dir(cached):
+        print(f"[v8] Using cached V8-v7 corpus: {cached}", flush=True)
+        return cached
+
+    if not allow_download:
+        raise SystemExit(
+            f"--suite v8 requires V8-v7 corpus (--v8-dir, pre-baked {DEFAULT_PREBAKED_V8}, or auto-download)"
+        )
+
+    cached.mkdir(parents=True, exist_ok=True)
+    print(f"[v8] Downloading official V8-v7 ({V8_V7_TAG}) into {cached}", flush=True)
+    for name, expected_sha in V8_V7_FILES.items():
+        dest = cached / name
+        if dest.is_file() and _sha256_file(dest) == expected_sha:
+            continue
+        url = f"{V8_V7_BASE_URL}/{name}"
+        with urllib.request.urlopen(url, timeout=30) as resp:
+            data = resp.read()
+        actual_sha = hashlib.sha256(data).hexdigest()
+        if actual_sha != expected_sha:
+            raise RuntimeError(
+                f"SHA-256 mismatch for {url}: got {actual_sha}, expected {expected_sha}"
+            )
+        dest.write_bytes(data)
+    return cached
+
+
+def _jetstream_head_matches(corpus_dir: Path) -> bool:
+    if not (corpus_dir / "JetStreamDriver.js").is_file():
+        return False
+    try:
+        head = subprocess.check_output(
+            ["git", "-C", str(corpus_dir), "rev-parse", "HEAD"],
+            stderr=subprocess.DEVNULL,
+            text=True,
+        ).strip()
+        return head == JETSTREAM_REVISION
+    except Exception:
+        return False
+
+
+def ensure_jetstream_corpus(
+    explicit: Path | None,
+    cache_dir: Path,
+    allow_download: bool,
+    prebaked_dir: Path | None = None,
+) -> Path:
+    """Resolve or sparse-clone pinned JetStream 3.0 corpus (WebKit/JetStream)."""
+    if explicit is not None:
+        resolved = explicit.resolve()
+        if not (resolved / "JetStreamDriver.js").is_file():
+            raise SystemExit(f"Invalid --jetstream-dir (missing JetStreamDriver.js): {resolved}")
+        return resolved
+
+    if prebaked_dir is not None and _jetstream_head_matches(prebaked_dir):
+        print(f"[jetstream] Using pre-baked offline JetStream corpus: {prebaked_dir}", flush=True)
+        return prebaked_dir
+
+    cached = cache_dir / "corpus/JetStream"
+    if _jetstream_head_matches(cached):
+        print(f"[jetstream] Using cached JetStream corpus: {cached}", flush=True)
+        return cached
+
+    if not allow_download:
+        raise SystemExit(
+            f"--suite jetstream requires JetStream 3.0 corpus (--jetstream-dir, pre-baked {DEFAULT_PREBAKED_JETSTREAM}, or auto-download)"
+        )
+
+    if cached.exists():
+        shutil.rmtree(cached)
+    cached.parent.mkdir(parents=True, exist_ok=True)
+    _run(
+        [
+            "git",
+            "-c",
+            "core.autocrlf=true",
+            "clone",
+            "--filter=blob:none",
+            "--no-checkout",
+            "--sparse",
+            "--branch",
+            JETSTREAM_BRANCH,
+            JETSTREAM_REPO,
+            str(cached),
+        ]
+    )
+    _run(["git", "-C", str(cached), "config", "core.autocrlf", "true"])
+    _run(["git", "-C", str(cached), "fetch", "--depth", "1", "origin", JETSTREAM_REVISION])
+    _run(["git", "-C", str(cached), "sparse-checkout", "set", *JETSTREAM_SPARSE_DIRS])
+    _run(["git", "-C", str(cached), "checkout", "--detach", JETSTREAM_REVISION])
+    return cached
+
+
+def prepare_jetstream_wasi_dir(repo: Path, corpus_dir: Path, cache_dir: Path) -> Path:
+    """Build a flat prepared-jet directory for bench_wasm32.py JetStream-11 runs."""
+    prep_root = cache_dir / "corpus/prepared-jet"
+    stamp = prep_root / ".revision"
+    if stamp.is_file() and stamp.read_text(encoding="utf-8").strip() == JETSTREAM_REVISION:
+        if (prep_root / "deterministic-random.js").is_file():
+            return prep_root
+
+    bench_dir = repo / "vm/tools/common/bench"
+    prep_root.mkdir(parents=True, exist_ok=True)
+    for manifest_name in ("jetstream10.json", "jetstream-extra8.json"):
+        manifest = json.loads((bench_dir / manifest_name).read_text(encoding="utf-8-sig"))
+        for rel, expected_sha in manifest["files"].items():
+            src = corpus_dir / rel
+            if not src.is_file():
+                raise RuntimeError(f"Missing JetStream file {rel} in {corpus_dir}")
+            if _sha256_file(src) != expected_sha:
+                raise RuntimeError(f"JetStream SHA-256 mismatch for {rel} in {corpus_dir}")
+            if rel.endswith(".z"):
+                dest = prep_root / rel[:-2]
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.write_bytes(zlib.decompress(src.read_bytes()))
+            else:
+                dest = prep_root / rel
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(src, dest)
+
+    driver = (corpus_dir / "JetStreamDriver.js").read_text(encoding="utf-8")
+    m = re.search(r"addDeterministicRandom\(\) \{\s*this\.add\(`(.*?)`\);", driver, re.S)
+    if not m:
+        raise RuntimeError("Failed to extract addDeterministicRandom() from JetStreamDriver.js")
+    header = driver[: driver.index("*/") + 2]
+    (prep_root / "deterministic-random.js").write_text(
+        header + "\n" + m.group(1), encoding="utf-8", newline="\n"
+    )
+    stamp.write_text(JETSTREAM_REVISION + "\n", encoding="utf-8", newline="\n")
+    return prep_root
 
 
 def _default_repo() -> Path:
@@ -537,6 +739,85 @@ def build_wasi_peers(
     return expected
 
 
+def print_v8_summary(title: str, json_path: Path) -> None:
+    data = json.loads(json_path.read_text(encoding="utf-8"))
+    v8 = data.get("suites", {}).get("v8", {})
+    if not v8:
+        return
+    ng_score = None
+    for k, v in v8.items():
+        if k.endswith("ng") and isinstance(v, dict):
+            ng_score = v.get("median_score")
+            break
+    print(f"\n=== {title} (V8-v7, higher score is better) ===")
+    print(f"{'Engine':<22} {'Score':>10} {'Peak RSS MiB':>13} {'vs NG':>8}")
+    print("-" * 57)
+    for name, row in v8.items():
+        sc = row.get("median_score")
+        rss = row.get("peak_rss_mib")
+        ratio = f"{(sc / ng_score):.2f}x" if (ng_score and sc) else "-"
+        rss_s = f"{rss:.1f}" if isinstance(rss, (int, float)) else "-"
+        print(f"{name:<22} {sc:>10.1f} {rss_s:>13} {ratio:>8}")
+    print()
+
+
+def print_jetstream10_summary(title: str, report_path: Path) -> None:
+    data = json.loads(report_path.read_text(encoding="utf-8"))
+    summary = data.get("summary", {})
+    cases = data.get("cases", [])
+    if not summary or not cases:
+        return
+    geomeans: dict[str, float] = {}
+    for img, per_case in summary.items():
+        vals = [per_case[c]["ms"] for c in cases if c in per_case and per_case[c]["ms"] > 0]
+        if len(vals) == len(cases):
+            geomeans[img] = math.exp(sum(math.log(v) for v in vals) / len(vals))
+    ng_gm = geomeans.get("ng")
+    print(f"\n=== {title} ({len(cases)} workloads, lower ms is better) ===")
+    print(f"{'Engine':<22} {'Geomean ms':>12} {'Cases':>8} {'vs NG':>8}")
+    print("-" * 54)
+    for img in summary:
+        gm = geomeans.get(img)
+        n_ok = len(summary[img])
+        gm_s = f"{gm:.2f}" if gm is not None else "-"
+        ratio = f"{(ng_gm / gm):.2f}x" if (ng_gm and gm) else "-"
+        print(f"{img:<22} {gm_s:>12} {f'{n_ok}/{len(cases)}':>8} {ratio:>8}")
+    print()
+
+
+def print_wasm_bench_summary(title: str, json_path: Path) -> None:
+    data = json.loads(json_path.read_text(encoding="utf-8"))
+    runtimes = data.get("runtimes", {})
+    if not runtimes:
+        return
+    print(f"\n=== {title} ===")
+    for rt_name, suites in runtimes.items():
+        if "v8" in suites:
+            ng_sc = suites["v8"].get("ng", {}).get("median_score")
+            print(f"  [{rt_name}] V8-v7 (higher is better):")
+            for eng, row in suites["v8"].items():
+                sc = row.get("median_score")
+                ratio = f" ({sc / ng_sc:.2f}x NG)" if (ng_sc and sc) else ""
+                print(f"    {eng:<12} {sc:>8.1f}{ratio}")
+        if "jetstream11" in suites:
+            js = suites["jetstream11"]
+            engs = sorted({e for wl in js.values() for e in wl})
+            wls = list(js.keys())
+            gms = {}
+            for eng in engs:
+                vals = [js[w][eng]["median_ms"] for w in wls if eng in js[w]]
+                if len(vals) == len(wls):
+                    gms[eng] = math.exp(sum(math.log(v) for v in vals) / len(vals))
+            ng_gm = gms.get("ng")
+            print(f"  [{rt_name}] JetStream-11 geomean ms (lower is better):")
+            for eng in engs:
+                gm = gms.get(eng)
+                if gm is not None:
+                    ratio = f" ({ng_gm / gm:.2f}x NG)" if ng_gm else ""
+                    print(f"    {eng:<12} {gm:>8.2f} ms{ratio}")
+    print()
+
+
 def print_micro56_summary(title: str, json_path: Path) -> None:
     data = json.loads(json_path.read_text(encoding="utf-8"))
     micro = data.get("suites", {}).get("micro56", {})
@@ -587,7 +868,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument(
         "--suite",
         default="micro56",
-        help="Comma list of suites to run: micro56, npm100, all (default: micro56)",
+        help="Comma list of suites to run: v8, micro56, jetstream, npm100, all (default: micro56)",
     )
     ap.add_argument(
         "--mode",
@@ -670,6 +951,23 @@ def build_parser() -> argparse.ArgumentParser:
         help="Path to Node.js executable (default: PATH)",
     )
     ap.add_argument(
+        "--v8-dir",
+        type=Path,
+        default=None,
+        help="Path to V8-v7 benchmark directory (default: pre-baked or auto-downloaded into cache)",
+    )
+    ap.add_argument(
+        "--jetstream-dir",
+        type=Path,
+        default=None,
+        help="Path to JetStream 3.0 git checkout (default: pre-baked or auto-cloned into cache)",
+    )
+    ap.add_argument(
+        "--jetstream-cases",
+        default=None,
+        help="Optional comma-separated JetStream-10 case subset for fast Native runs (e.g. Air,delta-blue)",
+    )
+    ap.add_argument(
         "--bellard-src",
         type=Path,
         default=None,
@@ -704,7 +1002,7 @@ def main(argv: list[str] | None = None) -> int:
     out_dir = (args.out_dir or _default_out(repo)).resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    suites = parse_csv_choices(args.suite, ("micro56", "npm100", "all"), "--suite")
+    suites = parse_csv_choices(args.suite, ALL_SUITES, "--suite")
     modes = parse_csv_choices(args.mode, ("native", "wasm", "all"), "--mode")
     peers = parse_csv_choices(args.peers, ALL_PEERS, "--peers")
     cpu_pin = resolve_cpu_pin(args.cpu)
@@ -712,6 +1010,8 @@ def main(argv: list[str] | None = None) -> int:
 
     build_key = repo_build_key(repo)
     run_bench = repo / "vm/tools/common/bench/run_bench.py"
+    bench_wasm = repo / "vm/tools/wasm/bench_wasm32.py"
+    jetstream10 = repo / "vm/tools/common/bench/jetstream10.py"
     bellard_src = ensure_bellard_src(
         args.bellard_src, cache_dir, args.fetch_bellard, allow_download
     )
@@ -754,6 +1054,167 @@ def main(argv: list[str] | None = None) -> int:
     native_target = (
         "windows" if host_os == "windows" else ("macos" if host_os == "macos" else "linux")
     )
+
+    v8_dir: Path | None = None
+    if "v8" in suites:
+        prebaked_v8_env = os.environ.get("QJS_PREBAKED_V8")
+        prebaked_v8 = Path(prebaked_v8_env) if prebaked_v8_env else DEFAULT_PREBAKED_V8
+        v8_dir = ensure_v8_corpus(args.v8_dir, cache_dir, allow_download, prebaked_dir=prebaked_v8)
+
+    jet_corpus: Path | None = None
+    if "jetstream" in suites:
+        prebaked_jet_env = os.environ.get("QJS_PREBAKED_JETSTREAM")
+        prebaked_jet = Path(prebaked_jet_env) if prebaked_jet_env else DEFAULT_PREBAKED_JETSTREAM
+        jet_corpus = ensure_jetstream_corpus(
+            args.jetstream_dir, cache_dir, allow_download, prebaked_dir=prebaked_jet
+        )
+
+    if "v8" in suites:
+        assert v8_dir is not None
+        if "native" in modes:
+            engine_specs = [
+                f"{name}={native_bins[name]}" for name in ALL_PEERS if name in native_bins
+            ]
+            if args.with_node_jitless and args.node:
+                engine_specs.append(f"node-jitless={args.node} --jitless")
+            out_json = out_dir / "v8-native.json"
+            cmd = [
+                sys.executable,
+                "-B",
+                str(run_bench),
+                "--target",
+                native_target,
+                "--suites",
+                "v8",
+                "--v8-dir",
+                str(v8_dir),
+                "--runs",
+                str(args.runs),
+                "--out",
+                str(out_json),
+            ]
+            if cpu_pin is not None:
+                cmd += ["--cpu", str(cpu_pin)]
+            for spec in engine_specs:
+                cmd += ["--engine", spec]
+            _run(cmd, cwd=repo)
+            print_v8_summary("Native V8-v7", out_json)
+
+        if "wasm" in modes:
+            assert wasmtime_bin is not None
+            out_json = out_dir / "v8-wasm.json"
+            wasm_rts = [
+                r.strip()
+                for r in args.wasm_runtimes.split(",")
+                if r.strip() and (r.strip() != "node" or args.node)
+            ] or ["wasmtime"]
+            cmd = [
+                sys.executable,
+                "-B",
+                str(bench_wasm),
+                "--only",
+                "perf",
+                "--suites",
+                "v8",
+                "--v8-dir",
+                str(v8_dir),
+                "--wasmtime",
+                wasmtime_bin,
+                "--runtimes",
+                ",".join(wasm_rts),
+                "--runs",
+                str(args.runs),
+                "--out",
+                str(out_json),
+            ]
+            if args.node and "node" in wasm_rts:
+                cmd += ["--node", str(args.node)]
+            for name in ALL_PEERS:
+                if name in wasi_bins:
+                    cmd += [f"--{name}", str(wasi_bins[name])]
+            _run(cmd, cwd=repo)
+            print_wasm_bench_summary("WebAssembly WASI V8-v7", out_json)
+
+    if "jetstream" in suites:
+        assert jet_corpus is not None
+        if "native" in modes:
+            js_work = out_dir / "jetstream10-native"
+            js_work.mkdir(parents=True, exist_ok=True)
+            images_payload = {
+                "images": [
+                    {
+                        "name": name,
+                        "toolchain": build_key,
+                        "path": str(native_bins[name]),
+                        "sha256": _sha256_file(native_bins[name]),
+                        "environment": {},
+                    }
+                    for name in ("turbo", "portable", "ng")
+                    if name in native_bins
+                ]
+            }
+            images_json = js_work / "images.json"
+            images_json.write_text(json.dumps(images_payload, indent=2) + "\n", encoding="utf-8")
+            phase = "quick" if args.runs <= 1 else "stable"
+            cmd = [
+                sys.executable,
+                "-B",
+                str(jetstream10),
+                phase,
+                "--corpus",
+                str(jet_corpus),
+                "--output",
+                str(js_work),
+                "--images",
+                str(images_json),
+            ]
+            if phase == "stable":
+                cmd += ["--rounds", str(max(1, args.blocks))]
+            if args.jetstream_cases:
+                cmd += ["--cases", args.jetstream_cases]
+            _run(cmd, cwd=repo)
+            latest_meta = json.loads(
+                (js_work / f"LATEST-{phase.upper()}.json").read_text(encoding="utf-8")
+            )
+            report_path = Path(latest_meta["report"])
+            shutil.copy2(report_path, out_dir / "jetstream10-native.json")
+            print_jetstream10_summary("Native JetStream-10", out_dir / "jetstream10-native.json")
+
+        if "wasm" in modes:
+            assert wasmtime_bin is not None
+            prep_jet = prepare_jetstream_wasi_dir(repo, jet_corpus, cache_dir)
+            out_json = out_dir / "jetstream11-wasm.json"
+            wasm_rts = [
+                r.strip()
+                for r in args.wasm_runtimes.split(",")
+                if r.strip() and (r.strip() != "node" or args.node)
+            ] or ["wasmtime"]
+            cmd = [
+                sys.executable,
+                "-B",
+                str(bench_wasm),
+                "--only",
+                "perf",
+                "--suites",
+                "jetstream11",
+                "--jetstream-dir",
+                str(prep_jet),
+                "--wasmtime",
+                wasmtime_bin,
+                "--runtimes",
+                ",".join(wasm_rts),
+                "--runs",
+                str(args.runs),
+                "--out",
+                str(out_json),
+            ]
+            if args.node and "node" in wasm_rts:
+                cmd += ["--node", str(args.node)]
+            for name in ALL_PEERS:
+                if name in wasi_bins:
+                    cmd += [f"--{name}", str(wasi_bins[name])]
+            _run(cmd, cwd=repo)
+            print_wasm_bench_summary("WebAssembly WASI JetStream-11", out_json)
 
     if "micro56" in suites:
         if "native" in modes:

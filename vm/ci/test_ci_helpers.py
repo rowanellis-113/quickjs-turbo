@@ -1646,12 +1646,16 @@ class DockerBenchEnvTests(unittest.TestCase):
         readme = (repo_root / "README.md").read_text(encoding="utf-8")
 
         self.assertIn("safe.directory '*'", dockerfile)
+        self.assertIn("PREINSTALL_V8", dockerfile)
+        self.assertIn("PREINSTALL_JETSTREAM", dockerfile)
         self.assertIn("PREINSTALL_NPM100", dockerfile)
         self.assertIn("bootstrap.corpus_fingerprint", dockerfile)
         self.assertEqual(
             devcontainer["build"]["dockerfile"], "../vm/tools/common/bench/docker/Dockerfile"
         )
         self.assertIn("--network=none", wf)
+        self.assertIn("v8-native.json", wf)
+        self.assertIn("jetstream10-native.json", wf)
         self.assertIn("ghcr.io/rowanellis-113/quickjs-turbo-bench", readme)
         self.assertIn("vm/tools/common/bench/bootstrap.py", readme)
 
@@ -1662,9 +1666,10 @@ class DockerBenchEnvTests(unittest.TestCase):
         spec.loader.exec_module(mod)
 
         self.assertEqual(
-            mod.parse_csv_choices("all", ("micro56", "npm100", "all"), "--suite"),
-            ["micro56", "npm100"],
+            mod.parse_csv_choices("all", mod.ALL_SUITES, "--suite"),
+            ["v8", "micro56", "jetstream", "npm100"],
         )
+        self.assertEqual(len(mod.V8_V7_FILES), 10)
         self.assertEqual(
             mod.parse_csv_choices("turbo,ng,turbo", mod.ALL_PEERS, "--peers"),
             ["turbo", "ng"],

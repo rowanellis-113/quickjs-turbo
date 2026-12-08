@@ -270,19 +270,19 @@ QJS_SetTurboDefaults(&opts);
 
 ## Reproduce Benchmarks
 
-Want to verify these results on your own machine? Run one command with Docker (all toolchains and offline 100 npm bundles pre-installed), or run the built-in Python bootstrapper directly on Linux, macOS, or Windows:
+Want to verify these results on your own machine? Run one command with Docker (all toolchains plus offline `V8-v7`, `JetStream`, and 100 npm corpora pre-installed), or run the built-in Python bootstrapper directly on Linux, macOS, or Windows:
 
 ```sh
-# Docker — zero local setup (quick micro56 ~30s, or full 4-engine Native + WASI 100 npm)
+# Docker — zero local setup (quick micro56 ~30s, or full V8-v7 + JetStream + 100 npm Native & WASI)
 docker run --rm --cpuset-cpus=2 -v "$PWD":/src -v qjs-bench-cache:/cache \
   ghcr.io/rowanellis-113/quickjs-turbo-bench --suite micro56 --mode native
 
 docker run --rm --cpuset-cpus=2 -v "$PWD":/src -v qjs-bench-cache:/cache -v "$PWD/bench-out":/out \
-  ghcr.io/rowanellis-113/quickjs-turbo-bench --suite npm100 --mode all --blocks 2
+  ghcr.io/rowanellis-113/quickjs-turbo-bench --suite v8,micro56,jetstream,npm100 --mode all
 
-# Native host — Linux / macOS / Windows (auto-caches WASI SDK & Wasmtime for --mode all)
-python3 vm/tools/common/bench/bootstrap.py --suite micro56 --mode native
-python3 vm/tools/common/bench/bootstrap.py --suite npm100 --mode all --blocks 2
+# Native host — Linux / macOS / Windows (auto-caches corpora, WASI SDK & Wasmtime on demand)
+python3 vm/tools/common/bench/bootstrap.py --suite v8,micro56 --mode native
+python3 vm/tools/common/bench/bootstrap.py --suite all --mode all
 ```
 
 <details>

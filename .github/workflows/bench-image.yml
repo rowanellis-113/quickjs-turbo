@@ -54,7 +54,7 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      - name: Smoke-test micro56 (Native) & npm100 (Native + WASI, offline pre-baked bundles)
+      - name: Smoke-test micro56, V8-v7, JetStream & npm100 (Native + WASI, offline pre-baked corpora)
         shell: bash
         run: |
           set -euo pipefail
@@ -64,7 +64,7 @@ jobs:
             -v "$RUNNER_TEMP/bench-cache":/cache \
             -v "$RUNNER_TEMP/bench-out":/out \
             quickjs-turbo-bench:smoke \
-            --suite micro56 --mode native --peers turbo,ng --runs 1
+            --suite micro56,v8,jetstream --mode native --peers turbo,ng --runs 1 --jetstream-cases Air
           docker run --rm --network=none \
             -v "$PWD":/src:ro \
             -v "$RUNNER_TEMP/bench-cache":/cache \
@@ -72,6 +72,8 @@ jobs:
             quickjs-turbo-bench:smoke \
             --suite npm100 --mode all --only acorn --blocks 1
           test -s "$RUNNER_TEMP/bench-out/micro56-native.json"
+          test -s "$RUNNER_TEMP/bench-out/v8-native.json"
+          test -s "$RUNNER_TEMP/bench-out/jetstream10-native.json"
           test -s "$RUNNER_TEMP/bench-out/npm100-native-wasm.json"
           test -s "$RUNNER_TEMP/bench-out/npm100-native-wasm.md"
 

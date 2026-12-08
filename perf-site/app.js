@@ -60,12 +60,12 @@ cmake --build build/wasi --target qjs_exe --parallel
     label: "Bench (Docker)",
     lang: "sh",
     filename: "reproduce-bench.sh",
-    code: `# One-command Docker benchmark (zero local toolchain setup, offline 100 npm bundles)
+    code: `# One-command Docker benchmark (V8-v7, micro56, JetStream & 100 npm pre-baked offline)
 docker run --rm --cpuset-cpus=2 -v "$PWD":/src -v qjs-bench-cache:/cache -v "$PWD/bench-out":/out \\
-  ghcr.io/rowanellis-113/quickjs-turbo-bench --suite npm100 --mode all --blocks 2
+  ghcr.io/rowanellis-113/quickjs-turbo-bench --suite all --mode all
 
 # Or run natively on Linux / macOS / Windows:
-python3 vm/tools/common/bench/bootstrap.py --suite micro56 --mode native`,
+python3 vm/tools/common/bench/bootstrap.py --suite v8,micro56 --mode native`,
   },
 ];
 

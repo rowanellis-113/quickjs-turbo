@@ -6,14 +6,17 @@
 #   - Node.js v24.13.0 (golden oracle + WASI host + optional --jitless peer)
 #   - WASI SDK 34.0 + Wasmtime v48.0.11 (WASM32_TURBO + WASI peer builds & execution)
 #   - Bellard QuickJS 2026-06-04 (native -O3 binary + source for WASI peer build)
-#   - Optional pre-bundled 100 npm real-world workloads (PREINSTALL_NPM100=1)
+#   - Optional pre-bundled offline corpora:
+#       * V8-v7 (official v8/v8@3.14.5, 10 SHA-256 verified files, PREINSTALL_V8=1)
+#       * JetStream 3.0 (WebKit/JetStream@06785cf861ac sparse checkout, PREINSTALL_JETSTREAM=1)
+#       * Real-World 100 npm ESM bundles (PREINSTALL_NPM100=1)
 #
 # Build from repository root:
 #   docker build -f vm/tools/common/bench/docker/Dockerfile -t quickjs-turbo-bench .
 #
 # Run one-command benchmark against your checkout:
 #   docker run --rm --cpuset-cpus=2 -v "$PWD":/src quickjs-turbo-bench --suite micro56 --mode native
-#   docker run --rm --cpuset-cpus=2 -v "$PWD":/src quickjs-turbo-bench --suite npm100 --mode all
+#   docker run --rm --cpuset-cpus=2 -v "$PWD":/src quickjs-turbo-bench --suite v8,jetstream,npm100 --mode all
 
 FROM ubuntu:24.04
 
@@ -23,6 +26,8 @@ ARG WASI_SDK_MAJOR=34
 ARG WASI_SDK_VERSION=34.0
 ARG WASMTIME_VERSION=48.0.11
 ARG BELLARD_VERSION=2026-06-04
+ARG PREINSTALL_V8=1
+ARG PREINSTALL_JETSTREAM=1
 ARG PREINSTALL_NPM100=1
 
 ENV DEBIAN_FRONTEND=noninteractive \
@@ -33,6 +38,8 @@ ENV DEBIAN_FRONTEND=noninteractive \
     BELLARD_SRC=/opt/bellard-quickjs \
     BELLARD_BIN=/opt/bellard-quickjs/qjs \
     QJS_BENCH_CACHE=/cache \
+    QJS_PREBAKED_V8=/opt/qjs-bench/v8-v7 \
+    QJS_PREBAKED_JETSTREAM=/opt/qjs-bench/JetStream \
     QJS_PREBAKED_NPM100=/opt/qjs-bench/realworld-npm100 \
     PATH="/opt/node/bin:/opt/wasmtime:${PATH}"
 
@@ -94,6 +101,17 @@ COPY vm/tools/common/bench/bootstrap.py /opt/qjs-bench/bootstrap.py
 RUN chmod +x /opt/qjs-bench/bootstrap.py \
     && git config --system --add safe.directory '*' \
     && mkdir -p /src /cache /out
+
+# Optionally pre-fetch offline V8-v7 (SHA-256 verified) and JetStream 3.0 (pinned sparse checkout)
+RUN set -eux; \
+    if [ "${PREINSTALL_V8}" = "1" ]; then \
+        python3 -B -c "from pathlib import Path; import sys; sys.path.insert(0, '/opt/qjs-bench'); import bootstrap; p = bootstrap.ensure_v8_corpus(None, Path('/tmp/pre-v8'), True, None); import shutil; shutil.move(str(p), '/opt/qjs-bench/v8-v7')"; \
+        rm -rf /tmp/pre-v8; \
+    fi; \
+    if [ "${PREINSTALL_JETSTREAM}" = "1" ]; then \
+        python3 -B -c "from pathlib import Path; import sys; sys.path.insert(0, '/opt/qjs-bench'); import bootstrap; p = bootstrap.ensure_jetstream_corpus(None, Path('/tmp/pre-js'), True, None); import shutil; shutil.move(str(p), '/opt/qjs-bench/JetStream')"; \
+        rm -rf /tmp/pre-js; \
+    fi
 
 # Optionally pre-bundle the 100 pinned npm real-world workloads into self-contained ESM dist/ files
 # so container runs need zero network access and zero npm install time.

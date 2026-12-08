@@ -2,30 +2,30 @@
 
 ## One-Command Benchmark Bootstrapper & Docker Environment (`bootstrap.py` & `docker/`)
 
-The fastest way for external developers and auditors to reproduce Native and WebAssembly benchmarks is the unified bootstrapper [`bootstrap.py`](bootstrap.py) — usable either inside the pre-configured multi-arch container [`docker/Dockerfile`](docker/Dockerfile) (bundles GCC 13, CMake/Ninja, Node.js `v24.13.0`, WASI SDK `34.0`, Wasmtime `v48.0.11`, Bellard QuickJS `2026-06-04`, and pre-bundled offline 100 npm ESM workloads) or directly on any bare-metal Linux, macOS, or Windows host.
+The fastest way for external developers and auditors to reproduce Native and WebAssembly benchmarks is the unified bootstrapper [`bootstrap.py`](bootstrap.py) — usable either inside the pre-configured multi-arch container [`docker/Dockerfile`](docker/Dockerfile) (bundles GCC 13, CMake/Ninja, Node.js `v24.13.0`, WASI SDK `34.0`, Wasmtime `v48.0.11`, Bellard QuickJS `2026-06-04`, plus pre-bundled offline `V8-v7`, `JetStream 3.0`, and 100 npm corpora) or directly on any bare-metal Linux, macOS, or Windows host.
 
 ```sh
 # Option A: Docker (pull from GHCR or build with: docker build -f vm/tools/common/bench/docker/Dockerfile -t quickjs-turbo-bench .)
 IMAGE=ghcr.io/rowanellis-113/quickjs-turbo-bench
 
-# 1. Quick Native micro56 comparison (~30s, builds matched Turbo / PORTABLE / stock NG 0.17)
+# 1. Quick Native micro56 + V8-v7 comparison (~1 min, builds matched Turbo / PORTABLE / stock NG 0.17)
 docker run --rm --cpuset-cpus=2 -v "$PWD":/src -v qjs-bench-cache:/cache "$IMAGE" \
-  --suite micro56 --mode native
+  --suite v8,micro56 --mode native
 
-# 2. Full 4-engine 100 npm Real-World suite (Native + WASI Wasmtime & Node, writes JSON + Markdown to ./bench-out)
+# 2. Full 4-suite benchmark (V8-v7 + micro56 + JetStream + 100 npm, Native + WASI, writes JSON + Markdown to ./bench-out)
 docker run --rm --cpuset-cpus=2 -v "$PWD":/src -v qjs-bench-cache:/cache -v "$PWD/bench-out":/out "$IMAGE" \
-  --suite npm100 --mode all --blocks 2
+  --suite all --mode all --blocks 2
 
-# 3. Fast offline smoke test (--only <slugs>) or interactive shell (--shell)
+# 3. Fast offline smoke test (--only <slugs>, --jetstream-cases Air) or interactive shell (--shell)
 docker run --rm --network=none --cpuset-cpus=2 -v "$PWD":/src:ro -v qjs-bench-cache:/cache -v "$PWD/bench-out":/out "$IMAGE" \
-  --suite npm100 --mode all --only acorn,marked --blocks 1
+  --suite v8,jetstream,npm100 --mode all --runs 1 --jetstream-cases Air --only acorn,marked --blocks 1
 
-# Option B: Bare-metal host (Linux / macOS / Windows; zero downloads for micro56, auto-caches WASI SDK & Wasmtime for --mode wasm)
-python3 -B vm/tools/common/bench/bootstrap.py --suite micro56 --mode native
-python3 -B vm/tools/common/bench/bootstrap.py --suite npm100 --mode all --fetch-bellard --blocks 2
+# Option B: Bare-metal host (Linux / macOS / Windows; zero downloads for micro56, auto-caches V8-v7, JetStream, WASI SDK & Wasmtime)
+python3 -B vm/tools/common/bench/bootstrap.py --suite v8,micro56 --mode native
+python3 -B vm/tools/common/bench/bootstrap.py --suite all --mode all --fetch-bellard --blocks 2
 ```
 
-Key flags for `bootstrap.py`: `--suite {micro56,npm100,all}`, `--mode {native,wasm,all}`, `--peers turbo,portable,bellard,ng`, `--blocks N`, `--runs N`, `--only slug1,slug2`, `--verify-only`, `--with-node-jitless`, `--fetch-bellard`, `--no-download`, `--rebuild`, `--shell`. Mount `-v qjs-bench-cache:/cache` in Docker (or reuse `build/bench-cache` locally) to keep compiled engines and toolchains cached across runs. You can also open the repository directly via [`.devcontainer/devcontainer.json`](../../../../.devcontainer/devcontainer.json) in VS Code Dev Containers or GitHub Codespaces.
+Key flags for `bootstrap.py`: `--suite {v8,micro56,jetstream,npm100,all}`, `--mode {native,wasm,all}`, `--peers turbo,portable,bellard,ng`, `--blocks N`, `--runs N`, `--v8-dir DIR`, `--jetstream-dir DIR`, `--jetstream-cases Air,delta-blue`, `--only slug1,slug2`, `--verify-only`, `--with-node-jitless`, `--fetch-bellard`, `--no-download`, `--rebuild`, `--shell`. Mount `-v qjs-bench-cache:/cache` in Docker (or reuse `build/bench-cache` locally) to keep compiled engines, corpora, and toolchains cached across runs. You can also open the repository directly via [`.devcontainer/devcontainer.json`](../../../../.devcontainer/devcontainer.json) in VS Code Dev Containers or GitHub Codespaces.
 
 ## Unified Cross-Platform Entrypoint (`run_bench.py`)
 
