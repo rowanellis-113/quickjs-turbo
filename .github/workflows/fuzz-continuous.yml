@@ -1,0 +1,143 @@
+name: Continuous Fuzzing (Nightly Persistent Corpus)
+
+on:
+  schedule:
+    - cron: "45 4 * * *"
+  workflow_dispatch:
+    inputs:
+      seconds_per_target:
+        description: libFuzzer runtime in seconds per target (default 600 = 10 min)
+        type: string
+        default: "600"
+      diff_fuzz_count:
+        description: Differential grammar fuzz program count (Turbo vs stock NG)
+        type: string
+        default: "1000"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fuzz-continuous-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  libfuzzer-continuous:
+    name: libFuzzer ASan+UBSan (${{ matrix.target }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: fuzz_bytecode_read
+            source: vm/tests/common/fuzzing/fuzz_bytecode_read.c
+            max_len: 4096
+          - target: fuzz_regexp_json
+            source: vm/tests/common/fuzzing/fuzz_regexp_json.c
+            max_len: 2048
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Clang, CMake & Ninja
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang cmake ninja-build python3
+
+      - name: Restore persistent minimized corpus
+        uses: actions/cache@v4
+        with:
+          path: fuzz-corpus/${{ matrix.target }}
+          key: libfuzzer-v1-${{ matrix.target }}-${{ github.run_id }}
+          restore-keys: |
+            libfuzzer-v1-${{ matrix.target }}-
+
+      - name: Build instrumented ASan+UBSan libFuzzer target
+        shell: bash
+        run: |
+          set -euo pipefail
+          CC=clang cmake -S vm -B build/libfuzzer -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DQJS_ENABLE_ASAN=ON -DQJS_ENABLE_UBSAN=ON -DQJS_FRAME_BUILD_TESTS=OFF \
+            "-DCMAKE_C_FLAGS=-fsanitize=fuzzer-no-link"
+          cmake --build build/libfuzzer --target qjs --parallel 4
+          clang -O1 -g -fsanitize=fuzzer,address,undefined -I. -Ivm \
+            "${{ matrix.source }}" build/libfuzzer/libqjs.a -lm -lpthread \
+            -o "build/libfuzzer/${{ matrix.target }}"
+
+      - name: Run coverage-guided fuzzing & merge corpus
+        shell: bash
+        env:
+          FUZZ_SECS: ${{ inputs.seconds_per_target || '600' }}
+          ASAN_OPTIONS: detect_leaks=1:halt_on_error=1:abort_on_error=1
+          UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+        run: |
+          set -euo pipefail
+          python3 -c 'import os, re; v = os.environ["FUZZ_SECS"]; assert re.fullmatch(r"[1-9][0-9]*", v) and 1 <= int(v) <= 3600, f"Invalid seconds: {v!r}"'
+          mkdir -p "fuzz-corpus/${{ matrix.target }}" "fuzz-new/${{ matrix.target }}" fuzz-crashes
+          "./build/libfuzzer/${{ matrix.target }}" \
+            "fuzz-new/${{ matrix.target }}" \
+            "fuzz-corpus/${{ matrix.target }}" \
+            -artifact_prefix="fuzz-crashes/${{ matrix.target }}-" \
+            -max_total_time="${FUZZ_SECS}" \
+            -max_len="${{ matrix.max_len }}" \
+            -rss_limit_mb=2048 \
+            -print_final_stats=1
+          # Minimize accumulated corpus before cache save
+          mkdir -p "fuzz-merged/${{ matrix.target }}"
+          "./build/libfuzzer/${{ matrix.target }}" \
+            -merge=1 \
+            "fuzz-merged/${{ matrix.target }}" \
+            "fuzz-corpus/${{ matrix.target }}" \
+            "fuzz-new/${{ matrix.target }}" \
+            -max_len="${{ matrix.max_len }}"
+          rm -rf "fuzz-corpus/${{ matrix.target }}"
+          mv "fuzz-merged/${{ matrix.target }}" "fuzz-corpus/${{ matrix.target }}"
+
+      - name: Upload crash reproducers on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: fuzz-crashes-${{ matrix.target }}
+          path: fuzz-crashes/
+          if-no-files-found: ignore
+
+  differential-grammar-nightly:
+    name: Differential Grammar Fuzz (Turbo vs Stock NG, IC ON & OFF)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install GCC 13, CMake & Ninja
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-13 cmake ninja-build python3
+
+      - name: Build LINUX_X86_64 Turbo & Stock QuickJS-NG
+        shell: bash
+        run: |
+          set -euo pipefail
+          CC=gcc-13 cmake -S vm -B build/turbo -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DQJS_FRAME_BACKEND=LINUX_X86_64 -DQJS_PROPERTY_IC=ON -DQJS_FRAME_BUILD_TESTS=OFF
+          cmake --build build/turbo --target qjs_exe --parallel 4
+          CC=gcc-13 cmake -S . -B build/stock-ng -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DQJS_ENABLE_TURBO=OFF
+          cmake --build build/stock-ng --target qjs_exe --parallel 4
+
+      - name: Run high-volume differential grammar fuzzing
+        shell: bash
+        env:
+          DIFF_COUNT: ${{ inputs.diff_fuzz_count || '1000' }}
+        run: |
+          set -euo pipefail
+          python3 -c 'import os, re; v = os.environ["DIFF_COUNT"]; assert re.fullmatch(r"[1-9][0-9]*", v) and 1 <= int(v) <= 50000, f"Invalid count: {v!r}"'
+          python3 -B vm/tests/common/fuzzing/fuzz_eval_diff.py \
+            --candidate build/turbo/qjs --reference build/stock-ng/qjs \
+            --count "${DIFF_COUNT}" --out build/diff-fuzz-ic-on.json
+          QJS_DISABLE_PROPERTY_IC=1 python3 -B vm/tests/common/fuzzing/fuzz_eval_diff.py \
+            --candidate build/turbo/qjs --reference build/stock-ng/qjs \
+            --count "${DIFF_COUNT}" --out build/diff-fuzz-ic-off.json

@@ -1157,6 +1157,19 @@ if(QJS_ENABLE_INSTALL)
         EXPORT quickjs-turboConfig
         NAMESPACE quickjs-turbo::
         DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/quickjs-turbo)
+    file(READ "${CMAKE_CURRENT_SOURCE_DIR}/VERSION" QJS_TURBO_PC_VERSION)
+    string(STRIP "${QJS_TURBO_PC_VERSION}" QJS_TURBO_PC_VERSION)
+    if(CMAKE_SYSTEM_NAME STREQUAL "WASI")
+        set(QJS_TURBO_PC_LIBS_PRIVATE "-lm")
+    elseif(UNIX)
+        set(QJS_TURBO_PC_LIBS_PRIVATE "-lm -lpthread")
+    else()
+        set(QJS_TURBO_PC_LIBS_PRIVATE "")
+    endif()
+    configure_file("${CMAKE_CURRENT_SOURCE_DIR}/cmake/common/quickjs-turbo.pc.in"
+                   "${CMAKE_CURRENT_BINARY_DIR}/quickjs-turbo.pc" @ONLY)
+    install(FILES "${CMAKE_CURRENT_BINARY_DIR}/quickjs-turbo.pc"
+            DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
     install(FILES "${QJS_UPSTREAM_DIR}/LICENSE" DESTINATION ${CMAKE_INSTALL_DOCDIR})
     install(DIRECTORY "${QJS_UPSTREAM_DIR}/examples" DESTINATION ${CMAKE_INSTALL_DOCDIR})
 endif()

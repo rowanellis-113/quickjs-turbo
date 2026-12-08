@@ -403,6 +403,8 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@v7
 
@@ -424,6 +426,15 @@ jobs:
         with:
           name: release-sha256sums
           path: release-assets/SHA256SUMS.txt
+
+      - name: Attest SLSA Build Provenance for SDK Archives & Checksums
+        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.publish_release == true)
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            release-assets/*.tar.gz
+            release-assets/*.zip
+            release-assets/SHA256SUMS.txt
 
       - name: Generate structured release notes
         shell: bash

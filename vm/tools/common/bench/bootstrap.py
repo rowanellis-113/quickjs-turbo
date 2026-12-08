@@ -47,6 +47,7 @@ WASI_SDK_VERSION = "34.0"
 WASMTIME_VERSION = "48.0.11"
 BELLARD_VERSION = "2026-06-04"
 BELLARD_URL = f"https://bellard.org/quickjs/quickjs-{BELLARD_VERSION}.tar.xz"
+BELLARD_SHA256 = "b376e839b322978313d929fd20663b11ba58b75df5a46c126dd19ea2fa70ad2a"
 
 V8_V7_TAG = "3.14.5"
 V8_V7_BASE_URL = f"https://raw.githubusercontent.com/v8/v8/{V8_V7_TAG}/benchmarks"
@@ -98,44 +99,79 @@ def _host_os_arch() -> tuple[str, str]:
 
 def toolchain_download_spec(
     tool: str, host_os: str | None = None, arch: str | None = None
-) -> tuple[str, str]:
-    """Return ``(url, archive_kind)`` for WASI SDK or Wasmtime on the given host."""
+) -> tuple[str, str, str]:
+    """Return ``(url, archive_kind, sha256)`` for WASI SDK or Wasmtime on the given host."""
     if host_os is None or arch is None:
         host_os, arch = _host_os_arch()
     if tool == "wasi-sdk":
         key = (host_os, arch)
         table = {
-            ("linux", "x86_64"): f"wasi-sdk-{WASI_SDK_VERSION}-x86_64-linux.tar.gz",
-            ("linux", "arm64"): f"wasi-sdk-{WASI_SDK_VERSION}-arm64-linux.tar.gz",
-            ("macos", "arm64"): f"wasi-sdk-{WASI_SDK_VERSION}-arm64-macos.tar.gz",
-            ("macos", "x86_64"): f"wasi-sdk-{WASI_SDK_VERSION}-x86_64-macos.tar.gz",
-            ("windows", "x86_64"): f"wasi-sdk-{WASI_SDK_VERSION}-x86_64-windows.tar.gz",
+            ("linux", "x86_64"): (
+                f"wasi-sdk-{WASI_SDK_VERSION}-x86_64-linux.tar.gz",
+                "b761e3a0721dbae9c09a0059e5fdb2bf917d1b4a8a7b430fb3b5aafb0984b2c4",
+            ),
+            ("linux", "arm64"): (
+                f"wasi-sdk-{WASI_SDK_VERSION}-arm64-linux.tar.gz",
+                "f7e243dff54d60bcc576e94d6166b69f410f2500ae4a9ceef34315be10e77971",
+            ),
+            ("macos", "arm64"): (
+                f"wasi-sdk-{WASI_SDK_VERSION}-arm64-macos.tar.gz",
+                "9c59398106b417f8f14913380fdf0097a8cc0ff4af9eb3ce0065a859e88d49e9",
+            ),
+            ("macos", "x86_64"): (
+                f"wasi-sdk-{WASI_SDK_VERSION}-x86_64-macos.tar.gz",
+                "87d27fa8adc68dee59bfbf2e22a6d34ef717c34d6bf1d8af2a56fc929d9ce0eb",
+            ),
+            ("windows", "x86_64"): (
+                f"wasi-sdk-{WASI_SDK_VERSION}-x86_64-windows.tar.gz",
+                "cccb5c323a9b34f0349a9b09e8804a0a7632c68c3310f4b5f437ed57d7e71d8f",
+            ),
         }
         if key not in table:
             raise SystemExit(f"No official WASI SDK {WASI_SDK_VERSION} archive for {key}")
-        fname = table[key]
+        fname, digest = table[key]
         url = (
             f"https://github.com/WebAssembly/wasi-sdk/releases/download/"
             f"wasi-sdk-{WASI_SDK_MAJOR}/{fname}"
         )
-        return url, "tar.gz"
+        return url, "tar.gz", digest
     if tool == "wasmtime":
         key = (host_os, arch)
         table = {
-            ("linux", "x86_64"): (f"wasmtime-v{WASMTIME_VERSION}-x86_64-linux.tar.xz", "tar.xz"),
-            ("linux", "arm64"): (f"wasmtime-v{WASMTIME_VERSION}-aarch64-linux.tar.xz", "tar.xz"),
-            ("macos", "arm64"): (f"wasmtime-v{WASMTIME_VERSION}-aarch64-macos.tar.xz", "tar.xz"),
-            ("macos", "x86_64"): (f"wasmtime-v{WASMTIME_VERSION}-x86_64-macos.tar.xz", "tar.xz"),
-            ("windows", "x86_64"): (f"wasmtime-v{WASMTIME_VERSION}-x86_64-windows.zip", "zip"),
+            ("linux", "x86_64"): (
+                f"wasmtime-v{WASMTIME_VERSION}-x86_64-linux.tar.xz",
+                "tar.xz",
+                "662d75719d9619feb70f4b365592c195dc9f62adf9707d4c7f10b0feac938192",
+            ),
+            ("linux", "arm64"): (
+                f"wasmtime-v{WASMTIME_VERSION}-aarch64-linux.tar.xz",
+                "tar.xz",
+                "b849d6f371f4affed3e2ad81183dfa0ce15db71e6fdf5f1c0c65f46cd0854ec7",
+            ),
+            ("macos", "arm64"): (
+                f"wasmtime-v{WASMTIME_VERSION}-aarch64-macos.tar.xz",
+                "tar.xz",
+                "1fe542a81cdcd4e5fb48304142c04fede010d18e5a337111c6ba30594f477f18",
+            ),
+            ("macos", "x86_64"): (
+                f"wasmtime-v{WASMTIME_VERSION}-x86_64-macos.tar.xz",
+                "tar.xz",
+                "6973c3a0e37c70ad83b454f33d257b768bf57604459ecaf106eed01d78efc5c9",
+            ),
+            ("windows", "x86_64"): (
+                f"wasmtime-v{WASMTIME_VERSION}-x86_64-windows.zip",
+                "zip",
+                "b4bc72cdbf04e8feee4ea0c16f4bd83fc46ce2136b7c77c99a7c6534b771d12a",
+            ),
         }
         if key not in table:
             raise SystemExit(f"No official Wasmtime {WASMTIME_VERSION} archive for {key}")
-        fname, kind = table[key]
+        fname, kind, digest = table[key]
         url = (
             f"https://github.com/bytecodealliance/wasmtime/releases/download/"
             f"v{WASMTIME_VERSION}/{fname}"
         )
-        return url, kind
+        return url, kind, digest
     raise ValueError(f"Unsupported tool: {tool}")
 
 
@@ -163,7 +199,9 @@ def _extract_strip_top(archive: Path, kind: str, dest: Path) -> None:
         shutil.rmtree(tmp_dir)
 
 
-def _download_and_extract(url: str, kind: str, dest: Path, marker_rel: str) -> Path:
+def _download_and_extract(
+    url: str, kind: str, dest: Path, marker_rel: str, expected_sha256: str
+) -> Path:
     marker = dest / marker_rel
     if marker.exists():
         return dest
@@ -172,6 +210,11 @@ def _download_and_extract(url: str, kind: str, dest: Path, marker_rel: str) -> P
     print(f"[bootstrap] Downloading {url}", flush=True)
     urllib.request.urlretrieve(url, archive)
     try:
+        actual_sha256 = _sha256_file(archive)
+        if actual_sha256 != expected_sha256:
+            raise RuntimeError(
+                f"SHA-256 mismatch for {url}: got {actual_sha256}, expected {expected_sha256}"
+            )
         _extract_strip_top(archive, kind, dest)
     finally:
         if archive.exists():
@@ -194,8 +237,8 @@ def ensure_wasi_sdk(explicit: Path | None, cache_dir: Path, allow_download: bool
         return dest
     if not allow_download:
         raise SystemExit("--mode wasm requires WASI SDK ($WASI_SDK, --wasi-sdk, or auto-download)")
-    url, kind = toolchain_download_spec("wasi-sdk", host_os, arch)
-    return _download_and_extract(url, kind, dest, clang_rel)
+    url, kind, digest = toolchain_download_spec("wasi-sdk", host_os, arch)
+    return _download_and_extract(url, kind, dest, clang_rel, digest)
 
 
 def ensure_wasmtime(explicit: str | None, cache_dir: Path, allow_download: bool) -> str:
@@ -211,8 +254,8 @@ def ensure_wasmtime(explicit: str | None, cache_dir: Path, allow_download: bool)
         return str((dest / bin_rel).resolve())
     if not allow_download:
         raise SystemExit("--mode wasm requires Wasmtime ($WASMTIME, --wasmtime, or auto-download)")
-    url, kind = toolchain_download_spec("wasmtime", host_os, arch)
-    _download_and_extract(url, kind, dest, bin_rel)
+    url, kind, digest = toolchain_download_spec("wasmtime", host_os, arch)
+    _download_and_extract(url, kind, dest, bin_rel, digest)
     exe = dest / bin_rel
     if host_os != "windows":
         exe.chmod(exe.stat().st_mode | 0o111)
@@ -232,7 +275,7 @@ def ensure_bellard_src(
         return dest
     if not (fetch_bellard and allow_download):
         return None
-    return _download_and_extract(BELLARD_URL, "tar.xz", dest, "quickjs.c")
+    return _download_and_extract(BELLARD_URL, "tar.xz", dest, "quickjs.c", BELLARD_SHA256)
 
 
 def _sha256_file(path: Path) -> str:

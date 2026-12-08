@@ -1646,6 +1646,7 @@ class DockerBenchEnvTests(unittest.TestCase):
         readme = (repo_root / "README.md").read_text(encoding="utf-8")
 
         self.assertIn("safe.directory '*'", dockerfile)
+        self.assertIn("sha256sum -c -", dockerfile)
         self.assertIn("PREINSTALL_V8", dockerfile)
         self.assertIn("PREINSTALL_JETSTREAM", dockerfile)
         self.assertIn("PREINSTALL_NPM100", dockerfile)
@@ -1658,6 +1659,19 @@ class DockerBenchEnvTests(unittest.TestCase):
         self.assertIn("jetstream10-native.json", wf)
         self.assertIn("ghcr.io/rowanellis-113/quickjs-turbo-bench", readme)
         self.assertIn("vm/tools/common/bench/bootstrap.py", readme)
+        self.assertIn("PRODUCTION.md", readme)
+
+        release_wf = (repo_root / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        self.assertIn("actions/attest-build-provenance@v2", release_wf)
+        fuzz_wf = (repo_root / ".github/workflows/fuzz-continuous.yml").read_text(encoding="utf-8")
+        self.assertIn("fuzz_bytecode_read", fuzz_wf)
+        self.assertIn("fuzz_regexp_json", fuzz_wf)
+        pc_in = (repo_root / "vm/cmake/common/quickjs-turbo.pc.in").read_text(encoding="utf-8")
+        self.assertIn("Name: quickjs-turbo", pc_in)
+        prod_doc = (repo_root / "vm/docs/architecture/common/PRODUCTION.md").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("QJS_DISABLE_PROPERTY_IC=1", prod_doc)
 
         bs_path = bench_dir / "bootstrap.py"
         spec = importlib.util.spec_from_file_location("qjs_bench_bootstrap", bs_path)
@@ -1670,6 +1684,7 @@ class DockerBenchEnvTests(unittest.TestCase):
             ["v8", "micro56", "jetstream", "npm100"],
         )
         self.assertEqual(len(mod.V8_V7_FILES), 10)
+        self.assertEqual(len(mod.BELLARD_SHA256), 64)
         self.assertEqual(
             mod.parse_csv_choices("turbo,ng,turbo", mod.ALL_PEERS, "--peers"),
             ["turbo", "ng"],
@@ -1684,12 +1699,27 @@ class DockerBenchEnvTests(unittest.TestCase):
             ("macos", "x86_64"),
             ("windows", "x86_64"),
         ):
-            wasi_url, wasi_kind = mod.toolchain_download_spec("wasi-sdk", os_name, arch)
-            wt_url, wt_kind = mod.toolchain_download_spec("wasmtime", os_name, arch)
+            wasi_url, wasi_kind, wasi_sha = mod.toolchain_download_spec("wasi-sdk", os_name, arch)
+            wt_url, wt_kind, wt_sha = mod.toolchain_download_spec("wasmtime", os_name, arch)
             self.assertTrue(wasi_url.startswith("https://github.com/WebAssembly/wasi-sdk/"))
             self.assertEqual(wasi_kind, "tar.gz")
+            self.assertEqual(len(wasi_sha), 64)
             self.assertTrue(wt_url.startswith("https://github.com/bytecodealliance/wasmtime/"))
             self.assertIn(wt_kind, {"tar.xz", "zip"})
+            self.assertEqual(len(wt_sha), 64)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "tool"
+            with patch.object(
+                mod.urllib.request,
+                "urlretrieve",
+                side_effect=lambda _url, path: Path(path).write_bytes(b"tampered-bytes"),
+            ):
+                with self.assertRaisesRegex(RuntimeError, "SHA-256 mismatch"):
+                    mod._download_and_extract(
+                        "https://example.invalid/tool.tar.gz", "tar.gz", dest, "bin/tool", "0" * 64
+                    )
+            self.assertFalse((Path(tmp) / "tool.tar.gz").exists())
 
         npm100_src = bench_dir / "realworld-npm100"
         fp1 = mod.corpus_fingerprint(npm100_src)

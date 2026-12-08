@@ -60,18 +60,24 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         xz-utils \
     && rm -rf /var/lib/apt/lists/*
 
-# Install Node.js, WASI SDK, and Wasmtime matching TARGETARCH (amd64 / arm64).
+# Install Node.js, WASI SDK, and Wasmtime matching TARGETARCH (amd64 / arm64) with strict SHA-256 checks.
 RUN set -eux; \
     case "${TARGETARCH:-$(dpkg --print-architecture)}" in \
         amd64|x86_64) \
             NODE_ARCH="x64"; \
+            NODE_SHA="e798599612f4bb71333a3397ab0d095fd62214e115aea45aa858a145fc72d67e"; \
             WASI_ARCH="x86_64"; \
+            WASI_SHA="b761e3a0721dbae9c09a0059e5fdb2bf917d1b4a8a7b430fb3b5aafb0984b2c4"; \
             WT_ARCH="x86_64"; \
+            WT_SHA="662d75719d9619feb70f4b365592c195dc9f62adf9707d4c7f10b0feac938192"; \
             ;; \
         arm64|aarch64) \
             NODE_ARCH="arm64"; \
+            NODE_SHA="aa881151bd0f9f154a0424dd60a72e9ce10672619121658c278a24327ef46831"; \
             WASI_ARCH="arm64"; \
+            WASI_SHA="f7e243dff54d60bcc576e94d6166b69f410f2500ae4a9ceef34315be10e77971"; \
             WT_ARCH="aarch64"; \
+            WT_SHA="b849d6f371f4affed3e2ad81183dfa0ce15db71e6fdf5f1c0c65f46cd0854ec7"; \
             ;; \
         *) \
             echo "Unsupported TARGETARCH: ${TARGETARCH:-unknown}" >&2; \
@@ -79,21 +85,27 @@ RUN set -eux; \
             ;; \
     esac; \
     mkdir -p /opt/node /opt/wasi-sdk /opt/wasmtime; \
-    curl -fsSL "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-${NODE_ARCH}.tar.xz" \
-        | tar -xJ --strip-components=1 -C /opt/node; \
-    curl -fsSL "https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-${WASI_SDK_MAJOR}/wasi-sdk-${WASI_SDK_VERSION}-${WASI_ARCH}-linux.tar.gz" \
-        | tar -xz --strip-components=1 -C /opt/wasi-sdk; \
-    curl -fsSL "https://github.com/bytecodealliance/wasmtime/releases/download/v${WASMTIME_VERSION}/wasmtime-v${WASMTIME_VERSION}-${WT_ARCH}-linux.tar.xz" \
-        | tar -xJ --strip-components=1 -C /opt/wasmtime; \
+    curl -fsSL -o /tmp/node.tar.xz "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-${NODE_ARCH}.tar.xz"; \
+    echo "${NODE_SHA}  /tmp/node.tar.xz" | sha256sum -c -; \
+    tar -xJf /tmp/node.tar.xz --strip-components=1 -C /opt/node; \
+    curl -fsSL -o /tmp/wasi-sdk.tar.gz "https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-${WASI_SDK_MAJOR}/wasi-sdk-${WASI_SDK_VERSION}-${WASI_ARCH}-linux.tar.gz"; \
+    echo "${WASI_SHA}  /tmp/wasi-sdk.tar.gz" | sha256sum -c -; \
+    tar -xzf /tmp/wasi-sdk.tar.gz --strip-components=1 -C /opt/wasi-sdk; \
+    curl -fsSL -o /tmp/wasmtime.tar.xz "https://github.com/bytecodealliance/wasmtime/releases/download/v${WASMTIME_VERSION}/wasmtime-v${WASMTIME_VERSION}-${WT_ARCH}-linux.tar.xz"; \
+    echo "${WT_SHA}  /tmp/wasmtime.tar.xz" | sha256sum -c -; \
+    tar -xJf /tmp/wasmtime.tar.xz --strip-components=1 -C /opt/wasmtime; \
+    rm -f /tmp/node.tar.xz /tmp/wasi-sdk.tar.gz /tmp/wasmtime.tar.xz; \
     node --version; \
     /opt/wasmtime/wasmtime --version; \
     /opt/wasi-sdk/bin/clang --version
 
-# Fetch and build Bellard QuickJS reference peer (-O3 -DNDEBUG) while preserving source for WASI peer builds.
+# Fetch, SHA-256 verify, and build Bellard QuickJS reference peer (-O3 -DNDEBUG) while preserving source for WASI.
 RUN set -eux; \
     mkdir -p /opt/bellard-quickjs; \
-    curl -fsSL "https://bellard.org/quickjs/quickjs-${BELLARD_VERSION}.tar.xz" \
-        | tar -xJ --strip-components=1 -C /opt/bellard-quickjs; \
+    curl -fsSL -o /tmp/bellard.tar.xz "https://bellard.org/quickjs/quickjs-${BELLARD_VERSION}.tar.xz"; \
+    echo "b376e839b322978313d929fd20663b11ba58b75df5a46c126dd19ea2fa70ad2a  /tmp/bellard.tar.xz" | sha256sum -c -; \
+    tar -xJf /tmp/bellard.tar.xz --strip-components=1 -C /opt/bellard-quickjs; \
+    rm -f /tmp/bellard.tar.xz; \
     make -C /opt/bellard-quickjs -j"$(nproc)" CC=gcc-13 CFLAGS_OPT="-O3 -DNDEBUG" qjs; \
     /opt/bellard-quickjs/qjs -e "print('BELLARD_OK')"
 
