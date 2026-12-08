@@ -712,17 +712,19 @@ if(TARGET run-test262 AND NOT CMAKE_SYSTEM_NAME STREQUAL "WASI")
                 "${Python3_EXECUTABLE}" -B
                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/stability/run_stability_test.py"
                 --max-nofile 256 --stream both --expect-regex "Result: 0/122 errors" --
-                ${CMAKE_CROSSCOMPILING_EMULATOR} "$<TARGET_FILE:run-test262>" -c tests.conf)
+                ${CMAKE_CROSSCOMPILING_EMULATOR} "$<TARGET_FILE:run-test262>" -t 1 -c tests.conf)
     elseif(NOT WIN32)
         add_test(
             NAME upstream-tests-suite
-            COMMAND /bin/sh -c "ulimit -S -n 256 2>/dev/null || true; exec \"$@\"" _
-                    ${CMAKE_CROSSCOMPILING_EMULATOR} "$<TARGET_FILE:run-test262>" -c tests.conf)
+            COMMAND
+                /bin/sh -c "ulimit -S -n 256 2>/dev/null || true; exec \"$@\"" _
+                ${CMAKE_CROSSCOMPILING_EMULATOR} "$<TARGET_FILE:run-test262>" -t 1 -c tests.conf)
     else()
-        add_test(NAME upstream-tests-suite COMMAND run-test262 -c tests.conf)
+        add_test(NAME upstream-tests-suite COMMAND run-test262 -t 1 -c tests.conf)
     endif()
     set_tests_properties(upstream-language upstream-builtins upstream-tests-suite
                          PROPERTIES WORKING_DIRECTORY "${QJS_UPSTREAM_DIR}")
+    set_tests_properties(upstream-tests-suite PROPERTIES RUN_SERIAL TRUE)
 endif()
 if(TARGET api-test)
     add_test(NAME upstream-api COMMAND api-test)
