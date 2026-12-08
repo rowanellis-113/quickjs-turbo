@@ -15,14 +15,13 @@ if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux"
 elseif(
     BUILD_SHARED_LIBS
     OR QJS_BUILD_CLI_STATIC
-    OR QJS_ENABLE_ASAN
     OR QJS_ENABLE_MSAN
     OR QJS_ENABLE_TSAN
-    OR QJS_ENABLE_UBSAN
+    OR ((QJS_ENABLE_ASAN OR QJS_ENABLE_UBSAN) AND NOT QJS_SANITIZE_NATIVE_VM)
     OR QJS_INTERP_FRAME_DIAGNOSTICS
     OR NOT QJS_BACKPORT_CONTEXT_OOM)
     set(frame_unavailable
-        "LINUX_AARCH64 currently requires static qjs, source overlays, no sanitizers or old VM diagnostics"
+        "LINUX_AARCH64 currently requires static qjs, source overlays, no unqualified sanitizers or old VM diagnostics"
     )
 elseif(_qjs_arm64_all_flags MATCHES "-mabi=|-fpack-struct|-fshort-enums|-fsanitize")
     set(frame_unavailable "LINUX_AARCH64 does not admit ABI-altering or sanitizer/fuzz flags")

@@ -26,6 +26,20 @@ def find_compile_commands(build):
     )
 
 
+_ALLOWED_PROBE_SANITIZERS = frozenset({"address", "undefined"})
+
+
+def _is_probe_stripped_sanitizer_flag(arg):
+    if arg.startswith("-fsanitize="):
+        parts = [part for part in arg[len("-fsanitize=") :].split(",") if part]
+        if parts and all(part in _ALLOWED_PROBE_SANITIZERS for part in parts):
+            return True
+        raise ValueError("Unsupported sanitizer flag for native ABI probe: " + arg)
+    if arg.startswith(("-fno-sanitize=", "-fno-sanitize-recover=")):
+        return True
+    return False
+
+
 def load_input(source, build, command_source=None):
     source, build = Path(source).resolve(), Path(build).resolve()
     catalogue_path = source / "src/common/internal/abi/core-fields.json"
@@ -41,7 +55,7 @@ def load_input(source, build, command_source=None):
         for c in json.loads(find_compile_commands(build).read_text())
         if Path(c["file"]).resolve() == selected
     )
-    argv, flags, index = shlex.split(command["command"]), [], 1
+    argv, flags, sanitizers_stripped, index = shlex.split(command["command"]), [], [], 1
     while index < len(argv):
         arg = argv[index]
         if arg in ("-o", "-c"):
@@ -56,6 +70,9 @@ def load_input(source, build, command_source=None):
                 "-fwhole-program",
             )
         ):
+            index += 1
+        elif _is_probe_stripped_sanitizer_flag(arg):
+            sanitizers_stripped.append(arg)
             index += 1
         else:
             flags.append(arg)
@@ -73,6 +90,7 @@ def load_input(source, build, command_source=None):
         command=command,
         compiler=argv[0],
         flags=flags,
+        sanitizers_stripped=sanitizers_stripped,
         prelude=text[: text.index(anchor)],
     )
 

@@ -163,7 +163,12 @@ static void quota_case(void)
     assert(rt);
     JSContext *ctx = JS_NewContext(rt);
     assert(ctx);
-    JS_SetMaxStackSize(rt, 1024 * 1024);
+#if defined(__SANITIZE_ADDRESS__)
+    const size_t normal_stack = 4 * 1024 * 1024;
+#else
+    const size_t normal_stack = 1024 * 1024;
+#endif
+    JS_SetMaxStackSize(rt, normal_stack);
     JSValue fn = eval(
         ctx,
         "function quotaRecurse(n){if(n)return quotaRecurse.call(undefined,n-1)+1;return 7}quotaRecurse");
@@ -182,7 +187,7 @@ static void quota_case(void)
     JS_FreeValue(ctx, message);
     JS_FreeValue(ctx, error);
     JS_ResetUncatchableError(ctx);
-    JS_SetMaxStackSize(rt, 1024 * 1024);
+    JS_SetMaxStackSize(rt, normal_stack);
     result = JS_Call(ctx, fn, JS_UNDEFINED, 1, &argument);
     assert(!JS_IsException(result) && JS_ToInt32(ctx, &n, result) == 0 && n == 263);
     JS_FreeValue(ctx, result);

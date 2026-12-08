@@ -63,6 +63,12 @@ xoption(QJS_ENABLE_MSAN "Enable MemorySanitizer (MSan)" OFF)
 xoption(QJS_ENABLE_TSAN "Enable ThreadSanitizer (TSan)" OFF)
 xoption(QJS_ENABLE_UBSAN "Enable UndefinedBehaviorSanitizer (UBSan)" OFF)
 xoption(QJS_ENABLE_GC_STRESS "Force a full GC before every allocation (GC stress test)" OFF)
+xoption(
+    QJS_SANITIZE_NATIVE_VM
+    "Allow ASan/UBSan hybrid instrumentation on qualified native VM backends (LINUX_X86_64, LINUX_AARCH64)"
+    OFF)
+xoption(QJS_ASAN_POISON_ARENA
+        "Enable JSArena small-block pooling with manual ASan poisoning under QJS_ENABLE_ASAN" OFF)
 if(QJS_ENABLE_GC_STRESS)
     add_compile_definitions(FORCE_GC_AT_MALLOC)
 endif()
@@ -74,30 +80,59 @@ if(qjs_parent_dir)
     get_directory_property(qjs_parent_compile_defs DIRECTORY "${qjs_parent_dir}"
                                                              COMPILE_DEFINITIONS)
 endif()
+set(_qjs_gc_stress_active FALSE)
 if(QJS_ENABLE_GC_STRESS
    OR "${qjs_dir_compile_defs};${qjs_parent_compile_defs}" MATCHES "(^|;)FORCE_GC_AT_MALLOC(=|;|$)"
-   OR "${CMAKE_C_FLAGS}" MATCHES "(^|[ \t])-DFORCE_GC_AT_MALLOC([= \t]|$)"
-   OR QJS_ENABLE_ASAN
+   OR "${CMAKE_C_FLAGS}" MATCHES "(^|[ \t])-DFORCE_GC_AT_MALLOC([= \t]|$)")
+    set(_qjs_gc_stress_active TRUE)
+endif()
+if(QJS_SANITIZE_NATIVE_VM
+   AND (_qjs_gc_stress_active
+        OR QJS_ENABLE_MSAN
+        OR QJS_ENABLE_TSAN))
+    message(
+        FATAL_ERROR
+            "QJS_SANITIZE_NATIVE_VM only supports ASan and/or UBSan (not MSan, TSan, or GC stress)")
+endif()
+if(QJS_ASAN_POISON_ARENA)
+    if(NOT QJS_ENABLE_ASAN)
+        message(FATAL_ERROR "QJS_ASAN_POISON_ARENA requires QJS_ENABLE_ASAN=ON")
+    endif()
+    if(_qjs_gc_stress_active)
+        message(
+            FATAL_ERROR
+                "QJS_ASAN_POISON_ARENA cannot be combined with QJS_ENABLE_GC_STRESS / FORCE_GC_AT_MALLOC"
+        )
+    endif()
+endif()
+set(_qjs_wasm_ubsan_trap_only FALSE)
+if(QJS_ENABLE_UBSAN
+   AND NOT QJS_ENABLE_ASAN
+   AND NOT QJS_ENABLE_MSAN
+   AND NOT QJS_ENABLE_TSAN
+   AND NOT _qjs_gc_stress_active
+   AND (EMSCRIPTEN OR CMAKE_SYSTEM_NAME STREQUAL "WASI"))
+    set(_qjs_wasm_ubsan_trap_only TRUE)
+endif()
+if(_qjs_gc_stress_active
    OR QJS_ENABLE_MSAN
    OR QJS_ENABLE_TSAN
-   OR QJS_ENABLE_UBSAN)
+   OR ((QJS_ENABLE_ASAN OR QJS_ENABLE_UBSAN)
+       AND NOT QJS_SANITIZE_NATIVE_VM
+       AND NOT _qjs_wasm_ubsan_trap_only))
     if(DEFINED QJS_FRAME_BACKEND AND NOT QJS_FRAME_BACKEND STREQUAL "PORTABLE")
         message(STATUS "Sanitizer or GC stress active; forcing PORTABLE backend")
     endif()
     set(QJS_FRAME_BACKEND
         "PORTABLE"
         CACHE STRING "Selected Turbo VM execution backend" FORCE)
-    if(DEFINED QJS_HYBRID_GC AND QJS_HYBRID_GC)
-        message(STATUS "Sanitizer or GC stress active; disabling QJS_HYBRID_GC")
-    endif()
-    set(QJS_HYBRID_GC
-        OFF
-        CACHE BOOL "Build hybrid reference counting with generational partial cycle collection"
-              FORCE)
 endif()
 
 include(cmake/QuickJSUpstreamPin.cmake)
 include(cmake/common/Backports.cmake)
+if(QJS_ASAN_POISON_ARENA AND NOT QJS_HYBRID_GC)
+    message(FATAL_ERROR "QJS_ASAN_POISON_ARENA requires QJS_HYBRID_GC=ON")
+endif()
 
 # Used to properly define JS_LIBC_EXTERN.
 add_compile_definitions(QUICKJS_NG_BUILD)
@@ -262,30 +297,45 @@ endif()
 
 if(QJS_ENABLE_ASAN)
     message(STATUS "Building with ASan")
-    add_compile_options(-fsanitize=address -fno-sanitize-recover=all -fno-omit-frame-pointer)
+    add_compile_options(
+        "$<$<COMPILE_LANGUAGE:C,CXX>:-fsanitize=address;-fno-sanitize-recover=all;-fno-omit-frame-pointer>"
+    )
     add_link_options(-fsanitize=address -fno-sanitize-recover=all -fno-omit-frame-pointer)
 endif()
 
 if(QJS_ENABLE_MSAN)
     message(STATUS "Building with MSan")
-    add_compile_options(-fsanitize=memory -fno-sanitize-recover=all -fno-omit-frame-pointer)
+    add_compile_options(
+        "$<$<COMPILE_LANGUAGE:C,CXX>:-fsanitize=memory;-fno-sanitize-recover=all;-fno-omit-frame-pointer>"
+    )
     add_link_options(-fsanitize=memory -fno-sanitize-recover=all -fno-omit-frame-pointer)
 endif()
 
 if(QJS_ENABLE_TSAN)
     message(STATUS "Building with TSan")
-    add_compile_options(-fsanitize=thread -fno-sanitize-recover=all -fno-omit-frame-pointer)
+    add_compile_options(
+        "$<$<COMPILE_LANGUAGE:C,CXX>:-fsanitize=thread;-fno-sanitize-recover=all;-fno-omit-frame-pointer>"
+    )
     add_link_options(-fsanitize=thread -fno-sanitize-recover=all -fno-omit-frame-pointer)
 endif()
 
 if(QJS_ENABLE_UBSAN)
-    message(STATUS "Building with UBSan")
-    add_compile_options(-fsanitize=undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
-    add_link_options(-fsanitize=undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
-    if(CMAKE_C_COMPILER_ID MATCHES "Clang")
-        # Upstream quickjs.c casts void *(JSContext *, void *, size_t) to DynBufReallocFunc *.
-        add_compile_options(-fno-sanitize=function)
-        add_link_options(-fno-sanitize=function)
+    if(CMAKE_SYSTEM_NAME STREQUAL "WASI" OR EMSCRIPTEN)
+        message(STATUS "Building with UBSan (trap mode for WebAssembly)")
+        add_compile_options(
+            "$<$<COMPILE_LANGUAGE:C,CXX>:-fsanitize=undefined;-fsanitize-trap=undefined;-fno-sanitize=function>"
+        )
+    else()
+        message(STATUS "Building with UBSan")
+        add_compile_options(
+            "$<$<COMPILE_LANGUAGE:C,CXX>:-fsanitize=undefined;-fno-sanitize-recover=all;-fno-omit-frame-pointer>"
+        )
+        add_link_options(-fsanitize=undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
+        if(CMAKE_C_COMPILER_ID MATCHES "Clang")
+            # Upstream quickjs.c casts void *(JSContext *, void *, size_t) to DynBufReallocFunc *.
+            add_compile_options("$<$<COMPILE_LANGUAGE:C,CXX>:-fno-sanitize=function>")
+            add_link_options(-fno-sanitize=function)
+        endif()
     endif()
 endif()
 

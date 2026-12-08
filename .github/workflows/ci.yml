@@ -456,6 +456,8 @@ jobs:
             -DQJS_FRAME_BUILD_TESTS=ON \
             -DQJS_ENABLE_ASAN=ON \
             -DQJS_ENABLE_UBSAN=ON \
+            -DQJS_HYBRID_GC=ON \
+            -DQJS_ASAN_POISON_ARENA=ON \
             -DQJS_BACKPORT_CONTEXT_OOM=ON \
             -DQJS_FRAME_EXPERIMENTAL_COMPARE=ON \
             -DQJS_BACKPORT_COMPUTED_ASSIGN=ON \

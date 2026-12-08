@@ -1975,6 +1975,55 @@ class DockerBenchEnvTests(unittest.TestCase):
         self.assertIn("host_runtime_sha256", run_bench_src)
         self.assertIn("guest_module", run_bench_src)
 
+    def test_sanitizer_turbo_vm_and_gc_contracts(self) -> None:
+        repo_root = Path(__file__).resolve().parents[2]
+        elf_dir = repo_root / "vm" / "tools" / "common" / "elf"
+        sys.path.insert(0, str(elf_dir))
+        try:
+            import layout_input  # type: ignore[import-not-found]
+
+            # Qualified probe-stripped sanitizer flags: only ASan/UBSan + recover/sub-check toggles.
+            self.assertTrue(layout_input._is_probe_stripped_sanitizer_flag("-fsanitize=address"))
+            self.assertTrue(layout_input._is_probe_stripped_sanitizer_flag("-fsanitize=undefined"))
+            self.assertTrue(
+                layout_input._is_probe_stripped_sanitizer_flag("-fsanitize=address,undefined")
+            )
+            self.assertTrue(
+                layout_input._is_probe_stripped_sanitizer_flag("-fno-sanitize-recover=all")
+            )
+            self.assertTrue(layout_input._is_probe_stripped_sanitizer_flag("-fno-sanitize=function"))
+            self.assertFalse(layout_input._is_probe_stripped_sanitizer_flag("-O2"))
+            # TSan, MSan, and fuzzer flags must never be silently stripped on native ASM probes.
+            for bad in (
+                "-fsanitize=thread",
+                "-fsanitize=memory",
+                "-fsanitize=fuzzer-no-link",
+                "-fsanitize=address,thread",
+            ):
+                with self.assertRaises(ValueError):
+                    layout_input._is_probe_stripped_sanitizer_flag(bad)
+        finally:
+            if str(elf_dir) in sys.path:
+                sys.path.remove(str(elf_dir))
+
+        # CMake must NOT unconditionally force QJS_HYBRID_GC OFF under sanitizers and must
+        # expose QJS_SANITIZE_NATIVE_VM, QJS_ASAN_POISON_ARENA, and WASI UBSan-trap mode.
+        cmake_src = (repo_root / "vm" / "CMakeLists.txt").read_text(encoding="utf-8")
+        self.assertIn("xoption(\n    QJS_SANITIZE_NATIVE_VM", cmake_src)
+        self.assertIn("xoption(QJS_ASAN_POISON_ARENA", cmake_src)
+        self.assertIn("-fsanitize-trap=undefined", cmake_src)
+        self.assertNotIn("disabling QJS_HYBRID_GC", cmake_src)
+
+        # CI & stability workflows must wire Hybrid GC + JSArena poisoning + native/WASI sanitizers.
+        ci_src = (repo_root / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        self.assertIn("-DQJS_ASAN_POISON_ARENA=ON", ci_src)
+        stab_src = (repo_root / ".github" / "workflows" / "stability.yml").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("-DQJS_SANITIZE_NATIVE_VM=ON", stab_src)
+        self.assertIn("sanitizers-arm64-native:", stab_src)
+        self.assertIn("WASM32_TURBO UBSan-trap", stab_src)
+
 
 if __name__ == "__main__":
     unittest.main()

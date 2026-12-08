@@ -94,6 +94,8 @@ static inline void js_hybrid_free_rt_fast(JSRuntime *rt, void *ptr)
                 s->malloc_size -= free_size;
                 b->u.free_next = ar->first_free_block;
                 ar->first_free_block = block_idx;
+                QJS_ASAN_POISON_REGION(b->user_data,
+                                       (size_t)block_size - sizeof(JSMallocBlockHeader));
                 if (unlikely(ar->n_used_blocks == ar->n_blocks))
                     list_add(&ar->free_link, &rt->arena_state.free_arena_list[block_size_idx]);
                 ar->n_used_blocks--;
@@ -197,6 +199,8 @@ static QJS_HYBRID_INLINE void js_hybrid_free_rt_batched(JSRuntime *rt, void *ptr
                        (rt->fast_pool_ok && ar->free_link.next == ar->free_link.prev))) {
                 b->u.free_next = ar->first_free_block;
                 ar->first_free_block = block_idx;
+                QJS_ASAN_POISON_REGION(b->user_data,
+                                       (size_t)block_size - sizeof(JSMallocBlockHeader));
                 if (unlikely(ar->n_used_blocks == ar->n_blocks))
                     list_add(&ar->free_link, &rt->arena_state.free_arena_list[block_size_idx]);
                 ar->n_used_blocks--;
@@ -927,6 +931,8 @@ static no_inline void js_hybrid_trigger_gc_slow(JSRuntime *rt)
     }
 #endif
 #ifdef FORCE_GC_AT_MALLOC
+    if (0)
+        js_hybrid_gc_minor(rt);
     JS_RunGC(rt);
     rt->malloc_gc_threshold = rt->malloc_state.malloc_size + (rt->malloc_state.malloc_size >> 1);
 #else

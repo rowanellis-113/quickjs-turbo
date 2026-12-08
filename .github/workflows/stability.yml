@@ -236,7 +236,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends gcc-13 clang cmake ninja-build python3
 
-      - name: ASan + LSan + UBSan stability suite
+      - name: ASan + LSan + UBSan + Hybrid GC + JSArena Poison stability suite (PORTABLE)
         shell: bash
         env:
           ASAN_OPTIONS: detect_leaks=1:halt_on_error=1:abort_on_error=1
@@ -248,12 +248,42 @@ jobs:
           CC=gcc-13 cmake -S vm -B build/asan-stability -G Ninja \
             -DCMAKE_BUILD_TYPE=RelWithDebInfo \
             -DQJS_ENABLE_ASAN=ON -DQJS_ENABLE_UBSAN=ON \
+            -DQJS_HYBRID_GC=ON -DQJS_ASAN_POISON_ARENA=ON \
             -DQJS_PROPERTY_IC=ON -DQJS_FRAME_BUILD_TESTS=ON
           cmake --build build/asan-stability --parallel 4 \
-            --target stability-oom-sweep stability-soak-memory stability-fault-recovery \
+            --target qjs_exe interpreter-test-arena_asan_poison \
+                     stability-oom-sweep stability-soak-memory stability-fault-recovery \
                      stability-mt-runtime stability-bytecode-roundtrip \
                      stability-fuzz-bytecode-read stability-fuzz-regexp-json
-          ctest --test-dir build/asan-stability --no-tests=error -R '^stability-' --output-on-failure --verbose
+          ctest --test-dir build/asan-stability --no-tests=error \
+            -R '^(interpreter-hybrid-gc-|interpreter-arena-asan-poison|stability-)' \
+            --output-on-failure --verbose
+
+      - name: Native LINUX_X86_64 Turbo VM + ASan + LSan + UBSan + JSArena Poison
+        shell: bash
+        env:
+          ASAN_OPTIONS: detect_stack_use_after_return=0:detect_leaks=1:halt_on_error=1:abort_on_error=1
+          UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+          QJS_OOM_SWEEP_FULL: "1"
+          QJS_SOAK_SCALE: "2"
+        run: |
+          set -euo pipefail
+          CC=gcc-13 cmake -S vm -B build/asan-native-x64 -G Ninja \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DQJS_FRAME_BACKEND=LINUX_X86_64 \
+            -DQJS_SANITIZE_NATIVE_VM=ON \
+            -DQJS_ENABLE_ASAN=ON -DQJS_ENABLE_UBSAN=ON \
+            -DQJS_HYBRID_GC=ON -DQJS_ASAN_POISON_ARENA=ON \
+            -DQJS_PROPERTY_IC=ON -DQJS_FRAME_BUILD_TESTS=ON
+          python3 -c 'import json; d = json.load(open("build/asan-native-x64/interpreter-backend.json", encoding="utf-8")); assert d["effective"] == "LINUX_X86_64", d; print("Verified effective backend:", d["effective"])'
+          cmake --build build/asan-native-x64 --parallel 4 \
+            --target qjs_exe interpreter-test-arena_asan_poison \
+                     stability-oom-sweep stability-soak-memory stability-fault-recovery \
+                     stability-mt-runtime stability-bytecode-roundtrip \
+                     stability-fuzz-bytecode-read stability-fuzz-regexp-json
+          ctest --test-dir build/asan-native-x64 --no-tests=error \
+            -R '^(interpreter-hybrid-gc-|interpreter-arena-asan-poison|stability-)' \
+            --output-on-failure --verbose
 
       - name: ThreadSanitizer multi-runtime concurrency torture
         shell: bash
@@ -385,3 +415,67 @@ jobs:
           assert "STABILITY_SOAK_MEMORY_OK backend=WASM32_TURBO scale=2 contexts=500 rounds=600" in log, "WASI L2 did not execute soak with backend=WASM32_TURBO scale=2"
           print("WASI_L2_MARKERS_OK mode=full backend=WASM32_TURBO scale=2")
           '
+
+      - name: Build and execute WASM32_TURBO UBSan-trap + Hybrid GC suite on Wasmtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          WASI_SDK=/tmp/wasi-sdk-34.0-x86_64-linux
+          WASMTIME=/tmp/wasmtime-v48.0.11-x86_64-linux/wasmtime
+          cmake -S vm -B build/wasi-ubsan -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="${WASI_SDK}/share/cmake/wasi-sdk-p1.cmake" \
+            -DWASI_SDK_PREFIX="${WASI_SDK}" \
+            -DCMAKE_CROSSCOMPILING_EMULATOR="${WASMTIME};run;--dir=${PWD}" \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DQJS_FRAME_BACKEND=WASM32_TURBO \
+            -DQJS_ENABLE_UBSAN=ON \
+            -DQJS_HYBRID_GC=ON \
+            -DQJS_PROPERTY_IC=ON \
+            -DQJS_BUILD_CLI=ON -DQJS_FRAME_BUILD_TESTS=ON
+          python3 -c 'import json; d = json.load(open("build/wasi-ubsan/interpreter-backend.json", encoding="utf-8")); assert d["effective"] == "WASM32_TURBO", d; print("Verified effective backend:", d["effective"])'
+          cmake --build build/wasi-ubsan --parallel 4 \
+            --target qjs_exe stability-fault-recovery stability-bytecode-roundtrip \
+                     stability-fuzz-bytecode-read stability-fuzz-regexp-json
+          ctest --test-dir build/wasi-ubsan --no-tests=error \
+            -R '^(interpreter-hybrid-gc-|stability-(fault-recovery|bytecode-roundtrip|fuzz-))' \
+            --output-on-failure --verbose
+
+  sanitizers-arm64-native:
+    name: Native LINUX_AARCH64 Turbo VM Sanitizers (ASan+LSan+UBSan+ArenaPoison)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-13 binutils cmake ninja-build python3
+
+      - name: Native LINUX_AARCH64 Turbo VM + ASan + LSan + UBSan + JSArena Poison
+        shell: bash
+        env:
+          ASAN_OPTIONS: detect_stack_use_after_return=0:detect_leaks=1:halt_on_error=1:abort_on_error=1
+          UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+          QJS_OOM_SWEEP_FULL: "1"
+          QJS_SOAK_SCALE: "2"
+        run: |
+          set -euo pipefail
+          CC=gcc-13 cmake -S vm -B build/asan-native-arm64 -G Ninja \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DQJS_FRAME_BACKEND=LINUX_AARCH64 \
+            -DQJS_SANITIZE_NATIVE_VM=ON \
+            -DQJS_ENABLE_ASAN=ON -DQJS_ENABLE_UBSAN=ON \
+            -DQJS_HYBRID_GC=ON -DQJS_ASAN_POISON_ARENA=ON \
+            -DQJS_PROPERTY_IC=ON -DQJS_FRAME_BUILD_TESTS=ON
+          python3 -c 'import json; d = json.load(open("build/asan-native-arm64/interpreter-backend.json", encoding="utf-8")); assert d["effective"] == "LINUX_AARCH64", d; print("Verified effective backend:", d["effective"])'
+          cmake --build build/asan-native-arm64 --parallel 4 \
+            --target qjs_exe interpreter-test-arena_asan_poison \
+                     stability-oom-sweep stability-soak-memory stability-fault-recovery \
+                     stability-mt-runtime stability-bytecode-roundtrip \
+                     stability-fuzz-bytecode-read stability-fuzz-regexp-json
+          ctest --test-dir build/asan-native-arm64 --no-tests=error \
+            -R '^(interpreter-hybrid-gc-|interpreter-arena-asan-poison|stability-)' \
+            --output-on-failure --verbose

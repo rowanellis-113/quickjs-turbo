@@ -38,7 +38,8 @@ This document defines the production stability verification matrix for QuickJS-T
     - macOS x86-64 (`MACOS_X86_64` on `macos-15-intel`) & macOS ARM64 (`MACOS_ARM64` on `macos-15`)
     - Android `arm64-v8a` (`ANDROID_ARM64` static Bionic under QEMU)
     - WebAssembly `wasm32` (`WASM32_TURBO` on Wasmtime)
-  - `PORTABLE` ASan + LSan (`detect_leaks=1`) + UBSan with `QJS_OOM_SWEEP_FULL=1`, Clang TSan (`--threads 8 --rounds 80`), and `QJS_ENABLE_GC_STRESS=ON` (`FORCE_GC_AT_MALLOC`).
+  - `PORTABLE` ASan + LSan (`detect_leaks=1`) + UBSan + `QJS_HYBRID_GC=ON` + `QJS_ASAN_POISON_ARENA=ON` (manual ASan poisoning of freed `JSArena` small blocks, verified by the `interpreter-arena-asan-poison-trap` negative control) with `QJS_OOM_SWEEP_FULL=1`, Clang TSan (`--threads 8 --rounds 80`), and `QJS_ENABLE_GC_STRESS=ON` (`FORCE_GC_AT_MALLOC`) with Hybrid GC active.
+  - Native Turbo VM hybrid sanitizer coverage (`QJS_SANITIZE_NATIVE_VM=ON`): `LINUX_X86_64` and `LINUX_AARCH64` (`ubuntu-24.04-arm`) running ASan + LSan + UBSan + `QJS_HYBRID_GC=ON` + `QJS_ASAN_POISON_ARENA=ON` (`ASAN_OPTIONS=detect_stack_use_after_return=0:...`), plus `WASM32_TURBO` UBSan-trap mode (`-fsanitize=undefined -fsanitize-trap=undefined`) under Wasmtime.
   - Turbo (`IC=ON` & `QJS_DISABLE_PROPERTY_IC=1`) vs Stock QuickJS-NG differential ecosystem oracle + grammar fuzzer.
   - Clang libFuzzer (`-fsanitize=fuzzer,address,undefined`) smoke on `fuzz_bytecode_read` and `fuzz_regexp_json`.
   - Scheduled Test262 variants: `linux-x86_64-ic-off` (`--extra-env QJS_DISABLE_PROPERTY_IC=1`) and `linux-gc-stress` (`QJS_ENABLE_GC_STRESS=ON`).
@@ -55,17 +56,33 @@ cmake --build build/stab-native --parallel --target \
   stability-fuzz-bytecode-read stability-fuzz-regexp-json
 QJS_OOM_SWEEP_FULL=1 QJS_SOAK_SCALE=4 ctest --test-dir build/stab-native --no-tests=error -R '^stability-' --output-on-failure --verbose
 
-# 2. PORTABLE ASan + LSan + UBSan (with exhaustive OOM sweep)
-CC=gcc-13 cmake -S vm -B build/stab-asan -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
-  -DQJS_FRAME_BACKEND=PORTABLE -DQJS_ENABLE_ASAN=ON -DQJS_ENABLE_UBSAN=ON -DQJS_FRAME_BUILD_TESTS=ON
-cmake --build build/stab-asan --parallel --target \
+# 2. Native LINUX_X86_64 Turbo VM + ASan + LSan + UBSan + Hybrid GC + JSArena Poison
+CC=gcc-13 cmake -S vm -B build/stab-asan-native -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+  -DQJS_FRAME_BACKEND=LINUX_X86_64 -DQJS_SANITIZE_NATIVE_VM=ON \
+  -DQJS_ENABLE_ASAN=ON -DQJS_ENABLE_UBSAN=ON \
+  -DQJS_HYBRID_GC=ON -DQJS_ASAN_POISON_ARENA=ON -DQJS_FRAME_BUILD_TESTS=ON
+cmake --build build/stab-asan-native --parallel --target \
+  qjs_exe interpreter-test-arena_asan_poison \
   stability-oom-sweep stability-soak-memory stability-fault-recovery \
   stability-mt-runtime stability-bytecode-roundtrip \
   stability-fuzz-bytecode-read stability-fuzz-regexp-json
-ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 QJS_OOM_SWEEP_FULL=1 QJS_SOAK_SCALE=2 \
-  ctest --test-dir build/stab-asan --no-tests=error -R '^stability-' --output-on-failure --verbose
+ASAN_OPTIONS=detect_stack_use_after_return=0:detect_leaks=1:halt_on_error=1 QJS_OOM_SWEEP_FULL=1 QJS_SOAK_SCALE=2 \
+  ctest --test-dir build/stab-asan-native --no-tests=error \
+  -R '^(interpreter-hybrid-gc-|interpreter-arena-asan-poison|stability-)' --output-on-failure --verbose
 
-# 3. Differential Ecosystem Oracle & Grammar Fuzzer (Turbo vs Stock NG)
+# 3. WASM32_TURBO UBSan-trap + Hybrid GC on Wasmtime
+cmake -S vm -B build/stab-wasi-ubsan -G Ninja \
+  -DCMAKE_TOOLCHAIN_FILE="${WASI_SDK}/share/cmake/wasi-sdk-p1.cmake" -DWASI_SDK_PREFIX="${WASI_SDK}" \
+  -DCMAKE_CROSSCOMPILING_EMULATOR="wasmtime;run;--dir=${PWD}" \
+  -DCMAKE_BUILD_TYPE=Release -DQJS_FRAME_BACKEND=WASM32_TURBO \
+  -DQJS_ENABLE_UBSAN=ON -DQJS_HYBRID_GC=ON -DQJS_FRAME_BUILD_TESTS=ON
+cmake --build build/stab-wasi-ubsan --parallel --target \
+  qjs_exe stability-fault-recovery stability-bytecode-roundtrip \
+  stability-fuzz-bytecode-read stability-fuzz-regexp-json
+ctest --test-dir build/stab-wasi-ubsan --no-tests=error \
+  -R '^(interpreter-hybrid-gc-|stability-(fault-recovery|bytecode-roundtrip|fuzz-))' --output-on-failure
+
+# 4. Differential Ecosystem Oracle & Grammar Fuzzer (Turbo vs Stock NG)
 python3 -B vm/tests/common/stability/test_ecosystem_differential.py --candidate build/turbo/qjs --reference build/stock/qjs
 python3 -B vm/tests/common/fuzzing/fuzz_eval_diff.py --candidate build/turbo/qjs --reference build/stock/qjs --count 200
 ```

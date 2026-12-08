@@ -90,6 +90,14 @@ if hashlib.sha256(data).hexdigest() != SOURCE_SHA256:
     raise ValueError("upstream changed: review or remove the context-OOM backport")
 text = data.decode("utf-8")
 patched = text
+# Ensure ISO C11 <stddef.h> defines standard offsetof() before cutils.h falls back
+# to ((size_t)&((type *)0)->field), which triggers UBSan null/object-size traps on
+# musl/WASI-libc where <stdlib.h> does not transitively include <stddef.h>.
+_stddef_old = " * THE SOFTWARE.\n */\n#include <stdlib.h>"
+_stddef_new = " * THE SOFTWARE. */\n#include <stddef.h>\n#include <stdlib.h>"
+if patched.count(_stddef_old) != 1:
+    raise ValueError("upstream changed: stddef.h header anchor missing")
+patched = patched.replace(_stddef_old, _stddef_new, 1)
 fixes = []
 if not args.native_regexp_test_module:
     from regexp_test import portable_core

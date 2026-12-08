@@ -1004,6 +1004,22 @@ if(QJS_HYBRID_GC
                                                                      "QJS_DISABLE_FAST_RC=1")
 endif()
 
+if(QJS_ASAN_POISON_ARENA)
+    add_executable(interpreter-test-arena_asan_poison tests/common/test_arena_asan_poison.c)
+    target_compile_features(interpreter-test-arena_asan_poison PRIVATE c_std_11)
+    target_link_libraries(interpreter-test-arena_asan_poison PRIVATE qjs)
+    add_test(NAME interpreter-arena-asan-poison COMMAND interpreter-test-arena_asan_poison)
+    set_tests_properties(interpreter-arena-asan-poison PROPERTIES PASS_REGULAR_EXPRESSION
+                                                                  "ARENA_ASAN_POISON_OK")
+    add_test(NAME interpreter-arena-asan-poison-trap COMMAND interpreter-test-arena_asan_poison
+                                                             --expect-poison-trap)
+    set_tests_properties(
+        interpreter-arena-asan-poison-trap
+        PROPERTIES ENVIRONMENT "ASAN_OPTIONS=abort_on_error=0:detect_leaks=0:halt_on_error=1"
+                   PASS_REGULAR_EXPRESSION "ERROR: AddressSanitizer: use-after-poison"
+                   FAIL_REGULAR_EXPRESSION "UNEXPECTED_SURVIVAL")
+endif()
+
 if(QJS_BACKPORT_CONTEXT_OOM)
     add_test(NAME interpreter-keyed-async-fastpaths
              COMMAND qjs_exe --std

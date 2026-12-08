@@ -27,6 +27,11 @@ def core_overlay(text):
     #    without nesting a flexible-array struct inside another struct.
     text = replace_exact_lines(
         text,
+        "#if defined(__SANITIZE_ADDRESS__) || defined(FORCE_GC_AT_MALLOC)",
+        "#if (defined(__SANITIZE_ADDRESS__) && !defined(QJS_ASAN_POISON_ARENA)) || defined(FORCE_GC_AT_MALLOC)",
+    )
+    text = replace_exact_lines(
+        text,
         "    uint8_t  gc_obj_type : 7; /* JSGCObjectTypeEnum for GC objects */\n"
         "    uint8_t  mark : 1;        /* used by the cycle collector */",
         "    uint8_t  gc_obj_type : 6; /* JSGCObjectTypeEnum for GC objects */\n"
@@ -127,6 +132,25 @@ def core_overlay(text):
     )
     text = replace_exact_lines(
         text,
+        """    for (i = 0; i < n_blocks - 1; i++) {
+        b = arena_get_block(ar, i, block_size);
+        b->u.free_next = i + 1;
+        b->block_size_idx = block_size_idx;
+    }
+    b = arena_get_block(ar, n_blocks - 1, block_size);
+    b->u.free_next = JS_ARENA_FREE_NIL;
+    b->block_size_idx = block_size_idx;""",
+        """    for (i = 0; i < n_blocks - 1; i++) {
+        b = arena_get_block(ar, i, block_size);
+        b->u.free_next = i + 1;
+        b->block_size_idx = block_size_idx; QJS_ASAN_POISON_REGION(b->user_data, (size_t)block_size - sizeof(JSMallocBlockHeader));
+    }
+    b = arena_get_block(ar, n_blocks - 1, block_size);
+    b->u.free_next = JS_ARENA_FREE_NIL;
+    b->block_size_idx = block_size_idx; QJS_ASAN_POISON_REGION(b->user_data, (size_t)block_size - sizeof(JSMallocBlockHeader));""",
+    )
+    text = replace_exact_lines(
+        text,
         """static void *js_arena_malloc(JSRuntime *rt, size_t size)
 {
     size_t total_size;
@@ -181,7 +205,7 @@ static inline void *js_arena_malloc_fast(JSRuntime *rt, size_t size, size_t *pus
         ar->first_free_block = b->u.free_next;
         b->u.block_idx = block_idx;
         if (unlikely(++ar->n_used_blocks == ar->n_blocks)) list_del(&ar->free_link);
-        *pusable = block_size - sizeof(JSMallocBlockHeader);
+        *pusable = block_size - sizeof(JSMallocBlockHeader); QJS_ASAN_UNPOISON_REGION(b->user_data, *pusable);
         return b->user_data;
     }
     void *ptr = arena_malloc_large(rt, size);
@@ -239,11 +263,19 @@ static void *js_arena_malloc(JSRuntime *rt, size_t size)
             list_del(&ar->free_link);
             rt->mf.js_free(rt->malloc_state.opaque, ar);
         }""",
-        """        if (unlikely(ar->n_used_blocks == ar->n_blocks))
+        """        QJS_ASAN_POISON_REGION(b->user_data, (size_t)block_size - sizeof(JSMallocBlockHeader));
+        if (unlikely(ar->n_used_blocks == ar->n_blocks))
             list_add(&ar->free_link, &rt->arena_state.free_arena_list[block_size_idx]);
         ar->n_used_blocks--;
         if (unlikely(ar->n_used_blocks == 0 && (!rt->fast_pool_ok || ar->free_link.next != ar->free_link.prev))) {
-            list_del(&ar->link); list_del(&ar->free_link); rt->mf.js_free(rt->malloc_state.opaque, ar); }""",
+            list_del(&ar->link); list_del(&ar->free_link); QJS_ASAN_UNPOISON_REGION(ar->blocks, (size_t)ar->n_blocks * block_size); rt->mf.js_free(rt->malloc_state.opaque, ar); }""",
+    )
+    text = replace_exact_lines(
+        text,
+        """            JSArena *ar = list_entry(el, JSArena, link);
+            rt->mf.js_free(rt->malloc_state.opaque, ar);""",
+        """            JSArena *ar = list_entry(el, JSArena, link);
+            QJS_ASAN_UNPOISON_REGION(ar->blocks, (size_t)ar->n_blocks * arena_block_sizes[i]); rt->mf.js_free(rt->malloc_state.opaque, ar);""",
     )
     text = replace_exact_lines(
         text,
@@ -271,9 +303,9 @@ static void *js_arena_malloc(JSRuntime *rt, size_t size)
         unsigned int bidx = b->u.block_idx, sidx = b->block_size_idx, bsz = arena_block_sizes[sidx]; size_t free_size = bsz - sizeof(JSMallocBlockHeader) + MALLOC_OVERHEAD;
         if (unlikely(free_size > s->malloc_size)) { printf("js_free_rt: malloc_size underflow: freeing %zu but only %zu tracked\\n", free_size, s->malloc_size); abort(); }
         s->malloc_count--; s->malloc_size -= free_size;
-        JSArena *ar = (JSArena *)((uint8_t *)b - (size_t)bsz * bidx - sizeof(JSArena)); b->u.free_next = ar->first_free_block; ar->first_free_block = bidx;
+        JSArena *ar = (JSArena *)((uint8_t *)b - (size_t)bsz * bidx - sizeof(JSArena)); b->u.free_next = ar->first_free_block; ar->first_free_block = bidx; QJS_ASAN_POISON_REGION(b->user_data, (size_t)bsz - sizeof(JSMallocBlockHeader));
         if (unlikely(ar->n_used_blocks == ar->n_blocks)) list_add(&ar->free_link, &rt->arena_state.free_arena_list[sidx]);
-        if (unlikely(--ar->n_used_blocks == 0) && unlikely(!rt->fast_pool_ok || ar->free_link.next != ar->free_link.prev)) { list_del(&ar->link); list_del(&ar->free_link); rt->mf.js_free(s->opaque, ar); }
+        if (unlikely(--ar->n_used_blocks == 0) && unlikely(!rt->fast_pool_ok || ar->free_link.next != ar->free_link.prev)) { list_del(&ar->link); list_del(&ar->free_link); QJS_ASAN_UNPOISON_REGION(ar->blocks, (size_t)ar->n_blocks * bsz); rt->mf.js_free(s->opaque, ar); }
         return; }
     size_t free_size = js_arena_usable_size(rt, ptr) + MALLOC_OVERHEAD; if (unlikely(free_size > s->malloc_size)) { printf("js_free_rt: malloc_size underflow: freeing %zu but only %zu tracked\\n", free_size, s->malloc_size); abort(); } s->malloc_count--; s->malloc_size -= free_size; js_arena_free(rt, ptr); }""",
     )
