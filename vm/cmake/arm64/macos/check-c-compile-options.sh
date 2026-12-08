@@ -26,8 +26,20 @@ check_token() {
         -O0)
             fail_flag "$tok" "MACOS_ARM64 requires optimized code generation"
             ;;
-        -mabi=* | -fpack-struct* | -fshort-enums | -fsanitize* | -mbranch-protection=*)
+        -mabi=* | -fpack-struct* | -fshort-enums | -mbranch-protection=*)
             fail_flag "$tok" "MACOS_ARM64 does not admit ABI-altering, BTI/PAC, or sanitizer/fuzz flags"
+            ;;
+        -fsanitize*)
+            if [ "${QJS_SANITIZE_NATIVE_VM:-0}" != "1" ]; then
+                fail_flag "$tok" "MACOS_ARM64 does not admit ABI-altering, BTI/PAC, or sanitizer/fuzz flags"
+            fi
+            case "$tok" in
+                -fsanitize=address | -fsanitize=undefined | -fsanitize=address,undefined | -fsanitize=undefined,address | -fsanitize-trap=undefined | -fsanitize-address-*)
+                    ;;
+                *)
+                    fail_flag "$tok" "MACOS_ARM64 QJS_SANITIZE_NATIVE_VM only admits ASan/UBSan flags"
+                    ;;
+            esac
             ;;
         arm64e | -target=arm64e | -target=arm64e-* | --target=arm64e | --target=arm64e-*)
             fail_flag "$tok" "MACOS_ARM64 does not qualify arm64e (pointer authentication)"

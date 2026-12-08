@@ -35,6 +35,8 @@ def _is_probe_stripped_sanitizer_flag(arg):
         if parts and all(part in _ALLOWED_PROBE_SANITIZERS for part in parts):
             return True
         raise ValueError("Unsupported sanitizer flag for native ABI probe: " + arg)
+    if arg in ("-fsanitize-trap=undefined", "-fsanitize-trap=all"):
+        return True
     if arg.startswith(("-fno-sanitize=", "-fno-sanitize-recover=")):
         return True
     return False

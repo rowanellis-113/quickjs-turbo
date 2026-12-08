@@ -31,9 +31,20 @@ _Static_assert(offsetof(JSMallocBlockHeader, user_data) == 8 &&
 
 #if defined(QJS_HAS_ASAN_POISON)
 #include <sanitizer/asan_interface.h>
+#define QJS_ASAN_CHECK_NOT_POISONED(addr)                                                          \
+    do {                                                                                           \
+        if (unlikely(__asan_address_is_poisoned((addr)))) {                                        \
+            fprintf(stderr, "ERROR: QuickJS-Turbo JSArena double-free detected at %p\n",           \
+                    (const void *)(addr));                                                         \
+            fflush(stderr);                                                                        \
+            (void)*(volatile const uint8_t *)(addr);                                               \
+            abort();                                                                               \
+        }                                                                                          \
+    } while (0)
 #define QJS_ASAN_POISON_REGION(addr, size) ASAN_POISON_MEMORY_REGION((addr), (size))
 #define QJS_ASAN_UNPOISON_REGION(addr, size) ASAN_UNPOISON_MEMORY_REGION((addr), (size))
 #else
+#define QJS_ASAN_CHECK_NOT_POISONED(addr) ((void)(addr))
 #define QJS_ASAN_POISON_REGION(addr, size) ((void)(addr), (void)(size))
 #define QJS_ASAN_UNPOISON_REGION(addr, size) ((void)(addr), (void)(size))
 #endif

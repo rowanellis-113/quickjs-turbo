@@ -15,14 +15,13 @@ elseif(NOT QJS_PROPERTY_IC)
 elseif(
     BUILD_SHARED_LIBS
     OR QJS_BUILD_CLI_STATIC
-    OR QJS_ENABLE_ASAN
     OR QJS_ENABLE_MSAN
     OR QJS_ENABLE_TSAN
-    OR QJS_ENABLE_UBSAN
+    OR ((QJS_ENABLE_ASAN OR QJS_ENABLE_UBSAN) AND NOT QJS_SANITIZE_NATIVE_VM)
     OR QJS_INTERP_FRAME_DIAGNOSTICS
     OR NOT QJS_BACKPORT_CONTEXT_OOM)
     set(frame_unavailable
-        "MACOS_ARM64 currently requires static qjs, source overlays, no sanitizers or old VM diagnostics"
+        "MACOS_ARM64 currently requires static qjs, source overlays, no unqualified sanitizers or old VM diagnostics"
     )
 endif()
 get_property(_qjs_macos_arm64_is_multi GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)

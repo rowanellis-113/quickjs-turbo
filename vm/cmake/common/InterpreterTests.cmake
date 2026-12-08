@@ -1081,6 +1081,20 @@ if(QJS_ENABLE_ASAN)
             PROPERTIES ENVIRONMENT "ASAN_OPTIONS=abort_on_error=0:detect_leaks=0:halt_on_error=1"
                        PASS_REGULAR_EXPRESSION "ERROR: AddressSanitizer: use-after-poison"
                        FAIL_REGULAR_EXPRESSION "UNEXPECTED_SURVIVAL")
+        add_test(NAME interpreter-arena-asan-hybrid-gc-trap
+                 COMMAND interpreter-test-arena_asan_poison --expect-hybrid-gc-trap)
+        set_tests_properties(
+            interpreter-arena-asan-hybrid-gc-trap
+            PROPERTIES ENVIRONMENT "ASAN_OPTIONS=abort_on_error=0:detect_leaks=0:halt_on_error=1"
+                       PASS_REGULAR_EXPRESSION "ERROR: AddressSanitizer: use-after-poison"
+                       FAIL_REGULAR_EXPRESSION "UNEXPECTED_SURVIVAL")
+        add_test(NAME interpreter-arena-asan-double-free-trap
+                 COMMAND interpreter-test-arena_asan_poison --expect-double-free-trap)
+        set_tests_properties(
+            interpreter-arena-asan-double-free-trap
+            PROPERTIES ENVIRONMENT "ASAN_OPTIONS=abort_on_error=0:detect_leaks=0:halt_on_error=1"
+                       PASS_REGULAR_EXPRESSION "JSArena double-free detected"
+                       FAIL_REGULAR_EXPRESSION "UNEXPECTED_SURVIVAL")
     else()
         if(Python3_EXECUTABLE)
             add_test(
@@ -1448,7 +1462,7 @@ set(qjs_stability_targets
     "stability-bytecode-roundtrip:tests/common/stability/test_bytecode_roundtrip.c:STABILITY_BYTECODE_ROUNDTRIP_OK.*live=0 bytes=0"
     "stability-fuzz-bytecode-read:tests/common/fuzzing/fuzz_bytecode_read.c:FUZZ_BYTECODE_READ_OK.*live=0 bytes=0"
     "stability-fuzz-regexp-json:tests/common/fuzzing/fuzz_regexp_json.c:FUZZ_REGEXP_JSON_OK.*live=0 bytes=0"
-)
+    "stability-fuzz-gc-graph:tests/common/fuzzing/fuzz_gc_graph.c:FUZZ_GC_GRAPH_OK.*live=0 bytes=0")
 foreach(entry IN LISTS qjs_stability_targets)
     string(REPLACE ":" ";" parts "${entry}")
     list(GET parts 0 st_name)
@@ -1481,3 +1495,39 @@ foreach(entry IN LISTS qjs_stability_targets)
         add_test(NAME "${st_name}" COMMAND "${st_name}")
     endif()
 endforeach()
+
+# Native ASM VM backends require ASan fake-stack disabled so JS_GetStackPointer()
+# matches rt->stack_top even when developers run ctest without exporting ASAN_OPTIONS.
+if(QJS_ENABLE_ASAN
+   AND QJS_ENABLE_INTERP_FRAME
+   AND CMAKE_VERSION VERSION_GREATER_EQUAL 3.22)
+    set(_qjs_native_asan_tests
+        stability-oom-sweep
+        stability-soak-memory
+        stability-fault-recovery
+        stability-mt-runtime
+        stability-bytecode-roundtrip
+        stability-fuzz-bytecode-read
+        stability-fuzz-regexp-json
+        stability-fuzz-gc-graph)
+    if(QJS_HYBRID_GC
+       AND QJS_BACKPORT_CONTEXT_OOM
+       AND NOT QJS_BACKPORT_NATIVE_MODULES)
+        list(APPEND _qjs_native_asan_tests interpreter-hybrid-gc-default interpreter-hybrid-gc-off
+             interpreter-hybrid-gc-no-partial interpreter-hybrid-gc-no-fast-rc)
+    endif()
+    if(QJS_ASAN_POISON_ARENA)
+        list(APPEND _qjs_native_asan_tests interpreter-arena-asan-poison)
+    else()
+        list(APPEND _qjs_native_asan_tests interpreter-arena-asan-default-bypass)
+    endif()
+    foreach(_t IN LISTS _qjs_native_asan_tests)
+        if(TEST "${_t}")
+            set_property(
+                TEST "${_t}"
+                APPEND
+                PROPERTY ENVIRONMENT_MODIFICATION
+                         "ASAN_OPTIONS=string_prepend:detect_stack_use_after_return=0:")
+        endif()
+    endforeach()
+endif()

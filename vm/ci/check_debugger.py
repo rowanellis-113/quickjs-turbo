@@ -21,8 +21,8 @@ CASES = {
 # multi-platform interpreter opts, MinGW arena tuning, shared-source compiler
 # memory, ArrayBuffer view/transfer safety, runtime-owned OOM-proof hard unwind,
 # ISO <stddef.h> offsetof fix, Clang+GCC ASan arena detection, and
-# QJS_ASAN_POISON_ARENA hooks), excluding its absolute #line path.
-OFF_CORE_SHA256 = "7a54597516a3b53fe0a2ecc1510de1b65a4c3de555ad60f0faba56d52a3bdf4c"
+# QJS_ASAN_POISON_ARENA UAF/double-free hooks), excluding its absolute #line path.
+OFF_CORE_SHA256 = "52dc4c6b82ea07e9793d7c53390adec42c20cc0dc34ac9316f12810b1914c8b1"
 FORBIDDEN_CDP_CORE_SYMBOL_RE = re.compile(
     r"cdp_server|QJS_CdpStart|QJS_CdpStop|QJS_CdpPoll|QJS_CdpWaitForAttach|"
     r"pthread|socket|listen|bind|setsockopt|accept"

@@ -65,7 +65,7 @@ xoption(QJS_ENABLE_UBSAN "Enable UndefinedBehaviorSanitizer (UBSan)" OFF)
 xoption(QJS_ENABLE_GC_STRESS "Force a full GC before every allocation (GC stress test)" OFF)
 xoption(
     QJS_SANITIZE_NATIVE_VM
-    "Allow ASan/UBSan hybrid instrumentation on qualified native VM backends (LINUX_X86_64, LINUX_AARCH64)"
+    "Allow ASan/UBSan hybrid instrumentation on qualified native VM backends (LINUX_X86_64, LINUX_AARCH64, MACOS_ARM64, MACOS_X86_64, ANDROID_ARM64 UBSan-trap)"
     OFF)
 xoption(QJS_ASAN_POISON_ARENA
         "Enable JSArena small-block pooling with manual ASan poisoning under QJS_ENABLE_ASAN" OFF)
@@ -171,6 +171,16 @@ if(NOT CMAKE_BUILD_TYPE)
 endif()
 
 include(cmake/common/InterpreterOptions.cmake)
+
+if(QJS_USE_PREGEN_ASM
+   AND (QJS_ENABLE_ASAN
+        OR QJS_ENABLE_UBSAN
+        OR QJS_ENABLE_TSAN
+        OR QJS_ENABLE_MSAN
+        OR QJS_ASAN_POISON_ARENA
+       ))
+    message(FATAL_ERROR "QJS_USE_PREGEN_ASM=ON cannot be combined with sanitizer builds")
+endif()
 
 message(STATUS "Building in ${CMAKE_BUILD_TYPE} mode")
 message(
@@ -320,8 +330,19 @@ if(QJS_ENABLE_TSAN)
 endif()
 
 if(QJS_ENABLE_UBSAN)
-    if(CMAKE_SYSTEM_NAME STREQUAL "WASI" OR EMSCRIPTEN)
-        message(STATUS "Building with UBSan (trap mode for WebAssembly)")
+    if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+        # Upstream quickjs-libc.c / qjs.c include cutils.h without <stddef.h>, triggering
+        # cutils.h's fallback `#define offsetof(type, field) ((size_t) &((type *)0)->field)`
+        # which traps under Clang UBSan null-dereference checks. Force-include <stddef.h>
+        # so every TU receives ISO __builtin_offsetof without modifying pinned upstream files.
+        add_compile_options("$<$<COMPILE_LANGUAGE:C,CXX>:-include;stddef.h>")
+    endif()
+    if(CMAKE_SYSTEM_NAME STREQUAL "WASI"
+       OR EMSCRIPTEN
+       OR (ANDROID
+           AND QJS_SANITIZE_NATIVE_VM
+           AND NOT QJS_ENABLE_ASAN))
+        message(STATUS "Building with UBSan (trap mode for ${CMAKE_SYSTEM_NAME})")
         add_compile_options(
             "$<$<COMPILE_LANGUAGE:C,CXX>:-fsanitize=undefined;-fsanitize-trap=undefined;-fno-sanitize=function>"
         )

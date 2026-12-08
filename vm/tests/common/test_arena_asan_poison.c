@@ -245,10 +245,54 @@ static int run_negative_trap(void)
     return 0;
 }
 
+static int run_hybrid_gc_trap(void)
+{
+    JSRuntime *rt = JS_NewRuntime();
+    JSContext *ctx = JS_NewContext(rt);
+    /* Keep a peer JSObject live so the object-sized JSArena slab stays mapped. */
+    JSValue keep = JS_NewObject(ctx);
+    JSValue victim = JS_NewObject(ctx);
+    if (JS_IsException(keep) || JS_IsException(victim))
+        return 2;
+    volatile uint8_t *raw = (volatile uint8_t *)JS_VALUE_GET_PTR(victim);
+    /* Frees victim through js_hybrid_free_object_root -> js_hybrid_free_rt_batched. */
+    JS_FreeValue(ctx, victim);
+    /* Must trap here with AddressSanitizer: use-after-poison on the freed JSObject body. */
+    uint8_t leaked = raw[0];
+    fprintf(stderr, "UNEXPECTED_SURVIVAL %u\n", (unsigned)leaked);
+    JS_FreeValue(ctx, keep);
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
+    return 0;
+}
+
+static int run_double_free_trap(void)
+{
+    JSRuntime *rt = JS_NewRuntime();
+    JSContext *ctx = JS_NewContext(rt);
+    void *keep = js_malloc(ctx, 32);
+    void *victim = js_malloc(ctx, 32);
+    if (!keep || !victim)
+        return 2;
+    memset(victim, 0x77, 32);
+    js_free(ctx, victim);
+    /* Must abort here with QuickJS-Turbo JSArena double-free detected. */
+    js_free(ctx, victim);
+    fprintf(stderr, "UNEXPECTED_SURVIVAL\n");
+    js_free(ctx, keep);
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     if (argc > 1 && strcmp(argv[1], "--expect-poison-trap") == 0)
         return run_negative_trap();
+    if (argc > 1 && strcmp(argv[1], "--expect-hybrid-gc-trap") == 0)
+        return run_hybrid_gc_trap();
+    if (argc > 1 && strcmp(argv[1], "--expect-double-free-trap") == 0)
+        return run_double_free_trap();
 #if defined(QJS_ASAN_POISON_ARENA)
     return run_poison_positive();
 #else

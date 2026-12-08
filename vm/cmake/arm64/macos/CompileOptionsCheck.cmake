@@ -135,16 +135,23 @@ function(qjs_macos_arm64_register_flag_checks)
         )
         add_custom_target(
             "${_check_target}"
-            COMMAND "${CMAKE_COMMAND}" "-DQJS_FLAGS_FILE=${_flags_file}"
-                    "-DQJS_TARGET_NAME=${_target_name}" -P "${_script}"
+            COMMAND
+                "${CMAKE_COMMAND}" "-DQJS_FLAGS_FILE=${_flags_file}"
+                "-DQJS_TARGET_NAME=${_target_name}"
+                "-DQJS_SANITIZE_NATIVE_VM=$<BOOL:${QJS_SANITIZE_NATIVE_VM}>" -P "${_script}"
             WORKING_DIRECTORY "${_check_work_dir}"
             COMMENT "Verify MACOS_ARM64 effective compile options for ${_target_name}")
         add_dependencies("${_target_name}" "${_check_target}")
         get_target_property(_existing_launch "${_target_name}" RULE_LAUNCH_COMPILE)
+        set(_san_env "")
+        if(QJS_SANITIZE_NATIVE_VM)
+            set(_san_env "QJS_SANITIZE_NATIVE_VM=1 ")
+        endif()
         if(_existing_launch)
-            set(_launch_cmd "/bin/sh \"${_launcher}\" ${_target_name} ${_existing_launch}")
+            set(_launch_cmd
+                "${_san_env}/bin/sh \"${_launcher}\" ${_target_name} ${_existing_launch}")
         else()
-            set(_launch_cmd "/bin/sh \"${_launcher}\" ${_target_name}")
+            set(_launch_cmd "${_san_env}/bin/sh \"${_launcher}\" ${_target_name}")
         endif()
         set_target_properties("${_target_name}" PROPERTIES RULE_LAUNCH_COMPILE "${_launch_cmd}")
     endforeach()

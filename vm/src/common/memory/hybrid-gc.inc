@@ -92,6 +92,7 @@ static inline void js_hybrid_free_rt_fast(JSRuntime *rt, void *ptr)
                         (rt->fast_pool_ok && ar->free_link.next == ar->free_link.prev)))) {
                 s->malloc_count--;
                 s->malloc_size -= free_size;
+                QJS_ASAN_CHECK_NOT_POISONED(b->user_data);
                 b->u.free_next = ar->first_free_block;
                 ar->first_free_block = block_idx;
                 QJS_ASAN_POISON_REGION(b->user_data,
@@ -197,6 +198,7 @@ static QJS_HYBRID_INLINE void js_hybrid_free_rt_batched(JSRuntime *rt, void *ptr
                 (JSArena *)((uint8_t *)b - (size_t)block_size * block_idx - sizeof(JSArena));
             if (likely(ar->n_used_blocks > 1 ||
                        (rt->fast_pool_ok && ar->free_link.next == ar->free_link.prev))) {
+                QJS_ASAN_CHECK_NOT_POISONED(b->user_data);
                 b->u.free_next = ar->first_free_block;
                 ar->first_free_block = block_idx;
                 QJS_ASAN_POISON_REGION(b->user_data,

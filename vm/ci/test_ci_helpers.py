@@ -1992,6 +1992,10 @@ class DockerBenchEnvTests(unittest.TestCase):
                 layout_input._is_probe_stripped_sanitizer_flag("-fno-sanitize-recover=all")
             )
             self.assertTrue(layout_input._is_probe_stripped_sanitizer_flag("-fno-sanitize=function"))
+            self.assertTrue(
+                layout_input._is_probe_stripped_sanitizer_flag("-fsanitize-trap=undefined")
+            )
+            self.assertTrue(layout_input._is_probe_stripped_sanitizer_flag("-fsanitize-trap=all"))
             self.assertFalse(layout_input._is_probe_stripped_sanitizer_flag("-O2"))
             # TSan, MSan, and fuzzer flags must never be silently stripped on native ASM probes.
             for bad in (
@@ -2007,14 +2011,16 @@ class DockerBenchEnvTests(unittest.TestCase):
                 sys.path.remove(str(elf_dir))
 
         # CMake must NOT unconditionally force QJS_HYBRID_GC OFF under sanitizers and must
-        # expose QJS_SANITIZE_NATIVE_VM, QJS_ASAN_POISON_ARENA, and WASI UBSan-trap mode.
+        # expose QJS_SANITIZE_NATIVE_VM, QJS_ASAN_POISON_ARENA, WASI/Android UBSan-trap mode,
+        # and QJS_USE_PREGEN_ASM sanitizer mutual exclusion.
         cmake_src = (repo_root / "vm" / "CMakeLists.txt").read_text(encoding="utf-8")
         self.assertIn("xoption(\n    QJS_SANITIZE_NATIVE_VM", cmake_src)
         self.assertIn("xoption(QJS_ASAN_POISON_ARENA", cmake_src)
         self.assertIn("-fsanitize-trap=undefined", cmake_src)
+        self.assertIn("QJS_USE_PREGEN_ASM=ON cannot be combined with sanitizer builds", cmake_src)
         self.assertNotIn("disabling QJS_HYBRID_GC", cmake_src)
 
-        # CI & stability workflows must wire Hybrid GC + JSArena poisoning + native/WASI sanitizers.
+        # CI & stability workflows must wire Hybrid GC + JSArena poisoning + native/WASI/Android/macOS sanitizers.
         ci_src = (repo_root / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
         self.assertIn("-DQJS_ASAN_POISON_ARENA=ON", ci_src)
         stab_src = (repo_root / ".github" / "workflows" / "stability.yml").read_text(
@@ -2022,9 +2028,22 @@ class DockerBenchEnvTests(unittest.TestCase):
         )
         self.assertIn("-DQJS_SANITIZE_NATIVE_VM=ON", stab_src)
         self.assertIn("sanitizers-arm64-native:", stab_src)
+        self.assertIn("sanitizers-macos-arm64-native:", stab_src)
+        self.assertIn("valgrind-native-x64:", stab_src)
+        self.assertIn("ANDROID_ARM64 UBSan-trap", stab_src)
         self.assertIn("WASM32_TURBO UBSan-trap", stab_src)
+        self.assertIn("verify_wasi_ubsan_subset.py", stab_src)
+        self.assertIn("stability-fuzz-gc-graph", stab_src)
+        self.assertIn("fuzz_gc_graph", stab_src)
         dbg_src = (repo_root / ".github" / "workflows" / "debugger.yml").read_text(encoding="utf-8")
         self.assertIn("arena-asan-default-bypass", dbg_src)
+        t262_src = (repo_root / ".github" / "workflows" / "test262.yml").read_text(encoding="utf-8")
+        self.assertIn("linux-x86_64-asan-ubsan:", t262_src)
+        fuzz_src = (repo_root / ".github" / "workflows" / "fuzz-continuous.yml").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("fuzz_gc_graph", fuzz_src)
+        self.assertIn("-DQJS_ASAN_POISON_ARENA=ON", fuzz_src)
 
         # P1-1: backport-core.py must detect Clang __has_feature(address_sanitizer) as well as GCC.
         bp_src = (repo_root / "vm" / "tools" / "common" / "backports" / "backport-core.py").read_text(
@@ -2033,8 +2052,9 @@ class DockerBenchEnvTests(unittest.TestCase):
         self.assertIn("__has_feature(address_sanitizer)", bp_src)
         self.assertIn("QJS_COMPILER_HAS_ASAN", bp_src)
 
-        # P1-2 & P2: InterpreterTests.cmake must forward WASI --env for all 4 hybrid-gc modes,
-        # assert guest-reported mode (3/0/2/1), and wrap arena tests via run_stability_test.py.
+        # P1-2, P2 & P3: InterpreterTests.cmake must forward WASI --env for all 4 hybrid-gc modes,
+        # assert guest-reported mode (3/0/2/1), wrap arena tests via run_stability_test.py,
+        # register hybrid-gc/double-free traps + fuzz_gc_graph, and prepend ASAN_OPTIONS on native ASan.
         tests_cmake = (repo_root / "vm" / "cmake" / "common" / "InterpreterTests.cmake").read_text(
             encoding="utf-8"
         )
@@ -2043,6 +2063,32 @@ class DockerBenchEnvTests(unittest.TestCase):
         self.assertIn("ARENA_ASAN_POISON_OK host_mallocs=[1-4]", tests_cmake)
         self.assertIn("ARENA_ASAN_DEFAULT_BYPASS_OK host_mallocs=[0-9]+", tests_cmake)
         self.assertIn("interpreter-arena-asan-default-bypass", tests_cmake)
+        self.assertIn("interpreter-arena-asan-hybrid-gc-trap", tests_cmake)
+        self.assertIn("interpreter-arena-asan-double-free-trap", tests_cmake)
+        self.assertIn("stability-fuzz-gc-graph", tests_cmake)
+        self.assertIn("ASAN_OPTIONS=string_prepend:detect_stack_use_after_return=0:", tests_cmake)
+
+        # P1 WASI UBSan-trap pinned subset manifest must exist and point to 14 real files.
+        wasi_subset_path = repo_root / "vm" / "ci" / "verify_wasi_ubsan_subset.py"
+        wasi_spec = importlib.util.spec_from_file_location(
+            "verify_wasi_ubsan_subset_mod", wasi_subset_path
+        )
+        assert wasi_spec is not None and wasi_spec.loader is not None
+        wasi_subset_mod = importlib.util.module_from_spec(wasi_spec)
+        wasi_spec.loader.exec_module(wasi_subset_mod)
+        self.assertEqual(len(wasi_subset_mod.PINNED_WASI_SUBSET), 14)
+        for rel, _flags, _marker in wasi_subset_mod.PINNED_WASI_SUBSET:
+            self.assertTrue((repo_root / rel).is_file(), f"Missing WASI subset script: {rel}")
+
+        # P2 macOS arm64 compile-option gate must reject -fsanitize=address by default and allow it
+        # only when QJS_SANITIZE_NATIVE_VM=1 (while still rejecting -fsanitize=thread).
+        macos_check = (
+            repo_root / "vm" / "cmake" / "arm64" / "macos" / "check-c-compile-options.sh"
+        ).read_text(encoding="utf-8")
+        self.assertIn("QJS_SANITIZE_NATIVE_VM", macos_check)
+        self.assertIn(
+            "-fsanitize=address | -fsanitize=undefined | -fsanitize=address,undefined", macos_check
+        )
 
 
 if __name__ == "__main__":

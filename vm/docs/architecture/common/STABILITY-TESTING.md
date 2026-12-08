@@ -14,6 +14,7 @@ This document defines the production stability verification matrix for QuickJS-T
 | Standard Compliance | Ecosystem Differential Oracle | `vm/tests/common/stability/test_ecosystem_differential.py` | 12 real-world & spec-edge JS workloads compared bit-for-bit against Stock QuickJS-NG 0.17 (`QJS_ENABLE_TURBO=OFF`); requires both engines to exit `0` with identical non-empty stdout |
 | Fuzzing | Bytecode Deserializer Fuzz | `vm/tests/common/fuzzing/fuzz_bytecode_read.c` | LibFuzzer (`LLVMFuzzerTestOneInput`) + standalone smoke (`QJS_FUZZ_STANDALONE=1`) strictly fuzzing untrusted `JS_ReadObject` deserialization and teardown (never executes arbitrary untrusted fuzzer bytes; trusted bytecode execution is covered separately by `stability-bytecode-roundtrip`) |
 | Fuzzing | RegExp & JSON Fuzz | `vm/tests/common/fuzzing/fuzz_regexp_json.c` | LibFuzzer + standalone smoke targeting `libregexp` and `JSON.parse`/`JSON.stringify` fast paths |
+| Fuzzing | Structured GC Graph Fuzz | `vm/tests/common/fuzzing/fuzz_gc_graph.c` | Public-API (`quickjs.h`) LibFuzzer + standalone smoke (`stability-fuzz-gc-graph`) enforcing a 1,000-op host step cap, 8 MiB per-runtime limit, and cooperative interrupt handler over `Object.create(null)`, IC shape transitions, cycles, closures, `WeakRef`/`FinalizationRegistry`, `Proxy`, and suspended generators |
 | Fuzzing | Grammar Differential Fuzz | `vm/tests/common/fuzzing/fuzz_eval_diff.py` | Seeded ES2023+ random program generator comparing QuickJS-Turbo vs Stock QuickJS-NG; requires positive `--count`, both engines exiting `0`, recognizable `FUZZ_RES:` stdout marker, and exact output match |
 | Harness | CTest Exit + Marker Wrapper | `vm/tests/common/stability/run_stability_test.py` | Enforces **both** `returncode == 0` and required stdout marker regex for all 7 `stability-*` CTests (preventing `PASS_REGULAR_EXPRESSION` from masking non-zero exit codes) |
 
@@ -38,11 +39,15 @@ This document defines the production stability verification matrix for QuickJS-T
     - macOS x86-64 (`MACOS_X86_64` on `macos-15-intel`) & macOS ARM64 (`MACOS_ARM64` on `macos-15`)
     - Android `arm64-v8a` (`ANDROID_ARM64` static Bionic under QEMU)
     - WebAssembly `wasm32` (`WASM32_TURBO` on Wasmtime)
-  - `PORTABLE` ASan + LSan (`detect_leaks=1`) + UBSan + `QJS_HYBRID_GC=ON` + `QJS_ASAN_POISON_ARENA=ON` (manual ASan poisoning of freed `JSArena` small blocks, verified by the `interpreter-arena-asan-poison-trap` negative control) with `QJS_OOM_SWEEP_FULL=1`, Clang TSan (`--threads 8 --rounds 80`), and `QJS_ENABLE_GC_STRESS=ON` (`FORCE_GC_AT_MALLOC`) with Hybrid GC active.
-  - Native Turbo VM hybrid sanitizer coverage (`QJS_SANITIZE_NATIVE_VM=ON`): `LINUX_X86_64` and `LINUX_AARCH64` (`ubuntu-24.04-arm`) running ASan + LSan + UBSan + `QJS_HYBRID_GC=ON` + `QJS_ASAN_POISON_ARENA=ON` (`ASAN_OPTIONS=detect_stack_use_after_return=0:...`), plus `WASM32_TURBO` UBSan-trap mode (`-fsanitize=undefined -fsanitize-trap=undefined`) under Wasmtime.
+  - `PORTABLE` ASan + LSan (`detect_leaks=1`) + UBSan + `QJS_HYBRID_GC=ON` + `QJS_ASAN_POISON_ARENA=ON` (manual ASan poisoning of freed `JSArena` small blocks + double-free detection, verified by `interpreter-arena-asan-{poison,poison-trap,hybrid-gc-trap,double-free-trap}`) with `QJS_OOM_SWEEP_FULL=1`, Clang TSan (`--threads 8 --rounds 80`), and `QJS_ENABLE_GC_STRESS=ON` (`FORCE_GC_AT_MALLOC`) with Hybrid GC active. Note: `QJS_ASAN_POISON_ARENA=ON` preserves LIFO `JSArena` recycling (zero OOM-ordinal drift or per-runtime ring overhead), whereas default ASan (`QJS_ASAN_POISON_ARENA=OFF`, locked by `interpreter-arena-asan-default-bypass` on GCC & Clang) routes every small block individually through host `malloc`/ASan quarantine for temporal reuse detection.
+  - Native Turbo VM hybrid sanitizer coverage (`QJS_SANITIZE_NATIVE_VM=ON`, mutually exclusive with `QJS_USE_PREGEN_ASM=ON`):
+    - `LINUX_X86_64`, `LINUX_AARCH64` (`ubuntu-24.04-arm`), and `MACOS_ARM64` (`macos-15`): ASan + UBSan + `QJS_HYBRID_GC=ON` + `QJS_ASAN_POISON_ARENA=ON` (`ASAN_OPTIONS=detect_stack_use_after_return=0:...`, auto-prepended by CTest on CMake 3.22+).
+    - `LINUX_X86_64` Valgrind Memcheck nightly smoke (`valgrind-native-x64`, default `JSArena`, covering hand-written `.S` assembly instructions via DBI).
+    - `ANDROID_ARM64` (`QJS_SANITIZE_NATIVE_VM=ON` + `QJS_ENABLE_UBSAN=ON`, UBSan-trap under QEMU) and `WASM32_TURBO` UBSan-trap (`-fsanitize=undefined -fsanitize-trap=undefined` + pinned 14-script `verify_wasi_ubsan_subset.py` under Wasmtime).
+    - Windows `WIN_X86_64` MSVC `/fsanitize=address` (supported on both `/MD` and `/MT` with the ASan runtime DLL) remains on-demand rather than default nightly CI.
   - Turbo (`IC=ON` & `QJS_DISABLE_PROPERTY_IC=1`) vs Stock QuickJS-NG differential ecosystem oracle + grammar fuzzer.
-  - Clang libFuzzer (`-fsanitize=fuzzer,address,undefined`) smoke on `fuzz_bytecode_read` and `fuzz_regexp_json`.
-  - Scheduled Test262 variants: `linux-x86_64-ic-off` (`--extra-env QJS_DISABLE_PROPERTY_IC=1`) and `linux-gc-stress` (`QJS_ENABLE_GC_STRESS=ON`).
+  - Clang libFuzzer (`-fsanitize=fuzzer,address,undefined` with `QJS_HYBRID_GC=ON` + `QJS_ASAN_POISON_ARENA=ON`) smoke on `fuzz_bytecode_read`, `fuzz_regexp_json`, and `fuzz_gc_graph`.
+  - Scheduled Test262 variants: `linux-x86_64-ic-off` (`--extra-env QJS_DISABLE_PROPERTY_IC=1`), `linux-gc-stress` (`QJS_ENABLE_GC_STRESS=ON`), and `linux-x86_64-asan-ubsan` (`LINUX_X86_64` + `QJS_SANITIZE_NATIVE_VM=ON` + ASan + UBSan + `QJS_ASAN_POISON_ARENA=ON`).
 
 ## 3. Local Reproduction Commands
 
