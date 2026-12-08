@@ -1,5 +1,7 @@
 """Pinned JetStream application subset for QuickJS shells, not official scores."""
 
+from __future__ import annotations
+
 import argparse
 import ctypes
 import hashlib

@@ -197,8 +197,10 @@ def main(argv: list[str] | None = None) -> int:
 
     stdout_text = proc.stdout.decode("utf-8", errors="replace")
     stderr_text = proc.stderr.decode("utf-8", errors="replace")
-    stdout_path.write_text(stdout_text, encoding="utf-8", newline="\n")
-    stderr_path.write_text(stderr_text, encoding="utf-8", newline="\n")
+    with stdout_path.open("w", encoding="utf-8", newline="\n") as fh:
+        fh.write(stdout_text)
+    with stderr_path.open("w", encoding="utf-8", newline="\n") as fh:
+        fh.write(stderr_text)
 
     result = evaluate_output(known, stdout_text, stderr_text, proc.returncode)
     result.update(
@@ -209,7 +211,8 @@ def main(argv: list[str] | None = None) -> int:
             "command": cmd,
         }
     )
-    output.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8", newline="\n")
+    with output.open("w", encoding="utf-8", newline="\n") as fh:
+        fh.write(json.dumps(result, indent=2) + "\n")
 
     if result["passed"]:
         print(

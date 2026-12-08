@@ -66,22 +66,22 @@ def _build_synthetic_pe32_plus(dll_names: list[str], *, opt_magic: int = 0x20B) 
 def _create_mock_runner(tmp: Path, payload: dict) -> Path:
     impl = tmp / "mock_impl.py"
     payload_file = tmp / "mock_payload.json"
-    payload_file.write_text(json.dumps(payload), encoding="utf-8", newline="\n")
-    impl.write_text(
-        "\n".join(
-            [
-                "import json, sys",
-                "from pathlib import Path",
-                f"data = json.loads(Path({str(payload_file)!r}).read_text(encoding='utf-8'))",
-                "sys.stdout.write(data.get('stdout', ''))",
-                "sys.stderr.write(data.get('stderr', ''))",
-                "raise SystemExit(data.get('exit_code', 0))",
-            ]
+    with payload_file.open("w", encoding="utf-8", newline="\n") as fh:
+        fh.write(json.dumps(payload))
+    with impl.open("w", encoding="utf-8", newline="\n") as fh:
+        fh.write(
+            "\n".join(
+                [
+                    "import json, sys",
+                    "from pathlib import Path",
+                    f"data = json.loads(Path({str(payload_file)!r}).read_text(encoding='utf-8'))",
+                    "sys.stdout.write(data.get('stdout', ''))",
+                    "sys.stderr.write(data.get('stderr', ''))",
+                    "raise SystemExit(data.get('exit_code', 0))",
+                ]
+            )
+            + "\n"
         )
-        + "\n",
-        encoding="utf-8",
-        newline="\n",
-    )
     if os.name == "nt":
         runner = tmp / "run-test262.cmd"
         runner.write_text(
@@ -90,11 +90,8 @@ def _create_mock_runner(tmp: Path, payload: dict) -> Path:
         )
         return runner
     runner = tmp / "run-test262"
-    runner.write_text(
-        f'#!/bin/sh\nexec "{sys.executable}" -B "{impl}" "$@"\n',
-        encoding="utf-8",
-        newline="\n",
-    )
+    with runner.open("w", encoding="utf-8", newline="\n") as fh:
+        fh.write(f'#!/bin/sh\nexec "{sys.executable}" -B "{impl}" "$@"\n')
     runner.chmod(0o755)
     return runner
 
@@ -169,19 +166,19 @@ class VerifyTest262Tests(unittest.TestCase):
         script = Path(__file__).resolve().with_name("verify_test262.py")
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
-            (tmp / "test262.conf").write_text("[config]\n", encoding="utf-8", newline="\n")
-            (tmp / "test262_errors.txt").write_text(
-                "\n".join(
-                    [
-                        "test262/test/known/a.js:1: TypeError: err",
-                        "test262/test/known/b.js:2: strict mode: TypeError: err",
-                        "test262/test/known/fixed_target.js:3: TypeError: old",
-                    ]
+            with (tmp / "test262.conf").open("w", encoding="utf-8", newline="\n") as fh:
+                fh.write("[config]\n")
+            with (tmp / "test262_errors.txt").open("w", encoding="utf-8", newline="\n") as fh:
+                fh.write(
+                    "\n".join(
+                        [
+                            "test262/test/known/a.js:1: TypeError: err",
+                            "test262/test/known/b.js:2: strict mode: TypeError: err",
+                            "test262/test/known/fixed_target.js:3: TypeError: old",
+                        ]
+                    )
+                    + "\n"
                 )
-                + "\n",
-                encoding="utf-8",
-                newline="\n",
-            )
             pass_runner = _create_mock_runner(
                 tmp,
                 {
@@ -299,18 +296,20 @@ class ReleaseVersionTests(unittest.TestCase):
     def _make_vm_tree(self, root: Path, version: str, upstream_version: str = "0.15.1") -> Path:
         cmake_dir = root / "cmake"
         cmake_dir.mkdir(parents=True, exist_ok=True)
-        (root / "VERSION").write_text(f"{version}\n", encoding="utf-8", newline="\n")
-        (cmake_dir / "QuickJSUpstreamPin.cmake").write_text(
-            "\n".join(
-                [
-                    'set(QJS_UPSTREAM_REVISION "bf8988fc401e737f9946cd10a3463b48aab0fd7e")',
-                    f'set(QJS_UPSTREAM_VERSION "{upstream_version}")',
-                ]
+        with (root / "VERSION").open("w", encoding="utf-8", newline="\n") as fh:
+            fh.write(f"{version}\n")
+        with (cmake_dir / "QuickJSUpstreamPin.cmake").open(
+            "w", encoding="utf-8", newline="\n"
+        ) as fh:
+            fh.write(
+                "\n".join(
+                    [
+                        'set(QJS_UPSTREAM_REVISION "bf8988fc401e737f9946cd10a3463b48aab0fd7e")',
+                        f'set(QJS_UPSTREAM_VERSION "{upstream_version}")',
+                    ]
+                )
+                + "\n"
             )
-            + "\n",
-            encoding="utf-8",
-            newline="\n",
-        )
         return root
 
     def test_official_and_prerelease_versions_and_tag_validation(self) -> None:
@@ -403,7 +402,9 @@ class Arm64PrepareVmContractTests(unittest.TestCase):
 
 class AndroidNdkHelperTests(unittest.TestCase):
     def test_abi_routing_matrix(self) -> None:
-        self.assertEqual(build_android_ndk.ABI_METADATA["arm64-v8a"]["expected_backend"], "ANDROID_ARM64")
+        self.assertEqual(
+            build_android_ndk.ABI_METADATA["arm64-v8a"]["expected_backend"], "ANDROID_ARM64"
+        )
         self.assertTrue(build_android_ndk.ABI_METADATA["arm64-v8a"]["is_64bit"])
         for abi in ("armeabi-v7a", "x86_64", "x86"):
             self.assertEqual(build_android_ndk.ABI_METADATA[abi]["expected_backend"], "PORTABLE")
@@ -413,7 +414,8 @@ class AndroidNdkHelperTests(unittest.TestCase):
             ndk = Path(td) / "ndk"
             tc = ndk / "build/cmake/android.toolchain.cmake"
             tc.parent.mkdir(parents=True)
-            tc.write_text("# mock toolchain\n", encoding="utf-8", newline="\n")
+            with tc.open("w", encoding="utf-8", newline="\n") as fh:
+                fh.write("# mock toolchain\n")
             self.assertEqual(build_android_ndk.find_ndk(ndk), ndk.resolve())
             with self.assertRaises(FileNotFoundError):
                 build_android_ndk.find_ndk(Path(td) / "missing")
@@ -699,6 +701,9 @@ class UnifiedBenchAndChartTests(unittest.TestCase):
         self.assertEqual(
             mod.parse_peak_rss_mib("Maximum resident set size (kbytes): 20480\n", "linux"), 20.0
         )
+        self.assertIsNone(mod.effective_cpu_pin(2, "darwin"))
+        self.assertIsNone(mod.effective_cpu_pin(None, "win32"))
+        self.assertEqual(mod.effective_cpu_pin(2, "win32"), 2)
 
         v8_score, v8_cases = mod.parse_v8_output(
             "Richards: 3100\nDeltaBlue: 2400\nScore (version 7): 2376.5\n"
@@ -1133,7 +1138,9 @@ class UnifiedBenchAndChartTests(unittest.TestCase):
 
     def test_stability_and_wasi_pr_workflow_contracts(self) -> None:
         repo_root = Path(__file__).resolve().parents[2]
-        stab_wf = (repo_root / ".github" / "workflows" / "stability.yml").read_text(encoding="utf-8")
+        stab_wf = (repo_root / ".github" / "workflows" / "stability.yml").read_text(
+            encoding="utf-8"
+        )
         # P2-04: never expand workflow_dispatch inputs directly inside run: shell scripts.
         in_run = False
         run_indent = 0
@@ -1366,7 +1373,9 @@ class UnifiedBenchAndChartTests(unittest.TestCase):
         self.assertIn("NODE_WASI_OK", dbg_wf)
         self.assertIn("v*-turbo.*", dbg_wf)
 
-        stab_wf = (repo_root / ".github" / "workflows" / "stability.yml").read_text(encoding="utf-8")
+        stab_wf = (repo_root / ".github" / "workflows" / "stability.yml").read_text(
+            encoding="utf-8"
+        )
         self.assertIn("v*-turbo.*", stab_wf)
 
         # Verify run_stability_test.py --stream both rejects non-zero exit & 0/0 counts.
@@ -1674,25 +1683,25 @@ class DockerBenchEnvTests(unittest.TestCase):
         self.assertIn("includedir=@QJS_TURBO_PC_INCLUDEDIR@", pc_in)
         self.assertIn("Libs: -L${libdir} -lqjs@QJS_TURBO_PC_LIBS@", pc_in)
         vm_cmake = (repo_root / "vm/CMakeLists.txt").read_text(encoding="utf-8")
-        self.assertNotIn('file(RELATIVE_PATH _qjs_pc_prefix_rel "/${CMAKE_INSTALL_LIBDIR}/pkgconfig" "/")', vm_cmake)
+        self.assertNotIn(
+            'file(RELATIVE_PATH _qjs_pc_prefix_rel "/${CMAKE_INSTALL_LIBDIR}/pkgconfig" "/")',
+            vm_cmake,
+        )
         self.assertIn("${CMAKE_CURRENT_BINARY_DIR}/${CMAKE_INSTALL_LIBDIR}/pkgconfig", vm_cmake)
         self.assertIn("foreach(_qjs_lib IN LISTS qjs_libs)", vm_cmake)
         cmake_bin = shutil.which("cmake")
         if cmake_bin:
             with tempfile.TemporaryDirectory() as tmp:
                 probe = Path(tmp) / "probe_pc_rel.cmake"
-                probe.write_text(
-                    'set(CMAKE_CURRENT_BINARY_DIR "'
-                    + Path(tmp).as_posix()
-                    + '")\n'
-                    'foreach(libdir IN ITEMS "lib" "lib/x86_64-linux-gnu")\n'
-                    '  file(RELATIVE_PATH rel "${CMAKE_CURRENT_BINARY_DIR}/${libdir}/pkgconfig" "${CMAKE_CURRENT_BINARY_DIR}")\n'
-                    '  string(REGEX REPLACE "/$" "" rel "${rel}")\n'
-                    '  message(STATUS "PC_REL:${libdir}=${rel}")\n'
-                    "endforeach()\n",
-                    encoding="utf-8",
-                    newline="\n",
-                )
+                with probe.open("w", encoding="utf-8", newline="\n") as fh:
+                    fh.write(
+                        'set(CMAKE_CURRENT_BINARY_DIR "' + Path(tmp).as_posix() + '")\n'
+                        'foreach(libdir IN ITEMS "lib" "lib/x86_64-linux-gnu")\n'
+                        '  file(RELATIVE_PATH rel "${CMAKE_CURRENT_BINARY_DIR}/${libdir}/pkgconfig" "${CMAKE_CURRENT_BINARY_DIR}")\n'
+                        '  string(REGEX REPLACE "/$" "" rel "${rel}")\n'
+                        '  message(STATUS "PC_REL:${libdir}=${rel}")\n'
+                        "endforeach()\n"
+                    )
                 pc_res = subprocess.run(
                     [cmake_bin, "-P", str(probe)],
                     capture_output=True,

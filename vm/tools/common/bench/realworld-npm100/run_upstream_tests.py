@@ -374,11 +374,8 @@ def main() -> int:
     up_dir = args.work_dir / "upstream-tests"
     up_dir.mkdir(parents=True, exist_ok=True)
     shim_file = up_dir / "test_shim.mjs"
-    shim_file.write_text(
-        TEST_SHIM_JS.replace("__SHIM_PATH__", (HERE / "shim.mjs").as_posix()),
-        encoding="utf-8",
-        newline="\n",
-    )
+    with shim_file.open("w", encoding="utf-8", newline="\n") as fh:
+        fh.write(TEST_SHIM_JS.replace("__SHIM_PATH__", (HERE / "shim.mjs").as_posix()))
 
     alias_dir = up_dir / "_aliases"
     alias_dir.mkdir(exist_ok=True)
@@ -477,25 +474,24 @@ def main() -> int:
                 f"require({json.dumps(str(p))}); totalPassed += globalThis.{gvar}.result[0]; totalRan += globalThis.{gvar}.result[1];"
                 for p in existing
             )
-            entry.write_text(
-                f"const {{ installWebShim }} = require({json.dumps(str(HERE / 'shim.mjs'))});\n"
-                f"installWebShim();\n"
-                f"globalThis.T = undefined; globalThis.Decimal = undefined; globalThis.t = undefined;\n"
-                f"globalThis.Test = undefined; globalThis.BigNumber = undefined;\n"
-                f"globalThis.test = undefined; globalThis.Big = undefined; globalThis.n = undefined;\n"
-                f"if (!globalThis.process) globalThis.process = {{}};\n"
-                f"if (!globalThis.process.stdout) globalThis.process.stdout = {{ write() {{}} }};\n"
-                f"var totalPassed = 0, totalRan = 0;\n"
-                f"const __t0 = performance.now();\n"
-                f"{reqs}\n"
-                f"const __ms = Number((performance.now() - __t0).toFixed(2));\n"
-                f"const __failed = totalRan - totalPassed;\n"
-                f'const __out = "UPSTREAM_TEST " + JSON.stringify({{ label: {json.dumps(name)}, passed: totalPassed, failed: __failed, ms: __ms, errors: [] }});\n'
-                f'if (typeof globalThis.print === "function") globalThis.print(__out); else console.log(__out);\n'
-                f'if (__failed > 0 || totalPassed === 0) throw new Error("{name} failed: " + __failed);\n',
-                encoding="utf-8",
-                newline="\n",
-            )
+            with entry.open("w", encoding="utf-8", newline="\n") as fh:
+                fh.write(
+                    f"const {{ installWebShim }} = require({json.dumps(str(HERE / 'shim.mjs'))});\n"
+                    f"installWebShim();\n"
+                    f"globalThis.T = undefined; globalThis.Decimal = undefined; globalThis.t = undefined;\n"
+                    f"globalThis.Test = undefined; globalThis.BigNumber = undefined;\n"
+                    f"globalThis.test = undefined; globalThis.Big = undefined; globalThis.n = undefined;\n"
+                    f"if (!globalThis.process) globalThis.process = {{}};\n"
+                    f"if (!globalThis.process.stdout) globalThis.process.stdout = {{ write() {{}} }};\n"
+                    f"var totalPassed = 0, totalRan = 0;\n"
+                    f"const __t0 = performance.now();\n"
+                    f"{reqs}\n"
+                    f"const __ms = Number((performance.now() - __t0).toFixed(2));\n"
+                    f"const __failed = totalRan - totalPassed;\n"
+                    f'const __out = "UPSTREAM_TEST " + JSON.stringify({{ label: {json.dumps(name)}, passed: totalPassed, failed: __failed, ms: __ms, errors: [] }});\n'
+                    f'if (typeof globalThis.print === "function") globalThis.print(__out); else console.log(__out);\n'
+                    f'if (__failed > 0 || totalPassed === 0) throw new Error("{name} failed: " + __failed);\n'
+                )
             esb_args = [
                 str(esbuild_bin),
                 str(entry),
@@ -509,13 +505,12 @@ def main() -> int:
             bundle_out = up_dir / f"{name}.bundle.mjs"
             entry = up_dir / f"{name}.entry.mjs"
             reqs = "\n".join(f"require({json.dumps(str(p))});" for p in existing)
-            entry.write_text(
-                f"import {{ runAllTests }} from {json.dumps(str(shim_file))};\n"
-                f"{reqs}\n"
-                f"await runAllTests({json.dumps(name)});\n",
-                encoding="utf-8",
-                newline="\n",
-            )
+            with entry.open("w", encoding="utf-8", newline="\n") as fh:
+                fh.write(
+                    f"import {{ runAllTests }} from {json.dumps(str(shim_file))};\n"
+                    f"{reqs}\n"
+                    f"await runAllTests({json.dumps(name)});\n"
+                )
             esb_args = [
                 str(esbuild_bin),
                 str(entry),

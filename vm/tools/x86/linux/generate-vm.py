@@ -1212,16 +1212,19 @@ def apply_regression_fast_paths(stream, handlers, layout, slot_blocks=()):
                     ],
                 )
             )
-    if "interp_put_array_el_rc_free:" in code:
-        rcf_idx = code.index("interp_put_array_el_rc_free:")
-        assert code[rcf_idx + 1] == "jmp interp_slow", code[rcf_idx + 1]
-        code[rcf_idx + 1] = "jmp JS_LinuxPutArrayElRcFree"
+    eq_code = stream["eq_code"]
+    if "interp_put_array_el_rc_free:" in eq_code:
+        rcf_idx = eq_code.index("interp_put_array_el_rc_free:")
+        assert eq_code[rcf_idx + 1] == "jmp interp_slow", eq_code[rcf_idx + 1]
+        eq_code[rcf_idx + 1] = "jmp JS_LinuxPutArrayElRcFree"
         opt_blocks.append(
             (
                 "JS_LinuxPutArrayElRcFree",
                 fast_c_leaf_stub("linux_put_arr_rc_free", "JS_FastPutArrayElRcFree", "interp_slow"),
             )
         )
+    elif "interp_put_array_el_rc_old:" in eq_code:
+        raise ValueError("Missing interp_put_array_el_rc_free label in eq_code")
     if "interp_put_array_el_typed:" in code:
         pat_idx = code.index("interp_put_array_el_typed:")
         pat_next = code.index("interp_put_array_el_typed_int32:", pat_idx)
@@ -1281,6 +1284,34 @@ def apply_regression_fast_paths(stream, handlers, layout, slot_blocks=()):
         if handlers.get(op_name, "interp_slow") == "interp_slow":
             opt_blocks.append((lbl, fast_c_leaf_stub(tag, cfn, "interp_slow")))
             handlers[op_name] = lbl
+
+    if handlers.get("close_loc", "interp_slow") == "interp_slow":
+        opt_blocks.append(
+            (
+                "JS_LinuxCloseLoc",
+                [
+                    f"mov rax, QWORD PTR [rbp+{offs['JSStackFrame.var_refs']}]",
+                    "test rax, rax",
+                    "jz linux_close_loc_ok",
+                    f"movzx ecx, WORD PTR [rbp+{offs['JSStackFrame.var_ref_count']}]",
+                    "test ecx, ecx",
+                    "jz linux_close_loc_ok",
+                    "cmp ecx, 4",
+                    "ja interp_slow",
+                    "linux_close_loc_scan:",
+                    "cmp QWORD PTR [rax], 0",
+                    "jne interp_slow",
+                    "add rax, 8",
+                    "dec ecx",
+                    "jnz linux_close_loc_scan",
+                    "linux_close_loc_ok:",
+                    "add r12, 3",
+                    "movzx eax, BYTE PTR [r12]",
+                    "jmp QWORD PTR [rdi+rax*8]",
+                ],
+            )
+        )
+        handlers["close_loc"] = "JS_LinuxCloseLoc"
 
     # Inline x86-64 ASM shape-probe fast paths for #private fields & brand checks (0.17 layout).
     str_hash_next_off = offs["JSString.hash_next"]

@@ -190,7 +190,8 @@ def main() -> int:
             seed = args.seed + i
             src = generate_program(seed)
             js_path = tmp / f"fuzz_{seed}.js"
-            js_path.write_text(src, encoding="utf-8", newline="\n")
+            with js_path.open("w", encoding="utf-8", newline="\n") as fh:
+                fh.write(src)
 
             c_rc, c_out, c_err = run_engine(cand_cmd, js_path, args.timeout)
             r_rc, r_out, r_err = run_engine(ref_cmd, js_path, args.timeout)
@@ -219,9 +220,10 @@ def main() -> int:
                 )
                 if args.repro_dir:
                     args.repro_dir.mkdir(parents=True, exist_ok=True)
-                    (args.repro_dir / f"repro_seed_{seed}.js").write_text(
-                        src, encoding="utf-8", newline="\n"
-                    )
+                    with (args.repro_dir / f"repro_seed_{seed}.js").open(
+                        "w", encoding="utf-8", newline="\n"
+                    ) as fh:
+                        fh.write(src)
 
     payload = {
         "schema": 1,
@@ -233,7 +235,8 @@ def main() -> int:
     }
     if args.out:
         args.out.parent.mkdir(parents=True, exist_ok=True)
-        args.out.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8", newline="\n")
+        with args.out.open("w", encoding="utf-8", newline="\n") as fh:
+            fh.write(json.dumps(payload, indent=2) + "\n")
 
     if mismatches:
         print(

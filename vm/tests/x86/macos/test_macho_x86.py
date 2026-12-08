@@ -24,6 +24,9 @@ _rn_mod = importlib.util.module_from_spec(_rn_spec)
 _rn_spec.loader.exec_module(_rn_mod)
 CVM_EPILOGUE_BYTES = _rn_mod.CVM_EPILOGUE_BYTES
 CVM_PROLOGUE_BYTES = _rn_mod.CVM_PROLOGUE_BYTES
+HYBRID_GC_OPT_ASM_SYMS = _rn_mod.HYBRID_GC_OPT_ASM_SYMS
+REQUIRED_OPT_ASM_SYMS = _rn_mod.REQUIRED_OPT_ASM_SYMS
+expected_opt_asm_syms = _rn_mod.expected_opt_asm_syms
 parse_eh_frame_fdes = _rn_mod.parse_eh_frame_fdes
 sha = _rn_mod.sha
 verify_adapt_receipt = _rn_mod.verify_adapt_receipt
@@ -99,6 +102,31 @@ with tempfile.TemporaryDirectory() as tmp:
         "opt_inner:\n"
         "ret\n"
         ".cfi_endproc\n"
+        ".hidden JS_LinuxGetPrivateField\n"
+        "JS_LinuxGetPrivateField:\n"
+        ".cfi_startproc simple\n"
+        ".cfi_def_cfa rsp, 144\n"
+        ".cfi_offset rip, -8\n"
+        "linux_get_priv_probe:\n"
+        "jz linux_get_priv_c\n"
+        "je linux_get_priv_found\n"
+        "jmp linux_get_priv_probe\n"
+        "linux_get_priv_found:\n"
+        "ret\n"
+        "linux_get_priv_c:\n"
+        "ret\n"
+        ".cfi_endproc\n"
+        ".hidden JS_LinuxCloseLoc\n"
+        "JS_LinuxCloseLoc:\n"
+        ".cfi_startproc simple\n"
+        ".cfi_def_cfa rsp, 144\n"
+        ".cfi_offset rip, -8\n"
+        "jz linux_close_loc_ok\n"
+        "linux_close_loc_scan:\n"
+        "jnz linux_close_loc_scan\n"
+        "linux_close_loc_ok:\n"
+        "ret\n"
+        ".cfi_endproc\n"
         '.section .data.rel.ro.local.qjs_linux_dispatch,"aw",@progbits\n'
         "dispatch_tbl:\n"
         ".quad done_label\n",
@@ -117,6 +145,28 @@ with tempfile.TemporaryDirectory() as tmp:
     assert ".section __TEXT,__qjs_opt,regular,pure_instructions\n" in rendered, rendered
     assert "_ic_ext_blk:\n" in rendered and "L_ic_ext_inner:\n" in rendered, rendered
     assert "_opt_blk:\n" in rendered and "L_opt_inner:\n" in rendered, rendered
+    assert "_JS_LinuxGetPrivateField:\n" in rendered, rendered
+    assert "L_linux_get_priv_probe:\n" in rendered and "L_linux_get_priv_found:\n" in rendered
+    assert "L_linux_get_priv_c:\n" in rendered
+    assert "_JS_LinuxCloseLoc:\n" in rendered and "L_linux_close_loc_scan:\n" in rendered
+    assert "L_linux_close_loc_ok:\n" in rendered
+    for sym in (
+        "JS_LinuxPutArrayElRcFree",
+        "JS_LinuxIn",
+        "JS_LinuxForInStart",
+        "JS_LinuxCopyDataProperties",
+        "JS_LinuxCloseLoc",
+        "JS_LinuxGetPrivateField",
+        "JS_LinuxPutPrivateField",
+        "JS_LinuxCheckBrand",
+    ):
+        assert sym in REQUIRED_OPT_ASM_SYMS, sym
+    opt_on = expected_opt_asm_syms({"offsets": {"JSRuntime.drc_ok": 123}})
+    opt_off = expected_opt_asm_syms({"offsets": {}})
+    assert len(REQUIRED_OPT_ASM_SYMS) == 25, len(REQUIRED_OPT_ASM_SYMS)
+    assert HYBRID_GC_OPT_ASM_SYMS == ("JS_LinuxGetArrayElStrKey",), HYBRID_GC_OPT_ASM_SYMS
+    assert "JS_LinuxGetArrayElStrKey" in opt_on and len(opt_on) == 26
+    assert "JS_LinuxGetArrayElStrKey" not in opt_off and len(opt_off) == 25
 
     # Verify C foundation section attributes emitted by Linux build-foundation.py adapt cleanly.
     import re
@@ -201,6 +251,7 @@ with tempfile.TemporaryDirectory() as tmp:
         + "static JSValue js_reflect_apply(void) { return 0; }\n"
         + "static inline int qjs_json_buf_ensure8(void *b) { return 0; }\n"
         + "static inline int qjs_json_putc8_fast(void *b) { return 0; }\n"
+        + "static inline int qjs_inline_property_current(const void *p) { return 0; }\n"
     )
     inline_hits = {}
     adapted_l2 = adapt_c_text(
@@ -213,6 +264,7 @@ with tempfile.TemporaryDirectory() as tmp:
         assert f'__attribute__((used, noinline, visibility("hidden"))) JSValue {fn}(' in adapted_l2
     assert inline_hits.get("qjs_json_buf_ensure8") == 1, inline_hits
     assert inline_hits.get("qjs_json_putc8_fast") == 1, inline_hits
+    assert inline_hits.get("qjs_inline_property_current") == 1, inline_hits
     verify_alias_identity(
         {
             "_qjs_linux_core_js_reflect_apply": {"value": 0x100053BF0},

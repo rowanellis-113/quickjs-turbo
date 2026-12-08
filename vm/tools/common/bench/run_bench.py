@@ -196,6 +196,17 @@ def _run_win32_with_memory(
     return out, err, peak_mib
 
 
+def effective_cpu_pin(cpu: int | None, host_platform: str = sys.platform) -> int | None:
+    """Return the effective CPU core pin applied by run_measured(), or None if unpinned."""
+    if cpu is None:
+        return None
+    if host_platform.startswith("win"):
+        return cpu
+    if host_platform.startswith("linux") and shutil.which("taskset"):
+        return cpu
+    return None
+
+
 def run_measured(cmd: list[str], cwd: Path, cpu: int | None) -> tuple[str, str, float | None]:
     """Execute a benchmark child process and return (stdout, stderr, peak_rss_mib)."""
     if sys.platform.startswith("win"):
@@ -253,13 +264,16 @@ def run_native_suites(args: argparse.Namespace, target: str) -> dict:
                 "sha256": host_sha,
             }
 
+    cpu_pin_eff = effective_cpu_pin(args.cpu)
     result: dict = {
         "schema": 1,
         "target": target,
         "host": {
             "platform": sys.platform,
             "machine": platform.machine(),
-            "cpu_pin": args.cpu,
+            "cpu_pin": cpu_pin_eff,
+            "cpu_pin_requested": args.cpu,
+            "cpu_pin_effective": cpu_pin_eff is not None,
         },
         "engines": engine_meta,
         "suites": {},
@@ -324,16 +338,15 @@ def run_native_suites(args: argparse.Namespace, target: str) -> dict:
                             for line in micro_src.read_text(encoding="utf-8").splitlines()
                             if not line.startswith("import * as ")
                         )
-                        node_micro.write_text(
-                            "const fs = require('node:fs'), vm = require('node:vm');\n"
-                            "const { performance } = require('node:perf_hooks');\n"
-                            "globalThis.os = { now: () => Math.round(performance.now() * 1000) };\n"
-                            "globalThis.print = console.log;\n"
-                            "globalThis.scriptArgs = ['microbench.js'];\n"
-                            f"vm.runInThisContext({json.dumps(body)}, {{ filename: 'microbench.js' }});\n",
-                            encoding="utf-8",
-                            newline="\n",
-                        )
+                        with node_micro.open("w", encoding="utf-8", newline="\n") as fh:
+                            fh.write(
+                                "const fs = require('node:fs'), vm = require('node:vm');\n"
+                                "const { performance } = require('node:perf_hooks');\n"
+                                "globalThis.os = { now: () => Math.round(performance.now() * 1000) };\n"
+                                "globalThis.print = console.log;\n"
+                                "globalThis.scriptArgs = ['microbench.js'];\n"
+                                f"vm.runInThisContext({json.dumps(body)}, {{ filename: 'microbench.js' }});\n"
+                            )
                     run_cmd = [*cmd, str(node_micro)]
                 else:
                     run_cmd = [*cmd, str(micro_src)]
@@ -517,7 +530,8 @@ def main() -> int:
     text = json.dumps(res, indent=2) + "\n"
     if args.out:
         args.out.parent.mkdir(parents=True, exist_ok=True)
-        args.out.write_text(text, encoding="utf-8", newline="\n")
+        with args.out.open("w", encoding="utf-8", newline="\n") as fh:
+            fh.write(text)
         print(f"WROTE {args.out}")
     else:
         print(text)

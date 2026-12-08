@@ -466,10 +466,10 @@ def prepare_jetstream_wasi_dir(repo: Path, corpus_dir: Path, cache_dir: Path) ->
     if not m:
         raise RuntimeError("Failed to extract addDeterministicRandom() from JetStreamDriver.js")
     header = driver[: driver.index("*/") + 2]
-    (prep_root / "deterministic-random.js").write_text(
-        header + "\n" + m.group(1), encoding="utf-8", newline="\n"
-    )
-    stamp.write_text(JETSTREAM_REVISION + "\n", encoding="utf-8", newline="\n")
+    with (prep_root / "deterministic-random.js").open("w", encoding="utf-8", newline="\n") as fh:
+        fh.write(header + "\n" + m.group(1))
+    with stamp.open("w", encoding="utf-8", newline="\n") as fh:
+        fh.write(JETSTREAM_REVISION + "\n")
     return prep_root
 
 
@@ -713,7 +713,8 @@ def resolve_npm100_work_dir(
         cmd += ["--only", only_slugs]
     _run(cmd, cwd=repo)
     if not only_slugs:
-        stamp.write_text(want_fp + "\n", encoding="utf-8", newline="\n")
+        with stamp.open("w", encoding="utf-8", newline="\n") as fh:
+            fh.write(want_fp + "\n")
     return cached
 
 
@@ -731,7 +732,8 @@ def _stamp_matches(artifact: Path, expected_key: str) -> bool:
 
 
 def _write_stamp(artifact: Path, expected_key: str) -> None:
-    _artifact_stamp_path(artifact).write_text(expected_key + "\n", encoding="utf-8", newline="\n")
+    with _artifact_stamp_path(artifact).open("w", encoding="utf-8", newline="\n") as fh:
+        fh.write(expected_key + "\n")
 
 
 def _build_cmake_native(

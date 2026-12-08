@@ -301,11 +301,14 @@ def build_bellard_wasi(bellard_src: Path, build_dir: Path, wasi_sdk: Path, out_w
     )
     shim_dir = build_dir / "shim"
     shim_dir.mkdir(parents=True, exist_ok=True)
-    (shim_dir / "setjmp.h").write_text(WASI_BELLARD_SETJMP_H, encoding="utf-8", newline="\n")
+    with (shim_dir / "setjmp.h").open("w", encoding="utf-8", newline="\n") as fh:
+        fh.write(WASI_BELLARD_SETJMP_H)
     pre_h = shim_dir / "wasi_bellard_pre.h"
-    pre_h.write_text(WASI_BELLARD_PRE_H, encoding="utf-8", newline="\n")
+    with pre_h.open("w", encoding="utf-8", newline="\n") as fh:
+        fh.write(WASI_BELLARD_PRE_H)
     main_c = build_dir / "wasi_bellard_main.c"
-    main_c.write_text(WASI_BELLARD_MAIN_C, encoding="utf-8", newline="\n")
+    with main_c.open("w", encoding="utf-8", newline="\n") as fh:
+        fh.write(WASI_BELLARD_MAIN_C)
     out_wasm.parent.mkdir(parents=True, exist_ok=True)
     cmd = [
         str(clang),
@@ -431,7 +434,8 @@ def main(argv: list[str] | None = None) -> int:
     manifest_path = out_dir / "wasi-peers.json"
     manifest_path.parent.mkdir(parents=True, exist_ok=True)
     manifest = {"schema": 1, "wasi_sdk": str(wasi_sdk), "engines": built}
-    manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8", newline="\n")
+    with manifest_path.open("w", encoding="utf-8", newline="\n") as fh:
+        fh.write(json.dumps(manifest, indent=2) + "\n")
     print(f"WASI_PEERS_READY {manifest_path} count={len(built)}")
     return 0
 

@@ -292,7 +292,8 @@ def write_markdown(summary: dict, out_path: Path) -> None:
         )
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+    with out_path.open("w", encoding="utf-8", newline="\n") as fh:
+        fh.write("\n".join(lines) + "\n")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -627,11 +628,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.out_json:
         args.out_json.parent.mkdir(parents=True, exist_ok=True)
-        args.out_json.write_text(
-            json.dumps(summary, indent=2, ensure_ascii=False) + "\n",
-            encoding="utf-8",
-            newline="\n",
-        )
+        with args.out_json.open("w", encoding="utf-8", newline="\n") as fh:
+            fh.write(json.dumps(summary, indent=2, ensure_ascii=False) + "\n")
     if args.out_md:
         write_markdown(summary, args.out_md)
 

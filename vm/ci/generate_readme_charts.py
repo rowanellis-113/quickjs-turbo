@@ -80,7 +80,9 @@ def _bar_rows(
         bw = max(6.0, (val / max_val) * bar_max) if max_val > 0 else 6.0
         fw = "700" if bold else "500"
         lc = t["text"] if bold else t["muted"]
-        vc = (t["wasm_text"] if color_key == "portable" else t["turbo_text"]) if bold else t["muted"]
+        vc = (
+            (t["wasm_text"] if color_key == "portable" else t["turbo_text"]) if bold else t["muted"]
+        )
         parts.append(
             f'  <text x="{x:.1f}" y="{ry + 12:.1f}" fill="{lc}" font-family="{FONT_SANS}" '
             f'font-size="11.5" font-weight="{fw}">{escape(label)}</text>'
@@ -774,7 +776,8 @@ def main() -> int:
             if not path.is_file() or path.read_text(encoding="utf-8") != content:
                 stale.append(path.relative_to(REPO_ROOT).as_posix())
         else:
-            path.write_text(content, encoding="utf-8", newline="\n")
+            with path.open("w", encoding="utf-8", newline="\n") as fh:
+                fh.write(content)
     if args.check:
         if stale:
             print("README SVG charts out of date:", stale, file=sys.stderr)
