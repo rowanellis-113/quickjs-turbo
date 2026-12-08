@@ -403,6 +403,7 @@ def main(argv: list[str] | None = None) -> int:
 
     # Step 1: Differential correctness check (Node oracle vs configured Turbo / requested engines)
     oracle_digests: dict[str, str] = {}
+    precheck_failed_slugs: set[str] = set()
     failures: list[tuple[str, str, str]] = []
     primary_failures: list[tuple[str, str, str]] = []
     peer_failures: list[tuple[str, str, str]] = []
@@ -440,12 +441,14 @@ def main(argv: list[str] | None = None) -> int:
             if not res["ok"]:
                 failures.append((pkg["name"], eid, res["err"]))
                 if eid in primary_eids:
+                    precheck_failed_slugs.add(pkg["slug"])
                     primary_failures.append((pkg["name"], eid, res["err"]))
                 print(f"  FAIL [{eid}] {pkg['name']}: {res['err']}", flush=True)
             elif res["digest"] != res_node["digest"]:
                 msg = f"digest mismatch: {eid}={res['digest']!r} != node={res_node['digest']!r}"
                 failures.append((pkg["name"], eid, msg))
                 if eid in primary_eids:
+                    precheck_failed_slugs.add(pkg["slug"])
                     primary_failures.append((pkg["name"], eid, msg))
                 print(f"  DIFF [{eid}] {pkg['name']}: {msg}", flush=True)
 
@@ -513,7 +516,7 @@ def main(argv: list[str] | None = None) -> int:
     for pkg in packages:
         slug = pkg["slug"]
         medians = {}
-        primary_match = slug in oracle_digests
+        primary_match = (slug in oracle_digests) and (slug not in precheck_failed_slugs)
         for eid in engine_order:
             runs = samples[slug][eid]
             if eid in primary_eids and len(runs) != args.blocks:

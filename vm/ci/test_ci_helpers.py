@@ -1601,6 +1601,38 @@ class RealworldNpm100BenchExitCodeTests(unittest.TestCase):
             self.assertEqual(len(data3["primary_failures"]), 0)
             self.assertEqual(len(data3["peer_failures"]), 2)
 
+            # Case 4: Precheck fails on primary turbo, both timed blocks succeed -> rc=1, verified=0
+            seq_precheck_fail = [
+                {"ok": True, "digest": "d1", "body_ms": 1.0, "load_ms": 0.1, "wall_ms": 2.0},
+                {"ok": True, "digest": "WRONG", "body_ms": 1.0, "load_ms": 0.1, "wall_ms": 2.0},
+                {"ok": True, "digest": "d1", "body_ms": 1.1, "load_ms": 0.1, "wall_ms": 2.1},
+                {"ok": True, "digest": "d1", "body_ms": 1.2, "load_ms": 0.1, "wall_ms": 2.2},
+            ]
+            out4 = work / "precheck_fail.json"
+            with patch.object(mod, "run_bundle", side_effect=seq_precheck_fail):
+                rc4 = mod.main(
+                    [
+                        "--work-dir",
+                        str(work),
+                        "--turbo",
+                        "/mock/qjs-turbo",
+                        "--node",
+                        "/mock/node",
+                        "--no-node-jitless",
+                        "--only",
+                        "acorn",
+                        "--blocks",
+                        "2",
+                        "--out-json",
+                        str(out4),
+                    ]
+                )
+            self.assertNotEqual(rc4, 0)
+            data4 = json.loads(out4.read_text(encoding="utf-8"))
+            self.assertEqual(data4["verified_count"], 0)
+            self.assertFalse(data4["packages"][0]["digest_match"])
+            self.assertTrue(data4["primary_failures"])
+
 
 if __name__ == "__main__":
     unittest.main()

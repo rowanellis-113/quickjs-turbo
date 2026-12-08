@@ -377,6 +377,49 @@ int main(void)
         JS_FreeContext(ctx_q);
         JS_FreeRuntime(rt_q);
         assert(!mq.live && !mq.bytes);
+
+#ifdef QJS_PROPERTY_IC
+        /* Positive host-accounting & reclamation proof (FAILS if fast_cache_slots
+         * bypass the host allocator via raw calloc/free): compile the exact same script
+         * in two runtimes so atom/shape tables match, execute it only in rt_warm so
+         * fast_cache_slots are allocated (at least PrivFieldSlotCache >= 4 KiB on
+         * PORTABLE/WASI and >64 KiB on native backends), then assert the host allocator
+         * tracks and reclaims those exact cache bytes upon JS_FreeRuntime. */
+        if (!getenv("QJS_DISABLE_PROPERTY_IC")) {
+            Allocator m_nc = {0}, m_warm = {0};
+            JSRuntime *rt_nc = JS_NewRuntime2(&alloc_funcs, &m_nc);
+            assert(rt_nc);
+            JSContext *ctx_nc = JS_NewContext(rt_nc);
+            assert(ctx_nc);
+            JSValue fn_nc =
+                JS_Eval(ctx_nc, quota_fn_src, strlen(quota_fn_src), "warm-fn", JS_EVAL_TYPE_GLOBAL);
+            assert(!JS_IsException(fn_nc));
+            JS_FreeValue(ctx_nc, fn_nc);
+            JS_RunGC(rt_nc);
+            JS_FreeContext(ctx_nc);
+            size_t nc_rt_bytes = m_nc.bytes;
+            JS_FreeRuntime(rt_nc);
+            assert(!m_nc.live && !m_nc.bytes);
+
+            JSRuntime *rt_warm = JS_NewRuntime2(&alloc_funcs, &m_warm);
+            assert(rt_warm);
+            JSContext *ctx_warm = JS_NewContext(rt_warm);
+            assert(ctx_warm);
+            JSValue fn_w = JS_Eval(ctx_warm, quota_fn_src, strlen(quota_fn_src), "warm-fn",
+                                   JS_EVAL_TYPE_GLOBAL);
+            assert(!JS_IsException(fn_w));
+            JSValue rw = JS_Call(ctx_warm, fn_w, JS_UNDEFINED, 0, NULL);
+            assert(!JS_IsException(rw));
+            JS_FreeValue(ctx_warm, rw);
+            JS_FreeValue(ctx_warm, fn_w);
+            JS_RunGC(rt_warm);
+            JS_FreeContext(ctx_warm);
+            size_t warm_rt_bytes = m_warm.bytes;
+            assert(warm_rt_bytes >= nc_rt_bytes + 4096u);
+            JS_FreeRuntime(rt_warm);
+            assert(!m_warm.live && !m_warm.bytes);
+        }
+#endif
     }
 
     printf("FASTPATHS_OOM_OK trials=%u oom=%u ok=%u live=0 bytes=0\n", total_trials, total_oom,

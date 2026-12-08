@@ -2,7 +2,7 @@
 """Build matched WASI (wasm32-wasip1) peer binaries for reproducible WASM benchmarking.
 
 Builds all requested engines with the identical WASI SDK toolchain, ``-O3 -DNDEBUG``,
-and 1 MiB WASI linear stack (``-Wl,-z,stack-size=1048576``):
+and 2 MiB WASI linear stack (``-Wl,-z,stack-size=2097152``, matching upstream CMakeLists.txt):
   - ``qjs-wasm-turbo.wasm``    (QuickJS-Turbo ``WASM32_TURBO``)
   - ``qjs-wasm-portable.wasm`` (QuickJS-Turbo ``PORTABLE``)
   - ``qjs-wasm-ng.wasm``       (Unmodified pinned QuickJS-NG 0.17.0 from repo root or ``--ng-src``)
@@ -244,7 +244,7 @@ def build_bellard_wasi(bellard_src: Path, build_dir: Path, wasi_sdk: Path, out_w
         str(bellard_src / "libunicode.c"),
         str(bellard_src / "cutils.c"),
         str(main_c),
-        "-Wl,-z,stack-size=1048576",
+        "-Wl,-z,stack-size=2097152",
         "-lm",
         "-o",
         str(out_wasm),
@@ -322,7 +322,7 @@ def main(argv: list[str] | None = None) -> int:
     if "ng" in selected:
         ng_src = args.ng_src.resolve()
         extra_ng = [
-            "-DCMAKE_EXE_LINKER_FLAGS=-Wl,-z,stack-size=1048576",
+            "-DCMAKE_EXE_LINKER_FLAGS=-Wl,-z,stack-size=2097152",
             "-DQJS_BUILD_EXAMPLES=OFF",
         ]
         # When building directly from our repo root, disable vm/ subdir so stock QuickJS-NG is built.

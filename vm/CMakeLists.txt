@@ -911,7 +911,10 @@ if(QJS_BUILD_CLI)
     add_executable(qjs_exe "${QJS_UPSTREAM_DIR}/gen/repl.c" "${QJS_UPSTREAM_DIR}/gen/standalone.c"
                            "${qjs_cli_source}")
     if(CMAKE_SYSTEM_NAME STREQUAL "WASI")
-        target_link_options(qjs_exe PRIVATE -Wl,-z,stack-size=1048576)
+        # Match upstream CMakeLists.txt (2 MiB): stack_top must exceed
+        # JS_DEFAULT_STACK_SIZE (1 MiB) so update_stack_limit() keeps a non-zero
+        # linear-memory stack guard instead of disabling stack overflow checks.
+        target_link_options(qjs_exe PRIVATE -Wl,-z,stack-size=2097152)
     endif()
     add_qjs_libc_if_needed(qjs_exe)
     add_static_if_needed(qjs_exe)

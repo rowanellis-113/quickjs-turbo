@@ -1069,11 +1069,23 @@ add_test(NAME interpreter-platform-fastpaths
 add_test(NAME interpreter-platform-fastpaths-script
          COMMAND qjs_exe --script
                  "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_platform_fastpaths.js")
-add_test(NAME interpreter-platform-fastpaths-c
-         COMMAND qjs_exe "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_platform_fastpaths.js")
-set_tests_properties(
-    interpreter-platform-fastpaths-c
-    PROPERTIES ENVIRONMENT "QJS_DISABLE_INTERP_FRAME=1;QJS_DISABLE_INTERNAL_INTERP=1")
+if(CMAKE_SYSTEM_NAME STREQUAL "WASI" AND CMAKE_CROSSCOMPILING_EMULATOR)
+    set(_qjs_wasi_emu ${CMAKE_CROSSCOMPILING_EMULATOR})
+    list(GET _qjs_wasi_emu 0 _qjs_wasi_emu_bin)
+    list(REMOVE_AT _qjs_wasi_emu 0)
+    add_test(
+        NAME interpreter-platform-fastpaths-c
+        COMMAND
+            "${_qjs_wasi_emu_bin}" --env QJS_DISABLE_INTERP_FRAME=1 --env
+            QJS_DISABLE_INTERNAL_INTERP=1 ${_qjs_wasi_emu} $<TARGET_FILE:qjs_exe>
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_platform_fastpaths.js")
+else()
+    add_test(NAME interpreter-platform-fastpaths-c
+             COMMAND qjs_exe "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_platform_fastpaths.js")
+    set_tests_properties(
+        interpreter-platform-fastpaths-c
+        PROPERTIES ENVIRONMENT "QJS_DISABLE_INTERP_FRAME=1;QJS_DISABLE_INTERNAL_INTERP=1")
+endif()
 set_tests_properties(
     interpreter-platform-fastpaths interpreter-platform-fastpaths-script
     interpreter-platform-fastpaths-c

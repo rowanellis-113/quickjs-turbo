@@ -438,13 +438,12 @@ function throwsType(fn, ErrCtor, msg) {
     eq(ca.fn(3), i * 2 + 3, "IC get_field2 getter call");
   }
 
-  // Self-deleting getter & setter (must hold owned function ref during invocation)
+  // Self-deleting getter (must hold owned function ref during invocation)
   const sd = {};
   let sdHits = 0;
   Object.defineProperty(sd, "p", {
     configurable: true,
     get() { sdHits++; if (sdHits === 50) delete this.p; return sdHits; },
-    set(v) { sdHits += v; if (sdHits >= 120) delete this.p; },
   });
   for (let i = 0; i < 55; i++) {
     const r = sd.p;
@@ -452,6 +451,18 @@ function throwsType(fn, ErrCtor, msg) {
   }
   eq(sdHits, 50, "self-deleting getter stop count");
   eq(sd.p, undefined, "self-deleting getter removed");
+
+  // Self-deleting setter (real writes warm JS_IC_SETTER, delete mid-call, then assign plain data)
+  const sdSet = {};
+  let sdSetHits = 0;
+  Object.defineProperty(sdSet, "p", {
+    configurable: true,
+    set(v) { sdSetHits += v; if (sdSetHits >= 50) delete this.p; },
+  });
+  for (let i = 1; i <= 15; i++) sdSet.p = i;
+  eq(sdSetHits, 55, "self-deleting setter stop count");
+  eq(sdSet.p, 15, "self-deleting setter replaced by plain property");
+  eq(Object.getOwnPropertyDescriptor(sdSet, "p").set, undefined, "self-deleting setter removed");
 
   // Throwing getter/setter unwind + recursive getter stack overflow
   class BoomAcc {
@@ -466,7 +477,15 @@ function throwsType(fn, ErrCtor, msg) {
   }
   eq(caught, 80, "IC getter/setter exception unwind");
 
-  const rec = { get x() { return this.x; } };
+  // Use a 1024-local frame (matching tests/wasi-stack-limit.js) so QuickJS's linear-memory
+  // stack guard trips cleanly before Wasmtime's independent host call stack even when
+  // QJS_DISABLE_PROPERTY_IC=1 or QJS_DISABLE_INTERP_FRAME=1 forces C recursion.
+  const rec = {};
+  Object.defineProperty(rec, "x", {
+    get: Function(
+      "let " + Array.from({ length: 1024 }, (_, i) => "v" + i + "=0").join(",") + "; return this.x;"
+    ),
+  });
   let ovf = 0;
   for (let i = 0; i < 4; i++) {
     try { void rec.x; } catch (e) { if (e instanceof RangeError) ovf++; }
