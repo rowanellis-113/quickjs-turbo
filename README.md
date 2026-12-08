@@ -97,27 +97,27 @@ Zero JIT · `0 RWX` · 100% `quickjs.h` drop-in on [QuickJS-NG](https://github.c
 </a>
 
 <details>
-<summary>12-category summary &amp; 9 upstream test suites (55,133 PASS)</summary>
+<summary>12-category summary (Native &amp; WASM32_TURBO) &amp; 9 upstream test suites (55,133 PASS)</summary>
 
-**Linux x86-64 (GCC 13.3, CPU 2) · 100 pure JS/TS npm libraries · 100/100 digest match vs Node v24 · 79.5% of Node `--jitless` at 3.6× lower RSS (`15.3` vs `54.6 MiB`)**
+**Linux x86-64 (GCC 13.3 + `wasi-sdk-34`, CPU 2) · 100 pure JS/TS npm libraries · 100/100 digest match vs Node v24 · Native: 81.8% of Node `--jitless` at 3.5× lower RSS (`15.7` vs `54.6 MiB`) · `WASM32_TURBO` (Wasmtime 48 / Node v24 WASI): `1.33×` / `1.32×` vs WASI NG (`97/100` / `91/100`) at `22.2 MiB` RSS (2.5× lower than Node)**
 
-| Category | N | Turbo ms ↓ | vs NG ↑ | vs Bellard ↑ | vs Node ↑ |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Strings, Glob & Search | 9 | **50.3** | **1.79×** | **1.38×** | 0.64× |
-| Crypto & IDs | 9 | **32.7** | **1.53×** | **1.29×** | **1.10×** |
-| Binary & Compression | 7 | **35.8** | **1.43×** | **1.16×** | **1.05×** |
-| Web & Routing | 8 | **23.2** | **1.41×** | **1.20×** | **1.46×** |
-| Utilities & Algorithms | 8 | **32.9** | **1.36×** | **1.07×** | 0.69× |
-| Math & Geometry | 8 | **27.2** | **1.33×** | **1.13×** | 0.84× |
-| Schema & Validation | 9 | **11.7** | **1.33×** | **1.10×** | 0.82× |
-| Parsers & AST | 10 | **92.9** | **1.31×** | **1.12×** | 0.75× |
-| Date & Time | 6 | **14.9** | **1.29×** | **1.12×** | 0.72× |
-| Data Formats | 10 | **64.1** | **1.28×** | **1.10×** | 0.66× |
-| Markdown & Templates | 7 | **33.4** | **1.28×** | **1.15×** | 0.61× |
-| State & Reactivity | 9 | **23.2** | **1.14×** | **1.02×** | 0.62× |
-| **100-Library Geomean** | **100** | **32.9** | **1.37× (94/100)** | **1.15× (78/99\*)** | **79.5%** |
+| Category | N | Native ms ↓ | vs NG ↑ | vs Bel ↑ | vs Node ↑ | WASM32 ms (WT48 / Node) ↓ | vs WASI NG ↑ |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Strings, Glob & Search | 9 | **47.4** | **1.88×** | **1.44×** | 0.67× | **83.8 / 105.4** | **1.72× / 1.60×** |
+| Crypto & IDs | 9 | **31.2** | **1.57×** | **1.30×** | **1.15×** | **63.1 / 99.9** | **1.26× / 1.29×** |
+| Web & Routing | 8 | **22.6** | **1.45×** | **1.27×** | **1.52×** | **38.9 / 95.1** | **1.40× / 1.13×** |
+| Binary & Compression | 7 | **35.3** | **1.44×** | **1.17×** | **1.07×** | **69.0 / 80.2** | **1.20× / 1.49×** |
+| Utilities & Algorithms | 8 | **32.0** | **1.38×** | **1.13×** | 0.70× | **58.4 / 77.2** | **1.24× / 1.48×** |
+| Schema & Validation | 9 | **11.3** | **1.35×** | **1.14×** | 0.85× | **18.8 / 43.7** | **1.30× / 1.42×** |
+| Math & Geometry | 8 | **26.6** | **1.35×** | **1.15×** | 0.85× | **47.3 / 67.8** | **1.27× / 1.39×** |
+| Markdown & Templates | 7 | **32.4** | **1.33×** | **1.20×** | 0.64× | **51.0 / 98.1** | **1.37× / 1.39×** |
+| Data Formats | 10 | **63.3** | **1.32×** | **1.12×** | 0.67× | **99.3 / 130.8** | **1.34× / 1.33×** |
+| Parsers & AST | 10 | **95.6** | **1.27×** | **1.10×** | 0.72× | **148.4 / 156.8** | **1.25× / 1.19×** |
+| Date & Time | 6 | **14.9** | **1.27×** | **1.11×** | 0.69× | **20.5 / 56.5** | **1.34× / 1.13×** |
+| State & Reactivity | 9 | **21.1** | **1.21×** | **1.11×** | 0.68× | **32.1 / 85.0** | **1.30× / 1.09×** |
+| **100-Library Geomean** | **100** | **32.0** | **1.39× (96/100)** | **1.18× (86/99\*)** | **81.8%** | **53.9 / 88.7** | **1.33× / 1.32×** |
 
-<sub>\* Bellard QuickJS completes 99/100 packages: `p-queue` fails with `ReferenceError: 'DOMException' is not defined` (Turbo, QuickJS-NG 0.17, and Node v24 complete 100/100).</sub>
+<sub>\* Bellard QuickJS completes 99/100 packages: `p-queue` fails with `ReferenceError: 'DOMException' is not defined` (Native Turbo, `WASM32_TURBO`, QuickJS-NG 0.17, and Node v24 complete 100/100; WASI `dayjs` verified under `TZ=UTC`). `WASM32_TURBO` also beats `WASM PORTABLE` (`1.10×` / `90/100` on Wasmtime 48; `1.27×` / `85/100` on Node v24 WASI) and reaches `82.6%` of Native QuickJS-NG 0.17 inside Wasmtime 48.</sub>
 
 Unmodified Tier-1 upstream test suites: **9/9 PASS** (`55,133` assertions across `big.js`, `bignumber.js`, `decimal.js`, `smol-toml`, `ms`, `p-limit`, `path-to-regexp`, `clsx`, `dequal`).
 

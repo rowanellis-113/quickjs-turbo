@@ -1,116 +1,169 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 380" width="840" height="380" role="img" aria-label="QuickJS-Turbo Real-World JS · 100 npm Packages Benchmarks">
-  <rect width="840" height="380" rx="12" fill="#ffffff"/>
-  <text x="14" y="22" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="700">Real-World JS · 100 npm Packages</text>
-  <text x="826" y="22" fill="#59636e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="10.5" text-anchor="end">Linux x86-64 · GCC 13.3 · 100/100 verified · 55,133 upstream tests</text>
-  <rect x="12.0" y="34.0" width="356.0" height="152.0" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
-  <text x="26.0" y="57.0" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="700">100-Lib Geomean (ms)</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 488" width="840" height="488" role="img" aria-label="QuickJS-Turbo Real-World JS · 100 npm Packages Benchmarks (Native and WASM32_TURBO)">
+  <rect width="840" height="488" rx="12" fill="#ffffff"/>
+  <text x="14" y="22" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="700">Real-World JS · 100 npm Packages (Native &amp; WASM32)</text>
+  <text x="826" y="22" fill="#59636e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="10.2" text-anchor="end">Linux x86-64 · GCC 13.3 + wasi-sdk-34 · 100/100 verified · 55,133 upstream tests</text>
+  <rect x="12.0" y="34.0" width="376.0" height="142.0" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <text x="26.0" y="57.0" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="700">100-Lib Geomean · Native (ms)</text>
   <text x="26.0" y="73.0" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.5">Lower is better (↓ body_ms)</text>
-  <rect x="201.5" y="45.0" width="152.5" height="20" rx="10" fill="#dafbe1" stroke="#aceebb" stroke-width="1"/>
-  <text x="277.8" y="58.5" fill="#116329" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="10.5" font-weight="700" text-anchor="middle">1.37× NG · 79.5% Node</text>
-  <text x="26.0" y="96.0" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11.5" font-weight="700">QuickJS-Turbo</text>
-  <rect x="134.0" y="86.0" width="148.0" height="12" rx="4" fill="#eaeef2"/>
-  <rect x="134.0" y="86.0" width="108.2" height="12" rx="4" fill="#d97706"/>
-  <text x="354.0" y="96.0" fill="#b45309" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="11" font-weight="700" text-anchor="end">32.9 ms</text>
-  <text x="26.0" y="120.0" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11.5" font-weight="500">Node --jitless</text>
-  <rect x="134.0" y="110.0" width="148.0" height="12" rx="4" fill="#eaeef2"/>
-  <rect x="134.0" y="110.0" width="86.1" height="12" rx="4" fill="#0969da"/>
-  <text x="354.0" y="120.0" fill="#59636e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="11" font-weight="500" text-anchor="end">26.1 ms</text>
-  <text x="26.0" y="144.0" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11.5" font-weight="500">Bellard 260604</text>
-  <rect x="134.0" y="134.0" width="148.0" height="12" rx="4" fill="#eaeef2"/>
-  <rect x="134.0" y="134.0" width="126.7" height="12" rx="4" fill="#6e7781"/>
-  <text x="354.0" y="144.0" fill="#59636e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="11" font-weight="500" text-anchor="end">38.5 ms</text>
-  <text x="26.0" y="168.0" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11.5" font-weight="500">QuickJS-NG 0.17</text>
-  <rect x="134.0" y="158.0" width="148.0" height="12" rx="4" fill="#eaeef2"/>
-  <rect x="134.0" y="158.0" width="148.0" height="12" rx="4" fill="#8c959f"/>
-  <text x="354.0" y="168.0" fill="#59636e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="11" font-weight="500" text-anchor="end">45.0 ms</text>
-  <rect x="12.0" y="198.0" width="356.0" height="144.0" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
-  <text x="26.0" y="221.0" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="700">Median Peak RSS (MiB)</text>
-  <text x="26.0" y="237.0" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.5">Lower is better (↓ 100-lib median)</text>
-  <rect x="221.0" y="209.0" width="133.0" height="20" rx="10" fill="#dafbe1" stroke="#aceebb" stroke-width="1"/>
-  <text x="287.5" y="222.5" fill="#116329" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="10.5" font-weight="700" text-anchor="middle">3.6× lower vs Node</text>
-  <text x="26.0" y="259.0" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11.5" font-weight="700">QuickJS-Turbo</text>
-  <rect x="134.0" y="249.0" width="148.0" height="12" rx="4" fill="#eaeef2"/>
-  <rect x="134.0" y="249.0" width="41.3" height="12" rx="4" fill="#d97706"/>
-  <text x="354.0" y="259.0" fill="#b45309" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="11" font-weight="700" text-anchor="end">15.2 MiB</text>
-  <text x="26.0" y="281.5" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11.5" font-weight="500">QuickJS-NG 0.17</text>
-  <rect x="134.0" y="271.5" width="148.0" height="12" rx="4" fill="#eaeef2"/>
-  <rect x="134.0" y="271.5" width="41.3" height="12" rx="4" fill="#8c959f"/>
-  <text x="354.0" y="281.5" fill="#59636e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="11" font-weight="500" text-anchor="end">15.2 MiB</text>
-  <text x="26.0" y="304.0" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11.5" font-weight="500">Bellard 260604</text>
-  <rect x="134.0" y="294.0" width="148.0" height="12" rx="4" fill="#eaeef2"/>
-  <rect x="134.0" y="294.0" width="41.3" height="12" rx="4" fill="#6e7781"/>
-  <text x="354.0" y="304.0" fill="#59636e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="11" font-weight="500" text-anchor="end">15.2 MiB</text>
-  <text x="26.0" y="326.5" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11.5" font-weight="500">Node --jitless</text>
-  <rect x="134.0" y="316.5" width="148.0" height="12" rx="4" fill="#eaeef2"/>
-  <rect x="134.0" y="316.5" width="148.0" height="12" rx="4" fill="#0969da"/>
-  <text x="354.0" y="326.5" fill="#59636e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="11" font-weight="500" text-anchor="end">54.6 MiB</text>
-  <rect x="380.0" y="34.0" width="448.0" height="308.0" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
-  <text x="394.0" y="57.0" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="700">12 Categories vs QuickJS-NG</text>
-  <text x="394.0" y="73.0" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.5">Geomean speedup (× ↑) · right: vs Node --jitless</text>
-  <rect x="713.5" y="45.0" width="100.5" height="20" rx="10" fill="#dafbe1" stroke="#aceebb" stroke-width="1"/>
-  <text x="763.8" y="58.5" fill="#116329" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="10.5" font-weight="700" text-anchor="middle">94/100 faster</text>
-  <text x="394.0" y="96.5" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.8" font-weight="500">Strings, Glob &amp; Search</text>
-  <rect x="542.0" y="87.5" width="152.0" height="10.5" rx="3.5" fill="#eaeef2"/>
-  <rect x="542.0" y="87.5" width="152.0" height="10.5" rx="3.5" fill="#d97706"/>
-  <text x="764.0" y="96.5" fill="#b45309" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="10.5" font-weight="700" text-anchor="end">1.79×</text>
-  <text x="814.0" y="96.5" fill="#59636e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="9.8" font-weight="600" text-anchor="end">0.63×N</text>
-  <text x="394.0" y="116.5" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.8" font-weight="500">Crypto &amp; IDs</text>
-  <rect x="542.0" y="107.5" width="152.0" height="10.5" rx="3.5" fill="#eaeef2"/>
-  <rect x="542.0" y="107.5" width="129.9" height="10.5" rx="3.5" fill="#d97706"/>
-  <text x="764.0" y="116.5" fill="#b45309" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="10.5" font-weight="700" text-anchor="end">1.53×</text>
-  <text x="814.0" y="116.5" fill="#116329" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="9.8" font-weight="600" text-anchor="end">1.10×N</text>
-  <text x="394.0" y="136.5" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.8" font-weight="500">Binary &amp; Compression</text>
-  <rect x="542.0" y="127.5" width="152.0" height="10.5" rx="3.5" fill="#eaeef2"/>
-  <rect x="542.0" y="127.5" width="121.4" height="10.5" rx="3.5" fill="#d97706"/>
-  <text x="764.0" y="136.5" fill="#b45309" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="10.5" font-weight="700" text-anchor="end">1.43×</text>
-  <text x="814.0" y="136.5" fill="#116329" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="9.8" font-weight="600" text-anchor="end">1.05×N</text>
-  <text x="394.0" y="156.5" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.8" font-weight="500">Web &amp; Routing</text>
-  <rect x="542.0" y="147.5" width="152.0" height="10.5" rx="3.5" fill="#eaeef2"/>
-  <rect x="542.0" y="147.5" width="119.7" height="10.5" rx="3.5" fill="#d97706"/>
-  <text x="764.0" y="156.5" fill="#b45309" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="10.5" font-weight="700" text-anchor="end">1.41×</text>
-  <text x="814.0" y="156.5" fill="#116329" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="9.8" font-weight="600" text-anchor="end">1.46×N</text>
-  <text x="394.0" y="176.5" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.8" font-weight="500">Utilities &amp; Algorithms</text>
-  <rect x="542.0" y="167.5" width="152.0" height="10.5" rx="3.5" fill="#eaeef2"/>
-  <rect x="542.0" y="167.5" width="115.5" height="10.5" rx="3.5" fill="#d97706"/>
-  <text x="764.0" y="176.5" fill="#b45309" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="10.5" font-weight="700" text-anchor="end">1.36×</text>
-  <text x="814.0" y="176.5" fill="#59636e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="9.8" font-weight="600" text-anchor="end">0.69×N</text>
-  <text x="394.0" y="196.5" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.8" font-weight="500">Math &amp; Geometry</text>
-  <rect x="542.0" y="187.5" width="152.0" height="10.5" rx="3.5" fill="#eaeef2"/>
-  <rect x="542.0" y="187.5" width="112.9" height="10.5" rx="3.5" fill="#d97706"/>
-  <text x="764.0" y="196.5" fill="#b45309" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="10.5" font-weight="700" text-anchor="end">1.33×</text>
-  <text x="814.0" y="196.5" fill="#59636e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="9.8" font-weight="600" text-anchor="end">0.84×N</text>
-  <text x="394.0" y="216.5" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.8" font-weight="500">Schema &amp; Validation</text>
-  <rect x="542.0" y="207.5" width="152.0" height="10.5" rx="3.5" fill="#eaeef2"/>
-  <rect x="542.0" y="207.5" width="112.9" height="10.5" rx="3.5" fill="#d97706"/>
-  <text x="764.0" y="216.5" fill="#b45309" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="10.5" font-weight="700" text-anchor="end">1.33×</text>
-  <text x="814.0" y="216.5" fill="#59636e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="9.8" font-weight="600" text-anchor="end">0.82×N</text>
-  <text x="394.0" y="236.5" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.8" font-weight="500">Parsers &amp; AST</text>
-  <rect x="542.0" y="227.5" width="152.0" height="10.5" rx="3.5" fill="#eaeef2"/>
-  <rect x="542.0" y="227.5" width="111.2" height="10.5" rx="3.5" fill="#d97706"/>
-  <text x="764.0" y="236.5" fill="#b45309" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="10.5" font-weight="700" text-anchor="end">1.31×</text>
-  <text x="814.0" y="236.5" fill="#59636e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="9.8" font-weight="600" text-anchor="end">0.75×N</text>
-  <text x="394.0" y="256.5" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.8" font-weight="500">Date &amp; Time</text>
-  <rect x="542.0" y="247.5" width="152.0" height="10.5" rx="3.5" fill="#eaeef2"/>
-  <rect x="542.0" y="247.5" width="109.5" height="10.5" rx="3.5" fill="#d97706"/>
-  <text x="764.0" y="256.5" fill="#b45309" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="10.5" font-weight="700" text-anchor="end">1.29×</text>
-  <text x="814.0" y="256.5" fill="#59636e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="9.8" font-weight="600" text-anchor="end">0.72×N</text>
-  <text x="394.0" y="276.5" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.8" font-weight="500">Data Formats</text>
-  <rect x="542.0" y="267.5" width="152.0" height="10.5" rx="3.5" fill="#eaeef2"/>
-  <rect x="542.0" y="267.5" width="108.7" height="10.5" rx="3.5" fill="#d97706"/>
-  <text x="764.0" y="276.5" fill="#b45309" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="10.5" font-weight="700" text-anchor="end">1.28×</text>
-  <text x="814.0" y="276.5" fill="#59636e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="9.8" font-weight="600" text-anchor="end">0.66×N</text>
-  <text x="394.0" y="296.5" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.8" font-weight="500">Markdown &amp; Templates</text>
-  <rect x="542.0" y="287.5" width="152.0" height="10.5" rx="3.5" fill="#eaeef2"/>
-  <rect x="542.0" y="287.5" width="108.7" height="10.5" rx="3.5" fill="#d97706"/>
-  <text x="764.0" y="296.5" fill="#b45309" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="10.5" font-weight="700" text-anchor="end">1.28×</text>
-  <text x="814.0" y="296.5" fill="#59636e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="9.8" font-weight="600" text-anchor="end">0.61×N</text>
-  <text x="394.0" y="316.5" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.8" font-weight="500">State &amp; Reactivity</text>
-  <rect x="542.0" y="307.5" width="152.0" height="10.5" rx="3.5" fill="#eaeef2"/>
-  <rect x="542.0" y="307.5" width="96.8" height="10.5" rx="3.5" fill="#d97706"/>
-  <text x="764.0" y="316.5" fill="#b45309" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="10.5" font-weight="700" text-anchor="end">1.14×</text>
-  <text x="814.0" y="316.5" fill="#59636e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="9.8" font-weight="600" text-anchor="end">0.62×N</text>
-  <line x1="626.9" y1="84.0" x2="626.9" y2="323.0" stroke="#1f2328" stroke-opacity="0.35" stroke-width="1" stroke-dasharray="2,2"/>
-  <text x="626.9" y="333.5" fill="#59636e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="9" text-anchor="middle">1.0× NG</text>
-  <rect x="12" y="352.0" width="816" height="24" rx="6" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
-  <text x="420.0" y="367.5" fill="#59636e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="10.2" text-anchor="middle">100/100 match vs Node v24  ·  1.37× NG (94/100)  ·  1.15× Bellard (78/99; p-queue compat skip)  ·  79.5% Node --jitless  ·  55,133 upstream PASS</text>
+  <rect x="221.5" y="45.0" width="152.5" height="20" rx="10" fill="#dafbe1" stroke="#aceebb" stroke-width="1"/>
+  <text x="297.8" y="58.5" fill="#116329" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="10.5" font-weight="700" text-anchor="middle">1.39× NG · 81.8% Node</text>
+  <text x="26.0" y="95.0" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11.5" font-weight="700">QuickJS-Turbo</text>
+  <rect x="134.0" y="85.0" width="168.0" height="12" rx="4" fill="#eaeef2"/>
+  <rect x="134.0" y="85.0" width="120.5" height="12" rx="4" fill="#d97706"/>
+  <text x="374.0" y="95.0" fill="#b45309" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="11" font-weight="700" text-anchor="end">32.0 ms</text>
+  <text x="26.0" y="117.0" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11.5" font-weight="500">Node --jitless</text>
+  <rect x="134.0" y="107.0" width="168.0" height="12" rx="4" fill="#eaeef2"/>
+  <rect x="134.0" y="107.0" width="98.6" height="12" rx="4" fill="#0969da"/>
+  <text x="374.0" y="117.0" fill="#59636e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="11" font-weight="500" text-anchor="end">26.1 ms</text>
+  <text x="26.0" y="139.0" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11.5" font-weight="500">Bellard 260604</text>
+  <rect x="134.0" y="129.0" width="168.0" height="12" rx="4" fill="#eaeef2"/>
+  <rect x="134.0" y="129.0" width="145.2" height="12" rx="4" fill="#6e7781"/>
+  <text x="374.0" y="139.0" fill="#59636e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="11" font-weight="500" text-anchor="end">38.5 ms</text>
+  <text x="26.0" y="161.0" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11.5" font-weight="500">QuickJS-NG 0.17</text>
+  <rect x="134.0" y="151.0" width="168.0" height="12" rx="4" fill="#eaeef2"/>
+  <rect x="134.0" y="151.0" width="168.0" height="12" rx="4" fill="#8c959f"/>
+  <text x="374.0" y="161.0" fill="#59636e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="11" font-weight="500" text-anchor="end">44.6 ms</text>
+  <rect x="12.0" y="186.0" width="376.0" height="118.0" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <text x="26.0" y="209.0" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="700">100-Lib Geomean · WASM32 (ms)</text>
+  <text x="26.0" y="225.0" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.5">Lower is better (↓ WT48 / Node v24 WASI)</text>
+  <rect x="273.5" y="197.0" width="100.5" height="20" rx="10" fill="#dafbe1" stroke="#aceebb" stroke-width="1"/>
+  <text x="323.8" y="210.5" fill="#116329" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="10.5" font-weight="700" text-anchor="middle">1.33× WASI NG</text>
+  <text x="26.0" y="246.0" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11.5" font-weight="700">WASM32_TURBO</text>
+  <rect x="134.0" y="236.0" width="140.0" height="12" rx="4" fill="#eaeef2"/>
+  <rect x="134.0" y="236.0" width="105.3" height="12" rx="4" fill="#0284c7"/>
+  <text x="374.0" y="246.0" fill="#0284c7" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="11" font-weight="700" text-anchor="end">53.9 / 88.7</text>
+  <text x="26.0" y="267.5" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11.5" font-weight="500">WASM PORTABLE</text>
+  <rect x="134.0" y="257.5" width="140.0" height="12" rx="4" fill="#eaeef2"/>
+  <rect x="134.0" y="257.5" width="116.0" height="12" rx="4" fill="#6e7781"/>
+  <text x="374.0" y="267.5" fill="#59636e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="11" font-weight="500" text-anchor="end">59.4 / 112.3</text>
+  <text x="26.0" y="289.0" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11.5" font-weight="500">WASI NG 0.17</text>
+  <rect x="134.0" y="279.0" width="140.0" height="12" rx="4" fill="#eaeef2"/>
+  <rect x="134.0" y="279.0" width="140.0" height="12" rx="4" fill="#8c959f"/>
+  <text x="374.0" y="289.0" fill="#59636e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="11" font-weight="500" text-anchor="end">71.7 / 117.0</text>
+  <rect x="12.0" y="314.0" width="376.0" height="128.0" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <text x="26.0" y="337.0" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="700">Median Peak RSS (MiB)</text>
+  <text x="26.0" y="353.0" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.5">Lower is better (↓ 100-lib median)</text>
+  <rect x="234.5" y="325.0" width="139.5" height="20" rx="10" fill="#dafbe1" stroke="#aceebb" stroke-width="1"/>
+  <text x="304.2" y="338.5" fill="#116329" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="10.5" font-weight="700" text-anchor="middle">3.5× / 2.5× vs Node</text>
+  <text x="26.0" y="373.0" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11.5" font-weight="700">QuickJS-Turbo</text>
+  <rect x="134.0" y="363.0" width="168.0" height="12" rx="4" fill="#eaeef2"/>
+  <rect x="134.0" y="363.0" width="48.3" height="12" rx="4" fill="#d97706"/>
+  <text x="374.0" y="373.0" fill="#b45309" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="11" font-weight="700" text-anchor="end">15.7 MiB</text>
+  <text x="26.0" y="392.5" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11.5" font-weight="700">WASM32 (WT48)</text>
+  <rect x="134.0" y="382.5" width="168.0" height="12" rx="4" fill="#eaeef2"/>
+  <rect x="134.0" y="382.5" width="68.4" height="12" rx="4" fill="#0284c7"/>
+  <text x="374.0" y="392.5" fill="#0284c7" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="11" font-weight="700" text-anchor="end">22.2 MiB</text>
+  <text x="26.0" y="412.0" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11.5" font-weight="500">QuickJS-NG 0.17</text>
+  <rect x="134.0" y="402.0" width="168.0" height="12" rx="4" fill="#eaeef2"/>
+  <rect x="134.0" y="402.0" width="48.3" height="12" rx="4" fill="#8c959f"/>
+  <text x="374.0" y="412.0" fill="#59636e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="11" font-weight="500" text-anchor="end">15.7 MiB</text>
+  <text x="26.0" y="431.5" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11.5" font-weight="500">Node --jitless</text>
+  <rect x="134.0" y="421.5" width="168.0" height="12" rx="4" fill="#eaeef2"/>
+  <rect x="134.0" y="421.5" width="168.0" height="12" rx="4" fill="#0969da"/>
+  <text x="374.0" y="431.5" fill="#59636e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="11" font-weight="500" text-anchor="end">54.6 MiB</text>
+  <rect x="398.0" y="34.0" width="430.0" height="408.0" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <text x="412.0" y="57.0" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="700">12 Categories · Native &amp; WASM32 vs NG</text>
+  <text x="412.0" y="73.0" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.5">Speedup (× ↑) · amber: Native · cyan: WASM32 (WT48)</text>
+  <rect x="700.5" y="45.0" width="113.5" height="20" rx="10" fill="#dafbe1" stroke="#aceebb" stroke-width="1"/>
+  <text x="757.2" y="58.5" fill="#116329" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="10.5" font-weight="700" text-anchor="middle">96/100 · 97/100</text>
+  <text x="412.0" y="101.0" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.6" font-weight="500">Strings, Glob &amp; Search</text>
+  <rect x="550.0" y="89.0" width="122.0" height="8.0" rx="3" fill="#eaeef2"/>
+  <rect x="550.0" y="89.0" width="122.0" height="8.0" rx="3" fill="#d97706"/>
+  <rect x="550.0" y="99.0" width="122.0" height="7.0" rx="2.5" fill="#eaeef2"/>
+  <rect x="550.0" y="99.0" width="111.8" height="7.0" rx="2.5" fill="#0284c7"/>
+  <text x="732.0" y="101.0" fill="#b45309" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="10.2" font-weight="700" text-anchor="end">1.88×</text>
+  <text x="778.0" y="101.0" fill="#0284c7" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="9.8" font-weight="700" text-anchor="end">1.72×W</text>
+  <text x="816.0" y="101.0" fill="#59636e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="9.6" font-weight="600" text-anchor="end">0.67×N</text>
+  <text x="412.0" y="129.0" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.6" font-weight="500">Crypto &amp; IDs</text>
+  <rect x="550.0" y="117.0" width="122.0" height="8.0" rx="3" fill="#eaeef2"/>
+  <rect x="550.0" y="117.0" width="101.7" height="8.0" rx="3" fill="#d97706"/>
+  <rect x="550.0" y="127.0" width="122.0" height="7.0" rx="2.5" fill="#eaeef2"/>
+  <rect x="550.0" y="127.0" width="81.8" height="7.0" rx="2.5" fill="#0284c7"/>
+  <text x="732.0" y="129.0" fill="#b45309" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="10.2" font-weight="700" text-anchor="end">1.57×</text>
+  <text x="778.0" y="129.0" fill="#0284c7" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="9.8" font-weight="700" text-anchor="end">1.26×W</text>
+  <text x="816.0" y="129.0" fill="#116329" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="9.6" font-weight="600" text-anchor="end">1.15×N</text>
+  <text x="412.0" y="157.0" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.6" font-weight="500">Web &amp; Routing</text>
+  <rect x="550.0" y="145.0" width="122.0" height="8.0" rx="3" fill="#eaeef2"/>
+  <rect x="550.0" y="145.0" width="93.9" height="8.0" rx="3" fill="#d97706"/>
+  <rect x="550.0" y="155.0" width="122.0" height="7.0" rx="2.5" fill="#eaeef2"/>
+  <rect x="550.0" y="155.0" width="90.8" height="7.0" rx="2.5" fill="#0284c7"/>
+  <text x="732.0" y="157.0" fill="#b45309" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="10.2" font-weight="700" text-anchor="end">1.45×</text>
+  <text x="778.0" y="157.0" fill="#0284c7" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="9.8" font-weight="700" text-anchor="end">1.40×W</text>
+  <text x="816.0" y="157.0" fill="#116329" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="9.6" font-weight="600" text-anchor="end">1.52×N</text>
+  <text x="412.0" y="185.0" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.6" font-weight="500">Binary &amp; Compression</text>
+  <rect x="550.0" y="173.0" width="122.0" height="8.0" rx="3" fill="#eaeef2"/>
+  <rect x="550.0" y="173.0" width="93.3" height="8.0" rx="3" fill="#d97706"/>
+  <rect x="550.0" y="183.0" width="122.0" height="7.0" rx="2.5" fill="#eaeef2"/>
+  <rect x="550.0" y="183.0" width="77.5" height="7.0" rx="2.5" fill="#0284c7"/>
+  <text x="732.0" y="185.0" fill="#b45309" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="10.2" font-weight="700" text-anchor="end">1.44×</text>
+  <text x="778.0" y="185.0" fill="#0284c7" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="9.8" font-weight="700" text-anchor="end">1.20×W</text>
+  <text x="816.0" y="185.0" fill="#116329" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="9.6" font-weight="600" text-anchor="end">1.07×N</text>
+  <text x="412.0" y="213.0" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.6" font-weight="500">Utilities &amp; Algorithms</text>
+  <rect x="550.0" y="201.0" width="122.0" height="8.0" rx="3" fill="#eaeef2"/>
+  <rect x="550.0" y="201.0" width="89.4" height="8.0" rx="3" fill="#d97706"/>
+  <rect x="550.0" y="211.0" width="122.0" height="7.0" rx="2.5" fill="#eaeef2"/>
+  <rect x="550.0" y="211.0" width="80.2" height="7.0" rx="2.5" fill="#0284c7"/>
+  <text x="732.0" y="213.0" fill="#b45309" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="10.2" font-weight="700" text-anchor="end">1.38×</text>
+  <text x="778.0" y="213.0" fill="#0284c7" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="9.8" font-weight="700" text-anchor="end">1.24×W</text>
+  <text x="816.0" y="213.0" fill="#59636e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="9.6" font-weight="600" text-anchor="end">0.70×N</text>
+  <text x="412.0" y="241.0" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.6" font-weight="500">Schema &amp; Validation</text>
+  <rect x="550.0" y="229.0" width="122.0" height="8.0" rx="3" fill="#eaeef2"/>
+  <rect x="550.0" y="229.0" width="87.6" height="8.0" rx="3" fill="#d97706"/>
+  <rect x="550.0" y="239.0" width="122.0" height="7.0" rx="2.5" fill="#eaeef2"/>
+  <rect x="550.0" y="239.0" width="84.5" height="7.0" rx="2.5" fill="#0284c7"/>
+  <text x="732.0" y="241.0" fill="#b45309" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="10.2" font-weight="700" text-anchor="end">1.35×</text>
+  <text x="778.0" y="241.0" fill="#0284c7" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="9.8" font-weight="700" text-anchor="end">1.30×W</text>
+  <text x="816.0" y="241.0" fill="#59636e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="9.6" font-weight="600" text-anchor="end">0.85×N</text>
+  <text x="412.0" y="269.0" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.6" font-weight="500">Math &amp; Geometry</text>
+  <rect x="550.0" y="257.0" width="122.0" height="8.0" rx="3" fill="#eaeef2"/>
+  <rect x="550.0" y="257.0" width="87.6" height="8.0" rx="3" fill="#d97706"/>
+  <rect x="550.0" y="267.0" width="122.0" height="7.0" rx="2.5" fill="#eaeef2"/>
+  <rect x="550.0" y="267.0" width="82.5" height="7.0" rx="2.5" fill="#0284c7"/>
+  <text x="732.0" y="269.0" fill="#b45309" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="10.2" font-weight="700" text-anchor="end">1.35×</text>
+  <text x="778.0" y="269.0" fill="#0284c7" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="9.8" font-weight="700" text-anchor="end">1.27×W</text>
+  <text x="816.0" y="269.0" fill="#59636e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="9.6" font-weight="600" text-anchor="end">0.85×N</text>
+  <text x="412.0" y="297.0" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.6" font-weight="500">Markdown &amp; Templates</text>
+  <rect x="550.0" y="285.0" width="122.0" height="8.0" rx="3" fill="#eaeef2"/>
+  <rect x="550.0" y="285.0" width="86.3" height="8.0" rx="3" fill="#d97706"/>
+  <rect x="550.0" y="295.0" width="122.0" height="7.0" rx="2.5" fill="#eaeef2"/>
+  <rect x="550.0" y="295.0" width="89.1" height="7.0" rx="2.5" fill="#0284c7"/>
+  <text x="732.0" y="297.0" fill="#b45309" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="10.2" font-weight="700" text-anchor="end">1.33×</text>
+  <text x="778.0" y="297.0" fill="#0284c7" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="9.8" font-weight="700" text-anchor="end">1.37×W</text>
+  <text x="816.0" y="297.0" fill="#59636e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="9.6" font-weight="600" text-anchor="end">0.64×N</text>
+  <text x="412.0" y="325.0" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.6" font-weight="500">Data Formats</text>
+  <rect x="550.0" y="313.0" width="122.0" height="8.0" rx="3" fill="#eaeef2"/>
+  <rect x="550.0" y="313.0" width="85.4" height="8.0" rx="3" fill="#d97706"/>
+  <rect x="550.0" y="323.0" width="122.0" height="7.0" rx="2.5" fill="#eaeef2"/>
+  <rect x="550.0" y="323.0" width="86.7" height="7.0" rx="2.5" fill="#0284c7"/>
+  <text x="732.0" y="325.0" fill="#b45309" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="10.2" font-weight="700" text-anchor="end">1.32×</text>
+  <text x="778.0" y="325.0" fill="#0284c7" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="9.8" font-weight="700" text-anchor="end">1.34×W</text>
+  <text x="816.0" y="325.0" fill="#59636e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="9.6" font-weight="600" text-anchor="end">0.67×N</text>
+  <text x="412.0" y="353.0" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.6" font-weight="500">Parsers &amp; AST</text>
+  <rect x="550.0" y="341.0" width="122.0" height="8.0" rx="3" fill="#eaeef2"/>
+  <rect x="550.0" y="341.0" width="82.3" height="8.0" rx="3" fill="#d97706"/>
+  <rect x="550.0" y="351.0" width="122.0" height="7.0" rx="2.5" fill="#eaeef2"/>
+  <rect x="550.0" y="351.0" width="81.2" height="7.0" rx="2.5" fill="#0284c7"/>
+  <text x="732.0" y="353.0" fill="#b45309" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="10.2" font-weight="700" text-anchor="end">1.27×</text>
+  <text x="778.0" y="353.0" fill="#0284c7" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="9.8" font-weight="700" text-anchor="end">1.25×W</text>
+  <text x="816.0" y="353.0" fill="#59636e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="9.6" font-weight="600" text-anchor="end">0.72×N</text>
+  <text x="412.0" y="381.0" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.6" font-weight="500">Date &amp; Time</text>
+  <rect x="550.0" y="369.0" width="122.0" height="8.0" rx="3" fill="#eaeef2"/>
+  <rect x="550.0" y="369.0" width="82.2" height="8.0" rx="3" fill="#d97706"/>
+  <rect x="550.0" y="379.0" width="122.0" height="7.0" rx="2.5" fill="#eaeef2"/>
+  <rect x="550.0" y="379.0" width="86.8" height="7.0" rx="2.5" fill="#0284c7"/>
+  <text x="732.0" y="381.0" fill="#b45309" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="10.2" font-weight="700" text-anchor="end">1.27×</text>
+  <text x="778.0" y="381.0" fill="#0284c7" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="9.8" font-weight="700" text-anchor="end">1.34×W</text>
+  <text x="816.0" y="381.0" fill="#59636e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="9.6" font-weight="600" text-anchor="end">0.69×N</text>
+  <text x="412.0" y="409.0" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.6" font-weight="500">State &amp; Reactivity</text>
+  <rect x="550.0" y="397.0" width="122.0" height="8.0" rx="3" fill="#eaeef2"/>
+  <rect x="550.0" y="397.0" width="78.6" height="8.0" rx="3" fill="#d97706"/>
+  <rect x="550.0" y="407.0" width="122.0" height="7.0" rx="2.5" fill="#eaeef2"/>
+  <rect x="550.0" y="407.0" width="84.3" height="7.0" rx="2.5" fill="#0284c7"/>
+  <text x="732.0" y="409.0" fill="#b45309" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="10.2" font-weight="700" text-anchor="end">1.21×</text>
+  <text x="778.0" y="409.0" fill="#0284c7" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="9.8" font-weight="700" text-anchor="end">1.30×W</text>
+  <text x="816.0" y="409.0" fill="#59636e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="9.6" font-weight="600" text-anchor="end">0.68×N</text>
+  <line x1="614.8" y1="85.0" x2="614.8" y2="418.0" stroke="#1f2328" stroke-opacity="0.35" stroke-width="1" stroke-dasharray="2,2"/>
+  <text x="614.8" y="430.0" fill="#59636e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="9" text-anchor="middle">1.0× NG</text>
+  <rect x="12" y="452.0" width="816" height="24" rx="6" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <text x="420.0" y="467.5" fill="#59636e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="9.8" text-anchor="middle">100/100 verified (Native &amp; WASI)  ·  Native: 1.39× NG (96/100) · 81.8% Node  ·  WASM32: 1.33× WASI NG (97/100 WT48) · 1.32× (Node v24) · 82.6% Nat NG</text>
 </svg>
