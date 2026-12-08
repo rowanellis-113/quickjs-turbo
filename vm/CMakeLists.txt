@@ -1052,6 +1052,13 @@ if(QJS_BUILD_CLI)
     target_include_directories(qjs_cli_backend_probe PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}"
                                                              "${QJS_UPSTREAM_DIR}")
     target_compile_definitions(qjs_cli_backend_probe PRIVATE ${qjs_defines})
+    if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+        # Override explicit -flto / -flto=thin in CMAKE_C_FLAGS so the private non-linked
+        # probe object is always emitted as a plain object (never LLVM/GCC bitcode).
+        target_compile_options(qjs_cli_backend_probe PRIVATE -fno-lto)
+    elseif(MSVC)
+        target_compile_options(qjs_cli_backend_probe PRIVATE /GL-)
+    endif()
     set_target_properties(
         qjs_cli_backend_probe
         PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF

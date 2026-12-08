@@ -2219,6 +2219,7 @@ class DockerBenchEnvTests(unittest.TestCase):
         self.assertIn("qjs-cli-build-receipt.json", wasi_src)
         self.assertIn("WriteCliBuildReceipt.cmake", cmake_src)
         self.assertIn("qjs_cli_backend_probe", cmake_src)
+        self.assertIn("target_compile_options(qjs_cli_backend_probe PRIVATE -fno-lto)", cmake_src)
         self.assertIn("verify_wasi_ubsan_subset.py", ci_src)
 
         with tempfile.TemporaryDirectory() as tmp:
