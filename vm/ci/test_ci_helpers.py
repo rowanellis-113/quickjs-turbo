@@ -2023,6 +2023,26 @@ class DockerBenchEnvTests(unittest.TestCase):
         self.assertIn("-DQJS_SANITIZE_NATIVE_VM=ON", stab_src)
         self.assertIn("sanitizers-arm64-native:", stab_src)
         self.assertIn("WASM32_TURBO UBSan-trap", stab_src)
+        dbg_src = (repo_root / ".github" / "workflows" / "debugger.yml").read_text(encoding="utf-8")
+        self.assertIn("arena-asan-default-bypass", dbg_src)
+
+        # P1-1: backport-core.py must detect Clang __has_feature(address_sanitizer) as well as GCC.
+        bp_src = (repo_root / "vm" / "tools" / "common" / "backports" / "backport-core.py").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("__has_feature(address_sanitizer)", bp_src)
+        self.assertIn("QJS_COMPILER_HAS_ASAN", bp_src)
+
+        # P1-2 & P2: InterpreterTests.cmake must forward WASI --env for all 4 hybrid-gc modes,
+        # assert guest-reported mode (3/0/2/1), and wrap arena tests via run_stability_test.py.
+        tests_cmake = (repo_root / "vm" / "cmake" / "common" / "InterpreterTests.cmake").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("--env QJS_HYBRID_GC_REPORT=1", tests_cmake)
+        self.assertIn('HYBRID_GC \\\\{\\"mode\\":${hybrid_expected_mode},', tests_cmake)
+        self.assertIn("ARENA_ASAN_POISON_OK host_mallocs=[1-4]", tests_cmake)
+        self.assertIn("ARENA_ASAN_DEFAULT_BYPASS_OK host_mallocs=[0-9]+", tests_cmake)
+        self.assertIn("interpreter-arena-asan-default-bypass", tests_cmake)
 
 
 if __name__ == "__main__":

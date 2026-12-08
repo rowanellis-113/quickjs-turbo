@@ -27,11 +27,6 @@ def core_overlay(text):
     #    without nesting a flexible-array struct inside another struct.
     text = replace_exact_lines(
         text,
-        "#if defined(__SANITIZE_ADDRESS__) || defined(FORCE_GC_AT_MALLOC)",
-        "#if (defined(__SANITIZE_ADDRESS__) && !defined(QJS_ASAN_POISON_ARENA)) || defined(FORCE_GC_AT_MALLOC)",
-    )
-    text = replace_exact_lines(
-        text,
         "    uint8_t  gc_obj_type : 7; /* JSGCObjectTypeEnum for GC objects */\n"
         "    uint8_t  mark : 1;        /* used by the cycle collector */",
         "    uint8_t  gc_obj_type : 6; /* JSGCObjectTypeEnum for GC objects */\n"

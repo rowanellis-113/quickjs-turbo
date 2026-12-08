@@ -20,9 +20,9 @@ CASES = {
 # Generated core from the reviewed v0.17.0-turbo.9+ build (with realm isolation,
 # multi-platform interpreter opts, MinGW arena tuning, shared-source compiler
 # memory, ArrayBuffer view/transfer safety, runtime-owned OOM-proof hard unwind,
-# ISO <stddef.h> offsetof fix, and QJS_ASAN_POISON_ARENA hooks), excluding its
-# absolute #line path.
-OFF_CORE_SHA256 = "90ec9eef430a0f8f09474f64299182edacd0c7fe0912f17ede3678af1db06f70"
+# ISO <stddef.h> offsetof fix, Clang+GCC ASan arena detection, and
+# QJS_ASAN_POISON_ARENA hooks), excluding its absolute #line path.
+OFF_CORE_SHA256 = "7a54597516a3b53fe0a2ecc1510de1b65a4c3de555ad60f0faba56d52a3bdf4c"
 FORBIDDEN_CDP_CORE_SYMBOL_RE = re.compile(
     r"cdp_server|QJS_CdpStart|QJS_CdpStop|QJS_CdpPoll|QJS_CdpWaitForAttach|"
     r"pthread|socket|listen|bind|setsockopt|accept"

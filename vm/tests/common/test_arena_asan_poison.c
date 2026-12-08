@@ -1,13 +1,20 @@
-/* Verify JSArena manual ASan poisoning (QJS_ASAN_POISON_ARENA=ON).
+/* Verify JSArena ASan behavior in BOTH default-bypass and manual-poison modes.
  *
- * Default mode: exercises small-block allocation, reuse, reallocation, object
- * creation (including Object.create(null) arena fast path), and Hybrid GC
- * sweeps with zero false positives and deterministic slab reuse.
+ * 1. Default ASan mode (QJS_ENABLE_ASAN without QJS_ASAN_POISON_ARENA):
+ *    Allocating 128 simultaneous 32-byte blocks must route every block through
+ *    the backing host allocator (>= 128 host mallocs) on BOTH GCC and Clang so
+ *    ASan protects every individual small block with redzones/quarantine.
  *
- * --expect-poison-trap mode (negative control): allocates two 32-byte blocks
- * from the same JSArena slab, frees one while keeping the peer live so the
- * backing slab stays mapped (system free() is NOT called), then reads the
- * freed small block. ASan must abort with "use-after-poison". */
+ * 2. Manual JSArena poisoning mode (QJS_ASAN_POISON_ARENA=ON):
+ *    Allocating 128 simultaneous 32-byte blocks must pool through JSArena
+ *    (<= 4 host slab mallocs), poison freed slots while keeping live siblings
+ *    addressable, unpoison on LIFO reuse, handle realloc across size classes,
+ *    and run JS Object.create(null) + Hybrid GC cycles with zero leaks.
+ *
+ * 3. --expect-poison-trap mode (negative control under QJS_ASAN_POISON_ARENA):
+ *    Keeps a sibling 32-byte block live so the backing slab stays mapped,
+ *    frees the victim, and reads victim[0]; ASan must abort with
+ *    "AddressSanitizer: use-after-poison". */
 
 #include <inttypes.h>
 #include <stdint.h>
@@ -17,24 +24,112 @@
 
 #include "quickjs.h"
 
-#if defined(QJS_ASAN_POISON_ARENA)
 #if defined(__SANITIZE_ADDRESS__)
-#define HAVE_ASAN_INTERFACE 1
+#define QJS_TEST_COMPILER_HAS_ASAN 1
 #elif defined(__has_feature)
 #if __has_feature(address_sanitizer)
-#define HAVE_ASAN_INTERFACE 1
-#endif
+#define QJS_TEST_COMPILER_HAS_ASAN 1
 #endif
 #endif
 
-#if defined(HAVE_ASAN_INTERFACE)
+#if defined(QJS_ASAN_POISON_ARENA) && defined(QJS_TEST_COMPILER_HAS_ASAN)
 #include <sanitizer/asan_interface.h>
+#define HAVE_ASAN_INTERFACE 1
 #else
 #define HAVE_ASAN_INTERFACE 0
 #endif
 
-static int run_positive(void)
+typedef struct CountingAllocState {
+    size_t malloc_calls;
+} CountingAllocState;
+
+static void *counting_calloc(void *opaque, size_t count, size_t size)
 {
+    (void)opaque;
+    return calloc(count, size);
+}
+
+static void *counting_malloc(void *opaque, size_t size)
+{
+    CountingAllocState *st = (CountingAllocState *)opaque;
+    st->malloc_calls++;
+    return malloc(size);
+}
+
+static void counting_free(void *opaque, void *ptr)
+{
+    (void)opaque;
+    free(ptr);
+}
+
+static void *counting_realloc(void *opaque, void *ptr, size_t size)
+{
+    (void)opaque;
+    return realloc(ptr, size);
+}
+
+static const JSMallocFunctions counting_mf = {
+    counting_calloc, counting_malloc, counting_free, counting_realloc, NULL,
+};
+
+static size_t measure_128_small_block_host_mallocs(void)
+{
+    CountingAllocState st = {0};
+    JSRuntime *rt = JS_NewRuntime2(&counting_mf, &st);
+    if (!rt)
+        return SIZE_MAX;
+    JSContext *ctx = JS_NewContext(rt);
+    if (!ctx) {
+        JS_FreeRuntime(rt);
+        return SIZE_MAX;
+    }
+    void *ptrs[128];
+    size_t before = st.malloc_calls;
+    for (int i = 0; i < 128; i++) {
+        ptrs[i] = js_malloc(ctx, 32);
+        if (!ptrs[i]) {
+            for (int j = 0; j < i; j++)
+                js_free(ctx, ptrs[j]);
+            JS_FreeContext(ctx);
+            JS_FreeRuntime(rt);
+            return SIZE_MAX;
+        }
+        memset(ptrs[i], (int)(0x40 + (i & 0x3f)), 32);
+    }
+    size_t delta = st.malloc_calls - before;
+    for (int i = 0; i < 128; i++)
+        js_free(ctx, ptrs[i]);
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
+    return delta;
+}
+
+#if !defined(QJS_ASAN_POISON_ARENA)
+static int run_default_bypass_check(void)
+{
+    size_t host_mallocs = measure_128_small_block_host_mallocs();
+    if (host_mallocs == SIZE_MAX || host_mallocs < 128) {
+        fprintf(stderr,
+                "FAIL: default ASan must bypass JSArena small-block pooling (got %zu host "
+                "mallocs for 128 x 32B blocks, expected >= 128)\n",
+                host_mallocs);
+        return 1;
+    }
+    printf("ARENA_ASAN_DEFAULT_BYPASS_OK host_mallocs=%zu\n", host_mallocs);
+    return 0;
+}
+#else
+static int run_poison_positive(void)
+{
+    size_t host_mallocs = measure_128_small_block_host_mallocs();
+    if (host_mallocs == SIZE_MAX || host_mallocs == 0 || host_mallocs > 4) {
+        fprintf(stderr,
+                "FAIL: QJS_ASAN_POISON_ARENA must pool 128 x 32B blocks via JSArena slabs "
+                "(got %zu host mallocs, expected 1..4)\n",
+                host_mallocs);
+        return 1;
+    }
+
     JSRuntime *rt = JS_NewRuntime();
     if (!rt)
         return 1;
@@ -126,9 +221,10 @@ static int run_positive(void)
     JS_RunGC(rt);
     JS_FreeContext(ctx);
     JS_FreeRuntime(rt);
-    printf("ARENA_ASAN_POISON_OK\n");
+    printf("ARENA_ASAN_POISON_OK host_mallocs=%zu\n", host_mallocs);
     return 0;
 }
+#endif
 
 static int run_negative_trap(void)
 {
@@ -153,5 +249,9 @@ int main(int argc, char **argv)
 {
     if (argc > 1 && strcmp(argv[1], "--expect-poison-trap") == 0)
         return run_negative_trap();
-    return run_positive();
+#if defined(QJS_ASAN_POISON_ARENA)
+    return run_poison_positive();
+#else
+    return run_default_bypass_check();
+#endif
 }

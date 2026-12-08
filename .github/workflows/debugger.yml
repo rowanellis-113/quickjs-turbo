@@ -42,7 +42,7 @@ jobs:
           cases=(debugger-core cdp-protocol)
           case "$MODE" in
             debug) opts=(-DCMAKE_BUILD_TYPE=Debug); targets=(qjs_exe); cases=(bytecode-dump-bounds) ;;
-            asan-ubsan) opts+=(-DQJS_ENABLE_ASAN=ON -DQJS_ENABLE_UBSAN=ON); targets+=(qjs_exe); cases+=(bigint-boundaries) ;;
+            asan-ubsan) opts+=(-DQJS_ENABLE_ASAN=ON -DQJS_ENABLE_UBSAN=ON); targets+=(qjs_exe interpreter-test-arena_asan_poison); cases+=(bigint-boundaries arena-asan-default-bypass) ;;
             tsan) opts+=(-DQJS_ENABLE_TSAN=ON) ;;
           esac
           cmake -S vm -B build/check -G Ninja "${opts[@]}" -DQJS_FRAME_BACKEND=PORTABLE \
