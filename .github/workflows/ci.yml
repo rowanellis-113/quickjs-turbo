@@ -1039,10 +1039,19 @@ jobs:
             -DQJS_FRAME_BUILD_TESTS=ON \
             -DCMAKE_C_FLAGS="-DQJS_WASM_TAILCALL=0" \
             -DCMAKE_CROSSCOMPILING_EMULATOR="$WASMTIME;--dir=/"
-          cmake --build build/wasi-tailcall0 --parallel 4 --target interpreter-test-wasm32_turbo
+          cmake --build build/wasi-tailcall0 --parallel 4 --target qjs_exe interpreter-test-wasm32_turbo
           ctest --test-dir build/wasi-tailcall0/vm --no-tests=error --output-on-failure -V -R '^interpreter-wasm32-turbo$'
           "$WASM_DIS" build/wasi-tailcall0/vm/interpreter-test-wasm32_turbo -o "$RUNNER_TEMP/tailcall0.wat"
           test "$(grep -c qjs_wasm_hot_loop "$RUNNER_TEMP/tailcall0.wat" || true)" -eq 0
+          if python3 -B vm/ci/verify_wasi_ubsan_subset.py \
+            --repo-root "$PWD" \
+            --wasmtime "$WASMTIME" \
+            --build-dir build/wasi-tailcall0/vm \
+            --qjs-wasm build/wasi-tailcall0/vm/qjs \
+            --require-sanitizer any; then
+            echo "Expected C-macro fallback CLI (-DQJS_WASM_TAILCALL=0) to be rejected when requesting WASM32_TURBO receipt" >&2
+            exit 1
+          fi
 
           # Verify WASI atomics + atomic cold profiler compilation
           cmake -S . -B build/wasi-atomics -G Ninja \

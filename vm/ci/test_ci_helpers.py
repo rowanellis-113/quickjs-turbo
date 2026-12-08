@@ -2218,6 +2218,9 @@ class DockerBenchEnvTests(unittest.TestCase):
         self.assertIn('"sha256": script_sha256', wasi_src)
         self.assertIn("qjs-cli-build-receipt.json", wasi_src)
         self.assertIn("WriteCliBuildReceipt.cmake", cmake_src)
+        self.assertIn("-DQJS_WASM_TAILCALL=0", cmake_src)
+        self.assertIn("-DQJS_WASM_FALLBACK_PORTABLE", cmake_src)
+        self.assertIn("verify_wasi_ubsan_subset.py", ci_src)
 
         with tempfile.TemporaryDirectory() as tmp:
             troot = Path(tmp)
