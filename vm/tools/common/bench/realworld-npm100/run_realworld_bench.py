@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 from collections import defaultdict
+import ctypes
 import json
 import math
 import os
@@ -42,14 +43,43 @@ ENGINE_LABELS = {
 }
 
 
+def _win32_query_peak_rss_kib(handle: int) -> float | None:
+    class ProcessMemoryCountersEx(ctypes.Structure):
+        _fields_ = [
+            ("cb", ctypes.c_uint32),
+            ("PageFaultCount", ctypes.c_uint32),
+            ("PeakWorkingSetSize", ctypes.c_size_t),
+            ("WorkingSetSize", ctypes.c_size_t),
+            ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+            ("PagefileUsage", ctypes.c_size_t),
+            ("PeakPagefileUsage", ctypes.c_size_t),
+            ("PrivateUsage", ctypes.c_size_t),
+        ]
+
+    counters = ProcessMemoryCountersEx()
+    counters.cb = ctypes.sizeof(counters)
+    ok = ctypes.windll.psapi.GetProcessMemoryInfo(  # type: ignore[attr-defined]
+        ctypes.c_void_p(handle), ctypes.byref(counters), counters.cb
+    )
+    if not ok:
+        return None
+    return counters.PeakWorkingSetSize / 1024.0
+
+
 def run_bundle(
     cmd: list[str],
     cpu: int | None,
     timeout_s: float,
     env: dict[str, str] | None = None,
 ) -> dict:
+    is_win = sys.platform.startswith("win")
     full_cmd = (
-        ["taskset", "-c", str(cpu)] if (cpu is not None and shutil.which("taskset")) else []
+        ["taskset", "-c", str(cpu)]
+        if (not is_win and cpu is not None and shutil.which("taskset"))
+        else []
     ) + cmd
     t0 = time.monotonic()
     proc = subprocess.Popen(
@@ -63,13 +93,26 @@ def run_bundle(
     )
     rss_kib = None
     try:
-        if hasattr(os, "wait4"):
+        if is_win:
+            handle = int(proc._handle)  # type: ignore[attr-defined]
+            if cpu is not None:
+                ctypes.windll.kernel32.SetProcessAffinityMask(  # type: ignore[attr-defined]
+                    ctypes.c_void_p(handle), ctypes.c_size_t(1 << cpu)
+                )
+            stdout, stderr = proc.communicate(timeout=timeout_s)
+            rc = proc.returncode
+            rss_kib = _win32_query_peak_rss_kib(handle)
+        elif hasattr(os, "wait4"):
             deadline = t0 + timeout_s
             while True:
                 pid, status, rusage = os.wait4(proc.pid, os.WNOHANG)
                 if pid != 0:
                     rc = os.waitstatus_to_exitcode(status)
-                    rss_kib = float(rusage.ru_maxrss)
+                    rss_kib = (
+                        float(rusage.ru_maxrss) / 1024.0
+                        if sys.platform == "darwin"
+                        else float(rusage.ru_maxrss)
+                    )
                     stdout = proc.stdout.read() if proc.stdout else ""
                     stderr = proc.stderr.read() if proc.stderr else ""
                     proc.returncode = rc

@@ -21,6 +21,14 @@ python3 -B tools/common/bench/run_bench.py \
   --v8-dir /path/to/v8 --suites v8,micro56 --runs 3 --out /tmp/native.json
 ```
 
+- **Matched WASI Peer Builder (`vm/tools/wasm/build_wasi_peers.py`)**: builds matched `wasi-sdk` `-O3 -DNDEBUG` (`1 MiB` stack) binaries for `WASM32_TURBO`, `PORTABLE`, stock pinned `QuickJS-NG 0.17.0` (directly from repo root via `-DQJS_ENABLE_TURBO=OFF`), and optional Bellard (`--bellard-src`):
+
+```sh
+python3 -B vm/tools/wasm/build_wasi_peers.py \
+  --wasi-sdk "$WASI_SDK" --bellard-src /path/to/quickjs-2026-06-04 \
+  --out-dir build/wasi-peers/bin
+```
+
 - **Real-World npm 100-Library Suite** (Native & WebAssembly WASI differential correctness + 4-engine benchmark: `QuickJS-Turbo`, `PORTABLE`, `Bellard`, `QuickJS-NG 0.17`):
 
 ```sh

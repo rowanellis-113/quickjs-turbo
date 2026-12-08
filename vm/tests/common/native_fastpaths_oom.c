@@ -131,6 +131,11 @@ static const char *cases[] = {
     "return function(){const b=[null];for(let i=0;i<32;i++){b[0]=function(){};"
     "delete b[0].prototype.constructor;if(b[0] instanceof pop(b))throw Error('bad');}"
     "return 'ok';};})()",
+    /* 9: Property IC Getter/Setter direct dispatch + discarded heap return value */
+    "(function(){class C{constructor(n){this._n=n;}get v(){return this._n+1;}"
+    "set v(x){this._n=x*2;return {u:'h'+x};}}"
+    "const c=new C(1);return function(){let s=0;for(let i=0;i<12;i++){c.v=i;s+=c.v;}"
+    "return String(s);};})()",
 };
 
 static const char *expected[] = {
@@ -143,6 +148,7 @@ static const char *expected[] = {
     "30",
     "0,1,2,3,4,5,1,2,3,4",
     "ok",
+    "144",
 };
 
 static size_t run_case(unsigned idx, size_t at)

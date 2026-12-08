@@ -31,12 +31,17 @@ python3 vm/tools/common/bench/realworld-npm100/run_realworld_bench.py \
   --out-json build/realworld-npm100/native.json \
   --out-md build/realworld-npm100/NATIVE-REPORT.md
 
-# 4. Run WebAssembly WASI 4-engine benchmark (WASM32_TURBO, PORTABLE, Bellard, NG on Wasmtime + Node v24 WASI)
+# 4. Build matched WASI peer binaries (WASM32_TURBO, PORTABLE, pinned stock NG 0.17, optional Bellard)
+python3 -B vm/tools/wasm/build_wasi_peers.py \
+  --wasi-sdk "$WASI_SDK" --bellard-src /path/to/quickjs-2026-06-04 \
+  --out-dir build/wasi-peers/bin
+
+# 5. Run WebAssembly WASI 4-engine benchmark (WASM32_TURBO, PORTABLE, Bellard, NG on Wasmtime + Node v24 WASI)
 python3 vm/tools/common/bench/realworld-npm100/run_realworld_bench.py \
-  --wasm-turbo /path/to/qjs-wasm-turbo.wasm \
-  --wasm-portable /path/to/qjs-wasm-portable.wasm \
-  --wasm-bellard /path/to/qjs-wasm-bellard.wasm \
-  --wasm-ng /path/to/qjs-wasm-ng.wasm \
+  --wasm-turbo build/wasi-peers/bin/qjs-wasm-turbo.wasm \
+  --wasm-portable build/wasi-peers/bin/qjs-wasm-portable.wasm \
+  --wasm-bellard build/wasi-peers/bin/qjs-wasm-bellard.wasm \
+  --wasm-ng build/wasi-peers/bin/qjs-wasm-ng.wasm \
   --wasmtime "$WASMTIME" \
   --node /path/to/node --no-node-jitless \
   --wasm-runtimes wasmtime,node \
@@ -44,14 +49,14 @@ python3 vm/tools/common/bench/realworld-npm100/run_realworld_bench.py \
   --out-json build/realworld-npm100/wasm.json \
   --out-md build/realworld-npm100/WASM-REPORT.md
 
-# 5. Or invoke through the unified benchmark entrypoint (vm/tools/common/bench/run_bench.py)
+# 6. Or invoke through the unified benchmark entrypoint (vm/tools/common/bench/run_bench.py)
 python3 -B vm/tools/common/bench/run_bench.py --target realworld-npm100 \
   --node /path/to/node --no-node-jitless \
   --engine turbo=/path/to/qjs-turbo --engine portable=/path/to/qjs-portable \
   --engine bellard=/path/to/qjs-bellard --engine ng=/path/to/qjs-ng \
   --cpu 2 --blocks 2 --out build/realworld-npm100/native.json
 
-# 6. Run real upstream unit tests for curated Tier-1 pure-JS libraries
+# 7. Run real upstream unit tests for curated Tier-1 pure-JS libraries
 python3 vm/tools/common/bench/realworld-npm100/run_upstream_tests.py \
   --turbo /path/to/qjs-turbo --node /path/to/node
 ```
