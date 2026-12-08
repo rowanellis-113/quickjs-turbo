@@ -410,4 +410,68 @@ function throwsType(fn, ErrCtor, msg) {
   }
 }
 
+// 10. Property IC Accessor Direct Dispatch (JS_IC_GETTER_FIELD/BOOL/GETTER/SETTER)
+{
+  // Field & boolean inline getters
+  class SimpleAcc {
+    constructor(v) { this._v = v; }
+    get v() { return this._v; }
+    get ok() { return true; }
+  }
+  const sa = new SimpleAcc(42);
+  let acc = 0;
+  for (let i = 0; i < 200; i++) acc += sa.v + (sa.ok ? 1 : 0);
+  eq(acc, 200 * 43, "IC getter field/bool");
+
+  // Full bytecode getter/setter (tail call, arg0 mutation, discarded heap return, get_field2)
+  function tailAdd(x) { return x + 7; }
+  class CounterAcc {
+    constructor(n) { this._n = n; }
+    get val() { return tailAdd(this._n); }
+    set val(v) { v = v * 2; this._n = v; return { unused: "heap-" + v }; }
+    get fn() { return function (k) { return this._n + k; }; }
+  }
+  const ca = new CounterAcc(1);
+  for (let i = 0; i < 200; i++) {
+    ca.val = i;
+    eq(ca.val, i * 2 + 7, "IC getter/setter value");
+    eq(ca.fn(3), i * 2 + 3, "IC get_field2 getter call");
+  }
+
+  // Self-deleting getter & setter (must hold owned function ref during invocation)
+  const sd = {};
+  let sdHits = 0;
+  Object.defineProperty(sd, "p", {
+    configurable: true,
+    get() { sdHits++; if (sdHits === 50) delete this.p; return sdHits; },
+    set(v) { sdHits += v; if (sdHits >= 120) delete this.p; },
+  });
+  for (let i = 0; i < 55; i++) {
+    const r = sd.p;
+    if (i < 50) eq(r, i + 1, "self-deleting getter");
+  }
+  eq(sdHits, 50, "self-deleting getter stop count");
+  eq(sd.p, undefined, "self-deleting getter removed");
+
+  // Throwing getter/setter unwind + recursive getter stack overflow
+  class BoomAcc {
+    get boom() { throw new TypeError("get-boom"); }
+    set boom(v) { throw new RangeError("set-boom-" + v); }
+  }
+  const ba = new BoomAcc();
+  let caught = 0;
+  for (let i = 0; i < 40; i++) {
+    try { void ba.boom; } catch (e) { if (e instanceof TypeError) caught++; }
+    try { ba.boom = i; } catch (e) { if (e instanceof RangeError) caught++; }
+  }
+  eq(caught, 80, "IC getter/setter exception unwind");
+
+  const rec = { get x() { return this.x; } };
+  let ovf = 0;
+  for (let i = 0; i < 4; i++) {
+    try { void rec.x; } catch (e) { if (e instanceof RangeError) ovf++; }
+  }
+  eq(ovf, 4, "IC recursive getter stack overflow");
+}
+
 print("PLATFORM_FASTPATHS_OK");
