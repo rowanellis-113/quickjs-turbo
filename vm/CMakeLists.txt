@@ -170,16 +170,34 @@ if(NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE "Release")
 endif()
 
-include(cmake/common/InterpreterOptions.cmake)
-
 if(QJS_USE_PREGEN_ASM
+   AND NOT QJS_FRAME_BACKEND STREQUAL "PORTABLE"
    AND (QJS_ENABLE_ASAN
         OR QJS_ENABLE_UBSAN
         OR QJS_ENABLE_TSAN
         OR QJS_ENABLE_MSAN
         OR QJS_ASAN_POISON_ARENA
        ))
-    message(FATAL_ERROR "QJS_USE_PREGEN_ASM=ON cannot be combined with sanitizer builds")
+    message(
+        FATAL_ERROR
+            "QJS_USE_PREGEN_ASM=ON cannot be combined with sanitized native VM builds (disable QJS_USE_PREGEN_ASM so native VM sources are generated with sanitizer instrumentation)"
+    )
+endif()
+
+include(cmake/common/InterpreterOptions.cmake)
+
+if(QJS_USE_PREGEN_ASM
+   AND QJS_ENABLE_INTERP_FRAME
+   AND (QJS_ENABLE_ASAN
+        OR QJS_ENABLE_UBSAN
+        OR QJS_ENABLE_TSAN
+        OR QJS_ENABLE_MSAN
+        OR QJS_ASAN_POISON_ARENA
+       ))
+    message(
+        FATAL_ERROR
+            "QJS_USE_PREGEN_ASM=ON cannot be combined with sanitized native VM builds (disable QJS_USE_PREGEN_ASM so native VM sources are generated with sanitizer instrumentation)"
+    )
 endif()
 
 message(STATUS "Building in ${CMAKE_BUILD_TYPE} mode")

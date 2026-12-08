@@ -2017,7 +2017,11 @@ class DockerBenchEnvTests(unittest.TestCase):
         self.assertIn("xoption(\n    QJS_SANITIZE_NATIVE_VM", cmake_src)
         self.assertIn("xoption(QJS_ASAN_POISON_ARENA", cmake_src)
         self.assertIn("-fsanitize-trap=undefined", cmake_src)
-        self.assertIn("QJS_USE_PREGEN_ASM=ON cannot be combined with sanitizer builds", cmake_src)
+        self.assertIn(
+            "QJS_USE_PREGEN_ASM=ON cannot be combined with sanitized native VM builds",
+            cmake_src,
+        )
+        self.assertIn("if(QJS_USE_PREGEN_ASM\n   AND QJS_ENABLE_INTERP_FRAME", cmake_src)
         self.assertNotIn("disabling QJS_HYBRID_GC", cmake_src)
 
         # CI & stability workflows must wire Hybrid GC + JSArena poisoning + native/WASI/Android/macOS sanitizers.
@@ -2068,7 +2072,119 @@ class DockerBenchEnvTests(unittest.TestCase):
         self.assertIn("stability-fuzz-gc-graph", tests_cmake)
         self.assertIn("ASAN_OPTIONS=string_prepend:detect_stack_use_after_return=0:", tests_cmake)
 
-        # P1 WASI UBSan-trap pinned subset manifest must exist and point to 14 real files.
+        # P1-01 regression gate: every stability.yml build+ctest pair selecting stability- or fuzz-
+        # MUST explicitly build stability-fuzz-gc-graph so CTest never fails with rc=8 (missing exe).
+        # Walk job/step blocks in stability.yml and verify every --target list that builds
+        # stability-fuzz-regexp-json also builds stability-fuzz-gc-graph.
+        joined_cmds: list[str] = []
+        cur = ""
+        for raw_line in stab_src.splitlines():
+            s = raw_line.strip()
+            if cur:
+                cur = cur + " " + s
+            else:
+                cur = s
+            if cur.endswith("\\") or cur.endswith("`"):
+                cur = cur[:-1].rstrip()
+            else:
+                joined_cmds.append(cur)
+                cur = ""
+        if cur:
+            joined_cmds.append(cur)
+        fuzz_blocks = [
+            c
+            for c in joined_cmds
+            if ("cmake --build" in c or "$cmake --build" in c)
+            and "stability-fuzz-regexp-json" in c
+        ]
+        self.assertGreaterEqual(len(fuzz_blocks), 11)
+        for idx, blk in enumerate(fuzz_blocks):
+            self.assertIn(
+                "stability-fuzz-gc-graph",
+                blk,
+                f"stability.yml build command #{idx} builds stability-fuzz-regexp-json without stability-fuzz-gc-graph:\n{blk}",
+            )
+
+        # P2-01: run_stability_test.py --expect-nonzero must reject rc==0 even when marker matches,
+        # reject forbidden markers, and pass only when rc!=0 and marker matches.
+        wrapper = repo_root / "vm" / "tests" / "common" / "stability" / "run_stability_test.py"
+        p_zero = subprocess.run(
+            [
+                sys.executable,
+                "-B",
+                str(wrapper),
+                "--expect-nonzero",
+                "--stream",
+                "both",
+                "--forbid-regex",
+                "UNEXPECTED_SURVIVAL",
+                "--expect-regex",
+                "AddressSanitizer: use-after-poison",
+                "--",
+                sys.executable,
+                "-c",
+                'import sys; sys.stderr.write("ERROR: AddressSanitizer: use-after-poison\\n")',
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertNotEqual(p_zero.returncode, 0)
+        self.assertIn("expected non-zero exit status", p_zero.stderr)
+
+        p_forbid = subprocess.run(
+            [
+                sys.executable,
+                "-B",
+                str(wrapper),
+                "--expect-nonzero",
+                "--stream",
+                "both",
+                "--forbid-regex",
+                "UNEXPECTED_SURVIVAL",
+                "--expect-regex",
+                "AddressSanitizer: use-after-poison",
+                "--",
+                sys.executable,
+                "-c",
+                'import sys; sys.stderr.write("AddressSanitizer: use-after-poison UNEXPECTED_SURVIVAL\\n"); sys.exit(1)',
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertNotEqual(p_forbid.returncode, 0)
+        self.assertIn("forbidden marker", p_forbid.stderr)
+
+        p_trap_ok = subprocess.run(
+            [
+                sys.executable,
+                "-B",
+                str(wrapper),
+                "--expect-nonzero",
+                "--stream",
+                "both",
+                "--forbid-regex",
+                "UNEXPECTED_SURVIVAL",
+                "--expect-regex",
+                "JSArena double-free detected[\\s\\S]*AddressSanitizer: use-after-poison",
+                "--",
+                sys.executable,
+                "-c",
+                'import sys; sys.stderr.write("JSArena double-free detected\\nAddressSanitizer: use-after-poison\\n"); sys.exit(1)',
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(p_trap_ok.returncode, 0, p_trap_ok.stderr)
+
+        # P2-01 in InterpreterTests.cmake: negative ASan traps must pass --expect-nonzero.
+        self.assertIn("--expect-nonzero", tests_cmake)
+        self.assertIn("FUZZ_GC_GRAPH_OK runs=131 curated_steps=18", tests_cmake)
+
+        # P1 WASI UBSan-trap pinned subset manifest must exist, point to 14 real files, and
+        # record qjs_wasm_sha256, corpus_sha256, and per-script sha256 in its JSON receipt.
         wasi_subset_path = repo_root / "vm" / "ci" / "verify_wasi_ubsan_subset.py"
         wasi_spec = importlib.util.spec_from_file_location(
             "verify_wasi_ubsan_subset_mod", wasi_subset_path
@@ -2079,6 +2195,10 @@ class DockerBenchEnvTests(unittest.TestCase):
         self.assertEqual(len(wasi_subset_mod.PINNED_WASI_SUBSET), 14)
         for rel, _flags, _marker in wasi_subset_mod.PINNED_WASI_SUBSET:
             self.assertTrue((repo_root / rel).is_file(), f"Missing WASI subset script: {rel}")
+        wasi_src = wasi_subset_path.read_text(encoding="utf-8")
+        self.assertIn('"qjs_wasm_sha256"', wasi_src)
+        self.assertIn('"corpus_sha256"', wasi_src)
+        self.assertIn('"sha256": script_sha256', wasi_src)
 
         # P2 macOS arm64 compile-option gate must reject -fsanitize=address by default and allow it
         # only when QJS_SANITIZE_NATIVE_VM=1 (while still rejecting -fsanitize=thread).

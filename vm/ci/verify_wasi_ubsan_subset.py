@@ -9,6 +9,7 @@ on the WASM32_TURBO UBSan-trap qjs guest via Wasmtime and records per-script tim
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import subprocess
@@ -34,6 +35,11 @@ PINNED_WASI_SUBSET: tuple[tuple[str, tuple[str, ...], str], ...] = (
 )
 
 
+def _sha256_file(path: Path) -> tuple[str, int]:
+    raw = path.read_bytes()
+    return hashlib.sha256(raw).hexdigest(), len(raw)
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--repo-root", type=Path, required=True)
@@ -45,6 +51,11 @@ def main(argv: list[str] | None = None) -> int:
 
     repo = args.repo_root.resolve()
     qjs_wasm = args.qjs_wasm.resolve()
+    if not qjs_wasm.is_file():
+        print(f"WASI_UBSAN_SUBSET_FAIL missing_wasm={qjs_wasm}", file=sys.stderr)
+        return 2
+    qjs_wasm_sha256, qjs_wasm_bytes = _sha256_file(qjs_wasm)
+    corpus_hasher = hashlib.sha256()
     results: list[dict[str, object]] = []
     t_all = time.monotonic()
 
@@ -53,6 +64,11 @@ def main(argv: list[str] | None = None) -> int:
         if not script.is_file():
             print(f"WASI_UBSAN_SUBSET_FAIL missing={rel_path}", file=sys.stderr)
             return 2
+        script_sha256, script_bytes = _sha256_file(script)
+        corpus_hasher.update(
+            json.dumps([rel_path, list(qjs_flags), expected_marker, script_sha256]).encode("utf-8")
+            + b"\n"
+        )
         cmd = [
             args.wasmtime,
             "run",
@@ -75,6 +91,9 @@ def main(argv: list[str] | None = None) -> int:
         results.append(
             {
                 "script": rel_path,
+                "sha256": script_sha256,
+                "bytes": script_bytes,
+                "flags": list(qjs_flags),
                 "returncode": proc.returncode,
                 "elapsed_ms": elapsed_ms,
                 "ok": ok,
@@ -93,14 +112,19 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  PASS {rel_path} ({elapsed_ms} ms)")
 
     total_ms = round((time.monotonic() - t_all) * 1000.0, 1)
+    corpus_sha256 = corpus_hasher.hexdigest()
     if args.report:
         args.report.parent.mkdir(parents=True, exist_ok=True)
         args.report.write_text(
             json.dumps(
                 {
-                    "schema": 1,
+                    "schema": 2,
                     "backend": "WASM32_TURBO",
                     "sanitizer": "ubsan-trap",
+                    "qjs_wasm": str(qjs_wasm),
+                    "qjs_wasm_sha256": qjs_wasm_sha256,
+                    "qjs_wasm_bytes": qjs_wasm_bytes,
+                    "corpus_sha256": corpus_sha256,
                     "passed": len(results),
                     "total": len(PINNED_WASI_SUBSET),
                     "total_ms": total_ms,
@@ -112,7 +136,10 @@ def main(argv: list[str] | None = None) -> int:
             encoding="utf-8",
             newline="\n",
         )
-    print(f"WASI_UBSAN_SUBSET_OK passed={len(results)}/{len(PINNED_WASI_SUBSET)} total_ms={total_ms}")
+    print(
+        f"WASI_UBSAN_SUBSET_OK passed={len(results)}/{len(PINNED_WASI_SUBSET)} "
+        f"total_ms={total_ms} wasm_sha256={qjs_wasm_sha256[:12]} corpus_sha256={corpus_sha256[:12]}"
+    )
     return 0
 
 

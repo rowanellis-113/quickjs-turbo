@@ -1074,27 +1074,72 @@ if(QJS_ENABLE_ASAN)
             set_tests_properties(interpreter-arena-asan-poison PROPERTIES PASS_REGULAR_EXPRESSION
                                                                           "ARENA_ASAN_POISON_OK")
         endif()
-        add_test(NAME interpreter-arena-asan-poison-trap COMMAND interpreter-test-arena_asan_poison
-                                                                 --expect-poison-trap)
-        set_tests_properties(
-            interpreter-arena-asan-poison-trap
-            PROPERTIES ENVIRONMENT "ASAN_OPTIONS=abort_on_error=0:detect_leaks=0:halt_on_error=1"
-                       PASS_REGULAR_EXPRESSION "ERROR: AddressSanitizer: use-after-poison"
-                       FAIL_REGULAR_EXPRESSION "UNEXPECTED_SURVIVAL")
-        add_test(NAME interpreter-arena-asan-hybrid-gc-trap
-                 COMMAND interpreter-test-arena_asan_poison --expect-hybrid-gc-trap)
-        set_tests_properties(
-            interpreter-arena-asan-hybrid-gc-trap
-            PROPERTIES ENVIRONMENT "ASAN_OPTIONS=abort_on_error=0:detect_leaks=0:halt_on_error=1"
-                       PASS_REGULAR_EXPRESSION "ERROR: AddressSanitizer: use-after-poison"
-                       FAIL_REGULAR_EXPRESSION "UNEXPECTED_SURVIVAL")
-        add_test(NAME interpreter-arena-asan-double-free-trap
-                 COMMAND interpreter-test-arena_asan_poison --expect-double-free-trap)
-        set_tests_properties(
-            interpreter-arena-asan-double-free-trap
-            PROPERTIES ENVIRONMENT "ASAN_OPTIONS=abort_on_error=0:detect_leaks=0:halt_on_error=1"
-                       PASS_REGULAR_EXPRESSION "JSArena double-free detected"
-                       FAIL_REGULAR_EXPRESSION "UNEXPECTED_SURVIVAL")
+        if(Python3_EXECUTABLE)
+            add_test(
+                NAME interpreter-arena-asan-poison-trap
+                COMMAND
+                    "${Python3_EXECUTABLE}" -B
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/stability/run_stability_test.py"
+                    --expect-nonzero --stream both --forbid-regex "UNEXPECTED_SURVIVAL"
+                    --expect-regex "ERROR: AddressSanitizer: use-after-poison" --
+                    ${CMAKE_CROSSCOMPILING_EMULATOR}
+                    "$<TARGET_FILE:interpreter-test-arena_asan_poison>" --expect-poison-trap)
+            add_test(
+                NAME interpreter-arena-asan-hybrid-gc-trap
+                COMMAND
+                    "${Python3_EXECUTABLE}" -B
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/stability/run_stability_test.py"
+                    --expect-nonzero --stream both --forbid-regex "UNEXPECTED_SURVIVAL"
+                    --expect-regex "ERROR: AddressSanitizer: use-after-poison" --
+                    ${CMAKE_CROSSCOMPILING_EMULATOR}
+                    "$<TARGET_FILE:interpreter-test-arena_asan_poison>" --expect-hybrid-gc-trap)
+            add_test(
+                NAME interpreter-arena-asan-double-free-trap
+                COMMAND
+                    "${Python3_EXECUTABLE}" -B
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/stability/run_stability_test.py"
+                    --expect-nonzero --stream both --forbid-regex "UNEXPECTED_SURVIVAL"
+                    --expect-regex
+                    "JSArena double-free detected[\\s\\S]*AddressSanitizer: use-after-poison" --
+                    ${CMAKE_CROSSCOMPILING_EMULATOR}
+                    "$<TARGET_FILE:interpreter-test-arena_asan_poison>" --expect-double-free-trap)
+            set_tests_properties(
+                interpreter-arena-asan-poison-trap interpreter-arena-asan-hybrid-gc-trap
+                interpreter-arena-asan-double-free-trap
+                PROPERTIES ENVIRONMENT
+                           "ASAN_OPTIONS=abort_on_error=0:detect_leaks=0:halt_on_error=1")
+        else()
+            add_test(NAME interpreter-arena-asan-poison-trap
+                     COMMAND interpreter-test-arena_asan_poison --expect-poison-trap)
+            set_tests_properties(
+                interpreter-arena-asan-poison-trap
+                PROPERTIES ENVIRONMENT
+                           "ASAN_OPTIONS=abort_on_error=0:detect_leaks=0:halt_on_error=1"
+                           PASS_REGULAR_EXPRESSION
+                           "ERROR: AddressSanitizer: use-after-poison"
+                           FAIL_REGULAR_EXPRESSION
+                           "UNEXPECTED_SURVIVAL")
+            add_test(NAME interpreter-arena-asan-hybrid-gc-trap
+                     COMMAND interpreter-test-arena_asan_poison --expect-hybrid-gc-trap)
+            set_tests_properties(
+                interpreter-arena-asan-hybrid-gc-trap
+                PROPERTIES ENVIRONMENT
+                           "ASAN_OPTIONS=abort_on_error=0:detect_leaks=0:halt_on_error=1"
+                           PASS_REGULAR_EXPRESSION
+                           "ERROR: AddressSanitizer: use-after-poison"
+                           FAIL_REGULAR_EXPRESSION
+                           "UNEXPECTED_SURVIVAL")
+            add_test(NAME interpreter-arena-asan-double-free-trap
+                     COMMAND interpreter-test-arena_asan_poison --expect-double-free-trap)
+            set_tests_properties(
+                interpreter-arena-asan-double-free-trap
+                PROPERTIES ENVIRONMENT
+                           "ASAN_OPTIONS=abort_on_error=0:detect_leaks=0:halt_on_error=1"
+                           PASS_REGULAR_EXPRESSION
+                           "JSArena double-free detected"
+                           FAIL_REGULAR_EXPRESSION
+                           "UNEXPECTED_SURVIVAL")
+        endif()
     else()
         if(Python3_EXECUTABLE)
             add_test(
@@ -1462,7 +1507,8 @@ set(qjs_stability_targets
     "stability-bytecode-roundtrip:tests/common/stability/test_bytecode_roundtrip.c:STABILITY_BYTECODE_ROUNDTRIP_OK.*live=0 bytes=0"
     "stability-fuzz-bytecode-read:tests/common/fuzzing/fuzz_bytecode_read.c:FUZZ_BYTECODE_READ_OK.*live=0 bytes=0"
     "stability-fuzz-regexp-json:tests/common/fuzzing/fuzz_regexp_json.c:FUZZ_REGEXP_JSON_OK.*live=0 bytes=0"
-    "stability-fuzz-gc-graph:tests/common/fuzzing/fuzz_gc_graph.c:FUZZ_GC_GRAPH_OK.*live=0 bytes=0")
+    "stability-fuzz-gc-graph:tests/common/fuzzing/fuzz_gc_graph.c:FUZZ_GC_GRAPH_OK runs=131 curated_steps=18 total_steps=[1-9][0-9]* op_mask=0xffff .*live=0 bytes=0"
+)
 foreach(entry IN LISTS qjs_stability_targets)
     string(REPLACE ":" ";" parts "${entry}")
     list(GET parts 0 st_name)

@@ -58,7 +58,8 @@ CC=gcc-13 cmake -S vm -B build/stab-native -G Ninja -DCMAKE_BUILD_TYPE=RelWithDe
 cmake --build build/stab-native --parallel --target \
   stability-oom-sweep stability-soak-memory stability-fault-recovery \
   stability-mt-runtime stability-bytecode-roundtrip \
-  stability-fuzz-bytecode-read stability-fuzz-regexp-json
+  stability-fuzz-bytecode-read stability-fuzz-regexp-json \
+  stability-fuzz-gc-graph
 QJS_OOM_SWEEP_FULL=1 QJS_SOAK_SCALE=4 ctest --test-dir build/stab-native --no-tests=error -R '^stability-' --output-on-failure --verbose
 
 # 2. Native LINUX_X86_64 Turbo VM + ASan + LSan + UBSan + Hybrid GC + JSArena Poison
@@ -70,10 +71,11 @@ cmake --build build/stab-asan-native --parallel --target \
   qjs_exe interpreter-test-arena_asan_poison \
   stability-oom-sweep stability-soak-memory stability-fault-recovery \
   stability-mt-runtime stability-bytecode-roundtrip \
-  stability-fuzz-bytecode-read stability-fuzz-regexp-json
+  stability-fuzz-bytecode-read stability-fuzz-regexp-json \
+  stability-fuzz-gc-graph
 ASAN_OPTIONS=detect_stack_use_after_return=0:detect_leaks=1:halt_on_error=1 QJS_OOM_SWEEP_FULL=1 QJS_SOAK_SCALE=2 \
   ctest --test-dir build/stab-asan-native --no-tests=error \
-  -R '^(interpreter-hybrid-gc-|interpreter-arena-asan-poison|stability-)' --output-on-failure --verbose
+  -R '^(interpreter-hybrid-gc-|interpreter-arena-asan-|stability-)' --output-on-failure --verbose
 
 # 3. WASM32_TURBO UBSan-trap + Hybrid GC on Wasmtime
 cmake -S vm -B build/stab-wasi-ubsan -G Ninja \
@@ -83,7 +85,8 @@ cmake -S vm -B build/stab-wasi-ubsan -G Ninja \
   -DQJS_ENABLE_UBSAN=ON -DQJS_HYBRID_GC=ON -DQJS_FRAME_BUILD_TESTS=ON
 cmake --build build/stab-wasi-ubsan --parallel --target \
   qjs_exe stability-fault-recovery stability-bytecode-roundtrip \
-  stability-fuzz-bytecode-read stability-fuzz-regexp-json
+  stability-fuzz-bytecode-read stability-fuzz-regexp-json \
+  stability-fuzz-gc-graph
 ctest --test-dir build/stab-wasi-ubsan --no-tests=error \
   -R '^(interpreter-hybrid-gc-|stability-(fault-recovery|bytecode-roundtrip|fuzz-))' --output-on-failure
 

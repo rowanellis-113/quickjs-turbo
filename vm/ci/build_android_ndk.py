@@ -405,6 +405,11 @@ STABILITY_SUITES: tuple[tuple[str, str, str], ...] = (
         "CMakeFiles/stability-fuzz-regexp-json.dir/tests/common/fuzzing/fuzz_regexp_json.c.o",
         r"FUZZ_REGEXP_JSON_OK.*live=0 bytes=0",
     ),
+    (
+        "stability-fuzz-gc-graph",
+        "CMakeFiles/stability-fuzz-gc-graph.dir/tests/common/fuzzing/fuzz_gc_graph.c.o",
+        r"FUZZ_GC_GRAPH_OK runs=131 curated_steps=18 total_steps=[1-9][0-9]* op_mask=0xffff .*live=0 bytes=0",
+    ),
 )
 
 

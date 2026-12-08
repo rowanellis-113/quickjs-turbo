@@ -59,7 +59,8 @@ jobs:
           cmake --build build/stability --parallel 4 \
             --target stability-oom-sweep stability-soak-memory stability-fault-recovery \
                      stability-mt-runtime stability-bytecode-roundtrip \
-                     stability-fuzz-bytecode-read stability-fuzz-regexp-json
+                     stability-fuzz-bytecode-read stability-fuzz-regexp-json \
+                     stability-fuzz-gc-graph
 
       - name: Run full stability suite
         shell: bash
@@ -142,7 +143,8 @@ jobs:
           & $cmake --build $buildDir --parallel 4 --target `
             stability-oom-sweep stability-soak-memory stability-fault-recovery `
             stability-mt-runtime stability-bytecode-roundtrip `
-            stability-fuzz-bytecode-read stability-fuzz-regexp-json
+            stability-fuzz-bytecode-read stability-fuzz-regexp-json `
+            stability-fuzz-gc-graph
           if ($LASTEXITCODE -ne 0) { throw "WIN_X86_64 stability build failed" }
           & $ctest --test-dir $buildDir --no-tests=error -R '^stability-' --output-on-failure --verbose
           if ($LASTEXITCODE -ne 0) { throw "WIN_X86_64 stability suite failed" }
@@ -174,7 +176,8 @@ jobs:
           cmake --build build/stability --parallel 4 \
             --target stability-oom-sweep stability-soak-memory stability-fault-recovery \
                      stability-mt-runtime stability-bytecode-roundtrip \
-                     stability-fuzz-bytecode-read stability-fuzz-regexp-json
+                     stability-fuzz-bytecode-read stability-fuzz-regexp-json \
+                     stability-fuzz-gc-graph
 
       - name: Run full stability suite
         shell: bash
@@ -334,7 +337,8 @@ jobs:
             -DQJS_ENABLE_GC_STRESS=ON -DQJS_PROPERTY_IC=ON -DQJS_FRAME_BUILD_TESTS=ON
           cmake --build build/gc-stress --parallel 4 \
             --target stability-fault-recovery stability-bytecode-roundtrip \
-                     stability-fuzz-bytecode-read stability-fuzz-regexp-json
+                     stability-fuzz-bytecode-read stability-fuzz-regexp-json \
+                     stability-fuzz-gc-graph
           ctest --test-dir build/gc-stress --no-tests=error \
             -R '^stability-(fault-recovery|bytecode-roundtrip|fuzz-)' \
             --output-on-failure --verbose
@@ -440,7 +444,8 @@ jobs:
           cmake --build build/wasi-stability --parallel 4 \
             --target stability-oom-sweep stability-soak-memory stability-fault-recovery \
                      stability-mt-runtime stability-bytecode-roundtrip \
-                     stability-fuzz-bytecode-read stability-fuzz-regexp-json
+                     stability-fuzz-bytecode-read stability-fuzz-regexp-json \
+                     stability-fuzz-gc-graph
           ctest --test-dir build/wasi-stability/vm --no-tests=error -R '^stability-' --output-on-failure --verbose \
             | tee build/wasi-stability/ctest.log
           python3 -c '

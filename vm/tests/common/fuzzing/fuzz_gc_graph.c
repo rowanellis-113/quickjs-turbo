@@ -54,8 +54,9 @@ static const char *k_gc_harness_js =
     "  })();\n"
     "}\n"
     "function stepOp(op, a, b) {\n"
-    "  const sA = a & 15, sB = b & 15, k = keys[b & 7];\n"
-    "  switch (op & 15) {\n"
+    "  const sA = a & 15, sB = b & 15, k = keys[b & 7], kind = op & 15;\n"
+    "  let effected = 1;\n"
+    "  switch (kind) {\n"
     "    case 0: { const o = Object.create(null); o[k] = a; slots[sA] = o; break; }\n"
     "    case 1: { const o = { a: sA, b: sB }; o[k] = 's_' + a + '_' + b; slots[sA] = o; break; }\n"
     "    case 2: { const x = { id: a }, y = { id: b, next: x }; x.next = y; slots[sA] = x; break; }\n"
@@ -81,12 +82,15 @@ static const char *k_gc_harness_js =
     "      if (obj && typeof obj === 'object') {\n"
     "        wrs[b & 7] = new WeakRef(obj);\n"
     "        fr.register(obj, a);\n"
+    "      } else {\n"
+    "        effected = 0;\n"
     "      }\n"
     "      break;\n"
     "    }\n"
     "    case 8: {\n"
     "      const w = wrs[a & 7];\n"
     "      if (w) { const d = w.deref(); if (d && typeof d === 'object') void d[k]; }\n"
+    "      else { effected = 0; }\n"
     "      break;\n"
     "    }\n"
     "    case 9: {\n"
@@ -94,12 +98,15 @@ static const char *k_gc_harness_js =
     "      if (obj && typeof obj === 'object') {\n"
     "        obj[k] = slots[sB];\n"
     "        void obj[keys[(b + 1) & 7]];\n"
+    "      } else {\n"
+    "        effected = 0;\n"
     "      }\n"
     "      break;\n"
     "    }\n"
     "    case 10: {\n"
     "      const obj = slots[sA];\n"
     "      if (obj && typeof obj === 'object') delete obj[k];\n"
+    "      else effected = 0;\n"
     "      break;\n"
     "    }\n"
     "    case 11: { slots[sA] = null; break; }\n"
@@ -112,26 +119,42 @@ static const char *k_gc_harness_js =
     "      const fn = slots[sA];\n"
     "      if (typeof fn === 'function') fn();\n"
     "      else if (fn && typeof fn.next === 'function') fn.next();\n"
+    "      else effected = 0;\n"
     "      break;\n"
     "    }\n"
     "    case 14: { slots[sA] = slots[sB]; break; }\n"
     "    default: { slots[sA] = ('rope_' + a) + ('_tail_' + b); break; }\n"
     "  }\n"
+    "  return (1 << kind) | (effected ? (1 << 16) : 0);\n"
     "}\n"
     "stepOp;\n";
 
-int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
+typedef struct {
+    uint32_t executed_steps;
+    uint32_t effected_steps;
+    uint32_t op_mask;
+    uint32_t gc_runs;
+    uint32_t ic_purges;
+    int harness_ok;
+} FuzzGcStats;
+
+static void run_gc_graph_input(const uint8_t *data, size_t size, FuzzGcStats *out)
 {
     Allocator alloc;
     uint32_t ticks = 0;
+    FuzzGcStats stats;
+
+    memset(&stats, 0, sizeof(stats));
+    if (out)
+        *out = stats;
 
     if (size < 3u || size > 4096u)
-        return 0;
+        return;
 
     memset(&alloc, 0, sizeof(alloc));
     JSRuntime *rt = JS_NewRuntime2(&functions, &alloc);
     if (!rt)
-        return 0;
+        return;
     JS_SetMemoryLimit(rt, FUZZ_GC_MEM_LIMIT_BYTES);
     JS_SetMaxStackSize(rt, 256u * 1024u);
     JS_SetInterruptHandler(rt, fuzz_gc_interrupt, &ticks);
@@ -141,6 +164,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
         JSValue step_fn = JS_Eval(ctx, k_gc_harness_js, strlen(k_gc_harness_js), "<fuzz-gc-graph>",
                                   JS_EVAL_TYPE_GLOBAL);
         if (!JS_IsException(step_fn) && JS_IsFunction(ctx, step_fn)) {
+            stats.harness_ok = 1;
             uint32_t steps = 0;
             for (size_t off = 0; off + 2u < size && steps < FUZZ_GC_MAX_HOST_STEPS;
                  off += 3u, ++steps) {
@@ -151,8 +175,10 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
                 /* Host-driven GC / Property IC purge triggers interspersed with JS ops. */
                 if ((op & 0x70u) == 0x70u) {
                     JS_RunGC(rt);
+                    ++stats.gc_runs;
                 } else if ((op & 0x70u) == 0x60u) {
                     JS_PurgePropertyIC(rt);
+                    ++stats.ic_purges;
                 }
 
                 JSValue argv[3] = {
@@ -161,6 +187,15 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
                     JS_NewInt32(ctx, (int32_t)b),
                 };
                 JSValue r = JS_Call(ctx, step_fn, JS_UNDEFINED, 3, argv);
+                if (!JS_IsException(r)) {
+                    int32_t bits = 0;
+                    if (JS_ToInt32(ctx, &bits, r) == 0 && (bits & 0xffff) != 0) {
+                        ++stats.executed_steps;
+                        stats.op_mask |= (uint32_t)(bits & 0xffff);
+                        if (bits & (1 << 16))
+                            ++stats.effected_steps;
+                    }
+                }
                 clear_exc(ctx, r);
                 if (ticks > 256u)
                     break;
@@ -186,6 +221,14 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 
     JS_FreeRuntime(rt);
     STAB_CHECK(alloc.live == 0 && alloc.bytes == 0);
+    if (out)
+        *out = stats;
+}
+
+int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
+{
+    FuzzGcStats stats;
+    run_gc_graph_input(data, size, &stats);
     return 0;
 }
 
@@ -202,35 +245,75 @@ static uint32_t xorshift32(uint32_t *s)
 
 int main(void)
 {
-    static const uint8_t curated[][18] = {
-        /* Object.create(null) + cycles + WeakRef + GC + drop */
-        {0x00, 0x01, 0x02, 0x02, 0x02, 0x03, 0x07, 0x02, 0x01, 0x7b, 0x02, 0x00, 0x08, 0x01, 0x00,
-         0x6b, 0x01, 0x00},
-        /* Suspended generators + closures + Proxy + IC purge + GC */
-        {0x05, 0x00, 0x01, 0x04, 0x01, 0x02, 0x06, 0x02, 0x01, 0x0d, 0x00, 0x00, 0x69, 0x02, 0x03,
-         0x7b, 0x00, 0x00},
-        /* Property delete + dense arrays + ropes + GC */
-        {0x01, 0x04, 0x05, 0x0a, 0x04, 0x05, 0x0c, 0x06, 0x07, 0x0f, 0x07, 0x08, 0x7e, 0x04, 0x06,
-         0x0b, 0x06, 0x00},
+    static const struct {
+        uint8_t bytes[18];
+        uint32_t expected_steps;
+        uint32_t expected_mask;
+        uint32_t expected_gc;
+        uint32_t expected_ic;
+    } curated[3] = {
+        /* Object.create(null) + 2-node cycle + WeakRef/FR + GC + deref + IC purge + drop */
+        {{0x00, 0x01, 0x02, 0x02, 0x02, 0x03, 0x07, 0x02, 0x01, 0x7b, 0x02, 0x00, 0x08, 0x01, 0x00,
+          0x6b, 0x01, 0x00},
+         6u,
+         (1u << 0) | (1u << 2) | (1u << 7) | (1u << 8) | (1u << 11),
+         1u,
+         1u},
+        /* Suspended generator + closure cycle + Proxy + generator resume + IC purge + prop mutate + GC */
+        {{0x05, 0x00, 0x01, 0x04, 0x01, 0x02, 0x06, 0x02, 0x01, 0x0d, 0x00, 0x00, 0x69, 0x02, 0x03,
+          0x7b, 0x00, 0x00},
+         6u,
+         (1u << 5) | (1u << 4) | (1u << 6) | (1u << 13) | (1u << 9) | (1u << 11),
+         1u,
+         1u},
+        /* Object + property delete + dense array + rope + GC + slot alias + drop */
+        {{0x01, 0x04, 0x05, 0x0a, 0x04, 0x05, 0x0c, 0x06, 0x07, 0x0f, 0x07, 0x08, 0x7e, 0x04, 0x06,
+          0x0b, 0x06, 0x00},
+         6u,
+         (1u << 1) | (1u << 10) | (1u << 12) | (1u << 15) | (1u << 14) | (1u << 11),
+         1u,
+         0u},
     };
     uint32_t runs = 0;
+    uint32_t curated_steps = 0;
+    uint32_t total_steps = 0;
+    uint32_t total_op_mask = 0;
     for (size_t i = 0; i < sizeof(curated) / sizeof(curated[0]); ++i) {
-        LLVMFuzzerTestOneInput(curated[i], sizeof(curated[i]));
+        FuzzGcStats stats;
+        run_gc_graph_input(curated[i].bytes, sizeof(curated[i].bytes), &stats);
+        STAB_CHECK(stats.harness_ok == 1);
+        STAB_CHECK(stats.executed_steps == curated[i].expected_steps);
+        STAB_CHECK(stats.effected_steps == curated[i].expected_steps);
+        STAB_CHECK(stats.op_mask == curated[i].expected_mask);
+        STAB_CHECK(stats.gc_runs == curated[i].expected_gc);
+        STAB_CHECK(stats.ic_purges == curated[i].expected_ic);
+        curated_steps += stats.executed_steps;
+        total_steps += stats.executed_steps;
+        total_op_mask |= stats.op_mask;
         ++runs;
     }
 
     uint32_t rng = 0x51a7c913u;
     uint8_t buf[300];
     for (uint32_t i = 0; i < 128u; ++i) {
+        FuzzGcStats stats;
         size_t len = 18u + (xorshift32(&rng) % (sizeof(buf) - 18u));
         for (size_t j = 0; j < len; ++j)
             buf[j] = (uint8_t)(xorshift32(&rng) & 0xffu);
-        LLVMFuzzerTestOneInput(buf, len);
+        run_gc_graph_input(buf, len, &stats);
+        STAB_CHECK(stats.harness_ok == 1);
+        STAB_CHECK(stats.executed_steps > 0u);
+        total_steps += stats.executed_steps;
+        total_op_mask |= stats.op_mask;
         ++runs;
     }
 
-    printf("FUZZ_GC_GRAPH_OK runs=%u steps_cap=%u mem_limit=%u live=0 bytes=0\n", runs,
-           (unsigned)FUZZ_GC_MAX_HOST_STEPS, (unsigned)FUZZ_GC_MEM_LIMIT_BYTES);
+    STAB_CHECK(curated_steps == 18u);
+    STAB_CHECK(total_op_mask == 0xffffu);
+    printf("FUZZ_GC_GRAPH_OK runs=%u curated_steps=%u total_steps=%u op_mask=0x%04x "
+           "steps_cap=%u mem_limit=%u live=0 bytes=0\n",
+           runs, curated_steps, total_steps, total_op_mask, (unsigned)FUZZ_GC_MAX_HOST_STEPS,
+           (unsigned)FUZZ_GC_MEM_LIMIT_BYTES);
     return 0;
 }
 #endif
