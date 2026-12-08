@@ -5137,8 +5137,7 @@ int JS_FrameVarargsConstructCall(JSFrameRegisterState *state)
 #endif
 }
 
-/* Tier 2 Cut H: Direct Win64 native ASM VM leaf ops for instanceof, regexp,
- * set_name, and append (eliminating interp_slow C switch trips). */
+/* Direct Win64 native ASM VM leaf op for instanceof (eliminates interp_slow trip). */
 int JS_Win64InstanceOf(JSFrameRegisterState *state)
 {
     uint8_t *pc = state->pc;
@@ -5201,8 +5200,9 @@ matched:
     state->sp = sp - 1;
     frame->saved_sp = sp - 1;
     frame->sf.cur_pc = next_pc;
+    bool same_obj = (JS_VALUE_GET_TAG(op1) == JS_TAG_OBJECT && JS_VALUE_GET_OBJ(op1) == ctor);
     if (unlikely(JS_VALUE_HAS_REF_COUNT(op1) && JS_REF_COUNT(JS_VALUE_GET_PTR(op1)) <= 1) ||
-        unlikely(JS_REF_COUNT(ctor) <= 1)) {
+        unlikely(JS_REF_COUNT(ctor) <= (same_obj ? 2 : 1))) {
         frame->sf.cur_sp = sp - 1;
         js_frame_begin_c(state);
         JS_FreeValue(ctx, op1);

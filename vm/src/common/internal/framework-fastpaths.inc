@@ -3442,16 +3442,18 @@ static no_inline JSValue qjs_string_normalize_ascii_fast(JSContext *ctx, JSValue
 static no_inline JSValue qjs_array_reduce_fast(JSContext *ctx, JSValueConst this_val, int argc,
                                                JSValueConst *argv, int special)
 {
-    if (unlikely((special & special_TA) || JS_VALUE_GET_TAG(this_val) != JS_TAG_OBJECT))
+    if (unlikely((special & special_TA) || argc < 1 || JS_VALUE_GET_TAG(this_val) != JS_TAG_OBJECT))
         return JS_UNINITIALIZED;
     JSObject *p = JS_VALUE_GET_OBJ(this_val);
-    if (unlikely(p->class_id != JS_CLASS_ARRAY || !p->fast_array))
+    if (unlikely(!qjs_json_is_dense_fast_array(p)))
         return JS_UNINITIALIZED;
     JSValueConst func = argv[0];
     if (unlikely(!JS_IsFunction(ctx, func)))
         return JS_UNINITIALIZED;
 
     uint32_t len = p->u.array.count;
+    if (unlikely(len > (uint32_t)INT32_MAX))
+        return JS_UNINITIALIZED;
     bool right = (special & special_reduceRight) != 0;
     uint32_t k = 0;
     JSValue acc;

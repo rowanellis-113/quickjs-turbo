@@ -1064,6 +1064,35 @@ target_link_libraries(interpreter-test-p0_p2_host PRIVATE quickjs-turbo::qjs)
 add_test(NAME interpreter-p0-p2-host COMMAND interpreter-test-p0_p2_host)
 set_tests_properties(interpreter-p0-p2-host PROPERTIES PASS_REGULAR_EXPRESSION "P0_P2_HOST_PASS")
 
+add_test(NAME interpreter-platform-fastpaths
+         COMMAND qjs_exe "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_platform_fastpaths.js")
+add_test(NAME interpreter-platform-fastpaths-script
+         COMMAND qjs_exe --script
+                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_platform_fastpaths.js")
+add_test(NAME interpreter-platform-fastpaths-c
+         COMMAND qjs_exe "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_platform_fastpaths.js")
+set_tests_properties(
+    interpreter-platform-fastpaths-c
+    PROPERTIES ENVIRONMENT "QJS_DISABLE_INTERP_FRAME=1;QJS_DISABLE_INTERNAL_INTERP=1")
+set_tests_properties(
+    interpreter-platform-fastpaths interpreter-platform-fastpaths-script
+    interpreter-platform-fastpaths-c
+    PROPERTIES PASS_REGULAR_EXPRESSION "PLATFORM_FASTPATHS_OK" FAIL_REGULAR_EXPRESSION
+               "FAIL|Error:|Assertion failed")
+
+add_executable(interpreter-test-fastpaths_oom tests/common/native_fastpaths_oom.c)
+target_compile_features(interpreter-test-fastpaths_oom PRIVATE c_std_11)
+target_link_libraries(interpreter-test-fastpaths_oom PRIVATE quickjs-turbo::qjs)
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(interpreter-test-fastpaths_oom PRIVATE -UNDEBUG)
+elseif(WIN32)
+    target_compile_options(interpreter-test-fastpaths_oom PRIVATE /UNDEBUG)
+endif()
+add_test(NAME interpreter-fastpaths-oom COMMAND interpreter-test-fastpaths_oom)
+set_tests_properties(
+    interpreter-fastpaths-oom PROPERTIES PASS_REGULAR_EXPRESSION "FASTPATHS_OOM_OK.*live=0 bytes=0"
+                                         FAIL_REGULAR_EXPRESSION "Assertion failed|Error:")
+
 # Build an isolated, non-installed probe test target carrying QJS_TEST_CTOR_CACHE_PROBES=1
 # so shipping qjs / qjs_exe / SDK artifacts never carry test-only probe code or symbols,
 # BUILD_SHARED_LIBS=ON links cleanly, and native assembly compile_commands stay single-owned.
