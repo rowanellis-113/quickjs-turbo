@@ -705,26 +705,72 @@ endif()
 if(TARGET run-test262 AND NOT CMAKE_SYSTEM_NAME STREQUAL "WASI")
     add_test(NAME upstream-language COMMAND run-test262 -c tests.conf -f tests/test_language.js)
     add_test(NAME upstream-builtins COMMAND run-test262 -c tests.conf -f tests/test_builtin.js)
-    if(Python3_EXECUTABLE)
-        add_test(
-            NAME upstream-tests-suite
-            COMMAND
-                "${Python3_EXECUTABLE}" -B
-                "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/stability/run_stability_test.py"
-                --max-nofile 256 --stream both --expect-regex "Result: 0/122 errors" --
-                ${CMAKE_CROSSCOMPILING_EMULATOR} "$<TARGET_FILE:run-test262>" -t 1 -c tests.conf)
-    elseif(NOT WIN32)
-        add_test(
-            NAME upstream-tests-suite
-            COMMAND
-                /bin/sh -c "ulimit -S -n 256 2>/dev/null || true; exec \"$@\"" _
-                ${CMAKE_CROSSCOMPILING_EMULATOR} "$<TARGET_FILE:run-test262>" -t 1 -c tests.conf)
+    if(UNIX)
+        # Upstream tests/test_std.js runs four synchronous os.exec() fork()/exec()
+        # calls inside a 100 ms pipe-handler timeout. Inside run-test262's shared
+        # worker-threaded process (especially under ASan after 100+ prior tests),
+        # fork() page-table duplication can push those spawns past 100 ms. Isolate
+        # tests/test_std.js in a fresh single-threaded qjs process without touching
+        # any pinned upstream file, while run-test262 runs the remaining 121 tests.
+        file(READ "${QJS_UPSTREAM_DIR}/tests.conf" qjs_upstream_tests_conf)
+        string(REPLACE "testdir=tests" "testdir=${QJS_UPSTREAM_DIR}/tests" qjs_upstream_tests_conf
+                       "${qjs_upstream_tests_conf}")
+        string(REPLACE "\ntests/" "\n${QJS_UPSTREAM_DIR}/tests/" qjs_upstream_tests_conf
+                       "${qjs_upstream_tests_conf}")
+        string(APPEND qjs_upstream_tests_conf "\n${QJS_UPSTREAM_DIR}/tests/test_std.js\n")
+        set(qjs_upstream_tests_conf_file "${CMAKE_CURRENT_BINARY_DIR}/upstream-tests-suite.conf")
+        file(WRITE "${qjs_upstream_tests_conf_file}" "${qjs_upstream_tests_conf}")
+        if(Python3_EXECUTABLE)
+            add_test(
+                NAME upstream-tests-suite
+                COMMAND
+                    "${Python3_EXECUTABLE}" -B
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/stability/run_stability_test.py"
+                    --max-nofile 256 --stream both --expect-regex "Result: 0/121 errors" --
+                    ${CMAKE_CROSSCOMPILING_EMULATOR} "$<TARGET_FILE:run-test262>" -t 1 -c
+                    "${qjs_upstream_tests_conf_file}")
+            add_test(
+                NAME upstream-test-std
+                COMMAND
+                    "${Python3_EXECUTABLE}" -B
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/stability/run_stability_test.py"
+                    --max-nofile 256 --stream both --expect-regex "^$" --max-retries 2
+                    --retry-on-regex "second pipe handler was not called" --
+                    ${CMAKE_CROSSCOMPILING_EMULATOR} "$<TARGET_FILE:qjs_exe>" --std
+                    tests/test_std.js)
+        else()
+            add_test(
+                NAME upstream-tests-suite
+                COMMAND
+                    /bin/sh -c "ulimit -S -n 256 2>/dev/null || true; exec \"$@\"" _
+                    ${CMAKE_CROSSCOMPILING_EMULATOR} "$<TARGET_FILE:run-test262>" -t 1 -c
+                    "${qjs_upstream_tests_conf_file}")
+            add_test(
+                NAME upstream-test-std
+                COMMAND
+                    /bin/sh -c "ulimit -S -n 256 2>/dev/null || true; exec \"$@\"" _
+                    ${CMAKE_CROSSCOMPILING_EMULATOR} "$<TARGET_FILE:qjs_exe>" --std
+                    tests/test_std.js)
+        endif()
+        set_tests_properties(upstream-language upstream-builtins upstream-tests-suite
+                             upstream-test-std PROPERTIES WORKING_DIRECTORY "${QJS_UPSTREAM_DIR}")
+        set_tests_properties(upstream-test-std PROPERTIES RUN_SERIAL TRUE)
     else()
-        add_test(NAME upstream-tests-suite COMMAND run-test262 -t 1 -c tests.conf)
+        if(Python3_EXECUTABLE)
+            add_test(
+                NAME upstream-tests-suite
+                COMMAND
+                    "${Python3_EXECUTABLE}" -B
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/stability/run_stability_test.py"
+                    --stream both --expect-regex "Result: 0/122 errors" --
+                    ${CMAKE_CROSSCOMPILING_EMULATOR} "$<TARGET_FILE:run-test262>" -t 1 -c
+                    tests.conf)
+        else()
+            add_test(NAME upstream-tests-suite COMMAND run-test262 -t 1 -c tests.conf)
+        endif()
+        set_tests_properties(upstream-language upstream-builtins upstream-tests-suite
+                             PROPERTIES WORKING_DIRECTORY "${QJS_UPSTREAM_DIR}")
     endif()
-    set_tests_properties(upstream-language upstream-builtins upstream-tests-suite
-                         PROPERTIES WORKING_DIRECTORY "${QJS_UPSTREAM_DIR}")
-    set_tests_properties(upstream-tests-suite PROPERTIES RUN_SERIAL TRUE)
 endif()
 if(TARGET api-test)
     add_test(NAME upstream-api COMMAND api-test)

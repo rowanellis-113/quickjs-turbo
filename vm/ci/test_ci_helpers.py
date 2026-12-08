@@ -1438,6 +1438,76 @@ class UnifiedBenchAndChartTests(unittest.TestCase):
         )
         self.assertEqual(w_ok.returncode, 0, w_ok.stderr)
 
+        # Verify targeted --retry-on-regex retries matching transient failures
+        # but never retries unrelated failures or sanitizer errors.
+        with tempfile.TemporaryDirectory() as retry_tmp:
+            marker_file = Path(retry_tmp) / "count.txt"
+            w_retry_ok = subprocess.run(
+                [
+                    sys.executable,
+                    "-B",
+                    str(wrapper),
+                    "--stream",
+                    "both",
+                    "--expect-regex",
+                    "^$",
+                    "--max-retries",
+                    "2",
+                    "--retry-on-regex",
+                    "second pipe handler was not called",
+                    "--",
+                    sys.executable,
+                    "-c",
+                    (
+                        "from pathlib import Path; import sys; "
+                        f"p = Path({str(marker_file)!r}); "
+                        "n = int(p.read_text()) + 1 if p.exists() else 1; "
+                        "p.write_text(str(n)); "
+                        "sys.stderr.write('second pipe handler was not called\\n') if n == 1 else None; "
+                        "sys.exit(1 if n == 1 else 0)"
+                    ),
+                ],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+            )
+            self.assertEqual(w_retry_ok.returncode, 0, w_retry_ok.stderr)
+            self.assertEqual(marker_file.read_text(encoding="utf-8"), "2")
+            self.assertIn("STABILITY_WRAPPER_RETRY", w_retry_ok.stderr)
+
+            asan_marker = Path(retry_tmp) / "asan_count.txt"
+            w_no_retry_asan = subprocess.run(
+                [
+                    sys.executable,
+                    "-B",
+                    str(wrapper),
+                    "--stream",
+                    "both",
+                    "--expect-regex",
+                    "^$",
+                    "--max-retries",
+                    "2",
+                    "--retry-on-regex",
+                    "second pipe handler was not called",
+                    "--",
+                    sys.executable,
+                    "-c",
+                    (
+                        "from pathlib import Path; import sys; "
+                        f"p = Path({str(asan_marker)!r}); "
+                        "n = int(p.read_text()) + 1 if p.exists() else 1; "
+                        "p.write_text(str(n)); "
+                        "sys.stderr.write('AddressSanitizer: heap-use-after-free\\nsecond pipe handler was not called\\n'); "
+                        "sys.exit(1)"
+                    ),
+                ],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+            )
+            self.assertNotEqual(w_no_retry_asan.returncode, 0)
+            self.assertEqual(asan_marker.read_text(encoding="utf-8"), "1")
+
         # Upstream QuickJS-NG test suite wiring & Test262 backend enforcement.
         t262_wf = (repo_root / ".github" / "workflows" / "test262.yml").read_text(encoding="utf-8")
         for backend in (

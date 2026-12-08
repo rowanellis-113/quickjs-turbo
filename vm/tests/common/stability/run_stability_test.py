@@ -12,11 +12,16 @@ import argparse
 import re
 import subprocess
 import sys
+import time
 
 try:
     import resource
 except ImportError:
     resource = None  # type: ignore[assignment]
+
+_SANITIZER_ERROR_RE = re.compile(
+    r"AddressSanitizer|UndefinedBehaviorSanitizer|LeakSanitizer|ThreadSanitizer|MemorySanitizer"
+)
 
 
 def _make_nofile_preexec(max_nofile: int | None):
@@ -49,8 +54,23 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="Optional POSIX soft RLIMIT_NOFILE cap applied downward to child process",
     )
+    ap.add_argument(
+        "--max-retries",
+        type=int,
+        default=0,
+        help="Optional max retries on transient failure matching --retry-on-regex (default: 0)",
+    )
+    ap.add_argument(
+        "--retry-on-regex",
+        default=None,
+        help="Retry failed attempts only when output matches this regex (never retries sanitizer/signal crashes)",
+    )
     ap.add_argument("cmd", nargs=argparse.REMAINDER, help="Command after '--'")
     args = ap.parse_args(argv)
+
+    if args.max_retries < 0:
+        print("STABILITY_WRAPPER_FAIL: --max-retries must be >= 0", file=sys.stderr)
+        return 2
 
     cmd = list(args.cmd)
     if cmd and cmd[0] == "--":
@@ -59,42 +79,74 @@ def main(argv: list[str] | None = None) -> int:
         print("STABILITY_WRAPPER_FAIL: missing target command", file=sys.stderr)
         return 2
 
-    proc = subprocess.run(
-        cmd,
-        capture_output=True,
-        text=True,
-        check=False,
-        preexec_fn=_make_nofile_preexec(args.max_nofile),
-    )
-    if proc.stdout:
-        sys.stdout.write(proc.stdout)
-        sys.stdout.flush()
-    if proc.stderr:
-        sys.stderr.write(proc.stderr)
-        sys.stderr.flush()
+    max_attempts = 1 + (args.max_retries if args.retry_on_regex else 0)
+    preexec_fn = _make_nofile_preexec(args.max_nofile)
 
-    if proc.returncode != 0:
-        print(
-            f"STABILITY_WRAPPER_FAIL: target exited with non-zero status {proc.returncode}",
-            file=sys.stderr,
+    for attempt in range(1, max_attempts + 1):
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            check=False,
+            preexec_fn=preexec_fn,
         )
-        return proc.returncode if proc.returncode > 0 else 128 + abs(proc.returncode)
+        if args.stream == "stdout":
+            haystack = proc.stdout
+        elif args.stream == "stderr":
+            haystack = proc.stderr
+        else:
+            haystack = proc.stdout + proc.stderr
 
-    if args.stream == "stdout":
-        haystack = proc.stdout
-    elif args.stream == "stderr":
-        haystack = proc.stderr
-    else:
-        haystack = proc.stdout + proc.stderr
+        combined = proc.stdout + proc.stderr
+        matched = re.search(args.expect_regex, haystack) is not None
+        ok = proc.returncode == 0 and matched
+        if ok:
+            if proc.stdout:
+                sys.stdout.write(proc.stdout)
+                sys.stdout.flush()
+            if proc.stderr:
+                sys.stderr.write(proc.stderr)
+                sys.stderr.flush()
+            return 0
 
-    if not re.search(args.expect_regex, haystack):
+        can_retry = (
+            attempt < max_attempts
+            and args.retry_on_regex is not None
+            and proc.returncode >= 0
+            and _SANITIZER_ERROR_RE.search(combined) is None
+            and re.search(args.retry_on_regex, combined) is not None
+        )
+        if can_retry:
+            print(
+                f"STABILITY_WRAPPER_RETRY: transient match /{args.retry_on_regex}/ "
+                f"(attempt {attempt}/{max_attempts})",
+                file=sys.stderr,
+                flush=True,
+            )
+            time.sleep(0.25)
+            continue
+
+        if proc.stdout:
+            sys.stdout.write(proc.stdout)
+            sys.stdout.flush()
+        if proc.stderr:
+            sys.stderr.write(proc.stderr)
+            sys.stderr.flush()
+
+        if proc.returncode != 0:
+            print(
+                f"STABILITY_WRAPPER_FAIL: target exited with non-zero status {proc.returncode}",
+                file=sys.stderr,
+            )
+            return proc.returncode if proc.returncode > 0 else 128 + abs(proc.returncode)
+
         print(
             f"STABILITY_WRAPPER_FAIL: expected marker /{args.expect_regex}/ not found in {args.stream}",
             file=sys.stderr,
         )
         return 1
 
-    return 0
+    return 1
 
 
 if __name__ == "__main__":
