@@ -1067,6 +1067,11 @@ if(QJS_BUILD_CLI)
                    INTERPROCEDURAL_OPTIMIZATION_MINSIZEREL OFF
                    INTERPROCEDURAL_OPTIMIZATION_DEBUG OFF)
     add_dependencies(qjs_exe qjs_cli_backend_probe)
+    set_property(
+        TARGET qjs_exe
+        APPEND
+        PROPERTY LINK_DEPENDS "$<TARGET_OBJECTS:qjs_cli_backend_probe>"
+                 "${CMAKE_CURRENT_SOURCE_DIR}/cmake/common/WriteCliBuildReceipt.cmake")
     add_custom_command(
         TARGET qjs_exe
         POST_BUILD
