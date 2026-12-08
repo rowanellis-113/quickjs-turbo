@@ -2203,23 +2203,43 @@ class DockerBenchEnvTests(unittest.TestCase):
                 expected_sha,
                 f"Pinned SHA-256 drift for WASI subset script: {rel}",
             )
+        self.assertGreaterEqual(len(wasi_subset_mod.PINNED_WASI_HELPERS), 1)
+        for rel_helper, expected_helper_sha in wasi_subset_mod.PINNED_WASI_HELPERS:
+            helper_file = repo_root / rel_helper
+            self.assertTrue(helper_file.is_file(), f"Missing WASI helper module: {rel_helper}")
+            self.assertEqual(
+                hashlib.sha256(helper_file.read_bytes()).hexdigest(),
+                expected_helper_sha,
+                f"Pinned SHA-256 drift for WASI helper module: {rel_helper}",
+            )
         wasi_src = wasi_subset_path.read_text(encoding="utf-8")
         self.assertIn('"qjs_wasm_sha256"', wasi_src)
         self.assertIn('"corpus_sha256"', wasi_src)
         self.assertIn('"sha256": script_sha256', wasi_src)
+        self.assertIn("qjs-cli-build-receipt.json", wasi_src)
+        self.assertIn("WriteCliBuildReceipt.cmake", cmake_src)
 
         with tempfile.TemporaryDirectory() as tmp:
             troot = Path(tmp)
-            # Negative control A: PORTABLE + UBSan OFF build must be rejected (no mis-signed receipt).
+            # Negative control A: PORTABLE + UBSan OFF link-time receipt must be rejected.
             plain_bld = troot / "plain"
             plain_bld.mkdir()
             plain_wasm = plain_bld / "qjs"
-            plain_wasm.write_bytes(b"\x00asm\x01\x00\x00\x00C_FALLBACK\x00")
-            (plain_bld / "interpreter-backend.json").write_text(
-                '{"effective":"PORTABLE"}\n', encoding="utf-8"
-            )
-            (plain_bld / "CMakeCache.txt").write_text(
-                "CMAKE_SYSTEM_NAME:STRING=WASI\nQJS_ENABLE_UBSAN:BOOL=OFF\n", encoding="utf-8"
+            plain_raw = b"\x00asm\x01\x00\x00\x00plain"
+            plain_wasm.write_bytes(plain_raw)
+            (plain_bld / "qjs-cli-build-receipt.json").write_text(
+                json.dumps(
+                    {
+                        "schema": 1,
+                        "qjs_sha256": hashlib.sha256(plain_raw).hexdigest(),
+                        "qjs_bytes": len(plain_raw),
+                        "backend": "PORTABLE",
+                        "sanitizer": "none",
+                        "hybrid_gc": False,
+                    }
+                )
+                + "\n",
+                encoding="utf-8",
             )
             p_plain = subprocess.run(
                 [
@@ -2240,16 +2260,25 @@ class DockerBenchEnvTests(unittest.TestCase):
             self.assertNotEqual(p_plain.returncode, 0)
             self.assertIn("backend_mismatch", p_plain.stderr)
 
-            # Negative control B: WASM32_TURBO + UBSan OFF must be rejected.
+            # Negative control B: WASM32_TURBO + UBSan OFF receipt (e.g. stale pre-relink) must fail.
             noubsan_bld = troot / "noubsan"
             noubsan_bld.mkdir()
             noubsan_wasm = noubsan_bld / "qjs"
-            noubsan_wasm.write_bytes(b"\x00asm\x01\x00\x00\x00WASM32_TURBO\x00")
-            (noubsan_bld / "interpreter-backend.json").write_text(
-                '{"effective":"WASM32_TURBO"}\n', encoding="utf-8"
-            )
-            (noubsan_bld / "CMakeCache.txt").write_text(
-                "CMAKE_SYSTEM_NAME:STRING=WASI\nQJS_ENABLE_UBSAN:BOOL=OFF\n", encoding="utf-8"
+            noubsan_raw = b"\x00asm\x01\x00\x00\x00noubsan"
+            noubsan_wasm.write_bytes(noubsan_raw)
+            (noubsan_bld / "qjs-cli-build-receipt.json").write_text(
+                json.dumps(
+                    {
+                        "schema": 1,
+                        "qjs_sha256": hashlib.sha256(noubsan_raw).hexdigest(),
+                        "qjs_bytes": len(noubsan_raw),
+                        "backend": "WASM32_TURBO",
+                        "sanitizer": "none",
+                        "hybrid_gc": True,
+                    }
+                )
+                + "\n",
+                encoding="utf-8",
             )
             p_noubsan = subprocess.run(
                 [
@@ -2270,25 +2299,70 @@ class DockerBenchEnvTests(unittest.TestCase):
             self.assertNotEqual(p_noubsan.returncode, 0)
             self.assertIn("sanitizer_mismatch", p_noubsan.stderr)
 
-            # Negative control C: Valid WASM32_TURBO + UBSan-trap build with tampered corpus script MUST fail.
+            # Negative control C: Binary swapped after link-time receipt -> qjs_sha256_mismatch.
+            swap_bld = troot / "swap"
+            swap_bld.mkdir()
+            swap_wasm = swap_bld / "qjs"
+            swap_wasm.write_bytes(b"\x00asm\x01\x00\x00\x00swapped")
+            (swap_bld / "qjs-cli-build-receipt.json").write_text(
+                json.dumps(
+                    {
+                        "schema": 1,
+                        "qjs_sha256": "0" * 64,
+                        "qjs_bytes": 16,
+                        "backend": "WASM32_TURBO",
+                        "sanitizer": "ubsan-trap",
+                        "hybrid_gc": True,
+                    }
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            p_swap = subprocess.run(
+                [
+                    sys.executable,
+                    "-B",
+                    str(wasi_subset_path),
+                    "--repo-root",
+                    str(repo_root),
+                    "--wasmtime",
+                    "wasmtime",
+                    "--qjs-wasm",
+                    str(swap_wasm),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(p_swap.returncode, 0)
+            self.assertIn("qjs_sha256_mismatch", p_swap.stderr)
+
+            # Negative control D: Valid receipt + tampered shared helper tests/assert.js MUST fail.
             good_bld = troot / "good"
             good_bld.mkdir()
             good_wasm = good_bld / "qjs"
-            good_wasm.write_bytes(b"\x00asm\x01\x00\x00\x00WASM32_TURBO\x00")
-            (good_bld / "interpreter-backend.json").write_text(
-                '{"effective":"WASM32_TURBO"}\n', encoding="utf-8"
-            )
-            (good_bld / "CMakeCache.txt").write_text(
-                "CMAKE_SYSTEM_NAME:STRING=WASI\nQJS_ENABLE_UBSAN:BOOL=ON\nQJS_HYBRID_GC:BOOL=ON\n",
+            good_raw = b"\x00asm\x01\x00\x00\x00stripped-release-ok"
+            good_wasm.write_bytes(good_raw)
+            (good_bld / "qjs-cli-build-receipt.json").write_text(
+                json.dumps(
+                    {
+                        "schema": 1,
+                        "qjs_sha256": hashlib.sha256(good_raw).hexdigest(),
+                        "qjs_bytes": len(good_raw),
+                        "backend": "WASM32_TURBO",
+                        "sanitizer": "ubsan-trap",
+                        "hybrid_gc": True,
+                    }
+                )
+                + "\n",
                 encoding="utf-8",
-            )
-            (good_bld / "build.ninja").write_text(
-                "FLAGS = -fsanitize=undefined -fsanitize-trap=undefined\n", encoding="utf-8"
             )
             tampered_repo = troot / "repo"
             (tampered_repo / "tests").mkdir(parents=True)
-            (tampered_repo / "tests" / "test_language.js").write_text("// tampered\n", encoding="utf-8")
-            p_tamper = subprocess.run(
+            (tampered_repo / "tests" / "assert.js").write_text(
+                "export function assert() {}\n", encoding="utf-8"
+            )
+            p_helper = subprocess.run(
                 [
                     sys.executable,
                     "-B",
@@ -2304,8 +2378,8 @@ class DockerBenchEnvTests(unittest.TestCase):
                 text=True,
                 check=False,
             )
-            self.assertNotEqual(p_tamper.returncode, 0)
-            self.assertIn("corpus_sha256_mismatch", p_tamper.stderr)
+            self.assertNotEqual(p_helper.returncode, 0)
+            self.assertIn("helper_sha256_mismatch", p_helper.stderr)
 
         # P2 macOS arm64 compile-option gate must reject -fsanitize=address by default and allow it
         # only when QJS_SANITIZE_NATIVE_VM=1 (while still rejecting -fsanitize=thread).

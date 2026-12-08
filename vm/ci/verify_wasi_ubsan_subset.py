@@ -104,36 +104,28 @@ PINNED_WASI_SUBSET: tuple[tuple[str, tuple[str, ...], str, str], ...] = (
     ),
 )
 
+# Shared helper modules imported by entry scripts in PINNED_WASI_SUBSET.
+PINNED_WASI_HELPERS: tuple[tuple[str, str], ...] = (
+    ("tests/assert.js", "b6981d62c9dee2c704c6394ae11f2323fa3d073020e614e6661ce963efa95a03"),
+)
+
 
 def _sha256_file(path: Path) -> tuple[str, int, bytes]:
     raw = path.read_bytes()
     return hashlib.sha256(raw).hexdigest(), len(raw), raw
 
 
-def _parse_cmake_cache(cache_path: Path) -> dict[str, str]:
-    values: dict[str, str] = {}
-    for line in cache_path.read_text(encoding="utf-8", errors="replace").splitlines():
-        if not line or line.startswith(("#", "//")):
-            continue
-        if ":" in line and "=" in line:
-            key = line.split(":", 1)[0]
-            val = line.split("=", 1)[1]
-            values[key] = val.strip()
-    return values
-
-
-def inspect_build_identity(qjs_wasm: Path, wasm_bytes: bytes, build_dir: Path) -> dict[str, object]:
-    """Bind the tested qjs.wasm binary to its actual CMake build backend & sanitizer flags."""
-    backend_json = build_dir / "interpreter-backend.json"
-    cache_txt = build_dir / "CMakeCache.txt"
-    ninja_file = build_dir / "build.ninja"
+def inspect_build_identity(
+    qjs_wasm: Path, qjs_sha256: str, qjs_bytes: int, build_dir: Path
+) -> dict[str, object]:
+    """Bind the tested qjs.wasm binary to its link-time qjs-cli-build-receipt.json."""
+    receipt_path = build_dir / "qjs-cli-build-receipt.json"
     info: dict[str, object] = {
         "build_dir": str(build_dir),
+        "receipt_path": str(receipt_path),
         "backend": "unverified",
         "sanitizer": "unverified",
         "hybrid_gc": "unverified",
-        "binary_has_wasm32_turbo_tag": b"WASM32_TURBO\x00" in wasm_bytes,
-        "binary_has_portable_tag": b"C_FALLBACK\x00" in wasm_bytes,
         "build_verified": False,
     }
     try:
@@ -142,44 +134,27 @@ def inspect_build_identity(qjs_wasm: Path, wasm_bytes: bytes, build_dir: Path) -
         info["error"] = f"qjs_wasm ({qjs_wasm}) is outside build_dir ({build_dir})"
         return info
 
-    if not backend_json.is_file() or not cache_txt.is_file():
-        info["error"] = "missing interpreter-backend.json or CMakeCache.txt in build_dir"
-        return info
-
-    backend_data = json.loads(backend_json.read_text(encoding="utf-8"))
-    effective = str(backend_data.get("effective", ""))
-    cache = _parse_cmake_cache(cache_txt)
-    ubsan_on = cache.get("QJS_ENABLE_UBSAN", "OFF").upper() in ("ON", "TRUE", "1")
-    hybrid_on = cache.get("QJS_HYBRID_GC", "OFF").upper() in ("ON", "TRUE", "1")
-    sys_name = str(backend_data.get("wasm_target", "")) or cache.get("CMAKE_SYSTEM_NAME", "")
-    ninja_has_ubsan_trap = (
-        ninja_file.is_file()
-        and "-fsanitize-trap=undefined" in ninja_file.read_text(encoding="utf-8", errors="replace")
-    )
-
-    if effective == "WASM32_TURBO" and not info["binary_has_wasm32_turbo_tag"]:
+    if not receipt_path.is_file():
         info["error"] = (
-            "interpreter-backend.json reports WASM32_TURBO but binary lacks WASM32_TURBO tag"
-        )
-        return info
-    if effective == "PORTABLE" and info["binary_has_wasm32_turbo_tag"]:
-        info["error"] = (
-            "interpreter-backend.json reports PORTABLE but binary carries WASM32_TURBO tag"
+            f"missing link-time receipt {receipt_path.name} in build_dir (rebuild qjs_exe)"
         )
         return info
 
-    if ubsan_on and (ninja_has_ubsan_trap or (not ninja_file.is_file() and sys_name == "WASI")):
-        sanitizer = "ubsan-trap"
-    elif ubsan_on:
-        sanitizer = "ubsan"
-    else:
-        sanitizer = "none"
+    receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+    rec_sha = str(receipt.get("qjs_sha256", ""))
+    rec_bytes = int(receipt.get("qjs_bytes", -1))
+    if rec_sha != qjs_sha256 or rec_bytes != qjs_bytes:
+        info["error"] = (
+            f"qjs_sha256_mismatch receipt={rec_sha[:12]}({rec_bytes}B) "
+            f"actual={qjs_sha256[:12]}({qjs_bytes}B)"
+        )
+        return info
 
-    info["backend"] = effective or "unknown"
-    info["sanitizer"] = sanitizer
-    info["hybrid_gc"] = "ON" if hybrid_on else "OFF"
-    info["cmake_system_name"] = sys_name
-    info["ninja_ubsan_trap"] = ninja_has_ubsan_trap
+    info["backend"] = str(receipt.get("backend", "unknown"))
+    info["sanitizer"] = str(receipt.get("sanitizer", "unknown"))
+    info["hybrid_gc"] = "ON" if receipt.get("hybrid_gc") else "OFF"
+    info["system_name"] = str(receipt.get("system_name", ""))
+    info["build_type"] = str(receipt.get("build_type", ""))
     info["build_verified"] = True
     return info
 
@@ -193,7 +168,7 @@ def main(argv: list[str] | None = None) -> int:
         "--build-dir",
         type=Path,
         default=None,
-        help="CMake build directory containing interpreter-backend.json and CMakeCache.txt "
+        help="CMake build directory containing qjs-cli-build-receipt.json "
         "(defaults to --qjs-wasm parent directory)",
     )
     ap.add_argument(
@@ -215,9 +190,9 @@ def main(argv: list[str] | None = None) -> int:
     if not qjs_wasm.is_file():
         print(f"WASI_UBSAN_SUBSET_FAIL missing_wasm={qjs_wasm}", file=sys.stderr)
         return 2
-    qjs_wasm_sha256, qjs_wasm_bytes, wasm_raw = _sha256_file(qjs_wasm)
+    qjs_wasm_sha256, qjs_wasm_bytes, _ = _sha256_file(qjs_wasm)
     build_dir = args.build_dir.resolve() if args.build_dir else qjs_wasm.parent
-    build_info = inspect_build_identity(qjs_wasm, wasm_raw, build_dir)
+    build_info = inspect_build_identity(qjs_wasm, qjs_wasm_sha256, qjs_wasm_bytes, build_dir)
     if args.require_backend != "any" and build_info["backend"] != args.require_backend:
         print(
             f"WASI_UBSAN_SUBSET_FAIL backend_mismatch expected={args.require_backend} "
@@ -235,6 +210,28 @@ def main(argv: list[str] | None = None) -> int:
 
     corpus_hasher = hashlib.sha256()
     expected_corpus_hasher = hashlib.sha256()
+    helper_records: list[dict[str, object]] = []
+    for rel_helper, expected_helper_sha in PINNED_WASI_HELPERS:
+        helper_file = repo / rel_helper
+        if not helper_file.is_file():
+            print(f"WASI_UBSAN_SUBSET_FAIL missing_helper={rel_helper}", file=sys.stderr)
+            return 2
+        helper_sha, helper_bytes, _ = _sha256_file(helper_file)
+        expected_corpus_hasher.update(
+            json.dumps(["helper", rel_helper, expected_helper_sha]).encode("utf-8") + b"\n"
+        )
+        if helper_sha != expected_helper_sha:
+            print(
+                f"WASI_UBSAN_SUBSET_FAIL helper_sha256_mismatch file={rel_helper} "
+                f"expected={expected_helper_sha} actual={helper_sha}",
+                file=sys.stderr,
+            )
+            return 2
+        corpus_hasher.update(json.dumps(["helper", rel_helper, helper_sha]).encode("utf-8") + b"\n")
+        helper_records.append(
+            {"file": rel_helper, "sha256": helper_sha, "bytes": helper_bytes}
+        )
+
     results: list[dict[str, object]] = []
     t_all = time.monotonic()
 
@@ -322,6 +319,7 @@ def main(argv: list[str] | None = None) -> int:
                     "qjs_wasm_bytes": qjs_wasm_bytes,
                     "corpus_sha256": corpus_sha256,
                     "expected_corpus_sha256": expected_corpus_sha256,
+                    "helpers": helper_records,
                     "passed": len(results),
                     "total": len(PINNED_WASI_SUBSET),
                     "total_ms": total_ms,

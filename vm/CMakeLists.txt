@@ -1019,6 +1019,43 @@ if(QJS_BUILD_CLI)
                    COMPILE_PDB_NAME "qjs_cli")
     target_compile_definitions(qjs_exe PRIVATE ${qjs_defines})
     target_link_libraries(qjs_exe PRIVATE qjs)
+    set(_qjs_cli_sanitizers "")
+    if(QJS_ENABLE_ASAN)
+        list(APPEND _qjs_cli_sanitizers "asan")
+    endif()
+    if(QJS_ENABLE_MSAN)
+        list(APPEND _qjs_cli_sanitizers "msan")
+    endif()
+    if(QJS_ENABLE_TSAN)
+        list(APPEND _qjs_cli_sanitizers "tsan")
+    endif()
+    if(QJS_ENABLE_UBSAN)
+        if(CMAKE_SYSTEM_NAME STREQUAL "WASI"
+           OR EMSCRIPTEN
+           OR (ANDROID
+               AND QJS_SANITIZE_NATIVE_VM
+               AND NOT QJS_ENABLE_ASAN))
+            list(APPEND _qjs_cli_sanitizers "ubsan-trap")
+        else()
+            list(APPEND _qjs_cli_sanitizers "ubsan")
+        endif()
+    endif()
+    if(_qjs_cli_sanitizers)
+        string(JOIN "+" _qjs_cli_sanitizer ${_qjs_cli_sanitizers})
+    else()
+        set(_qjs_cli_sanitizer "none")
+    endif()
+    add_custom_command(
+        TARGET qjs_exe
+        POST_BUILD
+        COMMAND
+            "${CMAKE_COMMAND}" "-DFILE=$<TARGET_FILE:qjs_exe>"
+            "-DOUT=${CMAKE_CURRENT_BINARY_DIR}/qjs-cli-build-receipt.json"
+            "-DBACKEND=${QJS_FRAME_BACKEND_EFFECTIVE}" "-DSANITIZER=${_qjs_cli_sanitizer}"
+            "-DHYBRID_GC=$<BOOL:${QJS_HYBRID_GC}>" "-DSYSTEM_NAME=${CMAKE_SYSTEM_NAME}"
+            "-DBUILD_TYPE=$<CONFIG>" -P
+            "${CMAKE_CURRENT_SOURCE_DIR}/cmake/common/WriteCliBuildReceipt.cmake"
+        VERBATIM)
     if(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_ARM64")
         set(qjs_macos_arm64_order_file
             "${CMAKE_CURRENT_SOURCE_DIR}/cmake/arm64/macos/hot-order.txt")
