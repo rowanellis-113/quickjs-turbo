@@ -38,6 +38,30 @@ import zlib
 
 ALL_PEERS = ("turbo", "portable", "bellard", "ng")
 ALL_SUITES = ("v8", "micro56", "jetstream", "npm100", "all")
+SUITE_SUPPORTED_PEERS: dict[tuple[str, str], tuple[str, ...]] = {
+    ("v8", "native"): ("turbo", "portable", "bellard", "ng"),
+    ("v8", "wasm"): ("turbo", "portable", "bellard", "ng"),
+    ("jetstream", "native"): ("turbo", "portable", "ng"),
+    ("jetstream", "wasm"): ("turbo", "portable", "bellard", "ng"),
+    ("micro56", "native"): ("turbo", "portable", "ng"),
+    ("micro56", "wasm"): ("turbo", "portable", "ng"),
+    ("npm100", "native"): ("turbo", "portable", "bellard", "ng"),
+    ("npm100", "wasm"): ("turbo", "portable", "bellard", "ng"),
+}
+BUILD_ENV_VARS = (
+    "CC",
+    "CXX",
+    "CFLAGS",
+    "CXXFLAGS",
+    "LDFLAGS",
+    "CMAKE_C_FLAGS",
+    "CMAKE_CXX_FLAGS",
+    "CMAKE_EXE_LINKER_FLAGS",
+    "CMAKE_GENERATOR",
+    "CMAKE_TOOLCHAIN_FILE",
+    "CMAKE_MSVC_RUNTIME_LIBRARY",
+    "CMAKE_BUILD_TYPE",
+)
 DEFAULT_PREBAKED_NPM100 = Path("/opt/qjs-bench/realworld-npm100")
 DEFAULT_PREBAKED_V8 = Path("/opt/qjs-bench/v8-v7")
 DEFAULT_PREBAKED_JETSTREAM = Path("/opt/qjs-bench/JetStream")
@@ -475,6 +499,26 @@ def _default_out(repo: Path) -> Path:
     return repo / "build/bench-out"
 
 
+def _select_suite_peers(suite: str, mode: str, available: dict[str, Path]) -> list[str]:
+    supported = SUITE_SUPPORTED_PEERS[(suite, mode)]
+    selected = [p for p in supported if p in available]
+    skipped = [p for p in available if p not in supported]
+    if skipped:
+        print(
+            f"[{suite}/{mode}] Skipping unsupported peer(s) {', '.join(skipped)} "
+            f"(supported for {suite}/{mode}: {', '.join(supported)})",
+            file=sys.stderr,
+            flush=True,
+        )
+    return selected
+
+
+def _maybe_wrap_cpu_pin(cmd: list[str], cpu_pin: int | None) -> list[str]:
+    if cpu_pin is not None and sys.platform.startswith("linux") and shutil.which("taskset"):
+        return ["taskset", "-c", str(cpu_pin), *cmd]
+    return cmd
+
+
 def _run(cmd: list[str], cwd: Path | None = None, env: dict[str, str] | None = None) -> None:
     print("+", " ".join(shlex.quote(c) for c in cmd), flush=True)
     subprocess.run(cmd, cwd=cwd, env=env, check=True)
@@ -523,8 +567,8 @@ def resolve_cpu_pin(requested: int | None) -> int | None:
 
 
 def corpus_fingerprint(npm100_src: Path) -> str:
-    """Compute a deterministic SHA-256 stamp for the pinned realworld-npm100 corpus."""
-    rel_files = ["manifest.json", "shim.mjs"] + sorted(
+    """Compute a deterministic SHA-256 stamp for the pinned realworld-npm100 corpus and bundler."""
+    rel_files = ["build_bundles.mjs", "manifest.json", "shim.mjs"] + sorted(
         f"workloads/{p.name}" for p in (npm100_src / "workloads").glob("*.mjs")
     )
     lines = []
@@ -535,11 +579,24 @@ def corpus_fingerprint(npm100_src: Path) -> str:
     return hashlib.sha256("".join(lines).encode("utf-8")).hexdigest()
 
 
-def repo_build_key(repo: Path) -> str:
-    """Compute a short cache key for built binaries based on git revision + dirty state."""
+def build_env_fingerprint(env: dict[str, str] | None = None) -> str:
+    """Compute a deterministic SHA-256 digest of compiler/build-flag environment variables."""
+    src_env = os.environ if env is None else env
+    items: list[tuple[str, str]] = [(k, src_env.get(k, "")) for k in BUILD_ENV_VARS]
+    for k in sorted(src_env):
+        if k.startswith("QJS_") and not k.startswith(("QJS_BENCH_", "QJS_PREBAKED_")):
+            items.append((k, src_env[k]))
+    payload = json.dumps(items, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(payload).hexdigest()
+
+
+def repo_build_key(repo: Path, env: dict[str, str] | None = None) -> str:
+    """Compute a short cache key for built binaries based on git revision, dirty state, and build env."""
     host_os, arch = _host_os_arch()
-    cc = os.environ.get("CC", "default")
+    src_env = os.environ if env is None else env
+    cc = src_env.get("CC", "default")
     cc_tag = Path(cc).stem
+    env_tag = build_env_fingerprint(src_env)[:8]
     try:
         head = subprocess.check_output(
             ["git", "-C", str(repo), "rev-parse", "--short=12", "HEAD"],
@@ -557,10 +614,19 @@ def repo_build_key(repo: Path) -> str:
                 ["git", "-C", str(repo), "diff", "HEAD"],
                 stderr=subprocess.DEVNULL,
             )
-            dirty_tag = "-d" + hashlib.sha256(status.encode("utf-8") + diff).hexdigest()[:8]
-        return f"{host_os}-{arch}-{cc_tag}-{head}{dirty_tag}"
+            h = hashlib.sha256()
+            h.update(status.encode("utf-8"))
+            h.update(diff)
+            for line in status.splitlines():
+                if line.startswith("?? "):
+                    untracked = repo / line[3:].strip()
+                    if untracked.is_file():
+                        h.update(line.encode("utf-8"))
+                        h.update(untracked.read_bytes())
+            dirty_tag = "-d" + h.hexdigest()[:8]
+        return f"{host_os}-{arch}-{cc_tag}-e{env_tag}-{head}{dirty_tag}"
     except Exception:
-        return f"{host_os}-{arch}-{cc_tag}-local"
+        return f"{host_os}-{arch}-{cc_tag}-e{env_tag}-local"
 
 
 def resolve_npm100_work_dir(
@@ -604,6 +670,23 @@ def resolve_npm100_work_dir(
     return cached
 
 
+def _artifact_stamp_path(artifact: Path) -> Path:
+    return artifact.with_name(artifact.name + ".build-key")
+
+
+def _stamp_matches(artifact: Path, expected_key: str) -> bool:
+    stamp = _artifact_stamp_path(artifact)
+    return (
+        artifact.is_file()
+        and stamp.is_file()
+        and stamp.read_text(encoding="utf-8").strip() == expected_key
+    )
+
+
+def _write_stamp(artifact: Path, expected_key: str) -> None:
+    _artifact_stamp_path(artifact).write_text(expected_key + "\n", encoding="utf-8", newline="\n")
+
+
 def _build_cmake_native(
     src_dir: Path,
     build_dir: Path,
@@ -613,11 +696,6 @@ def _build_cmake_native(
     jobs: int,
     rebuild: bool,
 ) -> Path:
-    if out_bin.is_file() and not rebuild:
-        return out_bin
-    if rebuild and build_dir.exists():
-        shutil.rmtree(build_dir)
-    build_dir.mkdir(parents=True, exist_ok=True)
     host_os, _ = _host_os_arch()
     env = os.environ.copy()
     if host_os == "linux":
@@ -628,6 +706,22 @@ def _build_cmake_native(
         host_os != "windows"
         or bool(shutil.which("cl") or shutil.which("gcc") or shutil.which("clang"))
     )
+    cfg_payload = {
+        "src_dir": str(src_dir.resolve()),
+        "target": target,
+        "extra_args": list(extra_args),
+        "use_ninja": use_ninja,
+        "env_fp": build_env_fingerprint(env),
+    }
+    want_key = hashlib.sha256(
+        json.dumps(cfg_payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+
+    if not rebuild and _stamp_matches(out_bin, want_key):
+        return out_bin
+    if build_dir.exists() and (rebuild or not _stamp_matches(out_bin, want_key)):
+        shutil.rmtree(build_dir)
+    build_dir.mkdir(parents=True, exist_ok=True)
     cfg_cmd = ["cmake", "-S", str(src_dir), "-B", str(build_dir)]
     if use_ninja:
         cfg_cmd += ["-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release"]
@@ -648,6 +742,7 @@ def _build_cmake_native(
         raise RuntimeError(f"Expected native binary not found in {[str(p) for p in candidates]}")
     out_bin.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(built, out_bin)
+    _write_stamp(out_bin, want_key)
     return out_bin
 
 
@@ -706,12 +801,23 @@ def build_native_peers(
             built["bellard"] = bellard_bin
         elif bellard_src and bellard_src.is_dir() and host_os != "windows":
             dst = bin_dir / "qjs-bellard"
-            if not dst.is_file() or rebuild:
-                cc = (
-                    os.environ.get("CC")
-                    or (shutil.which("gcc-13") if host_os == "linux" else shutil.which("cc"))
-                    or "cc"
-                )
+            cc = (
+                os.environ.get("CC")
+                or (shutil.which("gcc-13") if host_os == "linux" else shutil.which("cc"))
+                or "cc"
+            )
+            bellard_key = hashlib.sha256(
+                json.dumps(
+                    {
+                        "cc": cc,
+                        "bellard_src": str(bellard_src.resolve()),
+                        "env_fp": build_env_fingerprint(),
+                    },
+                    sort_keys=True,
+                ).encode("utf-8")
+            ).hexdigest()
+            if rebuild or not _stamp_matches(dst, bellard_key):
+                _run(["make", "-C", str(bellard_src), "clean"])
                 _run(
                     [
                         "make",
@@ -725,6 +831,7 @@ def build_native_peers(
                 )
                 dst.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(bellard_src / "qjs", dst)
+                _write_stamp(dst, bellard_key)
             built["bellard"] = dst
         else:
             print(
@@ -758,13 +865,38 @@ def build_wasi_peers(
         )
 
     expected = {p: out_dir / f"qjs-wasm-{p}.wasm" for p in wanted}
-    if not rebuild and all(path.is_file() for path in expected.values()):
+    wasi_builder = repo / "vm/tools/wasm/build_wasi_peers.py"
+    wasi_builder_sha = _sha256_file(wasi_builder) if wasi_builder.is_file() else ""
+    peer_keys = {
+        p: hashlib.sha256(
+            json.dumps(
+                {
+                    "peer": p,
+                    "wasi_sdk": str(wasi_sdk.resolve()),
+                    "builder_sha": wasi_builder_sha,
+                    "bellard_src": str(bellard_src.resolve())
+                    if (p == "bellard" and bellard_src)
+                    else "",
+                    "env_fp": build_env_fingerprint(),
+                },
+                sort_keys=True,
+            ).encode("utf-8")
+        ).hexdigest()
+        for p in wanted
+    }
+    stale = [p for p in wanted if rebuild or not _stamp_matches(expected[p], peer_keys[p])]
+    if not stale:
         return expected
+
+    for p in stale:
+        peer_build = root / "build" / p
+        if peer_build.exists():
+            shutil.rmtree(peer_build)
 
     cmd = [
         sys.executable,
         "-B",
-        str(repo / "vm/tools/wasm/build_wasi_peers.py"),
+        str(wasi_builder),
         "--wasi-sdk",
         str(wasi_sdk),
         "--build-root",
@@ -772,13 +904,15 @@ def build_wasi_peers(
         "--out-dir",
         str(out_dir),
         "--only",
-        ",".join(wanted),
+        ",".join(stale),
         "--jobs",
         str(jobs),
     ]
-    if bellard_src and bellard_src.is_dir() and "bellard" in wanted:
+    if bellard_src and bellard_src.is_dir() and "bellard" in stale:
         cmd += ["--bellard-src", str(bellard_src)]
     _run(cmd, cwd=repo)
+    for p in stale:
+        _write_stamp(expected[p], peer_keys[p])
     return expected
 
 
@@ -844,20 +978,24 @@ def print_wasm_bench_summary(title: str, json_path: Path) -> None:
                 print(f"    {eng:<12} {sc:>8.1f}{ratio}")
         if "jetstream11" in suites:
             js = suites["jetstream11"]
-            engs = sorted({e for wl in js.values() for e in wl})
-            wls = list(js.keys())
-            gms = {}
-            for eng in engs:
-                vals = [js[w][eng]["median_ms"] for w in wls if eng in js[w]]
-                if len(vals) == len(wls):
-                    gms[eng] = math.exp(sum(math.log(v) for v in vals) / len(vals))
+            gms: dict[str, float] = {}
+            for eng, row in js.items():
+                if not isinstance(row, dict):
+                    continue
+                gm = row.get("geomean_ms")
+                if not isinstance(gm, (int, float)):
+                    cases = row.get("cases")
+                    if isinstance(cases, dict):
+                        vals = [v for v in cases.values() if isinstance(v, (int, float)) and v > 0]
+                        if vals:
+                            gm = math.exp(sum(math.log(v) for v in vals) / len(vals))
+                if isinstance(gm, (int, float)) and gm > 0:
+                    gms[eng] = float(gm)
             ng_gm = gms.get("ng")
             print(f"  [{rt_name}] JetStream-11 geomean ms (lower is better):")
-            for eng in engs:
-                gm = gms.get(eng)
-                if gm is not None:
-                    ratio = f" ({ng_gm / gm:.2f}x NG)" if ng_gm else ""
-                    print(f"    {eng:<12} {gm:>8.2f} ms{ratio}")
+            for eng, gm in gms.items():
+                ratio = f" ({ng_gm / gm:.2f}x NG)" if ng_gm else ""
+                print(f"    {eng:<12} {gm:>8.2f} ms{ratio}")
     print()
 
 
@@ -1115,9 +1253,8 @@ def main(argv: list[str] | None = None) -> int:
     if "v8" in suites:
         assert v8_dir is not None
         if "native" in modes:
-            engine_specs = [
-                f"{name}={native_bins[name]}" for name in ALL_PEERS if name in native_bins
-            ]
+            v8_native_peers = _select_suite_peers("v8", "native", native_bins)
+            engine_specs = [f"{name}={native_bins[name]}" for name in v8_native_peers]
             if args.with_node_jitless and args.node:
                 engine_specs.append(f"node-jitless={args.node} --jitless")
             out_json = out_dir / "v8-native.json"
@@ -1151,6 +1288,7 @@ def main(argv: list[str] | None = None) -> int:
                 for r in args.wasm_runtimes.split(",")
                 if r.strip() and (r.strip() != "node" or args.node)
             ] or ["wasmtime"]
+            v8_wasm_peers = _select_suite_peers("v8", "wasm", wasi_bins)
             cmd = [
                 sys.executable,
                 "-B",
@@ -1172,10 +1310,9 @@ def main(argv: list[str] | None = None) -> int:
             ]
             if args.node and "node" in wasm_rts:
                 cmd += ["--node", str(args.node)]
-            for name in ALL_PEERS:
-                if name in wasi_bins:
-                    cmd += [f"--{name}", str(wasi_bins[name])]
-            _run(cmd, cwd=repo)
+            for name in v8_wasm_peers:
+                cmd += [f"--{name}", str(wasi_bins[name])]
+            _run(_maybe_wrap_cpu_pin(cmd, cpu_pin), cwd=repo)
             print_wasm_bench_summary("WebAssembly WASI V8-v7", out_json)
 
     if "jetstream" in suites:
@@ -1183,6 +1320,7 @@ def main(argv: list[str] | None = None) -> int:
         if "native" in modes:
             js_work = out_dir / "jetstream10-native"
             js_work.mkdir(parents=True, exist_ok=True)
+            jet_native_peers = _select_suite_peers("jetstream", "native", native_bins)
             images_payload = {
                 "images": [
                     {
@@ -1192,8 +1330,7 @@ def main(argv: list[str] | None = None) -> int:
                         "sha256": _sha256_file(native_bins[name]),
                         "environment": {},
                     }
-                    for name in ("turbo", "portable", "ng")
-                    if name in native_bins
+                    for name in jet_native_peers
                 ]
             }
             images_json = js_work / "images.json"
@@ -1211,6 +1348,8 @@ def main(argv: list[str] | None = None) -> int:
                 "--images",
                 str(images_json),
             ]
+            if cpu_pin is not None:
+                cmd += ["--cpu", str(cpu_pin)]
             if phase == "stable":
                 cmd += ["--rounds", str(max(1, args.blocks))]
             if args.jetstream_cases:
@@ -1232,6 +1371,7 @@ def main(argv: list[str] | None = None) -> int:
                 for r in args.wasm_runtimes.split(",")
                 if r.strip() and (r.strip() != "node" or args.node)
             ] or ["wasmtime"]
+            jet_wasm_peers = _select_suite_peers("jetstream", "wasm", wasi_bins)
             cmd = [
                 sys.executable,
                 "-B",
@@ -1253,19 +1393,15 @@ def main(argv: list[str] | None = None) -> int:
             ]
             if args.node and "node" in wasm_rts:
                 cmd += ["--node", str(args.node)]
-            for name in ALL_PEERS:
-                if name in wasi_bins:
-                    cmd += [f"--{name}", str(wasi_bins[name])]
-            _run(cmd, cwd=repo)
+            for name in jet_wasm_peers:
+                cmd += [f"--{name}", str(wasi_bins[name])]
+            _run(_maybe_wrap_cpu_pin(cmd, cpu_pin), cwd=repo)
             print_wasm_bench_summary("WebAssembly WASI JetStream-11", out_json)
 
     if "micro56" in suites:
         if "native" in modes:
-            engine_specs = [
-                f"{name}={native_bins[name]}"
-                for name in ("turbo", "portable", "ng")
-                if name in native_bins
-            ]
+            micro_native_peers = _select_suite_peers("micro56", "native", native_bins)
+            engine_specs = [f"{name}={native_bins[name]}" for name in micro_native_peers]
             if args.with_node_jitless and args.node:
                 engine_specs.append(f"node-jitless={args.node} --jitless")
             out_json = out_dir / "micro56-native.json"
@@ -1292,10 +1428,10 @@ def main(argv: list[str] | None = None) -> int:
         if "wasm" in modes:
             assert wasmtime_bin is not None
             tests_dir = (repo / "tests").resolve()
+            micro_wasm_peers = _select_suite_peers("micro56", "wasm", wasi_bins)
             engine_specs = [
                 f"wasm-{name}={wasmtime_bin} --dir=.::. --dir={tests_dir}::{tests_dir} {wasi_bins[name]}"
-                for name in ("turbo", "portable", "ng")
-                if name in wasi_bins
+                for name in micro_wasm_peers
             ]
             out_json = out_dir / "micro56-wasm.json"
             cmd = [

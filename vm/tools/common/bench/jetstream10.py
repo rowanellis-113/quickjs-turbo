@@ -42,6 +42,7 @@ p.add_argument("--rounds", type=int)
 p.add_argument("--iterations", type=int, default=2)
 p.add_argument("--warmups", type=int, default=1)
 p.add_argument("--timeout", type=int, default=300)
+p.add_argument("--cpu", type=int, default=None)
 a = p.parse_args()
 assert a.iterations >= 1 and a.warmups >= 1
 manifest = read(a.manifest)
@@ -113,6 +114,9 @@ if os.name == "nt":
     affinity = ctypes.windll.kernel32.SetProcessAffinityMask
     affinity.argtypes = [ctypes.c_void_p, ctypes.c_size_t]
     affinity.restype = ctypes.c_int
+    win_cpu_mask = 1 << (a.cpu if a.cpu is not None else 2)
+elif a.cpu is not None and hasattr(os, "sched_setaffinity"):
+    os.sched_setaffinity(0, {a.cpu})
 records, checks = [], {}
 case_positions = {case["name"]: i for i, case in enumerate(cases)}
 print("RUN", folder, "processes", rounds * len(cases) * len(images), flush=True)
@@ -154,7 +158,7 @@ for block in range(rounds):
                 creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
             )
             if os.name == "nt":
-                assert affinity(int(child._handle), 4)
+                assert affinity(int(child._handle), win_cpu_mask)
             try:
                 while True:
                     try:

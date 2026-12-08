@@ -1737,6 +1737,82 @@ class DockerBenchEnvTests(unittest.TestCase):
                 )
             self.assertEqual(resolved, prebaked)
 
+        # P1-1: print_wasm_bench_summary must consume bench_wasm32.py jetstream11 schema (geomean_ms + cases)
+        with tempfile.TemporaryDirectory() as tmp:
+            wasm_json = Path(tmp) / "jetstream11-wasm.json"
+            wasm_json.write_text(
+                json.dumps(
+                    {
+                        "runtimes": {
+                            "wasmtime": {
+                                "v8": {
+                                    "turbo": {"median_score": 1052.0},
+                                    "bellard": {"median_score": 780.0},
+                                    "ng": {"median_score": 745.0},
+                                },
+                                "jetstream11": {
+                                    "turbo": {"geomean_ms": 112.5, "cases": {"Air": 95.0}},
+                                    "bellard": {"geomean_ms": 160.0, "cases": {"Air": 140.0}},
+                                    "ng": {"geomean_ms": 150.0, "cases": {"Air": 135.0}},
+                                },
+                            }
+                        }
+                    }
+                ),
+                encoding="utf-8",
+            )
+            mod.print_wasm_bench_summary("WASI test", wasm_json)
+
+        # P1-2: Bellard WASI minimal host must expose --std, std.loadScript/loadFile/out.flush/exit, os.now
+        wasi_peers_src = (repo_root / "vm/tools/wasm/build_wasi_peers.py").read_text(
+            encoding="utf-8"
+        )
+        for sym in ("--std", "js_std_load_script", "js_std_load_file", "js_os_now", "loadScript"):
+            self.assertIn(sym, wasi_peers_src)
+        self.assertIn("bellard", mod.SUITE_SUPPORTED_PEERS[("v8", "wasm")])
+        self.assertIn("bellard", mod.SUITE_SUPPORTED_PEERS[("jetstream", "wasm")])
+        self.assertNotIn("bellard", mod.SUITE_SUPPORTED_PEERS[("micro56", "wasm")])
+
+        # P1-3: Windows npm100 bundler must use win32-safe npm-cli.js / cmd.exe npm.cmd invocation
+        bundler_src = (npm100_src / "build_bundles.mjs").read_text(encoding="utf-8")
+        self.assertIn("runNpmInstall", bundler_src)
+        self.assertIn("npm-cli.js", bundler_src)
+        self.assertIn("npm.cmd", bundler_src)
+
+        # P2-1: Changing build flags must invalidate build key & artifact stamp
+        fp_default = mod.build_env_fingerprint({"CC": "gcc"})
+        fp_flags = mod.build_env_fingerprint({"CC": "gcc", "CFLAGS": "-O2 -DTEST=1"})
+        self.assertNotEqual(fp_default, fp_flags)
+        with tempfile.TemporaryDirectory() as tmp:
+            out_bin = Path(tmp) / "qjs-turbo"
+            out_bin.write_bytes(b"fake-bin")
+            mod._write_stamp(out_bin, "old-key")
+            self.assertTrue(mod._stamp_matches(out_bin, "old-key"))
+            self.assertFalse(mod._stamp_matches(out_bin, "new-key"))
+
+        # P2-2: corpus_fingerprint must change when build_bundles.mjs changes
+        with tempfile.TemporaryDirectory() as tmp:
+            fake_src = Path(tmp) / "npm100"
+            (fake_src / "workloads").mkdir(parents=True)
+            (fake_src / "build_bundles.mjs").write_text("v1\n", encoding="utf-8")
+            (fake_src / "manifest.json").write_text("{}\n", encoding="utf-8")
+            (fake_src / "shim.mjs").write_text("// shim\n", encoding="utf-8")
+            (fake_src / "workloads/part1.mjs").write_text("// p1\n", encoding="utf-8")
+            fp_a = mod.corpus_fingerprint(fake_src)
+            (fake_src / "build_bundles.mjs").write_text("v2\n", encoding="utf-8")
+            fp_b = mod.corpus_fingerprint(fake_src)
+            self.assertNotEqual(fp_a, fp_b)
+
+        # P2-3: jetstream10.py must support --cpu with Linux sched_setaffinity & Windows mask
+        jet10_src = (bench_dir / "jetstream10.py").read_text(encoding="utf-8")
+        self.assertIn('"--cpu"', jet10_src)
+        self.assertIn("sched_setaffinity", jet10_src)
+
+        # P2-4: run_bench.py must hash .wasm guest module (not host wasmtime) as engine sha256
+        run_bench_src = (bench_dir / "run_bench.py").read_text(encoding="utf-8")
+        self.assertIn("host_runtime_sha256", run_bench_src)
+        self.assertIn("guest_module", run_bench_src)
+
 
 if __name__ == "__main__":
     unittest.main()

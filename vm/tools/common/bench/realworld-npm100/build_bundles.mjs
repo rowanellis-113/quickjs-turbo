@@ -172,6 +172,29 @@ __main().catch((err) => {
 `;
 }
 
+function runNpmInstall(cwd) {
+  const args = ["install", "--no-audit", "--no-fund", "--legacy-peer-deps"];
+  if (process.platform === "win32") {
+    const npmCli = path.join(
+      path.dirname(process.execPath),
+      "node_modules",
+      "npm",
+      "bin",
+      "npm-cli.js",
+    );
+    if (fs.existsSync(npmCli)) {
+      execFileSync(process.execPath, [npmCli, ...args], { cwd, stdio: "inherit" });
+      return;
+    }
+    execFileSync(process.env.ComSpec || "cmd.exe", ["/d", "/c", "npm.cmd", ...args], {
+      cwd,
+      stdio: "inherit",
+    });
+    return;
+  }
+  execFileSync("npm", args, { cwd, stdio: "inherit" });
+}
+
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
   fs.mkdirSync(opts.workDir, { recursive: true });
@@ -180,9 +203,10 @@ async function main() {
   fs.mkdirSync(entryDir, { recursive: true });
   fs.mkdirSync(distDir, { recursive: true });
 
+  const packages = MANIFEST.packages.filter((p) => !opts.only || opts.only.has(p.slug));
   if (opts.install || !fs.existsSync(path.join(opts.workDir, "node_modules", "esbuild"))) {
     const deps = {};
-    for (const p of MANIFEST.packages) {
+    for (const p of packages) {
       deps[p.name] = p.version;
     }
     deps.esbuild = "^0.25.0";
@@ -195,10 +219,7 @@ async function main() {
       ) + "\n",
       "utf8",
     );
-    execFileSync("npm", ["install", "--no-audit", "--no-fund", "--legacy-peer-deps"], {
-      cwd: opts.workDir,
-      stdio: "inherit",
-    });
+    runNpmInstall(opts.workDir);
   }
 
   const esbuildMod = await import(
@@ -231,7 +252,6 @@ module.exports = assert;
 `,
     "utf8",
   );
-  const packages = MANIFEST.packages.filter((p) => !opts.only || opts.only.has(p.slug));
   let built = 0;
   const failures = [];
 

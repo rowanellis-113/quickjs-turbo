@@ -27,6 +27,15 @@ python3 -B vm/tools/common/bench/bootstrap.py --suite all --mode all --fetch-bel
 
 Key flags for `bootstrap.py`: `--suite {v8,micro56,jetstream,npm100,all}`, `--mode {native,wasm,all}`, `--peers turbo,portable,bellard,ng`, `--blocks N`, `--runs N`, `--v8-dir DIR`, `--jetstream-dir DIR`, `--jetstream-cases Air,delta-blue`, `--only slug1,slug2`, `--verify-only`, `--with-node-jitless`, `--fetch-bellard`, `--no-download`, `--rebuild`, `--shell`. Mount `-v qjs-bench-cache:/cache` in Docker (or reuse `build/bench-cache` locally) to keep compiled engines, corpora, and toolchains cached across runs. You can also open the repository directly via [`.devcontainer/devcontainer.json`](../../../../.devcontainer/devcontainer.json) in VS Code Dev Containers or GitHub Codespaces.
 
+**Peer support by suite**:
+
+| Suite | Native peers | WebAssembly WASI peers | Notes |
+|---|---|---|---|
+| `v8` (V8-v7) | `turbo`, `portable`, `bellard`, `ng` | `turbo`, `portable`, `bellard`, `ng` | All 4 peers supported (`build_wasi_peers.py` exposes `std.loadScript` / `os.now` for Bellard WASI). |
+| `jetstream` | `turbo`, `portable`, `ng` | `turbo`, `portable`, `bellard`, `ng` | Native `jetstream10.mjs` imports QuickJS-NG `qjs:std`/`qjs:os` (Bellard skipped automatically); WASI JetStream-11 runs all 4 peers. |
+| `micro56` | `turbo`, `portable`, `ng` | `turbo`, `portable`, `ng` | `tests/microbench.js` imports QuickJS-NG `qjs:std`/`qjs:os` (Bellard skipped automatically). |
+| `npm100` | `turbo`, `portable`, `bellard`, `ng` | `turbo`, `portable`, `bellard`, `ng` | Standalone ESM bundles with `shim.mjs`; all 4 peers supported. |
+
 ## Unified Cross-Platform Entrypoint (`run_bench.py`)
 
 `run_bench.py` provides one CLI across Linux, Android, Windows, macOS, and WebAssembly:

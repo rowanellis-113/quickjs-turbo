@@ -43,6 +43,7 @@ WASI_BELLARD_MAIN_C = """\
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include "quickjs.h"
 
 static JSValue js_print(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv)
@@ -98,6 +99,69 @@ static char *read_file_all(const char *path, size_t *out_len)
     return buf;
 }
 
+static JSValue js_std_load_script(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv)
+{
+    (void)this_val;
+    if (argc < 1) return JS_ThrowTypeError(ctx, "std.loadScript requires a path");
+    const char *filename = JS_ToCString(ctx, argv[0]);
+    if (!filename) return JS_EXCEPTION;
+    size_t len = 0;
+    char *buf = read_file_all(filename, &len);
+    if (!buf) {
+        JSValue err = JS_ThrowReferenceError(ctx, "could not load '%s'", filename);
+        JS_FreeCString(ctx, filename);
+        return err;
+    }
+    JSValue ret = JS_Eval(ctx, buf, len, filename, JS_EVAL_TYPE_GLOBAL);
+    free(buf);
+    JS_FreeCString(ctx, filename);
+    return ret;
+}
+
+static JSValue js_std_load_file(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv)
+{
+    (void)this_val;
+    if (argc < 1) return JS_ThrowTypeError(ctx, "std.loadFile requires a path");
+    const char *filename = JS_ToCString(ctx, argv[0]);
+    if (!filename) return JS_EXCEPTION;
+    size_t len = 0;
+    char *buf = read_file_all(filename, &len);
+    JS_FreeCString(ctx, filename);
+    if (!buf) return JS_NULL;
+    JSValue ret = JS_NewStringLen(ctx, buf, len);
+    free(buf);
+    return ret;
+}
+
+static JSValue js_std_out_flush(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv)
+{
+    (void)ctx;
+    (void)this_val;
+    (void)argc;
+    (void)argv;
+    fflush(stdout);
+    return JS_UNDEFINED;
+}
+
+static JSValue js_std_exit(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv)
+{
+    (void)this_val;
+    int32_t status = 0;
+    if (argc > 0 && JS_ToInt32(ctx, &status, argv[0])) return JS_EXCEPTION;
+    exit(status);
+    return JS_UNDEFINED;
+}
+
+static JSValue js_os_now(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv)
+{
+    (void)this_val;
+    (void)argc;
+    (void)argv;
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) return JS_NewInt64(ctx, 0);
+    return JS_NewInt64(ctx, (int64_t)ts.tv_sec * 1000000LL + (int64_t)(ts.tv_nsec / 1000));
+}
+
 int main(int argc, char **argv)
 {
     int eval_flags = JS_EVAL_TYPE_GLOBAL;
@@ -106,6 +170,8 @@ int main(int argc, char **argv)
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "-m") == 0) {
             eval_flags = JS_EVAL_TYPE_MODULE;
+        } else if (strcmp(argv[i], "--std") == 0) {
+            /* std and os globals are installed below */
         } else if (strcmp(argv[i], "-e") == 0 && i + 1 < argc) {
             expr = argv[++i];
         } else {
@@ -124,6 +190,19 @@ int main(int argc, char **argv)
     JSValue console = JS_NewObject(ctx);
     JS_SetPropertyStr(ctx, console, "log", print_fn);
     JS_SetPropertyStr(ctx, global, "console", console);
+
+    JSValue std_obj = JS_NewObject(ctx);
+    JS_SetPropertyStr(ctx, std_obj, "loadScript", JS_NewCFunction(ctx, js_std_load_script, "loadScript", 1));
+    JS_SetPropertyStr(ctx, std_obj, "loadFile", JS_NewCFunction(ctx, js_std_load_file, "loadFile", 1));
+    JS_SetPropertyStr(ctx, std_obj, "exit", JS_NewCFunction(ctx, js_std_exit, "exit", 1));
+    JSValue std_out = JS_NewObject(ctx);
+    JS_SetPropertyStr(ctx, std_out, "flush", JS_NewCFunction(ctx, js_std_out_flush, "flush", 0));
+    JS_SetPropertyStr(ctx, std_obj, "out", std_out);
+    JS_SetPropertyStr(ctx, global, "std", std_obj);
+
+    JSValue os_obj = JS_NewObject(ctx);
+    JS_SetPropertyStr(ctx, os_obj, "now", JS_NewCFunction(ctx, js_os_now, "now", 0));
+    JS_SetPropertyStr(ctx, global, "os", os_obj);
     JS_FreeValue(ctx, global);
 
     int rc = 0;

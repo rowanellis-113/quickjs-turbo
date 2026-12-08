@@ -70,12 +70,35 @@ jobs:
             -v "$RUNNER_TEMP/bench-cache":/cache \
             -v "$RUNNER_TEMP/bench-out":/out \
             quickjs-turbo-bench:smoke \
+            --suite v8,micro56,jetstream --mode wasm --runs 1 --wasm-runtimes wasmtime
+          docker run --rm --network=none \
+            -v "$PWD":/src:ro \
+            -v "$RUNNER_TEMP/bench-cache":/cache \
+            -v "$RUNNER_TEMP/bench-out":/out \
+            quickjs-turbo-bench:smoke \
             --suite npm100 --mode all --only acorn --blocks 1
           test -s "$RUNNER_TEMP/bench-out/micro56-native.json"
           test -s "$RUNNER_TEMP/bench-out/v8-native.json"
           test -s "$RUNNER_TEMP/bench-out/jetstream10-native.json"
+          test -s "$RUNNER_TEMP/bench-out/v8-wasm.json"
+          test -s "$RUNNER_TEMP/bench-out/micro56-wasm.json"
+          test -s "$RUNNER_TEMP/bench-out/jetstream11-wasm.json"
           test -s "$RUNNER_TEMP/bench-out/npm100-native-wasm.json"
           test -s "$RUNNER_TEMP/bench-out/npm100-native-wasm.md"
+          python3 -c '
+          import json, pathlib
+          out = pathlib.Path(r"'"$RUNNER_TEMP/bench-out"'")
+          m = json.loads((out / "micro56-wasm.json").read_text())
+          t_sha = m["engines"]["wasm-turbo"]["sha256"]
+          n_sha = m["engines"]["wasm-ng"]["sha256"]
+          rt_sha = m["engines"]["wasm-turbo"]["host_runtime_sha256"]
+          assert t_sha and n_sha and t_sha != n_sha and t_sha != rt_sha, m["engines"]
+          v8 = json.loads((out / "v8-wasm.json").read_text())
+          assert "bellard" in v8["runtimes"]["wasmtime"]["v8"], v8
+          js = json.loads((out / "jetstream11-wasm.json").read_text())
+          assert "bellard" in js["runtimes"]["wasmtime"]["jetstream11"], js
+          print("BENCH_IMAGE_WASI_DEFAULT_PEERS_OK")
+          '
 
   publish-ghcr:
     name: Publish Multi-Arch Image to GHCR

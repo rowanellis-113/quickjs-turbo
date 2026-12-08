@@ -235,10 +235,23 @@ def run_native_suites(args: argparse.Namespace, target: str) -> dict:
     engine_meta = {}
     for name, cmd in engines.items():
         p = Path(cmd[0])
-        engine_meta[name] = {
-            "command": cmd,
-            "sha256": sha256_file(p) if p.is_file() else None,
-        }
+        host_sha = sha256_file(p) if p.is_file() else None
+        wasm_mod = next(
+            (Path(tok) for tok in cmd[1:] if tok.endswith(".wasm") and Path(tok).is_file()),
+            None,
+        )
+        if wasm_mod is not None:
+            engine_meta[name] = {
+                "command": cmd,
+                "sha256": sha256_file(wasm_mod),
+                "guest_module": str(wasm_mod),
+                "host_runtime_sha256": host_sha,
+            }
+        else:
+            engine_meta[name] = {
+                "command": cmd,
+                "sha256": host_sha,
+            }
 
     result: dict = {
         "schema": 1,
