@@ -710,9 +710,14 @@ if(TARGET run-test262 AND NOT CMAKE_SYSTEM_NAME STREQUAL "WASI")
             NAME upstream-tests-suite
             COMMAND
                 "${Python3_EXECUTABLE}" -B
-                "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/stability/run_stability_test.py" --stream
-                both --expect-regex "Result: 0/122 errors" -- ${CMAKE_CROSSCOMPILING_EMULATOR}
-                "$<TARGET_FILE:run-test262>" -c tests.conf)
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/stability/run_stability_test.py"
+                --max-nofile 256 --stream both --expect-regex "Result: 0/122 errors" --
+                ${CMAKE_CROSSCOMPILING_EMULATOR} "$<TARGET_FILE:run-test262>" -c tests.conf)
+    elseif(NOT WIN32)
+        add_test(
+            NAME upstream-tests-suite
+            COMMAND /bin/sh -c "ulimit -S -n 256 2>/dev/null || true; exec \"$@\"" _
+                    ${CMAKE_CROSSCOMPILING_EMULATOR} "$<TARGET_FILE:run-test262>" -c tests.conf)
     else()
         add_test(NAME upstream-tests-suite COMMAND run-test262 -c tests.conf)
     endif()
