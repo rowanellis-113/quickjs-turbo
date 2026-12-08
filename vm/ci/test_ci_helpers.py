@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import io
 import json
@@ -2183,8 +2184,9 @@ class DockerBenchEnvTests(unittest.TestCase):
         self.assertIn("--expect-nonzero", tests_cmake)
         self.assertIn("FUZZ_GC_GRAPH_OK runs=131 curated_steps=18", tests_cmake)
 
-        # P1 WASI UBSan-trap pinned subset manifest must exist, point to 14 real files, and
-        # record qjs_wasm_sha256, corpus_sha256, and per-script sha256 in its JSON receipt.
+        # P1 WASI UBSan-trap pinned subset manifest must exist, point to 14 real files with
+        # matching pinned SHA-256 digests, reject mismatched build identity (PORTABLE / UBSan OFF),
+        # and reject tampered corpus files.
         wasi_subset_path = repo_root / "vm" / "ci" / "verify_wasi_ubsan_subset.py"
         wasi_spec = importlib.util.spec_from_file_location(
             "verify_wasi_ubsan_subset_mod", wasi_subset_path
@@ -2193,12 +2195,117 @@ class DockerBenchEnvTests(unittest.TestCase):
         wasi_subset_mod = importlib.util.module_from_spec(wasi_spec)
         wasi_spec.loader.exec_module(wasi_subset_mod)
         self.assertEqual(len(wasi_subset_mod.PINNED_WASI_SUBSET), 14)
-        for rel, _flags, _marker in wasi_subset_mod.PINNED_WASI_SUBSET:
-            self.assertTrue((repo_root / rel).is_file(), f"Missing WASI subset script: {rel}")
+        for rel, _flags, _marker, expected_sha in wasi_subset_mod.PINNED_WASI_SUBSET:
+            script_file = repo_root / rel
+            self.assertTrue(script_file.is_file(), f"Missing WASI subset script: {rel}")
+            self.assertEqual(
+                hashlib.sha256(script_file.read_bytes()).hexdigest(),
+                expected_sha,
+                f"Pinned SHA-256 drift for WASI subset script: {rel}",
+            )
         wasi_src = wasi_subset_path.read_text(encoding="utf-8")
         self.assertIn('"qjs_wasm_sha256"', wasi_src)
         self.assertIn('"corpus_sha256"', wasi_src)
         self.assertIn('"sha256": script_sha256', wasi_src)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            troot = Path(tmp)
+            # Negative control A: PORTABLE + UBSan OFF build must be rejected (no mis-signed receipt).
+            plain_bld = troot / "plain"
+            plain_bld.mkdir()
+            plain_wasm = plain_bld / "qjs"
+            plain_wasm.write_bytes(b"\x00asm\x01\x00\x00\x00C_FALLBACK\x00")
+            (plain_bld / "interpreter-backend.json").write_text(
+                '{"effective":"PORTABLE"}\n', encoding="utf-8"
+            )
+            (plain_bld / "CMakeCache.txt").write_text(
+                "CMAKE_SYSTEM_NAME:STRING=WASI\nQJS_ENABLE_UBSAN:BOOL=OFF\n", encoding="utf-8"
+            )
+            p_plain = subprocess.run(
+                [
+                    sys.executable,
+                    "-B",
+                    str(wasi_subset_path),
+                    "--repo-root",
+                    str(repo_root),
+                    "--wasmtime",
+                    "wasmtime",
+                    "--qjs-wasm",
+                    str(plain_wasm),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(p_plain.returncode, 0)
+            self.assertIn("backend_mismatch", p_plain.stderr)
+
+            # Negative control B: WASM32_TURBO + UBSan OFF must be rejected.
+            noubsan_bld = troot / "noubsan"
+            noubsan_bld.mkdir()
+            noubsan_wasm = noubsan_bld / "qjs"
+            noubsan_wasm.write_bytes(b"\x00asm\x01\x00\x00\x00WASM32_TURBO\x00")
+            (noubsan_bld / "interpreter-backend.json").write_text(
+                '{"effective":"WASM32_TURBO"}\n', encoding="utf-8"
+            )
+            (noubsan_bld / "CMakeCache.txt").write_text(
+                "CMAKE_SYSTEM_NAME:STRING=WASI\nQJS_ENABLE_UBSAN:BOOL=OFF\n", encoding="utf-8"
+            )
+            p_noubsan = subprocess.run(
+                [
+                    sys.executable,
+                    "-B",
+                    str(wasi_subset_path),
+                    "--repo-root",
+                    str(repo_root),
+                    "--wasmtime",
+                    "wasmtime",
+                    "--qjs-wasm",
+                    str(noubsan_wasm),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(p_noubsan.returncode, 0)
+            self.assertIn("sanitizer_mismatch", p_noubsan.stderr)
+
+            # Negative control C: Valid WASM32_TURBO + UBSan-trap build with tampered corpus script MUST fail.
+            good_bld = troot / "good"
+            good_bld.mkdir()
+            good_wasm = good_bld / "qjs"
+            good_wasm.write_bytes(b"\x00asm\x01\x00\x00\x00WASM32_TURBO\x00")
+            (good_bld / "interpreter-backend.json").write_text(
+                '{"effective":"WASM32_TURBO"}\n', encoding="utf-8"
+            )
+            (good_bld / "CMakeCache.txt").write_text(
+                "CMAKE_SYSTEM_NAME:STRING=WASI\nQJS_ENABLE_UBSAN:BOOL=ON\nQJS_HYBRID_GC:BOOL=ON\n",
+                encoding="utf-8",
+            )
+            (good_bld / "build.ninja").write_text(
+                "FLAGS = -fsanitize=undefined -fsanitize-trap=undefined\n", encoding="utf-8"
+            )
+            tampered_repo = troot / "repo"
+            (tampered_repo / "tests").mkdir(parents=True)
+            (tampered_repo / "tests" / "test_language.js").write_text("// tampered\n", encoding="utf-8")
+            p_tamper = subprocess.run(
+                [
+                    sys.executable,
+                    "-B",
+                    str(wasi_subset_path),
+                    "--repo-root",
+                    str(tampered_repo),
+                    "--wasmtime",
+                    "wasmtime",
+                    "--qjs-wasm",
+                    str(good_wasm),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(p_tamper.returncode, 0)
+            self.assertIn("corpus_sha256_mismatch", p_tamper.stderr)
 
         # P2 macOS arm64 compile-option gate must reject -fsanitize=address by default and allow it
         # only when QJS_SANITIZE_NATIVE_VM=1 (while still rejecting -fsanitize=thread).

@@ -482,6 +482,7 @@ jobs:
           python3 -B vm/ci/verify_wasi_ubsan_subset.py \
             --repo-root "${PWD}" \
             --wasmtime "${WASMTIME}" \
+            --build-dir build/wasi-ubsan \
             --qjs-wasm build/wasi-ubsan/qjs \
             --report build/wasi-ubsan/subset-report.json
 
