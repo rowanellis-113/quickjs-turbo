@@ -473,7 +473,13 @@ typedef struct PrivFieldSlotCache {
 #endif
 #endif
 
-QJS_FAST_TLS_ARRAY(PrivFieldSlotCache, js_priv_field_cache, 256, 6144)
+#include "src/common/internal/rt-fast-cache.h"
+
+static inline PrivFieldSlotCache *js_priv_field_cache_rt_ptr(JSRuntime *rt)
+{
+    return (PrivFieldSlotCache *)qjs_rt_fast_cache_get(rt, QJS_RT_FAST_CACHE_PRIV_FIELD,
+                                                       sizeof(PrivFieldSlotCache) * 256u);
+}
 
 static bool qjs_priv_field_get_fast(JSContext *ctx, JSObject *p, JSAtom prop, JSValue *out)
 {
@@ -481,8 +487,9 @@ static bool qjs_priv_field_get_fast(JSContext *ctx, JSObject *p, JSAtom prop, JS
     JSShape *sh = p->shape;
     uint32_t idx =
         (uint32_t)((((uintptr_t)sh >> 5) ^ (uint32_t)prop ^ ((uint32_t)prop >> 8)) & 255u);
-    PrivFieldSlotCache *e = &js_priv_field_cache_tls_ptr()[idx];
-    if (likely(e->rt_id == (uintptr_t)rt && e->shape_id == (uintptr_t)sh &&
+    PrivFieldSlotCache *pfc = js_priv_field_cache_rt_ptr(rt);
+    PrivFieldSlotCache *e = pfc ? &pfc[idx] : NULL;
+    if (likely(e != NULL && e->rt_id == (uintptr_t)rt && e->shape_id == (uintptr_t)sh &&
                e->atom == (uint32_t)prop && e->slot < (uint32_t)sh->prop_count)) {
         JSShapeProperty *prs = &get_shape_prop(sh)[e->slot];
         if (likely(prs->atom == prop && !(prs->flags & JS_PROP_TMASK))) {
@@ -493,10 +500,12 @@ static bool qjs_priv_field_get_fast(JSContext *ctx, JSObject *p, JSAtom prop, JS
     JSProperty *pr;
     JSShapeProperty *prs = find_own_property(&pr, p, prop);
     if (likely(prs && !(prs->flags & JS_PROP_TMASK))) {
-        e->rt_id = (uintptr_t)rt;
-        e->shape_id = (uintptr_t)sh;
-        e->atom = (uint32_t)prop;
-        e->slot = (uint32_t)(pr - p->prop);
+        if (likely(e != NULL)) {
+            e->rt_id = (uintptr_t)rt;
+            e->shape_id = (uintptr_t)sh;
+            e->atom = (uint32_t)prop;
+            e->slot = (uint32_t)(pr - p->prop);
+        }
         *out = js_dup(pr->u.value);
         return true;
     }
@@ -509,8 +518,9 @@ static bool qjs_priv_field_set_fast(JSContext *ctx, JSObject *p, JSAtom prop, JS
     JSShape *sh = p->shape;
     uint32_t idx =
         (uint32_t)((((uintptr_t)sh >> 5) ^ (uint32_t)prop ^ ((uint32_t)prop >> 8)) & 255u);
-    PrivFieldSlotCache *e = &js_priv_field_cache_tls_ptr()[idx];
-    if (likely(e->rt_id == (uintptr_t)rt && e->shape_id == (uintptr_t)sh &&
+    PrivFieldSlotCache *pfc = js_priv_field_cache_rt_ptr(rt);
+    PrivFieldSlotCache *e = pfc ? &pfc[idx] : NULL;
+    if (likely(e != NULL && e->rt_id == (uintptr_t)rt && e->shape_id == (uintptr_t)sh &&
                e->atom == (uint32_t)prop && e->slot < (uint32_t)sh->prop_count)) {
         JSShapeProperty *prs = &get_shape_prop(sh)[e->slot];
         if (likely(prs->atom == prop && !(prs->flags & JS_PROP_TMASK))) {
@@ -521,10 +531,12 @@ static bool qjs_priv_field_set_fast(JSContext *ctx, JSObject *p, JSAtom prop, JS
     JSProperty *pr;
     JSShapeProperty *prs = find_own_property(&pr, p, prop);
     if (likely(prs && !(prs->flags & JS_PROP_TMASK))) {
-        e->rt_id = (uintptr_t)rt;
-        e->shape_id = (uintptr_t)sh;
-        e->atom = (uint32_t)prop;
-        e->slot = (uint32_t)(pr - p->prop);
+        if (likely(e != NULL)) {
+            e->rt_id = (uintptr_t)rt;
+            e->shape_id = (uintptr_t)sh;
+            e->atom = (uint32_t)prop;
+            e->slot = (uint32_t)(pr - p->prop);
+        }
         set_value(ctx, &pr->u.value, val);
         return true;
     }

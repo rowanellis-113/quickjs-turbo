@@ -1028,9 +1028,10 @@ QJS_FAST_SLOW_OP_ATTR int JS_FastPutPrivateField(JSFrameRegisterState *state)
         JSAtom prop = js_symbol_to_atom(ctx, name);
         uint32_t idx =
             (uint32_t)((((uintptr_t)sh >> 5) ^ (uint32_t)prop ^ ((uint32_t)prop >> 8)) & 255u);
-        PrivFieldSlotCache *e = &js_priv_field_cache_tls_ptr()[idx];
+        PrivFieldSlotCache *pfc = js_priv_field_cache_rt_ptr(rt);
+        PrivFieldSlotCache *e = pfc ? &pfc[idx] : NULL;
         JSProperty *pr = NULL;
-        if (likely(e->rt_id == (uintptr_t)rt && e->shape_id == (uintptr_t)sh &&
+        if (likely(e != NULL && e->rt_id == (uintptr_t)rt && e->shape_id == (uintptr_t)sh &&
                    e->atom == (uint32_t)prop && e->slot < (uint32_t)sh->prop_count)) {
             JSShapeProperty *prs = &get_shape_prop(sh)[e->slot];
             if (likely(prs->atom == prop && !(prs->flags & JS_PROP_TMASK)))
@@ -1040,10 +1041,12 @@ QJS_FAST_SLOW_OP_ATTR int JS_FastPutPrivateField(JSFrameRegisterState *state)
             JSProperty *found_pr = NULL;
             JSShapeProperty *prs = find_own_property(&found_pr, p, prop);
             if (likely(prs && !(prs->flags & JS_PROP_TMASK))) {
-                e->rt_id = (uintptr_t)rt;
-                e->shape_id = (uintptr_t)sh;
-                e->atom = (uint32_t)prop;
-                e->slot = (uint32_t)(found_pr - p->prop);
+                if (likely(e != NULL)) {
+                    e->rt_id = (uintptr_t)rt;
+                    e->shape_id = (uintptr_t)sh;
+                    e->atom = (uint32_t)prop;
+                    e->slot = (uint32_t)(found_pr - p->prop);
+                }
                 pr = found_pr;
             }
         }

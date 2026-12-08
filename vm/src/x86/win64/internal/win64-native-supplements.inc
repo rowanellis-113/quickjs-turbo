@@ -2950,7 +2950,13 @@ typedef struct Win64ObjReserveHint {
     uint8_t reserve;
 } Win64ObjReserveHint;
 
-QJS_FAST_TLS_ARRAY(Win64ObjReserveHint, win64_obj_reserve_cache, 128, 3072)
+#include "src/common/internal/rt-fast-cache.h"
+
+static inline Win64ObjReserveHint *win64_obj_reserve_cache_rt_ptr(JSRuntime *rt)
+{
+    return (Win64ObjReserveHint *)qjs_rt_fast_cache_get(rt, QJS_RT_FAST_CACHE_WIN64_OBJ_RESERVE,
+                                                        sizeof(Win64ObjReserveHint) * 128u);
+}
 
 static SHARED_INLINE JSValue win64_new_reserved_object(JSContext *ctx, JSObject *proto,
                                                        unsigned reserve)
@@ -2989,19 +2995,22 @@ WIN64_HOST_FAST_CODE int JS_Win64Object(JSFrameRegisterState *state)
     const uint8_t *end = frame->bytecode->byte_code_buf + bc_len;
     uint32_t first_u32 = (end - next_pc >= 4) ? get_u32(next_pc) : 0;
     uint32_t hidx = (uint32_t)((((uintptr_t)pc >> 2) ^ ((uintptr_t)pc >> 9)) & 127u);
-    Win64ObjReserveHint *hint = &win64_obj_reserve_cache_tls_ptr()[hidx];
+    Win64ObjReserveHint *rc = win64_obj_reserve_cache_rt_ptr(rt);
+    Win64ObjReserveHint *hint = rc ? &rc[hidx] : NULL;
     unsigned reserve;
-    if (likely(hint->pc_tag == (uintptr_t)pc && hint->bc_len == bc_len &&
+    if (likely(hint != NULL && hint->pc_tag == (uintptr_t)pc && hint->bc_len == bc_len &&
                hint->first_u32 == first_u32)) {
         reserve = hint->reserve;
     } else {
         unsigned fields = qjs_scan_literal_fields(next_pc, end);
         reserve = fields <= JS_PROP_INITIAL_SIZE ? JS_PROP_INITIAL_SIZE
                                                  : (fields <= 4 ? 4u : (fields <= 8 ? 8u : 16u));
-        hint->pc_tag = (uintptr_t)pc;
-        hint->bc_len = bc_len;
-        hint->first_u32 = first_u32;
-        hint->reserve = (uint8_t)reserve;
+        if (likely(hint != NULL)) {
+            hint->pc_tag = (uintptr_t)pc;
+            hint->bc_len = bc_len;
+            hint->first_u32 = first_u32;
+            hint->reserve = (uint8_t)reserve;
+        }
     }
     frame->saved_sp = sp;
     frame->sf.cur_sp = sp;
@@ -3211,9 +3220,10 @@ WIN64_HOST_FAST_CODE int JS_Win64PutPrivateField(JSFrameRegisterState *state)
         JSAtom prop = js_symbol_to_atom(ctx, name);
         uint32_t idx =
             (uint32_t)((((uintptr_t)sh >> 5) ^ (uint32_t)prop ^ ((uint32_t)prop >> 8)) & 255u);
-        PrivFieldSlotCache *e = &js_priv_field_cache_tls_ptr()[idx];
+        PrivFieldSlotCache *pfc = js_priv_field_cache_rt_ptr(rt);
+        PrivFieldSlotCache *e = pfc ? &pfc[idx] : NULL;
         JSProperty *pr = NULL;
-        if (likely(e->rt_id == (uintptr_t)rt && e->shape_id == (uintptr_t)sh &&
+        if (likely(e != NULL && e->rt_id == (uintptr_t)rt && e->shape_id == (uintptr_t)sh &&
                    e->atom == (uint32_t)prop && e->slot < (uint32_t)sh->prop_count)) {
             JSShapeProperty *prs = &get_shape_prop(sh)[e->slot];
             if (likely(prs->atom == prop && !(prs->flags & JS_PROP_TMASK)))
@@ -3223,10 +3233,12 @@ WIN64_HOST_FAST_CODE int JS_Win64PutPrivateField(JSFrameRegisterState *state)
             JSProperty *found_pr = NULL;
             JSShapeProperty *prs = find_own_property(&found_pr, p, prop);
             if (likely(prs && !(prs->flags & JS_PROP_TMASK))) {
-                e->rt_id = (uintptr_t)rt;
-                e->shape_id = (uintptr_t)sh;
-                e->atom = (uint32_t)prop;
-                e->slot = (uint32_t)(found_pr - p->prop);
+                if (likely(e != NULL)) {
+                    e->rt_id = (uintptr_t)rt;
+                    e->shape_id = (uintptr_t)sh;
+                    e->atom = (uint32_t)prop;
+                    e->slot = (uint32_t)(found_pr - p->prop);
+                }
                 pr = found_pr;
             }
         }
@@ -3649,15 +3661,11 @@ typedef struct Win64FastCtorMeta {
 } Win64FastCtorMeta;
 
 #define WIN64_FAST_CTOR_CACHE_SIZE 256u
-#ifdef QJS_FAST_TLS_ARRAY
-QJS_FAST_TLS_ARRAY(Win64FastCtorMeta, win64_fast_ctor_cache, 256, 81920)
-#else
-static WIN64_THREAD_LOCAL Win64FastCtorMeta win64_fast_ctor_cache[WIN64_FAST_CTOR_CACHE_SIZE];
-static inline Win64FastCtorMeta *win64_fast_ctor_cache_tls_ptr(void)
+static inline Win64FastCtorMeta *win64_fast_ctor_cache_rt_ptr(JSRuntime *rt)
 {
-    return win64_fast_ctor_cache;
+    return (Win64FastCtorMeta *)qjs_rt_fast_cache_get(
+        rt, QJS_RT_FAST_CACHE_WIN64_CTOR, sizeof(Win64FastCtorMeta) * WIN64_FAST_CTOR_CACHE_SIZE);
 }
-#endif
 
 static SHARED_INLINE bool win64_ctor_parse_val(JSFunctionBytecode *b, const uint8_t *buf,
                                                uint32_t len, uint32_t *pk, uint8_t *kind,
@@ -4560,7 +4568,10 @@ int JS_FrameVarargsConstructCall(JSFrameRegisterState *state)
     uint32_t slot =
         (uint32_t)((((uintptr_t)callee >> 4) ^ ((uintptr_t)callee >> 10) ^ ((uintptr_t)b >> 4)) &
                    (WIN64_FAST_CTOR_CACHE_SIZE - 1u));
-    Win64FastCtorMeta *m = &win64_fast_ctor_cache_tls_ptr()[slot];
+    Win64FastCtorMeta *ctor_cache = win64_fast_ctor_cache_rt_ptr(rt);
+    if (unlikely(!ctor_cache))
+        return -1;
+    Win64FastCtorMeta *m = &ctor_cache[slot];
     JSObject *proto_obj = NULL;
     JSFunctionBytecode *init_b = NULL;
     uint32_t bc_sig =

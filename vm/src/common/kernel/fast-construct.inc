@@ -1,4 +1,6 @@
 /* Tier-1 inline constructor execution and shape cache for OP_call_constructor. */
+#include "src/common/internal/rt-fast-cache.h"
+
 enum {
     FAST_CTOR_SRC_ARG = 1,
     FAST_CTOR_SRC_I32 = 2,
@@ -46,7 +48,11 @@ typedef struct FastCtorMeta {
     JSAtom atoms[16];
 } FastCtorMeta;
 
-static _Thread_local FastCtorMeta fast_ctor_cache[256];
+static inline FastCtorMeta *fast_ctor_cache_rt_ptr(JSRuntime *rt)
+{
+    return (FastCtorMeta *)qjs_rt_fast_cache_get(rt, QJS_RT_FAST_CACHE_CTOR,
+                                                 sizeof(FastCtorMeta) * 256u);
+}
 
 extern int JS_LinuxVirtualArgumentsFastOk(void);
 extern int JS_FrameArgumentsConstructFastOk(void);
@@ -1140,7 +1146,10 @@ static inline int js_fast_construct_try_impl(JSFrameRegisterState *state)
     uint32_t slot =
         (uint32_t)((((uintptr_t)callee >> 4) ^ ((uintptr_t)callee >> 10) ^ ((uintptr_t)b >> 4)) &
                    255u);
-    FastCtorMeta *m = &fast_ctor_cache[slot];
+    FastCtorMeta *ctor_cache = fast_ctor_cache_rt_ptr(rt);
+    if (unlikely(!ctor_cache))
+        return fast_ctor_decline(state);
+    FastCtorMeta *m = &ctor_cache[slot];
     JSObject *proto_obj = NULL;
     JSFunctionBytecode *init_b = NULL;
     uint32_t bc_sig =

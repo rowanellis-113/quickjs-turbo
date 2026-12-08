@@ -132,7 +132,6 @@ add_custom_command(
                "${qjs_arm_vm_dir}/macos-inc/src/common/property/fast-transition-resize.inc"
                "${qjs_arm_vm_dir}/macos-inc/src/common/property/inline-properties.h"
                "${qjs_arm_vm_dir}/macos-inc/src/common/property/property-ic.inc"
-               "${qjs_arm_vm_dir}/macos-inc/src/common/property/string-key-lookup.inc"
                "${qjs_arm_vm_dir}/macos-inc/src/common/value/dtoa-fast.inc"
     COMMAND
         "${Python3_EXECUTABLE}" -B

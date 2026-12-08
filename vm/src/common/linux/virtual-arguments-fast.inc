@@ -6,6 +6,8 @@ __attribute__((visibility("hidden"))) int JS_FrameArgumentsConstructFastOk(void)
            js_linux_arguments_constructor_enabled();
 }
 #else
+#include "src/common/internal/rt-fast-cache.h"
+
 __attribute__((section(".data.qjs_linux_arguments"),
                aligned(8))) _Atomic uint64_t JS_LinuxVirtualArgumentsStats[2];
 
@@ -100,7 +102,7 @@ static FRAME_CODE int js_linux_virtual_arguments_step(JSFrameRegisterState *stat
     JSObject *function = NULL, *apply = NULL;
     JSFunctionBytecode *b = NULL;
     JSAtom method_atom = get_u32(p + 7);
-    static _Thread_local struct {
+    typedef struct {
         JSFunctionBytecode *caller;
         JSContext *ctx;
         JSShape *recv_shape;
@@ -113,11 +115,13 @@ static FRAME_CODE int js_linux_virtual_arguments_step(JSFrameRegisterState *stat
         JSObject *function;
         JSObject *apply;
         JSFunctionBytecode *callee_b;
-    } va_cache[16];
+    } QjsVaCacheEntry;
+    QjsVaCacheEntry *va_cache = (QjsVaCacheEntry *)qjs_rt_fast_cache_get(
+        rt, QJS_RT_FAST_CACHE_VA, sizeof(QjsVaCacheEntry) * 16u);
     uint32_t va_slot =
         (((uint32_t)((uintptr_t)caller >> 4)) ^ ((uint32_t)((uintptr_t)recv_obj->shape >> 4))) &
         15u;
-    if (!recv_obj->is_exotic && va_cache[va_slot].caller == caller &&
+    if (likely(va_cache != NULL) && !recv_obj->is_exotic && va_cache[va_slot].caller == caller &&
         va_cache[va_slot].ctx == ctx && va_cache[va_slot].recv_shape == recv_obj->shape &&
         va_cache[va_slot].method_atom == method_atom && va_cache[va_slot].epoch != 0 &&
         va_cache[va_slot].epoch == rt->property_ic_epoch && va_cache[va_slot].proto_depth >= 1) {
@@ -179,7 +183,7 @@ static FRAME_CODE int js_linux_virtual_arguments_step(JSFrameRegisterState *stat
                 cur->is_prototype = true;
                 JSShapeProperty *pm = find_own_property(&proto_m, cur, method_atom);
                 if (pm) {
-                    if ((pm->flags & JS_PROP_TMASK) == JS_PROP_NORMAL) {
+                    if (likely(va_cache != NULL) && (pm->flags & JS_PROP_TMASK) == JS_PROP_NORMAL) {
                         va_cache[va_slot].caller = caller;
                         va_cache[va_slot].ctx = ctx;
                         va_cache[va_slot].recv_shape = recv_obj->shape;
