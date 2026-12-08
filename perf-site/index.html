@@ -30,9 +30,9 @@
         </a>
         <nav class="nav-links" aria-label="Primary">
           <a href="#platforms">Benchmarks</a>
+          <a href="#wasm">WASM</a>
           <a href="#realworld">Real-World</a>
           <a href="#memory">Memory</a>
-          <a href="#wasm">WASM</a>
           <a href="#history">History</a>
           <a href="#architecture">Design</a>
           <a href="#quickstart">Quick Start</a>
@@ -144,7 +144,7 @@
             <div class="section-head">
               <div class="section-kicker">Eight-Platform Verification</div>
               <h2>Release Benchmarks</h2>
-              <p>Same-host benchmarks across 8 platforms.</p>
+              <p>Compare QuickJS-Turbo against Node <code>--jitless</code>, Bellard QuickJS, and stock QuickJS-NG on the same hardware.</p>
             </div>
             <div
               class="segmented-tabs platform-tabs"
@@ -158,6 +158,30 @@
         </div>
       </section>
 
+      <!-- WebAssembly WASM32_TURBO -->
+      <section class="section" id="wasm">
+        <div class="container">
+          <div class="section-row">
+            <div class="section-head">
+              <div class="section-kicker">WebAssembly · WASM32_TURBO</div>
+              <h2>WebAssembly · wasm32</h2>
+              <p>A dedicated WebAssembly interpreter for Wasmtime, Node WASI, and browser sandboxes — fast out of the box with zero runtime flags.</p>
+            </div>
+            <div style="display:flex; gap:8px; align-items:center">
+              <button type="button" class="btn btn-primary btn-sm" id="wasm-open-tab">WASM Tab</button>
+              <a
+                class="btn btn-secondary btn-sm mono"
+                href="https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.10/wasm32-wasi.md"
+                target="_blank"
+                rel="noopener"
+                >Report ↗</a
+              >
+            </div>
+          </div>
+          <div id="wasm-spotlight"></div>
+        </div>
+      </section>
+
       <!-- Real-World JS · 100 npm Packages -->
       <section class="section" id="realworld">
         <div class="container">
@@ -166,7 +190,7 @@
               <div class="section-kicker">Real-World Ecosystem · Pure JS/TS Libraries</div>
               <h2>Real-World JS · 100 npm Packages</h2>
               <p id="rw-subtitle">
-                Linux x86-64 · GCC 13.3 · 100/100 digest match vs Node v24 · 55,133 upstream assertions.
+                100 popular pure-JS/TS npm libraries — every output verified bit-for-bit against Node.js, alongside real upstream test suites.
               </p>
             </div>
             <div class="rw-controls">
@@ -212,7 +236,7 @@
               <div class="section-kicker">Compiler &amp; Source Footprint</div>
               <h2>Whole-Bundle Compile Memory</h2>
               <p id="cm-subtitle">
-                Post-compile heap after <code>new Function(src)</code> + <code>std.gc()</code>.
+                How much heap memory stays allocated right after compiling real-world JavaScript bundles.
               </p>
             </div>
             <a
@@ -225,30 +249,6 @@
             >
           </div>
           <div id="compiler-memory-grid" class="cm-grid"></div>
-        </div>
-      </section>
-
-      <!-- WebAssembly WASM32_TURBO -->
-      <section class="section" id="wasm">
-        <div class="container">
-          <div class="section-row">
-            <div class="section-head">
-              <div class="section-kicker">WebAssembly · WASM32_TURBO</div>
-              <h2>WebAssembly · wasm32</h2>
-              <p>Hot-Core Split-Loop (<code>0 $__stack_pointer</code>) · 256 KiB arena · zero-flag V8 TurboFan OSR.</p>
-            </div>
-            <div style="display:flex; gap:8px; align-items:center">
-              <button type="button" class="btn btn-primary btn-sm" id="wasm-open-tab">WASM Tab</button>
-              <a
-                class="btn btn-secondary btn-sm mono"
-                href="https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.10/wasm32-wasi.md"
-                target="_blank"
-                rel="noopener"
-                >Report ↗</a
-              >
-            </div>
-          </div>
-          <div id="wasm-spotlight"></div>
         </div>
       </section>
 

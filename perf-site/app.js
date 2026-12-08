@@ -16,7 +16,7 @@ target_link_libraries(my_app PRIVATE quickjs-turbo::qjs)`,
     lang: "sh",
     filename: "build.sh",
     code: `# Configure and build native backend automatically (AUTO)
-cmake -S vm -B build/release -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake -S vm -B build/release -G Ninja -DCMAKE_BUILD_TYPE=Release -DQJS_FRAME_BACKEND=AUTO
 cmake --build build/release --parallel
 
 # Windows static CRT (/MT, KERNEL32.dll only):
@@ -54,6 +54,18 @@ cmake --build build/wasi --target qjs_exe --parallel
 
 # Compile-time downgrade to PORTABLE (CMake or C macro):
 #   -DQJS_WASM_TAILCALL=OFF  or  -DCMAKE_C_FLAGS="-DQJS_WASM_TAILCALL=0"`,
+  },
+  {
+    id: "bench",
+    label: "Bench (Docker)",
+    lang: "sh",
+    filename: "reproduce-bench.sh",
+    code: `# One-command Docker benchmark (zero local toolchain setup, offline 100 npm bundles)
+docker run --rm --cpuset-cpus=2 -v "$PWD":/src -v qjs-bench-cache:/cache -v "$PWD/bench-out":/out \\
+  ghcr.io/rowanellis-113/quickjs-turbo-bench --suite npm100 --mode all --blocks 2
+
+# Or run natively on Linux / macOS / Windows:
+python3 vm/tools/common/bench/bootstrap.py --suite micro56 --mode native`,
   },
 ];
 
@@ -656,7 +668,7 @@ function renderCompilerMemory() {
       : "";
 
   document.getElementById("cm-subtitle").textContent =
-    `${cm.platform}${baselineSuffix} · post-compile heap after new Function(src) + std.gc().`;
+    `How much heap memory stays allocated after compiling real-world JS bundles (${cm.platform}${baselineSuffix}).`;
 
   const fmtMiB = (bytes) => (bytes / (1024 * 1024)).toFixed(2) + " MiB";
 
@@ -1135,7 +1147,7 @@ function renderRealWorld() {
 
   const subtitleEl = document.getElementById("rw-subtitle");
   if (subtitleEl) {
-    subtitleEl.textContent = `${RW_DATA.platform} · ${RW_DATA.verifiedCount}/${RW_DATA.totalPackages} digest match vs Node v24 · ${up.totalAssertions.toLocaleString("en-US")} upstream assertions.`;
+    subtitleEl.textContent = `100 popular pure-JS/TS npm libraries run on ${RW_DATA.platform} — every output checked bit-for-bit against Node.js, alongside real upstream test suites.`;
   }
 
   const ref = DATA?.site?.repoRef || "main";

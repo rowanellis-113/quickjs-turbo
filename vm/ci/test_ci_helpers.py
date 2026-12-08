@@ -1634,5 +1634,74 @@ class RealworldNpm100BenchExitCodeTests(unittest.TestCase):
             self.assertTrue(data4["primary_failures"])
 
 
+class DockerBenchEnvTests(unittest.TestCase):
+    def test_docker_bench_assets_and_bootstrap_helpers(self) -> None:
+        repo_root = Path(__file__).resolve().parents[2]
+        bench_dir = repo_root / "vm/tools/common/bench"
+        dockerfile = (bench_dir / "docker/Dockerfile").read_text(encoding="utf-8")
+        devcontainer = json.loads(
+            (repo_root / ".devcontainer/devcontainer.json").read_text(encoding="utf-8")
+        )
+        wf = (repo_root / ".github/workflows/bench-image.yml").read_text(encoding="utf-8")
+        readme = (repo_root / "README.md").read_text(encoding="utf-8")
+
+        self.assertIn("safe.directory '*'", dockerfile)
+        self.assertIn("PREINSTALL_NPM100", dockerfile)
+        self.assertIn("bootstrap.corpus_fingerprint", dockerfile)
+        self.assertEqual(
+            devcontainer["build"]["dockerfile"], "../vm/tools/common/bench/docker/Dockerfile"
+        )
+        self.assertIn("--network=none", wf)
+        self.assertIn("ghcr.io/rowanellis-113/quickjs-turbo-bench", readme)
+        self.assertIn("vm/tools/common/bench/bootstrap.py", readme)
+
+        bs_path = bench_dir / "bootstrap.py"
+        spec = importlib.util.spec_from_file_location("qjs_bench_bootstrap", bs_path)
+        assert spec and spec.loader
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        self.assertEqual(
+            mod.parse_csv_choices("all", ("micro56", "npm100", "all"), "--suite"),
+            ["micro56", "npm100"],
+        )
+        self.assertEqual(
+            mod.parse_csv_choices("turbo,ng,turbo", mod.ALL_PEERS, "--peers"),
+            ["turbo", "ng"],
+        )
+        with self.assertRaises(SystemExit):
+            mod.parse_csv_choices("bogus", mod.ALL_PEERS, "--peers")
+
+        for os_name, arch in (
+            ("linux", "x86_64"),
+            ("linux", "arm64"),
+            ("macos", "arm64"),
+            ("macos", "x86_64"),
+            ("windows", "x86_64"),
+        ):
+            wasi_url, wasi_kind = mod.toolchain_download_spec("wasi-sdk", os_name, arch)
+            wt_url, wt_kind = mod.toolchain_download_spec("wasmtime", os_name, arch)
+            self.assertTrue(wasi_url.startswith("https://github.com/WebAssembly/wasi-sdk/"))
+            self.assertEqual(wasi_kind, "tar.gz")
+            self.assertTrue(wt_url.startswith("https://github.com/bytecodealliance/wasmtime/"))
+            self.assertIn(wt_kind, {"tar.xz", "zip"})
+
+        npm100_src = bench_dir / "realworld-npm100"
+        fp1 = mod.corpus_fingerprint(npm100_src)
+        fp2 = mod.corpus_fingerprint(npm100_src)
+        self.assertEqual(fp1, fp2)
+        self.assertEqual(len(fp1), 64)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            prebaked = Path(tmp) / "prebaked"
+            (prebaked / "dist").mkdir(parents=True)
+            (prebaked / "corpus.sha256").write_text(fp1 + "\n", encoding="utf-8")
+            with patch.object(mod, "_run", side_effect=AssertionError("should not rebuild")):
+                resolved = mod.resolve_npm100_work_dir(
+                    repo_root, Path(tmp) / "cache", "/mock/node", prebaked_dir=prebaked
+                )
+            self.assertEqual(resolved, prebaked)
+
+
 if __name__ == "__main__":
     unittest.main()
