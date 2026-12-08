@@ -1479,5 +1479,128 @@ class UnifiedBenchAndChartTests(unittest.TestCase):
             self.assertIn("effective backend 'PORTABLE' != expected 'LINUX_X86_64'", bad_be.stderr)
 
 
+class RealworldNpm100BenchExitCodeTests(unittest.TestCase):
+    def _load_mod(self):
+        script = (
+            Path(__file__).resolve().parents[1]
+            / "tools/common/bench/realworld-npm100/run_realworld_bench.py"
+        )
+        spec = importlib.util.spec_from_file_location("run_realworld_bench_mod", script)
+        assert spec is not None and spec.loader is not None
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+
+    def test_primary_timed_block_failures_return_nonzero_and_unverified(self) -> None:
+        mod = self._load_mod()
+        with tempfile.TemporaryDirectory() as td:
+            work = Path(td)
+            dist = work / "dist"
+            dist.mkdir()
+            (dist / "acorn.mjs").write_text("// mock bundle\n", encoding="utf-8")
+
+            # Case 1: Precheck passes, both timed blocks fail on primary turbo -> rc=1, verified=0
+            seq_both_fail = [
+                {"ok": True, "digest": "d1", "body_ms": 1.0, "load_ms": 0.1, "wall_ms": 2.0},
+                {"ok": True, "digest": "d1", "body_ms": 1.0, "load_ms": 0.1, "wall_ms": 2.0},
+                {"ok": False, "err": "timeout>30s"},
+                {"ok": False, "err": "timeout>30s"},
+            ]
+            out1 = work / "both_fail.json"
+            with patch.object(mod, "run_bundle", side_effect=seq_both_fail):
+                rc1 = mod.main(
+                    [
+                        "--work-dir",
+                        str(work),
+                        "--turbo",
+                        "/mock/qjs-turbo",
+                        "--node",
+                        "/mock/node",
+                        "--no-node-jitless",
+                        "--only",
+                        "acorn",
+                        "--blocks",
+                        "2",
+                        "--out-json",
+                        str(out1),
+                    ]
+                )
+            self.assertNotEqual(rc1, 0)
+            data1 = json.loads(out1.read_text(encoding="utf-8"))
+            self.assertEqual(data1["verified_count"], 0)
+            self.assertFalse(data1["packages"][0]["digest_match"])
+            self.assertTrue(data1["primary_failures"])
+
+            # Case 2: Precheck passes, only 1/2 timed blocks succeed on primary turbo -> rc=1, verified=0
+            seq_one_fail = [
+                {"ok": True, "digest": "d1", "body_ms": 1.0, "load_ms": 0.1, "wall_ms": 2.0},
+                {"ok": True, "digest": "d1", "body_ms": 1.0, "load_ms": 0.1, "wall_ms": 2.0},
+                {"ok": True, "digest": "d1", "body_ms": 1.2, "load_ms": 0.1, "wall_ms": 2.2},
+                {"ok": False, "err": "rc=1"},
+            ]
+            out2 = work / "one_fail.json"
+            with patch.object(mod, "run_bundle", side_effect=seq_one_fail):
+                rc2 = mod.main(
+                    [
+                        "--work-dir",
+                        str(work),
+                        "--turbo",
+                        "/mock/qjs-turbo",
+                        "--node",
+                        "/mock/node",
+                        "--no-node-jitless",
+                        "--only",
+                        "acorn",
+                        "--blocks",
+                        "2",
+                        "--out-json",
+                        str(out2),
+                    ]
+                )
+            self.assertNotEqual(rc2, 0)
+            data2 = json.loads(out2.read_text(encoding="utf-8"))
+            self.assertEqual(data2["verified_count"], 0)
+            self.assertFalse(data2["packages"][0]["digest_match"])
+
+            # Case 3: Primary turbo completes 2/2 blocks, optional bellard fails -> rc=0, verified=1, peer_failures listed
+            seq_peer_fail = [
+                {"ok": True, "digest": "d1", "body_ms": 1.0, "load_ms": 0.1, "wall_ms": 2.0},
+                {"ok": True, "digest": "d1", "body_ms": 1.0, "load_ms": 0.1, "wall_ms": 2.0},
+                # Block 1: turbo, bellard
+                {"ok": True, "digest": "d1", "body_ms": 1.1, "load_ms": 0.1, "wall_ms": 2.1},
+                {"ok": False, "err": "DOMException not defined"},
+                # Block 2 (reversed): bellard, turbo
+                {"ok": False, "err": "DOMException not defined"},
+                {"ok": True, "digest": "d1", "body_ms": 1.2, "load_ms": 0.1, "wall_ms": 2.2},
+            ]
+            out3 = work / "peer_fail.json"
+            with patch.object(mod, "run_bundle", side_effect=seq_peer_fail):
+                rc3 = mod.main(
+                    [
+                        "--work-dir",
+                        str(work),
+                        "--turbo",
+                        "/mock/qjs-turbo",
+                        "--bellard",
+                        "/mock/qjs-bellard",
+                        "--node",
+                        "/mock/node",
+                        "--no-node-jitless",
+                        "--only",
+                        "acorn",
+                        "--blocks",
+                        "2",
+                        "--out-json",
+                        str(out3),
+                    ]
+                )
+            self.assertEqual(rc3, 0)
+            data3 = json.loads(out3.read_text(encoding="utf-8"))
+            self.assertEqual(data3["verified_count"], 1)
+            self.assertTrue(data3["packages"][0]["digest_match"])
+            self.assertEqual(len(data3["primary_failures"]), 0)
+            self.assertEqual(len(data3["peer_failures"]), 2)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -14,19 +14,25 @@ typedef struct {
 } Header;
 
 typedef struct {
-    size_t live, bytes, peak, sequence, fail_at;
+    size_t live, bytes, peak, sequence, fail_at, hard_limit, limit_rejects;
 } Allocator;
 
-static int reject(Allocator *a)
+static int reject(Allocator *a, size_t add_bytes)
 {
-    return ++a->sequence == a->fail_at;
+    if (++a->sequence == a->fail_at)
+        return 1;
+    if (a->hard_limit && (add_bytes > a->hard_limit || a->bytes > a->hard_limit - add_bytes)) {
+        a->limit_rejects++;
+        return 1;
+    }
+    return 0;
 }
 
 static void *allocate(void *opaque, size_t n)
 {
     Allocator *a = opaque;
     Header *h;
-    if (n > SIZE_MAX - sizeof(*h) || reject(a))
+    if (n > SIZE_MAX - sizeof(*h) || reject(a, n))
         return NULL;
     h = malloc(sizeof(*h) + n);
     if (!h)
@@ -74,10 +80,12 @@ static void *resize(void *opaque, void *ptr, size_t n)
         release(opaque, ptr);
         return NULL;
     }
-    if (n > SIZE_MAX - sizeof(*h) || reject(a))
+    if (n > SIZE_MAX - sizeof(*h))
         return NULL;
     h = (Header *)ptr - 1;
     old = h->bytes;
+    if (reject(a, n > old ? n - old : 0))
+        return NULL;
     p = realloc(h, sizeof(*h) + n);
     if (!p)
         return NULL;
@@ -307,6 +315,62 @@ int main(void)
         JS_FreeContext(ctx_b);
         JS_FreeRuntime(rt_b);
         assert(!m_b.live && !m_b.bytes);
+    }
+
+    /* Host hard-quota & JS_SetMemoryLimit accounting check for fast_cache_slots[8]:
+     * With only 32 KiB of remaining quota, ordinary JS object operations MUST NOT
+     * allocate fast caches outside the host allocator or exceed the hard quota, and
+     * must still succeed cleanly via the uncached slow path. */
+    {
+        Allocator mq = {0};
+        JSRuntime *rt_q = JS_NewRuntime2(&alloc_funcs, &mq);
+        assert(rt_q);
+        JSContext *ctx_q = JS_NewContext(rt_q);
+        assert(ctx_q);
+        const char *quota_fn_src =
+            "(function(){\n"
+            "  class Box { #v; constructor(x){ this.#v = x; this.x = x; } get(){ return this.#v; } }\n"
+            "  const o = { a: 1, b: 2, c: 3 };\n"
+            "  return function(){\n"
+            "    let sum = 0;\n"
+            "    for (let i = 0; i < 32; i++) {\n"
+            "      const b = new Box(i);\n"
+            "      if (!(b instanceof Box)) throw Error('inst');\n"
+            "      const k = 'k' + (i & 7);\n"
+            "      o[k] = i;\n"
+            "      sum += b.get() + o[k] + [i, ...[1, 2]].length;\n"
+            "    }\n"
+            "    return sum;\n"
+            "  };\n"
+            "})()";
+        JSValue fn_q =
+            JS_Eval(ctx_q, quota_fn_src, strlen(quota_fn_src), "quota-fn", JS_EVAL_TYPE_GLOBAL);
+        assert(!JS_IsException(fn_q));
+        JS_RunGC(rt_q);
+
+        /* Enforce a strict 32 KiB remaining cap on both Runtime memory limit and host allocator. */
+        JSMemoryUsage mu;
+        JS_ComputeMemoryUsage(rt_q, &mu);
+        const size_t headroom = 32u * 1024u;
+        mq.peak = mq.bytes;
+        mq.hard_limit = mq.bytes + headroom;
+        JS_SetMemoryLimit(rt_q, (size_t)mu.malloc_size + headroom);
+
+        JSValue rq = JS_Call(ctx_q, fn_q, JS_UNDEFINED, 0, NULL);
+        assert(!JS_IsException(rq));
+        int32_t vq = 0;
+        assert(JS_ToInt32(ctx_q, &vq, rq) == 0 && vq == 1088);
+        JS_FreeValue(ctx_q, rq);
+        assert(mq.peak <= mq.hard_limit);
+
+        /* Remove limits, tear down cleanly, and verify exact zero-leak accounting. */
+        mq.hard_limit = 0;
+        JS_SetMemoryLimit(rt_q, (size_t)-1);
+        JS_FreeValue(ctx_q, fn_q);
+        JS_RunGC(rt_q);
+        JS_FreeContext(ctx_q);
+        JS_FreeRuntime(rt_q);
+        assert(!mq.live && !mq.bytes);
     }
 
     printf("FASTPATHS_OOM_OK trials=%u oom=%u ok=%u live=0 bytes=0\n", total_trials, total_oom,

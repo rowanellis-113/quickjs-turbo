@@ -3,7 +3,6 @@
 #define QJS_COMMON_INTERNAL_RT_FAST_CACHE_H
 
 #include <stddef.h>
-#include <stdlib.h>
 
 enum QjsRtFastCacheSlot {
     QJS_RT_FAST_CACHE_CTOR = 0u,
@@ -20,7 +19,9 @@ enum QjsRtFastCacheSlot {
 static no_inline void *qjs_rt_fast_cache_alloc_slow(JSRuntime *rt, unsigned slot, size_t bytes)
 {
 #ifdef QJS_PROPERTY_IC
-    void *p = calloc(1, bytes);
+    if (unlikely(!rt || rt->in_free || bytes == 0))
+        return NULL;
+    void *p = js_mallocz_rt(rt, bytes);
     if (likely(p != NULL))
         rt->fast_cache_slots[slot] = p;
     return p;

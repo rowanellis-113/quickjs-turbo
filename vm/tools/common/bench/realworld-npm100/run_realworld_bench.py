@@ -252,7 +252,7 @@ def write_markdown(summary: dict, out_path: Path) -> None:
     out_path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--work-dir", type=Path, default=REPO_ROOT / "build" / "realworld-npm100")
     ap.add_argument("--turbo", default="", help="Path to Native QuickJS-Turbo qjs binary")
@@ -294,7 +294,9 @@ def main() -> int:
     ap.add_argument("--only", default="", help="Comma-separated slug filter")
     ap.add_argument("--out-json", type=Path, default=None)
     ap.add_argument("--out-md", type=Path, default=None)
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
+    if args.blocks < 1:
+        ap.error("--blocks must be >= 1")
 
     dist_dir = args.work_dir / "dist"
     only_set = {s.strip() for s in args.only.split(",") if s.strip()} if args.only else None
@@ -352,12 +354,15 @@ def main() -> int:
 
     oracle_spec = {"kind": "node_oracle", "bin": args.node}
     primary_eids = [e for e in ("turbo", "wasm_wt_turbo", "wasm_nv_turbo") if e in engines]
+    if not primary_eids:
+        primary_eids = list(engines.keys())
     verify_eids = primary_eids if not args.verify_only else list(engines.keys())
 
     # Step 1: Differential correctness check (Node oracle vs configured Turbo / requested engines)
     oracle_digests: dict[str, str] = {}
     failures: list[tuple[str, str, str]] = []
     primary_failures: list[tuple[str, str, str]] = []
+    peer_failures: list[tuple[str, str, str]] = []
 
     print(
         f"=== Step 1: Differential Correctness ({len(packages)} packages, TZ={tz_effective}) ===",
@@ -440,13 +445,22 @@ def main() -> int:
                     env=run_env,
                 )
                 if not res["ok"]:
-                    print(f"    WARN [{eid}] {pkg['name']} blk {blk + 1}: {res['err']}", flush=True)
+                    msg = f"blk {blk + 1}/{args.blocks}: {res['err']}"
+                    if eid in primary_eids:
+                        primary_failures.append((pkg["name"], eid, msg))
+                        print(f"    FAIL [{eid}] {pkg['name']} {msg}", flush=True)
+                    else:
+                        peer_failures.append((pkg["name"], eid, msg))
+                        print(f"    WARN [{eid}] {pkg['name']} {msg}", flush=True)
                     continue
                 if res["digest"] != oracle_digests[slug]:
-                    print(
-                        f"    DIFF [{eid}] {pkg['name']}: {res['digest']} != {oracle_digests[slug]}",
-                        flush=True,
-                    )
+                    msg = f"blk {blk + 1}/{args.blocks}: digest mismatch {res['digest']!r} != {oracle_digests[slug]!r}"
+                    if eid in primary_eids:
+                        primary_failures.append((pkg["name"], eid, msg))
+                        print(f"    FAIL [{eid}] {pkg['name']} {msg}", flush=True)
+                    else:
+                        peer_failures.append((pkg["name"], eid, msg))
+                        print(f"    DIFF [{eid}] {pkg['name']} {msg}", flush=True)
                     continue
                 samples[slug][eid].append(res)
 
@@ -459,15 +473,23 @@ def main() -> int:
         primary_match = slug in oracle_digests
         for eid in engine_order:
             runs = samples[slug][eid]
+            if eid in primary_eids and len(runs) != args.blocks:
+                primary_match = False
+                primary_failures.append(
+                    (
+                        pkg["name"],
+                        eid,
+                        f"incomplete timed blocks: {len(runs)}/{args.blocks}",
+                    )
+                )
             if not runs:
-                if eid in primary_eids:
-                    primary_match = False
                 continue
             medians[eid] = {
                 "body_ms": round(statistics.median(r["body_ms"] for r in runs), 3),
                 "load_ms": round(statistics.median(r["load_ms"] for r in runs), 3),
                 "wall_ms": round(statistics.median(r["wall_ms"] for r in runs), 3),
                 "rss_mib": round(statistics.median(r.get("rss_kib", 0) for r in runs) / 1024.0, 2),
+                "blocks": len(runs),
             }
         row = {
             "id": pkg["id"],
@@ -545,8 +567,13 @@ def main() -> int:
         "cpu": args.cpu,
         "blocks": args.blocks,
         "engine_order": engine_order,
+        "primary_engines": primary_eids,
         "total_packages": len(packages),
         "verified_count": sum(1 for r in pkg_rows if r["digest_match"]),
+        "primary_failures": [
+            {"package": p, "engine": e, "error": err} for p, e, err in primary_failures
+        ],
+        "peer_failures": [{"package": p, "engine": e, "error": err} for p, e, err in peer_failures],
         "overall": agg_group(pkg_rows),
         "categories": {cat: agg_group(rows) for cat, rows in by_cat.items()},
         "packages": pkg_rows,
@@ -561,6 +588,10 @@ def main() -> int:
         )
     if args.out_md:
         write_markdown(summary, args.out_md)
+
+    if primary_failures:
+        for pkg_name, eng, err in primary_failures:
+            print(f"  FAIL_SUMMARY {pkg_name} [{eng}]: {err}", file=sys.stderr)
 
     ov = summary["overall"]
     parts = [f"DONE {summary['verified_count']}/{summary['total_packages']} verified"]

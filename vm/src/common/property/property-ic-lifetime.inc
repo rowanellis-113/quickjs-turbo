@@ -121,7 +121,7 @@ void js_property_ic_free_mega(JSRuntime *rt)
     }
     for (i = 0; i < sizeof(rt->fast_cache_slots) / sizeof(rt->fast_cache_slots[0]); i++) {
         if (rt->fast_cache_slots[i]) {
-            (free)(rt->fast_cache_slots[i]);
+            js_free_rt(rt, rt->fast_cache_slots[i]);
             rt->fast_cache_slots[i] = NULL;
         }
     }
