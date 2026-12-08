@@ -532,7 +532,7 @@ int js_property_ic_put(JSContext *ctx, JSFunctionBytecode *b, const uint8_t *pc,
         }
         if ((way->kind == JS_IC_TRANSITION || way->kind == JS_IC_TRANSITION_RESIZE) &&
             p->extensible && !p->is_exotic && !p->is_prototype) {
-            if (way->kind == JS_IC_TRANSITION_RESIZE) {
+            if (way->kind == JS_IC_TRANSITION_RESIZE || unlikely(!p->prop)) {
                 JSProperty *props = js_realloc(
                     ctx, p->prop, (size_t)way->transition->prop_size * sizeof(p->prop[0]));
                 if (!props) {
@@ -671,7 +671,7 @@ int js_property_ic_define(JSContext *ctx, JSFunctionBytecode *b, const uint8_t *
     if (likely(way && (way->kind == JS_IC_TRANSITION || way->kind == JS_IC_TRANSITION_RESIZE) &&
                p->class_id == JS_CLASS_OBJECT && p->extensible && !p->is_exotic &&
                !p->is_prototype)) {
-        if (way->kind == JS_IC_TRANSITION_RESIZE) {
+        if (way->kind == JS_IC_TRANSITION_RESIZE || unlikely(!p->prop)) {
             JSProperty *props =
                 js_realloc(ctx, p->prop, (size_t)way->transition->prop_size * sizeof(p->prop[0]));
             if (unlikely(!props)) {

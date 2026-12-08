@@ -2346,12 +2346,19 @@ JS_EXTERN int QJS_DebugTakeHeapSnapshot(JSRuntime *rt, JSContext *ctx,
                  "\"string\",\"number\",\"number\",\"number\",\"number\",\"number\"],"
                  "\"edge_fields\":[\"type\",\"name_or_index\",\"to_node\"],"
                  "\"edge_types\":[[\"context\",\"element\",\"property\",\"internal\",\"hidden\","
-                 "\"shortcut\",\"weak\"],\"string_or_number\",\"node\"]},"
+                 "\"shortcut\",\"weak\"],\"string_or_number\",\"node\"],"
+                 "\"trace_function_info_fields\":[\"function_id\",\"name\",\"script_name\","
+                 "\"script_id\",\"line\",\"column\"],"
+                 "\"trace_node_fields\":[\"id\",\"function_info_index\",\"count\",\"size\","
+                 "\"children\"],"
+                 "\"sample_fields\":[\"timestamp_us\",\"last_assigned_id\"],"
+                 "\"location_fields\":[\"object_index\",\"script_id\",\"line\",\"column\"]},"
                  "\"node_count\":");
         qjs_hs_stream_u64(&st, b.node_len);
         qjs_hs_stream_puts(&st, ",\"edge_count\":");
         qjs_hs_stream_u64(&st, b.edge_len);
-        qjs_hs_stream_puts(&st, ",\"trace_function_count\":0},\"nodes\":[");
+        qjs_hs_stream_puts(&st,
+                           ",\"trace_function_count\":0,\"extra_native_bytes\":0},\"nodes\":[");
 
         for (i = 0; i < b.node_len && !st.err; i++) {
             const QjsHsNode *nd = &b.nodes[i];
