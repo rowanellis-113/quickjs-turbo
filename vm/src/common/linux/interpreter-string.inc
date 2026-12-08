@@ -67,7 +67,13 @@ LINUX_STRING_CODE JSValue JS_FrameLinuxSharedConcatSelect(JSContext *ctx, JSValu
                 bool can_append = js_malloc_usable_size(ctx, a) >= need;
                 if (!can_append && a->len >= 24u && ctx->rt->fast_pool_ok &&
                     !ctx->rt->malloc_state.malloc_limit && need <= 256u) {
+#if defined(__APPLE__) && defined(__aarch64__)
+                    /* A flat binary concat can become a retained property value.
+                     * Let the allocator round its size instead of reserving another append. */
+                    size_t grow_bytes = need;
+#else
                     size_t grow_bytes = need <= 128u ? 128u : 256u;
+#endif
                     JSString *grown = linux_try_grow_string(ctx->rt, a, grow_bytes);
                     if (grown) {
                         a = grown;
