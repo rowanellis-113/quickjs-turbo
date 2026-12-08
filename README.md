@@ -92,32 +92,58 @@ Zero JIT · `0 RWX` · 100% `quickjs.h` drop-in on [QuickJS-NG](https://github.c
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="vm/docs/architecture/common/assets/bench-realworld-dark.svg" />
     <source media="(prefers-color-scheme: light)" srcset="vm/docs/architecture/common/assets/bench-realworld-light.svg" />
-    <img alt="QuickJS-Turbo Real-World JS · 100 npm Packages Benchmarks" src="vm/docs/architecture/common/assets/bench-realworld-dark.svg" width="100%" />
+    <img alt="QuickJS-Turbo Real-World JS · 100 npm Packages (Native)" src="vm/docs/architecture/common/assets/bench-realworld-dark.svg" width="100%" />
+  </picture>
+</a>
+
+<a href="https://rowanellis-113.github.io/quickjs-turbo/#realworld">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="vm/docs/architecture/common/assets/bench-realworld-wasm-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="vm/docs/architecture/common/assets/bench-realworld-wasm-light.svg" />
+    <img alt="QuickJS-Turbo Real-World JS · 100 npm Packages (WebAssembly WASM32_TURBO)" src="vm/docs/architecture/common/assets/bench-realworld-wasm-dark.svg" width="100%" />
   </picture>
 </a>
 
 <details>
-<summary>12-category summary (Native &amp; WASM32_TURBO) &amp; 9 upstream test suites (55,133 PASS)</summary>
+<summary>12-category summary (Native &amp; WebAssembly · Turbo / PORTABLE / Bellard / NG) &amp; 9 upstream suites (55,133 PASS)</summary>
 
-**Linux x86-64 (GCC 13.3 + `wasi-sdk-34`, CPU 2) · 100 pure JS/TS npm libraries · 100/100 digest match vs Node v24 · Native: 81.8% of Node `--jitless` at 3.5× lower RSS (`15.7` vs `54.6 MiB`) · `WASM32_TURBO` (Wasmtime 48 / Node v24 WASI): `1.33×` / `1.32×` vs WASI NG (`97/100` / `91/100`) at `22.2 MiB` RSS (2.5× lower than Node)**
+**Native (Linux x86-64, GCC 13.3, CPU 2) · 100 pure JS/TS npm libraries · 100/100 digest match vs Node oracle · `15.7 MiB` median peak RSS (parity across all 4 engines)**
 
-| Category | N | Native ms ↓ | vs NG ↑ | vs Bel ↑ | vs Node ↑ | WASM32 ms (WT48 / Node) ↓ | vs WASI NG ↑ |
+| Category | N | Turbo ms ↓ | PORTABLE ms ↓ | Bellard ms ↓ | NG ms ↓ | Turbo vs NG ↑ | Turbo vs Bel ↑ |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Strings, Glob & Search | 9 | **47.4** | **1.88×** | **1.44×** | 0.67× | **83.8 / 105.4** | **1.72× / 1.60×** |
-| Crypto & IDs | 9 | **31.2** | **1.57×** | **1.30×** | **1.15×** | **63.1 / 99.9** | **1.26× / 1.29×** |
-| Web & Routing | 8 | **22.6** | **1.45×** | **1.27×** | **1.52×** | **38.9 / 95.1** | **1.40× / 1.13×** |
-| Binary & Compression | 7 | **35.3** | **1.44×** | **1.17×** | **1.07×** | **69.0 / 80.2** | **1.20× / 1.49×** |
-| Utilities & Algorithms | 8 | **32.0** | **1.38×** | **1.13×** | 0.70× | **58.4 / 77.2** | **1.24× / 1.48×** |
-| Schema & Validation | 9 | **11.3** | **1.35×** | **1.14×** | 0.85× | **18.8 / 43.7** | **1.30× / 1.42×** |
-| Math & Geometry | 8 | **26.6** | **1.35×** | **1.15×** | 0.85× | **47.3 / 67.8** | **1.27× / 1.39×** |
-| Markdown & Templates | 7 | **32.4** | **1.33×** | **1.20×** | 0.64× | **51.0 / 98.1** | **1.37× / 1.39×** |
-| Data Formats | 10 | **63.3** | **1.32×** | **1.12×** | 0.67× | **99.3 / 130.8** | **1.34× / 1.33×** |
-| Parsers & AST | 10 | **95.6** | **1.27×** | **1.10×** | 0.72× | **148.4 / 156.8** | **1.25× / 1.19×** |
-| Date & Time | 6 | **14.9** | **1.27×** | **1.11×** | 0.69× | **20.5 / 56.5** | **1.34× / 1.13×** |
-| State & Reactivity | 9 | **21.1** | **1.21×** | **1.11×** | 0.68× | **32.1 / 85.0** | **1.30× / 1.09×** |
-| **100-Library Geomean** | **100** | **32.0** | **1.39× (96/100)** | **1.18× (86/99\*)** | **81.8%** | **53.9 / 88.7** | **1.33× / 1.32×** |
+| Strings, Glob & Search | 9 | **48.0** | 47.0 | 69.1 | 90.4 | **1.89×** | **1.44×** |
+| Crypto & IDs | 9 | **31.1** | 39.0 | 39.5 | 47.8 | **1.54×** | **1.27×** |
+| Web & Routing | 8 | **22.4** | 21.7 | 27.9 | 32.5 | **1.45×** | **1.25×** |
+| Binary & Compression | 7 | **34.9** | 40.5 | 39.8 | 50.5 | **1.45×** | **1.14×** |
+| Utilities & Algorithms | 8 | **32.2** | 33.6 | 35.6 | 44.7 | **1.39×** | **1.11×** |
+| Schema & Validation | 9 | **11.4** | 11.1 | 12.9 | 15.6 | **1.36×** | **1.13×** |
+| Markdown & Templates | 7 | **32.6** | 32.1 | 38.4 | 43.4 | **1.33×** | **1.18×** |
+| Math & Geometry | 8 | **27.2** | 29.8 | 30.5 | 36.0 | **1.32×** | **1.12×** |
+| Parsers & AST | 10 | **92.5** | 97.8 | 104.8 | 122.0 | **1.32×** | **1.13×** |
+| Data Formats | 10 | **62.8** | 62.3 | 70.4 | 82.0 | **1.31×** | **1.12×** |
+| Date & Time | 6 | **14.7** | 13.7 | 16.2 | 18.6 | **1.26×** | **1.10×** |
+| State & Reactivity | 9 | **22.7** | 19.4 | 27.6 | 26.1 | **1.15×** | **1.02×** |
+| **Native 100-Lib Geomean** | **100** | **32.1** | 32.8 | 38.1\* | 44.6 | **1.39× (96/100)** | **1.17× (84/99\*)** |
 
-<sub>\* Bellard QuickJS completes 99/100 packages: `p-queue` fails with `ReferenceError: 'DOMException' is not defined` (Native Turbo, `WASM32_TURBO`, QuickJS-NG 0.17, and Node v24 complete 100/100; WASI `dayjs` verified under `TZ=UTC`). `WASM32_TURBO` also beats `WASM PORTABLE` (`1.10×` / `90/100` on Wasmtime 48; `1.27×` / `85/100` on Node v24 WASI) and reaches `82.6%` of Native QuickJS-NG 0.17 inside Wasmtime 48.</sub>
+**WebAssembly (`wasi-sdk-34 -O3`, CPU 2, `TZ=UTC`) · 100/100 digest match vs Node oracle · `22.2 MiB` median WT48 peak RSS**
+
+| Category | N | WT48 Turbo / PORT / Bel / NG (ms ↓) | WT48 vs NG ↑ | Node v24 Turbo / PORT / Bel / NG (ms ↓) | Node vs NG ↑ |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Strings, Glob & Search | 9 | **84.2** / 90.3 / 116.6 / 144.9 | **1.72×** | **107.1** / 132.9 / 146.4 / 165.3 | **1.54×** |
+| Web & Routing | 8 | **39.1** / 41.7 / 50.5 / 55.3 | **1.41×** | **92.7** / 97.6 / 90.6 / 103.1 | **1.11×** |
+| Markdown & Templates | 7 | **50.8** / 54.4 / 64.3 / 70.3 | **1.38×** | **97.4** / 131.3 / 115.9 / 136.7 | **1.40×** |
+| Data Formats | 10 | **99.5** / 110.6 / 123.3 / 133.4 | **1.34×** | **128.8** / 163.3 / 154.1 / 173.0 | **1.34×** |
+| Schema & Validation | 9 | **18.8** / 20.4 / 23.1 / 24.8 | **1.32×** | **47.0** / 61.0 / 56.9 / 61.6 | **1.31×** |
+| Date & Time | 6 | **20.6** / 22.4 / 23.7 / 26.9 | **1.31×** | **55.2** / 62.6 / 67.8 / 67.8 | **1.23×** |
+| Parsers & AST | 10 | **148.3** / 170.4 / 187.2 / 191.5 | **1.29×** | **156.7** / 180.9 / 175.9 / 186.6 | **1.19×** |
+| State & Reactivity | 9 | **31.9** / 33.4 / 47.5 / 41.1 | **1.29×** | **81.0** / 85.4 / 93.1 / 92.8 | **1.15×** |
+| Crypto & IDs | 9 | **62.6** / 71.5 / 79.0 / 80.2 | **1.28×** | **98.2** / 116.1 / 120.4 / 119.8 | **1.22×** |
+| Math & Geometry | 8 | **47.7** / 55.5 / 60.4 / 59.5 | **1.25×** | **66.9** / 95.7 / 85.5 / 94.5 | **1.41×** |
+| Binary & Compression | 7 | **66.6** / 83.7 / 84.8 / 82.0 | **1.23×** | **82.9** / 125.9 / 104.9 / 117.0 | **1.41×** |
+| Utilities & Algorithms | 8 | **58.5** / 63.5 / 69.7 / 72.1 | **1.23×** | **74.8** / 113.7 / 103.4 / 115.2 | **1.54×** |
+| **WASM 100-Lib Geomean** | **100** | **53.8** / 59.7 / 69.0\* / 71.8 | **1.34× (96/100)** | **88.3** / 110.6 / 107.0\* / 115.9 | **1.31× (87/100)** |
+
+<sub>\* Bellard QuickJS 260604 completes 99/100 packages (Native & WASI): `p-queue` fails with `ReferenceError: 'DOMException' is not defined`. `WASM32_TURBO` beats `PORTABLE` by `1.11×` (`91/100`) on Wasmtime 48 and `1.25×` (`82/100`) on Node v24 WASI, and beats `Bellard` by `1.26×` (`95/99`) / `1.20×` (`80/99`).</sub>
 
 Unmodified Tier-1 upstream test suites: **9/9 PASS** (`55,133` assertions across `big.js`, `bignumber.js`, `decimal.js`, `smol-toml`, `ms`, `p-limit`, `path-to-regexp`, `clsx`, `dequal`).
 

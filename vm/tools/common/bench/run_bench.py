@@ -32,6 +32,7 @@ BENCH_DIR = Path(__file__).resolve().parent
 VM_ROOT = BENCH_DIR.parents[2]
 REPO_ROOT = VM_ROOT.parent
 WASM_BENCH = VM_ROOT / "tools/wasm/bench_wasm32.py"
+REALWORLD_BENCH = BENCH_DIR / "realworld-npm100/run_realworld_bench.py"
 
 V8_SUBTESTS = (
     "Richards",
@@ -400,31 +401,80 @@ def delegate_wasm(args: argparse.Namespace) -> int:
     return subprocess.run(cmd, check=False).returncode
 
 
+def delegate_realworld(args: argparse.Namespace) -> int:
+    cmd = [sys.executable, "-B", str(REALWORLD_BENCH)]
+    for flag, val in (
+        ("--work-dir", args.work_dir),
+        ("--node", args.node),
+        ("--wasmtime", args.wasmtime),
+        ("--wasm-runtimes", args.runtimes),
+        ("--cpu", args.cpu),
+        ("--blocks", args.blocks),
+        ("--only", args.only),
+        ("--out-json", args.out),
+        ("--out-md", args.out_md),
+    ):
+        if val is not None:
+            cmd += [flag, str(val)]
+    if args.verify_only:
+        cmd.append("--verify-only")
+    if args.no_node_jitless:
+        cmd.append("--no-node-jitless")
+    for spec in args.engine or []:
+        if "=" in spec:
+            name, path = spec.split("=", 1)
+            if name in {
+                "turbo",
+                "portable",
+                "bellard",
+                "ng",
+                "wasm-turbo",
+                "wasm-portable",
+                "wasm-bellard",
+                "wasm-ng",
+            }:
+                cmd += [f"--{name}", path]
+    return subprocess.run(cmd, check=False).returncode
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(
         description="Unified QuickJS-Turbo benchmark & memory runner across Linux, Android, Windows, macOS, and WebAssembly"
     )
     ap.add_argument(
         "--target",
-        choices=("auto", "linux", "android", "windows", "macos", "wasm"),
+        choices=("auto", "linux", "android", "windows", "macos", "wasm", "realworld-npm100"),
         default="auto",
-        help="Target platform (default: auto-detect from host OS & flags)",
+        help="Target platform or suite (default: auto-detect from host OS & flags)",
     )
     ap.add_argument(
         "--engine",
         action="append",
-        help="Engine spec 'name=/path/to/qjs [flags]' (repeatable; for wasm use turbo=/path/to/qjs.wasm etc.)",
+        help="Engine spec 'name=/path/to/qjs [flags]' (repeatable; for wasm/realworld-npm100 use turbo=..., portable=..., bellard=..., ng=..., wasm-turbo=..., etc.)",
     )
     ap.add_argument("--v8-dir", type=Path, help="Path to V8-v7 benchmark directory")
     ap.add_argument("--jetstream-dir", type=Path, help="Path to JetStream / prepared-jet directory")
     ap.add_argument(
         "--suites",
         default="v8,micro56",
-        help="Comma list of suites (native: v8,micro56,compile-memory; wasm: v8,micro56,jetstream11)",
+        help="Comma list of suites (native: v8,micro56,compile-memory; wasm: v8,micro56,jetstream11; or realworld-npm100)",
     )
     ap.add_argument("--runs", type=int, default=3, help="Timed runs per suite (median)")
     ap.add_argument("--cpu", type=int, help="Optional single-CPU core pin")
     ap.add_argument("--out", type=Path, help="Optional JSON output path")
+    ap.add_argument("--out-md", type=Path, help="Optional Markdown report path (realworld-npm100)")
+    ap.add_argument("--work-dir", type=Path, help="Bundle directory for --target realworld-npm100")
+    ap.add_argument("--blocks", type=int, help="Alternating block count for realworld-npm100")
+    ap.add_argument(
+        "--verify-only",
+        action="store_true",
+        help="Only run differential correctness check (realworld-npm100)",
+    )
+    ap.add_argument(
+        "--no-node-jitless",
+        action="store_true",
+        help="Omit Node --jitless from timed runs in realworld-npm100",
+    )
     # Linux / Android peer cohort passthrough flags
     ap.add_argument(
         "--android-cohort", action="store_true", help="Route to Android static Bionic cohort"
@@ -436,12 +486,15 @@ def main() -> int:
         "--binaryen", type=Path, help="Binaryen bin/ directory (triggers --target wasm)"
     )
     ap.add_argument("--wasmtime", help="Wasmtime executable path (triggers --target wasm)")
-    ap.add_argument("--node", help="Node.js executable path for WASI")
+    ap.add_argument("--node", help="Node.js executable path for WASI / realworld-npm100 oracle")
     ap.add_argument("--build-dir", type=Path, help="Build root for wasm turbo/portable builds")
-    ap.add_argument("--only", help="WASM modes subset: perf,size,memory")
+    ap.add_argument("--only", help="WASM modes subset or realworld-npm100 comma slug filter")
     ap.add_argument("--runtimes", help="WASM runtimes subset: wasmtime,node")
     ap.add_argument("--memory-workloads", help="WASM memory workload subset")
     args = ap.parse_args()
+
+    if args.target == "realworld-npm100" or args.suites.strip() == "realworld-npm100":
+        return delegate_realworld(args)
 
     target = detect_target(args)
     if target == "wasm":

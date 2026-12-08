@@ -1298,6 +1298,7 @@ static void test_debugger_statement(void)
 typedef struct StepState {
     int count;
     int lines[32];
+    uint32_t script_ids[32];
     QJSDebugPauseReason reasons[32];
     uint32_t bp_ids[32];
     QJSDebugResumeAction script_actions[32];
@@ -1312,6 +1313,7 @@ static QJSDebugResumeAction step_on_pause(JSContext *ctx, const QJSDebugPauseInf
     int idx = st->count;
     if (idx < 32) {
         st->lines[idx] = info->location.line;
+        st->script_ids[idx] = info->location.script_id;
         st->reasons[idx] = info->reason;
         st->bp_ids[idx] = info->hit_breakpoint_id;
     }
@@ -1523,6 +1525,55 @@ static void test_breakpoints_stepping_async_json(void)
     JS_FreeValue(ctx, v);
     CHECK(st.count >= 4);
     CHECK(st.got_step_out_ret && st.step_out_ret_val == 77);
+
+    /* 6c2: Stepping into an unregistered pre-attach bootstrap function (script_id == 0)
+     * must skip the unregistered frame and never pause at script_id == 0. */
+    {
+        JSRuntime *rt_boot = JS_NewRuntime();
+        JSContext *ctx_boot = JS_NewContext(rt_boot);
+        StepState st_boot;
+        QJSDebugCallbacks cbs_boot;
+        JSValue vb;
+        int32_t iv_boot = 0;
+
+        vb = eval_str(ctx_boot,
+                      "function __bootHelper(n) {\n"
+                      "  let a = n + 1;\n"
+                      "  return a * 2;\n"
+                      "}\n",
+                      "bootstrap_pre_attach.js", JS_EVAL_TYPE_GLOBAL);
+        CHECK(!JS_IsException(vb));
+        JS_FreeValue(ctx_boot, vb);
+
+        memset(&st_boot, 0, sizeof(st_boot));
+        st_boot.script_actions[0] = QJS_DEBUG_RESUME_STEP_INTO;
+        st_boot.script_actions[1] = QJS_DEBUG_RESUME_STEP_INTO;
+        st_boot.script_actions[2] = QJS_DEBUG_RESUME_STEP_INTO;
+        st_boot.script_actions[3] = QJS_DEBUG_RESUME_CONTINUE;
+        memset(&cbs_boot, 0, sizeof(cbs_boot));
+        cbs_boot.struct_size = sizeof(cbs_boot);
+        cbs_boot.on_pause = step_on_pause;
+        CHECK(QJS_DebugAttach(rt_boot, ctx_boot, &cbs_boot, &st_boot) == 0);
+
+        vb = eval_str(ctx_boot,
+                      "function userEntry() {\n"
+                      "  debugger;\n"
+                      "  let r = __bootHelper(20);\n"
+                      "  return r + 1;\n"
+                      "}\n"
+                      "userEntry();\n",
+                      "user_step_boot.js", JS_EVAL_TYPE_GLOBAL);
+        CHECK(!JS_IsException(vb));
+        CHECK(JS_ToInt32(ctx_boot, &iv_boot, vb) == 0 && iv_boot == 43);
+        JS_FreeValue(ctx_boot, vb);
+        CHECK(st_boot.count >= 2);
+        for (int pi = 0; pi < st_boot.count && pi < 32; pi++)
+            CHECK(st_boot.script_ids[pi] != 0);
+
+        QJS_DebugDetach(rt_boot);
+        JS_FreeContext(ctx_boot);
+        JS_FreeRuntime(rt_boot);
+    }
 
     /* 6d: Async & Generator pause & resume across await / yield */
     memset(&st, 0, sizeof(st));

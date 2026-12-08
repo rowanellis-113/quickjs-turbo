@@ -408,35 +408,30 @@ def build_wasm_svg(wasm: dict, theme_name: str) -> str:
     return "\n".join(lines)
 
 
-def build_realworld_svg(rw: dict, theme_name: str) -> str:
+def build_realworld_native_svg(rw: dict, theme_name: str) -> str:
     t = THEMES[theme_name]
     ov = rw["overall"]
     cats = rw["categories"]
     up = rw["upstream"]
-    wasm = rw.get("wasm", {})
-    wt = wasm.get("runtimes", {}).get("wasmtime_48", {})
-    nv = wasm.get("runtimes", {}).get("node_v24", {})
-    node_disp = ov.get("vs_node_display", f"~{round(ov['vs_node'] * 100)}%")
 
-    w, h = 840, 488
+    w, h = 840, 396
     pad = 12
     gap = 10
     left_w = 376.0
     right_w = w - 2 * pad - gap - left_w
     top_y = 34.0
-    c1_h = 142.0
-    c2_h = 118.0
-    c3_h = 128.0
-    right_h = c1_h + gap + c2_h + gap + c3_h
+    c1_h = 156.0
+    c2_h = 156.0
+    right_h = c1_h + gap + c2_h
 
     lines = [
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}" role="img" '
-        f'aria-label="QuickJS-Turbo Real-World JS · 100 npm Packages Benchmarks (Native and WASM32_TURBO)">',
+        f'aria-label="QuickJS-Turbo Real-World JS · 100 npm Packages (Native)">',
         f'  <rect width="{w}" height="{h}" rx="12" fill="{t["bg"]}"/>',
         f'  <text x="{pad + 2}" y="22" fill="{t["text"]}" font-family="{FONT_SANS}" '
-        f'font-size="13" font-weight="700">Real-World JS · 100 npm Packages (Native &amp; WASM32)</text>',
+        f'font-size="13" font-weight="700">Real-World JS · 100 npm Packages (Native)</text>',
         f'  <text x="{w - pad - 2}" y="22" fill="{t["muted"]}" font-family="{FONT_MONO}" '
-        f'font-size="10.2" text-anchor="end">Linux x86-64 · GCC 13.3 + wasi-sdk-34 · 100/100 verified · {up["totalAssertions"]:,} upstream tests</text>',
+        f'font-size="10.2" text-anchor="end">Linux x86-64 · GCC 13.3 · 100/100 verified · {up["totalAssertions"]:,} upstream PASS</text>',
     ]
 
     # Left Card 1: Native 100-Lib Geomean body_ms
@@ -446,193 +441,308 @@ def build_realworld_svg(rw: dict, theme_name: str) -> str:
         left_w,
         c1_h,
         "100-Lib Geomean · Native (ms)",
-        "Lower is better (↓ body_ms)",
-        f"{ov['vs_ng']:.2f}× NG · {node_disp} Node",
+        "Lower is better (↓ body_ms · 2 blocks)",
+        f"{ov['vs_ng']:.2f}× NG · {ov['wins_vs_ng']}/100",
         t,
     )
     lines += _bar_rows(
         pad + 14,
-        top_y + 49,
+        top_y + 52,
         left_w - 28,
         [
             ("QuickJS-Turbo", ov["turbo_ms"], f"{ov['turbo_ms']:.1f} ms", "turbo", True),
-            ("Node --jitless", ov["node_ms"], f"{ov['node_ms']:.1f} ms", "node", False),
-            ("Bellard 260604", ov["bellard_ms"], f"{ov['bellard_ms']:.1f} ms", "bellard", False),
+            ("PORTABLE", ov["portable_ms"], f"{ov['portable_ms']:.1f} ms", "portable", False),
+            ("Bellard 260604*", ov["bellard_ms"], f"{ov['bellard_ms']:.1f} ms", "bellard", False),
             ("QuickJS-NG 0.17", ov["ng_ms"], f"{ov['ng_ms']:.1f} ms", "ng", False),
         ],
-        max(ov["turbo_ms"], ov["node_ms"], ov["bellard_ms"], ov["ng_ms"]),
+        max(ov["turbo_ms"], ov["portable_ms"], ov["bellard_ms"], ov["ng_ms"]),
         t,
-        row_h=22.0,
+        row_h=24.0,
         val_w=64.0,
     )
 
-    # Left Card 2: WASM32_TURBO 100-Lib Geomean body_ms (WT48 / Node v24 WASI)
+    # Left Card 2: Native Median Peak RSS
     c2_y = top_y + c1_h + gap
     lines += _card(
         pad,
         c2_y,
         left_w,
         c2_h,
-        "100-Lib Geomean · WASM32 (ms)",
-        "Lower is better (↓ WT48 / Node v24 WASI)",
-        f"{wt['vs_wasm_ng']:.2f}× WASI NG",
+        "Median Peak RSS · Native (MiB)",
+        "Lower is better (↓ 100-lib median)",
+        f"{ov['turbo_rss_mib']:.1f} MiB · parity",
         t,
     )
     lines += _bar_rows(
         pad + 14,
-        c2_y + 48,
+        c2_y + 52,
         left_w - 28,
         [
             (
-                "WASM32_TURBO",
-                wt["turbo_ms"],
-                f"{wt['turbo_ms']:.1f} / {nv['turbo_ms']:.1f}",
-                "portable",
+                "QuickJS-Turbo",
+                ov["turbo_rss_mib"],
+                f"{ov['turbo_rss_mib']:.1f} MiB",
+                "turbo",
                 True,
             ),
             (
-                "WASM PORTABLE",
-                wt["portable_ms"],
-                f"{wt['portable_ms']:.1f} / {nv['portable_ms']:.1f}",
+                "PORTABLE",
+                ov["portable_rss_mib"],
+                f"{ov['portable_rss_mib']:.1f} MiB",
+                "portable",
+                False,
+            ),
+            (
+                "Bellard 260604*",
+                ov["bellard_rss_mib"],
+                f"{ov['bellard_rss_mib']:.1f} MiB",
                 "bellard",
                 False,
             ),
-            (
-                "WASI NG 0.17",
-                wt["ng_ms"],
-                f"{wt['ng_ms']:.1f} / {nv['ng_ms']:.1f}",
-                "ng",
-                False,
-            ),
-        ],
-        max(wt["turbo_ms"], wt["portable_ms"], wt["ng_ms"]),
-        t,
-        row_h=21.5,
-        val_w=92.0,
-    )
-
-    # Left Card 3: Median Peak RSS (Native + WASM32_TURBO WT48)
-    c3_y = c2_y + c2_h + gap
-    lines += _card(
-        pad,
-        c3_y,
-        left_w,
-        c3_h,
-        "Median Peak RSS (MiB)",
-        "Lower is better (↓ 100-lib median)",
-        f"{ov['rss_ratio_vs_node']:.1f}× / {wt['rss_ratio_vs_node']:.1f}× vs Node",
-        t,
-    )
-    lines += _bar_rows(
-        pad + 14,
-        c3_y + 47,
-        left_w - 28,
-        [
-            ("QuickJS-Turbo", ov["turbo_rss_mib"], f"{ov['turbo_rss_mib']:.1f} MiB", "turbo", True),
-            (
-                "WASM32 (WT48)",
-                wt["turbo_rss_mib"],
-                f"{wt['turbo_rss_mib']:.1f} MiB",
-                "portable",
-                True,
-            ),
             ("QuickJS-NG 0.17", ov["ng_rss_mib"], f"{ov['ng_rss_mib']:.1f} MiB", "ng", False),
-            ("Node --jitless", ov["node_rss_mib"], f"{ov['node_rss_mib']:.1f} MiB", "node", False),
         ],
-        max(ov["turbo_rss_mib"], wt["turbo_rss_mib"], ov["node_rss_mib"], ov["ng_rss_mib"]),
+        max(
+            ov["turbo_rss_mib"],
+            ov["portable_rss_mib"],
+            ov["bellard_rss_mib"],
+            ov["ng_rss_mib"],
+        ),
         t,
-        row_h=19.5,
+        row_h=24.0,
         val_w=64.0,
     )
 
-    # Right Card: 12 Categories paired bars (Native vs NG + WASM32_TURBO vs WASI NG)
+    # Right Card: 12 Categories Native Turbo vs NG
     rx = pad + left_w + gap
     lines += _card(
         rx,
         top_y,
         right_w,
         right_h,
-        "12 Categories · Native & WASM32 vs NG",
-        "Speedup (× ↑) · amber: Native · cyan: WASM32 (WT48)",
-        f"{ov['wins_vs_ng']}/100 · {wt['wins_vs_wasm_ng']}/100",
+        "12 Categories · Turbo vs NG (× ↑)",
+        "Native speedup (right: vs NG · vs Bellard)",
+        f"{ov['wins_vs_ng']}/100 NG · {ov['wins_vs_bellard']}/99 Bel",
         t,
     )
     cat_label_w = 138.0
-    cat_val_w = 136.0
+    cat_val_w = 96.0
     bar_x = rx + 14 + cat_label_w
     bar_max = right_w - 28 - cat_label_w - cat_val_w - 6.0
-    max_ratio = max(max(c["vs_ng"] for c in cats), max(c["wasm_wt_vs_ng"] for c in cats))
-    row_y0 = top_y + 52.0
-    row_h = 28.0
+    max_ratio = max(c["vs_ng"] for c in cats)
+    row_y0 = top_y + 51.0
+    row_h = 20.6
     x_1x = bar_x + (1.0 / max_ratio) * bar_max
     for idx, c in enumerate(cats):
         ry = row_y0 + idx * row_h
-        bw_nat = max(6.0, (c["vs_ng"] / max_ratio) * bar_max)
-        bw_wasm = max(6.0, (c["wasm_wt_vs_ng"] / max_ratio) * bar_max)
-        node_str = f"{c['vs_node']:.2f}×N"
-        node_fill = t["pill_fg"] if c["vs_node"] >= 1.0 else t["muted"]
+        bw = max(6.0, (c["vs_ng"] / max_ratio) * bar_max)
         lines.append(
-            f'  <text x="{rx + 14:.1f}" y="{ry + 15.0:.1f}" fill="{t["text"]}" '
-            f'font-family="{FONT_SANS}" font-size="10.6" font-weight="500">{escape(c["name"])}</text>'
-        )
-        # Native bar (top)
-        lines.append(
-            f'  <rect x="{bar_x:.1f}" y="{ry + 3.0:.1f}" width="{bar_max:.1f}" height="8.0" '
-            f'rx="3" fill="{t["track"]}"/>'
+            f'  <text x="{rx + 14:.1f}" y="{ry + 11.5:.1f}" fill="{t["text"]}" '
+            f'font-family="{FONT_SANS}" font-size="10.4" font-weight="500">{escape(c["name"])}</text>'
         )
         lines.append(
-            f'  <rect x="{bar_x:.1f}" y="{ry + 3.0:.1f}" width="{bw_nat:.1f}" height="8.0" '
-            f'rx="3" fill="{t["turbo"]}"/>'
-        )
-        # WASM32_TURBO bar (bottom)
-        lines.append(
-            f'  <rect x="{bar_x:.1f}" y="{ry + 13.0:.1f}" width="{bar_max:.1f}" height="7.0" '
-            f'rx="2.5" fill="{t["track"]}"/>'
+            f'  <rect x="{bar_x:.1f}" y="{ry + 3.0:.1f}" width="{bar_max:.1f}" height="10.0" '
+            f'rx="4" fill="{t["track"]}"/>'
         )
         lines.append(
-            f'  <rect x="{bar_x:.1f}" y="{ry + 13.0:.1f}" width="{bw_wasm:.1f}" height="7.0" '
-            f'rx="2.5" fill="{t["portable"]}"/>'
+            f'  <rect x="{bar_x:.1f}" y="{ry + 3.0:.1f}" width="{bw:.1f}" height="10.0" '
+            f'rx="4" fill="{t["turbo"]}"/>'
         )
-        # Values: Native×NG | WASM×WASI-NG | Native×Node
         lines.append(
-            f'  <text x="{rx + right_w - 96:.1f}" y="{ry + 15.0:.1f}" fill="{t["turbo_text"]}" '
+            f'  <text x="{rx + right_w - 56:.1f}" y="{ry + 11.5:.1f}" fill="{t["turbo_text"]}" '
             f'font-family="{FONT_MONO}" font-size="10.2" font-weight="700" text-anchor="end">'
             f"{c['vs_ng']:.2f}×</text>"
         )
         lines.append(
-            f'  <text x="{rx + right_w - 50:.1f}" y="{ry + 15.0:.1f}" fill="{t["wasm_text"]}" '
-            f'font-family="{FONT_MONO}" font-size="9.8" font-weight="700" text-anchor="end">'
-            f"{c['wasm_wt_vs_ng']:.2f}×W</text>"
-        )
-        lines.append(
-            f'  <text x="{rx + right_w - 12:.1f}" y="{ry + 15.0:.1f}" fill="{node_fill}" '
+            f'  <text x="{rx + right_w - 12:.1f}" y="{ry + 11.5:.1f}" fill="{t["muted"]}" '
             f'font-family="{FONT_MONO}" font-size="9.6" font-weight="600" text-anchor="end">'
-            f"{escape(node_str)}</text>"
+            f"{c['vs_bellard']:.2f}×B</text>"
         )
-    # Subtle 1.0x reference line drawn over tracks + bottom label
-    ref_y1 = row_y0 + len(cats) * row_h - 4.0
+    ref_y1 = row_y0 + len(cats) * row_h - 3.0
     lines.append(
         f'  <line x1="{x_1x:.1f}" y1="{row_y0 - 1:.1f}" x2="{x_1x:.1f}" y2="{ref_y1:.1f}" '
         f'stroke="{t["text"]}" stroke-opacity="0.35" stroke-width="1" stroke-dasharray="2,2"/>'
     )
     lines.append(
-        f'  <text x="{x_1x:.1f}" y="{ref_y1 + 12.0:.1f}" fill="{t["muted"]}" '
+        f'  <text x="{x_1x:.1f}" y="{ref_y1 + 11.5:.1f}" fill="{t["muted"]}" '
         f'font-family="{FONT_MONO}" font-size="9" text-anchor="middle">1.0× NG</text>'
     )
 
-    # Compact footer strip
     fy = top_y + right_h + 10
     strip_text = (
-        f"100/100 verified (Native & WASI)  ·  "
-        f"Native: {ov['vs_ng']:.2f}× NG ({ov['wins_vs_ng']}/100) · {node_disp} Node  ·  "
-        f"WASM32: {wt['vs_wasm_ng']:.2f}× WASI NG ({wt['wins_vs_wasm_ng']}/100 WT48) · "
-        f"{nv['vs_wasm_ng']:.2f}× (Node v24) · {wt['vs_native_ng'] * 100:.1f}% Nat NG"
+        f"100/100 verified vs Node oracle  ·  "
+        f"{ov['vs_ng']:.2f}× NG ({ov['wins_vs_ng']}/100)  ·  "
+        f"{ov['vs_bellard']:.2f}× Bellard ({ov['wins_vs_bellard']}/99*)  ·  "
+        f"{ov['vs_portable']:.2f}× PORTABLE  ·  *Bellard lacks DOMException (p-queue)"
     )
     lines += [
         f'  <rect x="{pad}" y="{fy:.1f}" width="{w - 2 * pad}" height="24" rx="6" '
         f'fill="{t["card"]}" stroke="{t["border"]}" stroke-width="1"/>',
         f'  <text x="{w / 2:.1f}" y="{fy + 15.5:.1f}" fill="{t["muted"]}" '
         f'font-family="{FONT_MONO}" font-size="9.8" text-anchor="middle">{escape(strip_text)}</text>',
+    ]
+    lines.append("</svg>\n")
+    return "\n".join(lines)
+
+
+def build_realworld_wasm_svg(rw: dict, theme_name: str) -> str:
+    t = THEMES[theme_name]
+    cats = rw["categories"]
+    wt = rw["wasm"]["runtimes"]["wasmtime_48"]
+    nv = rw["wasm"]["runtimes"]["node_v24"]
+
+    w, h = 840, 396
+    pad = 12
+    gap = 10
+    left_w = 376.0
+    right_w = w - 2 * pad - gap - left_w
+    top_y = 34.0
+    c1_h = 156.0
+    c2_h = 156.0
+    right_h = c1_h + gap + c2_h
+
+    lines = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}" role="img" '
+        f'aria-label="QuickJS-Turbo Real-World JS · 100 npm Packages (WebAssembly WASM32_TURBO)">',
+        f'  <rect width="{w}" height="{h}" rx="12" fill="{t["bg"]}"/>',
+        f'  <text x="{pad + 2}" y="22" fill="{t["text"]}" font-family="{FONT_SANS}" '
+        f'font-size="13" font-weight="700">Real-World JS · 100 npm Packages (WebAssembly · WASM32)</text>',
+        f'  <text x="{w - pad - 2}" y="22" fill="{t["muted"]}" font-family="{FONT_MONO}" '
+        f'font-size="10.2" text-anchor="end">wasi-sdk-34 -O3 · 100/100 verified (TZ=UTC) · 22.2 MiB WT48 RSS</text>',
+    ]
+
+    # Left Card 1: Wasmtime 48 100-Lib Geomean
+    lines += _card(
+        pad,
+        top_y,
+        left_w,
+        c1_h,
+        "Wasmtime 48 · Geomean (ms)",
+        "Lower is better (↓ 100-lib · Cranelift)",
+        f"{wt['vs_wasm_ng']:.2f}× NG · {wt['wins_vs_wasm_ng']}/100",
+        t,
+    )
+    lines += _bar_rows(
+        pad + 14,
+        top_y + 52,
+        left_w - 28,
+        [
+            ("WASM32_TURBO", wt["turbo_ms"], f"{wt['turbo_ms']:.1f} ms", "turbo", True),
+            ("PORTABLE", wt["portable_ms"], f"{wt['portable_ms']:.1f} ms", "portable", False),
+            ("Bellard 260604*", wt["bellard_ms"], f"{wt['bellard_ms']:.1f} ms", "bellard", False),
+            ("WASI NG 0.17", wt["ng_ms"], f"{wt['ng_ms']:.1f} ms", "ng", False),
+        ],
+        max(wt["turbo_ms"], wt["portable_ms"], wt["bellard_ms"], wt["ng_ms"]),
+        t,
+        row_h=24.0,
+        val_w=64.0,
+    )
+
+    # Left Card 2: Node v24 WASI 100-Lib Geomean
+    c2_y = top_y + c1_h + gap
+    lines += _card(
+        pad,
+        c2_y,
+        left_w,
+        c2_h,
+        "Node v24 WASI · Geomean (ms)",
+        "Lower is better (↓ 100-lib · zero flags)",
+        f"{nv['vs_wasm_ng']:.2f}× NG · {nv['wins_vs_wasm_ng']}/100",
+        t,
+    )
+    lines += _bar_rows(
+        pad + 14,
+        c2_y + 52,
+        left_w - 28,
+        [
+            ("WASM32_TURBO", nv["turbo_ms"], f"{nv['turbo_ms']:.1f} ms", "turbo", True),
+            ("Bellard 260604*", nv["bellard_ms"], f"{nv['bellard_ms']:.1f} ms", "bellard", False),
+            ("PORTABLE", nv["portable_ms"], f"{nv['portable_ms']:.1f} ms", "portable", False),
+            ("WASI NG 0.17", nv["ng_ms"], f"{nv['ng_ms']:.1f} ms", "ng", False),
+        ],
+        max(nv["turbo_ms"], nv["portable_ms"], nv["bellard_ms"], nv["ng_ms"]),
+        t,
+        row_h=24.0,
+        val_w=64.0,
+    )
+
+    # Right Card: 12 Categories WASM32_TURBO vs WASI NG (WT48 + Node v24)
+    rx = pad + left_w + gap
+    lines += _card(
+        rx,
+        top_y,
+        right_w,
+        right_h,
+        "12 Categories · WASM32 vs WASI NG (× ↑)",
+        "amber: Wasmtime 48 · cyan: Node v24 WASI",
+        f"{wt['vs_wasm_portable']:.2f}× / {nv['vs_wasm_portable']:.2f}× PORT",
+        t,
+    )
+    cat_label_w = 138.0
+    cat_val_w = 98.0
+    bar_x = rx + 14 + cat_label_w
+    bar_max = right_w - 28 - cat_label_w - cat_val_w - 6.0
+    max_ratio = max(max(c["wasm_wt_vs_ng"] for c in cats), max(c["wasm_nv_vs_ng"] for c in cats))
+    row_y0 = top_y + 51.0
+    row_h = 20.6
+    x_1x = bar_x + (1.0 / max_ratio) * bar_max
+    for idx, c in enumerate(cats):
+        ry = row_y0 + idx * row_h
+        bw_wt = max(6.0, (c["wasm_wt_vs_ng"] / max_ratio) * bar_max)
+        bw_nv = max(6.0, (c["wasm_nv_vs_ng"] / max_ratio) * bar_max)
+        lines.append(
+            f'  <text x="{rx + 14:.1f}" y="{ry + 12.0:.1f}" fill="{t["text"]}" '
+            f'font-family="{FONT_SANS}" font-size="10.4" font-weight="500">{escape(c["name"])}</text>'
+        )
+        # Wasmtime 48 bar (top)
+        lines.append(
+            f'  <rect x="{bar_x:.1f}" y="{ry + 2.0:.1f}" width="{bar_max:.1f}" height="6.5" '
+            f'rx="2.5" fill="{t["track"]}"/>'
+        )
+        lines.append(
+            f'  <rect x="{bar_x:.1f}" y="{ry + 2.0:.1f}" width="{bw_wt:.1f}" height="6.5" '
+            f'rx="2.5" fill="{t["turbo"]}"/>'
+        )
+        # Node v24 WASI bar (bottom)
+        lines.append(
+            f'  <rect x="{bar_x:.1f}" y="{ry + 10.0:.1f}" width="{bar_max:.1f}" height="6.0" '
+            f'rx="2.5" fill="{t["track"]}"/>'
+        )
+        lines.append(
+            f'  <rect x="{bar_x:.1f}" y="{ry + 10.0:.1f}" width="{bw_nv:.1f}" height="6.0" '
+            f'rx="2.5" fill="{t["portable"]}"/>'
+        )
+        lines.append(
+            f'  <text x="{rx + right_w - 58:.1f}" y="{ry + 12.0:.1f}" fill="{t["turbo_text"]}" '
+            f'font-family="{FONT_MONO}" font-size="10.0" font-weight="700" text-anchor="end">'
+            f"{c['wasm_wt_vs_ng']:.2f}×</text>"
+        )
+        lines.append(
+            f'  <text x="{rx + right_w - 12:.1f}" y="{ry + 12.0:.1f}" fill="{t["wasm_text"]}" '
+            f'font-family="{FONT_MONO}" font-size="9.6" font-weight="700" text-anchor="end">'
+            f"{c['wasm_nv_vs_ng']:.2f}×N</text>"
+        )
+    ref_y1 = row_y0 + len(cats) * row_h - 3.0
+    lines.append(
+        f'  <line x1="{x_1x:.1f}" y1="{row_y0 - 1:.1f}" x2="{x_1x:.1f}" y2="{ref_y1:.1f}" '
+        f'stroke="{t["text"]}" stroke-opacity="0.35" stroke-width="1" stroke-dasharray="2,2"/>'
+    )
+    lines.append(
+        f'  <text x="{x_1x:.1f}" y="{ref_y1 + 11.5:.1f}" fill="{t["muted"]}" '
+        f'font-family="{FONT_MONO}" font-size="9" text-anchor="middle">1.0× NG</text>'
+    )
+
+    fy = top_y + right_h + 10
+    strip_text = (
+        f"WT48: {wt['vs_wasm_ng']:.2f}× NG ({wt['wins_vs_wasm_ng']}/100) · "
+        f"{wt['vs_wasm_bellard']:.2f}× Bel ({wt['wins_vs_wasm_bellard']}/99*) · "
+        f"{wt['vs_wasm_portable']:.2f}× PORT ({wt['wins_vs_wasm_portable']}/100)  |  "
+        f"Node v24: {nv['vs_wasm_ng']:.2f}× NG · {nv['vs_wasm_bellard']:.2f}× Bel · {nv['vs_wasm_portable']:.2f}× PORT"
+    )
+    lines += [
+        f'  <rect x="{pad}" y="{fy:.1f}" width="{w - 2 * pad}" height="24" rx="6" '
+        f'fill="{t["card"]}" stroke="{t["border"]}" stroke-width="1"/>',
+        f'  <text x="{w / 2:.1f}" y="{fy + 15.5:.1f}" fill="{t["muted"]}" '
+        f'font-family="{FONT_MONO}" font-size="9.5" text-anchor="middle">{escape(strip_text)}</text>',
     ]
     lines.append("</svg>\n")
     return "\n".join(lines)
@@ -653,8 +763,10 @@ def main() -> int:
         OUT_DIR / "bench-native-light.svg": build_native_svg(bench, "light"),
         OUT_DIR / "bench-wasm-dark.svg": build_wasm_svg(wasm, "dark"),
         OUT_DIR / "bench-wasm-light.svg": build_wasm_svg(wasm, "light"),
-        OUT_DIR / "bench-realworld-dark.svg": build_realworld_svg(realworld, "dark"),
-        OUT_DIR / "bench-realworld-light.svg": build_realworld_svg(realworld, "light"),
+        OUT_DIR / "bench-realworld-dark.svg": build_realworld_native_svg(realworld, "dark"),
+        OUT_DIR / "bench-realworld-light.svg": build_realworld_native_svg(realworld, "light"),
+        OUT_DIR / "bench-realworld-wasm-dark.svg": build_realworld_wasm_svg(realworld, "dark"),
+        OUT_DIR / "bench-realworld-wasm-light.svg": build_realworld_wasm_svg(realworld, "light"),
     }
     stale = []
     for path, content in outputs.items():

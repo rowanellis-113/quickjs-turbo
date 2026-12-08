@@ -256,6 +256,59 @@ int main(void)
         assert(!mem2.live && !mem2.bytes);
     }
 
+    /* Per-JSRuntime fast_cache_slots[8] isolation & zero-leak check across two
+     * simultaneously live runtimes on the same thread (ctor, str-key, str-atom,
+     * private-field, instanceof, and spread/VA cache paths). */
+    {
+        Allocator m_a = {0}, m_b = {0};
+        JSRuntime *rt_a = JS_NewRuntime2(&alloc_funcs, &m_a);
+        JSRuntime *rt_b = JS_NewRuntime2(&alloc_funcs, &m_b);
+        assert(rt_a && rt_b);
+        JSContext *ctx_a = JS_NewContext(rt_a);
+        JSContext *ctx_b = JS_NewContext(rt_b);
+        assert(ctx_a && ctx_b);
+        const char *slot_script =
+            "(function(){\n"
+            "  class Box { #v; constructor(x){ this.#v = x; this.x = x; } get(){ return this.#v; } }\n"
+            "  const o = { a: 1, b: 2, c: 3 };\n"
+            "  let sum = 0;\n"
+            "  for (let i = 0; i < 64; i++) {\n"
+            "    const b = new Box(i);\n"
+            "    if (!(b instanceof Box)) throw Error('inst');\n"
+            "    const k = 'k' + (i & 7);\n"
+            "    o[k] = i;\n"
+            "    sum += b.get() + o[k] + [i, ...[1, 2]].length;\n"
+            "  }\n"
+            "  return sum;\n"
+            "})()";
+        for (int round = 0; round < 3; round++) {
+            JSValue ra =
+                JS_Eval(ctx_a, slot_script, strlen(slot_script), "slot-a", JS_EVAL_TYPE_GLOBAL);
+            JSValue rb =
+                JS_Eval(ctx_b, slot_script, strlen(slot_script), "slot-b", JS_EVAL_TYPE_GLOBAL);
+            assert(!JS_IsException(ra) && !JS_IsException(rb));
+            int32_t va = 0, vb = 0;
+            assert(JS_ToInt32(ctx_a, &va, ra) == 0 && JS_ToInt32(ctx_b, &vb, rb) == 0);
+            assert(va == vb && va > 0);
+            JS_FreeValue(ctx_a, ra);
+            JS_FreeValue(ctx_b, rb);
+        }
+        JS_RunGC(rt_a);
+        JS_FreeContext(ctx_a);
+        JS_FreeRuntime(rt_a);
+        assert(!m_a.live && !m_a.bytes);
+
+        /* rt_b must remain completely intact after rt_a freed its fast_cache_slots. */
+        JSValue rb2 =
+            JS_Eval(ctx_b, slot_script, strlen(slot_script), "slot-b2", JS_EVAL_TYPE_GLOBAL);
+        assert(!JS_IsException(rb2));
+        JS_FreeValue(ctx_b, rb2);
+        JS_RunGC(rt_b);
+        JS_FreeContext(ctx_b);
+        JS_FreeRuntime(rt_b);
+        assert(!m_b.live && !m_b.bytes);
+    }
+
     printf("FASTPATHS_OOM_OK trials=%u oom=%u ok=%u live=0 bytes=0\n", total_trials, total_oom,
            total_ok);
     return 0;

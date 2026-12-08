@@ -21,6 +21,21 @@ python3 -B tools/common/bench/run_bench.py \
   --v8-dir /path/to/v8 --suites v8,micro56 --runs 3 --out /tmp/native.json
 ```
 
+- **Real-World npm 100-Library Suite** (Native & WebAssembly WASI differential correctness + 4-engine benchmark: `QuickJS-Turbo`, `PORTABLE`, `Bellard`, `QuickJS-NG 0.17`):
+
+```sh
+python3 -B vm/tools/common/bench/run_bench.py --target realworld-npm100 \
+  --work-dir build/realworld-npm100 --node "$(which node)" \
+  --engine turbo=/path/to/qjs-turbo --engine portable=/path/to/qjs-portable \
+  --engine bellard=/path/to/qjs-bellard --engine ng=/path/to/qjs-ng \
+  --engine wasm-turbo=/path/to/qjs-wasm-turbo.wasm --engine wasm-portable=/path/to/qjs-wasm-portable.wasm \
+  --engine wasm-bellard=/path/to/qjs-wasm-bellard.wasm --engine wasm-ng=/path/to/qjs-wasm-ng.wasm \
+  --wasmtime "$WASMTIME" --runtimes wasmtime,node --cpu 2 --blocks 2 \
+  --out build/realworld-npm100/results.json --out-md build/realworld-npm100/REPORT.md
+```
+
+See [realworld-npm100/README.md](realworld-npm100/README.md) for bundle installation (`build_bundles.mjs --install`), `--verify-only`, and upstream unit test suites (`run_upstream_tests.py`).
+
 - Full Linux / Android alternating multi-peer cohorts remain available directly via `linux-build-peers.py`, `linux-peers.py`, and `linux-compiler-memory.py` below.
 
 ## JetStream 3.0: Ten Application Workloads in QuickJS Shells

@@ -2988,11 +2988,23 @@ static void test_m4_cdp_profiler_and_heap_profiler(void)
     {
         size_t mi;
         int chunk_events = 0, prog_finished = 0, saw_marker = 0, saw_fffd = 0;
+        int saw_trace_fn_fields = 0, saw_trace_node_fields = 0;
+        int saw_sample_fields = 0, saw_location_fields = 0, saw_extra_native = 0;
         for (mi = 0; mi < h.count; mi++) {
             if (strstr(h.msgs[mi].json, "\"HeapProfiler.addHeapSnapshotChunk\"") != NULL) {
                 chunk_events++;
                 if (strstr(h.msgs[mi].json, "hp_marker_77") != NULL)
                     saw_marker = 1;
+                if (strstr(h.msgs[mi].json, "trace_function_info_fields") != NULL)
+                    saw_trace_fn_fields = 1;
+                if (strstr(h.msgs[mi].json, "trace_node_fields") != NULL)
+                    saw_trace_node_fields = 1;
+                if (strstr(h.msgs[mi].json, "sample_fields") != NULL)
+                    saw_sample_fields = 1;
+                if (strstr(h.msgs[mi].json, "location_fields") != NULL)
+                    saw_location_fields = 1;
+                if (strstr(h.msgs[mi].json, "extra_native_bytes") != NULL)
+                    saw_extra_native = 1;
                 if (strstr(h.msgs[mi].json, "\xEF\xBF\xBD") != NULL ||
                     strstr(h.msgs[mi].json, "\\ufffd") != NULL ||
                     strstr(h.msgs[mi].json, "\\uFFFD") != NULL)
@@ -3006,6 +3018,9 @@ static void test_m4_cdp_profiler_and_heap_profiler(void)
         CHECK(chunk_events >= 3, "T8-M4 emitted >= 3 addHeapSnapshotChunk events");
         CHECK(prog_finished == 1, "T8-M4 emitted finished progress event");
         CHECK(saw_marker == 1, "T8-M4 snapshot chunks contain hp_marker_77");
+        CHECK(saw_trace_fn_fields == 1 && saw_trace_node_fields == 1 && saw_sample_fields == 1 &&
+                  saw_location_fields == 1 && saw_extra_native == 1,
+              "T8-M4 snapshot emits required Chrome DevTools V8 meta fields");
         CHECK(saw_fffd == 0, "T8-M4 P1-03 zero U+FFFD corruption across UTF-8 chunk seams");
     }
 
@@ -3187,9 +3202,16 @@ static void test_cdp_embedder_hooks_and_serverless_controls(void)
           "T9-EMB HeapProfiler.takeHeapSnapshot aborted by embedder hook");
     spy.abort_snapshots = 0;
 
-    /* Enable Debugger, trigger pause, pump aborts output + terminates from pause. */
+    /* Enable Debugger, verify Runtime.getIsolateId and session-unique debuggerId. */
+    char dbg_id_1[64] = {0}, iso_id_1[64] = {0};
+    resp = dispatch_and_get(s, &h, 60, "{\"id\":60,\"method\":\"Runtime.getIsolateId\"}");
+    CHECK(resp != NULL && extract_json_field_str(resp, "id", iso_id_1, sizeof(iso_id_1)) &&
+              strncmp(iso_id_1, "qjs-iso-", 8) == 0,
+          "T9-EMB Runtime.getIsolateId returns session id");
     resp = dispatch_and_get(s, &h, 6, "{\"id\":6,\"method\":\"Debugger.enable\"}");
-    CHECK(resp != NULL && strstr(resp, "\"debuggerId\"") != NULL, "T9-EMB Debugger.enable");
+    CHECK(resp != NULL && extract_json_field_str(resp, "debuggerId", dbg_id_1, sizeof(dbg_id_1)) &&
+              strncmp(dbg_id_1, "qjs-dbg-", 8) == 0,
+          "T9-EMB Debugger.enable");
     CHECK(QJS_CdpRequestFastPause(s) == 1, "T9-EMB QJS_CdpRequestFastPause signaled");
 
     size_t count_before = h.count;
@@ -3221,8 +3243,15 @@ static void test_cdp_embedder_hooks_and_serverless_controls(void)
         s2 = QJS_CdpCreate(ctx2, harness_send_cb, spy_terminate_pump, &h2);
         CHECK(s2 != NULL, "T9-P1-4 QJS_CdpCreate");
         CHECK(QJS_CdpOnClientConnected(s2) == 0, "T9-P1-4 connect");
+        char dbg_id_2[64] = {0}, iso_id_2[64] = {0};
+        r2 = dispatch_and_get(s2, &h2, 100, "{\"id\":100,\"method\":\"Runtime.getIsolateId\"}");
+        CHECK(r2 != NULL && extract_json_field_str(r2, "id", iso_id_2, sizeof(iso_id_2)) &&
+                  strncmp(iso_id_2, "qjs-iso-", 8) == 0 && strcmp(iso_id_1, iso_id_2) != 0,
+              "T9-P1-4 Runtime.getIsolateId unique across concurrent sessions");
         r2 = dispatch_and_get(s2, &h2, 1, "{\"id\":1,\"method\":\"Debugger.enable\"}");
-        CHECK(r2 != NULL && strstr(r2, "\"debuggerId\"") != NULL, "T9-P1-4 Debugger.enable");
+        CHECK(r2 != NULL && extract_json_field_str(r2, "debuggerId", dbg_id_2, sizeof(dbg_id_2)) &&
+                  strncmp(dbg_id_2, "qjs-dbg-", 8) == 0 && strcmp(dbg_id_1, dbg_id_2) != 0,
+              "T9-P1-4 Debugger.enable debuggerId unique across concurrent sessions");
         r2 = dispatch_and_get(
             s2, &h2, 2,
             "{\"id\":2,\"method\":\"Debugger.setPauseOnExceptions\",\"params\":{\"state\":\"uncaught\"}}");
