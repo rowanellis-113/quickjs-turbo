@@ -616,8 +616,13 @@ def repo_has_verified_vcs(repo: Path) -> bool:
         return False
 
 
-def repo_build_key(repo: Path, env: dict[str, str] | None = None) -> str:
-    """Compute a short cache key for built binaries based on git revision, dirty state, and build env."""
+def resolve_repo_build_key(repo: Path, env: dict[str, str] | None = None) -> tuple[str, bool]:
+    """Return ``(build_key, cacheable)`` for built binaries.
+
+    ``cacheable`` is ``True`` only when the repository is a verified Git worktree AND
+    every tracked diff and untracked file was hashed without error. When ``False``
+    (non-Git archive or unreadable file), callers must disable cross-run binary cache reuse.
+    """
     host_os, arch = _host_os_arch()
     src_env = os.environ if env is None else env
     cc = src_env.get("CC", "default")
@@ -660,10 +665,15 @@ def repo_build_key(repo: Path, env: dict[str, str] | None = None) -> str:
                             h.update(b"U\0" + rel.encode("utf-8", errors="surrogateescape") + b"\0")
                             h.update(untracked.read_bytes())
                 dirty_tag = "-d" + h.hexdigest()[:8]
-            return f"{host_os}-{arch}-{cc_tag}-e{env_tag}-{head}{dirty_tag}"
+            return f"{host_os}-{arch}-{cc_tag}-e{env_tag}-{head}{dirty_tag}", True
         except Exception:
-            pass
-    return f"{host_os}-{arch}-{cc_tag}-e{env_tag}-nogit"
+            return f"{host_os}-{arch}-{cc_tag}-e{env_tag}-unverified", False
+    return f"{host_os}-{arch}-{cc_tag}-e{env_tag}-nogit", False
+
+
+def repo_build_key(repo: Path, env: dict[str, str] | None = None) -> str:
+    """Compute a short cache key for built binaries based on git revision, dirty state, and build env."""
+    return resolve_repo_build_key(repo, env)[0]
 
 
 def resolve_npm100_work_dir(
@@ -1226,15 +1236,15 @@ def main(argv: list[str] | None = None) -> int:
     cpu_pin = resolve_cpu_pin(args.cpu)
     allow_download = not args.no_download
 
-    build_key = repo_build_key(repo)
-    effective_rebuild = args.rebuild
-    if not repo_has_verified_vcs(repo) and not effective_rebuild:
+    build_key, cacheable = resolve_repo_build_key(repo)
+    effective_rebuild = args.rebuild or not cacheable
+    if not cacheable and not args.rebuild:
         print(
-            "[qjs-bench] Source directory is not a verified Git checkout; disabling cross-run binary cache reuse",
+            "[qjs-bench] Source tree fingerprint could not be verified (non-Git or unreadable file); "
+            "disabling cross-run binary cache reuse",
             file=sys.stderr,
             flush=True,
         )
-        effective_rebuild = True
     run_bench = repo / "vm/tools/common/bench/run_bench.py"
     bench_wasm = repo / "vm/tools/wasm/bench_wasm32.py"
     jetstream10 = repo / "vm/tools/common/bench/jetstream10.py"

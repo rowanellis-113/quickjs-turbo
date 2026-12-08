@@ -1857,10 +1857,18 @@ class DockerBenchEnvTests(unittest.TestCase):
             nested = git_repo / "newdir" / "extra.h"
             nested.parent.mkdir()
             nested.write_text("#define VAL 99\n", encoding="utf-8")
-            k1 = mod.repo_build_key(git_repo)
+            k1, ok1 = mod.resolve_repo_build_key(git_repo)
+            self.assertTrue(ok1)
             nested.write_text("#define VAL 115\n", encoding="utf-8")
-            k2 = mod.repo_build_key(git_repo)
+            k2, ok2 = mod.resolve_repo_build_key(git_repo)
+            self.assertTrue(ok2)
             self.assertNotEqual(k1, k2)
+
+            # Unreadable untracked file inside a Git checkout must mark cacheable=False
+            with patch.object(Path, "read_bytes", side_effect=PermissionError("unreadable")):
+                k_unreadable, ok_unreadable = mod.resolve_repo_build_key(git_repo)
+            self.assertFalse(ok_unreadable)
+            self.assertTrue(k_unreadable.endswith("-unverified"))
 
         # P2-2b: Explicit --v8-dir must verify all 10 file SHA-256 digests (reject tampered richards.js)
         with tempfile.TemporaryDirectory() as tmp:
@@ -1872,11 +1880,15 @@ class DockerBenchEnvTests(unittest.TestCase):
                 mod.ensure_v8_corpus(bad_v8, Path(tmp) / "cache", allow_download=False)
             self.assertIn("SHA-256", str(ctx_exc.exception))
 
-        # P2-3: jetstream10.py must support --cpu with Linux sched_setaffinity, Windows mask, and dynamic policy receipt
+        # P2-3: jetstream10.py must apply affinity outside assert (safe under PYTHONOPTIMIZE=1),
+        # query actual mask, and record requested_cpu separately when affinity API is unavailable
         jet10_src = (bench_dir / "jetstream10.py").read_text(encoding="utf-8")
         self.assertIn('"--cpu"', jet10_src)
         self.assertIn("sched_setaffinity", jet10_src)
-        self.assertIn("cpu_policy_label", jet10_src)
+        self.assertIn("GetProcessAffinityMask", jet10_src)
+        self.assertIn("requested_cpu", jet10_src)
+        self.assertIn("unpinned (requested CPU", jet10_src)
+        self.assertNotIn("assert affinity(", jet10_src)
         self.assertNotIn("unmodified workload files; CPU2;", jet10_src)
 
         # P2-4: run_bench.py must hash .wasm guest module (not host wasmtime) as engine sha256

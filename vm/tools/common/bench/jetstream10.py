@@ -110,26 +110,26 @@ folder = a.output / (a.phase + "-" + str(time.time_ns()))
 folder.mkdir()
 env = {key: value for key, value in os.environ.items() if not key.startswith("QJS_")}
 effective_cpus: list[int] = []
+requested_cpu: int | None = a.cpu
 if os.name == "nt":
     ctypes.windll.kernel32.SetErrorMode(0x8003)
     affinity = ctypes.windll.kernel32.SetProcessAffinityMask
     affinity.argtypes = [ctypes.c_void_p, ctypes.c_size_t]
     affinity.restype = ctypes.c_int
+    get_affinity = ctypes.windll.kernel32.GetProcessAffinityMask
+    get_affinity.argtypes = [
+        ctypes.c_void_p,
+        ctypes.POINTER(ctypes.c_size_t),
+        ctypes.POINTER(ctypes.c_size_t),
+    ]
+    get_affinity.restype = ctypes.c_int
     win_cpu = a.cpu if a.cpu is not None else 2
     win_cpu_mask = 1 << win_cpu
-    effective_cpus = [win_cpu]
-elif hasattr(os, "sched_setaffinity"):
+    requested_cpu = win_cpu
+elif hasattr(os, "sched_setaffinity") and hasattr(os, "sched_getaffinity"):
     if a.cpu is not None:
         os.sched_setaffinity(0, {a.cpu})
     effective_cpus = sorted(os.sched_getaffinity(0))
-elif a.cpu is not None:
-    effective_cpus = [a.cpu]
-if len(effective_cpus) == 1:
-    cpu_policy_label = f"CPU{effective_cpus[0]}"
-elif effective_cpus:
-    cpu_policy_label = "CPUs " + ",".join(str(c) for c in effective_cpus)
-else:
-    cpu_policy_label = "unpinned"
 records, checks = [], {}
 case_positions = {case["name"]: i for i, case in enumerate(cases)}
 print("RUN", folder, "processes", rounds * len(cases) * len(images), flush=True)
@@ -171,7 +171,19 @@ for block in range(rounds):
                 creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
             )
             if os.name == "nt":
-                assert affinity(int(child._handle), win_cpu_mask)
+                if not affinity(int(child._handle), win_cpu_mask):
+                    child.kill()
+                    raise RuntimeError(f"SetProcessAffinityMask failed for CPU {win_cpu}")
+                proc_mask = ctypes.c_size_t(0)
+                sys_mask = ctypes.c_size_t(0)
+                if get_affinity(
+                    int(child._handle), ctypes.byref(proc_mask), ctypes.byref(sys_mask)
+                ):
+                    effective_cpus = [
+                        bit
+                        for bit in range(ctypes.sizeof(ctypes.c_size_t) * 8)
+                        if (proc_mask.value >> bit) & 1
+                    ]
             try:
                 while True:
                     try:
@@ -258,6 +270,14 @@ for image in images:
     summary[image["name"]] = medians
 for image in images:
     assert sha(image["path"]) == image["sha256"]
+if len(effective_cpus) == 1:
+    cpu_policy_label = f"CPU{effective_cpus[0]}"
+elif effective_cpus:
+    cpu_policy_label = "CPUs " + ",".join(str(c) for c in effective_cpus)
+elif requested_cpu is not None:
+    cpu_policy_label = f"unpinned (requested CPU{requested_cpu})"
+else:
+    cpu_policy_label = "unpinned"
 report = dict(
     schema=1,
     phase=a.phase,
@@ -276,6 +296,7 @@ report = dict(
     harness_sha256={
         f: sha(HERE / f) for f in ("jetstream10.py", "jetstream10.mjs", "jetstream10-runner.js")
     },
+    requested_cpu=requested_cpu,
     cpu_affinity=effective_cpus,
     policy=(
         f"Whole original runIteration; unmodified workload files; {cpu_policy_label}; "
