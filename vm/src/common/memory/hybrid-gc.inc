@@ -418,7 +418,9 @@ static no_inline void js_hybrid_free_object_root(JSRuntime *rt, JSGCObjectHeader
                                 stack = rt->hybrid_free_stack;
                             }
                         }
+#ifdef QJS_PROPERTY_IC
                         if (!(obj->turbo_obj_flags & 64))
+#endif
                             js_hybrid_free_rt_batched(rt, var_refs, &stack, &freed_count,
                                                       &freed_size);
                     }

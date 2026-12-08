@@ -34,15 +34,29 @@ function throwsType(fn, ErrCtor, msg) {
   eq(String.fromCharCode(65, 66, 67, 68, 69), "ABCDE", "fromCharCode multi-arg");
   let voHits = 0;
   eq(
-    String.fromCharCode(65, { valueOf() { voHits++; return 66; } }, 67),
+    String.fromCharCode(
+      65,
+      {
+        valueOf() {
+          voHits++;
+          return 66;
+        },
+      },
+      67,
+    ),
     "ABC",
-    "fromCharCode valueOf side effect"
+    "fromCharCode valueOf side effect",
   );
   eq(voHits, 1, "fromCharCode valueOf called once");
   throwsType(
-    () => String.fromCharCode(65, { valueOf() { throw new RangeError("boom"); } }),
+    () =>
+      String.fromCharCode(65, {
+        valueOf() {
+          throw new RangeError("boom");
+        },
+      }),
     RangeError,
-    "fromCharCode valueOf throws"
+    "fromCharCode valueOf throws",
   );
   eq("hello".split(""), ["h", "e", "l", "l", "o"], "split('') ascii");
   eq("hello".split("", 3), ["h", "e", "l"], "split('', 3)");
@@ -64,9 +78,14 @@ function throwsType(fn, ErrCtor, msg) {
   throwsType(() => "Hello".normalize("BAD"), RangeError, "normalize bad form");
   let formCalls = 0;
   eq(
-    "Hello".normalize({ toString() { formCalls++; return "NFC"; } }),
+    "Hello".normalize({
+      toString() {
+        formCalls++;
+        return "NFC";
+      },
+    }),
     "Hello",
-    "normalize custom form obj"
+    "normalize custom form obj",
   );
   eq(formCalls, 1, "normalize custom form toString called once");
   eq("e\u0301".normalize("NFC"), "\u00e9", "normalize non-ascii NFC");
@@ -74,7 +93,11 @@ function throwsType(fn, ErrCtor, msg) {
   // Non-ASCII at SWAR word boundaries (pos 0, 7, 8, 15, 16, tail)
   for (const pos of [0, 7, 8, 15, 16, 17, 19]) {
     const str = "a".repeat(pos) + "\u00e9" + "b".repeat(20 - pos);
-    eq(str.normalize("NFD"), "a".repeat(pos) + "e\u0301" + "b".repeat(20 - pos), `normalize boundary ${pos}`);
+    eq(
+      str.normalize("NFD"),
+      "a".repeat(pos) + "e\u0301" + "b".repeat(20 - pos),
+      `normalize boundary ${pos}`,
+    );
   }
   const ropeAscii = "a".repeat(200) + "b".repeat(200);
   eq(ropeAscii.normalize().length, 400, "normalize ascii rope");
@@ -101,13 +124,21 @@ function throwsType(fn, ErrCtor, msg) {
 
   const rObj = /a/g;
   let liHits = 0;
-  rObj.lastIndex = { valueOf() { liHits++; return 2; } };
+  rObj.lastIndex = {
+    valueOf() {
+      liHits++;
+      return 2;
+    },
+  };
   eq(rObj.test("abca"), true, "test obj lastIndex");
   eq(liHits, 1, "lastIndex valueOf once");
 
   const rExec = /a/;
   let execHits = 0;
-  rExec.exec = function () { execHits++; return null; };
+  rExec.exec = function () {
+    execHits++;
+    return null;
+  };
   eq(rExec.test("a"), false, "own exec override");
   eq(execHits, 1, "own exec called");
 
@@ -126,20 +157,28 @@ function throwsType(fn, ErrCtor, msg) {
   eq("aaaZaaa".match(bigRe), ["aaa", "", "aaa", ""], "match >64 captures global");
 
   class CustomRe extends RegExp {
-    [Symbol.replace](s, r) { return "SUB:" + s + ":" + r; }
+    [Symbol.replace](s, r) {
+      return "SUB:" + s + ":" + r;
+    }
   }
   eq("hello".replace(new CustomRe("l", "g"), "x"), "SUB:hello:x", "replace RegExp subclass");
   throwsType(
-    () => "abc".replace(/a/g, () => { throw new RangeError("rep"); }),
+    () =>
+      "abc".replace(/a/g, () => {
+        throw new RangeError("rep");
+      }),
     RangeError,
-    "replace callback throws"
+    "replace callback throws",
   );
 
   const origGlobal = Object.getOwnPropertyDescriptor(RegExp.prototype, "global");
   let gCalls = 0;
   Object.defineProperty(RegExp.prototype, "global", {
     configurable: true,
-    get() { gCalls++; return origGlobal.get.call(this); }
+    get() {
+      gCalls++;
+      return origGlobal.get.call(this);
+    },
   });
   try {
     eq("a b c".replace(/\s+/g, "-"), "a-b-c", "replace with custom proto.global");
@@ -172,7 +211,10 @@ function throwsType(fn, ErrCtor, msg) {
   let spCalls = 0;
   Object.defineProperty(RegExp, Symbol.species, {
     configurable: true,
-    get() { spCalls++; return RegExp; }
+    get() {
+      spCalls++;
+      return RegExp;
+    },
   });
   try {
     eq("a,b".split(/,/), ["a", "b"], "split with custom species");
@@ -185,28 +227,68 @@ function throwsType(fn, ErrCtor, msg) {
 // 4. Dense Array HOF (every/some/forEach/map/filter) — nested, mutation, exceptions, species, thisArg
 {
   const nums = [1, 2, 3, 4, 5];
-  eq(nums.map(x => x * 2), [2, 4, 6, 8, 10], "map dense");
-  eq(nums.filter(x => (x & 1) === 1), [1, 3, 5], "filter dense");
-  eq(nums.every(x => x > 0), true, "every true");
-  eq(nums.every(x => x < 4), false, "every short-circuit");
-  eq(nums.some(x => x === 4), true, "some short-circuit");
-  eq(nums.some(x => x === 99), false, "some false");
-  eq([].map(x => x), [], "map empty");
-  eq([].every(() => false), true, "every empty");
-  eq([].some(() => true), false, "some empty");
+  eq(
+    nums.map((x) => x * 2),
+    [2, 4, 6, 8, 10],
+    "map dense",
+  );
+  eq(
+    nums.filter((x) => (x & 1) === 1),
+    [1, 3, 5],
+    "filter dense",
+  );
+  eq(
+    nums.every((x) => x > 0),
+    true,
+    "every true",
+  );
+  eq(
+    nums.every((x) => x < 4),
+    false,
+    "every short-circuit",
+  );
+  eq(
+    nums.some((x) => x === 4),
+    true,
+    "some short-circuit",
+  );
+  eq(
+    nums.some((x) => x === 99),
+    false,
+    "some false",
+  );
+  eq(
+    [].map((x) => x),
+    [],
+    "map empty",
+  );
+  eq(
+    [].every(() => false),
+    true,
+    "every empty",
+  );
+  eq(
+    [].some(() => true),
+    false,
+    "some empty",
+  );
 
   // Nested HOF (re-entrant prepared callback / native subframe)
   eq(
-    [1, 2, 3].map(x => [10, 20, 30].filter(y => y > x * 10).map(z => z + x)),
+    [1, 2, 3].map((x) => [10, 20, 30].filter((y) => y > x * 10).map((z) => z + x)),
     [[21, 31], [32], []],
-    "nested map->filter->map"
+    "nested map->filter->map",
   );
 
   // Exception unwind inside HOF
   throwsType(
-    () => [1, 2, 3].map(x => { if (x === 2) throw new RangeError("hof-err"); return x; }),
+    () =>
+      [1, 2, 3].map((x) => {
+        if (x === 2) throw new RangeError("hof-err");
+        return x;
+      }),
     RangeError,
-    "map throws mid-loop"
+    "map throws mid-loop",
   );
 
   // Mid-callback shrink + delete + Array.prototype fallback
@@ -216,7 +298,11 @@ function throwsType(fn, ErrCtor, msg) {
     return v * 10;
   });
   eq(mapped1.length, 4, "map preserves original length after shrink");
-  eq(0 in mapped1 && 1 in mapped1 && !(2 in mapped1) && !(3 in mapped1), true, "map holes after shrink");
+  eq(
+    0 in mapped1 && 1 in mapped1 && !(2 in mapped1) && !(3 in mapped1),
+    true,
+    "map holes after shrink",
+  );
 
   Object.defineProperty(Array.prototype, 2, { configurable: true, value: 777 });
   try {
@@ -233,24 +319,56 @@ function throwsType(fn, ErrCtor, msg) {
   // Custom Array[Symbol.species] observed
   class SubArr extends Array {}
   const subA = new SubArr(1, 2, 3);
-  eq(subA.map(x => x + 1) instanceof SubArr, true, "map subclass species");
-  eq(subA.filter(x => x > 1) instanceof SubArr, true, "filter subclass species");
+  eq(subA.map((x) => x + 1) instanceof SubArr, true, "map subclass species");
+  eq(subA.filter((x) => x > 1) instanceof SubArr, true, "filter subclass species");
 
   // Explicit thisArg + sloppy-mode this boxing (checked when running under --script)
   const ctxObj = { add: 5 };
-  eq([1, 2].map(function (x) { return x + this.add; }, ctxObj), [6, 7], "map thisArg");
-  const isStrict = (function () { return this === undefined; })();
+  eq(
+    [1, 2].map(function (x) {
+      return x + this.add;
+    }, ctxObj),
+    [6, 7],
+    "map thisArg",
+  );
+  const isStrict = (function () {
+    return this === undefined;
+  })();
   if (!isStrict) {
-    eq([1, 2].map(function () { return this === globalThis; }), [true, true], "sloppy map undefined->globalThis");
-    eq([1, 2].map(function () { return typeof this; }, 42), ["object", "object"], "sloppy map primitive->Object");
+    eq(
+      [1, 2].map(function () {
+        return this === globalThis;
+      }),
+      [true, true],
+      "sloppy map undefined->globalThis",
+    );
+    eq(
+      [1, 2].map(function () {
+        return typeof this;
+      }, 42),
+      ["object", "object"],
+      "sloppy map primitive->Object",
+    );
   }
 }
 
 // 5. Dense Array.prototype.reduce & reduceRight (incl. Bug #1 regression: 0-arg & trailing-hole)
 {
-  eq([1, 2, 3, 4].reduce((a, b) => a + b), 10, "reduce no init");
-  eq([1, 2, 3, 4].reduce((a, b) => a + b, 100), 110, "reduce with init");
-  eq([1, 2, 3].reduceRight((a, b) => a + String(b), ""), "321", "reduceRight");
+  eq(
+    [1, 2, 3, 4].reduce((a, b) => a + b),
+    10,
+    "reduce no init",
+  );
+  eq(
+    [1, 2, 3, 4].reduce((a, b) => a + b, 100),
+    110,
+    "reduce with init",
+  );
+  eq(
+    [1, 2, 3].reduceRight((a, b) => a + String(b), ""),
+    "321",
+    "reduceRight",
+  );
   throwsType(() => [].reduce(), TypeError, "reduce 0 args throws");
   throwsType(() => [1].reduce(), TypeError, "reduce 1-elem 0 args throws");
   throwsType(() => [].reduce((a, b) => a + b), TypeError, "reduce empty throws");
@@ -261,10 +379,22 @@ function throwsType(fn, ErrCtor, msg) {
   try {
     const holey = [1, 2];
     holey.length = 4;
-    eq(holey.reduce((a, b) => a + b, 0), 102, "reduce trailing hole proto fallback");
-    eq(holey.reduceRight((a, b) => a + b), 102, "reduceRight trailing hole proto fallback");
+    eq(
+      holey.reduce((a, b) => a + b, 0),
+      102,
+      "reduce trailing hole proto fallback",
+    );
+    eq(
+      holey.reduceRight((a, b) => a + b),
+      102,
+      "reduceRight trailing hole proto fallback",
+    );
     const onlyHoles = new Array(4);
-    eq(onlyHoles.reduce((a, b) => a + b), 99, "reduce all-holes proto fallback");
+    eq(
+      onlyHoles.reduce((a, b) => a + b),
+      99,
+      "reduce all-holes proto fallback",
+    );
   } finally {
     delete Array.prototype[3];
   }
@@ -276,9 +406,13 @@ function throwsType(fn, ErrCtor, msg) {
       return acc + v;
     }, 0),
     3,
-    "reduce shrink during callback"
+    "reduce shrink during callback",
   );
-  eq([1, , 3].reduce((a, b) => a + b, 0), 4, "reduce sparse");
+  eq(
+    [1, , 3].reduce((a, b) => a + b, 0),
+    4,
+    "reduce sparse",
+  );
 }
 
 // 6. Zero-iterator OP_append ([...arr]) & Object.fromEntries
@@ -289,7 +423,14 @@ function throwsType(fn, ErrCtor, msg) {
   eq([...[]], [], "spread empty");
   eq([...[,]].length, 1, "spread trailing hole length");
   eq([...[1, , 3]], [1, null, 3], "spread sparse");
-  eq(Object.fromEntries([["a", 1], ["b", 2]]), { a: 1, b: 2 }, "fromEntries dense");
+  eq(
+    Object.fromEntries([
+      ["a", 1],
+      ["b", 2],
+    ]),
+    { a: 1, b: 2 },
+    "fromEntries dense",
+  );
 
   const origIter = Array.prototype[Symbol.iterator];
   let customCalls = 0;
@@ -315,7 +456,12 @@ function throwsType(fn, ErrCtor, msg) {
   eq(a2, [0, 10, 999, 30, 40], "numeric-string dense overwrite");
 
   let trapped = 0;
-  Object.defineProperty(Array.prototype, 0, { configurable: true, set(v) { trapped = v; } });
+  Object.defineProperty(Array.prototype, 0, {
+    configurable: true,
+    set(v) {
+      trapped = v;
+    },
+  });
   try {
     const a3 = new Array(2);
     a3["0"] = 42;
@@ -326,7 +472,14 @@ function throwsType(fn, ErrCtor, msg) {
 
   const roArr = [];
   Object.defineProperty(roArr, "length", { writable: false });
-  throwsType(() => { "use strict"; roArr["0"] = 1; }, TypeError, "non-writable array length throws");
+  throwsType(
+    () => {
+      "use strict";
+      roArr["0"] = 1;
+    },
+    TypeError,
+    "non-writable array length throws",
+  );
 
   const obj = { foo: 1, bar: undefined };
   const hop = Object.prototype.hasOwnProperty;
@@ -362,23 +515,39 @@ function throwsType(fn, ErrCtor, msg) {
   for (let i = 0; i < 12; i++) proto = Object.create(proto);
   eq(proto instanceof Base, true, "deep prototype chain > 8");
 
-  class Custom { static [Symbol.hasInstance](x) { return x === 42; } }
+  class Custom {
+    static [Symbol.hasInstance](x) {
+      return x === 42;
+    }
+  }
   eq(42 instanceof Custom, true, "custom hasInstance");
   eq(42 instanceof Custom.bind(null), true, "bound custom hasInstance");
   eq(sub instanceof Sub.bind(null), true, "bound normal instanceof");
 
   function BadProto() {}
   BadProto.prototype = 123;
-  throwsType(() => ({} instanceof BadProto), TypeError, "non-object prototype throws");
+  throwsType(() => ({}) instanceof BadProto, TypeError, "non-object prototype throws");
   eq(123 instanceof BadProto, false, "primitive bad prototype false");
 
   let protoTraps = 0;
-  const px = new Proxy({}, { getPrototypeOf() { protoTraps++; return Base.prototype; } });
+  const px = new Proxy(
+    {},
+    {
+      getPrototypeOf() {
+        protoTraps++;
+        return Base.prototype;
+      },
+    },
+  );
   eq(px instanceof Base, true, "proxy instanceof Base");
   eq(protoTraps, 1, "proxy getPrototypeOf called");
 
   // Acyclic self-instanceof ref_count == 2 regression (native instanceof leaf)
-  function popArr(arr) { const x = arr[0]; arr[0] = null; return x; }
+  function popArr(arr) {
+    const x = arr[0];
+    arr[0] = null;
+    return x;
+  }
   const box = [null];
   for (let i = 0; i < 200; i++) {
     box[0] = function () {};
@@ -388,14 +557,25 @@ function throwsType(fn, ErrCtor, msg) {
 
   // OP_close_loc: 0 closures, 1..4 closures, >4 closures
   let sum = 0;
-  for (let i = 0; i < 50; i++) { let t = i * 2; sum += t; }
+  for (let i = 0; i < 50; i++) {
+    let t = i * 2;
+    sum += t;
+  }
   eq(sum, 2450, "close_loc no closure");
   const fns = [];
   for (let i = 0; i < 6; i++) {
-    let a = i, b = i + 1, c = i + 2, d = i + 3, e = i + 4;
+    let a = i,
+      b = i + 1,
+      c = i + 2,
+      d = i + 3,
+      e = i + 4;
     fns.push(() => a + b + c + d + e);
   }
-  eq(fns.map(f => f()), [10, 15, 20, 25, 30, 35], "close_loc >4 closures");
+  eq(
+    fns.map((f) => f()),
+    [10, 15, 20, 25, 30, 35],
+    "close_loc >4 closures",
+  );
 }
 
 // 9. Date timezone offset consistency (tick-guarded TZ cache)
@@ -414,9 +594,15 @@ function throwsType(fn, ErrCtor, msg) {
 {
   // Field & boolean inline getters
   class SimpleAcc {
-    constructor(v) { this._v = v; }
-    get v() { return this._v; }
-    get ok() { return true; }
+    constructor(v) {
+      this._v = v;
+    }
+    get v() {
+      return this._v;
+    }
+    get ok() {
+      return true;
+    }
   }
   const sa = new SimpleAcc(42);
   let acc = 0;
@@ -424,12 +610,26 @@ function throwsType(fn, ErrCtor, msg) {
   eq(acc, 200 * 43, "IC getter field/bool");
 
   // Full bytecode getter/setter (tail call, arg0 mutation, discarded heap return, get_field2)
-  function tailAdd(x) { return x + 7; }
+  function tailAdd(x) {
+    return x + 7;
+  }
   class CounterAcc {
-    constructor(n) { this._n = n; }
-    get val() { return tailAdd(this._n); }
-    set val(v) { v = v * 2; this._n = v; return { unused: "heap-" + v }; }
-    get fn() { return function (k) { return this._n + k; }; }
+    constructor(n) {
+      this._n = n;
+    }
+    get val() {
+      return tailAdd(this._n);
+    }
+    set val(v) {
+      v = v * 2;
+      this._n = v;
+      return { unused: "heap-" + v };
+    }
+    get fn() {
+      return function (k) {
+        return this._n + k;
+      };
+    }
   }
   const ca = new CounterAcc(1);
   for (let i = 0; i < 200; i++) {
@@ -443,7 +643,11 @@ function throwsType(fn, ErrCtor, msg) {
   let sdHits = 0;
   Object.defineProperty(sd, "p", {
     configurable: true,
-    get() { sdHits++; if (sdHits === 50) delete this.p; return sdHits; },
+    get() {
+      sdHits++;
+      if (sdHits === 50) delete this.p;
+      return sdHits;
+    },
   });
   for (let i = 0; i < 55; i++) {
     const r = sd.p;
@@ -457,7 +661,10 @@ function throwsType(fn, ErrCtor, msg) {
   let sdSetHits = 0;
   Object.defineProperty(sdSet, "p", {
     configurable: true,
-    set(v) { sdSetHits += v; if (sdSetHits >= 50) delete this.p; },
+    set(v) {
+      sdSetHits += v;
+      if (sdSetHits >= 50) delete this.p;
+    },
   });
   for (let i = 1; i <= 15; i++) sdSet.p = i;
   eq(sdSetHits, 55, "self-deleting setter stop count");
@@ -466,14 +673,26 @@ function throwsType(fn, ErrCtor, msg) {
 
   // Throwing getter/setter unwind + recursive getter stack overflow
   class BoomAcc {
-    get boom() { throw new TypeError("get-boom"); }
-    set boom(v) { throw new RangeError("set-boom-" + v); }
+    get boom() {
+      throw new TypeError("get-boom");
+    }
+    set boom(v) {
+      throw new RangeError("set-boom-" + v);
+    }
   }
   const ba = new BoomAcc();
   let caught = 0;
   for (let i = 0; i < 40; i++) {
-    try { void ba.boom; } catch (e) { if (e instanceof TypeError) caught++; }
-    try { ba.boom = i; } catch (e) { if (e instanceof RangeError) caught++; }
+    try {
+      void ba.boom;
+    } catch (e) {
+      if (e instanceof TypeError) caught++;
+    }
+    try {
+      ba.boom = i;
+    } catch (e) {
+      if (e instanceof RangeError) caught++;
+    }
   }
   eq(caught, 80, "IC getter/setter exception unwind");
 
@@ -483,12 +702,18 @@ function throwsType(fn, ErrCtor, msg) {
   const rec = {};
   Object.defineProperty(rec, "x", {
     get: Function(
-      "let " + Array.from({ length: 1024 }, (_, i) => "v" + i + "=0").join(",") + "; return this.x;"
+      "let " +
+        Array.from({ length: 1024 }, (_, i) => "v" + i + "=0").join(",") +
+        "; return this.x;",
     ),
   });
   let ovf = 0;
   for (let i = 0; i < 4; i++) {
-    try { void rec.x; } catch (e) { if (e instanceof RangeError) ovf++; }
+    try {
+      void rec.x;
+    } catch (e) {
+      if (e instanceof RangeError) ovf++;
+    }
   }
   eq(ovf, 4, "IC recursive getter stack overflow");
 }

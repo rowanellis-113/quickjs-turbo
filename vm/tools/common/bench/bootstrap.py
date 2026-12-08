@@ -872,7 +872,8 @@ def build_native_peers(
                         str(bellard_src),
                         f"-j{jobs}",
                         f"CC={cc}",
-                        "CFLAGS_OPT=-O3 -DNDEBUG",
+                        "CONFIG_LTO=",
+                        "CFLAGS_OPT=$(CFLAGS) -O3 -DNDEBUG",
                         "qjs",
                     ]
                 )

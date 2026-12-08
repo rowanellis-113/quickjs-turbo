@@ -106,7 +106,7 @@ RUN set -eux; \
     echo "b376e839b322978313d929fd20663b11ba58b75df5a46c126dd19ea2fa70ad2a  /tmp/bellard.tar.xz" | sha256sum -c -; \
     tar -xJf /tmp/bellard.tar.xz --strip-components=1 -C /opt/bellard-quickjs; \
     rm -f /tmp/bellard.tar.xz; \
-    make -C /opt/bellard-quickjs -j"$(nproc)" CC=gcc-13 CFLAGS_OPT="-O3 -DNDEBUG" qjs; \
+    make -C /opt/bellard-quickjs -j"$(nproc)" CC=gcc-13 CONFIG_LTO= 'CFLAGS_OPT=$(CFLAGS) -O3 -DNDEBUG' qjs; \
     /opt/bellard-quickjs/qjs -e "print('BELLARD_OK')"
 
 COPY vm/tools/common/bench/bootstrap.py /opt/qjs-bench/bootstrap.py
