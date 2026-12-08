@@ -308,13 +308,18 @@ def _sha256_file(path: Path) -> str:
 
 def verify_v8_dir(v8_dir: Path) -> bool:
     """Return True if v8_dir contains all 10 official V8-v7 files with exact SHA-256."""
+    return find_v8_dir_mismatch(v8_dir) is None
+
+
+def find_v8_dir_mismatch(v8_dir: Path) -> str | None:
+    """Return the first missing/corrupt V8-v7 file name, or None when all 10 match SHA-256."""
     if not v8_dir.is_dir():
-        return False
+        return "<directory missing>"
     for name, expected_sha in V8_V7_FILES.items():
         p = v8_dir / name
         if not p.is_file() or _sha256_file(p) != expected_sha:
-            return False
-    return True
+            return name
+    return None
 
 
 def ensure_v8_corpus(
@@ -326,8 +331,9 @@ def ensure_v8_corpus(
     """Resolve or download the 10 official V8-v7 benchmark files (SHA-256 verified)."""
     if explicit is not None:
         resolved = explicit.resolve()
-        if not (resolved / "run.js").is_file() or not (resolved / "base.js").is_file():
-            raise SystemExit(f"Invalid --v8-dir (missing run.js/base.js): {resolved}")
+        bad = find_v8_dir_mismatch(resolved)
+        if bad is not None:
+            raise SystemExit(f"Invalid --v8-dir (SHA-256 mismatch or missing {bad}): {resolved}")
         return resolved
 
     if prebaked_dir is not None and verify_v8_dir(prebaked_dir):
@@ -590,6 +596,26 @@ def build_env_fingerprint(env: dict[str, str] | None = None) -> str:
     return hashlib.sha256(payload).hexdigest()
 
 
+def repo_has_verified_vcs(repo: Path) -> bool:
+    """Return True iff repo is a valid Git worktree whose HEAD and status can be fingerprinted."""
+    try:
+        top = subprocess.check_output(
+            ["git", "-C", str(repo), "rev-parse", "--show-toplevel"],
+            stderr=subprocess.DEVNULL,
+            text=True,
+        ).strip()
+        if not top or Path(top).resolve() != repo.resolve():
+            return False
+        subprocess.check_output(
+            ["git", "-C", str(repo), "rev-parse", "--verify", "HEAD"],
+            stderr=subprocess.DEVNULL,
+            text=True,
+        )
+        return True
+    except Exception:
+        return False
+
+
 def repo_build_key(repo: Path, env: dict[str, str] | None = None) -> str:
     """Compute a short cache key for built binaries based on git revision, dirty state, and build env."""
     host_os, arch = _host_os_arch()
@@ -597,36 +623,47 @@ def repo_build_key(repo: Path, env: dict[str, str] | None = None) -> str:
     cc = src_env.get("CC", "default")
     cc_tag = Path(cc).stem
     env_tag = build_env_fingerprint(src_env)[:8]
-    try:
-        head = subprocess.check_output(
-            ["git", "-C", str(repo), "rev-parse", "--short=12", "HEAD"],
-            stderr=subprocess.DEVNULL,
-            text=True,
-        ).strip()
-        status = subprocess.check_output(
-            ["git", "-C", str(repo), "status", "--porcelain"],
-            stderr=subprocess.DEVNULL,
-            text=True,
-        )
-        dirty_tag = ""
-        if status.strip():
-            diff = subprocess.check_output(
-                ["git", "-C", str(repo), "diff", "HEAD"],
+    if repo_has_verified_vcs(repo):
+        try:
+            head = subprocess.check_output(
+                ["git", "-C", str(repo), "rev-parse", "--short=12", "HEAD"],
+                stderr=subprocess.DEVNULL,
+                text=True,
+            ).strip()
+            status_raw = subprocess.check_output(
+                ["git", "-C", str(repo), "status", "--porcelain=v1", "-uall", "-z"],
                 stderr=subprocess.DEVNULL,
             )
-            h = hashlib.sha256()
-            h.update(status.encode("utf-8"))
-            h.update(diff)
-            for line in status.splitlines():
-                if line.startswith("?? "):
-                    untracked = repo / line[3:].strip()
-                    if untracked.is_file():
-                        h.update(line.encode("utf-8"))
-                        h.update(untracked.read_bytes())
-            dirty_tag = "-d" + h.hexdigest()[:8]
-        return f"{host_os}-{arch}-{cc_tag}-e{env_tag}-{head}{dirty_tag}"
-    except Exception:
-        return f"{host_os}-{arch}-{cc_tag}-e{env_tag}-local"
+            dirty_tag = ""
+            if status_raw:
+                diff = subprocess.check_output(
+                    ["git", "-C", str(repo), "diff", "HEAD"],
+                    stderr=subprocess.DEVNULL,
+                )
+                h = hashlib.sha256()
+                h.update(status_raw)
+                h.update(diff)
+                tokens = status_raw.split(b"\0")
+                idx = 0
+                while idx < len(tokens):
+                    entry = tokens[idx]
+                    idx += 1
+                    if not entry:
+                        continue
+                    code = entry[:2]
+                    rel = entry[3:].decode("utf-8", errors="surrogateescape")
+                    if code[:1] in {b"R", b"C"} or code[1:2] in {b"R", b"C"}:
+                        idx += 1
+                    if code == b"??":
+                        untracked = repo / rel
+                        if untracked.is_file():
+                            h.update(b"U\0" + rel.encode("utf-8", errors="surrogateescape") + b"\0")
+                            h.update(untracked.read_bytes())
+                dirty_tag = "-d" + h.hexdigest()[:8]
+            return f"{host_os}-{arch}-{cc_tag}-e{env_tag}-{head}{dirty_tag}"
+        except Exception:
+            pass
+    return f"{host_os}-{arch}-{cc_tag}-e{env_tag}-nogit"
 
 
 def resolve_npm100_work_dir(
@@ -1190,6 +1227,14 @@ def main(argv: list[str] | None = None) -> int:
     allow_download = not args.no_download
 
     build_key = repo_build_key(repo)
+    effective_rebuild = args.rebuild
+    if not repo_has_verified_vcs(repo) and not effective_rebuild:
+        print(
+            "[qjs-bench] Source directory is not a verified Git checkout; disabling cross-run binary cache reuse",
+            file=sys.stderr,
+            flush=True,
+        )
+        effective_rebuild = True
     run_bench = repo / "vm/tools/common/bench/run_bench.py"
     bench_wasm = repo / "vm/tools/wasm/bench_wasm32.py"
     jetstream10 = repo / "vm/tools/common/bench/jetstream10.py"
@@ -1210,7 +1255,7 @@ def main(argv: list[str] | None = None) -> int:
             build_key,
             peers,
             args.jobs,
-            args.rebuild,
+            effective_rebuild,
             args.bellard_bin,
             bellard_src,
         )
@@ -1228,7 +1273,7 @@ def main(argv: list[str] | None = None) -> int:
             wasi_sdk,
             bellard_src,
             args.jobs,
-            args.rebuild,
+            effective_rebuild,
         )
 
     host_os, _ = _host_os_arch()

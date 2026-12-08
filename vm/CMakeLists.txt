@@ -1163,7 +1163,9 @@ if(QJS_ENABLE_INSTALL)
         set(QJS_TURBO_PC_PREFIX "${CMAKE_INSTALL_PREFIX}")
         set(QJS_TURBO_PC_LIBDIR "${CMAKE_INSTALL_LIBDIR}")
     else()
-        file(RELATIVE_PATH _qjs_pc_prefix_rel "/${CMAKE_INSTALL_LIBDIR}/pkgconfig" "/")
+        file(RELATIVE_PATH _qjs_pc_prefix_rel
+             "${CMAKE_CURRENT_BINARY_DIR}/${CMAKE_INSTALL_LIBDIR}/pkgconfig"
+             "${CMAKE_CURRENT_BINARY_DIR}")
         string(REGEX REPLACE "/$" "" _qjs_pc_prefix_rel "${_qjs_pc_prefix_rel}")
         set(QJS_TURBO_PC_PREFIX "\${pcfiledir}/${_qjs_pc_prefix_rel}")
         set(QJS_TURBO_PC_LIBDIR "\${exec_prefix}/${CMAKE_INSTALL_LIBDIR}")

@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import struct
 import subprocess
 import sys
@@ -1673,11 +1674,33 @@ class DockerBenchEnvTests(unittest.TestCase):
         self.assertIn("includedir=@QJS_TURBO_PC_INCLUDEDIR@", pc_in)
         self.assertIn("Libs: -L${libdir} -lqjs@QJS_TURBO_PC_LIBS@", pc_in)
         vm_cmake = (repo_root / "vm/CMakeLists.txt").read_text(encoding="utf-8")
-        self.assertIn(
-            'file(RELATIVE_PATH _qjs_pc_prefix_rel "/${CMAKE_INSTALL_LIBDIR}/pkgconfig" "/")',
-            vm_cmake,
-        )
+        self.assertNotIn('file(RELATIVE_PATH _qjs_pc_prefix_rel "/${CMAKE_INSTALL_LIBDIR}/pkgconfig" "/")', vm_cmake)
+        self.assertIn("${CMAKE_CURRENT_BINARY_DIR}/${CMAKE_INSTALL_LIBDIR}/pkgconfig", vm_cmake)
         self.assertIn("foreach(_qjs_lib IN LISTS qjs_libs)", vm_cmake)
+        cmake_bin = shutil.which("cmake")
+        if cmake_bin:
+            with tempfile.TemporaryDirectory() as tmp:
+                probe = Path(tmp) / "probe_pc_rel.cmake"
+                probe.write_text(
+                    'set(CMAKE_CURRENT_BINARY_DIR "'
+                    + Path(tmp).as_posix()
+                    + '")\n'
+                    'foreach(libdir IN ITEMS "lib" "lib/x86_64-linux-gnu")\n'
+                    '  file(RELATIVE_PATH rel "${CMAKE_CURRENT_BINARY_DIR}/${libdir}/pkgconfig" "${CMAKE_CURRENT_BINARY_DIR}")\n'
+                    '  string(REGEX REPLACE "/$" "" rel "${rel}")\n'
+                    '  message(STATUS "PC_REL:${libdir}=${rel}")\n'
+                    "endforeach()\n",
+                    encoding="utf-8",
+                    newline="\n",
+                )
+                pc_res = subprocess.run(
+                    [cmake_bin, "-P", str(probe)],
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                )
+                self.assertIn("PC_REL:lib=../..", pc_res.stdout)
+                self.assertIn("PC_REL:lib/x86_64-linux-gnu=../../..", pc_res.stdout)
         prod_doc = (repo_root / "vm/docs/architecture/common/PRODUCTION.md").read_text(
             encoding="utf-8"
         )
@@ -1815,10 +1838,46 @@ class DockerBenchEnvTests(unittest.TestCase):
             fp_b = mod.corpus_fingerprint(fake_src)
             self.assertNotEqual(fp_a, fp_b)
 
-        # P2-3: jetstream10.py must support --cpu with Linux sched_setaffinity & Windows mask
+        # P2-1b: Untracked nested subdir files must change repo_build_key; non-git dir disables reuse
+        with tempfile.TemporaryDirectory() as tmp:
+            nogit = Path(tmp) / "nogit"
+            nogit.mkdir()
+            self.assertFalse(mod.repo_has_verified_vcs(nogit))
+            self.assertTrue(mod.repo_build_key(nogit).endswith("-nogit"))
+
+            git_repo = Path(tmp) / "gitrepo"
+            git_repo.mkdir()
+            subprocess.run(["git", "-C", str(git_repo), "init", "-q"], check=True)
+            subprocess.run(["git", "-C", str(git_repo), "config", "user.email", "t@e"], check=True)
+            subprocess.run(["git", "-C", str(git_repo), "config", "user.name", "t"], check=True)
+            (git_repo / "base.c").write_text("int x = 1;\n", encoding="utf-8")
+            subprocess.run(["git", "-C", str(git_repo), "add", "base.c"], check=True)
+            subprocess.run(["git", "-C", str(git_repo), "commit", "-qm", "init"], check=True)
+            self.assertTrue(mod.repo_has_verified_vcs(git_repo))
+            nested = git_repo / "newdir" / "extra.h"
+            nested.parent.mkdir()
+            nested.write_text("#define VAL 99\n", encoding="utf-8")
+            k1 = mod.repo_build_key(git_repo)
+            nested.write_text("#define VAL 115\n", encoding="utf-8")
+            k2 = mod.repo_build_key(git_repo)
+            self.assertNotEqual(k1, k2)
+
+        # P2-2b: Explicit --v8-dir must verify all 10 file SHA-256 digests (reject tampered richards.js)
+        with tempfile.TemporaryDirectory() as tmp:
+            bad_v8 = Path(tmp) / "v8-tampered"
+            bad_v8.mkdir()
+            for fname in mod.V8_V7_FILES:
+                (bad_v8 / fname).write_text("tampered\n", encoding="utf-8")
+            with self.assertRaises(SystemExit) as ctx_exc:
+                mod.ensure_v8_corpus(bad_v8, Path(tmp) / "cache", allow_download=False)
+            self.assertIn("SHA-256", str(ctx_exc.exception))
+
+        # P2-3: jetstream10.py must support --cpu with Linux sched_setaffinity, Windows mask, and dynamic policy receipt
         jet10_src = (bench_dir / "jetstream10.py").read_text(encoding="utf-8")
         self.assertIn('"--cpu"', jet10_src)
         self.assertIn("sched_setaffinity", jet10_src)
+        self.assertIn("cpu_policy_label", jet10_src)
+        self.assertNotIn("unmodified workload files; CPU2;", jet10_src)
 
         # P2-4: run_bench.py must hash .wasm guest module (not host wasmtime) as engine sha256
         run_bench_src = (bench_dir / "run_bench.py").read_text(encoding="utf-8")
