@@ -209,6 +209,24 @@ def generate(source):
                 "    b = JS_FrameOwnBytecodeAllocateContext(ctx, function_size);",
             ),
             (
+                "            if (bc_get_leb128_int(s, &vd->scope_next))\n"
+                "                goto fail;\n"
+                "            vd->scope_next--;",
+                "            {\n"
+                "                uint32_t scope_next_u32;\n"
+                "                if (bc_get_leb128(s, &scope_next_u32))\n"
+                "                    goto fail;\n"
+                "                if (scope_next_u32 == UINT32_MAX)\n"
+                "                    vd->scope_next = ARG_SCOPE_END;\n"
+                "                else if (unlikely(scope_next_u32 > (uint32_t)INT32_MAX)) {\n"
+                '                    JS_ThrowSyntaxError(ctx, "invalid vardef scope_next");\n'
+                "                    goto fail;\n"
+                "                } else {\n"
+                "                    vd->scope_next = (int)scope_next_u32 - 1;\n"
+                "                }\n"
+                "            }",
+            ),
+            (
                 "        b->source = js_mallocz(ctx, b->source_len + 1);",
                 "        b->source = js_mallocz(ctx, (size_t)b->source_len + 1u);",
             ),
@@ -216,26 +234,6 @@ def generate(source):
                 "        if (JS_ReadFunctionBytecode(s, b, byte_code_offset, b->byte_code_len))\n            goto fail;",
                 "        if (JS_ReadFunctionBytecode(s, b, byte_code_offset, b->byte_code_len))\n            goto fail;\n"
                 "        if (JS_PrepareFunctionRegExp(ctx, b))\n            goto fail;",
-            ),
-        ],
-    )
-    edit(
-        "JS_ReadModule",
-        [
-            (
-                "    JSValue obj;\n",
-                "",
-            ),
-            (
-                "    obj = js_dup(JS_MKPTR(JS_TAG_MODULE, m));\n"
-                "    if (bc_get_leb128_int(s, &m->req_module_entries_count))\n"
-                "        goto fail;\n"
-                "    obj = JS_NewModuleValue(ctx, m);\n",
-                "    if (bc_get_leb128_int(s, &m->req_module_entries_count))\n        goto fail;\n",
-            ),
-            (
-                "    return obj;\n",
-                "    return JS_NewModuleValue(ctx, m);\n",
             ),
         ],
     )

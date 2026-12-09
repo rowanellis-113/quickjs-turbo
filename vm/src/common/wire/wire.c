@@ -1524,9 +1524,19 @@ static JSValue JS_ReadFunctionTag(BCReaderState *s)
                 goto fail;
             if (bc_get_leb128_int(s, &vd->scope_level))
                 goto fail;
-            if (bc_get_leb128_int(s, &vd->scope_next))
-                goto fail;
-            vd->scope_next--;
+            {
+                uint32_t scope_next_u32;
+                if (bc_get_leb128(s, &scope_next_u32))
+                    goto fail;
+                if (scope_next_u32 == UINT32_MAX)
+                    vd->scope_next = ARG_SCOPE_END;
+                else if (unlikely(scope_next_u32 > (uint32_t)INT32_MAX)) {
+                    JS_ThrowSyntaxError(ctx, "invalid vardef scope_next");
+                    goto fail;
+                } else {
+                    vd->scope_next = (int)scope_next_u32 - 1;
+                }
+            }
             if (bc_get_u8(s, &v8))
                 goto fail;
             idx = 0;
@@ -1660,6 +1670,7 @@ static JSValue JS_ReadFunctionTag(BCReaderState *s)
 static JSValue JS_ReadModule(BCReaderState *s)
 {
     JSContext *ctx = s->ctx;
+    JSValue obj;
     JSModuleDef *m = NULL;
     JSAtom module_name;
     int i;
@@ -1677,8 +1688,10 @@ static JSValue JS_ReadModule(BCReaderState *s)
     m = js_new_module_def(ctx, module_name);
     if (!m)
         goto fail;
+    obj = js_dup(JS_MKPTR(JS_TAG_MODULE, m));
     if (bc_get_leb128_int(s, &m->req_module_entries_count))
         goto fail;
+    obj = JS_NewModuleValue(ctx, m);
     if (m->req_module_entries_count != 0) {
         m->req_module_entries_size = m->req_module_entries_count;
         m->req_module_entries = js_mallocz(ctx, sizeof(m->req_module_entries[0]) * m->req_module_entries_size);
@@ -1771,7 +1784,7 @@ static JSValue JS_ReadModule(BCReaderState *s)
     m->func_obj = JS_ReadObjectRec(s);
     if (JS_IsException(m->func_obj))
         goto fail;
-    return JS_NewModuleValue(ctx, m);
+    return obj;
  fail:
     if (m) {
         js_free_module_def(ctx, m);
