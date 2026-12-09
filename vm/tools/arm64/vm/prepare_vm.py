@@ -650,6 +650,7 @@ _Static_assert(sizeof(double)==8 && FLT_RADIX==2 && DBL_MANT_DIG==53 && DBL_MAX_
         ("OFF_JSFrameLengthData_mode", "offsetof(JSFrameLengthData,mode)"),
         ("NUMBER_PROPERTY_CONTROL_BYTES", "sizeof(JS_FrameNumberPropertyControl)"),
         ("CONST_JS_CLASS_NUMBER", "JS_CLASS_NUMBER"),
+        ("CONST_JS_ATOM_Private_brand", "JS_ATOM_Private_brand"),
     ]
     if actual.receipt["property_ic"]:
         names += [("OFF_JSPropertyICWay_shape", "offsetof(JSPropertyICWay,shape)")]

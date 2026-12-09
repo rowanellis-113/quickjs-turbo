@@ -18,7 +18,7 @@
         document.documentElement.setAttribute("data-theme", theme);
       })();
     </script>
-    <link rel="stylesheet" href="./styles.css?v=20261207a" />
+    <link rel="stylesheet" href="./styles.css?v=20261207f" />
   </head>
   <body>
     <header class="site-header">
@@ -30,8 +30,9 @@
         </a>
         <nav class="nav-links" aria-label="Primary">
           <a href="#platforms">Benchmarks</a>
-          <a href="#memory">Memory</a>
           <a href="#wasm">WASM</a>
+          <a href="#realworld">Real-World</a>
+          <a href="#memory">Memory</a>
           <a href="#history">History</a>
           <a href="#architecture">Design</a>
           <a href="#quickstart">Quick Start</a>
@@ -143,7 +144,7 @@
             <div class="section-head">
               <div class="section-kicker">Eight-Platform Verification</div>
               <h2>Release Benchmarks</h2>
-              <p>Same-host benchmarks across 8 platforms.</p>
+              <p>Compare QuickJS-Turbo against Node <code>--jitless</code>, Bellard QuickJS, and stock QuickJS-NG on the same hardware.</p>
             </div>
             <div
               class="segmented-tabs platform-tabs"
@@ -157,38 +158,14 @@
         </div>
       </section>
 
-      <!-- Whole-Bundle Compiler Memory -->
-      <section class="section" id="memory">
-        <div class="container">
-          <div class="section-row">
-            <div class="section-head">
-              <div class="section-kicker">Compiler &amp; Source Footprint</div>
-              <h2>Whole-Bundle Compile Memory</h2>
-              <p id="cm-subtitle">
-                Post-compile heap after <code>new Function(src)</code> + <code>std.gc()</code>.
-              </p>
-            </div>
-            <a
-              id="cm-receipt-link"
-              class="btn btn-secondary btn-sm mono"
-              href="https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.9/compiler-memory-bundles.json"
-              target="_blank"
-              rel="noopener"
-              >Raw JSON ↗</a
-            >
-          </div>
-          <div id="compiler-memory-grid" class="cm-grid"></div>
-        </div>
-      </section>
-
       <!-- WebAssembly WASM32_TURBO -->
       <section class="section" id="wasm">
         <div class="container">
           <div class="section-row">
             <div class="section-head">
               <div class="section-kicker">WebAssembly · WASM32_TURBO</div>
-              <h2>WebAssembly (wasm32)</h2>
-              <p>Hot-Core Split-Loop (<code>0 $__stack_pointer</code>) · 256 KiB arena · zero-flag V8 TurboFan OSR.</p>
+              <h2>WebAssembly · wasm32</h2>
+              <p>A dedicated WebAssembly interpreter for Wasmtime, Node WASI, and browser sandboxes — fast out of the box with zero runtime flags.</p>
             </div>
             <div style="display:flex; gap:8px; align-items:center">
               <button type="button" class="btn btn-primary btn-sm" id="wasm-open-tab">WASM Tab</button>
@@ -202,6 +179,76 @@
             </div>
           </div>
           <div id="wasm-spotlight"></div>
+        </div>
+      </section>
+
+      <!-- Real-World JS · 100 npm Packages -->
+      <section class="section" id="realworld">
+        <div class="container">
+          <div class="section-row">
+            <div class="section-head">
+              <div class="section-kicker">Real-World Ecosystem · Pure JS/TS Libraries</div>
+              <h2>Real-World JS · 100 npm Packages</h2>
+              <p id="rw-subtitle">
+                100 popular pure-JS/TS npm libraries — every output verified bit-for-bit against Node.js, alongside real upstream test suites.
+              </p>
+            </div>
+            <div class="rw-controls">
+              <div
+                class="segmented-tabs"
+                id="rw-peer-tabs"
+                role="tablist"
+                aria-label="Real-World peer comparison"
+              ></div>
+              <a
+                id="rw-report-link"
+                class="btn btn-secondary btn-sm mono"
+                href="https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.10/realworld-npm100.md"
+                target="_blank"
+                rel="noopener"
+                >Report ↗</a
+              >
+            </div>
+          </div>
+
+          <div class="kpi-strip rw-kpis" id="rw-kpis"></div>
+
+          <div class="rw-grid">
+            <div class="panel-card" id="rw-categories-panel"></div>
+            <div class="panel-card" id="rw-dist-panel"></div>
+          </div>
+
+          <details class="compact-details rw-drawer" id="rw-drawer">
+            <summary>
+              <span id="rw-drawer-title">All 100 Libraries &amp; 9 Upstream Test Suites</span>
+              <span class="mono details-hint" id="rw-drawer-hint">100 libraries · Expand ▾</span>
+            </summary>
+            <div class="details-body" id="rw-drawer-body"></div>
+          </details>
+        </div>
+      </section>
+
+      <!-- Whole-Bundle Compiler Memory -->
+      <section class="section" id="memory">
+        <div class="container">
+          <div class="section-row">
+            <div class="section-head">
+              <div class="section-kicker">Compiler &amp; Source Footprint</div>
+              <h2>Whole-Bundle Compile Memory</h2>
+              <p id="cm-subtitle">
+                How much heap memory stays allocated right after compiling real-world JavaScript bundles.
+              </p>
+            </div>
+            <a
+              id="cm-receipt-link"
+              class="btn btn-secondary btn-sm mono"
+              href="https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.9/compiler-memory-bundles.json"
+              target="_blank"
+              rel="noopener"
+              >Raw JSON ↗</a
+            >
+          </div>
+          <div id="compiler-memory-grid" class="cm-grid"></div>
         </div>
       </section>
 
@@ -378,6 +425,6 @@
       </div>
     </footer>
 
-    <script type="module" src="./app.js?v=20261207b"></script>
+    <script type="module" src="./app.js?v=20261207f"></script>
   </body>
 </html>

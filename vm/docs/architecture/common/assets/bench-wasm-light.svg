@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 224" width="840" height="224" role="img" aria-label="QuickJS-Turbo WASM32_TURBO WebAssembly Benchmarks">
   <rect width="840" height="224" rx="12" fill="#ffffff"/>
-  <text x="14" y="22" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="700">WebAssembly wasm32 (WASM32_TURBO)</text>
+  <text x="14" y="22" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="700">WebAssembly · WASM32_TURBO</text>
   <text x="826" y="22" fill="#59636e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="10.5" text-anchor="end">wasi-sdk-34 · 0 $__stack_pointer · 256 KiB arena</text>
   <rect x="12.0" y="34.0" width="402.0" height="152.0" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
   <text x="26.0" y="57.0" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="700">V8-v7 Score (Node v24 / WT48)</text>

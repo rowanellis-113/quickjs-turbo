@@ -339,6 +339,7 @@ if(QJS_ENABLE_UBSAN)
     list(APPEND qjs_sources "${qjs_ubsan_libunicode_out}")
 endif()
 
+set(qjs_use_turbo_regexp OFF)
 if(QJS_BACKPORT_PORTABLE_REGEXP
    OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "LINUX_X86_64"
    OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_X86_64"
@@ -348,6 +349,7 @@ if(QJS_BACKPORT_PORTABLE_REGEXP
    OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "WIN_X86_64")
     # Native workers share this common engine and its wire translation;
     # the portable backend selects the same ordinary C through its option.
+    set(qjs_use_turbo_regexp ON)
     list(REMOVE_ITEM qjs_sources "${QJS_UPSTREAM_DIR}/libregexp.c")
     list(APPEND qjs_sources src/common/regexp/libregexp.c
          src/common/regexp/unicode/regexp-unicode.c)
@@ -813,6 +815,21 @@ if(QJS_DEBUGGER)
         find_package(Threads REQUIRED)
         target_link_libraries(qjs-cdp PRIVATE ${CMAKE_THREAD_LIBS_INIT})
     endif()
+
+    if(CMAKE_SYSTEM_NAME STREQUAL "WASI" OR EMSCRIPTEN)
+        # Flat WebAssembly/WASI host bridge over qjs-cdp-core for quickjs-wasi / Reactor embedders.
+        add_library(qjs-wasi-cdp STATIC src/wasm/wasi-cdp-bridge.c)
+        add_library(quickjs-turbo::qjs-wasi-cdp ALIAS qjs-wasi-cdp)
+        target_compile_features(qjs-wasi-cdp PRIVATE c_std_11)
+        target_include_directories(
+            qjs-wasi-cdp
+            PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}"
+            PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/wasm>
+                   $<BUILD_INTERFACE:${QJS_UPSTREAM_DIR}>
+                   $<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}/public-include>
+                   $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+        target_link_libraries(qjs-wasi-cdp PUBLIC qjs-cdp-core)
+    endif()
 endif()
 
 # An interface library for modules.
@@ -939,7 +956,10 @@ if(QJS_BUILD_CLI)
     add_executable(qjs_exe "${QJS_UPSTREAM_DIR}/gen/repl.c" "${QJS_UPSTREAM_DIR}/gen/standalone.c"
                            "${qjs_cli_source}")
     if(CMAKE_SYSTEM_NAME STREQUAL "WASI")
-        target_link_options(qjs_exe PRIVATE -Wl,-z,stack-size=1048576)
+        # Match upstream CMakeLists.txt (2 MiB): stack_top must exceed
+        # JS_DEFAULT_STACK_SIZE (1 MiB) so update_stack_limit() keeps a non-zero
+        # linear-memory stack guard instead of disabling stack overflow checks.
+        target_link_options(qjs_exe PRIVATE -Wl,-z,stack-size=2097152)
     endif()
     add_qjs_libc_if_needed(qjs_exe)
     add_static_if_needed(qjs_exe)
@@ -983,6 +1003,13 @@ if(CMAKE_SYSTEM_NAME STREQUAL "WASI")
         target_compile_definitions(qjs PRIVATE BUILDING_QJS_SHARED)
         target_compile_definitions(qjs_wasi PRIVATE ${qjs_defines} BUILDING_QJS_SHARED)
         target_link_libraries(qjs_wasi qjs)
+        if(QJS_DEBUGGER)
+            target_link_libraries(qjs_wasi qjs-wasi-cdp)
+            # Pull wasi-cdp-bridge.c.o out of libqjs-wasi-cdp.a so the shipped
+            # WASI Reactor exports all 9 QJS_WasmCdp* functions and imports the
+            # 2 env.qjs_cdp_host_* callbacks without modifying upstream qjs-wasi-reactor.c.
+            target_link_options(qjs_wasi PRIVATE -Wl,--undefined=QJS_WasmCdpAttach)
+        endif()
         target_link_options(
             qjs_wasi
             PRIVATE
@@ -1022,15 +1049,28 @@ if(QJS_BUILD_CLI)
     # Interrupt test
     #
 
-    add_executable(api-test "${QJS_UPSTREAM_DIR}/api-test.c")
-    target_compile_definitions(api-test PRIVATE ${qjs_defines})
-    target_link_libraries(api-test PRIVATE qjs)
-    add_qjs_libc_if_needed(api-test)
+    if(NOT CMAKE_SYSTEM_NAME STREQUAL "WASI" AND NOT EMSCRIPTEN)
+        add_executable(api-test "${QJS_UPSTREAM_DIR}/api-test.c")
+        target_compile_definitions(api-test PRIVATE ${qjs_defines})
+        target_link_libraries(api-test PRIVATE qjs)
+        add_qjs_libc_if_needed(api-test)
+    endif()
 
-    add_executable(lre-test "${QJS_UPSTREAM_DIR}/lre-test.c" "${QJS_UPSTREAM_DIR}/libregexp.c"
-                            "${QJS_UPSTREAM_DIR}/libunicode.c")
-    target_include_directories(lre-test PRIVATE "${QJS_UPSTREAM_DIR}")
+    if(qjs_use_turbo_regexp)
+        add_executable(
+            lre-test "${QJS_UPSTREAM_DIR}/lre-test.c" src/common/regexp/libregexp.c
+                     src/common/regexp/unicode/regexp-unicode.c "${QJS_UPSTREAM_DIR}/libunicode.c")
+        target_include_directories(lre-test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}"
+                                                    "${QJS_UPSTREAM_DIR}")
+    else()
+        add_executable(lre-test "${QJS_UPSTREAM_DIR}/lre-test.c" "${QJS_UPSTREAM_DIR}/libregexp.c"
+                                "${QJS_UPSTREAM_DIR}/libunicode.c")
+        target_include_directories(lre-test PRIVATE "${QJS_UPSTREAM_DIR}")
+    endif()
     target_compile_definitions(lre-test PRIVATE ${qjs_defines})
+    if(CMAKE_SYSTEM_NAME STREQUAL "WASI")
+        target_link_options(lre-test PRIVATE -Wl,-z,stack-size=1048576)
+    endif()
 
     # Unicode generator
     #
@@ -1047,6 +1087,9 @@ if(QJS_BUILD_CLI)
                                                        "${QJS_UPSTREAM_DIR}")
     target_compile_definitions(function_source PRIVATE ${qjs_defines})
     target_link_libraries(function_source PRIVATE qjs)
+    if(CMAKE_SYSTEM_NAME STREQUAL "WASI")
+        target_link_options(function_source PRIVATE -Wl,-z,stack-size=1048576)
+    endif()
 endif()
 
 # Examples
@@ -1161,11 +1204,70 @@ if(QJS_ENABLE_INSTALL)
             RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
             LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
             ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
+        if(TARGET qjs-wasi-cdp)
+            install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/src/wasm/wasi-cdp-bridge.h"
+                    DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+            install(
+                TARGETS qjs-wasi-cdp
+                EXPORT quickjs-turboConfig
+                RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+                LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+                ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
+        endif()
     endif()
     install(
         EXPORT quickjs-turboConfig
         NAMESPACE quickjs-turbo::
         DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/quickjs-turbo)
+    file(READ "${CMAKE_CURRENT_SOURCE_DIR}/VERSION" QJS_TURBO_PC_VERSION)
+    string(STRIP "${QJS_TURBO_PC_VERSION}" QJS_TURBO_PC_VERSION)
+    if(IS_ABSOLUTE "${CMAKE_INSTALL_LIBDIR}")
+        set(QJS_TURBO_PC_PREFIX "${CMAKE_INSTALL_PREFIX}")
+        set(QJS_TURBO_PC_LIBDIR "${CMAKE_INSTALL_LIBDIR}")
+    else()
+        file(RELATIVE_PATH _qjs_pc_prefix_rel
+             "${CMAKE_CURRENT_BINARY_DIR}/${CMAKE_INSTALL_LIBDIR}/pkgconfig"
+             "${CMAKE_CURRENT_BINARY_DIR}")
+        string(REGEX REPLACE "/$" "" _qjs_pc_prefix_rel "${_qjs_pc_prefix_rel}")
+        set(QJS_TURBO_PC_PREFIX "\${pcfiledir}/${_qjs_pc_prefix_rel}")
+        set(QJS_TURBO_PC_LIBDIR "\${exec_prefix}/${CMAKE_INSTALL_LIBDIR}")
+    endif()
+    if(IS_ABSOLUTE "${CMAKE_INSTALL_INCLUDEDIR}")
+        set(QJS_TURBO_PC_INCLUDEDIR "${CMAKE_INSTALL_INCLUDEDIR}")
+    else()
+        set(QJS_TURBO_PC_INCLUDEDIR "\${prefix}/${CMAKE_INSTALL_INCLUDEDIR}")
+    endif()
+    set(_qjs_pc_dep_libs "")
+    foreach(_qjs_lib IN LISTS qjs_libs)
+        if(_qjs_lib STREQUAL "")
+            continue()
+        elseif(CMAKE_SYSTEM_NAME STREQUAL "WASI" AND _qjs_lib STREQUAL "dl")
+            continue()
+        elseif(_qjs_lib MATCHES "^-")
+            list(APPEND _qjs_pc_dep_libs "${_qjs_lib}")
+        else()
+            list(APPEND _qjs_pc_dep_libs "-l${_qjs_lib}")
+        endif()
+    endforeach()
+    if(_qjs_pc_dep_libs)
+        list(REMOVE_DUPLICATES _qjs_pc_dep_libs)
+    endif()
+    string(JOIN " " _qjs_pc_dep_libs_str ${_qjs_pc_dep_libs})
+    if(BUILD_SHARED_LIBS)
+        set(QJS_TURBO_PC_LIBS "")
+        set(QJS_TURBO_PC_LIBS_PRIVATE "${_qjs_pc_dep_libs_str}")
+    else()
+        if(_qjs_pc_dep_libs_str STREQUAL "")
+            set(QJS_TURBO_PC_LIBS "")
+        else()
+            set(QJS_TURBO_PC_LIBS " ${_qjs_pc_dep_libs_str}")
+        endif()
+        set(QJS_TURBO_PC_LIBS_PRIVATE "")
+    endif()
+    configure_file("${CMAKE_CURRENT_SOURCE_DIR}/cmake/common/quickjs-turbo.pc.in"
+                   "${CMAKE_CURRENT_BINARY_DIR}/quickjs-turbo.pc" @ONLY)
+    install(FILES "${CMAKE_CURRENT_BINARY_DIR}/quickjs-turbo.pc"
+            DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
     install(FILES "${QJS_UPSTREAM_DIR}/LICENSE" DESTINATION ${CMAKE_INSTALL_DOCDIR})
     install(DIRECTORY "${QJS_UPSTREAM_DIR}/examples" DESTINATION ${CMAKE_INSTALL_DOCDIR})
 endif()

@@ -737,7 +737,7 @@ split_head_old = (
     "{\n"
 )
 split_head_new = (
-    "static int qjs_string_split_single_byte_fast(JSContext *ctx, JSString *sp, uint8_t sep, uint32_t lim, JSValue A);\n"
+    "static int qjs_string_split_single_byte_fast(JSContext *ctx, JSString *sp, uint8_t sep, uint32_t lim, JSValue A); static int qjs_string_split_empty_fast(JSContext *ctx, JSString *sp, uint32_t lim, JSValue A);\n"
     "static JSValue js_string_split(JSContext *ctx, JSValueConst this_val,\n"
     "                               int argc, JSValueConst *argv) {\n"
 )
@@ -748,7 +748,7 @@ patched = patched.replace(split_head_old, split_head_new, 1)
 
 split_loop_old = "    q = p;\n    for (q = p; (q += !r) <= s - r - !r; q = p = e + r) {"
 split_loop_new = (
-    "    if (r == 1 && !sp->is_wide_char && !rp->is_wide_char) { if (qjs_string_split_single_byte_fast(ctx, sp, str8(rp)[0], lim, A) < 0) goto exception; goto done; } q = p;\n"
+    "    if (r == 1 && !sp->is_wide_char && !rp->is_wide_char) { if (qjs_string_split_single_byte_fast(ctx, sp, str8(rp)[0], lim, A) < 0) goto exception; goto done; } if (r == 0 && !sp->is_wide_char) { if (qjs_string_split_empty_fast(ctx, sp, lim, A) < 0) goto exception; goto done; } q = p;\n"
     "    for (q = p; (q += !r) <= s - r - !r; q = p = e + r) {"
 )
 assert split_loop_old.count("\n") == split_loop_new.count("\n")
@@ -1508,6 +1508,42 @@ assert arr_slice_old.count("\n") == arr_slice_new.count("\n")
 if patched.count(arr_slice_old) != 1:
     raise ValueError("js_array_slice anchor changed")
 patched = patched.replace(arr_slice_old, arr_slice_new, 1)
+
+# Dense fast-array HOF fast path in js_array_every (every/some/forEach/map/filter).
+arr_every_old = (
+    "static JSValue js_array_every(JSContext *ctx, JSValueConst this_val,\n"
+    "                              int argc, JSValueConst *argv, int special)\n"
+    "{\n"
+    "    JSValue obj, val, index_val, res, ret;"
+)
+arr_every_new = (
+    "static JSValue qjs_array_every_fast(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv, int special);\n"
+    "static JSValue js_array_every(JSContext *ctx, JSValueConst this_val,\n"
+    "                              int argc, JSValueConst *argv, int special) {\n"
+    "    JSValue obj, val, index_val, res, ret; { JSValue _fh = qjs_array_every_fast(ctx, this_val, argc, argv, special); if (!JS_IsUninitialized(_fh)) return _fh; }"
+)
+assert arr_every_old.count("\n") == arr_every_new.count("\n")
+if patched.count(arr_every_old) != 1:
+    raise ValueError("js_array_every anchor changed")
+patched = patched.replace(arr_every_old, arr_every_new, 1)
+
+# Cut B: O(1) Object.prototype.hasOwnProperty fast path for ordinary objects + string keys.
+has_own_old = (
+    "static JSValue js_object_hasOwnProperty(JSContext *ctx, JSValueConst this_val,\n"
+    "                                        int argc, JSValueConst *argv)\n"
+    "{\n"
+    "    JSValue obj;"
+)
+has_own_new = (
+    "static JSValue qjs_object_has_own_fast(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv);\n"
+    "static JSValue js_object_hasOwnProperty(JSContext *ctx, JSValueConst this_val,\n"
+    "                                        int argc, JSValueConst *argv) {\n"
+    "    JSValue obj; { JSValue _ho = qjs_object_has_own_fast(ctx, this_val, argc, argv); if (!JS_IsUninitialized(_ho)) return _ho; }"
+)
+assert has_own_old.count("\n") == has_own_new.count("\n")
+if patched.count(has_own_old) != 1:
+    raise ValueError("js_object_hasOwnProperty anchor changed")
+patched = patched.replace(has_own_old, has_own_new, 1)
 
 # Wave F8.4: Direct dense-array builder in js_object_fromEntries.
 from_entries_old = (
@@ -2331,6 +2367,242 @@ fixes.append(
         source="tools/common/backports/backport-core.py",
     )
 )
+
+# Single-slot per-thread cache for pure Gregorian calendar decomposition in get_date_fields.
+# Local timezone offset tz = -getTimezoneOffset(d) is ALWAYS computed fresh before cache lookup,
+# so mid-process TZ / tzset() switches take effect immediately on the very next call.
+date_cache_old = "    /* result is >= 0, we can use % */\n    h = math_mod(d, 86400000);"
+date_cache_new = (
+    "    /* result is >= 0, we can use % */ QjsDateFieldsCache *qjs_dc = qjs_date_fields_cache_tls_ptr(); if (likely(qjs_dc->valid && qjs_dc->d == d)) { memcpy(fields, qjs_dc->fields, 8 * sizeof(double)); fields[8] = tz; return true; }\n"
+    "    h = math_mod(d, 86400000);"
+)
+date_store_old = "    fields[8] = tz;\n    return true;"
+date_store_new = (
+    "    fields[8] = tz;\n"
+    "    qjs_dc->d = d; memcpy(qjs_dc->fields, fields, 8 * sizeof(double)); qjs_dc->valid = 1; return true;"
+)
+if patched.count(date_cache_old) != 1 or patched.count(date_store_old) != 1:
+    raise ValueError("get_date_fields cache anchor changed")
+patched = patched.replace(date_cache_old, date_cache_new, 1).replace(
+    date_store_old, date_store_new, 1
+)
+fixes.append(
+    dict(
+        mechanism="Single-slot get_date_fields pure calendar decomposition cache (fresh TZ offset)",
+        source="tools/common/backports/backport-core.py",
+    )
+)
+
+# Win32 tick-guarded getTimezoneOffset cache: avoids ~300 ns GetTimeZoneInformation() on every
+# Date getter call within the same ~15.6 ms timer tick while staying 100% KERNEL32.dll-only and
+# observing dynamic OS timezone/DST updates across ticks. Exact line-count preserved.
+win_tz_old = (
+    "    DWORD r;\n"
+    "    TIME_ZONE_INFORMATION t;\n"
+    "    r = GetTimeZoneInformation(&t);\n"
+    "    if (r == TIME_ZONE_ID_INVALID)\n"
+    "        return 0;\n"
+    "    if (r == TIME_ZONE_ID_DAYLIGHT)\n"
+    "         return (int)(t.Bias + t.DaylightBias);\n"
+    "    return (int)t.Bias;"
+)
+win_tz_new = (
+    "    DWORD r; TIME_ZONE_INFORMATION t; uint64_t qjs_nt = GetTickCount64();\n"
+    "#ifdef _MSC_VER\n"
+    "    static __declspec(thread) uint64_t qjs_wtz_t; static __declspec(thread) int qjs_wtz_b; static __declspec(thread) uint8_t qjs_wtz_ok;\n"
+    "#else\n"
+    "    static _Thread_local uint64_t qjs_wtz_t; static _Thread_local int qjs_wtz_b; static _Thread_local uint8_t qjs_wtz_ok;\n"
+    "#endif\n"
+    "    if (likely(qjs_wtz_ok && qjs_nt == qjs_wtz_t)) return qjs_wtz_b;\n"
+    "    r = GetTimeZoneInformation(&t); qjs_wtz_b = (r == TIME_ZONE_ID_INVALID) ? 0 : (r == TIME_ZONE_ID_DAYLIGHT ? (int)(t.Bias + t.DaylightBias) : (int)t.Bias); qjs_wtz_t = qjs_nt; qjs_wtz_ok = 1; return qjs_wtz_b;"
+)
+if patched.count(win_tz_old) != 1:
+    raise ValueError("Win32 getTimezoneOffset anchor changed")
+patched = patched.replace(win_tz_old, win_tz_new, 1)
+fixes.append(
+    dict(
+        mechanism="Win32 GetTickCount64-guarded getTimezoneOffset bias cache (KERNEL32.dll only)",
+        source="tools/common/backports/backport-core.py",
+    )
+)
+
+# W4B: Route js_compile_regexp through TLS compiled-bytecode cache.
+re_compile_decl_old = (
+    "static JSValue js_compile_regexp(JSContext *ctx, JSValueConst pattern,\n"
+    "                                 JSValueConst flags)\n{"
+)
+re_compile_decl_new = (
+    "static uint8_t *qjs_lre_compile_cached(int *, char *, int, const char *, size_t, int, JSContext *); static JSValue js_compile_regexp(JSContext *ctx, JSValueConst pattern,\n"
+    "                                 JSValueConst flags)\n{"
+)
+re_compile_old = (
+    "    re_bytecode_buf = lre_compile(&re_bytecode_len, error_msg,\n"
+    "                                  sizeof(error_msg), str, len, re_flags, ctx);"
+)
+re_compile_new = (
+    "    re_bytecode_buf = qjs_lre_compile_cached(&re_bytecode_len, error_msg,\n"
+    "                                  sizeof(error_msg), str, len, re_flags, ctx);"
+)
+if patched.count(re_compile_decl_old) != 1 or patched.count(re_compile_old) != 1:
+    raise ValueError("js_compile_regexp cache anchor changed")
+patched = patched.replace(re_compile_decl_old, re_compile_decl_new, 1).replace(
+    re_compile_old, re_compile_new, 1
+)
+fixes.append(
+    dict(
+        mechanism="TLS compiled-RegExp bytecode cache in js_compile_regexp",
+        source="src/common/internal/framework-fastpaths.inc",
+    )
+)
+
+# W5B: Fast multi-arg 8-bit String.fromCharCode avoiding StringBuffer/realloc.
+from_cc_old = (
+    "static JSValue js_string_fromCharCode(JSContext *ctx, JSValueConst this_val,\n"
+    "                                      int argc, JSValueConst *argv)\n"
+    "{\n"
+    "    int i;\n"
+    "    StringBuffer b_s, *b = &b_s;"
+)
+from_cc_new = (
+    "static JSValue qjs_string_from_char_code_fast(JSContext *ctx, int argc, JSValueConst *argv); static JSValue js_string_fromCharCode(JSContext *ctx, JSValueConst this_val,\n"
+    "                                      int argc, JSValueConst *argv)\n"
+    "{\n"
+    "    int i; { JSValue fast_fc = qjs_string_from_char_code_fast(ctx, argc, argv); if (!JS_IsUninitialized(fast_fc)) return fast_fc; }\n"
+    "    StringBuffer b_s, *b = &b_s;"
+)
+if patched.count(from_cc_old) != 1:
+    raise ValueError("js_string_fromCharCode fast-path anchor changed")
+patched = patched.replace(from_cc_old, from_cc_new, 1)
+fixes.append(
+    dict(
+        mechanism="Multi-arg 8-bit String.fromCharCode fast path",
+        source="src/common/internal/framework-fastpaths.inc",
+    )
+)
+
+# W6A-3: Fast {value, done} / {done, value} unpack in JS_IteratorNext.
+iter_unpack_old = (
+    "    } else {\n"
+    "        done_val = JS_GetProperty(ctx, obj, JS_ATOM_done);\n"
+    "        if (JS_IsException(done_val))\n"
+    "            goto fail;\n"
+    "        *pdone = JS_ToBoolFree(ctx, done_val);\n"
+    "        value = JS_UNDEFINED;\n"
+    "        if (!*pdone) {\n"
+    "            value = JS_GetProperty(ctx, obj, JS_ATOM_value);\n"
+    "        }\n"
+    "        JS_FreeValue(ctx, obj);\n"
+    "        return value;\n"
+    "    }"
+)
+iter_unpack_new = (
+    "    } else { if (likely(qjs_iterator_unpack_fast(obj, &value, pdone))) { JS_FreeValue(ctx, obj); return value; }\n"
+    "        done_val = JS_GetProperty(ctx, obj, JS_ATOM_done);\n"
+    "        if (JS_IsException(done_val))\n"
+    "            goto fail;\n"
+    "        *pdone = JS_ToBoolFree(ctx, done_val);\n"
+    "        value = JS_UNDEFINED;\n"
+    "        if (!*pdone) {\n"
+    "            value = JS_GetProperty(ctx, obj, JS_ATOM_value);\n"
+    "        }\n"
+    "        JS_FreeValue(ctx, obj);\n"
+    "        return value;\n"
+    "    }"
+)
+iter_decl_old = (
+    "static JSValue JS_IteratorNext(JSContext *ctx, JSValueConst enum_obj,\n"
+    "                               JSValueConst method,"
+)
+iter_decl_new = (
+    "static bool qjs_iterator_unpack_fast(JSValueConst obj, JSValue *out_val, int *pdone); static JSValue JS_IteratorNext(JSContext *ctx, JSValueConst enum_obj,\n"
+    "                               JSValueConst method,"
+)
+if patched.count(iter_unpack_old) != 1 or patched.count(iter_decl_old) != 1:
+    raise ValueError("JS_IteratorNext fast-path anchor changed")
+patched = patched.replace(iter_decl_old, iter_decl_new, 1).replace(
+    iter_unpack_old, iter_unpack_new, 1
+)
+fixes.append(
+    dict(
+        mechanism="Fast {value,done} unpack in JS_IteratorNext",
+        source="src/common/internal/framework-fastpaths.inc",
+    )
+)
+
+# Tier 1 Cuts F & G: normalize() ASCII fastpath, direct C RegExp test/replace/match/split,
+# dense fast-array reduce/reduceRight, and Proxy.has invariant fast-skip.
+norm_old = (
+    "static JSValue js_string_normalize(JSContext *ctx, JSValueConst this_val,\n"
+    "                                   int argc, JSValueConst *argv)\n"
+    "{\n"
+)
+norm_new = (
+    "static JSValue qjs_string_normalize_ascii_fast(JSContext *ctx, JSValueConst val, int argc, JSValueConst *argv);\n"
+    "static JSValue js_string_normalize(JSContext *ctx, JSValueConst this_val,\n"
+    "                                   int argc, JSValueConst *argv) {\n"
+)
+norm_body_old = (
+    "    val = JS_ToStringCheckObject(ctx, this_val);\n"
+    "    if (JS_IsException(val))\n"
+    "        return val;\n"
+    "    buf = NULL; // appease bogus -Wmaybe-uninitialized warning"
+)
+norm_body_new = (
+    "    val = JS_ToStringCheckObject(ctx, this_val);\n"
+    "    if (JS_IsException(val))\n"
+    "        return val;\n"
+    "    { JSValue _nf = qjs_string_normalize_ascii_fast(ctx, val, argc, argv); if (!JS_IsUninitialized(_nf)) return _nf; } buf = NULL;"
+)
+assert norm_old.count("\n") == norm_new.count("\n")
+assert norm_body_old.count("\n") == norm_body_new.count("\n")
+if patched.count(norm_old) != 1 or patched.count(norm_body_old) != 1:
+    raise ValueError("js_string_normalize anchor changed")
+patched = patched.replace(norm_old, norm_new, 1).replace(norm_body_old, norm_body_new, 1)
+
+arr_red_old = (
+    "static JSValue js_array_reduce(JSContext *ctx, JSValueConst this_val,\n"
+    "                               int argc, JSValueConst *argv, int special)\n"
+    "{\n"
+)
+arr_red_new = (
+    "static JSValue qjs_array_reduce_fast(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv, int special);\n"
+    "static JSValue js_array_reduce(JSContext *ctx, JSValueConst this_val,\n"
+    "                               int argc, JSValueConst *argv, int special) {\n"
+)
+arr_red_body_old = "    acc = JS_UNDEFINED;\n    val = JS_UNDEFINED;"
+arr_red_body_new = (
+    "    { JSValue _ar = qjs_array_reduce_fast(ctx, this_val, argc, argv, special); if (!JS_IsUninitialized(_ar)) return _ar; }\n"
+    "    acc = JS_UNDEFINED; val = JS_UNDEFINED;"
+)
+assert arr_red_old.count("\n") == arr_red_new.count("\n")
+assert arr_red_body_old.count("\n") == arr_red_body_new.count("\n")
+if patched.count(arr_red_old) != 1 or patched.count(arr_red_body_old) != 1:
+    raise ValueError("js_array_reduce anchor changed")
+patched = patched.replace(arr_red_old, arr_red_new, 1).replace(
+    arr_red_body_old, arr_red_body_new, 1
+)
+
+fixes.append(
+    dict(
+        mechanism="Tier 1 Cuts E-G & OP_append spread: ASCII char cache, split(''), normalize ASCII, direct C RegExp test/replace/match/split, dense reduce, dense OP_append",
+        source="src/common/internal/framework-fastpaths.inc",
+    )
+)
+
+append_old = (
+    "static __exception int js_append_enumerate(JSContext *ctx, JSValue *sp)\n"
+    "{\n"
+    "    JSValue iterator, enumobj, method, value;\n"
+)
+append_new = (
+    "static int qjs_append_fast_array(JSContext *ctx, JSValue *sp);\n"
+    "static __exception int js_append_enumerate(JSContext *ctx, JSValue *sp) {\n"
+    "    JSValue iterator, enumobj, method, value; { int _fa = qjs_append_fast_array(ctx, sp); if (likely(_fa != 0)) return _fa > 0 ? 0 : -1; }\n"
+)
+assert append_old.count("\n") == append_new.count("\n")
+if patched.count(append_old) != 1:
+    raise ValueError("js_append_enumerate anchor changed")
+patched = patched.replace(append_old, append_new, 1)
 
 if args.debugger:
     from debugger import core_overlay as debugger_overlay

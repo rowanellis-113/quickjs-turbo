@@ -122,7 +122,7 @@ def _inject_property_ic_win64(masm_lines, gas_lines, build, layout, source):
 
     # GAS short-jumps in PropertyCold/PrimitiveEq widen by +4B each when routed to .qjscold helpers;
     # pad GAS only so M1/M2/M3/BorrowedField preserve exact 64B alignment (MASM forward jumps are already 6B NEAR).
-    pic_pad = 56 if layout["offsets"].get("JSRuntime.drc_ok") is not None else 60
+    pic_pad = 48 if layout["offsets"].get("JSRuntime.drc_ok") is not None else 52
     masm_pic = [".qjscold SEGMENT ALIGN(16) 'CODE'"]
     masm_pdata = [".pdata$zzqjscold SEGMENT ALIGN(4) READONLY 'DATA'"]
     gas_pic = ['.section .qjscold,"xr"', f".fill {pic_pad}, 1, 0x90"]
@@ -1127,6 +1127,11 @@ def _inject_fast_ops_win64(masm_lines, gas_lines, upstream, layout):
     str_size = layout["sizes"]["JSString"]
     str_kind_byte, str_kind_mask = layout["bits"]["JSString.kind"][0]
     str_kind_mask3 = str_kind_mask * 3
+    str_hash_next_off = layout["offsets"]["JSString.hash_next"]
+    func_home_off = layout["offsets"]["JSObject.u.func.home_object"]
+    cls_bc_func = layout["constants"]["JS_CLASS_BYTECODE_FUNCTION"]
+    js_atom_private_brand = atom_id["Private_brand"]
+    has_shape_prefix = prefix_rc and mask_off == 24 and shape_hash_off == 56
     drc_off = layout["offsets"].get("JSRuntime.drc_ok")
     html_byte, html_mask = layout["bits"]["JSObject.is_HTMLDDA"][0]
     cproto_off = layout["offsets"]["JSObject.u.cfunc.cproto"]
@@ -1162,13 +1167,21 @@ def _inject_fast_ops_win64(masm_lines, gas_lines, upstream, layout):
         "EXTERN JS_Win64ArrayFrom:PROC",
         "EXTERN JS_Win64Object:PROC",
         "EXTERN JS_Win64DefineField:PROC",
+        "EXTERN JS_Win64InstanceOf:PROC",
         "EXTERN JS_Win64GetPrivateField:PROC",
         "EXTERN JS_Win64PutPrivateField:PROC",
         "EXTERN JS_Win64DefinePrivateField:PROC",
         "EXTERN JS_Win64GetArrayElStrObj:PROC",
         "EXTERN JS_Win64PutArrayElStrObj:PROC",
         "EXTERN JS_FastForInNext:PROC",
+        "EXTERN JS_FastForInStart:PROC",
         "EXTERN JS_FastForOfStart:PROC",
+        "EXTERN JS_FastCopyDataProperties:PROC",
+        "EXTERN JS_FastIn:PROC",
+        "EXTERN JS_FastFClosure8:PROC",
+        "EXTERN JS_FastCheckBrand:PROC",
+        "EXTERN JS_FastAddBrand:PROC",
+        "EXTERN JS_FastPutArrayElRcFree:PROC",
         "EXTERN JS_FastDelete:PROC",
         "EXTERN JS_FastPutObjectIntEl:PROC",
         "EXTERN JS_FastNullProto:PROC",
@@ -1179,6 +1192,7 @@ def _inject_fast_ops_win64(masm_lines, gas_lines, upstream, layout):
         "JS_Win64GetArrayElStrKey PROTO",
         "JS_Win64PutArrayElObjInt PROTO",
         "JS_Win64PutArrayElStrKey PROTO",
+        "JS_Win64PutArrayElRcFree PROTO",
         "JS_Win64GetField2Prim PROTO",
         "JS_Win64HostLeafAsm PROTO",
         "JS_Win64FloatIncLoc PROTO",
@@ -1440,18 +1454,41 @@ def _inject_fast_ops_win64(masm_lines, gas_lines, upstream, layout):
                 raise ValueError(f"Review Win64 inc/dec handler shape for {op_lbl}{suffix}")
             lines_ref[idx + off_cmp + 1] = jprefix + target
 
-    # Route strict_eq/strict_neq non-object fallback -> JS_Win64StrictEqString.
-    for lines_ref, suffix, jprefix in (
-        (masm_lines, "::", "jne NEAR PTR "),
-        (gas_lines, ":", "jne "),
+    # Route strict_eq/strict_neq non-object and ref-vs-ref fallback -> JS_Win64StrictEqString.
+    for lines_ref, suffix, jne_prefix, js_prefix in (
+        (masm_lines, "::", "jne NEAR PTR ", "js NEAR PTR "),
+        (gas_lines, ":", "jne ", "js "),
     ):
+        idx_lhs = lines_ref.index("interp_win64_strict_lhs_imm" + suffix)
+        if (
+            lines_ref[idx_lhs + 1].strip() != "test edx, edx"
+            or lines_ref[idx_lhs + 2].strip() != "js interp_win64_strict_c"
+        ):
+            raise ValueError(f"Review Win64 strict_eq lhs edge ({suffix})")
+        lines_ref[idx_lhs + 2] = js_prefix + "JS_Win64StrictEqString"
         idx = lines_ref.index("interp_win64_strict_rhs" + suffix)
         if (
             lines_ref[idx + 1].strip() != "cmp edx, -1"
             or lines_ref[idx + 2].strip() != "jne interp_win64_strict_c"
+            or lines_ref[idx + 3].strip() != "test eax, eax"
+            or lines_ref[idx + 4].strip() != "js interp_win64_strict_c"
         ):
             raise ValueError(f"Review Win64 strict_eq rhs edge ({suffix})")
-        lines_ref[idx + 2] = jprefix + "JS_Win64StrictEqString"
+        lines_ref[idx + 2] = jne_prefix + "JS_Win64StrictEqString"
+        lines_ref[idx + 4] = js_prefix + "JS_Win64StrictEqString"
+
+    # Route dense array overwrite of rc==1 element -> JS_Win64PutArrayElRcFree.
+    for lines_ref, jmp_prefix in ((masm_lines, "jmp NEAR PTR "), (gas_lines, "jmp ")):
+        idx = next(
+            i
+            for i, line in enumerate(lines_ref)
+            if line.strip() in ("interp_put_array_el_rc_free:", "interp_put_array_el_rc_free::")
+        )
+        if lines_ref[idx + 1].strip() not in ("jmp interp_slow", "jmp NEAR PTR interp_slow"):
+            raise ValueError(
+                f"Review Win64 interp_put_array_el_rc_free shape: {lines_ref[idx + 1]}"
+            )
+        lines_ref[idx + 1] = jmp_prefix + "JS_Win64PutArrayElRcFree"
 
     # Route rc==1 string/rope OP_drop -> JS_Win64SlowDropRc1 (direct js_hybrid_drop_string1 leaf).
     if drc_off is not None:
@@ -2327,16 +2364,206 @@ def _inject_fast_ops_win64(masm_lines, gas_lines, upstream, layout):
         ("array_from", "JS_Win64ArrayFromEntry", fast_c_op("JS_Win64ArrayFrom", "arrfrom")),
         ("object", "JS_Win64ObjectEntry", fast_c_op("JS_Win64Object", "obj")),
         ("define_field", "JS_Win64DefineFieldEntry", fast_c_op("JS_Win64DefineField", "deffield")),
+        ("instanceof", "JS_Win64InstanceOfEntry", fast_c_op("JS_Win64InstanceOf", "instof", True)),
         (
-            "get_private_field",
-            "JS_Win64GetPrivateFieldEntry",
-            fast_c_op("JS_Win64GetPrivateField", "getpriv"),
+            "close_loc",
+            "JS_Win64CloseLoc",
+            [
+                f"mov rax, QWORD PTR [rbp+{layout['offsets']['JSStackFrame.var_refs']}]",
+                "test rax, rax",
+                "jz win64_close_loc_ok",
+                f"movzx ecx, WORD PTR [rbp+{layout['offsets']['JSStackFrame.var_ref_count']}]",
+                "test ecx, ecx",
+                "jz win64_close_loc_ok",
+                "cmp ecx, 4",
+                "ja interp_slow",
+                "win64_close_loc_scan:",
+                "cmp QWORD PTR [rax], 0",
+                "jne interp_slow",
+                "add rax, 8",
+                "dec ecx",
+                "jnz win64_close_loc_scan",
+                "win64_close_loc_ok:",
+                "add r12, 3",
+                "movzx eax, BYTE PTR [r12]",
+                "jmp QWORD PTR [rdi+rax*8]",
+            ],
+        ),
+    ]
+
+    def shape_probe_asm(prefix, miss_lbl):
+        return [
+            f"mov r10, QWORD PTR [r8+{obj_shape_off}]",
+            "mov ecx, DWORD PTR [r10+24]",
+            "lea r11, [r10+rcx*4+60]",
+            "inc ecx",
+            "mov edx, r9d",
+            "mov rax, 7046029254386353131",
+            "imul rdx, rax",
+            "shr rdx, 32",
+            "imul rdx, rcx",
+            "shr rdx, 32",
+            "neg rdx",
+            "mov ecx, DWORD PTR [r11+rdx*4-4]",
+            prefix + "_probe:",
+            "test ecx, ecx",
+            "jz " + miss_lbl,
+            "lea rax, [r11+rcx*8-8]",
+            "cmp DWORD PTR [rax+4], r9d",
+            "je " + prefix + "_found",
+            "mov ecx, DWORD PTR [rax]",
+            "and ecx, 67108863",
+            "jmp " + prefix + "_probe",
+            prefix + "_found:",
+        ]
+
+    get_priv_body = (
+        [
+            "cmp DWORD PTR [r13-24], -1",
+            "jne win64_get_priv_c",
+            "cmp DWORD PTR [r13-8], -8",
+            "jne win64_get_priv_c",
+            "mov r8, QWORD PTR [r13-32]",
+            f"cmp DWORD PTR [r8{rc_disp}], 1",
+            "jle win64_get_priv_c",
+            "mov r10, QWORD PTR [r13-16]",
+            f"cmp DWORD PTR [r10{rc_disp}], 1",
+            "jle win64_get_priv_c",
+            "mov eax, DWORD PTR [r10+4]",
+            "shr eax, 30",
+            "cmp eax, 3",
+            "jne win64_get_priv_c",
+            f"mov r9d, DWORD PTR [r10+{str_hash_next_off}]",
+            *shape_probe_asm("win64_get_priv", "win64_get_priv_c"),
+            "test DWORD PTR [rax], 3221225472",
+            "jnz win64_get_priv_c",
+            "dec ecx",
+            "shl rcx, 4",
+            f"mov r10, QWORD PTR [r8+{obj_prop_off}]",
+            "mov rax, QWORD PTR [r10+rcx]",
+            "mov rdx, QWORD PTR [r10+rcx+8]",
+            "test edx, edx",
+            "jns win64_get_priv_noref",
+            f"inc DWORD PTR [rax{rc_disp}]",
+            "win64_get_priv_noref:",
+            f"dec DWORD PTR [r8{rc_disp}]",
+            "mov r10, QWORD PTR [r13-16]",
+            f"dec DWORD PTR [r10{rc_disp}]",
+            "mov QWORD PTR [r13-32], rax",
+            "mov QWORD PTR [r13-24], rdx",
+            "sub r13, 16",
+            *dispatch,
+            "win64_get_priv_c:",
+            *fast_c_op("JS_Win64GetPrivateField", "getpriv"),
+        ]
+        if has_shape_prefix
+        else fast_c_op("JS_Win64GetPrivateField", "getpriv")
+    )
+
+    put_priv_body = (
+        [
+            "cmp DWORD PTR [r13-40], -1",
+            "jne win64_put_priv_c",
+            "cmp DWORD PTR [r13-8], -8",
+            "jne win64_put_priv_c",
+            "mov r8, QWORD PTR [r13-48]",
+            f"cmp DWORD PTR [r8{rc_disp}], 1",
+            "jle win64_put_priv_c",
+            "mov r10, QWORD PTR [r13-16]",
+            f"cmp DWORD PTR [r10{rc_disp}], 1",
+            "jle win64_put_priv_c",
+            "mov eax, DWORD PTR [r10+4]",
+            "shr eax, 30",
+            "cmp eax, 3",
+            "jne win64_put_priv_c",
+            f"mov r9d, DWORD PTR [r10+{str_hash_next_off}]",
+            *shape_probe_asm("win64_put_priv", "win64_put_priv_c"),
+            "test DWORD PTR [rax], 3221225472",
+            "jnz win64_put_priv_c",
+            "dec ecx",
+            "shl rcx, 4",
+            f"mov r10, QWORD PTR [r8+{obj_prop_off}]",
+            "add r10, rcx",
+            "cmp DWORD PTR [r10+8], 0",
+            "jns win64_put_priv_store",
+            "mov rax, QWORD PTR [r10]",
+            "cmp rax, r8",
+            "je win64_put_priv_c",
+            f"cmp DWORD PTR [rax{rc_disp}], 1",
+            "jle win64_put_priv_c",
+            f"dec DWORD PTR [rax{rc_disp}]",
+            "win64_put_priv_store:",
+            "mov rax, QWORD PTR [r13-32]",
+            "mov rdx, QWORD PTR [r13-24]",
+            "mov QWORD PTR [r10], rax",
+            "mov QWORD PTR [r10+8], rdx",
+            f"dec DWORD PTR [r8{rc_disp}]",
+            "mov r10, QWORD PTR [r13-16]",
+            f"dec DWORD PTR [r10{rc_disp}]",
+            "sub r13, 48",
+            *dispatch,
+            "win64_put_priv_c:",
+            *fast_c_op("JS_Win64PutPrivateField", "putpriv"),
+        ]
+        if has_shape_prefix
+        else fast_c_op("JS_Win64PutPrivateField", "putpriv")
+    )
+
+    chk_brand_body = (
+        [
+            "cmp DWORD PTR [r13-24], -1",
+            "jne win64_chk_brand_c",
+            "cmp DWORD PTR [r13-8], -1",
+            "jne win64_chk_brand_c",
+            "mov r8, QWORD PTR [r13-16]",
+            f"cmp WORD PTR [r8+{obj_class_off}], {cls_bc_func}",
+            "jne win64_chk_brand_c",
+            f"mov r8, QWORD PTR [r8+{func_home_off}]",
+            "test r8, r8",
+            "jz win64_chk_brand_c",
+            f"mov r9d, {js_atom_private_brand}",
+            *shape_probe_asm("win64_chk_brand_home", "win64_chk_brand_c"),
+            "test DWORD PTR [rax], 3221225472",
+            "jnz win64_chk_brand_c",
+            "dec ecx",
+            "shl rcx, 4",
+            f"mov r10, QWORD PTR [r8+{obj_prop_off}]",
+            "cmp DWORD PTR [r10+rcx+8], -8",
+            "jne win64_chk_brand_c",
+            "mov r10, QWORD PTR [r10+rcx]",
+            "mov eax, DWORD PTR [r10+4]",
+            "shr eax, 30",
+            "cmp eax, 3",
+            "jne win64_chk_brand_c",
+            f"mov r9d, DWORD PTR [r10+{str_hash_next_off}]",
+            "mov r8, QWORD PTR [r13-32]",
+            *shape_probe_asm("win64_chk_brand_obj", "win64_chk_brand_c"),
+            *dispatch,
+            "win64_chk_brand_c:",
+            *fast_c_op("JS_FastCheckBrand", "chkbrand", True),
+        ]
+        if has_shape_prefix
+        else fast_c_op("JS_FastCheckBrand", "chkbrand", True)
+    )
+
+    extra_ops += [
+        (
+            "for_in_start",
+            "JS_Win64ForInStartEntry",
+            fast_c_op("JS_FastForInStart", "forinstart", True),
         ),
         (
-            "put_private_field",
-            "JS_Win64PutPrivateFieldEntry",
-            fast_c_op("JS_Win64PutPrivateField", "putpriv"),
+            "copy_data_properties",
+            "JS_Win64CopyDataPropertiesEntry",
+            fast_c_op("JS_FastCopyDataProperties", "copydataprops", True),
         ),
+        ("in", "JS_Win64InEntry", fast_c_op("JS_FastIn", "in", True)),
+        ("fclosure", "JS_Win64FClosureEntry", fast_c_op("JS_FastFClosure8", "fclosure", True)),
+        ("fclosure8", "JS_Win64FClosure8Entry", fast_c_op("JS_FastFClosure8", "fclosure8", True)),
+        ("add_brand", "JS_Win64AddBrandEntry", fast_c_op("JS_FastAddBrand", "addbrand", True)),
+        ("check_brand", "JS_Win64CheckBrandEntry", chk_brand_body),
+        ("get_private_field", "JS_Win64GetPrivateFieldEntry", get_priv_body),
+        ("put_private_field", "JS_Win64PutPrivateFieldEntry", put_priv_body),
         (
             "define_private_field",
             "JS_Win64DefinePrivateFieldEntry",
@@ -2566,6 +2793,10 @@ def _inject_fast_ops_win64(masm_lines, gas_lines, upstream, layout):
                 "jne interp_slow",
                 *fast_c_op("JS_Win64PutArrayElStrObj", "paeskobj", True),
             ],
+        ),
+        (
+            "JS_Win64PutArrayElRcFree",
+            fast_c_op("JS_FastPutArrayElRcFree", "putarrrcfree", True),
         ),
         (
             "JS_Win64GetField2Prim",
@@ -2812,7 +3043,7 @@ def _inject_fast_ops_win64(masm_lines, gas_lines, upstream, layout):
                 "jmp interp_primitive_eq_store",
                 "win64_seq_lhs_str_other:",
                 "test edx, edx",
-                "js interp_win64_strict_c",
+                "js win64_seq_diff_ref",
                 "mov r8, QWORD PTR [r13-32]",
                 f"cmp DWORD PTR [r8{rc_disp}], 1",
                 "jle interp_win64_strict_c",
@@ -2820,14 +3051,75 @@ def _inject_fast_ops_win64(masm_lines, gas_lines, upstream, layout):
                 "xor eax, eax",
                 "jmp interp_primitive_eq_store",
                 "win64_seq_check_rhs:",
+                "cmp eax, -8",
+                "jne win64_seq_check_rhs_str",
+                "cmp edx, -8",
+                "jne win64_seq_diff_ref",
+                "mov r8, QWORD PTR [r13-32]",
+                "mov r9, QWORD PTR [r13-16]",
+                "cmp r8, r9",
+                "jne win64_seq_sym_diff",
+                f"cmp DWORD PTR [r8{rc_disp}], 2",
+                "jle interp_win64_strict_c",
+                f"sub DWORD PTR [r8{rc_disp}], 2",
+                "jmp interp_primitive_eq_true",
+                "win64_seq_sym_diff:",
+                f"cmp DWORD PTR [r8{rc_disp}], 1",
+                "jle interp_win64_strict_c",
+                f"cmp DWORD PTR [r9{rc_disp}], 1",
+                "jle interp_win64_strict_c",
+                f"dec DWORD PTR [r8{rc_disp}]",
+                f"dec DWORD PTR [r9{rc_disp}]",
+                "xor eax, eax",
+                "jmp interp_primitive_eq_store",
+                "win64_seq_check_rhs_str:",
                 "cmp edx, -7",
-                "jne interp_win64_strict_c",
+                "jne win64_seq_diff_ref",
                 "test eax, eax",
-                "js interp_win64_strict_c",
+                "js win64_seq_diff_ref",
                 "mov r9, QWORD PTR [r13-16]",
                 f"cmp DWORD PTR [r9{rc_disp}], 1",
                 "jle interp_win64_strict_c",
                 f"dec DWORD PTR [r9{rc_disp}]",
+                "xor eax, eax",
+                "jmp interp_primitive_eq_store",
+                "win64_seq_diff_ref:",
+                "cmp eax, edx",
+                "je interp_win64_strict_c",
+                "test eax, eax",
+                "jns win64_seq_diff_chk_r",
+                "cmp eax, -1",
+                "je win64_seq_diff_l_rc",
+                "cmp eax, -7",
+                "je win64_seq_diff_l_rc",
+                "cmp eax, -8",
+                "jne interp_win64_strict_c",
+                "win64_seq_diff_l_rc:",
+                "mov r8, QWORD PTR [r13-32]",
+                f"cmp DWORD PTR [r8{rc_disp}], 1",
+                "jle interp_win64_strict_c",
+                "win64_seq_diff_chk_r:",
+                "test edx, edx",
+                "jns win64_seq_diff_commit",
+                "cmp edx, -1",
+                "je win64_seq_diff_r_rc",
+                "cmp edx, -7",
+                "je win64_seq_diff_r_rc",
+                "cmp edx, -8",
+                "jne interp_win64_strict_c",
+                "win64_seq_diff_r_rc:",
+                "mov r9, QWORD PTR [r13-16]",
+                f"cmp DWORD PTR [r9{rc_disp}], 1",
+                "jle interp_win64_strict_c",
+                "win64_seq_diff_commit:",
+                "test eax, eax",
+                "jns win64_seq_diff_rel_r",
+                f"dec DWORD PTR [r8{rc_disp}]",
+                "win64_seq_diff_rel_r:",
+                "test edx, edx",
+                "jns win64_seq_diff_false",
+                f"dec DWORD PTR [r9{rc_disp}]",
+                "win64_seq_diff_false:",
                 "xor eax, eax",
                 "jmp interp_primitive_eq_store",
             ],

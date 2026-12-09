@@ -223,8 +223,26 @@ static no_inline intptr_t FRAME_RE_EXEC_NAME(REExecContext *s, uint8_t **capture
             val = get_u32(pc);
             pc += 4;
             goto test_char;
+#if defined(FRAME_RE_CBUF_TYPE) && FRAME_RE_CBUF_TYPE == 0
+            RE_VM_CASE(char)
+            {
+                if (unlikely(cptr >= cbuf_end || *cptr != get_u16(pc)))
+                    goto no_match;
+                cptr++;
+                pc += 2;
+                while (*pc == REOP_char) {
+                    if (unlikely(cptr >= cbuf_end || *cptr != get_u16(pc + 1)))
+                        goto no_match;
+                    cptr++;
+                    pc += 3;
+                }
+            }
+            RE_VM_NEXT();
+            RE_VM_CASE(char_i)
+#else
             RE_VM_CASE(char)
             RE_VM_CASE(char_i)
+#endif
             val = get_u16(pc);
             pc += 2;
         test_char:
@@ -308,28 +326,31 @@ static no_inline intptr_t FRAME_RE_EXEC_NAME(REExecContext *s, uint8_t **capture
                 val = get_u32(pc);
                 pc += 4;
 #if defined(FRAME_RE_CBUF_TYPE) && FRAME_RE_CBUF_TYPE == 0
-                /* Greedy byte class: SPLIT next, RANGE, GOTO back to this split.
-                   The lower frame holds the first retry position; an adjacent frame
-                   enumerates the rest in descending order. Both have ordinary
-                   split-frame layout so lookahead can discard them normally. */
-                if (opcode == REOP_split_next_first && val >= 12 && val <= 24 &&
-                    (size_t)(s->bytecode_end - pc) > val && pc[0] == REOP_range) {
-                    unsigned n = get_u16(pc + 1);
+                /* W5A: Greedy single-byte-atom '*' loop: SPLIT_NEXT_FIRST +exit, ATOM, GOTO back.
+                   Covers REOP_dot, REOP_any, REOP_range (n<=24), and REOP_range32 (n<=16)
+                   with 256-bit bitmap scan + batched interrupt polling + <=2 backtrack frames. */
+                if (opcode == REOP_split_next_first && val >= 6 && val <= 136 &&
+                    (size_t)(s->bytecode_end - pc) > val) {
                     const uint8_t *exit_pc = pc + val;
-                    if (val == 8 + 4 * n && exit_pc[-5] == REOP_goto &&
-                        get_u32(exit_pc - 4) == 0u - (val + 5)) {
-                        const uint8_t *first = cptr;
-                        while (cptr < cbuf_end) {
-                            unsigned i = 0;
-                            c = *cptr;
-                            while (i < n && c > get_u16(pc + 5 + 4 * i))
-                                i++;
-                            if (i == n || c < get_u16(pc + 3 + 4 * i))
-                                break;
-                            cptr++;
-                            if (lre_poll_timeout(s))
-                                return LRE_RET_TIMEOUT;
+                    uint8_t atom_op = pc[0];
+                    bool match_star = false;
+                    if (exit_pc[-5] == REOP_goto && get_u32(exit_pc - 4) == 0u - (val + 5)) {
+                        if ((atom_op == REOP_dot || atom_op == REOP_any) && val == 6) {
+                            match_star = true;
+                        } else if (atom_op == REOP_range && val >= 12) {
+                            unsigned n = get_u16(pc + 1);
+                            match_star = (n >= 1 && n <= 24 && val == 8 + 4 * n);
+                        } else if (atom_op == REOP_range32 && val >= 16) {
+                            unsigned n = get_u16(pc + 1);
+                            match_star = (n >= 1 && n <= 16 && val == 8 + 8 * n);
                         }
+                    }
+                    if (match_star) {
+                        const uint8_t *first = cptr;
+                        int scan_timeout = 0;
+                        cptr = lre_scan_atom_run8(s, pc, cptr, cbuf_end, &scan_timeout);
+                        if (unlikely(scan_timeout))
+                            return LRE_RET_TIMEOUT;
                         if (cptr != first) {
                             int slots = cptr - first > 1 ? 6 : 3;
                             CHECK_STACK_SPACE(slots);
@@ -365,24 +386,67 @@ static no_inline intptr_t FRAME_RE_EXEC_NAME(REExecContext *s, uint8_t **capture
                             RE_VM_NEXT();
                         }
                     }
-                } else if (opcode == REOP_split_goto_first && (int)val < 0 &&
-                           pc + 3 <= s->bytecode_end && pc[0] == REOP_save_end &&
-                           pc[1] < (uint32_t)s->capture_count && pc[2] == REOP_match) {
+                } else if (opcode == REOP_split_goto_first && (int)val < 0) {
                     const uint8_t *target = pc + (int)val;
-                    int handled = 0;
-                    cptr = lre_greedy_tail_scan8(s, target, pc, cptr, cbuf_end, &handled);
-                    if (handled != 0) {
-                        if (handled < 0)
-                            return handled;
-                        RE_VM_NEXT();
-                    }
-                    if (bp > s->stack_buf && sp == bp && bp[-3].ptr == pc &&
-                        bp[-1].bp.type == RE_EXEC_STATE_SPLIT) {
-                        bp[-2].ptr = (uint8_t *)cptr;
-                        pc = target;
-                        if (lre_poll_timeout(s))
-                            return LRE_RET_TIMEOUT;
-                        RE_VM_NEXT();
+                    if (pc + 3 <= s->bytecode_end && pc[0] == REOP_save_end &&
+                        pc[1] < (uint32_t)s->capture_count && pc[2] == REOP_match) {
+                        int handled = 0;
+                        cptr = lre_greedy_tail_scan8(s, target, pc, cptr, cbuf_end, &handled);
+                        if (handled != 0) {
+                            if (handled < 0)
+                                return handled;
+                            RE_VM_NEXT();
+                        }
+                        if (bp > s->stack_buf && sp == bp && bp[-3].ptr == pc &&
+                            bp[-1].bp.type == RE_EXEC_STATE_SPLIT) {
+                            bp[-2].ptr = (uint8_t *)cptr;
+                            pc = target;
+                            if (lre_poll_timeout(s))
+                                return LRE_RET_TIMEOUT;
+                            RE_VM_NEXT();
+                        }
+                    } else {
+                        /* W5A: Greedy single-byte-atom '+' loop anywhere in pattern:
+                           ATOM, SPLIT_GOTO_FIRST -back. Already matched 1 byte; scan the rest. */
+                        uint8_t atom_op = target[0];
+                        bool match_plus = false;
+                        if ((atom_op == REOP_dot || atom_op == REOP_any) && target == pc - 6) {
+                            match_plus = true;
+                        } else if (atom_op == REOP_range && target < pc - 8) {
+                            unsigned n = get_u16(target + 1);
+                            match_plus = (n >= 1 && n <= 24 && target + 3 + 4 * n == pc - 5);
+                        } else if (atom_op == REOP_range32 && target < pc - 12) {
+                            unsigned n = get_u16(target + 1);
+                            match_plus = (n >= 1 && n <= 16 && target + 3 + 8 * n == pc - 5);
+                        }
+                        if (match_plus) {
+                            const uint8_t *first = cptr;
+                            int scan_timeout = 0;
+                            cptr = lre_scan_atom_run8(s, target, cptr, cbuf_end, &scan_timeout);
+                            if (unlikely(scan_timeout))
+                                return LRE_RET_TIMEOUT;
+                            if (cptr != first) {
+                                int slots = cptr - first > 1 ? 6 : 3;
+                                CHECK_STACK_SPACE(slots);
+                                sp[0].ptr = (uint8_t *)pc;
+                                sp[1].ptr = (uint8_t *)first;
+                                sp[2].bp.val = bp - s->stack_buf;
+                                sp[2].bp.type = RE_EXEC_STATE_SPLIT;
+                                sp += 3;
+                                bp = sp;
+                                if (cptr - first > 1) {
+                                    sp[0].ptr = (uint8_t *)pc;
+                                    sp[1].ptr = (uint8_t *)(cptr - 1);
+                                    sp[2].bp.val = bp - s->stack_buf;
+                                    sp[2].bp.type = RE_EXEC_STATE_BYTE_RUN;
+                                    sp += 3;
+                                    bp = sp;
+                                }
+                            }
+                            if (lre_poll_timeout(s))
+                                return LRE_RET_TIMEOUT;
+                            RE_VM_NEXT();
+                        }
                     }
                 }
 #endif

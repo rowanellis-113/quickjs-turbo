@@ -3,6 +3,8 @@ name: Debugger
 on:
   push:
     branches: [main]
+    tags:
+      - "v*-turbo.*"
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -146,3 +148,105 @@ jobs:
           name: debugger-${{ matrix.os }}-timings
           path: ${{ runner.temp }}/qjs-debug/performance
           if-no-files-found: ignore
+
+  wasm32-wasi-debugger:
+    name: WebAssembly WASI serverless CDP (WASM32_TURBO · Wasmtime + Node)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+
+      - name: Install pinned WASI SDK 34, Wasmtime 48.0.11 & Ninja
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build xz-utils
+          TOOLS_DIR="$RUNNER_TEMP/wasm-tools"
+          mkdir -p "$TOOLS_DIR"
+          curl -fsSL https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-34/wasi-sdk-34.0-x86_64-linux.tar.gz \
+            | tar -xz -C "$TOOLS_DIR"
+          curl -fsSL https://github.com/bytecodealliance/wasmtime/releases/download/v48.0.11/wasmtime-v48.0.11-x86_64-linux.tar.xz \
+            | tar -xJ -C "$TOOLS_DIR"
+          echo "WASI_SDK=$TOOLS_DIR/wasi-sdk-34.0-x86_64-linux" >> "$GITHUB_ENV"
+          echo "WASMTIME=$TOOLS_DIR/wasmtime-v48.0.11-x86_64-linux/wasmtime" >> "$GITHUB_ENV"
+
+      - name: Build WASM32_TURBO QJS_DEBUGGER=ON & run Wasmtime + Node WASI CDP suites
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -S . -B build/wasi-debugger -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="${WASI_SDK}/share/cmake/wasi-sdk-p1.cmake" \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DQJS_DEBUGGER=ON \
+            -DQJS_WASI_REACTOR=ON \
+            -DQJS_BUILD_CLI=ON \
+            -DQJS_FRAME_BUILD_TESTS=ON \
+            -DQJS_ENABLE_INSTALL=OFF \
+            -DCMAKE_CROSSCOMPILING_EMULATOR="${WASMTIME}"
+          python3 -c 'import json; d = json.load(open("build/wasi-debugger/vm/interpreter-backend.json", encoding="utf-8")); assert d["effective"] == "WASM32_TURBO", d; print("Verified effective backend:", d["effective"])'
+          cmake --build build/wasi-debugger --parallel 4 --target \
+            interpreter-test-debugger_core \
+            interpreter-test-cdp_protocol \
+            interpreter-test-wasi_cdp_reactor \
+            qjs_wasi \
+            qjs_exe
+
+          # 1. Verify all 4 WASI debugger CTests are registered before running
+          FILTER='^(interpreter-debugger-core|interpreter-cdp-protocol|interpreter-wasi-cdp-reactor|interpreter-wasi-cdp-shipped)$'
+          ctest --test-dir build/wasi-debugger/vm -N -R "$FILTER" | python3 -c '
+          import re, sys
+          names = set(re.findall(r"Test\s+#\d+:\s+(\S+)", sys.stdin.read()))
+          expected = {
+              "interpreter-debugger-core",
+              "interpreter-cdp-protocol",
+              "interpreter-wasi-cdp-reactor",
+              "interpreter-wasi-cdp-shipped",
+          }
+          missing = sorted(expected - names)
+          assert not missing, f"Missing registered WASI debugger CTests: {missing} (got {sorted(names)})"
+          print(f"Verified {len(expected)}/{len(expected)} WASI debugger CTests registered")
+          '
+          ctest --test-dir build/wasi-debugger/vm --no-tests=error --output-on-failure -V -R "$FILTER"
+
+          # 2. Verify QJS_DEBUGGER=OFF shipped qjs.wasm does not import host CDP symbols
+          cmake -S . -B build/wasi-reactor-off -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="${WASI_SDK}/share/cmake/wasi-sdk-p1.cmake" \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DQJS_DEBUGGER=OFF \
+            -DQJS_WASI_REACTOR=ON \
+            -DQJS_BUILD_CLI=ON \
+            -DQJS_FRAME_BUILD_TESTS=ON \
+            -DQJS_ENABLE_INSTALL=OFF \
+            -DCMAKE_CROSSCOMPILING_EMULATOR="${WASMTIME}"
+          cmake --build build/wasi-reactor-off --parallel 4 --target qjs_wasi
+          ctest --test-dir build/wasi-reactor-off/vm --no-tests=error --output-on-failure -V \
+            -R '^interpreter-wasi-cdp-shipped-off$'
+
+          # 3. Cross-runtime verification: also run debugger_core & cdp_protocol directly on Node WASI
+          node -e '
+          const fs = require("fs");
+          const { WASI } = require("wasi");
+          async function runWasi(wasmPath, label) {
+            const wasi = new WASI({ version: "preview1", args: [wasmPath], env: {} });
+            const mod = await WebAssembly.compile(fs.readFileSync(wasmPath));
+            const inst = await WebAssembly.instantiate(mod, wasi.getImportObject());
+            const rc = wasi.start(inst);
+            if (rc && rc !== 0) {
+              console.error(label + " failed on Node WASI with exit=" + rc);
+              process.exit(rc);
+            }
+            console.log("NODE_WASI_OK " + label);
+          }
+          (async () => {
+            await runWasi(process.argv[1], "interpreter-test-debugger_core");
+            await runWasi(process.argv[2], "interpreter-test-cdp_protocol");
+          })().catch((err) => { console.error(err); process.exit(1); });
+          ' build/wasi-debugger/vm/interpreter-test-debugger_core \
+            build/wasi-debugger/vm/interpreter-test-cdp_protocol

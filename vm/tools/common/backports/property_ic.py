@@ -19,7 +19,7 @@ def private_types(text, conditional=False):
         ("    uint8_t is_hashed;", "uint8_t property_ic_refs[3];"),
         (
             "    JSRuntimeFinalizerState *finalizers;",
-            "uint64_t property_ic_epoch; uint32_t property_ic_mode, property_ic_gc_mode; struct JSPropertyIC *property_ic_list; uint32_t property_ic_warmup; struct JSPropertyICMegaEntry *property_ic_mega_cache; uint64_t property_ic_mega_epoch;",
+            "uint64_t property_ic_epoch; uint32_t property_ic_mode, property_ic_gc_mode; struct JSPropertyIC *property_ic_list; uint32_t property_ic_warmup; struct JSPropertyICMegaEntry *property_ic_mega_cache; uint64_t property_ic_mega_epoch; void *fast_cache_slots[8];",
         ),
         ("    char *source;\n} JSFunctionBytecode;", "struct JSPropertyIC *property_ic;"),
     ]

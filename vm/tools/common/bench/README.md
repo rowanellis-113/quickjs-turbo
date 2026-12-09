@@ -1,5 +1,41 @@
 # Benchmark & Memory Harnesses (`vm/tools/common/bench/`)
 
+## One-Command Benchmark Bootstrapper & Docker Environment (`bootstrap.py` & `docker/`)
+
+The fastest way for external developers and auditors to reproduce Native and WebAssembly benchmarks is the unified bootstrapper [`bootstrap.py`](bootstrap.py) — usable either inside the pre-configured multi-arch container [`docker/Dockerfile`](docker/Dockerfile) (bundles GCC 13, CMake/Ninja, Node.js `v24.13.0`, WASI SDK `34.0`, Wasmtime `v48.0.11`, Bellard QuickJS `2026-06-04`, plus pre-bundled offline `V8-v7`, `JetStream 3.0`, and 100 npm corpora) or directly on any bare-metal Linux, macOS, or Windows host.
+
+```sh
+# Option A: Docker (pull from GHCR or build with: docker build -f vm/tools/common/bench/docker/Dockerfile -t quickjs-turbo-bench .)
+IMAGE=ghcr.io/rowanellis-113/quickjs-turbo-bench
+
+# 1. Quick Native micro56 + V8-v7 comparison (~1 min, builds matched Turbo / PORTABLE / stock NG 0.17)
+docker run --rm --cpuset-cpus=2 -v "$PWD":/src -v qjs-bench-cache:/cache "$IMAGE" \
+  --suite v8,micro56 --mode native
+
+# 2. Full 4-suite benchmark (V8-v7 + micro56 + JetStream + 100 npm, Native + WASI, writes JSON + Markdown to ./bench-out)
+docker run --rm --cpuset-cpus=2 -v "$PWD":/src -v qjs-bench-cache:/cache -v "$PWD/bench-out":/out "$IMAGE" \
+  --suite all --mode all --blocks 2
+
+# 3. Fast offline smoke test (--only <slugs>, --jetstream-cases Air) or interactive shell (--shell)
+docker run --rm --network=none --cpuset-cpus=2 -v "$PWD":/src:ro -v qjs-bench-cache:/cache -v "$PWD/bench-out":/out "$IMAGE" \
+  --suite v8,jetstream,npm100 --mode all --runs 1 --jetstream-cases Air --only acorn,marked --blocks 1
+
+# Option B: Bare-metal host (Linux / macOS / Windows; zero downloads for micro56, auto-caches V8-v7, JetStream, WASI SDK & Wasmtime)
+python3 -B vm/tools/common/bench/bootstrap.py --suite v8,micro56 --mode native
+python3 -B vm/tools/common/bench/bootstrap.py --suite all --mode all --fetch-bellard --blocks 2
+```
+
+Key flags for `bootstrap.py`: `--suite {v8,micro56,jetstream,npm100,all}`, `--mode {native,wasm,all}`, `--peers turbo,portable,bellard,ng`, `--blocks N`, `--runs N`, `--v8-dir DIR`, `--jetstream-dir DIR`, `--jetstream-cases Air,delta-blue`, `--only slug1,slug2`, `--verify-only`, `--with-node-jitless`, `--fetch-bellard`, `--no-download`, `--rebuild`, `--shell`. Mount `-v qjs-bench-cache:/cache` in Docker (or reuse `build/bench-cache` locally) to keep compiled engines, corpora, and toolchains cached across runs. You can also open the repository directly via [`.devcontainer/devcontainer.json`](../../../../.devcontainer/devcontainer.json) in VS Code Dev Containers or GitHub Codespaces.
+
+**Peer support by suite**:
+
+| Suite | Native peers | WebAssembly WASI peers | Notes |
+|---|---|---|---|
+| `v8` (V8-v7) | `turbo`, `portable`, `bellard`, `ng` | `turbo`, `portable`, `bellard`, `ng` | All 4 peers supported (`build_wasi_peers.py` exposes `std.loadScript` / `os.now` for Bellard WASI). |
+| `jetstream` | `turbo`, `portable`, `ng` | `turbo`, `portable`, `bellard`, `ng` | Native `jetstream10.mjs` imports QuickJS-NG `qjs:std`/`qjs:os` (Bellard skipped automatically); WASI JetStream-11 runs all 4 peers. |
+| `micro56` | `turbo`, `portable`, `ng` | `turbo`, `portable`, `ng` | `tests/microbench.js` imports QuickJS-NG `qjs:std`/`qjs:os` (Bellard skipped automatically). |
+| `npm100` | `turbo`, `portable`, `bellard`, `ng` | `turbo`, `portable`, `bellard`, `ng` | Standalone ESM bundles with `shim.mjs`; all 4 peers supported. |
+
 ## Unified Cross-Platform Entrypoint (`run_bench.py`)
 
 `run_bench.py` provides one CLI across Linux, Android, Windows, macOS, and WebAssembly:
@@ -20,6 +56,29 @@ python3 -B tools/common/bench/run_bench.py \
   --engine turbo=/path/to/qjs --engine ng=/path/to/qjs-ng \
   --v8-dir /path/to/v8 --suites v8,micro56 --runs 3 --out /tmp/native.json
 ```
+
+- **Matched WASI Peer Builder (`vm/tools/wasm/build_wasi_peers.py`)**: builds matched `wasi-sdk` `-O3 -DNDEBUG` (`2 MiB` stack) binaries for `WASM32_TURBO`, `PORTABLE`, stock pinned `QuickJS-NG 0.17.0` (directly from repo root via `-DQJS_ENABLE_TURBO=OFF`), and optional Bellard (`--bellard-src`):
+
+```sh
+python3 -B vm/tools/wasm/build_wasi_peers.py \
+  --wasi-sdk "$WASI_SDK" --bellard-src /path/to/quickjs-2026-06-04 \
+  --out-dir build/wasi-peers/bin
+```
+
+- **Real-World npm 100-Library Suite** (Native & WebAssembly WASI differential correctness + 4-engine benchmark: `QuickJS-Turbo`, `PORTABLE`, `Bellard`, `QuickJS-NG 0.17`):
+
+```sh
+python3 -B vm/tools/common/bench/run_bench.py --target realworld-npm100 \
+  --work-dir build/realworld-npm100 --node "$(which node)" \
+  --engine turbo=/path/to/qjs-turbo --engine portable=/path/to/qjs-portable \
+  --engine bellard=/path/to/qjs-bellard --engine ng=/path/to/qjs-ng \
+  --engine wasm-turbo=/path/to/qjs-wasm-turbo.wasm --engine wasm-portable=/path/to/qjs-wasm-portable.wasm \
+  --engine wasm-bellard=/path/to/qjs-wasm-bellard.wasm --engine wasm-ng=/path/to/qjs-wasm-ng.wasm \
+  --wasmtime "$WASMTIME" --runtimes wasmtime,node --cpu 2 --blocks 2 \
+  --out build/realworld-npm100/results.json --out-md build/realworld-npm100/REPORT.md
+```
+
+See [realworld-npm100/README.md](realworld-npm100/README.md) for bundle installation (`build_bundles.mjs --install`), `--verify-only`, and upstream unit test suites (`run_upstream_tests.py`).
 
 - Full Linux / Android alternating multi-peer cohorts remain available directly via `linux-build-peers.py`, `linux-peers.py`, and `linux-compiler-memory.py` below.
 

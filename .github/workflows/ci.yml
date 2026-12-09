@@ -57,6 +57,7 @@ jobs:
           set -euo pipefail
           python -B vm/tests/common/test_format_contract.py
           python -B vm/tests/common/test_arch_boundaries.py
+          python -B vm/tests/common/test_debugger_overlay_contract.py --source-root vm
           python -B vm/tests/common/validate_layout.py --require-native
           python -B vm/tests/common/test_property_ic_generator.py
           python -B vm/tests/common/test_c_source_match.py
@@ -928,20 +929,37 @@ jobs:
             -DCMAKE_CROSSCOMPILING_EMULATOR="$WASMTIME;--dir=/"
           python3 -c 'import json; d = json.load(open("build/wasi-tests/vm/interpreter-backend.json", encoding="utf-8")); assert d["effective"] == "WASM32_TURBO", d; print("Verified effective backend:", d["effective"])'
           cmake --build build/wasi-tests --parallel 4 --target \
-            qjs_exe interpreter-test-wasm32_turbo interpreter-test-compiler_memory \
+            qjs_exe lre-test function_source \
+            interpreter-test-wasm32_turbo interpreter-test-compiler_memory \
+            interpreter-test-fastpaths_oom \
             stability-oom-sweep stability-soak-memory stability-fault-recovery \
             stability-mt-runtime stability-bytecode-roundtrip \
             stability-fuzz-bytecode-read stability-fuzz-regexp-json
 
-          FILTER='^(interpreter-wasm32-turbo|interpreter-p0-p2-opt|interpreter-compiler-memory-contracts|interpreter-compiler-memory|stability-oom-sweep|stability-soak-memory|stability-fault-recovery|stability-mt-runtime|stability-bytecode-roundtrip|stability-fuzz-bytecode-read|stability-fuzz-regexp-json)$'
+          FILTER='^(interpreter-wasm32-turbo|interpreter-p0-p2-opt|interpreter-keyed-async-fastpaths|interpreter-platform-fastpaths|interpreter-platform-fastpaths-script|interpreter-platform-fastpaths-c|interpreter-fastpaths-oom|interpreter-compiler-memory-contracts|interpreter-compiler-memory|upstream-lre|upstream-function-source|upstream-wasi-stack-limit|upstream-wasi-language|upstream-wasi-closure|upstream-wasi-loop|upstream-wasi-bigint|upstream-wasi-base64|upstream-wasi-domexception|upstream-wasi-queue-microtask|stability-oom-sweep|stability-soak-memory|stability-fault-recovery|stability-mt-runtime|stability-bytecode-roundtrip|stability-fuzz-bytecode-read|stability-fuzz-regexp-json)$'
           ctest --test-dir build/wasi-tests/vm -N -R "$FILTER" | python3 -c '
           import re, sys
           names = set(re.findall(r"Test\s+#\d+:\s+(\S+)", sys.stdin.read()))
           expected = {
               "interpreter-wasm32-turbo",
               "interpreter-p0-p2-opt",
+              "interpreter-keyed-async-fastpaths",
+              "interpreter-platform-fastpaths",
+              "interpreter-platform-fastpaths-script",
+              "interpreter-platform-fastpaths-c",
+              "interpreter-fastpaths-oom",
               "interpreter-compiler-memory-contracts",
               "interpreter-compiler-memory",
+              "upstream-lre",
+              "upstream-function-source",
+              "upstream-wasi-stack-limit",
+              "upstream-wasi-language",
+              "upstream-wasi-closure",
+              "upstream-wasi-loop",
+              "upstream-wasi-bigint",
+              "upstream-wasi-base64",
+              "upstream-wasi-domexception",
+              "upstream-wasi-queue-microtask",
               "stability-oom-sweep",
               "stability-soak-memory",
               "stability-fault-recovery",
@@ -951,7 +969,7 @@ jobs:
               "stability-fuzz-regexp-json",
           }
           assert expected.issubset(names), f"Missing CTest registrations: {sorted(expected - names)} (saw {sorted(names)})"
-          print("Verified all 11 WASI CTest targets registered:", sorted(expected))
+          print(f"Verified all {len(expected)} WASI CTest targets registered:", sorted(expected))
           '
           ctest --test-dir build/wasi-tests/vm --no-tests=error --output-on-failure -R "$FILTER"
 

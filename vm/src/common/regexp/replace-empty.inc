@@ -43,8 +43,13 @@ static JSShapeProperty *js_regexp_empty_property(JSProperty **property, JSObject
 typedef struct js_regexp_empty_proto_cache {
     JSContext *ctx;
     uint64_t epoch;
+    uint64_t mega_epoch;
     JSObject *proto;
     JSShape *proto_shape;
+    JSObject *ctor_obj;
+    JSObject *exec_obj;
+    JSObject *flags_getter;
+    JSObject *flag_getters[8];
     uint32_t proto_prop_count;
     uint32_t ctor_slot;
     uint32_t exec_slot;
@@ -70,12 +75,12 @@ typedef struct js_regexp_empty_proto_cache {
 #endif
 #endif
 
-QJS_FAST_TLS_VAR(js_regexp_empty_proto_cache_t, js_regexp_empty_cache, 96)
+QJS_FAST_TLS_VAR(js_regexp_empty_proto_cache_t, js_regexp_empty_cache, 192)
 #endif
 
-static bool js_regexp_empty_guard(JSContext *ctx, JSValueConst receiver, JSValueConst input,
-                                  JSValueConst replacement, int *regexp_flags,
-                                  JSProperty **last_index)
+static bool js_regexp_empty_intrinsic_guard(JSContext *ctx, JSValueConst receiver,
+                                            JSValueConst input, int *regexp_flags,
+                                            JSProperty **last_index)
 {
     static const struct {
         char name[12];
@@ -99,7 +104,6 @@ static bool js_regexp_empty_guard(JSContext *ctx, JSValueConst receiver, JSValue
     int bits;
 
     if (JS_VALUE_GET_TAG(receiver) != JS_TAG_OBJECT || JS_VALUE_GET_TAG(input) != JS_TAG_STRING ||
-        JS_VALUE_GET_TAG(replacement) != JS_TAG_STRING || JS_VALUE_GET_STRING(replacement)->len ||
         !JS_IsObject(ctx->class_proto[JS_CLASS_REGEXP]) || !JS_IsObject(ctx->regexp_ctor) ||
         ctx->rt->interrupt_handler || js_check_stack_overflow(ctx->rt, 4096) ||
         !js_regexp_empty_enabled())
@@ -116,52 +120,39 @@ static bool js_regexp_empty_guard(JSContext *ctx, JSValueConst receiver, JSValue
 #ifdef QJS_PROPERTY_IC
     {
         uint64_t epoch = ctx->rt->property_ic_epoch;
+        uint64_t mega_epoch = ctx->rt->property_ic_mega_epoch;
         JSShape *osh = object->shape;
         JSShape *psh = proto->shape;
         js_regexp_empty_proto_cache_t *c = js_regexp_empty_cache_tls_ptr();
-        if (likely(epoch && osh->prop_count == 1 && !osh->deleted_prop_count && !proto->is_exotic &&
-                   proto->is_prototype && c->ctx == ctx && c->epoch == epoch && c->proto == proto &&
-                   c->proto_shape == psh && c->proto_prop_count == (uint32_t)psh->prop_count &&
-                   !psh->deleted_prop_count)) {
+        if (likely(epoch && mega_epoch && osh->prop_count == 1 && !osh->deleted_prop_count &&
+                   !proto->is_exotic && proto->is_prototype && c->ctx == ctx && c->epoch == epoch &&
+                   c->mega_epoch == mega_epoch && c->proto == proto && c->proto_shape == psh &&
+                   c->proto_prop_count == (uint32_t)psh->prop_count && !psh->deleted_prop_count)) {
             JSShapeProperty *own0 = get_shape_prop(osh);
             if (likely(own0->atom == JS_ATOM_lastIndex &&
                        (own0->flags & JS_PROP_TMASK) == JS_PROP_NORMAL &&
                        JS_VALUE_GET_TAG(object->prop[0].u.value) == JS_TAG_INT &&
                        (!(bits & LRE_FLAG_GLOBAL) || (own0->flags & JS_PROP_WRITABLE)))) {
                 JSProperty *pprop = proto->prop;
+                JSValue ctor_v = pprop[c->ctor_slot].u.value;
                 JSValue exec_v = pprop[c->exec_slot].u.value;
-                JSObject *fg = pprop[c->flags_slot].u.getset.getter;
-#ifdef QJS_REGEXP_EMPTY_NATIVE
-                bool exec_ok = JS_IsCFunction(ctx, exec_v, JS_FrameRegExpExec, 0);
-                bool fg_ok = fg && fg->class_id == JS_CLASS_C_FUNCTION &&
-                             fg->u.cfunc.cproto == JS_CFUNC_getter && fg->u.cfunc.realm == ctx &&
-                             (fg->u.cfunc.c_function.getter == js_regexp_get_flags ||
-                              fg->u.cfunc.c_function.getter == JS_RegExpOwnedFlags);
-#else
-                bool exec_ok = JS_IsCFunction(ctx, exec_v, js_regexp_exec, 0);
-                bool fg_ok = fg && fg->class_id == JS_CLASS_C_FUNCTION &&
-                             fg->u.cfunc.cproto == JS_CFUNC_getter && fg->u.cfunc.realm == ctx &&
-                             fg->u.cfunc.c_function.getter == js_regexp_get_flags;
-#endif
-                if (likely(js_same_value(ctx, pprop[c->ctor_slot].u.value, ctx->regexp_ctor) &&
-                           exec_ok && JS_VALUE_GET_OBJ(exec_v)->u.cfunc.realm == ctx && fg_ok)) {
-                    bool ok = true;
-                    for (unsigned i = 0; i < countof(flags); i++) {
-                        JSObject *g = pprop[c->flag_slots[i]].u.getset.getter;
-                        if (unlikely(!g || g->class_id != JS_CLASS_C_FUNCTION ||
-                                     g->u.cfunc.cproto != JS_CFUNC_getter_magic ||
-                                     g->u.cfunc.realm != ctx ||
-                                     g->u.cfunc.c_function.getter_magic != js_regexp_get_flag ||
-                                     g->u.cfunc.magic != flags[i].mask)) {
-                            ok = false;
-                            break;
-                        }
-                    }
-                    if (likely(ok)) {
-                        *last_index = &object->prop[0];
-                        *regexp_flags = bits;
-                        return true;
-                    }
+                if (likely(JS_VALUE_GET_TAG(ctor_v) == JS_TAG_OBJECT &&
+                           JS_VALUE_GET_OBJ(ctor_v) == c->ctor_obj &&
+                           JS_VALUE_GET_OBJ(ctx->regexp_ctor) == c->ctor_obj &&
+                           JS_VALUE_GET_TAG(exec_v) == JS_TAG_OBJECT &&
+                           JS_VALUE_GET_OBJ(exec_v) == c->exec_obj &&
+                           pprop[c->flags_slot].u.getset.getter == c->flags_getter &&
+                           pprop[c->flag_slots[0]].u.getset.getter == c->flag_getters[0] &&
+                           pprop[c->flag_slots[1]].u.getset.getter == c->flag_getters[1] &&
+                           pprop[c->flag_slots[2]].u.getset.getter == c->flag_getters[2] &&
+                           pprop[c->flag_slots[3]].u.getset.getter == c->flag_getters[3] &&
+                           pprop[c->flag_slots[4]].u.getset.getter == c->flag_getters[4] &&
+                           pprop[c->flag_slots[5]].u.getset.getter == c->flag_getters[5] &&
+                           pprop[c->flag_slots[6]].u.getset.getter == c->flag_getters[6] &&
+                           pprop[c->flag_slots[7]].u.getset.getter == c->flag_getters[7])) {
+                    *last_index = &object->prop[0];
+                    *regexp_flags = bits;
+                    return true;
                 }
             }
         }
@@ -220,7 +211,8 @@ static bool js_regexp_empty_guard(JSContext *ctx, JSValueConst receiver, JSValue
             return false;
     }
 #ifdef QJS_PROPERTY_IC
-    if (ctx->rt->property_ic_epoch && !proto->is_exotic && !proto->shape->deleted_prop_count) {
+    if (ctx->rt->property_ic_epoch && ctx->rt->property_ic_mega_epoch && !proto->is_exotic &&
+        !proto->shape->deleted_prop_count) {
         JSProperty *p_ctor, *p_exec, *p_flags;
         JSShapeProperty *s_ctor = find_own_property(&p_ctor, proto, JS_ATOM_constructor);
         JSShapeProperty *s_exec = find_own_property(&p_exec, proto, JS_ATOM_exec);
@@ -229,6 +221,7 @@ static bool js_regexp_empty_guard(JSContext *ctx, JSValueConst receiver, JSValue
             (s_exec->flags & JS_PROP_TMASK) == JS_PROP_NORMAL &&
             (s_flags->flags & JS_PROP_TMASK) == JS_PROP_GETSET) {
             uint32_t fslots[8];
+            JSObject *fgetters[8];
             bool all_on_proto = true;
             for (unsigned i = 0; i < countof(flags); i++) {
                 JSProperty *pf;
@@ -241,14 +234,21 @@ static bool js_regexp_empty_guard(JSContext *ctx, JSValueConst receiver, JSValue
                     break;
                 }
                 fslots[i] = (uint32_t)(pf - proto->prop);
+                fgetters[i] = pf->u.getset.getter;
             }
-            if (all_on_proto) {
+            if (all_on_proto && JS_VALUE_GET_TAG(p_ctor->u.value) == JS_TAG_OBJECT &&
+                JS_VALUE_GET_TAG(p_exec->u.value) == JS_TAG_OBJECT) {
                 js_regexp_empty_proto_cache_t *c = js_regexp_empty_cache_tls_ptr();
                 proto->is_prototype = true;
                 c->ctx = ctx;
                 c->epoch = ctx->rt->property_ic_epoch;
+                c->mega_epoch = ctx->rt->property_ic_mega_epoch;
                 c->proto = proto;
                 c->proto_shape = proto->shape;
+                c->ctor_obj = JS_VALUE_GET_OBJ(p_ctor->u.value);
+                c->exec_obj = JS_VALUE_GET_OBJ(p_exec->u.value);
+                c->flags_getter = p_flags->u.getset.getter;
+                memcpy(c->flag_getters, fgetters, sizeof(fgetters));
                 c->proto_prop_count = (uint32_t)proto->shape->prop_count;
                 c->ctor_slot = (uint32_t)(p_ctor - proto->prop);
                 c->exec_slot = (uint32_t)(p_exec - proto->prop);
@@ -262,8 +262,28 @@ static bool js_regexp_empty_guard(JSContext *ctx, JSValueConst receiver, JSValue
     return true;
 }
 
-static JSValue js_regexp_empty_search(JSContext *ctx, JSValueConst receiver, JSValueConst input,
-                                      int flags, JSProperty *last_index)
+static bool js_regexp_empty_guard(JSContext *ctx, JSValueConst receiver, JSValueConst input,
+                                  JSValueConst replacement, int *regexp_flags,
+                                  JSProperty **last_index)
+{
+    if (JS_VALUE_GET_TAG(replacement) != JS_TAG_STRING || JS_VALUE_GET_STRING(replacement)->len)
+        return false;
+    return js_regexp_empty_intrinsic_guard(ctx, receiver, input, regexp_flags, last_index);
+}
+
+static void js_regexp_empty_throw_lre(JSContext *ctx, int status)
+{
+    if (status == LRE_RET_TIMEOUT)
+        JS_ThrowInterrupted(ctx);
+    else if (status == LRE_RET_BYTECODE_ERROR)
+        JS_ThrowInternalError(ctx, "corrupted bytecode in regexp execution");
+    else
+        JS_ThrowOutOfMemory(ctx);
+}
+
+static JSValue js_regexp_empty_replace_core(JSContext *ctx, JSValueConst receiver,
+                                            JSValueConst input, JSString *rp, int flags,
+                                            JSProperty *last_index)
 {
     uint8_t *small_capture[64], **capture = small_capture;
     JSString *string = JS_VALUE_GET_STRING(input);
@@ -277,54 +297,46 @@ static JSValue js_regexp_empty_search(JSContext *ctx, JSValueConst receiver, JSV
     JSValue result;
 
     string_buffer_init(ctx, b, 0);
-    /* Guarded own integer: no reference release, setter, allocation or reentry.
-     * It remains zero throughout the intrinsic global-empty deletion loop.
-     */
+    /* Guarded own integer: no reference release, setter, allocation or reentry. */
     if (global)
         last_index->u.value = js_int32(0);
-    if (slots > countof(small_capture)) {
+    if (slots > (int)countof(small_capture)) {
         capture = js_malloc(ctx, (size_t)slots * sizeof(*capture));
         if (!capture)
             goto exception;
     }
     do {
-        int status = lre_exec(capture, bytecode, str8(string), search, size, shift, ctx);
+        int status = lre_exec(capture, bytecode, str8(string), (int)search, (int)size, shift, ctx);
         uint32_t start, end;
         if (status < 0) {
-            if (status == LRE_RET_TIMEOUT)
-                JS_ThrowInterrupted(ctx);
-            else if (status == LRE_RET_BYTECODE_ERROR)
-                JS_ThrowInternalError(ctx, "corrupted bytecode in regexp execution");
-            else
-                JS_ThrowOutOfMemory(ctx);
+            js_regexp_empty_throw_lre(ctx, status);
             goto exception;
         }
         if (status != 1)
             break;
         start = (uint32_t)((capture[0] - str8(string)) >> shift);
         end = (uint32_t)((capture[1] - str8(string)) >> shift);
-        /* An empty match removes nothing. Keep scanning globally without
-         * copying the subject one unchanged fragment at a time.
-         */
-        if (start == end) {
+        if (!rp && start == end) {
             if (!global)
                 break;
-            search = string_advance_index(string, end, unicode);
+            search = (uint32_t)string_advance_index(string, (int)end, unicode);
             continue;
         }
         matched = true;
         if (next < start && string_buffer_concat(b, string, next, start))
             goto exception;
+        if (rp && string_buffer_concat(b, rp, 0, rp->len))
+            goto exception;
         next = end;
         if (!global)
             break;
-        search = end == start ? string_advance_index(string, end, unicode) : end;
+        search = end == start ? (uint32_t)string_advance_index(string, (int)end, unicode) : end;
     } while (search <= size);
     if (!matched) {
         string_buffer_free(b);
         result = JS_DupValue(ctx, input);
     } else {
-        if (string_buffer_concat(b, string, next, size))
+        if (next < size && string_buffer_concat(b, string, next, size))
             goto exception;
         result = string_buffer_end(b);
     }
@@ -336,4 +348,93 @@ done:
     if (capture != small_capture)
         js_free(ctx, capture);
     return result;
+}
+
+static JSValue js_regexp_empty_search(JSContext *ctx, JSValueConst receiver, JSValueConst input,
+                                      int flags, JSProperty *last_index)
+{
+    return js_regexp_empty_replace_core(ctx, receiver, input, NULL, flags, last_index);
+}
+
+static JSValue js_regexp_empty_literal_replace(JSContext *ctx, JSValueConst receiver,
+                                               JSValueConst input, JSValueConst replacement)
+{
+    int flags;
+    JSProperty *last_index;
+    JSString *rp;
+    if (JS_VALUE_GET_TAG(replacement) != JS_TAG_STRING)
+        return JS_UNINITIALIZED;
+    rp = JS_VALUE_GET_STRING(replacement);
+    if (rp->len == 0)
+        return JS_UNINITIALIZED;
+    if (!rp->is_wide_char) {
+        if (memchr(str8(rp), '$', rp->len) != NULL)
+            return JS_UNINITIALIZED;
+    } else {
+        const uint16_t *r16 = str16(rp);
+        for (uint32_t i = 0; i < rp->len; i++) {
+            if (r16[i] == '$')
+                return JS_UNINITIALIZED;
+        }
+    }
+    if (!js_regexp_empty_intrinsic_guard(ctx, receiver, input, &flags, &last_index))
+        return JS_UNINITIALIZED;
+    return js_regexp_empty_replace_core(ctx, receiver, input, rp, flags, last_index);
+}
+
+static JSValue js_regexp_empty_global_match(JSContext *ctx, JSValueConst receiver,
+                                            JSValueConst input)
+{
+    int flags;
+    JSProperty *last_index;
+    if (!js_regexp_empty_intrinsic_guard(ctx, receiver, input, &flags, &last_index))
+        return JS_UNINITIALIZED;
+    if (!(flags & LRE_FLAG_GLOBAL))
+        return JS_UNINITIALIZED;
+
+    uint8_t *small_capture[64], **capture = small_capture;
+    JSString *string = JS_VALUE_GET_STRING(input);
+    const uint8_t *bytecode = str8(JS_VALUE_GET_OBJ(receiver)->u.regexp.bytecode);
+    int slots = lre_get_alloc_count(bytecode), shift = string->is_wide_char;
+    uint32_t size = string->len, search = 0, n = 0;
+    bool unicode = (flags & (LRE_FLAG_UNICODE | LRE_FLAG_UNICODE_SETS)) != 0;
+    JSValue array = JS_NULL;
+
+    last_index->u.value = js_int32(0);
+    if (slots > (int)countof(small_capture)) {
+        capture = js_malloc(ctx, (size_t)slots * sizeof(*capture));
+        if (!capture)
+            return JS_EXCEPTION;
+    }
+    do {
+        int status = lre_exec(capture, bytecode, str8(string), (int)search, (int)size, shift, ctx);
+        uint32_t start, end;
+        JSValue seg;
+        if (status < 0) {
+            js_regexp_empty_throw_lre(ctx, status);
+            goto exception;
+        }
+        if (status != 1)
+            break;
+        start = (uint32_t)((capture[0] - str8(string)) >> shift);
+        end = (uint32_t)((capture[1] - str8(string)) >> shift);
+        if (n == 0) {
+            array = JS_NewArray(ctx);
+            if (JS_IsException(array))
+                goto exception;
+        }
+        seg = js_sub_string(ctx, string, (int)start, (int)end);
+        if (JS_IsException(seg) ||
+            JS_DefinePropertyValueUint32(ctx, array, n++, seg, JS_PROP_C_W_E | JS_PROP_THROW) < 0)
+            goto exception;
+        search = end == start ? (uint32_t)string_advance_index(string, (int)end, unicode) : end;
+    } while (search <= size);
+    goto done;
+exception:
+    JS_FreeValue(ctx, array);
+    array = JS_EXCEPTION;
+done:
+    if (capture != small_capture)
+        js_free(ctx, capture);
+    return array;
 }

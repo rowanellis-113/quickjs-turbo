@@ -122,6 +122,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--allocator", help="Explicit QJS_EXPERIMENT_ALLOCATOR override")
     parser.add_argument("--extra-env", action="append", default=[], help="Extra KEY=VALUE env var")
     parser.add_argument("--expected-corpus", default=DEFAULT_CORPUS_REV)
+    parser.add_argument(
+        "--expect-backend",
+        help="Expected effective backend in <runner_dir>/interpreter-backend.json",
+    )
     parser.add_argument("--skip-corpus-pin", action="store_true")
     parser.add_argument("--timeout", type=int, default=3600)
     parser.add_argument("--output", type=Path, required=True, help="Output JSON report path")
@@ -131,6 +135,26 @@ def main(argv: list[str] | None = None) -> int:
     runner = args.runner.resolve()
     output = args.output.resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
+
+    effective_backend = None
+    backend_json = runner.parent / "interpreter-backend.json"
+    if args.expect_backend:
+        if not backend_json.is_file():
+            print(
+                f"TEST262_FAILED {args.name}: missing {backend_json} for --expect-backend={args.expect_backend}",
+                file=sys.stderr,
+            )
+            return 1
+        effective_backend = json.loads(backend_json.read_text(encoding="utf-8")).get("effective")
+        if effective_backend != args.expect_backend:
+            print(
+                f"TEST262_FAILED {args.name}: effective backend {effective_backend!r} != expected {args.expect_backend!r}",
+                file=sys.stderr,
+            )
+            return 1
+        print(f"TEST262_BACKEND_OK {args.name}: effective={effective_backend}", flush=True)
+    elif backend_json.is_file():
+        effective_backend = json.loads(backend_json.read_text(encoding="utf-8")).get("effective")
 
     if not args.skip_corpus_pin:
         corpus = repo_root / "test262"
@@ -173,12 +197,22 @@ def main(argv: list[str] | None = None) -> int:
 
     stdout_text = proc.stdout.decode("utf-8", errors="replace")
     stderr_text = proc.stderr.decode("utf-8", errors="replace")
-    stdout_path.write_text(stdout_text, encoding="utf-8", newline="\n")
-    stderr_path.write_text(stderr_text, encoding="utf-8", newline="\n")
+    with stdout_path.open("w", encoding="utf-8", newline="\n") as fh:
+        fh.write(stdout_text)
+    with stderr_path.open("w", encoding="utf-8", newline="\n") as fh:
+        fh.write(stderr_text)
 
     result = evaluate_output(known, stdout_text, stderr_text, proc.returncode)
-    result.update({"name": args.name, "elapsed_seconds": elapsed, "command": cmd})
-    output.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8", newline="\n")
+    result.update(
+        {
+            "name": args.name,
+            "backend": effective_backend,
+            "elapsed_seconds": elapsed,
+            "command": cmd,
+        }
+    )
+    with output.open("w", encoding="utf-8", newline="\n") as fh:
+        fh.write(json.dumps(result, indent=2) + "\n")
 
     if result["passed"]:
         print(

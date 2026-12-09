@@ -284,7 +284,8 @@ def main() -> int:
         tmp = Path(td)
         for name, code in WORKLOADS:
             js_file = tmp / f"{name}.js"
-            js_file.write_text(code.strip() + "\n", encoding="utf-8", newline="\n")
+            with js_file.open("w", encoding="utf-8", newline="\n") as fh:
+                fh.write(code.strip() + "\n")
             c_rc, c_out, c_err = run_engine(cand_cmd, js_file, args.timeout)
             r_rc, r_out, r_err = run_engine(ref_cmd, js_file, args.timeout)
             non_empty = bool(c_out.strip()) and bool(r_out.strip())
@@ -320,7 +321,8 @@ def main() -> int:
     }
     if args.out:
         args.out.parent.mkdir(parents=True, exist_ok=True)
-        args.out.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8", newline="\n")
+        with args.out.open("w", encoding="utf-8", newline="\n") as fh:
+            fh.write(json.dumps(payload, indent=2) + "\n")
 
     if mismatches:
         print(f"STABILITY_ECOSYSTEM_DIFF_FAIL mismatches={mismatches}/{len(results)}")

@@ -138,6 +138,11 @@ extern JSValue JS_FrameDispatchInternal(JSContext *, JSValueConst, JSValueConst,
             guard = "    if ((js_linux_regexp_mode() & 3) != 1) return js_regexp_get_flags(ctx,this_val);"
         elif old == "js_regexp_Symbol_replace":
             guard = "    if ((js_linux_regexp_mode() & 7) != 1) return js_regexp_Symbol_replace(ctx,this_val,argc,argv);"
+        elif old == "js_regexp_Symbol_match":
+            guard = (
+                "    if ((js_linux_regexp_mode() & 3) != 1) return js_regexp_Symbol_match(ctx,this_val,argc,argv);\n"
+                "    { JSValue _gm = js_linux_regexp_empty_global_match(ctx,this_val,argv[0]); if (!JS_IsUninitialized(_gm)) return _gm; }"
+            )
         else:
             guard = (
                 "    if ((js_linux_regexp_mode() & 3) != 1) return "
@@ -145,6 +150,10 @@ extern JSValue JS_FrameDispatchInternal(JSContext *, JSValueConst, JSValueConst,
                 + "(ctx,this_val,argc,argv);"
             )
         body = guard_entry(body, name, guard)
+    body = (
+        "static JSValue js_linux_regexp_empty_global_match(JSContext *ctx, JSValueConst receiver, JSValueConst input);\n"
+        + body
+    )
     # These helper families already exist in the portable core. Give the
     # native identity-aware consumers their own names,not conflicting copies.
     split = (source / "src/common/regexp/split.inc").read_text()
@@ -184,6 +193,7 @@ JSValue JS_LinuxRegExpReplaceDispatch(JSContext *ctx,JSValueConst receiver,int a
     int flags;JSProperty *last_index;
     if (js_linux_regexp_empty_guard(ctx,receiver,argv[0],argv[1],&flags,&last_index))
         return js_linux_regexp_empty_search(ctx,receiver,argv[0],flags,last_index);
+    { JSValue _lr = js_linux_regexp_empty_literal_replace(ctx,receiver,argv[0],argv[1]); if (!JS_IsUninitialized(_lr)) return _lr; }
     return JS_RegExpOwnedReplace(ctx,receiver,argc,argv);
 }
 """

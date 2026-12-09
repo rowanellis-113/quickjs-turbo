@@ -441,6 +441,18 @@ def generate(
         f"mov r8, QWORD PTR [r8+{ref_value}]",
     )
     slot_body("get", 3, checked=True)
+    for name, initial in [("put_var_ref_check", False), ("put_var_ref_check_init", True)]:
+        op(name)
+        emit(
+            "movzx ecx, WORD PTR [r12+1]",
+            "mov r8, QWORD PTR [rbp+8]",
+            f"mov r8, QWORD PTR [r8+{obj_refs}]",
+            "mov r8, QWORD PTR [r8+rcx*8]",
+            f"mov r8, QWORD PTR [r8+{ref_value}]",
+            "cmp DWORD PTR [r8+8], 4",
+            ("jne" if initial else "je") + " interp_slow",
+        )
+        slot_body("put", 3)
 
     # Read live global/own data properties without entering the C opcode step.
     # No cached object/shape/slot survives a call, mutation or address recycling.
@@ -728,7 +740,7 @@ def generate(
         f"mov r10, QWORD PTR [r8+{obj_values}]",
         "add r10, rcx",
         "cmp DWORD PTR [r10+8], 0",
-        "jl interp_slow",
+        "jl interp_put_array_el_rc_old",
         "mov rax, QWORD PTR [r13-16]",
         "mov rdx, QWORD PTR [r13-8]",
         "mov QWORD PTR [r10], rax",
@@ -737,6 +749,27 @@ def generate(
         "sub r13, 48",
     )
     next_()
+
+    saved_code, code = code, cold_stage3
+    label("interp_put_array_el_rc_old")
+    emit(
+        "mov r9, QWORD PTR [r10]",
+        "cmp r9, r8",
+        "je interp_slow",
+        f"cmp DWORD PTR [r9{rc:+d}], 1",
+        "jle interp_put_array_el_rc_free",
+        f"dec DWORD PTR [r9{rc:+d}]",
+        "mov rax, QWORD PTR [r13-16]",
+        "mov rdx, QWORD PTR [r13-8]",
+        "mov QWORD PTR [r10], rax",
+        "mov QWORD PTR [r10+8], rdx",
+        f"dec DWORD PTR [r8{rc:+d}]",
+        "sub r13, 48",
+    )
+    next_()
+    label("interp_put_array_el_rc_free")
+    emit("jmp interp_slow")
+    code = saved_code
 
     if array_append_body:
         saved_code, code = code, cold_stage3
@@ -854,6 +887,24 @@ def generate(
         emit(f"cvtsi2sd {xmm}, DWORD PTR [{payload}]")
         label(prefix + "_ready")
 
+    # Exact ECMA-262 ToInt32 / ToUint32 for int32 or finite float64 in (-2^63, 2^63).
+    # Rejects NaN, +/-Infinity, |x| >= 2^63 (cvttsd2si == INT64_MIN) and non-numbers to slow.
+    def num_to_i32(prefix, payload, tag, dst64, dst32, slow="interp_slow"):
+        emit(
+            f"cmp DWORD PTR [{tag}], 0",
+            "je " + prefix + "_int",
+            f"cmp DWORD PTR [{tag}], 8",
+            "jne " + slow,
+            f"cvttsd2si {dst64}, QWORD PTR [{payload}]",
+            "mov r10, -9223372036854775808",
+            f"cmp {dst64}, r10",
+            "je " + slow,
+            "jmp " + prefix + "_ready",
+        )
+        label(prefix + "_int")
+        emit(f"mov {dst32}, DWORD PTR [{payload}]")
+        label(prefix + "_ready")
+
     for name, inst in [
         ("add", "add"),
         ("sub", "sub"),
@@ -864,7 +915,7 @@ def generate(
     ]:
         op(name)
         numeric = name in ("add", "sub", "mul")
-        fallback = "interp_" + name + "_number" if numeric else "interp_slow"
+        fallback = "interp_" + name + ("_number" if numeric else "_fp")
         mixed = "interp_" + name + "_mixed" if numeric else "interp_slow"
         emit(
             "mov eax, DWORD PTR [r13-24]",
@@ -915,6 +966,19 @@ def generate(
             )
             next_()
             code = saved_num_code
+        else:
+            saved_bit_code, code = code, cold_stage3
+            label(fallback)
+            num_to_i32("interp_" + name + "_lhs", "r13-32", "r13-24", "rax", "eax")
+            num_to_i32("interp_" + name + "_rhs", "r13-16", "r13-8", "rcx", "ecx")
+            emit(
+                f"{inst} eax, ecx",
+                "mov QWORD PTR [r13-32], rax",
+                "mov QWORD PTR [r13-24], 0",
+                "sub r13, 16",
+            )
+            next_()
+            code = saved_bit_code
     op("add_loc")
     emit(
         "movzx ecx, BYTE PTR [r12+1]",
@@ -1195,15 +1259,35 @@ def generate(
         emit(
             "mov eax, DWORD PTR [r13-24]",
             "or eax, DWORD PTR [r13-8]",
-            "jnz interp_slow",
+            "jnz interp_" + name + "_fp",
             "mov eax, DWORD PTR [r13-32]",
             "mov ecx, DWORD PTR [r13-16]",
             f"{instruction} eax, cl",
         )
         if name == "shr":
-            emit("test eax, eax", "js interp_slow")
+            emit("test eax, eax", "js interp_shr_box_u32")
         emit("mov QWORD PTR [r13-32], rax", "sub r13, 16")
         next_()
+        saved_sh_code, code = code, cold_stage3
+        label("interp_" + name + "_fp")
+        num_to_i32("interp_" + name + "_lhs", "r13-32", "r13-24", "rax", "eax")
+        num_to_i32("interp_" + name + "_rhs", "r13-16", "r13-8", "rcx", "ecx")
+        emit(f"{instruction} eax, cl")
+        if name == "shr":
+            emit("test eax, eax", "js interp_shr_box_u32")
+        emit("mov QWORD PTR [r13-32], rax", "mov QWORD PTR [r13-24], 0", "sub r13, 16")
+        next_()
+        if name == "shr":
+            label("interp_shr_box_u32")
+            emit(
+                "mov eax, eax",
+                "cvtsi2sd xmm0, rax",
+                "movq QWORD PTR [r13-32], xmm0",
+                "mov QWORD PTR [r13-24], 8",
+                "sub r13, 16",
+            )
+            next_()
+        code = saved_sh_code
     for name, inst in [("inc_loc", "add"), ("dec_loc", "sub")]:
         op(name)
         emit(

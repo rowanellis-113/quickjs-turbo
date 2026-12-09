@@ -61,6 +61,13 @@ enum {
     QJS_WASM_STEP_RELOAD_FRAME = 2,
 };
 
+enum {
+    QJS_WASM_CALL_NORMAL = 0u,
+    QJS_WASM_CALL_TAIL = 1u,
+    QJS_WASM_CALL_GETTER = 2u,
+    QJS_WASM_CALL_SETTER = 3u,
+};
+
 typedef struct QJSWasmFrame {
     JSRuntime *rt;
     JSContext *ctx;
@@ -456,6 +463,10 @@ static __attribute__((noinline)) int qjs_wasm_cold_done(QJSWasmFrame *wf, JSValu
         for (JSValue *pval = wf->local_buf; pval < sp; pval++) {
             qjs_wasm_free_fast(ctx, *pval);
         }
+        uint8_t call_mode = wf->caller_is_tail;
+        if (unlikely(call_mode >= QJS_WASM_CALL_GETTER)) {
+            qjs_wasm_free_fast(ctx, wf->func_obj);
+        }
         rt->current_stack_frame = sf->prev_frame;
         if (wf->caller_wf == NULL) {
             wf->ret_val = ret_val;
@@ -466,20 +477,23 @@ static __attribute__((noinline)) int qjs_wasm_cold_done(QJSWasmFrame *wf, JSValu
         uint8_t *caller_pc = wf->caller_pc;
         JSValue *caller_sp = wf->caller_sp;
         uint32_t free_count = wf->caller_free_count;
-        uint8_t is_tail = wf->caller_is_tail;
         qjs_wasm_arena_ptr = wf->arena_mark;
 
         wf = caller;
         wf->cur_pc = caller_pc;
         wf->cur_sp = caller_sp;
-        if (unlikely(is_tail)) {
+        if (unlikely(call_mode == QJS_WASM_CALL_TAIL)) {
             continue;
         }
         for (uint32_t k = 0; k < free_count; k++) {
             qjs_wasm_free_fast(wf->ctx, caller_sp[-1 - (int32_t)k]);
         }
         caller_sp -= free_count;
-        *caller_sp++ = ret_val;
+        if (unlikely(call_mode == QJS_WASM_CALL_SETTER)) {
+            qjs_wasm_free_fast(wf->ctx, ret_val);
+        } else {
+            *caller_sp++ = ret_val;
+        }
         wf->cur_sp = caller_sp;
         qjs_wasm_next_wf = wf;
         return QJS_WASM_STEP_RELOAD_FRAME;
@@ -539,6 +553,9 @@ static __attribute__((noinline)) int qjs_wasm_cold_exception(QJSWasmFrame *wf)
         }
         for (JSValue *pval = wf->local_buf; pval < sp; pval++) {
             qjs_wasm_free_fast(ctx, *pval);
+        }
+        if (unlikely(wf->caller_is_tail >= QJS_WASM_CALL_GETTER)) {
+            qjs_wasm_free_fast(ctx, wf->func_obj);
         }
         rt->current_stack_frame = sf->prev_frame;
         if (wf->caller_wf == NULL) {

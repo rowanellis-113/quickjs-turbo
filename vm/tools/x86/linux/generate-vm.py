@@ -1212,6 +1212,19 @@ def apply_regression_fast_paths(stream, handlers, layout, slot_blocks=()):
                     ],
                 )
             )
+    eq_code = stream["eq_code"]
+    if "interp_put_array_el_rc_free:" in eq_code:
+        rcf_idx = eq_code.index("interp_put_array_el_rc_free:")
+        assert eq_code[rcf_idx + 1] == "jmp interp_slow", eq_code[rcf_idx + 1]
+        eq_code[rcf_idx + 1] = "jmp JS_LinuxPutArrayElRcFree"
+        opt_blocks.append(
+            (
+                "JS_LinuxPutArrayElRcFree",
+                fast_c_leaf_stub("linux_put_arr_rc_free", "JS_FastPutArrayElRcFree", "interp_slow"),
+            )
+        )
+    elif "interp_put_array_el_rc_old:" in eq_code:
+        raise ValueError("Missing interp_put_array_el_rc_free label in eq_code")
     if "interp_put_array_el_typed:" in code:
         pat_idx = code.index("interp_put_array_el_typed:")
         pat_next = code.index("interp_put_array_el_typed_int32:", pat_idx)
@@ -1252,19 +1265,14 @@ def apply_regression_fast_paths(stream, handlers, layout, slot_blocks=()):
     for op_name, lbl, tag, cfn in (
         ("fclosure", "JS_LinuxFClosure", "linux_fclosure", "JS_FastFClosure8"),
         ("fclosure8", "JS_LinuxFClosure8", "linux_fclosure8", "JS_FastFClosure8"),
-        ("check_brand", "JS_LinuxCheckBrand", "linux_chk_brand", "JS_FastCheckBrand"),
         ("add_brand", "JS_LinuxAddBrand", "linux_add_brand", "JS_FastAddBrand"),
+        ("in", "JS_LinuxIn", "linux_in", "JS_FastIn"),
+        ("for_in_start", "JS_LinuxForInStart", "linux_for_in_start", "JS_FastForInStart"),
         (
-            "get_private_field",
-            "JS_LinuxGetPrivateField",
-            "linux_get_priv",
-            "JS_FastGetPrivateField",
-        ),
-        (
-            "put_private_field",
-            "JS_LinuxPutPrivateField",
-            "linux_put_priv",
-            "JS_FastPutPrivateField",
+            "copy_data_properties",
+            "JS_LinuxCopyDataProperties",
+            "linux_copy_data_props",
+            "JS_FastCopyDataProperties",
         ),
         (
             "define_private_field",
@@ -1276,6 +1284,237 @@ def apply_regression_fast_paths(stream, handlers, layout, slot_blocks=()):
         if handlers.get(op_name, "interp_slow") == "interp_slow":
             opt_blocks.append((lbl, fast_c_leaf_stub(tag, cfn, "interp_slow")))
             handlers[op_name] = lbl
+
+    if handlers.get("close_loc", "interp_slow") == "interp_slow":
+        opt_blocks.append(
+            (
+                "JS_LinuxCloseLoc",
+                [
+                    f"mov rax, QWORD PTR [rbp+{offs['JSStackFrame.var_refs']}]",
+                    "test rax, rax",
+                    "jz linux_close_loc_ok",
+                    f"movzx ecx, WORD PTR [rbp+{offs['JSStackFrame.var_ref_count']}]",
+                    "test ecx, ecx",
+                    "jz linux_close_loc_ok",
+                    "cmp ecx, 4",
+                    "ja interp_slow",
+                    "linux_close_loc_scan:",
+                    "cmp QWORD PTR [rax], 0",
+                    "jne interp_slow",
+                    "add rax, 8",
+                    "dec ecx",
+                    "jnz linux_close_loc_scan",
+                    "linux_close_loc_ok:",
+                    "add r12, 3",
+                    "movzx eax, BYTE PTR [r12]",
+                    "jmp QWORD PTR [rdi+rax*8]",
+                ],
+            )
+        )
+        handlers["close_loc"] = "JS_LinuxCloseLoc"
+
+    # Inline x86-64 ASM shape-probe fast paths for #private fields & brand checks (0.17 layout).
+    str_hash_next_off = offs["JSString.hash_next"]
+    func_home_off = offs["JSObject.u.func.home_object"]
+    has_shape_prefix = (
+        offs.get("JSShape.prop_hash_mask") == 24 and offs.get("JSShape.hash_table") == 56
+    )
+
+    def shape_probe_asm(prefix, miss_lbl):
+        return [
+            f"mov r10, QWORD PTR [r8+{obj_shape_off}]",
+            "mov ecx, DWORD PTR [r10+24]",
+            "lea r11, [r10+rcx*4+60]",
+            "inc ecx",
+            "mov edx, r9d",
+            "mov rax, 7046029254386353131",
+            "imul rdx, rax",
+            "shr rdx, 32",
+            "imul rdx, rcx",
+            "shr rdx, 32",
+            "neg rdx",
+            "mov ecx, DWORD PTR [r11+rdx*4-4]",
+            prefix + "_probe:",
+            "test ecx, ecx",
+            "jz " + miss_lbl,
+            "lea rax, [r11+rcx*8-8]",
+            "cmp DWORD PTR [rax+4], r9d",
+            "je " + prefix + "_found",
+            "mov ecx, DWORD PTR [rax]",
+            "and ecx, 67108863",
+            "jmp " + prefix + "_probe",
+            prefix + "_found:",
+        ]
+
+    if handlers.get("get_private_field", "interp_slow") == "interp_slow":
+        if has_shape_prefix:
+            opt_blocks.append(
+                (
+                    "JS_LinuxGetPrivateField",
+                    [
+                        "cmp DWORD PTR [r13-24], -1",
+                        "jne linux_get_priv_c",
+                        "cmp DWORD PTR [r13-8], -8",
+                        "jne linux_get_priv_c",
+                        "mov r8, QWORD PTR [r13-32]",
+                        f"cmp DWORD PTR [r8{rc_off:+d}], 1",
+                        "jle linux_get_priv_c",
+                        "mov r10, QWORD PTR [r13-16]",
+                        f"cmp DWORD PTR [r10{rc_off:+d}], 1",
+                        "jle linux_get_priv_c",
+                        "mov eax, DWORD PTR [r10+4]",
+                        "shr eax, 30",
+                        "cmp eax, 3",
+                        "jne linux_get_priv_c",
+                        f"mov r9d, DWORD PTR [r10+{str_hash_next_off}]",
+                        *shape_probe_asm("linux_get_priv", "linux_get_priv_c"),
+                        "test DWORD PTR [rax], 3221225472",
+                        "jnz linux_get_priv_c",
+                        "dec ecx",
+                        "shl rcx, 4",
+                        f"mov r10, QWORD PTR [r8+{obj_prop_off}]",
+                        "mov rax, QWORD PTR [r10+rcx]",
+                        "mov rdx, QWORD PTR [r10+rcx+8]",
+                        "test edx, edx",
+                        "jns linux_get_priv_noref",
+                        f"inc DWORD PTR [rax{rc_off:+d}]",
+                        "linux_get_priv_noref:",
+                        f"dec DWORD PTR [r8{rc_off:+d}]",
+                        "mov r10, QWORD PTR [r13-16]",
+                        f"dec DWORD PTR [r10{rc_off:+d}]",
+                        "mov QWORD PTR [r13-32], rax",
+                        "mov QWORD PTR [r13-24], rdx",
+                        "sub r13, 16",
+                        "inc r12",
+                        "movzx eax, BYTE PTR [r12]",
+                        "jmp QWORD PTR [rdi+rax*8]",
+                        "linux_get_priv_c:",
+                        *fast_c_leaf_stub(
+                            "linux_get_priv", "JS_FastGetPrivateField", "interp_slow"
+                        ),
+                    ],
+                )
+            )
+        else:
+            opt_blocks.append(
+                (
+                    "JS_LinuxGetPrivateField",
+                    fast_c_leaf_stub("linux_get_priv", "JS_FastGetPrivateField", "interp_slow"),
+                )
+            )
+        handlers["get_private_field"] = "JS_LinuxGetPrivateField"
+
+    if handlers.get("put_private_field", "interp_slow") == "interp_slow":
+        if has_shape_prefix:
+            opt_blocks.append(
+                (
+                    "JS_LinuxPutPrivateField",
+                    [
+                        "cmp DWORD PTR [r13-40], -1",
+                        "jne linux_put_priv_c",
+                        "cmp DWORD PTR [r13-8], -8",
+                        "jne linux_put_priv_c",
+                        "mov r8, QWORD PTR [r13-48]",
+                        f"cmp DWORD PTR [r8{rc_off:+d}], 1",
+                        "jle linux_put_priv_c",
+                        "mov r10, QWORD PTR [r13-16]",
+                        f"cmp DWORD PTR [r10{rc_off:+d}], 1",
+                        "jle linux_put_priv_c",
+                        "mov eax, DWORD PTR [r10+4]",
+                        "shr eax, 30",
+                        "cmp eax, 3",
+                        "jne linux_put_priv_c",
+                        f"mov r9d, DWORD PTR [r10+{str_hash_next_off}]",
+                        *shape_probe_asm("linux_put_priv", "linux_put_priv_c"),
+                        "test DWORD PTR [rax], 3221225472",
+                        "jnz linux_put_priv_c",
+                        "dec ecx",
+                        "shl rcx, 4",
+                        f"mov r10, QWORD PTR [r8+{obj_prop_off}]",
+                        "add r10, rcx",
+                        "cmp DWORD PTR [r10+8], 0",
+                        "jns linux_put_priv_store",
+                        "mov rax, QWORD PTR [r10]",
+                        f"cmp DWORD PTR [rax{rc_off:+d}], 1",
+                        "jle linux_put_priv_c",
+                        f"dec DWORD PTR [rax{rc_off:+d}]",
+                        "linux_put_priv_store:",
+                        "mov rax, QWORD PTR [r13-32]",
+                        "mov rdx, QWORD PTR [r13-24]",
+                        "mov QWORD PTR [r10], rax",
+                        "mov QWORD PTR [r10+8], rdx",
+                        f"dec DWORD PTR [r8{rc_off:+d}]",
+                        "mov r10, QWORD PTR [r13-16]",
+                        f"dec DWORD PTR [r10{rc_off:+d}]",
+                        "sub r13, 48",
+                        "inc r12",
+                        "movzx eax, BYTE PTR [r12]",
+                        "jmp QWORD PTR [rdi+rax*8]",
+                        "linux_put_priv_c:",
+                        *fast_c_leaf_stub(
+                            "linux_put_priv", "JS_FastPutPrivateField", "interp_slow"
+                        ),
+                    ],
+                )
+            )
+        else:
+            opt_blocks.append(
+                (
+                    "JS_LinuxPutPrivateField",
+                    fast_c_leaf_stub("linux_put_priv", "JS_FastPutPrivateField", "interp_slow"),
+                )
+            )
+        handlers["put_private_field"] = "JS_LinuxPutPrivateField"
+
+    if handlers.get("check_brand", "interp_slow") == "interp_slow":
+        if has_shape_prefix:
+            opt_blocks.append(
+                (
+                    "JS_LinuxCheckBrand",
+                    [
+                        "cmp DWORD PTR [r13-24], -1",
+                        "jne linux_chk_brand_c",
+                        "cmp DWORD PTR [r13-8], -1",
+                        "jne linux_chk_brand_c",
+                        "mov r8, QWORD PTR [r13-16]",
+                        f"cmp WORD PTR [r8+{obj_class_off}], {layout['constants']['JS_CLASS_BYTECODE_FUNCTION']}",
+                        "jne linux_chk_brand_c",
+                        f"mov r8, QWORD PTR [r8+{func_home_off}]",
+                        "test r8, r8",
+                        "jz linux_chk_brand_c",
+                        "mov r9d, 225",
+                        *shape_probe_asm("linux_chk_brand_home", "linux_chk_brand_c"),
+                        "test DWORD PTR [rax], 3221225472",
+                        "jnz linux_chk_brand_c",
+                        "dec ecx",
+                        "shl rcx, 4",
+                        f"mov r10, QWORD PTR [r8+{obj_prop_off}]",
+                        "cmp DWORD PTR [r10+rcx+8], -8",
+                        "jne linux_chk_brand_c",
+                        "mov r10, QWORD PTR [r10+rcx]",
+                        "mov eax, DWORD PTR [r10+4]",
+                        "shr eax, 30",
+                        "cmp eax, 3",
+                        "jne linux_chk_brand_c",
+                        f"mov r9d, DWORD PTR [r10+{str_hash_next_off}]",
+                        "mov r8, QWORD PTR [r13-32]",
+                        *shape_probe_asm("linux_chk_brand_obj", "linux_chk_brand_c"),
+                        "inc r12",
+                        "movzx eax, BYTE PTR [r12]",
+                        "jmp QWORD PTR [rdi+rax*8]",
+                        "linux_chk_brand_c:",
+                        *fast_c_leaf_stub("linux_chk_brand", "JS_FastCheckBrand", "interp_slow"),
+                    ],
+                )
+            )
+        else:
+            opt_blocks.append(
+                (
+                    "JS_LinuxCheckBrand",
+                    fast_c_leaf_stub("linux_chk_brand", "JS_FastCheckBrand", "interp_slow"),
+                )
+            )
+        handlers["check_brand"] = "JS_LinuxCheckBrand"
 
     # 10d. OP_for_of_start fast-resume C leaf for standard dense arrays (local/global_destruct).
     if handlers.get("for_of_start") == "JS_LinuxIteratorOpcode_for_of_start":

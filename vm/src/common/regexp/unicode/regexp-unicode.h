@@ -40,4 +40,5 @@
 /* Compile-time preimages, using this dependency's exact canonicalization. */
 const uint32_t *qjs_frame_regexp_fold_char(uint32_t canonical, bool is_unicode, int *count);
 int qjs_frame_regexp_expand_ranges(CharRange *result, const CharRange *folded, bool is_unicode);
+int qjs_frame_regexp_cr_canonicalize_fast(CharRange *cr, bool is_unicode);
 #endif

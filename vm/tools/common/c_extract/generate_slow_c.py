@@ -135,12 +135,155 @@ def property_bodies(source):
     return {name: blocks[name] for name in PROPERTY_OPS}
 
 
+ACCESSOR_FASTPATH_C = r"""
+#if (defined(__x86_64__) || defined(_M_X64) || defined(__aarch64__) || defined(_M_ARM64)) && \
+    defined(QJS_INTERP_FRAME_INTERNAL_ENTRY) && defined(QJS_PROPERTY_IC) && \
+    !defined(QJS_INTERP_FRAME_DIAGNOSTICS)
+/* Zero-TLS Direct Child JSFrame Push for non-trivial JS_IC_GETTER sites.
+ * Reuses the existing per-callsite JSPropertyICSite (preserving JS_IC_GETTER_FIELD/BOOL
+ * and adding zero prototype walks on ordinary data properties). */
+static inline int qjs_fast_get_field_accessor(JSFrameRegisterState *state)
+{
+    JSFrame *frame = state->frame;
+    JSFunctionBytecode *b = frame->bytecode;
+    JSPropertyIC *pic = b->property_ic;
+    if (unlikely(!js_property_ic_is_ptr(pic)))
+        return 0;
+    uint32_t idx = (uint32_t)(state->pc - b->byte_code_buf) >> 2;
+    if (unlikely(idx >= pic->map_count))
+        return 0;
+    JSPropertyICSite *site = pic->map[idx];
+    if (unlikely(!site || ((uintptr_t)site & 1u) || site->megamorphic || site->count == 0))
+        return 0;
+    if (likely(site->primary.kind != JS_IC_GETTER && site->count == 1))
+        return 0;
+
+    JSValue *sp = state->sp;
+    JSValue obj_val = sp[-1];
+    if (unlikely(JS_VALUE_GET_TAG(obj_val) != JS_TAG_OBJECT))
+        return 0;
+    JSObject *obj = JS_VALUE_GET_OBJ(obj_val);
+    JSRuntime *rt = state->rt;
+    JSContext *ctx = b->realm;
+    uint64_t epoch = rt->property_ic_epoch;
+    if (unlikely(obj->is_exotic || !epoch || rt->property_ic_mode != 1 ||
+                 ctx->interrupt_counter <= 2 || rt->dump_flags || FRAME_CHECKPOINT(frame)))
+        return 0;
+
+    JSPropertyICWay *way = NULL;
+    if (site->primary.shape == obj->shape) {
+        if (site->primary.kind == JS_IC_GETTER && site->primary.epoch == epoch)
+            way = &site->primary;
+    } else if (site->count > 1 && site->secondary) {
+        for (unsigned i = 0; i + 1 < site->count; i++) {
+            JSPropertyICWay *w = &site->secondary[i];
+            if (w->shape == obj->shape) {
+                if (w->kind == JS_IC_GETTER && w->epoch == epoch)
+                    way = w;
+                break;
+            }
+        }
+    }
+    if (!way)
+        return 0;
+
+    JSObject *gh = way->holder ? way->holder : obj;
+    JSObject *g = gh->prop[way->slot].u.getset.getter;
+    if (unlikely(!g)) {
+        sp[-1] = JS_UNDEFINED;
+        JS_FreeValue(ctx, obj_val);
+        state->pc += 5;
+        ctx->interrupt_counter--;
+        return 1;
+    }
+    if (unlikely(g->class_id != JS_CLASS_BYTECODE_FUNCTION || g->is_exotic))
+        return 0;
+    JSFunctionBytecode *gb = g->u.func.function_bytecode;
+    if (unlikely(gb->realm != ctx || gb->func_kind != JS_FUNC_NORMAL ||
+                 gb->is_derived_class_constructor || gb->arg_count != 0 ||
+                 FRAME_CAPTURED_ARGS(gb) || !FRAME_SUPPORTED(gb)))
+        return 0;
+
+    JSValue *caller_limit =
+        (JSValue *)((uint8_t *)frame + frame->frame_bytes - FRAME_CAPTURE_BYTES(b));
+    if (unlikely(sp + 1 > caller_limit))
+        return 0;
+
+    size_t child_bytes = FRAME_HEADER_BYTES +
+                         sizeof(JSValue) * ((size_t)gb->var_count + (size_t)gb->stack_size) +
+                         FRAME_CAPTURE_BYTES(gb);
+    JSFrameSegment *seg = state->segment;
+    if (unlikely(child_bytes > seg->capacity - seg->used))
+        return 0;
+    if (unlikely(rt->stack_limit)) {
+        size_t next_used = state->used_bytes + child_bytes;
+        size_t extra = next_used > state->committed_bytes ? next_used - state->committed_bytes : 0;
+        if (unlikely(js_check_stack_overflow(rt, extra + 4096)))
+            return 0;
+    }
+
+    /* Push getter directly as a child JSFrame on the active register VM arena. */
+    sp[0] = js_dup(JS_MKPTR(JS_TAG_OBJECT, g));
+    sp += 1;
+    frame->sf.cur_pc = state->pc + 5;
+    frame->saved_sp = sp;
+    frame->pending = 2;
+
+    JSFrame *child = (JSFrame *)(seg->data + seg->used);
+    seg->used += child_bytes;
+    state->used_bytes += child_bytes;
+    child->segment = seg;
+    child->frame_bytes = (uint32_t)child_bytes;
+    child->bytecode = gb;
+    child->this_value = sp[-2];
+    child->owned_args = 0;
+    child->pending = 0;
+
+    JSValue *cvars = (JSValue *)((uint8_t *)child + FRAME_HEADER_BYTES);
+    for (int vi = 0; vi < gb->var_count; vi++)
+        cvars[vi] = JS_UNDEFINED;
+    JSValue *cstack = cvars + gb->var_count;
+
+    JSStackFrame *csf = &child->sf;
+    csf->prev_frame = &frame->sf;
+    csf->cur_func = sp[-1];
+    csf->arg_buf = sp;
+    csf->var_buf = cvars;
+    csf->arg_count = 0;
+    csf->is_strict_mode = gb->is_strict_mode;
+    csf->cur_pc = NULL;
+    csf->cur_sp = NULL;
+    FRAME_CLEAR_STACK_AUX(csf);
+    FRAME_FLAGS(child) = 0;
+    FRAME_ROOT(child) = 0;
+    if (gb->var_ref_count) {
+        csf->var_refs = (JSVarRef **)(cstack + gb->stack_size);
+        csf->var_ref_count = gb->var_ref_count;
+        for (int ri = 0; ri < gb->var_ref_count; ri++)
+            csf->var_refs[ri] = NULL;
+    } else {
+        csf->var_refs = NULL;
+        csf->var_ref_count = 0;
+    }
+
+    state->arities = 0;
+    state->frame = child;
+    state->pc = gb->byte_code_buf;
+    state->sp = cstack;
+    rt->current_stack_frame = csf;
+    ctx->interrupt_counter--;
+    return 1;
+}
+#endif
+"""
+
+
 def property_boundaries(
     source,
     *,
     arg_construct_condition="#if defined(QJS_FRAME_ARGUMENTS_CONSTRUCT_GUARD)",
 ):
-    output = []
+    output = [ACCESSOR_FASTPATH_C]
     for name, body in property_bodies(source).items():
         output.append(
             "\n/* Original opcode body; no allocation/call switch on success. */\n"
@@ -152,6 +295,15 @@ def property_boundaries(
             "    JSValue *sp = state->sp;\n"
             "    uint8_t *pc = state->pc + 1;\n"
         )
+        if name == "get_field":
+            output.append(
+                "#if (defined(__x86_64__) || defined(_M_X64) || defined(__aarch64__) || defined(_M_ARM64)) && "
+                "defined(QJS_INTERP_FRAME_INTERNAL_ENTRY) && "
+                "defined(QJS_PROPERTY_IC) && !defined(QJS_INTERP_FRAME_DIAGNOSTICS)\n"
+                "    if (qjs_fast_get_field_accessor(state))\n"
+                "        return 0;\n"
+                "#endif\n"
+            )
         if name != "drop":
             output.append("    JSStackFrame *sf = &frame->sf;\n")
         if name in ("get_field", "get_field2", "put_field"):

@@ -16,7 +16,7 @@ target_link_libraries(my_app PRIVATE quickjs-turbo::qjs)`,
     lang: "sh",
     filename: "build.sh",
     code: `# Configure and build native backend automatically (AUTO)
-cmake -S vm -B build/release -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake -S vm -B build/release -G Ninja -DCMAKE_BUILD_TYPE=Release -DQJS_FRAME_BACKEND=AUTO
 cmake --build build/release --parallel
 
 # Windows static CRT (/MT, KERNEL32.dll only):
@@ -55,6 +55,18 @@ cmake --build build/wasi --target qjs_exe --parallel
 # Compile-time downgrade to PORTABLE (CMake or C macro):
 #   -DQJS_WASM_TAILCALL=OFF  or  -DCMAKE_C_FLAGS="-DQJS_WASM_TAILCALL=0"`,
   },
+  {
+    id: "bench",
+    label: "Bench (Docker)",
+    lang: "sh",
+    filename: "reproduce-bench.sh",
+    code: `# One-command Docker benchmark (V8-v7, micro56, JetStream & 100 npm pre-baked offline)
+docker run --rm --cpuset-cpus=2 -v "$PWD":/src -v qjs-bench-cache:/cache -v "$PWD/bench-out":/out \\
+  ghcr.io/rowanellis-113/quickjs-turbo-bench --suite all --mode all
+
+# Or run natively on Linux / macOS / Windows:
+python3 vm/tools/common/bench/bootstrap.py --suite v8,micro56 --mode native`,
+  },
 ];
 
 const PLATFORM_SHORT_LABELS = {
@@ -69,9 +81,14 @@ const PLATFORM_SHORT_LABELS = {
 };
 
 let DATA = null;
+let RW_DATA = null;
 let selectedHeroMetric = "v8v7";
 let selectedPlatform = "linux-x86_64";
 let selectedPeer = "node";
+let selectedRwPeer = "ng";
+let selectedRwCategory = "all";
+let rwSearch = "";
+let rwSort = "vs_ng";
 let selectedVersionIdx = 0;
 let selectedQs = "cmake";
 
@@ -651,7 +668,7 @@ function renderCompilerMemory() {
       : "";
 
   document.getElementById("cm-subtitle").textContent =
-    `${cm.platform}${baselineSuffix} · post-compile heap after new Function(src) + std.gc().`;
+    `How much heap memory stays allocated after compiling real-world JS bundles (${cm.platform}${baselineSuffix}).`;
 
   const fmtMiB = (bytes) => (bytes / (1024 * 1024)).toFixed(2) + " MiB";
 
@@ -952,15 +969,489 @@ function renderQuickStart() {
   );
 }
 
+const RW_PEERS = [
+  { id: "ng", label: "vs QuickJS-NG", short: "QuickJS-NG 0.17", ratioKey: "vs_ng", msKey: "ng_ms" },
+  { id: "bellard", label: "vs Bellard", short: "Bellard QuickJS", ratioKey: "vs_bellard", msKey: "bellard_ms" },
+  { id: "node", label: "vs Node --jitless", short: "Node --jitless", ratioKey: "vs_node", msKey: "node_ms" },
+];
+
+const RW_SORTS = [
+  { id: "vs_ng", label: "vs NG" },
+  { id: "vs_bellard", label: "vs Bellard" },
+  { id: "vs_node", label: "vs Node" },
+  { id: "turbo_ms", label: "Fastest" },
+  { id: "name", label: "A–Z" },
+];
+
+function formatRatio(val) {
+  return val == null ? "—" : `${val.toFixed(2)}×`;
+}
+
+function buildRwDistSvg(packages, peer) {
+  const isNode = peer.id === "node";
+  const minX = isNode ? 0.24 : 0.68;
+  const maxX = isNode ? 6.0 : 3.3;
+  const ticks = isNode ? [0.25, 0.5, 1.0, 2.0, 4.0] : [0.75, 1.0, 1.5, 2.0, 3.0];
+  const W = 460;
+  const H = 86;
+  const padL = 18;
+  const padR = 18;
+  const plotW = W - padL - padR;
+  const logMin = Math.log2(minX);
+  const logSpan = Math.log2(maxX) - logMin;
+  const toX = (ratio) => {
+    const clamped = Math.max(minX, Math.min(maxX, ratio));
+    return padL + ((Math.log2(clamped) - logMin) / logSpan) * plotW;
+  };
+
+  const valid = packages
+    .map((p, idx) => ({ pkg: p, idx, ratio: p[peer.ratioKey] }))
+    .filter((d) => typeof d.ratio === "number" && d.ratio > 0);
+  const ratios = valid.map((d) => d.ratio).sort((a, b) => a - b);
+  const mid = ratios.length ? ratios[Math.floor(ratios.length / 2)] : 1;
+  const minR = ratios.length ? ratios[0] : 1;
+  const maxR = ratios.length ? ratios[ratios.length - 1] : 1;
+  const x1 = toX(1.0);
+
+  const gridLines = ticks
+    .map((tk) => {
+      const x = toX(tk);
+      const isOne = tk === 1.0;
+      const lbl = tk >= 1 ? `${tk.toFixed(tk === 1 ? 1 : 0)}×` : `${tk}×`;
+      return `
+        <line x1="${x.toFixed(1)}" y1="10" x2="${x.toFixed(1)}" y2="62"
+          stroke="${isOne ? "var(--accent-bright)" : "var(--chart-grid)"}"
+          stroke-width="${isOne ? 1.25 : 1}"
+          ${isOne ? 'stroke-dasharray="3,2" opacity="0.8"' : ""} />
+        <text x="${x.toFixed(1)}" y="77" text-anchor="middle" font-size="9.5"
+          fill="${isOne ? "var(--accent-bright)" : "var(--text-dim)"}">${lbl}</text>`;
+    })
+    .join("");
+
+  const dots = valid
+    .map(({ pkg, idx, ratio }) => {
+      const x = toX(ratio);
+      const lane = ((idx * 37) % 11) - 5;
+      const y = 36 + lane * 3.8;
+      const matchCat =
+        selectedRwCategory === "all" || pkg.category === selectedRwCategory;
+      const fill =
+        ratio >= 1.5
+          ? "var(--accent-bright)"
+          : ratio >= 1.0
+            ? "var(--green)"
+            : "var(--bar-peer)";
+      const opacity = matchCat ? (ratio >= 1.0 ? 0.92 : 0.72) : 0.16;
+      const r = matchCat && selectedRwCategory !== "all" ? 3.8 : 3.0;
+      const tip = `${pkg.name} (${pkg.category}) · ${pkg.turbo_ms.toFixed(2)} ms · ${ratio.toFixed(2)}× ${peer.short}`;
+      return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r}" fill="${fill}" opacity="${opacity}"${
+        matchCat && selectedRwCategory !== "all"
+          ? ' stroke="var(--bg-card)" stroke-width="0.9"'
+          : ""
+      }><title>${escapeHtml(tip)}</title></circle>`;
+    })
+    .join("");
+
+  return {
+    svg: `
+      <svg class="rw-dist-svg" viewBox="0 0 ${W} ${H}" role="img"
+        aria-label="100-library speedup distribution ${peer.label}">
+        ${gridLines}
+        <line x1="${padL}" y1="62" x2="${W - padR}" y2="62" stroke="var(--border)" stroke-width="1" />
+        <text x="${(x1 + 4).toFixed(1)}" y="17" font-size="9" fill="var(--accent-bright)">faster →</text>
+        ${dots}
+      </svg>`,
+    minR,
+    mid,
+    maxR,
+  };
+}
+
+function getFilteredRwPackages() {
+  if (!RW_DATA) return [];
+  const q = rwSearch.trim().toLowerCase();
+  const list = RW_DATA.packages.filter((p) => {
+    if (selectedRwCategory !== "all" && p.category !== selectedRwCategory) {
+      return false;
+    }
+    if (
+      q &&
+      !p.name.toLowerCase().includes(q) &&
+      !p.category.toLowerCase().includes(q)
+    ) {
+      return false;
+    }
+    return true;
+  });
+  const numDesc = (a, b, key) => {
+    const av = a[key] == null ? -1 : a[key];
+    const bv = b[key] == null ? -1 : b[key];
+    return bv - av || a.name.localeCompare(b.name);
+  };
+  if (rwSort === "name") {
+    list.sort((a, b) => a.name.localeCompare(b.name));
+  } else if (rwSort === "turbo_ms") {
+    list.sort((a, b) => a.turbo_ms - b.turbo_ms);
+  } else {
+    list.sort((a, b) => numDesc(a, b, rwSort));
+  }
+  return list;
+}
+
+function renderRwTableRows() {
+  const tbody = document.getElementById("rw-table-body");
+  const countEl = document.getElementById("rw-match-count");
+  const hintEl = document.getElementById("rw-drawer-hint");
+  if (!tbody || !RW_DATA) return;
+  const rows = getFilteredRwPackages();
+  if (countEl) {
+    countEl.textContent = `${rows.length} / ${RW_DATA.totalPackages}`;
+  }
+  if (hintEl) {
+    const scope =
+      selectedRwCategory === "all"
+        ? `${RW_DATA.totalPackages} libraries`
+        : `${selectedRwCategory} (${rows.length})`;
+    hintEl.textContent = `${scope} · Expand ▾`;
+  }
+  tbody.innerHTML = rows
+    .map((p) => {
+      const pill = (v) => {
+        if (v == null) return '<span class="pill-speed pill-neutral">—</span>';
+        return `<span class="pill-speed ${v >= 1.0 ? "" : "pill-neutral"}">${v.toFixed(2)}×</span>`;
+      };
+      return `
+        <tr>
+          <td class="mono"><strong>${escapeHtml(p.name)}</strong></td>
+          <td>${escapeHtml(p.category)}</td>
+          <td class="num"><strong>${p.turbo_ms.toFixed(2)}</strong></td>
+          <td class="num">${p.ng_ms.toFixed(2)}</td>
+          <td class="num">${p.bellard_ms == null ? "—" : p.bellard_ms.toFixed(2)}</td>
+          <td class="num">${p.node_ms.toFixed(2)}</td>
+          <td class="num">${pill(p.vs_ng)}</td>
+          <td class="num">${pill(p.vs_bellard)}</td>
+          <td class="num">${pill(p.vs_node)}</td>
+        </tr>`;
+    })
+    .join("");
+}
+
+function renderRealWorld() {
+  const section = document.getElementById("realworld");
+  if (!section || !RW_DATA) return;
+
+  const ov = RW_DATA.overall;
+  const up = RW_DATA.upstream;
+  const peer = RW_PEERS.find((p) => p.id === selectedRwPeer) || RW_PEERS[0];
+  const nodeDisplay = ov.vs_node_display || `~${Math.round(ov.vs_node * 100)}%`;
+
+  const subtitleEl = document.getElementById("rw-subtitle");
+  if (subtitleEl) {
+    subtitleEl.textContent = `100 popular pure-JS/TS npm libraries run on ${RW_DATA.platform} — every output checked bit-for-bit against Node.js, alongside real upstream test suites.`;
+  }
+
+  const ref = DATA?.site?.repoRef || "main";
+  const reportLink = document.getElementById("rw-report-link");
+  if (reportLink && RW_DATA.reportDoc) {
+    reportLink.href = `https://github.com/rowanellis-113/quickjs-turbo/blob/${ref}/${RW_DATA.reportDoc}`;
+  }
+
+  // Peer tabs
+  const tabsEl = document.getElementById("rw-peer-tabs");
+  if (tabsEl) {
+    tabsEl.innerHTML = RW_PEERS.map(
+      (p) => `
+        <button type="button" role="tab" aria-selected="${p.id === peer.id}"
+          class="seg-btn sm ${p.id === peer.id ? "active" : ""}" data-rw-peer="${p.id}">
+          ${p.label}
+        </button>`,
+    ).join("");
+    tabsEl.querySelectorAll(".seg-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        selectedRwPeer = btn.dataset.rwPeer;
+        rwSort =
+          RW_PEERS.find((p) => p.id === selectedRwPeer)?.ratioKey || "vs_ng";
+        renderRealWorld();
+      });
+    });
+  }
+
+  // 4-card KPI strip
+  const kpisEl = document.getElementById("rw-kpis");
+  if (kpisEl) {
+    kpisEl.innerHTML = `
+      <div class="kpi-card">
+        <div class="kpi-value accent">${ov.vs_ng.toFixed(2)}×</div>
+        <div class="kpi-title">vs QuickJS-NG 0.17</div>
+        <div class="kpi-label">${ov.wins_vs_ng}/${RW_DATA.totalPackages} faster · ${ov.turbo_ms.toFixed(1)} vs ${ov.ng_ms.toFixed(1)} ms</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-value">${ov.vs_bellard.toFixed(2)}×</div>
+        <div class="kpi-title">vs Bellard QuickJS</div>
+        <div class="kpi-label" title="${escapeHtml(ov.bellard_skip_reason || "")}">${ov.wins_vs_bellard}/${ov.bellard_completed} faster · 1 compat skip (<code>p-queue</code>)</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-value">${escapeHtml(nodeDisplay)}</div>
+        <div class="kpi-title">of Node --jitless</div>
+        <div class="kpi-label">${ov.rss_ratio_vs_node.toFixed(1)}× lower RSS · ${ov.turbo_rss_mib.toFixed(1)} vs ${ov.node_rss_mib.toFixed(1)} MiB</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-value green">${RW_DATA.verifiedCount}/${RW_DATA.totalPackages}</div>
+        <div class="kpi-title">Verified vs Node v24</div>
+        <div class="kpi-label">${up.suiteCount}/${up.suiteCount} upstream suites · ${up.totalAssertions.toLocaleString("en-US")} PASS</div>
+      </div>`;
+  }
+
+  // Left card: 12 Categories sorted by active peer
+  const cats = [...RW_DATA.categories].sort(
+    (a, b) => b[peer.ratioKey] - a[peer.ratioKey],
+  );
+  const maxCatRatio = Math.max(1.15, ...cats.map((c) => c[peer.ratioKey]));
+  const catWins = cats.filter((c) => c[peer.ratioKey] >= 1.0).length;
+  const refPct = ((1.0 / maxCatRatio) * 100).toFixed(1);
+
+  const catsPanel = document.getElementById("rw-categories-panel");
+  if (catsPanel) {
+    catsPanel.innerHTML = `
+      <div class="panel-header compact">
+        <div>
+          <h3 class="panel-title">12 Categories ${escapeHtml(peer.label)}</h3>
+          <p class="panel-subtitle">Geomean speedup (× ↑) · click a category to filter</p>
+        </div>
+        <div style="display:flex; gap:6px; align-items:center">
+          ${
+            selectedRwCategory !== "all"
+              ? '<button type="button" class="rw-clear-btn" id="rw-clear-cat">Clear</button>'
+              : ""
+          }
+          <span class="badge ${catWins === cats.length ? "badge-green" : ""}">${catWins}/${cats.length} ≥ 1.0×</span>
+        </div>
+      </div>
+      <div class="rw-cat-list">
+        ${cats
+          .map((c) => {
+            const ratio = c[peer.ratioKey];
+            const turboPct = Math.max(4, (ratio / maxCatRatio) * 100).toFixed(1);
+            const active = selectedRwCategory === c.name;
+            const below = ratio < 1.0;
+            const tip = `${c.name} (${c.count} libs) · Turbo ${c.turbo_ms.toFixed(1)} ms vs ${peer.short} ${c[peer.msKey].toFixed(1)} ms (${ratio.toFixed(2)}×)`;
+            return `
+              <button type="button" class="rw-cat-row ${active ? "is-active" : ""}"
+                data-rw-cat="${escapeHtml(c.name)}" aria-pressed="${active}" title="${escapeHtml(tip)}">
+                <span class="rw-cat-label">
+                  <span class="rw-cat-name">${escapeHtml(c.name)}</span>
+                  <span class="rw-cat-count">${c.count}</span>
+                </span>
+                <span class="rw-cat-dual">
+                  <span class="rw-cat-track">
+                    <span class="rw-cat-fill ${below ? "is-below" : ""}" style="width: ${turboPct}%"></span>
+                    <span class="rw-cat-ref" style="left: ${refPct}%"></span>
+                  </span>
+                  <span class="rw-cat-track">
+                    <span class="rw-cat-peer-fill" style="width: ${refPct}%"></span>
+                  </span>
+                </span>
+                <span class="rw-cat-ratio ${below ? "is-below" : ""}">${ratio.toFixed(2)}×</span>
+              </button>`;
+          })
+          .join("")}
+      </div>
+      <div class="legend-inline">
+        <span><span class="legend-dot" style="background: var(--accent)"></span>QuickJS-Turbo</span>
+        <span><span class="legend-dot" style="background: var(--bar-peer)"></span>${escapeHtml(peer.short)} (1.0×)</span>
+        <span style="margin-left:auto">Longer bar = faster</span>
+      </div>`;
+
+    catsPanel.querySelectorAll(".rw-cat-row").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const cat = btn.dataset.rwCat;
+        selectedRwCategory = selectedRwCategory === cat ? "all" : cat;
+        renderRealWorld();
+      });
+    });
+    const clearBtn = catsPanel.querySelector("#rw-clear-cat");
+    if (clearBtn) {
+      clearBtn.addEventListener("click", () => {
+        selectedRwCategory = "all";
+        renderRealWorld();
+      });
+    }
+  }
+
+  // Right card: 100-Lib Distribution Strip + 6 Highlight Tiles
+  const dist = buildRwDistSvg(RW_DATA.packages, peer);
+  const overallGeo = ov[peer.ratioKey];
+  const winText =
+    peer.id === "ng"
+      ? `${ov.wins_vs_ng}/${RW_DATA.totalPackages} faster`
+      : peer.id === "bellard"
+        ? `${ov.wins_vs_bellard}/${ov.bellard_completed} faster`
+        : `${ov.wins_vs_node}/${RW_DATA.totalPackages} ≥ Node`;
+  const distPanel = document.getElementById("rw-dist-panel");
+  if (distPanel) {
+    distPanel.innerHTML = `
+      <div class="panel-header compact">
+        <div>
+          <h3 class="panel-title">100-Library Spread</h3>
+          <p class="panel-subtitle">Log-scale speedup ${escapeHtml(peer.label)} (hover any dot)</p>
+        </div>
+        <span class="badge ${peer.id !== "node" ? "badge-green" : ""}">${escapeHtml(winText)}</span>
+      </div>
+      <div class="rw-dist-wrap">
+        ${dist.svg}
+        <div class="rw-dist-stats">
+          <span>Min ${dist.minR.toFixed(2)}×</span>
+          <span>Median ${dist.mid.toFixed(2)}×</span>
+          <span>Geomean <strong>${peer.id === "node" ? escapeHtml(nodeDisplay) : `${overallGeo.toFixed(2)}×`}</strong></span>
+          <span>Peak ${dist.maxR.toFixed(2)}×</span>
+        </div>
+      </div>
+      <div class="rw-highlights-head">
+        <span class="rw-highlights-title">Representative Libraries</span>
+        <span class="rw-highlights-sub">Click a tile to inspect category</span>
+      </div>
+      <div class="js17-highlights" style="margin-bottom: 0">
+        ${RW_DATA.highlights
+          .map((h) => {
+            const ratio = h[peer.ratioKey];
+            const win = ratio != null && ratio >= 1.0;
+            return `
+              <div class="js17-tile rw-tile" data-rw-tile-cat="${escapeHtml(h.category)}">
+                <div class="js17-tile-name" title="${escapeHtml(h.name)}">${escapeHtml(h.name)}</div>
+                <div class="rw-tile-cat">${escapeHtml(h.category)}</div>
+                <div class="js17-tile-row">
+                  <span class="js17-tile-ms">${h.turbo_ms.toFixed(1)} ms</span>
+                  <span class="pill-speed ${win ? "" : "pill-neutral"}">${formatRatio(ratio)}</span>
+                </div>
+              </div>`;
+          })
+          .join("")}
+      </div>`;
+
+    distPanel.querySelectorAll(".rw-tile").forEach((tile) => {
+      tile.addEventListener("click", () => {
+        selectedRwCategory = tile.dataset.rwTileCat;
+        const drawer = document.getElementById("rw-drawer");
+        if (drawer) drawer.open = true;
+        renderRealWorld();
+      });
+    });
+  }
+
+  // Collapsed drawer content: filters + scrollable table + 9 upstream suites
+  const drawerTitle = document.getElementById("rw-drawer-title");
+  if (drawerTitle) {
+    drawerTitle.textContent = `All ${RW_DATA.totalPackages} Libraries & ${up.suiteCount} Upstream Test Suites (${up.totalAssertions.toLocaleString("en-US")} PASS)`;
+  }
+  const drawerBody = document.getElementById("rw-drawer-body");
+  if (drawerBody) {
+    const catOptions = [
+      `<option value="all"${selectedRwCategory === "all" ? " selected" : ""}>All 12 categories</option>`,
+      ...RW_DATA.categories.map(
+        (c) =>
+          `<option value="${escapeHtml(c.name)}"${
+            selectedRwCategory === c.name ? " selected" : ""
+          }>${escapeHtml(c.name)} (${c.count})</option>`,
+      ),
+    ].join("");
+    const sortButtons = RW_SORTS.map(
+      (s) => `
+        <button type="button" class="seg-btn sm ${rwSort === s.id ? "active" : ""}" data-rw-sort="${s.id}">
+          ${s.label}
+        </button>`,
+    ).join("");
+    const suiteChips = up.suites
+      .map(
+        (s) => `
+          <span class="rw-suite-chip" title="${escapeHtml(s.name)}: ${s.passed.toLocaleString("en-US")}/${s.total.toLocaleString("en-US")} PASS (${s.turbo_ms.toFixed(1)} ms)">
+            <span>${escapeHtml(s.name)}</span>
+            <span class="ok">${s.passed.toLocaleString("en-US")} ✓</span>
+          </span>`,
+      )
+      .join("");
+
+    drawerBody.innerHTML = `
+      <div class="rw-toolbar">
+        <div class="rw-filter-group">
+          <input type="search" id="rw-search" class="rw-input" placeholder="Filter package…" value="${escapeHtml(rwSearch)}" aria-label="Filter packages" />
+          <select id="rw-cat-select" class="rw-select" aria-label="Filter category">${catOptions}</select>
+          <span class="mono" style="font-size: 11.5px; color: var(--text-dim)" id="rw-match-count"></span>
+        </div>
+        <div class="segmented-tabs" id="rw-sort-tabs" role="group" aria-label="Sort libraries">
+          ${sortButtons}
+        </div>
+      </div>
+      <div class="table-wrap rw-scroll-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Package</th>
+              <th>Category</th>
+              <th class="num">Turbo ms ↓</th>
+              <th class="num">NG ms</th>
+              <th class="num">Bellard ms</th>
+              <th class="num">Node ms</th>
+              <th class="num">vs NG ↑</th>
+              <th class="num">vs Bel ↑</th>
+              <th class="num">vs Node ↑</th>
+            </tr>
+          </thead>
+          <tbody id="rw-table-body"></tbody>
+        </table>
+      </div>
+      <div class="rw-upstream-block">
+        <div class="rw-upstream-head">
+          <span class="details-heading" style="margin:0">Tier-1 Upstream Test Suites (Unmodified npm Suites)</span>
+          <span class="badge badge-green">${up.suiteCount}/${up.suiteCount} PASS · ${up.totalAssertions.toLocaleString("en-US")} assertions</span>
+        </div>
+        <div class="rw-upstream-chips">${suiteChips}</div>
+        ${
+          ov.bellard_skip_reason
+            ? `<p class="panel-subtitle" style="margin-top:8px">Note: Bellard QuickJS completes ${ov.bellard_completed}/${RW_DATA.totalPackages} packages — <code>p-queue</code> fails with <code>ReferenceError: 'DOMException' is not defined</code> (Turbo, QuickJS-NG 0.17, and Node v24 pass 100/100).</p>`
+            : ""
+        }
+      </div>`;
+
+    renderRwTableRows();
+
+    const searchEl = drawerBody.querySelector("#rw-search");
+    if (searchEl) {
+      searchEl.addEventListener("input", (e) => {
+        rwSearch = e.target.value;
+        renderRwTableRows();
+      });
+    }
+    const selectEl = drawerBody.querySelector("#rw-cat-select");
+    if (selectEl) {
+      selectEl.addEventListener("change", (e) => {
+        selectedRwCategory = e.target.value;
+        renderRealWorld();
+      });
+    }
+    drawerBody.querySelectorAll("[data-rw-sort]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        rwSort = btn.dataset.rwSort;
+        renderRealWorld();
+      });
+    });
+  }
+}
+
 async function init() {
   updateThemeButton();
   document.getElementById("theme-toggle").addEventListener("click", () => {
     setTheme(getTheme() === "light" ? "dark" : "light");
   });
 
-  const res = await fetch("./data/benchmarks.json", { cache: "no-cache" });
+  const [res, rwRes] = await Promise.all([
+    fetch("./data/benchmarks.json", { cache: "no-cache" }),
+    fetch("./data/realworld-npm100.json", { cache: "no-cache" }).catch(() => null),
+  ]);
   if (!res.ok) throw new Error("Failed to load benchmarks.json: " + res.status);
   DATA = await res.json();
+  if (rwRes && rwRes.ok) {
+    RW_DATA = await rwRes.json();
+  }
   selectedVersionIdx = DATA.versionHistory.length - 1;
 
   document.getElementById("qs-copy").addEventListener("click", async () => {
@@ -982,6 +1473,7 @@ async function init() {
   renderHero();
   renderPlatformTabs();
   renderPlatformPanel();
+  renderRealWorld();
   renderCompilerMemory();
   renderWasmSpotlight();
 

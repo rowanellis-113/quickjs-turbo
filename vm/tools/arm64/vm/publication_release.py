@@ -135,7 +135,9 @@ def _unify_publication_release(text, output, op_ids):
     slow_direct_ops = (
         ("array_from", ".Lfast_array_from"),
         ("define_array_el", ".Lfast_define_array_el"),
+        ("for_in_start", ".Lfast_for_in_start"),
         ("for_in_next", ".Lfast_for_in_next"),
+        ("copy_data_properties", ".Lfast_copy_data_properties"),
         ("delete", ".Lfast_delete"),
         ("in", ".Lfast_in"),
         ("fclosure", ".Lfast_fclosure8"),

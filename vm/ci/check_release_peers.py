@@ -89,6 +89,7 @@ def verify_rendered_perf_site(
     app_js_path,
     site_data_path,
     *,
+    realworld_data_path,
     release_tag,
     cohort_short,
     wasm_ctx,
@@ -102,9 +103,10 @@ def verify_rendered_perf_site(
 const fs = require("fs");
 const vm = require("vm");
 
-const [appJsPath, siteDataPath] = process.argv.slice(1);
+const [appJsPath, siteDataPath, realworldDataPath] = process.argv.slice(1);
 const appSrc = fs.readFileSync(appJsPath, "utf8");
 const siteData = JSON.parse(fs.readFileSync(siteDataPath, "utf8"));
+const realworldData = JSON.parse(fs.readFileSync(realworldDataPath, "utf8"));
 
 const elements = new Map();
 function makeEl(id) {
@@ -146,7 +148,11 @@ const ctx = vm.createContext({
   localStorage: { getItem: () => null, setItem() {} },
   navigator: { clipboard: { writeText: async () => {} } },
   ResizeObserver: class { observe() {} },
-  fetch: async () => ({ ok: true, status: 200, json: async () => siteData }),
+  fetch: async (url) => ({
+    ok: true,
+    status: 200,
+    json: async () => (String(url).includes("realworld-npm100") ? realworldData : siteData),
+  }),
   setTimeout,
   clearTimeout,
 });
@@ -162,6 +168,11 @@ const ctx = vm.createContext({
   const footerAuditHref = document.getElementById("footer-audit-link").href || "";
   const versionInspectorHtml = document.getElementById("version-inspector").innerHTML;
   const wasmSpotlightHtml = document.getElementById("wasm-spotlight").innerHTML;
+  const rwKpisHtml = document.getElementById("rw-kpis").innerHTML;
+  const rwCategoriesHtml = document.getElementById("rw-categories-panel").innerHTML;
+  const rwDistHtml = document.getElementById("rw-dist-panel").innerHTML;
+  const rwDrawerBodyHtml = document.getElementById("rw-drawer-body").innerHTML;
+  const rwTableBodyHtml = document.getElementById("rw-table-body").innerHTML;
 
   vm.runInContext('selectedPlatform = "wasm32-wasi"; renderPlatformPanel();', ctx);
   const wasmPanelHtml = document.getElementById("platform-panel").innerHTML;
@@ -175,6 +186,11 @@ const ctx = vm.createContext({
     footerAuditHref,
     versionInspectorHtml,
     wasmSpotlightHtml,
+    rwKpisHtml,
+    rwCategoriesHtml,
+    rwDistHtml,
+    rwDrawerBodyHtml,
+    rwTableBodyHtml,
     wasmPanelHtml,
     androidPanelHtml,
   }));
@@ -184,7 +200,7 @@ const ctx = vm.createContext({
 });
 """
     proc = subprocess.run(
-        [node, "-e", driver, str(app_js_path), str(site_data_path)],
+        [node, "-e", driver, str(app_js_path), str(site_data_path), str(realworld_data_path)],
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -258,6 +274,48 @@ const ctx = vm.createContext({
             token in inspector,
             f"Rendered versionInspectorHtml: missing {label} token {token!r}",
         )
+
+    # 4. Real-World npm 100 interactive section (#realworld).
+    rw = read(realworld_data_path)
+    ov = rw["overall"]
+    up = rw["upstream"]
+    node_disp = ov.get("vs_node_display", f"~{round(ov['vs_node'] * 100)}%")
+    for label, token in (
+        ("vsNg", f"{ov['vs_ng']:.2f}×"),
+        ("vsBellard", f"{ov['vs_bellard']:.2f}×"),
+        ("vsNode", node_disp),
+        ("verified", f"{rw['verifiedCount']}/{rw['totalPackages']}"),
+        ("upstreamAssertions", f"{up['totalAssertions']:,} PASS"),
+    ):
+        check(
+            token in rendered["rwKpisHtml"],
+            f"Rendered rwKpisHtml: missing {label} token {token!r}",
+        )
+    check(len(rw["categories"]) == 12, "realworld-npm100.json must have 12 categories")
+    for cat in rw["categories"]:
+        check(
+            cat["name"].replace("&", "&amp;") in rendered["rwCategoriesHtml"],
+            f"Rendered rwCategoriesHtml: missing category {cat['name']!r}",
+        )
+    check(
+        '<svg class="rw-dist-svg"' in rendered["rwDistHtml"],
+        "Rendered rwDistHtml: missing 100-library distribution SVG",
+    )
+    for hl in rw["highlights"]:
+        check(
+            hl["name"] in rendered["rwDistHtml"],
+            f"Rendered rwDistHtml: missing highlight tile {hl['name']!r}",
+        )
+    for suite in up["suites"]:
+        check(
+            suite["name"] in rendered["rwDrawerBodyHtml"],
+            f"Rendered rwDrawerBodyHtml: missing upstream suite {suite['name']!r}",
+        )
+    check(
+        rendered["rwTableBodyHtml"].count("<tr>") == rw["totalPackages"],
+        f"Rendered rwTableBodyHtml: expected {rw['totalPackages']} rows, "
+        f"got {rendered['rwTableBodyHtml'].count('<tr>')}",
+    )
 
 
 def main():
@@ -466,8 +524,7 @@ def main():
             wt_js_ng = wt["jetstream11"]["geomean_ms"]["ng"]
             wt_sub = panel["jetstream17"]["subtitle"]
             check(
-                f"{wt_js_turbo:.2f} ms" in wt_sub
-                and f"{wt_js_ng / wt_js_turbo:.2f}× NG" in wt_sub,
+                f"{wt_js_turbo:.2f} ms" in wt_sub and f"{wt_js_ng / wt_js_turbo:.2f}× NG" in wt_sub,
                 f"{platform}: Wasmtime JetStream subtitle mismatch: {wt_sub}",
             )
             fp = panel["wasmFootprint"]
@@ -501,7 +558,9 @@ def main():
                 "wt_subtitle_token": f"{wt_js_turbo:.2f} ms ({wt_js_ng / wt_js_turbo:.2f}× NG)",
             }
             app_js = args.app_js.read_text(encoding="utf-8")
-            check("+14.1 KiB" not in app_js, f"{platform}: hardcoded size badge in perf-site/app.js")
+            check(
+                "+14.1 KiB" not in app_js, f"{platform}: hardcoded size badge in perf-site/app.js"
+            )
             continue
         if platform == "android-arm64":
             check(
@@ -668,7 +727,10 @@ def main():
             same_host_js17_drops[platform] = (
                 1.0 - totals["turbo"]["js17"] / totals["previous"]["js17"]
             ) * 100.0
-    check(len(same_host_js17_drops) >= 5, f"Expected >=5 same-host JetStream-17 cohorts, got {same_host_js17_drops}")
+    check(
+        len(same_host_js17_drops) >= 5,
+        f"Expected >=5 same-host JetStream-17 cohorts, got {same_host_js17_drops}",
+    )
     min_drop = min(same_host_js17_drops.values())
     max_drop = max(same_host_js17_drops.values())
     expected_summary_range = (
@@ -681,7 +743,9 @@ def main():
     )
     cm = site["compilerMemory"]
     cm_receipt_path = cm["receipt"]
-    cm_dir_match = re.search(r"vm/docs/benchmarks/(turbo\.\d+)/compiler-memory-bundles\.json$", cm_receipt_path)
+    cm_dir_match = re.search(
+        r"vm/docs/benchmarks/(turbo\.\d+)/compiler-memory-bundles\.json$", cm_receipt_path
+    )
     check(
         cm_dir_match is not None,
         f"Compiler-memory receipt path unexpected: {cm_receipt_path}",
@@ -750,9 +814,16 @@ def main():
                 and bell_bytes_str in doc_text,
                 f"{doc_name}: missing compiler-memory row for {name}",
             )
+    realworld_data_path = root / "perf-site/data/realworld-npm100.json"
+    rw_raw = read(realworld_data_path)
+    check(
+        (root / rw_raw["reportDoc"]).is_file(),
+        f"Real-World npm 100 reportDoc missing: {rw_raw['reportDoc']}",
+    )
     verify_rendered_perf_site(
         args.app_js,
         args.site_data,
+        realworld_data_path=realworld_data_path,
         release_tag=tag,
         cohort_short=short_version,
         wasm_ctx=wasm_render_ctx,
@@ -765,8 +836,8 @@ def main():
         },
     )
     print(
-        "Verified eight platform cohorts, peer tables, compiler memory, history, "
-        "per-workload charts and rendered perf-site DOM."
+        "Verified eight platform cohorts, real-world npm 100, peer tables, compiler memory, "
+        "history, per-workload charts and rendered perf-site DOM."
     )
 
 

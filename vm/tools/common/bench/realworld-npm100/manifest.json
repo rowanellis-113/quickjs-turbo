@@ -1,0 +1,1006 @@
+{
+  "schema": 1,
+  "date": "2026-12-07",
+  "packages": [
+    {
+      "id": 1,
+      "slug": "postcss",
+      "name": "postcss",
+      "version": "8.5.34",
+      "category": "Parsers & AST",
+      "shim": "L0",
+      "deps": 3,
+      "monthly_downloads": 1823091646
+    },
+    {
+      "id": 2,
+      "slug": "babel__parser",
+      "name": "@babel/parser",
+      "version": "8.1.5",
+      "category": "Parsers & AST",
+      "shim": "L0",
+      "deps": 1,
+      "monthly_downloads": 1635470220
+    },
+    {
+      "id": 3,
+      "slug": "js-tokens",
+      "name": "js-tokens",
+      "version": "10.0.2",
+      "category": "Parsers & AST",
+      "shim": "L0",
+      "deps": 0,
+      "monthly_downloads": 1615110064
+    },
+    {
+      "id": 4,
+      "slug": "acorn",
+      "name": "acorn",
+      "version": "8.19.0",
+      "category": "Parsers & AST",
+      "shim": "L0",
+      "deps": 0,
+      "monthly_downloads": 1457982346
+    },
+    {
+      "id": 5,
+      "slug": "parse5",
+      "name": "parse5",
+      "version": "8.1.1",
+      "category": "Parsers & AST",
+      "shim": "L0",
+      "deps": 1,
+      "monthly_downloads": 1051944057
+    },
+    {
+      "id": 6,
+      "slug": "espree",
+      "name": "espree",
+      "version": "11.2.0",
+      "category": "Parsers & AST",
+      "shim": "L0",
+      "deps": 3,
+      "monthly_downloads": 951448691
+    },
+    {
+      "id": 7,
+      "slug": "css-tree",
+      "name": "css-tree",
+      "version": "3.2.1",
+      "category": "Parsers & AST",
+      "shim": "L0",
+      "deps": 2,
+      "monthly_downloads": 757268314
+    },
+    {
+      "id": 8,
+      "slug": "htmlparser2",
+      "name": "htmlparser2",
+      "version": "12.0.0",
+      "category": "Parsers & AST",
+      "shim": "L0",
+      "deps": 4,
+      "monthly_downloads": 607330143
+    },
+    {
+      "id": 9,
+      "slug": "graphql",
+      "name": "graphql",
+      "version": "17.1.0",
+      "category": "Parsers & AST",
+      "shim": "L0",
+      "deps": 0,
+      "monthly_downloads": 304977208
+    },
+    {
+      "id": 10,
+      "slug": "meriyah",
+      "name": "meriyah",
+      "version": "7.4.4",
+      "category": "Parsers & AST",
+      "shim": "L0",
+      "deps": 0,
+      "monthly_downloads": 50495627
+    },
+    {
+      "id": 11,
+      "slug": "ajv",
+      "name": "ajv",
+      "version": "8.20.0",
+      "category": "Schema & Validation",
+      "shim": "L0",
+      "deps": 4,
+      "monthly_downloads": 2264874173
+    },
+    {
+      "id": 12,
+      "slug": "zod",
+      "name": "zod",
+      "version": "4.6.7",
+      "category": "Schema & Validation",
+      "shim": "L0",
+      "deps": 0,
+      "monthly_downloads": 1949257825
+    },
+    {
+      "id": 13,
+      "slug": "sinclair__typebox",
+      "name": "@sinclair/typebox",
+      "version": "0.34.52",
+      "category": "Schema & Validation",
+      "shim": "L0",
+      "deps": 0,
+      "monthly_downloads": 704688072
+    },
+    {
+      "id": 14,
+      "slug": "validator",
+      "name": "validator",
+      "version": "13.15.35",
+      "category": "Schema & Validation",
+      "shim": "L0",
+      "deps": 0,
+      "monthly_downloads": 151350843
+    },
+    {
+      "id": 15,
+      "slug": "valibot",
+      "name": "valibot",
+      "version": "1.6.0",
+      "category": "Schema & Validation",
+      "shim": "L0",
+      "deps": 0,
+      "monthly_downloads": 147769584
+    },
+    {
+      "id": 16,
+      "slug": "yup",
+      "name": "yup",
+      "version": "1.7.1",
+      "category": "Schema & Validation",
+      "shim": "L0",
+      "deps": 4,
+      "monthly_downloads": 67869537
+    },
+    {
+      "id": 17,
+      "slug": "fast-json-patch",
+      "name": "fast-json-patch",
+      "version": "3.1.2",
+      "category": "Schema & Validation",
+      "shim": "L0",
+      "deps": 0,
+      "monthly_downloads": 55186836
+    },
+    {
+      "id": 18,
+      "slug": "superstruct",
+      "name": "superstruct",
+      "version": "2.0.2",
+      "category": "Schema & Validation",
+      "shim": "L0",
+      "deps": 0,
+      "monthly_downloads": 40022960
+    },
+    {
+      "id": 19,
+      "slug": "arktype",
+      "name": "arktype",
+      "version": "3.0.4",
+      "category": "Schema & Validation",
+      "shim": "L0",
+      "deps": 0,
+      "monthly_downloads": 13681248
+    },
+    {
+      "id": 20,
+      "slug": "marked",
+      "name": "marked",
+      "version": "18.4.0",
+      "category": "Markdown & Templates",
+      "shim": "L0",
+      "deps": 0,
+      "monthly_downloads": 569468390
+    },
+    {
+      "id": 21,
+      "slug": "micromark",
+      "name": "micromark",
+      "version": "4.0.3",
+      "category": "Markdown & Templates",
+      "shim": "L0",
+      "deps": 18,
+      "monthly_downloads": 420033610
+    },
+    {
+      "id": 22,
+      "slug": "handlebars",
+      "name": "handlebars",
+      "version": "4.7.10",
+      "category": "Markdown & Templates",
+      "shim": "L0",
+      "deps": 5,
+      "monthly_downloads": 239426450
+    },
+    {
+      "id": 23,
+      "slug": "markdown-it",
+      "name": "markdown-it",
+      "version": "15.0.3",
+      "category": "Markdown & Templates",
+      "shim": "L0",
+      "deps": 6,
+      "monthly_downloads": 173199143
+    },
+    {
+      "id": 24,
+      "slug": "mustache",
+      "name": "mustache",
+      "version": "4.2.0",
+      "category": "Markdown & Templates",
+      "shim": "L0",
+      "deps": 0,
+      "monthly_downloads": 107736591
+    },
+    {
+      "id": 25,
+      "slug": "eta",
+      "name": "eta",
+      "version": "4.6.1",
+      "category": "Markdown & Templates",
+      "shim": "L0",
+      "deps": 0,
+      "monthly_downloads": 47435718
+    },
+    {
+      "id": 26,
+      "slug": "liquidjs",
+      "name": "liquidjs",
+      "version": "10.31.0",
+      "category": "Markdown & Templates",
+      "shim": "L0",
+      "deps": 1,
+      "monthly_downloads": 16448313
+    },
+    {
+      "id": 27,
+      "slug": "js-yaml",
+      "name": "js-yaml",
+      "version": "5.5.1",
+      "category": "Data Formats",
+      "shim": "L0",
+      "deps": 1,
+      "monthly_downloads": 1690357058
+    },
+    {
+      "id": 28,
+      "slug": "yaml",
+      "name": "yaml",
+      "version": "2.9.1",
+      "category": "Data Formats",
+      "shim": "L0",
+      "deps": 0,
+      "monthly_downloads": 1375507192
+    },
+    {
+      "id": 29,
+      "slug": "json5",
+      "name": "json5",
+      "version": "2.2.3",
+      "category": "Data Formats",
+      "shim": "L0",
+      "deps": 0,
+      "monthly_downloads": 1372993992
+    },
+    {
+      "id": 30,
+      "slug": "qs",
+      "name": "qs",
+      "version": "6.17.1",
+      "category": "Data Formats",
+      "shim": "L0",
+      "deps": 2,
+      "monthly_downloads": 1152703163
+    },
+    {
+      "id": 31,
+      "slug": "ini",
+      "name": "ini",
+      "version": "7.0.0",
+      "category": "Data Formats",
+      "shim": "L0",
+      "deps": 0,
+      "monthly_downloads": 943649622
+    },
+    {
+      "id": 32,
+      "slug": "fast-xml-parser",
+      "name": "fast-xml-parser",
+      "version": "5.12.1",
+      "category": "Data Formats",
+      "shim": "L0",
+      "deps": 6,
+      "monthly_downloads": 481316372
+    },
+    {
+      "id": 33,
+      "slug": "jsonc-parser",
+      "name": "jsonc-parser",
+      "version": "3.3.1",
+      "category": "Data Formats",
+      "shim": "L0",
+      "deps": 0,
+      "monthly_downloads": 476641202
+    },
+    {
+      "id": 34,
+      "slug": "smol-toml",
+      "name": "smol-toml",
+      "version": "1.9.1",
+      "category": "Data Formats",
+      "shim": "L0",
+      "deps": 0,
+      "monthly_downloads": 299000121
+    },
+    {
+      "id": 35,
+      "slug": "papaparse",
+      "name": "papaparse",
+      "version": "5.7.1",
+      "category": "Data Formats",
+      "shim": "L0",
+      "deps": 0,
+      "monthly_downloads": 109700412
+    },
+    {
+      "id": 36,
+      "slug": "superjson",
+      "name": "superjson",
+      "version": "2.2.7",
+      "category": "Data Formats",
+      "shim": "L0",
+      "deps": 1,
+      "monthly_downloads": 84129864
+    },
+    {
+      "id": 37,
+      "slug": "ms",
+      "name": "ms",
+      "version": "2.1.3",
+      "category": "Date & Time",
+      "shim": "L0",
+      "deps": 0,
+      "monthly_downloads": 3210462847
+    },
+    {
+      "id": 38,
+      "slug": "date-fns",
+      "name": "date-fns",
+      "version": "4.4.0",
+      "category": "Date & Time",
+      "shim": "L0",
+      "deps": 0,
+      "monthly_downloads": 516410155
+    },
+    {
+      "id": 39,
+      "slug": "dayjs",
+      "name": "dayjs",
+      "version": "1.11.23",
+      "category": "Date & Time",
+      "shim": "L0",
+      "deps": 0,
+      "monthly_downloads": 480164970
+    },
+    {
+      "id": 40,
+      "slug": "croner",
+      "name": "croner",
+      "version": "11.1.0",
+      "category": "Date & Time",
+      "shim": "L0",
+      "deps": 0,
+      "monthly_downloads": 68471438
+    },
+    {
+      "id": 41,
+      "slug": "rrule",
+      "name": "rrule",
+      "version": "2.8.1",
+      "category": "Date & Time",
+      "shim": "L0",
+      "deps": 1,
+      "monthly_downloads": 22796071
+    },
+    {
+      "id": 42,
+      "slug": "chrono-node",
+      "name": "chrono-node",
+      "version": "2.10.3",
+      "category": "Date & Time",
+      "shim": "L0",
+      "deps": 0,
+      "monthly_downloads": 14229819
+    },
+    {
+      "id": 43,
+      "slug": "uuid",
+      "name": "uuid",
+      "version": "14.0.3",
+      "category": "Crypto & IDs",
+      "shim": "L1",
+      "deps": 0,
+      "monthly_downloads": 1659400477
+    },
+    {
+      "id": 44,
+      "slug": "nanoid",
+      "name": "nanoid",
+      "version": "6.0.2",
+      "category": "Crypto & IDs",
+      "shim": "L1",
+      "deps": 0,
+      "monthly_downloads": 1650002708
+    },
+    {
+      "id": 45,
+      "slug": "noble__hashes",
+      "name": "@noble/hashes",
+      "version": "2.5.0",
+      "category": "Crypto & IDs",
+      "shim": "L1",
+      "deps": 0,
+      "monthly_downloads": 640289471
+    },
+    {
+      "id": 46,
+      "slug": "crc-32",
+      "name": "crc-32",
+      "version": "1.2.2",
+      "category": "Crypto & IDs",
+      "shim": "L0",
+      "deps": 0,
+      "monthly_downloads": 333818610
+    },
+    {
+      "id": 47,
+      "slug": "noble__ciphers",
+      "name": "@noble/ciphers",
+      "version": "2.4.0",
+      "category": "Crypto & IDs",
+      "shim": "L1",
+      "deps": 0,
+      "monthly_downloads": 258023123
+    },
+    {
+      "id": 48,
+      "slug": "tweetnacl",
+      "name": "tweetnacl",
+      "version": "1.0.3",
+      "category": "Crypto & IDs",
+      "shim": "L1",
+      "deps": 0,
+      "monthly_downloads": 217290538
+    },
+    {
+      "id": 49,
+      "slug": "noble__curves",
+      "name": "@noble/curves",
+      "version": "2.5.0",
+      "category": "Crypto & IDs",
+      "shim": "L0",
+      "deps": 1,
+      "monthly_downloads": 212342883
+    },
+    {
+      "id": 50,
+      "slug": "js-base64",
+      "name": "js-base64",
+      "version": "3.9.8",
+      "category": "Crypto & IDs",
+      "shim": "L0",
+      "deps": 0,
+      "monthly_downloads": 127022557
+    },
+    {
+      "id": 51,
+      "slug": "ulid",
+      "name": "ulid",
+      "version": "3.0.2",
+      "category": "Crypto & IDs",
+      "shim": "L1",
+      "deps": 0,
+      "monthly_downloads": 75029885
+    },
+    {
+      "id": 52,
+      "slug": "pako",
+      "name": "pako",
+      "version": "3.0.3",
+      "category": "Binary & Compression",
+      "shim": "L0",
+      "deps": 0,
+      "monthly_downloads": 828290720
+    },
+    {
+      "id": 53,
+      "slug": "ieee754",
+      "name": "ieee754",
+      "version": "1.2.1",
+      "category": "Binary & Compression",
+      "shim": "L0",
+      "deps": 0,
+      "monthly_downloads": 727198697
+    },
+    {
+      "id": 54,
+      "slug": "fflate",
+      "name": "fflate",
+      "version": "0.8.3",
+      "category": "Binary & Compression",
+      "shim": "L0",
+      "deps": 0,
+      "monthly_downloads": 700832750
+    },
+    {
+      "id": 55,
+      "slug": "protobufjs",
+      "name": "protobufjs",
+      "version": "8.8.1",
+      "category": "Binary & Compression",
+      "shim": "L1",
+      "deps": 1,
+      "monthly_downloads": 550217829
+    },
+    {
+      "id": 56,
+      "slug": "lz-string",
+      "name": "lz-string",
+      "version": "1.5.0",
+      "category": "Binary & Compression",
+      "shim": "L0",
+      "deps": 0,
+      "monthly_downloads": 480618303
+    },
+    {
+      "id": 57,
+      "slug": "msgpack__msgpack",
+      "name": "@msgpack/msgpack",
+      "version": "3.1.3",
+      "category": "Binary & Compression",
+      "shim": "L1",
+      "deps": 0,
+      "monthly_downloads": 35218436
+    },
+    {
+      "id": 58,
+      "slug": "cbor-x",
+      "name": "cbor-x",
+      "version": "1.6.9",
+      "category": "Binary & Compression",
+      "shim": "L1",
+      "deps": 0,
+      "monthly_downloads": 22978631
+    },
+    {
+      "id": 59,
+      "slug": "p-limit",
+      "name": "p-limit",
+      "version": "7.3.3",
+      "category": "State & Reactivity",
+      "shim": "L0",
+      "deps": 1,
+      "monthly_downloads": 1938682218
+    },
+    {
+      "id": 60,
+      "slug": "rxjs",
+      "name": "rxjs",
+      "version": "7.8.2",
+      "category": "State & Reactivity",
+      "shim": "L0",
+      "deps": 1,
+      "monthly_downloads": 613091601
+    },
+    {
+      "id": 61,
+      "slug": "immer",
+      "name": "immer",
+      "version": "11.2.14",
+      "category": "State & Reactivity",
+      "shim": "L0",
+      "deps": 0,
+      "monthly_downloads": 406792374
+    },
+    {
+      "id": 62,
+      "slug": "zustand",
+      "name": "zustand",
+      "version": "5.1.0",
+      "category": "State & Reactivity",
+      "shim": "L0",
+      "deps": 0,
+      "monthly_downloads": 399732994
+    },
+    {
+      "id": 63,
+      "slug": "p-queue",
+      "name": "p-queue",
+      "version": "10.0.0",
+      "category": "State & Reactivity",
+      "shim": "L1",
+      "deps": 0,
+      "monthly_downloads": 241564353
+    },
+    {
+      "id": 64,
+      "slug": "mitt",
+      "name": "mitt",
+      "version": "3.0.1",
+      "category": "State & Reactivity",
+      "shim": "L0",
+      "deps": 0,
+      "monthly_downloads": 209690679
+    },
+    {
+      "id": 65,
+      "slug": "preact__signals-core",
+      "name": "@preact/signals-core",
+      "version": "1.14.5",
+      "category": "State & Reactivity",
+      "shim": "L0",
+      "deps": 0,
+      "monthly_downloads": 71605037
+    },
+    {
+      "id": 66,
+      "slug": "xstate",
+      "name": "xstate",
+      "version": "5.33.5",
+      "category": "State & Reactivity",
+      "shim": "L0",
+      "deps": 0,
+      "monthly_downloads": 36313241
+    },
+    {
+      "id": 67,
+      "slug": "mobx",
+      "name": "mobx",
+      "version": "7.1.8",
+      "category": "State & Reactivity",
+      "shim": "L0",
+      "deps": 0,
+      "monthly_downloads": 19385112
+    },
+    {
+      "id": 68,
+      "slug": "content-type",
+      "name": "content-type",
+      "version": "3.1.1",
+      "category": "Web & Routing",
+      "shim": "L0",
+      "deps": 0,
+      "monthly_downloads": 1562936409
+    },
+    {
+      "id": 69,
+      "slug": "cookie",
+      "name": "cookie",
+      "version": "2.0.2",
+      "category": "Web & Routing",
+      "shim": "L0",
+      "deps": 0,
+      "monthly_downloads": 1440923338
+    },
+    {
+      "id": 70,
+      "slug": "path-to-regexp",
+      "name": "path-to-regexp",
+      "version": "9.0.1",
+      "category": "Web & Routing",
+      "shim": "L0",
+      "deps": 0,
+      "monthly_downloads": 1392587188
+    },
+    {
+      "id": 71,
+      "slug": "hono",
+      "name": "hono",
+      "version": "4.13.23",
+      "category": "Web & Routing",
+      "shim": "L1",
+      "deps": 0,
+      "monthly_downloads": 475574537
+    },
+    {
+      "id": 72,
+      "slug": "rou3",
+      "name": "rou3",
+      "version": "1.0.0",
+      "category": "Web & Routing",
+      "shim": "L0",
+      "deps": 0,
+      "monthly_downloads": 184817171
+    },
+    {
+      "id": 73,
+      "slug": "find-my-way",
+      "name": "find-my-way",
+      "version": "9.10.2",
+      "category": "Web & Routing",
+      "shim": "L0",
+      "deps": 3,
+      "monthly_downloads": 136434938
+    },
+    {
+      "id": 74,
+      "slug": "radix3",
+      "name": "radix3",
+      "version": "1.1.2",
+      "category": "Web & Routing",
+      "shim": "L0",
+      "deps": 0,
+      "monthly_downloads": 76813963
+    },
+    {
+      "id": 75,
+      "slug": "itty-router",
+      "name": "itty-router",
+      "version": "5.0.24",
+      "category": "Web & Routing",
+      "shim": "L1",
+      "deps": 0,
+      "monthly_downloads": 2189143
+    },
+    {
+      "id": 76,
+      "slug": "semver",
+      "name": "semver",
+      "version": "7.8.6",
+      "category": "Strings, Glob & Search",
+      "shim": "L0",
+      "deps": 0,
+      "monthly_downloads": 5081282630
+    },
+    {
+      "id": 77,
+      "slug": "minimatch",
+      "name": "minimatch",
+      "version": "11.0.10",
+      "category": "Strings, Glob & Search",
+      "shim": "L0",
+      "deps": 2,
+      "monthly_downloads": 4194066268
+    },
+    {
+      "id": 78,
+      "slug": "picomatch",
+      "name": "picomatch",
+      "version": "4.0.7",
+      "category": "Strings, Glob & Search",
+      "shim": "L0",
+      "deps": 0,
+      "monthly_downloads": 3061389030
+    },
+    {
+      "id": 79,
+      "slug": "strip-ansi",
+      "name": "strip-ansi",
+      "version": "7.2.0",
+      "category": "Strings, Glob & Search",
+      "shim": "L0",
+      "deps": 1,
+      "monthly_downloads": 2994873270
+    },
+    {
+      "id": 80,
+      "slug": "diff",
+      "name": "diff",
+      "version": "9.0.0",
+      "category": "Strings, Glob & Search",
+      "shim": "L0",
+      "deps": 0,
+      "monthly_downloads": 832095757
+    },
+    {
+      "id": 81,
+      "slug": "change-case",
+      "name": "change-case",
+      "version": "5.4.4",
+      "category": "Strings, Glob & Search",
+      "shim": "L0",
+      "deps": 0,
+      "monthly_downloads": 207975108
+    },
+    {
+      "id": 82,
+      "slug": "slugify",
+      "name": "slugify",
+      "version": "1.6.9",
+      "category": "Strings, Glob & Search",
+      "shim": "L0",
+      "deps": 0,
+      "monthly_downloads": 119793121
+    },
+    {
+      "id": 83,
+      "slug": "fuse_js",
+      "name": "fuse.js",
+      "version": "7.5.0",
+      "category": "Strings, Glob & Search",
+      "shim": "L0",
+      "deps": 0,
+      "monthly_downloads": 85552482
+    },
+    {
+      "id": 84,
+      "slug": "minisearch",
+      "name": "minisearch",
+      "version": "7.2.0",
+      "category": "Strings, Glob & Search",
+      "shim": "L0",
+      "deps": 0,
+      "monthly_downloads": 27502215
+    },
+    {
+      "id": 85,
+      "slug": "d3-array",
+      "name": "d3-array",
+      "version": "3.2.5",
+      "category": "Math & Geometry",
+      "shim": "L0",
+      "deps": 1,
+      "monthly_downloads": 643258898
+    },
+    {
+      "id": 86,
+      "slug": "decimal_js",
+      "name": "decimal.js",
+      "version": "10.6.0",
+      "category": "Math & Geometry",
+      "shim": "L0",
+      "deps": 0,
+      "monthly_downloads": 613934734
+    },
+    {
+      "id": 87,
+      "slug": "bignumber_js",
+      "name": "bignumber.js",
+      "version": "11.1.5",
+      "category": "Math & Geometry",
+      "shim": "L0",
+      "deps": 0,
+      "monthly_downloads": 403119903
+    },
+    {
+      "id": 88,
+      "slug": "fraction_js",
+      "name": "fraction.js",
+      "version": "5.3.4",
+      "category": "Math & Geometry",
+      "shim": "L0",
+      "deps": 0,
+      "monthly_downloads": 305234023
+    },
+    {
+      "id": 89,
+      "slug": "earcut",
+      "name": "earcut",
+      "version": "3.2.4",
+      "category": "Math & Geometry",
+      "shim": "L0",
+      "deps": 0,
+      "monthly_downloads": 93918126
+    },
+    {
+      "id": 90,
+      "slug": "gl-matrix",
+      "name": "gl-matrix",
+      "version": "3.4.4",
+      "category": "Math & Geometry",
+      "shim": "L0",
+      "deps": 0,
+      "monthly_downloads": 69624752
+    },
+    {
+      "id": 91,
+      "slug": "rbush",
+      "name": "rbush",
+      "version": "4.0.1",
+      "category": "Math & Geometry",
+      "shim": "L0",
+      "deps": 1,
+      "monthly_downloads": 42080909
+    },
+    {
+      "id": 92,
+      "slug": "mathjs",
+      "name": "mathjs",
+      "version": "15.3.0",
+      "category": "Math & Geometry",
+      "shim": "L0",
+      "deps": 9,
+      "monthly_downloads": 22615408
+    },
+    {
+      "id": 93,
+      "slug": "lru-cache",
+      "name": "lru-cache",
+      "version": "11.5.4",
+      "category": "Utilities & Algorithms",
+      "shim": "L1",
+      "deps": 0,
+      "monthly_downloads": 3433511539
+    },
+    {
+      "id": 94,
+      "slug": "fast-deep-equal",
+      "name": "fast-deep-equal",
+      "version": "3.1.3",
+      "category": "Utilities & Algorithms",
+      "shim": "L0",
+      "deps": 0,
+      "monthly_downloads": 1308342137
+    },
+    {
+      "id": 95,
+      "slug": "es-toolkit",
+      "name": "es-toolkit",
+      "version": "1.53.2",
+      "category": "Utilities & Algorithms",
+      "shim": "L0",
+      "deps": 0,
+      "monthly_downloads": 374512403
+    },
+    {
+      "id": 96,
+      "slug": "rfdc",
+      "name": "rfdc",
+      "version": "1.4.1",
+      "category": "Utilities & Algorithms",
+      "shim": "L0",
+      "deps": 0,
+      "monthly_downloads": 321679771
+    },
+    {
+      "id": 97,
+      "slug": "lodash-es",
+      "name": "lodash-es",
+      "version": "4.18.1",
+      "category": "Utilities & Algorithms",
+      "shim": "L0",
+      "deps": 0,
+      "monthly_downloads": 304980886
+    },
+    {
+      "id": 98,
+      "slug": "colord",
+      "name": "colord",
+      "version": "2.14.1",
+      "category": "Utilities & Algorithms",
+      "shim": "L0",
+      "deps": 0,
+      "monthly_downloads": 110670098
+    },
+    {
+      "id": 99,
+      "slug": "mnemonist",
+      "name": "mnemonist",
+      "version": "0.40.8",
+      "category": "Utilities & Algorithms",
+      "shim": "L0",
+      "deps": 1,
+      "monthly_downloads": 103816148
+    },
+    {
+      "id": 100,
+      "slug": "remeda",
+      "name": "remeda",
+      "version": "2.62.4",
+      "category": "Utilities & Algorithms",
+      "shim": "L0",
+      "deps": 0,
+      "monthly_downloads": 73308308
+    }
+  ]
+}

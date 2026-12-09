@@ -388,7 +388,30 @@ def value_fast_paths(text):
     text = replace_exact_lines(
         text,
         "    void *libc_opaque;\n    JSRuntimeFinalizerState *finalizers;\n};",
-        "    void *libc_opaque;\n    JSRuntimeFinalizerState *finalizers; uint8_t fast_pool_ok; struct QJSFastValuePools *fast_pools; struct QJSSharedSource *shared_source_list, *shared_source_root; const char *compile_input_start, *compile_input_end, *compile_source_base; struct QJSSharedSource *compile_source_owner;\n};",
+        "    void *libc_opaque;\n    JSRuntimeFinalizerState *finalizers; uint8_t fast_pool_ok; struct QJSFastValuePools *fast_pools; struct QJSSharedSource *shared_source_list, *shared_source_root; const char *compile_input_start, *compile_input_end, *compile_source_base; struct QJSSharedSource *compile_source_owner;\n}; typedef struct QJSFastValuePools { struct JSBigInt *bigint_pool[19][8]; uint8_t bigint_count[19]; JSString *small_int_strings[90]; JSString *ascii_chars[128]; void *job2_pool[16]; uint8_t job2_count; void *promise_data_pool[16]; uint8_t promise_data_count; void *reaction_pool[16]; uint8_t reaction_count; JSShape *iter_result_shape; } QJSFastValuePools;",
+    )
+    text = replace_exact_lines(
+        text,
+        "static JSValue js_new_string8_len(JSContext *ctx, const char *buf, int len)\n"
+        "{\n"
+        "    JSString *str;\n"
+        "    str = js_alloc_string(ctx, len, 0);\n"
+        "    if (!str)\n"
+        "        return JS_EXCEPTION;\n"
+        "    memcpy(str8(str), buf, len);\n"
+        "    str8(str)[len] = '\\0';\n"
+        "    return JS_MKPTR(JS_TAG_STRING, str);\n"
+        "}",
+        "static JSValue js_new_string8_len(JSContext *ctx, const char *buf, int len)\n"
+        "{\n"
+        "    JSString *str;\n"
+        "    if (len == 1 && (uint8_t)buf[0] < 128u) {\n"
+        "        JSRuntime *rt = ctx->rt; QJSFastValuePools *fp = rt->fast_pools; uint8_t ch = (uint8_t)buf[0];\n"
+        "        if (likely(fp && fp->ascii_chars[ch])) { JS_REF_COUNT(fp->ascii_chars[ch])++; return JS_MKPTR(JS_TAG_STRING, fp->ascii_chars[ch]); }\n"
+        "        if (rt->fast_pool_ok && !rt->in_free && !rt->malloc_state.malloc_limit && (fp || (rt->fast_pools = fp = js_mallocz_rt(rt, sizeof(QJSFastValuePools))) != NULL)) { str = js_alloc_string(ctx, 1, 0); if (unlikely(!str)) return JS_EXCEPTION; str8(str)[0] = (char)ch; str8(str)[1] = '\\0'; fp->ascii_chars[ch] = str; JS_REF_COUNT(str)++; return JS_MKPTR(JS_TAG_STRING, str); }\n"
+        "    }\n"
+        "    str = js_alloc_string(ctx, len, 0); if (unlikely(!str)) return JS_EXCEPTION; memcpy(str8(str), buf, len); str8(str)[len] = '\\0'; return JS_MKPTR(JS_TAG_STRING, str);\n"
+        "}",
     )
     text = replace_exact_lines(
         text,
@@ -400,7 +423,7 @@ def value_fast_paths(text):
         "/* return < 0 if exception, 0 if no job pending, 1 if a job was\n"
         "   executed successfully. the context of the job is stored in '*pctx' */\n"
         "int JS_ExecutePendingJob(JSRuntime *rt, JSContext **pctx)",
-        "typedef struct QJSFastValuePools { JSBigInt *bigint_pool[19][8]; uint8_t bigint_count[19]; JSString *small_int_strings[90]; void *job2_pool[16]; uint8_t job2_count; void *promise_data_pool[16]; uint8_t promise_data_count; void *reaction_pool[16]; uint8_t reaction_count; JSShape *iter_result_shape; } QJSFastValuePools; static JSValue js_async_func_fast_resume_job(JSContext *, int, JSValueConst *); static void qjs_runtime_drain_fast_pools(JSRuntime *rt);\n"
+        "static JSValue js_async_func_fast_resume_job(JSContext *, int, JSValueConst *); static void qjs_runtime_drain_fast_pools(JSRuntime *rt);\n"
         "static inline JSJobEntry *qjs_job2_alloc_fast(JSContext *ctx) { QJSFastValuePools *fp = ctx->rt->fast_pools; if (likely(fp && fp->job2_count)) return (JSJobEntry *)fp->job2_pool[--fp->job2_count]; return js_malloc(ctx, sizeof(JSJobEntry) + 2 * sizeof(JSValue)); }\n"
         "int JS_ExecutePendingJob(JSRuntime *rt, JSContext **pctx)",
     )
@@ -550,6 +573,13 @@ def value_fast_paths(text):
         "    littleEndian = argc > 1 && JS_ToBool(ctx, argv[1]);",
         "    if (likely(JS_VALUE_GET_TAG(argv[0]) == JS_TAG_INT && JS_VALUE_GET_INT(argv[0]) >= 0)) pos = (uint32_t)JS_VALUE_GET_INT(argv[0]); else if (JS_ToIndex(ctx, &pos, argv[0])) return JS_EXCEPTION;\n"
         "    littleEndian = argc > 1 && (JS_VALUE_GET_TAG(argv[1]) == JS_TAG_BOOL ? JS_VALUE_GET_BOOL(argv[1]) : JS_ToBool(ctx, argv[1]));",
+    )
+    # Round initial fast-array capacity up to 4 slots to avoid 1->2->3->4 realloc churn.
+    text = replace_exact_lines(
+        text,
+        "    old_size = p->u.array.u1.size;\n    new_size = old_size + old_size/2;",
+        "    old_size = p->u.array.u1.size; if (!old_size && new_len < 4u && ctx->rt->fast_pool_ok && !ctx->rt->malloc_state.malloc_limit) new_len = 4u;\n"
+        "    new_size = old_size + old_size/2;",
     )
     text = replace_exact_lines(
         text,
@@ -967,7 +997,7 @@ def free_and_generator_fast_paths(text):
         "static JSValue js_call_generator_function(JSContext *ctx, JSValueConst func_obj,",
         "    return ret;\n"
         "}\n"
-        'static int js_generator_for_of_next_fast(JSContext *ctx, JSValue *sp, int offset) { JSValueConst gv = sp[offset]; if (likely(JS_VALUE_GET_TAG(gv) == JS_TAG_OBJECT)) { JSObject *go = JS_VALUE_GET_OBJ(gv); if (likely(go->class_id == JS_CLASS_GENERATOR)) { JSGeneratorData *s = go->u.generator_data; if (likely(s && s->state == JS_GENERATOR_STATE_SUSPENDED_YIELD)) { JSStackFrame *sf = &s->func_state.frame; JSValue func_ret; sf->cur_sp[-1] = JS_UNDEFINED; sf->cur_sp[0] = JS_MKVAL(JS_TAG_INT, GEN_MAGIC_NEXT); sf->cur_sp++; s->func_state.throw_flag = false; s->state = JS_GENERATOR_STATE_EXECUTING; func_ret = async_func_resume(ctx, &s->func_state); s->state = JS_GENERATOR_STATE_SUSPENDED_YIELD; if (likely(JS_VALUE_GET_TAG(func_ret) == JS_TAG_INT && JS_VALUE_GET_INT(func_ret) == FUNC_RET_YIELD)) { sp[0] = sf->cur_sp[-1]; sf->cur_sp[-1] = JS_UNDEFINED; sp[1] = JS_FALSE; return 0; } if (JS_IsException(func_ret)) { free_generator_stack(ctx, s); JSValue c = sp[offset]; sp[offset] = JS_UNDEFINED; js_free_val_inline(ctx, c); return -1; } if (JS_VALUE_GET_TAG(func_ret) == JS_TAG_INT) { JSValue yobj = sf->cur_sp[-1]; sf->cur_sp[-1] = JS_UNDEFINED; s->state = JS_GENERATOR_STATE_SUSPENDED_YIELD_STAR; if (!JS_IsObject(yobj)) { js_free_val_inline(ctx, yobj); JS_ThrowTypeError(ctx, "iterator must return an object"); JSValue c = sp[offset]; sp[offset] = JS_UNDEFINED; js_free_val_inline(ctx, c); return -1; } JSValue dv = JS_GetProperty(ctx, yobj, JS_ATOM_done); if (JS_IsException(dv)) { js_free_val_inline(ctx, yobj); JSValue c = sp[offset]; sp[offset] = JS_UNDEFINED; js_free_val_inline(ctx, c); return -1; } int done = JS_ToBoolFree(ctx, dv); if (done) { js_free_val_inline(ctx, yobj); JSValue c = sp[offset]; sp[offset] = JS_UNDEFINED; js_free_val_inline(ctx, c); sp[0] = JS_UNDEFINED; sp[1] = JS_TRUE; return 0; } JSValue nv = JS_GetProperty(ctx, yobj, JS_ATOM_value); js_free_val_inline(ctx, yobj); if (JS_IsException(nv)) { JSValue c = sp[offset]; sp[offset] = JS_UNDEFINED; js_free_val_inline(ctx, c); return -1; } sp[0] = nv; sp[1] = JS_FALSE; return 0; } js_free_val_inline(ctx, sf->cur_sp[-1]); sf->cur_sp[-1] = JS_UNDEFINED; js_free_val_inline(ctx, func_ret); free_generator_stack(ctx, s); JSValue c = sp[offset]; sp[offset] = JS_UNDEFINED; js_free_val_inline(ctx, c); sp[0] = JS_UNDEFINED; sp[1] = JS_TRUE; return 0; } } } return 1; }\n'
+        'static int js_generator_for_of_next_fast(JSContext *ctx, JSValue *sp, int offset) { JSValueConst gv = sp[offset]; if (likely(JS_VALUE_GET_TAG(gv) == JS_TAG_OBJECT)) { JSObject *go = JS_VALUE_GET_OBJ(gv); if (likely(go->class_id == JS_CLASS_GENERATOR)) { JSGeneratorData *s = go->u.generator_data; if (likely(s && (s->state == JS_GENERATOR_STATE_SUSPENDED_YIELD || s->state == JS_GENERATOR_STATE_SUSPENDED_START))) { JSStackFrame *sf = &s->func_state.frame; JSValue func_ret; if (s->state == JS_GENERATOR_STATE_SUSPENDED_YIELD) { sf->cur_sp[-1] = JS_UNDEFINED; sf->cur_sp[0] = JS_MKVAL(JS_TAG_INT, GEN_MAGIC_NEXT); sf->cur_sp++; } s->func_state.throw_flag = false; s->state = JS_GENERATOR_STATE_EXECUTING; func_ret = async_func_resume(ctx, &s->func_state); s->state = JS_GENERATOR_STATE_SUSPENDED_YIELD; if (likely(JS_VALUE_GET_TAG(func_ret) == JS_TAG_INT && JS_VALUE_GET_INT(func_ret) == FUNC_RET_YIELD)) { sp[0] = sf->cur_sp[-1]; sf->cur_sp[-1] = JS_UNDEFINED; sp[1] = JS_FALSE; return 0; } if (JS_IsException(func_ret)) { free_generator_stack(ctx, s); JSValue c = sp[offset]; sp[offset] = JS_UNDEFINED; js_free_val_inline(ctx, c); return -1; } if (JS_VALUE_GET_TAG(func_ret) == JS_TAG_INT) { JSValue yobj = sf->cur_sp[-1]; sf->cur_sp[-1] = JS_UNDEFINED; s->state = JS_GENERATOR_STATE_SUSPENDED_YIELD_STAR; if (!JS_IsObject(yobj)) { js_free_val_inline(ctx, yobj); JS_ThrowTypeError(ctx, "iterator must return an object"); JSValue c = sp[offset]; sp[offset] = JS_UNDEFINED; js_free_val_inline(ctx, c); return -1; } JSValue nv = JS_UNDEFINED; int done = 0; if (likely(qjs_iterator_unpack_fast(yobj, &nv, &done))) { js_free_val_inline(ctx, yobj); if (done) { JSValue c = sp[offset]; sp[offset] = JS_UNDEFINED; js_free_val_inline(ctx, c); sp[0] = JS_UNDEFINED; sp[1] = JS_TRUE; return 0; } sp[0] = nv; sp[1] = JS_FALSE; return 0; } JSValue dv = JS_GetProperty(ctx, yobj, JS_ATOM_done); if (JS_IsException(dv)) { js_free_val_inline(ctx, yobj); JSValue c = sp[offset]; sp[offset] = JS_UNDEFINED; js_free_val_inline(ctx, c); return -1; } done = JS_ToBoolFree(ctx, dv); if (done) { js_free_val_inline(ctx, yobj); JSValue c = sp[offset]; sp[offset] = JS_UNDEFINED; js_free_val_inline(ctx, c); sp[0] = JS_UNDEFINED; sp[1] = JS_TRUE; return 0; } nv = JS_GetProperty(ctx, yobj, JS_ATOM_value); js_free_val_inline(ctx, yobj); if (JS_IsException(nv)) { JSValue c = sp[offset]; sp[offset] = JS_UNDEFINED; js_free_val_inline(ctx, c); return -1; } sp[0] = nv; sp[1] = JS_FALSE; return 0; } js_free_val_inline(ctx, sf->cur_sp[-1]); sf->cur_sp[-1] = JS_UNDEFINED; js_free_val_inline(ctx, func_ret); free_generator_stack(ctx, s); JSValue c = sp[offset]; sp[offset] = JS_UNDEFINED; js_free_val_inline(ctx, c); sp[0] = JS_UNDEFINED; sp[1] = JS_TRUE; return 0; } } } return 1; }\n'
         "static JSValue js_call_generator_function(JSContext *ctx, JSValueConst func_obj,",
     )
     if text.count("\n") != before_lines:

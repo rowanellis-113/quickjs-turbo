@@ -21,7 +21,7 @@ CASES = {
 # multi-platform interpreter opts, MinGW arena tuning, shared-source compiler
 # memory, ArrayBuffer view/transfer safety, and runtime-owned OOM-proof hard
 # unwind overlays), excluding its absolute #line path.
-OFF_CORE_SHA256 = "32cdf405f80981e7ae4b12f76d845d5bf130e7a43e73c90bf5205068af953fd7"
+OFF_CORE_SHA256 = "fa88030f5c8b0d37d77edbc0ca7d86790ba9b5a6051c8b9052bf91a8b21861ae"
 FORBIDDEN_CDP_CORE_SYMBOL_RE = re.compile(
     r"cdp_server|QJS_CdpStart|QJS_CdpStop|QJS_CdpPoll|QJS_CdpWaitForAttach|"
     r"pthread|socket|listen|bind|setsockopt|accept"
@@ -102,7 +102,9 @@ def main():
         )
         subprocess.run([build / ("interpreter-test-turbo_api" + suffix)], check=True)
         if backend in ("MACOS_X86_64", "MACOS_ARM64"):
-            unwind_bin = "macos-x86-cvm-unwind" if backend == "MACOS_X86_64" else "macos-arm64-cvm-unwind"
+            unwind_bin = (
+                "macos-x86-cvm-unwind" if backend == "MACOS_X86_64" else "macos-arm64-cvm-unwind"
+            )
             subprocess.run([build / unwind_bin], check=True)
             build_receipt = json.loads((build / "BUILD.json").read_text(encoding="utf-8"))
             if build_receipt.get("debugger") is not (mode == "on"):

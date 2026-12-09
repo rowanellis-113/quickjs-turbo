@@ -13,7 +13,7 @@ if _TOOLS_DIR not in sys.path:
 from common.macho.c_adapt import (
     ALIAS_DECL_RE,
     ATTR_BLOCK_RE,
-    COMMON_HOT_INLINE_REWRITES as HOT_INLINE_REWRITES,
+    COMMON_HOT_INLINE_REWRITES,
     FAST_SLOW_OP_GUARD_RE,
     apply_inline_rewrites,
     expose_hidden_static_functions,
@@ -22,6 +22,15 @@ from common.macho.c_adapt import (
     rewrite_attr_block,
     rewrite_includes,
     sha,
+)
+
+HOT_INLINE_REWRITES = COMMON_HOT_INLINE_REWRITES + (
+    (
+        "qjs_inline_property_current",
+        "static inline int qjs_inline_property_current(",
+        "static inline __attribute__((always_inline)) int qjs_inline_property_current(",
+        1,
+    ),
 )
 
 ASM_SECTION_MAP = {

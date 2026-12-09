@@ -43,7 +43,12 @@ def _specialize_indexed_and_borrows(text, f32_id, f64_id):
                 "    ldur w8, [x0, #ARM_REF_COUNT_OFFSET]\n"
                 "    sub w8, w8, #1\n",
                 "    ldp x6, x7, [x5]\n"
+                "#ifndef QJS_AARCH64_VM_INSTRUMENT\n"
+                "    cmp x7, #0\n"
+                "    b.lt .Lfast_put_array_el_rc_old\n"
+                "#else\n"
                 "    tbnz x7, #63, .Lindexed_put_array_el_fallback\n"
+                "#endif\n"
                 "    ldp x6, x7, [x21, #-16]\n"
                 "    stp x6, x7, [x5]\n"
                 "#ifdef QJS_AARCH64_VM_INSTRUMENT\n"
@@ -1884,6 +1889,93 @@ def _specialize_stack_and_globals(text, output, op_ids):
     ldr x21, [x19, #ARM_OFF_JSFrameRegisterState_sp]
     ARM_DISPATCH_NEXT 1
 
+.Lfast_for_in_start:
+    str x22, [x19, #ARM_OFF_JSFrameRegisterState_frame]
+    str x20, [x19, #ARM_OFF_JSFrameRegisterState_pc]
+    str x21, [x19, #ARM_OFF_JSFrameRegisterState_sp]
+    adrp x10, qjs_aarch64_publish_clean
+    add x10, x10, :lo12:qjs_aarch64_publish_clean
+    cmp x25, x10
+    b.eq 1f
+    adrp x11, qjs_aarch64_publish_dirty
+    add x11, x11, :lo12:qjs_aarch64_publish_dirty
+    cmp x25, x11
+    b.ne 1f
+    mov x25, x10
+    ldr x9, [x19, #ARM_OFF_JSFrameRegisterState_rt]
+    str x22, [x9, #ARM_OFF_JSRuntime_current_stack_frame]
+1:
+    mov x0, x19
+    bl JS_FastForInStart
+    cmp w0, #2
+    b.ne .Lfast_slowop_ret
+    ldr x20, [x19, #ARM_OFF_JSFrameRegisterState_pc]
+    ldr x21, [x19, #ARM_OFF_JSFrameRegisterState_sp]
+    ARM_DISPATCH_NEXT 1
+
+.Lfast_copy_data_properties:
+    str x22, [x19, #ARM_OFF_JSFrameRegisterState_frame]
+    str x20, [x19, #ARM_OFF_JSFrameRegisterState_pc]
+    str x21, [x19, #ARM_OFF_JSFrameRegisterState_sp]
+    adrp x10, qjs_aarch64_publish_clean
+    add x10, x10, :lo12:qjs_aarch64_publish_clean
+    cmp x25, x10
+    b.eq 1f
+    adrp x11, qjs_aarch64_publish_dirty
+    add x11, x11, :lo12:qjs_aarch64_publish_dirty
+    cmp x25, x11
+    b.ne 1f
+    mov x25, x10
+    ldr x9, [x19, #ARM_OFF_JSFrameRegisterState_rt]
+    str x22, [x9, #ARM_OFF_JSRuntime_current_stack_frame]
+1:
+    mov x0, x19
+    bl JS_FastCopyDataProperties
+    cmp w0, #2
+    b.ne .Lfast_slowop_ret
+    ldr x20, [x19, #ARM_OFF_JSFrameRegisterState_pc]
+    ldr x21, [x19, #ARM_OFF_JSFrameRegisterState_sp]
+    ARM_DISPATCH_NEXT 1
+
+.Lfast_put_array_el_rc_old:
+    cmp x6, x0
+    b.eq .Lfast_put_array_el_rc_free
+    ldur w9, [x6, #ARM_REF_COUNT_OFFSET]
+    cmp w9, #1
+    b.le .Lfast_put_array_el_rc_free
+    sub w9, w9, #1
+    stur w9, [x6, #ARM_REF_COUNT_OFFSET]
+    ldp x6, x7, [x21, #-16]
+    stp x6, x7, [x5]
+    sub w8, w8, #1
+    stur w8, [x0, #ARM_REF_COUNT_OFFSET]
+    sub x21, x21, #48
+    add x20, x20, #1
+    ARM_DISPATCH_NEXT 1
+.Lfast_put_array_el_rc_free:
+    str x22, [x19, #ARM_OFF_JSFrameRegisterState_frame]
+    str x20, [x19, #ARM_OFF_JSFrameRegisterState_pc]
+    str x21, [x19, #ARM_OFF_JSFrameRegisterState_sp]
+    adrp x10, qjs_aarch64_publish_clean
+    add x10, x10, :lo12:qjs_aarch64_publish_clean
+    cmp x25, x10
+    b.eq 1f
+    adrp x11, qjs_aarch64_publish_dirty
+    add x11, x11, :lo12:qjs_aarch64_publish_dirty
+    cmp x25, x11
+    b.ne 1f
+    mov x25, x10
+    ldr x9, [x19, #ARM_OFF_JSFrameRegisterState_rt]
+    str x22, [x9, #ARM_OFF_JSRuntime_current_stack_frame]
+1:
+    mov x0, x19
+    bl JS_FastPutArrayElRcFree
+    cmp w0, #2
+    b.ne .Lfast_slowop_ret
+    ldr x20, [x19, #ARM_OFF_JSFrameRegisterState_pc]
+    ldr x21, [x19, #ARM_OFF_JSFrameRegisterState_sp]
+    ARM_DISPATCH_NEXT 1
+
 .Lfast_for_in_next:
     str x22, [x19, #ARM_OFF_JSFrameRegisterState_frame]
     str x20, [x19, #ARM_OFF_JSFrameRegisterState_pc]
@@ -1938,6 +2030,90 @@ def _specialize_stack_and_globals(text, output, op_ids):
     b .Ldone
 
 .Lfast_check_brand:
+    ldp x2, x11, [x21, #-32]
+    cmn x11, #1
+    b.ne .Lfast_chk_brand_c
+    ldp x8, x12, [x21, #-16]
+    cmn x12, #1
+    b.ne .Lfast_chk_brand_c
+    ldrh w11, [x8, #ARM_OFF_JSObject_class_id]
+    cmp w11, #ARM_CONST_JS_CLASS_BYTECODE_FUNCTION
+    b.ne .Lfast_chk_brand_c
+    ldr x8, [x8, #ARM_OFF_JSObject_u_func_home_object]
+    cbz x8, .Lfast_chk_brand_c
+    mov w9, #ARM_CONST_JS_ATOM_Private_brand
+    ldr x10, [x8, #ARM_OFF_JSObject_shape]
+    ldr w11, [x10, #ARM_OFF_JSShape_prop_hash_mask]
+    add x12, x10, w11, uxtw #2
+    add x12, x12, #(ARM_OFF_JSShape_hash_table + 4)
+    add w11, w11, #1
+    movz x13, #0x83eb
+    movk x13, #0x80b5, lsl #16
+    movk x13, #0x8646, lsl #32
+    movk x13, #0x61c8, lsl #48
+    mov w14, w9
+    mul x14, x14, x13
+    lsr x14, x14, #32
+    mul x14, x14, x11
+    lsr x14, x14, #32
+    sub x13, x12, x14, lsl #2
+    ldur w11, [x13, #-4]
+.Lfast_chk_brand_home_probe:
+    cbz w11, .Lfast_chk_brand_c
+    add x13, x12, w11, uxtw #3
+    sub x13, x13, #8
+    ldr w14, [x13, #ARM_OFF_JSShapeProperty_atom]
+    cmp w14, w9
+    b.eq .Lfast_chk_brand_home_found
+    ldr w11, [x13]
+    and w11, w11, #ARM_PROPERTY_DESC_NEXT_MASK
+    b .Lfast_chk_brand_home_probe
+.Lfast_chk_brand_home_found:
+    ldr w14, [x13]
+    tst w14, #ARM_PROPERTY_DESC_TMASK
+    b.ne .Lfast_chk_brand_c
+    sub w11, w11, #1
+    ldr x12, [x8, #ARM_OFF_JSObject_prop]
+    add x12, x12, w11, uxtw #4
+    ldp x10, x11, [x12]
+    cmn x11, #8
+    b.ne .Lfast_chk_brand_c
+    ldr w12, [x10, #4]
+    lsr w12, w12, #30
+    cmp w12, #3
+    b.ne .Lfast_chk_brand_c
+    ldr w9, [x10, #ARM_OFF_JSString_hash_next]
+    mov x8, x2
+    ldr x10, [x8, #ARM_OFF_JSObject_shape]
+    ldr w11, [x10, #ARM_OFF_JSShape_prop_hash_mask]
+    add x12, x10, w11, uxtw #2
+    add x12, x12, #(ARM_OFF_JSShape_hash_table + 4)
+    add w11, w11, #1
+    movz x13, #0x83eb
+    movk x13, #0x80b5, lsl #16
+    movk x13, #0x8646, lsl #32
+    movk x13, #0x61c8, lsl #48
+    mov w14, w9
+    mul x14, x14, x13
+    lsr x14, x14, #32
+    mul x14, x14, x11
+    lsr x14, x14, #32
+    sub x13, x12, x14, lsl #2
+    ldur w11, [x13, #-4]
+.Lfast_chk_brand_obj_probe:
+    cbz w11, .Lfast_chk_brand_c
+    add x13, x12, w11, uxtw #3
+    sub x13, x13, #8
+    ldr w14, [x13, #ARM_OFF_JSShapeProperty_atom]
+    cmp w14, w9
+    b.eq .Lfast_chk_brand_obj_found
+    ldr w11, [x13]
+    and w11, w11, #ARM_PROPERTY_DESC_NEXT_MASK
+    b .Lfast_chk_brand_obj_probe
+.Lfast_chk_brand_obj_found:
+    add x20, x20, #1
+    ARM_DISPATCH_NEXT 1
+.Lfast_chk_brand_c:
     str x22, [x19, #ARM_OFF_JSFrameRegisterState_frame]
     str x20, [x19, #ARM_OFF_JSFrameRegisterState_pc]
     str x21, [x19, #ARM_OFF_JSFrameRegisterState_sp]
@@ -1986,6 +2162,72 @@ def _specialize_stack_and_globals(text, output, op_ids):
     ARM_DISPATCH_NEXT 1
 
 .Lfast_get_private_field:
+    ldp x8, x11, [x21, #-32]
+    cmn x11, #1
+    b.ne .Lfast_get_priv_c
+    ldp x10, x12, [x21, #-16]
+    cmn x12, #8
+    b.ne .Lfast_get_priv_c
+    ldur w0, [x8, #ARM_REF_COUNT_OFFSET]
+    cmp w0, #1
+    b.le .Lfast_get_priv_c
+    ldur w1, [x10, #ARM_REF_COUNT_OFFSET]
+    cmp w1, #1
+    b.le .Lfast_get_priv_c
+    ldr w12, [x10, #4]
+    lsr w12, w12, #30
+    cmp w12, #3
+    b.ne .Lfast_get_priv_c
+    ldr w9, [x10, #ARM_OFF_JSString_hash_next]
+    ldr x10, [x8, #ARM_OFF_JSObject_shape]
+    ldr w11, [x10, #ARM_OFF_JSShape_prop_hash_mask]
+    add x12, x10, w11, uxtw #2
+    add x12, x12, #(ARM_OFF_JSShape_hash_table + 4)
+    add w11, w11, #1
+    movz x13, #0x83eb
+    movk x13, #0x80b5, lsl #16
+    movk x13, #0x8646, lsl #32
+    movk x13, #0x61c8, lsl #48
+    mov w14, w9
+    mul x14, x14, x13
+    lsr x14, x14, #32
+    mul x14, x14, x11
+    lsr x14, x14, #32
+    sub x13, x12, x14, lsl #2
+    ldur w11, [x13, #-4]
+.Lfast_get_priv_probe:
+    cbz w11, .Lfast_get_priv_c
+    add x13, x12, w11, uxtw #3
+    sub x13, x13, #8
+    ldr w14, [x13, #ARM_OFF_JSShapeProperty_atom]
+    cmp w14, w9
+    b.eq .Lfast_get_priv_found
+    ldr w11, [x13]
+    and w11, w11, #ARM_PROPERTY_DESC_NEXT_MASK
+    b .Lfast_get_priv_probe
+.Lfast_get_priv_found:
+    ldr w14, [x13]
+    tst w14, #ARM_PROPERTY_DESC_TMASK
+    b.ne .Lfast_get_priv_c
+    sub w11, w11, #1
+    ldr x12, [x8, #ARM_OFF_JSObject_prop]
+    add x12, x12, w11, uxtw #4
+    ldp x2, x3, [x12]
+    tbz x3, #63, .Lfast_get_priv_noref
+    ldur w4, [x2, #ARM_REF_COUNT_OFFSET]
+    add w4, w4, #1
+    stur w4, [x2, #ARM_REF_COUNT_OFFSET]
+.Lfast_get_priv_noref:
+    sub w0, w0, #1
+    stur w0, [x8, #ARM_REF_COUNT_OFFSET]
+    ldr x10, [x21, #-16]
+    sub w1, w1, #1
+    stur w1, [x10, #ARM_REF_COUNT_OFFSET]
+    stp x2, x3, [x21, #-32]
+    sub x21, x21, #16
+    add x20, x20, #1
+    ARM_DISPATCH_NEXT 1
+.Lfast_get_priv_c:
     str x22, [x19, #ARM_OFF_JSFrameRegisterState_frame]
     str x20, [x19, #ARM_OFF_JSFrameRegisterState_pc]
     str x21, [x19, #ARM_OFF_JSFrameRegisterState_sp]
@@ -2010,6 +2252,77 @@ def _specialize_stack_and_globals(text, output, op_ids):
     ARM_DISPATCH_NEXT 1
 
 .Lfast_put_private_field:
+    ldp x8, x11, [x21, #-48]
+    cmn x11, #1
+    b.ne .Lfast_put_priv_c
+    ldp x10, x12, [x21, #-16]
+    cmn x12, #8
+    b.ne .Lfast_put_priv_c
+    ldur w0, [x8, #ARM_REF_COUNT_OFFSET]
+    cmp w0, #1
+    b.le .Lfast_put_priv_c
+    ldur w1, [x10, #ARM_REF_COUNT_OFFSET]
+    cmp w1, #1
+    b.le .Lfast_put_priv_c
+    ldr w12, [x10, #4]
+    lsr w12, w12, #30
+    cmp w12, #3
+    b.ne .Lfast_put_priv_c
+    ldr w9, [x10, #ARM_OFF_JSString_hash_next]
+    ldr x10, [x8, #ARM_OFF_JSObject_shape]
+    ldr w11, [x10, #ARM_OFF_JSShape_prop_hash_mask]
+    add x12, x10, w11, uxtw #2
+    add x12, x12, #(ARM_OFF_JSShape_hash_table + 4)
+    add w11, w11, #1
+    movz x13, #0x83eb
+    movk x13, #0x80b5, lsl #16
+    movk x13, #0x8646, lsl #32
+    movk x13, #0x61c8, lsl #48
+    mov w14, w9
+    mul x14, x14, x13
+    lsr x14, x14, #32
+    mul x14, x14, x11
+    lsr x14, x14, #32
+    sub x13, x12, x14, lsl #2
+    ldur w11, [x13, #-4]
+.Lfast_put_priv_probe:
+    cbz w11, .Lfast_put_priv_c
+    add x13, x12, w11, uxtw #3
+    sub x13, x13, #8
+    ldr w14, [x13, #ARM_OFF_JSShapeProperty_atom]
+    cmp w14, w9
+    b.eq .Lfast_put_priv_found
+    ldr w11, [x13]
+    and w11, w11, #ARM_PROPERTY_DESC_NEXT_MASK
+    b .Lfast_put_priv_probe
+.Lfast_put_priv_found:
+    ldr w14, [x13]
+    tst w14, #ARM_PROPERTY_DESC_TMASK
+    b.ne .Lfast_put_priv_c
+    sub w11, w11, #1
+    ldr x12, [x8, #ARM_OFF_JSObject_prop]
+    add x12, x12, w11, uxtw #4
+    ldp x2, x3, [x12]
+    tbz x3, #63, .Lfast_put_priv_store
+    cmp x2, x8
+    b.eq .Lfast_put_priv_c
+    ldur w4, [x2, #ARM_REF_COUNT_OFFSET]
+    cmp w4, #1
+    b.le .Lfast_put_priv_c
+    sub w4, w4, #1
+    stur w4, [x2, #ARM_REF_COUNT_OFFSET]
+.Lfast_put_priv_store:
+    ldp x2, x3, [x21, #-32]
+    stp x2, x3, [x12]
+    sub w0, w0, #1
+    stur w0, [x8, #ARM_REF_COUNT_OFFSET]
+    ldr x10, [x21, #-16]
+    sub w1, w1, #1
+    stur w1, [x10, #ARM_REF_COUNT_OFFSET]
+    sub x21, x21, #48
+    add x20, x20, #1
+    ARM_DISPATCH_NEXT 1
+.Lfast_put_priv_c:
     str x22, [x19, #ARM_OFF_JSFrameRegisterState_frame]
     str x20, [x19, #ARM_OFF_JSFrameRegisterState_pc]
     str x21, [x19, #ARM_OFF_JSFrameRegisterState_sp]

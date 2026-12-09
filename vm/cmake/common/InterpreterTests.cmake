@@ -702,11 +702,85 @@ if(QJS_BACKPORT_COMPUTED_ASSIGN)
              COMMAND qjs_exe -m
                      "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_vm_computed_assign.js")
 endif()
-add_test(NAME upstream-language COMMAND run-test262 -c tests.conf -f tests/test_language.js)
-add_test(NAME upstream-builtins COMMAND run-test262 -c tests.conf -f tests/test_builtin.js)
-set_tests_properties(upstream-language upstream-builtins PROPERTIES WORKING_DIRECTORY
-                                                                    "${QJS_UPSTREAM_DIR}")
-add_test(NAME upstream-api COMMAND api-test)
+if(TARGET run-test262 AND NOT CMAKE_SYSTEM_NAME STREQUAL "WASI")
+    add_test(NAME upstream-language COMMAND run-test262 -c tests.conf -f tests/test_language.js)
+    add_test(NAME upstream-builtins COMMAND run-test262 -c tests.conf -f tests/test_builtin.js)
+    if(UNIX)
+        # Upstream tests/test_std.js runs four synchronous os.exec() fork()/exec()
+        # calls inside a 100 ms pipe-handler timeout. Inside run-test262's shared
+        # worker-threaded process (especially under ASan after 100+ prior tests),
+        # fork() page-table duplication can push those spawns past 100 ms. Isolate
+        # tests/test_std.js in a fresh single-threaded qjs process without touching
+        # any pinned upstream file, while run-test262 runs the remaining 121 tests.
+        file(READ "${QJS_UPSTREAM_DIR}/tests.conf" qjs_upstream_tests_conf)
+        string(REPLACE "testdir=tests" "testdir=${QJS_UPSTREAM_DIR}/tests" qjs_upstream_tests_conf
+                       "${qjs_upstream_tests_conf}")
+        string(REPLACE "\ntests/" "\n${QJS_UPSTREAM_DIR}/tests/" qjs_upstream_tests_conf
+                       "${qjs_upstream_tests_conf}")
+        string(APPEND qjs_upstream_tests_conf "\n${QJS_UPSTREAM_DIR}/tests/test_std.js\n")
+        set(qjs_upstream_tests_conf_file "${CMAKE_CURRENT_BINARY_DIR}/upstream-tests-suite.conf")
+        file(WRITE "${qjs_upstream_tests_conf_file}" "${qjs_upstream_tests_conf}")
+        if(Python3_EXECUTABLE)
+            add_test(
+                NAME upstream-tests-suite
+                COMMAND
+                    "${Python3_EXECUTABLE}" -B
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/stability/run_stability_test.py"
+                    --max-nofile 256 --stream both --expect-regex "Result: 0/121 errors" --
+                    ${CMAKE_CROSSCOMPILING_EMULATOR} "$<TARGET_FILE:run-test262>" -t 1 -c
+                    "${qjs_upstream_tests_conf_file}")
+            add_test(
+                NAME upstream-test-std
+                COMMAND
+                    "${Python3_EXECUTABLE}" -B
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/stability/run_stability_test.py"
+                    --max-nofile 256 --stream both --expect-regex "^$" --max-retries 2
+                    --retry-on-regex "second pipe handler was not called" --
+                    ${CMAKE_CROSSCOMPILING_EMULATOR} "$<TARGET_FILE:qjs_exe>" --std
+                    tests/test_std.js)
+        else()
+            add_test(
+                NAME upstream-tests-suite
+                COMMAND
+                    /bin/sh -c "ulimit -S -n 256 2>/dev/null || true; exec \"$@\"" _
+                    ${CMAKE_CROSSCOMPILING_EMULATOR} "$<TARGET_FILE:run-test262>" -t 1 -c
+                    "${qjs_upstream_tests_conf_file}")
+            add_test(
+                NAME upstream-test-std
+                COMMAND
+                    /bin/sh -c "ulimit -S -n 256 2>/dev/null || true; exec \"$@\"" _
+                    ${CMAKE_CROSSCOMPILING_EMULATOR} "$<TARGET_FILE:qjs_exe>" --std
+                    tests/test_std.js)
+        endif()
+        set_tests_properties(upstream-language upstream-builtins upstream-tests-suite
+                             upstream-test-std PROPERTIES WORKING_DIRECTORY "${QJS_UPSTREAM_DIR}")
+        set_tests_properties(upstream-test-std PROPERTIES RUN_SERIAL TRUE)
+    else()
+        if(Python3_EXECUTABLE)
+            add_test(
+                NAME upstream-tests-suite
+                COMMAND
+                    "${Python3_EXECUTABLE}" -B
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/stability/run_stability_test.py"
+                    --stream both --expect-regex "Result: 0/122 errors" --
+                    ${CMAKE_CROSSCOMPILING_EMULATOR} "$<TARGET_FILE:run-test262>" -t 1 -c
+                    tests.conf)
+        else()
+            add_test(NAME upstream-tests-suite COMMAND run-test262 -t 1 -c tests.conf)
+        endif()
+        set_tests_properties(upstream-language upstream-builtins upstream-tests-suite
+                             PROPERTIES WORKING_DIRECTORY "${QJS_UPSTREAM_DIR}")
+    endif()
+endif()
+if(TARGET api-test)
+    add_test(NAME upstream-api COMMAND api-test)
+endif()
+if(TARGET lre-test)
+    add_test(NAME upstream-lre COMMAND lre-test)
+endif()
+if(TARGET function_source)
+    add_test(NAME upstream-function-source COMMAND function_source)
+endif()
 add_test(NAME interpreter-semantics
          COMMAND qjs_exe -m "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_vm_semantics.js")
 add_test(NAME interpreter-character-set-leaf
@@ -963,11 +1037,17 @@ if(QJS_DEBUGGER)
     add_executable(interpreter-test-debugger_core tests/common/test_debugger_core.c)
     target_compile_features(interpreter-test-debugger_core PRIVATE c_std_11)
     target_link_libraries(interpreter-test-debugger_core PRIVATE quickjs-turbo::qjs)
+    if(CMAKE_SYSTEM_NAME STREQUAL "WASI")
+        target_link_options(interpreter-test-debugger_core PRIVATE -Wl,-z,stack-size=1048576)
+    endif()
     add_test(NAME interpreter-debugger-core COMMAND interpreter-test-debugger_core)
 
     add_executable(interpreter-test-cdp_protocol tests/common/test_cdp_protocol.c)
     target_compile_features(interpreter-test-cdp_protocol PRIVATE c_std_11)
     target_link_libraries(interpreter-test-cdp_protocol PRIVATE quickjs-turbo::qjs-cdp)
+    if(CMAKE_SYSTEM_NAME STREQUAL "WASI")
+        target_link_options(interpreter-test-cdp_protocol PRIVATE -Wl,-z,stack-size=1048576)
+    endif()
     add_test(NAME interpreter-cdp-protocol COMMAND interpreter-test-cdp_protocol)
 
     if(Python3_EXECUTABLE
@@ -1036,6 +1116,50 @@ target_compile_features(interpreter-test-p0_p2_host PRIVATE c_std_11)
 target_link_libraries(interpreter-test-p0_p2_host PRIVATE quickjs-turbo::qjs)
 add_test(NAME interpreter-p0-p2-host COMMAND interpreter-test-p0_p2_host)
 set_tests_properties(interpreter-p0-p2-host PROPERTIES PASS_REGULAR_EXPRESSION "P0_P2_HOST_PASS")
+
+add_test(NAME interpreter-platform-fastpaths
+         COMMAND qjs_exe "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_platform_fastpaths.js")
+add_test(NAME interpreter-platform-fastpaths-script
+         COMMAND qjs_exe --script
+                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_platform_fastpaths.js")
+if(CMAKE_SYSTEM_NAME STREQUAL "WASI" AND CMAKE_CROSSCOMPILING_EMULATOR)
+    set(_qjs_wasi_emu ${CMAKE_CROSSCOMPILING_EMULATOR})
+    list(GET _qjs_wasi_emu 0 _qjs_wasi_emu_bin)
+    list(REMOVE_AT _qjs_wasi_emu 0)
+    add_test(
+        NAME interpreter-platform-fastpaths-c
+        COMMAND
+            "${_qjs_wasi_emu_bin}" --env QJS_DISABLE_INTERP_FRAME=1 --env
+            QJS_DISABLE_INTERNAL_INTERP=1 ${_qjs_wasi_emu} $<TARGET_FILE:qjs_exe>
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_platform_fastpaths.js")
+else()
+    add_test(NAME interpreter-platform-fastpaths-c
+             COMMAND qjs_exe "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_platform_fastpaths.js")
+    set_tests_properties(
+        interpreter-platform-fastpaths-c
+        PROPERTIES ENVIRONMENT "QJS_DISABLE_INTERP_FRAME=1;QJS_DISABLE_INTERNAL_INTERP=1")
+endif()
+set_tests_properties(
+    interpreter-platform-fastpaths interpreter-platform-fastpaths-script
+    interpreter-platform-fastpaths-c
+    PROPERTIES PASS_REGULAR_EXPRESSION "PLATFORM_FASTPATHS_OK" FAIL_REGULAR_EXPRESSION
+               "FAIL|Error:|Assertion failed")
+
+add_executable(interpreter-test-fastpaths_oom tests/common/native_fastpaths_oom.c)
+target_compile_features(interpreter-test-fastpaths_oom PRIVATE c_std_11)
+target_link_libraries(interpreter-test-fastpaths_oom PRIVATE quickjs-turbo::qjs)
+if(CMAKE_SYSTEM_NAME STREQUAL "WASI")
+    target_link_options(interpreter-test-fastpaths_oom PRIVATE -Wl,-z,stack-size=1048576)
+endif()
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(interpreter-test-fastpaths_oom PRIVATE -UNDEBUG)
+elseif(WIN32)
+    target_compile_options(interpreter-test-fastpaths_oom PRIVATE /UNDEBUG)
+endif()
+add_test(NAME interpreter-fastpaths-oom COMMAND interpreter-test-fastpaths_oom)
+set_tests_properties(
+    interpreter-fastpaths-oom PROPERTIES PASS_REGULAR_EXPRESSION "FASTPATHS_OOM_OK.*live=0 bytes=0"
+                                         FAIL_REGULAR_EXPRESSION "Assertion failed|Error:")
 
 # Build an isolated, non-installed probe test target carrying QJS_TEST_CTOR_CACHE_PROBES=1
 # so shipping qjs / qjs_exe / SDK artifacts never carry test-only probe code or symbols,

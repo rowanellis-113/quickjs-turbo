@@ -42,6 +42,7 @@ static __attribute__((noinline)) JSValue qjs_wasm_hot_loop(QJSWasmFrame *wf)
     uint32_t op;
     int cmp_cond;
     int call_argc;
+    JSValue call_fn;
     JSValue call_this;
     uint8_t *call_resume_pc;
     uint32_t call_free_count;
@@ -1385,16 +1386,63 @@ static __attribute__((noinline)) JSValue qjs_wasm_hot_loop(QJSWasmFrame *wf)
                                     continue;
                                 }
                                 if (likely(rt->property_ic_epoch &&
-                                           w->epoch == rt->property_ic_epoch &&
-                                           (k == JS_IC_PROTO || k == JS_IC_UNSET))) {
-                                    JSValue val =
-                                        (k == JS_IC_UNSET)
-                                            ? JS_UNDEFINED
-                                            : qjs_wasm_dup_fast(w->holder->prop[w->slot].u.value);
-                                    pc += 4;
-                                    qjs_wasm_free_ptr_fast(ctx, obj, r);
-                                    sp[-1] = val;
-                                    continue;
+                                           w->epoch == rt->property_ic_epoch)) {
+                                    if (likely(k == JS_IC_PROTO || k == JS_IC_UNSET)) {
+                                        JSValue val = (k == JS_IC_UNSET)
+                                                          ? JS_UNDEFINED
+                                                          : qjs_wasm_dup_fast(
+                                                                w->holder->prop[w->slot].u.value);
+                                        pc += 4;
+                                        qjs_wasm_free_ptr_fast(ctx, obj, r);
+                                        sp[-1] = val;
+                                        continue;
+                                    }
+                                    if (k == JS_IC_GETTER) {
+                                        JSObject *gh = w->holder ? w->holder : r;
+                                        JSObject *getter = gh->prop[w->slot].u.getset.getter;
+                                        if (likely(getter != NULL &&
+                                                   getter->class_id ==
+                                                       JS_CLASS_BYTECODE_FUNCTION)) {
+                                            JSFunctionBytecode *gb =
+                                                getter->u.func.function_bytecode;
+                                            if (likely(gb->func_kind == JS_FUNC_NORMAL &&
+                                                       ctx->interrupt_counter > 1 &&
+                                                       qjs_wasm_debug_inactive(rt))) {
+                                                call_fn = JS_MKPTR(JS_TAG_OBJECT, getter);
+                                                call_argc = 0;
+                                                call_this = obj;
+                                                call_resume_pc = pc + 4;
+                                                call_free_count = 1u;
+                                                call_is_tail = QJS_WASM_CALL_GETTER;
+                                                goto do_arena_accessor;
+                                            }
+                                        }
+                                    } else if ((k == JS_IC_GETTER_FIELD ||
+                                                k == JS_IC_GETTER_BOOL) &&
+                                               js_ic_inline_getter_allowed(rt) &&
+                                               ctx->interrupt_counter > 2
+#ifdef ENABLE_DUMPS
+                                               && !rt->dump_flags
+#endif
+                                    ) {
+                                        if (k == JS_IC_GETTER_FIELD) {
+                                            JSValue gv = r->prop[w->slot].u.value;
+                                            if (likely(!JS_IsUninitialized(gv))) {
+                                                JSValue val = qjs_wasm_dup_fast(gv);
+                                                ctx->interrupt_counter--;
+                                                pc += 4;
+                                                qjs_wasm_free_ptr_fast(ctx, obj, r);
+                                                sp[-1] = val;
+                                                continue;
+                                            }
+                                        } else {
+                                            ctx->interrupt_counter--;
+                                            pc += 4;
+                                            qjs_wasm_free_ptr_fast(ctx, obj, r);
+                                            sp[-1] = JS_NewBool(ctx, w->slot != 0);
+                                            continue;
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -1542,6 +1590,26 @@ static __attribute__((noinline)) JSValue qjs_wasm_hot_loop(QJSWasmFrame *wf)
                                     qjs_wasm_free_ptr_fast(ctx, obj, r);
                                     sp -= 2;
                                     continue;
+                                }
+                                if (w->kind == JS_IC_SETTER && rt->property_ic_epoch &&
+                                    w->epoch == rt->property_ic_epoch) {
+                                    JSObject *sh = w->holder ? w->holder : r;
+                                    JSObject *setter = sh->prop[w->slot].u.getset.setter;
+                                    if (likely(setter != NULL &&
+                                               setter->class_id == JS_CLASS_BYTECODE_FUNCTION)) {
+                                        JSFunctionBytecode *sb = setter->u.func.function_bytecode;
+                                        if (likely(sb->func_kind == JS_FUNC_NORMAL &&
+                                                   ctx->interrupt_counter > 1 &&
+                                                   qjs_wasm_debug_inactive(rt))) {
+                                            call_fn = JS_MKPTR(JS_TAG_OBJECT, setter);
+                                            call_argc = 1;
+                                            call_this = obj;
+                                            call_resume_pc = pc + 4;
+                                            call_free_count = 2u;
+                                            call_is_tail = QJS_WASM_CALL_SETTER;
+                                            goto do_arena_accessor;
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -1855,108 +1923,8 @@ static __attribute__((noinline)) JSValue qjs_wasm_hot_loop(QJSWasmFrame *wf)
                     JSFunctionBytecode *cb = p->u.func.function_bytecode;
                     if (likely(cb->func_kind == JS_FUNC_NORMAL && ctx->interrupt_counter > 1 &&
                                qjs_wasm_debug_inactive(rt))) {
-                        int arg_alloc = (call_argc < cb->arg_count) ? cb->arg_count : 0;
-                        size_t wf_b = (sizeof(QJSWasmFrame) + 7u) & ~7u;
-                        size_t sf_b = (sizeof(JSStackFrame) + 7u) & ~7u;
-                        size_t vl_b =
-                            sizeof(JSValue) * (size_t)(arg_alloc + cb->var_count + cb->stack_size);
-                        size_t rf_b = ((sizeof(JSVarRef *) * (size_t)cb->var_ref_count) + 7u) & ~7u;
-                        size_t tot = wf_b + sf_b + vl_b + rf_b;
-                        uint8_t *mark = qjs_wasm_arena_ptr;
-                        size_t arena_used = (size_t)(mark - qjs_wasm_arena_buf) + tot;
-                        size_t stack_limit = rt->stack_size;
-                        if (unlikely(stack_limit != 0 && arena_used > stack_limit)) {
-                            if (call_is_tail) {
-#ifdef QJS_WASM_PROFILE_COLD
-                                QJS_WASM_PROF_INC(qjs_wasm_prof_call_misses);
-#endif
-                                QJS_COLD_OP(call_slow_op);
-                                goto qjs_next_op;
-                            }
-                            wf->sf->cur_pc = call_resume_pc;
-                            JS_ThrowStackOverflow(ctx);
-                            QJS_COLD_EXC();
-                            goto qjs_next_op;
-                        }
-                        if (likely(mark + tot <= qjs_wasm_arena_buf + QJS_WASM_ARENA_BYTES)) {
-                            ctx->interrupt_counter--;
-#ifdef QJS_WASM_PROFILE_COLD
-                            QJS_WASM_PROF_INC(qjs_wasm_prof_arena_calls);
-#endif
-                            qjs_wasm_arena_ptr = mark + tot;
-                            QJSWasmFrame *cwf = (QJSWasmFrame *)mark;
-                            JSStackFrame *csf = (JSStackFrame *)(mark + wf_b);
-                            JSValue *lbuf = (JSValue *)(mark + wf_b + sf_b);
-                            JSValue *abuf = cargv;
-                            if (unlikely(arg_alloc != 0)) {
-                                int k;
-                                abuf = lbuf;
-                                for (k = 0; k < call_argc; k++)
-                                    abuf[k] = qjs_wasm_dup_fast(cargv[k]);
-                                for (; k < arg_alloc; k++)
-                                    abuf[k] = JS_UNDEFINED;
-                            }
-                            JSValue *vbuf = lbuf + arg_alloc;
-                            if (cb->var_count != 0) {
-                                for (int k = 0; k < cb->var_count; k++)
-                                    vbuf[k] = JS_UNDEFINED;
-                            }
-                            JSValue *sbuf = vbuf + cb->var_count;
-                            JSVarRef **vrefs = (JSVarRef **)(sbuf + cb->stack_size);
-                            if (unlikely(cb->var_ref_count != 0)) {
-                                for (int k = 0; k < cb->var_ref_count; k++)
-                                    vrefs[k] = NULL;
-                            }
-                            wf->sf->cur_pc = call_resume_pc;
-                            csf->prev_frame = rt->current_stack_frame;
-                            csf->cur_func = unsafe_unconst(fn);
-                            csf->arg_buf = abuf;
-                            csf->var_buf = vbuf;
-                            csf->var_refs = vrefs;
-                            csf->cur_pc = NULL;
-                            csf->cur_sp = NULL;
-                            csf->cur_gc_obj = NULL;
-                            csf->arg_count = arg_alloc ? arg_alloc : call_argc;
-                            csf->var_ref_count = cb->var_ref_count;
-                            csf->is_strict_mode = cb->is_strict_mode;
-                            csf->is_constructor = 0;
-                            rt->current_stack_frame = csf;
-                            cwf->rt = rt;
-                            cwf->ctx = cb->realm;
-                            cwf->caller_ctx = ctx;
-                            cwf->b = cb;
-                            cwf->sf = csf;
-                            cwf->local_buf = lbuf;
-                            cwf->stack_buf = sbuf;
-                            cwf->var_buf = vbuf;
-                            cwf->arg_buf = abuf;
-                            cwf->var_refs = p->u.func.var_refs;
-                            cwf->argv = vc(cargv);
-                            cwf->func_obj = fn;
-                            cwf->this_obj = call_this;
-                            cwf->new_target = JS_UNDEFINED;
-                            cwf->ret_val = JS_UNDEFINED;
-                            cwf->argc = call_argc;
-                            cwf->flags = 0;
-                            cwf->arg_allocated_size = arg_alloc;
-                            cwf->cur_pc = cb->byte_code_buf;
-                            cwf->cur_sp = sbuf;
-                            cwf->caller_wf = wf;
-                            cwf->caller_pc = call_resume_pc;
-                            cwf->caller_sp = sp;
-                            cwf->arena_mark = mark;
-                            cwf->caller_free_count = call_free_count;
-                            cwf->caller_is_tail = call_is_tail;
-                            ctx = cb->realm;
-                            b = cb;
-                            var_buf = vbuf;
-                            arg_buf = abuf;
-                            var_refs = p->u.func.var_refs;
-                            pc = cb->byte_code_buf;
-                            sp = sbuf;
-                            wf = cwf;
-                            goto qjs_next_op;
-                        }
+                        call_fn = fn;
+                        goto do_arena_accessor;
                     }
                 } else if (likely(cid == JS_CLASS_C_FUNCTION && ctx->interrupt_counter > 1)) {
                     ctx->interrupt_counter--;
@@ -1989,6 +1957,128 @@ static __attribute__((noinline)) JSValue qjs_wasm_hot_loop(QJSWasmFrame *wf)
             goto qjs_next_op;
         }
 
+    do_arena_accessor:;
+        {
+            JSValue *cargv = sp - call_argc;
+            JSValue fn = call_fn;
+            JSObject *p = JS_VALUE_GET_OBJ(fn);
+            JSFunctionBytecode *cb = p->u.func.function_bytecode;
+            int arg_alloc = (call_argc < cb->arg_count) ? cb->arg_count : 0;
+            size_t wf_b = (sizeof(QJSWasmFrame) + 7u) & ~7u;
+            size_t sf_b = (sizeof(JSStackFrame) + 7u) & ~7u;
+            size_t vl_b = sizeof(JSValue) * (size_t)(arg_alloc + cb->var_count + cb->stack_size);
+            size_t rf_b = ((sizeof(JSVarRef *) * (size_t)cb->var_ref_count) + 7u) & ~7u;
+            size_t tot = wf_b + sf_b + vl_b + rf_b;
+            uint8_t *mark = qjs_wasm_arena_ptr;
+            size_t arena_used = (size_t)(mark - qjs_wasm_arena_buf) + tot;
+            size_t stack_limit = rt->stack_size;
+            if (unlikely(stack_limit != 0 && arena_used > stack_limit)) {
+                if (call_is_tail == QJS_WASM_CALL_TAIL) {
+#ifdef QJS_WASM_PROFILE_COLD
+                    QJS_WASM_PROF_INC(qjs_wasm_prof_call_misses);
+#endif
+                    QJS_COLD_OP(call_slow_op);
+                    goto qjs_next_op;
+                }
+                wf->sf->cur_pc = call_resume_pc;
+                JS_ThrowStackOverflow(ctx);
+                QJS_COLD_EXC();
+                goto qjs_next_op;
+            }
+            if (likely(mark + tot <= qjs_wasm_arena_buf + QJS_WASM_ARENA_BYTES)) {
+                ctx->interrupt_counter--;
+                if (unlikely(call_is_tail >= QJS_WASM_CALL_GETTER))
+                    JS_REF_COUNT(p)++;
+#ifdef QJS_WASM_PROFILE_COLD
+                QJS_WASM_PROF_INC(qjs_wasm_prof_arena_calls);
+#endif
+                qjs_wasm_arena_ptr = mark + tot;
+                QJSWasmFrame *cwf = (QJSWasmFrame *)mark;
+                JSStackFrame *csf = (JSStackFrame *)(mark + wf_b);
+                JSValue *lbuf = (JSValue *)(mark + wf_b + sf_b);
+                JSValue *abuf = cargv;
+                if (unlikely(arg_alloc != 0)) {
+                    int k;
+                    abuf = lbuf;
+                    for (k = 0; k < call_argc; k++)
+                        abuf[k] = qjs_wasm_dup_fast(cargv[k]);
+                    for (; k < arg_alloc; k++)
+                        abuf[k] = JS_UNDEFINED;
+                }
+                JSValue *vbuf = lbuf + arg_alloc;
+                if (cb->var_count != 0) {
+                    for (int k = 0; k < cb->var_count; k++)
+                        vbuf[k] = JS_UNDEFINED;
+                }
+                JSValue *sbuf = vbuf + cb->var_count;
+                JSVarRef **vrefs = (JSVarRef **)(sbuf + cb->stack_size);
+                if (unlikely(cb->var_ref_count != 0)) {
+                    for (int k = 0; k < cb->var_ref_count; k++)
+                        vrefs[k] = NULL;
+                }
+                wf->sf->cur_pc = call_resume_pc;
+                csf->prev_frame = rt->current_stack_frame;
+                csf->cur_func = unsafe_unconst(fn);
+                csf->arg_buf = abuf;
+                csf->var_buf = vbuf;
+                csf->var_refs = vrefs;
+                csf->cur_pc = NULL;
+                csf->cur_sp = NULL;
+                csf->cur_gc_obj = NULL;
+                csf->arg_count = arg_alloc ? arg_alloc : call_argc;
+                csf->var_ref_count = cb->var_ref_count;
+                csf->is_strict_mode = cb->is_strict_mode;
+                csf->is_constructor = 0;
+                rt->current_stack_frame = csf;
+                cwf->rt = rt;
+                cwf->ctx = cb->realm;
+                cwf->caller_ctx = ctx;
+                cwf->b = cb;
+                cwf->sf = csf;
+                cwf->local_buf = lbuf;
+                cwf->stack_buf = sbuf;
+                cwf->var_buf = vbuf;
+                cwf->arg_buf = abuf;
+                cwf->var_refs = p->u.func.var_refs;
+                cwf->argv = vc(cargv);
+                cwf->func_obj = fn;
+                cwf->this_obj = call_this;
+                cwf->new_target = JS_UNDEFINED;
+                cwf->ret_val = JS_UNDEFINED;
+                cwf->argc = call_argc;
+                cwf->flags = 0;
+                cwf->arg_allocated_size = arg_alloc;
+                cwf->cur_pc = cb->byte_code_buf;
+                cwf->cur_sp = sbuf;
+                cwf->caller_wf = wf;
+                cwf->caller_pc = call_resume_pc;
+                cwf->caller_sp = sp;
+                cwf->arena_mark = mark;
+                cwf->caller_free_count = call_free_count;
+                cwf->caller_is_tail = call_is_tail;
+                ctx = cb->realm;
+                b = cb;
+                var_buf = vbuf;
+                arg_buf = abuf;
+                var_refs = p->u.func.var_refs;
+                pc = cb->byte_code_buf;
+                sp = sbuf;
+                wf = cwf;
+                goto qjs_next_op;
+            }
+            if (call_is_tail < QJS_WASM_CALL_GETTER) {
+#ifdef QJS_WASM_PROFILE_COLD
+                QJS_WASM_PROF_INC(qjs_wasm_prof_call_misses);
+#endif
+                QJS_COLD_OP(call_slow_op);
+                goto qjs_next_op;
+            }
+            wf->sf->cur_pc = call_resume_pc;
+            JS_ThrowStackOverflow(ctx);
+            QJS_COLD_EXC();
+            goto qjs_next_op;
+        }
+
     do_return_val:;
         {
             for (;;) {
@@ -1999,11 +2089,13 @@ static __attribute__((noinline)) JSValue qjs_wasm_hot_loop(QJSWasmFrame *wf)
                         for (JSValue *pval = wf->local_buf; pval < sp; pval++)
                             qjs_wasm_free_fast(ctx, *pval);
                     }
+                    uint8_t mode = wf->caller_is_tail;
+                    if (unlikely(mode >= QJS_WASM_CALL_GETTER))
+                        qjs_wasm_free_fast(ctx, wf->func_obj);
                     rt->current_stack_frame = sf->prev_frame;
                     uint8_t *caller_pc = wf->caller_pc;
                     JSValue *caller_sp = wf->caller_sp;
                     uint32_t free_count = wf->caller_free_count;
-                    uint8_t is_tail = wf->caller_is_tail;
                     qjs_wasm_arena_ptr = wf->arena_mark;
 
                     wf = caller;
@@ -2014,13 +2106,16 @@ static __attribute__((noinline)) JSValue qjs_wasm_hot_loop(QJSWasmFrame *wf)
                     var_refs = wf->var_refs;
                     pc = caller_pc;
                     sp = caller_sp;
-                    if (unlikely(is_tail))
+                    if (unlikely(mode == QJS_WASM_CALL_TAIL))
                         continue;
                     JSValue *fp = caller_sp - free_count;
                     for (JSValue *p = fp; p < caller_sp; p++)
                         qjs_wasm_free_fast(ctx, *p);
                     sp = fp;
-                    *sp++ = ret_val;
+                    if (unlikely(mode == QJS_WASM_CALL_SETTER))
+                        qjs_wasm_free_fast(ctx, ret_val);
+                    else
+                        *sp++ = ret_val;
                     goto qjs_next_op;
                 }
                 QJS_COLD_DONE(ret_val);

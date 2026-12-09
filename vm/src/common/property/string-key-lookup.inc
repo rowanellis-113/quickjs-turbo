@@ -35,26 +35,19 @@ typedef struct StrAtomCache {
     uint32_t len;
 } StrAtomCache;
 
-#ifndef QJS_FAST_TLS_ARRAY
-#if defined(_MSC_VER)
-#define QJS_FAST_TLS_ARRAY(type, name, count, bytes)                                               \
-    static __declspec(thread) type name[count];                                                    \
-    static inline type *name##_tls_ptr(void)                                                       \
-    {                                                                                              \
-        return name;                                                                               \
-    }
-#else
-#define QJS_FAST_TLS_ARRAY(type, name, count, bytes)                                               \
-    static _Thread_local type name[count];                                                         \
-    static inline type *name##_tls_ptr(void)                                                       \
-    {                                                                                              \
-        return name;                                                                               \
-    }
-#endif
-#endif
+#include "src/common/internal/rt-fast-cache.h"
 
-QJS_FAST_TLS_ARRAY(StrKeySlotCache, js_str_key_cache, 256, 8192)
-QJS_FAST_TLS_ARRAY(StrAtomCache, js_str_atom_cache, 256, 6144)
+static inline StrKeySlotCache *js_str_key_cache_rt_ptr(JSRuntime *rt)
+{
+    return (StrKeySlotCache *)qjs_rt_fast_cache_get(rt, QJS_RT_FAST_CACHE_STR_KEY,
+                                                    sizeof(StrKeySlotCache) * 256u);
+}
+
+static inline StrAtomCache *js_str_atom_cache_rt_ptr(JSRuntime *rt)
+{
+    return (StrAtomCache *)qjs_rt_fast_cache_get(rt, QJS_RT_FAST_CACHE_STR_ATOM,
+                                                 sizeof(StrAtomCache) * 256u);
+}
 
 static inline bool js_str_eq_fast(JSString *a, JSString *b)
 {
@@ -101,14 +94,17 @@ static inline JSAtom js_find_existing_string_atom(JSRuntime *rt, JSString *str,
         str->hash = h;
     }
     if (likely(!str->is_wide_char)) {
-        StrAtomCache *ae = &js_str_atom_cache_tls_ptr()[(h ^ (h >> 8)) & 255u];
-        if (ae->rt_id == (uintptr_t)rt && ae->hash == h && ae->len == str->len && ae->atom > 0 &&
-            ae->atom < (uint32_t)rt->atom_size) {
-            JSAtomStruct *ap = rt->atom_array[ae->atom];
-            if (likely(!atom_is_free(ap) && ap->atom_type == JS_ATOM_TYPE_STRING &&
-                       !ap->is_wide_char && ap->len == str->len &&
-                       (str->len == 0 || memcmp(str8(ap), str8(str), str->len) == 0))) {
-                return ae->atom;
+        StrAtomCache *ac = js_str_atom_cache_rt_ptr(rt);
+        if (likely(ac != NULL)) {
+            StrAtomCache *ae = &ac[(h ^ (h >> 8)) & 255u];
+            if (ae->rt_id == (uintptr_t)rt && ae->hash == h && ae->len == str->len &&
+                ae->atom > 0 && ae->atom < (uint32_t)rt->atom_size) {
+                JSAtomStruct *ap = rt->atom_array[ae->atom];
+                if (likely(!atom_is_free(ap) && ap->atom_type == JS_ATOM_TYPE_STRING &&
+                           !ap->is_wide_char && ap->len == str->len &&
+                           (str->len == 0 || memcmp(str8(ap), str8(str), str->len) == 0))) {
+                    return ae->atom;
+                }
             }
         }
     }
@@ -117,11 +113,14 @@ static inline JSAtom js_find_existing_string_atom(JSRuntime *rt, JSString *str,
         p = rt->atom_array[i];
         if (p->hash == h && p->atom_type == JS_ATOM_TYPE_STRING && js_str_eq_fast(p, str)) {
             if (likely(!str->is_wide_char)) {
-                StrAtomCache *ae = &js_str_atom_cache_tls_ptr()[(h ^ (h >> 8)) & 255u];
-                ae->rt_id = (uintptr_t)rt;
-                ae->hash = h;
-                ae->atom = i;
-                ae->len = str->len;
+                StrAtomCache *ac = js_str_atom_cache_rt_ptr(rt);
+                if (likely(ac != NULL)) {
+                    StrAtomCache *ae = &ac[(h ^ (h >> 8)) & 255u];
+                    ae->rt_id = (uintptr_t)rt;
+                    ae->hash = h;
+                    ae->atom = i;
+                    ae->len = str->len;
+                }
             }
             return i;
         }
@@ -138,10 +137,9 @@ static inline bool js_str_key_cache_probe(JSRuntime *rt, JSObject *obj, JSString
         return false;
     JSShape *sh = obj->shape;
     uint32_t h;
-    JSAtom direct_atom = JS_ATOM_NULL;
-    if (str->atom_type == JS_ATOM_TYPE_STRING) {
-        direct_atom = js_get_atom_index(rt, str);
-        h = (uint32_t)direct_atom;
+    bool is_interned = (str->atom_type == JS_ATOM_TYPE_STRING);
+    if (is_interned) {
+        h = str->hash;
     } else if (likely(str->atom_type == 0)) {
         h = str->hash;
         if (!h) {
@@ -154,22 +152,25 @@ static inline bool js_str_key_cache_probe(JSRuntime *rt, JSObject *obj, JSString
     uint32_t idx = (uint32_t)((((uintptr_t)sh >> 5) ^ h ^ (h >> 8)) & 255u);
     *out_idx = idx;
     *out_h = h;
-    StrKeySlotCache *e = &js_str_key_cache_tls_ptr()[idx];
+    StrKeySlotCache *kc = js_str_key_cache_rt_ptr(rt);
+    if (unlikely(!kc))
+        return false;
+    StrKeySlotCache *e = &kc[idx];
     if (e->rt_id == (uintptr_t)rt && e->shape_id == (uintptr_t)sh && e->hash == h &&
         e->len == str->len && e->slot < (uint32_t)sh->prop_count) {
         JSAtom atom = e->atom;
         JSShapeProperty *prs = &get_shape_prop(sh)[e->slot];
         if (likely(prs->atom == atom && !(prs->flags & JS_PROP_TMASK))) {
-            if (direct_atom != JS_ATOM_NULL) {
-                if (likely(atom == direct_atom)) {
-                    *out_slot = e->slot;
-                    return true;
-                }
-            } else if (likely(atom > 0 && atom < (uint32_t)rt->atom_size)) {
+            if (likely(atom > 0 && atom < (uint32_t)rt->atom_size)) {
                 JSAtomStruct *ap = rt->atom_array[atom];
-                if (likely(!atom_is_free(ap) && ap->atom_type == JS_ATOM_TYPE_STRING &&
-                           !ap->is_wide_char && ap->len == str->len &&
-                           (str->len == 0 || memcmp(str8(ap), str8(str), str->len) == 0))) {
+                if (is_interned) {
+                    if (likely(ap == str)) {
+                        *out_slot = e->slot;
+                        return true;
+                    }
+                } else if (likely(!atom_is_free(ap) && ap->atom_type == JS_ATOM_TYPE_STRING &&
+                                  !ap->is_wide_char && ap->len == str->len &&
+                                  (str->len == 0 || memcmp(str8(ap), str8(str), str->len) == 0))) {
                     *out_slot = e->slot;
                     return true;
                 }
@@ -179,32 +180,16 @@ static inline bool js_str_key_cache_probe(JSRuntime *rt, JSObject *obj, JSString
     return false;
 }
 
-static no_inline bool js_try_get_property_string(JSContext *ctx, JSValueConst this_obj,
-                                                 JSValue prop, JSValue *out)
+static no_inline bool js_try_get_property_string_miss(JSContext *ctx, JSValueConst this_obj,
+                                                      JSValue prop, JSValue *out, bool can_cache,
+                                                      uint32_t c_idx, uint32_t c_h)
 {
     JSRuntime *rt = ctx->rt;
-    JSObject *obj, *cur;
-    JSString *str;
+    JSObject *obj = JS_VALUE_GET_OBJ(this_obj);
+    JSObject *cur;
+    JSString *str = JS_VALUE_GET_STRING(prop);
     JSAtom atom;
     bool may_num;
-    uint32_t c_slot = 0, c_idx = 0, c_h = 0;
-    bool can_cache = false;
-    if (!js_string_key_lookup_enabled())
-        return false;
-    obj = JS_VALUE_GET_OBJ(this_obj);
-    str = JS_VALUE_GET_STRING(prop);
-    if (!obj->is_exotic && !str->is_wide_char &&
-        (str->atom_type == 0 || str->atom_type == JS_ATOM_TYPE_STRING)) {
-        if (js_str_key_cache_probe(rt, obj, str, &c_slot, &c_idx, &c_h)) {
-            JSValue v = obj->prop[c_slot].u.value;
-            if (likely(!JS_IsUninitialized(v))) {
-                *out = js_dup(v);
-                JS_FreeValue(ctx, prop);
-                return true;
-            }
-        }
-        can_cache = !(str->len > 0 && str8(str)[0] >= '0' && str8(str)[0] <= '9');
-    }
     atom = js_find_existing_string_atom(rt, str, &may_num);
     if (may_num) {
         if (atom != JS_ATOM_NULL &&
@@ -212,12 +197,6 @@ static no_inline bool js_try_get_property_string(JSContext *ctx, JSValueConst th
             JS_FreeValue(ctx, prop);
             return true;
         }
-        /* Numeric string keys on ordinary objects are stored as tagged-int
-         * atoms in the shape (the generic JS_ValueToAtomInternal /
-         * JS_NewAtomStr path normalizes them to tagged-int atoms too; the old
-         * fast path missed them because it returned early on interned ASCII
-         * digit atoms). Resolve ordinary own tagged-int properties directly
-         * here as a shortcut to avoid falling back to the generic path. */
         if (atom != JS_ATOM_NULL && !obj->is_exotic) {
             JSProperty *pr;
             JSShapeProperty *prs = find_own_property(&pr, obj, atom);
@@ -251,13 +230,16 @@ static no_inline bool js_try_get_property_string(JSContext *ctx, JSValueConst th
         if (prs) {
             if (likely(!(prs->flags & JS_PROP_TMASK) && !JS_IsUninitialized(pr->u.value))) {
                 if (can_cache && cur == obj) {
-                    StrKeySlotCache *e = &js_str_key_cache_tls_ptr()[c_idx];
-                    e->rt_id = (uintptr_t)rt;
-                    e->shape_id = (uintptr_t)obj->shape;
-                    e->hash = c_h;
-                    e->atom = atom;
-                    e->slot = (uint32_t)(pr - obj->prop);
-                    e->len = str->len;
+                    StrKeySlotCache *kc = js_str_key_cache_rt_ptr(rt);
+                    if (likely(kc != NULL)) {
+                        StrKeySlotCache *e = &kc[c_idx];
+                        e->rt_id = (uintptr_t)rt;
+                        e->shape_id = (uintptr_t)obj->shape;
+                        e->hash = c_h;
+                        e->atom = atom;
+                        e->slot = (uint32_t)(pr - obj->prop);
+                        e->len = str->len;
+                    }
                 }
                 *out = js_dup(pr->u.value);
                 JS_FreeValue(ctx, prop);
@@ -276,24 +258,200 @@ static no_inline bool js_try_get_property_string(JSContext *ctx, JSValueConst th
     return false;
 }
 
+static no_inline bool js_try_get_property_string(JSContext *ctx, JSValueConst this_obj,
+                                                 JSValue prop, JSValue *out)
+{
+    JSRuntime *rt = ctx->rt;
+    JSObject *obj;
+    JSString *str;
+    uint32_t c_slot = 0, c_idx = 0, c_h = 0;
+    bool can_cache = false;
+    if (!js_string_key_lookup_enabled())
+        return false;
+    obj = JS_VALUE_GET_OBJ(this_obj);
+    str = JS_VALUE_GET_STRING(prop);
+    if (!obj->is_exotic && !str->is_wide_char &&
+        (str->atom_type == 0 || str->atom_type == JS_ATOM_TYPE_STRING)) {
+        if (js_str_key_cache_probe(rt, obj, str, &c_slot, &c_idx, &c_h)) {
+            JSValue v = obj->prop[c_slot].u.value;
+            if (likely(!JS_IsUninitialized(v))) {
+                *out = js_dup(v);
+                JS_FreeValue(ctx, prop);
+                return true;
+            }
+        }
+        can_cache = !(str->len > 0 && str8(str)[0] >= '0' && str8(str)[0] <= '9');
+    }
+    return js_try_get_property_string_miss(ctx, this_obj, prop, out, can_cache, c_idx, c_h);
+}
+
+static inline bool js_proto_chain_clean_for_add(JSObject *proto, JSAtom atom)
+{
+    JSProperty *pr;
+    for (unsigned d = 0; d < 4 && proto; d++, proto = proto->shape->proto) {
+        if (proto->is_exotic || !proto->shape)
+            return false;
+        if (atom != JS_ATOM_NULL && find_own_property(&pr, proto, atom))
+            return false;
+    }
+    return proto == NULL;
+}
+
+static no_inline bool js_try_set_property_string_miss(JSContext *ctx, JSValueConst this_obj,
+                                                      JSValue prop, JSValue val, int flags,
+                                                      int *out_ret, bool can_cache)
+{
+    JSRuntime *rt = ctx->rt;
+    JSObject *obj = JS_VALUE_GET_OBJ(this_obj);
+    JSString *str = JS_VALUE_GET_STRING(prop);
+    JSAtom atom;
+    bool may_num;
+    JSProperty *pr;
+    JSShapeProperty *prs;
+    if (obj->is_exotic)
+        return false;
+    atom = js_find_existing_string_atom(rt, str, &may_num);
+    if (may_num) {
+        if (atom != JS_ATOM_NULL && obj->class_id == JS_CLASS_OBJECT &&
+            obj->shape->prop_count != 0) {
+            prs = find_own_property(&pr, obj, atom);
+            if (prs && likely((prs->flags & (JS_PROP_TMASK | JS_PROP_WRITABLE | JS_PROP_LENGTH)) ==
+                              JS_PROP_WRITABLE)) {
+                set_value(ctx, &pr->u.value, val);
+                JS_FreeValue(ctx, prop);
+                *out_ret = true;
+                return true;
+            }
+        }
+        return false;
+    }
+    if (unlikely(__JS_AtomIsTaggedInt(atom)))
+        return false;
+    if (atom != JS_ATOM_NULL) {
+        prs = obj->shape->prop_count != 0 ? find_own_property(&pr, obj, atom) : NULL;
+        if (prs) {
+            if (likely((prs->flags & (JS_PROP_TMASK | JS_PROP_WRITABLE | JS_PROP_LENGTH)) ==
+                       JS_PROP_WRITABLE)) {
+                if (can_cache) {
+                    StrKeySlotCache *kc = js_str_key_cache_rt_ptr(rt);
+                    if (likely(kc != NULL)) {
+                        uint32_t kh = str->hash;
+                        uint32_t idx =
+                            (uint32_t)((((uintptr_t)obj->shape >> 5) ^ kh ^ (kh >> 8)) & 255u);
+                        StrKeySlotCache *e = &kc[idx];
+                        e->rt_id = (uintptr_t)rt;
+                        e->shape_id = (uintptr_t)obj->shape;
+                        e->hash = kh;
+                        e->atom = atom;
+                        e->slot = (uint32_t)(pr - obj->prop);
+                        e->len = str->len;
+                    }
+                }
+                set_value(ctx, &pr->u.value, val);
+                JS_FreeValue(ctx, prop);
+                *out_ret = true;
+                return true;
+            }
+            return false;
+        }
+    }
+    /* Dynamic string-key property add fast path for Object.create(null), ordinary {},
+     * and clean class instances (proto depth <= 4) whose prototype chain cannot intercept [[Set]]. */
+    if (likely(obj->class_id == JS_CLASS_OBJECT && obj->extensible && !obj->is_prototype &&
+               !(flags & JS_PROP_NO_ADD))) {
+        if (js_proto_chain_clean_for_add(obj->shape->proto, atom)) {
+            bool created_atom = false;
+            if (atom == JS_ATOM_NULL) {
+                atom = JS_NewAtomStr(ctx, JS_VALUE_GET_STRING(js_dup(prop)));
+                if (unlikely(atom == JS_ATOM_NULL)) {
+                    JS_FreeValue(ctx, val);
+                    JS_FreeValue(ctx, prop);
+                    *out_ret = -1;
+                    return true;
+                }
+                created_atom = true;
+            }
+            pr = add_property(ctx, obj, atom, JS_PROP_C_W_E);
+            if (unlikely(!pr)) {
+                if (created_atom)
+                    JS_FreeAtom(ctx, atom);
+                JS_FreeValue(ctx, val);
+                JS_FreeValue(ctx, prop);
+                *out_ret = -1;
+                return true;
+            }
+            pr->u.value = val;
+            if (can_cache) {
+                StrKeySlotCache *kc = js_str_key_cache_rt_ptr(rt);
+                if (likely(kc != NULL)) {
+                    uint32_t kh = str->hash;
+                    uint32_t idx =
+                        (uint32_t)((((uintptr_t)obj->shape >> 5) ^ kh ^ (kh >> 8)) & 255u);
+                    StrKeySlotCache *e = &kc[idx];
+                    e->rt_id = (uintptr_t)rt;
+                    e->shape_id = (uintptr_t)obj->shape;
+                    e->hash = kh;
+                    e->atom = atom;
+                    e->slot = (uint32_t)(pr - obj->prop);
+                    e->len = str->len;
+                }
+            }
+            if (created_atom)
+                JS_FreeAtom(ctx, atom);
+            JS_FreeValue(ctx, prop);
+            *out_ret = true;
+            return true;
+        }
+    }
+    return false;
+}
+
+static int add_fast_array_element(JSContext *ctx, JSObject *p, JSValue val, int flags);
+
 static no_inline bool js_try_set_property_string(JSContext *ctx, JSValueConst this_obj,
                                                  JSValue prop, JSValue val, int flags, int *out_ret)
 {
     JSRuntime *rt = ctx->rt;
     JSObject *obj;
     JSString *str;
-    JSAtom atom;
-    bool may_num;
-    JSProperty *pr;
     JSShapeProperty *prs;
     uint32_t c_slot = 0, c_idx = 0, c_h = 0;
     bool can_cache = false;
     if (!js_string_key_lookup_enabled())
         return false;
     obj = JS_VALUE_GET_OBJ(this_obj);
-    if (obj->is_exotic)
-        return false;
     str = JS_VALUE_GET_STRING(prop);
+    if (obj->is_exotic) {
+        if (likely(obj->class_id == JS_CLASS_ARRAY && obj->fast_array && obj->extensible &&
+                   str->len > 0 && !str->is_wide_char)) {
+            uint8_t c0 = str8(str)[0];
+            if (c0 >= '0' && c0 <= '9') {
+                uint32_t idx;
+                if (likely(is_num_string(&idx, str) && idx <= JS_ATOM_MAX_INT)) {
+                    if (idx < obj->u.array.count) {
+                        set_value(ctx, &obj->u.array.u.values[idx], val);
+                        JS_FreeValue(ctx, prop);
+                        *out_ret = true;
+                        return true;
+                    }
+                    if (idx == obj->u.array.count) {
+                        JSObject *ap = obj->shape->proto;
+                        JSAtom iatom = __JS_AtomFromUInt32(idx);
+                        JSProperty *pr;
+                        if (likely(ap && ap->class_id == JS_CLASS_ARRAY && ap->fast_array &&
+                                   ap->u.array.count == 0 && !find_own_property(&pr, ap, iatom) &&
+                                   js_proto_chain_clean_for_add(ap->shape->proto, iatom))) {
+                            int rc = add_fast_array_element(ctx, obj, val, flags);
+                            JS_FreeValue(ctx, prop);
+                            *out_ret = rc;
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+        return false;
+    }
     if (!str->is_wide_char && (str->atom_type == 0 || str->atom_type == JS_ATOM_TYPE_STRING)) {
         if (obj->shape->prop_count != 0 &&
             js_str_key_cache_probe(rt, obj, str, &c_slot, &c_idx, &c_h)) {
@@ -308,63 +466,7 @@ static no_inline bool js_try_set_property_string(JSContext *ctx, JSValueConst th
         }
         can_cache = !(str->len > 0 && str8(str)[0] >= '0' && str8(str)[0] <= '9');
     }
-    atom = js_find_existing_string_atom(rt, str, &may_num);
-    if (may_num || atom == JS_ATOM_NULL || unlikely(__JS_AtomIsTaggedInt(atom)))
-        return false;
-    prs = obj->shape->prop_count != 0 ? find_own_property(&pr, obj, atom) : NULL;
-    if (prs) {
-        if (likely((prs->flags & (JS_PROP_TMASK | JS_PROP_WRITABLE | JS_PROP_LENGTH)) ==
-                   JS_PROP_WRITABLE)) {
-            if (can_cache) {
-                uint32_t kh = str->atom_type == JS_ATOM_TYPE_STRING ? (uint32_t)atom : str->hash;
-                uint32_t idx = (uint32_t)((((uintptr_t)obj->shape >> 5) ^ kh ^ (kh >> 8)) & 255u);
-                StrKeySlotCache *e = &js_str_key_cache_tls_ptr()[idx];
-                e->rt_id = (uintptr_t)rt;
-                e->shape_id = (uintptr_t)obj->shape;
-                e->hash = kh;
-                e->atom = atom;
-                e->slot = (uint32_t)(pr - obj->prop);
-                e->len = str->len;
-            }
-            set_value(ctx, &pr->u.value, val);
-            JS_FreeValue(ctx, prop);
-            *out_ret = true;
-            return true;
-        }
-        return false;
-    }
-    /* F2.3: Dynamic string-key property add fast path for Object.create(null) and ordinary
-     * extensible objects whose prototype chain cannot intercept [[Set]] for this atom. */
-    if (likely(obj->class_id == JS_CLASS_OBJECT && obj->extensible && !obj->is_prototype &&
-               !(flags & JS_PROP_NO_ADD))) {
-        JSObject *proto = obj->shape->proto;
-        if (proto == NULL || (!proto->is_exotic && proto->shape && proto->shape->proto == NULL &&
-                              !find_own_property(&pr, proto, atom))) {
-            pr = add_property(ctx, obj, atom, JS_PROP_C_W_E);
-            if (unlikely(!pr)) {
-                JS_FreeValue(ctx, val);
-                JS_FreeValue(ctx, prop);
-                *out_ret = -1;
-                return true;
-            }
-            pr->u.value = val;
-            if (can_cache) {
-                uint32_t kh = str->atom_type == JS_ATOM_TYPE_STRING ? (uint32_t)atom : str->hash;
-                uint32_t idx = (uint32_t)((((uintptr_t)obj->shape >> 5) ^ kh ^ (kh >> 8)) & 255u);
-                StrKeySlotCache *e = &js_str_key_cache_tls_ptr()[idx];
-                e->rt_id = (uintptr_t)rt;
-                e->shape_id = (uintptr_t)obj->shape;
-                e->hash = kh;
-                e->atom = atom;
-                e->slot = (uint32_t)(pr - obj->prop);
-                e->len = str->len;
-            }
-            JS_FreeValue(ctx, prop);
-            *out_ret = true;
-            return true;
-        }
-    }
-    return false;
+    return js_try_set_property_string_miss(ctx, this_obj, prop, val, flags, out_ret, can_cache);
 }
 
 static no_inline bool js_try_has_property_string(JSContext *ctx, JSValueConst obj_val,

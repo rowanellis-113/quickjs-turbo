@@ -2,9 +2,9 @@
   "schema": 1,
   "target": "Linux AArch64 LE LP64/glibc/GCC",
   "source_owners": {
-    "src/common/property/property-ic.h": "88d9f11095a4233b0be202bbcbddba43a3ab1d460e210bdbff0b930d5bcadd23",
-    "src/common/property/property-ic.inc": "639f2f648476a7854935518ecead3952cdaced511550b9f1069d9506f298fc81",
-    "src/common/property/property-ic-lifetime.inc": "4e174bf9f135ec400042ba026e368a5528821d8b07d0111cb9d0b96d2a073234",
+    "src/common/property/property-ic.h": "e50d09e058424141abfba14fa52043f3e05775a0c93e3dfb3e53dc0071c5e9eb",
+    "src/common/property/property-ic.inc": "d26fc70d7acf3ae446d33eb26b367e315052f0f5a95d4c9a41ab287f114322d5",
+    "src/common/property/property-ic-lifetime.inc": "9b0e76178de2abab9c4558ef7f247c256ae0d02312865128fa77ce9c939c462e",
     "asm/arm64/common/register-property-ic.inc": "d2b2cccbfc791cede89d41274ed3a5e3e413ede31e2a646a1c11144fa909299e",
     "tools/arm64/workers/properties.py": "85faa4e15910cf9ea4d2433c3eb9fc0f2f1be28ccfe0eb4f231885fb49fd1eed"
   },

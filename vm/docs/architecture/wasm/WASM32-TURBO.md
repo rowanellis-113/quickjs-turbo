@@ -92,3 +92,55 @@ Evaluated across 4 engines (`qjs-ng` 0.17.0, Bellard `qjs-260604`, Turbo `PORTAB
 Across all 8 single-threaded workloads, `WASM32_TURBO` adds a constant **`+0.25 MiB`** (+4 Wasm pages for the 256 KiB BSS frame arena; thread-local per thread when atomics are enabled) to linear memory peak vs `PORTABLE` and lowers linear memory by **0.6%–29.7%** (computed from exact 64 KiB Wasm page counts) vs `qjs-ng` on 7/8 workloads (`V8-v7` `1,517 → 1,508` pages / `94.81 → 94.25 MiB` / `-0.6%`; `startup` `37 → 26` pages / `-29.7%`; `pdfjs` `211 → 193` pages / `-8.5%`; `typescript-octane` is `1,050 → 1,190` pages / `+13.3%`). Full per-workload receipts: [wasm32-wasi.md](../../benchmarks/turbo.10/wasm32-wasi.md) · [wasm32-wasi.json](../../benchmarks/turbo.10/wasm32-wasi.json).
 
 Cold-opcode profiler (`-DQJS_WASM_PROFILE_COLD=1`, opt-in with zero overhead when unset; atomic under `__wasm_atomics__`) confirms `0.00%` cold ops on `NavierStokes` and `pdfjs`, `0.02%` on `bigint-noble-ed25519`, `0.03%` on `V8-v7` (`call_misses = 9,036 / 90.53M calls = 0.010%`, `99.99%` fast-path hit rate), `0.24%` on `lazy-collections`, and `0.38%` on `Air` (`qjs_wasm_hot_loop` = `18,714` WAT lines, `0 $__stack_pointer` refs, `158` direct `call` + `1` `call_indirect`). Note: `micro56` reports the `tests/microbench.js` total sum (`ns`), distinct from the per-case geometric mean (`ns/op`) in native release tables.
+
+## Chrome DevTools Protocol (CDP) & `quickjs-wasi` Integration
+
+`WASM32_TURBO` and `PORTABLE` builds on WASI / Emscripten support the **Layer 1 engine debug core (`libqjs`)** and **Layer 2 serverless CDP protocol core (`quickjs-turbo::qjs-cdp-core`)** when configured with `-DQJS_DEBUGGER=ON` (default `OFF`). When no debugger session is active, `qjs_wasm_debug_inactive()` keeps the `WASM32_TURBO` hot core at zero overhead; attaching a CDP session automatically routes execution into the debugger-instrumented path for line breakpoints, stepping, `evaluateOnCallFrame`, `setVariableValue`, CPU profiling, heap snapshots, and OOM-proof host termination.
+
+> [!NOTE]
+> **Why Layer 3 (`quickjs-turbo::qjs-cdp` / `qjs --inspect-brk`) is stubbed on WASI & Emscripten:** WASI Preview 1 (`wasm32-wasip1`) and browser WebAssembly sandboxes do not provide `socket()` / `bind()` / `listen()` system calls or background listener threads. `cdp-server.c` therefore compiles as a no-op stub under `__wasi__` / `__EMSCRIPTEN__`, and the **host** owns the WebSocket / IPC transport while forwarding CDP JSON payloads into the guest via `qjs-cdp-core` or the flat `qjs-wasi-cdp` bridge.
+
+### 1. Build with Serverless CDP & WASI Reactor Bridge
+
+```sh
+cmake -S . -B build/wasi-cdp -G Ninja \
+  -DCMAKE_TOOLCHAIN_FILE="$WASI_SDK/share/cmake/wasi-sdk-p1.cmake" \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DQJS_DEBUGGER=ON \
+  -DQJS_WASI_REACTOR=ON \
+  -DQJS_BUILD_CLI=ON \
+  -DQJS_FRAME_BUILD_TESTS=ON
+cmake --build build/wasi-cdp --parallel --target \
+  qjs-wasi-cdp qjs_wasi interpreter-test-debugger_core \
+  interpreter-test-cdp_protocol interpreter-test-wasi_cdp_reactor
+```
+
+Linking **`quickjs-turbo::qjs-wasi-cdp`** ([`wasi-cdp-bridge.h`](../../../src/wasm/wasi-cdp-bridge.h) / [`wasi-cdp-bridge.c`](../../../src/wasm/wasi-cdp-bridge.c), ~123 KiB `libqjs-cdp-core.a`) exposes a flat, pointer/length C & Wasm ABI tailored for `quickjs-wasi`, WASI Reactor (`-mexec-model=reactor`), and Emscripten embedders without modifying upstream `qjs-wasi-reactor.c`:
+
+| Direction | Symbol | Purpose |
+| --- | --- | --- |
+| **Host import** (`env`) | `qjs_cdp_host_send(ptr, len)` | Guest delivers one UTF-8 CDP JSON response/event (`Debugger.paused`, `HeapProfiler.addHeapSnapshotChunk`, etc.) to the host. |
+| **Host import** (`env`) | `qjs_cdp_host_pump(wait_ms)` | Invoked synchronously while paused at a breakpoint; host waits up to `wait_ms` for the next CDP JSON command, re-enters `QJS_WasmCdpDispatch`, and returns `>= 0` (or `< 0` on disconnect). |
+| **Wasm export** | `QJS_WasmCdpAttach(ctx, break_on_start)` | Creates a `QJSCdpSession *`, installs `console.*` hooks, and configures pause-on-start. |
+| **Wasm export** | `QJS_WasmCdpOnConnected(session)` / `QJS_WasmCdpOnDisconnected(session)` | Signals DevTools client connect / disconnect lifecycle. |
+| **Wasm export** | `QJS_WasmCdpDispatch(session, ptr, len)` | Feeds one complete UTF-8 CDP JSON command into the session. |
+| **Wasm export** | `QJS_WasmCdpIsWaiting(session)` / `QJS_WasmCdpIsPaused(session)` | Queries handshake wait state (`Runtime.runIfWaitingForDebugger`) and pause state. |
+| **Wasm export** | `QJS_WasmCdpRequestPause(session)` / `QJS_WasmCdpTerminateFromPause(session)` | Requests asynchronous pause or zero-alloc hard-unwind termination. |
+| **Wasm export** | `QJS_WasmCdpDetach(session)` | Detaches and destroys the session cleanly. |
+
+### 2. Host Transport Patterns (`quickjs-wasi` / Node / Browser)
+
+| Host Runtime | Recommended Transport Wiring for `qjs_cdp_host_pump` | Supported Capabilities |
+| --- | --- | --- |
+| **Native WASI hosts** (`quickjs-wasi` on Wasmtime / Wasmer / wazero / Rust / Go) | Host opens a loopback HTTP `/json/list` + WebSocket server (`127.0.0.1:9229`). Inside `qjs_cdp_host_pump`, block on the native channel/socket for the next WebSocket text frame and re-enter `QJS_WasmCdpDispatch`. | Full CDP: line breakpoints, stepping, `evaluateOnCallFrame`, `setVariableValue`, cooperative safepoint CPU profiling (`Profiler.start`/`stop`), heap snapshot, console. |
+| **Node.js / Browser Web Worker** (`quickjs-emscripten`, Worker WASI) | Run the Wasm instance inside a `Worker` thread; main thread owns the WebSocket and passes messages through a `SharedArrayBuffer` mailbox woken by `Atomics.wait()` / `Atomics.notify()` (or WebAssembly JSPI / Asyncify). | Full CDP (requires COOP/COEP headers for `SharedArrayBuffer` in browsers). |
+| **Single-threaded Browser Main Thread** (no Worker / no SAB / no JSPI) | The pause loop retries synchronously while `qjs_cdp_host_pump` returns `>= 0` (microtasks cannot run while paused on the main thread). Run in **non-pausing inspection mode**: send `Debugger.setSkipAllPauses({ skip: true })` immediately on attach and return `-1` from `qjs_cdp_host_pump` as a safety guard against accidental pauses. | Non-pausing subset: `Runtime.evaluate`, `Console`, cooperative safepoint CPU `Profiler`, `HeapProfiler.takeHeapSnapshot` (no synchronous breakpoint pause; move to a Worker + SAB for breakpoints). |
+
+### 3. Reference Tests & Dual-Runtime CI Verification
+
+See the self-contained WASI Reactor harnesses and Node WASI host drivers:
+- Guest reactor harness: [`vm/tests/wasm/test_wasi_cdp_reactor.c`](../../../tests/wasm/test_wasi_cdp_reactor.c)
+- Reactor end-to-end host driver (breakpoints, `evaluateOnCallFrame`, `setVariableValue`, full heap-snapshot JSON validation, and cooperative CPU `Profiler` sampling): [`vm/tests/wasm/test_wasi_cdp_host.mjs`](../../../tests/wasm/test_wasi_cdp_host.mjs)
+- Shipped `qjs.wasm` Reactor smoke test (verifies all 9 `QJS_WasmCdp*` exports + 2 `env.qjs_cdp_host_*` imports on `QJS_DEBUGGER=ON`, and 0 CDP exports/imports on `QJS_DEBUGGER=OFF`): [`vm/tests/wasm/test_wasi_cdp_shipped.mjs`](../../../tests/wasm/test_wasi_cdp_shipped.mjs)
+
+The `wasm32-wasi-debugger` job in [`.github/workflows/debugger.yml`](../../../../.github/workflows/debugger.yml) verifies all 4 WASI debugger CTests are registered (`interpreter-debugger-core`, `interpreter-cdp-protocol`, `interpreter-wasi-cdp-reactor`, `interpreter-wasi-cdp-shipped`), executes `debugger_core` and `cdp_protocol` on **both Wasmtime 48 and Node WASI**, validates the shipped `qjs.wasm` Reactor on both `QJS_DEBUGGER=ON` and `QJS_DEBUGGER=OFF`, and runs on every push, PR, and `v*-turbo.*` release tag.

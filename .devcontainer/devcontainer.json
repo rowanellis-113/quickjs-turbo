@@ -1,0 +1,17 @@
+{
+  "name": "QuickJS-Turbo Benchmark Environment",
+  "build": {
+    "dockerfile": "../vm/tools/common/bench/docker/Dockerfile",
+    "context": "..",
+    "args": {
+      "PREINSTALL_NPM100": "1"
+    }
+  },
+  "workspaceFolder": "/src",
+  "workspaceMount": "source=${localWorkspaceFolder},target=/src,type=bind",
+  "overrideCommand": true,
+  "remoteEnv": {
+    "QJS_BENCH_CACHE": "/cache"
+  },
+  "postCreateCommand": "echo 'Ready! Run: python3 -B vm/tools/common/bench/bootstrap.py --suite npm100 --mode all'"
+}

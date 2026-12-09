@@ -17,7 +17,10 @@ from common.macho.macho64 import (
 )
 
 FAST_OPT_LEAVES = (
+    "JS_FastForInStart",
     "JS_FastForInNext",
+    "JS_FastCopyDataProperties",
+    "JS_FastPutArrayElRcFree",
     "JS_FastForOfStart",
     "JS_FastForOfExhaust",
     "JS_FastArrayFromDirect",

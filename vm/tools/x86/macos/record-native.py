@@ -187,6 +187,42 @@ def verify_cvm_unwind(
     return fde_offset, fde_lo, fde_hi
 
 
+REQUIRED_OPT_ASM_SYMS = (
+    "JS_FrameLinuxNullProtoOpcode",
+    "JS_LinuxPutVar",
+    "JS_LinuxGetArrayElStrObj",
+    "JS_LinuxPutArrayElStrKey",
+    "JS_LinuxPutArrayElRcFree",
+    "JS_LinuxPutArrayElObjInt",
+    "JS_LinuxForInNext",
+    "JS_LinuxDefineField",
+    "JS_LinuxFClosure",
+    "JS_LinuxFClosure8",
+    "JS_LinuxCheckBrand",
+    "JS_LinuxAddBrand",
+    "JS_LinuxIn",
+    "JS_LinuxForInStart",
+    "JS_LinuxCopyDataProperties",
+    "JS_LinuxCloseLoc",
+    "JS_LinuxGetPrivateField",
+    "JS_LinuxPutPrivateField",
+    "JS_LinuxDefinePrivateField",
+    "JS_LinuxForOfStart",
+    "JS_LinuxForOfNext",
+    "JS_LinuxIteratorClose",
+    "JS_LinuxDefineArrayEl",
+    "JS_LinuxArrayFrom",
+    "JS_LinuxDelete",
+)
+HYBRID_GC_OPT_ASM_SYMS = ("JS_LinuxGetArrayElStrKey",)
+
+
+def expected_opt_asm_syms(layout):
+    if layout.get("offsets", {}).get("JSRuntime.drc_ok") is not None:
+        return REQUIRED_OPT_ASM_SYMS + HYBRID_GC_OPT_ASM_SYMS
+    return REQUIRED_OPT_ASM_SYMS
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--source", type=Path, required=True)
@@ -234,7 +270,9 @@ def main():
         "JS_CVMRunFastSegment",
         "JS_CVMFastEligible",
     ]
+    opt_asm_syms = expected_opt_asm_syms(layout)
     if vm.get("native_c_invoke"):
+        required.extend(opt_asm_syms)
         required.extend(
             (
                 "JS_LinuxHostExtraFast",
@@ -253,22 +291,12 @@ def main():
     )
     for leaf_sym in (*FAST_OPT_LEAVES, "JS_FastNullProto"):
         require_in_section(defined_symbols, leaf_sym, opt_section, "__TEXT,__qjs_opt")
-    for opt_asm_sym in (
-        "JS_LinuxGetArrayElStrKey",
-        "JS_LinuxPutArrayElObjInt",
-        "JS_LinuxGetArrayElStrObj",
-        "JS_LinuxPutArrayElStrKey",
-        "JS_LinuxDefineField",
-        "JS_LinuxFClosure",
-        "JS_LinuxFClosure8",
-        "JS_LinuxCheckBrand",
-        "JS_LinuxAddBrand",
-        "JS_LinuxGetPrivateField",
-        "JS_LinuxPutPrivateField",
-        "JS_LinuxDefinePrivateField",
-    ):
-        if ("_" + opt_asm_sym) in defined_symbols:
+    for opt_asm_sym in opt_asm_syms:
+        if vm.get("native_c_invoke") or ("_" + opt_asm_sym) in defined_symbols:
             require_in_section(defined_symbols, opt_asm_sym, opt_section, "__TEXT,__qjs_opt")
+        dirty_sym = "dirty_" + opt_asm_sym
+        if ("_" + dirty_sym) in defined_symbols:
+            require_in_section(defined_symbols, dirty_sym, opt_section, "__TEXT,__qjs_opt")
     if vm.get("native_c_invoke"):
         cspc_section = verify_pure_code_section(
             macho, "__qjs_cspc", label="C-special fast-leaf code"

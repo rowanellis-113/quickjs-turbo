@@ -1,6 +1,9 @@
 name: Stability & Memory Torture
 
 on:
+  push:
+    tags:
+      - "v*-turbo.*"
   schedule:
     - cron: "15 3 * * *"
   workflow_dispatch:

@@ -2402,23 +2402,29 @@ static int qjs_debug_before_op(JSContext *ctx, QJSDebugFrame *f, const uint8_t *
             free(cand_ids);
     }
 
-    /* 4. Check stepping state machine if not already pausing. */
+    /* 4. Check stepping state machine if not already pausing.
+     *    Never step into unregistered precompiled/bootstrap bytecode (script_id == 0)
+     *    when stepping started inside a registered script: CDP clients have no script
+     *    for scriptId "0", so pausing there traps the user inside invisible runtime frames. */
     if (reason == QJS_DEBUG_PAUSE_NONE && s->step_mode != QJS_DEBUG_RESUME_CONTINUE) {
         uint32_t depth = qjs_dbg_current_stack_depth(rt);
         uint32_t script_id = m ? m->script_id : 0;
-        line = find_line_num(ctx, f->b, pc_off, &col);
-        if (line > 0) {
-            bool loc_changed = (script_id != s->step_start_script_id) ||
-                               (line != s->step_start_line) || (col != s->step_start_col);
-            if (s->step_mode == QJS_DEBUG_RESUME_STEP_INTO) {
-                if (depth != s->step_start_depth || loc_changed)
-                    reason = QJS_DEBUG_PAUSE_STEP;
-            } else if (s->step_mode == QJS_DEBUG_RESUME_STEP_OVER) {
-                if (depth < s->step_start_depth || (depth == s->step_start_depth && loc_changed))
-                    reason = QJS_DEBUG_PAUSE_STEP;
-            } else if (s->step_mode == QJS_DEBUG_RESUME_STEP_OUT) {
-                if (depth < s->step_start_depth)
-                    reason = QJS_DEBUG_PAUSE_STEP;
+        if (script_id != 0 || s->step_start_script_id == 0) {
+            line = find_line_num(ctx, f->b, pc_off, &col);
+            if (line > 0) {
+                bool loc_changed = (script_id != s->step_start_script_id) ||
+                                   (line != s->step_start_line) || (col != s->step_start_col);
+                if (s->step_mode == QJS_DEBUG_RESUME_STEP_INTO) {
+                    if (depth != s->step_start_depth || loc_changed)
+                        reason = QJS_DEBUG_PAUSE_STEP;
+                } else if (s->step_mode == QJS_DEBUG_RESUME_STEP_OVER) {
+                    if (depth < s->step_start_depth ||
+                        (depth == s->step_start_depth && loc_changed))
+                        reason = QJS_DEBUG_PAUSE_STEP;
+                } else if (s->step_mode == QJS_DEBUG_RESUME_STEP_OUT) {
+                    if (depth < s->step_start_depth)
+                        reason = QJS_DEBUG_PAUSE_STEP;
+                }
             }
         }
     }
@@ -4302,6 +4308,21 @@ JS_EXTERN int QJS_DebugSetInterruptCallback(JSRuntime *rt, QJSDebugInterruptCall
     host->interrupt_cb = cb;
     host->interrupt_opaque = opaque;
     qjs_dbg_store_release(&host->interrupt_pending, 0u);
+    return 0;
+}
+
+JS_EXTERN int QJS_DebugClearInterruptCallbackIfOwner(JSRuntime *rt, QJSDebugInterruptCallback cb,
+                                                     void *opaque)
+{
+    if (!rt)
+        return -1;
+    if (rt->debugger && rt->debugger->interrupt_cb == cb &&
+        rt->debugger->interrupt_opaque == opaque) {
+        rt->debugger->interrupt_cb = NULL;
+        rt->debugger->interrupt_opaque = NULL;
+        qjs_dbg_store_release(&rt->debugger->interrupt_pending, 0u);
+        return 1;
+    }
     return 0;
 }
 

@@ -127,6 +127,7 @@ ALLOWLISTED_COMMON = frozenset(
     {
         "src/sources.json",
         "tools/common/modules.json",
+        "tools/common/bench/bootstrap.py",
         "tools/common/format/native-frozen.json",
         "tools/common/format/js-frozen.json",
         "cmake/common/InterpreterOptions.cmake",
@@ -241,6 +242,7 @@ def main() -> int:
                     ":!vm",
                     ":!README.md",
                     ":!.github",
+                    ":!.devcontainer",
                     ":!perf-site",
                     ":!CMakeLists.txt",
                     ":!docs/docs/intro.md",
@@ -263,6 +265,7 @@ def main() -> int:
                 ".",
                 ":!vm",
                 ":!.github",
+                ":!.devcontainer",
                 ":!perf-site",
             ],
             text=True,

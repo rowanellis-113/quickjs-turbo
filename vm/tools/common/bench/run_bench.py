@@ -32,6 +32,7 @@ BENCH_DIR = Path(__file__).resolve().parent
 VM_ROOT = BENCH_DIR.parents[2]
 REPO_ROOT = VM_ROOT.parent
 WASM_BENCH = VM_ROOT / "tools/wasm/bench_wasm32.py"
+REALWORLD_BENCH = BENCH_DIR / "realworld-npm100/run_realworld_bench.py"
 
 V8_SUBTESTS = (
     "Richards",
@@ -195,6 +196,17 @@ def _run_win32_with_memory(
     return out, err, peak_mib
 
 
+def effective_cpu_pin(cpu: int | None, host_platform: str = sys.platform) -> int | None:
+    """Return the effective CPU core pin applied by run_measured(), or None if unpinned."""
+    if cpu is None:
+        return None
+    if host_platform.startswith("win"):
+        return cpu
+    if host_platform.startswith("linux") and shutil.which("taskset"):
+        return cpu
+    return None
+
+
 def run_measured(cmd: list[str], cwd: Path, cpu: int | None) -> tuple[str, str, float | None]:
     """Execute a benchmark child process and return (stdout, stderr, peak_rss_mib)."""
     if sys.platform.startswith("win"):
@@ -234,18 +246,34 @@ def run_native_suites(args: argparse.Namespace, target: str) -> dict:
     engine_meta = {}
     for name, cmd in engines.items():
         p = Path(cmd[0])
-        engine_meta[name] = {
-            "command": cmd,
-            "sha256": sha256_file(p) if p.is_file() else None,
-        }
+        host_sha = sha256_file(p) if p.is_file() else None
+        wasm_mod = next(
+            (Path(tok) for tok in cmd[1:] if tok.endswith(".wasm") and Path(tok).is_file()),
+            None,
+        )
+        if wasm_mod is not None:
+            engine_meta[name] = {
+                "command": cmd,
+                "sha256": sha256_file(wasm_mod),
+                "guest_module": str(wasm_mod),
+                "host_runtime_sha256": host_sha,
+            }
+        else:
+            engine_meta[name] = {
+                "command": cmd,
+                "sha256": host_sha,
+            }
 
+    cpu_pin_eff = effective_cpu_pin(args.cpu)
     result: dict = {
         "schema": 1,
         "target": target,
         "host": {
             "platform": sys.platform,
             "machine": platform.machine(),
-            "cpu_pin": args.cpu,
+            "cpu_pin": cpu_pin_eff,
+            "cpu_pin_requested": args.cpu,
+            "cpu_pin_effective": cpu_pin_eff is not None,
         },
         "engines": engine_meta,
         "suites": {},
@@ -310,16 +338,15 @@ def run_native_suites(args: argparse.Namespace, target: str) -> dict:
                             for line in micro_src.read_text(encoding="utf-8").splitlines()
                             if not line.startswith("import * as ")
                         )
-                        node_micro.write_text(
-                            "const fs = require('node:fs'), vm = require('node:vm');\n"
-                            "const { performance } = require('node:perf_hooks');\n"
-                            "globalThis.os = { now: () => Math.round(performance.now() * 1000) };\n"
-                            "globalThis.print = console.log;\n"
-                            "globalThis.scriptArgs = ['microbench.js'];\n"
-                            f"vm.runInThisContext({json.dumps(body)}, {{ filename: 'microbench.js' }});\n",
-                            encoding="utf-8",
-                            newline="\n",
-                        )
+                        with node_micro.open("w", encoding="utf-8", newline="\n") as fh:
+                            fh.write(
+                                "const fs = require('node:fs'), vm = require('node:vm');\n"
+                                "const { performance } = require('node:perf_hooks');\n"
+                                "globalThis.os = { now: () => Math.round(performance.now() * 1000) };\n"
+                                "globalThis.print = console.log;\n"
+                                "globalThis.scriptArgs = ['microbench.js'];\n"
+                                f"vm.runInThisContext({json.dumps(body)}, {{ filename: 'microbench.js' }});\n"
+                            )
                     run_cmd = [*cmd, str(node_micro)]
                 else:
                     run_cmd = [*cmd, str(micro_src)]
@@ -400,31 +427,80 @@ def delegate_wasm(args: argparse.Namespace) -> int:
     return subprocess.run(cmd, check=False).returncode
 
 
+def delegate_realworld(args: argparse.Namespace) -> int:
+    cmd = [sys.executable, "-B", str(REALWORLD_BENCH)]
+    for flag, val in (
+        ("--work-dir", args.work_dir),
+        ("--node", args.node),
+        ("--wasmtime", args.wasmtime),
+        ("--wasm-runtimes", args.runtimes),
+        ("--cpu", args.cpu),
+        ("--blocks", args.blocks),
+        ("--only", args.only),
+        ("--out-json", args.out),
+        ("--out-md", args.out_md),
+    ):
+        if val is not None:
+            cmd += [flag, str(val)]
+    if args.verify_only:
+        cmd.append("--verify-only")
+    if args.no_node_jitless:
+        cmd.append("--no-node-jitless")
+    for spec in args.engine or []:
+        if "=" in spec:
+            name, path = spec.split("=", 1)
+            if name in {
+                "turbo",
+                "portable",
+                "bellard",
+                "ng",
+                "wasm-turbo",
+                "wasm-portable",
+                "wasm-bellard",
+                "wasm-ng",
+            }:
+                cmd += [f"--{name}", path]
+    return subprocess.run(cmd, check=False).returncode
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(
         description="Unified QuickJS-Turbo benchmark & memory runner across Linux, Android, Windows, macOS, and WebAssembly"
     )
     ap.add_argument(
         "--target",
-        choices=("auto", "linux", "android", "windows", "macos", "wasm"),
+        choices=("auto", "linux", "android", "windows", "macos", "wasm", "realworld-npm100"),
         default="auto",
-        help="Target platform (default: auto-detect from host OS & flags)",
+        help="Target platform or suite (default: auto-detect from host OS & flags)",
     )
     ap.add_argument(
         "--engine",
         action="append",
-        help="Engine spec 'name=/path/to/qjs [flags]' (repeatable; for wasm use turbo=/path/to/qjs.wasm etc.)",
+        help="Engine spec 'name=/path/to/qjs [flags]' (repeatable; for wasm/realworld-npm100 use turbo=..., portable=..., bellard=..., ng=..., wasm-turbo=..., etc.)",
     )
     ap.add_argument("--v8-dir", type=Path, help="Path to V8-v7 benchmark directory")
     ap.add_argument("--jetstream-dir", type=Path, help="Path to JetStream / prepared-jet directory")
     ap.add_argument(
         "--suites",
         default="v8,micro56",
-        help="Comma list of suites (native: v8,micro56,compile-memory; wasm: v8,micro56,jetstream11)",
+        help="Comma list of suites (native: v8,micro56,compile-memory; wasm: v8,micro56,jetstream11; or realworld-npm100)",
     )
     ap.add_argument("--runs", type=int, default=3, help="Timed runs per suite (median)")
     ap.add_argument("--cpu", type=int, help="Optional single-CPU core pin")
     ap.add_argument("--out", type=Path, help="Optional JSON output path")
+    ap.add_argument("--out-md", type=Path, help="Optional Markdown report path (realworld-npm100)")
+    ap.add_argument("--work-dir", type=Path, help="Bundle directory for --target realworld-npm100")
+    ap.add_argument("--blocks", type=int, help="Alternating block count for realworld-npm100")
+    ap.add_argument(
+        "--verify-only",
+        action="store_true",
+        help="Only run differential correctness check (realworld-npm100)",
+    )
+    ap.add_argument(
+        "--no-node-jitless",
+        action="store_true",
+        help="Omit Node --jitless from timed runs in realworld-npm100",
+    )
     # Linux / Android peer cohort passthrough flags
     ap.add_argument(
         "--android-cohort", action="store_true", help="Route to Android static Bionic cohort"
@@ -436,12 +512,15 @@ def main() -> int:
         "--binaryen", type=Path, help="Binaryen bin/ directory (triggers --target wasm)"
     )
     ap.add_argument("--wasmtime", help="Wasmtime executable path (triggers --target wasm)")
-    ap.add_argument("--node", help="Node.js executable path for WASI")
+    ap.add_argument("--node", help="Node.js executable path for WASI / realworld-npm100 oracle")
     ap.add_argument("--build-dir", type=Path, help="Build root for wasm turbo/portable builds")
-    ap.add_argument("--only", help="WASM modes subset: perf,size,memory")
+    ap.add_argument("--only", help="WASM modes subset or realworld-npm100 comma slug filter")
     ap.add_argument("--runtimes", help="WASM runtimes subset: wasmtime,node")
     ap.add_argument("--memory-workloads", help="WASM memory workload subset")
     args = ap.parse_args()
+
+    if args.target == "realworld-npm100" or args.suites.strip() == "realworld-npm100":
+        return delegate_realworld(args)
 
     target = detect_target(args)
     if target == "wasm":
@@ -451,7 +530,8 @@ def main() -> int:
     text = json.dumps(res, indent=2) + "\n"
     if args.out:
         args.out.parent.mkdir(parents=True, exist_ok=True)
-        args.out.write_text(text, encoding="utf-8", newline="\n")
+        with args.out.open("w", encoding="utf-8", newline="\n") as fh:
+            fh.write(text)
         print(f"WROTE {args.out}")
     else:
         print(text)

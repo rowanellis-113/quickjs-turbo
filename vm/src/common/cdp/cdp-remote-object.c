@@ -1595,12 +1595,14 @@ void cdp_write_stack_trace_current(CdpStrBuf *sb, QJSCdpSession *s, int skip_nat
 
     if (s && s->async_stack_depth > 0 && s->active_async_depth > 0) {
         uint64_t aid = s->active_async_stack[s->active_async_depth - 1];
-        uint32_t j;
-        for (j = 0; j < CDP_ASYNC_RING_CAP; j++) {
-            if (s->async_ring[j].async_id == aid) {
-                cdp_sb_key(sb, "parent", &first_top);
-                cdp_write_async_stack_trace(sb, s, aid, s->async_stack_depth);
-                break;
+        if (aid != 0) {
+            uint32_t j;
+            for (j = 0; j < CDP_ASYNC_RING_CAP; j++) {
+                if (s->async_ring[j].async_id == aid) {
+                    cdp_sb_key(sb, "parent", &first_top);
+                    cdp_write_async_stack_trace(sb, s, aid, s->async_stack_depth);
+                    break;
+                }
             }
         }
     }

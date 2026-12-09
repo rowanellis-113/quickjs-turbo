@@ -843,12 +843,14 @@ static QJSDebugResumeAction cdp_on_pause(JSContext *ctx, const QJSDebugPauseInfo
 
     if (s->async_stack_depth > 0 && s->active_async_depth > 0) {
         uint64_t aid = s->active_async_stack[s->active_async_depth - 1];
-        uint32_t j;
-        for (j = 0; j < CDP_ASYNC_RING_CAP; j++) {
-            if (s->async_ring[j].async_id == aid) {
-                cdp_sb_key(&sb, "asyncStackTrace", &first_top);
-                cdp_write_async_stack_trace(&sb, s, aid, s->async_stack_depth);
-                break;
+        if (aid != 0) {
+            uint32_t j;
+            for (j = 0; j < CDP_ASYNC_RING_CAP; j++) {
+                if (s->async_ring[j].async_id == aid) {
+                    cdp_sb_key(&sb, "asyncStackTrace", &first_top);
+                    cdp_write_async_stack_trace(&sb, s, aid, s->async_stack_depth);
+                    break;
+                }
             }
         }
     }
@@ -1167,6 +1169,11 @@ QJS_CDP_EXTERN QJSCdpSession *QJS_CdpCreate(JSContext *ctx, QJSCdpSendFn send_fn
         return NULL;
     }
     return s;
+}
+
+QJS_CDP_EXTERN void *QJS_CdpGetOpaque(const QJSCdpSession *session)
+{
+    return session ? session->opaque : NULL;
 }
 
 QJS_CDP_EXTERN int QJS_CdpOnClientConnected(QJSCdpSession *session)
@@ -2250,6 +2257,11 @@ QJS_CDP_EXTERN int QJS_CdpDispatch(QJSCdpSession *session, const char *json, siz
         int d = cdp_json_get_int(params, "maxDepth", 0, NULL);
         cdp_set_async_stack_depth(session, d);
         cdp_send_result(session, id_val, "{}", 2);
+    } else if (strcmp(method, "Runtime.getIsolateId") == 0) {
+        char iso_buf[64];
+        int n = snprintf(iso_buf, sizeof(iso_buf), "{\"id\":\"qjs-iso-%" PRIxPTR "\"}",
+                         (uintptr_t)session);
+        cdp_send_result(session, id_val, iso_buf, n > 0 ? (size_t)n : 0);
     } else if (strcmp(method, "Runtime.setCustomObjectFormatterEnabled") == 0 ||
                strcmp(method, "Runtime.setMaxCallStackSizeToCapture") == 0 ||
                strcmp(method, "Runtime.addBinding") == 0 ||
@@ -2258,6 +2270,8 @@ QJS_CDP_EXTERN int QJS_CdpDispatch(QJSCdpSession *session, const char *json, siz
     }
     /* --- Debugger domain --- */
     else if (strcmp(method, "Debugger.enable") == 0) {
+        char dbg_buf[64];
+        int n;
         uint32_t count, i;
         session->debugger_enabled = 1;
         cdp_sync_pause_gate(session);
@@ -2270,7 +2284,9 @@ QJS_CDP_EXTERN int QJS_CdpDispatch(QJSCdpSession *session, const char *json, siz
                     cdp_emit_script_parsed(session, &si);
             }
         }
-        cdp_send_result(session, id_val, "{\"debuggerId\":\"qjs-dbg-1\"}", 26);
+        n = snprintf(dbg_buf, sizeof(dbg_buf), "{\"debuggerId\":\"qjs-dbg-%" PRIxPTR "\"}",
+                     (uintptr_t)session);
+        cdp_send_result(session, id_val, dbg_buf, n > 0 ? (size_t)n : 0);
     } else if (strcmp(method, "Debugger.disable") == 0) {
         session->debugger_enabled = 0;
         cdp_sync_pause_gate(session);

@@ -17,16 +17,10 @@ TLS_SLOTS = (
     ("shared_top", "struct JSFrameSharedAnchor *", None, 8, 8, None),
     ("num_method_ic", "uint8_t", 256, 1, 1, ".Lfast_num_method_ic"),
     ("str_method_ic", "uint8_t", 256, 1, 1, ".Lfast_str_method_ic"),
-    ("fast_instof_cache", "unsigned char", 4096, 1, 16, None),
     ("fg_cache", "unsigned char", 2304, 1, 16, None),
     ("cl_cache", "unsigned char", 12288, 1, 16, None),
-    ("fast_ctor_cache", "unsigned char", 102400, 1, 16, None),
-    ("priv_field_cache", "unsigned char", 6144, 1, 16, None),
-    ("str_key_cache", "unsigned char", 8192, 1, 16, None),
-    ("str_atom_cache", "unsigned char", 6144, 1, 16, None),
-    ("regexp_empty_cache", "unsigned char", 128, 1, 16, None),
-    ("linux_re_empty_cache", "unsigned char", 128, 1, 16, None),
-    ("va_cache", "unsigned char", 1536, 1, 16, None),
+    ("regexp_empty_cache", "unsigned char", 192, 1, 16, None),
+    ("linux_re_empty_cache", "unsigned char", 192, 1, 16, None),
     ("json_decline_tok", "unsigned char", 32, 1, 16, None),
 )
 
@@ -60,23 +54,6 @@ static SHARED_INLINE JSFrameSharedAnchor **js_frame_shared_slot(void)
     return qjs_macos_arm64_get_shared_slot();
 }
 """
-
-VA_CACHE_STRUCT_DECL = """    typedef struct __attribute__((__may_alias__)) QJSMacosArm64VaCache {
-        JSFunctionBytecode *caller;
-        JSContext *ctx;
-        JSShape *recv_shape;
-        JSObject *holder;
-        JSShape *holder_shape;
-        uint32_t method_slot;
-        JSAtom method_atom;
-        uint8_t proto_depth;
-        uint64_t epoch;
-        JSObject *function;
-        JSObject *apply;
-        JSFunctionBytecode *callee_b;
-    } QJSMacosArm64VaCache;
-    QJS_MACOS_TLS_ASSERT_SLOT(QJSMacosArm64VaCache, 16, QJS_MACOS_TLS_SIZE_VA_CACHE,
-                              QJS_MACOS_TLS_ALIGN_VA_CACHE, "macOS ARM64 va_cache layout");"""
 
 
 def render_tls_header():

@@ -10,7 +10,7 @@
     "src/x86/win64/common/quickjs-interpreter-number-property.inc": "ebdacc6699d09761299be66726886a29f10469b2e192d8cb6b5e7801610352b9",
     "src/x86/win64/common/quickjs-interpreter-proto-load.inc": "119ac89dda95850091e6026fac3f3e2db6e2c4efcee8f3aca334dd03f94b5797",
     "src/x86/win64/common/quickjs-interpreter-proto-persistent.inc": "9781c26444bfa63b61d08686bee78762bdc620c3a6e30e5ea999905ebe9dcc5b",
-    "tools/x86/common/codegen/generate-register.py": "66222873c442dba233d5a4f1766923f6eee180a94cc1d5c11b6a1230265c80f2"
+    "tools/x86/common/codegen/generate-register.py": "535eda389051a8dec1d2b977ffddbb5207c2543d41b6bb71d5e9e8b947ad7d14"
   },
   "frame_growth": 0,
   "state_growth": 0,
