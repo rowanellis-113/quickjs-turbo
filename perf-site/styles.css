@@ -1511,109 +1511,114 @@ pre {
   color: #93c5fd;
 }
 
-/* Download SDKs & Docker Run */
-.dl-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
-  gap: 18px;
-  align-items: stretch;
+/* Hero One-Line Run / Download Bar */
+.hero-cmd {
+  margin: 18px 0 18px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-code);
+  border: 1px solid var(--border-strong);
+  overflow: hidden;
+  box-shadow: var(--shadow-card);
 }
 
-.dl-card {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
-.dl-docker-tabs {
-  width: fit-content;
-  max-width: 100%;
-  flex-wrap: wrap;
-}
-
-.dl-code-card {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-}
-
-.dl-code-card pre {
-  flex: 1;
-  margin: 0;
-}
-
-.dl-asset-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-  flex: 1;
-}
-
-.dl-asset-item {
+.hero-cmd-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 11px 12px;
-  border-radius: var(--radius-sm);
-  background: var(--bg-subtle);
-  border: 1px solid var(--border);
-  transition: border-color 0.15s, background-color 0.15s, transform 0.15s;
+  gap: 8px;
+  padding: 6px 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.025);
+  flex-wrap: wrap;
 }
 
-.dl-asset-item:hover {
-  border-color: var(--accent-border);
-  background: var(--bg-card-hover);
-  transform: translateY(-1px);
+.hero-cmd-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }
 
-.dl-asset-meta {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  gap: 2px;
-}
-
-.dl-asset-title {
-  font-size: 13px;
+.hero-cmd-tab {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #94a3b8;
+  font-family: var(--font-sans);
+  font-size: 11.5px;
   font-weight: 600;
-  color: var(--text);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  padding: 3px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: color 0.15s, background-color 0.15s, border-color 0.15s;
 }
 
-.dl-asset-sub {
-  font-size: 11px;
-  color: var(--text-dim);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.hero-cmd-tab:hover {
+  color: #f8fafc;
 }
 
-.dl-asset-pill {
-  flex-shrink: 0;
-  font-size: 11px;
+.hero-cmd-tab.active {
   color: var(--accent-bright);
   background: var(--accent-soft);
-  border: 1px solid var(--accent-border);
-  padding: 3px 7px;
-  border-radius: 6px;
+  border-color: var(--accent-border);
 }
 
-.dl-card-footer {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
+.hero-cmd-meta {
+  display: inline-flex;
   align-items: center;
-  gap: 10px;
-  padding-top: 10px;
-  border-top: 1px solid var(--border);
-  font-size: 12px;
+  gap: 8px;
 }
 
-.dl-hint {
-  color: var(--text-muted);
+.hero-sdk-select {
+  appearance: auto;
+  background: rgba(255, 255, 255, 0.06);
+  color: #e2e8f0;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 6px;
+  font-size: 11px;
+  padding: 2px 6px;
+  cursor: pointer;
+}
+
+.hero-sdk-select option {
+  background: #0f172a;
+  color: #e2e8f0;
+}
+
+.hero-cmd-link {
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.hero-cmd-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 10px 9px 12px;
+}
+
+.hero-cmd-prompt {
+  color: var(--accent-bright);
+  font-size: 12.5px;
+  user-select: none;
+  flex-shrink: 0;
+}
+
+.hero-cmd-text {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--code-text);
+  white-space: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.hero-cmd-text::-webkit-scrollbar {
+  display: none;
+}
+
+.hero-cmd-copy {
+  flex-shrink: 0;
 }
 
 /* Capsid Strip */
@@ -1682,7 +1687,6 @@ pre {
   .hero-grid,
   .history-grid,
   .rw-grid,
-  .dl-grid,
   .two-col,
   .cm-grid {
     grid-template-columns: 1fr;
@@ -1720,7 +1724,6 @@ pre {
   .platform-stats,
   .platform-stats.cols-4,
   .feature-grid,
-  .dl-asset-grid,
   .js17-highlights {
     grid-template-columns: 1fr;
   }

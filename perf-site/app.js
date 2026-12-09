@@ -1,98 +1,55 @@
-const DOCKER_RUN_MODES = [
-  {
-    id: "script",
-    label: "Run Script",
-    toolbar: "Execute local JS from current directory",
-    code: `# Mount current directory to /work and run a JS file
-docker run --rm -v "$PWD":/work ghcr.io/rowanellis-113/quickjs-turbo app.js
-
-# Read-only offline sandbox
-docker run --rm --network=none -v "$PWD":/work:ro ghcr.io/rowanellis-113/quickjs-turbo app.js`,
-  },
-  {
-    id: "esm",
-    label: "ES Module",
-    toolbar: "Run ES modules & pass CLI arguments",
-    code: `# Run an ES module from disk and forward arguments
-docker run --rm -v "$PWD":/work ghcr.io/rowanellis-113/quickjs-turbo -m app.mjs -- arg1 arg2
-
-# Interactive REPL
-docker run --rm -it -v "$PWD":/work ghcr.io/rowanellis-113/quickjs-turbo`,
-  },
-  {
-    id: "debug",
-    label: "Debugger",
-    toolbar: "Chrome DevTools CDP (--inspect-brk, open chrome://inspect)",
-    code: `# Start built-in CDP inspector on port 9229 and break on first line
-docker run --rm -p 9229:9229 -v "$PWD":/work \\
-  ghcr.io/rowanellis-113/quickjs-turbo --inspect-brk=0.0.0.0:9229 app.js
-
-# Then open chrome://inspect in Chrome/Edge -> localhost:9229`,
-  },
-  {
-    id: "qjsc",
-    label: "Compile (qjsc)",
-    toolbar: "Compile JS to C bytecode via bundled qjsc",
-    code: `# Invoke qjsc using --entrypoint (pass -u on Linux for host file ownership)
-docker run --rm --entrypoint /usr/local/bin/qjsc -u "$(id -u):$(id -g)" \\
-  -v "$PWD":/work ghcr.io/rowanellis-113/quickjs-turbo -o /work/app.c /work/app.js`,
-  },
+const HERO_CMD_MODES = [
+  { id: "docker", label: "Docker" },
+  { id: "debug", label: "Docker + Debug" },
+  { id: "sdk", label: "Download SDK" },
 ];
 
 const SDK_DOWNLOAD_TARGETS = [
   {
     id: "linux-x86_64",
     title: "Linux x86-64",
-    sub: "LINUX_X86_64 · glibc (GCC 13)",
     ext: ".tar.gz",
     filename: (tag) => `quickjs-turbo-${tag}-linux-x86_64-sdk.tar.gz`,
   },
   {
     id: "linux-aarch64",
     title: "Linux ARM64",
-    sub: "LINUX_AARCH64 · glibc (GCC 13)",
     ext: ".tar.gz",
     filename: (tag) => `quickjs-turbo-${tag}-linux-aarch64-sdk.tar.gz`,
   },
   {
     id: "macos-arm64",
     title: "macOS Apple Silicon",
-    sub: "MACOS_ARM64 · arm64",
     ext: ".tar.gz",
     filename: (tag) => `quickjs-turbo-${tag}-macos-arm64-sdk.tar.gz`,
   },
   {
     id: "macos-x86_64",
     title: "macOS Intel",
-    sub: "MACOS_X86_64 · x86_64",
     ext: ".tar.gz",
     filename: (tag) => `quickjs-turbo-${tag}-macos-x86_64-sdk.tar.gz`,
   },
   {
     id: "windows-msvc-mt",
-    title: "Windows x64 (MSVC /MT)",
-    sub: "WIN_X86_64 · Static CRT",
+    title: "Windows x64 (/MT)",
     ext: ".zip",
     filename: (tag) => `quickjs-turbo-${tag}-windows-x86_64-msvc-mt-sdk.zip`,
   },
   {
     id: "windows-msvc-md",
-    title: "Windows x64 (MSVC /MD)",
-    sub: "WIN_X86_64 · Dynamic CRT",
+    title: "Windows x64 (/MD)",
     ext: ".zip",
     filename: (tag) => `quickjs-turbo-${tag}-windows-x86_64-msvc-md-sdk.zip`,
   },
   {
     id: "windows-mingw",
     title: "Windows x64 (MinGW)",
-    sub: "WIN_X86_64 · GCC 13",
     ext: ".zip",
     filename: (tag) => `quickjs-turbo-${tag}-windows-x86_64-mingw-sdk.zip`,
   },
   {
     id: "android-ndk",
     title: "Android NDK",
-    sub: "ANDROID_ARM64 + Multi-ABI",
     ext: ".tar.gz",
     filename: (tag) => `quickjs-turbo-${tag}-android-ndk-sdk.tar.gz`,
   },
@@ -204,7 +161,8 @@ let rwSearch = "";
 let rwSort = "vs_ng";
 let selectedVersionIdx = 0;
 let selectedQs = "docker";
-let selectedDockerMode = "script";
+let selectedHeroCmd = "docker";
+let selectedSdkTarget = "linux-x86_64";
 let LIVE_RELEASE = null;
 
 function getTheme() {
@@ -1641,101 +1599,101 @@ async function init() {
   }
 
   renderQuickStart();
-  renderDownloadSection();
+  selectedSdkTarget = detectDefaultSdkTarget();
+  renderHeroCmd();
   hydrateLatestRelease();
 }
 
-function formatBytesMiB(bytes) {
-  if (!Number.isFinite(bytes) || bytes <= 0) return "";
-  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-  return `${Math.round(bytes / 1024)} KB`;
+function detectDefaultSdkTarget() {
+  const ua = (typeof navigator !== "undefined" && navigator.userAgent) || "";
+  if (/Windows/i.test(ua)) return "windows-msvc-mt";
+  if (/Mac OS X|Macintosh/i.test(ua)) return "macos-arm64";
+  if (/Android/i.test(ua)) return "android-ndk";
+  if (/aarch64|arm64/i.test(ua)) return "linux-aarch64";
+  return "linux-x86_64";
 }
 
-function renderDownloadDocker() {
-  const tabsEl = document.getElementById("dl-docker-tabs");
-  const labelEl = document.getElementById("dl-docker-label");
-  const codeEl = document.getElementById("dl-docker-code");
-  if (!tabsEl || !labelEl || !codeEl) return;
+function getHeroCmdState() {
+  const repoBase = "https://github.com/rowanellis-113/quickjs-turbo";
+  const tag = LIVE_RELEASE?.tag_name || DATA?.meta?.releaseTag || "v0.17.0-turbo.10";
+  if (selectedHeroCmd === "docker") {
+    return {
+      cmd: 'docker run --rm -v "$PWD":/work ghcr.io/rowanellis-113/quickjs-turbo app.js',
+      actionLabel: "GHCR ↗",
+      actionHref: `${repoBase}/pkgs/container/quickjs-turbo`,
+    };
+  }
+  if (selectedHeroCmd === "debug") {
+    return {
+      cmd: 'docker run --rm -p 9229:9229 -v "$PWD":/work ghcr.io/rowanellis-113/quickjs-turbo --inspect-brk=0.0.0.0:9229 app.js',
+      actionLabel: "chrome://inspect · CDP Guide ↗",
+      actionHref: `${repoBase}/blob/main/vm/docs/architecture/common/CDP-DEBUGGING.md`,
+    };
+  }
+  const target =
+    SDK_DOWNLOAD_TARGETS.find((t) => t.id === selectedSdkTarget) || SDK_DOWNLOAD_TARGETS[0];
+  const expectedName = target.filename(tag);
+  const liveAsset = (LIVE_RELEASE?.assets || []).find(
+    (a) => a.name === expectedName || (a.name.includes(`-${target.id}-sdk`) && a.name.endsWith(target.ext))
+  );
+  const url = liveAsset?.browser_download_url || `${repoBase}/releases/download/${tag}/${expectedName}`;
+  const cmd =
+    target.ext === ".zip"
+      ? `curl.exe -fLO ${url}`
+      : `curl -fsSL ${url} | tar -xz`;
+  return {
+    cmd,
+    actionLabel: `Download ${tag} ↓`,
+    actionHref: url,
+  };
+}
 
-  tabsEl.innerHTML = DOCKER_RUN_MODES.map(
+function renderHeroCmd() {
+  const tabsEl = document.getElementById("hero-cmd-tabs");
+  const codeEl = document.getElementById("hero-cmd-code");
+  const actionEl = document.getElementById("hero-cmd-action");
+  const selectEl = document.getElementById("hero-sdk-select");
+  const copyBtn = document.getElementById("hero-cmd-copy");
+  if (!tabsEl || !codeEl) return;
+
+  tabsEl.innerHTML = HERO_CMD_MODES.map(
     (m) =>
-      `<button type="button" class="seg-btn sm${m.id === selectedDockerMode ? " active" : ""}" role="tab" aria-selected="${m.id === selectedDockerMode}" data-docker-mode="${m.id}">${m.label}</button>`
+      `<button type="button" class="hero-cmd-tab${m.id === selectedHeroCmd ? " active" : ""}" role="tab" aria-selected="${m.id === selectedHeroCmd}" data-hero-cmd="${m.id}">${m.label}</button>`
   ).join("");
-  tabsEl.querySelectorAll("[data-docker-mode]").forEach((btn) => {
+  tabsEl.querySelectorAll("[data-hero-cmd]").forEach((btn) => {
     btn.addEventListener("click", () => {
-      selectedDockerMode = btn.dataset.dockerMode;
-      renderDownloadDocker();
+      selectedHeroCmd = btn.dataset.heroCmd;
+      renderHeroCmd();
     });
   });
 
-  const active = DOCKER_RUN_MODES.find((m) => m.id === selectedDockerMode) || DOCKER_RUN_MODES[0];
-  labelEl.textContent = active.toolbar;
-  codeEl.innerHTML = highlightCode(active.code, "sh");
-}
-
-function renderDownloadAssets() {
-  const gridEl = document.getElementById("dl-asset-grid");
-  const tagEl = document.getElementById("dl-live-tag");
-  const shaLink = document.getElementById("dl-sha256-link");
-  const pageLink = document.getElementById("dl-release-page-link");
-  const hintEl = document.getElementById("dl-docker-image-hint");
-  if (!gridEl) return;
-
-  const fallbackTag = DATA?.meta?.releaseTag || "v0.17.0-turbo.10";
-  const tag = LIVE_RELEASE?.tag_name || fallbackTag;
-  const repoBase = "https://github.com/rowanellis-113/quickjs-turbo";
-  const releaseUrl = LIVE_RELEASE?.html_url || `${repoBase}/releases/tag/${tag}`;
-  const assetByName = new Map(
-    (LIVE_RELEASE?.assets || []).map((a) => [a.name, a])
-  );
-
-  if (tagEl) {
-    tagEl.textContent = LIVE_RELEASE ? `${tag} (latest)` : tag;
-  }
-  if (hintEl) {
-    hintEl.textContent = `ghcr.io/rowanellis-113/quickjs-turbo:latest · :${tag}`;
-  }
-  if (pageLink) {
-    pageLink.href = releaseUrl;
-  }
-  if (shaLink) {
-    const shaAsset = assetByName.get("SHA256SUMS.txt");
-    shaLink.href =
-      shaAsset?.browser_download_url || `${repoBase}/releases/download/${tag}/SHA256SUMS.txt`;
+  if (selectEl) {
+    if (!selectEl.dataset.populated) {
+      selectEl.dataset.populated = "1";
+      selectEl.innerHTML = SDK_DOWNLOAD_TARGETS.map(
+        (t) => `<option value="${t.id}">${t.title}</option>`
+      ).join("");
+      selectEl.addEventListener("change", (e) => {
+        selectedSdkTarget = e.target.value;
+        renderHeroCmd();
+      });
+    }
+    selectEl.value = selectedSdkTarget;
+    selectEl.hidden = selectedHeroCmd !== "sdk";
   }
 
-  gridEl.innerHTML = SDK_DOWNLOAD_TARGETS.map((t) => {
-    const expectedName = t.filename(tag);
-    const liveAsset =
-      assetByName.get(expectedName) ||
-      (LIVE_RELEASE?.assets || []).find(
-        (a) => a.name.includes(`-${t.id}-sdk`) && a.name.endsWith(t.ext)
-      );
-    const href =
-      liveAsset?.browser_download_url || `${repoBase}/releases/download/${tag}/${expectedName}`;
-    const sizeLabel = liveAsset?.size ? formatBytesMiB(liveAsset.size) : t.ext.slice(1);
-    return `<a class="dl-asset-item" href="${href}" target="_blank" rel="noopener" title="Download ${expectedName}">
-      <div class="dl-asset-meta">
-        <span class="dl-asset-title">${t.title}</span>
-        <span class="dl-asset-sub mono">${t.sub}</span>
-      </div>
-      <span class="dl-asset-pill mono">${sizeLabel} ↓</span>
-    </a>`;
-  }).join("");
-}
+  const state = getHeroCmdState();
+  codeEl.textContent = state.cmd;
+  if (actionEl) {
+    actionEl.textContent = state.actionLabel;
+    actionEl.href = state.actionHref;
+  }
 
-function renderDownloadSection() {
-  renderDownloadDocker();
-  renderDownloadAssets();
-
-  const copyBtn = document.getElementById("dl-docker-copy");
   if (copyBtn && !copyBtn.dataset.bound) {
     copyBtn.dataset.bound = "1";
     copyBtn.addEventListener("click", async () => {
-      const active =
-        DOCKER_RUN_MODES.find((m) => m.id === selectedDockerMode) || DOCKER_RUN_MODES[0];
       try {
-        await navigator.clipboard.writeText(active.code);
+        await navigator.clipboard.writeText(getHeroCmdState().cmd);
         copyBtn.textContent = "Copied!";
         setTimeout(() => {
           copyBtn.textContent = "Copy";
@@ -1760,10 +1718,10 @@ async function hydrateLatestRelease() {
     const rel = await r.json();
     if (rel && typeof rel.tag_name === "string" && Array.isArray(rel.assets) && rel.assets.length) {
       LIVE_RELEASE = rel;
-      renderDownloadAssets();
+      renderHeroCmd();
     }
   } catch {
-    // Keep static fallback links derived from benchmarks.json
+    // Keep static fallback URLs derived from benchmarks.json
   }
 }
 
