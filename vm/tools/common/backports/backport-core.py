@@ -1677,6 +1677,111 @@ if patched.count(mod_rc_tag_old) != 1:
     raise ValueError("js_free_value_rt JS_TAG_MODULE anchor changed")
 patched = patched.replace(mod_rc_tag_old, mod_rc_tag_new, 1)
 
+if not args.portable_regexp:
+    read_mod_replacements = [
+        (
+            "static JSValue JS_ReadModule(BCReaderState *s)\n"
+            "{\n"
+            "    JSContext *ctx = s->ctx;\n"
+            "    JSValue obj;\n"
+            "    JSModuleDef *m = NULL;",
+            "static JSValue JS_ReadModule(BCReaderState *s)\n"
+            "{\n"
+            "    JSContext *ctx = s->ctx;\n"
+            "    int count;\n"
+            "    JSModuleDef *m = NULL;",
+            "JS_ReadModule header",
+        ),
+        (
+            "    obj = js_dup(JS_MKPTR(JS_TAG_MODULE, m));\n"
+            "    if (bc_get_leb128_int(s, &m->req_module_entries_count))\n"
+            "        goto fail;\n"
+            "    obj = JS_NewModuleValue(ctx, m);\n"
+            "    if (m->req_module_entries_count != 0) {\n"
+            "        m->req_module_entries_size = m->req_module_entries_count;\n"
+            "        m->req_module_entries = js_mallocz(ctx, sizeof(m->req_module_entries[0]) * m->req_module_entries_size);\n"
+            "        if (!m->req_module_entries)\n"
+            "            goto fail;",
+            "    if (bc_get_leb128_int(s, &count))\n"
+            "        goto fail;\n"
+            "    if (count < 0 || (size_t)count > (size_t)INT32_MAX / sizeof(m->req_module_entries[0]))\n"
+            "        goto fail;\n"
+            "    if (count != 0) {\n"
+            "        m->req_module_entries = js_mallocz(ctx, sizeof(m->req_module_entries[0]) * (size_t)count);\n"
+            "        if (!m->req_module_entries)\n"
+            "            goto fail;\n"
+            "        m->req_module_entries_size = count; m->req_module_entries_count = count;",
+            "JS_ReadModule req_module_entries",
+        ),
+        (
+            "    if (bc_get_leb128_int(s, &m->export_entries_count))\n"
+            "        goto fail;\n"
+            "    if (m->export_entries_count != 0) {\n"
+            "        m->export_entries_size = m->export_entries_count;\n"
+            "        m->export_entries = js_mallocz(ctx, sizeof(m->export_entries[0]) * m->export_entries_size);\n"
+            "        if (!m->export_entries)\n"
+            "            goto fail;",
+            "    if (bc_get_leb128_int(s, &count))\n"
+            "        goto fail;\n"
+            "    if (count != 0) {\n"
+            "        if (count < 0 || (size_t)count > (size_t)INT32_MAX / sizeof(m->export_entries[0])) goto fail;\n"
+            "        m->export_entries = js_mallocz(ctx, sizeof(m->export_entries[0]) * (size_t)count);\n"
+            "        if (!m->export_entries) goto fail;\n"
+            "        m->export_entries_size = count; m->export_entries_count = count;",
+            "JS_ReadModule export_entries",
+        ),
+        (
+            "    if (bc_get_leb128_int(s, &m->star_export_entries_count))\n"
+            "        goto fail;\n"
+            "    if (m->star_export_entries_count != 0) {\n"
+            "        m->star_export_entries_size = m->star_export_entries_count;\n"
+            "        m->star_export_entries = js_mallocz(ctx, sizeof(m->star_export_entries[0]) * m->star_export_entries_size);\n"
+            "        if (!m->star_export_entries)\n"
+            "            goto fail;",
+            "    if (bc_get_leb128_int(s, &count))\n"
+            "        goto fail;\n"
+            "    if (count != 0) {\n"
+            "        if (count < 0 || (size_t)count > (size_t)INT32_MAX / sizeof(m->star_export_entries[0])) goto fail;\n"
+            "        m->star_export_entries = js_mallocz(ctx, sizeof(m->star_export_entries[0]) * (size_t)count);\n"
+            "        if (!m->star_export_entries) goto fail;\n"
+            "        m->star_export_entries_size = count; m->star_export_entries_count = count;",
+            "JS_ReadModule star_export_entries",
+        ),
+        (
+            "    if (bc_get_leb128_int(s, &m->import_entries_count))\n"
+            "        goto fail;\n"
+            "    if (m->import_entries_count != 0) {\n"
+            "        m->import_entries_size = m->import_entries_count;\n"
+            "        m->import_entries = js_mallocz(ctx, sizeof(m->import_entries[0]) * m->import_entries_size);\n"
+            "        if (!m->import_entries)\n"
+            "            goto fail;",
+            "    if (bc_get_leb128_int(s, &count))\n"
+            "        goto fail;\n"
+            "    if (count != 0) {\n"
+            "        if (count < 0 || (size_t)count > (size_t)INT32_MAX / sizeof(m->import_entries[0])) goto fail;\n"
+            "        m->import_entries = js_mallocz(ctx, sizeof(m->import_entries[0]) * (size_t)count);\n"
+            "        if (!m->import_entries) goto fail;\n"
+            "        m->import_entries_size = count; m->import_entries_count = count;",
+            "JS_ReadModule import_entries",
+        ),
+        (
+            "    m->func_obj = JS_ReadObjectRec(s);\n"
+            "    if (JS_IsException(m->func_obj))\n"
+            "        goto fail;\n"
+            "    return obj;",
+            "    m->func_obj = JS_ReadObjectRec(s);\n"
+            "    if (JS_IsException(m->func_obj))\n"
+            "        goto fail;\n"
+            "    return JS_NewModuleValue(ctx, m);",
+            "JS_ReadModule return",
+        ),
+    ]
+    for old_s, new_s, label in read_mod_replacements:
+        assert old_s.count("\n") == new_s.count("\n"), label
+        if patched.count(old_s) != 1:
+            raise ValueError(f"{label} anchor changed")
+        patched = patched.replace(old_s, new_s, 1)
+
 hu_modrej_old = (
     "    module->eval_has_exception = true;\n"
     "    module->eval_exception = js_dup(error);\n"

@@ -3413,7 +3413,6 @@ static no_inline const uint8_t *lre_greedy_tail_scan8(REExecContext *s, const ui
     *handled = 0;
     return cptr;
 }
-#endif
 
 /* Build a 256-bit membership bitmap for 8-bit bytes from REOP_range or REOP_range32. */
 static inline void lre_build_byte_bitmap8(const uint8_t *atom_pc, uint64_t bm[4])
@@ -3536,6 +3535,7 @@ static no_inline const uint8_t *lre_scan_atom_run8(REExecContext *s, const uint8
     }
     return cptr;
 }
+#endif
 
 /* return 1 if match, 0 if not match or < 0 if error. */
 /* Yarr-style character-width specialization. The generic VM remains the

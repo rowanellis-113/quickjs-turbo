@@ -242,14 +242,85 @@ def generate(source):
         [
             (
                 "    JSContext *ctx = s->ctx;\n    JSValue obj;\n    JSModuleDef *m = NULL;",
-                "    JSContext *ctx = s->ctx;\n    JSModuleDef *m = NULL;",
+                "    JSContext *ctx = s->ctx;\n    int count;\n    JSModuleDef *m = NULL;",
             ),
             (
                 "    obj = js_dup(JS_MKPTR(JS_TAG_MODULE, m));\n"
                 "    if (bc_get_leb128_int(s, &m->req_module_entries_count))\n"
                 "        goto fail;\n"
-                "    obj = JS_NewModuleValue(ctx, m);",
-                "    if (bc_get_leb128_int(s, &m->req_module_entries_count))\n        goto fail;",
+                "    obj = JS_NewModuleValue(ctx, m);\n"
+                "    if (m->req_module_entries_count != 0) {\n"
+                "        m->req_module_entries_size = m->req_module_entries_count;\n"
+                "        m->req_module_entries = js_mallocz(ctx, sizeof(m->req_module_entries[0]) * m->req_module_entries_size);\n"
+                "        if (!m->req_module_entries)\n"
+                "            goto fail;",
+                "    if (bc_get_leb128_int(s, &count))\n"
+                "        goto fail;\n"
+                "    if (count != 0) {\n"
+                "        if (count < 0 || (size_t)count > (size_t)INT32_MAX / sizeof(m->req_module_entries[0]))\n"
+                "            goto fail;\n"
+                "        m->req_module_entries = js_mallocz(ctx, sizeof(m->req_module_entries[0]) * (size_t)count);\n"
+                "        if (!m->req_module_entries)\n"
+                "            goto fail;\n"
+                "        m->req_module_entries_size = count;\n"
+                "        m->req_module_entries_count = count;",
+            ),
+            (
+                "    if (bc_get_leb128_int(s, &m->export_entries_count))\n"
+                "        goto fail;\n"
+                "    if (m->export_entries_count != 0) {\n"
+                "        m->export_entries_size = m->export_entries_count;\n"
+                "        m->export_entries = js_mallocz(ctx, sizeof(m->export_entries[0]) * m->export_entries_size);\n"
+                "        if (!m->export_entries)\n"
+                "            goto fail;",
+                "    if (bc_get_leb128_int(s, &count))\n"
+                "        goto fail;\n"
+                "    if (count != 0) {\n"
+                "        if (count < 0 || (size_t)count > (size_t)INT32_MAX / sizeof(m->export_entries[0]))\n"
+                "            goto fail;\n"
+                "        m->export_entries = js_mallocz(ctx, sizeof(m->export_entries[0]) * (size_t)count);\n"
+                "        if (!m->export_entries)\n"
+                "            goto fail;\n"
+                "        m->export_entries_size = count;\n"
+                "        m->export_entries_count = count;",
+            ),
+            (
+                "    if (bc_get_leb128_int(s, &m->star_export_entries_count))\n"
+                "        goto fail;\n"
+                "    if (m->star_export_entries_count != 0) {\n"
+                "        m->star_export_entries_size = m->star_export_entries_count;\n"
+                "        m->star_export_entries = js_mallocz(ctx, sizeof(m->star_export_entries[0]) * m->star_export_entries_size);\n"
+                "        if (!m->star_export_entries)\n"
+                "            goto fail;",
+                "    if (bc_get_leb128_int(s, &count))\n"
+                "        goto fail;\n"
+                "    if (count != 0) {\n"
+                "        if (count < 0 || (size_t)count > (size_t)INT32_MAX / sizeof(m->star_export_entries[0]))\n"
+                "            goto fail;\n"
+                "        m->star_export_entries = js_mallocz(ctx, sizeof(m->star_export_entries[0]) * (size_t)count);\n"
+                "        if (!m->star_export_entries)\n"
+                "            goto fail;\n"
+                "        m->star_export_entries_size = count;\n"
+                "        m->star_export_entries_count = count;",
+            ),
+            (
+                "    if (bc_get_leb128_int(s, &m->import_entries_count))\n"
+                "        goto fail;\n"
+                "    if (m->import_entries_count != 0) {\n"
+                "        m->import_entries_size = m->import_entries_count;\n"
+                "        m->import_entries = js_mallocz(ctx, sizeof(m->import_entries[0]) * m->import_entries_size);\n"
+                "        if (!m->import_entries)\n"
+                "            goto fail;",
+                "    if (bc_get_leb128_int(s, &count))\n"
+                "        goto fail;\n"
+                "    if (count != 0) {\n"
+                "        if (count < 0 || (size_t)count > (size_t)INT32_MAX / sizeof(m->import_entries[0]))\n"
+                "            goto fail;\n"
+                "        m->import_entries = js_mallocz(ctx, sizeof(m->import_entries[0]) * (size_t)count);\n"
+                "        if (!m->import_entries)\n"
+                "            goto fail;\n"
+                "        m->import_entries_size = count;\n"
+                "        m->import_entries_count = count;",
             ),
             (
                 "    return obj;\n fail:",

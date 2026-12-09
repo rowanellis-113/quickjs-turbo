@@ -5986,6 +5986,99 @@ static void test_hard_unwind_module_evaluation(void)
     }
 }
 
+static JSModuleDef *c03_oom_module_loader(JSContext *ctx, const char *module_name, void *opaque)
+{
+    (void)opaque;
+    if (strcmp(module_name, "dep_a") == 0) {
+        JSModuleDef *m = JS_NewCModule(ctx, module_name, NULL);
+        if (!m)
+            return NULL;
+        if (JS_AddModuleExport(ctx, m, "x") < 0 || JS_AddModuleExport(ctx, m, "y") < 0)
+            return NULL;
+        return m;
+    }
+    if (strcmp(module_name, "dep_b") == 0) {
+        JSModuleDef *m = JS_NewCModule(ctx, module_name, NULL);
+        if (!m)
+            return NULL;
+        if (JS_AddModuleExport(ctx, m, "z") < 0)
+            return NULL;
+        return m;
+    }
+    return NULL;
+}
+
+static void test_module_read_table_oom(void)
+{
+    /* P1 regression: JS_ReadModule must not publish req/export/star_export/import table
+     * counts before js_mallocz succeeds, or js_free_module_def will NULL-deref on OOM. */
+    JSRuntime *src_rt = JS_NewRuntime();
+    assert(src_rt != NULL);
+    JS_SetModuleLoaderFunc(src_rt, NULL, c03_oom_module_loader, NULL);
+    JSContext *src_ctx = JS_NewContext(src_rt);
+    assert(src_ctx != NULL);
+    const char *mod_src = "import { x, y } from 'dep_a';\n"
+                          "export { x as rx } from 'dep_a';\n"
+                          "export * from 'dep_b';\n"
+                          "export const local_v = x + y;\n";
+    JSValue mod = JS_Eval(src_ctx, mod_src, strlen(mod_src), "oom_mod.mjs",
+                          JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
+    assert(!JS_IsException(mod));
+    size_t bc_len = 0;
+    uint8_t *bc = JS_WriteObject(src_ctx, &bc_len, mod, JS_WRITE_OBJ_BYTECODE);
+    assert(bc != NULL && bc_len > 0);
+    JS_FreeValue(src_ctx, mod);
+    JS_FreeContext(src_ctx);
+
+    /* Measure baseline allocation count of JS_ReadObject on this module. */
+    F4TrackAlloc base_st;
+    memset(&base_st, 0, sizeof(base_st));
+    JSRuntime *base_rt = JS_NewRuntime2(&f4_track_mf, &base_st);
+    assert(base_rt != NULL);
+    JS_SetModuleLoaderFunc(base_rt, NULL, c03_oom_module_loader, NULL);
+    JSContext *base_ctx = JS_NewContext(base_rt);
+    assert(base_ctx != NULL);
+    size_t before_allocs = base_st.total_allocs;
+    JSValue ok = JS_ReadObject(base_ctx, bc, bc_len, JS_READ_OBJ_BYTECODE);
+    assert(!JS_IsException(ok));
+    size_t alloc_span = base_st.total_allocs - before_allocs;
+    assert(alloc_span >= 6);
+    JS_FreeValue(base_ctx, ok);
+    JS_FreeContext(base_ctx);
+    JS_FreeRuntime(base_rt);
+    assert(base_st.live_allocs == 0 && base_st.live_bytes == 0);
+
+    /* Inject OOM at every single allocation site across JS_ReadModule (covering
+     * req_module_entries, export_entries, star_export_entries, import_entries, func_obj). */
+    size_t oom_rejected = 0;
+    for (size_t fail_at = 1; fail_at <= alloc_span + 4; fail_at++) {
+        F4TrackAlloc st;
+        memset(&st, 0, sizeof(st));
+        JSRuntime *rt = JS_NewRuntime2(&f4_track_mf, &st);
+        assert(rt != NULL);
+        JS_SetModuleLoaderFunc(rt, NULL, c03_oom_module_loader, NULL);
+        JSContext *c = JS_NewContext(rt);
+        assert(c != NULL);
+        st.fail_countdown = fail_at;
+        JSValue r = JS_ReadObject(c, bc, bc_len, JS_READ_OBJ_BYTECODE);
+        st.fail_countdown = 0;
+        if (JS_IsException(r)) {
+            oom_rejected++;
+            JSValue ex = JS_GetException(c);
+            JS_FreeValue(c, ex);
+        } else {
+            JS_FreeValue(c, r);
+        }
+        JS_FreeContext(c);
+        JS_FreeRuntime(rt);
+        assert(st.live_allocs == 0 && st.live_bytes == 0);
+    }
+    assert(oom_rejected >= 4);
+
+    js_free_rt(src_rt, bc);
+    JS_FreeRuntime(src_rt);
+}
+
 static void test_audit_regressions(void)
 {
     /* C-05: QJS_GetTurboInfo must respect caller struct_size and never overwrite past it. */
@@ -6082,6 +6175,7 @@ static void test_audit_regressions(void)
         js_free_rt(rt, bc);
         JS_FreeRuntime(rt);
     }
+    test_module_read_table_oom();
 
     /* C-02: Malformed JS_ReadFunctionTag bytecode (negative LEB128, cpool overflow,
      * mismatched local_count) must fail cleanly without OOB write/read. */
