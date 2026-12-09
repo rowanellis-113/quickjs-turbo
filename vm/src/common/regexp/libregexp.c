@@ -3434,14 +3434,13 @@ static inline void lre_build_byte_bitmap8(const uint8_t *atom_pc, uint64_t bm[4]
     }
 }
 
-/* W5A: Fast 8-bit greedy single-atom scanner for [class]*, [class]+, .*, .+, [\s\S]*, [\s\S]+.
- * Preserves bounded interrupt polling and never mutates captures or VM stack. */
-static inline const uint8_t *lre_scan_atom_run8(REExecContext *s, const uint8_t *atom_pc,
-                                                const uint8_t *cptr, const uint8_t *cbuf_end,
-                                                int *timeout)
+/* W5A: Fast 8-bit greedy single-atom scanner for long runs (.*, .+, [\s\S]*, large classes).
+ * Kept out-of-line so lre_exec_backtrack8 stays compact with minimal register pressure.
+ * Returns NULL on interrupt/timeout; never mutates captures or VM stack. */
+static no_inline const uint8_t *lre_scan_atom_run8(REExecContext *s, const uint8_t *atom_pc,
+                                                   const uint8_t *cptr, const uint8_t *cbuf_end)
 {
     uint8_t op = atom_pc[0];
-    *timeout = 0;
     if (cptr >= cbuf_end)
         return cptr;
     if (op == REOP_any) {
@@ -3450,10 +3449,8 @@ static inline const uint8_t *lre_scan_atom_run8(REExecContext *s, const uint8_t 
             if (avail > (size_t)s->interrupt_counter) {
                 cptr += s->interrupt_counter;
                 s->interrupt_counter = INTERRUPT_COUNTER_INIT;
-                if (lre_check_timeout(s->opaque)) {
-                    *timeout = 1;
-                    return cptr;
-                }
+                if (lre_check_timeout(s->opaque))
+                    return NULL;
             } else {
                 s->interrupt_counter -= (int)avail;
                 cptr = cbuf_end;
@@ -3476,10 +3473,8 @@ static inline const uint8_t *lre_scan_atom_run8(REExecContext *s, const uint8_t 
             s->interrupt_counter -= (int)(cptr - start_p);
             if (s->interrupt_counter <= 0) {
                 s->interrupt_counter = INTERRUPT_COUNTER_INIT;
-                if (lre_check_timeout(s->opaque)) {
-                    *timeout = 1;
-                    return cptr;
-                }
+                if (lre_check_timeout(s->opaque))
+                    return NULL;
             }
         }
         return cptr;
@@ -3510,10 +3505,8 @@ static inline const uint8_t *lre_scan_atom_run8(REExecContext *s, const uint8_t 
             s->interrupt_counter -= (int)(cptr - start_p);
             if (s->interrupt_counter <= 0) {
                 s->interrupt_counter = INTERRUPT_COUNTER_INIT;
-                if (lre_check_timeout(s->opaque)) {
-                    *timeout = 1;
-                    return cptr;
-                }
+                if (lre_check_timeout(s->opaque))
+                    return NULL;
             }
         }
         return cptr;
@@ -3537,10 +3530,8 @@ static inline const uint8_t *lre_scan_atom_run8(REExecContext *s, const uint8_t 
         s->interrupt_counter -= (int)(cptr - start_p);
         if (s->interrupt_counter <= 0) {
             s->interrupt_counter = INTERRUPT_COUNTER_INIT;
-            if (lre_check_timeout(s->opaque)) {
-                *timeout = 1;
-                return cptr;
-            }
+            if (lre_check_timeout(s->opaque))
+                return NULL;
         }
     }
     return cptr;
@@ -3643,17 +3634,19 @@ static int lre_exec_registers(uint8_t **capture, const uint8_t *bc_buf, const ui
     int filter_byte = -1;
     uint64_t filter_bm[4];
     bool use_filter_scan8 = false;
+    bool filter_bm_ready = false;
+    unsigned filter_misses = 0;
     if (s->cbuf_type == 0 && prefix != 0 && filter && !lookahead) {
-        unsigned fn = get_u16(filter + 1);
-        unsigned fstride = filter[0] == REOP_range ? 4 : 8;
-        uint32_t flo = fstride == 4 ? get_u16(filter + 3) : get_u32(filter + 3);
-        uint32_t fhi = fstride == 4 ? get_u16(filter + 5) : get_u32(filter + 7);
-        if (fn == 1 && flo == fhi && flo <= 255) {
-            filter_byte = (int)flo;
-            use_filter_scan8 = true;
-        } else {
-            lre_build_byte_bitmap8(filter, filter_bm);
-            use_filter_scan8 = true;
+        size_t rem_len = (size_t)(s->cbuf_end - cptr);
+        if (rem_len >= 16) {
+            unsigned fn = get_u16(filter + 1);
+            unsigned fstride = filter[0] == REOP_range ? 4 : 8;
+            uint32_t flo = fstride == 4 ? get_u16(filter + 3) : get_u32(filter + 3);
+            uint32_t fhi = fstride == 4 ? get_u16(filter + 5) : get_u32(filter + 7);
+            if (fn == 1 && flo == fhi && flo <= 255) {
+                filter_byte = (int)flo;
+                use_filter_scan8 = true;
+            }
         }
     }
 #endif
@@ -3722,6 +3715,15 @@ static int lre_exec_registers(uint8_t **capture, const uint8_t *bc_buf, const ui
             if (filter && cptr < s->cbuf_end) {
             PEEK_CHAR(c, cptr, s->cbuf_end, s->cbuf_type);
             possible = re_start_filter_contains(filter, c);
+#ifdef FRAME_RE_WIDTH8_ENABLED
+            if (!possible && s->cbuf_type == 0 && prefix != 0 && !lookahead && !filter_bm_ready) {
+                if (++filter_misses >= 16 && (size_t)(s->cbuf_end - cptr) >= 64) {
+                    lre_build_byte_bitmap8(filter, filter_bm);
+                    filter_bm_ready = true;
+                    use_filter_scan8 = true;
+                }
+            }
+#endif
         }
 #ifdef FRAME_RE_WIDTH8_ENABLED
         ret = possible ? (s->cbuf_type == 0 ? lre_exec_backtrack8(s, capture, entry, cptr)
