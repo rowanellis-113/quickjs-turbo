@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import io
 import json
@@ -1974,6 +1975,425 @@ class DockerBenchEnvTests(unittest.TestCase):
         run_bench_src = (bench_dir / "run_bench.py").read_text(encoding="utf-8")
         self.assertIn("host_runtime_sha256", run_bench_src)
         self.assertIn("guest_module", run_bench_src)
+
+    def test_sanitizer_turbo_vm_and_gc_contracts(self) -> None:
+        repo_root = Path(__file__).resolve().parents[2]
+        elf_dir = repo_root / "vm" / "tools" / "common" / "elf"
+        sys.path.insert(0, str(elf_dir))
+        try:
+            import layout_input  # type: ignore[import-not-found]
+
+            # Qualified probe-stripped sanitizer flags: only ASan/UBSan + recover/sub-check toggles.
+            self.assertTrue(layout_input._is_probe_stripped_sanitizer_flag("-fsanitize=address"))
+            self.assertTrue(layout_input._is_probe_stripped_sanitizer_flag("-fsanitize=undefined"))
+            self.assertTrue(
+                layout_input._is_probe_stripped_sanitizer_flag("-fsanitize=address,undefined")
+            )
+            self.assertTrue(
+                layout_input._is_probe_stripped_sanitizer_flag("-fno-sanitize-recover=all")
+            )
+            self.assertTrue(layout_input._is_probe_stripped_sanitizer_flag("-fno-sanitize=function"))
+            self.assertTrue(
+                layout_input._is_probe_stripped_sanitizer_flag("-fsanitize-trap=undefined")
+            )
+            self.assertTrue(layout_input._is_probe_stripped_sanitizer_flag("-fsanitize-trap=all"))
+            self.assertFalse(layout_input._is_probe_stripped_sanitizer_flag("-O2"))
+            # TSan, MSan, and fuzzer flags must never be silently stripped on native ASM probes.
+            for bad in (
+                "-fsanitize=thread",
+                "-fsanitize=memory",
+                "-fsanitize=fuzzer-no-link",
+                "-fsanitize=address,thread",
+            ):
+                with self.assertRaises(ValueError):
+                    layout_input._is_probe_stripped_sanitizer_flag(bad)
+        finally:
+            if str(elf_dir) in sys.path:
+                sys.path.remove(str(elf_dir))
+
+        # CMake must NOT unconditionally force QJS_HYBRID_GC OFF under sanitizers and must
+        # expose QJS_SANITIZE_NATIVE_VM, QJS_ASAN_POISON_ARENA, WASI/Android UBSan-trap mode,
+        # and QJS_USE_PREGEN_ASM sanitizer mutual exclusion.
+        cmake_src = (repo_root / "vm" / "CMakeLists.txt").read_text(encoding="utf-8")
+        self.assertIn("xoption(\n    QJS_SANITIZE_NATIVE_VM", cmake_src)
+        self.assertIn("xoption(QJS_ASAN_POISON_ARENA", cmake_src)
+        self.assertIn("-fsanitize-trap=undefined", cmake_src)
+        self.assertIn(
+            "QJS_USE_PREGEN_ASM=ON cannot be combined with sanitized native VM builds",
+            cmake_src,
+        )
+        self.assertIn("if(QJS_USE_PREGEN_ASM\n   AND QJS_ENABLE_INTERP_FRAME", cmake_src)
+        self.assertNotIn("disabling QJS_HYBRID_GC", cmake_src)
+
+        # CI & stability workflows must wire Hybrid GC + JSArena poisoning + native/WASI/Android/macOS sanitizers.
+        ci_src = (repo_root / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        self.assertIn("-DQJS_ASAN_POISON_ARENA=ON", ci_src)
+        stab_src = (repo_root / ".github" / "workflows" / "stability.yml").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("-DQJS_SANITIZE_NATIVE_VM=ON", stab_src)
+        self.assertIn("sanitizers-arm64-native:", stab_src)
+        self.assertIn("sanitizers-macos-arm64-native:", stab_src)
+        self.assertIn("valgrind-native-x64:", stab_src)
+        self.assertIn("ANDROID_ARM64 UBSan-trap", stab_src)
+        self.assertIn("WASM32_TURBO UBSan-trap", stab_src)
+        self.assertIn("verify_wasi_ubsan_subset.py", stab_src)
+        self.assertIn("stability-fuzz-gc-graph", stab_src)
+        self.assertIn("fuzz_gc_graph", stab_src)
+        dbg_src = (repo_root / ".github" / "workflows" / "debugger.yml").read_text(encoding="utf-8")
+        self.assertIn("arena-asan-default-bypass", dbg_src)
+        t262_src = (repo_root / ".github" / "workflows" / "test262.yml").read_text(encoding="utf-8")
+        self.assertIn("linux-x86_64-asan-ubsan:", t262_src)
+        fuzz_src = (repo_root / ".github" / "workflows" / "fuzz-continuous.yml").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("fuzz_gc_graph", fuzz_src)
+        self.assertIn("-DQJS_ASAN_POISON_ARENA=ON", fuzz_src)
+
+        # P1-1: backport-core.py must detect Clang __has_feature(address_sanitizer) as well as GCC.
+        bp_src = (repo_root / "vm" / "tools" / "common" / "backports" / "backport-core.py").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("__has_feature(address_sanitizer)", bp_src)
+        self.assertIn("QJS_COMPILER_HAS_ASAN", bp_src)
+
+        # P1-2, P2 & P3: InterpreterTests.cmake must forward WASI --env for all 4 hybrid-gc modes,
+        # assert guest-reported mode (3/0/2/1), wrap arena tests via run_stability_test.py,
+        # register hybrid-gc/double-free traps + fuzz_gc_graph, and prepend ASAN_OPTIONS on native ASan.
+        tests_cmake = (repo_root / "vm" / "cmake" / "common" / "InterpreterTests.cmake").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("--env QJS_HYBRID_GC_REPORT=1", tests_cmake)
+        self.assertIn('HYBRID_GC \\\\{\\"mode\\":${hybrid_expected_mode},', tests_cmake)
+        self.assertIn("ARENA_ASAN_POISON_OK host_mallocs=[1-4]", tests_cmake)
+        self.assertIn("ARENA_ASAN_DEFAULT_BYPASS_OK host_mallocs=[0-9]+", tests_cmake)
+        self.assertIn("interpreter-arena-asan-default-bypass", tests_cmake)
+        self.assertIn("interpreter-arena-asan-hybrid-gc-trap", tests_cmake)
+        self.assertIn("interpreter-arena-asan-double-free-trap", tests_cmake)
+        self.assertIn("stability-fuzz-gc-graph", tests_cmake)
+        self.assertIn("ASAN_OPTIONS=string_prepend:detect_stack_use_after_return=0:", tests_cmake)
+
+        # P1-01 regression gate: every stability.yml build+ctest pair selecting stability- or fuzz-
+        # MUST explicitly build stability-fuzz-gc-graph so CTest never fails with rc=8 (missing exe).
+        # Walk job/step blocks in stability.yml and verify every --target list that builds
+        # stability-fuzz-regexp-json also builds stability-fuzz-gc-graph.
+        joined_cmds: list[str] = []
+        cur = ""
+        for raw_line in stab_src.splitlines():
+            s = raw_line.strip()
+            if cur:
+                cur = cur + " " + s
+            else:
+                cur = s
+            if cur.endswith("\\") or cur.endswith("`"):
+                cur = cur[:-1].rstrip()
+            else:
+                joined_cmds.append(cur)
+                cur = ""
+        if cur:
+            joined_cmds.append(cur)
+        fuzz_blocks = [
+            c
+            for c in joined_cmds
+            if ("cmake --build" in c or "$cmake --build" in c)
+            and "stability-fuzz-regexp-json" in c
+        ]
+        self.assertGreaterEqual(len(fuzz_blocks), 11)
+        for idx, blk in enumerate(fuzz_blocks):
+            self.assertIn(
+                "stability-fuzz-gc-graph",
+                blk,
+                f"stability.yml build command #{idx} builds stability-fuzz-regexp-json without stability-fuzz-gc-graph:\n{blk}",
+            )
+
+        # P2-01: run_stability_test.py --expect-nonzero must reject rc==0 even when marker matches,
+        # reject forbidden markers, and pass only when rc!=0 and marker matches.
+        wrapper = repo_root / "vm" / "tests" / "common" / "stability" / "run_stability_test.py"
+        p_zero = subprocess.run(
+            [
+                sys.executable,
+                "-B",
+                str(wrapper),
+                "--expect-nonzero",
+                "--stream",
+                "both",
+                "--forbid-regex",
+                "UNEXPECTED_SURVIVAL",
+                "--expect-regex",
+                "AddressSanitizer: use-after-poison",
+                "--",
+                sys.executable,
+                "-c",
+                'import sys; sys.stderr.write("ERROR: AddressSanitizer: use-after-poison\\n")',
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertNotEqual(p_zero.returncode, 0)
+        self.assertIn("expected non-zero exit status", p_zero.stderr)
+
+        p_forbid = subprocess.run(
+            [
+                sys.executable,
+                "-B",
+                str(wrapper),
+                "--expect-nonzero",
+                "--stream",
+                "both",
+                "--forbid-regex",
+                "UNEXPECTED_SURVIVAL",
+                "--expect-regex",
+                "AddressSanitizer: use-after-poison",
+                "--",
+                sys.executable,
+                "-c",
+                'import sys; sys.stderr.write("AddressSanitizer: use-after-poison UNEXPECTED_SURVIVAL\\n"); sys.exit(1)',
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertNotEqual(p_forbid.returncode, 0)
+        self.assertIn("forbidden marker", p_forbid.stderr)
+
+        p_trap_ok = subprocess.run(
+            [
+                sys.executable,
+                "-B",
+                str(wrapper),
+                "--expect-nonzero",
+                "--stream",
+                "both",
+                "--forbid-regex",
+                "UNEXPECTED_SURVIVAL",
+                "--expect-regex",
+                "JSArena double-free detected[\\s\\S]*AddressSanitizer: use-after-poison",
+                "--",
+                sys.executable,
+                "-c",
+                'import sys; sys.stderr.write("JSArena double-free detected\\nAddressSanitizer: use-after-poison\\n"); sys.exit(1)',
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(p_trap_ok.returncode, 0, p_trap_ok.stderr)
+
+        # P2-01 in InterpreterTests.cmake: negative ASan traps must pass --expect-nonzero.
+        self.assertIn("--expect-nonzero", tests_cmake)
+        self.assertIn("FUZZ_GC_GRAPH_OK runs=131 curated_steps=18", tests_cmake)
+
+        # P1 WASI UBSan-trap pinned subset manifest must exist, point to 14 real files with
+        # matching pinned SHA-256 digests, reject mismatched build identity (PORTABLE / UBSan OFF),
+        # and reject tampered corpus files.
+        wasi_subset_path = repo_root / "vm" / "ci" / "verify_wasi_ubsan_subset.py"
+        wasi_spec = importlib.util.spec_from_file_location(
+            "verify_wasi_ubsan_subset_mod", wasi_subset_path
+        )
+        assert wasi_spec is not None and wasi_spec.loader is not None
+        wasi_subset_mod = importlib.util.module_from_spec(wasi_spec)
+        wasi_spec.loader.exec_module(wasi_subset_mod)
+        self.assertEqual(len(wasi_subset_mod.PINNED_WASI_SUBSET), 14)
+        for rel, _flags, _marker, expected_sha in wasi_subset_mod.PINNED_WASI_SUBSET:
+            script_file = repo_root / rel
+            self.assertTrue(script_file.is_file(), f"Missing WASI subset script: {rel}")
+            self.assertEqual(
+                hashlib.sha256(script_file.read_bytes()).hexdigest(),
+                expected_sha,
+                f"Pinned SHA-256 drift for WASI subset script: {rel}",
+            )
+        self.assertGreaterEqual(len(wasi_subset_mod.PINNED_WASI_HELPERS), 1)
+        for rel_helper, expected_helper_sha in wasi_subset_mod.PINNED_WASI_HELPERS:
+            helper_file = repo_root / rel_helper
+            self.assertTrue(helper_file.is_file(), f"Missing WASI helper module: {rel_helper}")
+            self.assertEqual(
+                hashlib.sha256(helper_file.read_bytes()).hexdigest(),
+                expected_helper_sha,
+                f"Pinned SHA-256 drift for WASI helper module: {rel_helper}",
+            )
+        wasi_src = wasi_subset_path.read_text(encoding="utf-8")
+        self.assertIn('"qjs_wasm_sha256"', wasi_src)
+        self.assertIn('"corpus_sha256"', wasi_src)
+        self.assertIn('"sha256": script_sha256', wasi_src)
+        self.assertIn("qjs-cli-build-receipt.json", wasi_src)
+        self.assertIn("WriteCliBuildReceipt.cmake", cmake_src)
+        self.assertIn("qjs_cli_backend_probe", cmake_src)
+        self.assertIn("target_compile_options(qjs_cli_backend_probe PRIVATE -fno-lto)", cmake_src)
+        self.assertIn('PROPERTY LINK_DEPENDS "$<TARGET_OBJECTS:qjs_cli_backend_probe>"', cmake_src)
+        self.assertIn("verify_wasi_ubsan_subset.py", ci_src)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            troot = Path(tmp)
+            # Negative control A: PORTABLE + UBSan OFF link-time receipt must be rejected.
+            plain_bld = troot / "plain"
+            plain_bld.mkdir()
+            plain_wasm = plain_bld / "qjs"
+            plain_raw = b"\x00asm\x01\x00\x00\x00plain"
+            plain_wasm.write_bytes(plain_raw)
+            (plain_bld / "qjs-cli-build-receipt.json").write_text(
+                json.dumps(
+                    {
+                        "schema": 1,
+                        "qjs_sha256": hashlib.sha256(plain_raw).hexdigest(),
+                        "qjs_bytes": len(plain_raw),
+                        "backend": "PORTABLE",
+                        "sanitizer": "none",
+                        "hybrid_gc": False,
+                    }
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            p_plain = subprocess.run(
+                [
+                    sys.executable,
+                    "-B",
+                    str(wasi_subset_path),
+                    "--repo-root",
+                    str(repo_root),
+                    "--wasmtime",
+                    "wasmtime",
+                    "--qjs-wasm",
+                    str(plain_wasm),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(p_plain.returncode, 0)
+            self.assertIn("backend_mismatch", p_plain.stderr)
+
+            # Negative control B: WASM32_TURBO + UBSan OFF receipt (e.g. stale pre-relink) must fail.
+            noubsan_bld = troot / "noubsan"
+            noubsan_bld.mkdir()
+            noubsan_wasm = noubsan_bld / "qjs"
+            noubsan_raw = b"\x00asm\x01\x00\x00\x00noubsan"
+            noubsan_wasm.write_bytes(noubsan_raw)
+            (noubsan_bld / "qjs-cli-build-receipt.json").write_text(
+                json.dumps(
+                    {
+                        "schema": 1,
+                        "qjs_sha256": hashlib.sha256(noubsan_raw).hexdigest(),
+                        "qjs_bytes": len(noubsan_raw),
+                        "backend": "WASM32_TURBO",
+                        "sanitizer": "none",
+                        "hybrid_gc": True,
+                    }
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            p_noubsan = subprocess.run(
+                [
+                    sys.executable,
+                    "-B",
+                    str(wasi_subset_path),
+                    "--repo-root",
+                    str(repo_root),
+                    "--wasmtime",
+                    "wasmtime",
+                    "--qjs-wasm",
+                    str(noubsan_wasm),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(p_noubsan.returncode, 0)
+            self.assertIn("sanitizer_mismatch", p_noubsan.stderr)
+
+            # Negative control C: Binary swapped after link-time receipt -> qjs_sha256_mismatch.
+            swap_bld = troot / "swap"
+            swap_bld.mkdir()
+            swap_wasm = swap_bld / "qjs"
+            swap_wasm.write_bytes(b"\x00asm\x01\x00\x00\x00swapped")
+            (swap_bld / "qjs-cli-build-receipt.json").write_text(
+                json.dumps(
+                    {
+                        "schema": 1,
+                        "qjs_sha256": "0" * 64,
+                        "qjs_bytes": 16,
+                        "backend": "WASM32_TURBO",
+                        "sanitizer": "ubsan-trap",
+                        "hybrid_gc": True,
+                    }
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            p_swap = subprocess.run(
+                [
+                    sys.executable,
+                    "-B",
+                    str(wasi_subset_path),
+                    "--repo-root",
+                    str(repo_root),
+                    "--wasmtime",
+                    "wasmtime",
+                    "--qjs-wasm",
+                    str(swap_wasm),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(p_swap.returncode, 0)
+            self.assertIn("qjs_sha256_mismatch", p_swap.stderr)
+
+            # Negative control D: Valid receipt + tampered shared helper tests/assert.js MUST fail.
+            good_bld = troot / "good"
+            good_bld.mkdir()
+            good_wasm = good_bld / "qjs"
+            good_raw = b"\x00asm\x01\x00\x00\x00stripped-release-ok"
+            good_wasm.write_bytes(good_raw)
+            (good_bld / "qjs-cli-build-receipt.json").write_text(
+                json.dumps(
+                    {
+                        "schema": 1,
+                        "qjs_sha256": hashlib.sha256(good_raw).hexdigest(),
+                        "qjs_bytes": len(good_raw),
+                        "backend": "WASM32_TURBO",
+                        "sanitizer": "ubsan-trap",
+                        "hybrid_gc": True,
+                    }
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            tampered_repo = troot / "repo"
+            (tampered_repo / "tests").mkdir(parents=True)
+            (tampered_repo / "tests" / "assert.js").write_text(
+                "export function assert() {}\n", encoding="utf-8"
+            )
+            p_helper = subprocess.run(
+                [
+                    sys.executable,
+                    "-B",
+                    str(wasi_subset_path),
+                    "--repo-root",
+                    str(tampered_repo),
+                    "--wasmtime",
+                    "wasmtime",
+                    "--qjs-wasm",
+                    str(good_wasm),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(p_helper.returncode, 0)
+            self.assertIn("helper_sha256_mismatch", p_helper.stderr)
+
+        # P2 macOS arm64 compile-option gate must reject -fsanitize=address by default and allow it
+        # only when QJS_SANITIZE_NATIVE_VM=1 (while still rejecting -fsanitize=thread).
+        macos_check = (
+            repo_root / "vm" / "cmake" / "arm64" / "macos" / "check-c-compile-options.sh"
+        ).read_text(encoding="utf-8")
+        self.assertIn("QJS_SANITIZE_NATIVE_VM", macos_check)
+        self.assertIn(
+            "-fsanitize=address | -fsanitize=undefined | -fsanitize=address,undefined", macos_check
+        )
 
 
 if __name__ == "__main__":

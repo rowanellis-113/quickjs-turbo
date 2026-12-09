@@ -36,6 +36,9 @@ jobs:
           - target: fuzz_regexp_json
             source: vm/tests/common/fuzzing/fuzz_regexp_json.c
             max_len: 2048
+          - target: fuzz_gc_graph
+            source: vm/tests/common/fuzzing/fuzz_gc_graph.c
+            max_len: 4096
     steps:
       - uses: actions/checkout@v7
 
@@ -59,7 +62,8 @@ jobs:
         run: |
           set -euo pipefail
           CC=clang cmake -S vm -B build/libfuzzer -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
-            -DQJS_ENABLE_ASAN=ON -DQJS_ENABLE_UBSAN=ON -DQJS_FRAME_BUILD_TESTS=OFF \
+            -DQJS_ENABLE_ASAN=ON -DQJS_ENABLE_UBSAN=ON \
+            -DQJS_HYBRID_GC=ON -DQJS_ASAN_POISON_ARENA=ON -DQJS_FRAME_BUILD_TESTS=OFF \
             "-DCMAKE_C_FLAGS=-fsanitize=fuzzer-no-link"
           cmake --build build/libfuzzer --target qjs --parallel 4
           clang -O1 -g -fsanitize=fuzzer,address,undefined -I. -Ivm \

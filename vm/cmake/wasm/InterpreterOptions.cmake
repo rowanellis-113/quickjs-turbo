@@ -26,12 +26,11 @@ elseif(
     OR QJS_ENABLE_ASAN
     OR QJS_ENABLE_MSAN
     OR QJS_ENABLE_TSAN
-    OR QJS_ENABLE_UBSAN
     OR QJS_ENABLE_GC_STRESS
     OR QJS_INTERP_FRAME_DIAGNOSTICS
     OR NOT QJS_BACKPORT_CONTEXT_OOM)
     set(frame_unavailable
-        "WASM32_TURBO requires static qjs, source overlays, no sanitizers, GC stress, or old VM diagnostics"
+        "WASM32_TURBO requires static qjs, source overlays, no ASan/MSan/TSan, GC stress, or old VM diagnostics"
     )
 elseif(_qjs_wasm_all_flags MATCHES "-fsanitize")
     set(frame_unavailable "WASM32_TURBO does not admit sanitizer flags")

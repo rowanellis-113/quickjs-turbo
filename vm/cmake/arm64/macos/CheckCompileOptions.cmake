@@ -256,11 +256,23 @@ foreach(_flag IN LISTS _flags)
             FATAL_ERROR
                 "MACOS_ARM64 forbidden compile option '${_flag}' active on target ${QJS_TARGET_NAME} (${QJS_CHECK_CONFIG}): MACOS_ARM64 requires optimized code generation"
         )
-    elseif(_flag MATCHES "^(-mabi=|-fpack-struct|-fshort-enums|-fsanitize|-mbranch-protection=)")
+    elseif(_flag MATCHES "^(-mabi=|-fpack-struct|-fshort-enums|-mbranch-protection=)")
         message(
             FATAL_ERROR
                 "MACOS_ARM64 forbidden compile option '${_flag}' active on target ${QJS_TARGET_NAME} (${QJS_CHECK_CONFIG}): MACOS_ARM64 does not admit ABI-altering, BTI/PAC, or sanitizer/fuzz flags"
         )
+    elseif(_flag MATCHES "^-fsanitize")
+        if(NOT QJS_SANITIZE_NATIVE_VM
+           OR NOT
+              _flag
+              MATCHES
+              "^(-fsanitize=(address|undefined|address,undefined|undefined,address)|-fsanitize-trap=undefined)$"
+        )
+            message(
+                FATAL_ERROR
+                    "MACOS_ARM64 forbidden compile option '${_flag}' active on target ${QJS_TARGET_NAME} (${QJS_CHECK_CONFIG}): MACOS_ARM64 does not admit ABI-altering, BTI/PAC, or sanitizer/fuzz flags"
+            )
+        endif()
     elseif(_flag STREQUAL "arm64e" OR _flag MATCHES "^(--target=|-target=)?arm64e($|-)")
         message(
             FATAL_ERROR

@@ -19,6 +19,36 @@ _Static_assert(offsetof(JSMallocBlockHeader, user_data) == 8 &&
 #define js_hybrid_dump_free_enabled(rt) 0
 #endif
 
+#if defined(QJS_ASAN_POISON_ARENA)
+#if defined(__SANITIZE_ADDRESS__)
+#define QJS_HAS_ASAN_POISON 1
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define QJS_HAS_ASAN_POISON 1
+#endif
+#endif
+#endif
+
+#if defined(QJS_HAS_ASAN_POISON)
+#include <sanitizer/asan_interface.h>
+#define QJS_ASAN_CHECK_NOT_POISONED(addr)                                                          \
+    do {                                                                                           \
+        if (unlikely(__asan_address_is_poisoned((addr)))) {                                        \
+            fprintf(stderr, "ERROR: QuickJS-Turbo JSArena double-free detected at %p\n",           \
+                    (const void *)(addr));                                                         \
+            fflush(stderr);                                                                        \
+            (void)*(volatile const uint8_t *)(addr);                                               \
+            abort();                                                                               \
+        }                                                                                          \
+    } while (0)
+#define QJS_ASAN_POISON_REGION(addr, size) ASAN_POISON_MEMORY_REGION((addr), (size))
+#define QJS_ASAN_UNPOISON_REGION(addr, size) ASAN_UNPOISON_MEMORY_REGION((addr), (size))
+#else
+#define QJS_ASAN_CHECK_NOT_POISONED(addr) ((void)(addr))
+#define QJS_ASAN_POISON_REGION(addr, size) ((void)(addr), (void)(size))
+#define QJS_ASAN_UNPOISON_REGION(addr, size) ((void)(addr), (void)(size))
+#endif
+
 static void js_hybrid_gc_init(JSRuntime *rt, const JSMallocFunctions *mf);
 static void js_hybrid_on_free_runtime(JSRuntime *rt);
 static void js_hybrid_unlink_boundary(JSRuntime *rt);

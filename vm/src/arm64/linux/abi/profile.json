@@ -24,7 +24,7 @@
     "tools/arm64/verify/measure_abi.py": "db7fd70a62505b664f1d242649137fbc5c61b971a4b12b4774681445f6b050d8",
     "tools/arm64/verify/check_abi.py": "a6199883c5dd03d302d8d54192a984f7becd923029dfbfdef45a119493a02d1d",
     "tools/common/elf/elf64.py": "6fea2e00d4ac3820f33405dab68fdfe7fb0986de95a62e4e8e703706fdeffef1",
-    "tools/common/elf/layout_input.py": "2c50d3ebbe6a0c4b2e9bffb50f9d4b4b4552d530c50310693e3f133b1a40aea5",
+    "tools/common/elf/layout_input.py": "6c181818e04b9abe592872b5ef56cea304b4853072ebee4a99ba74b46e78afbc",
     "cmake/arm64/ABI.cmake": "c3034c9f449cdcebb908af5b86b80f1d4bfdddea0617368f565acecadcd56392",
     "tests/arm64/call-abi.c": "051471b008ecc76562f2b538123031650587154649be387ddc52e18e101046fd",
     "tests/arm64/call-reference.c": "fbd1d647f5ab0f352edcdc2b7173caa38ceab69af32423f80b70685a28a6d5f1",

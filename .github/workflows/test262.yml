@@ -560,3 +560,55 @@ jobs:
             --expect-backend PORTABLE \
             --name linux-gc-stress \
             --output build/test262-gc-stress/report.json
+
+  linux-x86_64-asan-ubsan:
+    name: Test262 Linux x86-64 Native VM (ASan+UBSan+ArenaPoison)
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Cache pinned Test262 corpus
+        id: cache-test262
+        uses: actions/cache@v6
+        with:
+          path: |
+            test262
+            .git/modules/test262
+          key: test262-5ef1e5723be95296f36afb0386676fed0205869c-${{ runner.os }}
+
+      - name: Initialize pinned Test262 corpus
+        if: steps.cache-test262.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          git -c core.autocrlf=false -c submodule.test262.update=checkout submodule update --init --checkout --depth 1 test262 \
+            || git -c core.autocrlf=false -c submodule.test262.update=checkout submodule update --init --checkout test262
+
+      - name: Build LINUX_X86_64 ASan+UBSan+ArenaPoison runner & run Test262
+        shell: bash
+        env:
+          ASAN_OPTIONS: detect_stack_use_after_return=0:detect_leaks=0:halt_on_error=1:abort_on_error=1
+          UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-13 binutils cmake ninja-build python3
+          CC=gcc-13 cmake -S vm -B build/test262-native-asan -G Ninja \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DQJS_FRAME_BACKEND=LINUX_X86_64 \
+            -DQJS_SANITIZE_NATIVE_VM=ON \
+            -DQJS_ENABLE_ASAN=ON \
+            -DQJS_ENABLE_UBSAN=ON \
+            -DQJS_HYBRID_GC=ON \
+            -DQJS_ASAN_POISON_ARENA=ON \
+            -DQJS_PROPERTY_IC=ON \
+            -DQJS_FRAME_BUILD_TESTS=OFF
+          python3 -c 'import json; d = json.load(open("build/test262-native-asan/interpreter-backend.json", encoding="utf-8")); assert d["effective"] == "LINUX_X86_64", d; print("Verified effective backend:", d["effective"])'
+          cmake --build build/test262-native-asan --target run-test262 --parallel 4
+          python3 -B vm/ci/verify_test262.py \
+            --runner build/test262-native-asan/run-test262 \
+            --expect-backend LINUX_X86_64 \
+            --name linux-x86_64-asan-ubsan \
+            --output build/test262-native-asan/report.json

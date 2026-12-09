@@ -90,6 +90,51 @@ if hashlib.sha256(data).hexdigest() != SOURCE_SHA256:
     raise ValueError("upstream changed: review or remove the context-OOM backport")
 text = data.decode("utf-8")
 patched = text
+# Ensure ISO C11 <stddef.h> defines standard offsetof() before cutils.h falls back
+# to ((size_t)&((type *)0)->field), which triggers UBSan null/object-size traps on
+# musl/WASI-libc where <stdlib.h> does not transitively include <stddef.h>.
+_stddef_old = " * THE SOFTWARE.\n */\n#include <stdlib.h>"
+_stddef_new = " * THE SOFTWARE. */\n#include <stddef.h>\n#include <stdlib.h>"
+if patched.count(_stddef_old) != 1:
+    raise ValueError("upstream changed: stddef.h header anchor missing")
+patched = patched.replace(_stddef_old, _stddef_new, 1)
+# Upstream quickjs.c only checks defined(__SANITIZE_ADDRESS__) and misses
+# Clang's __has_feature(address_sanitizer), leaving JSArena pooling enabled
+# under default Clang ASan. Detect both compilers while allowing explicit
+# QJS_ASAN_POISON_ARENA=1 to opt into manually poisoned JSArena slabs.
+_asan_arena_old = """#if defined(__SANITIZE_ADDRESS__) || defined(FORCE_GC_AT_MALLOC)
+/* Route every allocation through the backing malloc so each block is seen
+   individually: ASan can then poison a freed block, and a GC-stress build
+   (FORCE_GC_AT_MALLOC) exposes prematurely-freed objects instead of the pool
+   silently recycling them. */
+#define JS_ARENA_LARGE_BLOCKS_ONLY 1
+#else
+#define JS_ARENA_LARGE_BLOCKS_ONLY 0
+#endif
+
+/* 8-byte header preceding every user allocation. It carries the allocator
+   bookkeeping (block_idx/free_next + block_size_idx) and, the
+   GC/refcount fields (gc_obj_type/mark/ref_count) that would otherwise sit in
+   the object body. The 8-byte size keeps user_data JS_ARENA_ALIGN-aligned. */"""
+_asan_arena_new = """#if defined(__SANITIZE_ADDRESS__)
+#define QJS_COMPILER_HAS_ASAN 1
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define QJS_COMPILER_HAS_ASAN 1
+#endif
+#endif
+#if (defined(QJS_COMPILER_HAS_ASAN) && !defined(QJS_ASAN_POISON_ARENA)) || defined(FORCE_GC_AT_MALLOC)
+#define JS_ARENA_LARGE_BLOCKS_ONLY 1
+#else
+#define JS_ARENA_LARGE_BLOCKS_ONLY 0
+#endif
+/* 8-byte allocator/GC header keeping user_data JS_ARENA_ALIGN-aligned. */
+/* Preserves logical line count of upstream JSArena configuration block. */"""
+if _asan_arena_old.count("\n") != _asan_arena_new.count("\n"):
+    raise ValueError("ASan arena detection overlay changed line count")
+if patched.count(_asan_arena_old) != 1:
+    raise ValueError("upstream changed: JS_ARENA_LARGE_BLOCKS_ONLY anchor missing")
+patched = patched.replace(_asan_arena_old, _asan_arena_new, 1)
 fixes = []
 if not args.native_regexp_test_module:
     from regexp_test import portable_core

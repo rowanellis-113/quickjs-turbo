@@ -63,6 +63,12 @@ xoption(QJS_ENABLE_MSAN "Enable MemorySanitizer (MSan)" OFF)
 xoption(QJS_ENABLE_TSAN "Enable ThreadSanitizer (TSan)" OFF)
 xoption(QJS_ENABLE_UBSAN "Enable UndefinedBehaviorSanitizer (UBSan)" OFF)
 xoption(QJS_ENABLE_GC_STRESS "Force a full GC before every allocation (GC stress test)" OFF)
+xoption(
+    QJS_SANITIZE_NATIVE_VM
+    "Allow ASan/UBSan hybrid instrumentation on qualified native VM backends (LINUX_X86_64, LINUX_AARCH64, MACOS_ARM64, MACOS_X86_64, ANDROID_ARM64 UBSan-trap)"
+    OFF)
+xoption(QJS_ASAN_POISON_ARENA
+        "Enable JSArena small-block pooling with manual ASan poisoning under QJS_ENABLE_ASAN" OFF)
 if(QJS_ENABLE_GC_STRESS)
     add_compile_definitions(FORCE_GC_AT_MALLOC)
 endif()
@@ -74,30 +80,59 @@ if(qjs_parent_dir)
     get_directory_property(qjs_parent_compile_defs DIRECTORY "${qjs_parent_dir}"
                                                              COMPILE_DEFINITIONS)
 endif()
+set(_qjs_gc_stress_active FALSE)
 if(QJS_ENABLE_GC_STRESS
    OR "${qjs_dir_compile_defs};${qjs_parent_compile_defs}" MATCHES "(^|;)FORCE_GC_AT_MALLOC(=|;|$)"
-   OR "${CMAKE_C_FLAGS}" MATCHES "(^|[ \t])-DFORCE_GC_AT_MALLOC([= \t]|$)"
-   OR QJS_ENABLE_ASAN
+   OR "${CMAKE_C_FLAGS}" MATCHES "(^|[ \t])-DFORCE_GC_AT_MALLOC([= \t]|$)")
+    set(_qjs_gc_stress_active TRUE)
+endif()
+if(QJS_SANITIZE_NATIVE_VM
+   AND (_qjs_gc_stress_active
+        OR QJS_ENABLE_MSAN
+        OR QJS_ENABLE_TSAN))
+    message(
+        FATAL_ERROR
+            "QJS_SANITIZE_NATIVE_VM only supports ASan and/or UBSan (not MSan, TSan, or GC stress)")
+endif()
+if(QJS_ASAN_POISON_ARENA)
+    if(NOT QJS_ENABLE_ASAN)
+        message(FATAL_ERROR "QJS_ASAN_POISON_ARENA requires QJS_ENABLE_ASAN=ON")
+    endif()
+    if(_qjs_gc_stress_active)
+        message(
+            FATAL_ERROR
+                "QJS_ASAN_POISON_ARENA cannot be combined with QJS_ENABLE_GC_STRESS / FORCE_GC_AT_MALLOC"
+        )
+    endif()
+endif()
+set(_qjs_wasm_ubsan_trap_only FALSE)
+if(QJS_ENABLE_UBSAN
+   AND NOT QJS_ENABLE_ASAN
+   AND NOT QJS_ENABLE_MSAN
+   AND NOT QJS_ENABLE_TSAN
+   AND NOT _qjs_gc_stress_active
+   AND (EMSCRIPTEN OR CMAKE_SYSTEM_NAME STREQUAL "WASI"))
+    set(_qjs_wasm_ubsan_trap_only TRUE)
+endif()
+if(_qjs_gc_stress_active
    OR QJS_ENABLE_MSAN
    OR QJS_ENABLE_TSAN
-   OR QJS_ENABLE_UBSAN)
+   OR ((QJS_ENABLE_ASAN OR QJS_ENABLE_UBSAN)
+       AND NOT QJS_SANITIZE_NATIVE_VM
+       AND NOT _qjs_wasm_ubsan_trap_only))
     if(DEFINED QJS_FRAME_BACKEND AND NOT QJS_FRAME_BACKEND STREQUAL "PORTABLE")
         message(STATUS "Sanitizer or GC stress active; forcing PORTABLE backend")
     endif()
     set(QJS_FRAME_BACKEND
         "PORTABLE"
         CACHE STRING "Selected Turbo VM execution backend" FORCE)
-    if(DEFINED QJS_HYBRID_GC AND QJS_HYBRID_GC)
-        message(STATUS "Sanitizer or GC stress active; disabling QJS_HYBRID_GC")
-    endif()
-    set(QJS_HYBRID_GC
-        OFF
-        CACHE BOOL "Build hybrid reference counting with generational partial cycle collection"
-              FORCE)
 endif()
 
 include(cmake/QuickJSUpstreamPin.cmake)
 include(cmake/common/Backports.cmake)
+if(QJS_ASAN_POISON_ARENA AND NOT QJS_HYBRID_GC)
+    message(FATAL_ERROR "QJS_ASAN_POISON_ARENA requires QJS_HYBRID_GC=ON")
+endif()
 
 # Used to properly define JS_LIBC_EXTERN.
 add_compile_definitions(QUICKJS_NG_BUILD)
@@ -135,7 +170,40 @@ if(NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE "Release")
 endif()
 
+if(QJS_USE_PREGEN_ASM
+   AND NOT QJS_FRAME_BACKEND STREQUAL "PORTABLE"
+   AND NOT QJS_FRAME_BACKEND STREQUAL "AUTO"
+   AND NOT
+       (QJS_FRAME_BACKEND STREQUAL "WASM32_TURBO"
+        AND DEFINED QJS_WASM_TAILCALL
+        AND NOT QJS_WASM_TAILCALL)
+   AND (QJS_ENABLE_ASAN
+        OR QJS_ENABLE_UBSAN
+        OR QJS_ENABLE_TSAN
+        OR QJS_ENABLE_MSAN
+        OR QJS_ASAN_POISON_ARENA
+       ))
+    message(
+        FATAL_ERROR
+            "QJS_USE_PREGEN_ASM=ON cannot be combined with sanitized native VM builds (disable QJS_USE_PREGEN_ASM so native VM sources are generated with sanitizer instrumentation)"
+    )
+endif()
+
 include(cmake/common/InterpreterOptions.cmake)
+
+if(QJS_USE_PREGEN_ASM
+   AND QJS_ENABLE_INTERP_FRAME
+   AND (QJS_ENABLE_ASAN
+        OR QJS_ENABLE_UBSAN
+        OR QJS_ENABLE_TSAN
+        OR QJS_ENABLE_MSAN
+        OR QJS_ASAN_POISON_ARENA
+       ))
+    message(
+        FATAL_ERROR
+            "QJS_USE_PREGEN_ASM=ON cannot be combined with sanitized native VM builds (disable QJS_USE_PREGEN_ASM so native VM sources are generated with sanitizer instrumentation)"
+    )
+endif()
 
 message(STATUS "Building in ${CMAKE_BUILD_TYPE} mode")
 message(
@@ -262,30 +330,56 @@ endif()
 
 if(QJS_ENABLE_ASAN)
     message(STATUS "Building with ASan")
-    add_compile_options(-fsanitize=address -fno-sanitize-recover=all -fno-omit-frame-pointer)
+    add_compile_options(
+        "$<$<COMPILE_LANGUAGE:C,CXX>:-fsanitize=address;-fno-sanitize-recover=all;-fno-omit-frame-pointer>"
+    )
     add_link_options(-fsanitize=address -fno-sanitize-recover=all -fno-omit-frame-pointer)
 endif()
 
 if(QJS_ENABLE_MSAN)
     message(STATUS "Building with MSan")
-    add_compile_options(-fsanitize=memory -fno-sanitize-recover=all -fno-omit-frame-pointer)
+    add_compile_options(
+        "$<$<COMPILE_LANGUAGE:C,CXX>:-fsanitize=memory;-fno-sanitize-recover=all;-fno-omit-frame-pointer>"
+    )
     add_link_options(-fsanitize=memory -fno-sanitize-recover=all -fno-omit-frame-pointer)
 endif()
 
 if(QJS_ENABLE_TSAN)
     message(STATUS "Building with TSan")
-    add_compile_options(-fsanitize=thread -fno-sanitize-recover=all -fno-omit-frame-pointer)
+    add_compile_options(
+        "$<$<COMPILE_LANGUAGE:C,CXX>:-fsanitize=thread;-fno-sanitize-recover=all;-fno-omit-frame-pointer>"
+    )
     add_link_options(-fsanitize=thread -fno-sanitize-recover=all -fno-omit-frame-pointer)
 endif()
 
 if(QJS_ENABLE_UBSAN)
-    message(STATUS "Building with UBSan")
-    add_compile_options(-fsanitize=undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
-    add_link_options(-fsanitize=undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
-    if(CMAKE_C_COMPILER_ID MATCHES "Clang")
-        # Upstream quickjs.c casts void *(JSContext *, void *, size_t) to DynBufReallocFunc *.
-        add_compile_options(-fno-sanitize=function)
-        add_link_options(-fno-sanitize=function)
+    if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+        # Upstream quickjs-libc.c / qjs.c include cutils.h without <stddef.h>, triggering
+        # cutils.h's fallback `#define offsetof(type, field) ((size_t) &((type *)0)->field)`
+        # which traps under Clang UBSan null-dereference checks. Force-include <stddef.h>
+        # so every TU receives ISO __builtin_offsetof without modifying pinned upstream files.
+        add_compile_options("$<$<COMPILE_LANGUAGE:C,CXX>:-include;stddef.h>")
+    endif()
+    if(CMAKE_SYSTEM_NAME STREQUAL "WASI"
+       OR EMSCRIPTEN
+       OR (ANDROID
+           AND QJS_SANITIZE_NATIVE_VM
+           AND NOT QJS_ENABLE_ASAN))
+        message(STATUS "Building with UBSan (trap mode for ${CMAKE_SYSTEM_NAME})")
+        add_compile_options(
+            "$<$<COMPILE_LANGUAGE:C,CXX>:-fsanitize=undefined;-fsanitize-trap=undefined;-fno-sanitize=function>"
+        )
+    else()
+        message(STATUS "Building with UBSan")
+        add_compile_options(
+            "$<$<COMPILE_LANGUAGE:C,CXX>:-fsanitize=undefined;-fno-sanitize-recover=all;-fno-omit-frame-pointer>"
+        )
+        add_link_options(-fsanitize=undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
+        if(CMAKE_C_COMPILER_ID MATCHES "Clang")
+            # Upstream quickjs.c casts void *(JSContext *, void *, size_t) to DynBufReallocFunc *.
+            add_compile_options("$<$<COMPILE_LANGUAGE:C,CXX>:-fno-sanitize=function>")
+            add_link_options(-fno-sanitize=function)
+        endif()
     endif()
 endif()
 
@@ -970,6 +1064,71 @@ if(QJS_BUILD_CLI)
                    COMPILE_PDB_NAME "qjs_cli")
     target_compile_definitions(qjs_exe PRIVATE ${qjs_defines})
     target_link_libraries(qjs_exe PRIVATE qjs)
+    set(_qjs_cli_sanitizers "")
+    if(QJS_ENABLE_ASAN)
+        list(APPEND _qjs_cli_sanitizers "asan")
+    endif()
+    if(QJS_ENABLE_MSAN)
+        list(APPEND _qjs_cli_sanitizers "msan")
+    endif()
+    if(QJS_ENABLE_TSAN)
+        list(APPEND _qjs_cli_sanitizers "tsan")
+    endif()
+    if(QJS_ENABLE_UBSAN)
+        if(CMAKE_SYSTEM_NAME STREQUAL "WASI"
+           OR EMSCRIPTEN
+           OR (ANDROID
+               AND QJS_SANITIZE_NATIVE_VM
+               AND NOT QJS_ENABLE_ASAN))
+            list(APPEND _qjs_cli_sanitizers "ubsan-trap")
+        else()
+            list(APPEND _qjs_cli_sanitizers "ubsan")
+        endif()
+    endif()
+    if(_qjs_cli_sanitizers)
+        string(JOIN "+" _qjs_cli_sanitizer ${_qjs_cli_sanitizers})
+    else()
+        set(_qjs_cli_sanitizer "none")
+    endif()
+    # Compile a tiny private non-linked probe object with the exact active config flags
+    # so qjs-cli-build-receipt.json reflects the true preprocessed backend (handling
+    # per-config flags and multi-token -D macros without affecting qjs_exe bytes or SDK).
+    add_library(qjs_cli_backend_probe OBJECT src/common/internal/cli-backend-probe.c)
+    target_include_directories(qjs_cli_backend_probe PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}"
+                                                             "${QJS_UPSTREAM_DIR}")
+    target_compile_definitions(qjs_cli_backend_probe PRIVATE ${qjs_defines})
+    if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+        # Override explicit -flto / -flto=thin in CMAKE_C_FLAGS so the private non-linked
+        # probe object is always emitted as a plain object (never LLVM/GCC bitcode).
+        target_compile_options(qjs_cli_backend_probe PRIVATE -fno-lto)
+    elseif(MSVC)
+        target_compile_options(qjs_cli_backend_probe PRIVATE /GL-)
+    endif()
+    set_target_properties(
+        qjs_cli_backend_probe
+        PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF
+                   INTERPROCEDURAL_OPTIMIZATION_RELEASE OFF
+                   INTERPROCEDURAL_OPTIMIZATION_RELWITHDEBINFO OFF
+                   INTERPROCEDURAL_OPTIMIZATION_MINSIZEREL OFF
+                   INTERPROCEDURAL_OPTIMIZATION_DEBUG OFF)
+    add_dependencies(qjs_exe qjs_cli_backend_probe)
+    set_property(
+        TARGET qjs_exe
+        APPEND
+        PROPERTY LINK_DEPENDS "$<TARGET_OBJECTS:qjs_cli_backend_probe>"
+                 "${CMAKE_CURRENT_SOURCE_DIR}/cmake/common/WriteCliBuildReceipt.cmake")
+    add_custom_command(
+        TARGET qjs_exe
+        POST_BUILD
+        COMMAND
+            "${CMAKE_COMMAND}" "-DFILE=$<TARGET_FILE:qjs_exe>"
+            "-DPROBE_OBJ=$<TARGET_OBJECTS:qjs_cli_backend_probe>"
+            "-DOUT=${CMAKE_CURRENT_BINARY_DIR}/qjs-cli-build-receipt.json"
+            "-DBACKEND=${QJS_FRAME_BACKEND_EFFECTIVE}" "-DSANITIZER=${_qjs_cli_sanitizer}"
+            "-DHYBRID_GC=$<BOOL:${QJS_HYBRID_GC}>" "-DSYSTEM_NAME=${CMAKE_SYSTEM_NAME}"
+            "-DBUILD_TYPE=$<CONFIG>" -P
+            "${CMAKE_CURRENT_SOURCE_DIR}/cmake/common/WriteCliBuildReceipt.cmake"
+        VERBATIM)
     if(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_ARM64")
         set(qjs_macos_arm64_order_file
             "${CMAKE_CURRENT_SOURCE_DIR}/cmake/arm64/macos/hot-order.txt")

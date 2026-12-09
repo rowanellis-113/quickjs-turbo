@@ -163,6 +163,9 @@ static FRAME_NULL_INLINE void *frame_null_take(JSArena *ar, unsigned block_size)
     ar->first_free_block=b->u.free_next;
     b->u.block_idx=index;
     ar->n_used_blocks++;
+#ifdef QJS_ASAN_UNPOISON_REGION
+    QJS_ASAN_UNPOISON_REGION(b->user_data, (size_t)block_size - sizeof(JSMallocBlockHeader));
+#endif
     return b->user_data;
 }
 
