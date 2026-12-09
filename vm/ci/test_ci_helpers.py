@@ -1361,9 +1361,9 @@ class UnifiedBenchAndChartTests(unittest.TestCase):
             )
             self.assertEqual(res3.returncode, 0, res3.stderr)
             notes_text = notes_out.read_text(encoding="utf-8")
-            self.assertIn("v0.17.0-turbo.10", notes_text)
-            self.assertIn("@FoxNick", notes_text)
-            self.assertIn("@wangcch", notes_text)
+            self.assertIn("v0.17.0-turbo.11", notes_text)
+            self.assertIn("ghcr.io/rowanellis-113/quickjs-turbo", notes_text)
+            self.assertIn("QJS_SANITIZE_NATIVE_VM", notes_text)
 
         dbg_wf = (repo_root / ".github" / "workflows" / "debugger.yml").read_text(encoding="utf-8")
         self.assertIn("wasm32-wasi-debugger:", dbg_wf)

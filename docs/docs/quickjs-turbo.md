@@ -3,27 +3,31 @@ sidebar_position: 2.5
 sidebar_label: QuickJS-Turbo
 ---
 
-# QuickJS-Turbo v0.17.0-turbo.10
+# QuickJS-Turbo v0.17.0-turbo.11
 
-QuickJS-Turbo ships zero-JIT (`0 RWX`) native interpreter backends for Linux x86-64, Linux ARM64, Android `arm64-v8a` (`ANDROID_ARM64`), Windows x64, macOS x86-64/ARM64 (`MACOS_ARM64`), and WebAssembly `wasm32` (`WASM32_TURBO` for WASI & Emscripten), plus portable C builds for other Android ABIs (`armeabi-v7a`, `x86_64`, `x86`), Debug, and sanitizers. The public C API uses QuickJS-NG 0.17.0 at revision `7b5f588e0f`. [Release SDKs and checksums (`v0.17.0-turbo.10`)](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.10) · [Release notes](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/releases/v0.17.0-turbo.10.md)
+QuickJS-Turbo ships zero-JIT (`0 RWX`) native interpreter backends for Linux x86-64, Linux ARM64, Android `arm64-v8a` (`ANDROID_ARM64`), Windows x64, macOS x86-64/ARM64 (`MACOS_ARM64`), and WebAssembly `wasm32` (`WASM32_TURBO` for WASI & Emscripten), plus portable C fallback builds for other Android ABIs (`armeabi-v7a`, `x86_64`, `x86`), Debug, shared libraries, and TSan/MSan (native ASM VMs support ASan/UBSan + `QJS_ASAN_POISON_ARENA=ON` via `-DQJS_SANITIZE_NATIVE_VM=ON`, and `WASM32_TURBO` runs UBSan-trap directly under `AUTO`). The public C API uses QuickJS-NG 0.17.0 at revision `7b5f588e0f`. [Release SDKs and checksums (`v0.17.0-turbo.11`)](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.11) · [Release notes](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/releases/v0.17.0-turbo.11.md)
 
 ## Build and embed
 
-Build from the `vm` directory with CMake 3.20 or later. Installed SDKs export the CMake target `quickjs-turbo::qjs`. The Chrome DevTools inspector is optional and defaults to off.
+Run immediately with the multi-arch GHCR Docker image (`linux/amd64` + `linux/arm64`, built-in Chrome DevTools inspector), or build from the `vm` directory with CMake 3.20 or later. Installed SDKs export the CMake target `quickjs-turbo::qjs`. The Chrome DevTools inspector defaults to on in the Docker image and opt-in (`-DQJS_DEBUGGER=ON`) in source/SDK builds.
 
 ```sh
+# Zero-setup multi-arch Docker image (POSIX shells & Windows PowerShell)
+docker run --rm -v "${PWD}:/work" ghcr.io/rowanellis-113/quickjs-turbo app.js
+
+# Or build from source
 cmake -S vm -B build/turbo -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build/turbo
 ```
 
 [Build and embedding guide](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/common/BUILDING.md) · [Apple CMake guide](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/common/APPLE-CMAKE.md) · [Android NDK guide](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/common/ANDROID-NDK.md) · [WASM32_TURBO guide](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/wasm/WASM32-TURBO.md) · [Inspector guide](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/common/CDP-DEBUGGING.md) · [Documentation index](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/common/README.md)
 
-## What's new in v0.17.0-turbo.10
+## What's new in v0.17.0-turbo.11
 
-- **Three new VM backends (8 verified platforms)**: native Apple Silicon `MACOS_ARM64` Mach-O interpreter & SDK (contributed by **@wangcch**, #10), native Android `arm64-v8a` (`ANDROID_ARM64`, 16 KiB `PT_LOAD`) & multi-ABI NDK SDK, and WebAssembly 32-bit `WASM32_TURBO` tail-call backend for WASI & Emscripten (#11).
-- **8-platform L1/L2 stability suite & 9 upstream OOM fixes**: 7 production stability targets (exhaustive per-allocation OOM sweep, multi-context memory soak, fault recovery, multi-threaded runtime, bytecode roundtrip, and bytecode/RegExp/JSON fuzzers) aligned across all 8 platforms in CI and nightly/dispatch torture.
-- **Serverless `qjs-cdp-core` & OOM-proof hard unwind**: transport-agnostic CDP debugger core, 4-class heap ledger, and hardened uncatchable host termination across `Promise`, iterators, `AsyncDisposableStack`, and deferred sibling ES modules.
-- **Core VM & GC fixes**: numeric string object key lookup fix (contributed by **@FoxNick**, #9) with hardened null-prop IC transitions, plus Hybrid GC RSS envelope fix reducing Android JetStream-17 peak RSS by **-57.84 MiB (-28.4%)**.
+- **Multi-arch GHCR runtime Docker image (`linux/amd64` & `linux/arm64`)**: distroless native ASM VM container with `qjs`, `qjsc`, `tzdata`, and built-in Chrome DevTools inspector (`-p 127.0.0.1:9229:9229`), automatically tagged and anonymously verified by `release.yml`.
+- **Native Turbo VM & Hybrid GC sanitizer coverage (#14)**: `-DQJS_SANITIZE_NATIVE_VM=ON` + `-DQJS_ASAN_POISON_ARENA=ON` on `LINUX_X86_64`, `LINUX_AARCH64`, and `MACOS_ARM64`, `ANDROID_ARM64` & `WASM32_TURBO` UBSan-trap, `LINUX_X86_64` Valgrind Memcheck nightly smoke, `fuzz_gc_graph`, and scheduled native ASan+UBSan Test262.
+- **Wave 1–8B runtime optimizations, 100 npm suite & WASI CDP (#13)**: direct-frame getters/`JS_IC_SETTER`, `rt->fast_pools`, dense Array/RegExp/string fast paths, RegExp recovery (`+0.82%` V8-v7 score / `−11.55%` Air steady-state in Linux x86-64 paired checks vs `turbo.10`), 100-package Real-World JS harness, and Round-4 WASI CDP bridge hardening.
+- **Security, correctness & packaging audit closures**: fixed `JS_ReadModule` double-`js_dup` leak and 4-table OOM cleanup order, `WASM32_TURBO` accessor arena fallback, zero-alloc CDP destroy dispatch, locale-independent JSON `js_atod`, ARM64 `-mbranch-protection` ASM forwarding, and relocatable multi-platform `pkg-config`.
 
 ## Runtime and performance changes (turbo.9 baseline)
 

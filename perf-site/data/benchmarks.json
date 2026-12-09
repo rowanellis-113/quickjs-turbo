@@ -1,7 +1,7 @@
 {
   "schema": 1,
-  "updatedAt": "2026-12-07",
-  "latestVersion": "v0.17.0-turbo.10",
+  "updatedAt": "2026-12-09",
+  "latestVersion": "v0.17.0-turbo.11",
   "benchmarkCohort": "v0.17.0-turbo.10",
   "sourceRef": "main",
   "upstream": {

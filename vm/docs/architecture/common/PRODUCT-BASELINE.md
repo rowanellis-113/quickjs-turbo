@@ -42,10 +42,18 @@
 
 - Full cohorts (including MSVC stock NG 2 MiB supplement, Apple M1, Android arm64-v8a, and WebAssembly `WASM32_TURBO`): [BENCHMARK-turbo.10.md](../../benchmarks/turbo.10/BENCHMARK-turbo.10.md)
 - Audit closures and 8-platform CI / Stability / Debugger / Test262 verification: [AUDIT-SUMMARY-turbo.10.md](../../benchmarks/turbo.10/AUDIT-SUMMARY-turbo.10.md) (historical `turbo.9` 21/21 matrix: [AUDIT-SUMMARY-turbo.9.md](../../benchmarks/turbo.9/AUDIT-SUMMARY-turbo.9.md))
-- Release notes (`v0.17.0-turbo.10`): [v0.17.0-turbo.10.md](../../releases/v0.17.0-turbo.10.md)
-- Release SDKs and checksums: [v0.17.0-turbo.10](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.10)
+- Release notes (`v0.17.0-turbo.11`): [v0.17.0-turbo.11.md](../../releases/v0.17.0-turbo.11.md) (previous: [v0.17.0-turbo.10.md](../../releases/v0.17.0-turbo.10.md))
+- Release SDKs and checksums: [v0.17.0-turbo.11](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.11)
 
 ## Release Verification
+
+### `v0.17.0-turbo.11` (`b9097c31` / `b9a0f49d`, Native VM Sanitizers, Wave 1–8B, 100 npm Suite & Multi-Arch GHCR Docker)
+
+- **CI** (11/11 jobs across all 8 platforms, Format/Receipts/DAG, rendered perf-site DOM & SDK consumers): [Run 48261394573](https://github.com/rowanellis-113/quickjs-turbo/actions/runs/48261394573) / [Run 48270402058](https://github.com/rowanellis-113/quickjs-turbo/actions/runs/48270402058)
+- **Debugger & CDP Inspector** (9/9 jobs across Linux x64/ARM64, Windows, macOS x64/ARM64, WASI serverless CDP, Debug/ASan/TSan): [Run 48273252875](https://github.com/rowanellis-113/quickjs-turbo/actions/runs/48273252875)
+- **Test262** (7/7 executed platforms passing): [Run 48273252710](https://github.com/rowanellis-113/quickjs-turbo/actions/runs/48273252710)
+- **Runtime Docker Image (GHCR)** (`linux/amd64` + `linux/arm64`, loopback WebSocket CDP smoke & multi-arch manifest): [Run 48276104852](https://github.com/rowanellis-113/quickjs-turbo/actions/runs/48276104852)
+- **Deploy Perf Site to GitHub Pages** (2/2 jobs + rendered DOM verification): [Run 48276104871](https://github.com/rowanellis-113/quickjs-turbo/actions/runs/48276104871)
 
 ### `v0.17.0-turbo.10` (`1f0c3e7a` / `924d2343`, 8-Platform Stability & Perf-Site Audit)
 

@@ -146,13 +146,13 @@ def build_native_svg(bench: dict, theme_name: str) -> str:
     ch = 148.0
     top_y = 34.0
 
-    latest_ver = bench.get("latestVersion", "v0.17.0-turbo.10")
+    cohort_ver = bench.get("benchmarkCohort") or bench.get("latestVersion", "v0.17.0-turbo.10")
     lines = [
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}" role="img" '
-        f'aria-label="QuickJS-Turbo {escape(latest_ver)} Linux x86-64 Benchmarks">',
+        f'aria-label="QuickJS-Turbo {escape(cohort_ver)} Linux x86-64 Benchmarks">',
         f'  <rect width="{w}" height="{h}" rx="12" fill="{t["bg"]}"/>',
         f'  <text x="{pad + 2}" y="22" fill="{t["text"]}" font-family="{FONT_SANS}" '
-        f'font-size="13" font-weight="700">QuickJS-Turbo ({escape(latest_ver)}) · Linux x86-64</text>',
+        f'font-size="13" font-weight="700">QuickJS-Turbo ({escape(cohort_ver)}) · Linux x86-64</text>',
         f'  <text x="{w - pad - 2}" y="22" fill="{t["muted"]}" font-family="{FONT_MONO}" '
         f'font-size="10.5" text-anchor="end">Ryzen 3 3300X · GCC 13.3 · 0 RWX · Zero JIT</text>',
     ]
