@@ -1,0 +1,10 @@
+.git
+.github
+.ruff_cache
+build
+dist
+perf-site
+test262
+*.log
+*.tar.gz
+*.zip

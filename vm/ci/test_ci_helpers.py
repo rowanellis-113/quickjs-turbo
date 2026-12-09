@@ -2045,6 +2045,18 @@ class DockerBenchEnvTests(unittest.TestCase):
         self.assertIn("interpreter-test-turbo_api", dbg_src)
         self.assertIn("api-test", dbg_src)
         self.assertIn("^upstream-api$", dbg_src)
+        docker_file = (repo_root / "vm" / "docker" / "Dockerfile").read_text(encoding="utf-8")
+        self.assertIn("ARG QJS_DEBUGGER=ON", docker_file)
+        self.assertIn("WORKDIR /work", docker_file)
+        self.assertIn('ENTRYPOINT ["/usr/local/bin/qjs"]', docker_file)
+        self.assertIn("EXPOSE 9229", docker_file)
+        docker_wf = (repo_root / ".github" / "workflows" / "docker-image.yml").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("linux/amd64", docker_wf)
+        self.assertIn("linux/arm64", docker_wf)
+        self.assertIn("--inspect-brk=0.0.0.0:9229", docker_wf)
+        self.assertIn("quickjs-turbo/", docker_wf)
         t262_src = (repo_root / ".github" / "workflows" / "test262.yml").read_text(encoding="utf-8")
         self.assertIn("linux-x86_64-asan-ubsan:", t262_src)
         fuzz_src = (repo_root / ".github" / "workflows" / "fuzz-continuous.yml").read_text(
