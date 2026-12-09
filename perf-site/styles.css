@@ -1632,35 +1632,6 @@ pre {
   flex-shrink: 0;
 }
 
-/* Capsid Strip */
-.capsid-strip {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 18px;
-  padding: 16px 20px;
-  border-radius: var(--radius);
-  background: linear-gradient(135deg, var(--cyan-soft), var(--accent-soft));
-  border: 1px solid var(--border);
-}
-
-.capsid-strip h3 {
-  margin: 0 0 2px;
-  font-size: 14.5px;
-}
-
-.capsid-strip p {
-  margin: 0;
-  font-size: 13px;
-  color: var(--text-muted);
-}
-
-.capsid-actions {
-  display: flex;
-  flex-shrink: 0;
-  gap: 8px;
-}
-
 /* Footer */
 .site-footer {
   border-top: 1px solid var(--border);
@@ -1709,10 +1680,6 @@ pre {
   .platform-stats.cols-4,
   .js17-highlights {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .capsid-strip {
-    flex-direction: column;
-    align-items: flex-start;
   }
 }
 
