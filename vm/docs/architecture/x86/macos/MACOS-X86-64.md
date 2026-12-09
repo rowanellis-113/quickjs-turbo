@@ -1,6 +1,6 @@
 # macOS x86-64 Native Mach-O ASM VM (`MACOS_X86_64`)
 
-The `v0.17.0-turbo.10` macOS x86-64 cohort was refreshed on real Intel Mac hardware (2026-12-07, `main@3081acec`, Darwin `THREAD_AFFINITY_POLICY` core-pinned) and integrated into `perf-site` and [macos-x86_64.md](../../../benchmarks/turbo.10/macos-x86_64.md). Release SDKs: [v0.17.0-turbo.10](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.10). Historical `v0.17.0-turbo.8`, `v0.17.0-turbo.5`, and `v0.15.1` runs remain dated below.
+The `v0.17.0-turbo.11` macOS x86-64 cohort (V8-v7, `micro56`, JetStream-17, and Real-World 100 npm Packages) was freshly measured on real Intel Mac hardware (2026-12-09, `main@6508eee`, [turbo.11/macos-x86_64.md](../../../benchmarks/turbo.11/macos-x86_64.md) · [turbo.11/macos-x86_64-realworld-npm100.md](../../../benchmarks/turbo.11/macos-x86_64-realworld-npm100.md)). The 8-platform `perf-site` cohort currently retains `v0.17.0-turbo.10` ([macos-x86_64.md](../../../benchmarks/turbo.10/macos-x86_64.md)). Release SDKs: [v0.17.0-turbo.10](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.10). Historical `v0.17.0-turbo.9`, `v0.17.0-turbo.8`, `v0.17.0-turbo.5`, and `v0.15.1` runs remain dated below.
 
 ## Overview
 
@@ -16,6 +16,16 @@ bash vm/tools/x86/macos/build/product-macos.sh build/macos-x86_64 out/sdk-macos-
 - **Apple Clang `indirectbr` codegen mitigation** (`vm/cmake/x86/macos/Interpreter.cmake`, `vm/CMakeLists.txt`): when `quickjs-linux-foundation.c` defines both `JS_LegacyCallInternal` and `JS_CVMResumeInternal` in the same TU, Apple Clang 15's pre-RA early tail duplication expands the shared `indirectbr` block across ~300 opcode blocks, causing `RAGreedy` to emit stack-to-stack copies across every opcode boundary (`21,742` vs `1,352` [`16.1×`] stack-addressing instructions in `_JS_LegacyCallInternal`; `10,310` vs `1,501` [`6.87×`] in `_JS_CVMResumeInternal`). Combined compiler-flag probing enables `-mllvm -tail-dup-indirect-size=4` and `-mllvm -tail-dup-placement-threshold=8` on `qjs_macos_core`, while `Release`/`MinSizeRel` builds enable `-fomit-frame-pointer` on `qjs-core`/`qjs` (preserving frame pointers in `Debug` and `RelWithDebInfo`).
 
 ## Verification & Benchmarks
+
+### `v0.17.0-turbo.11` Refresh (2026-12-09, `main@6508eee`, Apple Clang 15.0, Darwin 22.6.0, Core i5-7360U)
+
+- Full 6-engine same-host cohort ([turbo.11/macos-x86_64.md](../../../benchmarks/turbo.11/macos-x86_64.md) · [macos-x86_64.json](../../../benchmarks/turbo.11/macos-x86_64.json), `MacBookPro14,1`, Core i5-7360U, serial under `caffeinate -ims` with Darwin `THREAD_AFFINITY_POLICY` tag 1, alternating forward/reverse blocks):
+  - **V8-v7** (4 blocks): **`1,777.7`** (`density 1,782.8`; **`+0.78%`** vs same-session `v0.17.0-turbo.10` `1,763.9`, winning `7/8` subtests including `RegExp +1.34%`; `93.9%` of Node `v26.4.0 --jitless` `1,893.4` at `2.12×` lower peak RSS [`174.8` vs `370.3 MiB`]; `2.01×` stock NG `882.3` [`8/8`]; `1.70×` Bellard `1,042.8` [`8/8`]).
+  - **JetStream-17** (102/102 exact compat checks + 2 bench blocks): **`174.39 ms`** (`density 173.37 ms`; **`-1.51%`** vs `v0.17.0-turbo.10` `177.06 ms` [`11/17` wins]; `1.73×` stock NG `302.38 ms` [`17/17` sweep]; `1.56×` Bellard `272.02 ms` [`17/17` sweep]; `81.8%` of Node `v26.4.0 --jitless` `142.66 ms` [`4/17` wins: `crypto`, `bigint-noble-ed25519`, `lazy-collections`, `js-tokens`] at `7.57×` lower median peak RSS [`9.69` vs `73.37 MiB`, below stock NG's `10.43 MiB`]; `typescript-octane` peak RSS drops `-9.0%` [`159.85 -> 145.50 MiB`]).
+  - **`micro56`** (6 blocks): **`45.19 ns/op`** (`sort_bench 0.830`, `density 45.13 ns/op`; `96.0%` of Node `43.38 ns/op`, `1.75×` stock NG `79.06`, `1.65×` Bellard `74.43`).
+- Full 5-engine **Real-World npm 100** differential & performance cohort ([turbo.11/macos-x86_64-realworld-npm100.md](../../../benchmarks/turbo.11/macos-x86_64-realworld-npm100.md) · [macos-x86_64-realworld-npm100.json](../../../benchmarks/turbo.11/macos-x86_64-realworld-npm100.json), 2 alternating blocks, serial under `caffeinate -ims`, unpinned on Darwin):
+  - **Correctness**: **`100/100`** exact digest match vs Node.js oracle for `QuickJS-Turbo`, `PORTABLE`, and `QuickJS-NG 0.17.0` (`99/100` for `Bellard 2026-06-04` — `p-queue` fails on missing `DOMException`).
+  - **Performance & Memory**: **`44.54 ms`** geomean (`1.36×` stock NG `60.75 ms` [`95/100` wins], `1.20×` Bellard `54.22 ms` [`81/99` wins], `1.03×` `PORTABLE` `45.93 ms` [`53/100` wins], `70.8%` of Node `v26.4.0 --jitless` `31.53 ms` [`19/100` wins]) at **`3.2 MiB`** median peak RSS (**`15.9×`** lower than Node's `50.9 MiB`).
 
 ### `v0.17.0-turbo.9` Alignment & Refresh (2026-12-07, `main@3081acec`, Apple Clang 15.0, Darwin 22.6.0, Core i5-7360U)
 
