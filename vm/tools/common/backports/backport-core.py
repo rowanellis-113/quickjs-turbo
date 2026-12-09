@@ -1656,6 +1656,27 @@ if patched.count(hu_modfree_old) != 1:
     raise ValueError("js_free_module_def anchor changed")
 patched = patched.replace(hu_modfree_old, hu_modfree_new, 1)
 
+mod_rc_free_old = "    list_del(&m->link);\n    js_free(ctx, m);"
+mod_rc_free_new = (
+    "    list_del(&m->link); m->link.prev = NULL; m->link.next = NULL;\n"
+    "    if (--JS_REF_COUNT(m) <= 0) js_free_rt(ctx->rt, m);"
+)
+assert mod_rc_free_old.count("\n") == mod_rc_free_new.count("\n")
+if patched.count(mod_rc_free_old) != 1:
+    raise ValueError("js_free_module_def list_del anchor changed")
+patched = patched.replace(mod_rc_free_old, mod_rc_free_new, 1)
+
+mod_rc_tag_old = "    case JS_TAG_MODULE:\n        abort(); /* never freed here */\n        break;"
+mod_rc_tag_new = (
+    "    case JS_TAG_MODULE:\n"
+    "        { JSModuleDef *m_ = JS_VALUE_GET_PTR(v); if (m_->link.prev == NULL) js_free_rt(rt, m_); else JS_REF_COUNT(m_) = 1; }\n"
+    "        break;"
+)
+assert mod_rc_tag_old.count("\n") == mod_rc_tag_new.count("\n")
+if patched.count(mod_rc_tag_old) != 1:
+    raise ValueError("js_free_value_rt JS_TAG_MODULE anchor changed")
+patched = patched.replace(mod_rc_tag_old, mod_rc_tag_new, 1)
+
 hu_modrej_old = (
     "    module->eval_has_exception = true;\n"
     "    module->eval_exception = js_dup(error);\n"

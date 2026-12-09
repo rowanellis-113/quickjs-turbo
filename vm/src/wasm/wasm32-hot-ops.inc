@@ -1980,12 +1980,13 @@ static __attribute__((noinline)) JSValue qjs_wasm_hot_loop(QJSWasmFrame *wf)
                     QJS_COLD_OP(call_slow_op);
                     goto qjs_next_op;
                 }
+                pc = call_resume_pc;
                 wf->sf->cur_pc = call_resume_pc;
                 JS_ThrowStackOverflow(ctx);
                 QJS_COLD_EXC();
                 goto qjs_next_op;
             }
-            if (likely(mark + tot <= qjs_wasm_arena_buf + QJS_WASM_ARENA_BYTES)) {
+            if (likely(tot <= (size_t)((qjs_wasm_arena_buf + QJS_WASM_ARENA_BYTES) - mark))) {
                 ctx->interrupt_counter--;
                 if (unlikely(call_is_tail >= QJS_WASM_CALL_GETTER))
                     JS_REF_COUNT(p)++;
@@ -2073,10 +2074,30 @@ static __attribute__((noinline)) JSValue qjs_wasm_hot_loop(QJSWasmFrame *wf)
                 QJS_COLD_OP(call_slow_op);
                 goto qjs_next_op;
             }
-            wf->sf->cur_pc = call_resume_pc;
-            JS_ThrowStackOverflow(ctx);
-            QJS_COLD_EXC();
-            goto qjs_next_op;
+            if (call_is_tail == QJS_WASM_CALL_GETTER) {
+                const uint8_t *op_pc = pc - 1;
+                JSValue obj = sp[-1];
+                JSAtom atom = get_u32(pc);
+                pc += 4;
+                JSValue val = qjs_wasm_get_field_miss(ctx, b, wf->sf, op_pc, obj, atom);
+                qjs_wasm_free_fast(ctx, obj);
+                sp[-1] = val;
+                if (unlikely(JS_IsException(val)))
+                    QJS_COLD_EXC();
+                goto qjs_next_op;
+            }
+            {
+                const uint8_t *op_pc = pc - 1;
+                JSValue obj = sp[-2];
+                JSAtom atom = get_u32(pc);
+                pc += 4;
+                int ret = qjs_wasm_put_field_miss(ctx, b, wf->sf, op_pc, obj, atom, sp[-1]);
+                qjs_wasm_free_fast(ctx, obj);
+                sp -= 2;
+                if (unlikely(ret < 0))
+                    QJS_COLD_EXC();
+                goto qjs_next_op;
+            }
         }
 
     do_return_val:;

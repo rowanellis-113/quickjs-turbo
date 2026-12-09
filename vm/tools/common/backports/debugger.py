@@ -513,20 +513,6 @@ def core_overlay(patched: str, raw: str, root: Path, build_root: Path) -> str:
         "    qjs_debug_on_context_final_free(ctx); js_free_modules(ctx, JS_FREE_MODULE_ALL);",
         "JS_FreeContext final free hook",
     )
-    # Defer freeing JSModuleDef storage until any unsettled async-module reaction
-    # CFunctionData holding JS_TAG_MODULE is collected during JS_FreeContext/JS_RunGC.
-    patched = _replace_exact_lines(
-        patched,
-        "    list_del(&m->link);\n    js_free(ctx, m);",
-        "    list_del(&m->link);\n    if (--JS_REF_COUNT(m) <= 0) js_free_rt(ctx->rt, m);",
-        "js_free_module_def refcount guard",
-    )
-    patched = _replace_exact_lines(
-        patched,
-        "    case JS_TAG_MODULE:\n        abort(); /* never freed here */\n        break;",
-        "    case JS_TAG_MODULE:\n        js_free_rt(rt, JS_VALUE_GET_PTR(v));\n        break;",
-        "js_free_value_rt JS_TAG_MODULE free",
-    )
 
     # 4. Throw hook (single point of throw_seq allocation), internal exception-restore
     #    suppression (JS_IteratorClose & promise_reaction_job pass-through), & interrupt hook.

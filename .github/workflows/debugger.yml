@@ -42,7 +42,7 @@ jobs:
           cases=(debugger-core cdp-protocol)
           case "$MODE" in
             debug) opts=(-DCMAKE_BUILD_TYPE=Debug); targets=(qjs_exe); cases=(bytecode-dump-bounds) ;;
-            asan-ubsan) opts+=(-DQJS_ENABLE_ASAN=ON -DQJS_ENABLE_UBSAN=ON); targets+=(qjs_exe interpreter-test-arena_asan_poison); cases+=(bigint-boundaries arena-asan-default-bypass) ;;
+            asan-ubsan) opts+=(-DQJS_ENABLE_ASAN=ON -DQJS_ENABLE_UBSAN=ON); targets+=(qjs_exe interpreter-test-arena_asan_poison interpreter-test-turbo_api api-test); cases+=(bigint-boundaries arena-asan-default-bypass turbo-api) ;;
             tsan) opts+=(-DQJS_ENABLE_TSAN=ON) ;;
           esac
           cmake -S vm -B build/check -G Ninja "${opts[@]}" -DQJS_FRAME_BACKEND=PORTABLE \
@@ -55,6 +55,9 @@ jobs:
           for name in "${cases[@]}"; do
             "${runner[@]}" ctest --test-dir build/check --output-on-failure --no-tests=error -R "^interpreter-${name}$"
           done
+          if [[ "$MODE" == asan-ubsan ]]; then
+            "${runner[@]}" ctest --test-dir build/check --output-on-failure --no-tests=error -R "^upstream-api$"
+          fi
 
   debugger:
     strategy:

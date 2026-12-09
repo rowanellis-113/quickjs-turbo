@@ -277,6 +277,78 @@ int main(void)
                  "arena_unwind.js");
     assert(r3 == 42);
 
+    /* 5. Wide-frame getter/setter fallback beyond 256 KiB fast arena while honoring rt->stack_size */
+    JS_SetMaxStackSize(rt, 512 * 1024);
+    int32_t r4 = eval_i32(
+        ctx,
+        "(function() {"
+        "  const n = 2200;"
+        "  const locals = 'var ' + Array.from({length: n}, (_, i) => 'v' + i).join(',') + ';';"
+        "  const holder = { seed: 40 };"
+        "  const acc = Function(locals + 'return this.seed + 2;');"
+        "  const set = Function('v', locals + 'this.seed = v - 2;');"
+        "  const badGet = Function(locals + 'throw new TypeError(\"wide-get-err\");');"
+        "  const badSet = Function('v', locals + 'throw new TypeError(\"wide-set-err:\" + v);');"
+        "  Object.defineProperty(holder, 'value', { get: acc, set: set });"
+        "  Object.defineProperty(holder, 'boom', { get: badGet, set: badSet });"
+        "  function read(o) { return o.value; }"
+        "  function write(o) { o.seed = 0; o.value = 42; return o.seed + 2; }"
+        "  function ordinary(o) { return acc.call(o); }"
+        "  function readBoom(o) { return o.boom; }"
+        "  function writeBoom(o) { o.boom = 7; return 0; }"
+        "  const descend = Function('d', 'cb', 'o', locals +"
+        "    'if (d === 0) return cb(o); return 0 + __qjs_descend(d - 1, cb, o);');"
+        "  globalThis.__qjs_descend = descend;"
+        "  for (const fn of [read, write, ordinary]) {"
+        "    for (let i = 0; i < 80; i++) fn(holder);"
+        "    for (const depth of [0, 12, 13, 14, 15, 16]) {"
+        "      const got = descend(depth, fn, holder);"
+        "      if (got !== 42) throw new Error('accessor-depth:' + depth + ':' + got);"
+        "    }"
+        "  }"
+        "  for (let i = 0; i < 8; i++) {"
+        "    try { readBoom(holder); } catch (e) {}"
+        "    try { writeBoom(holder); } catch (e) {}"
+        "  }"
+        "  let gErr = '', sErr = '';"
+        "  try { descend(15, readBoom, holder); } catch (e) { gErr = e.message; }"
+        "  try { descend(15, writeBoom, holder); } catch (e) { sErr = e.message; }"
+        "  if (gErr !== 'wide-get-err' || sErr !== 'wide-set-err:7')"
+        "    throw new Error('accessor-exc:' + gErr + '|' + sErr);"
+        "  let overflowed = false;"
+        "  const deepRec = Function('o', locals + 'return o.self;');"
+        "  const loopObj = {};"
+        "  Object.defineProperty(loopObj, 'self', { get: function() { return deepRec(this); } });"
+        "  try { loopObj.self; } catch (e) { overflowed = e instanceof RangeError; }"
+        "  delete globalThis.__qjs_descend;"
+        "  return overflowed ? 42 : 0;"
+        "})();",
+        "arena_accessor_fallback.js");
+    assert(r4 == 42);
+
+    JS_SetMaxStackSize(rt, 128 * 1024);
+    int32_t r5 = eval_i32(
+        ctx,
+        "(function() {"
+        "  const n = 2200;"
+        "  const locals = 'var ' + Array.from({length: n}, (_, i) => 'v' + i).join(',') + ';';"
+        "  const holder = { seed: 40 };"
+        "  const acc = Function(locals + 'return this.seed + 2;');"
+        "  Object.defineProperty(holder, 'value', { get: acc });"
+        "  function read(o) { return o.value; }"
+        "  for (let i = 0; i < 8; i++) read(holder);"
+        "  const descend = Function('d', 'cb', 'o', locals +"
+        "    'if (d === 0) return cb(o); return 0 + __qjs_descend128(d - 1, cb, o);');"
+        "  globalThis.__qjs_descend128 = descend;"
+        "  let caught = false;"
+        "  try { descend(8, read, holder); } catch (e) { caught = e instanceof RangeError; }"
+        "  delete globalThis.__qjs_descend128;"
+        "  return caught ? 42 : 0;"
+        "})();",
+        "arena_accessor_small_limit.js");
+    assert(r5 == 42);
+    JS_SetMaxStackSize(rt, 256 * 1024);
+
     JS_FreeContext(ctx);
     JS_FreeRuntime(rt);
     assert(stats.live_allocs == 0 && stats.live_bytes == 0);

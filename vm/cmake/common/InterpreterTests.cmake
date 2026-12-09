@@ -1172,8 +1172,18 @@ endif()
 add_executable(interpreter-test-turbo_api tests/common/test_turbo_api.c)
 target_compile_features(interpreter-test-turbo_api PRIVATE c_std_11)
 target_link_libraries(interpreter-test-turbo_api PRIVATE quickjs-turbo::qjs)
-add_test(NAME interpreter-turbo-api COMMAND interpreter-test-turbo_api)
-set_tests_properties(interpreter-turbo-api PROPERTIES PASS_REGULAR_EXPRESSION "TURBO_API_PASS")
+if(Python3_EXECUTABLE)
+    add_test(
+        NAME interpreter-turbo-api
+        COMMAND
+            "${Python3_EXECUTABLE}" -B
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/stability/run_stability_test.py"
+            --expect-regex "TURBO_API_PASS" -- ${CMAKE_CROSSCOMPILING_EMULATOR}
+            "$<TARGET_FILE:interpreter-test-turbo_api>")
+else()
+    add_test(NAME interpreter-turbo-api COMMAND interpreter-test-turbo_api)
+    set_tests_properties(interpreter-turbo-api PROPERTIES PASS_REGULAR_EXPRESSION "TURBO_API_PASS")
+endif()
 if(Python3_EXECUTABLE
    AND NOT EMSCRIPTEN
    AND NOT CMAKE_SYSTEM_NAME STREQUAL "WASI")

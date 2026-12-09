@@ -238,6 +238,26 @@ def generate(source):
         ],
     )
     edit(
+        "JS_ReadModule",
+        [
+            (
+                "    JSContext *ctx = s->ctx;\n    JSValue obj;\n    JSModuleDef *m = NULL;",
+                "    JSContext *ctx = s->ctx;\n    JSModuleDef *m = NULL;",
+            ),
+            (
+                "    obj = js_dup(JS_MKPTR(JS_TAG_MODULE, m));\n"
+                "    if (bc_get_leb128_int(s, &m->req_module_entries_count))\n"
+                "        goto fail;\n"
+                "    obj = JS_NewModuleValue(ctx, m);",
+                "    if (bc_get_leb128_int(s, &m->req_module_entries_count))\n        goto fail;",
+            ),
+            (
+                "    return obj;\n fail:",
+                "    return JS_NewModuleValue(ctx, m);\n fail:",
+            ),
+        ],
+    )
+    edit(
         "JS_ReadRegExp",
         [
             (

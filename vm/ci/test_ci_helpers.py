@@ -2042,6 +2042,9 @@ class DockerBenchEnvTests(unittest.TestCase):
         self.assertIn("fuzz_gc_graph", stab_src)
         dbg_src = (repo_root / ".github" / "workflows" / "debugger.yml").read_text(encoding="utf-8")
         self.assertIn("arena-asan-default-bypass", dbg_src)
+        self.assertIn("interpreter-test-turbo_api", dbg_src)
+        self.assertIn("api-test", dbg_src)
+        self.assertIn("^upstream-api$", dbg_src)
         t262_src = (repo_root / ".github" / "workflows" / "test262.yml").read_text(encoding="utf-8")
         self.assertIn("linux-x86_64-asan-ubsan:", t262_src)
         fuzz_src = (repo_root / ".github" / "workflows" / "fuzz-continuous.yml").read_text(
@@ -2067,6 +2070,7 @@ class DockerBenchEnvTests(unittest.TestCase):
         self.assertIn('HYBRID_GC \\\\{\\"mode\\":${hybrid_expected_mode},', tests_cmake)
         self.assertIn("ARENA_ASAN_POISON_OK host_mallocs=[1-4]", tests_cmake)
         self.assertIn("ARENA_ASAN_DEFAULT_BYPASS_OK host_mallocs=[0-9]+", tests_cmake)
+        self.assertIn('--expect-regex "TURBO_API_PASS" --', tests_cmake)
         self.assertIn("interpreter-arena-asan-default-bypass", tests_cmake)
         self.assertIn("interpreter-arena-asan-hybrid-gc-trap", tests_cmake)
         self.assertIn("interpreter-arena-asan-double-free-trap", tests_cmake)
