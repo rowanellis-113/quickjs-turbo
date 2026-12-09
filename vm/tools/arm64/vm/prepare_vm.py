@@ -109,6 +109,80 @@ for name in (
     HOT[name] = name
 
 
+def apply_elf_bti_landing_pads(out: Path, receipt: dict) -> None:
+    """Inject ARMv8.5-A BTI landing pads on all indirect-branch targets in ELF64 VM ASM.
+
+    All instructions are guarded by #if defined(__ARM_FEATURE_BTI_DEFAULT) && __ARM_FEATURE_BTI_DEFAULT
+    so baseline non-BTI builds emit zero extra bytes, while -mbranch-protection=bti/standard builds
+    satisfy hardware PROT_BTI enforcement on every br x10 / br x12 / br x1 / br x3 / blr target.
+    """
+    target = out / "interpreter-aarch64-number-dataflow.S"
+    text = target.read_text(encoding="utf-8")
+
+    bti_j_targets = set()
+    for tbl_name in (
+        "interpreter-aarch64-dispatch.inc",
+        "interpreter-aarch64-publication-tables.inc",
+    ):
+        tbl_path = out / tbl_name
+        if tbl_path.is_file():
+            tbl_text = tbl_path.read_text(encoding="utf-8")
+            bti_j_targets.update(re.findall(r"^\s*\.word\s+(\.\w+)\s*-", tbl_text, re.M))
+    bti_j_targets.update(re.findall(r"^\s*\.quad\s+(\.\w+)\s*$", text, re.M))
+    bti_j_targets.update(re.findall(r"^\s*adrp\s+x12,\s*(\.\w+)\s*$", text, re.M))
+
+    bti_j_guard = (
+        "#if defined(__ARM_FEATURE_BTI_DEFAULT) && __ARM_FEATURE_BTI_DEFAULT\n"
+        "    hint #36\n"
+        "#endif\n"
+    )
+    bti_c_guard = (
+        "#if defined(__ARM_FEATURE_BTI_DEFAULT) && __ARM_FEATURE_BTI_DEFAULT\n"
+        "    hint #34\n"
+        "#endif\n"
+    )
+
+    # Patch GAS macros that emit `.L\name:` dispatch-table labels (e.g. ARM_GOTO, ARM_IF,
+    # ARM_INT_COMPARE, ARM_SLOT_STORE, ARM_REF_SLOT, ARM_CHECKED_LOCAL) and record the
+    # labels they generate so coverage verification remains strictly fail-closed.
+    macro_labels = set()
+    macro_names = []
+    for m in re.finditer(r"(?m)^\.macro\s+(\w+)\b[^\n]*\n(.*?)^\.endm\b", text, re.S):
+        if re.search(r"(?m)^\.L\\name:\s*$", m.group(2)):
+            macro_names.append(m.group(1))
+    if macro_names:
+        inv_re = re.compile(
+            r"(?m)^\s*(?:" + "|".join(re.escape(n) for n in macro_names) + r")\s+(\w+)\b"
+        )
+        for m in inv_re.finditer(text):
+            macro_labels.add(".L" + m.group(1))
+        text = re.sub(r"(?m)^(\.L\\name:\n)", r"\1" + bti_j_guard, text)
+
+    missing = []
+    for lbl in sorted(bti_j_targets):
+        pat = re.compile(rf"(?m)^({re.escape(lbl)}:\n)")
+        text, count = pat.subn(r"\1" + bti_j_guard, text)
+        if count == 0 and lbl not in macro_labels:
+            missing.append((lbl, count))
+    if missing:
+        raise ValueError(f"BTI landing-pad label mismatch: {missing[:10]}")
+
+    cvm_anchor = "JS_CVMRunFastSegment:\n    .cfi_startproc\n"
+    if cvm_anchor in text:
+        text = text.replace(cvm_anchor, cvm_anchor + bti_c_guard, 1)
+
+    text = "#define QJS_AARCH64_BTI_PATCHED 1\n" + text
+    target.write_text(text, encoding="utf-8", newline="\n")
+
+    new_sha = sha(target)
+    receipt["number_dataflow"]["generated_sha256"] = new_sha
+    nd_path = out / "NUMBER-DATAFLOW.json"
+    if nd_path.is_file():
+        nd_obj = json.loads(nd_path.read_text(encoding="utf-8"))
+        nd_obj["generated_sha256"] = new_sha
+        nd_path.write_text(json.dumps(nd_obj, indent=2) + "\n", encoding="utf-8", newline="\n")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--number-dataflow", action="store_true")
@@ -371,16 +445,15 @@ def main():
 
     os_guard = (
         "#if !defined(__aarch64__) || !defined(__APPLE__) || !defined(__LP64__) || __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__\n"
-        "#error macOS ARM64 LE LP64 required\n#endif"
+        "#error macOS ARM64 LE LP64 required\n#endif\n"
+        "#if defined(__ARM_FEATURE_BTI_DEFAULT) || defined(__ARM_FEATURE_PAC_DEFAULT)\n"
+        "#error BTI/PAC register executor is not qualified yet on macOS\n#endif"
         if is_macos
         else "#if !defined(__aarch64__) || !defined(__linux__) || !defined(__LP64__) || __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__\n"
         "#error Linux AArch64 LE LP64 required\n#endif"
     )
     checks = f"""
 {os_guard}
-#if defined(__ARM_FEATURE_BTI_DEFAULT) || defined(__ARM_FEATURE_PAC_DEFAULT)
-#error BTI/PAC register executor is not qualified yet
-#endif
 _Static_assert(sizeof(JSValue)==16 && offsetof(JSValue,tag)==8, "AArch64 value representation");
 _Static_assert(sizeof(JSVarRef *)==8, "Actual AArch64 capture pointer size");
 #include <float.h>
@@ -1491,6 +1564,8 @@ FRAME_CODE int JS_FrameAArch64FinishCall(JSFrameRegisterState *state)
         from arm64.vm.specialize import specialize as specialize_fast_vm
 
         receipt["fast_vm"] = specialize_fast_vm(source, out, True, receipt)
+    if a.target_os == "linux" and a.number_dataflow:
+        apply_elf_bti_landing_pads(out, receipt)
     put(out / "VM.json", json.dumps(receipt, indent=2) + "\n")
     print(
         "AARCH64_REGISTER_TIER_GENERATED",

@@ -116,6 +116,7 @@ target_link_libraries(your_app PRIVATE quickjs-turbo::qjs)
 - Host LTO (`-flto`, `/GL`) stays enabled for the application; native ASM/bridge objects isolate `-fno-lto` / `/GL-` locally on `qjs` / `qjs-core`.
 - When built with `-DQJS_DEBUGGER=ON`, two additional CMake targets are exported: `quickjs-turbo::qjs-cdp-core` (serverless JSON-RPC CDP protocol engine with zero sockets/threads) and `quickjs-turbo::qjs-cdp` (adds the built-in HTTP/WebSocket inspector server). See [CDP-DEBUGGING.md](CDP-DEBUGGING.md).
 - Use `#include "quickjs-turbo.h"` for additive embedder controls and helpers without `getenv()`: `QJS_TurboOptionsInit`, `QJS_SetTurboDefaults`, `QJS_GetTurboDefaults`, `JS_SetRuntimeTurboOptions`, `JS_PurgePropertyIC`, `QJS_GetTurboInfo`, `QJS_GetDateValue`, `QJS_NewArrayBufferAlias`, `JS_IsHardUnwindActive`, and `JS_ConsumeHardUnwindException`.
+- Diagnostic `QJS_DISABLE_*` environment variables use **presence semantics** (`getenv(name) != NULL`, including `=0` or empty string; unset the variable to re-enable). Production embedders wanting explicit typed `ON`/`OFF` controls should use `QJS_SetTurboDefaults()` / `JS_SetRuntimeTurboOptions()` instead of environment variables.
 - Since `v0.17.0-turbo.7`, `QJS_REALM_ISOLATION` defaults to `ON`. A pre-generated SDK must match the consumer setting (bundles produced before this option use `OFF`).
 
 ## Offline Python-Free Builds (`QJS_USE_PREGEN_ASM`)

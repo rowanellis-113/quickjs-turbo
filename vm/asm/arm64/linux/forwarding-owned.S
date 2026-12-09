@@ -270,6 +270,9 @@
 .type JS_AArch64ForwardOwnedTry,%function
 JS_AArch64ForwardOwnedTry:
 .cfi_startproc
+#if defined(__ARM_FEATURE_BTI_DEFAULT) && __ARM_FEATURE_BTI_DEFAULT
+    hint #34
+#endif
     ldr w4, [x1, #ARM_OFF_JSFunctionBytecode_byte_code_len]
     cmp w4, #4
     b.hi JS_AArch64ForwardOwnedGeneral
@@ -285,6 +288,9 @@ JS_AArch64ForwardOwnedTry:
 // Compact single-wrapper descriptors share the original prepared executor.
     b JS_AArch64CallPrepareOne
 JS_AArch64ForwardOwnedGeneral:
+#if defined(__ARM_FEATURE_BTI_DEFAULT) && __ARM_FEATURE_BTI_DEFAULT
+    hint #34
+#endif
     adrp x4, JS_FrameCallForwardOwnedControl
     ldrb w4, [x4, :lo12:JS_FrameCallForwardOwnedControl]
     cmp w4, #1
@@ -296,6 +302,9 @@ JS_AArch64ForwardOwnedGeneral:
     ldrb w4, [x1, #ARM_FRAME_KIND_OFFSET]
     tbnz w4, #1, .Lff_owned_borrow
 JS_AArch64ForwardOwnedCopy:
+#if defined(__ARM_FEATURE_BTI_DEFAULT) && __ARM_FEATURE_BTI_DEFAULT
+    hint #34
+#endif
     FORWARD_CHILD 0
 .Lff_owned_borrow:
     b JS_AArch64ForwardBorrowTry
@@ -310,6 +319,9 @@ JS_AArch64ForwardOwnedCopy:
 .type JS_AArch64ForwardBorrowTry,%function
 JS_AArch64ForwardBorrowTry:
 .cfi_startproc
+#if defined(__ARM_FEATURE_BTI_DEFAULT) && __ARM_FEATURE_BTI_DEFAULT
+    hint #34
+#endif
     adrp x4, JS_FrameCallForwardBorrowControl
     ldrb w4, [x4, :lo12:JS_FrameCallForwardBorrowControl]
     cmp w4, #1
@@ -338,6 +350,9 @@ JS_AArch64ForwardBorrowTry:
 .type JS_AArch64ForwardBorrowMissingTry,%function
 JS_AArch64ForwardBorrowMissingTry:
 .cfi_startproc
+#if defined(__ARM_FEATURE_BTI_DEFAULT) && __ARM_FEATURE_BTI_DEFAULT
+    hint #34
+#endif
     adrp x4, JS_FrameCallForwardBorrowMissingControl
     ldrb w4, [x4, :lo12:JS_FrameCallForwardBorrowMissingControl]
     cmp w4, #1
@@ -374,3 +389,6 @@ JS_AArch64ForwardBorrowMissingTry:
 .purgem FORWARD_CHILD
 #endif
 .section .note.GNU-stack,"",%progbits
+#if defined(__ELF__)
+#include "asm/arm64/linux/bti-pac-note.inc"
+#endif

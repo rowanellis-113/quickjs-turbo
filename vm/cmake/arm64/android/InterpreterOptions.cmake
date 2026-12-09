@@ -74,12 +74,12 @@ if(NOT frame_unavailable)
             "${CMAKE_REQUIRED_FLAGS} ${CMAKE_C_FLAGS_${_qjs_android_build_type_upper}}")
     endif()
     check_c_source_compiles(
-        "#if !defined(__aarch64__) || !defined(__ANDROID__) || !defined(__LP64__) || __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__\n#error Android AArch64 LE LP64 required\n#endif\n#if defined(__ARM_FEATURE_BTI_DEFAULT) || defined(__ARM_FEATURE_PAC_DEFAULT)\n#error BTI/PAC not qualified\n#endif\n#if !defined(NDEBUG) || defined(DUMP_LEAKS) || defined(ENABLE_DUMPS)\n#error Release NDEBUG JSString layout (24B) required\n#endif\nint main(void){return 0;}"
+        "#if !defined(__aarch64__) || !defined(__ANDROID__) || !defined(__LP64__) || __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__\n#error Android AArch64 LE LP64 required\n#endif\n#if !defined(NDEBUG) || defined(DUMP_LEAKS) || defined(ENABLE_DUMPS)\n#error Release NDEBUG JSString layout (24B) required\n#endif\nint main(void){return 0;}"
         QJS_ANDROID_ARM64_VM_TARGET)
     set(CMAKE_REQUIRED_FLAGS "${_qjs_saved_required_flags}")
     if(NOT QJS_ANDROID_ARM64_VM_TARGET)
         set(frame_unavailable
-            "ANDROID_ARM64 requires an Android AArch64 LE LP64 NDK Clang NDEBUG target (sizeof(JSString)==24) without BTI/PAC"
+            "ANDROID_ARM64 requires an Android AArch64 LE LP64 NDK Clang NDEBUG target (sizeof(JSString)==24)"
         )
     endif()
     if(NOT QJS_USE_PREGEN_ASM)

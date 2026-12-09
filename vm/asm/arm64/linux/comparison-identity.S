@@ -8,6 +8,9 @@
 .type JS_LinuxStrictIdentityLeaf,%function
 JS_LinuxStrictIdentityLeaf:
 .cfi_startproc
+#if defined(__ARM_FEATURE_BTI_DEFAULT) && __ARM_FEATURE_BTI_DEFAULT
+    hint #34
+#endif
     ldp x3, x4, [x1, #-32]
     ldp x5, x6, [x1, #-16]
     cmp x4, x6
@@ -65,3 +68,6 @@ JS_LinuxStrictIdentityLeaf:
 .size JS_LinuxStrictIdentityLeaf,.-JS_LinuxStrictIdentityLeaf
 #endif
 .section .note.GNU-stack,"",%progbits
+#if defined(__ELF__)
+#include "asm/arm64/linux/bti-pac-note.inc"
+#endif
