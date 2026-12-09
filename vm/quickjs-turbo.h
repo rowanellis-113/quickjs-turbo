@@ -88,7 +88,13 @@ static inline void QJS_TurboOptionsInit(QJSTurboOptions *opts)
 JS_EXTERN int QJS_SetTurboDefaults(const QJSTurboOptions *opts);
 JS_EXTERN void QJS_GetTurboDefaults(QJSTurboOptions *opts);
 
-/* Configure per-runtime turbo options (property_ic, property_ic_warmup, frame_backend).
+/* Configure per-runtime turbo options (property_ic, property_ic_warmup, frame_backend,
+ * hybrid_gc, binding_cell). Process-wide own_bytecode_tail must be left as
+ * QJS_TURBO_DEFAULT here and configured via QJS_SetTurboDefaults().
+ * Note on hot-toggling binding_cell: ON->OFF invalidates cached cells immediately and
+ * OFF->ON re-learns global read sites on subsequent calls; however, already-warmed global
+ * write sites (OP_put_var) on an existing IC slab remain on hash fallback after an
+ * ON->OFF->ON cycle until idle slabs are rebuilt (e.g. via JS_PurgePropertyIC(rt)).
  * Returns 0 on success, < 0 on invalid arguments. */
 JS_EXTERN int JS_SetRuntimeTurboOptions(JSRuntime *rt, const QJSTurboOptions *opts);
 
@@ -97,6 +103,8 @@ JS_EXTERN int JS_SetRuntimeTurboOptions(JSRuntime *rt, const QJSTurboOptions *op
 JS_EXTERN size_t JS_PurgePropertyIC(JSRuntime *rt);
 
 /* Structured read-only diagnostics. rt may be NULL for process-level info.
+ * Callers should initialize info->struct_size = sizeof(*info) (or 0 for exact
+ * header-matched builds); the implementation never writes past info->struct_size.
  * Returns 0 on success, < 0 on invalid arguments. */
 JS_EXTERN int QJS_GetTurboInfo(JSRuntime *rt, QJSTurboInfo *info);
 

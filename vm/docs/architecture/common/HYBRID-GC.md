@@ -30,6 +30,9 @@ QuickJS-Turbo retains QuickJS's deterministic immediate reference counting while
 | `QJS_DISABLE_FAST_RC=1` | Disable iterative tree free, pool-size fast path, and VM leaf drops |
 | `QJS_HYBRID_GC_REPORT=1` | Print JSON GC statistics to `stderr` at teardown |
 
+> [!NOTE]
+> Like all diagnostic `QJS_DISABLE_*` controls, these variables use **presence semantics** (`getenv(name) != NULL`, including `=0`); unset the variable to re-enable, or use `QJS_SetTurboDefaults()` / `JS_SetRuntimeTurboOptions()` in `quickjs-turbo.h` for explicit typed `ON`/`OFF` configuration.
+
 ## Measured Impact (Reference Linux x86-64 Host)
 
 - Full-heap trial-deletion scans on V8-v7 reduced **85.8%** (`600 → 85`).

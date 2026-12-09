@@ -13,6 +13,9 @@
 .type JS_AArch64ForwardProbe,%function
 JS_AArch64ForwardProbe:
 .cfi_startproc
+#if defined(__ARM_FEATURE_BTI_DEFAULT) && __ARM_FEATURE_BTI_DEFAULT
+    hint #34
+#endif
 #if ARM_HAS_ARGUMENTS
 // Source GNU argument .call filter,actual target constants. The complete
 // C owner below retains logical wrappers,realm polls and rollback.
@@ -115,6 +118,14 @@ JS_AArch64ForwardProbe:
 .Larguments_forward_try:
 // AAPCS64 caller-owned lease,not a Win home area. The outer probe lease
 // remains untouched for a declining original native/typed producer.
+#if defined(__ARM_FEATURE_PAC_DEFAULT) && (__ARM_FEATURE_PAC_DEFAULT & 2)
+    hint #27
+.cfi_b_key_frame
+.cfi_negate_ra_state
+#elif defined(__ARM_FEATURE_PAC_DEFAULT) && (__ARM_FEATURE_PAC_DEFAULT & 1)
+    hint #25
+.cfi_negate_ra_state
+#endif
     stp x0, x30, [sp, #-16]!
 .cfi_adjust_cfa_offset 16
 .cfi_offset 30, -8
@@ -122,6 +133,13 @@ JS_AArch64ForwardProbe:
     ldp x9, x30, [sp], #16
 .cfi_adjust_cfa_offset -16
 .cfi_restore 30
+#if defined(__ARM_FEATURE_PAC_DEFAULT) && (__ARM_FEATURE_PAC_DEFAULT & 2)
+    hint #31
+.cfi_negate_ra_state
+#elif defined(__ARM_FEATURE_PAC_DEFAULT) && (__ARM_FEATURE_PAC_DEFAULT & 1)
+    hint #29
+.cfi_negate_ra_state
+#endif
     cbz w0, .Larguments_forward_original
     ret
 .Larguments_forward_original:
@@ -325,3 +343,6 @@ JS_AArch64ForwardProbe:
 .size JS_AArch64ForwardProbe,.-JS_AArch64ForwardProbe
 #endif
 .section .note.GNU-stack,"",%progbits
+#if defined(__ELF__)
+#include "asm/arm64/linux/bti-pac-note.inc"
+#endif

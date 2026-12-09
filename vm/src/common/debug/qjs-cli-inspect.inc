@@ -135,7 +135,9 @@ static int qjs_cli_inspect_start(JSRuntime *rt, JSContext *ctx, int inspect_mode
         QJSCdpServerOptions opts;
 
         if (qjs_cli_parse_inspect_spec(inspect_spec, host_buf, sizeof(host_buf), &port) < 0) {
-            fprintf(stderr, "qjs: invalid inspector address '%s'\n",
+            fprintf(stderr,
+                    "qjs: invalid inspector address '%s' (expected [host:]port, host, or "
+                    "[ipv6][:port] such as [::1]:9229)\n",
                     inspect_spec ? inspect_spec : "");
             return -1;
         }

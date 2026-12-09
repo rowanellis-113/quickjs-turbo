@@ -427,7 +427,7 @@ static void test_cross_thread_and_turbo_options(void)
     /* 2B: Detach inside active JS_CallInternalDebug frames + update JS_SetRuntimeTurboOptions,
      *     verify unwinding old frames NEVER overwrites the host's post-detach setting! */
     {
-        QJSTurboInfo info;
+        QJSTurboInfo info = {0};
         CHECK(QJS_GetTurboInfo(rt, &info) == 0);
         if (info.native_vm_compiled) {
             /* Start with native ON -> attach -> detach mid-stack & set OFF -> unwind -> stays OFF. */
@@ -3677,7 +3677,7 @@ static void test_m4_profiler_and_heap_snapshot(void)
     {
         JSRuntime *rt = JS_NewRuntime();
         JSContext *ctx = JS_NewContext(rt);
-        QJSTurboInfo ti0, ti1, ti2;
+        QJSTurboInfo ti0 = {0}, ti1 = {0}, ti2 = {0};
         QJSDebugCallbacks cbs;
         M4SampleState st;
         QJSDebugSignal *sig;
@@ -4075,7 +4075,7 @@ static void test_turbo_fastpath_attach_detach_matrix(void)
     JSRuntime *rt = JS_NewRuntime();
     JSContext *ctx = JS_NewContext(rt);
     QJSDebugScriptRegistry *reg = QJS_DebugRetainScripts(rt);
-    QJSTurboInfo ti0, ti1, ti2;
+    QJSTurboInfo ti0 = {0}, ti1 = {0}, ti2 = {0};
     QJSDebugCallbacks cbs;
     FastPathDebugState st;
     JSValue v;

@@ -147,7 +147,7 @@ int main(void)
     assert(rt != NULL);
     JS_SetMaxStackSize(rt, 65536);
 
-    QJSTurboInfo info;
+    QJSTurboInfo info = {0};
     assert(QJS_GetTurboInfo(rt, &info) == 0);
 #if defined(QJS_TURBO_BACKEND_ID) && (QJS_TURBO_BACKEND_ID == 7) &&                                \
     !((defined(QJS_WASM_FALLBACK_PORTABLE) && QJS_WASM_FALLBACK_PORTABLE) ||                       \

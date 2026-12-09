@@ -7,11 +7,11 @@ Current pinned base: **QuickJS-NG `0.17.0`** (`7b5f588e0f9b643e2996f291bfc861abe
 
 ## Prerequisites
 
-All native platforms require **CMake 3.20+**, **Ninja**, **Python 3.9+** (3.10+ recommended), and a 64-bit C11 compiler:
+All native platforms require **CMake 3.20+**, **Ninja**, **Python 3.10+** (zero Python required when building from an exported `QJS_USE_PREGEN_ASM=ON` bundle), and a 64-bit C11 compiler:
 
 | Target | Backend | Toolchain Requirements |
 | --- | --- | --- |
-| Linux `x86-64` | `LINUX_X86_64` | GCC 13/14+ or Clang (`glibc` / `musl`), GNU binutils (`readelf`, `objdump`, `as`) |
+| Linux `x86-64` | `LINUX_X86_64` | GCC 13/14+ (`glibc` / `musl`), GNU binutils (`readelf`, `objdump`, `as`) |
 | Linux `ARM64` | `LINUX_AARCH64` | Native GCC 13/14+ or `aarch64-linux-gnu-gcc` + `qemu-aarch64` (`qemu-user`) for cross-testing |
 | Android `arm64-v8a` | `ANDROID_ARM64` | Android NDK r26+ (CI: r29) Clang + Bionic (`ANDROID_NDK_HOME`; `PORTABLE` on `armeabi-v7a`, `x86_64`, `x86`). See [ANDROID-NDK.md](ANDROID-NDK.md) |
 | macOS `x86-64` | `MACOS_X86_64` | Apple Clang 15+, Xcode Command Line Tools (`otool`, `dwarfdump`). See [MACOS-X86-64.md](../x86/macos/MACOS-X86-64.md) |
@@ -19,7 +19,7 @@ All native platforms require **CMake 3.20+**, **Ninja**, **Python 3.9+** (3.10+ 
 | Windows `x86-64` | `WIN_X86_64` | MSVC 19+ (`cl` + `ml64`), LLVM `clang-cl`, or MinGW-w64 GCC 13+ (zero GNU binutils required for MSVC/`clang-cl`; keep MinGW `bin/` first on `PATH` so 32-bit `libwinpthread-1.dll` cannot shadow 64-bit DLLs). See [WIN-X86-64.md](../x86/win64/WIN-X86-64.md) |
 | WebAssembly `wasm32` | `WASM32_TURBO` | `wasi-sdk` (`wasm32-wasip1`, Clang + WASI sysroot) or Emscripten (`emcmake`). See [WASM32-TURBO.md](../wasm/WASM32-TURBO.md) |
 
-`QJS_FRAME_BACKEND=AUTO` (default) selects the native register-frame ASM VM on supported targets (including `MACOS_ARM64`, `MACOS_X86_64`, `ANDROID_ARM64`, and `WASM32_TURBO`) and automatically falls back to `PORTABLE` C for single-pass multi-arch fat builds, shared libraries, default `Debug` builds without `-DNDEBUG` (40-byte `JSString`, on both `arm64` and `x86_64`; single-config `x86_64` `Debug` with explicit `-DNDEBUG` keeps `MACOS_X86_64`), sanitizers (`ASan`/`UBSan`/`TSan`/`MSan`/Fuzz), and `FORCE_GC_AT_MALLOC`. Strict backend names fail at configure time if prerequisites are missing.
+`QJS_FRAME_BACKEND=AUTO` (default for `-S .`, `-S vm`, and `add_subdirectory(.../vm)`) selects the native register-frame ASM VM on supported targets (including `MACOS_ARM64`, `MACOS_X86_64`, `ANDROID_ARM64`, and `WASM32_TURBO`) and automatically falls back to `PORTABLE` C for non-`Ninja` generators (when `QJS_USE_PREGEN_ASM=OFF` on Linux/macOS/Android), single-pass multi-arch fat builds, shared libraries (`BUILD_SHARED_LIBS=ON`), default `Debug` builds without `-DNDEBUG` (40-byte `JSString`, on both `arm64` and `x86_64`; single-config `x86_64` `Debug` with explicit `-DNDEBUG` keeps `MACOS_X86_64`), sanitizers (`ASan`/`UBSan`/`TSan`/`MSan`/Fuzz), and `FORCE_GC_AT_MALLOC`. Strict backend names fail at configure time if prerequisites are missing. Call `QJS_GetTurboInfo(rt, &info)` at runtime (or inspect `interpreter-backend.json`) to verify the effective backend.
 
 ## Build Commands by Platform
 
@@ -116,6 +116,7 @@ target_link_libraries(your_app PRIVATE quickjs-turbo::qjs)
 - Host LTO (`-flto`, `/GL`) stays enabled for the application; native ASM/bridge objects isolate `-fno-lto` / `/GL-` locally on `qjs` / `qjs-core`.
 - When built with `-DQJS_DEBUGGER=ON`, two additional CMake targets are exported: `quickjs-turbo::qjs-cdp-core` (serverless JSON-RPC CDP protocol engine with zero sockets/threads) and `quickjs-turbo::qjs-cdp` (adds the built-in HTTP/WebSocket inspector server). See [CDP-DEBUGGING.md](CDP-DEBUGGING.md).
 - Use `#include "quickjs-turbo.h"` for additive embedder controls and helpers without `getenv()`: `QJS_TurboOptionsInit`, `QJS_SetTurboDefaults`, `QJS_GetTurboDefaults`, `JS_SetRuntimeTurboOptions`, `JS_PurgePropertyIC`, `QJS_GetTurboInfo`, `QJS_GetDateValue`, `QJS_NewArrayBufferAlias`, `JS_IsHardUnwindActive`, and `JS_ConsumeHardUnwindException`.
+- Diagnostic `QJS_DISABLE_*` environment variables use **presence semantics** (`getenv(name) != NULL`, including `=0` or empty string; unset the variable to re-enable). Production embedders wanting explicit typed `ON`/`OFF` controls should use `QJS_SetTurboDefaults()` / `JS_SetRuntimeTurboOptions()` instead of environment variables. When hot-toggling `binding_cell` via `JS_SetRuntimeTurboOptions()`, `ON`→`OFF` invalidates cached cells immediately and `OFF`→`ON` re-learns global read sites, while already-warmed global write sites (`OP_put_var`) on an existing IC slab stay on hash fallback across an `ON`→`OFF`→`ON` cycle unless idle IC slabs are purged via `JS_PurgePropertyIC(rt)`.
 - Since `v0.17.0-turbo.7`, `QJS_REALM_ISOLATION` defaults to `ON`. A pre-generated SDK must match the consumer setting (bundles produced before this option use `OFF`).
 
 ## Offline Python-Free Builds (`QJS_USE_PREGEN_ASM`)

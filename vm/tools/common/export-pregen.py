@@ -14,6 +14,7 @@ import json
 from pathlib import Path
 import re
 import shutil
+import sys
 
 INCLUDED_SUFFIXES = frozenset({".S", ".asm", ".c", ".h", ".inc", ".json"})
 EXCLUDED_NAMES = frozenset({"layout-probe.c", "compile.stdout", "compile.stderr"})
@@ -160,7 +161,17 @@ def export_bundle(source_root: Path, build_dir: Path, out_root: Path) -> Path:
     backend_info = json.loads(backend_json.read_text(encoding="utf-8"))
     effective = backend_info.get("effective", "")
     if not effective or effective == "PORTABLE":
-        raise RuntimeError(f"Cannot export pregen bundle from non-native backend: {effective!r}")
+        requested = backend_info.get("requested", "") or "<unknown>"
+        reason = backend_info.get("fallback_reason", "")
+        detail = f" (requested={requested}, effective={effective or '<empty>'}"
+        if reason:
+            detail += f", fallback_reason={reason}"
+        detail += ")"
+        raise RuntimeError(
+            f"Cannot export pregen bundle from non-native backend{detail}. "
+            "Configure with a native backend (e.g. -G Ninja -DCMAKE_BUILD_TYPE=Release "
+            "-DQJS_FRAME_BACKEND=AUTO on a supported toolchain with Python 3.10+) and rebuild first."
+        )
 
     slug = effective.lower()
     generated_dir = build_dir / "generated"
@@ -244,7 +255,11 @@ def main() -> int:
     ap.add_argument("--build", type=Path, required=True, help="Path to completed CMake build dir")
     ap.add_argument("--output", type=Path, required=True, help="Output pregen root directory")
     args = ap.parse_args()
-    export_bundle(args.source, args.build, args.output)
+    try:
+        export_bundle(args.source, args.build, args.output)
+    except (FileNotFoundError, RuntimeError, ValueError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
     return 0
 
 

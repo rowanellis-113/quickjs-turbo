@@ -31,15 +31,15 @@
     "asm/arm64/common/register-string-append.inc": "aa4b8748c6cf28656441ce06ca790ad639efae9a7240ce69b1947371b8e24239",
     "asm/arm64/common/register-strings.inc": "1e3036eeedc72c380df9514ae26d349ed6d1490e970707af98ea403de7ace2bc",
     "asm/arm64/common/register-varargs.inc": "5f57f79164c20f2940fc29923c4d8bf161a991d3676f45cf6178ae78f4945264",
-    "asm/arm64/linux/interpreter.S": "caf2819f1081525458669f6eed9b4f09ef174e58bd3709d81d3e851cb43823c0",
+    "asm/arm64/linux/interpreter.S": "09bed9535177e0a81f461ad5fc7e8b743d6912c31a4a93afc38bc9ffdb04a2c4",
     "quickjs-opcode.h": "0054b0c45fd091afa308c3fb93b5862e0b071235918d3d73e413d23fce388bbc",
     "quickjs.c": "51b1d3919ffe812d0e01793f85d347bcea48c924c11262c5c5f00df1e4759d74",
     "tools/arm64/vm/number_dataflow.py": "4706d912a71260b5c967e058f91d25a1de4515a6e7aa4647e50b1e96d14f9cc6",
-    "tools/arm64/vm/publication.py": "6ab668624903dcdaac8007208a6cc4eaae84fdf7f8c0205ac28e120aac163044",
+    "tools/arm64/vm/publication.py": "5620bbb549d670b0e3334ccc8186159641d68a38dee60953bb62d1927a38ada9",
     "tools/arm64/vm/vm_source.py": "a404ef51dae5f14f15edc6cee4dc83d5e0c71b607f2e0a1db47591913c66152e",
     "tools/arm64/vm/value_flow.py": "e801dd4c80d8117e741a87cfa177a1aa7a525720ea864e53aad7087a093d22dd",
     "tools/arm64/vm/linear_return.py": "d347a03208785a711f930165d3f8fc77e7c005091d1aeb85febd8fdcca13a1ee",
-    "src/arm64/linux/abi/linear-return.json": "8e6066f04c452ee4248d9c611c7a7f0a207f16caed292813ef8d482dbdff8330"
+    "src/arm64/linux/abi/linear-return.json": "4e3f6da4d1d7c5216908782831724088415e04d7bdddeee08c608170a3db1c30"
   },
   "scope": "Complete opcode-owned value flow and optional single-pass return; unchanged core C and private compiler input",
   "ABI": "Original measured operands and frame layout; no mirrored structs/offsets/new fields",

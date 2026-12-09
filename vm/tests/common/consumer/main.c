@@ -24,7 +24,7 @@ int main(void)
 
     JSRuntime *runtime = JS_NewRuntime();
     assert(runtime);
-    QJSTurboInfo turbo_info;
+    QJSTurboInfo turbo_info = {0};
     assert(QJS_GetTurboInfo(runtime, &turbo_info) == 0);
     assert(turbo_info.backend_name != NULL && turbo_info.backend_name[0] != '\0');
     JSContext *context = JS_NewContext(runtime);

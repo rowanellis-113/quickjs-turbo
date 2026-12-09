@@ -417,6 +417,9 @@ def generate(
 {proxy}:
     .cfi_startproc
     .cfi_def_cfa sp, 0
+#if defined(__ARM_FEATURE_BTI_DEFAULT) && __ARM_FEATURE_BTI_DEFAULT
+    hint #34
+#endif
     adrp x10, {CLEAN}
     add x10, x10, :lo12:{CLEAN}
     cmp x25, x10

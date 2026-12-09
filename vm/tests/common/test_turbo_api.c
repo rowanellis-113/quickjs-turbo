@@ -10,6 +10,7 @@
 #include "quickjs-turbo-debug.h"
 #include "quickjs.h"
 #include <assert.h>
+#include <locale.h>
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -41,7 +42,7 @@ static int32_t eval_int32(JSContext *ctx, const char *code, const char *filename
 
 static void test_process_info_and_defaults(void)
 {
-    QJSTurboInfo info;
+    QJSTurboInfo info = {0};
     assert(QJS_GetTurboInfo(NULL, &info) == 0);
     assert(info.struct_size == sizeof(QJSTurboInfo));
     assert(info.backend_name != NULL && info.backend_name[0] != '\0');
@@ -81,7 +82,7 @@ static void test_pic_only_no_tail_mode(void)
     JSContext *ctx = JS_NewContext(rt);
     assert(ctx != NULL);
 
-    QJSTurboInfo info;
+    QJSTurboInfo info = {0};
     assert(QJS_GetTurboInfo(rt, &info) == 0);
     assert(info.own_bytecode_tail_on == 0);
     if (info.property_ic_compiled)
@@ -159,7 +160,7 @@ static void test_warmup_and_purge(void)
     JSContext *ctx = JS_NewContext(rt);
     assert(ctx != NULL);
 
-    QJSTurboInfo info;
+    QJSTurboInfo info = {0};
     assert(QJS_GetTurboInfo(rt, &info) == 0);
     if (!info.property_ic_compiled) {
         assert(JS_PurgePropertyIC(rt) == 0);
@@ -244,7 +245,7 @@ static void test_per_runtime_isolation(void)
     assert(eval_int32(ctx_eager, code, "iso_eager.js") == 14);
     assert(eval_int32(ctx_lazy, code, "iso_lazy.js") == 14);
 
-    QJSTurboInfo info_eager, info_lazy;
+    QJSTurboInfo info_eager = {0}, info_lazy = {0};
     assert(QJS_GetTurboInfo(rt_eager, &info_eager) == 0);
     assert(QJS_GetTurboInfo(rt_lazy, &info_lazy) == 0);
     if (info_eager.property_ic_compiled) {
@@ -1433,7 +1434,7 @@ static void test_wave_f2_literals_and_string_keys(void)
             JS_FreeValue(ctx, r2);
         }
         if (phase == 0) {
-            QJSTurboInfo ic_before, ic_purged;
+            QJSTurboInfo ic_before = {0}, ic_purged = {0};
             assert(QJS_GetTurboInfo(rt, &ic_before) == 0);
             if (ic_before.property_ic_compiled && ic_before.property_ic_enabled &&
                 (ic_before.backend == QJS_TURBO_BACKEND_C_FALLBACK ||
@@ -1448,7 +1449,7 @@ static void test_wave_f2_literals_and_string_keys(void)
             if (ic_before.property_ic_slab_count > 0)
                 assert(freed > 0);
         } else {
-            QJSTurboInfo ic_after;
+            QJSTurboInfo ic_after = {0};
             assert(QJS_GetTurboInfo(rt, &ic_after) == 0);
             if (ic_after.property_ic_compiled && ic_after.property_ic_enabled &&
                 (ic_after.backend == QJS_TURBO_BACKEND_C_FALLBACK ||
@@ -5985,6 +5986,196 @@ static void test_hard_unwind_module_evaluation(void)
     }
 }
 
+static void test_audit_regressions(void)
+{
+    /* C-05: QJS_GetTurboInfo must respect caller struct_size and never overwrite past it. */
+    {
+        struct {
+            QJSTurboInfo info;
+            uint64_t canary;
+        } boxed;
+        memset(&boxed, 0xA5, sizeof(boxed));
+        boxed.info.struct_size = (uint32_t)offsetof(QJSTurboInfo, backend_name);
+        boxed.canary = 0xDEADBEEFCAFEBABEULL;
+        assert(QJS_GetTurboInfo(NULL, &boxed.info) == 0);
+        assert(boxed.info.struct_size == (uint32_t)offsetof(QJSTurboInfo, backend_name));
+        assert(boxed.info.api_version == QJS_TURBO_API_VERSION);
+        assert(boxed.canary == 0xDEADBEEFCAFEBABEULL);
+        /* Bytes after caller struct_size inside QJSTurboInfo must remain untouched (0xA5). */
+        const unsigned char *tail =
+            (const unsigned char *)&boxed.info + offsetof(QJSTurboInfo, backend_name);
+        assert(tail[0] == 0xA5 &&
+               tail[sizeof(QJSTurboInfo) - offsetof(QJSTurboInfo, backend_name) - 1] == 0xA5);
+
+        /* struct_size < sizeof(uint32_t) and > 0 must be rejected. */
+        QJSTurboInfo bad = {0};
+        bad.struct_size = 2;
+        assert(QJS_GetTurboInfo(NULL, &bad) < 0);
+    }
+
+    /* F-03: JS_SetRuntimeTurboOptions rejects process-wide own_bytecode_tail without mutating
+     * process defaults, and applies per-runtime binding_cell cleanly. */
+    {
+        QJSTurboOptions def_before, def_after;
+        QJS_GetTurboDefaults(&def_before);
+
+        JSRuntime *rt1 = JS_NewRuntime();
+        JSRuntime *rt2 = JS_NewRuntime();
+        assert(rt1 && rt2);
+
+        QJSTurboOptions bad_tail;
+        QJS_TurboOptionsInit(&bad_tail);
+        bad_tail.own_bytecode_tail =
+            (def_before.own_bytecode_tail == QJS_TURBO_OFF) ? QJS_TURBO_ON : QJS_TURBO_OFF;
+        assert(JS_SetRuntimeTurboOptions(rt1, &bad_tail) < 0);
+        QJS_GetTurboDefaults(&def_after);
+        assert(def_after.own_bytecode_tail == def_before.own_bytecode_tail);
+
+        QJSTurboOptions bc_off, bc_on;
+        QJS_TurboOptionsInit(&bc_off);
+        bc_off.binding_cell = QJS_TURBO_OFF;
+        assert(JS_SetRuntimeTurboOptions(rt1, &bc_off) == 0);
+        QJS_TurboOptionsInit(&bc_on);
+        bc_on.binding_cell = QJS_TURBO_ON;
+        assert(JS_SetRuntimeTurboOptions(rt2, &bc_on) == 0);
+
+        JSContext *c1 = JS_NewContext(rt1);
+        JSContext *c2 = JS_NewContext(rt2);
+        assert(c1 && c2);
+        const char *gsrc =
+            "globalThis.gx = 10; function readG(){ let s = 0; for (let i = 0; i < 64; i++) s += gx; return s; } readG();";
+        assert(eval_int32(c1, gsrc, "bc_off.js") == 640);
+        assert(eval_int32(c2, gsrc, "bc_on.js") == 640);
+        JS_FreeContext(c1);
+        JS_FreeContext(c2);
+        JS_FreeRuntime(rt1);
+        JS_FreeRuntime(rt2);
+    }
+
+    /* C-03: ES Module JS_WriteObject + JS_ReadObject loop must not leak JSModuleDef (LSan). */
+    {
+        JSRuntime *rt = JS_NewRuntime();
+        assert(rt != NULL);
+        JSContext *src_ctx = JS_NewContext(rt);
+        assert(src_ctx != NULL);
+        const char *mod_src =
+            "export const answer = 42; export function add(a, b) { return a + b; }";
+        JSValue mod = JS_Eval(src_ctx, mod_src, strlen(mod_src), "leak_mod.mjs",
+                              JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
+        assert(!JS_IsException(mod));
+        size_t bc_len = 0;
+        uint8_t *bc = JS_WriteObject(src_ctx, &bc_len, mod, JS_WRITE_OBJ_BYTECODE);
+        assert(bc != NULL && bc_len > 0);
+        JS_FreeValue(src_ctx, mod);
+        JS_FreeContext(src_ctx);
+
+        for (int iter = 0; iter < 64; iter++) {
+            JSContext *c = JS_NewContext(rt);
+            assert(c != NULL);
+            JSValue loaded = JS_ReadObject(c, bc, bc_len, JS_READ_OBJ_BYTECODE);
+            assert(!JS_IsException(loaded));
+            JSValue eval_res = JS_EvalFunction(c, loaded);
+            assert(!JS_IsException(eval_res));
+            JS_FreeValue(c, eval_res);
+            JS_FreeContext(c);
+        }
+        js_free_rt(rt, bc);
+        JS_FreeRuntime(rt);
+    }
+
+    /* C-02: Malformed JS_ReadFunctionTag bytecode (negative LEB128, cpool overflow,
+     * mismatched local_count) must fail cleanly without OOB write/read. */
+    {
+        JSRuntime *rt = JS_NewRuntime();
+        JSContext *ctx = JS_NewContext(rt);
+        assert(rt && ctx);
+        const char *fn_src = "function f(a, b) { let c = a + b; return c; } f;";
+        JSValue compiled = JS_Eval(ctx, fn_src, strlen(fn_src), "wire_fuzz.js",
+                                   JS_EVAL_TYPE_GLOBAL | JS_EVAL_FLAG_COMPILE_ONLY);
+        assert(!JS_IsException(compiled));
+        size_t bc_len = 0;
+        uint8_t *bc = JS_WriteObject(ctx, &bc_len, compiled, JS_WRITE_OBJ_BYTECODE);
+        assert(bc != NULL && bc_len > 16);
+        JS_FreeValue(ctx, compiled);
+
+        /* Craft a minimal BC_TAG_FUNCTION_BYTECODE payload with negative LEB128 (0x80000000)
+         * and huge cpool_count to ensure bc_get_leb128_int & size_t overflow checks reject it. */
+        uint8_t bad_neg[] = {
+            bc[0],                         /* BC_VERSION */
+            0x00,                          /* atom_count = 0 */
+            0x0c,                          /* BC_TAG_FUNCTION_BYTECODE */
+            0x00,  0x00,                   /* flags u16 */
+            0x00,                          /* is_strict_mode u8 */
+            0x00,                          /* func_name atom */
+            0x01,  0x01,                   /* arg_count=1, var_count=1 */
+            0x01,  0x04,                   /* defined_arg_count=1, stack_size=4 */
+            0x00,  0x00,                   /* var_ref_count=0, closure_var_count=0 */
+            0x80,  0x80, 0x80, 0x80, 0x08, /* cpool_count = 0x80000000 (negative int!) */
+            0x01,                          /* byte_code_len = 1 */
+            0x00                           /* local_count = 0 */
+        };
+        JSValue r1 = JS_ReadObject(ctx, bad_neg, sizeof(bad_neg), JS_READ_OBJ_BYTECODE);
+        assert(JS_IsException(r1));
+        JS_FreeValue(ctx, JS_GetException(ctx));
+
+        /* Huge positive cpool_count (0x10000000 * 16 = 4 GiB -> overflows int32 function_size). */
+        uint8_t bad_ovf[] = {
+            bc[0], 0x00, 0x0c, 0x00, 0x00, 0x00, 0x00, 0x01, 0x01,
+            0x01,  0x04, 0x00, 0x00, 0x80, 0x80, 0x80, 0x80, 0x01, /* cpool_count = 0x10000000 */
+            0x01,  0x00};
+        JSValue r2 = JS_ReadObject(ctx, bad_ovf, sizeof(bad_ovf), JS_READ_OBJ_BYTECODE);
+        assert(JS_IsException(r2));
+        JS_FreeValue(ctx, JS_GetException(ctx));
+
+        /* Mismatched local_count = 1 when arg_count(2) + var_count(2) = 4. */
+        uint8_t bad_locals[] = {
+            bc[0], 0x00, 0x0c, 0x00, 0x00, 0x00, 0x00, 0x02, 0x02,
+            0x02,  0x04, 0x00, 0x00, 0x00, 0x01, 0x01 /* cpool=0, bc_len=1, local_count=1 != 4 */
+        };
+        JSValue r3 = JS_ReadObject(ctx, bad_locals, sizeof(bad_locals), JS_READ_OBJ_BYTECODE);
+        assert(JS_IsException(r3));
+        JS_FreeValue(ctx, JS_GetException(ctx));
+
+        js_free(ctx, bc);
+        JS_FreeContext(ctx);
+        JS_FreeRuntime(rt);
+    }
+
+    /* F-01: JSON.parse must ignore LC_NUMERIC comma decimal separator. */
+    {
+        const char *saved_loc = setlocale(LC_NUMERIC, NULL);
+        char saved_copy[128] = "C";
+        if (saved_loc && strlen(saved_loc) < sizeof(saved_copy))
+            strcpy(saved_copy, saved_loc);
+        const char *comma_locales[] = {"de_DE.UTF-8", "fr_FR.UTF-8",         "de_DE.utf8",
+                                       "fr_FR.utf8",  "German_Germany.1252", NULL};
+        for (int i = 0; comma_locales[i]; i++) {
+            if (setlocale(LC_NUMERIC, comma_locales[i]) != NULL)
+                break;
+        }
+        JSRuntime *rt = JS_NewRuntime();
+        JSContext *ctx = JS_NewContext(rt);
+        assert(rt && ctx);
+        JSValue v = eval_val(ctx, "JSON.parse('{\"pi\":3.14159,\"neg\":-0.25,\"exp\":1.5e2}')",
+                             "locale_json.js");
+        assert(!JS_IsException(v));
+        JSValue pi = JS_GetPropertyStr(ctx, v, "pi");
+        JSValue neg = JS_GetPropertyStr(ctx, v, "neg");
+        JSValue expv = JS_GetPropertyStr(ctx, v, "exp");
+        double d_pi = 0, d_neg = 0, d_exp = 0;
+        assert(JS_ToFloat64(ctx, &d_pi, pi) == 0 && fabs(d_pi - 3.14159) < 1e-12);
+        assert(JS_ToFloat64(ctx, &d_neg, neg) == 0 && fabs(d_neg - (-0.25)) < 1e-12);
+        assert(JS_ToFloat64(ctx, &d_exp, expv) == 0 && fabs(d_exp - 150.0) < 1e-12);
+        JS_FreeValue(ctx, pi);
+        JS_FreeValue(ctx, neg);
+        JS_FreeValue(ctx, expv);
+        JS_FreeValue(ctx, v);
+        JS_FreeContext(ctx);
+        JS_FreeRuntime(rt);
+        (void)setlocale(LC_NUMERIC, saved_copy);
+    }
+}
+
 int main(void)
 {
 #ifdef QJS_DEBUGGER
@@ -6016,6 +6207,7 @@ int main(void)
     test_wave_f7_f11_audit_regressions();
     test_hard_unwind_oom_and_diagnostics();
     test_hard_unwind_module_evaluation();
+    test_audit_regressions();
     puts("TURBO_API_PASS");
     return 0;
 }

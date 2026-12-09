@@ -10,8 +10,8 @@
 #if !defined(__aarch64__) || !defined(__linux__)
 #error Linux AArch64 required
 #endif
-#if defined(__ARM_FEATURE_BTI_DEFAULT) || defined(__ARM_FEATURE_PAC_DEFAULT)
-#error BTI/PAC register executor is not qualified yet
+#if defined(__ARM_FEATURE_BTI_DEFAULT) && __ARM_FEATURE_BTI_DEFAULT && !defined(QJS_AARCH64_BTI_PATCHED)
+#error BTI register executor requires QJS_AARCH64_NUMBER_DATAFLOW=ON
 #endif
 .text
 // Keep the entry and its internal dispatch layout on a 64-byte instruction line
@@ -28,6 +28,16 @@
 #define ARM_VM_SAVE_BYTES (ARM_VM_POLICY_OFF+16)
 JS_FrameInterp:
 .cfi_startproc
+#if defined(__ARM_FEATURE_PAC_DEFAULT) && (__ARM_FEATURE_PAC_DEFAULT & 2)
+    hint #27
+.cfi_b_key_frame
+.cfi_negate_ra_state
+#elif defined(__ARM_FEATURE_PAC_DEFAULT) && (__ARM_FEATURE_PAC_DEFAULT & 1)
+    hint #25
+.cfi_negate_ra_state
+#elif defined(__ARM_FEATURE_BTI_DEFAULT) && __ARM_FEATURE_BTI_DEFAULT
+    hint #34
+#endif
     stp x29, x30, [sp, #-ARM_VM_SAVE_BYTES]!
 .cfi_def_cfa_offset ARM_VM_SAVE_BYTES
 .cfi_offset 29, -ARM_VM_SAVE_BYTES
@@ -130,6 +140,13 @@ JS_FrameInterp:
     ldp x29, x30, [sp], #ARM_VM_SAVE_BYTES
 .cfi_restore 29
 .cfi_restore 30
+#if defined(__ARM_FEATURE_PAC_DEFAULT) && (__ARM_FEATURE_PAC_DEFAULT & 2)
+    hint #31
+.cfi_negate_ra_state
+#elif defined(__ARM_FEATURE_PAC_DEFAULT) && (__ARM_FEATURE_PAC_DEFAULT & 1)
+    hint #29
+.cfi_negate_ra_state
+#endif
 .cfi_def_cfa_offset 0
     ret
 .cfi_restore_state
@@ -184,3 +201,6 @@ qjs_aarch64_publish_original:
 .size qjs_aarch64_publish_original, .-qjs_aarch64_publish_original
 #include "interpreter-aarch64-publication-tables.inc"
 .section .note.GNU-stack,"",%progbits
+#if defined(__ELF__)
+#include "asm/arm64/linux/bti-pac-note.inc"
+#endif

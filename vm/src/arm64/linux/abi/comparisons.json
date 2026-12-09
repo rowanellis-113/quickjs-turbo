@@ -6,7 +6,7 @@
     "src/common/call/reference-config.inc": "cb82244dd9e6840b9d16ffdbc8f379b1053dcfdcc5c39fbed01310b9500f9c78",
     "src/common/linux/interpreter-comparisons.inc": "872fa8bcecde8511479f67bc137870e3d82c8586b9b70270f55b1e7a293a0f39",
     "asm/arm64/common/register-comparisons.inc": "636ee7164d0b5dc66e807664c32cc4c117e98951a91edb643db93b515ad81abd",
-    "asm/arm64/linux/comparison-identity.S": "cbf2d657117345de96b5656d2e6109b5d912361b5e29d039a24ddb828edfedc0"
+    "asm/arm64/linux/comparison-identity.S": "50a69dcfb470b45c41ec0521939b771d4096abec43d7e8fb703c1ebaf95065fe"
   },
   "scope": "Complete GNU loose/strict/reference/C-identity kernels and original controls/owners",
   "new_frame_fields": 0,

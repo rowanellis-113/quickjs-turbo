@@ -411,12 +411,15 @@ static __attribute__((noinline)) int qjs_wasm_put_field_miss(JSContext *ctx, JSF
             if (likely(nlen >= 0 && (get_shape_prop(r->shape)[0].flags & JS_PROP_WRITABLE))) {
                 if (r->fast_array) {
                     uint32_t cur = r->u.array.count;
-                    if ((uint32_t)nlen <= cur) {
-                        for (uint32_t k = (uint32_t)nlen; k < cur; k++)
-                            qjs_wasm_free_fast(ctx, r->u.array.u.values[k]);
-                        r->u.array.count = (uint32_t)nlen;
-                    }
                     r->prop[0].u.value = val;
+                    if ((uint32_t)nlen < cur) {
+                        r->u.array.count = (uint32_t)nlen;
+                        for (uint32_t k = (uint32_t)nlen; k < cur; k++) {
+                            JSValue old_val = r->u.array.u.values[k];
+                            r->u.array.u.values[k] = JS_UNDEFINED;
+                            qjs_wasm_free_fast(ctx, old_val);
+                        }
+                    }
                     return 1;
                 }
                 if (r->shape->prop_count - r->shape->deleted_prop_count == 1) {

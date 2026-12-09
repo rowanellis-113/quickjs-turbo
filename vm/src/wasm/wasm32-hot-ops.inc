@@ -1972,9 +1972,7 @@ static __attribute__((noinline)) JSValue qjs_wasm_hot_loop(QJSWasmFrame *wf)
             uint8_t *mark = qjs_wasm_arena_ptr;
             size_t arena_used = (size_t)(mark - qjs_wasm_arena_buf) + tot;
             size_t stack_limit = rt->stack_size;
-            if (stack_limit == 0 || stack_limit > QJS_WASM_ARENA_BYTES)
-                stack_limit = QJS_WASM_ARENA_BYTES;
-            if (unlikely(arena_used > stack_limit)) {
+            if (unlikely(stack_limit != 0 && arena_used > stack_limit)) {
                 if (call_is_tail == QJS_WASM_CALL_TAIL) {
 #ifdef QJS_WASM_PROFILE_COLD
                     QJS_WASM_PROF_INC(qjs_wasm_prof_call_misses);
@@ -2066,6 +2064,13 @@ static __attribute__((noinline)) JSValue qjs_wasm_hot_loop(QJSWasmFrame *wf)
                 pc = cb->byte_code_buf;
                 sp = sbuf;
                 wf = cwf;
+                goto qjs_next_op;
+            }
+            if (call_is_tail < QJS_WASM_CALL_GETTER) {
+#ifdef QJS_WASM_PROFILE_COLD
+                QJS_WASM_PROF_INC(qjs_wasm_prof_call_misses);
+#endif
+                QJS_COLD_OP(call_slow_op);
                 goto qjs_next_op;
             }
             wf->sf->cur_pc = call_resume_pc;

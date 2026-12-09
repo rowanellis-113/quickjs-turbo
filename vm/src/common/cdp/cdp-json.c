@@ -6,6 +6,7 @@
 #include <errno.h>
 #include <inttypes.h>
 #include <limits.h>
+#include <locale.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -111,6 +112,36 @@ void cdp_sb_put_u64(CdpStrBuf *sb, uint64_t v)
         cdp_sb_put(sb, buf, (size_t)n);
 }
 
+int cdp_format_double(char *buf, size_t cap, int prec, double d)
+{
+    int n;
+    const struct lconv *lc;
+    if (!buf || cap == 0)
+        return 0;
+    n = (prec == 15) ? snprintf(buf, cap, "%.15g", d) : snprintf(buf, cap, "%.17g", d);
+    if (n <= 0) {
+        buf[0] = '\0';
+        return 0;
+    }
+    if ((size_t)n >= cap)
+        n = (int)(cap - 1u);
+    lc = localeconv();
+    if (lc && lc->decimal_point && lc->decimal_point[0] &&
+        !(lc->decimal_point[0] == '.' && lc->decimal_point[1] == '\0')) {
+        size_t dlen = strlen(lc->decimal_point);
+        char *hit = strstr(buf, lc->decimal_point);
+        if (hit) {
+            *hit = '.';
+            if (dlen > 1u) {
+                size_t tail = (size_t)((buf + n) - (hit + dlen));
+                memmove(hit + 1u, hit + dlen, tail + 1u);
+                n -= (int)(dlen - 1u);
+            }
+        }
+    }
+    return n;
+}
+
 void cdp_sb_put_double(CdpStrBuf *sb, double d)
 {
     char buf[64];
@@ -123,7 +154,7 @@ void cdp_sb_put_double(CdpStrBuf *sb, double d)
         cdp_sb_putc(sb, '0');
         return;
     }
-    n = snprintf(buf, sizeof(buf), "%.17g", d);
+    n = cdp_format_double(buf, sizeof(buf), 17, d);
     if (n > 0)
         cdp_sb_put(sb, buf, (size_t)n);
 }
@@ -618,9 +649,29 @@ static CdpJsonVal *cdp_jp_parse_number(CdpJsonParser *p)
     tmp[nlen] = '\0';
 
     errno = 0;
-    d = strtod(tmp, &endp);
-    if (!endp || *endp != '\0')
-        return NULL;
+    {
+        char loc_tmp[160];
+        const char *parse_src = tmp;
+        const struct lconv *lc = localeconv();
+        if (is_float && lc && lc->decimal_point && lc->decimal_point[0] &&
+            !(lc->decimal_point[0] == '.' && lc->decimal_point[1] == '\0')) {
+            const char *dot = strchr(tmp, '.');
+            if (dot) {
+                size_t prefix = (size_t)(dot - tmp);
+                size_t dlen = strlen(lc->decimal_point);
+                size_t suffix = nlen - prefix - 1u;
+                if (prefix + dlen + suffix >= sizeof(loc_tmp))
+                    return NULL;
+                memcpy(loc_tmp, tmp, prefix);
+                memcpy(loc_tmp + prefix, lc->decimal_point, dlen);
+                memcpy(loc_tmp + prefix + dlen, dot + 1u, suffix + 1u);
+                parse_src = loc_tmp;
+            }
+        }
+        d = strtod(parse_src, &endp);
+        if (!endp || *endp != '\0')
+            return NULL;
+    }
 
     v = cdp_jp_new(CDP_JSON_NUMBER);
     if (!v)
