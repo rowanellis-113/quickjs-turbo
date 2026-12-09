@@ -8,8 +8,8 @@
     "asm/arm64/common/register-call.inc": "ded480581b2407c3b2ed827beee0357025fdf7aab134adf0aceba11aa0f70708",
     "asm/arm64/common/register-host-return.inc": "3517d03ac25610f06b7d483aff9d55a524af28e7c1061fd0c71219a3b20ec181",
     "src/arm64/linux/interpreter-c-entry.inc": "8d7cadc4a77e4a970d469c389bdd03e3fb026c9047d7830ad13ea0f564b7a246",
-    "tools/arm64/vm/c_return.py": "eed0d17046542f858f7307a119c83e826b5f38b7b4e01211b09506077f64ac34",
-    "tools/arm64/vm/publication.py": "6ab668624903dcdaac8007208a6cc4eaae84fdf7f8c0205ac28e120aac163044"
+    "tools/arm64/vm/c_return.py": "976c81aef09a55310bbad9db941da868bf823dc8ddab7c1d36e69055680f1647",
+    "tools/arm64/vm/publication.py": "5620bbb549d670b0e3334ccc8186159641d68a38dee60953bb62d1927a38ada9"
   },
   "source_finish": "Original ascending finish_call interval and pending-tail behavior",
   "source_free": "Original JS_FrameInterpFree(state,realm,owning JSValue),before/after quota owner",

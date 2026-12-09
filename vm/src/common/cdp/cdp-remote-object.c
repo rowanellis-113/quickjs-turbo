@@ -204,12 +204,20 @@ static int cdp_get_own_data_prop(JSContext *ctx, JSValueConst obj, const char *n
     if (!JS_IsObject(obj) || JS_IsProxy(obj))
         return 0;
     atom = JS_NewAtom(ctx, name);
-    if (atom == JS_ATOM_NULL)
+    if (atom == JS_ATOM_NULL) {
+        JSValue exc = JS_GetException(ctx);
+        JS_FreeValue(ctx, exc);
         return 0;
+    }
     memset(&desc, 0, sizeof(desc));
     rc = JS_GetOwnProperty(ctx, &desc, obj, atom);
     JS_FreeAtom(ctx, atom);
-    if (rc <= 0)
+    if (rc < 0) {
+        JSValue exc = JS_GetException(ctx);
+        JS_FreeValue(ctx, exc);
+        return 0;
+    }
+    if (rc == 0)
         return 0;
     if (desc.flags & JS_PROP_GETSET) {
         JS_FreeValue(ctx, desc.getter);
@@ -537,11 +545,21 @@ static int cdp_write_by_value_rec(CdpStrBuf *sb, JSContext *ctx, JSValueConst va
                 memset(&desc, 0, sizeof(desc));
                 has = JS_GetOwnProperty(ctx, &desc, val, idx_atom);
                 JS_FreeAtom(ctx, idx_atom);
+                if (has < 0) {
+                    JSValue exc = JS_GetException(ctx);
+                    JS_FreeValue(ctx, exc);
+                    return -1;
+                }
                 if (has > 0 && !(desc.flags & JS_PROP_GETSET)) {
-                    int rc = cdp_write_by_value_rec(sb, ctx, desc.value, visited, depth + 1);
-                    JS_FreeValue(ctx, desc.value);
-                    if (rc < 0)
-                        return -1;
+                    if (JS_IsFunction(ctx, desc.value) || JS_IsSymbol(desc.value)) {
+                        JS_FreeValue(ctx, desc.value);
+                        cdp_sb_puts(sb, "null");
+                    } else {
+                        int rc = cdp_write_by_value_rec(sb, ctx, desc.value, visited, depth + 1);
+                        JS_FreeValue(ctx, desc.value);
+                        if (rc < 0)
+                            return -1;
+                    }
                 } else {
                     if (has > 0) {
                         JS_FreeValue(ctx, desc.getter);
@@ -646,7 +664,7 @@ static void cdp_write_preview_value_summary(CdpStrBuf *sb, JSContext *ctx, JSVal
         else if (d == 0.0 && signbit(d))
             snprintf(nbuf, sizeof(nbuf), "-0");
         else
-            snprintf(nbuf, sizeof(nbuf), "%.15g", d);
+            (void)cdp_format_double(nbuf, sizeof(nbuf), 15, d);
         cdp_sb_key(sb, "type", &first);
         cdp_sb_json_cstr(sb, "number");
         cdp_sb_key(sb, "value", &first);
@@ -658,11 +676,33 @@ static void cdp_write_preview_value_summary(CdpStrBuf *sb, JSContext *ctx, JSVal
         (void)cdp_sb_json_js_str(sb, ctx, val);
     } else if (JS_IsBigInt(val)) {
         JSValue bs = JS_ToString(ctx, val);
-        const char *cs = JS_IsException(bs) ? NULL : JS_ToCString(ctx, bs);
+        const char *cs = NULL;
         char bbuf[96];
-        snprintf(bbuf, sizeof(bbuf), "%sn", cs ? cs : "0");
-        if (cs)
+        if (JS_IsException(bs)) {
+            JSValue exc = JS_GetException(ctx);
+            JS_FreeValue(ctx, exc);
+        } else {
+            cs = JS_ToCString(ctx, bs);
+            if (!cs) {
+                JSValue exc = JS_GetException(ctx);
+                JS_FreeValue(ctx, exc);
+            }
+        }
+        if (cs) {
+            size_t clen = strlen(cs);
+            if (clen + 2u <= sizeof(bbuf)) {
+                memcpy(bbuf, cs, clen);
+                bbuf[clen] = 'n';
+                bbuf[clen + 1u] = '\0';
+            } else {
+                size_t keep = sizeof(bbuf) - 5u; /* "...n\0" */
+                memcpy(bbuf, cs, keep);
+                memcpy(bbuf + keep, "...n", 5u);
+            }
             JS_FreeCString(ctx, cs);
+        } else {
+            snprintf(bbuf, sizeof(bbuf), "0n");
+        }
         if (!JS_IsException(bs))
             JS_FreeValue(ctx, bs);
         cdp_sb_key(sb, "type", &first);
@@ -875,7 +915,7 @@ int cdp_write_remote_object(CdpStrBuf *sb, QJSCdpSession *s, JSContext *ctx, JSV
             char dbuf[64];
             cdp_sb_key(sb, "value", &first);
             cdp_sb_put_double(sb, d);
-            snprintf(dbuf, sizeof(dbuf), "%.17g", d);
+            (void)cdp_format_double(dbuf, sizeof(dbuf), 17, d);
             cdp_sb_key(sb, "description", &first);
             cdp_sb_json_cstr(sb, dbuf);
         }
@@ -890,8 +930,18 @@ int cdp_write_remote_object(CdpStrBuf *sb, QJSCdpSession *s, JSContext *ctx, JSV
     }
     if (JS_IsBigInt(val)) {
         JSValue str_v = JS_ToString(ctx, val);
-        const char *cs = JS_IsException(str_v) ? NULL : JS_ToCString(ctx, str_v);
+        const char *cs = NULL;
         CdpStrBuf big_s;
+        if (JS_IsException(str_v)) {
+            JSValue exc = JS_GetException(ctx);
+            JS_FreeValue(ctx, exc);
+        } else {
+            cs = JS_ToCString(ctx, str_v);
+            if (!cs) {
+                JSValue exc = JS_GetException(ctx);
+                JS_FreeValue(ctx, exc);
+            }
+        }
         cdp_sb_init(&big_s);
         cdp_sb_puts(&big_s, cs ? cs : "0");
         cdp_sb_putc(&big_s, 'n');
@@ -1003,6 +1053,45 @@ int cdp_write_remote_object(CdpStrBuf *sb, QJSCdpSession *s, JSContext *ctx, JSV
 
 /* --- CallArgument Parser (used by callFunctionOn & setVariableValue) --- */
 
+static int cdp_is_valid_bigint_digits(const char *s, size_t len)
+{
+    size_t i = 0;
+    if (len == 0)
+        return 0;
+    if (s[i] == '+' || s[i] == '-') {
+        i++;
+        if (i >= len)
+            return 0;
+    }
+    if (i + 2u <= len && s[i] == '0' &&
+        (s[i + 1u] == 'x' || s[i + 1u] == 'X' || s[i + 1u] == 'o' || s[i + 1u] == 'O' ||
+         s[i + 1u] == 'b' || s[i + 1u] == 'B')) {
+        char base = s[i + 1u];
+        i += 2u;
+        if (i >= len)
+            return 0;
+        for (; i < len; i++) {
+            char c = s[i];
+            if (base == 'x' || base == 'X') {
+                if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')))
+                    return 0;
+            } else if (base == 'o' || base == 'O') {
+                if (c < '0' || c > '7')
+                    return 0;
+            } else {
+                if (c != '0' && c != '1')
+                    return 0;
+            }
+        }
+        return 1;
+    }
+    for (; i < len; i++) {
+        if (s[i] < '0' || s[i] > '9')
+            return 0;
+    }
+    return 1;
+}
+
 int cdp_parse_call_argument(QJSCdpSession *s, JSContext *ctx, const CdpJsonVal *arg_obj,
                             JSValue *out_val)
 {
@@ -1044,17 +1133,15 @@ int cdp_parse_call_argument(QJSCdpSession *s, JSContext *ctx, const CdpJsonVal *
             *out_val = JS_UNDEFINED;
             return 0;
         }
-        /* BigInt literal like "12345n" */
+        /* BigInt literal like "12345n" or "-0xffn" (strictly parsed without eval). */
         {
             size_t slen = strlen(sval);
-            if (slen > 1 && sval[slen - 1] == 'n') {
-                QJSDebugEvalResult er;
-                if (QJS_DebugEvalIsolated(ctx, sval, slen, JS_EVAL_TYPE_GLOBAL, &er) == 0) {
-                    if (!er.threw) {
-                        *out_val = er.value;
-                        return 0;
-                    }
-                    JS_FreeValue(ctx, er.exception);
+            if (slen > 1u && sval[slen - 1u] == 'n' &&
+                cdp_is_valid_bigint_digits(sval, slen - 1u)) {
+                JSValue bi = QJS_DebugParseBigInt(ctx, sval, slen - 1u);
+                if (!JS_IsException(bi)) {
+                    *out_val = bi;
+                    return 0;
                 }
             }
         }

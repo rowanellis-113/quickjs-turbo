@@ -21,6 +21,9 @@
 .type JS_AArch64FastArrayOwnGet,%function
 JS_AArch64FastArrayOwnGet:
 .cfi_startproc
+#if defined(__ARM_FEATURE_BTI_DEFAULT) && __ARM_FEATURE_BTI_DEFAULT
+    hint #34
+#endif
     ARRAY_OWN_COUNT 0
     ldrh w4, [x1, #ARM_OFF_JSObject_class_id]
     cmp w4, #ARM_CONST_JS_CLASS_ARRAY
@@ -78,3 +81,6 @@ JS_AArch64FastArrayOwnGet:
 .size JS_AArch64FastArrayOwnGet,.-JS_AArch64FastArrayOwnGet
 #endif
 .section .note.GNU-stack,"",%progbits
+#if defined(__ELF__)
+#include "asm/arm64/linux/bti-pac-note.inc"
+#endif

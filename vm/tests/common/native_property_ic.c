@@ -189,7 +189,7 @@ static int define_field_purge_rebuild(JSContext *ctx, JSRuntime *rt)
     JSValue fn_spread =
         JS_Eval(ctx, spread_src, strlen(spread_src), "define-purge-spread", JS_EVAL_TYPE_GLOBAL);
     JSValue empty_src = JS_NewObject(ctx);
-    QJSTurboInfo info;
+    QJSTurboInfo info = {0};
     uint32_t c1[7], c2[7], z1[7], z2[7], r1[7], r2[7];
     int sites1 = 0, sites2 = 0, rs1 = 0, rs2 = 0, phase, i;
     int ic_disabled = getenv("QJS_DISABLE_PROPERTY_IC") != NULL;

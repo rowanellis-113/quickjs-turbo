@@ -349,6 +349,7 @@ add_custom_command(
             "${CMAKE_CURRENT_SOURCE_DIR}/src/common/value/arithmetic.inc"
             "${CMAKE_CURRENT_SOURCE_DIR}/src/common/internal/abi/core-fields.json"
             "${CMAKE_CURRENT_SOURCE_DIR}/asm/arm64/linux/interpreter.S"
+            "${CMAKE_CURRENT_SOURCE_DIR}/asm/arm64/linux/bti-pac-note.inc"
             "${CMAKE_CURRENT_SOURCE_DIR}/asm/arm64/common/register-ops.inc"
             "${CMAKE_CURRENT_SOURCE_DIR}/asm/arm64/common/register-call.inc"
             "${CMAKE_CURRENT_SOURCE_DIR}/asm/arm64/common/register-slots.inc"

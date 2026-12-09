@@ -213,8 +213,8 @@ QuickJS-Turbo focuses on **performance and developer experience** — ECMAScript
 
 | Target | Arch | Backend | Toolchains |
 | --- | --- | --- | --- |
-| Linux | `x86-64` | `LINUX_X86_64` | GCC 13, Clang |
-| Linux | `ARM64` | `LINUX_AARCH64` | GCC 13, Clang |
+| Linux | `x86-64` | `LINUX_X86_64` | GCC 13+ |
+| Linux | `ARM64` | `LINUX_AARCH64` | GCC 13+ |
 | Android | `arm64-v8a` | `ANDROID_ARM64` | NDK r26+ (CI: r29, Clang) |
 | Windows | `x64` | `WIN_X86_64` | MSVC (`/MD`, `/MT`), MinGW |
 | macOS | `x86-64` | `MACOS_X86_64` | Apple Clang |
@@ -224,7 +224,7 @@ QuickJS-Turbo focuses on **performance and developer experience** — ECMAScript
 
 ## Quick Start
 
-Download prebuilt SDKs (`libqjs`, `qjs`, `qjsc`) from **[v0.17.0-turbo.10 Release](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.10)**, or build from source (CMake `3.20+`, Ninja, Python `3.9+`):
+Download prebuilt SDKs (`libqjs`, `qjs`, `qjsc`) from **[v0.17.0-turbo.10 Release](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.10)**, or build from source (CMake `3.20+`, Ninja, Python `3.10+`; zero Python with `QJS_USE_PREGEN_ASM=ON`):
 
 ```sh
 cmake -S vm -B build/release -G Ninja -DCMAKE_BUILD_TYPE=Release -DQJS_FRAME_BACKEND=AUTO
@@ -236,6 +236,8 @@ Embed via `add_subdirectory(vendor/quickjs-turbo/vm)` or `find_package(quickjs-t
 ```cmake
 target_link_libraries(my_app PRIVATE quickjs-turbo::qjs)
 ```
+
+> **Native VM activation checklist**: `QJS_FRAME_BACKEND=AUTO` (default) falls back to `PORTABLE` C when `BUILD_SHARED_LIBS=ON`, when using a non-`Ninja` generator without `QJS_USE_PREGEN_ASM=ON` (Linux/macOS/Android), or when `NDEBUG` is absent (e.g., default `Debug` on macOS/Android). Call `QJS_GetTurboInfo(rt, &info)` at startup (or inspect `build/.../interpreter-backend.json`) to verify `backend_name` is the expected native backend.
 
 <details>
 <summary>Platform wrappers, static CRT (/MT), density API &amp; offline Pregen builds</summary>

@@ -18,6 +18,9 @@
 .type JS_FrameBigIntRelease,%function
 JS_FrameBigIntRelease:
 .cfi_startproc
+#if defined(__ARM_FEATURE_BTI_DEFAULT) && __ARM_FEATURE_BTI_DEFAULT
+    hint #34
+#endif
     adrp x9, JS_FrameBigIntReleaseControl
     ldrb w9, [x9, :lo12:JS_FrameBigIntReleaseControl]
     cmp w9, #1
@@ -55,3 +58,6 @@ JS_FrameAddLocalDisable:
 .size JS_FrameAddLocalDisable,.-JS_FrameAddLocalDisable
 #endif
 .section .note.GNU-stack,"",%progbits
+#if defined(__ELF__)
+#include "asm/arm64/linux/bti-pac-note.inc"
+#endif

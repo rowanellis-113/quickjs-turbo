@@ -1483,10 +1483,12 @@ static uint32_t qjs_hs_value_to_node(struct QjsHsBuilder *b, JSValueConst val)
         return UINT32_MAX;
     case JS_TAG_FLOAT64:
         if (b->capture_numeric) {
-            char buf[48];
+            char buf[64];
+            JSDTOATempMem dtoa_mem;
             uint64_t id = b->next_synth_id;
             b->next_synth_id += 2u;
-            snprintf(buf, sizeof(buf), "%.17g", JS_VALUE_GET_FLOAT64(val));
+            js_dtoa(buf, JS_VALUE_GET_FLOAT64(val), 10, 0, JS_DTOA_FORMAT_FREE | JS_DTOA_MINUS_ZERO,
+                    &dtoa_mem);
             return qjs_hs_add_node(b, QJS_HS_NODE_NUMBER, QJS_HS_KIND_NUMBER,
                                    qjs_hs_intern_cstr(b, buf), id, 0, NULL);
         }

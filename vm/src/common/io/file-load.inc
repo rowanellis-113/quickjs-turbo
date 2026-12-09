@@ -13,6 +13,16 @@ uint8_t *js_load_file(JSContext *ctx, size_t *pbuf_len, const char *filename)
     f = fopen(filename, "rb");
     if (!f)
         return NULL;
+#if !defined(_WIN32)
+    {
+        struct stat st;
+        if (fstat(fileno(f), &st) == 0 && S_ISDIR(st.st_mode)) {
+            fclose(f);
+            errno = EISDIR;
+            return NULL;
+        }
+    }
+#endif
     do {
         n = fread(tmp, 1, sizeof(tmp), f);
         if (n > SIZE_MAX - len - 1) {
@@ -40,6 +50,8 @@ uint8_t *js_load_file(JSContext *ctx, size_t *pbuf_len, const char *filename)
         len += n;
         buf[len] = '\0';
     } while (n == sizeof(tmp));
+    if (ferror(f))
+        goto fail;
     /* Parsing (or a binary buffer owner) need not retain spare input capacity.
      * Compact before handing off, while preserving the allocator/OOM contract. */
     if (capacity > len + 1 && !getenv("QJS_DISABLE_FILE_LOAD_COMPACT")) {
@@ -51,11 +63,15 @@ uint8_t *js_load_file(JSContext *ctx, size_t *pbuf_len, const char *filename)
     fclose(f);
     *pbuf_len = len;
     return buf;
-fail:
+fail: {
+    int saved_errno = errno;
     if (ctx)
         js_free(ctx, buf);
     else
         free(buf);
     fclose(f);
+    if (saved_errno != 0)
+        errno = saved_errno;
+}
     return NULL;
 }

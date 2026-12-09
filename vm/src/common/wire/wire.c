@@ -1154,7 +1154,15 @@ static int bc_get_sleb128(BCReaderState *s, int32_t *pval)
 /* XXX: used to read an `int` with a positive value */
 static int bc_get_leb128_int(BCReaderState *s, int *pval)
 {
-    return bc_get_leb128(s, (uint32_t *)pval);
+    uint32_t v = 0;
+    if (bc_get_leb128(s, &v))
+        return -1;
+    if (unlikely(v > (uint32_t)INT32_MAX)) {
+        JS_ThrowSyntaxError(s->ctx, "leb128 integer overflow");
+        return s->error_state = -1;
+    }
+    *pval = (int)v;
+    return 0;
 }
 
 static int bc_get_leb128_u16(BCReaderState *s, uint16_t *pval)
@@ -1431,15 +1439,45 @@ static JSValue JS_ReadFunctionTag(BCReaderState *s)
     if (bc_get_leb128_int(s, &local_count))
         goto fail;
 
-    function_size = sizeof(*b);
-    cpool_offset = (function_size + 7) & ~7;
-    function_size = cpool_offset + bc.cpool_count * sizeof(*bc.cpool);
-    vardefs_offset = function_size;
-    function_size += local_count * sizeof(*bc.vardefs);
-    closure_var_offset = function_size;
-    function_size += bc.closure_var_count * sizeof(*bc.closure_var);
-    byte_code_offset = function_size;
-    function_size += bc.byte_code_len;
+    {
+        size_t expected_locals = (size_t)bc.arg_count + (size_t)bc.var_count;
+        size_t function_size_sz, cpool_offset_sz, vardefs_offset_sz;
+        size_t closure_var_offset_sz, byte_code_offset_sz;
+        if (local_count != 0 && (size_t)local_count != expected_locals) {
+            JS_ThrowSyntaxError(ctx, "invalid vardef local_count");
+            goto fail;
+        }
+        function_size_sz = sizeof(*b);
+        cpool_offset_sz = (function_size_sz + 7u) & ~(size_t)7u;
+        if ((size_t)bc.cpool_count > ((size_t)INT32_MAX - cpool_offset_sz) / sizeof(*bc.cpool)) {
+            JS_ThrowSyntaxError(ctx, "function bytecode size overflow");
+            goto fail;
+        }
+        function_size_sz = cpool_offset_sz + (size_t)bc.cpool_count * sizeof(*bc.cpool);
+        vardefs_offset_sz = function_size_sz;
+        if ((size_t)local_count > ((size_t)INT32_MAX - function_size_sz) / sizeof(*bc.vardefs)) {
+            JS_ThrowSyntaxError(ctx, "function bytecode size overflow");
+            goto fail;
+        }
+        function_size_sz += (size_t)local_count * sizeof(*bc.vardefs);
+        closure_var_offset_sz = function_size_sz;
+        if ((size_t)bc.closure_var_count > ((size_t)INT32_MAX - function_size_sz) / sizeof(*bc.closure_var)) {
+            JS_ThrowSyntaxError(ctx, "function bytecode size overflow");
+            goto fail;
+        }
+        function_size_sz += (size_t)bc.closure_var_count * sizeof(*bc.closure_var);
+        byte_code_offset_sz = function_size_sz;
+        if ((size_t)bc.byte_code_len > (size_t)INT32_MAX - function_size_sz) {
+            JS_ThrowSyntaxError(ctx, "function bytecode size overflow");
+            goto fail;
+        }
+        function_size_sz += (size_t)bc.byte_code_len;
+        function_size = (int)function_size_sz;
+        cpool_offset = (int)cpool_offset_sz;
+        vardefs_offset = (int)vardefs_offset_sz;
+        closure_var_offset = (int)closure_var_offset_sz;
+        byte_code_offset = (int)byte_code_offset_sz;
+    }
 
     b = JS_FrameOwnBytecodeAllocateContext(ctx, function_size);
     if (!b)
@@ -1486,9 +1524,19 @@ static JSValue JS_ReadFunctionTag(BCReaderState *s)
                 goto fail;
             if (bc_get_leb128_int(s, &vd->scope_level))
                 goto fail;
-            if (bc_get_leb128_int(s, &vd->scope_next))
-                goto fail;
-            vd->scope_next--;
+            {
+                uint32_t scope_next_u32;
+                if (bc_get_leb128(s, &scope_next_u32))
+                    goto fail;
+                if (scope_next_u32 == UINT32_MAX)
+                    vd->scope_next = ARG_SCOPE_END;
+                else if (unlikely(scope_next_u32 > (uint32_t)INT32_MAX)) {
+                    JS_ThrowSyntaxError(ctx, "invalid vardef scope_next");
+                    goto fail;
+                } else {
+                    vd->scope_next = (int)scope_next_u32 - 1;
+                }
+            }
             if (bc_get_u8(s, &v8))
                 goto fail;
             idx = 0;
@@ -1601,7 +1649,7 @@ static JSValue JS_ReadFunctionTag(BCReaderState *s)
         if (s->ptr_last)
             s->ptr_last += b->source_len;  // omit source code hex dump
         /* b->source is a UTF-8 encoded null terminated C string */
-        b->source = js_mallocz(ctx, b->source_len + 1);
+        b->source = js_mallocz(ctx, (size_t)b->source_len + 1u);
         if (!b->source)
             goto fail;
         if (bc_get_buf(s, b->source, b->source_len))

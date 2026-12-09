@@ -407,7 +407,7 @@ QJS_FAST_SLOW_OP_ATTR int JS_FastPutVarInitCell(JSFrameRegisterState *state)
     JSContext *ctx = b->realm;
     if (!js_property_ic_is_ptr(b->property_ic) && b->property_ic != JS_IC_DISABLED &&
         ctx->rt->property_ic_mode == 1 && ctx == b->realm &&
-        !qjs_turbo_default_binding_cell_disabled()) {
+        !(ctx->rt->property_ic_gc_mode & JS_IC_DISABLE_BINDING_CELL)) {
         frame->saved_sp = state->sp;
         frame->sf.cur_sp = state->sp;
         frame->sf.cur_pc = state->pc;

@@ -126,6 +126,9 @@
 .type JS_AArch64CallPrepareOne,%function
 JS_AArch64CallPrepareOne:
 .cfi_startproc
+#if defined(__ARM_FEATURE_BTI_DEFAULT) && __ARM_FEATURE_BTI_DEFAULT
+    hint #34
+#endif
     adrp x9, JS_FrameCallPrepareData
     ldrb w9, [x9, :lo12:JS_FrameCallPrepareData]
     and w9, w9, #3
@@ -149,6 +152,9 @@ JS_AArch64CallPrepareOne:
 .type JS_AArch64CallPrepareDeep,%function
 JS_AArch64CallPrepareDeep:
 .cfi_startproc
+#if defined(__ARM_FEATURE_BTI_DEFAULT) && __ARM_FEATURE_BTI_DEFAULT
+    hint #34
+#endif
     adrp x9, JS_FrameCallPrepareData
     ldrb w9, [x9, :lo12:JS_FrameCallPrepareData]
     and w9, w9, #3
@@ -206,6 +212,9 @@ JS_AArch64CallPrepareDeep:
 .type JS_AArch64CallPrepareExecute,%function
 JS_AArch64CallPrepareExecute:
 .cfi_startproc
+#if defined(__ARM_FEATURE_BTI_DEFAULT) && __ARM_FEATURE_BTI_DEFAULT
+    hint #34
+#endif
     str x1, [sp]
     orr w9, w3, w5, lsl #16
     str x9, [sp, #8]
@@ -408,6 +417,9 @@ JS_AArch64CallPrepareExecute:
 .type JS_AArch64CallPrepareOwned,%function
 JS_AArch64CallPrepareOwned:
 .cfi_startproc
+#if defined(__ARM_FEATURE_BTI_DEFAULT) && __ARM_FEATURE_BTI_DEFAULT
+    hint #34
+#endif
     adrp x9, JS_FrameCallPrepareData
     add x9, x9, :lo12:JS_FrameCallPrepareData
     ldrb w9, [x9, #1]
@@ -641,6 +653,9 @@ JS_AArch64CallPrepareOwned:
 .type JS_AArch64CallPrepareFallback,%function
 JS_AArch64CallPrepareFallback:
 .cfi_startproc
+#if defined(__ARM_FEATURE_BTI_DEFAULT) && __ARM_FEATURE_BTI_DEFAULT
+    hint #34
+#endif
     PREPARE_TLS 72
     ldr w3, [sp, #8]
     ldr x2, [sp, #16]
@@ -661,3 +676,6 @@ JS_AArch64CallPrepareFallback:
 .purgem PREPARE_POLLS
 #endif
 .section .note.GNU-stack,"",%progbits
+#if defined(__ELF__)
+#include "asm/arm64/linux/bti-pac-note.inc"
+#endif

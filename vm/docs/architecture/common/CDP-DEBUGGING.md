@@ -33,6 +33,9 @@ The engine debug core lives in `libqjs`. It exposes breakpoints, stack frames, s
 
 For the built-in server, initialize the options with `QJS_CdpServerOptionsInit`, call `QJS_CdpStartServer` on the engine thread, and service `QJS_CdpPoll` from the host event loop. Call `QJS_CdpStopServer` before freeing the host context. [Public API](../../../quickjs-turbo-debug.h) · [Serverless CDP consumer](../../../tests/common/consumer/cdp_core_consumer.cc) · [Built-in server consumer](../../../tests/common/consumer/cdp_consumer.cc)
 
+> [!IMPORTANT]
+> CMake consumers linking `quickjs-turbo::qjs` automatically inherit `-DQJS_DEBUGGER`. Non-CMake integrations (Make, Bazel, Meson, Rust FFI, etc.) linking a debugger-enabled `libqjs` / `libqjs-cdp` **must** define `-DQJS_DEBUGGER=1` when including `quickjs-turbo-debug.h`; otherwise only `QJS_DebugIsSupported()` is declared.
+
 ## Platform support
 
 All targets default to `-DQJS_DEBUGGER=OFF` (including prebuilt Release SDKs). Enable `-DQJS_DEBUGGER=ON` when building from source (cannot be combined with `-DQJS_DISABLE_PARSER=ON`; offline Pregen bundles must match the same `QJS_DEBUGGER` setting).

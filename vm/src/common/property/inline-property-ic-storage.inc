@@ -29,7 +29,8 @@ static JSPropertyICSite *js_ic_site(JSContext *ctx, JSFunctionBytecode *b, const
         }
         uint32_t branches = 0;
         bool has_global = false;
-        bool bind_globals = b->realm == ctx && !qjs_turbo_default_binding_cell_disabled();
+        bool bind_globals =
+            b->realm == ctx && !(ctx->rt->property_ic_gc_mode & JS_IC_DISABLE_BINDING_CELL);
         count = 0;
         for (pos = 0; pos < (uint32_t)b->byte_code_len; pos += n) {
             uint32_t op = b->byte_code_buf[pos];

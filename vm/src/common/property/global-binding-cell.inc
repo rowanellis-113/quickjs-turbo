@@ -78,7 +78,7 @@ BINDING_CELL_INLINE JSValue js_global_binding_cell_get(JSContext *ctx, JSFunctio
      * the same bounded slab once,at an already published global slow read.
      * No-by-id/oversized functions and optional OOM retain the old lookup. */
     if (!js_property_ic_is_ptr(ic) && ic != JS_IC_DISABLED && ctx->rt->property_ic_mode == 1 &&
-        ctx == b->realm) {
+        !(ctx->rt->property_ic_gc_mode & JS_IC_DISABLE_BINDING_CELL) && ctx == b->realm) {
         (void)js_ic_site(ctx, b, pc);
         ic = b->property_ic;
     }
@@ -97,7 +97,7 @@ BINDING_CELL_INLINE JSValue js_global_binding_cell_get(JSContext *ctx, JSFunctio
         ic = b->property_ic;
         if (js_property_ic_is_ptr(ic) && ctx->rt->property_ic_mode == 1 && pos < ic->map_count &&
             !ic->map[pos]) {
-            entry = qjs_turbo_default_binding_cell_disabled()
+            entry = (ctx->rt->property_ic_gc_mode & JS_IC_DISABLE_BINDING_CELL)
                         ? 2
                         : js_global_binding_cell_resolve(ctx, ic, atom);
             ic->map[pos] = (JSPropertyICSite *)entry;

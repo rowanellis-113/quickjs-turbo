@@ -29,6 +29,7 @@ enum {
 enum {
     JS_IC_GC_SCAN = 1u,
     JS_IC_RETAIN_ORPHANS = 4u,
+    JS_IC_DISABLE_BINDING_CELL = 8u,
     JS_IC_MEGA_CACHED = 0x20u,
     JS_IC_PROTO_WEAK = 0x40u,
     JS_IC_MAX_SHAPE_REFS = 0xffffffu,
@@ -130,6 +131,7 @@ typedef struct JSPropertyICMegaEntry {
  * An epoch reaching zero disables prototype-dependent caching permanently.
  * Each runtime executes on one host thread at a time, like the upstream VM. */
 void js_property_ic_binding_invalidate(JSRuntime *, JSObject *);
+void js_property_ic_binding_invalidate_all(JSRuntime *);
 static inline void js_property_ic_bump_mega_epoch(JSRuntime *rt)
 {
     uint64_t cur = rt->property_ic_mega_epoch;

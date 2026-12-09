@@ -2394,6 +2394,12 @@ oom_guards = (
         "        { JS_FreeValue(s->ctx, val); return -1; }",
         "cpool_add OOM val leak fix",
     ),
+    (
+        "    s->token.u.num.val = js_float64(strtod((const char *)p_start, NULL));",
+        "    { JSATODTempMem _json_atod_mem; s->token.u.num.val = js_float64("
+        "js_atod((const char *)p_start, NULL, 10, 0, &_json_atod_mem)); }",
+        "json_parse_number locale-independent js_atod fix",
+    ),
 )
 for oom_old, oom_new, oom_desc in oom_guards:
     assert oom_old.count("\n") == oom_new.count("\n")

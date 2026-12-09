@@ -137,11 +137,98 @@ def generate(source):
         ],
     )
     edit(
+        "bc_get_leb128_int",
+        [
+            (
+                "    return bc_get_leb128(s, (uint32_t *)pval);",
+                "    uint32_t v = 0;\n"
+                "    if (bc_get_leb128(s, &v))\n"
+                "        return -1;\n"
+                "    if (unlikely(v > (uint32_t)INT32_MAX)) {\n"
+                '        JS_ThrowSyntaxError(s->ctx, "leb128 integer overflow");\n'
+                "        return s->error_state = -1;\n"
+                "    }\n"
+                "    *pval = (int)v;\n"
+                "    return 0;",
+            )
+        ],
+    )
+    edit(
         "JS_ReadFunctionTag",
         [
             (
+                "    function_size = sizeof(*b);\n"
+                "    cpool_offset = (function_size + 7) & ~7;\n"
+                "    function_size = cpool_offset + bc.cpool_count * sizeof(*bc.cpool);\n"
+                "    vardefs_offset = function_size;\n"
+                "    function_size += local_count * sizeof(*bc.vardefs);\n"
+                "    closure_var_offset = function_size;\n"
+                "    function_size += bc.closure_var_count * sizeof(*bc.closure_var);\n"
+                "    byte_code_offset = function_size;\n"
+                "    function_size += bc.byte_code_len;\n\n"
                 "    b = js_mallocz(ctx, function_size);",
+                "    {\n"
+                "        size_t expected_locals = (size_t)bc.arg_count + (size_t)bc.var_count;\n"
+                "        size_t function_size_sz, cpool_offset_sz, vardefs_offset_sz;\n"
+                "        size_t closure_var_offset_sz, byte_code_offset_sz;\n"
+                "        if (local_count != 0 && (size_t)local_count != expected_locals) {\n"
+                '            JS_ThrowSyntaxError(ctx, "invalid vardef local_count");\n'
+                "            goto fail;\n"
+                "        }\n"
+                "        function_size_sz = sizeof(*b);\n"
+                "        cpool_offset_sz = (function_size_sz + 7u) & ~(size_t)7u;\n"
+                "        if ((size_t)bc.cpool_count > ((size_t)INT32_MAX - cpool_offset_sz) / sizeof(*bc.cpool)) {\n"
+                '            JS_ThrowSyntaxError(ctx, "function bytecode size overflow");\n'
+                "            goto fail;\n"
+                "        }\n"
+                "        function_size_sz = cpool_offset_sz + (size_t)bc.cpool_count * sizeof(*bc.cpool);\n"
+                "        vardefs_offset_sz = function_size_sz;\n"
+                "        if ((size_t)local_count > ((size_t)INT32_MAX - function_size_sz) / sizeof(*bc.vardefs)) {\n"
+                '            JS_ThrowSyntaxError(ctx, "function bytecode size overflow");\n'
+                "            goto fail;\n"
+                "        }\n"
+                "        function_size_sz += (size_t)local_count * sizeof(*bc.vardefs);\n"
+                "        closure_var_offset_sz = function_size_sz;\n"
+                "        if ((size_t)bc.closure_var_count > ((size_t)INT32_MAX - function_size_sz) / sizeof(*bc.closure_var)) {\n"
+                '            JS_ThrowSyntaxError(ctx, "function bytecode size overflow");\n'
+                "            goto fail;\n"
+                "        }\n"
+                "        function_size_sz += (size_t)bc.closure_var_count * sizeof(*bc.closure_var);\n"
+                "        byte_code_offset_sz = function_size_sz;\n"
+                "        if ((size_t)bc.byte_code_len > (size_t)INT32_MAX - function_size_sz) {\n"
+                '            JS_ThrowSyntaxError(ctx, "function bytecode size overflow");\n'
+                "            goto fail;\n"
+                "        }\n"
+                "        function_size_sz += (size_t)bc.byte_code_len;\n"
+                "        function_size = (int)function_size_sz;\n"
+                "        cpool_offset = (int)cpool_offset_sz;\n"
+                "        vardefs_offset = (int)vardefs_offset_sz;\n"
+                "        closure_var_offset = (int)closure_var_offset_sz;\n"
+                "        byte_code_offset = (int)byte_code_offset_sz;\n"
+                "    }\n\n"
                 "    b = JS_FrameOwnBytecodeAllocateContext(ctx, function_size);",
+            ),
+            (
+                "            if (bc_get_leb128_int(s, &vd->scope_next))\n"
+                "                goto fail;\n"
+                "            vd->scope_next--;",
+                "            {\n"
+                "                uint32_t scope_next_u32;\n"
+                "                if (bc_get_leb128(s, &scope_next_u32))\n"
+                "                    goto fail;\n"
+                "                if (scope_next_u32 == UINT32_MAX)\n"
+                "                    vd->scope_next = ARG_SCOPE_END;\n"
+                "                else if (unlikely(scope_next_u32 > (uint32_t)INT32_MAX)) {\n"
+                '                    JS_ThrowSyntaxError(ctx, "invalid vardef scope_next");\n'
+                "                    goto fail;\n"
+                "                } else {\n"
+                "                    vd->scope_next = (int)scope_next_u32 - 1;\n"
+                "                }\n"
+                "            }",
+            ),
+            (
+                "        b->source = js_mallocz(ctx, b->source_len + 1);",
+                "        b->source = js_mallocz(ctx, (size_t)b->source_len + 1u);",
             ),
             (
                 "        if (JS_ReadFunctionBytecode(s, b, byte_code_offset, b->byte_code_len))\n            goto fail;",

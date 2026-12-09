@@ -1728,6 +1728,10 @@ def test_help_localhost_and_invalid_spec(cmd_prefix):
     rc, _, err = finish_proc(proc_bad)
     assert rc != 0 and "invalid inspector address" in err
 
+    proc_bad_v6 = spawn_qjs(cmd_prefix, ["--inspect=::1", "-e", "1"])
+    rc, _, err = finish_proc(proc_bad_v6)
+    assert rc != 0 and "invalid inspector address" in err and "[::1]:9229" in err
+
     proc_lo = spawn_qjs(cmd_prefix, ["--inspect-wait=localhost:0", "-e", "globalThis.lo = 7;"])
     ws = None
     try:
