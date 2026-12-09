@@ -5989,19 +5989,11 @@ static void test_hard_unwind_module_evaluation(void)
 static JSModuleDef *c03_oom_module_loader(JSContext *ctx, const char *module_name, void *opaque)
 {
     (void)opaque;
-    if (strcmp(module_name, "dep_a") == 0) {
+    if (strncmp(module_name, "dep_", 4) == 0) {
         JSModuleDef *m = JS_NewCModule(ctx, module_name, NULL);
         if (!m)
             return NULL;
-        if (JS_AddModuleExport(ctx, m, "x") < 0 || JS_AddModuleExport(ctx, m, "y") < 0)
-            return NULL;
-        return m;
-    }
-    if (strcmp(module_name, "dep_b") == 0) {
-        JSModuleDef *m = JS_NewCModule(ctx, module_name, NULL);
-        if (!m)
-            return NULL;
-        if (JS_AddModuleExport(ctx, m, "z") < 0)
+        if (JS_AddModuleExport(ctx, m, "x") < 0)
             return NULL;
         return m;
     }
@@ -6011,17 +6003,34 @@ static JSModuleDef *c03_oom_module_loader(JSContext *ctx, const char *module_nam
 static void test_module_read_table_oom(void)
 {
     /* P1 regression: JS_ReadModule must not publish req/export/star_export/import table
-     * counts before js_mallocz succeeds, or js_free_module_def will NULL-deref on OOM. */
+     * counts before js_mallocz succeeds, or js_free_module_def will NULL-deref on OOM.
+     * Size every table above JS_ARENA_MAX_SMALL_SIZE (512 B) so default Release builds
+     * with JSArena enabled still route all four tables through the failing host allocator:
+     *   - 140 req_module_entries (>= 3360 B)
+     *   - 140 star_export_entries (560 B)
+     *   - 48 import_entries (>= 576 B)
+     *   - 48 export_entries (>= 960 B) */
+    char mod_src[16384];
+    size_t pos = 0;
+    for (int i = 0; i < 48; i++) {
+        int n =
+            snprintf(mod_src + pos, sizeof(mod_src) - pos,
+                     "import { x as i%d } from 'dep_%d';\nexport const e%d = i%d;\n", i, i, i, i);
+        assert(n > 0 && (size_t)n < sizeof(mod_src) - pos);
+        pos += (size_t)n;
+    }
+    for (int i = 0; i < 140; i++) {
+        int n = snprintf(mod_src + pos, sizeof(mod_src) - pos, "export * from 'dep_%d';\n", i);
+        assert(n > 0 && (size_t)n < sizeof(mod_src) - pos);
+        pos += (size_t)n;
+    }
+
     JSRuntime *src_rt = JS_NewRuntime();
     assert(src_rt != NULL);
     JS_SetModuleLoaderFunc(src_rt, NULL, c03_oom_module_loader, NULL);
     JSContext *src_ctx = JS_NewContext(src_rt);
     assert(src_ctx != NULL);
-    const char *mod_src = "import { x, y } from 'dep_a';\n"
-                          "export { x as rx } from 'dep_a';\n"
-                          "export * from 'dep_b';\n"
-                          "export const local_v = x + y;\n";
-    JSValue mod = JS_Eval(src_ctx, mod_src, strlen(mod_src), "oom_mod.mjs",
+    JSValue mod = JS_Eval(src_ctx, mod_src, pos, "oom_mod.mjs",
                           JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
     assert(!JS_IsException(mod));
     size_t bc_len = 0;
@@ -6030,7 +6039,7 @@ static void test_module_read_table_oom(void)
     JS_FreeValue(src_ctx, mod);
     JS_FreeContext(src_ctx);
 
-    /* Measure baseline allocation count of JS_ReadObject on this module. */
+    /* Measure baseline host allocation count of JS_ReadObject on this module. */
     F4TrackAlloc base_st;
     memset(&base_st, 0, sizeof(base_st));
     JSRuntime *base_rt = JS_NewRuntime2(&f4_track_mf, &base_st);
@@ -6042,16 +6051,16 @@ static void test_module_read_table_oom(void)
     JSValue ok = JS_ReadObject(base_ctx, bc, bc_len, JS_READ_OBJ_BYTECODE);
     assert(!JS_IsException(ok));
     size_t alloc_span = base_st.total_allocs - before_allocs;
-    assert(alloc_span >= 6);
+    assert(alloc_span >= 4);
     JS_FreeValue(base_ctx, ok);
     JS_FreeContext(base_ctx);
     JS_FreeRuntime(base_rt);
     assert(base_st.live_allocs == 0 && base_st.live_bytes == 0);
 
-    /* Inject OOM at every single allocation site across JS_ReadModule (covering
+    /* Inject OOM at every host allocation site across JS_ReadModule (covering
      * req_module_entries, export_entries, star_export_entries, import_entries, func_obj). */
     size_t oom_rejected = 0;
-    for (size_t fail_at = 1; fail_at <= alloc_span + 4; fail_at++) {
+    for (size_t fail_at = 1; fail_at <= alloc_span + 2; fail_at++) {
         F4TrackAlloc st;
         memset(&st, 0, sizeof(st));
         JSRuntime *rt = JS_NewRuntime2(&f4_track_mf, &st);
@@ -6066,6 +6075,7 @@ static void test_module_read_table_oom(void)
             oom_rejected++;
             JSValue ex = JS_GetException(c);
             JS_FreeValue(c, ex);
+            assert(eval_int32(c, "6 * 7", "post_oom_ok.js") == 42);
         } else {
             JS_FreeValue(c, r);
         }
