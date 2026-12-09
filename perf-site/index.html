@@ -18,7 +18,7 @@
         document.documentElement.setAttribute("data-theme", theme);
       })();
     </script>
-    <link rel="stylesheet" href="./styles.css?v=20261207f" />
+    <link rel="stylesheet" href="./styles.css?v=20261209a" />
   </head>
   <body>
     <header class="site-header">
@@ -35,6 +35,7 @@
           <a href="#memory">Memory</a>
           <a href="#history">History</a>
           <a href="#architecture">Design</a>
+          <a href="#download">Download</a>
           <a href="#quickstart">Quick Start</a>
         </nav>
         <div class="header-actions">
@@ -73,15 +74,15 @@
                 Focused on <strong>performance &amp; developer experience</strong> across Linux, Android, Windows, macOS &amp; WebAssembly — tracking unmodified QuickJS-NG <code>0.17.0</code> directly for ES standards.
               </p>
               <div class="hero-cta">
-                <a class="btn btn-primary" href="#platforms">Explore Benchmarks</a>
-                <a class="btn btn-secondary" href="#quickstart">Quick Start</a>
+                <a class="btn btn-primary" href="#download">Download &amp; Docker</a>
+                <a class="btn btn-secondary" href="#platforms">Explore Benchmarks</a>
                 <a
                   id="hero-release-link"
                   class="btn btn-ghost"
                   href="https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.10"
                   target="_blank"
                   rel="noopener"
-                  >Prebuilt SDKs ↗</a
+                  >Release Notes ↗</a
                 >
               </div>
             </div>
@@ -358,6 +359,105 @@
         </div>
       </section>
 
+      <!-- Download SDKs & Run via Docker -->
+      <section class="section" id="download">
+        <div class="container">
+          <div class="section-row">
+            <div class="section-head">
+              <div class="section-kicker">Instant Try &amp; Prebuilt Binaries</div>
+              <h2>Download &amp; Run</h2>
+              <p>
+                Run local JavaScript directly via multi-arch Docker (with built-in Chrome DevTools debugger), or download prebuilt native SDKs (<code>qjs</code>, <code>qjsc</code>, <code>libqjs</code>).
+              </p>
+            </div>
+            <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap">
+              <span class="badge badge-green mono" id="dl-live-tag">v0.17.0-turbo.10</span>
+              <a
+                id="dl-all-releases-link"
+                class="btn btn-secondary btn-sm mono"
+                href="https://github.com/rowanellis-113/quickjs-turbo/releases/latest"
+                target="_blank"
+                rel="noopener"
+                >GitHub Releases ↗</a
+              >
+            </div>
+          </div>
+
+          <div class="dl-grid">
+            <div class="panel-card dl-card">
+              <div class="panel-header compact">
+                <div>
+                  <h3 class="panel-title">Run via Docker (GHCR)</h3>
+                  <p class="panel-subtitle">
+                    Multi-arch <code>linux/amd64</code> &amp; <code>linux/arm64</code> · Native AOT ASM VM · <code>--inspect</code> built in
+                  </p>
+                </div>
+                <span class="badge badge-green">Debugger ON</span>
+              </div>
+
+              <div
+                class="segmented-tabs dl-docker-tabs"
+                id="dl-docker-tabs"
+                role="tablist"
+                aria-label="Docker usage mode"
+              ></div>
+
+              <div class="code-card dl-code-card">
+                <div class="code-toolbar">
+                  <span id="dl-docker-label">Run local script</span>
+                  <button type="button" class="copy-btn" id="dl-docker-copy">Copy</button>
+                </div>
+                <pre><code id="dl-docker-code"></code></pre>
+              </div>
+
+              <div class="dl-card-footer">
+                <span class="mono dl-hint" id="dl-docker-image-hint">ghcr.io/rowanellis-113/quickjs-turbo:latest</span>
+                <a
+                  class="mono link-accent"
+                  href="https://github.com/rowanellis-113/quickjs-turbo/pkgs/container/quickjs-turbo"
+                  target="_blank"
+                  rel="noopener"
+                  >GHCR Package ↗</a
+                >
+              </div>
+            </div>
+
+            <div class="panel-card dl-card">
+              <div class="panel-header compact">
+                <div>
+                  <h3 class="panel-title">Latest Prebuilt SDKs</h3>
+                  <p class="panel-subtitle" id="dl-sdk-subtitle">
+                    Includes <code>qjs</code>, <code>qjsc</code>, <code>libqjs</code>, CMake config &amp; offline pregen ASM
+                  </p>
+                </div>
+                <span class="badge" id="dl-sdk-count">8 targets</span>
+              </div>
+
+              <div class="dl-asset-grid" id="dl-asset-grid"></div>
+
+              <div class="dl-card-footer">
+                <a
+                  id="dl-sha256-link"
+                  class="mono link-accent"
+                  href="https://github.com/rowanellis-113/quickjs-turbo/releases/latest/download/SHA256SUMS.txt"
+                  target="_blank"
+                  rel="noopener"
+                  >SHA256SUMS.txt ↓</a
+                >
+                <a
+                  id="dl-release-page-link"
+                  class="mono link-accent"
+                  href="https://github.com/rowanellis-113/quickjs-turbo/releases/latest"
+                  target="_blank"
+                  rel="noopener"
+                  >Release notes &amp; SLSA provenance ↗</a
+                >
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <!-- Quick Start -->
       <section class="section" id="quickstart">
         <div class="container">
@@ -425,6 +525,6 @@
       </div>
     </footer>
 
-    <script type="module" src="./app.js?v=20261207f"></script>
+    <script type="module" src="./app.js?v=20261209a"></script>
   </body>
 </html>
