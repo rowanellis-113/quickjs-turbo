@@ -1680,6 +1680,19 @@ patched = patched.replace(mod_rc_tag_old, mod_rc_tag_new, 1)
 if not args.portable_regexp:
     read_mod_replacements = [
         (
+            "    b->byte_code_buf = bc_buf;\n\n"
+            "    pos = 0;\n"
+            "    while (pos < bc_len) {\n"
+            "        op = bc_buf[pos];\n"
+            "        len = short_opcode_info(op).size;",
+            "    b->byte_code_buf = bc_buf;\n\n"
+            "    pos = 0;\n"
+            "    while ((uint32_t)pos < bc_len) {\n"
+            '        op = bc_buf[pos]; if (unlikely(op == 0 || op >= OP_COUNT)) { b->byte_code_len = pos; JS_ThrowSyntaxError(s->ctx, "invalid bytecode opcode (%d)", op); return -1; }\n'
+            '        len = short_opcode_info(op).size; if (unlikely(len <= 0 || (uint32_t)len > bc_len - (uint32_t)pos)) { b->byte_code_len = pos; JS_ThrowSyntaxError(s->ctx, "truncated bytecode instruction (op=%d)", op); return -1; }',
+            "JS_ReadFunctionBytecode opcode bounds",
+        ),
+        (
             "static JSValue JS_ReadModule(BCReaderState *s)\n"
             "{\n"
             "    JSContext *ctx = s->ctx;\n"

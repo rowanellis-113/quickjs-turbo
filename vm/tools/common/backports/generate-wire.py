@@ -154,6 +154,31 @@ def generate(source):
         ],
     )
     edit(
+        "JS_ReadFunctionBytecode",
+        [
+            (
+                "    pos = 0;\n"
+                "    while (pos < bc_len) {\n"
+                "        op = bc_buf[pos];\n"
+                "        len = short_opcode_info(op).size;",
+                "    pos = 0;\n"
+                "    while ((uint32_t)pos < bc_len) {\n"
+                "        op = bc_buf[pos];\n"
+                "        if (unlikely(op == 0 || op >= OP_COUNT)) {\n"
+                "            b->byte_code_len = pos;\n"
+                '            JS_ThrowSyntaxError(s->ctx, "invalid bytecode opcode (%d)", op);\n'
+                "            return -1;\n"
+                "        }\n"
+                "        len = short_opcode_info(op).size;\n"
+                "        if (unlikely(len <= 0 || (uint32_t)len > bc_len - (uint32_t)pos)) {\n"
+                "            b->byte_code_len = pos;\n"
+                '            JS_ThrowSyntaxError(s->ctx, "truncated bytecode instruction (op=%d)", op);\n'
+                "            return -1;\n"
+                "        }",
+            )
+        ],
+    )
+    edit(
         "JS_ReadFunctionTag",
         [
             (

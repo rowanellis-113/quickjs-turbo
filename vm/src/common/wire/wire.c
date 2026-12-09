@@ -1285,9 +1285,19 @@ static int JS_ReadFunctionBytecode(BCReaderState *s, JSFunctionBytecode *b,
     b->byte_code_buf = bc_buf;
 
     pos = 0;
-    while (pos < bc_len) {
+    while ((uint32_t)pos < bc_len) {
         op = bc_buf[pos];
+        if (unlikely(op == 0 || op >= OP_COUNT)) {
+            b->byte_code_len = pos;
+            JS_ThrowSyntaxError(s->ctx, "invalid bytecode opcode (%d)", op);
+            return -1;
+        }
         len = short_opcode_info(op).size;
+        if (unlikely(len <= 0 || (uint32_t)len > bc_len - (uint32_t)pos)) {
+            b->byte_code_len = pos;
+            JS_ThrowSyntaxError(s->ctx, "truncated bytecode instruction (op=%d)", op);
+            return -1;
+        }
         switch(short_opcode_info(op).fmt) {
         case OP_FMT_atom:
         case OP_FMT_atom_u8:
