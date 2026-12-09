@@ -1,7 +1,7 @@
 const HERO_CMD_MODES = [
   { id: "docker", label: "Docker" },
-  { id: "debug", label: "Docker + Debug" },
-  { id: "sdk", label: "Download SDK" },
+  { id: "debug", label: "Debug" },
+  { id: "sdk", label: "SDK" },
 ];
 
 const SDK_DOWNLOAD_TARGETS = [
@@ -1626,7 +1626,7 @@ function getHeroCmdState() {
   if (selectedHeroCmd === "debug") {
     return {
       cmd: 'docker run --rm -p 9229:9229 -v "$PWD":/work ghcr.io/rowanellis-113/quickjs-turbo --inspect-brk=0.0.0.0:9229 app.js',
-      actionLabel: "chrome://inspect · CDP Guide ↗",
+      actionLabel: "CDP Guide ↗",
       actionHref: `${repoBase}/blob/main/vm/docs/architecture/common/CDP-DEBUGGING.md`,
     };
   }
