@@ -19,9 +19,6 @@
 
 ---
 
-> [!TIP]
-> Need an AI/untrusted JS sandbox? **[Capsid](https://github.com/rowanellis-113/capsid)** — OS-isolated, 8.5 ms cold, 730 workers / 2 GiB.
-
 ## Benchmarks
 
 Same-host release comparison against `Node --jitless`, Bellard QuickJS, and stock QuickJS-NG.
