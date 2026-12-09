@@ -189,6 +189,16 @@ for (var method of [
     record(["override", e.name]);
   }
 }
+// Exercise inclusive endpoints, gaps in one word and full interior words.
+for (var byte = 0; byte < 256; ++byte) {
+  var ch = String.fromCharCode(byte);
+  var member = byte === 0 || (byte >= 3 && byte <= 63) || (byte >= 65 && byte <= 255);
+  var input = "\x03" + ch;
+  if (/^[\x00\x03-\x3f\x41-\xff]*$/.test(input) !== member ||
+      /^[\x00\x03-\x3f\x41-\xff]+$/.test(input) !== member ||
+      /^[^\x01\x02\x40]*$/.test(input) !== member)
+    throw Error("RegExp byte class mismatch at " + byte);
+}
 print("REGEXP_EXEC_RESULT " + JSON.stringify({ checks: checks, hash: hash }));
 
 if (checks !== 8760 || hash !== 3904843604) throw Error("RegExp exec structural result changed");

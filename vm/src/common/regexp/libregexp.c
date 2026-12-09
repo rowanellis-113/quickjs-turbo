@@ -3428,8 +3428,12 @@ static inline void lre_build_byte_bitmap8(const uint8_t *atom_pc, uint64_t bm[4]
         uint32_t hi = stride == 4 ? get_u16(ranges + 4 * i + 2) : get_u32(ranges + 8 * i + 4);
         if (hi > 255)
             hi = 255;
-        for (uint32_t c = lo; c <= hi; c++)
-            bm[c >> 6] |= 1ULL << (c & 63);
+        /* Keep both inclusive endpoints in the mask, even within one word. */
+        for (unsigned k = lo >> 6; k <= (hi >> 6); k++) {
+            uint64_t left = k == (lo >> 6) ? (~0ULL << (lo & 63)) : ~0ULL;
+            uint64_t right = k == (hi >> 6) ? (~0ULL >> (63 - (hi & 63))) : ~0ULL;
+            bm[k] |= left & right;
+        }
     }
 }
 
