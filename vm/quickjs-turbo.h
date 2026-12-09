@@ -91,6 +91,10 @@ JS_EXTERN void QJS_GetTurboDefaults(QJSTurboOptions *opts);
 /* Configure per-runtime turbo options (property_ic, property_ic_warmup, frame_backend,
  * hybrid_gc, binding_cell). Process-wide own_bytecode_tail must be left as
  * QJS_TURBO_DEFAULT here and configured via QJS_SetTurboDefaults().
+ * Note on hot-toggling binding_cell: ON->OFF invalidates cached cells immediately and
+ * OFF->ON re-learns global read sites on subsequent calls; however, already-warmed global
+ * write sites (OP_put_var) on an existing IC slab remain on hash fallback after an
+ * ON->OFF->ON cycle until idle slabs are rebuilt (e.g. via JS_PurgePropertyIC(rt)).
  * Returns 0 on success, < 0 on invalid arguments. */
 JS_EXTERN int JS_SetRuntimeTurboOptions(JSRuntime *rt, const QJSTurboOptions *opts);
 
