@@ -4,9 +4,9 @@
 # inspector (--inspect / --inspect-brk / --inspect-wait) on distroless glibc (~10 MB compressed).
 #
 # Quick usage:
-#   docker run --rm -v "$PWD":/work ghcr.io/rowanellis-113/quickjs-turbo app.js
-#   docker run --rm --network=none -v "$PWD":/work:ro ghcr.io/rowanellis-113/quickjs-turbo app.js
-#   docker run --rm -p 9229:9229 -v "$PWD":/work \
+#   docker run --rm -v "${PWD}:/work" ghcr.io/rowanellis-113/quickjs-turbo app.js
+#   docker run --rm --network=none -v "${PWD}:/work:ro" ghcr.io/rowanellis-113/quickjs-turbo app.js
+#   docker run --rm -p 127.0.0.1:9229:9229 -v "${PWD}:/work" \
 #     ghcr.io/rowanellis-113/quickjs-turbo --inspect-brk=0.0.0.0:9229 app.js
 
 ARG RUNTIME_BASE=gcr.io/distroless/cc-debian13

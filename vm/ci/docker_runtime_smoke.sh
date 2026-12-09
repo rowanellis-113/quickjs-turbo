@@ -21,6 +21,13 @@ cat > "$WORK/app.mjs" <<'EOF'
 import { answer } from "./dep.mjs";
 print("ESM_DISK=" + answer);
 EOF
+cat > "$WORK/debug_smoke.js" <<'EOF'
+function compute(a, b) {
+  debugger;
+  return a * b;
+}
+print("CDP_DISK=" + compute(6, 7));
+EOF
 
 # 1. Disk script + read-only offline execution
 OUT_JS="$(docker run --rm --network=none -v "${WORK}:/work:ro" "$IMAGE" hello.js)"
@@ -40,7 +47,7 @@ docker run --rm --network=none --entrypoint /usr/local/bin/qjsc \
 test -s "$WORK/hello.c"
 
 # 5. Built-in Chrome DevTools / CDP inspector bound strictly to host loopback
-CID="$(docker run -d -p 127.0.0.1:19229:9229 -v "${WORK}:/work:ro" "$IMAGE" --inspect-brk=0.0.0.0:9229 hello.js)"
+CID="$(docker run -d -p 127.0.0.1:19229:9229 -v "${WORK}:/work:ro" "$IMAGE" --inspect-brk=0.0.0.0:9229 debug_smoke.js)"
 trap 'docker rm -f "$CID" >/dev/null 2>&1 || true' EXIT
 
 PORT_BINDINGS="$(docker inspect --format '{{json (index .NetworkSettings.Ports "9229/tcp")}}' "$CID")"
@@ -81,10 +88,19 @@ try:
     assert "result" in ws.call("Runtime.enable")
     assert "result" in ws.call("Debugger.enable")
     assert "result" in ws.call("Runtime.runIfWaitingForDebugger")
-    paused = ws.wait_event("Debugger.paused")
-    top_url = paused["params"]["callFrames"][0]["url"]
-    assert "hello.js" in top_url, paused
-    assert "result" in ws.call("Debugger.resume")
+    saw_compute_frame = False
+    for _ in range(3):
+        paused = ws.wait_event("Debugger.paused")
+        frames = paused["params"].get("callFrames", [])
+        assert "result" in ws.call("Debugger.resume")
+        if (
+            frames
+            and frames[0].get("functionName") == "compute"
+            and "debug_smoke.js" in frames[0].get("url", "")
+        ):
+            saw_compute_frame = True
+            break
+    assert saw_compute_frame, "Never paused inside compute() in debug_smoke.js"
 finally:
     ws.close()
 
@@ -94,7 +110,7 @@ print("DOCKER_CDP_INSPECTOR_OK", ver["Browser"], ws_url)
 EXIT_CODE="$(docker wait "$CID")"
 test "$EXIT_CODE" = "0"
 CDP_LOGS="$(docker logs "$CID")"
-grep -q "HELLO_DISK=42" <<< "$CDP_LOGS"
+grep -q "CDP_DISK=42" <<< "$CDP_LOGS"
 
 docker rm -f "$CID" >/dev/null 2>&1 || true
 trap - EXIT

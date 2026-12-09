@@ -2050,6 +2050,8 @@ class DockerBenchEnvTests(unittest.TestCase):
         self.assertIn("WORKDIR /work", docker_file)
         self.assertIn('ENTRYPOINT ["/usr/local/bin/qjs"]', docker_file)
         self.assertIn("EXPOSE 9229", docker_file)
+        self.assertNotIn("-p 9229:9229", docker_file)
+        self.assertNotIn('-v "$PWD":/work', docker_file)
         docker_wf = (repo_root / ".github" / "workflows" / "docker-image.yml").read_text(
             encoding="utf-8"
         )
@@ -2057,6 +2059,8 @@ class DockerBenchEnvTests(unittest.TestCase):
         self.assertIn("linux/arm64", docker_wf)
         self.assertIn("workflow_call:", docker_wf)
         self.assertIn("smoke-only:", docker_wf)
+        self.assertIn("format('{0}', inputs.push_image) == 'false'", docker_wf)
+        self.assertIn("format('{0}', inputs.push_image) != 'false'", docker_wf)
         self.assertIn("vm/ci/docker_runtime_smoke.sh", docker_wf)
         self.assertIn("vm/ci/docker_image_tags.py", docker_wf)
         # Least-privilege: top-level permissions must remain read-only; PR smoke has no package write.
@@ -2071,6 +2075,7 @@ class DockerBenchEnvTests(unittest.TestCase):
         self.assertIn("Debugger.enable", smoke_sh)
         self.assertIn("Debugger.paused", smoke_sh)
         self.assertIn("Debugger.resume", smoke_sh)
+        self.assertIn("debug_smoke.js", smoke_sh)
         self.assertIn("quickjs-turbo/", smoke_sh)
 
         release_wf = (repo_root / ".github" / "workflows" / "release.yml").read_text(
@@ -2082,8 +2087,11 @@ class DockerBenchEnvTests(unittest.TestCase):
         readme_src = (repo_root / "README.md").read_text(encoding="utf-8")
         self.assertNotIn("-p 9229:9229", readme_src)
         self.assertIn("-p 127.0.0.1:9229:9229", readme_src)
-        self.assertNotIn('-v "$PWD":/work', readme_src)
+        self.assertNotIn('-v "$PWD":', readme_src)
         self.assertIn('-v "${PWD}:/work"', readme_src)
+        site_html = (repo_root / "perf-site" / "index.html").read_text(encoding="utf-8")
+        self.assertNotIn('-v "$PWD":/work', site_html)
+        self.assertIn('-v "${PWD}:/work"', site_html)
 
         import docker_image_tags  # noqa: PLC0415
 

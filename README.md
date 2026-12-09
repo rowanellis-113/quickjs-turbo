@@ -296,10 +296,10 @@ Want to verify these results on your own machine? Run one command with Docker (a
 
 ```sh
 # Docker — zero local setup (quick micro56 ~30s, or full V8-v7 + JetStream + 100 npm Native & WASI)
-docker run --rm --cpuset-cpus=2 -v "$PWD":/src -v qjs-bench-cache:/cache \
+docker run --rm --cpuset-cpus=2 -v "${PWD}:/src" -v qjs-bench-cache:/cache \
   ghcr.io/rowanellis-113/quickjs-turbo-bench --suite micro56 --mode native
 
-docker run --rm --cpuset-cpus=2 -v "$PWD":/src -v qjs-bench-cache:/cache -v "$PWD/bench-out":/out \
+docker run --rm --cpuset-cpus=2 -v "${PWD}:/src" -v qjs-bench-cache:/cache -v "${PWD}/bench-out:/out" \
   ghcr.io/rowanellis-113/quickjs-turbo-bench --suite v8,micro56,jetstream,npm100 --mode all
 
 # Native host — Linux / macOS / Windows (auto-caches corpora, WASI SDK & Wasmtime on demand)
@@ -315,11 +315,11 @@ python3 vm/tools/common/bench/bootstrap.py --suite all --mode all
 docker build -f vm/tools/common/bench/docker/Dockerfile -t quickjs-turbo-bench .
 
 # Fast 2-package offline smoke test (Native + WASI, zero network)
-docker run --rm --network=none --cpuset-cpus=2 -v "$PWD":/src:ro -v qjs-bench-cache:/cache -v "$PWD/bench-out":/out \
+docker run --rm --network=none --cpuset-cpus=2 -v "${PWD}:/src:ro" -v qjs-bench-cache:/cache -v "${PWD}/bench-out:/out" \
   quickjs-turbo-bench --suite npm100 --mode all --only acorn,marked --blocks 1
 
 # Interactive shell with all toolchains pre-configured
-docker run --rm -it -v "$PWD":/src -v qjs-bench-cache:/cache quickjs-turbo-bench --shell
+docker run --rm -it -v "${PWD}:/src" -v qjs-bench-cache:/cache quickjs-turbo-bench --shell
 ```
 
 Also ships [`.devcontainer/devcontainer.json`](.devcontainer/devcontainer.json) for one-click **GitHub Codespaces** / VS Code **Reopen in Container**. Full CLI flags (`--fetch-bellard`, `--no-download`, `--verify-only`, `--with-node-jitless`) are documented in [vm/tools/common/bench/README.md](vm/tools/common/bench/README.md).

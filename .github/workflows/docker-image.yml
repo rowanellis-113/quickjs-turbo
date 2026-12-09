@@ -54,8 +54,7 @@ jobs:
     name: Build & Smoke-Test Runtime (${{ matrix.arch }} · Read-Only)
     if: >-
       github.event_name == 'pull_request' ||
-      (github.event_name == 'workflow_dispatch' && !inputs.push_image) ||
-      (github.event_name == 'workflow_call' && !inputs.push_image)
+      format('{0}', inputs.push_image) == 'false'
     permissions:
       contents: read
     runs-on: ${{ matrix.runner }}
@@ -93,8 +92,7 @@ jobs:
     name: Build, Smoke-Test & Push Runtime (${{ matrix.arch }})
     if: >-
       github.event_name != 'pull_request' &&
-      (github.event_name != 'workflow_dispatch' || inputs.push_image) &&
-      (github.event_name != 'workflow_call' || inputs.push_image)
+      format('{0}', inputs.push_image) != 'false'
     permissions:
       contents: read
       packages: write
@@ -234,21 +232,35 @@ jobs:
         run: |
           set -euo pipefail
           python3 -B -c '
-          import json, os, urllib.request
+          import json, os, time, urllib.request
           repo = os.environ["REPO_LOWER"].lower()
           tag = os.environ["RELEASE_TAG"]
-          tok_url = f"https://ghcr.io/token?service=ghcr.io&scope=repository:{repo}:pull"
-          tok = json.loads(urllib.request.urlopen(tok_url, timeout=15).read())["token"]
-          req = urllib.request.Request(
-              f"https://ghcr.io/v2/{repo}/manifests/{tag}",
-              headers={
-                  "Authorization": f"Bearer {tok}",
-                  "Accept": "application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json",
-              },
-          )
-          with urllib.request.urlopen(req, timeout=15) as r:
-              idx = json.loads(r.read())
-          plats = {(m.get("platform", {}).get("os"), m.get("platform", {}).get("architecture")) for m in idx.get("manifests", [])}
-          assert ("linux", "amd64") in plats and ("linux", "arm64") in plats, plats
-          print("ANONYMOUS_GHCR_RELEASE_TAG_OK", tag, sorted(plats))
+          last_err = None
+          for attempt in range(1, 4):
+              try:
+                  tok_url = f"https://ghcr.io/token?service=ghcr.io&scope=repository:{repo}:pull"
+                  tok = json.loads(urllib.request.urlopen(tok_url, timeout=15).read())["token"]
+                  req = urllib.request.Request(
+                      f"https://ghcr.io/v2/{repo}/manifests/{tag}",
+                      headers={
+                          "Authorization": f"Bearer {tok}",
+                          "Accept": "application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json",
+                      },
+                  )
+                  with urllib.request.urlopen(req, timeout=15) as r:
+                      idx = json.loads(r.read())
+                  plats = {
+                      (m.get("platform", {}).get("os"), m.get("platform", {}).get("architecture"))
+                      for m in idx.get("manifests", [])
+                  }
+                  assert ("linux", "amd64") in plats and ("linux", "arm64") in plats, plats
+                  print("ANONYMOUS_GHCR_RELEASE_TAG_OK", tag, sorted(plats))
+                  last_err = None
+                  break
+              except Exception as exc:
+                  last_err = exc
+                  if attempt < 3:
+                      time.sleep(2)
+          if last_err is not None:
+              raise last_err
           '
