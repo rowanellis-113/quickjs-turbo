@@ -39,11 +39,15 @@ JS_EXTERN int JS_SetRuntimeTurboOptions(JSRuntime *rt, const QJSTurboOptions *op
         rt->property_ic_mode = 1;
     }
     if (opts->binding_cell == QJS_TURBO_OFF) {
-        rt->property_ic_gc_mode |= JS_IC_DISABLE_BINDING_CELL;
-        js_property_ic_binding_invalidate_all(rt);
+        if (!(rt->property_ic_gc_mode & JS_IC_DISABLE_BINDING_CELL)) {
+            rt->property_ic_gc_mode |= JS_IC_DISABLE_BINDING_CELL;
+            js_property_ic_binding_invalidate_all(rt);
+        }
     } else if (opts->binding_cell == QJS_TURBO_ON) {
-        rt->property_ic_gc_mode &= ~JS_IC_DISABLE_BINDING_CELL;
-        js_property_ic_binding_invalidate_all(rt);
+        if (rt->property_ic_gc_mode & JS_IC_DISABLE_BINDING_CELL) {
+            rt->property_ic_gc_mode &= ~JS_IC_DISABLE_BINDING_CELL;
+            js_property_ic_binding_invalidate_all(rt);
+        }
     }
     if (opts->property_ic_warmup >= 0) {
         uint32_t w = (uint32_t)opts->property_ic_warmup;

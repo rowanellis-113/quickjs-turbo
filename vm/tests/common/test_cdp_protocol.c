@@ -3580,21 +3580,43 @@ static void test_audit_cdp_regressions(void)
                   harness_find_event(&ha, "Runtime.executionContextDestroyed") != NULL,
               "T10-P1 after standby B destroyed, active A still sees created + destroyed");
 
-        /* Phase 3: another standby C still receives primary-ctx destruction (C-01 UAF guard). */
-        standby2 = QJS_CdpCreate(main_ctx, harness_send_cb, NULL, &hc);
-        CHECK(standby2 != NULL, "T10-P1 standby C created");
-        QJS_CdpOnClientDisconnected(active);
-        QJS_CdpDestroy(active);
-        JS_FreeContext(main_ctx);
-        JS_RunGC(rt);
-        CHECK(QJS_CdpOnClientConnected(standby2) == 0,
-              "T10-P1 standby C connects cleanly after primary ctx freed");
-        resp = dispatch_and_get(standby2, &hc, 2,
-                                "{\"id\":2,\"method\":\"HeapProfiler.takeHeapSnapshot\"}");
-        CHECK(resp != NULL && strstr(resp, "\"error\":") != NULL,
-              "T10-P1 standby C cleared its primary ctx on free (no UAF)");
-        QJS_CdpOnClientDisconnected(standby2);
-        QJS_CdpDestroy(standby2);
+        /* Phase 3: >8 concurrent standby sessions (12 total) still all receive destroy
+         * notifications with zero allocation, and standby C clears its primary ctx on free. */
+        {
+            QJSCdpSession *many[11];
+            MemHarness hm[11];
+            int k;
+            for (k = 0; k < 11; k++) {
+                harness_init(&hm[k]);
+                many[k] = QJS_CdpCreate(main_ctx, harness_send_cb, NULL, &hm[k]);
+                CHECK(many[k] != NULL, "T10-P1 many standby session created");
+            }
+            harness_clear_msgs(&ha);
+            extra = JS_NewContext(rt);
+            CHECK(extra != NULL, "T10-P1 12-listener extra ctx");
+            JS_FreeContext(extra);
+            JS_RunGC(rt);
+            CHECK(harness_find_event(&ha, "Runtime.executionContextCreated") != NULL &&
+                      harness_find_event(&ha, "Runtime.executionContextDestroyed") != NULL,
+                  "T10-P1 active A receives events with 12 registered listeners");
+
+            standby2 = many[10];
+            QJS_CdpOnClientDisconnected(active);
+            QJS_CdpDestroy(active);
+            JS_FreeContext(main_ctx);
+            JS_RunGC(rt);
+            CHECK(QJS_CdpOnClientConnected(standby2) == 0,
+                  "T10-P1 12th listener standby C connects cleanly after primary ctx freed");
+            resp = dispatch_and_get(standby2, &hm[10], 2,
+                                    "{\"id\":2,\"method\":\"HeapProfiler.takeHeapSnapshot\"}");
+            CHECK(resp != NULL && strstr(resp, "\"error\":") != NULL,
+                  "T10-P1 12th listener standby C cleared its primary ctx on free (no UAF)");
+            QJS_CdpOnClientDisconnected(standby2);
+            for (k = 0; k < 11; k++) {
+                QJS_CdpDestroy(many[k]);
+                harness_free(&hm[k]);
+            }
+        }
         harness_free(&ha);
         harness_free(&hb);
         harness_free(&hc);
