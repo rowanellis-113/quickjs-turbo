@@ -4,7 +4,7 @@ The `v0.17.0-turbo.10` macOS x86-64 cohort was refreshed on real Intel Mac hardw
 
 ## Overview
 
-`MACOS_X86_64` provides the native Mach-O register-frame assembly VM for Intel macOS (Darwin x86-64 LP64) with Apple Clang 15+ and Xcode Command Line Tools (`otool`, `dwarfdump`). On Apple Silicon, `AUTO` selects `MACOS_ARM64` when its requirements are met (see [MACOS-ARM64-RELEASE.md](../../arm64/MACOS-ARM64-RELEASE.md) and [APPLE-CMAKE.md](../../common/APPLE-CMAKE.md)). Sanitizer and instrumented fuzz builds use `PORTABLE`.
+`MACOS_X86_64` provides the native Mach-O register-frame assembly VM for Intel macOS (Darwin x86-64 LP64) with Apple Clang 15+ and Xcode Command Line Tools (`otool`, `dwarfdump`). On Apple Silicon, `AUTO` selects `MACOS_ARM64` when its requirements are met (see [MACOS-ARM64-RELEASE.md](../../arm64/MACOS-ARM64-RELEASE.md) and [APPLE-CMAKE.md](../../common/APPLE-CMAKE.md)). Default sanitizer builds without `-DQJS_SANITIZE_NATIVE_VM=ON`, TSan/MSan, and instrumented fuzz builds use `PORTABLE` (see [STABILITY-TESTING.md](../../common/STABILITY-TESTING.md) for native VM sanitizer support).
 
 ## Build and Mechanism
 

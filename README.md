@@ -219,7 +219,9 @@ QuickJS-Turbo focuses on **performance and developer experience** — ECMAScript
 | macOS | `x86-64` | `MACOS_X86_64` | Apple Clang |
 | macOS | `ARM64` | `MACOS_ARM64` | Apple Clang |
 | WebAssembly | `wasm32` | `WASM32_TURBO` | WASI SDK, Emscripten |
-| Other / Sanitizers | Any | `PORTABLE` | Automatic (`AUTO`) fallback |
+| Other / Fallback | Any | `PORTABLE` | Auto-fallback (other ABIs, shared, TSan/MSan, GC stress) |
+
+> **Sanitizers & Hybrid GC**: Native ASM VMs support ASan/UBSan + `QJS_ASAN_POISON_ARENA=ON` via `-DQJS_SANITIZE_NATIVE_VM=ON` (and `WASM32_TURBO` runs UBSan-trap directly under `AUTO`); default ASan/UBSan without that flag, plus TSan/MSan and `FORCE_GC_AT_MALLOC`, auto-route to `PORTABLE` (see [STABILITY-TESTING.md](vm/docs/architecture/common/STABILITY-TESTING.md)).
 
 ## Quick Start
 
