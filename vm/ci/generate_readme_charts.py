@@ -1,6 +1,6 @@
 """Generate dark/light GitHub README benchmark SVG charts from perf-site receipts.
 
-Reads ``perf-site/data/benchmarks.json`` and ``vm/docs/benchmarks/turbo.10/wasm32-wasi.json``
+Reads ``perf-site/data/benchmarks.json`` and the active ``wasm32-wasi`` receipt
 directly so README visuals stay 100% synchronized with verified release receipts.
 """
 
@@ -14,7 +14,7 @@ import sys
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 BENCH_JSON = REPO_ROOT / "perf-site/data/benchmarks.json"
-WASM_JSON = REPO_ROOT / "vm/docs/benchmarks/turbo.10/wasm32-wasi.json"
+WASM_JSON = REPO_ROOT / "vm/docs/benchmarks/turbo.11/wasm32-wasi.json"
 REALWORLD_JSON = REPO_ROOT / "perf-site/data/realworld-npm100.json"
 OUT_DIR = REPO_ROOT / "vm/docs/architecture/common/assets"
 
@@ -756,7 +756,8 @@ def main() -> int:
     args = ap.parse_args()
 
     bench = json.loads(BENCH_JSON.read_text(encoding="utf-8"))
-    wasm = json.loads(WASM_JSON.read_text(encoding="utf-8"))
+    wasm_path = REPO_ROOT / bench["platforms"]["wasm32-wasi"]["receipt"]
+    wasm = json.loads(wasm_path.read_text(encoding="utf-8"))
     realworld = json.loads(REALWORLD_JSON.read_text(encoding="utf-8"))
     OUT_DIR.mkdir(parents=True, exist_ok=True)
 
