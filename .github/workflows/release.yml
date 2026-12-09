@@ -480,3 +480,16 @@ jobs:
               --generate-notes \
               "${MODE_FLAGS[@]}"
           fi
+
+  publish-docker:
+    name: Publish Multi-Arch GHCR Runtime Image
+    needs: [meta, publish]
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.publish_release == true)
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/docker-image.yml
+    with:
+      release_tag: ${{ needs.meta.outputs.tag }}
+      prerelease: ${{ needs.meta.outputs.prerelease == 'true' }}
+      push_image: true

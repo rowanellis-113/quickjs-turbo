@@ -227,16 +227,16 @@ QuickJS-Turbo focuses on **performance and developer experience** — ECMAScript
 Mount your project directory to `/work` and run scripts directly with the native ASM VM (`QJS_DEBUGGER=ON` built in):
 
 ```sh
-# Execute a local JS or ES module file from disk
-docker run --rm -v "$PWD":/work ghcr.io/rowanellis-113/quickjs-turbo app.js
-docker run --rm -v "$PWD":/work ghcr.io/rowanellis-113/quickjs-turbo -m app.mjs -- arg1
+# Execute a local JS or ES module file from disk (POSIX shells & Windows PowerShell)
+docker run --rm -v "${PWD}:/work" ghcr.io/rowanellis-113/quickjs-turbo app.js
+docker run --rm -v "${PWD}:/work" ghcr.io/rowanellis-113/quickjs-turbo -m app.mjs -- arg1
 
 # Read-only offline sandbox or interactive REPL
-docker run --rm --network=none -v "$PWD":/work:ro ghcr.io/rowanellis-113/quickjs-turbo app.js
-docker run --rm -it -v "$PWD":/work ghcr.io/rowanellis-113/quickjs-turbo
+docker run --rm --network=none -v "${PWD}:/work:ro" ghcr.io/rowanellis-113/quickjs-turbo app.js
+docker run --rm -it -v "${PWD}:/work" ghcr.io/rowanellis-113/quickjs-turbo
 
-# Built-in Chrome DevTools debugger (open chrome://inspect -> localhost:9229)
-docker run --rm -p 9229:9229 -v "$PWD":/work \
+# Built-in Chrome DevTools debugger (loopback-only; open chrome://inspect -> localhost:9229)
+docker run --rm -p 127.0.0.1:9229:9229 -v "${PWD}:/work" \
   ghcr.io/rowanellis-113/quickjs-turbo --inspect-brk=0.0.0.0:9229 app.js
 ```
 
@@ -328,7 +328,7 @@ Also ships [`.devcontainer/devcontainer.json`](.devcontainer/devcontainer.json) 
 
 ## Chrome DevTools Inspector
 
-Enabled out of the box in the `ghcr.io/rowanellis-113/quickjs-turbo` Docker image (`docker run --rm -p 9229:9229 -v "$PWD":/work ghcr.io/rowanellis-113/quickjs-turbo --inspect-brk=0.0.0.0:9229 app.js`), and opt-in for source builds / prebuilt Release SDKs via `-DQJS_DEBUGGER=ON` (`qjs --inspect-brk app.js`, then attach Chrome DevTools; [CDP guide](vm/docs/architecture/common/CDP-DEBUGGING.md) · [WASI / `quickjs-wasi` CDP guide](vm/docs/architecture/wasm/WASM32-TURBO.md#chrome-devtools-protocol-cdp--quickjs-wasi-integration)).
+Enabled out of the box in the `ghcr.io/rowanellis-113/quickjs-turbo` Docker image (`docker run --rm -p 127.0.0.1:9229:9229 -v "${PWD}:/work" ghcr.io/rowanellis-113/quickjs-turbo --inspect-brk=0.0.0.0:9229 app.js`), and opt-in for source builds / prebuilt Release SDKs via `-DQJS_DEBUGGER=ON` (`qjs --inspect-brk app.js`, then attach Chrome DevTools; [CDP guide](vm/docs/architecture/common/CDP-DEBUGGING.md) · [WASI / `quickjs-wasi` CDP guide](vm/docs/architecture/wasm/WASM32-TURBO.md#chrome-devtools-protocol-cdp--quickjs-wasi-integration)).
 
 | Target | Serverless `qjs-cdp-core` | Built-in `qjs-cdp` (`--inspect`) | Notes |
 | --- | :---: | :---: | --- |

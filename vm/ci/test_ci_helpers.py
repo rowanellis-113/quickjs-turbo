@@ -2055,8 +2055,100 @@ class DockerBenchEnvTests(unittest.TestCase):
         )
         self.assertIn("linux/amd64", docker_wf)
         self.assertIn("linux/arm64", docker_wf)
-        self.assertIn("--inspect-brk=0.0.0.0:9229", docker_wf)
-        self.assertIn("quickjs-turbo/", docker_wf)
+        self.assertIn("workflow_call:", docker_wf)
+        self.assertIn("smoke-only:", docker_wf)
+        self.assertIn("vm/ci/docker_runtime_smoke.sh", docker_wf)
+        self.assertIn("vm/ci/docker_image_tags.py", docker_wf)
+        # Least-privilege: top-level permissions must remain read-only; PR smoke has no package write.
+        wf_header = docker_wf.split("\njobs:\n", 1)[0]
+        self.assertNotIn("packages: write", wf_header)
+        self.assertIn("default: false", wf_header.split("workflow_dispatch:", 1)[1])
+
+        smoke_sh = (repo_root / "vm" / "ci" / "docker_runtime_smoke.sh").read_text(encoding="utf-8")
+        self.assertIn("-p 127.0.0.1:19229:9229", smoke_sh)
+        self.assertIn("--inspect-brk=0.0.0.0:9229", smoke_sh)
+        self.assertIn('HostIp") == "127.0.0.1"', smoke_sh)
+        self.assertIn("Debugger.enable", smoke_sh)
+        self.assertIn("Debugger.paused", smoke_sh)
+        self.assertIn("Debugger.resume", smoke_sh)
+        self.assertIn("quickjs-turbo/", smoke_sh)
+
+        release_wf = (repo_root / ".github" / "workflows" / "release.yml").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("publish-docker:", release_wf)
+        self.assertIn("uses: ./.github/workflows/docker-image.yml", release_wf)
+
+        readme_src = (repo_root / "README.md").read_text(encoding="utf-8")
+        self.assertNotIn("-p 9229:9229", readme_src)
+        self.assertIn("-p 127.0.0.1:9229:9229", readme_src)
+        self.assertNotIn('-v "$PWD":/work', readme_src)
+        self.assertIn('-v "${PWD}:/work"', readme_src)
+
+        import docker_image_tags  # noqa: PLC0415
+
+        sha = "abcdef1234567890abcdef1234567890abcdef12"
+        img = "ghcr.io/rowanellis-113/quickjs-turbo"
+        # Non-main test branch must NEVER emit :latest.
+        branch_tags = docker_image_tags.compute_tags(
+            image=img,
+            sha=sha,
+            event_name="workflow_dispatch",
+            ref="refs/heads/test-branch",
+        )
+        self.assertEqual(branch_tags, [f"{img}:sha-abcdef123456"])
+        # Trusted main push emits :sha and :latest.
+        main_tags = docker_image_tags.compute_tags(
+            image=img,
+            sha=sha,
+            event_name="push",
+            ref="refs/heads/main",
+        )
+        self.assertEqual(main_tags, [f"{img}:sha-abcdef123456", f"{img}:latest"])
+        # Stable release tag via workflow_call emits :sha, :vTag, :tag, and :latest.
+        stable_tags = docker_image_tags.compute_tags(
+            image=img,
+            sha=sha,
+            event_name="workflow_call",
+            ref="refs/tags/v0.17.0-turbo.11",
+            release_tag="v0.17.0-turbo.11",
+            prerelease=False,
+        )
+        self.assertEqual(
+            stable_tags,
+            [
+                f"{img}:sha-abcdef123456",
+                f"{img}:v0.17.0-turbo.11",
+                f"{img}:0.17.0-turbo.11",
+                f"{img}:latest",
+            ],
+        )
+        # Prerelease / RC tag must NEVER emit :latest.
+        rc_tags = docker_image_tags.compute_tags(
+            image=img,
+            sha=sha,
+            event_name="workflow_call",
+            ref="refs/tags/v0.17.0-turbo.11-rc.1",
+            release_tag="v0.17.0-turbo.11-rc.1",
+            prerelease=False,
+        )
+        self.assertEqual(
+            rc_tags,
+            [
+                f"{img}:sha-abcdef123456",
+                f"{img}:v0.17.0-turbo.11-rc.1",
+                f"{img}:0.17.0-turbo.11-rc.1",
+            ],
+        )
+        flag_pre_tags = docker_image_tags.compute_tags(
+            image=img,
+            sha=sha,
+            event_name="workflow_call",
+            ref="refs/heads/main",
+            release_tag="v0.17.0-turbo.11",
+            prerelease=True,
+        )
+        self.assertNotIn(f"{img}:latest", flag_pre_tags)
         t262_src = (repo_root / ".github" / "workflows" / "test262.yml").read_text(encoding="utf-8")
         self.assertIn("linux-x86_64-asan-ubsan:", t262_src)
         fuzz_src = (repo_root / ".github" / "workflows" / "fuzz-continuous.yml").read_text(

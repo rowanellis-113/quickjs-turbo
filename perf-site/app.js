@@ -62,11 +62,11 @@ const QUICKSTART_SNIPPETS = [
     lang: "sh",
     filename: "run-docker.sh",
     code: `# Run local JS / ESM files directly via multi-arch GHCR image (amd64 + arm64)
-docker run --rm -v "$PWD":/work ghcr.io/rowanellis-113/quickjs-turbo app.js
-docker run --rm -v "$PWD":/work ghcr.io/rowanellis-113/quickjs-turbo -m app.mjs
+docker run --rm -v "\${PWD}:/work" ghcr.io/rowanellis-113/quickjs-turbo app.js
+docker run --rm -v "\${PWD}:/work" ghcr.io/rowanellis-113/quickjs-turbo -m app.mjs
 
-# Debug with built-in Chrome DevTools inspector (open chrome://inspect)
-docker run --rm -p 9229:9229 -v "$PWD":/work \\
+# Debug with built-in Chrome DevTools inspector (loopback-only; open chrome://inspect)
+docker run --rm -p 127.0.0.1:9229:9229 -v "\${PWD}:/work" \\
   ghcr.io/rowanellis-113/quickjs-turbo --inspect-brk=0.0.0.0:9229 app.js`,
   },
   {
@@ -1615,17 +1615,17 @@ function detectDefaultSdkTarget() {
 
 function getHeroCmdState() {
   const repoBase = "https://github.com/rowanellis-113/quickjs-turbo";
-  const tag = LIVE_RELEASE?.tag_name || DATA?.meta?.releaseTag || "v0.17.0-turbo.10";
+  const tag = LIVE_RELEASE?.tag_name || DATA?.latestVersion || "v0.17.0-turbo.10";
   if (selectedHeroCmd === "docker") {
     return {
-      cmd: 'docker run --rm -v "$PWD":/work ghcr.io/rowanellis-113/quickjs-turbo app.js',
+      cmd: 'docker run --rm -v "${PWD}:/work" ghcr.io/rowanellis-113/quickjs-turbo app.js',
       actionLabel: "GHCR ↗",
       actionHref: `${repoBase}/pkgs/container/quickjs-turbo`,
     };
   }
   if (selectedHeroCmd === "debug") {
     return {
-      cmd: 'docker run --rm -p 9229:9229 -v "$PWD":/work ghcr.io/rowanellis-113/quickjs-turbo --inspect-brk=0.0.0.0:9229 app.js',
+      cmd: 'docker run --rm -p 127.0.0.1:9229:9229 -v "${PWD}:/work" ghcr.io/rowanellis-113/quickjs-turbo --inspect-brk=0.0.0.0:9229 app.js',
       actionLabel: "CDP Guide ↗",
       actionHref: `${repoBase}/blob/main/vm/docs/architecture/common/CDP-DEBUGGING.md`,
     };
@@ -1633,10 +1633,30 @@ function getHeroCmdState() {
   const target =
     SDK_DOWNLOAD_TARGETS.find((t) => t.id === selectedSdkTarget) || SDK_DOWNLOAD_TARGETS[0];
   const expectedName = target.filename(tag);
-  const liveAsset = (LIVE_RELEASE?.assets || []).find(
-    (a) => a.name === expectedName || (a.name.includes(`-${target.id}-sdk`) && a.name.endsWith(target.ext))
-  );
-  const url = liveAsset?.browser_download_url || `${repoBase}/releases/download/${tag}/${expectedName}`;
+  const releasePageUrl = LIVE_RELEASE?.html_url || `${repoBase}/releases/tag/${tag}`;
+  if (LIVE_RELEASE) {
+    const liveAsset = (LIVE_RELEASE.assets || []).find(
+      (a) =>
+        a.name === expectedName ||
+        (a.name.includes(`-${target.id}-sdk`) && a.name.endsWith(target.ext))
+    );
+    if (!liveAsset?.browser_download_url) {
+      return {
+        cmd: `# ${expectedName} is not available in ${tag} — open ${releasePageUrl}`,
+        actionLabel: `Unavailable · View ${tag} ↗`,
+        actionHref: releasePageUrl,
+      };
+    }
+    const url = liveAsset.browser_download_url;
+    const cmd =
+      target.ext === ".zip" ? `curl.exe -fLO ${url}` : `curl -fsSL ${url} | tar -xz`;
+    return {
+      cmd,
+      actionLabel: `Download ${tag} ↓`,
+      actionHref: url,
+    };
+  }
+  const url = `${repoBase}/releases/download/${tag}/${expectedName}`;
   const cmd =
     target.ext === ".zip"
       ? `curl.exe -fLO ${url}`
@@ -1716,7 +1736,7 @@ async function hydrateLatestRelease() {
     );
     if (!r.ok) return;
     const rel = await r.json();
-    if (rel && typeof rel.tag_name === "string" && Array.isArray(rel.assets) && rel.assets.length) {
+    if (rel && typeof rel.tag_name === "string" && Array.isArray(rel.assets)) {
       LIVE_RELEASE = rel;
       renderHeroCmd();
     }

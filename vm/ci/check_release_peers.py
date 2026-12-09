@@ -180,6 +180,29 @@ const ctx = vm.createContext({
   vm.runInContext('selectedPlatform = "android-arm64"; renderPlatformPanel();', ctx);
   const androidPanelHtml = document.getElementById("platform-panel").innerHTML;
 
+  const heroDocker = vm.runInContext(
+    'selectedHeroCmd = "docker"; LIVE_RELEASE = null; getHeroCmdState();',
+    ctx
+  );
+  const heroDebug = vm.runInContext(
+    'selectedHeroCmd = "debug"; LIVE_RELEASE = null; getHeroCmdState();',
+    ctx
+  );
+  const heroSdkStaticOverride = vm.runInContext(
+    'selectedHeroCmd = "sdk"; selectedSdkTarget = "linux-x86_64"; LIVE_RELEASE = null;'
+      + ' const _prevVer = DATA.latestVersion; DATA.latestVersion = "v0.17.0-turbo.99";'
+      + ' const _res = getHeroCmdState(); DATA.latestVersion = _prevVer; _res;',
+    ctx
+  );
+  const heroSdkPartialLive = vm.runInContext(
+    'selectedHeroCmd = "sdk"; selectedSdkTarget = "linux-x86_64";'
+      + ' LIVE_RELEASE = { tag_name: "v0.17.0-turbo.99",'
+      + ' html_url: "https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.99",'
+      + ' assets: [{ name: "SHA256SUMS.txt", browser_download_url: "https://example.invalid/SHA256SUMS.txt" }] };'
+      + ' const _partial = getHeroCmdState(); LIVE_RELEASE = null; _partial;',
+    ctx
+  );
+
   process.stdout.write(JSON.stringify({
     headerVersion,
     heroReleaseHref,
@@ -193,6 +216,10 @@ const ctx = vm.createContext({
     rwTableBodyHtml,
     wasmPanelHtml,
     androidPanelHtml,
+    heroDocker,
+    heroDebug,
+    heroSdkStaticOverride,
+    heroSdkPartialLive,
   }));
 })().catch((err) => {
   console.error(err);
@@ -224,6 +251,29 @@ const ctx = vm.createContext({
         f"vm/docs/benchmarks/{cohort_short}/AUDIT-SUMMARY-{cohort_short}.md"
         in rendered["footerAuditHref"],
         f"Rendered footerAuditHref mismatch: {rendered['footerAuditHref']!r}",
+    )
+
+    # 0b. Hero run/debug commands (loopback-only + PowerShell/POSIX mount) & SDK fallback regressions.
+    check(
+        '-v "${PWD}:/work"' in rendered["heroDocker"]["cmd"],
+        f"Hero Docker command must quote ${{PWD}}:/work: {rendered['heroDocker']['cmd']!r}",
+    )
+    check(
+        '-p 127.0.0.1:9229:9229 -v "${PWD}:/work"' in rendered["heroDebug"]["cmd"],
+        f"Hero Debug command must bind 127.0.0.1:9229:9229: {rendered['heroDebug']['cmd']!r}",
+    )
+    check(
+        "v0.17.0-turbo.99" in rendered["heroSdkStaticOverride"]["actionHref"]
+        and "v0.17.0-turbo.99" in rendered["heroSdkStaticOverride"]["cmd"],
+        "Hero SDK offline fallback must use DATA.latestVersion instead of hardcoded version: "
+        f"{rendered['heroSdkStaticOverride']!r}",
+    )
+    check(
+        "/releases/download/" not in rendered["heroSdkPartialLive"]["actionHref"]
+        and "/releases/tag/v0.17.0-turbo.99" in rendered["heroSdkPartialLive"]["actionHref"]
+        and "Unavailable" in rendered["heroSdkPartialLive"]["actionLabel"],
+        "Hero SDK partial-assets live response must not fabricate missing tarball URLs: "
+        f"{rendered['heroSdkPartialLive']!r}",
     )
 
     # 1. Wasm footprint compressed size delta badge & exact per-workload page percentages.

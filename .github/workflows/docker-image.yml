@@ -7,32 +7,97 @@ on:
     paths:
       - "vm/docker/**"
       - ".github/workflows/docker-image.yml"
+      - "vm/ci/docker_image_tags.py"
+      - "vm/ci/docker_runtime_smoke.sh"
   pull_request:
     branches:
       - main
     paths:
       - "vm/docker/**"
       - ".github/workflows/docker-image.yml"
-  release:
-    types: [published]
+      - "vm/ci/docker_image_tags.py"
+      - "vm/ci/docker_runtime_smoke.sh"
+  workflow_call:
+    inputs:
+      release_tag:
+        description: Validated release tag from release.yml (e.g. v0.17.0-turbo.11)
+        type: string
+        required: false
+        default: ""
+      prerelease:
+        description: Whether release_tag is a prerelease (skips :latest)
+        type: boolean
+        required: false
+        default: false
+      push_image:
+        description: Push multi-arch runtime image to GHCR (linux/amd64, linux/arm64)
+        type: boolean
+        required: false
+        default: true
   workflow_dispatch:
     inputs:
       push_image:
         description: Push multi-arch runtime image to GHCR (linux/amd64, linux/arm64)
         type: boolean
-        default: true
+        required: false
+        default: false
 
 permissions:
   contents: read
-  packages: write
 
 concurrency:
-  group: docker-image-${{ github.ref }}
+  group: docker-image-${{ github.ref }}-${{ inputs.release_tag }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  build-and-smoke:
-    name: Build & Smoke-Test Runtime (${{ matrix.arch }})
+  smoke-only:
+    name: Build & Smoke-Test Runtime (${{ matrix.arch }} · Read-Only)
+    if: >-
+      github.event_name == 'pull_request' ||
+      (github.event_name == 'workflow_dispatch' && !inputs.push_image) ||
+      (github.event_name == 'workflow_call' && !inputs.push_image)
+    permissions:
+      contents: read
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            platform: linux/amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            platform: linux/arm64
+            runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build ${{ matrix.platform }} runtime image for smoke test
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: vm/docker/Dockerfile
+          platforms: ${{ matrix.platform }}
+          load: true
+          tags: quickjs-turbo:smoke-${{ matrix.arch }}
+          cache-from: type=gha,scope=runtime-${{ matrix.arch }}
+
+      - name: Smoke-test disk execution, ESM, timezone, qjsc & loopback CDP WebSocket
+        shell: bash
+        run: bash vm/ci/docker_runtime_smoke.sh "quickjs-turbo:smoke-${{ matrix.arch }}" "${{ matrix.arch }}"
+
+  build-and-push:
+    name: Build, Smoke-Test & Push Runtime (${{ matrix.arch }})
+    if: >-
+      github.event_name != 'pull_request' &&
+      (github.event_name != 'workflow_dispatch' || inputs.push_image) &&
+      (github.event_name != 'workflow_call' || inputs.push_image)
+    permissions:
+      contents: read
+      packages: write
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
     strategy:
@@ -61,78 +126,16 @@ jobs:
           cache-from: type=gha,scope=runtime-${{ matrix.arch }}
           cache-to: type=gha,scope=runtime-${{ matrix.arch }},mode=max
 
-      - name: Smoke-test disk execution, ESM, timezone, qjsc & Chrome DevTools inspector
+      - name: Smoke-test disk execution, ESM, timezone, qjsc & loopback CDP WebSocket
         shell: bash
-        run: |
-          set -euo pipefail
-          IMAGE="quickjs-turbo:smoke-${{ matrix.arch }}"
-          WORK="$RUNNER_TEMP/qjs-docker-smoke"
-          rm -rf "$WORK" && mkdir -p "$WORK"
-          cat > "$WORK/hello.js" <<'EOF'
-          print("HELLO_DISK=" + (6 * 7));
-          EOF
-          cat > "$WORK/dep.mjs" <<'EOF'
-          export const answer = 42;
-          EOF
-          cat > "$WORK/app.mjs" <<'EOF'
-          import { answer } from "./dep.mjs";
-          print("ESM_DISK=" + answer);
-          EOF
-
-          # 1. Disk script + read-only offline execution
-          OUT_JS="$(docker run --rm --network=none -v "$WORK":/work:ro "$IMAGE" hello.js)"
-          test "$OUT_JS" = "HELLO_DISK=42"
-
-          # 2. Disk ES module execution
-          OUT_ESM="$(docker run --rm --network=none -v "$WORK":/work:ro "$IMAGE" -m app.mjs)"
-          test "$OUT_ESM" = "ESM_DISK=42"
-
-          # 3. Timezone data present in distroless runtime
-          OUT_TZ="$(docker run --rm --network=none -e TZ=Asia/Shanghai "$IMAGE" -e 'print(new Date(0).getHours())')"
-          test "$OUT_TZ" = "8"
-
-          # 4. qjsc bytecode compiler available via --entrypoint
-          docker run --rm --network=none --entrypoint /usr/local/bin/qjsc \
-            -v "$WORK":/work "$IMAGE" -o /work/hello.c /work/hello.js
-          test -s "$WORK/hello.c"
-
-          # 5. Built-in Chrome DevTools / CDP inspector (--inspect-brk=0.0.0.0:9229)
-          CID="$(docker run -d --rm -p 19229:9229 -v "$WORK":/work:ro "$IMAGE" --inspect-brk=0.0.0.0:9229 hello.js)"
-          trap 'docker rm -f "$CID" >/dev/null 2>&1 || true' EXIT
-          VER_JSON=""
-          for _ in $(seq 1 30); do
-            if VER_JSON="$(curl -fsS http://127.0.0.1:19229/json/version 2>/dev/null)"; then
-              break
-            fi
-            sleep 0.25
-          done
-          test -n "$VER_JSON"
-          LIST_JSON="$(curl -fsS http://127.0.0.1:19229/json/list)"
-          python3 -c '
-          import json, sys
-          ver = json.loads(sys.argv[1])
-          targets = json.loads(sys.argv[2])
-          assert "Browser" in ver and "quickjs-turbo/" in ver["Browser"], ver
-          assert isinstance(targets, list) and len(targets) >= 1, targets
-          assert "webSocketDebuggerUrl" in targets[0], targets[0]
-          print("DOCKER_CDP_INSPECTOR_OK", ver["Browser"], targets[0]["webSocketDebuggerUrl"])
-          ' "$VER_JSON" "$LIST_JSON"
-          docker rm -f "$CID" >/dev/null 2>&1 || true
-          trap - EXIT
-          echo "DOCKER_RUNTIME_SMOKE_OK arch=${{ matrix.arch }}"
+        run: bash vm/ci/docker_runtime_smoke.sh "quickjs-turbo:smoke-${{ matrix.arch }}" "${{ matrix.arch }}"
 
       - name: Compute lowercase GHCR repository
         id: repo
-        if: >-
-          github.event_name != 'pull_request' &&
-          (github.event_name != 'workflow_dispatch' || inputs.push_image)
         shell: bash
         run: echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
 
       - name: Log in to GitHub Container Registry
-        if: >-
-          github.event_name != 'pull_request' &&
-          (github.event_name != 'workflow_dispatch' || inputs.push_image)
         uses: docker/login-action@v3
         with:
           registry: ghcr.io
@@ -141,9 +144,6 @@ jobs:
 
       - name: Push ${{ matrix.platform }} image by digest to GHCR
         id: push
-        if: >-
-          github.event_name != 'pull_request' &&
-          (github.event_name != 'workflow_dispatch' || inputs.push_image)
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -154,9 +154,6 @@ jobs:
           cache-to: type=gha,scope=runtime-${{ matrix.arch }},mode=max
 
       - name: Export image digest
-        if: >-
-          github.event_name != 'pull_request' &&
-          (github.event_name != 'workflow_dispatch' || inputs.push_image)
         shell: bash
         run: |
           mkdir -p /tmp/digests
@@ -164,9 +161,6 @@ jobs:
           touch "/tmp/digests/${digest#sha256:}"
 
       - name: Upload image digest artifact
-        if: >-
-          github.event_name != 'pull_request' &&
-          (github.event_name != 'workflow_dispatch' || inputs.push_image)
         uses: actions/upload-artifact@v7
         with:
           name: runtime-digest-${{ matrix.arch }}
@@ -176,13 +170,15 @@ jobs:
 
   merge-manifest:
     name: Publish Multi-Arch GHCR Manifest
-    needs: build-and-smoke
-    if: >-
-      github.event_name != 'pull_request' &&
-      (github.event_name != 'workflow_dispatch' || inputs.push_image)
+    needs: build-and-push
+    permissions:
+      contents: read
+      packages: write
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
+      - uses: actions/checkout@v7
+
       - name: Download architecture digests
         uses: actions/download-artifact@v8
         with:
@@ -199,31 +195,60 @@ jobs:
 
       - name: Create and inspect multi-arch manifest
         shell: bash
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          PRERELEASE: ${{ inputs.prerelease }}
         run: |
           set -euo pipefail
           IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}"
-          TAGS=(-t "${IMAGE}:sha-${GITHUB_SHA::12}")
-          IS_PRERELEASE="false"
-          if [[ "${GITHUB_REF}" == refs/tags/v*-turbo.* ]]; then
-            TAG="${GITHUB_REF#refs/tags/}"
-            TAGS+=(-t "${IMAGE}:${TAG}" -t "${IMAGE}:${TAG#v}")
-            if [[ "${TAG}" =~ -(alpha|beta|rc)\.[0-9]+$ ]]; then
-              IS_PRERELEASE="true"
-            fi
-          elif [[ "${GITHUB_EVENT_NAME}" == "release" && -n "${GITHUB_REF_NAME:-}" ]]; then
-            TAG="${GITHUB_REF_NAME}"
-            TAGS+=(-t "${IMAGE}:${TAG}" -t "${IMAGE}:${TAG#v}")
-            if [[ "${TAG}" =~ -(alpha|beta|rc)\.[0-9]+$ ]]; then
-              IS_PRERELEASE="true"
-            fi
-          fi
-          if [[ "${IS_PRERELEASE}" == "false" ]]; then
-            TAGS+=(-t "${IMAGE}:latest")
-          fi
+          mapfile -t TAG_LIST < <(
+            python3 -B vm/ci/docker_image_tags.py \
+              --image "${IMAGE}" \
+              --sha "${GITHUB_SHA}" \
+              --event-name "${GITHUB_EVENT_NAME}" \
+              --ref "${GITHUB_REF}" \
+              --release-tag "${RELEASE_TAG}" \
+              --prerelease "${PRERELEASE:-false}"
+          )
+          test "${#TAG_LIST[@]}" -ge 1
+          TAGS=()
+          for t in "${TAG_LIST[@]}"; do
+            TAGS+=(-t "$t")
+          done
           SOURCES=()
           for f in /tmp/digests/*; do
             SOURCES+=("${IMAGE}@sha256:$(basename "$f")")
           done
           test "${#SOURCES[@]}" -eq 2
           docker buildx imagetools create "${TAGS[@]}" "${SOURCES[@]}"
-          docker buildx imagetools inspect "${IMAGE}:sha-${GITHUB_SHA::12}"
+          for t in "${TAG_LIST[@]}"; do
+            docker buildx imagetools inspect "$t"
+          done
+
+      - name: Verify anonymous OCI manifest pull for published tags
+        if: inputs.release_tag != ''
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          REPO_LOWER: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          python3 -B -c '
+          import json, os, urllib.request
+          repo = os.environ["REPO_LOWER"].lower()
+          tag = os.environ["RELEASE_TAG"]
+          tok_url = f"https://ghcr.io/token?service=ghcr.io&scope=repository:{repo}:pull"
+          tok = json.loads(urllib.request.urlopen(tok_url, timeout=15).read())["token"]
+          req = urllib.request.Request(
+              f"https://ghcr.io/v2/{repo}/manifests/{tag}",
+              headers={
+                  "Authorization": f"Bearer {tok}",
+                  "Accept": "application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json",
+              },
+          )
+          with urllib.request.urlopen(req, timeout=15) as r:
+              idx = json.loads(r.read())
+          plats = {(m.get("platform", {}).get("os"), m.get("platform", {}).get("architecture")) for m in idx.get("manifests", [])}
+          assert ("linux", "amd64") in plats and ("linux", "arm64") in plats, plats
+          print("ANONYMOUS_GHCR_RELEASE_TAG_OK", tag, sorted(plats))
+          '
