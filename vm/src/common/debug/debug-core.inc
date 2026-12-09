@@ -261,6 +261,11 @@ struct QJSDebugSession {
 struct QJSDebugHeapIdEntry;
 struct QjsHsBuilder;
 
+typedef struct QJSDebugCtxDestroyedListener {
+    QJSDebugContextDestroyedCallback cb;
+    void *opaque;
+} QJSDebugCtxDestroyedListener;
+
 struct QJSDebugHost {
     QJSDebugHostHead head; /* MUST stay first for debug-hooks.h inline casts */
     uint64_t next_session_id;
@@ -272,8 +277,9 @@ struct QJSDebugHost {
     JSContext *cleanup_ctx;
     QJSDebugRuntimeCleanupCallback cleanup_cb;
     void *cleanup_opaque;
-    QJSDebugContextDestroyedCallback ctx_destroyed_cb;
-    void *ctx_destroyed_opaque;
+    QJSDebugCtxDestroyedListener *ctx_destroyed_listeners;
+    uint32_t ctx_destroyed_len;
+    uint32_t ctx_destroyed_cap;
     QJSDebugInterruptCallback interrupt_cb;
     void *interrupt_opaque;
     qjs_dbg_atomic_u32 interrupt_pending;
@@ -1107,10 +1113,35 @@ static void qjs_debug_on_context_final_free(JSContext *ctx)
     registry = qjs_debug_script_registry(rt);
     if (registry)
         qjs_dbg_remove_context_scripts(registry, ctx);
-    if (rt && rt->debugger && rt->debugger->ctx_destroyed_cb) {
-        QJSDebugContextDestroyedCallback cb = rt->debugger->ctx_destroyed_cb;
-        void *opaque = rt->debugger->ctx_destroyed_opaque;
-        cb(ctx, opaque);
+    if (rt && rt->debugger && rt->debugger->ctx_destroyed_len > 0) {
+        QJSDebugHost *host = rt->debugger;
+        uint32_t count = host->ctx_destroyed_len;
+        QJSDebugCtxDestroyedListener stack_snap[8];
+        QJSDebugCtxDestroyedListener *snap = stack_snap;
+        uint32_t i;
+        if (count > 8) {
+            snap = (QJSDebugCtxDestroyedListener *)malloc((size_t)count * sizeof(*snap));
+        }
+        if (snap) {
+            memcpy(snap, host->ctx_destroyed_listeners, (size_t)count * sizeof(*snap));
+            for (i = 0; i < count; i++) {
+                uint32_t j;
+                int still_registered = 0;
+                if (!rt->debugger)
+                    break;
+                for (j = 0; j < rt->debugger->ctx_destroyed_len; j++) {
+                    if (rt->debugger->ctx_destroyed_listeners[j].cb == snap[i].cb &&
+                        rt->debugger->ctx_destroyed_listeners[j].opaque == snap[i].opaque) {
+                        still_registered = 1;
+                        break;
+                    }
+                }
+                if (still_registered)
+                    snap[i].cb(ctx, snap[i].opaque);
+            }
+            if (snap != stack_snap)
+                free(snap);
+        }
     }
     if (!qjs_debug_session_active(rt))
         return;
@@ -1169,6 +1200,10 @@ static void qjs_debug_on_runtime_free(JSRuntime *rt)
     }
     if (host->head.scripts)
         host->head.scripts->host = NULL;
+    free(host->ctx_destroyed_listeners);
+    host->ctx_destroyed_listeners = NULL;
+    host->ctx_destroyed_len = 0;
+    host->ctx_destroyed_cap = 0;
     qjs_dbg_heap_ids_free(host);
     free(host);
     rt->debugger = NULL;
@@ -4097,25 +4132,63 @@ JS_EXTERN int QJS_DebugSetContextCreatedCallback(JSRuntime *rt, QJSDebugContextC
     return 0;
 }
 
-JS_EXTERN int QJS_DebugSetContextDestroyedCallback(JSRuntime *rt,
+JS_EXTERN int QJS_DebugAddContextDestroyedCallback(JSRuntime *rt,
                                                    QJSDebugContextDestroyedCallback cb,
                                                    void *opaque)
 {
     QJSDebugHost *host;
-    if (!rt)
+    uint32_t i;
+    if (!rt || !cb)
         return -1;
-    if (!cb) {
-        if (rt->debugger) {
-            rt->debugger->ctx_destroyed_cb = NULL;
-            rt->debugger->ctx_destroyed_opaque = NULL;
-        }
-        return 0;
-    }
     host = qjs_dbg_get_or_create_host(rt);
     if (!host)
         return -1;
-    host->ctx_destroyed_cb = cb;
-    host->ctx_destroyed_opaque = opaque;
+    for (i = 0; i < host->ctx_destroyed_len; i++) {
+        if (host->ctx_destroyed_listeners[i].cb == cb &&
+            host->ctx_destroyed_listeners[i].opaque == opaque)
+            return 0;
+    }
+    if (host->ctx_destroyed_len == host->ctx_destroyed_cap) {
+        uint32_t new_cap = host->ctx_destroyed_cap ? host->ctx_destroyed_cap * 2 : 4;
+        QJSDebugCtxDestroyedListener *grown;
+        if (new_cap < host->ctx_destroyed_cap || (size_t)new_cap > SIZE_MAX / sizeof(*grown))
+            return -1;
+        grown = (QJSDebugCtxDestroyedListener *)realloc(host->ctx_destroyed_listeners,
+                                                        (size_t)new_cap * sizeof(*grown));
+        if (!grown)
+            return -1;
+        host->ctx_destroyed_listeners = grown;
+        host->ctx_destroyed_cap = new_cap;
+    }
+    host->ctx_destroyed_listeners[host->ctx_destroyed_len].cb = cb;
+    host->ctx_destroyed_listeners[host->ctx_destroyed_len].opaque = opaque;
+    host->ctx_destroyed_len++;
+    return 0;
+}
+
+JS_EXTERN int QJS_DebugRemoveContextDestroyedCallback(JSRuntime *rt,
+                                                      QJSDebugContextDestroyedCallback cb,
+                                                      void *opaque)
+{
+    QJSDebugHost *host;
+    uint32_t i;
+    if (!rt || !cb)
+        return -1;
+    host = rt->debugger;
+    if (!host)
+        return 0;
+    for (i = 0; i < host->ctx_destroyed_len; i++) {
+        if (host->ctx_destroyed_listeners[i].cb == cb &&
+            host->ctx_destroyed_listeners[i].opaque == opaque) {
+            if (i + 1 < host->ctx_destroyed_len) {
+                memmove(&host->ctx_destroyed_listeners[i], &host->ctx_destroyed_listeners[i + 1],
+                        (size_t)(host->ctx_destroyed_len - i - 1) *
+                            sizeof(*host->ctx_destroyed_listeners));
+            }
+            host->ctx_destroyed_len--;
+            break;
+        }
+    }
     return 0;
 }
 

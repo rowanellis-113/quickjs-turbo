@@ -63,16 +63,15 @@ uint8_t *js_load_file(JSContext *ctx, size_t *pbuf_len, const char *filename)
     fclose(f);
     *pbuf_len = len;
     return buf;
-fail:
-    {
-        int saved_errno = errno;
-        if (ctx)
-            js_free(ctx, buf);
-        else
-            free(buf);
-        fclose(f);
-        if (saved_errno != 0)
-            errno = saved_errno;
-    }
+fail: {
+    int saved_errno = errno;
+    if (ctx)
+        js_free(ctx, buf);
+    else
+        free(buf);
+    fclose(f);
+    if (saved_errno != 0)
+        errno = saved_errno;
+}
     return NULL;
 }

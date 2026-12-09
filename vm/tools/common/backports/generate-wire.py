@@ -231,8 +231,7 @@ def generate(source):
                 "    if (bc_get_leb128_int(s, &m->req_module_entries_count))\n"
                 "        goto fail;\n"
                 "    obj = JS_NewModuleValue(ctx, m);\n",
-                "    if (bc_get_leb128_int(s, &m->req_module_entries_count))\n"
-                "        goto fail;\n",
+                "    if (bc_get_leb128_int(s, &m->req_module_entries_count))\n        goto fail;\n",
             ),
             (
                 "    return obj;\n",

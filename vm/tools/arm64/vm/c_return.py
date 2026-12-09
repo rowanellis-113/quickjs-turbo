@@ -49,7 +49,9 @@ const uint64_t qjs_aarch64_value_geometry[]={sizeof(JSValue),_Alignof(JSValue),
         data = elf.section_data(section)[symbol["value"] :][: symbol["size"]]
         body = data
         if len(body) == 8 and struct.unpack("<I", body[:4])[0] == 0xD503245F:
-            body = body[4:]  # Strip leading `bti c` landing pad under -mbranch-protection=bti/standard.
+            body = body[
+                4:
+            ]  # Strip leading `bti c` landing pad under -mbranch-protection=bti/standard.
         if len(body) != 4 or struct.unpack("<I", body)[0] != expected:
             raise ValueError(
                 "Review target scalar/aggregate ABI witness: " + name + " " + data.hex()

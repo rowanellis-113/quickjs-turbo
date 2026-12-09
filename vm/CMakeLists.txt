@@ -673,6 +673,31 @@ if(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "LINUX_AARCH64"
             target_sources(qjs PRIVATE src/arm64/linux/scalar-policy.c)
         endif()
     endif()
+    if(NOT QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_ARM64")
+        string(TOUPPER "${CMAKE_BUILD_TYPE}" _qjs_arm64_bt_upper)
+        set(_qjs_arm64_c_flags "${CMAKE_C_FLAGS}")
+        set(_qjs_arm64_asm_flags "${CMAKE_ASM_FLAGS}")
+        if(_qjs_arm64_bt_upper)
+            if(DEFINED CMAKE_C_FLAGS_${_qjs_arm64_bt_upper})
+                set(_qjs_arm64_c_flags
+                    "${_qjs_arm64_c_flags} ${CMAKE_C_FLAGS_${_qjs_arm64_bt_upper}}")
+            endif()
+            if(DEFINED CMAKE_ASM_FLAGS_${_qjs_arm64_bt_upper})
+                set(_qjs_arm64_asm_flags
+                    "${_qjs_arm64_asm_flags} ${CMAKE_ASM_FLAGS_${_qjs_arm64_bt_upper}}")
+            endif()
+        endif()
+        if(NOT _qjs_arm64_asm_flags MATCHES "(^|[ \t])-mbranch-protection=")
+            string(REGEX MATCHALL "(^|[ \t])-mbranch-protection=[^ \t;]+" _qjs_arm64_bp_matches
+                         "${_qjs_arm64_c_flags}")
+            if(_qjs_arm64_bp_matches)
+                list(GET _qjs_arm64_bp_matches -1 _qjs_arm64_bp_flag)
+                string(STRIP "${_qjs_arm64_bp_flag}" _qjs_arm64_bp_flag)
+                target_compile_options(qjs
+                                       PRIVATE "$<$<COMPILE_LANGUAGE:ASM>:${_qjs_arm64_bp_flag}>")
+            endif()
+        endif()
+    endif()
     if(QJS_INTERP_FRAME_CALL_LEAVES)
         set(qjs_arm_leaves "${qjs_arm_vm_dir}/quickjs-aarch64-call-leaves.c")
         if(NOT QJS_USE_PREGEN_ASM)
@@ -836,7 +861,10 @@ if(NOT QJS_BUILD_LIBC)
         PUBLIC $<BUILD_INTERFACE:${QJS_UPSTREAM_DIR}>
                $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
     target_compile_definitions(qjs-libc PRIVATE ${qjs_defines})
-    target_link_libraries(qjs-libc PUBLIC qjs PRIVATE ${qjs_libs})
+    target_link_libraries(
+        qjs-libc
+        PUBLIC qjs
+        PRIVATE ${qjs_libs})
 endif()
 
 if(EMSCRIPTEN)
@@ -1090,7 +1118,8 @@ if(QJS_ENABLE_INSTALL)
        OR (QJS_BUILD_CLI
            AND NOT IOS
            AND NOT TVOS
-           AND NOT WATCHOS))
+           AND NOT WATCHOS
+          ))
         install(FILES "${QJS_UPSTREAM_DIR}/quickjs-libc.h" DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
     endif()
     if(QJS_BUILD_CLI

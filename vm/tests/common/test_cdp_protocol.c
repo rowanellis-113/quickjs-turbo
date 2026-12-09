@@ -3422,7 +3422,8 @@ static void test_audit_cdp_regressions(void)
         resp = dispatch_and_get(s, &h, 1, "{\"id\":1,\"method\":\"Runtime.enable\"}");
         CHECK(resp != NULL && strstr(resp, "\"result\":{}") != NULL,
               "T10-C01 Runtime.enable replays purged console_ring safely");
-        resp = dispatch_and_get(s, &h, 2, "{\"id\":2,\"method\":\"HeapProfiler.takeHeapSnapshot\"}");
+        resp =
+            dispatch_and_get(s, &h, 2, "{\"id\":2,\"method\":\"HeapProfiler.takeHeapSnapshot\"}");
         CHECK(resp != NULL && strstr(resp, "\"error\":") != NULL,
               "T10-C01 HeapProfiler.takeHeapSnapshot errors cleanly on NULL s->ctx");
         resp = dispatch_and_get(
@@ -3473,11 +3474,12 @@ static void test_audit_cdp_regressions(void)
         /* Malicious unserializableValue ending in 'n' must be rejected with ZERO side effects. */
         {
             char req[512];
-            snprintf(req, sizeof(req),
-                     "{\"id\":3,\"method\":\"Runtime.callFunctionOn\",\"params\":{"
-                     "\"objectId\":\"%s\",\"functionDeclaration\":\"function(x){return String(x);}\","
-                     "\"arguments\":[{\"unserializableValue\":\"globalThis.__s02_pwn=1;0n\"}]}}",
-                     oid);
+            snprintf(
+                req, sizeof(req),
+                "{\"id\":3,\"method\":\"Runtime.callFunctionOn\",\"params\":{"
+                "\"objectId\":\"%s\",\"functionDeclaration\":\"function(x){return String(x);}\","
+                "\"arguments\":[{\"unserializableValue\":\"globalThis.__s02_pwn=1;0n\"}]}}",
+                oid);
             resp = dispatch_and_get(s, &h, 3, req);
             CHECK(resp != NULL && strstr(resp, "\"error\":") != NULL,
                   "T10-S02 malicious unserializableValue rejected");
@@ -3489,21 +3491,22 @@ static void test_audit_cdp_regressions(void)
         /* Legitimate BigInt literal parses cleanly without eval. */
         {
             char req[512];
-            snprintf(req, sizeof(req),
-                     "{\"id\":4,\"method\":\"Runtime.callFunctionOn\",\"params\":{"
-                     "\"objectId\":\"%s\",\"functionDeclaration\":\"function(x){return (x+1n).toString();}\","
-                     "\"arguments\":[{\"unserializableValue\":\"123456789012345678901234567890n\"}]}}",
-                     oid);
+            snprintf(
+                req, sizeof(req),
+                "{\"id\":4,\"method\":\"Runtime.callFunctionOn\",\"params\":{"
+                "\"objectId\":\"%s\",\"functionDeclaration\":\"function(x){return (x+1n).toString();}\","
+                "\"arguments\":[{\"unserializableValue\":\"123456789012345678901234567890n\"}]}}",
+                oid);
             resp = dispatch_and_get(s, &h, 4, req);
             CHECK(resp != NULL && strstr(resp, "123456789012345678901234567891") != NULL,
                   "T10-S02 valid BigInt unserializableValue works");
         }
 
         /* F-06: >94-digit BigInt ObjectPreview retains trailing '...n'. */
-        resp = dispatch_and_get(
-            s, &h, 5,
-            "{\"id\":5,\"method\":\"Runtime.evaluate\",\"params\":{"
-            "\"expression\":\"({big: 10n ** 120n})\",\"generatePreview\":true}}");
+        resp =
+            dispatch_and_get(s, &h, 5,
+                             "{\"id\":5,\"method\":\"Runtime.evaluate\",\"params\":{"
+                             "\"expression\":\"({big: 10n ** 120n})\",\"generatePreview\":true}}");
         CHECK(resp != NULL && strstr(resp, "...n\"") != NULL,
               "T10-F06 >94-digit BigInt preview preserves '...n' suffix");
 
@@ -3519,6 +3522,82 @@ static void test_audit_cdp_regressions(void)
         QJS_CdpDestroy(s);
         harness_free(&h);
         JS_FreeContext(ctx);
+        JS_FreeRuntime(rt);
+    }
+
+    /* P1 CDP lifecycle: standby session alive & destroyed must not clobber active session's
+     * executionContextDestroyed callbacks, while standby still clears its ctx if primary frees. */
+    {
+        JSRuntime *rt = JS_NewRuntime();
+        JSContext *main_ctx = JS_NewContext(rt);
+        MemHarness ha, hb, hc;
+        QJSCdpSession *active, *standby, *standby2;
+        const char *resp;
+        JSContext *extra;
+
+        harness_init(&ha);
+        harness_init(&hb);
+        harness_init(&hc);
+
+        active = QJS_CdpCreate(main_ctx, harness_send_cb, NULL, &ha);
+        CHECK(active != NULL, "T10-P1 active session created");
+        CHECK(QJS_CdpOnClientConnected(active) == 0, "T10-P1 active connected");
+        resp = dispatch_and_get(active, &ha, 1, "{\"id\":1,\"method\":\"Runtime.enable\"}");
+        CHECK(resp != NULL && strstr(resp, "\"error\":") == NULL, "T10-P1 Runtime.enable ok");
+
+        /* Phase 0: baseline active session observes extra context create + destroy. */
+        harness_clear_msgs(&ha);
+        extra = JS_NewContext(rt);
+        CHECK(extra != NULL, "T10-P1 baseline extra ctx");
+        JS_FreeContext(extra);
+        JS_RunGC(rt);
+        CHECK(harness_find_event(&ha, "Runtime.executionContextCreated") != NULL &&
+                  harness_find_event(&ha, "Runtime.executionContextDestroyed") != NULL,
+              "T10-P1 baseline active sees created + destroyed");
+
+        /* Phase 1: create unconnected standby B; while B is ALIVE, active A must still see both. */
+        standby = QJS_CdpCreate(main_ctx, harness_send_cb, NULL, &hb);
+        CHECK(standby != NULL, "T10-P1 standby B created");
+        harness_clear_msgs(&ha);
+        harness_clear_msgs(&hb);
+        extra = JS_NewContext(rt);
+        CHECK(extra != NULL, "T10-P1 standby-alive extra ctx");
+        JS_FreeContext(extra);
+        JS_RunGC(rt);
+        CHECK(harness_find_event(&ha, "Runtime.executionContextCreated") != NULL &&
+                  harness_find_event(&ha, "Runtime.executionContextDestroyed") != NULL,
+              "T10-P1 while standby B is alive, active A still sees created + destroyed");
+        CHECK(hb.count == 0, "T10-P1 unconnected standby B emits no events");
+
+        /* Phase 2: destroy standby B; active A must STILL see created + destroyed. */
+        QJS_CdpDestroy(standby);
+        harness_clear_msgs(&ha);
+        extra = JS_NewContext(rt);
+        CHECK(extra != NULL, "T10-P1 after-standby-destroy extra ctx");
+        JS_FreeContext(extra);
+        JS_RunGC(rt);
+        CHECK(harness_find_event(&ha, "Runtime.executionContextCreated") != NULL &&
+                  harness_find_event(&ha, "Runtime.executionContextDestroyed") != NULL,
+              "T10-P1 after standby B destroyed, active A still sees created + destroyed");
+
+        /* Phase 3: another standby C still receives primary-ctx destruction (C-01 UAF guard). */
+        standby2 = QJS_CdpCreate(main_ctx, harness_send_cb, NULL, &hc);
+        CHECK(standby2 != NULL, "T10-P1 standby C created");
+        QJS_CdpOnClientDisconnected(active);
+        QJS_CdpDestroy(active);
+        JS_FreeContext(main_ctx);
+        JS_RunGC(rt);
+        CHECK(QJS_CdpOnClientConnected(standby2) == 0,
+              "T10-P1 standby C connects cleanly after primary ctx freed");
+        resp = dispatch_and_get(standby2, &hc, 2,
+                                "{\"id\":2,\"method\":\"HeapProfiler.takeHeapSnapshot\"}");
+        CHECK(resp != NULL && strstr(resp, "\"error\":") != NULL,
+              "T10-P1 standby C cleared its primary ctx on free (no UAF)");
+        QJS_CdpOnClientDisconnected(standby2);
+        QJS_CdpDestroy(standby2);
+        harness_free(&ha);
+        harness_free(&hb);
+        harness_free(&hc);
         JS_FreeRuntime(rt);
     }
 
@@ -3547,8 +3626,7 @@ static void test_audit_cdp_regressions(void)
                 char req[256], resp[1024];
                 int n;
                 snprintf(req, sizeof(req),
-                         "GET /json/version HTTP/1.1\r\nHost: 127.0.0.2:%" PRIu16 "\r\n\r\n",
-                         port);
+                         "GET /json/version HTTP/1.1\r\nHost: 127.0.0.2:%" PRIu16 "\r\n\r\n", port);
                 (void)send(fd, req, strlen(req), 0);
                 n = (int)recv(fd, resp, sizeof(resp) - 1, 0);
                 if (n > 0) {

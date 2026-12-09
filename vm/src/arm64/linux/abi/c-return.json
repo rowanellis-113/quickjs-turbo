@@ -8,7 +8,7 @@
     "asm/arm64/common/register-call.inc": "ded480581b2407c3b2ed827beee0357025fdf7aab134adf0aceba11aa0f70708",
     "asm/arm64/common/register-host-return.inc": "3517d03ac25610f06b7d483aff9d55a524af28e7c1061fd0c71219a3b20ec181",
     "src/arm64/linux/interpreter-c-entry.inc": "8d7cadc4a77e4a970d469c389bdd03e3fb026c9047d7830ad13ea0f564b7a246",
-    "tools/arm64/vm/c_return.py": "1ef6a6cb28092ae8028d0b0865948c70399e700c827e848e078d5b67d4b44555",
+    "tools/arm64/vm/c_return.py": "976c81aef09a55310bbad9db941da868bf823dc8ddab7c1d36e69055680f1647",
     "tools/arm64/vm/publication.py": "5620bbb549d670b0e3334ccc8186159641d68a38dee60953bb62d1927a38ada9"
   },
   "source_finish": "Original ascending finish_call interval and pending-tail behavior",

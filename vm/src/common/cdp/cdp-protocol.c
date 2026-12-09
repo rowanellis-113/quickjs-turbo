@@ -1160,7 +1160,12 @@ QJS_CDP_EXTERN QJSCdpSession *QJS_CdpCreate(JSContext *ctx, QJSCdpSendFn send_fn
     s->opaque = opaque;
     s->execution_context_id = 1;
     cdp_profiler_init(s);
-    (void)QJS_DebugSetContextDestroyedCallback(s->rt, cdp_on_context_destroyed, s);
+    if (QJS_DebugAddContextDestroyedCallback(s->rt, cdp_on_context_destroyed, s) < 0) {
+        cdp_profiler_free(s);
+        QJS_DebugReleaseScripts(s->script_registry);
+        free(s);
+        return NULL;
+    }
     return s;
 }
 
@@ -1300,7 +1305,8 @@ QJS_CDP_EXTERN void QJS_CdpDestroy(QJSCdpSession *session)
     if (!session)
         return;
     if (session->rt)
-        (void)QJS_DebugSetContextDestroyedCallback(session->rt, NULL, NULL);
+        (void)QJS_DebugRemoveContextDestroyedCallback(session->rt, cdp_on_context_destroyed,
+                                                      session);
     if (session->console_ref_box) {
         session->console_ref_box->session = NULL;
         session->console_ref_box = NULL;

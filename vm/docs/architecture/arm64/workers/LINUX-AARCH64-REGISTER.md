@@ -69,7 +69,10 @@ default-OFF optional weak VM links and ordinary async output-capability elision.
 Unsupported shared/LTO/sanitizer compiler profiles retain PORTABLE or
 fail an explicit strict native request. `-mbranch-protection=standard` (BTI/PAC)
 builds are supported when `QJS_AARCH64_NUMBER_DATAFLOW=ON` (injecting ELF
-`.note.gnu.property`, `bti c`/`bti j` landing pads, and PAC LR sign/auth).
+`.note.gnu.property`, `bti c`/`bti j` landing pads, and PAC LR sign/auth);
+pass `-mbranch-protection=...` for both C and ASM (`CMAKE_C_FLAGS` /
+`CMAKE_ASM_FLAGS`; CMake also forwards C `-mbranch-protection=*` to `qjs`
+ASM units when `CMAKE_ASM_FLAGS` omits it).
 QEMU cortex-a53/glibc2.39/GCC13.3 is the
 initial functional target;older distro and physical hardware remain separate
 qualifications. The inherited nested-GC-inside-free/finalizer abort is retained;

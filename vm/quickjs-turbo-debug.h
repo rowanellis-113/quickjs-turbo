@@ -328,9 +328,12 @@ JS_EXTERN int QJS_DebugGetContexts(JSRuntime *rt, JSContext **out_ctxs, uint32_t
                                    uint32_t *out_count);
 JS_EXTERN int QJS_DebugSetContextCreatedCallback(JSRuntime *rt, QJSDebugContextCreatedCallback cb,
                                                  void *opaque);
-JS_EXTERN int QJS_DebugSetContextDestroyedCallback(JSRuntime *rt,
+JS_EXTERN int QJS_DebugAddContextDestroyedCallback(JSRuntime *rt,
                                                    QJSDebugContextDestroyedCallback cb,
                                                    void *opaque);
+JS_EXTERN int QJS_DebugRemoveContextDestroyedCallback(JSRuntime *rt,
+                                                      QJSDebugContextDestroyedCallback cb,
+                                                      void *opaque);
 JS_EXTERN int QJS_DebugSetRuntimeCleanup(JSRuntime *rt, JSContext *primary_ctx,
                                          QJSDebugRuntimeCleanupCallback cb, void *opaque);
 JS_EXTERN int QJS_DebugSetInterruptCallback(JSRuntime *rt, QJSDebugInterruptCallback cb,

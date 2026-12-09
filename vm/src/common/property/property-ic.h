@@ -130,6 +130,7 @@ typedef struct JSPropertyICMegaEntry {
  * An epoch reaching zero disables prototype-dependent caching permanently.
  * Each runtime executes on one host thread at a time, like the upstream VM. */
 void js_property_ic_binding_invalidate(JSRuntime *, JSObject *);
+void js_property_ic_binding_invalidate_all(JSRuntime *);
 static inline void js_property_ic_bump_mega_epoch(JSRuntime *rt)
 {
     uint64_t cur = rt->property_ic_mega_epoch;

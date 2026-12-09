@@ -6004,7 +6004,8 @@ static void test_audit_regressions(void)
         /* Bytes after caller struct_size inside QJSTurboInfo must remain untouched (0xA5). */
         const unsigned char *tail =
             (const unsigned char *)&boxed.info + offsetof(QJSTurboInfo, backend_name);
-        assert(tail[0] == 0xA5 && tail[sizeof(QJSTurboInfo) - offsetof(QJSTurboInfo, backend_name) - 1] == 0xA5);
+        assert(tail[0] == 0xA5 &&
+               tail[sizeof(QJSTurboInfo) - offsetof(QJSTurboInfo, backend_name) - 1] == 0xA5);
 
         /* struct_size < sizeof(uint32_t) and > 0 must be rejected. */
         QJSTurboInfo bad = {0};
@@ -6057,7 +6058,8 @@ static void test_audit_regressions(void)
         assert(rt != NULL);
         JSContext *src_ctx = JS_NewContext(rt);
         assert(src_ctx != NULL);
-        const char *mod_src = "export const answer = 42; export function add(a, b) { return a + b; }";
+        const char *mod_src =
+            "export const answer = 42; export function add(a, b) { return a + b; }";
         JSValue mod = JS_Eval(src_ctx, mod_src, strlen(mod_src), "leak_mod.mjs",
                               JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
         assert(!JS_IsException(mod));
@@ -6099,18 +6101,18 @@ static void test_audit_regressions(void)
         /* Craft a minimal BC_TAG_FUNCTION_BYTECODE payload with negative LEB128 (0x80000000)
          * and huge cpool_count to ensure bc_get_leb128_int & size_t overflow checks reject it. */
         uint8_t bad_neg[] = {
-            bc[0], /* BC_VERSION */
-            0x00,  /* atom_count = 0 */
-            0x0c,  /* BC_TAG_FUNCTION_BYTECODE */
-            0x00, 0x00, /* flags u16 */
-            0x00,       /* is_strict_mode u8 */
-            0x00,       /* func_name atom */
-            0x01, 0x01, /* arg_count=1, var_count=1 */
-            0x01, 0x04, /* defined_arg_count=1, stack_size=4 */
-            0x00, 0x00, /* var_ref_count=0, closure_var_count=0 */
-            0x80, 0x80, 0x80, 0x80, 0x08, /* cpool_count = 0x80000000 (negative int!) */
-            0x01,       /* byte_code_len = 1 */
-            0x00        /* local_count = 0 */
+            bc[0],                         /* BC_VERSION */
+            0x00,                          /* atom_count = 0 */
+            0x0c,                          /* BC_TAG_FUNCTION_BYTECODE */
+            0x00,  0x00,                   /* flags u16 */
+            0x00,                          /* is_strict_mode u8 */
+            0x00,                          /* func_name atom */
+            0x01,  0x01,                   /* arg_count=1, var_count=1 */
+            0x01,  0x04,                   /* defined_arg_count=1, stack_size=4 */
+            0x00,  0x00,                   /* var_ref_count=0, closure_var_count=0 */
+            0x80,  0x80, 0x80, 0x80, 0x08, /* cpool_count = 0x80000000 (negative int!) */
+            0x01,                          /* byte_code_len = 1 */
+            0x00                           /* local_count = 0 */
         };
         JSValue r1 = JS_ReadObject(ctx, bad_neg, sizeof(bad_neg), JS_READ_OBJ_BYTECODE);
         assert(JS_IsException(r1));
@@ -6118,20 +6120,17 @@ static void test_audit_regressions(void)
 
         /* Huge positive cpool_count (0x10000000 * 16 = 4 GiB -> overflows int32 function_size). */
         uint8_t bad_ovf[] = {
-            bc[0], 0x00, 0x0c, 0x00, 0x00, 0x00, 0x00,
-            0x01, 0x01, 0x01, 0x04, 0x00, 0x00,
-            0x80, 0x80, 0x80, 0x80, 0x01, /* cpool_count = 0x10000000 */
-            0x01, 0x00
-        };
+            bc[0], 0x00, 0x0c, 0x00, 0x00, 0x00, 0x00, 0x01, 0x01,
+            0x01,  0x04, 0x00, 0x00, 0x80, 0x80, 0x80, 0x80, 0x01, /* cpool_count = 0x10000000 */
+            0x01,  0x00};
         JSValue r2 = JS_ReadObject(ctx, bad_ovf, sizeof(bad_ovf), JS_READ_OBJ_BYTECODE);
         assert(JS_IsException(r2));
         JS_FreeValue(ctx, JS_GetException(ctx));
 
         /* Mismatched local_count = 1 when arg_count(2) + var_count(2) = 4. */
         uint8_t bad_locals[] = {
-            bc[0], 0x00, 0x0c, 0x00, 0x00, 0x00, 0x00,
-            0x02, 0x02, 0x02, 0x04, 0x00, 0x00,
-            0x00, 0x01, 0x01 /* cpool=0, bc_len=1, local_count=1 != 4 */
+            bc[0], 0x00, 0x0c, 0x00, 0x00, 0x00, 0x00, 0x02, 0x02,
+            0x02,  0x04, 0x00, 0x00, 0x00, 0x01, 0x01 /* cpool=0, bc_len=1, local_count=1 != 4 */
         };
         JSValue r3 = JS_ReadObject(ctx, bad_locals, sizeof(bad_locals), JS_READ_OBJ_BYTECODE);
         assert(JS_IsException(r3));
@@ -6148,8 +6147,8 @@ static void test_audit_regressions(void)
         char saved_copy[128] = "C";
         if (saved_loc && strlen(saved_loc) < sizeof(saved_copy))
             strcpy(saved_copy, saved_loc);
-        const char *comma_locales[] = {"de_DE.UTF-8", "fr_FR.UTF-8", "de_DE.utf8", "fr_FR.utf8",
-                                       "German_Germany.1252", NULL};
+        const char *comma_locales[] = {"de_DE.UTF-8", "fr_FR.UTF-8",         "de_DE.utf8",
+                                       "fr_FR.utf8",  "German_Germany.1252", NULL};
         for (int i = 0; comma_locales[i]; i++) {
             if (setlocale(LC_NUMERIC, comma_locales[i]) != NULL)
                 break;

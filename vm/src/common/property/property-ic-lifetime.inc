@@ -110,6 +110,20 @@ void js_property_ic_binding_invalidate(JSRuntime *rt, JSObject *holder)
     }
 }
 
+void js_property_ic_binding_invalidate_all(JSRuntime *rt)
+{
+    JSPropertyIC *ic;
+    uint32_t i;
+    if (!rt)
+        return;
+    for (ic = rt->property_ic_list; ic; ic = ic->next) {
+        ic->binding_realm = NULL;
+        for (i = 0; i < ic->map_count; ++i)
+            if ((uintptr_t)ic->map[i] & 3)
+                ic->map[i] = NULL;
+    }
+}
+
 void js_property_ic_free_mega(JSRuntime *rt)
 {
     if (!rt)
