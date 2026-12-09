@@ -5,6 +5,10 @@
  * Layer 1 symbols (Engine Debug Core in libqjs) use JS_EXTERN.
  * Layer 2/3 symbols (optional static lib qjs-cdp) use QJS_CDP_EXTERN so
  * BUILD_SHARED_LIBS=ON builds never tag static CDP functions as dllimport.
+ *
+ * Non-CMake consumers linking a QJS_DEBUGGER=ON build must compile with
+ * -DQJS_DEBUGGER=1 so the Layer 1/2/3 declarations below are exposed
+ * (CMake consumers linking quickjs-turbo::qjs inherit QJS_DEBUGGER automatically).
  */
 #ifndef QUICKJS_TURBO_DEBUG_H
 #define QUICKJS_TURBO_DEBUG_H
@@ -324,6 +328,9 @@ JS_EXTERN int QJS_DebugGetContexts(JSRuntime *rt, JSContext **out_ctxs, uint32_t
                                    uint32_t *out_count);
 JS_EXTERN int QJS_DebugSetContextCreatedCallback(JSRuntime *rt, QJSDebugContextCreatedCallback cb,
                                                  void *opaque);
+JS_EXTERN int QJS_DebugSetContextDestroyedCallback(JSRuntime *rt,
+                                                   QJSDebugContextDestroyedCallback cb,
+                                                   void *opaque);
 JS_EXTERN int QJS_DebugSetRuntimeCleanup(JSRuntime *rt, JSContext *primary_ctx,
                                          QJSDebugRuntimeCleanupCallback cb, void *opaque);
 JS_EXTERN int QJS_DebugSetInterruptCallback(JSRuntime *rt, QJSDebugInterruptCallback cb,
@@ -337,6 +344,7 @@ JS_EXTERN int QJS_DebugEvalFunctionIsolated(JSContext *ctx, JSValueConst func_ob
                                             QJSDebugEvalResult *out_res);
 JS_EXTERN int QJS_DebugCallIsolated(JSContext *ctx, JSValueConst func, JSValueConst this_obj,
                                     int argc, JSValueConst *argv, QJSDebugEvalResult *out_res);
+JS_EXTERN JSValue QJS_DebugParseBigInt(JSContext *ctx, const char *str, size_t len);
 
 /* --- Layer 2: Serverless CDP Protocol Core (quickjs-turbo::qjs-cdp-core) ---
  * --- Layer 3: Built-in Dev Server (quickjs-turbo::qjs-cdp) --- */

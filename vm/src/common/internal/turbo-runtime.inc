@@ -28,12 +28,8 @@ JS_EXTERN int JS_SetRuntimeTurboOptions(JSRuntime *rt, const QJSTurboOptions *op
         !qjs_turbo_valid_tristate_rt(opts->binding_cell))
         return -1;
 
-    if (opts->own_bytecode_tail != QJS_TURBO_DEFAULT) {
-        QJSTurboOptions tail_only;
-        QJS_TurboOptionsInit(&tail_only);
-        tail_only.own_bytecode_tail = opts->own_bytecode_tail;
-        QJS_SetTurboDefaults(&tail_only);
-    }
+    if (opts->own_bytecode_tail != QJS_TURBO_DEFAULT)
+        return -1; /* Process-wide allocator option; configure via QJS_SetTurboDefaults(). */
 
 #ifdef QJS_PROPERTY_IC
     if (opts->property_ic == QJS_TURBO_OFF) {
@@ -42,6 +38,10 @@ JS_EXTERN int JS_SetRuntimeTurboOptions(JSRuntime *rt, const QJSTurboOptions *op
     } else if (opts->property_ic == QJS_TURBO_ON) {
         rt->property_ic_mode = 1;
     }
+    if (opts->binding_cell == QJS_TURBO_OFF)
+        rt->property_ic_gc_mode |= JS_IC_DISABLE_BINDING_CELL;
+    else if (opts->binding_cell == QJS_TURBO_ON)
+        rt->property_ic_gc_mode &= ~JS_IC_DISABLE_BINDING_CELL;
     if (opts->property_ic_warmup >= 0) {
         uint32_t w = (uint32_t)opts->property_ic_warmup;
         if (w > QJS_TURBO_PROPERTY_IC_WARMUP_MAX)
@@ -97,45 +97,55 @@ JS_EXTERN size_t JS_PurgePropertyIC(JSRuntime *rt)
 
 JS_EXTERN int QJS_GetTurboInfo(JSRuntime *rt, QJSTurboInfo *info)
 {
+    QJSTurboInfo local;
+    uint32_t caller_size;
+    size_t copy_size;
     int native_compiled;
     if (!info)
         return -1;
-    memset(info, 0, sizeof(*info));
+    caller_size = info->struct_size;
+    if (caller_size == 0)
+        caller_size = (uint32_t)sizeof(local);
+    else if (caller_size < sizeof(uint32_t))
+        return -1;
+    memset(&local, 0, sizeof(local));
+    copy_size = caller_size < sizeof(local) ? (size_t)caller_size : sizeof(local);
     native_compiled = (QJS_TURBO_EFFECTIVE_BACKEND_ID != 0) ? 1 : 0;
-    info->struct_size = (uint32_t)sizeof(*info);
-    info->api_version = QJS_TURBO_API_VERSION;
-    info->backend = (QJSTurboBackend)QJS_TURBO_EFFECTIVE_BACKEND_ID;
-    info->backend_name = QJS_TURBO_EFFECTIVE_BACKEND_NAME;
-    info->native_vm_compiled = (uint8_t)native_compiled;
+    local.struct_size = (uint32_t)copy_size;
+    local.api_version = QJS_TURBO_API_VERSION;
+    local.backend = (QJSTurboBackend)QJS_TURBO_EFFECTIVE_BACKEND_ID;
+    local.backend_name = QJS_TURBO_EFFECTIVE_BACKEND_NAME;
+    local.native_vm_compiled = (uint8_t)native_compiled;
     if (native_compiled) {
         if (rt) {
             unsigned char rt_state = *QJS_TURBO_FRAME_STATE_PTR(rt);
             if (rt_state == 2)
-                info->native_vm_active = 0;
+                local.native_vm_active = 0;
             else if (rt_state == 1)
-                info->native_vm_active = 1;
+                local.native_vm_active = 1;
             else
-                info->native_vm_active = qjs_internal_interp_frame_disabled() ? 0u : 1u;
+                local.native_vm_active = qjs_internal_interp_frame_disabled() ? 0u : 1u;
         } else {
-            info->native_vm_active = qjs_internal_interp_frame_disabled() ? 0u : 1u;
+            local.native_vm_active = qjs_internal_interp_frame_disabled() ? 0u : 1u;
         }
     }
-    info->own_bytecode_tail_on = (uint8_t)(qjs_turbo_own_bytecode_tail_active() ? 1u : 0u);
+    local.own_bytecode_tail_on = (uint8_t)(qjs_turbo_own_bytecode_tail_active() ? 1u : 0u);
 #ifdef QJS_PROPERTY_IC
-    info->property_ic_compiled = 1u;
+    local.property_ic_compiled = 1u;
     if (rt) {
-        info->property_ic_enabled = (rt->property_ic_mode == 1) ? 1u : 0u;
-        info->property_ic_warmup = rt->property_ic_warmup;
-        js_property_ic_stats(rt, &info->property_ic_slab_count, &info->property_ic_bytes);
+        local.property_ic_enabled = (rt->property_ic_mode == 1) ? 1u : 0u;
+        local.property_ic_warmup = rt->property_ic_warmup;
+        js_property_ic_stats(rt, &local.property_ic_slab_count, &local.property_ic_bytes);
     } else {
-        info->property_ic_enabled = (qjs_turbo_default_property_ic_mode() == 1) ? 1u : 0u;
-        info->property_ic_warmup = qjs_turbo_default_property_ic_warmup();
+        local.property_ic_enabled = (qjs_turbo_default_property_ic_mode() == 1) ? 1u : 0u;
+        local.property_ic_warmup = qjs_turbo_default_property_ic_warmup();
     }
 #endif
 #ifdef QJS_HYBRID_GC_OVERLAY
-    info->hybrid_gc_compiled = 1u;
+    local.hybrid_gc_compiled = 1u;
 #endif
-    info->pregenerated_asm = (QJS_TURBO_PREGEN_ASM != 0) ? 1u : 0u;
+    local.pregenerated_asm = (QJS_TURBO_PREGEN_ASM != 0) ? 1u : 0u;
+    memcpy(info, &local, copy_size);
     return 0;
 }
 

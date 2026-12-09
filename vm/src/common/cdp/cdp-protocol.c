@@ -215,6 +215,9 @@ static void cdp_emit_console_entry(QJSCdpSession *s, const CdpConsoleEntry *e)
     if (!e->type)
         return;
 
+    if (!(e->ctx ? e->ctx : s->ctx))
+        return;
+
     if (s->runtime_enabled) {
         int first = 1;
         cdp_sb_init(&sb);
@@ -887,9 +890,12 @@ static void cdp_on_context_destroyed(JSContext *ctx, void *opaque)
     cdp_handle_release_context(s, ctx);
     cdp_console_ring_clear_context(s, ctx);
     cdp_compiled_scripts_release_context(s, ctx);
-    if (s->console_ref_box && ctx == s->ctx) {
-        s->console_ref_box->session = NULL;
-        s->console_ref_box = NULL;
+    if (ctx == s->ctx) {
+        if (s->console_ref_box) {
+            s->console_ref_box->session = NULL;
+            s->console_ref_box = NULL;
+        }
+        s->ctx = NULL;
     }
 
     for (i = 0; i < s->exec_ctx_len; i++) {
@@ -1103,7 +1109,7 @@ QJS_CDP_EXTERN void QJS_CdpEmitConsoleAPI(QJSCdpSession *session, const char *ty
     CdpStrBuf stack_sb;
     int i;
 
-    if (!session || !type || !type[0])
+    if (!session || !session->ctx || !type || !type[0])
         return;
 
     slot = cdp_console_ring_push_slot(session);
@@ -1154,6 +1160,7 @@ QJS_CDP_EXTERN QJSCdpSession *QJS_CdpCreate(JSContext *ctx, QJSCdpSendFn send_fn
     s->opaque = opaque;
     s->execution_context_id = 1;
     cdp_profiler_init(s);
+    (void)QJS_DebugSetContextDestroyedCallback(s->rt, cdp_on_context_destroyed, s);
     return s;
 }
 
@@ -1170,7 +1177,7 @@ QJS_CDP_EXTERN int QJS_CdpOnClientConnected(QJSCdpSession *session)
         cbs.struct_size = (uint32_t)sizeof(cbs);
         cbs.on_pause = cdp_on_pause;
         cbs.on_script_parsed = cdp_on_script_parsed;
-        cbs.on_context_destroyed = cdp_on_context_destroyed;
+        cbs.on_context_destroyed = NULL;
         cbs.on_promise_rejection = cdp_on_promise_rejection;
         cbs.on_shutdown = cdp_on_shutdown;
         cbs.on_sample = cdp_on_sample;
@@ -1292,6 +1299,8 @@ QJS_CDP_EXTERN void QJS_CdpDestroy(QJSCdpSession *session)
 {
     if (!session)
         return;
+    if (session->rt)
+        (void)QJS_DebugSetContextDestroyedCallback(session->rt, NULL, NULL);
     if (session->console_ref_box) {
         session->console_ref_box->session = NULL;
         session->console_ref_box = NULL;
@@ -2037,6 +2046,10 @@ static void cdp_cmd_debugger_eval_on_frame(QJSCdpSession *s, const CdpJsonVal *i
         return;
     }
 
+    if (!s->ctx) {
+        cdp_send_error(s, id_val, -32000, "Execution context is no longer available");
+        return;
+    }
     if (QJS_DebugEvalInFrame(s->ctx, frame_idx, expr, expr_len, &er) < 0) {
         cdp_send_error(s, id_val, -32000, "Frame evaluation failed");
         return;
@@ -2088,6 +2101,10 @@ static void cdp_cmd_debugger_set_variable_value(QJSCdpSession *s, const CdpJsonV
         cdp_parse_call_frame_id(cf_id, &sid, &frame_idx) < 0 ||
         sid != QJS_DebugGetSessionId(s->rt)) {
         cdp_send_error(s, id_val, -32602, "Invalid setVariableValue parameters");
+        return;
+    }
+    if (!s->ctx) {
+        cdp_send_error(s, id_val, -32000, "Execution context is no longer available");
         return;
     }
     if (cdp_parse_call_argument(s, s->ctx, new_val_obj, &val) < 0) {

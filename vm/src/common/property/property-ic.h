@@ -28,6 +28,7 @@ enum {
 enum {
     JS_IC_GC_SCAN = 1u,
     JS_IC_RETAIN_ORPHANS = 4u,
+    JS_IC_DISABLE_BINDING_CELL = 8u,
     JS_IC_MEGA_CACHED = 0x20u,
     JS_IC_PROTO_WEAK = 0x40u,
     JS_IC_MAX_SHAPE_REFS = 0xffffffu,

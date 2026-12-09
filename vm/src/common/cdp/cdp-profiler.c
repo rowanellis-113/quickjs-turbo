@@ -627,6 +627,8 @@ static int cdp_take_heap_snapshot_common(QJSCdpSession *s, const CdpJsonVal *par
         opts.should_abort = s->embedder_hooks.should_abort_snapshot;
         opts.abort_opaque = s->embedder_opaque;
     }
+    if (!s || !s->ctx)
+        return -1;
     memset(&hc, 0, sizeof(hc));
     hc.s = s;
     cdp_sb_init(&hc.raw);
@@ -694,6 +696,10 @@ int cdp_dispatch_heap_profiler(QJSCdpSession *s, const char *method, const CdpJs
         CdpStrBuf sb;
         if (!hid_str || cdp_parse_u64_str(hid_str, &heap_id) < 0 || heap_id == 0) {
             cdp_send_error(s, id_val, -32602, "Invalid objectId");
+            return 1;
+        }
+        if (!s->ctx) {
+            cdp_send_error(s, id_val, -32000, "Execution context is no longer available");
             return 1;
         }
         if (QJS_DebugGetHeapObjectById(s->rt, s->ctx, heap_id, &val) < 0) {

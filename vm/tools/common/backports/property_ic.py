@@ -248,7 +248,7 @@ def core_overlay(text):
     text = replace_once(
         text,
         "    rt->js_class_id_alloc = JS_CLASS_INIT_COUNT;",
-        '    rt->js_class_id_alloc = JS_CLASS_INIT_COUNT; rt->property_ic_epoch = 1; rt->property_ic_mega_epoch = qjs_turbo_next_runtime_mega_epoch(); rt->property_ic_mode = qjs_turbo_default_property_ic_mode(); rt->property_ic_gc_mode = getenv("QJS_DISABLE_PROPERTY_IC_WEAK_PROTO") ? JS_IC_RETAIN_ORPHANS : 0; rt->property_ic_warmup = qjs_turbo_default_property_ic_warmup();',
+        '    rt->js_class_id_alloc = JS_CLASS_INIT_COUNT; rt->property_ic_epoch = 1; rt->property_ic_mega_epoch = qjs_turbo_next_runtime_mega_epoch(); rt->property_ic_mode = qjs_turbo_default_property_ic_mode(); rt->property_ic_gc_mode = (getenv("QJS_DISABLE_PROPERTY_IC_WEAK_PROTO") ? JS_IC_RETAIN_ORPHANS : 0) | (qjs_turbo_default_binding_cell_disabled() ? JS_IC_DISABLE_BINDING_CELL : 0); rt->property_ic_warmup = qjs_turbo_default_property_ic_warmup();',
     )
     text = replace_once(
         text,

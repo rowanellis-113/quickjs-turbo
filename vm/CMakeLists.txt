@@ -815,11 +815,28 @@ if(NOT QJS_BUILD_LIBC)
             )
         endif()
     endif()
-    add_library(qjs-libc STATIC EXCLUDE_FROM_ALL "${qjs_libc_source}")
+    set(_qjs_install_libc OFF)
+    if(QJS_ENABLE_INSTALL
+       AND QJS_BUILD_CLI
+       AND NOT IOS
+       AND NOT TVOS
+       AND NOT WATCHOS)
+        set(_qjs_install_libc ON)
+    endif()
+    if(_qjs_install_libc)
+        add_library(qjs-libc STATIC "${qjs_libc_source}")
+    else()
+        add_library(qjs-libc STATIC EXCLUDE_FROM_ALL "${qjs_libc_source}")
+    endif()
+    add_library(quickjs-turbo::qjs-libc ALIAS qjs-libc)
     qjs_apply_declared_backports(qjs-libc)
-    target_include_directories(qjs-libc PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${QJS_UPSTREAM_DIR}")
+    target_include_directories(
+        qjs-libc
+        PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}"
+        PUBLIC $<BUILD_INTERFACE:${QJS_UPSTREAM_DIR}>
+               $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
     target_compile_definitions(qjs-libc PRIVATE ${qjs_defines})
-    target_link_libraries(qjs-libc PRIVATE ${qjs_libs} qjs)
+    target_link_libraries(qjs-libc PUBLIC qjs PRIVATE ${qjs_libs})
 endif()
 
 if(EMSCRIPTEN)
@@ -1069,7 +1086,11 @@ if(QJS_ENABLE_INSTALL)
     install(FILES "${QJS_UPSTREAM_DIR}/quickjs.h" "${CMAKE_CURRENT_SOURCE_DIR}/quickjs-turbo.h"
                   "${CMAKE_CURRENT_SOURCE_DIR}/quickjs-turbo-debug.h"
             DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
-    if(QJS_BUILD_LIBC)
+    if(QJS_BUILD_LIBC
+       OR (QJS_BUILD_CLI
+           AND NOT IOS
+           AND NOT TVOS
+           AND NOT WATCHOS))
         install(FILES "${QJS_UPSTREAM_DIR}/quickjs-libc.h" DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
     endif()
     if(QJS_BUILD_CLI
@@ -1092,6 +1113,18 @@ if(QJS_ENABLE_INSTALL)
         RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
         LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
         ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
+    if(NOT QJS_BUILD_LIBC
+       AND QJS_BUILD_CLI
+       AND NOT IOS
+       AND NOT TVOS
+       AND NOT WATCHOS)
+        install(
+            TARGETS qjs-libc
+            EXPORT quickjs-turboConfig
+            RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+            LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+            ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
+    endif()
     if(QJS_DEBUGGER)
         install(
             TARGETS qjs-cdp-core qjs-cdp

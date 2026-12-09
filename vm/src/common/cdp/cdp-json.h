@@ -30,6 +30,9 @@ void cdp_sb_put_i64(CdpStrBuf *sb, int64_t v);
 void cdp_sb_put_u64(CdpStrBuf *sb, uint64_t v);
 void cdp_sb_put_double(CdpStrBuf *sb, double d);
 
+/* Locale-independent double formatting (always uses '.' decimal separator). */
+int cdp_format_double(char *buf, size_t cap, int prec, double d);
+
 /* Emit a valid RFC 8259 UTF-8 JSON quoted string from raw UTF-8 bytes. */
 void cdp_sb_json_str(CdpStrBuf *sb, const char *s, size_t n);
 void cdp_sb_json_cstr(CdpStrBuf *sb, const char *s);

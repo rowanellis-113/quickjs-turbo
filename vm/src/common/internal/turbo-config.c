@@ -328,16 +328,26 @@ JS_EXTERN size_t JS_PurgePropertyIC(JSRuntime *rt)
 
 JS_EXTERN int QJS_GetTurboInfo(JSRuntime *rt, QJSTurboInfo *info)
 {
+    QJSTurboInfo local;
+    uint32_t caller_size;
+    size_t copy_size;
     (void)rt;
     if (!info)
         return -1;
-    memset(info, 0, sizeof(*info));
-    info->struct_size = (uint32_t)sizeof(*info);
-    info->api_version = QJS_TURBO_API_VERSION;
-    info->backend = (QJSTurboBackend)QJS_TURBO_EFFECTIVE_BACKEND_ID;
-    info->backend_name = QJS_TURBO_EFFECTIVE_BACKEND_NAME;
-    info->native_vm_compiled = (QJS_TURBO_EFFECTIVE_BACKEND_ID != 0) ? 1u : 0u;
-    info->pregenerated_asm = (QJS_TURBO_PREGEN_ASM != 0) ? 1u : 0u;
+    caller_size = info->struct_size;
+    if (caller_size == 0)
+        caller_size = (uint32_t)sizeof(local);
+    else if (caller_size < sizeof(uint32_t))
+        return -1;
+    memset(&local, 0, sizeof(local));
+    copy_size = caller_size < sizeof(local) ? (size_t)caller_size : sizeof(local);
+    local.struct_size = (uint32_t)copy_size;
+    local.api_version = QJS_TURBO_API_VERSION;
+    local.backend = (QJSTurboBackend)QJS_TURBO_EFFECTIVE_BACKEND_ID;
+    local.backend_name = QJS_TURBO_EFFECTIVE_BACKEND_NAME;
+    local.native_vm_compiled = (QJS_TURBO_EFFECTIVE_BACKEND_ID != 0) ? 1u : 0u;
+    local.pregenerated_asm = (QJS_TURBO_PREGEN_ASM != 0) ? 1u : 0u;
+    memcpy(info, &local, copy_size);
     return 0;
 }
 #endif

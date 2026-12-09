@@ -44,9 +44,11 @@ set(QJS_PREGEN_DIR
     "${CMAKE_CURRENT_SOURCE_DIR}/pregen"
     CACHE PATH "Directory containing pre-generated native assembly bundles")
 
-# Frame support is optional. A normal upstream build requires no Python, MASM
-# or binutils. AUTO falls back before adding objects, flags or custom commands;
-# explicit native backends are strict so a requested backend cannot silently disappear.
+# Frame support defaults to AUTO so -S ., -S vm, and add_subdirectory(.../vm)
+# behave consistently: AUTO selects the native register-frame backend when its
+# toolchain prerequisites are present and falls back cleanly to PORTABLE before
+# adding objects, flags or custom commands. Explicit native backends are strict
+# so a requested backend cannot silently disappear.
 if(NOT DEFINED QJS_FRAME_BACKEND)
     if(QJS_ENABLE_INTERP_FRAME)
         set(QJS_FRAME_BACKEND
@@ -57,7 +59,7 @@ if(NOT DEFINED QJS_FRAME_BACKEND)
         )
     else()
         set(QJS_FRAME_BACKEND
-            PORTABLE
+            AUTO
             CACHE
                 STRING
                 "Frame backend: PORTABLE, AUTO, WIN_X86_64, LINUX_X86_64, LINUX_AARCH64, MACOS_X86_64, MACOS_ARM64, ANDROID_ARM64 or WASM32_TURBO"

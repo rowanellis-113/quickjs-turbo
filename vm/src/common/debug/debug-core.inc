@@ -272,6 +272,8 @@ struct QJSDebugHost {
     JSContext *cleanup_ctx;
     QJSDebugRuntimeCleanupCallback cleanup_cb;
     void *cleanup_opaque;
+    QJSDebugContextDestroyedCallback ctx_destroyed_cb;
+    void *ctx_destroyed_opaque;
     QJSDebugInterruptCallback interrupt_cb;
     void *interrupt_opaque;
     qjs_dbg_atomic_u32 interrupt_pending;
@@ -1105,6 +1107,11 @@ static void qjs_debug_on_context_final_free(JSContext *ctx)
     registry = qjs_debug_script_registry(rt);
     if (registry)
         qjs_dbg_remove_context_scripts(registry, ctx);
+    if (rt && rt->debugger && rt->debugger->ctx_destroyed_cb) {
+        QJSDebugContextDestroyedCallback cb = rt->debugger->ctx_destroyed_cb;
+        void *opaque = rt->debugger->ctx_destroyed_opaque;
+        cb(ctx, opaque);
+    }
     if (!qjs_debug_session_active(rt))
         return;
     s = rt->debugger->head.active_session;
@@ -4088,6 +4095,69 @@ JS_EXTERN int QJS_DebugSetContextCreatedCallback(JSRuntime *rt, QJSDebugContextC
     s->ctx_created_cb = cb;
     s->ctx_created_opaque = opaque;
     return 0;
+}
+
+JS_EXTERN int QJS_DebugSetContextDestroyedCallback(JSRuntime *rt,
+                                                   QJSDebugContextDestroyedCallback cb,
+                                                   void *opaque)
+{
+    QJSDebugHost *host;
+    if (!rt)
+        return -1;
+    if (!cb) {
+        if (rt->debugger) {
+            rt->debugger->ctx_destroyed_cb = NULL;
+            rt->debugger->ctx_destroyed_opaque = NULL;
+        }
+        return 0;
+    }
+    host = qjs_dbg_get_or_create_host(rt);
+    if (!host)
+        return -1;
+    host->ctx_destroyed_cb = cb;
+    host->ctx_destroyed_opaque = opaque;
+    return 0;
+}
+
+JS_EXTERN JSValue QJS_DebugParseBigInt(JSContext *ctx, const char *str, size_t len)
+{
+    JSRuntime *rt;
+    JSValue saved_exc;
+    char stack_buf[128];
+    char *buf = stack_buf;
+    const char *p = NULL;
+    JSValue val;
+
+    if (!ctx || !str || len == 0)
+        return JS_EXCEPTION;
+    rt = ctx->rt;
+    saved_exc = rt->current_exception;
+    rt->current_exception = JS_NULL;
+
+    if (len >= sizeof(stack_buf)) {
+        buf = (char *)malloc(len + 1u);
+        if (!buf) {
+            rt->current_exception = saved_exc;
+            return JS_EXCEPTION;
+        }
+    }
+    memcpy(buf, str, len);
+    buf[len] = '\0';
+
+    val = js_atof(ctx, buf, &p, 0, ATOD_INT_ONLY | ATOD_ACCEPT_BIN_OCT | ATOD_TYPE_BIG_INT);
+    if (JS_IsException(val)) {
+        JSValue exc = JS_GetException(ctx);
+        JS_FreeValue(ctx, exc);
+        val = JS_EXCEPTION;
+    } else if (!JS_IsBigInt(val) || !p || (size_t)(p - buf) != len) {
+        JS_FreeValue(ctx, val);
+        val = JS_EXCEPTION;
+    }
+
+    if (buf != stack_buf)
+        free(buf);
+    rt->current_exception = saved_exc;
+    return val;
 }
 
 JS_EXTERN int QJS_DebugSetRuntimeCleanup(JSRuntime *rt, JSContext *primary_ctx,

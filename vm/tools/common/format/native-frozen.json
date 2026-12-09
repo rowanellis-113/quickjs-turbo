@@ -99,7 +99,7 @@
       "reason": "source-text generator input; formatting changes exact extraction contracts"
     },
     "src/common/wire/wire.c": {
-      "sha256": "f147d6f5b85dea7803034b8ffaba15987adb00eb305bd755762462e9f2de1536",
+      "sha256": "acdd5e14a78068ec37c7e176e2e5ff427e0c7bb01cda19ac00597e1a0fe1d68b",
       "reason": "source-text generator input; formatting changes exact extraction contracts"
     },
     "src/common/regexp/unicode/regexp-casefold-data.h": {
