@@ -211,7 +211,7 @@ Same 100 libraries on WebAssembly (`WASI`, Wasmtime 48 & Node v24):
 
 ## Highlights
 
-- **Zero JIT, `0 RWX`** — AOT native assembly VMs with DWARF CFI, Win64 SEH, and CET-IBT.
+- **No JIT required, `0 RWX` by default** — Native assembly register VMs with DWARF CFI, Win64 SEH, and CET-IBT.
 - **Lean Memory** — Shared source slabs and hybrid GC keep peak memory ~3× below Node.
 - **Developer Experience** — Drop-in `quickjs.h` ABI, built-in Chrome DevTools (CDP), and prebuilt SDKs across 8 targets.
 - **Low-Coupling Upstream Sync** — All Turbo code stays in `vm/` over unmodified QuickJS-NG root files.
