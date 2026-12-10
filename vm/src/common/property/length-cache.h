@@ -14,6 +14,14 @@
 #define QJS_LENGTH_CACHE_SLOT 7u
 #endif
 
+#if defined(_MSC_VER) && !defined(__clang__)
+#define QJS_LEN_CACHE_INLINE static __forceinline
+#elif defined(__GNUC__) || defined(__clang__)
+#define QJS_LEN_CACHE_INLINE static inline __attribute__((always_inline))
+#else
+#define QJS_LEN_CACHE_INLINE static inline
+#endif
+
 #if QJS_ENABLE_NATIVE_LENGTH_CACHE
 typedef struct QjsLengthCacheEntry {
     JSShape *shape;
@@ -24,7 +32,7 @@ typedef struct QjsLengthCacheEntry {
 } QjsLengthCacheEntry;
 #endif
 
-static inline void js_len_cache_invalidate_shape(JSRuntime *rt, JSShape *sh)
+QJS_LEN_CACHE_INLINE void js_len_cache_invalidate_shape(JSRuntime *rt, JSShape *sh)
 {
 #if QJS_ENABLE_NATIVE_LENGTH_CACHE
     QjsLengthCacheEntry *tab = (QjsLengthCacheEntry *)rt->fast_cache_slots[QJS_LENGTH_CACHE_SLOT];
@@ -39,7 +47,7 @@ static inline void js_len_cache_invalidate_shape(JSRuntime *rt, JSShape *sh)
 #endif
 }
 
-static inline void js_len_cache_clear(JSRuntime *rt)
+QJS_LEN_CACHE_INLINE void js_len_cache_clear(JSRuntime *rt)
 {
 #if QJS_ENABLE_NATIVE_LENGTH_CACHE
     if (rt && rt->fast_cache_slots[QJS_LENGTH_CACHE_SLOT])

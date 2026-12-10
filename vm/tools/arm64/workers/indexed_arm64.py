@@ -1906,8 +1906,8 @@ def _specialize_stack_and_globals(text, output, op_ids):
     add x20, x20, #1
     ARM_DISPATCH_NEXT 1
 .Lfast_obj_len_const:
-    ldrsw x10, [x15, #24]
-    mov x11, #0
+    ldr w10, [x15, #24]
+    mov x11, #ARM_CONST_JS_TAG_INT
     b .Lfast_obj_len_commit
 #else
     b .Lslow

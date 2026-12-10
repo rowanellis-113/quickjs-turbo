@@ -1,5 +1,6 @@
 /* Frame-free borrowed root/leaf evaluator for short read-only JS callbacks. MIT. */
 #include <stdatomic.h>
+#include "src/common/property/length-cache.h"
 
 static _Atomic unsigned char js_fast_root_leaf_policy;
 
@@ -703,13 +704,46 @@ static SHARED_INLINE bool js_try_fast_borrowed_leaf(JSContext *ctx, JSValueConst
                 eval_sp[top - 1] = js_int32(JS_VALUE_GET_STRING_ROPE(v)->len);
             } else if (tag == JS_TAG_OBJECT) {
                 JSObject *o = JS_VALUE_GET_OBJ(v);
-                if (o->class_id != JS_CLASS_ARRAY || !o->fast_array || o->shape->prop_count < 1)
+                if (o->class_id == JS_CLASS_ARRAY) {
+                    if (!o->fast_array || o->shape->prop_count < 1)
+                        return false;
+                    JSShapeProperty *lp = &get_shape_prop(o->shape)[0];
+                    if (lp->atom != JS_ATOM_length || (lp->flags & JS_PROP_TMASK) ||
+                        !(lp->flags & JS_PROP_LENGTH))
+                        return false;
+                    eval_sp[top - 1] = o->prop[0].u.value;
+                } else {
+#if QJS_ENABLE_NATIVE_LENGTH_CACHE
+                    QjsLengthCacheEntry *ltab =
+                        (QjsLengthCacheEntry *)rt->fast_cache_slots[QJS_LENGTH_CACHE_SLOT];
+                    if (!ltab || o->is_exotic || rt->property_ic_mode != 1 ||
+                        !rt->property_ic_mega_epoch || polls + 1 >= ctx->interrupt_counter)
+                        return false;
+#ifdef ENABLE_DUMPS
+                    if (unlikely(rt->dump_flags != 0))
+                        return false;
+#endif
+                    QjsLengthCacheEntry *le = &ltab[((uintptr_t)o->shape >> 6) & 63u];
+                    if (le->shape != o->shape || le->mega_epoch != rt->property_ic_mega_epoch ||
+                        le->ctx != ctx)
+                        return false;
+                    if (le->kind == 3u) {
+                        polls++;
+                        eval_sp[top - 1] = js_int32(le->payload);
+                    } else if (le->kind == 2u) {
+                        JSValue lv =
+                            ((const JSProperty *)((const char *)o->prop + le->payload))->u.value;
+                        if (!JS_IsNumber(lv))
+                            return false;
+                        polls++;
+                        eval_sp[top - 1] = lv;
+                    } else {
+                        return false;
+                    }
+#else
                     return false;
-                JSShapeProperty *lp = &get_shape_prop(o->shape)[0];
-                if (lp->atom != JS_ATOM_length || (lp->flags & JS_PROP_TMASK) ||
-                    !(lp->flags & JS_PROP_LENGTH))
-                    return false;
-                eval_sp[top - 1] = o->prop[0].u.value;
+#endif
+                }
             } else {
                 return false;
             }
@@ -728,14 +762,24 @@ static SHARED_INLINE bool js_try_fast_borrowed_leaf(JSContext *ctx, JSValueConst
                 return false;
             o = JS_VALUE_GET_OBJ(obj);
             idx = JS_VALUE_GET_INT(idxv);
-            if (o->class_id != JS_CLASS_ARRAY || !o->fast_array || idx < 0 ||
-                (uint32_t)idx >= o->u.array.count)
-                return false;
-            {
+            if (o->class_id == JS_CLASS_ARRAY && o->fast_array) {
+                if (idx < 0 || (uint32_t)idx >= o->u.array.count)
+                    return false;
                 JSValue ev = o->u.array.u.values[idx];
                 if (unlikely(JS_IsException(ev)))
                     return false;
                 eval_sp[top - 2] = ev;
+            } else if (idx >= 0 && ((o->class_id == JS_CLASS_OBJECT && !o->is_exotic) ||
+                                    (o->class_id == JS_CLASS_ARRAY && !o->fast_array))) {
+                JSProperty *pr;
+                JSShapeProperty *prs =
+                    find_own_property(&pr, o, __JS_AtomFromUInt32((uint32_t)idx));
+                if (!prs || (prs->flags & JS_PROP_TMASK) || JS_IsUninitialized(pr->u.value) ||
+                    JS_IsException(pr->u.value))
+                    return false;
+                eval_sp[top - 2] = pr->u.value;
+            } else {
+                return false;
             }
             top--;
             pos += 1;

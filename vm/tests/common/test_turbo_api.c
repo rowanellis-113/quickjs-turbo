@@ -6416,6 +6416,14 @@ static void test_length_cache_and_plain_indexed_get(void)
         "assertEq(readLen(fobj), 96, 'float64 getter');\n"
         "fobj._l = 'str';\n"
         "assertEq(fobj.length, 'str', 'float64->string mutation');\n"
+        /* 9. Borrowed leaf callback dispatch (map/filter) + negative const length getter */
+        "const negProto = { get length() { return -5; } };\n"
+        "const negItems = [Object.create(negProto), Object.create(negProto), Object.create(negProto)];\n"
+        "assertEq(readLen(negItems[0]), -320, 'negative const length getter');\n"
+        "assertEq(negItems[0].length === -5, true, 'negative const length strict_eq');\n"
+        "assertEq(negItems.map(x => x.length).join(','), '-5,-5,-5', 'borrowed leaf length cache');\n"
+        "const idxTbl = { 0: 11, 1: 22, 2: 33 };\n"
+        "assertEq([0, 1, 2].map(i => idxTbl[i]).join(','), '11,22,33', 'borrowed leaf plain indexed get');\n"
         "42;\n";
     assert(eval_int32(ctx1, src1, "len_cache_soundness1.js") == 42);
 
