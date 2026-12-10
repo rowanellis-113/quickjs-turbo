@@ -373,6 +373,51 @@ def generate(source):
         ],
     )
     edit(
+        "JS_ReadObjectRec",
+        [
+            (
+                "    case BC_TAG_SYMBOL:\n"
+                "        {\n"
+                "            JSAtom atom;\n"
+                "            if (bc_get_atom(s, &atom))\n"
+                "                return JS_EXCEPTION;\n"
+                "            if (__JS_AtomIsConst(atom)) {\n"
+                "                obj = JS_AtomToValue(s->ctx, atom);\n"
+                "            } else {\n"
+                "                JSAtomStruct *p = s->ctx->rt->atom_array[atom];\n"
+                "                obj = JS_NewSymbolFromAtom(s->ctx, atom, p->atom_type);\n"
+                "            }\n"
+                "        }\n"
+                "        break;",
+                "    case BC_TAG_SYMBOL:\n"
+                "        {\n"
+                "            JSAtom atom;\n"
+                "            if (bc_get_atom(s, &atom))\n"
+                "                return JS_EXCEPTION;\n"
+                "            if (unlikely(__JS_AtomIsTaggedInt(atom))) {\n"
+                '                return JS_ThrowSyntaxError(ctx, "invalid symbol atom");\n'
+                "            }\n"
+                "            if (__JS_AtomIsConst(atom)) {\n"
+                "                if (unlikely(atom < JS_ATOM_Symbol_toPrimitive || atom >= JS_ATOM_END)) {\n"
+                '                    return JS_ThrowSyntaxError(ctx, "invalid const symbol atom");\n'
+                "                }\n"
+                "                obj = JS_AtomToValue(s->ctx, atom);\n"
+                "            } else {\n"
+                "                JSAtomStruct *p = s->ctx->rt->atom_array[atom];\n"
+                "                if (unlikely(!p || (p->atom_type != JS_ATOM_TYPE_SYMBOL &&\n"
+                "                                    p->atom_type != JS_ATOM_TYPE_GLOBAL_SYMBOL))) {\n"
+                "                    JS_FreeAtom(s->ctx, atom);\n"
+                '                    return JS_ThrowSyntaxError(ctx, "invalid symbol atom");\n'
+                "                }\n"
+                "                obj = JS_NewSymbolFromAtom(s->ctx, atom, p->atom_type);\n"
+                "                JS_FreeAtom(s->ctx, atom);\n"
+                "            }\n"
+                "        }\n"
+                "        break;",
+            )
+        ],
+    )
+    edit(
         "JS_ReadObjectAtoms",
         [
             (

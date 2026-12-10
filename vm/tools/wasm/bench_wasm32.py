@@ -467,15 +467,24 @@ def bench_micro56(
     scratch_dir: Path,
 ) -> dict:
     tests_dir = REPO_ROOT / "tests"
+    src_lines = (tests_dir / "microbench.js").read_text(encoding="utf-8").splitlines()
+    shared_script = scratch_dir / "microbench_shared.js"
+    header = (
+        'if (typeof scriptArgs === "undefined") globalThis.scriptArgs = ["microbench.js"];\n'
+        'if (typeof std !== "undefined" && !std.open) '
+        'std.open = (_, m) => (m === "w" ? { puts() {}, close() {} } : null);\n'
+    )
+    body = "\n".join(line for line in src_lines if not line.startswith("import * as "))
+    shared_script.write_text(f"{header}{body}\n", encoding="utf-8", newline="\n")
     geomeans = []
     totals = []
     for _ in range(runs):
         out, _ = run_guest(
             runtime,
             wasm_path,
-            ["/tests/microbench.js"],
+            ["--std", "/run/microbench_shared.js"],
             cwd=scratch_dir,
-            preopens={"/tests": tests_dir, ".": scratch_dir},
+            preopens={"/run": scratch_dir, ".": scratch_dir},
             wasmtime_bin=wasmtime_bin,
             node_bin=node_bin,
             node_runner=node_runner,

@@ -697,23 +697,18 @@ def main():
             )
             android_render_ctx = {"source_commit": raw["source_commit"]}
             continue
-        if platform == "win64-msvc":
-            msvc_commit = raw["source_commits"]["main"]
+        if platform in ("win64-msvc", "macos-x86_64", "macos-arm64"):
+            plat_commit = raw["source_commits"]["main"][:8]
             check(
                 raw["platform"] == platform
                 and (
                     raw["tag"] == panel["baselineLabel"] == cohort_tag
                     or (
                         panel["baselineLabel"].startswith(raw["tag"])
-                        and msvc_commit in panel["baselineLabel"]
+                        and plat_commit in panel["baselineLabel"]
                     )
                 ),
                 f"{platform}: wrong release or carried-forward baseline cohort",
-            )
-        elif platform in ("macos-x86_64", "macos-arm64"):
-            check(
-                raw["tag"] == panel["baselineLabel"] == cohort_tag and raw["platform"] == platform,
-                f"{platform}: wrong release cohort",
             )
         else:
             check(
@@ -773,7 +768,12 @@ def main():
                 panel["jetstream17"]["summary"][field] == totals[peer]["js17"],
                 f"{platform}: {field}",
             )
-        if "previous" in totals and totals["previous"]["js17"] and totals["turbo"]["js17"]:
+        if (
+            raw["tag"] == cohort_tag
+            and "previous" in totals
+            and totals["previous"]["js17"]
+            and totals["turbo"]["js17"]
+        ):
             same_host_js17_drops[platform] = (
                 1.0 - totals["turbo"]["js17"] / totals["previous"]["js17"]
             ) * 100.0

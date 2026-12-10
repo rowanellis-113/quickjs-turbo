@@ -1528,7 +1528,7 @@ static __attribute__((noinline)) JSValue qjs_wasm_hot_loop(QJSWasmFrame *wf)
                         if (likely(s != NULL && s->primary.shape == r->shape &&
                                    s->primary.kind == JS_IC_TRANSITION && rt->property_ic_epoch &&
                                    s->primary.epoch == rt->property_ic_epoch && r->extensible &&
-                                   !r->is_prototype)) {
+                                   !r->is_prototype && r->prop != NULL)) {
                             JSShape *old = r->shape;
                             r->prop[s->primary.slot].u.value = sp[-1];
                             r->shape = js_dup_shape(s->primary.transition);
@@ -1581,7 +1581,7 @@ static __attribute__((noinline)) JSValue qjs_wasm_hot_loop(QJSWasmFrame *wf)
                                 }
                                 if (likely(w->kind == JS_IC_TRANSITION && rt->property_ic_epoch &&
                                            w->epoch == rt->property_ic_epoch && r->extensible &&
-                                           !r->is_prototype)) {
+                                           !r->is_prototype && r->prop != NULL)) {
                                     JSShape *old = r->shape;
                                     r->shape = js_dup_shape(w->transition);
                                     r->prop[w->slot].u.value = sp[-1];

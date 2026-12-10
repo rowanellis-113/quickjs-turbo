@@ -7,6 +7,7 @@
 #include "cdp-internal.h"
 
 #include <inttypes.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -24,6 +25,10 @@
 #define CDP_PROF_MIN_INTERVAL_US 50u
 #define CDP_PROF_MAX_INTERVAL_US 10000000u
 #define CDP_PROF_MAX_STACK_DEPTH 128u
+#define CDP_PROF_MAX_NODES 262144u
+#define CDP_PROF_MAX_CHILDREN 65536u
+#define CDP_PROF_MAX_POS_TICKS 65536u
+#define CDP_PROF_MAX_SAMPLES 1048576u
 
 /* --- Monotonic Microsecond Clock (KERNEL32.dll-only on Windows) --- */
 
@@ -113,17 +118,50 @@ static void cdp_prof_clear_data(CdpProfilerState *p)
     p->last_sample_time_us = 0;
 }
 
+static uint32_t cdp_prof_next_cap(uint32_t cur, uint32_t init_cap, uint32_t max_cap,
+                                  size_t elem_size)
+{
+    uint32_t ncap;
+    size_t ncap_sz;
+    if (elem_size == 0u || max_cap == 0u || cur >= max_cap)
+        return 0u;
+    if (cur == 0u) {
+        ncap = init_cap <= max_cap ? init_cap : max_cap;
+    } else if (cur > max_cap / 2u) {
+        ncap = max_cap;
+    } else {
+        ncap = cur * 2u;
+    }
+    ncap_sz = (size_t)ncap;
+    if (ncap_sz > SIZE_MAX / elem_size)
+        return 0u;
+    return ncap;
+}
+
+static void *cdp_prof_grow_array(void *ptr, uint32_t *cap, uint32_t init_cap, uint32_t max_cap,
+                                 size_t elem_size)
+{
+    uint32_t ncap = cdp_prof_next_cap(*cap, init_cap, max_cap, elem_size);
+    void *np;
+    if (ncap == 0u)
+        return NULL;
+    np = realloc(ptr, (size_t)ncap * elem_size);
+    if (!np)
+        return NULL;
+    *cap = ncap;
+    return np;
+}
+
 static uint32_t cdp_prof_add_node(CdpProfilerState *p, uint32_t script_id, const char *func_name,
                                   const char *url, int line_0based, int col_0based)
 {
     CdpProfNode *nd;
     if (p->node_len == p->node_cap) {
-        uint32_t ncap = p->node_cap ? p->node_cap * 2u : 32u;
-        CdpProfNode *nn = (CdpProfNode *)realloc(p->nodes, ncap * sizeof(*nn));
+        CdpProfNode *nn = (CdpProfNode *)cdp_prof_grow_array(p->nodes, &p->node_cap, 32u,
+                                                             CDP_PROF_MAX_NODES, sizeof(*nn));
         if (!nn)
             return 0;
         p->nodes = nn;
-        p->node_cap = ncap;
     }
     nd = &p->nodes[p->node_len];
     memset(nd, 0, sizeof(*nd));
@@ -149,12 +187,11 @@ static int cdp_prof_add_child(CdpProfilerState *p, uint32_t parent_id, uint32_t 
         return -1;
     parent = &p->nodes[parent_id - 1u];
     if (parent->child_len == parent->child_cap) {
-        uint32_t ncap = parent->child_cap ? parent->child_cap * 2u : 4u;
-        uint32_t *nc = (uint32_t *)realloc(parent->children, ncap * sizeof(*nc));
+        uint32_t *nc = (uint32_t *)cdp_prof_grow_array(parent->children, &parent->child_cap, 4u,
+                                                       CDP_PROF_MAX_CHILDREN, sizeof(*nc));
         if (!nc)
             return -1;
         parent->children = nc;
-        parent->child_cap = ncap;
     }
     parent->children[parent->child_len++] = child_id;
     return 0;
@@ -184,8 +221,18 @@ static uint32_t cdp_prof_find_or_add_child(CdpProfilerState *p, uint32_t parent_
     new_id = cdp_prof_add_node(p, script_id, func_name, url, line_0based, col_0based);
     if (new_id == 0)
         return 0;
-    if (cdp_prof_add_child(p, parent_id, new_id) < 0)
+    if (cdp_prof_add_child(p, parent_id, new_id) < 0) {
+        if (new_id == p->node_len && p->node_len > 0u) {
+            CdpProfNode *orphan = &p->nodes[p->node_len - 1u];
+            free(orphan->function_name);
+            free(orphan->url);
+            free(orphan->children);
+            free(orphan->pos_ticks);
+            memset(orphan, 0, sizeof(*orphan));
+            p->node_len--;
+        }
         return 0;
+    }
     return new_id;
 }
 
@@ -201,12 +248,11 @@ static void cdp_prof_add_pos_tick(CdpProfNode *nd, int line_1based)
         }
     }
     if (nd->pos_tick_len == nd->pos_tick_cap) {
-        uint32_t ncap = nd->pos_tick_cap ? nd->pos_tick_cap * 2u : 4u;
-        CdpProfPosTick *nt = (CdpProfPosTick *)realloc(nd->pos_ticks, ncap * sizeof(*nt));
+        CdpProfPosTick *nt = (CdpProfPosTick *)cdp_prof_grow_array(
+            nd->pos_ticks, &nd->pos_tick_cap, 4u, CDP_PROF_MAX_POS_TICKS, sizeof(*nt));
         if (!nt)
             return;
         nd->pos_ticks = nt;
-        nd->pos_tick_cap = ncap;
     }
     nd->pos_ticks[nd->pos_tick_len].line = line_1based;
     nd->pos_ticks[nd->pos_tick_len].ticks = 1u;
@@ -307,9 +353,15 @@ void cdp_on_sample(JSContext *ctx, void *opaque)
     }
 
     if (p->sample_len == p->sample_cap) {
-        uint32_t ncap = p->sample_cap ? p->sample_cap * 2u : 256u;
-        uint32_t *ns = (uint32_t *)realloc(p->samples, ncap * sizeof(*ns));
-        uint64_t *nt = (uint64_t *)realloc(p->time_deltas, ncap * sizeof(*nt));
+        size_t max_elem = sizeof(*p->time_deltas) >= sizeof(*p->samples) ? sizeof(*p->time_deltas)
+                                                                         : sizeof(*p->samples);
+        uint32_t ncap = cdp_prof_next_cap(p->sample_cap, 256u, CDP_PROF_MAX_SAMPLES, max_elem);
+        uint32_t *ns;
+        uint64_t *nt;
+        if (ncap == 0u)
+            return;
+        ns = (uint32_t *)realloc(p->samples, (size_t)ncap * sizeof(*ns));
+        nt = (uint64_t *)realloc(p->time_deltas, (size_t)ncap * sizeof(*nt));
         if (!ns || !nt) {
             if (ns)
                 p->samples = ns;
