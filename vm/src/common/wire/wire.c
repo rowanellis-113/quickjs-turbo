@@ -2238,11 +2238,23 @@ static JSValue JS_ReadObjectRec(BCReaderState *s)
             JSAtom atom;
             if (bc_get_atom(s, &atom))
                 return JS_EXCEPTION;
+            if (unlikely(__JS_AtomIsTaggedInt(atom))) {
+                return JS_ThrowSyntaxError(ctx, "invalid symbol atom");
+            }
             if (__JS_AtomIsConst(atom)) {
+                if (unlikely(atom < JS_ATOM_Symbol_toPrimitive || atom >= JS_ATOM_END)) {
+                    return JS_ThrowSyntaxError(ctx, "invalid const symbol atom");
+                }
                 obj = JS_AtomToValue(s->ctx, atom);
             } else {
                 JSAtomStruct *p = s->ctx->rt->atom_array[atom];
+                if (unlikely(!p || (p->atom_type != JS_ATOM_TYPE_SYMBOL &&
+                                    p->atom_type != JS_ATOM_TYPE_GLOBAL_SYMBOL))) {
+                    JS_FreeAtom(s->ctx, atom);
+                    return JS_ThrowSyntaxError(ctx, "invalid symbol atom");
+                }
                 obj = JS_NewSymbolFromAtom(s->ctx, atom, p->atom_type);
+                JS_FreeAtom(s->ctx, atom);
             }
         }
         break;

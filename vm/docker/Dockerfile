@@ -8,6 +8,9 @@
 #   docker run --rm --network=none -v "${PWD}:/work:ro" ghcr.io/rowanellis-113/quickjs-turbo app.js
 #   docker run --rm -p 127.0.0.1:9229:9229 -v "${PWD}:/work" \
 #     ghcr.io/rowanellis-113/quickjs-turbo --inspect-brk=0.0.0.0:9229 app.js
+#   # Emit C bytecode source via qjsc (-c is required; distroless has no C compiler/headers):
+#   docker run --rm --entrypoint /usr/local/bin/qjsc -v "${PWD}:/work" \
+#     ghcr.io/rowanellis-113/quickjs-turbo -c -o /work/app.c /work/app.js
 
 ARG RUNTIME_BASE=gcr.io/distroless/cc-debian13
 ARG QJS_DEBUGGER=ON

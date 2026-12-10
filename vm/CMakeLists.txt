@@ -1408,10 +1408,26 @@ if(QJS_ENABLE_INSTALL)
             list(APPEND _qjs_pc_dep_libs "-l${_qjs_lib}")
         endif()
     endforeach()
+    if(QJS_DEBUGGER
+       AND NOT WIN32
+       AND NOT EMSCRIPTEN
+       AND NOT ANDROID
+       AND NOT CMAKE_SYSTEM_NAME STREQUAL "WASI")
+        # Modern glibc >= 2.34 leaves CMAKE_THREAD_LIBS_INIT empty, but libqjs.a
+        # still references pthread_* symbols when QJS_DEBUGGER=ON. Emit -lpthread
+        # explicitly so the installed .pc file also links cleanly on glibc < 2.34,
+        # musl, and BSD consumers.
+        list(APPEND _qjs_pc_dep_libs "-lpthread")
+    endif()
     if(_qjs_pc_dep_libs)
         list(REMOVE_DUPLICATES _qjs_pc_dep_libs)
     endif()
     string(JOIN " " _qjs_pc_dep_libs_str ${_qjs_pc_dep_libs})
+    if(QJS_DEBUGGER)
+        set(QJS_TURBO_PC_CFLAGS " -DQJS_DEBUGGER")
+    else()
+        set(QJS_TURBO_PC_CFLAGS "")
+    endif()
     if(BUILD_SHARED_LIBS)
         set(QJS_TURBO_PC_LIBS "")
         set(QJS_TURBO_PC_LIBS_PRIVATE "${_qjs_pc_dep_libs_str}")
@@ -1427,6 +1443,18 @@ if(QJS_ENABLE_INSTALL)
                    "${CMAKE_CURRENT_BINARY_DIR}/quickjs-turbo.pc" @ONLY)
     install(FILES "${CMAKE_CURRENT_BINARY_DIR}/quickjs-turbo.pc"
             DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
+    if(QJS_DEBUGGER)
+        configure_file("${CMAKE_CURRENT_SOURCE_DIR}/cmake/common/quickjs-turbo-cdp.pc.in"
+                       "${CMAKE_CURRENT_BINARY_DIR}/quickjs-turbo-cdp.pc" @ONLY)
+        install(FILES "${CMAKE_CURRENT_BINARY_DIR}/quickjs-turbo-cdp.pc"
+                DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
+        if(TARGET qjs-wasi-cdp)
+            configure_file("${CMAKE_CURRENT_SOURCE_DIR}/cmake/common/quickjs-turbo-wasi-cdp.pc.in"
+                           "${CMAKE_CURRENT_BINARY_DIR}/quickjs-turbo-wasi-cdp.pc" @ONLY)
+            install(FILES "${CMAKE_CURRENT_BINARY_DIR}/quickjs-turbo-wasi-cdp.pc"
+                    DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
+        endif()
+    endif()
     install(FILES "${QJS_UPSTREAM_DIR}/LICENSE" DESTINATION ${CMAKE_INSTALL_DOCDIR})
     install(DIRECTORY "${QJS_UPSTREAM_DIR}/examples" DESTINATION ${CMAKE_INSTALL_DOCDIR})
 endif()

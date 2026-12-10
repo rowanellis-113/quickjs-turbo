@@ -240,7 +240,7 @@ docker run --rm -p 127.0.0.1:9229:9229 -v "${PWD}:/work" \
   ghcr.io/rowanellis-113/quickjs-turbo --inspect-brk=0.0.0.0:9229 app.js
 ```
 
-> **Tip**: On Linux hosts, pass `-u "$(id -u):$(id -g)"` if your script writes files back into `/work`. Use `--entrypoint /usr/local/bin/qjsc` to invoke the bytecode compiler.
+> **Tip**: On Linux hosts, pass `-u "$(id -u):$(id -g)"` if your script writes files back into `/work`. To emit C bytecode source via `qjsc`, pass `-c -o` explicitly (`docker run --rm --entrypoint /usr/local/bin/qjsc -v "${PWD}:/work" ghcr.io/rowanellis-113/quickjs-turbo -c -o /work/app.c /work/app.js`) — the distroless runtime image omits a C compiler toolchain and headers, so invoking `qjsc` without `-c` cannot link a native binary inside the container.
 
 ### Prebuilt SDKs &amp; Build from Source
 

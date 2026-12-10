@@ -6,7 +6,7 @@ Concise checklist for teams embedding QuickJS-Turbo in multi-tenant services, AI
 
 ## 1. Threading & Multi-Tenant Hard-Quota Baseline
 
-- **One `JSRuntime` per OS thread**: Like upstream QuickJS-NG, a `JSRuntime` (and all `JSContext`s created from it) must only be accessed by one thread at a time. Run independent `JSRuntime` instances across threads freely — all internal hot caches live in `JSRuntime->fast_cache_slots[8]` and are allocated through the runtime's `JSMallocFunctions` allocator (verified under 32 KiB hard caps, ASan/LSan/UBSan, and TSan).
+- **One `JSRuntime` per OS thread**: Like upstream QuickJS-NG, a `JSRuntime` (and all `JSContext`s created from it) must only be accessed by one thread at a time. Run independent `JSRuntime` instances across threads freely — all per-runtime variable-size hot caches live in `JSRuntime->fast_cache_slots[8]` and are allocated through the runtime's `JSMallocFunctions` allocator (verified under 32 KiB hard caps, ASan/LSan/UBSan, and TSan). Small fixed-size auxiliary caches (`~416 B` of `_Thread_local` validation stamps/slots for `for..in`, `Array.slice`, `Date`, and empty `RegExp.replace`, plus a `24 KiB` static `.bss` RegExp compile cache in `qjs_lre_compile_cached` that is automatically bypassed whenever `JS_SetMemoryLimit(rt, limit)` is non-zero) do not dynamically allocate outside `JSMallocFunctions`; when `JS_SetMemoryLimit` is enabled, RegExp compilation never shares or reads the process-level `.bss` cache across runtimes.
 - **Always enforce three hard limits for untrusted JS**:
 
 ```c
@@ -32,7 +32,7 @@ JS_SetInterruptHandler(rt, my_timeout_cb, &deadline);
 | **Memory Protection** | Zero JIT, `0 RWX`, NX stack, PIE/PIC | Native backends ship with full DWARF CFI / Win64 SEH unwind tables and Linux CET-IBT (`endbr64`). |
 | **Windows Static CRT** | `-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded` | Links cleanly against `KERNEL32.dll` only (CI-enforced PE import gate). |
 | **Offline / Python-Free Builds** | `-DQJS_USE_PREGEN_ASM=ON -DQJS_PREGEN_DIR=<sdk>/share/quickjs-turbo/pregen` | Every Release SDK ships pre-generated native/WASM sources so airgapped CI needs zero Python. |
-| **Non-CMake Consumers** | `pkg-config --cflags --libs quickjs-turbo` | Installed at `<prefix>/<libdir>/pkgconfig/quickjs-turbo.pc` alongside `quickjs-turboConfig.cmake` (static SDKs include platform link libs directly in `Libs:`; `--static` also works). |
+| **Non-CMake Consumers** | `pkg-config --cflags --libs quickjs-turbo` | Installed at `<prefix>/<libdir>/pkgconfig/quickjs-turbo.pc` alongside `quickjs-turboConfig.cmake` (static SDKs include platform link libs directly in `Libs:`; `--static` also works). Builds with `-DQJS_DEBUGGER=ON` also emit `-DQJS_DEBUGGER` / `-lpthread` and install `quickjs-turbo-cdp.pc`. |
 
 ---
 
@@ -60,7 +60,7 @@ If an unforeseen edge case appears in production, you can disable individual Tur
 
 ## 5. Versioning, ABI & Bytecode Compatibility
 
-- **Release scheme**: `v<upstream>-turbo.<N>` (e.g., `v0.17.0-turbo.10`). `<upstream>` pins the exact byte-identical QuickJS-NG release (`vm/cmake/QuickJSUpstreamPin.cmake`); `<N>` increments for Turbo releases on that upstream pin.
+- **Release scheme**: `v<upstream>-turbo.<N>` (e.g., `v0.17.0-turbo.11`). `<upstream>` pins the exact byte-identical QuickJS-NG release (`vm/cmake/QuickJSUpstreamPin.cmake`); `<N>` increments for Turbo releases on that upstream pin.
 - **C ABI**: 100% drop-in compatible with unmodified upstream `quickjs.h`; Turbo tuning APIs are additive in `quickjs-turbo.h`.
 - **Bytecode trust boundary**: Tracks QuickJS-NG v29 bytecode (`JS_WriteObject` / `JS_ReadObject`). **Only load precompiled bytecode produced by a trusted, integrity-verified writer matching the same engine build** — never deserialize untrusted or externally supplied bytecode directly. `JS_SetMemoryLimit`, `JS_SetMaxStackSize`, and `JS_SetInterruptHandler` bound runtime resource consumption only; they do **not** verify bytecode origin, authenticity, or integrity (matching upstream QuickJS-NG guidance). Bytecode decoding is additionally fuzzed under ASan+UBSan (`fuzz-continuous.yml`) as defense-in-depth.
 
@@ -75,6 +75,6 @@ Every GitHub Release publishes `SHA256SUMS.txt` and SLSA Build Provenance attest
 sha256sum -c SHA256SUMS.txt --ignore-missing
 
 # 2. Verify GitHub SLSA Build Provenance (requires GitHub CLI `gh`)
-gh attestation verify quickjs-turbo-v0.17.0-turbo.10-linux-x86_64-sdk.tar.gz \
+gh attestation verify quickjs-turbo-v0.17.0-turbo.11-linux-x86_64-sdk.tar.gz \
   --repo rowanellis-113/quickjs-turbo
 ```

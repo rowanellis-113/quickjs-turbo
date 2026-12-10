@@ -1753,6 +1753,22 @@ class DockerBenchEnvTests(unittest.TestCase):
         self.assertIn("libdir=@QJS_TURBO_PC_LIBDIR@", pc_in)
         self.assertIn("includedir=@QJS_TURBO_PC_INCLUDEDIR@", pc_in)
         self.assertIn("Libs: -L${libdir} -lqjs@QJS_TURBO_PC_LIBS@", pc_in)
+        self.assertIn("Cflags: -I${includedir}@QJS_TURBO_PC_CFLAGS@", pc_in)
+        cdp_pc_in = (repo_root / "vm/cmake/common/quickjs-turbo-cdp.pc.in").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("Name: quickjs-turbo-cdp", cdp_pc_in)
+        self.assertIn("Requires: quickjs-turbo = @QJS_TURBO_PC_VERSION@", cdp_pc_in)
+        self.assertIn("-lqjs-cdp -lqjs-cdp-core", cdp_pc_in)
+        self.assertNotIn("-lws2_32", cdp_pc_in)
+        self.assertIn("-DQJS_DEBUGGER", cdp_pc_in)
+        wasi_cdp_pc_in = (repo_root / "vm/cmake/common/quickjs-turbo-wasi-cdp.pc.in").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("Name: quickjs-turbo-wasi-cdp", wasi_cdp_pc_in)
+        self.assertIn("Requires: quickjs-turbo = @QJS_TURBO_PC_VERSION@", wasi_cdp_pc_in)
+        self.assertIn("-lqjs-wasi-cdp -lqjs-cdp-core", wasi_cdp_pc_in)
+        self.assertIn("-DQJS_DEBUGGER", wasi_cdp_pc_in)
         vm_cmake = (repo_root / "vm/CMakeLists.txt").read_text(encoding="utf-8")
         self.assertNotIn(
             'file(RELATIVE_PATH _qjs_pc_prefix_rel "/${CMAKE_INSTALL_LIBDIR}/pkgconfig" "/")',
@@ -1760,6 +1776,11 @@ class DockerBenchEnvTests(unittest.TestCase):
         )
         self.assertIn("${CMAKE_CURRENT_BINARY_DIR}/${CMAKE_INSTALL_LIBDIR}/pkgconfig", vm_cmake)
         self.assertIn("foreach(_qjs_lib IN LISTS qjs_libs)", vm_cmake)
+        self.assertIn('list(APPEND _qjs_pc_dep_libs "-lpthread")', vm_cmake)
+        self.assertIn("quickjs-turbo-cdp.pc.in", vm_cmake)
+        self.assertIn("quickjs-turbo-wasi-cdp.pc.in", vm_cmake)
+        self.assertNotIn("-lws2_32", vm_cmake)
+        self.assertIn("-c -o /work/app.c /work/app.js", readme)
         cmake_bin = shutil.which("cmake")
         if cmake_bin:
             with tempfile.TemporaryDirectory() as tmp:
@@ -1787,6 +1808,8 @@ class DockerBenchEnvTests(unittest.TestCase):
         self.assertIn("QJS_DISABLE_PROPERTY_IC=1", prod_doc)
         self.assertIn("trusted, integrity-verified writer", prod_doc)
         self.assertIn("verify bytecode origin", prod_doc)
+        self.assertIn("qjs_lre_compile_cached", prod_doc)
+        self.assertIn("v0.17.0-turbo.11", prod_doc)
 
         bs_path = bench_dir / "bootstrap.py"
         spec = importlib.util.spec_from_file_location("qjs_bench_bootstrap", bs_path)

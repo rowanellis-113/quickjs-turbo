@@ -9,4 +9,4 @@ Version: @QJS_TURBO_PC_VERSION@
 URL: https://github.com/rowanellis-113/quickjs-turbo
 Libs: -L${libdir} -lqjs@QJS_TURBO_PC_LIBS@
 Libs.private: @QJS_TURBO_PC_LIBS_PRIVATE@
-Cflags: -I${includedir}
+Cflags: -I${includedir}@QJS_TURBO_PC_CFLAGS@

@@ -1680,6 +1680,21 @@ patched = patched.replace(mod_rc_tag_old, mod_rc_tag_new, 1)
 if not args.portable_regexp:
     read_mod_replacements = [
         (
+            "            if (__JS_AtomIsConst(atom)) {\n"
+            "                obj = JS_AtomToValue(s->ctx, atom);\n"
+            "            } else {\n"
+            "                JSAtomStruct *p = s->ctx->rt->atom_array[atom];\n"
+            "                obj = JS_NewSymbolFromAtom(s->ctx, atom, p->atom_type);\n"
+            "            }",
+            '            if (unlikely(__JS_AtomIsTaggedInt(atom))) { return JS_ThrowSyntaxError(ctx, "invalid symbol atom"); } if (__JS_AtomIsConst(atom)) {\n'
+            '                if (unlikely(atom < JS_ATOM_Symbol_toPrimitive || atom >= JS_ATOM_END)) { return JS_ThrowSyntaxError(ctx, "invalid const symbol atom"); } obj = JS_AtomToValue(s->ctx, atom);\n'
+            "            } else {\n"
+            '                JSAtomStruct *p = s->ctx->rt->atom_array[atom]; if (unlikely(!p || (p->atom_type != JS_ATOM_TYPE_SYMBOL && p->atom_type != JS_ATOM_TYPE_GLOBAL_SYMBOL))) { JS_FreeAtom(s->ctx, atom); return JS_ThrowSyntaxError(ctx, "invalid symbol atom"); }\n'
+            "                obj = JS_NewSymbolFromAtom(s->ctx, atom, p->atom_type); JS_FreeAtom(s->ctx, atom);\n"
+            "            }",
+            "JS_ReadObjectRec BC_TAG_SYMBOL atom type validation",
+        ),
+        (
             "    b->byte_code_buf = bc_buf;\n\n"
             "    pos = 0;\n"
             "    while (pos < bc_len) {\n"

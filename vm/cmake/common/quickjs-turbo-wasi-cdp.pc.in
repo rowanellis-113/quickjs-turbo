@@ -1,0 +1,12 @@
+prefix=@QJS_TURBO_PC_PREFIX@
+exec_prefix=${prefix}
+libdir=@QJS_TURBO_PC_LIBDIR@
+includedir=@QJS_TURBO_PC_INCLUDEDIR@
+
+Name: quickjs-turbo-wasi-cdp
+Description: WebAssembly/WASI flat host CDP bridge and serverless protocol core for QuickJS-Turbo
+Version: @QJS_TURBO_PC_VERSION@
+URL: https://github.com/rowanellis-113/quickjs-turbo
+Requires: quickjs-turbo = @QJS_TURBO_PC_VERSION@
+Libs: -L${libdir} -lqjs-wasi-cdp -lqjs-cdp-core
+Cflags: -I${includedir} -DQJS_DEBUGGER
