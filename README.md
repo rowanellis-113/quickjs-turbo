@@ -23,9 +23,9 @@
 
 ```mermaid
 flowchart LR
-    A["QuickJS-NG VM\n(Original C engine)"] -- "Fast path" --> B["QuickJS-Turbo VM\n(Faster register VM)"]
+    A["QuickJS-NG VM<br/>(Original C engine)"] -- "Fast path" --> B["QuickJS-Turbo VM<br/>(Faster register VM)"]
     B -- "Fallback" --> A
-    B -. "Future" .-> C["Baseline JIT\n(TJIT + RJIT)"]
+    B -. "Future" .-> C["Baseline JIT<br/>(TJIT + RJIT)"]
 ```
 
 - **Build on QuickJS-NG** — Its compact memory layout is already great; we borrowed JIT ideas and grafted a faster register VM onto it.
