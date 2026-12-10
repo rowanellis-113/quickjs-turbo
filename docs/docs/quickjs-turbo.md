@@ -5,7 +5,7 @@ sidebar_label: QuickJS-Turbo
 
 # QuickJS-Turbo v0.17.0-turbo.11
 
-Zero-JIT (`0 RWX`) native AOT assembly VMs for Linux (`x86-64`, `ARM64`), Android (`arm64-v8a`), Windows (`x64`), macOS (`x86-64`, `ARM64`), and WebAssembly (`WASM32_TURBO`), with automatic `PORTABLE` C fallback. Built on unmodified QuickJS-NG `0.17.0` (`7b5f588e0f`).
+Native assembly register VMs (no JIT required, `0 RWX` by default) for Linux (`x86-64`, `ARM64`), Android (`arm64-v8a`), Windows (`x64`), macOS (`x86-64`, `ARM64`), and WebAssembly (`WASM32_TURBO`), with automatic `PORTABLE` C fallback. Built on unmodified QuickJS-NG `0.17.0` (`7b5f588e0f`).
 
 [Release SDKs (`v0.17.0-turbo.11`)](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.11) · [Release Notes](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/releases/v0.17.0-turbo.11.md) · [Interactive Charts](https://rowanellis-113.github.io/quickjs-turbo/)
 

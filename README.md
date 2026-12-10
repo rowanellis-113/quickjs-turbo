@@ -13,11 +13,24 @@
 [![Benchmarks](https://img.shields.io/badge/benchmarks-perf--site-f59e0b)](https://rowanellis-113.github.io/quickjs-turbo/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-[Benchmarks](https://rowanellis-113.github.io/quickjs-turbo/#platforms) · [Quick Start](#quick-start) · [Reproduce Benchmarks](#reproduce-benchmarks) · [Docs](docs/docs/quickjs-turbo.md) · [SDKs (`v0.17.0-turbo.11`)](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.11)
+[How it works](#how-it-works) · [Benchmarks](https://rowanellis-113.github.io/quickjs-turbo/#platforms) · [Quick Start](#quick-start) · [Reproduce Benchmarks](#reproduce-benchmarks) · [Docs](docs/docs/quickjs-turbo.md) · [SDKs (`v0.17.0-turbo.11`)](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.11)
 
 </div>
 
 ---
+
+## How it works
+
+```mermaid
+flowchart LR
+    A["QuickJS-NG VM<br/>(Original C engine)"] -- "Fast path" --> B["QuickJS-Turbo VM<br/>(Faster register VM)"]
+    B -- "Fallback" --> A
+    B -. "Future" .-> C["Baseline JIT<br/>(TJIT + RJIT)"]
+```
+
+- **Build on QuickJS-NG** — Its compact memory layout is already great; we borrowed JIT ideas and grafted a faster register VM onto it.
+- **Zero ABI break** — Keeping the original VM as fallback preserves 100% QuickJS-NG ABI compatibility.
+- **JIT-ready** — Lays a clean foundation for a future Baseline JIT (`TJIT + RJIT`).
 
 ## Benchmarks
 
@@ -198,7 +211,7 @@ Same 100 libraries on WebAssembly (`WASI`, Wasmtime 48 & Node v24):
 
 ## Highlights
 
-- **Zero JIT, `0 RWX`** — AOT native assembly VMs with DWARF CFI, Win64 SEH, and CET-IBT.
+- **No JIT required, `0 RWX` by default** — Native assembly register VMs with DWARF CFI, Win64 SEH, and CET-IBT.
 - **Lean Memory** — Shared source slabs and hybrid GC keep peak memory ~3× below Node.
 - **Developer Experience** — Drop-in `quickjs.h` ABI, built-in Chrome DevTools (CDP), and prebuilt SDKs across 8 targets.
 - **Low-Coupling Upstream Sync** — All Turbo code stays in `vm/` over unmodified QuickJS-NG root files.
