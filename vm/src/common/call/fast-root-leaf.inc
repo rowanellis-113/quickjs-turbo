@@ -51,6 +51,68 @@ static SHARED_INLINE int js_fast_leaf_to_bool(JSValueConst v)
     }
 }
 
+#define FRAME_ACYCLIC_BYTE(b)                                                                      \
+    (((unsigned char *)(b))[offsetof(JSFunctionBytecode, byte_code_buf) - 7])
+#define FRAME_ACYCLIC_MASK 0xc0u
+#define FRAME_ACYCLIC_YES 0x80u
+#define FRAME_ACYCLIC_NO 0x40u
+
+_Static_assert(offsetof(JSFunctionBytecode, byte_code_buf) - offsetof(JSFunctionBytecode, header) ==
+                   sizeof(JSGCObjectHeader) + 8,
+               "short_acyclic cache occupies unused upper bits of JSFunctionBytecode flag byte");
+
+static SHARED_INLINE bool js_frame_is_short_acyclic_cached(JSFunctionBytecode *b)
+{
+    unsigned char cached;
+    const uint8_t *code;
+    int len, pos;
+    if (b->byte_code_len <= 0 || b->byte_code_len > 64)
+        return false;
+    cached = FRAME_ACYCLIC_BYTE(b) & FRAME_ACYCLIC_MASK;
+    if (likely(cached != 0))
+        return cached == FRAME_ACYCLIC_YES;
+    code = b->byte_code_buf;
+    len = b->byte_code_len;
+    pos = 0;
+    while (pos < len) {
+        uint8_t op = code[pos];
+        int sz = js_frame_opcode_sizes[op];
+        if (unlikely(sz <= 0 || pos + sz > len)) {
+            FRAME_ACYCLIC_BYTE(b) |= FRAME_ACYCLIC_NO;
+            return false;
+        }
+        switch (op) {
+        case OP_goto8:
+        case OP_if_true8:
+        case OP_if_false8:
+            if ((int8_t)code[pos + 1] < 0) {
+                FRAME_ACYCLIC_BYTE(b) |= FRAME_ACYCLIC_NO;
+                return false;
+            }
+            break;
+        case OP_goto16:
+            if ((int16_t)get_u16(code + pos + 1) < 0) {
+                FRAME_ACYCLIC_BYTE(b) |= FRAME_ACYCLIC_NO;
+                return false;
+            }
+            break;
+        case OP_goto:
+        case OP_if_true:
+        case OP_if_false:
+            if ((int32_t)get_u32(code + pos + 1) < 0) {
+                FRAME_ACYCLIC_BYTE(b) |= FRAME_ACYCLIC_NO;
+                return false;
+            }
+            break;
+        default:
+            break;
+        }
+        pos += sz;
+    }
+    FRAME_ACYCLIC_BYTE(b) |= FRAME_ACYCLIC_YES;
+    return true;
+}
+
 static SHARED_INLINE bool js_try_fast_borrowed_leaf(JSContext *ctx, JSValueConst func,
                                                     JSValueConst this_value, int argc,
                                                     JSValueConst *argv, JSValue *out)
@@ -131,15 +193,31 @@ static SHARED_INLINE bool js_try_fast_borrowed_leaf(JSContext *ctx, JSValueConst
                 }
             }
         }
-        return false;
     }
 
-    /* Fast path 2: bounded zero-local read-only evaluator (up to 48 bytes, 24 steps). */
-    if (b->var_count != 0 || len <= 0 || len > 48 || b->stack_size > 8)
-        return false;
+    /* Fast path 2: bounded read-only evaluator (up to 64 bytes, 24 steps),
+     * supporting zero-local leaves and this-bound getters. */
+    bool has_loc0 = false;
+    JSValue loc0 = JS_UNDEFINED;
+    int pos = 0;
+    if (len <= 0 || len > 64 || b->stack_size > 8)
+        goto try_short_acyclic;
+    if (b->var_count == 1) {
+        if (len >= 2 && code[0] == OP_push_this && code[1] == OP_put_loc0 &&
+            JS_VALUE_GET_TAG(this_value) == JS_TAG_OBJECT && !JS_IsUninitialized(this_value) &&
+            !JS_IsException(this_value)) {
+            has_loc0 = true;
+            loc0 = this_value;
+            pos = 2;
+        } else {
+            goto try_short_acyclic;
+        }
+    } else if (b->var_count != 0) {
+        goto try_short_acyclic;
+    }
 
     JSValue eval_sp[8];
-    int top = 0, pos = 0, steps = 0, polls = 1;
+    int top = 0, steps = 0, polls = 1;
 
     while (pos < len && steps++ < 24) {
         uint8_t op = code[pos];
@@ -753,9 +831,64 @@ static SHARED_INLINE bool js_try_fast_borrowed_leaf(JSContext *ctx, JSValueConst
             pos = take ? target : pos + 2;
             break;
         }
-        default:
-            return false;
+        case OP_get_loc0:
+            if (!has_loc0 || top >= 8)
+                goto try_short_acyclic;
+            eval_sp[top++] = loc0;
+            pos += 1;
+            break;
+        case OP_push_this:
+            if (top >= 8 || JS_VALUE_GET_TAG(this_value) != JS_TAG_OBJECT ||
+                JS_IsUninitialized(this_value) || JS_IsException(this_value))
+                goto try_short_acyclic;
+            eval_sp[top++] = this_value;
+            pos += 1;
+            break;
+        case OP_private_in: {
+            JSValue obj, name;
+            JSProperty *pr;
+            JSShapeProperty *prs;
+            if (top < 2)
+                goto try_short_acyclic;
+            obj = eval_sp[top - 2];
+            name = eval_sp[top - 1];
+            if (JS_VALUE_GET_TAG(obj) != JS_TAG_OBJECT || JS_VALUE_GET_TAG(name) != JS_TAG_SYMBOL)
+                goto try_short_acyclic;
+            prs = find_own_property(&pr, JS_VALUE_GET_OBJ(obj), js_symbol_to_atom(ctx, name));
+            eval_sp[top - 2] = JS_NewBool(ctx, prs != NULL);
+            top--;
+            pos += 1;
+            break;
         }
+        case OP_get_private_field: {
+            JSValue obj, name;
+            JSProperty *pr;
+            JSShapeProperty *prs;
+            if (top < 2)
+                goto try_short_acyclic;
+            obj = eval_sp[top - 2];
+            name = eval_sp[top - 1];
+            if (JS_VALUE_GET_TAG(obj) != JS_TAG_OBJECT || JS_VALUE_GET_TAG(name) != JS_TAG_SYMBOL)
+                goto try_short_acyclic;
+            prs = find_own_property(&pr, JS_VALUE_GET_OBJ(obj), js_symbol_to_atom(ctx, name));
+            if (!prs || (prs->flags & JS_PROP_TMASK) || JS_IsUninitialized(pr->u.value) ||
+                JS_IsException(pr->u.value))
+                goto try_short_acyclic;
+            eval_sp[top - 2] = pr->u.value;
+            top--;
+            pos += 1;
+            break;
+        }
+        default:
+            goto try_short_acyclic;
+        }
+    }
+try_short_acyclic:
+    if (rt->current_stack_frame != NULL &&
+        (!(*js_frame_shared_slot()) || (*js_frame_shared_slot())->kind) &&
+        js_frame_is_short_acyclic_cached(b)) {
+        *out = JS_LegacyCall(ctx, func, this_value, argc, argv);
+        return true;
     }
     return false;
 }

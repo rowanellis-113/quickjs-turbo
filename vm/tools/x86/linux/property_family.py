@@ -193,10 +193,95 @@ def append(source, output, stream, blocks, handlers, leaves, layout, *, shared_g
     length_blocks, _, _, length_contracts = length.source_blocks(None, False)
     if handlers.get("get_length") != "JS_FrameArgumentsLengthClean":
         raise ValueError("Review existing argument-length continuation")
-    length_blocks = [
-        (n, [r.replace("jmp interp_slow", "jmp JS_FrameArgumentsLengthClean") for r in rows])
-        for n, rows in length_blocks
-    ]
+
+    def _extend_length_block(name, rows):
+        rows = [r.replace("jmp interp_slow", "jmp JS_FrameArgumentsLengthClean") for r in rows]
+        if name != "JS_FrameLengthM":
+            return name, rows
+        cls_off = layout["offsets"]["JSObject.class_id"]
+        exo_byte, exo_mask = layout["bits"]["JSObject.is_exotic"][0]
+        rc_off = (
+            layout["offsets"]["JSMallocBlockHeader.ref_count"]
+            - layout["offsets"]["JSMallocBlockHeader.user_data"]
+            if layout["reference_count_model"] == "allocator-prefix"
+            else layout["offsets"]["JSGCObjectHeader.ref_count"]
+        )
+        ctx_rt = layout["offsets"]["JSContext.rt"]
+        ctx_intr = layout["offsets"]["JSContext.interrupt_counter"]
+        rt_pic_epoch = layout["offsets"]["JSRuntime.property_ic_epoch"]
+        rt_pic_mode = layout["offsets"]["JSRuntime.property_ic_mode"]
+        rt_mega_epoch = rt_pic_epoch + 40
+        rt_len_slot = rt_pic_epoch + 48 + 7 * 8
+        rt_can_block = layout["offsets"]["JSRuntime.can_block"]
+        obj_shape = layout["offsets"]["JSObject.shape"]
+        obj_prop = layout["offsets"]["JSObject.prop"]
+        txt = "\n".join(rows)
+        txt = replace_one(
+            txt,
+            f"cmp WORD PTR [rcx+{cls_off}], 2\njne length_M_miss",
+            f"cmp WORD PTR [rcx+{cls_off}], 2\njne length_M_obj_cache",
+            "length non-array object cache branch",
+        )
+        obj_cache = "\n".join(
+            [
+                "length_M_obj_cache:",
+                f"test BYTE PTR [rcx+{exo_byte}], {exo_mask}",
+                "jnz length_M_miss",
+                f"cmp DWORD PTR [rcx{rc_off:+d}], 1",
+                "jle length_M_miss",
+                f"mov r8, QWORD PTR [rsi+{ctx_rt}]",
+                f"mov r11, QWORD PTR [r8+{rt_len_slot}]",
+                "test r11, r11",
+                "jz length_M_miss",
+                f"cmp DWORD PTR [r8+{rt_pic_mode}], 1",
+                "jne length_M_miss",
+                f"test DWORD PTR [r8+{rt_can_block}], -256",
+                "jnz length_M_miss",
+                f"mov r10, QWORD PTR [rcx+{obj_shape}]",
+                "mov r9, r10",
+                "shr r9, 6",
+                "and r9d, 63",
+                "shl r9, 5",
+                "add r11, r9",
+                "cmp QWORD PTR [r11], r10",
+                "jne length_M_miss",
+                f"mov r9, QWORD PTR [r8+{rt_mega_epoch}]",
+                "test r9, r9",
+                "jz length_M_miss",
+                "cmp QWORD PTR [r11+8], r9",
+                "jne length_M_miss",
+                "cmp QWORD PTR [r11+16], rsi",
+                "jne length_M_miss",
+                f"cmp DWORD PTR [rsi+{ctx_intr}], 2",
+                "jle length_M_miss",
+                "mov eax, DWORD PTR [r11+28]",
+                "cmp eax, 3",
+                "je length_M_obj_const_getter",
+                "cmp eax, 2",
+                "jne length_M_miss",
+                "movsxd rdx, DWORD PTR [r11+24]",
+                f"mov r9, QWORD PTR [rcx+{obj_prop}]",
+                "mov rax, QWORD PTR [r9+rdx]",
+                "mov r8, QWORD PTR [r9+rdx+8]",
+                "test r8, r8",
+                "jz length_M_obj_getter_commit",
+                "cmp r8, 8",
+                "jne length_M_miss",
+                "length_M_obj_getter_commit:",
+                f"dec DWORD PTR [rsi+{ctx_intr}]",
+                "jmp length_M_array_commit",
+                "length_M_obj_const_getter:",
+                "mov eax, DWORD PTR [r11+24]",
+                "xor r8d, r8d",
+                f"dec DWORD PTR [rsi+{ctx_intr}]",
+                "jmp length_M_array_commit",
+                "length_M_miss:",
+            ]
+        )
+        txt = replace_one(txt, "length_M_miss:", obj_cache, "length non-array object cache body")
+        return name, txt.splitlines()
+
+    length_blocks = [_extend_length_block(n, rows) for n, rows in length_blocks]
     added += length_blocks
     handlers["get_length"] = "JS_FrameLengthM"
     globals_ = [
