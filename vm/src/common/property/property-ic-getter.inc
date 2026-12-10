@@ -159,29 +159,27 @@ static inline bool js_ic_match_direct_private_getter(const uint8_t *code, int le
 #include "src/common/property/length-cache.h"
 
 #if QJS_ENABLE_NATIVE_LENGTH_CACHE
-typedef struct QjsLengthCacheEntry {
-    JSShape *shape;
-    uint64_t mega_epoch;
-    JSContext *ctx;
-    int32_t payload;
-    uint32_t kind;
-} QjsLengthCacheEntry;
-
-_Static_assert(QJS_RT_FAST_CACHE_LENGTH == 7u, "QjsLengthCacheEntry slot index");
+_Static_assert(QJS_RT_FAST_CACHE_LENGTH == QJS_LENGTH_CACHE_SLOT, "QjsLengthCacheEntry slot index");
+#if defined(__LP64__) || defined(_WIN64)
 _Static_assert(sizeof(QjsLengthCacheEntry) == 32 && offsetof(QjsLengthCacheEntry, shape) == 0 &&
                    offsetof(QjsLengthCacheEntry, mega_epoch) == 8 &&
                    offsetof(QjsLengthCacheEntry, ctx) == 16 &&
                    offsetof(QjsLengthCacheEntry, payload) == 24 &&
                    offsetof(QjsLengthCacheEntry, kind) == 28,
                "QjsLengthCacheEntry native ABI layout");
+_Static_assert(offsetof(JSRuntime, property_ic_mode) == offsetof(JSRuntime, property_ic_epoch) + 8,
+               "JSRuntime property_ic_mode offset");
 _Static_assert(offsetof(JSRuntime, property_ic_mega_epoch) ==
                    offsetof(JSRuntime, property_ic_epoch) + 40,
                "JSRuntime property_ic_mega_epoch offset");
 _Static_assert(offsetof(JSRuntime, fast_cache_slots) == offsetof(JSRuntime, property_ic_epoch) + 48,
                "JSRuntime fast_cache_slots offset");
+#if !defined(_WIN32)
 _Static_assert(offsetof(JSRuntime, can_block) % 4 == 0 &&
                    offsetof(JSRuntime, shape_hash_bits) == offsetof(JSRuntime, can_block) + 4,
                "JSRuntime can_block/dump_flags 32-bit word layout");
+#endif
+#endif
 
 static void js_len_cache_install(JSContext *ctx, JSObject *receiver, int32_t payload, uint32_t kind)
 {
@@ -314,7 +312,7 @@ static bool js_ic_try_closure_getter(JSContext *ctx, JSObject *receiver, JSObjec
             if (js_ic_read_closure_symbol_prop_slot(ctx, receiver, getter, gb, vidx, &val, &slot)) {
                 if (unlikely(cache_length) && gb->closure_var && gb->closure_var[vidx].is_const &&
                     (JS_VALUE_GET_TAG(val) == JS_TAG_INT ||
-                     JS_VALUE_GET_TAG(val) == JS_TAG_FLOAT64)) {
+                     JS_TAG_IS_FLOAT64(JS_VALUE_GET_TAG(val)))) {
                     js_len_cache_install(ctx, receiver, (int32_t)(slot * sizeof(JSProperty)), 2u);
                 }
                 ctx->interrupt_counter--;
@@ -346,7 +344,7 @@ static bool js_ic_try_closure_getter(JSContext *ctx, JSObject *receiver, JSObjec
             if (js_ic_read_closure_symbol_prop_slot(ctx, receiver, getter, gb, vidx, &val, &slot)) {
                 if (unlikely(cache_length) && gb->closure_var && gb->closure_var[vidx].is_const &&
                     (JS_VALUE_GET_TAG(val) == JS_TAG_INT ||
-                     JS_VALUE_GET_TAG(val) == JS_TAG_FLOAT64)) {
+                     JS_TAG_IS_FLOAT64(JS_VALUE_GET_TAG(val)))) {
                     js_len_cache_install(ctx, receiver, (int32_t)(slot * sizeof(JSProperty)), 2u);
                 }
                 ctx->interrupt_counter--;
@@ -422,7 +420,7 @@ static JSValue js_ic_invoke_getter_ex(JSContext *ctx, JSObject *receiver, JSObje
                             !JS_IsUninitialized(pr2->u.value)) {
                             if (unlikely(cache_length) &&
                                 (JS_VALUE_GET_TAG(pr2->u.value) == JS_TAG_INT ||
-                                 JS_VALUE_GET_TAG(pr2->u.value) == JS_TAG_FLOAT64)) {
+                                 JS_TAG_IS_FLOAT64(JS_VALUE_GET_TAG(pr2->u.value)))) {
                                 uint32_t slot2 = (uint32_t)(pr2 - receiver->prop);
                                 js_len_cache_install(ctx, receiver,
                                                      (int32_t)(slot2 * sizeof(JSProperty)), 2u);

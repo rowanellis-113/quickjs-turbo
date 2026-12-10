@@ -2,20 +2,36 @@
 #ifndef QJS_COMMON_PROPERTY_LENGTH_CACHE_H
 #define QJS_COMMON_PROPERTY_LENGTH_CACHE_H
 
-#if defined(QJS_PROPERTY_IC) && (defined(__x86_64__) || defined(__aarch64__)) && !defined(_WIN32)
+#if defined(QJS_PROPERTY_IC)
 #define QJS_ENABLE_NATIVE_LENGTH_CACHE 1
 #else
 #define QJS_ENABLE_NATIVE_LENGTH_CACHE 0
 #endif
 
+#if defined(_WIN32)
+#define QJS_LENGTH_CACHE_SLOT 5u
+#else
+#define QJS_LENGTH_CACHE_SLOT 7u
+#endif
+
+#if QJS_ENABLE_NATIVE_LENGTH_CACHE
+typedef struct QjsLengthCacheEntry {
+    JSShape *shape;
+    uint64_t mega_epoch;
+    JSContext *ctx;
+    int32_t payload;
+    uint32_t kind;
+} QjsLengthCacheEntry;
+#endif
+
 static inline void js_len_cache_invalidate_shape(JSRuntime *rt, JSShape *sh)
 {
 #if QJS_ENABLE_NATIVE_LENGTH_CACHE
-    void *raw = rt->fast_cache_slots[7];
-    if (unlikely(raw != NULL)) {
-        uintptr_t *entry = (uintptr_t *)((char *)raw + ((((uintptr_t)sh >> 6) & 63u) << 5));
-        if (unlikely(*entry == (uintptr_t)sh))
-            *entry = 0;
+    QjsLengthCacheEntry *tab = (QjsLengthCacheEntry *)rt->fast_cache_slots[QJS_LENGTH_CACHE_SLOT];
+    if (unlikely(tab != NULL)) {
+        QjsLengthCacheEntry *e = &tab[((uintptr_t)sh >> 6) & 63u];
+        if (unlikely(e->shape == sh))
+            e->shape = NULL;
     }
 #else
     (void)rt;
@@ -26,8 +42,8 @@ static inline void js_len_cache_invalidate_shape(JSRuntime *rt, JSShape *sh)
 static inline void js_len_cache_clear(JSRuntime *rt)
 {
 #if QJS_ENABLE_NATIVE_LENGTH_CACHE
-    if (rt && rt->fast_cache_slots[7])
-        memset(rt->fast_cache_slots[7], 0, 64u * 32u);
+    if (rt && rt->fast_cache_slots[QJS_LENGTH_CACHE_SLOT])
+        memset(rt->fast_cache_slots[QJS_LENGTH_CACHE_SLOT], 0, 64u * sizeof(QjsLengthCacheEntry));
 #else
     (void)rt;
 #endif
