@@ -13,11 +13,24 @@
 [![Benchmarks](https://img.shields.io/badge/benchmarks-perf--site-f59e0b)](https://rowanellis-113.github.io/quickjs-turbo/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-[Benchmarks](https://rowanellis-113.github.io/quickjs-turbo/#platforms) · [Quick Start](#quick-start) · [Reproduce Benchmarks](#reproduce-benchmarks) · [Docs](docs/docs/quickjs-turbo.md) · [SDKs (`v0.17.0-turbo.11`)](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.11)
+[How it works](#how-it-works) · [Benchmarks](https://rowanellis-113.github.io/quickjs-turbo/#platforms) · [Quick Start](#quick-start) · [Reproduce Benchmarks](#reproduce-benchmarks) · [Docs](docs/docs/quickjs-turbo.md) · [SDKs (`v0.17.0-turbo.11`)](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.11)
 
 </div>
 
 ---
+
+## How it works
+
+```mermaid
+flowchart LR
+    A["QuickJS-NG VM\n(Original C engine)"] -- "Fast path" --> B["QuickJS-Turbo VM\n(Faster register VM)"]
+    B -- "Fallback" --> A
+    B -. "Future" .-> C["Baseline JIT\n(TJIT + RJIT)"]
+```
+
+- **Build on QuickJS-NG** — Its compact memory layout is already great; we borrowed JIT ideas and grafted a faster register VM onto it.
+- **Zero ABI break** — Keeping the original VM as fallback preserves 100% QuickJS-NG ABI compatibility.
+- **JIT-ready** — Lays a clean foundation for a future Baseline JIT (`TJIT + RJIT`).
 
 ## Benchmarks
 
