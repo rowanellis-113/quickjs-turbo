@@ -105,6 +105,12 @@ COMMON_HOT_INLINE_REWRITES = (
         "static inline __attribute__((always_inline)) int qjs_json_putc8_fast(",
         1,
     ),
+    (
+        "qjs_inline_property_current",
+        "static inline int qjs_inline_property_current(",
+        "static inline __attribute__((always_inline)) int qjs_inline_property_current(",
+        1,
+    ),
 )
 
 

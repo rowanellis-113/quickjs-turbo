@@ -22,8 +22,11 @@ _JS_AArch64ExtendedStep
 _JS_FrameOrdinaryLiteralStep
 _js_arm_zero_sf_extra
 
-# Hot __TEXT,__qjs_opt cluster (Wave L1-L3 fast-resume leaves)
+# Hot __TEXT,__qjs_opt cluster (Wave L1-L3 & PR #13 fast-resume leaves)
+_JS_FastForInStart
 _JS_FastForInNext
+_JS_FastCopyDataProperties
+_JS_FastPutArrayElRcFree
 _JS_FastForOfStart
 _JS_FastForOfExhaust
 _JS_FastArrayFromDirect

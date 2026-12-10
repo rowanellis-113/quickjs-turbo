@@ -24,14 +24,7 @@ from common.macho.c_adapt import (
     sha,
 )
 
-HOT_INLINE_REWRITES = COMMON_HOT_INLINE_REWRITES + (
-    (
-        "qjs_inline_property_current",
-        "static inline int qjs_inline_property_current(",
-        "static inline __attribute__((always_inline)) int qjs_inline_property_current(",
-        1,
-    ),
-)
+HOT_INLINE_REWRITES = COMMON_HOT_INLINE_REWRITES
 
 ASM_SECTION_MAP = {
     ".text.qjs_linux_vm": "__TEXT,__qjs_vm,regular,pure_instructions",

@@ -205,6 +205,7 @@ core_sample = (
     + "static JSValue js_new_string_char(void *c, unsigned ch) { return 0; }\n"
     + "static inline int qjs_json_buf_ensure8(void *b) { return 0; }\n"
     + "static inline int qjs_json_putc8_fast(void *b) { return 0; }\n"
+    + "static inline int qjs_inline_property_current(const void *p) { return 0; }\n"
 )
 core_inline_hits = {}
 adapted_core = adapt_c_text(core_sample, is_core=True, inline_counts=core_inline_hits)
@@ -226,6 +227,7 @@ for k in (
     "js_new_string_char",
     "qjs_json_buf_ensure8",
     "qjs_json_putc8_fast",
+    "qjs_inline_property_current",
 ):
     assert core_inline_hits.get(k) == 1, (k, core_inline_hits)
 
