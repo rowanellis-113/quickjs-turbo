@@ -179,6 +179,9 @@ _Static_assert(offsetof(JSRuntime, property_ic_mega_epoch) ==
                "JSRuntime property_ic_mega_epoch offset");
 _Static_assert(offsetof(JSRuntime, fast_cache_slots) == offsetof(JSRuntime, property_ic_epoch) + 48,
                "JSRuntime fast_cache_slots offset");
+_Static_assert(offsetof(JSRuntime, can_block) % 4 == 0 &&
+                   offsetof(JSRuntime, shape_hash_bits) == offsetof(JSRuntime, can_block) + 4,
+               "JSRuntime can_block/dump_flags 32-bit word layout");
 
 static void js_len_cache_install(JSContext *ctx, JSObject *receiver, int32_t payload, uint32_t kind)
 {

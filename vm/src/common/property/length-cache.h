@@ -2,7 +2,7 @@
 #ifndef QJS_COMMON_PROPERTY_LENGTH_CACHE_H
 #define QJS_COMMON_PROPERTY_LENGTH_CACHE_H
 
-#if defined(QJS_PROPERTY_IC) && defined(__x86_64__) && !defined(_WIN32)
+#if defined(QJS_PROPERTY_IC) && (defined(__x86_64__) || defined(__aarch64__)) && !defined(_WIN32)
 #define QJS_ENABLE_NATIVE_LENGTH_CACHE 1
 #else
 #define QJS_ENABLE_NATIVE_LENGTH_CACHE 0
