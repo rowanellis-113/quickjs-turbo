@@ -157,8 +157,8 @@ static uint32_t cdp_prof_add_node(CdpProfilerState *p, uint32_t script_id, const
 {
     CdpProfNode *nd;
     if (p->node_len == p->node_cap) {
-        CdpProfNode *nn = (CdpProfNode *)cdp_prof_grow_array(
-            p->nodes, &p->node_cap, 32u, CDP_PROF_MAX_NODES, sizeof(*nn));
+        CdpProfNode *nn = (CdpProfNode *)cdp_prof_grow_array(p->nodes, &p->node_cap, 32u,
+                                                             CDP_PROF_MAX_NODES, sizeof(*nn));
         if (!nn)
             return 0;
         p->nodes = nn;
@@ -187,8 +187,8 @@ static int cdp_prof_add_child(CdpProfilerState *p, uint32_t parent_id, uint32_t 
         return -1;
     parent = &p->nodes[parent_id - 1u];
     if (parent->child_len == parent->child_cap) {
-        uint32_t *nc = (uint32_t *)cdp_prof_grow_array(
-            parent->children, &parent->child_cap, 4u, CDP_PROF_MAX_CHILDREN, sizeof(*nc));
+        uint32_t *nc = (uint32_t *)cdp_prof_grow_array(parent->children, &parent->child_cap, 4u,
+                                                       CDP_PROF_MAX_CHILDREN, sizeof(*nc));
         if (!nc)
             return -1;
         parent->children = nc;
