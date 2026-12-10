@@ -47,22 +47,23 @@ python3 vm/tests/arm64/test_macos_arm64_config.py \
 
 `vm/tools/arm64/macos/` translates the generated AArch64 VM and C overlays to Darwin AAPCS64 and Mach-O. The native VM and CVM occupy 128-byte-aligned `__TEXT,__qjs_vm` and `__TEXT,__qjs_cvm` sections. The CLI uses an `ld64` order file tracked as a link dependency, and the SDK retains native unwind information.
 
-## `v0.17.0-turbo.9` Alignment & 5-Role Peer Receipt (2026-12-06)
+## `v0.17.0-turbo.11` Alignment & 5-Role Peer Receipt (2026-12-10, `dd01b293`)
 
-After merging `main` (`098a4183`, `turbo.9+` Waves F1–F11 / L1–L3, hybrid-GC RSS backoff fix, CDP hard-unwind), unifying Darwin TLS and hot codegen, and modularizing the Mach-O adapter, a full five-role same-host receipt (Apple M1 `iMac21,2`, Darwin 25.5.0, Apple Clang 14.0.3, `caffeinate -ims` + `taskpolicy -a -t 0 -l 0` P-core lock) recorded:
+After Wave 1–8B cross-platform parity (#13), native sanitizer coverage (#14), and PR #15 (Apple ARM64 on-demand flat string sizing, 64-bit word RegExp bitmap fill, `qjs_inline_property_current` `always_inline`, and `hot-order.txt` alignment), a full same-host receipt (Apple M1 `iMac21,2`, Darwin 25.5.0, Apple Clang 14.0.3, `caffeinate -ims` + `taskpolicy -a -t 0 -l 0` P-core lock) recorded:
 
-| Suite | Turbo .9 | Density | Node `--jitless` | Bellard `-O3` | Stock NG |
+| Suite | Turbo .11 | Density | Node `--jitless` | Bellard `-O3` | Stock NG |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| V8-v7 score (4 blocks) ↑ | **3,439.9** | 3,448.1 | 3,178.4 | 2,075.5 | 1,854.3 |
-| micro56 ns/op (6 blocks) ↓ | **21.60** | 21.62 | 30.35 | 36.94 | 38.14 |
-| JetStream-17 body ms ↓ | **79.91** | 80.21 | 79.05 | 119.31 | 130.75 |
-| JetStream-17 cold ms ↓ | **81.65** | 82.69 | 84.54 | 119.82 | 131.27 |
-| JetStream-17 median MiB ↓ | **9.96** | 9.89 | 73.39 | 9.92 | 10.20 |
+| V8-v7 score (4 blocks) ↑ | **3,405.2** | 3,403.7 | 3,155.8 | 2,057.2 | 1,839.1 |
+| V8-v7 peak MiB ↓ | **162.3** | 162.5 | 320.7 | 152.2 | 161.0 |
+| micro56 ns/op (6 blocks) ↓ | **21.46** | 21.49 | 30.40 | 36.79 | 38.20 |
+| JetStream-17 body ms ↓ | **80.63** | 80.71 | 81.49 | 121.43 | 134.71 |
+| JetStream-17 cold ms ↓ | **83.76** | 82.87 | 87.34 | 122.31 | 134.09 |
+| JetStream-17 median MiB ↓ | **10.06** | 9.75 | 73.74 | 9.91 | 10.31 |
 
-- **vs Stock NG**: `1.86×` V8-v7 · `1.77×` micro56 · `1.64×` JetStream-17 (`16/17`) · lower JetStream median peak RSS (`9.96` vs `10.20 MiB`).
-- **vs Bellard `2026-06-04` (`-O3 -DNDEBUG`)**: `1.66×` V8-v7 · `1.71×` micro56 · `1.49×` JS-17 (`14/17`).
-- **vs Node `v20.10.0 --jitless`**: **+8.2%** V8-v7 · **1.40×** micro56 · `98.9%` JS-17 warm (`8/17` wins) · **+3.5%** JS-17 cold · **7.4×** lower median JetStream peak RSS (`9.96` vs `73.39 MiB`).
-- **`typescript-octane` peak RSS**: with the merged hybrid-GC backoff fix on `main`, `typescript-octane` peak RSS dropped from `222.77 MiB` to **`146.87 MiB`** (`106.6 MiB` below Node `--jitless`'s `253.48 MiB`, within `6.8 MiB` of Bellard's `140.04 MiB`).
+- **vs Stock NG**: `1.85×` V8-v7 · `1.78×` micro56 · `1.67×` JetStream-17 (`16/17`) · matching V8 peak RSS (`162.3` vs `161.0 MiB`) and lower JetStream median peak RSS (`10.06` vs `10.31 MiB`).
+- **vs Bellard `2026-06-04` (`-O3 -DNDEBUG`)**: `1.66×` V8-v7 · `1.71×` micro56 · `1.51×` JS-17 (`14/17`) · lower `typescript-octane` peak RSS (`136.65` vs `140.02 MiB`).
+- **vs Node `v20.10.0 --jitless`**: **+7.9%** V8-v7 · **1.42×** micro56 · **101.1%** JS-17 warm (`8/17` wins) · **+4.3%** JS-17 cold · **2.0×** lower V8 peak RSS and **7.3×** lower median JetStream peak RSS (`10.06` vs `73.74 MiB`).
+- **Same-session PR #15 A/B vs `main@37473c5`**: V8-v7 peak RSS dropped **−16.2 MiB** (`178.5 → 162.3 MiB`, **−9.1%**) while keeping Splay **+0.47%** (`7,297.7` vs `7,263.7`) and micro56 flat (`21.46 ns/op`).
 
 ## Historical Bring-Up Qualification (2026-12-03, `f9cda55` + port)
 
@@ -80,5 +81,5 @@ Built on an Apple M1 Pro running macOS 27.2.1 with Apple Clang 21:
 
 A separate six-block `micro56` check compared direct loading (`20.785` vs `36.465 ns/op`, `1.754×`) and `std.loadScript` (`21.197` vs `37.506 ns/op`, `1.769×`). Peak RSS and post-GC compiler heap measurements are in [macos-arm64-memory.md](../../benchmarks/turbo.8/macos-arm64-memory.md).
 
-- Full `turbo.10` receipt and per-workload tables: [macos-arm64.md](../../benchmarks/turbo.10/macos-arm64.md)
+- Full `turbo.11` receipt and per-workload tables: [macos-arm64.md](../../benchmarks/turbo.11/macos-arm64.md)
 - Apple CMake & iOS/iPadOS integration: [APPLE-CMAKE.md](../common/APPLE-CMAKE.md)
