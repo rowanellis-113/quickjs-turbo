@@ -189,6 +189,36 @@ for (var method of [
     record(["override", e.name]);
   }
 }
+// Exercise inclusive endpoints, gaps in one word and full interior words on both
+// inline small-range loops and lazy 256-bit bitmap paths (REOP_range n>=5,
+// REOP_range32 /u negated classes, and unanchored start-filter scans >= 64 bytes).
+var reRange5Star = /^[\x00\x03-\x3f\x41-\x7f\x81-\xbf\xc1-\xff]*$/;
+var reRange5Plus = /^[\x00\x03-\x3f\x41-\x7f\x81-\xbf\xc1-\xff]+$/;
+var reRange32Star = /^[\x00\x03-\x3f\x41-\xff\u{10000}]*$/u;
+var reNeg32Plus = /^[^\x01\x02\x40\u{10000}]+$/u;
+var reFilter = /[\x00\x03-\x3f\x41-\xff]/;
+var longMatchPrefix = "\x03".repeat(64);
+var filterMissPrefix = "\x01".repeat(20);
+var filterMissTail = "\x02".repeat(64);
+for (var byte = 0; byte < 256; ++byte) {
+  var ch = String.fromCharCode(byte);
+  var member = byte === 0 || (byte >= 3 && byte <= 63) || (byte >= 65 && byte <= 255);
+  var member5 = member && byte !== 128 && byte !== 192;
+  var shortInput = "\x03" + ch;
+  var longInput = longMatchPrefix + ch;
+  var filterInput = filterMissPrefix + ch + filterMissTail;
+  if (
+    /^[\x00\x03-\x3f\x41-\xff]*$/.test(shortInput) !== member ||
+    /^[\x00\x03-\x3f\x41-\xff]+$/.test(shortInput) !== member ||
+    /^[^\x01\x02\x40]*$/.test(shortInput) !== member ||
+    reRange5Star.test(longInput) !== member5 ||
+    reRange5Plus.test(longInput) !== member5 ||
+    reRange32Star.test(longInput) !== member ||
+    reNeg32Plus.test(longInput) !== member ||
+    reFilter.test(filterInput) !== member
+  )
+    throw Error("RegExp byte class mismatch at " + byte);
+}
 print("REGEXP_EXEC_RESULT " + JSON.stringify({ checks: checks, hash: hash }));
 
 if (checks !== 8760 || hash !== 3904843604) throw Error("RegExp exec structural result changed");
