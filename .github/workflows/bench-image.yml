@@ -45,7 +45,7 @@ jobs:
       - uses: docker/setup-buildx-action@v3
 
       - name: Build amd64 benchmark image for smoke test
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           file: vm/tools/common/bench/docker/Dockerfile
@@ -135,7 +135,7 @@ jobs:
           echo "tags=${TAGS}" >> "$GITHUB_OUTPUT"
 
       - name: Build & push linux/amd64 + linux/arm64 benchmark image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           file: vm/tools/common/bench/docker/Dockerfile
