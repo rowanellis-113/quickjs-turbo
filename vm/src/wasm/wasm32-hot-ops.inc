@@ -26,6 +26,24 @@ static inline double qjs_wasm_num_to_f64(JSValue v)
     return qjs_wasm_is_int(v) ? (double)(int32_t)v : JS_VALUE_GET_FLOAT64(v);
 }
 
+static inline JSProperty *qjs_wasm_find_own_data_prop(JSObject *p, JSAtom atom)
+{
+    JSShape *sh = p->shape;
+    intptr_t h = (intptr_t)hash_atom(atom, sh->prop_hash_mask);
+    h = prop_hash_end(sh)[-h - 1];
+    JSShapeProperty *prop = get_shape_prop(sh);
+    while (h) {
+        JSShapeProperty *prs = &prop[h - 1];
+        if (likely(prs->atom == atom)) {
+            if (likely(!(prs->flags & JS_PROP_TMASK)))
+                return &p->prop[h - 1];
+            return NULL;
+        }
+        h = prs->hash_next;
+    }
+    return NULL;
+}
+
 static __attribute__((noinline)) JSValue qjs_wasm_hot_loop(QJSWasmFrame *wf)
 {
     JSRuntime *rt = wf->rt;
@@ -1664,9 +1682,8 @@ static __attribute__((noinline)) JSValue qjs_wasm_hot_loop(QJSWasmFrame *wf)
                     }
                 }
                 if (cid == JS_CLASS_OBJECT && !p->is_exotic && sidx >= 0) {
-                    JSProperty *pr;
-                    JSShapeProperty *prs = find_own_property(&pr, p, __JS_AtomFromUInt32(idx));
-                    if (likely(prs && !(prs->flags & JS_PROP_TMASK))) {
+                    JSProperty *pr = qjs_wasm_find_own_data_prop(p, __JS_AtomFromUInt32(idx));
+                    if (likely(pr != NULL)) {
                         JSValue val = qjs_wasm_dup_fast(pr->u.value);
                         qjs_wasm_free_ptr_fast(ctx, obj, p);
                         sp[-2] = val;
@@ -1696,9 +1713,8 @@ static __attribute__((noinline)) JSValue qjs_wasm_hot_loop(QJSWasmFrame *wf)
                     continue;
                 }
                 if (cid == JS_CLASS_OBJECT && !p->is_exotic && sidx >= 0) {
-                    JSProperty *pr;
-                    JSShapeProperty *prs = find_own_property(&pr, p, __JS_AtomFromUInt32(idx));
-                    if (likely(prs && !(prs->flags & JS_PROP_TMASK))) {
+                    JSProperty *pr = qjs_wasm_find_own_data_prop(p, __JS_AtomFromUInt32(idx));
+                    if (likely(pr != NULL)) {
                         sp[-1] = qjs_wasm_dup_fast(pr->u.value);
                         continue;
                     }
