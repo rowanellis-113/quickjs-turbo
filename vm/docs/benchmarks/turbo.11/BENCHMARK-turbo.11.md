@@ -1,6 +1,6 @@
 # v0.17.0-turbo.11 release benchmarks
 
-Measured December 9–10, 2026 on the `v0.17.0-turbo.11` codebase (`6508eeea` across seven platforms — Linux x86-64, AWS Graviton2 Linux ARM64, Android `arm64-v8a` static Bionic with 16 KiB `PT_LOAD`, Windows x64 MSVC `/MT`, Windows x64 MinGW GCC 13.1, Intel macOS x86-64, and WebAssembly `wasm32-wasi` across Node.js v24 WASI & Wasmtime v48.0.11 — plus Apple Silicon macOS ARM64 on `dd01b293` with PR #15 on-demand flat string growth and word-filled RegExp bitmaps) and the full 100-package Real-World npm corpus (Native Linux + macOS x86-64 + WASI). Whole-bundle compiler memory and Web Frameworks Orders carry forward their verified `v0.17.0-turbo.9` receipts under [`../turbo.9/`](../turbo.9/). All newly measured cohorts ran strictly sequentially on dedicated pinned CPU cores (P-core locked via `taskpolicy -a -t 0 -l 0` on Apple M1) with zero concurrent build or benchmark contention. See [Audit & verification summary](AUDIT-SUMMARY-turbo.11.md) for the `v0.17.0-turbo.11` verification matrix.
+Measured December 9–10, 2026 on the `v0.17.0-turbo.11` codebase (`6508eeea` across seven platforms — Linux x86-64, AWS Graviton2 Linux ARM64, Android `arm64-v8a` static Bionic with 16 KiB `PT_LOAD`, Windows x64 MSVC `/MT`, Windows x64 MinGW GCC 13.1, Intel macOS x86-64, and WebAssembly `wasm32-wasi` across Node.js v24 WASI & Wasmtime v48.0.11 — plus Apple Silicon macOS ARM64 on `dd01b293` with PR #15 on-demand flat string growth and word-filled RegExp bitmaps) and the full 100-package Real-World npm corpus (Native Linux + WASI). Whole-bundle compiler memory and Web Frameworks Orders carry forward their verified `v0.17.0-turbo.9` receipts under [`../turbo.9/`](../turbo.9/). All newly measured cohorts ran strictly sequentially on dedicated pinned CPU cores (P-core locked via `taskpolicy -a -t 0 -l 0` on Apple M1) with zero concurrent build or benchmark contention. See [Audit & verification summary](AUDIT-SUMMARY-turbo.11.md) for the `v0.17.0-turbo.11` verification matrix.
 
 | Platform | V8-v7 score ↑ | micro56 ns/op ↓ | JetStream-17 body ms ↓ | V8 peak MiB ↓ |
 | --- | ---: | ---: | ---: | ---: |
@@ -66,7 +66,7 @@ Four alternating blocks (`v0.17.0-turbo.9`, `Bellard QuickJS 2026-06-04`, stock 
 - [Android arm64-v8a](android-arm64.md) · [raw measurements](android-arm64.json)
 - [Windows x64 MSVC `/MT`](win64-msvc.md) · [raw measurements](win64-msvc.json) · [2 MiB matched-stack supplement (`turbo.9`)](../turbo.9/win64-msvc-stack2m.json)
 - [Windows x64 MinGW](win64-mingw.md) · [raw measurements](win64-mingw.json)
-- [macOS x86-64](macos-x86_64.md) · [raw measurements](macos-x86_64.json) · [macOS 100 npm report](macos-x86_64-realworld-npm100.md)
+- [macOS x86-64](macos-x86_64.md) · [raw measurements](macos-x86_64.json)
 - [macOS ARM64](macos-arm64.md) · [raw measurements](macos-arm64.json)
 - [WebAssembly wasm32 (WASI)](wasm32-wasi.md) · [raw measurements](wasm32-wasi.json)
 - [Real-World 100 npm Packages (Native + WASI)](realworld-npm100.md)

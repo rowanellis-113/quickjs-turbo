@@ -1,6 +1,6 @@
 # macOS x86-64 Native Mach-O ASM VM (`MACOS_X86_64`)
 
-The `v0.17.0-turbo.11` macOS x86-64 cohort (V8-v7, `micro56`, JetStream-17, and Real-World 100 npm Packages) was freshly measured on real Intel Mac hardware (2026-12-09, `main@6508eee`, [turbo.11/macos-x86_64.md](../../../benchmarks/turbo.11/macos-x86_64.md) · [turbo.11/macos-x86_64-realworld-npm100.md](../../../benchmarks/turbo.11/macos-x86_64-realworld-npm100.md)). The 8-platform `perf-site` cohort currently retains `v0.17.0-turbo.10` ([macos-x86_64.md](../../../benchmarks/turbo.10/macos-x86_64.md)). Release SDKs: [v0.17.0-turbo.10](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.10). Historical `v0.17.0-turbo.9`, `v0.17.0-turbo.8`, `v0.17.0-turbo.5`, and `v0.15.1` runs remain dated below.
+The `v0.17.0-turbo.11` macOS x86-64 cohort (V8-v7, `micro56`, and JetStream-17) was freshly measured on real Intel Mac hardware (2026-12-09, `main@6508eee`, [turbo.11/macos-x86_64.md](../../../benchmarks/turbo.11/macos-x86_64.md)). The 8-platform `perf-site` cohort includes this run alongside the other platforms. Historical `v0.17.0-turbo.10`, `v0.17.0-turbo.9`, `v0.17.0-turbo.8`, `v0.17.0-turbo.5`, and `v0.15.1` runs remain dated below.
 
 ## Overview
 
@@ -23,9 +23,6 @@ bash vm/tools/x86/macos/build/product-macos.sh build/macos-x86_64 out/sdk-macos-
   - **V8-v7** (4 blocks): **`2,060.6`** (`density 2,066.3`; **`+0.70%`** vs same-session `v0.17.0-turbo.10` `2,046.3`, winning `6/8` subtests including `NavierStokes +4.77%`, `Splay +2.85%`, `EarleyBoyer +1.45%`, `RegExp +0.27%`; `94.0%` of Node `v26.4.0 --jitless` `2,191.0` at `1.97×` lower peak RSS [`179.5` vs `354.0 MiB`]; `2.01×` stock NG `1,024.3` [`8/8`]; `1.71×` Bellard `1,201.8` [`8/8`]).
   - **JetStream-17** (102/102 exact compat checks + 2 bench blocks): **`148.57 ms`** (`density 148.19 ms`; **`-1.70%`** vs `v0.17.0-turbo.10` `151.14 ms` [`10/17` wins]; `1.74×` stock NG `258.94 ms` [`17/17` sweep]; `1.58×` Bellard `234.32 ms` [`17/17` sweep]; `81.8%` of Node `v26.4.0 --jitless` `121.50 ms` [`4/17` wins: `crypto`, `bigint-noble-ed25519`, `lazy-collections`, `js-tokens`] at `6.06×` lower median peak RSS [`12.08` vs `73.24 MiB`, below both stock NG `13.24 MiB` and Bellard `13.16 MiB`]; `typescript-octane` peak RSS drops `-6.2%` [`155.37 -> 145.67 MiB`, `-45.2%` below Node's `265.71 MiB`]).
   - **`micro56`** (6 blocks): **`44.52 ns/op`** (`sort_bench 0.820`, `density 44.56 ns/op`; `96.8%` of Node `43.09 ns/op`, `1.75×` stock NG `78.12`, `1.64×` Bellard `72.87`).
-- Full 5-engine **Real-World npm 100** differential & performance cohort ([turbo.11/macos-x86_64-realworld-npm100.md](../../../benchmarks/turbo.11/macos-x86_64-realworld-npm100.md) · [macos-x86_64-realworld-npm100.json](../../../benchmarks/turbo.11/macos-x86_64-realworld-npm100.json), 2 alternating blocks, serial under `caffeinate -ims`, unpinned on Darwin):
-  - **Correctness**: **`100/100`** exact digest match vs Node.js oracle for `QuickJS-Turbo`, `PORTABLE`, and `QuickJS-NG 0.17.0` (`99/100` for `Bellard 2026-06-04` — `p-queue` fails on missing `DOMException`).
-  - **Performance & Memory**: **`36.12 ms`** geomean (`1.40×` stock NG `50.45 ms` [`97/100` wins], `1.24×` Bellard `45.48 ms` [`90/99` wins], `1.07×` `PORTABLE` `38.52 ms` [`61/100` wins], `73.2%` of Node `v26.4.0 --jitless` `26.45 ms` [`20/100` wins]) at **`3.15 MiB`** median peak RSS (**`16.2×`** lower than Node's `50.97 MiB`).
 
 ### `v0.17.0-turbo.9` Alignment & Refresh (2026-12-07, `main@3081acec`, Apple Clang 15.0, Darwin 22.6.0, Core i5-7360U)
 
