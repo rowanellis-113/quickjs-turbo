@@ -3,13 +3,13 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>QuickJS-Turbo — V8 --jitless Speed, Zero JIT, 100% quickjs.h ABI</title>
+    <title>QuickJS-Turbo — V8 --jitless Speed, No JIT Required, 100% quickjs.h ABI</title>
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <link rel="shortcut icon" href="./favicon.svg" />
     <meta name="theme-color" content="#090b10" />
     <meta
       name="description"
-      content="QuickJS-Turbo brings V8 --jitless throughput to QuickJS-NG 0.17.0 with zero JIT, 0 RWX memory, and 100% quickjs.h ABI compatibility."
+      content="QuickJS-Turbo brings V8 --jitless throughput to QuickJS-NG 0.17.0 with no JIT required, 0 RWX by default, and 100% quickjs.h ABI compatibility."
     />
     <script>
       (function () {
@@ -311,9 +311,9 @@
 
           <div class="feature-grid">
             <article class="feature-card">
-              <span class="feature-tag">01 · ZERO JIT</span>
+              <span class="feature-tag">01 · 0 RWX DEFAULT</span>
               <h3>Strict W^X &amp; Full Unwind</h3>
-              <p>AOT native assembly VMs with DWARF CFI, Win64 SEH, and CET-IBT.</p>
+              <p>Native assembly register VMs with DWARF CFI, Win64 SEH, and CET-IBT.</p>
               <div class="feature-metric">PIE · NX stack · 0 RWX</div>
             </article>
 
@@ -363,7 +363,7 @@
                   <ul class="inspector-list">
                     <li>Direct <span class="mono">JSFunctionBytecode</span> → Copy-and-Patch stencils without an AST.</li>
                     <li>Zero-bridge interop with native ASM VM, baked Property ICs, and Loop OSR.</li>
-                    <li>Strictly opt-in (<span class="mono">RW → RX</span> only); default remains <span class="mono">0 RWX</span> / Zero JIT.</li>
+                    <li>Strictly opt-in (<span class="mono">RW → RX</span> only); default remains <span class="mono">0 RWX</span> (no JIT required).</li>
                   </ul>
                   <a
                     id="abi-doc-link"
