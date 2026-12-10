@@ -18,7 +18,7 @@
         document.documentElement.setAttribute("data-theme", theme);
       })();
     </script>
-    <link rel="stylesheet" href="./styles.css?v=20261209c" />
+    <link rel="stylesheet" href="./styles.css?v=20261210a" />
   </head>
   <body>
     <header class="site-header">
@@ -64,13 +64,12 @@
         <div class="container">
           <div class="hero-grid">
             <div class="hero-copy">
-              <div class="eyebrow">Zero JIT · 0 RWX · 100% quickjs.h Drop-In</div>
               <h1>
                 <span class="mono">V8 --jitless</span> speed in a
                 <span class="accent">QuickJS-sized</span> binary.
               </h1>
               <p class="hero-lead">
-                Focused on <strong>performance &amp; developer experience</strong> across Linux, Android, Windows, macOS &amp; WebAssembly — tracking unmodified QuickJS-NG <code>0.17.0</code> directly for ES standards.
+                Performance &amp; developer experience across 8 targets — tracking QuickJS-NG <code>0.17.0</code> directly for ES standards.
               </p>
 
               <div class="hero-cmd" id="hero-cmd">
@@ -115,7 +114,7 @@
                 <div>
                   <h2 class="panel-title" id="hero-title">V8-v7 Whole Score</h2>
                   <p class="panel-subtitle" id="hero-cohort">
-                    v0.17.0-turbo.10 · Linux x86-64 · Ryzen 3 3300X · CPU 2
+                    v0.17.0-turbo.11 · Linux x86-64 · Ryzen 3 3300X · CPU 2
                   </p>
                 </div>
                 <span class="badge" id="hero-badge">Higher is better</span>
@@ -167,7 +166,7 @@
             <div class="section-head">
               <div class="section-kicker">Eight-Platform Verification</div>
               <h2>Release Benchmarks</h2>
-              <p>Compare QuickJS-Turbo against Node <code>--jitless</code>, Bellard QuickJS, and stock QuickJS-NG on the same hardware.</p>
+              <p>Same-hardware comparison against Node <code>--jitless</code>, Bellard QuickJS, and QuickJS-NG.</p>
             </div>
             <div
               class="segmented-tabs platform-tabs"
@@ -188,13 +187,13 @@
             <div class="section-head">
               <div class="section-kicker">WebAssembly · WASM32_TURBO</div>
               <h2>WebAssembly · wasm32</h2>
-              <p>A dedicated WebAssembly interpreter for Wasmtime, Node WASI, and browser sandboxes — fast out of the box with zero runtime flags.</p>
+              <p>Dedicated Wasm interpreter for Wasmtime, Node WASI, and browsers — zero runtime flags.</p>
             </div>
             <div style="display:flex; gap:8px; align-items:center">
               <button type="button" class="btn btn-primary btn-sm" id="wasm-open-tab">WASM Tab</button>
               <a
                 class="btn btn-secondary btn-sm mono"
-                href="https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.10/wasm32-wasi.md"
+                href="https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.11/wasm32-wasi.md"
                 target="_blank"
                 rel="noopener"
                 >Report ↗</a
@@ -213,7 +212,7 @@
               <div class="section-kicker">Real-World Ecosystem · Pure JS/TS Libraries</div>
               <h2>Real-World JS · 100 npm Packages</h2>
               <p id="rw-subtitle">
-                100 popular pure-JS/TS npm libraries — every output verified bit-for-bit against Node.js, alongside real upstream test suites.
+                100 pure-JS/TS npm libraries verified bit-for-bit against Node.js, plus 9 upstream test suites.
               </p>
             </div>
             <div class="rw-controls">
@@ -259,7 +258,7 @@
               <div class="section-kicker">Compiler &amp; Source Footprint</div>
               <h2>Whole-Bundle Compile Memory</h2>
               <p id="cm-subtitle">
-                How much heap memory stays allocated right after compiling real-world JavaScript bundles.
+                Live heap retained right after compiling real JS bundles.
               </p>
             </div>
             <a
@@ -307,7 +306,7 @@
           <div class="section-head">
             <div class="section-kicker">Engine Design</div>
             <h2>Built for Production Embedding</h2>
-            <p>Focused on performance &amp; developer experience — isolated in <code>vm/</code> so ES standards track upstream QuickJS-NG with low-cost syncs.</p>
+            <p>Isolated in <code>vm/</code> over unmodified QuickJS-NG root files for fast upstream syncs.</p>
           </div>
 
           <div class="feature-grid">
@@ -334,8 +333,8 @@
 
             <article class="feature-card">
               <span class="feature-tag">04 · DX &amp; UPSTREAM SYNC</span>
-              <h3>Drop-In ABI &amp; Low-Coupling Overlay</h3>
-              <p>100% <code>quickjs.h</code> drop-in, Chrome DevTools CDP, and byte-identical QuickJS-NG root files for fast upstream syncs.</p>
+              <h3>Drop-In ABI &amp; DevTools</h3>
+              <p>100% <code>quickjs.h</code> drop-in, built-in Chrome DevTools CDP, and clean upstream syncs.</p>
               <div class="feature-metric">
                 <a href="https://github.com/rowanellis-113/quickjs-turbo/actions/workflows/test262.yml" target="_blank" rel="noopener">
                   8-Platform CI, Stability &amp; Test262 ↗
@@ -418,6 +417,6 @@
       </div>
     </footer>
 
-    <script type="module" src="./app.js?v=20261209c"></script>
+    <script type="module" src="./app.js?v=20261210a"></script>
   </body>
 </html>

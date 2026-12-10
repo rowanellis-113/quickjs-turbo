@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updatedAt": "2026-12-09",
+  "updatedAt": "2026-12-10",
   "latestVersion": "v0.17.0-turbo.11",
   "benchmarkCohort": "v0.17.0-turbo.11",
   "sourceRef": "6508eeea",
@@ -45,7 +45,7 @@
       "id": "v8v7",
       "tab": "V8-v7",
       "title": "V8-v7 Throughput (Single-Core)",
-      "subtitle": "v0.17.0-turbo.10 · Linux x86-64 · Ryzen 3 3300X · CPU 2",
+      "subtitle": "v0.17.0-turbo.11 · Linux x86-64 · Ryzen 3 3300X · CPU 2",
       "badge": "Higher is better",
       "higherIsBetter": true,
       "unit": "",
@@ -81,7 +81,7 @@
       "id": "micro56",
       "tab": "micro56",
       "title": "micro56 Geomean (56 Cases)",
-      "subtitle": "v0.17.0-turbo.10 · Linux x86-64 · Ryzen 3 3300X · CPU 2",
+      "subtitle": "v0.17.0-turbo.11 · Linux x86-64 · Ryzen 3 3300X · CPU 2",
       "badge": "Lower is better",
       "higherIsBetter": false,
       "unit": " ns",
@@ -117,7 +117,7 @@
       "id": "js17",
       "tab": "JetStream-17",
       "title": "JetStream-17 Geomean (17 Workloads)",
-      "subtitle": "v0.17.0-turbo.10 · Linux x86-64 · Ryzen 3 3300X · CPU 2",
+      "subtitle": "v0.17.0-turbo.11 · Linux x86-64 · Ryzen 3 3300X · CPU 2",
       "badge": "Lower is better",
       "higherIsBetter": false,
       "unit": " ms",
@@ -153,7 +153,7 @@
       "id": "rss",
       "tab": "Memory (RSS)",
       "title": "V8-v7 Peak Memory (RSS)",
-      "subtitle": "v0.17.0-turbo.10 · Linux x86-64 · Ryzen 3 3300X · CPU 2",
+      "subtitle": "v0.17.0-turbo.11 · Linux x86-64 · Ryzen 3 3300X · CPU 2",
       "badge": "Lower is better",
       "higherIsBetter": false,
       "unit": " MiB",
@@ -649,7 +649,7 @@
       "peakRssKiB": 176158.0,
       "ratioVsNg": 2.032004208598327,
       "ratioVsV8": 102.12430559272818,
-      "summary": "Native Turbo VM & WASM32_TURBO sanitizer/GC hardening, RegExp 8-bit specialization, CDP/module/bytecode-reader security closures, and GHCR multi-arch runtime Docker image: -0.47% to -3.58% JetStream-17 across all 5 same-host cohorts.",
+      "summary": "Native VM & WASM32 sanitizers (#14), Wave 1–8B & RegExp/M1 optimizations (#13, #15), GHCR multi-arch Docker image, and security/packaging closures: -0.47% to -3.58% JetStream-17 across all 5 same-host cohorts.",
       "highlights": [
         "V8-v7 1.67× Bellard QuickJS 2026-06-04 (102.1% of Node --jitless)",
         "micro56 35.25 ns/op · JetStream-17 124.74 ms"
@@ -805,7 +805,7 @@
           "speedup": 1.5147371744971534
         }
       ],
-      "note": "December 6, 2026 (commit 80f3ca32). Six configurations ran in alternating forward and reverse order. The controls include turbo.8 and turbo.10 density. All Node runs used --jitless. The linked report includes sorting, all workload medians, raw samples and executable hashes.",
+      "note": "Dec 9, 2026 (6508eeea, Ryzen 3 3300X, CPU 2). Six configurations ran serially in alternating order, including turbo.10 and turbo.11 density; Node v24.13.0 used --jitless.",
       "jetstream17": {
         "title": "JetStream-17 workloads (Linux x86-64)",
         "subtitle": "Body time in milliseconds · lower is better",
@@ -1071,7 +1071,7 @@
           "speedup": 1.449947569924495
         }
       ],
-      "note": "December 6, 2026 (commit 80f3ca32). Six configurations ran in alternating forward and reverse order. The controls include turbo.8 and turbo.10 density. All Node runs used --jitless. The linked report includes sorting, all workload medians, raw samples and executable hashes.",
+      "note": "Dec 9, 2026 (6508eeea, AWS Graviton2, CPU 1). Six configurations ran serially in alternating order, including turbo.10 and turbo.11 density; Node used --jitless.",
       "jetstream17": {
         "title": "JetStream-17 workloads (Linux ARM64)",
         "subtitle": "Body time in milliseconds · lower is better",
@@ -1343,7 +1343,7 @@
           "speedup": 1.1298536393361018
         }
       ],
-      "note": "Post-v0.17.0-turbo.9 dev snapshot (80f3ca32), measured 2026-12-06 natively on AWS Graviton2 (CPU 1, ASLR=2, zero QEMU) via static Bionic API 29 CLI (NDK r27c Clang 18.0.3, PIC-safe TLS, zero x18, 16 KiB PT_LOAD). Excludes Node --jitless. Hybrid GC RSS fix is integrated in 80f3ca32: full-batch JS-17 max RSS is 146.10 MiB (down -28.4% from 203.93 MiB pre-fix).",
+      "note": "Dec 9, 2026 (6508eeea), native static Bionic API 29 CLI (NDK r27c, 16 KiB PT_LOAD) on AWS Graviton2 CPU 1 without QEMU or Node --jitless. Full-batch JS-17 max RSS is 136.9 MiB.",
       "jetstream17": {
         "title": "JetStream-17 Application Suite",
         "subtitle": "Static Bionic NDK r27c API 29 (16 KiB PT_LOAD, 6508eeea) on AWS Graviton2 CPU 1 — 1.53× Stock NG across all 17 cases",
@@ -1607,7 +1607,7 @@
           "speedup": 1.6434525338363877
         }
       ],
-      "note": "December 5, 2026. Six configurations ran in alternating forward and reverse order. The controls include turbo.8 and turbo.9 density. All Node runs used --jitless. The linked report includes sorting, all workload medians, raw samples and executable hashes.",
+      "note": "Dec 9, 2026 (6508eeea, MSVC /MT, Ryzen 3 3300X, CPU 2). Six configurations ran serially in alternating order, including turbo.10 and turbo.11 density; Node used --jitless.",
       "jetstream17": {
         "title": "JetStream-17 workloads (Windows x64 · MSVC /MT)",
         "subtitle": "Body time in milliseconds · lower is better · Stock NG passed 16/17 at its default stack limit. Both engines passed 17/17 with 2 MiB (Turbo 137.49 ms, stock NG 286.50 ms).",
@@ -1873,7 +1873,7 @@
           "speedup": 1.7189390159112061
         }
       ],
-      "note": "December 6, 2026 (commit 80f3ca32). Six configurations ran in alternating forward and reverse order. The controls include turbo.8 and turbo.10 density. All Node runs used --jitless. The linked report includes sorting, all workload medians, raw samples and executable hashes.",
+      "note": "Dec 9, 2026 (6508eeea, MinGW GCC 13.1, Ryzen 3 3300X, CPU 2). Six configurations ran serially in alternating order, including turbo.10 and turbo.11 density; Node used --jitless.",
       "jetstream17": {
         "title": "JetStream-17 workloads (Windows x64 · MinGW)",
         "subtitle": "Body time in milliseconds · lower is better",
@@ -2140,7 +2140,7 @@
           "speedup": 1.5771562621074506
         }
       ],
-      "note": "December 7, 2026 on real Intel MacBookPro14,1 (Core i5-7360U, Darwin 22.6.0, Apple Clang 15.0, main@3081acec). Six configurations ran serially in alternating forward and reverse order under caffeinate -ims with Darwin THREAD_AFFINITY_POLICY core pinning (tag 1). The controls include turbo.8 and turbo.10 density; Bellard QuickJS 2026-06-04 was built with -O3 -DNDEBUG and all Node v26.4.0 runs used --jitless. Hybrid GC RSS bounding cuts typescript-octane peak RSS from 230.6 to 162.2 MiB (-29.6%).",
+      "note": "Dec 9, 2026 (6508eeea, MacBookPro14,1 Core i5-7360U, Apple Clang 15.0). Six configurations ran serially in alternating order under caffeinate -ims; Node v26.4.0 used --jitless.",
       "jetstream17": {
         "title": "JetStream-17 workloads (macOS x86-64)",
         "subtitle": "Body time in milliseconds · lower is better",
@@ -2417,7 +2417,7 @@
           "speedup": 1.6707586569686876
         }
       ],
-      "note": "December 10, 2026 on Apple Silicon (iMac21,2 · Apple M1 · Darwin 25.5.0 · Apple Clang 14.0.3, commit dd01b293). Five configurations (turbo.11 default, turbo.11 density, stock QuickJS-NG 0.17.0, Bellard QuickJS 2026-06-04 built with -O3 -DNDEBUG, and Node v20.10.0 --jitless) ran in alternating forward and reverse order under caffeinate -ims with Performance-core locking (taskpolicy -a -t 0 -l 0). Turbo beat Node --jitless on V8-v7 (+7.9%), micro56 (1.42×), JetStream-17 warm (101.1%, 8/17), and cold starts (+4.3%) while cutting V8-v7 peak RSS to 162.3 MiB (-16.2 MiB vs main@37473c5) and using 7.3× lower median JetStream peak RSS (10.06 MiB vs 73.74 MiB Node).",
+      "note": "Dec 10, 2026 (dd01b293, Apple M1 iMac21,2, Apple Clang 14.0.3, P-core locked). Five configurations ran serially in alternating order; V8-v7 peak RSS drops to 162.3 MiB (-16.2 MiB vs main@37473c5).",
       "jetstream17": {
         "title": "JetStream-17 workloads (macOS ARM64)",
         "subtitle": "Body time in milliseconds · lower is better",
@@ -3026,7 +3026,7 @@
           }
         ]
       },
-      "note": "Commit 80f3ca32 (measured 2026-12-07 on Ryzen 3 3300X WSL2 CPU 2). All four engines compiled with identical wasi-sdk-34 Clang 23.1.0 -O3 -DNDEBUG and 1 MiB WASI stack (-Wl,-z,stack-size=1048576). Binary sizes measured through identical pipeline: llvm-strip -> wasm-opt --all-features -Oz (Binaryen 134) -> GNU gzip 1.12 -n -9 (TURBO raw 1,997,267 B SHA-256 5b1dfabc0933...; PORTABLE raw 1,915,428 B SHA-256 1a32435acce5...; -Oz+gz delta +15,121 B = +14.8 KiB / +3.0%). qjs_wasm_hot_loop has 18,714 WAT lines, 0 $__stack_pointer refs, and 158 direct call + 1 call_indirect. Compile-time downgrade to PORTABLE is supported via -DQJS_WASM_TAILCALL=OFF (CMake) or -DQJS_WASM_TAILCALL=0 (C preprocessor, including zero-Python Pregen bundles; QJS_GetTurboInfo reports C_FALLBACK/0). micro56 reports the tests/microbench.js total sum (ns), distinct from native per-case geomean (ns/op). Bellard 2026-06-04 links a minimal WASI host runner without quickjs-libc/repl/standalone."
+      "note": "Dec 9, 2026 (6508eeea, wasi-sdk-34 Clang 23.1.0 -O3, Ryzen 3 3300X WSL2 CPU 2). WASM32_TURBO adds +13.7 KiB (+2.8%) -Oz+gz and +4 Wasm pages (+0.25 MiB) vs PORTABLE; downgrade via -DQJS_WASM_TAILCALL=OFF or -DQJS_WASM_TAILCALL=0."
     }
   },
   "compilerMemory": {

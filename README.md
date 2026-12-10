@@ -120,7 +120,7 @@ cmake --build build/wasi --target qjs_exe --parallel
 
 ## Real-World JS · 100 npm Packages
 
-Beyond synthetic benchmarks, we run **100 popular pure-JS/TS npm libraries** (parsers, routers, schemas, Markdown, crypto, state, compression) and verify every output bit-for-bit against Node.js. Here is how QuickJS-Turbo performs natively on Linux:
+**100 popular pure-JS/TS npm libraries** verified bit-for-bit against Node.js — Native Linux:
 
 <a href="https://rowanellis-113.github.io/quickjs-turbo/#realworld">
   <picture>
@@ -133,7 +133,7 @@ Beyond synthetic benchmarks, we run **100 popular pure-JS/TS npm libraries** (pa
 <details>
 <summary>Native 12-category breakdown (Turbo / PORTABLE / Bellard / NG) &amp; 9 upstream suites (55,133 PASS)</summary>
 
-**Native (Linux x86-64, GCC 13.3, CPU 2, `6508eeea`) · 100 pure JS/TS npm libraries · 100/100 digest match vs Node oracle · `17.3 MiB` median peak RSS (parity across all 4 engines)**
+**Native (Linux x86-64, GCC 13.3, CPU 2, `6508eeea`) · 100 npm libraries · 100/100 match vs Node · `17.2 MiB` median peak RSS**
 
 | Category | N | Turbo ms ↓ | PORTABLE ms ↓ | Bellard ms ↓ | NG ms ↓ | Turbo vs NG ↑ | Turbo vs Bel ↑ |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -159,7 +159,7 @@ Unmodified Tier-1 upstream test suites: **9/9 PASS** (`55,133` assertions across
 
 <br />
 
-The exact same 100 npm workloads, compiled to WebAssembly (`WASI`) and run on both Wasmtime and Node.js:
+Same 100 libraries on WebAssembly (`WASI`, Wasmtime 48 & Node v24):
 
 <a href="https://rowanellis-113.github.io/quickjs-turbo/#realworld">
   <picture>
@@ -198,12 +198,10 @@ The exact same 100 npm workloads, compiled to WebAssembly (`WASI`) and run on bo
 
 ## Highlights
 
-QuickJS-Turbo focuses on **performance and developer experience** — ECMAScript standards and language compatibility track upstream [QuickJS-NG](https://github.com/quickjs-ng/quickjs) directly.
-
 - **Zero JIT, `0 RWX`** — AOT native assembly VMs with DWARF CFI, Win64 SEH, and CET-IBT.
-- **Lean Memory** — Shared source slabs and hybrid GC keep memory ~3× below Node.
-- **Developer Experience** — 100% `quickjs.h` drop-in, Chrome DevTools / CDP inspector, and prebuilt SDKs across 8 targets.
-- **Low-Coupling Upstream Sync** — All Turbo code stays isolated in `vm/` over byte-identical QuickJS-NG root files, keeping upstream rebases fast and low-cost.
+- **Lean Memory** — Shared source slabs and hybrid GC keep peak memory ~3× below Node.
+- **Developer Experience** — Drop-in `quickjs.h` ABI, built-in Chrome DevTools (CDP), and prebuilt SDKs across 8 targets.
+- **Low-Coupling Upstream Sync** — All Turbo code stays in `vm/` over unmodified QuickJS-NG root files.
 
 ## Platforms
 
@@ -218,7 +216,7 @@ QuickJS-Turbo focuses on **performance and developer experience** — ECMAScript
 | WebAssembly | `wasm32` | `WASM32_TURBO` | WASI SDK, Emscripten |
 | Other / Fallback | Any | `PORTABLE` | Auto-fallback (other ABIs, shared, TSan/MSan, GC stress) |
 
-> **Sanitizers & Hybrid GC**: Native ASM VMs support ASan/UBSan + `QJS_ASAN_POISON_ARENA=ON` via `-DQJS_SANITIZE_NATIVE_VM=ON` (and `WASM32_TURBO` runs UBSan-trap directly under `AUTO`); default ASan/UBSan without that flag, plus TSan/MSan and `FORCE_GC_AT_MALLOC`, auto-route to `PORTABLE` (see [STABILITY-TESTING.md](vm/docs/architecture/common/STABILITY-TESTING.md)).
+> **Sanitizers**: Native ASM VMs support ASan/UBSan + arena poisoning via `-DQJS_SANITIZE_NATIVE_VM=ON` (`WASM32_TURBO` supports UBSan-trap under `AUTO`); TSan/MSan and `FORCE_GC_AT_MALLOC` auto-route to `PORTABLE` ([STABILITY-TESTING.md](vm/docs/architecture/common/STABILITY-TESTING.md)).
 
 ## Quick Start
 
@@ -240,7 +238,7 @@ docker run --rm -p 127.0.0.1:9229:9229 -v "${PWD}:/work" \
   ghcr.io/rowanellis-113/quickjs-turbo --inspect-brk=0.0.0.0:9229 app.js
 ```
 
-> **Tip**: On Linux hosts, pass `-u "$(id -u):$(id -g)"` if your script writes files back into `/work`. To emit C bytecode source via `qjsc`, pass `-c -o` explicitly (`docker run --rm --entrypoint /usr/local/bin/qjsc -v "${PWD}:/work" ghcr.io/rowanellis-113/quickjs-turbo -c -o /work/app.c /work/app.js`) — the distroless runtime image omits a C compiler toolchain and headers, so invoking `qjsc` without `-c` cannot link a native binary inside the container.
+> **Tip**: On Linux, add `-u "$(id -u):$(id -g)"` when writing files to `/work`. The distroless image omits a C compiler, so invoke `qjsc` with `-c -o` to emit C bytecode (`docker run --rm --entrypoint /usr/local/bin/qjsc -v "${PWD}:/work" ghcr.io/rowanellis-113/quickjs-turbo -c -o /work/app.c /work/app.js`).
 
 ### Prebuilt SDKs &amp; Build from Source
 
@@ -257,7 +255,7 @@ Embed via `add_subdirectory(vendor/quickjs-turbo/vm)` or `find_package(quickjs-t
 target_link_libraries(my_app PRIVATE quickjs-turbo::qjs)
 ```
 
-> **Native VM activation checklist**: `QJS_FRAME_BACKEND=AUTO` (default) falls back to `PORTABLE` C when `BUILD_SHARED_LIBS=ON`, when using a non-`Ninja` generator without `QJS_USE_PREGEN_ASM=ON` (Linux/macOS/Android), or when `NDEBUG` is absent (e.g., default `Debug` on macOS/Android). Call `QJS_GetTurboInfo(rt, &info)` at startup (or inspect `build/.../interpreter-backend.json`) to verify `backend_name` is the expected native backend.
+> **Backend check**: `AUTO` falls back to `PORTABLE` for shared builds, Debug builds (no `NDEBUG`), or non-Ninja generators without `QJS_USE_PREGEN_ASM=ON`. Verify `backend_name` via `QJS_GetTurboInfo(rt, &info)` or `interpreter-backend.json`.
 
 <details>
 <summary>Platform wrappers, static CRT (/MT), density API &amp; offline Pregen builds</summary>
@@ -292,7 +290,7 @@ QJS_SetTurboDefaults(&opts);
 
 ## Reproduce Benchmarks
 
-Want to verify these results on your own machine? Run one command with Docker (all toolchains plus offline `V8-v7`, `JetStream`, and 100 npm corpora pre-installed), or run the built-in Python bootstrapper directly on Linux, macOS, or Windows:
+Reproduce locally via Docker (toolchains + offline corpora pre-installed) or the Python bootstrapper:
 
 ```sh
 # Docker — zero local setup (quick micro56 ~30s, or full V8-v7 + JetStream + 100 npm Native & WASI)
@@ -328,15 +326,15 @@ Also ships [`.devcontainer/devcontainer.json`](.devcontainer/devcontainer.json) 
 
 ## Chrome DevTools Inspector
 
-Enabled out of the box in the `ghcr.io/rowanellis-113/quickjs-turbo` Docker image (`docker run --rm -p 127.0.0.1:9229:9229 -v "${PWD}:/work" ghcr.io/rowanellis-113/quickjs-turbo --inspect-brk=0.0.0.0:9229 app.js`), and opt-in for source builds / prebuilt Release SDKs via `-DQJS_DEBUGGER=ON` (`qjs --inspect-brk app.js`, then attach Chrome DevTools; [CDP guide](vm/docs/architecture/common/CDP-DEBUGGING.md) · [WASI / `quickjs-wasi` CDP guide](vm/docs/architecture/wasm/WASM32-TURBO.md#chrome-devtools-protocol-cdp--quickjs-wasi-integration)).
+Built into the GHCR Docker image (`-p 127.0.0.1:9229:9229 ... --inspect-brk=0.0.0.0:9229 app.js`), and opt-in for source/SDK builds via `-DQJS_DEBUGGER=ON` (`qjs --inspect-brk app.js`). See [CDP guide](vm/docs/architecture/common/CDP-DEBUGGING.md) · [WASI CDP guide](vm/docs/architecture/wasm/WASM32-TURBO.md#chrome-devtools-protocol-cdp--quickjs-wasi-integration).
 
 | Target | Serverless `qjs-cdp-core` | Built-in `qjs-cdp` (`--inspect`) | Notes |
 | --- | :---: | :---: | --- |
-| **Linux / Windows / macOS** (`x86-64`, `ARM64`, `PORTABLE`) | ✅ | ✅ | CI-verified with real Chrome DevTools (`debugger.yml`); Windows `/MT` dynamically loads `ws2_32` |
-| **Android NDK / iOS** (`ANDROID_ARM64`, Apple `ARM64`, `PORTABLE`) | ✅ | ✅ | Opt-in via `-DQJS_DEBUGGER=ON` (`build_android_ndk.py --debugger ON`) |
-| **WebAssembly** (`WASM32_TURBO` / `PORTABLE`, WASI & Emscripten) | ✅ | ⚠️ Host-bridged\* | Includes `qjs-wasi-cdp` bridge; CI-verified on Wasmtime 48 + Node WASI (`debugger.yml`) |
+| **Linux / Windows / macOS** (`x86-64`, `ARM64`, `PORTABLE`) | ✅ | ✅ | Verified with Chrome DevTools (`debugger.yml`); Windows dynamically loads `ws2_32` |
+| **Android NDK / iOS** (`ANDROID_ARM64`, Apple `ARM64`, `PORTABLE`) | ✅ | ✅ | Opt-in via `-DQJS_DEBUGGER=ON` |
+| **WebAssembly** (`WASM32_TURBO` / `PORTABLE`, WASI & Emscripten) | ✅ | ⚠️ Host-bridged\* | Includes `qjs-wasi-cdp`; verified on Wasmtime 48 + Node WASI |
 
-<sub>\* WASI Preview 1 and browser sandboxes cannot open `listen()` TCP sockets inside the guest, so `qjs-cdp` compiles as a stub on `__wasi__` / `__EMSCRIPTEN__`. Embedders such as `quickjs-wasi`, Wasmtime hosts, or Web Worker + `SharedArrayBuffer` hosts bridge WebSocket messages directly into `quickjs-turbo::qjs-wasi-cdp` / `qjs-cdp-core` for full breakpoints, stepping, frame eval, and heap snapshots.</sub>
+<sub>\* WASI/browser guests cannot open `listen()` sockets; hosts bridge WebSocket messages into `quickjs-turbo::qjs-wasi-cdp` / `qjs-cdp-core` for full breakpoints, stepping, eval, and heap snapshots.</sub>
 
 ![Chrome DevTools Inspector](vm/docs/architecture/common/assets/cdp-inspector.webp)
 
