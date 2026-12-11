@@ -3697,6 +3697,254 @@ static void test_audit_cdp_regressions(void)
 #endif
 }
 
+/* ============================================================================
+ * Test 11: 2026-12-11 Audit Regressions (SEC-1, SEC-2, BUG-1, BUG-2, BUG-3)
+ * ============================================================================ */
+
+static void test_audit_2026_12_11_regressions(void)
+{
+    /* BUG-1, BUG-2, BUG-3: Protocol & RemoteObject regressions (also runs on WASI). */
+    {
+        JSRuntime *rt = JS_NewRuntime();
+        JSContext *ctx = JS_NewContext(rt);
+        MemHarness h;
+        QJSCdpSession *s;
+        const char *resp;
+        char oid[128], sid[64], cmd[512];
+        JSValue r;
+
+        harness_init(&h);
+        s = QJS_CdpCreate(ctx, harness_send_cb, harness_pump_cb, &h);
+        CHECK(s != NULL && QJS_CdpOnClientConnected(s) == 0, "T11 connect");
+        (void)dispatch_and_get(s, &h, 1, "{\"id\":1,\"method\":\"Runtime.enable\"}");
+        (void)dispatch_and_get(s, &h, 2, "{\"id\":2,\"method\":\"Debugger.enable\"}");
+
+        /* BUG-1: accessorPropertiesOnly:true must NOT expose prototype getter shadowed by own data prop. */
+        harness_clear_msgs(&h);
+        r = eval_ok(ctx,
+                    "const __p = { get x() { return 1; }, get y() { return 2; } };"
+                    "const __o = Object.create(__p);"
+                    "Object.defineProperty(__o, 'x', { value: 42, enumerable: true, "
+                    "configurable: true, writable: true });"
+                    "globalThis.__t11_obj = __o;",
+                    "t11_bug1.js");
+        JS_FreeValue(ctx, r);
+        {
+            const char *ev = harness_find_event(&h, "Debugger.scriptParsed");
+            CHECK(ev != NULL && extract_json_field_str(ev, "scriptId", sid, sizeof(sid)),
+                  "T11 scriptParsed id");
+        }
+        resp = dispatch_and_get(s, &h, 3,
+                                "{\"id\":3,\"method\":\"Runtime.evaluate\","
+                                "\"params\":{\"expression\":\"globalThis.__t11_obj\"}}");
+        CHECK(resp != NULL && extract_json_field_str(resp, "objectId", oid, sizeof(oid)),
+              "T11 BUG-1 objectId");
+        snprintf(cmd, sizeof(cmd),
+                 "{\"id\":4,\"method\":\"Runtime.getProperties\","
+                 "\"params\":{\"objectId\":\"%s\",\"ownProperties\":false,"
+                 "\"accessorPropertiesOnly\":true}}",
+                 oid);
+        resp = dispatch_and_get(s, &h, 4, cmd);
+        CHECK(resp != NULL && strstr(resp, "\"name\":\"y\"") != NULL &&
+                  strstr(resp, "\"name\":\"x\"") == NULL,
+              "T11 BUG-1 own data property shadows prototype accessor");
+
+        /* BUG-2: INT_MAX lineNumber/columnNumber must return -32602 without signed overflow UB. */
+        resp = dispatch_and_get(s, &h, 5,
+                                "{\"id\":5,\"method\":\"Debugger.setBreakpointByUrl\","
+                                "\"params\":{\"url\":\"t11_bug1.js\",\"lineNumber\":2147483647}}");
+        CHECK(resp != NULL && strstr(resp, "-32602") != NULL,
+              "T11 BUG-2 setBreakpointByUrl rejects INT_MAX lineNumber");
+        resp = dispatch_and_get(
+            s, &h, 6,
+            "{\"id\":6,\"method\":\"Debugger.setBreakpointByUrl\","
+            "\"params\":{\"url\":\"t11_bug1.js\",\"lineNumber\":0,\"columnNumber\":2147483647}}");
+        CHECK(resp != NULL && strstr(resp, "-32602") != NULL,
+              "T11 BUG-2 setBreakpointByUrl rejects INT_MAX columnNumber");
+        snprintf(cmd, sizeof(cmd),
+                 "{\"id\":7,\"method\":\"Debugger.setBreakpoint\","
+                 "\"params\":{\"location\":{\"scriptId\":\"%s\",\"lineNumber\":2147483647}}}",
+                 sid);
+        resp = dispatch_and_get(s, &h, 7, cmd);
+        CHECK(resp != NULL && strstr(resp, "-32602") != NULL,
+              "T11 BUG-2 setBreakpoint rejects INT_MAX lineNumber");
+        snprintf(cmd, sizeof(cmd),
+                 "{\"id\":8,\"method\":\"Debugger.getPossibleBreakpoints\","
+                 "\"params\":{\"start\":{\"scriptId\":\"%s\",\"lineNumber\":2147483647}}}",
+                 sid);
+        resp = dispatch_and_get(s, &h, 8, cmd);
+        CHECK(resp != NULL && strstr(resp, "-32602") != NULL,
+              "T11 BUG-2 getPossibleBreakpoints rejects INT_MAX start.lineNumber");
+        snprintf(cmd, sizeof(cmd),
+                 "{\"id\":9,\"method\":\"Debugger.getPossibleBreakpoints\","
+                 "\"params\":{\"start\":{\"scriptId\":\"%s\",\"lineNumber\":-1}}}",
+                 sid);
+        resp = dispatch_and_get(s, &h, 9, cmd);
+        CHECK(resp != NULL && strstr(resp, "-32602") != NULL,
+              "T11 BUG-2 getPossibleBreakpoints rejects negative start.lineNumber");
+        snprintf(cmd, sizeof(cmd),
+                 "{\"id\":10,\"method\":\"Debugger.getPossibleBreakpoints\","
+                 "\"params\":{\"start\":{\"scriptId\":\"%s\",\"lineNumber\":0},"
+                 "\"end\":{\"scriptId\":\"%s\",\"lineNumber\":2147483647}}}",
+                 sid, sid);
+        resp = dispatch_and_get(s, &h, 10, cmd);
+        CHECK(resp != NULL && strstr(resp, "-32602") != NULL,
+              "T11 BUG-2 getPossibleBreakpoints rejects INT_MAX end.lineNumber");
+
+        /* BUG-3: Frozen console / non-writable globalThis.console must not leak pending exception. */
+        r = eval_ok(ctx,
+                    "Object.defineProperty(globalThis, 'console', {"
+                    "  value: Object.freeze({ log() {} }), writable: false, configurable: false"
+                    "});",
+                    "t11_bug3a.js");
+        JS_FreeValue(ctx, r);
+        CHECK(QJS_CdpInstallConsoleHooks(s, QJS_CDP_CONSOLE_WRAP_EXISTING |
+                                                QJS_CDP_CONSOLE_INSTALL_MISSING) == 0,
+              "T11 BUG-3a install on frozen console succeeds");
+        CHECK(!JS_HasException(ctx), "T11 BUG-3a no leaked exception on frozen console");
+
+        QJS_CdpOnClientDisconnected(s);
+        QJS_CdpDestroy(s);
+        harness_free(&h);
+        JS_FreeContext(ctx);
+        JS_FreeRuntime(rt);
+    }
+
+    /* BUG-3b: Non-writable non-object globalThis.console must not leak pending exception. */
+    {
+        JSRuntime *rt = JS_NewRuntime();
+        JSContext *ctx = JS_NewContext(rt);
+        MemHarness h;
+        QJSCdpSession *s;
+        JSValue r = eval_ok(ctx,
+                            "Object.defineProperty(globalThis, 'console', {"
+                            "  value: 123, writable: false, configurable: false"
+                            "});",
+                            "t11_bug3b.js");
+        JS_FreeValue(ctx, r);
+        harness_init(&h);
+        s = QJS_CdpCreate(ctx, harness_send_cb, harness_pump_cb, &h);
+        CHECK(QJS_CdpInstallConsoleHooks(s, QJS_CDP_CONSOLE_WRAP_EXISTING |
+                                                QJS_CDP_CONSOLE_INSTALL_MISSING) == 0,
+              "T11 BUG-3b install on non-writable globalThis.console");
+        CHECK(!JS_HasException(ctx),
+              "T11 BUG-3b no leaked exception on non-writable globalThis.console");
+        QJS_CdpDestroy(s);
+        harness_free(&h);
+        JS_FreeContext(ctx);
+        JS_FreeRuntime(rt);
+    }
+
+#if !defined(__EMSCRIPTEN__) && !defined(__wasi__)
+    /* SEC-1 & SEC-2: Live loopback HTTP server security tests (NUL bypass, dup Host, idle reap). */
+    {
+        JSRuntime *rt = JS_NewRuntime();
+        JSContext *ctx = JS_NewContext(rt);
+        QJSCdpServerOptions opts;
+        QJSCdpSession *s;
+        uint16_t port;
+        const char *uuid;
+
+        CHECK(test_net_init() == 0, "T11 net init");
+        QJS_CdpServerOptionsInit(&opts);
+        opts.host = "127.0.0.1";
+        opts.port = 0;
+        opts.silent_banner = 1;
+        s = QJS_CdpStartServer(ctx, &opts);
+        CHECK(s != NULL, "T11 server started");
+        if (s != NULL) {
+            port = QJS_CdpGetBoundPort(s);
+            uuid = QJS_CdpGetUuid(s);
+
+            /* SEC-1a: Embedded NUL byte before forbidden Origin must return 400 (NOT 101!). */
+            {
+                test_sock_t sock = test_connect_v4("127.0.0.1", port);
+                CHECK(sock != TEST_INVALID_SOCK, "T11 SEC-1a connect");
+                if (sock != TEST_INVALID_SOCK) {
+                    char req[512];
+                    char resp[512];
+                    int n1 = snprintf(req, sizeof(req),
+                                      "GET /%s HTTP/1.1\r\n"
+                                      "Host: 127.0.0.1:%" PRIu16 "\r\n"
+                                      "Upgrade: websocket\r\n"
+                                      "Connection: Upgrade\r\n"
+                                      "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+                                      "X-Pad: ",
+                                      uuid, port);
+                    int n2;
+                    size_t total;
+                    req[n1] = '\0';
+                    n2 = snprintf(req + n1 + 1, sizeof(req) - (size_t)(n1 + 1),
+                                  "\r\nOrigin: https://evil.example\r\n\r\n");
+                    total = (size_t)n1 + 1u + (size_t)n2;
+                    CHECK(test_send_all(sock, (const uint8_t *)req, total) == 0, "T11 SEC-1a send");
+                    {
+#if defined(_WIN32)
+                        int nr = g_tws2.recv(sock, resp, (int)(sizeof(resp) - 1), 0);
+#else
+                        int nr = (int)recv(sock, resp, sizeof(resp) - 1, 0);
+#endif
+                        CHECK(nr > 0, "T11 SEC-1a recv");
+                        if (nr > 0) {
+                            resp[nr] = '\0';
+                            CHECK(strstr(resp, "400 Bad Request") != NULL &&
+                                      strstr(resp, "101 Switching Protocols") == NULL,
+                                  "T11 SEC-1a embedded NUL rejected with 400");
+                        }
+                    }
+                    test_close(sock);
+                }
+            }
+
+            /* SEC-1b: Duplicate Host headers must return 400 Bad Request. */
+            {
+                char req[256], resp[512];
+                int nr;
+                snprintf(req, sizeof(req),
+                         "GET /json/version HTTP/1.1\r\n"
+                         "Host: evil.example\r\n"
+                         "Host: 127.0.0.1:%" PRIu16 "\r\n\r\n",
+                         port);
+                nr = test_http_exchange(port, req, resp, sizeof(resp));
+                CHECK(nr > 0 && strstr(resp, "400 Bad Request") != NULL &&
+                          strstr(resp, "200 OK") == NULL,
+                      "T11 SEC-1b duplicate Host rejected with 400");
+            }
+
+            /* SEC-2: 8 idle slowloris sockets must be reaped after idle timeout so 9th succeeds. */
+            {
+                test_sock_t idle[8];
+                int k;
+                for (k = 0; k < 8; k++) {
+                    idle[k] = test_connect_v4("127.0.0.1", port);
+                    CHECK(idle[k] != TEST_INVALID_SOCK, "T11 SEC-2 idle connect");
+                }
+                test_sleep_ms(5300);
+                {
+                    char req[256], resp[1024];
+                    int nr;
+                    snprintf(req, sizeof(req),
+                             "GET /json/version HTTP/1.1\r\nHost: 127.0.0.1:%" PRIu16 "\r\n\r\n",
+                             port);
+                    nr = test_http_exchange(port, req, resp, sizeof(resp));
+                    CHECK(nr > 0 && strstr(resp, "200 OK") != NULL,
+                          "T11 SEC-2 9th client gets 200 OK after idle slots reaped");
+                }
+                for (k = 0; k < 8; k++) {
+                    if (idle[k] != TEST_INVALID_SOCK)
+                        test_close(idle[k]);
+                }
+            }
+
+            QJS_CdpStopServer(s);
+        }
+        JS_FreeContext(ctx);
+        JS_FreeRuntime(rt);
+        test_net_cleanup();
+    }
+#endif
+}
+
 int main(void)
 {
     CHECK(QJS_DebugIsSupported() == 1, "QJS_DebugIsSupported == 1");
@@ -3710,6 +3958,7 @@ int main(void)
     test_m4_cdp_profiler_and_heap_profiler();
     test_cdp_embedder_hooks_and_serverless_controls();
     test_audit_cdp_regressions();
+    test_audit_2026_12_11_regressions();
 #if !defined(__EMSCRIPTEN__) && !defined(__wasi__)
     test_loopback_http_and_ws_server();
     test_audit_m2_server_regressions();

@@ -5,6 +5,7 @@
 #include "cdp-internal.h"
 
 #include <inttypes.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1063,6 +1064,11 @@ QJS_CDP_EXTERN int QJS_CdpInstallConsoleHooks(QJSCdpSession *session, uint32_t f
 
     global = JS_GetGlobalObject(ctx);
     console_obj = JS_GetPropertyStr(ctx, global, "console");
+    if (JS_IsException(console_obj)) {
+        JSValue exc = JS_GetException(ctx);
+        JS_FreeValue(ctx, exc);
+        console_obj = JS_UNDEFINED;
+    }
     if (!JS_IsObject(console_obj)) {
         JS_FreeValue(ctx, console_obj);
         if (!(flags & QJS_CDP_CONSOLE_INSTALL_MISSING)) {
@@ -1072,15 +1078,25 @@ QJS_CDP_EXTERN int QJS_CdpInstallConsoleHooks(QJSCdpSession *session, uint32_t f
         }
         console_obj = JS_NewObject(ctx);
         if (JS_IsException(console_obj)) {
+            JSValue exc = JS_GetException(ctx);
+            JS_FreeValue(ctx, exc);
             JS_FreeValue(ctx, global);
             JS_FreeValue(ctx, ref_obj);
             return -1;
         }
-        JS_SetPropertyStr(ctx, global, "console", JS_DupValue(ctx, console_obj));
+        if (JS_SetPropertyStr(ctx, global, "console", JS_DupValue(ctx, console_obj)) < 0) {
+            JSValue exc = JS_GetException(ctx);
+            JS_FreeValue(ctx, exc);
+        }
     }
 
     for (i = 0; i < CDP_CONSOLE_METHOD_COUNT; i++) {
         JSValue existing = JS_GetPropertyStr(ctx, console_obj, k_console_methods[i]);
+        if (JS_IsException(existing)) {
+            JSValue exc = JS_GetException(ctx);
+            JS_FreeValue(ctx, exc);
+            existing = JS_UNDEFINED;
+        }
         int has_fn = JS_IsFunction(ctx, existing);
         if ((has_fn && (flags & QJS_CDP_CONSOLE_WRAP_EXISTING)) ||
             (!has_fn && (flags & QJS_CDP_CONSOLE_INSTALL_MISSING))) {
@@ -1090,8 +1106,13 @@ QJS_CDP_EXTERN int QJS_CdpInstallConsoleHooks(QJSCdpSession *session, uint32_t f
             data[1] = ref_obj;
             wrapper = JS_NewCFunctionData2(ctx, cdp_console_trampoline, k_console_methods[i], 0,
                                            (int)i, 2, data);
-            if (!JS_IsException(wrapper))
-                JS_SetPropertyStr(ctx, console_obj, k_console_methods[i], wrapper);
+            if (JS_IsException(wrapper)) {
+                JSValue exc = JS_GetException(ctx);
+                JS_FreeValue(ctx, exc);
+            } else if (JS_SetPropertyStr(ctx, console_obj, k_console_methods[i], wrapper) < 0) {
+                JSValue exc = JS_GetException(ctx);
+                JS_FreeValue(ctx, exc);
+            }
         }
         JS_FreeValue(ctx, existing);
     }
@@ -1878,7 +1899,8 @@ static void cdp_cmd_debugger_set_breakpoint_by_url(QJSCdpSession *s, const CdpJs
     CdpStrBuf sb;
     char bpid_str[32];
 
-    if (!line_found || line_cdp < 0) {
+    if (!line_found || line_cdp < 0 || line_cdp >= INT_MAX ||
+        (col_found && (col_cdp < 0 || col_cdp >= INT_MAX))) {
         cdp_send_error(s, id_val, -32602, "Invalid lineNumber");
         return;
     }
@@ -1945,7 +1967,7 @@ static void cdp_cmd_debugger_set_breakpoint(QJSCdpSession *s, const CdpJsonVal *
     char bpid_str[32];
 
     if (!loc || !sid_str || cdp_parse_u32_str(sid_str, &script_id) < 0 || !line_found ||
-        line_cdp < 0) {
+        line_cdp < 0 || line_cdp >= INT_MAX || (col_found && (col_cdp < 0 || col_cdp >= INT_MAX))) {
         cdp_send_error(s, id_val, -32602, "Invalid location");
         return;
     }
@@ -1990,7 +2012,11 @@ static void cdp_cmd_debugger_get_possible_breakpoints(QJSCdpSession *s, const Cd
     QJSDebugLocation *locs = NULL;
     CdpStrBuf sb;
 
-    if (!start || !sid_str || cdp_parse_u32_str(sid_str, &script_id) < 0 || !sl_found) {
+    if (!start || !sid_str || cdp_parse_u32_str(sid_str, &script_id) < 0 || !sl_found ||
+        start_line < 0 || start_line >= INT_MAX ||
+        (sc_found && (start_col < 0 || start_col >= INT_MAX)) ||
+        (el_found && (end_line < 0 || end_line >= INT_MAX)) ||
+        (ec_found && (end_col < 0 || end_col >= INT_MAX))) {
         cdp_send_error(s, id_val, -32602, "Invalid start location");
         return;
     }
