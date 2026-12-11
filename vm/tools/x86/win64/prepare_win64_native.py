@@ -3653,6 +3653,13 @@ static JSValue JS_CallInternal(JSContext *ctx, JSValueConst func_obj,
         JS_VALUE_GET_OBJ(func_obj)->class_id != JS_CLASS_BYTECODE_FUNCTION ||
         JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->func_kind != JS_FUNC_NORMAL)
         return JS_LegacyCallInternal(ctx, func_obj, this_obj, new_target, argc, argv, flags);
+#ifdef FRAME_ROOT_SL_BIT
+    if (flags == 0 && JS_IsUndefined(new_target) && !*js_frame_shared_slot() &&
+        JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->closure_var_count != 0 &&
+        (FRAME_ROOT_SL_BYTE(JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode) &
+         FRAME_ROOT_SL_BIT))
+        return JS_LegacyCallInternal(ctx, func_obj, this_obj, new_target, argc, argv, flags);
+#endif
     if (unlikely(!FRAME_INTERNAL_STATE(ctx->rt)))
         FRAME_INTERNAL_STATE(ctx->rt) = qjs_internal_interp_internal_disabled() ? 2 : 1;
     if (FRAME_INTERNAL_STATE(ctx->rt) != 1 ||
@@ -3669,6 +3676,12 @@ JSValue JS_Call(JSContext *ctx, JSValueConst func_obj, JSValueConst this_obj,
         JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->func_kind != JS_FUNC_NORMAL ||
         FRAME_KIND(JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode) == 2)
         return JS_LegacyCall(ctx, func_obj, this_obj, argc, argv);
+#ifdef FRAME_ROOT_SL_BIT
+    if (!ctx->rt->current_stack_frame &&
+        (FRAME_ROOT_SL_BYTE(JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode) &
+         FRAME_ROOT_SL_BIT))
+        return JS_LegacyCall(ctx, func_obj, this_obj, argc, argv);
+#endif
     return JS_FrameCallEntryDispatch(ctx, func_obj, this_obj, JS_UNDEFINED, argc,
                                      argv, JS_CALL_FLAG_COPY_ARGV);
 }

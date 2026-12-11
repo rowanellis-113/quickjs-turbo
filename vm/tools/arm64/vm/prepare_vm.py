@@ -1092,6 +1092,13 @@ static JSValue JS_CallInternal(JSContext *ctx, JSValueConst func_obj,
         JS_VALUE_GET_OBJ(func_obj)->class_id!=JS_CLASS_BYTECODE_FUNCTION ||
         JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->func_kind!=JS_FUNC_NORMAL)
         return JS_LegacyCallInternal(ctx,func_obj,this_obj,new_target,argc,argv,flags);
+#if defined(FRAME_ROOT_SL_BIT) && !defined(QJS_AARCH64_VM_INSTRUMENT)
+    if (flags==0 && JS_IsUndefined(new_target) && !*js_frame_shared_slot() &&
+        JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->closure_var_count!=0 &&
+        (FRAME_ROOT_SL_BYTE(JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode) &
+         FRAME_ROOT_SL_BIT))
+        return JS_LegacyCallInternal(ctx,func_obj,this_obj,new_target,argc,argv,flags);
+#endif
     if (unlikely(!FRAME_INTERNAL_STATE(ctx->rt)))
         FRAME_INTERNAL_STATE(ctx->rt)=qjs_internal_interp_internal_disabled()?2:1;
     if (FRAME_INTERNAL_STATE(ctx->rt)!=1)
@@ -1101,6 +1108,14 @@ static JSValue JS_CallInternal(JSContext *ctx, JSValueConst func_obj,
 JSValue JS_Call(JSContext *ctx, JSValueConst func_obj, JSValueConst this_obj,
                 int argc, JSValueConst *argv)
 {
+#if defined(FRAME_ROOT_SL_BIT) && !defined(QJS_AARCH64_VM_INSTRUMENT)
+    if (!ctx->rt->current_stack_frame && JS_VALUE_GET_TAG(func_obj)==JS_TAG_OBJECT &&
+        JS_VALUE_GET_OBJ(func_obj)->class_id==JS_CLASS_BYTECODE_FUNCTION &&
+        JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->func_kind==JS_FUNC_NORMAL &&
+        (FRAME_ROOT_SL_BYTE(JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode) &
+         FRAME_ROOT_SL_BIT))
+        return JS_LegacyCall(ctx,func_obj,this_obj,argc,argv);
+#endif
     return JS_FrameCallEntryDispatch(ctx,func_obj,this_obj,JS_UNDEFINED,argc,argv,JS_CALL_FLAG_COPY_ARGV);
 }
 """

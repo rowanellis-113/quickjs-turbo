@@ -83,10 +83,15 @@ static SHARED_INLINE bool js_try_fast_borrowed_leaf(JSContext *ctx, JSValueConst
     if (unlikely(check_dump_flag(rt, JS_DUMP_BYTECODE_STEP)))
         return false;
 #endif
-    b = js_frame_target(func);
-    if (!b || (FRAME_KIND(b) & 4) || b->var_ref_count != 0 || b->realm != ctx ||
-        ctx->interrupt_counter <= 2)
+    b = f->u.func.function_bytecode;
+    if (!b || b->func_kind != JS_FUNC_NORMAL || b->is_derived_class_constructor ||
+        (FRAME_KIND(b) & 4) || FRAME_KIND(b) == 2 || b->var_ref_count != 0 || b->realm != ctx)
         return false;
+    if (unlikely(ctx->interrupt_counter <= 2)) {
+        if (rt->interrupt_handler != NULL)
+            return false;
+        ctx->interrupt_counter = JS_INTERRUPT_COUNTER_INIT;
+    }
     if (unlikely(js_check_stack_overflow(rt, (size_t)argc * sizeof(JSValue) + 5280)))
         return false;
 
@@ -165,12 +170,16 @@ static SHARED_INLINE bool js_try_fast_borrowed_leaf(JSContext *ctx, JSValueConst
             if (unlikely(polls >= ctx->interrupt_counter))
                 return false;
             ctx->interrupt_counter -= polls;
+            if (b->closure_var_count == 0 && b->var_count == 0 && !FRAME_KIND(b))
+                (void)js_frame_target(func);
             *out = JS_UNDEFINED;
             return true;
         case OP_return:
             if (unlikely(top < 1 || polls >= ctx->interrupt_counter))
                 return false;
             ctx->interrupt_counter -= polls;
+            if (b->closure_var_count == 0 && b->var_count == 0 && !FRAME_KIND(b))
+                (void)js_frame_target(func);
             *out = js_dup(eval_sp[top - 1]);
             return true;
         case OP_undefined:
@@ -960,6 +969,21 @@ static no_inline bool js_cold_root_sl_classify(JSFunctionBytecode *b)
         return true;
     }
     return false;
+}
+
+static SHARED_INLINE bool js_is_cold_root_straightline_cached(JSValueConst func, int flags)
+{
+    if (unlikely(JS_VALUE_GET_TAG(func) != JS_TAG_OBJECT))
+        return false;
+    JSObject *f = JS_VALUE_GET_OBJ(func);
+    if (f->class_id != JS_CLASS_BYTECODE_FUNCTION)
+        return false;
+    JSFunctionBytecode *b = f->u.func.function_bytecode;
+    if (!b || b->func_kind != JS_FUNC_NORMAL)
+        return false;
+    if (flags == 0 && b->closure_var_count == 0)
+        return false;
+    return (FRAME_ROOT_SL_BYTE(b) & FRAME_ROOT_SL_BIT) != 0;
 }
 
 static SHARED_INLINE bool js_try_skip_cold_root_straightline(JSValueConst func, int flags)
