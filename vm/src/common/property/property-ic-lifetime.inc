@@ -56,13 +56,52 @@ void js_property_ic_release_cached_shape(JSRuntime *rt, JSShape *shape)
 static void js_ic_evict_group(JSRuntime *rt, JSObject *proto)
 {
     JSPropertyIC *ic, *next;
+    uint64_t bit = js_ic_proto_bit(proto);
+    JSShape *deferred[32];
+    unsigned deferred_count = 0;
+    bool need_full_protect = false;
     uint32_t i, j;
-    /* Dropping a shape can destroy a prototype which owns a cached function.
-     * Protect every metadata owner until the full traversal has completed.
-     * No allocation, persistent root, JS call or ownership change survives it. */
+    /* Fast path: detach matching ways without releasing shapes while walking
+     * rt->property_ic_list, skipping slabs whose proto_bloom excludes proto. */
+    for (ic = rt->property_ic_list; ic; ic = ic->next) {
+        if (!(js_ic_meta(ic)->proto_bloom & bit))
+            continue;
+        for (i = 0; i < ic->site_count; i++) {
+            JSPropertyICSite *site = &ic->sites[i];
+            for (j = 0; j < site->count;) {
+                JSPropertyICWay *way = js_ic_way(site, j);
+                JSPropertyICWay old;
+                if (!way->shape || way->shape->proto != proto) {
+                    j++;
+                    continue;
+                }
+                if (deferred_count + 2u > 32u) {
+                    need_full_protect = true;
+                    goto release_deferred;
+                }
+                old = *way;
+                *way = *js_ic_way(site, --site->count);
+                memset(js_ic_way(site, site->count), 0, sizeof(*way));
+                site->churn = 0;
+                site->reserved2++;
+                if (old.transition)
+                    deferred[deferred_count++] = old.transition;
+                deferred[deferred_count++] = old.shape;
+            }
+        }
+    }
+release_deferred:
+    for (i = 0; i < deferred_count; i++)
+        js_property_ic_release_cached_shape(rt, deferred[i]);
+    if (!need_full_protect)
+        return;
+    /* Fallback when >16 ways match one prototype: protect every metadata owner
+     * until the full traversal has completed. */
     for (ic = rt->property_ic_list; ic; ic = ic->next)
         JS_REF_COUNT(ic->owner)++;
     for (ic = rt->property_ic_list; ic; ic = ic->next) {
+        if (!(js_ic_meta(ic)->proto_bloom & bit))
+            continue;
         for (i = 0; i < ic->site_count; i++) {
             JSPropertyICSite *site = &ic->sites[i];
             for (j = 0; j < site->count;) {
@@ -94,30 +133,77 @@ static void js_ic_evict_group(JSRuntime *rt, JSObject *proto)
  * Structural hooks run before any realloc,descriptor conversion,compaction
  * or prototype change,including later-OOM paths. Free hooks run before values.
  */
-void js_property_ic_binding_invalidate(JSRuntime *rt, JSObject *holder)
+static void js_property_ic_clear_binding_cells(JSPropertyIC *ic)
 {
-    JSPropertyIC *ic;
+    JSPropertyICMeta *meta = js_ic_meta(ic);
     uint32_t i;
-    for (ic = rt->property_ic_list; ic; ic = ic->next) {
-        JSContext *realm = ic->binding_realm;
-        if (!realm || (JS_VALUE_GET_OBJ(realm->global_var_obj) != holder &&
-                       JS_VALUE_GET_OBJ(realm->global_obj) != holder))
-            continue;
-        ic->binding_realm = NULL;
+    if (meta->bind_used <= meta->bind_cap) {
+        for (i = 0; i < meta->bind_used; ++i) {
+            uint32_t pos = meta->bind_pos[i];
+            if ((uintptr_t)ic->map[pos] & 1)
+                ic->map[pos] = NULL;
+        }
+    } else {
         for (i = 0; i < ic->map_count; ++i)
             if ((uintptr_t)ic->map[i] & 1)
                 ic->map[i] = NULL;
+    }
+    meta->bind_used = 0;
+}
+
+void js_property_ic_context_free(JSContext *ctx)
+{
+    JSPropertyIC *ic = ctx->binding_ic_list;
+    ctx->binding_ic_list = NULL;
+    while (ic) {
+        JSPropertyICMeta *meta = js_ic_meta(ic);
+        JSPropertyIC *next = meta->bind_next;
+        meta->bind_next = NULL;
+        meta->bind_prev = NULL;
+        ic->binding_realm = NULL;
+        js_property_ic_clear_binding_cells(ic);
+        ic = next;
+    }
+}
+
+void js_property_ic_binding_invalidate(JSRuntime *rt, JSObject *holder)
+{
+    struct list_head *el;
+    if (!(holder->turbo_obj_flags & JS_TURBO_OBJ_BINDING_ARMED))
+        return;
+    holder->turbo_obj_flags &= ~JS_TURBO_OBJ_BINDING_ARMED;
+    list_for_each(el, &rt->context_list)
+    {
+        JSContext *ctx = list_entry(el, JSContext, link);
+        if (!ctx->binding_ic_list)
+            continue;
+        if ((JS_VALUE_GET_TAG(ctx->global_var_obj) != JS_TAG_OBJECT ||
+             JS_VALUE_GET_OBJ(ctx->global_var_obj) != holder) &&
+            (JS_VALUE_GET_TAG(ctx->global_obj) != JS_TAG_OBJECT ||
+             JS_VALUE_GET_OBJ(ctx->global_obj) != holder))
+            continue;
+        js_property_ic_context_free(ctx);
     }
 }
 
 void js_property_ic_binding_invalidate_all(JSRuntime *rt)
 {
+    struct list_head *el;
     JSPropertyIC *ic;
     uint32_t i;
     if (!rt)
         return;
+    list_for_each(el, &rt->context_list)
+    {
+        JSContext *ctx = list_entry(el, JSContext, link);
+        ctx->binding_ic_list = NULL;
+    }
     for (ic = rt->property_ic_list; ic; ic = ic->next) {
+        JSPropertyICMeta *meta = js_ic_meta(ic);
         ic->binding_realm = NULL;
+        meta->bind_next = NULL;
+        meta->bind_prev = NULL;
+        meta->bind_used = 0;
         for (i = 0; i < ic->map_count; ++i)
             if ((uintptr_t)ic->map[i] & 3)
                 ic->map[i] = NULL;
@@ -144,9 +230,11 @@ void js_property_ic_free_mega(JSRuntime *rt)
 
 void js_property_ic_prototype_free(JSRuntime *rt, JSObject *proto)
 {
-    js_property_ic_binding_invalidate(rt, proto);
+    if (unlikely(proto->turbo_obj_flags & JS_TURBO_OBJ_BINDING_ARMED))
+        js_property_ic_binding_invalidate(rt, proto);
     js_property_ic_bump_mega_epoch(rt);
-    if (rt->property_ic_list && !(rt->property_ic_gc_mode & JS_IC_RETAIN_ORPHANS))
+    if (unlikely(proto->turbo_obj_flags & JS_TURBO_OBJ_IC_PROTO) && rt->property_ic_list &&
+        !(rt->property_ic_gc_mode & JS_IC_RETAIN_ORPHANS))
         js_ic_evict_group(rt, proto);
 }
 
