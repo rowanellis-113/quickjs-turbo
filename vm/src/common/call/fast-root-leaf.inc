@@ -90,6 +90,10 @@ static SHARED_INLINE bool js_try_fast_borrowed_leaf(JSContext *ctx, JSValueConst
     if (unlikely(ctx->interrupt_counter <= 2)) {
         if (rt->interrupt_handler != NULL)
             return false;
+#ifdef QJS_DEBUGGER
+        if (rt->debugger != NULL)
+            return false;
+#endif
         ctx->interrupt_counter = JS_INTERRUPT_COUNTER_INIT;
     }
     if (unlikely(js_check_stack_overflow(rt, (size_t)argc * sizeof(JSValue) + 5280)))

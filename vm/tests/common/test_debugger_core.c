@@ -4810,6 +4810,86 @@ static void test_terminate_from_pause_and_pending_terminate(void)
     JS_FreeRuntime(rt);
 }
 
+static void borrowed_leaf_interrupt_cb(JSContext *ctx, void *opaque)
+{
+    (void)ctx;
+    (*(int *)opaque)++;
+}
+
+/* Regression test (PR #27 Gate A-1): js_try_fast_borrowed_leaf must not starve
+ * debugger async interrupts (QJS_DebugSignalInterrupt) or QJS_DebugRequestTerminate
+ * when QJS_DebugSetDebugInterpEnabled(rt, 0) keeps native FRAME_STATE == 1. */
+static void test_borrowed_leaf_debugger_interrupt_and_terminate(void)
+{
+    JSRuntime *rt = JS_NewRuntime();
+    JSContext *ctx = JS_NewContext(rt);
+    CHECK(rt && ctx);
+
+    QJSDebugCallbacks cbs;
+    memset(&cbs, 0, sizeof(cbs));
+    cbs.struct_size = (uint32_t)sizeof(cbs);
+    CHECK(QJS_DebugAttach(rt, ctx, &cbs, NULL) == 0);
+    QJS_DebugSetDebugInterpEnabled(rt, 0);
+
+    int hits = 0;
+    CHECK(QJS_DebugSetInterruptCallback(rt, borrowed_leaf_interrupt_cb, &hits) == 0);
+
+    JSValue ev = eval_str(
+        ctx,
+        "globalThis.__clos_leaf = (() => { let k = 10; return (x) => x + k; })();\n"
+        "globalThis.__getter_obj = { _v: 42, get v() { return this._v; } };\n"
+        "globalThis.__getter_fn = Object.getOwnPropertyDescriptor(__getter_obj, 'v').get;\n",
+        "borrowed_leaf_dbg.js", JS_EVAL_TYPE_GLOBAL);
+    CHECK(!JS_IsException(ev));
+    JS_FreeValue(ctx, ev);
+
+    JSValue g = JS_GetGlobalObject(ctx);
+    JSValue clos = JS_GetPropertyStr(ctx, g, "__clos_leaf");
+    JSValue gobj = JS_GetPropertyStr(ctx, g, "__getter_obj");
+    JSValue gfn = JS_GetPropertyStr(ctx, g, "__getter_fn");
+    JSValue arg = JS_NewInt32(ctx, 7);
+
+    QJS_DebugSignalInterrupt(rt);
+    for (int i = 0; i < 25000 && hits == 0; i++) {
+        JSValue r = JS_Call(ctx, clos, JS_UNDEFINED, 1, &arg);
+        CHECK(!JS_IsException(r));
+        JS_FreeValue(ctx, r);
+    }
+    CHECK(hits > 0);
+
+    int before_getter = hits;
+    QJS_DebugSignalInterrupt(rt);
+    for (int i = 0; i < 25000 && hits == before_getter; i++) {
+        JSValue r = JS_Call(ctx, gfn, gobj, 0, NULL);
+        CHECK(!JS_IsException(r));
+        JS_FreeValue(ctx, r);
+    }
+    CHECK(hits > before_getter);
+
+    int term_caught = 0;
+    QJS_DebugRequestTerminate(rt);
+    for (int i = 0; i < 25000; i++) {
+        JSValue r = JS_Call(ctx, clos, JS_UNDEFINED, 1, &arg);
+        if (JS_IsException(r)) {
+            term_caught = 1;
+            break;
+        }
+        JS_FreeValue(ctx, r);
+    }
+    CHECK(term_caught == 1);
+    JSHardUnwindDiag diag;
+    CHECK(JS_ConsumeHardUnwindException(ctx, &diag) == 1);
+
+    JS_FreeValue(ctx, arg);
+    JS_FreeValue(ctx, gfn);
+    JS_FreeValue(ctx, gobj);
+    JS_FreeValue(ctx, clos);
+    JS_FreeValue(ctx, g);
+    QJS_DebugDetach(rt);
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
+}
+
 int main(int argc, char **argv)
 {
     if (argc > 1 && strcmp(argv[1], "--bench-latency") == 0) {
@@ -4831,6 +4911,7 @@ int main(int argc, char **argv)
     test_wave_f4_pending_await_heap_snapshot();
     test_heap_snapshot_four_class_ledger_and_abort();
     test_terminate_from_pause_and_pending_terminate();
+    test_borrowed_leaf_debugger_interrupt_and_terminate();
     printf("DEBUGGER_CORE_PASS\n");
     return 0;
 }
