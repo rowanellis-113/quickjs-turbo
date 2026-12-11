@@ -95,6 +95,7 @@ JS_EXTERN int JS_SetRuntimeTurboOptions(JSRuntime *rt, const QJSTurboOptions *op
 JS_EXTERN size_t JS_PurgePropertyIC(JSRuntime *rt)
 {
 #ifdef QJS_PROPERTY_IC
+    js_len_cache_clear(rt);
     return js_property_ic_purge(rt);
 #else
     (void)rt;

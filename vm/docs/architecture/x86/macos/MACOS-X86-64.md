@@ -17,6 +17,12 @@ bash vm/tools/x86/macos/build/product-macos.sh build/macos-x86_64 out/sdk-macos-
 
 ## Verification & Benchmarks
 
+### PR #21 Prototype `length` Cache & Plain-Object Indexed Get (2026-12-11, `c4d5b91` vs `main@0d86ced`, Apple Clang 15.0, Darwin 22.6.0, Core i5-7360U)
+
+- Paired alternating bare-metal measurement via [`vm/tools/x86/macos/bench_macos.py`](../../../../tools/x86/macos/bench_macos.py) ([report](benchmarks/pr21-length-cache-indexed-get.md) · [suite JSON](benchmarks/pr21-length-cache-indexed-get.json) · [npm 100 JSON](benchmarks/pr21-realworld-npm100.json)):
+  - **Targeted PR #21 microbench** (4 blocks): **`48.34 ns`** vs `149.49 ns` (**`3.09×`** vs `main`, **`3.24×`** vs stock NG `0.17.0` — `proto_field_length 4.72×`, `proto_const_length 5.65×`, `plain_obj_indexed_get 3.44×`, `plain_obj_indexed_call 1.97×`, `leaf_cb_length_and_idx 1.57×`).
+  - **Standard & real-world suites**: **V8-v7** `1,911.1` (`+0.34%` vs `main`, `2.02×` NG), **`micro56`** `44.43 ns/op` (`+0.83%` vs `main`, `4/4` wins, `1.76×` NG), **JetStream-17** `160.89 ms` (`17/17` checks, `1.75×` NG), and **Real-World npm 100** `40.82 ms` vs `41.53 ms` (**`1.017×`**, `62/100` wins, `100/100` exact Node.js digest match, `1.39×` NG; `arktype 1.48×`, `date-fns 1.19×`, `hono 1.16×`).
+
 ### `v0.17.0-turbo.11` Refresh (2026-12-09, `main@6508eee`, Apple Clang 15.0, Darwin 22.6.0, Core i5-7360U)
 
 - Full 6-engine same-host cohort ([turbo.11/macos-x86_64.md](../../../benchmarks/turbo.11/macos-x86_64.md) · [macos-x86_64.json](../../../benchmarks/turbo.11/macos-x86_64.json), `MacBookPro14,1`, Core i5-7360U, serial under `caffeinate -ims` with Darwin `THREAD_AFFINITY_POLICY` tag 1, alternating forward/reverse blocks):

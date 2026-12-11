@@ -6280,6 +6280,170 @@ static void test_audit_regressions(void)
     }
 }
 
+static int exo_len_proto_get_own_property(JSContext *ctx, JSPropertyDescriptor *desc,
+                                          JSValueConst obj, JSAtom prop)
+{
+    (void)ctx;
+    (void)desc;
+    (void)obj;
+    (void)prop;
+    return 0;
+}
+
+static JSValue exo_len_proto_get_property(JSContext *ctx, JSValueConst obj, JSAtom atom,
+                                          JSValueConst receiver)
+{
+    (void)obj;
+    (void)receiver;
+    JSAtom len_atom = JS_NewAtom(ctx, "length");
+    bool is_len = (atom == len_atom);
+    JS_FreeAtom(ctx, len_atom);
+    if (is_len)
+        return JS_NewInt32(ctx, 777);
+    return JS_UNDEFINED;
+}
+
+static void test_length_cache_and_plain_indexed_get(void)
+{
+    F4TrackAlloc st;
+    memset(&st, 0, sizeof(st));
+    JSRuntime *rt = JS_NewRuntime2(&f4_track_mf, &st);
+    assert(rt != NULL);
+
+    /* Register a host exotic class whose prototype also carries an own JS_PROP_GETSET("length"). */
+    static JSClassExoticMethods exo_methods = {
+        .get_own_property = exo_len_proto_get_own_property,
+        .get_property = exo_len_proto_get_property,
+    };
+    JSClassID exo_cid = 0;
+    JS_NewClassID(rt, &exo_cid);
+    JSClassDef exo_def;
+    memset(&exo_def, 0, sizeof(exo_def));
+    exo_def.class_name = "ExoticLenProto";
+    exo_def.exotic = &exo_methods;
+    assert(JS_NewClass(rt, exo_cid, &exo_def) == 0);
+
+    JSContext *ctx1 = JS_NewContext(rt);
+    JSContext *ctx2 = JS_NewContext(rt);
+    assert(ctx1 && ctx2);
+
+    JSValue exo_proto = JS_NewObjectClass(ctx1, exo_cid);
+    assert(!JS_IsException(exo_proto));
+    JSValue g1 = JS_GetGlobalObject(ctx1);
+    assert(JS_SetPropertyStr(ctx1, g1, "__exoProto", exo_proto) >= 0);
+    JS_FreeValue(ctx1, g1);
+
+    const char *src1 =
+        "function assertEq(a, b, m) { if (a !== b) throw new Error(m + ': ' + a + ' != ' + b); }\n"
+        "function readLen(o) { let s = 0; for (let i = 0; i < 64; i++) s += o.length; return s; }\n"
+        "function readEl(o, k) { let r; for (let i = 0; i < 64; i++) r = o[k]; return r; }\n"
+        "function callEl(o, k) { let s = 0; for (let i = 0; i < 64; i++) s += o[k](); return s; }\n"
+        /* 1. Nested static{} #private-in getter + plain-object integer keys */
+        "const proto = {};\n"
+        "class Box extends function(o) { return o; } {\n"
+        "  #length;\n"
+        "  constructor(o, n) { super(o); this.#length = n; }\n"
+        "  static {\n"
+        "    Object.defineProperty(proto, 'length', {\n"
+        "      get: function() { if (#length in this) return this.#length; return -99; },\n"
+        "      configurable: true\n"
+        "    });\n"
+        "  }\n"
+        "}\n"
+        "const o = Object.create(proto);\n"
+        "for (let i = 0; i < 20; i++) o[i] = i * 10;\n"
+        "new Box(o, 20);\n"
+        "assertEq(readLen(o), 1280, 'initial #length');\n"
+        "assertEq(readEl(o, 7), 70, 'initial o[7]');\n"
+        "assertEq(readEl(o, 99), undefined, 'missing o[99]');\n"
+        "const bad = Object.create(proto);\n"
+        "assertEq(readLen(bad), -6336, 'no #length fallback');\n"
+        /* 2. Prototype tamper: const int -> string */
+        "Object.defineProperty(proto, 'length', { get() { return 42; }, configurable: true });\n"
+        "assertEq(readLen(o), 2688, 'proto tampered const getter');\n"
+        "Object.defineProperty(proto, 'length', { get() { return 'hi'; }, configurable: true });\n"
+        "assertEq(o.length, 'hi', 'proto tampered string getter');\n"
+        /* 3. Own length override, data prop, delete, setPrototypeOf */
+        "Object.defineProperty(o, 'length', { get() { return 10; }, configurable: true });\n"
+        "assertEq(readLen(o), 640, 'own const getter');\n"
+        "Object.defineProperty(o, 'length', { value: 77, writable: true, configurable: true });\n"
+        "assertEq(readLen(o), 4928, 'own data prop');\n"
+        "delete o.length;\n"
+        "assertEq(o.length, 'hi', 'after delete own length');\n"
+        "const proto2 = { get length() { return 123; } };\n"
+        "Object.setPrototypeOf(o, proto2);\n"
+        "assertEq(readLen(o), 7872, 'after setPrototypeOf');\n"
+        /* 4. Gate A-1 PoC 1: Two ordinary literals sharing the same hashed JSShape* */
+        "const lit1 = { get length() { return 10; } };\n"
+        "const lit2 = { get length() { return 999; } };\n"
+        "assertEq(readLen(lit1), 640, 'PoC1 lit1');\n"
+        "assertEq(readLen(lit2), 63936, 'PoC1 lit2 must not alias lit1');\n"
+        /* 5. Gate A-1 PoC 2: In-place own getter redefinition with side effects */
+        "let side = 0;\n"
+        "const ownG = {};\n"
+        "Object.defineProperty(ownG, 'length', { get() { return 10; }, configurable: true });\n"
+        "assertEq(readLen(ownG), 640, 'PoC2 initial own getter');\n"
+        "Object.defineProperty(ownG, 'length', { get() { side++; return 3; }, configurable: true });\n"
+        "assertEq(readLen(ownG), 192, 'PoC2 replaced own getter value');\n"
+        "assertEq(side, 64, 'PoC2 replaced own getter side effects');\n"
+        "Object.defineProperty(ownG, 'length', { get() { side++; return 'str'; }, configurable: true });\n"
+        "assertEq(ownG.length, 'str', 'PoC2 replaced own getter string');\n"
+        "assertEq(side, 65, 'PoC2 replaced own getter string side effect');\n"
+        /* 6. Host exotic prototype with own length getter must not be cached */
+        "let exoHits = 0;\n"
+        "Object.defineProperty(__exoProto, 'length', { get() { exoHits++; return 55; }, configurable: true });\n"
+        "const childOfExo = Object.create(__exoProto);\n"
+        "assertEq(readLen(childOfExo), 3520, 'exotic proto own getter value');\n"
+        "assertEq(exoHits, 64, 'exotic proto own getter must not bypass');\n"
+        /* 7. Plain-object integer accessor, method call (get_array_el2), Proxy, negative key */
+        "let accHits = 0;\n"
+        "Object.defineProperty(o, '3', { get() { accHits++; return 333; }, configurable: true });\n"
+        "assertEq(readEl(o, 3), 333, 'integer accessor');\n"
+        "assertEq(accHits, 64, 'integer accessor call count');\n"
+        "const mobj = { 0: function() { return this.v; }, v: 9 };\n"
+        "assertEq(callEl(mobj, 0), 576, 'plain object get_array_el2 method call');\n"
+        "let pLen = 0, pEl = 0;\n"
+        "const px = new Proxy(o, { get(t, k) { if (k === 'length') { pLen++; return 5; } pEl++; return 88; } });\n"
+        "assertEq(readLen(px), 320, 'proxy length');\n"
+        "assertEq(pLen, 64, 'proxy length trap count');\n"
+        "assertEq(readEl(px, 2), 88, 'proxy el');\n"
+        "assertEq(pEl, 64, 'proxy el trap count');\n"
+        "o['-1'] = 999;\n"
+        "assertEq(readEl(o, -1), 999, 'negative key');\n"
+        /* 8. Float64 -> string dynamic transition on getter slot */
+        "const fobj = { _l: 1.5 };\n"
+        "Object.setPrototypeOf(fobj, { get length() { return this._l; } });\n"
+        "assertEq(readLen(fobj), 96, 'float64 getter');\n"
+        "fobj._l = 'str';\n"
+        "assertEq(fobj.length, 'str', 'float64->string mutation');\n"
+        /* 9. Borrowed leaf callback dispatch (map/filter) + negative const length getter */
+        "const negProto = { get length() { return -5; } };\n"
+        "const negItems = [Object.create(negProto), Object.create(negProto), Object.create(negProto)];\n"
+        "assertEq(readLen(negItems[0]), -320, 'negative const length getter');\n"
+        "assertEq(negItems[0].length === -5, true, 'negative const length strict_eq');\n"
+        "assertEq(negItems.map(x => x.length).join(','), '-5,-5,-5', 'borrowed leaf length cache');\n"
+        "const idxTbl = { 0: 11, 1: 22, 2: 33 };\n"
+        "assertEq([0, 1, 2].map(i => idxTbl[i]).join(','), '11,22,33', 'borrowed leaf plain indexed get');\n"
+        "42;\n";
+    assert(eval_int32(ctx1, src1, "len_cache_soundness1.js") == 42);
+
+    /* Verify JS_PurgePropertyIC + JS_FreeContext isolation */
+    (void)JS_PurgePropertyIC(rt);
+    assert(eval_int32(ctx1, "readLen(o);", "len_cache_post_purge.js") == 7872);
+    JS_FreeContext(ctx1);
+
+    const char *src2 =
+        "const p = { get length() { return 7; } };\n"
+        "const x = Object.create(p);\n"
+        "function f(o) { let s = 0; for (let i = 0; i < 64; i++) s += o.length; return s; }\n"
+        "f(x);\n";
+    assert(eval_int32(ctx2, src2, "len_cache_soundness2.js") == 448);
+
+    JS_FreeContext(ctx2);
+    JS_FreeRuntime(rt);
+    assert(st.live_allocs == 0 && st.live_bytes == 0);
+}
+
 int main(void)
 {
 #ifdef QJS_DEBUGGER
@@ -6312,6 +6476,7 @@ int main(void)
     test_hard_unwind_oom_and_diagnostics();
     test_hard_unwind_module_evaluation();
     test_audit_regressions();
+    test_length_cache_and_plain_indexed_get();
     puts("TURBO_API_PASS");
     return 0;
 }

@@ -155,9 +155,69 @@ static inline bool js_ic_match_direct_private_getter(const uint8_t *code, int le
     return false;
 }
 
-static inline bool js_ic_read_closure_symbol_prop(JSContext *ctx, JSObject *receiver,
-                                                  JSObject *getter, JSFunctionBytecode *gb,
-                                                  uint32_t vidx, JSValue *out_val)
+#include "src/common/internal/rt-fast-cache.h"
+#include "src/common/property/length-cache.h"
+
+#if QJS_ENABLE_NATIVE_LENGTH_CACHE
+_Static_assert(QJS_RT_FAST_CACHE_LENGTH == QJS_LENGTH_CACHE_SLOT, "QjsLengthCacheEntry slot index");
+#if defined(__LP64__) || defined(_WIN64)
+_Static_assert(sizeof(QjsLengthCacheEntry) == 32 && offsetof(QjsLengthCacheEntry, shape) == 0 &&
+                   offsetof(QjsLengthCacheEntry, mega_epoch) == 8 &&
+                   offsetof(QjsLengthCacheEntry, ctx) == 16 &&
+                   offsetof(QjsLengthCacheEntry, payload) == 24 &&
+                   offsetof(QjsLengthCacheEntry, kind) == 28,
+               "QjsLengthCacheEntry native ABI layout");
+_Static_assert(offsetof(JSRuntime, property_ic_mode) == offsetof(JSRuntime, property_ic_epoch) + 8,
+               "JSRuntime property_ic_mode offset");
+_Static_assert(offsetof(JSRuntime, property_ic_mega_epoch) ==
+                   offsetof(JSRuntime, property_ic_epoch) + 40,
+               "JSRuntime property_ic_mega_epoch offset");
+_Static_assert(offsetof(JSRuntime, fast_cache_slots) == offsetof(JSRuntime, property_ic_epoch) + 48,
+               "JSRuntime fast_cache_slots offset");
+#if !defined(_WIN32)
+_Static_assert(offsetof(JSRuntime, can_block) % 4 == 0 &&
+                   offsetof(JSRuntime, shape_hash_bits) == offsetof(JSRuntime, can_block) + 4,
+               "JSRuntime can_block/dump_flags 32-bit word layout");
+#endif
+#endif
+
+static void js_len_cache_install(JSContext *ctx, JSObject *receiver, int32_t payload, uint32_t kind)
+{
+    JSRuntime *rt = ctx->rt;
+    if (unlikely(!rt || rt->property_ic_mode != 1 || !rt->property_ic_mega_epoch ||
+                 receiver->is_exotic || receiver->class_id == JS_CLASS_ARGUMENTS ||
+                 receiver->class_id == JS_CLASS_MAPPED_ARGUMENTS || !receiver->shape))
+        return;
+#ifdef ENABLE_DUMPS
+    if (unlikely(rt->dump_flags != 0))
+        return;
+#endif
+    QjsLengthCacheEntry *tab = (QjsLengthCacheEntry *)qjs_rt_fast_cache_get(
+        rt, QJS_RT_FAST_CACHE_LENGTH, 64u * sizeof(QjsLengthCacheEntry));
+    if (unlikely(!tab))
+        return;
+    QjsLengthCacheEntry *e = &tab[((uintptr_t)receiver->shape >> 6) & 63u];
+    e->shape = receiver->shape;
+    e->mega_epoch = rt->property_ic_mega_epoch;
+    e->ctx = ctx;
+    e->payload = payload;
+    e->kind = kind;
+}
+#else
+static inline void js_len_cache_install(JSContext *ctx, JSObject *receiver, int32_t payload,
+                                        uint32_t kind)
+{
+    (void)ctx;
+    (void)receiver;
+    (void)payload;
+    (void)kind;
+}
+#endif
+
+static inline bool js_ic_read_closure_symbol_prop_slot(JSContext *ctx, JSObject *receiver,
+                                                       JSObject *getter, JSFunctionBytecode *gb,
+                                                       uint32_t vidx, JSValue *out_val,
+                                                       uint32_t *out_slot)
 {
     if (vidx >= gb->closure_var_count || !getter->u.func.var_refs || !getter->u.func.var_refs[vidx])
         return false;
@@ -169,19 +229,29 @@ static inline bool js_ic_read_closure_symbol_prop(JSContext *ctx, JSObject *rece
     JSShapeProperty *prs = find_own_property(&pr, receiver, atom);
     if (likely(prs && !(prs->flags & JS_PROP_TMASK) && !JS_IsUninitialized(pr->u.value))) {
         *out_val = pr->u.value;
+        if (out_slot)
+            *out_slot = (uint32_t)(pr - receiver->prop);
         return true;
     }
     return false;
 }
 
+static inline bool js_ic_read_closure_symbol_prop(JSContext *ctx, JSObject *receiver,
+                                                  JSObject *getter, JSFunctionBytecode *gb,
+                                                  uint32_t vidx, JSValue *out_val)
+{
+    return js_ic_read_closure_symbol_prop_slot(ctx, receiver, getter, gb, vidx, out_val, NULL);
+}
+
 /* F3.2: Frame-free fast path for ES2022 #private and Symbol lazy/guarded getters:
  * - return this.#field
+ * - if (#field in this) return this.#field
  * - this.#field ??= ...; return this.#field / return this.#field ??= ...
  * - this.#field ||= ...; return this.#field / return this.#field ||= ...
  * - if (this.#field) return this.#field; ...
  * - return this[kSym] ||= ... / return this[kSym] ??= ... (non-exotic receiver) */
 static bool js_ic_try_closure_getter(JSContext *ctx, JSObject *receiver, JSObject *getter,
-                                     JSFunctionBytecode *gb, JSValue *out)
+                                     JSFunctionBytecode *gb, JSValue *out, bool cache_length)
 {
     const uint8_t *code = gb->byte_code_buf;
     int len = gb->byte_code_len;
@@ -238,7 +308,13 @@ static bool js_ic_try_closure_getter(JSContext *ctx, JSObject *receiver, JSObjec
     if (p < len && code[p] == OP_get_private_field) {
         p++;
         if (p + 1 == len && code[p] == OP_return) {
-            if (js_ic_read_closure_symbol_prop(ctx, receiver, getter, gb, vidx, &val)) {
+            uint32_t slot = 0;
+            if (js_ic_read_closure_symbol_prop_slot(ctx, receiver, getter, gb, vidx, &val, &slot)) {
+                if (unlikely(cache_length) && gb->closure_var && gb->closure_var[vidx].is_const &&
+                    (JS_VALUE_GET_TAG(val) == JS_TAG_INT ||
+                     JS_TAG_IS_FLOAT64(JS_VALUE_GET_TAG(val)))) {
+                    js_len_cache_install(ctx, receiver, (int32_t)(slot * sizeof(JSProperty)), 2u);
+                }
                 ctx->interrupt_counter--;
                 *out = js_dup(val);
                 return true;
@@ -250,6 +326,27 @@ static bool js_ic_try_closure_getter(JSContext *ctx, JSObject *receiver, JSObjec
             js_ic_match_private_return_tail(code, else_tgt, p, has_loc0, vidx)) {
             if (js_ic_read_closure_symbol_prop(ctx, receiver, getter, gb, vidx, &val) &&
                 js_ic_is_truthy_object(val)) {
+                ctx->interrupt_counter--;
+                *out = js_dup(val);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /* Pattern 2b: Guarded private-in getter: if (#field in this) return this.#field */
+    if (p < len && code[p] == OP_private_in) {
+        int else_tgt = 0;
+        p++;
+        if (js_ic_parse_cond_jump(code, len, &p, OP_if_false8, OP_if_false, &else_tgt) &&
+            js_ic_match_private_return_tail(code, else_tgt, p, has_loc0, vidx)) {
+            uint32_t slot = 0;
+            if (js_ic_read_closure_symbol_prop_slot(ctx, receiver, getter, gb, vidx, &val, &slot)) {
+                if (unlikely(cache_length) && gb->closure_var && gb->closure_var[vidx].is_const &&
+                    (JS_VALUE_GET_TAG(val) == JS_TAG_INT ||
+                     JS_TAG_IS_FLOAT64(JS_VALUE_GET_TAG(val)))) {
+                    js_len_cache_install(ctx, receiver, (int32_t)(slot * sizeof(JSProperty)), 2u);
+                }
                 ctx->interrupt_counter--;
                 *out = js_dup(val);
                 return true;
@@ -288,8 +385,8 @@ static bool js_ic_try_closure_getter(JSContext *ctx, JSObject *receiver, JSObjec
     return false;
 }
 
-static JSValue js_ic_invoke_getter(JSContext *ctx, JSObject *receiver, JSObject *getter,
-                                   JSValueConst this_obj)
+static JSValue js_ic_invoke_getter_ex(JSContext *ctx, JSObject *receiver, JSObject *getter,
+                                      JSValueConst this_obj, bool cache_length)
 {
     bool allow = js_ic_inline_getter_allowed(ctx->rt) && ctx->interrupt_counter > 2;
 #ifdef ENABLE_DUMPS
@@ -307,7 +404,8 @@ static JSValue js_ic_invoke_getter(JSContext *ctx, JSObject *receiver, JSObject 
                 gb->arg_count == 0 && gb->var_ref_count == 0 && gb->realm == ctx) {
                 if (gb->closure_var_count > 0) {
                     JSValue fast_res;
-                    if (js_ic_try_closure_getter(ctx, receiver, getter, gb, &fast_res))
+                    if (js_ic_try_closure_getter(ctx, receiver, getter, gb, &fast_res,
+                                                 cache_length))
                         return fast_res;
                 } else {
                     const uint8_t *code = gb->byte_code_buf;
@@ -320,6 +418,13 @@ static JSValue js_ic_invoke_getter(JSContext *ctx, JSObject *receiver, JSObject 
                             find_own_property(&pr2, receiver, get_u32(code + 4));
                         if (prs2 && !(prs2->flags & JS_PROP_TMASK) &&
                             !JS_IsUninitialized(pr2->u.value)) {
+                            if (unlikely(cache_length) &&
+                                (JS_VALUE_GET_TAG(pr2->u.value) == JS_TAG_INT ||
+                                 JS_TAG_IS_FLOAT64(JS_VALUE_GET_TAG(pr2->u.value)))) {
+                                uint32_t slot2 = (uint32_t)(pr2 - receiver->prop);
+                                js_len_cache_install(ctx, receiver,
+                                                     (int32_t)(slot2 * sizeof(JSProperty)), 2u);
+                            }
                             ctx->interrupt_counter--;
                             return js_dup(pr2->u.value);
                         }
@@ -411,21 +516,33 @@ static JSValue js_ic_invoke_getter(JSContext *ctx, JSObject *receiver, JSObject 
                                     return JS_NewBool(ctx, op == OP_push_true);
                                 }
                                 if (op >= OP_push_minus1 && op <= OP_push_7) {
+                                    int32_t cv = (int)op - OP_push_0;
+                                    if (unlikely(cache_length))
+                                        js_len_cache_install(ctx, receiver, cv, 3u);
                                     ctx->interrupt_counter--;
-                                    return js_int32((int)op - OP_push_0);
+                                    return js_int32(cv);
                                 }
                             } else if (rem == 3 && code[off] == OP_push_i8 &&
                                        code[off + 2] == OP_return) {
+                                int32_t cv = (int8_t)code[off + 1];
+                                if (unlikely(cache_length))
+                                    js_len_cache_install(ctx, receiver, cv, 3u);
                                 ctx->interrupt_counter--;
-                                return js_int32((int8_t)code[off + 1]);
+                                return js_int32(cv);
                             } else if (rem == 4 && code[off] == OP_push_i16 &&
                                        code[off + 3] == OP_return) {
+                                int32_t cv = (int16_t)get_u16(code + off + 1);
+                                if (unlikely(cache_length))
+                                    js_len_cache_install(ctx, receiver, cv, 3u);
                                 ctx->interrupt_counter--;
-                                return js_int32((int16_t)get_u16(code + off + 1));
+                                return js_int32(cv);
                             } else if (rem == 6 && code[off] == OP_push_i32 &&
                                        code[off + 5] == OP_return) {
+                                int32_t cv = (int32_t)get_u32(code + off + 1);
+                                if (unlikely(cache_length))
+                                    js_len_cache_install(ctx, receiver, cv, 3u);
                                 ctx->interrupt_counter--;
-                                return js_int32((int32_t)get_u32(code + off + 1));
+                                return js_int32(cv);
                             }
                         }
                     }
@@ -434,6 +551,12 @@ static JSValue js_ic_invoke_getter(JSContext *ctx, JSObject *receiver, JSObject 
         }
     }
     return JS_CallFree(ctx, js_dup(JS_MKPTR(JS_TAG_OBJECT, getter)), this_obj, 0, NULL);
+}
+
+static inline JSValue js_ic_invoke_getter(JSContext *ctx, JSObject *receiver, JSObject *getter,
+                                          JSValueConst this_obj)
+{
+    return js_ic_invoke_getter_ex(ctx, receiver, getter, this_obj, false);
 }
 
 static bool js_ic_classify_getter(JSContext *ctx, JSFunctionBytecode *b, JSObject *receiver,
