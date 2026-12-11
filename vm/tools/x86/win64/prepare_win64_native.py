@@ -3654,10 +3654,12 @@ static JSValue JS_CallInternal(JSContext *ctx, JSValueConst func_obj,
         JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->func_kind != JS_FUNC_NORMAL)
         return JS_LegacyCallInternal(ctx, func_obj, this_obj, new_target, argc, argv, flags);
 #ifdef FRAME_ROOT_SL_BIT
-    if (flags == 0 && JS_IsUndefined(new_target) && !*js_frame_shared_slot() &&
-        JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->closure_var_count != 0 &&
-        (FRAME_ROOT_SL_BYTE(JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode) &
-         FRAME_ROOT_SL_BIT))
+    if ((FRAME_ROOT_SL_BYTE(JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode) &
+         FRAME_ROOT_SL_BIT) &&
+        JS_IsUndefined(new_target) &&
+        (flags == JS_CALL_FLAG_COPY_ARGV ||
+         JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->closure_var_count != 0) &&
+        !*js_frame_shared_slot())
         return JS_LegacyCallInternal(ctx, func_obj, this_obj, new_target, argc, argv, flags);
 #endif
     if (unlikely(!FRAME_INTERNAL_STATE(ctx->rt)))

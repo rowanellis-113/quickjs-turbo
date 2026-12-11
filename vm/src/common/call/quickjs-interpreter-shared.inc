@@ -209,21 +209,21 @@ SHARED_CODE JSValue JS_FrameCallEntryShared(JSContext *ctx, JSValueConst func,
                                             JSValueConst this_value, JSValueConst new_target,
                                             int argc, JSValueConst *argv, int flags)
 {
-    JSFrameSharedAnchor *host = *js_frame_shared_slot();
+    JSFrameSharedAnchor *host;
     JSFunctionBytecode *b;
 #ifndef QJS_AARCH64_VM_INSTRUMENT
-    if (!host && JS_IsUndefined(new_target) && (flags == 0 || flags == JS_CALL_FLAG_COPY_ARGV) &&
-        js_is_cold_root_straightline_cached(func, flags)) {
-        if (flags == JS_CALL_FLAG_COPY_ARGV)
-            return JS_LegacyCall(ctx, func, this_value, argc, argv);
-        return JS_CallInternal(ctx, func, this_value, new_target, argc, argv, flags);
-    }
     if (JS_IsUndefined(new_target) && (flags == 0 || flags == JS_CALL_FLAG_COPY_ARGV)) {
+        if (js_is_cold_root_straightline_cached(func, flags) && !*js_frame_shared_slot()) {
+            if (flags == JS_CALL_FLAG_COPY_ARGV)
+                return JS_LegacyCall(ctx, func, this_value, argc, argv);
+            return JS_CallInternal(ctx, func, this_value, new_target, argc, argv, flags);
+        }
         JSValue leaf_res;
         if (js_try_fast_borrowed_leaf(ctx, func, this_value, argc, argv, &leaf_res))
             return leaf_res;
     }
 #endif
+    host = *js_frame_shared_slot();
     if (host && !host->kind && host->state->rt == ctx->rt && FRAME_SHARED_MODE(ctx->rt) == 1 &&
         FRAME_STATE(ctx->rt) == 1 && FRAME_REGISTER_STATE(ctx->rt) == 1 &&
         (flags == 0 || flags == JS_CALL_FLAG_COPY_ARGV)
