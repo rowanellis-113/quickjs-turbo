@@ -33,4 +33,7 @@ static void js_closure_templates_cleanup(JSContext *ctx)
     for (i = 0; i < 4; i++)
         js_free_shape_null(ctx->rt, old[i]);
     js_free_shape_null(ctx->rt, internal);
+#ifdef QJS_PROPERTY_IC
+    js_property_ic_context_free(ctx);
+#endif
 }

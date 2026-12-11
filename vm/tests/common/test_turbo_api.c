@@ -6444,6 +6444,101 @@ static void test_length_cache_and_plain_indexed_get(void)
     assert(st.live_allocs == 0 && st.live_bytes == 0);
 }
 
+static void test_ic_binding_list_and_proto_eviction(void)
+{
+    F4TrackAlloc st;
+    memset(&st, 0, sizeof(st));
+    JSRuntime *rt = JS_NewRuntime2(&f4_track_mf, &st);
+    assert(rt != NULL);
+    JSContext *ctx1 = JS_NewContext(rt);
+    JSContext *ctx2 = JS_NewContext(rt);
+    assert(ctx1 != NULL && ctx2 != NULL);
+
+    /* 1. Multi-realm global binding cell isolation & repeated re-arm/invalidation */
+    const char *realm_src =
+        "globalThis.gA = 10; globalThis.gB = 20;\n"
+        "function readGlobals() { return gA + gB; }\n"
+        "let acc = 0;\n"
+        "for (let i = 0; i < 32; i++) acc += readGlobals();\n"
+        "if (acc !== 960) throw new Error('initial=' + acc);\n"
+        "for (let i = 0; i < 64; i++) {\n"
+        "  globalThis['dyn_' + i] = i;\n"
+        "  if (readGlobals() !== 30) throw new Error('mid=' + i);\n"
+        "}\n"
+        "Object.defineProperty(globalThis, 'gA', { get() { return 100; }, configurable: true });\n"
+        "if (readGlobals() !== 120) throw new Error('getter=' + readGlobals());\n"
+        "120;\n";
+    assert(eval_int32(ctx1, realm_src, "binding_realm1.js") == 120);
+    assert(eval_int32(ctx2, realm_src, "binding_realm2.js") == 120);
+
+    /* Mutate ctx1 globals again and verify ctx2 binding cells stay exact */
+    assert(eval_int32(ctx1, "globalThis.extra1 = 1; readGlobals();", "binding_realm1_mut.js") ==
+           120);
+    assert(eval_int32(ctx2, "gB = 5; readGlobals();", "binding_realm2_check.js") == 105);
+
+    /* 2. Hot-toggle binding_cell OFF -> allocate slab (bind_cap == 0) -> ON -> linear fallback */
+    QJSTurboOptions opts;
+    QJS_TurboOptionsInit(&opts);
+    opts.binding_cell = QJS_TURBO_OFF;
+    assert(JS_SetRuntimeTurboOptions(rt, &opts) == 0);
+    const char *toggle_src = "globalThis.tVal = 7;\n"
+                             "function readToggle(o) { return o.x + tVal; }\n"
+                             "const to = { x: 3 };\n"
+                             "if (readToggle(to) !== 10) throw new Error('off');\n"
+                             "10;\n";
+    assert(eval_int32(ctx1, toggle_src, "binding_toggle_off.js") == 10);
+    opts.binding_cell = QJS_TURBO_ON;
+    assert(JS_SetRuntimeTurboOptions(rt, &opts) == 0);
+    const char *toggle_on_src =
+        "if (readToggle(to) !== 10) throw new Error('on1');\n"
+        "if (readToggle(to) !== 10) throw new Error('on2');\n"
+        "Object.defineProperty(globalThis, 'tVal', { get() { return 50; }, configurable: true });\n"
+        "if (readToggle(to) !== 53) throw new Error('on_getter');\n"
+        "53;\n";
+    assert(eval_int32(ctx1, toggle_on_src, "binding_toggle_on.js") == 53);
+
+    /* 3. Cross-realm function surviving context teardown (js_property_ic_context_free) */
+    JSValue fn1 = JS_Eval(ctx1, "readGlobals", 11, "export_fn1.js", JS_EVAL_TYPE_GLOBAL);
+    assert(!JS_IsException(fn1));
+    JSValue g2 = JS_GetGlobalObject(ctx2);
+    assert(JS_SetPropertyStr(ctx2, g2, "foreignRead", fn1) >= 0);
+    JS_FreeValue(ctx2, g2);
+    JS_FreeContext(ctx1);
+    assert(eval_int32(ctx2, "foreignRead();", "call_after_ctx1_free.js") == 120);
+
+    /* 4. Prototype eviction: both >16 ways on one prototype (fallback path) and untouched protos */
+    const char *proto_src =
+        "function makeReaders(n) {\n"
+        "  const fns = [];\n"
+        "  for (let i = 0; i < n; i++) {\n"
+        "    fns.push(new Function('o', 'return o.p0 + o.p1 + ' + i + ';'));\n"
+        "  }\n"
+        "  return fns;\n"
+        "}\n"
+        "const readers = makeReaders(24);\n"
+        "let total = 0;\n"
+        "{\n"
+        "  const sharedProto = { p0: 1, p1: 2 };\n"
+        "  const inst = Object.create(sharedProto);\n"
+        "  for (let i = 0; i < readers.length; i++) total += readers[i](inst);\n"
+        "  /* Also create and drop many untouched prototypes (JS_TURBO_OBJ_IC_PROTO == 0) */\n"
+        "  for (let i = 0; i < 64; i++) {\n"
+        "    const u = { k: i };\n"
+        "    Object.create(u);\n"
+        "  }\n"
+        "}\n"
+        "total;\n";
+    assert(eval_int32(ctx2, proto_src, "proto_evict_24.js") == 24 * 3 + (23 * 24) / 2);
+    JS_RunGC(rt);
+    /* Verify readers still work cleanly on a fresh prototype after eviction */
+    assert(eval_int32(ctx2, "const np = { p0: 10, p1: 20 }; readers[0](Object.create(np));",
+                      "proto_evict_reuse.js") == 30);
+
+    JS_FreeContext(ctx2);
+    JS_FreeRuntime(rt);
+    assert(st.live_allocs == 0 && st.live_bytes == 0);
+}
+
 int main(void)
 {
 #ifdef QJS_DEBUGGER
@@ -6477,6 +6572,7 @@ int main(void)
     test_hard_unwind_module_evaluation();
     test_audit_regressions();
     test_length_cache_and_plain_indexed_get();
+    test_ic_binding_list_and_proto_eviction();
     puts("TURBO_API_PASS");
     return 0;
 }

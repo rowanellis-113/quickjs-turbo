@@ -35,8 +35,7 @@ static JSPropertyICSite *js_ic_site(JSContext *ctx, JSFunctionBytecode *b, const
         }
         /* A function is scanned once. No instruction or serialized atom is
          * modified, and an optional allocation failure never creates an OOM. */
-        uint32_t branches = 0;
-        bool has_global = false;
+        uint32_t branches = 0, bind_cap = 0;
         bool bind_globals =
             b->realm == ctx && !(ctx->rt->property_ic_gc_mode & JS_IC_DISABLE_BINDING_CELL);
         count = 0;
@@ -52,7 +51,7 @@ static JSPropertyICSite *js_ic_site(JSContext *ctx, JSFunctionBytecode *b, const
                 count++;
             else if (bind_globals &&
                      (op == OP_get_var || op == OP_get_var_undef || op == OP_put_var))
-                has_global = true;
+                bind_cap++;
             else if (branches < 4u) {
                 if (op == OP_if_false8 || op == OP_if_true8 || op == OP_if_false ||
                     op == OP_if_true)
@@ -67,14 +66,15 @@ static JSPropertyICSite *js_ic_site(JSContext *ctx, JSFunctionBytecode *b, const
         }
         uint32_t max_sites = branches >= 4u ? JS_IC_MAX_SITES : 1024u;
         size_t max_bytes = branches >= 4u ? JS_IC_MAX_BYTES : (128u * 1024u);
-        if ((!count && !has_global) || count > max_sites) {
+        if ((!count && !bind_cap) || count > max_sites) {
             b->property_ic = JS_IC_DISABLED;
             return NULL;
         }
         map_count = ((uint32_t)b->byte_code_len + 3) / 4;
         map_bytes = (size_t)map_count * sizeof(JSPropertyICSite *);
         map_bytes = (map_bytes + 7) & ~(size_t)7;
-        bytes = sizeof(*ic) + map_bytes + (size_t)count * sizeof(JSPropertyICSite);
+        bytes = sizeof(*ic) + map_bytes + (size_t)count * sizeof(JSPropertyICSite) +
+                sizeof(JSPropertyICMeta) + (size_t)bind_cap * sizeof(uint32_t);
         if (bytes > max_bytes) {
             b->property_ic = JS_IC_DISABLED;
             return NULL;
@@ -88,6 +88,7 @@ static JSPropertyICSite *js_ic_site(JSContext *ctx, JSFunctionBytecode *b, const
         ic->map_count = map_count;
         ic->site_count = count;
         ic->bytes = bytes;
+        js_ic_meta(ic)->bind_cap = bind_cap;
         /* Both pinned bytecode creators align code buffers to four bytes.
          * Native PC indexing uses unsigned integer arithmetic modulo uintptr;
          * it never forms or dereferences a C pointer outside this allocation. */
@@ -106,14 +107,18 @@ static JSPropertyICSite *js_ic_site(JSContext *ctx, JSFunctionBytecode *b, const
                 uintptr_t binding =
                     js_global_binding_cell_resolve(ctx, ic, get_u32(b->byte_code_buf + pos + 1));
                 /* A lazy global may become ordinary on its first read. */
-                if (binding != 2)
+                if (binding != 2) {
                     ic->map[pos / 4] = (JSPropertyICSite *)binding;
+                    js_ic_record_binding_pos(ic, pos / 4);
+                }
             } else if (bind_globals && op == OP_put_var) {
                 assert(!ic->map[pos / 4]);
                 uintptr_t binding = js_global_binding_cell_resolve_write(
                     ctx, ic, get_u32(b->byte_code_buf + pos + 1));
-                if (binding != 2)
+                if (binding != 2) {
                     ic->map[pos / 4] = (JSPropertyICSite *)binding;
+                    js_ic_record_binding_pos(ic, pos / 4);
+                }
             }
         }
         ic->owner = b;
@@ -178,8 +183,11 @@ static void js_ic_install(JSContext *ctx, JSFunctionBytecode *b, JSPropertyICSit
         return; /* Optional bounded cache, never wrap the private count. */
     assert(!fresh->transition || fresh->transition->proto == fresh->shape->proto);
     assert(!(fresh->shape->is_hashed & JS_IC_PROTO_WEAK));
-    if (fresh->shape->proto)
+    if (fresh->shape->proto) {
         fresh->shape->proto->is_prototype = true;
+        fresh->shape->proto->turbo_obj_flags |= JS_TURBO_OBJ_IC_PROTO;
+        js_ic_meta(b->property_ic)->proto_bloom |= js_ic_proto_bit(fresh->shape->proto);
+    }
     /* Refresh an invalidated prototype/transition proof in its existing way. */
     for (index = 0; index < site->count; index++)
         if (js_ic_way(site, index)->shape == fresh->shape)
@@ -750,6 +758,7 @@ void js_property_ic_free(JSRuntime *rt, JSFunctionBytecode *b)
     b->property_ic = NULL;
     if (!js_property_ic_is_ptr(ic))
         return;
+    js_ic_unlink_binding(ic);
     if (ic->prev)
         ic->prev->next = ic->next;
     else
