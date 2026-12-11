@@ -34,7 +34,10 @@ enum {
     JS_IC_PROTO_WEAK = 0x40u,
     JS_IC_MAX_SHAPE_REFS = 0xffffffu,
     JS_IC_SHAPE_REFS_VALID = 0x80u,
-    JS_IC_WARMUP_MAX = 2047u
+    JS_IC_WARMUP_MAX = 2047u,
+    /* Private bits in JSObject.turbo_obj_flags (bits 5..6 owned by inline-props / closures). */
+    JS_TURBO_OBJ_BINDING_ARMED = 0x01u,
+    JS_TURBO_OBJ_IC_PROTO = 0x02u
 };
 
 #define JS_IC_DISABLED ((struct JSPropertyIC *)(uintptr_t)1)
@@ -119,6 +122,71 @@ typedef struct JSPropertyIC {
     JSPropertyICSite *map[]; /* floor(PC/4): owned by-id site or borrowed tagged value cell */
 } JSPropertyIC;
 
+/* Trailing per-slab metadata placed immediately after ic->sites[ic->site_count].
+ * Preserves all JSPropertyIC / JSPropertyICSite / JSRuntime ABI offsets. */
+typedef struct JSPropertyICMeta {
+    uint64_t proto_bloom; /* 64-bit bloom filter of cached way->shape->proto pointers */
+    struct JSPropertyIC *bind_next;
+    struct JSPropertyIC *bind_prev;
+    uint32_t bind_cap;   /* capacity of trailing bind_pos[] array */
+    uint32_t bind_used;  /* populated (& 1) slots in bind_pos[], or UINT32_MAX on overflow */
+    uint32_t bind_pos[]; /* exact ic->map[] indices holding (& 1) global binding cells */
+} JSPropertyICMeta;
+
+static inline JSPropertyICMeta *js_ic_meta(JSPropertyIC *ic)
+{
+    return (JSPropertyICMeta *)(ic->sites + ic->site_count);
+}
+
+static inline uint64_t js_ic_proto_bit(const JSObject *proto)
+{
+    uintptr_t v = (uintptr_t)proto;
+    uint32_t h = (uint32_t)((v >> 6) ^ (v >> 13) ^ (v >> 20));
+    return UINT64_C(1) << (h & 63u);
+}
+
+static inline void js_ic_arm_binding(JSPropertyIC *ic, JSContext *ctx)
+{
+    if (!ic->binding_realm) {
+        JSPropertyICMeta *meta = js_ic_meta(ic);
+        JSPropertyIC *head = ctx->binding_ic_list;
+        ic->binding_realm = ctx;
+        meta->bind_prev = NULL;
+        meta->bind_next = head;
+        if (head)
+            js_ic_meta(head)->bind_prev = ic;
+        ctx->binding_ic_list = ic;
+    } else {
+        assert(ic->binding_realm == ctx);
+    }
+}
+
+static inline void js_ic_unlink_binding(JSPropertyIC *ic)
+{
+    JSContext *realm = ic->binding_realm;
+    if (realm) {
+        JSPropertyICMeta *meta = js_ic_meta(ic);
+        if (meta->bind_prev)
+            js_ic_meta(meta->bind_prev)->bind_next = meta->bind_next;
+        else
+            realm->binding_ic_list = meta->bind_next;
+        if (meta->bind_next)
+            js_ic_meta(meta->bind_next)->bind_prev = meta->bind_prev;
+        meta->bind_prev = NULL;
+        meta->bind_next = NULL;
+        ic->binding_realm = NULL;
+    }
+}
+
+static inline void js_ic_record_binding_pos(JSPropertyIC *ic, uint32_t pos)
+{
+    JSPropertyICMeta *meta = js_ic_meta(ic);
+    if (meta->bind_used < meta->bind_cap)
+        meta->bind_pos[meta->bind_used++] = pos;
+    else
+        meta->bind_used = UINT32_MAX;
+}
+
 typedef struct JSPropertyICMegaEntry {
     JSShape *shape;     /* borrowed hashed shape; guarded by JS_IC_MEGA_CACHED + mega_epoch */
     JSObject *holder;   /* borrowed prototype holder for JS_IC_PROTO, else NULL */
@@ -132,6 +200,7 @@ typedef struct JSPropertyICMegaEntry {
  * Each runtime executes on one host thread at a time, like the upstream VM. */
 void js_property_ic_binding_invalidate(JSRuntime *, JSObject *);
 void js_property_ic_binding_invalidate_all(JSRuntime *);
+void js_property_ic_context_free(JSContext *);
 static inline void js_property_ic_bump_mega_epoch(JSRuntime *rt)
 {
     uint64_t cur = rt->property_ic_mega_epoch;
@@ -153,10 +222,12 @@ static inline void js_property_ic_bump_mega_epoch(JSRuntime *rt)
 void js_property_ic_free_mega(JSRuntime *);
 static inline void js_property_ic_invalidate_proto(JSContext *ctx, JSObject *p)
 {
-    if (p->is_prototype) {
-        /* Also covers foreign-realm globals:the cold helper compares the
-         * actual object with each metadata owner's retained realm. */
-        js_property_ic_binding_invalidate(ctx->rt, p);
+    if (unlikely(p->is_prototype)) {
+        /* Also covers foreign-realm globals: the cold helper compares the
+         * actual object with each metadata owner's retained realm, and runs
+         * only when this object has active global binding cells armed. */
+        if (unlikely(p->turbo_obj_flags & JS_TURBO_OBJ_BINDING_ARMED))
+            js_property_ic_binding_invalidate(ctx->rt, p);
         js_property_ic_bump_mega_epoch(ctx->rt);
         if (ctx->rt->property_ic_epoch)
             ctx->rt->property_ic_epoch++;
@@ -187,6 +258,9 @@ size_t js_property_ic_memory_size(JSFunctionBytecode *, int *);
 size_t js_property_ic_purge(JSRuntime *);
 void js_property_ic_stats(JSRuntime *, uint32_t *, size_t *);
 
+_Static_assert((sizeof(JSPropertyIC) % 8) == 0 && (sizeof(JSPropertyICSite) % 8) == 0 &&
+                   _Alignof(JSPropertyICMeta) <= 8,
+               "property IC trailing metadata requires 8-byte alignment");
 #if UINTPTR_MAX == UINT64_MAX
 _Static_assert(sizeof(JSPropertyICWay) == 40 && sizeof(JSPropertyICSite) == 64 &&
                    offsetof(JSPropertyIC, map) == 56 && offsetof(JSPropertyICWay, slot) == 8 &&

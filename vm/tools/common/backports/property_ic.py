@@ -309,7 +309,7 @@ def core_overlay(text):
     text = replace_once(
         text,
         "    JS_FreeValue(ctx, ctx->global_obj);",
-        "    js_len_cache_clear(rt); JS_FreeValue(ctx, ctx->global_obj);",
+        "    js_len_cache_clear(rt); js_property_ic_context_free(ctx); JS_FreeValue(ctx, ctx->global_obj);",
     )
     text = replace_once(
         text,
