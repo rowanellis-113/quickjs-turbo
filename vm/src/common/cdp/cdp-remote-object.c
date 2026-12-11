@@ -1219,12 +1219,28 @@ static JSValue cdp_build_collection_entries_array(JSContext *ctx, JSValueConst c
             continue;
         }
         if (is_map) {
-            JS_DefinePropertyValueStr(ctx, entry_obj, "key", entries[i].key, JS_PROP_C_W_E);
+            if (JS_DefinePropertyValueStr(ctx, entry_obj, "key", entries[i].key, JS_PROP_C_W_E) <
+                0) {
+                JSValue exc = JS_GetException(ctx);
+                JS_FreeValue(ctx, exc);
+                JS_FreeValue(ctx, entries[i].value);
+                JS_FreeValue(ctx, entry_obj);
+                continue;
+            }
         } else {
             JS_FreeValue(ctx, entries[i].key);
         }
-        JS_DefinePropertyValueStr(ctx, entry_obj, "value", entries[i].value, JS_PROP_C_W_E);
-        JS_DefinePropertyValueUint32(ctx, arr, i, entry_obj, JS_PROP_C_W_E);
+        if (JS_DefinePropertyValueStr(ctx, entry_obj, "value", entries[i].value, JS_PROP_C_W_E) <
+            0) {
+            JSValue exc = JS_GetException(ctx);
+            JS_FreeValue(ctx, exc);
+            JS_FreeValue(ctx, entry_obj);
+            continue;
+        }
+        if (JS_DefinePropertyValueUint32(ctx, arr, i, entry_obj, JS_PROP_C_W_E) < 0) {
+            JSValue exc = JS_GetException(ctx);
+            JS_FreeValue(ctx, exc);
+        }
     }
     free(entries);
     return arr;
@@ -1313,17 +1329,19 @@ int cdp_build_get_properties_result(CdpStrBuf *sb, QJSCdpSession *s, const CdpJs
                         continue;
                     memset(&desc, 0, sizeof(desc));
                     has = JS_GetOwnProperty(ctx, &desc, cur, atom);
-                    if (has <= 0)
-                        continue;
-                    is_getset = (desc.flags & JS_PROP_GETSET) != 0;
-                    if (accessor_only && !is_getset) {
-                        JS_FreeValue(ctx, desc.value);
+                    if (has <= 0) {
+                        if (has < 0) {
+                            JSValue exc = JS_GetException(ctx);
+                            JS_FreeValue(ctx, exc);
+                        }
                         continue;
                     }
 
-                    if (seen_len == seen_cap) {
-                        uint32_t ncap = seen_cap ? seen_cap * 2 : 32;
-                        JSAtom *ns = (JSAtom *)realloc(seen, ncap * sizeof(*ns));
+                    /* Record atom before accessorPropertiesOnly filtering so closer own/proto
+                     * data properties shadow inherited prototype accessors of the same name. */
+                    if (seen_len == seen_cap && seen_cap <= UINT32_MAX / 2u) {
+                        uint32_t ncap = seen_cap ? seen_cap * 2u : 32u;
+                        JSAtom *ns = (JSAtom *)realloc(seen, (size_t)ncap * sizeof(*ns));
                         if (ns) {
                             seen = ns;
                             seen_cap = ncap;
@@ -1331,6 +1349,12 @@ int cdp_build_get_properties_result(CdpStrBuf *sb, QJSCdpSession *s, const CdpJs
                     }
                     if (seen_len < seen_cap)
                         seen[seen_len++] = JS_DupAtom(ctx, atom);
+
+                    is_getset = (desc.flags & JS_PROP_GETSET) != 0;
+                    if (accessor_only && !is_getset) {
+                        JS_FreeValue(ctx, desc.value);
+                        continue;
+                    }
 
                     key_val = JS_AtomToValue(ctx, atom);
                     is_sym = JS_IsSymbol(key_val);
