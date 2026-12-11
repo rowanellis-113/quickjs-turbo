@@ -21,14 +21,13 @@
 
 ## How it works
 
-```mermaid
-flowchart LR
-    A["QuickJS-NG VM<br/>(Original C engine)"] -- "Fast path" --> B["QuickJS-Turbo VM<br/>(Faster register VM)"]
-    B -- "Fallback" --> A
-    B -. "Future" .-> C["Baseline JIT<br/>(TJIT + RJIT)"]
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="vm/docs/architecture/common/assets/how-it-works-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="vm/docs/architecture/common/assets/how-it-works-light.svg" />
+  <img alt="How QuickJS-Turbo works: QuickJS-NG VM fast path to QuickJS-Turbo VM and future Baseline JIT" src="vm/docs/architecture/common/assets/how-it-works-dark.svg" width="100%" />
+</picture>
 
-- **Build on QuickJS-NG** — Its compact memory layout is already great; we borrowed JIT ideas and grafted a faster register VM onto it.
+- **Build on QuickJS-NG** — Keeps its compact layout and grafts a JIT-inspired register VM onto it.
 - **Zero ABI break** — Keeping the original VM as fallback preserves 100% QuickJS-NG ABI compatibility.
 - **JIT-ready** — Lays a clean foundation for a future Baseline JIT (`TJIT + RJIT`).
 
