@@ -13,6 +13,10 @@
  *   QJS_DISABLE_MIN_CALL_FRAME=1 ./nsh_root_jscall_microbench
  */
 
+#if !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
+#define _POSIX_C_SOURCE 200809L
+#endif
+
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -64,9 +68,9 @@ static JSValue host_dom_op(JSContext *ctx, JSValueConst this_val, int argc, JSVa
 }
 
 static void bench_root_call(JSContext *ctx, const char *label, JSValueConst fn, int argc,
-                            JSValueConst *argv, int iters)
+                            JSValueConst *argv, int iters, int warmup)
 {
-    for (int i = 0; i < 2000; i++) {
+    for (int i = 0; i < warmup; i++) {
         JSValue r = JS_Call(ctx, fn, JS_UNDEFINED, argc, argv);
         JS_FreeValue(ctx, r);
     }
@@ -80,9 +84,10 @@ static void bench_root_call(JSContext *ctx, const char *label, JSValueConst fn, 
     printf("%-44s : %7.1f ns/call (%d calls)\n", label, (double)dt / iters, iters);
 }
 
-static void bench_in_js_loop(JSContext *ctx, const char *label, JSValueConst runner, int iters)
+static void bench_in_js_loop(JSContext *ctx, const char *label, JSValueConst runner, int iters,
+                             int warmup)
 {
-    JSValue warm = JS_NewInt32(ctx, 2000);
+    JSValue warm = JS_NewInt32(ctx, warmup);
     JS_FreeValue(ctx, JS_Call(ctx, runner, JS_UNDEFINED, 1, &warm));
     JS_FreeValue(ctx, warm);
 
@@ -154,8 +159,18 @@ static const char BENCH_JS_SOURCE[] =
     "  disabled: false\n"
     "};\n";
 
-int main(void)
+int main(int argc, char **argv)
 {
+    int smoke = 0;
+    for (int i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "--smoke") == 0)
+            smoke = 1;
+    }
+    int warmup = smoke ? 16 : 2000;
+    int leaf_iters = smoke ? 100 : 500000;
+    int thunk_iters = smoke ? 100 : 200000;
+    int mount_iters = smoke ? 50 : 100000;
+
     JSRuntime *rt = JS_NewRuntime();
     JSContext *ctx = JS_NewContext(rt);
 
@@ -189,16 +204,17 @@ int main(void)
     JSValue int_arg = JS_NewInt32(ctx, 7);
 
     bench_root_call(ctx, "0a. C->JS root : leaf_floor (non-closure)", leaf_floor, 1, &int_arg,
-                    500000);
+                    leaf_iters, warmup);
     bench_root_call(ctx, "0b. C->JS root : closure_leaf (captured k)", closure_leaf, 1, &int_arg,
-                    500000);
-    bench_in_js_loop(ctx, "0c. JS->JS loop: closure_leaf (after 0b)", js_loop_closure_leaf, 500000);
+                    leaf_iters, warmup);
+    bench_in_js_loop(ctx, "0c. JS->JS loop: closure_leaf (after 0b)", js_loop_closure_leaf,
+                     leaf_iters, warmup);
     bench_root_call(ctx, "1.  C->JS root : reactive_thunk (2x C+concat)", reactive_thunk, 0, NULL,
-                    200000);
+                    thunk_iters, warmup);
     bench_root_call(ctx, "2.  C->JS root : prop_getter_thunk (get+C)", prop_getter_thunk, 0, NULL,
-                    200000);
+                    thunk_iters, warmup);
     bench_root_call(ctx, "3.  C->JS root : mount_component (5x fclosure)", mount_component, 1,
-                    &sample_props, 100000);
+                    &sample_props, mount_iters, warmup);
 
     JS_FreeValue(ctx, int_arg);
     JS_FreeValue(ctx, sample_props);
