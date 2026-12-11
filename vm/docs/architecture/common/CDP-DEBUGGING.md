@@ -17,6 +17,12 @@ Keep `--std` for this example. With the default Linux build, the one-line script
 
 With `--inspect`, the script starts immediately and DevTools can attach while it runs. Use `--inspect-wait` to wait for a client before running and keep an idle program available until the client disconnects. To choose another port, pass it after `=`, for example `--inspect-brk=127.0.0.1:9230`, and use that port in the discovery URL.
 
+You can also enable the inspector without changing CLI flags via `QJS_INSPECT` or `QJS_INSPECT_BRK` (when no explicit `--inspect*` flag is passed; `QJS_INSPECT_BRK` takes precedence). Accepted values: `1` / `true` (default `127.0.0.1:9229`), `port`, `host:port`, or `[::1]:port`:
+
+```sh
+QJS_INSPECT_BRK=127.0.0.1:9230 ./build/inspector/qjs --std examples/hello.js
+```
+
 ## What you can inspect
 
 | Task | How to use it |
@@ -34,7 +40,7 @@ The engine debug core lives in `libqjs`. It exposes breakpoints, stack frames, s
 For the built-in server, initialize the options with `QJS_CdpServerOptionsInit`, call `QJS_CdpStartServer` on the engine thread, and service `QJS_CdpPoll` from the host event loop. Call `QJS_CdpStopServer` before freeing the host context. [Public API](../../../quickjs-turbo-debug.h) · [Serverless CDP consumer](../../../tests/common/consumer/cdp_core_consumer.cc) · [Built-in server consumer](../../../tests/common/consumer/cdp_consumer.cc)
 
 > [!IMPORTANT]
-> CMake consumers linking `quickjs-turbo::qjs` automatically inherit `-DQJS_DEBUGGER`. Non-CMake integrations (Make, Bazel, Meson, Rust FFI, etc.) linking a debugger-enabled `libqjs` / `libqjs-cdp` **must** define `-DQJS_DEBUGGER=1` when including `quickjs-turbo-debug.h`; otherwise only `QJS_DebugIsSupported()` is declared.
+> CMake consumers linking `quickjs-turbo::qjs` automatically inherit `-DQJS_DEBUGGER`. For non-CMake integrations (Make, Meson, Rust FFI, etc.), prefer `pkg-config --cflags --libs quickjs-turbo-cdp` (or `quickjs-turbo-wasi-cdp` for WASI), which injects `-DQJS_DEBUGGER=1` and the required link flags automatically. Only if `pkg-config` is unavailable, define `-DQJS_DEBUGGER=1` manually when including `quickjs-turbo-debug.h`; otherwise only `QJS_DebugIsSupported()` is declared.
 
 ## Platform support
 

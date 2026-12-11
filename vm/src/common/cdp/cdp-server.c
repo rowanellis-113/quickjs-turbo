@@ -124,6 +124,7 @@ typedef int cdp_sock_t;
 #endif
 
 #define CDP_MAX_HTTP_CONNS 8
+#define CDP_HTTP_IDLE_TIMEOUT_MS 5000u
 #define CDP_HTTP_MAX_REQ 16384u
 #define CDP_WS_MAX_MSG (16u * 1024u * 1024u)
 
@@ -490,13 +491,22 @@ typedef struct CdpByteBuf {
 
 static int cdp_bb_append(CdpByteBuf *b, const uint8_t *src, size_t n)
 {
+    size_t needed;
     if (n == 0)
         return 0;
-    if (b->len + n > b->cap) {
+    if (n > SIZE_MAX - b->len)
+        return -1;
+    needed = b->len + n;
+    if (needed > b->cap) {
         size_t ncap = b->cap ? b->cap : 512;
         uint8_t *nd;
-        while (ncap < b->len + n)
+        while (ncap < needed) {
+            if (ncap > SIZE_MAX / 2) {
+                ncap = needed;
+                break;
+            }
             ncap *= 2;
+        }
         nd = (uint8_t *)realloc(b->data, ncap);
         if (!nd)
             return -1;
@@ -504,7 +514,7 @@ static int cdp_bb_append(CdpByteBuf *b, const uint8_t *src, size_t n)
         b->cap = ncap;
     }
     memcpy(b->data + b->len, src, n);
-    b->len += n;
+    b->len = needed;
     return 0;
 }
 
@@ -533,6 +543,7 @@ typedef struct CdpHttpConn {
 #endif
     CdpByteBuf rx;
     CdpByteBuf tx;
+    uint64_t last_activity_ms;
     uint8_t closing;
 } CdpHttpConn;
 
@@ -906,10 +917,15 @@ static int cdp_ws_append_frame(CdpByteBuf *tx, uint8_t opcode, const uint8_t *pa
         hdr[9] = (uint8_t)(l64 & 0xFFu);
         hlen = 10;
     }
-    if (cdp_bb_append(tx, hdr, hlen) < 0)
-        return -1;
-    if (len > 0 && cdp_bb_append(tx, payload, len) < 0)
-        return -1;
+    {
+        size_t saved_len = tx->len;
+        if (cdp_bb_append(tx, hdr, hlen) < 0)
+            return -1;
+        if (len > 0 && cdp_bb_append(tx, payload, len) < 0) {
+            tx->len = saved_len;
+            return -1;
+        }
+    }
     return 0;
 }
 
@@ -1130,8 +1146,11 @@ static void cdp_ws_process_rx(QJSCdpServer *srv)
 
         if (opcode == 0x9u) {
             /* Ping (allowed interleaved inside fragmented data frames) -> immediate Pong! */
-            (void)cdp_ws_append_frame(&srv->ws_tx, 0xAu, payload, (size_t)plen);
-            (void)cdp_flush_tx(srv, srv->ws_sock, &srv->ws_tx);
+            if (cdp_ws_append_frame(&srv->ws_tx, 0xAu, payload, (size_t)plen) < 0 ||
+                cdp_flush_tx(srv, srv->ws_sock, &srv->ws_tx) < 0) {
+                cdp_ws_close_now(srv);
+                return;
+            }
         } else if (opcode == 0xAu) {
             /* Pong: ignore */
         } else if (opcode == 0x8u) {
@@ -1402,6 +1421,7 @@ static void cdp_http_close_slot(QJSCdpServer *srv, CdpHttpConn *c)
     c->sock = CDP_INVALID_SOCK;
     c->rx.len = 0;
     c->tx.len = 0;
+    c->last_activity_ms = 0;
     c->closing = 0;
 }
 
@@ -1416,10 +1436,17 @@ static void cdp_http_handle_request(QJSCdpServer *srv, CdpHttpConn *c, size_t he
     char conn_hdr[128];
     char ws_key[128];
     char origin_hdr[256];
+    int host_seen = 0;
+    int host_invalid = 0;
     int origin_seen = 0;
     int origin_invalid = 0;
     const char *p;
     size_t mlen = 0, plen = 0;
+
+    if (memchr(req, '\0', header_end) != NULL) {
+        cdp_http_queue_response(c, "400 Bad Request", "text/plain", "Bad Request", 11);
+        return;
+    }
 
     method[0] = '\0';
     path[0] = '\0';
@@ -1465,9 +1492,14 @@ static void cdp_http_handle_request(QJSCdpServer *srv, CdpHttpConn *c, size_t he
             while (vlen > 0 && (vstart[vlen - 1] == ' ' || vstart[vlen - 1] == '\t'))
                 vlen--;
 
-            if (klen == 4 && cdp_strncasecmp(p, "Host", 4) == 0 && vlen < sizeof(host_hdr)) {
-                memcpy(host_hdr, vstart, vlen);
-                host_hdr[vlen] = '\0';
+            if (klen == 4 && cdp_strncasecmp(p, "Host", 4) == 0) {
+                if (host_seen || vlen == 0 || vlen >= sizeof(host_hdr)) {
+                    host_invalid = 1;
+                } else {
+                    host_seen = 1;
+                    memcpy(host_hdr, vstart, vlen);
+                    host_hdr[vlen] = '\0';
+                }
             } else if (klen == 7 && cdp_strncasecmp(p, "Upgrade", 7) == 0 &&
                        vlen < sizeof(upgrade_hdr)) {
                 memcpy(upgrade_hdr, vstart, vlen);
@@ -1496,6 +1528,11 @@ static void cdp_http_handle_request(QJSCdpServer *srv, CdpHttpConn *c, size_t he
     if (strcmp(method, "GET") != 0) {
         cdp_http_queue_response(c, "405 Method Not Allowed", "text/plain", "Method Not Allowed",
                                 18);
+        return;
+    }
+
+    if (host_invalid) {
+        cdp_http_queue_response(c, "400 Bad Request", "text/plain", "Invalid Host", 12);
         return;
     }
 
@@ -1560,16 +1597,31 @@ static void cdp_http_handle_request(QJSCdpServer *srv, CdpHttpConn *c, size_t he
         srv->ws_rx.len = 0;
         srv->ws_tx.len = 0;
 
-        if (!resp.err && resp.data)
-            (void)cdp_bb_append(&srv->ws_tx, (const uint8_t *)resp.data, resp.len);
+        if (resp.err || !resp.data ||
+            cdp_bb_append(&srv->ws_tx, (const uint8_t *)resp.data, resp.len) < 0) {
+            cdp_sb_free(&resp);
+            c->rx.len = 0;
+            c->tx.len = 0;
+            c->last_activity_ms = 0;
+            c->closing = 0;
+            cdp_ws_close_now(srv);
+            return;
+        }
         cdp_sb_free(&resp);
 
         /* Preserve any pipelined WebSocket bytes already received after \r\n\r\n. */
         extra_len = c->rx.len - header_end;
-        if (extra_len > 0)
-            (void)cdp_bb_append(&srv->ws_rx, c->rx.data + header_end, extra_len);
+        if (extra_len > 0 && cdp_bb_append(&srv->ws_rx, c->rx.data + header_end, extra_len) < 0) {
+            c->rx.len = 0;
+            c->tx.len = 0;
+            c->last_activity_ms = 0;
+            c->closing = 0;
+            cdp_ws_close_now(srv);
+            return;
+        }
         c->rx.len = 0;
         c->tx.len = 0;
+        c->last_activity_ms = 0;
         c->closing = 0;
 
         (void)cdp_flush_tx(srv, srv->ws_sock, &srv->ws_tx);
@@ -1675,12 +1727,25 @@ static void cdp_accept_pending(QJSCdpServer *srv, cdp_sock_t lsock)
             }
         }
         if (slot < 0) {
+            uint64_t now_ms = cdp_monotonic_ms();
+            for (i = 0; i < CDP_MAX_HTTP_CONNS; i++) {
+                CdpHttpConn *hc = &srv->http_conns[i];
+                if (hc->sock != CDP_INVALID_SOCK && now_ms >= hc->last_activity_ms &&
+                    now_ms - hc->last_activity_ms >= CDP_HTTP_IDLE_TIMEOUT_MS) {
+                    cdp_http_close_slot(srv, hc);
+                    slot = i;
+                    break;
+                }
+            }
+        }
+        if (slot < 0) {
             cdp_close_sock(srv, cs);
             continue;
         }
         srv->http_conns[slot].sock = cs;
         srv->http_conns[slot].rx.len = 0;
         srv->http_conns[slot].tx.len = 0;
+        srv->http_conns[slot].last_activity_ms = cdp_monotonic_ms();
         srv->http_conns[slot].closing = 0;
 #if defined(_WIN32)
         srv->http_conns[slot].ev = srv->ws2.WSACreateEvent();
@@ -1704,8 +1769,10 @@ static void cdp_drain_outbox_to_ws(QJSCdpServer *srv)
 
     while (list) {
         CdpOutMsg *next = list->next;
-        if (srv->ws_active && !srv->ws_closing)
-            (void)cdp_ws_append_frame(&srv->ws_tx, list->opcode, list->data, list->len);
+        if (srv->ws_active && !srv->ws_closing) {
+            if (cdp_ws_append_frame(&srv->ws_tx, list->opcode, list->data, list->len) < 0)
+                cdp_ws_close_now(srv);
+        }
         free(list->data);
         free(list);
         list = next;
@@ -1726,6 +1793,7 @@ static void cdp_service_http_conn(QJSCdpServer *srv, CdpHttpConn *c)
             int n = cdp_sock_recv_nb(srv, c->sock, tmp, sizeof(tmp));
             if (n > 0) {
                 size_t hend;
+                c->last_activity_ms = cdp_monotonic_ms();
                 if (c->rx.len + (size_t)n > CDP_HTTP_MAX_REQ) {
                     cdp_http_queue_response(c, "431 Request Header Fields Too Large", "text/plain",
                                             "Headers Too Large", 17);
@@ -1761,10 +1829,13 @@ static void cdp_service_http_conn(QJSCdpServer *srv, CdpHttpConn *c)
         }
     }
     if (c->tx.len > 0) {
+        size_t tx_before = c->tx.len;
         if (cdp_flush_tx(srv, c->sock, &c->tx) < 0) {
             cdp_http_close_slot(srv, c);
             return;
         }
+        if (c->tx.len < tx_before)
+            c->last_activity_ms = cdp_monotonic_ms();
     }
     if (c->closing && c->tx.len == 0)
         cdp_http_close_slot(srv, c);
@@ -1865,6 +1936,17 @@ static void cdp_io_loop(QJSCdpServer *srv)
         if (srv->ws_active && srv->ws_closing && srv->ws_shutdown_sent &&
             cdp_monotonic_ms() >= srv->ws_close_deadline_ms) {
             cdp_ws_close_now(srv);
+        }
+
+        {
+            uint64_t now_ms = cdp_monotonic_ms();
+            for (i = 0; i < CDP_MAX_HTTP_CONNS; i++) {
+                CdpHttpConn *hc = &srv->http_conns[i];
+                if (hc->sock != CDP_INVALID_SOCK && now_ms >= hc->last_activity_ms &&
+                    now_ms - hc->last_activity_ms >= CDP_HTTP_IDLE_TIMEOUT_MS) {
+                    cdp_http_close_slot(srv, hc);
+                }
+            }
         }
 
         if (stopping) {
