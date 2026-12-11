@@ -14,7 +14,7 @@ import sys
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 BENCH_JSON = REPO_ROOT / "perf-site/data/benchmarks.json"
-WASM_JSON = REPO_ROOT / "vm/docs/benchmarks/turbo.11/wasm32-wasi.json"
+WASM_JSON = REPO_ROOT / "vm/docs/benchmarks/turbo.12/wasm32-wasi.json"
 REALWORLD_JSON = REPO_ROOT / "perf-site/data/realworld-npm100.json"
 OUT_DIR = REPO_ROOT / "vm/docs/architecture/common/assets"
 
@@ -750,6 +750,57 @@ def build_realworld_wasm_svg(rw: dict, theme_name: str) -> str:
     return "\n".join(lines)
 
 
+def build_how_it_works_svg(theme: str) -> str:
+    t = THEMES[theme]
+    lines = [
+        '<svg xmlns="http://www.w3.org/2000/svg" width="880" height="148" '
+        'viewBox="0 0 880 148" role="img" '
+        'aria-label="How QuickJS-Turbo works: QuickJS-NG C engine fast path to QuickJS-Turbo register VM and future Baseline JIT">',
+        f'  <rect x="0.5" y="0.5" width="879" height="147" rx="12" '
+        f'fill="{t["bg"]}" stroke="{t["border"]}"/>',
+        # Left card: QuickJS-NG VM
+        f'  <rect x="32" y="30" width="216" height="88" rx="10" '
+        f'fill="{t["card"]}" stroke="{t["border"]}" stroke-width="1.2"/>',
+        f'  <text x="140" y="68" text-anchor="middle" font-family="{FONT_SANS}" '
+        f'font-size="16" font-weight="700" fill="{t["text"]}">QuickJS-NG VM</text>',
+        f'  <text x="140" y="92" text-anchor="middle" font-family="{FONT_SANS}" '
+        f'font-size="12.5" fill="{t["muted"]}">Original C engine</text>',
+        # Center card: QuickJS-Turbo VM
+        f'  <rect x="332" y="30" width="216" height="88" rx="10" '
+        f'fill="{t["card"]}" stroke="{t["turbo"]}" stroke-width="1.8"/>',
+        f'  <text x="440" y="68" text-anchor="middle" font-family="{FONT_SANS}" '
+        f'font-size="16" font-weight="700" fill="{t["turbo_text"]}">QuickJS-Turbo VM</text>',
+        f'  <text x="440" y="92" text-anchor="middle" font-family="{FONT_SANS}" '
+        f'font-size="12.5" fill="{t["muted"]}">Faster register VM</text>',
+        # Right card: Baseline JIT (Future)
+        f'  <rect x="632" y="30" width="216" height="88" rx="10" '
+        f'fill="{t["card"]}" stroke="{t["node"]}" stroke-width="1.3" stroke-dasharray="5,4"/>',
+        f'  <text x="740" y="68" text-anchor="middle" font-family="{FONT_SANS}" '
+        f'font-size="16" font-weight="700" fill="{t["node"]}">Baseline JIT</text>',
+        f'  <text x="740" y="92" text-anchor="middle" font-family="{FONT_MONO}" '
+        f'font-size="12.5" fill="{t["muted"]}">TJIT + RJIT</text>',
+        # Fast path arrow (Left -> Center)
+        f'  <line x1="248" y1="58" x2="323" y2="58" stroke="{t["turbo"]}" stroke-width="2"/>',
+        f'  <polygon points="331,58 321,53 321,63" fill="{t["turbo"]}"/>',
+        f'  <text x="290" y="48" text-anchor="middle" font-family="{FONT_SANS}" '
+        f'font-size="12" font-weight="600" fill="{t["turbo_text"]}">Fast path</text>',
+        # Fallback arrow (Center -> Left)
+        f'  <line x1="332" y1="90" x2="257" y2="90" stroke="{t["muted"]}" stroke-width="1.6"/>',
+        f'  <polygon points="249,90 259,85 259,95" fill="{t["muted"]}"/>',
+        f'  <text x="290" y="110" text-anchor="middle" font-family="{FONT_SANS}" '
+        f'font-size="12" fill="{t["muted"]}">Fallback</text>',
+        # Future arrow (Center -> Right, dashed)
+        f'  <line x1="548" y1="74" x2="623" y2="74" '
+        f'stroke="{t["node"]}" stroke-width="1.8" stroke-dasharray="5,4"/>',
+        f'  <polygon points="631,74 621,69 621,79" fill="{t["node"]}"/>',
+        f'  <text x="590" y="63" text-anchor="middle" font-family="{FONT_SANS}" '
+        f'font-size="12" font-weight="600" fill="{t["node"]}">Future</text>',
+        "</svg>",
+        "",
+    ]
+    return "\n".join(lines)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--check", action="store_true", help="Fail if SVGs are out of date")
@@ -762,6 +813,8 @@ def main() -> int:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
 
     outputs = {
+        OUT_DIR / "how-it-works-dark.svg": build_how_it_works_svg("dark"),
+        OUT_DIR / "how-it-works-light.svg": build_how_it_works_svg("light"),
         OUT_DIR / "bench-native-dark.svg": build_native_svg(bench, "dark"),
         OUT_DIR / "bench-native-light.svg": build_native_svg(bench, "light"),
         OUT_DIR / "bench-wasm-dark.svg": build_wasm_svg(wasm, "dark"),
