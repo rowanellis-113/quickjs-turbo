@@ -1615,7 +1615,7 @@ function detectDefaultSdkTarget() {
 
 function getHeroCmdState() {
   const repoBase = "https://github.com/rowanellis-113/quickjs-turbo";
-  const tag = LIVE_RELEASE?.tag_name || DATA?.latestVersion || "v0.17.0-turbo.11";
+  const tag = LIVE_RELEASE?.tag_name || DATA?.latestVersion || "v0.17.0-turbo.12";
   if (selectedHeroCmd === "docker") {
     return {
       cmd: 'docker run --rm -v "${PWD}:/work" ghcr.io/rowanellis-113/quickjs-turbo app.js',

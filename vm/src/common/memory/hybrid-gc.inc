@@ -60,6 +60,12 @@ static void js_hybrid_link_boundary_tail(JSRuntime *rt)
     rt->hybrid_gc_boundary_linked = 1;
 }
 
+#define JS_HYBRID_SKIP_SHIFT 8u
+#define JS_HYBRID_SKIP_MASK 0xfu
+#define JS_HYBRID_STREAK_SHIFT 12u
+#define JS_HYBRID_STREAK_MASK 0xfu
+#define JS_HYBRID_MODE_FLAGS_MASK 0xffu
+
 static void js_hybrid_on_free_runtime(JSRuntime *rt)
 {
     js_hybrid_unlink_boundary(rt);
@@ -67,8 +73,8 @@ static void js_hybrid_on_free_runtime(JSRuntime *rt)
         fprintf(stderr,
                 "HYBRID_GC {\"mode\":%u,\"full\":%" PRIu64 ",\"minor\":%" PRIu64
                 ",\"skipped\":%" PRIu64 ",\"fast_frees\":%" PRIu64 "}\n",
-                rt->hybrid_gc_mode, rt->hybrid_gc_full_count, rt->hybrid_gc_minor_count,
-                rt->hybrid_gc_skipped_count, rt->hybrid_gc_fast_frees);
+                rt->hybrid_gc_mode & JS_HYBRID_MODE_FLAGS_MASK, rt->hybrid_gc_full_count,
+                rt->hybrid_gc_minor_count, rt->hybrid_gc_skipped_count, rt->hybrid_gc_fast_frees);
     }
 }
 
@@ -741,12 +747,14 @@ static no_inline void js_hybrid_full_scan(JSRuntime *rt)
         js_hybrid_walk_full_scan1(rt, p);
     }
 #ifdef QJS_PROPERTY_IC
-    ic_cursor = rt->gc_obj_list.prev;
-    while (js_property_ic_gc_propagate(rt, gc_scan_incref_child)) {
-        while (ic_cursor->next != &rt->gc_obj_list) {
-            ic_cursor = ic_cursor->next;
-            p = list_entry(ic_cursor, JSGCObjectHeader, link);
-            js_hybrid_walk_full_scan1(rt, p);
+    if (!list_empty(&rt->tmp_obj_list)) {
+        ic_cursor = rt->gc_obj_list.prev;
+        while (js_property_ic_gc_propagate(rt, gc_scan_incref_child)) {
+            while (ic_cursor->next != &rt->gc_obj_list) {
+                ic_cursor = ic_cursor->next;
+                p = list_entry(ic_cursor, JSGCObjectHeader, link);
+                js_hybrid_walk_full_scan1(rt, p);
+            }
         }
     }
     js_property_ic_gc_restore(rt);
@@ -771,7 +779,7 @@ static bool js_hybrid_ic_minor_propagate(JSRuntime *rt, JS_MarkFunc *mark)
     bool changed = false;
     uint32_t i, j;
     for (ic = rt->property_ic_list; ic; ic = ic->next) {
-        if (!JS_HYBRID_YOUNG(ic->owner) || JS_GC_MARK(ic->owner))
+        if (!ic->site_count || !JS_HYBRID_YOUNG(ic->owner) || JS_GC_MARK(ic->owner))
             continue;
         for (i = 0; i < ic->site_count; i++) {
             JSPropertyICSite *site = &ic->sites[i];
@@ -800,7 +808,7 @@ static void js_hybrid_ic_minor_restore(JSRuntime *rt)
     JSPropertyIC *ic;
     uint32_t i, j;
     for (ic = rt->property_ic_list; ic; ic = ic->next) {
-        if (!JS_HYBRID_YOUNG(ic->owner) || JS_GC_MARK(ic->owner))
+        if (!ic->site_count || !JS_HYBRID_YOUNG(ic->owner) || JS_GC_MARK(ic->owner))
             continue;
         for (i = 0; i < ic->site_count; i++) {
             JSPropertyICSite *site = &ic->sites[i];
@@ -863,13 +871,15 @@ static no_inline void js_hybrid_gc_minor(JSRuntime *rt)
         js_hybrid_walk_minor_scan1(rt, p);
     }
 #ifdef QJS_PROPERTY_IC
-    ic_cursor = rt->gc_obj_list.prev;
-    while (js_hybrid_ic_minor_propagate(rt, js_hybrid_minor_scan_incref_child)) {
-        while (ic_cursor->next != &rt->gc_obj_list) {
-            ic_cursor = ic_cursor->next;
-            p = list_entry(ic_cursor, JSGCObjectHeader, link);
-            JS_GC_MARK(p) = 0;
-            js_hybrid_walk_minor_scan1(rt, p);
+    if (!list_empty(&rt->tmp_obj_list)) {
+        ic_cursor = rt->gc_obj_list.prev;
+        while (js_hybrid_ic_minor_propagate(rt, js_hybrid_minor_scan_incref_child)) {
+            while (ic_cursor->next != &rt->gc_obj_list) {
+                ic_cursor = ic_cursor->next;
+                p = list_entry(ic_cursor, JSGCObjectHeader, link);
+                JS_GC_MARK(p) = 0;
+                js_hybrid_walk_minor_scan1(rt, p);
+            }
         }
     }
     js_hybrid_ic_minor_restore(rt);
@@ -950,7 +960,16 @@ static no_inline void js_hybrid_trigger_gc_slow(JSRuntime *rt)
             base = 256u * 1024u;
         size_t full_cap = base + (base >> 1) + (base >> 2);
         bool near_limit = (lim != 0 && before + (before >> 2) > lim);
-        if (rt->hybrid_gc_minor_since_full >= 12 || near_limit || before > full_cap) {
+        uint32_t skip = (rt->hybrid_gc_mode >> JS_HYBRID_SKIP_SHIFT) & JS_HYBRID_SKIP_MASK;
+        uint32_t streak = (rt->hybrid_gc_mode >> JS_HYBRID_STREAK_SHIFT) & JS_HYBRID_STREAK_MASK;
+        if (skip > 0u) {
+            rt->hybrid_gc_mode = (rt->hybrid_gc_mode & JS_HYBRID_MODE_FLAGS_MASK) |
+                                 ((skip - 1u) << JS_HYBRID_SKIP_SHIFT) |
+                                 (streak << JS_HYBRID_STREAK_SHIFT);
+            JS_RunGC(rt);
+            rt->malloc_gc_threshold =
+                rt->malloc_state.malloc_size + (rt->malloc_state.malloc_size >> 1);
+        } else if (rt->hybrid_gc_minor_since_full >= 12 || near_limit || before > full_cap) {
             JS_RunGC(rt);
             /* Bound heap growth uniformly across all platforms after a full collection. */
             rt->malloc_gc_threshold =
@@ -961,22 +980,31 @@ static no_inline void js_hybrid_trigger_gc_slow(JSRuntime *rt)
             after = rt->malloc_state.malloc_size;
             if (after >= base + (base >> 2) + (base >> 3) && after >= before - (before >> 3)) {
                 /* Minor collection at ~1.5x base reclaimed < 12.5% and left the heap
-                 * >= 1.375x post-full baseline: old-generation cycles dominate, so
-                 * promote immediately within the 1.5x full-GC envelope. */
+                 * >= 1.375x post-full baseline: live working set growth or old-gen cycles
+                 * dominate, so promote immediately and back off minor probes (1 -> 2 -> 4). */
+                uint32_t next_streak = streak < 3u ? streak + 1u : 3u;
+                uint32_t next_skip = 1u << (next_streak - 1u);
+                rt->hybrid_gc_mode = (rt->hybrid_gc_mode & JS_HYBRID_MODE_FLAGS_MASK) |
+                                     (next_skip << JS_HYBRID_SKIP_SHIFT) |
+                                     (next_streak << JS_HYBRID_STREAK_SHIFT);
                 JS_RunGC(rt);
                 rt->malloc_gc_threshold =
                     rt->malloc_state.malloc_size + (rt->malloc_state.malloc_size >> 1);
-            } else if (after <= base + (base >> 3)) {
-                rt->malloc_gc_threshold = after + (after >> 1);
             } else {
-                size_t next_thresh = after + (after >> 2);
-                size_t cap_thresh = full_cap;
-                size_t min_thresh = after + (after >> 3);
-                if (next_thresh > cap_thresh)
-                    next_thresh = cap_thresh;
-                if (next_thresh < min_thresh)
-                    next_thresh = min_thresh;
-                rt->malloc_gc_threshold = next_thresh;
+                if (streak || skip)
+                    rt->hybrid_gc_mode &= JS_HYBRID_MODE_FLAGS_MASK;
+                if (after <= base + (base >> 3)) {
+                    rt->malloc_gc_threshold = after + (after >> 1);
+                } else {
+                    size_t next_thresh = after + (after >> 2);
+                    size_t cap_thresh = full_cap;
+                    size_t min_thresh = after + (after >> 3);
+                    if (next_thresh > cap_thresh)
+                        next_thresh = cap_thresh;
+                    if (next_thresh < min_thresh)
+                        next_thresh = min_thresh;
+                    rt->malloc_gc_threshold = next_thresh;
+                }
             }
         }
     }

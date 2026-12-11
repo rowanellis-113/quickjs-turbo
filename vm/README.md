@@ -11,7 +11,7 @@ See the repository root [README](../README.md) for the project overview and embe
 
 ## Latest release measurement
 
-On Linux x86-64 (`6508eeea`), `v0.17.0-turbo.11` scored **2,425.6** on V8-v7 (**+2.13% vs Node v24.13.0 --jitless**, **1.67× Bellard QuickJS 2026-06-04**, **2.03× Stock QuickJS-NG 0.17.0**), led Node `--jitless` on micro56 (**35.25** vs **38.45 ns/op**, **1.091×**), and cut JetStream-17 body time **1.92%** vs `turbo.10` (**124.74** vs **127.18 ms**). [Release SDKs (`v0.17.0-turbo.11`)](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.11) · [Release notes](docs/releases/v0.17.0-turbo.11.md) · [Eight-platform benchmarks](docs/benchmarks/turbo.11/BENCHMARK-turbo.11.md) · [Audit summary](docs/benchmarks/turbo.11/AUDIT-SUMMARY-turbo.11.md)
+On Linux x86-64 (`fac9250c`), `v0.17.0-turbo.12` scored **2,388.2** on V8-v7 (**101.1% of Node v24.13.0 --jitless**, **1.65× Bellard QuickJS 2026-06-04**, **2.05× Stock QuickJS-NG 0.17.0**), led Node `--jitless` on micro56 (**35.35** vs **36.58 ns/op**, **1.035×**), and cut JetStream-17 body time **0.54%** vs `turbo.11` (**126.41** vs **127.09 ms**). [Release SDKs (`v0.17.0-turbo.12`)](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.12) · [Release notes](docs/releases/v0.17.0-turbo.12.md) · [Eight-platform benchmarks](docs/benchmarks/turbo.12/BENCHMARK-turbo.12.md) · [Audit summary](docs/benchmarks/turbo.12/AUDIT-SUMMARY-turbo.12.md)
 
 ## Getting Started
 
@@ -72,7 +72,7 @@ bash vm/tools/x86/linux/build/product-linux.sh build/linux-native out/sdk-linux-
 QJS_EXPERIMENT_ALLOCATOR=512 ./out/sdk-linux-native/bin/qjs -e 'print(1 + 2)'
 ```
 
-See [LINUX-PORT.md](docs/architecture/x86/linux/LINUX-PORT.md), [LINUX-RELEASE.md](docs/architecture/x86/linux/LINUX-RELEASE.md), and the [current Linux benchmark](docs/benchmarks/turbo.10/linux-x86_64.md).
+See [LINUX-PORT.md](docs/architecture/x86/linux/LINUX-PORT.md), [LINUX-RELEASE.md](docs/architecture/x86/linux/LINUX-RELEASE.md), and the [current Linux benchmark](docs/benchmarks/turbo.12/linux-x86_64.md).
 
 ### macOS x86-64 (`MACOS_X86_64`)
 
@@ -80,7 +80,7 @@ See [LINUX-PORT.md](docs/architecture/x86/linux/LINUX-PORT.md), [LINUX-RELEASE.m
 bash vm/tools/x86/macos/build/product-macos.sh build/macos-x86_64 out/sdk-macos-x86_64
 ```
 
-See [MACOS-X86-64.md](docs/architecture/x86/macos/MACOS-X86-64.md) and [macos-x86_64.md](docs/benchmarks/turbo.10/macos-x86_64.md).
+See [MACOS-X86-64.md](docs/architecture/x86/macos/MACOS-X86-64.md) and [macos-x86_64.md](docs/benchmarks/turbo.12/macos-x86_64.md).
 
 ### macOS ARM64 & Apple Targets (`MACOS_ARM64`)
 
@@ -92,7 +92,7 @@ bash vm/tools/arm64/build/product-macos-arm64.sh build/macos-arm64 out/sdk-macos
 bash vm/tools/arm64/build/product-ios-arm64.sh build/apple-arm64 out/xcframework --with-macos
 ```
 
-See [APPLE-CMAKE.md](docs/architecture/common/APPLE-CMAKE.md), [MACOS-ARM64-RELEASE.md](docs/architecture/arm64/MACOS-ARM64-RELEASE.md), and [macos-arm64.md](docs/benchmarks/turbo.10/macos-arm64.md).
+See [APPLE-CMAKE.md](docs/architecture/common/APPLE-CMAKE.md), [MACOS-ARM64-RELEASE.md](docs/architecture/arm64/MACOS-ARM64-RELEASE.md), and [macos-arm64.md](docs/benchmarks/turbo.12/macos-arm64.md).
 
 ### Linux ARM64 (`LINUX_AARCH64`)
 
@@ -128,7 +128,7 @@ cmake -S . -B build/wasi-portable -G Ninja -DCMAKE_TOOLCHAIN_FILE="$WASI_SDK/sha
 # or with C preprocessor macro: -DCMAKE_C_FLAGS="-DQJS_WASM_TAILCALL=0"
 ```
 
-See [WASM32-TURBO.md](docs/architecture/wasm/WASM32-TURBO.md) and [wasm32-wasi.md](docs/benchmarks/turbo.10/wasm32-wasi.md) for architecture, dual-runtime benchmarks (`80f3ca32`: `1.42×–1.47×` vs NG, `1.34×–1.43×` vs Bellard, `1.10×–1.16×` V8-v7 vs `PORTABLE`), binary size (`505.9 KiB` `-Oz`+gz, `+14.8 KiB` / `+3.0%` vs `PORTABLE`), and single-thread linear memory footprint (`+4` Wasm pages / `+0.25 MiB` fixed 256 KiB BSS arena vs `PORTABLE`; `0.6%–29.7%` below NG on 7/8 workloads).
+See [WASM32-TURBO.md](docs/architecture/wasm/WASM32-TURBO.md) and [wasm32-wasi.md](docs/benchmarks/turbo.12/wasm32-wasi.md) for architecture, dual-runtime benchmarks (`fac9250c`: `1.38×–1.44×` vs NG, `1.31×–1.39×` vs Bellard, `1.06×–1.12×` vs `PORTABLE`), binary size (`513.5 KiB` `-Oz`+gz, `+14.1 KiB` / `+2.8%` vs `PORTABLE`), and single-thread linear memory footprint (`+4` Wasm pages / `+0.25 MiB` fixed 256 KiB BSS arena vs `PORTABLE`).
 
 ## Documentation Index
 

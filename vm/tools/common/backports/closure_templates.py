@@ -77,7 +77,8 @@ def private_types(text, conditional=False):
         return text
     extra = (
         "JSShape *closure_template_shapes[4]; uint32_t closure_template_mode; "
-        "JSShape *internal_function_shape; uint32_t internal_function_mode;"
+        "JSShape *internal_function_shape; uint32_t internal_function_mode; "
+        "struct JSPropertyIC *binding_ic_list;"
     )
     if conditional:
         new = "    void *user_opaque;\n#ifdef QJS_PROPERTY_IC\n    " + extra + "\n#endif\n};"
