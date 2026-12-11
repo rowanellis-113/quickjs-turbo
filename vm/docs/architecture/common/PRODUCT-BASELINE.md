@@ -10,7 +10,7 @@
 | Windows x64 MSVC `/MT` (`6508eeea`) | 2,253.0 | 38.29 | 132.83 | 204.6 |
 | Windows x64 MinGW (`6508eeea`) | 2,336.6 | 36.57 | 127.10 | 205.3 |
 | macOS x86-64 (i5-7360U, `6508eeea`) | 2,060.6 | 44.52 | 148.57 | 179.5 |
-| macOS ARM64 (Apple M1, `dd01b293`) | 3,405.2 | 21.46 | 80.63 | 162.3 |
+| macOS ARM64 (Apple M1, `fac9250c`, `turbo.12`) | 3,454.5 | 21.38 | 79.43 | 163.3 |
 | WebAssembly `wasm32` *(`6508eeea`, WASI / Node v24)* | 1,298.0 | 8,341.4 *(total)* | 158.30 *(JS-11)* | 95.2 *(linear)* |
 
 ## Linux x86-64 Same-Session Peers and Controls
@@ -42,10 +42,17 @@
 
 - Full cohorts (including MSVC stock NG 2 MiB supplement, Apple M1, Android arm64-v8a, and WebAssembly `WASM32_TURBO`): [BENCHMARK-turbo.11.md](../../benchmarks/turbo.11/BENCHMARK-turbo.11.md)
 - Audit closures and 8-platform CI / Stability / Debugger / Test262 verification: [AUDIT-SUMMARY-turbo.11.md](../../benchmarks/turbo.11/AUDIT-SUMMARY-turbo.11.md) (historical `turbo.10`: [AUDIT-SUMMARY-turbo.10.md](../../benchmarks/turbo.10/AUDIT-SUMMARY-turbo.10.md))
-- Release notes (`v0.17.0-turbo.11`): [v0.17.0-turbo.11.md](../../releases/v0.17.0-turbo.11.md) (previous: [v0.17.0-turbo.10.md](../../releases/v0.17.0-turbo.10.md))
-- Release SDKs and checksums: [v0.17.0-turbo.11](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.11)
+- Release notes (`v0.17.0-turbo.12`): [v0.17.0-turbo.12.md](../../releases/v0.17.0-turbo.12.md) (previous: [v0.17.0-turbo.11.md](../../releases/v0.17.0-turbo.11.md))
+- Release SDKs and checksums: [v0.17.0-turbo.12](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.12)
 
 ## Release Verification
+
+### `v0.17.0-turbo.12` (`fac9250c`, Cross-Platform Length Cache, Plain Indexed Get & CDP Audit Hardening)
+
+- **PR #21 CI** (11/11 jobs across all 8 platforms, Format/Receipts/DAG, rendered perf-site DOM & SDK consumers): [Run 48612876345](https://github.com/rowanellis-113/quickjs-turbo/actions/runs/48612876345)
+- **PR #21 Debugger & CDP Inspector** (9/9 jobs across Linux x64/ARM64, Windows, macOS x64/ARM64, WASI serverless CDP, Debug/ASan/TSan): [Run 48612876327](https://github.com/rowanellis-113/quickjs-turbo/actions/runs/48612876327)
+- **PR #21 Test262** (7/7 executed platforms passing): [Run 48612876366](https://github.com/rowanellis-113/quickjs-turbo/actions/runs/48612876366)
+- **Apple M1 5-Role Peer Receipt** (`fac9250c`, P-core locked): [macos-arm64.md](../../benchmarks/turbo.12/macos-arm64.md) (V8-v7 `3,454.5`, micro56 `21.38 ns/op`, JetStream-17 `79.43 ms`)
 
 ### `v0.17.0-turbo.11` (`b9097c31` / `b9a0f49d`, Native VM Sanitizers, Wave 1–8B, 100 npm Suite & Multi-Arch GHCR Docker)
 

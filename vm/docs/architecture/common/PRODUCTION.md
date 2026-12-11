@@ -60,7 +60,7 @@ If an unforeseen edge case appears in production, you can disable individual Tur
 
 ## 5. Versioning, ABI & Bytecode Compatibility
 
-- **Release scheme**: `v<upstream>-turbo.<N>` (e.g., `v0.17.0-turbo.11`). `<upstream>` pins the exact byte-identical QuickJS-NG release (`vm/cmake/QuickJSUpstreamPin.cmake`); `<N>` increments for Turbo releases on that upstream pin.
+- **Release scheme**: `v<upstream>-turbo.<N>` (e.g., `v0.17.0-turbo.12`). `<upstream>` pins the exact byte-identical QuickJS-NG release (`vm/cmake/QuickJSUpstreamPin.cmake`); `<N>` increments for Turbo releases on that upstream pin.
 - **C ABI**: 100% drop-in compatible with unmodified upstream `quickjs.h`; Turbo tuning APIs are additive in `quickjs-turbo.h`.
 - **Bytecode trust boundary**: Tracks QuickJS-NG v29 bytecode (`JS_WriteObject` / `JS_ReadObject`). **Only load precompiled bytecode produced by a trusted, integrity-verified writer matching the same engine build** — never deserialize untrusted or externally supplied bytecode directly. `JS_SetMemoryLimit`, `JS_SetMaxStackSize`, and `JS_SetInterruptHandler` bound runtime resource consumption only; they do **not** verify bytecode origin, authenticity, or integrity (matching upstream QuickJS-NG guidance). Bytecode decoding is additionally fuzzed under ASan+UBSan (`fuzz-continuous.yml`) as defense-in-depth.
 
@@ -75,6 +75,6 @@ Every GitHub Release publishes `SHA256SUMS.txt` and SLSA Build Provenance attest
 sha256sum -c SHA256SUMS.txt --ignore-missing
 
 # 2. Verify GitHub SLSA Build Provenance (requires GitHub CLI `gh`)
-gh attestation verify quickjs-turbo-v0.17.0-turbo.11-linux-x86_64-sdk.tar.gz \
+gh attestation verify quickjs-turbo-v0.17.0-turbo.12-linux-x86_64-sdk.tar.gz \
   --repo rowanellis-113/quickjs-turbo
 ```
