@@ -1,0 +1,4606 @@
+{
+  "schema": 2,
+  "date": "2026-12-11",
+  "tz": "host",
+  "cpu": 2,
+  "blocks": 2,
+  "engine_order": [
+    "turbo",
+    "portable",
+    "bellard",
+    "ng"
+  ],
+  "primary_engines": [
+    "turbo"
+  ],
+  "total_packages": 100,
+  "verified_count": 100,
+  "primary_failures": [],
+  "peer_failures": [
+    {
+      "package": "p-queue",
+      "engine": "bellard",
+      "error": "blk 1/2: ReferenceError: 'DOMException' is not defined |     at <anonymous> (build/realworld-npm100/dist/p-queue.mjs:1477:34)"
+    },
+    {
+      "package": "p-queue",
+      "engine": "bellard",
+      "error": "blk 2/2: ReferenceError: 'DOMException' is not defined |     at <anonymous> (build/realworld-npm100/dist/p-queue.mjs:1477:34)"
+    }
+  ],
+  "overall": {
+    "count": 100,
+    "completed": {
+      "turbo": 100,
+      "portable": 100,
+      "bellard": 99,
+      "ng": 100
+    },
+    "body_ms_geomean": {
+      "turbo": 40.82,
+      "portable": 41.532,
+      "bellard": 51.193,
+      "ng": 56.889
+    },
+    "rss_mib_median": {
+      "turbo": 3.23,
+      "portable": 3.22,
+      "bellard": 2.41,
+      "ng": 2.52
+    },
+    "turbo_speedup_geomean": {
+      "portable": 1.017,
+      "bellard": 1.233,
+      "ng": 1.394
+    },
+    "turbo_wins": {
+      "portable": [
+        62,
+        100
+      ],
+      "bellard": [
+        86,
+        99
+      ],
+      "ng": [
+        96,
+        100
+      ]
+    },
+    "wasm_wt_speedup_geomean": {},
+    "wasm_wt_wins": {},
+    "wasm_nv_speedup_geomean": {},
+    "wasm_nv_wins": {}
+  },
+  "categories": {
+    "Parsers & AST": {
+      "count": 10,
+      "completed": {
+        "turbo": 10,
+        "portable": 10,
+        "bellard": 10,
+        "ng": 10
+      },
+      "body_ms_geomean": {
+        "turbo": 118.414,
+        "portable": 117.826,
+        "bellard": 135.621,
+        "ng": 147.212
+      },
+      "rss_mib_median": {
+        "turbo": 5.73,
+        "portable": 5.87,
+        "bellard": 4.43,
+        "ng": 4.65
+      },
+      "turbo_speedup_geomean": {
+        "portable": 0.995,
+        "bellard": 1.145,
+        "ng": 1.243
+      },
+      "turbo_wins": {
+        "portable": [
+          4,
+          10
+        ],
+        "bellard": [
+          9,
+          10
+        ],
+        "ng": [
+          9,
+          10
+        ]
+      },
+      "wasm_wt_speedup_geomean": {},
+      "wasm_wt_wins": {},
+      "wasm_nv_speedup_geomean": {},
+      "wasm_nv_wins": {}
+    },
+    "Schema & Validation": {
+      "count": 9,
+      "completed": {
+        "turbo": 9,
+        "portable": 9,
+        "bellard": 9,
+        "ng": 9
+      },
+      "body_ms_geomean": {
+        "turbo": 14.593,
+        "portable": 15.221,
+        "bellard": 16.922,
+        "ng": 19.552
+      },
+      "rss_mib_median": {
+        "turbo": 4.79,
+        "portable": 4.82,
+        "bellard": 3.82,
+        "ng": 4.04
+      },
+      "turbo_speedup_geomean": {
+        "portable": 1.043,
+        "bellard": 1.16,
+        "ng": 1.34
+      },
+      "turbo_wins": {
+        "portable": [
+          5,
+          9
+        ],
+        "bellard": [
+          7,
+          9
+        ],
+        "ng": [
+          9,
+          9
+        ]
+      },
+      "wasm_wt_speedup_geomean": {},
+      "wasm_wt_wins": {},
+      "wasm_nv_speedup_geomean": {},
+      "wasm_nv_wins": {}
+    },
+    "Markdown & Templates": {
+      "count": 7,
+      "completed": {
+        "turbo": 7,
+        "portable": 7,
+        "bellard": 7,
+        "ng": 7
+      },
+      "body_ms_geomean": {
+        "turbo": 43.277,
+        "portable": 42.307,
+        "bellard": 51.711,
+        "ng": 59.253
+      },
+      "rss_mib_median": {
+        "turbo": 5.06,
+        "portable": 5.01,
+        "bellard": 3.81,
+        "ng": 3.95
+      },
+      "turbo_speedup_geomean": {
+        "portable": 0.978,
+        "bellard": 1.195,
+        "ng": 1.369
+      },
+      "turbo_wins": {
+        "portable": [
+          3,
+          7
+        ],
+        "bellard": [
+          4,
+          7
+        ],
+        "ng": [
+          7,
+          7
+        ]
+      },
+      "wasm_wt_speedup_geomean": {},
+      "wasm_wt_wins": {},
+      "wasm_nv_speedup_geomean": {},
+      "wasm_nv_wins": {}
+    },
+    "Data Formats": {
+      "count": 10,
+      "completed": {
+        "turbo": 10,
+        "portable": 10,
+        "bellard": 10,
+        "ng": 10
+      },
+      "body_ms_geomean": {
+        "turbo": 78.51,
+        "portable": 78.339,
+        "bellard": 89.72,
+        "ng": 103.242
+      },
+      "rss_mib_median": {
+        "turbo": 3.96,
+        "portable": 4.0,
+        "bellard": 2.99,
+        "ng": 3.15
+      },
+      "turbo_speedup_geomean": {
+        "portable": 0.998,
+        "bellard": 1.143,
+        "ng": 1.315
+      },
+      "turbo_wins": {
+        "portable": [
+          5,
+          10
+        ],
+        "bellard": [
+          9,
+          10
+        ],
+        "ng": [
+          10,
+          10
+        ]
+      },
+      "wasm_wt_speedup_geomean": {},
+      "wasm_wt_wins": {},
+      "wasm_nv_speedup_geomean": {},
+      "wasm_nv_wins": {}
+    },
+    "Date & Time": {
+      "count": 6,
+      "completed": {
+        "turbo": 6,
+        "portable": 6,
+        "bellard": 6,
+        "ng": 6
+      },
+      "body_ms_geomean": {
+        "turbo": 22.962,
+        "portable": 25.458,
+        "bellard": 27.176,
+        "ng": 30.538
+      },
+      "rss_mib_median": {
+        "turbo": 3.55,
+        "portable": 3.58,
+        "bellard": 2.56,
+        "ng": 2.67
+      },
+      "turbo_speedup_geomean": {
+        "portable": 1.109,
+        "bellard": 1.184,
+        "ng": 1.33
+      },
+      "turbo_wins": {
+        "portable": [
+          6,
+          6
+        ],
+        "bellard": [
+          5,
+          6
+        ],
+        "ng": [
+          6,
+          6
+        ]
+      },
+      "wasm_wt_speedup_geomean": {},
+      "wasm_wt_wins": {},
+      "wasm_nv_speedup_geomean": {},
+      "wasm_nv_wins": {}
+    },
+    "Crypto & IDs": {
+      "count": 9,
+      "completed": {
+        "turbo": 9,
+        "portable": 9,
+        "bellard": 9,
+        "ng": 9
+      },
+      "body_ms_geomean": {
+        "turbo": 40.928,
+        "portable": 43.207,
+        "bellard": 56.504,
+        "ng": 65.977
+      },
+      "rss_mib_median": {
+        "turbo": 2.95,
+        "portable": 2.92,
+        "bellard": 2.12,
+        "ng": 2.27
+      },
+      "turbo_speedup_geomean": {
+        "portable": 1.056,
+        "bellard": 1.381,
+        "ng": 1.612
+      },
+      "turbo_wins": {
+        "portable": [
+          8,
+          9
+        ],
+        "bellard": [
+          9,
+          9
+        ],
+        "ng": [
+          9,
+          9
+        ]
+      },
+      "wasm_wt_speedup_geomean": {},
+      "wasm_wt_wins": {},
+      "wasm_nv_speedup_geomean": {},
+      "wasm_nv_wins": {}
+    },
+    "Binary & Compression": {
+      "count": 7,
+      "completed": {
+        "turbo": 7,
+        "portable": 7,
+        "bellard": 7,
+        "ng": 7
+      },
+      "body_ms_geomean": {
+        "turbo": 41.494,
+        "portable": 41.82,
+        "bellard": 52.188,
+        "ng": 57.971
+      },
+      "rss_mib_median": {
+        "turbo": 3.27,
+        "portable": 3.22,
+        "bellard": 2.43,
+        "ng": 2.5
+      },
+      "turbo_speedup_geomean": {
+        "portable": 1.008,
+        "bellard": 1.258,
+        "ng": 1.397
+      },
+      "turbo_wins": {
+        "portable": [
+          4,
+          7
+        ],
+        "bellard": [
+          6,
+          7
+        ],
+        "ng": [
+          7,
+          7
+        ]
+      },
+      "wasm_wt_speedup_geomean": {},
+      "wasm_wt_wins": {},
+      "wasm_nv_speedup_geomean": {},
+      "wasm_nv_wins": {}
+    },
+    "State & Reactivity": {
+      "count": 9,
+      "completed": {
+        "turbo": 9,
+        "portable": 9,
+        "bellard": 8,
+        "ng": 9
+      },
+      "body_ms_geomean": {
+        "turbo": 26.983,
+        "portable": 27.523,
+        "bellard": 36.777,
+        "ng": 32.273
+      },
+      "rss_mib_median": {
+        "turbo": 3.06,
+        "portable": 3.03,
+        "bellard": 2.19,
+        "ng": 2.39
+      },
+      "turbo_speedup_geomean": {
+        "portable": 1.02,
+        "bellard": 1.159,
+        "ng": 1.196
+      },
+      "turbo_wins": {
+        "portable": [
+          7,
+          9
+        ],
+        "bellard": [
+          6,
+          8
+        ],
+        "ng": [
+          7,
+          9
+        ]
+      },
+      "wasm_wt_speedup_geomean": {},
+      "wasm_wt_wins": {},
+      "wasm_nv_speedup_geomean": {},
+      "wasm_nv_wins": {}
+    },
+    "Web & Routing": {
+      "count": 8,
+      "completed": {
+        "turbo": 8,
+        "portable": 8,
+        "bellard": 8,
+        "ng": 8
+      },
+      "body_ms_geomean": {
+        "turbo": 28.936,
+        "portable": 27.994,
+        "bellard": 36.983,
+        "ng": 40.699
+      },
+      "rss_mib_median": {
+        "turbo": 2.87,
+        "portable": 2.91,
+        "bellard": 1.95,
+        "ng": 2.14
+      },
+      "turbo_speedup_geomean": {
+        "portable": 0.967,
+        "bellard": 1.278,
+        "ng": 1.407
+      },
+      "turbo_wins": {
+        "portable": [
+          2,
+          8
+        ],
+        "bellard": [
+          8,
+          8
+        ],
+        "ng": [
+          8,
+          8
+        ]
+      },
+      "wasm_wt_speedup_geomean": {},
+      "wasm_wt_wins": {},
+      "wasm_nv_speedup_geomean": {},
+      "wasm_nv_wins": {}
+    },
+    "Strings, Glob & Search": {
+      "count": 9,
+      "completed": {
+        "turbo": 9,
+        "portable": 9,
+        "bellard": 9,
+        "ng": 9
+      },
+      "body_ms_geomean": {
+        "turbo": 60.797,
+        "portable": 62.158,
+        "bellard": 90.959,
+        "ng": 119.368
+      },
+      "rss_mib_median": {
+        "turbo": 3.24,
+        "portable": 3.24,
+        "bellard": 2.41,
+        "ng": 2.61
+      },
+      "turbo_speedup_geomean": {
+        "portable": 1.022,
+        "bellard": 1.496,
+        "ng": 1.963
+      },
+      "turbo_wins": {
+        "portable": [
+          8,
+          9
+        ],
+        "bellard": [
+          9,
+          9
+        ],
+        "ng": [
+          9,
+          9
+        ]
+      },
+      "wasm_wt_speedup_geomean": {},
+      "wasm_wt_wins": {},
+      "wasm_nv_speedup_geomean": {},
+      "wasm_nv_wins": {}
+    },
+    "Math & Geometry": {
+      "count": 8,
+      "completed": {
+        "turbo": 8,
+        "portable": 8,
+        "bellard": 8,
+        "ng": 8
+      },
+      "body_ms_geomean": {
+        "turbo": 33.886,
+        "portable": 34.441,
+        "bellard": 40.691,
+        "ng": 42.846
+      },
+      "rss_mib_median": {
+        "turbo": 3.09,
+        "portable": 3.23,
+        "bellard": 2.34,
+        "ng": 2.48
+      },
+      "turbo_speedup_geomean": {
+        "portable": 1.016,
+        "bellard": 1.201,
+        "ng": 1.264
+      },
+      "turbo_wins": {
+        "portable": [
+          5,
+          8
+        ],
+        "bellard": [
+          6,
+          8
+        ],
+        "ng": [
+          7,
+          8
+        ]
+      },
+      "wasm_wt_speedup_geomean": {},
+      "wasm_wt_wins": {},
+      "wasm_nv_speedup_geomean": {},
+      "wasm_nv_wins": {}
+    },
+    "Utilities & Algorithms": {
+      "count": 8,
+      "completed": {
+        "turbo": 8,
+        "portable": 8,
+        "bellard": 8,
+        "ng": 8
+      },
+      "body_ms_geomean": {
+        "turbo": 37.656,
+        "portable": 38.489,
+        "bellard": 46.472,
+        "ng": 53.485
+      },
+      "rss_mib_median": {
+        "turbo": 2.75,
+        "portable": 2.76,
+        "bellard": 2.0,
+        "ng": 2.1
+      },
+      "turbo_speedup_geomean": {
+        "portable": 1.022,
+        "bellard": 1.234,
+        "ng": 1.42
+      },
+      "turbo_wins": {
+        "portable": [
+          5,
+          8
+        ],
+        "bellard": [
+          8,
+          8
+        ],
+        "ng": [
+          8,
+          8
+        ]
+      },
+      "wasm_wt_speedup_geomean": {},
+      "wasm_wt_wins": {},
+      "wasm_nv_speedup_geomean": {},
+      "wasm_nv_wins": {}
+    }
+  },
+  "packages": [
+    {
+      "id": 1,
+      "slug": "postcss",
+      "name": "postcss",
+      "version": "8.5.34",
+      "category": "Parsers & AST",
+      "shim": "L0",
+      "digest": "nodes=1440:len=61752",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 64.109,
+          "load_ms": 0.001,
+          "wall_ms": 104.279,
+          "rss_mib": 4.91,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 63.267,
+          "load_ms": 0.001,
+          "wall_ms": 100.456,
+          "rss_mib": 4.87,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 68.6,
+          "load_ms": 0.001,
+          "wall_ms": 109.545,
+          "rss_mib": 4.25,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 81.773,
+          "load_ms": 0.001,
+          "wall_ms": 122.526,
+          "rss_mib": 4.38,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 2,
+      "slug": "babel__parser",
+      "name": "@babel/parser",
+      "version": "8.1.5",
+      "category": "Parsers & AST",
+      "shim": "L0",
+      "digest": "body=160:tok=10250",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 153.149,
+          "load_ms": 0.001,
+          "wall_ms": 228.81,
+          "rss_mib": 10.47,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 147.397,
+          "load_ms": 0.0,
+          "wall_ms": 222.028,
+          "rss_mib": 10.09,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 165.062,
+          "load_ms": 0.001,
+          "wall_ms": 248.954,
+          "rss_mib": 10.5,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 177.959,
+          "load_ms": 0.001,
+          "wall_ms": 252.079,
+          "rss_mib": 9.26,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 3,
+      "slug": "js-tokens",
+      "name": "js-tokens",
+      "version": "10.0.2",
+      "category": "Parsers & AST",
+      "shim": "L0",
+      "digest": "tok=69080:id=14720",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 69.037,
+          "load_ms": 0.001,
+          "wall_ms": 98.072,
+          "rss_mib": 2.68,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 67.883,
+          "load_ms": 0.003,
+          "wall_ms": 98.388,
+          "rss_mib": 2.73,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 101.72,
+          "load_ms": 0.0,
+          "wall_ms": 139.828,
+          "rss_mib": 1.88,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 123.7,
+          "load_ms": 0.001,
+          "wall_ms": 167.886,
+          "rss_mib": 2.01,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 4,
+      "slug": "acorn",
+      "name": "acorn",
+      "version": "8.19.0",
+      "category": "Parsers & AST",
+      "shim": "L0",
+      "digest": "body=400",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 193.905,
+          "load_ms": 0.001,
+          "wall_ms": 271.201,
+          "rss_mib": 5.26,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 192.37,
+          "load_ms": 0.001,
+          "wall_ms": 267.768,
+          "rss_mib": 5.34,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 243.028,
+          "load_ms": 0.001,
+          "wall_ms": 327.903,
+          "rss_mib": 3.63,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 253.925,
+          "load_ms": 0.0,
+          "wall_ms": 342.778,
+          "rss_mib": 3.97,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 5,
+      "slug": "parse5",
+      "name": "parse5",
+      "version": "8.1.1",
+      "category": "Parsers & AST",
+      "shim": "L0",
+      "digest": "len=64860:h=c466be00",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 134.438,
+          "load_ms": 0.001,
+          "wall_ms": 191.163,
+          "rss_mib": 6.06,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 137.023,
+          "load_ms": 0.001,
+          "wall_ms": 194.434,
+          "rss_mib": 6.14,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 164.171,
+          "load_ms": 0.0,
+          "wall_ms": 228.602,
+          "rss_mib": 4.99,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 171.288,
+          "load_ms": 0.001,
+          "wall_ms": 234.715,
+          "rss_mib": 5.2,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 6,
+      "slug": "espree",
+      "name": "espree",
+      "version": "11.2.0",
+      "category": "Parsers & AST",
+      "shim": "L0",
+      "digest": "stmts=306:toks=18432",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 219.489,
+          "load_ms": 0.0,
+          "wall_ms": 302.245,
+          "rss_mib": 6.84,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 221.562,
+          "load_ms": 0.001,
+          "wall_ms": 306.624,
+          "rss_mib": 6.76,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 259.196,
+          "load_ms": 0.001,
+          "wall_ms": 349.993,
+          "rss_mib": 4.61,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 279.399,
+          "load_ms": 0.0,
+          "wall_ms": 372.56,
+          "rss_mib": 4.93,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 7,
+      "slug": "css-tree",
+      "name": "css-tree",
+      "version": "3.2.1",
+      "category": "Parsers & AST",
+      "shim": "L0",
+      "digest": "decls=1800:len=67125",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 124.784,
+          "load_ms": 0.001,
+          "wall_ms": 196.802,
+          "rss_mib": 15.27,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 125.142,
+          "load_ms": 0.0,
+          "wall_ms": 198.247,
+          "rss_mib": 15.47,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 149.183,
+          "load_ms": 0.001,
+          "wall_ms": 223.006,
+          "rss_mib": 8.88,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 158.687,
+          "load_ms": 0.0,
+          "wall_ms": 234.327,
+          "rss_mib": 9.61,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 8,
+      "slug": "htmlparser2",
+      "name": "htmlparser2",
+      "version": "12.0.0",
+      "category": "Parsers & AST",
+      "shim": "L0",
+      "digest": "tags=6240:text=35640",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 138.887,
+          "load_ms": 0.001,
+          "wall_ms": 190.635,
+          "rss_mib": 3.25,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 138.864,
+          "load_ms": 0.0,
+          "wall_ms": 189.418,
+          "rss_mib": 3.29,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 149.19,
+          "load_ms": 0.0,
+          "wall_ms": 204.261,
+          "rss_mib": 2.35,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 155.531,
+          "load_ms": 0.0,
+          "wall_ms": 211.627,
+          "rss_mib": 2.56,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 9,
+      "slug": "graphql",
+      "name": "graphql",
+      "version": "17.1.0",
+      "category": "Parsers & AST",
+      "shim": "L0",
+      "digest": "sum=1500",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 72.165,
+          "load_ms": 0.0,
+          "wall_ms": 131.275,
+          "rss_mib": 6.62,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 72.504,
+          "load_ms": 0.001,
+          "wall_ms": 128.847,
+          "rss_mib": 6.79,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 65.885,
+          "load_ms": 0.0,
+          "wall_ms": 119.466,
+          "rss_mib": 5.49,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 68.505,
+          "load_ms": 0.001,
+          "wall_ms": 120.022,
+          "rss_mib": 5.47,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 10,
+      "slug": "meriyah",
+      "name": "meriyah",
+      "version": "7.4.4",
+      "category": "Parsers & AST",
+      "shim": "L0",
+      "digest": "body=480",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 111.745,
+          "load_ms": 0.001,
+          "wall_ms": 167.376,
+          "rss_mib": 5.4,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 110.71,
+          "load_ms": 0.001,
+          "wall_ms": 167.913,
+          "rss_mib": 5.6,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 120.525,
+          "load_ms": 0.001,
+          "wall_ms": 176.461,
+          "rss_mib": 3.96,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 129.237,
+          "load_ms": 0.001,
+          "wall_ms": 187.583,
+          "rss_mib": 3.97,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 11,
+      "slug": "ajv",
+      "name": "ajv",
+      "version": "8.20.0",
+      "category": "Schema & Validation",
+      "shim": "L0",
+      "digest": "ok=3600",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 42.663,
+          "load_ms": 0.001,
+          "wall_ms": 119.148,
+          "rss_mib": 7.37,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 46.174,
+          "load_ms": 0.002,
+          "wall_ms": 122.459,
+          "rss_mib": 7.47,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 40.586,
+          "load_ms": 0.0,
+          "wall_ms": 109.553,
+          "rss_mib": 5.6,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 48.849,
+          "load_ms": 0.001,
+          "wall_ms": 121.456,
+          "rss_mib": 5.95,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 12,
+      "slug": "zod",
+      "name": "zod",
+      "version": "4.6.7",
+      "category": "Schema & Validation",
+      "shim": "L0",
+      "digest": "ok=900",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 13.899,
+          "load_ms": 0.001,
+          "wall_ms": 80.902,
+          "rss_mib": 11.07,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 14.84,
+          "load_ms": 0.001,
+          "wall_ms": 85.356,
+          "rss_mib": 11.01,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 14.573,
+          "load_ms": 0.001,
+          "wall_ms": 77.626,
+          "rss_mib": 8.41,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 16.221,
+          "load_ms": 0.0,
+          "wall_ms": 78.014,
+          "rss_mib": 8.54,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 13,
+      "slug": "sinclair__typebox",
+      "name": "@sinclair/typebox",
+      "version": "0.34.52",
+      "category": "Schema & Validation",
+      "shim": "L0",
+      "digest": "ok=4800",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 6.526,
+          "load_ms": 0.0,
+          "wall_ms": 37.469,
+          "rss_mib": 4.79,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 6.585,
+          "load_ms": 0.0,
+          "wall_ms": 34.725,
+          "rss_mib": 4.82,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 7.771,
+          "load_ms": 0.0,
+          "wall_ms": 36.715,
+          "rss_mib": 3.82,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 9.007,
+          "load_ms": 0.0,
+          "wall_ms": 38.283,
+          "rss_mib": 4.04,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 14,
+      "slug": "validator",
+      "name": "validator",
+      "version": "13.15.35",
+      "category": "Schema & Validation",
+      "shim": "L0",
+      "digest": "ok=2700",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 36.656,
+          "load_ms": 0.001,
+          "wall_ms": 78.982,
+          "rss_mib": 5.79,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 35.002,
+          "load_ms": 0.002,
+          "wall_ms": 80.645,
+          "rss_mib": 5.85,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 42.1,
+          "load_ms": 0.0,
+          "wall_ms": 89.696,
+          "rss_mib": 4.24,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 52.34,
+          "load_ms": 0.0,
+          "wall_ms": 100.557,
+          "rss_mib": 4.6,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 15,
+      "slug": "valibot",
+      "name": "valibot",
+      "version": "1.6.0",
+      "category": "Schema & Validation",
+      "shim": "L0",
+      "digest": "ok=1200",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 10.988,
+          "load_ms": 0.0,
+          "wall_ms": 28.14,
+          "rss_mib": 2.66,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 9.825,
+          "load_ms": 0.003,
+          "wall_ms": 24.971,
+          "rss_mib": 2.7,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 10.676,
+          "load_ms": 0.001,
+          "wall_ms": 24.077,
+          "rss_mib": 1.81,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 12.422,
+          "load_ms": 0.0,
+          "wall_ms": 27.175,
+          "rss_mib": 2.0,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 16,
+      "slug": "yup",
+      "name": "yup",
+      "version": "1.7.1",
+      "category": "Schema & Validation",
+      "shim": "L0",
+      "digest": "ok=200",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 53.918,
+          "load_ms": 0.001,
+          "wall_ms": 91.434,
+          "rss_mib": 3.78,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 56.037,
+          "load_ms": 0.001,
+          "wall_ms": 93.702,
+          "rss_mib": 3.87,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 70.408,
+          "load_ms": 0.0,
+          "wall_ms": 104.794,
+          "rss_mib": 2.81,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 72.916,
+          "load_ms": 0.0,
+          "wall_ms": 108.154,
+          "rss_mib": 3.03,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 17,
+      "slug": "fast-json-patch",
+      "name": "fast-json-patch",
+      "version": "3.1.2",
+      "category": "Schema & Validation",
+      "shim": "L0",
+      "digest": "ops=880",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 6.793,
+          "load_ms": 0.001,
+          "wall_ms": 21.223,
+          "rss_mib": 2.85,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 6.619,
+          "load_ms": 0.001,
+          "wall_ms": 20.022,
+          "rss_mib": 2.89,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 11.825,
+          "load_ms": 0.0,
+          "wall_ms": 28.62,
+          "rss_mib": 2.03,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 14.409,
+          "load_ms": 0.0,
+          "wall_ms": 31.31,
+          "rss_mib": 2.22,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 18,
+      "slug": "superstruct",
+      "name": "superstruct",
+      "version": "2.0.2",
+      "category": "Schema & Validation",
+      "shim": "L0",
+      "digest": "ok=900",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 36.859,
+          "load_ms": 0.001,
+          "wall_ms": 56.015,
+          "rss_mib": 2.67,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 36.218,
+          "load_ms": 0.0,
+          "wall_ms": 56.12,
+          "rss_mib": 2.66,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 40.147,
+          "load_ms": 0.001,
+          "wall_ms": 60.552,
+          "rss_mib": 1.87,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 44.669,
+          "load_ms": 0.001,
+          "wall_ms": 65.748,
+          "rss_mib": 1.99,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 19,
+      "slug": "arktype",
+      "name": "arktype",
+      "version": "3.0.4",
+      "category": "Schema & Validation",
+      "shim": "L0",
+      "digest": "ok=1500",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 1.426,
+          "load_ms": 0.001,
+          "wall_ms": 93.928,
+          "rss_mib": 10.01,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 2.104,
+          "load_ms": 0.001,
+          "wall_ms": 99.873,
+          "rss_mib": 10.06,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 1.648,
+          "load_ms": 0.001,
+          "wall_ms": 131.932,
+          "rss_mib": 8.82,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 1.917,
+          "load_ms": 0.0,
+          "wall_ms": 81.517,
+          "rss_mib": 9.05,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 20,
+      "slug": "marked",
+      "name": "marked",
+      "version": "18.4.0",
+      "category": "Markdown & Templates",
+      "shim": "L0",
+      "digest": "len=75855:h=f6c5cc09",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 68.882,
+          "load_ms": 0.001,
+          "wall_ms": 109.033,
+          "rss_mib": 5.06,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 69.323,
+          "load_ms": 0.0,
+          "wall_ms": 109.785,
+          "rss_mib": 5.12,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 185.507,
+          "load_ms": 0.0,
+          "wall_ms": 246.656,
+          "rss_mib": 3.81,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 198.773,
+          "load_ms": 0.0,
+          "wall_ms": 262.31,
+          "rss_mib": 3.95,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 21,
+      "slug": "micromark",
+      "name": "micromark",
+      "version": "4.0.3",
+      "category": "Markdown & Templates",
+      "shim": "L0",
+      "digest": "len=38450:h=c0129929",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 473.762,
+          "load_ms": 0.001,
+          "wall_ms": 591.111,
+          "rss_mib": 10.03,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 468.526,
+          "load_ms": 0.001,
+          "wall_ms": 584.779,
+          "rss_mib": 10.1,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 456.353,
+          "load_ms": 0.001,
+          "wall_ms": 578.12,
+          "rss_mib": 11.95,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 522.463,
+          "load_ms": 0.0,
+          "wall_ms": 650.928,
+          "rss_mib": 8.36,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 22,
+      "slug": "handlebars",
+      "name": "handlebars",
+      "version": "4.7.10",
+      "category": "Markdown & Templates",
+      "shim": "L0",
+      "digest": "len=77280:h=3eab366c",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 24.628,
+          "load_ms": 0.001,
+          "wall_ms": 64.545,
+          "rss_mib": 5.09,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 23.854,
+          "load_ms": 0.002,
+          "wall_ms": 61.4,
+          "rss_mib": 5.01,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 25.038,
+          "load_ms": 0.001,
+          "wall_ms": 64.053,
+          "rss_mib": 3.92,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 28.612,
+          "load_ms": 0.001,
+          "wall_ms": 67.608,
+          "rss_mib": 4.14,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 23,
+      "slug": "markdown-it",
+      "name": "markdown-it",
+      "version": "15.0.3",
+      "category": "Markdown & Templates",
+      "shim": "L0",
+      "digest": "len=80175:h=d6a805ad",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 142.688,
+          "load_ms": 0.0,
+          "wall_ms": 212.542,
+          "rss_mib": 5.35,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 142.691,
+          "load_ms": 0.001,
+          "wall_ms": 214.461,
+          "rss_mib": 5.35,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 177.322,
+          "load_ms": 0.001,
+          "wall_ms": 263.993,
+          "rss_mib": 4.07,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 187.49,
+          "load_ms": 0.0,
+          "wall_ms": 273.502,
+          "rss_mib": 4.31,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 24,
+      "slug": "mustache",
+      "name": "mustache",
+      "version": "4.2.0",
+      "category": "Markdown & Templates",
+      "shim": "L0",
+      "digest": "len=59600:h=833e9bda",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 12.861,
+          "load_ms": 0.001,
+          "wall_ms": 30.079,
+          "rss_mib": 2.83,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 12.689,
+          "load_ms": 0.002,
+          "wall_ms": 29.23,
+          "rss_mib": 2.82,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 14.232,
+          "load_ms": 0.001,
+          "wall_ms": 31.592,
+          "rss_mib": 1.93,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 18.847,
+          "load_ms": 0.0,
+          "wall_ms": 36.531,
+          "rss_mib": 2.09,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 25,
+      "slug": "eta",
+      "name": "eta",
+      "version": "4.6.1",
+      "category": "Markdown & Templates",
+      "shim": "L0",
+      "digest": "len=56600:h=1285a80e",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 5.673,
+          "load_ms": 0.001,
+          "wall_ms": 20.989,
+          "rss_mib": 2.76,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 4.912,
+          "load_ms": 0.001,
+          "wall_ms": 18.916,
+          "rss_mib": 2.81,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 5.577,
+          "load_ms": 0.001,
+          "wall_ms": 19.826,
+          "rss_mib": 1.93,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 6.701,
+          "load_ms": 0.0,
+          "wall_ms": 22.554,
+          "rss_mib": 2.13,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 26,
+      "slug": "liquidjs",
+      "name": "liquidjs",
+      "version": "10.31.0",
+      "category": "Markdown & Templates",
+      "shim": "L0",
+      "digest": "len=22640:h=c96f4e0e",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 33.983,
+          "load_ms": 0.001,
+          "wall_ms": 68.573,
+          "rss_mib": 4.52,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 35.209,
+          "load_ms": 0.001,
+          "wall_ms": 68.728,
+          "rss_mib": 4.7,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 33.143,
+          "load_ms": 0.001,
+          "wall_ms": 65.946,
+          "rss_mib": 3.56,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 36.445,
+          "load_ms": 0.001,
+          "wall_ms": 68.84,
+          "rss_mib": 3.8,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 27,
+      "slug": "js-yaml",
+      "name": "js-yaml",
+      "version": "5.5.1",
+      "category": "Data Formats",
+      "shim": "L0",
+      "digest": "t=59580:h=eca193db",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 144.964,
+          "load_ms": 0.001,
+          "wall_ms": 203.613,
+          "rss_mib": 4.23,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 153.065,
+          "load_ms": 0.0,
+          "wall_ms": 209.894,
+          "rss_mib": 4.27,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 185.108,
+          "load_ms": 0.0,
+          "wall_ms": 251.016,
+          "rss_mib": 3.01,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 201.916,
+          "load_ms": 0.0,
+          "wall_ms": 272.987,
+          "rss_mib": 3.25,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 28,
+      "slug": "yaml",
+      "name": "yaml",
+      "version": "2.9.1",
+      "category": "Data Formats",
+      "shim": "L0",
+      "digest": "t=35748:h=eca193db",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 271.789,
+          "load_ms": 0.0,
+          "wall_ms": 368.805,
+          "rss_mib": 5.29,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 282.579,
+          "load_ms": 0.0,
+          "wall_ms": 383.091,
+          "rss_mib": 5.37,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 275.652,
+          "load_ms": 0.0,
+          "wall_ms": 369.922,
+          "rss_mib": 3.92,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 297.779,
+          "load_ms": 0.0,
+          "wall_ms": 394.053,
+          "rss_mib": 4.16,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 29,
+      "slug": "json5",
+      "name": "json5",
+      "version": "2.2.3",
+      "category": "Data Formats",
+      "shim": "L0",
+      "digest": "t=30000:h=f160021b",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 60.742,
+          "load_ms": 0.001,
+          "wall_ms": 91.883,
+          "rss_mib": 2.97,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 59.466,
+          "load_ms": 0.002,
+          "wall_ms": 88.869,
+          "rss_mib": 2.98,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 75.519,
+          "load_ms": 0.0,
+          "wall_ms": 108.147,
+          "rss_mib": 2.09,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 87.678,
+          "load_ms": 0.001,
+          "wall_ms": 123.983,
+          "rss_mib": 2.31,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 30,
+      "slug": "qs",
+      "name": "qs",
+      "version": "6.17.1",
+      "category": "Data Formats",
+      "shim": "L0",
+      "digest": "t=27000:h=14b9e3fb",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 39.008,
+          "load_ms": 0.001,
+          "wall_ms": 69.34,
+          "rss_mib": 4.89,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 39.008,
+          "load_ms": 0.002,
+          "wall_ms": 69.055,
+          "rss_mib": 4.94,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 40.765,
+          "load_ms": 0.0,
+          "wall_ms": 72.368,
+          "rss_mib": 4.07,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 48.343,
+          "load_ms": 0.0,
+          "wall_ms": 79.487,
+          "rss_mib": 3.97,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 31,
+      "slug": "ini",
+      "name": "ini",
+      "version": "7.0.0",
+      "category": "Data Formats",
+      "shim": "L0",
+      "digest": "t=121440:h=1449f8a4",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 89.049,
+          "load_ms": 0.0,
+          "wall_ms": 125.292,
+          "rss_mib": 2.81,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 93.083,
+          "load_ms": 0.002,
+          "wall_ms": 129.946,
+          "rss_mib": 2.84,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 126.731,
+          "load_ms": 0.0,
+          "wall_ms": 169.771,
+          "rss_mib": 1.96,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 163.754,
+          "load_ms": 0.007,
+          "wall_ms": 218.398,
+          "rss_mib": 2.1,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 32,
+      "slug": "fast-xml-parser",
+      "name": "fast-xml-parser",
+      "version": "5.12.1",
+      "category": "Data Formats",
+      "shim": "L0",
+      "digest": "t=77380:h=74381654",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 129.57,
+          "load_ms": 0.0,
+          "wall_ms": 187.185,
+          "rss_mib": 4.4,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 127.52,
+          "load_ms": 0.0,
+          "wall_ms": 185.363,
+          "rss_mib": 4.4,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 153.613,
+          "load_ms": 0.001,
+          "wall_ms": 218.822,
+          "rss_mib": 3.16,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 168.836,
+          "load_ms": 0.0,
+          "wall_ms": 234.647,
+          "rss_mib": 3.39,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 33,
+      "slug": "jsonc-parser",
+      "name": "jsonc-parser",
+      "version": "3.3.1",
+      "category": "Data Formats",
+      "shim": "L0",
+      "digest": "t=1680",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 60.971,
+          "load_ms": 0.0,
+          "wall_ms": 89.834,
+          "rss_mib": 4.06,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 61.514,
+          "load_ms": 0.0,
+          "wall_ms": 89.612,
+          "rss_mib": 4.07,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 66.915,
+          "load_ms": 0.001,
+          "wall_ms": 97.615,
+          "rss_mib": 3.08,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 74.301,
+          "load_ms": 0.001,
+          "wall_ms": 109.611,
+          "rss_mib": 3.36,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 34,
+      "slug": "smol-toml",
+      "name": "smol-toml",
+      "version": "1.9.1",
+      "category": "Data Formats",
+      "shim": "L0",
+      "digest": "t=78240:h=7d5c5fe7",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 45.356,
+          "load_ms": 0.001,
+          "wall_ms": 70.54,
+          "rss_mib": 3.2,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 43.421,
+          "load_ms": 0.001,
+          "wall_ms": 67.161,
+          "rss_mib": 3.22,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 43.931,
+          "load_ms": 0.001,
+          "wall_ms": 68.147,
+          "rss_mib": 2.14,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 47.444,
+          "load_ms": 0.0,
+          "wall_ms": 72.279,
+          "rss_mib": 2.39,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 35,
+      "slug": "papaparse",
+      "name": "papaparse",
+      "version": "5.7.1",
+      "category": "Data Formats",
+      "shim": "L0",
+      "digest": "t=156060:h=9c4eee40",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 90.781,
+          "load_ms": 0.0,
+          "wall_ms": 129.154,
+          "rss_mib": 3.87,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 92.488,
+          "load_ms": 0.003,
+          "wall_ms": 130.14,
+          "rss_mib": 3.93,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 111.705,
+          "load_ms": 0.0,
+          "wall_ms": 156.266,
+          "rss_mib": 2.97,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 149.959,
+          "load_ms": 0.0,
+          "wall_ms": 202.368,
+          "rss_mib": 3.05,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 36,
+      "slug": "superjson",
+      "name": "superjson",
+      "version": "2.2.7",
+      "category": "Data Formats",
+      "shim": "L0",
+      "digest": "t=62670:h=58604d0a",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 32.903,
+          "load_ms": 0.001,
+          "wall_ms": 54.127,
+          "rss_mib": 3.21,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 29.59,
+          "load_ms": 0.0,
+          "wall_ms": 52.846,
+          "rss_mib": 3.19,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 33.656,
+          "load_ms": 0.001,
+          "wall_ms": 57.636,
+          "rss_mib": 2.28,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 36.939,
+          "load_ms": 0.0,
+          "wall_ms": 59.466,
+          "rss_mib": 2.46,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 37,
+      "slug": "ms",
+      "name": "ms",
+      "version": "2.1.3",
+      "category": "Date & Time",
+      "shim": "L0",
+      "digest": "sum=48192397756500",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 37.132,
+          "load_ms": 0.001,
+          "wall_ms": 56.896,
+          "rss_mib": 2.57,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 41.034,
+          "load_ms": 0.003,
+          "wall_ms": 63.642,
+          "rss_mib": 2.62,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 47.386,
+          "load_ms": 0.0,
+          "wall_ms": 72.233,
+          "rss_mib": 1.83,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 59.983,
+          "load_ms": 0.001,
+          "wall_ms": 86.904,
+          "rss_mib": 1.98,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 38,
+      "slug": "date-fns",
+      "name": "date-fns",
+      "version": "4.4.0",
+      "category": "Date & Time",
+      "shim": "L0",
+      "digest": "acc=8068000:s=2026-12-07",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 9.657,
+          "load_ms": 0.001,
+          "wall_ms": 29.86,
+          "rss_mib": 3.15,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 11.481,
+          "load_ms": 0.001,
+          "wall_ms": 28.718,
+          "rss_mib": 3.13,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 16.77,
+          "load_ms": 0.0,
+          "wall_ms": 35.575,
+          "rss_mib": 2.24,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 19.021,
+          "load_ms": 0.0,
+          "wall_ms": 39.017,
+          "rss_mib": 2.44,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 39,
+      "slug": "dayjs",
+      "name": "dayjs",
+      "version": "1.11.23",
+      "category": "Date & Time",
+      "shim": "L0",
+      "digest": "acc=16350400:s=2026-12-07 17:00",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 33.764,
+          "load_ms": 0.0,
+          "wall_ms": 57.542,
+          "rss_mib": 3.5,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 38.044,
+          "load_ms": 0.003,
+          "wall_ms": 62.479,
+          "rss_mib": 3.51,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 40.043,
+          "load_ms": 0.001,
+          "wall_ms": 64.078,
+          "rss_mib": 2.54,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 38.531,
+          "load_ms": 0.0,
+          "wall_ms": 62.904,
+          "rss_mib": 2.55,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 40,
+      "slug": "croner",
+      "name": "croner",
+      "version": "11.1.0",
+      "category": "Date & Time",
+      "shim": "L0",
+      "digest": "acc=4560:f=2026-12-7-8:0",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 110.986,
+          "load_ms": 0.001,
+          "wall_ms": 162.466,
+          "rss_mib": 3.83,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 121.797,
+          "load_ms": 0.001,
+          "wall_ms": 177.8,
+          "rss_mib": 3.81,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 125.326,
+          "load_ms": 0.001,
+          "wall_ms": 169.439,
+          "rss_mib": 2.79,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 122.666,
+          "load_ms": 0.001,
+          "wall_ms": 172.711,
+          "rss_mib": 3.02,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 41,
+      "slug": "rrule",
+      "name": "rrule",
+      "version": "2.8.1",
+      "category": "Date & Time",
+      "shim": "L0",
+      "digest": "acc=3920:f=2026-01-02T09:00:00.000Z",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 1.426,
+          "load_ms": 0.0,
+          "wall_ms": 26.776,
+          "rss_mib": 3.6,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 1.604,
+          "load_ms": 0.0,
+          "wall_ms": 25.762,
+          "rss_mib": 3.64,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 1.312,
+          "load_ms": 0.001,
+          "wall_ms": 25.286,
+          "rss_mib": 2.59,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 1.807,
+          "load_ms": 0.0,
+          "wall_ms": 26.448,
+          "rss_mib": 2.78,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 42,
+      "slug": "chrono-node",
+      "name": "chrono-node",
+      "version": "2.10.3",
+      "category": "Date & Time",
+      "shim": "L0",
+      "digest": "acc=240",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 76.484,
+          "load_ms": 0.001,
+          "wall_ms": 125.044,
+          "rss_mib": 4.42,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 77.755,
+          "load_ms": 0.0,
+          "wall_ms": 129.494,
+          "rss_mib": 4.48,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 76.984,
+          "load_ms": 0.0,
+          "wall_ms": 120.117,
+          "rss_mib": 2.82,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 83.23,
+          "load_ms": 0.001,
+          "wall_ms": 131.674,
+          "rss_mib": 2.97,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 43,
+      "slug": "uuid",
+      "name": "uuid",
+      "version": "14.0.3",
+      "category": "Crypto & IDs",
+      "shim": "L1",
+      "digest": "acc=104658:s=a7f72a96-1054-5bb1-9635-cd1b37555ea3",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 26.004,
+          "load_ms": 0.001,
+          "wall_ms": 45.51,
+          "rss_mib": 2.57,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 24.796,
+          "load_ms": 0.001,
+          "wall_ms": 44.7,
+          "rss_mib": 2.65,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 30.965,
+          "load_ms": 0.0,
+          "wall_ms": 50.151,
+          "rss_mib": 1.85,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 36.505,
+          "load_ms": 0.001,
+          "wall_ms": 61.261,
+          "rss_mib": 1.97,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 44,
+      "slug": "nanoid",
+      "name": "nanoid",
+      "version": "6.0.2",
+      "category": "Crypto & IDs",
+      "shim": "L1",
+      "digest": "t=16800:f=and6xk9rjn7q3qvs6350p",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 4.175,
+          "load_ms": 0.001,
+          "wall_ms": 15.63,
+          "rss_mib": 2.41,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 4.596,
+          "load_ms": 0.002,
+          "wall_ms": 17.509,
+          "rss_mib": 2.44,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 6.027,
+          "load_ms": 0.001,
+          "wall_ms": 19.057,
+          "rss_mib": 1.73,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 8.822,
+          "load_ms": 0.0,
+          "wall_ms": 25.718,
+          "rss_mib": 1.92,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 45,
+      "slug": "noble__hashes",
+      "name": "@noble/hashes",
+      "version": "2.5.0",
+      "category": "Crypto & IDs",
+      "shim": "L1",
+      "digest": "s256=964070bdd3d3ba8b:b3=41a1b73df3b9a1d0",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 83.34,
+          "load_ms": 0.001,
+          "wall_ms": 120.421,
+          "rss_mib": 2.95,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 83.796,
+          "load_ms": 0.001,
+          "wall_ms": 119.779,
+          "rss_mib": 2.92,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 137.607,
+          "load_ms": 0.0,
+          "wall_ms": 189.767,
+          "rss_mib": 2.12,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 164.056,
+          "load_ms": 0.0,
+          "wall_ms": 216.484,
+          "rss_mib": 2.27,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 46,
+      "slug": "crc-32",
+      "name": "crc-32",
+      "version": "1.2.2",
+      "category": "Crypto & IDs",
+      "shim": "L0",
+      "digest": "crc=5ff5595f",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 23.338,
+          "load_ms": 0.001,
+          "wall_ms": 39.734,
+          "rss_mib": 2.57,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 25.35,
+          "load_ms": 0.002,
+          "wall_ms": 43.568,
+          "rss_mib": 2.62,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 40.94,
+          "load_ms": 0.0,
+          "wall_ms": 64.767,
+          "rss_mib": 1.82,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 46.488,
+          "load_ms": 0.001,
+          "wall_ms": 72.188,
+          "rss_mib": 1.99,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 47,
+      "slug": "noble__ciphers",
+      "name": "@noble/ciphers",
+      "version": "2.4.0",
+      "category": "Crypto & IDs",
+      "shim": "L1",
+      "digest": "sum=5440",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 152.178,
+          "load_ms": 0.001,
+          "wall_ms": 217.704,
+          "rss_mib": 4.3,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 170.846,
+          "load_ms": 0.001,
+          "wall_ms": 236.158,
+          "rss_mib": 4.28,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 228.869,
+          "load_ms": 0.001,
+          "wall_ms": 317.046,
+          "rss_mib": 3.35,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 250.764,
+          "load_ms": 0.001,
+          "wall_ms": 338.476,
+          "rss_mib": 3.58,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 48,
+      "slug": "tweetnacl",
+      "name": "tweetnacl",
+      "version": "1.0.3",
+      "category": "Crypto & IDs",
+      "shim": "L1",
+      "digest": "ok=6",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 703.3,
+          "load_ms": 0.001,
+          "wall_ms": 897.654,
+          "rss_mib": 3.25,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 788.15,
+          "load_ms": 0.002,
+          "wall_ms": 954.413,
+          "rss_mib": 3.21,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 1020.98,
+          "load_ms": 0.001,
+          "wall_ms": 1287.691,
+          "rss_mib": 2.45,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 1072.319,
+          "load_ms": 0.0,
+          "wall_ms": 1307.068,
+          "rss_mib": 2.56,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 49,
+      "slug": "noble__curves",
+      "name": "@noble/curves",
+      "version": "2.5.0",
+      "category": "Crypto & IDs",
+      "shim": "L0",
+      "digest": "ok=6",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 38.959,
+          "load_ms": 0.001,
+          "wall_ms": 133.132,
+          "rss_mib": 5.88,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 40.043,
+          "load_ms": 0.001,
+          "wall_ms": 137.907,
+          "rss_mib": 6.09,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 50.909,
+          "load_ms": 0.001,
+          "wall_ms": 168.447,
+          "rss_mib": 5.57,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 60.938,
+          "load_ms": 0.0,
+          "wall_ms": 207.799,
+          "rss_mib": 5.65,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 50,
+      "slug": "js-base64",
+      "name": "js-base64",
+      "version": "3.9.8",
+      "category": "Crypto & IDs",
+      "shim": "L0",
+      "digest": "t=260480:h=c7af22c8",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 73.035,
+          "load_ms": 0.0,
+          "wall_ms": 104.279,
+          "rss_mib": 2.97,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 73.475,
+          "load_ms": 0.0,
+          "wall_ms": 104.678,
+          "rss_mib": 2.96,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 85.071,
+          "load_ms": 0.001,
+          "wall_ms": 121.494,
+          "rss_mib": 2.26,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 91.481,
+          "load_ms": 0.0,
+          "wall_ms": 127.239,
+          "rss_mib": 2.37,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 51,
+      "slug": "ulid",
+      "name": "ulid",
+      "version": "3.0.2",
+      "category": "Crypto & IDs",
+      "shim": "L1",
+      "digest": "acc=56689:f=01KBVX68002SCDQHQJTBHJNAF0",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 5.011,
+          "load_ms": 0.0,
+          "wall_ms": 19.387,
+          "rss_mib": 2.56,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 5.472,
+          "load_ms": 0.0,
+          "wall_ms": 19.554,
+          "rss_mib": 2.55,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 5.518,
+          "load_ms": 0.001,
+          "wall_ms": 17.907,
+          "rss_mib": 1.79,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 6.434,
+          "load_ms": 0.001,
+          "wall_ms": 23.145,
+          "rss_mib": 1.96,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 52,
+      "slug": "pako",
+      "name": "pako",
+      "version": "3.0.3",
+      "category": "Binary & Compression",
+      "shim": "L0",
+      "digest": "comp=20200",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 106.657,
+          "load_ms": 0.0,
+          "wall_ms": 152.817,
+          "rss_mib": 3.74,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 108.718,
+          "load_ms": 0.001,
+          "wall_ms": 154.327,
+          "rss_mib": 3.77,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 179.84,
+          "load_ms": 0.001,
+          "wall_ms": 239.881,
+          "rss_mib": 2.76,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 205.457,
+          "load_ms": 0.0,
+          "wall_ms": 270.853,
+          "rss_mib": 2.99,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 53,
+      "slug": "ieee754",
+      "name": "ieee754",
+      "version": "1.2.1",
+      "category": "Binary & Compression",
+      "shim": "L0",
+      "digest": "acc=3033000",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 50.796,
+          "load_ms": 0.001,
+          "wall_ms": 74.625,
+          "rss_mib": 2.55,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 50.379,
+          "load_ms": 0.002,
+          "wall_ms": 73.825,
+          "rss_mib": 2.51,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 61.689,
+          "load_ms": 0.001,
+          "wall_ms": 88.645,
+          "rss_mib": 1.75,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 61.569,
+          "load_ms": 0.0,
+          "wall_ms": 89.697,
+          "rss_mib": 1.96,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 54,
+      "slug": "fflate",
+      "name": "fflate",
+      "version": "0.8.3",
+      "category": "Binary & Compression",
+      "shim": "L0",
+      "digest": "comp=24060",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 74.365,
+          "load_ms": 0.001,
+          "wall_ms": 107.616,
+          "rss_mib": 3.58,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 74.452,
+          "load_ms": 0.0,
+          "wall_ms": 109.57,
+          "rss_mib": 3.6,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 106.095,
+          "load_ms": 0.001,
+          "wall_ms": 150.236,
+          "rss_mib": 2.78,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 114.334,
+          "load_ms": 0.0,
+          "wall_ms": 160.514,
+          "rss_mib": 2.92,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 55,
+      "slug": "protobufjs",
+      "name": "protobufjs",
+      "version": "8.8.1",
+      "category": "Binary & Compression",
+      "shim": "L1",
+      "digest": "t=458000",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 12.962,
+          "load_ms": 0.001,
+          "wall_ms": 34.779,
+          "rss_mib": 3.44,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 12.874,
+          "load_ms": 0.002,
+          "wall_ms": 34.285,
+          "rss_mib": 3.52,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 15.492,
+          "load_ms": 0.0,
+          "wall_ms": 38.043,
+          "rss_mib": 2.58,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 17.609,
+          "load_ms": 0.001,
+          "wall_ms": 39.135,
+          "rss_mib": 2.81,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 56,
+      "slug": "lz-string",
+      "name": "lz-string",
+      "version": "1.5.0",
+      "category": "Binary & Compression",
+      "shim": "L0",
+      "digest": "comp=6475",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 48.248,
+          "load_ms": 0.001,
+          "wall_ms": 72.046,
+          "rss_mib": 2.93,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 50.202,
+          "load_ms": 0.002,
+          "wall_ms": 76.489,
+          "rss_mib": 2.96,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 47.585,
+          "load_ms": 0.0,
+          "wall_ms": 73.186,
+          "rss_mib": 2.15,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 58.379,
+          "load_ms": 0.001,
+          "wall_ms": 84.974,
+          "rss_mib": 2.36,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 57,
+      "slug": "msgpack__msgpack",
+      "name": "@msgpack/msgpack",
+      "version": "3.1.3",
+      "category": "Binary & Compression",
+      "shim": "L1",
+      "digest": "t=50120",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 41.067,
+          "load_ms": 0.0,
+          "wall_ms": 65.145,
+          "rss_mib": 3.12,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 42.41,
+          "load_ms": 0.001,
+          "wall_ms": 66.412,
+          "rss_mib": 3.17,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 52.087,
+          "load_ms": 0.001,
+          "wall_ms": 78.48,
+          "rss_mib": 2.18,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 54.912,
+          "load_ms": 0.0,
+          "wall_ms": 82.37,
+          "rss_mib": 2.38,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 58,
+      "slug": "cbor-x",
+      "name": "cbor-x",
+      "version": "1.6.9",
+      "category": "Binary & Compression",
+      "shim": "L1",
+      "digest": "t=71400",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 20.466,
+          "load_ms": 0.0,
+          "wall_ms": 41.81,
+          "rss_mib": 3.27,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 20.015,
+          "load_ms": 0.0,
+          "wall_ms": 42.547,
+          "rss_mib": 3.22,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 23.329,
+          "load_ms": 0.0,
+          "wall_ms": 45.682,
+          "rss_mib": 2.43,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 26.95,
+          "load_ms": 0.0,
+          "wall_ms": 48.305,
+          "rss_mib": 2.5,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 59,
+      "slug": "p-limit",
+      "name": "p-limit",
+      "version": "7.3.3",
+      "category": "State & Reactivity",
+      "shim": "L0",
+      "digest": "sum=32000",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 8.317,
+          "load_ms": 0.0,
+          "wall_ms": 23.111,
+          "rss_mib": 2.88,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 7.047,
+          "load_ms": 0.001,
+          "wall_ms": 21.605,
+          "rss_mib": 2.87,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 9.52,
+          "load_ms": 0.0,
+          "wall_ms": 24.595,
+          "rss_mib": 2.13,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 8.863,
+          "load_ms": 0.001,
+          "wall_ms": 23.876,
+          "rss_mib": 2.27,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 60,
+      "slug": "rxjs",
+      "name": "rxjs",
+      "version": "7.8.2",
+      "category": "State & Reactivity",
+      "shim": "L0",
+      "digest": "sum=2424000",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 9.789,
+          "load_ms": 0.001,
+          "wall_ms": 27.137,
+          "rss_mib": 3.08,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 9.803,
+          "load_ms": 0.001,
+          "wall_ms": 25.434,
+          "rss_mib": 3.08,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 12.3,
+          "load_ms": 0.0,
+          "wall_ms": 29.67,
+          "rss_mib": 2.24,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 12.665,
+          "load_ms": 0.0,
+          "wall_ms": 30.684,
+          "rss_mib": 2.42,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 61,
+      "slug": "immer",
+      "name": "immer",
+      "version": "11.2.14",
+      "category": "State & Reactivity",
+      "shim": "L0",
+      "digest": "c=150:v0=9",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 14.128,
+          "load_ms": 0.001,
+          "wall_ms": 31.221,
+          "rss_mib": 3.21,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 15.621,
+          "load_ms": 0.001,
+          "wall_ms": 32.564,
+          "rss_mib": 3.19,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 12.342,
+          "load_ms": 0.0,
+          "wall_ms": 28.355,
+          "rss_mib": 2.52,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 13.308,
+          "load_ms": 0.0,
+          "wall_ms": 30.373,
+          "rss_mib": 2.55,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 62,
+      "slug": "zustand",
+      "name": "zustand",
+      "version": "5.1.0",
+      "category": "State & Reactivity",
+      "shim": "L0",
+      "digest": "c=10000:t=45000:s=35000",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 11.101,
+          "load_ms": 0.001,
+          "wall_ms": 25.45,
+          "rss_mib": 2.43,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 11.75,
+          "load_ms": 0.003,
+          "wall_ms": 27.852,
+          "rss_mib": 2.47,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 15.263,
+          "load_ms": 0.001,
+          "wall_ms": 29.134,
+          "rss_mib": 1.78,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 15.692,
+          "load_ms": 0.001,
+          "wall_ms": 30.45,
+          "rss_mib": 1.89,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 63,
+      "slug": "p-queue",
+      "name": "p-queue",
+      "version": "10.0.0",
+      "category": "State & Reactivity",
+      "shim": "L1",
+      "digest": "sum=7125",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 7.389,
+          "load_ms": 0.001,
+          "wall_ms": 22.334,
+          "rss_mib": 3.06,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 8.152,
+          "load_ms": 0.001,
+          "wall_ms": 24.36,
+          "rss_mib": 3.03,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 8.497,
+          "load_ms": 0.001,
+          "wall_ms": 22.7,
+          "rss_mib": 2.39,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 64,
+      "slug": "mitt",
+      "name": "mitt",
+      "version": "3.0.1",
+      "category": "State & Reactivity",
+      "shim": "L0",
+      "digest": "sum=5153856",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 52.167,
+          "load_ms": 0.001,
+          "wall_ms": 76.602,
+          "rss_mib": 2.51,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 52.486,
+          "load_ms": 0.003,
+          "wall_ms": 76.606,
+          "rss_mib": 2.52,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 83.547,
+          "load_ms": 0.001,
+          "wall_ms": 117.78,
+          "rss_mib": 1.77,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 95.232,
+          "load_ms": 0.0,
+          "wall_ms": 131.029,
+          "rss_mib": 1.92,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 65,
+      "slug": "preact__signals-core",
+      "name": "@preact/signals-core",
+      "version": "1.14.5",
+      "category": "State & Reactivity",
+      "shim": "L0",
+      "digest": "acc=30358326",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 129.927,
+          "load_ms": 0.001,
+          "wall_ms": 173.702,
+          "rss_mib": 2.66,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 133.36,
+          "load_ms": 0.0,
+          "wall_ms": 180.374,
+          "rss_mib": 2.68,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 163.45,
+          "load_ms": 0.0,
+          "wall_ms": 216.669,
+          "rss_mib": 1.87,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 169.159,
+          "load_ms": 0.0,
+          "wall_ms": 223.527,
+          "rss_mib": 1.98,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 66,
+      "slug": "xstate",
+      "name": "xstate",
+      "version": "5.33.5",
+      "category": "State & Reactivity",
+      "shim": "L0",
+      "digest": "s=idle:c=2250",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 125.294,
+          "load_ms": 0.0,
+          "wall_ms": 178.039,
+          "rss_mib": 3.82,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 139.894,
+          "load_ms": 0.002,
+          "wall_ms": 192.027,
+          "rss_mib": 3.82,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 125.702,
+          "load_ms": 0.0,
+          "wall_ms": 177.843,
+          "rss_mib": 3.02,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 122.314,
+          "load_ms": 0.0,
+          "wall_ms": 174.811,
+          "rss_mib": 3.2,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 67,
+      "slug": "mobx",
+      "name": "mobx",
+      "version": "7.1.8",
+      "category": "State & Reactivity",
+      "shim": "L0",
+      "digest": "acc=1004640",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 94.639,
+          "load_ms": 0.001,
+          "wall_ms": 138.243,
+          "rss_mib": 3.72,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 89.554,
+          "load_ms": 0.001,
+          "wall_ms": 131.255,
+          "rss_mib": 3.65,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 88.383,
+          "load_ms": 0.0,
+          "wall_ms": 127.942,
+          "rss_mib": 2.82,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 96.765,
+          "load_ms": 0.0,
+          "wall_ms": 137.977,
+          "rss_mib": 3.01,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 68,
+      "slug": "content-type",
+      "name": "content-type",
+      "version": "3.1.1",
+      "category": "Web & Routing",
+      "shim": "L0",
+      "digest": "acc=272000",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 56.746,
+          "load_ms": 0.001,
+          "wall_ms": 83.987,
+          "rss_mib": 2.56,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 56.891,
+          "load_ms": 0.0,
+          "wall_ms": 83.945,
+          "rss_mib": 2.6,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 86.321,
+          "load_ms": 0.0,
+          "wall_ms": 118.552,
+          "rss_mib": 1.81,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 87.367,
+          "load_ms": 0.001,
+          "wall_ms": 121.624,
+          "rss_mib": 1.97,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 69,
+      "slug": "cookie",
+      "name": "cookie",
+      "version": "2.0.2",
+      "category": "Web & Routing",
+      "shim": "L0",
+      "digest": "acc=104000",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 13.45,
+          "load_ms": 0.001,
+          "wall_ms": 32.642,
+          "rss_mib": 2.56,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 12.79,
+          "load_ms": 0.002,
+          "wall_ms": 29.227,
+          "rss_mib": 2.6,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 15.132,
+          "load_ms": 0.001,
+          "wall_ms": 31.094,
+          "rss_mib": 1.77,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 17.425,
+          "load_ms": 0.001,
+          "wall_ms": 33.406,
+          "rss_mib": 1.93,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 70,
+      "slug": "path-to-regexp",
+      "name": "path-to-regexp",
+      "version": "9.0.1",
+      "category": "Web & Routing",
+      "shim": "L0",
+      "digest": "acc=16890",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 10.296,
+          "load_ms": 0.001,
+          "wall_ms": 24.401,
+          "rss_mib": 2.8,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 9.308,
+          "load_ms": 0.001,
+          "wall_ms": 24.02,
+          "rss_mib": 2.84,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 15.767,
+          "load_ms": 0.0,
+          "wall_ms": 31.447,
+          "rss_mib": 1.9,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 18.092,
+          "load_ms": 0.0,
+          "wall_ms": 37.255,
+          "rss_mib": 2.06,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 71,
+      "slug": "hono",
+      "name": "hono",
+      "version": "4.13.23",
+      "category": "Web & Routing",
+      "shim": "L1",
+      "digest": "acc=84490",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 9.619,
+          "load_ms": 0.001,
+          "wall_ms": 28.623,
+          "rss_mib": 4.02,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 11.148,
+          "load_ms": 0.0,
+          "wall_ms": 29.589,
+          "rss_mib": 4.06,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 10.878,
+          "load_ms": 0.0,
+          "wall_ms": 32.02,
+          "rss_mib": 3.08,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 11.432,
+          "load_ms": 0.0,
+          "wall_ms": 30.186,
+          "rss_mib": 3.06,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 72,
+      "slug": "rou3",
+      "name": "rou3",
+      "version": "1.0.0",
+      "category": "Web & Routing",
+      "shim": "L0",
+      "digest": "acc=78890",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 100.261,
+          "load_ms": 0.001,
+          "wall_ms": 138.026,
+          "rss_mib": 2.93,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 92.686,
+          "load_ms": 0.001,
+          "wall_ms": 129.364,
+          "rss_mib": 2.97,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 112.398,
+          "load_ms": 0.001,
+          "wall_ms": 154.748,
+          "rss_mib": 2.01,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 121.52,
+          "load_ms": 0.001,
+          "wall_ms": 167.489,
+          "rss_mib": 2.22,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 73,
+      "slug": "find-my-way",
+      "name": "find-my-way",
+      "version": "9.10.2",
+      "category": "Web & Routing",
+      "shim": "L0",
+      "digest": "acc=78890",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 115.931,
+          "load_ms": 0.001,
+          "wall_ms": 176.779,
+          "rss_mib": 3.81,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 115.345,
+          "load_ms": 0.003,
+          "wall_ms": 170.999,
+          "rss_mib": 3.87,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 151.641,
+          "load_ms": 0.0,
+          "wall_ms": 217.577,
+          "rss_mib": 2.96,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 161.801,
+          "load_ms": 0.0,
+          "wall_ms": 224.55,
+          "rss_mib": 3.15,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 74,
+      "slug": "radix3",
+      "name": "radix3",
+      "version": "1.1.2",
+      "category": "Web & Routing",
+      "shim": "L0",
+      "digest": "acc=90000",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 71.492,
+          "load_ms": 0.001,
+          "wall_ms": 107.954,
+          "rss_mib": 2.69,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 68.094,
+          "load_ms": 0.002,
+          "wall_ms": 98.368,
+          "rss_mib": 2.69,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 96.002,
+          "load_ms": 0.001,
+          "wall_ms": 129.299,
+          "rss_mib": 1.83,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 122.323,
+          "load_ms": 0.0,
+          "wall_ms": 164.274,
+          "rss_mib": 2.02,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 75,
+      "slug": "itty-router",
+      "name": "itty-router",
+      "version": "5.0.24",
+      "category": "Web & Routing",
+      "shim": "L1",
+      "digest": "acc=84490",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 7.825,
+          "load_ms": 0.0,
+          "wall_ms": 21.642,
+          "rss_mib": 3.13,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 6.862,
+          "load_ms": 0.001,
+          "wall_ms": 20.987,
+          "rss_mib": 3.15,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 9.547,
+          "load_ms": 0.0,
+          "wall_ms": 22.403,
+          "rss_mib": 2.14,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 9.941,
+          "load_ms": 0.001,
+          "wall_ms": 25.111,
+          "rss_mib": 2.27,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 76,
+      "slug": "semver",
+      "name": "semver",
+      "version": "7.8.6",
+      "category": "Strings, Glob & Search",
+      "shim": "L0",
+      "digest": "acc=400",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 61.523,
+          "load_ms": 0.001,
+          "wall_ms": 95.389,
+          "rss_mib": 3.55,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 60.661,
+          "load_ms": 0.002,
+          "wall_ms": 93.337,
+          "rss_mib": 3.45,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 80.416,
+          "load_ms": 0.001,
+          "wall_ms": 120.104,
+          "rss_mib": 2.59,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 110.471,
+          "load_ms": 0.0,
+          "wall_ms": 157.103,
+          "rss_mib": 2.75,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 77,
+      "slug": "minimatch",
+      "name": "minimatch",
+      "version": "11.0.10",
+      "category": "Strings, Glob & Search",
+      "shim": "L0",
+      "digest": "hits=1500",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 26.026,
+          "load_ms": 0.0,
+          "wall_ms": 52.856,
+          "rss_mib": 3.4,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 27.235,
+          "load_ms": 0.001,
+          "wall_ms": 54.957,
+          "rss_mib": 3.45,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 37.602,
+          "load_ms": 0.0,
+          "wall_ms": 67.719,
+          "rss_mib": 2.52,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 44.963,
+          "load_ms": 0.0,
+          "wall_ms": 73.462,
+          "rss_mib": 2.71,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 78,
+      "slug": "picomatch",
+      "name": "picomatch",
+      "version": "4.0.7",
+      "category": "Strings, Glob & Search",
+      "shim": "L0",
+      "digest": "hits=18000",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 62.853,
+          "load_ms": 0.001,
+          "wall_ms": 94.396,
+          "rss_mib": 3.07,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 63.058,
+          "load_ms": 0.003,
+          "wall_ms": 95.218,
+          "rss_mib": 3.08,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 99.245,
+          "load_ms": 0.001,
+          "wall_ms": 139.239,
+          "rss_mib": 2.13,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 109.481,
+          "load_ms": 0.0,
+          "wall_ms": 152.097,
+          "rss_mib": 2.46,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 79,
+      "slug": "strip-ansi",
+      "name": "strip-ansi",
+      "version": "7.2.0",
+      "category": "Strings, Glob & Search",
+      "shim": "L0",
+      "digest": "t=254750:h=8bf28e93",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 11.925,
+          "load_ms": 0.001,
+          "wall_ms": 24.881,
+          "rss_mib": 2.56,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 12.14,
+          "load_ms": 0.0,
+          "wall_ms": 25.446,
+          "rss_mib": 2.6,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 27.446,
+          "load_ms": 0.001,
+          "wall_ms": 45.014,
+          "rss_mib": 1.85,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 28.538,
+          "load_ms": 0.0,
+          "wall_ms": 49.86,
+          "rss_mib": 1.95,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 80,
+      "slug": "diff",
+      "name": "diff",
+      "version": "9.0.0",
+      "category": "Strings, Glob & Search",
+      "shim": "L0",
+      "digest": "parts=1080",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 43.487,
+          "load_ms": 0.001,
+          "wall_ms": 70.51,
+          "rss_mib": 3.24,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 47.48,
+          "load_ms": 0.001,
+          "wall_ms": 72.957,
+          "rss_mib": 3.24,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 80.318,
+          "load_ms": 0.0,
+          "wall_ms": 114.406,
+          "rss_mib": 2.41,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 108.29,
+          "load_ms": 0.0,
+          "wall_ms": 147.46,
+          "rss_mib": 2.61,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 81,
+      "slug": "change-case",
+      "name": "change-case",
+      "version": "5.4.4",
+      "category": "Strings, Glob & Search",
+      "shim": "L0",
+      "digest": "acc=101600",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 54.016,
+          "load_ms": 0.001,
+          "wall_ms": 82.115,
+          "rss_mib": 2.7,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 55.352,
+          "load_ms": 0.002,
+          "wall_ms": 81.506,
+          "rss_mib": 2.75,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 65.814,
+          "load_ms": 0.0,
+          "wall_ms": 93.292,
+          "rss_mib": 1.88,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 103.481,
+          "load_ms": 0.001,
+          "wall_ms": 141.062,
+          "rss_mib": 2.06,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 82,
+      "slug": "slugify",
+      "name": "slugify",
+      "version": "1.6.9",
+      "category": "Strings, Glob & Search",
+      "shim": "L0",
+      "digest": "acc=47600:h=9b852b56",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 41.45,
+          "load_ms": 0.0,
+          "wall_ms": 66.216,
+          "rss_mib": 3.08,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 41.478,
+          "load_ms": 0.002,
+          "wall_ms": 65.429,
+          "rss_mib": 3.16,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 41.902,
+          "load_ms": 0.0,
+          "wall_ms": 65.994,
+          "rss_mib": 2.12,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 78.945,
+          "load_ms": 0.001,
+          "wall_ms": 112.635,
+          "rss_mib": 2.38,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 83,
+      "slug": "fuse_js",
+      "name": "fuse.js",
+      "version": "7.5.0",
+      "category": "Strings, Glob & Search",
+      "shim": "L0",
+      "digest": "hits=2250",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 648.866,
+          "load_ms": 0.0,
+          "wall_ms": 800.705,
+          "rss_mib": 3.58,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 657.923,
+          "load_ms": 0.001,
+          "wall_ms": 810.415,
+          "rss_mib": 3.71,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 680.987,
+          "load_ms": 0.0,
+          "wall_ms": 830.647,
+          "rss_mib": 2.7,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 839.045,
+          "load_ms": 0.001,
+          "wall_ms": 1025.077,
+          "rss_mib": 2.89,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 84,
+      "slug": "minisearch",
+      "name": "minisearch",
+      "version": "7.2.0",
+      "category": "Strings, Glob & Search",
+      "shim": "L0",
+      "digest": "hits=2250",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 149.676,
+          "load_ms": 0.0,
+          "wall_ms": 194.292,
+          "rss_mib": 4.56,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 152.697,
+          "load_ms": 0.0,
+          "wall_ms": 198.397,
+          "rss_mib": 4.63,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 343.072,
+          "load_ms": 0.0,
+          "wall_ms": 423.014,
+          "rss_mib": 3.23,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 427.151,
+          "load_ms": 0.0,
+          "wall_ms": 527.352,
+          "rss_mib": 3.56,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 85,
+      "slug": "d3-array",
+      "name": "d3-array",
+      "version": "3.2.5",
+      "category": "Math & Geometry",
+      "shim": "L0",
+      "digest": "acc=70640",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 60.305,
+          "load_ms": 0.0,
+          "wall_ms": 89.93,
+          "rss_mib": 3.29,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 61.297,
+          "load_ms": 0.001,
+          "wall_ms": 97.989,
+          "rss_mib": 3.37,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 85.728,
+          "load_ms": 0.001,
+          "wall_ms": 118.96,
+          "rss_mib": 2.52,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 86.302,
+          "load_ms": 0.001,
+          "wall_ms": 123.551,
+          "rss_mib": 2.7,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 86,
+      "slug": "decimal_js",
+      "name": "decimal.js",
+      "version": "10.6.0",
+      "category": "Math & Geometry",
+      "shim": "L0",
+      "digest": "last=40608.122862179627",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 36.115,
+          "load_ms": 0.0,
+          "wall_ms": 62.011,
+          "rss_mib": 3.17,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 34.995,
+          "load_ms": 0.001,
+          "wall_ms": 61.654,
+          "rss_mib": 3.28,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 41.82,
+          "load_ms": 0.0,
+          "wall_ms": 69.22,
+          "rss_mib": 2.37,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 45.104,
+          "load_ms": 0.001,
+          "wall_ms": 72.526,
+          "rss_mib": 2.46,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 87,
+      "slug": "bignumber_js",
+      "name": "bignumber.js",
+      "version": "11.1.5",
+      "category": "Math & Geometry",
+      "shim": "L0",
+      "digest": "last=5375459257.7887066586",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 62.791,
+          "load_ms": 0.001,
+          "wall_ms": 94.112,
+          "rss_mib": 2.94,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 61.427,
+          "load_ms": 0.0,
+          "wall_ms": 95.625,
+          "rss_mib": 2.97,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 71.733,
+          "load_ms": 0.0,
+          "wall_ms": 103.294,
+          "rss_mib": 2.15,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 77.979,
+          "load_ms": 0.001,
+          "wall_ms": 111.758,
+          "rss_mib": 2.36,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 88,
+      "slug": "fraction_js",
+      "name": "fraction.js",
+      "version": "5.3.4",
+      "category": "Math & Geometry",
+      "shim": "L0",
+      "digest": "f=375/751",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 12.102,
+          "load_ms": 0.0,
+          "wall_ms": 26.963,
+          "rss_mib": 2.7,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 12.539,
+          "load_ms": 0.001,
+          "wall_ms": 26.959,
+          "rss_mib": 2.68,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 9.35,
+          "load_ms": 0.0,
+          "wall_ms": 24.85,
+          "rss_mib": 1.89,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 11.256,
+          "load_ms": 0.0,
+          "wall_ms": 25.417,
+          "rss_mib": 2.01,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 89,
+      "slug": "earcut",
+      "name": "earcut",
+      "version": "3.2.4",
+      "category": "Math & Geometry",
+      "shim": "L0",
+      "digest": "tris=37200",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 35.423,
+          "load_ms": 0.0,
+          "wall_ms": 58.187,
+          "rss_mib": 2.73,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 37.126,
+          "load_ms": 0.001,
+          "wall_ms": 59.221,
+          "rss_mib": 2.78,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 56.728,
+          "load_ms": 0.0,
+          "wall_ms": 82.502,
+          "rss_mib": 2.0,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 59.297,
+          "load_ms": 0.001,
+          "wall_ms": 86.128,
+          "rss_mib": 2.22,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 90,
+      "slug": "gl-matrix",
+      "name": "gl-matrix",
+      "version": "3.4.4",
+      "category": "Math & Geometry",
+      "shim": "L0",
+      "digest": "acc=16000",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 17.861,
+          "load_ms": 0.0,
+          "wall_ms": 36.325,
+          "rss_mib": 3.02,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 17.718,
+          "load_ms": 0.0,
+          "wall_ms": 37.668,
+          "rss_mib": 3.19,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 22.343,
+          "load_ms": 0.0,
+          "wall_ms": 44.485,
+          "rss_mib": 2.32,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 19.82,
+          "load_ms": 0.0,
+          "wall_ms": 41.329,
+          "rss_mib": 2.5,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 91,
+      "slug": "rbush",
+      "name": "rbush",
+      "version": "4.0.1",
+      "category": "Math & Geometry",
+      "shim": "L0",
+      "digest": "hits=5370",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 39.696,
+          "load_ms": 0.0,
+          "wall_ms": 59.704,
+          "rss_mib": 3.29,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 42.129,
+          "load_ms": 0.0,
+          "wall_ms": 63.062,
+          "rss_mib": 3.36,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 60.105,
+          "load_ms": 0.0,
+          "wall_ms": 86.434,
+          "rss_mib": 2.41,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 62.617,
+          "load_ms": 0.001,
+          "wall_ms": 88.865,
+          "rss_mib": 2.65,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 92,
+      "slug": "mathjs",
+      "name": "mathjs",
+      "version": "15.3.0",
+      "category": "Math & Geometry",
+      "shim": "L0",
+      "digest": "sum=893880:d=3 * x ^ 2 + 4 * x + 5",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 41.822,
+          "load_ms": 0.001,
+          "wall_ms": 812.939,
+          "rss_mib": 37.65,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 43.24,
+          "load_ms": 0.001,
+          "wall_ms": 822.215,
+          "rss_mib": 37.73,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 41.026,
+          "load_ms": 0.0,
+          "wall_ms": 913.128,
+          "rss_mib": 32.13,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 45.169,
+          "load_ms": 0.0,
+          "wall_ms": 945.932,
+          "rss_mib": 33.43,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 93,
+      "slug": "lru-cache",
+      "name": "lru-cache",
+      "version": "11.5.4",
+      "category": "Utilities & Algorithms",
+      "shim": "L1",
+      "digest": "hits=24936:sz=256",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 65.046,
+          "load_ms": 0.0,
+          "wall_ms": 96.144,
+          "rss_mib": 2.91,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 64.276,
+          "load_ms": 0.002,
+          "wall_ms": 94.822,
+          "rss_mib": 2.96,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 85.786,
+          "load_ms": 0.001,
+          "wall_ms": 122.195,
+          "rss_mib": 2.12,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 82.536,
+          "load_ms": 0.0,
+          "wall_ms": 117.043,
+          "rss_mib": 2.28,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 94,
+      "slug": "fast-deep-equal",
+      "name": "fast-deep-equal",
+      "version": "3.1.3",
+      "category": "Utilities & Algorithms",
+      "shim": "L0",
+      "digest": "ok=1000",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 36.344,
+          "load_ms": 0.0,
+          "wall_ms": 57.733,
+          "rss_mib": 2.53,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 37.252,
+          "load_ms": 0.003,
+          "wall_ms": 59.044,
+          "rss_mib": 2.57,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 41.691,
+          "load_ms": 0.001,
+          "wall_ms": 63.168,
+          "rss_mib": 1.8,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 48.048,
+          "load_ms": 0.0,
+          "wall_ms": 71.056,
+          "rss_mib": 1.89,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 95,
+      "slug": "es-toolkit",
+      "name": "es-toolkit",
+      "version": "1.53.2",
+      "category": "Utilities & Algorithms",
+      "shim": "L0",
+      "digest": "acc=19600",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 11.608,
+          "load_ms": 0.001,
+          "wall_ms": 25.887,
+          "rss_mib": 2.63,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 12.524,
+          "load_ms": 0.003,
+          "wall_ms": 28.091,
+          "rss_mib": 2.69,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 14.977,
+          "load_ms": 0.0,
+          "wall_ms": 30.419,
+          "rss_mib": 1.84,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 25.033,
+          "load_ms": 0.0,
+          "wall_ms": 44.663,
+          "rss_mib": 2.0,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 96,
+      "slug": "rfdc",
+      "name": "rfdc",
+      "version": "1.4.1",
+      "category": "Utilities & Algorithms",
+      "shim": "L0",
+      "digest": "acc=24200",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 37.258,
+          "load_ms": 0.001,
+          "wall_ms": 59.818,
+          "rss_mib": 2.7,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 36.929,
+          "load_ms": 0.003,
+          "wall_ms": 56.843,
+          "rss_mib": 2.68,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 39.552,
+          "load_ms": 0.001,
+          "wall_ms": 61.209,
+          "rss_mib": 1.97,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 53.062,
+          "load_ms": 0.0,
+          "wall_ms": 78.137,
+          "rss_mib": 2.12,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 97,
+      "slug": "lodash-es",
+      "name": "lodash-es",
+      "version": "4.18.1",
+      "category": "Utilities & Algorithms",
+      "shim": "L0",
+      "digest": "acc=6360",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 41.358,
+          "load_ms": 0.001,
+          "wall_ms": 67.269,
+          "rss_mib": 3.36,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 41.195,
+          "load_ms": 0.001,
+          "wall_ms": 68.269,
+          "rss_mib": 3.44,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 47.673,
+          "load_ms": 0.0,
+          "wall_ms": 75.127,
+          "rss_mib": 2.47,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 51.767,
+          "load_ms": 0.0,
+          "wall_ms": 81.501,
+          "rss_mib": 2.7,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 98,
+      "slug": "colord",
+      "name": "colord",
+      "version": "2.14.1",
+      "category": "Utilities & Algorithms",
+      "shim": "L0",
+      "digest": "acc=18000:s=#ffb434",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 40.261,
+          "load_ms": 0.001,
+          "wall_ms": 61.894,
+          "rss_mib": 2.69,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 40.973,
+          "load_ms": 0.0,
+          "wall_ms": 63.703,
+          "rss_mib": 2.75,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 54.576,
+          "load_ms": 0.001,
+          "wall_ms": 80.432,
+          "rss_mib": 1.91,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 60.546,
+          "load_ms": 0.001,
+          "wall_ms": 87.935,
+          "rss_mib": 2.08,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 99,
+      "slug": "mnemonist",
+      "name": "mnemonist",
+      "version": "0.40.8",
+      "category": "Utilities & Algorithms",
+      "shim": "L0",
+      "digest": "acc=6660",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 70.063,
+          "load_ms": 0.001,
+          "wall_ms": 102.629,
+          "rss_mib": 3.17,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 74.355,
+          "load_ms": 0.001,
+          "wall_ms": 109.91,
+          "rss_mib": 3.15,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 95.348,
+          "load_ms": 0.0,
+          "wall_ms": 134.841,
+          "rss_mib": 2.29,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 101.234,
+          "load_ms": 0.001,
+          "wall_ms": 141.637,
+          "rss_mib": 2.5,
+          "blocks": 2
+        }
+      }
+    },
+    {
+      "id": 100,
+      "slug": "remeda",
+      "name": "remeda",
+      "version": "2.62.4",
+      "category": "Utilities & Algorithms",
+      "shim": "L0",
+      "digest": "acc=1200",
+      "digest_match": true,
+      "medians": {
+        "turbo": {
+          "body_ms": 33.895,
+          "load_ms": 0.001,
+          "wall_ms": 56.567,
+          "rss_mib": 2.8,
+          "blocks": 2
+        },
+        "portable": {
+          "body_ms": 34.655,
+          "load_ms": 0.0,
+          "wall_ms": 56.008,
+          "rss_mib": 2.77,
+          "blocks": 2
+        },
+        "bellard": {
+          "body_ms": 41.392,
+          "load_ms": 0.001,
+          "wall_ms": 61.648,
+          "rss_mib": 2.02,
+          "blocks": 2
+        },
+        "ng": {
+          "body_ms": 40.066,
+          "load_ms": 0.001,
+          "wall_ms": 65.205,
+          "rss_mib": 2.08,
+          "blocks": 2
+        }
+      }
+    }
+  ],
+  "slot_mapping": {
+    "turbo": "QuickJS-Turbo PR #21 aligned (MACOS_X86_64, build/macos-pr21-bench/vm/qjs)",
+    "portable": "QuickJS-Turbo main@0d86ced baseline (MACOS_X86_64, build/macos-main-0d86ced/vm/qjs)",
+    "bellard": "Bellard QuickJS 2026-06-04 (-O3 -DNDEBUG)",
+    "ng": "Stock QuickJS-NG 0.17.0 (7b5f588e0f9b)"
+  }
+}

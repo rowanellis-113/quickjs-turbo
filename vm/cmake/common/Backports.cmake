@@ -170,6 +170,7 @@ function(qjs_apply_declared_backports target)
                  "${CMAKE_CURRENT_SOURCE_DIR}/src/common/function/closure-template-lifetime.inc"
                  "${CMAKE_CURRENT_SOURCE_DIR}/src/common/function/internal-function-template.inc"
                  "${CMAKE_CURRENT_SOURCE_DIR}/src/common/property/property-ic.h"
+                 "${CMAKE_CURRENT_SOURCE_DIR}/src/common/property/length-cache.h"
                  "${CMAKE_CURRENT_SOURCE_DIR}/src/common/property/property-ic.inc"
                  "${CMAKE_CURRENT_SOURCE_DIR}/src/common/property/property-ic-lifetime.inc"
                  "${CMAKE_CURRENT_SOURCE_DIR}/tools/common/backports/cvm_segments_c.py"

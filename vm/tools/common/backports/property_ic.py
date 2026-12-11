@@ -247,6 +247,11 @@ def core_overlay(text):
     )
     text = replace_once(
         text,
+        "\n\nstatic const JSClassExoticMethods js_arguments_exotic_methods;",
+        '\n#include "src/common/property/length-cache.h"\nstatic const JSClassExoticMethods js_arguments_exotic_methods;',
+    )
+    text = replace_once(
+        text,
         "    rt->js_class_id_alloc = JS_CLASS_INIT_COUNT;",
         '    rt->js_class_id_alloc = JS_CLASS_INIT_COUNT; rt->property_ic_epoch = 1; rt->property_ic_mega_epoch = qjs_turbo_next_runtime_mega_epoch(); rt->property_ic_mode = qjs_turbo_default_property_ic_mode(); rt->property_ic_gc_mode = (getenv("QJS_DISABLE_PROPERTY_IC_WEAK_PROTO") ? JS_IC_RETAIN_ORPHANS : 0) | (qjs_turbo_default_binding_cell_disabled() ? JS_IC_DISABLE_BINDING_CELL : 0); rt->property_ic_warmup = qjs_turbo_default_property_ic_warmup();',
     )
@@ -301,11 +306,66 @@ def core_overlay(text):
         "    if (unlikely(p->is_prototype)) {\n        /* track addition",
         "    js_property_ic_invalidate_proto(ctx, p); if (unlikely(p->is_prototype)) {\n        /* track addition",
     )
+    text = replace_once(
+        text,
+        "    JS_FreeValue(ctx, ctx->global_obj);",
+        "    js_len_cache_clear(rt); JS_FreeValue(ctx, ctx->global_obj);",
+    )
+    text = replace_once(
+        text,
+        "    assert(JS_REF_COUNT(sh) == 0);\n    if (sh->is_hashed)",
+        "    assert(JS_REF_COUNT(sh) == 0); js_len_cache_invalidate_shape(rt, sh);\n    if (sh->is_hashed)",
+    )
+    text = replace_once(
+        text,
+        "    sh = *psh;\n    new_size = max_int(count, sh->prop_size * 3 / 2);",
+        "    sh = *psh; js_len_cache_invalidate_shape(ctx->rt, sh);\n    new_size = max_int(count, sh->prop_size * 3 / 2);",
+    )
+    text = replace_once(
+        text,
+        "    p->shape = sh;\n    js_free(ctx, get_alloc_from_shape(old_sh));",
+        "    js_len_cache_invalidate_shape(ctx->rt, old_sh); p->shape = sh;\n    js_free(ctx, get_alloc_from_shape(old_sh));",
+    )
+    text = replace_once(
+        text,
+        "    /* update the shape hash */\n    if (sh->is_hashed) {",
+        "    js_len_cache_invalidate_shape(rt, sh); /* update the shape hash */\n    if (sh->is_hashed) {",
+    )
+    text = replace_once(
+        text,
+        "static JSValue JS_GetPropertyInternal(JSContext *ctx, JSValueConst obj,",
+        "static JSValue js_ic_invoke_getter_ex(JSContext *, JSObject *, JSObject *, JSValueConst, bool); static JSValue JS_GetPropertyInternal(JSContext *ctx, JSValueConst obj,",
+    )
+    text = replace_once(
+        text,
+        "    for(;;) {\n"
+        "        prs = find_own_property(&pr, p, prop);\n"
+        "        if (prs) {\n"
+        "            /* found */\n"
+        "            if (unlikely(prs->flags & JS_PROP_TMASK)) {\n"
+        "                if ((prs->flags & JS_PROP_TMASK) == JS_PROP_GETSET) {\n"
+        "                    if (unlikely(!pr->u.getset.getter)) {\n"
+        "                        return JS_UNDEFINED;\n"
+        "                    } else {\n"
+        "                        JSValue func = JS_MKPTR(JS_TAG_OBJECT, pr->u.getset.getter);",
+        "    JSObject *receiver_obj = (prop == JS_ATOM_length && tag == JS_TAG_OBJECT && JS_VALUE_GET_TAG(this_obj) == JS_TAG_OBJECT && JS_VALUE_GET_OBJ(obj) == JS_VALUE_GET_OBJ(this_obj) && !p->is_exotic) ? p : NULL; bool len_proto_clean = (receiver_obj != NULL); for(;;) {\n"
+        "        if (unlikely(p->is_exotic)) len_proto_clean = false; prs = find_own_property(&pr, p, prop);\n"
+        "        if (prs) {\n"
+        "            /* found */\n"
+        "            if (unlikely(prs->flags & JS_PROP_TMASK)) {\n"
+        "                if ((prs->flags & JS_PROP_TMASK) == JS_PROP_GETSET) {\n"
+        "                    if (unlikely(!pr->u.getset.getter)) {\n"
+        "                        return JS_UNDEFINED;\n"
+        "                    } else {\n"
+        "                        if (likely(JS_VALUE_GET_TAG(this_obj) == JS_TAG_OBJECT)) return js_ic_invoke_getter_ex(ctx, JS_VALUE_GET_OBJ(this_obj), pr->u.getset.getter, this_obj, len_proto_clean && (p != receiver_obj)); JSValue func = JS_MKPTR(JS_TAG_OBJECT, pr->u.getset.getter);",
+    )
     start = text.rindex("static int js_shape_prepare_update(JSContext *ctx, JSObject *p,\n")
     end = text.index("\nstatic int js_update_property_flags", start)
     body = text[start:end]
     body = replace_once(
-        body, "    sh = p->shape;", "    js_property_ic_invalidate_proto(ctx, p); sh = p->shape;"
+        body,
+        "    sh = p->shape;",
+        "    js_property_ic_invalidate_proto(ctx, p); sh = p->shape; js_len_cache_invalidate_shape(ctx->rt, sh);",
     )
     text = text[:start] + body + text[end:]
     text = replace_once(

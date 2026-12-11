@@ -147,6 +147,7 @@ def _specialize_indexed_and_borrows(text, f32_id, f64_id):
                 "    ldrb w5, [x0, #ARM_BIT_JSObject_fast_array_BYTE]\n"
                 "    tst w5, #ARM_BIT_JSObject_fast_array_MASK\n"
                 "    b.ne .Lindexed_get_array_el2_fallback\n"
+                ".Lindexed_get_array_el2_own_hash:\n"
                 "    tbnz w2, #31, .Lindexed_get_array_el2_fallback\n"
                 "    ldr x5, [x0, #ARM_OFF_JSObject_shape]\n",
                 1,
@@ -240,6 +241,23 @@ def _specialize_indexed_and_borrows(text, f32_id, f64_id):
         new_get += f"""
     b .L{p}indexed_get_array_el_fallback"""
         text = _replace_exact(text, old_get, new_get, 1, f"{p}indexed_get_array_el_typed")
+
+        if not p:
+            old_get2 = (
+                "    cmp w4, #ARM_CONST_JS_CLASS_UINT8C_ARRAY\n"
+                "    b.eq .Lindexed_get_array_el2_u8\n"
+                "    b .Lindexed_get_array_el2_fallback"
+            )
+            new_get2 = (
+                "    cmp w4, #ARM_CONST_JS_CLASS_UINT8C_ARRAY\n"
+                "    b.eq .Lindexed_get_array_el2_u8\n"
+                "#ifndef QJS_AARCH64_VM_INSTRUMENT\n"
+                "    cmp w4, #ARM_CONST_JS_CLASS_OBJECT\n"
+                "    b.eq .Lfast_obj_get_el2_own\n"
+                "#endif\n"
+                "    b .Lindexed_get_array_el2_fallback"
+            )
+            text = _replace_exact(text, old_get2, new_get2, 1, "indexed_get_array_el2_typed")
 
         old_put = f"""    cmp w4, #ARM_CONST_JS_CLASS_UINT16_ARRAY
     b.eq .L{p}indexed_put_array_el_u16
@@ -1204,6 +1222,15 @@ def _specialize_indexed_and_borrows(text, f32_id, f64_id):
     b.eq .Lindexed_get_array_el_fallback
     b .Lindexed_get_array_el_own_hash
 
+.Lfast_obj_get_el2_own:
+    ldrb w5, [x0, #ARM_BIT_JSObject_is_exotic_BYTE]
+    tst w5, #ARM_BIT_JSObject_is_exotic_MASK
+    b.ne .Lindexed_get_array_el2_fallback
+    ldr w16, [sp, #ARM_VM_POLICY_OFF]
+    tst w16, #0x10000000
+    b.eq .Lindexed_get_array_el2_fallback
+    b .Lindexed_get_array_el2_own_hash
+
 .Lfast_obj_put_el_own:
     ldrb w5, [x0, #ARM_BIT_JSObject_is_exotic_BYTE]
     tst w5, #ARM_BIT_JSObject_is_exotic_MASK
@@ -1821,7 +1848,71 @@ def _specialize_stack_and_globals(text, output, op_ids):
     cmp w9, #ARM_CONST_JS_CLASS_ARGUMENTS
     b.eq .Lfast_args_length_entry
     cmp w9, #ARM_CONST_JS_CLASS_MAPPED_ARGUMENTS
+    b.eq .Lfast_args_length_entry
+#endif
+#if ARM_HAS_PROPERTY_IC
+.Lfast_obj_len_cache:
+    ldrb w10, [x0, #ARM_BIT_JSObject_is_exotic_BYTE]
+    tst w10, #ARM_BIT_JSObject_is_exotic_MASK
     b.ne .Lslow
+    ldur w9, [x0, #ARM_REF_COUNT_OFFSET]
+    cmp w9, #1
+    b.le .Lslow
+    ldr x14, [x19, #ARM_OFF_JSFrameRegisterState_rt]
+    ldr x15, [x14, #(ARM_OFF_JSRuntime_property_ic_epoch + 104)]
+    cbz x15, .Lslow
+    ldr w10, [x14, #ARM_OFF_JSRuntime_property_ic_mode]
+    cmp w10, #1
+    b.ne .Lslow
+    ldr w10, [x14, #ARM_OFF_JSRuntime_can_block]
+    lsr w10, w10, #8
+    cbnz w10, .Lslow
+    ldr x4, [x0, #ARM_OFF_JSObject_shape]
+    lsr x5, x4, #6
+    and x5, x5, #63
+    add x15, x15, x5, lsl #5
+    ldp x6, x7, [x15]
+    cmp x6, x4
+    b.ne .Lslow
+    ldr x8, [x14, #(ARM_OFF_JSRuntime_property_ic_epoch + 40)]
+    cbz x8, .Lslow
+    cmp x7, x8
+    b.ne .Lslow
+    ldr x12, [x26, #ARM_OFF_JSFunctionBytecode_realm]
+    ldr x6, [x15, #16]
+    cmp x6, x12
+    b.ne .Lslow
+    ldr w13, [x12, #ARM_OFF_JSContext_interrupt_counter]
+    cmp w13, #2
+    b.le .Lslow
+    ldr w7, [x15, #28]
+    cmp w7, #3
+    b.eq .Lfast_obj_len_const
+    cmp w7, #2
+    b.ne .Lslow
+    ldrsw x7, [x15, #24]
+    ldr x6, [x0, #ARM_OFF_JSObject_prop]
+    add x6, x6, x7
+    ldp x10, x11, [x6]
+    cbz x11, .Lfast_obj_len_commit
+    cmp x11, #ARM_CONST_JS_TAG_FLOAT64
+    b.ne .Lslow
+.Lfast_obj_len_commit:
+    sub w13, w13, #1
+    str w13, [x12, #ARM_OFF_JSContext_interrupt_counter]
+    sub w9, w9, #1
+    stur w9, [x0, #ARM_REF_COUNT_OFFSET]
+    stp x10, x11, [x21, #-16]
+    add x20, x20, #1
+    ARM_DISPATCH_NEXT 1
+.Lfast_obj_len_const:
+    ldr w10, [x15, #24]
+    mov x11, #ARM_CONST_JS_TAG_INT
+    b .Lfast_obj_len_commit
+#else
+    b .Lslow
+#endif
+#if ARM_HAS_ARGUMENTS
 .Lfast_args_length_entry:
     adrp x12, JS_FrameArgumentsMode
     ldr w16, [x12, :lo12:JS_FrameArgumentsMode]
@@ -1835,8 +1926,6 @@ def _specialize_stack_and_globals(text, output, op_ids):
     b.ne .Lfast_args_length_slow
     b .Larguments_length_class
 .Lfast_args_length_slow:
-    b .Lslow
-#else
     b .Lslow
 #endif
 .Lfast_ta_len_miss:

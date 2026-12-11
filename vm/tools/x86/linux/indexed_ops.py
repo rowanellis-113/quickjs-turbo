@@ -135,6 +135,18 @@ def append(source, output, stream, handlers, layout):
         if rows[0] != label + ":":
             raise ValueError("Review native indexed entry")
         rows = [r.replace(label, name) for r in rows[1:]]
+        if op != "put_array_el":
+            cls_off = layout["offsets"]["JSObject.class_id"]
+            exo_byte, exo_mask = layout["bits"]["JSObject.is_exotic"][0]
+            rows = replace_one(
+                "\n".join(rows),
+                f"cmp WORD PTR [r8+{cls_off}], 2\njne interp_slow",
+                f"cmp WORD PTR [r8+{cls_off}], 2\nje {name}_class_ok\n"
+                f"cmp WORD PTR [r8+{cls_off}], 1\njne interp_slow\n"
+                f"test BYTE PTR [r8+{exo_byte}], {exo_mask}\njnz interp_slow\n"
+                f"{name}_class_ok:",
+                "plain non-exotic JS_CLASS_OBJECT indexed own get " + op,
+            ).splitlines()
         start = code.index("interp_" + op + ":")
         end = (
             code.index("interp_" + op + "_typed:", start)
@@ -173,6 +185,18 @@ def append(source, output, stream, handlers, layout):
         if len(anchors) != expected:
             raise ValueError("Review native indexed edges")
         code[start:end] = fragment.splitlines()
+        if op != "put_array_el":
+            cls_off = layout["offsets"]["JSObject.class_id"]
+            typed_start = code.index("interp_" + op + "_typed:")
+            arg_tgt = "jmp JS_FrameArguments" + (
+                "GetClean" if op == "get_array_el" else "Get2Clean"
+            )
+            typed_end = next(i for i in range(typed_start + 1, len(code)) if code[i] == arg_tgt)
+            code[typed_end : typed_end + 1] = [
+                f"cmp WORD PTR [r8+{cls_off}], 1",
+                "je " + name,
+                arg_tgt,
+            ]
         blocks.append((name, rows))
     # This is the source-owned nonobserving leaf, adapted only at its miss edge.
     tree = ast.parse((source / OWNERS[2]).read_text())

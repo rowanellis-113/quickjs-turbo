@@ -1138,6 +1138,8 @@ def _inject_fast_ops_win64(masm_lines, gas_lines, upstream, layout):
     cfunc_off = layout["offsets"]["JSObject.u.cfunc.c_function"]
     ctx_ic_off = layout["offsets"]["JSContext.interrupt_counter"]
     dump_byte = layout["bits"]["JSRuntime.dump_flags"][0][0]
+    rt_pic_mode_off = layout["offsets"].get("JSRuntime.property_ic_mode")
+    rc_fmt = f"{rc_off:+d}"
     cproto_magic = layout["constants"]["JS_CFUNC_generic_magic"]
     cproto_ff = layout["constants"]["JS_CFUNC_f_f"]
     cproto_fff = layout["constants"]["JS_CFUNC_f_f_f"]
@@ -1194,6 +1196,7 @@ def _inject_fast_ops_win64(masm_lines, gas_lines, upstream, layout):
         "JS_Win64PutArrayElStrKey PROTO",
         "JS_Win64PutArrayElRcFree PROTO",
         "JS_Win64GetField2Prim PROTO",
+        *(["JS_Win64GetLengthObjCache PROTO"] if rt_pic_mode_off is not None else []),
         "JS_Win64HostLeafAsm PROTO",
         "JS_Win64FloatIncLoc PROTO",
         "JS_Win64FloatDecLoc PROTO",
@@ -1246,6 +1249,50 @@ def _inject_fast_ops_win64(masm_lines, gas_lines, upstream, layout):
             f"{op_arr}::\ncmp DWORD PTR [r13-8], 0\n{str_key_jmp}\n"
             "cmp DWORD PTR [r13-24], -1\njne NEAR PTR JS_Win64StringIndexCold",
             f"Win64 MASM {op_arr} string-index route",
+        )
+        masm_text_tmp = replace_once(
+            masm_text_tmp,
+            f"{op_arr}_indexed_own::\n"
+            "test BYTE PTR [JS_FrameSlowDirectData], 16\n"
+            "jnz interp_slow\n"
+            f"cmp WORD PTR [r8+{obj_class_off}], 2\n"
+            "jne interp_slow",
+            f"{op_arr}_indexed_own::\n"
+            "test BYTE PTR [JS_FrameSlowDirectData], 16\n"
+            "jnz interp_slow\n"
+            f"cmp WORD PTR [r8+{obj_class_off}], 2\n"
+            f"je {op_arr}_indexed_own_class_ok\n"
+            f"cmp WORD PTR [r8+{obj_class_off}], 1\n"
+            "jne interp_slow\n"
+            f"test BYTE PTR [r8+{obj_exotic_byte}], {obj_exotic_mask}\n"
+            "jnz interp_slow\n"
+            f"{op_arr}_indexed_own_class_ok::",
+            f"Win64 MASM {op_arr} plain-object indexed own get",
+        )
+        masm_text_tmp = replace_once(
+            masm_text_tmp,
+            f"cmp WORD PTR [r8+{obj_class_off}], 32\n"
+            f"je NEAR PTR {op_arr}_typed_float32\njmp interp_slow",
+            f"cmp WORD PTR [r8+{obj_class_off}], 32\nje NEAR PTR {op_arr}_typed_float32\n"
+            f"cmp WORD PTR [r8+{obj_class_off}], 1\nje {op_arr}_indexed_own\njmp interp_slow",
+            f"Win64 MASM {op_arr} typed plain-object route",
+        )
+    if rt_pic_mode_off is not None:
+        masm_text_tmp = replace_once(
+            masm_text_tmp,
+            "interp_win64_get_length_obj::\n"
+            "mov r8, QWORD PTR [r13-16]\n"
+            f"cmp DWORD PTR [r8{rc_fmt}], 1\n"
+            "jle NEAR PTR interp_slow\n"
+            f"cmp WORD PTR [r8+{obj_class_off}], 2\n"
+            "jne NEAR PTR interp_slow",
+            "interp_win64_get_length_obj::\n"
+            "mov r8, QWORD PTR [r13-16]\n"
+            f"cmp DWORD PTR [r8{rc_fmt}], 1\n"
+            "jle NEAR PTR interp_slow\n"
+            f"cmp WORD PTR [r8+{obj_class_off}], 2\n"
+            "jne NEAR PTR JS_Win64GetLengthObjCache",
+            "Win64 MASM get_length object getter cache route",
         )
     masm_text_tmp = replace_once(
         masm_text_tmp,
@@ -1351,6 +1398,49 @@ def _inject_fast_ops_win64(masm_lines, gas_lines, upstream, layout):
             f"{op_arr}:\ncmp DWORD PTR [r13-8], 0\n{str_key_jmp}\n"
             "cmp DWORD PTR [r13-24], -1\njne JS_Win64StringIndexCold",
             f"Win64 GAS {op_arr} string-index route",
+        )
+        gas_text_tmp = replace_once(
+            gas_text_tmp,
+            f"{op_arr}_indexed_own:\n"
+            "test BYTE PTR [rip+JS_FrameSlowDirectData], 16\n"
+            "jnz interp_slow\n"
+            f"cmp WORD PTR [r8+{obj_class_off}], 2\n"
+            "jne interp_slow",
+            f"{op_arr}_indexed_own:\n"
+            "test BYTE PTR [rip+JS_FrameSlowDirectData], 16\n"
+            "jnz interp_slow\n"
+            f"cmp WORD PTR [r8+{obj_class_off}], 2\n"
+            f"je {op_arr}_indexed_own_class_ok\n"
+            f"cmp WORD PTR [r8+{obj_class_off}], 1\n"
+            "jne interp_slow\n"
+            f"test BYTE PTR [r8+{obj_exotic_byte}], {obj_exotic_mask}\n"
+            "jnz interp_slow\n"
+            f"{op_arr}_indexed_own_class_ok:",
+            f"Win64 GAS {op_arr} plain-object indexed own get",
+        )
+        gas_text_tmp = replace_once(
+            gas_text_tmp,
+            f"cmp WORD PTR [r8+{obj_class_off}], 32\nje {op_arr}_typed_float32\njmp interp_slow",
+            f"cmp WORD PTR [r8+{obj_class_off}], 32\nje {op_arr}_typed_float32\n"
+            f"cmp WORD PTR [r8+{obj_class_off}], 1\nje {op_arr}_indexed_own\njmp interp_slow",
+            f"Win64 GAS {op_arr} typed plain-object route",
+        )
+    if rt_pic_mode_off is not None:
+        gas_text_tmp = replace_once(
+            gas_text_tmp,
+            "interp_win64_get_length_obj:\n"
+            "mov r8, QWORD PTR [r13-16]\n"
+            f"cmp DWORD PTR [r8{rc_fmt}], 1\n"
+            "jle interp_slow\n"
+            f"cmp WORD PTR [r8+{obj_class_off}], 2\n"
+            "jne interp_slow",
+            "interp_win64_get_length_obj:\n"
+            "mov r8, QWORD PTR [r13-16]\n"
+            f"cmp DWORD PTR [r8{rc_fmt}], 1\n"
+            "jle interp_slow\n"
+            f"cmp WORD PTR [r8+{obj_class_off}], 2\n"
+            "jne JS_Win64GetLengthObjCache",
+            "Win64 GAS get_length object getter cache route",
         )
     gas_text_tmp = replace_once(
         gas_text_tmp,
@@ -3123,6 +3213,67 @@ def _inject_fast_ops_win64(masm_lines, gas_lines, upstream, layout):
                 "xor eax, eax",
                 "jmp interp_primitive_eq_store",
             ],
+        ),
+        *(
+            [
+                (
+                    "JS_Win64GetLengthObjCache",
+                    [
+                        f"test BYTE PTR [r8+{obj_exotic_byte}], {obj_exotic_mask}",
+                        "jnz interp_slow",
+                        "mov r9, QWORD PTR [rbx+56]",
+                        f"mov r11, QWORD PTR [r9+{rt_pic_mode_off + 80}]",
+                        "test r11, r11",
+                        "jz interp_slow",
+                        f"cmp DWORD PTR [r9+{rt_pic_mode_off}], 1",
+                        "jne interp_slow",
+                        f"test DWORD PTR [r9+{dump_byte}], 16777215",
+                        "jnz interp_slow",
+                        f"mov r10, QWORD PTR [r8+{obj_shape_off}]",
+                        "mov rcx, r10",
+                        "shr rcx, 6",
+                        "and ecx, 63",
+                        "shl rcx, 5",
+                        "add r11, rcx",
+                        "cmp QWORD PTR [r11], r10",
+                        "jne interp_slow",
+                        f"mov rcx, QWORD PTR [r9+{rt_pic_mode_off + 32}]",
+                        "test rcx, rcx",
+                        "jz interp_slow",
+                        "cmp QWORD PTR [r11+8], rcx",
+                        "jne interp_slow",
+                        "cmp QWORD PTR [r11+16], rsi",
+                        "jne interp_slow",
+                        f"cmp DWORD PTR [rsi+{ctx_ic_off}], 2",
+                        "jle interp_slow",
+                        "mov eax, DWORD PTR [r11+28]",
+                        "cmp eax, 3",
+                        "je win64_len_const",
+                        "cmp eax, 2",
+                        "jne interp_slow",
+                        "movsxd rdx, DWORD PTR [r11+24]",
+                        f"mov r9, QWORD PTR [r8+{obj_prop_off}]",
+                        "mov rax, QWORD PTR [r9+rdx]",
+                        "mov rdx, QWORD PTR [r9+rdx+8]",
+                        "test edx, edx",
+                        "jz win64_len_commit",
+                        f"cmp edx, {tag_f64}",
+                        "jne interp_slow",
+                        "win64_len_commit:",
+                        f"dec DWORD PTR [rsi+{ctx_ic_off}]",
+                        f"dec DWORD PTR [r8{rc_disp}]",
+                        "mov QWORD PTR [r13-16], rax",
+                        "mov QWORD PTR [r13-8], rdx",
+                        *dispatch,
+                        "win64_len_const:",
+                        "mov eax, DWORD PTR [r11+24]",
+                        "xor edx, edx",
+                        "jmp win64_len_commit",
+                    ],
+                )
+            ]
+            if rt_pic_mode_off is not None
+            else []
         ),
         *(
             [
