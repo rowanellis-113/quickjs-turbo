@@ -131,6 +131,15 @@ Host: `MacBookPro14,1 · Intel Core i5-7360U · Darwin 22.6.0 · Apple Clang 15.
 | richards | 145.141 | 143.262 | 220.373 | 239.232 | 146.394 | 147.077 |
 | typescript-octane | 2449.477 | 1584.143 | 2654.327 | 2804.793 | 2471.941 | 2454.911 |
 
+## Methods
+
+- Host: `MacBookPro14,1 · Intel Core i5-7360U · Darwin 22.6.0 · Apple Clang 15.0` (`macOS-13.7.8-x86_64-i386-64bit`), bare metal under `caffeinate -ims`, every measured child process pinned via Darwin `THREAD_AFFINITY_POLICY` (tag 1) using `vm/tools/x86/macos/bench_macos.py`.
+- V8-v7: four alternating forward/reverse blocks of the pinned V8-v7 suite (`89e18f55`) with monotonic `performance.now()` timing and full-precision score medians.
+- micro56 + `sort_bench`: six alternating forward/reverse blocks of the shared QuickJS-NG `tests/microbench.js` harness with unified monotonic microsecond clocks.
+- JetStream-17: one full compatibility verification pass (`102/102` runs) followed by two alternating forward/reverse bench blocks (`1 cold + 1 warmup + 2 timed body iterations`), verifying identical cross-engine fingerprints and native assertions on all 17 workloads. `OfflineAssembler` remains excluded from JetStream-17 by repository convention.
+- Memory: Darwin `/usr/bin/time -l` `maximum resident set size` (bytes / 1024 → KiB).
+- Bellard QuickJS `2026-06-04` was built with `-O3 -DNDEBUG`; Node `v26.4.0` ran with `--jitless`.
+
 ## Executables
 
 | Configuration | Source or version | SHA-256 |

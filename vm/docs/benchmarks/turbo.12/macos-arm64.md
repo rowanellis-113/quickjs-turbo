@@ -1,6 +1,6 @@
 # v0.17.0-turbo.12 · macOS ARM64 (`MACOS_ARM64`)
 
-Host: `iMac21,2 · Apple M1 · Darwin 25.5.0 · Apple Clang 14.0.3` · Date: `2026-12-11` · Engine commit: `fac9250c` · Core lock: `perflevel0 (taskpolicy -a -t 0 -l 0)`
+Host: `iMac21,2 · Apple M1 · Darwin 25.5.0 · Apple Clang 14.0.3` · Date: `2026-12-11` · Engine commit: `fac9250c14874cd33670b9d9c681eac4f0efcf5f` · Core lock: `perflevel0 (taskpolicy -a -t 0 -l 0)`
 
 | Engine | V8-v7 score ↑ | micro56 ns/op ↓ | JetStream-17 body ms ↓ | V8-v7 peak MiB ↓ |
 | --- | ---: | ---: | ---: | ---: |
@@ -136,5 +136,15 @@ Host: `iMac21,2 · Apple M1 · Darwin 25.5.0 · Apple Clang 14.0.3` · Date: `20
 - JetStream-17: one full compatibility verification pass followed by two alternating forward/reverse bench blocks (`1 cold + 1 warmup + 2 timed body iterations`), verifying identical cross-engine fingerprints and native assertions on all 17 workloads. `OfflineAssembler` remains excluded from JetStream-17 by repository convention.
 - Memory: Darwin `/usr/bin/time -l` `maximum resident set size` (bytes / 1024 → KiB).
 - Bellard QuickJS `2026-06-04` was built with `-O3 -DNDEBUG`; Node `v20.10.0` ran with `--jitless`.
+
+## Executables
+
+| Configuration | Source or version | SHA-256 |
+| --- | ---: | ---: |
+| QuickJS-Turbo (turbo.12) | fac9250c14874cd33670b9d9c681eac4f0efcf5f | b418277b276b719cea9c8f8e08a4d3c9a1fbe7f49365c9613bc84a1d62a822d1 |
+| Node v20.10.0 --jitless | v20.10.0 | affdf29e452a127d8c7a511a4fc74c6ae835f60332cb4466d027693d9b201a33 |
+| Bellard QuickJS 2026-06-04 | 2026-06-04 (-O3 -DNDEBUG) | aa40ab3bfec4a4c3184fea79901942700b1e4927f2543446c4da8f0722d5f01b |
+| QuickJS-NG 0.17.0 | 7b5f588e0f9b643e2996f291bfc861abeaceddc2 | 7f70d20494542b7a2c97ca1553e04091732419a9bc33e2220e1aa78799f5044d |
+| QuickJS-Turbo (turbo.12 density) | fac9250c14874cd33670b9d9c681eac4f0efcf5f | b418277b276b719cea9c8f8e08a4d3c9a1fbe7f49365c9613bc84a1d62a822d1 |
 
 [Raw runs, inputs and validation fingerprints](macos-arm64.json)

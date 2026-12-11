@@ -3,7 +3,7 @@
   "updatedAt": "2026-12-11",
   "latestVersion": "v0.17.0-turbo.12",
   "benchmarkCohort": "v0.17.0-turbo.11",
-  "sourceRef": "6508eeea",
+  "sourceRef": "main",
   "upstream": {
     "name": "QuickJS-NG",
     "version": "0.17.0",
@@ -2123,21 +2123,39 @@
         },
         {
           "name": "micro56 vs Node --jitless",
-          "before": "43.13 ns",
-          "after": "44.28 ns",
+          "before": "43.13 ns/op",
+          "after": "44.28 ns/op",
           "speedup": 0.9739724482942327
         },
         {
+          "name": "micro56 vs Bellard",
+          "before": "72.89 ns/op",
+          "after": "44.28 ns/op",
+          "speedup": 1.6460261437410932
+        },
+        {
           "name": "micro56 vs Stock NG",
-          "before": "78.03 ns",
-          "after": "44.28 ns",
+          "before": "78.03 ns/op",
+          "after": "44.28 ns/op",
           "speedup": 1.7621198913778071
+        },
+        {
+          "name": "JetStream-17 vs Node --jitless",
+          "before": "121.76 ms",
+          "after": "148.54 ms",
+          "speedup": 0.8197028487050262
         },
         {
           "name": "JetStream-17 vs Bellard",
           "before": "235.54 ms",
           "after": "148.54 ms",
           "speedup": 1.585625320995899
+        },
+        {
+          "name": "JetStream-17 vs Stock NG",
+          "before": "260.13 ms",
+          "after": "148.54 ms",
+          "speedup": 1.7511656499515735
         }
       ],
       "note": "Dec 11, 2026 (fac9250c, MacBookPro14,1 Core i5-7360U, Apple Clang 15.0). Six configurations ran serially in alternating order under caffeinate -ims; V8-v7 reaches 2,093.3 (density 2,104.3, +0.51% vs turbo.11), micro56 drops to 44.28 ns/op (-0.65%), and JetStream-17 drops to 148.54 ms (-0.76%, 10/17 faster).",
@@ -2153,7 +2171,7 @@
           "vsStock": 1.7511656499515735,
           "vsBellard": 1.585625320995899,
           "vsV8Pct": 81.97028487050262,
-          "rssNote": "Median peak RSS 10.7 MiB Turbo · 73.2 MiB Node"
+          "rssNote": "Median peak RSS 10.72 MiB Turbo · 73.24 MiB Node"
         },
         "cases": [
           {
@@ -2300,7 +2318,7 @@
         {
           "label": "JetStream-17 body",
           "value": "79.43 ms",
-          "sub": "100.0% vs Node (7/17) · 1.65× NG"
+          "sub": "100.05% vs Node (7/17) · 1.65× NG"
         }
       ],
       "v8SubtestBars": [
@@ -2309,56 +2327,64 @@
           "turbo": 1878.2495601605897,
           "stock": 1211.5568877186647,
           "bellard": 1302.1083067752702,
-          "node": 1499.4894749462678
+          "node": 1499.4894749462678,
+          "ratio": 1.5502776462253396
         },
         {
           "name": "DeltaBlue",
           "turbo": 2201.0535511062576,
           "stock": 1197.3740841379754,
           "bellard": 1313.014536214846,
-          "node": 1458.5663276604553
+          "node": 1458.5663276604553,
+          "ratio": 1.8382338320700005
         },
         {
           "name": "Crypto",
           "turbo": 1990.5325804907136,
           "stock": 1459.7416944154697,
           "bellard": 1574.5312839594053,
-          "node": 1539.844648651244
+          "node": 1539.844648651244,
+          "ratio": 1.36361973361855
         },
         {
           "name": "RayTrace",
           "turbo": 5420.868191246016,
           "stock": 2475.1096219559668,
           "bellard": 2971.9439662681607,
-          "node": 4974.344207408147
+          "node": 4974.344207408147,
+          "ratio": 2.190152768652788
         },
         {
           "name": "EarleyBoyer",
           "turbo": 4789.256278890564,
           "stock": 3342.064455325629,
           "bellard": 3873.6824169555844,
-          "node": 7465.712567691233
+          "node": 7465.712567691233,
+          "ratio": 1.433023313257413
         },
         {
           "name": "RegExp",
           "turbo": 3565.3574351569414,
           "stock": 467.21115365365745,
           "bellard": 537.229908366485,
-          "node": 4913.832697761024
+          "node": 4913.832697761024,
+          "ratio": 7.63114794515358
         },
         {
           "name": "Splay",
           "turbo": 7419.300367663017,
           "stock": 5882.679843440428,
           "bellard": 6743.452565162739,
-          "node": 7705.5488898381855
+          "node": 7705.5488898381855,
+          "ratio": 1.261210972739919
         },
         {
           "name": "NavierStokes",
           "turbo": 3598.7278509746875,
           "stock": 2873.8581960400015,
           "bellard": 3063.4369047351047,
-          "node": 2157.3488819549457
+          "node": 2157.3488819549457,
+          "ratio": 1.2522287480758485
         }
       ],
       "targetedSpeedups": [

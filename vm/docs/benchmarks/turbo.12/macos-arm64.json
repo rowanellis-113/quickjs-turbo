@@ -313,18 +313,20 @@
   },
   "engines": {
     "turbo": {
-      "binary": "/private/tmp/qjs-t12-bench-bins/turbo-qjs",
+      "binary": "build/macos-arm64-t12/qjs",
       "sha256": "b418277b276b719cea9c8f8e08a4d3c9a1fbe7f49365c9613bc84a1d62a822d1",
       "args": [
         "--std"
       ],
       "env": {},
+      "commit": "fac9250c14874cd33670b9d9c681eac4f0efcf5f",
+      "backend": "MACOS_ARM64",
       "version": "v0.17.0-turbo.12",
       "label": "QuickJS-Turbo (turbo.12)",
       "source": "fac9250c14874cd33670b9d9c681eac4f0efcf5f"
     },
     "density": {
-      "binary": "/private/tmp/qjs-t12-bench-bins/turbo-qjs",
+      "binary": "build/macos-arm64-t12/qjs",
       "sha256": "b418277b276b719cea9c8f8e08a4d3c9a1fbe7f49365c9613bc84a1d62a822d1",
       "args": [
         "--std"
@@ -333,39 +335,43 @@
         "QJS_DISABLE_OWN_BYTECODE_TAIL": "1",
         "QJS_PROPERTY_IC_WARMUP": "16"
       },
+      "commit": "fac9250c14874cd33670b9d9c681eac4f0efcf5f",
       "version": "v0.17.0-turbo.12",
       "label": "QuickJS-Turbo (turbo.12 density)",
       "source": "fac9250c14874cd33670b9d9c681eac4f0efcf5f"
     },
     "ng": {
-      "binary": "/Users/lenzzeng/Documents/quickjs-turbo/build/stock-ng/qjs",
+      "binary": "build/stock-ng/qjs",
       "sha256": "7f70d20494542b7a2c97ca1553e04091732419a9bc33e2220e1aa78799f5044d",
       "args": [
         "--std"
       ],
       "env": {},
+      "commit": "7b5f588e0f9b643e2996f291bfc861abeaceddc2",
       "version": "0.17.0",
       "label": "QuickJS-NG 0.17.0",
       "source": "7b5f588e0f9b643e2996f291bfc861abeaceddc2"
     },
     "bellard": {
-      "binary": "/tmp/bellard-qjs-2026-06-04/quickjs-2026-06-04/qjs",
+      "binary": "qjs",
       "sha256": "aa40ab3bfec4a4c3184fea79901942700b1e4927f2543446c4da8f0722d5f01b",
       "args": [
         "--std"
       ],
       "env": {},
+      "commit": null,
       "version": "2026-06-04",
       "label": "Bellard QuickJS 2026-06-04",
       "source": "2026-06-04 (-O3 -DNDEBUG)"
     },
     "node": {
-      "binary": "/Users/lenzzeng/.nvm/versions/node/v20.10.0/bin/node",
+      "binary": "node",
       "sha256": "affdf29e452a127d8c7a511a4fc74c6ae835f60332cb4466d027693d9b201a33",
       "args": [
         "--jitless"
       ],
       "env": {},
+      "commit": null,
       "version": "v20.10.0",
       "label": "Node v20.10.0 --jitless",
       "source": "v20.10.0"

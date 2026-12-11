@@ -62,7 +62,7 @@ With PR #21 ARM64 alignment (per-runtime prototype `length` getter cache `.Lfast
 
 - **vs `v0.17.0-turbo.11` (`dd01b293`)**: **+1.45%** V8-v7 (`3,405.2 → 3,454.5`, 8/8 subtests improved) · **−0.38%** micro56 (`21.46 → 21.38 ns/op`) · **−1.48%** JetStream-17 (`80.63 → 79.43 ms`, 15/17 faster including `typescript-octane` **−8.72%**).
 - **vs Stock NG**: `1.86×` V8-v7 · `1.78×` micro56 · `1.65×` JetStream-17 (`16/17`) · lower JetStream median peak RSS (`10.23` vs `10.33 MiB`).
-- **vs Bellard `2026-06-04` (`-O3 -DNDEBUG`)**: `1.67×` V8-v7 · `1.72×` micro56 · `1.51×` JS-17 (`14/17`) · lower `typescript-octane` peak RSS (`137.20` vs `140.02 MiB`).
+- **vs Bellard `2026-06-04` (`-O3 -DNDEBUG`)**: `1.67×` V8-v7 · `1.72×` micro56 · `1.51×` JS-17 (`15/17`) · lower `typescript-octane` peak RSS (`137.20` vs `140.02 MiB`).
 - **vs Node `v20.10.0 --jitless`**: **+9.0%** V8-v7 · **1.42×** micro56 · **100.05%** JS-17 warm (`79.43` vs `79.47 ms`, `7/17` wins) · **+3.8%** JS-17 cold · **2.0×** lower V8 peak RSS and **7.2×** lower median JetStream peak RSS (`10.23` vs `73.42 MiB`).
 - **Targeted PR #21 microbenchmarks (Apple M1 P-core locked)**: `proto_priv_length` **4.1×**, `proto_field_length` **3.4×**, `proto_const_length` **3.5×**, `plain_obj_el2_call` **1.77×**.
 

@@ -28,7 +28,7 @@ cmake --build build/turbo --parallel
 - **CDP Server Security & Quality Audit Closures (#23)**: Hardened HTTP/WebSocket server security in `cdp-server.c`, fixed property shadowing and `INT_MAX` bounds in `cdp-remote-object.c` / `cdp-protocol.c`, tightened exception hygiene, and expanded `test_cdp_protocol.c`.
 - **Architecture Overview (#22)**: Added the end-to-end "How it works" overview to `README.md`.
 
-## Performance (`v0.17.0-turbo.11`)
+## Performance (`v0.17.0-turbo.12` / `turbo.11` Cohort)
 
 | Platform | V8-v7 ↑ | micro56 ns/op ↓ | JetStream-17 ms ↓ | V8 Peak MiB ↓ |
 | --- | ---: | ---: | ---: | ---: |

@@ -1,4 +1,4 @@
-# QuickJS-Turbo Product Baseline · `v0.17.0-turbo.11` (Measured on `6508eeea`) · 2026-12-09
+# QuickJS-Turbo Product Baseline · `v0.17.0-turbo.12` (`fac9250c` macOS / `6508eeea` `turbo.11` Cohort) · 2026-12-11
 
 ## Platform Summary
 
