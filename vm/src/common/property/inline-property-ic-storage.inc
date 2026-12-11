@@ -20,6 +20,8 @@ static JSPropertyICSite *js_ic_site(JSContext *ctx, JSFunctionBytecode *b, const
         return NULL;
     if (!js_property_ic_is_ptr(ic)) {
         uint32_t warmup = ctx->rt->property_ic_warmup;
+        if (!warmup && b->func_name == JS_ATOM__eval_)
+            warmup = 4u;
         if (warmup) {
             uint32_t hits = js_property_ic_warmup_count(ic) + 1u;
             if (hits < warmup) {
@@ -765,7 +767,7 @@ bool js_property_ic_gc_propagate(JSRuntime *rt, JS_MarkFunc *mark)
     bool changed = false;
     uint32_t i, j;
     for (ic = rt->property_ic_list; ic; ic = ic->next) {
-        if (JS_GC_MARK(ic->owner))
+        if (!ic->site_count || JS_GC_MARK(ic->owner))
             continue;
         for (i = 0; i < ic->site_count; i++) {
             JSPropertyICSite *site = &ic->sites[i];
@@ -795,7 +797,7 @@ void js_property_ic_gc_restore(JSRuntime *rt)
     JSPropertyIC *ic;
     uint32_t i, j;
     for (ic = rt->property_ic_list; ic; ic = ic->next) {
-        if (JS_GC_MARK(ic->owner))
+        if (!ic->site_count || JS_GC_MARK(ic->owner))
             continue;
         for (i = 0; i < ic->site_count; i++) {
             JSPropertyICSite *site = &ic->sites[i];
@@ -816,7 +818,7 @@ void js_property_ic_gc_prune(JSRuntime *rt)
     JSPropertyIC *ic;
     uint32_t i, j, write;
     for (ic = rt->property_ic_list; ic; ic = ic->next) {
-        if (JS_GC_MARK(ic->owner))
+        if (!ic->site_count || JS_GC_MARK(ic->owner))
             continue;
         for (i = 0; i < ic->site_count; i++) {
             JSPropertyICSite *site = &ic->sites[i];

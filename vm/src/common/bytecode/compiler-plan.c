@@ -181,16 +181,35 @@ static TDZ_WORKER_LOCAL_CODE int js_tdz_local(const uint8_t *pc, int *kill)
 }
 static TDZ_WORKER_LOCAL_CODE int js_tdz_leader(JSTdzPlan *p, uint32_t pc)
 {
-    unsigned i = 0;
-    while (i < p->count && p->start[i] < pc)
-        i++;
-    if (i < p->count && p->start[i] == pc)
+    unsigned count = p->count;
+    if (count >= 2 && pc < p->start[count - 1]) {
+        uint32_t prev = p->start[count - 2];
+        if (pc == prev)
+            return 1;
+        if (pc > prev) {
+            if (count == TDZ_PLAN_BLOCKS + 1)
+                return 0;
+            p->start[count] = p->start[count - 1];
+            p->start[count - 1] = pc;
+            p->count = count + 1;
+            return 1;
+        }
+    }
+    unsigned lo = 0, hi = count;
+    while (lo < hi) {
+        unsigned mid = (lo + hi) >> 1;
+        if (p->start[mid] < pc)
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    if (lo < count && p->start[lo] == pc)
         return 1;
-    if (p->count == TDZ_PLAN_BLOCKS + 1)
+    if (count == TDZ_PLAN_BLOCKS + 1)
         return 0;
-    memmove(p->start + i + 1, p->start + i, (p->count - i) * sizeof(*p->start));
-    p->start[i] = pc;
-    p->count++;
+    memmove(p->start + lo + 1, p->start + lo, (count - lo) * sizeof(*p->start));
+    p->start[lo] = pc;
+    p->count = count + 1;
     return 1;
 }
 static TDZ_WORKER_LOCAL_CODE int js_tdz_block(const JSTdzPlan *p, uint32_t pc)

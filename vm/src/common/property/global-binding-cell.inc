@@ -80,11 +80,18 @@ BINDING_CELL_INLINE JSValue js_global_binding_cell_get(JSContext *ctx, JSFunctio
     JSValue value;
     /* Native own-method lookup can bypass by-id IC creation entirely. Admit
      * the same bounded slab once,at an already published global slow read.
-     * No-by-id/oversized functions and optional OOM retain the old lookup. */
+     * Require a small warmup floor so one-shot cold closures/scripts do not
+     * allocate slabs solely for global binding cells. */
     if (!js_property_ic_is_ptr(ic) && ic != JS_IC_DISABLED && ctx->rt->property_ic_mode == 1 &&
         !(ctx->rt->property_ic_gc_mode & JS_IC_DISABLE_BINDING_CELL) && ctx == b->realm) {
-        (void)js_ic_site(ctx, b, pc);
-        ic = b->property_ic;
+        uint32_t min_warm = ctx->rt->property_ic_warmup > 4u ? ctx->rt->property_ic_warmup : 4u;
+        uint32_t hits = js_property_ic_warmup_count(ic) + 1u;
+        if (hits < min_warm) {
+            b->property_ic = js_property_ic_encode_warmup(hits);
+        } else {
+            (void)js_ic_site(ctx, b, pc);
+            ic = b->property_ic;
+        }
     }
     if (!js_property_ic_is_ptr(ic) || ctx->rt->property_ic_mode != 1 || ctx != b->realm)
         return JS_GetGlobalVar(ctx, atom, throw_ref_error);
