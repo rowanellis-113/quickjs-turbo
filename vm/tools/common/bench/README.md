@@ -237,3 +237,16 @@ python3 -B tools/common/bench/linux-compiler-memory.py \
 ```
 
 `vm/ci/check_release_peers.py` verifies the published compiler-memory receipt against `perf-site/data/benchmarks.json`, `README.md`, the release benchmark report, and `PRODUCT-BASELINE.md`.
+
+## C-to-JS Reactive Root `JS_Call` Microbenchmark (`nsh_root_jscall_microbench.c`)
+
+`nsh_root_jscall_microbench.c` is a standalone `quickjs.h` drop-in C microbenchmark reproducing fine-grained reactive JSX host workloads (high-frequency one-shot `JS_Call` into straightline component mounts, reactive signal thunks, and JS prop getters) alongside a non-poisoning JS-to-JS loop guard (`0c`):
+
+```sh
+cc -O3 -Wall -Wextra vm/tools/common/bench/nsh_root_jscall_microbench.c \
+  -I"$SDK/include" "$SDK/lib/libqjs.a" -lm -ldl -lpthread -o /tmp/nsh_root_jscall_microbench
+
+taskset -c 2 /tmp/nsh_root_jscall_microbench
+QJS_DISABLE_STRAIGHTLINE_FILTER=1 taskset -c 2 /tmp/nsh_root_jscall_microbench
+QJS_DISABLE_MIN_CALL_FRAME=1 taskset -c 2 /tmp/nsh_root_jscall_microbench
+```
