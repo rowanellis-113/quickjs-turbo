@@ -9,7 +9,7 @@
 | Android arm64-v8a *(`6508eeea`, static Bionic)* | 1,322.6 | 50.45 | 224.87 | 173.2 |
 | Windows x64 MSVC `/MT` (`6508eeea`) | 2,253.0 | 38.29 | 132.83 | 204.6 |
 | Windows x64 MinGW (`6508eeea`) | 2,336.6 | 36.57 | 127.10 | 205.3 |
-| macOS x86-64 (i5-7360U, `6508eeea`) | 2,060.6 | 44.52 | 148.57 | 179.5 |
+| macOS x86-64 (i5-7360U, `fac9250c`, `turbo.12`) | 2,093.3 | 44.28 | 148.54 | 188.8 |
 | macOS ARM64 (Apple M1, `fac9250c`, `turbo.12`) | 3,454.5 | 21.38 | 79.43 | 163.3 |
 | WebAssembly `wasm32` *(`6508eeea`, WASI / Node v24)* | 1,298.0 | 8,341.4 *(total)* | 158.30 *(JS-11)* | 95.2 *(linear)* |
 
@@ -53,6 +53,7 @@
 - **PR #21 Debugger & CDP Inspector** (9/9 jobs across Linux x64/ARM64, Windows, macOS x64/ARM64, WASI serverless CDP, Debug/ASan/TSan): [Run 48612876327](https://github.com/rowanellis-113/quickjs-turbo/actions/runs/48612876327)
 - **PR #21 Test262** (7/7 executed platforms passing): [Run 48612876366](https://github.com/rowanellis-113/quickjs-turbo/actions/runs/48612876366)
 - **Apple M1 5-Role Peer Receipt** (`fac9250c`, P-core locked): [macos-arm64.md](../../benchmarks/turbo.12/macos-arm64.md) (V8-v7 `3,454.5`, micro56 `21.38 ns/op`, JetStream-17 `79.43 ms`)
+- **Intel macOS x86-64 6-Role Peer Receipt** (`fac9250c`, Darwin affinity tag 1): [macos-x86_64.md](../../benchmarks/turbo.12/macos-x86_64.md) (V8-v7 `2,093.3`, micro56 `44.28 ns/op`, JetStream-17 `148.54 ms`)
 
 ### `v0.17.0-turbo.11` (`b9097c31` / `b9a0f49d`, Native VM Sanitizers, Wave 1–8B, 100 npm Suite & Multi-Arch GHCR Docker)
 

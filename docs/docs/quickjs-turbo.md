@@ -24,7 +24,7 @@ cmake --build build/turbo --parallel
 
 ## What's New in `v0.17.0-turbo.12`
 
-- **Prototype `length` Getter Cache & Plain-Object Indexed Get (#21)**: Per-runtime 64-entry prototype `length` getter cache (`#private`, field, constant `int32`), inline non-exotic `JS_CLASS_OBJECT` `OP_get_array_el` / `OP_get_array_el2`, and `js_try_fast_borrowed_leaf` alignment across all 8 platforms — lifting Apple M1 V8-v7 to **3,454.5** (`+1.45%`) and JetStream-17 to **79.43 ms** (`−1.48%`, beating Node `--jitless`), and Intel macOS npm-100 by **+1.7%** (`arktype +47.5%`).
+- **Prototype `length` Getter Cache & Plain-Object Indexed Get (#21)**: Per-runtime 64-entry prototype `length` getter cache (`#private`, field, constant `int32`), inline non-exotic `JS_CLASS_OBJECT` `OP_get_array_el` / `OP_get_array_el2`, and `js_try_fast_borrowed_leaf` alignment across all 8 platforms — lifting Apple M1 V8-v7 to **3,454.5** (`+1.45%`) and JetStream-17 to **79.43 ms** (`−1.48%`, beating Node `--jitless`), and Intel macOS x86-64 V8-v7 to **2,093.3** (`+0.51%`, `density` **2,104.3**, `95.2%` of Node `--jitless`), micro56 to **44.28 ns/op** (`−0.65%`), and JetStream-17 to **148.54 ms** (`−0.76%`).
 - **CDP Server Security & Quality Audit Closures (#23)**: Hardened HTTP/WebSocket server security in `cdp-server.c`, fixed property shadowing and `INT_MAX` bounds in `cdp-remote-object.c` / `cdp-protocol.c`, tightened exception hygiene, and expanded `test_cdp_protocol.c`.
 - **Architecture Overview (#22)**: Added the end-to-end "How it works" overview to `README.md`.
 
@@ -37,11 +37,11 @@ cmake --build build/turbo --parallel
 | Android `arm64-v8a` *(`6508eeea`, NDK r27c, no Node)* | 1,322.6 | 50.45 | 224.87 | 173.2 |
 | Windows x64 MSVC `/MT` (`6508eeea`) | 2,253.0 | 38.29 | 132.83 | 204.6 |
 | Windows x64 MinGW (`6508eeea`) | 2,336.6 | 36.57 | 127.10 | 205.3 |
-| macOS x86-64 (i5-7360U, `6508eeea`) | 2,060.6 | 44.52 | 148.57 | 179.5 |
+| macOS x86-64 (i5-7360U, `fac9250c`, `turbo.12`) | 2,093.3 | 44.28 | 148.54 | 188.8 |
 | macOS ARM64 (Apple M1, `fac9250c`, `turbo.12`) | 3,454.5 | 21.38 | 79.43 | 163.3 |
 | WebAssembly `wasm32` *(`6508eeea`, Node v24 WASI)* | 1,298.0 | 8,341.4 *(total)* | 158.30 *(JS-11)* | 95.2 *(linear)* |
 
-Measured Dec 9–11, 2026 on pinned CPUs: JetStream-17 drops **−0.47% to −3.58%** across all 5 `turbo.10`-paired hosts, Apple M1 (`turbo.12`, `fac9250c`) hits **109.0%** of Node `--jitless` on V8-v7 and **79.43 ms** on JetStream-17 (**100.05%** of Node), and Real-World 100 npm reaches **31.34 ms** native (**1.40×** NG, 100/100 verified).
+Measured Dec 9–11, 2026 on pinned CPUs: JetStream-17 drops **−0.47% to −3.58%** across all 5 `turbo.10`-paired hosts, Apple M1 (`turbo.12`, `fac9250c`) hits **109.0%** of Node `--jitless` on V8-v7 and **79.43 ms** on JetStream-17 (**100.05%** of Node), Intel macOS (`turbo.12`, `fac9250c`) reaches **2,093.3** on V8-v7 (**95.2%** of Node) and **148.54 ms** on JetStream-17 (**−0.76%** vs `turbo.11`), and Real-World 100 npm reaches **31.34 ms** native (**1.40×** NG, 100/100 verified).
 
 [Full Report & Hashes](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.11/BENCHMARK-turbo.11.md) · [Audit Summary](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.11/AUDIT-SUMMARY-turbo.11.md) · [Interactive Charts](https://rowanellis-113.github.io/quickjs-turbo/#platforms)
 
