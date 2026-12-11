@@ -41,7 +41,7 @@ cmake --build build/turbo --parallel
 | macOS ARM64 (Apple M1, `fac9250c`) | 3,454.5 | 21.38 | 79.43 | 163.3 |
 | WebAssembly `wasm32` *(`fac9250c`, Node v24 WASI)* | 1,279.0 | 8,476.0 *(total)* | 162.30 *(JS-11)* | 95.2 *(linear)* |
 
-Measured Dec 11, 2026 on pinned CPUs at `fac9250c`: micro56 improves **−0.55% to −2.49%** across all five `turbo.11`-paired hosts, Windows MinGW V8-v7 climbs **+2.67%** to **2,395.7** (**100.1%** of Node `--jitless`), Linux x86-64 hits **2,388.2** (**101.1%** of Node), Apple M1 hits **109.0%** of Node on V8-v7 and **79.43 ms** on JetStream-17 (**100.05%** of Node), Intel macOS reaches **2,093.3** on V8-v7 and **148.54 ms** on JetStream-17 (**−0.76%**), and Real-World 100 npm reaches **31.57 ms** native (**1.41×** NG, 100/100 verified).
+Measured Dec 11, 2026 on pinned CPUs at `fac9250c`: micro56 improves **−0.55% to −2.49%** across all five same-session 6-engine cohorts, Windows MinGW V8-v7 climbs **+2.67%** to **2,395.7** (**100.1%** of Node `--jitless`), Linux x86-64 hits **2,388.2** (**101.1%** of Node), Apple M1 hits **109.0%** of Node on V8-v7 and **79.43 ms** on JetStream-17 (**100.05%** of Node), Intel macOS reaches **2,093.3** on V8-v7 and **148.54 ms** on JetStream-17 (**−0.76%**), and Real-World 100 npm reaches **31.57 ms** native (**1.41×** NG, 100/100 verified).
 
 [Full Report & Hashes](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.12/BENCHMARK-turbo.12.md) · [Audit Summary](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.12/AUDIT-SUMMARY-turbo.12.md) · [Interactive Charts](https://rowanellis-113.github.io/quickjs-turbo/#platforms)
 

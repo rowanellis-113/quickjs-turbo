@@ -54,6 +54,7 @@
 - **PR #21 Test262** (7/7 executed platforms passing): [Run 48612876366](https://github.com/rowanellis-113/quickjs-turbo/actions/runs/48612876366)
 - **Apple M1 5-Role Peer Receipt** (`fac9250c`, P-core locked): [macos-arm64.md](../../benchmarks/turbo.12/macos-arm64.md) (V8-v7 `3,454.5`, micro56 `21.38 ns/op`, JetStream-17 `79.43 ms`)
 - **Intel macOS x86-64 6-Role Peer Receipt** (`fac9250c`, Darwin affinity tag 1): [macos-x86_64.md](../../benchmarks/turbo.12/macos-x86_64.md) (V8-v7 `2,093.3`, micro56 `44.28 ns/op`, JetStream-17 `148.54 ms`)
+- **Full 8-Platform & 100-npm Cohort Receipts** (`fac9250c`, pinned CPUs): [BENCHMARK-turbo.12.md](../../benchmarks/turbo.12/BENCHMARK-turbo.12.md) · [realworld-npm100.md](../../benchmarks/turbo.12/realworld-npm100.md) · [AUDIT-SUMMARY-turbo.12.md](../../benchmarks/turbo.12/AUDIT-SUMMARY-turbo.12.md)
 
 ### `v0.17.0-turbo.11` (`b9097c31` / `b9a0f49d`, Native VM Sanitizers, Wave 1–8B, 100 npm Suite & Multi-Arch GHCR Docker)
 
@@ -203,3 +204,4 @@ Cold-Worker Heap (`cold_heap_probe_t4` on `6ed860a` `libqjs.a`, exact binary KiB
 | `v0.17.0-turbo.8` | 2026-12-03 | 2,400.8 | 2.07× (0.17.0) | Default build on Linux x86-64 (`+1.90%` vs Node `--jitless`, micro56 `35.70 ns/op`, −51.5% to −58.7% compile heap); `turbo.7` scored `2,379.9` in this session |
 | `v0.17.0-turbo.10` | 2026-12-09 | 2,395.4 | 2.01× (0.17.0) | Same-host reference control (`428dd30a`) on Linux x86-64 (`100.9%` vs Node `--jitless`, micro56 `34.95 ns/op`, JetStream-17 `127.18 ms`) |
 | `v0.17.0-turbo.11` | 2026-12-09 | 2,425.6 | 2.03× (0.17.0) | Default build on Linux x86-64 (`6508eeea`, `+2.13%` vs Node `--jitless`, micro56 `35.25 ns/op`, JetStream-17 `124.74 ms` [`-1.92%` vs t.10]); Native npm100 `31.34 ms` (`1.40×` NG) |
+| `v0.17.0-turbo.12` | 2026-12-11 | 2,388.2 | 2.05× (0.17.0) | Default build on Linux x86-64 (`fac9250c`, `101.1%` vs Node `--jitless`, micro56 `35.35 ns/op` [`-1.97%` vs t.11], JetStream-17 `126.41 ms` [`-0.54%` vs t.11]); Native npm100 `31.57 ms` (`1.41×` NG) |
