@@ -1,28 +1,28 @@
-# QuickJS-Turbo Product Baseline · `v0.17.0-turbo.12` (`fac9250c` macOS / `6508eeea` `turbo.11` Cohort) · 2026-12-11
+# QuickJS-Turbo Product Baseline · `v0.17.0-turbo.12` (`fac9250c`, Full 8-Platform Cohort) · 2026-12-11
 
 ## Platform Summary
 
 | Platform | V8-v7 score ↑ | micro56 ns/op ↓ | JetStream-17 body ms ↓ | V8 peak MiB ↓ |
 | --- | ---: | ---: | ---: | ---: |
-| Linux x86-64 (`6508eeea`) | 2,425.6 | 35.25 | 124.74 | 172.0 |
-| Linux ARM64 (`6508eeea`) | 1,359.0 | 55.23 | 206.54 | 171.7 |
-| Android arm64-v8a *(`6508eeea`, static Bionic)* | 1,322.6 | 50.45 | 224.87 | 173.2 |
-| Windows x64 MSVC `/MT` (`6508eeea`) | 2,253.0 | 38.29 | 132.83 | 204.6 |
-| Windows x64 MinGW (`6508eeea`) | 2,336.6 | 36.57 | 127.10 | 205.3 |
-| macOS x86-64 (i5-7360U, `fac9250c`, `turbo.12`) | 2,093.3 | 44.28 | 148.54 | 188.8 |
-| macOS ARM64 (Apple M1, `fac9250c`, `turbo.12`) | 3,454.5 | 21.38 | 79.43 | 163.3 |
-| WebAssembly `wasm32` *(`6508eeea`, WASI / Node v24)* | 1,298.0 | 8,341.4 *(total)* | 158.30 *(JS-11)* | 95.2 *(linear)* |
+| Linux x86-64 (`fac9250c`) | 2,388.2 | 35.35 | 126.41 | 172.1 |
+| Linux ARM64 (`fac9250c`) | 1,354.6 | 55.61 | 207.65 | 171.7 |
+| Android arm64-v8a *(`fac9250c`, static Bionic)* | 1,327.4 | 49.92 | 221.07 | 173.3 |
+| Windows x64 MSVC `/MT` (`fac9250c`) | 2,245.0 | 38.26 | 133.34 | 204.7 |
+| Windows x64 MinGW (`fac9250c`) | 2,395.7 | 35.65 | 123.83 | 205.5 |
+| macOS x86-64 (i5-7360U, `fac9250c`) | 2,093.3 | 44.28 | 148.54 | 188.8 |
+| macOS ARM64 (Apple M1, `fac9250c`) | 3,454.5 | 21.38 | 79.43 | 163.3 |
+| WebAssembly `wasm32` *(`fac9250c`, WASI / Node v24)* | 1,279.0 | 8,476.0 *(total)* | 162.30 *(JS-11)* | 95.2 *(linear)* |
 
 ## Linux x86-64 Same-Session Peers and Controls
 
 | Engine | V8-v7 score ↑ | micro56 ns/op ↓ | JetStream-17 body ms ↓ | V8-v7 peak MiB ↓ |
 | --- | ---: | ---: | ---: | ---: |
-| QuickJS-Turbo (turbo.11) | 2,425.6 | 35.25 | 124.74 | 172.0 |
-| Node v24.13.0 --jitless | 2,375.1 | 38.45 | 115.65 | 463.5 |
-| Bellard QuickJS 2026-06-04 | 1,455.8 | 55.42 | 188.95 | 146.1 |
-| QuickJS-NG 0.17.0 | 1,193.7 | 61.38 | 219.78 | 154.6 |
-| QuickJS-Turbo (turbo.11 density) | 2,416.5 | 35.21 | 124.90 | 172.0 |
-| QuickJS-Turbo (turbo.10) | 2,395.4 | 34.95 | 127.18 | 171.9 |
+| QuickJS-Turbo (turbo.12) | 2,388.2 | 35.35 | 126.41 | 172.1 |
+| Node v24.13.0 --jitless | 2,362.9 | 36.58 | 115.46 | 462.8 |
+| Bellard QuickJS 2026-06-04 | 1,444.0 | 55.86 | 190.70 | 146.1 |
+| QuickJS-NG 0.17.0 | 1,163.0 | 61.68 | 221.88 | 154.6 |
+| QuickJS-Turbo (turbo.12 density) | 2,379.6 | 35.46 | 126.48 | 172.0 |
+| QuickJS-Turbo (turbo.11) | 2,379.2 | 36.06 | 127.09 | 172.1 |
 
 ## Real-World Web Frameworks & JSON Date (6 Balanced CPU-2 Blocks)
 
@@ -40,8 +40,8 @@
 | `prettier.bundle.js` | 597.3 KiB | 2,568,544 B (-49.2% NG / -53.6% Bellard) | 5,052,696 B | 5,537,056 B | 4,220 / 7,768 / 8,280 KiB | 77.99 / 76.46 / 84.78 |
 | `typescript-compiler.js` | 1,228.6 KiB | 2,726,872 B (-54.0% NG / -56.4% Bellard) | 5,932,392 B | 6,259,424 B | 3,992 / 8,160 / 9,228 KiB | 54.17 / 59.32 / 67.53 |
 
-- Full cohorts (including MSVC stock NG 2 MiB supplement, Apple M1, Android arm64-v8a, and WebAssembly `WASM32_TURBO`): [BENCHMARK-turbo.11.md](../../benchmarks/turbo.11/BENCHMARK-turbo.11.md)
-- Audit closures and 8-platform CI / Stability / Debugger / Test262 verification: [AUDIT-SUMMARY-turbo.11.md](../../benchmarks/turbo.11/AUDIT-SUMMARY-turbo.11.md) (historical `turbo.10`: [AUDIT-SUMMARY-turbo.10.md](../../benchmarks/turbo.10/AUDIT-SUMMARY-turbo.10.md))
+- Full cohorts (including MSVC stock NG 2 MiB supplement, Apple M1, Android arm64-v8a, and WebAssembly `WASM32_TURBO`): [BENCHMARK-turbo.12.md](../../benchmarks/turbo.12/BENCHMARK-turbo.12.md)
+- Audit closures and 8-platform CI / Stability / Debugger / Test262 verification: [AUDIT-SUMMARY-turbo.12.md](../../benchmarks/turbo.12/AUDIT-SUMMARY-turbo.12.md) (historical `turbo.11`: [AUDIT-SUMMARY-turbo.11.md](../../benchmarks/turbo.11/AUDIT-SUMMARY-turbo.11.md))
 - Release notes (`v0.17.0-turbo.12`): [v0.17.0-turbo.12.md](../../releases/v0.17.0-turbo.12.md) (previous: [v0.17.0-turbo.11.md](../../releases/v0.17.0-turbo.11.md))
 - Release SDKs and checksums: [v0.17.0-turbo.12](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.12)
 

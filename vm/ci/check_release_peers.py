@@ -800,10 +800,16 @@ def main():
     )
     min_drop = min(same_host_js17_drops.values())
     max_drop = max(same_host_js17_drops.values())
-    expected_summary_range = (
-        f"-{min_drop:.2f}% to -{max_drop:.2f}% JetStream-17 across all "
-        f"{len(same_host_js17_drops)} same-host cohorts"
-    )
+    if min_drop >= 0:
+        expected_summary_range = (
+            f"-{min_drop:.2f}% to -{max_drop:.2f}% JetStream-17 across all "
+            f"{len(same_host_js17_drops)} same-host cohorts"
+        )
+    else:
+        expected_summary_range = (
+            f"{-max_drop:+.2f}% to {-min_drop:+.2f}% JetStream-17 across all "
+            f"{len(same_host_js17_drops)} same-host cohorts"
+        )
     check(
         expected_summary_range in history[-1]["summary"],
         f"History: latest summary mismatch; expected {expected_summary_range!r} in {history[-1]['summary']!r}",

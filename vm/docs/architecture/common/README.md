@@ -58,8 +58,8 @@ Complete index of QuickJS-Turbo build guides, platform architecture documents, s
 
 | Document | Summary |
 | --- | --- |
-| [`v0.17.0-turbo.11` Benchmarks](../../benchmarks/turbo.11/BENCHMARK-turbo.11.md) | Eight-platform release benchmarks (`turbo.12` macOS ARM64/x86-64 + `turbo.11` cohort), whole-bundle compiler memory, Real-World 100 npm, Node `--jitless` / Bellard comparisons, and raw receipts |
-| [`v0.17.0-turbo.11` Audit Summary](../../benchmarks/turbo.11/AUDIT-SUMMARY-turbo.11.md) | Release verification matrix and pre-release audit closures (links to historical `turbo.10` / `turbo.9` rounds) |
+| [`v0.17.0-turbo.12` Benchmarks](../../benchmarks/turbo.12/BENCHMARK-turbo.12.md) | Eight-platform release benchmarks (`fac9250c`), whole-bundle compiler memory, Real-World 100 npm, Node `--jitless` / Bellard comparisons, and raw receipts |
+| [`v0.17.0-turbo.12` Audit Summary](../../benchmarks/turbo.12/AUDIT-SUMMARY-turbo.12.md) | Release verification matrix and pre-release audit closures (links to historical `turbo.11` / `turbo.10` rounds) |
 | [Product Baseline](PRODUCT-BASELINE.md) | Current release figures, compiler-memory baseline, SDK release links, and historical qualification ledger |
 | [Optimization Fuzzing & Tests](OPTIMIZATION-TESTS.md) | Seeded cross-backend differential optimization fuzzing, ASM label tracing, and C coverage methodology |
 | [Formatting & Source Contracts](FORMAT.md) | Pinned formatters (`clang-format`, Ruff, `cmakelang`, Prettier, `shfmt`, PowerShell, Meson) and frozen input rules |

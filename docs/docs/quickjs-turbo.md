@@ -28,36 +28,36 @@ cmake --build build/turbo --parallel
 - **CDP Server Security & Quality Audit Closures (#23)**: Hardened HTTP/WebSocket server security in `cdp-server.c`, fixed property shadowing and `INT_MAX` bounds in `cdp-remote-object.c` / `cdp-protocol.c`, tightened exception hygiene, and expanded `test_cdp_protocol.c`.
 - **Architecture Overview (#22)**: Added the end-to-end "How it works" overview to `README.md`.
 
-## Performance (`v0.17.0-turbo.12` / `turbo.11` Cohort)
+## Performance (`v0.17.0-turbo.12` · `fac9250c`, All 8 Platforms)
 
 | Platform | V8-v7 ↑ | micro56 ns/op ↓ | JetStream-17 ms ↓ | V8 Peak MiB ↓ |
 | --- | ---: | ---: | ---: | ---: |
-| Linux x86-64 (`6508eeea`) | 2,425.6 | 35.25 | 124.74 | 172.0 |
-| Linux ARM64 (`6508eeea`) | 1,359.0 | 55.23 | 206.54 | 171.7 |
-| Android `arm64-v8a` *(`6508eeea`, NDK r27c, no Node)* | 1,322.6 | 50.45 | 224.87 | 173.2 |
-| Windows x64 MSVC `/MT` (`6508eeea`) | 2,253.0 | 38.29 | 132.83 | 204.6 |
-| Windows x64 MinGW (`6508eeea`) | 2,336.6 | 36.57 | 127.10 | 205.3 |
-| macOS x86-64 (i5-7360U, `fac9250c`, `turbo.12`) | 2,093.3 | 44.28 | 148.54 | 188.8 |
-| macOS ARM64 (Apple M1, `fac9250c`, `turbo.12`) | 3,454.5 | 21.38 | 79.43 | 163.3 |
-| WebAssembly `wasm32` *(`6508eeea`, Node v24 WASI)* | 1,298.0 | 8,341.4 *(total)* | 158.30 *(JS-11)* | 95.2 *(linear)* |
+| Linux x86-64 (`fac9250c`) | 2,388.2 | 35.35 | 126.41 | 172.1 |
+| Linux ARM64 (`fac9250c`) | 1,354.6 | 55.61 | 207.65 | 171.7 |
+| Android `arm64-v8a` *(`fac9250c`, NDK r27c, no Node)* | 1,327.4 | 49.92 | 221.07 | 173.3 |
+| Windows x64 MSVC `/MT` (`fac9250c`) | 2,245.0 | 38.26 | 133.34 | 204.7 |
+| Windows x64 MinGW (`fac9250c`) | 2,395.7 | 35.65 | 123.83 | 205.5 |
+| macOS x86-64 (i5-7360U, `fac9250c`) | 2,093.3 | 44.28 | 148.54 | 188.8 |
+| macOS ARM64 (Apple M1, `fac9250c`) | 3,454.5 | 21.38 | 79.43 | 163.3 |
+| WebAssembly `wasm32` *(`fac9250c`, Node v24 WASI)* | 1,279.0 | 8,476.0 *(total)* | 162.30 *(JS-11)* | 95.2 *(linear)* |
 
-Measured Dec 9–11, 2026 on pinned CPUs: JetStream-17 drops **−0.47% to −3.58%** across all 5 `turbo.10`-paired hosts, Apple M1 (`turbo.12`, `fac9250c`) hits **109.0%** of Node `--jitless` on V8-v7 and **79.43 ms** on JetStream-17 (**100.05%** of Node), Intel macOS (`turbo.12`, `fac9250c`) reaches **2,093.3** on V8-v7 (**95.2%** of Node) and **148.54 ms** on JetStream-17 (**−0.76%** vs `turbo.11`), and Real-World 100 npm reaches **31.34 ms** native (**1.40×** NG, 100/100 verified).
+Measured Dec 11, 2026 on pinned CPUs at `fac9250c`: micro56 improves **−0.55% to −2.49%** across all five `turbo.11`-paired hosts, Windows MinGW V8-v7 climbs **+2.67%** to **2,395.7** (**100.1%** of Node `--jitless`), Linux x86-64 hits **2,388.2** (**101.1%** of Node), Apple M1 hits **109.0%** of Node on V8-v7 and **79.43 ms** on JetStream-17 (**100.05%** of Node), Intel macOS reaches **2,093.3** on V8-v7 and **148.54 ms** on JetStream-17 (**−0.76%**), and Real-World 100 npm reaches **31.57 ms** native (**1.41×** NG, 100/100 verified).
 
-[Full Report & Hashes](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.11/BENCHMARK-turbo.11.md) · [Audit Summary](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.11/AUDIT-SUMMARY-turbo.11.md) · [Interactive Charts](https://rowanellis-113.github.io/quickjs-turbo/#platforms)
+[Full Report & Hashes](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.12/BENCHMARK-turbo.12.md) · [Audit Summary](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.12/AUDIT-SUMMARY-turbo.12.md) · [Interactive Charts](https://rowanellis-113.github.io/quickjs-turbo/#platforms)
 
 ## WebAssembly (`WASM32_TURBO`)
 
-Dedicated Hot-Core Split-Loop Wasm interpreter (`0 $__stack_pointer`, 256 KiB arena, `wasi-sdk-34`, `6508eeea`):
+Dedicated Hot-Core Split-Loop Wasm interpreter (`0 $__stack_pointer`, 256 KiB arena, `wasi-sdk-34`, `fac9250c`):
 
 | Engine | V8-v7 (Node/WT) ↑ | JS-11 ms (Node/WT) ↓ | `-Oz`+gz ↓ | Linear Peak (V8/JSON) ↓ |
 | --- | ---: | ---: | ---: | ---: |
-| **WASM32_TURBO** | **1,298.0 / 1,073.0** | **158.30 / 177.23** | **513.0 KiB** | **95.25 / 70.88 MiB** |
-| PORTABLE | 1,197.0 / 951.0 | 165.81 / 192.37 | 499.2 KiB | 95.00 / 70.62 MiB |
-| Bellard 260604 | 940.0 / 802.0 | 214.03 / 244.05 | 316.9 KiB\* | 127.81 / 67.88 MiB |
-| QuickJS-NG 0.17 | 935.0 / 764.0 | 229.22 / 259.49 | 381.8 KiB | 94.81 / 80.00 MiB |
+| **WASM32_TURBO** | **1,279.0 / 1,042.0** | **162.30 / 180.87** | **513.5 KiB** | **95.25 / 70.88 MiB** |
+| PORTABLE | 1,200.0 / 930.0 | 171.52 / 194.93 | 499.4 KiB | 95.00 / 70.62 MiB |
+| Bellard 260604 | 923.0 / 796.0 | 217.32 / 247.25 | 316.9 KiB\* | 127.88 / 67.88 MiB |
+| QuickJS-NG 0.17 | 924.0 / 755.0 | 232.03 / 261.27 | 381.8 KiB | 94.81 / 80.00 MiB |
 
-- **Speed**: **1.39×–1.46×** vs NG · **1.34×–1.38×** vs Bellard · **1.08×–1.13×** vs `PORTABLE`
-- **Footprint**: **`+13.7 KiB` (`+2.8%`)** `-Oz`+gz · **`+4` pages (`+0.25 MiB`)** linear peak vs `PORTABLE`
+- **Speed**: **1.38×–1.44×** vs NG · **1.31×–1.39×** vs Bellard · **1.06×–1.12×** vs `PORTABLE`
+- **Footprint**: **`+14.1 KiB` (`+2.8%`)** `-Oz`+gz · **`+4` pages (`+0.25 MiB`)** linear peak vs `PORTABLE`
 - **Downgrade**: `-DQJS_WASM_TAILCALL=OFF` (CMake) or `-DQJS_WASM_TAILCALL=0` (C macro) → `PORTABLE` (`*` minimal runner)
 
-[Architecture Guide](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/wasm/WASM32-TURBO.md) · [WASI Report & Hashes](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.11/wasm32-wasi.md) · [Interactive Charts](https://rowanellis-113.github.io/quickjs-turbo/#wasm)
+[Architecture Guide](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/wasm/WASM32-TURBO.md) · [WASI Report & Hashes](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.12/wasm32-wasi.md) · [Interactive Charts](https://rowanellis-113.github.io/quickjs-turbo/#wasm)
