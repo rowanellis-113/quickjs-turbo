@@ -1,6 +1,6 @@
 # macOS x86-64 Native Mach-O ASM VM (`MACOS_X86_64`)
 
-The `v0.17.0-turbo.11` macOS x86-64 cohort (V8-v7, `micro56`, and JetStream-17) was freshly measured on real Intel Mac hardware (2026-12-09, `main@6508eee`, [turbo.11/macos-x86_64.md](../../../benchmarks/turbo.11/macos-x86_64.md)). The 8-platform `perf-site` cohort includes this run alongside the other platforms. Historical `v0.17.0-turbo.10`, `v0.17.0-turbo.9`, `v0.17.0-turbo.8`, `v0.17.0-turbo.5`, and `v0.15.1` runs remain dated below.
+The `v0.17.0-turbo.12` macOS x86-64 cohort (V8-v7, `micro56`, and JetStream-17) was freshly measured on real Intel Mac hardware (2026-12-11, `release/v0.17.0-turbo.12@fac9250c`, [turbo.12/macos-x86_64.md](../../../benchmarks/turbo.12/macos-x86_64.md)), alongside the `v0.17.0-turbo.11` 8-platform `perf-site` cohort ([turbo.11/macos-x86_64.md](../../../benchmarks/turbo.11/macos-x86_64.md)). Historical `v0.17.0-turbo.10`, `v0.17.0-turbo.9`, `v0.17.0-turbo.8`, `v0.17.0-turbo.5`, and `v0.15.1` runs remain dated below.
 
 ## Overview
 
@@ -17,11 +17,12 @@ bash vm/tools/x86/macos/build/product-macos.sh build/macos-x86_64 out/sdk-macos-
 
 ## Verification & Benchmarks
 
-### PR #21 Prototype `length` Cache & Plain-Object Indexed Get (2026-12-11, `c4d5b91` vs `main@0d86ced`, Apple Clang 15.0, Darwin 22.6.0, Core i5-7360U)
+### `v0.17.0-turbo.12` Cohort (2026-12-11, `release/v0.17.0-turbo.12@fac9250c`, Apple Clang 15.0, Darwin 22.6.0, Core i5-7360U)
 
-- Paired alternating bare-metal measurement via [`vm/tools/x86/macos/bench_macos.py`](../../../../tools/x86/macos/bench_macos.py) ([report](benchmarks/pr21-length-cache-indexed-get.md) · [suite JSON](benchmarks/pr21-length-cache-indexed-get.json) · [npm 100 JSON](benchmarks/pr21-realworld-npm100.json)):
-  - **Targeted PR #21 microbench** (4 blocks): **`48.34 ns`** vs `149.49 ns` (**`3.09×`** vs `main`, **`3.24×`** vs stock NG `0.17.0` — `proto_field_length 4.72×`, `proto_const_length 5.65×`, `plain_obj_indexed_get 3.44×`, `plain_obj_indexed_call 1.97×`, `leaf_cb_length_and_idx 1.57×`).
-  - **Standard & real-world suites**: **V8-v7** `1,911.1` (`+0.34%` vs `main`, `2.02×` NG), **`micro56`** `44.43 ns/op` (`+0.83%` vs `main`, `4/4` wins, `1.76×` NG), **JetStream-17** `160.89 ms` (`17/17` checks, `1.75×` NG), and **Real-World npm 100** `40.82 ms` vs `41.53 ms` (**`1.017×`**, `62/100` wins, `100/100` exact Node.js digest match, `1.39×` NG; `arktype 1.48×`, `date-fns 1.19×`, `hono 1.16×`).
+- Full 6-engine same-host cohort via [`vm/tools/x86/macos/bench_macos.py`](../../../../tools/x86/macos/bench_macos.py) ([turbo.12/macos-x86_64.md](../../../benchmarks/turbo.12/macos-x86_64.md) · [macos-x86_64.json](../../../benchmarks/turbo.12/macos-x86_64.json), `MacBookPro14,1`, Core i5-7360U, serial under `caffeinate -ims` with Darwin `THREAD_AFFINITY_POLICY` tag 1, alternating forward/reverse blocks):
+  - **V8-v7** (4 blocks): **`2,093.3`** (`density 2,104.3`; **`+0.51%`** vs same-session `v0.17.0-turbo.11` `2,082.8`, winning `6/8` subtests including `Crypto +3.14%`, `Splay +1.58%`, `RegExp +0.72%`, `RayTrace +0.43%`; `95.2%` of Node `v26.4.0 --jitless` `2,198.3` at `2.09×` lower peak RSS [`188.8` vs `393.7 MiB`]; `2.04×` stock NG `1,026.7` [`8/8`]; `1.75×` Bellard `1,198.4` [`8/8`]).
+  - **JetStream-17** (102/102 exact compat checks + 2 bench blocks): **`148.54 ms`** (`density 149.35 ms`; **`-0.76%`** vs `v0.17.0-turbo.11` `149.68 ms` [`10/17` wins]; `1.75×` stock NG `260.13 ms` [`17/17` sweep]; `1.59×` Bellard `235.54 ms` [`17/17` sweep]; `82.0%` of Node `v26.4.0 --jitless` `121.76 ms` [`4/17` wins: `crypto`, `bigint-noble-ed25519`, `lazy-collections`, `js-tokens`] at `6.83×` lower median peak RSS [`10.72` vs `73.24 MiB`, below both stock NG `11.57 MiB` and Bellard `11.39 MiB`]).
+  - **`micro56`** (6 blocks): **`44.28 ns/op`** (`sort_bench 0.790`, `density 44.29 ns/op`; **`-0.65%`** vs `v0.17.0-turbo.11` `44.57 ns/op` [`29/56` cases]; `97.4%` of Node `43.13 ns/op`, `1.76×` stock NG `78.03`, `1.65×` Bellard `72.89`).
 
 ### `v0.17.0-turbo.11` Refresh (2026-12-09, `main@6508eee`, Apple Clang 15.0, Darwin 22.6.0, Core i5-7360U)
 

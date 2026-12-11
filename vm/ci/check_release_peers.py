@@ -777,16 +777,39 @@ def main():
             same_host_js17_drops[platform] = (
                 1.0 - totals["turbo"]["js17"] / totals["previous"]["js17"]
             ) * 100.0
+        elif raw["tag"] == tag and tag != cohort_tag:
+            if "previous" in totals and totals["previous"]["js17"] and totals["turbo"]["js17"]:
+                check(
+                    totals["turbo"]["js17"] < totals["previous"]["js17"],
+                    f"{platform}: {tag} JetStream-17 must improve over {raw['engines']['previous']['version']}",
+                )
+            cohort_receipt_path = Path(root / report_path).parent / f"{platform}.json"
+            if cohort_receipt_path.is_file():
+                cohort_totals = summarize(read(cohort_receipt_path))
+                if (
+                    "previous" in cohort_totals
+                    and cohort_totals["previous"]["js17"]
+                    and cohort_totals["turbo"]["js17"]
+                ):
+                    same_host_js17_drops[platform] = (
+                        1.0 - cohort_totals["turbo"]["js17"] / cohort_totals["previous"]["js17"]
+                    ) * 100.0
     check(
         len(same_host_js17_drops) >= 5,
         f"Expected >=5 same-host JetStream-17 cohorts, got {same_host_js17_drops}",
     )
     min_drop = min(same_host_js17_drops.values())
     max_drop = max(same_host_js17_drops.values())
-    expected_summary_range = (
-        f"-{min_drop:.2f}% to -{max_drop:.2f}% JetStream-17 across all "
-        f"{len(same_host_js17_drops)} same-host cohorts"
-    )
+    if min_drop >= 0:
+        expected_summary_range = (
+            f"-{min_drop:.2f}% to -{max_drop:.2f}% JetStream-17 across all "
+            f"{len(same_host_js17_drops)} same-host cohorts"
+        )
+    else:
+        expected_summary_range = (
+            f"{-max_drop:+.2f}% to {-min_drop:+.2f}% JetStream-17 across all "
+            f"{len(same_host_js17_drops)} same-host cohorts"
+        )
     check(
         expected_summary_range in history[-1]["summary"],
         f"History: latest summary mismatch; expected {expected_summary_range!r} in {history[-1]['summary']!r}",

@@ -1,6 +1,6 @@
 # v0.17.0-turbo.11 release benchmarks
 
-Measured December 9–10, 2026 on the `v0.17.0-turbo.11` codebase (`6508eeea` across seven platforms — Linux x86-64, AWS Graviton2 Linux ARM64, Android `arm64-v8a` static Bionic with 16 KiB `PT_LOAD`, Windows x64 MSVC `/MT`, Windows x64 MinGW GCC 13.1, Intel macOS x86-64, and WebAssembly `wasm32-wasi` across Node.js v24 WASI & Wasmtime v48.0.11 — plus Apple Silicon macOS ARM64 on `dd01b293` with PR #15 on-demand flat string growth and word-filled RegExp bitmaps) and the full 100-package Real-World npm corpus (Native Linux + WASI). Whole-bundle compiler memory and Web Frameworks Orders carry forward their verified `v0.17.0-turbo.9` receipts under [`../turbo.9/`](../turbo.9/). All newly measured cohorts ran strictly sequentially on dedicated pinned CPU cores (P-core locked via `taskpolicy -a -t 0 -l 0` on Apple M1) with zero concurrent build or benchmark contention. See [Audit & verification summary](AUDIT-SUMMARY-turbo.11.md) for the `v0.17.0-turbo.11` verification matrix.
+Measured December 9–11, 2026 on the `v0.17.0-turbo.11` codebase (`6508eeea` across six platforms — Linux x86-64, AWS Graviton2 Linux ARM64, Android `arm64-v8a` static Bionic with 16 KiB `PT_LOAD`, Windows x64 MSVC `/MT`, Windows x64 MinGW GCC 13.1, and WebAssembly `wasm32-wasi` across Node.js v24 WASI & Wasmtime v48.0.11 — plus Intel macOS x86-64 and Apple Silicon macOS ARM64 updated to `v0.17.0-turbo.12` `fac9250c` with PR #21 prototype `length` getter cache and plain-object indexed get) and the full 100-package Real-World npm corpus (Native Linux + WASI). Whole-bundle compiler memory and Web Frameworks Orders carry forward their verified `v0.17.0-turbo.9` receipts under [`../turbo.9/`](../turbo.9/). All newly measured cohorts ran strictly sequentially on dedicated pinned CPU cores (P-core locked via `taskpolicy -a -t 0 -l 0` on Apple M1; Darwin `THREAD_AFFINITY_POLICY` tag 1 on Intel Mac) with zero concurrent build or benchmark contention. See [Audit & verification summary](AUDIT-SUMMARY-turbo.11.md) for the `v0.17.0-turbo.11` verification matrix.
 
 | Platform | V8-v7 score ↑ | micro56 ns/op ↓ | JetStream-17 body ms ↓ | V8 peak MiB ↓ |
 | --- | ---: | ---: | ---: | ---: |
@@ -9,8 +9,8 @@ Measured December 9–10, 2026 on the `v0.17.0-turbo.11` codebase (`6508eeea` ac
 | Android `arm64-v8a` *(`6508eeea`, Graviton2 static Bionic)* | 1,322.6 | 50.45 | 224.87 | 173.2 |
 | Windows x64 MSVC `/MT` (`6508eeea`) | 2,253.0 | 38.29 | 132.83 | 204.6 |
 | Windows x64 MinGW (`6508eeea`) | 2,336.6 | 36.57 | 127.10 | 205.3 |
-| macOS x86-64 (i5-7360U, `6508eeea`) | 2,060.6 | 44.52 | 148.57 | 179.5 |
-| macOS ARM64 (Apple M1, `dd01b293`) | 3,405.2 | 21.46 | 80.63 | 162.3 |
+| macOS x86-64 (i5-7360U, `fac9250c`, `turbo.12`) | 2,093.3 | 44.28 | 148.54 | 188.8 |
+| macOS ARM64 (Apple M1, `fac9250c`, `turbo.12`) | 3,454.5 | 21.38 | 79.43 | 163.3 |
 | WebAssembly `wasm32` *(`6508eeea`, WASI / Node v24 V8 TurboFan; JetStream-11; linear peak)* | 1,298.0 | 8,341.4 *(total)* | 158.30 *(JS-11)* | 95.2 *(linear)* |
 
 ## Same-host peers on Linux x86-64
@@ -66,8 +66,8 @@ Four alternating blocks (`v0.17.0-turbo.9`, `Bellard QuickJS 2026-06-04`, stock 
 - [Android arm64-v8a](android-arm64.md) · [raw measurements](android-arm64.json)
 - [Windows x64 MSVC `/MT`](win64-msvc.md) · [raw measurements](win64-msvc.json) · [2 MiB matched-stack supplement (`turbo.9`)](../turbo.9/win64-msvc-stack2m.json)
 - [Windows x64 MinGW](win64-mingw.md) · [raw measurements](win64-mingw.json)
-- [macOS x86-64](macos-x86_64.md) · [raw measurements](macos-x86_64.json)
-- [macOS ARM64](macos-arm64.md) · [raw measurements](macos-arm64.json)
+- [macOS x86-64 (`turbo.12`)](../turbo.12/macos-x86_64.md) · [raw measurements](../turbo.12/macos-x86_64.json) · [previous `turbo.11`](macos-x86_64.md)
+- [macOS ARM64 (`turbo.12`)](../turbo.12/macos-arm64.md) · [raw measurements](../turbo.12/macos-arm64.json) · [previous `turbo.11`](macos-arm64.md)
 - [WebAssembly wasm32 (WASI)](wasm32-wasi.md) · [raw measurements](wasm32-wasi.json)
 - [Real-World 100 npm Packages (Native + WASI)](realworld-npm100.md)
 - [Whole-bundle compiler memory raw measurements (`turbo.9` baseline)](../turbo.9/compiler-memory-bundles.json)

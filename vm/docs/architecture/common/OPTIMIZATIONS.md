@@ -50,6 +50,7 @@ Use [BUILDING.md](BUILDING.md) to build the product configuration on the pinned 
 | Native `String.prototype.slice` & `charCodeAt` | `slice-native.inc` + AArch64 leaf | `slice-native.inc` + pure-ASM `charCodeAt` / `Math.imul` | `slice-native.inc` + pure-ASM `charCodeAt` / `Math.imul` | Common C |
 | `for..of` / `OP_define_field` / `#private` / `OP_fclosure` | `fast-for-of-next.inc` + `fast-slow-ops.inc` | `fast-for-of-next.inc` + `fast-slow-ops.inc` (`__qjs_opt`) | Win64 native + `fast-slow-ops.inc` | Common C |
 | Inline property storage & Property IC / MSC | `inline-*.{h,inc}` + `property-ic*` | `inline-*.{h,inc}` + `property-ic*` | `property-ic*` | `property-ic*` |
+| Prototype `length` getter cache & plain-object indexed get | `length-cache.h` + `indexed_arm64.py` + `fast-root-leaf.inc` | `length-cache.h` + `property_family.py` / `indexed_ops.py` + `fast-root-leaf.inc` | `length-cache.h` (slot 5) + `prepare_win64_native.py` + `fast-root-leaf.inc` | `length-cache.h` + `wasm32-hot-ops.inc` |
 | Ordinary literal capacity reserve | `ordinary-literal.c` | `ordinary-literal.c` | `ordinary-literal.c` (MinGW / MSVC) | `ordinary-literal.c` |
 | Map/Set string-key hash & flatten | `map-string-keys.inc` | `map-string-keys.inc` | `map-string-keys.inc` | `map-string-keys.inc` |
 | Zero-alloc ready & pending `await` | `async-output.inc` | `async-output.inc` | `async-output.inc` | `async-output.inc` |

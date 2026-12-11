@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="148" viewBox="0 0 880 148" role="img" aria-label="How QuickJS-Turbo works: QuickJS-NG C engine fast path to QuickJS-Turbo register VM and future Baseline JIT">
+  <rect x="0.5" y="0.5" width="879" height="147" rx="12" fill="#ffffff" stroke="#d0d7de"/>
+  <rect x="32" y="30" width="216" height="88" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1.2"/>
+  <text x="140" y="68" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="16" font-weight="700" fill="#1f2328">QuickJS-NG VM</text>
+  <text x="140" y="92" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12.5" fill="#59636e">Original C engine</text>
+  <rect x="332" y="30" width="216" height="88" rx="10" fill="#f6f8fa" stroke="#d97706" stroke-width="1.8"/>
+  <text x="440" y="68" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="16" font-weight="700" fill="#b45309">QuickJS-Turbo VM</text>
+  <text x="440" y="92" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12.5" fill="#59636e">Faster register VM</text>
+  <rect x="632" y="30" width="216" height="88" rx="10" fill="#f6f8fa" stroke="#0969da" stroke-width="1.3" stroke-dasharray="5,4"/>
+  <text x="740" y="68" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="16" font-weight="700" fill="#0969da">Baseline JIT</text>
+  <text x="740" y="92" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="12.5" fill="#59636e">TJIT + RJIT</text>
+  <line x1="248" y1="58" x2="323" y2="58" stroke="#d97706" stroke-width="2"/>
+  <polygon points="331,58 321,53 321,63" fill="#d97706"/>
+  <text x="290" y="48" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12" font-weight="600" fill="#b45309">Fast path</text>
+  <line x1="332" y1="90" x2="257" y2="90" stroke="#59636e" stroke-width="1.6"/>
+  <polygon points="249,90 259,85 259,95" fill="#59636e"/>
+  <text x="290" y="110" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12" fill="#59636e">Fallback</text>
+  <line x1="548" y1="74" x2="623" y2="74" stroke="#0969da" stroke-width="1.8" stroke-dasharray="5,4"/>
+  <polygon points="631,74 621,69 621,79" fill="#0969da"/>
+  <text x="590" y="63" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12" font-weight="600" fill="#0969da">Future</text>
+</svg>

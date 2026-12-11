@@ -6,7 +6,7 @@ Complete index of QuickJS-Turbo build guides, platform architecture documents, s
 
 | Document | Summary |
 | --- | --- |
-| [Release Guide](../../../../docs/docs/quickjs-turbo.md) | Release overview (`v0.17.0-turbo.9`), runtime highlights, SDK links, and cross-platform summary |
+| [Release Guide](../../../../docs/docs/quickjs-turbo.md) | Release overview (`v0.17.0-turbo.12`), runtime highlights, SDK links, and cross-platform summary |
 | [Build & Embed Guide](BUILDING.md) | Prerequisites, per-platform build commands, `quickjs-turbo::qjs` embedding, `quickjs-turbo.h`, offline `QJS_USE_PREGEN_ASM`, and Test262 |
 | [Chrome DevTools / CDP Inspector](CDP-DEBUGGING.md) | Attach Chrome DevTools to `qjs --inspect-brk`, debug TypeScript/SourceMaps, CPU profiles, heap snapshots, and embedder CDP APIs |
 | [Apple CMake Integration](APPLE-CMAKE.md) | macOS, iOS, iPadOS, tvOS, and visionOS native Mach-O VM integration and XCFramework builds |
@@ -58,8 +58,8 @@ Complete index of QuickJS-Turbo build guides, platform architecture documents, s
 
 | Document | Summary |
 | --- | --- |
-| [`v0.17.0-turbo.10` Benchmarks](../../benchmarks/turbo.10/BENCHMARK-turbo.10.md) | Eight-platform release benchmarks, whole-bundle compiler memory, Web Framework QPS, Node `--jitless` / Bellard comparisons, and raw receipts |
-| [`v0.17.0-turbo.10` Audit Summary](../../benchmarks/turbo.10/AUDIT-SUMMARY-turbo.10.md) | Release verification matrix and pre-release audit closures (links to historical `turbo.9` rounds) |
+| [`v0.17.0-turbo.12` Benchmarks](../../benchmarks/turbo.12/BENCHMARK-turbo.12.md) | Eight-platform release benchmarks (`fac9250c`), whole-bundle compiler memory, Real-World 100 npm, Node `--jitless` / Bellard comparisons, and raw receipts |
+| [`v0.17.0-turbo.12` Audit Summary](../../benchmarks/turbo.12/AUDIT-SUMMARY-turbo.12.md) | Release verification matrix and pre-release audit closures (links to historical `turbo.11` / `turbo.10` rounds) |
 | [Product Baseline](PRODUCT-BASELINE.md) | Current release figures, compiler-memory baseline, SDK release links, and historical qualification ledger |
 | [Optimization Fuzzing & Tests](OPTIMIZATION-TESTS.md) | Seeded cross-backend differential optimization fuzzing, ASM label tracing, and C coverage methodology |
 | [Formatting & Source Contracts](FORMAT.md) | Pinned formatters (`clang-format`, Ruff, `cmakelang`, Prettier, `shfmt`, PowerShell, Meson) and frozen input rules |
