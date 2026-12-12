@@ -665,25 +665,25 @@ def render_markdown(receipt: dict, json_filename: str = "macos-x86_64.json") -> 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument(
-        "--tag", default="v0.17.0-turbo.12", help="Release cohort tag (e.g. v0.17.0-turbo.12)"
+        "--tag", default="v0.17.0-turbo.13", help="Release cohort tag (e.g. v0.17.0-turbo.13)"
     )
-    ap.add_argument("--prev-tag", default="v0.17.0-turbo.11", help="Previous release tag")
+    ap.add_argument("--prev-tag", default="v0.17.0-turbo.12", help="Previous release tag")
     ap.add_argument(
         "--turbo",
         type=Path,
-        default=REPO_ROOT / "build/macos-x86_64-t12/qjs",
+        default=REPO_ROOT / "build/macos-x86_64-t13/qjs",
         help="Candidate MACOS_X86_64 qjs binary",
     )
     ap.add_argument("--turbo-commit", default="", help="Full 40-char commit SHA for candidate qjs")
     ap.add_argument(
         "--previous",
         type=Path,
-        default=REPO_ROOT / "build/macos-x86_64-t11-tag/qjs",
+        default=REPO_ROOT / "build/macos-x86_64-t12-tag/qjs",
         help="Previous release MACOS_X86_64 qjs binary",
     )
     ap.add_argument(
         "--previous-commit",
-        default="0d86ced6a4bf30bf6a12f3453cc0b1b4ae5d258c",
+        default="a32861a71375f2dfd7e009936366c55dc5c4cbfa",
         help="Full 40-char commit SHA for previous release qjs",
     )
     ap.add_argument(
