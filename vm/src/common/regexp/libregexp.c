@@ -3414,6 +3414,43 @@ static no_inline const uint8_t *lre_greedy_tail_scan8(REExecContext *s, const ui
     return cptr;
 }
 
+/* The last interval must cover the rest of the byte alphabet. Its lower
+   bound is one past the second missing byte. Check the preceding intervals
+   for the first hole, including adjacent delimiters and a hole at zero. */
+static inline bool lre_ascii_delimiters8(const uint8_t *ranges, unsigned n, uint8_t *first,
+                                         uint8_t *second)
+{
+    if (n == 0 || n > 3)
+        return false;
+    const uint8_t *last = ranges + 4 * (n - 1);
+    unsigned b = get_u16(last) - 1u;
+    if (b >= 128 || get_u16(last + 2) < UINT8_MAX)
+        return false;
+
+    unsigned a = 0;
+    unsigned start = get_u16(ranges);
+    if (n == 3) {
+        a = get_u16(ranges + 2) + 1u;
+        if (start != 0 || a + 1 >= b || get_u16(ranges + 4) != a + 1 ||
+            get_u16(ranges + 6) + 1u != b)
+            return false;
+    } else if (n == 2) {
+        unsigned end = get_u16(ranges + 2);
+        if (start == 0) {
+            a = end + 1u;
+            if (a + 1 != b)
+                return false;
+        } else if (start != 1 || end < start || end + 1 != b) {
+            return false;
+        }
+    } else if (b != 1) {
+        return false;
+    }
+    *first = a;
+    *second = b;
+    return true;
+}
+
 /* Build a 256-bit membership bitmap for 8-bit bytes from REOP_range or REOP_range32. */
 static inline void lre_build_byte_bitmap8(const uint8_t *atom_pc, uint64_t bm[4])
 {

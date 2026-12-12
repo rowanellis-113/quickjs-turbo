@@ -53,6 +53,16 @@ def blocks(build, abi, generation, fallbacks=None, method_learning=False):
     get_field_op = opcodes.index("get_field")
     get_field2_op = opcodes.index("get_field2")
     call_method_op = opcodes.index("call_method")
+    null_op = opcodes.index("null")
+    eq_op = opcodes.index("eq")
+    if_false8_op = opcodes.index("if_false8")
+    assert (
+        opcodes[eq_op + 1] == "neq"
+        and opcodes[eq_op + 2] == "strict_eq"
+        and opcodes[eq_op + 3] == "strict_neq"
+        and opcodes[if_false8_op + 1] == "if_true8"
+    )
+    ctx_poll = fields["JSContext.interrupt_counter"]
     win64_m2_direct_call = bool(
         generation.get("borrowed_field") and "P" not in generation["aliases"]
     )
@@ -563,6 +573,7 @@ def blocks(build, abi, generation, fallbacks=None, method_learning=False):
         "interp_property_slow_get_field": fallback,
     }
 
+    replaced_inc = 0
     for line in ordinary[start:stop]:
         line = re.sub(r"\b\w+\b", lambda m: replacements.get(m[0], m[0]), line)
         line = line.replace("property_ic_M1_", "property_ic_borrowed_")
@@ -571,6 +582,7 @@ def blocks(build, abi, generation, fallbacks=None, method_learning=False):
         if line == shape_load:
             body.append("property_ic_borrowed_probe:")
         if line == inc_line:
+            replaced_inc += 1
             body += [
                 "cmp edx, -1",
                 "jne property_ic_borrowed_inc",
@@ -579,13 +591,60 @@ def blocks(build, abi, generation, fallbacks=None, method_learning=False):
                 "je property_ic_borrowed_chain_step",
                 f"cmp cl, {get_field2_op}",
                 "je property_ic_borrowed_to_m2",
+                f"cmp cl, {null_op}",
+                "je property_ic_borrowed_chk_null_obj",
+                f"sub ecx, {if_false8_op}",
+                "cmp ecx, 1",
+                "jbe property_ic_borrowed_br_obj",
                 "property_ic_borrowed_inc:",
             ]
         line = line.replace("[r13-16]", "[r13]").replace("[r13-8]", "[r13+8]")
         if line == "add r12, 5":
             body.append("add r13, 16")
         body.append(line)
+    assert replaced_inc == 1
     body += [
+        "property_ic_borrowed_chk_null_obj:",
+        "movzx ecx, BYTE PTR [r12+6]",
+        f"sub ecx, {eq_op}",
+        "cmp ecx, 3",
+        "ja property_ic_borrowed_inc",
+        "movzx r9d, BYTE PTR [r12+7]",
+        f"sub r9d, {if_false8_op}",
+        "cmp r9d, 1",
+        "ja property_ic_borrowed_inc",
+        f"test BYTE PTR [rax+{html_byte}], {html_mask}",
+        "jnz property_ic_borrowed_inc",
+        f"cmp DWORD PTR [rsi+{ctx_poll}], 1",
+        "jle property_ic_borrowed_inc",
+        f"dec DWORD PTR [rsi+{ctx_poll}]",
+        "and ecx, 1",
+        "cmp ecx, r9d",
+        "je property_ic_borrowed_null_taken",
+        "add r12, 9",
+        "movzx eax, BYTE PTR [r12]",
+        "jmp QWORD PTR [rdi+rax*8]",
+        "property_ic_borrowed_null_taken:",
+        "movsx rax, BYTE PTR [r12+8]",
+        "lea r12, [r12+rax+8]",
+        "movzx eax, BYTE PTR [r12]",
+        "jmp QWORD PTR [rdi+rax*8]",
+        "property_ic_borrowed_br_obj:",
+        f"test BYTE PTR [rax+{html_byte}], {html_mask}",
+        "jnz property_ic_borrowed_inc",
+        f"cmp DWORD PTR [rsi+{ctx_poll}], 1",
+        "jle property_ic_borrowed_inc",
+        f"dec DWORD PTR [rsi+{ctx_poll}]",
+        "test ecx, ecx",
+        "jnz property_ic_borrowed_br_taken",
+        "add r12, 7",
+        "movzx eax, BYTE PTR [r12]",
+        "jmp QWORD PTR [rdi+rax*8]",
+        "property_ic_borrowed_br_taken:",
+        "movsx rax, BYTE PTR [r12+6]",
+        "lea r12, [r12+rax+6]",
+        "movzx eax, BYTE PTR [r12]",
+        "jmp QWORD PTR [rdi+rax*8]",
         "property_ic_borrowed_chain_step:",
         "add r12, 5",
         "mov r8, rax",

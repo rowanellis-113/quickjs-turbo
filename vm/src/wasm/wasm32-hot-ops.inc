@@ -1397,7 +1397,69 @@ static __attribute__((noinline)) JSValue qjs_wasm_hot_loop(QJSWasmFrame *wf)
                             if (likely(w != NULL)) {
                                 uint32_t k = w->kind;
                                 if (likely(k == JS_IC_OWN)) {
-                                    JSValue val = qjs_wasm_dup_fast(r->prop[w->slot].u.value);
+                                    JSValue raw = r->prop[w->slot].u.value;
+                                    uint8_t *npc = pc + 4;
+                                    uint32_t nop = npc[0];
+                                    if (nop == OP_null && qjs_wasm_debug_inactive(rt)) {
+                                        uint32_t cmp_op = (uint32_t)npc[1] - (uint32_t)OP_eq;
+                                        uint32_t br_op = (uint32_t)npc[2] - (uint32_t)OP_if_false8;
+                                        if (cmp_op <= 3u && br_op <= 1u) {
+                                            int tag = JS_VALUE_GET_TAG(raw);
+                                            int is_null = -1;
+                                            if (tag == JS_TAG_OBJECT) {
+                                                if (!JS_VALUE_GET_OBJ(raw)->is_HTMLDDA)
+                                                    is_null = 0;
+                                            } else if (tag == JS_TAG_NULL) {
+                                                is_null = 1;
+                                            } else if (tag == JS_TAG_UNDEFINED) {
+                                                is_null = (cmp_op & 2u) ? 0 : 1;
+                                            } else if (tag == JS_TAG_INT || tag == JS_TAG_BOOL ||
+                                                       JS_TAG_IS_FLOAT64(tag) || tag < 0) {
+                                                is_null = 0;
+                                            }
+                                            if (is_null >= 0) {
+                                                int cond = is_null ^ (int)(cmp_op & 1u);
+                                                int32_t diff = (int8_t)npc[3];
+                                                qjs_wasm_free_ptr_fast(ctx, obj, r);
+                                                sp--;
+                                                if (cond == (int)br_op) {
+                                                    pc = npc + 3 + diff;
+                                                    if (diff <= 0)
+                                                        QJS_POLL_BACKEDGE();
+                                                } else {
+                                                    pc = npc + 4;
+                                                }
+                                                continue;
+                                            }
+                                        }
+                                    } else if ((uint32_t)(nop - OP_if_false8) <= 1u &&
+                                               qjs_wasm_debug_inactive(rt)) {
+                                        int tag = JS_VALUE_GET_TAG(raw);
+                                        int truthy = -1;
+                                        if (tag == JS_TAG_OBJECT) {
+                                            if (!JS_VALUE_GET_OBJ(raw)->is_HTMLDDA)
+                                                truthy = 1;
+                                        } else if (tag == JS_TAG_INT || tag == JS_TAG_BOOL) {
+                                            truthy = JS_VALUE_GET_INT(raw) != 0;
+                                        } else if (tag == JS_TAG_NULL || tag == JS_TAG_UNDEFINED) {
+                                            truthy = 0;
+                                        }
+                                        if (truthy >= 0) {
+                                            uint32_t br_op = nop - OP_if_false8;
+                                            int32_t diff = (int8_t)npc[1];
+                                            qjs_wasm_free_ptr_fast(ctx, obj, r);
+                                            sp--;
+                                            if (truthy == (int)br_op) {
+                                                pc = npc + 1 + diff;
+                                                if (diff <= 0)
+                                                    QJS_POLL_BACKEDGE();
+                                            } else {
+                                                pc = npc + 2;
+                                            }
+                                            continue;
+                                        }
+                                    }
+                                    JSValue val = qjs_wasm_dup_fast(raw);
                                     pc += 4;
                                     qjs_wasm_free_ptr_fast(ctx, obj, r);
                                     sp[-1] = val;

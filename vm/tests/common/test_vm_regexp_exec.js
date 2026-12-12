@@ -219,6 +219,31 @@ for (var byte = 0; byte < 256; ++byte) {
   )
     throw Error("RegExp byte class mismatch at " + byte);
 }
+// A delimiter stops the greedy scan. At end of input it must give the last "a" back.
+for (const [re, delimiters] of [
+  [/^([^/:]*)(a|[/:])/d, "/:"],
+  [/^([^#?]*)(a|[#?])/d, "#?"],
+  [/^([^/;]*)(a|[/;])/d, "/;"],
+  [/^([^AB]*)(a|[AB])/d, "AB"],
+  [/^([^BCD]*)(a|[BCD])/d, "BCD"],
+  [/^([^\x00\x01]*)(a|[\x00\x01])/d, "\x00\x01"],
+  [/^([^\x00\x7f]*)(a|[\x00\x7f])/d, "\x00\x7f"],
+]) {
+  for (let byte = 0; byte < 256; ++byte) {
+    const ch = String.fromCharCode(byte);
+    const input = "x" + ch + "a";
+    const end = delimiters.includes(ch) ? 1 : 2;
+    const match = re.exec(input);
+    if (
+      !match ||
+      match[1] !== input.slice(0, end) ||
+      match[2] !== input[end] ||
+      match.indices[1][1] !== end ||
+      match.indices[2][0] !== end
+    )
+      throw Error("RegExp delimiter capture mismatch for " + re + " at " + byte);
+  }
+}
 print("REGEXP_EXEC_RESULT " + JSON.stringify({ checks: checks, hash: hash }));
 
 if (checks !== 8760 || hash !== 3904843604) throw Error("RegExp exec structural result changed");
