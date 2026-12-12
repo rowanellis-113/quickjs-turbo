@@ -6771,6 +6771,120 @@ static void test_array_find_interrupt_and_root_straightline(void)
     assert(JS_IsException(tr));
     JS_FreeValue(ctx, JS_GetException(ctx));
 
+    /* 3. Zero-closure straightline mutator, template/method helper call tree,
+     * self-recursive guard, and read-only leaf IC warm-up parity. */
+    const char *sl_ext_src =
+        "globalThis.__presses = 0;\n"
+        "globalThis.__press_mutator = () => globalThis.__presses++;\n"
+        "const __PHOTOS = { a: 'imgA', b: 'imgB' };\n"
+        "function __photoUrl(name, size = 'medium') {\n"
+        "  return `https://example.test/${__PHOTOS[name]}?s=${size}`;\n"
+        "}\n"
+        "function __compact(n) {\n"
+        "  return n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n);\n"
+        "}\n"
+        "function __fibRec(n) {\n"
+        "  return n < 2 ? n : __fibRec(n - 1) + __fibRec(n - 2);\n"
+        "}\n"
+        "const __fibClosure = (() => {\n"
+        "  const f = (n) => (n < 2 ? n : f(n - 1) + f(n - 2));\n"
+        "  return f;\n"
+        "})();\n"
+        "globalThis.__row_thunk = (() => {\n"
+        "  let cur = { id: 0, name: 'a', views: 1500 };\n"
+        "  return (id, views) => {\n"
+        "    cur.id = id;\n"
+        "    cur.views = views;\n"
+        "    return `${__photoUrl(cur.name, 'small')}|${__compact(cur.views)}`;\n"
+        "  };\n"
+        "})();\n"
+        "globalThis.__read_field_leaf = (o) => o.x;\n"
+        "globalThis.__loop_mutator = (n) => {\n"
+        "  const f = globalThis.__press_mutator;\n"
+        "  let last = 0;\n"
+        "  for (let i = 0; i < n; i++) last = f();\n"
+        "  return last;\n"
+        "};\n"
+        "globalThis.__fib_check = () => __fibRec(12) + __fibClosure(12);\n"
+        "globalThis.__leaf_obj = { x: 77 };\n"
+        "1;\n";
+    assert(eval_int32(ctx, sl_ext_src, "root_straightline_ext.js") == 1);
+
+    global = JS_GetGlobalObject(ctx);
+    JSValue press_fn = JS_GetPropertyStr(ctx, global, "__press_mutator");
+    JSValue row_thunk = JS_GetPropertyStr(ctx, global, "__row_thunk");
+    JSValue leaf_fn = JS_GetPropertyStr(ctx, global, "__read_field_leaf");
+    JSValue leaf_obj = JS_GetPropertyStr(ctx, global, "__leaf_obj");
+    JSValue loop_mut = JS_GetPropertyStr(ctx, global, "__loop_mutator");
+    JSValue fib_check = JS_GetPropertyStr(ctx, global, "__fib_check");
+    JS_FreeValue(ctx, global);
+
+    for (int i = 0; i < 32; i++) {
+        JSValue pr = JS_Call(ctx, press_fn, JS_UNDEFINED, 0, NULL);
+        assert(!JS_IsException(pr));
+        int32_t pv = -1;
+        assert(JS_ToInt32(ctx, &pv, pr) == 0 && pv == i);
+        JS_FreeValue(ctx, pr);
+
+        JSValue rargs[2] = {JS_NewInt32(ctx, i), JS_NewInt32(ctx, (i & 1) ? 2500 : 420)};
+        JSValue rr = JS_Call(ctx, row_thunk, JS_UNDEFINED, 2, rargs);
+        assert(!JS_IsException(rr));
+        const char *rs = JS_ToCString(ctx, rr);
+        assert(rs != NULL);
+        const char *want = (i & 1) ? "https://example.test/imgA?s=small|2.5k"
+                                   : "https://example.test/imgA?s=small|420";
+        assert(strcmp(rs, want) == 0);
+        JS_FreeCString(ctx, rs);
+        JS_FreeValue(ctx, rr);
+
+        JSValue lr = JS_Call(ctx, leaf_fn, JS_UNDEFINED, 1, &leaf_obj);
+        assert(!JS_IsException(lr));
+        int32_t lv = 0;
+        assert(JS_ToInt32(ctx, &lv, lr) == 0 && lv == 77);
+        JS_FreeValue(ctx, lr);
+    }
+
+    /* Non-poisoning check: calling mutator from a native JS loop after C root calls. */
+    JSValue lcnt = JS_NewInt32(ctx, 100);
+    JSValue lres = JS_Call(ctx, loop_mut, JS_UNDEFINED, 1, &lcnt);
+    assert(!JS_IsException(lres));
+    int32_t last_press = 0;
+    assert(JS_ToInt32(ctx, &last_press, lres) == 0 && last_press == 131);
+    JS_FreeValue(ctx, lres);
+
+    /* Self-recursive functions stay correct across both global and closure bindings. */
+    JSValue fres = JS_Call(ctx, fib_check, JS_UNDEFINED, 0, NULL);
+    assert(!JS_IsException(fres));
+    int32_t fval = 0;
+    assert(JS_ToInt32(ctx, &fval, fres) == 0 && fval == 288);
+    JS_FreeValue(ctx, fres);
+
+    JS_FreeValue(ctx, press_fn);
+    JS_FreeValue(ctx, row_thunk);
+    JS_FreeValue(ctx, leaf_fn);
+    JS_FreeValue(ctx, leaf_obj);
+    JS_FreeValue(ctx, loop_mut);
+    JS_FreeValue(ctx, fib_check);
+
+    /* 4. Small-heap startup growth (< 1 MiB) still reclaims cycles cleanly under Hybrid GC. */
+    const char *small_gc_src =
+        "(() => {\n"
+        "  function makeCycle() {\n"
+        "    const a = { tag: 'small-cycle' };\n"
+        "    const b = { peer: a };\n"
+        "    a.peer = b;\n"
+        "    return new WeakRef(a);\n"
+        "  }\n"
+        "  const wr = makeCycle();\n"
+        "  for (let i = 0; i < 4000; i++) {\n"
+        "    const x = { i, s: 'k' + i };\n"
+        "    const y = { x };\n"
+        "    x.y = y;\n"
+        "  }\n"
+        "  return wr.deref() === undefined ? 1 : 0;\n"
+        "})();\n";
+    assert(eval_int32(ctx, small_gc_src, "small_heap_hybrid_gc.js") == 1);
+
     JS_FreeValue(ctx, sl_fn);
     JS_FreeValue(ctx, loop_fn);
     JS_FreeValue(ctx, throw_fn);
