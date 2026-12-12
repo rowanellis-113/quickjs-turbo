@@ -17,10 +17,9 @@ if(QJS_CONSUMER_TEST_SHARED
     target_link_options(interpreter-installed-consumer-shared PRIVATE "-Wl,--exclude-libs,ALL")
     add_executable(interpreter-installed-consumer-dlopen dlopen_host.c)
     target_link_libraries(interpreter-installed-consumer-dlopen PRIVATE ${CMAKE_DL_LIBS})
-    add_test(
-        NAME installed-shared-dlopen
-        COMMAND interpreter-installed-consumer-dlopen
-                $<TARGET_FILE:interpreter-installed-consumer-shared>)
+    add_test(NAME installed-shared-dlopen
+             COMMAND interpreter-installed-consumer-dlopen
+                     $<TARGET_FILE:interpreter-installed-consumer-shared>)
 endif()
 include(CheckLanguage)
 check_language(CXX)
