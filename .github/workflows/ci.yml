@@ -318,7 +318,7 @@ jobs:
           python3 -B vm/ci/check_sdk_probes.py \
             --build "build/musl-${ARCH}" \
             --sdk "out/sdk-musl-${ARCH}"
-          python3 -c 'import json, os; d = json.load(open(f"build/musl-{os.environ[\"ARCH\"]}/interpreter-backend.json", encoding="utf-8")); assert d["effective"] == os.environ["EXPECTED_BACKEND"], d; print("Verified effective backend:", d["effective"])'
+          python3 -c 'import json, os; arch = os.environ["ARCH"]; d = json.load(open(f"build/musl-{arch}/interpreter-backend.json", encoding="utf-8")); assert d["effective"] == os.environ["EXPECTED_BACKEND"], d; print("Verified effective backend:", d["effective"])'
           CC=gcc CXX=g++ cmake -S vm/tests/common/consumer -B "build/consumer-musl-${ARCH}" -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DQJS_CONSUMER_TEST_SHARED=ON \
