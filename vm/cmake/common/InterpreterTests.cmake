@@ -1184,6 +1184,23 @@ else()
     add_test(NAME interpreter-turbo-api COMMAND interpreter-test-turbo_api)
     set_tests_properties(interpreter-turbo-api PROPERTIES PASS_REGULAR_EXPRESSION "TURBO_API_PASS")
 endif()
+
+add_executable(qjs-bench-nsh-jscall tools/common/bench/nsh_root_jscall_microbench.c)
+target_compile_features(qjs-bench-nsh-jscall PRIVATE c_std_11)
+target_link_libraries(qjs-bench-nsh-jscall PRIVATE quickjs-turbo::qjs)
+if(Python3_EXECUTABLE)
+    add_test(
+        NAME interpreter-bench-nsh-jscall-smoke
+        COMMAND
+            "${Python3_EXECUTABLE}" -B
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/stability/run_stability_test.py"
+            --expect-regex "mount_component" -- ${CMAKE_CROSSCOMPILING_EMULATOR}
+            "$<TARGET_FILE:qjs-bench-nsh-jscall>" --smoke)
+else()
+    add_test(NAME interpreter-bench-nsh-jscall-smoke COMMAND qjs-bench-nsh-jscall --smoke)
+    set_tests_properties(interpreter-bench-nsh-jscall-smoke PROPERTIES PASS_REGULAR_EXPRESSION
+                                                                       "mount_component")
+endif()
 if(Python3_EXECUTABLE
    AND NOT EMSCRIPTEN
    AND NOT CMAKE_SYSTEM_NAME STREQUAL "WASI")

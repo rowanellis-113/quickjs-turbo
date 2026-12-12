@@ -6665,6 +6665,120 @@ static void test_ic_binding_list_and_proto_eviction(void)
     assert(st.live_allocs == 0 && st.live_bytes == 0);
 }
 
+static int af_interrupt_immediate(JSContext *ctx, void *opaque)
+{
+    int *fired = (int *)opaque;
+    (void)ctx;
+    if (fired)
+        (*fired)++;
+    return 1;
+}
+
+static JSValue af_always_false_pred(JSContext *ctx, JSValueConst this_val, int argc,
+                                    JSValueConst *argv)
+{
+    (void)ctx;
+    (void)this_val;
+    (void)argc;
+    (void)argv;
+    return JS_FALSE;
+}
+
+static void test_array_find_interrupt_and_root_straightline(void)
+{
+    F4TrackAlloc st = {0};
+    JSRuntime *rt = JS_NewRuntime2(&f4_track_mf, &st);
+    assert(rt != NULL);
+    JSContext *ctx = JS_NewContext(rt);
+    assert(ctx != NULL);
+
+    /* 1. js_array_find double-free regression: C predicate ensures js_poll_interrupts
+     * fires inside js_array_find after a previous iteration freed a refcount-1 val. */
+    JSValue global = JS_GetGlobalObject(ctx);
+    JSValue pred = JS_NewCFunction(ctx, af_always_false_pred, "pred", 3);
+    assert(!JS_IsException(pred));
+    assert(JS_SetPropertyStr(ctx, global, "__af_pred", pred) >= 0);
+    JS_FreeValue(ctx, global);
+
+    const char *setup = "globalThis.__af_proxy = new Proxy({ length: 12000 }, {\n"
+                        "  get(t, p) { return p === 'length' ? 12000 : { k: String(p) }; }\n"
+                        "});\n"
+                        "1;\n";
+    assert(eval_int32(ctx, setup, "af_setup.js") == 1);
+
+    const char *methods[4] = {
+        "Array.prototype.find.call(__af_proxy, __af_pred);",
+        "Array.prototype.findIndex.call(__af_proxy, __af_pred);",
+        "Array.prototype.findLast.call(__af_proxy, __af_pred);",
+        "Array.prototype.findLastIndex.call(__af_proxy, __af_pred);",
+    };
+    for (int i = 0; i < 4; i++) {
+        int fired = 0;
+        JS_SetInterruptHandler(rt, af_interrupt_immediate, &fired);
+        JSValue r =
+            JS_Eval(ctx, methods[i], strlen(methods[i]), "af_interrupt.js", JS_EVAL_TYPE_GLOBAL);
+        JS_SetInterruptHandler(rt, NULL, NULL);
+        assert(JS_IsException(r));
+        assert(fired >= 1);
+        JS_FreeValue(ctx, JS_GetException(ctx));
+    }
+
+    /* 2. Public JS_Call straightline closure filter + loopy closure parity. */
+    const char *sl_src =
+        "function makeStraight(base) {\n"
+        "  function helper(x) { return x + base; }\n"
+        "  return function(a, b) { return helper(a) + helper(b); };\n"
+        "}\n"
+        "function makeLoop(base) {\n"
+        "  return function(n) {\n"
+        "    let s = base;\n"
+        "    for (let i = 0; i < n; i++) s += i;\n"
+        "    return s;\n"
+        "  };\n"
+        "}\n"
+        "function makeThrowing(tag) {\n"
+        "  return function(x) { if (x < 0) throw new Error(tag); return x + 1; };\n"
+        "}\n"
+        "globalThis.__sl_fn = makeStraight(10);\n"
+        "globalThis.__loop_fn = makeLoop(5);\n"
+        "globalThis.__throw_fn = makeThrowing('boom');\n"
+        "1;\n";
+    assert(eval_int32(ctx, sl_src, "root_straightline.js") == 1);
+
+    global = JS_GetGlobalObject(ctx);
+    JSValue sl_fn = JS_GetPropertyStr(ctx, global, "__sl_fn");
+    JSValue loop_fn = JS_GetPropertyStr(ctx, global, "__loop_fn");
+    JSValue throw_fn = JS_GetPropertyStr(ctx, global, "__throw_fn");
+    JS_FreeValue(ctx, global);
+
+    for (int i = 0; i < 32; i++) {
+        JSValue args[2] = {JS_NewInt32(ctx, i), JS_NewInt32(ctx, i + 1)};
+        JSValue r = JS_Call(ctx, sl_fn, JS_UNDEFINED, 2, args);
+        assert(!JS_IsException(r));
+        int32_t v = 0;
+        assert(JS_ToInt32(ctx, &v, r) == 0 && v == 2 * i + 21);
+        JS_FreeValue(ctx, r);
+
+        JSValue larg[1] = {JS_NewInt32(ctx, 10)};
+        JSValue lr = JS_Call(ctx, loop_fn, JS_UNDEFINED, 1, larg);
+        assert(!JS_IsException(lr));
+        assert(JS_ToInt32(ctx, &v, lr) == 0 && v == 50);
+        JS_FreeValue(ctx, lr);
+    }
+
+    JSValue neg[1] = {JS_NewInt32(ctx, -1)};
+    JSValue tr = JS_Call(ctx, throw_fn, JS_UNDEFINED, 1, neg);
+    assert(JS_IsException(tr));
+    JS_FreeValue(ctx, JS_GetException(ctx));
+
+    JS_FreeValue(ctx, sl_fn);
+    JS_FreeValue(ctx, loop_fn);
+    JS_FreeValue(ctx, throw_fn);
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
+    assert(st.live_allocs == 0 && st.live_bytes == 0);
+}
+
 int main(void)
 {
 #ifdef QJS_DEBUGGER
@@ -6700,6 +6814,7 @@ int main(void)
     test_length_cache_and_plain_indexed_get();
     test_ic_binding_list_and_proto_eviction();
     test_borrowed_field_null_and_branch_fusion();
+    test_array_find_interrupt_and_root_straightline();
     puts("TURBO_API_PASS");
     return 0;
 }

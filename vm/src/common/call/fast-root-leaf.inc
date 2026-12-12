@@ -83,10 +83,19 @@ static SHARED_INLINE bool js_try_fast_borrowed_leaf(JSContext *ctx, JSValueConst
     if (unlikely(check_dump_flag(rt, JS_DUMP_BYTECODE_STEP)))
         return false;
 #endif
-    b = js_frame_target(func);
-    if (!b || (FRAME_KIND(b) & 4) || b->var_ref_count != 0 || b->realm != ctx ||
-        ctx->interrupt_counter <= 2)
+    b = f->u.func.function_bytecode;
+    if (!b || b->func_kind != JS_FUNC_NORMAL || b->is_derived_class_constructor ||
+        (FRAME_KIND(b) & 4) || FRAME_KIND(b) == 2 || b->var_ref_count != 0 || b->realm != ctx)
         return false;
+    if (unlikely(ctx->interrupt_counter <= 2)) {
+        if (rt->interrupt_handler != NULL)
+            return false;
+#ifdef QJS_DEBUGGER
+        if (rt->debugger != NULL)
+            return false;
+#endif
+        ctx->interrupt_counter = JS_INTERRUPT_COUNTER_INIT;
+    }
     if (unlikely(js_check_stack_overflow(rt, (size_t)argc * sizeof(JSValue) + 5280)))
         return false;
 
@@ -165,12 +174,16 @@ static SHARED_INLINE bool js_try_fast_borrowed_leaf(JSContext *ctx, JSValueConst
             if (unlikely(polls >= ctx->interrupt_counter))
                 return false;
             ctx->interrupt_counter -= polls;
+            if (b->closure_var_count == 0 && b->var_count == 0 && !FRAME_KIND(b))
+                (void)js_frame_target(func);
             *out = JS_UNDEFINED;
             return true;
         case OP_return:
             if (unlikely(top < 1 || polls >= ctx->interrupt_counter))
                 return false;
             ctx->interrupt_counter -= polls;
+            if (b->closure_var_count == 0 && b->var_count == 0 && !FRAME_KIND(b))
+                (void)js_frame_target(func);
             *out = js_dup(eval_sp[top - 1]);
             return true;
         case OP_undefined:
@@ -866,4 +879,132 @@ static SHARED_INLINE bool js_try_fast_borrowed_leaf(JSContext *ctx, JSValueConst
         }
     }
     return false;
+}
+
+/* Independent 1-bit cold public/getter root straightline hint in byte_code_buf - 7
+ * (bit 7 = 0x80; bits 0..3 are core flags, bits 4..6 are owned by leaf classification).
+ * Leaves FRAME_KIND(b) untouched so native admission, PublicRoot, JS-to-JS calls,
+ * shared frames, and Array/JSON/Ctor/Call-Forward workers keep their full native paths.
+ * Steady state is O(1):
+ *   - bit 7 set   -> skip heavy cold-root JS_RunFrame immediately
+ *   - bit 7 clear -> if !closure/!var_ref or FRAME_KIND(b) != 0, keep native in O(1)
+ *                    (otherwise classify once; non-skipped functions immediately get
+ *                    FRAME_KIND(b) != 0 from js_frame_validate in js_frame_call_entry).
+ */
+_Static_assert(offsetof(JSFunctionBytecode, byte_code_buf) - offsetof(JSFunctionBytecode, header) ==
+                   24,
+               "JSFunctionBytecode cold-root straightline hint layout");
+
+#define FRAME_ROOT_SL_BYTE(b)                                                                      \
+    (((unsigned char *)(b))[offsetof(JSFunctionBytecode, byte_code_buf) - 7])
+#define FRAME_ROOT_SL_BIT 0x80u
+
+static _Atomic unsigned char js_cold_root_sl_policy;
+
+static no_inline bool js_cold_root_sl_classify(JSFunctionBytecode *b)
+{
+    unsigned char m = atomic_load_explicit(&js_cold_root_sl_policy, memory_order_relaxed);
+    if (unlikely(!m)) {
+        unsigned char expected = 0;
+        m = getenv("QJS_DISABLE_STRAIGHTLINE_FILTER") != NULL ? 2u : 1u;
+        if (!atomic_compare_exchange_strong_explicit(&js_cold_root_sl_policy, &expected, m,
+                                                     memory_order_relaxed, memory_order_relaxed))
+            m = expected;
+    }
+    if (m != 1u || b->byte_code_len <= 0 || b->byte_code_len > 1024 ||
+        b->func_name == JS_ATOM__eval_)
+        return false;
+    const uint8_t *code = b->byte_code_buf;
+    unsigned fclosure_count = 0;
+    bool has_call_or_get = false;
+    bool has_method_call = false;
+    for (int pos = 0, size; pos < b->byte_code_len; pos += size) {
+        uint8_t op = code[pos];
+        if (op >= OP_COUNT)
+            return false;
+        size = js_frame_opcode_sizes[op];
+        if (size == 0 || size > b->byte_code_len - pos)
+            return false;
+        switch (op) {
+        case OP_goto:
+        case OP_if_true:
+        case OP_if_false:
+            if ((int32_t)get_u32(code + pos + 1) < 0)
+                return false;
+            break;
+        case OP_goto16:
+            if ((int16_t)get_u16(code + pos + 1) < 0)
+                return false;
+            break;
+        case OP_goto8:
+        case OP_if_true8:
+        case OP_if_false8:
+            if ((int8_t)code[pos + 1] < 0)
+                return false;
+            break;
+        case OP_fclosure:
+        case OP_fclosure8:
+            fclosure_count++;
+            break;
+        case OP_call_method:
+        case OP_tail_call_method:
+        case OP_call_constructor:
+        case OP_apply:
+            has_method_call = true;
+            has_call_or_get = true;
+            break;
+        case OP_call:
+        case OP_tail_call:
+        case OP_call0:
+        case OP_call1:
+        case OP_call2:
+        case OP_call3:
+        case OP_get_field:
+        case OP_get_field2:
+            has_call_or_get = true;
+            break;
+        default:
+            break;
+        }
+    }
+    if ((b->var_ref_count > 0 && fclosure_count >= 2u && !has_method_call) ||
+        (b->closure_var_count > 0 && (has_call_or_get || fclosure_count > 0u))) {
+        FRAME_ROOT_SL_BYTE(b) |= FRAME_ROOT_SL_BIT;
+        return true;
+    }
+    return false;
+}
+
+static SHARED_INLINE bool js_is_cold_root_straightline_cached(JSValueConst func, int flags)
+{
+    if (unlikely(JS_VALUE_GET_TAG(func) != JS_TAG_OBJECT))
+        return false;
+    JSObject *f = JS_VALUE_GET_OBJ(func);
+    if (f->class_id != JS_CLASS_BYTECODE_FUNCTION)
+        return false;
+    JSFunctionBytecode *b = f->u.func.function_bytecode;
+    if (!b || b->func_kind != JS_FUNC_NORMAL)
+        return false;
+    if (flags == 0 && b->closure_var_count == 0)
+        return false;
+    return (FRAME_ROOT_SL_BYTE(b) & FRAME_ROOT_SL_BIT) != 0;
+}
+
+static SHARED_INLINE bool js_try_skip_cold_root_straightline(JSValueConst func, int flags)
+{
+    if (unlikely(JS_VALUE_GET_TAG(func) != JS_TAG_OBJECT))
+        return false;
+    JSObject *f = JS_VALUE_GET_OBJ(func);
+    if (f->class_id != JS_CLASS_BYTECODE_FUNCTION)
+        return false;
+    JSFunctionBytecode *b = f->u.func.function_bytecode;
+    if (!b || b->func_kind != JS_FUNC_NORMAL)
+        return false;
+    if (flags == 0 && b->closure_var_count == 0)
+        return false;
+    if (FRAME_ROOT_SL_BYTE(b) & FRAME_ROOT_SL_BIT)
+        return true;
+    if ((b->closure_var_count == 0 && b->var_ref_count == 0) || FRAME_KIND(b) != 0)
+        return false;
+    return js_cold_root_sl_classify(b);
 }

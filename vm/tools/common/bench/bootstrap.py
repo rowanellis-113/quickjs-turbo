@@ -37,7 +37,7 @@ import zipfile
 import zlib
 
 ALL_PEERS = ("turbo", "portable", "bellard", "ng")
-ALL_SUITES = ("v8", "micro56", "jetstream", "npm100", "all")
+ALL_SUITES = ("v8", "micro56", "nsh_jscall", "jetstream", "npm100", "all")
 SUITE_SUPPORTED_PEERS: dict[tuple[str, str], tuple[str, ...]] = {
     ("v8", "native"): ("turbo", "portable", "bellard", "ng"),
     ("v8", "wasm"): ("turbo", "portable", "bellard", "ng"),
@@ -45,6 +45,8 @@ SUITE_SUPPORTED_PEERS: dict[tuple[str, str], tuple[str, ...]] = {
     ("jetstream", "wasm"): ("turbo", "portable", "bellard", "ng"),
     ("micro56", "native"): ("turbo", "portable", "ng"),
     ("micro56", "wasm"): ("turbo", "portable", "ng"),
+    ("nsh_jscall", "native"): ("turbo", "portable", "ng"),
+    ("nsh_jscall", "wasm"): ("turbo", "portable", "ng"),
     ("npm100", "native"): ("turbo", "portable", "bellard", "ng"),
     ("npm100", "wasm"): ("turbo", "portable", "bellard", "ng"),
 }
@@ -966,6 +968,168 @@ def build_wasi_peers(
     return expected
 
 
+def _find_peer_static_lib(peer_build_dir: Path) -> Path:
+    """Locate built libqjs.a or qjs.lib inside a peer CMake build tree."""
+    for rel in (
+        "libqjs.a",
+        "qjs.lib",
+        "Release/qjs.lib",
+        "vm/libqjs.a",
+        "vm/qjs.lib",
+        "vm/Release/qjs.lib",
+    ):
+        cand = peer_build_dir / rel
+        if cand.is_file():
+            return cand
+    raise FileNotFoundError(f"Expected static library libqjs.a/qjs.lib in {peer_build_dir}")
+
+
+def build_nsh_jscall_native_peers(
+    repo: Path,
+    cache_dir: Path,
+    build_key: str,
+    peers: list[str],
+    jobs: int,
+    rebuild: bool,
+) -> dict[str, Path]:
+    """Compile nsh_root_jscall_microbench.c against each built native peer's libqjs."""
+    host_os, _ = _host_os_arch()
+    ext = ".exe" if host_os == "windows" else ""
+    env = os.environ.copy()
+    if host_os == "linux":
+        env.setdefault("CC", shutil.which("gcc-13") or shutil.which("cc") or "cc")
+        env.setdefault("CXX", shutil.which("g++-13") or shutil.which("c++") or "c++")
+    use_ninja = bool(shutil.which("ninja")) and (
+        host_os != "windows"
+        or bool(shutil.which("cl") or shutil.which("gcc") or shutil.which("clang"))
+    )
+    root = cache_dir / "builds" / build_key / "native"
+    bin_dir = root / "bin"
+    bench_src = repo / "vm/tools/common/bench/nsh_root_jscall_microbench.c"
+    bench_sha = _sha256_file(bench_src)
+    built: dict[str, Path] = {}
+
+    for peer in peers:
+        peer_lib = _find_peer_static_lib(root / peer)
+        lib_sha = _sha256_file(peer_lib)
+        out_bin = bin_dir / f"nsh-jscall-{peer}{ext}"
+        want_key = hashlib.sha256(
+            json.dumps(
+                {
+                    "peer": peer,
+                    "bench_sha": bench_sha,
+                    "lib_sha": lib_sha,
+                    "use_ninja": use_ninja,
+                    "env_fp": build_env_fingerprint(env),
+                },
+                sort_keys=True,
+                separators=(",", ":"),
+            ).encode("utf-8")
+        ).hexdigest()
+        if not rebuild and _stamp_matches(out_bin, want_key):
+            built[peer] = out_bin
+            continue
+        wrap_src = root / f"nsh-jscall-src-{peer}"
+        wrap_bld = root / f"nsh-jscall-bld-{peer}"
+        if wrap_bld.exists():
+            shutil.rmtree(wrap_bld)
+        wrap_src.mkdir(parents=True, exist_ok=True)
+        wrap_bld.mkdir(parents=True, exist_ok=True)
+        cmake_txt = (
+            "cmake_minimum_required(VERSION 3.16)\n"
+            "project(qjs_nsh_jscall_bench C)\n"
+            f'add_executable(nsh_bench "{bench_src.resolve().as_posix()}")\n'
+            "target_compile_features(nsh_bench PRIVATE c_std_11)\n"
+            f'target_include_directories(nsh_bench PRIVATE "{repo.resolve().as_posix()}")\n'
+            f'target_link_libraries(nsh_bench PRIVATE "{peer_lib.resolve().as_posix()}")\n'
+            "if(UNIX AND NOT APPLE)\n"
+            "  target_link_libraries(nsh_bench PRIVATE m dl pthread)\n"
+            "elseif(APPLE)\n"
+            "  target_link_libraries(nsh_bench PRIVATE m)\n"
+            "endif()\n"
+        )
+        with (wrap_src / "CMakeLists.txt").open("w", encoding="utf-8", newline="\n") as fh:
+            fh.write(cmake_txt)
+        cfg_cmd = ["cmake", "-S", str(wrap_src), "-B", str(wrap_bld)]
+        if use_ninja:
+            cfg_cmd += ["-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release"]
+        elif host_os != "windows":
+            cfg_cmd += ["-DCMAKE_BUILD_TYPE=Release"]
+        _run(cfg_cmd, env=env)
+        bld_cmd = ["cmake", "--build", str(wrap_bld), "--parallel", str(jobs)]
+        if not use_ninja and host_os == "windows":
+            bld_cmd += ["--config", "Release"]
+        _run(bld_cmd, env=env)
+        exe_name = f"nsh_bench{ext}"
+        candidates = [wrap_bld / exe_name, wrap_bld / "Release" / exe_name]
+        produced = next((p for p in candidates if p.is_file()), None)
+        if produced is None:
+            raise RuntimeError(f"Expected nsh_bench binary not found in {candidates}")
+        out_bin.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(produced, out_bin)
+        _write_stamp(out_bin, want_key)
+        built[peer] = out_bin
+    return built
+
+
+def build_nsh_jscall_wasi_peers(
+    repo: Path,
+    cache_dir: Path,
+    build_key: str,
+    peers: list[str],
+    wasi_sdk: Path,
+    rebuild: bool,
+) -> dict[str, Path]:
+    """Compile nsh_root_jscall_microbench.c against each built WASI peer's libqjs.a."""
+    root = cache_dir / "builds" / build_key / "wasi"
+    out_dir = root / "bin"
+    bench_src = repo / "vm/tools/common/bench/nsh_root_jscall_microbench.c"
+    bench_sha = _sha256_file(bench_src)
+    clang = wasi_sdk / ("bin/clang.exe" if sys.platform.startswith("win") else "bin/clang")
+    sysroot = wasi_sdk / "share/wasi-sysroot"
+    built: dict[str, Path] = {}
+
+    for peer in peers:
+        peer_lib = _find_peer_static_lib(root / "build" / peer)
+        lib_sha = _sha256_file(peer_lib)
+        out_wasm = out_dir / f"nsh-jscall-wasm-{peer}.wasm"
+        want_key = hashlib.sha256(
+            json.dumps(
+                {
+                    "peer": peer,
+                    "bench_sha": bench_sha,
+                    "lib_sha": lib_sha,
+                    "wasi_sdk": str(wasi_sdk.resolve()),
+                },
+                sort_keys=True,
+                separators=(",", ":"),
+            ).encode("utf-8")
+        ).hexdigest()
+        if not rebuild and _stamp_matches(out_wasm, want_key):
+            built[peer] = out_wasm
+            continue
+        out_wasm.parent.mkdir(parents=True, exist_ok=True)
+        _run(
+            [
+                str(clang),
+                f"--sysroot={sysroot}",
+                "-std=c11",
+                "-O3",
+                "-DNDEBUG",
+                f"-I{repo}",
+                str(bench_src),
+                str(peer_lib),
+                "-Wl,-z,stack-size=2097152",
+                "-lm",
+                "-o",
+                str(out_wasm),
+            ]
+        )
+        _write_stamp(out_wasm, want_key)
+        built[peer] = out_wasm
+    return built
+
+
 def print_v8_summary(title: str, json_path: Path) -> None:
     data = json.loads(json_path.read_text(encoding="utf-8"))
     v8 = data.get("suites", {}).get("v8", {})
@@ -1074,6 +1238,35 @@ def print_micro56_summary(title: str, json_path: Path) -> None:
     print()
 
 
+def print_nsh_jscall_summary(title: str, json_path: Path) -> None:
+    data = json.loads(json_path.read_text(encoding="utf-8"))
+    nsh = data.get("suites", {}).get("nsh_jscall", {})
+    if not nsh:
+        return
+    ng_rgm = None
+    for k, v in nsh.items():
+        if k.endswith("ng") and isinstance(v, dict):
+            ng_rgm = v.get("median_reactive_geomean_ns")
+            break
+    print(f"\n=== {title} (nsh_jscall, lower ns is better) ===")
+    print(
+        f"{'Engine':<18} {'All GM':>8} {'React GM':>9} {'leaf(0a)':>9} {'loop(0c)':>9} "
+        f"{'thunk(1)':>9} {'get(2)':>8} {'mount(3)':>9} {'vs NG':>7}"
+    )
+    print("-" * 95)
+    for name, row in nsh.items():
+        gm = row.get("median_geomean_ns")
+        rgm = row.get("median_reactive_geomean_ns")
+        c = row.get("cases", {})
+        ratio = f"{(ng_rgm / rgm):.2f}x" if (ng_rgm and rgm) else "-"
+        print(
+            f"{name:<18} {gm:>8.1f} {rgm:>9.1f} {c.get('leaf_floor', 0):>9.1f} "
+            f"{c.get('js_loop_closure_leaf', 0):>9.1f} {c.get('reactive_thunk', 0):>9.1f} "
+            f"{c.get('prop_getter_thunk', 0):>8.1f} {c.get('mount_component', 0):>9.1f} {ratio:>7}"
+        )
+    print()
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(
         description="One-command QuickJS-Turbo benchmark bootstrapper (Native, WASI, Docker)"
@@ -1099,7 +1292,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument(
         "--suite",
         default="micro56",
-        help="Comma list of suites to run: v8, micro56, jetstream, npm100, all (default: micro56)",
+        help="Comma list of suites to run: v8, micro56, nsh_jscall, jetstream, npm100, all (default: micro56)",
     )
     ap.add_argument(
         "--mode",
@@ -1274,6 +1467,7 @@ def main(argv: list[str] | None = None) -> int:
         )
 
     wasi_bins: dict[str, Path] = {}
+    wasi_sdk: Path | None = None
     wasmtime_bin: str | None = None
     if "wasm" in modes:
         wasi_sdk = ensure_wasi_sdk(args.wasi_sdk, cache_dir, allow_download)
@@ -1511,6 +1705,65 @@ def main(argv: list[str] | None = None) -> int:
                 cmd += ["--engine", spec]
             _run(cmd, cwd=repo)
             print_micro56_summary("WebAssembly WASI micro56 (Wasmtime)", out_json)
+
+    if "nsh_jscall" in suites:
+        if "native" in modes:
+            nsh_native_peers = _select_suite_peers("nsh_jscall", "native", native_bins)
+            nsh_bins = build_nsh_jscall_native_peers(
+                repo, cache_dir, build_key, nsh_native_peers, args.jobs, effective_rebuild
+            )
+            engine_specs = [f"{name}={nsh_bins[name]}" for name in nsh_native_peers]
+            out_json = out_dir / "nsh-jscall-native.json"
+            cmd = [
+                sys.executable,
+                "-B",
+                str(run_bench),
+                "--target",
+                native_target,
+                "--suites",
+                "nsh_jscall",
+                "--runs",
+                str(args.runs),
+                "--out",
+                str(out_json),
+            ]
+            if cpu_pin is not None:
+                cmd += ["--cpu", str(cpu_pin)]
+            for spec in engine_specs:
+                cmd += ["--engine", spec]
+            _run(cmd, cwd=repo)
+            print_nsh_jscall_summary("Native nsh_jscall", out_json)
+
+        if "wasm" in modes:
+            assert wasmtime_bin is not None
+            assert wasi_sdk is not None
+            nsh_wasm_peers = _select_suite_peers("nsh_jscall", "wasm", wasi_bins)
+            nsh_wasm_bins = build_nsh_jscall_wasi_peers(
+                repo, cache_dir, build_key, nsh_wasm_peers, wasi_sdk, effective_rebuild
+            )
+            engine_specs = [
+                f"wasm-{name}={wasmtime_bin} {nsh_wasm_bins[name]}" for name in nsh_wasm_peers
+            ]
+            out_json = out_dir / "nsh-jscall-wasm.json"
+            cmd = [
+                sys.executable,
+                "-B",
+                str(run_bench),
+                "--target",
+                native_target,
+                "--suites",
+                "nsh_jscall",
+                "--runs",
+                str(args.runs),
+                "--out",
+                str(out_json),
+            ]
+            if cpu_pin is not None:
+                cmd += ["--cpu", str(cpu_pin)]
+            for spec in engine_specs:
+                cmd += ["--engine", spec]
+            _run(cmd, cwd=repo)
+            print_nsh_jscall_summary("WebAssembly WASI nsh_jscall (Wasmtime)", out_json)
 
     if "npm100" in suites:
         if not args.node:
