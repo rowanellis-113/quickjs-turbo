@@ -1,7 +1,31 @@
 /* QuickJS-Turbo qjs CLI --inspect / --inspect-brk / --inspect-wait helper.
- * Included into generated/cli/qjs.c when QJS_DEBUGGER=ON.
+ * Included into generated/cli/qjs.c. When QJS_DEBUGGER=OFF, emits a clear
+ * diagnostic instead of an opaque "unknown option" error.
  */
 
+#if !defined(QJS_DEBUGGER) || (!defined(__EMSCRIPTEN__) && !defined(__wasi__))
+static int qjs_cli_ascii_ieq(const char *a, const char *b)
+{
+    while (*a && *b) {
+        unsigned char ca = (unsigned char)*a++;
+        unsigned char cb = (unsigned char)*b++;
+        if (ca >= 'A' && ca <= 'Z')
+            ca = (unsigned char)(ca - 'A' + 'a');
+        if (cb >= 'A' && cb <= 'Z')
+            cb = (unsigned char)(cb - 'A' + 'a');
+        if (ca != cb)
+            return 0;
+    }
+    return *a == '\0' && *b == '\0';
+}
+
+static int qjs_cli_env_is_active(const char *val)
+{
+    return val && val[0] && strcmp(val, "0") != 0 && !qjs_cli_ascii_ieq(val, "false");
+}
+#endif
+
+#ifdef QJS_DEBUGGER
 #if !defined(__EMSCRIPTEN__) && !defined(__wasi__)
 static int qjs_cli_parse_inspect_spec(const char *spec, char *host_buf, size_t host_cap,
                                       uint16_t *out_port)
@@ -83,26 +107,6 @@ static int qjs_cli_cdp_poll_cb(void *opaque)
 static int qjs_cli_cdp_keep_alive_cb(void *opaque)
 {
     return QJS_CdpShouldKeepAlive((const QJSCdpSession *)opaque);
-}
-
-static int qjs_cli_ascii_ieq(const char *a, const char *b)
-{
-    while (*a && *b) {
-        unsigned char ca = (unsigned char)*a++;
-        unsigned char cb = (unsigned char)*b++;
-        if (ca >= 'A' && ca <= 'Z')
-            ca = (unsigned char)(ca - 'A' + 'a');
-        if (cb >= 'A' && cb <= 'Z')
-            cb = (unsigned char)(cb - 'A' + 'a');
-        if (ca != cb)
-            return 0;
-    }
-    return *a == '\0' && *b == '\0';
-}
-
-static int qjs_cli_env_is_active(const char *val)
-{
-    return val && val[0] && strcmp(val, "0") != 0 && !qjs_cli_ascii_ieq(val, "false");
 }
 #endif /* !__EMSCRIPTEN__ && !__wasi__ */
 
@@ -201,3 +205,48 @@ static void qjs_cli_inspect_stop(JSRuntime *rt, QJSCdpSession **psession)
     *psession = NULL;
 #endif
 }
+#else  /* !QJS_DEBUGGER */
+static int qjs_cli_inspect_start(JSRuntime *rt, JSContext *ctx, int inspect_mode, int inspect_brk,
+                                 int inspect_wait, const char *inspect_spec,
+                                 const char *target_title, const char *target_url,
+                                 void **out_session)
+{
+    const char *env_brk;
+    const char *env_ins;
+    const char *env_name = NULL;
+
+    (void)rt;
+    (void)ctx;
+    (void)inspect_spec;
+    (void)target_title;
+    (void)target_url;
+    if (out_session)
+        *out_session = NULL;
+    if (inspect_mode) {
+        const char *flag =
+            inspect_brk ? "--inspect-brk" : (inspect_wait ? "--inspect-wait" : "--inspect");
+        fprintf(stderr, "qjs: '%s' requires a build configured with -DQJS_DEBUGGER=ON\n", flag);
+        return -1;
+    }
+    env_brk = getenv("QJS_INSPECT_BRK");
+    env_ins = getenv("QJS_INSPECT");
+    if (qjs_cli_env_is_active(env_brk))
+        env_name = "QJS_INSPECT_BRK";
+    else if (qjs_cli_env_is_active(env_ins))
+        env_name = "QJS_INSPECT";
+    if (env_name) {
+        fprintf(stderr,
+                "qjs: %s requires a build configured with -DQJS_DEBUGGER=ON "
+                "(continuing without inspector)\n",
+                env_name);
+    }
+    return 0;
+}
+
+static void qjs_cli_inspect_stop(JSRuntime *rt, void **psession)
+{
+    (void)rt;
+    if (psession)
+        *psession = NULL;
+}
+#endif /* QJS_DEBUGGER */

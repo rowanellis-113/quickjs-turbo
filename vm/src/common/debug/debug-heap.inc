@@ -273,6 +273,22 @@ static int qjs_dbg_heap_ids_rehash(QJSDebugHost *host, uint32_t new_cap)
     return 0;
 }
 
+static int qjs_hs_grow_u32_cap(uint32_t cur, uint32_t init_cap, size_t elem_size, uint32_t *out_cap)
+{
+    uint32_t ncap;
+    if (cur == 0) {
+        ncap = init_cap;
+    } else {
+        if (cur > UINT32_MAX / 2u)
+            return -1;
+        ncap = cur * 2u;
+    }
+    if (elem_size > 0 && (size_t)ncap > SIZE_MAX / elem_size)
+        return -1;
+    *out_cap = ncap;
+    return 0;
+}
+
 static uint64_t qjs_dbg_heap_id_assign(QJSDebugHost *host, const void *ptr, uint8_t kind,
                                        uint16_t class_id)
 {
@@ -284,10 +300,15 @@ static uint64_t qjs_dbg_heap_id_assign(QJSDebugHost *host, const void *ptr, uint
     if (host->next_heap_obj_id < QJS_HS_FIRST_PERSISTENT_ID)
         host->next_heap_obj_id = QJS_HS_FIRST_PERSISTENT_ID;
     if (host->heap_id_cap == 0 ||
-        (host->heap_id_len + host->heap_id_tombstones + 1u) * 10u >= host->heap_id_cap * 7u) {
+        ((uint64_t)host->heap_id_len + (uint64_t)host->heap_id_tombstones + 1u) * 10u >=
+            (uint64_t)host->heap_id_cap * 7u) {
         uint32_t ncap = host->heap_id_cap ? host->heap_id_cap : 256u;
-        if (host->heap_id_cap != 0 && (host->heap_id_len + 1u) * 10u >= host->heap_id_cap * 5u)
-            ncap = host->heap_id_cap * 2u;
+        if (host->heap_id_cap != 0 &&
+            ((uint64_t)host->heap_id_len + 1u) * 10u >= (uint64_t)host->heap_id_cap * 5u) {
+            if (qjs_hs_grow_u32_cap(host->heap_id_cap, 256u, sizeof(QJSDebugHeapIdEntry), &ncap) <
+                0)
+                return 0;
+        }
         if (qjs_dbg_heap_ids_rehash(host, ncap) < 0)
             return 0;
     }
@@ -709,18 +730,30 @@ static void qjs_hs_eb_put(QjsHsEscBuf *eb, const char *s, size_t n)
 {
     if (eb->err || n == 0)
         return;
-    if (eb->len + n + 1 > eb->cap) {
-        size_t ncap = eb->cap ? eb->cap * 2 : 128;
-        char *nd;
-        while (ncap < eb->len + n + 1)
-            ncap *= 2;
-        nd = (char *)qjs_hs_realloc(eb->ledger, eb->data, eb->cap, ncap);
-        if (!nd) {
-            eb->err = 1;
-            return;
+    if (n > SIZE_MAX - eb->len - 1u) {
+        eb->err = 1;
+        return;
+    }
+    {
+        size_t need = eb->len + n + 1u;
+        if (need > eb->cap) {
+            size_t ncap = eb->cap ? eb->cap : 128u;
+            char *nd;
+            while (ncap < need) {
+                if (ncap > SIZE_MAX / 2u) {
+                    ncap = need;
+                    break;
+                }
+                ncap *= 2u;
+            }
+            nd = (char *)qjs_hs_realloc(eb->ledger, eb->data, eb->cap, ncap);
+            if (!nd) {
+                eb->err = 1;
+                return;
+            }
+            eb->data = nd;
+            eb->cap = ncap;
         }
-        eb->data = nd;
-        eb->cap = ncap;
     }
     memcpy(eb->data + eb->len, s, n);
     eb->len += n;
@@ -864,10 +897,14 @@ static uint32_t qjs_hs_intern_escaped(struct QjsHsBuilder *b, const char *esc, s
         len = 0;
     }
     h = qjs_hs_fnv1a(esc, len);
-    if (b->str_hash_cap == 0 || (b->str_len + 1u) * 10u >= b->str_hash_cap * 7u) {
-        uint32_t ncap = b->str_hash_cap ? b->str_hash_cap * 2u : 512u;
-        if (qjs_hs_str_rehash(b, ncap) < 0)
+    if (b->str_hash_cap == 0 ||
+        ((uint64_t)b->str_len + 1u) * 10u >= (uint64_t)b->str_hash_cap * 7u) {
+        uint32_t ncap;
+        if (qjs_hs_grow_u32_cap(b->str_hash_cap, 512u, sizeof(uint32_t), &ncap) < 0 ||
+            qjs_hs_str_rehash(b, ncap) < 0) {
+            b->oom = 1;
             return 0;
+        }
     }
     mask = b->str_hash_cap - 1u;
     slot = (uint32_t)h & mask;
@@ -880,9 +917,14 @@ static uint32_t qjs_hs_intern_escaped(struct QjsHsBuilder *b, const char *esc, s
         slot = (slot + 1u) & mask;
     }
     if (b->str_len == b->str_cap) {
-        uint32_t ncap = b->str_cap ? b->str_cap * 2u : 256u;
-        QjsHsStrEntry *ns = (QjsHsStrEntry *)qjs_hs_realloc(
-            &b->ledger, b->strs, (size_t)b->str_cap * sizeof(*ns), (size_t)ncap * sizeof(*ns));
+        uint32_t ncap;
+        QjsHsStrEntry *ns;
+        if (qjs_hs_grow_u32_cap(b->str_cap, 256u, sizeof(*ns), &ncap) < 0) {
+            b->oom = 1;
+            return 0;
+        }
+        ns = (QjsHsStrEntry *)qjs_hs_realloc(&b->ledger, b->strs, (size_t)b->str_cap * sizeof(*ns),
+                                             (size_t)ncap * sizeof(*ns));
         if (!ns) {
             b->oom = 1;
             return 0;
@@ -1032,10 +1074,13 @@ static void qjs_hs_ptr_insert(struct QjsHsBuilder *b, const void *ptr, uint8_t k
     uint64_t hk;
     if (b->oom || !ptr)
         return;
-    if (b->ptr_cap == 0 || (b->ptr_len + 1u) * 10u >= b->ptr_cap * 7u) {
-        uint32_t ncap = b->ptr_cap ? b->ptr_cap * 2u : 1024u;
-        if (qjs_hs_ptr_rehash(b, ncap) < 0)
+    if (b->ptr_cap == 0 || ((uint64_t)b->ptr_len + 1u) * 10u >= (uint64_t)b->ptr_cap * 7u) {
+        uint32_t ncap;
+        if (qjs_hs_grow_u32_cap(b->ptr_cap, 1024u, sizeof(*b->ptr_slots), &ncap) < 0 ||
+            qjs_hs_ptr_rehash(b, ncap) < 0) {
+            b->oom = 1;
             return;
+        }
     }
     mask = b->ptr_cap - 1u;
     hk = qjs_hs_hash_u64((uint64_t)(uintptr_t)ptr ^ ((uint64_t)kind << 56));
@@ -1059,9 +1104,14 @@ static uint32_t qjs_hs_add_node(struct QjsHsBuilder *b, uint8_t type, uint8_t ki
     if (b->oom || b->aborted)
         return UINT32_MAX;
     if (b->node_len == b->node_cap) {
-        uint32_t ncap = b->node_cap ? b->node_cap * 2u : 512u;
-        QjsHsNode *nn = (QjsHsNode *)qjs_hs_realloc(
-            &b->ledger, b->nodes, (size_t)b->node_cap * sizeof(*nn), (size_t)ncap * sizeof(*nn));
+        uint32_t ncap;
+        QjsHsNode *nn;
+        if (qjs_hs_grow_u32_cap(b->node_cap, 512u, sizeof(*nn), &ncap) < 0) {
+            b->oom = 1;
+            return UINT32_MAX;
+        }
+        nn = (QjsHsNode *)qjs_hs_realloc(&b->ledger, b->nodes, (size_t)b->node_cap * sizeof(*nn),
+                                         (size_t)ncap * sizeof(*nn));
         if (!nn) {
             b->oom = 1;
             return UINT32_MAX;
@@ -1098,9 +1148,14 @@ static void qjs_hs_add_edge(struct QjsHsBuilder *b, uint32_t from_node, uint8_t 
     if (b->oom || b->aborted || from_node >= b->node_len || to_node >= b->node_len)
         return;
     if (b->edge_len == b->edge_cap) {
-        uint32_t ncap = b->edge_cap ? b->edge_cap * 2u : 1024u;
-        QjsHsEdge *ne = (QjsHsEdge *)qjs_hs_realloc(
-            &b->ledger, b->edges, (size_t)b->edge_cap * sizeof(*ne), (size_t)ncap * sizeof(*ne));
+        uint32_t ncap;
+        QjsHsEdge *ne;
+        if (qjs_hs_grow_u32_cap(b->edge_cap, 1024u, sizeof(*ne), &ncap) < 0) {
+            b->oom = 1;
+            return;
+        }
+        ne = (QjsHsEdge *)qjs_hs_realloc(&b->ledger, b->edges, (size_t)b->edge_cap * sizeof(*ne),
+                                         (size_t)ncap * sizeof(*ne));
         if (!ne) {
             b->oom = 1;
             return;
@@ -1708,9 +1763,11 @@ static void qjs_hs_extract_object_edges(struct QjsHsBuilder *b, uint32_t from_id
                         b->oom = 1;
                         return;
                     }
+                    uint32_t ab_sz =
+                        (abuf->byte_length > UINT32_MAX) ? UINT32_MAX : (uint32_t)abuf->byte_length;
                     bn = qjs_hs_add_node(b, QJS_HS_NODE_NATIVE, QJS_HS_KIND_NATIVE_BUF,
-                                         qjs_hs_intern_cstr(b, "ArrayBufferData"), id,
-                                         (uint32_t)abuf->byte_length, abuf->data);
+                                         qjs_hs_intern_cstr(b, "ArrayBufferData"), id, ab_sz,
+                                         abuf->data);
                 }
                 if (bn != UINT32_MAX)
                     qjs_hs_add_edge(b, from_idx, QJS_HS_EDGE_INTERNAL,

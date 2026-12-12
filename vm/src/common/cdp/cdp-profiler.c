@@ -667,6 +667,8 @@ static int cdp_take_heap_snapshot_common(QJSCdpSession *s, const CdpJsonVal *par
     QJSDebugHeapSnapshotOptions opts;
     CdpHeapStreamCtx hc;
     int rc;
+    if (!s || !s->ctx)
+        return -1;
     memset(&opts, 0, sizeof(opts));
     opts.struct_size = (uint32_t)sizeof(opts);
     opts.report_progress = cdp_json_get_bool(params, "reportProgress", 0) ? 1u : 0u;
@@ -679,8 +681,6 @@ static int cdp_take_heap_snapshot_common(QJSCdpSession *s, const CdpJsonVal *par
         opts.should_abort = s->embedder_hooks.should_abort_snapshot;
         opts.abort_opaque = s->embedder_opaque;
     }
-    if (!s || !s->ctx)
-        return -1;
     memset(&hc, 0, sizeof(hc));
     hc.s = s;
     cdp_sb_init(&hc.raw);

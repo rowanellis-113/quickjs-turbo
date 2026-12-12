@@ -3327,10 +3327,52 @@ JS_EXTERN int QJS_DebugSetFrameVar(JSContext *ctx, uint32_t frame_idx, int scope
             }
         }
 
-        /* Global scope (always mutates target frame's Realm, never caller ctx). */
+        /* Global scope (always mutates target frame's Realm, never caller ctx).
+         * Isolate exceptions & re-entrant debugger eval state (matching QJS_DebugCallIsolated)
+         * so read-only globals or throwing setters never leak TypeError or clobber a paused
+         * exception. */
         if (scope_number == cur_scope) {
+            JSRuntime *frame_rt = frame_ctx->rt;
+            QJSDebugHost *dbg_host = NULL;
+            QJSDebugSession *eval_session = NULL;
+            QJSDebugEvalGuard guard;
+            JSValue saved_exc;
+            JSValue saved_bt;
+            bool saved_in_bt;
+
+            if (qjs_debug_session_active(frame_rt)) {
+                dbg_host = frame_rt->debugger;
+                eval_session = dbg_host->head.active_session;
+                eval_session->eval_ref_count++;
+                eval_session->in_debug_eval++;
+                if (eval_session->in_debug_eval == 1 && eval_session->signal)
+                    qjs_dbg_store_release(&eval_session->signal->abort_eval, 0u);
+                guard.prev = dbg_host->head.eval_top;
+                guard.session = eval_session;
+                dbg_host->head.eval_top = &guard;
+            }
+
+            saved_exc = frame_rt->current_exception;
+            frame_rt->current_exception = JS_UNINITIALIZED;
+            saved_bt = frame_ctx->error_back_trace;
+            frame_ctx->error_back_trace = JS_UNDEFINED;
+            saved_in_bt = frame_rt->in_build_stack_trace;
+            frame_rt->in_build_stack_trace = false;
+
             if (JS_SetProperty(frame_ctx, frame_ctx->global_obj, atom, js_dup(new_val)) >= 0)
                 ret = 0;
+
+            JS_FreeValueRT(frame_rt, frame_ctx->error_back_trace);
+            frame_ctx->error_back_trace = saved_bt;
+            frame_rt->in_build_stack_trace = saved_in_bt;
+            JS_FreeValueRT(frame_rt, frame_rt->current_exception);
+            frame_rt->current_exception = saved_exc;
+
+            if (eval_session) {
+                dbg_host->head.eval_top = guard.prev;
+                eval_session->in_debug_eval--;
+                qjs_dbg_session_release(frame_rt, eval_session);
+            }
         }
     done:
         JS_FreeAtom(frame_ctx, atom);
