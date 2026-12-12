@@ -6867,22 +6867,21 @@ static void test_array_find_interrupt_and_root_straightline(void)
     JS_FreeValue(ctx, fib_check);
 
     /* 4. Small-heap startup growth (< 1 MiB) still reclaims cycles cleanly under Hybrid GC. */
-    const char *small_gc_src =
-        "(() => {\n"
-        "  function makeCycle() {\n"
-        "    const a = { tag: 'small-cycle' };\n"
-        "    const b = { peer: a };\n"
-        "    a.peer = b;\n"
-        "    return new WeakRef(a);\n"
-        "  }\n"
-        "  const wr = makeCycle();\n"
-        "  for (let i = 0; i < 4000; i++) {\n"
-        "    const x = { i, s: 'k' + i };\n"
-        "    const y = { x };\n"
-        "    x.y = y;\n"
-        "  }\n"
-        "  return wr.deref() === undefined ? 1 : 0;\n"
-        "})();\n";
+    const char *small_gc_src = "(() => {\n"
+                               "  function makeCycle() {\n"
+                               "    const a = { tag: 'small-cycle' };\n"
+                               "    const b = { peer: a };\n"
+                               "    a.peer = b;\n"
+                               "    return new WeakRef(a);\n"
+                               "  }\n"
+                               "  const wr = makeCycle();\n"
+                               "  for (let i = 0; i < 4000; i++) {\n"
+                               "    const x = { i, s: 'k' + i };\n"
+                               "    const y = { x };\n"
+                               "    x.y = y;\n"
+                               "  }\n"
+                               "  return wr.deref() === undefined ? 1 : 0;\n"
+                               "})();\n";
     assert(eval_int32(ctx, small_gc_src, "small_heap_hybrid_gc.js") == 1);
 
     JS_FreeValue(ctx, sl_fn);
