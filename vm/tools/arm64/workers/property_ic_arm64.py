@@ -685,7 +685,7 @@ def _specialize_property_ic(text):
     cmp w13, #ARM_OP_get_field
     b.eq .Lfast_borrow_gf_chain
     cmp w13, #ARM_OP_get_field2
-    b.ne .Lfast_borrow_gf_chk_br
+    b.ne .Lfast_borrow_gf_chk_null_obj
     ldur w9, [x8, #ARM_REF_COUNT_OFFSET]
     add w9, w9, #1
     stur w9, [x8, #ARM_REF_COUNT_OFFSET]
@@ -756,7 +756,7 @@ def _specialize_property_ic(text):
 .Lfast_borrow_gf_chk_br:
     sub w14, w13, #ARM_OP_if_false8
     cmp w14, #1
-    b.hi .Lfast_borrow_gf_chk_null_obj
+    b.hi .Lfast_borrow_gf_chk_pf
     tst w12, #2
     b.eq .Lfast_borrow_gf_commit
     cmn x16, #1
@@ -797,7 +797,7 @@ def _specialize_property_ic(text):
     b .Lfast_borrow_gf_br_jump
 .Lfast_borrow_gf_chk_null_obj:
     cmp w13, #ARM_OP_null
-    b.ne .Lfast_borrow_gf_chk_pf
+    b.ne .Lfast_borrow_gf_chk_br
     tst w12, #2
     b.eq .Lfast_borrow_gf_commit
     ldrb w14, [x20, #6]

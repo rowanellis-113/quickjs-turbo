@@ -339,16 +339,34 @@ static no_inline intptr_t FRAME_RE_EXEC_NAME(REExecContext *s, uint8_t **capture
                             unsigned n = get_u16(pc + 1);
                             if (val == 8 + 4 * n) {
                                 const uint8_t *first = cptr;
-                                while (cptr < cbuf_end) {
-                                    unsigned i = 0;
-                                    c = *cptr;
-                                    while (i < n && c > get_u16(pc + 5 + 4 * i))
-                                        i++;
-                                    if (i == n || c < get_u16(pc + 3 + 4 * i))
-                                        break;
-                                    cptr++;
-                                    if (lre_poll_timeout(s))
-                                        return LRE_RET_TIMEOUT;
+                                uint8_t delim1, delim2;
+                                if (lre_ascii_delimiters8(pc + 3, n, &delim1, &delim2)) {
+                                    /* No interrupt is due within this input suffix. */
+                                    if (cbuf_end - cptr < s->interrupt_counter) {
+                                        while (cptr < cbuf_end && *cptr != delim1 &&
+                                               *cptr != delim2)
+                                            cptr++;
+                                        s->interrupt_counter -= (int)(cptr - first);
+                                    } else {
+                                        while (cptr < cbuf_end && *cptr != delim1 &&
+                                               *cptr != delim2) {
+                                            cptr++;
+                                            if (lre_poll_timeout(s))
+                                                return LRE_RET_TIMEOUT;
+                                        }
+                                    }
+                                } else {
+                                    while (cptr < cbuf_end) {
+                                        unsigned i = 0;
+                                        c = *cptr;
+                                        while (i < n && c > get_u16(pc + 5 + 4 * i))
+                                            i++;
+                                        if (i == n || c < get_u16(pc + 3 + 4 * i))
+                                            break;
+                                        cptr++;
+                                        if (lre_poll_timeout(s))
+                                            return LRE_RET_TIMEOUT;
+                                    }
                                 }
                                 if (cptr != first) {
                                     int slots = cptr - first > 1 ? 6 : 3;
