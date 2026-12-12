@@ -2,18 +2,18 @@
 
 # ⚡ QuickJS-Turbo
 
-**`V8 --jitless` speed in a QuickJS-sized binary.**<br>
+**Still QuickJS-NG. V8 jitless-class speed. QuickJS-class memory footprint.**<br>
 <sub>Focused on performance &amp; developer experience; ECMAScript standards &amp; compatibility track upstream QuickJS-NG directly.</sub>
 
 [![CI](https://github.com/rowanellis-113/quickjs-turbo/actions/workflows/ci.yml/badge.svg)](https://github.com/rowanellis-113/quickjs-turbo/actions/workflows/ci.yml)
 [![Test262](https://github.com/rowanellis-113/quickjs-turbo/actions/workflows/test262.yml/badge.svg)](https://github.com/rowanellis-113/quickjs-turbo/actions/workflows/test262.yml)
 [![Stability](https://img.shields.io/github/actions/workflow/status/rowanellis-113/quickjs-turbo/stability.yml?branch=main&label=stability)](https://github.com/rowanellis-113/quickjs-turbo/actions/workflows/stability.yml)
 [![Fuzz CI](https://img.shields.io/github/actions/workflow/status/rowanellis-113/quickjs-turbo/optimization.yml?branch=main&label=fuzz)](https://github.com/rowanellis-113/quickjs-turbo/actions/workflows/optimization.yml)
-[![Release](https://img.shields.io/github/v/release/rowanellis-113/quickjs-turbo?include_prereleases&label=release)](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.12)
+[![Release](https://img.shields.io/github/v/release/rowanellis-113/quickjs-turbo?include_prereleases&label=release)](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.13)
 [![Benchmarks](https://img.shields.io/badge/benchmarks-perf--site-f59e0b)](https://rowanellis-113.github.io/quickjs-turbo/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-[How it works](#how-it-works) · [Benchmarks](https://rowanellis-113.github.io/quickjs-turbo/#platforms) · [Quick Start](#quick-start) · [Reproduce Benchmarks](#reproduce-benchmarks) · [Docs](docs/docs/quickjs-turbo.md) · [SDKs (`v0.17.0-turbo.12`)](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.12)
+[How it works](#how-it-works) · [Benchmarks](https://rowanellis-113.github.io/quickjs-turbo/#platforms) · [Quick Start](#quick-start) · [Reproduce Benchmarks](#reproduce-benchmarks) · [Docs](docs/docs/quickjs-turbo.md) · [SDKs (`v0.17.0-turbo.13`)](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.13)
 
 </div>
 
@@ -39,50 +39,50 @@ Same-host release comparison against `Node --jitless`, Bellard QuickJS, and stoc
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="vm/docs/architecture/common/assets/bench-native-dark.svg" />
     <source media="(prefers-color-scheme: light)" srcset="vm/docs/architecture/common/assets/bench-native-light.svg" />
-    <img alt="QuickJS-Turbo v0.17.0-turbo.12 Linux x86-64 Benchmarks" src="vm/docs/architecture/common/assets/bench-native-dark.svg" width="100%" />
+    <img alt="QuickJS-Turbo v0.17.0-turbo.13 Linux x86-64 Benchmarks" src="vm/docs/architecture/common/assets/bench-native-dark.svg" width="100%" />
   </picture>
 </a>
 
 <details>
 <summary>Full benchmark numbers (Linux x86-64, all 8 platforms &amp; whole-bundle compile memory)</summary>
 
-**Linux x86-64 (v0.17.0-turbo.12 · `fac9250c`, Ryzen 3 3300X, GCC 13)**
+**Linux x86-64 (v0.17.0-turbo.13 · `4f390cbd`, Ryzen 3 3300X, GCC 13)**
 
 | Engine | V8-v7 ↑ | micro56 ↓ | JS-17 ms ↓ | RSS MiB ↓ |
 | --- | ---: | ---: | ---: | ---: |
-| QuickJS-Turbo (turbo.12) | 2,388.2 | 35.35 | 126.41 | 172.1 |
-| `Node v24.13.0 --jitless` | 2,362.9 | 36.58 | 115.46 | 462.8 |
-| Bellard QuickJS 2026-06-04 | 1,444.0 | 55.86 | 190.70 | 146.1 |
-| QuickJS-NG 0.17.0 | 1,163.0 | 61.68 | 221.88 | 154.6 |
+| QuickJS-Turbo (turbo.13) | 2,430.4 | 35.30 | 125.45 | 172.0 |
+| `Node v24.13.0 --jitless` | 2,335.8 | 38.50 | 117.04 | 463.0 |
+| Bellard QuickJS 2026-06-04 | 1,447.7 | 55.59 | 190.25 | 146.0 |
+| QuickJS-NG 0.17.0 | 1,167.5 | 61.63 | 221.26 | 154.6 |
 
 **x86-64 — AMD Ryzen 3 3300X (CPU 2)**
 
 | Platform | V8-v7 ↑ | micro56 ↓ | JS-17 ms ↓ | RSS MiB ↓ | vs Node |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Linux x86-64 (GCC 13) | 2,388.2 | 35.35 | 126.41 | 172.1 | 101.1% |
-| Windows x64 MinGW (GCC 13.1) | 2,395.7 | 35.65 | 123.83 | 205.5 | 100.1% |
-| Windows x64 MSVC (19.50 `/MT`) | 2,245.0 | 38.26 | 133.34 | 204.7 | 93.9% |
+| Linux x86-64 (GCC 13) | 2,430.4 | 35.30 | 125.45 | 172.0 | 104.0% |
+| Windows x64 MinGW (GCC 13.1) | 2,338.6 | 36.17 | 128.58 | 205.5 | 98.2% |
+| Windows x64 MSVC (19.50 `/MT`) | 2,255.8 | 38.33 | 133.16 | 205.4 | 94.4% |
 
 **ARM64 — AWS Graviton2 (CPU 1)**
 
 | Platform | V8-v7 ↑ | micro56 ↓ | JS-17 ms ↓ | RSS MiB ↓ | vs Peer |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Linux ARM64 (GCC 13) | 1,354.6 | 55.61 | 207.65 | 171.7 | 98.5% Node |
-| Android arm64-v8a\* (Bionic) | 1,327.4 | 49.92 | 221.07 | 173.3 | 1.88× NG |
+| Linux ARM64 (GCC 13) | 1,371.9 | 56.09 | 202.77 | 171.7 | 99.7% Node |
+| Android arm64-v8a\* (Bionic) | 1,332.5 | 50.40 | 223.77 | 173.1 | 1.88× NG |
 
-**macOS x86-64 — Intel Core i5-7360U (MacBookPro14,1, `fac9250c`, `turbo.12`, idle full-clock)**
-
-| Platform | V8-v7 ↑ | micro56 ↓ | JS-17 ms ↓ | RSS MiB ↓ | vs Node |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| macOS x86-64 (Clang 15.0) | 2,093.3 | 44.28 | 148.54 | 188.8 | 95.2% |
-
-**macOS ARM64 — Apple M1 (iMac21,2, `fac9250c`, `turbo.12`, P-core locked)**
+**macOS x86-64 — Intel Core i5-7360U (MacBookPro14,1, `d5c5e44f`, `turbo.13`, idle full-clock)**
 
 | Platform | V8-v7 ↑ | micro56 ↓ | JS-17 ms ↓ | RSS MiB ↓ | vs Node |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| macOS ARM64 (Clang 14.0) | 3,454.5 | 21.38 | 79.43 | 163.3 | 109.0% |
+| macOS x86-64 (Clang 15.0) | 2,106.5 | 44.44 | 146.72 | 185.6 | 95.9% |
 
-<sub>\* `fac9250c` static Bionic on Graviton2 (16 KiB `PT_LOAD`, `typescript-octane` peak RSS `136.9 MiB`) · WebAssembly (`wasm32`) numbers are in the WebAssembly section below.</sub>
+**macOS ARM64 — Apple M1 (iMac21,2, `4f390cbd`, `turbo.13`, P-core locked)**
+
+| Platform | V8-v7 ↑ | micro56 ↓ | JS-17 ms ↓ | RSS MiB ↓ | vs Node |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| macOS ARM64 (Clang 14.0) | 3,468.0 | 21.40 | 78.46 | 163.3 | 109.3% |
+
+<sub>\* `4f390cbd` static Bionic on Graviton2 (16 KiB `PT_LOAD`, `typescript-octane` peak RSS `136.6 MiB`) · WebAssembly (`wasm32`) numbers are in the WebAssembly section below.</sub>
 
 **Whole-bundle compile heap (Linux x86-64, post-`std.gc()`)**
 
@@ -94,7 +94,7 @@ Same-host release comparison against `Node --jitless`, Bellard QuickJS, and stoc
 
 </details>
 
-[Full turbo.12 report & hashes](vm/docs/benchmarks/turbo.12/BENCHMARK-turbo.12.md) · [Audit & CI summary](vm/docs/benchmarks/turbo.12/AUDIT-SUMMARY-turbo.12.md) · [Reproduce locally](#reproduce-benchmarks) · [Interactive charts ↗](https://rowanellis-113.github.io/quickjs-turbo/#platforms)
+[Full turbo.13 report & hashes](vm/docs/benchmarks/turbo.13/BENCHMARK-turbo.13.md) · [Audit & CI summary](vm/docs/benchmarks/turbo.13/AUDIT-SUMMARY-turbo.13.md) · [Reproduce locally](#reproduce-benchmarks) · [Interactive charts ↗](https://rowanellis-113.github.io/quickjs-turbo/#platforms)
 
 ## WebAssembly · `WASM32_TURBO`
 
@@ -111,14 +111,14 @@ Run QuickJS inside Wasmtime, Node WASI, or browser sandboxes with a dedicated We
 <details>
 <summary>Full WebAssembly numbers &amp; WASI build commands</summary>
 
-**AMD Ryzen 3 3300X (`fac9250c`) · Node v24 / Wasmtime 48 · Size: `-Oz`+gz · Linear peak: V8 / JSON**
+**AMD Ryzen 3 3300X (`4f390cbd`) · Node v24 / Wasmtime 48 · Size: `-Oz`+gz · Linear peak: V8 / JSON**
 
 | Engine | V8-v7 ↑ | JS-11 ms ↓ | Size KiB ↓ | Linear MiB ↓ |
 | --- | ---: | ---: | ---: | ---: |
-| **WASM32_TURBO** | **1,279.0 / 1,042.0** | **162.30 / 180.87** | **513.5** | **95.25 / 70.88** |
-| PORTABLE | 1,200.0 / 930.0 | 171.52 / 194.93 | 499.4 | 95.00 / 70.62 |
-| Bellard 260604 | 923.0 / 796.0 | 217.32 / 247.25 | 316.9\* | 127.88 / 67.88 |
-| QuickJS-NG 0.17 | 924.0 / 755.0 | 232.03 / 261.27 | 381.8 | 94.81 / 80.00 |
+| **WASM32_TURBO** | **1,264.0 / 1,041.0** | **162.48 / 180.01** | **515.1** | **95.25 / 70.88** |
+| PORTABLE | 1,169.0 / 933.0 | 169.18 / 194.13 | 500.3 | 95.00 / 70.62 |
+| Bellard 260604 | 933.0 / 799.0 | 213.98 / 246.01 | 316.9\* | 127.81 / 67.88 |
+| QuickJS-NG 0.17 | 925.0 / 754.0 | 229.39 / 260.29 | 381.8 | 94.81 / 80.00 |
 
 ```sh
 cmake -S . -B build/wasi -G Ninja -DCMAKE_TOOLCHAIN_FILE="$WASI_SDK/share/cmake/wasi-sdk-p1.cmake" -DCMAKE_BUILD_TYPE=Release -DQJS_BUILD_CLI=ON
@@ -128,7 +128,7 @@ cmake --build build/wasi --target qjs_exe --parallel
 
 </details>
 
-[Architecture & build](vm/docs/architecture/wasm/WASM32-TURBO.md) · [WASI report & hashes](vm/docs/benchmarks/turbo.12/wasm32-wasi.md) · [Interactive charts ↗](https://rowanellis-113.github.io/quickjs-turbo/#wasm)
+[Architecture & build](vm/docs/architecture/wasm/WASM32-TURBO.md) · [WASI report & hashes](vm/docs/benchmarks/turbo.13/wasm32-wasi.md) · [Interactive charts ↗](https://rowanellis-113.github.io/quickjs-turbo/#wasm)
 
 ## Real-World JS · 100 npm Packages
 
@@ -145,23 +145,23 @@ cmake --build build/wasi --target qjs_exe --parallel
 <details>
 <summary>Native 12-category breakdown (Turbo / PORTABLE / Bellard / NG) &amp; 9 upstream suites (55,133 PASS)</summary>
 
-**Native (Linux x86-64, GCC 13, CPU 2, `fac9250c`) · 100 npm libraries · 100/100 match vs Node · `17.3 MiB` median peak RSS**
+**Native (Linux x86-64, GCC 13, CPU 2, `4f390cbd`) · 100 npm libraries · 100/100 match vs Node · `17.1 MiB` median peak RSS**
 
 | Category | N | Turbo ms ↓ | PORTABLE ms ↓ | Bellard ms ↓ | NG ms ↓ | Turbo vs NG ↑ | Turbo vs Bel ↑ |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Strings, Glob & Search | 9 | **49.1** | 47.5 | 68.7 | 89.6 | **1.82×** | **1.40×** |
-| Crypto & IDs | 9 | **31.1** | 39.6 | 40.3 | 49.2 | **1.58×** | **1.30×** |
-| Web & Routing | 8 | **22.5** | 21.6 | 27.9 | 32.9 | **1.46×** | **1.24×** |
-| Binary & Compression | 7 | **34.8** | 41.0 | 39.7 | 49.7 | **1.43×** | **1.14×** |
-| Utilities & Algorithms | 8 | **31.4** | 32.8 | 35.2 | 44.1 | **1.41×** | **1.12×** |
-| Schema & Validation | 9 | **11.4** | 11.1 | 12.9 | 15.4 | **1.35×** | **1.13×** |
-| Math & Geometry | 8 | **26.7** | 29.7 | 30.0 | 35.8 | **1.34×** | **1.13×** |
-| Date & Time | 6 | **13.3** | 12.6 | 15.5 | 17.9 | **1.34×** | **1.17×** |
-| Parsers & AST | 10 | **91.2** | 96.8 | 103.8 | 121.5 | **1.33×** | **1.14×** |
-| Markdown & Templates | 7 | **32.9** | 31.8 | 39.0 | 43.5 | **1.32×** | **1.18×** |
-| Data Formats | 10 | **62.2** | 61.9 | 71.2 | 81.9 | **1.32×** | **1.15×** |
-| State & Reactivity | 9 | **20.7** | 19.4 | 27.9 | 25.9 | **1.25×** | **1.14×** |
-| **Native 100-Lib Geomean** | **100** | **31.6** | 32.5 | 38.1\* | 44.4 | **1.41× (96/100)** | **1.19× (85/99\*)** |
+| Strings, Glob & Search | 9 | **48.4** | 47.1 | 68.4 | 89.4 | **1.84×** | **1.41×** |
+| Crypto & IDs | 9 | **30.9** | 38.7 | 39.9 | 48.8 | **1.58×** | **1.29×** |
+| Web & Routing | 8 | **22.3** | 21.2 | 28.2 | 32.9 | **1.47×** | **1.26×** |
+| Binary & Compression | 7 | **34.5** | 41.9 | 40.8 | 50.5 | **1.46×** | **1.18×** |
+| Utilities & Algorithms | 8 | **31.6** | 32.9 | 35.5 | 44.0 | **1.39×** | **1.12×** |
+| Math & Geometry | 8 | **26.4** | 29.1 | 30.6 | 35.9 | **1.36×** | **1.16×** |
+| Parsers & AST | 10 | **91.2** | 95.6 | 104.1 | 121.3 | **1.33×** | **1.14×** |
+| Data Formats | 10 | **62.1** | 60.6 | 70.3 | 82.2 | **1.32×** | **1.13×** |
+| Date & Time | 6 | **13.8** | 12.3 | 15.3 | 18.2 | **1.32×** | **1.11×** |
+| Schema & Validation | 9 | **11.8** | 10.7 | 12.8 | 15.3 | **1.30×** | **1.08×** |
+| Markdown & Templates | 7 | **33.2** | 31.4 | 37.8 | 43.2 | **1.30×** | **1.14×** |
+| State & Reactivity | 9 | **21.1** | 18.9 | 28.1 | 26.0 | **1.23×** | **1.14×** |
+| **Native 100-Lib Geomean** | **100** | **31.7** | 32.1 | 38.0\* | 44.5 | **1.40× (95/100)** | **1.18× (82/99\*)** |
 
 <sub>\* Bellard QuickJS 260604 completes 99/100 packages (`p-queue` fails with `ReferenceError: 'DOMException' is not defined`).</sub>
 
@@ -184,43 +184,43 @@ Same 100 libraries on WebAssembly (`WASI`, Wasmtime 48 & Node v24):
 <details>
 <summary>WebAssembly 12-category breakdown (Wasmtime 48 &amp; Node v24 WASI · Turbo / PORTABLE / Bellard / NG)</summary>
 
-**WebAssembly (`wasi-sdk-34 -O3`, CPU 2, `TZ=UTC`, `fac9250c`) · 100/100 digest match vs Node oracle · `22.3 MiB` median WT48 peak RSS**
+**WebAssembly (`wasi-sdk-34 -O3`, CPU 2, `TZ=UTC`, `4f390cbd`) · 100/100 digest match vs Node oracle · `22.3 MiB` median WT48 peak RSS**
 
 | Category | N | WT48 Turbo / PORT / Bel / NG (ms ↓) | WT48 vs NG ↑ | Node v24 Turbo / PORT / Bel / NG (ms ↓) | Node vs NG ↑ |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Strings, Glob & Search | 9 | **87.2** / 93.2 / 117.5 / 144.7 | **1.66×** | **109.2** / 140.9 / 143.6 / 167.8 | **1.54×** |
-| Web & Routing | 8 | **39.3** / 41.9 / 50.5 / 54.8 | **1.39×** | **95.9** / 92.8 / 88.9 / 103.3 | **1.08×** |
-| Markdown & Templates | 7 | **52.3** / 56.6 / 64.7 / 70.5 | **1.35×** | **104.7** / 133.3 / 128.1 / 134.6 | **1.28×** |
-| Data Formats | 10 | **100.9** / 112.9 / 124.2 / 135.1 | **1.34×** | **135.2** / 165.4 / 155.2 / 173.2 | **1.28×** |
-| Date & Time | 6 | **21.2** / 22.7 / 27.2 / 27.8 | **1.31×** | **61.6** / 73.5 / 60.3 / 68.5 | **1.11×** |
-| Schema & Validation | 9 | **19.6** / 21.1 / 23.6 / 25.1 | **1.28×** | **40.7** / 63.5 / 58.5 / 64.8 | **1.59×** |
-| State & Reactivity | 9 | **32.6** / 33.7 / 47.8 / 41.0 | **1.26×** | **80.0** / 89.5 / 94.5 / 93.6 | **1.17×** |
-| Crypto & IDs | 9 | **63.4** / 72.6 / 79.7 / 79.8 | **1.26×** | **98.9** / 119.1 / 120.9 / 127.2 | **1.29×** |
-| Parsers & AST | 10 | **151.6** / 171.8 / 184.7 / 186.3 | **1.23×** | **157.6** / 179.2 / 175.9 / 192.9 | **1.22×** |
-| Math & Geometry | 8 | **48.6** / 55.6 / 59.6 / 59.0 | **1.22×** | **67.2** / 98.8 / 89.2 / 94.5 | **1.41×** |
-| Utilities & Algorithms | 8 | **59.7** / 64.5 / 69.0 / 72.1 | **1.21×** | **77.4** / 115.6 / 105.8 / 113.7 | **1.47×** |
-| Binary & Compression | 7 | **70.9** / 83.5 / 83.1 / 82.3 | **1.16×** | **83.8** / 125.4 / 107.9 / 116.7 | **1.39×** |
-| **WASM 100-Lib Geomean** | **100** | **55.2** / 60.7 / 69.6\* / 71.9 | **1.30× (95/100)** | **89.4** / 113.5 / 107.9\* / 117.5 | **1.31× (86/100)** |
+| Strings, Glob & Search | 9 | **87.8** / 93.2 / 117.8 / 145.9 | **1.66×** | **107.0** / 141.1 / 143.1 / 168.4 | **1.57×** |
+| Web & Routing | 8 | **39.7** / 42.1 / 50.0 / 55.0 | **1.39×** | **90.1** / 98.6 / 90.8 / 105.0 | **1.17×** |
+| Markdown & Templates | 7 | **53.4** / 55.9 / 65.0 / 70.2 | **1.32×** | **100.7** / 130.3 / 120.1 / 134.7 | **1.34×** |
+| Date & Time | 6 | **21.0** / 22.8 / 24.2 / 27.6 | **1.31×** | **64.7** / 68.4 / 63.6 / 75.4 | **1.17×** |
+| Data Formats | 10 | **102.5** / 111.5 / 122.5 / 132.8 | **1.29×** | **128.2** / 162.9 / 153.0 / 171.8 | **1.34×** |
+| Schema & Validation | 9 | **19.6** / 20.9 / 23.0 / 25.0 | **1.28×** | **44.4** / 58.8 / 58.7 / 65.4 | **1.48×** |
+| Crypto & IDs | 9 | **64.0** / 70.3 / 79.6 / 81.5 | **1.27×** | **102.5** / 118.6 / 117.3 / 121.1 | **1.18×** |
+| State & Reactivity | 9 | **32.6** / 33.3 / 47.6 / 40.9 | **1.25×** | **82.9** / 89.6 / 93.8 / 88.5 | **1.07×** |
+| Parsers & AST | 10 | **152.6** / 170.3 / 190.2 / 191.1 | **1.25×** | **158.8** / 178.8 / 175.1 / 189.3 | **1.19×** |
+| Math & Geometry | 8 | **48.5** / 55.3 / 58.7 / 58.9 | **1.21×** | **69.1** / 96.1 / 88.2 / 93.3 | **1.35×** |
+| Utilities & Algorithms | 8 | **60.5** / 62.4 / 69.7 / 72.0 | **1.19×** | **76.9** / 114.2 / 104.4 / 110.9 | **1.44×** |
+| Binary & Compression | 7 | **72.2** / 80.1 / 83.6 / 82.8 | **1.15×** | **82.6** / 133.8 / 108.8 / 118.8 | **1.44×** |
+| **WASM 100-Lib Geomean** | **100** | **55.6** / 59.9 / 69.0\* / 72.0 | **1.29× (96/100)** | **89.7** / 112.5 / 107.2\* / 116.8 | **1.30× (89/100)** |
 
-<sub>\* Bellard QuickJS 260604 completes 99/100 packages (`p-queue` fails with `ReferenceError: 'DOMException' is not defined`). `WASM32_TURBO` beats `PORTABLE` by `1.10×` (`86/100`) on Wasmtime 48 and `1.27×` (`83/100`) on Node v24 WASI, and beats `Bellard` by `1.24×` (`94/99`) / `1.20×` (`76/99`).</sub>
+<sub>\* Bellard QuickJS 260604 completes 99/100 packages (`p-queue` fails with `ReferenceError: 'DOMException' is not defined`). `WASM32_TURBO` beats `PORTABLE` by `1.08×` (`82/100`) on Wasmtime 48 and `1.25×` (`81/100`) on Node v24 WASI, and beats `Bellard` by `1.22×` (`92/99`) / `1.19×` (`76/99`).</sub>
 
 </details>
 
-[Full 100-library report](vm/docs/benchmarks/turbo.12/realworld-npm100.md) · [Benchmark harness](vm/tools/common/bench/realworld-npm100/README.md) · [Reproduce locally](#reproduce-benchmarks) · [Interactive explorer ↗](https://rowanellis-113.github.io/quickjs-turbo/#realworld)
+[Full 100-library report](vm/docs/benchmarks/turbo.13/realworld-npm100.md) · [Benchmark harness](vm/tools/common/bench/realworld-npm100/README.md) · [Reproduce locally](#reproduce-benchmarks) · [Interactive explorer ↗](https://rowanellis-113.github.io/quickjs-turbo/#realworld)
 
 ## Highlights
 
 - **No JIT required, `0 RWX` by default** — Native assembly register VMs with DWARF CFI, Win64 SEH, and CET-IBT.
 - **Lean Memory** — Shared source slabs and hybrid GC keep peak memory ~3× below Node.
-- **Developer Experience** — Drop-in `quickjs.h` ABI, built-in Chrome DevTools (CDP), and 8-target SDKs.
+- **Developer Experience** — Drop-in `quickjs.h` ABI, built-in Chrome DevTools (CDP), and 10 prebuilt SDKs.
 - **Low-Coupling Upstream Sync** — All Turbo code stays in `vm/` over unmodified QuickJS-NG root files.
 
 ## Platforms
 
 | Target | Arch | Backend | Toolchains |
 | --- | --- | --- | --- |
-| Linux | `x86-64` | `LINUX_X86_64` | GCC 13+ |
-| Linux | `ARM64` | `LINUX_AARCH64` | GCC 13+ |
+| Linux | `x86-64` | `LINUX_X86_64` | GCC 13+ (`manylinux_2_28` glibc, Alpine `musl`, `-fPIC`) |
+| Linux | `ARM64` | `LINUX_AARCH64` | GCC 13+ (`manylinux_2_28` glibc, Alpine `musl`, `-fPIC`) |
 | Android | `arm64-v8a` | `ANDROID_ARM64` | NDK r26+ (CI: r29, Clang) |
 | Windows | `x64` | `WIN_X86_64` | MSVC (`/MD`, `/MT`), MinGW |
 | macOS | `x86-64` | `MACOS_X86_64` | Apple Clang |
@@ -254,7 +254,7 @@ docker run --rm -p 127.0.0.1:9229:9229 -v "${PWD}:/work" \
 
 ### Prebuilt SDKs &amp; Build from Source
 
-Download prebuilt SDKs (`libqjs`, `qjs`, `qjsc`) from **[v0.17.0-turbo.12 Release](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.12)**, or build from source (CMake `3.20+`, Ninja, Python `3.10+`; zero Python with `QJS_USE_PREGEN_ASM=ON`):
+Download prebuilt SDKs (`libqjs`, `qjs`, `qjsc` — Linux `manylinux_2_28` glibc &amp; standalone Alpine `musl`, `-fPIC`-ready for `.so`/`.node`/`cdylib`, macOS, Windows, Android NDK) from **[v0.17.0-turbo.13 Release](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.13)**, or build from source (CMake `3.20+`, Ninja, Python `3.10+`; zero Python with `QJS_USE_PREGEN_ASM=ON`):
 
 ```sh
 cmake -S vm -B build/release -G Ninja -DCMAKE_BUILD_TYPE=Release -DQJS_FRAME_BACKEND=AUTO
@@ -354,10 +354,10 @@ Built into the GHCR Docker image (`-p 127.0.0.1:9229:9229 ... --inspect-brk=0.0.
 
 | Category | Guides |
 | --- | --- |
-| **Getting Started** | [Release Guide](docs/docs/quickjs-turbo.md) · [Production & Security Guide](vm/docs/architecture/common/PRODUCTION.md) · [v0.17.0-turbo.12 Notes](vm/docs/releases/v0.17.0-turbo.12.md) · [Build & Embed](vm/docs/architecture/common/BUILDING.md) · [Chrome DevTools / CDP](vm/docs/architecture/common/CDP-DEBUGGING.md) · [Upstream Manual](docs/docs/intro.md) |
+| **Getting Started** | [Release Guide](docs/docs/quickjs-turbo.md) · [Production & Security Guide](vm/docs/architecture/common/PRODUCTION.md) · [v0.17.0-turbo.13 Notes](vm/docs/releases/v0.17.0-turbo.13.md) · [Build & Embed](vm/docs/architecture/common/BUILDING.md) · [Chrome DevTools / CDP](vm/docs/architecture/common/CDP-DEBUGGING.md) · [Upstream Manual](docs/docs/intro.md) |
 | **Platform Backends** | [Linux x86-64](vm/docs/architecture/x86/linux/LINUX-PORT.md) · [Linux ARM64](vm/docs/architecture/arm64/LINUX-AARCH64-RELEASE.md) · [Windows x64](vm/docs/architecture/x86/win64/WIN-X86-64.md) · [Apple CMake (macOS / iOS)](vm/docs/architecture/common/APPLE-CMAKE.md) · [macOS ARM64](vm/docs/architecture/arm64/MACOS-ARM64-RELEASE.md) · [macOS x86-64](vm/docs/architecture/x86/macos/MACOS-X86-64.md) · [Android NDK](vm/docs/architecture/common/ANDROID-NDK.md) · [WebAssembly (`WASM32_TURBO`)](vm/docs/architecture/wasm/WASM32-TURBO.md) |
 | **Architecture & Internals** | [Documentation Index](vm/docs/architecture/common/README.md) · [Optimizations](vm/docs/architecture/common/OPTIMIZATIONS.md) · [Hybrid GC & Memory](vm/docs/architecture/common/HYBRID-GC.md) · [ABI & Baseline JIT](vm/docs/architecture/common/ABI-AND-BASELINE-JIT.md) · [Directory Layout](vm/docs/architecture/common/DIRECTORY-LAYOUT.md) |
-| **Quality & Benchmarks** | [Benchmarks (`turbo.12`)](vm/docs/benchmarks/turbo.12/BENCHMARK-turbo.12.md) · [Audit Summary](vm/docs/benchmarks/turbo.12/AUDIT-SUMMARY-turbo.12.md) · [Product Baseline](vm/docs/architecture/common/PRODUCT-BASELINE.md) · [Optimization Fuzzing](vm/docs/architecture/common/OPTIMIZATION-TESTS.md) · [Formatting & Contracts](vm/docs/architecture/common/FORMAT.md) · [Engineering Policy](vm/AGENTS.md) |
+| **Quality & Benchmarks** | [Benchmarks (`turbo.13`)](vm/docs/benchmarks/turbo.13/BENCHMARK-turbo.13.md) · [Audit Summary](vm/docs/benchmarks/turbo.13/AUDIT-SUMMARY-turbo.13.md) · [Product Baseline](vm/docs/architecture/common/PRODUCT-BASELINE.md) · [Optimization Fuzzing](vm/docs/architecture/common/OPTIMIZATION-TESTS.md) · [Formatting & Contracts](vm/docs/architecture/common/FORMAT.md) · [Engineering Policy](vm/AGENTS.md) |
 
 ---
 

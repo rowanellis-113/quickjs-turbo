@@ -14,7 +14,6 @@ import sys
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 BENCH_JSON = REPO_ROOT / "perf-site/data/benchmarks.json"
-WASM_JSON = REPO_ROOT / "vm/docs/benchmarks/turbo.12/wasm32-wasi.json"
 REALWORLD_JSON = REPO_ROOT / "perf-site/data/realworld-npm100.json"
 OUT_DIR = REPO_ROOT / "vm/docs/architecture/common/assets"
 
