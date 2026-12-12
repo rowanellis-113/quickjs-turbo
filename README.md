@@ -2,7 +2,7 @@
 
 # ⚡ QuickJS-Turbo
 
-**`V8 --jitless` speed in a QuickJS-sized binary.**<br>
+**Still QuickJS-NG. V8 jitless-class speed. QuickJS-class memory footprint.**<br>
 <sub>Focused on performance &amp; developer experience; ECMAScript standards &amp; compatibility track upstream QuickJS-NG directly.</sub>
 
 [![CI](https://github.com/rowanellis-113/quickjs-turbo/actions/workflows/ci.yml/badge.svg)](https://github.com/rowanellis-113/quickjs-turbo/actions/workflows/ci.yml)
@@ -145,23 +145,23 @@ cmake --build build/wasi --target qjs_exe --parallel
 <details>
 <summary>Native 12-category breakdown (Turbo / PORTABLE / Bellard / NG) &amp; 9 upstream suites (55,133 PASS)</summary>
 
-**Native (Linux x86-64, GCC 13, CPU 2, `fac9250c`) · 100 npm libraries · 100/100 match vs Node · `17.3 MiB` median peak RSS**
+**Native (Linux x86-64, GCC 13, CPU 2, `4f390cbd`) · 100 npm libraries · 100/100 match vs Node · `17.1 MiB` median peak RSS**
 
 | Category | N | Turbo ms ↓ | PORTABLE ms ↓ | Bellard ms ↓ | NG ms ↓ | Turbo vs NG ↑ | Turbo vs Bel ↑ |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Strings, Glob & Search | 9 | **49.1** | 47.5 | 68.7 | 89.6 | **1.82×** | **1.40×** |
-| Crypto & IDs | 9 | **31.1** | 39.6 | 40.3 | 49.2 | **1.58×** | **1.30×** |
-| Web & Routing | 8 | **22.5** | 21.6 | 27.9 | 32.9 | **1.46×** | **1.24×** |
-| Binary & Compression | 7 | **34.8** | 41.0 | 39.7 | 49.7 | **1.43×** | **1.14×** |
-| Utilities & Algorithms | 8 | **31.4** | 32.8 | 35.2 | 44.1 | **1.41×** | **1.12×** |
-| Schema & Validation | 9 | **11.4** | 11.1 | 12.9 | 15.4 | **1.35×** | **1.13×** |
-| Math & Geometry | 8 | **26.7** | 29.7 | 30.0 | 35.8 | **1.34×** | **1.13×** |
-| Date & Time | 6 | **13.3** | 12.6 | 15.5 | 17.9 | **1.34×** | **1.17×** |
-| Parsers & AST | 10 | **91.2** | 96.8 | 103.8 | 121.5 | **1.33×** | **1.14×** |
-| Markdown & Templates | 7 | **32.9** | 31.8 | 39.0 | 43.5 | **1.32×** | **1.18×** |
-| Data Formats | 10 | **62.2** | 61.9 | 71.2 | 81.9 | **1.32×** | **1.15×** |
-| State & Reactivity | 9 | **20.7** | 19.4 | 27.9 | 25.9 | **1.25×** | **1.14×** |
-| **Native 100-Lib Geomean** | **100** | **31.6** | 32.5 | 38.1\* | 44.4 | **1.41× (96/100)** | **1.19× (85/99\*)** |
+| Strings, Glob & Search | 9 | **48.4** | 47.1 | 68.4 | 89.4 | **1.84×** | **1.41×** |
+| Crypto & IDs | 9 | **30.9** | 38.7 | 39.9 | 48.8 | **1.58×** | **1.29×** |
+| Web & Routing | 8 | **22.3** | 21.2 | 28.2 | 32.9 | **1.47×** | **1.26×** |
+| Binary & Compression | 7 | **34.5** | 41.9 | 40.8 | 50.5 | **1.46×** | **1.18×** |
+| Utilities & Algorithms | 8 | **31.6** | 32.9 | 35.5 | 44.0 | **1.39×** | **1.12×** |
+| Math & Geometry | 8 | **26.4** | 29.1 | 30.6 | 35.9 | **1.36×** | **1.16×** |
+| Parsers & AST | 10 | **91.2** | 95.6 | 104.1 | 121.3 | **1.33×** | **1.14×** |
+| Data Formats | 10 | **62.1** | 60.6 | 70.3 | 82.2 | **1.32×** | **1.13×** |
+| Date & Time | 6 | **13.8** | 12.3 | 15.3 | 18.2 | **1.32×** | **1.11×** |
+| Schema & Validation | 9 | **11.8** | 10.7 | 12.8 | 15.3 | **1.30×** | **1.08×** |
+| Markdown & Templates | 7 | **33.2** | 31.4 | 37.8 | 43.2 | **1.30×** | **1.14×** |
+| State & Reactivity | 9 | **21.1** | 18.9 | 28.1 | 26.0 | **1.23×** | **1.14×** |
+| **Native 100-Lib Geomean** | **100** | **31.7** | 32.1 | 38.0\* | 44.5 | **1.40× (95/100)** | **1.18× (82/99\*)** |
 
 <sub>\* Bellard QuickJS 260604 completes 99/100 packages (`p-queue` fails with `ReferenceError: 'DOMException' is not defined`).</sub>
 
@@ -219,8 +219,8 @@ Same 100 libraries on WebAssembly (`WASI`, Wasmtime 48 & Node v24):
 
 | Target | Arch | Backend | Toolchains |
 | --- | --- | --- | --- |
-| Linux | `x86-64` | `LINUX_X86_64` | GCC 13+ |
-| Linux | `ARM64` | `LINUX_AARCH64` | GCC 13+ |
+| Linux | `x86-64` | `LINUX_X86_64` | GCC 13+ (`manylinux_2_28` glibc, Alpine `musl`, `-fPIC`) |
+| Linux | `ARM64` | `LINUX_AARCH64` | GCC 13+ (`manylinux_2_28` glibc, Alpine `musl`, `-fPIC`) |
 | Android | `arm64-v8a` | `ANDROID_ARM64` | NDK r26+ (CI: r29, Clang) |
 | Windows | `x64` | `WIN_X86_64` | MSVC (`/MD`, `/MT`), MinGW |
 | macOS | `x86-64` | `MACOS_X86_64` | Apple Clang |

@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>QuickJS-Turbo — V8 --jitless Speed, No JIT Required, 100% quickjs.h ABI</title>
+    <title>QuickJS-Turbo — Still QuickJS-NG. V8 jitless-class speed. QuickJS-class memory footprint.</title>
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <link rel="shortcut icon" href="./favicon.svg" />
     <meta name="theme-color" content="#090b10" />
@@ -65,8 +65,9 @@
           <div class="hero-grid">
             <div class="hero-copy">
               <h1>
-                <span class="mono">V8 --jitless</span> speed in a
-                <span class="accent">QuickJS-sized</span> binary.
+                Still QuickJS-NG.<br />
+                <span class="accent">V8 jitless-class</span> speed.<br />
+                QuickJS-class memory footprint.
               </h1>
               <p class="hero-lead">
                 Performance &amp; developer experience across 8 targets — tracking QuickJS-NG <code>0.17.0</code> directly for ES standards.
@@ -124,7 +125,7 @@
                 <span id="hero-footnote">Median of four runs per engine.</span>
                 <a
                   id="hero-report-link"
-                  href="https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.12/BENCHMARK-turbo.12.md"
+                  href="https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.13/BENCHMARK-turbo.13.md"
                   target="_blank"
                   rel="noopener"
                   class="mono link-accent"
@@ -193,7 +194,7 @@
               <button type="button" class="btn btn-primary btn-sm" id="wasm-open-tab">WASM Tab</button>
               <a
                 class="btn btn-secondary btn-sm mono"
-                href="https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.12/wasm32-wasi.md"
+                href="https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.13/wasm32-wasi.md"
                 target="_blank"
                 rel="noopener"
                 >Report ↗</a
@@ -225,7 +226,7 @@
               <a
                 id="rw-report-link"
                 class="btn btn-secondary btn-sm mono"
-                href="https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.12/realworld-npm100.md"
+                href="https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.13/realworld-npm100.md"
                 target="_blank"
                 rel="noopener"
                 >Report ↗</a
@@ -314,7 +315,7 @@
               <span class="feature-tag">01 · 0 RWX DEFAULT</span>
               <h3>Strict W^X &amp; Full Unwind</h3>
               <p>Native assembly register VMs with DWARF CFI, Win64 SEH, and CET-IBT.</p>
-              <div class="feature-metric">PIE · NX stack · 0 RWX</div>
+              <div class="feature-metric">PIE/PIC · NX stack · 0 RWX</div>
             </article>
 
             <article class="feature-card">
@@ -417,6 +418,6 @@
       </div>
     </footer>
 
-    <script type="module" src="./app.js?v=20261212a"></script>
+    <script type="module" src="./app.js?v=20261212b"></script>
   </body>
 </html>
