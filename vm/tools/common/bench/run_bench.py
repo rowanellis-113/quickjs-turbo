@@ -71,6 +71,16 @@ COMPILE_MEMORY_BUNDLES = (
     ("typescript-compiler.js", "Octane/typescript-compiler.js"),
 )
 
+NSH_JSCALL_CASES: tuple[tuple[str, str], ...] = (
+    ("0a.", "leaf_floor"),
+    ("0b.", "closure_leaf"),
+    ("0c.", "js_loop_closure_leaf"),
+    ("1.", "reactive_thunk"),
+    ("2.", "prop_getter_thunk"),
+    ("3.", "mount_component"),
+)
+NSH_JSCALL_REACTIVE_CASES = ("reactive_thunk", "prop_getter_thunk", "mount_component")
+
 
 def detect_target(args: argparse.Namespace, host_platform: str | None = None) -> str:
     """Resolve effective benchmark target from CLI flags and host OS."""
@@ -134,6 +144,32 @@ def parse_micro56_output(out: str) -> dict[str, object]:
         "geomean_ns_per_op": round(geomean, 2),
         "total_ns": round(total_ns, 1) if total_ns is not None else round(sum(cases.values()), 1),
         "cases": {k: round(v, 2) for k, v in cases.items()},
+    }
+
+
+def parse_nsh_jscall_output(out: str) -> dict[str, object]:
+    """Parse nsh_root_jscall_microbench output into per-case ns and geomeans."""
+    prefix_map = dict(NSH_JSCALL_CASES)
+    cases: dict[str, float] = {}
+    for line in out.splitlines():
+        m = re.match(r"^\s*([0-9]+[a-z]?\.)\s+.*?:\s+([0-9.]+)\s+ns/(?:call|iter)\b", line)
+        if not m:
+            continue
+        key = prefix_map.get(m.group(1))
+        val = float(m.group(2))
+        if key and val > 0:
+            cases[key] = val
+    missing = [name for _, name in NSH_JSCALL_CASES if name not in cases]
+    if missing:
+        raise RuntimeError(f"Failed to parse nsh_jscall cases (missing {missing}):\n{out}")
+    geomean = math.exp(sum(math.log(v) for v in cases.values()) / len(cases))
+    reactive_vals = [cases[k] for k in NSH_JSCALL_REACTIVE_CASES]
+    reactive_gm = math.exp(sum(math.log(v) for v in reactive_vals) / len(reactive_vals))
+    return {
+        "case_count": len(cases),
+        "geomean_ns": round(geomean, 2),
+        "reactive_geomean_ns": round(reactive_gm, 2),
+        "cases": {k: round(cases[k], 1) for _, k in NSH_JSCALL_CASES},
     }
 
 
@@ -366,6 +402,33 @@ def run_native_suites(args: argparse.Namespace, target: str) -> dict:
                 }
         result["suites"]["micro56"] = micro_res
 
+    if "nsh_jscall" in suites:
+        per_engine_runs: dict[str, list[dict[str, object]]] = {name: [] for name in engines}
+        per_engine_rss: dict[str, list[float]] = {name: [] for name in engines}
+        for _ in range(args.runs):
+            for name, cmd in engines.items():
+                out, _, rss = run_measured(cmd, REPO_ROOT, args.cpu)
+                per_engine_runs[name].append(parse_nsh_jscall_output(out))
+                if rss is not None:
+                    per_engine_rss[name].append(rss)
+        nsh_res: dict = {}
+        for name in engines:
+            runs = per_engine_runs[name]
+            med_cases = {
+                k: round(statistics.median(float(r["cases"][k]) for r in runs), 1)
+                for _, k in NSH_JSCALL_CASES
+            }
+            med_gm = round(statistics.median(float(r["geomean_ns"]) for r in runs), 2)
+            med_rgm = round(statistics.median(float(r["reactive_geomean_ns"]) for r in runs), 2)
+            rss_vals = per_engine_rss[name]
+            nsh_res[name] = {
+                "median_geomean_ns": med_gm,
+                "median_reactive_geomean_ns": med_rgm,
+                "peak_rss_mib": round(statistics.median(rss_vals), 1) if rss_vals else None,
+                "cases": med_cases,
+            }
+        result["suites"]["nsh_jscall"] = nsh_res
+
     if "compile-memory" in suites:
         if not args.jetstream_dir:
             raise SystemExit(
@@ -483,7 +546,7 @@ def main() -> int:
     ap.add_argument(
         "--suites",
         default="v8,micro56",
-        help="Comma list of suites (native: v8,micro56,compile-memory; wasm: v8,micro56,jetstream11; or realworld-npm100)",
+        help="Comma list of suites (native: v8,micro56,nsh_jscall,compile-memory; wasm: v8,micro56,jetstream11; or realworld-npm100)",
     )
     ap.add_argument("--runs", type=int, default=3, help="Timed runs per suite (median)")
     ap.add_argument("--cpu", type=int, help="Optional single-CPU core pin")

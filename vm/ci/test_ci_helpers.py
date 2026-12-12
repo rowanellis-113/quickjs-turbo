@@ -1819,8 +1819,26 @@ class DockerBenchEnvTests(unittest.TestCase):
 
         self.assertEqual(
             mod.parse_csv_choices("all", mod.ALL_SUITES, "--suite"),
-            ["v8", "micro56", "jetstream", "npm100"],
+            ["v8", "micro56", "nsh_jscall", "jetstream", "npm100"],
         )
+        rb_spec = importlib.util.spec_from_file_location(
+            "qjs_bench_run_nsh", bench_dir / "run_bench.py"
+        )
+        assert rb_spec and rb_spec.loader
+        rb_mod = importlib.util.module_from_spec(rb_spec)
+        rb_spec.loader.exec_module(rb_mod)
+        parsed_nsh = rb_mod.parse_nsh_jscall_output(
+            "0a. C->JS root : leaf_floor (non-closure)    :    13.3 ns/call (500000 calls)\n"
+            "0b. C->JS root : closure_leaf (captured k)   :    31.0 ns/call (500000 calls)\n"
+            "0c. JS->JS loop: closure_leaf (after 0b)     :    20.5 ns/iter (500000 iters)\n"
+            "1.  C->JS root : reactive_thunk (2x C+concat) :   189.4 ns/call (200000 calls)\n"
+            "2.  C->JS root : prop_getter_thunk (get+C)   :   279.1 ns/call (200000 calls)\n"
+            "3.  C->JS root : mount_component (5x fclosure) :   628.6 ns/call (100000 calls)\n"
+        )
+        self.assertEqual(parsed_nsh["case_count"], 6)
+        self.assertEqual(parsed_nsh["cases"]["leaf_floor"], 13.3)
+        self.assertEqual(parsed_nsh["cases"]["mount_component"], 628.6)
+        self.assertGreater(parsed_nsh["reactive_geomean_ns"], 300.0)
         self.assertEqual(len(mod.V8_V7_FILES), 10)
         self.assertEqual(len(mod.BELLARD_SHA256), 64)
         self.assertEqual(

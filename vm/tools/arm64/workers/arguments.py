@@ -124,7 +124,15 @@ JSValue JS_FrameArgumentsRootBridge(JSContext *,JSValueConst,JSValueConst,JSValu
         core = replace_one(
             core,
             marker,
-            "    if(JS_LinuxArgumentsCandidate(ctx,func_obj))\n        return JS_FrameArgumentsRootBridge(ctx,func_obj,this_obj,new_target,argc,argv,flags);\n"
+            """    if(unlikely(!FRAME_SUPPORTED(JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode) &&
+                JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->byte_code_len>=2 &&
+                (JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->byte_code_buf[0]==OP_special_object ||
+                 JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->byte_code_buf[0]==OP_push_this) &&
+                JS_LinuxArgumentsCandidate(ctx,func_obj)))
+        return JS_FrameArgumentsRootBridge(ctx,func_obj,this_obj,new_target,argc,argv,flags);
+    if(FRAME_KIND(JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode)==2)
+        return JS_LegacyCallInternal(ctx,func_obj,this_obj,new_target,argc,argv,flags);
+"""
             + marker,
             "internal argument root after exact existing class/control guards",
         )
@@ -132,8 +140,11 @@ JSValue JS_FrameArgumentsRootBridge(JSContext *,JSValueConst,JSValueConst,JSValu
         core = replace_one(
             core,
             marker,
-            """    if(JS_IsObject(func_obj) && JS_VALUE_GET_OBJ(func_obj)->class_id==JS_CLASS_BYTECODE_FUNCTION &&
-       JS_LinuxArgumentsCandidate(ctx,func_obj))
+            """    if(unlikely(!FRAME_SUPPORTED(JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode) &&
+                JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->byte_code_len>=2 &&
+                (JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->byte_code_buf[0]==OP_special_object ||
+                 JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->byte_code_buf[0]==OP_push_this) &&
+                JS_LinuxArgumentsCandidate(ctx,func_obj)))
         return JS_FrameArgumentsRootBridge(ctx,func_obj,this_obj,JS_UNDEFINED,argc,argv,JS_CALL_FLAG_COPY_ARGV);
 """
             + marker,

@@ -2818,6 +2818,21 @@ if args.debugger:
         )
     )
 
+# Fix js_array_find double-free when js_poll_interrupts fires on a subsequent iteration.
+_af_old = """        JS_FreeValue(ctx, val);
+        JS_FreeValue(ctx, index_val);
+    }
+    JS_FreeValue(ctx, obj);
+    if (mode == ArrayFindIndex || mode == ArrayFindLastIndex)"""
+_af_new = """        JS_FreeValue(ctx, val); val = JS_UNDEFINED;
+        JS_FreeValue(ctx, index_val); index_val = JS_UNDEFINED;
+    }
+    JS_FreeValue(ctx, obj);
+    if (mode == ArrayFindIndex || mode == ArrayFindLastIndex)"""
+if patched.count(_af_old) != 1:
+    raise ValueError(f"expected 1 js_array_find cleanup site, got {patched.count(_af_old)}")
+patched = patched.replace(_af_old, _af_new, 1)
+
 if text.count("\n") != patched.count("\n"):
     raise ValueError("logical line numbers changed")
 output = args.build_root.resolve() / "generated/backports"

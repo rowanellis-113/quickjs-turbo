@@ -25,7 +25,7 @@ python3 -B vm/tools/common/bench/bootstrap.py --suite v8,micro56 --mode native
 python3 -B vm/tools/common/bench/bootstrap.py --suite all --mode all --fetch-bellard --blocks 2
 ```
 
-Key flags for `bootstrap.py`: `--suite {v8,micro56,jetstream,npm100,all}`, `--mode {native,wasm,all}`, `--peers turbo,portable,bellard,ng`, `--blocks N`, `--runs N`, `--v8-dir DIR`, `--jetstream-dir DIR`, `--jetstream-cases Air,delta-blue`, `--only slug1,slug2`, `--verify-only`, `--with-node-jitless`, `--fetch-bellard`, `--no-download`, `--rebuild`, `--shell`. Mount `-v qjs-bench-cache:/cache` in Docker (or reuse `build/bench-cache` locally) to keep compiled engines, corpora, and toolchains cached across runs. You can also open the repository directly via [`.devcontainer/devcontainer.json`](../../../../.devcontainer/devcontainer.json) in VS Code Dev Containers or GitHub Codespaces.
+Key flags for `bootstrap.py`: `--suite {v8,micro56,nsh_jscall,jetstream,npm100,all}`, `--mode {native,wasm,all}`, `--peers turbo,portable,bellard,ng`, `--blocks N`, `--runs N`, `--v8-dir DIR`, `--jetstream-dir DIR`, `--jetstream-cases Air,delta-blue`, `--only slug1,slug2`, `--verify-only`, `--with-node-jitless`, `--fetch-bellard`, `--no-download`, `--rebuild`, `--shell`. Mount `-v qjs-bench-cache:/cache` in Docker (or reuse `build/bench-cache` locally) to keep compiled engines, corpora, and toolchains cached across runs. You can also open the repository directly via [`.devcontainer/devcontainer.json`](../../../../.devcontainer/devcontainer.json) in VS Code Dev Containers or GitHub Codespaces.
 
 **Peer support by suite**:
 
@@ -34,6 +34,7 @@ Key flags for `bootstrap.py`: `--suite {v8,micro56,jetstream,npm100,all}`, `--mo
 | `v8` (V8-v7) | `turbo`, `portable`, `bellard`, `ng` | `turbo`, `portable`, `bellard`, `ng` | All 4 peers supported (`build_wasi_peers.py` exposes `std.loadScript` / `os.now` for Bellard WASI). |
 | `jetstream` | `turbo`, `portable`, `ng` | `turbo`, `portable`, `bellard`, `ng` | Native `jetstream10.mjs` imports QuickJS-NG `qjs:std`/`qjs:os` (Bellard skipped automatically); WASI JetStream-11 runs all 4 peers. |
 | `micro56` | `turbo`, `portable`, `ng` | `turbo`, `portable`, `ng` | `tests/microbench.js` imports QuickJS-NG `qjs:std`/`qjs:os` (Bellard skipped automatically). |
+| `nsh_jscall` | `turbo`, `portable`, `ng` | `turbo`, `portable`, `ng` | C-to-JS reactive root `JS_Call` microbenchmark (`nsh_root_jscall_microbench.c`) linked against each peer's static `libqjs`. |
 | `npm100` | `turbo`, `portable`, `bellard`, `ng` | `turbo`, `portable`, `bellard`, `ng` | Standalone ESM bundles with `shim.mjs`; all 4 peers supported. |
 
 ## Unified Cross-Platform Entrypoint (`run_bench.py`)
@@ -237,3 +238,20 @@ python3 -B tools/common/bench/linux-compiler-memory.py \
 ```
 
 `vm/ci/check_release_peers.py` verifies the published compiler-memory receipt against `perf-site/data/benchmarks.json`, `README.md`, the release benchmark report, and `PRODUCT-BASELINE.md`.
+
+## C-to-JS Reactive Root `JS_Call` Microbenchmark (`nsh_root_jscall_microbench.c`)
+
+`nsh_root_jscall_microbench.c` is a `quickjs.h` drop-in C microbenchmark reproducing fine-grained reactive JSX host workloads (high-frequency one-shot `JS_Call` into straightline component mounts, reactive signal thunks, and JS prop getters) alongside a non-poisoning JS-to-JS loop guard (`0c`). It is wired into both `bootstrap.py` / `run_bench.py` (`--suite nsh_jscall`) and CMake (`qjs-bench-nsh-jscall` / `interpreter-bench-nsh-jscall-smoke` when `QJS_FRAME_BUILD_TESTS=ON`):
+
+```sh
+# Via bootstrap.py (builds and compares turbo / portable / ng in Native or WASI):
+python3 -B vm/tools/common/bench/bootstrap.py --suite nsh_jscall --mode native --runs 3
+
+# Or standalone against a QuickJS-Turbo static SDK ($SDK):
+cc -std=c11 -O3 -Wall -Wextra vm/tools/common/bench/nsh_root_jscall_microbench.c \
+  -I"$SDK/include" "$SDK/lib/libqjs.a" -lm -ldl -lpthread -o /tmp/nsh_root_jscall_microbench
+
+taskset -c 2 /tmp/nsh_root_jscall_microbench
+QJS_DISABLE_STRAIGHTLINE_FILTER=1 taskset -c 2 /tmp/nsh_root_jscall_microbench
+QJS_DISABLE_MIN_CALL_FRAME=1 taskset -c 2 /tmp/nsh_root_jscall_microbench
+```
