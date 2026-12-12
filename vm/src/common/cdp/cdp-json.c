@@ -680,7 +680,7 @@ static CdpJsonVal *cdp_jp_parse_number(CdpJsonParser *p)
     if (!is_float) {
         errno = 0;
         long long ll = strtoll(tmp, &endp, 10);
-        if (errno == 0 && endp && *endp == '\0') {
+        if (errno == 0 && endp && *endp == '\0' && !(tmp[0] == '-' && ll == 0)) {
             v->u.number.i64 = (int64_t)ll;
             v->u.number.is_int = 1;
         }
@@ -974,7 +974,19 @@ int64_t cdp_json_get_i64(const CdpJsonVal *obj, const char *key, int64_t default
         *found = 1;
     if (v->u.number.is_int)
         return v->u.number.i64;
-    return (int64_t)v->u.number.num;
+    {
+        double d = v->u.number.num;
+        if (isnan(d)) {
+            if (found)
+                *found = 0;
+            return default_val;
+        }
+        if (d >= 9223372036854775808.0) /* 2^63 */
+            return INT64_MAX;
+        if (d <= -9223372036854775808.0) /* -2^63 */
+            return INT64_MIN;
+        return (int64_t)d;
+    }
 }
 
 int cdp_json_get_int(const CdpJsonVal *obj, const char *key, int default_val, int *found)

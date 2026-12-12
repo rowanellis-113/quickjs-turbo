@@ -1913,6 +1913,28 @@ def test_private_getter_step_into_warm_before_and_after_attach(cmd_prefix, tmp_d
             proc2.wait()
 
 
+def test_debugger_off_inspect_hint(off_cmd_prefix):
+    if off_cmd_prefix is None:
+        return
+    for flag in ("--inspect", "--inspect=127.0.0.1:9229", "--inspect-brk", "--inspect-wait"):
+        proc = spawn_qjs(off_cmd_prefix, [flag, "-e", "print(1)"])
+        rc, _, err = finish_proc(proc)
+        assert rc != 0, (flag, rc, err)
+        assert "requires a build configured with -DQJS_DEBUGGER=ON" in err, (flag, err)
+        assert "unknown option" not in err, (flag, err)
+
+    proc_help = spawn_qjs(off_cmd_prefix, ["--help"])
+    _, out_help, err_help = finish_proc(proc_help)
+    assert "--inspect" not in out_help and "--inspect" not in err_help, (out_help, err_help)
+
+    for env_key in ("QJS_INSPECT", "QJS_INSPECT_BRK"):
+        proc_env = spawn_qjs(off_cmd_prefix, ["-e", "print(42)"], env={env_key: "1"})
+        rc, out, err = finish_proc(proc_env)
+        assert rc == 0 and out.strip() == "42", (env_key, rc, out, err)
+        hint = f"{env_key} requires a build configured with -DQJS_DEBUGGER=ON"
+        assert hint in err, (env_key, err)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--exe", required=True, help="Path to qjs executable")
@@ -1939,6 +1961,7 @@ def main():
         test_no_inspector_timer_vs_microtasks_compat(cmd_prefix, tmp_dir, off_cmd_prefix)
         test_m4_cpu_profiler_and_heap_snapshot(cmd_prefix, tmp_dir)
         test_help_localhost_and_invalid_spec(cmd_prefix)
+        test_debugger_off_inspect_hint(off_cmd_prefix)
         test_private_getter_step_into_warm_before_and_after_attach(cmd_prefix, tmp_dir)
 
     print("CLI_INSPECT_PASS")

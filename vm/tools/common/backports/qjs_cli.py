@@ -25,17 +25,19 @@ def compiler_input(root, build):
         raise ValueError("upstream qjs.c changed: review the CLI inspector overlay")
     text = data.decode("utf-8")
 
-    # 1. Include debugger header and CLI inspector helpers after quickjs-libc.h.
+    # 1. Include debugger header (when enabled) and CLI inspector helpers.
     text = _replace_once(
         text,
         '#include "quickjs-libc.h"\n',
         '#include "quickjs-libc.h"\n'
+        "#ifdef QJS_DEBUGGER\n"
         '#include "quickjs-turbo-debug.h"\n'
+        "#endif\n"
         '#include "src/common/debug/qjs-cli-inspect.inc"\n',
         "qjs.c header includes",
     )
 
-    # 2. Document --inspect / --inspect-brk / --inspect-wait in help().
+    # 2. Document --inspect / --inspect-brk / --inspect-wait in help() when QJS_DEBUGGER=ON.
     text = _replace_once(
         text,
         "    printf(\"    --memory-limit n       limit the memory usage to 'n' Kbytes\\n\"\n"
@@ -43,9 +45,11 @@ def compiler_input(root, build):
         '           "-q  --quit         just instantiate the interpreter and quit\\n");\n',
         "    printf(\"    --memory-limit n       limit the memory usage to 'n' Kbytes\\n\"\n"
         "           \"    --stack-size n         limit the stack size to 'n' Kbytes\\n\"\n"
+        "#ifdef QJS_DEBUGGER\n"
         '           "    --inspect[=[host:]port]      activate CDP inspector server\\n"\n'
         '           "    --inspect-brk[=[host:]port]  activate inspector and break on start\\n"\n'
         '           "    --inspect-wait[=[host:]port] activate inspector and wait until disconnect\\n"\n'
+        "#endif\n"
         '           "-q  --quit         just instantiate the interpreter and quit\\n");\n',
         "qjs.c help()",
     )
@@ -60,7 +64,11 @@ def compiler_input(root, build):
         "    int inspect_brk = 0;\n"
         "    int inspect_wait = 0;\n"
         "    const char *inspect_spec = NULL;\n"
-        "    QJSCdpSession *cdp_session = NULL;\n",
+        "#ifdef QJS_DEBUGGER\n"
+        "    QJSCdpSession *cdp_session = NULL;\n"
+        "#else\n"
+        "    void *cdp_session = NULL;\n"
+        "#endif\n",
         "qjs.c main() locals",
     )
 
@@ -75,6 +83,15 @@ def compiler_input(root, build):
         "                load_std = 1;\n"
         "                continue;\n"
         "            }\n"
+        "#ifndef QJS_DEBUGGER\n"
+        '            if (!strcmp(longopt, "inspect") || !strcmp(longopt, "inspect-brk") ||\n'
+        '                !strcmp(longopt, "inspect-wait")) {\n'
+        "                fprintf(stderr,\n"
+        "                        \"qjs: '--%s' requires a build configured with -DQJS_DEBUGGER=ON\\n\",\n"
+        "                        longopt);\n"
+        "                return 1;\n"
+        "            }\n"
+        "#else\n"
         '            if (!strcmp(longopt, "inspect")) {\n'
         "                inspect_mode = 1;\n"
         "                if (optarg)\n"
@@ -94,7 +111,8 @@ def compiler_input(root, build):
         "                if (optarg)\n"
         "                    inspect_spec = optarg;\n"
         "                continue;\n"
-        "            }\n",
+        "            }\n"
+        "#endif\n",
         "qjs.c option parsing",
     )
 
