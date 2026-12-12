@@ -96,15 +96,21 @@ jobs:
           python3 -B vm/ci/check_sdk_probes.py --build build/linux-native --sdk out/sdk-linux-native
           python3 -c 'import json; d = json.load(open("build/linux-native/interpreter-backend.json", encoding="utf-8")); assert d["effective"] == "LINUX_X86_64", d; print("Verified effective backend:", d["effective"])'
 
-      - name: Verify C & C++11 SDK consumer
+      - name: Verify C, C++11 & PIC shared-library SDK consumer
         shell: bash
         run: |
           set -euo pipefail
           CC=gcc-13 CXX=g++-13 cmake -S vm/tests/common/consumer -B build/consumer-linux -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
+            -DQJS_CONSUMER_TEST_SHARED=ON \
             -DCMAKE_PREFIX_PATH="$PWD/out/sdk-linux-native"
           cmake --build build/consumer-linux --parallel 4
           ctest --test-dir build/consumer-linux --output-on-failure
+          python3 -B vm/ci/verify_elf_sdk.py \
+            --sdk out/sdk-linux-native \
+            --libc glibc \
+            --check-pic \
+            --shared-so build/consumer-linux/libinterpreter-installed-consumer-shared.so
 
       - name: Verify QJS_BUILD_CLI=OFF static embedding & build contracts
         shell: bash
@@ -167,15 +173,21 @@ jobs:
           python3 -B vm/ci/check_sdk_probes.py --build build/arm64-native --sdk out/sdk-arm64-native
           python3 -c 'import json; d = json.load(open("build/arm64-native/interpreter-backend.json", encoding="utf-8")); assert d["effective"] == "LINUX_AARCH64", d; print("Verified effective backend:", d["effective"])'
 
-      - name: Verify ARM64 C & C++11 SDK consumer
+      - name: Verify ARM64 C, C++11 & PIC shared-library SDK consumer
         shell: bash
         run: |
           set -euo pipefail
           CC=gcc-13 CXX=g++-13 cmake -S vm/tests/common/consumer -B build/consumer-arm64 -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
+            -DQJS_CONSUMER_TEST_SHARED=ON \
             -DCMAKE_PREFIX_PATH="$PWD/out/sdk-arm64-native"
           cmake --build build/consumer-arm64 --parallel 4
           ctest --test-dir build/consumer-arm64 --output-on-failure
+          python3 -B vm/ci/verify_elf_sdk.py \
+            --sdk out/sdk-arm64-native \
+            --libc glibc \
+            --check-pic \
+            --shared-so build/consumer-arm64/libinterpreter-installed-consumer-shared.so
 
       - name: Check instrumented ARM64 bytecode reservations
         run: |
@@ -194,6 +206,133 @@ jobs:
           CC=gcc-13 CXX=g++-13 QJS_BUILD_JOBS=4 \
             bash vm/tools/arm64/build/product-linux-aarch64-portable.sh \
               build/arm64-portable out/sdk-arm64-portable
+
+  linux-manylinux-sdk:
+    name: Linux SDK manylinux_2_28 (${{ matrix.arch }}, glibc <= 2.28, -fPIC)
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+            image: quay.io/pypa/manylinux_2_28_x86_64
+            script: vm/tools/x86/linux/build/product-linux.sh
+            backend: LINUX_X86_64
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+            image: quay.io/pypa/manylinux_2_28_aarch64
+            script: vm/tools/arm64/build/product-linux-aarch64.sh
+            backend: LINUX_AARCH64
+    runs-on: ${{ matrix.runner }}
+    container:
+      image: ${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Prepare manylinux_2_28 toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          PY_BIN="$(ls -d /opt/python/cp312-*/bin /opt/python/cp311-*/bin /opt/python/cp313-*/bin 2>/dev/null | head -n 1)"
+          test -n "${PY_BIN}" || { echo "Python 3.11+ not found in /opt/python" >&2; exit 1; }
+          echo "${PY_BIN}" >> "$GITHUB_PATH"
+          export PATH="${PY_BIN}:${PATH}"
+          if ! command -v cmake >/dev/null 2>&1; then
+            dnf install -y cmake
+          fi
+          if ! command -v ninja >/dev/null 2>&1; then
+            dnf --enablerepo=powertools install -y ninja-build || python3 -m pip install --no-cache-dir ninja
+          fi
+          gcc --version | head -n 1
+          cmake --version | head -n 1
+          ninja --version
+          python3 --version
+
+      - name: Build, CTest & verify manylinux_2_28 glibc <= 2.28 + -fPIC SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          CC=gcc CXX=g++ QJS_BUILD_JOBS=4 \
+            bash "${{ matrix.script }}" build/manylinux-${{ matrix.arch }} out/sdk-manylinux-${{ matrix.arch }}
+          python3 -B vm/ci/check_sdk_probes.py \
+            --build build/manylinux-${{ matrix.arch }} \
+            --sdk out/sdk-manylinux-${{ matrix.arch }}
+          python3 -c 'import json; d = json.load(open("build/manylinux-${{ matrix.arch }}/interpreter-backend.json", encoding="utf-8")); assert d["effective"] == "${{ matrix.backend }}", d; print("Verified effective backend:", d["effective"])'
+          CC=gcc CXX=g++ cmake -S vm/tests/common/consumer -B build/consumer-manylinux-${{ matrix.arch }} -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DQJS_CONSUMER_TEST_SHARED=ON \
+            -DCMAKE_PREFIX_PATH="$PWD/out/sdk-manylinux-${{ matrix.arch }}"
+          cmake --build build/consumer-manylinux-${{ matrix.arch }} --parallel 4
+          ctest --test-dir build/consumer-manylinux-${{ matrix.arch }} --output-on-failure
+          python3 -B vm/ci/verify_elf_sdk.py \
+            --sdk out/sdk-manylinux-${{ matrix.arch }} \
+            --libc glibc \
+            --max-glibc 2.28 \
+            --check-pic \
+            --shared-so build/consumer-manylinux-${{ matrix.arch }}/libinterpreter-installed-consumer-shared.so
+
+  linux-musl-sdk:
+    name: Linux SDK musl (${{ matrix.arch }}, Alpine 3.21, -fPIC)
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+            script: vm/tools/x86/linux/build/product-linux.sh
+            backend: LINUX_X86_64
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+            script: vm/tools/arm64/build/product-linux-aarch64.sh
+            backend: LINUX_AARCH64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build, CTest & verify musl + -fPIC SDK in Alpine 3.21
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run -i --rm \
+            -v "$PWD:/work" \
+            -w /work \
+            -e HOST_UID="$(id -u)" \
+            -e HOST_GID="$(id -g)" \
+            -e ARCH="${{ matrix.arch }}" \
+            -e SCRIPT="${{ matrix.script }}" \
+            -e EXPECTED_BACKEND="${{ matrix.backend }}" \
+            alpine:3.21 sh -eu <<'ALPINE_EOF'
+          trap 'chown -R "${HOST_UID}:${HOST_GID}" build out 2>/dev/null || true' EXIT
+          apk add --no-cache \
+            bash build-base cmake ninja-build python3 binutils coreutils tar gzip git
+          export PATH="/usr/lib/ninja-build/bin:${PATH}"
+          cat > /tmp/build-musl.sh <<'BUILD_EOF'
+          set -euo pipefail
+          gcc --version | head -n 1
+          cmake --version | head -n 1
+          ninja --version
+          python3 --version
+          CC=gcc CXX=g++ QJS_BUILD_JOBS=4 \
+            bash "${SCRIPT}" "build/musl-${ARCH}" "out/sdk-musl-${ARCH}"
+          python3 -B vm/ci/check_sdk_probes.py \
+            --build "build/musl-${ARCH}" \
+            --sdk "out/sdk-musl-${ARCH}"
+          python3 -c 'import json, os; arch = os.environ["ARCH"]; d = json.load(open(f"build/musl-{arch}/interpreter-backend.json", encoding="utf-8")); assert d["effective"] == os.environ["EXPECTED_BACKEND"], d; print("Verified effective backend:", d["effective"])'
+          CC=gcc CXX=g++ cmake -S vm/tests/common/consumer -B "build/consumer-musl-${ARCH}" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DQJS_CONSUMER_TEST_SHARED=ON \
+            -DCMAKE_PREFIX_PATH="$PWD/out/sdk-musl-${ARCH}"
+          cmake --build "build/consumer-musl-${ARCH}" --parallel 4
+          ctest --test-dir "build/consumer-musl-${ARCH}" --output-on-failure
+          python3 -B vm/ci/verify_elf_sdk.py \
+            --sdk "out/sdk-musl-${ARCH}" \
+            --libc musl \
+            --check-pic \
+            --shared-so "build/consumer-musl-${ARCH}/libinterpreter-installed-consumer-shared.so"
+          BUILD_EOF
+          bash /tmp/build-musl.sh
+          ALPINE_EOF
 
   windows-x86_64:
     name: Windows x86-64 (${{ matrix.label }})

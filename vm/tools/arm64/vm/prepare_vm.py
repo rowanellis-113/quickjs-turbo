@@ -183,11 +183,156 @@ def apply_elf_bti_landing_pads(out: Path, receipt: dict) -> None:
         nd_path.write_text(json.dumps(nd_obj, indent=2) + "\n", encoding="utf-8", newline="\n")
 
 
+_LINUX_PIC_TLS_SLOTS = (
+    ("leaf_ic", "uint8_t", 2048, 1, 16, ".Lfast_leaf_ic"),
+    ("arr_proto_ic", "uint8_t", 64, 1, 16, ".Lfast_arr_proto_ic"),
+    ("ta_len_ic", "uint8_t", 128, 1, 16, ".Lfast_ta_len_ic"),
+    ("num_method_ic", "uint8_t", 256, 1, 16, ".Lfast_num_method_ic"),
+    ("str_method_ic", "uint8_t", 256, 1, 16, ".Lfast_str_method_ic"),
+)
+
+_LINUX_TBSS_BLOCK_RE = re.compile(
+    r"#ifndef QJS_AARCH64_VM_INSTRUMENT\n"
+    r'\.section \.tbss\.qjs_aarch64_fast_vm,"awT",%nobits\n'
+    r".*?"
+    r"#endif\n",
+    re.S,
+)
+
+_LINUX_TLS_IC_ACCESS_RE = re.compile(
+    r"    mrs (x\d+), tpidr_el0\n"
+    r"    add \1, \1, :tprel_hi12:(\.Lfast_(?:leaf|arr_proto|ta_len|num_method|str_method)_ic)\n"
+    r"    add \1, \1, :tprel_lo12_nc:\2\n"
+)
+
+
+def _compute_linux_pic_tls_layout():
+    offsets, sizes, asm_offsets = {}, {}, {}
+    cursor = 0
+    for name, _ctype, count, elem_size, align, asm_label in _LINUX_PIC_TLS_SLOTS:
+        cursor = (cursor + align - 1) & ~(align - 1)
+        offsets[name] = cursor
+        byte_size = elem_size * count
+        sizes[name] = byte_size
+        asm_offsets[asm_label] = cursor
+        cursor += byte_size
+    return offsets, sizes, asm_offsets
+
+
+def emit_linux_pic_fast_vm_tls_unit(out: Path) -> None:
+    """Emit compiler-managed _Thread_local fast-VM IC storage for Linux AArch64 PIC safety."""
+    offsets, sizes, _ = _compute_linux_pic_tls_layout()
+    hdr_lines = [
+        "/* Auto-generated Linux AArch64 PIC-safe fast-VM TLS IC offsets. MIT. */",
+        "#ifndef QJS_LINUX_AARCH64_TLS_IC_H",
+        "#define QJS_LINUX_AARCH64_TLS_IC_H",
+        "",
+        'extern void *qjs_linux_aarch64_get_fast_vm_tls(void) __attribute__((visibility("hidden"), const));',
+        "",
+    ]
+    for name, _ctype, _count, _elem_size, _align, _asm_label in _LINUX_PIC_TLS_SLOTS:
+        upper = name.upper()
+        hdr_lines.append(f"#define QJS_LINUX_AARCH64_TLS_OFF_{upper} {offsets[name]}u")
+        hdr_lines.append(f"#define QJS_LINUX_AARCH64_TLS_SIZE_{upper} {sizes[name]}u")
+    hdr_lines.extend(["", "#endif /* QJS_LINUX_AARCH64_TLS_IC_H */", ""])
+    put(out / "linux-aarch64-tls-ic.h", "\n".join(hdr_lines))
+
+    fields = []
+    checks = []
+    for name, ctype, count, _elem_size, _align, _asm_label in _LINUX_PIC_TLS_SLOTS:
+        upper = name.upper()
+        decl = f"    {ctype} {name}[{count}];"
+        fields.append(f"{decl:<34s}/* {sizes[name]} B @ {offsets[name]} */")
+        if offsets[name] > 0:
+            checks.append(
+                f"offsetof(QJSLinuxAArch64FastVMTLS, {name}) == QJS_LINUX_AARCH64_TLS_OFF_{upper}"
+            )
+    fields_block = "\n".join(fields)
+    checks_block = " &&\n               ".join(checks)
+    src_text = (
+        "/* Thread-local fast-VM inline caches for Linux AArch64 (PIC/TLSDESC safe). MIT. */\n"
+        "#include <stddef.h>\n"
+        "#include <stdint.h>\n"
+        '#include "linux-aarch64-tls-ic.h"\n'
+        "\n"
+        "typedef struct QJSLinuxAArch64FastVMTLS {\n"
+        f"{fields_block}\n"
+        "} QJSLinuxAArch64FastVMTLS;\n"
+        "\n"
+        f"_Static_assert({checks_block},\n"
+        '               "Linux AArch64 fast-VM TLS IC layout mismatch");\n'
+        "\n"
+        "static _Alignas(64) _Thread_local QJSLinuxAArch64FastVMTLS qjs_linux_aarch64_fast_vm_tls;\n"
+        "\n"
+        '__attribute__((visibility("hidden"), const, noinline))\n'
+        "void *qjs_linux_aarch64_get_fast_vm_tls(void)\n"
+        "{\n"
+        "    return &qjs_linux_aarch64_fast_vm_tls;\n"
+        "}\n"
+    )
+    put(out / "linux-aarch64-tls-ic.c", src_text)
+
+
+def apply_elf_pic_fast_vm_tls(out: Path, receipt: dict) -> None:
+    """Replace ELF local-exec (:tprel_*) fast-VM IC relocations with PIC-safe cached TLS pointer."""
+    _, _, asm_offsets = _compute_linux_pic_tls_layout()
+    target = out / "interpreter-aarch64-number-dataflow.S"
+    text = target.read_text(encoding="utf-8")
+
+    old_save = "#define ARM_VM_SAVE_BYTES (ARM_VM_POLICY_OFF+16)\n"
+    if text.count(old_save) != 1:
+        raise ValueError("Expected unique ARM_VM_SAVE_BYTES macro in Linux ARM64 VM")
+    text = text.replace(old_save, "#define ARM_VM_SAVE_BYTES (ARM_VM_POLICY_OFF+32)\n", 1)
+
+    anchor = ".Lpublication_selected:\n"
+    if text.count(anchor) != 1:
+        raise ValueError("Expected unique .Lpublication_selected anchor in Linux ARM64 VM")
+    tls_init = (
+        ".Lpublication_selected:\n"
+        "#ifndef QJS_AARCH64_VM_INSTRUMENT\n"
+        "    bl qjs_linux_aarch64_get_fast_vm_tls\n"
+        "    str x0, [x29, #112]\n"
+        "#endif\n"
+    )
+    text = text.replace(anchor, tls_init, 1)
+
+    text, n_tbss = _LINUX_TBSS_BLOCK_RE.subn("", text)
+    if n_tbss != 1:
+        raise ValueError(f"Expected exactly 1 .tbss.qjs_aarch64_fast_vm block, found {n_tbss}")
+
+    tls_counts = {sym: 0 for sym in asm_offsets}
+
+    def repl_tls(match: re.Match[str]) -> str:
+        reg, sym = match.group(1), match.group(2)
+        tls_counts[sym] += 1
+        off = asm_offsets[sym]
+        if off == 0:
+            return f"    ldr {reg}, [x29, #112]\n"
+        return f"    ldr {reg}, [x29, #112]\n    add {reg}, {reg}, #{off}\n"
+
+    text = _LINUX_TLS_IC_ACCESS_RE.sub(repl_tls, text)
+    for sym, cnt in tls_counts.items():
+        if cnt < 1:
+            raise ValueError(f"Expected >=1 fast-VM TLS IC access site for {sym}, got {cnt}")
+    if ":tprel_hi12:.Lfast_" in text or ":tprel_lo12_nc:.Lfast_" in text:
+        raise ValueError("Residual local-exec ELF .Lfast_* TLS relocation in Linux ARM64 VM")
+
+    target.write_text(text, encoding="utf-8", newline="\n")
+    new_sha = sha(target)
+    receipt["number_dataflow"]["generated_sha256"] = new_sha
+    nd_path = out / "NUMBER-DATAFLOW.json"
+    if nd_path.is_file():
+        nd_obj = json.loads(nd_path.read_text(encoding="utf-8"))
+        nd_obj["generated_sha256"] = new_sha
+        nd_path.write_text(json.dumps(nd_obj, indent=2) + "\n", encoding="utf-8", newline="\n")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--number-dataflow", action="store_true")
     ap.add_argument("--linear-return", action="store_true")
     ap.add_argument("--fast-vm", action="store_true")
+    ap.add_argument("--pic-tls", action="store_true")
     ap.add_argument("--target-os", choices=("linux", "macos"), default="linux")
     for name in ("source", "build", "output"):
         ap.add_argument("--" + name, type=Path, required=True)
@@ -1582,6 +1727,10 @@ FRAME_CODE int JS_FrameAArch64FinishCall(JSFrameRegisterState *state)
         from arm64.vm.specialize import specialize as specialize_fast_vm
 
         receipt["fast_vm"] = specialize_fast_vm(source, out, True, receipt)
+    if a.pic_tls and a.target_os == "linux":
+        emit_linux_pic_fast_vm_tls_unit(out)
+        if a.fast_vm and a.number_dataflow:
+            apply_elf_pic_fast_vm_tls(out, receipt)
     if a.target_os == "linux" and a.number_dataflow:
         apply_elf_bti_landing_pads(out, receipt)
     put(out / "VM.json", json.dumps(receipt, indent=2) + "\n")

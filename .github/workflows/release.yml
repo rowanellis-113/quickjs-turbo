@@ -47,35 +47,56 @@ jobs:
           fi
 
   linux-x86_64:
-    name: SDK Linux x86-64
+    name: SDK Linux x86-64 (manylinux_2_28, glibc <= 2.28, -fPIC)
     needs: meta
     runs-on: ubuntu-24.04
+    container:
+      image: quay.io/pypa/manylinux_2_28_x86_64
     steps:
       - uses: actions/checkout@v7
 
-      - name: Install toolchain
+      - name: Prepare manylinux_2_28 toolchain
         shell: bash
         run: |
           set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            gcc-13 g++-13 binutils cmake ninja-build python3
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          PY_BIN="$(ls -d /opt/python/cp312-*/bin /opt/python/cp311-*/bin /opt/python/cp313-*/bin 2>/dev/null | head -n 1)"
+          test -n "${PY_BIN}" || { echo "Python 3.11+ not found in /opt/python" >&2; exit 1; }
+          echo "${PY_BIN}" >> "$GITHUB_PATH"
+          export PATH="${PY_BIN}:${PATH}"
+          if ! command -v cmake >/dev/null 2>&1; then
+            dnf install -y cmake
+          fi
+          if ! command -v ninja >/dev/null 2>&1; then
+            dnf --enablerepo=powertools install -y ninja-build || python3 -m pip install --no-cache-dir ninja
+          fi
+          gcc --version | head -n 1
+          cmake --version | head -n 1
+          ninja --version
+          python3 --version
 
-      - name: Build, CTest & install SDK
+      - name: Build, CTest, verify ELF/PIC & install SDK
         shell: bash
         run: |
           set -euo pipefail
           TAG="${{ needs.meta.outputs.tag }}"
           SDK_NAME="quickjs-turbo-${TAG}-linux-x86_64-sdk"
-          CC=gcc-13 CXX=g++-13 QJS_BUILD_JOBS=4 \
+          CC=gcc CXX=g++ QJS_BUILD_JOBS=4 \
             bash vm/tools/x86/linux/build/product-linux.sh \
               build/linux-x86_64 \
               "dist/${SDK_NAME}"
-          CC=gcc-13 CXX=g++-13 cmake -S vm/tests/common/consumer -B build/consumer-linux-x86_64 -G Ninja \
+          CC=gcc CXX=g++ cmake -S vm/tests/common/consumer -B build/consumer-linux-x86_64 -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
+            -DQJS_CONSUMER_TEST_SHARED=ON \
             -DCMAKE_PREFIX_PATH="$PWD/dist/${SDK_NAME}"
           cmake --build build/consumer-linux-x86_64 --parallel 4
           ctest --test-dir build/consumer-linux-x86_64 --output-on-failure
+          python3 -B vm/ci/verify_elf_sdk.py \
+            --sdk "dist/${SDK_NAME}" \
+            --libc glibc \
+            --max-glibc 2.28 \
+            --check-pic \
+            --shared-so build/consumer-linux-x86_64/libinterpreter-installed-consumer-shared.so
           python3 -B vm/tools/common/export-pregen.py \
             --source vm \
             --build build/linux-x86_64 \
@@ -92,35 +113,56 @@ jobs:
           path: quickjs-turbo-*-linux-x86_64-sdk.tar.gz
 
   linux-aarch64:
-    name: SDK Linux ARM64
+    name: SDK Linux ARM64 (manylinux_2_28, glibc <= 2.28, -fPIC)
     needs: meta
     runs-on: ubuntu-24.04-arm
+    container:
+      image: quay.io/pypa/manylinux_2_28_aarch64
     steps:
       - uses: actions/checkout@v7
 
-      - name: Install toolchain
+      - name: Prepare manylinux_2_28 toolchain
         shell: bash
         run: |
           set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            gcc-13 g++-13 binutils cmake ninja-build python3
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          PY_BIN="$(ls -d /opt/python/cp312-*/bin /opt/python/cp311-*/bin /opt/python/cp313-*/bin 2>/dev/null | head -n 1)"
+          test -n "${PY_BIN}" || { echo "Python 3.11+ not found in /opt/python" >&2; exit 1; }
+          echo "${PY_BIN}" >> "$GITHUB_PATH"
+          export PATH="${PY_BIN}:${PATH}"
+          if ! command -v cmake >/dev/null 2>&1; then
+            dnf install -y cmake
+          fi
+          if ! command -v ninja >/dev/null 2>&1; then
+            dnf --enablerepo=powertools install -y ninja-build || python3 -m pip install --no-cache-dir ninja
+          fi
+          gcc --version | head -n 1
+          cmake --version | head -n 1
+          ninja --version
+          python3 --version
 
-      - name: Build, CTest & install SDK
+      - name: Build, CTest, verify ELF/PIC & install SDK
         shell: bash
         run: |
           set -euo pipefail
           TAG="${{ needs.meta.outputs.tag }}"
           SDK_NAME="quickjs-turbo-${TAG}-linux-aarch64-sdk"
-          CC=gcc-13 CXX=g++-13 QJS_BUILD_JOBS=4 \
+          CC=gcc CXX=g++ QJS_BUILD_JOBS=4 \
             bash vm/tools/arm64/build/product-linux-aarch64.sh \
               build/linux-aarch64 \
               "dist/${SDK_NAME}"
-          CC=gcc-13 CXX=g++-13 cmake -S vm/tests/common/consumer -B build/consumer-linux-aarch64 -G Ninja \
+          CC=gcc CXX=g++ cmake -S vm/tests/common/consumer -B build/consumer-linux-aarch64 -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
+            -DQJS_CONSUMER_TEST_SHARED=ON \
             -DCMAKE_PREFIX_PATH="$PWD/dist/${SDK_NAME}"
           cmake --build build/consumer-linux-aarch64 --parallel 4
           ctest --test-dir build/consumer-linux-aarch64 --output-on-failure
+          python3 -B vm/ci/verify_elf_sdk.py \
+            --sdk "dist/${SDK_NAME}" \
+            --libc glibc \
+            --max-glibc 2.28 \
+            --check-pic \
+            --shared-so build/consumer-linux-aarch64/libinterpreter-installed-consumer-shared.so
           python3 -B vm/tools/common/export-pregen.py \
             --source vm \
             --build build/linux-aarch64 \
@@ -135,6 +177,134 @@ jobs:
         with:
           name: sdk-linux-aarch64
           path: quickjs-turbo-*-linux-aarch64-sdk.tar.gz
+
+  linux-x86_64-musl:
+    name: SDK Linux x86-64 musl (Alpine 3.21, -fPIC)
+    needs: meta
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build, CTest, verify musl/PIC & package SDK in Alpine 3.21
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${{ needs.meta.outputs.tag }}"
+          SDK_NAME="quickjs-turbo-${TAG}-linux-x86_64-musl-sdk"
+          docker run -i --rm \
+            -v "$PWD:/work" \
+            -w /work \
+            -e HOST_UID="$(id -u)" \
+            -e HOST_GID="$(id -g)" \
+            -e SDK_NAME="${SDK_NAME}" \
+            -e GIT_SHA="${{ github.sha }}" \
+            alpine:3.21 sh -eu <<'ALPINE_EOF'
+          trap 'chown -R "${HOST_UID}:${HOST_GID}" build dist "${SDK_NAME}.tar.gz" 2>/dev/null || true' EXIT
+          apk add --no-cache \
+            bash build-base cmake ninja-build python3 binutils coreutils tar gzip git
+          export PATH="/usr/lib/ninja-build/bin:${PATH}"
+          cat > /tmp/build-musl.sh <<'BUILD_EOF'
+          set -euo pipefail
+          gcc --version | head -n 1
+          cmake --version | head -n 1
+          ninja --version
+          python3 --version
+          CC=gcc CXX=g++ QJS_BUILD_JOBS=4 \
+            bash vm/tools/x86/linux/build/product-linux.sh \
+              build/linux-x86_64-musl \
+              "dist/${SDK_NAME}"
+          CC=gcc CXX=g++ cmake -S vm/tests/common/consumer -B build/consumer-linux-x86_64-musl -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DQJS_CONSUMER_TEST_SHARED=ON \
+            -DCMAKE_PREFIX_PATH="$PWD/dist/${SDK_NAME}"
+          cmake --build build/consumer-linux-x86_64-musl --parallel 4
+          ctest --test-dir build/consumer-linux-x86_64-musl --output-on-failure
+          python3 -B vm/ci/verify_elf_sdk.py \
+            --sdk "dist/${SDK_NAME}" \
+            --libc musl \
+            --check-pic \
+            --shared-so build/consumer-linux-x86_64-musl/libinterpreter-installed-consumer-shared.so
+          python3 -B vm/tools/common/export-pregen.py \
+            --source vm \
+            --build build/linux-x86_64-musl \
+            --output "dist/${SDK_NAME}/share/quickjs-turbo/pregen"
+          python3 -B vm/ci/release_version.py \
+            --write-sdk-metadata "dist/${SDK_NAME}" \
+            --platform linux-x86_64-musl \
+            --git-sha "${GIT_SHA}"
+          tar -C dist -czf "${SDK_NAME}.tar.gz" "${SDK_NAME}"
+          BUILD_EOF
+          bash /tmp/build-musl.sh
+          ALPINE_EOF
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sdk-linux-x86_64-musl
+          path: quickjs-turbo-*-linux-x86_64-musl-sdk.tar.gz
+
+  linux-aarch64-musl:
+    name: SDK Linux ARM64 musl (Alpine 3.21, -fPIC)
+    needs: meta
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build, CTest, verify musl/PIC & package SDK in Alpine 3.21
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${{ needs.meta.outputs.tag }}"
+          SDK_NAME="quickjs-turbo-${TAG}-linux-aarch64-musl-sdk"
+          docker run -i --rm \
+            -v "$PWD:/work" \
+            -w /work \
+            -e HOST_UID="$(id -u)" \
+            -e HOST_GID="$(id -g)" \
+            -e SDK_NAME="${SDK_NAME}" \
+            -e GIT_SHA="${{ github.sha }}" \
+            alpine:3.21 sh -eu <<'ALPINE_EOF'
+          trap 'chown -R "${HOST_UID}:${HOST_GID}" build dist "${SDK_NAME}.tar.gz" 2>/dev/null || true' EXIT
+          apk add --no-cache \
+            bash build-base cmake ninja-build python3 binutils coreutils tar gzip git
+          export PATH="/usr/lib/ninja-build/bin:${PATH}"
+          cat > /tmp/build-musl.sh <<'BUILD_EOF'
+          set -euo pipefail
+          gcc --version | head -n 1
+          cmake --version | head -n 1
+          ninja --version
+          python3 --version
+          CC=gcc CXX=g++ QJS_BUILD_JOBS=4 \
+            bash vm/tools/arm64/build/product-linux-aarch64.sh \
+              build/linux-aarch64-musl \
+              "dist/${SDK_NAME}"
+          CC=gcc CXX=g++ cmake -S vm/tests/common/consumer -B build/consumer-linux-aarch64-musl -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DQJS_CONSUMER_TEST_SHARED=ON \
+            -DCMAKE_PREFIX_PATH="$PWD/dist/${SDK_NAME}"
+          cmake --build build/consumer-linux-aarch64-musl --parallel 4
+          ctest --test-dir build/consumer-linux-aarch64-musl --output-on-failure
+          python3 -B vm/ci/verify_elf_sdk.py \
+            --sdk "dist/${SDK_NAME}" \
+            --libc musl \
+            --check-pic \
+            --shared-so build/consumer-linux-aarch64-musl/libinterpreter-installed-consumer-shared.so
+          python3 -B vm/tools/common/export-pregen.py \
+            --source vm \
+            --build build/linux-aarch64-musl \
+            --output "dist/${SDK_NAME}/share/quickjs-turbo/pregen"
+          python3 -B vm/ci/release_version.py \
+            --write-sdk-metadata "dist/${SDK_NAME}" \
+            --platform linux-aarch64-musl \
+            --git-sha "${GIT_SHA}"
+          tar -C dist -czf "${SDK_NAME}.tar.gz" "${SDK_NAME}"
+          BUILD_EOF
+          bash /tmp/build-musl.sh
+          ALPINE_EOF
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sdk-linux-aarch64-musl
+          path: quickjs-turbo-*-linux-aarch64-musl-sdk.tar.gz
 
   windows-x86_64:
     name: SDK Windows x86-64 (${{ matrix.slug }})
@@ -396,6 +566,8 @@ jobs:
       - meta
       - linux-x86_64
       - linux-aarch64
+      - linux-x86_64-musl
+      - linux-aarch64-musl
       - android-ndk
       - windows-x86_64
       - macos-arm64
