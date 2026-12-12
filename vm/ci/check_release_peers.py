@@ -437,6 +437,13 @@ def main():
     report = (root / report_path).read_text(encoding="utf-8").replace("`", "")
     baseline_path = root / "vm/docs/architecture/common/PRODUCT-BASELINE.md"
     baseline = baseline_path.read_text(encoding="utf-8")
+    building_path = root / "vm/docs/architecture/common/BUILDING.md"
+    building = building_path.read_text(encoding="utf-8")
+    expected_building_audit = f"../../benchmarks/{short_version}/AUDIT-SUMMARY-{short_version}.md"
+    check(
+        expected_building_audit in building,
+        f"BUILDING.md: missing audit summary link {expected_building_audit}",
+    )
     for peer in results:
         values = results[peer]
         label = receipt["engines"][peer]["label"]

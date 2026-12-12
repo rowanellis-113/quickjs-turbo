@@ -3945,6 +3945,148 @@ static void test_audit_2026_12_11_regressions(void)
 #endif
 }
 
+/* ============================================================================
+ * Test 12: 2026-12-12 Audit Regressions (QJT-1212-02, QJT-1212-03, QJT-1212-04)
+ * ============================================================================ */
+
+static void test_audit_2026_12_12_regressions(void)
+{
+    /* QJT-1212-02 (float-cast-overflow in cdp_json_get_i64) & QJT-1212-04 (-0 preservation). */
+    {
+        JSRuntime *rt = JS_NewRuntime();
+        JSContext *ctx = JS_NewContext(rt);
+        MemHarness h;
+        QJSCdpSession *s;
+        const char *resp;
+        char oid[128], sid[64], cmd[512];
+        JSValue r;
+
+        harness_init(&h);
+        s = QJS_CdpCreate(ctx, harness_send_cb, harness_pump_cb, &h);
+        CHECK(s != NULL && QJS_CdpOnClientConnected(s) == 0, "T12 connect");
+        (void)dispatch_and_get(s, &h, 1, "{\"id\":1,\"method\":\"Runtime.enable\"}");
+        (void)dispatch_and_get(s, &h, 2, "{\"id\":2,\"method\":\"Debugger.enable\"}");
+        (void)dispatch_and_get(s, &h, 3, "{\"id\":3,\"method\":\"Profiler.enable\"}");
+
+        harness_clear_msgs(&h);
+        r = eval_ok(ctx, "globalThis.__t12 = {};\n", "t12_script.js");
+        JS_FreeValue(ctx, r);
+        {
+            const char *ev = harness_find_event(&h, "Debugger.scriptParsed");
+            CHECK(ev != NULL && extract_json_field_str(ev, "scriptId", sid, sizeof(sid)),
+                  "T12 scriptParsed id");
+        }
+
+        /* QJT-1212-02: Out-of-range doubles (1e30, -1e30, 1e500) must saturate cleanly without
+         * UBSan float-cast-overflow when converted via cdp_json_get_i64 / cdp_json_get_int. */
+        resp = dispatch_and_get(s, &h, 4,
+                                "{\"id\":4,\"method\":\"Debugger.setBreakpointByUrl\","
+                                "\"params\":{\"url\":\"t12_script.js\",\"lineNumber\":1e30}}");
+        CHECK(resp != NULL && strstr(resp, "-32602") != NULL,
+              "T12 QJT-1212-02 setBreakpointByUrl rejects 1e30 lineNumber cleanly");
+        resp = dispatch_and_get(s, &h, 5,
+                                "{\"id\":5,\"method\":\"Debugger.setBreakpointByUrl\","
+                                "\"params\":{\"url\":\"t12_script.js\",\"lineNumber\":-1e30}}");
+        CHECK(resp != NULL && strstr(resp, "-32602") != NULL,
+              "T12 QJT-1212-02 setBreakpointByUrl rejects -1e30 lineNumber cleanly");
+        resp = dispatch_and_get(s, &h, 6,
+                                "{\"id\":6,\"method\":\"Debugger.setBreakpointByUrl\","
+                                "\"params\":{\"url\":\"t12_script.js\",\"lineNumber\":1e500}}");
+        CHECK(resp != NULL && strstr(resp, "-32602") != NULL,
+              "T12 QJT-1212-02 setBreakpointByUrl rejects 1e500 (Inf) lineNumber cleanly");
+        snprintf(cmd, sizeof(cmd),
+                 "{\"id\":7,\"method\":\"Debugger.getPossibleBreakpoints\","
+                 "\"params\":{\"start\":{\"scriptId\":\"%s\",\"lineNumber\":1e30}}}",
+                 sid);
+        resp = dispatch_and_get(s, &h, 7, cmd);
+        CHECK(resp != NULL && strstr(resp, "-32602") != NULL,
+              "T12 QJT-1212-02 getPossibleBreakpoints rejects 1e30 cleanly");
+        resp = dispatch_and_get(s, &h, 8,
+                                "{\"id\":8,\"method\":\"Profiler.setSamplingInterval\","
+                                "\"params\":{\"interval\":1e30}}");
+        CHECK(resp != NULL && strstr(resp, "\"result\":{}") != NULL,
+              "T12 QJT-1212-02 Profiler.setSamplingInterval handles 1e30 cleanly");
+        resp = dispatch_and_get(s, &h, 9,
+                                "{\"id\":9,\"method\":\"Profiler.setSamplingInterval\","
+                                "\"params\":{\"interval\":-1e30}}");
+        CHECK(resp != NULL && strstr(resp, "-32602") != NULL,
+              "T12 QJT-1212-02 Profiler.setSamplingInterval rejects -1e30 cleanly");
+
+        /* QJT-1212-04: JSON -0 must preserve negative zero in Runtime.callFunctionOn arguments,
+         * while +0 remains +0 and integer parameters still accept -0 as 0. */
+        resp = dispatch_and_get(s, &h, 10,
+                                "{\"id\":10,\"method\":\"Runtime.evaluate\","
+                                "\"params\":{\"expression\":\"globalThis.__t12\"}}");
+        CHECK(resp != NULL && extract_json_field_str(resp, "objectId", oid, sizeof(oid)),
+              "T12 QJT-1212-04 objectId");
+        snprintf(cmd, sizeof(cmd),
+                 "{\"id\":11,\"method\":\"Runtime.callFunctionOn\","
+                 "\"params\":{\"objectId\":\"%s\","
+                 "\"functionDeclaration\":\"function(x) { return Object.is(x, -0); }\","
+                 "\"arguments\":[{\"value\":-0}],\"returnByValue\":true}}",
+                 oid);
+        resp = dispatch_and_get(s, &h, 11, cmd);
+        CHECK(resp != NULL && strstr(resp, "\"value\":true") != NULL,
+              "T12 QJT-1212-04 JSON -0 preserved as JS -0");
+        snprintf(cmd, sizeof(cmd),
+                 "{\"id\":12,\"method\":\"Runtime.callFunctionOn\","
+                 "\"params\":{\"objectId\":\"%s\","
+                 "\"functionDeclaration\":\"function(x) { return Object.is(x, -0); }\","
+                 "\"arguments\":[{\"value\":0}],\"returnByValue\":true}}",
+                 oid);
+        resp = dispatch_and_get(s, &h, 12, cmd);
+        CHECK(resp != NULL && strstr(resp, "\"value\":false") != NULL,
+              "T12 QJT-1212-04 JSON 0 remains JS +0");
+        resp = dispatch_and_get(s, &h, 13,
+                                "{\"id\":13,\"method\":\"Debugger.setBreakpointByUrl\","
+                                "\"params\":{\"url\":\"t12_script.js\",\"lineNumber\":-0}}");
+        CHECK(resp != NULL && strstr(resp, "\"breakpointId\"") != NULL,
+              "T12 QJT-1212-04 -0 still accepted as integer 0 by cdp_json_get_i64");
+
+        QJS_CdpOnClientDisconnected(s);
+        QJS_CdpDestroy(s);
+        harness_free(&h);
+        JS_FreeContext(ctx);
+        JS_FreeRuntime(rt);
+    }
+
+    /* QJT-1212-03 bonus: HeapProfiler.takeHeapSnapshot with embedder hooks + NULL s->ctx. */
+    {
+        JSRuntime *rt = JS_NewRuntime();
+        JSContext *primary = JS_NewContext(rt);
+        JSContext *temp = JS_NewContext(rt);
+        MemHarness h;
+        EmbedderHookSpy spy;
+        QJSCdpEmbedderHooks hooks;
+        QJSCdpSession *s;
+        const char *resp;
+
+        harness_init(&h);
+        memset(&spy, 0, sizeof(spy));
+        memset(&hooks, 0, sizeof(hooks));
+        hooks.struct_size = (uint32_t)sizeof(hooks);
+        hooks.should_abort_snapshot = spy_should_abort_snapshot;
+
+        s = QJS_CdpCreate(primary, harness_send_cb, NULL, &h);
+        CHECK(s != NULL, "T12-HS QJS_CdpCreate");
+        QJS_CdpSetEmbedderHooks(s, &hooks, &spy);
+        JS_FreeContext(primary);
+        JS_RunGC(rt);
+
+        CHECK(QJS_CdpOnClientConnected(s) == 0, "T12-HS connect after primary ctx destroyed");
+        resp =
+            dispatch_and_get(s, &h, 1, "{\"id\":1,\"method\":\"HeapProfiler.takeHeapSnapshot\"}");
+        CHECK(resp != NULL && strstr(resp, "\"error\":") != NULL,
+              "T12-HS takeHeapSnapshot with embedder hooks errors cleanly on NULL s->ctx");
+
+        QJS_CdpOnClientDisconnected(s);
+        QJS_CdpDestroy(s);
+        harness_free(&h);
+        JS_FreeContext(temp);
+        JS_FreeRuntime(rt);
+    }
+}
+
 int main(void)
 {
     CHECK(QJS_DebugIsSupported() == 1, "QJS_DebugIsSupported == 1");
@@ -3959,6 +4101,7 @@ int main(void)
     test_cdp_embedder_hooks_and_serverless_controls();
     test_audit_cdp_regressions();
     test_audit_2026_12_11_regressions();
+    test_audit_2026_12_12_regressions();
 #if !defined(__EMSCRIPTEN__) && !defined(__wasi__)
     test_loopback_http_and_ws_server();
     test_audit_m2_server_regressions();

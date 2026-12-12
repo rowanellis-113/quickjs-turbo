@@ -1018,8 +1018,8 @@ if(QJS_BUILD_CLI)
     target_link_libraries(qjsc PRIVATE qjs)
 
     set(qjs_cli_source "${QJS_UPSTREAM_DIR}/qjs.c")
+    set(qjs_cli_gen "${CMAKE_CURRENT_BINARY_DIR}/generated/cli/qjs.c")
     if(QJS_DEBUGGER)
-        set(qjs_cli_gen "${CMAKE_CURRENT_BINARY_DIR}/generated/cli/qjs.c")
         if(QJS_USE_PREGEN_ASM AND QJS_ENABLE_INTERP_FRAME)
             if(NOT QJS_PREGEN_HAS_CLI)
                 message(
@@ -1046,6 +1046,34 @@ if(QJS_BUILD_CLI)
             "${qjs_cli_gen}"
             PROPERTIES OBJECT_DEPENDS
                        "${CMAKE_CURRENT_SOURCE_DIR}/src/common/debug/qjs-cli-inspect.inc")
+    elseif(QJS_USE_PREGEN_ASM AND QJS_ENABLE_INTERP_FRAME)
+        if(QJS_PREGEN_HAS_CLI)
+            set(qjs_cli_source "${qjs_cli_gen}")
+            set_source_files_properties(
+                "${qjs_cli_gen}"
+                PROPERTIES OBJECT_DEPENDS
+                           "${CMAKE_CURRENT_SOURCE_DIR}/src/common/debug/qjs-cli-inspect.inc")
+        endif()
+    else()
+        find_package(Python3 QUIET COMPONENTS Interpreter)
+        if(Python3_FOUND)
+            add_custom_command(
+                OUTPUT "${qjs_cli_gen}" "${CMAKE_CURRENT_BINARY_DIR}/generated/cli/QJS-CLI.json"
+                COMMAND
+                    "${Python3_EXECUTABLE}" -B
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/common/backports/qjs_cli.py" --source-root
+                    "${CMAKE_CURRENT_SOURCE_DIR}" --build-root "${CMAKE_CURRENT_BINARY_DIR}"
+                DEPENDS "${QJS_UPSTREAM_DIR}/qjs.c"
+                        "${CMAKE_CURRENT_SOURCE_DIR}/tools/common/backports/qjs_cli.py"
+                        "${CMAKE_CURRENT_SOURCE_DIR}/src/common/debug/qjs-cli-inspect.inc"
+                COMMENT "Generate CLI inspector overlay (generated/cli/qjs.c)"
+                VERBATIM)
+            set(qjs_cli_source "${qjs_cli_gen}")
+            set_source_files_properties(
+                "${qjs_cli_gen}"
+                PROPERTIES OBJECT_DEPENDS
+                           "${CMAKE_CURRENT_SOURCE_DIR}/src/common/debug/qjs-cli-inspect.inc")
+        endif()
     endif()
     add_executable(qjs_exe "${QJS_UPSTREAM_DIR}/gen/repl.c" "${QJS_UPSTREAM_DIR}/gen/standalone.c"
                            "${qjs_cli_source}")
@@ -1138,8 +1166,10 @@ if(QJS_BUILD_CLI)
             APPEND
             PROPERTY LINK_DEPENDS "${qjs_macos_arm64_order_file}")
     endif()
-    if(QJS_DEBUGGER)
+    if(qjs_cli_source STREQUAL qjs_cli_gen OR QJS_DEBUGGER)
         target_include_directories(qjs_exe PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+    endif()
+    if(QJS_DEBUGGER)
         target_link_libraries(qjs_exe PRIVATE quickjs-turbo::qjs-cdp)
     endif()
     if(NOT WIN32)
