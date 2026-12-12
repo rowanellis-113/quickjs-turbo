@@ -25,6 +25,7 @@ if(QJS_AARCH64_FAST_VM)
 endif()
 set(qjs_arm_vm_dir "${CMAKE_CURRENT_BINARY_DIR}/generated/aarch64-vm")
 set(qjs_arm_vm_core "${qjs_arm_vm_dir}/quickjs-aarch64.c")
+set(qjs_linux_aarch64_tls_ic_c "${qjs_arm_vm_dir}/linux-aarch64-tls-ic.c")
 set(qjs_arm_vm_assembly "${CMAKE_CURRENT_SOURCE_DIR}/asm/arm64/linux/interpreter.S")
 if(QJS_AARCH64_NUMBER_DATAFLOW)
     set(qjs_arm_vm_assembly "${qjs_arm_vm_dir}/interpreter-aarch64-number-dataflow.S")
@@ -35,6 +36,8 @@ if(QJS_USE_PREGEN_ASM)
     include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/common/Pregen.cmake")
     qjs_load_pregen_bundle("linux_aarch64")
     add_custom_target(qjs-aarch64-vm-inputs)
+    set_source_files_properties("${qjs_arm_vm_core}" "${qjs_linux_aarch64_tls_ic_c}"
+                                PROPERTIES GENERATED TRUE)
     return()
 endif()
 file(
@@ -146,11 +149,13 @@ add_custom_command(
            "${qjs_arm_vm_dir}/PROPERTY-PRIMITIVES.json"
            "${qjs_arm_vm_dir}/interpreter-aarch64-property-types.h"
            "${qjs_arm_vm_dir}/interpreter-aarch64-property-primitives.h"
+           "${qjs_linux_aarch64_tls_ic_c}"
            ${qjs_arm_fast_vm_outputs}
+    BYPRODUCTS "${qjs_arm_vm_dir}/linux-aarch64-tls-ic.h"
     COMMAND
         "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tools/arm64/vm/prepare_vm.py"
         --source "${CMAKE_CURRENT_SOURCE_DIR}" --build "${CMAKE_CURRENT_BINARY_DIR}" --output
-        "${qjs_arm_vm_dir}" ${qjs_arm_number_dataflow_arg} ${qjs_arm_fast_vm_arg}
+        "${qjs_arm_vm_dir}" --pic-tls ${qjs_arm_number_dataflow_arg} ${qjs_arm_fast_vm_arg}
     DEPENDS ${qjs_arm_fast_vm_inputs}
             ${qjs_arm_vm_inputs}
             "${CMAKE_CURRENT_SOURCE_DIR}/tools/arm64/vm/scalar_ops.py"
@@ -378,4 +383,5 @@ add_custom_command(
             "${CMAKE_BINARY_DIR}/compile_commands.json"
     VERBATIM)
 add_custom_target(qjs-aarch64-vm-inputs DEPENDS "${qjs_arm_vm_dir}/VM.json")
-set_source_files_properties("${qjs_arm_vm_core}" PROPERTIES GENERATED TRUE)
+set_source_files_properties("${qjs_arm_vm_core}" "${qjs_linux_aarch64_tls_ic_c}"
+                            PROPERTIES GENERATED TRUE)
