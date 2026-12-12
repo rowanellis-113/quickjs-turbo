@@ -6892,6 +6892,60 @@ static void test_array_find_interrupt_and_root_straightline(void)
     assert(st.live_allocs == 0 && st.live_bytes == 0);
 }
 
+static void test_purge_reclaims_rt_fast_cache_slots(void)
+{
+    F4TrackAlloc st = {0};
+    JSRuntime *rt = JS_NewRuntime2(&f4_track_mf, &st);
+    assert(rt != NULL);
+    QJSTurboOptions opts;
+    QJS_TurboOptionsInit(&opts);
+    opts.property_ic_warmup = 1000; /* Prevent IC slab / mega-cache allocation. */
+    assert(JS_SetRuntimeTurboOptions(rt, &opts) == 0);
+    JSContext *ctx = JS_NewContext(rt);
+    assert(ctx != NULL);
+
+    QJSTurboInfo info = {0};
+    assert(QJS_GetTurboInfo(rt, &info) == 0);
+
+    /* Populate lazy fast_cache_slots[] (string-key / string-atom / ctor / instanceof)
+     * while property_ic_slab_count == 0 and property_ic_mega_cache == NULL. */
+    const char *setup = "globalThis.__fc_probe = function(n) {\n"
+                        "  const o = { a: 1, b: 2 };\n"
+                        "  const k = 'k_' + n;\n"
+                        "  o[k] = n + 3;\n"
+                        "  const d = new Date(1700000000000 + n);\n"
+                        "  return (d instanceof Date) ? o[k] : -1;\n"
+                        "};\n"
+                        "__fc_probe(0);\n";
+    assert(eval_int32(ctx, setup, "fast_cache_purge_setup.js") == 3);
+
+    JS_RunGC(rt);
+    assert(QJS_GetTurboInfo(rt, &info) == 0);
+    assert(info.property_ic_slab_count == 0 && info.property_ic_bytes == 0);
+    size_t before_purge = st.live_bytes;
+
+    (void)JS_PurgePropertyIC(rt);
+    JS_RunGC(rt);
+    size_t after_purge = st.live_bytes;
+    if (info.property_ic_compiled && info.property_ic_enabled)
+        assert(before_purge > after_purge && (before_purge - after_purge) >= 4096u);
+    assert(JS_PurgePropertyIC(rt) == 0);
+
+    /* Re-run and re-purge: idle live bytes must return to exact after_purge baseline. */
+    for (int i = 0; i < 4; i++)
+        assert(eval_int32(ctx, "__fc_probe(0);", "fast_cache_purge_step.js") == 3);
+
+    JS_RunGC(rt);
+    (void)JS_PurgePropertyIC(rt);
+    JS_RunGC(rt);
+    assert(st.live_bytes == after_purge);
+    assert(JS_PurgePropertyIC(rt) == 0);
+
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
+    assert(st.live_allocs == 0 && st.live_bytes == 0);
+}
+
 int main(void)
 {
 #ifdef QJS_DEBUGGER
@@ -6928,6 +6982,7 @@ int main(void)
     test_ic_binding_list_and_proto_eviction();
     test_borrowed_field_null_and_branch_fusion();
     test_array_find_interrupt_and_root_straightline();
+    test_purge_reclaims_rt_fast_cache_slots();
     puts("TURBO_API_PASS");
     return 0;
 }
