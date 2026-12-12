@@ -39,10 +39,10 @@ cmake --build build/turbo --parallel
 | Windows x64 MSVC `/MT` (`fac9250c`) | 2,245.0 | 38.26 | 133.34 | 204.7 |
 | Windows x64 MinGW (`fac9250c`) | 2,395.7 | 35.65 | 123.83 | 205.5 |
 | macOS x86-64 (i5-7360U, `fac9250c`) | 2,093.3 | 44.28 | 148.54 | 188.8 |
-| macOS ARM64 (Apple M1, `fac9250c`) | 3,454.5 | 21.38 | 79.43 | 163.3 |
+| macOS ARM64 (Apple M1, `4f390cbd`, `turbo.13`) | 3,468.0 | 21.40 | 78.46 | 163.3 |
 | WebAssembly `wasm32` *(`fac9250c`, Node v24 WASI)* | 1,279.0 | 8,476.0 *(total)* | 162.30 *(JS-11)* | 95.2 *(linear)* |
 
-Measured Dec 11, 2026 on pinned CPUs at `fac9250c`: micro56 improves **−0.55% to −2.49%** across all five same-session 6-engine cohorts, Windows MinGW V8-v7 climbs **+2.67%** to **2,395.7** (**100.1%** of Node `--jitless`), Linux x86-64 hits **2,388.2** (**101.1%** of Node), Apple M1 hits **109.0%** of Node on V8-v7 and **79.43 ms** on JetStream-17 (**100.05%** of Node), Intel macOS reaches **2,093.3** on V8-v7 and **148.54 ms** on JetStream-17 (**−0.76%**), and Real-World 100 npm reaches **31.57 ms** native (**1.41×** NG, 100/100 verified).
+Measured Dec 11–12, 2026 on pinned CPUs: on `v0.17.0-turbo.13` (`4f390cbd`), Apple M1 lifts V8-v7 to **3,468.0** (**109.3%** of Node `--jitless`, `RegExp` **+1.63%**), holds micro56 at **21.40 ns/op** (**1.42×** Node), cuts JetStream-17 to **78.46 ms** (**−1.22%** vs `turbo.12`, **100.99%** of Node [8/17], `typescript-octane` **−5.26%**), and trims `nsh_jscall` reactive callbacks **−28.8% to −41.0%** vs `QJS_DISABLE_STRAIGHTLINE_FILTER=1`; across the `v0.17.0-turbo.12` (`fac9250c`) cohort, Windows MinGW V8-v7 climbs to **2,395.7** (**100.1%** of Node), Linux x86-64 hits **2,388.2** (**101.1%** of Node), Intel macOS reaches **2,093.3** on V8-v7 and **148.54 ms** on JetStream-17, and Real-World 100 npm reaches **31.57 ms** native (**1.41×** NG, 100/100 verified).
 
 [Full Report & Hashes](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.12/BENCHMARK-turbo.12.md) · [Audit Summary](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.12/AUDIT-SUMMARY-turbo.12.md) · [Interactive Charts](https://rowanellis-113.github.io/quickjs-turbo/#platforms)
 

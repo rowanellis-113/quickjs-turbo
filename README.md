@@ -76,11 +76,11 @@ Same-host release comparison against `Node --jitless`, Bellard QuickJS, and stoc
 | --- | ---: | ---: | ---: | ---: | ---: |
 | macOS x86-64 (Clang 15.0) | 2,093.3 | 44.28 | 148.54 | 188.8 | 95.2% |
 
-**macOS ARM64 — Apple M1 (iMac21,2, `fac9250c`, `turbo.12`, P-core locked)**
+**macOS ARM64 — Apple M1 (iMac21,2, `4f390cbd`, `turbo.13`, P-core locked)**
 
 | Platform | V8-v7 ↑ | micro56 ↓ | JS-17 ms ↓ | RSS MiB ↓ | vs Node |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| macOS ARM64 (Clang 14.0) | 3,454.5 | 21.38 | 79.43 | 163.3 | 109.0% |
+| macOS ARM64 (Clang 14.0) | 3,468.0 | 21.40 | 78.46 | 163.3 | 109.3% |
 
 <sub>\* `fac9250c` static Bionic on Graviton2 (16 KiB `PT_LOAD`, `typescript-octane` peak RSS `136.9 MiB`) · WebAssembly (`wasm32`) numbers are in the WebAssembly section below.</sub>
 
