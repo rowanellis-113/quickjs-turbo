@@ -167,8 +167,6 @@ static JSValue JS_CallInternal(JSContext *ctx, JSValueConst func_obj,
     if ((FRAME_ROOT_SL_BYTE(JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode) &
          FRAME_ROOT_SL_BIT) &&
         JS_IsUndefined(new_target) &&
-        (flags == JS_CALL_FLAG_COPY_ARGV ||
-         JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->closure_var_count != 0) &&
         !*js_frame_shared_slot())
         return JS_LegacyCallInternal(ctx, func_obj, this_obj, new_target, argc, argv, flags);
 #endif

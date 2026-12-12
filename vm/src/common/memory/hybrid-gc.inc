@@ -956,6 +956,7 @@ static no_inline void js_hybrid_trigger_gc_slow(JSRuntime *rt)
         size_t before = rt->malloc_state.malloc_size;
         size_t lim = rt->malloc_state.malloc_limit;
         size_t base = rt->hybrid_gc_full_malloc;
+        bool small_old_gen = base < (1024u * 1024u);
         if (base < (256u * 1024u))
             base = 256u * 1024u;
         size_t full_cap = base + (base >> 1) + (base >> 2);
@@ -969,7 +970,8 @@ static no_inline void js_hybrid_trigger_gc_slow(JSRuntime *rt)
             JS_RunGC(rt);
             rt->malloc_gc_threshold =
                 rt->malloc_state.malloc_size + (rt->malloc_state.malloc_size >> 1);
-        } else if (rt->hybrid_gc_minor_since_full >= 12 || near_limit || before > full_cap) {
+        } else if (small_old_gen || rt->hybrid_gc_minor_since_full >= 12 || near_limit ||
+                   before > full_cap) {
             JS_RunGC(rt);
             /* Bound heap growth uniformly across all platforms after a full collection. */
             rt->malloc_gc_threshold =

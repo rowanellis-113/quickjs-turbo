@@ -901,7 +901,19 @@ _Static_assert(offsetof(JSFunctionBytecode, byte_code_buf) - offsetof(JSFunction
 
 static _Atomic unsigned char js_cold_root_sl_policy;
 
-static no_inline bool js_cold_root_sl_classify(JSFunctionBytecode *b)
+static SHARED_INLINE bool js_caller_is_cold_root_straightline(JSRuntime *rt)
+{
+    JSStackFrame *sf = rt->current_stack_frame;
+    if (!sf || JS_VALUE_GET_TAG(sf->cur_func) != JS_TAG_OBJECT)
+        return false;
+    JSObject *cf = JS_VALUE_GET_OBJ(sf->cur_func);
+    if (cf->class_id != JS_CLASS_BYTECODE_FUNCTION)
+        return false;
+    JSFunctionBytecode *cb = cf->u.func.function_bytecode;
+    return cb && (FRAME_ROOT_SL_BYTE(cb) & FRAME_ROOT_SL_BIT) != 0;
+}
+
+static no_inline bool js_cold_root_sl_classify(JSFunctionBytecode *b, bool sl_caller)
 {
     unsigned char m = atomic_load_explicit(&js_cold_root_sl_policy, memory_order_relaxed);
     if (unlikely(!m)) {
@@ -916,8 +928,18 @@ static no_inline bool js_cold_root_sl_classify(JSFunctionBytecode *b)
         return false;
     const uint8_t *code = b->byte_code_buf;
     unsigned fclosure_count = 0;
+    unsigned non_method_calls = 0;
     bool has_call_or_get = false;
     bool has_method_call = false;
+    bool has_any_call = false;
+    bool has_tail_call = false;
+    bool has_string_const = false;
+    bool has_string_op = false;
+    bool has_non_leaf_op =
+        (b->byte_code_len > 64 || b->var_count > 1 || b->stack_size > 8 || b->var_ref_count > 0);
+    bool calls_self = false;
+    bool check_self_name = (b->func_name != JS_ATOM_NULL && b->func_name != JS_ATOM_empty_string);
+
     for (int pos = 0, size; pos < b->byte_code_len; pos += size) {
         uint8_t op = code[pos];
         if (op >= OP_COUNT)
@@ -931,10 +953,12 @@ static no_inline bool js_cold_root_sl_classify(JSFunctionBytecode *b)
         case OP_if_false:
             if ((int32_t)get_u32(code + pos + 1) < 0)
                 return false;
+            has_non_leaf_op = true;
             break;
         case OP_goto16:
             if ((int16_t)get_u16(code + pos + 1) < 0)
                 return false;
+            has_non_leaf_op = true;
             break;
         case OP_goto8:
         case OP_if_true8:
@@ -945,30 +969,180 @@ static no_inline bool js_cold_root_sl_classify(JSFunctionBytecode *b)
         case OP_fclosure:
         case OP_fclosure8:
             fclosure_count++;
+            has_non_leaf_op = true;
             break;
         case OP_call_method:
-        case OP_tail_call_method:
         case OP_call_constructor:
-        case OP_apply:
             has_method_call = true;
             has_call_or_get = true;
+            has_any_call = true;
+            has_non_leaf_op = true;
+            break;
+        case OP_tail_call_method:
+            has_method_call = true;
+            has_call_or_get = true;
+            has_any_call = true;
+            has_tail_call = true;
+            has_non_leaf_op = true;
+            break;
+        case OP_apply:
+        case OP_eval:
+        case OP_apply_eval:
+            has_method_call = true;
+            has_call_or_get = true;
+            has_any_call = true;
+            non_method_calls++;
+            has_non_leaf_op = true;
+            break;
+        case OP_tail_call:
+            has_call_or_get = true;
+            has_any_call = true;
+            has_tail_call = true;
+            non_method_calls++;
+            has_non_leaf_op = true;
             break;
         case OP_call:
-        case OP_tail_call:
         case OP_call0:
         case OP_call1:
         case OP_call2:
         case OP_call3:
+            has_call_or_get = true;
+            has_any_call = true;
+            non_method_calls++;
+            has_non_leaf_op = true;
+            break;
         case OP_get_field:
-        case OP_get_field2:
             has_call_or_get = true;
             break;
+        case OP_get_field2:
+            has_call_or_get = true;
+            has_non_leaf_op = true;
+            break;
+        case OP_get_var:
+        case OP_get_var_undef:
+            has_non_leaf_op = true;
+            if (check_self_name && (JSAtom)get_u32(code + pos + 1) == b->func_name)
+                calls_self = true;
+            break;
+        case OP_get_var_ref0:
+        case OP_get_var_ref1:
+        case OP_get_var_ref2:
+        case OP_get_var_ref3:
+        case OP_get_var_ref:
+        case OP_get_var_ref_check: {
+            uint32_t idx;
+            if (op >= OP_get_var_ref0 && op <= OP_get_var_ref3)
+                idx = (uint32_t)(op - OP_get_var_ref0);
+            else
+                idx = (uint32_t)get_u16(code + pos + 1);
+            if (check_self_name && b->closure_var && idx < (uint32_t)b->closure_var_count &&
+                b->closure_var[idx].var_name == b->func_name)
+                calls_self = true;
+            break;
+        }
+        case OP_push_const8:
+        case OP_push_const: {
+            uint32_t idx = (op == OP_push_const8) ? code[pos + 1] : get_u32(code + pos + 1);
+            if (b->cpool && idx < (uint32_t)b->cpool_count && JS_IsString(b->cpool[idx]))
+                has_string_const = true;
+            break;
+        }
+        case OP_push_empty_string:
+            has_string_const = true;
+            has_non_leaf_op = true;
+            break;
+        case OP_add:
+        case OP_strict_eq:
+        case OP_strict_neq:
+            has_string_op = true;
+            break;
+        case OP_put_loc0:
+            if (!(pos == 1 && code[0] == OP_push_this))
+                has_non_leaf_op = true;
+            break;
+        case OP_return:
+        case OP_return_undef:
+        case OP_undefined:
+        case OP_null:
+        case OP_push_true:
+        case OP_push_false:
+        case OP_push_minus1:
+        case OP_push_0:
+        case OP_push_1:
+        case OP_push_2:
+        case OP_push_3:
+        case OP_push_4:
+        case OP_push_5:
+        case OP_push_6:
+        case OP_push_7:
+        case OP_push_i8:
+        case OP_push_i16:
+        case OP_push_i32:
+        case OP_get_arg0:
+        case OP_get_arg1:
+        case OP_get_arg2:
+        case OP_get_arg3:
+        case OP_get_arg:
+        case OP_dup:
+        case OP_drop:
+        case OP_typeof_is_undefined:
+        case OP_typeof_is_function:
+        case OP_typeof:
+        case OP_push_atom_value:
+        case OP_is_undefined:
+        case OP_is_null:
+        case OP_is_undefined_or_null:
+        case OP_lnot:
+        case OP_neg:
+        case OP_not:
+        case OP_sub:
+        case OP_mul:
+        case OP_div:
+        case OP_mod:
+        case OP_and:
+        case OP_or:
+        case OP_xor:
+        case OP_shl:
+        case OP_sar:
+        case OP_shr:
+        case OP_lt:
+        case OP_lte:
+        case OP_gt:
+        case OP_gte:
+        case OP_eq:
+        case OP_neq:
+        case OP_get_length:
+        case OP_get_array_el:
+        case OP_get_loc0:
+        case OP_push_this:
+        case OP_private_in:
+        case OP_get_private_field:
+            break;
         default:
+            has_non_leaf_op = true;
             break;
         }
     }
-    if ((b->var_ref_count > 0 && fclosure_count >= 2u && !has_method_call) ||
-        (b->closure_var_count > 0 && (has_call_or_get || fclosure_count > 0u))) {
+    if (has_string_const && has_string_op)
+        has_non_leaf_op = true;
+
+    bool match = false;
+    if (!calls_self) {
+        if ((b->var_ref_count > 0 && fclosure_count >= 2u && !has_method_call) ||
+            (b->closure_var_count > 0 && (has_call_or_get || fclosure_count > 0u))) {
+            match = true;
+        } else if (!has_any_call && has_non_leaf_op) {
+            /* Zero-loop, zero-call non-leaf straightline callback/helper (e.g.
+             * `() => globalThis.x++`, string template formatters): cannot recurse
+             * or loop, and js_try_fast_borrowed_leaf can never evaluate it. */
+            match = true;
+        } else if (sl_caller && !has_tail_call && non_method_calls <= 1u) {
+            /* Zero-loop, non-recursive helper called from an active cold-root
+             * straightline tree: stay in JS_LegacyCallInternal to avoid ping-pong. */
+            match = true;
+        }
+    }
+    if (match) {
         FRAME_ROOT_SL_BYTE(b) |= FRAME_ROOT_SL_BIT;
         return true;
     }
@@ -977,6 +1151,7 @@ static no_inline bool js_cold_root_sl_classify(JSFunctionBytecode *b)
 
 static SHARED_INLINE bool js_is_cold_root_straightline_cached(JSValueConst func, int flags)
 {
+    (void)flags;
     if (unlikely(JS_VALUE_GET_TAG(func) != JS_TAG_OBJECT))
         return false;
     JSObject *f = JS_VALUE_GET_OBJ(func);
@@ -985,12 +1160,11 @@ static SHARED_INLINE bool js_is_cold_root_straightline_cached(JSValueConst func,
     JSFunctionBytecode *b = f->u.func.function_bytecode;
     if (!b || b->func_kind != JS_FUNC_NORMAL)
         return false;
-    if (flags == 0 && b->closure_var_count == 0)
-        return false;
     return (FRAME_ROOT_SL_BYTE(b) & FRAME_ROOT_SL_BIT) != 0;
 }
 
-static SHARED_INLINE bool js_try_skip_cold_root_straightline(JSValueConst func, int flags)
+static SHARED_INLINE bool js_try_skip_cold_root_straightline(JSContext *ctx, JSValueConst func,
+                                                             int flags)
 {
     if (unlikely(JS_VALUE_GET_TAG(func) != JS_TAG_OBJECT))
         return false;
@@ -1000,11 +1174,12 @@ static SHARED_INLINE bool js_try_skip_cold_root_straightline(JSValueConst func, 
     JSFunctionBytecode *b = f->u.func.function_bytecode;
     if (!b || b->func_kind != JS_FUNC_NORMAL)
         return false;
-    if (flags == 0 && b->closure_var_count == 0)
-        return false;
     if (FRAME_ROOT_SL_BYTE(b) & FRAME_ROOT_SL_BIT)
         return true;
-    if ((b->closure_var_count == 0 && b->var_ref_count == 0) || FRAME_KIND(b) != 0)
+    if (FRAME_KIND(b) != 0)
         return false;
-    return js_cold_root_sl_classify(b);
+    bool sl_caller = js_caller_is_cold_root_straightline(ctx->rt);
+    if (flags == 0 && b->closure_var_count == 0 && !sl_caller)
+        return false;
+    return js_cold_root_sl_classify(b, sl_caller);
 }

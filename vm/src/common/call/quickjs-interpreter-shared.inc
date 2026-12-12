@@ -239,7 +239,7 @@ SHARED_CODE JSValue JS_FrameCallEntryShared(JSContext *ctx, JSValueConst func,
     }
 #ifndef QJS_AARCH64_VM_INSTRUMENT
     if (!host && JS_IsUndefined(new_target) && (flags == 0 || flags == JS_CALL_FLAG_COPY_ARGV) &&
-        js_try_skip_cold_root_straightline(func, flags)) {
+        js_try_skip_cold_root_straightline(ctx, func, flags)) {
         if (flags == JS_CALL_FLAG_COPY_ARGV)
             return JS_LegacyCall(ctx, func, this_value, argc, argv);
         return JS_CallInternal(ctx, func, this_value, new_target, argc, argv, flags);
