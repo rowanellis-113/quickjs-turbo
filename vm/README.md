@@ -80,7 +80,7 @@ See [LINUX-PORT.md](docs/architecture/x86/linux/LINUX-PORT.md), [LINUX-RELEASE.m
 bash vm/tools/x86/macos/build/product-macos.sh build/macos-x86_64 out/sdk-macos-x86_64
 ```
 
-See [MACOS-X86-64.md](docs/architecture/x86/macos/MACOS-X86-64.md) and [macos-x86_64.md](docs/benchmarks/turbo.12/macos-x86_64.md).
+See [MACOS-X86-64.md](docs/architecture/x86/macos/MACOS-X86-64.md) and [macos-x86_64.md](docs/benchmarks/turbo.13/macos-x86_64.md).
 
 ### macOS ARM64 & Apple Targets (`MACOS_ARM64`)
 

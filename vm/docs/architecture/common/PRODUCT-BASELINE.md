@@ -49,8 +49,9 @@
 
 ### `v0.17.0-turbo.13` (`d5c5e44f`, RegExp/Property Fusion, O(1) IC & Hybrid GC Scaling, Cold-Root Straightline Bypass & 2026-12-12 Audit Closures)
 
-- **Release candidate cut**: branched from `main` @ `d5c5e44f` (incorporating PRs #25, #26, #27, #28, #29); Apple M1 `MACOS_ARM64` receipt verified on `4f390cbd`, remaining non-Mac + Intel macOS cohort receipts pending on `release/v0.17.0-turbo.13`.
+- **Release candidate cut**: branched from `main` @ `d5c5e44f` (incorporating PRs #25, #26, #27, #28, #29); Apple M1 `MACOS_ARM64` (`4f390cbd`) and Intel macOS `MACOS_X86_64` (`d5c5e44f`) receipts verified, remaining non-Mac cohort receipts pending on `release/v0.17.0-turbo.13`.
 - **Apple M1 5-Role Peer & `nsh_jscall` Receipt** (`4f390cbd`, P-core locked): [macos-arm64.md](../../benchmarks/turbo.13/macos-arm64.md) · [nsh-jscall-macos-arm64.json](../../benchmarks/turbo.13/nsh-jscall-macos-arm64.json) (V8-v7 `3,468.0` [+0.39% vs `t.12`], micro56 `21.40 ns/op`, JetStream-17 `78.46 ms` [−1.22%, `100.99%` of Node `--jitless`], `nsh_jscall` reactive/getter/mount **−28.8% to −41.0%** vs `NO_SL_FILTER`).
+- **Intel macOS x86-64 6-Role Peer & `nsh_jscall` Receipt** (`d5c5e44f`, MacBookPro14,1 Core i5-7360U): [macos-x86_64.md](../../benchmarks/turbo.13/macos-x86_64.md) · [nsh-jscall-macos-x86_64.json](../../benchmarks/turbo.13/nsh-jscall-macos-x86_64.json) (V8-v7 `2,106.5` [+0.18% vs `t.12`, `95.9%` of Node `--jitless`], micro56 `44.44 ns/op`, JetStream-17 `146.72 ms` [−1.01%, `5/17` faster than Node, `pdfjs` −6.8%, `typescript-octane` −4.0%], `nsh_jscall` reactive/getter/mount **−13.7% to −20.7%** vs `NO_SL_FILTER`, **−15.1%** vs `t.12`, **1.51×** NG).
 - **Pre-cut `main` CI (`43b9151f` · PR #28)**: [CI Run 48921690223](https://github.com/rowanellis-113/quickjs-turbo/actions/runs/48921690223) (11/11) · [Debugger Run 48921689941](https://github.com/rowanellis-113/quickjs-turbo/actions/runs/48921689941) (9/9) · [Test262 Run 48921689833](https://github.com/rowanellis-113/quickjs-turbo/actions/runs/48921689833) (7/7).
 
 ### `v0.17.0-turbo.12` (`fac9250c`, Cross-Platform Length Cache, Plain Indexed Get & CDP Audit Hardening)

@@ -70,11 +70,11 @@ Same-host release comparison against `Node --jitless`, Bellard QuickJS, and stoc
 | Linux ARM64 (GCC 13) | 1,354.6 | 55.61 | 207.65 | 171.7 | 98.5% Node |
 | Android arm64-v8a\* (Bionic) | 1,327.4 | 49.92 | 221.07 | 173.3 | 1.88× NG |
 
-**macOS x86-64 — Intel Core i5-7360U (MacBookPro14,1, `fac9250c`, `turbo.12`, idle full-clock)**
+**macOS x86-64 — Intel Core i5-7360U (MacBookPro14,1, `d5c5e44f`, `turbo.13`, idle full-clock)**
 
 | Platform | V8-v7 ↑ | micro56 ↓ | JS-17 ms ↓ | RSS MiB ↓ | vs Node |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| macOS x86-64 (Clang 15.0) | 2,093.3 | 44.28 | 148.54 | 188.8 | 95.2% |
+| macOS x86-64 (Clang 15.0) | 2,106.5 | 44.44 | 146.72 | 185.6 | 95.9% |
 
 **macOS ARM64 — Apple M1 (iMac21,2, `4f390cbd`, `turbo.13`, P-core locked)**
 

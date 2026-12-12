@@ -41,6 +41,16 @@ V8_CASES = (
     "Splay",
     "NavierStokes",
 )
+NSH_JSCALL_CASES = (
+    ("0a.", "leaf_floor", "0a. leaf_floor (non-closure)"),
+    ("0b.", "closure_leaf", "0b. closure_leaf (captured k)"),
+    ("0c.", "js_loop_closure_leaf", "0c. js_loop_closure_leaf (JS->JS)"),
+    ("1.", "reactive_thunk", "1. reactive_thunk (2x C+concat)"),
+    ("2.", "prop_getter_thunk", "2. prop_getter_thunk (get+C)"),
+    ("3.", "mount_component", "3. mount_component (5x fclosure)"),
+)
+NSH_JSCALL_REACTIVE_CASES = ("reactive_thunk", "prop_getter_thunk", "mount_component")
+NSH_JSCALL_ORDER = ("turbo", "density", "portable", "previous", "ng")
 
 
 def pin_darwin_core(tag_id: int = 1) -> int:
@@ -401,6 +411,30 @@ def parse_jet(out: str):
     raise RuntimeError(f"Could not find DONE line:\n{out[-1000:]}")
 
 
+def parse_nsh_jscall(out: str) -> dict:
+    prefix_map = {prefix: key for prefix, key, _ in NSH_JSCALL_CASES}
+    cases: dict[str, float] = {}
+    for line in out.splitlines():
+        m = re.match(r"^\s*([0-9]+[a-z]?\.)\s+.*?:\s+([0-9.]+)\s+ns/(?:call|iter)\b", line)
+        if not m:
+            continue
+        key = prefix_map.get(m.group(1))
+        val = float(m.group(2))
+        if key and val > 0:
+            cases[key] = val
+    missing = [key for _, key, _ in NSH_JSCALL_CASES if key not in cases]
+    if missing:
+        raise RuntimeError(f"Failed to parse nsh_jscall cases (missing {missing}):\n{out}")
+    gm = geomean(cases.values())
+    rgm = geomean(cases[k] for k in NSH_JSCALL_REACTIVE_CASES)
+    return dict(
+        case_count=len(cases),
+        geomean_ns=round(gm, 2),
+        reactive_geomean_ns=round(rgm, 2),
+        cases={k: round(cases[k], 1) for _, k, _ in NSH_JSCALL_CASES},
+    )
+
+
 def summarize_receipt(receipt: dict) -> dict[str, dict]:
     engines = receipt["engines"]
     summaries: dict[str, dict] = {}
@@ -554,6 +588,56 @@ def render_markdown(receipt: dict, json_filename: str = "macos-x86_64.json") -> 
         vals = " | ".join(f"{totals[r]['jet_cases'][c]:.3f}" for r in REPORT_ROW_ORDER)
         lines.append(f"| {c} | {vals} |")
 
+    nsh_runs = receipt.get("nsh_jscall") or []
+    nsh_engines = receipt.get("nsh_jscall_engines") or {}
+    if nsh_runs and nsh_engines:
+        nsh_roles = [r for r in NSH_JSCALL_ORDER if r in nsh_engines]
+        nsh_summary: dict[str, dict] = {}
+        for role in nsh_roles:
+            rows = [r for r in nsh_runs if r["engine"] == role]
+            if not rows:
+                continue
+            med_cases = {
+                key: S.median(r["cases"][key] for r in rows) for _, key, _ in NSH_JSCALL_CASES
+            }
+            nsh_summary[role] = dict(
+                cases=med_cases,
+                geomean_ns=geomean(med_cases.values()),
+                reactive_geomean_ns=geomean(med_cases[k] for k in NSH_JSCALL_REACTIVE_CASES),
+                rss_mib=S.median(r["rss_kib"] for r in rows) / 1024.0,
+            )
+        active_roles = [r for r in nsh_roles if r in nsh_summary]
+        if active_roles:
+            col_labels = {
+                "turbo": cur_col,
+                "density": "Density",
+                "portable": "Portable",
+                "previous": prev_col,
+                "ng": "NG",
+            }
+            nsh_hdr = "| Workload | " + " | ".join(col_labels[r] for r in active_roles) + " |"
+            nsh_sep = "| --- | " + " | ".join("---:" for _ in active_roles) + " |"
+            lines.extend(
+                [
+                    "",
+                    "## C-to-JS reactive root `JS_Call` (`nsh_jscall`, ns ↓)",
+                    "",
+                    nsh_hdr,
+                    nsh_sep,
+                ]
+            )
+            for _, key, disp in NSH_JSCALL_CASES:
+                vals = " | ".join(f"{nsh_summary[r]['cases'][key]:.1f}" for r in active_roles)
+                lines.append(f"| {disp} | {vals} |")
+            gm_vals = " | ".join(f"{nsh_summary[r]['geomean_ns']:.2f}" for r in active_roles)
+            rgm_vals = " | ".join(
+                f"{nsh_summary[r]['reactive_geomean_ns']:.2f}" for r in active_roles
+            )
+            rss_vals = " | ".join(f"{nsh_summary[r]['rss_mib']:.1f}" for r in active_roles)
+            lines.append(f"| **All-6 geomean (ns)** | {gm_vals} |")
+            lines.append(f"| **Reactive 1–3 geomean (ns)** | {rgm_vals} |")
+            lines.append(f"| Peak RSS (MiB) | {rss_vals} |")
+
     lines.extend(
         [
             "",
@@ -567,6 +651,12 @@ def render_markdown(receipt: dict, json_filename: str = "macos-x86_64.json") -> 
         e = engines[role]
         src = e.get("source") or e.get("commit") or e["version"]
         lines.append(f"| {e['label']} | {src} | {e['sha256']} |")
+    if nsh_engines:
+        for role in NSH_JSCALL_ORDER:
+            if role in nsh_engines:
+                e = nsh_engines[role]
+                src = e.get("source") or e.get("commit") or e["version"]
+                lines.append(f"| {e['label']} (`nsh_jscall`) | {src} | {e['sha256']} |")
 
     lines.extend(["", f"[Raw runs, inputs and validation fingerprints]({json_filename})", ""])
     return "\n".join(lines)
@@ -620,8 +710,17 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument(
         "--ref-receipt",
         type=Path,
-        default=REPO_ROOT / "vm/docs/benchmarks/turbo.11/macos-x86_64.json",
+        default=REPO_ROOT / "vm/docs/benchmarks/turbo.12/macos-x86_64.json",
         help="Reference release receipt for pinned workload & JetStream check fingerprints",
+    )
+    ap.add_argument("--nsh-turbo", type=Path, default=None, help="Candidate nsh_jscall binary")
+    ap.add_argument("--nsh-portable", type=Path, default=None, help="Portable nsh_jscall binary")
+    ap.add_argument(
+        "--nsh-previous", type=Path, default=None, help="Previous release nsh_jscall binary"
+    )
+    ap.add_argument("--nsh-ng", type=Path, default=None, help="Stock NG nsh_jscall binary")
+    ap.add_argument(
+        "--nsh-blocks", type=int, default=5, help="Alternating timed blocks for nsh_jscall"
     )
     ap.add_argument("--host-label", default="", help="Override host hardware/compiler label")
     ap.add_argument("--out-json", type=Path, default=None, help="Output JSON receipt path")
@@ -748,6 +847,67 @@ def main(argv: list[str] | None = None) -> int:
             raise FileNotFoundError(f"Missing binary for {role}: {p}")
         rec["sha256"] = sha256_file(p)
 
+    nsh_runtime_engines: dict[str, dict] = {}
+    if args.nsh_turbo is not None:
+        nsh_specs = [
+            (
+                "turbo",
+                args.nsh_turbo,
+                {},
+                head_commit,
+                args.tag,
+                f"QuickJS-Turbo ({cur_short})",
+            ),
+            (
+                "density",
+                args.nsh_turbo,
+                {"QJS_DISABLE_OWN_BYTECODE_TAIL": "1", "QJS_PROPERTY_IC_WARMUP": "16"},
+                head_commit,
+                args.tag,
+                f"QuickJS-Turbo ({cur_short} density)",
+            ),
+            (
+                "portable",
+                args.nsh_portable,
+                {},
+                head_commit,
+                args.tag,
+                f"QuickJS-Turbo ({cur_short} portable)",
+            ),
+            (
+                "previous",
+                args.nsh_previous,
+                {},
+                prev_commit,
+                args.prev_tag,
+                f"QuickJS-Turbo ({prev_short})",
+            ),
+            (
+                "ng",
+                args.nsh_ng,
+                {},
+                UPSTREAM_NG_COMMIT,
+                "0.17.0",
+                "QuickJS-NG 0.17.0",
+            ),
+        ]
+        for role, path_arg, env_map, commit, ver, lbl in nsh_specs:
+            if path_arg is None:
+                continue
+            ep = path_arg.resolve()
+            if not ep.is_file():
+                raise FileNotFoundError(f"Missing nsh_jscall binary for {role}: {ep}")
+            nsh_runtime_engines[role] = dict(
+                exec_path=ep,
+                binary=sanitize_binary_path(ep, REPO_ROOT),
+                env=env_map,
+                commit=commit,
+                version=ver,
+                label=lbl,
+                source=commit or ver,
+                sha256=sha256_file(ep),
+            )
+
     work = args.corpora_dir.resolve()
     v8_run_dir, adapted_base, micro_path = prepare_adapted_scripts(REPO_ROOT, work)
     prep, runner, files, cases, manifests = load_jet_cases(REPO_ROOT, work)
@@ -826,6 +986,15 @@ def main(argv: list[str] | None = None) -> int:
             jet_compatibility=[],
             jet=[],
         )
+        if nsh_runtime_engines:
+            receipt["workloads"]["nsh_jscall_sha256"] = sha256_file(
+                REPO_ROOT / "vm/tools/common/bench/nsh_root_jscall_microbench.c"
+            )
+            receipt["nsh_jscall_engines"] = {
+                k: {kk: vv for kk, vv in rec.items() if kk != "exec_path"}
+                for k, rec in nsh_runtime_engines.items()
+            }
+            receipt["nsh_jscall"] = []
 
     def checkpoint() -> None:
         out_json.parent.mkdir(parents=True, exist_ok=True)
@@ -977,6 +1146,38 @@ def main(argv: list[str] | None = None) -> int:
                     row_summary.append(f"{name}={S.mean(body_ms):.1f}")
                 print(f"JET b{block} {cname:26s}: " + " ".join(row_summary), flush=True)
             checkpoint()
+
+        if nsh_runtime_engines and not args.refresh_jet_bench:
+            nsh_order = tuple(r for r in NSH_JSCALL_ORDER if r in nsh_runtime_engines)
+            print(
+                f"=== PHASE 5: nsh_jscall ({args.nsh_blocks} blocks x {len(nsh_order)} engines "
+                f"= {args.nsh_blocks * len(nsh_order)} runs) ===",
+                flush=True,
+            )
+            for block in range(1, args.nsh_blocks + 1):
+                order = nsh_order if block % 2 == 1 else tuple(reversed(nsh_order))
+                for name in order:
+                    rec = nsh_runtime_engines[name]
+                    out, _, el, rss = run_timed([str(rec["exec_path"])], clean_env(rec["env"]), wd)
+                    parsed = parse_nsh_jscall(out)
+                    receipt["nsh_jscall"].append(
+                        dict(
+                            engine=name,
+                            block=block,
+                            elapsed_s=el,
+                            rss_kib=rss,
+                            geomean_ns=parsed["geomean_ns"],
+                            reactive_geomean_ns=parsed["reactive_geomean_ns"],
+                            cases=parsed["cases"],
+                        )
+                    )
+                    print(
+                        f"NSH b{block} {name:9s}: gm={parsed['geomean_ns']:6.2f}ns "
+                        f"reactive={parsed['reactive_geomean_ns']:6.2f}ns "
+                        f"rss={rss / 1024.0:4.1f}MiB ({el:.1f}s)",
+                        flush=True,
+                    )
+                checkpoint()
 
     receipt["finished_utc"] = datetime.datetime.now(datetime.timezone.utc).isoformat()
     checkpoint()
