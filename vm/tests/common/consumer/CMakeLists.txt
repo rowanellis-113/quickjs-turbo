@@ -8,15 +8,19 @@ target_link_libraries(interpreter-installed-consumer PRIVATE quickjs-turbo::qjs)
 add_test(NAME installed-public-api COMMAND interpreter-installed-consumer)
 option(QJS_CONSUMER_TEST_SHARED
        "Verify static SDK links into a PIC shared library loaded via dlopen()" OFF)
-if(QJS_CONSUMER_TEST_SHARED AND UNIX AND NOT APPLE AND NOT CMAKE_SYSTEM_NAME STREQUAL "WASI")
+if(QJS_CONSUMER_TEST_SHARED
+   AND UNIX
+   AND NOT APPLE
+   AND NOT CMAKE_SYSTEM_NAME STREQUAL "WASI")
     add_library(interpreter-installed-consumer-shared SHARED shared_plugin.c)
     target_link_libraries(interpreter-installed-consumer-shared PRIVATE quickjs-turbo::qjs)
     target_link_options(interpreter-installed-consumer-shared PRIVATE "-Wl,--exclude-libs,ALL")
     add_executable(interpreter-installed-consumer-dlopen dlopen_host.c)
     target_link_libraries(interpreter-installed-consumer-dlopen PRIVATE ${CMAKE_DL_LIBS})
-    add_test(NAME installed-shared-dlopen
-             COMMAND interpreter-installed-consumer-dlopen
-                     $<TARGET_FILE:interpreter-installed-consumer-shared>)
+    add_test(
+        NAME installed-shared-dlopen
+        COMMAND interpreter-installed-consumer-dlopen
+                $<TARGET_FILE:interpreter-installed-consumer-shared>)
 endif()
 include(CheckLanguage)
 check_language(CXX)

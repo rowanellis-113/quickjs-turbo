@@ -287,44 +287,52 @@ jobs:
             script: vm/tools/arm64/build/product-linux-aarch64.sh
             backend: LINUX_AARCH64
     runs-on: ${{ matrix.runner }}
-    container:
-      image: alpine:3.21
     steps:
       - uses: actions/checkout@v7
 
-      - name: Install Alpine musl toolchain
-        shell: sh
+      - name: Build, CTest & verify musl + -fPIC SDK in Alpine 3.21
+        shell: bash
         run: |
-          set -eu
+          set -euo pipefail
+          docker run -i --rm \
+            -v "$PWD:/work" \
+            -w /work \
+            -e HOST_UID="$(id -u)" \
+            -e HOST_GID="$(id -g)" \
+            -e ARCH="${{ matrix.arch }}" \
+            -e SCRIPT="${{ matrix.script }}" \
+            -e EXPECTED_BACKEND="${{ matrix.backend }}" \
+            alpine:3.21 sh -eu <<'ALPINE_EOF'
+          trap 'chown -R "${HOST_UID}:${HOST_GID}" build out 2>/dev/null || true' EXIT
           apk add --no-cache \
             bash build-base cmake ninja-build python3 binutils coreutils tar gzip git
-          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          export PATH="/usr/lib/ninja-build/bin:${PATH}"
+          cat > /tmp/build-musl.sh <<'BUILD_EOF'
+          set -euo pipefail
           gcc --version | head -n 1
           cmake --version | head -n 1
           ninja --version
           python3 --version
-
-      - name: Build, CTest & verify musl + -fPIC SDK
-        shell: bash
-        run: |
-          set -euo pipefail
           CC=gcc CXX=g++ QJS_BUILD_JOBS=4 \
-            bash "${{ matrix.script }}" build/musl-${{ matrix.arch }} out/sdk-musl-${{ matrix.arch }}
+            bash "${SCRIPT}" "build/musl-${ARCH}" "out/sdk-musl-${ARCH}"
           python3 -B vm/ci/check_sdk_probes.py \
-            --build build/musl-${{ matrix.arch }} \
-            --sdk out/sdk-musl-${{ matrix.arch }}
-          python3 -c 'import json; d = json.load(open("build/musl-${{ matrix.arch }}/interpreter-backend.json", encoding="utf-8")); assert d["effective"] == "${{ matrix.backend }}", d; print("Verified effective backend:", d["effective"])'
-          CC=gcc CXX=g++ cmake -S vm/tests/common/consumer -B build/consumer-musl-${{ matrix.arch }} -G Ninja \
+            --build "build/musl-${ARCH}" \
+            --sdk "out/sdk-musl-${ARCH}"
+          python3 -c 'import json, os; d = json.load(open(f"build/musl-{os.environ[\"ARCH\"]}/interpreter-backend.json", encoding="utf-8")); assert d["effective"] == os.environ["EXPECTED_BACKEND"], d; print("Verified effective backend:", d["effective"])'
+          CC=gcc CXX=g++ cmake -S vm/tests/common/consumer -B "build/consumer-musl-${ARCH}" -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DQJS_CONSUMER_TEST_SHARED=ON \
-            -DCMAKE_PREFIX_PATH="$PWD/out/sdk-musl-${{ matrix.arch }}"
-          cmake --build build/consumer-musl-${{ matrix.arch }} --parallel 4
-          ctest --test-dir build/consumer-musl-${{ matrix.arch }} --output-on-failure
+            -DCMAKE_PREFIX_PATH="$PWD/out/sdk-musl-${ARCH}"
+          cmake --build "build/consumer-musl-${ARCH}" --parallel 4
+          ctest --test-dir "build/consumer-musl-${ARCH}" --output-on-failure
           python3 -B vm/ci/verify_elf_sdk.py \
-            --sdk out/sdk-musl-${{ matrix.arch }} \
+            --sdk "out/sdk-musl-${ARCH}" \
             --libc musl \
             --check-pic \
-            --shared-so build/consumer-musl-${{ matrix.arch }}/libinterpreter-installed-consumer-shared.so
+            --shared-so "build/consumer-musl-${ARCH}/libinterpreter-installed-consumer-shared.so"
+          BUILD_EOF
+          bash /tmp/build-musl.sh
+          ALPINE_EOF
 
   windows-x86_64:
     name: Windows x86-64 (${{ matrix.label }})

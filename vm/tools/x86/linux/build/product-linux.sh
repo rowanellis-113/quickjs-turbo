@@ -9,6 +9,7 @@ task_build=$(realpath -m -- "$task_build")
 task_prefix=$(realpath -m -- "$task_prefix")
 cmake -S "$task_root" -B "$task_build" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+    -DCMAKE_EXE_LINKER_FLAGS=-pie \
     -DQJS_FRAME_BACKEND=LINUX_X86_64 \
     -DQJS_FRAME_BUILD_TESTS=ON -DQJS_BACKPORT_CONTEXT_OOM=ON \
     -DQJS_FRAME_EXPERIMENTAL_COMPARE=ON \

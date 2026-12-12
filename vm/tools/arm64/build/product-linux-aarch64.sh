@@ -7,6 +7,7 @@ task_build=$(realpath -m -- "${1:-$task_repo/build/linux-aarch64-native}")
 task_prefix=$(realpath -m -- "${2:-$task_build/install}")
 task_args=(-S "$task_root" -B "$task_build" -G Ninja
     -DCMAKE_BUILD_TYPE=Release -DCMAKE_POSITION_INDEPENDENT_CODE=ON
+    -DCMAKE_EXE_LINKER_FLAGS=-pie
     -DQJS_FRAME_BACKEND=LINUX_AARCH64
     -DQJS_FRAME_BUILD_TESTS=ON -DQJS_BUILD_LIBC=ON
     -DQJS_BACKPORT_CONTEXT_OOM=ON -DQJS_BACKPORT_MAP_POINTER_HASH=ON
