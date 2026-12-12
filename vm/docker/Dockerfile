@@ -62,7 +62,7 @@ RUN set -eux; \
 FROM ${RUNTIME_BASE}
 
 LABEL org.opencontainers.image.title="QuickJS-Turbo" \
-      org.opencontainers.image.description="V8 --jitless speed in a QuickJS-sized binary (native AOT ASM VM + Chrome DevTools inspector)" \
+      org.opencontainers.image.description="Still QuickJS-NG. V8 jitless-class speed. QuickJS-class memory footprint. (native AOT ASM VM + Chrome DevTools inspector)" \
       org.opencontainers.image.source="https://github.com/rowanellis-113/quickjs-turbo" \
       org.opencontainers.image.licenses="MIT"
 
