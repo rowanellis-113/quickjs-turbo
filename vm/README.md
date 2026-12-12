@@ -11,7 +11,7 @@ See the repository root [README](../README.md) for the project overview and embe
 
 ## Latest release measurement
 
-On Linux x86-64 (`fac9250c`), `v0.17.0-turbo.12` scored **2,388.2** on V8-v7 (**101.1% of Node v24.13.0 --jitless**, **1.65× Bellard QuickJS 2026-06-04**, **2.05× Stock QuickJS-NG 0.17.0**), led Node `--jitless` on micro56 (**35.35** vs **36.58 ns/op**, **1.035×**), and cut JetStream-17 body time **0.54%** vs `turbo.11` (**126.41** vs **127.09 ms**). [Release SDKs (`v0.17.0-turbo.12`)](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.12) · [Release notes](docs/releases/v0.17.0-turbo.12.md) · [Eight-platform benchmarks](docs/benchmarks/turbo.12/BENCHMARK-turbo.12.md) · [Audit summary](docs/benchmarks/turbo.12/AUDIT-SUMMARY-turbo.12.md)
+On Linux x86-64 (`fac9250c`), `v0.17.0-turbo.12` scored **2,388.2** on V8-v7 (**101.1% of Node v24.13.0 --jitless**, **1.65× Bellard QuickJS 2026-06-04**, **2.05× Stock QuickJS-NG 0.17.0**), led Node `--jitless` on micro56 (**35.35** vs **36.58 ns/op**, **1.035×**), and cut JetStream-17 body time **0.54%** vs `turbo.11` (**126.41** vs **127.09 ms**). [Release SDKs (`v0.17.0-turbo.13`)](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.13) · [Release notes](docs/releases/v0.17.0-turbo.13.md) · [Eight-platform benchmarks](docs/benchmarks/turbo.12/BENCHMARK-turbo.12.md) · [Audit summary](docs/benchmarks/turbo.12/AUDIT-SUMMARY-turbo.12.md)
 
 ## Getting Started
 

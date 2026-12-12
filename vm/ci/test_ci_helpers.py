@@ -1361,9 +1361,9 @@ class UnifiedBenchAndChartTests(unittest.TestCase):
             )
             self.assertEqual(res3.returncode, 0, res3.stderr)
             notes_text = notes_out.read_text(encoding="utf-8")
-            self.assertIn("v0.17.0-turbo.12", notes_text)
-            self.assertIn("QjsLengthCacheEntry", notes_text)
-            self.assertIn("cdp-server.c", notes_text)
+            self.assertIn("v0.17.0-turbo.13", notes_text)
+            self.assertIn("FRAME_ROOT_SL_BIT", notes_text)
+            self.assertIn("QJS_DebugSetFrameVar", notes_text)
 
         dbg_wf = (repo_root / ".github" / "workflows" / "debugger.yml").read_text(encoding="utf-8")
         self.assertIn("wasm32-wasi-debugger:", dbg_wf)
@@ -1809,7 +1809,7 @@ class DockerBenchEnvTests(unittest.TestCase):
         self.assertIn("trusted, integrity-verified writer", prod_doc)
         self.assertIn("verify bytecode origin", prod_doc)
         self.assertIn("qjs_lre_compile_cached", prod_doc)
-        self.assertIn("v0.17.0-turbo.12", prod_doc)
+        self.assertIn("v0.17.0-turbo.13", prod_doc)
 
         bs_path = bench_dir / "bootstrap.py"
         spec = importlib.util.spec_from_file_location("qjs_bench_bootstrap", bs_path)

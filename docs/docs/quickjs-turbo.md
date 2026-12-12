@@ -3,11 +3,11 @@ sidebar_position: 2.5
 sidebar_label: QuickJS-Turbo
 ---
 
-# QuickJS-Turbo v0.17.0-turbo.12
+# QuickJS-Turbo v0.17.0-turbo.13
 
 Native assembly register VMs (no JIT required, `0 RWX` by default) for Linux (`x86-64`, `ARM64`), Android (`arm64-v8a`), Windows (`x64`), macOS (`x86-64`, `ARM64`), and WebAssembly (`WASM32_TURBO`), with automatic `PORTABLE` C fallback. Built on unmodified QuickJS-NG `0.17.0` (`7b5f588e0f`).
 
-[Release SDKs (`v0.17.0-turbo.12`)](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.12) · [Release Notes](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/releases/v0.17.0-turbo.12.md) · [Interactive Charts](https://rowanellis-113.github.io/quickjs-turbo/)
+[Release SDKs (`v0.17.0-turbo.13`)](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.13) · [Release Notes](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/releases/v0.17.0-turbo.13.md) · [Interactive Charts](https://rowanellis-113.github.io/quickjs-turbo/)
 
 ## Quick Start
 
@@ -22,11 +22,12 @@ cmake --build build/turbo --parallel
 
 [Building](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/common/BUILDING.md) · [Apple CMake](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/common/APPLE-CMAKE.md) · [Android NDK](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/common/ANDROID-NDK.md) · [WASM32](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/wasm/WASM32-TURBO.md) · [CDP Inspector](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/common/CDP-DEBUGGING.md) · [Docs Index](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/common/README.md)
 
-## What's New in `v0.17.0-turbo.12`
+## What's New in `v0.17.0-turbo.13`
 
-- **Prototype `length` Getter Cache & Plain-Object Indexed Get (#21)**: Per-runtime 64-entry prototype `length` getter cache (`#private`, field, constant `int32`), inline non-exotic `JS_CLASS_OBJECT` `OP_get_array_el` / `OP_get_array_el2`, and `js_try_fast_borrowed_leaf` alignment across all 8 platforms — lifting Apple M1 V8-v7 to **3,454.5** (`+1.45%`) and JetStream-17 to **79.43 ms** (`−1.48%`, beating Node `--jitless`), and Intel macOS x86-64 V8-v7 to **2,093.3** (`+0.51%`, `density` **2,104.3**, `95.2%` of Node `--jitless`), micro56 to **44.28 ns/op** (`−0.65%`), and JetStream-17 to **148.54 ms** (`−0.76%`).
-- **CDP Server Security & Quality Audit Closures (#23)**: Hardened HTTP/WebSocket server security in `cdp-server.c`, fixed property shadowing and `INT_MAX` bounds in `cdp-remote-object.c` / `cdp-protocol.c`, tightened exception hygiene, and expanded `test_cdp_protocol.c`.
-- **Architecture Overview (#22)**: Added the end-to-end "How it works" overview to `README.md`.
+- **Dual-Delimiter Greedy RegExp & Borrowed Property Null/Branch Fusion (#25)**: Contributed by **@wangcch** and aligned across all 8 targets (`ARM64`, `x86-64`, `WASM32_TURBO`) to speed up narrow RegExp two-delimiter greedy scans and eliminate redundant null checks on borrowed property reads.
+- **O(1) IC Invalidation/Eviction, Cold Slab Gating & Compiler/GC Scaling (#26)**: Eliminated quadratic global binding-cell invalidation and prototype-free IC eviction scans, gated cold binding/eval slabs, added minor-GC escalation backoff, and switched TDZ leader planning to binary search.
+- **Cold-Root Straightline Bypass, Small-Heap GC Skip & `js_array_find` Fix (#27, #29)**: Fixed `js_array_find` mid-loop interrupt double-free, added `FRAME_ROOT_SL_BIT` direct tail-call bypass across all 6 native backends for zero-loop C→JS reactive closures/getters/helpers, skipped wasted minor-GC probes below 1 MiB old-gen, guarded debugger interrupts in borrowed leaves, and integrated the `nsh_jscall` microbenchmark.
+- **2026-12-12 Audit Closures & `QJS_DEBUGGER=OFF` CLI Guidance (#28)**: Hardened `QJS_DebugSetFrameVar` global-scope exception/re-entry isolation, eliminated `cdp_json_get_i64` float-cast UB, guarded heap-snapshot table growth overflows, preserved JSON `-0`, added friendly `-DQJS_DEBUGGER=ON` CLI hints on `QJS_DEBUGGER=OFF` builds, and synced `BUILDING.md` audit checks.
 
 ## Performance (`v0.17.0-turbo.12` · `fac9250c`, All 8 Platforms)
 

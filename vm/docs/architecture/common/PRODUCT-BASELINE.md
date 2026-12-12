@@ -42,10 +42,15 @@
 
 - Full cohorts (including MSVC stock NG 2 MiB supplement, Apple M1, Android arm64-v8a, and WebAssembly `WASM32_TURBO`): [BENCHMARK-turbo.12.md](../../benchmarks/turbo.12/BENCHMARK-turbo.12.md)
 - Audit closures and 8-platform CI / Stability / Debugger / Test262 verification: [AUDIT-SUMMARY-turbo.12.md](../../benchmarks/turbo.12/AUDIT-SUMMARY-turbo.12.md) (historical `turbo.11`: [AUDIT-SUMMARY-turbo.11.md](../../benchmarks/turbo.11/AUDIT-SUMMARY-turbo.11.md))
-- Release notes (`v0.17.0-turbo.12`): [v0.17.0-turbo.12.md](../../releases/v0.17.0-turbo.12.md) (previous: [v0.17.0-turbo.11.md](../../releases/v0.17.0-turbo.11.md))
-- Release SDKs and checksums: [v0.17.0-turbo.12](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.12)
+- Release notes (`v0.17.0-turbo.13`): [v0.17.0-turbo.13.md](../../releases/v0.17.0-turbo.13.md) (previous: [v0.17.0-turbo.12.md](../../releases/v0.17.0-turbo.12.md))
+- Release SDKs and checksums: [v0.17.0-turbo.13](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.13)
 
 ## Release Verification
+
+### `v0.17.0-turbo.13` (`d5c5e44f`, RegExp/Property Fusion, O(1) IC & Hybrid GC Scaling, Cold-Root Straightline Bypass & 2026-12-12 Audit Closures)
+
+- **Release candidate cut**: branched from `main` @ `d5c5e44f` (incorporating PRs #25, #26, #27, #28, #29); full 8-platform + 100-npm benchmark receipts pending on `release/v0.17.0-turbo.13`.
+- **Pre-cut `main` CI (`43b9151f` · PR #28)**: [CI Run 48921690223](https://github.com/rowanellis-113/quickjs-turbo/actions/runs/48921690223) (11/11) · [Debugger Run 48921689941](https://github.com/rowanellis-113/quickjs-turbo/actions/runs/48921689941) (9/9) · [Test262 Run 48921689833](https://github.com/rowanellis-113/quickjs-turbo/actions/runs/48921689833) (7/7).
 
 ### `v0.17.0-turbo.12` (`fac9250c`, Cross-Platform Length Cache, Plain Indexed Get & CDP Audit Hardening)
 
