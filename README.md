@@ -254,7 +254,7 @@ docker run --rm -p 127.0.0.1:9229:9229 -v "${PWD}:/work" \
 
 ### Prebuilt SDKs &amp; Build from Source
 
-Download prebuilt SDKs (`libqjs`, `qjs`, `qjsc`) from **[v0.17.0-turbo.13 Release](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.13)**, or build from source (CMake `3.20+`, Ninja, Python `3.10+`; zero Python with `QJS_USE_PREGEN_ASM=ON`):
+Download prebuilt SDKs (`libqjs`, `qjs`, `qjsc` — Linux `manylinux_2_28` glibc &amp; standalone Alpine `musl`, `-fPIC`-ready for `.so`/`.node`/`cdylib`, macOS, Windows, Android NDK) from **[v0.17.0-turbo.13 Release](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.13)**, or build from source (CMake `3.20+`, Ninja, Python `3.10+`; zero Python with `QJS_USE_PREGEN_ASM=ON`):
 
 ```sh
 cmake -S vm -B build/release -G Ninja -DCMAKE_BUILD_TYPE=Release -DQJS_FRAME_BACKEND=AUTO
