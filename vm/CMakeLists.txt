@@ -554,7 +554,8 @@ if(QJS_ENABLE_INTERP_FRAME)
             asm/arm64/linux/forwarding-probe.S
             asm/arm64/linux/forwarding-owned.S
             asm/arm64/linux/forwarding-prepared.S
-            src/arm64/linux/interpreter-policy.c)
+            src/arm64/linux/interpreter-policy.c
+            "${qjs_linux_aarch64_tls_ic_c}")
     elseif(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_ARM64")
         include(cmake/arm64/macos/Interpreter.cmake)
         add_library(qjs-core OBJECT "${qjs_arm_vm_core}")

@@ -26,7 +26,7 @@ All native platforms require **CMake 3.20+**, **Ninja**, **Python 3.10+** (zero 
 ### Linux x86-64 (`LINUX_X86_64`)
 
 ```sh
-# Full product wrapper + SDK + CTest
+# Full product wrapper + SDK + CTest (-fPIC enabled by default for .so / .node / cdylib embedding)
 bash vm/tools/x86/linux/build/product-linux.sh build/linux out/sdk-linux
 QJS_EXPERIMENT_ALLOCATOR=512 ./out/sdk-linux/bin/qjs -e 'print(1 + 2)'
 
@@ -38,12 +38,14 @@ cmake --build build/linux-min --parallel
 ### Linux ARM64 (`LINUX_AARCH64`)
 
 ```sh
-# Native or x86 cross + QEMU
+# Native or x86 cross + QEMU (-fPIC enabled by default; uses PIC/TLSDESC-safe fast-VM IC storage)
 bash vm/tools/arm64/build/product-linux-aarch64.sh build/arm64 out/sdk-arm64
 
 # Portable C fallback on ARM64
 bash vm/tools/arm64/build/product-linux-aarch64-portable.sh build/arm64-c out/sdk-arm64-c
 ```
+
+- Official Linux glibc release SDKs (`linux-x86_64-sdk.tar.gz`, `linux-aarch64-sdk.tar.gz`) are built in `manylinux_2_28` containers (`GLIBC <= 2.28`, `-fPIC`) for broad distro compatibility (Debian 10+, Ubuntu 20.04+, RHEL/Rocky/Alma 8+, Amazon Linux 2023); standalone Alpine musl SDKs (`linux-x86_64-musl-sdk.tar.gz`, `linux-aarch64-musl-sdk.tar.gz`, also `-fPIC`) are published separately. `vm/ci/verify_elf_sdk.py` enforces glibc ceilings, musl purity, zero non-PIC/static-TLS relocations, and `dlopen()` `.so` hygiene.
 
 ### Android NDK (`ANDROID_ARM64` + Multi-ABI)
 

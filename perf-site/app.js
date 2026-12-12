@@ -7,15 +7,27 @@ const HERO_CMD_MODES = [
 const SDK_DOWNLOAD_TARGETS = [
   {
     id: "linux-x86_64",
-    title: "Linux x86-64",
+    title: "Linux x86-64 (glibc)",
     ext: ".tar.gz",
     filename: (tag) => `quickjs-turbo-${tag}-linux-x86_64-sdk.tar.gz`,
   },
   {
     id: "linux-aarch64",
-    title: "Linux ARM64",
+    title: "Linux ARM64 (glibc)",
     ext: ".tar.gz",
     filename: (tag) => `quickjs-turbo-${tag}-linux-aarch64-sdk.tar.gz`,
+  },
+  {
+    id: "linux-x86_64-musl",
+    title: "Linux x86-64 (musl)",
+    ext: ".tar.gz",
+    filename: (tag) => `quickjs-turbo-${tag}-linux-x86_64-musl-sdk.tar.gz`,
+  },
+  {
+    id: "linux-aarch64-musl",
+    title: "Linux ARM64 (musl)",
+    ext: ".tar.gz",
+    filename: (tag) => `quickjs-turbo-${tag}-linux-aarch64-musl-sdk.tar.gz`,
   },
   {
     id: "macos-arm64",
