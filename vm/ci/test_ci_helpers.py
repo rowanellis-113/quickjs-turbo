@@ -22,6 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build_android_ndk
 import install_win64_mingw
 import release_version
+import verify_elf_sdk
 import verify_pe_imports
 import verify_test262
 
@@ -2551,6 +2552,178 @@ class DockerBenchEnvTests(unittest.TestCase):
         self.assertIn(
             "-fsanitize=address | -fsanitize=undefined | -fsanitize=address,undefined", macos_check
         )
+
+
+class VerifyElfSdkTests(unittest.TestCase):
+    def test_glibc_version_parsing_and_private_detection(self) -> None:
+        sample = """
+Version needs section '.gnu.version_r' contains 2 entries:
+  0x0010:   Name: GLIBC_2.2.5  Flags: none  Version: 3
+  0x0020:   Name: GLIBC_2.28  Flags: none  Version: 4
+  0x0030:   Name: GLIBC_2.3.4  Flags: none  Version: 5
+"""
+        vers, has_private = verify_elf_sdk.parse_glibc_versions(sample)
+        self.assertFalse(has_private)
+        self.assertEqual(vers, [(2, 2, 5), (2, 3, 4), (2, 28, 0)])
+        self.assertLessEqual(vers[-1], verify_elf_sdk.parse_version_tuple("2.28"))
+
+        priv_vers, has_priv = verify_elf_sdk.parse_glibc_versions(
+            "foo@GLIBC_PRIVATE bar@GLIBC_2.29"
+        )
+        self.assertTrue(has_priv)
+        self.assertGreater(priv_vers[-1], verify_elf_sdk.parse_version_tuple("2.28"))
+
+    def test_dynamic_and_interp_parsing(self) -> None:
+        musl_dyn = """
+  INTERP         0x000318 0x0000000000000318
+      [Requesting program interpreter: /lib/ld-musl-x86_64.so.1]
+ 0x0000000000000001 (NEEDED)             Shared library: [libc.musl-x86_64.so.1]
+ 0x000000000000001e (FLAGS)              BIND_NOW
+"""
+        interp, needed, textrel, static_tls = verify_elf_sdk.parse_elf_dynamic_and_interp(musl_dyn)
+        self.assertEqual(interp, "/lib/ld-musl-x86_64.so.1")
+        self.assertEqual(needed, ["libc.musl-x86_64.so.1"])
+        self.assertFalse(textrel)
+        self.assertFalse(static_tls)
+
+        bad_dyn = """
+ 0x0000000000000016 (TEXTREL)            0x0
+ 0x000000000000001e (FLAGS)              STATIC_TLS BIND_NOW
+"""
+        _, _, textrel2, static_tls2 = verify_elf_sdk.parse_elf_dynamic_and_interp(bad_dyn)
+        self.assertTrue(textrel2)
+        self.assertTrue(static_tls2)
+
+    def test_pic_relocation_filter_skips_debug_and_catches_tlsle_and_abs32(self) -> None:
+        sample = """
+File: libqjs.a(good.c.o)
+Relocation section '.rela.debug_info' at offset 0x100 contains 1 entries:
+0000000000000010  000000010000000a R_X86_64_32            0000000000000000 .debug_str + 0
+Relocation section '.rela.text' at offset 0x200 contains 2 entries:
+0000000000000010  0000000100000002 R_X86_64_PC32          0000000000000000 .rodata - 4
+0000000000000020  0000000200000004 R_X86_64_PLT32         0000000000000000 memcpy - 4
+
+File: libqjs.a(bad_arm64.S.o)
+Relocation section '.rela.text' at offset 0x300 contains 1 entries:
+0000000000007c38  0000001900000225 R_AARCH64_TLSLE_ADD_TPREL_HI12 0000000000000800 .Lfast_leaf_ic + 0
+
+File: libqjs.a(bad_x64.c.o)
+Relocation section '.rela.text' at offset 0x400 contains 1 entries:
+0000000000000018  0000000200000017 R_X86_64_TPOFF32       0000000000000000 tls_var - 4
+"""
+        bad = verify_elf_sdk.find_forbidden_pic_relocs(sample)
+        self.assertEqual(len(bad), 2)
+        self.assertIn("bad_arm64.S.o", bad[0][0])
+        self.assertIn("R_AARCH64_TLSLE_ADD_TPREL_HI12", bad[0][2])
+        self.assertIn("bad_x64.c.o", bad[1][0])
+        self.assertIn("R_X86_64_TPOFF32", bad[1][2])
+
+    def test_verify_sdk_end_to_end_mocked_glibc_and_musl(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            sdk = root / "sdk"
+            (sdk / "bin").mkdir(parents=True)
+            (sdk / "lib").mkdir(parents=True)
+            (sdk / "bin" / "qjs").write_bytes(b"\x7fELF")
+            (sdk / "bin" / "qjsc").write_bytes(b"\x7fELF")
+            (sdk / "lib" / "libqjs.a").write_bytes(b"!<arch>\n")
+            so_path = root / "libconsumer.so"
+            so_path.write_bytes(b"\x7fELF")
+
+            def fake_manylinux(_readelf: str, args: list[str], target: Path) -> str:
+                if args == ["-d", "-l"]:
+                    return (
+                        "  [Requesting program interpreter: /lib64/ld-linux-x86-64.so.2]\n"
+                        "  0x1 (NEEDED) Shared library: [libm.so.6]\n"
+                        "  0x1 (NEEDED) Shared library: [libc.so.6]\n"
+                    )
+                if args == ["-V", "-s"]:
+                    return "  Name: GLIBC_2.2.5\n  Name: GLIBC_2.28\n"
+                if args == ["-s"]:
+                    return "  1: 0000000000000000 0 FUNC GLOBAL DEFAULT UND pow@GLIBC_2.2.5\n"
+                if args == ["-r"]:
+                    return "File: libqjs.a(x.o)\nRelocation section '.rela.text':\nR_X86_64_PLT32\n"
+                raise AssertionError(args)
+
+            with patch.object(verify_elf_sdk, "_run_readelf", side_effect=fake_manylinux):
+                errs = verify_elf_sdk.verify_sdk(
+                    sdk_dir=sdk,
+                    libc="glibc",
+                    max_glibc="2.28",
+                    check_pic=True,
+                    shared_so=so_path,
+                    allow_no_cli=False,
+                    readelf="readelf",
+                )
+                self.assertEqual(errs, [])
+
+                # Negative control: tightening max_glibc to 2.27 must fail.
+                errs_strict = verify_elf_sdk.verify_sdk(
+                    sdk_dir=sdk,
+                    libc="glibc",
+                    max_glibc="2.27",
+                    check_pic=True,
+                    shared_so=so_path,
+                    allow_no_cli=False,
+                    readelf="readelf",
+                )
+                self.assertTrue(any("exceeding --max-glibc 2.27" in e for e in errs_strict))
+
+            def fake_musl(_readelf: str, args: list[str], target: Path) -> str:
+                if args == ["-d", "-l"]:
+                    return (
+                        "  [Requesting program interpreter: /lib/ld-musl-aarch64.so.1]\n"
+                        "  0x1 (NEEDED) Shared library: [libc.musl-aarch64.so.1]\n"
+                    )
+                if args in (["-V", "-s"], ["-s"]):
+                    return "  1: 0000000000000000 0 FUNC GLOBAL DEFAULT UND malloc\n"
+                if args == ["-r"]:
+                    return (
+                        "File: libqjs.a(x.o)\n"
+                        "Relocation section '.rela.text':\n"
+                        "R_AARCH64_CALL26\n"
+                    )
+                raise AssertionError(args)
+
+            with patch.object(verify_elf_sdk, "_run_readelf", side_effect=fake_musl):
+                errs_musl = verify_elf_sdk.verify_sdk(
+                    sdk_dir=sdk,
+                    libc="musl",
+                    max_glibc=None,
+                    check_pic=True,
+                    shared_so=so_path,
+                    allow_no_cli=False,
+                    readelf="readelf",
+                )
+                self.assertEqual(errs_musl, [])
+
+    def test_linux_sdk_packaging_contracts(self) -> None:
+        repo_root = Path(__file__).resolve().parents[2]
+        release_wf = (repo_root / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        ci_wf = (repo_root / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        app_js = (repo_root / "perf-site/app.js").read_text(encoding="utf-8")
+
+        for image in (
+            "quay.io/pypa/manylinux_2_28_x86_64",
+            "quay.io/pypa/manylinux_2_28_aarch64",
+            "alpine:3.21",
+        ):
+            self.assertIn(image, release_wf)
+            self.assertIn(image, ci_wf)
+
+        for slug in ("linux-x86_64-musl", "linux-aarch64-musl"):
+            self.assertIn(slug, release_wf)
+            self.assertIn(slug, app_js)
+
+        for script in (
+            "vm/tools/x86/linux/build/product-linux.sh",
+            "vm/tools/arm64/build/product-linux-aarch64.sh",
+            "vm/tools/arm64/build/product-linux-aarch64-portable.sh",
+        ):
+            self.assertIn(
+                "-DCMAKE_POSITION_INDEPENDENT_CODE=ON",
+                (repo_root / script).read_text(encoding="utf-8"),
+            )
 
 
 if __name__ == "__main__":

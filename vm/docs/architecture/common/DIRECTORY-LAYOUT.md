@@ -27,7 +27,7 @@ Upstream QuickJS-NG `0.17.0` (`7b5f588e0f9b643e2996f291bfc861abeaceddc2`) remain
 - **CMake**: `cmake/{common,arm64,x86/{linux,macos,win64},wasm}/` & `cmake/QuickJSUpstreamPin.cmake`
 - **Tests**: `tests/{common,arm64,x86/{common,linux,macos},wasm}/` (upstream tests stay untouched at `../tests/`)
 - **Docs**: `docs/architecture/{common,common/subsystems,arm64,arm64/workers,x86/{linux,linux/workers,macos,win64},wasm}/` and `docs/benchmarks/`
-- **Metadata & CI helpers**: `VERSION`, `quickjs-turbo.h`, `quickjs-turbo-debug.h`, `src/sources.json`, `ci/{build_android_ndk.py,check_debugger.py,check_macos_merge_gate.py,check_release_peers.py,check_sdk_probes.py,generate_readme_charts.py,guard_vm_integration.py,install_win64_mingw.py,optimization_coverage.py,release_version.py,test_ci_helpers.py,verify_pe_imports.py,verify_test262.py}` (GitHub Actions workflows live at `../.github/workflows/`).
+- **Metadata & CI helpers**: `VERSION`, `quickjs-turbo.h`, `quickjs-turbo-debug.h`, `src/sources.json`, `ci/{build_android_ndk.py,check_debugger.py,check_macos_merge_gate.py,check_release_peers.py,check_sdk_probes.py,generate_readme_charts.py,guard_vm_integration.py,install_win64_mingw.py,optimization_coverage.py,release_version.py,test_ci_helpers.py,verify_elf_sdk.py,verify_pe_imports.py,verify_test262.py}` (GitHub Actions workflows live at `../.github/workflows/`).
 
 > [!NOTE]
 > Build artifacts belong under `../build/` and `../out/`, never inside tracked source. `../test262/` is an optional pinned submodule. Normal builds use committed `../gen/` snapshots and require neither Node.js nor a prior `qjs` binary.

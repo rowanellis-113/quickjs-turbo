@@ -3849,3 +3849,27 @@ if(QJS_AARCH64_VM_INSTRUMENT)
             "QJS_DISABLE_INTERP_FRAME=1;QJS_DISABLE_INTERNAL_INTERP=1;QJS_DISABLE_REGISTER_INTERP=1"
     )
 endif()
+
+include(CheckIncludeFile)
+check_include_file("execinfo.h" QJS_HAVE_EXECINFO_H)
+if(NOT QJS_HAVE_EXECINFO_H)
+    foreach(
+        _qjs_bt_target IN
+        ITEMS aarch64-reference-stores
+              aarch64-property-prototypes
+              aarch64-property-primitives
+              aarch64-c-return
+              aarch64-c-invoke-observer
+              aarch64-publication
+              aarch64-regexp-opcode
+              aarch64-prepared-callback
+              aarch64-class-host
+              aarch64-host-call
+              aarch64-return-alias
+              interpreter-aarch64-register-vm)
+        if(TARGET ${_qjs_bt_target})
+            target_include_directories(
+                ${_qjs_bt_target} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/musl-compat")
+        endif()
+    endforeach()
+endif()

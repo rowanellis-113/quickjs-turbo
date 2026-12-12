@@ -86,7 +86,11 @@ with tempfile.TemporaryDirectory() as directory:
 
 print("TARGET_RUNNER_OK architecture, argv, guest and emulator identities")
 
-if Path("/proc/self/task").is_dir() and Path("/usr/bin/time").is_file():
+if (
+    Path("/proc/self/task").is_dir()
+    and Path("/usr/bin/time").is_file()
+    and Path("/bin/cat").resolve().name == "cat"
+):
     target = target_identity({"binary": "/bin/cat"})
     timer = ["/usr/bin/time", "-o", "/dev/null"]
     # Keep the launcher alive past the old 40 ms snapshot, then exec the target in place.

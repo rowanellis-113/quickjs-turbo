@@ -140,10 +140,21 @@ def write_release_notes(
         "",
         "### Included SDK Archives",
         "",
-        f"- `quickjs-turbo-{info.tag}-linux-x86_64-sdk.tar.gz` (`LINUX_X86_64` native register VM + pre-generated ASM bundle)",
+        (
+            f"- `quickjs-turbo-{info.tag}-linux-x86_64-sdk.tar.gz` "
+            "(`LINUX_X86_64` `manylinux_2_28` glibc <= 2.28, `-fPIC` static libs + pre-generated ASM bundle)"
+        ),
         (
             f"- `quickjs-turbo-{info.tag}-linux-aarch64-sdk.tar.gz` "
-            "(`LINUX_AARCH64` native register VM + pre-generated ASM bundle)"
+            "(`LINUX_AARCH64` `manylinux_2_28` glibc <= 2.28, `-fPIC` static libs + pre-generated ASM bundle)"
+        ),
+        (
+            f"- `quickjs-turbo-{info.tag}-linux-x86_64-musl-sdk.tar.gz` "
+            "(`LINUX_X86_64` Alpine musl, `-fPIC` static libs + pre-generated ASM bundle)"
+        ),
+        (
+            f"- `quickjs-turbo-{info.tag}-linux-aarch64-musl-sdk.tar.gz` "
+            "(`LINUX_AARCH64` Alpine musl, `-fPIC` static libs + pre-generated ASM bundle)"
         ),
         (
             f"- `quickjs-turbo-{info.tag}-android-ndk-sdk.tar.gz` "
