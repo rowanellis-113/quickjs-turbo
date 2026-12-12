@@ -6444,6 +6444,132 @@ static void test_length_cache_and_plain_indexed_get(void)
     assert(st.live_allocs == 0 && st.live_bytes == 0);
 }
 
+static int borrowed_fusion_interrupt_cb(JSContext *ctx, void *opaque)
+{
+    int *counter = (int *)opaque;
+    (void)ctx;
+    if (counter && *counter > 0) {
+        (*counter)--;
+        return 0;
+    }
+    return 1;
+}
+
+static void test_borrowed_field_null_and_branch_fusion(void)
+{
+    F4TrackAlloc st = {0};
+    JSRuntime *rt = JS_NewRuntime2(&f4_track_mf, &st);
+    assert(rt != NULL);
+    JSContext *ctx = JS_NewContext(rt);
+    assert(ctx != NULL);
+
+    JSValue dda = JS_NewObject(ctx);
+    assert(!JS_IsException(dda));
+    JS_SetIsHTMLDDA(ctx, dda);
+    JSValue global = JS_GetGlobalObject(ctx);
+    assert(JS_SetPropertyStr(ctx, global, "__dda", dda) >= 0);
+    JS_FreeValue(ctx, global);
+
+    const char *src = "const cases = [\n"
+                      "  [null,            1, 0, 1, 0, 0],\n"
+                      "  [undefined,       1, 0, 0, 1, 0],\n"
+                      "  [__dda,           1, 0, 0, 1, 0],\n"
+                      "  [{ k: 1 },        0, 1, 0, 1, 1],\n"
+                      "  [0,               0, 1, 0, 1, 0],\n"
+                      "  [1,               0, 1, 0, 1, 1],\n"
+                      "  [-1,              0, 1, 0, 1, 1],\n"
+                      "  [false,           0, 1, 0, 1, 0],\n"
+                      "  [true,            0, 1, 0, 1, 1],\n"
+                      "  [0.0,             0, 1, 0, 1, 0],\n"
+                      "  [-0.0,            0, 1, 0, 1, 0],\n"
+                      "  [NaN,             0, 1, 0, 1, 0],\n"
+                      "  [1.5,             0, 1, 0, 1, 1],\n"
+                      "  ['',              0, 1, 0, 1, 0],\n"
+                      "  ['abc',           0, 1, 0, 1, 1],\n"
+                      "  ['rope_' + 'val', 0, 1, 0, 1, 1],\n"
+                      "  [Symbol('s'),     0, 1, 0, 1, 1],\n"
+                      "  [0n,              0, 1, 0, 1, 0],\n"
+                      "  [1n,              0, 1, 0, 1, 1],\n"
+                      "];\n"
+                      "function fEq(o)   { if (o.v == null) return 1; return 0; }\n"
+                      "function fNeq(o)  { if (o.v != null) return 1; return 0; }\n"
+                      "function fSeq(o)  { if (o.v === null) return 1; return 0; }\n"
+                      "function fSneq(o) { if (o.v !== null) return 1; return 0; }\n"
+                      "function fBr(o)   { if (o.v) return 1; return 0; }\n"
+                      "function fTrueLoopNull(o) {\n"
+                      "  let n = 0;\n"
+                      "  do { n++; if (n > 2) break; } while (o.v == null);\n"
+                      "  return n === 3 ? 1 : 0;\n"
+                      "}\n"
+                      "function fTrueLoopSneq(o) {\n"
+                      "  let n = 0;\n"
+                      "  do { n++; if (n > 2) break; } while (o.v !== null);\n"
+                      "  return n === 3 ? 1 : 0;\n"
+                      "}\n"
+                      "function fTrueLoopBr(o) {\n"
+                      "  let n = 0;\n"
+                      "  do { n++; if (n > 2) break; } while (o.v);\n"
+                      "  return n === 3 ? 1 : 0;\n"
+                      "}\n"
+                      "function fChain(o) {\n"
+                      "  let r = 0;\n"
+                      "  if (o.a.v == null) r |= 1;\n"
+                      "  if (o.a.v !== null) r |= 2;\n"
+                      "  if (o.a.v) r |= 4;\n"
+                      "  return r;\n"
+                      "}\n"
+                      "const box = { v: null };\n"
+                      "const outer = { a: box };\n"
+                      "let ok = 1;\n"
+                      "for (let round = 0; round < 32; round++) {\n"
+                      "  for (let i = 0; i < cases.length; i++) {\n"
+                      "    const c = cases[i];\n"
+                      "    box.v = c[0];\n"
+                      "    if (fEq(box) !== c[1]) ok = 0;\n"
+                      "    if (fNeq(box) !== c[2]) ok = 0;\n"
+                      "    if (fSeq(box) !== c[3]) ok = 0;\n"
+                      "    if (fSneq(box) !== c[4]) ok = 0;\n"
+                      "    if (fBr(box) !== c[5]) ok = 0;\n"
+                      "    if (fTrueLoopNull(box) !== c[1]) ok = 0;\n"
+                      "    if (fTrueLoopSneq(box) !== c[4]) ok = 0;\n"
+                      "    if (fTrueLoopBr(box) !== c[5]) ok = 0;\n"
+                      "    const wantChain = c[1] | (c[4] << 1) | (c[5] << 2);\n"
+                      "    if (fChain(outer) !== wantChain) ok = 0;\n"
+                      "  }\n"
+                      "}\n"
+                      "ok;\n";
+    assert(eval_int32(ctx, src, "borrowed_field_null_br.js") == 1);
+
+    /* Verify backward fused null/truthy branches still honor interrupt handlers. */
+    int countdown = 3;
+    JS_SetInterruptHandler(rt, borrowed_fusion_interrupt_cb, &countdown);
+    JSValue r1 = JS_Eval(ctx,
+                         "(function(){ const b = { next: {} }; let c = 0; "
+                         "do { c++; } while (b.next != null); return c; })()",
+                         sizeof("(function(){ const b = { next: {} }; let c = 0; "
+                                "do { c++; } while (b.next != null); return c; })()") -
+                             1,
+                         "borrowed_null_interrupt.js", JS_EVAL_TYPE_GLOBAL);
+    assert(JS_IsException(r1));
+    JS_FreeValue(ctx, JS_GetException(ctx));
+
+    countdown = 3;
+    JSValue r2 = JS_Eval(ctx,
+                         "(function(){ const b = { flag: 1 }; let c = 0; "
+                         "do { c++; } while (b.flag); return c; })()",
+                         sizeof("(function(){ const b = { flag: 1 }; let c = 0; "
+                                "do { c++; } while (b.flag); return c; })()") -
+                             1,
+                         "borrowed_br_interrupt.js", JS_EVAL_TYPE_GLOBAL);
+    assert(JS_IsException(r2));
+    JS_FreeValue(ctx, JS_GetException(ctx));
+    JS_SetInterruptHandler(rt, NULL, NULL);
+
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
+    assert(st.live_allocs == 0 && st.live_bytes == 0);
+}
+
 static void test_ic_binding_list_and_proto_eviction(void)
 {
     F4TrackAlloc st;
@@ -6687,6 +6813,7 @@ int main(void)
     test_audit_regressions();
     test_length_cache_and_plain_indexed_get();
     test_ic_binding_list_and_proto_eviction();
+    test_borrowed_field_null_and_branch_fusion();
     test_array_find_interrupt_and_root_straightline();
     puts("TURBO_API_PASS");
     return 0;
