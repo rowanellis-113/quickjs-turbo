@@ -15,7 +15,7 @@
     "src/common/call/quickjs-interpreter-ops.inc": "5fb020fbb4bbcae548c005295f8254bb697fbafc67beefe45c8e98e72b4df02c",
     "src/common/kernel/construct.inc": "c9e65be7e5d6205bd2ccd71a4ba866958decf0c085c02d2f1cb8e840d09cac3e",
     "asm/arm64/common/register-constructors.inc": "eb880110a95ee72da9fd0ca5b71b46e5e483065109011844a71655ddc4470cd0",
-    "tools/common/backports/bellard_backports.py": "860234dff82c93a22f83586b6e013d1a32e0a4357fc8742086fb58690eb68f80",
+    "tools/common/backports/bellard_backports.py": "b0140692d48f8e764c9d0bb2c218408bdd2c4054bf4870343853418c6f05c84b",
     "tools/common/c_extract/slow_direct_c.py": "f0e59a9f9d758221a8ddf8aff3d35a06d474d2614ef7cf1851c41cabb8d8cf5e",
     "tools/common/c_extract/call_forward_c.py": "04acb7c0a43daef064cf5831b1b583e04756c5a77cc167335c34c7c159bde57f"
   },

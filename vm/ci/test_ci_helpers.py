@@ -1362,9 +1362,9 @@ class UnifiedBenchAndChartTests(unittest.TestCase):
             )
             self.assertEqual(res3.returncode, 0, res3.stderr)
             notes_text = notes_out.read_text(encoding="utf-8")
-            self.assertIn("v0.17.0-turbo.13", notes_text)
-            self.assertIn("FRAME_ROOT_SL_BIT", notes_text)
-            self.assertIn("QJS_DebugSetFrameVar", notes_text)
+            self.assertIn("v0.18.0-turbo.1", notes_text)
+            self.assertIn("d7215b0ad3fc2c562e8317fd9bca058fd4863804", notes_text)
+            self.assertIn("QJS_VERSION_MINOR", notes_text)
 
         dbg_wf = (repo_root / ".github" / "workflows" / "debugger.yml").read_text(encoding="utf-8")
         self.assertIn("wasm32-wasi-debugger:", dbg_wf)

@@ -1,13 +1,13 @@
 {
   "schema": 1,
   "updatedAt": "2026-12-12",
-  "latestVersion": "v0.17.0-turbo.13",
+  "latestVersion": "v0.18.0-turbo.1",
   "benchmarkCohort": "v0.17.0-turbo.13",
   "sourceRef": "main",
   "upstream": {
     "name": "QuickJS-NG",
-    "version": "0.17.0",
-    "commit": "7b5f588e0f9b643e2996f291bfc861abeaceddc2"
+    "version": "0.18.0",
+    "commit": "d7215b0ad3fc2c562e8317fd9bca058fd4863804"
   },
   "heroComparison": {
     "suite": "V8-v7 Whole Score (Monotonic Clock)",

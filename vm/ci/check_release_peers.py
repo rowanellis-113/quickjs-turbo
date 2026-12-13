@@ -830,12 +830,13 @@ def main():
         cm_dir_match is not None,
         f"Compiler-memory receipt path unexpected: {cm_receipt_path}",
     )
-    cm_expected_tag = f"v{site['upstream']['version']}-{cm_dir_match.group(1)}"
+    cm_cohort_upstream = cohort_tag.lstrip("v").split("-turbo.")[0]
+    cm_expected_tag = f"v{cm_cohort_upstream}-{cm_dir_match.group(1)}"
     cm_raw = read(root / cm_receipt_path)
     check(
         cm_raw["engines"]["turbo"]["version"] == cm_expected_tag
         and cm_raw["engines"]["bellard"]["version"] == "2026-06-04"
-        and cm_raw["engines"]["ng"]["version"] == site["upstream"]["version"],
+        and cm_raw["engines"]["ng"]["version"] == cm_cohort_upstream,
         "Compiler-memory cohort must match receipt directory tag, Bellard 2026-06-04, and upstream NG",
     )
     expected_bundles = ("acorn.bundle.js", "prettier.bundle.js", "typescript-compiler.js")
