@@ -25,7 +25,8 @@ JS_EXTERN int JS_SetRuntimeTurboOptions(JSRuntime *rt, const QJSTurboOptions *op
         !qjs_turbo_valid_tristate_rt(opts->property_ic) ||
         !qjs_turbo_valid_tristate_rt(opts->frame_backend) ||
         !qjs_turbo_valid_tristate_rt(opts->hybrid_gc) ||
-        !qjs_turbo_valid_tristate_rt(opts->binding_cell))
+        !qjs_turbo_valid_tristate_rt(opts->binding_cell) ||
+        opts->property_ic_warmup < QJS_TURBO_DEFAULT)
         return -1;
 
     if (opts->own_bytecode_tail != QJS_TURBO_DEFAULT)

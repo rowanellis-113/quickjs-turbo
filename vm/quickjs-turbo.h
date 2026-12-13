@@ -47,8 +47,9 @@ typedef struct QJSTurboInfo {
     uint32_t struct_size;    /* caller sets sizeof(QJSTurboInfo) or 0 */
     uint32_t api_version;    /* QJS_TURBO_API_VERSION */
     QJSTurboBackend backend; /* effective compiled backend */
-    const char *
-        backend_name; /* "LINUX_X86_64", "LINUX_AARCH64", "MACOS_X86_64", "WIN_X86_64", "C_FALLBACK" */
+    /* "LINUX_X86_64", "LINUX_AARCH64", "MACOS_X86_64", "WIN_X86_64",
+     * "MACOS_ARM64", "ANDROID_ARM64", "WASM32_TURBO", "C_FALLBACK" */
+    const char *backend_name;
     uint8_t native_vm_compiled; /* 1 if native ASM VM compiled in, 0 if C_FALLBACK */
     uint8_t
         native_vm_active; /* 1 if native ASM VM enabled for rt (or process default if rt==NULL) */

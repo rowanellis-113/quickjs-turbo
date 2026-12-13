@@ -56,4 +56,22 @@ Use [BUILDING.md](BUILDING.md) to build the product configuration on the pinned 
 | Zero-alloc ready & pending `await` | `async-output.inc` | `async-output.inc` | `async-output.inc` | `async-output.inc` |
 | 256-bit / Curve25519 BigInt | `bigint-divrem-fast.inc` + `OP_push_bigint_i32` | `bigint-divrem-fast.inc` | `bigint-divrem-fast.inc` | `bigint-divrem-fast.inc` |
 
+## Runtime Controls & Diagnostic Environment Switches
+
+For production embedders, prefer the structured C API in [`vm/quickjs-turbo.h`](../../../quickjs-turbo.h) (`QJS_SetTurboDefaults()` / `JS_SetRuntimeTurboOptions()`), which uses explicit tri-state values (`QJS_TURBO_DEFAULT = -1`, `QJS_TURBO_OFF = 0`, `QJS_TURBO_ON = 1`) and rejects invalid negative warmup values (`property_ic_warmup < -1`).
+
+The `QJS_DISABLE_*` environment variables below are **diagnostic/ablation switches with presence-based semantics (`getenv(name) != NULL`)**: setting any value (including `0`, `false`, or `""`) disables the corresponding optimization, and leaving the variable **unset** keeps it enabled. This intentionally differs from CLI debugger flags (`QJS_INSPECT*`), which parse truthy/falsy values (`0`/`false`/`""` = inactive).
+
+| Environment Variable | Semantics | Purpose |
+| --- | --- | --- |
+| `QJS_PROPERTY_IC_WARMUP` | Unsigned decimal `0..2047` (default `0`; values `> 2047` clamp to `2047`; negative or non-numeric values fall back to `0`) | Number of executions before a Property IC site lazily allocates its slab entry (`QJS_SetTurboDefaults` / `JS_SetRuntimeTurboOptions` take precedence) |
+| `QJS_DISABLE_PROPERTY_IC` | Presence disables | Disable Property IC lookup/learning and fall back to upstream property access |
+| `QJS_DISABLE_HYBRID_GC` | Presence disables | Disable Hybrid GC allocation/reclaim fast paths |
+| `QJS_DISABLE_OWN_BYTECODE_TAIL` | Presence disables | Disable `own_bytecode` tail allocation (PIC-only / minimal bytecode footprint) |
+| `QJS_DISABLE_FRAME_BINDING_CELL` | Presence disables | Disable global/module binding-cell fast path (`JS_IC_DISABLE_BINDING_CELL`) |
+| `QJS_DISABLE_STRAIGHTLINE_FILTER` | Presence disables | Disable cold-root straight-line closure/getter bypass (`FRAME_ROOT_SL_BIT`) in `fast-root-leaf.inc` |
+| `QJS_DISABLE_FILE_LOAD_GROWTH` | Presence disables | Fall back to upstream `js_load_file` 8 KiB reallocation loop in `file-load.inc` |
+| `QJS_DISABLE_FILE_LOAD_COMPACT` | Presence disables | Retain geometric spare capacity instead of compacting the loaded buffer in `file-load.inc` |
+| `QJS_DISABLE_INTERP_FRAME` / `QJS_DISABLE_REGISTER_INTERP` | Presence disables | Bypass native register-frame interpreter and run on the upstream QuickJS-NG C VM |
+
 Component controls (`QJS_DISABLE_*`, `quickjs-turbo.h`) and automatic `PORTABLE` fallbacks support diagnostics, sanitizers, and high-density multi-tenant hosts.
