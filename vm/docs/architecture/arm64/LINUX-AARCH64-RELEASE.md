@@ -1,6 +1,6 @@
 # Linux AArch64 (`LINUX_AARCH64`) Release & Architecture
 
-`v0.17.0-turbo.10` ran on native AWS Graviton2 (`glibc` & `musl`). See [linux-aarch64.md](../../benchmarks/turbo.10/linux-aarch64.md) for all six measured configurations and hashes, and [AUDIT-SUMMARY-turbo.10.md](../../benchmarks/turbo.10/AUDIT-SUMMARY-turbo.10.md) for the `1,276/1,276` Release and `1,835/1,835` Instrumented QEMU CTest verification.
+`v0.17.0-turbo.13` ships `manylinux_2_28` glibc and Alpine `musl` (`-fPIC`) Linux AArch64 SDKs. See [linux-aarch64.md](../../benchmarks/turbo.13/linux-aarch64.md) and [nsh-jscall-linux-aarch64.md](../../benchmarks/turbo.13/nsh-jscall-linux-aarch64.md) for current measurements, [AUDIT-SUMMARY-turbo.13.md](../../benchmarks/turbo.13/AUDIT-SUMMARY-turbo.13.md) for the current verification matrix, and [PRODUCT-BASELINE.md](../common/PRODUCT-BASELINE.md) for SDK links. Historical native Graviton2 `turbo.10` receipts remain archived at [AUDIT-SUMMARY-turbo.10.md](../../benchmarks/turbo.10/AUDIT-SUMMARY-turbo.10.md).
 
 ## Build & Architecture
 

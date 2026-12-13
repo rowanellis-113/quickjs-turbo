@@ -40,12 +40,62 @@ static int32_t eval_int32(JSContext *ctx, const char *code, const char *filename
     return out;
 }
 
+#if !defined(__wasi__)
+static void test_set_env_var(const char *name, const char *value)
+{
+#if defined(_WIN32)
+    assert(_putenv_s(name, value ? value : "") == 0);
+#else
+    assert((value ? setenv(name, value, 1) : unsetenv(name)) == 0);
+#endif
+}
+#endif
+
 static void test_process_info_and_defaults(void)
 {
     QJSTurboInfo info = {0};
     assert(QJS_GetTurboInfo(NULL, &info) == 0);
     assert(info.struct_size == sizeof(QJSTurboInfo));
     assert(info.backend_name != NULL && info.backend_name[0] != '\0');
+
+#if !defined(__wasi__)
+    /* QJT-1213-01: QJS_PROPERTY_IC_WARMUP must reject negative/non-numeric
+     * inputs (falling back to 0) instead of wrapping via strtoul to 2047. */
+    if (info.property_ic_compiled) {
+        const char *prev_env = getenv("QJS_PROPERTY_IC_WARMUP");
+        char saved[64];
+        int had_prev = 0;
+        if (prev_env) {
+            snprintf(saved, sizeof(saved), "%s", prev_env);
+            had_prev = 1;
+        }
+        const struct {
+            const char *val;
+            uint32_t expected;
+        } cases[] = {
+            {NULL, 0u},
+            {"", 0u},
+            {"-1", 0u},
+            {"-5", 0u},
+            {" -1", 0u},
+            {"+10", 0u},
+            {"abc", 0u},
+            {"10x", 0u},
+            {"0", 0u},
+            {"100", 100u},
+            {"2047", QJS_TURBO_PROPERTY_IC_WARMUP_MAX},
+            {"5000", QJS_TURBO_PROPERTY_IC_WARMUP_MAX},
+            {"999999999999999999999999999999", QJS_TURBO_PROPERTY_IC_WARMUP_MAX},
+        };
+        for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+            test_set_env_var("QJS_PROPERTY_IC_WARMUP", cases[i].val);
+            QJSTurboInfo env_info = {0};
+            assert(QJS_GetTurboInfo(NULL, &env_info) == 0);
+            assert(env_info.property_ic_warmup == cases[i].expected);
+        }
+        test_set_env_var("QJS_PROPERTY_IC_WARMUP", had_prev ? saved : NULL);
+    }
+#endif
 
     QJSTurboOptions opts;
     QJS_TurboOptionsInit(&opts);
@@ -58,9 +108,37 @@ static void test_process_info_and_defaults(void)
     QJSTurboOptions bad = opts;
     bad.struct_size = 4;
     assert(QJS_SetTurboDefaults(&bad) != 0);
+
+    /* QJT-1213-03: Reject property_ic_warmup < QJS_TURBO_DEFAULT (-1) in both
+     * QJS_SetTurboDefaults and JS_SetRuntimeTurboOptions without mutating state. */
+    bad = opts;
+    bad.property_ic_warmup = -2;
+    assert(QJS_SetTurboDefaults(&bad) == -1);
+    bad.property_ic_warmup = INT32_MIN;
+    assert(QJS_SetTurboDefaults(&bad) == -1);
+    {
+        JSRuntime *rt = JS_NewRuntime();
+        assert(rt != NULL);
+        QJSTurboOptions ok_rt;
+        QJS_TurboOptionsInit(&ok_rt);
+        ok_rt.property_ic_warmup = 77;
+        assert(JS_SetRuntimeTurboOptions(rt, &ok_rt) == 0);
+        bad = opts;
+        bad.property_ic_warmup = -2;
+        assert(JS_SetRuntimeTurboOptions(rt, &bad) == -1);
+        bad.property_ic_warmup = INT32_MIN;
+        assert(JS_SetRuntimeTurboOptions(rt, &bad) == -1);
+        QJSTurboInfo rt_info = {0};
+        assert(QJS_GetTurboInfo(rt, &rt_info) == 0);
+        if (rt_info.property_ic_compiled)
+            assert(rt_info.property_ic_warmup == 77u);
+        JS_FreeRuntime(rt);
+    }
+
     QJSTurboOptions got;
     QJS_GetTurboDefaults(&got);
     assert(got.struct_size == sizeof(QJSTurboOptions));
+    assert(got.property_ic_warmup == QJS_TURBO_DEFAULT);
     assert(QJS_GetTurboInfo(NULL, NULL) != 0);
 
     printf("TURBO_INFO backend=%s id=%d pic_compiled=%d tail_on=%d pregen=%d\n", info.backend_name,

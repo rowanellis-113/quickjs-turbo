@@ -183,7 +183,10 @@ def compiler_input(root, build):
         compiler_input=str(target),
         compiler_input_sha256=hashlib.sha256(content).hexdigest(),
         mechanism="Isolated CLI overlay for --inspect / --inspect-brk / --inspect-wait",
-        scope="qjs_exe target when QJS_DEBUGGER=ON only; pinned qjs.c unchanged",
+        scope=(
+            "qjs_exe target (QJS_DEBUGGER=ON debugger integration and "
+            "QJS_DEBUGGER=OFF diagnostic guard); pinned qjs.c unchanged"
+        ),
     )
     (directory / "QJS-CLI.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
     return target
