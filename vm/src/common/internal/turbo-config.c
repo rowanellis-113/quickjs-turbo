@@ -2,6 +2,7 @@
 #include "src/common/internal/turbo-config.h"
 #include "src/common/internal/interpreter-env.h"
 #include "quickjs-turbo-debug.h"
+#include <errno.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -103,11 +104,12 @@ uint32_t qjs_turbo_default_property_ic_warmup(void)
         return u > QJS_TURBO_PROPERTY_IC_WARMUP_MAX ? QJS_TURBO_PROPERTY_IC_WARMUP_MAX : u;
     }
     const char *env = getenv("QJS_PROPERTY_IC_WARMUP");
-    if (env && *env) {
+    if (env && env[0] >= '0' && env[0] <= '9') {
         char *end = NULL;
+        errno = 0;
         unsigned long parsed = strtoul(env, &end, 10);
         if (end && end != env && *end == '\0') {
-            if (parsed > QJS_TURBO_PROPERTY_IC_WARMUP_MAX)
+            if (errno == ERANGE || parsed > QJS_TURBO_PROPERTY_IC_WARMUP_MAX)
                 parsed = QJS_TURBO_PROPERTY_IC_WARMUP_MAX;
             return (uint32_t)parsed;
         }
@@ -153,7 +155,7 @@ JS_EXTERN int QJS_SetTurboDefaults(const QJSTurboOptions *opts)
         return -1;
     if (!valid_tristate(opts->own_bytecode_tail) || !valid_tristate(opts->property_ic) ||
         !valid_tristate(opts->frame_backend) || !valid_tristate(opts->hybrid_gc) ||
-        !valid_tristate(opts->binding_cell))
+        !valid_tristate(opts->binding_cell) || opts->property_ic_warmup < QJS_TURBO_DEFAULT)
         return -1;
 
     if (opts->own_bytecode_tail != QJS_TURBO_DEFAULT) {
