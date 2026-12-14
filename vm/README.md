@@ -5,13 +5,13 @@
 `vm/` contains all **QuickJS-Turbo** optimizations, native register-frame VMs,
 zero-spill native CVM coroutine executors, Tier-5 VA constructor compilers,
 specialized builtins, ABI contracts, CMake build rules, tests, and architecture
-documentation layered cleanly over unmodified QuickJS-NG `0.17.0` (`7b5f588e0f`).
+documentation layered cleanly over unmodified QuickJS-NG `0.18.0` (`d7215b0ad3`).
 
 See the repository root [README](../README.md) for the project overview and embedding quick start.
 
 ## Latest release measurement
 
-On Linux x86-64 (`4f390cbd`), `v0.17.0-turbo.13` scored **2,430.4** on V8-v7 (**104.0% of Node v24.13.0 --jitless**, **1.68× Bellard QuickJS 2026-06-04**, **2.08× Stock QuickJS-NG 0.17.0**), led Node `--jitless` on micro56 (**35.30** vs **38.50 ns/op**, **1.091×**), and cut JetStream-17 body time **2.53%** vs `turbo.12` (**125.45** vs **128.70 ms**). [Release SDKs (`v0.17.0-turbo.13`)](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.13) · [Release notes](docs/releases/v0.17.0-turbo.13.md) · [Eight-platform benchmarks](docs/benchmarks/turbo.13/BENCHMARK-turbo.13.md) · [Audit summary](docs/benchmarks/turbo.13/AUDIT-SUMMARY-turbo.13.md)
+On Linux x86-64 (`4f390cbd`), `v0.17.0-turbo.13` (identical VM/ASM core as `v0.18.0-turbo.1`) scored **2,430.4** on V8-v7 (**104.0% of Node v24.13.0 --jitless**, **1.68× Bellard QuickJS 2026-06-04**, **2.08× Stock QuickJS-NG 0.17.0**), led Node `--jitless` on micro56 (**35.30** vs **38.50 ns/op**, **1.091×**), and cut JetStream-17 body time **2.53%** vs `turbo.12` (**125.45** vs **128.70 ms**). [Release SDKs (`v0.18.0-turbo.1`)](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.1) · [Release notes](docs/releases/v0.18.0-turbo.1.md) · [Eight-platform benchmarks](docs/benchmarks/turbo.13/BENCHMARK-turbo.13.md) · [Audit summary](docs/benchmarks/turbo.13/AUDIT-SUMMARY-turbo.13.md)
 
 ## Getting Started
 

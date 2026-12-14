@@ -1,6 +1,6 @@
 # Building and Embedding QuickJS-Turbo
 
-Current pinned base: **QuickJS-NG `0.17.0`** (`7b5f588e0f9b643e2996f291bfc861abeaceddc2`, aligned with `txiki.js v26.11.0`, `BC_VERSION 29`). Updating upstream is a reviewed port validated by [`vm/cmake/QuickJSUpstreamPin.cmake`](../../../cmake/QuickJSUpstreamPin.cmake), not part of a normal build.
+Current pinned base: **QuickJS-NG `0.18.0`** (`d7215b0ad3fc2c562e8317fd9bca058fd4863804`, `BC_VERSION 29`). Updating upstream is a reviewed port validated by [`vm/cmake/QuickJSUpstreamPin.cmake`](../../../cmake/QuickJSUpstreamPin.cmake), not part of a normal build.
 
 > [!NOTE]
 > Preserve LF line endings (`core.autocrlf=false`) in Git checkouts; source pins and native input receipts are SHA-256 verified.

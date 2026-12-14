@@ -3,11 +3,11 @@ sidebar_position: 2.5
 sidebar_label: QuickJS-Turbo
 ---
 
-# QuickJS-Turbo v0.17.0-turbo.13
+# QuickJS-Turbo v0.18.0-turbo.1
 
-Native assembly register VMs (no JIT required, `0 RWX` by default) for Linux (`x86-64`, `ARM64`), Android (`arm64-v8a`), Windows (`x64`), macOS (`x86-64`, `ARM64`), and WebAssembly (`WASM32_TURBO`), with automatic `PORTABLE` C fallback. Built on unmodified QuickJS-NG `0.17.0` (`7b5f588e0f`).
+Native assembly register VMs (no JIT required, `0 RWX` by default) for Linux (`x86-64`, `ARM64`), Android (`arm64-v8a`), Windows (`x64`), macOS (`x86-64`, `ARM64`), and WebAssembly (`WASM32_TURBO`), with automatic `PORTABLE` C fallback. Built on unmodified QuickJS-NG `0.18.0` (`d7215b0ad3`).
 
-[Release SDKs (`v0.17.0-turbo.13`)](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.17.0-turbo.13) · [Release Notes](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/releases/v0.17.0-turbo.13.md) · [Interactive Charts](https://rowanellis-113.github.io/quickjs-turbo/)
+[Release SDKs (`v0.18.0-turbo.1`)](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.1) · [Release Notes](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/releases/v0.18.0-turbo.1.md) · [Interactive Charts](https://rowanellis-113.github.io/quickjs-turbo/)
 
 ## Quick Start
 
@@ -22,7 +22,12 @@ cmake --build build/turbo --parallel
 
 [Building](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/common/BUILDING.md) · [Apple CMake](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/common/APPLE-CMAKE.md) · [Android NDK](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/common/ANDROID-NDK.md) · [WASM32](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/wasm/WASM32-TURBO.md) · [CDP Inspector](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/common/CDP-DEBUGGING.md) · [Docs Index](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/common/README.md)
 
-## What's New in `v0.17.0-turbo.13`
+## What's New in `v0.18.0-turbo.1`
+
+- **Official QuickJS-NG `v0.18.0` Base Alignment (`d7215b0ad3`)**: Aligns pinned upstream headers, `JS_GetVersion()` (`"0.18.0"`), CDP `/json/version` (`quickjs-turbo/0.18.0`), and all 515 source/ABI SHA-256 receipts onto the official QuickJS-NG `v0.18.0` tag with zero VM/opcode/ASM delta.
+- **Post-`turbo.13` Audit & CDP Hardening (#32, #33, #34, #35)**: Reclaims lazy `fast_cache_slots` in `JS_PurgePropertyIC`, fixes `QJS_PROPERTY_IC_WARMUP` negative wrap and `property_ic_warmup < -1` validation, adds real-world embedder benchmark documentation, and closes all 2026-12-14 CDP audit findings (side-effect-free `Console.messageAdded` / `Symbol` formatting without phantom `Debugger.paused`, `uint64_t` handle/callFrameId overflow guards, idempotent `Runtime.enable`/`Console.enable` replay isolation, unified `CdpStrBuf` OOM guards, and fail-closed interrupt method parsing).
+
+### Previous Milestone (`v0.17.0-turbo.13`)
 
 - **Dual-Delimiter Greedy RegExp & Borrowed Property Null/Branch Fusion (#25)**: Contributed by **@wangcch** and aligned across all 8 targets (`ARM64`, `x86-64`, `WASM32_TURBO`) to speed up narrow RegExp two-delimiter greedy scans and eliminate redundant null checks on borrowed property reads.
 - **O(1) IC Invalidation/Eviction, Cold Slab Gating & Compiler/GC Scaling (#26)**: Eliminated quadratic global binding-cell invalidation and prototype-free IC eviction scans, gated cold binding/eval slabs, added minor-GC escalation backoff, and switched TDZ leader planning to binary search.

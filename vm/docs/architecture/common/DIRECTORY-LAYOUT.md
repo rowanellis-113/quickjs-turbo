@@ -1,6 +1,6 @@
 # Product Directory Layout (`vm/`)
 
-Upstream QuickJS-NG `0.17.0` (`7b5f588e0f9b643e2996f291bfc861abeaceddc2`) remains byte-for-byte unmodified at the repository root (`../`); all product work lives under `vm/`.
+Upstream QuickJS-NG `0.18.0` (`d7215b0ad3fc2c562e8317fd9bca058fd4863804`) remains byte-for-byte unmodified at the repository root (`../`); all product work lives under `vm/`.
 
 **Architecture hierarchy rule inside `vm/`**: `common/ | arm64/ | x86/ | wasm/` across `src/`, `asm/`, `tools/`, `cmake/`, `tests/`, and `docs/architecture/`.
 

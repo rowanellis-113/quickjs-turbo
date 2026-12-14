@@ -1810,7 +1810,7 @@ class DockerBenchEnvTests(unittest.TestCase):
         self.assertIn("trusted, integrity-verified writer", prod_doc)
         self.assertIn("verify bytecode origin", prod_doc)
         self.assertIn("qjs_lre_compile_cached", prod_doc)
-        self.assertIn("v0.17.0-turbo.13", prod_doc)
+        self.assertIn("v0.18.0-turbo.1", prod_doc)
 
         bs_path = bench_dir / "bootstrap.py"
         spec = importlib.util.spec_from_file_location("qjs_bench_bootstrap", bs_path)

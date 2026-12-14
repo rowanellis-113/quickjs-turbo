@@ -1630,7 +1630,7 @@ function detectDefaultSdkTarget() {
 
 function getHeroCmdState() {
   const repoBase = "https://github.com/rowanellis-113/quickjs-turbo";
-  const tag = LIVE_RELEASE?.tag_name || DATA?.latestVersion || "v0.17.0-turbo.13";
+  const tag = LIVE_RELEASE?.tag_name || DATA?.latestVersion || "v0.18.0-turbo.1";
   if (selectedHeroCmd === "docker") {
     return {
       cmd: 'docker run --rm -v "${PWD}:/work" ghcr.io/rowanellis-113/quickjs-turbo app.js',
@@ -1753,6 +1753,8 @@ async function hydrateLatestRelease() {
     const rel = await r.json();
     if (rel && typeof rel.tag_name === "string" && Array.isArray(rel.assets)) {
       LIVE_RELEASE = rel;
+      const headerVer = document.getElementById("header-version");
+      if (headerVer) headerVer.textContent = rel.tag_name;
       if (typeof rel.html_url === "string" && rel.html_url) {
         const heroReleaseLink = document.getElementById("hero-release-link");
         if (heroReleaseLink) heroReleaseLink.href = rel.html_url;
