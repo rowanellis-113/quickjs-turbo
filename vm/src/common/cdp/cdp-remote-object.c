@@ -75,9 +75,13 @@ static int cdp_parse_handle_id(const char *object_id, uint64_t *out_id)
     if (!*p)
         return -1;
     while (*p) {
+        uint64_t digit;
         if (*p < '0' || *p > '9')
             return -1;
-        v = v * 10u + (uint64_t)(*p - '0');
+        digit = (uint64_t)(*p - '0');
+        if (v > (UINT64_MAX - digit) / 10u)
+            return -1;
+        v = v * 10u + digit;
         p++;
     }
     *out_id = v;
@@ -236,8 +240,11 @@ static void cdp_read_str_preview(JSContext *ctx, JSValueConst val, char *buf, si
     if (!JS_IsString(val))
         return;
     s = JS_ToCStringLen(ctx, &slen, val);
-    if (!s)
+    if (!s) {
+        if (JS_HasException(ctx))
+            JS_FreeValue(ctx, JS_GetException(ctx));
         return;
+    }
     if (slen >= cap)
         slen = cap - 1;
     memcpy(buf, s, slen);
@@ -961,20 +968,12 @@ int cdp_write_remote_object(CdpStrBuf *sb, QJSCdpSession *s, JSContext *ctx, JSV
         return sb->err ? -1 : 0;
     }
     if (JS_IsSymbol(val)) {
-        JSValue str_v = JS_ToString(ctx, val);
         char oid[32];
         cdp_sb_putc(sb, '{');
         cdp_sb_key(sb, "type", &first);
         cdp_sb_json_cstr(sb, "symbol");
         cdp_sb_key(sb, "description", &first);
-        if (!JS_IsException(str_v)) {
-            (void)cdp_sb_json_js_str(sb, ctx, str_v);
-            JS_FreeValue(ctx, str_v);
-        } else {
-            JSValue e = JS_GetException(ctx);
-            JS_FreeValue(ctx, e);
-            cdp_sb_json_cstr(sb, "Symbol()");
-        }
+        cdp_sb_json_cstr(sb, "Symbol()");
         if (s && cdp_handle_create(s, ctx, val, group, oid, sizeof(oid)) == 0) {
             cdp_sb_key(sb, "objectId", &first);
             cdp_sb_json_cstr(sb, oid);
@@ -1708,4 +1707,68 @@ void cdp_write_exception_details(CdpStrBuf *sb, QJSCdpSession *s, JSContext *ctx
         cdp_write_stack_trace_current(sb, s, 0);
     }
     cdp_sb_putc(sb, '}');
+}
+
+void cdp_format_console_arg_text(CdpStrBuf *sb, JSContext *ctx, JSValueConst val)
+{
+    if (!sb || !ctx)
+        return;
+    if (JS_IsUndefined(val)) {
+        cdp_sb_puts(sb, "undefined");
+    } else if (JS_IsNull(val)) {
+        cdp_sb_puts(sb, "null");
+    } else if (JS_IsBool(val)) {
+        cdp_sb_puts(sb, JS_ToBool(ctx, val) ? "true" : "false");
+    } else if (JS_IsNumber(val)) {
+        double d = 0.0;
+        char nbuf[64];
+        (void)JS_ToFloat64(ctx, &d, val);
+        if (isnan(d))
+            snprintf(nbuf, sizeof(nbuf), "NaN");
+        else if (isinf(d))
+            snprintf(nbuf, sizeof(nbuf), "%s", d < 0 ? "-Infinity" : "Infinity");
+        else if (d == 0.0 && signbit(d))
+            snprintf(nbuf, sizeof(nbuf), "-0");
+        else
+            (void)cdp_format_double(nbuf, sizeof(nbuf), 15, d);
+        cdp_sb_puts(sb, nbuf);
+    } else if (JS_IsString(val)) {
+        size_t slen = 0;
+        const char *cs = JS_ToCStringLen(ctx, &slen, val);
+        if (cs) {
+            cdp_sb_put(sb, cs, slen);
+            JS_FreeCString(ctx, cs);
+        } else {
+            JSValue exc = JS_GetException(ctx);
+            JS_FreeValue(ctx, exc);
+        }
+    } else if (JS_IsBigInt(val)) {
+        JSValue bs = JS_ToString(ctx, val);
+        if (JS_IsException(bs)) {
+            JSValue exc = JS_GetException(ctx);
+            JS_FreeValue(ctx, exc);
+            cdp_sb_puts(sb, "0n");
+        } else {
+            size_t blen = 0;
+            const char *cs = JS_ToCStringLen(ctx, &blen, bs);
+            if (cs) {
+                cdp_sb_put(sb, cs, blen);
+                cdp_sb_putc(sb, 'n');
+                JS_FreeCString(ctx, cs);
+            } else {
+                JSValue exc = JS_GetException(ctx);
+                JS_FreeValue(ctx, exc);
+                cdp_sb_puts(sb, "0n");
+            }
+            JS_FreeValue(ctx, bs);
+        }
+    } else if (JS_IsSymbol(val)) {
+        cdp_sb_puts(sb, "Symbol()");
+    } else if (JS_IsObject(val)) {
+        char cls[64];
+        char desc[128];
+        cdp_get_object_class_name(ctx, val, cls, sizeof(cls));
+        cdp_build_object_description(ctx, val, cls, desc, sizeof(desc));
+        cdp_sb_puts(sb, desc);
+    }
 }

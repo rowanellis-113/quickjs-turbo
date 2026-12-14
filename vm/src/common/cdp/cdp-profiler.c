@@ -738,7 +738,7 @@ int cdp_dispatch_heap_profiler(QJSCdpSession *s, const char *method, const CdpJs
         cdp_sb_puts(&sb, "{\"heapSnapshotObjectId\":");
         cdp_sb_json_cstr(&sb, id_buf);
         cdp_sb_putc(&sb, '}');
-        cdp_send_result(s, id_val, sb.data, sb.len);
+        cdp_send_result_sb(s, id_val, &sb);
         cdp_sb_free(&sb);
     } else if (strcmp(method, "HeapProfiler.getObjectByHeapObjectId") == 0) {
         const char *hid_str = cdp_json_get_str(params, "objectId", NULL);
@@ -763,7 +763,7 @@ int cdp_dispatch_heap_profiler(QJSCdpSession *s, const char *method, const CdpJs
         (void)cdp_write_remote_object(&sb, s, s->ctx, val, group, 0, 0);
         cdp_sb_putc(&sb, '}');
         JS_FreeValue(s->ctx, val);
-        cdp_send_result(s, id_val, sb.data, sb.len);
+        cdp_send_result_sb(s, id_val, &sb);
         cdp_sb_free(&sb);
     } else {
         return 0;
