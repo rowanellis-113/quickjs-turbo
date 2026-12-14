@@ -53,7 +53,7 @@ def core_overlay(text):
         " JSHybridGCBoundary hybrid_gc_boundary;"
         " JSGCObjectHeader *hybrid_free_stack;"
         " size_t hybrid_gc_full_malloc;"
-        " uint64_t hybrid_gc_full_count, hybrid_gc_minor_count, hybrid_gc_skipped_count, hybrid_gc_fast_frees;"
+        " uint64_t hybrid_gc_full_count, hybrid_gc_minor_count, hybrid_gc_skipped_count, hybrid_gc_fast_frees, hybrid_last_pruned_ic_epoch;"
         " uint32_t hybrid_gc_mode, hybrid_gc_minor_since_full;"
         " uint8_t hybrid_gc_boundary_linked, hybrid_gc_report, drc_ok, hybrid_free_active;"
     )

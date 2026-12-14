@@ -15,8 +15,11 @@ _Static_assert(offsetof(JSMallocBlockHeader, user_data) == 8 &&
 
 #ifdef ENABLE_DUMPS // JS_DUMP_FREE
 #define js_hybrid_dump_free_enabled(rt) check_dump_flag((rt), JS_DUMP_FREE)
+#define js_hybrid_dump_gc_free_enabled(rt)                                                         \
+    check_dump_flag((rt), (JS_DUMP_GC_FREE | JS_DUMP_FREE))
 #else
 #define js_hybrid_dump_free_enabled(rt) 0
+#define js_hybrid_dump_gc_free_enabled(rt) 0
 #endif
 
 #if defined(QJS_ASAN_POISON_ARENA)
