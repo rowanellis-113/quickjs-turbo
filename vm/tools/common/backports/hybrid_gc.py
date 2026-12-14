@@ -367,6 +367,11 @@ static void *js_arena_malloc(JSRuntime *rt, size_t size)
     )
     text = replace_exact_lines(
         text,
+        "void JS_SetMemoryLimit(JSRuntime *rt, size_t limit)\n{\n    rt->malloc_state.malloc_limit = limit;\n}",
+        "void JS_SetMemoryLimit(JSRuntime *rt, size_t limit)\n{\n    rt->malloc_state.malloc_limit = limit; js_hybrid_on_set_memory_limit(rt);\n}",
+    )
+    text = replace_exact_lines(
+        text,
         "    list_del(&ctx->link);\n    remove_gc_object(&ctx->header);\n    js_free_rt(ctx->rt, ctx);",
         "    js_hybrid_unlink_boundary(rt); list_del(&ctx->link);\n    remove_gc_object(&ctx->header);\n    js_free_rt(ctx->rt, ctx);",
     )

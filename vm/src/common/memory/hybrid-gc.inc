@@ -628,8 +628,7 @@ static no_inline void js_hybrid_free_object_root(JSRuntime *rt, JSGCObjectHeader
         if (likely(JS_GC_TYPE(gp) == JS_GC_OBJ_TYPE_JS_OBJECT)) {                                  \
             JSObject *p = (JSObject *)gp;                                                          \
             uint16_t cid = p->class_id;                                                            \
-            if (likely(((uint16_t)(cid - JS_CLASS_OBJECT) <=                                       \
-                            (JS_CLASS_ARRAY - JS_CLASS_OBJECT) ||                                  \
+            if (likely(((uint16_t)(cid - JS_CLASS_OBJECT) <= (JS_CLASS_ARRAY - JS_CLASS_OBJECT) || \
                         cid == JS_CLASS_BYTECODE_FUNCTION) &&                                      \
                        !p->first_weak_ref)) {                                                      \
                 JSShape *sh = p->shape;                                                            \
@@ -809,9 +808,8 @@ static no_inline void js_hybrid_full_scan(JSRuntime *rt)
 #endif
 }
 
-static QJS_HYBRID_INLINE void js_hybrid_free_rt_batched_cycle(JSRuntime *rt, void *ptr,
-                                                              size_t *freed_count,
-                                                              size_t *freed_size)
+static QJS_HYBRID_INLINE void
+js_hybrid_free_rt_batched_cycle(JSRuntime *rt, void *ptr, size_t *freed_count, size_t *freed_size)
 {
     if (likely(ptr != NULL)) {
 #ifdef QJS_DEBUGGER
@@ -1240,6 +1238,17 @@ static inline size_t js_hybrid_next_threshold(JSRuntime *rt, size_t after, size_
         }
     }
     return next;
+}
+
+static void js_hybrid_on_set_memory_limit(JSRuntime *rt)
+{
+    if ((rt->hybrid_gc_mode & JS_HYBRID_MODE_PARTIAL) && rt->malloc_gc_threshold != (size_t)-1 &&
+        rt->malloc_state.malloc_limit != 0 &&
+        rt->malloc_gc_threshold >= rt->malloc_state.malloc_limit) {
+        size_t clamped = js_hybrid_next_threshold(rt, rt->malloc_state.malloc_size, 512u * 1024u);
+        if (clamped < rt->malloc_gc_threshold)
+            rt->malloc_gc_threshold = clamped;
+    }
 }
 
 static no_inline void js_hybrid_trigger_gc_slow(JSRuntime *rt)

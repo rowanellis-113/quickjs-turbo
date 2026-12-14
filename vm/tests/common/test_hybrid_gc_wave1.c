@@ -360,18 +360,18 @@ static void test_g1_3_g1_4_closure_varref_and_minor_old_drop(void)
     /* Build >1.5 MiB old-gen heap so Minor GC activates instead of small_old_gen Full GC.
      * Then promote old trackers, attach them only to dead young closure/object cycles,
      * and trigger Minor GC via young allocation churn. */
-    int32_t expected = eval_int32(
-        ctx,
-        "globalThis.__oldHeap = [];"
-        "for (let i = 0; i < " WAVE1_OLD_HEAP_COUNT "; i++) {"
-        "  globalThis.__oldHeap.push({ a: i, b: i + 1, c: i + 2, d: i + 3 });"
-        "}"
-        "globalThis.__oldTrackers = [];"
-        "for (let i = 0; i < " WAVE1_TRACKER_COUNT "; i++) {"
-        "  globalThis.__oldTrackers.push(makeTracker());"
-        "}"
-        "globalThis.__oldTrackers.length;",
-        "g1_3_old_setup.js");
+    int32_t expected =
+        eval_int32(ctx,
+                   "globalThis.__oldHeap = [];"
+                   "for (let i = 0; i < " WAVE1_OLD_HEAP_COUNT "; i++) {"
+                   "  globalThis.__oldHeap.push({ a: i, b: i + 1, c: i + 2, d: i + 3 });"
+                   "}"
+                   "globalThis.__oldTrackers = [];"
+                   "for (let i = 0; i < " WAVE1_TRACKER_COUNT "; i++) {"
+                   "  globalThis.__oldTrackers.push(makeTracker());"
+                   "}"
+                   "globalThis.__oldTrackers.length;",
+                   "g1_3_old_setup.js");
     assert(expected == atoi(WAVE1_TRACKER_COUNT));
 
     /* Promote __oldHeap and __oldTrackers to old generation. */
@@ -432,15 +432,14 @@ static void test_g1_3_g1_4_closure_varref_and_minor_old_drop(void)
     assert(g_tracker_finalized == expected);
 
     /* Verify surviving old-gen cohort remained completely intact. */
-    int32_t intact = eval_int32(
-        ctx,
-        "let ok = 1;"
-        "for (let i = 0; i < globalThis.__oldHeap.length; i += 251) {"
-        "  const e = globalThis.__oldHeap[i];"
-        "  if (e.a !== i || e.d !== i + 3) ok = 0;"
-        "}"
-        "ok;",
-        "g1_3_old_verify.js");
+    int32_t intact = eval_int32(ctx,
+                                "let ok = 1;"
+                                "for (let i = 0; i < globalThis.__oldHeap.length; i += 251) {"
+                                "  const e = globalThis.__oldHeap[i];"
+                                "  if (e.a !== i || e.d !== i + 3) ok = 0;"
+                                "}"
+                                "ok;",
+                                "g1_3_old_verify.js");
     assert(intact == 1);
 
     JS_FreeContext(ctx);
@@ -455,48 +454,47 @@ static void test_g1_2b_ic_prune_shape_and_epoch(void)
     JSContext *ctx = JS_NewContext(rt);
     assert(ctx != NULL);
 
-    int32_t ok = eval_int32(
-        ctx,
-        "globalThis.__oldPad = [];"
-        "for (let i = 0; i < " WAVE1_IC_PAD_COUNT "; i++) {"
-        "  globalThis.__oldPad.push({ k: i, v: i * 2, w: i * 3 });"
-        "}"
-        "1;",
-        "g1_2b_pad.js");
+    int32_t ok = eval_int32(ctx,
+                            "globalThis.__oldPad = [];"
+                            "for (let i = 0; i < " WAVE1_IC_PAD_COUNT "; i++) {"
+                            "  globalThis.__oldPad.push({ k: i, v: i * 2, w: i * 3 });"
+                            "}"
+                            "1;",
+                            "g1_2b_pad.js");
     assert(ok == 1);
     JS_RunGC(rt);
 
     /* Round 1: warm IC on dynamic prototypes, drop them, mutate surviving prototype
      * (bumping property_ic_epoch), and cycle GC repeatedly. */
-    int32_t sum = eval_int32(
-        ctx,
-        "const liveProto = { p: 10 };"
-        "const liveObj = Object.create(liveProto);"
-        "liveObj.x = 5;"
-        "function readLive(o) { return o.x + o.p; }"
-        "let acc = 0;"
-        "for (let i = 0; i < 200; i++) acc += readLive(liveObj);"
-        "const protoWRs = [];"
-        "for (let round = 0; round < " WAVE1_IC_ROUNDS "; round++) {"
-        "  const fn = eval('(function(o){ return o.x + o.p; })');"
-        "  for (let j = 0; j < 20; j++) {"
-        "    const dp = { p: j, ['k_' + round + '_' + j]: j };"
-        "    if (j === 0) protoWRs.push(new WeakRef(dp));"
-        "    const inst = Object.create(dp);"
-        "    inst.x = round;"
-        "    for (let k = 0; k < 20; k++) acc = (acc + fn(inst)) | 0;"
-        "  }"
-        "  /* Mutate prototype to bump property_ic_epoch */"
-        "  liveProto.p = 10 + round;"
-        "  for (let k = 0; k < 50; k++) acc = (acc + readLive(liveObj)) | 0;"
-        "  /* Churn young cycles to exercise Minor GC IC propagation + prune gating */"
-        "  for (let k = 0; k < " WAVE1_IC_YOUNG_CHURN "; k++) {"
-        "    const a = { k }; const b = { a }; a.b = b;"
-        "  }"
-        "}"
-        "globalThis.__protoWRs = protoWRs;"
-        "acc;",
-        "g1_2b_churn.js");
+    int32_t sum =
+        eval_int32(ctx,
+                   "const liveProto = { p: 10 };"
+                   "const liveObj = Object.create(liveProto);"
+                   "liveObj.x = 5;"
+                   "function readLive(o) { return o.x + o.p; }"
+                   "let acc = 0;"
+                   "for (let i = 0; i < 200; i++) acc += readLive(liveObj);"
+                   "const protoWRs = [];"
+                   "for (let round = 0; round < " WAVE1_IC_ROUNDS "; round++) {"
+                   "  const fn = eval('(function(o){ return o.x + o.p; })');"
+                   "  for (let j = 0; j < 20; j++) {"
+                   "    const dp = { p: j, ['k_' + round + '_' + j]: j };"
+                   "    if (j === 0) protoWRs.push(new WeakRef(dp));"
+                   "    const inst = Object.create(dp);"
+                   "    inst.x = round;"
+                   "    for (let k = 0; k < 20; k++) acc = (acc + fn(inst)) | 0;"
+                   "  }"
+                   "  /* Mutate prototype to bump property_ic_epoch */"
+                   "  liveProto.p = 10 + round;"
+                   "  for (let k = 0; k < 50; k++) acc = (acc + readLive(liveObj)) | 0;"
+                   "  /* Churn young cycles to exercise Minor GC IC propagation + prune gating */"
+                   "  for (let k = 0; k < " WAVE1_IC_YOUNG_CHURN "; k++) {"
+                   "    const a = { k }; const b = { a }; a.b = b;"
+                   "  }"
+                   "}"
+                   "globalThis.__protoWRs = protoWRs;"
+                   "acc;",
+                   "g1_2b_churn.js");
     assert(sum != 0);
 
     JS_RunGC(rt);

@@ -1198,8 +1198,8 @@ if(Python3_EXECUTABLE)
             "$<TARGET_FILE:interpreter-test-hybrid_gc_wave1>")
 else()
     add_test(NAME interpreter-hybrid-gc-wave1 COMMAND interpreter-test-hybrid_gc_wave1)
-    set_tests_properties(interpreter-hybrid-gc-wave1
-                         PROPERTIES PASS_REGULAR_EXPRESSION "HYBRID_GC_WAVE1_PASS")
+    set_tests_properties(interpreter-hybrid-gc-wave1 PROPERTIES PASS_REGULAR_EXPRESSION
+                                                                "HYBRID_GC_WAVE1_PASS")
 endif()
 
 add_executable(qjs-bench-nsh-jscall tools/common/bench/nsh_root_jscall_microbench.c)
@@ -1603,9 +1603,14 @@ if(QJS_ENABLE_ASAN
     if(QJS_HYBRID_GC
        AND QJS_BACKPORT_CONTEXT_OOM
        AND NOT QJS_BACKPORT_NATIVE_MODULES)
-        list(APPEND _qjs_native_asan_tests interpreter-hybrid-gc-default interpreter-hybrid-gc-off
-             interpreter-hybrid-gc-no-partial interpreter-hybrid-gc-no-fast-rc
-             interpreter-hybrid-gc-wave1)
+        list(
+            APPEND
+            _qjs_native_asan_tests
+            interpreter-hybrid-gc-default
+            interpreter-hybrid-gc-off
+            interpreter-hybrid-gc-no-partial
+            interpreter-hybrid-gc-no-fast-rc
+            interpreter-hybrid-gc-wave1)
     endif()
     if(QJS_ASAN_POISON_ARENA)
         list(APPEND _qjs_native_asan_tests interpreter-arena-asan-poison)
