@@ -240,6 +240,8 @@ def test_idle_wait_zero_timers(cmd_prefix):
         assert ev["params"]["args"][0]["value"] == "CLI_LOG"
 
         assert "result" in ws.call("Console.enable")
+        replayed = ws.wait_event("Console.messageAdded")["params"]["message"]
+        assert replayed["level"] == "log" and replayed["text"] == "CLI_LOG 99", replayed
         ws.call("Runtime.evaluate", expression="console.warn('legacy', 42)")
         message = ws.wait_event("Console.messageAdded")["params"]["message"]
         assert message["level"] == "warning" and message["text"] == "legacy 42", message
