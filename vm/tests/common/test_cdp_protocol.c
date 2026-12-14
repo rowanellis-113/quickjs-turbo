@@ -2149,7 +2149,7 @@ static void test_loopback_http_and_ws_server(void)
              "GET /json/version HTTP/1.1\r\nHost: 127.0.0.1:%" PRIu16 "\r\n\r\n", port);
     CHECK(test_http_exchange(port, http_req, http_resp, sizeof(http_resp)) > 0 &&
               strstr(http_resp, "200 OK") != NULL &&
-              strstr(http_resp, "quickjs-turbo/0.17.0") != NULL,
+              strstr(http_resp, "quickjs-turbo/0.18.0") != NULL,
           "T6 /json/version 200 OK");
 
     snprintf(http_req, sizeof(http_req),

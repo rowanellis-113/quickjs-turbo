@@ -128,6 +128,13 @@ def _card(
     ]
 
 
+def _short_version(ver: str | None, fallback: str = "0.18") -> str:
+    if not ver:
+        return fallback
+    parts = [p for p in str(ver).lstrip("v").split("-")[0].split(".") if p]
+    return ".".join(parts[:2]) if len(parts) >= 2 else fallback
+
+
 def build_native_svg(bench: dict, theme_name: str) -> str:
     t = THEMES[theme_name]
     hero = {m["id"]: {e["id"]: e["value"] for e in m["engines"]} for m in bench["heroMetrics"]}
@@ -137,6 +144,10 @@ def build_native_svg(bench: dict, theme_name: str) -> str:
     ts_bundle = next(
         b for b in bench["compilerMemory"]["bundles"] if b["name"] == "typescript-compiler.js"
     )
+    ng_ver = _short_version(bench.get("upstream", {}).get("version"))
+    ng_label = f"QuickJS-NG {ng_ver}"
+    cm_ng_ver = _short_version(bench["compilerMemory"].get("upstreamVersion"), "0.17")
+    cm_ng_label = f"QuickJS-NG {cm_ng_ver}"
 
     w, h = 840, 344
     pad = 12
@@ -176,7 +187,7 @@ def build_native_svg(bench: dict, theme_name: str) -> str:
             ("QuickJS-Turbo", v8["turbo"], f"{v8['turbo']:,.1f}", "turbo", True),
             ("Node --jitless", v8["node"], f"{v8['node']:,.1f}", "node", False),
             ("Bellard 260604", v8["bellard"], f"{v8['bellard']:,.1f}", "bellard", False),
-            ("QuickJS-NG 0.17", v8["ng"], f"{v8['ng']:,.1f}", "ng", False),
+            (ng_label, v8["ng"], f"{v8['ng']:,.1f}", "ng", False),
         ],
         max(v8.values()),
         t,
@@ -202,7 +213,7 @@ def build_native_svg(bench: dict, theme_name: str) -> str:
             ("QuickJS-Turbo", rss["turbo"], f"{rss['turbo']:.1f} MiB", "turbo", True),
             ("Node --jitless", rss["node"], f"{rss['node']:.1f} MiB", "node", False),
             ("Bellard 260604", rss["bellard"], f"{rss['bellard']:.1f} MiB", "bellard", False),
-            ("QuickJS-NG 0.17", rss["ng"], f"{rss['ng']:.1f} MiB", "ng", False),
+            (ng_label, rss["ng"], f"{rss['ng']:.1f} MiB", "ng", False),
         ],
         max(rss.values()),
         t,
@@ -228,7 +239,7 @@ def build_native_svg(bench: dict, theme_name: str) -> str:
             ("QuickJS-Turbo", js["turbo"], f"{js['turbo']:.1f} ms", "turbo", True),
             ("Node --jitless", js["node"], f"{js['node']:.1f} ms", "node", False),
             ("Bellard 260604", js["bellard"], f"{js['bellard']:.1f} ms", "bellard", False),
-            ("QuickJS-NG 0.17", js["ng"], f"{js['ng']:.1f} ms", "ng", False),
+            (ng_label, js["ng"], f"{js['ng']:.1f} ms", "ng", False),
         ],
         max(js.values()),
         t,
@@ -255,7 +266,7 @@ def build_native_svg(bench: dict, theme_name: str) -> str:
         cw - 28,
         [
             ("QuickJS-Turbo", ts_turbo, f"{ts_turbo:.2f} MiB", "turbo", True),
-            ("QuickJS-NG 0.17", ts_ng, f"{ts_ng:.2f} MiB", "ng", False),
+            (cm_ng_label, ts_ng, f"{ts_ng:.2f} MiB", "ng", False),
             ("Bellard 260604", ts_bel, f"{ts_bel:.2f} MiB", "bellard", False),
         ],
         max(ts_turbo, ts_ng, ts_bel),
@@ -273,6 +284,7 @@ def build_wasm_svg(wasm: dict, theme_name: str) -> str:
     wt_v8 = wasm["runtimes"]["wasmtime_48"]["v8"]["scores"]
     nv_js = wasm["runtimes"]["node_v24"]["jetstream11"]["geomean_ms"]
     bs = wasm["binary_size"]
+    ng_label = f"QuickJS-NG {_short_version(wasm.get('tag'))}"
     oz_delta_kib = (bs["turbo"]["opt_oz_gzip9_bytes"] - bs["portable"]["opt_oz_gzip9_bytes"]) / 1024
     oz_delta_pct = (
         bs["turbo"]["opt_oz_gzip9_bytes"] / bs["portable"]["opt_oz_gzip9_bytes"] - 1.0
@@ -334,7 +346,7 @@ def build_wasm_svg(wasm: dict, theme_name: str) -> str:
                 False,
             ),
             (
-                "QuickJS-NG 0.17",
+                ng_label,
                 nv_v8["ng"],
                 f"{nv_v8['ng']:,.1f} / {wt_v8['ng']:,.1f}",
                 "ng",
@@ -385,7 +397,7 @@ def build_wasm_svg(wasm: dict, theme_name: str) -> str:
                 "bellard",
                 False,
             ),
-            ("QuickJS-NG 0.17", nv_js["ng"], f"{nv_js['ng']:.1f} / {wt_js['ng']:.1f}", "ng", False),
+            (ng_label, nv_js["ng"], f"{nv_js['ng']:.1f} / {wt_js['ng']:.1f}", "ng", False),
         ],
         max(nv_js.values()),
         t,
@@ -394,10 +406,16 @@ def build_wasm_svg(wasm: dict, theme_name: str) -> str:
 
     # Compact footer strip for binary size & linear memory
     fy = top_y + ch + 10
+    mem = wasm["memory"]["wasm_linear_peak_mib"]
+    v8_mem = mem["V8-v7"]["turbo"]
+    json_t = mem["json-parse-inspector"]["turbo"]
+    json_ng = mem["json-parse-inspector"]["ng"]
+    json_delta = (1.0 - json_t / json_ng) * 100.0
     strip_text = (
         f"-Oz+gz: {bs['turbo']['opt_oz_gzip9_kib']:.1f} KiB "
         f"(+{oz_delta_kib:.1f} KiB / +{oz_delta_pct:.1f}% vs PORT)  ·  "
-        f"Linear Peak: +4 pages (+0.25 MiB) vs PORT  ·  0.7%–29.5% below NG (7/8)"
+        f"Linear Peak: +4 pages (+0.25 MiB) vs PORT  ·  "
+        f"V8 {v8_mem:.1f} MiB · JSON -{json_delta:.1f}% vs NG"
     )
     lines += [
         f'  <rect x="{pad}" y="{fy:.1f}" width="{w - 2 * pad}" height="24" rx="6" '
@@ -414,6 +432,7 @@ def build_realworld_native_svg(rw: dict, theme_name: str) -> str:
     ov = rw["overall"]
     cats = rw["categories"]
     up = rw["upstream"]
+    ng_label = f"QuickJS-NG {_short_version(rw.get('cohort'))}"
 
     w, h = 840, 396
     pad = 12
@@ -454,7 +473,7 @@ def build_realworld_native_svg(rw: dict, theme_name: str) -> str:
             ("QuickJS-Turbo", ov["turbo_ms"], f"{ov['turbo_ms']:.1f} ms", "turbo", True),
             ("PORTABLE", ov["portable_ms"], f"{ov['portable_ms']:.1f} ms", "portable", False),
             ("Bellard 260604*", ov["bellard_ms"], f"{ov['bellard_ms']:.1f} ms", "bellard", False),
-            ("QuickJS-NG 0.17", ov["ng_ms"], f"{ov['ng_ms']:.1f} ms", "ng", False),
+            (ng_label, ov["ng_ms"], f"{ov['ng_ms']:.1f} ms", "ng", False),
         ],
         max(ov["turbo_ms"], ov["portable_ms"], ov["bellard_ms"], ov["ng_ms"]),
         t,
@@ -500,7 +519,7 @@ def build_realworld_native_svg(rw: dict, theme_name: str) -> str:
                 "bellard",
                 False,
             ),
-            ("QuickJS-NG 0.17", ov["ng_rss_mib"], f"{ov['ng_rss_mib']:.1f} MiB", "ng", False),
+            (ng_label, ov["ng_rss_mib"], f"{ov['ng_rss_mib']:.1f} MiB", "ng", False),
         ],
         max(
             ov["turbo_rss_mib"],
@@ -590,6 +609,7 @@ def build_realworld_wasm_svg(rw: dict, theme_name: str) -> str:
     cats = rw["categories"]
     wt = rw["wasm"]["runtimes"]["wasmtime_48"]
     nv = rw["wasm"]["runtimes"]["node_v24"]
+    wasi_ng_label = f"WASI NG {_short_version(rw.get('cohort'))}"
 
     w, h = 840, 396
     pad = 12
@@ -608,7 +628,7 @@ def build_realworld_wasm_svg(rw: dict, theme_name: str) -> str:
         f'  <text x="{pad + 2}" y="22" fill="{t["text"]}" font-family="{FONT_SANS}" '
         f'font-size="13" font-weight="700">Real-World JS · 100 npm Packages (WebAssembly · WASM32)</text>',
         f'  <text x="{w - pad - 2}" y="22" fill="{t["muted"]}" font-family="{FONT_MONO}" '
-        f'font-size="10.2" text-anchor="end">wasi-sdk-34 -O3 · 100/100 verified (TZ=UTC) · 22.2 MiB WT48 RSS</text>',
+        f'font-size="10.2" text-anchor="end">wasi-sdk-34 -O3 · 100/100 verified (TZ=UTC) · {wt["turbo_rss_mib"]:.1f} MiB WT48 RSS</text>',
     ]
 
     # Left Card 1: Wasmtime 48 100-Lib Geomean
@@ -630,7 +650,7 @@ def build_realworld_wasm_svg(rw: dict, theme_name: str) -> str:
             ("WASM32_TURBO", wt["turbo_ms"], f"{wt['turbo_ms']:.1f} ms", "turbo", True),
             ("PORTABLE", wt["portable_ms"], f"{wt['portable_ms']:.1f} ms", "portable", False),
             ("Bellard 260604*", wt["bellard_ms"], f"{wt['bellard_ms']:.1f} ms", "bellard", False),
-            ("WASI NG 0.17", wt["ng_ms"], f"{wt['ng_ms']:.1f} ms", "ng", False),
+            (wasi_ng_label, wt["ng_ms"], f"{wt['ng_ms']:.1f} ms", "ng", False),
         ],
         max(wt["turbo_ms"], wt["portable_ms"], wt["bellard_ms"], wt["ng_ms"]),
         t,
@@ -658,7 +678,7 @@ def build_realworld_wasm_svg(rw: dict, theme_name: str) -> str:
             ("WASM32_TURBO", nv["turbo_ms"], f"{nv['turbo_ms']:.1f} ms", "turbo", True),
             ("Bellard 260604*", nv["bellard_ms"], f"{nv['bellard_ms']:.1f} ms", "bellard", False),
             ("PORTABLE", nv["portable_ms"], f"{nv['portable_ms']:.1f} ms", "portable", False),
-            ("WASI NG 0.17", nv["ng_ms"], f"{nv['ng_ms']:.1f} ms", "ng", False),
+            (wasi_ng_label, nv["ng_ms"], f"{nv['ng_ms']:.1f} ms", "ng", False),
         ],
         max(nv["turbo_ms"], nv["portable_ms"], nv["bellard_ms"], nv["ng_ms"]),
         t,

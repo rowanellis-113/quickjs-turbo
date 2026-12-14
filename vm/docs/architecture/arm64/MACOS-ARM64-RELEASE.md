@@ -19,7 +19,7 @@ ctest --test-dir build/macos-arm64 --output-on-failure
 cmake --install build/macos-arm64 --prefix out/sdk-macos-arm64
 ```
 
-Check `interpreter-backend.json` for the effective backend. Source builds also write `BUILD.json` and `native-macho-arm64.txt`. The installed SDK supports `find_package(quickjs-turbo CONFIG REQUIRED)` with `quickjs-turbo::qjs`. The public QuickJS-NG `0.17.0` C ABI and bytecode version are shared with the other backends.
+Check `interpreter-backend.json` for the effective backend. Source builds also write `BUILD.json` and `native-macho-arm64.txt`. The installed SDK supports `find_package(quickjs-turbo CONFIG REQUIRED)` with `quickjs-turbo::qjs`. The public QuickJS-NG `0.18.0` C ABI and bytecode version are shared with the other backends.
 
 ## Python-Free Pregen Build
 
@@ -46,6 +46,23 @@ python3 vm/tests/arm64/test_macos_arm64_config.py \
 ## Architecture
 
 `vm/tools/arm64/macos/` translates the generated AArch64 VM and C overlays to Darwin AAPCS64 and Mach-O. The native VM and CVM occupy 128-byte-aligned `__TEXT,__qjs_vm` and `__TEXT,__qjs_cvm` sections. The CLI uses an `ld64` order file tracked as a link dependency, and the SDK retains native unwind information.
+
+## `v0.18.0-turbo.1` 5-Role Peer & `nsh_jscall` Receipt (2026-12-14, `f2187e99`)
+
+Aligned to official QuickJS-NG `v0.18.0` (`d7215b0ad3`) with PR #32–#35 hardening, a full same-host receipt (Apple M1 `iMac21,2`, Darwin 25.5.0, Apple Clang 14.0.3, `caffeinate -ims` + `taskpolicy -a -t 0 -l 0` P-core lock) recorded:
+
+| Suite | Turbo 0.18-t.1 | Density | Node `--jitless` | Bellard `-O3` | Stock NG 0.18.0 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| V8-v7 score (4 blocks) ↑ | **3,479.1** | 3,467.9 | 3,176.4 | 2,087.1 | 1,839.2 |
+| V8-v7 peak MiB ↓ | **163.4** | 163.2 | 323.1 | 152.4 | 161.0 |
+| micro56 ns/op (6 blocks) ↓ | **21.38** | 21.40 | 30.32 | 37.25 | 38.10 |
+| JetStream-17 body ms ↓ | **78.38** | 78.66 | 79.29 | 119.30 | 130.06 |
+| JetStream-17 cold ms ↓ | **80.10** | 80.16 | 84.56 | 120.18 | 130.91 |
+| JetStream-17 median MiB ↓ | **10.27** | 9.92 | 73.55 | 9.91 | 10.31 |
+
+- **vs `v0.17.0-turbo.13` (`4f390cbd`)**: **+0.32%** V8-v7 (`3,468.0 → 3,479.1`) · **−0.06%** micro56 (`21.40 → 21.38 ns/op`) · **−0.10%** JetStream-17 body (`78.46 → 78.38 ms`, `9/17` faster) · parity JetStream-17 cold (`80.10 ms`).
+- **vs Node `v20.10.0 --jitless`**: **+9.5%** V8-v7 (`5/8`) · **1.42×** micro56 · **101.15%** JS-17 warm (`78.38` vs `79.29 ms`, `8/17` wins) · **+5.6%** JS-17 cold · **2.0×** lower V8 peak RSS and **7.2×** lower median JetStream peak RSS (`10.27` vs `73.55 MiB`).
+- **C→JS Root Call (`nsh_jscall`, 6 alternating blocks, median ns/call)**: geomean **54.03 ns** (**−19.9%** vs `NO_SL_FILTER` `67.42 ns`, **1.22×** NG `0.18.0` `65.70 ns`) — `reactive_thunk` **107.15 ns** (**−41.3%** vs `NO_SL`, **1.42×** NG), `prop_getter_thunk` **155.10 ns** (**−36.0%**, **1.19×** NG), `mount_component` **306.55 ns** (**−29.0%**, **1.74×** NG), while `js_loop_closure_leaf` stays at **15.80 ns** (**−26.9%** vs `NO_MIN_FRAME` `21.60 ns`, **1.72×** NG).
 
 ## `v0.17.0-turbo.13` 5-Role Peer & `nsh_jscall` Receipt (2026-12-12, `4f390cbd`)
 
@@ -117,5 +134,5 @@ Built on an Apple M1 Pro running macOS 27.2.1 with Apple Clang 21:
 
 A separate six-block `micro56` check compared direct loading (`20.785` vs `36.465 ns/op`, `1.754×`) and `std.loadScript` (`21.197` vs `37.506 ns/op`, `1.769×`). Peak RSS and post-GC compiler heap measurements are in [macos-arm64-memory.md](../../benchmarks/turbo.8/macos-arm64-memory.md).
 
-- Full `turbo.13` receipt, per-workload tables, and `nsh_jscall`: [macos-arm64.md](../../benchmarks/turbo.13/macos-arm64.md) (previous `turbo.12`: [macos-arm64.md](../../benchmarks/turbo.12/macos-arm64.md))
+- Full `v0.18.0-turbo.1` receipt, per-workload tables, and `nsh_jscall`: [macos-arm64.md](../../benchmarks/turbo.1/macos-arm64.md) · [nsh-jscall-macos-arm64.md](../../benchmarks/turbo.1/nsh-jscall-macos-arm64.md) (previous `turbo.13`: [macos-arm64.md](../../benchmarks/turbo.13/macos-arm64.md))
 - Apple CMake & iOS/iPadOS integration: [APPLE-CMAKE.md](../common/APPLE-CMAKE.md)

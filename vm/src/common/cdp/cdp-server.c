@@ -1639,7 +1639,7 @@ static void cdp_http_handle_request(QJSCdpServer *srv, CdpHttpConn *c, size_t he
     }
 
     if (strcmp(path, "/json/version") == 0) {
-        const char *ver = "{\"Browser\":\"quickjs-turbo/0.17.0\",\"Protocol-Version\":\"1.3\"}";
+        const char *ver = "{\"Browser\":\"quickjs-turbo/0.18.0\",\"Protocol-Version\":\"1.3\"}";
         cdp_http_queue_response(c, "200 OK", "application/json; charset=UTF-8", ver, strlen(ver));
     } else if (strcmp(path, "/json") == 0 || strcmp(path, "/json/list") == 0) {
         CdpStrBuf body;

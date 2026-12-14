@@ -4,8 +4,8 @@
   "machine": 183,
   "native_vm": false,
   "scope": "Standard C call foundation; type-shape fixture does not call private compiler clones",
-  "upstream_revision": "7b5f588e0f9b643e2996f291bfc861abeaceddc2",
-  "public_header_sha256": "50689b8d0ef5eedcbb8513a45d1a5fd56c81c124148b79af991abf394df3024a",
+  "upstream_revision": "d7215b0ad3fc2c562e8317fd9bca058fd4863804",
+  "public_header_sha256": "6d3879c856551653a1c64fabe52d6d07dc84e97bac3df45848df626702fc30de",
   "value_representation": {
     "bytes": 16,
     "alignment": 8,

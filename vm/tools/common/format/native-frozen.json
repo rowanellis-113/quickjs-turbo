@@ -7,7 +7,7 @@
       "reason": "pinned upstream source"
     },
     "quickjs.h": {
-      "sha256": "50689b8d0ef5eedcbb8513a45d1a5fd56c81c124148b79af991abf394df3024a",
+      "sha256": "6d3879c856551653a1c64fabe52d6d07dc84e97bac3df45848df626702fc30de",
       "reason": "pinned upstream source"
     },
     "quickjs-opcode.h": {
