@@ -44,11 +44,11 @@ cmake --build build/turbo --parallel
 | Android `arm64-v8a` *(`fedd99a0`, NDK r27c, no Node)* | 1,335.3 | 51.47 | 224.40 | 173.2 |
 | Windows x64 MSVC `/MT` (`fedd99a0`) | 2,215.6 | 38.33 | 135.15 | 204.6 |
 | Windows x64 MinGW (`fedd99a0`) | 2,376.9 | 35.69 | 125.88 | 205.3 |
-| macOS x86-64 *(i5-7360U, `t.13` `d5c5e44f` carried forward)* | 2,106.5 | 44.44 | 146.72 | 185.6 |
+| macOS x86-64 (`fedd99a0`, i5-7360U) | 2,108.4 | 44.57 | 145.65 | 186.1 |
 | macOS ARM64 *(Apple M1, `t.13` `4f390cbd` carried forward)* | 3,468.0 | 21.40 | 78.46 | 163.3 |
 | WebAssembly `wasm32` *(`fedd99a0`, Node v24 WASI)* | 1,270.0 | 8,440.9 *(total)* | 162.19 *(JS-11)* | 95.2 *(linear)* |
 
-Measured Dec 14, 2026 on pinned CPUs across all 6 non-macOS platforms (`fedd99a0`, macOS carried forward from identical-VM `v0.17.0-turbo.13`): Linux x86-64 V8-v7 reaches **2,414.4** (**103.8%** of Node `--jitless`, **2.09×** NG `0.18.0`) and JetStream-17 **124.64 ms**; Linux ARM64 V8-v7 hits **1,384.0** (**100.6%** of Node) and micro56 **55.99 ns/op**; Windows x64 MinGW reaches **2,376.9** (**100.0%** of Node) and JetStream-17 **125.88 ms**; `WASM32_TURBO` hits **1,270.0 / 1,038.0** (Node v24 / Wasmtime 48, `1.37×` NG); and Real-World 100 npm hits **31.64 ms** native (**1.41×** NG, 100/100 verified).
+Measured Dec 14, 2026 on pinned CPUs across 7 freshly measured platforms (`fedd99a0`, including Intel macOS x86-64; Apple M1 macOS ARM64 carried forward from identical-VM `v0.17.0-turbo.13`): Linux x86-64 V8-v7 reaches **2,414.4** (**103.8%** of Node `--jitless`, **2.09×** NG `0.18.0`) and JetStream-17 **124.64 ms**; Linux ARM64 V8-v7 hits **1,384.0** (**100.6%** of Node) and micro56 **55.99 ns/op**; Windows x64 MinGW reaches **2,376.9** (**100.0%** of Node) and JetStream-17 **125.88 ms**; macOS x86-64 reaches **2,108.4** (**96.0%** of Node, **2.06×** NG `0.18.0`) and JetStream-17 **145.65 ms** (**-0.18%** vs `t.13`, `5/17` faster than Node); `WASM32_TURBO` hits **1,270.0 / 1,038.0** (Node v24 / Wasmtime 48, `1.37×` NG); and Real-World 100 npm hits **31.64 ms** native (**1.41×** NG, 100/100 verified).
 
 ## WebAssembly (`WASM32_TURBO`)
 
