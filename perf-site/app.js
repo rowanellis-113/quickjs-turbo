@@ -746,9 +746,12 @@ function renderCompilerMemory() {
   const shortVer =
     cm.receipt?.match(/\/(turbo\.\d+)\//)?.[1] ||
     (DATA.benchmarkCohort || DATA.latestVersion).split("-").pop();
-  const ngVer = DATA.upstream?.version || "0.17.0";
+  const ngVer =
+    (DATA.benchmarkCohort || "").replace(/^v/, "").split("-turbo.")[0] ||
+    DATA.upstream?.version ||
+    "0.17.0";
   const baselineSuffix =
-    shortVer !== DATA.latestVersion.split("-").pop()
+    `v${ngVer}-${shortVer}` !== DATA.latestVersion
       ? ` · ${shortVer} baseline`
       : "";
 
@@ -1750,6 +1753,15 @@ async function hydrateLatestRelease() {
     const rel = await r.json();
     if (rel && typeof rel.tag_name === "string" && Array.isArray(rel.assets)) {
       LIVE_RELEASE = rel;
+      if (typeof rel.html_url === "string" && rel.html_url) {
+        const heroReleaseLink = document.getElementById("hero-release-link");
+        if (heroReleaseLink) heroReleaseLink.href = rel.html_url;
+        const footerReleaseLink = document.getElementById("footer-release-link");
+        if (footerReleaseLink) {
+          footerReleaseLink.href = rel.html_url;
+          footerReleaseLink.textContent = `Release ${rel.tag_name}`;
+        }
+      }
       renderHeroCmd();
     }
   } catch {
