@@ -614,6 +614,17 @@ def main():
                 "page_pcts": page_pcts,
                 "wt_subtitle_token": f"{wt_js_turbo:.2f} ms ({wt_js_ng / wt_js_turbo:.2f}× NG)",
             }
+            ts_rows = {r["name"]: r for r in panel["targetedSpeedups"]}
+            nv_v8 = nv["v8"]["scores"]
+            wt_v8 = wt["v8"]["scores"]
+            wt_js = wt["jetstream11"]["geomean_ms"]
+            check(
+                ts_rows["Node v24 · V8-v7 vs NG"]["after"] == f"{nv_v8['turbo']:,.1f}"
+                and ts_rows["Node v24 · V8-v7 vs NG"]["before"] == f"{nv_v8['ng']:,.1f}"
+                and ts_rows["WT48 · V8-v7 vs NG"]["after"] == f"{wt_v8['turbo']:,.1f}"
+                and ts_rows["WT48 · JS-11 vs Portable"]["after"] == f"{wt_js['turbo']:.1f} ms",
+                f"{platform}: targetedSpeedups drift from raw receipt",
+            )
             app_js = args.app_js.read_text(encoding="utf-8")
             check(
                 "+14.1 KiB" not in app_js, f"{platform}: hardcoded size badge in perf-site/app.js"
@@ -701,6 +712,19 @@ def main():
             check(
                 raw["source_commit"] in panel["jetstream17"]["subtitle"],
                 f"{platform}: jetstream17 subtitle missing source_commit {raw['source_commit']}",
+            )
+            ts_rows = {r["name"]: r for r in panel["targetedSpeedups"]}
+            v8_row = next(v for k, v in ts_rows.items() if k.startswith("V8-v7 vs Stock NG"))
+            micro_row = next(v for k, v in ts_rows.items() if k.startswith("micro56 vs Stock NG"))
+            jet_row = next(
+                v for k, v in ts_rows.items() if k.startswith("JetStream-17 vs Stock NG")
+            )
+            check(
+                v8_row["after"] == f"{v8_s['android']['median_score']:,.1f} pts"
+                and v8_row["before"] == f"{v8_s['ng']['median_score']:,.1f} pts"
+                and micro_row["after"] == f"{micro_s['android']['micro56_geomean_ns']:.2f} ns/op"
+                and jet_row["after"] == f"{jet_s['android']['all_cases_geomean_ms']:.2f} ms",
+                f"{platform}: targetedSpeedups drift from raw receipt",
             )
             android_render_ctx = {"source_commit": raw["source_commit"]}
             continue

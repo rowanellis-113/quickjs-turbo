@@ -1422,39 +1422,39 @@
       "targetedSpeedups": [
         {
           "name": "V8-v7 vs Stock NG 0.18",
-          "before": "707.9 pts",
-          "after": "1,301.5 pts",
-          "speedup": 1.83861630281676
+          "before": "706.4 pts",
+          "after": "1,335.3 pts",
+          "speedup": 1.8903642528907467
         },
         {
           "name": "V8-v7 vs Android Portable",
-          "before": "1,026.6 pts",
-          "after": "1,301.5 pts",
-          "speedup": 1.267848543045598
+          "before": "1,035.8 pts",
+          "after": "1,335.3 pts",
+          "speedup": 1.2890705958552728
         },
         {
           "name": "micro56 vs Stock NG 0.18",
-          "before": "104.48 ns/op",
-          "after": "58.72 ns/op",
-          "speedup": 1.7793055983701376
+          "before": "102.25 ns/op",
+          "after": "51.47 ns/op",
+          "speedup": 1.986580159050229
         },
         {
           "name": "micro56 vs Android Portable",
-          "before": "82.76 ns/op",
-          "after": "58.72 ns/op",
-          "speedup": 1.4094536976479577
+          "before": "69.59 ns/op",
+          "after": "51.47 ns/op",
+          "speedup": 1.3519828408362242
         },
         {
           "name": "JetStream-17 vs Stock NG 0.18",
-          "before": "344.28 ms",
-          "after": "226.74 ms",
-          "speedup": 1.5183980930877226
+          "before": "349.55 ms",
+          "after": "224.40 ms",
+          "speedup": 1.5576898243160737
         },
         {
           "name": "JetStream-17 vs Android Portable",
-          "before": "256.18 ms",
-          "after": "226.74 ms",
-          "speedup": 1.1298536393361018
+          "before": "254.85 ms",
+          "after": "224.40 ms",
+          "speedup": 1.135678449361667
         }
       ],
       "note": "Dec 14, 2026 (fedd99a0), native static Bionic API 29 CLI (NDK r27c, 16 KiB PT_LOAD) on AWS Graviton2 CPU 1 without QEMU or Node --jitless. Full-batch JS-17 max RSS is 136.7 MiB.",
@@ -2795,51 +2795,51 @@
       "targetedSpeedups": [
         {
           "name": "Node v24 · V8-v7 vs NG",
-          "before": "911.4",
-          "after": "1,322.0",
-          "speedup": 1.4505
+          "before": "927.0",
+          "after": "1,270.0",
+          "speedup": 1.37
         },
         {
           "name": "Node v24 · V8-v7 vs Bellard",
-          "before": "926.8",
-          "after": "1,322.0",
-          "speedup": 1.4264
+          "before": "922.0",
+          "after": "1,270.0",
+          "speedup": 1.3774
         },
         {
           "name": "Node v24 · V8-v7 vs Portable",
-          "before": "1,197.3",
-          "after": "1,322.0",
-          "speedup": 1.1042
+          "before": "1,180.0",
+          "after": "1,270.0",
+          "speedup": 1.0763
         },
         {
           "name": "WT48 · V8-v7 vs NG",
-          "before": "753.8",
-          "after": "1,073.4",
-          "speedup": 1.424
+          "before": "758.0",
+          "after": "1,038.0",
+          "speedup": 1.3694
         },
         {
           "name": "WT48 · V8-v7 vs Portable",
-          "before": "923.6",
-          "after": "1,073.4",
-          "speedup": 1.1622
+          "before": "924.0",
+          "after": "1,038.0",
+          "speedup": 1.1234
         },
         {
           "name": "Node v24 · micro56 vs NG",
-          "before": "11,134 ns",
-          "after": "8,522 ns",
-          "speedup": 1.3066
+          "before": "11,105 ns",
+          "after": "8,441 ns",
+          "speedup": 1.3156
         },
         {
           "name": "WT48 · micro56 vs NG",
-          "before": "12,790 ns",
-          "after": "9,140 ns",
-          "speedup": 1.3994
+          "before": "12,678 ns",
+          "after": "9,167 ns",
+          "speedup": 1.3831
         },
         {
           "name": "WT48 · JS-11 vs Portable",
-          "before": "194.0 ms",
-          "after": "177.1 ms",
-          "speedup": 1.0954
+          "before": "194.8 ms",
+          "after": "182.2 ms",
+          "speedup": 1.069
         }
       ],
       "jetstream17": {

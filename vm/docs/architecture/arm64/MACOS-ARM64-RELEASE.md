@@ -62,7 +62,7 @@ Aligned to official QuickJS-NG `v0.18.0` (`d7215b0ad3`) with PR #32–#35 harden
 
 - **vs `v0.17.0-turbo.13` (`4f390cbd`)**: **+0.32%** V8-v7 (`3,468.0 → 3,479.1`) · **−0.06%** micro56 (`21.40 → 21.38 ns/op`) · **−0.10%** JetStream-17 body (`78.46 → 78.38 ms`, `9/17` faster) · parity JetStream-17 cold (`80.10 ms`).
 - **vs Node `v20.10.0 --jitless`**: **+9.5%** V8-v7 (`5/8`) · **1.42×** micro56 · **101.15%** JS-17 warm (`78.38` vs `79.29 ms`, `8/17` wins) · **+5.6%** JS-17 cold · **2.0×** lower V8 peak RSS and **7.2×** lower median JetStream peak RSS (`10.27` vs `73.55 MiB`).
-- **C→JS Root Call (`nsh_jscall`, 6 alternating blocks, median ns/call)**: geomean **54.03 ns** (**−19.9%** vs `NO_SL_FILTER` `67.42 ns`, **1.22×** NG `0.18.0` `65.70 ns`) — `reactive_thunk` **107.15 ns** (**−41.2%** vs `NO_SL`, **1.42×** NG), `prop_getter_thunk` **155.10 ns** (**−36.0%**, **1.19×** NG), `mount_component` **306.55 ns** (**−29.0%**, **1.74×** NG), while `js_loop_closure_leaf` stays at **15.80 ns** (**−26.9%** vs `NO_MIN_FRAME` `21.60 ns`, **1.72×** NG).
+- **C→JS Root Call (`nsh_jscall`, 6 alternating blocks, median ns/call)**: geomean **54.03 ns** (**−19.9%** vs `NO_SL_FILTER` `67.42 ns`, **1.22×** NG `0.18.0` `65.70 ns`) — `reactive_thunk` **107.15 ns** (**−41.3%** vs `NO_SL`, **1.42×** NG), `prop_getter_thunk` **155.10 ns** (**−36.0%**, **1.19×** NG), `mount_component` **306.55 ns** (**−29.0%**, **1.74×** NG), while `js_loop_closure_leaf` stays at **15.80 ns** (**−26.9%** vs `NO_MIN_FRAME` `21.60 ns`, **1.72×** NG).
 
 ## `v0.17.0-turbo.13` 5-Role Peer & `nsh_jscall` Receipt (2026-12-12, `4f390cbd`)
 
