@@ -100,6 +100,13 @@ void cdp_send_event(QJSCdpSession *s, const char *method, const char *params_jso
     cdp_sb_free(&sb);
 }
 
+void cdp_send_event_sb(QJSCdpSession *s, const char *method, const CdpStrBuf *sb)
+{
+    if (!sb || sb->err)
+        return;
+    cdp_send_event(s, method, sb->data, sb->len);
+}
+
 void cdp_send_result(QJSCdpSession *s, const CdpJsonVal *id_val, const char *result_json,
                      size_t result_len)
 {
@@ -217,8 +224,7 @@ static void cdp_emit_console_entry(QJSCdpSession *s, const CdpConsoleEntry *e, i
         cdp_sb_puts(&sb, ",\"exceptionDetails\":");
         cdp_sb_puts(&sb, e->exc_json);
         cdp_sb_putc(&sb, '}');
-        if (!sb.err)
-            cdp_send_event(s, "Runtime.exceptionThrown", sb.data, sb.len);
+        cdp_send_event_sb(s, "Runtime.exceptionThrown", &sb);
         cdp_sb_free(&sb);
         return;
     }
@@ -253,8 +259,7 @@ static void cdp_emit_console_entry(QJSCdpSession *s, const CdpConsoleEntry *e, i
             cdp_sb_puts(&sb, e->stack_json);
         }
         cdp_sb_putc(&sb, '}');
-        if (!sb.err)
-            cdp_send_event(s, "Runtime.consoleAPICalled", sb.data, sb.len);
+        cdp_send_event_sb(s, "Runtime.consoleAPICalled", &sb);
         cdp_sb_free(&sb);
     }
 
@@ -283,8 +288,8 @@ static void cdp_emit_console_entry(QJSCdpSession *s, const CdpConsoleEntry *e, i
         cdp_sb_puts(&sb, ",\"text\":");
         cdp_sb_json_str(&sb, text_sb.data ? text_sb.data : "", text_sb.len);
         cdp_sb_puts(&sb, "}}");
-        if (!sb.err && !text_sb.err)
-            cdp_send_event(s, "Console.messageAdded", sb.data, sb.len);
+        if (!text_sb.err)
+            cdp_send_event_sb(s, "Console.messageAdded", &sb);
         cdp_sb_free(&sb);
         cdp_sb_free(&text_sb);
     }
@@ -492,9 +497,10 @@ static void cdp_emit_exec_context_created(QJSCdpSession *s, CdpExecContext *ec)
     cdp_sb_puts(&ev, ",\"auxData\":{\"isDefault\":");
     cdp_sb_puts(&ev, ec->is_default ? "true" : "false");
     cdp_sb_puts(&ev, "}}}");
-    cdp_send_event(s, "Runtime.executionContextCreated", ev.data, ev.len);
+    cdp_send_event_sb(s, "Runtime.executionContextCreated", &ev);
+    if (!ev.err)
+        ec->reported = 1;
     cdp_sb_free(&ev);
-    ec->reported = 1;
 }
 
 static void cdp_sync_live_contexts(QJSCdpSession *s)
@@ -698,7 +704,7 @@ static void cdp_emit_script_parsed(QJSCdpSession *s, const QJSDebugScriptInfo *i
     cdp_sb_key(&sb, "length", &first);
     cdp_sb_put_u64(&sb, (uint64_t)info->source_len);
     cdp_sb_putc(&sb, '}');
-    cdp_send_event(s, "Debugger.scriptParsed", sb.data, sb.len);
+    cdp_send_event_sb(s, "Debugger.scriptParsed", &sb);
     cdp_sb_free(&sb);
 }
 
@@ -865,7 +871,7 @@ static QJSDebugResumeAction cdp_on_pause(JSContext *ctx, const QJSDebugPauseInfo
     }
     cdp_sb_putc(&sb, '}');
 
-    cdp_send_event(s, "Debugger.paused", sb.data, sb.len);
+    cdp_send_event_sb(s, "Debugger.paused", &sb);
     cdp_sb_free(&sb);
 
     /* Pump incoming CDP messages while paused until resume/step/terminate or disconnect. */
@@ -928,7 +934,7 @@ static void cdp_on_context_destroyed(JSContext *ctx, void *opaque)
         cdp_sb_puts(&sb, "{\"executionContextId\":");
         cdp_sb_put_u64(&sb, destroyed_id);
         cdp_sb_putc(&sb, '}');
-        cdp_send_event(s, "Runtime.executionContextDestroyed", sb.data, sb.len);
+        cdp_send_event_sb(s, "Runtime.executionContextDestroyed", &sb);
         cdp_sb_free(&sb);
     }
 }
@@ -2221,6 +2227,7 @@ QJS_CDP_EXTERN int QJS_CdpDispatch(QJSCdpSession *session, const char *json, siz
 
     /* --- Runtime domain --- */
     if (strcmp(method, "Runtime.enable") == 0) {
+        int was_enabled = session->runtime_enabled;
         uint32_t i;
         session->runtime_enabled = 1;
         cdp_sync_live_contexts(session);
@@ -2228,7 +2235,8 @@ QJS_CDP_EXTERN int QJS_CdpDispatch(QJSCdpSession *session, const char *json, siz
             if (!session->exec_ctxs[i].reported)
                 cdp_emit_exec_context_created(session, &session->exec_ctxs[i]);
         }
-        cdp_console_ring_replay(session, 1, 0);
+        if (!was_enabled)
+            cdp_console_ring_replay(session, 1, 0);
         cdp_send_result(session, id_val, "{}", 2);
     } else if (strcmp(method, "Runtime.disable") == 0) {
         uint32_t i;
@@ -2430,8 +2438,10 @@ QJS_CDP_EXTERN int QJS_CdpDispatch(QJSCdpSession *session, const char *json, siz
     }
     /* --- Legacy Console domain --- */
     else if (strcmp(method, "Console.enable") == 0) {
+        int was_enabled = session->console_enabled;
         session->console_enabled = 1;
-        cdp_console_ring_replay(session, 0, 1);
+        if (!was_enabled)
+            cdp_console_ring_replay(session, 0, 1);
         cdp_send_result(session, id_val, "{}", 2);
     } else if (strcmp(method, "Console.disable") == 0) {
         session->console_enabled = 0;

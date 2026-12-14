@@ -1279,6 +1279,9 @@ int cdp_json_extract_top_method(const char *json, size_t len, char *out_buf, siz
                         out_buf[0] = '\0';
                         return 0;
                     }
+                } else if (c < 0x20u || c > 0x7Eu) {
+                    out_buf[0] = '\0';
+                    return 0;
                 }
                 if (out_n + 1 >= out_cap) {
                     out_buf[0] = '\0';

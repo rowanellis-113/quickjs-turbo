@@ -4145,6 +4145,32 @@ static void test_audit_2026_12_14_regressions(void)
                   strstr(ev, "ok") != NULL,
               "T14-01 Console.messageAdded text formatted side-effect-free");
 
+        /* Gate A-1: Runtime.consoleAPICalled formatting Symbol() must NOT throw TypeError via
+         * JS_ToString() and must NOT trigger a phantom Debugger.paused exception breakpoint. */
+        resp = dispatch_and_get(s, &h, 2, "{\"id\":2,\"method\":\"Runtime.enable\"}");
+        CHECK(resp != NULL && strstr(resp, "\"result\":{}") != NULL, "T14-01A Runtime.enable");
+        resp = dispatch_and_get(s, &h, 3, "{\"id\":3,\"method\":\"Debugger.enable\"}");
+        CHECK(resp != NULL && strstr(resp, "\"debuggerId\"") != NULL, "T14-01A Debugger.enable");
+        resp = dispatch_and_get(s, &h, 4,
+                                "{\"id\":4,\"method\":\"Debugger.setPauseOnExceptions\","
+                                "\"params\":{\"state\":\"all\"}}");
+        CHECK(resp != NULL && strstr(resp, "\"result\":{}") != NULL,
+              "T14-01A setPauseOnExceptions(all)");
+        harness_clear_msgs(&h);
+        r = JS_Eval(ctx, "console.log(Symbol('hello')); 99;",
+                    strlen("console.log(Symbol('hello')); 99;"), "t14_01a.js", JS_EVAL_TYPE_GLOBAL);
+        CHECK(!JS_IsException(r), "T14-01A eval with console.log(Symbol) under pause-on-exc");
+        CHECK(JS_HasException(ctx) == 0, "T14-01A no pending exception");
+        v = -1;
+        CHECK(JS_ToInt32(ctx, &v, r) == 0 && v == 99, "T14-01A eval returns 99");
+        JS_FreeValue(ctx, r);
+        CHECK(harness_count_events(&h, "Debugger.paused") == 0,
+              "T14-01A no phantom Debugger.paused on console.log(Symbol())");
+        ev = harness_find_event(&h, "Runtime.consoleAPICalled");
+        CHECK(ev != NULL && strstr(ev, "\"type\":\"symbol\"") != NULL &&
+                  strstr(ev, "\"description\":\"Symbol()\"") != NULL,
+              "T14-01A Runtime.consoleAPICalled formats Symbol without JS_ToString");
+
         QJS_CdpOnClientDisconnected(s);
         QJS_CdpDestroy(s);
         harness_free(&h);
@@ -4257,6 +4283,14 @@ static void test_audit_2026_12_14_regressions(void)
             console_msgs == 0 && runtime_msgs == 2,
             "T14-03 Runtime.enable replays Runtime.consoleAPICalled (2) without duplicating Console.messageAdded (0)");
 
+        /* Gate B-2: repeated Console.enable / Runtime.enable while already enabled are idempotent */
+        harness_clear_msgs(&h);
+        (void)dispatch_and_get(s, &h, 3, "{\"id\":3,\"method\":\"Console.enable\"}");
+        (void)dispatch_and_get(s, &h, 4, "{\"id\":4,\"method\":\"Runtime.enable\"}");
+        CHECK(harness_count_events(&h, "Console.messageAdded") == 0 &&
+                  harness_count_events(&h, "Runtime.consoleAPICalled") == 0,
+              "T14-03B repeated Console.enable / Runtime.enable do not re-replay ring");
+
         QJS_CdpOnClientDisconnected(s);
         QJS_CdpDestroy(s);
         harness_free(&h);
@@ -4293,6 +4327,19 @@ static void test_audit_2026_12_14_regressions(void)
                       0 &&
                   small[0] == '\0',
               "T14-05 overlong method returns 0 instead of truncating to Debugger.pause");
+        /* Gate B-1: raw unescaped control byte (embedded NUL) and non-ASCII byte rejected */
+        {
+            static const char m_raw_nul[] = "{\"method\":\"Runtime.terminateExecution\0junk\"}";
+            static const char m_raw_nonascii[] = "{\"method\":\"Debugger.\xC3\xA9\"}";
+            CHECK(cdp_json_extract_top_method(m_raw_nul, sizeof(m_raw_nul) - 1, out, sizeof(out)) ==
+                          0 &&
+                      out[0] == '\0',
+                  "T14-05B raw embedded NUL in method bails out cleanly");
+            CHECK(cdp_json_extract_top_method(m_raw_nonascii, sizeof(m_raw_nonascii) - 1, out,
+                                              sizeof(out)) == 0 &&
+                      out[0] == '\0',
+                  "T14-05B raw non-ASCII byte in method bails out cleanly");
+        }
     }
 }
 

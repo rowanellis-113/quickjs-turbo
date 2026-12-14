@@ -240,8 +240,11 @@ static void cdp_read_str_preview(JSContext *ctx, JSValueConst val, char *buf, si
     if (!JS_IsString(val))
         return;
     s = JS_ToCStringLen(ctx, &slen, val);
-    if (!s)
+    if (!s) {
+        if (JS_HasException(ctx))
+            JS_FreeValue(ctx, JS_GetException(ctx));
         return;
+    }
     if (slen >= cap)
         slen = cap - 1;
     memcpy(buf, s, slen);
@@ -965,20 +968,12 @@ int cdp_write_remote_object(CdpStrBuf *sb, QJSCdpSession *s, JSContext *ctx, JSV
         return sb->err ? -1 : 0;
     }
     if (JS_IsSymbol(val)) {
-        JSValue str_v = JS_ToString(ctx, val);
         char oid[32];
         cdp_sb_putc(sb, '{');
         cdp_sb_key(sb, "type", &first);
         cdp_sb_json_cstr(sb, "symbol");
         cdp_sb_key(sb, "description", &first);
-        if (!JS_IsException(str_v)) {
-            (void)cdp_sb_json_js_str(sb, ctx, str_v);
-            JS_FreeValue(ctx, str_v);
-        } else {
-            JSValue e = JS_GetException(ctx);
-            JS_FreeValue(ctx, e);
-            cdp_sb_json_cstr(sb, "Symbol()");
-        }
+        cdp_sb_json_cstr(sb, "Symbol()");
         if (s && cdp_handle_create(s, ctx, val, group, oid, sizeof(oid)) == 0) {
             cdp_sb_key(sb, "objectId", &first);
             cdp_sb_json_cstr(sb, oid);

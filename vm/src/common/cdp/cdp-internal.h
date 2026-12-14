@@ -149,6 +149,7 @@ uint64_t cdp_monotonic_us(void);
 void cdp_send_buf(QJSCdpSession *s, const CdpStrBuf *sb);
 void cdp_send_event(QJSCdpSession *s, const char *method, const char *params_json,
                     size_t params_len);
+void cdp_send_event_sb(QJSCdpSession *s, const char *method, const CdpStrBuf *sb);
 void cdp_send_result(QJSCdpSession *s, const CdpJsonVal *id_val, const char *result_json,
                      size_t result_len);
 void cdp_send_result_sb(QJSCdpSession *s, const CdpJsonVal *id_val, const CdpStrBuf *sb);
