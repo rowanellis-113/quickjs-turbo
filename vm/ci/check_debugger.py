@@ -23,7 +23,7 @@ CASES = {
 # unified JSModuleDef refcount lifecycle guard, ISO <stddef.h> offsetof fix,
 # Clang+GCC ASan arena detection, and QJS_ASAN_POISON_ARENA UAF/double-free
 # hooks), excluding its absolute #line path.
-OFF_CORE_SHA256 = "1848ec8ead087bebe078b2ce9b900eacb44d140cdd1f8a90bea4e3bf7f137e8e"
+OFF_CORE_SHA256 = "9bc0a4b6b6e9fbaae0c7318ea0a9cc6087d02b770bd04be31b9ffc5a7170d3f6"
 FORBIDDEN_CDP_CORE_SYMBOL_RE = re.compile(
     r"cdp_server|QJS_CdpStart|QJS_CdpStop|QJS_CdpPoll|QJS_CdpWaitForAttach|"
     r"pthread|socket|listen|bind|setsockopt|accept"

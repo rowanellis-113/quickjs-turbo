@@ -53,7 +53,7 @@ def core_overlay(text):
         " JSHybridGCBoundary hybrid_gc_boundary;"
         " JSGCObjectHeader *hybrid_free_stack;"
         " size_t hybrid_gc_full_malloc;"
-        " uint64_t hybrid_gc_full_count, hybrid_gc_minor_count, hybrid_gc_skipped_count, hybrid_gc_fast_frees;"
+        " uint64_t hybrid_gc_full_count, hybrid_gc_minor_count, hybrid_gc_skipped_count, hybrid_gc_fast_frees, hybrid_last_pruned_ic_epoch;"
         " uint32_t hybrid_gc_mode, hybrid_gc_minor_since_full;"
         " uint8_t hybrid_gc_boundary_linked, hybrid_gc_report, drc_ok, hybrid_free_active;"
     )
@@ -364,6 +364,11 @@ static void *js_arena_malloc(JSRuntime *rt, size_t size)
         text,
         "    rt->in_free = true;\n    JS_FreeValueRT(rt, rt->current_exception);",
         "    rt->in_free = true; js_hybrid_on_free_runtime(rt);\n    JS_FreeValueRT(rt, rt->current_exception);",
+    )
+    text = replace_exact_lines(
+        text,
+        "void JS_SetMemoryLimit(JSRuntime *rt, size_t limit)\n{\n    rt->malloc_state.malloc_limit = limit;\n}",
+        "void JS_SetMemoryLimit(JSRuntime *rt, size_t limit)\n{\n    rt->malloc_state.malloc_limit = limit; js_hybrid_on_set_memory_limit(rt);\n}",
     )
     text = replace_exact_lines(
         text,
