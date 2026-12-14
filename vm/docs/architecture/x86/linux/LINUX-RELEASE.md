@@ -1,6 +1,6 @@
 # Linux x86-64 Release Qualification
 
-## `v0.17.0-turbo.13` · Native Linux x86-64
+## `v0.18.0-turbo.1` · Native Linux x86-64
 
 See [linux-x86_64.md](../../../benchmarks/turbo.1/linux-x86_64.md) and [nsh-jscall-linux-x86_64.md](../../../benchmarks/turbo.1/nsh-jscall-linux-x86_64.md) for current release measurements, [AUDIT-SUMMARY-turbo.1.md](../../../benchmarks/turbo.1/AUDIT-SUMMARY-turbo.1.md) for the release verification matrix, and [PRODUCT-BASELINE.md](../../common/PRODUCT-BASELINE.md) for the `manylinux_2_28` glibc & Alpine `musl` (`-fPIC`) SDK links. Historical `turbo.10` qualification receipts remain archived at [AUDIT-SUMMARY-turbo.10.md](../../../benchmarks/turbo.10/AUDIT-SUMMARY-turbo.10.md).
 

@@ -919,7 +919,7 @@
           "speedup": 1.537772252521954
         }
       ],
-      "note": "Dec 12, 2026 (4f390cbd, Ryzen 3 3300X, CPU 2). Six configurations ran serially in alternating order, including turbo.12 and turbo.13 density; Node v24.13.0 used --jitless.",
+      "note": "Dec 14, 2026 (fedd99a0, Ryzen 3 3300X, CPU 2). Six configurations ran serially in alternating order, including v0.17.0-turbo.13 and 0.18.0-turbo.1 density; Node v24.13.0 used --jitless.",
       "jetstream17": {
         "title": "JetStream-17 workloads (Linux x86-64)",
         "subtitle": "Body time in milliseconds · lower is better",
@@ -1185,7 +1185,7 @@
           "speedup": 1.4647641098944242
         }
       ],
-      "note": "Dec 12, 2026 (4f390cbd, AWS Graviton2, CPU 1). Six configurations ran serially in alternating order, including turbo.12 and turbo.13 density; Node used --jitless.",
+      "note": "Dec 14, 2026 (fedd99a0, AWS Graviton2, CPU 1). Six configurations ran serially in alternating order, including v0.17.0-turbo.13 and 0.18.0-turbo.1 density; Node used --jitless.",
       "jetstream17": {
         "title": "JetStream-17 workloads (Linux ARM64)",
         "subtitle": "Body time in milliseconds · lower is better",
@@ -1421,7 +1421,7 @@
       ],
       "targetedSpeedups": [
         {
-          "name": "V8-v7 vs Stock NG 0.17",
+          "name": "V8-v7 vs Stock NG 0.18",
           "before": "707.9 pts",
           "after": "1,301.5 pts",
           "speedup": 1.83861630281676
@@ -1433,7 +1433,7 @@
           "speedup": 1.267848543045598
         },
         {
-          "name": "micro56 vs Stock NG 0.17",
+          "name": "micro56 vs Stock NG 0.18",
           "before": "104.48 ns/op",
           "after": "58.72 ns/op",
           "speedup": 1.7793055983701376
@@ -1445,7 +1445,7 @@
           "speedup": 1.4094536976479577
         },
         {
-          "name": "JetStream-17 vs Stock NG 0.17",
+          "name": "JetStream-17 vs Stock NG 0.18",
           "before": "344.28 ms",
           "after": "226.74 ms",
           "speedup": 1.5183980930877226
@@ -1457,7 +1457,7 @@
           "speedup": 1.1298536393361018
         }
       ],
-      "note": "Dec 12, 2026 (4f390cbd), native static Bionic API 29 CLI (NDK r27c, 16 KiB PT_LOAD) on AWS Graviton2 CPU 1 without QEMU or Node --jitless. Full-batch JS-17 max RSS is 136.6 MiB.",
+      "note": "Dec 14, 2026 (fedd99a0), native static Bionic API 29 CLI (NDK r27c, 16 KiB PT_LOAD) on AWS Graviton2 CPU 1 without QEMU or Node --jitless. Full-batch JS-17 max RSS is 136.7 MiB.",
       "jetstream17": {
         "title": "JetStream-17 Application Suite",
         "subtitle": "Static Bionic NDK r27c API 29 (16 KiB PT_LOAD, fedd99a0) on AWS Graviton2 CPU 1 — 1.56× Stock NG across all 17 cases",
@@ -1721,7 +1721,7 @@
           "speedup": 1.6300817654262785
         }
       ],
-      "note": "Dec 12, 2026 (4f390cbd, MSVC /MT, Ryzen 3 3300X, CPU 2). Six configurations ran serially in alternating order, including turbo.12 and turbo.13 density; Node used --jitless.",
+      "note": "Dec 14, 2026 (fedd99a0, MSVC /MT, Ryzen 3 3300X, CPU 2). Six configurations ran serially in alternating order, including v0.17.0-turbo.13 and 0.18.0-turbo.1 density; Node used --jitless.",
       "jetstream17": {
         "title": "JetStream-17 workloads (Windows x64 · MSVC /MT)",
         "subtitle": "Body time in milliseconds · lower is better · Stock NG passed 16/17 at its default stack limit. Both engines passed 17/17 with 2 MiB (Turbo 137.49 ms, stock NG 286.50 ms).",
@@ -1987,7 +1987,7 @@
           "speedup": 1.7684790970759743
         }
       ],
-      "note": "Dec 12, 2026 (4f390cbd, MinGW GCC 13.1, Ryzen 3 3300X, CPU 2). Six configurations ran serially in alternating order, including turbo.12 and turbo.13 density; Node used --jitless.",
+      "note": "Dec 14, 2026 (fedd99a0, MinGW GCC 13.1, Ryzen 3 3300X, CPU 2). Six configurations ran serially in alternating order, including v0.17.0-turbo.13 and 0.18.0-turbo.1 density; Node used --jitless.",
       "jetstream17": {
         "title": "JetStream-17 workloads (Windows x64 · MinGW)",
         "subtitle": "Body time in milliseconds · lower is better",
@@ -2939,7 +2939,7 @@
       "wasmFootprint": {
         "binarySize": [
           {
-            "engine": "QuickJS-NG 0.17.0",
+            "engine": "QuickJS-NG 0.18.0",
             "id": "ng",
             "raw_kib": 1572.4,
             "stripped_kib": 1151.9,
@@ -3166,7 +3166,7 @@
           }
         ]
       },
-      "note": "Dec 12, 2026 (4f390cbd, wasi-sdk-34 Clang 23.1.0 -O3, Ryzen 3 3300X WSL2 CPU 2). WASM32_TURBO adds +14.8 KiB (+3.0%) -Oz+gz and +4 Wasm pages (+0.25 MiB) vs PORTABLE; downgrade via -DQJS_WASM_TAILCALL=OFF or -DQJS_WASM_TAILCALL=0."
+      "note": "Dec 14, 2026 (fedd99a0, wasi-sdk-34 Clang 23.1.0 -O3, Ryzen 3 3300X WSL2 CPU 2). WASM32_TURBO adds +14.8 KiB (+3.0%) -Oz+gz and +4 Wasm pages (+0.25 MiB) vs PORTABLE; downgrade via -DQJS_WASM_TAILCALL=OFF or -DQJS_WASM_TAILCALL=0."
     }
   },
   "compilerMemory": {

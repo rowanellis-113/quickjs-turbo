@@ -227,9 +227,13 @@ function renderPeerSummary() {
   if (cm && cm.bundles.length) {
     const pcts = cm.bundles.map((b) => Math.abs(b.deltaVsNgPct));
     const hi = Math.max(...pcts).toFixed(0);
+    const cmNgShort = (cm.upstreamVersion || "0.17.0")
+      .split(".")
+      .slice(0, 2)
+      .join(".");
     document.getElementById("kpi-compile-heap").textContent = `Up to −${hi}%`;
     document.getElementById("kpi-compile-sub").textContent =
-      "vs QuickJS-NG 0.17 · 0 RWX";
+      `vs QuickJS-NG ${cmNgShort} · 0 RWX`;
   } else {
     document.getElementById("kpi-compile-heap").textContent = "0 RWX";
   }
@@ -264,6 +268,10 @@ function renderHero() {
   const reportLink = document.getElementById("hero-report-link");
   if (reportLink && DATA.heroComparison?.sourceDoc) {
     reportLink.href = `https://github.com/rowanellis-113/quickjs-turbo/blob/${ref}/${DATA.heroComparison.sourceDoc}`;
+  }
+  const wasmReportLink = document.getElementById("wasm-report-link");
+  if (wasmReportLink && DATA.platforms?.["wasm32-wasi"]?.sourceDoc) {
+    wasmReportLink.href = `https://github.com/rowanellis-113/quickjs-turbo/blob/${ref}/${DATA.platforms["wasm32-wasi"].sourceDoc}`;
   }
 
   const metrics = DATA.heroMetrics;
@@ -494,7 +502,7 @@ function renderJetStreamCard(js) {
             <thead>
               <tr>
                 <th>Workload (ms ↓)</th>
-                <th class="num">NG 0.17</th>
+                <th class="num">NG ${(DATA.upstream?.version || "0.18.0").split(".").slice(0, 2).join(".")}</th>
                 ${hasBellard ? `<th class="num">Bellard</th>` : ""}
                 ${hasPortable ? `<th class="num">${portableLabel}</th>` : ""}
                 <th class="num">Turbo</th>
@@ -1058,11 +1066,20 @@ function renderQuickStart() {
   );
 }
 
-const RW_PEERS = [
-  { id: "ng", label: "vs QuickJS-NG", short: "QuickJS-NG 0.17", ratioKey: "vs_ng", msKey: "ng_ms" },
-  { id: "bellard", label: "vs Bellard", short: "Bellard QuickJS", ratioKey: "vs_bellard", msKey: "bellard_ms" },
-  { id: "node", label: "vs Node --jitless", short: "Node --jitless", ratioKey: "vs_node", msKey: "node_ms" },
-];
+function getRwNgShort() {
+  const fromRw = RW_DATA?.upstream?.quickjs_ng?.match(/(\d+\.\d+)/)?.[1];
+  const fromData = DATA?.upstream?.version?.split(".").slice(0, 2).join(".");
+  return fromRw || fromData || "0.18";
+}
+
+function getRwPeers() {
+  const ngShort = getRwNgShort();
+  return [
+    { id: "ng", label: "vs QuickJS-NG", short: `QuickJS-NG ${ngShort}`, ratioKey: "vs_ng", msKey: "ng_ms" },
+    { id: "bellard", label: "vs Bellard", short: "Bellard QuickJS", ratioKey: "vs_bellard", msKey: "bellard_ms" },
+    { id: "node", label: "vs Node --jitless", short: "Node --jitless", ratioKey: "vs_node", msKey: "node_ms" },
+  ];
+}
 
 const RW_SORTS = [
   { id: "vs_ng", label: "vs NG" },
@@ -1231,7 +1248,9 @@ function renderRealWorld() {
 
   const ov = RW_DATA.overall;
   const up = RW_DATA.upstream;
-  const peer = RW_PEERS.find((p) => p.id === selectedRwPeer) || RW_PEERS[0];
+  const rwPeers = getRwPeers();
+  const ngShort = getRwNgShort();
+  const peer = rwPeers.find((p) => p.id === selectedRwPeer) || rwPeers[0];
   const nodeDisplay = ov.vs_node_display || `~${Math.round(ov.vs_node * 100)}%`;
 
   const subtitleEl = document.getElementById("rw-subtitle");
@@ -1239,7 +1258,7 @@ function renderRealWorld() {
     subtitleEl.textContent = `100 popular pure-JS/TS npm libraries run on ${RW_DATA.platform} — every output checked bit-for-bit against Node.js, alongside real upstream test suites.`;
   }
 
-  const ref = DATA?.site?.repoRef || "main";
+  const ref = DATA?.sourceRef || DATA?.site?.repoRef || "main";
   const reportLink = document.getElementById("rw-report-link");
   if (reportLink && RW_DATA.reportDoc) {
     reportLink.href = `https://github.com/rowanellis-113/quickjs-turbo/blob/${ref}/${RW_DATA.reportDoc}`;
@@ -1248,7 +1267,7 @@ function renderRealWorld() {
   // Peer tabs
   const tabsEl = document.getElementById("rw-peer-tabs");
   if (tabsEl) {
-    tabsEl.innerHTML = RW_PEERS.map(
+    tabsEl.innerHTML = rwPeers.map(
       (p) => `
         <button type="button" role="tab" aria-selected="${p.id === peer.id}"
           class="seg-btn sm ${p.id === peer.id ? "active" : ""}" data-rw-peer="${p.id}">
@@ -1259,7 +1278,7 @@ function renderRealWorld() {
       btn.addEventListener("click", () => {
         selectedRwPeer = btn.dataset.rwPeer;
         rwSort =
-          RW_PEERS.find((p) => p.id === selectedRwPeer)?.ratioKey || "vs_ng";
+          rwPeers.find((p) => p.id === selectedRwPeer)?.ratioKey || "vs_ng";
         renderRealWorld();
       });
     });
@@ -1271,7 +1290,7 @@ function renderRealWorld() {
     kpisEl.innerHTML = `
       <div class="kpi-card">
         <div class="kpi-value accent">${ov.vs_ng.toFixed(2)}×</div>
-        <div class="kpi-title">vs QuickJS-NG 0.17</div>
+        <div class="kpi-title">vs QuickJS-NG ${ngShort}</div>
         <div class="kpi-label">${ov.wins_vs_ng}/${RW_DATA.totalPackages} faster · ${ov.turbo_ms.toFixed(1)} vs ${ov.ng_ms.toFixed(1)} ms</div>
       </div>
       <div class="kpi-card">
@@ -1496,7 +1515,7 @@ function renderRealWorld() {
         <div class="rw-upstream-chips">${suiteChips}</div>
         ${
           ov.bellard_skip_reason
-            ? `<p class="panel-subtitle" style="margin-top:8px">Note: Bellard QuickJS completes ${ov.bellard_completed}/${RW_DATA.totalPackages} packages — <code>p-queue</code> fails with <code>ReferenceError: 'DOMException' is not defined</code> (Turbo, QuickJS-NG 0.17, and Node v24 pass 100/100).</p>`
+            ? `<p class="panel-subtitle" style="margin-top:8px">Note: Bellard QuickJS completes ${ov.bellard_completed}/${RW_DATA.totalPackages} packages — <code>p-queue</code> fails with <code>ReferenceError: 'DOMException' is not defined</code> (Turbo, QuickJS-NG ${ngShort}, and Node v24 pass 100/100).</p>`
             : ""
         }
       </div>`;

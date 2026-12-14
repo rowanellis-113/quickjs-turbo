@@ -705,17 +705,9 @@ def main():
             android_render_ctx = {"source_commit": raw["source_commit"]}
             continue
         if platform in ("win64-msvc", "macos-x86_64", "macos-arm64"):
-            plat_commit = raw["source_commits"]["main"][:8]
             check(
-                raw["platform"] == platform
-                and (
-                    raw["tag"] == panel["baselineLabel"] == cohort_tag
-                    or (
-                        panel["baselineLabel"].startswith(raw["tag"])
-                        and plat_commit in panel["baselineLabel"]
-                    )
-                ),
-                f"{platform}: wrong release or carried-forward baseline cohort",
+                raw["tag"] == panel["baselineLabel"] == cohort_tag and raw["platform"] == platform,
+                f"{platform}: wrong release cohort",
             )
         else:
             check(
@@ -804,8 +796,8 @@ def main():
                         1.0 - cohort_totals["turbo"]["js17"] / cohort_totals["previous"]["js17"]
                     ) * 100.0
     check(
-        len(same_host_js17_drops) >= 4,
-        f"Expected >=4 same-host JetStream-17 cohorts, got {same_host_js17_drops}",
+        len(same_host_js17_drops) >= 5,
+        f"Expected >=5 same-host JetStream-17 cohorts, got {same_host_js17_drops}",
     )
     min_drop = min(same_host_js17_drops.values())
     max_drop = max(same_host_js17_drops.values())

@@ -19,7 +19,7 @@
   <rect x="134.0" y="135.0" width="170.0" height="12" rx="4" fill="#21262d"/>
   <rect x="134.0" y="135.0" width="100.0" height="12" rx="4" fill="#8b949e"/>
   <text x="400.0" y="145.0" fill="#8b949e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="11" font-weight="500" text-anchor="end">1,419.8</text>
-  <text x="26.0" y="170.0" fill="#8b949e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11.5" font-weight="500">QuickJS-NG 0.17</text>
+  <text x="26.0" y="170.0" fill="#8b949e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11.5" font-weight="500">QuickJS-NG 0.18</text>
   <rect x="134.0" y="160.0" width="170.0" height="12" rx="4" fill="#21262d"/>
   <rect x="134.0" y="160.0" width="81.2" height="12" rx="4" fill="#6e7681"/>
   <text x="400.0" y="170.0" fill="#8b949e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="11" font-weight="500" text-anchor="end">1,153.4</text>
@@ -40,7 +40,7 @@
   <rect x="548.0" y="135.0" width="170.0" height="12" rx="4" fill="#21262d"/>
   <rect x="548.0" y="135.0" width="53.6" height="12" rx="4" fill="#8b949e"/>
   <text x="814.0" y="145.0" fill="#8b949e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="11" font-weight="500" text-anchor="end">146.1 MiB</text>
-  <text x="440.0" y="170.0" fill="#8b949e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11.5" font-weight="500">QuickJS-NG 0.17</text>
+  <text x="440.0" y="170.0" fill="#8b949e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11.5" font-weight="500">QuickJS-NG 0.18</text>
   <rect x="548.0" y="160.0" width="170.0" height="12" rx="4" fill="#21262d"/>
   <rect x="548.0" y="160.0" width="56.7" height="12" rx="4" fill="#6e7681"/>
   <text x="814.0" y="170.0" fill="#8b949e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="11" font-weight="500" text-anchor="end">154.6 MiB</text>
@@ -61,7 +61,7 @@
   <rect x="134.0" y="295.0" width="170.0" height="12" rx="4" fill="#21262d"/>
   <rect x="134.0" y="295.0" width="146.9" height="12" rx="4" fill="#8b949e"/>
   <text x="400.0" y="305.0" fill="#8b949e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="11" font-weight="500" text-anchor="end">191.7 ms</text>
-  <text x="26.0" y="330.0" fill="#8b949e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11.5" font-weight="500">QuickJS-NG 0.17</text>
+  <text x="26.0" y="330.0" fill="#8b949e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11.5" font-weight="500">QuickJS-NG 0.18</text>
   <rect x="134.0" y="320.0" width="170.0" height="12" rx="4" fill="#21262d"/>
   <rect x="134.0" y="320.0" width="170.0" height="12" rx="4" fill="#6e7681"/>
   <text x="400.0" y="330.0" fill="#8b949e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="11" font-weight="500" text-anchor="end">221.8 ms</text>

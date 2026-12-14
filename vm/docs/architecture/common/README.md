@@ -6,13 +6,13 @@ Complete index of QuickJS-Turbo build guides, platform architecture documents, s
 
 | Document | Summary |
 | --- | --- |
-| [Release Guide](../../../../docs/docs/quickjs-turbo.md) | Release overview (`v0.17.0-turbo.13`), runtime highlights, SDK links, and cross-platform summary |
+| [Release Guide](../../../../docs/docs/quickjs-turbo.md) | Release overview (`v0.18.0-turbo.1`), runtime highlights, SDK links, and cross-platform summary |
 | [Build & Embed Guide](BUILDING.md) | Prerequisites, per-platform build commands, `quickjs-turbo::qjs` embedding, `quickjs-turbo.h`, offline `QJS_USE_PREGEN_ASM`, and Test262 |
 | [Chrome DevTools / CDP Inspector](CDP-DEBUGGING.md) | Attach Chrome DevTools to `qjs --inspect-brk`, debug TypeScript/SourceMaps, CPU profiles, heap snapshots, and embedder CDP APIs |
 | [Apple CMake Integration](APPLE-CMAKE.md) | macOS, iOS, iPadOS, tvOS, and visionOS native Mach-O VM integration and XCFramework builds |
 | [Android NDK Guide](ANDROID-NDK.md) | Gradle/CMake integration, `ANDROID_ARM64` (`arm64-v8a`), `PORTABLE` fallback ABIs, 16 KB ELF page alignment, and offline pregen |
 | [WebAssembly (`WASM32_TURBO`)](../wasm/WASM32-TURBO.md) | Hot-Core Split-Loop + 256 KiB arena architecture, WASI / Emscripten builds, compile-time `PORTABLE` downgrade, and dual-runtime benchmarks |
-| [Upstream QuickJS-NG Manual](../../../../docs/docs/intro.md) | Upstream QuickJS-NG `0.17.0` C API, CLI, and standard library documentation |
+| [Upstream QuickJS-NG Manual](../../../../docs/docs/intro.md) | Upstream QuickJS-NG `0.18.0` C API, CLI, and standard library documentation |
 
 ## 2. Core Architecture & Internals
 
@@ -59,7 +59,7 @@ Complete index of QuickJS-Turbo build guides, platform architecture documents, s
 | Document | Summary |
 | --- | --- |
 | [`v0.18.0-turbo.1` Benchmarks](../../benchmarks/turbo.1/BENCHMARK-turbo.1.md) | Eight-platform release benchmarks, `nsh_jscall` C-to-JS root-call suite, Real-World 100 npm, Node `--jitless` / Bellard comparisons, and raw receipts |
-| [`v0.18.0-turbo.1` Audit Summary](../../benchmarks/turbo.1/AUDIT-SUMMARY-turbo.1.md) | Release verification matrix and pre-release audit closures (links to historical `turbo.12` / `turbo.11` rounds) |
+| [`v0.18.0-turbo.1` Audit Summary](../../benchmarks/turbo.1/AUDIT-SUMMARY-turbo.1.md) | Release verification matrix and pre-release audit closures (links to historical `turbo.13` / `turbo.12` rounds) |
 | [Product Baseline](PRODUCT-BASELINE.md) | Current release figures, compiler-memory baseline, SDK release links, and historical qualification ledger |
 | [Optimization Fuzzing & Tests](OPTIMIZATION-TESTS.md) | Seeded cross-backend differential optimization fuzzing, ASM label tracing, and C coverage methodology |
 | [Formatting & Source Contracts](FORMAT.md) | Pinned formatters (`clang-format`, Ruff, `cmakelang`, Prettier, `shfmt`, PowerShell, Meson) and frozen input rules |

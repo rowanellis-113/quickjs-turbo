@@ -1,8 +1,8 @@
 # v0.18.0-turbo.1 Audit & Verification Summary
 
-This document summarizes the independent audit closures and CI / Stability / Debugger / Test262 / Fuzzing verification matrix for `v0.18.0-turbo.1` (release commit `fedd99a0`, aligned to official QuickJS-NG `v0.18.0` @ `d7215b0ad3`). Historical `v0.17.0-turbo.13` and `v0.17.0-turbo.12` audit closures remain archived at [AUDIT-SUMMARY-turbo.13.md](../turbo.13/AUDIT-SUMMARY-turbo.13.md) and [AUDIT-SUMMARY-turbo.12.md](../turbo.12/AUDIT-SUMMARY-turbo.12.md).
+This document summarizes the independent audit closures and CI / Stability / Debugger / Test262 / Fuzzing verification matrix for `v0.18.0-turbo.1` (release cohort `fedd99a0` / `f2187e99`, aligned to official QuickJS-NG `v0.18.0` @ `d7215b0ad3`, all 8 platforms freshly measured). Historical `v0.17.0-turbo.13` and `v0.17.0-turbo.12` audit closures remain archived at [AUDIT-SUMMARY-turbo.13.md](../turbo.13/AUDIT-SUMMARY-turbo.13.md) and [AUDIT-SUMMARY-turbo.12.md](../turbo.12/AUDIT-SUMMARY-turbo.12.md).
 
-## Verification Matrix (`v0.18.0-turbo.1`, `fedd99a0`)
+## Verification Matrix (`v0.18.0-turbo.1`, `fedd99a0` / `f2187e99`)
 
 | Workflow | Scope | Result |
 | --- | --- | --- |
