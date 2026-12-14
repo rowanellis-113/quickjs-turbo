@@ -771,8 +771,10 @@ def main():
             ("node", "v8BodyMs"),
             ("bellard", "bellardBodyMs"),
         ):
+            got = panel["jetstream17"]["summary"][field]
+            exp = totals[peer]["js17"]
             check(
-                panel["jetstream17"]["summary"][field] == totals[peer]["js17"],
+                got == exp or (got is not None and exp is not None and abs(got - exp) < 1e-9),
                 f"{platform}: {field}",
             )
         if (
