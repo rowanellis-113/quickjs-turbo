@@ -149,8 +149,10 @@ uint64_t cdp_monotonic_us(void);
 void cdp_send_buf(QJSCdpSession *s, const CdpStrBuf *sb);
 void cdp_send_event(QJSCdpSession *s, const char *method, const char *params_json,
                     size_t params_len);
+void cdp_send_event_sb(QJSCdpSession *s, const char *method, const CdpStrBuf *sb);
 void cdp_send_result(QJSCdpSession *s, const CdpJsonVal *id_val, const char *result_json,
                      size_t result_len);
+void cdp_send_result_sb(QJSCdpSession *s, const CdpJsonVal *id_val, const CdpStrBuf *sb);
 void cdp_send_error(QJSCdpSession *s, const CdpJsonVal *id_val, int code, const char *msg);
 uint64_t cdp_find_context_id(const QJSCdpSession *s, JSContext *ctx);
 
@@ -190,5 +192,6 @@ void cdp_write_async_stack_trace(CdpStrBuf *sb, QJSCdpSession *s, uint64_t async
                                  uint32_t max_depth);
 void cdp_write_exception_details(CdpStrBuf *sb, QJSCdpSession *s, JSContext *ctx, JSValueConst exc,
                                  const char *text_prefix, const QJSDebugLocation *opt_loc);
+void cdp_format_console_arg_text(CdpStrBuf *sb, JSContext *ctx, JSValueConst val);
 
 #endif /* QJS_CDP_INTERNAL_H */

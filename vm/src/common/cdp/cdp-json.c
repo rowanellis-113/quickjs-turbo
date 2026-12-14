@@ -1244,13 +1244,52 @@ int cdp_json_extract_top_method(const char *json, size_t len, char *out_buf, siz
                     return 1;
                 }
                 if (c == '\\') {
-                    if (pos >= len)
+                    unsigned char esc;
+                    if (pos >= len) {
+                        out_buf[0] = '\0';
                         return 0;
-                    c = (unsigned char)json[pos++];
+                    }
+                    esc = (unsigned char)json[pos++];
+                    if (esc == '"' || esc == '\\' || esc == '/') {
+                        c = esc;
+                    } else if (esc == 'u') {
+                        uint32_t cp = 0;
+                        int hi;
+                        if (pos + 4 > len) {
+                            out_buf[0] = '\0';
+                            return 0;
+                        }
+                        for (hi = 0; hi < 4; hi++) {
+                            int hv = cdp_hex_digit((unsigned char)json[pos + (size_t)hi]);
+                            if (hv < 0) {
+                                out_buf[0] = '\0';
+                                return 0;
+                            }
+                            cp = (cp << 4) | (uint32_t)hv;
+                        }
+                        pos += 4;
+                        /* Fast-interrupt method names are printable ASCII; bail out to
+                         * the full JSON parser on control chars / non-ASCII / surrogates. */
+                        if (cp < 0x20u || cp > 0x7Eu) {
+                            out_buf[0] = '\0';
+                            return 0;
+                        }
+                        c = (unsigned char)cp;
+                    } else {
+                        out_buf[0] = '\0';
+                        return 0;
+                    }
+                } else if (c < 0x20u || c > 0x7Eu) {
+                    out_buf[0] = '\0';
+                    return 0;
                 }
-                if (out_n + 1 < out_cap)
-                    out_buf[out_n++] = (char)c;
+                if (out_n + 1 >= out_cap) {
+                    out_buf[0] = '\0';
+                    return 0;
+                }
+                out_buf[out_n++] = (char)c;
             }
+            out_buf[0] = '\0';
             return 0;
         }
         if (cdp_skip_json_value(json, len, &pos, 1) < 0)

@@ -4087,6 +4087,262 @@ static void test_audit_2026_12_12_regressions(void)
     }
 }
 
+extern int cdp_json_extract_top_method(const char *json, size_t len, char *out_buf, size_t out_cap);
+
+static void test_audit_2026_12_14_regressions(void)
+{
+    /* QJT-1214-01: Console.messageAdded formatting must not leak exceptions on Symbol /
+     * null-prototype / throwing toString() objects and must not invoke user toString(). */
+    {
+        JSRuntime *rt = JS_NewRuntime();
+        JSContext *ctx = JS_NewContext(rt);
+        MemHarness h;
+        QJSCdpSession *s;
+        const char *resp;
+        const char *ev;
+        JSValue r;
+        int32_t v = 0;
+
+        harness_init(&h);
+        s = QJS_CdpCreate(ctx, harness_send_cb, NULL, &h);
+        CHECK(s != NULL, "T14-01 QJS_CdpCreate");
+        CHECK(QJS_CdpInstallConsoleHooks(s, QJS_CDP_CONSOLE_INSTALL_MISSING |
+                                                QJS_CDP_CONSOLE_WRAP_EXISTING) == 0,
+              "T14-01 install console hooks");
+        CHECK(QJS_CdpOnClientConnected(s) == 0, "T14-01 connect");
+        resp = dispatch_and_get(s, &h, 1, "{\"id\":1,\"method\":\"Console.enable\"}");
+        CHECK(resp != NULL && strstr(resp, "\"result\":{}") != NULL, "T14-01 Console.enable");
+
+        harness_clear_msgs(&h);
+        r = JS_Eval(
+            ctx,
+            "globalThis.__toStringCalls = 0;"
+            "console.log(Symbol('leak'), Object.create(null), "
+            "  { toString() { globalThis.__toStringCalls++; throw new Error('boom'); } }, "
+            "  123n, 'ok');"
+            "42;",
+            strlen("globalThis.__toStringCalls = 0;"
+                   "console.log(Symbol('leak'), Object.create(null), "
+                   "  { toString() { globalThis.__toStringCalls++; throw new Error('boom'); } }, "
+                   "  123n, 'ok');"
+                   "42;"),
+            "t14_01.js", JS_EVAL_TYPE_GLOBAL);
+        CHECK(!JS_IsException(r), "T14-01 eval with Symbol/null-proto/throwing toString succeeds");
+        CHECK(JS_HasException(ctx) == 0,
+              "T14-01 no leaked pending exception in JSContext after console.log(Symbol())");
+        CHECK(JS_ToInt32(ctx, &v, r) == 0 && v == 42, "T14-01 eval returns 42");
+        JS_FreeValue(ctx, r);
+
+        r = JS_Eval(ctx, "globalThis.__toStringCalls", strlen("globalThis.__toStringCalls"),
+                    "t14_01_chk.js", JS_EVAL_TYPE_GLOBAL);
+        v = -1;
+        CHECK(!JS_IsException(r) && JS_ToInt32(ctx, &v, r) == 0 && v == 0,
+              "T14-01 user toString() was NOT invoked by Console.messageAdded");
+        JS_FreeValue(ctx, r);
+
+        ev = harness_find_event(&h, "Console.messageAdded");
+        CHECK(ev != NULL && strstr(ev, "Symbol()") != NULL && strstr(ev, "123n") != NULL &&
+                  strstr(ev, "ok") != NULL,
+              "T14-01 Console.messageAdded text formatted side-effect-free");
+
+        /* Gate A-1: Runtime.consoleAPICalled formatting Symbol() must NOT throw TypeError via
+         * JS_ToString() and must NOT trigger a phantom Debugger.paused exception breakpoint. */
+        resp = dispatch_and_get(s, &h, 2, "{\"id\":2,\"method\":\"Runtime.enable\"}");
+        CHECK(resp != NULL && strstr(resp, "\"result\":{}") != NULL, "T14-01A Runtime.enable");
+        resp = dispatch_and_get(s, &h, 3, "{\"id\":3,\"method\":\"Debugger.enable\"}");
+        CHECK(resp != NULL && strstr(resp, "\"debuggerId\"") != NULL, "T14-01A Debugger.enable");
+        resp = dispatch_and_get(s, &h, 4,
+                                "{\"id\":4,\"method\":\"Debugger.setPauseOnExceptions\","
+                                "\"params\":{\"state\":\"all\"}}");
+        CHECK(resp != NULL && strstr(resp, "\"result\":{}") != NULL,
+              "T14-01A setPauseOnExceptions(all)");
+        harness_clear_msgs(&h);
+        r = JS_Eval(ctx, "console.log(Symbol('hello')); 99;",
+                    strlen("console.log(Symbol('hello')); 99;"), "t14_01a.js", JS_EVAL_TYPE_GLOBAL);
+        CHECK(!JS_IsException(r), "T14-01A eval with console.log(Symbol) under pause-on-exc");
+        CHECK(JS_HasException(ctx) == 0, "T14-01A no pending exception");
+        v = -1;
+        CHECK(JS_ToInt32(ctx, &v, r) == 0 && v == 99, "T14-01A eval returns 99");
+        JS_FreeValue(ctx, r);
+        CHECK(harness_count_events(&h, "Debugger.paused") == 0,
+              "T14-01A no phantom Debugger.paused on console.log(Symbol())");
+        ev = harness_find_event(&h, "Runtime.consoleAPICalled");
+        CHECK(ev != NULL && strstr(ev, "\"type\":\"symbol\"") != NULL &&
+                  strstr(ev, "\"description\":\"Symbol()\"") != NULL,
+              "T14-01A Runtime.consoleAPICalled formats Symbol without JS_ToString");
+
+        QJS_CdpOnClientDisconnected(s);
+        QJS_CdpDestroy(s);
+        harness_free(&h);
+        JS_FreeContext(ctx);
+        JS_FreeRuntime(rt);
+    }
+
+    /* QJT-1214-02 (+ sibling cdp_parse_call_frame_id): uint64_t overflow in obj:<id> / cf:<id>
+     * must be rejected instead of wrapping modulo 2^64 onto obj:1 / cf:1:0. */
+    {
+        JSRuntime *rt = JS_NewRuntime();
+        JSContext *ctx = JS_NewContext(rt);
+        MemHarness h;
+        QJSCdpSession *s;
+        const char *resp;
+
+        harness_init(&h);
+        s = QJS_CdpCreate(ctx, harness_send_cb, NULL, &h);
+        CHECK(s != NULL, "T14-02 QJS_CdpCreate");
+        CHECK(QJS_CdpOnClientConnected(s) == 0, "T14-02 connect");
+        (void)dispatch_and_get(s, &h, 1, "{\"id\":1,\"method\":\"Runtime.enable\"}");
+        resp = dispatch_and_get(s, &h, 2,
+                                "{\"id\":2,\"method\":\"Runtime.evaluate\","
+                                "\"params\":{\"expression\":\"({sentinel: 777})\"}}");
+        CHECK(resp != NULL && strstr(resp, "\"objectId\":\"obj:1\"") != NULL,
+              "T14-02 created obj:1");
+
+        /* 2^64 + 1 = 18446744073709551617 must NOT wrap to obj:1 */
+        resp = dispatch_and_get(s, &h, 3,
+                                "{\"id\":3,\"method\":\"Runtime.getProperties\","
+                                "\"params\":{\"objectId\":\"obj:18446744073709551617\"}}");
+        CHECK(resp != NULL && strstr(resp, "\"error\":") != NULL &&
+                  strstr(resp, "sentinel") == NULL,
+              "T14-02 overflow objectId rejected with error (no wrap to obj:1)");
+
+        /* releaseObject with overflow ID must NOT release obj:1 */
+        resp = dispatch_and_get(s, &h, 4,
+                                "{\"id\":4,\"method\":\"Runtime.releaseObject\","
+                                "\"params\":{\"objectId\":\"obj:18446744073709551617\"}}");
+        CHECK(resp != NULL && strstr(resp, "\"result\":{}") != NULL, "T14-02 releaseObject ack");
+        resp = dispatch_and_get(s, &h, 5,
+                                "{\"id\":5,\"method\":\"Runtime.getProperties\","
+                                "\"params\":{\"objectId\":\"obj:1\"}}");
+        CHECK(resp != NULL && strstr(resp, "\"sentinel\"") != NULL,
+              "T14-02 obj:1 still intact after overflow releaseObject");
+
+        /* Sibling: overflow callFrameId cf:<2^64+1>:0 must be rejected */
+        resp = dispatch_and_get(s, &h, 6,
+                                "{\"id\":6,\"method\":\"Debugger.evaluateOnCallFrame\","
+                                "\"params\":{\"callFrameId\":\"cf:18446744073709551617:0\","
+                                "\"expression\":\"1+1\"}}");
+        CHECK(resp != NULL && strstr(resp, "\"error\":") != NULL,
+              "T14-02 sibling overflow callFrameId rejected");
+
+        QJS_CdpOnClientDisconnected(s);
+        QJS_CdpDestroy(s);
+        harness_free(&h);
+        JS_FreeContext(ctx);
+        JS_FreeRuntime(rt);
+    }
+
+    /* QJT-1214-03: Runtime.enable must not duplicate Console.messageAdded, and Console.enable
+     * must replay buffered console entries. */
+    {
+        JSRuntime *rt = JS_NewRuntime();
+        JSContext *ctx = JS_NewContext(rt);
+        MemHarness h;
+        QJSCdpSession *s;
+        const char *ev;
+        int console_msgs;
+        int runtime_msgs;
+
+        harness_init(&h);
+        s = QJS_CdpCreate(ctx, harness_send_cb, NULL, &h);
+        CHECK(s != NULL, "T14-03 QJS_CdpCreate");
+        CHECK(QJS_CdpInstallConsoleHooks(s, QJS_CDP_CONSOLE_INSTALL_MISSING |
+                                                QJS_CDP_CONSOLE_WRAP_EXISTING) == 0,
+              "T14-03 install console hooks");
+
+        /* Part A: pre-connect log replayed when Console.enable is called alone */
+        {
+            JSValue r = JS_Eval(ctx, "console.log('buffered_before_connect');",
+                                strlen("console.log('buffered_before_connect');"), "t14_03a.js",
+                                JS_EVAL_TYPE_GLOBAL);
+            JS_FreeValue(ctx, r);
+        }
+        CHECK(QJS_CdpOnClientConnected(s) == 0, "T14-03 connect");
+        harness_clear_msgs(&h);
+        (void)dispatch_and_get(s, &h, 1, "{\"id\":1,\"method\":\"Console.enable\"}");
+        console_msgs = harness_count_events(&h, "Console.messageAdded");
+        runtime_msgs = harness_count_events(&h, "Runtime.consoleAPICalled");
+        ev = harness_find_event(&h, "Console.messageAdded");
+        CHECK(console_msgs == 1 && runtime_msgs == 0 && ev != NULL &&
+                  strstr(ev, "buffered_before_connect") != NULL,
+              "T14-03 Console.enable replays pre-connect console ring exactly once");
+
+        /* Part B: live log while Console enabled, then Runtime.enable must NOT re-emit
+         * Console.messageAdded */
+        {
+            JSValue r = JS_Eval(ctx, "console.log('live_while_console_on');",
+                                strlen("console.log('live_while_console_on');"), "t14_03b.js",
+                                JS_EVAL_TYPE_GLOBAL);
+            JS_FreeValue(ctx, r);
+        }
+        harness_clear_msgs(&h);
+        (void)dispatch_and_get(s, &h, 2, "{\"id\":2,\"method\":\"Runtime.enable\"}");
+        console_msgs = harness_count_events(&h, "Console.messageAdded");
+        runtime_msgs = harness_count_events(&h, "Runtime.consoleAPICalled");
+        CHECK(
+            console_msgs == 0 && runtime_msgs == 2,
+            "T14-03 Runtime.enable replays Runtime.consoleAPICalled (2) without duplicating Console.messageAdded (0)");
+
+        /* Gate B-2: repeated Console.enable / Runtime.enable while already enabled are idempotent */
+        harness_clear_msgs(&h);
+        (void)dispatch_and_get(s, &h, 3, "{\"id\":3,\"method\":\"Console.enable\"}");
+        (void)dispatch_and_get(s, &h, 4, "{\"id\":4,\"method\":\"Runtime.enable\"}");
+        CHECK(harness_count_events(&h, "Console.messageAdded") == 0 &&
+                  harness_count_events(&h, "Runtime.consoleAPICalled") == 0,
+              "T14-03B repeated Console.enable / Runtime.enable do not re-replay ring");
+
+        QJS_CdpOnClientDisconnected(s);
+        QJS_CdpDestroy(s);
+        harness_free(&h);
+        JS_FreeContext(ctx);
+        JS_FreeRuntime(rt);
+    }
+
+    /* QJT-1214-05: cdp_json_extract_top_method decodes printable ASCII \uXXXX escapes and
+     * rejects overlong strings instead of silently truncating. */
+    {
+        char out[32];
+        char small[15];
+        const char *m_pause = "{\"id\":1,\"method\":\"Debugger.\\u0070ause\"}";
+        const char *m_term = "{\"id\":2,\"method\":\"Runtime.\\u0074erminateExecution\"}";
+        const char *m_ctrl = "{\"id\":3,\"method\":\"Debugger.\\u0000pause\"}";
+        const char *m_nonascii = "{\"id\":4,\"method\":\"Debugger.\\u4e2d\"}";
+        const char *m_overlong = "{\"id\":5,\"method\":\"Debugger.pauseExtra\"}";
+
+        CHECK(cdp_json_extract_top_method(m_pause, strlen(m_pause), out, sizeof(out)) == 1 &&
+                  strcmp(out, "Debugger.pause") == 0,
+              "T14-05 decodes ASCII \\u0070 in Debugger.pause");
+        CHECK(cdp_json_extract_top_method(m_term, strlen(m_term), out, sizeof(out)) == 1 &&
+                  strcmp(out, "Runtime.terminateExecution") == 0,
+              "T14-05 decodes ASCII \\u0074 in Runtime.terminateExecution");
+        CHECK(cdp_json_extract_top_method(m_ctrl, strlen(m_ctrl), out, sizeof(out)) == 0 &&
+                  out[0] == '\0',
+              "T14-05 control char \\u0000 bails out cleanly");
+        CHECK(cdp_json_extract_top_method(m_nonascii, strlen(m_nonascii), out, sizeof(out)) == 0 &&
+                  out[0] == '\0',
+              "T14-05 non-ASCII \\u4e2d bails out cleanly");
+        /* small has cap=15 (max 14 chars = strlen("Debugger.pause")); "Debugger.pauseExtra"
+         * must return 0 rather than silently truncating to "Debugger.pause" */
+        CHECK(cdp_json_extract_top_method(m_overlong, strlen(m_overlong), small, sizeof(small)) ==
+                      0 &&
+                  small[0] == '\0',
+              "T14-05 overlong method returns 0 instead of truncating to Debugger.pause");
+        /* Gate B-1: raw unescaped control byte (embedded NUL) and non-ASCII byte rejected */
+        {
+            static const char m_raw_nul[] = "{\"method\":\"Runtime.terminateExecution\0junk\"}";
+            static const char m_raw_nonascii[] = "{\"method\":\"Debugger.\xC3\xA9\"}";
+            CHECK(cdp_json_extract_top_method(m_raw_nul, sizeof(m_raw_nul) - 1, out, sizeof(out)) ==
+                          0 &&
+                      out[0] == '\0',
+                  "T14-05B raw embedded NUL in method bails out cleanly");
+            CHECK(cdp_json_extract_top_method(m_raw_nonascii, sizeof(m_raw_nonascii) - 1, out,
+                                              sizeof(out)) == 0 &&
+                      out[0] == '\0',
+                  "T14-05B raw non-ASCII byte in method bails out cleanly");
+        }
+    }
+}
+
 int main(void)
 {
     CHECK(QJS_DebugIsSupported() == 1, "QJS_DebugIsSupported == 1");
@@ -4102,6 +4358,7 @@ int main(void)
     test_audit_cdp_regressions();
     test_audit_2026_12_11_regressions();
     test_audit_2026_12_12_regressions();
+    test_audit_2026_12_14_regressions();
 #if !defined(__EMSCRIPTEN__) && !defined(__wasi__)
     test_loopback_http_and_ws_server();
     test_audit_m2_server_regressions();
