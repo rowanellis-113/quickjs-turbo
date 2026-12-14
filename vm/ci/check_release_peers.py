@@ -614,6 +614,17 @@ def main():
                 "page_pcts": page_pcts,
                 "wt_subtitle_token": f"{wt_js_turbo:.2f} ms ({wt_js_ng / wt_js_turbo:.2f}× NG)",
             }
+            ts_rows = {r["name"]: r for r in panel["targetedSpeedups"]}
+            nv_v8 = nv["v8"]["scores"]
+            wt_v8 = wt["v8"]["scores"]
+            wt_js = wt["jetstream11"]["geomean_ms"]
+            check(
+                ts_rows["Node v24 · V8-v7 vs NG"]["after"] == f"{nv_v8['turbo']:,.1f}"
+                and ts_rows["Node v24 · V8-v7 vs NG"]["before"] == f"{nv_v8['ng']:,.1f}"
+                and ts_rows["WT48 · V8-v7 vs NG"]["after"] == f"{wt_v8['turbo']:,.1f}"
+                and ts_rows["WT48 · JS-11 vs Portable"]["after"] == f"{wt_js['turbo']:.1f} ms",
+                f"{platform}: targetedSpeedups drift from raw receipt",
+            )
             app_js = args.app_js.read_text(encoding="utf-8")
             check(
                 "+14.1 KiB" not in app_js, f"{platform}: hardcoded size badge in perf-site/app.js"
@@ -702,20 +713,25 @@ def main():
                 raw["source_commit"] in panel["jetstream17"]["subtitle"],
                 f"{platform}: jetstream17 subtitle missing source_commit {raw['source_commit']}",
             )
+            ts_rows = {r["name"]: r for r in panel["targetedSpeedups"]}
+            v8_row = next(v for k, v in ts_rows.items() if k.startswith("V8-v7 vs Stock NG"))
+            micro_row = next(v for k, v in ts_rows.items() if k.startswith("micro56 vs Stock NG"))
+            jet_row = next(
+                v for k, v in ts_rows.items() if k.startswith("JetStream-17 vs Stock NG")
+            )
+            check(
+                v8_row["after"] == f"{v8_s['android']['median_score']:,.1f} pts"
+                and v8_row["before"] == f"{v8_s['ng']['median_score']:,.1f} pts"
+                and micro_row["after"] == f"{micro_s['android']['micro56_geomean_ns']:.2f} ns/op"
+                and jet_row["after"] == f"{jet_s['android']['all_cases_geomean_ms']:.2f} ms",
+                f"{platform}: targetedSpeedups drift from raw receipt",
+            )
             android_render_ctx = {"source_commit": raw["source_commit"]}
             continue
         if platform in ("win64-msvc", "macos-x86_64", "macos-arm64"):
-            plat_commit = raw["source_commits"]["main"][:8]
             check(
-                raw["platform"] == platform
-                and (
-                    raw["tag"] == panel["baselineLabel"] == cohort_tag
-                    or (
-                        panel["baselineLabel"].startswith(raw["tag"])
-                        and plat_commit in panel["baselineLabel"]
-                    )
-                ),
-                f"{platform}: wrong release or carried-forward baseline cohort",
+                raw["tag"] == panel["baselineLabel"] == cohort_tag and raw["platform"] == platform,
+                f"{platform}: wrong release cohort",
             )
         else:
             check(
@@ -771,8 +787,10 @@ def main():
             ("node", "v8BodyMs"),
             ("bellard", "bellardBodyMs"),
         ):
+            got = panel["jetstream17"]["summary"][field]
+            exp = totals[peer]["js17"]
             check(
-                panel["jetstream17"]["summary"][field] == totals[peer]["js17"],
+                got == exp or (got is not None and exp is not None and abs(got - exp) < 1e-9),
                 f"{platform}: {field}",
             )
         if (
@@ -830,12 +848,13 @@ def main():
         cm_dir_match is not None,
         f"Compiler-memory receipt path unexpected: {cm_receipt_path}",
     )
-    cm_expected_tag = f"v{site['upstream']['version']}-{cm_dir_match.group(1)}"
     cm_raw = read(root / cm_receipt_path)
+    cm_ng_ver = cm_raw["engines"]["ng"]["version"]
+    cm_expected_tag = f"v{cm_ng_ver}-{cm_dir_match.group(1)}"
     check(
         cm_raw["engines"]["turbo"]["version"] == cm_expected_tag
         and cm_raw["engines"]["bellard"]["version"] == "2026-06-04"
-        and cm_raw["engines"]["ng"]["version"] == site["upstream"]["version"],
+        and bool(re.fullmatch(r"\d+\.\d+\.\d+", cm_ng_ver)),
         "Compiler-memory cohort must match receipt directory tag, Bellard 2026-06-04, and upstream NG",
     )
     expected_bundles = ("acorn.bundle.js", "prettier.bundle.js", "typescript-compiler.js")

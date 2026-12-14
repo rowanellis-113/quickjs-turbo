@@ -6,7 +6,7 @@ consumed by the existing compiler launcher, not by the engine at runtime.
 
 import hashlib
 
-HEADER_SHA256 = "50689b8d0ef5eedcbb8513a45d1a5fd56c81c124148b79af991abf394df3024a"
+HEADER_SHA256 = "6d3879c856551653a1c64fabe52d6d07dc84e97bac3df45848df626702fc30de"
 VALUE_COMMIT = "10c81b1989de2d2e8d482d252b160a34f215d3e2"
 MIXED_COMMIT = "8e97f24044102b5793524ab22b037ca75f536319"
 ARRAY_APPEND_RELEASE = "3d5e064e9dd67c70f7962836505a7fa067bf0a4e"

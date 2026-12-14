@@ -1,6 +1,6 @@
 # Building and Embedding QuickJS-Turbo
 
-Current pinned base: **QuickJS-NG `0.17.0`** (`7b5f588e0f9b643e2996f291bfc861abeaceddc2`, aligned with `txiki.js v26.11.0`, `BC_VERSION 29`). Updating upstream is a reviewed port validated by [`vm/cmake/QuickJSUpstreamPin.cmake`](../../../cmake/QuickJSUpstreamPin.cmake), not part of a normal build.
+Current pinned base: **QuickJS-NG `0.18.0`** (`d7215b0ad3fc2c562e8317fd9bca058fd4863804`, `BC_VERSION 29`). Updating upstream is a reviewed port validated by [`vm/cmake/QuickJSUpstreamPin.cmake`](../../../cmake/QuickJSUpstreamPin.cmake), not part of a normal build.
 
 > [!NOTE]
 > Preserve LF line endings (`core.autocrlf=false`) in Git checkouts; source pins and native input receipts are SHA-256 verified.
@@ -140,6 +140,6 @@ python3 -B vm/ci/verify_test262.py --runner build/linux/run-test262 --name linux
   --threads 8 --output build/linux/test262-report.json
 ```
 
-All five Test262 CI cohorts (Linux x86-64, Linux ARM64, Windows MSVC, Windows MinGW, and `PORTABLE`) plus native `MACOS_ARM64` pass with zero new or changed failures across `82,220` cases (`40` inherited upstream failures). See [PRODUCT-BASELINE.md](PRODUCT-BASELINE.md) and [AUDIT-SUMMARY-turbo.13.md](../../benchmarks/turbo.13/AUDIT-SUMMARY-turbo.13.md) for CI, Debugger, and Test262 run links.
+All five Test262 CI cohorts (Linux x86-64, Linux ARM64, Windows MSVC, Windows MinGW, and `PORTABLE`) plus native `MACOS_ARM64` pass with zero new or changed failures across `82,220` cases (`40` inherited upstream failures). See [PRODUCT-BASELINE.md](PRODUCT-BASELINE.md) and [AUDIT-SUMMARY-turbo.1.md](../../benchmarks/turbo.1/AUDIT-SUMMARY-turbo.1.md) for CI, Debugger, and Test262 run links.
 
 Formatting setup and boundary checks: see [FORMAT.md](FORMAT.md).

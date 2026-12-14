@@ -30,7 +30,24 @@ import time
 REPO_ROOT = Path(__file__).resolve().parents[4]
 FORWARD_ORDER = ("turbo", "density", "previous", "ng", "bellard", "node")
 REPORT_ROW_ORDER = ("turbo", "node", "bellard", "ng", "density", "previous")
-UPSTREAM_NG_COMMIT = "7b5f588e0f9b643e2996f291bfc861abeaceddc2"
+
+
+def _read_upstream_pin() -> tuple[str, str]:
+    pin_path = REPO_ROOT / "vm/cmake/QuickJSUpstreamPin.cmake"
+    ver = "0.18.0"
+    rev = "d7215b0ad3fc2c562e8317fd9bca058fd4863804"
+    if pin_path.is_file():
+        text = pin_path.read_text(encoding="utf-8")
+        m_ver = re.search(r'QJS_UPSTREAM_VERSION\s+"([^"]+)"', text)
+        m_rev = re.search(r'QJS_UPSTREAM_REVISION\s+"([^"]+)"', text)
+        if m_ver:
+            ver = m_ver.group(1)
+        if m_rev:
+            rev = m_rev.group(1)
+    return ver, rev
+
+
+UPSTREAM_NG_VERSION, UPSTREAM_NG_COMMIT = _read_upstream_pin()
 V8_CASES = (
     "Richards",
     "DeltaBlue",
@@ -665,32 +682,42 @@ def render_markdown(receipt: dict, json_filename: str = "macos-x86_64.json") -> 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument(
-        "--tag", default="v0.17.0-turbo.13", help="Release cohort tag (e.g. v0.17.0-turbo.13)"
+        "--tag", default="v0.18.0-turbo.1", help="Release cohort tag (e.g. v0.18.0-turbo.1)"
     )
-    ap.add_argument("--prev-tag", default="v0.17.0-turbo.12", help="Previous release tag")
+    ap.add_argument("--prev-tag", default="v0.17.0-turbo.13", help="Previous release tag")
     ap.add_argument(
         "--turbo",
         type=Path,
-        default=REPO_ROOT / "build/macos-x86_64-t13/qjs",
+        default=REPO_ROOT / "build/macos-x86_64-v018/qjs",
         help="Candidate MACOS_X86_64 qjs binary",
     )
-    ap.add_argument("--turbo-commit", default="", help="Full 40-char commit SHA for candidate qjs")
+    ap.add_argument("--turbo-commit", default="", help="Commit SHA for candidate qjs")
     ap.add_argument(
         "--previous",
         type=Path,
-        default=REPO_ROOT / "build/macos-x86_64-t12-tag/qjs",
+        default=REPO_ROOT / "build/macos-x86_64-t13-tag/qjs",
         help="Previous release MACOS_X86_64 qjs binary",
     )
     ap.add_argument(
         "--previous-commit",
-        default="a32861a71375f2dfd7e009936366c55dc5c4cbfa",
-        help="Full 40-char commit SHA for previous release qjs",
+        default="a5fc8c6d",
+        help="Commit SHA for previous release qjs",
     )
     ap.add_argument(
         "--ng",
         type=Path,
-        default=REPO_ROOT / "build/stock-ng-017/qjs",
-        help="Stock QuickJS-NG 0.17.0 qjs binary",
+        default=REPO_ROOT / "build/stock-ng-018/qjs",
+        help=f"Stock QuickJS-NG {UPSTREAM_NG_VERSION} qjs binary",
+    )
+    ap.add_argument(
+        "--ng-version",
+        default=UPSTREAM_NG_VERSION,
+        help=f"Stock QuickJS-NG version label (default: {UPSTREAM_NG_VERSION})",
+    )
+    ap.add_argument(
+        "--ng-commit",
+        default=UPSTREAM_NG_COMMIT,
+        help="Stock QuickJS-NG upstream commit SHA",
     )
     ap.add_argument(
         "--bellard",
@@ -710,7 +737,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument(
         "--ref-receipt",
         type=Path,
-        default=REPO_ROOT / "vm/docs/benchmarks/turbo.12/macos-x86_64.json",
+        default=REPO_ROOT / "vm/docs/benchmarks/turbo.13/macos-x86_64.json",
         help="Reference release receipt for pinned workload & JetStream check fingerprints",
     )
     ap.add_argument("--nsh-turbo", type=Path, default=None, help="Candidate nsh_jscall binary")
@@ -768,8 +795,10 @@ def main(argv: list[str] | None = None) -> int:
         ).strip()
     )
     prev_commit = args.previous_commit.strip()
-    cur_short = args.tag.split("-", 1)[1] if "-" in args.tag else args.tag
-    prev_short = args.prev_tag.split("-", 1)[1] if "-" in args.prev_tag else args.prev_tag
+    ng_version = args.ng_version.strip()
+    ng_commit = args.ng_commit.strip()
+    cur_short = args.tag.lstrip("v")
+    prev_short = args.prev_tag.lstrip("v")
 
     runtime_engines = {
         "turbo": dict(
@@ -813,10 +842,10 @@ def main(argv: list[str] | None = None) -> int:
             binary=sanitize_binary_path(args.ng, REPO_ROOT),
             args=["--std"],
             env={},
-            commit=UPSTREAM_NG_COMMIT,
-            version="0.17.0",
-            label="QuickJS-NG 0.17.0",
-            source=UPSTREAM_NG_COMMIT,
+            commit=ng_commit,
+            version=ng_version,
+            label=f"QuickJS-NG {ng_version}",
+            source=ng_commit,
         ),
         "bellard": dict(
             kind="bellard",
@@ -886,9 +915,9 @@ def main(argv: list[str] | None = None) -> int:
                 "ng",
                 args.nsh_ng,
                 {},
-                UPSTREAM_NG_COMMIT,
-                "0.17.0",
-                "QuickJS-NG 0.17.0",
+                ng_commit,
+                ng_version,
+                f"QuickJS-NG {ng_version}",
             ),
         ]
         for role, path_arg, env_map, commit, ver, lbl in nsh_specs:
@@ -957,7 +986,7 @@ def main(argv: list[str] | None = None) -> int:
                 main=head_commit,
                 base=head_commit,
                 previous=prev_commit,
-                ng=UPSTREAM_NG_COMMIT,
+                ng=ng_commit,
             ),
             workloads=dict(
                 v8=dict(

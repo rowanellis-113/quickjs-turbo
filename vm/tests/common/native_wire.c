@@ -55,7 +55,7 @@ static void roundtrip(JSRuntime *rt, JSContext *ctx, const char *source, const c
         size_t size = 0;
         uint8_t *blob = JS_WriteObject(ctx, &size, original, flags);
         CHECK(blob && size > 5);
-        if (strcmp(JS_GetVersion(), "0.17.0") == 0)
+        if (QJS_VERSION_MAJOR == 0 && QJS_VERSION_MINOR >= 17)
             CHECK(blob[0] == version);
         JS_RunGC(rt);
         /* The failed operations must leave no partial owner or pending error
