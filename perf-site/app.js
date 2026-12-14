@@ -747,6 +747,7 @@ function renderCompilerMemory() {
     cm.receipt?.match(/\/(turbo\.\d+)\//)?.[1] ||
     (DATA.benchmarkCohort || DATA.latestVersion).split("-").pop();
   const ngVer =
+    cm.upstreamVersion ||
     (DATA.benchmarkCohort || "").replace(/^v/, "").split("-turbo.")[0] ||
     DATA.upstream?.version ||
     "0.17.0";
