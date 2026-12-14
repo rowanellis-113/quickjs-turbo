@@ -45,10 +45,10 @@ cmake --build build/turbo --parallel
 | Windows x64 MSVC `/MT` (`fedd99a0`) | 2,215.6 | 38.33 | 135.15 | 204.6 |
 | Windows x64 MinGW (`fedd99a0`) | 2,376.9 | 35.69 | 125.88 | 205.3 |
 | macOS x86-64 (`fedd99a0`, i5-7360U) | 2,108.4 | 44.57 | 145.65 | 186.1 |
-| macOS ARM64 *(Apple M1, `t.13` `4f390cbd` carried forward)* | 3,468.0 | 21.40 | 78.46 | 163.3 |
+| macOS ARM64 (`f2187e99`, Apple M1) | 3,479.1 | 21.38 | 78.38 | 163.4 |
 | WebAssembly `wasm32` *(`fedd99a0`, Node v24 WASI)* | 1,270.0 | 8,440.9 *(total)* | 162.19 *(JS-11)* | 95.2 *(linear)* |
 
-Measured Dec 14, 2026 on pinned CPUs across 7 freshly measured platforms (`fedd99a0`, including Intel macOS x86-64; Apple M1 macOS ARM64 carried forward from identical-VM `v0.17.0-turbo.13`): Linux x86-64 V8-v7 reaches **2,414.4** (**103.8%** of Node `--jitless`, **2.09×** NG `0.18.0`) and JetStream-17 **124.64 ms**; Linux ARM64 V8-v7 hits **1,384.0** (**100.6%** of Node) and micro56 **55.99 ns/op**; Windows x64 MinGW reaches **2,376.9** (**100.0%** of Node) and JetStream-17 **125.88 ms**; macOS x86-64 reaches **2,108.4** (**96.0%** of Node, **2.06×** NG `0.18.0`) and JetStream-17 **145.65 ms** (**-0.18%** vs `t.13`, `5/17` faster than Node); `WASM32_TURBO` hits **1,270.0 / 1,038.0** (Node v24 / Wasmtime 48, `1.37×` NG); and Real-World 100 npm hits **31.64 ms** native (**1.41×** NG, 100/100 verified).
+Measured Dec 14, 2026 on pinned CPUs across all **8** freshly measured platforms (`fedd99a0` / `f2187e99` on official QuickJS-NG `0.18.0`): Linux x86-64 V8-v7 reaches **2,414.4** (**103.8%** of Node `--jitless`, **2.09×** NG `0.18.0`) and JetStream-17 **124.64 ms**; Linux ARM64 V8-v7 hits **1,384.0** (**100.6%** of Node) and micro56 **55.99 ns/op**; Windows x64 MinGW reaches **2,376.9** (**100.0%** of Node) and JetStream-17 **125.88 ms**; macOS x86-64 reaches **2,108.4** (**96.0%** of Node, **2.06×** NG `0.18.0`) and JetStream-17 **145.65 ms** (**-0.18%** vs `t.13`, `5/17` faster than Node); macOS ARM64 (Apple M1) reaches **3,479.1** (**109.5%** of Node, **1.89×** NG `0.18.0`), micro56 **21.38 ns/op** (**1.42×** Node), JetStream-17 **78.38 ms** (**101.15%** of Node, `8/17` wins, `7.2×` lower median RSS), and `nsh_jscall` **54.03 ns/call** (**1.22×** NG, reactive callbacks **-29.0% to -41.2%** vs `NO_SL_FILTER`); `WASM32_TURBO` hits **1,270.0 / 1,038.0** (Node v24 / Wasmtime 48, `1.37×` NG); and Real-World 100 npm hits **31.64 ms** native (**1.41×** NG, 100/100 verified).
 
 ## WebAssembly (`WASM32_TURBO`)
 

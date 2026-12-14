@@ -1,6 +1,6 @@
 # v0.18.0-turbo.1 release benchmarks
 
-Measured December 14, 2026 on `v0.18.0-turbo.1` (`fedd99a0`, pinned to official QuickJS-NG `0.18.0` @ `d7215b0ad3`) across **seven** freshly measured platforms — Linux x86-64, AWS Graviton2 Linux ARM64, Android `arm64-v8a` static Bionic (16 KiB `PT_LOAD`), Windows x64 MSVC `/MT`, Windows x64 MinGW GCC 13.1, Intel macOS x86-64 (`MacBookPro14,1`), and WebAssembly `wasm32-wasi` (Node.js v24 WASI & Wasmtime v48.0.11) — plus the full 100-package Real-World npm corpus (Native Linux + WASI) and 7 freshly measured `nsh_jscall` cohorts. Apple Silicon macOS ARM64 (`4f390cbd`) carries forward its identical-VM `v0.17.0-turbo.13` receipt under [`../turbo.13/`](../turbo.13/) (zero bytes changed in `quickjs.c`, opcodes, atoms, or native ASM backends). Whole-bundle compiler memory and Web Frameworks Orders carry forward their verified `v0.17.0-turbo.9` receipts under [`../turbo.9/`](../turbo.9/). All newly measured cohorts ran strictly sequentially on dedicated pinned CPU cores (or Darwin `THREAD_AFFINITY_POLICY` tag 1 on Intel macOS) with zero concurrent build or benchmark contention. See [Audit & verification summary](AUDIT-SUMMARY-turbo.1.md) for the `v0.18.0-turbo.1` verification matrix.
+Measured December 14, 2026 on `v0.18.0-turbo.1` (`fedd99a0` / `f2187e99`, pinned to official QuickJS-NG `0.18.0` @ `d7215b0ad3`) across all **eight** freshly measured platforms — Linux x86-64, AWS Graviton2 Linux ARM64, Android `arm64-v8a` static Bionic (16 KiB `PT_LOAD`), Windows x64 MSVC `/MT`, Windows x64 MinGW GCC 13.1, Intel macOS x86-64 (`MacBookPro14,1`), Apple Silicon macOS ARM64 (`iMac21,2` M1), and WebAssembly `wasm32-wasi` (Node.js v24 WASI & Wasmtime v48.0.11) — plus the full 100-package Real-World npm corpus (Native Linux + WASI) and all 8 freshly measured `nsh_jscall` cohorts. Whole-bundle compiler memory and Web Frameworks Orders carry forward their verified `v0.17.0-turbo.9` receipts under [`../turbo.9/`](../turbo.9/). All newly measured cohorts ran strictly sequentially on dedicated pinned CPU cores (Darwin `THREAD_AFFINITY_POLICY` tag 1 on Intel macOS; `taskpolicy -a -t 0 -l 0` P-core lock on Apple Silicon) with zero concurrent build or benchmark contention. See [Audit & verification summary](AUDIT-SUMMARY-turbo.1.md) for the `v0.18.0-turbo.1` verification matrix.
 
 | Platform | V8-v7 score ↑ | micro56 ns/op ↓ | JetStream-17 body ms ↓ | V8 peak MiB ↓ |
 | --- | ---: | ---: | ---: | ---: |
@@ -10,7 +10,7 @@ Measured December 14, 2026 on `v0.18.0-turbo.1` (`fedd99a0`, pinned to official 
 | Windows x64 MSVC `/MT` (`fedd99a0`) | 2,215.6 | 38.33 | 135.15 | 204.6 |
 | Windows x64 MinGW (`fedd99a0`) | 2,376.9 | 35.69 | 125.88 | 205.3 |
 | macOS x86-64 (`fedd99a0`, i5-7360U) | 2,108.4 | 44.57 | 145.65 | 186.1 |
-| macOS ARM64 *(Apple M1, `v0.17.0-turbo.13` `4f390cbd` carried forward)* | 3,468.0 | 21.40 | 78.46 | 163.3 |
+| macOS ARM64 (`f2187e99`, Apple M1) | 3,479.1 | 21.38 | 78.38 | 163.4 |
 | WebAssembly `wasm32` *(`fedd99a0`, WASI / Node v24 V8 TurboFan; JetStream-11; linear peak)* | 1,270.0 | 8,440.9 *(total)* | 162.19 *(JS-11)* | 95.2 *(linear)* |
 
 ## Same-host peers on Linux x86-64
@@ -51,10 +51,10 @@ Measures fine-grained reactive JSX / host-driven `JS_Call` hotspots (`leaf_floor
 | Windows x64 MinGW (`WIN_X86_64`) | **96.57** | 90.82 | 125.84 | **+6.33%** | **1.30×** | [md](nsh-jscall-win64-mingw.md) · [json](nsh-jscall-win64-mingw.json) |
 | WebAssembly WASI (Wasmtime 48, `WASM32_TURBO`) | **150.09** | — | 162.41 | — | **1.08×** | [md](nsh-jscall-wasm32-wasi.md) · [json](nsh-jscall-wasm32-wasi.json) |
 | macOS x86-64 (`MACOS_X86_64`, Intel i5-7360U) | **99.06** | 98.19 | 135.77 | **+0.89%** | **1.37×** | [md](nsh-jscall-macos-x86_64.md) · [json](nsh-jscall-macos-x86_64.json) |
-| macOS ARM64 *(carried forward `t.13`, Apple M1)* | **54.13** | — | 65.56 | — | **1.21×** | [md](../turbo.13/macos-arm64.md) · [json](../turbo.13/nsh-jscall-macos-arm64.json) |
+| macOS ARM64 (`MACOS_ARM64`, Apple M1) | **54.03** | — | 65.70 | — | **1.22×** | [md](nsh-jscall-macos-arm64.md) · [json](nsh-jscall-macos-arm64.json) |
 
 Key drivers of the `v0.18.0-turbo.1` release:
-- **Official QuickJS-NG `v0.18.0` base alignment (`d7215b0ad3`)**: bumps `QJS_VERSION_MINOR` to `18`, `JS_GetVersion()` to `"0.18.0"`, CDP `/json/version` to `quickjs-turbo/0.18.0`, and all 515 source/ABI SHA-256 receipts (including `quickjs-018.json`) with zero VM/opcode/ASM regression across all 6 freshly measured non-macOS targets.
+- **Official QuickJS-NG `v0.18.0` base alignment (`d7215b0ad3`)**: bumps `QJS_VERSION_MINOR` to `18`, `JS_GetVersion()` to `"0.18.0"`, CDP `/json/version` to `quickjs-turbo/0.18.0`, and all 515 source/ABI SHA-256 receipts (including `quickjs-018.json`) with zero VM/opcode/ASM regression across all 8 freshly measured targets.
 - **`JS_PurgePropertyIC` lazy `fast_cache_slots` reclamation (#32) & 2026-12-13 daily audit closures (#33)**: reclaims lazy IC cache slots when megamorphic cache is absent, fixes `QJS_PROPERTY_IC_WARMUP` negative wrap and `property_ic_warmup < -1` API validation.
 - **2026-12-14 CDP audit closures & hardening gates (#35)**: side-effect-free `Console.messageAdded` and `Symbol` formatting without phantom `Debugger.paused` exceptions, `uint64_t` overflow guards on `obj:<id>` and `cf:<sid>:<idx>`, idempotent `Runtime.enable`/`Console.enable` ring replay isolation, unified `cdp_send_result_sb`/`cdp_send_event_sb` OOM guards, and fail-closed interrupt method parsing.
 
@@ -82,7 +82,7 @@ Four alternating blocks (`v0.17.0-turbo.9`, `Bellard QuickJS 2026-06-04`, stock 
 - [Windows x64 MSVC `/MT`](win64-msvc.md) · [raw measurements](win64-msvc.json) · [nsh_jscall](nsh-jscall-win64-msvc.md) · [2 MiB matched-stack supplement (`turbo.9`)](../turbo.9/win64-msvc-stack2m.json)
 - [Windows x64 MinGW](win64-mingw.md) · [raw measurements](win64-mingw.json) · [nsh_jscall](nsh-jscall-win64-mingw.md)
 - [macOS x86-64](macos-x86_64.md) · [raw measurements](macos-x86_64.json) · [nsh_jscall](nsh-jscall-macos-x86_64.md) · [nsh_jscall raw](nsh-jscall-macos-x86_64.json)
-- [macOS ARM64 (`v0.17.0-turbo.13` carried forward)](../turbo.13/macos-arm64.md) · [raw measurements](../turbo.13/macos-arm64.json) · [nsh_jscall raw](../turbo.13/nsh-jscall-macos-arm64.json)
+- [macOS ARM64](macos-arm64.md) · [raw measurements](macos-arm64.json) · [nsh_jscall](nsh-jscall-macos-arm64.md) · [nsh_jscall raw](nsh-jscall-macos-arm64.json)
 - [WebAssembly wasm32 (WASI)](wasm32-wasi.md) · [raw measurements](wasm32-wasi.json) · [nsh_jscall](nsh-jscall-wasm32-wasi.md)
 - [Real-World 100 npm Packages (Native + WASI)](realworld-npm100.md)
 - [Whole-bundle compiler memory raw measurements (`turbo.9` baseline)](../turbo.9/compiler-memory-bundles.json)
