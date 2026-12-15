@@ -1,0 +1,538 @@
+{
+  "schema": 1,
+  "platform": "wasm32-wasi",
+  "backend": "WASM32_TURBO",
+  "base_release_tag": "v0.18.0-turbo.1",
+  "cohort": "v0.18.0-turbo.2",
+  "tag": "v0.18.0-turbo.2",
+  "source_commit": "4581f664",
+  "date": "2026-12-15",
+  "toolchain": "wasi-sdk-34 Clang 23.1.0 -O3 -DNDEBUG (-Wl,-z,stack-size=2097152)",
+  "excludes_node_jitless": true,
+  "engines": {
+    "turbo": {
+      "label": "QuickJS-Turbo WASM32_TURBO",
+      "backend": "WASM32_TURBO"
+    },
+    "portable": {
+      "label": "QuickJS-Turbo PORTABLE",
+      "backend": "PORTABLE"
+    },
+    "bellard": {
+      "label": "Bellard QuickJS 2026-06-04",
+      "version": "2026-06-04",
+      "notes": "Minimal WASI host runner (excludes quickjs-libc, repl, standalone)"
+    },
+    "ng": {
+      "label": "QuickJS-NG 0.18.0",
+      "version": "0.18.0"
+    }
+  },
+  "primary_runtime": "node_v24",
+  "runtimes": {
+    "node_v24": {
+      "label": "Node.js v24.13.0 (V8 TurboFan, zero CLI flags)",
+      "micro56_total_ns": {
+        "ng": 11201.5,
+        "bellard": 14720.8,
+        "portable": 8863.8,
+        "turbo": 8484.2
+      },
+      "v8": {
+        "turbo_runs": [
+          1275.0,
+          1278.0,
+          1266.0
+        ],
+        "scores": {
+          "ng": 916.0,
+          "bellard": 919.0,
+          "portable": 1200.0,
+          "turbo": 1275.0
+        },
+        "cases": {
+          "ng": {
+            "Richards": 606.0,
+            "DeltaBlue": 688.0,
+            "Crypto": 626.0,
+            "RayTrace": 1031.0,
+            "EarleyBoyer": 1515.0,
+            "RegExp": 320.0,
+            "Splay": 2608.0,
+            "NavierStokes": 1506.0
+          },
+          "bellard": {
+            "Richards": 685.0,
+            "DeltaBlue": 762.0,
+            "Crypto": 633.0,
+            "RayTrace": 1149.0,
+            "EarleyBoyer": 993.0,
+            "RegExp": 401.0,
+            "Splay": 2958.0,
+            "NavierStokes": 1176.0
+          },
+          "portable": {
+            "Richards": 663.0,
+            "DeltaBlue": 758.0,
+            "Crypto": 594.0,
+            "RayTrace": 1162.0,
+            "EarleyBoyer": 1848.0,
+            "RegExp": 1481.0,
+            "Splay": 3167.0,
+            "NavierStokes": 1452.0
+          },
+          "turbo": {
+            "Richards": 744.0,
+            "DeltaBlue": 746.0,
+            "Crypto": 648.0,
+            "RayTrace": 1176.0,
+            "EarleyBoyer": 2015.0,
+            "RegExp": 1486.0,
+            "Splay": 3549.0,
+            "NavierStokes": 1609.0
+          }
+        }
+      },
+      "jetstream11": {
+        "geomean_ms": {
+          "ng": 229.68,
+          "bellard": 215.09,
+          "portable": 169.9,
+          "turbo": 163.56
+        },
+        "cases": {
+          "ng": {
+            "Air": 86.58,
+            "Babylon": 125.81,
+            "cdjs": 651.89,
+            "FlightPlanner": 81.44,
+            "pdfjs": 389.38,
+            "typescript-octane": 3107.66,
+            "json-parse-inspector": 104.36,
+            "json-stringify-inspector": 168.25,
+            "lazy-collections": 105.03,
+            "js-tokens": 218.84,
+            "bigint-noble-ed25519": 332.24
+          },
+          "bellard": {
+            "Air": 79.49,
+            "Babylon": 119.75,
+            "cdjs": 599.34,
+            "FlightPlanner": 69.66,
+            "pdfjs": 364.21,
+            "typescript-octane": 3784.63,
+            "json-parse-inspector": 107.57,
+            "json-stringify-inspector": 121.22,
+            "lazy-collections": 108.67,
+            "js-tokens": 184.22,
+            "bigint-noble-ed25519": 318.81
+          },
+          "portable": {
+            "Air": 85.87,
+            "Babylon": 112.86,
+            "cdjs": 580.88,
+            "FlightPlanner": 65.98,
+            "pdfjs": 369.54,
+            "typescript-octane": 3326.57,
+            "json-parse-inspector": 101.28,
+            "json-stringify-inspector": 21.01,
+            "lazy-collections": 92.39,
+            "js-tokens": 145.08,
+            "bigint-noble-ed25519": 261.53
+          },
+          "turbo": {
+            "Air": 75.2,
+            "Babylon": 105.6,
+            "cdjs": 542.62,
+            "FlightPlanner": 63.91,
+            "pdfjs": 348.56,
+            "typescript-octane": 3166.66,
+            "json-parse-inspector": 101.32,
+            "json-stringify-inspector": 21.12,
+            "lazy-collections": 100.47,
+            "js-tokens": 132.96,
+            "bigint-noble-ed25519": 257.84
+          }
+        }
+      }
+    },
+    "wasmtime_48": {
+      "label": "Wasmtime v48.0.11 (Cranelift AOT/JIT)",
+      "micro56_total_ns": {
+        "ng": 12675.5,
+        "bellard": 15603.9,
+        "portable": 10283.9,
+        "turbo": 9066.6
+      },
+      "v8": {
+        "turbo_runs": [
+          1042.0,
+          1042.0,
+          1051.0
+        ],
+        "scores": {
+          "ng": 754.0,
+          "bellard": 798.0,
+          "portable": 947.0,
+          "turbo": 1042.0
+        },
+        "cases": {
+          "ng": {
+            "Richards": 546.0,
+            "DeltaBlue": 651.0,
+            "Crypto": 491.0,
+            "RayTrace": 923.0,
+            "EarleyBoyer": 1366.0,
+            "RegExp": 218.0,
+            "Splay": 2356.0,
+            "NavierStokes": 974.0
+          },
+          "bellard": {
+            "Richards": 524.0,
+            "DeltaBlue": 662.0,
+            "Crypto": 520.0,
+            "RayTrace": 973.0,
+            "EarleyBoyer": 1426.0,
+            "RegExp": 280.0,
+            "Splay": 2513.0,
+            "NavierStokes": 957.0
+          },
+          "portable": {
+            "Richards": 462.0,
+            "DeltaBlue": 586.0,
+            "Crypto": 487.0,
+            "RayTrace": 941.0,
+            "EarleyBoyer": 1555.0,
+            "RegExp": 1253.0,
+            "Splay": 2722.0,
+            "NavierStokes": 1018.0
+          },
+          "turbo": {
+            "Richards": 553.0,
+            "DeltaBlue": 621.0,
+            "Crypto": 572.0,
+            "RayTrace": 989.0,
+            "EarleyBoyer": 1729.0,
+            "RegExp": 1287.0,
+            "Splay": 3126.0,
+            "NavierStokes": 1065.0
+          }
+        }
+      },
+      "jetstream11": {
+        "geomean_ms": {
+          "ng": 259.67,
+          "bellard": 244.95,
+          "portable": 193.53,
+          "turbo": 179.36
+        },
+        "cases": {
+          "ng": {
+            "Air": 92.9,
+            "Babylon": 136.2,
+            "cdjs": 734.65,
+            "FlightPlanner": 86.8,
+            "pdfjs": 449.23,
+            "typescript-octane": 3444.05,
+            "json-parse-inspector": 121.35,
+            "json-stringify-inspector": 193.06,
+            "lazy-collections": 123.01,
+            "js-tokens": 270.37,
+            "bigint-noble-ed25519": 372.09
+          },
+          "bellard": {
+            "Air": 87.36,
+            "Babylon": 139.8,
+            "cdjs": 710.84,
+            "FlightPlanner": 76.07,
+            "pdfjs": 435.76,
+            "typescript-octane": 3445.23,
+            "json-parse-inspector": 121.83,
+            "json-stringify-inspector": 141.33,
+            "lazy-collections": 132.2,
+            "js-tokens": 233.37,
+            "bigint-noble-ed25519": 361.63
+          },
+          "portable": {
+            "Air": 73.73,
+            "Babylon": 127.13,
+            "cdjs": 685.54,
+            "FlightPlanner": 62.7,
+            "pdfjs": 435.51,
+            "typescript-octane": 3711.4,
+            "json-parse-inspector": 119.18,
+            "json-stringify-inspector": 28.22,
+            "lazy-collections": 117.06,
+            "js-tokens": 189.98,
+            "bigint-noble-ed25519": 292.83
+          },
+          "turbo": {
+            "Air": 62.66,
+            "Babylon": 114.85,
+            "cdjs": 633.13,
+            "FlightPlanner": 58.65,
+            "pdfjs": 394.02,
+            "typescript-octane": 3370.99,
+            "json-parse-inspector": 117.19,
+            "json-stringify-inspector": 27.62,
+            "lazy-collections": 112.59,
+            "js-tokens": 167.89,
+            "bigint-noble-ed25519": 284.54
+          }
+        }
+      }
+    }
+  },
+  "binary_size_pipeline": {
+    "compiler": "wasi-sdk-34 clang 23.1.0-wasi-sdk -O3 -DNDEBUG -Wl,-z,stack-size=1048576",
+    "strip": "llvm-strip (wasi-sdk-34)",
+    "wasm_opt": "wasm-opt --all-features -Oz (Binaryen 134)",
+    "gzip": "GNU gzip 1.12 -n -9"
+  },
+  "binary_size": {
+    "turbo": {
+      "raw_bytes": 2065416,
+      "raw_kib": 2017.0,
+      "raw_sha256": "2e646af918a3052c7b4afb3ca565676a7a336df426ff2324d68f5cd7ee05b635",
+      "stripped_bytes": 1623705,
+      "stripped_kib": 1585.6,
+      "stripped_sha256": "92d568a9f5c6de144147308c3821b9dd11581b17feacfdc58ccbcbd1f00b04e9",
+      "code_kib": 1375.3,
+      "data_kib": 205.5,
+      "gzip9_bytes": 559106,
+      "gzip9_kib": 546.0,
+      "gzip9_sha256": "30636badff873927e59df1317762406d39678360258fd0d0d5846f99b79c4d77",
+      "opt_oz_bytes": 1484287,
+      "opt_oz_kib": 1449.5,
+      "opt_oz_sha256": "63cade8dd5d9b5fbb55ae1772bb7ffcaa56dd35583e5935fe4a5e8b509dcf019",
+      "opt_oz_gzip9_bytes": 535185,
+      "opt_oz_gzip9_kib": 522.6,
+      "opt_oz_gzip9_sha256": "5aa25ae0fe9f1308f917d06a1088c6f0edaf2888b91d8cebd1bb816a18800606",
+      "init_pages": 40,
+      "init_kib": 2560
+    },
+    "portable": {
+      "raw_bytes": 1981148,
+      "raw_kib": 1934.7,
+      "raw_sha256": "cbcf9de59284aff4c616c016e47a8d0685f3ccb431719ffbc108cb942f20576f",
+      "stripped_bytes": 1540553,
+      "stripped_kib": 1504.4,
+      "stripped_sha256": "4a624e6f679b7a76f0c71a296b192a1e64414f2951b752c15f5b06c1c5e191b1",
+      "code_kib": 1294.2,
+      "data_kib": 205.4,
+      "gzip9_bytes": 541513,
+      "gzip9_kib": 528.8,
+      "gzip9_sha256": "9def090f1672aa88a0d51c7c63d22c3a8e5ae3ec62cdd66c849bf3670fcec7d6",
+      "opt_oz_bytes": 1406560,
+      "opt_oz_kib": 1373.6,
+      "opt_oz_sha256": "45641af72790ecc66d132087269465f48975a414707876cd15b9496b7a54b55c",
+      "opt_oz_gzip9_bytes": 519529,
+      "opt_oz_gzip9_kib": 507.4,
+      "opt_oz_gzip9_sha256": "ada9c636703db40ca9af90fa15831b38d93d0f9b03e2b5f4dc0d87410a0a2f0f",
+      "init_pages": 36,
+      "init_kib": 2304
+    },
+    "ng": {
+      "raw_bytes": 1610107,
+      "raw_kib": 1572.4,
+      "raw_sha256": "8cf21cb6bbb16fdcadfba1ecd489056e81aa95c895ac2d9f334948963b0ad8d1",
+      "stripped_bytes": 1179501,
+      "stripped_kib": 1151.9,
+      "stripped_sha256": "0f8c5da3feea0fa7d93ad8b4b8d262d9a7ce3a153971c8df332d8d54cf955528",
+      "code_kib": 1015.8,
+      "data_kib": 131.6,
+      "gzip9_bytes": 409267,
+      "gzip9_kib": 399.7,
+      "gzip9_sha256": "9facb63bfa265a1a052d66fde08927c855e926ca1f96385d451fbfc0e8d6dd98",
+      "opt_oz_bytes": 1064743,
+      "opt_oz_kib": 1039.8,
+      "opt_oz_sha256": "daa7910c4be6d071bd4a6bf54b94c2b0688e9b710f27f2f8b26cc694ce8e31cc",
+      "opt_oz_gzip9_bytes": 390993,
+      "opt_oz_gzip9_kib": 381.8,
+      "opt_oz_gzip9_sha256": "95e04c0c93c44b1e2b1ea8c90658fa216b4967115828301193b9e1a0bd77e82f",
+      "init_pages": 35,
+      "init_kib": 2240
+    },
+    "bellard": {
+      "raw_bytes": 1368814,
+      "raw_kib": 1336.7,
+      "raw_sha256": "a2676a0e70b9bacadc634bd9437e70d9667742d2dab9e8d330cb3881a64ad5b9",
+      "stripped_bytes": 994132,
+      "stripped_kib": 970.8,
+      "stripped_sha256": "001e8ae4ac563b6fc7135dc0e5f90cc6a8c2cda17766c16466810decd34a3abb",
+      "code_kib": 875.5,
+      "data_kib": 92.0,
+      "gzip9_bytes": 337588,
+      "gzip9_kib": 329.7,
+      "gzip9_sha256": "ebf02d0ed82d5157251e7ce586844803e9e255db70e3beb1a64e395f6dc55967",
+      "opt_oz_bytes": 907407,
+      "opt_oz_kib": 886.1,
+      "opt_oz_sha256": "b85a62c67f47b2ae3f463a3092d2db5b2da08b044e35f61059447a7f582f626b",
+      "opt_oz_gzip9_bytes": 324543,
+      "opt_oz_gzip9_kib": 316.9,
+      "opt_oz_gzip9_sha256": "94726a562b70dce0003cdf9e3b0b9a66a380d694f0507fce497a7f633735bb66",
+      "init_pages": 34,
+      "init_kib": 2176
+    }
+  },
+  "memory": {
+    "wasm_linear_peak_pages": {
+      "startup": {
+        "turbo": 42,
+        "portable": 38,
+        "ng": 37,
+        "bellard": 36
+      },
+      "V8-v7": {
+        "turbo": 1524,
+        "portable": 1520,
+        "ng": 1517,
+        "bellard": 2045
+      },
+      "Air": {
+        "turbo": 79,
+        "portable": 75,
+        "ng": 66,
+        "bellard": 91
+      },
+      "cdjs": {
+        "turbo": 73,
+        "portable": 69,
+        "ng": 64,
+        "bellard": 934
+      },
+      "pdfjs": {
+        "turbo": 208,
+        "portable": 204,
+        "ng": 211,
+        "bellard": 208
+      },
+      "typescript-octane": {
+        "turbo": 1192,
+        "portable": 1188,
+        "ng": 1050,
+        "bellard": 2080
+      },
+      "json-parse-inspector": {
+        "turbo": 1134,
+        "portable": 1130,
+        "ng": 1280,
+        "bellard": 1086
+      },
+      "bigint-noble-ed25519": {
+        "turbo": 111,
+        "portable": 107,
+        "ng": 139,
+        "bellard": 144
+      }
+    },
+    "wasm_linear_peak_mib": {
+      "startup": {
+        "turbo": 2.62,
+        "portable": 2.38,
+        "ng": 2.31,
+        "bellard": 2.25
+      },
+      "V8-v7": {
+        "turbo": 95.25,
+        "portable": 95.0,
+        "ng": 94.81,
+        "bellard": 127.81
+      },
+      "Air": {
+        "turbo": 4.94,
+        "portable": 4.69,
+        "ng": 4.12,
+        "bellard": 5.69
+      },
+      "cdjs": {
+        "turbo": 4.56,
+        "portable": 4.31,
+        "ng": 4.0,
+        "bellard": 58.38
+      },
+      "pdfjs": {
+        "turbo": 13.0,
+        "portable": 12.75,
+        "ng": 13.19,
+        "bellard": 13.0
+      },
+      "typescript-octane": {
+        "turbo": 74.5,
+        "portable": 74.25,
+        "ng": 65.62,
+        "bellard": 130.0
+      },
+      "json-parse-inspector": {
+        "turbo": 70.88,
+        "portable": 70.62,
+        "ng": 80.0,
+        "bellard": 67.88
+      },
+      "bigint-noble-ed25519": {
+        "turbo": 6.94,
+        "portable": 6.69,
+        "ng": 8.69,
+        "bellard": 9.0
+      }
+    },
+    "wasmtime_peak_rss_mib": {
+      "startup": {
+        "turbo": 25.12,
+        "portable": 22.0,
+        "ng": 20.38,
+        "bellard": 19.5
+      },
+      "V8-v7": {
+        "turbo": 113.38,
+        "portable": 113.21,
+        "ng": 112.49,
+        "bellard": 144.9
+      },
+      "Air": {
+        "turbo": 23.18,
+        "portable": 23.07,
+        "ng": 21.61,
+        "bellard": 22.46
+      },
+      "cdjs": {
+        "turbo": 22.32,
+        "portable": 22.57,
+        "ng": 21.05,
+        "bellard": 75.27
+      },
+      "pdfjs": {
+        "turbo": 30.97,
+        "portable": 30.53,
+        "ng": 30.94,
+        "bellard": 29.98
+      },
+      "typescript-octane": {
+        "turbo": 92.7,
+        "portable": 92.57,
+        "ng": 229.4,
+        "bellard": 146.79
+      },
+      "json-parse-inspector": {
+        "turbo": 88.64,
+        "portable": 88.18,
+        "ng": 93.84,
+        "bellard": 83.76
+      },
+      "bigint-noble-ed25519": {
+        "turbo": 24.73,
+        "portable": 24.89,
+        "ng": 26.1,
+        "bellard": 25.76
+      }
+    }
+  },
+  "hot_loop_metrics": {
+    "release_cli_sha256": "2e646af918a3052c7b4afb3ca565676a7a336df426ff2324d68f5cd7ee05b635",
+    "wat_lines": 20455,
+    "stack_pointer_refs": 0,
+    "direct_calls": 175,
+    "indirect_calls": 1,
+    "call_instructions": 176
+  }
+}

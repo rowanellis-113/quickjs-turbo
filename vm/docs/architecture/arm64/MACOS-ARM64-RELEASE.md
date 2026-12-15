@@ -47,6 +47,23 @@ python3 vm/tests/arm64/test_macos_arm64_config.py \
 
 `vm/tools/arm64/macos/` translates the generated AArch64 VM and C overlays to Darwin AAPCS64 and Mach-O. The native VM and CVM occupy 128-byte-aligned `__TEXT,__qjs_vm` and `__TEXT,__qjs_cvm` sections. The CLI uses an `ld64` order file tracked as a link dependency, and the SDK retains native unwind information.
 
+## `v0.18.0-turbo.2` 6-Role Peer & `nsh_jscall` Receipt (2026-12-15, `4581f664`)
+
+Built on official QuickJS-NG `v0.18.0` (`d7215b0ad3`) with Hybrid GC Wave G1 (#37), opt-in GUI Frame-Budget GC Scheduler Wave G1.5 (#38), and 2026-12-15 audit closures (`274/274` CTest including `HYBRID_GC_WAVE1_PASS` and `GC_FRAME_SCHEDULER_PASS`), a full 6-engine same-session receipt including `v0.18.0-turbo.1` (`c77992b4`) on Apple M1 (`iMac21,2`, Darwin 25.5.0, Apple Clang 14.0.3, `caffeinate -ims` + `taskpolicy -a -t 0 -l 0` P-core lock) recorded:
+
+| Suite | Turbo 0.18-t.2 | Turbo 0.18-t.1 | Density | Node `--jitless` | Bellard `-O3` | Stock NG 0.18.0 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| V8-v7 score (4 blocks) ↑ | **3,462.1** | 3,467.4 | 3,458.3 | 3,176.2 | 2,079.1 | 1,845.3 |
+| V8-v7 peak MiB ↓ | **163.5** | 163.4 | 163.4 | 321.4 | 152.4 | 161.0 |
+| micro56 ns/op (6 blocks) ↓ | **21.57** | 21.39 | 21.58 | 30.33 | 37.42 | 38.15 |
+| JetStream-17 body ms ↓ | **78.74** | 78.51 | 78.84 | 79.40 | 120.61 | 131.24 |
+| JetStream-17 cold ms ↓ | **80.63** | 80.23 | 81.40 | 84.88 | 120.32 | 131.75 |
+| JetStream-17 median MiB ↓ | **10.45** | 10.20 | 10.01 | 73.48 | 9.91 | 10.39 |
+
+- **vs same-session `v0.18.0-turbo.1` (`c77992b4`)**: **`EarleyBoyer` +1.48%** (`4,794.9 → 4,865.9`), `Air` −0.81%, `cdjs` −0.57%, `typescript-octane` −0.49%, and `nsh_jscall` geomean **−0.6%** (`54.15 → 53.80 ns/call`), with default-OFF Wave G1.5 overhead within noise across V8-v7 (−0.15%) and JetStream-17 (+0.29%).
+- **vs Node `v20.10.0 --jitless`**: **+9.0%** V8-v7 (`5/8`) · **1.41×** micro56 · **100.84%** JS-17 warm (`78.74` vs `79.40 ms`, `8/17` wins) · **+5.3%** JS-17 cold · **2.0×** lower V8 peak RSS and **7.0×** lower median JetStream peak RSS (`10.45` vs `73.48 MiB`).
+- **C→JS Root Call (`nsh_jscall`, 6 alternating blocks, median ns/call)**: geomean **53.80 ns** (**−20.0%** vs `NO_SL_FILTER` `67.22 ns`, **1.22×** NG `0.18.0` `65.88 ns`) — `reactive_thunk` **107.00 ns** (**−41.3%** vs `NO_SL`, **1.45×** NG), `prop_getter_thunk` **155.70 ns** (**−36.0%**, **1.18×** NG), `mount_component` **306.50 ns** (**−29.1%**, **1.74×** NG), while `js_loop_closure_leaf` reaches **15.60 ns** (**−27.8%** vs `NO_MIN_FRAME` `21.60 ns`, **1.71×** NG).
+
 ## `v0.18.0-turbo.1` 5-Role Peer & `nsh_jscall` Receipt (2026-12-14, `f2187e99`)
 
 Aligned to official QuickJS-NG `v0.18.0` (`d7215b0ad3`) with PR #32–#35 hardening, a full same-host receipt (Apple M1 `iMac21,2`, Darwin 25.5.0, Apple Clang 14.0.3, `caffeinate -ims` + `taskpolicy -a -t 0 -l 0` P-core lock) recorded:
@@ -134,5 +151,5 @@ Built on an Apple M1 Pro running macOS 27.2.1 with Apple Clang 21:
 
 A separate six-block `micro56` check compared direct loading (`20.785` vs `36.465 ns/op`, `1.754×`) and `std.loadScript` (`21.197` vs `37.506 ns/op`, `1.769×`). Peak RSS and post-GC compiler heap measurements are in [macos-arm64-memory.md](../../benchmarks/turbo.8/macos-arm64-memory.md).
 
-- Full `v0.18.0-turbo.1` receipt, per-workload tables, and `nsh_jscall`: [macos-arm64.md](../../benchmarks/turbo.1/macos-arm64.md) · [nsh-jscall-macos-arm64.md](../../benchmarks/turbo.1/nsh-jscall-macos-arm64.md) (previous `turbo.13`: [macos-arm64.md](../../benchmarks/turbo.13/macos-arm64.md))
+- Full `v0.18.0-turbo.2` receipt, per-workload tables, and `nsh_jscall`: [macos-arm64.md](../../benchmarks/turbo.2/macos-arm64.md) · [nsh-jscall-macos-arm64.md](../../benchmarks/turbo.2/nsh-jscall-macos-arm64.md) (previous `turbo.1`: [macos-arm64.md](../../benchmarks/turbo.1/macos-arm64.md))
 - Apple CMake & iOS/iPadOS integration: [APPLE-CMAKE.md](../common/APPLE-CMAKE.md)

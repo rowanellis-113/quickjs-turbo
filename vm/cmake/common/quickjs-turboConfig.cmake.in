@@ -1,0 +1,10 @@
+@PACKAGE_INIT@
+
+if(@QJS_EXPORT_TURBO_NEEDS_THREADS@)
+    include(CMakeFindDependencyMacro)
+    find_dependency(Threads)
+endif()
+
+include("${CMAKE_CURRENT_LIST_DIR}/quickjs-turboTargets.cmake")
+
+check_required_components(quickjs-turbo)

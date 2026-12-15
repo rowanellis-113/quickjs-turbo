@@ -7,6 +7,7 @@
 #ifdef NDEBUG
 #undef NDEBUG
 #endif
+#include "quickjs-turbo.h"
 #include "quickjs.h"
 #include <assert.h>
 #include <stdbool.h>
@@ -66,13 +67,23 @@ static int32_t eval_int32(JSContext *ctx, const char *code, const char *filename
     return out;
 }
 
+static bool is_partial_hybrid_gc_active(JSRuntime *rt)
+{
+    QJSTurboInfo info = {0};
+    assert(QJS_GetTurboInfo(rt, &info) == 0);
+    return info.hybrid_gc_compiled && getenv("QJS_DISABLE_HYBRID_GC") == NULL &&
+           getenv("QJS_DISABLE_PARTIAL_CYCLE") == NULL;
+}
+
 /* --- Test 1 (G1.1): Tight malloc_limit must not Zeno-spin or prematurely OOM --- */
 static void test_g1_1_memory_limit_zeno_and_cyclic_reclaim(void)
 {
-    /* Subtest A: Allocating live data against a tight limit must hit OOM cleanly. */
+    /* Subtest A: Allocating live data against a tight limit must hit OOM cleanly
+     * and back off threshold after zero-reclaim saturation (no Zeno Full-GC spin). */
     {
         JSRuntime *rt = JS_NewRuntime();
         assert(rt != NULL);
+        const bool partial_hybrid_active = is_partial_hybrid_gc_active(rt);
         JSContext *ctx = JS_NewContext(rt);
         assert(ctx != NULL);
 
@@ -81,6 +92,14 @@ static void test_g1_1_memory_limit_zeno_and_cyclic_reclaim(void)
                           "for (let i = 0; i < " WAVE1_LIVE_INIT_COUNT "; i++) {"
                           "  globalThis.__live.push({ a: i, b: i + 1, c: i + 2, d: i + 3 });"
                           "}"
+                          "globalThis.__retryOom = function() {"
+                          "  let c = 0, head = null;"
+                          "  for (let i = 0; i < 50000; i++) {"
+                          "    try { head = { next: head, x: i }; }"
+                          "    catch (e) { c++; if (c >= 200) break; }"
+                          "  }"
+                          "  return c;"
+                          "};"
                           "globalThis.__live.length;",
                           "g1_1_live_init.js") == atoi(WAVE1_LIVE_INIT_COUNT));
         JS_RunGC(rt);
@@ -89,16 +108,31 @@ static void test_g1_1_memory_limit_zeno_and_cyclic_reclaim(void)
         JS_ComputeMemoryUsage(rt, &mem);
         size_t tight_limit = (size_t)mem.malloc_size + (96u * 1024u);
         JS_SetMemoryLimit(rt, tight_limit);
+        if (partial_hybrid_active) {
+            assert(JS_GetGCThreshold(rt) < tight_limit);
+        }
 
-        JSValue res = eval_val(ctx,
-                               "for (let i = 0; i < 50000; i++) {"
-                               "  globalThis.__live.push({ x: i, y: i * 2 });"
-                               "}"
-                               "1;",
-                               "g1_1_oom_live.js");
-        assert(JS_IsException(res));
-        JSValue exc = JS_GetException(ctx);
-        JS_FreeValue(ctx, exc);
+        JSValue global = JS_GetGlobalObject(ctx);
+        JSValue fn = JS_GetPropertyStr(ctx, global, "__retryOom");
+        JSValue res = JS_Call(ctx, fn, JS_UNDEFINED, 0, NULL);
+        JS_FreeValue(ctx, fn);
+        JS_FreeValue(ctx, global);
+        if (JS_IsException(res)) {
+            JSValue exc = JS_GetException(ctx);
+            JS_FreeValue(ctx, exc);
+        } else {
+            int32_t caught = 0;
+            assert(JS_ToInt32(ctx, &caught, res) == 0);
+            JS_FreeValue(ctx, res);
+            assert(caught > 0);
+        }
+#ifndef FORCE_GC_AT_MALLOC
+        /* Repeated try/catch allocation retries after zero-reclaim saturation must back off
+         * malloc_gc_threshold >= tight_limit rather than Zeno-spinning Full GC on every catch. */
+        if (partial_hybrid_active) {
+            assert(JS_GetGCThreshold(rt) >= tight_limit);
+        }
+#endif
 
         JS_SetMemoryLimit(rt, (size_t)-1);
         JS_FreeContext(ctx);
@@ -149,6 +183,55 @@ static void test_g1_1_memory_limit_zeno_and_cyclic_reclaim(void)
 
         JS_SetMemoryLimit(rt, (size_t)-1);
         JS_FreeContext(ctx);
+        JS_FreeRuntime(rt);
+    }
+
+    /* Subtest C (QJT-1215-03): Tight memory limit in (after + 32 KiB, 1.5 * after]
+     * (e.g. 1.25x resident heap) must still clamp malloc_gc_threshold below malloc_limit
+     * so cyclic garbage triggers GC instead of prematurely hitting OOM. Only active when
+     * Partial Hybrid GC is enabled (stock QuickJS-NG keeps 1.5x threshold on JS_SetMemoryLimit). */
+    {
+        JSRuntime *rt = JS_NewRuntime();
+        assert(rt != NULL);
+        if (is_partial_hybrid_gc_active(rt)) {
+            JSContext *ctx = JS_NewContext(rt);
+            assert(ctx != NULL);
+
+            assert(
+                eval_int32(ctx,
+                           "globalThis.__tightBase = [];"
+                           "for (let i = 0; i < " WAVE1_LIVE_INIT_COUNT "; i++) {"
+                           "  globalThis.__tightBase.push({ a: i, b: i + 1, c: i + 2, d: i + 3 });"
+                           "}"
+                           "globalThis.__tightBase.length;",
+                           "g1_1_tight_init.js") == atoi(WAVE1_LIVE_INIT_COUNT));
+            JS_RunGC(rt);
+
+            JSMemoryUsage mem;
+            JS_ComputeMemoryUsage(rt, &mem);
+            size_t after = (size_t)mem.malloc_size;
+            /* 1.25x resident heap: strictly <= 1.5 * after, and > after + 32 KiB on normal runs. */
+            size_t tight_limit = after + (after >> 2);
+            if (tight_limit <= after + (64u * 1024u))
+                tight_limit = after + (64u * 1024u);
+            JS_SetMemoryLimit(rt, tight_limit);
+            assert(JS_GetGCThreshold(rt) < tight_limit);
+
+            int32_t ok = eval_int32(ctx,
+                                    "let n = 0;"
+                                    "for (let i = 0; i < " WAVE1_CYC_CHURN_COUNT "; i++) {"
+                                    "  const a = { i, tag: 'tight' };"
+                                    "  const b = { peer: a, arr: [i, a] };"
+                                    "  a.peer = b;"
+                                    "  n++;"
+                                    "}"
+                                    "n;",
+                                    "g1_1_tight_cyc_reclaim.js");
+            assert(ok == atoi(WAVE1_CYC_CHURN_COUNT));
+
+            JS_SetMemoryLimit(rt, (size_t)-1);
+            JS_FreeContext(ctx);
+        }
         JS_FreeRuntime(rt);
     }
 }

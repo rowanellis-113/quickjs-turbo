@@ -1,0 +1,101 @@
+{
+  "schema": 1,
+  "suite": "nsh_jscall",
+  "platform": "win64-mingw",
+  "tag": "v0.18.0-turbo.2",
+  "host": "Ryzen 3 3300X · MinGW GCC 13.1 · CPU 2",
+  "date": "2026-12-15",
+  "cpu": 2,
+  "blocks": 5,
+  "source_commit": "4581f664",
+  "engines": {
+    "turbo": {
+      "label": "QuickJS-Turbo (0.18.0-turbo.2)",
+      "backend": "WIN_X86_64",
+      "commit": "4581f664",
+      "sha256": "2ce1ad04e4307a398b96b67e6a8c13c2de7f137bb723edfb14b8027cbf0eacfd",
+      "bytes": 2437576
+    },
+    "previous": {
+      "label": "QuickJS-Turbo (0.18.0-turbo.1)",
+      "backend": "WIN_X86_64",
+      "commit": "c77992bd",
+      "sha256": "b8b4ce2563d0a22faa1b85037fbb8b96bb513549fea7008b09283ef82e9b4652",
+      "bytes": 2406393
+    },
+    "ng": {
+      "label": "QuickJS-NG 0.18.0",
+      "backend": "STOCK",
+      "commit": "d7215b0ad3fc2c562e8317fd9bca058fd4863804",
+      "sha256": "39e4fa344c98f4a34315c4245b6e2512efaaa7ef9f40b62e9ebd37953e2d1fff",
+      "bytes": 1406648
+    }
+  },
+  "cases": [
+    "leaf_floor",
+    "closure_leaf",
+    "js_loop_closure_leaf",
+    "reactive_thunk",
+    "prop_getter_thunk",
+    "mount_component"
+  ],
+  "summary": {
+    "turbo": {
+      "median_geomean_ns": 88.37,
+      "geomean_of_case_medians_ns": 88.3,
+      "runs_geomean_ns": [
+        88.58,
+        88.35,
+        88.46,
+        88.12,
+        88.37
+      ],
+      "cases": {
+        "leaf_floor": 23.2,
+        "closure_leaf": 24.3,
+        "js_loop_closure_leaf": 22.4,
+        "reactive_thunk": 207.0,
+        "prop_getter_thunk": 291.2,
+        "mount_component": 622.8
+      }
+    },
+    "previous": {
+      "median_geomean_ns": 96.58,
+      "geomean_of_case_medians_ns": 96.12,
+      "runs_geomean_ns": [
+        95.88,
+        95.79,
+        96.58,
+        98.01,
+        97.87
+      ],
+      "cases": {
+        "leaf_floor": 29.7,
+        "closure_leaf": 30.4,
+        "js_loop_closure_leaf": 21.8,
+        "reactive_thunk": 210.1,
+        "prop_getter_thunk": 296.2,
+        "mount_component": 643.8
+      }
+    },
+    "ng": {
+      "median_geomean_ns": 125.08,
+      "geomean_of_case_medians_ns": 125.09,
+      "runs_geomean_ns": [
+        125.23,
+        125.08,
+        125.15,
+        124.95,
+        124.64
+      ],
+      "cases": {
+        "leaf_floor": 25.7,
+        "closure_leaf": 25.5,
+        "js_loop_closure_leaf": 50.0,
+        "reactive_thunk": 288.1,
+        "prop_getter_thunk": 365.2,
+        "mount_component": 1111.3
+      }
+    }
+  }
+}

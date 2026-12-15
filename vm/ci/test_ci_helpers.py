@@ -345,6 +345,20 @@ class ReleaseVersionTests(unittest.TestCase):
                 release_version.main(["--vm-root", str(vm_good), "--tag", "v0.15.1-turbo.2"]), 1
             )
 
+    def test_validate_doc_upstream_pins_catches_stale_docs(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            vm_dir = self._make_vm_tree(Path(td) / "vm", "0.18.0-turbo.1", "0.18.0")
+            arch_dir = vm_dir / "docs" / "architecture" / "common"
+            arch_dir.mkdir(parents=True)
+            (arch_dir / "FORMAT.md").write_text(
+                "The 19 pinned QuickJS-NG `0.17.0` upstream inputs.\n", encoding="utf-8"
+            )
+            self.assertEqual(release_version.main(["--vm-root", str(vm_dir)]), 1)
+            (arch_dir / "FORMAT.md").write_text(
+                "The 19 pinned QuickJS-NG `0.18.0` upstream inputs.\n", encoding="utf-8"
+            )
+            self.assertEqual(release_version.main(["--vm-root", str(vm_dir)]), 0)
+
     def test_writes_github_output_sdk_metadata_and_release_notes(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -1362,9 +1376,9 @@ class UnifiedBenchAndChartTests(unittest.TestCase):
             )
             self.assertEqual(res3.returncode, 0, res3.stderr)
             notes_text = notes_out.read_text(encoding="utf-8")
-            self.assertIn("v0.18.0-turbo.1", notes_text)
+            self.assertIn("v0.18.0-turbo.2", notes_text)
             self.assertIn("d7215b0ad3fc2c562e8317fd9bca058fd4863804", notes_text)
-            self.assertIn("QJS_VERSION_MINOR", notes_text)
+            self.assertIn("QJS_SetGCScheduler", notes_text)
 
         dbg_wf = (repo_root / ".github" / "workflows" / "debugger.yml").read_text(encoding="utf-8")
         self.assertIn("wasm32-wasi-debugger:", dbg_wf)
@@ -1780,7 +1794,20 @@ class DockerBenchEnvTests(unittest.TestCase):
         self.assertIn('list(APPEND _qjs_pc_dep_libs "-lpthread")', vm_cmake)
         self.assertIn("quickjs-turbo-cdp.pc.in", vm_cmake)
         self.assertIn("quickjs-turbo-wasi-cdp.pc.in", vm_cmake)
+        self.assertIn("quickjs-turboConfig.cmake.in", vm_cmake)
+        self.assertIn("qjsConfig.cmake.in", vm_cmake)
+        self.assertIn("write_basic_package_version_file(", vm_cmake)
+        self.assertIn("target_link_libraries(qjs PRIVATE Threads::Threads)", vm_cmake)
+        self.assertIn("target_link_libraries(qjs-cdp PRIVATE Threads::Threads)", vm_cmake)
         self.assertNotIn("-lws2_32", vm_cmake)
+        turbo_cfg_in = (repo_root / "vm/cmake/common/quickjs-turboConfig.cmake.in").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("find_dependency(Threads)", turbo_cfg_in)
+        self.assertIn("quickjs-turboTargets.cmake", turbo_cfg_in)
+        qjs_cfg_in = (repo_root / "vm/cmake/common/qjsConfig.cmake.in").read_text(encoding="utf-8")
+        self.assertIn("find_dependency(Threads)", qjs_cfg_in)
+        self.assertIn("qjsTargets.cmake", qjs_cfg_in)
         self.assertIn("-c -o /work/app.c /work/app.js", readme)
         cmake_bin = shutil.which("cmake")
         if cmake_bin:
@@ -1810,7 +1837,7 @@ class DockerBenchEnvTests(unittest.TestCase):
         self.assertIn("trusted, integrity-verified writer", prod_doc)
         self.assertIn("verify bytecode origin", prod_doc)
         self.assertIn("qjs_lre_compile_cached", prod_doc)
-        self.assertIn("v0.18.0-turbo.1", prod_doc)
+        self.assertIn("v0.18.0-turbo.2", prod_doc)
 
         bs_path = bench_dir / "bootstrap.py"
         spec = importlib.util.spec_from_file_location("qjs_bench_bootstrap", bs_path)
