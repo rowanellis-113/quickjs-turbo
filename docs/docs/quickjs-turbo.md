@@ -41,20 +41,20 @@ cmake --build build/turbo --parallel
 - **2026-12-12 Audit Closures & `QJS_DEBUGGER=OFF` CLI Guidance (#28)**: Hardened `QJS_DebugSetFrameVar` global-scope exception/re-entry isolation, eliminated `cdp_json_get_i64` float-cast UB, guarded heap-snapshot table growth overflows, preserved JSON `-0`, added friendly `-DQJS_DEBUGGER=ON` CLI hints on `QJS_DEBUGGER=OFF` builds, and synced `BUILDING.md` audit checks.
 - **Linux `manylinux_2_28`, `-fPIC` (+ ARM64 PIC TLS) & Standalone `musl` SDKs (#31)**: Upgraded Linux glibc SDKs to `manylinux_2_28` (`GLIBC <= 2.28`), enabled `-fPIC` by default (including PIC/TLSDESC-safe `LINUX_AARCH64` fast-VM TLS storage verified via `.so` `dlopen()` + host TLS canary), and added standalone Alpine `musl` SDK archives for `x86_64` and `aarch64`.
 
-## Performance (`v0.18.0-turbo.1` · `fedd99a0`, All 8 Platforms)
+## Performance (`v0.18.0-turbo.2` · `4581f664`, All 8 Platforms)
 
 | Platform | V8-v7 ↑ | micro56 ns/op ↓ | JetStream-17 ms ↓ | V8 Peak MiB ↓ |
 | --- | ---: | ---: | ---: | ---: |
-| Linux x86-64 (`fedd99a0`) | 2,414.4 | 35.20 | 124.64 | 172.0 |
-| Linux ARM64 (`fedd99a0`) | 1,384.0 | 55.99 | 204.76 | 171.7 |
-| Android `arm64-v8a` *(`fedd99a0`, NDK r27c, no Node)* | 1,335.3 | 51.47 | 224.40 | 173.2 |
-| Windows x64 MSVC `/MT` (`fedd99a0`) | 2,215.6 | 38.33 | 135.15 | 204.6 |
-| Windows x64 MinGW (`fedd99a0`) | 2,376.9 | 35.69 | 125.88 | 205.3 |
-| macOS x86-64 (`fedd99a0`, i5-7360U) | 2,108.4 | 44.57 | 145.65 | 186.1 |
-| macOS ARM64 (`f2187e99`, Apple M1) | 3,479.1 | 21.38 | 78.38 | 163.4 |
-| WebAssembly `wasm32` *(`fedd99a0`, Node v24 WASI)* | 1,270.0 | 8,440.9 *(total)* | 162.19 *(JS-11)* | 95.2 *(linear)* |
+| Linux x86-64 (`4581f664`) | 2,428.1 | 35.35 | 123.63 | 172.1 |
+| Linux ARM64 (`4581f664`) | 1,385.6 | 56.74 | 203.74 | 171.8 |
+| Android `arm64-v8a` *(`4581f664`, NDK r27c, no Node)* | 1,355.7 | 50.23 | 226.02 | 173.3 |
+| Windows x64 MSVC `/MT` (`4581f664`) | 2,228.9 | 38.08 | 132.46 | 205.4 |
+| Windows x64 MinGW (`4581f664`) | 2,375.9 | 36.45 | 125.48 | 205.2 |
+| macOS x86-64 *(`4581f664`, Intel i5-7360U)* | 2,091.7 | 44.47 | 148.43 | 182.4 |
+| macOS ARM64 *(`4581f664`, Apple M1)* | 3,462.1 | 21.57 | 78.74 | 163.5 |
+| WebAssembly `wasm32` *(`4581f664`, Node v24 WASI)* | 1,275.0 | 8,484.2 *(total)* | 163.56 *(JS-11)* | 95.2 *(linear)* |
 
-Measured Dec 14, 2026 on pinned CPUs across all **8** freshly measured platforms (`fedd99a0` / `f2187e99` on official QuickJS-NG `0.18.0`): Linux x86-64 V8-v7 reaches **2,414.4** (**103.8%** of Node `--jitless`, **2.09×** NG `0.18.0`) and JetStream-17 **124.64 ms**; Linux ARM64 V8-v7 hits **1,384.0** (**100.6%** of Node) and micro56 **55.99 ns/op**; Windows x64 MinGW reaches **2,376.9** (**100.0%** of Node) and JetStream-17 **125.88 ms**; macOS x86-64 reaches **2,108.4** (**96.0%** of Node, **2.06×** NG `0.18.0`) and JetStream-17 **145.65 ms** (**-0.18%** vs `t.13`, `5/17` faster than Node); macOS ARM64 (Apple M1) reaches **3,479.1** (**109.5%** of Node, **1.89×** NG `0.18.0`), micro56 **21.38 ns/op** (**1.42×** Node), JetStream-17 **78.38 ms** (**101.15%** of Node, `8/17` wins, `7.2×` lower median RSS), and `nsh_jscall` **54.03 ns/call** (**1.22×** NG, reactive callbacks **-29.0% to -41.3%** vs `NO_SL_FILTER`); `WASM32_TURBO` hits **1,270.0 / 1,038.0** (Node v24 / Wasmtime 48, `1.37×` NG); and Real-World 100 npm hits **31.64 ms** native (**1.41×** NG, 100/100 verified).
+Measured Dec 15, 2026 on pinned CPUs across all 8 platforms (`4581f664`): Apple M1 macOS ARM64 V8-v7 hits **3,462.1** (**109.0%** of Node `--jitless`, **1.88×** NG `0.18.0`, JetStream-17 **78.74 ms** vs Node `79.40 ms`); Linux x86-64 reaches **2,428.1** (**103.5%** of Node, **2.07×** NG) and JetStream-17 **123.63 ms**; Linux ARM64 hits **1,385.6** (**100.5%** of Node); Windows x64 MinGW reaches **2,375.9** (**99.5%** of Node); `WASM32_TURBO` hits **1,275.0 / 1,042.0** (Node v24 / Wasmtime 48, `1.39×` NG); and Real-World 100 npm hits **31.47 ms** native (**1.42×** NG, 100/100 verified).
 
 ## WebAssembly (`WASM32_TURBO`)
 

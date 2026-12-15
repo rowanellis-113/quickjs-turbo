@@ -1,6 +1,6 @@
 # Linux AArch64 (`LINUX_AARCH64`) Release & Architecture
 
-`v0.18.0-turbo.1` ships `manylinux_2_28` glibc and Alpine `musl` (`-fPIC`) Linux AArch64 SDKs. See [linux-aarch64.md](../../benchmarks/turbo.1/linux-aarch64.md) and [nsh-jscall-linux-aarch64.md](../../benchmarks/turbo.1/nsh-jscall-linux-aarch64.md) for current measurements, [AUDIT-SUMMARY-turbo.1.md](../../benchmarks/turbo.1/AUDIT-SUMMARY-turbo.1.md) for the current verification matrix, and [PRODUCT-BASELINE.md](../common/PRODUCT-BASELINE.md) for SDK links. Historical native Graviton2 `turbo.10` receipts remain archived at [AUDIT-SUMMARY-turbo.10.md](../../benchmarks/turbo.10/AUDIT-SUMMARY-turbo.10.md).
+`v0.18.0-turbo.2` ships `manylinux_2_28` glibc and Alpine `musl` (`-fPIC`) Linux AArch64 SDKs. See [linux-aarch64.md](../../benchmarks/turbo.2/linux-aarch64.md) and [nsh-jscall-linux-aarch64.md](../../benchmarks/turbo.2/nsh-jscall-linux-aarch64.md) for current measurements, [AUDIT-SUMMARY-turbo.2.md](../../benchmarks/turbo.2/AUDIT-SUMMARY-turbo.2.md) for the current verification matrix, and [PRODUCT-BASELINE.md](../common/PRODUCT-BASELINE.md) for SDK links. Historical native Graviton2 `turbo.10` receipts remain archived at [AUDIT-SUMMARY-turbo.10.md](../../benchmarks/turbo.10/AUDIT-SUMMARY-turbo.10.md).
 
 ## Build & Architecture
 
