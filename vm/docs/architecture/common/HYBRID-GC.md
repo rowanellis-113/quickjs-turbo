@@ -33,6 +33,14 @@ QuickJS-Turbo retains QuickJS's deterministic immediate reference counting while
 > [!NOTE]
 > Like all diagnostic `QJS_DISABLE_*` controls, these variables use **presence semantics** (`getenv(name) != NULL`, including `=0`); unset the variable to re-enable, or use `QJS_SetTurboDefaults()` / `JS_SetRuntimeTurboOptions()` in `quickjs-turbo.h` for explicit typed `ON`/`OFF` configuration.
 
+## Opt-In GUI Frame-Budget GC Scheduler (`quickjs-turbo.h`)
+
+For 60/120 FPS interactive hosts (e.g., UI frameworks, browsers) where P99 single-frame pause matters, QuickJS-Turbo provides an opt-in, default-OFF scheduling layer over Hybrid GC with zero overhead when disabled (`sync_free_budget == 0`):
+
+- `QJS_GCSchedulerConfigInit(&cfg)` / `QJS_SetGCScheduler(rt, &cfg)`: Caps synchronous cascading object teardown per `JS_FreeValue` root (e.g., `sync_free_budget = 256`–`512`), queueing excess pure-JS containers (`Object`, `Array`, plain `BytecodeFunction` without `home_object`, `WeakRef`, or prototype bits) onto `hybrid_deferred_free_stack` while preserving immediate finalization for `ArrayBuffer`s, custom C classes, `WeakRef` targets, and prototypes.
+- `QJS_SetGCFrameMode(rt, 1 / 0)`: Suppresses automatic Full GC escalation during a latency-critical render frame (running Minor GC only while preserving a `malloc_limit`-aware emergency Full GC safety valve).
+- `QJS_RunGCIdle(rt, budget_us)`: Drives bounded deferred teardown + Minor/Full GC within a monotonic microsecond VSync budget (`budget_us > 0`, using a cold-start + EMA Full-GC duration estimate) or runs an unbounded quiescent sweep (`budget_us == 0`).
+
 ## Measured Impact (Reference Linux x86-64 Host)
 
 - Full-heap trial-deletion scans on V8-v7 reduced **85.8%** (`600 → 85`).

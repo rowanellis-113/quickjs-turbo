@@ -36,6 +36,14 @@ static void js_hybrid_gc_init(JSRuntime *rt, const JSMallocFunctions *mf)
     rt->hybrid_gc_mode = mode;
     rt->hybrid_gc_report = getenv("QJS_HYBRID_GC_REPORT") ? 1 : 0;
     rt->drc_ok = (mode & JS_HYBRID_MODE_FAST_RC) ? 1 : 0;
+    rt->hybrid_deferred_free_stack = NULL;
+    rt->hybrid_deferred_free_count = 0;
+    rt->hybrid_sync_free_budget = 0;
+    rt->hybrid_max_deferred_objs = 65536u;
+    rt->hybrid_full_gc_ema_us = 0;
+    rt->hybrid_gc_in_frame = 0;
+    rt->hybrid_gc_full_pending = 0;
+    rt->hybrid_draining_deferred = 0;
 }
 
 static void js_hybrid_unlink_boundary(JSRuntime *rt)
@@ -68,6 +76,8 @@ static void js_hybrid_link_boundary_tail(JSRuntime *rt)
 
 static void js_hybrid_on_free_runtime(JSRuntime *rt)
 {
+    if (rt->hybrid_deferred_free_stack)
+        js_hybrid_drain_deferred_free(rt, 0);
     js_hybrid_unlink_boundary(rt);
     if (rt->hybrid_gc_report) {
         fprintf(stderr,
@@ -278,19 +288,35 @@ static QJS_HYBRID_INLINE void js_hybrid_drop_val_fast(JSRuntime *rt, JSValue v,
 /* Iterative O(1)-C-stack synchronous LIFO destruction using link.next after unlink. */
 static void *qjs_hybrid_take_promise_func_data(JSObject *o, JSValue *out_promise,
                                                void **out_sr_free);
-static no_inline void js_hybrid_free_object_root(JSRuntime *rt, JSGCObjectHeader *root)
+
+static QJS_HYBRID_INLINE bool js_hybrid_can_defer_obj(JSGCObjectHeader *h)
 {
-    JSGCObjectHeader *cur, *stack = NULL;
+    JSObject *obj;
+    uint16_t cid;
+    if (unlikely(JS_GC_TYPE(h) != JS_GC_OBJ_TYPE_JS_OBJECT))
+        return false;
+    obj = (JSObject *)h;
+    if (unlikely(obj->first_weak_ref || obj->is_prototype))
+        return false;
+    cid = obj->class_id;
+    return (uint16_t)(cid - JS_CLASS_OBJECT) <= (JS_CLASS_ARRAY - JS_CLASS_OBJECT) ||
+           (cid == JS_CLASS_BYTECODE_FUNCTION && !obj->u.func.home_object);
+}
+
+/* Inner loop operating strictly on already-unlinked nodes (never calls list_del on cur). */
+static QJS_HYBRID_INLINE uint32_t js_hybrid_free_unlinked_loop(JSRuntime *rt, JSGCObjectHeader *cur,
+                                                               uint32_t step_budget,
+                                                               uint32_t defer_cap)
+{
+    JSGCObjectHeader *stack = NULL;
     size_t freed_count = 0, freed_size = 0;
     uint64_t fast_frees = 0;
+    uint32_t steps = 0;
     const uint8_t report = rt->hybrid_gc_report;
 
     assert(rt->hybrid_free_stack == NULL);
-    list_del(&root->link);
-    root->link.next = NULL;
     rt->gc_phase = JS_GC_PHASE_DECREF;
     rt->hybrid_free_active = 1;
-    cur = root;
 
     for (;;) {
         JSGCObjectHeader *next_cur = NULL;
@@ -544,6 +570,31 @@ static no_inline void js_hybrid_free_object_root(JSRuntime *rt, JSGCObjectHeader
             if (stack)
                 QJS_HYBRID_PREFETCH(stack);
         }
+        /* Checked only after confirming a cascading child exists (0 instructions for leaves). */
+        if (unlikely(step_budget != 0 && ++steps >= step_budget && defer_cap != 0 && !rt->in_free &&
+                     rt->hybrid_deferred_free_count < defer_cap)) {
+            JSGCObjectHeader *sync_stack = NULL;
+            JSGCObjectHeader *node = cur;
+            cur->link.next = (struct list_head *)stack;
+            stack = NULL;
+            while (node) {
+                JSGCObjectHeader *next_node = (JSGCObjectHeader *)node->link.next;
+                if (rt->hybrid_deferred_free_count < defer_cap && js_hybrid_can_defer_obj(node)) {
+                    node->link.next = (struct list_head *)rt->hybrid_deferred_free_stack;
+                    rt->hybrid_deferred_free_stack = node;
+                    rt->hybrid_deferred_free_count++;
+                } else {
+                    node->link.next = (struct list_head *)sync_stack;
+                    sync_stack = node;
+                }
+                node = next_node;
+            }
+            if (!sync_stack)
+                break;
+            cur = sync_stack;
+            stack = (JSGCObjectHeader *)cur->link.next;
+            steps = step_budget;
+        }
     }
 
     js_hybrid_flush_malloc(rt, &freed_count, &freed_size);
@@ -552,6 +603,43 @@ static no_inline void js_hybrid_free_object_root(JSRuntime *rt, JSGCObjectHeader
     rt->gc_phase = JS_GC_PHASE_NONE;
     if (unlikely(report))
         rt->hybrid_gc_fast_frees += fast_frees;
+    return steps + 1u;
+}
+
+static no_inline void js_hybrid_free_object_root(JSRuntime *rt, JSGCObjectHeader *root)
+{
+    list_del(&root->link);
+    root->link.next = NULL;
+    (void)js_hybrid_free_unlinked_loop(rt, root, rt->hybrid_sync_free_budget,
+                                       rt->hybrid_max_deferred_objs);
+}
+
+static uint32_t js_hybrid_drain_deferred_free(JSRuntime *rt, uint32_t max_steps)
+{
+    uint32_t drained = 0;
+    if (!rt->hybrid_deferred_free_stack || rt->gc_phase != JS_GC_PHASE_NONE ||
+        rt->hybrid_draining_deferred) {
+        return 0;
+    }
+    rt->hybrid_draining_deferred = 1;
+    while (rt->hybrid_deferred_free_stack != NULL) {
+        JSGCObjectHeader *node = rt->hybrid_deferred_free_stack;
+        uint32_t budget = 0;
+        uint32_t defer_cap = 0;
+        rt->hybrid_deferred_free_stack = (JSGCObjectHeader *)node->link.next;
+        node->link.next = NULL;
+        if (rt->hybrid_deferred_free_count > 0)
+            rt->hybrid_deferred_free_count--;
+        if (max_steps > 0) {
+            budget = (drained < max_steps) ? (max_steps - drained) : 1u;
+            defer_cap = UINT32_MAX;
+        }
+        drained += js_hybrid_free_unlinked_loop(rt, node, budget, defer_cap);
+        if (max_steps > 0 && drained >= max_steps)
+            break;
+    }
+    rt->hybrid_draining_deferred = 0;
+    return drained;
 }
 
 #define JS_HYBRID_FULL_DECREF_HDR(rt_, hdr_)                                                       \
@@ -1204,6 +1292,8 @@ static no_inline void js_hybrid_gc_minor(JSRuntime *rt)
 
 static void js_hybrid_run_full_gc(JSRuntime *rt)
 {
+    if (unlikely(rt->hybrid_deferred_free_stack && rt->gc_phase == JS_GC_PHASE_NONE))
+        js_hybrid_drain_deferred_free(rt, 0);
     js_hybrid_unlink_boundary(rt);
     if (!(rt->hybrid_gc_mode & JS_HYBRID_MODE_PARTIAL)) {
         gc_decref(rt);
@@ -1216,6 +1306,7 @@ static void js_hybrid_run_full_gc(JSRuntime *rt)
     }
     rt->hybrid_gc_full_count++;
     rt->hybrid_gc_minor_since_full = 0;
+    rt->hybrid_gc_full_pending = 0;
     rt->hybrid_gc_full_malloc = rt->malloc_state.malloc_size;
     js_hybrid_link_boundary_tail(rt);
 }
@@ -1251,6 +1342,41 @@ static void js_hybrid_on_set_memory_limit(JSRuntime *rt)
     }
 }
 
+static inline size_t js_hybrid_sat_add(size_t a, size_t b)
+{
+    return (a > SIZE_MAX - b) ? SIZE_MAX : (a + b);
+}
+
+static inline size_t js_hybrid_frame_next_threshold(size_t after_m, size_t emergency_cap,
+                                                    size_t lim, bool *must_run_full)
+{
+    size_t step_m = after_m >> 2;
+    size_t next_m;
+    if (step_m < (512u * 1024u))
+        step_m = 512u * 1024u;
+    next_m = js_hybrid_sat_add(after_m, step_m);
+    if (next_m > emergency_cap)
+        next_m = emergency_cap;
+    if (lim != 0) {
+        /* Never push malloc_gc_threshold past malloc_limit or skip the near_limit safety valve. */
+        if (next_m >= lim || js_hybrid_sat_add(next_m, next_m >> 2) > lim) {
+            if (lim > js_hybrid_sat_add(after_m, 32u * 1024u)) {
+                size_t pre_step = (lim - after_m) >> 1;
+                if (pre_step < (16u * 1024u))
+                    pre_step = 16u * 1024u;
+                next_m = js_hybrid_sat_add(after_m, pre_step);
+                if (next_m >= lim)
+                    next_m = lim - 1u;
+            } else {
+                *must_run_full = true;
+                return next_m;
+            }
+        }
+    }
+    *must_run_full = false;
+    return next_m;
+}
+
 static no_inline void js_hybrid_trigger_gc_slow(JSRuntime *rt)
 {
     if (unlikely(rt->gc_phase != JS_GC_PHASE_NONE || rt->in_free))
@@ -1281,14 +1407,47 @@ static no_inline void js_hybrid_trigger_gc_slow(JSRuntime *rt)
         bool small_old_gen = base < (1024u * 1024u);
         if (base < (256u * 1024u))
             base = 256u * 1024u;
-        size_t full_cap = base + (base >> 1) + (base >> 2);
-        size_t min_full_cap = base + (512u * 1024u) + (256u * 1024u);
+        size_t full_cap = js_hybrid_sat_add(js_hybrid_sat_add(base, base >> 1), base >> 2);
+        size_t min_full_cap = js_hybrid_sat_add(base, (512u * 1024u) + (256u * 1024u));
         if (full_cap < min_full_cap)
             full_cap = min_full_cap;
-        bool near_limit = (lim != 0 && before + (before >> 2) > lim);
+        size_t emergency_cap = js_hybrid_sat_add(full_cap, full_cap >> 1);
+        size_t min_emergency_cap = js_hybrid_sat_add(js_hybrid_sat_add(base, base), 1024u * 1024u);
+        if (emergency_cap < min_emergency_cap)
+            emergency_cap = min_emergency_cap;
+        bool near_limit = (lim != 0 && js_hybrid_sat_add(before, before >> 2) > lim);
+        if (unlikely(rt->hybrid_deferred_free_stack != NULL)) {
+            /* G1.5-3: Reclaim pending deferred subtrees before Minor/Full GC to avoid
+             * promoting dead young subtrees (and young cycles) into old generation. */
+            if (near_limit || before > emergency_cap)
+                js_hybrid_drain_deferred_free(rt, 0);
+            else
+                js_hybrid_drain_deferred_free(rt, 1024u);
+            before = rt->malloc_state.malloc_size;
+            if (before <= rt->malloc_gc_threshold)
+                return;
+            near_limit = (lim != 0 && js_hybrid_sat_add(before, before >> 2) > lim);
+        }
+        bool defer_full = (rt->hybrid_gc_in_frame != 0 && !near_limit && before <= emergency_cap);
         uint32_t skip = (rt->hybrid_gc_mode >> JS_HYBRID_SKIP_SHIFT) & JS_HYBRID_SKIP_MASK;
         uint32_t streak = (rt->hybrid_gc_mode >> JS_HYBRID_STREAK_SHIFT) & JS_HYBRID_STREAK_MASK;
-        if (skip > 0u) {
+        if (defer_full && (skip > 0u || small_old_gen || rt->hybrid_gc_minor_since_full >= 12 ||
+                           before > full_cap)) {
+            bool must_run_full = false;
+            size_t next_m;
+            if (rt->hybrid_gc_boundary.node.link.next != &rt->gc_obj_list)
+                js_hybrid_gc_minor(rt);
+            next_m = js_hybrid_frame_next_threshold(rt->malloc_state.malloc_size, emergency_cap,
+                                                    lim, &must_run_full);
+            if (must_run_full) {
+                JS_RunGC(rt);
+                rt->malloc_gc_threshold =
+                    js_hybrid_next_threshold(rt, rt->malloc_state.malloc_size, 512u * 1024u);
+            } else {
+                rt->hybrid_gc_full_pending = 1;
+                rt->malloc_gc_threshold = next_m;
+            }
+        } else if (skip > 0u) {
             rt->hybrid_gc_mode = (rt->hybrid_gc_mode & JS_HYBRID_MODE_FLAGS_MASK) |
                                  ((skip - 1u) << JS_HYBRID_SKIP_SHIFT) |
                                  (streak << JS_HYBRID_STREAK_SHIFT);
@@ -1306,17 +1465,31 @@ static no_inline void js_hybrid_trigger_gc_slow(JSRuntime *rt)
             js_hybrid_gc_minor(rt);
             after = rt->malloc_state.malloc_size;
             if (after >= base + (base >> 2) + (base >> 3) && after >= before - (before >> 3)) {
-                /* Minor collection at ~1.5x base reclaimed < 12.5% and left the heap
-                 * >= 1.375x post-full baseline: live working set growth or old-gen cycles
-                 * dominate, so promote immediately and back off minor probes (1 -> 2 -> 4). */
-                uint32_t next_streak = streak < 3u ? streak + 1u : 3u;
-                uint32_t next_skip = 1u << (next_streak - 1u);
-                rt->hybrid_gc_mode = (rt->hybrid_gc_mode & JS_HYBRID_MODE_FLAGS_MASK) |
-                                     (next_skip << JS_HYBRID_SKIP_SHIFT) |
-                                     (next_streak << JS_HYBRID_STREAK_SHIFT);
-                JS_RunGC(rt);
-                rt->malloc_gc_threshold =
-                    js_hybrid_next_threshold(rt, rt->malloc_state.malloc_size, 512u * 1024u);
+                if (defer_full) {
+                    bool must_run_full = false;
+                    size_t next_m =
+                        js_hybrid_frame_next_threshold(after, emergency_cap, lim, &must_run_full);
+                    if (must_run_full) {
+                        JS_RunGC(rt);
+                        rt->malloc_gc_threshold = js_hybrid_next_threshold(
+                            rt, rt->malloc_state.malloc_size, 512u * 1024u);
+                    } else {
+                        rt->hybrid_gc_full_pending = 1;
+                        rt->malloc_gc_threshold = next_m;
+                    }
+                } else {
+                    /* Minor collection at ~1.5x base reclaimed < 12.5% and left the heap
+                     * >= 1.375x post-full baseline: live working set growth or old-gen cycles
+                     * dominate, so promote immediately and back off minor probes (1 -> 2 -> 4). */
+                    uint32_t next_streak = streak < 3u ? streak + 1u : 3u;
+                    uint32_t next_skip = 1u << (next_streak - 1u);
+                    rt->hybrid_gc_mode = (rt->hybrid_gc_mode & JS_HYBRID_MODE_FLAGS_MASK) |
+                                         (next_skip << JS_HYBRID_SKIP_SHIFT) |
+                                         (next_streak << JS_HYBRID_STREAK_SHIFT);
+                    JS_RunGC(rt);
+                    rt->malloc_gc_threshold =
+                        js_hybrid_next_threshold(rt, rt->malloc_state.malloc_size, 512u * 1024u);
+                }
             } else {
                 if (streak || skip)
                     rt->hybrid_gc_mode &= JS_HYBRID_MODE_FLAGS_MASK;
@@ -1339,4 +1512,81 @@ static no_inline void js_hybrid_trigger_gc_slow(JSRuntime *rt)
         }
     }
 #endif
+}
+
+static inline uint64_t js_hybrid_now_us(void)
+{
+    return js__hrtime_ns() / 1000u;
+}
+
+static inline uint64_t js_hybrid_estimate_full_gc_us(JSRuntime *rt, uint64_t budget_us)
+{
+    uint64_t est = rt->hybrid_full_gc_ema_us;
+    if (est == 0 && budget_us > 0) {
+        /* G1.5-5: Conservative cold-start estimate (~1 us per 16 allocs + 1 us per 8 KiB)
+         * so a large resident tree never blows the first VSync idle window before EMA warms up. */
+        est = ((uint64_t)rt->malloc_state.malloc_count >> 4) +
+              ((uint64_t)rt->malloc_state.malloc_size >> 13);
+    }
+    return est;
+}
+
+static int js_hybrid_run_gc_idle(JSRuntime *rt, uint64_t budget_us)
+{
+    uint64_t start_us;
+    if (rt->gc_phase != JS_GC_PHASE_NONE || rt->in_free || rt->hybrid_draining_deferred)
+        return 1; /* QJS_GC_IDLE_MORE_WORK */
+
+    start_us = js_hybrid_now_us();
+
+    /* Phase 1: Drain deferred_free_stack in small bounded chunks (64 objects/slice). */
+    while (rt->hybrid_deferred_free_stack != NULL) {
+        js_hybrid_drain_deferred_free(rt, 64u);
+        if (budget_us > 0 && rt->hybrid_deferred_free_stack != NULL) {
+            if (js_hybrid_now_us() - start_us >= budget_us)
+                return 1; /* QJS_GC_IDLE_MORE_WORK */
+        }
+    }
+
+    /* Phase 2: Fast young-gen Minor GC if young objects exist and Full GC won't run right away.
+     * Guard on elapsed <= budget_us / 2 so Phase 2 does not start right at the end of a tight
+     * VSync slice and overshoot budget_us. */
+    if ((rt->hybrid_gc_mode & JS_HYBRID_MODE_PARTIAL) && rt->hybrid_gc_boundary_linked &&
+        rt->hybrid_gc_boundary.node.link.next != &rt->gc_obj_list) {
+        uint64_t elapsed = js_hybrid_now_us() - start_us;
+        if (budget_us == 0 || elapsed <= (budget_us >> 1)) {
+            uint64_t rem = (budget_us == 0) ? UINT64_MAX : (budget_us - elapsed);
+            uint64_t est = js_hybrid_estimate_full_gc_us(rt, budget_us);
+            if (!rt->hybrid_gc_full_pending || (budget_us > 0 && est > rem))
+                js_hybrid_gc_minor(rt);
+        }
+    }
+
+    /* Phase 3: Run pending Full GC only when budget allows (or unbounded budget_us == 0). */
+    if (rt->hybrid_gc_full_pending) {
+        uint64_t elapsed = js_hybrid_now_us() - start_us;
+        uint64_t rem =
+            (budget_us == 0) ? UINT64_MAX : (elapsed >= budget_us ? 0u : budget_us - elapsed);
+        uint64_t est = js_hybrid_estimate_full_gc_us(rt, budget_us);
+        if (budget_us == 0 || est <= rem) {
+            uint64_t t0 = js_hybrid_now_us();
+            JS_RunGC(rt);
+            uint64_t dur = js_hybrid_now_us() - t0;
+            if (dur == 0)
+                dur = 1;
+            if (dur > UINT32_MAX)
+                dur = UINT32_MAX;
+            uint32_t old = rt->hybrid_full_gc_ema_us;
+            rt->hybrid_full_gc_ema_us =
+                (old == 0) ? (uint32_t)dur : (uint32_t)(((uint64_t)old * 3u + dur) >> 2);
+            rt->hybrid_gc_full_pending = 0;
+            if (rt->malloc_gc_threshold != (size_t)-1) {
+                rt->malloc_gc_threshold =
+                    js_hybrid_next_threshold(rt, rt->malloc_state.malloc_size, 512u * 1024u);
+            }
+            return 0; /* QJS_GC_IDLE_DONE */
+        }
+        return 2; /* QJS_GC_IDLE_FULL_PENDING */
+    }
+    return 0; /* QJS_GC_IDLE_DONE */
 }
