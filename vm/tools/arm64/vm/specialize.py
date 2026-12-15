@@ -167,6 +167,14 @@ def specialize(source, output, enabled, vm_receipt):
     op_ids = _verify_opcodes(source)
     target = output / "interpreter-aarch64-number-dataflow.S"
     text = target.read_text()
+    text = _replace_exact(
+        text,
+        '#include "interpreter-aarch64-values.h"\n',
+        '#include "interpreter-aarch64-values.h"\n'
+        f"#ifndef ARM_OP_rest\n#define ARM_OP_rest {op_ids['rest']}\n#endif\n",
+        1,
+        "define ARM_OP_rest",
+    )
 
     text, reg_stats = _reclaim_x26_x27(text)
     text, prop_islands = _specialize_property_ic(text)

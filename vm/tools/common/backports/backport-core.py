@@ -1572,6 +1572,24 @@ if patched.count(arr_every_old) != 1:
     raise ValueError("js_array_every anchor changed")
 patched = patched.replace(arr_every_old, arr_every_new, 1)
 
+# Dense fast-array HOF fast path in js_array_find (find/findIndex/findLast/findLastIndex).
+arr_find_old = (
+    "static JSValue js_array_find(JSContext *ctx, JSValueConst this_val,\n"
+    "                             int argc, JSValueConst *argv, int mode)\n"
+    "{\n"
+    "    JSValueConst func, this_arg;"
+)
+arr_find_new = (
+    "static JSValue qjs_array_find_fast(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv, int mode);\n"
+    "static JSValue js_array_find(JSContext *ctx, JSValueConst this_val,\n"
+    "                             int argc, JSValueConst *argv, int mode) {\n"
+    "    JSValueConst func, this_arg; { JSValue _fh = qjs_array_find_fast(ctx, this_val, argc, argv, mode); if (!JS_IsUninitialized(_fh)) return _fh; }"
+)
+assert arr_find_old.count("\n") == arr_find_new.count("\n")
+if patched.count(arr_find_old) != 1:
+    raise ValueError("js_array_find anchor changed")
+patched = patched.replace(arr_find_old, arr_find_new, 1)
+
 # Cut B: O(1) Object.prototype.hasOwnProperty fast path for ordinary objects + string keys.
 has_own_old = (
     "static JSValue js_object_hasOwnProperty(JSContext *ctx, JSValueConst this_val,\n"
@@ -2803,6 +2821,21 @@ if patched.count(append_old) != 1:
     raise ValueError("js_append_enumerate anchor changed")
 patched = patched.replace(append_old, append_new, 1)
 
+arr_from_old = (
+    "static JSValue js_array_from(JSContext *ctx, JSValueConst this_val,\n"
+    "                             int argc, JSValueConst *argv)\n"
+    "{\n"
+)
+arr_from_new = (
+    "static JSValue qjs_array_from_fast(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv);\n"
+    "static JSValue js_array_from(JSContext *ctx, JSValueConst this_val,\n"
+    "                             int argc, JSValueConst *argv) { { JSValue _af = qjs_array_from_fast(ctx, this_val, argc, argv); if (!JS_IsUninitialized(_af)) return _af; }\n"
+)
+assert arr_from_old.count("\n") == arr_from_new.count("\n")
+if patched.count(arr_from_old) != 1:
+    raise ValueError("js_array_from anchor changed")
+patched = patched.replace(arr_from_old, arr_from_new, 1)
+
 if args.debugger:
     from debugger import core_overlay as debugger_overlay
 
@@ -2832,6 +2865,45 @@ _af_new = """        JS_FreeValue(ctx, val); val = JS_UNDEFINED;
 if patched.count(_af_old) != 1:
     raise ValueError(f"expected 1 js_array_find cleanup site, got {patched.count(_af_old)}")
 patched = patched.replace(_af_old, _af_new, 1)
+
+# Lazy mmap bytecode (QLZY v1) overlay hooks: tail fields (ABI-neutral) + materialize/free hooks.
+_lazy_hooks = [
+    (
+        "} JSFunctionBytecode;",
+        "struct QJSLazyFuncState *lazy_state; } JSFunctionBytecode;",
+        "JSFunctionBytecode lazy_state tail field",
+    ),
+    (
+        "    JSRuntimeFinalizerState *finalizers;",
+        "    JSRuntimeFinalizerState *finalizers; uint32_t lazy_funcs_total, lazy_funcs_materialized, lazy_atoms_total, lazy_atoms_interned;",
+        "JSRuntime lazy stats fields",
+    ),
+    (
+        "static void free_function_bytecode(JSRuntime *rt, JSFunctionBytecode *b);",
+        "static void free_function_bytecode(JSRuntime *rt, JSFunctionBytecode *b); static __maybe_unused int qjs_lazy_materialize_func(JSContext *ctx, JSFunctionBytecode *b); static __maybe_unused void qjs_lazy_free_func(JSRuntime *rt, JSFunctionBytecode *b);",
+        "lazy forward declarations",
+    ),
+    (
+        "    b = p->u.func.function_bytecode;\n\n    if (unlikely(argc < b->arg_count",
+        "    b = p->u.func.function_bytecode; if (unlikely(!b->byte_code_buf && b->lazy_state)) { if (unlikely(qjs_lazy_materialize_func(caller_ctx, b) < 0)) return JS_EXCEPTION; }\n\n    if (unlikely(argc < b->arg_count",
+        "JS_CallInternal lazy materialization hook",
+    ),
+    (
+        "    b = p->u.func.function_bytecode;\n    sf->is_strict_mode = b->is_strict_mode;",
+        "    b = p->u.func.function_bytecode; if (unlikely(!b->byte_code_buf && b->lazy_state)) { if (unlikely(qjs_lazy_materialize_func(ctx, b) < 0)) return -1; }\n    sf->is_strict_mode = b->is_strict_mode;",
+        "async_func_init lazy materialization hook",
+    ),
+    (
+        "    js_free_rt(rt, b->pc2line_buf);",
+        "    js_free_rt(rt, b->pc2line_buf); qjs_lazy_free_func(rt, b);",
+        "free_function_bytecode lazy cleanup hook",
+    ),
+]
+for _lo, _ln, _ld in _lazy_hooks:
+    assert _lo.count("\n") == _ln.count("\n"), _ld
+    if patched.count(_lo) != 1:
+        raise ValueError(f"expected 1 {_ld} site, got {patched.count(_lo)}")
+    patched = patched.replace(_lo, _ln, 1)
 
 if text.count("\n") != patched.count("\n"):
     raise ValueError("logical line numbers changed")

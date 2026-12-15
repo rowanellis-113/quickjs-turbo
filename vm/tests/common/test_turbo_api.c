@@ -7024,6 +7024,108 @@ static void test_purge_reclaims_rt_fast_cache_slots(void)
     assert(st.live_allocs == 0 && st.live_bytes == 0);
 }
 
+static void test_qlzy_release_cb(void *opaque, const uint8_t *buf, size_t len)
+{
+    int *called = (int *)opaque;
+    if (called && buf && len > 0)
+        (*called)++;
+}
+
+static void test_lazy_bytecode_roundtrip_and_execution(void)
+{
+    JSRuntime *rt = JS_NewRuntime();
+    assert(rt != NULL);
+    JSContext *ctx = JS_NewContext(rt);
+    assert(ctx != NULL);
+
+    const char *src = "(function() {\n"
+                      "  function deadColdHelper(x) { return x * 999 + 'never_called'; }\n"
+                      "  function restSpread(...xs) { return Math.max(10, ...xs); }\n"
+                      "  function makeAdder(base) { return (y) => base + y; }\n"
+                      "  const box = { _v: 7, get v() { return this._v + 5; } };\n"
+                      "  async function asyncStep(a) { return (await a) + 3; }\n"
+                      "  globalThis.__qlzy_run = function() {\n"
+                      "    const add4 = makeAdder(4);\n"
+                      "    let acc = 0;\n"
+                      "    for (let i = 0; i < 8; i++) {\n"
+                      "      const o = {};\n"
+                      "      o['k1'] = restSpread(i, add4(i));\n"
+                      "      o['k2'] = box.v;\n"
+                      "      const c = { ...o, ['k3']: i + 1 };\n"
+                      "      acc += c.k1 + c.k2 + c.k3;\n"
+                      "    }\n"
+                      "    return acc;\n"
+                      "  };\n"
+                      "  globalThis.__qlzy_async = asyncStep;\n"
+                      "  globalThis.__qlzy_dead = deadColdHelper;\n"
+                      "})();\n";
+
+    JSValue compiled =
+        JS_Eval(ctx, src, strlen(src), "qlzy_roundtrip.js", JS_EVAL_FLAG_COMPILE_ONLY);
+    assert(!JS_IsException(compiled));
+    size_t qlzy_len = 0;
+    uint8_t *qlzy_buf = QJS_WriteLazyBytecode(ctx, &qlzy_len, compiled, 0);
+    assert(qlzy_buf != NULL && qlzy_len > 32);
+    JS_FreeValue(ctx, compiled);
+
+    /* Execute in a fresh runtime to verify cross-runtime lazy atom/function materialization. */
+    JSRuntime *rt2 = JS_NewRuntime();
+    assert(rt2 != NULL);
+    JSContext *ctx2 = JS_NewContext(rt2);
+    assert(ctx2 != NULL);
+
+    int released = 0;
+    uint8_t *owned_copy = (uint8_t *)malloc(qlzy_len);
+    assert(owned_copy != NULL);
+    memcpy(owned_copy, qlzy_buf, qlzy_len);
+    js_free(ctx, qlzy_buf);
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
+
+    QJS_BeginStartupGCWindow(rt2, 8u * 1024u * 1024u);
+    JSValue root_fn =
+        QJS_ReadLazyBytecode(ctx2, owned_copy, qlzy_len, test_qlzy_release_cb, &released, 0);
+    assert(!JS_IsException(root_fn));
+    JSValue eval_res = JS_EvalFunction(ctx2, root_fn);
+    assert(!JS_IsException(eval_res));
+    JS_FreeValue(ctx2, eval_res);
+    QJS_EndStartupGCWindow(rt2);
+
+    QJSLazyBytecodeStats st_boot = {0};
+    QJS_GetLazyBytecodeStats(rt2, &st_boot);
+    assert(st_boot.funcs_total >= 7u);
+    /* Uncalled closures (__qlzy_run, deadColdHelper, asyncStep, etc.) must remain lazy at boot! */
+    assert(st_boot.funcs_materialized < st_boot.funcs_total);
+    assert(released == 0);
+
+    /* Expected sum over i=0..7: k1 = max(10, i, i+4) = [10,10,10,10,10,10,10,11] (sum=81),
+     * k2 = 12 * 8 = 96, k3 = sum(1..8) = 36 => total = 213. */
+    assert(eval_int32(ctx2, "__qlzy_run()", "qlzy_call.js") == 213);
+    assert(eval_int32(ctx2, "let r = 0; __qlzy_async(9).then(v => { r = v; }); r;",
+                      "qlzy_async_start.js") == 0);
+    JSContext *pctx = NULL;
+    while (JS_ExecutePendingJob(rt2, &pctx) > 0) {}
+    QJSLazyBytecodeStats st_after = {0};
+    QJS_GetLazyBytecodeStats(rt2, &st_after);
+    /* deadColdHelper was never called, so materialized count must still be < funcs_total! */
+    assert(st_after.funcs_materialized < st_after.funcs_total);
+
+    /* Corrupt truncated buffer must reject cleanly and invoke release_fn exactly once. */
+    int bad_released = 0;
+    uint8_t bad_buf[40] = {'Q', 'L', 'Z', 'Y', 2, 0, 0, 0};
+    bad_buf[20] = 0xff;
+    bad_buf[21] = 0xff;
+    JSValue bad_fn = QJS_ReadLazyBytecode(ctx2, bad_buf, sizeof(bad_buf), test_qlzy_release_cb,
+                                          &bad_released, 0);
+    assert(JS_IsException(bad_fn) && bad_released == 1);
+    JS_FreeValue(ctx2, JS_GetException(ctx2));
+
+    JS_FreeContext(ctx2);
+    JS_FreeRuntime(rt2);
+    assert(released == 1);
+    free(owned_copy);
+}
+
 int main(void)
 {
 #ifdef QJS_DEBUGGER
@@ -7061,6 +7163,7 @@ int main(void)
     test_borrowed_field_null_and_branch_fusion();
     test_array_find_interrupt_and_root_straightline();
     test_purge_reclaims_rt_fast_cache_slots();
+    test_lazy_bytecode_roundtrip_and_execution();
     puts("TURBO_API_PASS");
     return 0;
 }

@@ -116,6 +116,13 @@ def generate(source, output, core, layout):
     text = re.sub(r"\bcount\(", "js_linux_apply_count(", text)
     text = replace_one(
         text,
+        "    if (!FRAME_SUPPORTED(b) || b->func_kind != JS_FUNC_NORMAL ||",
+        "    if ((!FRAME_SUPPORTED(b) && !(FRAME_KIND(b) == 2 && FRAME_ITERATOR_KIND(b) == 128)) ||\n"
+        "        b->func_kind != JS_FUNC_NORMAL ||",
+        "varargs apply forward allow ARGUMENTS_KIND",
+    )
+    text = replace_one(
+        text,
         "FRAME_CODE int JS_FrameApplyForwardCall(JSFrameRegisterState *state)",
         "static FRAME_CODE int js_linux_apply_forward_body(JSFrameRegisterState *state)",
         "typed coherent intrinsic apply body",

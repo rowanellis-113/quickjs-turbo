@@ -381,6 +381,9 @@ static no_inline bool js_try_set_property_string_miss(JSContext *ctx, JSValueCon
                 return true;
             }
             pr->u.value = val;
+#ifdef QJS_HAS_DYN_TRANS_SHAPE_CACHE
+            qjs_retain_dyn_trans_shape(ctx, obj->shape);
+#endif
             if (can_cache) {
                 StrKeySlotCache *kc = js_str_key_cache_rt_ptr(rt);
                 if (likely(kc != NULL)) {

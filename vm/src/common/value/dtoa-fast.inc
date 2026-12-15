@@ -1768,6 +1768,10 @@ static void qjs_runtime_drain_fast_pools(JSRuntime *rt)
         rt->fast_pools = NULL;
         if (fp->iter_result_shape)
             js_free_shape(rt, fp->iter_result_shape);
+        for (i = 0; i < 256u; i++) {
+            if (fp->dyn_trans_shapes[i])
+                js_free_shape(rt, fp->dyn_trans_shapes[i]);
+        }
         for (i = 0; i < fp->job2_count; i++)
             js_free_rt(rt, fp->job2_pool[i]);
         for (i = 0; i < fp->promise_data_count; i++)
@@ -1790,4 +1794,48 @@ static void qjs_runtime_drain_fast_pools(JSRuntime *rt)
         }
         js_free_rt(rt, fp);
     }
+}
+
+#define QJS_HAS_DYN_TRANS_SHAPE_CACHE 1
+static void qjs_clear_dyn_trans_shapes(JSRuntime *rt)
+{
+    QJSFastValuePools *fp = rt ? rt->fast_pools : NULL;
+    if (!fp)
+        return;
+    for (uint32_t i = 0; i < 256u; i++) {
+        JSShape *sh = fp->dyn_trans_shapes[i];
+        if (sh) {
+            fp->dyn_trans_shapes[i] = NULL;
+            js_free_shape(rt, sh);
+        }
+    }
+    fp->dyn_trans_cursor = 0;
+}
+
+static inline void qjs_retain_dyn_trans_shape(JSContext *ctx, JSShape *sh)
+{
+#ifndef FORCE_GC_AT_MALLOC
+    JSRuntime *rt = ctx->rt;
+    if (unlikely(!rt->fast_pool_ok || rt->in_free || rt->malloc_state.malloc_limit))
+        return;
+    if (likely((sh->is_hashed & 1) && JS_REF_COUNT(sh) == 1 && sh->prop_count <= 32 &&
+               !sh->deleted_prop_count &&
+               (sh->proto == NULL ||
+                (JS_IsObject(ctx->class_proto[JS_CLASS_OBJECT]) &&
+                 sh->proto == JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_OBJECT]))))) {
+        QJSFastValuePools *fp = rt->fast_pools;
+        if (unlikely(!fp)) {
+            fp = rt->fast_pools = js_mallocz_rt(rt, sizeof(QJSFastValuePools));
+            if (unlikely(!fp))
+                return;
+        }
+        uint32_t slot = fp->dyn_trans_cursor++ & 255u;
+        JSShape *old = fp->dyn_trans_shapes[slot];
+        fp->dyn_trans_shapes[slot] = js_dup_shape(sh);
+        js_free_shape_null(rt, old);
+    }
+#else
+    (void)ctx;
+    (void)sh;
+#endif
 }

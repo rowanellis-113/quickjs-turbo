@@ -1485,6 +1485,21 @@ static no_inline void js_hybrid_trigger_gc_slow(JSRuntime *rt)
             rt->malloc_gc_threshold = js_hybrid_next_threshold_post_full(
                 rt, before, prev_thresh, rt->malloc_state.malloc_size, 512u * 1024u);
         } else {
+            if (defer_full && before <= full_cap) {
+                /* Active render frame below full_cap safety line: soft-defer young-gen collection
+                 * to the upcoming endFrame() -> QJS_RunGCIdle VSync idle window instead of stalling
+                 * the UI frame mid-render. If allocations continue past full_cap in the same frame,
+                 * the branch above safely runs Minor GC and marks full_pending. */
+                size_t defer_thresh = before + (before >> 3);
+                if (defer_thresh > full_cap)
+                    defer_thresh = full_cap;
+                if (lim != 0 && defer_thresh >= lim)
+                    defer_thresh = before;
+                if (defer_thresh > rt->malloc_gc_threshold) {
+                    rt->malloc_gc_threshold = defer_thresh;
+                    return;
+                }
+            }
             size_t after;
             js_hybrid_gc_minor(rt);
             after = rt->malloc_state.malloc_size;
@@ -1581,8 +1596,32 @@ static int js_hybrid_run_gc_idle(JSRuntime *rt, uint64_t budget_us)
         if (budget_us == 0 || elapsed <= (budget_us >> 1)) {
             uint64_t rem = (budget_us == 0) ? UINT64_MAX : (budget_us - elapsed);
             uint64_t est = js_hybrid_estimate_full_gc_us(rt, budget_us);
-            if (!rt->hybrid_gc_full_pending || (budget_us > 0 && est > rem))
+            if (!rt->hybrid_gc_full_pending || (budget_us > 0 && est > rem)) {
+                uint8_t prev_minor_since = rt->hybrid_gc_minor_since_full;
                 js_hybrid_gc_minor(rt);
+                {
+                    size_t after = rt->malloc_state.malloc_size;
+                    size_t base = rt->hybrid_gc_full_malloc;
+                    if (base < (256u * 1024u))
+                        base = 256u * 1024u;
+                    /* Opportunistic 60 Hz VSync idle sweeps on flat/near-baseline frames must not
+                     * artificially inflate the 12-wave Old-Gen escalation counter. */
+                    if (after <= base + (base >> 3))
+                        rt->hybrid_gc_minor_since_full = prev_minor_since;
+                    if (!rt->hybrid_gc_full_pending && rt->malloc_gc_threshold != (size_t)-1) {
+                        size_t full_cap =
+                            js_hybrid_sat_add(js_hybrid_sat_add(base, base >> 1), base >> 2);
+                        size_t min_full_cap =
+                            js_hybrid_sat_add(base, (512u * 1024u) + (256u * 1024u));
+                        if (full_cap < min_full_cap)
+                            full_cap = min_full_cap;
+                        size_t next_t = js_hybrid_next_threshold(rt, after, 256u * 1024u);
+                        if (next_t > full_cap)
+                            next_t = full_cap;
+                        rt->malloc_gc_threshold = next_t;
+                    }
+                }
+            }
         }
     }
 

@@ -388,7 +388,7 @@ def value_fast_paths(text):
     text = replace_exact_lines(
         text,
         "    void *libc_opaque;\n    JSRuntimeFinalizerState *finalizers;\n};",
-        "    void *libc_opaque;\n    JSRuntimeFinalizerState *finalizers; uint8_t fast_pool_ok; struct QJSFastValuePools *fast_pools; struct QJSSharedSource *shared_source_list, *shared_source_root; const char *compile_input_start, *compile_input_end, *compile_source_base; struct QJSSharedSource *compile_source_owner;\n}; typedef struct QJSFastValuePools { struct JSBigInt *bigint_pool[19][8]; uint8_t bigint_count[19]; JSString *small_int_strings[90]; JSString *ascii_chars[128]; void *job2_pool[16]; uint8_t job2_count; void *promise_data_pool[16]; uint8_t promise_data_count; void *reaction_pool[16]; uint8_t reaction_count; JSShape *iter_result_shape; } QJSFastValuePools;",
+        "    void *libc_opaque;\n    JSRuntimeFinalizerState *finalizers; uint8_t fast_pool_ok; struct QJSFastValuePools *fast_pools; struct QJSSharedSource *shared_source_list, *shared_source_root; const char *compile_input_start, *compile_input_end, *compile_source_base; struct QJSSharedSource *compile_source_owner;\n}; typedef struct QJSFastValuePools { struct JSBigInt *bigint_pool[19][8]; uint8_t bigint_count[19]; JSString *small_int_strings[90]; JSString *ascii_chars[128]; void *job2_pool[16]; uint8_t job2_count; void *promise_data_pool[16]; uint8_t promise_data_count; void *reaction_pool[16]; uint8_t reaction_count; JSShape *iter_result_shape; JSShape *dyn_trans_shapes[256]; uint32_t dyn_trans_cursor; } QJSFastValuePools;",
     )
     text = replace_exact_lines(
         text,
@@ -423,7 +423,7 @@ def value_fast_paths(text):
         "/* return < 0 if exception, 0 if no job pending, 1 if a job was\n"
         "   executed successfully. the context of the job is stored in '*pctx' */\n"
         "int JS_ExecutePendingJob(JSRuntime *rt, JSContext **pctx)",
-        "static JSValue js_async_func_fast_resume_job(JSContext *, int, JSValueConst *); static void qjs_runtime_drain_fast_pools(JSRuntime *rt);\n"
+        "static JSValue js_async_func_fast_resume_job(JSContext *, int, JSValueConst *); static void qjs_runtime_drain_fast_pools(JSRuntime *rt); static void qjs_clear_dyn_trans_shapes(JSRuntime *rt);\n"
         "static inline JSJobEntry *qjs_job2_alloc_fast(JSContext *ctx) { QJSFastValuePools *fp = ctx->rt->fast_pools; if (likely(fp && fp->job2_count)) return (JSJobEntry *)fp->job2_pool[--fp->job2_count]; return js_malloc(ctx, sizeof(JSJobEntry) + 2 * sizeof(JSValue)); }\n"
         "int JS_ExecutePendingJob(JSRuntime *rt, JSContext **pctx)",
     )
@@ -468,12 +468,12 @@ def value_fast_paths(text):
         "    assert(class_id < ctx->rt->class_count);",
         "void JS_SetClassProto(JSContext *ctx, JSClassID class_id, JSValue obj)\n"
         "{\n"
-        "    assert(class_id < ctx->rt->class_count); if (unlikely(class_id == JS_CLASS_OBJECT && ctx->rt->fast_pools && ctx->rt->fast_pools->iter_result_shape)) { JSShape *_ish = ctx->rt->fast_pools->iter_result_shape; ctx->rt->fast_pools->iter_result_shape = NULL; js_free_shape(ctx->rt, _ish); }",
+        "    assert(class_id < ctx->rt->class_count); if (unlikely(class_id == JS_CLASS_OBJECT && ctx->rt->fast_pools)) { if (ctx->rt->fast_pools->iter_result_shape) { JSShape *_ish = ctx->rt->fast_pools->iter_result_shape; ctx->rt->fast_pools->iter_result_shape = NULL; js_free_shape(ctx->rt, _ish); } qjs_clear_dyn_trans_shapes(ctx->rt); }",
     )
     text = replace_exact_lines(
         text,
         "    js_free_modules(ctx, JS_FREE_MODULE_ALL);",
-        "    js_free_modules(ctx, JS_FREE_MODULE_ALL); if (rt->fast_pools && rt->fast_pools->iter_result_shape) { JSShape *_ish = rt->fast_pools->iter_result_shape; rt->fast_pools->iter_result_shape = NULL; js_free_shape(rt, _ish); }",
+        "    js_free_modules(ctx, JS_FREE_MODULE_ALL); if (rt->fast_pools) { if (rt->fast_pools->iter_result_shape) { JSShape *_ish = rt->fast_pools->iter_result_shape; rt->fast_pools->iter_result_shape = NULL; js_free_shape(rt, _ish); } qjs_clear_dyn_trans_shapes(rt); }",
     )
     text = replace_exact_lines(
         text,

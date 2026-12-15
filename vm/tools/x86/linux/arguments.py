@@ -100,7 +100,17 @@ def append(source, output, stream, blocks, handlers, forward_leaves, layout):
             .replace("JS_FrameNullProtoCold", "interp_slow")
             for r in rows
         ]
-        if name == "Ready":
+        if name == "Guard":
+            op_rest = stream["opcodes"].index("rest")
+            rows = replace_one(
+                "\n".join(rows),
+                "args_vm_prefix:\ncmp r10, r11\njae args_vm_negative\ncmp BYTE PTR [r10], 8",
+                "args_vm_prefix:\ncmp r10, r11\njae args_vm_negative\n"
+                f"cmp BYTE PTR [r10], {op_rest}\nje JS_FrameArgumentsCold\n"
+                "cmp BYTE PTR [r10], 8",
+                "argument Guard OP_rest prologue check",
+            ).splitlines()
+        elif name == "Ready":
             rows = replace_one(
                 "\n".join(rows),
                 "lea rdi, [rip+JS_FramePublishDirtyTable]",
@@ -272,6 +282,36 @@ def generate(
     )
     text = replace_one(
         text,
+        "        case OP_check_object:\n"
+        "            name_needs_full = true;\n"
+        "            extended = true;\n"
+        "            break;",
+        "        case OP_check_object:\n"
+        "            name_needs_full = true;\n"
+        "            extended = true;\n"
+        "            break;\n"
+        "        case OP_rest:\n"
+        "            has_arguments = true;\n"
+        "            break;\n"
+        "        case OP_append:\n"
+        "        case OP_apply:\n"
+        "        case OP_copy_data_properties:\n"
+        "        case OP_for_in_start:\n"
+        "        case OP_for_in_next:\n"
+        "        case OP_iterator_get_value_done:\n"
+        "        case OP_iterator_next:\n"
+        "        case OP_iterator_call:\n"
+        "            name_needs_full = true;\n"
+        "            extended = true;\n"
+        "            break;\n"
+        "        case OP_set_name:\n"
+        '            if (getenv("QJS_DISABLE_FRAME_SET_NAME"))\n'
+        "                return false;\n"
+        "            break;",
+        "arguments validate OP_rest and varargs",
+    )
+    text = replace_one(
+        text,
         "    kind = (captured_args ? 5 : readonly_args ? 3 : 1) | (b->var_ref_count ? 8 : 0);",
         "    kind = (captured_args ? 5 : readonly_args ? 3 : 1) | (b->var_ref_count ? 8 : 0);\n    (void)kind;",
         "retained computed argument descriptor classification",
@@ -343,6 +383,7 @@ static FRAME_CODE bool js_linux_arguments_prefix(JSFunctionBytecode *b)
     unsigned limit=b->byte_code_len<17?b->byte_code_len:17;
     if(b->byte_code_len<2||b->byte_code_len>FRAME_MAX_CODE)return false;
     for(unsigned p=0;p<limit;) {
+        if(b->byte_code_buf[p]==OP_rest)return true;
         if(b->byte_code_buf[p]==OP_push_this)p++;
         else if(b->byte_code_buf[p]==OP_special_object) {
             if(++p>=limit)return false;
@@ -361,6 +402,10 @@ FRAME_CODE bool JS_LinuxArgumentsCandidate(JSContext *ctx,JSValueConst func)
 {
     (void)ctx;
     return js_linux_arguments_prefix(JS_VALUE_GET_OBJ(func)->u.func.function_bytecode);
+}
+__attribute__((visibility("hidden"))) FRAME_CODE bool JS_LinuxArgumentsAdmit(JSFunctionBytecode *b)
+{
+    return js_frame_arguments_target(b);
 }
 """
     text = (
@@ -403,6 +448,7 @@ __attribute__((visibility("hidden"))) JSValue JS_FrameArgumentsRootBridge(JSCont
             "        unlikely(!FRAME_SUPPORTED(JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode) &&\n"
             "                 JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->byte_code_len>=2 &&\n"
             "                 (JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->byte_code_buf[0]==OP_special_object ||\n"
+            "                  JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->byte_code_buf[0]==OP_rest ||\n"
             "                  JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->byte_code_buf[0]==OP_push_this) &&\n"
             "                 JS_LinuxArgumentsCandidate(ctx,func_obj)))\n"
             "        return JS_FrameArgumentsRootBridge(ctx,func_obj,this_obj,new_target,argc,argv,flags);\n"
@@ -418,6 +464,7 @@ __attribute__((visibility("hidden"))) JSValue JS_FrameArgumentsRootBridge(JSCont
             "    if(unlikely(!FRAME_SUPPORTED(JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode) &&\n"
             "                JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->byte_code_len>=2 &&\n"
             "                (JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->byte_code_buf[0]==OP_special_object ||\n"
+            "                 JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->byte_code_buf[0]==OP_rest ||\n"
             "                 JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->byte_code_buf[0]==OP_push_this) &&\n"
             "                JS_LinuxArgumentsCandidate(ctx,func_obj)))\n"
             "        return JS_FrameArgumentsRootBridge(ctx,func_obj,this_obj,JS_UNDEFINED,argc,argv,JS_CALL_FLAG_COPY_ARGV);\n"

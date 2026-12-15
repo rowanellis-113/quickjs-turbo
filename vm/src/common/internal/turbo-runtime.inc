@@ -3,6 +3,7 @@
 #include "src/common/internal/turbo-config.h"
 #include "src/common/internal/interpreter-env.h"
 #include "src/common/internal/framework-fastpaths.inc"
+#include "src/common/wire/lazy-qbc.inc"
 #include "src/common/internal/hard-unwind.inc"
 
 #ifndef QJS_TURBO_FRAME_STATE_PTR
@@ -121,6 +122,9 @@ JS_EXTERN size_t JS_PurgePropertyIC(JSRuntime *rt)
         }
         if (has_fast_cache)
             js_property_ic_free_mega(rt);
+#ifdef QJS_HAS_DYN_TRANS_SHAPE_CACHE
+        qjs_clear_dyn_trans_shapes(rt);
+#endif
     } else {
         js_len_cache_clear(rt);
     }

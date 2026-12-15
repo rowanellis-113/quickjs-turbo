@@ -121,6 +121,10 @@ def generate(source, output, core, layout, *, construct=False):
     supplement += null_admission(source, original) + "\n\n"
     supplement += """static LINUX_ADMISSION_CODE bool js_frame_linux_admit(JSFunctionBytecode *b)
 {
+    if (unlikely(!b->byte_code_buf && b->lazy_state)) {
+        if (qjs_lazy_materialize_func(b->realm, b) < 0)
+            return false;
+    }
     js_frame_linux_js_calls_init();
     if (js_frame_validate(b))
         return true;

@@ -231,6 +231,50 @@ static __attribute__((noinline)) JSValue qjs_wasm_hot_loop(QJSWasmFrame *wf)
                 *sp++ = arr;
             continue;
         }
+        case OP_append: {
+            wf->sf->cur_pc = pc;
+            if (unlikely(js_append_enumerate(ctx, sp))) {
+                QJS_COLD_EXC();
+                continue;
+            }
+            qjs_wasm_free_fast(ctx, *--sp);
+            if (*pc == OP_drop && qjs_wasm_debug_inactive(rt)) {
+                pc++;
+                qjs_wasm_free_fast(ctx, *--sp);
+            }
+            continue;
+        }
+        case OP_apply: {
+            int magic = get_u16(pc);
+            pc += 2;
+            wf->sf->cur_pc = pc;
+            JSValue rv;
+            if (likely(magic == 0 && JS_VALUE_GET_TAG(sp[-3]) == JS_TAG_OBJECT &&
+                       JS_VALUE_GET_TAG(sp[-1]) == JS_TAG_OBJECT && ctx->interrupt_counter > 1)) {
+                JSObject *fo = JS_VALUE_GET_OBJ(sp[-3]);
+                JSObject *ao = JS_VALUE_GET_OBJ(sp[-1]);
+                if (fo->class_id == JS_CLASS_C_FUNCTION && qjs_json_is_dense_fast_array(ao) &&
+                    ao->u.array.count <= 32765u) {
+                    ctx->interrupt_counter--;
+                    rv = js_call_c_function(ctx, sp[-3], sp[-2], (int)ao->u.array.count,
+                                            vc(ao->u.array.u.values), 0);
+                } else {
+                    rv = js_function_apply(ctx, sp[-3], 2, vc(sp - 2), 0);
+                }
+            } else {
+                rv = js_function_apply(ctx, sp[-3], 2, vc(sp - 2), magic);
+            }
+            if (unlikely(JS_IsException(rv))) {
+                QJS_COLD_EXC();
+                continue;
+            }
+            qjs_wasm_free_fast(ctx, sp[-3]);
+            qjs_wasm_free_fast(ctx, sp[-2]);
+            qjs_wasm_free_fast(ctx, sp[-1]);
+            sp -= 3;
+            *sp++ = rv;
+            continue;
+        }
         case OP_check_ctor:
             if (likely(!JS_IsUndefined(wf->new_target)))
                 continue;
@@ -1852,6 +1896,40 @@ static __attribute__((noinline)) JSValue qjs_wasm_hot_loop(QJSWasmFrame *wf)
                 QJS_COLD_EXC();
             continue;
         }
+        case OP_define_array_el: {
+            JSValue obj = sp[-3], iv = sp[-2], val = sp[-1];
+            if (likely(JS_VALUE_GET_TAG(obj) == JS_TAG_OBJECT)) {
+                JSObject *p = JS_VALUE_GET_OBJ(obj);
+                if (likely(qjs_wasm_is_int(iv) && p->class_id == JS_CLASS_ARRAY && p->fast_array &&
+                           p->extensible && (uint32_t)(int32_t)iv == p->u.array.count &&
+                           p->u.array.count < p->u.array.u1.size &&
+                           p->u.array.count < (uint32_t)INT32_MAX &&
+                           qjs_wasm_is_int(p->prop[0].u.value) &&
+                           (uint32_t)(int32_t)p->prop[0].u.value == p->u.array.count &&
+                           (get_shape_prop(p->shape)[0].flags &
+                            (JS_PROP_TMASK | JS_PROP_WRITABLE)) == JS_PROP_WRITABLE)) {
+                    uint32_t idx = p->u.array.count;
+                    p->u.array.u.values[idx] = val;
+                    idx++;
+                    p->u.array.count = idx;
+                    p->prop[0].u.value = qjs_wasm_box_int((int32_t)idx);
+                    sp--;
+                    continue;
+                }
+            }
+            wf->sf->cur_pc = pc;
+            int ret = JS_DefinePropertyValueValue(ctx, obj, qjs_wasm_dup_fast(iv), val,
+                                                  JS_PROP_C_W_E | JS_PROP_THROW);
+            sp--;
+            if (unlikely(ret < 0))
+                QJS_COLD_EXC();
+#ifdef QJS_HAS_DYN_TRANS_SHAPE_CACHE
+            else if (JS_VALUE_GET_TAG(obj) == JS_TAG_OBJECT &&
+                     JS_VALUE_GET_OBJ(obj)->class_id == JS_CLASS_OBJECT)
+                qjs_retain_dyn_trans_shape(ctx, JS_VALUE_GET_OBJ(obj)->shape);
+#endif
+            continue;
+        }
         case OP_get_length: {
             JSValue obj = sp[-1];
             if (likely(JS_VALUE_GET_TAG(obj) == JS_TAG_OBJECT)) {
@@ -2040,6 +2118,18 @@ static __attribute__((noinline)) JSValue qjs_wasm_hot_loop(QJSWasmFrame *wf)
                 }
                 goto qjs_next_op;
             }
+            if (nop == OP_if_true) {
+                int32_t diff = (int32_t)get_u32(pc + 1);
+                sp -= 2;
+                if (cmp_cond) {
+                    pc += 1 + diff;
+                    if (diff <= 0)
+                        QJS_POLL_BACKEDGE();
+                } else {
+                    pc += 5;
+                }
+                goto qjs_next_op;
+            }
             sp[-2] = JS_MKVAL(JS_TAG_BOOL, cmp_cond ? 1 : 0);
             sp--;
             goto qjs_next_op;
@@ -2113,6 +2203,8 @@ static __attribute__((noinline)) JSValue qjs_wasm_hot_loop(QJSWasmFrame *wf)
             JSValue fn = call_fn;
             JSObject *p = JS_VALUE_GET_OBJ(fn);
             JSFunctionBytecode *cb = p->u.func.function_bytecode;
+            if (unlikely(!cb->byte_code_buf))
+                goto do_arena_accessor_decline;
             int arg_alloc = (call_argc < cb->arg_count) ? cb->arg_count : 0;
             size_t wf_b = (sizeof(QJSWasmFrame) + 7u) & ~7u;
             size_t sf_b = (sizeof(JSStackFrame) + 7u) & ~7u;
@@ -2217,6 +2309,7 @@ static __attribute__((noinline)) JSValue qjs_wasm_hot_loop(QJSWasmFrame *wf)
                 wf = cwf;
                 goto qjs_next_op;
             }
+        do_arena_accessor_decline:;
             if (call_is_tail < QJS_WASM_CALL_GETTER) {
 #ifdef QJS_WASM_PROFILE_COLD
                 QJS_WASM_PROF_INC(qjs_wasm_prof_call_misses);

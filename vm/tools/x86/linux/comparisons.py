@@ -45,6 +45,82 @@ def contract(source, layout):
 def expanded(source, owner):
     text = (source / owner).read_text()
     text = text.replace('.include "strict_body.inc"', (source / OWNERS[2]).read_text())
+    if owner == OWNERS[1]:
+        for p in ("JS_FrameStrictEqClean", "JS_FrameStrictEqDirty"):
+            text = replace_one(
+                text,
+                f"    cmp r10d, 8\n    ja {p}_fallback",
+                f"    cmp r10d, 8\n"
+                f"    jbe {p}_len_ok\n"
+                f"    test r11d, 8\n"
+                f"    jnz {p}_fallback\n"
+                f"    cmp r10d, 4096\n"
+                f"    ja {p}_fallback\n"
+                f"{p}_len_ok:",
+                p + " >8-byte string length admission",
+            )
+            text = replace_one(
+                text,
+                f"{p}_same_width:\n"
+                f"    cmp r10d, 8\n"
+                f"    jb {p}_four_bytes\n"
+                f"    mov rcx, QWORD PTR [rax]\n"
+                f"    cmp rcx, QWORD PTR [rdx]\n"
+                f"    jne {p}_short_different\n"
+                f"    mov rcx, QWORD PTR [rax+r10-8]\n"
+                f"    cmp rcx, QWORD PTR [rdx+r10-8]\n"
+                f"    jne {p}_short_different\n"
+                f"    jmp {p}_short_equal",
+                f"{p}_same_width:\n"
+                f"    cmp r10d, 8\n"
+                f"    jb {p}_four_bytes\n"
+                f"{p}_qword_loop:\n"
+                f"    mov rcx, QWORD PTR [rax]\n"
+                f"    cmp rcx, QWORD PTR [rdx]\n"
+                f"    jne {p}_short_different\n"
+                f"    cmp r10d, 16\n"
+                f"    jbe {p}_qword_tail\n"
+                f"    add rax, 8\n"
+                f"    add rdx, 8\n"
+                f"    sub r10d, 8\n"
+                f"    jmp {p}_qword_loop\n"
+                f"{p}_qword_tail:\n"
+                f"    mov rcx, QWORD PTR [rax+r10-8]\n"
+                f"    cmp rcx, QWORD PTR [rdx+r10-8]\n"
+                f"    jne {p}_short_different\n"
+                f"    jmp {p}_short_equal",
+                p + " QWORD string equality loop",
+            )
+            text = replace_one(
+                text,
+                f"{p}_commit:\n"
+                f"    shr r11d, 31\n"
+                f"    xor eax, r11d\n"
+                f"    mov QWORD PTR [r13-32], rax\n"
+                f"    mov QWORD PTR [r13-24], 1\n"
+                f"    sub r13, 16\n"
+                f"    inc r12\n"
+                f"    movzx eax, BYTE PTR [r12]\n"
+                f"    jmp QWORD PTR [rdi+rax*8]",
+                f"{p}_commit:\n    shr r11d, 31\n    xor eax, r11d\n    jmp interp_cmp_done",
+                p + " commit compare+branch fusion",
+            )
+    elif owner == OWNERS[0]:
+        for p in (".Lloose", ".Ldirty_loose"):
+            text = replace_one(
+                text,
+                f"{p}_commit:\n"
+                f"    shr r11d, 31\n"
+                f"    xor eax, r11d\n"
+                f"    mov QWORD PTR [r13-32], rax\n"
+                f"    mov QWORD PTR [r13-24], 1\n"
+                f"    sub r13, 16\n"
+                f"    inc r12\n"
+                f"    movzx eax, BYTE PTR [r12]\n"
+                f"    jmp QWORD PTR [rdi+rax*8]",
+                f"{p}_commit:\n    shr r11d, 31\n    xor eax, r11d\n    jmp interp_cmp_done",
+                p + " commit compare+branch fusion",
+            )
     reference = (source / OWNERS[3]).read_text()
     a = reference.index(".macro FRAME_STRICT_REFERENCE prefix")
     a = reference.index("\n", a) + 1

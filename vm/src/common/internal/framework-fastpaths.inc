@@ -65,6 +65,19 @@ typedef struct QjsArraySliceCache {
 } QjsArraySliceCache;
 
 QJS_CORE_FAST_TLS_VAR(QjsArraySliceCache, qjs_array_slice_cache, 80)
+
+typedef struct QjsArrayIterCache {
+    uint64_t epoch;
+    uint64_t mega_epoch;
+    JSContext *ctx;
+    JSObject *ap;
+    JSShape *ap_sh;
+    JSObject *aip;
+    JSShape *aip_sh;
+    JSObject *next_obj;
+} QjsArrayIterCache;
+
+QJS_CORE_FAST_TLS_VAR(QjsArrayIterCache, qjs_array_iter_cache, 64)
 #endif
 
 static inline bool qjs_atom_is_string_key(JSRuntime *rt, JSAtom atom)
@@ -1951,21 +1964,26 @@ static inline int qjs_str_find_16_16(const uint16_t *s, int len, const uint16_t 
     return -1;
 }
 
+#if defined(__BYTE_ORDER__) && (__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__)
+#define QJS_SWAR_ZERO_HI_MASK(x)                                                                   \
+    (~((((x) & UINT64_C(0x7F7F7F7F7F7F7F7F)) + UINT64_C(0x7F7F7F7F7F7F7F7F)) | (x) |               \
+       UINT64_C(0x7F7F7F7F7F7F7F7F)))
+#endif
+
 static JSValue qjs_string_indexof_fast(JSContext *ctx, JSValueConst this_val, int argc,
                                        JSValueConst *argv, int lastIndexOf)
 {
     (void)ctx;
     if (likely(JS_VALUE_GET_TAG(this_val) == JS_TAG_STRING && argc >= 1 &&
                JS_VALUE_GET_TAG(argv[0]) == JS_TAG_STRING)) {
-        JSValueConst a1 = argc > 1 ? argv[1] : JS_UNDEFINED;
         JSString *p = JS_VALUE_GET_STRING(this_val);
         JSString *p1 = JS_VALUE_GET_STRING(argv[0]);
         int len = (int)p->len;
         int v_len = (int)p1->len;
         int max_pos = len - v_len;
-        int pos = 0;
-        if (likely(qjs_to_clamped_pos_fast(a1, len, lastIndexOf ? max_pos : 0, &pos,
-                                           lastIndexOf != 0, max_pos))) {
+        int pos = lastIndexOf ? max_pos : 0;
+        if (likely(argc == 1 || JS_VALUE_GET_TAG(argv[1]) == JS_TAG_UNDEFINED ||
+                   qjs_to_clamped_pos_fast(argv[1], len, pos, &pos, lastIndexOf != 0, max_pos))) {
             if (!lastIndexOf) {
                 if (v_len == 0)
                     return js_int32(pos);
@@ -2023,9 +2041,74 @@ static JSValue qjs_string_indexof_fast(JSContext *ctx, JSValueConst this_val, in
                     const uint8_t *s = str8(p);
                     const uint8_t *s1 = str8(p1);
                     uint8_t c0 = s1[0];
-                    for (int i = pos; i >= 0; i--) {
-                        if (s[i] == c0 &&
-                            (v_len == 1 || memcmp(s + i + 1, s1 + 1, (size_t)(v_len - 1)) == 0))
+                    int i = pos;
+                    if (v_len == 1) {
+#if defined(__BYTE_ORDER__) && (__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__)
+                        uint64_t bc0 = UINT64_C(0x0101010101010101) * c0;
+                        while (i >= 7) {
+                            int base = i - 7;
+                            uint64_t w0;
+                            memcpy(&w0, s + base, 8);
+                            uint64_t m = QJS_SWAR_ZERO_HI_MASK(w0 ^ bc0);
+                            if (m)
+                                return js_int32(base + ((63 - __builtin_clzll(m)) >> 3));
+                            i -= 8;
+                        }
+                        if (i >= 0 && len >= 8) {
+                            uint64_t w0;
+                            memcpy(&w0, s, 8);
+                            uint64_t m = QJS_SWAR_ZERO_HI_MASK(w0 ^ bc0) &
+                                         ((UINT64_C(1) << ((i + 1) << 3)) - 1u);
+                            return m ? js_int32((63 - __builtin_clzll(m)) >> 3) : js_int32(-1);
+                        }
+#endif
+                        for (; i >= 0; i--) {
+                            if (s[i] == c0)
+                                return js_int32(i);
+                        }
+                        return js_int32(-1);
+                    }
+                    uint8_t clast = s1[v_len - 1];
+#if defined(__BYTE_ORDER__) && (__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__)
+                    if (i >= 7) {
+                        uint64_t bc0 = UINT64_C(0x0101010101010101) * c0;
+                        uint64_t bcl = UINT64_C(0x0101010101010101) * clast;
+                        while (i >= 7) {
+                            int base = i - 7;
+                            uint64_t w0, wl;
+                            memcpy(&w0, s + base, 8);
+                            memcpy(&wl, s + base + v_len - 1, 8);
+                            uint64_t m = QJS_SWAR_ZERO_HI_MASK((w0 ^ bc0) | (wl ^ bcl));
+                            while (m) {
+                                int k = (63 - __builtin_clzll(m)) >> 3;
+                                if (v_len <= 2 ||
+                                    memcmp(s + base + k + 1, s1 + 1, (size_t)(v_len - 2)) == 0)
+                                    return js_int32(base + k);
+                                m ^= (UINT64_C(0x80) << (k << 3));
+                            }
+                            i -= 8;
+                        }
+                        if (i >= 0) {
+                            uint64_t w0, wl;
+                            memcpy(&w0, s, 8);
+                            memcpy(&wl, s + v_len - 1, 8);
+                            uint64_t m = QJS_SWAR_ZERO_HI_MASK((w0 ^ bc0) | (wl ^ bcl)) &
+                                         ((UINT64_C(1) << ((i + 1) << 3)) - 1u);
+                            while (m) {
+                                int k = (63 - __builtin_clzll(m)) >> 3;
+                                if (v_len <= 2 ||
+                                    memcmp(s + k + 1, s1 + 1, (size_t)(v_len - 2)) == 0)
+                                    return js_int32(k);
+                                m ^= (UINT64_C(0x80) << (k << 3));
+                            }
+                            return js_int32(-1);
+                        }
+                        return js_int32(-1);
+                    }
+#endif
+                    for (; i >= 0; i--) {
+                        if (s[i + v_len - 1] == clast && s[i] == c0 &&
+                            (v_len <= 2 || memcmp(s + i + 1, s1 + 1, (size_t)(v_len - 2)) == 0))
                             return js_int32(i);
                     }
                     return js_int32(-1);
@@ -3146,6 +3229,115 @@ static no_inline JSValue qjs_array_every_fast(JSContext *ctx, JSValueConst this_
                                     qjs_array_hof_invoke_js_call, NULL);
 }
 
+/* Dense fast-array HOF fast path for Array.prototype.{find,findIndex,findLast,findLastIndex}.
+ * Unlike every/some, ES2023 find* visits holes as undefined; on a dense fast array there are no
+ * holes initially, and if the callback mutates or shrinks the array mid-loop, JS_GetPropertyInt64
+ * preserves exact spec semantics (including prototype lookup and undefined for holes). */
+static no_inline JSValue qjs_array_find_dense_loop(JSContext *ctx, JSValueConst this_val, int argc,
+                                                   JSValueConst *argv, int mode,
+                                                   qjs_array_hof_invoke_fn invoke, void *opaque)
+{
+    if (unlikely(JS_VALUE_GET_TAG(this_val) != JS_TAG_OBJECT || argc < 1))
+        return JS_UNINITIALIZED;
+    JSObject *ao = JS_VALUE_GET_OBJ(this_val);
+    if (unlikely(!qjs_json_is_dense_fast_array(ao)))
+        return JS_UNINITIALIZED;
+    JSValueConst func = argv[0];
+    if (unlikely(JS_VALUE_GET_TAG(func) != JS_TAG_OBJECT))
+        return JS_UNINITIALIZED;
+    {
+        JSObject *fo = JS_VALUE_GET_OBJ(func);
+        if (unlikely(fo->class_id != JS_CLASS_BYTECODE_FUNCTION &&
+                     fo->class_id != JS_CLASS_C_FUNCTION && !JS_IsFunction(ctx, func)))
+            return JS_UNINITIALIZED;
+    }
+
+    uint32_t len = ao->u.array.count;
+    if (unlikely(len > (uint32_t)INT32_MAX))
+        return JS_UNINITIALIZED;
+    int is_index = (mode == ArrayFindIndex || mode == ArrayFindLastIndex);
+    int is_last = (mode == ArrayFindLast || mode == ArrayFindLastIndex);
+    if (len == 0)
+        return is_index ? js_int32(-1) : JS_UNDEFINED;
+
+    JSValue obj = js_dup(this_val);
+    JSValue val = JS_UNDEFINED;
+    JSValue ret = is_index ? js_int32(-1) : JS_UNDEFINED;
+    JSValueConst this_arg = argc > 1 ? argv[1] : JS_UNDEFINED;
+    JSValueConst args[3];
+    int64_t k = is_last ? (int64_t)len - 1 : 0;
+    int64_t end = is_last ? -1 : (int64_t)len;
+    int64_t dir = is_last ? -1 : 1;
+
+    for (; k != end; k += dir) {
+        JSValue res;
+        if (unlikely(js_poll_interrupts(ctx)))
+            goto exception;
+        if (likely(ao->fast_array && (uint64_t)k < ao->u.array.count)) {
+            val = js_dup(ao->u.array.u.values[k]);
+        } else {
+            val = JS_GetPropertyInt64(ctx, obj, k);
+            if (unlikely(JS_IsException(val)))
+                goto exception;
+        }
+        args[0] = val;
+        args[1] = js_int32((int32_t)k);
+        args[2] = obj;
+        res = invoke(ctx, func, this_arg, 3, args, opaque);
+        if (unlikely(JS_IsException(res)))
+            goto exception;
+        {
+            uint32_t rtag = JS_VALUE_GET_TAG(res);
+            int truthy =
+                likely(rtag == JS_TAG_BOOL)
+                    ? JS_VALUE_GET_BOOL(res)
+                    : (rtag == JS_TAG_INT ? (JS_VALUE_GET_INT(res) != 0) : JS_ToBoolFree(ctx, res));
+            if (unlikely(truthy)) {
+                if (is_index) {
+                    ret = js_int32((int32_t)k);
+                } else {
+                    ret = val;
+                    val = JS_UNDEFINED;
+                }
+                break;
+            }
+        }
+        if (JS_VALUE_HAS_REF_COUNT(val)) {
+            if (likely(ao->fast_array && (uint64_t)k < ao->u.array.count &&
+                       JS_VALUE_GET_PTR(ao->u.array.u.values[k]) == JS_VALUE_GET_PTR(val))) {
+                --JS_REF_COUNT(JS_VALUE_GET_OBJ(val));
+            } else {
+                JS_FreeValue(ctx, val);
+            }
+        }
+        val = JS_UNDEFINED;
+    }
+    JS_FreeValue(ctx, val);
+    JS_FreeValue(ctx, obj);
+    return ret;
+exception:
+    JS_FreeValue(ctx, val);
+    JS_FreeValue(ctx, obj);
+    return JS_EXCEPTION;
+}
+
+#if defined(QJS_CVM_FAST_NATIVE) && !defined(QJS_AARCH64_VM_INSTRUMENT) && !defined(_WIN32)
+static JSValue qjs_array_find_prepared_fast(JSContext *ctx, JSValueConst this_val, int argc,
+                                            JSValueConst *argv, int mode);
+#endif
+
+static no_inline JSValue qjs_array_find_fast(JSContext *ctx, JSValueConst this_val, int argc,
+                                             JSValueConst *argv, int mode)
+{
+#if defined(QJS_CVM_FAST_NATIVE) && !defined(QJS_AARCH64_VM_INSTRUMENT) && !defined(_WIN32)
+    JSValue prepared = qjs_array_find_prepared_fast(ctx, this_val, argc, argv, mode);
+    if (!JS_IsUninitialized(prepared))
+        return prepared;
+#endif
+    return qjs_array_find_dense_loop(ctx, this_val, argc, argv, mode, qjs_array_hof_invoke_js_call,
+                                     NULL);
+}
+
 #ifdef QJS_HYBRID_GC_OVERLAY
 /* W6A: Extract JSPromiseFunctionData fields for batched destruction inside hybrid-gc.inc. */
 static void *qjs_hybrid_take_promise_func_data(JSObject *o, JSValue *out_promise,
@@ -3304,16 +3496,29 @@ static uint8_t *qjs_lre_compile_cached(int *plen, char *error_msg, int error_msg
 }
 
 /* Verify unmodified Array.prototype[Symbol.iterator] and ArrayIterator.prototype.next
- * for a dense fast-array with default Array.prototype. */
-static bool qjs_array_default_iter_ok(JSContext *ctx, JSObject *ao)
+ * with O(1) prototype-epoch caching. */
+static inline bool qjs_default_array_iter_ctx_ok(JSContext *ctx, JSValue *out_next_fn)
 {
     if (unlikely(!JS_IsObject(ctx->class_proto[JS_CLASS_ARRAY]) ||
                  !JS_IsObject(ctx->class_proto[JS_CLASS_ARRAY_ITERATOR])))
         return false;
     JSObject *ap = JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_ARRAY]);
-    if (unlikely(ao->shape->proto != ap))
+    JSObject *aip = JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_ARRAY_ITERATOR]);
+#ifdef QJS_PROPERTY_IC
+    JSRuntime *rt = ctx->rt;
+    uint64_t epoch = rt->property_ic_epoch;
+    uint64_t mega_epoch = rt->property_ic_mega_epoch;
+    QjsArrayIterCache *ic = qjs_array_iter_cache_tls_ptr();
+    if (likely(epoch && mega_epoch && ic->epoch == epoch && ic->mega_epoch == mega_epoch &&
+               ic->ctx == ctx && ic->ap == ap && ap->shape == ic->ap_sh && !ap->is_exotic &&
+               ic->aip == aip && aip->shape == ic->aip_sh && !aip->is_exotic && ic->next_obj)) {
+        if (out_next_fn)
+            *out_next_fn = JS_MKPTR(JS_TAG_OBJECT, ic->next_obj);
+        return true;
+    }
+#endif
+    if (unlikely(ap->is_exotic || aip->is_exotic))
         return false;
-
     JSProperty *pr = NULL;
     JSShapeProperty *ps = find_own_property(&pr, ap, JS_ATOM_Symbol_iterator);
     if (unlikely(!ps || (ps->flags & JS_PROP_TMASK) != JS_PROP_NORMAL || !JS_IsObject(pr->u.value)))
@@ -3325,15 +3530,59 @@ static bool qjs_array_default_iter_ok(JSContext *ctx, JSObject *ao)
                  fn->u.cfunc.magic != JS_ITERATOR_KIND_VALUE || fn->u.cfunc.realm != ctx))
         return false;
 
-    JSObject *aip = JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_ARRAY_ITERATOR]);
-    if (unlikely(aip->is_exotic))
-        return false;
     ps = find_own_property(&pr, aip, JS_ATOM_next);
     if (unlikely(!ps || (ps->flags & JS_PROP_TMASK) != JS_PROP_NORMAL || !JS_IsObject(pr->u.value)))
         return false;
-    fn = JS_VALUE_GET_OBJ(pr->u.value);
-    return fn->class_id == JS_CLASS_C_FUNCTION && fn->u.cfunc.cproto == JS_CFUNC_iterator_next &&
-           fn->u.cfunc.c_function.iterator_next == js_array_iterator_next;
+    JSObject *next_obj = JS_VALUE_GET_OBJ(pr->u.value);
+    if (unlikely(next_obj->class_id != JS_CLASS_C_FUNCTION ||
+                 next_obj->u.cfunc.cproto != JS_CFUNC_iterator_next ||
+                 next_obj->u.cfunc.c_function.iterator_next != js_array_iterator_next))
+        return false;
+#ifdef QJS_PROPERTY_IC
+    if (likely(epoch && mega_epoch)) {
+        ap->is_prototype = true;
+        aip->is_prototype = true;
+        ic->epoch = epoch;
+        ic->mega_epoch = mega_epoch;
+        ic->ctx = ctx;
+        ic->ap = ap;
+        ic->ap_sh = ap->shape;
+        ic->aip = aip;
+        ic->aip_sh = aip->shape;
+        ic->next_obj = next_obj;
+    }
+#endif
+    if (out_next_fn)
+        *out_next_fn = JS_MKPTR(JS_TAG_OBJECT, next_obj);
+    return true;
+}
+
+static inline bool qjs_array_default_iter_ok(JSContext *ctx, JSObject *ao)
+{
+    if (unlikely(!JS_IsObject(ctx->class_proto[JS_CLASS_ARRAY]) ||
+                 ao->shape->proto != JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_ARRAY])))
+        return false;
+    if (unlikely(ao->shape->prop_count > 1)) {
+        JSProperty *pr = NULL;
+        if (find_own_property(&pr, ao, JS_ATOM_Symbol_iterator))
+            return false;
+    }
+    return qjs_default_array_iter_ctx_ok(ctx, NULL);
+}
+
+static inline bool qjs_arguments_default_iter_ok(JSContext *ctx, JSObject *ao)
+{
+    if (ao->class_id != JS_CLASS_ARGUMENTS || !ao->fast_array || ao->is_exotic ||
+        ao->shape != ctx->arguments_shape || ao->shape->prop_count < 2)
+        return false;
+    if (JS_VALUE_GET_TAG(ao->prop[0].u.value) != JS_TAG_INT ||
+        JS_VALUE_GET_INT(ao->prop[0].u.value) < 0 ||
+        (uint32_t)JS_VALUE_GET_INT(ao->prop[0].u.value) != ao->u.array.count)
+        return false;
+    if (!JS_IsObject(ao->prop[1].u.value) || !JS_IsObject(ctx->array_proto_values) ||
+        JS_VALUE_GET_OBJ(ao->prop[1].u.value) != JS_VALUE_GET_OBJ(ctx->array_proto_values))
+        return false;
+    return qjs_default_array_iter_ctx_ok(ctx, NULL);
 }
 
 /* F8.4: Direct dense-array builder for Object.fromEntries([[k, v], ...]).
@@ -3367,10 +3616,48 @@ static no_inline JSValue qjs_object_from_entries_fast(JSContext *ctx, JSValueCon
     JSValue obj = JS_NewObject(ctx);
     if (unlikely(JS_IsException(obj)))
         return JS_EXCEPTION;
+    JSRuntime *rt = ctx->rt;
+    JSObject *po = JS_VALUE_GET_OBJ(obj);
     for (uint32_t i = 0; i < count; i++) {
         JSObject *eo = JS_VALUE_GET_OBJ(entries[i]);
         JSValue k = eo->u.array.u.values[0];
         JSValue v = eo->u.array.u.values[1];
+        JSString *ks = JS_VALUE_GET_STRING(k);
+        JSShape *sh = po->shape;
+        if (likely(sh->is_hashed && !sh->deleted_prop_count)) {
+            bool may_num = false;
+            JSAtom ex_atom = js_find_existing_string_atom(rt, ks, &may_num);
+            if (likely(!may_num && ex_atom != JS_ATOM_NULL && !__JS_AtomIsTaggedInt(ex_atom))) {
+                JSShape *next_sh = find_hashed_shape_prop(rt, sh, ex_atom, JS_PROP_C_W_E);
+                if (likely(next_sh != NULL)) {
+                    uint32_t cap =
+#ifdef QJS_HYBRID_INLINE_PROPERTIES
+                        qjs_inline_property_current(po)
+                            ? qjs_inline_property_header(po)->property_capacity
+                            :
+#endif
+                            (uint32_t)sh->prop_size;
+                    if (unlikely(po->prop == NULL || (uint32_t)next_sh->prop_size > cap)) {
+                        size_t need_bytes = sizeof(JSProperty) * (size_t)next_sh->prop_size;
+                        JSProperty *new_prop =
+#ifdef QJS_HYBRID_INLINE_PROPERTIES
+                            qjs_inline_property_realloc(ctx, po, need_bytes);
+#else
+                            js_realloc(ctx, po->prop, need_bytes);
+#endif
+                        if (unlikely(!new_prop)) {
+                            JS_FreeValue(ctx, obj);
+                            return JS_EXCEPTION;
+                        }
+                        po->prop = new_prop;
+                    }
+                    po->prop[sh->prop_count].u.value = js_dup(v);
+                    po->shape = js_dup_shape(next_sh);
+                    js_free_shape(rt, sh);
+                    continue;
+                }
+            }
+        }
         JSAtom atom = JS_ValueToAtom(ctx, k);
         if (unlikely(atom == JS_ATOM_NULL)) {
             JS_FreeValue(ctx, obj);
@@ -3382,6 +3669,9 @@ static no_inline JSValue qjs_object_from_entries_fast(JSContext *ctx, JSValueCon
             JS_FreeValue(ctx, obj);
             return JS_EXCEPTION;
         }
+#ifdef QJS_HAS_DYN_TRANS_SHAPE_CACHE
+        qjs_retain_dyn_trans_shape(ctx, po->shape);
+#endif
     }
     return obj;
 }
@@ -3528,8 +3818,10 @@ static no_inline int qjs_append_fast_array(JSContext *ctx, JSValue *sp)
     JSObject *dst = JS_VALUE_GET_OBJ(sp[-3]);
     JSObject *src = JS_VALUE_GET_OBJ(sp[-1]);
     if (unlikely(!qjs_json_is_dense_fast_array(dst) || !dst->extensible ||
-                 dst->u.array.count != pos || dst->shape->prop_count < 1 ||
-                 !qjs_json_is_dense_fast_array(src) || !qjs_array_default_iter_ok(ctx, src)))
+                 dst->u.array.count != pos || dst->shape->prop_count < 1))
+        return 0;
+    if (!((qjs_json_is_dense_fast_array(src) && qjs_array_default_iter_ok(ctx, src)) ||
+          qjs_arguments_default_iter_ok(ctx, src)))
         return 0;
     JSShapeProperty *dst_len_p = get_shape_prop(dst->shape);
     if (unlikely(dst_len_p[0].atom != JS_ATOM_length ||
@@ -3554,4 +3846,96 @@ static no_inline int qjs_append_fast_array(JSContext *ctx, JSValue *sp)
         JS_FreeValue(ctx, old_len);
     sp[-2] = js_int32((int32_t)new_count);
     return 1;
+}
+
+/* Fast Array.from(items[, mapfn[, thisArg]]) for dense fast arrays and fast arguments
+ * when receiver is the intrinsic realm Array constructor. Returns JS_UNINITIALIZED on decline. */
+static no_inline JSValue qjs_array_from_fast(JSContext *ctx, JSValueConst this_val, int argc,
+                                             JSValueConst *argv)
+{
+    if (unlikely(argc < 1 || !JS_IsObject(this_val) || !JS_IsObject(ctx->array_ctor) ||
+                 JS_VALUE_GET_OBJ(this_val) != JS_VALUE_GET_OBJ(ctx->array_ctor) ||
+                 JS_VALUE_GET_TAG(argv[0]) != JS_TAG_OBJECT))
+        return JS_UNINITIALIZED;
+    JSObject *src = JS_VALUE_GET_OBJ(argv[0]);
+    bool is_dense_arr = qjs_json_is_dense_fast_array(src) && qjs_array_default_iter_ok(ctx, src);
+    bool is_fast_args = !is_dense_arr && qjs_arguments_default_iter_ok(ctx, src);
+    if (!is_dense_arr && !is_fast_args)
+        return JS_UNINITIALIZED;
+    uint32_t count = src->u.array.count;
+    if (unlikely(count > (uint32_t)INT32_MAX))
+        return JS_UNINITIALIZED;
+    bool has_map = (argc > 1 && !JS_IsUndefined(argv[1]));
+    if (!has_map)
+        return js_create_array(ctx, (int)count, count ? src->u.array.u.values : NULL);
+
+    JSValueConst mapfn = argv[1];
+    if (unlikely(!JS_IsFunction(ctx, mapfn)))
+        return JS_UNINITIALIZED;
+    JSValueConst this_arg = (argc > 2) ? argv[2] : JS_UNDEFINED;
+    JSValue r = JS_NewArray(ctx);
+    if (unlikely(JS_IsException(r)))
+        return JS_EXCEPTION;
+    JSObject *ro = JS_VALUE_GET_OBJ(r);
+    if (count > 0 && unlikely(expand_fast_array(ctx, ro, count) < 0)) {
+        JS_FreeValue(ctx, r);
+        return JS_EXCEPTION;
+    }
+    JSValueConst args[2];
+    for (uint32_t k = 0;; k++) {
+        if (unlikely(js_poll_interrupts(ctx))) {
+            JS_FreeValue(ctx, r);
+            return JS_EXCEPTION;
+        }
+        uint32_t cur_len = src->u.array.count;
+        if (!src->fast_array) {
+            JSValue len_v = JS_GetProperty(ctx, argv[0], JS_ATOM_length);
+            if (JS_IsException(len_v)) {
+                JS_FreeValue(ctx, r);
+                return JS_EXCEPTION;
+            }
+            int64_t l64 = 0;
+            if (JS_ToLengthFree(ctx, &l64, len_v) < 0) {
+                JS_FreeValue(ctx, r);
+                return JS_EXCEPTION;
+            }
+            if ((uint64_t)k >= (uint64_t)l64)
+                break;
+        } else if (k >= cur_len) {
+            break;
+        }
+        JSValue elem;
+        if (likely(src->fast_array && k < src->u.array.count)) {
+            elem = js_dup(src->u.array.u.values[k]);
+        } else {
+            elem = JS_GetPropertyInt64(ctx, argv[0], (int64_t)k);
+            if (unlikely(JS_IsException(elem))) {
+                JS_FreeValue(ctx, r);
+                return JS_EXCEPTION;
+            }
+        }
+        args[0] = elem;
+        args[1] = js_int32((int32_t)k);
+        JSValue mapped = qjs_array_hof_invoke_js_call(ctx, mapfn, this_arg, 2, args, NULL);
+        JS_FreeValue(ctx, elem);
+        if (unlikely(JS_IsException(mapped))) {
+            JS_FreeValue(ctx, r);
+            return JS_EXCEPTION;
+        }
+        if (likely(ro->fast_array && ro->extensible && ro->u.array.count == k)) {
+            if (unlikely(k >= ro->u.array.u1.size && expand_fast_array(ctx, ro, k + 1u) < 0)) {
+                JS_FreeValue(ctx, mapped);
+                JS_FreeValue(ctx, r);
+                return JS_EXCEPTION;
+            }
+            ro->u.array.u.values[k] = mapped;
+            ro->u.array.count = k + 1u;
+            ro->prop[0].u.value = js_int32((int32_t)(k + 1u));
+        } else if (unlikely(JS_DefinePropertyValueInt64(ctx, r, (int64_t)k, mapped,
+                                                        JS_PROP_C_W_E | JS_PROP_THROW) < 0)) {
+            JS_FreeValue(ctx, r);
+            return JS_EXCEPTION;
+        }
+    }
+    return r;
 }
