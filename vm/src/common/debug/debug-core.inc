@@ -1402,7 +1402,7 @@ JS_EXTERN int QJS_DebugRegexMatch(JSContext *ctx, const char *pattern, const cha
     int bc_len = 0;
     char err_msg[128];
     uint8_t *bc_buf;
-    int cap_count;
+    int alloc_count;
     uint8_t *stack_cap[32];
     uint8_t **capture = stack_cap;
     size_t text_len, i;
@@ -1412,18 +1412,28 @@ JS_EXTERN int QJS_DebugRegexMatch(JSContext *ctx, const char *pattern, const cha
 
     if (!ctx || !pattern || !text)
         return -1;
+    text_len = strlen(text);
+    if (text_len > (size_t)INT_MAX)
+        return -1;
     bc_buf = lre_compile(&bc_len, err_msg, (int)sizeof(err_msg), pattern, strlen(pattern), 0, ctx);
     if (!bc_buf)
         return -1;
-    cap_count = lre_get_capture_count(bc_buf);
-    if (cap_count * 2 > 32) {
-        capture = (uint8_t **)malloc((size_t)(cap_count * 2) * sizeof(uint8_t *));
+    alloc_count = lre_get_alloc_count(bc_buf);
+    if (alloc_count <= 0) {
+        js_free(ctx, bc_buf);
+        return -1;
+    }
+    if ((size_t)alloc_count > countof(stack_cap)) {
+        if ((size_t)alloc_count > SIZE_MAX / sizeof(uint8_t *)) {
+            js_free(ctx, bc_buf);
+            return -1;
+        }
+        capture = (uint8_t **)malloc((size_t)alloc_count * sizeof(uint8_t *));
         if (!capture) {
             js_free(ctx, bc_buf);
             return -1;
         }
     }
-    text_len = strlen(text);
     for (i = 0; i < text_len; i++) {
         if ((unsigned char)text[i] >= 0x80) {
             has_non_ascii = true;

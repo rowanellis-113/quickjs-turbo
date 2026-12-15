@@ -89,6 +89,9 @@ static void test_g1_1_memory_limit_zeno_and_cyclic_reclaim(void)
         JS_ComputeMemoryUsage(rt, &mem);
         size_t tight_limit = (size_t)mem.malloc_size + (96u * 1024u);
         JS_SetMemoryLimit(rt, tight_limit);
+        if (getenv("QJS_DISABLE_HYBRID_GC") == NULL) {
+            assert(JS_GetGCThreshold(rt) < tight_limit);
+        }
 
         JSValue res = eval_val(ctx,
                                "for (let i = 0; i < 50000; i++) {"
@@ -145,6 +148,53 @@ static void test_g1_1_memory_limit_zeno_and_cyclic_reclaim(void)
                                 "}"
                                 "n;",
                                 "g1_1_cyc_reclaim.js");
+        assert(ok == atoi(WAVE1_CYC_CHURN_COUNT));
+
+        JS_SetMemoryLimit(rt, (size_t)-1);
+        JS_FreeContext(ctx);
+        JS_FreeRuntime(rt);
+    }
+
+    /* Subtest C (QJT-1215-03): Tight memory limit in (after + 32 KiB, 1.5 * after]
+     * (e.g. 1.25x resident heap) must still clamp malloc_gc_threshold below malloc_limit
+     * so cyclic garbage triggers GC instead of prematurely hitting OOM. */
+    {
+        JSRuntime *rt = JS_NewRuntime();
+        assert(rt != NULL);
+        JSContext *ctx = JS_NewContext(rt);
+        assert(ctx != NULL);
+
+        assert(eval_int32(ctx,
+                          "globalThis.__tightBase = [];"
+                          "for (let i = 0; i < " WAVE1_LIVE_INIT_COUNT "; i++) {"
+                          "  globalThis.__tightBase.push({ a: i, b: i + 1, c: i + 2, d: i + 3 });"
+                          "}"
+                          "globalThis.__tightBase.length;",
+                          "g1_1_tight_init.js") == atoi(WAVE1_LIVE_INIT_COUNT));
+        JS_RunGC(rt);
+
+        JSMemoryUsage mem;
+        JS_ComputeMemoryUsage(rt, &mem);
+        size_t after = (size_t)mem.malloc_size;
+        /* 1.25x resident heap: strictly <= 1.5 * after, and > after + 32 KiB on normal runs. */
+        size_t tight_limit = after + (after >> 2);
+        if (tight_limit <= after + (64u * 1024u))
+            tight_limit = after + (64u * 1024u);
+        JS_SetMemoryLimit(rt, tight_limit);
+        if (getenv("QJS_DISABLE_HYBRID_GC") == NULL) {
+            assert(JS_GetGCThreshold(rt) < tight_limit);
+        }
+
+        int32_t ok = eval_int32(ctx,
+                                "let n = 0;"
+                                "for (let i = 0; i < " WAVE1_CYC_CHURN_COUNT "; i++) {"
+                                "  const a = { i, tag: 'tight' };"
+                                "  const b = { peer: a, arr: [i, a] };"
+                                "  a.peer = b;"
+                                "  n++;"
+                                "}"
+                                "n;",
+                                "g1_1_tight_cyc_reclaim.js");
         assert(ok == atoi(WAVE1_CYC_CHURN_COUNT));
 
         JS_SetMemoryLimit(rt, (size_t)-1);

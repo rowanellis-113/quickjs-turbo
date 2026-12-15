@@ -19,7 +19,7 @@ Run `npm --prefix vm run format` to apply formatting fixes. `vm/tools/common/for
 
 | Language / Scope | Tool & Policy |
 | --- | --- |
-| **C / C++ / ASM** | `clang-format 22.1.8` + assembly whitespace checker. The 19 pinned QuickJS-NG `0.17.0` upstream inputs (`vm/cmake/QuickJSUpstreamPin.cmake`), private Unicode snapshot, generated sources, checked-in JS snapshots, and generator C templates are SHA-256 protected in `vm/tools/common/format/native-frozen.json`. |
+| **C / C++ / ASM** | `clang-format 22.1.8` + assembly whitespace checker. The 19 pinned QuickJS-NG `0.18.0` upstream inputs (`vm/cmake/QuickJSUpstreamPin.cmake`), private Unicode snapshot, generated sources, checked-in JS snapshots, and generator C templates are SHA-256 protected in `vm/tools/common/format/native-frozen.json`. |
 | **JavaScript** | `Prettier 3.9.10` with `.prettierrc.json`; frozen fixtures listed in `.prettierignore` and `vm/tools/common/format/js-frozen.json`. |
 | **Python** | `Ruff 0.14.14` (`ruff.toml`, AST-equivalence verified on writes). |
 | **CMake** | `cmakelang 0.6.13` (`.cmake-format.json`, token-equivalence verified). |

@@ -19,5 +19,5 @@ An explicit `QJS_ENABLE_FRAME_LARGE_CODE` remains an opt-in where default is `OF
 ## Implementation & Testing
 
 - MSVC keeps its inherited large-function policy with separate `get_var` and `get_var_undef` binding-cell fold entries preserving VM registers and ownership. Diagnostic, Property-IC-OFF, and `PORTABLE` configurations retain their original routes.
-- All 19 pinned QuickJS-NG `0.17.0` upstream inputs remain byte-identical. Implementation lives in `vm/tools/x86/common/codegen/{own-bytecode,varargs}.py` and `vm/tools/x86/win64/prepare_win64_native.py`.
+- All 19 pinned QuickJS-NG `0.18.0` upstream inputs remain byte-identical. Implementation lives in `vm/tools/x86/common/codegen/{own-bytecode,varargs}.py` and `vm/tools/x86/win64/prepare_win64_native.py`.
 - CTest `interpreter-symbol-conditions-*` covers global and lexical symbols, live replacement, accessors, deletion, TDZ, short/long branches, last ownership, and component-OFF behavior across 16 fresh-runtime ON/OFF comparisons.

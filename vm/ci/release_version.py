@@ -89,6 +89,47 @@ def validate_tag(info: ReleaseInfo, ref_or_tag: str) -> str:
     return normalized
 
 
+def validate_doc_upstream_pins(vm_root: Path, info: ReleaseInfo) -> None:
+    """Verify current-baseline architecture docs match the pinned QuickJS-NG upstream version."""
+    arch_dir = vm_root.resolve() / "docs" / "architecture" / "common"
+    major_minor = ".".join(info.upstream_version.split(".")[:2])
+    checks: tuple[tuple[str, tuple[str, ...]], ...] = (
+        (
+            "OPTIMIZATIONS.md",
+            (f"QuickJS-NG `{info.upstream_version}` (`{info.upstream_revision[:10]}`)",),
+        ),
+        (
+            "ABI-AND-BASELINE-JIT.md",
+            (
+                f"on QuickJS-NG `{info.upstream_version}`",
+                f"Upstream QuickJS-NG `{info.upstream_version}`",
+            ),
+        ),
+        (
+            "FORMAT.md",
+            (f"pinned QuickJS-NG `{info.upstream_version}` upstream inputs",),
+        ),
+        (
+            "STABILITY-TESTING.md",
+            (f"Stock QuickJS-NG {major_minor}",),
+        ),
+        (
+            "subsystems/SYMBOL-CONDITIONS.md",
+            (f"pinned QuickJS-NG `{info.upstream_version}` upstream inputs",),
+        ),
+    )
+    for rel_path, expected_tokens in checks:
+        doc_path = arch_dir / rel_path
+        if not doc_path.is_file():
+            continue
+        text = doc_path.read_text(encoding="utf-8")
+        for token in expected_tokens:
+            if token not in text:
+                raise ValueError(
+                    f"Stale upstream baseline declaration in {doc_path}: missing {token!r}"
+                )
+
+
 def write_github_outputs(path: Path, info: ReleaseInfo) -> None:
     """Append resolved release metadata lines to GitHub Actions outputs."""
     outputs = {
@@ -210,6 +251,7 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         info = resolve_release_info(args.vm_root)
+        validate_doc_upstream_pins(args.vm_root, info)
         if args.tag is not None:
             validate_tag(info, args.tag)
     except (FileNotFoundError, ValueError) as exc:
