@@ -247,10 +247,11 @@ jobs:
             -DCMAKE_CROSSCOMPILING_EMULATOR="qemu-aarch64"
           python3 -c 'import json; d = json.load(open("build/android-ubsan/interpreter-backend.json", encoding="utf-8")); assert d["effective"] == "ANDROID_ARM64", d; print("Verified effective backend:", d["effective"])'
           cmake --build build/android-ubsan --parallel 4 \
-            --target qjs_exe stability-fault-recovery stability-bytecode-roundtrip \
+            --target qjs_exe interpreter-test-hybrid_gc_wave1 interpreter-test-gc_frame_scheduler \
+                     stability-fault-recovery stability-bytecode-roundtrip \
                      stability-fuzz-bytecode-read stability-fuzz-regexp-json stability-fuzz-gc-graph
           ctest --test-dir build/android-ubsan --no-tests=error \
-            -R '^(interpreter-hybrid-gc-|stability-(fault-recovery|bytecode-roundtrip|fuzz-))' \
+            -R '^(interpreter-hybrid-gc-|interpreter-gc-frame-scheduler|stability-(fault-recovery|bytecode-roundtrip|fuzz-))' \
             --output-on-failure --verbose
 
   sanitizers-and-gc-stress:
@@ -283,12 +284,13 @@ jobs:
             -DQJS_PROPERTY_IC=ON -DQJS_FRAME_BUILD_TESTS=ON
           cmake --build build/asan-stability --parallel 4 \
             --target qjs_exe interpreter-test-arena_asan_poison \
+                     interpreter-test-hybrid_gc_wave1 interpreter-test-gc_frame_scheduler \
                      stability-oom-sweep stability-soak-memory stability-fault-recovery \
                      stability-mt-runtime stability-bytecode-roundtrip \
                      stability-fuzz-bytecode-read stability-fuzz-regexp-json \
                      stability-fuzz-gc-graph
           ctest --test-dir build/asan-stability --no-tests=error \
-            -R '^(interpreter-hybrid-gc-|interpreter-arena-asan-|stability-)' \
+            -R '^(interpreter-hybrid-gc-|interpreter-gc-frame-scheduler|interpreter-arena-asan-|stability-)' \
             --output-on-failure --verbose
 
       - name: Native LINUX_X86_64 Turbo VM + ASan + LSan + UBSan + JSArena Poison
@@ -310,12 +312,13 @@ jobs:
           python3 -c 'import json; d = json.load(open("build/asan-native-x64/interpreter-backend.json", encoding="utf-8")); assert d["effective"] == "LINUX_X86_64", d; print("Verified effective backend:", d["effective"])'
           cmake --build build/asan-native-x64 --parallel 4 \
             --target qjs_exe interpreter-test-arena_asan_poison \
+                     interpreter-test-hybrid_gc_wave1 interpreter-test-gc_frame_scheduler \
                      stability-oom-sweep stability-soak-memory stability-fault-recovery \
                      stability-mt-runtime stability-bytecode-roundtrip \
                      stability-fuzz-bytecode-read stability-fuzz-regexp-json \
                      stability-fuzz-gc-graph
           ctest --test-dir build/asan-native-x64 --no-tests=error \
-            -R '^(interpreter-hybrid-gc-|interpreter-arena-asan-|stability-)' \
+            -R '^(interpreter-hybrid-gc-|interpreter-gc-frame-scheduler|interpreter-arena-asan-|stability-)' \
             --output-on-failure --verbose
 
       - name: ThreadSanitizer multi-runtime concurrency torture
@@ -474,10 +477,11 @@ jobs:
             -DQJS_BUILD_CLI=ON -DQJS_FRAME_BUILD_TESTS=ON
           python3 -c 'import json; d = json.load(open("build/wasi-ubsan/interpreter-backend.json", encoding="utf-8")); assert d["effective"] == "WASM32_TURBO", d; print("Verified effective backend:", d["effective"])'
           cmake --build build/wasi-ubsan --parallel 4 \
-            --target qjs_exe stability-fault-recovery stability-bytecode-roundtrip \
+            --target qjs_exe interpreter-test-hybrid_gc_wave1 interpreter-test-gc_frame_scheduler \
+                     stability-fault-recovery stability-bytecode-roundtrip \
                      stability-fuzz-bytecode-read stability-fuzz-regexp-json stability-fuzz-gc-graph
           ctest --test-dir build/wasi-ubsan --no-tests=error \
-            -R '^(interpreter-hybrid-gc-|stability-(fault-recovery|bytecode-roundtrip|fuzz-))' \
+            -R '^(interpreter-hybrid-gc-|interpreter-gc-frame-scheduler|stability-(fault-recovery|bytecode-roundtrip|fuzz-))' \
             --output-on-failure --verbose
           python3 -B vm/ci/verify_wasi_ubsan_subset.py \
             --repo-root "${PWD}" \
@@ -519,11 +523,12 @@ jobs:
           python3 -c 'import json; d = json.load(open("build/asan-native-arm64/interpreter-backend.json", encoding="utf-8")); assert d["effective"] == "LINUX_AARCH64", d; print("Verified effective backend:", d["effective"])'
           cmake --build build/asan-native-arm64 --parallel 4 \
             --target qjs_exe interpreter-test-arena_asan_poison \
+                     interpreter-test-hybrid_gc_wave1 interpreter-test-gc_frame_scheduler \
                      stability-oom-sweep stability-soak-memory stability-fault-recovery \
                      stability-mt-runtime stability-bytecode-roundtrip \
                      stability-fuzz-bytecode-read stability-fuzz-regexp-json stability-fuzz-gc-graph
           ctest --test-dir build/asan-native-arm64 --no-tests=error \
-            -R '^(interpreter-hybrid-gc-|interpreter-arena-asan-|stability-)' \
+            -R '^(interpreter-hybrid-gc-|interpreter-gc-frame-scheduler|interpreter-arena-asan-|stability-)' \
             --output-on-failure --verbose
 
   valgrind-native-x64:
@@ -585,9 +590,10 @@ jobs:
           python3 -c 'import json; d = json.load(open("build/asan-native-macos-arm64/interpreter-backend.json", encoding="utf-8")); assert d["effective"] == "MACOS_ARM64", d; print("Verified effective backend:", d["effective"])'
           cmake --build build/asan-native-macos-arm64 --parallel 4 \
             --target qjs_exe interpreter-test-arena_asan_poison \
+                     interpreter-test-hybrid_gc_wave1 interpreter-test-gc_frame_scheduler \
                      stability-oom-sweep stability-soak-memory stability-fault-recovery \
                      stability-mt-runtime stability-bytecode-roundtrip \
                      stability-fuzz-bytecode-read stability-fuzz-regexp-json stability-fuzz-gc-graph
           ctest --test-dir build/asan-native-macos-arm64 --no-tests=error \
-            -R '^(interpreter-hybrid-gc-|interpreter-arena-asan-|stability-)' \
+            -R '^(interpreter-hybrid-gc-|interpreter-gc-frame-scheduler|interpreter-arena-asan-|stability-)' \
             --output-on-failure --verbose
