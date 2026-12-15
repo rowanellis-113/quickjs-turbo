@@ -22,7 +22,7 @@ _JS_AArch64ExtendedStep
 _JS_FrameOrdinaryLiteralStep
 _js_arm_zero_sf_extra
 
-# Hot __TEXT,__qjs_opt cluster (Wave L1-L3 & PR #13 fast-resume leaves)
+# Hot __TEXT,__qjs_opt cluster (Wave L1-L3, PR #13 & PR #41 fast-resume leaves)
 _JS_FastForInStart
 _JS_FastForInNext
 _JS_FastCopyDataProperties
@@ -43,6 +43,10 @@ _JS_FastPutPrivateField
 _JS_FastDefinePrivateField
 _JS_FastGetArrayElStrObj
 _JS_FastPutArrayElStrObj
+_JS_FastDefineArrayElStrObj
+_JS_FastRest
+_JS_FastAppend
+_JS_FastApply
 
 # Hot __TEXT,__text cluster (allocators, GC, objects, property IC, RegExp, strings, legacy interp)
 _JS_NewObjectFromShape

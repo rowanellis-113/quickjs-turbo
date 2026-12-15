@@ -213,6 +213,9 @@ REQUIRED_OPT_ASM_SYMS = (
     "JS_LinuxDefineArrayEl",
     "JS_LinuxArrayFrom",
     "JS_LinuxDelete",
+    "JS_LinuxRest",
+    "JS_LinuxAppend",
+    "JS_LinuxApply",
 )
 HYBRID_GC_OPT_ASM_SYMS = ("JS_LinuxGetArrayElStrKey",)
 
