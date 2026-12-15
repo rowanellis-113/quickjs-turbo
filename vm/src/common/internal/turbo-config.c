@@ -352,4 +352,28 @@ JS_EXTERN int QJS_GetTurboInfo(JSRuntime *rt, QJSTurboInfo *info)
     memcpy(info, &local, copy_size);
     return 0;
 }
+
+JS_EXTERN int QJS_SetGCScheduler(JSRuntime *rt, const QJSGCSchedulerConfig *cfg)
+{
+    if (!rt || !cfg)
+        return -1;
+    if (cfg->struct_size != 0 && cfg->struct_size != sizeof(*cfg))
+        return -1;
+    if (cfg->reserved[0] != 0 || cfg->reserved[1] != 0)
+        return -1;
+    return 0;
+}
+
+JS_EXTERN void QJS_SetGCFrameMode(JSRuntime *rt, int in_frame)
+{
+    (void)rt;
+    (void)in_frame;
+}
+
+JS_EXTERN QJSGCIdleStatus QJS_RunGCIdle(JSRuntime *rt, uint64_t budget_us)
+{
+    (void)rt;
+    (void)budget_us;
+    return QJS_GC_IDLE_DONE;
+}
 #endif

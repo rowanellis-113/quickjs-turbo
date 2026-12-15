@@ -2191,6 +2191,31 @@ JS_EXTERN int QJS_DebugTakeHeapSnapshot(JSRuntime *rt, JSContext *ctx,
         if (b.oom || b.aborted)
             goto cleanup;
     }
+#ifdef QJS_HYBRID_GC_OVERLAY
+    /* 2b. Strictly read-only traversal of pending deferred-free containers (no drain/mutation). */
+    if (rt->hybrid_deferred_free_stack) {
+        uint64_t def_id = b.next_synth_id;
+        uint32_t def_root;
+        uint32_t def_elem = 1;
+        b.next_synth_id += 2u;
+        def_root = qjs_hs_add_synthetic(&b, "(Pending Deferred Free)", def_id);
+        if (def_root != UINT32_MAX) {
+            qjs_hs_add_edge(&b, gc_roots, QJS_HS_EDGE_INTERNAL,
+                            qjs_hs_intern_cstr(&b, "PendingDeferredFree"), def_root);
+        }
+        for (JSGCObjectHeader *dp = rt->hybrid_deferred_free_stack; dp != NULL;
+             dp = (JSGCObjectHeader *)dp->link.next) {
+            uint32_t dn;
+            if (qjs_hs_check_abort(&b))
+                goto cleanup;
+            dn = qjs_hs_ensure_gc_obj(&b, dp);
+            if (b.oom || b.aborted)
+                goto cleanup;
+            if (def_root != UINT32_MAX && dn != UINT32_MAX)
+                qjs_hs_add_edge(&b, def_root, QJS_HS_EDGE_ELEMENT, def_elem++, dn);
+        }
+    }
+#endif
 
     /* 3. Connect explicit runtime roots: contexts, globals, loaded modules, stack, jobs. */
     list_for_each(el, &rt->context_list)
