@@ -1202,6 +1202,26 @@ else()
                                                                 "HYBRID_GC_WAVE1_PASS")
 endif()
 
+add_executable(interpreter-test-gc_frame_scheduler tests/common/test_gc_frame_scheduler.c)
+target_compile_features(interpreter-test-gc_frame_scheduler PRIVATE c_std_11)
+target_compile_definitions(
+    interpreter-test-gc_frame_scheduler
+    PRIVATE QJS_TEST_HAS_CORE_OVERLAY=$<BOOL:${QJS_ENABLE_TURBO_CORE_OVERLAY}>)
+target_link_libraries(interpreter-test-gc_frame_scheduler PRIVATE quickjs-turbo::qjs)
+if(Python3_EXECUTABLE)
+    add_test(
+        NAME interpreter-gc-frame-scheduler
+        COMMAND
+            "${Python3_EXECUTABLE}" -B
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/stability/run_stability_test.py"
+            --expect-regex "GC_FRAME_SCHEDULER_PASS" -- ${CMAKE_CROSSCOMPILING_EMULATOR}
+            "$<TARGET_FILE:interpreter-test-gc_frame_scheduler>")
+else()
+    add_test(NAME interpreter-gc-frame-scheduler COMMAND interpreter-test-gc_frame_scheduler)
+    set_tests_properties(interpreter-gc-frame-scheduler PROPERTIES PASS_REGULAR_EXPRESSION
+                                                                   "GC_FRAME_SCHEDULER_PASS")
+endif()
+
 add_executable(qjs-bench-nsh-jscall tools/common/bench/nsh_root_jscall_microbench.c)
 target_compile_features(qjs-bench-nsh-jscall PRIVATE c_std_11)
 target_link_libraries(qjs-bench-nsh-jscall PRIVATE quickjs-turbo::qjs)
@@ -1610,7 +1630,8 @@ if(QJS_ENABLE_ASAN
             interpreter-hybrid-gc-off
             interpreter-hybrid-gc-no-partial
             interpreter-hybrid-gc-no-fast-rc
-            interpreter-hybrid-gc-wave1)
+            interpreter-hybrid-gc-wave1
+            interpreter-gc-frame-scheduler)
     endif()
     if(QJS_ASAN_POISON_ARENA)
         list(APPEND _qjs_native_asan_tests interpreter-arena-asan-poison)

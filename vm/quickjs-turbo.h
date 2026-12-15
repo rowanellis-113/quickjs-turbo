@@ -157,6 +157,46 @@ JS_EXTERN int JS_IsHardUnwindActive(JSRuntime *rt);
  * exceptions untouched), or -1 on invalid arguments. */
 JS_EXTERN int JS_ConsumeHardUnwindException(JSContext *ctx, JSHardUnwindDiag *out_diag);
 
+/* Opt-in GUI frame-budget GC scheduling layer (default disabled: sync_free_budget == 0). */
+typedef enum QJSGCIdleStatus {
+    QJS_GC_IDLE_DONE = 0,         /* Deferred queue empty & no pending Full GC */
+    QJS_GC_IDLE_MORE_WORK = 1,    /* Budget hit while draining deferred_free_stack */
+    QJS_GC_IDLE_FULL_PENDING = 2, /* Deferred queue drained, but Full GC estimate > budget_us */
+} QJSGCIdleStatus;
+
+typedef struct QJSGCSchedulerConfig {
+    uint32_t struct_size;       /* sizeof(QJSGCSchedulerConfig) or 0 */
+    uint32_t sync_free_budget;  /* Max objects freed synchronously per root (0 = unlimited/OFF) */
+    uint32_t max_deferred_objs; /* Backlog cap before synchronous progress (0 = default 65536) */
+    uint32_t reserved[2];       /* Must be 0 */
+} QJSGCSchedulerConfig;
+
+static inline void QJS_GCSchedulerConfigInit(QJSGCSchedulerConfig *cfg)
+{
+    if (!cfg)
+        return;
+    cfg->struct_size = (uint32_t)sizeof(*cfg);
+    cfg->sync_free_budget = 0;
+    cfg->max_deferred_objs = 0;
+    cfg->reserved[0] = 0;
+    cfg->reserved[1] = 0;
+}
+
+/* Configure per-runtime GUI frame-budget GC scheduler.
+ * Setting sync_free_budget == 0 immediately drains any pending deferred_free_stack.
+ * Returns 0 on success, < 0 on invalid arguments. */
+JS_EXTERN int QJS_SetGCScheduler(JSRuntime *rt, const QJSGCSchedulerConfig *cfg);
+
+/* Mark start (in_frame != 0) or end (in_frame == 0) of a latency-critical render frame.
+ * While in_frame != 0, automatic GC stays on Minor GC and defers Full GC escalation
+ * (unless near malloc_limit or hitting the emergency heap safety ceiling). */
+JS_EXTERN void QJS_SetGCFrameMode(JSRuntime *rt, int in_frame);
+
+/* Drive deferred subtree teardown + Minor/Full GC within a monotonic microsecond budget.
+ * budget_us > 0: VSync idle slice (e.g., 1500 us); skips Full GC when estimate > remaining budget.
+ * budget_us == 0: Unbounded quiescent idle sweep (drains all deferred frees + runs pending Full GC). */
+JS_EXTERN QJSGCIdleStatus QJS_RunGCIdle(JSRuntime *rt, uint64_t budget_us);
+
 #ifdef __cplusplus
 }
 #endif

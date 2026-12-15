@@ -58,6 +58,9 @@ static void js_hybrid_unlink_boundary(JSRuntime *rt);
 static void js_hybrid_run_full_gc(JSRuntime *rt);
 static no_inline void js_hybrid_trigger_gc_slow(JSRuntime *rt);
 static no_inline void js_hybrid_free_object_root(JSRuntime *rt, JSGCObjectHeader *root);
+static uint32_t js_hybrid_drain_deferred_free(JSRuntime *rt, uint32_t max_steps);
+static int js_hybrid_run_gc_idle(JSRuntime *rt, uint64_t budget_us);
+static void js_hybrid_compute_deferred_memory_usage(JSRuntime *rt, JSMemoryUsage *s, void *hp_void);
 void js_hybrid_drop_string1(JSRuntime *rt, void *ptr, uint32_t is_rope);
 
 #endif

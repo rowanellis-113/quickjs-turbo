@@ -31,6 +31,12 @@ JS_EXTERN int JS_SetRuntimeTurboOptions(JSRuntime *rt, const QJSTurboOptions *op
 
     if (opts->own_bytecode_tail != QJS_TURBO_DEFAULT)
         return -1; /* Process-wide allocator option; configure via QJS_SetTurboDefaults(). */
+#ifdef QJS_HYBRID_GC_OVERLAY
+    if ((opts->hybrid_gc == QJS_TURBO_OFF || opts->hybrid_gc == QJS_TURBO_ON) &&
+        (rt->gc_phase != JS_GC_PHASE_NONE || rt->in_free || rt->hybrid_draining_deferred)) {
+        return -1;
+    }
+#endif
 
 #ifdef QJS_PROPERTY_IC
     if (opts->property_ic == QJS_TURBO_OFF) {
@@ -81,6 +87,10 @@ JS_EXTERN int JS_SetRuntimeTurboOptions(JSRuntime *rt, const QJSTurboOptions *op
 
 #ifdef QJS_HYBRID_GC_OVERLAY
     if (opts->hybrid_gc == QJS_TURBO_OFF) {
+        if (rt->hybrid_deferred_free_stack)
+            js_hybrid_drain_deferred_free(rt, 0);
+        rt->hybrid_gc_in_frame = 0;
+        rt->hybrid_gc_full_pending = 0;
         js_hybrid_unlink_boundary(rt);
         rt->hybrid_gc_mode = 0;
         rt->drc_ok = 0;
@@ -305,4 +315,130 @@ JS_EXTERN JSValue QJS_NewArrayBufferAlias(JSContext *ctx, JSValueConst obj)
     abuf->realloc_func = qjs_array_buffer_alias_realloc;
     abuf->opaque = owner;
     return ret;
+}
+
+#ifdef QJS_HYBRID_GC_OVERLAY
+/* Strictly read-only memory accounting for containers queued on hybrid_deferred_free_stack. */
+static void js_hybrid_compute_deferred_memory_usage(JSRuntime *rt, JSMemoryUsage *s, void *hp_void)
+{
+    JSMemoryUsage_helper *hp = (JSMemoryUsage_helper *)hp_void;
+    uint64_t def_objs = 0;
+    for (JSGCObjectHeader *gp = rt->hybrid_deferred_free_stack; gp != NULL;
+         gp = (JSGCObjectHeader *)gp->link.next) {
+        JSObject *p;
+        JSShape *sh;
+        JSShapeProperty *prs;
+        int i;
+        if (JS_GC_TYPE(gp) != JS_GC_OBJ_TYPE_JS_OBJECT)
+            continue;
+        p = (JSObject *)gp;
+        sh = p->shape;
+        s->obj_count++;
+        def_objs++;
+        if (p->prop && sh) {
+            s->memory_used_count++;
+            s->prop_size += sh->prop_size * sizeof(*p->prop);
+            s->prop_count += sh->prop_count;
+#ifdef QJS_HYBRID_INLINE_PROPERTIES
+            qjs_inline_property_account(s, p);
+#endif
+            prs = get_shape_prop(sh);
+            for (i = 0; i < sh->prop_count; i++) {
+                JSProperty *pr = &p->prop[i];
+                if (prs->atom != JS_ATOM_NULL && !(prs->flags & JS_PROP_TMASK))
+                    compute_value_size(pr->u.value, hp);
+                prs++;
+            }
+        }
+        /* Match main loop: count unhashed dictionary shapes explicitly. */
+        if (sh && !sh->is_hashed) {
+            int hash_size = sh->prop_hash_mask + 1;
+            s->shape_count++;
+            s->shape_size += get_shape_size(hash_size, sh->prop_size);
+        }
+        if (p->class_id == JS_CLASS_ARRAY) {
+            s->array_count++;
+            if (p->fast_array) {
+                s->fast_array_count++;
+                if (p->u.array.u.values) {
+                    s->memory_used_count++;
+                    s->memory_used_size += p->u.array.count * sizeof(*p->u.array.u.values);
+                    s->fast_array_elements += p->u.array.count;
+                    for (i = 0; i < (int)p->u.array.count; i++)
+                        compute_value_size(p->u.array.u.values[i], hp);
+                }
+            }
+        } else if (p->class_id == JS_CLASS_BYTECODE_FUNCTION) {
+            JSFunctionBytecode *b = p->u.func.function_bytecode;
+            JSVarRef **var_refs = p->u.func.var_refs;
+            if (b && var_refs) {
+#ifdef QJS_PROPERTY_IC
+                if (!(p->turbo_obj_flags & 64))
+#endif
+                    s->memory_used_count++;
+                hp->js_func_size += (double)(b->closure_var_count * sizeof(*var_refs));
+                for (i = 0; i < b->closure_var_count; i++) {
+                    if (var_refs[i]) {
+                        int rc = JS_REF_COUNT(var_refs[i]);
+                        if (rc > 0) {
+                            double ref_count = (double)rc;
+                            hp->memory_used_count += 1.0 / ref_count;
+                            hp->js_func_size += (double)sizeof(*var_refs[i]) / ref_count;
+                        }
+                        if (var_refs[i]->pvalue == &var_refs[i]->value)
+                            compute_value_size(var_refs[i]->value, hp);
+                    }
+                }
+            }
+        }
+    }
+    s->obj_size += def_objs * sizeof(JSObject);
+}
+#endif
+
+JS_EXTERN int QJS_SetGCScheduler(JSRuntime *rt, const QJSGCSchedulerConfig *cfg)
+{
+    if (!rt || !cfg)
+        return -1;
+    if (cfg->struct_size != 0 && cfg->struct_size != sizeof(*cfg))
+        return -1;
+    if (cfg->reserved[0] != 0 || cfg->reserved[1] != 0)
+        return -1;
+#ifdef QJS_HYBRID_GC_OVERLAY
+    if (rt->gc_phase != JS_GC_PHASE_NONE || rt->in_free || rt->hybrid_draining_deferred)
+        return -1;
+    rt->hybrid_sync_free_budget = cfg->sync_free_budget;
+    rt->hybrid_max_deferred_objs = cfg->max_deferred_objs ? cfg->max_deferred_objs : 65536u;
+    if (cfg->sync_free_budget == 0) {
+        if (rt->hybrid_deferred_free_stack)
+            js_hybrid_drain_deferred_free(rt, 0);
+    } else if (rt->hybrid_deferred_free_count > rt->hybrid_max_deferred_objs) {
+        uint32_t excess = rt->hybrid_deferred_free_count - rt->hybrid_max_deferred_objs;
+        js_hybrid_drain_deferred_free(rt, excess);
+    }
+#endif
+    return 0;
+}
+
+JS_EXTERN void QJS_SetGCFrameMode(JSRuntime *rt, int in_frame)
+{
+    if (!rt)
+        return;
+#ifdef QJS_HYBRID_GC_OVERLAY
+    rt->hybrid_gc_in_frame = in_frame ? 1u : 0u;
+#else
+    (void)in_frame;
+#endif
+}
+
+JS_EXTERN QJSGCIdleStatus QJS_RunGCIdle(JSRuntime *rt, uint64_t budget_us)
+{
+    if (!rt)
+        return QJS_GC_IDLE_DONE;
+#ifdef QJS_HYBRID_GC_OVERLAY
+    return (QJSGCIdleStatus)js_hybrid_run_gc_idle(rt, budget_us);
+#else
+    (void)budget_us;
+    return QJS_GC_IDLE_DONE;
+#endif
 }

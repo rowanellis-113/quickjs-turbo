@@ -5014,6 +5014,80 @@ static void test_audit_2026_12_12_global_setvar_isolation(void)
     JS_FreeRuntime(rt);
 }
 
+static void test_wave_g15_deferred_free_heap_snapshot_readonly(void)
+{
+    JSRuntime *rt = JS_NewRuntime();
+    JSContext *ctx = JS_NewContext(rt);
+    QJSGCSchedulerConfig cfg;
+    QJSDebugHeapSnapshotOptions opts;
+    M4HeapBuf hbuf;
+    JSMemoryUsage mem_before, mem_after;
+    JSValue v, parsed;
+
+    CHECK(rt && ctx);
+    CHECK(QJS_DebugAttach(rt, ctx, NULL, NULL) == 0);
+
+    QJS_GCSchedulerConfigInit(&cfg);
+    cfg.sync_free_budget = 64;
+    CHECK(QJS_SetGCScheduler(rt, &cfg) == 0);
+
+    v = eval_str(ctx,
+                 "{\n"
+                 "  const tree = [];\n"
+                 "  for (let i = 0; i < 2000; i++) tree.push({ id: i, sub: [i, { k: i }] });\n"
+                 "  globalThis.__g15_tree = tree;\n"
+                 "}\n"
+                 "globalThis.__g15_tree = null;\n"
+                 "1;\n",
+                 "g15_dbg_snap.js", JS_EVAL_TYPE_GLOBAL);
+    CHECK(!JS_IsException(v));
+    JS_FreeValue(ctx, v);
+
+    /* G1.5-4: HeapSnapshot MUST remain strictly read-only even with pending deferred frees. */
+    JS_ComputeMemoryUsage(rt, &mem_before);
+    memset(&opts, 0, sizeof(opts));
+    opts.struct_size = (uint32_t)sizeof(opts);
+    memset(&hbuf, 0, sizeof(hbuf));
+    CHECK(QJS_DebugTakeHeapSnapshot(rt, ctx, &opts, m4_heap_chunk_cb, NULL, &hbuf) == 0);
+    JS_ComputeMemoryUsage(rt, &mem_after);
+    CHECK(mem_before.malloc_count == mem_after.malloc_count);
+    CHECK(mem_before.malloc_size == mem_after.malloc_size);
+    CHECK(hbuf.data != NULL && hbuf.len > 1024);
+
+    parsed = JS_ParseJSON(ctx, hbuf.data, hbuf.len, "<g15-heapsnapshot>");
+    CHECK(!JS_IsException(parsed));
+    {
+        JSValue g = JS_GetGlobalObject(ctx);
+        JSValue ok;
+        int32_t res = 0;
+        CHECK(JS_SetPropertyStr(ctx, g, "__g15_snap", parsed) >= 0);
+        JS_FreeValue(ctx, g);
+        ok = eval_str(
+            ctx,
+            "(function(){\n"
+            "  const s = globalThis.__g15_snap;\n"
+            "  const nc = s.snapshot.node_count, ec = s.snapshot.edge_count;\n"
+            "  if (s.nodes.length !== nc * 7 || s.edges.length !== ec * 3) return -1;\n"
+            "  let sumEc = 0, hasDefRoot = 0;\n"
+            "  for (let i = 0; i < nc; i++) {\n"
+            "    sumEc += s.nodes[i * 7 + 4];\n"
+            "    if (s.strings[s.nodes[i * 7 + 1]] === '(Pending Deferred Free)') hasDefRoot = 1;\n"
+            "  }\n"
+            "  return (sumEc === ec && hasDefRoot === 1) ? 1 : -2;\n"
+            "})()\n",
+            "g15_dbg_snap_check.js", JS_EVAL_TYPE_GLOBAL);
+        CHECK(!JS_IsException(ok));
+        CHECK(JS_ToInt32(ctx, &res, ok) == 0 && res == 1);
+        JS_FreeValue(ctx, ok);
+    }
+    free(hbuf.data);
+
+    CHECK(QJS_RunGCIdle(rt, 0) == QJS_GC_IDLE_DONE);
+    QJS_DebugDetach(rt);
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
+}
+
 int main(int argc, char **argv)
 {
     if (argc > 1 && strcmp(argv[1], "--bench-latency") == 0) {
@@ -5037,6 +5111,7 @@ int main(int argc, char **argv)
     test_terminate_from_pause_and_pending_terminate();
     test_borrowed_leaf_debugger_interrupt_and_terminate();
     test_audit_2026_12_12_global_setvar_isolation();
+    test_wave_g15_deferred_free_heap_snapshot_readonly();
     printf("DEBUGGER_CORE_PASS\n");
     return 0;
 }
