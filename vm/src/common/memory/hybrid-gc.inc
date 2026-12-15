@@ -91,9 +91,6 @@ static void js_hybrid_on_free_runtime(JSRuntime *rt)
 static inline void js_hybrid_free_rt_fast(JSRuntime *rt, void *ptr)
 {
     if (likely(ptr != NULL)) {
-#ifdef QJS_DEBUGGER
-        qjs_debug_on_heap_entity_free(rt, ptr);
-#endif
         JSMallocBlockHeader *b = container_of(ptr, JSMallocBlockHeader, user_data);
         if (likely(b->u.block_idx != JS_ARENA_FREE_NIL)) {
             unsigned int block_idx = b->u.block_idx;
@@ -106,6 +103,9 @@ static inline void js_hybrid_free_rt_fast(JSRuntime *rt, void *ptr)
             if (likely(free_size <= s->malloc_size &&
                        (ar->n_used_blocks > 1 ||
                         (rt->fast_pool_ok && ar->free_link.next == ar->free_link.prev)))) {
+#ifdef QJS_DEBUGGER
+                qjs_debug_on_heap_entity_free(rt, ptr);
+#endif
                 s->malloc_count--;
                 s->malloc_size -= free_size;
                 QJS_ASAN_CHECK_NOT_POISONED(b->user_data);
@@ -201,9 +201,6 @@ static QJS_HYBRID_INLINE void js_hybrid_free_rt_batched(JSRuntime *rt, void *ptr
                                                         size_t *freed_count, size_t *freed_size)
 {
     if (likely(ptr != NULL)) {
-#ifdef QJS_DEBUGGER
-        qjs_debug_on_heap_entity_free(rt, ptr);
-#endif
         JSMallocBlockHeader *b = container_of(ptr, JSMallocBlockHeader, user_data);
         if (likely(b->u.block_idx != JS_ARENA_FREE_NIL)) {
             unsigned int block_idx = b->u.block_idx;
@@ -214,6 +211,9 @@ static QJS_HYBRID_INLINE void js_hybrid_free_rt_batched(JSRuntime *rt, void *ptr
                 (JSArena *)((uint8_t *)b - (size_t)block_size * block_idx - sizeof(JSArena));
             if (likely(ar->n_used_blocks > 1 ||
                        (rt->fast_pool_ok && ar->free_link.next == ar->free_link.prev))) {
+#ifdef QJS_DEBUGGER
+                qjs_debug_on_heap_entity_free(rt, ptr);
+#endif
                 QJS_ASAN_CHECK_NOT_POISONED(b->user_data);
                 b->u.free_next = ar->first_free_block;
                 ar->first_free_block = block_idx;
@@ -900,9 +900,6 @@ static QJS_HYBRID_INLINE void
 js_hybrid_free_rt_batched_cycle(JSRuntime *rt, void *ptr, size_t *freed_count, size_t *freed_size)
 {
     if (likely(ptr != NULL)) {
-#ifdef QJS_DEBUGGER
-        qjs_debug_on_heap_entity_free(rt, ptr);
-#endif
         JSMallocBlockHeader *b = container_of(ptr, JSMallocBlockHeader, user_data);
         if (likely(b->u.block_idx != JS_ARENA_FREE_NIL)) {
             unsigned int block_idx = b->u.block_idx;
@@ -913,6 +910,9 @@ js_hybrid_free_rt_batched_cycle(JSRuntime *rt, void *ptr, size_t *freed_count, s
                 (JSArena *)((uint8_t *)b - (size_t)block_size * block_idx - sizeof(JSArena));
             if (likely(ar->n_used_blocks > 1 ||
                        (rt->fast_pool_ok && ar->free_link.next == ar->free_link.prev))) {
+#ifdef QJS_DEBUGGER
+                qjs_debug_on_heap_entity_free(rt, ptr);
+#endif
                 QJS_ASAN_CHECK_NOT_POISONED(b->user_data);
                 b->u.free_next = ar->first_free_block;
                 ar->first_free_block = block_idx;
@@ -1311,24 +1311,50 @@ static void js_hybrid_run_full_gc(JSRuntime *rt)
     js_hybrid_link_boundary_tail(rt);
 }
 
+static inline size_t js_hybrid_sat_add(size_t a, size_t b)
+{
+    return (a > SIZE_MAX - b) ? SIZE_MAX : (a + b);
+}
+
 static inline size_t js_hybrid_next_threshold(JSRuntime *rt, size_t after, size_t min_step)
 {
-    size_t base_next = after + (after >> 1);
-    size_t next = (after >> 1) < min_step ? (after + min_step) : base_next;
+    size_t base_next = js_hybrid_sat_add(after, after >> 1);
+    size_t next = (after >> 1) < min_step ? js_hybrid_sat_add(after, min_step) : base_next;
     size_t lim = rt->malloc_state.malloc_limit;
     if (lim != 0 && next >= lim) {
-        if (base_next < lim && lim > after + (32u * 1024u)) {
+        if (lim > js_hybrid_sat_add(after, 32u * 1024u)) {
             size_t pre_step = (lim - after) >> 1;
             if (pre_step < (16u * 1024u))
                 pre_step = 16u * 1024u;
-            next = after + pre_step;
+            next = js_hybrid_sat_add(after, pre_step);
             if (next >= lim)
-                next = base_next;
+                next = lim - 1u;
+        } else if (lim > after) {
+            size_t rem = lim - after;
+            next = after + (rem >> 1);
+            if (next >= lim)
+                next = lim - 1u;
         } else {
             next = base_next;
         }
     }
     return next;
+}
+
+static inline size_t js_hybrid_next_threshold_post_full(JSRuntime *rt, size_t before,
+                                                        size_t prev_thresh, size_t after,
+                                                        size_t min_step)
+{
+    size_t base_next = js_hybrid_sat_add(after, after >> 1);
+    size_t lim = rt->malloc_state.malloc_limit;
+    if (lim != 0 && after >= before &&
+        (lim <= js_hybrid_sat_add(after, 32u * 1024u) || before <= prev_thresh)) {
+        /* Full GC reclaimed 0 bytes in the tight tail or after an oversized allocation
+         * crossed prev_thresh without growing the heap: back off to base_next (>= lim)
+         * so repeated try/catch OOM retries fail in O(1) instead of Zeno-spinning Full GC. */
+        return base_next;
+    }
+    return js_hybrid_next_threshold(rt, after, min_step);
 }
 
 static void js_hybrid_on_set_memory_limit(JSRuntime *rt)
@@ -1340,11 +1366,6 @@ static void js_hybrid_on_set_memory_limit(JSRuntime *rt)
         if (clamped < rt->malloc_gc_threshold)
             rt->malloc_gc_threshold = clamped;
     }
-}
-
-static inline size_t js_hybrid_sat_add(size_t a, size_t b)
-{
-    return (a > SIZE_MAX - b) ? SIZE_MAX : (a + b);
 }
 
 static inline size_t js_hybrid_frame_next_threshold(size_t after_m, size_t emergency_cap,
@@ -1397,11 +1418,14 @@ static no_inline void js_hybrid_trigger_gc_slow(JSRuntime *rt)
         rt->malloc_gc_threshold =
             rt->malloc_state.malloc_size + (rt->malloc_state.malloc_size >> 1);
     } else if (!rt->hybrid_gc_boundary_linked) {
+        size_t before = rt->malloc_state.malloc_size;
+        size_t prev_thresh = rt->malloc_gc_threshold;
         JS_RunGC(rt);
-        rt->malloc_gc_threshold =
-            js_hybrid_next_threshold(rt, rt->malloc_state.malloc_size, 512u * 1024u);
+        rt->malloc_gc_threshold = js_hybrid_next_threshold_post_full(
+            rt, before, prev_thresh, rt->malloc_state.malloc_size, 512u * 1024u);
     } else {
         size_t before = rt->malloc_state.malloc_size;
+        size_t prev_thresh = rt->malloc_gc_threshold;
         size_t lim = rt->malloc_state.malloc_limit;
         size_t base = rt->hybrid_gc_full_malloc;
         bool small_old_gen = base < (1024u * 1024u);
@@ -1441,8 +1465,8 @@ static no_inline void js_hybrid_trigger_gc_slow(JSRuntime *rt)
                                                     lim, &must_run_full);
             if (must_run_full) {
                 JS_RunGC(rt);
-                rt->malloc_gc_threshold =
-                    js_hybrid_next_threshold(rt, rt->malloc_state.malloc_size, 512u * 1024u);
+                rt->malloc_gc_threshold = js_hybrid_next_threshold_post_full(
+                    rt, before, prev_thresh, rt->malloc_state.malloc_size, 512u * 1024u);
             } else {
                 rt->hybrid_gc_full_pending = 1;
                 rt->malloc_gc_threshold = next_m;
@@ -1452,14 +1476,14 @@ static no_inline void js_hybrid_trigger_gc_slow(JSRuntime *rt)
                                  ((skip - 1u) << JS_HYBRID_SKIP_SHIFT) |
                                  (streak << JS_HYBRID_STREAK_SHIFT);
             JS_RunGC(rt);
-            rt->malloc_gc_threshold =
-                js_hybrid_next_threshold(rt, rt->malloc_state.malloc_size, 512u * 1024u);
+            rt->malloc_gc_threshold = js_hybrid_next_threshold_post_full(
+                rt, before, prev_thresh, rt->malloc_state.malloc_size, 512u * 1024u);
         } else if (small_old_gen || rt->hybrid_gc_minor_since_full >= 12 || near_limit ||
                    before > full_cap) {
             JS_RunGC(rt);
             /* Bound heap growth uniformly across all platforms after a full collection. */
-            rt->malloc_gc_threshold =
-                js_hybrid_next_threshold(rt, rt->malloc_state.malloc_size, 512u * 1024u);
+            rt->malloc_gc_threshold = js_hybrid_next_threshold_post_full(
+                rt, before, prev_thresh, rt->malloc_state.malloc_size, 512u * 1024u);
         } else {
             size_t after;
             js_hybrid_gc_minor(rt);
@@ -1471,8 +1495,8 @@ static no_inline void js_hybrid_trigger_gc_slow(JSRuntime *rt)
                         js_hybrid_frame_next_threshold(after, emergency_cap, lim, &must_run_full);
                     if (must_run_full) {
                         JS_RunGC(rt);
-                        rt->malloc_gc_threshold = js_hybrid_next_threshold(
-                            rt, rt->malloc_state.malloc_size, 512u * 1024u);
+                        rt->malloc_gc_threshold = js_hybrid_next_threshold_post_full(
+                            rt, before, prev_thresh, rt->malloc_state.malloc_size, 512u * 1024u);
                     } else {
                         rt->hybrid_gc_full_pending = 1;
                         rt->malloc_gc_threshold = next_m;
@@ -1487,8 +1511,8 @@ static no_inline void js_hybrid_trigger_gc_slow(JSRuntime *rt)
                                          (next_skip << JS_HYBRID_SKIP_SHIFT) |
                                          (next_streak << JS_HYBRID_STREAK_SHIFT);
                     JS_RunGC(rt);
-                    rt->malloc_gc_threshold =
-                        js_hybrid_next_threshold(rt, rt->malloc_state.malloc_size, 512u * 1024u);
+                    rt->malloc_gc_threshold = js_hybrid_next_threshold_post_full(
+                        rt, before, prev_thresh, rt->malloc_state.malloc_size, 512u * 1024u);
                 }
             } else {
                 if (streak || skip)

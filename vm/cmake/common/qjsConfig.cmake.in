@@ -1,0 +1,10 @@
+@PACKAGE_INIT@
+
+if(@QJS_EXPORT_QJS_NEEDS_THREADS@)
+    include(CMakeFindDependencyMacro)
+    find_dependency(Threads)
+endif()
+
+include("${CMAKE_CURRENT_LIST_DIR}/qjsTargets.cmake")
+
+check_required_components(qjs)

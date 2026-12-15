@@ -4343,6 +4343,75 @@ static void test_audit_2026_12_14_regressions(void)
     }
 }
 
+static void test_audit_2026_12_15_regressions(void)
+{
+    /* QJT-1215-01: QJS_DebugRegexMatch must size capture buffer via lre_get_alloc_count
+     * (including quantifier register slots), not lre_get_capture_count * 2. */
+    {
+        JSRuntime *rt = JS_NewRuntime();
+        JSContext *ctx = JS_NewContext(rt);
+        MemHarness h;
+        QJSCdpSession *s;
+        const char *resp;
+        /* 15 explicit capture groups -> capture_count=16 (32 slots) + bounded quantifier register
+         * -> alloc_count=33 > 32 (stack_cap boundary). */
+        const char *stack_pat = "(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)(k)(l)(m)(n)(o)(?:x|y){2,5}";
+        const char *stack_utf16_pat =
+            "(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)(k)(l)(m)(n)(o)(?:x|y){2,5}\xC3\xA9";
+        /* 17 explicit capture groups -> capture_count=18 (36 slots, heap path) + quantifier
+         * registers -> alloc_count > capture_count * 2 (heap buffer boundary). */
+        const char *heap_pat =
+            "(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)(k)(l)(m)(n)(o)(p)(q)(?:(?:x|y){1,3}){2,4}";
+
+        CHECK(QJS_DebugRegexMatch(ctx, stack_pat, "abcdefghijklmnoxx") == 1,
+              "T15-01 stack boundary regex matches without stack-buffer-overflow");
+        CHECK(QJS_DebugRegexMatch(ctx, stack_pat, "abcdefghijklmnozz") == 0,
+              "T15-01 stack boundary regex rejects non-match cleanly");
+        CHECK(QJS_DebugRegexMatch(ctx, stack_utf16_pat, "abcdefghijklmnoxy\xC3\xA9") == 1,
+              "T15-01 stack boundary UTF-16 regex matches without overflow");
+        CHECK(QJS_DebugRegexMatch(ctx, heap_pat, "abcdefghijklmnopqxyx") == 1,
+              "T15-01 heap boundary regex matches without heap-buffer-overflow");
+        CHECK(QJS_DebugRegexMatch(ctx, heap_pat, "abcdefghijklmnopqzzz") == 0,
+              "T15-01 heap boundary regex rejects non-match cleanly");
+
+        /* End-to-end CDP Debugger.setBreakpointByUrl with urlRegex exercising both paths. */
+        harness_init(&h);
+        s = QJS_CdpCreate(ctx, harness_send_cb, NULL, &h);
+        CHECK(s != NULL, "T15-01 QJS_CdpCreate");
+        CHECK(QJS_CdpOnClientConnected(s) == 0, "T15-01 connect");
+        (void)dispatch_and_get(s, &h, 1, "{\"id\":1,\"method\":\"Debugger.enable\"}");
+        resp = dispatch_and_get(
+            s, &h, 2,
+            "{\"id\":2,\"method\":\"Debugger.setBreakpointByUrl\",\"params\":{\"lineNumber\":0,"
+            "\"urlRegex\":\"(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)(k)(l)(m)(n)(o)(?:x|y){2,5}\"}}");
+        CHECK(resp && strstr(resp, "\"breakpointId\"") != NULL,
+              "T15-01 setBreakpointByUrl accepts stack-boundary urlRegex");
+        resp = dispatch_and_get(
+            s, &h, 3,
+            "{\"id\":3,\"method\":\"Debugger.setBreakpointByUrl\",\"params\":{\"lineNumber\":0,"
+            "\"urlRegex\":\"(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)(k)(l)(m)(n)(o)(p)(q)(?:(?:x|y){1,3}){2,4}\"}}");
+        CHECK(resp && strstr(resp, "\"breakpointId\"") != NULL,
+              "T15-01 setBreakpointByUrl accepts heap-boundary urlRegex");
+        (void)dispatch_and_get(
+            s, &h, 4,
+            "{\"id\":4,\"method\":\"Debugger.setSkipAllPauses\",\"params\":{\"skip\":true}}");
+        {
+            JSValue r1 = JS_Eval(ctx, "1 + 2;", 6, "abcdefghijklmnoxx", JS_EVAL_TYPE_GLOBAL);
+            JSValue r2 = JS_Eval(ctx, "3 + 4;", 6, "abcdefghijklmnopqxyx", JS_EVAL_TYPE_GLOBAL);
+            CHECK(!JS_IsException(r1) && !JS_IsException(r2),
+                  "T15-01 eval scripts matching stack/heap urlRegex succeed cleanly");
+            JS_FreeValue(ctx, r1);
+            JS_FreeValue(ctx, r2);
+        }
+
+        QJS_CdpOnClientDisconnected(s);
+        QJS_CdpDestroy(s);
+        harness_free(&h);
+        JS_FreeContext(ctx);
+        JS_FreeRuntime(rt);
+    }
+}
+
 int main(void)
 {
     CHECK(QJS_DebugIsSupported() == 1, "QJS_DebugIsSupported == 1");
@@ -4359,6 +4428,7 @@ int main(void)
     test_audit_2026_12_11_regressions();
     test_audit_2026_12_12_regressions();
     test_audit_2026_12_14_regressions();
+    test_audit_2026_12_15_regressions();
 #if !defined(__EMSCRIPTEN__) && !defined(__wasi__)
     test_loopback_http_and_ws_server();
     test_audit_m2_server_regressions();

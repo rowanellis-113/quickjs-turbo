@@ -4,7 +4,17 @@ if(POLICY CMP0091)
     cmake_policy(SET CMP0091 NEW)
 endif()
 
-project(quickjs LANGUAGES C)
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/VERSION" QJS_TURBO_VERSION_RAW)
+string(STRIP "${QJS_TURBO_VERSION_RAW}" QJS_TURBO_VERSION_RAW)
+string(REGEX MATCH "^[0-9]+\\.[0-9]+\\.[0-9]+" QJS_TURBO_CMAKE_VERSION "${QJS_TURBO_VERSION_RAW}")
+if(NOT QJS_TURBO_CMAKE_VERSION)
+    message(FATAL_ERROR "Invalid vm/VERSION '${QJS_TURBO_VERSION_RAW}': expected X.Y.Z-turbo.N")
+endif()
+
+project(
+    quickjs
+    VERSION ${QJS_TURBO_CMAKE_VERSION}
+    LANGUAGES C)
 
 if(NOT DEFINED QJS_UPSTREAM_DIR)
     get_filename_component(QJS_UPSTREAM_DIR "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLUTE)
@@ -13,6 +23,7 @@ else()
 endif()
 
 include(CheckCCompilerFlag)
+include(CMakePackageConfigHelpers)
 include(GNUInstallDirs)
 
 set(CMAKE_C_VISIBILITY_PRESET hidden)
@@ -473,7 +484,21 @@ if(WATCHOS)
     list(APPEND qjs_defines _WATCHOS)
 endif()
 list(APPEND qjs_libs ${CMAKE_DL_LIBS})
-if(NOT CMAKE_SYSTEM_NAME STREQUAL "WASI" AND NOT ANDROID)
+set(QJS_EXPORT_QJS_NEEDS_THREADS OFF)
+set(QJS_EXPORT_TURBO_NEEDS_THREADS OFF)
+if(NOT WIN32
+   AND NOT EMSCRIPTEN
+   AND NOT ANDROID
+   AND NOT CMAKE_SYSTEM_NAME STREQUAL "WASI")
+    find_package(Threads REQUIRED)
+    list(APPEND qjs_libs ${CMAKE_THREAD_LIBS_INIT})
+    if(NOT BUILD_SHARED_LIBS)
+        set(QJS_EXPORT_QJS_NEEDS_THREADS ON)
+        set(QJS_EXPORT_TURBO_NEEDS_THREADS ON)
+    elseif(QJS_DEBUGGER)
+        set(QJS_EXPORT_TURBO_NEEDS_THREADS ON)
+    endif()
+elseif(NOT CMAKE_SYSTEM_NAME STREQUAL "WASI" AND NOT ANDROID)
     find_package(Threads)
     list(APPEND qjs_libs ${CMAKE_THREAD_LIBS_INIT})
 endif()
@@ -854,6 +879,13 @@ target_include_directories(
            $<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}/public-include>
            $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
 target_link_libraries(qjs PUBLIC ${qjs_libs})
+if(TARGET Threads::Threads
+   AND NOT WIN32
+   AND NOT EMSCRIPTEN
+   AND NOT ANDROID
+   AND NOT CMAKE_SYSTEM_NAME STREQUAL "WASI")
+    target_link_libraries(qjs PRIVATE Threads::Threads)
+endif()
 if(ANDROID
    AND QJS_ANDROID_16KB_PAGE_SIZE
    AND CMAKE_SIZEOF_VOID_P EQUAL 8)
@@ -908,7 +940,7 @@ if(QJS_DEBUGGER)
        AND NOT ANDROID
        AND NOT CMAKE_SYSTEM_NAME STREQUAL "WASI")
         find_package(Threads REQUIRED)
-        target_link_libraries(qjs-cdp PRIVATE ${CMAKE_THREAD_LIBS_INIT})
+        target_link_libraries(qjs-cdp PRIVATE Threads::Threads)
     endif()
 
     if(CMAKE_SYSTEM_NAME STREQUAL "WASI" OR EMSCRIPTEN)
@@ -1364,14 +1396,28 @@ if(QJS_ENABLE_INSTALL)
     endif()
     install(
         TARGETS qjs
-        EXPORT qjsConfig
+        EXPORT qjsTargets
         RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
         LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
         ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
-    install(EXPORT qjsConfig DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/qjs)
+    install(
+        EXPORT qjsTargets
+        FILE qjsTargets.cmake
+        DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/qjs)
+    configure_package_config_file(
+        "${CMAKE_CURRENT_SOURCE_DIR}/cmake/common/qjsConfig.cmake.in"
+        "${CMAKE_CURRENT_BINARY_DIR}/qjsConfig.cmake"
+        INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/qjs)
+    write_basic_package_version_file(
+        "${CMAKE_CURRENT_BINARY_DIR}/qjsConfigVersion.cmake"
+        VERSION ${PROJECT_VERSION}
+        COMPATIBILITY SameMajorVersion)
+    install(FILES "${CMAKE_CURRENT_BINARY_DIR}/qjsConfig.cmake"
+                  "${CMAKE_CURRENT_BINARY_DIR}/qjsConfigVersion.cmake"
+            DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/qjs)
     install(
         TARGETS qjs
-        EXPORT quickjs-turboConfig
+        EXPORT quickjs-turboTargets
         RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
         LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
         ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
@@ -1382,7 +1428,7 @@ if(QJS_ENABLE_INSTALL)
        AND NOT WATCHOS)
         install(
             TARGETS qjs-libc
-            EXPORT quickjs-turboConfig
+            EXPORT quickjs-turboTargets
             RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
             LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
             ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
@@ -1390,7 +1436,7 @@ if(QJS_ENABLE_INSTALL)
     if(QJS_DEBUGGER)
         install(
             TARGETS qjs-cdp-core qjs-cdp
-            EXPORT quickjs-turboConfig
+            EXPORT quickjs-turboTargets
             RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
             LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
             ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
@@ -1399,16 +1445,28 @@ if(QJS_ENABLE_INSTALL)
                     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
             install(
                 TARGETS qjs-wasi-cdp
-                EXPORT quickjs-turboConfig
+                EXPORT quickjs-turboTargets
                 RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
                 LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
                 ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
         endif()
     endif()
     install(
-        EXPORT quickjs-turboConfig
+        EXPORT quickjs-turboTargets
+        FILE quickjs-turboTargets.cmake
         NAMESPACE quickjs-turbo::
         DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/quickjs-turbo)
+    configure_package_config_file(
+        "${CMAKE_CURRENT_SOURCE_DIR}/cmake/common/quickjs-turboConfig.cmake.in"
+        "${CMAKE_CURRENT_BINARY_DIR}/quickjs-turboConfig.cmake"
+        INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/quickjs-turbo)
+    write_basic_package_version_file(
+        "${CMAKE_CURRENT_BINARY_DIR}/quickjs-turboConfigVersion.cmake"
+        VERSION ${PROJECT_VERSION}
+        COMPATIBILITY SameMajorVersion)
+    install(FILES "${CMAKE_CURRENT_BINARY_DIR}/quickjs-turboConfig.cmake"
+                  "${CMAKE_CURRENT_BINARY_DIR}/quickjs-turboConfigVersion.cmake"
+            DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/quickjs-turbo)
     file(READ "${CMAKE_CURRENT_SOURCE_DIR}/VERSION" QJS_TURBO_PC_VERSION)
     string(STRIP "${QJS_TURBO_PC_VERSION}" QJS_TURBO_PC_VERSION)
     if(IS_ABSOLUTE "${CMAKE_INSTALL_LIBDIR}")

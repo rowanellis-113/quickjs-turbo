@@ -394,6 +394,14 @@ def main():
         check(role_ver in history_by_version, f"History missing {role} version {role_ver}")
         entry = history_by_version[role_ver]
         check(entry["date"] == receipt["date_started"], "History measurement date differs")
+        m_ver = re.match(r"^v(\d+\.\d+)\.\d+-turbo\.(\d+)$", role_ver)
+        if m_ver:
+            expected_short = f"{m_ver.group(1)}-t.{m_ver.group(2)}"
+            check(
+                entry.get("shortLabel") == expected_short,
+                f"History: {role} shortLabel mismatch: got {entry.get('shortLabel')!r}, "
+                f"expected {expected_short!r}",
+            )
         fields = {
             "v8Score": expected["v8v7"],
             "baselineV8Score": results["ng"]["v8v7"],
@@ -606,6 +614,10 @@ def main():
                 check(delta_pages == 4, f"{platform}: linear/{w} page delta {delta_pages} != 4")
                 pct = (pages_ref[w]["turbo"] / pages_ref[w]["ng"] - 1.0) * 100.0
                 page_pcts[w] = f"+{pct:.1f}%" if pct > 0 else f"{pct:.1f}%"
+            check(
+                raw["source_commit"][:8] in panel.get("note", ""),
+                f"{platform}: note missing source_commit {raw['source_commit'][:8]}",
+            )
             wasm_render_ctx = {
                 "oz_delta_kib": (
                     bs["turbo"]["opt_oz_gzip9_bytes"] - bs["portable"]["opt_oz_gzip9_bytes"]
@@ -726,6 +738,10 @@ def main():
                 and jet_row["after"] == f"{jet_s['android']['all_cases_geomean_ms']:.2f} ms",
                 f"{platform}: targetedSpeedups drift from raw receipt",
             )
+            check(
+                raw["source_commit"][:8] in panel.get("note", ""),
+                f"{platform}: note missing source_commit {raw['source_commit'][:8]}",
+            )
             android_render_ctx = {"source_commit": raw["source_commit"]}
             continue
         if platform in ("win64-msvc", "macos-x86_64", "macos-arm64"):
@@ -742,6 +758,10 @@ def main():
                 raw["source_commits"]["main"] == receipt["source_commits"]["main"],
                 f"{platform}: different engine source",
             )
+        check(
+            raw["source_commits"]["main"][:8] in panel.get("note", ""),
+            f"{platform}: note missing source commit {raw['source_commits']['main'][:8]}",
+        )
         failed = {(e["engine"], e["name"]) for e in raw.get("compatibility_exceptions", [])}
         expected = {(n, case) for n in raw["engines"] for case in raw["jet_cases"]} - failed
         observed = [(r["engine"], r["name"]) for r in raw["jet_compatibility"]]
