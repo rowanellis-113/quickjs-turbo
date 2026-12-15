@@ -9,8 +9,6 @@ Measured December 15, 2026 on `v0.18.0-turbo.2` (`4581f664`, pinned to official 
 | Android `arm64-v8a` *(`4581f664`, Graviton2 static Bionic)* | 1,355.7 | 50.23 | 226.02 | 173.3 |
 | Windows x64 MSVC `/MT` (`4581f664`) | 2,228.9 | 38.08 | 132.46 | 205.4 |
 | Windows x64 MinGW (`4581f664`) | 2,375.9 | 36.45 | 125.48 | 205.2 |
-| macOS x86-64 (`4581f664`) | +0.10% | -0.40% | +0.43% | 7/17 |
-| macOS ARM64 (`4581f664`) | -0.15% | +0.82% | +0.29% | 5/17 |
 | macOS x86-64 *(`4581f664`, Intel i5-7360U)* | 2,091.7 | 44.47 | 148.43 | 182.4 |
 | macOS ARM64 *(`4581f664`, Apple M1)* | 3,462.1 | 21.57 | 78.74 | 163.5 |
 | WebAssembly `wasm32` *(`4581f664`, WASI / Node v24 V8 TurboFan; JetStream-11; linear peak)* | 1,275.0 | 8,484.2 *(total)* | 163.56 *(JS-11)* | 95.2 *(linear)* |
@@ -45,7 +43,7 @@ Same-session comparisons against `v0.18.0-turbo.1` (`c77992bd`). Positive V8-v7 
 
 Measures fine-grained reactive JSX / host-driven `JS_Call` hotspots (`leaf_floor`, `closure_leaf`, `js_loop_closure_leaf`, `reactive_thunk`, `prop_getter_thunk`, `mount_component`):
 
-| Platform | `0.18.0-turbo.2` Geomean (ns/call ↓) | `0.18.0-turbo.1` Geomean | Stock NG 0.18.0 | vs `t.13` | vs Stock NG ↑ | Receipt |
+| Platform | `0.18.0-turbo.2` Geomean (ns/call ↓) | `0.18.0-turbo.1` Geomean | Stock NG 0.18.0 | vs `t.1` | vs Stock NG ↑ | Receipt |
 | --- | ---: | ---: | ---: | ---: | ---: | --- |
 | Linux x86-64 (`LINUX_X86_64`) | **70.50** | 74.01 | 104.55 | **-4.74%** | **1.48×** | [md](nsh-jscall-linux-x86_64.md) · [json](nsh-jscall-linux-x86_64.json) |
 | Linux ARM64 (`LINUX_AARCH64`) | **134.93** | 134.97 | 174.95 | **-0.03%** | **1.30×** | [md](nsh-jscall-linux-aarch64.md) · [json](nsh-jscall-linux-aarch64.json) |
