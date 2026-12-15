@@ -515,7 +515,7 @@ def _specialize_c_owners(source, output):
         "            call_argc <= 32765) {\n"
         "            extern bool JS_LinuxArgumentsAdmit(JSFunctionBytecode *);\n"
         "            JSFunctionBytecode *ab = JS_VALUE_GET_OBJ(callee)->u.func.function_bytecode;\n"
-        "            if (ab->realm == ctx && JS_LinuxArgumentsAdmit(ab)) {\n"
+        "            if (ab->byte_code_buf && ab->realm == ctx && JS_LinuxArgumentsAdmit(ab)) {\n"
         "                unsigned cap = (unsigned)max_int(call_argc, ab->arg_count);\n"
         "                size_t ab_bytes = FRAME_HEADER_BYTES + 16u +\n"
         "                    sizeof(JSValue) * (cap + ab->var_count + ab->stack_size) +\n"

@@ -1121,6 +1121,7 @@ _Static_assert(sizeof(double)==8 && FLT_RADIX==2 && DBL_MANT_DIG==53 && DBL_MAX_
     if adm_text.count(adm_old) != 1:
         raise ValueError("Expected unique js_frame_aarch64_admit anchor for lazy materialization")
     adm_path.write_text(adm_text.replace(adm_old, adm_new, 1))
+    admission_record["generated_sha256"] = sha(adm_path)
     dispatch = (source / "src/common/call/quickjs-interpreter-dispatch.inc").read_text()
     old = "FRAME_TARGET(special_object, invalid)"
     if dispatch.count(old) != 1:

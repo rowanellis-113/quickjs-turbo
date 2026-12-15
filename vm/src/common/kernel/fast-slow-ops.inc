@@ -373,7 +373,7 @@ static inline bool qjs_fast_spread_source_ok(JSContext *ctx, JSValue source, JSO
         *out_count = obj->u.array.count;
         return true;
     }
-    if (obj->u.array.count <= 32765u && qjs_arguments_default_iter_ok(ctx, obj)) {
+    if (qjs_arguments_default_iter_ok(ctx, obj) && obj->u.array.count <= 32765u) {
         *out_obj = obj;
         *out_count = obj->u.array.count;
         return true;
@@ -1418,6 +1418,8 @@ QJS_FAST_SLOW_OP_ATTR int JS_FastFClosure8(JSFrameRegisterState *state)
                         p->u.func.function_bytecode = cb;
                         p->u.func.home_object = NULL;
                         JSVarRef **vrefs = tail_bytes ? (JSVarRef **)(p + 1) : NULL;
+                        if (vrefs)
+                            memset(vrefs, 0, tail_bytes);
                         p->u.func.var_refs = vrefs;
                         p->shape = js_dup_shape(tsh);
                         p->prop = qjs_inline_property_initialize(p, tsh, tail_bytes, inline_bytes);
@@ -2591,10 +2593,9 @@ QJS_FAST_SLOW_OP_ATTR int JS_FastPutArrayElRcFree(JSFrameRegisterState *state)
 }
 
 #if defined(QJS_CVM_FAST_NATIVE) && !defined(QJS_AARCH64_VM_INSTRUMENT) && !defined(_WIN32)
-static QJS_FAST_SLOW_OP_ATTR JSValue qjs_linux_find_hof_dispatch(JSContext *ctx,
-                                                                 JSValueConst this_val, int argc,
-                                                                 JSValueConst *argv, int mode,
-                                                                 void *scope, bool writable)
+static no_inline JSValue qjs_linux_find_hof_dispatch(JSContext *ctx, JSValueConst this_val,
+                                                     int argc, JSValueConst *argv, int mode,
+                                                     void *scope, bool writable)
 {
     JSFrameCallbackScope *call = (JSFrameCallbackScope *)scope;
     JSRuntime *rt = ctx->rt;
@@ -2760,23 +2761,20 @@ static QJS_FAST_SLOW_OP_ATTR JSValue qjs_linux_find_hof_dispatch(JSContext *ctx,
     return JS_UNINITIALIZED;
 }
 
-static QJS_FAST_SLOW_OP_ATTR JSValue qjs_linux_find_hof_ro(JSContext *ctx, JSValueConst this_val,
-                                                           int argc, JSValueConst *argv, int mode,
-                                                           void *scope)
+static no_inline JSValue qjs_linux_find_hof_ro(JSContext *ctx, JSValueConst this_val, int argc,
+                                               JSValueConst *argv, int mode, void *scope)
 {
     return qjs_linux_find_hof_dispatch(ctx, this_val, argc, argv, mode, scope, false);
 }
 
-static QJS_FAST_SLOW_OP_ATTR JSValue qjs_linux_find_hof_rw(JSContext *ctx, JSValueConst this_val,
-                                                           int argc, JSValueConst *argv, int mode,
-                                                           void *scope)
+static no_inline JSValue qjs_linux_find_hof_rw(JSContext *ctx, JSValueConst this_val, int argc,
+                                               JSValueConst *argv, int mode, void *scope)
 {
     return qjs_linux_find_hof_dispatch(ctx, this_val, argc, argv, mode, scope, true);
 }
 
-static QJS_FAST_SLOW_OP_ATTR JSValue qjs_array_find_prepared_fast(JSContext *ctx,
-                                                                  JSValueConst this_val, int argc,
-                                                                  JSValueConst *argv, int mode)
+static no_inline JSValue qjs_array_find_prepared_fast(JSContext *ctx, JSValueConst this_val,
+                                                      int argc, JSValueConst *argv, int mode)
 {
     JSRuntime *rt = ctx->rt;
     if (unlikely(argc < 1 || JS_VALUE_GET_TAG(this_val) != JS_TAG_OBJECT ||

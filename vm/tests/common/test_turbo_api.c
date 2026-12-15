@@ -7041,7 +7041,7 @@ static void test_lazy_bytecode_roundtrip_and_execution(void)
     const char *src = "(function() {\n"
                       "  function deadColdHelper(x) { return x * 999 + 'never_called'; }\n"
                       "  function restSpread(...xs) { return Math.max(10, ...xs); }\n"
-                      "  function makeAdder(base) { return (y) => base + y; }\n"
+                      "  function makeAdder(base) { let s = 1; return (y) => base + s + y - 1; }\n"
                       "  const box = { _v: 7, get v() { return this._v + 5; } };\n"
                       "  async function asyncStep(a) { return (await a) + 3; }\n"
                       "  globalThis.__qlzy_run = function() {\n"

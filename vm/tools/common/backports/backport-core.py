@@ -2879,8 +2879,8 @@ _lazy_hooks = [
         "JSRuntime lazy stats fields",
     ),
     (
-        "static void free_function_bytecode(JSRuntime *rt, JSFunctionBytecode *b);",
-        "static void free_function_bytecode(JSRuntime *rt, JSFunctionBytecode *b); static __maybe_unused int qjs_lazy_materialize_func(JSContext *ctx, JSFunctionBytecode *b); static __maybe_unused void qjs_lazy_free_func(JSRuntime *rt, JSFunctionBytecode *b);",
+        "int JS_ExecutePendingJob(JSRuntime *rt, JSContext **pctx)",
+        "static __maybe_unused int qjs_lazy_materialize_func(JSContext *ctx, JSFunctionBytecode *b); static __maybe_unused void qjs_lazy_free_func(JSRuntime *rt, JSFunctionBytecode *b); int JS_ExecutePendingJob(JSRuntime *rt, JSContext **pctx)",
         "lazy forward declarations",
     ),
     (

@@ -376,4 +376,40 @@ JS_EXTERN QJSGCIdleStatus QJS_RunGCIdle(JSRuntime *rt, uint64_t budget_us)
     (void)budget_us;
     return QJS_GC_IDLE_DONE;
 }
+
+JS_EXTERN uint8_t *QJS_WriteLazyBytecode(JSContext *ctx, size_t *psize, JSValueConst obj, int flags)
+{
+    (void)flags;
+    if (psize)
+        *psize = 0;
+    return JS_WriteObject(ctx, psize, obj, JS_WRITE_OBJ_BYTECODE);
+}
+
+JS_EXTERN JSValue QJS_ReadLazyBytecode(JSContext *ctx, const uint8_t *buf, size_t buf_len,
+                                       QJSBufferReleaseFunc *release_fn, void *opaque, int flags)
+{
+    (void)flags;
+    JSValue res = JS_ReadObject(ctx, buf, buf_len, JS_READ_OBJ_BYTECODE);
+    if (release_fn)
+        release_fn(opaque, buf, buf_len);
+    return res;
+}
+
+JS_EXTERN void QJS_GetLazyBytecodeStats(JSRuntime *rt, QJSLazyBytecodeStats *out)
+{
+    (void)rt;
+    if (out)
+        memset(out, 0, sizeof(*out));
+}
+
+JS_EXTERN void QJS_BeginStartupGCWindow(JSRuntime *rt, size_t budget_bytes)
+{
+    (void)rt;
+    (void)budget_bytes;
+}
+
+JS_EXTERN void QJS_EndStartupGCWindow(JSRuntime *rt)
+{
+    (void)rt;
+}
 #endif

@@ -1490,7 +1490,7 @@ static no_inline void js_hybrid_trigger_gc_slow(JSRuntime *rt)
                  * to the upcoming endFrame() -> QJS_RunGCIdle VSync idle window instead of stalling
                  * the UI frame mid-render. If allocations continue past full_cap in the same frame,
                  * the branch above safely runs Minor GC and marks full_pending. */
-                size_t defer_thresh = before + (before >> 3);
+                size_t defer_thresh = js_hybrid_sat_add(before, before >> 3);
                 if (defer_thresh > full_cap)
                     defer_thresh = full_cap;
                 if (lim != 0 && defer_thresh >= lim)

@@ -452,7 +452,7 @@ fail:
     return -1;
 }
 
-uint8_t *QJS_WriteLazyBytecode(JSContext *ctx, size_t *psize, JSValueConst obj, int flags)
+JS_EXTERN uint8_t *QJS_WriteLazyBytecode(JSContext *ctx, size_t *psize, JSValueConst obj, int flags)
 {
     QJSLazyWriter w;
     DynBuf stub_pool, body_pool, atom_pool, out;
@@ -643,22 +643,21 @@ static JSString *qlzy_read_string(JSContext *ctx, QJSLazyCursor *c)
         return NULL;
     is_wide = len_wide & 1;
     len = len_wide >> 1;
+    if (unlikely(len > (uint32_t)JS_STRING_LEN_MAX ||
+                 (uint64_t)(c->end - c->ptr) < (uint64_t)len * (is_wide ? 2ull : 1ull)))
+        return NULL;
     p = js_alloc_string(ctx, (int)len, is_wide);
     if (!p)
         return NULL;
     if (is_wide) {
-        if ((size_t)(c->end - c->ptr) < (size_t)len * 2u) {
-            js_free(ctx, p);
-            return NULL;
-        }
         for (uint32_t i = 0; i < len; i++) {
             str16(p)[i] = get_u16(c->ptr);
             c->ptr += 2;
         }
     } else {
-        if (qlzy_get_buf(c, str8(p), len)) {
-            js_free(ctx, p);
-            return NULL;
+        if (len > 0) {
+            memcpy(str8(p), c->ptr, len);
+            c->ptr += len;
         }
         str8(p)[len] = '\0';
     }
@@ -1146,8 +1145,8 @@ fail:
     return -1;
 }
 
-JSValue QJS_ReadLazyBytecode(JSContext *ctx, const uint8_t *buf, size_t buf_len,
-                             QJSBufferReleaseFunc *release_fn, void *opaque, int flags)
+JS_EXTERN JSValue QJS_ReadLazyBytecode(JSContext *ctx, const uint8_t *buf, size_t buf_len,
+                                       QJSBufferReleaseFunc *release_fn, void *opaque, int flags)
 {
     (void)flags;
     if (unlikely(!buf || buf_len < QJS_LAZY_HEADER_SIZE)) {
@@ -1173,8 +1172,9 @@ JSValue QJS_ReadLazyBytecode(JSContext *ctx, const uint8_t *buf, size_t buf_len,
     uint32_t func_dir_off = get_u32(buf + 24);
     uint32_t root_func_id = get_u32(buf + 28);
 
+    const uint64_t max_atoms = (uint64_t)(SIZE_MAX / sizeof(JSAtom));
     if (unlikely(func_count == 0 || root_func_id >= func_count ||
-                 (uint64_t)atom_count > (uint64_t)(SIZE_MAX / sizeof(JSAtom)) ||
+                 (uint64_t)atom_count > max_atoms ||
                  (uint64_t)func_dir_off + (uint64_t)func_count * 16ull > (uint64_t)buf_len ||
                  (uint64_t)atom_dir_off + (uint64_t)atom_count * 4ull > (uint64_t)buf_len)) {
         if (release_fn)
@@ -1216,7 +1216,7 @@ JSValue QJS_ReadLazyBytecode(JSContext *ctx, const uint8_t *buf, size_t buf_len,
     return root;
 }
 
-void QJS_GetLazyBytecodeStats(JSRuntime *rt, QJSLazyBytecodeStats *out)
+JS_EXTERN void QJS_GetLazyBytecodeStats(JSRuntime *rt, QJSLazyBytecodeStats *out)
 {
     if (!out)
         return;
@@ -1229,7 +1229,7 @@ void QJS_GetLazyBytecodeStats(JSRuntime *rt, QJSLazyBytecodeStats *out)
     out->atoms_interned = rt->lazy_atoms_interned;
 }
 
-void QJS_BeginStartupGCWindow(JSRuntime *rt, size_t budget_bytes)
+JS_EXTERN void QJS_BeginStartupGCWindow(JSRuntime *rt, size_t budget_bytes)
 {
     if (!rt)
         return;
@@ -1272,7 +1272,7 @@ void QJS_BeginStartupGCWindow(JSRuntime *rt, size_t budget_bytes)
     }
 }
 
-void QJS_EndStartupGCWindow(JSRuntime *rt)
+JS_EXTERN void QJS_EndStartupGCWindow(JSRuntime *rt)
 {
     if (!rt)
         return;
