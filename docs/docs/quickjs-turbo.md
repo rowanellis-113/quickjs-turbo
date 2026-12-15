@@ -3,11 +3,11 @@ sidebar_position: 2.5
 sidebar_label: QuickJS-Turbo
 ---
 
-# QuickJS-Turbo v0.18.0-turbo.1
+# QuickJS-Turbo v0.18.0-turbo.2
 
 Native assembly register VMs (no JIT required, `0 RWX` by default) for Linux (`x86-64`, `ARM64`), Android (`arm64-v8a`), Windows (`x64`), macOS (`x86-64`, `ARM64`), and WebAssembly (`WASM32_TURBO`), with automatic `PORTABLE` C fallback. Built on unmodified QuickJS-NG `0.18.0` (`d7215b0ad3`).
 
-[Release SDKs (`v0.18.0-turbo.1`)](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.1) · [Release Notes](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/releases/v0.18.0-turbo.1.md) · [Interactive Charts](https://rowanellis-113.github.io/quickjs-turbo/)
+[Release SDKs (`v0.18.0-turbo.2`)](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.2) · [Release Notes](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/releases/v0.18.0-turbo.2.md) · [Interactive Charts](https://rowanellis-113.github.io/quickjs-turbo/)
 
 ## Quick Start
 
@@ -22,7 +22,13 @@ cmake --build build/turbo --parallel
 
 [Building](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/common/BUILDING.md) · [Apple CMake](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/common/APPLE-CMAKE.md) · [Android NDK](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/common/ANDROID-NDK.md) · [WASM32](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/wasm/WASM32-TURBO.md) · [CDP Inspector](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/common/CDP-DEBUGGING.md) · [Docs Index](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/common/README.md)
 
-## What's New in `v0.18.0-turbo.1`
+## What's New in `v0.18.0-turbo.2`
+
+- **Hybrid GC Wave G1 (#37)**: 512 KiB / 256 KiB Zeno-safe threshold floors with `JS_SetMemoryLimit` clamping, Property IC prune epoch gating, inline closure/`VAR_REF` walking, and batched cycle teardown (`EarleyBoyer` **+3.83%**, `closure_varref_cycles` **-11.36%**, `small_heap_cyclic_churn` **-14.58%** on Linux x86-64).
+- **Opt-in GUI Frame-Budget GC Scheduler · Wave G1.5 (#38)**: Four additive C APIs (`QJS_GCSchedulerConfigInit`, `QJS_SetGCScheduler`, `QJS_SetGCFrameMode`, `QJS_RunGCIdle`) with zero default-OFF overhead; cuts 54k-node UI subtree unmount P50 **377×** (`7,161 → 19 µs`) and 150k-node resident frame P99 **28.2×** (`15,424 → 547 µs`).
+- **2026-12-15 Audit Closures & CMake Export Parity (`QJT-1215-01..04`, #39)**: Fixed `QJS_DebugRegexMatch` `lre_get_alloc_count` buffer sizing, added `*ConfigVersion.cmake` and transitive `Threads::Threads` to CMake exports (`quickjs-turbo` & `qjs`), tightened Hybrid GC `(after + 32 KiB, 1.5 * after]` limit clamping and Arena debug-hook deduplication, synced `0.18.0` doc pins, and wired Wave G1/G1.5 into all 6 multi-platform sanitizer CI suites.
+
+### Previous Milestone (`v0.18.0-turbo.1`)
 
 - **Official QuickJS-NG `v0.18.0` Base Alignment (`d7215b0ad3`)**: Aligns pinned upstream headers, `JS_GetVersion()` (`"0.18.0"`), CDP `/json/version` (`quickjs-turbo/0.18.0`), and all 515 source/ABI SHA-256 receipts onto the official QuickJS-NG `v0.18.0` tag with zero VM/opcode/ASM delta.
 - **Post-`turbo.13` Audit & CDP Hardening (#32, #33, #34, #35)**: Reclaims lazy `fast_cache_slots` in `JS_PurgePropertyIC`, fixes `QJS_PROPERTY_IC_WARMUP` negative wrap and `property_ic_warmup < -1` validation, adds real-world embedder benchmark documentation, and closes all 2026-12-14 CDP audit findings (side-effect-free `Console.messageAdded` / `Symbol` formatting without phantom `Debugger.paused`, `uint64_t` handle/callFrameId overflow guards, idempotent `Runtime.enable`/`Console.enable` replay isolation, unified `CdpStrBuf` OOM guards, and fail-closed interrupt method parsing).
