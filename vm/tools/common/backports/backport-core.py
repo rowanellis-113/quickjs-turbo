@@ -2913,7 +2913,9 @@ if not args.portable_regexp:
     )
     assert _wf_old.count("\n") == _wf_new.count("\n")
     if patched.count(_wf_old) != 1:
-        raise ValueError(f"expected 1 JS_WriteFunctionTag lazy hook site, got {patched.count(_wf_old)}")
+        raise ValueError(
+            f"expected 1 JS_WriteFunctionTag lazy hook site, got {patched.count(_wf_old)}"
+        )
     patched = patched.replace(_wf_old, _wf_new, 1)
 
 if text.count("\n") != patched.count("\n"):

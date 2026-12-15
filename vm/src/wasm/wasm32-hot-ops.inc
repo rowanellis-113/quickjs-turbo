@@ -44,6 +44,23 @@ static inline JSProperty *qjs_wasm_find_own_data_prop(JSObject *p, JSAtom atom)
     return NULL;
 }
 
+static __attribute__((noinline)) JSValue qjs_wasm_apply_cfunc_fast(JSContext *ctx,
+                                                                   JSValueConst func_obj,
+                                                                   JSValueConst this_obj,
+                                                                   JSObject *ao)
+{
+    uint32_t argc_a = ao->u.array.count;
+    JSValue tmp_argv[16];
+    for (uint32_t ai = 0; ai < argc_a; ai++)
+        tmp_argv[ai] = qjs_wasm_dup_fast(ao->u.array.u.values[ai]);
+    ctx->interrupt_counter--;
+    JSValue rv =
+        js_call_c_function(ctx, func_obj, this_obj, (int)argc_a, argc_a ? vc(tmp_argv) : NULL, 0);
+    for (uint32_t ai = 0; ai < argc_a; ai++)
+        qjs_wasm_free_fast(ctx, tmp_argv[ai]);
+    return rv;
+}
+
 static __attribute__((noinline)) JSValue qjs_wasm_hot_loop(QJSWasmFrame *wf)
 {
     JSRuntime *rt = wf->rt;
@@ -255,15 +272,7 @@ static __attribute__((noinline)) JSValue qjs_wasm_hot_loop(QJSWasmFrame *wf)
                 JSObject *ao = JS_VALUE_GET_OBJ(sp[-1]);
                 if (fo->class_id == JS_CLASS_C_FUNCTION && qjs_json_is_dense_fast_array(ao) &&
                     ao->u.array.count <= 16u) {
-                    uint32_t argc_a = ao->u.array.count;
-                    JSValue tmp_argv[16];
-                    for (uint32_t ai = 0; ai < argc_a; ai++)
-                        tmp_argv[ai] = qjs_wasm_dup_fast(ao->u.array.u.values[ai]);
-                    ctx->interrupt_counter--;
-                    rv = js_call_c_function(ctx, sp[-3], sp[-2], (int)argc_a,
-                                            argc_a ? vc(tmp_argv) : NULL, 0);
-                    for (uint32_t ai = 0; ai < argc_a; ai++)
-                        qjs_wasm_free_fast(ctx, tmp_argv[ai]);
+                    rv = qjs_wasm_apply_cfunc_fast(ctx, sp[-3], sp[-2], ao);
                 } else {
                     rv = js_function_apply(ctx, sp[-3], 2, vc(sp - 2), 0);
                 }

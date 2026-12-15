@@ -388,10 +388,10 @@ JS_EXTERN uint8_t *QJS_WriteLazyBytecode(JSContext *ctx, size_t *psize, JSValueC
 JS_EXTERN JSValue QJS_ReadLazyBytecode(JSContext *ctx, const uint8_t *buf, size_t buf_len,
                                        QJSBufferReleaseFunc *release_fn, void *opaque, int flags)
 {
-    JSValue res = JS_ReadObject(ctx, buf, buf_len,
-                                JS_READ_OBJ_BYTECODE |
-                                    (flags & (JS_READ_OBJ_ROM_DATA | JS_READ_OBJ_SAB |
-                                              JS_READ_OBJ_REFERENCE)));
+    JSValue res = JS_ReadObject(
+        ctx, buf, buf_len,
+        JS_READ_OBJ_BYTECODE |
+            (flags & (JS_READ_OBJ_ROM_DATA | JS_READ_OBJ_SAB | JS_READ_OBJ_REFERENCE)));
     if (release_fn)
         release_fn(opaque, buf, buf_len);
     return res;

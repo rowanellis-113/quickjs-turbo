@@ -1326,8 +1326,8 @@ QJS_FAST_SLOW_OP_ATTR int JS_FastIn(JSFrameRegisterState *state)
                     return 3;
 #ifdef QJS_PROPERTY_IC
                 JSObject *proto = p->shape->proto;
-                if (epoch && mega_epoch && (p->shape->is_hashed & 1) && proto && !proto->is_exotic &&
-                    proto->shape->proto == NULL) {
+                if (epoch && mega_epoch && (p->shape->is_hashed & 1) && proto &&
+                    !proto->is_exotic && proto->shape->proto == NULL) {
                     p->shape->is_hashed |= JS_IC_MEGA_CACHED;
                     proto->is_prototype = true;
                     ne->epoch = epoch;

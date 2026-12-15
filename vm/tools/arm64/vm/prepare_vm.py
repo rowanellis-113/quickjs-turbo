@@ -1136,11 +1136,12 @@ _Static_assert(sizeof(double)==8 && FLT_RADIX==2 && DBL_MANT_DIG==53 && DBL_MAX_
         "            if (unlikely(qjs_lazy_materialize_func(ctx, _lb) < 0))\n"
         "                return JS_EXCEPTION;\n"
         "        }\n"
-        "    }\n"
-        + ent_old
+        "    }\n" + ent_old
     )
     if loop.count(ent_old) != 1:
-        raise ValueError("Expected unique js_frame_call_entry anchor for ARM64 lazy materialization")
+        raise ValueError(
+            "Expected unique js_frame_call_entry anchor for ARM64 lazy materialization"
+        )
     loop = loop.replace(ent_old, ent_new, 1)
     dispatch = (source / "src/common/call/quickjs-interpreter-dispatch.inc").read_text()
     old = "FRAME_TARGET(special_object, invalid)"

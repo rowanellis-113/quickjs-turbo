@@ -7234,15 +7234,15 @@ static void test_lazy_bytecode_roundtrip_and_execution(void)
         uint8_t *corrupt_re2 = (uint8_t *)malloc(qlzy_len);
         assert(corrupt_re2 != NULL);
         memcpy(corrupt_re2, owned_copy, qlzy_len);
-        corrupt_re2[f1_body_off + 0] = 0;  /* arg_count */
-        corrupt_re2[f1_body_off + 1] = 0;  /* var_count */
-        corrupt_re2[f1_body_off + 2] = 1;  /* stack_size */
-        corrupt_re2[f1_body_off + 3] = 0;  /* var_ref_count */
-        corrupt_re2[f1_body_off + 4] = 1;  /* cpool_count */
-        corrupt_re2[f1_body_off + 5] = 1;  /* bc_len */
-        corrupt_re2[f1_body_off + 6] = 0;  /* local_count */
-        corrupt_re2[f1_body_off + 7] = 7;  /* QLZY_CP_REGEXP_BC */
-        corrupt_re2[f1_body_off + 8] = 2;  /* rlen = 2 (< RE_HEADER_LEN -> fails lre_prepare) */
+        corrupt_re2[f1_body_off + 0] = 0; /* arg_count */
+        corrupt_re2[f1_body_off + 1] = 0; /* var_count */
+        corrupt_re2[f1_body_off + 2] = 1; /* stack_size */
+        corrupt_re2[f1_body_off + 3] = 0; /* var_ref_count */
+        corrupt_re2[f1_body_off + 4] = 1; /* cpool_count */
+        corrupt_re2[f1_body_off + 5] = 1; /* bc_len */
+        corrupt_re2[f1_body_off + 6] = 0; /* local_count */
+        corrupt_re2[f1_body_off + 7] = 7; /* QLZY_CP_REGEXP_BC */
+        corrupt_re2[f1_body_off + 8] = 2; /* rlen = 2 (< RE_HEADER_LEN -> fails lre_prepare) */
         corrupt_re2[f1_body_off + 9] = 0;
         corrupt_re2[f1_body_off + 10] = 0;
         JSRuntime *rtr2 = JS_NewRuntime();
@@ -7281,67 +7281,69 @@ static void test_pr41_audit_regressions(void)
     assert(ctx != NULL);
 
     /* Gate A-1: JS_FastIn must respect Object.setPrototypeOf(obj, null / Proxy). */
-    const char *js_in = "(function() {\n"
-                        "  const o = { a: 1, tmp: 2 };\n"
-                        "  delete o.tmp;\n"
-                        "  const r1 = ('toString' in o);\n"
-                        "  Object.setPrototypeOf(o, null);\n"
-                        "  const r2 = ('toString' in o);\n"
-                        "  let hits = 0;\n"
-                        "  const p = new Proxy({}, { has() { hits++; return false; } });\n"
-                        "  Object.setPrototypeOf(o, p);\n"
-                        "  let r3 = false;\n"
-                        "  for (let i = 0; i < 5; i++) r3 = ('toString' in o);\n"
-                        "  return (r1 === true && r2 === false && hits === 5 && r3 === false) ? 1 : 0;\n"
-                        "})();\n";
+    const char *js_in =
+        "(function() {\n"
+        "  const o = { a: 1, tmp: 2 };\n"
+        "  delete o.tmp;\n"
+        "  const r1 = ('toString' in o);\n"
+        "  Object.setPrototypeOf(o, null);\n"
+        "  const r2 = ('toString' in o);\n"
+        "  let hits = 0;\n"
+        "  const p = new Proxy({}, { has() { hits++; return false; } });\n"
+        "  Object.setPrototypeOf(o, p);\n"
+        "  let r3 = false;\n"
+        "  for (let i = 0; i < 5; i++) r3 = ('toString' in o);\n"
+        "  return (r1 === true && r2 === false && hits === 5 && r3 === false) ? 1 : 0;\n"
+        "})();\n";
     assert(eval_int32(ctx, js_in, "gate_a1_in.js") == 1);
 
     /* Gate A-2: JS_FastRest backward branch, Array.from IteratorClose & arguments.length. */
-    const char *js_rest = "(function() {\n"
-                          "  const seen = [];\n"
-                          "  function sink(a, b) { seen.push(a + ':' + b); }\n"
-                          "  const loopRest = (...t) => {\n"
-                          "    let n = 0;\n"
-                          "    do { sink(...t); n++; } while (n < 2);\n"
-                          "  };\n"
-                          "  loopRest(42, 99);\n"
-                          "  if (seen.join('|') !== '42:99|42:99') return 0;\n"
-                          "  let closed1 = 0, closed2 = 0;\n"
-                          "  const aip = Object.getPrototypeOf([][Symbol.iterator]());\n"
-                          "  aip.return = function() { closed1++; return { done: true }; };\n"
-                          "  try { Array.from([1, 2, 3], () => { throw new Error('stop'); }); } catch (e) {}\n"
-                          "  delete aip.return;\n"
-                          "  try {\n"
-                          "    Array.from([1, 2, 3], (v, i) => {\n"
-                          "      if (i === 1) {\n"
-                          "        aip.return = function() { closed2++; return { done: true }; };\n"
-                          "        throw new Error('late');\n"
-                          "      }\n"
-                          "      return v;\n"
-                          "    });\n"
-                          "  } catch (e) {}\n"
-                          "  delete aip.return;\n"
-                          "  function growArgs() {\n"
-                          "    const a = arguments;\n"
-                          "    return Array.from(a, (v, i) => {\n"
-                          "      if (i === 0) { a.length = 4; a[2] = 30; a[3] = 40; }\n"
-                          "      return v;\n"
-                          "    });\n"
-                          "  }\n"
-                          "  const ga = growArgs(10, 20);\n"
-                          "  if (ga.length !== 4 || ga[0] !== 10 || ga[2] !== 30 || ga[3] !== 40) return 0;\n"
-                          "  /* Monkey-patching ArrayIterator.prototype.next in-place must invalidate iter cache. */\n"
-                          "  const origNext = aip.next;\n"
-                          "  let nextPatched = false;\n"
-                          "  try {\n"
-                          "    let n = 0;\n"
-                          "    aip.next = function() { return n++ ? { done: true } : { done: false, value: 777 }; };\n"
-                          "    const sp = [...[1, 2]];\n"
-                          "    nextPatched = (sp.length === 1 && sp[0] === 777);\n"
-                          "  } finally { aip.next = origNext; }\n"
-                          "  if (!nextPatched) return 0;\n"
-                          "  return (closed1 === 1 && closed2 === 1) ? 1 : 0;\n"
-                          "})();\n";
+    const char *js_rest =
+        "(function() {\n"
+        "  const seen = [];\n"
+        "  function sink(a, b) { seen.push(a + ':' + b); }\n"
+        "  const loopRest = (...t) => {\n"
+        "    let n = 0;\n"
+        "    do { sink(...t); n++; } while (n < 2);\n"
+        "  };\n"
+        "  loopRest(42, 99);\n"
+        "  if (seen.join('|') !== '42:99|42:99') return 0;\n"
+        "  let closed1 = 0, closed2 = 0;\n"
+        "  const aip = Object.getPrototypeOf([][Symbol.iterator]());\n"
+        "  aip.return = function() { closed1++; return { done: true }; };\n"
+        "  try { Array.from([1, 2, 3], () => { throw new Error('stop'); }); } catch (e) {}\n"
+        "  delete aip.return;\n"
+        "  try {\n"
+        "    Array.from([1, 2, 3], (v, i) => {\n"
+        "      if (i === 1) {\n"
+        "        aip.return = function() { closed2++; return { done: true }; };\n"
+        "        throw new Error('late');\n"
+        "      }\n"
+        "      return v;\n"
+        "    });\n"
+        "  } catch (e) {}\n"
+        "  delete aip.return;\n"
+        "  function growArgs() {\n"
+        "    const a = arguments;\n"
+        "    return Array.from(a, (v, i) => {\n"
+        "      if (i === 0) { a.length = 4; a[2] = 30; a[3] = 40; }\n"
+        "      return v;\n"
+        "    });\n"
+        "  }\n"
+        "  const ga = growArgs(10, 20);\n"
+        "  if (ga.length !== 4 || ga[0] !== 10 || ga[2] !== 30 || ga[3] !== 40) return 0;\n"
+        "  /* Monkey-patching ArrayIterator.prototype.next in-place must invalidate iter cache. */\n"
+        "  const origNext = aip.next;\n"
+        "  let nextPatched = false;\n"
+        "  try {\n"
+        "    let n = 0;\n"
+        "    aip.next = function() { return n++ ? { done: true } : { done: false, value: 777 }; };\n"
+        "    const sp = [...[1, 2]];\n"
+        "    nextPatched = (sp.length === 1 && sp[0] === 777);\n"
+        "  } finally { aip.next = origNext; }\n"
+        "  if (!nextPatched) return 0;\n"
+        "  return (closed1 === 1 && closed2 === 1) ? 1 : 0;\n"
+        "})();\n";
     assert(eval_int32(ctx, js_rest, "gate_a2_rest_from.js") == 1);
 
     /* Gate B-1: dyn_trans_shapes must not pin a closed JSContext across JS_FreeContext + JS_RunGC. */
