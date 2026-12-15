@@ -423,7 +423,7 @@ def value_fast_paths(text):
         "/* return < 0 if exception, 0 if no job pending, 1 if a job was\n"
         "   executed successfully. the context of the job is stored in '*pctx' */\n"
         "int JS_ExecutePendingJob(JSRuntime *rt, JSContext **pctx)",
-        "static JSValue js_async_func_fast_resume_job(JSContext *, int, JSValueConst *); static void qjs_runtime_drain_fast_pools(JSRuntime *rt); static void qjs_clear_dyn_trans_shapes(JSRuntime *rt);\n"
+        "static JSValue js_async_func_fast_resume_job(JSContext *, int, JSValueConst *); static void qjs_runtime_drain_fast_pools(JSRuntime *rt); static void qjs_clear_dyn_trans_shapes(JSRuntime *rt); static void qjs_clear_fast_shape_caches(JSRuntime *rt);\n"
         "static inline JSJobEntry *qjs_job2_alloc_fast(JSContext *ctx) { QJSFastValuePools *fp = ctx->rt->fast_pools; if (likely(fp && fp->job2_count)) return (JSJobEntry *)fp->job2_pool[--fp->job2_count]; return js_malloc(ctx, sizeof(JSJobEntry) + 2 * sizeof(JSValue)); }\n"
         "int JS_ExecutePendingJob(JSRuntime *rt, JSContext **pctx)",
     )
@@ -473,7 +473,12 @@ def value_fast_paths(text):
     text = replace_exact_lines(
         text,
         "    js_free_modules(ctx, JS_FREE_MODULE_ALL);",
-        "    js_free_modules(ctx, JS_FREE_MODULE_ALL); if (rt->fast_pools) { if (rt->fast_pools->iter_result_shape) { JSShape *_ish = rt->fast_pools->iter_result_shape; rt->fast_pools->iter_result_shape = NULL; js_free_shape(rt, _ish); } qjs_clear_dyn_trans_shapes(rt); }",
+        "    js_free_modules(ctx, JS_FREE_MODULE_ALL); qjs_clear_fast_shape_caches(rt);",
+    )
+    text = replace_exact_lines(
+        text,
+        "static void gc_decref(JSRuntime *rt)\n{\n    struct list_head *el, *el1;\n    JSGCObjectHeader *p;\n\n    init_list_head(&rt->tmp_obj_list);",
+        "static void gc_decref(JSRuntime *rt)\n{\n    struct list_head *el, *el1;\n    JSGCObjectHeader *p;\n    qjs_clear_fast_shape_caches(rt);\n    init_list_head(&rt->tmp_obj_list);",
     )
     text = replace_exact_lines(
         text,

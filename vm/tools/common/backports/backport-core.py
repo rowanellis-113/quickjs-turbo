@@ -2905,6 +2905,17 @@ for _lo, _ln, _ld in _lazy_hooks:
         raise ValueError(f"expected 1 {_ld} site, got {patched.count(_lo)}")
     patched = patched.replace(_lo, _ln, 1)
 
+if not args.portable_regexp:
+    _wf_old = "    JSFunctionBytecode *b = JS_VALUE_GET_PTR(obj);\n    uint32_t flags;"
+    _wf_new = (
+        "    JSFunctionBytecode *b = JS_VALUE_GET_PTR(obj); if (unlikely(!b->byte_code_buf && b->lazy_state && qjs_lazy_materialize_func(s->ctx, b) < 0)) return -1;\n"
+        "    uint32_t flags;"
+    )
+    assert _wf_old.count("\n") == _wf_new.count("\n")
+    if patched.count(_wf_old) != 1:
+        raise ValueError(f"expected 1 JS_WriteFunctionTag lazy hook site, got {patched.count(_wf_old)}")
+    patched = patched.replace(_wf_old, _wf_new, 1)
+
 if text.count("\n") != patched.count("\n"):
     raise ValueError("logical line numbers changed")
 output = args.build_root.resolve() / "generated/backports"

@@ -312,8 +312,22 @@ def _prepare_win64_admission(source, output_dir, layout):
     loop = replace_once(
         loop,
         "if (!FRAME_KIND(b) && !js_frame_validate(b))",
-        "if (!FRAME_KIND(b) && !js_frame_win64_admit(b))",
+        "if (unlikely(!b->byte_code_buf)) return NULL;\n    if (!FRAME_KIND(b) && !js_frame_win64_admit(b))",
         "Win64 admission dispatch",
+    )
+    loop = replace_once(
+        loop,
+        "    if (FRAME_STATE(ctx->rt) == 1 && (flags == 0 || flags == JS_CALL_FLAG_COPY_ARGV)",
+        "    if (unlikely(JS_VALUE_GET_TAG(func) == JS_TAG_OBJECT &&\n"
+        "                 JS_VALUE_GET_OBJ(func)->class_id == JS_CLASS_BYTECODE_FUNCTION)) {\n"
+        "        JSFunctionBytecode *_lb = JS_VALUE_GET_OBJ(func)->u.func.function_bytecode;\n"
+        "        if (unlikely(!_lb->byte_code_buf && _lb->lazy_state)) {\n"
+        "            if (unlikely(qjs_lazy_materialize_func(ctx, _lb) < 0))\n"
+        "                return JS_EXCEPTION;\n"
+        "        }\n"
+        "    }\n"
+        "    if (FRAME_STATE(ctx->rt) == 1 && (flags == 0 || flags == JS_CALL_FLAG_COPY_ARGV)",
+        "Win64 entry lazy materialization",
     )
     (output_dir / "quickjs-win64-loop.h").write_text(loop, encoding="utf-8", newline="\n")
 
@@ -463,10 +477,8 @@ def _prepare_win64_admission(source, output_dir, layout):
         + long_fn
         + "\n\nstatic no_inline bool js_frame_win64_admit(JSFunctionBytecode *b)\n"
         "{\n"
-        "    if (unlikely(!b->byte_code_buf && b->lazy_state)) {\n"
-        "        if (qjs_lazy_materialize_func(b->realm, b) < 0)\n"
-        "            return false;\n"
-        "    }\n"
+        "    if (unlikely(!b->byte_code_buf))\n"
+        "        return false;\n"
         "    if (js_frame_validate(b))\n"
         "        return true;\n"
         "    if (!js_frame_register_enabled(b->realm->rt) || (js_win64_admit_flags() & 2u))\n"

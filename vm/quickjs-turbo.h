@@ -197,8 +197,10 @@ JS_EXTERN void QJS_SetGCFrameMode(JSRuntime *rt, int in_frame);
  * budget_us == 0: Unbounded quiescent idle sweep (drains all deferred frees + runs pending Full GC). */
 JS_EXTERN QJSGCIdleStatus QJS_RunGCIdle(JSRuntime *rt, uint64_t budget_us);
 
-/* Lazy mmap-friendly bytecode container (QLZY v1):
- * Functions and atoms stay in the read-only mapped image until actually called/referenced. */
+/* Lazy mmap-friendly bytecode container (QLZY v2):
+ * Functions and atoms stay in the read-only mapped image until actually called/referenced.
+ * Intended for trusted local compilation caches (same trust boundary as JS_ReadObject);
+ * Function.prototype.toString() source text is stripped. */
 typedef void QJSBufferReleaseFunc(void *opaque, const uint8_t *buf, size_t len);
 
 typedef struct QJSLazyBytecodeStats {

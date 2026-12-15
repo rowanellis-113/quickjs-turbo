@@ -79,13 +79,13 @@ def opcode_body(name):
                 if (!js_property_ic_is_ptr(b->property_ic) && b->property_ic != JS_IC_DISABLED &&
                     !ctx->rt->property_ic_warmup && b->byte_code_len >= 512 && b->func_name != JS_ATOM__eval_) {
                     uint32_t _off = (uint32_t)(pc - 5 - b->byte_code_buf);
-                    uint32_t _bkt = (uint32_t)(((uint64_t)_off * 1020u) / (uint32_t)b->byte_code_len);
+                    uint32_t _bkt = (uint32_t)(((uint64_t)_off * 511u) / (uint32_t)b->byte_code_len);
                     uintptr_t _raw = (uintptr_t)b->property_ic;
-                    if (_raw == 0) { b->property_ic = (struct JSPropertyIC *)(uintptr_t)(4u + _bkt * 4u); _skip1 = true; }
-                    else if (_raw >= 4u && _raw <= 4087u) {
-                        uint32_t _pb = (uint32_t)((_raw - 4u) >> 2);
-                        if (_bkt > _pb) { b->property_ic = (struct JSPropertyIC *)(uintptr_t)(4u + _bkt * 4u); _skip1 = true; }
-                        else if (_bkt == _pb && (_raw & 3u) < 3u) { b->property_ic = (struct JSPropertyIC *)(_raw + 1u); _skip1 = true; }
+                    if (_raw == 0) { b->property_ic = (struct JSPropertyIC *)(uintptr_t)(8u + (_bkt << 3)); _skip1 = true; }
+                    else if ((_raw & 1u) == 0 && _raw >= 8u && _raw <= 4094u) {
+                        uint32_t _pb = (uint32_t)((_raw - 8u) >> 3);
+                        if (_bkt > _pb) { b->property_ic = (struct JSPropertyIC *)(uintptr_t)(8u + (_bkt << 3)); _skip1 = true; }
+                        else if (_bkt == _pb && (_raw & 6u) < 6u) { b->property_ic = (struct JSPropertyIC *)(_raw + 2u); _skip1 = true; }
                         else { b->property_ic = NULL; }
                     }
                 }
@@ -228,13 +228,13 @@ def core_opcode_body(name):
                     if (!js_property_ic_is_ptr(_ic) && _ic != JS_IC_DISABLED &&
                         !ctx->rt->property_ic_warmup && b->byte_code_len >= 512 && b->func_name != JS_ATOM__eval_) {
                         uint32_t _off = (uint32_t)(pc - 5 - b->byte_code_buf);
-                        uint32_t _bkt = (uint32_t)(((uint64_t)_off * 1020u) / (uint32_t)b->byte_code_len);
+                        uint32_t _bkt = (uint32_t)(((uint64_t)_off * 511u) / (uint32_t)b->byte_code_len);
                         uintptr_t _raw = (uintptr_t)_ic;
-                        if (_raw == 0) { b->property_ic = (struct JSPropertyIC *)(uintptr_t)(4u + _bkt * 4u); _skip1 = true; }
-                        else if (_raw >= 4u && _raw <= 4087u) {
-                            uint32_t _pb = (uint32_t)((_raw - 4u) >> 2);
-                            if (_bkt > _pb) { b->property_ic = (struct JSPropertyIC *)(uintptr_t)(4u + _bkt * 4u); _skip1 = true; }
-                            else if (_bkt == _pb && (_raw & 3u) < 3u) { b->property_ic = (struct JSPropertyIC *)(_raw + 1u); _skip1 = true; }
+                        if (_raw == 0) { b->property_ic = (struct JSPropertyIC *)(uintptr_t)(8u + (_bkt << 3)); _skip1 = true; }
+                        else if ((_raw & 1u) == 0 && _raw >= 8u && _raw <= 4094u) {
+                            uint32_t _pb = (uint32_t)((_raw - 8u) >> 3);
+                            if (_bkt > _pb) { b->property_ic = (struct JSPropertyIC *)(uintptr_t)(8u + (_bkt << 3)); _skip1 = true; }
+                            else if (_bkt == _pb && (_raw & 6u) < 6u) { b->property_ic = (struct JSPropertyIC *)(_raw + 2u); _skip1 = true; }
                             else { b->property_ic = NULL; }
                         }
                     }

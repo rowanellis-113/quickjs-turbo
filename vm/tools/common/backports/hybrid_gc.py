@@ -373,7 +373,7 @@ static void *js_arena_malloc(JSRuntime *rt, size_t size)
     text = replace_exact_lines(
         text,
         "void JS_FreeContext(JSContext *ctx)\n{\n    JSRuntime *rt = ctx->rt;\n    int i;\n\n    if (--JS_REF_COUNT(ctx) > 0)",
-        "void JS_FreeContext(JSContext *ctx)\n{\n    JSRuntime *rt = ctx->rt;\n    int i;\n    if (unlikely(rt->hybrid_deferred_free_stack && !rt->hybrid_draining_deferred)) js_hybrid_drain_deferred_free(rt, 0);\n    if (--JS_REF_COUNT(ctx) > 0)",
+        "void JS_FreeContext(JSContext *ctx)\n{\n    JSRuntime *rt = ctx->rt;\n    int i;\n    if (unlikely(rt->hybrid_deferred_free_stack && !rt->hybrid_draining_deferred)) js_hybrid_drain_deferred_free(rt, 0); qjs_clear_fast_shape_caches(rt);\n    if (--JS_REF_COUNT(ctx) > 0)",
     )
     text = replace_exact_lines(
         text,

@@ -1294,6 +1294,7 @@ static void js_hybrid_run_full_gc(JSRuntime *rt)
 {
     if (unlikely(rt->hybrid_deferred_free_stack && rt->gc_phase == JS_GC_PHASE_NONE))
         js_hybrid_drain_deferred_free(rt, 0);
+    qjs_clear_fast_shape_caches(rt);
     js_hybrid_unlink_boundary(rt);
     if (!(rt->hybrid_gc_mode & JS_HYBRID_MODE_PARTIAL)) {
         gc_decref(rt);

@@ -1,4 +1,4 @@
-/* Lazy mmap-friendly bytecode container (QLZY v1) for QuickJS-Turbo.
+/* Lazy mmap-friendly bytecode container (QLZY v2) for QuickJS-Turbo.
  * Included in the overlaid core TU via turbo-runtime.inc.
  * Keeps upstream quickjs-ng wire.c untouched and preserves all native VM ABI offsets. */
 
@@ -136,7 +136,6 @@ typedef struct QJSLazyWriter {
     JSContext *ctx;
     int flags;
     bool allow_debug;
-    bool allow_source;
     uint32_t first_atom;
     uint32_t *atom_to_idx;
     int atom_to_idx_size;
@@ -266,6 +265,11 @@ static int qlzy_write_one_func(QJSLazyWriter *w, const JSFunctionBytecode *b, Dy
     int i, local_count;
     uint8_t *re_mask = NULL;
     uint8_t *bc_copy = NULL;
+
+    if (unlikely(!b->byte_code_buf && b->lazy_state)) {
+        if (qjs_lazy_materialize_func(w->ctx, (JSFunctionBytecode *)b) < 0)
+            return -1;
+    }
 
     /* ---- Stub (needed immediately when OP_fclosure creates closure) ---- */
     flags |= (uint16_t)(b->has_prototype & 1) << 0;
@@ -472,7 +476,6 @@ JS_EXTERN uint8_t *QJS_WriteLazyBytecode(JSContext *ctx, size_t *psize, JSValueC
     w.ctx = ctx;
     w.flags = flags;
     w.allow_debug = ((flags & JS_WRITE_OBJ_STRIP_DEBUG) == 0);
-    w.allow_source = ((flags & JS_WRITE_OBJ_STRIP_SOURCE) == 0);
     w.first_atom = JS_ATOM_END;
 
     js_dbuf_init(ctx, &stub_pool);
@@ -720,6 +723,12 @@ static JSAtom qlzy_new_atom_prehashed(JSRuntime *rt, JSString *str, int atom_typ
         i = p->hash_next;
     }
 
+    /* Validate precomputed hash & non-index invariant on new intern miss. */
+    if (unlikely((hash_string(str, atom_type) & JS_ATOM_HASH_MASK) != h ||
+                 (atom_type == JS_ATOM_TYPE_STRING &&
+                  (str->is_wide_char || (len > 0 && str8(str)[0] >= '0' && str8(str)[0] <= '9')))))
+        return __JS_NewAtom(rt, str, atom_type);
+
     i = rt->atom_free_index;
     rt->atom_free_index = atom_get_free(rt->atom_array[i]);
     rt->atom_array[i] = str;
@@ -748,7 +757,7 @@ static int qlzy_idx_to_atom(JSContext *ctx, QJSLazyImage *img, uint32_t idx, JSA
     }
     JSAtom cached = img->atom_cache[local];
     if (unlikely(cached == JS_ATOM_NULL)) {
-        uint32_t off = get_u32(img->buf + img->atom_dir_off + local * 4u);
+        uint32_t off = get_u32(img->buf + img->atom_dir_off + (size_t)local * 4u);
         if (unlikely(off >= img->buf_len)) {
             JS_ThrowSyntaxError(ctx, "lazy bytecode atom offset out of range");
             return -1;
@@ -756,15 +765,20 @@ static int qlzy_idx_to_atom(JSContext *ctx, QJSLazyImage *img, uint32_t idx, JSA
         QJSLazyCursor ac = {img->buf + off, img->buf + img->buf_len};
         uint8_t atom_type;
         uint32_t atom_hash;
-        if (qlzy_get_u8(&ac, &atom_type) || qlzy_get_u32(&ac, &atom_hash))
+        if (qlzy_get_u8(&ac, &atom_type) || qlzy_get_u32(&ac, &atom_hash)) {
+            JS_ThrowSyntaxError(ctx, "truncated lazy atom entry");
             return -1;
+        }
         if (unlikely(atom_type < JS_ATOM_TYPE_STRING || atom_type >= JS_ATOM_TYPE_PRIVATE)) {
             JS_ThrowSyntaxError(ctx, "invalid lazy atom type");
             return -1;
         }
         JSString *sp = qlzy_read_string(ctx, &ac);
-        if (!sp)
+        if (!sp) {
+            if (!JS_HasException(ctx))
+                JS_ThrowSyntaxError(ctx, "truncated lazy atom string");
             return -1;
+        }
         cached = qlzy_new_atom_prehashed(ctx->rt, sp, atom_type, atom_hash);
         if (unlikely(cached == JS_ATOM_NULL))
             return -1;
@@ -792,7 +806,7 @@ static JSValue qlzy_create_stub(JSContext *ctx, QJSLazyImage *img, uint32_t func
 {
     if (unlikely(func_id >= img->func_count))
         return JS_ThrowSyntaxError(ctx, "lazy func_id out of range");
-    const uint8_t *dir = img->buf + img->func_dir_off + func_id * 16u;
+    const uint8_t *dir = img->buf + img->func_dir_off + (size_t)func_id * 16u;
     uint32_t stub_off = get_u32(dir + 0);
     uint32_t stub_len = get_u32(dir + 4);
     if (unlikely((uint64_t)stub_off + (uint64_t)stub_len > (uint64_t)img->buf_len))
@@ -879,7 +893,7 @@ static no_inline int qjs_lazy_materialize_func(JSContext *ctx, JSFunctionBytecod
         return -1;
     }
     QJSLazyImage *img = st->image;
-    const uint8_t *dir = img->buf + img->func_dir_off + st->func_id * 16u;
+    const uint8_t *dir = img->buf + img->func_dir_off + (size_t)st->func_id * 16u;
     uint32_t stub_off = get_u32(dir + 0);
     uint32_t body_off = get_u32(dir + 8);
     uint32_t body_len = get_u32(dir + 12);
@@ -900,8 +914,8 @@ static no_inline int qjs_lazy_materialize_func(JSContext *ctx, JSFunctionBytecod
         return -1;
     }
     if (unlikely(arg_count > UINT16_MAX || var_count > UINT16_MAX || stack_size > UINT16_MAX ||
-                 var_ref_count > UINT16_MAX || cpool_count > (1u << 24) ||
-                 bc_len > (uint32_t)INT32_MAX / 2u ||
+                 var_ref_count > UINT16_MAX || cpool_count > (1u << 24) || bc_len == 0 ||
+                 bc_len > (uint32_t)INT32_MAX / 2u || (size_t)(c.end - c.ptr) < (size_t)bc_len ||
                  (local_count != 0 && local_count != arg_count + var_count))) {
         JS_ThrowSyntaxError(ctx, "invalid lazy body counts");
         return -1;
@@ -1004,18 +1018,21 @@ static no_inline int qjs_lazy_materialize_func(JSContext *ctx, JSFunctionBytecod
         }
         case QLZY_CP_REGEXP_BC: {
             uint32_t rlen;
-            if (qlzy_get_leb128(&c, &rlen))
+            if (qlzy_get_leb128(&c, &rlen) || rlen > (uint32_t)JS_STRING_LEN_MAX ||
+                (size_t)(c.end - c.ptr) < (size_t)rlen) {
+                JS_ThrowSyntaxError(ctx, "invalid lazy regexp bytecode length");
                 goto fail;
+            }
             JSString *sp = js_alloc_string(ctx, (int)rlen, 0);
             if (!sp)
                 goto fail;
-            if (qlzy_get_buf(&c, str8(sp), rlen)) {
-                js_free(ctx, sp);
-                goto fail;
+            if (rlen > 0) {
+                memcpy(str8(sp), c.ptr, rlen);
+                c.ptr += rlen;
             }
             str8(sp)[rlen] = '\0';
             if (rlen && lre_prepare_bytecode(str8(sp), rlen, true)) {
-                js_free(ctx, sp);
+                JS_FreeValue(ctx, JS_MKPTR(JS_TAG_STRING, sp));
                 JS_ThrowInternalError(ctx, "bad lazy regexp bytecode");
                 goto fail;
             }
@@ -1051,6 +1068,10 @@ static no_inline int qjs_lazy_materialize_func(JSContext *ctx, JSFunctionBytecod
 
     /* Decode bytecode & lazily intern atom operands */
     uint32_t decoded_bc_len = 0;
+    JSAtom dbg_filename = JS_ATOM_NULL;
+    int dbg_line_num = 0;
+    uint8_t *dbg_pc2line_buf = NULL;
+    int dbg_pc2line_len = 0;
     if (bc_len > 0) {
         if (qlzy_get_buf(&c, bc_buf, bc_len))
             goto fail;
@@ -1087,23 +1108,25 @@ static no_inline int qjs_lazy_materialize_func(JSContext *ctx, JSFunctionBytecod
         }
     }
 
-    /* Optional debug info */
+    /* Optional debug info (staged in locals so failure never leaks b->filename or pc2line_buf) */
     if (has_debug_info) {
         uint32_t line_num, pc2line_len;
-        if (qlzy_get_atom(ctx, img, &c, &b->filename) || qlzy_get_leb128(&c, &line_num) ||
+        if (qlzy_get_atom(ctx, img, &c, &dbg_filename) || qlzy_get_leb128(&c, &line_num) ||
             qlzy_get_leb128(&c, &pc2line_len))
             goto fail_bc;
-        b->line_num = (int)line_num;
+        if (unlikely(pc2line_len > (uint32_t)INT32_MAX ||
+                     (size_t)(c.end - c.ptr) < (size_t)pc2line_len)) {
+            JS_ThrowSyntaxError(ctx, "invalid lazy pc2line length");
+            goto fail_bc;
+        }
+        dbg_line_num = (int)line_num;
         if (pc2line_len > 0) {
-            b->pc2line_buf = js_malloc(ctx, pc2line_len);
-            if (!b->pc2line_buf)
+            dbg_pc2line_buf = js_malloc(ctx, pc2line_len);
+            if (!dbg_pc2line_buf)
                 goto fail_bc;
-            if (qlzy_get_buf(&c, b->pc2line_buf, pc2line_len)) {
-                js_free(ctx, b->pc2line_buf);
-                b->pc2line_buf = NULL;
-                goto fail_bc;
-            }
-            b->pc2line_len = (int)pc2line_len;
+            memcpy(dbg_pc2line_buf, c.ptr, pc2line_len);
+            c.ptr += pc2line_len;
+            dbg_pc2line_len = (int)pc2line_len;
         }
     }
 
@@ -1112,6 +1135,12 @@ static no_inline int qjs_lazy_materialize_func(JSContext *ctx, JSFunctionBytecod
     {
         JSFunctionBytecode *fn = b;
         st->payload = payload;
+        if (has_debug_info) {
+            fn->filename = dbg_filename;
+            fn->line_num = dbg_line_num;
+            fn->pc2line_buf = dbg_pc2line_buf;
+            fn->pc2line_len = dbg_pc2line_len;
+        }
         fn->arg_count = (uint16_t)arg_count;
         fn->var_count = (uint16_t)var_count;
         fn->stack_size = (uint16_t)stack_size;
@@ -1123,6 +1152,12 @@ static no_inline int qjs_lazy_materialize_func(JSContext *ctx, JSFunctionBytecod
         fn->byte_code_buf = bc_buf;
 #if INTPTR_MAX == INT64_MAX
         ((unsigned char *)fn)[offsetof(JSFunctionBytecode, byte_code_buf) - 1] = 0;
+        {
+            size_t iter_off = offsetof(JSFunctionBytecode, pc2line_len) + sizeof(fn->pc2line_len);
+            size_t iter_end = offsetof(JSFunctionBytecode, pc2line_buf);
+            if (iter_end > iter_off)
+                memset((unsigned char *)fn + iter_off, 0, iter_end - iter_off);
+        }
 #endif
     }
 
@@ -1134,6 +1169,10 @@ static no_inline int qjs_lazy_materialize_func(JSContext *ctx, JSFunctionBytecod
     return 0;
 
 fail_bc:
+    if (dbg_pc2line_buf)
+        js_free(ctx, dbg_pc2line_buf);
+    if (dbg_filename != JS_ATOM_NULL)
+        JS_FreeAtom(ctx, dbg_filename);
     if (decoded_bc_len > 0)
         free_bytecode_atoms(ctx->rt, bc_buf, (int)decoded_bc_len, true);
 fail:
@@ -1142,6 +1181,8 @@ fail:
     for (i = 0; i < cpool_count; i++)
         JS_FreeValue(ctx, cpool[i]);
     js_free(ctx, payload);
+    if (!JS_HasException(ctx))
+        JS_ThrowSyntaxError(ctx, "corrupt QLZY function body");
     return -1;
 }
 
@@ -1231,7 +1272,7 @@ JS_EXTERN void QJS_GetLazyBytecodeStats(JSRuntime *rt, QJSLazyBytecodeStats *out
 
 JS_EXTERN void QJS_BeginStartupGCWindow(JSRuntime *rt, size_t budget_bytes)
 {
-    if (!rt)
+    if (!rt || rt->gc_phase != JS_GC_PHASE_NONE || rt->in_free)
         return;
     if (budget_bytes == 0)
         budget_bytes = (size_t)(48u * 1024u * 1024u);
@@ -1274,7 +1315,7 @@ JS_EXTERN void QJS_BeginStartupGCWindow(JSRuntime *rt, size_t budget_bytes)
 
 JS_EXTERN void QJS_EndStartupGCWindow(JSRuntime *rt)
 {
-    if (!rt)
+    if (!rt || rt->gc_phase != JS_GC_PHASE_NONE || rt->in_free)
         return;
     QJS_SetGCFrameMode(rt, 0);
 #ifdef QJS_HYBRID_GC_OVERLAY

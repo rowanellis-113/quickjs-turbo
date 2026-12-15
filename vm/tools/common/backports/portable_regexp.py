@@ -112,6 +112,16 @@ def portable_core(text, source, build):
     allocation = "JS_FrameOwnBytecodeAllocateContext(ctx, function_size)"
     assert new_body.count(allocation) == 1
     new_body = new_body.replace(allocation, "js_mallocz(ctx, function_size)")
+    wf_old = "    JSFunctionBytecode *b = JS_VALUE_GET_PTR(obj);\n    uint32_t flags;"
+    wf_new = (
+        "    JSFunctionBytecode *b = JS_VALUE_GET_PTR(obj);\n"
+        "    if (unlikely(!b->byte_code_buf && b->lazy_state && "
+        "qjs_lazy_materialize_func(s->ctx, b) < 0))\n"
+        "        return -1;\n"
+        "    uint32_t flags;"
+    )
+    assert new_body.count(wf_old) == 1
+    new_body = new_body.replace(wf_old, wf_new, 1)
     include(
         old_body,
         new_body,

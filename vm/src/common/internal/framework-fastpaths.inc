@@ -74,10 +74,13 @@ typedef struct QjsArrayIterCache {
     JSShape *ap_sh;
     JSObject *aip;
     JSShape *aip_sh;
+    JSObject *iter_obj;
     JSObject *next_obj;
+    uint32_t iter_slot;
+    uint32_t next_slot;
 } QjsArrayIterCache;
 
-QJS_CORE_FAST_TLS_VAR(QjsArrayIterCache, qjs_array_iter_cache, 64)
+QJS_CORE_FAST_TLS_VAR(QjsArrayIterCache, qjs_array_iter_cache, 80)
 #endif
 
 static inline bool qjs_atom_is_string_key(JSRuntime *rt, JSAtom atom)
@@ -3303,12 +3306,10 @@ static no_inline JSValue qjs_array_find_dense_loop(JSContext *ctx, JSValueConst 
             }
         }
         if (JS_VALUE_HAS_REF_COUNT(val)) {
-            if (likely(ao->fast_array && (uint64_t)k < ao->u.array.count &&
-                       JS_VALUE_GET_PTR(ao->u.array.u.values[k]) == JS_VALUE_GET_PTR(val))) {
-                --JS_REF_COUNT(JS_VALUE_GET_OBJ(val));
-            } else {
+            if (likely(JS_REF_COUNT(JS_VALUE_GET_PTR(val)) > 1))
+                --JS_REF_COUNT(JS_VALUE_GET_PTR(val));
+            else
                 JS_FreeValue(ctx, val);
-            }
         }
         val = JS_UNDEFINED;
     }
@@ -3510,30 +3511,40 @@ static inline bool qjs_default_array_iter_ctx_ok(JSContext *ctx, JSValue *out_ne
     uint64_t mega_epoch = rt->property_ic_mega_epoch;
     QjsArrayIterCache *ic = qjs_array_iter_cache_tls_ptr();
     if (likely(epoch && mega_epoch && ic->epoch == epoch && ic->mega_epoch == mega_epoch &&
-               ic->ctx == ctx && ic->ap == ap && ap->shape == ic->ap_sh && !ap->is_exotic &&
-               ic->aip == aip && aip->shape == ic->aip_sh && !aip->is_exotic && ic->next_obj)) {
+               ic->ctx == ctx && ic->ap == ap && ap->is_prototype && ap->shape == ic->ap_sh &&
+               ap->class_id == JS_CLASS_ARRAY && ic->aip == aip && aip->is_prototype &&
+               aip->shape == ic->aip_sh && !aip->is_exotic && ic->iter_obj && ic->next_obj &&
+               ic->iter_slot < (uint32_t)ap->shape->prop_count &&
+               ic->next_slot < (uint32_t)aip->shape->prop_count &&
+               JS_VALUE_GET_TAG(ap->prop[ic->iter_slot].u.value) == JS_TAG_OBJECT &&
+               JS_VALUE_GET_OBJ(ap->prop[ic->iter_slot].u.value) == ic->iter_obj &&
+               JS_VALUE_GET_TAG(aip->prop[ic->next_slot].u.value) == JS_TAG_OBJECT &&
+               JS_VALUE_GET_OBJ(aip->prop[ic->next_slot].u.value) == ic->next_obj)) {
         if (out_next_fn)
             *out_next_fn = JS_MKPTR(JS_TAG_OBJECT, ic->next_obj);
         return true;
     }
 #endif
-    if (unlikely(ap->is_exotic || aip->is_exotic))
+    if (unlikely(ap->class_id != JS_CLASS_ARRAY || aip->is_exotic))
         return false;
-    JSProperty *pr = NULL;
-    JSShapeProperty *ps = find_own_property(&pr, ap, JS_ATOM_Symbol_iterator);
-    if (unlikely(!ps || (ps->flags & JS_PROP_TMASK) != JS_PROP_NORMAL || !JS_IsObject(pr->u.value)))
+    JSProperty *iter_pr = NULL;
+    JSShapeProperty *ps = find_own_property(&iter_pr, ap, JS_ATOM_Symbol_iterator);
+    if (unlikely(!ps || (ps->flags & JS_PROP_TMASK) != JS_PROP_NORMAL ||
+                 !JS_IsObject(iter_pr->u.value)))
         return false;
-    JSObject *fn = JS_VALUE_GET_OBJ(pr->u.value);
+    JSObject *fn = JS_VALUE_GET_OBJ(iter_pr->u.value);
     if (unlikely(fn->class_id != JS_CLASS_C_FUNCTION ||
                  fn->u.cfunc.cproto != JS_CFUNC_generic_magic ||
                  fn->u.cfunc.c_function.generic_magic != js_create_array_iterator ||
                  fn->u.cfunc.magic != JS_ITERATOR_KIND_VALUE || fn->u.cfunc.realm != ctx))
         return false;
 
-    ps = find_own_property(&pr, aip, JS_ATOM_next);
-    if (unlikely(!ps || (ps->flags & JS_PROP_TMASK) != JS_PROP_NORMAL || !JS_IsObject(pr->u.value)))
+    JSProperty *next_pr = NULL;
+    ps = find_own_property(&next_pr, aip, JS_ATOM_next);
+    if (unlikely(!ps || (ps->flags & JS_PROP_TMASK) != JS_PROP_NORMAL ||
+                 !JS_IsObject(next_pr->u.value)))
         return false;
-    JSObject *next_obj = JS_VALUE_GET_OBJ(pr->u.value);
+    JSObject *next_obj = JS_VALUE_GET_OBJ(next_pr->u.value);
     if (unlikely(next_obj->class_id != JS_CLASS_C_FUNCTION ||
                  next_obj->u.cfunc.cproto != JS_CFUNC_iterator_next ||
                  next_obj->u.cfunc.c_function.iterator_next != js_array_iterator_next))
@@ -3549,7 +3560,10 @@ static inline bool qjs_default_array_iter_ctx_ok(JSContext *ctx, JSValue *out_ne
         ic->ap_sh = ap->shape;
         ic->aip = aip;
         ic->aip_sh = aip->shape;
+        ic->iter_obj = fn;
         ic->next_obj = next_obj;
+        ic->iter_slot = (uint32_t)(iter_pr - ap->prop);
+        ic->next_slot = (uint32_t)(next_pr - aip->prop);
     }
 #endif
     if (out_next_fn)
@@ -3572,7 +3586,7 @@ static inline bool qjs_array_default_iter_ok(JSContext *ctx, JSObject *ao)
 
 static inline bool qjs_arguments_default_iter_ok(JSContext *ctx, JSObject *ao)
 {
-    if (ao->class_id != JS_CLASS_ARGUMENTS || !ao->fast_array || ao->is_exotic ||
+    if (ao->class_id != JS_CLASS_ARGUMENTS || !ao->fast_array ||
         ao->shape != ctx->arguments_shape || ao->shape->prop_count < 2)
         return false;
     if (JS_VALUE_GET_TAG(ao->prop[0].u.value) != JS_TAG_INT ||
@@ -3848,6 +3862,36 @@ static no_inline int qjs_append_fast_array(JSContext *ctx, JSValue *sp)
     return 1;
 }
 
+static inline bool qjs_array_iter_no_return_ok(JSContext *ctx)
+{
+    if (unlikely(!JS_IsObject(ctx->class_proto[JS_CLASS_ARRAY_ITERATOR])))
+        return false;
+    JSObject *cur = JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_ARRAY_ITERATOR]);
+    for (int depth = 0; cur && depth < 8; depth++) {
+        if (unlikely(cur->is_exotic))
+            return false;
+        JSProperty *pr = NULL;
+        if (unlikely(find_own_property(&pr, cur, JS_ATOM_return) != NULL))
+            return false;
+        cur->is_prototype = true;
+        cur = cur->shape->proto;
+    }
+    return cur == NULL;
+}
+
+static no_inline void qjs_array_from_maybe_close_iter(JSContext *ctx, JSValueConst iterable)
+{
+    if (unlikely(!qjs_array_iter_no_return_ok(ctx))) {
+        JSValue saved_exc = JS_GetException(ctx);
+        JSValue iter = js_create_array_iterator(ctx, iterable, 0, NULL, JS_ITERATOR_KIND_VALUE);
+        JS_Throw(ctx, saved_exc);
+        if (!JS_IsException(iter)) {
+            JS_IteratorClose(ctx, iter, true);
+            JS_FreeValue(ctx, iter);
+        }
+    }
+}
+
 /* Fast Array.from(items[, mapfn[, thisArg]]) for dense fast arrays and fast arguments
  * when receiver is the intrinsic realm Array constructor. Returns JS_UNINITIALIZED on decline. */
 static no_inline JSValue qjs_array_from_fast(JSContext *ctx, JSValueConst this_val, int argc,
@@ -3870,7 +3914,7 @@ static no_inline JSValue qjs_array_from_fast(JSContext *ctx, JSValueConst this_v
         return js_create_array(ctx, (int)count, count ? src->u.array.u.values : NULL);
 
     JSValueConst mapfn = argv[1];
-    if (unlikely(!JS_IsFunction(ctx, mapfn)))
+    if (unlikely(!JS_IsFunction(ctx, mapfn) || !qjs_array_iter_no_return_ok(ctx)))
         return JS_UNINITIALIZED;
     JSValueConst this_arg = (argc > 2) ? argv[2] : JS_UNDEFINED;
     JSValue r = JS_NewArray(ctx);
@@ -3888,7 +3932,13 @@ static no_inline JSValue qjs_array_from_fast(JSContext *ctx, JSValueConst this_v
             return JS_EXCEPTION;
         }
         uint32_t cur_len = src->u.array.count;
-        if (!src->fast_array) {
+        bool fast_len_ok =
+            src->fast_array &&
+            (!is_fast_args || (src->shape == ctx->arguments_shape &&
+                               JS_VALUE_GET_TAG(src->prop[0].u.value) == JS_TAG_INT &&
+                               JS_VALUE_GET_INT(src->prop[0].u.value) >= 0 &&
+                               (uint32_t)JS_VALUE_GET_INT(src->prop[0].u.value) == cur_len));
+        if (!fast_len_ok) {
             JSValue len_v = JS_GetProperty(ctx, argv[0], JS_ATOM_length);
             if (JS_IsException(len_v)) {
                 JS_FreeValue(ctx, r);
@@ -3919,12 +3969,14 @@ static no_inline JSValue qjs_array_from_fast(JSContext *ctx, JSValueConst this_v
         JSValue mapped = qjs_array_hof_invoke_js_call(ctx, mapfn, this_arg, 2, args, NULL);
         JS_FreeValue(ctx, elem);
         if (unlikely(JS_IsException(mapped))) {
+            qjs_array_from_maybe_close_iter(ctx, argv[0]);
             JS_FreeValue(ctx, r);
             return JS_EXCEPTION;
         }
         if (likely(ro->fast_array && ro->extensible && ro->u.array.count == k)) {
             if (unlikely(k >= ro->u.array.u1.size && expand_fast_array(ctx, ro, k + 1u) < 0)) {
                 JS_FreeValue(ctx, mapped);
+                qjs_array_from_maybe_close_iter(ctx, argv[0]);
                 JS_FreeValue(ctx, r);
                 return JS_EXCEPTION;
             }
@@ -3933,6 +3985,7 @@ static no_inline JSValue qjs_array_from_fast(JSContext *ctx, JSValueConst this_v
             ro->prop[0].u.value = js_int32((int32_t)(k + 1u));
         } else if (unlikely(JS_DefinePropertyValueInt64(ctx, r, (int64_t)k, mapped,
                                                         JS_PROP_C_W_E | JS_PROP_THROW) < 0)) {
+            qjs_array_from_maybe_close_iter(ctx, argv[0]);
             JS_FreeValue(ctx, r);
             return JS_EXCEPTION;
         }

@@ -1812,6 +1812,19 @@ static void qjs_clear_dyn_trans_shapes(JSRuntime *rt)
     fp->dyn_trans_cursor = 0;
 }
 
+static void qjs_clear_fast_shape_caches(JSRuntime *rt)
+{
+    QJSFastValuePools *fp = rt ? rt->fast_pools : NULL;
+    if (!fp || rt->gc_phase != JS_GC_PHASE_NONE)
+        return;
+    if (fp->iter_result_shape) {
+        JSShape *ish = fp->iter_result_shape;
+        fp->iter_result_shape = NULL;
+        js_free_shape(rt, ish);
+    }
+    qjs_clear_dyn_trans_shapes(rt);
+}
+
 static inline void qjs_retain_dyn_trans_shape(JSContext *ctx, JSShape *sh)
 {
 #ifndef FORCE_GC_AT_MALLOC

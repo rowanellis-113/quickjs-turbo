@@ -636,10 +636,34 @@ QJS_FAST_SLOW_OP_ATTR int JS_FastRest(JSFrameRegisterState *state)
                     if (unlikely(!qsz || q + qsz > end || qop == OP_get_arg0 ||
                                  qop == OP_put_arg0 || qop == OP_set_arg0 || qop == OP_get_arg ||
                                  qop == OP_put_arg || qop == OP_set_arg ||
-                                 qop == OP_special_object)) {
+                                 qop == OP_special_object || qop == OP_ret)) {
                         arg0_dead = false;
                         break;
                     }
+                    switch (short_opcode_info(qop).fmt) {
+                    case OP_FMT_label8:
+                        if (q + 1 + (int8_t)q[1] < resume_pc)
+                            arg0_dead = false;
+                        break;
+                    case OP_FMT_label16:
+                        if (q + 1 + (int16_t)get_u16(q + 1) < resume_pc)
+                            arg0_dead = false;
+                        break;
+                    case OP_FMT_label:
+                    case OP_FMT_label_u16:
+                        if (q + 1 + (int32_t)get_u32(q + 1) < resume_pc)
+                            arg0_dead = false;
+                        break;
+                    case OP_FMT_atom_label_u8:
+                    case OP_FMT_atom_label_u16:
+                        if (q + 5 + (int32_t)get_u32(q + 5) < resume_pc)
+                            arg0_dead = false;
+                        break;
+                    default:
+                        break;
+                    }
+                    if (!arg0_dead)
+                        break;
                     q += qsz;
                 }
                 if (arg0_dead && qjs_default_array_iter_ctx_ok(ctx, NULL)) {
@@ -763,7 +787,7 @@ QJS_FAST_SLOW_OP_ATTR int JS_FastApply(JSFrameRegisterState *state)
     uint32_t count = 0;
     if (qjs_json_is_dense_fast_array(arr) && arr->u.array.count <= 32765u) {
         count = arr->u.array.count;
-    } else if (arr->class_id == JS_CLASS_ARGUMENTS && arr->fast_array && !arr->is_exotic &&
+    } else if (arr->class_id == JS_CLASS_ARGUMENTS && arr->fast_array &&
                arr->shape == ctx->arguments_shape &&
                JS_VALUE_GET_TAG(arr->prop[0].u.value) == JS_TAG_INT &&
                JS_VALUE_GET_INT(arr->prop[0].u.value) >= 0 &&
@@ -1290,7 +1314,7 @@ QJS_FAST_SLOW_OP_ATTR int JS_FastIn(JSFrameRegisterState *state)
                 uint64_t mega_epoch = rt->property_ic_mega_epoch;
                 uint32_t nidx = (uint32_t)((((uintptr_t)p->shape >> 5) ^ (uint32_t)atom) & 63u);
                 QjsFastInProtoCacheEntry *ne = &qjs_fast_in_proto_cache_tls_ptr()->entries[nidx];
-                if (likely(epoch && mega_epoch && ne->epoch == epoch &&
+                if (likely(epoch && mega_epoch && (p->shape->is_hashed & 1) && ne->epoch == epoch &&
                            ne->mega_epoch == mega_epoch && ne->shape_id == (uintptr_t)p->shape &&
                            ne->atom == (uint32_t)atom)) {
                     ret = ne->ret;
@@ -1302,8 +1326,9 @@ QJS_FAST_SLOW_OP_ATTR int JS_FastIn(JSFrameRegisterState *state)
                     return 3;
 #ifdef QJS_PROPERTY_IC
                 JSObject *proto = p->shape->proto;
-                if (epoch && mega_epoch && proto && !proto->is_exotic &&
+                if (epoch && mega_epoch && (p->shape->is_hashed & 1) && proto && !proto->is_exotic &&
                     proto->shape->proto == NULL) {
+                    p->shape->is_hashed |= JS_IC_MEGA_CACHED;
                     proto->is_prototype = true;
                     ne->epoch = epoch;
                     ne->mega_epoch = mega_epoch;
@@ -1374,7 +1399,7 @@ QJS_FAST_SLOW_OP_ATTR int JS_FastFClosure8(JSFrameRegisterState *state)
 #if defined(QJS_INTERP_FRAME_INTERNAL_ENTRY) || defined(_WIN32)
     js_frame_begin_c(state);
 #endif
-#ifdef QJS_HYBRID_INLINE_PROPERTIES
+#if defined(QJS_HYBRID_INLINE_PROPERTIES) && defined(QJS_PROPERTY_IC)
     {
         JSValue cval = b->cpool[idx];
         if (likely(JS_VALUE_GET_TAG(cval) == JS_TAG_FUNCTION_BYTECODE &&
@@ -1491,7 +1516,7 @@ QJS_FAST_SLOW_OP_ATTR int JS_FastFClosure8(JSFrameRegisterState *state)
 #endif
     fn = js_closure(ctx, js_dup(b->cpool[idx]), cur_func->u.func.var_refs, &frame->sf);
     if (unlikely(JS_IsException(fn))) {
-#ifdef QJS_HYBRID_INLINE_PROPERTIES
+#if defined(QJS_HYBRID_INLINE_PROPERTIES) && defined(QJS_PROPERTY_IC)
     fast_fclosure_exception:
 #endif
         state->pc = next_pc;
@@ -1502,7 +1527,7 @@ QJS_FAST_SLOW_OP_ATTR int JS_FastFClosure8(JSFrameRegisterState *state)
 #endif
         return JS_FrameInterpSlow(state);
     }
-#ifdef QJS_HYBRID_INLINE_PROPERTIES
+#if defined(QJS_HYBRID_INLINE_PROPERTIES) && defined(QJS_PROPERTY_IC)
 fast_fclosure_done:
 #endif
     sp[0] = fn;
@@ -1589,9 +1614,13 @@ QJS_FAST_SLOW_OP_ATTR int JS_FastDefineField(JSFrameRegisterState *state)
 #endif
                         return 2;
                     }
+                    state->pc = next_pc;
+                    state->sp = sp;
+                    state->exception_pending = true;
 #if defined(QJS_INTERP_FRAME_INTERNAL_ENTRY)
                     js_frame_finish_c(state);
 #endif
+                    return JS_FrameInterpSlow(state);
                 }
             }
         }
@@ -1602,18 +1631,18 @@ QJS_FAST_SLOW_OP_ATTR int JS_FastDefineField(JSFrameRegisterState *state)
     if (!skip_cold_1shot_ic && !js_property_ic_is_ptr(ic) && ic != JS_IC_DISABLED &&
         !rt->property_ic_warmup && dfb->byte_code_len >= 512 && dfb->func_name != JS_ATOM__eval_) {
         uint32_t pc_off = (uint32_t)(pc - dfb->byte_code_buf);
-        uint32_t bucket = (uint32_t)(((uint64_t)pc_off * 1020u) / (uint32_t)dfb->byte_code_len);
+        uint32_t bucket = (uint32_t)(((uint64_t)pc_off * 511u) / (uint32_t)dfb->byte_code_len);
         uintptr_t raw = (uintptr_t)ic;
         if (raw == 0) {
-            dfb->property_ic = (JSPropertyIC *)(uintptr_t)(4u + bucket * 4u);
+            dfb->property_ic = (JSPropertyIC *)(uintptr_t)(8u + (bucket << 3));
             skip_cold_1shot_ic = true;
-        } else if (raw >= 4u && raw <= 4087u) {
-            uint32_t prev_bucket = (uint32_t)((raw - 4u) >> 2);
+        } else if ((raw & 1u) == 0 && raw >= 8u && raw <= 4094u) {
+            uint32_t prev_bucket = (uint32_t)((raw - 8u) >> 3);
             if (bucket > prev_bucket) {
-                dfb->property_ic = (JSPropertyIC *)(uintptr_t)(4u + bucket * 4u);
+                dfb->property_ic = (JSPropertyIC *)(uintptr_t)(8u + (bucket << 3));
                 skip_cold_1shot_ic = true;
-            } else if (bucket == prev_bucket && (raw & 3u) < 3u) {
-                dfb->property_ic = (JSPropertyIC *)(raw + 1u);
+            } else if (bucket == prev_bucket && (raw & 6u) < 6u) {
+                dfb->property_ic = (JSPropertyIC *)(raw + 2u);
                 skip_cold_1shot_ic = true;
             } else {
                 dfb->property_ic = NULL;
@@ -2253,9 +2282,13 @@ QJS_FAST_SLOW_OP_ATTR int JS_FastPutArrayElStrObj(JSFrameRegisterState *state)
 #endif
                         return 2;
                     }
+                    state->pc = next_pc;
+                    state->sp = sp;
+                    state->exception_pending = true;
 #if defined(QJS_INTERP_FRAME_INTERNAL_ENTRY) || defined(_WIN32)
                     js_frame_finish_c(state);
 #endif
+                    return JS_FrameInterpSlow(state);
                 }
             }
         }
@@ -2725,13 +2758,10 @@ static no_inline JSValue qjs_linux_find_hof_dispatch(JSContext *ctx, JSValueCons
                         }
                     }
                     if (JS_VALUE_HAS_REF_COUNT(val)) {
-                        if (likely(ao->fast_array && (uint64_t)k < ao->u.array.count &&
-                                   JS_VALUE_GET_PTR(ao->u.array.u.values[k]) ==
-                                       JS_VALUE_GET_PTR(val))) {
-                            --JS_REF_COUNT(JS_VALUE_GET_OBJ(val));
-                        } else {
+                        if (likely(JS_REF_COUNT(JS_VALUE_GET_PTR(val)) > 1))
+                            --JS_REF_COUNT(JS_VALUE_GET_PTR(val));
+                        else
                             JS_FreeValue(ctx, val);
-                        }
                     }
                     val = JS_UNDEFINED;
                 }
