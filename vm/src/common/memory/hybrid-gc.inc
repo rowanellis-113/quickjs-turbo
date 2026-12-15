@@ -1341,6 +1341,22 @@ static inline size_t js_hybrid_next_threshold(JSRuntime *rt, size_t after, size_
     return next;
 }
 
+static inline size_t js_hybrid_next_threshold_post_full(JSRuntime *rt, size_t before,
+                                                        size_t prev_thresh, size_t after,
+                                                        size_t min_step)
+{
+    size_t base_next = js_hybrid_sat_add(after, after >> 1);
+    size_t lim = rt->malloc_state.malloc_limit;
+    if (lim != 0 && after >= before &&
+        (lim <= js_hybrid_sat_add(after, 32u * 1024u) || before <= prev_thresh)) {
+        /* Full GC reclaimed 0 bytes in the tight tail or after an oversized allocation
+         * crossed prev_thresh without growing the heap: back off to base_next (>= lim)
+         * so repeated try/catch OOM retries fail in O(1) instead of Zeno-spinning Full GC. */
+        return base_next;
+    }
+    return js_hybrid_next_threshold(rt, after, min_step);
+}
+
 static void js_hybrid_on_set_memory_limit(JSRuntime *rt)
 {
     if ((rt->hybrid_gc_mode & JS_HYBRID_MODE_PARTIAL) && rt->malloc_gc_threshold != (size_t)-1 &&
@@ -1402,11 +1418,14 @@ static no_inline void js_hybrid_trigger_gc_slow(JSRuntime *rt)
         rt->malloc_gc_threshold =
             rt->malloc_state.malloc_size + (rt->malloc_state.malloc_size >> 1);
     } else if (!rt->hybrid_gc_boundary_linked) {
+        size_t before = rt->malloc_state.malloc_size;
+        size_t prev_thresh = rt->malloc_gc_threshold;
         JS_RunGC(rt);
-        rt->malloc_gc_threshold =
-            js_hybrid_next_threshold(rt, rt->malloc_state.malloc_size, 512u * 1024u);
+        rt->malloc_gc_threshold = js_hybrid_next_threshold_post_full(
+            rt, before, prev_thresh, rt->malloc_state.malloc_size, 512u * 1024u);
     } else {
         size_t before = rt->malloc_state.malloc_size;
+        size_t prev_thresh = rt->malloc_gc_threshold;
         size_t lim = rt->malloc_state.malloc_limit;
         size_t base = rt->hybrid_gc_full_malloc;
         bool small_old_gen = base < (1024u * 1024u);
@@ -1446,8 +1465,8 @@ static no_inline void js_hybrid_trigger_gc_slow(JSRuntime *rt)
                                                     lim, &must_run_full);
             if (must_run_full) {
                 JS_RunGC(rt);
-                rt->malloc_gc_threshold =
-                    js_hybrid_next_threshold(rt, rt->malloc_state.malloc_size, 512u * 1024u);
+                rt->malloc_gc_threshold = js_hybrid_next_threshold_post_full(
+                    rt, before, prev_thresh, rt->malloc_state.malloc_size, 512u * 1024u);
             } else {
                 rt->hybrid_gc_full_pending = 1;
                 rt->malloc_gc_threshold = next_m;
@@ -1457,14 +1476,14 @@ static no_inline void js_hybrid_trigger_gc_slow(JSRuntime *rt)
                                  ((skip - 1u) << JS_HYBRID_SKIP_SHIFT) |
                                  (streak << JS_HYBRID_STREAK_SHIFT);
             JS_RunGC(rt);
-            rt->malloc_gc_threshold =
-                js_hybrid_next_threshold(rt, rt->malloc_state.malloc_size, 512u * 1024u);
+            rt->malloc_gc_threshold = js_hybrid_next_threshold_post_full(
+                rt, before, prev_thresh, rt->malloc_state.malloc_size, 512u * 1024u);
         } else if (small_old_gen || rt->hybrid_gc_minor_since_full >= 12 || near_limit ||
                    before > full_cap) {
             JS_RunGC(rt);
             /* Bound heap growth uniformly across all platforms after a full collection. */
-            rt->malloc_gc_threshold =
-                js_hybrid_next_threshold(rt, rt->malloc_state.malloc_size, 512u * 1024u);
+            rt->malloc_gc_threshold = js_hybrid_next_threshold_post_full(
+                rt, before, prev_thresh, rt->malloc_state.malloc_size, 512u * 1024u);
         } else {
             size_t after;
             js_hybrid_gc_minor(rt);
@@ -1476,8 +1495,8 @@ static no_inline void js_hybrid_trigger_gc_slow(JSRuntime *rt)
                         js_hybrid_frame_next_threshold(after, emergency_cap, lim, &must_run_full);
                     if (must_run_full) {
                         JS_RunGC(rt);
-                        rt->malloc_gc_threshold = js_hybrid_next_threshold(
-                            rt, rt->malloc_state.malloc_size, 512u * 1024u);
+                        rt->malloc_gc_threshold = js_hybrid_next_threshold_post_full(
+                            rt, before, prev_thresh, rt->malloc_state.malloc_size, 512u * 1024u);
                     } else {
                         rt->hybrid_gc_full_pending = 1;
                         rt->malloc_gc_threshold = next_m;
@@ -1492,8 +1511,8 @@ static no_inline void js_hybrid_trigger_gc_slow(JSRuntime *rt)
                                          (next_skip << JS_HYBRID_SKIP_SHIFT) |
                                          (next_streak << JS_HYBRID_STREAK_SHIFT);
                     JS_RunGC(rt);
-                    rt->malloc_gc_threshold =
-                        js_hybrid_next_threshold(rt, rt->malloc_state.malloc_size, 512u * 1024u);
+                    rt->malloc_gc_threshold = js_hybrid_next_threshold_post_full(
+                        rt, before, prev_thresh, rt->malloc_state.malloc_size, 512u * 1024u);
                 }
             } else {
                 if (streak || skip)

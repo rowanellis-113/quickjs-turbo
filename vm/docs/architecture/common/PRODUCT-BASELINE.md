@@ -41,8 +41,8 @@
 
 - Full cohorts (including MSVC stock NG 2 MiB supplement, Apple M1, Android arm64-v8a, and WebAssembly `WASM32_TURBO`): [BENCHMARK-turbo.1.md](../../benchmarks/turbo.1/BENCHMARK-turbo.1.md)
 - Audit closures and 8-platform CI / Stability / Debugger / Test262 verification: [AUDIT-SUMMARY-turbo.1.md](../../benchmarks/turbo.1/AUDIT-SUMMARY-turbo.1.md) (historical `turbo.13`: [AUDIT-SUMMARY-turbo.13.md](../../benchmarks/turbo.13/AUDIT-SUMMARY-turbo.13.md))
-- Release notes (`v0.18.0-turbo.1`): [v0.18.0-turbo.1.md](../../releases/v0.18.0-turbo.1.md) (previous: [v0.17.0-turbo.13.md](../../releases/v0.17.0-turbo.13.md))
-- Release SDKs and checksums: [v0.18.0-turbo.1](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.1)
+- Release notes (`v0.18.0-turbo.2`): [v0.18.0-turbo.2.md](../../releases/v0.18.0-turbo.2.md) (previous: [v0.18.0-turbo.1.md](../../releases/v0.18.0-turbo.1.md))
+- Release SDKs and checksums: [v0.18.0-turbo.2](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.2)
 
 ## Release Verification
 
