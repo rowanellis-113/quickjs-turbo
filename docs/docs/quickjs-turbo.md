@@ -58,17 +58,17 @@ Measured Dec 15, 2026 on pinned CPUs across all 8 platforms (`4581f664`): Apple 
 
 ## WebAssembly (`WASM32_TURBO`)
 
-Dedicated Hot-Core Split-Loop Wasm interpreter (`0 $__stack_pointer`, 256 KiB arena, `wasi-sdk-34`, `fedd99a0`):
+Dedicated Hot-Core Split-Loop Wasm interpreter (`0 $__stack_pointer`, 256 KiB arena, `wasi-sdk-34`, `4581f664`):
 
 | Engine | V8-v7 (Node/WT) ↑ | JS-11 ms (Node/WT) ↓ | `-Oz`+gz ↓ | Linear Peak (V8/JSON) ↓ |
 | --- | ---: | ---: | ---: | ---: |
-| **WASM32_TURBO** | **1,270.0 / 1,038.0** | **162.19 / 182.20** | **515.1 KiB** | **95.25 / 70.88 MiB** |
-| PORTABLE | 1,180.0 / 924.0 | 169.91 / 194.78 | 500.3 KiB | 95.00 / 70.62 MiB |
-| Bellard 260604 | 922.0 / 795.0 | 218.09 / 245.17 | 316.9 KiB\* | 127.88 / 67.88 MiB |
-| QuickJS-NG 0.18 | 927.0 / 758.0 | 231.06 / 259.57 | 381.8 KiB | 94.81 / 80.00 MiB |
+| **WASM32_TURBO** | **1,275.0 / 1,042.0** | **163.56 / 179.36** | **522.6 KiB** | **95.25 / 70.88 MiB** |
+| PORTABLE | 1,200.0 / 947.0 | 169.90 / 193.53 | 507.4 KiB | 95.00 / 70.62 MiB |
+| Bellard 260604 | 919.0 / 798.0 | 215.09 / 244.95 | 316.9 KiB\* | 127.81 / 67.88 MiB |
+| QuickJS-NG 0.18 | 916.0 / 754.0 | 229.68 / 259.67 | 381.8 KiB | 94.81 / 80.00 MiB |
 
-- **Speed**: **1.37×–1.42×** vs NG · **1.31×–1.38×** vs Bellard · **1.05×–1.12×** vs `PORTABLE`
-- **Footprint**: **`+14.8 KiB` (`+3.0%`)** `-Oz`+gz · **`+4` pages (`+0.25 MiB`)** linear peak vs `PORTABLE`
+- **Speed**: **1.38×–1.45×** vs NG · **1.31×–1.39×** vs Bellard · **1.04×–1.10×** vs `PORTABLE`
+- **Footprint**: **`+15.3 KiB` (`+3.0%`)** `-Oz`+gz · **`+4` pages (`+0.25 MiB`)** linear peak vs `PORTABLE`
 - **Downgrade**: `-DQJS_WASM_TAILCALL=OFF` (CMake) or `-DQJS_WASM_TAILCALL=0` (C macro) → `PORTABLE` (`*` minimal runner)
 
-[Architecture Guide](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/wasm/WASM32-TURBO.md) · [WASI Report & Hashes](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.1/wasm32-wasi.md) · [Interactive Charts](https://rowanellis-113.github.io/quickjs-turbo/#wasm)
+[Architecture Guide](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/wasm/WASM32-TURBO.md) · [WASI Report & Hashes](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.2/wasm32-wasi.md) · [Interactive Charts](https://rowanellis-113.github.io/quickjs-turbo/#wasm)

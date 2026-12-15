@@ -9,6 +9,8 @@ Measured December 15, 2026 on `v0.18.0-turbo.2` (`4581f664`, pinned to official 
 | Android `arm64-v8a` *(`4581f664`, Graviton2 static Bionic)* | 1,355.7 | 50.23 | 226.02 | 173.3 |
 | Windows x64 MSVC `/MT` (`4581f664`) | 2,228.9 | 38.08 | 132.46 | 205.4 |
 | Windows x64 MinGW (`4581f664`) | 2,375.9 | 36.45 | 125.48 | 205.2 |
+| macOS x86-64 (`4581f664`) | +0.10% | -0.40% | +0.43% | 7/17 |
+| macOS ARM64 (`4581f664`) | -0.15% | +0.82% | +0.29% | 5/17 |
 | macOS x86-64 *(`4581f664`, Intel i5-7360U)* | 2,091.7 | 44.47 | 148.43 | 182.4 |
 | macOS ARM64 *(`4581f664`, Apple M1)* | 3,462.1 | 21.57 | 78.74 | 163.5 |
 | WebAssembly `wasm32` *(`4581f664`, WASI / Node v24 V8 TurboFan; JetStream-11; linear peak)* | 1,275.0 | 8,484.2 *(total)* | 163.56 *(JS-11)* | 95.2 *(linear)* |
@@ -30,12 +32,14 @@ On Linux x86-64 (`4581f664`), `v0.18.0-turbo.2` scored **2,428.1** on V8-v7 (**1
 
 Same-session comparisons against `v0.18.0-turbo.1` (`c77992bd`). Positive V8-v7 changes and negative latency/time changes indicate improvements (`-1.23% to +0.72% JetStream-17 across all 6 same-host cohorts`; identical VM/ASM core with zero regressions):
 
-| Platform | V8-v7 score ↑ | micro56 time ↓ | JetStream-17 body time ↓ | JetStream wins vs t.13 |
+| Platform | V8-v7 score ↑ | micro56 time ↓ | JetStream-17 body time ↓ | JetStream wins vs t.1 |
 | --- | ---: | ---: | ---: | ---: |
 | Linux x86-64 (`4581f664`) | -0.26% | +0.82% | -1.23% | 14/17 |
 | Linux ARM64 (`4581f664`) | -0.17% | +1.11% | -0.34% | 10/17 |
 | Windows x64 MSVC `/MT` (`4581f664`) | -0.13% | -0.94% | -1.12% | 11/17 |
 | Windows x64 MinGW (`4581f664`) | -0.62% | +2.18% | +0.72% | 5/17 |
+| macOS x86-64 (`4581f664`) | +0.10% | -0.40% | +0.43% | 7/17 |
+| macOS ARM64 (`4581f664`) | -0.15% | +0.82% | +0.29% | 5/17 |
 
 ## C→JS Root `JS_Call` Microbenchmark (`nsh_jscall`, All 8 Platforms)
 

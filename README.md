@@ -145,23 +145,23 @@ cmake --build build/wasi --target qjs_exe --parallel
 <details>
 <summary>Native 12-category breakdown (Turbo / PORTABLE / Bellard / NG) &amp; 9 upstream suites (55,133 PASS)</summary>
 
-**Native (Linux x86-64, GCC 13, CPU 2, `fedd99a0`) · 100 npm libraries · 100/100 match vs Node · `17.3 MiB` median peak RSS**
+**Native (Linux x86-64, GCC 13, CPU 2, `4581f664`) · 100 npm libraries · 100/100 match vs Node · `17.1 MiB` median peak RSS**
 
 | Category | N | Turbo ms ↓ | PORTABLE ms ↓ | Bellard ms ↓ | NG ms ↓ | Turbo vs NG ↑ | Turbo vs Bel ↑ |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Strings, Glob & Search | 9 | **48.5** | 47.5 | 68.7 | 89.8 | **1.85×** | **1.42×** |
-| Crypto & IDs | 9 | **31.1** | 39.2 | 40.5 | 49.2 | **1.58×** | **1.30×** |
-| Web & Routing | 8 | **21.8** | 21.4 | 27.8 | 32.7 | **1.50×** | **1.28×** |
-| Utilities & Algorithms | 8 | **31.2** | 32.6 | 35.5 | 44.5 | **1.43×** | **1.14×** |
-| Binary & Compression | 7 | **36.8** | 40.9 | 40.1 | 50.4 | **1.37×** | **1.09×** |
-| Math & Geometry | 8 | **26.7** | 29.1 | 30.8 | 36.1 | **1.35×** | **1.15×** |
-| Schema & Validation | 9 | **11.4** | 10.7 | 13.0 | 15.4 | **1.35×** | **1.14×** |
-| Parsers & AST | 10 | **90.8** | 96.0 | 103.7 | 121.2 | **1.33×** | **1.14×** |
-| Data Formats | 10 | **62.3** | 61.1 | 70.8 | 82.4 | **1.32×** | **1.14×** |
-| Markdown & Templates | 7 | **32.9** | 31.1 | 38.5 | 43.4 | **1.32×** | **1.17×** |
-| Date & Time | 6 | **13.7** | 12.5 | 15.5 | 17.8 | **1.29×** | **1.13×** |
-| State & Reactivity | 9 | **21.0** | 19.0 | 28.2 | 25.8 | **1.23×** | **1.13×** |
-| **Native 100-Lib Geomean** | **100** | **31.6** | 32.1 | 38.2\* | 44.5 | **1.41× (96/100)** | **1.19× (84/99\*)** |
+| Strings, Glob & Search | 9 | **48.8** | 46.7 | 68.3 | 89.7 | **1.84×** | **1.40×** |
+| Crypto & IDs | 9 | **30.8** | 38.7 | 40.1 | 49.7 | **1.61×** | **1.30×** |
+| Web & Routing | 8 | **22.1** | 21.4 | 28.2 | 32.8 | **1.48×** | **1.28×** |
+| Binary & Compression | 7 | **34.8** | 40.3 | 39.8 | 50.3 | **1.45×** | **1.15×** |
+| Utilities & Algorithms | 8 | **31.6** | 32.5 | 35.3 | 44.1 | **1.39×** | **1.11×** |
+| Schema & Validation | 9 | **11.3** | 10.7 | 12.8 | 15.4 | **1.36×** | **1.14×** |
+| Parsers & AST | 10 | **90.4** | 96.0 | 104.0 | 122.9 | **1.36×** | **1.15×** |
+| Math & Geometry | 8 | **26.7** | 29.1 | 30.6 | 36.2 | **1.36×** | **1.15×** |
+| Data Formats | 10 | **61.8** | 60.4 | 70.0 | 82.3 | **1.33×** | **1.13×** |
+| Markdown & Templates | 7 | **32.7** | 30.7 | 38.3 | 43.2 | **1.32×** | **1.17×** |
+| Date & Time | 6 | **13.8** | 12.9 | 15.2 | 17.9 | **1.29×** | **1.10×** |
+| State & Reactivity | 9 | **20.8** | 19.0 | 28.0 | 26.1 | **1.26×** | **1.15×** |
+| **Native 100-Lib Geomean** | **100** | **31.5** | 31.9 | 38.0\* | 44.6 | **1.42× (97/100)** | **1.19× (86/99\*)** |
 
 <sub>\* Bellard QuickJS 260604 completes 99/100 packages (`p-queue` fails with `ReferenceError: 'DOMException' is not defined`).</sub>
 
