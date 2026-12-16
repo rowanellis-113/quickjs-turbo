@@ -1030,7 +1030,7 @@ def shared_source_and_compile_trim(text):
     text = replace_exact_lines(
         text,
         "    if (b->pc2line_len) {\n        memory_used_count++;",
-        "    if (b->pc2line_len) {\n        if (b->pc2line_buf && b->byte_code_buf && b->pc2line_buf + b->pc2line_len == b->byte_code_buf) memory_used_count--; else memory_used_count++;",
+        "    if (b->pc2line_len) {\n        if ((b->pc2line_buf && b->byte_code_buf && b->pc2line_buf + b->pc2line_len == b->byte_code_buf) || qjs_lazy_pc2line_is_borrowed(b)) memory_used_count--; else memory_used_count++;",
     )
     text = replace_exact_lines(
         text,

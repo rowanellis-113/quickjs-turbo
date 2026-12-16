@@ -106,6 +106,18 @@ COMMON_HOT_INLINE_REWRITES = (
         1,
     ),
     (
+        "qjs_inline_property_tail_bytes",
+        "static inline size_t qjs_inline_property_tail_bytes(",
+        "static inline __attribute__((always_inline)) size_t qjs_inline_property_tail_bytes(",
+        1,
+    ),
+    (
+        "qjs_inline_property_header",
+        "static inline QJSInlinePropertyHeader *qjs_inline_property_header(",
+        "static inline __attribute__((always_inline)) QJSInlinePropertyHeader *qjs_inline_property_header(",
+        1,
+    ),
+    (
         "qjs_inline_property_current",
         "static inline int qjs_inline_property_current(",
         "static inline __attribute__((always_inline)) int qjs_inline_property_current(",

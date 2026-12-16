@@ -70,7 +70,8 @@ def sha(path: Path) -> str:
 
 def put(path: Path, text: str) -> None:
     if not path.exists() or path.read_text(encoding="utf-8") != text:
-        path.write_text(text, encoding="utf-8", newline="\n")
+        with path.open("w", encoding="utf-8", newline="\n") as fh:
+            fh.write(text)
 
 
 def _strip_asm_comments(line: str) -> str:

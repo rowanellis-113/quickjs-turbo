@@ -254,6 +254,8 @@ with tempfile.TemporaryDirectory() as tmp:
         + "static JSValue js_reflect_apply(void) { return 0; }\n"
         + "static inline int qjs_json_buf_ensure8(void *b) { return 0; }\n"
         + "static inline int qjs_json_putc8_fast(void *b) { return 0; }\n"
+        + "static inline size_t qjs_inline_property_tail_bytes(const void *p) { return 0; }\n"
+        + "static inline QJSInlinePropertyHeader *qjs_inline_property_header(const void *p) { return 0; }\n"
         + "static inline int qjs_inline_property_current(const void *p) { return 0; }\n"
         + "static inline bool qjs_default_array_iter_ctx_ok(void *c, void *o) { return 0; }\n"
         + "static inline bool qjs_json_is_dense_fast_array(const void *p) { return 0; }\n"
@@ -273,6 +275,8 @@ with tempfile.TemporaryDirectory() as tmp:
         assert f'__attribute__((used, noinline, visibility("hidden"))) JSValue {fn}(' in adapted_l2
     assert inline_hits.get("qjs_json_buf_ensure8") == 1, inline_hits
     assert inline_hits.get("qjs_json_putc8_fast") == 1, inline_hits
+    assert inline_hits.get("qjs_inline_property_tail_bytes") == 1, inline_hits
+    assert inline_hits.get("qjs_inline_property_header") == 1, inline_hits
     assert inline_hits.get("qjs_inline_property_current") == 1, inline_hits
     assert inline_hits.get("qjs_default_array_iter_ctx_ok") == 1, inline_hits
     assert inline_hits.get("qjs_json_is_dense_fast_array") == 1, inline_hits

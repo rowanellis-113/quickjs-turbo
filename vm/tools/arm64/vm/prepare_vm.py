@@ -172,7 +172,7 @@ def apply_elf_bti_landing_pads(out: Path, receipt: dict) -> None:
         text = text.replace(cvm_anchor, cvm_anchor + bti_c_guard, 1)
 
     text = "#define QJS_AARCH64_BTI_PATCHED 1\n" + text
-    target.write_text(text, encoding="utf-8", newline="\n")
+    target.write_bytes(text.replace("\r\n", "\n").encode("utf-8"))
 
     new_sha = sha(target)
     receipt["number_dataflow"]["generated_sha256"] = new_sha
@@ -180,7 +180,7 @@ def apply_elf_bti_landing_pads(out: Path, receipt: dict) -> None:
     if nd_path.is_file():
         nd_obj = json.loads(nd_path.read_text(encoding="utf-8"))
         nd_obj["generated_sha256"] = new_sha
-        nd_path.write_text(json.dumps(nd_obj, indent=2) + "\n", encoding="utf-8", newline="\n")
+        nd_path.write_bytes((json.dumps(nd_obj, indent=2) + "\n").encode("utf-8"))
 
 
 _LINUX_PIC_TLS_SLOTS = (
@@ -317,14 +317,14 @@ def apply_elf_pic_fast_vm_tls(out: Path, receipt: dict) -> None:
     if ":tprel_hi12:.Lfast_" in text or ":tprel_lo12_nc:.Lfast_" in text:
         raise ValueError("Residual local-exec ELF .Lfast_* TLS relocation in Linux ARM64 VM")
 
-    target.write_text(text, encoding="utf-8", newline="\n")
+    target.write_bytes(text.replace("\r\n", "\n").encode("utf-8"))
     new_sha = sha(target)
     receipt["number_dataflow"]["generated_sha256"] = new_sha
     nd_path = out / "NUMBER-DATAFLOW.json"
     if nd_path.is_file():
         nd_obj = json.loads(nd_path.read_text(encoding="utf-8"))
         nd_obj["generated_sha256"] = new_sha
-        nd_path.write_text(json.dumps(nd_obj, indent=2) + "\n", encoding="utf-8", newline="\n")
+        nd_path.write_bytes((json.dumps(nd_obj, indent=2) + "\n").encode("utf-8"))
 
 
 def main():
