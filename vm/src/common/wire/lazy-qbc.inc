@@ -376,11 +376,13 @@ static int qlzy_write_one_func(QJSLazyWriter *w, const JSFunctionBytecode *b, Dy
                     dbuf_put(body_db, str8(sp), sp->len);
                     if (dbuf_error(body_db))
                         goto fail;
+#ifdef QJS_USE_TURBO_REGEXP
                     if (lre_prepare_bytecode(body_db->buf + body_db->size - sp->len, sp->len,
                                              false)) {
                         JS_ThrowInternalError(w->ctx, "bad regexp bytecode in lazy writer");
                         goto fail;
                     }
+#endif
                 }
             } else {
                 qlzy_put_u8(body_db, QLZY_CP_STRING);
@@ -569,7 +571,8 @@ static __maybe_unused uint8_t *qjs_qbc_write_lazy(JSContext *ctx, size_t *psize,
     if (body_pool.size)
         dbuf_put(&out, body_pool.buf, body_pool.size);
 
-    if (dbuf_error(&out))
+    if (dbuf_error(&atom_pool) || dbuf_error(&stub_pool) || dbuf_error(&body_pool) ||
+        dbuf_error(&out))
         goto fail;
 
     js_free(ctx, w.atom_to_idx);
@@ -1032,7 +1035,11 @@ static no_inline int qjs_lazy_materialize_func(JSContext *ctx, JSFunctionBytecod
                 c.ptr += rlen;
             }
             str8(sp)[rlen] = '\0';
+#ifdef QJS_USE_TURBO_REGEXP
             if (rlen && lre_prepare_bytecode(str8(sp), rlen, true)) {
+#else
+            if (rlen && lre_check_bytecode((const uint8_t *)str8(sp), (int)rlen)) {
+#endif
                 JS_FreeValue(ctx, JS_MKPTR(JS_TAG_STRING, sp));
                 JS_ThrowInternalError(ctx, "bad lazy regexp bytecode");
                 goto fail;
@@ -1265,8 +1272,6 @@ JS_EXTERN JSValue QJS_ReadLazyBytecode(JSContext *ctx, const uint8_t *buf, size_
     img->atom_dir_off = atom_dir_off;
     img->func_count = func_count;
     img->func_dir_off = func_dir_off;
-    ctx->rt->lazy_funcs_total += func_count;
-    ctx->rt->lazy_atoms_total += atom_count;
 
     if (atom_count > 0) {
         img->atom_cache = js_mallocz(ctx, (size_t)atom_count * sizeof(JSAtom));
@@ -1278,6 +1283,10 @@ JS_EXTERN JSValue QJS_ReadLazyBytecode(JSContext *ctx, const uint8_t *buf, size_
     }
 
     JSValue root = qlzy_create_stub(ctx, img, root_func_id);
+    if (!JS_IsException(root)) {
+        ctx->rt->lazy_funcs_total += func_count;
+        ctx->rt->lazy_atoms_total += atom_count;
+    }
     /* Transfer sole ownership of img to the root stub (and future child stubs). */
     qjs_lazy_image_release(ctx->rt, img);
     return root;
