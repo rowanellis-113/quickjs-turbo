@@ -7460,6 +7460,97 @@ static void test_pr41_audit_regressions(void)
     JS_FreeRuntime(rt);
 }
 
+static void test_lazy_bytecode_bounded_atom_prealloc(void)
+{
+    /* Build a lazy QBC v2 bundle containing 36,000 unique property atoms split across 36 lazy
+     * functions (1,000 unique keys each) plus one small hot entry function. Verify that:
+     * 1) Loading the bundle caps upfront atom_array/atom_hash preallocation (does not eagerly
+     *    allocate/dirty tables for all 36,000 unmaterialized atoms), and
+     * 2) Materializing > 8,192 atoms dynamically grows atom_array/atom_hash without error. */
+    const int n_funcs = 36;
+    const int keys_per_func = 1000;
+    size_t cap = (size_t)n_funcs * (size_t)keys_per_func * 24u + 4096u;
+    char *src = (char *)malloc(cap);
+    assert(src != NULL);
+    size_t pos = 0;
+    pos += (size_t)snprintf(src + pos, cap - pos, "globalThis.__lazyFns = [\n");
+    for (int f = 0; f < n_funcs; f++) {
+        pos += (size_t)snprintf(src + pos, cap - pos, "function() { const o = {");
+        for (int k = 0; k < keys_per_func; k++) {
+            pos += (size_t)snprintf(src + pos, cap - pos, "k_%d_%d:%d,", f, k, k & 7);
+        }
+        pos += (size_t)snprintf(src + pos, cap - pos, "}; return o.k_%d_0 + o.k_%d_%d; },\n", f, f,
+                                keys_per_func - 1);
+    }
+    pos += (size_t)snprintf(src + pos, cap - pos, "];\n42;\n");
+
+    JSRuntime *rt1 = JS_NewRuntime();
+    assert(rt1 != NULL);
+    JSContext *ctx1 = JS_NewContext(rt1);
+    assert(ctx1 != NULL);
+
+    JSValue compiled = JS_Eval(ctx1, src, pos, "bounded_prealloc.js",
+                               JS_EVAL_TYPE_GLOBAL | JS_EVAL_FLAG_COMPILE_ONLY);
+    assert(!JS_IsException(compiled));
+    free(src);
+
+    size_t qbc_len = 0;
+    uint8_t *qbc_buf = QJS_WriteLazyBytecode(ctx1, &qbc_len, compiled, 0);
+    assert(qbc_buf != NULL && qbc_len > 40);
+    uint8_t *owned_buf = (uint8_t *)malloc(qbc_len);
+    assert(owned_buf != NULL);
+    memcpy(owned_buf, qbc_buf, qbc_len);
+    js_free(ctx1, qbc_buf);
+    JS_FreeValue(ctx1, compiled);
+    JS_FreeContext(ctx1);
+    JS_FreeRuntime(rt1);
+
+    JSRuntime *rt2 = JS_NewRuntime();
+    assert(rt2 != NULL);
+    JSContext *ctx2 = JS_NewContext(rt2);
+    assert(ctx2 != NULL);
+
+    JSMemoryUsage mu_before = {0}, mu_loaded = {0};
+    JS_ComputeMemoryUsage(rt2, &mu_before);
+
+    int released = 0;
+    JSValue root = QJS_ReadLazyBytecode(ctx2, owned_buf, qbc_len, test_qlzy_release_cb, &released,
+                                        0);
+    assert(!JS_IsException(root));
+    JSValue ret = JS_EvalFunction(ctx2, root);
+    assert(!JS_IsException(ret));
+    int32_t iv = 0;
+    assert(JS_ToInt32(ctx2, &iv, ret) == 0 && iv == 42);
+    JS_FreeValue(ctx2, ret);
+
+    QJSLazyBytecodeStats st = {0};
+    QJS_GetLazyBytecodeStats(rt2, &st);
+    assert(st.atoms_total >= (uint32_t)(n_funcs * keys_per_func));
+    assert(st.atoms_interned < 64u);
+
+    JS_ComputeMemoryUsage(rt2, &mu_loaded);
+    /* Without the 8,192-atom prealloc cap, 36k+ atoms would allocate >600 KB for atom_array +
+     * atom_hash alone on top of atom_cache (~144 KB). With the cap, total delta stays well under
+     * 450 KB. */
+    assert(mu_loaded.malloc_size > mu_before.malloc_size);
+    assert((size_t)(mu_loaded.malloc_size - mu_before.malloc_size) < 450u * 1024u);
+
+    /* Now materialize 10 functions (10,000 unique atoms > 8,192 cap) to verify dynamic growth. */
+    int32_t sum = eval_int32(ctx2,
+                             "(function(){ let s = 0; for (let i = 0; i < 10; i++) s += "
+                             "globalThis.__lazyFns[i](); return s; })()",
+                             "bounded_prealloc_grow.js");
+    assert(sum == 10 * ((keys_per_func - 1) & 7));
+
+    QJS_GetLazyBytecodeStats(rt2, &st);
+    assert(st.atoms_interned >= 10000u);
+
+    JS_FreeContext(ctx2);
+    JS_FreeRuntime(rt2);
+    assert(released == 1);
+    free(owned_buf);
+}
+
 int main(void)
 {
 #ifdef QJS_DEBUGGER
@@ -7499,6 +7590,7 @@ int main(void)
     test_purge_reclaims_rt_fast_cache_slots();
     test_lazy_bytecode_roundtrip_and_execution();
     test_pr41_audit_regressions();
+    test_lazy_bytecode_bounded_atom_prealloc();
     puts("TURBO_API_PASS");
     return 0;
 }

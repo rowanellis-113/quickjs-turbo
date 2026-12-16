@@ -671,11 +671,18 @@ static JSString *qlzy_read_string(JSContext *ctx, QJSLazyCursor *c)
     return p;
 }
 
-/* Pre-size rt->atom_array and rt->atom_hash in one shot to avoid 8x progressive realloc/rehash
- * cascades during cold launch of large bundles. */
+/* Pre-size rt->atom_array and rt->atom_hash in one shot to avoid progressive realloc/rehash
+ * cascades during cold launch of large bundles, while capping upfront preallocation to the
+ * realistic cold-start working set (8,192 atoms, ~132 KB) so huge lazy QBC v2 images (e.g.,
+ * 140k+ atoms in React Native main/worklet runtimes where only 0.3%..6% are interned at boot)
+ * do not eagerly dirty multi-megabyte atom tables. Active sets exceeding the cap grow cleanly
+ * on demand via __JS_NewAtom / JS_ResizeAtomHash. */
+#define QJS_LAZY_ATOM_PREALLOC_CAP 8192u
 static void qlzy_preallocate_atom_tables(JSRuntime *rt, uint32_t extra_atoms)
 {
-    uint32_t target = rt->atom_count + extra_atoms + 64u;
+    uint32_t capped =
+        extra_atoms > QJS_LAZY_ATOM_PREALLOC_CAP ? QJS_LAZY_ATOM_PREALLOC_CAP : extra_atoms;
+    uint32_t target = rt->atom_count + capped + 64u;
     if (target > JS_ATOM_MAX)
         target = JS_ATOM_MAX;
     if (target > rt->atom_size) {
