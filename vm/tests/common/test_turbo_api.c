@@ -2385,12 +2385,14 @@ static void test_wave_f4_json_dense_array_hit(void)
         "{\"a\":1000,\"b\":2000,\"c\":3000,\"d\":4000,\"e\":5000,\"f\":6000,\"rows\":[1000,2000,3000]}",
     };
     for (int k = 0; k < 2; k++) {
-        /* Measure peak headroom: fast path needs only StringBuffer(256) (~300 B) with stack
-         * seen[64]; generic path allocates jsc->stack + js_object_keys + JS_ToString (> 500 B). */
+        /* Measure peak headroom: fast path needs only StringBuffer(256) (~280 B on 32-bit,
+         * ~300 B on 64-bit) with stack seen[64]; generic path allocates jsc->stack +
+         * js_object_keys + JS_ToString (> 380 B on 32-bit, > 500 B on 64-bit). */
+        const size_t headroom = (sizeof(void *) == 4) ? 336 : 448;
         JS_RunGC(rt);
         JSMemoryUsage cur;
         JS_ComputeMemoryUsage(rt, &cur);
-        size_t tight_limit = (size_t)cur.malloc_size + 448;
+        size_t tight_limit = (size_t)cur.malloc_size + headroom;
 
         JS_SetMemoryLimit(rt, tight_limit);
         JSValue rf = JS_JSONStringify(ctx, inputs[k], JS_UNDEFINED, JS_UNDEFINED);
@@ -2403,7 +2405,7 @@ static void test_wave_f4_json_dense_array_hit(void)
 
         JS_RunGC(rt);
         JS_ComputeMemoryUsage(rt, &cur);
-        JS_SetMemoryLimit(rt, (size_t)cur.malloc_size + 448);
+        JS_SetMemoryLimit(rt, (size_t)cur.malloc_size + headroom);
         JSValue rs = JS_JSONStringify(ctx, inputs[k], JS_NULL, JS_UNDEFINED);
         JS_SetMemoryLimit(rt, (size_t)-1);
         assert(JS_IsException(rs));
@@ -7439,7 +7441,7 @@ static void test_pr41_audit_regressions(void)
         JSContext *ctx_tmp = JS_NewContext(rt);
         assert(ctx_tmp != NULL);
         const char *js_dyn = "(function() {\n"
-                             "  const big = new Array(20000).fill('payload_pin_check');\n"
+                             "  const big = new Array(40000).fill('payload_pin_check');\n"
                              "  globalThis.__big = big;\n"
                              "  let s = 0;\n"
                              "  for (let i = 0; i < 32; i++) {\n"
