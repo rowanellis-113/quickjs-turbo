@@ -5,7 +5,7 @@ QuickJS-Turbo retains QuickJS's deterministic immediate reference counting while
 ## Architecture Overview
 
 1. **Generational boundary-node partial trial-deletion**:
-   A single sentinel node (`JSRuntime.hybrid_gc_boundary_node`) is inserted at the tail of `JSRuntime.gc_obj_list` after every collection. Young objects allocated since the last collection sit after this boundary with a 1-bit `hybrid_young` flag inside `JSGCObjectHeader` (zero struct growth).
+   A single sentinel node (`JSRuntime.hybrid_gc_boundary`) is inserted at the tail of `JSRuntime.gc_obj_list` after every collection. Young objects allocated since the last collection sit after this boundary with a 1-bit `hybrid_young` flag inside `JSGCObjectHeader` (zero struct growth).
    Minor collections traverse only `O(|Young| + |OutEdges(Young)|)` without write barriers and fall back to full trial-deletion every 12 minor collections, when heap growth exceeds `1.75×` post-full baseline, when a minor collection leaves the heap `>= 1.375×` post-full baseline while reclaiming `< 12.5%` (preventing old-gen cyclic turnover from overshooting the `1.5×` RSS envelope), or near `malloc_limit`.
 
 2. **Specialized inline GC graph walker**:
@@ -35,11 +35,11 @@ QuickJS-Turbo retains QuickJS's deterministic immediate reference counting while
 
 ## Opt-In GUI Frame-Budget GC Scheduler (`quickjs-turbo.h`)
 
-For 60/120 FPS interactive hosts (e.g., UI frameworks, browsers) where P99 single-frame pause matters, QuickJS-Turbo provides an opt-in, default-OFF scheduling layer over Hybrid GC with zero overhead when disabled (`sync_free_budget == 0`):
+For 60/120 FPS interactive hosts (e.g., UI frameworks, browsers) where P99 single-frame pause matters, QuickJS-Turbo provides an opt-in, default-OFF scheduling layer over Hybrid GC with zero overhead when disabled (`sync_free_budget == 0`). All three APIs require `-DQJS_HYBRID_GC=ON` with Hybrid GC active on the runtime:
 
-- `QJS_GCSchedulerConfigInit(&cfg)` / `QJS_SetGCScheduler(rt, &cfg)`: Caps synchronous cascading object teardown per `JS_FreeValue` root (e.g., `sync_free_budget = 256`–`512`), queueing excess pure-JS containers (`Object`, `Array`, plain `BytecodeFunction` without `home_object`, `WeakRef`, or prototype bits) onto `hybrid_deferred_free_stack` while preserving immediate finalization for `ArrayBuffer`s, custom C classes, `WeakRef` targets, and prototypes.
-- `QJS_SetGCFrameMode(rt, 1 / 0)`: Suppresses automatic Full GC escalation during a latency-critical render frame (running Minor GC only while preserving a `malloc_limit`-aware emergency Full GC safety valve).
-- `QJS_RunGCIdle(rt, budget_us)`: Drives bounded deferred teardown + Minor/Full GC within a monotonic microsecond VSync budget (`budget_us > 0`, using a cold-start + EMA Full-GC duration estimate) or runs an unbounded quiescent sweep (`budget_us == 0`).
+- `QJS_GCSchedulerConfigInit(&cfg)` / `QJS_SetGCScheduler(rt, &cfg)`: Caps synchronous cascading object teardown per `JS_FreeValue` root (e.g., `sync_free_budget = 256`–`512`), queueing excess pure-JS containers (`Object`, `Array`, plain `BytecodeFunction` without `home_object`, `WeakRef`, or prototype bits) onto `hybrid_deferred_free_stack` up to `max_deferred_objs` while preserving immediate finalization for `ArrayBuffer`s, custom C classes, `WeakRef` targets, and prototypes. Lowering `max_deferred_objs` drains excess queued nodes synchronously down to the new cap. Returns `< 0` if `sync_free_budget > 0` while Hybrid GC / Fast RC is disabled; disabling `hybrid_gc` via `JS_SetRuntimeTurboOptions(..., QJS_TURBO_OFF)` drains pending deferred nodes and symmetrically resets `sync_free_budget`, `max_deferred_objs`, and `in_frame`.
+- `QJS_SetGCFrameMode(rt, 1 / 0)`: Suppresses automatic Full GC escalation during a latency-critical render frame (running Minor GC only while preserving a `malloc_limit`-aware emergency Full GC safety valve; no-op when Hybrid GC is disabled).
+- `QJS_RunGCIdle(rt, budget_us)`: Drives bounded deferred teardown + Minor/Full GC within a monotonic microsecond VSync budget (`budget_us > 0`, using a cold-start + EMA Full-GC duration estimate) or runs an unbounded quiescent sweep (`budget_us == 0`; returns `QJS_GC_IDLE_DONE` when Hybrid GC is disabled).
 
 ## Measured Impact (Reference Linux x86-64 Host)
 
