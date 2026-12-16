@@ -183,16 +183,23 @@ static inline void QJS_GCSchedulerConfigInit(QJSGCSchedulerConfig *cfg)
 }
 
 /* Configure per-runtime GUI frame-budget GC scheduler.
+ * Requires QJS_HYBRID_GC=ON with Hybrid GC / Fast RC active on the runtime.
  * Setting sync_free_budget == 0 immediately drains any pending deferred_free_stack.
- * Returns 0 on success, < 0 on invalid arguments. */
+ * Lowering max_deferred_objs drains excess queued nodes down to the new cap.
+ * Disabling hybrid_gc via JS_SetRuntimeTurboOptions(..., QJS_TURBO_OFF) drains pending
+ * deferred nodes and symmetrically resets sync_free_budget, max_deferred_objs, and in_frame.
+ * Returns 0 on success, < 0 on invalid arguments, re-entrant GC/finalizer call, or if
+ * sync_free_budget > 0 while Hybrid GC / Fast RC is disabled. */
 JS_EXTERN int QJS_SetGCScheduler(JSRuntime *rt, const QJSGCSchedulerConfig *cfg);
 
 /* Mark start (in_frame != 0) or end (in_frame == 0) of a latency-critical render frame.
+ * Requires QJS_HYBRID_GC=ON with Hybrid GC active (no-op when disabled).
  * While in_frame != 0, automatic GC stays on Minor GC and defers Full GC escalation
  * (unless near malloc_limit or hitting the emergency heap safety ceiling). */
 JS_EXTERN void QJS_SetGCFrameMode(JSRuntime *rt, int in_frame);
 
 /* Drive deferred subtree teardown + Minor/Full GC within a monotonic microsecond budget.
+ * Requires QJS_HYBRID_GC=ON with Hybrid GC active (returns QJS_GC_IDLE_DONE when disabled).
  * budget_us > 0: VSync idle slice (e.g., 1500 us); skips Full GC when estimate > remaining budget.
  * budget_us == 0: Unbounded quiescent idle sweep (drains all deferred frees + runs pending Full GC). */
 JS_EXTERN QJSGCIdleStatus QJS_RunGCIdle(JSRuntime *rt, uint64_t budget_us);

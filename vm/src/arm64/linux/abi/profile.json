@@ -15,20 +15,20 @@
     "family": "GNU",
     "minimum_major": 13
   },
-  "hardening": "baseline only; BTI/PAC require a separately reviewed implementation",
+  "hardening": "BTI/PAC supported via conditional hint/CFI and .note.gnu.property",
   "files": {
     "asm/arm64/common/call-frame.inc": "a071f56c54046d59b35af7b31c98ea8b47c471f5038922334ccdc144910c143f",
-    "asm/arm64/linux/call-abi.S": "a0459c14c234d3abf41f63b20d6571a1bc7ad968fe440d18633abc40ce007008",
+    "asm/arm64/linux/call-abi.S": "d9e0d94f9bb9b56ca313edbdfd32e42171350e30477af0946d6d92c516e053fc",
     "src/arm64/linux/abi/call-abi.h": "250a2e1df53da2e9df48792bc1c490d4690da0e945428989ecf9e8d25be964d6",
     "src/common/internal/abi/core-fields.json": "d6accbcaf5c83054f7eb56c5abb1fe202ccfc40271bda64eddd704f0c3bde939",
     "tools/arm64/verify/measure_abi.py": "db7fd70a62505b664f1d242649137fbc5c61b971a4b12b4774681445f6b050d8",
-    "tools/arm64/verify/check_abi.py": "a6199883c5dd03d302d8d54192a984f7becd923029dfbfdef45a119493a02d1d",
+    "tools/arm64/verify/check_abi.py": "baaf1ed26ed0c520c55fdefe1a6701aa60f8c259178227e591dbf8ed0c1dda5f",
     "tools/common/elf/elf64.py": "6fea2e00d4ac3820f33405dab68fdfe7fb0986de95a62e4e8e703706fdeffef1",
     "tools/common/elf/layout_input.py": "6c181818e04b9abe592872b5ef56cea304b4853072ebee4a99ba74b46e78afbc",
     "cmake/arm64/ABI.cmake": "c3034c9f449cdcebb908af5b86b80f1d4bfdddea0617368f565acecadcd56392",
     "tests/arm64/call-abi.c": "051471b008ecc76562f2b538123031650587154649be387ddc52e18e101046fd",
     "tests/arm64/call-reference.c": "fbd1d647f5ab0f352edcdc2b7173caa38ceab69af32423f80b70685a28a6d5f1",
-    "tests/arm64/callee-saved.S": "5831e1f011f2653c1a882b7229839a24422825aa91864f309b5f272c4bcb3811",
+    "tests/arm64/callee-saved.S": "b9854b834b4fb3fcf208421571e9dfc5a24f4416519b8438cd8b7ae7dc124d44",
     "tests/arm64/check_negative.py": "bccb88e5e0b334f47f99d8d7a7bb3411fddacfe8131cfcadcaf713e067665218",
     "tests/arm64/test_elf_machine_arm64.py": "4fef67cb6e069a5286fc3962a4b3eaf5b2153efe4208f17497cbbff97e98f6c1"
   }

@@ -361,7 +361,7 @@ JS_EXTERN int QJS_SetGCScheduler(JSRuntime *rt, const QJSGCSchedulerConfig *cfg)
         return -1;
     if (cfg->reserved[0] != 0 || cfg->reserved[1] != 0)
         return -1;
-    return 0;
+    return (cfg->sync_free_budget > 0) ? -1 : 0;
 }
 
 JS_EXTERN void QJS_SetGCFrameMode(JSRuntime *rt, int in_frame)

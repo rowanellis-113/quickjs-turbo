@@ -91,6 +91,8 @@ JS_EXTERN int JS_SetRuntimeTurboOptions(JSRuntime *rt, const QJSTurboOptions *op
             js_hybrid_drain_deferred_free(rt, 0);
         rt->hybrid_gc_in_frame = 0;
         rt->hybrid_gc_full_pending = 0;
+        rt->hybrid_sync_free_budget = 0;
+        rt->hybrid_max_deferred_objs = 0;
         js_hybrid_unlink_boundary(rt);
         rt->hybrid_gc_mode = 0;
         rt->drc_ok = 0;
@@ -407,17 +409,24 @@ JS_EXTERN int QJS_SetGCScheduler(JSRuntime *rt, const QJSGCSchedulerConfig *cfg)
 #ifdef QJS_HYBRID_GC_OVERLAY
     if (rt->gc_phase != JS_GC_PHASE_NONE || rt->in_free || rt->hybrid_draining_deferred)
         return -1;
+    if (cfg->sync_free_budget > 0 && !(rt->hybrid_gc_mode & JS_HYBRID_MODE_FAST_RC))
+        return -1;
     rt->hybrid_sync_free_budget = cfg->sync_free_budget;
     rt->hybrid_max_deferred_objs = cfg->max_deferred_objs ? cfg->max_deferred_objs : 65536u;
     if (cfg->sync_free_budget == 0) {
         if (rt->hybrid_deferred_free_stack)
             js_hybrid_drain_deferred_free(rt, 0);
-    } else if (rt->hybrid_deferred_free_count > rt->hybrid_max_deferred_objs) {
-        uint32_t excess = rt->hybrid_deferred_free_count - rt->hybrid_max_deferred_objs;
-        js_hybrid_drain_deferred_free(rt, excess);
+    } else {
+        while (rt->hybrid_deferred_free_count > rt->hybrid_max_deferred_objs) {
+            uint32_t excess = rt->hybrid_deferred_free_count - rt->hybrid_max_deferred_objs;
+            if (js_hybrid_drain_deferred_free(rt, excess) == 0)
+                break;
+        }
     }
-#endif
     return 0;
+#else
+    return (cfg->sync_free_budget > 0) ? -1 : 0;
+#endif
 }
 
 JS_EXTERN void QJS_SetGCFrameMode(JSRuntime *rt, int in_frame)

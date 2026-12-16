@@ -5,6 +5,16 @@
 .type qjs_aarch64_test_saved, %function
 qjs_aarch64_test_saved:
 .cfi_startproc
+#if defined(__ARM_FEATURE_PAC_DEFAULT) && (__ARM_FEATURE_PAC_DEFAULT & 2)
+    hint #27
+.cfi_b_key_frame
+.cfi_negate_ra_state
+#elif defined(__ARM_FEATURE_PAC_DEFAULT) && (__ARM_FEATURE_PAC_DEFAULT & 1)
+    hint #25
+.cfi_negate_ra_state
+#elif defined(__ARM_FEATURE_BTI_DEFAULT) && __ARM_FEATURE_BTI_DEFAULT
+    hint #34
+#endif
     stp x29, x30, [sp, #-96]!
 .cfi_def_cfa_offset 96
 .cfi_offset 29, -96
@@ -78,9 +88,19 @@ qjs_aarch64_test_saved:
 .cfi_restore 29
 .cfi_restore 30
 .cfi_def_cfa sp, 0
+#if defined(__ARM_FEATURE_PAC_DEFAULT) && (__ARM_FEATURE_PAC_DEFAULT & 2)
+    hint #31
+.cfi_negate_ra_state
+#elif defined(__ARM_FEATURE_PAC_DEFAULT) && (__ARM_FEATURE_PAC_DEFAULT & 1)
+    hint #29
+.cfi_negate_ra_state
+#endif
     ret
 .cfi_endproc
 .global qjs_aarch64_test_saved_end
 qjs_aarch64_test_saved_end:
 .size qjs_aarch64_test_saved, .-qjs_aarch64_test_saved
 .section .note.GNU-stack,"",%progbits
+#if defined(__ELF__)
+#include "asm/arm64/linux/bti-pac-note.inc"
+#endif
