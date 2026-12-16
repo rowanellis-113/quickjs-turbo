@@ -17,6 +17,7 @@ from common.macho.verify import (
     collect_git_metadata,
     find_xcode_tool,
     has_unwind_coverage,
+    is_cmake_option_on,
     parse_compact_unwind,
     parse_eh_frame_fdes,
     require_in_section,
@@ -301,11 +302,12 @@ def main():
         "JS_FrameMacosArm64HostDirectValue",
         "JS_FrameMacosArm64HostValue",
         "JS_MacosArm64FastSlowStep",
-        "JS_CompilerFunctionPlan",
         "JS_FrameAtod",
         "JS_LinuxVirtualArgumentsStep",
         *FAST_OPT_LEAVES,
     ]
+    if not is_cmake_option_on(build, "QJS_DISABLE_PARSER"):
+        required.append("JS_CompilerFunctionPlan")
     missing = [name for name in sorted(set(required)) if ("_" + name) not in defined_symbols]
     if missing:
         raise ValueError("Missing required native Mach-O ARM64 symbols: " + ", ".join(missing))

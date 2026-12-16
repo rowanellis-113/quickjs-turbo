@@ -1612,6 +1612,7 @@ if(QJS_ENABLE_ASAN
    AND QJS_ENABLE_INTERP_FRAME
    AND CMAKE_VERSION VERSION_GREATER_EQUAL 3.22)
     set(_qjs_native_asan_tests
+        interpreter-turbo-api
         stability-oom-sweep
         stability-soak-memory
         stability-fault-recovery

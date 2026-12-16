@@ -18,6 +18,7 @@ from common.macho.verify import (
     FDE_ROW_RE,
     collect_git_metadata,
     has_unwind_coverage,
+    is_cmake_option_on,
     lookup_compact_unwind,
     parse_compact_unwind,
     parse_eh_frame_fdes,
@@ -267,12 +268,13 @@ def main():
         "JS_FrameCallEntryDispatch",
         "JS_LinuxVirtualArgumentsStep",
         "JS_LinuxVirtualArgumentsPush",
-        "JS_CompilerFunctionPlan",
         "JS_FrameAtod",
         "JS_LinuxIntExpressionInit",
         "JS_CVMRunFastSegment",
         "JS_CVMFastEligible",
     ]
+    if not is_cmake_option_on(build, "QJS_DISABLE_PARSER"):
+        required.append("JS_CompilerFunctionPlan")
     opt_asm_syms = expected_opt_asm_syms(layout)
     if vm.get("native_c_invoke"):
         required.extend(opt_asm_syms)

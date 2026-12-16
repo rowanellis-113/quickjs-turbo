@@ -109,6 +109,8 @@ int main(void)
     const size_t n_progs = sizeof(ROUNDTRIP_PROGRAMS) / sizeof(ROUNDTRIP_PROGRAMS[0]);
     uint8_t *sample_bc = NULL;
     size_t sample_bc_len = 0;
+    uint8_t *sample_qbc = NULL;
+    size_t sample_qbc_len = 0;
 
     for (size_t i = 0; i < n_progs; ++i) {
         const char *src = ROUNDTRIP_PROGRAMS[i];
@@ -121,7 +123,7 @@ int main(void)
         char *out1 = eval_to_owned_string(ctx1, v1);
         JS_FreeContext(ctx1);
 
-        /* Compile -> JS_WriteObject -> JS_ReadObject -> JS_EvalFunction */
+        /* Compile -> legacy .qbc, inline-pc2line .qbc, and QBC v2 lazy container */
         JSContext *ctx2 = JS_NewContext(rt);
         STAB_CHECK(ctx2 != NULL);
         JSValue fn =
@@ -129,38 +131,88 @@ int main(void)
         STAB_CHECK(!JS_IsException(fn));
         size_t bc_len = 0;
         uint8_t *bc = JS_WriteObject(ctx2, &bc_len, fn, JS_WRITE_OBJ_BYTECODE);
+        size_t ibc_len = 0;
+        uint8_t *ibc = JS_WriteObject(ctx2, &ibc_len, fn,
+                                      JS_WRITE_OBJ_BYTECODE | JS_WRITE_OBJ_INLINE_PC2LINE);
+        size_t qbc_len = 0;
+        uint8_t *qbc = QJS_WriteLazyBytecode(ctx2, &qbc_len, fn, 0);
         JS_FreeValue(ctx2, fn);
         STAB_CHECK(bc != NULL && bc_len > 0);
+        STAB_CHECK(ibc != NULL && ibc_len > 0);
+        STAB_CHECK(qbc != NULL && qbc_len > 0);
 
         if (i == 0) {
             sample_bc = (uint8_t *)malloc(bc_len);
             STAB_CHECK(sample_bc != NULL);
             memcpy(sample_bc, bc, bc_len);
             sample_bc_len = bc_len;
+
+            sample_qbc = (uint8_t *)malloc(qbc_len);
+            STAB_CHECK(sample_qbc != NULL);
+            memcpy(sample_qbc, qbc, qbc_len);
+            sample_qbc_len = qbc_len;
         }
 
+        /* 1) Legacy wire JS_ReadObject */
         JSContext *ctx3 = JS_NewContext(rt);
         STAB_CHECK(ctx3 != NULL);
         JSValue loaded = JS_ReadObject(ctx3, bc, bc_len, JS_READ_OBJ_BYTECODE);
         js_free(ctx2, bc);
-        JS_FreeContext(ctx2);
-
         STAB_CHECK(!JS_IsException(loaded));
-        JSValue v2 = JS_EvalFunction(ctx3, loaded);
-        char *out2 = eval_to_owned_string(ctx3, v2);
+        char *out2 = eval_to_owned_string(ctx3, JS_EvalFunction(ctx3, loaded));
         JS_FreeContext(ctx3);
 
-        if (strcmp(out1, out2) != 0) {
-            fprintf(stderr, "ROUNDTRIP_MISMATCH case=%zu\nsrc=%s\nbc=%s\n", i, out1, out2);
+        /* 2) Inline-pc2line wire JS_ReadObject */
+        JSContext *ctx4 = JS_NewContext(rt);
+        STAB_CHECK(ctx4 != NULL);
+        JSValue iloaded = JS_ReadObject(ctx4, ibc, ibc_len, JS_READ_OBJ_BYTECODE);
+        js_free(ctx2, ibc);
+        STAB_CHECK(!JS_IsException(iloaded));
+        char *out3 = eval_to_owned_string(ctx4, JS_EvalFunction(ctx4, iloaded));
+        JS_FreeContext(ctx4);
+
+        /* 3) QBC v2 zero-copy QJS_ReadLazyBytecode + owned-copy JS_ReadObject interop */
+        uint8_t *qbc_copy = (uint8_t *)malloc(qbc_len);
+        STAB_CHECK(qbc_copy != NULL);
+        memcpy(qbc_copy, qbc, qbc_len);
+        js_free(ctx2, qbc);
+        JS_FreeContext(ctx2);
+
+        JSContext *ctx5 = JS_NewContext(rt);
+        STAB_CHECK(ctx5 != NULL);
+        JSValue lloaded = QJS_ReadLazyBytecode(ctx5, qbc_copy, qbc_len, NULL, NULL, 0);
+        STAB_CHECK(!JS_IsException(lloaded));
+        char *out4 = eval_to_owned_string(ctx5, JS_EvalFunction(ctx5, lloaded));
+        JS_FreeContext(ctx5);
+
+        JSContext *ctx6 = JS_NewContext(rt);
+        STAB_CHECK(ctx6 != NULL);
+        JSValue cloaded = JS_ReadObject(ctx6, qbc_copy, qbc_len, JS_READ_OBJ_BYTECODE);
+        free(qbc_copy);
+        STAB_CHECK(!JS_IsException(cloaded));
+        char *out5 = eval_to_owned_string(ctx6, JS_EvalFunction(ctx6, cloaded));
+        JS_FreeContext(ctx6);
+
+        if (strcmp(out1, out2) != 0 || strcmp(out1, out3) != 0 || strcmp(out1, out4) != 0 ||
+            strcmp(out1, out5) != 0) {
+            fprintf(stderr,
+                    "ROUNDTRIP_MISMATCH case=%zu\nsrc=%s\nbc=%s\nibc=%s\nqbc_lazy=%s\nqbc_ro=%s\n",
+                    i, out1, out2, out3, out4, out5);
             abort();
         }
         free(out1);
         free(out2);
+        free(out3);
+        free(out4);
+        free(out5);
     }
 
-    /* Corrupted & truncated bytecode resilience sweep (200 deterministic mutations) */
+    /* Corrupted & truncated bytecode resilience sweep (200 deterministic mutations across
+     * legacy .qbc and QBC v2 containers via both JS_ReadObject and QJS_ReadLazyBytecode). */
     STAB_CHECK(sample_bc != NULL && sample_bc_len > 16);
-    uint8_t *mut = (uint8_t *)malloc(sample_bc_len);
+    STAB_CHECK(sample_qbc != NULL && sample_qbc_len > 32);
+    size_t max_sample_len = sample_bc_len > sample_qbc_len ? sample_bc_len : sample_qbc_len;
+    uint8_t *mut = (uint8_t *)malloc(max_sample_len);
     STAB_CHECK(mut != NULL);
     uint32_t rng = 0x20261206u;
     int corrupt_tested = 0;
@@ -168,11 +220,13 @@ int main(void)
     JSContext *cctx = JS_NewContext(rt);
     STAB_CHECK(cctx != NULL);
     for (int t = 0; t < 200; ++t) {
-        size_t mlen = sample_bc_len;
-        memcpy(mut, sample_bc, sample_bc_len);
+        const uint8_t *base = (t & 1) ? sample_qbc : sample_bc;
+        size_t base_len = (t & 1) ? sample_qbc_len : sample_bc_len;
+        size_t mlen = base_len;
+        memcpy(mut, base, base_len);
         if (t < 40) {
             /* Systematic truncations */
-            mlen = (size_t)t < sample_bc_len ? (size_t)t : sample_bc_len / 2;
+            mlen = (size_t)t < base_len ? (size_t)t : base_len / 2;
         } else if (t < 140) {
             /* Targeted header/body bit flips */
             int flips = 1 + (int)(xorshift32(&rng) % 4u);
@@ -183,12 +237,13 @@ int main(void)
         } else {
             /* Random byte garbage */
             mlen = 1 + (xorshift32(&rng) % 96u);
-            if (mlen > sample_bc_len)
-                mlen = sample_bc_len;
+            if (mlen > base_len)
+                mlen = base_len;
             for (size_t j = 0; j < mlen; ++j)
                 mut[j] = (uint8_t)(xorshift32(&rng) & 0xFFu);
         }
-        JSValue loaded = JS_ReadObject(cctx, mut, mlen, JS_READ_OBJ_BYTECODE);
+        JSValue loaded = (t & 2) ? QJS_ReadLazyBytecode(cctx, mut, mlen, NULL, NULL, 0)
+                                 : JS_ReadObject(cctx, mut, mlen, JS_READ_OBJ_BYTECODE);
         if (JS_IsException(loaded)) {
             JSValue exc = JS_GetException(cctx);
             JS_FreeValue(cctx, exc);
@@ -200,6 +255,7 @@ int main(void)
     JS_FreeContext(cctx);
     free(mut);
     free(sample_bc);
+    free(sample_qbc);
 
     JS_RunGC(rt);
     (void)JS_PurgePropertyIC(rt);
