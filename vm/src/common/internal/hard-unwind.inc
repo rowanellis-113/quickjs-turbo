@@ -47,7 +47,8 @@ static JSValue qjs_hard_unwind_alloc_error_obj(JSContext *ctx, bool uncatchable)
     if (JS_IsException(empty_str))
         goto fail_err;
     p = JS_VALUE_GET_OBJ(tmp_err);
-    p->u.object_data = empty_str;
+    p->u.error_data.stack = empty_str;
+    p->u.error_data.source = NULL;
 
     name_str = JS_NewStringLen(ctx, "InternalError", 13);
     if (JS_IsException(name_str))

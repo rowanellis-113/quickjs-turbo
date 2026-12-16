@@ -58,6 +58,39 @@ static inline int js_source_is_borrowed(JSRuntime *rt, const char *p)
     return up >= lo && up <= hi;
 }
 
+static inline int js_source_is_immutable(JSRuntime *rt, const char *p)
+{
+    if (!p || !rt || !rt->ro_source_base)
+        return 0;
+    uintptr_t up = (uintptr_t)p;
+    uintptr_t lo = (uintptr_t)rt->ro_source_base;
+    uintptr_t hi = (uintptr_t)rt->ro_source_end;
+    return up >= lo && up <= hi;
+}
+
+static inline int js_source_slice_is_immutable(JSRuntime *rt, const char *p, size_t len)
+{
+    if (!p || len == 0 || !rt || !rt->ro_source_base)
+        return 0;
+    uintptr_t up = (uintptr_t)p;
+    uintptr_t lo = (uintptr_t)rt->ro_source_base;
+    uintptr_t hi = (uintptr_t)rt->ro_source_end;
+    return up >= lo && up <= hi && (size_t)(hi - up) >= len;
+}
+
+JS_EXTERN void QJS_SetImmutableSource(JSRuntime *rt, const char *base, size_t len)
+{
+    if (!rt)
+        return;
+    if (!base || len == 0 || (uintptr_t)base > UINTPTR_MAX - (uintptr_t)len) {
+        rt->ro_source_base = NULL;
+        rt->ro_source_end = NULL;
+        return;
+    }
+    rt->ro_source_base = base;
+    rt->ro_source_end = base + len;
+}
+
 static inline int32_t js_ss_height(const QJSSharedSource *n)
 {
     return n ? n->avl_height : 0;
@@ -252,7 +285,7 @@ static void js_shared_source_unlink_and_free(JSRuntime *rt, QJSSharedSource *sh)
 
 static void js_func_free_source(JSRuntime *rt, char *p, size_t source_len)
 {
-    if (!p || js_source_is_borrowed(rt, p))
+    if (!p || js_source_is_borrowed(rt, p) || js_source_is_immutable(rt, p))
         return;
     if (unlikely(rt->shared_source_root != NULL)) {
         QJSSharedSource *sh = js_shared_source_find(rt, p);

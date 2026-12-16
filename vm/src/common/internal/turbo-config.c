@@ -383,7 +383,8 @@ JS_EXTERN uint8_t *QJS_WriteLazyBytecode(JSContext *ctx, size_t *psize, JSValueC
         *psize = 0;
     return JS_WriteObject(ctx, psize, obj,
                           JS_WRITE_OBJ_BYTECODE |
-                              (flags & (JS_WRITE_OBJ_STRIP_SOURCE | JS_WRITE_OBJ_STRIP_DEBUG)));
+                              (flags & (JS_WRITE_OBJ_STRIP_SOURCE | JS_WRITE_OBJ_STRIP_DEBUG |
+                                        JS_WRITE_OBJ_SOURCE_OFFSETS)));
 }
 
 JS_EXTERN JSValue QJS_ReadLazyBytecode(JSContext *ctx, const uint8_t *buf, size_t buf_len,
@@ -414,5 +415,37 @@ JS_EXTERN void QJS_BeginStartupGCWindow(JSRuntime *rt, size_t budget_bytes)
 JS_EXTERN void QJS_EndStartupGCWindow(JSRuntime *rt)
 {
     (void)rt;
+}
+
+JS_EXTERN void QJS_SetImmutableSource(JSRuntime *rt, const char *base, size_t len)
+{
+    (void)rt;
+    (void)base;
+    (void)len;
+}
+
+JS_EXTERN void QJS_SetAllowDynamicCode(JSContext *ctx, bool allow)
+{
+    (void)ctx;
+    (void)allow;
+}
+
+JS_EXTERN bool QJS_GetAllowDynamicCode(JSContext *ctx)
+{
+    (void)ctx;
+    return true;
+}
+
+JS_EXTERN void QJS_GetErrorSourceLocation(JSContext *ctx, JSValueConst error, JSValue *filename,
+                                          int *line, int *column)
+{
+    (void)ctx;
+    (void)error;
+    if (filename)
+        *filename = JS_UNDEFINED;
+    if (line)
+        *line = 0;
+    if (column)
+        *column = -1;
 }
 #endif

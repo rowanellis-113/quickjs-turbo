@@ -1025,7 +1025,12 @@ def shared_source_and_compile_trim(text):
     text = replace_exact_lines(
         text,
         "    memory_used_count++;\n    js_func_size += b->source_len + 1;",
-        "    if (b->source && !js_shared_source_find(b->realm ? b->realm->rt : NULL, b->source)) { memory_used_count++; js_func_size += b->source_len + 1; }",
+        "    if (b->source && !js_source_is_immutable(b->realm ? b->realm->rt : NULL, b->source) && !js_shared_source_find(b->realm ? b->realm->rt : NULL, b->source)) { memory_used_count++; js_func_size += b->source_len + 1; }",
+    )
+    text = replace_exact_lines(
+        text,
+        "    if (b->pc2line_len) {\n        memory_used_count++;",
+        "    if (b->pc2line_len) {\n        if (b->pc2line_buf && b->byte_code_buf && b->pc2line_buf + b->pc2line_len == b->byte_code_buf) memory_used_count--; else memory_used_count++;",
     )
     text = replace_exact_lines(
         text,
@@ -1162,7 +1167,7 @@ def shared_source_and_compile_trim(text):
     text = replace_exact_lines(
         text,
         "\nstatic JSValue js_create_function(JSContext *ctx, JSFunctionDef *fd)",
-        "static int js_func_materialize_source(JSContext *ctx, JSFunctionDef *fd) { JSRuntime *rt = ctx->rt; if (!fd->source || !js_source_is_borrowed(rt, fd->source)) return 0; const char *raw = fd->source; size_t len = (size_t)fd->source_len; if (rt->compile_source_owner && rt->compile_source_owner->ref_count < UINT32_MAX) { uintptr_t ur = (uintptr_t)raw, ub = (uintptr_t)rt->compile_source_base; if (ur >= ub && (ur - ub) + len <= (size_t)rt->compile_source_owner->len && !(list_empty(&fd->child_list) && len <= 64 && rt->compile_source_owner->len >= 1024)) { QJSSharedSource *sh = rt->compile_source_owner; sh->ref_count++; sh->live_bytes += (uint64_t)len + 1u; fd->source = sh->buf + (ur - ub); return 0; } } if (!list_empty(&fd->child_list) && len >= 512 && len <= UINT32_MAX) { QJSSharedSource *sh = js_shared_source_create(ctx, raw, len); if (!sh) return -1; fd->source = sh->buf; rt->compile_source_owner = sh; rt->compile_source_base = raw; return 0; } char *copy = js_strndup(ctx, raw, len); if (!copy) return -1; fd->source = copy; return 0; }\n"
+        "static int js_func_materialize_source(JSContext *ctx, JSFunctionDef *fd) { JSRuntime *rt = ctx->rt; if (!fd->source || js_source_is_immutable(rt, fd->source) || !js_source_is_borrowed(rt, fd->source)) return 0; const char *raw = fd->source; size_t len = (size_t)fd->source_len; if (rt->compile_source_owner && rt->compile_source_owner->ref_count < UINT32_MAX) { uintptr_t ur = (uintptr_t)raw, ub = (uintptr_t)rt->compile_source_base; if (ur >= ub && (ur - ub) + len <= (size_t)rt->compile_source_owner->len && !(list_empty(&fd->child_list) && len <= 64 && rt->compile_source_owner->len >= 1024)) { QJSSharedSource *sh = rt->compile_source_owner; sh->ref_count++; sh->live_bytes += (uint64_t)len + 1u; fd->source = sh->buf + (ur - ub); return 0; } } if (!list_empty(&fd->child_list) && len >= 512 && len <= UINT32_MAX) { QJSSharedSource *sh = js_shared_source_create(ctx, raw, len); if (!sh) return -1; fd->source = sh->buf; rt->compile_source_owner = sh; rt->compile_source_base = raw; return 0; } char *copy = js_strndup(ctx, raw, len); if (!copy) return -1; fd->source = copy; return 0; }\n"
         "static JSValue js_create_function(JSContext *ctx, JSFunctionDef *fd)",
     )
     text = replace_exact_lines(
@@ -1194,8 +1199,24 @@ def shared_source_and_compile_trim(text):
     )
     text = replace_exact_lines(
         text,
-        "    js_free_rt(rt, b->source);",
-        "    js_func_free_source(rt, b->source, (size_t)b->source_len);",
+        "    byte_code_offset = function_size;\n    function_size += fd->byte_code.size;",
+        "    if ((size_t)fd->pc2line.size + 3u > (size_t)INT32_MAX - (size_t)function_size || (size_t)fd->byte_code.size > (size_t)INT32_MAX - (size_t)(((size_t)function_size + (size_t)fd->pc2line.size + 3u) & ~(size_t)3u)) { JS_ThrowOutOfMemory(ctx); goto fail; } byte_code_offset = (function_size + (int)fd->pc2line.size + 3) & ~3;\n    function_size = byte_code_offset + fd->byte_code.size;",
+    )
+    text = replace_exact_lines(
+        text,
+        "    b->pc2line_buf = js_realloc(ctx, fd->pc2line.buf, fd->pc2line.size);\n"
+        "    if (!b->pc2line_buf)\n"
+        "        b->pc2line_buf = fd->pc2line.buf;\n"
+        "    b->pc2line_len = fd->pc2line.size;",
+        "    b->pc2line_len = fd->pc2line.size;\n"
+        "    if (fd->pc2line.size > 0) {\n"
+        "        b->pc2line_buf = b->byte_code_buf - fd->pc2line.size;\n"
+        "        memcpy(b->pc2line_buf, fd->pc2line.buf, fd->pc2line.size); } js_free(ctx, fd->pc2line.buf); fd->pc2line.buf = NULL;",
+    )
+    text = replace_exact_lines(
+        text,
+        "    js_free_rt(rt, b->pc2line_buf);\n    js_free_rt(rt, b->source);",
+        "    if (b->pc2line_buf && !(b->byte_code_buf && b->pc2line_buf + b->pc2line_len == b->byte_code_buf)) js_free_rt(rt, b->pc2line_buf);\n    js_func_free_source(rt, b->source, (size_t)b->source_len);",
     )
     text = replace_exact_lines(
         text,

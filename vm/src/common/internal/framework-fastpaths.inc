@@ -2447,15 +2447,9 @@ static no_inline int qjs_for_of_start_array_fast(JSContext *ctx, JSValue *sp, bo
     if (unlikely(!prs_next || (prs_next->flags & JS_PROP_TMASK) != JS_PROP_NORMAL))
         return 0;
 
-    enum_obj = JS_NewObjectProtoClass(ctx, ctx->class_proto[JS_CLASS_ARRAY_ITERATOR],
-                                      JS_CLASS_ARRAY_ITERATOR);
+    enum_obj = qjs_new_array_iterator_object(ctx, JS_CLASS_ARRAY_ITERATOR, &it);
     if (unlikely(JS_IsException(enum_obj)))
         return -1;
-    it = (JSArrayIteratorData *)js_malloc(ctx, sizeof(*it));
-    if (unlikely(!it)) {
-        JS_FreeValue(ctx, enum_obj);
-        return -1;
-    }
     it->obj = op1; /* transfer sp[-1] ownership without dup+free */
     it->kind = JS_ITERATOR_KIND_VALUE;
     it->idx = 0;
