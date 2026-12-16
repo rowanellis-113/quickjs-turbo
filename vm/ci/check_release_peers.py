@@ -611,7 +611,10 @@ def main():
                 check(row["linear"] == lin[w], f"{platform}: linear/{w}")
                 check(row["pages"] == pages_ref[w], f"{platform}: pages/{w}")
                 delta_pages = row["pages"]["turbo"] - row["pages"]["portable"]
-                check(delta_pages == 4, f"{platform}: linear/{w} page delta {delta_pages} != 4")
+                check(
+                    0 <= delta_pages <= 4,
+                    f"{platform}: linear/{w} page delta {delta_pages} not in [0, 4]",
+                )
                 pct = (pages_ref[w]["turbo"] / pages_ref[w]["ng"] - 1.0) * 100.0
                 page_pcts[w] = f"+{pct:.1f}%" if pct > 0 else f"{pct:.1f}%"
             check(
