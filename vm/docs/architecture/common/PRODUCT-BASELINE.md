@@ -1,4 +1,4 @@
-# QuickJS-Turbo Product Baseline · `v0.18.0-turbo.3` (`60cf9195` / `0a7deeb4`, 7 Fresh Cohorts + Carried-Forward macOS ARM64) · 2026-12-16
+# QuickJS-Turbo Product Baseline · `v0.18.0-turbo.3` (`60cf9195` / `0a7deeb4` / `b4f21ad4`, All 8 Platforms Fresh) · 2026-12-17
 
 ## Platform Summary
 
@@ -10,7 +10,7 @@
 | Windows x64 MSVC `/MT` (`60cf9195`) | 2,244.1 | 38.05 | 134.63 | 205.0 |
 | Windows x64 MinGW (`60cf9195`) | 2,321.8 | 36.24 | 127.93 | 205.6 |
 | macOS x86-64 *(`0a7deeb4`, Intel i5-7360U)* | 2,104.0 | 44.48 | 145.77 | 184.0 |
-| macOS ARM64 *(`4581f664` `t.2` carried forward, Apple M1)* | 3,462.1 | 21.57 | 78.74 | 163.5 |
+| macOS ARM64 *(`b4f21ad4`, Apple M1)* | 3,537.5 | 21.40 | 77.98 | 163.5 |
 | WebAssembly `wasm32` *(`60cf9195`, WASI / Node v24)* | 1,295.0 | 8,461.4 *(total)* | 163.85 *(JS-11)* | 95.2 *(linear)* |
 
 ## Linux x86-64 Same-Session Peers and Controls
@@ -53,7 +53,8 @@
   - **PR #41 (`a9755f2e`)**: Unified bidirectional `QBC\0` v2 lazy bytecode container, `QJS_BeginStartupGCWindow` / `QJS_EndStartupGCWindow`, and 8-backend alignment of React / React Native hot paths.
   - **PR #44 (`af242224`)**: Capsid `v0.6.1` memory-density & embedder-safety absorption (`QJS_SetImmutableSource`, `JS_WRITE_OBJ_SOURCE_OFFSETS`, `JS_WRITE_OBJ_INLINE_PC2LINE`, inline `JSArrayIteratorData`, `QJS_SetAllowDynamicCode`, `QJS_GetErrorSourceLocation`).
   - **PR #45 (`c05060af`)**: Bounded 8,192-atom prealloc cap, 1,024-atom paged `atom_pages`, zero-copy `pc2line` + inline owned-copy fallback, `col_num` stack parity, multi-entry APIs (`QJS_WriteLazyBytecodeEntries`, `QJS_RetainLazyImage`, `QJS_ReleaseLazyImage`, `QJS_NewLazyClosure`), and Apple Clang `always_inline` inline-property teardown helpers.
-- **7 Fresh Cohorts (`60cf9195` / Intel macOS `0a7deeb4`) + Carried-Forward macOS ARM64 (`4581f664`), Real-World 100 npm & 8-Platform `nsh_jscall` Receipts**: [BENCHMARK-turbo.3.md](../../benchmarks/turbo.3/BENCHMARK-turbo.3.md) · [realworld-npm100.md](../../benchmarks/turbo.3/realworld-npm100.md) · [AUDIT-SUMMARY-turbo.3.md](../../benchmarks/turbo.3/AUDIT-SUMMARY-turbo.3.md).
+- **Full 8-Platform, Real-World 100 npm & 8-Platform `nsh_jscall` Cohort Receipts** (`60cf9195` / Intel macOS `0a7deeb4` / Apple M1 `b4f21ad4`, pinned CPUs across all 8 platforms): [BENCHMARK-turbo.3.md](../../benchmarks/turbo.3/BENCHMARK-turbo.3.md) · [realworld-npm100.md](../../benchmarks/turbo.3/realworld-npm100.md) · [AUDIT-SUMMARY-turbo.3.md](../../benchmarks/turbo.3/AUDIT-SUMMARY-turbo.3.md).
+- **Apple M1 6-Role Peer & `nsh_jscall` Receipt** (`b4f21ad4`, P-core locked): [macos-arm64.md](../../benchmarks/turbo.3/macos-arm64.md) · [nsh-jscall-macos-arm64.md](../../benchmarks/turbo.3/nsh-jscall-macos-arm64.md) (V8-v7 `3,537.5` [`+2.08%` vs `t.2`, `density 3,530.6`, `111.5%` of Node `--jitless`, `1.91×` NG `0.18.0`], micro56 `21.40 ns/op` [`-0.67%` vs `t.2`, `1.42×` Node], JetStream-17 `77.98 ms` [`-0.95%` vs `t.2`, `12/17` wins vs `t.2`, `crypto` `-9.75%`, `Air` `-4.68%`, `pdfjs` `-3.29%`, `101.89%` of Node `--jitless`, `8/17` wins], `nsh_jscall` `54.33 ns/call` [**1.21×** NG], reactive/getter/mount **−27.4% to −40.3%** vs `NO_SL_FILTER`).
 - **Intel macOS x86-64 6-Role Peer & `nsh_jscall` Receipt** (`0a7deeb4`, MacBookPro14,1 Core i5-7360U): [macos-x86_64.md](../../benchmarks/turbo.3/macos-x86_64.md) · [nsh-jscall-macos-x86_64.md](../../benchmarks/turbo.3/nsh-jscall-macos-x86_64.md) (V8-v7 `2,104.0` [`density 2,113.7`, `95.6%` of Node `--jitless`, `2.07×` NG `0.18.0`], micro56 `44.48 ns/op`, JetStream-17 `145.77 ms` [`-0.05%` vs `t.2`, `Air` `-6.86%`, `lazy-collections` `-4.16%`, `acorn-wtb` `-3.72%`, `prettier-wtb` `-3.68%`, `5/17` faster than Node], `nsh_jscall` `98.01 ns/call` [`-0.87%` vs `t.2`, **1.38×** NG], reactive 1–3 **−13.1%** vs `NO_SL_FILTER`, **1.51×** NG).
 
 ### `v0.18.0-turbo.2` (`4581f664`, Hybrid GC Wave G1, Opt-In GUI Frame-Budget GC Scheduler Wave G1.5, Sanitizer CI Coverage & 2026-12-15 Audit Closures)

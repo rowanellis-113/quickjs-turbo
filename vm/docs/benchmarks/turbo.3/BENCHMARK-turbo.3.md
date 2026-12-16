@@ -1,6 +1,6 @@
 # v0.18.0-turbo.3 release benchmarks
 
-Measured December 16, 2026 on `v0.18.0-turbo.3` (`60cf9195`, pinned to official QuickJS-NG `0.18.0` @ `d7215b0ad3`) across all **eight** platforms — Linux x86-64, AWS Graviton2 Linux ARM64, Android `arm64-v8a` static Bionic (16 KiB `PT_LOAD`), Windows x64 MSVC `/MT`, Windows x64 MinGW GCC 13.1, Intel macOS x86-64, Apple Silicon macOS ARM64 (Apple M1), and WebAssembly `wasm32-wasi` (Node.js v24 WASI & Wasmtime v48.0.11) — plus the full 100-package Real-World npm corpus (Native Linux + WASI) and all 8 `nsh_jscall` cohorts. Whole-bundle compiler memory and Web Frameworks Orders carry forward their verified `v0.17.0-turbo.9` receipts under [`../turbo.9/`](../turbo.9/). All newly measured cohorts ran strictly sequentially on dedicated pinned CPU cores with zero concurrent build or benchmark contention. See [Audit & verification summary](AUDIT-SUMMARY-turbo.3.md) for the `v0.18.0-turbo.3` verification matrix.
+Measured December 16–17, 2026 on `v0.18.0-turbo.3` (`60cf9195` / `0a7deeb4` / `b4f21ad4`, pinned to official QuickJS-NG `0.18.0` @ `d7215b0ad3`) across all **eight** platforms — Linux x86-64, AWS Graviton2 Linux ARM64, Android `arm64-v8a` static Bionic (16 KiB `PT_LOAD`), Windows x64 MSVC `/MT`, Windows x64 MinGW GCC 13.1, Intel macOS x86-64, Apple Silicon macOS ARM64 (Apple M1), and WebAssembly `wasm32-wasi` (Node.js v24 WASI & Wasmtime v48.0.11) — plus the full 100-package Real-World npm corpus (Native Linux + WASI) and all 8 `nsh_jscall` cohorts. Whole-bundle compiler memory and Web Frameworks Orders carry forward their verified `v0.17.0-turbo.9` receipts under [`../turbo.9/`](../turbo.9/). All eight platform cohorts ran strictly sequentially on dedicated pinned CPU cores with zero concurrent build or benchmark contention. See [Audit & verification summary](AUDIT-SUMMARY-turbo.3.md) for the `v0.18.0-turbo.3` verification matrix.
 
 | Platform | V8-v7 score ↑ | micro56 ns/op ↓ | JetStream-17 body ms ↓ | V8 peak MiB ↓ |
 | --- | ---: | ---: | ---: | ---: |
@@ -10,7 +10,7 @@ Measured December 16, 2026 on `v0.18.0-turbo.3` (`60cf9195`, pinned to official 
 | Windows x64 MSVC `/MT` (`60cf9195`) | 2,244.1 | 38.05 | 134.63 | 205.0 |
 | Windows x64 MinGW (`60cf9195`) | 2,321.8 | 36.24 | 127.93 | 205.6 |
 | macOS x86-64 *(`0a7deeb4`, Intel i5-7360U)* | 2,104.0 | 44.48 | 145.77 | 184.0 |
-| macOS ARM64 *(`4581f664` `t.2` carried forward, Apple M1)* | 3,462.1 | 21.57 | 78.74 | 163.5 |
+| macOS ARM64 *(`b4f21ad4`, Apple M1)* | 3,537.5 | 21.40 | 77.98 | 163.5 |
 | WebAssembly `wasm32` *(`60cf9195`, WASI / Node v24 V8 TurboFan; JetStream-11; linear peak)* | 1,295.0 | 8,461.4 *(total)* | 163.85 *(JS-11)* | 95.2 *(linear)* |
 
 ## Same-host peers on Linux x86-64
@@ -28,7 +28,7 @@ On Linux x86-64 (`60cf9195`), `v0.18.0-turbo.3` scored **2,433.0** on V8-v7 (**1
 
 ## Change since v0.18.0-turbo.2
 
-Same-session comparisons against `v0.18.0-turbo.2` (`4581f664`). Positive V8-v7 changes and negative latency/time changes indicate improvements (`-0.60% to +0.98%` JetStream-17 across all 5 freshly measured desktop/server cohorts at `60cf9195` / `0a7deeb4`; Android JetStream-17 `-2.74%` and `WASM32_TURBO` V8-v7 `+1.57% / +1.63%`):
+Same-session comparisons against `v0.18.0-turbo.2` (`4581f664` / `04dc9686`). Positive V8-v7 changes and negative latency/time changes indicate improvements (`-0.95% to +0.98%` JetStream-17 across all 6 freshly measured desktop/server cohorts at `60cf9195` / `0a7deeb4` / `b4f21ad4`; Android JetStream-17 `-2.74%` and `WASM32_TURBO` V8-v7 `+1.57% / +1.63%`):
 
 | Platform | V8-v7 score ↑ | micro56 time ↓ | JetStream-17 body time ↓ | JetStream wins vs t.2 |
 | --- | ---: | ---: | ---: | ---: |
@@ -37,6 +37,7 @@ Same-session comparisons against `v0.18.0-turbo.2` (`4581f664`). Positive V8-v7 
 | Windows x64 MSVC `/MT` (`60cf9195`) | -0.90% | -0.19% | +0.98% | 3/17 |
 | Windows x64 MinGW (`60cf9195`) | -0.31% | -0.13% | +0.33% | 8/17 |
 | macOS x86-64 (`0a7deeb4`, Intel i5-7360U) | -0.24% | +0.25% | -0.05% | 7/17 |
+| macOS ARM64 (`b4f21ad4`, Apple M1) | +2.08% | -0.67% | -0.95% | 12/17 |
 
 ## C→JS Root `JS_Call` Microbenchmark (`nsh_jscall`, All 8 Platforms)
 
@@ -51,7 +52,7 @@ Measures fine-grained reactive JSX / host-driven `JS_Call` hotspots (`leaf_floor
 | Windows x64 MinGW (`WIN_X86_64`) | **87.99** | 88.46 | 125.14 | **-0.53%** | **1.42×** | [md](nsh-jscall-win64-mingw.md) · [json](nsh-jscall-win64-mingw.json) |
 | WebAssembly WASI (Wasmtime 48, `WASM32_TURBO`) | **155.16** | — | 162.39 | — | **1.05×** | [md](nsh-jscall-wasm32-wasi.md) · [json](nsh-jscall-wasm32-wasi.json) |
 | macOS x86-64 (`MACOS_X86_64`, Intel i5-7360U, `0a7deeb4`) | **98.01** | 98.87 | 135.33 | **-0.87%** | **1.38×** | [md](nsh-jscall-macos-x86_64.md) · [json](nsh-jscall-macos-x86_64.json) |
-| macOS ARM64 *(`4581f664` `t.2` carried forward, Apple M1)* | **53.80** | — *(carried forward)* | 65.88 | — | **1.22×** | [md](nsh-jscall-macos-arm64.md) · [json](nsh-jscall-macos-arm64.json) |
+| macOS ARM64 (`MACOS_ARM64`, Apple M1, `b4f21ad4`) | **54.33** | 53.86 | 65.71 | **+0.87%** | **1.21×** | [md](nsh-jscall-macos-arm64.md) · [json](nsh-jscall-macos-arm64.json) |
 
 Key drivers of the `v0.18.0-turbo.3` release:
 - **Unified QBC v2 Lazy Bytecode & 8-Backend React/RN Fast Paths (#41, #45)**: Bidirectional `QBC\0` v2 container (`QJS_WriteLazyBytecode`, `QJS_WriteLazyBytecodeEntries`, `QJS_ReadLazyBytecode`, `QJS_RetainLazyImage`, `QJS_ReleaseLazyImage`, `QJS_NewLazyClosure`), 8,192-atom prealloc cap, 1,024-atom paged `atom_pages`, zero-copy `pc2line` + `col_num` stack parity (`0.57 ms` vs `2.88 ms` legacy `.qbc` [**5.03×**] & `-61.3%` boot heap on a 1,000-module / 33k-atom bundle), cold-start GC windows, and 8-backend alignment (`WASM32_TURBO` V8-v7 **+1.57% / +1.63%**, Android JetStream-17 **-2.74%**, Linux x86-64/ARM64 JetStream-17 **-0.59% / -0.57%**).

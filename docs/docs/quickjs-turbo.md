@@ -57,10 +57,10 @@ cmake --build build/turbo --parallel
 | Windows x64 MSVC `/MT` (`60cf9195`) | 2,244.1 | 38.05 | 134.63 | 205.0 |
 | Windows x64 MinGW (`60cf9195`) | 2,321.8 | 36.24 | 127.93 | 205.6 |
 | macOS x86-64 *(`0a7deeb4`, Intel i5-7360U)* | 2,104.0 | 44.48 | 145.77 | 184.0 |
-| macOS ARM64 *(`4581f664` `t.2` carried forward, Apple M1)* | 3,462.1 | 21.57 | 78.74 | 163.5 |
+| macOS ARM64 *(`b4f21ad4`, Apple M1)* | 3,537.5 | 21.40 | 77.98 | 163.5 |
 | WebAssembly `wasm32` *(`60cf9195`, Node v24 WASI)* | 1,295.0 | 8,461.4 *(total)* | 163.85 *(JS-11)* | 95.2 *(linear)* |
 
-Measured Dec 16, 2026 on pinned CPUs across all 8 platforms (`60cf9195`): Apple M1 macOS ARM64 V8-v7 hits **3,462.1** (**109.0%** of Node `--jitless`, **1.88×** NG `0.18.0`, JetStream-17 **78.74 ms** vs Node `79.40 ms`); Linux x86-64 reaches **2,433.0** (**105.4%** of Node, **2.09×** NG) and JetStream-17 **124.08 ms**; Linux ARM64 hits **1,368.3** (**99.6%** of Node); Windows x64 MinGW reaches **2,321.8** (**97.4%** of Node); `WASM32_TURBO` hits **1,295.0 / 1,059.0** (Node v24 / Wasmtime 48, `1.41×` NG); and Real-World 100 npm hits **31.75 ms** native (**1.40×** NG, 100/100 verified).
+Measured Dec 16–17, 2026 on pinned CPUs across all 8 platforms (`60cf9195` / `0a7deeb4` / `b4f21ad4`): Apple M1 macOS ARM64 V8-v7 hits **3,537.5** (**111.5%** of Node `--jitless`, **1.91×** NG `0.18.0`, JetStream-17 **77.98 ms** vs Node `79.45 ms`); Linux x86-64 reaches **2,433.0** (**105.4%** of Node, **2.09×** NG) and JetStream-17 **124.08 ms**; Linux ARM64 hits **1,368.3** (**99.6%** of Node); Windows x64 MinGW reaches **2,321.8** (**97.4%** of Node); `WASM32_TURBO` hits **1,295.0 / 1,059.0** (Node v24 / Wasmtime 48, `1.41×` NG); and Real-World 100 npm hits **31.75 ms** native (**1.40×** NG, 100/100 verified).
 
 ## WebAssembly (`WASM32_TURBO`)
 
