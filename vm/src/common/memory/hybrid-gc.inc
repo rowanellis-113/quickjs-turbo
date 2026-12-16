@@ -632,7 +632,7 @@ static uint32_t js_hybrid_drain_deferred_free(JSRuntime *rt, uint32_t max_steps)
             rt->hybrid_deferred_free_count--;
         if (max_steps > 0) {
             budget = (drained < max_steps) ? (max_steps - drained) : 1u;
-            defer_cap = UINT32_MAX;
+            defer_cap = rt->hybrid_max_deferred_objs;
         }
         drained += js_hybrid_free_unlinked_loop(rt, node, budget, defer_cap);
         if (max_steps > 0 && drained >= max_steps)

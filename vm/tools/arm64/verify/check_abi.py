@@ -84,7 +84,8 @@ def main():
     if len(stack) != 1 or "RWE" in stack[0] or "RW " not in stack[0]:
         raise ValueError("Missing nonexecutable GNU stack")
     compiler = layout["compiler"]
-    rejected = subprocess.run(
+    bti_obj = output / "branch-protected-call-abi.o"
+    hardened = subprocess.run(
         [
             compiler,
             "-mbranch-protection=standard",
@@ -93,14 +94,16 @@ def main():
             "-c",
             str(source / "asm/arm64/linux/call-abi.S"),
             "-o",
-            str(output / "unsupported-hardening.o"),
+            str(bti_obj),
         ],
         capture_output=True,
         text=True,
     )
-    if rejected.returncode != 1 or "requires a baseline without BTI/PAC" not in rejected.stderr:
-        raise ValueError("Unqualified hardening configuration was not rejected")
-    (output / "hardening-rejection.txt").write_text(rejected.stderr)
+    if hardened.returncode != 0:
+        raise ValueError("BTI/PAC hardening build failed: " + hardened.stderr)
+    notes = subprocess.check_output([str(a.readelf), "-nW", bti_obj], text=True)
+    if "BTI" not in notes or "PAC" not in notes:
+        raise ValueError("Missing AArch64 BTI/PAC GNU property note in call-abi.S: " + notes)
     result = dict(
         status="passed-aarch64-standard-call-foundation",
         native_vm=False,
@@ -113,7 +116,7 @@ def main():
         full_fde_coverage=coverage,
         pie=True,
         nonexecutable_stack=True,
-        unsupported_hardening_rejected=True,
+        bti_pac_supported=True,
     )
     (output / "CHECK.json").write_text(json.dumps(result, indent=2) + "\n")
     print("AARCH64_ABI_ELF_OK functions=6 full-FDE PIE NX; not a native VM")

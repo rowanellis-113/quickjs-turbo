@@ -6,11 +6,29 @@
 #if QJS_AARCH64_SIZE_JSValue != 16 || QJS_AARCH64_OFF_JSValue_tag != 8
 #error Unsupported measured JSValue ABI
 #endif
-#if (defined(__ARM_FEATURE_BTI_DEFAULT) && __ARM_FEATURE_BTI_DEFAULT) || (defined(__ARM_FEATURE_PAC_DEFAULT) && __ARM_FEATURE_PAC_DEFAULT)
-#error The current AArch64 foundation requires a baseline without BTI/PAC
-#endif
 #include "asm/arm64/common/call-frame.inc"
 .text
+.macro QJS_AARCH64_BTI_PAC_ENTER
+#if defined(__ARM_FEATURE_PAC_DEFAULT) && (__ARM_FEATURE_PAC_DEFAULT & 2)
+    hint #27
+.cfi_b_key_frame
+.cfi_negate_ra_state
+#elif defined(__ARM_FEATURE_PAC_DEFAULT) && (__ARM_FEATURE_PAC_DEFAULT & 1)
+    hint #25
+.cfi_negate_ra_state
+#elif defined(__ARM_FEATURE_BTI_DEFAULT) && __ARM_FEATURE_BTI_DEFAULT
+    hint #34
+#endif
+.endm
+.macro QJS_AARCH64_PAC_LEAVE
+#if defined(__ARM_FEATURE_PAC_DEFAULT) && (__ARM_FEATURE_PAC_DEFAULT & 2)
+    hint #31
+.cfi_negate_ra_state
+#elif defined(__ARM_FEATURE_PAC_DEFAULT) && (__ARM_FEATURE_PAC_DEFAULT & 1)
+    hint #29
+.cfi_negate_ra_state
+#endif
+.endm
 .macro QJS_AARCH64_FRAME_SAVED
 .cfi_def_cfa_offset 16
 .cfi_offset 29, -16
@@ -23,6 +41,7 @@
 .cfi_restore 29
 .cfi_restore 30
 .cfi_def_cfa sp, 0
+    QJS_AARCH64_PAC_LEAVE
 .endm
 .macro QJS_FUNCTION_BEGIN name
 .p2align 2
@@ -31,6 +50,7 @@
 .type \name, %function
 \name:
 .cfi_startproc
+    QJS_AARCH64_BTI_PAC_ENTER
     QJS_AARCH64_FRAME_ENTER
 .endm
 .macro QJS_FUNCTION_END name
@@ -87,6 +107,7 @@
 .type qjs_aarch64_call_internal, %function
 qjs_aarch64_call_internal:
 .cfi_startproc
+    QJS_AARCH64_BTI_PAC_ENTER
     sub sp, sp, #32
 .cfi_def_cfa_offset 32
     stp x29, x30, [sp, #16]
@@ -114,6 +135,7 @@ qjs_aarch64_call_internal:
 .cfi_restore 29
 .cfi_restore 30
 .cfi_def_cfa sp, 0
+    QJS_AARCH64_PAC_LEAVE
     ret
 .cfi_endproc
 .global qjs_aarch64_call_internal_end
@@ -121,3 +143,6 @@ qjs_aarch64_call_internal:
 qjs_aarch64_call_internal_end:
 .size qjs_aarch64_call_internal, .-qjs_aarch64_call_internal
 .section .note.GNU-stack,"",%progbits
+#if defined(__ELF__)
+#include "asm/arm64/linux/bti-pac-note.inc"
+#endif

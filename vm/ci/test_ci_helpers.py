@@ -1808,7 +1808,11 @@ class DockerBenchEnvTests(unittest.TestCase):
         qjs_cfg_in = (repo_root / "vm/cmake/common/qjsConfig.cmake.in").read_text(encoding="utf-8")
         self.assertIn("find_dependency(Threads)", qjs_cfg_in)
         self.assertIn("qjsTargets.cmake", qjs_cfg_in)
-        self.assertIn("-c -o /work/app.c /work/app.js", readme)
+        self.assertIn("-o /work/app.c /work/app.js", readme)
+        self.assertNotIn("-c -o /work/app.c", readme)
+        dockerfile_text = (repo_root / "vm/docker/Dockerfile").read_text(encoding="utf-8")
+        self.assertIn("-o /work/app.c /work/app.js", dockerfile_text)
+        self.assertNotIn("-c -o /work/app.c", dockerfile_text)
         cmake_bin = shutil.which("cmake")
         if cmake_bin:
             with tempfile.TemporaryDirectory() as tmp:

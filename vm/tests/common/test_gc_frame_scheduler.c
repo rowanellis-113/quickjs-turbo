@@ -55,6 +55,14 @@ static int32_t eval_int32(JSContext *ctx, const char *code, const char *filename
     return out;
 }
 
+static bool fast_rc_active(JSRuntime *rt)
+{
+    QJSTurboInfo info = {0};
+    assert(QJS_GetTurboInfo(rt, &info) == 0);
+    return info.hybrid_gc_compiled && !getenv("QJS_DISABLE_HYBRID_GC") &&
+           !getenv("QJS_DISABLE_FAST_RC");
+}
+
 static void test_api_validation_and_null_safety(void)
 {
     QJSGCSchedulerConfig cfg;
@@ -85,10 +93,14 @@ static void test_api_validation_and_null_safety(void)
     bad.reserved[1] = 2;
     assert(QJS_SetGCScheduler(rt, &bad) < 0);
 
-    /* struct_size == 0 is accepted for exact header-matched callers. */
+    /* struct_size == 0 is accepted for exact header-matched callers when Fast RC is active,
+     * and rejected (< 0) when Hybrid GC / Fast RC is disabled (QJT-1216-02). */
     cfg.struct_size = 0;
     cfg.sync_free_budget = 256;
-    assert(QJS_SetGCScheduler(rt, &cfg) == 0);
+    if (fast_rc_active(rt))
+        assert(QJS_SetGCScheduler(rt, &cfg) == 0);
+    else
+        assert(QJS_SetGCScheduler(rt, &cfg) < 0);
 
     /* Resetting sync_free_budget = 0 succeeds cleanly. */
     QJS_GCSchedulerConfigInit(&cfg);
@@ -112,7 +124,10 @@ static void test_s1_subtree_peak_shaving_and_readonly_mem_usage(void)
     QJS_GCSchedulerConfigInit(&cfg);
     cfg.sync_free_budget = 128;
     cfg.max_deferred_objs = 65536;
-    assert(QJS_SetGCScheduler(rt, &cfg) == 0);
+    if (fast_rc_active(rt))
+        assert(QJS_SetGCScheduler(rt, &cfg) == 0);
+    else
+        assert(QJS_SetGCScheduler(rt, &cfg) < 0);
 
     /* Build a wide + deep pure-JS component tree (objects, arrays, closures). */
     int32_t built = eval_int32(ctx,
@@ -268,7 +283,10 @@ static void test_g1_5_2_non_deferral_whitelist_and_weakrefs(void)
     QJSGCSchedulerConfig cfg;
     QJS_GCSchedulerConfigInit(&cfg);
     cfg.sync_free_budget = 64;
-    assert(QJS_SetGCScheduler(rt, &cfg) == 0);
+    if (fast_rc_active(rt))
+        assert(QJS_SetGCScheduler(rt, &cfg) == 0);
+    else
+        assert(QJS_SetGCScheduler(rt, &cfg) < 0);
 
     /* Direct shallow drop of custom C handle + ArrayBuffer alias must finalize synchronously. */
     assert(eval_int32(ctx,
@@ -356,7 +374,10 @@ static void test_g1_5_2_free_context_drains_deferred_before_decref(void)
     QJSGCSchedulerConfig cfg;
     QJS_GCSchedulerConfigInit(&cfg);
     cfg.sync_free_budget = 32;
-    assert(QJS_SetGCScheduler(rt, &cfg) == 0);
+    if (fast_rc_active(rt))
+        assert(QJS_SetGCScheduler(rt, &cfg) == 0);
+    else
+        assert(QJS_SetGCScheduler(rt, &cfg) < 0);
 
     assert(eval_int32(ctx,
                       "{"
@@ -400,7 +421,10 @@ static void test_s2_in_frame_suppression_and_cold_start_ema_guard(void)
     QJSGCSchedulerConfig cfg;
     QJS_GCSchedulerConfigInit(&cfg);
     cfg.sync_free_budget = 128;
-    assert(QJS_SetGCScheduler(rt, &cfg) == 0);
+    if (fast_rc_active(rt))
+        assert(QJS_SetGCScheduler(rt, &cfg) == 0);
+    else
+        assert(QJS_SetGCScheduler(rt, &cfg) < 0);
 
     /* Enter latency-critical GUI render frame: suppress Full GC escalation. */
     QJS_SetGCFrameMode(rt, 1);
@@ -554,7 +578,10 @@ static void test_gate_a2_deferred_memory_usage_accounting_parity(void)
     QJSGCSchedulerConfig cfg;
     QJS_GCSchedulerConfigInit(&cfg);
     cfg.sync_free_budget = 64;
-    assert(QJS_SetGCScheduler(rt, &cfg) == 0);
+    if (fast_rc_active(rt))
+        assert(QJS_SetGCScheduler(rt, &cfg) == 0);
+    else
+        assert(QJS_SetGCScheduler(rt, &cfg) < 0);
 
     /* Mix inline-property objects, closures with inline var_refs, arrays, and dictionary shapes. */
     assert(eval_int32(ctx,
@@ -668,6 +695,148 @@ static void test_gate_b1_reentrant_config_rejected_in_finalizer(void)
     JS_FreeRuntime(rt);
 }
 
+/* --- Test 9 (QJT-1216-01): Lowering max_deferred_objs & idle slices must respect queue cap --- */
+static void test_qjt_1216_01_lower_max_deferred_objs_and_idle_cap(void)
+{
+#ifdef FORCE_GC_AT_MALLOC
+    return;
+#else
+    JSRuntime *rt = JS_NewRuntime();
+    assert(rt != NULL);
+    JSContext *ctx = JS_NewContext(rt);
+    assert(ctx != NULL);
+
+    if (!fast_rc_active(rt)) {
+        JS_FreeContext(ctx);
+        JS_FreeRuntime(rt);
+        return;
+    }
+
+    QJSGCSchedulerConfig cfg;
+    QJS_GCSchedulerConfigInit(&cfg);
+    cfg.sync_free_budget = 1;
+    cfg.max_deferred_objs = 10000;
+    assert(QJS_SetGCScheduler(rt, &cfg) == 0);
+
+    /* Construct 200 wide-fanout parent arrays, each owning 8 child objects (1,800 dead objects),
+     * then drop root so ~200 parent containers sit in hybrid_deferred_free_stack. */
+    assert(eval_int32(ctx,
+                      "{\n"
+                      "  const roots = [];\n"
+                      "  for (let i = 0; i < 200; i++) {\n"
+                      "    const p = [];\n"
+                      "    for (let j = 0; j < 8; j++) p.push({ i, j });\n"
+                      "    roots.push(p);\n"
+                      "  }\n"
+                      "  globalThis.__wide = roots;\n"
+                      "}\n"
+                      "globalThis.__wide = null;\n"
+                      "1;\n",
+                      "qjt_1216_01_wide.js") == 1);
+
+    JSMemoryUsage mem_before = {0}, mem_after_lower = {0}, mem_after_drain = {0};
+    JS_ComputeMemoryUsage(rt, &mem_before);
+
+    /* Lower max_deferred_objs to 10 (keeping sync_free_budget = 1): excess parents must be freed
+     * synchronously along with their children rather than re-expanding deferred_free_stack. */
+    cfg.max_deferred_objs = 10;
+    assert(QJS_SetGCScheduler(rt, &cfg) == 0);
+    JS_ComputeMemoryUsage(rt, &mem_after_lower);
+
+    /* Bounded idle slice must continue shrinking remaining dead objects, never inflating queue. */
+    (void)QJS_RunGCIdle(rt, 1);
+    JSMemoryUsage mem_after_slice = {0};
+    JS_ComputeMemoryUsage(rt, &mem_after_slice);
+    assert(mem_after_slice.obj_count <= mem_after_lower.obj_count);
+
+    assert(QJS_RunGCIdle(rt, 0) == QJS_GC_IDLE_DONE);
+    JS_ComputeMemoryUsage(rt, &mem_after_drain);
+
+    /* At most 10 deferred parent arrays (each holding 8 child objects => <= 90 objects total)
+     * may remain queued after lowering max_deferred_objs to 10 (previously 1,610 remained!). */
+    assert(mem_before.obj_count > mem_after_drain.obj_count + 1000);
+    assert(mem_after_lower.obj_count <= mem_after_drain.obj_count + 90);
+
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
+#endif
+}
+
+/* --- Test 10 (QJT-1216-02): Disabled hybrid_gc rejects budget > 0 & resets symmetrically --- */
+static void test_qjt_1216_02_disabled_hybrid_gc_and_symmetric_toggle(void)
+{
+#ifdef FORCE_GC_AT_MALLOC
+    return;
+#else
+    JSRuntime *rt = JS_NewRuntime();
+    assert(rt != NULL);
+    JSContext *ctx = JS_NewContext(rt);
+    assert(ctx != NULL);
+
+    if (!fast_rc_active(rt)) {
+        JS_FreeContext(ctx);
+        JS_FreeRuntime(rt);
+        return;
+    }
+
+    QJSGCSchedulerConfig cfg, zero_cfg;
+    QJS_GCSchedulerConfigInit(&cfg);
+    QJS_GCSchedulerConfigInit(&zero_cfg);
+    cfg.sync_free_budget = 64;
+    cfg.max_deferred_objs = 1024;
+    assert(QJS_SetGCScheduler(rt, &cfg) == 0);
+    QJS_SetGCFrameMode(rt, 1);
+
+    /* Disabling hybrid_gc must reset scheduler settings symmetrically and reject budget > 0. */
+    QJSTurboOptions topts;
+    QJS_TurboOptionsInit(&topts);
+    topts.hybrid_gc = QJS_TURBO_OFF;
+    assert(JS_SetRuntimeTurboOptions(rt, &topts) == 0);
+
+    assert(QJS_SetGCScheduler(rt, &cfg) < 0);
+    assert(QJS_SetGCScheduler(rt, &zero_cfg) == 0);
+
+    /* Re-enabling hybrid_gc must start with sync_free_budget == 0 (symmetric with in_frame == 0):
+     * dropping a large tree must free synchronously without queueing deferred objects. */
+    topts.hybrid_gc = QJS_TURBO_ON;
+    assert(JS_SetRuntimeTurboOptions(rt, &topts) == 0);
+
+    assert(eval_int32(ctx,
+                      "{\n"
+                      "  const arr = [];\n"
+                      "  for (let i = 0; i < 2000; i++) arr.push({ a: i, b: [i] });\n"
+                      "  globalThis.__sym = arr;\n"
+                      "}\n"
+                      "globalThis.__sym = null;\n"
+                      "1;\n",
+                      "qjt_1216_02_sym.js") == 1);
+    JSMemoryUsage mem_before_idle = {0}, mem_after_idle = {0};
+    JS_ComputeMemoryUsage(rt, &mem_before_idle);
+    assert(QJS_RunGCIdle(rt, 0) == QJS_GC_IDLE_DONE);
+    JS_ComputeMemoryUsage(rt, &mem_after_idle);
+    assert(mem_before_idle.obj_count == mem_after_idle.obj_count);
+
+    /* Re-enabling scheduler explicitly after hybrid_gc=ON succeeds and defers again. */
+    assert(QJS_SetGCScheduler(rt, &cfg) == 0);
+    assert(eval_int32(ctx,
+                      "{\n"
+                      "  const arr = [];\n"
+                      "  for (let i = 0; i < 2000; i++) arr.push({ a: i, b: [i] });\n"
+                      "  globalThis.__sym2 = arr;\n"
+                      "}\n"
+                      "globalThis.__sym2 = null;\n"
+                      "1;\n",
+                      "qjt_1216_02_rearm.js") == 1);
+    JS_ComputeMemoryUsage(rt, &mem_before_idle);
+    assert(QJS_RunGCIdle(rt, 0) == QJS_GC_IDLE_DONE);
+    JS_ComputeMemoryUsage(rt, &mem_after_idle);
+    assert(mem_before_idle.obj_count > mem_after_idle.obj_count + 500);
+
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
+#endif
+}
+
 int main(void)
 {
     test_api_validation_and_null_safety();
@@ -678,6 +847,8 @@ int main(void)
     test_gate_a1_in_frame_tight_limit_no_false_oom();
     test_gate_a2_deferred_memory_usage_accounting_parity();
     test_gate_b1_reentrant_config_rejected_in_finalizer();
+    test_qjt_1216_01_lower_max_deferred_objs_and_idle_cap();
+    test_qjt_1216_02_disabled_hybrid_gc_and_symmetric_toggle();
     printf("GC_FRAME_SCHEDULER_PASS\n");
     return 0;
 }
