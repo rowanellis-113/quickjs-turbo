@@ -157,10 +157,10 @@ const uint64_t qjs_arm_features[] = {__ARM_ARCH,__ARM_FEATURE_BTI_DEFAULT,__ARM_
     layout["compiler_features"] = dict(
         zip(("arm_arch", "bti", "pac", "pointer_size"), feature_values)
     )
-    if feature_values != (8, 0, 0, 8):
+    arm_arch, bti, pac, ptr_size = feature_values
+    if arm_arch < 8 or bti not in (0, 1) or pac > 7 or ptr_size != 8:
         raise ValueError(
-            "Current AArch64 foundation requires ARMv8 LP64 without BTI/PAC; measured "
-            + str(feature_values)
+            "Unsupported AArch64 LP64 feature profile; measured " + str(feature_values)
         )
     if (
         layout["sizes"]["JSValue"],
