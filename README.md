@@ -234,7 +234,7 @@ Independent drop-in benchmarks on **5 open-source Rust + QuickJS projects** (pro
 ## Highlights
 
 - **No JIT required, `0 RWX` by default** — Native assembly register VMs with DWARF CFI, Win64 SEH, and CET-IBT.
-- **Lean Memory** — Shared source slabs and hybrid GC keep peak memory ~3× below Node.
+- **Lean Memory & Smooth GUI GC** — Shared/immutable `.rodata` source slabs, unified **QBC v2** lazy `mmap` bytecode (`5×` faster cold load, `-61%` boot heap), Hybrid GC, and opt-in GUI frame-budget GC scheduling keep peak memory ~3× below Node with 0 dropped frames.
 - **Developer Experience** — Drop-in `quickjs.h` ABI, built-in Chrome DevTools (CDP), and 10 prebuilt SDKs.
 - **Low-Coupling Upstream Sync** — All Turbo code stays in `vm/` over unmodified QuickJS-NG root files.
 

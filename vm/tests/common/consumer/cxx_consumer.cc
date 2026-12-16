@@ -3,6 +3,7 @@
 #ifdef NDEBUG
 #undef NDEBUG
 #endif
+#include "quickjs-turbo.h"
 #include "quickjs.h"
 #include <cassert>
 #include <cstdint>
@@ -150,6 +151,44 @@ int main()
     assert(interrupt_state.calls >= 1);
 
     JS_FreeValue(ctx.get(), global);
+
+    /* Smoke-test v0.18.0-turbo.3 additive C++11 SDK symbols (QBC v2 & dynamic-code guard). */
+    {
+        assert(QJS_GetAllowDynamicCode(ctx.get()) == true);
+        QJS_SetAllowDynamicCode(ctx.get(), false);
+        assert(QJS_GetAllowDynamicCode(ctx.get()) == false);
+        JSValue blocked =
+            JS_Eval(ctx.get(), "eval('1+1')", 11, "dyn_guard.js", JS_EVAL_TYPE_GLOBAL);
+        assert(JS_IsException(blocked));
+        JSValue b_exc = JS_GetException(ctx.get());
+        JSValue err_fn = JS_UNDEFINED;
+        int err_line = 0, err_col = 0;
+        QJS_GetErrorSourceLocation(ctx.get(), b_exc, &err_fn, &err_line, &err_col);
+        JS_FreeValue(ctx.get(), err_fn);
+        JS_FreeValue(ctx.get(), b_exc);
+        QJS_SetAllowDynamicCode(ctx.get(), true);
+        assert(QJS_GetAllowDynamicCode(ctx.get()) == true);
+
+        const char *lazy_src = "function add(x){return x+1;} add(41);";
+        JSValue compiled = JS_Eval(ctx.get(), lazy_src, std::strlen(lazy_src), "cxx_lazy.js",
+                                   JS_EVAL_TYPE_GLOBAL | JS_EVAL_FLAG_COMPILE_ONLY);
+        assert(!JS_IsException(compiled));
+        size_t qbc_len = 0;
+        uint8_t *qbc_buf = QJS_WriteLazyBytecode(ctx.get(), &qbc_len, compiled, 0);
+        assert(qbc_buf != nullptr && qbc_len > 0);
+        JS_FreeValue(ctx.get(), compiled);
+
+        JSValue lazy_root = QJS_ReadLazyBytecode(ctx.get(), qbc_buf, qbc_len, nullptr, nullptr, 0);
+        assert(!JS_IsException(lazy_root));
+        JSValue lazy_res = JS_EvalFunction(ctx.get(), lazy_root);
+        assert(!JS_IsException(lazy_res));
+        int32_t lazy_out = 0;
+        assert(JS_ToInt32(ctx.get(), &lazy_out, lazy_res) == 0 && lazy_out == 42);
+        JS_FreeValue(ctx.get(), lazy_res);
+        JS_RunGC(rt.get());
+        js_free(ctx.get(), qbc_buf);
+    }
+
     JS_RunGC(rt.get());
 
     JSMemoryUsage usage;

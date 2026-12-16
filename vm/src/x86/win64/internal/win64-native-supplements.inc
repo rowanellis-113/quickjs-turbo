@@ -4547,7 +4547,8 @@ int JS_FrameVarargsConstructCall(JSFrameRegisterState *state)
         callee->is_exotic)
         return -1;
     JSFunctionBytecode *b = callee->u.func.function_bytecode;
-    if (b->is_derived_class_constructor || b->func_kind != JS_FUNC_NORMAL || b->realm != ctx)
+    if (!b->byte_code_buf || b->is_derived_class_constructor || b->func_kind != JS_FUNC_NORMAL ||
+        b->realm != ctx)
         return -1;
     if (!FRAME_KIND(b) && !js_frame_win64_admit(b))
         FRAME_KIND(b) = 2;
@@ -4744,6 +4745,10 @@ int JS_FrameVarargsConstructCall(JSFrameRegisterState *state)
                 return -1;
             }
             init_b = init_fn->u.func.function_bytecode;
+            if (!init_b->byte_code_buf) {
+                m->tier = 0;
+                return -1;
+            }
             if (!FRAME_KIND(init_b) && !js_frame_win64_admit(init_b))
                 FRAME_KIND(init_b) = 2;
             if (init_b->realm != ctx || !(FRAME_KIND(init_b) & 1) ||

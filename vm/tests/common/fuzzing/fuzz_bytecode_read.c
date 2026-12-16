@@ -161,32 +161,40 @@ int main(int argc, char **argv)
         }
     }
 
-    /* Seed with a valid serialized bytecode blob, then mutate systematically. */
-    uint8_t *seed_bc = NULL;
-    size_t seed_len = 0;
+    /* Seed with valid legacy, inline-pc2line, and QBC v2 bytecode blobs, then mutate. */
+    uint8_t *seeds[3] = {NULL, NULL, NULL};
+    size_t seed_lens[3] = {0, 0, 0};
     {
         JSRuntime *rt = JS_NewRuntime();
         JSContext *ctx = JS_NewContext(rt);
         static const char sample[] = "function f(a){return a+1;} f(41);";
         JSValue fn = JS_Eval(ctx, sample, sizeof(sample) - 1, "seed.js",
                              JS_EVAL_TYPE_GLOBAL | JS_EVAL_FLAG_COMPILE_ONLY);
-        uint8_t *bc = JS_WriteObject(ctx, &seed_len, fn, JS_WRITE_OBJ_BYTECODE);
+        uint8_t *bc0 = JS_WriteObject(ctx, &seed_lens[0], fn, JS_WRITE_OBJ_BYTECODE);
+        uint8_t *bc1 = JS_WriteObject(ctx, &seed_lens[1], fn,
+                                      JS_WRITE_OBJ_BYTECODE | JS_WRITE_OBJ_INLINE_PC2LINE);
+        uint8_t *bc2 = QJS_WriteLazyBytecode(ctx, &seed_lens[2], fn, 0);
         JS_FreeValue(ctx, fn);
-        seed_bc = (uint8_t *)malloc(seed_len);
-        STAB_CHECK(seed_bc && bc);
-        memcpy(seed_bc, bc, seed_len);
-        js_free(ctx, bc);
+        uint8_t *raw[3] = {bc0, bc1, bc2};
+        for (int s = 0; s < 3; ++s) {
+            STAB_CHECK(raw[s] && seed_lens[s] > 0);
+            seeds[s] = (uint8_t *)malloc(seed_lens[s]);
+            STAB_CHECK(seeds[s] != NULL);
+            memcpy(seeds[s], raw[s], seed_lens[s]);
+            js_free(ctx, raw[s]);
+        }
         JS_FreeContext(ctx);
         JS_FreeRuntime(rt);
     }
 
-    uint8_t buf[512];
+    uint8_t buf[1024];
     uint32_t rng = 0x51A7F00Du;
     for (int r = 0; r < runs; ++r) {
         size_t len;
-        if (r % 2 == 0 && seed_len <= sizeof(buf)) {
-            len = seed_len;
-            memcpy(buf, seed_bc, len);
+        int seed_idx = (r / 2) % 3;
+        if (r % 2 == 0 && seed_lens[seed_idx] <= sizeof(buf)) {
+            len = seed_lens[seed_idx];
+            memcpy(buf, seeds[seed_idx], len);
             int muts = 1 + (int)(next_u32(&rng) % 5u);
             for (int m = 0; m < muts; ++m) {
                 size_t idx = next_u32(&rng) % len;
@@ -202,7 +210,8 @@ int main(int argc, char **argv)
         LLVMFuzzerTestOneInput(buf, len);
     }
 
-    free(seed_bc);
+    for (int s = 0; s < 3; ++s)
+        free(seeds[s]);
     printf("FUZZ_BYTECODE_READ_OK runs=%d live=0 bytes=0\n", runs);
     return 0;
 }

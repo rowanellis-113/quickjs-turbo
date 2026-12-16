@@ -1,4 +1,4 @@
-# QuickJS-Turbo Product Baseline · `v0.18.0-turbo.2` (`4581f664`, All 8 Platforms Fresh) · 2026-12-15
+# QuickJS-Turbo Product Baseline · `v0.18.0-turbo.3` (`v0.18.0-turbo.2` · `4581f664` 8-Platform Cohort) · 2026-12-16
 
 ## Platform Summary
 
