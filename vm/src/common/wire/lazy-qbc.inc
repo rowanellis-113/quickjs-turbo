@@ -1,13 +1,13 @@
-/* Lazy mmap-friendly bytecode container (QLZY v2) for QuickJS-Turbo.
+/* Unified QBC v2 (lazy mmap-friendly .qbc bytecode container) for QuickJS-Turbo.
  * Included in the overlaid core TU via turbo-runtime.inc.
  * Keeps upstream quickjs-ng wire.c untouched and preserves all native VM ABI offsets. */
 
-#define QJS_LAZY_MAGIC0 'Q'
-#define QJS_LAZY_MAGIC1 'L'
-#define QJS_LAZY_MAGIC2 'Z'
-#define QJS_LAZY_MAGIC3 'Y'
-#define QJS_LAZY_VERSION 2u
-#define QJS_LAZY_HEADER_SIZE 32u
+#define QJS_QBC_MAGIC0 'Q'
+#define QJS_QBC_MAGIC1 'B'
+#define QJS_QBC_MAGIC2 'C'
+#define QJS_QBC_MAGIC3 '\0'
+#define QJS_QBC_VERSION 2u
+#define QJS_QBC_HEADER_SIZE 32u
 
 enum {
     QLZY_CP_NULL = 0,
@@ -456,7 +456,8 @@ fail:
     return -1;
 }
 
-JS_EXTERN uint8_t *QJS_WriteLazyBytecode(JSContext *ctx, size_t *psize, JSValueConst obj, int flags)
+static __maybe_unused uint8_t *qjs_qbc_write_lazy(JSContext *ctx, size_t *psize, JSValueConst obj,
+                                                  int flags)
 {
     QJSLazyWriter w;
     DynBuf stub_pool, body_pool, atom_pool, out;
@@ -534,17 +535,17 @@ JS_EXTERN uint8_t *QJS_WriteLazyBytecode(JSContext *ctx, size_t *psize, JSValueC
 
     /* Compute final section offsets:
      * [Header 32B] [FuncDir 16*F] [AtomDir 4*A] [AtomPool] [StubPool] [BodyPool] */
-    uint32_t func_dir_off = QJS_LAZY_HEADER_SIZE;
+    uint32_t func_dir_off = QJS_QBC_HEADER_SIZE;
     uint32_t atom_dir_off = func_dir_off + (uint32_t)w.func_count * 16u;
     uint32_t atom_pool_off = atom_dir_off + (uint32_t)w.idx_to_atom_count * 4u;
     uint32_t stub_pool_off = atom_pool_off + (uint32_t)atom_pool.size;
     uint32_t body_pool_off = stub_pool_off + (uint32_t)stub_pool.size;
 
-    qlzy_put_u8(&out, QJS_LAZY_MAGIC0);
-    qlzy_put_u8(&out, QJS_LAZY_MAGIC1);
-    qlzy_put_u8(&out, QJS_LAZY_MAGIC2);
-    qlzy_put_u8(&out, QJS_LAZY_MAGIC3);
-    qlzy_put_u32(&out, QJS_LAZY_VERSION);
+    qlzy_put_u8(&out, QJS_QBC_MAGIC0);
+    qlzy_put_u8(&out, QJS_QBC_MAGIC1);
+    qlzy_put_u8(&out, QJS_QBC_MAGIC2);
+    qlzy_put_u8(&out, QJS_QBC_MAGIC3);
+    qlzy_put_u32(&out, QJS_QBC_VERSION);
     qlzy_put_u32(&out, (uint32_t)(flags & (JS_WRITE_OBJ_STRIP_SOURCE | JS_WRITE_OBJ_STRIP_DEBUG)));
     qlzy_put_u32(&out, (uint32_t)w.idx_to_atom_count);
     qlzy_put_u32(&out, atom_dir_off);
@@ -1182,30 +1183,55 @@ fail:
         JS_FreeValue(ctx, cpool[i]);
     js_free(ctx, payload);
     if (!JS_HasException(ctx))
-        JS_ThrowSyntaxError(ctx, "corrupt QLZY function body");
+        JS_ThrowSyntaxError(ctx, "corrupt QBC function body");
     return -1;
+}
+
+JS_EXTERN uint8_t *QJS_WriteLazyBytecode(JSContext *ctx, size_t *psize, JSValueConst obj, int flags)
+{
+    return qjs_qbc_write_lazy(ctx, psize, obj, flags);
+}
+
+static void qjs_qbc_free_owned_buf(void *opaque, const uint8_t *buf, size_t len)
+{
+    (void)len;
+    js_free_rt((JSRuntime *)opaque, (void *)buf);
 }
 
 JS_EXTERN JSValue QJS_ReadLazyBytecode(JSContext *ctx, const uint8_t *buf, size_t buf_len,
                                        QJSBufferReleaseFunc *release_fn, void *opaque, int flags)
 {
-    (void)flags;
-    if (unlikely(!buf || buf_len < QJS_LAZY_HEADER_SIZE)) {
+    if (unlikely(!buf || buf_len == 0)) {
         if (release_fn)
             release_fn(opaque, buf, buf_len);
-        return JS_ThrowSyntaxError(ctx, "lazy bytecode buffer too small");
+        return JS_ThrowSyntaxError(ctx, "empty QBC bytecode buffer");
     }
-    if (unlikely(buf[0] != QJS_LAZY_MAGIC0 || buf[1] != QJS_LAZY_MAGIC1 ||
-                 buf[2] != QJS_LAZY_MAGIC2 || buf[3] != QJS_LAZY_MAGIC3)) {
+    /* Transparently accept legacy QuickJS-NG / Turbo .qbc blobs (single-byte BC_VERSION header). */
+    if (buf[0] == BC_VERSION || buf[0] == (BC_VERSION | 0x80)) {
+        JSValue res = JS_ReadObject(
+            ctx, buf, buf_len,
+            JS_READ_OBJ_BYTECODE |
+                (flags & (JS_READ_OBJ_ROM_DATA | JS_READ_OBJ_SAB | JS_READ_OBJ_REFERENCE)));
         if (release_fn)
             release_fn(opaque, buf, buf_len);
-        return JS_ThrowSyntaxError(ctx, "invalid lazy bytecode magic");
+        return res;
+    }
+    if (unlikely(buf_len < QJS_QBC_HEADER_SIZE)) {
+        if (release_fn)
+            release_fn(opaque, buf, buf_len);
+        return JS_ThrowSyntaxError(ctx, "QBC bytecode buffer too small");
+    }
+    if (unlikely(buf[0] != QJS_QBC_MAGIC0 || buf[1] != QJS_QBC_MAGIC1 || buf[2] != QJS_QBC_MAGIC2 ||
+                 buf[3] != QJS_QBC_MAGIC3)) {
+        if (release_fn)
+            release_fn(opaque, buf, buf_len);
+        return JS_ThrowSyntaxError(ctx, "invalid QBC bytecode magic");
     }
     uint32_t version = get_u32(buf + 4);
-    if (unlikely(version != QJS_LAZY_VERSION)) {
+    if (unlikely(version != QJS_QBC_VERSION)) {
         if (release_fn)
             release_fn(opaque, buf, buf_len);
-        return JS_ThrowSyntaxError(ctx, "unsupported lazy bytecode version %u", version);
+        return JS_ThrowSyntaxError(ctx, "unsupported QBC bytecode version %u", version);
     }
     uint32_t atom_count = get_u32(buf + 12);
     uint32_t atom_dir_off = get_u32(buf + 16);
@@ -1255,6 +1281,16 @@ JS_EXTERN JSValue QJS_ReadLazyBytecode(JSContext *ctx, const uint8_t *buf, size_
     /* Transfer sole ownership of img to the root stub (and future child stubs). */
     qjs_lazy_image_release(ctx->rt, img);
     return root;
+}
+
+static __maybe_unused JSValue qjs_qbc_read_owned(JSContext *ctx, const uint8_t *buf, size_t buf_len,
+                                                 int flags)
+{
+    uint8_t *copy = js_malloc(ctx, buf_len);
+    if (!copy)
+        return JS_EXCEPTION;
+    memcpy(copy, buf, buf_len);
+    return QJS_ReadLazyBytecode(ctx, copy, buf_len, qjs_qbc_free_owned_buf, ctx->rt, flags);
 }
 
 JS_EXTERN void QJS_GetLazyBytecodeStats(JSRuntime *rt, QJSLazyBytecodeStats *out)

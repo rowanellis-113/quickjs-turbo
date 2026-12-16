@@ -7066,6 +7066,87 @@ static void test_lazy_bytecode_roundtrip_and_execution(void)
     size_t qlzy_len = 0;
     uint8_t *qlzy_buf = QJS_WriteLazyBytecode(ctx, &qlzy_len, compiled, 0);
     assert(qlzy_buf != NULL && qlzy_len > 32);
+    assert(qlzy_buf[0] == 'Q' && qlzy_buf[1] == 'B' && qlzy_buf[2] == 'C' && qlzy_buf[3] == '\0');
+
+    /* Unified .qbc compatibility:
+     * 1) JS_WriteObject(..., JS_WRITE_OBJ_BYTECODE | QJS_WRITE_OBJ_LAZY) emits QBC v2 ('QBC\0').
+     * 2) Standard JS_ReadObject(..., JS_READ_OBJ_BYTECODE) transparently reads QBC v2 with an
+     *    owned copy (caller may free buffer immediately) while keeping lazy materialization.
+     * 3) JS_ReadObject(..., 0) without JS_READ_OBJ_BYTECODE must still reject QBC v2.
+     * 4) QJS_ReadLazyBytecode() transparently loads legacy .qbc blobs and invokes release_fn once.
+     * 5) JS_WriteObject(..., JS_WRITE_OBJ_BYTECODE | QJS_WRITE_OBJ_LAZY) on non-function objects
+     *    falls through to standard wire format cleanly. */
+    {
+        size_t flag_qbc_len = 0;
+        uint8_t *flag_qbc = JS_WriteObject(ctx, &flag_qbc_len, compiled,
+                                           JS_WRITE_OBJ_BYTECODE | QJS_WRITE_OBJ_LAZY);
+        assert(flag_qbc != NULL && flag_qbc_len > 32);
+        assert(flag_qbc[0] == 'Q' && flag_qbc[1] == 'B' && flag_qbc[2] == 'C' &&
+               flag_qbc[3] == '\0');
+
+        size_t legacy_qbc_len = 0;
+        uint8_t *legacy_qbc = JS_WriteObject(ctx, &legacy_qbc_len, compiled, JS_WRITE_OBJ_BYTECODE);
+        assert(legacy_qbc != NULL && legacy_qbc_len > 16);
+        assert(legacy_qbc[0] != 'Q');
+
+        JSRuntime *rt_compat = JS_NewRuntime();
+        JSContext *ctx_compat = JS_NewContext(rt_compat);
+
+        /* Security boundary: JS_ReadObject without JS_READ_OBJ_BYTECODE must reject QBC v2. */
+        JSValue rejected = JS_ReadObject(ctx_compat, flag_qbc, flag_qbc_len, 0);
+        assert(JS_IsException(rejected) && JS_HasException(ctx_compat));
+        JS_FreeValue(ctx_compat, JS_GetException(ctx_compat));
+
+        /* Transparent QBC v2 read via standard JS_ReadObject; immediately free caller's buffer. */
+        uint8_t *tmp_qbc = (uint8_t *)malloc(flag_qbc_len);
+        assert(tmp_qbc != NULL);
+        memcpy(tmp_qbc, flag_qbc, flag_qbc_len);
+        JSValue loaded = JS_ReadObject(ctx_compat, tmp_qbc, flag_qbc_len, JS_READ_OBJ_BYTECODE);
+        free(tmp_qbc);
+        assert(!JS_IsException(loaded));
+        JSValue ev_compat = JS_EvalFunction(ctx_compat, loaded);
+        assert(!JS_IsException(ev_compat));
+        JS_FreeValue(ctx_compat, ev_compat);
+        QJSLazyBytecodeStats st_compat = {0};
+        QJS_GetLazyBytecodeStats(rt_compat, &st_compat);
+        assert(st_compat.funcs_total >= 7u && st_compat.funcs_materialized < st_compat.funcs_total);
+        assert(eval_int32(ctx_compat, "__qlzy_run()", "qbc_std_read.js") == 213);
+        JS_FreeContext(ctx_compat);
+        JS_FreeRuntime(rt_compat);
+
+        /* Reverse compatibility: QJS_ReadLazyBytecode reads legacy .qbc and fires release_fn. */
+        JSRuntime *rt_leg = JS_NewRuntime();
+        JSContext *ctx_leg = JS_NewContext(rt_leg);
+        int leg_released = 0;
+        JSValue leg_fn = QJS_ReadLazyBytecode(ctx_leg, legacy_qbc, legacy_qbc_len,
+                                              test_qlzy_release_cb, &leg_released, 0);
+        assert(!JS_IsException(leg_fn) && leg_released == 1);
+        JSValue ev_leg = JS_EvalFunction(ctx_leg, leg_fn);
+        assert(!JS_IsException(ev_leg));
+        JS_FreeValue(ctx_leg, ev_leg);
+        assert(eval_int32(ctx_leg, "__qlzy_run()", "qbc_legacy_via_lazy.js") == 213);
+        JS_FreeContext(ctx_leg);
+        JS_FreeRuntime(rt_leg);
+
+        /* Non-function object with QJS_WRITE_OBJ_LAZY falls through to standard wire format. */
+        JSValue plain_obj = eval_val(ctx, "({ a: 42, b: 'ok' })", "qbc_plain_obj.js");
+        size_t obj_len = 0;
+        uint8_t *obj_buf =
+            JS_WriteObject(ctx, &obj_len, plain_obj, JS_WRITE_OBJ_BYTECODE | QJS_WRITE_OBJ_LAZY);
+        assert(obj_buf != NULL && obj_len > 5 && obj_buf[0] != 'Q');
+        JSValue obj_rt = JS_ReadObject(ctx, obj_buf, obj_len, JS_READ_OBJ_BYTECODE);
+        assert(!JS_IsException(obj_rt));
+        JSValue a_prop = JS_GetPropertyStr(ctx, obj_rt, "a");
+        int32_t a_val = 0;
+        assert(JS_ToInt32(ctx, &a_val, a_prop) == 0 && a_val == 42);
+        JS_FreeValue(ctx, a_prop);
+        JS_FreeValue(ctx, obj_rt);
+        JS_FreeValue(ctx, plain_obj);
+        js_free(ctx, obj_buf);
+
+        js_free(ctx, flag_qbc);
+        js_free(ctx, legacy_qbc);
+    }
     JS_FreeValue(ctx, compiled);
 
     /* Execute in a fresh runtime to verify cross-runtime lazy atom/function materialization. */
@@ -7257,14 +7338,21 @@ static void test_lazy_bytecode_roundtrip_and_execution(void)
         free(corrupt_re2);
     }
 
-    /* Corrupt truncated buffer must reject cleanly and invoke release_fn exactly once. */
+    /* Corrupt truncated buffer and obsolete QLZY magic must reject cleanly and invoke release_fn. */
     int bad_released = 0;
-    uint8_t bad_buf[40] = {'Q', 'L', 'Z', 'Y', 2, 0, 0, 0};
+    uint8_t bad_buf[40] = {'Q', 'B', 'C', '\0', 2, 0, 0, 0};
     bad_buf[20] = 0xff;
     bad_buf[21] = 0xff;
     JSValue bad_fn = QJS_ReadLazyBytecode(ctx2, bad_buf, sizeof(bad_buf), test_qlzy_release_cb,
                                           &bad_released, 0);
     assert(JS_IsException(bad_fn) && bad_released == 1);
+    JS_FreeValue(ctx2, JS_GetException(ctx2));
+
+    int bad_magic_released = 0;
+    uint8_t old_magic[40] = {'Q', 'L', 'Z', 'Y', 2, 0, 0, 0};
+    JSValue bad_magic_fn = QJS_ReadLazyBytecode(ctx2, old_magic, sizeof(old_magic),
+                                                test_qlzy_release_cb, &bad_magic_released, 0);
+    assert(JS_IsException(bad_magic_fn) && bad_magic_released == 1);
     JS_FreeValue(ctx2, JS_GetException(ctx2));
 
     JS_FreeContext(ctx2);

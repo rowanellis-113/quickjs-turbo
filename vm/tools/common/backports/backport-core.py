@@ -2866,7 +2866,7 @@ if patched.count(_af_old) != 1:
     raise ValueError(f"expected 1 js_array_find cleanup site, got {patched.count(_af_old)}")
 patched = patched.replace(_af_old, _af_new, 1)
 
-# Lazy mmap bytecode (QLZY v1) overlay hooks: tail fields (ABI-neutral) + materialize/free hooks.
+# Unified QBC v2 (lazy mmap .qbc) overlay hooks: tail fields (ABI-neutral) + materialize/free hooks.
 _lazy_hooks = [
     (
         "} JSFunctionBytecode;",
@@ -2880,7 +2880,7 @@ _lazy_hooks = [
     ),
     (
         "int JS_ExecutePendingJob(JSRuntime *rt, JSContext **pctx)",
-        "static __maybe_unused int qjs_lazy_materialize_func(JSContext *ctx, JSFunctionBytecode *b); static __maybe_unused void qjs_lazy_free_func(JSRuntime *rt, JSFunctionBytecode *b); int JS_ExecutePendingJob(JSRuntime *rt, JSContext **pctx)",
+        "static __maybe_unused int qjs_lazy_materialize_func(JSContext *ctx, JSFunctionBytecode *b); static __maybe_unused void qjs_lazy_free_func(JSRuntime *rt, JSFunctionBytecode *b); static __maybe_unused uint8_t *qjs_qbc_write_lazy(JSContext *ctx, size_t *psize, JSValueConst obj, int flags); static __maybe_unused JSValue qjs_qbc_read_owned(JSContext *ctx, const uint8_t *buf, size_t buf_len, int flags); int JS_ExecutePendingJob(JSRuntime *rt, JSContext **pctx)",
         "lazy forward declarations",
     ),
     (
@@ -2906,17 +2906,28 @@ for _lo, _ln, _ld in _lazy_hooks:
     patched = patched.replace(_lo, _ln, 1)
 
 if not args.portable_regexp:
-    _wf_old = "    JSFunctionBytecode *b = JS_VALUE_GET_PTR(obj);\n    uint32_t flags;"
-    _wf_new = (
-        "    JSFunctionBytecode *b = JS_VALUE_GET_PTR(obj); if (unlikely(!b->byte_code_buf && b->lazy_state && qjs_lazy_materialize_func(s->ctx, b) < 0)) return -1;\n"
-        "    uint32_t flags;"
-    )
-    assert _wf_old.count("\n") == _wf_new.count("\n")
-    if patched.count(_wf_old) != 1:
-        raise ValueError(
-            f"expected 1 JS_WriteFunctionTag lazy hook site, got {patched.count(_wf_old)}"
-        )
-    patched = patched.replace(_wf_old, _wf_new, 1)
+    _wire_lazy_hooks = [
+        (
+            "    JSFunctionBytecode *b = JS_VALUE_GET_PTR(obj);\n    uint32_t flags;",
+            "    JSFunctionBytecode *b = JS_VALUE_GET_PTR(obj); if (unlikely(!b->byte_code_buf && b->lazy_state && qjs_lazy_materialize_func(s->ctx, b) < 0)) return -1;\n    uint32_t flags;",
+            "JS_WriteFunctionTag lazy hook",
+        ),
+        (
+            "    memset(s, 0, sizeof(*s));\n    s->ctx = ctx;\n    s->allow_bytecode = ((flags & JS_WRITE_OBJ_BYTECODE) != 0);",
+            "    if (unlikely((flags & (JS_WRITE_OBJ_BYTECODE | (1 << 16))) == (JS_WRITE_OBJ_BYTECODE | (1 << 16)) && JS_VALUE_GET_TAG(obj) == JS_TAG_FUNCTION_BYTECODE)) { if (psab_tab) { psab_tab->tab = NULL; psab_tab->len = 0; } return qjs_qbc_write_lazy(ctx, psize, obj, flags & ~(1 << 16)); } memset(s, 0, sizeof(*s));\n    s->ctx = ctx;\n    s->allow_bytecode = ((flags & JS_WRITE_OBJ_BYTECODE) != 0);",
+            "JS_WriteObject2 QBC v2 hook",
+        ),
+        (
+            "    ctx->binary_object_count += 1;\n    ctx->binary_object_size += buf_len;",
+            "    ctx->binary_object_count += 1;\n    ctx->binary_object_size += buf_len; if (unlikely((flags & JS_READ_OBJ_BYTECODE) && buf && buf_len >= 4u && buf[0] == 'Q' && buf[1] == 'B' && buf[2] == 'C' && buf[3] == '\\0')) { if (psab_tab) { psab_tab->tab = NULL; psab_tab->len = 0; } return qjs_qbc_read_owned(ctx, buf, buf_len, flags); }",
+            "JS_ReadObject2 QBC v2 hook",
+        ),
+    ]
+    for _wo, _wn, _wd in _wire_lazy_hooks:
+        assert _wo.count("\n") == _wn.count("\n"), _wd
+        if patched.count(_wo) != 1:
+            raise ValueError(f"expected 1 {_wd} site, got {patched.count(_wo)}")
+        patched = patched.replace(_wo, _wn, 1)
 
 if text.count("\n") != patched.count("\n"):
     raise ValueError("logical line numbers changed")

@@ -379,10 +379,11 @@ JS_EXTERN QJSGCIdleStatus QJS_RunGCIdle(JSRuntime *rt, uint64_t budget_us)
 
 JS_EXTERN uint8_t *QJS_WriteLazyBytecode(JSContext *ctx, size_t *psize, JSValueConst obj, int flags)
 {
-    (void)flags;
     if (psize)
         *psize = 0;
-    return JS_WriteObject(ctx, psize, obj, JS_WRITE_OBJ_BYTECODE);
+    return JS_WriteObject(ctx, psize, obj,
+                          JS_WRITE_OBJ_BYTECODE |
+                              (flags & (JS_WRITE_OBJ_STRIP_SOURCE | JS_WRITE_OBJ_STRIP_DEBUG)));
 }
 
 JS_EXTERN JSValue QJS_ReadLazyBytecode(JSContext *ctx, const uint8_t *buf, size_t buf_len,

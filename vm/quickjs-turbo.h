@@ -197,10 +197,19 @@ JS_EXTERN void QJS_SetGCFrameMode(JSRuntime *rt, int in_frame);
  * budget_us == 0: Unbounded quiescent idle sweep (drains all deferred frees + runs pending Full GC). */
 JS_EXTERN QJSGCIdleStatus QJS_RunGCIdle(JSRuntime *rt, uint64_t budget_us);
 
-/* Lazy mmap-friendly bytecode container (QLZY v2):
- * Functions and atoms stay in the read-only mapped image until actually called/referenced.
- * Intended for trusted local compilation caches (same trust boundary as JS_ReadObject);
- * Function.prototype.toString() source text is stripped. */
+/* Unified QBC v2 (lazy mmap-friendly .qbc bytecode container):
+ * - Header magic 'Q','B','C','\0' + version=2 (disjoint from legacy .qbc single-byte BC_VERSION).
+ * - Functions and atoms stay in the mapped image until actually called/referenced.
+ * - JS_WriteObject(..., JS_WRITE_OBJ_BYTECODE | QJS_WRITE_OBJ_LAZY) writes QBC v2 for compiled
+ *   function bytecode while keeping default JS_WriteObject 100% QuickJS-NG wire-compatible.
+ * - JS_ReadObject(..., JS_READ_OBJ_BYTECODE) transparently reads both legacy .qbc and QBC v2
+ *   (making a runtime-owned copy of QBC v2 so callers may free buf immediately).
+ * - QJS_ReadLazyBytecode() supports zero-copy mmap for QBC v2 AND transparently falls back to
+ *   JS_ReadObject() for legacy .qbc (invoking release_fn once).
+ * - Intended for trusted local compilation caches (same trust boundary as JS_ReadObject);
+ *   Function.prototype.toString() source text is stripped in QBC v2. */
+#define QJS_WRITE_OBJ_LAZY (1 << 16)
+
 typedef void QJSBufferReleaseFunc(void *opaque, const uint8_t *buf, size_t len);
 
 typedef struct QJSLazyBytecodeStats {
