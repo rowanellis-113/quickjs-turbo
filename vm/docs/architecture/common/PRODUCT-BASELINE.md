@@ -41,10 +41,19 @@
 
 - Full cohorts (including MSVC stock NG 2 MiB supplement, Apple M1, Android arm64-v8a, and WebAssembly `WASM32_TURBO`): [BENCHMARK-turbo.2.md](../../benchmarks/turbo.2/BENCHMARK-turbo.2.md)
 - Audit closures and 8-platform CI / Stability / Debugger / Test262 verification: [AUDIT-SUMMARY-turbo.2.md](../../benchmarks/turbo.2/AUDIT-SUMMARY-turbo.2.md) (historical `turbo.13`: [AUDIT-SUMMARY-turbo.13.md](../../benchmarks/turbo.13/AUDIT-SUMMARY-turbo.13.md))
-- Release notes (`v0.18.0-turbo.2`): [v0.18.0-turbo.2.md](../../releases/v0.18.0-turbo.2.md) (previous: [v0.18.0-turbo.1.md](../../releases/v0.18.0-turbo.1.md))
-- Release SDKs and checksums: [v0.18.0-turbo.2](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.2)
+- Release notes (`v0.18.0-turbo.3`): [v0.18.0-turbo.3.md](../../releases/v0.18.0-turbo.3.md) (previous: [v0.18.0-turbo.2.md](../../releases/v0.18.0-turbo.2.md))
+- Release SDKs and checksums: [v0.18.0-turbo.3](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.3)
 
 ## Release Verification
+
+### `v0.18.0-turbo.3` (`c05060af`, Unified QBC v2 Lazy Bytecode, Multi-Entry Closures, Capsid v0.6.1 Density Absorption & 2026-12-16 Audit Closures)
+
+- **Merged Feature & Hardening PRs on `main` (`31/31` active checks passing across all 8 platforms)**:
+  - **PR #43 (`0ed9fec3`)**: 2026-12-16 audit closures (`QJT-1216-01..04`, bounded deferred-free drain, strict `QJS_SetGCScheduler` gating, conditional ARM64 BTI/PAC in `call-abi.S` & `callee-saved.S`).
+  - **PR #41 (`a9755f2e`)**: Unified bidirectional `QBC\0` v2 lazy bytecode container, `QJS_BeginStartupGCWindow` / `QJS_EndStartupGCWindow`, and 8-backend alignment of React / React Native hot paths.
+  - **PR #44 (`af242224`)**: Capsid `v0.6.1` memory-density & embedder-safety absorption (`QJS_SetImmutableSource`, `JS_WRITE_OBJ_SOURCE_OFFSETS`, `JS_WRITE_OBJ_INLINE_PC2LINE`, inline `JSArrayIteratorData`, `QJS_SetAllowDynamicCode`, `QJS_GetErrorSourceLocation`).
+  - **PR #45 (`c05060af`)**: Bounded 8,192-atom prealloc cap, 1,024-atom paged `atom_pages`, zero-copy `pc2line` + inline owned-copy fallback, `col_num` stack parity, multi-entry APIs (`QJS_WriteLazyBytecodeEntries`, `QJS_RetainLazyImage`, `QJS_ReleaseLazyImage`, `QJS_NewLazyClosure`), and Apple Clang `always_inline` inline-property teardown helpers.
+- **Benchmark Cohort**: Anchored to the freshly measured all-8-platform `v0.18.0-turbo.2` (`4581f664`) receipts ([BENCHMARK-turbo.2.md](../../benchmarks/turbo.2/BENCHMARK-turbo.2.md) · [AUDIT-SUMMARY-turbo.2.md](../../benchmarks/turbo.2/AUDIT-SUMMARY-turbo.2.md)).
 
 ### `v0.18.0-turbo.2` (`4581f664`, Hybrid GC Wave G1, Opt-In GUI Frame-Budget GC Scheduler Wave G1.5, Sanitizer CI Coverage & 2026-12-15 Audit Closures)
 

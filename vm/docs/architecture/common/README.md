@@ -6,7 +6,7 @@ Complete index of QuickJS-Turbo build guides, platform architecture documents, s
 
 | Document | Summary |
 | --- | --- |
-| [Release Guide](../../../../docs/docs/quickjs-turbo.md) | Release overview (`v0.18.0-turbo.2`), runtime highlights, SDK links, and cross-platform summary |
+| [Release Guide](../../../../docs/docs/quickjs-turbo.md) | Release overview (`v0.18.0-turbo.3`), runtime highlights, SDK links, and cross-platform summary |
 | [Build & Embed Guide](BUILDING.md) | Prerequisites, per-platform build commands, `quickjs-turbo::qjs` embedding, `quickjs-turbo.h`, offline `QJS_USE_PREGEN_ASM`, and Test262 |
 | [Chrome DevTools / CDP Inspector](CDP-DEBUGGING.md) | Attach Chrome DevTools to `qjs --inspect-brk`, debug TypeScript/SourceMaps, CPU profiles, heap snapshots, and embedder CDP APIs |
 | [Apple CMake Integration](APPLE-CMAKE.md) | macOS, iOS, iPadOS, tvOS, and visionOS native Mach-O VM integration and XCFramework builds |

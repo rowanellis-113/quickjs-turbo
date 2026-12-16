@@ -3,11 +3,11 @@ sidebar_position: 2.5
 sidebar_label: QuickJS-Turbo
 ---
 
-# QuickJS-Turbo v0.18.0-turbo.2
+# QuickJS-Turbo v0.18.0-turbo.3
 
 Native assembly register VMs (no JIT required, `0 RWX` by default) for Linux (`x86-64`, `ARM64`), Android (`arm64-v8a`), Windows (`x64`), macOS (`x86-64`, `ARM64`), and WebAssembly (`WASM32_TURBO`), with automatic `PORTABLE` C fallback. Built on unmodified QuickJS-NG `0.18.0` (`d7215b0ad3`).
 
-[Release SDKs (`v0.18.0-turbo.2`)](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.2) · [Release Notes](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/releases/v0.18.0-turbo.2.md) · [Interactive Charts](https://rowanellis-113.github.io/quickjs-turbo/)
+[Release SDKs (`v0.18.0-turbo.3`)](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.3) · [Release Notes](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/releases/v0.18.0-turbo.3.md) · [Interactive Charts](https://rowanellis-113.github.io/quickjs-turbo/)
 
 ## Quick Start
 
@@ -22,7 +22,13 @@ cmake --build build/turbo --parallel
 
 [Building](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/common/BUILDING.md) · [Apple CMake](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/common/APPLE-CMAKE.md) · [Android NDK](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/common/ANDROID-NDK.md) · [WASM32](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/wasm/WASM32-TURBO.md) · [CDP Inspector](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/common/CDP-DEBUGGING.md) · [Docs Index](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/common/README.md)
 
-## What's New in `v0.18.0-turbo.2`
+## What's New in `v0.18.0-turbo.3`
+
+- **Unified QBC v2 Lazy Bytecode & 8-Backend React/RN Fast Paths (#41, #45)**: Introduces bidirectional `QBC\0` v2 lazy `mmap`-friendly containers (`QJS_WRITE_OBJ_LAZY`, `QJS_WriteLazyBytecode`, `QJS_WriteLazyBytecodeEntries`, `QJS_ReadLazyBytecode`, `QJS_RetainLazyImage`, `QJS_ReleaseLazyImage`, `QJS_NewLazyClosure`, `QJS_GetLazyBytecodeStats`) with 8,192-atom cold-start prealloc caps, on-demand 1,024-atom pages, zero-copy `pc2line` + `col_num` stack parity, cold-start GC windows (`QJS_BeginStartupGCWindow` / `QJS_EndStartupGCWindow`), and 8-backend alignment of React/RN hot paths (`OP_in`, array iteration/spread/`Array.from`, `Array.prototype.find`, `dtoa-fast`, Apple Clang `always_inline` teardown helpers).
+- **Capsid `v0.6.1` Memory Density & Embedder Safety Absorption (#44)**: Adds multi-span immutable `.rodata`/`mmap` source retention (`QJS_SetImmutableSource`, `JS_WRITE_OBJ_SOURCE_OFFSETS`), 4-byte-aligned inline `pc2line_buf` (`JS_WRITE_OBJ_INLINE_PC2LINE`), inline `JSArrayIteratorData`, dynamic code-generation locks (`QJS_SetAllowDynamicCode` / `QJS_GetAllowDynamicCode`), and tamper-proof `QJS_GetErrorSourceLocation`.
+- **2026-12-16 Audit Closures (`QJT-1216-01..04`, #43)**: Enforces `hybrid_max_deferred_objs` under wide fan-out drains, rejects `QJS_SetGCScheduler(sync_free_budget > 0)` when Hybrid GC or Fast RC is inactive, adds conditional ARMv8.5 BTI/PAC support to ARM64 ABI verification assembly, and fixes Docker `qjsc` / `HYBRID-GC.md` documentation.
+
+### Previous Milestone (`v0.18.0-turbo.2`)
 
 - **Hybrid GC Wave G1 (#37)**: 512 KiB / 256 KiB Zeno-safe threshold floors with `JS_SetMemoryLimit` clamping, Property IC prune epoch gating, inline closure/`VAR_REF` walking, and batched cycle teardown (`EarleyBoyer` **+3.83%**, `closure_varref_cycles` **-11.36%**, `small_heap_cyclic_churn` **-14.58%** on Linux x86-64).
 - **Opt-in GUI Frame-Budget GC Scheduler · Wave G1.5 (#38)**: Four additive C APIs (`QJS_GCSchedulerConfigInit`, `QJS_SetGCScheduler`, `QJS_SetGCFrameMode`, `QJS_RunGCIdle`) with zero default-OFF overhead; cuts 54k-node UI subtree unmount P50 **377×** (`7,161 → 19 µs`) and 150k-node resident frame P99 **28.2×** (`15,424 → 547 µs`).
