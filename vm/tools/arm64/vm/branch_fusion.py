@@ -1,5 +1,6 @@
 """Numeric comparison, equality, bitwise, and negation fast paths for ARM64 Fast VM."""
 
+import re
 from arm64.vm.specialize import _replace_exact
 
 
@@ -170,6 +171,43 @@ def _specialize_compare_branch_and_loops(text):
     mov w17, #0
     b .Lpub_branch_poll"""
     text = _replace_exact(text, old_pub_goto8, new_pub_goto8, 1, "pub_goto8 backedge")
+
+    old_fast_p01 = """.Lfast_push_0:
+    stp xzr, xzr, [x21], #16
+    add x20, x20, #1
+    ARM_DISPATCH_NEXT 1
+.Lfast_push_1:
+    mov x10, #1
+    stp x10, xzr, [x21], #16
+    add x20, x20, #1
+    ARM_DISPATCH_NEXT 1"""
+    new_fast_p01 = """.Lfast_push_0:
+    mov w10, #0
+    ldrb w9, [x20, #1]
+    sub w15, w9, #ARM_OP_strict_eq
+    cmp w15, #1
+    b.ls .Lfast_p01_seq
+    sub w15, w9, #ARM_OP_lt
+    cmp w15, #3
+    b.ls .Lfast_p01_rel
+    stp xzr, xzr, [x21], #16
+    add x20, x20, #1
+    ldr x10, [x25, x9, lsl #3]
+    br x10
+.Lfast_push_1:
+    mov w10, #1
+    ldrb w9, [x20, #1]
+    sub w15, w9, #ARM_OP_strict_eq
+    cmp w15, #1
+    b.ls .Lfast_p01_seq
+    sub w15, w9, #ARM_OP_lt
+    cmp w15, #3
+    b.ls .Lfast_p01_rel
+    stp x10, xzr, [x21], #16
+    add x20, x20, #1
+    ldr x10, [x25, x9, lsl #3]
+    br x10"""
+    text = _replace_exact(text, old_fast_p01, new_fast_p01, 1, "fast_push_0/1 compare fusion")
 
     old_cmp_commit = """.Lcomparison_commit:
     eor w10, w10, w17
@@ -609,17 +647,150 @@ def _specialize_compare_branch_and_loops(text):
 .Lfast_inc_loop_unfused:
     add x20, x20, #2
     ARM_DISPATCH_NEXT 1
+
+#ifndef QJS_AARCH64_VM_INSTRUMENT
+.Lfast_push_i8:
+    ldrsb w10, [x20, #1]
+    ldrb w9, [x20, #2]
+    sub w15, w9, #ARM_OP_strict_eq
+    cmp w15, #1
+    b.ls .Lfast_i8_seq
+    sub w15, w9, #ARM_OP_lt
+    cmp w15, #3
+    b.ls .Lfast_i8_rel
+    stp x10, xzr, [x21], #16
+    add x20, x20, #2
+    ldr x10, [x25, x9, lsl #3]
+    br x10
+
+.Lfast_push_i16:
+    ldursh w10, [x20, #1]
+    ldrb w9, [x20, #3]
+    sub w15, w9, #ARM_OP_strict_eq
+    cmp w15, #1
+    b.ls .Lfast_i16_seq
+    sub w15, w9, #ARM_OP_lt
+    cmp w15, #3
+    b.ls .Lfast_i16_rel
+    stp x10, xzr, [x21], #16
+    add x20, x20, #3
+    ldr x10, [x25, x9, lsl #3]
+    br x10
+
+.Lfast_p01_seq:
+    mov x17, #1
+    b .Lfast_imm_seq_body
+.Lfast_i8_seq:
+    mov x17, #2
+    b .Lfast_imm_seq_body
+.Lfast_i16_seq:
+    mov x17, #3
+.Lfast_imm_seq_body:
+    ldp x12, x13, [x21, #-16]
+    cbz x13, .Lfast_imm_seq_int
+    cmp x13, #ARM_CONST_JS_TAG_UNDEFINED
+    b.hi .Lfast_imm_unfused
+    mov w12, w15
+    b .Lfast_imm_chk_br
+.Lfast_imm_seq_int:
+    cmp w12, w10
+    cset w12, eq
+    eor w12, w12, w15
+    b .Lfast_imm_chk_br
+
+.Lfast_p01_rel:
+    mov x17, #1
+    b .Lfast_imm_rel_body
+.Lfast_i8_rel:
+    mov x17, #2
+    b .Lfast_imm_rel_body
+.Lfast_i16_rel:
+    mov x17, #3
+.Lfast_imm_rel_body:
+    ldp x12, x13, [x21, #-16]
+    cbnz x13, .Lfast_imm_unfused
+    cmp w12, w10
+    cset w12, lt
+    cset w13, le
+    cset w14, gt
+    cset w16, ge
+    cmp w15, #1
+    csel w12, w12, w13, lo
+    cmp w15, #2
+    csel w14, w14, w16, eq
+    csel w12, w12, w14, lo
+.Lfast_imm_chk_br:
+    add x14, x20, x17
+    ldrb w16, [x14, #1]
+    sub w16, w16, #ARM_OP_if_false8
+    cmp w16, #1
+    b.hi .Lfast_imm_store_bool
+    ldr w13, [sp, #ARM_VM_POLICY_OFF]
+    tbz w13, #1, .Lfast_imm_store_bool
+    ldr x11, [x26, #ARM_OFF_JSFunctionBytecode_realm]
+    ldr w13, [x11, #ARM_OFF_JSContext_interrupt_counter]
+    subs w13, w13, #1
+    b.le .Lfast_imm_store_bool
+    str w13, [x11, #ARM_OFF_JSContext_interrupt_counter]
+    sub x21, x21, #16
+    cmp w12, w16
+    b.eq .Lfast_imm_br_taken
+    add x20, x14, #3
+    ARM_DISPATCH_NEXT 3
+.Lfast_imm_br_taken:
+    ldrsb x13, [x14, #2]
+    add x20, x14, #2
+    add x20, x20, x13
+    ARM_DISPATCH_NEXT 3
+.Lfast_imm_store_bool:
+    mov x11, #ARM_CONST_JS_TAG_BOOL
+    stp x12, x11, [x21, #-16]
+    add x20, x14, #1
+    ARM_DISPATCH_NEXT 2
+.Lfast_imm_unfused:
+    stp x10, xzr, [x21], #16
+    add x20, x20, x17
+    ldr x10, [x25, x9, lsl #3]
+    br x10
+#endif
 """
     return text, shared_island + "\n" + "\n".join(rel_islands)
 
 
 def _specialize_equality_comparisons(text):
-    # Early diff-tag bypass right at .L{p}comparison_strict_miss (skips ldar on JS_FrameReferenceMode when x11 != x13!)
+    # Relax acquire barriers on read-mostly comparison control flags across Linux/Android/macOS ARM64.
+    text = re.sub(
+        r"(    adrp (x\d+), JS_LinuxComparisonControl\n"
+        r"    add \2, \2, :lo12:JS_LinuxComparisonControl\n"
+        r"    )ldarb (w\d+), \[\2\]\n",
+        r"\1ldrb \3, [\2]\n",
+        text,
+    )
+    for wsym in ("JS_FrameLooseEqMode", "JS_FrameReferenceMode"):
+        text = re.sub(
+            rf"(    adrp (x\d+), {wsym}\n"
+            rf"    add \2, \2, :lo12:{wsym}\n"
+            rf"    )ldar (w\d+), \[\2\]\n",
+            r"\1ldr \3, [\2]\n",
+            text,
+        )
+    # Early diff-tag bypass right at .L{p}comparison_strict_miss (skips load on JS_FrameReferenceMode when x11 != x13!)
     islands = []
     for p in ("", "pub_"):
         old_sm = f""".L{p}comparison_strict_miss:
     adrp x9, JS_FrameReferenceMode"""
-        new_sm = f""".L{p}comparison_strict_miss:
+        if not p:
+            new_sm = """.Lcomparison_strict_miss:
+    cmp x11, x13
+    b.ne .Lfast_strict_diff_tag
+#ifndef QJS_AARCH64_VM_INSTRUMENT
+    cmn x11, #7
+    b.eq .Lfast_strict_long_str
+.Lfast_strict_long_str_miss:
+#endif
+    adrp x9, JS_FrameReferenceMode"""
+        else:
+            new_sm = f""".L{p}comparison_strict_miss:
     cmp x11, x13
     b.ne .L{p}fast_strict_diff_tag
     adrp x9, JS_FrameReferenceMode"""
@@ -722,6 +893,86 @@ def _specialize_equality_comparisons(text):
     b .L{p}comparison_loose_miss_orig
 #endif
 """)
+        if not p:
+            islands[-1] += """
+#if ARM_HAS_COMPARISONS && !defined(QJS_AARCH64_VM_INSTRUMENT)
+.Lfast_sls_bail:
+    b .Lfast_strict_long_str_miss
+.Lfast_strict_long_str:
+    adrp x9, JS_FrameStrictEqMode
+    ldr w9, [x9, :lo12:JS_FrameStrictEqMode]
+    tbz w9, #0, .Lfast_sls_bail
+    cmp x10, x12
+    b.eq .Lfast_sls_bail
+    ldur w0, [x10, #ARM_REF_COUNT_OFFSET]
+    cmp w0, #1
+    b.le .Lfast_sls_bail
+    ldur w1, [x12, #ARM_REF_COUNT_OFFSET]
+    cmp w1, #1
+    b.le .Lfast_sls_bail
+    ldr w2, [x10, #ARM_BIT_JSString_len_BYTE]
+    tbnz w2, #31, .Lfast_sls_bail
+    ldr w3, [x12, #ARM_BIT_JSString_len_BYTE]
+    cmp w2, w3
+    b.ne .Lfast_sls_bail
+    cmp w2, #8
+    b.ls .Lfast_sls_bail
+    ldr w6, [x10, #ARM_BIT_JSString_hash_BYTE]
+    ubfx w6, w6, #ARM_COMPARE_STRING_KIND_SHIFT, #2
+    cbz w6, .Lfast_sls_a0
+    cmp w6, #1
+    b.eq .Lfast_sls_a1
+    cmp w6, #2
+    b.ne .Lfast_sls_bail
+    ldr x4, [x10, #ARM_SIZE_JSString]
+    b .Lfast_sls_b
+.Lfast_sls_a0:
+    add x4, x10, #ARM_SIZE_JSString
+    b .Lfast_sls_b
+.Lfast_sls_a1:
+    ldr x7, [x10, #ARM_SIZE_JSString]
+    ldr w6, [x10, #(ARM_SIZE_JSString + ARM_COMPARE_SLICE_START)]
+    add x4, x7, x6
+    add x4, x4, #ARM_SIZE_JSString
+.Lfast_sls_b:
+    ldr w6, [x12, #ARM_BIT_JSString_hash_BYTE]
+    ubfx w6, w6, #ARM_COMPARE_STRING_KIND_SHIFT, #2
+    cbz w6, .Lfast_sls_b0
+    cmp w6, #1
+    b.eq .Lfast_sls_b1
+    cmp w6, #2
+    b.ne .Lfast_sls_bail
+    ldr x5, [x12, #ARM_SIZE_JSString]
+    b .Lfast_sls_cmp
+.Lfast_sls_b0:
+    add x5, x12, #ARM_SIZE_JSString
+    b .Lfast_sls_cmp
+.Lfast_sls_b1:
+    ldr x7, [x12, #ARM_SIZE_JSString]
+    ldr w6, [x12, #(ARM_SIZE_JSString + ARM_COMPARE_SLICE_START)]
+    add x5, x7, x6
+    add x5, x5, #ARM_SIZE_JSString
+.Lfast_sls_cmp:
+    add x6, x4, w2, uxtw
+    add x7, x5, w2, uxtw
+    sub w8, w2, #8
+.Lfast_sls_loop8:
+    ldr x14, [x4], #8
+    ldr x15, [x5], #8
+    cmp x14, x15
+    b.ne .Lfast_sls_neq
+    subs w8, w8, #8
+    b.hi .Lfast_sls_loop8
+    ldur x14, [x6, #-8]
+    ldur x15, [x7, #-8]
+    cmp x14, x15
+    cset w0, eq
+    b .Lcomparison_pair_release
+.Lfast_sls_neq:
+    mov w0, #0
+    b .Lcomparison_pair_release
+#endif
+"""
         if p:
             islands[-1] = f"#ifdef QJS_AARCH64_VM_INSTRUMENT\n{islands[-1]}\n#endif"
     return text, "\n".join(islands)

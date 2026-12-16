@@ -455,6 +455,7 @@ if(QJS_BACKPORT_PORTABLE_REGEXP
     # Native workers share this common engine and its wire translation;
     # the portable backend selects the same ordinary C through its option.
     set(qjs_use_turbo_regexp ON)
+    list(APPEND qjs_defines QJS_USE_TURBO_REGEXP)
     list(REMOVE_ITEM qjs_sources "${QJS_UPSTREAM_DIR}/libregexp.c")
     list(APPEND qjs_sources src/common/regexp/libregexp.c
          src/common/regexp/unicode/regexp-unicode.c)

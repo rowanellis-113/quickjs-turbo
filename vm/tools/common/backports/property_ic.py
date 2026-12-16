@@ -75,7 +75,22 @@ def opcode_body(name):
     if name == "define_field":
         return """            { JSAtom atom = get_u32(pc); int ret; pc += 4;
                 sf->cur_pc = pc;
-                ret = js_property_ic_define(ctx, b, pc - 5, sp[-2], atom, sp[-1]);
+                bool _skip1 = false;
+                if (!js_property_ic_is_ptr(b->property_ic) && b->property_ic != JS_IC_DISABLED &&
+                    !ctx->rt->property_ic_warmup && b->byte_code_len >= 512 && b->func_name != JS_ATOM__eval_) {
+                    uint32_t _off = (uint32_t)(pc - 5 - b->byte_code_buf);
+                    uint32_t _bkt = (uint32_t)(((uint64_t)_off * 511u) / (uint32_t)b->byte_code_len);
+                    uintptr_t _raw = (uintptr_t)b->property_ic;
+                    if (_raw == 0) { b->property_ic = (struct JSPropertyIC *)(uintptr_t)(8u + (_bkt << 3)); _skip1 = true; }
+                    else if ((_raw & 1u) == 0 && _raw >= 8u && _raw <= 4094u) {
+                        uint32_t _pb = (uint32_t)((_raw - 8u) >> 3);
+                        if (_bkt > _pb) { b->property_ic = (struct JSPropertyIC *)(uintptr_t)(8u + (_bkt << 3)); _skip1 = true; }
+                        else if (_bkt == _pb && (_raw & 6u) < 6u) { b->property_ic = (struct JSPropertyIC *)(_raw + 2u); _skip1 = true; }
+                        else { b->property_ic = NULL; }
+                    }
+                }
+                ret = _skip1 ? JS_DefinePropertyValue(ctx, sp[-2], atom, sp[-1], JS_PROP_C_W_E | JS_PROP_THROW)
+                             : js_property_ic_define(ctx, b, pc - 5, sp[-2], atom, sp[-1]);
                 sp--;
                 if (unlikely(ret < 0)) goto exception;
             }
@@ -86,11 +101,15 @@ def opcode_body(name):
 
 def opcode_guard(name):
     slot = "-2" if name in ("put_field", "define_field") else "-1"
+    extra = "JS_VALUE_GET_OBJ(sp[-2])->shape->prop_count < 64 && " if name == "define_field" else ""
     return (
         "JS_VALUE_GET_TAG(sp[" + slot + "]) == JS_TAG_OBJECT && "
         "!JS_VALUE_GET_OBJ(sp[" + slot + "])->is_exotic && "
-        "JS_VALUE_GET_OBJ(sp[" + slot + "])->shape->is_hashed && "
-        "ctx->rt->property_ic_mode == 1 && "
+        "JS_VALUE_GET_OBJ(sp["
+        + slot
+        + "])->shape->is_hashed && "
+        + extra
+        + "ctx->rt->property_ic_mode == 1 && "
         "b->property_ic != (struct JSPropertyIC *)(uintptr_t)1"
     )
 
@@ -205,7 +224,22 @@ def core_opcode_body(name):
                 {
                     JSAtom atom = get_u32(pc); int ret; pc += 4;
                     sf->cur_pc = pc;
-                    ret = js_property_ic_define(ctx, b, pc - 5, sp[-2], atom, sp[-1]);
+                    bool _skip1 = false;
+                    if (!js_property_ic_is_ptr(_ic) && _ic != JS_IC_DISABLED &&
+                        !ctx->rt->property_ic_warmup && b->byte_code_len >= 512 && b->func_name != JS_ATOM__eval_) {
+                        uint32_t _off = (uint32_t)(pc - 5 - b->byte_code_buf);
+                        uint32_t _bkt = (uint32_t)(((uint64_t)_off * 511u) / (uint32_t)b->byte_code_len);
+                        uintptr_t _raw = (uintptr_t)_ic;
+                        if (_raw == 0) { b->property_ic = (struct JSPropertyIC *)(uintptr_t)(8u + (_bkt << 3)); _skip1 = true; }
+                        else if ((_raw & 1u) == 0 && _raw >= 8u && _raw <= 4094u) {
+                            uint32_t _pb = (uint32_t)((_raw - 8u) >> 3);
+                            if (_bkt > _pb) { b->property_ic = (struct JSPropertyIC *)(uintptr_t)(8u + (_bkt << 3)); _skip1 = true; }
+                            else if (_bkt == _pb && (_raw & 6u) < 6u) { b->property_ic = (struct JSPropertyIC *)(_raw + 2u); _skip1 = true; }
+                            else { b->property_ic = NULL; }
+                        }
+                    }
+                    ret = _skip1 ? JS_DefinePropertyValue(ctx, sp[-2], atom, sp[-1], JS_PROP_C_W_E | JS_PROP_THROW)
+                                 : js_property_ic_define(ctx, b, pc - 5, sp[-2], atom, sp[-1]);
                     sp--;
                     if (unlikely(ret < 0)) goto exception;
                     BREAK;

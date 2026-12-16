@@ -1954,6 +1954,78 @@ def _specialize_stack_and_globals(text, output, op_ids):
     stp x12, x7, [x6, #16]
     b .Lfast_ta_len_hit
 
+.Lfast_rest:
+    str x22, [x19, #ARM_OFF_JSFrameRegisterState_frame]
+    str x20, [x19, #ARM_OFF_JSFrameRegisterState_pc]
+    str x21, [x19, #ARM_OFF_JSFrameRegisterState_sp]
+    adrp x10, qjs_aarch64_publish_clean
+    add x10, x10, :lo12:qjs_aarch64_publish_clean
+    cmp x25, x10
+    b.eq 1f
+    adrp x11, qjs_aarch64_publish_dirty
+    add x11, x11, :lo12:qjs_aarch64_publish_dirty
+    cmp x25, x11
+    b.ne 1f
+    mov x25, x10
+    ldr x9, [x19, #ARM_OFF_JSFrameRegisterState_rt]
+    str x22, [x9, #ARM_OFF_JSRuntime_current_stack_frame]
+1:
+    mov x0, x19
+    bl JS_FastRest
+    cmp w0, #2
+    b.ne .Lfast_slowop_ret
+    ldr x20, [x19, #ARM_OFF_JSFrameRegisterState_pc]
+    ldr x21, [x19, #ARM_OFF_JSFrameRegisterState_sp]
+    ARM_DISPATCH_NEXT 1
+
+.Lfast_append:
+    str x22, [x19, #ARM_OFF_JSFrameRegisterState_frame]
+    str x20, [x19, #ARM_OFF_JSFrameRegisterState_pc]
+    str x21, [x19, #ARM_OFF_JSFrameRegisterState_sp]
+    adrp x10, qjs_aarch64_publish_clean
+    add x10, x10, :lo12:qjs_aarch64_publish_clean
+    cmp x25, x10
+    b.eq 1f
+    adrp x11, qjs_aarch64_publish_dirty
+    add x11, x11, :lo12:qjs_aarch64_publish_dirty
+    cmp x25, x11
+    b.ne 1f
+    mov x25, x10
+    ldr x9, [x19, #ARM_OFF_JSFrameRegisterState_rt]
+    str x22, [x9, #ARM_OFF_JSRuntime_current_stack_frame]
+1:
+    mov x0, x19
+    bl JS_FastAppend
+    cmp w0, #2
+    b.ne .Lfast_slowop_ret
+    ldr x20, [x19, #ARM_OFF_JSFrameRegisterState_pc]
+    ldr x21, [x19, #ARM_OFF_JSFrameRegisterState_sp]
+    ARM_DISPATCH_NEXT 1
+
+.Lfast_apply:
+    str x22, [x19, #ARM_OFF_JSFrameRegisterState_frame]
+    str x20, [x19, #ARM_OFF_JSFrameRegisterState_pc]
+    str x21, [x19, #ARM_OFF_JSFrameRegisterState_sp]
+    adrp x10, qjs_aarch64_publish_clean
+    add x10, x10, :lo12:qjs_aarch64_publish_clean
+    cmp x25, x10
+    b.eq 1f
+    adrp x11, qjs_aarch64_publish_dirty
+    add x11, x11, :lo12:qjs_aarch64_publish_dirty
+    cmp x25, x11
+    b.ne 1f
+    mov x25, x10
+    ldr x9, [x19, #ARM_OFF_JSFrameRegisterState_rt]
+    str x22, [x9, #ARM_OFF_JSRuntime_current_stack_frame]
+1:
+    mov x0, x19
+    bl JS_FastApply
+    cmp w0, #2
+    b.ne .Lfast_slowop_ret
+    ldr x20, [x19, #ARM_OFF_JSFrameRegisterState_pc]
+    ldr x21, [x19, #ARM_OFF_JSFrameRegisterState_sp]
+    ARM_DISPATCH_NEXT 1
+
 .Lfast_array_from:
     str x22, [x19, #ARM_OFF_JSFrameRegisterState_frame]
     str x20, [x19, #ARM_OFF_JSFrameRegisterState_pc]
@@ -2749,7 +2821,7 @@ def _specialize_stack_and_globals(text, output, op_ids):
 
 .Lfast_define_array_el:
     ldp x2, x3, [x21, #-32]
-    cbnz x3, .Lslow_no_arr
+    cbnz x3, .Lfast_define_array_el_non_int
     cmp w2, #0
     b.lt .Lslow_no_arr
     ldp x0, x1, [x21, #-48]
@@ -2797,6 +2869,38 @@ def _specialize_stack_and_globals(text, output, op_ids):
     str x7, [x4]
     sub x21, x21, #16
     add x20, x20, #1
+    ARM_DISPATCH_NEXT 1
+
+.Lfast_define_array_el_non_int:
+    cmn x3, #7
+    b.ne .Lslow_no_arr
+    ldp x0, x1, [x21, #-48]
+    cmn x1, #1
+    b.ne .Lslow_no_arr
+    ldrh w4, [x0, #ARM_OFF_JSObject_class_id]
+    cmp w4, #ARM_CONST_JS_CLASS_OBJECT
+    b.ne .Lslow_no_arr
+    str x22, [x19, #ARM_OFF_JSFrameRegisterState_frame]
+    str x20, [x19, #ARM_OFF_JSFrameRegisterState_pc]
+    str x21, [x19, #ARM_OFF_JSFrameRegisterState_sp]
+    adrp x10, qjs_aarch64_publish_clean
+    add x10, x10, :lo12:qjs_aarch64_publish_clean
+    cmp x25, x10
+    b.eq 1f
+    adrp x11, qjs_aarch64_publish_dirty
+    add x11, x11, :lo12:qjs_aarch64_publish_dirty
+    cmp x25, x11
+    b.ne 1f
+    mov x25, x10
+    ldr x9, [x19, #ARM_OFF_JSFrameRegisterState_rt]
+    str x22, [x9, #ARM_OFF_JSRuntime_current_stack_frame]
+1:
+    mov x0, x19
+    bl JS_FastDefineArrayElStrObj
+    cmp w0, #2
+    b.ne .Lfast_slowop_ret
+    ldr x20, [x19, #ARM_OFF_JSFrameRegisterState_pc]
+    ldr x21, [x19, #ARM_OFF_JSFrameRegisterState_sp]
     ARM_DISPATCH_NEXT 1
 
 .Lfast_get_obj_str_el:

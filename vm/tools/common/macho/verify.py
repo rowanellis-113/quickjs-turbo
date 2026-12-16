@@ -37,6 +37,10 @@ FAST_OPT_LEAVES = (
     "JS_FastDefinePrivateField",
     "JS_FastGetArrayElStrObj",
     "JS_FastPutArrayElStrObj",
+    "JS_FastDefineArrayElStrObj",
+    "JS_FastRest",
+    "JS_FastAppend",
+    "JS_FastApply",
 )
 
 FDE_BLOCK_RE = re.compile(

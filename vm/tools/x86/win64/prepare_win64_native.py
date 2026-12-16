@@ -312,8 +312,22 @@ def _prepare_win64_admission(source, output_dir, layout):
     loop = replace_once(
         loop,
         "if (!FRAME_KIND(b) && !js_frame_validate(b))",
-        "if (!FRAME_KIND(b) && !js_frame_win64_admit(b))",
+        "if (unlikely(!b->byte_code_buf)) return NULL;\n    if (!FRAME_KIND(b) && !js_frame_win64_admit(b))",
         "Win64 admission dispatch",
+    )
+    loop = replace_once(
+        loop,
+        "    if (FRAME_STATE(ctx->rt) == 1 && (flags == 0 || flags == JS_CALL_FLAG_COPY_ARGV)",
+        "    if (unlikely(JS_VALUE_GET_TAG(func) == JS_TAG_OBJECT &&\n"
+        "                 JS_VALUE_GET_OBJ(func)->class_id == JS_CLASS_BYTECODE_FUNCTION)) {\n"
+        "        JSFunctionBytecode *_lb = JS_VALUE_GET_OBJ(func)->u.func.function_bytecode;\n"
+        "        if (unlikely(!_lb->byte_code_buf && _lb->lazy_state)) {\n"
+        "            if (unlikely(qjs_lazy_materialize_func(ctx, _lb) < 0))\n"
+        "                return JS_EXCEPTION;\n"
+        "        }\n"
+        "    }\n"
+        "    if (FRAME_STATE(ctx->rt) == 1 && (flags == 0 || flags == JS_CALL_FLAG_COPY_ARGV)",
+        "Win64 entry lazy materialization",
     )
     (output_dir / "quickjs-win64-loop.h").write_text(loop, encoding="utf-8", newline="\n")
 
@@ -463,6 +477,8 @@ def _prepare_win64_admission(source, output_dir, layout):
         + long_fn
         + "\n\nstatic no_inline bool js_frame_win64_admit(JSFunctionBytecode *b)\n"
         "{\n"
+        "    if (unlikely(!b->byte_code_buf))\n"
+        "        return false;\n"
         "    if (js_frame_validate(b))\n"
         "        return true;\n"
         "    if (!js_frame_register_enabled(b->realm->rt) || (js_win64_admit_flags() & 2u))\n"
@@ -1175,6 +1191,11 @@ def _inject_fast_ops_win64(masm_lines, gas_lines, upstream, layout):
         "EXTERN JS_Win64DefinePrivateField:PROC",
         "EXTERN JS_Win64GetArrayElStrObj:PROC",
         "EXTERN JS_Win64PutArrayElStrObj:PROC",
+        "EXTERN JS_FastArrayFromDirect:PROC",
+        "EXTERN JS_FastAppend:PROC",
+        "EXTERN JS_FastApply:PROC",
+        "EXTERN JS_FastPutArrayElStrObj:PROC",
+        "EXTERN JS_FastDefineArrayElStrObj:PROC",
         "EXTERN JS_FastForInNext:PROC",
         "EXTERN JS_FastForInStart:PROC",
         "EXTERN JS_FastForOfStart:PROC",
@@ -2387,7 +2408,7 @@ def _inject_fast_ops_win64(masm_lines, gas_lines, upstream, layout):
             "JS_Win64DefineArrayEl",
             [
                 "cmp DWORD PTR [r13-24], 0",
-                "jne interp_slow",
+                "jne win64_def_array_el_str",
                 "cmp DWORD PTR [r13-40], -1",
                 "jne interp_slow",
                 "mov r8, QWORD PTR [r13-48]",
@@ -2439,6 +2460,15 @@ def _inject_fast_ops_win64(masm_lines, gas_lines, upstream, layout):
                 "mov QWORD PTR [r10], rcx",
                 "sub r13, 16",
                 *dispatch,
+                "win64_def_array_el_str:",
+                "cmp DWORD PTR [r13-24], -7",
+                "jne interp_slow",
+                "cmp DWORD PTR [r13-40], -1",
+                "jne interp_slow",
+                "mov r8, QWORD PTR [r13-48]",
+                f"cmp WORD PTR [r8+{obj_class_off}], 1",
+                "jne interp_slow",
+                *fast_c_op("JS_FastDefineArrayElStrObj", "daeskobj", True),
             ],
         ),
         ("delete", "JS_Win64DeleteEntry", fast_c_op("JS_FastDelete", "del", True)),
@@ -2451,7 +2481,11 @@ def _inject_fast_ops_win64(masm_lines, gas_lines, upstream, layout):
                 *fast_c_op("JS_FastNullProto", "nullproto", True),
             ],
         ),
-        ("array_from", "JS_Win64ArrayFromEntry", fast_c_op("JS_Win64ArrayFrom", "arrfrom")),
+        (
+            "array_from",
+            "JS_Win64ArrayFromEntry",
+            fast_c_op("JS_FastArrayFromDirect", "arrfrom", True),
+        ),
         ("object", "JS_Win64ObjectEntry", fast_c_op("JS_Win64Object", "obj")),
         ("define_field", "JS_Win64DefineFieldEntry", fast_c_op("JS_Win64DefineField", "deffield")),
         ("instanceof", "JS_Win64InstanceOfEntry", fast_c_op("JS_Win64InstanceOf", "instof", True)),
@@ -2648,6 +2682,8 @@ def _inject_fast_ops_win64(masm_lines, gas_lines, upstream, layout):
             fast_c_op("JS_FastCopyDataProperties", "copydataprops", True),
         ),
         ("in", "JS_Win64InEntry", fast_c_op("JS_FastIn", "in", True)),
+        ("append", "JS_Win64AppendEntry", fast_c_op("JS_FastAppend", "append", True)),
+        ("apply", "JS_Win64ApplyEntry", fast_c_op("JS_FastApply", "apply", True)),
         ("fclosure", "JS_Win64FClosureEntry", fast_c_op("JS_FastFClosure8", "fclosure", True)),
         ("fclosure8", "JS_Win64FClosure8Entry", fast_c_op("JS_FastFClosure8", "fclosure8", True)),
         ("add_brand", "JS_Win64AddBrandEntry", fast_c_op("JS_FastAddBrand", "addbrand", True)),
@@ -2881,7 +2917,7 @@ def _inject_fast_ops_win64(masm_lines, gas_lines, upstream, layout):
                 "mov r8, QWORD PTR [r13-48]",
                 f"cmp WORD PTR [r8+{obj_class_off}], 1",
                 "jne interp_slow",
-                *fast_c_op("JS_Win64PutArrayElStrObj", "paeskobj", True),
+                *fast_c_op("JS_FastPutArrayElStrObj", "paeskobj", True),
             ],
         ),
         (
@@ -3112,9 +3148,25 @@ def _inject_fast_ops_win64(masm_lines, gas_lines, upstream, layout):
                 "jnz interp_win64_strict_c",
                 "test eax, eax",
                 "jz win64_seq_str_eq",
-                "cmp eax, 64",
+                "cmp eax, 4096",
                 "ja interp_win64_strict_c",
                 "xor r10d, r10d",
+                "cmp eax, 8",
+                "jb win64_seq_str_loop",
+                "win64_seq_str_qloop:",
+                f"mov r11, QWORD PTR [r8+r10+{str_size}]",
+                f"cmp QWORD PTR [r9+r10+{str_size}], r11",
+                "jne win64_seq_str_ne",
+                "add r10d, 8",
+                "lea edx, [r10+8]",
+                "cmp edx, eax",
+                "jbe win64_seq_str_qloop",
+                "mov r10d, eax",
+                "sub r10d, 8",
+                f"mov r11, QWORD PTR [r8+r10+{str_size}]",
+                f"cmp QWORD PTR [r9+r10+{str_size}], r11",
+                "jne win64_seq_str_ne",
+                "jmp win64_seq_str_eq",
                 "win64_seq_str_loop:",
                 f"movzx r11d, BYTE PTR [r8+r10+{str_size}]",
                 f"cmp BYTE PTR [r9+r10+{str_size}], r11b",

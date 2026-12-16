@@ -813,7 +813,7 @@ static WIN64_HOST_COLD_CODE int win64_host_array_hof_fast(JSFrameRegisterState *
         return -1;
     if (likely(target_obj->class_id == JS_CLASS_BYTECODE_FUNCTION)) {
         JSFunctionBytecode *tb = target_obj->u.func.function_bytecode;
-        if (likely(tb->func_kind == JS_FUNC_NORMAL && tb->realm == ctx &&
+        if (likely(tb->byte_code_buf && tb->func_kind == JS_FUNC_NORMAL && tb->realm == ctx &&
                    !tb->is_derived_class_constructor && ctx->interrupt_counter > 2 &&
                    !rt->dump_flags && js_frame_shared_enabled(rt) && !(FRAME_SHARED_BITS(rt) & 8) &&
                    FRAME_STATE(rt) == 1 && FRAME_REGISTER_STATE(rt) == 1 &&

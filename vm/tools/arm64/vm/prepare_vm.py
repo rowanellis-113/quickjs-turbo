@@ -508,7 +508,7 @@ def main():
             raise ValueError("An actual Apple ARM64 compiler target is required, got: " + triple)
     elif not triple.startswith("aarch64"):
         raise ValueError("An actual AArch64 compiler target is required")
-    is_clang = "clang" in Path(actual.compiler).name.lower() or bool(target_flags)
+    is_clang = is_macos or "clang" in Path(actual.compiler).name.lower() or bool(target_flags)
     if any(f.startswith(("-flto", "-fsanitize")) for f in flags):
         raise ValueError("AArch64 VM is not qualified with LTO/sanitizers")
     unsafe = (
@@ -557,7 +557,7 @@ def main():
             "-Wno-unused-function",
             "-Wno-unused-const-variable",
             "-Wno-unused-variable",
-            *(["-Wno-unknown-attributes"] if is_clang else []),
+            *(["-Wno-unknown-attributes", "-Wno-undefined-internal"] if is_clang else []),
             "-c",
             str(src),
             "-o",
@@ -1110,6 +1110,39 @@ _Static_assert(sizeof(double)==8 && FLT_RADIX==2 && DBL_MANT_DIG==53 && DBL_MAX_
         complete_calls=extended_record["enabled"],
         null_proto=null_enabled,
     )
+    adm_path = out / "interpreter-aarch64-admission.h"
+    adm_text = adm_path.read_text()
+    adm_old = "static AARCH64_ADMISSION_CODE bool js_frame_aarch64_admit(JSFunctionBytecode *b)\n{\n    if(js_frame_validate(b))return true;"
+    adm_new = (
+        "static AARCH64_ADMISSION_CODE bool js_frame_aarch64_admit(JSFunctionBytecode *b)\n{\n"
+        "    if(unlikely(!b->byte_code_buf))return false;\n"
+        "    if(js_frame_validate(b))return true;"
+    )
+    if adm_text.count(adm_old) != 1:
+        raise ValueError("Expected unique js_frame_aarch64_admit anchor for lazy guard")
+    adm_path.write_text(adm_text.replace(adm_old, adm_new, 1))
+    admission_record["generated_sha256"] = sha(adm_path)
+    tgt_old = "if (!FRAME_KIND(b) && !js_frame_aarch64_admit(b))"
+    tgt_new = "if (unlikely(!b->byte_code_buf)) return NULL;\n    if (!FRAME_KIND(b) && !js_frame_aarch64_admit(b))"
+    if loop.count(tgt_old) != 1:
+        raise ValueError("Expected unique js_frame_target anchor for ARM64 lazy guard")
+    loop = loop.replace(tgt_old, tgt_new, 1)
+    ent_old = "    if (FRAME_STATE(ctx->rt) == 1 && (flags == 0 || flags == JS_CALL_FLAG_COPY_ARGV)"
+    ent_new = (
+        "    if (unlikely(JS_VALUE_GET_TAG(func) == JS_TAG_OBJECT &&\n"
+        "                 JS_VALUE_GET_OBJ(func)->class_id == JS_CLASS_BYTECODE_FUNCTION)) {\n"
+        "        JSFunctionBytecode *_lb = JS_VALUE_GET_OBJ(func)->u.func.function_bytecode;\n"
+        "        if (unlikely(!_lb->byte_code_buf && _lb->lazy_state)) {\n"
+        "            if (unlikely(qjs_lazy_materialize_func(ctx, _lb) < 0))\n"
+        "                return JS_EXCEPTION;\n"
+        "        }\n"
+        "    }\n" + ent_old
+    )
+    if loop.count(ent_old) != 1:
+        raise ValueError(
+            "Expected unique js_frame_call_entry anchor for ARM64 lazy materialization"
+        )
+    loop = loop.replace(ent_old, ent_new, 1)
     dispatch = (source / "src/common/call/quickjs-interpreter-dispatch.inc").read_text()
     old = "FRAME_TARGET(special_object, invalid)"
     if dispatch.count(old) != 1:

@@ -58,7 +58,20 @@ def generate(source, output, core, layout, *, construct=False):
     loop = one(
         loop,
         "if (!FRAME_KIND(b) && !js_frame_validate(b))",
-        "if (!FRAME_KIND(b) && !js_frame_linux_admit(b))",
+        "if (unlikely(!b->byte_code_buf)) return NULL;\n    if (!FRAME_KIND(b) && !js_frame_linux_admit(b))",
+    )
+    loop = one(
+        loop,
+        "    if (FRAME_STATE(ctx->rt) == 1 && (flags == 0 || flags == JS_CALL_FLAG_COPY_ARGV)",
+        "    if (unlikely(JS_VALUE_GET_TAG(func) == JS_TAG_OBJECT &&\n"
+        "                 JS_VALUE_GET_OBJ(func)->class_id == JS_CLASS_BYTECODE_FUNCTION)) {\n"
+        "        JSFunctionBytecode *_lb = JS_VALUE_GET_OBJ(func)->u.func.function_bytecode;\n"
+        "        if (unlikely(!_lb->byte_code_buf && _lb->lazy_state)) {\n"
+        "            if (unlikely(qjs_lazy_materialize_func(ctx, _lb) < 0))\n"
+        "                return JS_EXCEPTION;\n"
+        "        }\n"
+        "    }\n"
+        "    if (FRAME_STATE(ctx->rt) == 1 && (flags == 0 || flags == JS_CALL_FLAG_COPY_ARGV)",
     )
     (output / "quickjs-linux-loop.h").write_text(loop)
 
@@ -121,6 +134,8 @@ def generate(source, output, core, layout, *, construct=False):
     supplement += null_admission(source, original) + "\n\n"
     supplement += """static LINUX_ADMISSION_CODE bool js_frame_linux_admit(JSFunctionBytecode *b)
 {
+    if (unlikely(!b->byte_code_buf))
+        return false;
     js_frame_linux_js_calls_init();
     if (js_frame_validate(b))
         return true;

@@ -204,6 +204,40 @@ JS_EXTERN void QJS_SetGCFrameMode(JSRuntime *rt, int in_frame);
  * budget_us == 0: Unbounded quiescent idle sweep (drains all deferred frees + runs pending Full GC). */
 JS_EXTERN QJSGCIdleStatus QJS_RunGCIdle(JSRuntime *rt, uint64_t budget_us);
 
+/* Unified QBC v2 (lazy mmap-friendly .qbc bytecode container):
+ * - Header magic 'Q','B','C','\0' + version=2 (disjoint from legacy .qbc single-byte BC_VERSION).
+ * - Functions and atoms stay in the mapped image until actually called/referenced.
+ * - JS_WriteObject(..., JS_WRITE_OBJ_BYTECODE | QJS_WRITE_OBJ_LAZY) writes QBC v2 for compiled
+ *   function bytecode while keeping default JS_WriteObject 100% QuickJS-NG wire-compatible.
+ * - JS_ReadObject(..., JS_READ_OBJ_BYTECODE) transparently reads both legacy .qbc and QBC v2
+ *   (making a runtime-owned copy of QBC v2 so callers may free buf immediately).
+ * - QJS_ReadLazyBytecode() supports zero-copy mmap for QBC v2 AND transparently falls back to
+ *   JS_ReadObject() for legacy .qbc (invoking release_fn once).
+ * - Intended for trusted local compilation caches (same trust boundary as JS_ReadObject);
+ *   Function.prototype.toString() source text is stripped in QBC v2. */
+#define QJS_WRITE_OBJ_LAZY (1 << 16)
+
+typedef void QJSBufferReleaseFunc(void *opaque, const uint8_t *buf, size_t len);
+
+typedef struct QJSLazyBytecodeStats {
+    uint32_t funcs_total;
+    uint32_t funcs_materialized;
+    uint32_t atoms_total;
+    uint32_t atoms_interned;
+} QJSLazyBytecodeStats;
+
+JS_EXTERN uint8_t *QJS_WriteLazyBytecode(JSContext *ctx, size_t *psize, JSValueConst obj,
+                                         int flags);
+JS_EXTERN JSValue QJS_ReadLazyBytecode(JSContext *ctx, const uint8_t *buf, size_t buf_len,
+                                       QJSBufferReleaseFunc *release_fn, void *opaque, int flags);
+JS_EXTERN void QJS_GetLazyBytecodeStats(JSRuntime *rt, QJSLazyBytecodeStats *out);
+
+/* Cold-start working-set window: suppresses redundant intermediate GC sweeps while monotonically
+ * building the initial heap (up to budget_bytes, clamped safely below malloc_limit) and restores
+ * normal dynamic 1.5x GC threshold in O(1) time upon completion. */
+JS_EXTERN void QJS_BeginStartupGCWindow(JSRuntime *rt, size_t budget_bytes);
+JS_EXTERN void QJS_EndStartupGCWindow(JSRuntime *rt);
+
 #ifdef __cplusplus
 }
 #endif

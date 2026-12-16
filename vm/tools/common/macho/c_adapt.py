@@ -111,6 +111,42 @@ COMMON_HOT_INLINE_REWRITES = (
         "static inline __attribute__((always_inline)) int qjs_inline_property_current(",
         1,
     ),
+    (
+        "qjs_default_array_iter_ctx_ok",
+        "static inline bool qjs_default_array_iter_ctx_ok(",
+        "static inline __attribute__((always_inline)) bool qjs_default_array_iter_ctx_ok(",
+        1,
+    ),
+    (
+        "qjs_json_is_dense_fast_array",
+        "static inline bool qjs_json_is_dense_fast_array(",
+        "static inline __attribute__((always_inline)) bool qjs_json_is_dense_fast_array(",
+        1,
+    ),
+    (
+        "qjs_array_default_iter_ok",
+        "static inline bool qjs_array_default_iter_ok(",
+        "static inline __attribute__((always_inline)) bool qjs_array_default_iter_ok(",
+        1,
+    ),
+    (
+        "qjs_arguments_default_iter_ok",
+        "static inline bool qjs_arguments_default_iter_ok(",
+        "static inline __attribute__((always_inline)) bool qjs_arguments_default_iter_ok(",
+        1,
+    ),
+    (
+        "qjs_fast_spread_source_ok",
+        "static inline bool qjs_fast_spread_source_ok(",
+        "static inline __attribute__((always_inline)) bool qjs_fast_spread_source_ok(",
+        1,
+    ),
+    (
+        "qjs_retain_dyn_trans_shape",
+        "static inline void qjs_retain_dyn_trans_shape(",
+        "static inline __attribute__((always_inline)) void qjs_retain_dyn_trans_shape(",
+        1,
+    ),
 )
 
 

@@ -7024,6 +7024,442 @@ static void test_purge_reclaims_rt_fast_cache_slots(void)
     assert(st.live_allocs == 0 && st.live_bytes == 0);
 }
 
+static void test_qlzy_release_cb(void *opaque, const uint8_t *buf, size_t len)
+{
+    int *called = (int *)opaque;
+    if (called && buf && len > 0)
+        (*called)++;
+}
+
+static void test_lazy_bytecode_roundtrip_and_execution(void)
+{
+    JSRuntime *rt = JS_NewRuntime();
+    assert(rt != NULL);
+    JSContext *ctx = JS_NewContext(rt);
+    assert(ctx != NULL);
+
+    const char *src = "(function() {\n"
+                      "  function deadColdHelper(x) { return x * 999 + 'never_called'; }\n"
+                      "  function restSpread(...xs) { return Math.max(10, ...xs); }\n"
+                      "  function makeAdder(base) { let s = 1; return (y) => base + s + y - 1; }\n"
+                      "  const box = { _v: 7, get v() { return this._v + 5; } };\n"
+                      "  async function asyncStep(a) { return (await a) + 3; }\n"
+                      "  globalThis.__qlzy_run = function() {\n"
+                      "    const add4 = makeAdder(4);\n"
+                      "    let acc = 0;\n"
+                      "    for (let i = 0; i < 8; i++) {\n"
+                      "      const o = {};\n"
+                      "      o['k1'] = restSpread(i, add4(i));\n"
+                      "      o['k2'] = box.v;\n"
+                      "      const c = { ...o, ['k3']: i + 1 };\n"
+                      "      acc += c.k1 + c.k2 + c.k3;\n"
+                      "    }\n"
+                      "    return acc;\n"
+                      "  };\n"
+                      "  globalThis.__qlzy_async = asyncStep;\n"
+                      "  globalThis.__qlzy_dead = deadColdHelper;\n"
+                      "})();\n";
+
+    JSValue compiled =
+        JS_Eval(ctx, src, strlen(src), "qlzy_roundtrip.js", JS_EVAL_FLAG_COMPILE_ONLY);
+    assert(!JS_IsException(compiled));
+    size_t qlzy_len = 0;
+    uint8_t *qlzy_buf = QJS_WriteLazyBytecode(ctx, &qlzy_len, compiled, 0);
+    assert(qlzy_buf != NULL && qlzy_len > 32);
+    assert(qlzy_buf[0] == 'Q' && qlzy_buf[1] == 'B' && qlzy_buf[2] == 'C' && qlzy_buf[3] == '\0');
+
+    /* Unified .qbc compatibility:
+     * 1) JS_WriteObject(..., JS_WRITE_OBJ_BYTECODE | QJS_WRITE_OBJ_LAZY) emits QBC v2 ('QBC\0').
+     * 2) Standard JS_ReadObject(..., JS_READ_OBJ_BYTECODE) transparently reads QBC v2 with an
+     *    owned copy (caller may free buffer immediately) while keeping lazy materialization.
+     * 3) JS_ReadObject(..., 0) without JS_READ_OBJ_BYTECODE must still reject QBC v2.
+     * 4) QJS_ReadLazyBytecode() transparently loads legacy .qbc blobs and invokes release_fn once.
+     * 5) JS_WriteObject(..., JS_WRITE_OBJ_BYTECODE | QJS_WRITE_OBJ_LAZY) on non-function objects
+     *    falls through to standard wire format cleanly. */
+    {
+        size_t flag_qbc_len = 0;
+        uint8_t *flag_qbc = JS_WriteObject(ctx, &flag_qbc_len, compiled,
+                                           JS_WRITE_OBJ_BYTECODE | QJS_WRITE_OBJ_LAZY);
+        assert(flag_qbc != NULL && flag_qbc_len > 32);
+        assert(flag_qbc[0] == 'Q' && flag_qbc[1] == 'B' && flag_qbc[2] == 'C' &&
+               flag_qbc[3] == '\0');
+
+        size_t legacy_qbc_len = 0;
+        uint8_t *legacy_qbc = JS_WriteObject(ctx, &legacy_qbc_len, compiled, JS_WRITE_OBJ_BYTECODE);
+        assert(legacy_qbc != NULL && legacy_qbc_len > 16);
+        assert(legacy_qbc[0] != 'Q');
+
+        JSRuntime *rt_compat = JS_NewRuntime();
+        JSContext *ctx_compat = JS_NewContext(rt_compat);
+
+        /* Security boundary: JS_ReadObject without JS_READ_OBJ_BYTECODE must reject QBC v2. */
+        JSValue rejected = JS_ReadObject(ctx_compat, flag_qbc, flag_qbc_len, 0);
+        assert(JS_IsException(rejected) && JS_HasException(ctx_compat));
+        JS_FreeValue(ctx_compat, JS_GetException(ctx_compat));
+
+        /* Transparent QBC v2 read via standard JS_ReadObject; immediately free caller's buffer. */
+        uint8_t *tmp_qbc = (uint8_t *)malloc(flag_qbc_len);
+        assert(tmp_qbc != NULL);
+        memcpy(tmp_qbc, flag_qbc, flag_qbc_len);
+        JSValue loaded = JS_ReadObject(ctx_compat, tmp_qbc, flag_qbc_len, JS_READ_OBJ_BYTECODE);
+        free(tmp_qbc);
+        assert(!JS_IsException(loaded));
+        JSValue ev_compat = JS_EvalFunction(ctx_compat, loaded);
+        assert(!JS_IsException(ev_compat));
+        JS_FreeValue(ctx_compat, ev_compat);
+        QJSLazyBytecodeStats st_compat = {0};
+        QJS_GetLazyBytecodeStats(rt_compat, &st_compat);
+        assert(st_compat.funcs_total >= 7u && st_compat.funcs_materialized < st_compat.funcs_total);
+        assert(eval_int32(ctx_compat, "__qlzy_run()", "qbc_std_read.js") == 213);
+        JS_FreeContext(ctx_compat);
+        JS_FreeRuntime(rt_compat);
+
+        /* Reverse compatibility: QJS_ReadLazyBytecode reads legacy .qbc and fires release_fn. */
+        JSRuntime *rt_leg = JS_NewRuntime();
+        JSContext *ctx_leg = JS_NewContext(rt_leg);
+        int leg_released = 0;
+        JSValue leg_fn = QJS_ReadLazyBytecode(ctx_leg, legacy_qbc, legacy_qbc_len,
+                                              test_qlzy_release_cb, &leg_released, 0);
+        assert(!JS_IsException(leg_fn) && leg_released == 1);
+        JSValue ev_leg = JS_EvalFunction(ctx_leg, leg_fn);
+        assert(!JS_IsException(ev_leg));
+        JS_FreeValue(ctx_leg, ev_leg);
+        assert(eval_int32(ctx_leg, "__qlzy_run()", "qbc_legacy_via_lazy.js") == 213);
+        JS_FreeContext(ctx_leg);
+        JS_FreeRuntime(rt_leg);
+
+        /* Non-function object with QJS_WRITE_OBJ_LAZY falls through to standard wire format. */
+        JSValue plain_obj = eval_val(ctx, "({ a: 42, b: 'ok' })", "qbc_plain_obj.js");
+        size_t obj_len = 0;
+        uint8_t *obj_buf =
+            JS_WriteObject(ctx, &obj_len, plain_obj, JS_WRITE_OBJ_BYTECODE | QJS_WRITE_OBJ_LAZY);
+        assert(obj_buf != NULL && obj_len > 5 && obj_buf[0] != 'Q');
+        JSValue obj_rt = JS_ReadObject(ctx, obj_buf, obj_len, JS_READ_OBJ_BYTECODE);
+        assert(!JS_IsException(obj_rt));
+        JSValue a_prop = JS_GetPropertyStr(ctx, obj_rt, "a");
+        int32_t a_val = 0;
+        assert(JS_ToInt32(ctx, &a_val, a_prop) == 0 && a_val == 42);
+        JS_FreeValue(ctx, a_prop);
+        JS_FreeValue(ctx, obj_rt);
+        JS_FreeValue(ctx, plain_obj);
+        js_free(ctx, obj_buf);
+
+        js_free(ctx, flag_qbc);
+        js_free(ctx, legacy_qbc);
+    }
+    JS_FreeValue(ctx, compiled);
+
+    /* Execute in a fresh runtime to verify cross-runtime lazy atom/function materialization. */
+    JSRuntime *rt2 = JS_NewRuntime();
+    assert(rt2 != NULL);
+    JSContext *ctx2 = JS_NewContext(rt2);
+    assert(ctx2 != NULL);
+
+    int released = 0;
+    uint8_t *owned_copy = (uint8_t *)malloc(qlzy_len);
+    assert(owned_copy != NULL);
+    memcpy(owned_copy, qlzy_buf, qlzy_len);
+    js_free(ctx, qlzy_buf);
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
+
+    QJS_BeginStartupGCWindow(rt2, 8u * 1024u * 1024u);
+    JSValue root_fn =
+        QJS_ReadLazyBytecode(ctx2, owned_copy, qlzy_len, test_qlzy_release_cb, &released, 0);
+    assert(!JS_IsException(root_fn));
+    JSValue eval_res = JS_EvalFunction(ctx2, root_fn);
+    assert(!JS_IsException(eval_res));
+    JS_FreeValue(ctx2, eval_res);
+    QJS_EndStartupGCWindow(rt2);
+
+    QJSLazyBytecodeStats st_boot = {0};
+    QJS_GetLazyBytecodeStats(rt2, &st_boot);
+    assert(st_boot.funcs_total >= 7u);
+    /* Uncalled closures (__qlzy_run, deadColdHelper, asyncStep, etc.) must remain lazy at boot! */
+    assert(st_boot.funcs_materialized < st_boot.funcs_total);
+    assert(released == 0);
+
+    /* Expected sum over i=0..7: k1 = max(10, i, i+4) = [10,10,10,10,10,10,10,11] (sum=81),
+     * k2 = 12 * 8 = 96, k3 = sum(1..8) = 36 => total = 213. */
+    assert(eval_int32(ctx2, "__qlzy_run()", "qlzy_call.js") == 213);
+    assert(eval_int32(ctx2, "let r = 0; __qlzy_async(9).then(v => { r = v; }); r;",
+                      "qlzy_async_start.js") == 0);
+    JSContext *pctx = NULL;
+    while (JS_ExecutePendingJob(rt2, &pctx) > 0) {}
+    QJSLazyBytecodeStats st_after = {0};
+    QJS_GetLazyBytecodeStats(rt2, &st_after);
+    /* deadColdHelper was never called, so materialized count must still be < funcs_total! */
+    assert(st_after.funcs_materialized < st_after.funcs_total);
+
+    /* Gate A-5: [].map(lazy_fn) must not prematurely materialize uncalled lazy_fn. */
+    uint32_t mat_before_map = st_after.funcs_materialized;
+    assert(eval_int32(ctx2, "[].map(__qlzy_dead).length", "qlzy_empty_map.js") == 0);
+    QJSLazyBytecodeStats st_after_map = {0};
+    QJS_GetLazyBytecodeStats(rt2, &st_after_map);
+    assert(st_after_map.funcs_materialized == mat_before_map);
+    assert(!JS_HasException(ctx2));
+
+    /* Gate A-4: re-serializing an unmaterialized lazy stub (via QJS_WriteLazyBytecode and
+     * JS_WriteObject) must materialize it instead of emitting a 0-byte empty function body. */
+    {
+        JSValue root2 = QJS_ReadLazyBytecode(ctx2, owned_copy, qlzy_len, NULL, NULL, 0);
+        assert(!JS_IsException(root2));
+        size_t qlzy2_len = 0;
+        uint8_t *qlzy2 = QJS_WriteLazyBytecode(ctx2, &qlzy2_len, root2, 0);
+        assert(qlzy2 != NULL && qlzy2_len >= qlzy_len / 2u);
+        size_t qbc_len = 0;
+        uint8_t *qbc = JS_WriteObject(ctx2, &qbc_len, root2, JS_WRITE_OBJ_BYTECODE);
+        assert(qbc != NULL && qbc_len > 64);
+        JS_FreeValue(ctx2, root2);
+
+        JSRuntime *rt3 = JS_NewRuntime();
+        JSContext *ctx3 = JS_NewContext(rt3);
+        JSValue r_qlzy2 = QJS_ReadLazyBytecode(ctx3, qlzy2, qlzy2_len, NULL, NULL, 0);
+        assert(!JS_IsException(r_qlzy2));
+        JSValue ev2 = JS_EvalFunction(ctx3, r_qlzy2);
+        assert(!JS_IsException(ev2));
+        JS_FreeValue(ctx3, ev2);
+        assert(eval_int32(ctx3, "__qlzy_run()", "qlzy_reserialize.js") == 213);
+        assert(eval_int32(ctx3, "__qlzy_dead(2).length", "qlzy_dead_reserialize.js") == 16);
+        JS_FreeContext(ctx3);
+        JS_FreeRuntime(rt3);
+
+        JSRuntime *rt4 = JS_NewRuntime();
+        JSContext *ctx4 = JS_NewContext(rt4);
+        JSValue r_qbc = JS_ReadObject(ctx4, qbc, qbc_len, JS_READ_OBJ_BYTECODE);
+        assert(!JS_IsException(r_qbc));
+        JSValue ev3 = JS_EvalFunction(ctx4, r_qbc);
+        assert(!JS_IsException(ev3));
+        JS_FreeValue(ctx4, ev3);
+        assert(eval_int32(ctx4, "__qlzy_run()", "qbc_reserialize.js") == 213);
+        assert(eval_int32(ctx4, "__qlzy_dead(2).length", "qbc_dead_reserialize.js") == 16);
+        JS_FreeContext(ctx4);
+        JS_FreeRuntime(rt4);
+
+        js_free(ctx2, qlzy2);
+        js_free(ctx2, qbc);
+    }
+
+    /* Gate A-3: corrupt body with bc_len == 0 or QLZY_CP_REGEXP_BC rlen == 0xffffffff must fail
+     * cleanly with JS_IsException && JS_HasException and zero UAF under ENABLE_DUMPS. */
+    {
+        uint32_t func_count = (uint32_t)owned_copy[20] | ((uint32_t)owned_copy[21] << 8) |
+                              ((uint32_t)owned_copy[22] << 16) | ((uint32_t)owned_copy[23] << 24);
+        uint32_t func_dir_off = (uint32_t)owned_copy[24] | ((uint32_t)owned_copy[25] << 8) |
+                                ((uint32_t)owned_copy[26] << 16) | ((uint32_t)owned_copy[27] << 24);
+        assert(func_count >= 2u);
+        uint32_t f1_body_off = (uint32_t)owned_copy[func_dir_off + 16u + 8u] |
+                               ((uint32_t)owned_copy[func_dir_off + 16u + 9u] << 8) |
+                               ((uint32_t)owned_copy[func_dir_off + 16u + 10u] << 16) |
+                               ((uint32_t)owned_copy[func_dir_off + 16u + 11u] << 24);
+        uint32_t f1_body_len = (uint32_t)owned_copy[func_dir_off + 16u + 12u] |
+                               ((uint32_t)owned_copy[func_dir_off + 16u + 13u] << 8) |
+                               ((uint32_t)owned_copy[func_dir_off + 16u + 14u] << 16) |
+                               ((uint32_t)owned_copy[func_dir_off + 16u + 15u] << 24);
+        assert(f1_body_len >= 12u);
+
+        /* Case A-3a: cpool_count = 1, bc_len = 0 */
+        uint8_t *corrupt_bc0 = (uint8_t *)malloc(qlzy_len);
+        assert(corrupt_bc0 != NULL);
+        memcpy(corrupt_bc0, owned_copy, qlzy_len);
+        corrupt_bc0[f1_body_off + 0] = 0; /* arg_count */
+        corrupt_bc0[f1_body_off + 1] = 0; /* var_count */
+        corrupt_bc0[f1_body_off + 2] = 1; /* stack_size */
+        corrupt_bc0[f1_body_off + 3] = 0; /* var_ref_count */
+        corrupt_bc0[f1_body_off + 4] = 1; /* cpool_count */
+        corrupt_bc0[f1_body_off + 5] = 0; /* bc_len == 0 (invalid!) */
+        corrupt_bc0[f1_body_off + 6] = 0; /* local_count */
+        /* Function 1 is the immediately-invoked IIFE; corrupting it must fail cleanly during
+         * JS_EvalFunction with JS_IsException && JS_HasException (no SEGV / no silent empty exc). */
+        JSRuntime *rtc = JS_NewRuntime();
+        JSContext *ctxc = JS_NewContext(rtc);
+        JSValue r0 = QJS_ReadLazyBytecode(ctxc, corrupt_bc0, qlzy_len, NULL, NULL, 0);
+        assert(!JS_IsException(r0));
+        JSValue evc = JS_EvalFunction(ctxc, r0);
+        assert(JS_IsException(evc) && JS_HasException(ctxc));
+        JS_FreeValue(ctxc, JS_GetException(ctxc));
+        JS_FreeContext(ctxc);
+        JS_FreeRuntime(rtc);
+        free(corrupt_bc0);
+
+        /* Case A-3b: QLZY_CP_REGEXP_BC with rlen = 0xffffffff (negative cast UB / OOM). */
+        uint8_t *corrupt_re = (uint8_t *)malloc(qlzy_len);
+        assert(corrupt_re != NULL);
+        memcpy(corrupt_re, owned_copy, qlzy_len);
+        corrupt_re[f1_body_off + 0] = 0;    /* arg_count */
+        corrupt_re[f1_body_off + 1] = 0;    /* var_count */
+        corrupt_re[f1_body_off + 2] = 1;    /* stack_size */
+        corrupt_re[f1_body_off + 3] = 0;    /* var_ref_count */
+        corrupt_re[f1_body_off + 4] = 1;    /* cpool_count */
+        corrupt_re[f1_body_off + 5] = 1;    /* bc_len */
+        corrupt_re[f1_body_off + 6] = 0;    /* local_count */
+        corrupt_re[f1_body_off + 7] = 7;    /* QLZY_CP_REGEXP_BC */
+        corrupt_re[f1_body_off + 8] = 0xff; /* LEB128 0xffffffff */
+        corrupt_re[f1_body_off + 9] = 0xff;
+        corrupt_re[f1_body_off + 10] = 0xff;
+        corrupt_re[f1_body_off + 11] = 0xff;
+        corrupt_re[f1_body_off + 12] = 0x0f;
+        JSRuntime *rtr = JS_NewRuntime();
+        JSContext *ctxr = JS_NewContext(rtr);
+        JSValue rr = QJS_ReadLazyBytecode(ctxr, corrupt_re, qlzy_len, NULL, NULL, 0);
+        assert(!JS_IsException(rr));
+        JSValue evr = JS_EvalFunction(ctxr, rr);
+        assert(JS_IsException(evr) && JS_HasException(ctxr));
+        JS_FreeValue(ctxr, JS_GetException(ctxr));
+        JS_FreeContext(ctxr);
+        JS_FreeRuntime(rtr);
+        free(corrupt_re);
+
+        /* Case A-3c: QLZY_CP_REGEXP_BC allocates a valid JSString then fails lre_prepare_bytecode
+         * (exercises ENABLE_DUMPS rt->string_list unlinking on JS_FreeValue cleanup). */
+        uint8_t *corrupt_re2 = (uint8_t *)malloc(qlzy_len);
+        assert(corrupt_re2 != NULL);
+        memcpy(corrupt_re2, owned_copy, qlzy_len);
+        corrupt_re2[f1_body_off + 0] = 0; /* arg_count */
+        corrupt_re2[f1_body_off + 1] = 0; /* var_count */
+        corrupt_re2[f1_body_off + 2] = 1; /* stack_size */
+        corrupt_re2[f1_body_off + 3] = 0; /* var_ref_count */
+        corrupt_re2[f1_body_off + 4] = 1; /* cpool_count */
+        corrupt_re2[f1_body_off + 5] = 1; /* bc_len */
+        corrupt_re2[f1_body_off + 6] = 0; /* local_count */
+        corrupt_re2[f1_body_off + 7] = 7; /* QLZY_CP_REGEXP_BC */
+        corrupt_re2[f1_body_off + 8] = 2; /* rlen = 2 (< RE_HEADER_LEN -> fails lre_prepare) */
+        corrupt_re2[f1_body_off + 9] = 0;
+        corrupt_re2[f1_body_off + 10] = 0;
+        JSRuntime *rtr2 = JS_NewRuntime();
+        JSContext *ctxr2 = JS_NewContext(rtr2);
+        JSValue rr2 = QJS_ReadLazyBytecode(ctxr2, corrupt_re2, qlzy_len, NULL, NULL, 0);
+        assert(!JS_IsException(rr2));
+        JSValue evr2 = JS_EvalFunction(ctxr2, rr2);
+        assert(JS_IsException(evr2) && JS_HasException(ctxr2));
+        JS_FreeValue(ctxr2, JS_GetException(ctxr2));
+        JS_FreeContext(ctxr2);
+        JS_FreeRuntime(rtr2);
+        free(corrupt_re2);
+    }
+
+    /* Corrupt truncated buffer and obsolete QLZY magic must reject cleanly and invoke release_fn. */
+    int bad_released = 0;
+    uint8_t bad_buf[40] = {'Q', 'B', 'C', '\0', 2, 0, 0, 0};
+    bad_buf[20] = 0xff;
+    bad_buf[21] = 0xff;
+    JSValue bad_fn = QJS_ReadLazyBytecode(ctx2, bad_buf, sizeof(bad_buf), test_qlzy_release_cb,
+                                          &bad_released, 0);
+    assert(JS_IsException(bad_fn) && bad_released == 1);
+    JS_FreeValue(ctx2, JS_GetException(ctx2));
+
+    int bad_magic_released = 0;
+    uint8_t old_magic[40] = {'Q', 'L', 'Z', 'Y', 2, 0, 0, 0};
+    JSValue bad_magic_fn = QJS_ReadLazyBytecode(ctx2, old_magic, sizeof(old_magic),
+                                                test_qlzy_release_cb, &bad_magic_released, 0);
+    assert(JS_IsException(bad_magic_fn) && bad_magic_released == 1);
+    JS_FreeValue(ctx2, JS_GetException(ctx2));
+
+    JS_FreeContext(ctx2);
+    JS_FreeRuntime(rt2);
+    assert(released == 1);
+    free(owned_copy);
+}
+
+static void test_pr41_audit_regressions(void)
+{
+    JSRuntime *rt = JS_NewRuntime();
+    assert(rt != NULL);
+    JSContext *ctx = JS_NewContext(rt);
+    assert(ctx != NULL);
+
+    /* Gate A-1: JS_FastIn must respect Object.setPrototypeOf(obj, null / Proxy). */
+    const char *js_in =
+        "(function() {\n"
+        "  const o = { a: 1, tmp: 2 };\n"
+        "  delete o.tmp;\n"
+        "  const r1 = ('toString' in o);\n"
+        "  Object.setPrototypeOf(o, null);\n"
+        "  const r2 = ('toString' in o);\n"
+        "  let hits = 0;\n"
+        "  const p = new Proxy({}, { has() { hits++; return false; } });\n"
+        "  Object.setPrototypeOf(o, p);\n"
+        "  let r3 = false;\n"
+        "  for (let i = 0; i < 5; i++) r3 = ('toString' in o);\n"
+        "  return (r1 === true && r2 === false && hits === 5 && r3 === false) ? 1 : 0;\n"
+        "})();\n";
+    assert(eval_int32(ctx, js_in, "gate_a1_in.js") == 1);
+
+    /* Gate A-2: JS_FastRest backward branch, Array.from IteratorClose & arguments.length. */
+    const char *js_rest =
+        "(function() {\n"
+        "  const seen = [];\n"
+        "  function sink(a, b) { seen.push(a + ':' + b); }\n"
+        "  const loopRest = (...t) => {\n"
+        "    let n = 0;\n"
+        "    do { sink(...t); n++; } while (n < 2);\n"
+        "  };\n"
+        "  loopRest(42, 99);\n"
+        "  if (seen.join('|') !== '42:99|42:99') return 0;\n"
+        "  let closed1 = 0, closed2 = 0;\n"
+        "  const aip = Object.getPrototypeOf([][Symbol.iterator]());\n"
+        "  aip.return = function() { closed1++; return { done: true }; };\n"
+        "  try { Array.from([1, 2, 3], () => { throw new Error('stop'); }); } catch (e) {}\n"
+        "  delete aip.return;\n"
+        "  try {\n"
+        "    Array.from([1, 2, 3], (v, i) => {\n"
+        "      if (i === 1) {\n"
+        "        aip.return = function() { closed2++; return { done: true }; };\n"
+        "        throw new Error('late');\n"
+        "      }\n"
+        "      return v;\n"
+        "    });\n"
+        "  } catch (e) {}\n"
+        "  delete aip.return;\n"
+        "  function growArgs() {\n"
+        "    const a = arguments;\n"
+        "    return Array.from(a, (v, i) => {\n"
+        "      if (i === 0) { a.length = 4; a[2] = 30; a[3] = 40; }\n"
+        "      return v;\n"
+        "    });\n"
+        "  }\n"
+        "  const ga = growArgs(10, 20);\n"
+        "  if (ga.length !== 4 || ga[0] !== 10 || ga[2] !== 30 || ga[3] !== 40) return 0;\n"
+        "  /* Monkey-patching ArrayIterator.prototype.next in-place must invalidate iter cache. */\n"
+        "  const origNext = aip.next;\n"
+        "  let nextPatched = false;\n"
+        "  try {\n"
+        "    let n = 0;\n"
+        "    aip.next = function() { return n++ ? { done: true } : { done: false, value: 777 }; };\n"
+        "    const sp = [...[1, 2]];\n"
+        "    nextPatched = (sp.length === 1 && sp[0] === 777);\n"
+        "  } finally { aip.next = origNext; }\n"
+        "  if (!nextPatched) return 0;\n"
+        "  return (closed1 === 1 && closed2 === 1) ? 1 : 0;\n"
+        "})();\n";
+    assert(eval_int32(ctx, js_rest, "gate_a2_rest_from.js") == 1);
+
+    /* Gate B-1: dyn_trans_shapes must not pin a closed JSContext across JS_FreeContext + JS_RunGC. */
+    {
+        JSContext *ctx_tmp = JS_NewContext(rt);
+        assert(ctx_tmp != NULL);
+        const char *js_dyn = "(function() {\n"
+                             "  const big = new Array(20000).fill('payload_pin_check');\n"
+                             "  globalThis.__big = big;\n"
+                             "  let s = 0;\n"
+                             "  for (let i = 0; i < 32; i++) {\n"
+                             "    const o = {}; o['k_' + i] = i; s += o['k_' + i];\n"
+                             "  }\n"
+                             "  return s;\n"
+                             "})();\n";
+        assert(eval_int32(ctx_tmp, js_dyn, "gate_b1_ctx.js") == 496);
+        JSMemoryUsage m_before = {0}, m_after = {0};
+        JS_ComputeMemoryUsage(rt, &m_before);
+        JS_FreeContext(ctx_tmp);
+        JS_RunGC(rt);
+        JS_ComputeMemoryUsage(rt, &m_after);
+        assert(m_after.malloc_size + 256u * 1024u < m_before.malloc_size);
+    }
+
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
+}
+
 int main(void)
 {
 #ifdef QJS_DEBUGGER
@@ -7061,6 +7497,8 @@ int main(void)
     test_borrowed_field_null_and_branch_fusion();
     test_array_find_interrupt_and_root_straightline();
     test_purge_reclaims_rt_fast_cache_slots();
+    test_lazy_bytecode_roundtrip_and_execution();
+    test_pr41_audit_regressions();
     puts("TURBO_API_PASS");
     return 0;
 }

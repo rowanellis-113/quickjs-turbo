@@ -6,6 +6,22 @@ from arm64.vm.specialize import _replace_exact
 def _specialize_call_leaves(text):
     islands = []
     for p in ("", "pub_"):
+        old_arg_pref = f""".L{p}arguments_prefix:
+    cmp x13, x14
+    b.hs .L{p}arguments_negative
+    ldrb w12, [x13], #1
+    cmp w12, #ARM_OP_push_this"""
+        new_arg_pref = f""".L{p}arguments_prefix:
+    cmp x13, x14
+    b.hs .L{p}arguments_negative
+    ldrb w12, [x13], #1
+#ifndef QJS_AARCH64_VM_INSTRUMENT
+    cmp w12, #ARM_OP_rest
+    b.eq .L{p}arguments_cold
+#endif
+    cmp w12, #ARM_OP_push_this"""
+        text = _replace_exact(text, old_arg_pref, new_arg_pref, 1, f"{p}arguments_prefix OP_rest")
+
         old_have = f"""    cmn x4, #1
     b.ne .L{p}slow
     ldrh w12, [x3, #ARM_OFF_JSObject_class_id]"""

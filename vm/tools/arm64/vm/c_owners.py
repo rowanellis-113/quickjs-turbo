@@ -380,6 +380,18 @@ def _specialize_c_owners(source, output):
             1,
             "core bigint divrem stack + pseudo-Mersenne fast path",
         )
+    core = _replace_exact(
+        core,
+        "                (JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->byte_code_buf[0]==OP_special_object ||\n"
+        "                 JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->byte_code_buf[0]==OP_push_this) &&",
+        "                (JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->byte_code_buf[0]==OP_special_object ||\n"
+        "#ifndef QJS_AARCH64_VM_INSTRUMENT\n"
+        "                 JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->byte_code_buf[0]==OP_rest ||\n"
+        "#endif\n"
+        "                 JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->byte_code_buf[0]==OP_push_this) &&",
+        2,
+        "core OP_rest root bridge candidate",
+    )
     core += (
         "\n#ifndef QJS_AARCH64_VM_INSTRUMENT\n"
         "#define QJS_EMIT_FAST_FOR_OF_NEXT_SYMBOL\n"
@@ -390,6 +402,224 @@ def _specialize_c_owners(source, output):
     )
     core_path.write_text(core)
     updated["core"] = sha(core_path)
+
+    args_path = output / "quickjs-linux-arguments.h"
+    args_text = args_path.read_text()
+    args_text = _replace_exact(
+        args_text,
+        "        case OP_check_object:\n"
+        "            name_needs_full = true;\n"
+        "            extended = true;\n"
+        "            break;",
+        "        case OP_check_object:\n"
+        "            name_needs_full = true;\n"
+        "            extended = true;\n"
+        "            break;\n"
+        "#ifndef QJS_AARCH64_VM_INSTRUMENT\n"
+        "        case OP_rest:\n"
+        "            has_arguments = true;\n"
+        "            break;\n"
+        "        case OP_append:\n"
+        "        case OP_apply:\n"
+        "        case OP_copy_data_properties:\n"
+        "        case OP_for_in_start:\n"
+        "        case OP_for_in_next:\n"
+        "        case OP_iterator_get_value_done:\n"
+        "        case OP_iterator_next:\n"
+        "        case OP_iterator_call:\n"
+        "            name_needs_full = true;\n"
+        "            extended = true;\n"
+        "            break;\n"
+        "        case OP_set_name:\n"
+        '            if (getenv("QJS_DISABLE_FRAME_SET_NAME"))\n'
+        "                return false;\n"
+        "            break;\n"
+        "#endif",
+        1,
+        "arguments validate OP_rest and varargs",
+    )
+    args_text = _replace_exact(
+        args_text,
+        "    for(unsigned p=0;p<limit;) {\n        if(b->byte_code_buf[p]==OP_push_this)p++;",
+        "    for(unsigned p=0;p<limit;) {\n"
+        "#ifndef QJS_AARCH64_VM_INSTRUMENT\n"
+        "        if(b->byte_code_buf[p]==OP_rest)return true;\n"
+        "#endif\n"
+        "        if(b->byte_code_buf[p]==OP_push_this)p++;",
+        1,
+        "arguments prefix OP_rest",
+    )
+    args_text = _replace_exact(
+        args_text,
+        "FRAME_CODE bool JS_LinuxArgumentsCandidate(JSContext *ctx,JSValueConst func)\n"
+        "{\n"
+        "    (void)ctx;\n"
+        "    return js_linux_arguments_prefix(JS_VALUE_GET_OBJ(func)->u.func.function_bytecode);\n"
+        "}",
+        "FRAME_CODE bool JS_LinuxArgumentsCandidate(JSContext *ctx,JSValueConst func)\n"
+        "{\n"
+        "    (void)ctx;\n"
+        "    return js_linux_arguments_prefix(JS_VALUE_GET_OBJ(func)->u.func.function_bytecode);\n"
+        "}\n"
+        "#ifndef QJS_AARCH64_VM_INSTRUMENT\n"
+        '__attribute__((visibility("hidden"))) FRAME_CODE bool JS_LinuxArgumentsAdmit(JSFunctionBytecode *b)\n'
+        "{\n"
+        "    return js_frame_arguments_target(b);\n"
+        "}\n"
+        "#endif",
+        1,
+        "arguments admit helper export",
+    )
+    args_path.write_text(args_text)
+    updated["arguments"] = sha(args_path)
+
+    varargs_path = output / "quickjs-linux-varargs.h"
+    varargs_text = _replace_exact(
+        varargs_path.read_text(),
+        "    if (!FRAME_SUPPORTED(b) || b->func_kind != JS_FUNC_NORMAL ||",
+        "#ifdef QJS_AARCH64_VM_INSTRUMENT\n"
+        "    if (!FRAME_SUPPORTED(b) || b->func_kind != JS_FUNC_NORMAL ||\n"
+        "#else\n"
+        "    if ((!FRAME_SUPPORTED(b) && !(FRAME_KIND(b) == 2 && FRAME_ITERATOR_KIND(b) == 128)) ||\n"
+        "        b->func_kind != JS_FUNC_NORMAL ||\n"
+        "#endif\n       ",
+        1,
+        "varargs apply forward allow ARGUMENTS_KIND",
+    )
+    varargs_path.write_text(varargs_text)
+    updated["varargs"] = sha(varargs_path)
+
+    cdisp_path = output / "interpreter-aarch64-construct-dispatch.h"
+    cdisp_text = _replace_exact(
+        cdisp_path.read_text(),
+        "FRAME_TARGET(rest, invalid)",
+        "#ifdef QJS_AARCH64_VM_INSTRUMENT\n"
+        "FRAME_TARGET(rest, invalid)\n"
+        "#else\n"
+        "FRAME_TARGET(rest, OP_rest)\n"
+        "#endif",
+        1,
+        "construct dispatch OP_rest",
+    )
+    cdisp_path.write_text(cdisp_text)
+    updated["construct_dispatch"] = sha(cdisp_path)
+
+    ctors_path = output / "interpreter-aarch64-constructors.h"
+    ctors_text = ctors_path.read_text()
+    ctors_text = _replace_exact(
+        ctors_text,
+        "        ret_val = js_frame_slow_host_call(state, frame, segment, used_bytes, pc, sp, ctx, callee, call_this, call_argc, vc(call_argv));",
+        "#ifndef QJS_AARCH64_VM_INSTRUMENT\n"
+        "        if (JS_VALUE_GET_TAG(callee) == JS_TAG_OBJECT &&\n"
+        "            JS_VALUE_GET_OBJ(callee)->class_id == JS_CLASS_BYTECODE_FUNCTION &&\n"
+        "            call_argc <= 32765) {\n"
+        "            extern bool JS_LinuxArgumentsAdmit(JSFunctionBytecode *);\n"
+        "            JSFunctionBytecode *ab = JS_VALUE_GET_OBJ(callee)->u.func.function_bytecode;\n"
+        "            if (ab->byte_code_buf && ab->realm == ctx && JS_LinuxArgumentsAdmit(ab)) {\n"
+        "                unsigned cap = (unsigned)max_int(call_argc, ab->arg_count);\n"
+        "                size_t ab_bytes = FRAME_HEADER_BYTES + 16u +\n"
+        "                    sizeof(JSValue) * (cap + ab->var_count + ab->stack_size) +\n"
+        "                    FRAME_CAPTURE_BYTES(ab);\n"
+        "                if (ab_bytes <= segment->capacity - segment->used &&\n"
+        "                    !js_check_stack_overflow(rt, ab_bytes) &&\n"
+        "                    ctx->interrupt_counter > 1) {\n"
+        "                    ctx->interrupt_counter--;\n"
+        "                    JSFrame *child = (JSFrame *)(segment->data + segment->used);\n"
+        "                    struct { JSValueConst *argv; uint32_t argc, signature; } *rec =\n"
+        "                        (void *)((uint8_t *)child + FRAME_HEADER_BYTES);\n"
+        "                    JSValue *lbuf = (JSValue *)(rec + 1);\n"
+        "                    for (int ai = 0; ai < call_argc; ai++)\n"
+        "                        lbuf[ai] = js_dup(call_argv[ai]);\n"
+        "                    for (unsigned ai = (unsigned)call_argc; ai < cap; ai++)\n"
+        "                        lbuf[ai] = JS_UNDEFINED;\n"
+        "                    rec->argv = vc(lbuf);\n"
+        "                    rec->argc = (uint32_t)call_argc;\n"
+        "                    rec->signature = 0x41524746u;\n"
+        "                    JSValue *vbuf = lbuf + cap;\n"
+        "                    for (int vi = 0; vi < ab->var_count; vi++)\n"
+        "                        vbuf[vi] = JS_UNDEFINED;\n"
+        "                    JSValue *sbuf = vbuf + ab->var_count;\n"
+        "                    child->segment = segment;\n"
+        "                    child->frame_bytes = ab_bytes;\n"
+        "                    segment->used += ab_bytes;\n"
+        "                    used_bytes += ab_bytes;\n"
+        "                    js_frame_charge_stack(rt, ab_bytes);\n"
+        "                    child->bytecode = ab;\n"
+        "                    child->this_value = call_this;\n"
+        "                    child->owned_args = (uint16_t)cap;\n"
+        "                    child->pending = 0;\n"
+        "                    child->saved_sp = sbuf;\n"
+        "                    JSStackFrame *csf = &child->sf;\n"
+        "                    csf->prev_frame = &frame->sf;\n"
+        "                    csf->cur_func = callee;\n"
+        "                    csf->arg_buf = lbuf;\n"
+        "                    csf->var_buf = vbuf;\n"
+        "                    csf->var_refs = ab->var_ref_count ? (JSVarRef **)(sbuf + ab->stack_size) : NULL;\n"
+        "                    csf->var_ref_count = ab->var_ref_count;\n"
+        "                    for (int ri = 0; ri < csf->var_ref_count; ri++)\n"
+        "                        csf->var_refs[ri] = NULL;\n"
+        "                    csf->arg_count = (int)cap;\n"
+        "                    csf->is_strict_mode = ab->is_strict_mode;\n"
+        "                    FRAME_CLEAR_STACK_AUX(csf);\n"
+        "                    csf->cur_pc = NULL;\n"
+        "                    csf->cur_sp = NULL;\n"
+        "                    FRAME_FLAGS(child) = 0;\n"
+        "                    FRAME_ROOT(child) = 0;\n"
+        "                    frame = child;\n"
+        "                    sf = csf;\n"
+        "                    b = ab;\n"
+        "                    pc = ab->byte_code_buf;\n"
+        "                    sp = sbuf;\n"
+        "                    rt->current_stack_frame = csf;\n"
+        "                    goto dispatch;\n"
+        "                }\n"
+        "            }\n"
+        "        }\n"
+        "#endif\n"
+        "        ret_val = js_frame_slow_host_call(state, frame, segment, used_bytes, pc, sp, ctx, callee, call_this, call_argc, vc(call_argv));",
+        1,
+        "extended step same-segment ARGUMENTS_KIND push",
+    )
+    ctors_text = _replace_exact(
+        ctors_text,
+        "    CASE(OP_nop): goto dispatch;",
+        "#ifndef QJS_AARCH64_VM_INSTRUMENT\n"
+        "        CASE(OP_rest):\n"
+        "        {\n"
+        "            uint16_t first = get_u16(pc);\n"
+        "            pc += 2;\n"
+        "            sf->cur_pc = pc;\n"
+        "            state->sp = sp;\n"
+        "            frame->saved_sp = sp;\n"
+        "            sf->cur_sp = sp;\n"
+        "            if (unlikely(FRAME_KIND(b) != 2)) {\n"
+        '                JS_ThrowInternalError(ctx, "invalid rest frame");\n'
+        "                goto exception;\n"
+        "            }\n"
+        "            const struct { JSValueConst *argv; uint32_t argc, signature; } *rec =\n"
+        "                (const void *)((const uint8_t *)frame + FRAME_HEADER_BYTES);\n"
+        "            if (unlikely(rec->signature != 0x41524746u)) {\n"
+        '                JS_ThrowInternalError(ctx, "invalid rest record");\n'
+        "                goto exception;\n"
+        "            }\n"
+        "            uint32_t i_start = first < rec->argc ? first : rec->argc;\n"
+        "            uint32_t n_rest = rec->argc - i_start;\n"
+        "            JSValue r_arr = js_create_array(ctx, (int)n_rest, n_rest ? &rec->argv[i_start] : NULL);\n"
+        "            if (unlikely(JS_IsException(r_arr)))\n"
+        "                goto exception;\n"
+        "            *sp++ = r_arr;\n"
+        "            state->sp = sp;\n"
+        "            frame->saved_sp = sp;\n"
+        "            sf->cur_sp = sp;\n"
+        "        }\n"
+        "        BREAK;\n"
+        "#endif\n"
+        "    CASE(OP_nop): goto dispatch;",
+        1,
+        "extended step CASE(OP_rest)",
+    )
+    ctors_path.write_text(ctors_text)
+    updated["constructors"] = sha(ctors_path)
 
     json_path = output / "quickjs-linux-json.h"
     json_text, n_json = re.subn(

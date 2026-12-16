@@ -1268,6 +1268,9 @@ def apply_regression_fast_paths(stream, handlers, layout, slot_blocks=()):
         ("add_brand", "JS_LinuxAddBrand", "linux_add_brand", "JS_FastAddBrand"),
         ("in", "JS_LinuxIn", "linux_in", "JS_FastIn"),
         ("for_in_start", "JS_LinuxForInStart", "linux_for_in_start", "JS_FastForInStart"),
+        ("rest", "JS_LinuxRest", "linux_rest", "JS_FastRest"),
+        ("append", "JS_LinuxAppend", "linux_append", "JS_FastAppend"),
+        ("apply", "JS_LinuxApply", "linux_apply", "JS_FastApply"),
         (
             "copy_data_properties",
             "JS_LinuxCopyDataProperties",
@@ -1700,7 +1703,7 @@ def apply_regression_fast_paths(stream, handlers, layout, slot_blocks=()):
                     "cmp DWORD PTR [r13-40], -1",
                     "jne interp_slow",
                     "cmp DWORD PTR [r13-24], 0",
-                    "jne interp_slow",
+                    "jne linux_def_array_el_non_int",
                     "mov r8, QWORD PTR [r13-48]",
                     f"cmp WORD PTR [r8+{obj_class_off}], 2",
                     "jne interp_slow",
@@ -1735,6 +1738,15 @@ def apply_regression_fast_paths(stream, handlers, layout, slot_blocks=()):
                     "inc r12",
                     "movzx eax, BYTE PTR [r12]",
                     "jmp QWORD PTR [rdi+rax*8]",
+                    "linux_def_array_el_non_int:",
+                    "cmp DWORD PTR [r13-24], -7",
+                    "jne interp_slow",
+                    "mov r8, QWORD PTR [r13-48]",
+                    f"cmp WORD PTR [r8+{obj_class_off}], 1",
+                    "jne interp_slow",
+                    *fast_c_leaf_stub(
+                        "linux_def_obj_str", "JS_FastDefineArrayElStrObj", "interp_slow"
+                    ),
                 ],
             )
         )
