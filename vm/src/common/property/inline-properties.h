@@ -51,6 +51,10 @@ static inline size_t qjs_inline_property_tail_bytes(const JSObject *p)
         assert(p->u.func.function_bytecode);
         return (size_t)p->u.func.function_bytecode->closure_var_count * sizeof(JSVarRef *);
     }
+    if ((p->class_id == JS_CLASS_ARRAY_ITERATOR || p->class_id == JS_CLASS_STRING_ITERATOR) &&
+        (p->turbo_obj_flags & 64)) {
+        return sizeof(JSArrayIteratorData);
+    }
     return 0;
 }
 

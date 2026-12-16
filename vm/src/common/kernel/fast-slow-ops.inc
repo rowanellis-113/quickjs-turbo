@@ -261,19 +261,8 @@ QJS_FAST_SLOW_OP_ATTR int JS_FastForOfStart(JSFrameRegisterState *state)
 #if defined(QJS_INTERP_FRAME_INTERNAL_ENTRY) || defined(_WIN32)
     js_frame_begin_c(state);
 #endif
-    enum_obj = JS_NewObjectClass(ctx, JS_CLASS_ARRAY_ITERATOR);
+    enum_obj = qjs_new_array_iterator_object(ctx, JS_CLASS_ARRAY_ITERATOR, &it);
     if (unlikely(JS_IsException(enum_obj))) {
-#if defined(QJS_INTERP_FRAME_INTERNAL_ENTRY) || defined(_WIN32)
-        js_frame_finish_c(state);
-#endif
-        state->pc = pc + 1;
-        state->sp = sp;
-        state->exception_pending = true;
-        return JS_FrameInterpSlow(state);
-    }
-    it = js_malloc(ctx, sizeof(*it));
-    if (unlikely(!it)) {
-        JS_FreeValue(ctx, enum_obj);
 #if defined(QJS_INTERP_FRAME_INTERNAL_ENTRY) || defined(_WIN32)
         js_frame_finish_c(state);
 #endif

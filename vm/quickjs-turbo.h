@@ -84,6 +84,45 @@ static inline void QJS_TurboOptionsInit(QJSTurboOptions *opts)
     opts->reserved[3] = 0;
 }
 
+/* Write (source_len, source_offset) relative to the runtime's immutable source
+ * buffer (registered via QJS_SetImmutableSource) instead of duplicating function
+ * source strings into serialized bytecode (both standard wire and QBC v2).
+ * In standard wire format, also enables 4-byte-aligned inline pc2line headers. */
+#ifndef JS_WRITE_OBJ_SOURCE_OFFSETS
+#define JS_WRITE_OBJ_SOURCE_OFFSETS (1 << 6)
+#endif
+
+/* Opt-in standard wire format flag to emit pc2line_len in the function header
+ * so JS_ReadObject allocates pc2line_buf inline with JSFunctionBytecode.
+ * Kept opt-in so default JS_WriteObject stays 100% QuickJS-NG 0.18.0 wire-compatible. */
+#ifndef JS_WRITE_OBJ_INLINE_PC2LINE
+#define JS_WRITE_OBJ_INLINE_PC2LINE (1 << 7)
+#endif
+
+/* Register a process-owned read-only source mapping whose lifetime outlives
+ * JS_FreeRuntime(rt). Functions whose source lies in [base, base + len] skip
+ * heap duplication at compile/load time and never free the borrowed pointer.
+ * Bytecode deserialization (JS_ReadObject / QJS_ReadLazyBytecode) safely accepts
+ * exact-length non-NUL-terminated mmap mappings; buffers passed directly to
+ * JS_Eval() must still satisfy quickjs.h's base[len] == '\0' sentinel contract.
+ * Pass (NULL, 0) to clear the active offset-resolution mapping (previously
+ * registered spans remain tracked for safe function teardown until JS_FreeRuntime). */
+JS_EXTERN void QJS_SetImmutableSource(JSRuntime *rt, const char *base, size_t len);
+
+/* Enable or disable dynamic code generation (eval / Function / AsyncFunction /
+ * GeneratorFunction / AsyncGeneratorFunction constructors) for ctx.
+ * Default is allowed (true). When disallowed, dynamic code throws EvalError. */
+JS_EXTERN void QJS_SetAllowDynamicCode(JSContext *ctx, bool allow);
+JS_EXTERN bool QJS_GetAllowDynamicCode(JSContext *ctx);
+
+/* Query the original native Error creation location captured at backtrace time,
+ * independent of user mutations to Error.prototype.stack or err.stack.
+ * Skips frames without debug line info (e.g. stripped bootstrap bytecode).
+ * *filename receives a caller-owned JSValue string (or JS_UNDEFINED if absent),
+ * *line is 1-based (0 if absent), *column is 0-based (-1 if absent). */
+JS_EXTERN void QJS_GetErrorSourceLocation(JSContext *ctx, JSValueConst error, JSValue *filename,
+                                          int *line, int *column);
+
 /* Set/query process-wide defaults without getenv() or constructor priority races.
  * Returns 0 on success, < 0 on invalid arguments. */
 JS_EXTERN int QJS_SetTurboDefaults(const QJSTurboOptions *opts);
@@ -214,7 +253,8 @@ JS_EXTERN QJSGCIdleStatus QJS_RunGCIdle(JSRuntime *rt, uint64_t budget_us);
  * - QJS_ReadLazyBytecode() supports zero-copy mmap for QBC v2 AND transparently falls back to
  *   JS_ReadObject() for legacy .qbc (invoking release_fn once).
  * - Intended for trusted local compilation caches (same trust boundary as JS_ReadObject);
- *   Function.prototype.toString() source text is stripped in QBC v2. */
+ *   Function.prototype.toString() source text is stripped unless written with
+ *   JS_WRITE_OBJ_SOURCE_OFFSETS against a QJS_SetImmutableSource() mapping. */
 #define QJS_WRITE_OBJ_LAZY (1 << 16)
 
 typedef void QJSBufferReleaseFunc(void *opaque, const uint8_t *buf, size_t len);

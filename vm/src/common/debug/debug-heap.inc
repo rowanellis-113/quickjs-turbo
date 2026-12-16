@@ -1333,7 +1333,8 @@ static uint32_t qjs_hs_ensure_gc_obj(struct QjsHsBuilder *b, JSGCObjectHeader *g
                     (size_t)bc->closure_var_count * sizeof(JSClosureVar) + (size_t)bc->pc2line_len;
         if (bc->source) {
 #ifdef QJS_SHARED_SOURCE_OVERLAY
-            if (!js_shared_source_find(b->rt, bc->source))
+            if (!js_source_is_immutable(b->rt, bc->source) &&
+                !js_shared_source_find(b->rt, bc->source))
                 sz += (size_t)bc->source_len;
 #else
             sz += (size_t)bc->source_len;
