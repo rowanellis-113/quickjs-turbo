@@ -56,7 +56,7 @@ cmake --build build/turbo --parallel
 | Android `arm64-v8a` *(`60cf9195`, NDK r27c, no Node)* | 1,317.5 | 51.27 | 219.82 | 173.2 |
 | Windows x64 MSVC `/MT` (`60cf9195`) | 2,244.1 | 38.05 | 134.63 | 205.0 |
 | Windows x64 MinGW (`60cf9195`) | 2,321.8 | 36.24 | 127.93 | 205.6 |
-| macOS x86-64 *(`4581f664` `t.2` carried forward, Intel i5-7360U)* | 2,091.7 | 44.47 | 148.43 | 182.4 |
+| macOS x86-64 *(`0a7deeb4`, Intel i5-7360U)* | 2,104.0 | 44.48 | 145.77 | 184.0 |
 | macOS ARM64 *(`4581f664` `t.2` carried forward, Apple M1)* | 3,462.1 | 21.57 | 78.74 | 163.5 |
 | WebAssembly `wasm32` *(`60cf9195`, Node v24 WASI)* | 1,295.0 | 8,461.4 *(total)* | 163.85 *(JS-11)* | 95.2 *(linear)* |
 

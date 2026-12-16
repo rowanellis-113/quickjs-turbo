@@ -9,7 +9,7 @@ Measured December 16, 2026 on `v0.18.0-turbo.3` (`60cf9195`, pinned to official 
 | Android `arm64-v8a` *(`60cf9195`, Graviton2 static Bionic)* | 1,317.5 | 51.27 | 219.82 | 173.2 |
 | Windows x64 MSVC `/MT` (`60cf9195`) | 2,244.1 | 38.05 | 134.63 | 205.0 |
 | Windows x64 MinGW (`60cf9195`) | 2,321.8 | 36.24 | 127.93 | 205.6 |
-| macOS x86-64 *(`4581f664` `t.2` carried forward, Intel i5-7360U)* | 2,091.7 | 44.47 | 148.43 | 182.4 |
+| macOS x86-64 *(`0a7deeb4`, Intel i5-7360U)* | 2,104.0 | 44.48 | 145.77 | 184.0 |
 | macOS ARM64 *(`4581f664` `t.2` carried forward, Apple M1)* | 3,462.1 | 21.57 | 78.74 | 163.5 |
 | WebAssembly `wasm32` *(`60cf9195`, WASI / Node v24 V8 TurboFan; JetStream-11; linear peak)* | 1,295.0 | 8,461.4 *(total)* | 163.85 *(JS-11)* | 95.2 *(linear)* |
 
@@ -28,7 +28,7 @@ On Linux x86-64 (`60cf9195`), `v0.18.0-turbo.3` scored **2,433.0** on V8-v7 (**1
 
 ## Change since v0.18.0-turbo.2
 
-Same-session comparisons against `v0.18.0-turbo.2` (`4581f664`). Positive V8-v7 changes and negative latency/time changes indicate improvements (`-0.60% to +0.98%` JetStream-17 across all 4 desktop/server cohorts at `60cf9195`; Android JetStream-17 `-2.74%` and `WASM32_TURBO` V8-v7 `+1.57% / +1.63%`):
+Same-session comparisons against `v0.18.0-turbo.2` (`4581f664`). Positive V8-v7 changes and negative latency/time changes indicate improvements (`-0.60% to +0.98%` JetStream-17 across all 5 freshly measured desktop/server cohorts at `60cf9195` / `0a7deeb4`; Android JetStream-17 `-2.74%` and `WASM32_TURBO` V8-v7 `+1.57% / +1.63%`):
 
 | Platform | V8-v7 score ↑ | micro56 time ↓ | JetStream-17 body time ↓ | JetStream wins vs t.2 |
 | --- | ---: | ---: | ---: | ---: |
@@ -36,6 +36,7 @@ Same-session comparisons against `v0.18.0-turbo.2` (`4581f664`). Positive V8-v7 
 | Linux ARM64 (`60cf9195`) | -1.25% | -0.70% | -0.57% | 11/17 |
 | Windows x64 MSVC `/MT` (`60cf9195`) | -0.90% | -0.19% | +0.98% | 3/17 |
 | Windows x64 MinGW (`60cf9195`) | -0.31% | -0.13% | +0.33% | 8/17 |
+| macOS x86-64 (`0a7deeb4`, Intel i5-7360U) | -0.24% | +0.25% | -0.05% | 7/17 |
 
 ## C→JS Root `JS_Call` Microbenchmark (`nsh_jscall`, All 8 Platforms)
 
@@ -49,7 +50,7 @@ Measures fine-grained reactive JSX / host-driven `JS_Call` hotspots (`leaf_floor
 | Windows x64 MSVC `/MT` (`WIN_X86_64`) | **118.87** | 118.25 | 155.76 | **+0.52%** | **1.31×** | [md](nsh-jscall-win64-msvc.md) · [json](nsh-jscall-win64-msvc.json) |
 | Windows x64 MinGW (`WIN_X86_64`) | **87.99** | 88.46 | 125.14 | **-0.53%** | **1.42×** | [md](nsh-jscall-win64-mingw.md) · [json](nsh-jscall-win64-mingw.json) |
 | WebAssembly WASI (Wasmtime 48, `WASM32_TURBO`) | **155.16** | — | 162.39 | — | **1.05×** | [md](nsh-jscall-wasm32-wasi.md) · [json](nsh-jscall-wasm32-wasi.json) |
-| macOS x86-64 *(`4581f664` `t.2` carried forward, Intel i5-7360U)* | **98.58** | — *(carried forward)* | 136.22 | — | **1.38×** | [md](nsh-jscall-macos-x86_64.md) · [json](nsh-jscall-macos-x86_64.json) |
+| macOS x86-64 (`MACOS_X86_64`, Intel i5-7360U, `0a7deeb4`) | **98.01** | 98.87 | 135.33 | **-0.87%** | **1.38×** | [md](nsh-jscall-macos-x86_64.md) · [json](nsh-jscall-macos-x86_64.json) |
 | macOS ARM64 *(`4581f664` `t.2` carried forward, Apple M1)* | **53.80** | — *(carried forward)* | 65.88 | — | **1.22×** | [md](nsh-jscall-macos-arm64.md) · [json](nsh-jscall-macos-arm64.json) |
 
 Key drivers of the `v0.18.0-turbo.3` release:
