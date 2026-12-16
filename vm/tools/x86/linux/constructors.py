@@ -219,6 +219,35 @@ EXTRA_LINUX_OPS = (
 
 def extra_linux_bodies():
     return {
+        "rest": """        CASE(OP_rest):
+            {
+                uint16_t first = get_u16(pc);
+                pc += 2;
+                sf->cur_pc = pc;
+                state->sp = sp;
+                frame->saved_sp = sp;
+                sf->cur_sp = sp;
+                if (unlikely(FRAME_KIND(b) != 2)) {
+                    JS_ThrowInternalError(ctx, "invalid rest frame");
+                    goto exception;
+                }
+                const struct { JSValueConst *argv; uint32_t argc, signature; } *rec =
+                    (const void *)((const uint8_t *)frame + FRAME_HEADER_BYTES);
+                if (unlikely(rec->signature != 0x41524746u)) {
+                    JS_ThrowInternalError(ctx, "invalid rest record");
+                    goto exception;
+                }
+                uint32_t i_start = first < rec->argc ? first : rec->argc;
+                uint32_t n_rest = rec->argc - i_start;
+                JSValue r_arr = js_create_array(ctx, (int)n_rest, n_rest ? &rec->argv[i_start] : NULL);
+                if (unlikely(JS_IsException(r_arr)))
+                    goto exception;
+                *sp++ = r_arr;
+                state->sp = sp;
+                frame->saved_sp = sp;
+                sf->cur_sp = sp;
+            }
+            BREAK;""",
         "set_name_computed": """        CASE(OP_set_name_computed):
             {
                 int ret;
@@ -702,7 +731,72 @@ def generate(source, output, layout, *, loop_override=None):
     text = replace_one(
         text,
         old,
-        "ret_val = js_frame_slow_host_call(state, frame, segment, used_bytes, pc, sp, "
+        "if (JS_VALUE_GET_TAG(callee) == JS_TAG_OBJECT &&\n"
+        "            JS_VALUE_GET_OBJ(callee)->class_id == JS_CLASS_BYTECODE_FUNCTION &&\n"
+        "            call_argc <= 32765) {\n"
+        "            extern bool JS_LinuxArgumentsAdmit(JSFunctionBytecode *);\n"
+        "            JSFunctionBytecode *ab = JS_VALUE_GET_OBJ(callee)->u.func.function_bytecode;\n"
+        "            if (ab->byte_code_buf && ab->realm == ctx && JS_LinuxArgumentsAdmit(ab)) {\n"
+        "                unsigned cap = (unsigned)max_int(call_argc, ab->arg_count);\n"
+        "                size_t ab_bytes = FRAME_HEADER_BYTES + 16u +\n"
+        "                    sizeof(JSValue) * (cap + ab->var_count + ab->stack_size) +\n"
+        "                    FRAME_CAPTURE_BYTES(ab);\n"
+        "                if (ab_bytes <= segment->capacity - segment->used &&\n"
+        "                    !js_check_stack_overflow(rt, ab_bytes) &&\n"
+        "                    ctx->interrupt_counter > 1) {\n"
+        "                    ctx->interrupt_counter--;\n"
+        "                    JSFrame *child = (JSFrame *)(segment->data + segment->used);\n"
+        "                    struct { JSValueConst *argv; uint32_t argc, signature; } *rec =\n"
+        "                        (void *)((uint8_t *)child + FRAME_HEADER_BYTES);\n"
+        "                    JSValue *lbuf = (JSValue *)(rec + 1);\n"
+        "                    for (int ai = 0; ai < call_argc; ai++)\n"
+        "                        lbuf[ai] = js_dup(call_argv[ai]);\n"
+        "                    for (unsigned ai = (unsigned)call_argc; ai < cap; ai++)\n"
+        "                        lbuf[ai] = JS_UNDEFINED;\n"
+        "                    rec->argv = vc(lbuf);\n"
+        "                    rec->argc = (uint32_t)call_argc;\n"
+        "                    rec->signature = 0x41524746u;\n"
+        "                    JSValue *vbuf = lbuf + cap;\n"
+        "                    for (int vi = 0; vi < ab->var_count; vi++)\n"
+        "                        vbuf[vi] = JS_UNDEFINED;\n"
+        "                    JSValue *sbuf = vbuf + ab->var_count;\n"
+        "                    child->segment = segment;\n"
+        "                    child->frame_bytes = ab_bytes;\n"
+        "                    segment->used += ab_bytes;\n"
+        "                    used_bytes += ab_bytes;\n"
+        "                    js_frame_charge_stack(rt, ab_bytes);\n"
+        "                    child->bytecode = ab;\n"
+        "                    child->this_value = call_this;\n"
+        "                    child->owned_args = (uint16_t)cap;\n"
+        "                    child->pending = 0;\n"
+        "                    child->saved_sp = sbuf;\n"
+        "                    JSStackFrame *csf = &child->sf;\n"
+        "                    csf->prev_frame = &frame->sf;\n"
+        "                    csf->cur_func = callee;\n"
+        "                    csf->arg_buf = lbuf;\n"
+        "                    csf->var_buf = vbuf;\n"
+        "                    csf->var_refs = ab->var_ref_count ? (JSVarRef **)(sbuf + ab->stack_size) : NULL;\n"
+        "                    csf->var_ref_count = ab->var_ref_count;\n"
+        "                    for (int ri = 0; ri < csf->var_ref_count; ri++)\n"
+        "                        csf->var_refs[ri] = NULL;\n"
+        "                    csf->arg_count = (int)cap;\n"
+        "                    csf->is_strict_mode = ab->is_strict_mode;\n"
+        "                    FRAME_CLEAR_STACK_AUX(csf);\n"
+        "                    csf->cur_pc = NULL;\n"
+        "                    csf->cur_sp = NULL;\n"
+        "                    FRAME_FLAGS(child) = 0;\n"
+        "                    FRAME_ROOT(child) = 0;\n"
+        "                    frame = child;\n"
+        "                    sf = csf;\n"
+        "                    b = ab;\n"
+        "                    pc = ab->byte_code_buf;\n"
+        "                    sp = sbuf;\n"
+        "                    rt->current_stack_frame = csf;\n"
+        "                    goto dispatch;\n"
+        "                }\n"
+        "            }\n"
+        "        }\n"
+        "        ret_val = js_frame_slow_host_call(state, frame, segment, used_bytes, pc, sp, "
         "ctx, callee, call_this, call_argc, vc(call_argv));",
         "coherent original legacy callback",
     )

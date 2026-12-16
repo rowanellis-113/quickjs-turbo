@@ -159,14 +159,17 @@ with tempfile.TemporaryDirectory() as tmp:
         "JS_LinuxGetPrivateField",
         "JS_LinuxPutPrivateField",
         "JS_LinuxCheckBrand",
+        "JS_LinuxRest",
+        "JS_LinuxAppend",
+        "JS_LinuxApply",
     ):
         assert sym in REQUIRED_OPT_ASM_SYMS, sym
     opt_on = expected_opt_asm_syms({"offsets": {"JSRuntime.drc_ok": 123}})
     opt_off = expected_opt_asm_syms({"offsets": {}})
-    assert len(REQUIRED_OPT_ASM_SYMS) == 25, len(REQUIRED_OPT_ASM_SYMS)
+    assert len(REQUIRED_OPT_ASM_SYMS) == 28, len(REQUIRED_OPT_ASM_SYMS)
     assert HYBRID_GC_OPT_ASM_SYMS == ("JS_LinuxGetArrayElStrKey",), HYBRID_GC_OPT_ASM_SYMS
-    assert "JS_LinuxGetArrayElStrKey" in opt_on and len(opt_on) == 26
-    assert "JS_LinuxGetArrayElStrKey" not in opt_off and len(opt_off) == 25
+    assert "JS_LinuxGetArrayElStrKey" in opt_on and len(opt_on) == 29
+    assert "JS_LinuxGetArrayElStrKey" not in opt_off and len(opt_off) == 28
 
     # Verify C foundation section attributes emitted by Linux build-foundation.py adapt cleanly.
     import re
@@ -252,6 +255,12 @@ with tempfile.TemporaryDirectory() as tmp:
         + "static inline int qjs_json_buf_ensure8(void *b) { return 0; }\n"
         + "static inline int qjs_json_putc8_fast(void *b) { return 0; }\n"
         + "static inline int qjs_inline_property_current(const void *p) { return 0; }\n"
+        + "static inline bool qjs_default_array_iter_ctx_ok(void *c, void *o) { return 0; }\n"
+        + "static inline bool qjs_json_is_dense_fast_array(const void *p) { return 0; }\n"
+        + "static inline bool qjs_array_default_iter_ok(void *c, void *a) { return 0; }\n"
+        + "static inline bool qjs_arguments_default_iter_ok(void *c, void *a) { return 0; }\n"
+        + "static inline bool qjs_fast_spread_source_ok(void *c, int s, void *o, void *n) { return 0; }\n"
+        + "static inline void qjs_retain_dyn_trans_shape(void *c, void *s) {}\n"
     )
     inline_hits = {}
     adapted_l2 = adapt_c_text(
@@ -265,6 +274,12 @@ with tempfile.TemporaryDirectory() as tmp:
     assert inline_hits.get("qjs_json_buf_ensure8") == 1, inline_hits
     assert inline_hits.get("qjs_json_putc8_fast") == 1, inline_hits
     assert inline_hits.get("qjs_inline_property_current") == 1, inline_hits
+    assert inline_hits.get("qjs_default_array_iter_ctx_ok") == 1, inline_hits
+    assert inline_hits.get("qjs_json_is_dense_fast_array") == 1, inline_hits
+    assert inline_hits.get("qjs_array_default_iter_ok") == 1, inline_hits
+    assert inline_hits.get("qjs_arguments_default_iter_ok") == 1, inline_hits
+    assert inline_hits.get("qjs_fast_spread_source_ok") == 1, inline_hits
+    assert inline_hits.get("qjs_retain_dyn_trans_shape") == 1, inline_hits
     verify_alias_identity(
         {
             "_qjs_linux_core_js_reflect_apply": {"value": 0x100053BF0},

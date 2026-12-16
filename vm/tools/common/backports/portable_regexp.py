@@ -112,6 +112,47 @@ def portable_core(text, source, build):
     allocation = "JS_FrameOwnBytecodeAllocateContext(ctx, function_size)"
     assert new_body.count(allocation) == 1
     new_body = new_body.replace(allocation, "js_mallocz(ctx, function_size)")
+    wf_old = "    JSFunctionBytecode *b = JS_VALUE_GET_PTR(obj);\n    uint32_t flags;"
+    wf_new = (
+        "    JSFunctionBytecode *b = JS_VALUE_GET_PTR(obj);\n"
+        "    if (unlikely(!b->byte_code_buf && b->lazy_state && "
+        "qjs_lazy_materialize_func(s->ctx, b) < 0))\n"
+        "        return -1;\n"
+        "    uint32_t flags;"
+    )
+    assert new_body.count(wf_old) == 1
+    new_body = new_body.replace(wf_old, wf_new, 1)
+    wo_old = (
+        "    memset(s, 0, sizeof(*s));\n"
+        "    s->ctx = ctx;\n"
+        "    s->allow_bytecode = ((flags & JS_WRITE_OBJ_BYTECODE) != 0);"
+    )
+    wo_new = (
+        "    if (unlikely((flags & (JS_WRITE_OBJ_BYTECODE | (1 << 16))) ==\n"
+        "                 (JS_WRITE_OBJ_BYTECODE | (1 << 16)) &&\n"
+        "                 JS_VALUE_GET_TAG(obj) == JS_TAG_FUNCTION_BYTECODE)) {\n"
+        "        if (psab_tab) {\n"
+        "            psab_tab->tab = NULL;\n"
+        "            psab_tab->len = 0;\n"
+        "        }\n"
+        "        return qjs_qbc_write_lazy(ctx, psize, obj, flags & ~(1 << 16));\n"
+        "    }\n" + wo_old
+    )
+    assert new_body.count(wo_old) == 1
+    new_body = new_body.replace(wo_old, wo_new, 1)
+    ro_old = "    ctx->binary_object_count += 1;\n    ctx->binary_object_size += buf_len;"
+    ro_new = (
+        ro_old + "\n    if (unlikely((flags & JS_READ_OBJ_BYTECODE) && buf && buf_len >= 4u &&\n"
+        "                 buf[0] == 'Q' && buf[1] == 'B' && buf[2] == 'C' && buf[3] == '\\0')) {\n"
+        "        if (psab_tab) {\n"
+        "            psab_tab->tab = NULL;\n"
+        "            psab_tab->len = 0;\n"
+        "        }\n"
+        "        return qjs_qbc_read_owned(ctx, buf, buf_len, flags);\n"
+        "    }"
+    )
+    assert new_body.count(ro_old) == 1
+    new_body = new_body.replace(ro_old, ro_new, 1)
     include(
         old_body,
         new_body,

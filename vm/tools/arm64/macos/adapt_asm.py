@@ -90,6 +90,13 @@ SCALAR_CONTROL_SYMBOLS = (
     "JS_LinuxDensePopLeafControl",
 )
 
+OPTIONAL_SCALAR_BYTE_SYMBOLS = ("JS_LinuxComparisonControl",)
+
+SCALAR_WORD_CONTROL_SYMBOLS = (
+    "JS_FrameLooseEqMode",
+    "JS_FrameReferenceMode",
+)
+
 
 def _relax_scalar_control_loads(text):
     """Relax acquire barriers to plain relaxed byte loads on read-mostly scalar control flags."""
@@ -123,6 +130,24 @@ def _relax_scalar_control_loads(text):
         if residual_ldarb.search(text):
             raise ValueError(f"Residual ldarb on scalar control symbol {sym} in ARM64 VM")
         counts[sym] = (n_relaxed, n_direct, n_add)
+    for sym in OPTIONAL_SCALAR_BYTE_SYMBOLS:
+        ldarb_pat = re.compile(
+            rf"(    adrp (x\d+), {sym}\n"
+            rf"    add \2, \2, :lo12:{sym}\n"
+            rf"    )ldarb (w\d+), \[\2\]\n"
+        )
+        text, n_relaxed = ldarb_pat.subn(r"\1ldrb \3, [\2]\n", text)
+        if n_relaxed:
+            counts[sym] = (n_relaxed, 0, 0)
+    for sym in SCALAR_WORD_CONTROL_SYMBOLS:
+        ldar_pat = re.compile(
+            rf"(    adrp (x\d+), {sym}\n"
+            rf"    add \2, \2, :lo12:{sym}\n"
+            rf"    )ldar (w\d+), \[\2\]\n"
+        )
+        text, n_wrel = ldar_pat.subn(r"\1ldr \3, [\2]\n", text)
+        if n_wrel:
+            counts[sym] = (n_wrel, 0, 0)
     return text, counts
 
 

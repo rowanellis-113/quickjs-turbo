@@ -167,6 +167,14 @@ def specialize(source, output, enabled, vm_receipt):
     op_ids = _verify_opcodes(source)
     target = output / "interpreter-aarch64-number-dataflow.S"
     text = target.read_text()
+    text = _replace_exact(
+        text,
+        '#include "interpreter-aarch64-values.h"\n',
+        '#include "interpreter-aarch64-values.h"\n'
+        f"#ifndef ARM_OP_rest\n#define ARM_OP_rest {op_ids['rest']}\n#endif\n",
+        1,
+        "define ARM_OP_rest",
+    )
 
     text, reg_stats = _reclaim_x26_x27(text)
     text, prop_islands = _specialize_property_ic(text)
@@ -566,6 +574,43 @@ def specialize(source, output, enabled, vm_receipt):
         jpath.write_text(json.dumps(jobj, indent=2) + "\n")
         vm_receipt[rec_key] = jobj
         vm_receipt[f"{rec_key}_receipt_sha256"] = sha(jpath)
+
+    ext_path = output / "EXTENDED-CALLS.json"
+    ext_obj = json.loads(ext_path.read_text())
+    if ext_obj.get("enabled"):
+        ext_obj["generated_sha256"] = c_updates["constructors"]
+        ext_obj["dispatch_sha256"] = c_updates["construct_dispatch"]
+        ext_path.write_text(json.dumps(ext_obj, indent=2) + "\n")
+        ext_sha = sha(ext_path)
+        vm_receipt["extended_calls"] = ext_obj
+        vm_receipt["extended_calls_receipt_sha256"] = ext_sha
+        for fam_json, fam_key in (
+            ("CONSTRUCTORS.json", "constructors"),
+            ("ITERATORS.json", "iterators"),
+        ):
+            fpath = output / fam_json
+            fobj = json.loads(fpath.read_text())
+            fobj["complete_executor_receipt_sha256"] = ext_sha
+            fpath.write_text(json.dumps(fobj, indent=2) + "\n")
+            vm_receipt[fam_key] = fobj
+            vm_receipt[f"{fam_key}_receipt_sha256"] = sha(fpath)
+
+    var_path = output / "VARARGS.json"
+    var_obj = json.loads(var_path.read_text())
+    if var_obj.get("enabled"):
+        var_obj["generated_sha256"] = c_updates["varargs"]
+        var_obj["actual_extended_slow_sha256"] = c_updates["constructors"]
+        var_path.write_text(json.dumps(var_obj, indent=2) + "\n")
+        vm_receipt["varargs"] = var_obj
+        vm_receipt["varargs_receipt_sha256"] = sha(var_path)
+
+    idx_path = output / "INDEXED.json"
+    idx_obj = json.loads(idx_path.read_text())
+    if idx_obj.get("enabled") and "base_slow_sha256" in idx_obj:
+        idx_obj["base_slow_sha256"] = c_updates["constructors"]
+        idx_path.write_text(json.dumps(idx_obj, indent=2) + "\n")
+        vm_receipt["indexed"] = idx_obj
+        vm_receipt["indexed_receipt_sha256"] = sha(idx_path)
 
     jw_path = output / "JSON-WORKERS.json"
     jw_obj = json.loads(jw_path.read_text())

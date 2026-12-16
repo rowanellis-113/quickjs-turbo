@@ -133,6 +133,9 @@ def _unify_publication_release(text, output, op_ids):
             )
             rel_dirty_words[slot] = f"    .word {fast_lbl} - qjs_aarch64_publish_dirty"
     slow_direct_ops = (
+        ("rest", ".Lfast_rest"),
+        ("append", ".Lfast_append"),
+        ("apply", ".Lfast_apply"),
         ("array_from", ".Lfast_array_from"),
         ("define_array_el", ".Lfast_define_array_el"),
         ("for_in_start", ".Lfast_for_in_start"),
@@ -174,6 +177,8 @@ def _unify_publication_release(text, output, op_ids):
     short_fast_ops = [
         ("push_0", ".Lpush_small", ".Lfast_push_0"),
         ("push_1", ".Lpush_small", ".Lfast_push_1"),
+        ("push_i8", ".Lpush_i8", ".Lfast_push_i8"),
+        ("push_i16", ".Lpush_i16", ".Lfast_push_i16"),
     ]
     for idx in range(4):
         short_fast_ops.extend(
