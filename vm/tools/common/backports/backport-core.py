@@ -2894,8 +2894,8 @@ _lazy_hooks = [
         "async_func_init lazy materialization hook",
     ),
     (
-        "    js_func_free_source(rt, b->source, (size_t)b->source_len);",
-        "    js_func_free_source(rt, b->source, (size_t)b->source_len); qjs_lazy_free_func(rt, b);",
+        "    if (b->pc2line_buf && !(b->byte_code_buf && b->pc2line_buf + b->pc2line_len == b->byte_code_buf)) js_free_rt(rt, b->pc2line_buf);",
+        "    qjs_lazy_free_func(rt, b); if (b->pc2line_buf && !(b->byte_code_buf && b->pc2line_buf + b->pc2line_len == b->byte_code_buf)) js_free_rt(rt, b->pc2line_buf);",
         "free_function_bytecode lazy cleanup hook",
     ),
 ]
@@ -2936,6 +2936,7 @@ _density_hooks = [
         "static __maybe_unused JSValue JS_PRINTF_FORMAT_ATTR(2, 3) qjs_throw_eval_error(JSContext *ctx, JS_PRINTF_FORMAT const char *fmt, ...); "
         "static __maybe_unused JSValue qjs_new_array_iterator_object(JSContext *ctx, JSClassID class_id, JSArrayIteratorData **pit); "
         "static __maybe_unused void js_immutable_source_free_rt(JSRuntime *rt); "
+        "static __maybe_unused int qjs_lazy_pc2line_is_borrowed(const JSFunctionBytecode *b); "
         "static JSClassShortDef const js_std_class_def[] = {",
         "density helper forward declarations",
     ),

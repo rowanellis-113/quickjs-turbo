@@ -266,10 +266,27 @@ typedef struct QJSLazyBytecodeStats {
     uint32_t atoms_interned;
 } QJSLazyBytecodeStats;
 
+typedef struct QJSLazyImage QJSLazyImage;
+
 JS_EXTERN uint8_t *QJS_WriteLazyBytecode(JSContext *ctx, size_t *psize, JSValueConst obj,
                                          int flags);
+/* Serialize one or more compiled functions / non-capturing bytecode closures into a single shared
+ * QBC v2 image (funcs[0] becomes the primary root returned by QJS_ReadLazyBytecode;
+ * out_func_ids[0..count-1], if non-NULL, receives each entry's func_id for on-demand instantiation
+ * via QJS_NewLazyClosure). Top-level entry functions must have closure_var_count == 0.
+ * Call QJS_RetainLazyImage() on the unmaterialized root (or closure) returned by
+ * QJS_ReadLazyBytecode() before JS_EvalFunction(), and release the retained handle via
+ * QJS_ReleaseLazyImage() before JS_FreeRuntime(). Note: QJS_RetainLazyImage() returns NULL when
+ * QJS_ReadLazyBytecode() transparently loaded a legacy .qbc blob, and QJS_NewLazyClosure()
+ * allocates a fresh lazy closure per call (module loaders should invoke it once per func_id). */
+JS_EXTERN uint8_t *QJS_WriteLazyBytecodeEntries(JSContext *ctx, size_t *psize, uint32_t count,
+                                                const JSValueConst *funcs, uint32_t *out_func_ids,
+                                                int flags);
 JS_EXTERN JSValue QJS_ReadLazyBytecode(JSContext *ctx, const uint8_t *buf, size_t buf_len,
                                        QJSBufferReleaseFunc *release_fn, void *opaque, int flags);
+JS_EXTERN QJSLazyImage *QJS_RetainLazyImage(JSContext *ctx, JSValueConst lazy_func);
+JS_EXTERN void QJS_ReleaseLazyImage(JSRuntime *rt, QJSLazyImage *img);
+JS_EXTERN JSValue QJS_NewLazyClosure(JSContext *ctx, QJSLazyImage *img, uint32_t func_id);
 JS_EXTERN void QJS_GetLazyBytecodeStats(JSRuntime *rt, QJSLazyBytecodeStats *out);
 
 /* Cold-start working-set window: suppresses redundant intermediate GC sweeps while monotonically
