@@ -381,15 +381,39 @@ JS_EXTERN uint8_t *QJS_WriteLazyBytecode(JSContext *ctx, size_t *psize, JSValueC
 {
     if (psize)
         *psize = 0;
+    if (!ctx)
+        return NULL;
     return JS_WriteObject(ctx, psize, obj,
                           JS_WRITE_OBJ_BYTECODE |
                               (flags & (JS_WRITE_OBJ_STRIP_SOURCE | JS_WRITE_OBJ_STRIP_DEBUG |
                                         JS_WRITE_OBJ_SOURCE_OFFSETS)));
 }
 
+JS_EXTERN uint8_t *QJS_WriteLazyBytecodeEntries(JSContext *ctx, size_t *psize, uint32_t count,
+                                                const JSValueConst *funcs, uint32_t *out_func_ids,
+                                                int flags)
+{
+    if (psize)
+        *psize = 0;
+    if (!ctx)
+        return NULL;
+    if (count == 1u && funcs) {
+        if (out_func_ids)
+            out_func_ids[0] = 0u;
+        return QJS_WriteLazyBytecode(ctx, psize, funcs[0], flags);
+    }
+    JS_ThrowTypeError(ctx, "multi-entry lazy bytecode requires turbo core overlay");
+    return NULL;
+}
+
 JS_EXTERN JSValue QJS_ReadLazyBytecode(JSContext *ctx, const uint8_t *buf, size_t buf_len,
                                        QJSBufferReleaseFunc *release_fn, void *opaque, int flags)
 {
+    if (!ctx) {
+        if (release_fn)
+            release_fn(opaque, buf, buf_len);
+        return JS_EXCEPTION;
+    }
     JSValue res = JS_ReadObject(
         ctx, buf, buf_len,
         JS_READ_OBJ_BYTECODE |
@@ -397,6 +421,26 @@ JS_EXTERN JSValue QJS_ReadLazyBytecode(JSContext *ctx, const uint8_t *buf, size_
     if (release_fn)
         release_fn(opaque, buf, buf_len);
     return res;
+}
+
+JS_EXTERN QJSLazyImage *QJS_RetainLazyImage(JSContext *ctx, JSValueConst lazy_func)
+{
+    (void)ctx;
+    (void)lazy_func;
+    return NULL;
+}
+
+JS_EXTERN void QJS_ReleaseLazyImage(JSRuntime *rt, QJSLazyImage *img)
+{
+    (void)rt;
+    (void)img;
+}
+
+JS_EXTERN JSValue QJS_NewLazyClosure(JSContext *ctx, QJSLazyImage *img, uint32_t func_id)
+{
+    (void)img;
+    (void)func_id;
+    return ctx ? JS_ThrowTypeError(ctx, "lazy bytecode overlay disabled") : JS_EXCEPTION;
 }
 
 JS_EXTERN void QJS_GetLazyBytecodeStats(JSRuntime *rt, QJSLazyBytecodeStats *out)
