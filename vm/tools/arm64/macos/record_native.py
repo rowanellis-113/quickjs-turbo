@@ -265,6 +265,7 @@ def main():
     ap.add_argument("--build", type=Path, required=True)
     ap.add_argument("--binary", type=Path, required=True)
     ap.add_argument("--archive", type=Path, required=True)
+    ap.add_argument("--parser-disabled", action="store_true")
     a = ap.parse_args()
     source, build, binary, archive = [p.resolve() for p in (a.source, a.build, a.binary, a.archive)]
     generated = build / "generated/aarch64-vm"
@@ -306,7 +307,7 @@ def main():
         "JS_LinuxVirtualArgumentsStep",
         *FAST_OPT_LEAVES,
     ]
-    if not is_cmake_option_on(build, "QJS_DISABLE_PARSER"):
+    if not (a.parser_disabled or is_cmake_option_on(build, "QJS_DISABLE_PARSER")):
         required.append("JS_CompilerFunctionPlan")
     missing = [name for name in sorted(set(required)) if ("_" + name) not in defined_symbols]
     if missing:

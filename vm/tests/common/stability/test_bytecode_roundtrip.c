@@ -132,8 +132,8 @@ int main(void)
         size_t bc_len = 0;
         uint8_t *bc = JS_WriteObject(ctx2, &bc_len, fn, JS_WRITE_OBJ_BYTECODE);
         size_t ibc_len = 0;
-        uint8_t *ibc = JS_WriteObject(ctx2, &ibc_len, fn,
-                                      JS_WRITE_OBJ_BYTECODE | JS_WRITE_OBJ_INLINE_PC2LINE);
+        uint8_t *ibc =
+            JS_WriteObject(ctx2, &ibc_len, fn, JS_WRITE_OBJ_BYTECODE | JS_WRITE_OBJ_INLINE_PC2LINE);
         size_t qbc_len = 0;
         uint8_t *qbc = QJS_WriteLazyBytecode(ctx2, &qbc_len, fn, 0);
         JS_FreeValue(ctx2, fn);

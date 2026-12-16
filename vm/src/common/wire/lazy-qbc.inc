@@ -56,6 +56,16 @@ static int qjs_lazy_pc2line_is_borrowed(const JSFunctionBytecode *b)
     return b && b->lazy_state && b->lazy_state->pc2line_borrowed != 0;
 }
 
+static void qjs_lazy_account_bytecode_memory(const JSFunctionBytecode *b, int *pmemory_used_count,
+                                             int *pjs_func_size)
+{
+    if (b && b->lazy_state) {
+        *pjs_func_size += (int)sizeof(*b->lazy_state);
+        if (b->lazy_state->payload)
+            *pmemory_used_count += 1;
+    }
+}
+
 /* ---------- Little-endian & LEB128 helpers ---------- */
 
 static inline void qlzy_put_u8(DynBuf *db, uint8_t v)
@@ -286,7 +296,8 @@ static int qlzy_write_one_func(QJSLazyWriter *w, const JSFunctionBytecode *b, Dy
 
     /* ---- Stub (needed immediately when OP_fclosure creates closure) ---- */
     int emit_source_offset =
-        (w->allow_debug && w->allow_source_offsets && b->source && b->source_len > 0 &&
+        (w->allow_debug && ((w->flags & JS_WRITE_OBJ_STRIP_SOURCE) == 0) &&
+         w->allow_source_offsets && b->source && b->source_len > 0 &&
          js_source_slice_is_immutable(w->ctx->rt, b->source, (size_t)b->source_len));
     int emit_header_pc2line_len = (w->allow_debug && b->pc2line_len > 0 && b->pc2line_buf != NULL);
     int emit_col_num = (w->allow_debug && b->col_num != 0);
@@ -606,13 +617,23 @@ static uint8_t *qjs_qbc_write_lazy_entries(JSContext *ctx, size_t *psize, uint32
         }
     }
 
-    /* Compute final section offsets:
+    /* Compute final section offsets (fail-closed if total image exceeds 32-bit offset format):
      * [Header 32B] [FuncDir 16*F] [AtomDir 4*A] [AtomPool] [StubPool] [BodyPool] */
-    uint32_t func_dir_off = QJS_QBC_HEADER_SIZE;
-    uint32_t atom_dir_off = func_dir_off + (uint32_t)w.func_count * 16u;
-    uint32_t atom_pool_off = atom_dir_off + (uint32_t)w.idx_to_atom_count * 4u;
-    uint32_t stub_pool_off = atom_pool_off + (uint32_t)atom_pool.size;
-    uint32_t body_pool_off = stub_pool_off + (uint32_t)stub_pool.size;
+    uint64_t func_dir_off64 = QJS_QBC_HEADER_SIZE;
+    uint64_t atom_dir_off64 = func_dir_off64 + (uint64_t)w.func_count * 16ull;
+    uint64_t atom_pool_off64 = atom_dir_off64 + (uint64_t)w.idx_to_atom_count * 4ull;
+    uint64_t stub_pool_off64 = atom_pool_off64 + (uint64_t)atom_pool.size;
+    uint64_t body_pool_off64 = stub_pool_off64 + (uint64_t)stub_pool.size;
+    if (unlikely(body_pool_off64 > (uint64_t)UINT32_MAX ||
+                 (uint64_t)body_pool.size > (uint64_t)UINT32_MAX - body_pool_off64)) {
+        JS_ThrowRangeError(ctx, "QBC v2 image exceeds 4 GiB offset limit");
+        goto fail;
+    }
+    uint32_t func_dir_off = (uint32_t)func_dir_off64;
+    uint32_t atom_dir_off = (uint32_t)atom_dir_off64;
+    uint32_t atom_pool_off = (uint32_t)atom_pool_off64;
+    uint32_t stub_pool_off = (uint32_t)stub_pool_off64;
+    uint32_t body_pool_off = (uint32_t)body_pool_off64;
 
     qlzy_put_u8(&out, QJS_QBC_MAGIC0);
     qlzy_put_u8(&out, QJS_QBC_MAGIC1);
@@ -895,8 +916,10 @@ static int qlzy_idx_to_atom(JSContext *ctx, QJSLazyImage *img, uint32_t idx, JSA
             return -1;
         }
         cached = qlzy_new_atom_prehashed(ctx->rt, sp, atom_type, atom_hash);
-        if (unlikely(cached == JS_ATOM_NULL))
+        if (unlikely(cached == JS_ATOM_NULL)) {
+            JS_ThrowOutOfMemory(ctx);
             return -1;
+        }
         page[slot_idx] = cached;
         img->atoms_interned++;
         ctx->rt->lazy_atoms_interned++;
@@ -938,7 +961,9 @@ static JSValue qlzy_create_stub(JSContext *ctx, QJSLazyImage *img, uint32_t func
         qlzy_get_atom(ctx, img, &c, &bc.func_name) || qlzy_get_leb128(&c, &def_args) ||
         qlzy_get_leb128(&c, &cv_count)) {
         JS_FreeAtom(ctx, bc.func_name);
-        return JS_ThrowSyntaxError(ctx, "truncated lazy stub");
+        if (!JS_HasException(ctx))
+            JS_ThrowSyntaxError(ctx, "truncated lazy stub");
+        return JS_EXCEPTION;
     }
 
     bc.has_prototype = (flags >> 0) & 1;
@@ -967,6 +992,10 @@ static JSValue qlzy_create_stub(JSContext *ctx, QJSLazyImage *img, uint32_t func
     bc.defined_arg_count = (uint16_t)def_args;
     bc.closure_var_count = (uint16_t)cv_count;
 
+    if (unlikely(img->ref_count == UINT32_MAX)) {
+        JS_FreeAtom(ctx, bc.func_name);
+        return JS_ThrowOutOfMemory(ctx);
+    }
     size_t st_off = (sizeof(JSFunctionBytecode) + 7u) & ~(size_t)7u;
     size_t cv_off = (st_off + sizeof(QJSLazyFuncState) + 7u) & ~(size_t)7u;
     size_t alloc_sz = cv_off + (size_t)cv_count * sizeof(JSClosureVar);
@@ -995,9 +1024,10 @@ static JSValue qlzy_create_stub(JSContext *ctx, QJSLazyImage *img, uint32_t func
         uint32_t var_idx, cv_flags;
         if (qlzy_get_atom(ctx, img, &c, &cv->var_name) || qlzy_get_leb128(&c, &var_idx) ||
             qlzy_get_leb128(&c, &cv_flags)) {
-            b->closure_var_count = (uint16_t)i;
             JS_FreeValue(ctx, obj);
-            return JS_ThrowSyntaxError(ctx, "truncated lazy closure_var");
+            if (!JS_HasException(ctx))
+                JS_ThrowSyntaxError(ctx, "truncated lazy closure_var");
+            return JS_EXCEPTION;
         }
         cv->var_idx = (int)var_idx;
         cv->closure_type = (cv_flags >> 0) & 7;
@@ -1113,7 +1143,6 @@ static no_inline int qjs_lazy_materialize_func(JSContext *ctx, JSFunctionBytecod
         cpool[i] = JS_UNDEFINED;
 
     /* Read vardefs */
-    uint32_t vd_read = 0;
     for (i = 0; i < local_count; i++) {
         JSVarDef *vd = &vardefs[i];
         uint32_t scope_level, scope_next_u32;
@@ -1121,7 +1150,6 @@ static no_inline int qjs_lazy_materialize_func(JSContext *ctx, JSFunctionBytecod
         if (qlzy_get_atom(ctx, img, &c, &vd->var_name) || qlzy_get_leb128(&c, &scope_level) ||
             qlzy_get_leb128(&c, &scope_next_u32) || qlzy_get_u8(&c, &vd_flags))
             goto fail;
-        vd_read = i + 1;
         vd->scope_level = (int)scope_level;
         vd->scope_next = (scope_next_u32 == UINT32_MAX) ? ARG_SCOPE_END : (int)scope_next_u32 - 1;
         vd->var_kind = (vd_flags >> 0) & 15;
@@ -1364,8 +1392,10 @@ fail_bc:
     if (decoded_bc_len > 0)
         free_bytecode_atoms(ctx->rt, bc_buf, (int)decoded_bc_len, true);
 fail:
-    for (i = 0; i < vd_read; i++)
-        JS_FreeAtom(ctx, vardefs[i].var_name);
+    if (vardefs) {
+        for (i = 0; i < local_count; i++)
+            JS_FreeAtom(ctx, vardefs[i].var_name);
+    }
     for (i = 0; i < cpool_count; i++)
         JS_FreeValue(ctx, cpool[i]);
     js_free(ctx, payload);

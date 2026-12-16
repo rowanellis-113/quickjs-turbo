@@ -149,6 +149,7 @@ int main()
     assert(!JS_IsUndefined(loop_exc));
     JS_FreeValue(ctx.get(), loop_exc);
     assert(interrupt_state.calls >= 1);
+    interrupt_state.limit = 0;
 
     JS_FreeValue(ctx.get(), global);
 
@@ -162,8 +163,14 @@ int main()
         assert(JS_IsException(blocked));
         JSValue b_exc = JS_GetException(ctx.get());
         JSValue err_fn = JS_UNDEFINED;
-        int err_line = 0, err_col = 0;
+        int err_line = 0, err_col = -1;
         QJS_GetErrorSourceLocation(ctx.get(), b_exc, &err_fn, &err_line, &err_col);
+        assert(JS_IsString(err_fn));
+        const char *err_fn_cstr = JS_ToCString(ctx.get(), err_fn);
+        assert(err_fn_cstr != nullptr && std::strcmp(err_fn_cstr, "dyn_guard.js") == 0);
+        JS_FreeCString(ctx.get(), err_fn_cstr);
+        assert(err_line == 1);
+        assert(err_col >= 0);
         JS_FreeValue(ctx.get(), err_fn);
         JS_FreeValue(ctx.get(), b_exc);
         QJS_SetAllowDynamicCode(ctx.get(), true);

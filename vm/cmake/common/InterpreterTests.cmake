@@ -1172,6 +1172,9 @@ endif()
 add_executable(interpreter-test-turbo_api tests/common/test_turbo_api.c)
 target_compile_features(interpreter-test-turbo_api PRIVATE c_std_11)
 target_link_libraries(interpreter-test-turbo_api PRIVATE quickjs-turbo::qjs)
+if(CMAKE_SYSTEM_NAME STREQUAL "WASI")
+    target_link_options(interpreter-test-turbo_api PRIVATE -Wl,-z,stack-size=1048576)
+endif()
 if(Python3_EXECUTABLE)
     add_test(
         NAME interpreter-turbo-api

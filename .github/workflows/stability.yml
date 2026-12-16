@@ -31,9 +31,24 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {label: Linux x86-64, os: ubuntu-24.04, backend: LINUX_X86_64, build_type: RelWithDebInfo}
-          - {label: Linux ARM64, os: ubuntu-24.04-arm, backend: LINUX_AARCH64, build_type: RelWithDebInfo}
-          - {label: Portable Debug Zero-Leak, os: ubuntu-24.04, backend: PORTABLE, build_type: Debug}
+          - {
+              label: Linux x86-64,
+              os: ubuntu-24.04,
+              backend: LINUX_X86_64,
+              build_type: RelWithDebInfo,
+            }
+          - {
+              label: Linux ARM64,
+              os: ubuntu-24.04-arm,
+              backend: LINUX_AARCH64,
+              build_type: RelWithDebInfo,
+            }
+          - {
+              label: Portable Debug Zero-Leak,
+              os: ubuntu-24.04,
+              backend: PORTABLE,
+              build_type: Debug,
+            }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
@@ -79,8 +94,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {label: Windows x64 MSVC /MT, slug: win-msvc-mt, toolchain: msvc}
-          - {label: Windows x64 MinGW GCC 13.1, slug: win-mingw, toolchain: mingw}
+          - { label: Windows x64 MSVC /MT, slug: win-msvc-mt, toolchain: msvc }
+          - {
+              label: Windows x64 MinGW GCC 13.1,
+              slug: win-mingw,
+              toolchain: mingw,
+            }
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -155,8 +174,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {label: macOS x86-64, os: macos-15-intel, backend: MACOS_X86_64}
-          - {label: macOS ARM64, os: macos-15, backend: MACOS_ARM64}
+          - { label: macOS x86-64, os: macos-15-intel, backend: MACOS_X86_64 }
+          - { label: macOS ARM64, os: macos-15, backend: MACOS_ARM64 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
@@ -479,11 +498,12 @@ jobs:
             -DQJS_BUILD_CLI=ON -DQJS_FRAME_BUILD_TESTS=ON
           python3 -c 'import json; d = json.load(open("build/wasi-ubsan/interpreter-backend.json", encoding="utf-8")); assert d["effective"] == "WASM32_TURBO", d; print("Verified effective backend:", d["effective"])'
           cmake --build build/wasi-ubsan --parallel 4 \
-            --target qjs_exe interpreter-test-hybrid_gc_wave1 interpreter-test-gc_frame_scheduler \
+            --target qjs_exe interpreter-test-turbo_api \
+                     interpreter-test-hybrid_gc_wave1 interpreter-test-gc_frame_scheduler \
                      stability-fault-recovery stability-bytecode-roundtrip \
                      stability-fuzz-bytecode-read stability-fuzz-regexp-json stability-fuzz-gc-graph
           ctest --test-dir build/wasi-ubsan --no-tests=error \
-            -R '^(interpreter-hybrid-gc-|interpreter-gc-frame-scheduler|stability-(fault-recovery|bytecode-roundtrip|fuzz-))' \
+            -R '^(interpreter-turbo-api|interpreter-hybrid-gc-|interpreter-gc-frame-scheduler|stability-(fault-recovery|bytecode-roundtrip|fuzz-))' \
             --output-on-failure --verbose
           python3 -B vm/ci/verify_wasi_ubsan_subset.py \
             --repo-root "${PWD}" \
@@ -524,13 +544,13 @@ jobs:
             -DQJS_PROPERTY_IC=ON -DQJS_FRAME_BUILD_TESTS=ON
           python3 -c 'import json; d = json.load(open("build/asan-native-arm64/interpreter-backend.json", encoding="utf-8")); assert d["effective"] == "LINUX_AARCH64", d; print("Verified effective backend:", d["effective"])'
           cmake --build build/asan-native-arm64 --parallel 4 \
-            --target qjs_exe interpreter-test-arena_asan_poison \
+            --target qjs_exe interpreter-test-turbo_api interpreter-test-arena_asan_poison \
                      interpreter-test-hybrid_gc_wave1 interpreter-test-gc_frame_scheduler \
                      stability-oom-sweep stability-soak-memory stability-fault-recovery \
                      stability-mt-runtime stability-bytecode-roundtrip \
                      stability-fuzz-bytecode-read stability-fuzz-regexp-json stability-fuzz-gc-graph
           ctest --test-dir build/asan-native-arm64 --no-tests=error \
-            -R '^(interpreter-hybrid-gc-|interpreter-gc-frame-scheduler|interpreter-arena-asan-|stability-)' \
+            -R '^(interpreter-turbo-api|interpreter-hybrid-gc-|interpreter-gc-frame-scheduler|interpreter-arena-asan-|stability-)' \
             --output-on-failure --verbose
 
   valgrind-native-x64:
@@ -591,11 +611,11 @@ jobs:
             -DQJS_PROPERTY_IC=ON -DQJS_FRAME_BUILD_TESTS=ON
           python3 -c 'import json; d = json.load(open("build/asan-native-macos-arm64/interpreter-backend.json", encoding="utf-8")); assert d["effective"] == "MACOS_ARM64", d; print("Verified effective backend:", d["effective"])'
           cmake --build build/asan-native-macos-arm64 --parallel 4 \
-            --target qjs_exe interpreter-test-arena_asan_poison \
+            --target qjs_exe interpreter-test-turbo_api interpreter-test-arena_asan_poison \
                      interpreter-test-hybrid_gc_wave1 interpreter-test-gc_frame_scheduler \
                      stability-oom-sweep stability-soak-memory stability-fault-recovery \
                      stability-mt-runtime stability-bytecode-roundtrip \
                      stability-fuzz-bytecode-read stability-fuzz-regexp-json stability-fuzz-gc-graph
           ctest --test-dir build/asan-native-macos-arm64 --no-tests=error \
-            -R '^(interpreter-hybrid-gc-|interpreter-gc-frame-scheduler|interpreter-arena-asan-|stability-)' \
+            -R '^(interpreter-turbo-api|interpreter-hybrid-gc-|interpreter-gc-frame-scheduler|interpreter-arena-asan-|stability-)' \
             --output-on-failure --verbose

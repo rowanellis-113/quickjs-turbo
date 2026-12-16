@@ -5088,6 +5088,105 @@ static void test_wave_g15_deferred_free_heap_snapshot_readonly(void)
     JS_FreeRuntime(rt);
 }
 
+typedef struct LazyQbcDbgPauseState {
+    int paused;
+    uint32_t depth;
+    int32_t eval_sum;
+} LazyQbcDbgPauseState;
+
+static QJSDebugResumeAction lazy_qbc_dbg_on_pause(JSContext *ctx, const QJSDebugPauseInfo *info,
+                                                  void *opaque)
+{
+    LazyQbcDbgPauseState *st = (LazyQbcDbgPauseState *)opaque;
+    QJSDebugEvalResult ev;
+    int32_t v = 0;
+    if (info->reason == QJS_DEBUG_PAUSE_DEBUGGER_STMT) {
+        st->paused++;
+        st->depth = QJS_DebugGetStackDepth(JS_GetRuntime(ctx));
+        memset(&ev, 0, sizeof(ev));
+        CHECK(QJS_DebugEvalInFrame(ctx, 0, "a + b", 5, &ev) == 0);
+        CHECK(!ev.threw);
+        CHECK(JS_ToInt32(ctx, &v, ev.value) == 0);
+        st->eval_sum = v;
+        JS_FreeValue(ctx, ev.value);
+        JS_FreeValue(ctx, ev.exception);
+    }
+    return QJS_DEBUG_RESUME_CONTINUE;
+}
+
+static void test_lazy_qbc_v2_under_attached_debugger(void)
+{
+    JSRuntime *rt_compile = JS_NewRuntime();
+    JSContext *ctx_compile = JS_NewContext(rt_compile);
+    JSRuntime *rt = JS_NewRuntime();
+    JSContext *ctx = JS_NewContext(rt);
+    const char *src = "function innerLazy(a, b) {\n"
+                      "  debugger;\n"
+                      "  return a + b;\n"
+                      "}\n"
+                      "function outerLazy(x) {\n"
+                      "  return innerLazy(x, 22);\n"
+                      "}\n"
+                      "outerLazy(20);\n";
+    JSValue bc;
+    size_t qbc_len = 0;
+    uint8_t *qbc, *owned_qbc;
+    QJSDebugCallbacks cbs;
+    LazyQbcDbgPauseState st;
+    JSValue lazy_root, res;
+    int32_t out_val = 0;
+    QJSDebugHeapSnapshotOptions opts;
+    M4HeapBuf hbuf;
+
+    QJSDebugScriptRegistry *reg;
+
+    CHECK(rt_compile != NULL && ctx_compile != NULL);
+    CHECK(rt != NULL && ctx != NULL);
+    reg = QJS_DebugRetainScripts(rt_compile);
+    CHECK(reg != NULL);
+    bc = JS_Eval(ctx_compile, src, strlen(src), "lazy_dbg_p0.js",
+                 JS_EVAL_TYPE_GLOBAL | JS_EVAL_FLAG_COMPILE_ONLY);
+    CHECK(!JS_IsException(bc));
+    qbc = QJS_WriteLazyBytecode(ctx_compile, &qbc_len, bc, 0);
+    CHECK(qbc != NULL && qbc_len > 32);
+    owned_qbc = (uint8_t *)malloc(qbc_len);
+    CHECK(owned_qbc != NULL);
+    memcpy(owned_qbc, qbc, qbc_len);
+    js_free(ctx_compile, qbc);
+    JS_FreeValue(ctx_compile, bc);
+    QJS_DebugReleaseScripts(reg);
+    JS_FreeContext(ctx_compile);
+    JS_FreeRuntime(rt_compile);
+
+    memset(&cbs, 0, sizeof(cbs));
+    memset(&st, 0, sizeof(st));
+    cbs.struct_size = sizeof(cbs);
+    cbs.on_pause = lazy_qbc_dbg_on_pause;
+    CHECK(QJS_DebugAttach(rt, ctx, &cbs, &st) == 0);
+
+    lazy_root = QJS_ReadLazyBytecode(ctx, owned_qbc, qbc_len, NULL, NULL, 0);
+    CHECK(!JS_IsException(lazy_root));
+    res = JS_EvalFunction(ctx, lazy_root);
+    CHECK(!JS_IsException(res));
+    CHECK(JS_ToInt32(ctx, &out_val, res) == 0 && out_val == 42);
+    JS_FreeValue(ctx, res);
+    CHECK(st.paused == 1);
+    CHECK(st.depth >= 3);
+    CHECK(st.eval_sum == 42);
+
+    memset(&opts, 0, sizeof(opts));
+    opts.struct_size = sizeof(opts);
+    memset(&hbuf, 0, sizeof(hbuf));
+    CHECK(QJS_DebugTakeHeapSnapshot(rt, ctx, &opts, m4_heap_chunk_cb, NULL, &hbuf) == 0);
+    CHECK(hbuf.data != NULL && hbuf.len > 256);
+    free(hbuf.data);
+
+    QJS_DebugDetach(rt);
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
+    free(owned_qbc);
+}
+
 int main(int argc, char **argv)
 {
     if (argc > 1 && strcmp(argv[1], "--bench-latency") == 0) {
@@ -5112,6 +5211,7 @@ int main(int argc, char **argv)
     test_borrowed_leaf_debugger_interrupt_and_terminate();
     test_audit_2026_12_12_global_setvar_isolation();
     test_wave_g15_deferred_free_heap_snapshot_readonly();
+    test_lazy_qbc_v2_under_attached_debugger();
     printf("DEBUGGER_CORE_PASS\n");
     return 0;
 }

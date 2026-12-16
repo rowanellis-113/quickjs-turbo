@@ -16,6 +16,10 @@ endif()
 
 if(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_ARM64")
     if(TARGET qjs_exe AND NOT QJS_USE_PREGEN_ASM)
+        set(qjs_macos_arm64_record_native_args "")
+        if(QJS_DISABLE_PARSER)
+            list(APPEND qjs_macos_arm64_record_native_args --parser-disabled)
+        endif()
         add_custom_command(
             TARGET qjs_exe
             POST_BUILD
@@ -24,6 +28,7 @@ if(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_ARM64")
                 "${CMAKE_CURRENT_SOURCE_DIR}/tools/arm64/macos/record_native.py" --source
                 "${CMAKE_CURRENT_SOURCE_DIR}" --build "${CMAKE_CURRENT_BINARY_DIR}" --binary
                 "$<TARGET_FILE:qjs_exe>" --archive "$<TARGET_FILE:qjs>"
+                ${qjs_macos_arm64_record_native_args}
             VERBATIM)
     endif()
     if(QJS_ENABLE_INSTALL)

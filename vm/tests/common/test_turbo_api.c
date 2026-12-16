@@ -8202,8 +8202,11 @@ static void test_pr45_audit_regressions(void)
 
         JSMemoryUsage mu = {0};
         JS_ComputeMemoryUsage(rt, &mu);
-        assert(mu.js_func_pc2line_count >= 48);
+        assert(mu.js_func_count >= 48);
+        assert(mu.js_func_pc2line_count == 0);
+        assert(mu.js_func_pc2line_size == 0);
         assert(mu.memory_used_count <= mu.malloc_count);
+        assert(mu.memory_used_size <= mu.malloc_size);
 
         JS_FreeContext(ctx);
         JS_FreeRuntime(rt);
@@ -8373,6 +8376,182 @@ static void test_pr45_audit_regressions(void)
     }
 }
 
+static uint32_t qbc_test_rd32(const uint8_t *p)
+{
+    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+
+static void qbc_test_wr32(uint8_t *p, uint32_t v)
+{
+    p[0] = (uint8_t)(v & 0xffu);
+    p[1] = (uint8_t)((v >> 8) & 0xffu);
+    p[2] = (uint8_t)((v >> 16) & 0xffu);
+    p[3] = (uint8_t)((v >> 24) & 0xffu);
+}
+
+static void test_pr46_deep_audit_regressions(void)
+{
+    /* 1. P1-1: Truncated QBC v2 closure_var stub & vardefs body must not leak interned JSAtoms. */
+    {
+        JSRuntime *rt0 = JS_NewRuntime();
+        JSContext *ctx0 = JS_NewContext(rt0);
+        const char *src = "(function outer(uniqueParamAlpha46) {"
+                          "  let uniqueLocalBeta46 = uniqueParamAlpha46 + 1;"
+                          "  return function inner() { return uniqueLocalBeta46; };"
+                          "})";
+        JSValue bc = JS_Eval(ctx0, src, strlen(src), "pr46_leak.js",
+                             JS_EVAL_TYPE_GLOBAL | JS_EVAL_FLAG_COMPILE_ONLY);
+        assert(!JS_IsException(bc));
+        size_t qbc_len = 0;
+        uint8_t *qbc = QJS_WriteLazyBytecode(ctx0, &qbc_len, bc, JS_WRITE_OBJ_STRIP_DEBUG);
+        assert(qbc != NULL && qbc_len > 64);
+        uint8_t *orig = (uint8_t *)malloc(qbc_len);
+        assert(orig != NULL);
+        memcpy(orig, qbc, qbc_len);
+        js_free(ctx0, qbc);
+        JS_FreeValue(ctx0, bc);
+        JS_FreeContext(ctx0);
+        JS_FreeRuntime(rt0);
+
+        uint32_t func_dir_off = qbc_test_rd32(orig + 24);
+        for (int mode = 0; mode < 2; mode++) {
+            uint8_t *mut = (uint8_t *)malloc(qbc_len);
+            assert(mut != NULL);
+            memcpy(mut, orig, qbc_len);
+            if (mode == 0) {
+                /* Truncate inner closure stub mid-closure_var table */
+                uint32_t f2_stub_len = qbc_test_rd32(mut + func_dir_off + 32u + 4u);
+                assert(f2_stub_len > 2u);
+                qbc_test_wr32(mut + func_dir_off + 32u + 4u, f2_stub_len - 2u);
+            } else {
+                /* Truncate outer body after first vardef atom */
+                uint32_t f1_body_off = qbc_test_rd32(mut + func_dir_off + 16u + 8u);
+                mut[f1_body_off + 5u] = 1u;
+                uint32_t atom_leb_len = (mut[f1_body_off + 7u] & 0x80u) ? 2u : 1u;
+                qbc_test_wr32(mut + func_dir_off + 16u + 12u, 7u + atom_leb_len);
+            }
+
+            JSRuntime *rt = JS_NewRuntime();
+            JSMemoryUsage mu0 = {0}, mu1 = {0};
+            JS_ComputeMemoryUsage(rt, &mu0);
+            JSContext *ctx = JS_NewContext(rt);
+            JSValue root = QJS_ReadLazyBytecode(ctx, mut, qbc_len, NULL, NULL, 0);
+            assert(!JS_IsException(root));
+            JSValue outer_fn = JS_EvalFunction(ctx, root);
+            assert(!JS_IsException(outer_fn));
+            JSValue arg = JS_NewInt32(ctx, 1);
+            JSValue res = JS_Call(ctx, outer_fn, JS_UNDEFINED, 1, &arg);
+            assert(JS_IsException(res));
+            JSValue ex = JS_GetException(ctx);
+            JS_FreeValue(ctx, ex);
+            JS_FreeValue(ctx, outer_fn);
+            JS_FreeContext(ctx);
+            JS_RunGC(rt);
+            JS_ComputeMemoryUsage(rt, &mu1);
+            assert(mu1.atom_count == mu0.atom_count);
+            JS_FreeRuntime(rt);
+            free(mut);
+        }
+        free(orig);
+    }
+
+    /* 2. P2-1: Zero-copy borrowed pc2line must not inflate JS_ComputeMemoryUsage above malloc_size.
+     */
+    {
+        size_t cap = 256u * 1024u;
+        char *js = (char *)malloc(cap);
+        assert(js != NULL);
+        size_t pos = 0;
+        pos += (size_t)snprintf(js + pos, cap - pos, "(function bigBorrowedPc2line(x) {\n");
+        for (int i = 0; i < 3500; i++)
+            pos += (size_t)snprintf(js + pos, cap - pos, "  x = (x + %d) ^ %d;\n", i, i * 3);
+        pos += (size_t)snprintf(js + pos, cap - pos, "  return x;\n})\n");
+        assert(pos < cap);
+
+        JSRuntime *rt0 = JS_NewRuntime();
+        JSContext *ctx0 = JS_NewContext(rt0);
+        JSValue bc = JS_Eval(ctx0, js, pos, "big_borrowed.js",
+                             JS_EVAL_TYPE_GLOBAL | JS_EVAL_FLAG_COMPILE_ONLY);
+        assert(!JS_IsException(bc));
+        size_t qbc_len = 0;
+        uint8_t *qbc = QJS_WriteLazyBytecode(ctx0, &qbc_len, bc, 0);
+        assert(qbc != NULL && qbc_len > 32768u);
+        uint8_t *ext_mmap = (uint8_t *)malloc(qbc_len);
+        assert(ext_mmap != NULL);
+        memcpy(ext_mmap, qbc, qbc_len);
+        js_free(ctx0, qbc);
+        JS_FreeValue(ctx0, bc);
+        JS_FreeContext(ctx0);
+        JS_FreeRuntime(rt0);
+
+        JSRuntime *rt = JS_NewRuntime();
+        JSContext *ctx = JS_NewContext(rt);
+        JSValue root = QJS_ReadLazyBytecode(ctx, ext_mmap, qbc_len, NULL, NULL, 0);
+        assert(!JS_IsException(root));
+        JSValue big_fn = JS_EvalFunction(ctx, root);
+        assert(!JS_IsException(big_fn));
+        JSValue arg = JS_NewInt32(ctx, 7);
+        JSValue res = JS_Call(ctx, big_fn, JS_UNDEFINED, 1, &arg);
+        assert(!JS_IsException(res));
+        JS_FreeValue(ctx, res);
+
+        JSMemoryUsage mu = {0};
+        JS_ComputeMemoryUsage(rt, &mu);
+        assert(mu.memory_used_count <= mu.malloc_count);
+        assert(mu.memory_used_size <= mu.malloc_size);
+        assert(mu.js_func_pc2line_count == 0);
+        assert(mu.js_func_pc2line_size == 0);
+
+        JS_FreeValue(ctx, big_fn);
+        JS_FreeContext(ctx);
+        JS_FreeRuntime(rt);
+        free(ext_mmap);
+        free(js);
+    }
+
+    /* 3. P3-4b: JS_WRITE_OBJ_STRIP_SOURCE takes precedence over JS_WRITE_OBJ_SOURCE_OFFSETS. */
+    {
+        static const char kStripSpan[] =
+            "function secretStrip46(a) { return a + 123; } secretStrip46;";
+        for (int use_lazy = 0; use_lazy < 2; use_lazy++) {
+            JSRuntime *rt = JS_NewRuntime();
+            JSContext *ctx = JS_NewContext(rt);
+            QJS_SetImmutableSource(rt, kStripSpan, sizeof(kStripSpan) - 1);
+            JSValue bc = JS_Eval(ctx, kStripSpan, sizeof(kStripSpan) - 1, "strip_precedence.js",
+                                 JS_EVAL_TYPE_GLOBAL | JS_EVAL_FLAG_COMPILE_ONLY);
+            assert(!JS_IsException(bc));
+            size_t sz = 0;
+            int flags =
+                JS_WRITE_OBJ_BYTECODE | JS_WRITE_OBJ_STRIP_SOURCE | JS_WRITE_OBJ_SOURCE_OFFSETS;
+            uint8_t *buf = use_lazy ? QJS_WriteLazyBytecode(ctx, &sz, bc, flags)
+                                    : JS_WriteObject(ctx, &sz, bc, flags);
+            assert(buf != NULL && sz > 0);
+            JS_FreeValue(ctx, bc);
+
+            uint8_t *raw = (uint8_t *)malloc(sz);
+            assert(raw != NULL);
+            memcpy(raw, buf, sz);
+            js_free(ctx, buf);
+
+            JSValue loaded = use_lazy ? QJS_ReadLazyBytecode(ctx, raw, sz, NULL, NULL, 0)
+                                      : JS_ReadObject(ctx, raw, sz, JS_READ_OBJ_BYTECODE);
+            assert(!JS_IsException(loaded));
+            JSValue fn = JS_EvalFunction(ctx, loaded);
+            assert(!JS_IsException(fn));
+            JSValue s = JS_ToString(ctx, fn);
+            const char *cs = JS_ToCString(ctx, s);
+            assert(cs != NULL && strstr(cs, "return a + 123") == NULL);
+            assert(strstr(cs, "[native code]") != NULL);
+            JS_FreeCString(ctx, cs);
+            JS_FreeValue(ctx, s);
+            JS_FreeValue(ctx, fn);
+            JS_FreeContext(ctx);
+            JS_FreeRuntime(rt);
+            free(raw);
+        }
+    }
+}
+
 int main(void)
 {
 #ifdef QJS_DEBUGGER
@@ -8416,6 +8595,7 @@ int main(void)
     test_lazy_bytecode_bounded_atom_prealloc();
     test_lazy_bytecode_multi_entry_and_error_stack();
     test_pr45_audit_regressions();
+    test_pr46_deep_audit_regressions();
     puts("TURBO_API_PASS");
     return 0;
 }

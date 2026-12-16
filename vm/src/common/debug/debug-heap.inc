@@ -1330,7 +1330,8 @@ static uint32_t qjs_hs_ensure_gc_obj(struct QjsHsBuilder *b, JSGCObjectHeader *g
         JSFunctionBytecode *bc = (JSFunctionBytecode *)gp;
         size_t sz = sizeof(JSFunctionBytecode) + (size_t)bc->byte_code_len +
                     (size_t)bc->cpool_count * sizeof(JSValue) +
-                    (size_t)bc->closure_var_count * sizeof(JSClosureVar) + (size_t)bc->pc2line_len;
+                    (size_t)bc->closure_var_count * sizeof(JSClosureVar) +
+                    (qjs_lazy_pc2line_is_borrowed(bc) ? 0u : (size_t)bc->pc2line_len);
         if (bc->source) {
 #ifdef QJS_SHARED_SOURCE_OVERLAY
             if (!js_source_is_immutable(b->rt, bc->source) &&

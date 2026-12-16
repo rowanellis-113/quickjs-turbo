@@ -42,6 +42,7 @@ def main():
     ap.add_argument("--build", type=Path, required=True)
     ap.add_argument("--binary", type=Path, required=True)
     ap.add_argument("--archive", type=Path, required=True)
+    ap.add_argument("--parser-disabled", action="store_true")
     a = ap.parse_args()
     source, build, binary, archive = [p.resolve() for p in (a.source, a.build, a.binary, a.archive)]
     generated = build / "generated/linux-native"
@@ -258,7 +259,7 @@ def main():
         if json.loads((generated / "NUMERIC-VM.json").read_text()) != vm["native_numeric"]:
             raise ValueError("Numeric native receipt differs from actual stream")
         compiler_projection = json.loads((generated / "COMPILER-PROJECTION.json").read_text())
-        parser_disabled = is_cmake_option_on(build, "QJS_DISABLE_PARSER")
+        parser_disabled = a.parser_disabled or is_cmake_option_on(build, "QJS_DISABLE_PARSER")
         for record in (numeric_workers, compiler_projection):
             for name, digest in {**record["owners"], **record["source_files"]}.items():
                 if sha(source_file(source, name)) != digest:
