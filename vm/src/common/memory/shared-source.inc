@@ -58,6 +58,139 @@ static inline int js_source_is_borrowed(JSRuntime *rt, const char *p)
     return up >= lo && up <= hi;
 }
 
+static inline int js_source_is_active_immutable(JSRuntime *rt, const char *p)
+{
+    if (!p || !rt || !rt->ro_source_base)
+        return 0;
+    uintptr_t up = (uintptr_t)p;
+    uintptr_t lo = (uintptr_t)rt->ro_source_base;
+    uintptr_t hi = (uintptr_t)rt->ro_source_end;
+    return up >= lo && up <= hi;
+}
+
+static inline int js_source_is_immutable(JSRuntime *rt, const char *p)
+{
+    if (!p || !rt)
+        return 0;
+    uintptr_t up = (uintptr_t)p;
+    if (rt->ro_source_base) {
+        uintptr_t lo = (uintptr_t)rt->ro_source_base;
+        uintptr_t hi = (uintptr_t)rt->ro_source_end;
+        if (up >= lo && up <= hi)
+            return 1;
+    }
+    uint32_t n = rt->ro_source_span_count;
+    if (unlikely(n > 0)) {
+        uint32_t inline_n = n < 4u ? n : 4u;
+        for (uint32_t i = 0; i < inline_n; i++) {
+            uintptr_t lo = (uintptr_t)rt->ro_source_spans[i].base;
+            uintptr_t hi = (uintptr_t)rt->ro_source_spans[i].end;
+            if (up >= lo && up <= hi)
+                return 1;
+        }
+        if (n > 4u && rt->ro_source_extra) {
+            uint32_t extra_n = n - 4u;
+            for (uint32_t i = 0; i < extra_n; i++) {
+                uintptr_t lo = (uintptr_t)rt->ro_source_extra[i].base;
+                uintptr_t hi = (uintptr_t)rt->ro_source_extra[i].end;
+                if (up >= lo && up <= hi)
+                    return 1;
+            }
+        }
+    }
+    return 0;
+}
+
+static inline int js_source_slice_is_immutable(JSRuntime *rt, const char *p, size_t len)
+{
+    if (!p || len == 0 || len > (size_t)INT32_MAX || !rt || !rt->ro_source_base)
+        return 0;
+    uintptr_t up = (uintptr_t)p;
+    uintptr_t lo = (uintptr_t)rt->ro_source_base;
+    uintptr_t hi = (uintptr_t)rt->ro_source_end;
+    return up >= lo && up <= hi && (uintptr_t)(up - lo) <= (uintptr_t)UINT32_MAX &&
+           (size_t)(hi - up) >= len;
+}
+
+static void js_immutable_source_free_rt(JSRuntime *rt)
+{
+    if (!rt)
+        return;
+    if (rt->ro_source_extra) {
+        (free)(rt->ro_source_extra);
+        rt->ro_source_extra = NULL;
+    }
+    rt->ro_source_span_count = 0;
+    rt->ro_source_extra_cap = 0;
+    rt->ro_source_base = NULL;
+    rt->ro_source_end = NULL;
+}
+
+JS_EXTERN void QJS_SetImmutableSource(JSRuntime *rt, const char *base, size_t len)
+{
+    if (!rt)
+        return;
+    if (!base || len == 0 || (uintptr_t)base > UINTPTR_MAX - (uintptr_t)len) {
+        rt->ro_source_base = NULL;
+        rt->ro_source_end = NULL;
+        return;
+    }
+    const char *end = base + len;
+    uintptr_t lo = (uintptr_t)base;
+    uintptr_t hi = (uintptr_t)end;
+    uint32_t n = rt->ro_source_span_count;
+    uint32_t inline_n = n < 4u ? n : 4u;
+    int already_tracked = 0;
+    for (uint32_t i = 0; i < inline_n; i++) {
+        if ((uintptr_t)rt->ro_source_spans[i].base <= lo &&
+            (uintptr_t)rt->ro_source_spans[i].end >= hi) {
+            already_tracked = 1;
+            break;
+        }
+    }
+    if (!already_tracked && n > 4u && rt->ro_source_extra) {
+        uint32_t extra_n = n - 4u;
+        for (uint32_t i = 0; i < extra_n; i++) {
+            if ((uintptr_t)rt->ro_source_extra[i].base <= lo &&
+                (uintptr_t)rt->ro_source_extra[i].end >= hi) {
+                already_tracked = 1;
+                break;
+            }
+        }
+    }
+    if (!already_tracked) {
+        if (n < 4u) {
+            rt->ro_source_spans[n].base = base;
+            rt->ro_source_spans[n].end = end;
+            rt->ro_source_span_count = n + 1u;
+        } else {
+            uint32_t extra_idx = n - 4u;
+            if (extra_idx >= rt->ro_source_extra_cap) {
+                uint32_t new_cap = rt->ro_source_extra_cap ? rt->ro_source_extra_cap * 2u : 8u;
+                if (new_cap < rt->ro_source_extra_cap || new_cap > (1u << 24)) {
+                    rt->ro_source_base = NULL;
+                    rt->ro_source_end = NULL;
+                    return;
+                }
+                void *grown =
+                    (realloc)(rt->ro_source_extra, (size_t)new_cap * sizeof(*rt->ro_source_extra));
+                if (!grown) {
+                    rt->ro_source_base = NULL;
+                    rt->ro_source_end = NULL;
+                    return;
+                }
+                rt->ro_source_extra = grown;
+                rt->ro_source_extra_cap = new_cap;
+            }
+            rt->ro_source_extra[extra_idx].base = base;
+            rt->ro_source_extra[extra_idx].end = end;
+            rt->ro_source_span_count = n + 1u;
+        }
+    }
+    rt->ro_source_base = base;
+    rt->ro_source_end = end;
+}
+
 static inline int32_t js_ss_height(const QJSSharedSource *n)
 {
     return n ? n->avl_height : 0;
@@ -252,7 +385,7 @@ static void js_shared_source_unlink_and_free(JSRuntime *rt, QJSSharedSource *sh)
 
 static void js_func_free_source(JSRuntime *rt, char *p, size_t source_len)
 {
-    if (!p || js_source_is_borrowed(rt, p))
+    if (!p || js_source_is_borrowed(rt, p) || js_source_is_immutable(rt, p))
         return;
     if (unlikely(rt->shared_source_root != NULL)) {
         QJSSharedSource *sh = js_shared_source_find(rt, p);
