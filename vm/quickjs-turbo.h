@@ -102,7 +102,11 @@ static inline void QJS_TurboOptionsInit(QJSTurboOptions *opts)
 /* Register a process-owned read-only source mapping whose lifetime outlives
  * JS_FreeRuntime(rt). Functions whose source lies in [base, base + len] skip
  * heap duplication at compile/load time and never free the borrowed pointer.
- * Pass (NULL, 0) to clear. */
+ * Bytecode deserialization (JS_ReadObject / QJS_ReadLazyBytecode) safely accepts
+ * exact-length non-NUL-terminated mmap mappings; buffers passed directly to
+ * JS_Eval() must still satisfy quickjs.h's base[len] == '\0' sentinel contract.
+ * Pass (NULL, 0) to clear the active offset-resolution mapping (previously
+ * registered spans remain tracked for safe function teardown until JS_FreeRuntime). */
 JS_EXTERN void QJS_SetImmutableSource(JSRuntime *rt, const char *base, size_t len);
 
 /* Enable or disable dynamic code generation (eval / Function / AsyncFunction /

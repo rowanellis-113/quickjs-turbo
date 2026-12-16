@@ -1641,7 +1641,7 @@ if len(list(_hu_rt_re.finditer(patched))) != 1:
     raise ValueError("JSRuntime finalizers anchor changed for hard-unwind fields")
 patched = _hu_rt_re.sub(
     r"\1 JSValue oom_interrupt_error; JSValue oom_module_interrupt_error; uint8_t hard_unwind_active; uint8_t suppress_debug_throw_depth; uint32_t hard_unwind_deferred_modules; "
-    r"struct { int has_frame; int has_line_info; int pc_captured; uint32_t script_id; int line_num; int col_num; JSAtom filename; } last_hard_unwind_loc; const char *ro_source_base; const char *ro_source_end;\n\2",
+    r"struct { int has_frame; int has_line_info; int pc_captured; uint32_t script_id; int line_num; int col_num; JSAtom filename; } last_hard_unwind_loc; const char *ro_source_base; const char *ro_source_end; struct { const char *base; const char *end; } ro_source_spans[4]; uint32_t ro_source_span_count; uint32_t ro_source_extra_cap; struct { const char *base; const char *end; } *ro_source_extra;\n\2",
     patched,
     count=1,
 )
@@ -2935,6 +2935,7 @@ _density_hooks = [
         "static __maybe_unused void qjs_store_error_source_cstr(JSContext *ctx, JSValueConst error, const char *filename, int line, int column); "
         "static __maybe_unused JSValue JS_PRINTF_FORMAT_ATTR(2, 3) qjs_throw_eval_error(JSContext *ctx, JS_PRINTF_FORMAT const char *fmt, ...); "
         "static __maybe_unused JSValue qjs_new_array_iterator_object(JSContext *ctx, JSClassID class_id, JSArrayIteratorData **pit); "
+        "static __maybe_unused void js_immutable_source_free_rt(JSRuntime *rt); "
         "static JSClassShortDef const js_std_class_def[] = {",
         "density helper forward declarations",
     ),
@@ -2969,8 +2970,13 @@ _density_hooks = [
         "build_backtrace syntax error source capture",
     ),
     (
+        "    assert(list_empty(&rt->gc_obj_list));",
+        "    assert(list_empty(&rt->gc_obj_list)); js_immutable_source_free_rt(rt);",
+        "JS_FreeRuntime immutable source span cleanup",
+    ),
+    (
         "        if (has_prepare) {\n            js_new_callsite_data(ctx, &csd[i], sf);",
-        "        if (b && sf->cur_pc) { int _qjs_sc; int _qjs_sl = find_line_num(ctx, b, (uint32_t)(sf->cur_pc - b->byte_code_buf - 1), &_qjs_sc); if (_qjs_sl > 0) qjs_store_error_source(ctx, error_obj, b->filename, _qjs_sl, _qjs_sc); } if (has_prepare) {\n            js_new_callsite_data(ctx, &csd[i], sf);",
+        "        if (b && sf->cur_pc) { int _qjs_sc; uint32_t _qjs_pc = sf->cur_pc > b->byte_code_buf ? (uint32_t)(sf->cur_pc - b->byte_code_buf - 1) : 0u; int _qjs_sl = find_line_num(ctx, b, _qjs_pc, &_qjs_sc); if (_qjs_sl > 0) qjs_store_error_source(ctx, error_obj, b->filename, _qjs_sl, _qjs_sc); } if (has_prepare) {\n            js_new_callsite_data(ctx, &csd[i], sf);",
         "build_backtrace runtime frame source capture",
     ),
     (

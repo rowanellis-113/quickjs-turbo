@@ -58,10 +58,7 @@ def apply_wire_source_offsets_and_inline_pc2line(body, preserve_lines=False):
             "    bc_set_flags(&flags, &idx, s->allow_debug, 1);\n",
             "    bc_set_flags(&flags, &idx, s->allow_debug, 1); "
             "emit_source_offset = (s->allow_debug && s->allow_source_offsets && b->source && b->source_len > 0 && "
-            "s->ctx->rt->ro_source_base && "
-            "(uintptr_t)b->source >= (uintptr_t)s->ctx->rt->ro_source_base && "
-            "(uintptr_t)b->source <= (uintptr_t)s->ctx->rt->ro_source_end && "
-            "(size_t)(s->ctx->rt->ro_source_end - b->source) >= (size_t)b->source_len); "
+            "js_source_slice_is_immutable(s->ctx->rt, b->source, (size_t)b->source_len)); "
             "emit_header_pc2line_len = (s->allow_debug && s->allow_inline_pc2line && b->pc2line_len > 0); "
             "bc_set_flags(&flags, &idx, emit_source_offset, 1); "
             "bc_set_flags(&flags, &idx, emit_header_pc2line_len, 1);\n",

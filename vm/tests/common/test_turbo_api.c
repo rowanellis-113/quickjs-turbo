@@ -7856,6 +7856,85 @@ static void test_capsid_density_absorption(void)
         JS_FreeContext(ctx);
         JS_FreeRuntime(rt);
     }
+
+    /* 7. Gate A-2 regression: QJS_SetImmutableSource(rt, NULL, 0) clear + multi-bundle rebind
+     *    across 6 distinct RO spans (4 inline + 2 overflow) must never free RO pointers or
+     *    corrupt JS_ComputeMemoryUsage during GC or JS_FreeRuntime. */
+    {
+        static const char kSpan0[] = "function f0(x) { return x + 0; } f0;";
+        static const char kSpan1[] = "function f1(x) { return x + 1; } f1;";
+        static const char kSpan2[] = "function f2(x) { return x + 2; } f2;";
+        static const char kSpan3[] = "function f3(x) { return x + 3; } f3;";
+        static const char kSpan4[] = "function f4(x) { return x + 4; } f4;";
+        static const char kSpan5[] = "function f5(x) { return x + 5; } f5;";
+        const char *spans[6] = {kSpan0, kSpan1, kSpan2, kSpan3, kSpan4, kSpan5};
+        const size_t lens[6] = {sizeof(kSpan0) - 1, sizeof(kSpan1) - 1, sizeof(kSpan2) - 1,
+                                sizeof(kSpan3) - 1, sizeof(kSpan4) - 1, sizeof(kSpan5) - 1};
+
+        JSRuntime *rt = JS_NewRuntime();
+        JSContext *ctx = JS_NewContext(rt);
+        JSValue kept[6];
+        for (int i = 0; i < 6; i++) {
+            QJS_SetImmutableSource(rt, spans[i], lens[i]);
+            JSValue comp = JS_Eval(ctx, spans[i], lens[i], "multi_ro.js",
+                                   JS_EVAL_TYPE_GLOBAL | JS_EVAL_FLAG_COMPILE_ONLY);
+            assert(!JS_IsException(comp));
+            size_t sz = 0;
+            uint8_t *buf =
+                JS_WriteObject(ctx, &sz, comp, JS_WRITE_OBJ_BYTECODE | JS_WRITE_OBJ_SOURCE_OFFSETS);
+            assert(buf != NULL && sz > 0);
+            JS_FreeValue(ctx, comp);
+            JSValue loaded = JS_ReadObject(ctx, buf, sz, JS_READ_OBJ_BYTECODE);
+            js_free(ctx, buf);
+            assert(!JS_IsException(loaded));
+            kept[i] = JS_EvalFunction(ctx, loaded);
+            assert(!JS_IsException(kept[i]));
+        }
+        /* Explicitly clear active mapping as documented in quickjs-turbo.h */
+        QJS_SetImmutableSource(rt, NULL, 0);
+
+        /* All 6 functions from earlier spans must retain exact toString() and memory accounting */
+        for (int i = 0; i < 6; i++) {
+            JSValue s = JS_ToString(ctx, kept[i]);
+            const char *cs = JS_ToCString(ctx, s);
+            char expected[64];
+            snprintf(expected, sizeof(expected), "function f%d(x) { return x + %d; }", i, i);
+            assert(cs && strcmp(cs, expected) == 0);
+            JS_FreeCString(ctx, cs);
+            JS_FreeValue(ctx, s);
+        }
+        JSMemoryUsage mu = {0};
+        JS_ComputeMemoryUsage(rt, &mu);
+        assert(mu.memory_used_count <= mu.malloc_count);
+
+        /* Release half before GC and half at JS_FreeRuntime; neither may free RO pointers */
+        for (int i = 0; i < 3; i++)
+            JS_FreeValue(ctx, kept[i]);
+        JS_RunGC(rt);
+        for (int i = 3; i < 6; i++)
+            JS_FreeValue(ctx, kept[i]);
+        JS_FreeContext(ctx);
+        JS_FreeRuntime(rt);
+    }
+
+    /* 8. Gate A-3 regression: repeated OP_put_field non-resizing IC transition on fresh
+     *    inline array iterators (must stay non-NULL p->prop even when QJS_VM_INSTRUMENT is ON). */
+    {
+        JSRuntime *rt = JS_NewRuntime();
+        JSContext *ctx = JS_NewContext(rt);
+        const char *js_a3 = "(function() {\n"
+                            "  let acc = 0;\n"
+                            "  for (let i = 0; i < 64; i++) {\n"
+                            "    const it = [i].values();\n"
+                            "    it.tag = i;\n"
+                            "    acc += it.tag + it.next().value;\n"
+                            "  }\n"
+                            "  return acc;\n"
+                            "})();\n";
+        assert(eval_int32(ctx, js_a3, "gate_a3_iter_ic.js") == 4032);
+        JS_FreeContext(ctx);
+        JS_FreeRuntime(rt);
+    }
 }
 
 int main(void)

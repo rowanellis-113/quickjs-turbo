@@ -396,6 +396,20 @@ static void js_hybrid_compute_deferred_memory_usage(JSRuntime *rt, JSMemoryUsage
                     }
                 }
             }
+        } else if (p->class_id == JS_CLASS_ARRAY_ITERATOR ||
+                   p->class_id == JS_CLASS_STRING_ITERATOR) {
+            if (p->u.array_iterator_data) {
+                if ((void *)p->u.array_iterator_data == (void *)(p + 1))
+                    s->obj_size += sizeof(JSArrayIteratorData);
+                else
+                    s->memory_used_count += 1;
+            }
+        } else if (p->class_id == JS_CLASS_ERROR) {
+            compute_value_size(p->u.object_data, hp);
+            if (p->u.error_data.source) {
+                s->memory_used_count += 1;
+                s->memory_used_size += sizeof(*p->u.error_data.source);
+            }
         }
     }
     s->obj_size += def_objs * sizeof(JSObject);
@@ -491,11 +505,25 @@ static JSValue qjs_new_array_iterator_object(JSContext *ctx, JSClassID class_id,
     p->shape = sh;
 #ifdef QJS_HYBRID_INLINE_PROPERTIES
     p->turbo_obj_flags = 64;
-    p->prop = inline_bytes
-                  ? qjs_inline_property_initialize(p, sh, sizeof(JSArrayIteratorData), inline_bytes)
-                  : NULL;
+    if (inline_bytes) {
+        p->prop = qjs_inline_property_initialize(p, sh, sizeof(JSArrayIteratorData), inline_bytes);
+    } else if (sh->prop_size > 0) {
+        p->prop = js_malloc(ctx, sizeof(*p->prop) * sh->prop_size);
+        if (unlikely(!p->prop)) {
+            js_free(ctx, p);
+            js_free_shape(ctx->rt, sh);
+            return JS_EXCEPTION;
+        }
+    }
 #else
-    p->prop = NULL;
+    if (sh->prop_size > 0) {
+        p->prop = js_malloc(ctx, sizeof(*p->prop) * sh->prop_size);
+        if (unlikely(!p->prop)) {
+            js_free(ctx, p);
+            js_free_shape(ctx->rt, sh);
+            return JS_EXCEPTION;
+        }
+    }
 #endif
     JS_REF_COUNT(p) = 1;
     add_gc_object(ctx->rt, &p->header, JS_GC_OBJ_TYPE_JS_OBJECT);
