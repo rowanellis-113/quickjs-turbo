@@ -432,7 +432,7 @@ def value_fast_paths(text):
         text,
         "    js_free_rt(ctx->rt, ctx);\n}\n\nJSRuntime *JS_GetRuntime(JSContext *ctx)\n{\n    return ctx->rt;\n}",
         "    js_free_rt(ctx->rt, ctx);\n}\n"
-        "static inline JSContext *qjs_dup_context_internal(JSContext *ctx) { JS_REF_COUNT(ctx)++; return ctx; } static inline void qjs_free_context_internal(JSContext *ctx) { if (--JS_REF_COUNT(ctx) == 0) { JS_REF_COUNT(ctx) = 1; JS_FreeContext(ctx); } } JSRuntime *JS_GetRuntime(JSContext *ctx) { return ctx->rt; }\n"
+        "static inline JSContext *qjs_dup_context_internal(JSContext *ctx) { JS_REF_COUNT(ctx)++; return ctx; } static void qjs_free_context_internal(JSContext *ctx) { if (--JS_REF_COUNT(ctx) == 0) { JS_REF_COUNT(ctx) = 1; JS_FreeContext(ctx); } } JSRuntime *JS_GetRuntime(JSContext *ctx) { return ctx->rt; }\n"
         "#define JS_DupContext(ctx) qjs_dup_context_internal(ctx)\n"
         "#define JS_FreeContext(ctx) qjs_free_context_internal(ctx)\n"
         "\n",
