@@ -659,7 +659,7 @@ jobs:
         run: |
           set -euo pipefail
           cmake -S . -B build/test262-wasi -G Ninja \
-            -DCMAKE_TOOLCHAIN_FILE="$WASI_SDK/share/cmake/wasi-sdk-p1-threads.cmake" \
+            -DCMAKE_TOOLCHAIN_FILE="$WASI_SDK/share/cmake/wasi-sdk-pthread.cmake" \
             -DWASI_SDK_PREFIX="$WASI_SDK" \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_EXE_LINKER_FLAGS="-Wl,--max-memory=2147483648" \

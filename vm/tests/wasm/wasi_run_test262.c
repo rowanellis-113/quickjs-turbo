@@ -1,6 +1,6 @@
 /* WASI wrapper for pinned upstream run-test262.c (zero modifications to upstream files).
  * Upstream cutils.h sets JS_HAVE_THREADS=0 under __wasi__, omitting js_thread_t/js_mutex_t/
- * js_cond_t. When built with WASI threads (-pthread / wasi-sdk-p1-threads.cmake, _REENTRANT),
+ * js_cond_t. When built with WASI threads (-pthread / wasi-sdk-pthread.cmake, _REENTRANT),
  * forward to real WASI pthreads; otherwise provide single-threaded stubs so -t 1 compiles. MIT. */
 #if defined(__wasi__)
 /* Pre-include standard & QuickJS headers BEFORE setting __TINYC__ so only run-test262.c's
