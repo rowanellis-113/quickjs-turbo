@@ -1,7 +1,7 @@
 /* WASI wrapper for pinned upstream run-test262.c (zero modifications to upstream files).
  * Upstream cutils.h sets JS_HAVE_THREADS=0 under __wasi__, omitting js_thread_t/js_mutex_t/
- * js_cond_t. When built with WASI threads (-pthread / wasi-sdk-pthread.cmake, _REENTRANT),
- * forward to real WASI pthreads; otherwise provide single-threaded stubs so -t 1 compiles. MIT. */
+ * js_cond_t and USE_WORKER SAB allocator hooks. Provide single-threaded stubs for wasi-sdk-p1
+ * (-t 1) (or forward to WASI pthreads if _REENTRANT is enabled) plus WASI SAB allocator hooks. MIT. */
 #if defined(__wasi__)
 /* Pre-include standard & QuickJS headers BEFORE setting __TINYC__ so only run-test262.c's
  * CC_IS_TCC check (line 54) sees __TINYC__=1, cleanly skipping Atomics=!tcc & Atomics.pause=!tcc
@@ -205,6 +205,65 @@ static inline int js_thread_join(js_thread_t thrd)
     return 0;
 }
 #endif
+
+typedef struct {
+    int ref_count;
+    uint64_t buf[0];
+} WasiSABHeader;
+
+static void *wasi_sab_alloc(void *opaque, size_t size)
+{
+    WasiSABHeader *sab;
+    (void)opaque;
+    if (size > SIZE_MAX - sizeof(WasiSABHeader))
+        return NULL;
+    sab = (WasiSABHeader *)malloc(sizeof(WasiSABHeader) + size);
+    if (!sab)
+        return NULL;
+    sab->ref_count = 1;
+    return sab->buf;
+}
+
+static void wasi_sab_free(void *opaque, void *ptr)
+{
+    WasiSABHeader *sab;
+    int ref_count;
+    (void)opaque;
+    sab = (WasiSABHeader *)((uint8_t *)ptr - sizeof(WasiSABHeader));
+#if defined(_REENTRANT)
+    ref_count = (int)atomic_fetch_add((_Atomic uint32_t *)&sab->ref_count, (uint32_t)-1) - 1;
+#else
+    ref_count = --sab->ref_count;
+#endif
+    assert(ref_count >= 0);
+    if (ref_count == 0)
+        free(sab);
+}
+
+static void wasi_sab_dup(void *opaque, void *ptr)
+{
+    WasiSABHeader *sab;
+    (void)opaque;
+    sab = (WasiSABHeader *)((uint8_t *)ptr - sizeof(WasiSABHeader));
+#if defined(_REENTRANT)
+    atomic_fetch_add((_Atomic uint32_t *)&sab->ref_count, 1u);
+#else
+    sab->ref_count++;
+#endif
+}
+
+static inline void wasi_std_init_handlers(JSRuntime *rt)
+{
+    JSSharedArrayBufferFunctions sf;
+    js_std_init_handlers(rt);
+    memset(&sf, 0, sizeof(sf));
+    sf.sab_alloc = wasi_sab_alloc;
+    sf.sab_free = wasi_sab_free;
+    sf.sab_dup = wasi_sab_dup;
+    JS_SetSharedArrayBufferFunctions(rt, &sf);
+}
+#define js_std_init_handlers wasi_std_init_handlers
+
 #ifndef __TINYC__
 #define __TINYC__ 1
 #endif
