@@ -340,20 +340,40 @@ int main(int argc, char **argv)
         }
     }
 
-    /* Regression (nightly fuzz 2026-12-17): JS_ReadObjectTag must reject JS_ATOM_NULL
-     * property keys (which otherwise install an unmarkable/unfreeable phantom property
-     * slot pinning its value and JSContext forever) and JS_ReadModule must require
-     * JS_TAG_FUNCTION_BYTECODE for m->func_obj. */
+    /* Regression (nightly fuzz + PR #51 audit):
+     *   1. JS_ReadObjectTag must reject JS_ATOM_NULL property keys (phantom slot leak).
+     *   2. JS_ReadModule (BC_TAG_MODULE = 0x0d) must reject non-bytecode func_obj and
+     *      JS_ATOM_NULL module/import/export names.
+     *   3. JS_ReadObjectRec must forbid nested BC_TAG_MODULE (0x0d) and
+     *      BC_TAG_FUNCTION_BYTECODE (0x0c) inside arbitrary JS containers.
+     *   4. Stripped JS_WRITE_OBJ_STRIP_DEBUG fn.fileName (JS_ATOM_NULL) must convert
+     *      safely via JS_ToCString without OOB read past rt->atom_array[0]. */
     {
         /* Minimal BC_VERSION=0x1d, checksum=UINT32_MAX, 0 atoms, BC_TAG_OBJECT(8),
          * prop_count=1, atom=0 (JS_ATOM_NULL), value=BC_TAG_OBJECT(8), prop_count=0. */
         static const uint8_t kNullPropObj[] = {
             0x1du, 0xffu, 0xffu, 0xffu, 0xffu, 0x00u, 0x08u, 0x01u, 0x00u, 0x08u, 0x00u,
         };
-        /* Minimal BC_TAG_MODULE(7) with non-bytecode func_obj (BC_TAG_OBJECT(8), 0 props). */
+        /* Minimal BC_TAG_MODULE(0x0d) with valid const module_name atom=2 ("null")
+         * and non-bytecode func_obj (BC_TAG_OBJECT(8), 0 props). */
         static const uint8_t kBadModFuncObj[] = {
-            0x1du, 0xffu, 0xffu, 0xffu, 0xffu, 0x00u, 0x07u, 0x02u,
+            0x1du, 0xffu, 0xffu, 0xffu, 0xffu, 0x00u, 0x0du, 0x02u,
             0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x08u, 0x00u,
+        };
+        /* Gate A-1: BC_TAG_MODULE(0x0d) with module_name = JS_ATOM_NULL(0) + relative
+         * import "./dep.mjs" (previously triggered ASan heap-buffer-overflow in strrchr). */
+        static const uint8_t kModNullName22[] = {
+            0x1du, 0xffu, 0xffu, 0xffu, 0xffu, 0x01u, 0x01u, 0x12u, 0x2eu, 0x2fu, 0x64u,
+            0x65u, 0x70u, 0x2eu, 0x6du, 0x6au, 0x73u, 0x0du, 0x00u, 0x01u, 0xe2u, 0x03u,
+        };
+        /* Gate A-2: BC_TAG_OBJECT(0x08) containing nested BC_TAG_MODULE(0x0d). */
+        static const uint8_t kNestedModInObj[] = {
+            0x1du, 0xffu, 0xffu, 0xffu, 0xffu, 0x00u, 0x08u, 0x01u, 0x02u, 0x0du, 0x02u,
+            0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x08u, 0x00u,
+        };
+        /* Gate A-2: BC_TAG_ARRAY(0x09) containing nested BC_TAG_FUNCTION_BYTECODE(0x0c). */
+        static const uint8_t kNestedFuncInArr[] = {
+            0x1du, 0xffu, 0xffu, 0xffu, 0xffu, 0x00u, 0x09u, 0x01u, 0x0cu,
         };
         /* Exact 229-byte nightly libFuzzer reproducer (Set -> Module -> Object[JS_ATOM_NULL]). */
         static const uint8_t kNightlyCrash229[] = {
@@ -377,9 +397,61 @@ int main(int argc, char **argv)
             0x05u, 0x05u, 0x05u, 0x01u, 0x01u, 0x01u, 0x01u, 0x01u, 0x01u, 0x01u, 0x01u, 0x01u,
             0x01u, 0x01u, 0x01u, 0x03u, 0x00u, 0x00u, 0x00u, 0xb8u, 0xefu, 0x00u, 0x2du, 0xc0u,
         };
-        LLVMFuzzerTestOneInput(kNullPropObj, sizeof(kNullPropObj));
-        LLVMFuzzerTestOneInput(kBadModFuncObj, sizeof(kBadModFuncObj));
-        LLVMFuzzerTestOneInput(kNightlyCrash229, sizeof(kNightlyCrash229));
+        const struct {
+            const uint8_t *data;
+            size_t len;
+        } bad_cases[] = {
+            {kNullPropObj, sizeof(kNullPropObj)},
+            {kBadModFuncObj, sizeof(kBadModFuncObj)},
+            {kModNullName22, sizeof(kModNullName22)},
+            {kNestedModInObj, sizeof(kNestedModInObj)},
+            {kNestedFuncInArr, sizeof(kNestedFuncInArr)},
+            {kNightlyCrash229, sizeof(kNightlyCrash229)},
+        };
+        Allocator alloc;
+        memset(&alloc, 0, sizeof(alloc));
+        JSRuntime *rt = JS_NewRuntime2(&functions, &alloc);
+        STAB_CHECK(rt != NULL);
+        JSContext *ctx = JS_NewContext(rt);
+        STAB_CHECK(ctx != NULL);
+        for (size_t ci = 0; ci < sizeof(bad_cases) / sizeof(bad_cases[0]); ++ci) {
+            JSValue v =
+                JS_ReadObject(ctx, bad_cases[ci].data, bad_cases[ci].len, JS_READ_OBJ_BYTECODE);
+            STAB_CHECK(JS_IsException(v));
+            clear_exception(ctx);
+        }
+        /* Stripped-debug fn.fileName (JS_ATOM_NULL) must yield valid empty C string. */
+        {
+            const char *src_fn = "(function f() { return 42; })";
+            JSValue compiled =
+                JS_Eval(ctx, src_fn, strlen(src_fn), "strip.js", JS_EVAL_FLAG_COMPILE_ONLY);
+            STAB_CHECK(!JS_IsException(compiled));
+            size_t bc_len = 0;
+            uint8_t *bc = JS_WriteObject(ctx, &bc_len, compiled,
+                                         JS_WRITE_OBJ_BYTECODE | JS_WRITE_OBJ_STRIP_DEBUG);
+            STAB_CHECK(bc != NULL && bc_len > 0);
+            JS_FreeValue(ctx, compiled);
+            JSValue loaded = JS_ReadObject(ctx, bc, bc_len, JS_READ_OBJ_BYTECODE);
+            js_free(ctx, bc);
+            STAB_CHECK(!JS_IsException(loaded));
+            JSValue fn = JS_EvalFunction(ctx, loaded);
+            STAB_CHECK(!JS_IsException(fn));
+            JSValue fname = JS_GetPropertyStr(ctx, fn, "fileName");
+            STAB_CHECK(!JS_IsException(fname));
+            const char *cstr = JS_ToCString(ctx, fname);
+            STAB_CHECK(cstr != NULL && strlen(cstr) == 0);
+            JS_FreeCString(ctx, cstr);
+            JS_FreeValue(ctx, fname);
+            JS_FreeValue(ctx, fn);
+        }
+        JS_FreeContext(ctx);
+        JS_RunGC(rt);
+        JS_FreeRuntime(rt);
+        STAB_CHECK(alloc.live == 0);
+        STAB_CHECK(alloc.bytes == 0);
+
+        for (size_t ci = 0; ci < sizeof(bad_cases) / sizeof(bad_cases[0]); ++ci)
+            LLVMFuzzerTestOneInput(bad_cases[ci].data, bad_cases[ci].len);
     }
 
     /* Seed with valid legacy, inline-pc2line, QBC v2 nested, QBC v2 ro-source, and QBC v2
