@@ -28,6 +28,7 @@ on:
           - windows-msvc
           - windows-mingw
           - portable
+          - linux-x86_64-asan-ubsan
           - wasm32-wasi
 
 permissions:
@@ -564,7 +565,7 @@ jobs:
 
   linux-x86_64-asan-ubsan:
     name: Test262 Linux x86-64 Native VM (ASan+UBSan+ArenaPoison)
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.target == 'all' || inputs.target == 'linux-x86_64-asan-ubsan'))
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -671,9 +672,9 @@ jobs:
           fi
           python3 -B vm/ci/verify_test262.py \
             --runner "$RUNNER" \
-            --emulator "$WASMTIME" \
-            --emulator "--dir=." \
-            --emulator "--dir=/usr/share/zoneinfo" \
+            --emulator="$WASMTIME" \
+            --emulator="--dir=." \
+            --emulator="--dir=/usr/share/zoneinfo" \
             --threads 1 \
             --expect-backend WASM32_TURBO \
             --name wasm32-wasi \
