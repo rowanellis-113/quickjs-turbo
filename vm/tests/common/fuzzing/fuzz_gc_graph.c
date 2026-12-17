@@ -135,6 +135,7 @@ typedef struct {
     uint32_t op_mask;
     uint32_t gc_runs;
     uint32_t ic_purges;
+    uint32_t sched_ops;
     int harness_ok;
 } FuzzGcStats;
 
@@ -143,6 +144,7 @@ static void run_gc_graph_input(const uint8_t *data, size_t size, FuzzGcStats *ou
     Allocator alloc;
     uint32_t ticks = 0;
     FuzzGcStats stats;
+    int startup_depth = 0;
 
     memset(&stats, 0, sizeof(stats));
     if (out)
@@ -159,6 +161,21 @@ static void run_gc_graph_input(const uint8_t *data, size_t size, FuzzGcStats *ou
     JS_SetMaxStackSize(rt, 256u * 1024u);
     JS_SetInterruptHandler(rt, fuzz_gc_interrupt, &ticks);
 
+    /* Input-driven opt-in for PR #47 custom-allocator fast pools and Wave G1.5 scheduler. */
+    if ((data[0] & 0x80u) != 0u) {
+        QJSTurboOptions topts;
+        QJS_TurboOptionsInit(&topts);
+        topts.flags = QJS_TURBO_OPT_FAST_POOLS_ON;
+        (void)JS_SetRuntimeTurboOptions(rt, &topts);
+    }
+    if ((data[0] & 0x40u) != 0u) {
+        QJSGCSchedulerConfig gcfg;
+        QJS_GCSchedulerConfigInit(&gcfg);
+        gcfg.sync_free_budget = 4u + (uint32_t)(data[1] & 15u);
+        gcfg.max_deferred_objs = 16u + (uint32_t)(data[2] & 63u);
+        (void)QJS_SetGCScheduler(rt, &gcfg);
+    }
+
     JSContext *ctx = JS_NewContext(rt);
     if (ctx) {
         JSValue step_fn = JS_Eval(ctx, k_gc_harness_js, strlen(k_gc_harness_js), "<fuzz-gc-graph>",
@@ -172,13 +189,28 @@ static void run_gc_graph_input(const uint8_t *data, size_t size, FuzzGcStats *ou
                 uint8_t a = data[off + 1u];
                 uint8_t b = data[off + 2u];
 
-                /* Host-driven GC / Property IC purge triggers interspersed with JS ops. */
+                /* Host-driven GC / Property IC purge / Wave G1.5 scheduler triggers. */
                 if ((op & 0x70u) == 0x70u) {
                     JS_RunGC(rt);
                     ++stats.gc_runs;
                 } else if ((op & 0x70u) == 0x60u) {
                     JS_PurgePropertyIC(rt);
                     ++stats.ic_purges;
+                } else if ((op & 0x70u) == 0x50u) {
+                    QJS_SetGCFrameMode(rt, (a & 1u) ? 1 : 0);
+                    ++stats.sched_ops;
+                } else if ((op & 0x70u) == 0x40u) {
+                    (void)QJS_RunGCIdle(rt, 50u);
+                    ++stats.sched_ops;
+                } else if ((op & 0x70u) == 0x30u) {
+                    if ((a & 1u) && startup_depth < 3) {
+                        QJS_BeginStartupGCWindow(rt, 1024u * 1024u);
+                        ++startup_depth;
+                    } else if (startup_depth > 0) {
+                        QJS_EndStartupGCWindow(rt);
+                        --startup_depth;
+                    }
+                    ++stats.sched_ops;
                 }
 
                 JSValue argv[3] = {
@@ -212,6 +244,12 @@ static void run_gc_graph_input(const uint8_t *data, size_t size, FuzzGcStats *ou
                     break;
                 }
             }
+            while (startup_depth > 0) {
+                QJS_EndStartupGCWindow(rt);
+                --startup_depth;
+            }
+            QJS_SetGCFrameMode(rt, 0);
+            (void)QJS_RunGCIdle(rt, 0u);
             JS_RunGC(rt);
             JS_PurgePropertyIC(rt);
         }
@@ -251,28 +289,40 @@ int main(void)
         uint32_t expected_mask;
         uint32_t expected_gc;
         uint32_t expected_ic;
-    } curated[3] = {
+        uint32_t min_sched;
+    } curated[4] = {
         /* Object.create(null) + 2-node cycle + WeakRef/FR + GC + deref + IC purge + drop */
         {{0x00, 0x01, 0x02, 0x02, 0x02, 0x03, 0x07, 0x02, 0x01, 0x7b, 0x02, 0x00, 0x08, 0x01, 0x00,
           0x6b, 0x01, 0x00},
          6u,
          (1u << 0) | (1u << 2) | (1u << 7) | (1u << 8) | (1u << 11),
          1u,
-         1u},
+         1u,
+         0u},
         /* Suspended generator + closure cycle + Proxy + generator resume + IC purge + prop mutate + GC */
         {{0x05, 0x00, 0x01, 0x04, 0x01, 0x02, 0x06, 0x02, 0x01, 0x0d, 0x00, 0x00, 0x69, 0x02, 0x03,
           0x7b, 0x00, 0x00},
          6u,
          (1u << 5) | (1u << 4) | (1u << 6) | (1u << 13) | (1u << 9) | (1u << 11),
          1u,
-         1u},
+         1u,
+         0u},
         /* Object + property delete + dense array + rope + GC + slot alias + drop */
         {{0x01, 0x04, 0x05, 0x0a, 0x04, 0x05, 0x0c, 0x06, 0x07, 0x0f, 0x07, 0x08, 0x7e, 0x04, 0x06,
           0x0b, 0x06, 0x00},
          6u,
          (1u << 1) | (1u << 10) | (1u << 12) | (1u << 15) | (1u << 14) | (1u << 11),
          1u,
+         0u,
          0u},
+        /* FAST_POOLS_ON + Wave G1.5 scheduler + frame mode + startup window + WeakRef + idle drain */
+        {{0xdc, 0x01, 0x07, 0x37, 0x01, 0x02, 0x5b, 0x01, 0x00, 0x48, 0x02, 0x00, 0x3c, 0x00, 0x05,
+          0x5b, 0x00, 0x00},
+         6u,
+         (1u << 12) | (1u << 7) | (1u << 11) | (1u << 8),
+         0u,
+         0u,
+         6u},
     };
     uint32_t runs = 0;
     uint32_t curated_steps = 0;
@@ -287,6 +337,7 @@ int main(void)
         STAB_CHECK(stats.op_mask == curated[i].expected_mask);
         STAB_CHECK(stats.gc_runs == curated[i].expected_gc);
         STAB_CHECK(stats.ic_purges == curated[i].expected_ic);
+        STAB_CHECK(stats.sched_ops >= curated[i].min_sched);
         curated_steps += stats.executed_steps;
         total_steps += stats.executed_steps;
         total_op_mask |= stats.op_mask;
@@ -308,7 +359,7 @@ int main(void)
         ++runs;
     }
 
-    STAB_CHECK(curated_steps == 18u);
+    STAB_CHECK(curated_steps == 24u);
     STAB_CHECK(total_op_mask == 0xffffu);
     printf("FUZZ_GC_GRAPH_OK runs=%u curated_steps=%u total_steps=%u op_mask=0x%04x "
            "steps_cap=%u mem_limit=%u live=0 bytes=0\n",

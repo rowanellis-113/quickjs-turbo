@@ -28,6 +28,7 @@ on:
           - windows-msvc
           - windows-mingw
           - portable
+          - wasm32-wasi
 
 permissions:
   contents: read
@@ -612,3 +613,76 @@ jobs:
             --expect-backend LINUX_X86_64 \
             --name linux-x86_64-asan-ubsan \
             --output build/test262-native-asan/report.json
+
+  wasm32-wasi:
+    name: Test262 WebAssembly 32-bit WASI (WASM32_TURBO)
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.target == 'all' || inputs.target == 'wasm32-wasi'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Cache pinned Test262 corpus
+        id: cache-test262
+        uses: actions/cache@v6
+        with:
+          path: |
+            test262
+            .git/modules/test262
+          key: test262-5ef1e5723be95296f36afb0386676fed0205869c-${{ runner.os }}
+
+      - name: Initialize pinned Test262 corpus
+        if: steps.cache-test262.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          git -c core.autocrlf=false -c submodule.test262.update=checkout submodule update --init --checkout --depth 1 test262 \
+            || git -c core.autocrlf=false -c submodule.test262.update=checkout submodule update --init --checkout test262
+
+      - name: Install WASI SDK 34 & Wasmtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake ninja-build python3 curl xz-utils
+          TOOLS_DIR="$RUNNER_TEMP/wasi-tools"
+          mkdir -p "$TOOLS_DIR"
+          curl -fsSL https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-34/wasi-sdk-34.0-x86_64-linux.tar.gz \
+            | tar -xz -C "$TOOLS_DIR"
+          curl -fsSL https://github.com/bytecodealliance/wasmtime/releases/download/v48.0.11/wasmtime-v48.0.11-x86_64-linux.tar.xz \
+            | tar -xJ -C "$TOOLS_DIR"
+          echo "WASI_SDK=$TOOLS_DIR/wasi-sdk-34.0-x86_64-linux" >> "$GITHUB_ENV"
+          echo "WASMTIME=$TOOLS_DIR/wasmtime-v48.0.11-x86_64-linux/wasmtime" >> "$GITHUB_ENV"
+
+      - name: Build WASM32_TURBO threaded run-test262 & run Test262
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -S . -B build/test262-wasi -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$WASI_SDK/share/cmake/wasi-sdk-p1-threads.cmake" \
+            -DWASI_SDK_PREFIX="$WASI_SDK" \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DQJS_BUILD_CLI=ON \
+            -DQJS_FRAME_BUILD_TESTS=OFF
+          cmake --build build/test262-wasi --target run-test262 --parallel 4
+          python3 -B vm/ci/verify_test262.py \
+            --runner build/test262-wasi/vm/run-test262 \
+            --emulator "$WASMTIME" \
+            --emulator "-W" \
+            --emulator "threads=y" \
+            --emulator "-S" \
+            --emulator "threads=y" \
+            --emulator "--dir=." \
+            --threads 4 \
+            --expect-backend WASM32_TURBO \
+            --name wasm32-wasi \
+            --output build/test262-wasi/report.json
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: test262-wasm32-wasi
+          path: |
+            build/test262-wasi/report.json
+            build/test262-wasi/wasm32-wasi.stdout
+            build/test262-wasi/wasm32-wasi.stderr

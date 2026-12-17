@@ -1191,6 +1191,9 @@ endif()
 add_executable(interpreter-test-hybrid_gc_wave1 tests/common/test_hybrid_gc_wave1.c)
 target_compile_features(interpreter-test-hybrid_gc_wave1 PRIVATE c_std_11)
 target_link_libraries(interpreter-test-hybrid_gc_wave1 PRIVATE quickjs-turbo::qjs)
+if(CMAKE_SYSTEM_NAME STREQUAL "WASI")
+    target_link_options(interpreter-test-hybrid_gc_wave1 PRIVATE -Wl,-z,stack-size=1048576)
+endif()
 if(Python3_EXECUTABLE)
     add_test(
         NAME interpreter-hybrid-gc-wave1
@@ -1211,6 +1214,9 @@ target_compile_definitions(
     interpreter-test-gc_frame_scheduler
     PRIVATE QJS_TEST_HAS_CORE_OVERLAY=$<BOOL:${QJS_ENABLE_TURBO_CORE_OVERLAY}>)
 target_link_libraries(interpreter-test-gc_frame_scheduler PRIVATE quickjs-turbo::qjs)
+if(CMAKE_SYSTEM_NAME STREQUAL "WASI")
+    target_link_options(interpreter-test-gc_frame_scheduler PRIVATE -Wl,-z,stack-size=1048576)
+endif()
 if(Python3_EXECUTABLE)
     add_test(
         NAME interpreter-gc-frame-scheduler
@@ -1223,6 +1229,29 @@ else()
     add_test(NAME interpreter-gc-frame-scheduler COMMAND interpreter-test-gc_frame_scheduler)
     set_tests_properties(interpreter-gc-frame-scheduler PROPERTIES PASS_REGULAR_EXPRESSION
                                                                    "GC_FRAME_SCHEDULER_PASS")
+endif()
+
+add_executable(interpreter-test-no_core_overlay tests/common/test_no_core_overlay.c)
+target_compile_features(interpreter-test-no_core_overlay PRIVATE c_std_11)
+target_compile_definitions(
+    interpreter-test-no_core_overlay
+    PRIVATE QJS_TEST_HAS_CORE_OVERLAY=$<BOOL:${QJS_ENABLE_TURBO_CORE_OVERLAY}>)
+target_link_libraries(interpreter-test-no_core_overlay PRIVATE quickjs-turbo::qjs)
+if(CMAKE_SYSTEM_NAME STREQUAL "WASI")
+    target_link_options(interpreter-test-no_core_overlay PRIVATE -Wl,-z,stack-size=1048576)
+endif()
+if(Python3_EXECUTABLE)
+    add_test(
+        NAME interpreter-no-core-overlay
+        COMMAND
+            "${Python3_EXECUTABLE}" -B
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/stability/run_stability_test.py"
+            --expect-regex "NO_CORE_OVERLAY_25_SYMBOLS_PASS" -- ${CMAKE_CROSSCOMPILING_EMULATOR}
+            "$<TARGET_FILE:interpreter-test-no_core_overlay>")
+else()
+    add_test(NAME interpreter-no-core-overlay COMMAND interpreter-test-no_core_overlay)
+    set_tests_properties(interpreter-no-core-overlay PROPERTIES PASS_REGULAR_EXPRESSION
+                                                                "NO_CORE_OVERLAY_25_SYMBOLS_PASS")
 endif()
 
 add_executable(qjs-bench-nsh-jscall tools/common/bench/nsh_root_jscall_microbench.c)
@@ -1574,7 +1603,7 @@ set(qjs_stability_targets
     "stability-bytecode-roundtrip:tests/common/stability/test_bytecode_roundtrip.c:STABILITY_BYTECODE_ROUNDTRIP_OK.*live=0 bytes=0"
     "stability-fuzz-bytecode-read:tests/common/fuzzing/fuzz_bytecode_read.c:FUZZ_BYTECODE_READ_OK.*live=0 bytes=0"
     "stability-fuzz-regexp-json:tests/common/fuzzing/fuzz_regexp_json.c:FUZZ_REGEXP_JSON_OK.*live=0 bytes=0"
-    "stability-fuzz-gc-graph:tests/common/fuzzing/fuzz_gc_graph.c:FUZZ_GC_GRAPH_OK runs=131 curated_steps=18 total_steps=[1-9][0-9]* op_mask=0xffff .*live=0 bytes=0"
+    "stability-fuzz-gc-graph:tests/common/fuzzing/fuzz_gc_graph.c:FUZZ_GC_GRAPH_OK runs=132 curated_steps=24 total_steps=[1-9][0-9]* op_mask=0xffff .*live=0 bytes=0"
 )
 foreach(entry IN LISTS qjs_stability_targets)
     string(REPLACE ":" ";" parts "${entry}")

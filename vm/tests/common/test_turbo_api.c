@@ -9022,51 +9022,89 @@ static void test_custom_alloc_fast_value_pools(void)
 #endif
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
+    const char *case_filter = NULL;
+    int list_only = 0;
+    for (int i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "--list") == 0) {
+            list_only = 1;
+        } else if (strncmp(argv[i], "--case=", 7) == 0) {
+            case_filter = argv[i] + 7;
+        } else if (strcmp(argv[i], "--case") == 0 && i + 1 < argc) {
+            case_filter = argv[++i];
+        }
+    }
+
 #ifdef QJS_DEBUGGER
     assert(QJS_DebugIsSupported() == 1);
 #else
     assert(QJS_DebugIsSupported() == 0);
 #endif
-    test_process_info_and_defaults();
-    test_pic_only_no_tail_mode();
-    test_warmup_and_purge();
-    test_per_runtime_isolation();
-    test_date_value_api();
-    test_array_buffer_alias_and_transfer();
-    test_array_buffer_memory_usage_and_oom();
-    test_hybrid_gc_root_free_immediate_finalization();
-    test_wave_f1_fastpaths();
-    test_wave_f2_literals_and_string_keys();
-    test_wave_f3_private_getters_proxy_bound();
-    test_wave_f4_json_concat_slice();
-    test_wave_f4_json_dense_array_hit();
-    test_wave_f4_pending_await();
-    test_wave_f5_uri_parseint_string_fastpaths();
-    test_wave_f6_keys_iter_ctor_tostring();
-    test_wave_f7_date_json_template_reflect_bound_private();
-    test_wave_f8_strkey_and_builtins();
-    test_wave_f9_ctor_forof_and_primitives();
-    test_wave_f10_primitive_get_field2();
-    test_wave_f11_asm_host_leaves();
-    test_wave_f7_f11_audit_regressions();
-    test_hard_unwind_oom_and_diagnostics();
-    test_hard_unwind_module_evaluation();
-    test_audit_regressions();
-    test_length_cache_and_plain_indexed_get();
-    test_ic_binding_list_and_proto_eviction();
-    test_borrowed_field_null_and_branch_fusion();
-    test_array_find_interrupt_and_root_straightline();
-    test_purge_reclaims_rt_fast_cache_slots();
-    test_lazy_bytecode_roundtrip_and_execution();
-    test_pr41_audit_regressions();
-    test_capsid_density_absorption();
-    test_lazy_bytecode_bounded_atom_prealloc();
-    test_lazy_bytecode_multi_entry_and_error_stack();
-    test_pr45_audit_regressions();
-    test_pr46_deep_audit_regressions();
-    test_custom_alloc_fast_value_pools();
+    static const struct {
+        const char *name;
+        void (*fn)(void);
+    } kCases[] = {
+        {"process_info_and_defaults", test_process_info_and_defaults},
+        {"pic_only_no_tail_mode", test_pic_only_no_tail_mode},
+        {"warmup_and_purge", test_warmup_and_purge},
+        {"per_runtime_isolation", test_per_runtime_isolation},
+        {"date_value_api", test_date_value_api},
+        {"array_buffer_alias_and_transfer", test_array_buffer_alias_and_transfer},
+        {"array_buffer_memory_usage_and_oom", test_array_buffer_memory_usage_and_oom},
+        {"hybrid_gc_root_free_immediate_finalization",
+         test_hybrid_gc_root_free_immediate_finalization},
+        {"wave_f1_fastpaths", test_wave_f1_fastpaths},
+        {"wave_f2_literals_and_string_keys", test_wave_f2_literals_and_string_keys},
+        {"wave_f3_private_getters_proxy_bound", test_wave_f3_private_getters_proxy_bound},
+        {"wave_f4_json_concat_slice", test_wave_f4_json_concat_slice},
+        {"wave_f4_json_dense_array_hit", test_wave_f4_json_dense_array_hit},
+        {"wave_f4_pending_await", test_wave_f4_pending_await},
+        {"wave_f5_uri_parseint_string_fastpaths", test_wave_f5_uri_parseint_string_fastpaths},
+        {"wave_f6_keys_iter_ctor_tostring", test_wave_f6_keys_iter_ctor_tostring},
+        {"wave_f7_date_json_template_reflect_bound_private",
+         test_wave_f7_date_json_template_reflect_bound_private},
+        {"wave_f8_strkey_and_builtins", test_wave_f8_strkey_and_builtins},
+        {"wave_f9_ctor_forof_and_primitives", test_wave_f9_ctor_forof_and_primitives},
+        {"wave_f10_primitive_get_field2", test_wave_f10_primitive_get_field2},
+        {"wave_f11_asm_host_leaves", test_wave_f11_asm_host_leaves},
+        {"wave_f7_f11_audit_regressions", test_wave_f7_f11_audit_regressions},
+        {"hard_unwind_oom_and_diagnostics", test_hard_unwind_oom_and_diagnostics},
+        {"hard_unwind_module_evaluation", test_hard_unwind_module_evaluation},
+        {"audit_regressions", test_audit_regressions},
+        {"length_cache_and_plain_indexed_get", test_length_cache_and_plain_indexed_get},
+        {"ic_binding_list_and_proto_eviction", test_ic_binding_list_and_proto_eviction},
+        {"borrowed_field_null_and_branch_fusion", test_borrowed_field_null_and_branch_fusion},
+        {"array_find_interrupt_and_root_straightline",
+         test_array_find_interrupt_and_root_straightline},
+        {"purge_reclaims_rt_fast_cache_slots", test_purge_reclaims_rt_fast_cache_slots},
+        {"lazy_bytecode_roundtrip_and_execution", test_lazy_bytecode_roundtrip_and_execution},
+        {"pr41_audit_regressions", test_pr41_audit_regressions},
+        {"capsid_density_absorption", test_capsid_density_absorption},
+        {"lazy_bytecode_bounded_atom_prealloc", test_lazy_bytecode_bounded_atom_prealloc},
+        {"lazy_bytecode_multi_entry_and_error_stack",
+         test_lazy_bytecode_multi_entry_and_error_stack},
+        {"pr45_audit_regressions", test_pr45_audit_regressions},
+        {"pr46_deep_audit_regressions", test_pr46_deep_audit_regressions},
+        {"custom_alloc_fast_value_pools", test_custom_alloc_fast_value_pools},
+    };
+    const size_t case_count = sizeof(kCases) / sizeof(kCases[0]);
+    if (list_only) {
+        for (size_t i = 0; i < case_count; i++)
+            puts(kCases[i].name);
+        return 0;
+    }
+    size_t ran = 0;
+    for (size_t i = 0; i < case_count; i++) {
+        if (!case_filter || strstr(kCases[i].name, case_filter) != NULL) {
+            kCases[i].fn();
+            ran++;
+        }
+    }
+    if (ran == 0) {
+        fprintf(stderr, "No test_turbo_api case matched filter '%s'\n", case_filter);
+        return 1;
+    }
     puts("TURBO_API_PASS");
     return 0;
 }

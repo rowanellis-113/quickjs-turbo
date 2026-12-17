@@ -398,6 +398,64 @@ JS_EXTERN int QJS_GetTurboInfo(JSRuntime *rt, QJSTurboInfo *info)
     return 0;
 }
 
+JS_EXTERN int QJS_GetDateValue(JSContext *ctx, JSValueConst v, double *epoch_ms)
+{
+    JSValue global, date_ctor, date_proto, get_time, res;
+    double d;
+    if (!ctx || !epoch_ms)
+        return -1;
+    if (!JS_IsDate(v)) {
+        JS_ThrowTypeError(ctx, "not a Date object");
+        return -1;
+    }
+    global = JS_GetGlobalObject(ctx);
+    date_ctor = JS_GetPropertyStr(ctx, global, "Date");
+    JS_FreeValue(ctx, global);
+    if (JS_IsException(date_ctor))
+        return -1;
+    date_proto = JS_GetPropertyStr(ctx, date_ctor, "prototype");
+    JS_FreeValue(ctx, date_ctor);
+    if (JS_IsException(date_proto))
+        return -1;
+    get_time = JS_GetPropertyStr(ctx, date_proto, "getTime");
+    JS_FreeValue(ctx, date_proto);
+    if (JS_IsException(get_time))
+        return -1;
+    res = JS_Call(ctx, get_time, v, 0, NULL);
+    JS_FreeValue(ctx, get_time);
+    if (JS_IsException(res))
+        return -1;
+    if (JS_ToFloat64(ctx, &d, res) < 0) {
+        JS_FreeValue(ctx, res);
+        return -1;
+    }
+    JS_FreeValue(ctx, res);
+    *epoch_ms = d;
+    return 0;
+}
+
+JS_EXTERN JSValue QJS_NewArrayBufferAlias(JSContext *ctx, JSValueConst obj)
+{
+    (void)obj;
+    return ctx ? JS_ThrowTypeError(ctx, "ArrayBuffer alias requires turbo core overlay")
+               : JS_EXCEPTION;
+}
+
+JS_EXTERN int JS_IsHardUnwindActive(JSRuntime *rt)
+{
+    (void)rt;
+    return 0;
+}
+
+JS_EXTERN int JS_ConsumeHardUnwindException(JSContext *ctx, JSHardUnwindDiag *out_diag)
+{
+    if (!ctx)
+        return -1;
+    if (out_diag)
+        memset(out_diag, 0, sizeof(*out_diag));
+    return 0;
+}
+
 JS_EXTERN int QJS_SetGCScheduler(JSRuntime *rt, const QJSGCSchedulerConfig *cfg)
 {
     if (!rt || !cfg)

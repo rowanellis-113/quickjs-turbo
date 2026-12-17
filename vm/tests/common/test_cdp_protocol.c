@@ -4412,6 +4412,137 @@ static void test_audit_2026_12_15_regressions(void)
     }
 }
 
+/* P2-1: CDP Debugger.setBreakpointByUrl before lazy materialization + Profiler.start/stop
+ * CPU sampling across freshly materialized QBC v2 closures with QJS_SetImmutableSource. */
+static void test_lazy_qbc_v2_cdp_breakpoint_and_profiler(void)
+{
+    static const char kLazyCdpSrc[] =
+        "function coldBpTarget(x) {\n"
+        "  debugger;\n"
+        "  return x + 22;\n"
+        "}\n"
+        "function coldProfileTarget() {\n"
+        "  if (__triggerSample() !== 1) throw new Error('sample fail');\n"
+        "  let acc = 0;\n"
+        "  for (let i = 0; i < 10000; i++) acc = (acc + i) | 0;\n"
+        "  return acc;\n"
+        "}\n"
+        "globalThis.__coldBp = coldBpTarget;\n"
+        "globalThis.__coldProf = coldProfileTarget;\n"
+        "1;\n";
+
+    uint8_t *owned_qbc = NULL;
+    size_t qbc_len = 0;
+    {
+        JSRuntime *crt = JS_NewRuntime();
+        CHECK(crt != NULL, "T16-QBC2 compile rt");
+        QJSDebugScriptRegistry *reg = QJS_DebugRetainScripts(crt);
+        CHECK(reg != NULL, "T16-QBC2 retain scripts");
+        QJS_SetImmutableSource(crt, kLazyCdpSrc, sizeof(kLazyCdpSrc) - 1);
+        JSContext *cctx = JS_NewContext(crt);
+        CHECK(cctx != NULL, "T16-QBC2 compile ctx");
+        JSValue bc = JS_Eval(cctx, kLazyCdpSrc, sizeof(kLazyCdpSrc) - 1, "lazy_cdp_bundle.js",
+                             JS_EVAL_TYPE_GLOBAL | JS_EVAL_FLAG_COMPILE_ONLY);
+        CHECK(!JS_IsException(bc), "T16-QBC2 compile ok");
+        uint8_t *raw = QJS_WriteLazyBytecode(cctx, &qbc_len, bc, JS_WRITE_OBJ_SOURCE_OFFSETS);
+        CHECK(raw != NULL && qbc_len > 32, "T16-QBC2 write ok");
+        owned_qbc = (uint8_t *)malloc(qbc_len);
+        CHECK(owned_qbc != NULL, "T16-QBC2 malloc");
+        memcpy(owned_qbc, raw, qbc_len);
+        js_free(cctx, raw);
+        JS_FreeValue(cctx, bc);
+        QJS_DebugReleaseScripts(reg);
+        JS_FreeContext(cctx);
+        JS_FreeRuntime(crt);
+    }
+
+    JSRuntime *rt = JS_NewRuntime();
+    CHECK(rt != NULL, "T16-QBC2 rt");
+    QJS_SetImmutableSource(rt, kLazyCdpSrc, sizeof(kLazyCdpSrc) - 1);
+    JSContext *ctx = JS_NewContext(rt);
+    CHECK(ctx != NULL, "T16-QBC2 ctx");
+
+    MemHarness h;
+    harness_init(&h);
+    QJSCdpSession *s = QJS_CdpCreate(ctx, harness_send_cb, NULL, &h);
+    CHECK(s != NULL, "T16-QBC2 cdp create");
+    CHECK(QJS_CdpOnClientConnected(s) == 0, "T16-QBC2 connect");
+
+    const char *resp = dispatch_and_get(s, &h, 1, "{\"id\":1,\"method\":\"Debugger.enable\"}");
+    CHECK(resp && strstr(resp, "\"debuggerId\"") != NULL, "T16-QBC2 Debugger.enable");
+    resp = dispatch_and_get(s, &h, 2, "{\"id\":2,\"method\":\"Profiler.enable\"}");
+    CHECK(resp && strstr(resp, "\"result\":{}") != NULL, "T16-QBC2 Profiler.enable");
+    resp = dispatch_and_get(
+        s, &h, 3,
+        "{\"id\":3,\"method\":\"Profiler.setSamplingInterval\",\"params\":{\"interval\":200}}");
+    CHECK(resp && strstr(resp, "\"result\":{}") != NULL, "T16-QBC2 setSamplingInterval");
+
+    /* Load QBC v2 root; coldBpTarget & coldProfileTarget remain unmaterialized stubs. */
+    {
+        JSValue root = QJS_ReadLazyBytecode(ctx, owned_qbc, qbc_len, NULL, NULL, 0);
+        CHECK(!JS_IsException(root), "T16-QBC2 QJS_ReadLazyBytecode");
+        JSValue r = JS_EvalFunction(ctx, root);
+        CHECK(!JS_IsException(r), "T16-QBC2 eval root");
+        JS_FreeValue(ctx, r);
+    }
+
+    /* Set URL breakpoint BEFORE coldBpTarget is materialized, and start CPU Profiler. */
+    resp = dispatch_and_get(s, &h, 4,
+                            "{\"id\":4,\"method\":\"Debugger.setBreakpointByUrl\","
+                            "\"params\":{\"url\":\"lazy_cdp_bundle.js\",\"lineNumber\":2}}");
+    CHECK(resp && strstr(resp, "\"breakpointId\":\"bp:") != NULL,
+          "T16-QBC2 setBreakpointByUrl before materialization succeeds cleanly");
+
+    resp = dispatch_and_get(s, &h, 5, "{\"id\":5,\"method\":\"Profiler.start\"}");
+    CHECK(resp && strstr(resp, "\"result\":{}") != NULL, "T16-QBC2 Profiler.start");
+
+    /* Trigger first call to coldBpTarget (materializes + pauses inside coldBpTarget). */
+    harness_clear_msgs(&h);
+    {
+        JSValue r = eval_ok(ctx, "__coldBp(20);", "t16_call_bp.js");
+        int32_t v = 0;
+        CHECK(JS_ToInt32(ctx, &v, r) == 0 && v == 42, "T16-QBC2 coldBpTarget(20) == 42");
+        JS_FreeValue(ctx, r);
+    }
+    CHECK(harness_count_events(&h, "Debugger.paused") >= 1,
+          "T16-QBC2 paused inside freshly materialized coldBpTarget");
+    {
+        const char *paused_ev = harness_find_event(&h, "Debugger.paused");
+        CHECK(paused_ev && strstr(paused_ev, "\"functionName\":\"coldBpTarget\"") != NULL,
+              "T16-QBC2 paused frame carries coldBpTarget functionName");
+    }
+
+    /* Trigger CPU sample inside freshly materialized coldProfileTarget. */
+    {
+        QJSDebugSignal *sig = QJS_CdpAcquireSignal(s);
+        JSValue g = JS_GetGlobalObject(ctx);
+        CHECK(sig != NULL, "T16-QBC2 acquire signal");
+        g_t8_sample_sig = sig;
+        CHECK(JS_SetPropertyStr(ctx, g, "__triggerSample",
+                                JS_NewCFunction(ctx, t8_trigger_sample_fn, "__triggerSample", 0)) >=
+                  0,
+              "T16-QBC2 install __triggerSample");
+        JS_FreeValue(ctx, g);
+        JSValue r = eval_ok(ctx, "__coldProf();", "t16_call_prof.js");
+        JS_FreeValue(ctx, r);
+        g_t8_sample_sig = NULL;
+        QJS_DebugReleaseSignal(sig);
+    }
+
+    resp = dispatch_and_get(s, &h, 6, "{\"id\":6,\"method\":\"Profiler.stop\"}");
+    CHECK(resp && strstr(resp, "\"profile\":{") != NULL &&
+              strstr(resp, "\"coldProfileTarget\"") != NULL &&
+              strstr(resp, "\"positionTicks\"") != NULL,
+          "T16-QBC2 Profiler.stop captured coldProfileTarget + positionTicks");
+
+    QJS_CdpOnClientDisconnected(s);
+    QJS_CdpDestroy(s);
+    harness_free(&h);
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
+    free(owned_qbc);
+}
+
 int main(void)
 {
     CHECK(QJS_DebugIsSupported() == 1, "QJS_DebugIsSupported == 1");
@@ -4429,6 +4560,7 @@ int main(void)
     test_audit_2026_12_12_regressions();
     test_audit_2026_12_14_regressions();
     test_audit_2026_12_15_regressions();
+    test_lazy_qbc_v2_cdp_breakpoint_and_profiler();
 #if !defined(__EMSCRIPTEN__) && !defined(__wasi__)
     test_loopback_http_and_ws_server();
     test_audit_m2_server_regressions();

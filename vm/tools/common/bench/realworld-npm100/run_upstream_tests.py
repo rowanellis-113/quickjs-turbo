@@ -371,24 +371,26 @@ def main() -> int:
     ap.add_argument("--out-json", type=Path, default=None)
     args = ap.parse_args()
 
-    up_dir = args.work_dir / "upstream-tests"
+    work_dir = args.work_dir.resolve()
+    up_dir = work_dir / "upstream-tests"
     up_dir.mkdir(parents=True, exist_ok=True)
     shim_file = up_dir / "test_shim.mjs"
+    shim_posix = shim_file.as_posix()
     with shim_file.open("w", encoding="utf-8", newline="\n") as fh:
-        fh.write(TEST_SHIM_JS.replace("__SHIM_PATH__", (HERE / "shim.mjs").as_posix()))
+        fh.write(TEST_SHIM_JS.replace("__SHIM_PATH__", (HERE / "shim.mjs").resolve().as_posix()))
 
     alias_dir = up_dir / "_aliases"
     alias_dir.mkdir(exist_ok=True)
     (alias_dir / "assert.cjs").write_text(
-        f"require({json.dumps(str(shim_file))});\nmodule.exports = globalThis.__assert;\n",
+        f"require({json.dumps(shim_posix)});\nmodule.exports = globalThis.__assert;\n",
         encoding="utf-8",
     )
     (alias_dir / "tape.cjs").write_text(
-        f"require({json.dumps(str(shim_file))});\nmodule.exports = globalThis.__makeTape();\n",
+        f"require({json.dumps(shim_posix)});\nmodule.exports = globalThis.__makeTape();\n",
         encoding="utf-8",
     )
     (alias_dir / "vitest.mjs").write_text(
-        f"import {json.dumps(str(shim_file))};\n"
+        f"import {json.dumps(shim_posix)};\n"
         "export const describe = globalThis.describe;\n"
         "export const it = globalThis.it;\n"
         "export const test = globalThis.test;\n"
@@ -406,7 +408,7 @@ def main() -> int:
         encoding="utf-8",
     )
     (alias_dir / "uvu.mjs").write_text(
-        f"import {json.dumps(str(shim_file))};\n"
+        f"import {json.dumps(shim_posix)};\n"
         "const test = Object.assign((name, fn) => globalThis.test(name, fn), {\n"
         "  run() {},\n"
         "  skip() {},\n"
@@ -426,7 +428,7 @@ def main() -> int:
         encoding="utf-8",
     )
     (alias_dir / "uvu_assert.mjs").write_text(
-        f"import {json.dumps(str(shim_file))};\n"
+        f"import {json.dumps(shim_posix)};\n"
         "const a = globalThis.__assert;\n"
         "export const is = (x, y, m) => a.strictEqual(x, y, m);\n"
         "export const not = (x, y, m) => a.notStrictEqual(x, y, m);\n"
@@ -441,7 +443,7 @@ def main() -> int:
         encoding="utf-8",
     )
 
-    esbuild_bin = args.work_dir / "node_modules" / ".bin" / "esbuild"
+    esbuild_bin = work_dir / "node_modules" / ".bin" / "esbuild"
     if not esbuild_bin.exists():
         print(
             f"ERROR: missing esbuild at {esbuild_bin}; run build_bundles.mjs first", file=sys.stderr
@@ -471,12 +473,12 @@ def main() -> int:
             entry = up_dir / f"{name}.entry.js"
             gvar = spec["global_var"]
             reqs = "\n".join(
-                f"require({json.dumps(str(p))}); totalPassed += globalThis.{gvar}.result[0]; totalRan += globalThis.{gvar}.result[1];"
+                f"require({json.dumps(p.as_posix())}); totalPassed += globalThis.{gvar}.result[0]; totalRan += globalThis.{gvar}.result[1];"
                 for p in existing
             )
             with entry.open("w", encoding="utf-8", newline="\n") as fh:
                 fh.write(
-                    f"const {{ installWebShim }} = require({json.dumps(str(HERE / 'shim.mjs'))});\n"
+                    f"const {{ installWebShim }} = require({json.dumps((HERE / 'shim.mjs').resolve().as_posix())});\n"
                     f"installWebShim();\n"
                     f"globalThis.T = undefined; globalThis.Decimal = undefined; globalThis.t = undefined;\n"
                     f"globalThis.Test = undefined; globalThis.BigNumber = undefined;\n"
@@ -504,10 +506,10 @@ def main() -> int:
         else:
             bundle_out = up_dir / f"{name}.bundle.mjs"
             entry = up_dir / f"{name}.entry.mjs"
-            reqs = "\n".join(f"require({json.dumps(str(p))});" for p in existing)
+            reqs = "\n".join(f"require({json.dumps(p.as_posix())});" for p in existing)
             with entry.open("w", encoding="utf-8", newline="\n") as fh:
                 fh.write(
-                    f"import {{ runAllTests }} from {json.dumps(str(shim_file))};\n"
+                    f"import {{ runAllTests }} from {json.dumps(shim_posix)};\n"
                     f"{reqs}\n"
                     f"await runAllTests({json.dumps(name)});\n"
                 )
