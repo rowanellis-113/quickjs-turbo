@@ -2934,6 +2934,7 @@ _density_hooks = [
         "static __maybe_unused void js_error_finalizer(JSRuntime *rt, JSValueConst val); "
         "static __maybe_unused void qjs_store_error_source(JSContext *ctx, JSValueConst error, JSAtom filename, int line, int column); "
         "static __maybe_unused void qjs_store_error_source_cstr(JSContext *ctx, JSValueConst error, const char *filename, int line, int column); "
+        "static __maybe_unused void qjs_capture_error_source_fallback(JSContext *ctx, JSValueConst error_obj, JSStackFrame *sf_start, JSValueConst filter_func, int backtrace_flags); "
         "static __maybe_unused JSValue JS_PRINTF_FORMAT_ATTR(2, 3) qjs_throw_eval_error(JSContext *ctx, JS_PRINTF_FORMAT const char *fmt, ...); "
         "static __maybe_unused JSValue qjs_new_array_iterator_object(JSContext *ctx, JSClassID class_id, JSArrayIteratorData **pit); "
         "static __maybe_unused void js_immutable_source_free_rt(JSRuntime *rt); "
@@ -2979,6 +2980,62 @@ _density_hooks = [
         "        if (has_prepare) {\n            js_new_callsite_data(ctx, &csd[i], sf);",
         "        if (b && sf->cur_pc) { int _qjs_sc; uint32_t _qjs_pc = sf->cur_pc > b->byte_code_buf ? (uint32_t)(sf->cur_pc - b->byte_code_buf - 1) : 0u; int _qjs_sl = find_line_num(ctx, b, _qjs_pc, &_qjs_sc); if (_qjs_sl > 0) qjs_store_error_source(ctx, error_obj, b->filename, _qjs_sl, _qjs_sc); } if (has_prepare) {\n            js_new_callsite_data(ctx, &csd[i], sf);",
         "build_backtrace runtime frame source capture",
+    ),
+    (
+        "    has_filter_func = backtrace_flags & JS_BACKTRACE_FLAG_FILTER_FUNC;",
+        "    int _qjs_orig_bt_flags = backtrace_flags; has_filter_func = backtrace_flags & JS_BACKTRACE_FLAG_FILTER_FUNC;",
+        "build_backtrace save original flags",
+    ),
+    (
+        " done:\n    if (has_prepare) {",
+        " done:\n    if (filename && line_num > 0) qjs_store_error_source_cstr(ctx, error_obj, filename, line_num, col_num); if (!(filename && (_qjs_orig_bt_flags & JS_BACKTRACE_FLAG_SINGLE_LEVEL))) qjs_capture_error_source_fallback(ctx, error_obj, rt->current_stack_frame, filter_func, _qjs_orig_bt_flags); if (has_prepare) {",
+        "build_backtrace source capture fallback at done",
+    ),
+    (
+        "static JSValue js_function_proto_fileName(JSContext *ctx,\n"
+        "                                          JSValueConst this_val)\n"
+        "{\n"
+        "    JSFunctionBytecode *b = JS_GetFunctionBytecode(this_val);\n"
+        "    if (b) {\n"
+        "        return JS_AtomToString(ctx, b->filename);\n"
+        "    }\n"
+        "    return JS_UNDEFINED;\n"
+        "}",
+        "static JSValue js_function_proto_fileName(JSContext *ctx,\n"
+        "                                          JSValueConst this_val)\n"
+        "{\n"
+        "    JSFunctionBytecode *b = JS_GetFunctionBytecode(this_val);\n"
+        "    if (b) {\n"
+        "        if (unlikely(!b->byte_code_buf && b->lazy_state && qjs_lazy_materialize_func(ctx, b) < 0)) return JS_EXCEPTION; return JS_AtomToString(ctx, b->filename);\n"
+        "    }\n"
+        "    return JS_UNDEFINED;\n"
+        "}",
+        "js_function_proto_fileName lazy materialize",
+    ),
+    (
+        "static JSValue js_function_proto_int32(JSContext *ctx,\n"
+        "                                       JSValueConst this_val,\n"
+        "                                       int magic)\n"
+        "{\n"
+        "    JSFunctionBytecode *b = JS_GetFunctionBytecode(this_val);\n"
+        "    if (b) {\n"
+        "        int *field = (int *) ((char *)b + magic);\n"
+        "        return js_int32(*field);\n"
+        "    }\n"
+        "    return JS_UNDEFINED;\n"
+        "}",
+        "static JSValue js_function_proto_int32(JSContext *ctx,\n"
+        "                                       JSValueConst this_val,\n"
+        "                                       int magic)\n"
+        "{\n"
+        "    JSFunctionBytecode *b = JS_GetFunctionBytecode(this_val);\n"
+        "    if (b) {\n"
+        "        if (unlikely(!b->byte_code_buf && b->lazy_state && qjs_lazy_materialize_func(ctx, b) < 0)) return JS_EXCEPTION; int *field = (int *) ((char *)b + magic);\n"
+        "        return js_int32(*field);\n"
+        "    }\n"
+        "    return JS_UNDEFINED;\n"
+        "}",
+        "js_function_proto_int32 lazy materialize",
     ),
     (
         "    sh = p->shape;\n    if (sh->is_hashed) {\n        /* try to find an existing shape */",
