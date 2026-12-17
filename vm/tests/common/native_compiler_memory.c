@@ -5,6 +5,7 @@
 #undef NDEBUG
 #endif
 #include "quickjs.h"
+#include "quickjs-turbo.h"
 #include <assert.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -1000,11 +1001,41 @@ static void test_glibc_malloc_trim_gate(void)
     assert(!JS_IsException(big));
     assert(g_trim_calls >= 1);
     JS_FreeValue(ctx, big);
-    free(real_js);
+    int real_trims = g_trim_calls;
 
     JS_FreeContext(ctx);
     JS_FreeRuntime(rt);
-    printf("  glibc_malloc_trim_gate ok (trivial_trims=0, real_trims=%d)\n", g_trim_calls);
+
+    /* 3. Custom allocator (JS_NewRuntime2) with QJS_TURBO_OPT_FAST_POOLS_ON enabled
+     * must NEVER call glibc malloc_trim(0), even on the same >= 100 KiB compilation. */
+    {
+        QuotaLedger ledger = {0};
+        ledger.limit = 64u * 1024u * 1024u;
+        JSRuntime *crt = JS_NewRuntime2(&g_ql_hooks, &ledger);
+        assert(crt != NULL);
+        QJSTurboOptions fp_on;
+        QJS_TurboOptionsInit(&fp_on);
+        fp_on.flags = QJS_TURBO_OPT_FAST_POOLS_ON;
+        assert(JS_SetRuntimeTurboOptions(crt, &fp_on) == 0);
+        QJSTurboInfo info = {0};
+        assert(QJS_GetTurboInfo(crt, &info) == 0);
+        assert(info.fast_value_pools_enabled == 1u);
+        JSContext *cctx = JS_NewContext(crt);
+        assert(cctx != NULL);
+        g_trim_calls = 0;
+        JSValue cbig = JS_Eval(cctx, real_js, pos, "real100k_custom.js",
+                               JS_EVAL_TYPE_GLOBAL | JS_EVAL_FLAG_COMPILE_ONLY);
+        assert(!JS_IsException(cbig));
+        assert(g_trim_calls == 0);
+        JS_FreeValue(cctx, cbig);
+        JS_FreeContext(cctx);
+        JS_FreeRuntime(crt);
+        assert(ledger.count == 0 && ledger.live == 0);
+    }
+
+    free(real_js);
+    printf("  glibc_malloc_trim_gate ok (trivial_trims=0, real_trims=%d, custom_fp_trims=0)\n",
+           real_trims);
 }
 #endif
 
