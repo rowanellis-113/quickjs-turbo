@@ -334,7 +334,7 @@ static void test_g1_5_2_non_deferral_whitelist_and_weakrefs(void)
     for (int step = 0; step < 200; step++) {
         /* Deref every WeakRef while deferred nodes exist: must NEVER touch poisoned/rc==0 obj. */
         assert(eval_int32(ctx,
-                          "let sum = 0;"
+                          "var sum = 0;"
                           "for (const w of globalThis.__wrs) {"
                           "  const o = w.deref();"
                           "  if (o !== undefined) sum += (o.id | o.p | 1);"

@@ -1873,7 +1873,7 @@ hu_jobpend_old = (
     "}"
 )
 hu_jobpend_new = (
-    "static JSModuleDef *qjs_find_next_deferred_module(JSRuntime *rt, JSContext **out_ctx); static JSValue qjs_async_module_resume_deferred(JSContext *ctx, JSModuleDef *m); bool JS_IsJobPending(JSRuntime *rt)\n"
+    "static JSModuleDef *qjs_find_next_deferred_module(JSRuntime *rt, JSContext **out_ctx); static JSValue qjs_async_module_resume_deferred(JSContext *ctx, JSModuleDef *m); static void qjs_free_context_internal(JSContext *ctx); bool JS_IsJobPending(JSRuntime *rt)\n"
     "{\n"
     "    return !list_empty(&rt->job_list) || (unlikely(rt->hard_unwind_deferred_modules != 0) && qjs_find_next_deferred_module(rt, NULL) != NULL);\n"
     "}\n"
@@ -1895,7 +1895,7 @@ hu_execjob_old = (
     "    if (list_empty(&rt->job_list)) {\n        *pctx = NULL;\n        return 0;\n    }"
 )
 hu_execjob_new = (
-    "    if (unlikely(rt->hard_unwind_deferred_modules != 0)) { JSContext *dctx = NULL; JSModuleDef *dm = qjs_find_next_deferred_module(rt, &dctx); if (dm) { dm->hard_unwind_deferred = 0; if (rt->hard_unwind_deferred_modules > 0) rt->hard_unwind_deferred_modules--; res = qjs_async_module_resume_deferred(dctx, dm); ret = JS_IsException(res) ? -1 : 1; JS_FreeValue(dctx, res); *pctx = dctx; JS_FreeContext(dctx); return ret; } }\n"
+    "    if (unlikely(rt->hard_unwind_deferred_modules != 0)) { JSContext *dctx = NULL; JSModuleDef *dm = qjs_find_next_deferred_module(rt, &dctx); if (dm) { dm->hard_unwind_deferred = 0; if (rt->hard_unwind_deferred_modules > 0) rt->hard_unwind_deferred_modules--; res = qjs_async_module_resume_deferred(dctx, dm); ret = JS_IsException(res) ? -1 : 1; JS_FreeValue(dctx, res); *pctx = dctx; qjs_free_context_internal(dctx); return ret; } }\n"
     "    if (list_empty(&rt->job_list)) {\n"
     "        *pctx = NULL; return 0;\n"
     "    }"
@@ -2911,8 +2911,8 @@ patched = patched.replace(_af_old, _af_new, 1)
 _density_hooks = [
     (
         "const char *filename, int line, int flags, int scope_idx);\n    void *user_opaque;",
-        "const char *filename, int line, int flags, int scope_idx);\n    void *user_opaque; uint8_t disallow_dynamic_code;",
-        "JSContext disallow_dynamic_code tail field",
+        "const char *filename, int line, int flags, int scope_idx);\n    void *user_opaque; uint8_t disallow_dynamic_code; uint32_t ext_ref_count;",
+        "JSContext disallow_dynamic_code and ext_ref_count tail fields",
     ),
     (
         "} JSIteratorKindEnum;",

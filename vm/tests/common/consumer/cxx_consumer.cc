@@ -207,6 +207,16 @@ int main()
         assert(JS_ToInt32(ctx.get(), &lazy_out, lazy_res) == 0 && lazy_out == 42);
         JS_FreeValue(ctx.get(), lazy_res);
         JS_RunGC(rt.get());
+
+        QJSTurboOptions fp_opts;
+        QJS_TurboOptionsInit(&fp_opts);
+        fp_opts.flags = QJS_TURBO_OPT_FAST_POOLS_ON;
+        assert(JS_SetRuntimeTurboOptions(rt.get(), &fp_opts) == 0);
+        QJSTurboInfo tinfo;
+        std::memset(&tinfo, 0, sizeof(tinfo));
+        tinfo.struct_size = static_cast<uint32_t>(sizeof(tinfo));
+        assert(QJS_GetTurboInfo(rt.get(), &tinfo) == 0);
+        assert(tinfo.fast_value_pools_enabled == 1u);
     }
 
     JS_RunGC(rt.get());

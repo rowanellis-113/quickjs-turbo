@@ -8554,6 +8554,474 @@ static void test_pr46_deep_audit_regressions(void)
     }
 }
 
+static void test_custom_alloc_fast_value_pools(void)
+{
+    /* 1. Validate flags bitmask rejection without mutating process or runtime state. */
+    {
+        QJSTurboOptions def_before, def_after, bad;
+        QJS_GetTurboDefaults(&def_before);
+
+        QJS_TurboOptionsInit(&bad);
+        bad.flags = (1u << 30);
+        assert(QJS_SetTurboDefaults(&bad) == -1);
+        bad.flags = QJS_TURBO_OPT_FAST_POOLS_ON | QJS_TURBO_OPT_FAST_POOLS_OFF;
+        assert(QJS_SetTurboDefaults(&bad) == -1);
+        bad.flags = QJS_TURBO_OPT_FAST_POOLS_ON | QJS_TURBO_OPT_FAST_POOLS_DEFAULT;
+        assert(QJS_SetTurboDefaults(&bad) == -1);
+        bad.flags = QJS_TURBO_OPT_FAST_POOLS_OFF | QJS_TURBO_OPT_FAST_POOLS_DEFAULT;
+        assert(QJS_SetTurboDefaults(&bad) == -1);
+
+        QJS_GetTurboDefaults(&def_after);
+        assert(def_after.flags == def_before.flags);
+
+        JSRuntime *rt = JS_NewRuntime();
+        assert(rt != NULL);
+        bad.flags = (1u << 31);
+        assert(JS_SetRuntimeTurboOptions(rt, &bad) == -1);
+        bad.flags = QJS_TURBO_OPT_FAST_POOLS_ON | QJS_TURBO_OPT_FAST_POOLS_OFF;
+        assert(JS_SetRuntimeTurboOptions(rt, &bad) == -1);
+        JS_FreeRuntime(rt);
+    }
+
+    /* 2. Default policy: JS_NewRuntime() ON, JS_NewRuntime2() OFF. */
+    {
+        QJSTurboOptions reset;
+        QJS_TurboOptionsInit(&reset);
+        reset.flags = QJS_TURBO_OPT_FAST_POOLS_DEFAULT;
+        assert(QJS_SetTurboDefaults(&reset) == 0);
+
+        QJSTurboOptions got;
+        QJS_GetTurboDefaults(&got);
+        assert(got.flags == 0u);
+
+        JSRuntime *rt_def = JS_NewRuntime();
+        assert(rt_def != NULL);
+        QJSTurboInfo info = {0};
+        assert(QJS_GetTurboInfo(rt_def, &info) == 0);
+        assert(info.fast_value_pools_enabled == 1u);
+        JS_FreeRuntime(rt_def);
+
+        F4TrackAlloc st;
+        memset(&st, 0, sizeof(st));
+        JSRuntime *rt_cust = JS_NewRuntime2(&f4_track_mf, &st);
+        assert(rt_cust != NULL);
+        memset(&info, 0, sizeof(info));
+        assert(QJS_GetTurboInfo(rt_cust, &info) == 0);
+        assert(info.fast_value_pools_enabled == 0u);
+        JS_FreeRuntime(rt_cust);
+        assert(st.live_allocs == 0 && st.live_bytes == 0);
+    }
+
+    /* 3. Process-wide opt-in via QJS_SetTurboDefaults(QJS_TURBO_OPT_FAST_POOLS_ON):
+     * JS_NewRuntime2() custom allocator enables QJSFastValuePools, warm empty arenas,
+     * pre-sized string/array/JSON buffers, and frees every allocation cleanly. */
+    {
+        QJSTurboOptions opts, got, noop;
+        QJS_TurboOptionsInit(&opts);
+        opts.flags = QJS_TURBO_OPT_FAST_POOLS_ON;
+        assert(QJS_SetTurboDefaults(&opts) == 0);
+
+        QJS_GetTurboDefaults(&got);
+        assert(got.flags == QJS_TURBO_OPT_FAST_POOLS_ON);
+
+        /* Passing flags == 0 must preserve the previously configured process default. */
+        QJS_TurboOptionsInit(&noop);
+        assert(noop.flags == 0u);
+        assert(QJS_SetTurboDefaults(&noop) == 0);
+        QJS_GetTurboDefaults(&got);
+        assert(got.flags == QJS_TURBO_OPT_FAST_POOLS_ON);
+
+        F4TrackAlloc st;
+        memset(&st, 0, sizeof(st));
+        JSRuntime *rt = JS_NewRuntime2(&f4_track_mf, &st);
+        assert(rt != NULL);
+        QJSTurboInfo info = {0};
+        assert(QJS_GetTurboInfo(rt, &info) == 0);
+        assert(info.fast_value_pools_enabled == 1u);
+
+        JSContext *ctx = JS_NewContext(rt);
+        assert(ctx != NULL);
+
+        const char *workload =
+            "(function() {"
+            "  let total = 0;"
+            "  /* ASCII 1-char pool + 2-digit small-int string pool */"
+            "  for (let i = 0; i < 64; i++) {"
+            "    let c = String.fromCharCode(65 + (i % 26));"
+            "    let n = String(10 + (i % 90));"
+            "    total += c.length + n.length;"
+            "  }"
+            "  /* BigInt pool across multiple limb lengths */"
+            "  let bi = 1n << 70n;"
+            "  for (let i = 0; i < 32; i++) bi = (bi + 3n) ^ (1n << 130n);"
+            "  total += Number(bi & 255n);"
+            "  /* Generator / iterator result shape cache + dynamic transition shapes */"
+            "  function* gen() { for (let i = 0; i < 20; i++) yield i; }"
+            "  for (let x of gen()) {"
+            "    let o = {}; o['k' + (x & 3)] = x; o.b = x + 1; o.c = x + 2;"
+            "    total += o.b;"
+            "  }"
+            "  /* String in-place concat grow + Array min-cap-4 + JSON pre-sized buffers */"
+            "  let s = 'prefix_0123456789_0123456789';"
+            "  for (let i = 0; i < 6; i++) s += '_chunk_' + i;"
+            "  let arr = [];"
+            "  for (let i = 0; i < 8; i++) arr.push(i);"
+            "  let obj = { a: 1, b: 2, c: 3, d: 4, e: 5, f: s };"
+            "  let j1 = JSON.stringify(obj);"
+            "  let j2 = JSON.stringify(arr);"
+            "  total += j1.length + j2.length;"
+            "  /* Object.create(null) + RegExp compile cache */"
+            "  for (let i = 0; i < 12; i++) {"
+            "    let m = Object.create(null); m.v = i;"
+            "    let re = new RegExp('item_' + (i & 3) + '\\\\d+', 'g');"
+            "    total += m.v + (re.test('item_0123') ? 1 : 0);"
+            "  }"
+            "  /* Promises, reactions, and 2-arg jobs */"
+            "  globalThis._fpAsyncSum = 0;"
+            "  for (let i = 0; i < 24; i++) {"
+            "    Promise.resolve(i).then(v => v + 1).then(v => { globalThis._fpAsyncSum += v; });"
+            "  }"
+            "  return total;"
+            "})()";
+        int32_t res = eval_int32(ctx, workload, "custom_alloc_fast_pools.js");
+        assert(res > 0);
+
+        JSContext *jctx = NULL;
+        int jret;
+        while ((jret = JS_ExecutePendingJob(rt, &jctx)) > 0)
+            assert(jctx == ctx);
+        assert(jret == 0);
+        assert(eval_int32(ctx, "globalThis._fpAsyncSum", "check_async.js") == 300);
+
+        /* Memory usage accounting must remain consistent with pooled allocations. */
+        JSMemoryUsage mu;
+        JS_ComputeMemoryUsage(rt, &mu);
+        assert(mu.malloc_count > 0 && mu.malloc_size > 0);
+        assert(mu.memory_used_count <= mu.malloc_count);
+
+        JS_RunGC(rt);
+        JS_FreeContext(ctx);
+        JS_FreeRuntime(rt);
+        assert(st.live_allocs == 0 && st.live_bytes == 0);
+    }
+
+    /* 4. Process-wide OFF disables pools even on JS_NewRuntime(), and DEFAULT restores policy. */
+    {
+        QJSTurboOptions opts, got;
+        QJS_TurboOptionsInit(&opts);
+        opts.flags = QJS_TURBO_OPT_FAST_POOLS_OFF;
+        assert(QJS_SetTurboDefaults(&opts) == 0);
+        QJS_GetTurboDefaults(&got);
+        assert(got.flags == QJS_TURBO_OPT_FAST_POOLS_OFF);
+
+        QJSTurboInfo pinfo = {0};
+        assert(QJS_GetTurboInfo(NULL, &pinfo) == 0);
+        assert(pinfo.fast_value_pools_enabled == 0u);
+
+        JSRuntime *rt = JS_NewRuntime();
+        assert(rt != NULL);
+        QJSTurboInfo info = {0};
+        assert(QJS_GetTurboInfo(rt, &info) == 0);
+        assert(info.fast_value_pools_enabled == 0u);
+        JS_FreeRuntime(rt);
+
+        QJS_TurboOptionsInit(&opts);
+        opts.flags = QJS_TURBO_OPT_FAST_POOLS_DEFAULT;
+        assert(QJS_SetTurboDefaults(&opts) == 0);
+        QJS_GetTurboDefaults(&got);
+        assert(got.flags == 0u);
+        memset(&pinfo, 0, sizeof(pinfo));
+        assert(QJS_GetTurboInfo(NULL, &pinfo) == 0);
+        assert(pinfo.fast_value_pools_enabled == 1u);
+    }
+
+    /* 5. Per-runtime live toggling (OFF -> ON -> populate -> OFF drain -> ON -> DEFAULT)
+     * on both custom and default allocators, keeping existing live JS values valid. */
+    {
+        F4TrackAlloc st;
+        memset(&st, 0, sizeof(st));
+        JSRuntime *rt = JS_NewRuntime2(&f4_track_mf, &st);
+        assert(rt != NULL);
+        JSContext *ctx = JS_NewContext(rt);
+        assert(ctx != NULL);
+
+        QJSTurboInfo info = {0};
+        assert(QJS_GetTurboInfo(rt, &info) == 0);
+        assert(info.fast_value_pools_enabled == 0u);
+
+        QJSTurboOptions opt_on, opt_off, opt_def;
+        QJS_TurboOptionsInit(&opt_on);
+        opt_on.flags = QJS_TURBO_OPT_FAST_POOLS_ON;
+        QJS_TurboOptionsInit(&opt_off);
+        opt_off.flags = QJS_TURBO_OPT_FAST_POOLS_OFF;
+        QJS_TurboOptionsInit(&opt_def);
+        opt_def.flags = QJS_TURBO_OPT_FAST_POOLS_DEFAULT;
+
+        assert(JS_SetRuntimeTurboOptions(rt, &opt_on) == 0);
+        assert(QJS_GetTurboInfo(rt, &info) == 0 && info.fast_value_pools_enabled == 1u);
+        assert(
+            eval_int32(
+                ctx,
+                "globalThis.heldA = String.fromCharCode(65);"
+                "globalThis.held42 = String(42);"
+                "(function(){ let s = 0; for (let i = 0; i < 20; i++)"
+                "  s += String(10 + i).length + String.fromCharCode(65 + i).length; return s; })()",
+                "toggle_populate.js") == 60);
+
+        /* Disable live: drains rt->fast_pools while preserving live JS references. */
+        assert(JS_SetRuntimeTurboOptions(rt, &opt_off) == 0);
+        assert(QJS_GetTurboInfo(rt, &info) == 0 && info.fast_value_pools_enabled == 0u);
+        assert(eval_int32(ctx, "(globalThis.heldA === 'A' && globalThis.held42 === '42') ? 1 : 0",
+                          "toggle_held_ok.js") == 1);
+
+        /* Re-enable, repopulate, then restore allocator-native default (OFF for JS_NewRuntime2). */
+        assert(JS_SetRuntimeTurboOptions(rt, &opt_on) == 0);
+        assert(QJS_GetTurboInfo(rt, &info) == 0 && info.fast_value_pools_enabled == 1u);
+        assert(eval_int32(ctx, "String(77).length + String.fromCharCode(90).length",
+                          "toggle_repop.js") == 3);
+        assert(JS_SetRuntimeTurboOptions(rt, &opt_def) == 0);
+        assert(QJS_GetTurboInfo(rt, &info) == 0 && info.fast_value_pools_enabled == 0u);
+
+        JS_FreeContext(ctx);
+        JS_FreeRuntime(rt);
+        assert(st.live_allocs == 0 && st.live_bytes == 0);
+
+        /* Default runtime: DEFAULT restores ON after OFF. */
+        JSRuntime *rt_def = JS_NewRuntime();
+        assert(rt_def != NULL);
+        assert(JS_SetRuntimeTurboOptions(rt_def, &opt_off) == 0);
+        assert(QJS_GetTurboInfo(rt_def, &info) == 0 && info.fast_value_pools_enabled == 0u);
+        assert(JS_SetRuntimeTurboOptions(rt_def, &opt_def) == 0);
+        assert(QJS_GetTurboInfo(rt_def, &info) == 0 && info.fast_value_pools_enabled == 1u);
+        JS_FreeRuntime(rt_def);
+    }
+
+    /* 6. OOM injection sweep with JS_NewRuntime2 + QJS_TURBO_OPT_FAST_POOLS_ON:
+     * must never crash or leak when QJSFastValuePools or pooled objects hit OOM. */
+    {
+        for (size_t fail_at = 1; fail_at <= 48; fail_at++) {
+            F4TrackAlloc st;
+            memset(&st, 0, sizeof(st));
+            JSRuntime *rt = JS_NewRuntime2(&f4_track_mf, &st);
+            assert(rt != NULL);
+            QJSTurboOptions opt_on;
+            QJS_TurboOptionsInit(&opt_on);
+            opt_on.flags = QJS_TURBO_OPT_FAST_POOLS_ON;
+            assert(JS_SetRuntimeTurboOptions(rt, &opt_on) == 0);
+            JSContext *ctx = JS_NewContext(rt);
+            assert(ctx != NULL);
+
+            st.fail_countdown = fail_at;
+            const char *oom_js = "let a = String.fromCharCode(65) + String(42);"
+                                 "let b = (1n << 70n) + 1n;"
+                                 "let p = Promise.resolve(1).then(x => x + 1);"
+                                 "JSON.stringify({a:1,b:2,c:3,d:4,e:5,f:a});";
+            JSValue v = JS_Eval(ctx, oom_js, strlen(oom_js), "fp_oom.js", JS_EVAL_TYPE_GLOBAL);
+            st.fail_countdown = 0;
+            if (JS_IsException(v)) {
+                JSValue ex = JS_GetException(ctx);
+                JS_FreeValue(ctx, ex);
+            } else {
+                JS_FreeValue(ctx, v);
+            }
+            JSContext *jctx = NULL;
+            while (JS_ExecutePendingJob(rt, &jctx) > 0) {}
+            JS_FreeContext(ctx);
+            JS_FreeRuntime(rt);
+            assert(st.live_allocs == 0 && st.live_bytes == 0);
+        }
+    }
+
+    /* 7. Non-final JS_FreeContext (JS_DupContext/JS_FreeContext refcount decrement, e.g.
+     * rquickjs/Rust host bindings) must preserve live context state without tearing down
+     * fast pools prematurely, while final JS_FreeContext still clears caches cleanly. */
+    {
+        F4TrackAlloc st;
+        memset(&st, 0, sizeof(st));
+        JSRuntime *rt = JS_NewRuntime2(&f4_track_mf, &st);
+        assert(rt != NULL);
+        QJSTurboOptions opt_on;
+        QJS_TurboOptionsInit(&opt_on);
+        opt_on.flags = QJS_TURBO_OPT_FAST_POOLS_ON;
+        assert(JS_SetRuntimeTurboOptions(rt, &opt_on) == 0);
+
+        JSContext *ctx = JS_NewContext(rt);
+        assert(ctx != NULL);
+        for (int i = 0; i < 16; i++) {
+            JSContext *dup = JS_DupContext(ctx);
+            assert(dup == ctx);
+            assert(
+                eval_int32(
+                    dup,
+                    "(function(){ let o = {}; o['k' + 1] = 10; o.b = 32; return o.k1 + o.b; })()",
+                    "dup_ctx_fp.js") == 42);
+            JS_FreeContext(dup);
+        }
+        JS_FreeContext(ctx);
+        JS_FreeRuntime(rt);
+        assert(st.live_allocs == 0 && st.live_bytes == 0);
+    }
+
+    /* 7b. PR #47 Gate B-1a: Final external JS_FreeContext(req_ctx) must evict req_ctx's
+     * dyn_trans_shapes and iter_result_shape immediately so Hybrid Minor GC / QJS_RunGCIdle
+     * collects the closed context in Young Gen without promoting its globalThis to Old Gen. */
+    {
+        for (int shape_kind = 0; shape_kind < 2; shape_kind++) {
+            JSRuntime *rt = JS_NewRuntime();
+            assert(rt != NULL);
+            QJSTurboInfo tinfo = {0};
+            assert(QJS_GetTurboInfo(rt, &tinfo) == 0);
+            if (!tinfo.hybrid_gc_compiled) {
+                JS_FreeRuntime(rt);
+                continue;
+            }
+            JSContext *base_ctx = JS_NewContext(rt);
+            assert(base_ctx != NULL);
+            assert(eval_int32(
+                       base_ctx,
+                       "globalThis.__base = Array.from({length: 15000}, (_, i) => ({a: i, b: i + "
+                       "1, c: i + 2, d: i + 3})); globalThis.__base.length;",
+                       "b1a_base.js") == 15000);
+            JS_RunGC(rt); /* Promote base_ctx (~5 MiB) into Old Generation */
+            /* Prevent auto Minor GC during req_ctx setup so req_ctx stays in Young Gen
+             * until JS_FreeContext(req_ctx) + QJS_RunGCIdle(rt, 10000) runs. */
+            JS_SetGCThreshold(rt, 16u * 1024u * 1024u);
+
+            JSContext *req_ctx = JS_NewContext(rt);
+            assert(req_ctx != NULL);
+            const char *req_js =
+                shape_kind == 0
+                    ? "globalThis.__req = new Array(25000).fill('short_lived_req_payload');"
+                      "(function(){ let s = 0; for (let i = 0; i < 16; i++) { const o = {}; o['k' "
+                      "+ i] = i; s += o['k' + i]; } return s; })()"
+                    : "globalThis.__req = new Array(25000).fill('short_lived_req_payload');"
+                      "(function(){ function* g(){ for (let i = 0; i < 16; i++) yield i; }"
+                      " let s = 0; for (const x of g()) s += x; return s; })()";
+            assert(eval_int32(req_ctx, req_js, "b1a_req.js") == 120);
+
+            JSMemoryUsage mu_during = {0}, mu_after = {0};
+            JS_ComputeMemoryUsage(rt, &mu_during);
+            JS_FreeContext(req_ctx);
+            /* Trigger Hybrid Minor GC (budget_us > 0 does not run Full GC). */
+            QJS_RunGCIdle(rt, 10000u);
+            JS_ComputeMemoryUsage(rt, &mu_after);
+            assert(mu_after.malloc_size + 128u * 1024u < mu_during.malloc_size);
+
+            /* Sibling base_ctx must remain completely intact. */
+            assert(eval_int32(base_ctx, "globalThis.__base.length", "b1a_base_ok.js") == 15000);
+            JS_FreeContext(base_ctx);
+            JS_FreeRuntime(rt);
+        }
+    }
+
+    /* 7c. PR #47 Gate B-1b: Non-final JS_FreeContext(dup) inside an active Wave G1.5 frame
+     * must NOT drain hybrid_deferred_free_stack synchronously mid-frame. */
+    {
+        JSRuntime *rt = JS_NewRuntime();
+        assert(rt != NULL);
+        QJSGCSchedulerConfig scfg;
+        QJS_GCSchedulerConfigInit(&scfg);
+        scfg.sync_free_budget = 64u;
+        scfg.max_deferred_objs = 4096u;
+        if (QJS_SetGCScheduler(rt, &scfg) == 0) {
+            JSContext *ctx = JS_NewContext(rt);
+            assert(ctx != NULL);
+            assert(eval_int32(ctx,
+                              "globalThis.__tree = Array.from({length: 600}, (_, i) => ({id: i, "
+                              "child: {v: i * 2}})); 1;",
+                              "b1b_setup.js") == 1);
+            QJS_SetGCFrameMode(rt, 1);
+            assert(eval_int32(ctx, "globalThis.__tree = null; 1;", "b1b_unmount.js") == 1);
+            JSMemoryUsage mu_before = {0}, mu_after_dup = {0}, mu_after_idle = {0};
+            JS_ComputeMemoryUsage(rt, &mu_before);
+
+            JSContext *dup = JS_DupContext(ctx);
+            assert(dup == ctx);
+            JS_FreeContext(dup);
+            JS_ComputeMemoryUsage(rt, &mu_after_dup);
+
+            /* Non-final JS_FreeContext(dup) must keep deferred objects deferred (> 400 live). */
+            assert(mu_after_dup.malloc_count + 32 > mu_before.malloc_count);
+
+            QJS_SetGCFrameMode(rt, 0);
+            assert(QJS_RunGCIdle(rt, 0) == QJS_GC_IDLE_DONE);
+            JS_ComputeMemoryUsage(rt, &mu_after_idle);
+            assert(mu_after_idle.malloc_count + 400 < mu_after_dup.malloc_count);
+
+            JS_FreeContext(ctx);
+        }
+        JS_FreeRuntime(rt);
+    }
+
+#if !defined(__wasi__)
+    /* 8. Environment variable fallback & PR #47 Gate B-2: QJS_TURBO_OPT_FAST_POOLS_DEFAULT
+     * on JS_SetRuntimeTurboOptions must honor both process defaults and env overrides. */
+    {
+        QJSTurboOptions reset, opt_def, opt_off, opt_on;
+        QJS_TurboOptionsInit(&reset);
+        reset.flags = QJS_TURBO_OPT_FAST_POOLS_DEFAULT;
+        QJS_TurboOptionsInit(&opt_def);
+        opt_def.flags = QJS_TURBO_OPT_FAST_POOLS_DEFAULT;
+        QJS_TurboOptionsInit(&opt_off);
+        opt_off.flags = QJS_TURBO_OPT_FAST_POOLS_OFF;
+        QJS_TurboOptionsInit(&opt_on);
+        opt_on.flags = QJS_TURBO_OPT_FAST_POOLS_ON;
+        assert(QJS_SetTurboDefaults(&reset) == 0);
+
+        test_set_env_var("QJS_DISABLE_FAST_VALUE_POOLS", NULL);
+        test_set_env_var("QJS_ENABLE_CUSTOM_ALLOC_FAST_POOLS", "1");
+        {
+            F4TrackAlloc st;
+            memset(&st, 0, sizeof(st));
+            JSRuntime *rt = JS_NewRuntime2(&f4_track_mf, &st);
+            assert(rt != NULL);
+            QJSTurboInfo info = {0};
+            assert(QJS_GetTurboInfo(rt, &info) == 0);
+            assert(info.fast_value_pools_enabled == 1u);
+            assert(JS_SetRuntimeTurboOptions(rt, &opt_off) == 0);
+            assert(QJS_GetTurboInfo(rt, &info) == 0 && info.fast_value_pools_enabled == 0u);
+            assert(JS_SetRuntimeTurboOptions(rt, &opt_def) == 0);
+            assert(QJS_GetTurboInfo(rt, &info) == 0 && info.fast_value_pools_enabled == 1u);
+            JS_FreeRuntime(rt);
+            assert(st.live_allocs == 0 && st.live_bytes == 0);
+        }
+
+        /* PROBE_C1: QJS_DISABLE_FAST_VALUE_POOLS=1 must remain authoritative across DEFAULT. */
+        test_set_env_var("QJS_DISABLE_FAST_VALUE_POOLS", "1");
+        {
+            JSRuntime *rt = JS_NewRuntime();
+            assert(rt != NULL);
+            QJSTurboInfo info = {0};
+            assert(QJS_GetTurboInfo(rt, &info) == 0);
+            assert(info.fast_value_pools_enabled == 0u);
+            assert(JS_SetRuntimeTurboOptions(rt, &opt_def) == 0);
+            assert(QJS_GetTurboInfo(rt, &info) == 0 && info.fast_value_pools_enabled == 0u);
+            JS_FreeRuntime(rt);
+        }
+        test_set_env_var("QJS_DISABLE_FAST_VALUE_POOLS", NULL);
+        test_set_env_var("QJS_ENABLE_CUSTOM_ALLOC_FAST_POOLS", NULL);
+
+        /* PROBE_C2: QJS_SetTurboDefaults(ON) must remain authoritative across DEFAULT. */
+        assert(QJS_SetTurboDefaults(&opt_on) == 0);
+        {
+            F4TrackAlloc st;
+            memset(&st, 0, sizeof(st));
+            JSRuntime *rt = JS_NewRuntime2(&f4_track_mf, &st);
+            assert(rt != NULL);
+            QJSTurboInfo info = {0};
+            assert(QJS_GetTurboInfo(rt, &info) == 0 && info.fast_value_pools_enabled == 1u);
+            assert(JS_SetRuntimeTurboOptions(rt, &opt_off) == 0);
+            assert(QJS_GetTurboInfo(rt, &info) == 0 && info.fast_value_pools_enabled == 0u);
+            assert(JS_SetRuntimeTurboOptions(rt, &opt_def) == 0);
+            assert(QJS_GetTurboInfo(rt, &info) == 0 && info.fast_value_pools_enabled == 1u);
+            JS_FreeRuntime(rt);
+            assert(st.live_allocs == 0 && st.live_bytes == 0);
+        }
+        assert(QJS_SetTurboDefaults(&reset) == 0);
+    }
+#endif
+}
+
 static void test_audit_2026_12_17_regressions(void)
 {
     /* QJT-1217-02: Unmaterialized QBC v2 function .fileName / .lineNumber / .columnNumber
@@ -8926,6 +9394,7 @@ int main(void)
     test_lazy_bytecode_multi_entry_and_error_stack();
     test_pr45_audit_regressions();
     test_pr46_deep_audit_regressions();
+    test_custom_alloc_fast_value_pools();
     test_audit_2026_12_17_regressions();
     puts("TURBO_API_PASS");
     return 0;

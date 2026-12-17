@@ -74,6 +74,8 @@ The `QJS_DISABLE_*` environment variables below are **diagnostic/ablation switch
 | `QJS_DISABLE_STRAIGHTLINE_FILTER` | Presence disables | Disable cold-root straight-line closure/getter bypass (`FRAME_ROOT_SL_BIT`) in `fast-root-leaf.inc` |
 | `QJS_DISABLE_FILE_LOAD_GROWTH` | Presence disables | Fall back to upstream `js_load_file` 8 KiB reallocation loop in `file-load.inc` |
 | `QJS_DISABLE_FILE_LOAD_COMPACT` | Presence disables | Retain geometric spare capacity instead of compacting the loaded buffer in `file-load.inc` |
+| `QJS_DISABLE_FAST_VALUE_POOLS` | Presence disables | Disable `QJSFastValuePools`, warm empty-arena retention, and pre-sized string/array/JSON buffers (even on `JS_NewRuntime()`; C API `QJS_TURBO_OPT_FAST_POOLS_*` takes precedence) |
+| `QJS_ENABLE_CUSTOM_ALLOC_FAST_POOLS` | Presence enables | Opt in `JS_NewRuntime2()` custom allocators (e.g., `snmalloc`, `mimalloc`, `jemalloc`) to fast value pools without calling glibc `malloc_trim(0)` (prefer C API `opts.flags = QJS_TURBO_OPT_FAST_POOLS_ON`) |
 | `QJS_DISABLE_INTERP_FRAME` / `QJS_DISABLE_REGISTER_INTERP` | Presence disables | Bypass native register-frame interpreter and run on the upstream QuickJS-NG C VM |
 
 Component controls (`QJS_DISABLE_*`, `quickjs-turbo.h`) and automatic `PORTABLE` fallbacks support diagnostics, sanitizers, and high-density multi-tenant hosts.
