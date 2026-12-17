@@ -71,7 +71,7 @@ def build_cold_step_function(call_lines: list[str]) -> str:
         "    JSValue new_target = wf->new_target;\n"
         "    int argc = wf->argc;\n"
         "    int flags = wf->flags;\n"
-        "    JSObject *p = JS_VALUE_GET_OBJ(wf->func_obj);\n"
+        "    JSObject *p = JS_VALUE_GET_OBJ(sf->cur_func);\n"
         "    uint8_t *pc = wf->cur_pc;\n"
         "    JSValue *sp = wf->cur_sp;\n"
         "    int opcode = (int)op_in;\n"
@@ -165,7 +165,7 @@ def build_wasm_entry_function(prologue_lines: list[str]) -> str:
             wf_s.argv = argv;
             wf_s.cur_pc = pc;
             wf_s.cur_sp = sp;
-            wf_s.func_obj = unsafe_unconst(func_obj);
+            wf_s.func_obj = sf->cur_func;
             wf_s.this_obj = unsafe_unconst(this_obj);
             wf_s.new_target = unsafe_unconst(new_target);
             wf_s.ret_val = JS_UNDEFINED;
