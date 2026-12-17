@@ -137,6 +137,114 @@ def apply_wire_source_offsets_and_inline_pc2line(body, preserve_lines=False):
             '        if (bc_get_leb128_int(s, &b->source_len) || b->source_len < 0) goto fail; if (has_source_offset) { uint32_t src_off = 0; size_t ro_len; if (b->source_len <= 0 || !ctx->rt->ro_source_base || bc_get_leb128(s, &src_off)) { if (!JS_HasException(ctx)) JS_ThrowSyntaxError(ctx, "invalid immutable source offset"); goto fail; } ro_len = (size_t)(ctx->rt->ro_source_end - ctx->rt->ro_source_base); if ((size_t)src_off > ro_len || (size_t)b->source_len > ro_len - (size_t)src_off) { JS_ThrowSyntaxError(ctx, "immutable source offset out of range"); goto fail; } b->source = (char *)(ctx->rt->ro_source_base + src_off); } else if (b->source_len) {',
             "JS_ReadFunctionTag debug tail (4-space)",
         ),
+        (
+            "    bool allow_bytecode;\n    bool allow_reference;",
+            "    bool allow_bytecode; uint8_t bc_pos;\n    bool allow_reference;",
+            "BCReaderState bc_pos context mask",
+        ),
+        (
+            "    if (JS_ReadObjectAtoms(s)) {\n"
+            "        obj = JS_EXCEPTION;\n"
+            "    } else {\n"
+            "        obj = JS_ReadObjectRec(s);\n"
+            "    }",
+            "    if (JS_ReadObjectAtoms(s)) {\n"
+            "        obj = JS_EXCEPTION;\n"
+            "    } else {\n"
+            "        s->bc_pos = s->allow_bytecode ? 3u : 0u; obj = JS_ReadObjectRec(s);\n"
+            "    }",
+            "JS_ReadObject2 root bc_pos",
+        ),
+        (
+            "static JSValue JS_ReadObjectRec(BCReaderState *s)\n"
+            "{\n"
+            "    JSContext *ctx = s->ctx;\n"
+            "    uint8_t tag;",
+            "static JSValue JS_ReadObjectRec(BCReaderState *s)\n"
+            "{\n"
+            "    JSContext *ctx = s->ctx; uint8_t bc_pos = s->bc_pos; s->bc_pos = 0;\n"
+            "    uint8_t tag;",
+            "JS_ReadObjectRec consume bc_pos",
+        ),
+        (
+            "    case BC_TAG_FUNCTION_BYTECODE:\n"
+            "        if (!s->allow_bytecode)\n"
+            "            goto no_allow_bytecode;\n"
+            "        obj = JS_ReadFunctionTag(s);\n"
+            "        break;\n"
+            "    case BC_TAG_MODULE:\n"
+            "        if (!s->allow_bytecode) {\n"
+            "        no_allow_bytecode:\n"
+            '            return JS_ThrowSyntaxError(ctx, "no bytecode allowed");\n'
+            "        }\n"
+            "        obj = JS_ReadModule(s);\n"
+            "        break;",
+            "    case BC_TAG_FUNCTION_BYTECODE:\n"
+            "        if (!(bc_pos & 2u))\n"
+            "            goto no_allow_bytecode;\n"
+            "        obj = JS_ReadFunctionTag(s);\n"
+            "        break;\n"
+            "    case BC_TAG_MODULE:\n"
+            "        if (!(bc_pos & 1u)) {\n"
+            "        no_allow_bytecode:\n"
+            '            return JS_ThrowSyntaxError(ctx, "no bytecode allowed");\n'
+            "        }\n"
+            "        obj = JS_ReadModule(s);\n"
+            "        break;",
+            "JS_ReadObjectRec enforce bc_pos on FUNCTION_BYTECODE and MODULE",
+        ),
+        (
+            "        for(i = 0; i < b->cpool_count; i++) {\n"
+            "            JSValue val;\n"
+            "            val = JS_ReadObjectRec(s);",
+            "        for(i = 0; i < b->cpool_count; i++) {\n"
+            "            JSValue val;\n"
+            "            s->bc_pos = s->allow_bytecode ? 2u : 0u; val = JS_ReadObjectRec(s);",
+            "JS_ReadFunctionTag cpool allow nested FUNCTION_BYTECODE",
+        ),
+        (
+            "    for(i = 0; i < prop_count; i++) {\n"
+            "        if (bc_get_atom(s, &atom))\n"
+            "            goto fail;",
+            "    for(i = 0; i < prop_count; i++) {\n"
+            '        if (bc_get_atom(s, &atom) || (unlikely(atom == JS_ATOM_NULL) && (JS_ThrowSyntaxError(ctx, "invalid property atom"), 1)))\n'
+            "            goto fail;",
+            "JS_ReadObjectTag reject JS_ATOM_NULL property key",
+        ),
+        (
+            "    if (bc_get_atom(s, &module_name))\n        goto fail;",
+            '    if (bc_get_atom(s, &module_name) || (unlikely(module_name == JS_ATOM_NULL) && (JS_ThrowSyntaxError(ctx, "invalid module atom"), 1)))\n        goto fail;',
+            "JS_ReadModule reject JS_ATOM_NULL module_name",
+        ),
+        (
+            "            if (bc_get_atom(s, &rme->module_name))\n                goto fail;",
+            '            if (bc_get_atom(s, &rme->module_name) || (unlikely(rme->module_name == JS_ATOM_NULL) && (JS_ThrowSyntaxError(ctx, "invalid module atom"), 1)))\n                goto fail;',
+            "JS_ReadModule reject JS_ATOM_NULL req module_name",
+        ),
+        (
+            "                if (bc_get_atom(s, &me->local_name))\n                    goto fail;",
+            '                if (bc_get_atom(s, &me->local_name) || (unlikely(me->local_name == JS_ATOM_NULL) && (JS_ThrowSyntaxError(ctx, "invalid module atom"), 1)))\n                    goto fail;',
+            "JS_ReadModule reject JS_ATOM_NULL export local_name",
+        ),
+        (
+            "            if (bc_get_atom(s, &me->export_name))\n                goto fail;",
+            '            if (bc_get_atom(s, &me->export_name) || (unlikely(me->export_name == JS_ATOM_NULL) && (JS_ThrowSyntaxError(ctx, "invalid module atom"), 1)))\n                goto fail;',
+            "JS_ReadModule reject JS_ATOM_NULL export_name",
+        ),
+        (
+            "            if (bc_get_atom(s, &mi->import_name))\n                goto fail;",
+            '            if (bc_get_atom(s, &mi->import_name) || (unlikely(mi->import_name == JS_ATOM_NULL) && (JS_ThrowSyntaxError(ctx, "invalid module atom"), 1)))\n                goto fail;',
+            "JS_ReadModule reject JS_ATOM_NULL import_name",
+        ),
+        (
+            "    m->func_obj = JS_ReadObjectRec(s);\n"
+            "    if (JS_IsException(m->func_obj))\n"
+            "        goto fail;",
+            "    s->bc_pos = s->allow_bytecode ? 2u : 0u; m->func_obj = JS_ReadObjectRec(s);\n"
+            '    if (JS_IsException(m->func_obj) || (unlikely(JS_VALUE_GET_TAG(m->func_obj) != JS_TAG_FUNCTION_BYTECODE) && (JS_ThrowSyntaxError(ctx, "invalid module function bytecode"), 1)))\n'
+            "        goto fail;",
+            "JS_ReadModule require JS_TAG_FUNCTION_BYTECODE func_obj",
+        ),
     ]
     # Handle both wire.c (4-space indent in JS_ReadFunctionTag debug block + size_t overflow check)
     # and raw quickjs.c (8-space indent when portable_regexp=OFF).
