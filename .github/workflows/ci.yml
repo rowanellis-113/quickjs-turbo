@@ -150,6 +150,25 @@ jobs:
           python3 -c 'import json; d = json.load(open("build/linux-lto/interpreter-backend.json", encoding="utf-8")); assert d["effective"] == "LINUX_X86_64", d'
           cmake --build build/linux-lto --parallel 4
 
+      - name: Verify QJS_ENABLE_TURBO_CORE_OVERLAY=OFF fallback & 25-symbol API smoke
+        shell: bash
+        run: |
+          set -euo pipefail
+          CC=gcc-13 cmake -S vm -B build/linux-no-overlay -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DQJS_FRAME_BACKEND=PORTABLE \
+            -DQJS_ENABLE_TURBO_CORE_OVERLAY=OFF \
+            -DQJS_PROPERTY_IC=OFF \
+            -DQJS_HYBRID_GC=OFF \
+            -DQJS_BACKPORT_PORTABLE_REGEXP=OFF \
+            -DQJS_TURBO_COROUTINE_SEGMENTS=OFF \
+            -DQJS_FRAME_BUILD_TESTS=ON \
+            -DQJS_BUILD_WERROR=ON
+          cmake --build build/linux-no-overlay --parallel 4 \
+            --target interpreter-test-gc_frame_scheduler interpreter-test-no_core_overlay
+          ctest --test-dir build/linux-no-overlay --no-tests=error --output-on-failure \
+            -R '^(interpreter-gc-frame-scheduler|interpreter-no-core-overlay)$'
+
   linux-arm64:
     name: Linux ARM64 (LINUX_AARCH64 + PORTABLE)
     runs-on: ubuntu-24.04-arm
@@ -587,7 +606,7 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends clang llvm cmake ninja-build python3
+          sudo apt-get install -y --no-install-recommends clang llvm gcc-13 binutils cmake ninja-build python3
           cmake -S vm -B build/asan -G Ninja \
             -DCMAKE_C_COMPILER=clang \
             -DCMAKE_BUILD_TYPE=RelWithDebInfo \
@@ -608,6 +627,33 @@ jobs:
           python3 -c 'import json; d = json.load(open("build/asan/interpreter-backend.json", encoding="utf-8")); assert d["effective"] == "PORTABLE", d; print("Verified effective backend:", d["effective"])'
           cmake --build build/asan --parallel 4
           ctest --test-dir build/asan --output-on-failure --parallel 4
+
+      - name: Native LINUX_X86_64 Turbo VM ASan+UBSan+LSan+ArenaPoison PR smoke
+        shell: bash
+        env:
+          ASAN_OPTIONS: detect_stack_use_after_return=0:detect_leaks=1:halt_on_error=1:abort_on_error=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: |
+          set -euo pipefail
+          CC=gcc-13 cmake -S vm -B build/asan-native-x64 -G Ninja \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DQJS_FRAME_BACKEND=LINUX_X86_64 \
+            -DQJS_SANITIZE_NATIVE_VM=ON \
+            -DQJS_ENABLE_ASAN=ON \
+            -DQJS_ENABLE_UBSAN=ON \
+            -DQJS_HYBRID_GC=ON \
+            -DQJS_ASAN_POISON_ARENA=ON \
+            -DQJS_PROPERTY_IC=ON \
+            -DQJS_FRAME_BUILD_TESTS=ON
+          python3 -c 'import json; d = json.load(open("build/asan-native-x64/interpreter-backend.json", encoding="utf-8")); assert d["effective"] == "LINUX_X86_64", d; print("Verified effective backend:", d["effective"])'
+          cmake --build build/asan-native-x64 --parallel 4 \
+            --target interpreter-test-arena_asan_poison interpreter-test-turbo_api \
+                     interpreter-test-hybrid_gc_wave1 interpreter-test-gc_frame_scheduler \
+                     interpreter-test-no_core_overlay \
+                     stability-oom-sweep stability-bytecode-roundtrip \
+                     stability-fuzz-bytecode-read stability-fuzz-gc-graph
+          ctest --test-dir build/asan-native-x64 --no-tests=error --output-on-failure --parallel 4 \
+            -R '^(interpreter-arena-asan-|interpreter-turbo-api|interpreter-hybrid-gc-wave1|interpreter-gc-frame-scheduler|interpreter-no-core-overlay|stability-(oom-sweep|bytecode-roundtrip|fuzz-bytecode-read|fuzz-gc-graph))$'
 
   macos-x86_64:
     name: macOS x86-64 (MACOS_X86_64 + SDK)
@@ -1073,11 +1119,14 @@ jobs:
             qjs_exe lre-test function_source \
             interpreter-test-wasm32_turbo interpreter-test-compiler_memory \
             interpreter-test-fastpaths_oom interpreter-test-turbo_api \
+            interpreter-test-hybrid_gc_wave1 interpreter-test-gc_frame_scheduler \
+            interpreter-test-no_core_overlay \
             stability-oom-sweep stability-soak-memory stability-fault-recovery \
             stability-mt-runtime stability-bytecode-roundtrip \
-            stability-fuzz-bytecode-read stability-fuzz-regexp-json
+            stability-fuzz-bytecode-read stability-fuzz-regexp-json \
+            stability-fuzz-gc-graph
 
-          FILTER='^(interpreter-wasm32-turbo|interpreter-p0-p2-opt|interpreter-keyed-async-fastpaths|interpreter-platform-fastpaths|interpreter-platform-fastpaths-script|interpreter-platform-fastpaths-c|interpreter-fastpaths-oom|interpreter-turbo-api|interpreter-compiler-memory-contracts|interpreter-compiler-memory|upstream-lre|upstream-function-source|upstream-wasi-stack-limit|upstream-wasi-language|upstream-wasi-closure|upstream-wasi-loop|upstream-wasi-bigint|upstream-wasi-base64|upstream-wasi-domexception|upstream-wasi-queue-microtask|stability-oom-sweep|stability-soak-memory|stability-fault-recovery|stability-mt-runtime|stability-bytecode-roundtrip|stability-fuzz-bytecode-read|stability-fuzz-regexp-json)$'
+          FILTER='^(interpreter-wasm32-turbo|interpreter-p0-p2-opt|interpreter-keyed-async-fastpaths|interpreter-platform-fastpaths|interpreter-platform-fastpaths-script|interpreter-platform-fastpaths-c|interpreter-fastpaths-oom|interpreter-turbo-api|interpreter-hybrid-gc-wave1|interpreter-gc-frame-scheduler|interpreter-no-core-overlay|interpreter-compiler-memory-contracts|interpreter-compiler-memory|upstream-lre|upstream-function-source|upstream-wasi-stack-limit|upstream-wasi-language|upstream-wasi-closure|upstream-wasi-loop|upstream-wasi-bigint|upstream-wasi-base64|upstream-wasi-domexception|upstream-wasi-queue-microtask|stability-oom-sweep|stability-soak-memory|stability-fault-recovery|stability-mt-runtime|stability-bytecode-roundtrip|stability-fuzz-bytecode-read|stability-fuzz-regexp-json|stability-fuzz-gc-graph)$'
           ctest --test-dir build/wasi-tests/vm -N -R "$FILTER" | python3 -c '
           import re, sys
           names = set(re.findall(r"Test\s+#\d+:\s+(\S+)", sys.stdin.read()))
@@ -1090,6 +1139,9 @@ jobs:
               "interpreter-platform-fastpaths-c",
               "interpreter-fastpaths-oom",
               "interpreter-turbo-api",
+              "interpreter-hybrid-gc-wave1",
+              "interpreter-gc-frame-scheduler",
+              "interpreter-no-core-overlay",
               "interpreter-compiler-memory-contracts",
               "interpreter-compiler-memory",
               "upstream-lre",
@@ -1109,6 +1161,7 @@ jobs:
               "stability-bytecode-roundtrip",
               "stability-fuzz-bytecode-read",
               "stability-fuzz-regexp-json",
+              "stability-fuzz-gc-graph",
           }
           assert expected.issubset(names), f"Missing CTest registrations: {sorted(expected - names)} (saw {sorted(names)})"
           print(f"Verified all {len(expected)} WASI CTest targets registered:", sorted(expected))

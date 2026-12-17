@@ -12,11 +12,28 @@
 #include "../native_oom_allocator.h"
 #include "stability_check.h"
 
+typedef enum {
+    OOM_MODE_EVAL = 0,
+    OOM_MODE_BYTECODE_ROUNDTRIP = 1,
+    OOM_MODE_QBC_V2_MULTI_ENTRY = 2,
+    OOM_MODE_GC_SCHED_FAST_POOLS = 3,
+    OOM_MODE_IMMUTABLE_SOURCE_INLINE_PC2LINE = 4,
+} OomMode;
+
 typedef struct {
     const char *name;
     const char *script;
-    int roundtrip_bytecode;
+    OomMode mode;
 } OomCase;
+
+static void oom_free_buf_cb(void *opaque, const uint8_t *buf, size_t len)
+{
+    int *released = (int *)opaque;
+    (void)len;
+    if (released)
+        (*released)++;
+    free((void *)buf);
+}
 
 static const OomCase OOM_CASES[] = {
     {
@@ -133,7 +150,42 @@ static const OomCase OOM_CASES[] = {
         "}\n"
         "if (new Branded().run() !== 14) throw new Error('brand');\n"
         "new Branded().run();\n",
-        0,
+        OOM_MODE_EVAL,
+    },
+    {
+        "qbc_v2_lazy_multi_entry",
+        "function outer(x) {\n"
+        "  const re = /v(\\d+)/;\n"
+        "  function inner(y) { return x + y; }\n"
+        "  const m = re.exec('v12');\n"
+        "  return inner(m ? Number(m[1]) : 0);\n"
+        "}\n"
+        "if (outer(30) !== 42) throw new Error('qbc2');\n"
+        "outer(30);\n",
+        OOM_MODE_QBC_V2_MULTI_ENTRY,
+    },
+    {
+        "gc_frame_scheduler_fast_pools",
+        "let acc = 0n;\n"
+        "for (let i = 0; i < 24; i++) {\n"
+        "  let tmp = { id: i, child: { arr: [i, i + 1, i + 2], b: BigInt(i) } };\n"
+        "  acc += tmp.child.b;\n"
+        "  tmp = null;\n"
+        "}\n"
+        "if (acc !== 276n) throw new Error('fp_sched');\n"
+        "Number(acc);\n",
+        OOM_MODE_GC_SCHED_FAST_POOLS,
+    },
+    {
+        "immutable_source_inline_pc2line",
+        "function compute(a, b) {\n"
+        "  function leaf(k) { return k * 2; }\n"
+        "  return leaf(a) + b;\n"
+        "}\n"
+        "if (compute(15, 12) !== 42 || compute.toString().indexOf('leaf') < 0)\n"
+        "  throw new Error('ro_src');\n"
+        "compute(15, 12);\n",
+        OOM_MODE_IMMUTABLE_SOURCE_INLINE_PC2LINE,
     },
 };
 
@@ -181,6 +233,8 @@ static int run_single_trial(const OomCase *tc, size_t fail_at, int *did_reject,
     JSValue val = JS_UNDEFINED;
     JSValue exc = JS_UNDEFINED;
     int ok = 0;
+    int lazy_buf_handed_off = 0;
+    int lazy_buf_released = 0;
 
     memset(&alloc, 0, sizeof(alloc));
     alloc.fail_at = fail_at;
@@ -189,11 +243,27 @@ static int run_single_trial(const OomCase *tc, size_t fail_at, int *did_reject,
     if (!rt)
         goto cleanup;
 
+    if (tc->mode == OOM_MODE_GC_SCHED_FAST_POOLS) {
+        QJSTurboOptions topts;
+        QJS_TurboOptionsInit(&topts);
+        topts.flags = QJS_TURBO_OPT_FAST_POOLS_ON;
+        (void)JS_SetRuntimeTurboOptions(rt, &topts);
+
+        QJSGCSchedulerConfig gcfg;
+        QJS_GCSchedulerConfigInit(&gcfg);
+        gcfg.sync_free_budget = 8;
+        gcfg.max_deferred_objs = 64;
+        (void)QJS_SetGCScheduler(rt, &gcfg);
+        QJS_SetGCFrameMode(rt, 1);
+    } else if (tc->mode == OOM_MODE_IMMUTABLE_SOURCE_INLINE_PC2LINE) {
+        QJS_SetImmutableSource(rt, tc->script, strlen(tc->script));
+    }
+
     ctx = JS_NewContext(rt);
     if (!ctx)
         goto cleanup;
 
-    if (tc->roundtrip_bytecode) {
+    if (tc->mode == OOM_MODE_BYTECODE_ROUNDTRIP) {
         JSValue fn = JS_Eval(ctx, tc->script, strlen(tc->script), tc->name,
                              JS_EVAL_TYPE_GLOBAL | JS_EVAL_FLAG_COMPILE_ONLY);
         if (!JS_IsException(fn)) {
@@ -214,8 +284,109 @@ static int run_single_trial(const OomCase *tc, size_t fail_at, int *did_reject,
         } else {
             val = JS_EXCEPTION;
         }
+    } else if (tc->mode == OOM_MODE_QBC_V2_MULTI_ENTRY) {
+        static const char entry_b[] = "function inc(n) { return n + 1; } inc(41);";
+        JSValue fn_a = JS_Eval(ctx, tc->script, strlen(tc->script), "qbc_a.js",
+                               JS_EVAL_TYPE_GLOBAL | JS_EVAL_FLAG_COMPILE_ONLY);
+        JSValue fn_b = JS_Eval(ctx, entry_b, sizeof(entry_b) - 1, "qbc_b.js",
+                               JS_EVAL_TYPE_GLOBAL | JS_EVAL_FLAG_COMPILE_ONLY);
+        if (!JS_IsException(fn_a) && !JS_IsException(fn_b)) {
+            JSValueConst entries[2] = {fn_a, fn_b};
+            uint32_t ids[2] = {0u, 0u};
+            size_t qlen = 0;
+            uint8_t *qbc = QJS_WriteLazyBytecodeEntries(ctx, &qlen, 2u, entries, ids, 0);
+            JS_FreeValue(ctx, fn_b);
+            JS_FreeValue(ctx, fn_a);
+            if (qbc) {
+                uint8_t *copy = (uint8_t *)malloc(qlen);
+                if (copy) {
+                    memcpy(copy, qbc, qlen);
+                    js_free(ctx, qbc);
+                    lazy_buf_handed_off = 1;
+                    JSValue loaded = QJS_ReadLazyBytecode(ctx, copy, qlen, oom_free_buf_cb,
+                                                          &lazy_buf_released, 0);
+                    if (!JS_IsException(loaded)) {
+                        QJSLazyImage *img = QJS_RetainLazyImage(ctx, loaded);
+                        JSValue cl_b = img ? QJS_NewLazyClosure(ctx, img, ids[1]) : JS_UNDEFINED;
+                        if (img)
+                            QJS_ReleaseLazyImage(rt, img);
+                        if (!JS_IsException(cl_b) && JS_IsFunction(ctx, cl_b)) {
+                            JSValue rb = JS_Call(ctx, cl_b, JS_UNDEFINED, 0, NULL);
+                            JS_FreeValue(ctx, cl_b);
+                            if (!JS_IsException(rb)) {
+                                JS_FreeValue(ctx, rb);
+                                val = JS_EvalFunction(ctx, loaded);
+                            } else {
+                                JS_FreeValue(ctx, loaded);
+                                val = JS_EXCEPTION;
+                            }
+                        } else {
+                            JS_FreeValue(ctx, cl_b);
+                            JS_FreeValue(ctx, loaded);
+                            val = JS_EXCEPTION;
+                        }
+                    } else {
+                        val = JS_EXCEPTION;
+                    }
+                } else {
+                    js_free(ctx, qbc);
+                    val = JS_EXCEPTION;
+                }
+            } else {
+                val = JS_EXCEPTION;
+            }
+        } else {
+            if (!JS_IsException(fn_a))
+                JS_FreeValue(ctx, fn_a);
+            if (!JS_IsException(fn_b))
+                JS_FreeValue(ctx, fn_b);
+            val = JS_EXCEPTION;
+        }
+    } else if (tc->mode == OOM_MODE_IMMUTABLE_SOURCE_INLINE_PC2LINE) {
+        JSValue fn = JS_Eval(ctx, tc->script, strlen(tc->script), tc->name,
+                             JS_EVAL_TYPE_GLOBAL | JS_EVAL_FLAG_COMPILE_ONLY);
+        if (!JS_IsException(fn)) {
+            size_t bc_len = 0;
+            uint8_t *bc = JS_WriteObject(ctx, &bc_len, fn,
+                                         JS_WRITE_OBJ_BYTECODE | JS_WRITE_OBJ_INLINE_PC2LINE |
+                                             JS_WRITE_OBJ_SOURCE_OFFSETS);
+            size_t qlen = 0;
+            uint8_t *qbc = QJS_WriteLazyBytecode(ctx, &qlen, fn, JS_WRITE_OBJ_SOURCE_OFFSETS);
+            JS_FreeValue(ctx, fn);
+            if (bc && qbc) {
+                JSValue l1 = JS_ReadObject(ctx, bc, bc_len, JS_READ_OBJ_BYTECODE);
+                js_free(ctx, bc);
+                bc = NULL;
+                if (!JS_IsException(l1)) {
+                    JSValue r1 = JS_EvalFunction(ctx, l1);
+                    if (!JS_IsException(r1)) {
+                        JS_FreeValue(ctx, r1);
+                        JSValue l2 = JS_ReadObject(ctx, qbc, qlen, JS_READ_OBJ_BYTECODE);
+                        js_free(ctx, qbc);
+                        qbc = NULL;
+                        val = !JS_IsException(l2) ? JS_EvalFunction(ctx, l2) : JS_EXCEPTION;
+                    } else {
+                        val = JS_EXCEPTION;
+                    }
+                } else {
+                    val = JS_EXCEPTION;
+                }
+            } else {
+                val = JS_EXCEPTION;
+            }
+            if (bc)
+                js_free(ctx, bc);
+            if (qbc)
+                js_free(ctx, qbc);
+        } else {
+            val = JS_EXCEPTION;
+        }
     } else {
         val = JS_Eval(ctx, tc->script, strlen(tc->script), tc->name, JS_EVAL_TYPE_GLOBAL);
+        if (tc->mode == OOM_MODE_GC_SCHED_FAST_POOLS) {
+            QJS_SetGCFrameMode(rt, 0);
+            (void)QJS_RunGCIdle(rt, 50);
+        }
     }
 
     if (!JS_IsException(val)) {
@@ -260,6 +431,8 @@ cleanup:
         (void)JS_PurgePropertyIC(rt);
         JS_FreeRuntime(rt);
     }
+    if (lazy_buf_handed_off)
+        STAB_CHECK(lazy_buf_released == 1);
     if (alloc.live != 0 || alloc.bytes != 0) {
         fprintf(stderr, "OOM_LEAK case=%s fail_at=%zu live=%zu bytes=%zu\n", tc->name, fail_at,
                 alloc.live, alloc.bytes);

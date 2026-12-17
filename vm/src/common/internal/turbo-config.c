@@ -398,6 +398,68 @@ JS_EXTERN int QJS_GetTurboInfo(JSRuntime *rt, QJSTurboInfo *info)
     return 0;
 }
 
+JS_EXTERN int QJS_GetDateValue(JSContext *ctx, JSValueConst v, double *epoch_ms)
+{
+    uint8_t *bc;
+    size_t bc_len = 0;
+    JSValue num;
+    double d = 0.0;
+
+    if (!ctx || !epoch_ms)
+        return -1;
+    if (!JS_IsDate(v)) {
+        JS_ThrowTypeError(ctx, "not a Date object");
+        return -1;
+    }
+    /* Pure-C internal [[DateValue]] extraction via wire format without invoking any JS or
+     * user-overridable Date.prototype / globalThis.Date lookups:
+     * JS_WriteObject emits [BC_VERSION(1), csum(4), atom_count=0(1), BC_TAG_DATE(1), <Number>]. */
+    bc = JS_WriteObject(ctx, &bc_len, v, 0);
+    if (!bc)
+        return -1;
+    if (bc_len < 8u || bc[5] != 0u) {
+        js_free(ctx, bc);
+        JS_ThrowTypeError(ctx, "not a Date object");
+        return -1;
+    }
+    memset(bc + 1, 0xFF, 4);
+    memmove(bc + 6, bc + 7, bc_len - 7u);
+    num = JS_ReadObject(ctx, bc, bc_len - 1u, 0);
+    js_free(ctx, bc);
+    if (JS_IsException(num))
+        return -1;
+    if (!JS_IsNumber(num) || JS_ToFloat64(ctx, &d, num) < 0) {
+        JS_FreeValue(ctx, num);
+        JS_ThrowTypeError(ctx, "not a Date object");
+        return -1;
+    }
+    JS_FreeValue(ctx, num);
+    *epoch_ms = d;
+    return 0;
+}
+
+JS_EXTERN JSValue QJS_NewArrayBufferAlias(JSContext *ctx, JSValueConst obj)
+{
+    (void)obj;
+    return ctx ? JS_ThrowTypeError(ctx, "ArrayBuffer alias requires turbo core overlay")
+               : JS_EXCEPTION;
+}
+
+JS_EXTERN int JS_IsHardUnwindActive(JSRuntime *rt)
+{
+    (void)rt;
+    return 0;
+}
+
+JS_EXTERN int JS_ConsumeHardUnwindException(JSContext *ctx, JSHardUnwindDiag *out_diag)
+{
+    if (!ctx)
+        return -1;
+    if (out_diag)
+        memset(out_diag, 0, sizeof(*out_diag));
+    return 0;
+}
+
 JS_EXTERN int QJS_SetGCScheduler(JSRuntime *rt, const QJSGCSchedulerConfig *cfg)
 {
     if (!rt || !cfg)

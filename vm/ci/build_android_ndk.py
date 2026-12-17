@@ -408,7 +408,7 @@ STABILITY_SUITES: tuple[tuple[str, str, str], ...] = (
     (
         "stability-fuzz-gc-graph",
         "CMakeFiles/stability-fuzz-gc-graph.dir/tests/common/fuzzing/fuzz_gc_graph.c.o",
-        r"FUZZ_GC_GRAPH_OK runs=131 curated_steps=18 total_steps=[1-9][0-9]* op_mask=0xffff .*live=0 bytes=0",
+        r"FUZZ_GC_GRAPH_OK runs=132 curated_steps=24 total_steps=[1-9][0-9]* op_mask=0xffff .*live=0 bytes=0",
     ),
 )
 
@@ -422,6 +422,7 @@ def verify_qemu_bionic(
     work_dir: Path,
     vm_root: Path | None = None,
     include_stability: bool = False,
+    include_hybrid_gc: bool = False,
 ) -> None:
     if api < 29:
         raise RuntimeError(
@@ -438,6 +439,29 @@ def verify_qemu_bionic(
             [build_dir / "libqjs.a"],
         ),
     ]
+    if include_hybrid_gc:
+        suites.extend(
+            [
+                (
+                    "hybrid_gc_wave1",
+                    build_dir
+                    / "CMakeFiles/interpreter-test-hybrid_gc_wave1.dir/tests/common/test_hybrid_gc_wave1.c.o",
+                    [build_dir / "libqjs.a"],
+                ),
+                (
+                    "gc_frame_scheduler",
+                    build_dir
+                    / "CMakeFiles/interpreter-test-gc_frame_scheduler.dir/tests/common/test_gc_frame_scheduler.c.o",
+                    [build_dir / "libqjs.a"],
+                ),
+                (
+                    "no_core_overlay",
+                    build_dir
+                    / "CMakeFiles/interpreter-test-no_core_overlay.dir/tests/common/test_no_core_overlay.c.o",
+                    [build_dir / "libqjs.a"],
+                ),
+            ]
+        )
     if debugger:
         suites.extend(
             [
@@ -451,7 +475,11 @@ def verify_qemu_bionic(
                     "cdp_protocol",
                     build_dir
                     / "CMakeFiles/interpreter-test-cdp_protocol.dir/tests/common/test_cdp_protocol.c.o",
-                    [build_dir / "libqjs-cdp.a", build_dir / "libqjs-cdp-core.a", build_dir / "libqjs.a"],
+                    [
+                        build_dir / "libqjs-cdp.a",
+                        build_dir / "libqjs-cdp-core.a",
+                        build_dir / "libqjs.a",
+                    ],
                 ),
             ]
         )
@@ -463,9 +491,8 @@ def verify_qemu_bionic(
         run([qemu, exe])
     if include_stability:
         runner = (
-            (vm_root or Path(__file__).resolve().parents[1])
-            / "tests/common/stability/run_stability_test.py"
-        )
+            vm_root or Path(__file__).resolve().parents[1]
+        ) / "tests/common/stability/run_stability_test.py"
         for st_name, rel_obj, expect_regex in STABILITY_SUITES:
             obj = build_dir / rel_obj
             if not obj.is_file():
@@ -519,7 +546,9 @@ const char *dlerror(void) { return "dlopen is unavailable in static Bionic bench
     )
     qjs_objs = sorted((build_dir / "CMakeFiles/qjs_exe.dir").rglob("*.o"))
     if not qjs_objs:
-        raise FileNotFoundError(f"Missing qjs_exe object files under {build_dir / 'CMakeFiles/qjs_exe.dir'}")
+        raise FileNotFoundError(
+            f"Missing qjs_exe object files under {build_dir / 'CMakeFiles/qjs_exe.dir'}"
+        )
     libs = [build_dir / "libqjs-libc.a", build_dir / "libqjs.a"]
     if debugger:
         libs = [
@@ -599,14 +628,18 @@ def main(argv: list[str] | None = None) -> int:
         default="AUTO",
         help="Override QJS_FRAME_BACKEND (default: AUTO)",
     )
-    parser.add_argument("--build-cli", action="store_true", help="Also build Android CLI/test binaries")
+    parser.add_argument(
+        "--build-cli", action="store_true", help="Also build Android CLI/test binaries"
+    )
     parser.add_argument(
         "--build-static-bench-cli",
         action="store_true",
         help="Build static Bionic arm64-v8a qjs-static-bionic CLI for native Linux ARM64 benchmarking (requires --api >= 29)",
     )
     parser.add_argument("--build-tests", action="store_true", help="Build test targets")
-    parser.add_argument("--export-pregen", action="store_true", help="Export android_arm64 pregen bundle")
+    parser.add_argument(
+        "--export-pregen", action="store_true", help="Export android_arm64 pregen bundle"
+    )
     parser.add_argument(
         "--verify-pregen",
         action="store_true",
@@ -617,7 +650,9 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Build & ELF-verify installed-SDK and add_subdirectory Android JNI .so consumers",
     )
-    parser.add_argument("--verify-elf", action="store_true", help="Verify ELF, 16KB align, TLS & symbols")
+    parser.add_argument(
+        "--verify-elf", action="store_true", help="Verify ELF, 16KB align, TLS & symbols"
+    )
     parser.add_argument(
         "--verify-qemu",
         action="store_true",
@@ -667,7 +702,9 @@ def main(argv: list[str] | None = None) -> int:
         ]
         run(cmake_args)
 
-        backend_info = json.loads((abi_build / "interpreter-backend.json").read_text(encoding="utf-8"))
+        backend_info = json.loads(
+            (abi_build / "interpreter-backend.json").read_text(encoding="utf-8")
+        )
         if backend_info.get("effective") != expected_backend:
             raise RuntimeError(
                 f"ABI {abi}: expected effective backend {expected_backend}, got {backend_info}"
@@ -680,7 +717,14 @@ def main(argv: list[str] | None = None) -> int:
         if need_cli:
             targets.extend(["qjs_exe", "qjsc"])
         if need_tests:
-            targets.append("interpreter-test-turbo_api")
+            targets.extend(
+                [
+                    "interpreter-test-turbo_api",
+                    "interpreter-test-hybrid_gc_wave1",
+                    "interpreter-test-gc_frame_scheduler",
+                    "interpreter-test-no_core_overlay",
+                ]
+            )
             if debugger_on:
                 targets.extend(["interpreter-test-debugger_core", "interpreter-test-cdp_protocol"])
             if abi == "arm64-v8a":
@@ -738,6 +782,7 @@ def main(argv: list[str] | None = None) -> int:
                 work_dir=build_root / "qemu-arm64",
                 vm_root=vm_root,
                 include_stability=True,
+                include_hybrid_gc=True,
             )
 
         static_cli_path = None
@@ -803,7 +848,17 @@ def main(argv: list[str] | None = None) -> int:
                 ]
             )
             p_targets = ["qjs"] + (["interpreter-test-turbo_api"] if args.verify_qemu else [])
-            run(["cmake", "--build", pregen_build, "--parallel", str(args.jobs), "--target", *p_targets])
+            run(
+                [
+                    "cmake",
+                    "--build",
+                    pregen_build,
+                    "--parallel",
+                    str(args.jobs),
+                    "--target",
+                    *p_targets,
+                ]
+            )
             verify_arm64_archive(llvm_bin, pregen_build / "libqjs.a")
             if args.verify_qemu:
                 verify_qemu_bionic(
@@ -818,7 +873,13 @@ def main(argv: list[str] | None = None) -> int:
     out_root.mkdir(parents=True, exist_ok=True)
     (out_root / "android-ndk-manifest.json").write_text(
         json.dumps(
-            {"schema": 1, "ndk": ndk.name, "api": args.api, "debugger": args.debugger, "abis": summary},
+            {
+                "schema": 1,
+                "ndk": ndk.name,
+                "api": args.api,
+                "debugger": args.debugger,
+                "abis": summary,
+            },
             indent=2,
         )
         + "\n",
