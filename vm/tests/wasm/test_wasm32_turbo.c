@@ -349,6 +349,45 @@ int main(void)
     assert(r5 == 42);
     JS_SetMaxStackSize(rt, 256 * 1024);
 
+    /* Regression: generator / async / async-generator frames must resolve
+     * OP_SPECIAL_OBJECT_HOME_OBJECT from sf->cur_func (not JSAsyncFunctionState*). */
+    int32_t r6 = eval_i32(
+        ctx,
+        "(function() {"
+        "  const proto = { base: 10, get val() { return 12; } };"
+        "  const obj = {"
+        "    __proto__: proto,"
+        "    *gen() { yield super.base + super.val; },"
+        "    async *agen(x = super.base) { yield x + super.val; },"
+        "    async *agenThrow(x = super.base, y = (() => { throw new Error('boom'); })()) {"
+        "      yield x + y;"
+        "    },"
+        "    async afn() { return super.base + super.val; },"
+        "  };"
+        "  const g = obj.gen();"
+        "  const r1 = g.next().value;"
+        "  let caught = 0;"
+        "  try { obj.agenThrow(); } catch (e) { if (e.message === 'boom') caught = 1; }"
+        "  let asyncOut = 0;"
+        "  obj.afn().then(v => { asyncOut += v; });"
+        "  obj.agen().next().then(r => { asyncOut += r.value; });"
+        "  globalThis.__qjs_super_async_get = () => asyncOut;"
+        "  return (r1 === 22 && caught === 1) ? 42 : 0;"
+        "})();",
+        "generator_home_object_super.js");
+    assert(r6 == 42);
+    {
+        JSContext *job_ctx = NULL;
+        int jrc;
+        while ((jrc = JS_ExecutePendingJob(rt, &job_ctx)) > 0) {}
+        assert(jrc == 0);
+    }
+    int32_t r6_async = eval_i32(
+        ctx,
+        "(function(){ const v = globalThis.__qjs_super_async_get(); delete globalThis.__qjs_super_async_get; return v; })();",
+        "generator_home_object_super_check.js");
+    assert(r6_async == 44);
+
     JS_FreeContext(ctx);
     JS_FreeRuntime(rt);
     assert(stats.live_allocs == 0 && stats.live_bytes == 0);
