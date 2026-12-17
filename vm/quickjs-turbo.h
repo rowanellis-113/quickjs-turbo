@@ -135,7 +135,13 @@ JS_EXTERN void QJS_SetImmutableSource(JSRuntime *rt, const char *base, size_t le
 
 /* Enable or disable dynamic code generation (eval / Function / AsyncFunction /
  * GeneratorFunction / AsyncGeneratorFunction constructors) for ctx.
- * Default is allowed (true). When disallowed, dynamic code throws EvalError. */
+ * Default is allowed (true). When disallowed, dynamic code throws EvalError.
+ * Requires the Turbo core overlay (QJS_ENABLE_TURBO_CORE_OVERLAY=ON, the default).
+ * When built with QJS_TURBO_NO_CORE_OVERLAY, QJS_SetAllowDynamicCode(ctx, false)
+ * raises an InternalError on ctx and leaves QJS_GetAllowDynamicCode(ctx) == true.
+ * Because JS_Eval() does not halt on a pre-existing pending exception, security-critical
+ * sandboxes MUST check !QJS_GetAllowDynamicCode(ctx) (and clear/abort on failure)
+ * immediately after calling QJS_SetAllowDynamicCode(ctx, false). */
 JS_EXTERN void QJS_SetAllowDynamicCode(JSContext *ctx, bool allow);
 JS_EXTERN bool QJS_GetAllowDynamicCode(JSContext *ctx);
 
@@ -276,6 +282,11 @@ JS_EXTERN QJSGCIdleStatus QJS_RunGCIdle(JSRuntime *rt, uint64_t budget_us);
  *   (making a runtime-owned copy of QBC v2 so callers may free buf immediately).
  * - QJS_ReadLazyBytecode() supports zero-copy mmap for QBC v2 AND transparently falls back to
  *   JS_ReadObject() for legacy .qbc (invoking release_fn once).
+ * - Scope: QBC v2 supports compiled classic scripts (JS_EVAL_TYPE_GLOBAL | JS_EVAL_FLAG_COMPILE_ONLY)
+ *   and non-capturing bytecode closures (closure_var_count == 0). Top-level ES Modules
+ *   (JS_TAG_MODULE from JS_EVAL_TYPE_MODULE) are not wrapped in QBC v2: QJS_WriteLazyBytecode*
+ *   rejects JS_TAG_MODULE with TypeError, while JS_WriteObject(..., JS_WRITE_OBJ_BYTECODE |
+ *   QJS_WRITE_OBJ_LAZY) transparently falls back to standard QuickJS-NG .qbc (BC_VERSION).
  * - Intended for trusted local compilation caches (same trust boundary as JS_ReadObject);
  *   Function.prototype.toString() source text is stripped unless written with
  *   JS_WRITE_OBJ_SOURCE_OFFSETS against a QJS_SetImmutableSource() mapping. */
@@ -292,12 +303,18 @@ typedef struct QJSLazyBytecodeStats {
 
 typedef struct QJSLazyImage QJSLazyImage;
 
+/* Serialize a compiled script or non-capturing bytecode closure into a QBC v2 buffer.
+ * The returned buffer is allocated via the runtime allocator (js_malloc); caller owns it
+ * and MUST release it with js_free(ctx, buf) / js_free_rt(rt, buf) (never libc free()). */
 JS_EXTERN uint8_t *QJS_WriteLazyBytecode(JSContext *ctx, size_t *psize, JSValueConst obj,
                                          int flags);
 /* Serialize one or more compiled functions / non-capturing bytecode closures into a single shared
  * QBC v2 image (funcs[0] becomes the primary root returned by QJS_ReadLazyBytecode;
  * out_func_ids[0..count-1], if non-NULL, receives each entry's func_id for on-demand instantiation
- * via QJS_NewLazyClosure). Top-level entry functions must have closure_var_count == 0.
+ * via QJS_NewLazyClosure). Top-level entry functions must have closure_var_count == 0 (JS_TAG_MODULE
+ * is rejected with TypeError). The returned buffer is allocated via the runtime allocator
+ * (js_malloc); caller owns it and MUST release it with js_free(ctx, buf) / js_free_rt(rt, buf)
+ * (never libc free()).
  * Call QJS_RetainLazyImage() on the unmaterialized root (or closure) returned by
  * QJS_ReadLazyBytecode() before JS_EvalFunction(), and release the retained handle via
  * QJS_ReleaseLazyImage() before JS_FreeRuntime(). Note: QJS_RetainLazyImage() returns NULL when
@@ -315,7 +332,10 @@ JS_EXTERN void QJS_GetLazyBytecodeStats(JSRuntime *rt, QJSLazyBytecodeStats *out
 
 /* Cold-start working-set window: suppresses redundant intermediate GC sweeps while monotonically
  * building the initial heap (up to budget_bytes, clamped safely below malloc_limit) and restores
- * normal dynamic 1.5x GC threshold in O(1) time upon completion. */
+ * normal dynamic 1.5x GC threshold in O(1) time upon completion.
+ * Temporarily enables frame-mode Full-GC suppression (QJS_SetGCFrameMode(rt, 1)) while active;
+ * nested calls are reference-counted and QJS_EndStartupGCWindow(rt) restores the prior in_frame
+ * state captured by the outermost QJS_BeginStartupGCWindow(rt, ...) rather than forcing it to 0. */
 JS_EXTERN void QJS_BeginStartupGCWindow(JSRuntime *rt, size_t budget_bytes);
 JS_EXTERN void QJS_EndStartupGCWindow(JSRuntime *rt);
 

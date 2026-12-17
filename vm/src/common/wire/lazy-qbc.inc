@@ -38,6 +38,7 @@ struct QJSLazyImage {
     JSAtom **atom_pages;
     uint32_t func_count;
     uint32_t func_dir_off;
+    uint8_t *materialized_bitmap;
     uint32_t funcs_materialized;
     uint32_t atoms_interned;
 };
@@ -730,6 +731,8 @@ static void qjs_lazy_image_release(JSRuntime *rt, QJSLazyImage *img)
         }
         js_free_rt(rt, img->atom_pages);
     }
+    if (img->materialized_bitmap)
+        js_free_rt(rt, img->materialized_bitmap);
     if (img->release_fn)
         img->release_fn(img->release_opaque, img->buf, img->buf_len);
     js_free_rt(rt, img);
@@ -1375,8 +1378,18 @@ static no_inline int qjs_lazy_materialize_func(JSContext *ctx, JSFunctionBytecod
 #endif
     }
 
-    img->funcs_materialized++;
-    ctx->rt->lazy_funcs_materialized++;
+    if (img->materialized_bitmap && st->func_id < img->func_count) {
+        uint32_t byte_i = st->func_id >> 3;
+        uint8_t bit_m = (uint8_t)(1u << (st->func_id & 7u));
+        if (!(img->materialized_bitmap[byte_i] & bit_m)) {
+            img->materialized_bitmap[byte_i] |= bit_m;
+            img->funcs_materialized++;
+            ctx->rt->lazy_funcs_materialized++;
+        }
+    } else {
+        img->funcs_materialized++;
+        ctx->rt->lazy_funcs_materialized++;
+    }
     /* If pc2line is borrowed zero-copy from img->buf, retain img until qjs_lazy_free_func. */
     if (!st->pc2line_borrowed) {
         st->image = NULL;
@@ -1553,16 +1566,30 @@ JS_EXTERN JSValue QJS_ReadLazyBytecode(JSContext *ctx, const uint8_t *buf, size_
         qlzy_preallocate_atom_tables(ctx->rt, atom_count);
     }
 
+    if (func_count > 0) {
+        size_t bm_bytes = ((size_t)func_count + 7u) >> 3;
+        img->materialized_bitmap = js_mallocz(ctx, bm_bytes);
+        if (!img->materialized_bitmap) {
+            qjs_lazy_image_release(ctx->rt, img);
+            return JS_EXCEPTION;
+        }
+    }
+
     JSValue root = qlzy_create_stub(ctx, img, root_func_id);
     if (!JS_IsException(root)) {
         JSFunctionBytecode *rb = (JSFunctionBytecode *)JS_VALUE_GET_PTR(root);
         if (unlikely(rb->closure_var_count != 0)) {
             JS_FreeValue(ctx, root);
+            if (ctx->rt->lazy_atoms_interned >= img->atoms_interned)
+                ctx->rt->lazy_atoms_interned -= img->atoms_interned;
             qjs_lazy_image_release(ctx->rt, img);
             return JS_ThrowSyntaxError(ctx, "lazy root function cannot capture outer locals");
         }
         ctx->rt->lazy_funcs_total += func_count;
         ctx->rt->lazy_atoms_total += atom_count;
+    } else {
+        if (ctx->rt->lazy_atoms_interned >= img->atoms_interned)
+            ctx->rt->lazy_atoms_interned -= img->atoms_interned;
     }
     /* Transfer sole ownership of img to the root stub (and future child stubs). */
     qjs_lazy_image_release(ctx->rt, img);
@@ -1611,7 +1638,16 @@ JS_EXTERN void QJS_BeginStartupGCWindow(JSRuntime *rt, size_t budget_bytes)
     }
     if (target > rt->malloc_gc_threshold)
         rt->malloc_gc_threshold = target;
+#ifdef QJS_HYBRID_GC_OVERLAY
+    if (rt->startup_gc_window_depth == 0) {
+        rt->startup_gc_prev_in_frame = rt->hybrid_gc_in_frame;
+        QJS_SetGCFrameMode(rt, 1);
+    }
+    if (rt->startup_gc_window_depth < UINT8_MAX)
+        rt->startup_gc_window_depth++;
+#else
     QJS_SetGCFrameMode(rt, 1);
+#endif
 
     /* Pre-grow shape_hash to 4096 buckets so cold module init avoids progressive rehashes. */
     if (rt->shape_hash && rt->shape_hash_bits < 12) {
@@ -1639,7 +1675,19 @@ JS_EXTERN void QJS_EndStartupGCWindow(JSRuntime *rt)
 {
     if (!rt || rt->gc_phase != JS_GC_PHASE_NONE || rt->in_free)
         return;
+#ifdef QJS_HYBRID_GC_OVERLAY
+    if (rt->startup_gc_window_depth == 0)
+        return;
+    if (--rt->startup_gc_window_depth > 0)
+        return;
+    {
+        uint8_t prev = rt->startup_gc_prev_in_frame;
+        rt->startup_gc_prev_in_frame = 0;
+        QJS_SetGCFrameMode(rt, prev ? 1 : 0);
+    }
+#else
     QJS_SetGCFrameMode(rt, 0);
+#endif
 #ifdef QJS_HYBRID_GC_OVERLAY
     size_t cur = rt->malloc_state.malloc_size;
     if ((rt->hybrid_gc_mode & JS_HYBRID_MODE_PARTIAL) && rt->hybrid_gc_full_malloc == 0) {
