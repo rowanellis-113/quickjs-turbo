@@ -53,7 +53,7 @@ jobs:
           fi
 
       - name: Restore persistent minimized corpus
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: fuzz-corpus/${{ matrix.target }}
           key: libfuzzer-v2-${{ matrix.target }}-${{ github.run_id }}
