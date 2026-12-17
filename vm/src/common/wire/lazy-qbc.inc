@@ -1250,10 +1250,21 @@ static no_inline int qjs_lazy_materialize_func(JSContext *ctx, JSFunctionBytecod
             uint32_t raw_len;
             if (qlzy_get_leb128(&c, &raw_len) || (size_t)(c.end - c.ptr) < (size_t)raw_len)
                 goto fail;
+            if (raw_len >= 4u && c.ptr[0] == 'Q' && c.ptr[1] == 'B' && c.ptr[2] == 'C' &&
+                c.ptr[3] == '\0') {
+                JS_ThrowSyntaxError(ctx, "invalid lazy raw cpool tag");
+                goto fail;
+            }
             JSValue val = JS_ReadObject(ctx, c.ptr, raw_len, JS_READ_OBJ_BYTECODE);
             c.ptr += raw_len;
             if (JS_IsException(val))
                 goto fail;
+            if (unlikely(JS_VALUE_GET_TAG(val) == JS_TAG_FUNCTION_BYTECODE ||
+                         JS_VALUE_GET_TAG(val) == JS_TAG_MODULE)) {
+                JS_FreeValue(ctx, val);
+                JS_ThrowSyntaxError(ctx, "invalid lazy raw cpool tag");
+                goto fail;
+            }
             cpool[i] = val;
             break;
         }

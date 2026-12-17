@@ -1695,6 +1695,19 @@ if patched.count(mod_rc_tag_old) != 1:
     raise ValueError("js_free_value_rt JS_TAG_MODULE anchor changed")
 patched = patched.replace(mod_rc_tag_old, mod_rc_tag_new, 1)
 
+atom_null_old = (
+    "            JS_REF_COUNT(p) = 1;  /* not refcounted */\n"
+    "            p->atom_type = JS_ATOM_TYPE_SYMBOL;"
+)
+atom_null_new = (
+    "            JS_REF_COUNT(p) = 1;  /* not refcounted */\n"
+    "            p->atom_type = JS_ATOM_TYPE_SYMBOL; p->is_wide_char = 1;"
+)
+assert atom_null_old.count("\n") == atom_null_new.count("\n")
+if patched.count(atom_null_old) != 1:
+    raise ValueError("__JS_NewAtom JS_ATOM_NULL sentinel anchor changed")
+patched = patched.replace(atom_null_old, atom_null_new, 1)
+
 if not args.portable_regexp:
     read_mod_replacements = [
         (
