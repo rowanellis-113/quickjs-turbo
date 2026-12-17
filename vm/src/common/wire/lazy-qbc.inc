@@ -1639,12 +1639,15 @@ JS_EXTERN void QJS_BeginStartupGCWindow(JSRuntime *rt, size_t budget_bytes)
     if (target > rt->malloc_gc_threshold)
         rt->malloc_gc_threshold = target;
 #ifdef QJS_HYBRID_GC_OVERLAY
-    if (rt->startup_gc_window_depth == 0)
+    if (rt->startup_gc_window_depth == 0) {
         rt->startup_gc_prev_in_frame = rt->hybrid_gc_in_frame;
+        QJS_SetGCFrameMode(rt, 1);
+    }
     if (rt->startup_gc_window_depth < UINT8_MAX)
         rt->startup_gc_window_depth++;
-#endif
+#else
     QJS_SetGCFrameMode(rt, 1);
+#endif
 
     /* Pre-grow shape_hash to 4096 buckets so cold module init avoids progressive rehashes. */
     if (rt->shape_hash && rt->shape_hash_bits < 12) {
@@ -1673,13 +1676,14 @@ JS_EXTERN void QJS_EndStartupGCWindow(JSRuntime *rt)
     if (!rt || rt->gc_phase != JS_GC_PHASE_NONE || rt->in_free)
         return;
 #ifdef QJS_HYBRID_GC_OVERLAY
-    if (rt->startup_gc_window_depth > 0) {
-        rt->startup_gc_window_depth--;
-        if (rt->startup_gc_window_depth == 0) {
-            uint8_t prev = rt->startup_gc_prev_in_frame;
-            rt->startup_gc_prev_in_frame = 0;
-            QJS_SetGCFrameMode(rt, prev ? 1 : 0);
-        }
+    if (rt->startup_gc_window_depth == 0)
+        return;
+    if (--rt->startup_gc_window_depth > 0)
+        return;
+    {
+        uint8_t prev = rt->startup_gc_prev_in_frame;
+        rt->startup_gc_prev_in_frame = 0;
+        QJS_SetGCFrameMode(rt, prev ? 1 : 0);
     }
 #else
     QJS_SetGCFrameMode(rt, 0);

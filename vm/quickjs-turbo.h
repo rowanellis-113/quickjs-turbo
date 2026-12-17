@@ -114,8 +114,10 @@ JS_EXTERN void QJS_SetImmutableSource(JSRuntime *rt, const char *base, size_t le
  * Default is allowed (true). When disallowed, dynamic code throws EvalError.
  * Requires the Turbo core overlay (QJS_ENABLE_TURBO_CORE_OVERLAY=ON, the default).
  * When built with QJS_TURBO_NO_CORE_OVERLAY, QJS_SetAllowDynamicCode(ctx, false)
- * raises an InternalError on ctx and leaves QJS_GetAllowDynamicCode(ctx) == true;
- * security-critical sandboxes MUST verify !QJS_GetAllowDynamicCode(ctx) after disabling. */
+ * raises an InternalError on ctx and leaves QJS_GetAllowDynamicCode(ctx) == true.
+ * Because JS_Eval() does not halt on a pre-existing pending exception, security-critical
+ * sandboxes MUST check !QJS_GetAllowDynamicCode(ctx) (and clear/abort on failure)
+ * immediately after calling QJS_SetAllowDynamicCode(ctx, false). */
 JS_EXTERN void QJS_SetAllowDynamicCode(JSContext *ctx, bool allow);
 JS_EXTERN bool QJS_GetAllowDynamicCode(JSContext *ctx);
 

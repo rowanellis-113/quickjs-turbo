@@ -837,6 +837,36 @@ static void test_qjt_1216_02_disabled_hybrid_gc_and_symmetric_toggle(void)
 #endif
 }
 
+static void test_qjt_1217_01_no_core_overlay_allow_dynamic_code(void)
+{
+#if defined(QJS_TEST_HAS_CORE_OVERLAY) && !QJS_TEST_HAS_CORE_OVERLAY
+    /* QJT-1217-01: Under QJS_TURBO_NO_CORE_OVERLAY, QJS_SetAllowDynamicCode(ctx, false)
+     * must fail-closed by raising InternalError and leaving QJS_GetAllowDynamicCode == true. */
+    JSRuntime *rt = JS_NewRuntime();
+    assert(rt != NULL);
+    JSContext *ctx = JS_NewContext(rt);
+    assert(ctx != NULL);
+
+    QJS_SetAllowDynamicCode(NULL, false);
+    QJS_SetAllowDynamicCode(ctx, true);
+    assert(!JS_HasException(ctx));
+    assert(QJS_GetAllowDynamicCode(ctx) == true);
+
+    QJS_SetAllowDynamicCode(ctx, false);
+    assert(JS_HasException(ctx));
+    assert(QJS_GetAllowDynamicCode(ctx) == true);
+
+    JSValue ex = JS_GetException(ctx);
+    const char *msg = JS_ToCString(ctx, ex);
+    assert(msg != NULL && strstr(msg, "InternalError") != NULL);
+    JS_FreeCString(ctx, msg);
+    JS_FreeValue(ctx, ex);
+
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
+#endif
+}
+
 int main(void)
 {
     test_api_validation_and_null_safety();
@@ -849,6 +879,7 @@ int main(void)
     test_gate_b1_reentrant_config_rejected_in_finalizer();
     test_qjt_1216_01_lower_max_deferred_objs_and_idle_cap();
     test_qjt_1216_02_disabled_hybrid_gc_and_symmetric_toggle();
+    test_qjt_1217_01_no_core_overlay_allow_dynamic_code();
     printf("GC_FRAME_SCHEDULER_PASS\n");
     return 0;
 }

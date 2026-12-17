@@ -8626,9 +8626,10 @@ static void test_audit_2026_12_17_regressions(void)
                                     "1;\n";
         assert(eval_int32(ctx, js_zero_limit, "app.js") == 1);
 
-        const char *names[2] = {"caught0", "caughtNeg"};
+        const char *names[3] = {"caught0", "caughtNeg", "caughtCap"};
+        const int expected_lines[3] = {3, 3, 14};
         JSValue global = JS_GetGlobalObject(ctx);
-        for (int k = 0; k < 2; k++) {
+        for (int k = 0; k < 3; k++) {
             JSValue err = JS_GetPropertyStr(ctx, global, names[k]);
             assert(JS_IsObject(err));
             JSValue fn = JS_UNDEFINED;
@@ -8639,7 +8640,7 @@ static void test_audit_2026_12_17_regressions(void)
             assert(cs != NULL && strcmp(cs, "app.js") == 0);
             JS_FreeCString(ctx, cs);
             JS_FreeValue(ctx, fn);
-            assert(line == 3);
+            assert(line == expected_lines[k]);
             assert(col >= 0);
             JS_FreeValue(ctx, err);
         }
@@ -8771,8 +8772,8 @@ static void test_audit_2026_12_17_regressions(void)
         free(buf);
     }
 
-    /* QJT-1217-06: QJS_BeginStartupGCWindow / QJS_EndStartupGCWindow must preserve the
-     * caller's prior QJS_SetGCFrameMode(rt, 1) state (including nested & unmatched calls). */
+    /* QJT-1217-06 (incl. PR #48 Gate B-1): StartupGCWindow nesting, unmatched End no-op,
+     * and interleaved QJS_SetGCFrameMode(rt, 0/1) transitions inside an open startup window. */
     {
         JSRuntime *rt = JS_NewRuntime();
         assert(rt != NULL);
@@ -8789,20 +8790,49 @@ static void test_audit_2026_12_17_regressions(void)
                               "qjt_1217_06_old.js") == 1);
             JS_RunGC(rt);
 
-            /* Enter render frame, then run a nested startup window inside the frame. */
-            QJS_SetGCFrameMode(rt, 1);
-            QJS_BeginStartupGCWindow(rt, 4u * 1024u * 1024u);
-            QJS_BeginStartupGCWindow(rt, 4u * 1024u * 1024u);
+            /* B-1b: Unmatched QJS_EndStartupGCWindow(rt) when depth == 0 must be a strict no-op
+             * and must NOT shrink a host-configured JS_SetGCThreshold(). */
+            JS_SetGCThreshold(rt, 16u * 1024u * 1024u);
             QJS_EndStartupGCWindow(rt);
-            QJS_EndStartupGCWindow(rt);
-            /* Unmatched extra End must also not clobber active in_frame == 1. */
-            QJS_EndStartupGCWindow(rt);
+            assert(JS_GetGCThreshold(rt) == 16u * 1024u * 1024u);
 
-            /* Verify frame mode is still active: dropping __old defers teardown instead of
-             * running an immediate full drain, then QJS_SetGCFrameMode(0) + idle drains it. */
+            /* B-1a: Nested Begin -> Begin -> inner End must keep the outer startup budget intact
+             * until the outermost End closes. */
+            QJS_SetGCFrameMode(rt, 1);
+            QJS_BeginStartupGCWindow(rt, 32u * 1024u * 1024u);
+            size_t outer_thresh = JS_GetGCThreshold(rt);
+            assert(outer_thresh >= 32u * 1024u * 1024u);
+            QJS_BeginStartupGCWindow(rt, 4u * 1024u * 1024u);
+            QJS_EndStartupGCWindow(rt); /* inner End: depth 2 -> 1 */
+            assert(JS_GetGCThreshold(rt) == outer_thresh);
+            QJS_EndStartupGCWindow(rt); /* outer End: depth 1 -> 0, restores in_frame == 1 */
+            QJS_EndStartupGCWindow(rt); /* unmatched extra End: strict no-op */
+
+            /* Verify frame mode is still active after nested window inside frame. */
             JSMemoryUsage mu_before = {0}, mu_in_frame = {0}, mu_after_idle = {0};
             JS_ComputeMemoryUsage(rt, &mu_before);
             assert(eval_int32(ctx, "globalThis.__old = null; 1;", "qjt_1217_06_drop.js") == 1);
+            JS_ComputeMemoryUsage(rt, &mu_in_frame);
+            assert(mu_in_frame.malloc_count + 300 > mu_before.malloc_count);
+
+            QJS_SetGCFrameMode(rt, 0);
+            assert(QJS_RunGCIdle(rt, 0) == QJS_GC_IDLE_DONE);
+            JS_ComputeMemoryUsage(rt, &mu_after_idle);
+            assert(mu_after_idle.malloc_count + 300 < mu_in_frame.malloc_count);
+
+            /* B-1c: Interleaved Begin(in_frame=0) -> QJS_SetGCFrameMode(rt, 1) -> End()
+             * must preserve Frame 1's active in_frame == 1 rather than clobbering it to 0. */
+            assert(eval_int32(ctx,
+                              "globalThis.__old2 = Array.from({length: 600}, (_, i) => ({id: i, "
+                              "c: {v: i}})); 1;",
+                              "qjt_1217_06_old2.js") == 1);
+            JS_RunGC(rt);
+            QJS_BeginStartupGCWindow(rt, 8u * 1024u * 1024u);
+            QJS_SetGCFrameMode(rt, 1);  /* Frame 1 begins while startup window is open */
+            QJS_EndStartupGCWindow(rt); /* Startup window ends mid-Frame 1: must keep in_frame=1 */
+
+            JS_ComputeMemoryUsage(rt, &mu_before);
+            assert(eval_int32(ctx, "globalThis.__old2 = null; 1;", "qjt_1217_06_drop2.js") == 1);
             JS_ComputeMemoryUsage(rt, &mu_in_frame);
             assert(mu_in_frame.malloc_count + 300 > mu_before.malloc_count);
 

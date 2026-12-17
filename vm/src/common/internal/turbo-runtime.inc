@@ -454,6 +454,11 @@ JS_EXTERN void QJS_SetGCFrameMode(JSRuntime *rt, int in_frame)
     if (!rt)
         return;
 #ifdef QJS_HYBRID_GC_OVERLAY
+    if (rt->startup_gc_window_depth > 0) {
+        if (!in_frame || (rt->hybrid_gc_mode & JS_HYBRID_MODE_PARTIAL))
+            rt->startup_gc_prev_in_frame = in_frame ? 1u : 0u;
+        return;
+    }
     if (in_frame && !(rt->hybrid_gc_mode & JS_HYBRID_MODE_PARTIAL))
         return;
     rt->hybrid_gc_in_frame = in_frame ? 1u : 0u;
