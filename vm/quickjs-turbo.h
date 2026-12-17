@@ -32,6 +32,27 @@ typedef enum QJSTurboBackend {
     QJS_TURBO_BACKEND_WASM32_TURBO = 7,
 } QJSTurboBackend;
 
+/* Optional bitmask flags for QJSTurboOptions.flags (0 = leave setting unchanged).
+ * Fast value pools (QJSFastValuePools, warm empty-arena retention, and pre-sized
+ * string/array/JSON buffers) default to ON for JS_NewRuntime() and OFF for
+ * JS_NewRuntime2() custom allocators (preserving strict OOM/accounting harnesses).
+ * At most one QJS_TURBO_OPT_FAST_POOLS_* bit may be set in a single call:
+ *   - QJS_TURBO_OPT_FAST_POOLS_ON:      enable fast pools even on JS_NewRuntime2()
+ *                                       custom allocators (e.g. snmalloc, mimalloc,
+ *                                       jemalloc). Never invokes glibc malloc_trim(0)
+ *                                       on custom allocators.
+ *   - QJS_TURBO_OPT_FAST_POOLS_OFF:     disable fast pools (drains cached pool
+ *                                       entries when toggled on a live runtime).
+ *   - QJS_TURBO_OPT_FAST_POOLS_DEFAULT: reset process default policy (in
+ *                                       QJS_SetTurboDefaults) or restore the
+ *                                       runtime's allocator-native default (in
+ *                                       JS_SetRuntimeTurboOptions). */
+#define QJS_TURBO_OPT_FAST_POOLS_ON (1u << 0)
+#define QJS_TURBO_OPT_FAST_POOLS_OFF (1u << 1)
+#define QJS_TURBO_OPT_FAST_POOLS_DEFAULT (1u << 2)
+#define QJS_TURBO_OPT_VALID_MASK                                                                   \
+    (QJS_TURBO_OPT_FAST_POOLS_ON | QJS_TURBO_OPT_FAST_POOLS_OFF | QJS_TURBO_OPT_FAST_POOLS_DEFAULT)
+
 typedef struct QJSTurboOptions {
     uint32_t struct_size;       /* sizeof(QJSTurboOptions) or 0 */
     int32_t own_bytecode_tail;  /* QJS_TURBO_DEFAULT(-1), OFF(0 = PIC-only), ON(1) */
@@ -40,7 +61,8 @@ typedef struct QJSTurboOptions {
     int32_t frame_backend;      /* QJS_TURBO_DEFAULT(-1), OFF(0 = C VM), ON(1 = native if built) */
     int32_t hybrid_gc;          /* QJS_TURBO_DEFAULT(-1), OFF(0), ON(1) */
     int32_t binding_cell;       /* QJS_TURBO_DEFAULT(-1), OFF(0), ON(1) */
-    uint32_t reserved[4];
+    uint32_t flags;             /* bitmask of QJS_TURBO_OPT_* (0 = leave unchanged) */
+    uint32_t reserved[3];
 } QJSTurboOptions;
 
 typedef struct QJSTurboInfo {
@@ -59,9 +81,10 @@ typedef struct QJSTurboInfo {
     uint8_t
         property_ic_enabled; /* 1 if property_ic active for rt (or process default if rt==NULL) */
     uint8_t hybrid_gc_compiled; /* 1 if QJS_HYBRID_GC compiled in */
-    uint8_t pregenerated_asm;   /* 1 if built from pre-generated assembly */
-    uint8_t reserved_flags;
-    uint32_t property_ic_warmup;     /* effective warmup threshold (0 = eager) */
+    uint8_t pregenerated_asm; /* 1 if built from pre-generated assembly */
+    uint8_t
+        fast_value_pools_enabled; /* 1 if fast value pools enabled for rt (or default if rt==NULL) */
+    uint32_t property_ic_warmup;  /* effective warmup threshold (0 = eager) */
     uint32_t property_ic_slab_count; /* live IC slabs in rt (0 if rt==NULL) */
     uint32_t reserved_u32;
     size_t property_ic_bytes; /* live bytes in IC slabs + secondary arrays in rt */
@@ -78,10 +101,10 @@ static inline void QJS_TurboOptionsInit(QJSTurboOptions *opts)
     opts->frame_backend = QJS_TURBO_DEFAULT;
     opts->hybrid_gc = QJS_TURBO_DEFAULT;
     opts->binding_cell = QJS_TURBO_DEFAULT;
+    opts->flags = 0;
     opts->reserved[0] = 0;
     opts->reserved[1] = 0;
     opts->reserved[2] = 0;
-    opts->reserved[3] = 0;
 }
 
 /* Write (source_len, source_offset) relative to the runtime's immutable source
@@ -129,7 +152,7 @@ JS_EXTERN int QJS_SetTurboDefaults(const QJSTurboOptions *opts);
 JS_EXTERN void QJS_GetTurboDefaults(QJSTurboOptions *opts);
 
 /* Configure per-runtime turbo options (property_ic, property_ic_warmup, frame_backend,
- * hybrid_gc, binding_cell). Process-wide own_bytecode_tail must be left as
+ * hybrid_gc, binding_cell, flags). Process-wide own_bytecode_tail must be left as
  * QJS_TURBO_DEFAULT here and configured via QJS_SetTurboDefaults().
  * Note on hot-toggling binding_cell: ON->OFF invalidates cached cells immediately and
  * OFF->ON re-learns global read sites on subsequent calls; however, already-warmed global

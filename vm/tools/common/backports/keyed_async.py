@@ -388,7 +388,7 @@ def value_fast_paths(text):
     text = replace_exact_lines(
         text,
         "    void *libc_opaque;\n    JSRuntimeFinalizerState *finalizers;\n};",
-        "    void *libc_opaque;\n    JSRuntimeFinalizerState *finalizers; uint8_t fast_pool_ok; struct QJSFastValuePools *fast_pools; struct QJSSharedSource *shared_source_list, *shared_source_root; const char *compile_input_start, *compile_input_end, *compile_source_base; struct QJSSharedSource *compile_source_owner;\n}; typedef struct QJSFastValuePools { struct JSBigInt *bigint_pool[19][8]; uint8_t bigint_count[19]; JSString *small_int_strings[90]; JSString *ascii_chars[128]; void *job2_pool[16]; uint8_t job2_count; void *promise_data_pool[16]; uint8_t promise_data_count; void *reaction_pool[16]; uint8_t reaction_count; JSShape *iter_result_shape; JSShape *dyn_trans_shapes[256]; uint32_t dyn_trans_cursor; } QJSFastValuePools;",
+        "    void *libc_opaque;\n    JSRuntimeFinalizerState *finalizers; uint8_t fast_pool_ok; uint8_t default_libc_alloc; struct QJSFastValuePools *fast_pools; struct QJSSharedSource *shared_source_list, *shared_source_root; const char *compile_input_start, *compile_input_end, *compile_source_base; struct QJSSharedSource *compile_source_owner;\n}; extern int qjs_turbo_default_fast_value_pools(void); typedef struct QJSFastValuePools { struct JSBigInt *bigint_pool[19][8]; uint8_t bigint_count[19]; JSString *small_int_strings[90]; JSString *ascii_chars[128]; void *job2_pool[16]; uint8_t job2_count; void *promise_data_pool[16]; uint8_t promise_data_count; void *reaction_pool[16]; uint8_t reaction_count; JSShape *iter_result_shape; JSShape *dyn_trans_shapes[256]; uint32_t dyn_trans_cursor; } QJSFastValuePools;",
     )
     text = replace_exact_lines(
         text,
@@ -415,8 +415,13 @@ def value_fast_paths(text):
     )
     text = replace_exact_lines(
         text,
+        "    rt->current_exception = JS_UNINITIALIZED;\n\n    return rt;",
+        "    rt->current_exception = JS_UNINITIALIZED;\n    if (qjs_turbo_default_fast_value_pools() == 1) rt->fast_pool_ok = 1;\n    return rt;",
+    )
+    text = replace_exact_lines(
+        text,
         "JSRuntime *JS_NewRuntime(void)\n{\n    return JS_NewRuntime2(&def_malloc_funcs, NULL);\n}",
-        "JSRuntime *JS_NewRuntime(void)\n{\n    JSRuntime *rt = JS_NewRuntime2(&def_malloc_funcs, NULL); if (rt) rt->fast_pool_ok = 1; return rt;\n}",
+        "JSRuntime *JS_NewRuntime(void)\n{\n    JSRuntime *rt = JS_NewRuntime2(&def_malloc_funcs, NULL); if (rt) { rt->default_libc_alloc = 1; rt->fast_pool_ok = (qjs_turbo_default_fast_value_pools() == 0) ? 0 : 1; } return rt;\n}",
     )
     text = replace_exact_lines(
         text,
@@ -1258,7 +1263,7 @@ def shared_source_and_compile_trim(text):
         "    }",
         "    ctx->rt->compile_input_start = _prev_is; ctx->rt->compile_input_end = _prev_ie;\n"
         "#if defined(__GLIBC__)\n"
-        "    if (unlikely(input_len >= 65536 && ctx->rt->fast_pool_ok && ctx->rt->malloc_state.malloc_size >= _prev_ms + 65536)) { extern int malloc_trim(size_t); malloc_trim(0); }\n"
+        "    if (unlikely(input_len >= 65536 && ctx->rt->default_libc_alloc && ctx->rt->malloc_state.malloc_size >= _prev_ms + 65536)) { extern int malloc_trim(size_t); malloc_trim(0); }\n"
         "#endif\n"
         "    if (m) { m->func_obj = fun_obj; if (js_resolve_module(ctx, m) < 0) goto fail1; fun_obj = JS_NewModuleValue(ctx, m); }",
     )

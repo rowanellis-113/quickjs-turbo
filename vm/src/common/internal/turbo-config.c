@@ -44,6 +44,7 @@ static QJS_TURBO_ATOMIC_I32 g_property_ic_warmup = -1;
 static QJS_TURBO_ATOMIC_I32 g_frame_backend = QJS_TURBO_DEFAULT;
 static QJS_TURBO_ATOMIC_I32 g_hybrid_gc = QJS_TURBO_DEFAULT;
 static QJS_TURBO_ATOMIC_I32 g_binding_cell = QJS_TURBO_DEFAULT;
+static QJS_TURBO_ATOMIC_I32 g_fast_value_pools = QJS_TURBO_DEFAULT;
 static QJS_TURBO_ATOMIC_U32 g_runtime_mega_serial = 0;
 #if defined(__STDC_NO_ATOMICS__) && !defined(_WIN32) && !defined(__GNUC__) && !defined(__clang__)
 static pthread_mutex_t g_runtime_mega_serial_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -66,6 +67,16 @@ void qjs_turbo_register_own_bytecode_hooks(qjs_turbo_tail_apply_fn apply_fn,
 static int valid_tristate(int32_t v)
 {
     return v == QJS_TURBO_DEFAULT || v == QJS_TURBO_OFF || v == QJS_TURBO_ON;
+}
+
+static int valid_options_flags(uint32_t flags)
+{
+    uint32_t fp_bits = flags & QJS_TURBO_OPT_VALID_MASK;
+    if ((flags & ~QJS_TURBO_OPT_VALID_MASK) != 0u)
+        return 0;
+    if ((fp_bits & (fp_bits - 1u)) != 0u)
+        return 0;
+    return 1;
 }
 
 int qjs_turbo_own_bytecode_tail_disabled(void)
@@ -147,6 +158,18 @@ int qjs_turbo_default_binding_cell_disabled(void)
     return getenv("QJS_DISABLE_FRAME_BINDING_CELL") != NULL;
 }
 
+int qjs_turbo_default_fast_value_pools(void)
+{
+    int32_t v = QJS_TURBO_LOAD_I32(&g_fast_value_pools);
+    if (v == QJS_TURBO_OFF || v == QJS_TURBO_ON)
+        return v;
+    if (getenv("QJS_DISABLE_FAST_VALUE_POOLS") != NULL)
+        return QJS_TURBO_OFF;
+    if (getenv("QJS_ENABLE_CUSTOM_ALLOC_FAST_POOLS") != NULL)
+        return QJS_TURBO_ON;
+    return QJS_TURBO_DEFAULT;
+}
+
 JS_EXTERN int QJS_SetTurboDefaults(const QJSTurboOptions *opts)
 {
     if (!opts)
@@ -155,7 +178,8 @@ JS_EXTERN int QJS_SetTurboDefaults(const QJSTurboOptions *opts)
         return -1;
     if (!valid_tristate(opts->own_bytecode_tail) || !valid_tristate(opts->property_ic) ||
         !valid_tristate(opts->frame_backend) || !valid_tristate(opts->hybrid_gc) ||
-        !valid_tristate(opts->binding_cell) || opts->property_ic_warmup < QJS_TURBO_DEFAULT)
+        !valid_tristate(opts->binding_cell) || opts->property_ic_warmup < QJS_TURBO_DEFAULT ||
+        !valid_options_flags(opts->flags))
         return -1;
 
     if (opts->own_bytecode_tail != QJS_TURBO_DEFAULT) {
@@ -179,11 +203,18 @@ JS_EXTERN int QJS_SetTurboDefaults(const QJSTurboOptions *opts)
         QJS_TURBO_STORE_I32(&g_hybrid_gc, opts->hybrid_gc);
     if (opts->binding_cell != QJS_TURBO_DEFAULT)
         QJS_TURBO_STORE_I32(&g_binding_cell, opts->binding_cell);
+    if (opts->flags & QJS_TURBO_OPT_FAST_POOLS_ON)
+        QJS_TURBO_STORE_I32(&g_fast_value_pools, QJS_TURBO_ON);
+    else if (opts->flags & QJS_TURBO_OPT_FAST_POOLS_OFF)
+        QJS_TURBO_STORE_I32(&g_fast_value_pools, QJS_TURBO_OFF);
+    else if (opts->flags & QJS_TURBO_OPT_FAST_POOLS_DEFAULT)
+        QJS_TURBO_STORE_I32(&g_fast_value_pools, QJS_TURBO_DEFAULT);
     return 0;
 }
 
 JS_EXTERN void QJS_GetTurboDefaults(QJSTurboOptions *opts)
 {
+    int32_t fp;
     if (!opts)
         return;
     QJS_TurboOptionsInit(opts);
@@ -193,6 +224,11 @@ JS_EXTERN void QJS_GetTurboDefaults(QJSTurboOptions *opts)
     opts->frame_backend = QJS_TURBO_LOAD_I32(&g_frame_backend);
     opts->hybrid_gc = QJS_TURBO_LOAD_I32(&g_hybrid_gc);
     opts->binding_cell = QJS_TURBO_LOAD_I32(&g_binding_cell);
+    fp = QJS_TURBO_LOAD_I32(&g_fast_value_pools);
+    if (fp == QJS_TURBO_ON)
+        opts->flags |= QJS_TURBO_OPT_FAST_POOLS_ON;
+    else if (fp == QJS_TURBO_OFF)
+        opts->flags |= QJS_TURBO_OPT_FAST_POOLS_OFF;
 }
 
 JS_EXTERN int QJS_DebugIsSupported(void)
@@ -318,6 +354,13 @@ JS_EXTERN int JS_SetRuntimeTurboOptions(JSRuntime *rt, const QJSTurboOptions *op
     if (!rt || !opts)
         return -1;
     if (opts->struct_size != 0 && opts->struct_size != sizeof(*opts))
+        return -1;
+    if (!valid_tristate(opts->own_bytecode_tail) || !valid_tristate(opts->property_ic) ||
+        !valid_tristate(opts->frame_backend) || !valid_tristate(opts->hybrid_gc) ||
+        !valid_tristate(opts->binding_cell) || opts->property_ic_warmup < QJS_TURBO_DEFAULT ||
+        !valid_options_flags(opts->flags))
+        return -1;
+    if (opts->own_bytecode_tail != QJS_TURBO_DEFAULT)
         return -1;
     return 0;
 }

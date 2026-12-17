@@ -16,8 +16,19 @@ static int qjs_turbo_valid_tristate_rt(int32_t v)
     return v == QJS_TURBO_DEFAULT || v == QJS_TURBO_OFF || v == QJS_TURBO_ON;
 }
 
+static int qjs_turbo_valid_flags_rt(uint32_t flags)
+{
+    uint32_t fp_bits = flags & QJS_TURBO_OPT_VALID_MASK;
+    if ((flags & ~QJS_TURBO_OPT_VALID_MASK) != 0u)
+        return 0;
+    if ((fp_bits & (fp_bits - 1u)) != 0u)
+        return 0;
+    return 1;
+}
+
 JS_EXTERN int JS_SetRuntimeTurboOptions(JSRuntime *rt, const QJSTurboOptions *opts)
 {
+    uint32_t fp_flag;
     if (!rt || !opts)
         return -1;
     if (opts->struct_size != 0 && opts->struct_size != sizeof(*opts))
@@ -27,11 +38,20 @@ JS_EXTERN int JS_SetRuntimeTurboOptions(JSRuntime *rt, const QJSTurboOptions *op
         !qjs_turbo_valid_tristate_rt(opts->frame_backend) ||
         !qjs_turbo_valid_tristate_rt(opts->hybrid_gc) ||
         !qjs_turbo_valid_tristate_rt(opts->binding_cell) ||
-        opts->property_ic_warmup < QJS_TURBO_DEFAULT)
+        opts->property_ic_warmup < QJS_TURBO_DEFAULT || !qjs_turbo_valid_flags_rt(opts->flags))
         return -1;
 
     if (opts->own_bytecode_tail != QJS_TURBO_DEFAULT)
         return -1; /* Process-wide allocator option; configure via QJS_SetTurboDefaults(). */
+    fp_flag = opts->flags & QJS_TURBO_OPT_VALID_MASK;
+    if (fp_flag != 0u &&
+        (rt->gc_phase != JS_GC_PHASE_NONE || rt->in_free
+#ifdef QJS_HYBRID_GC_OVERLAY
+         || rt->hybrid_draining_deferred
+#endif
+         )) {
+        return -1;
+    }
 #ifdef QJS_HYBRID_GC_OVERLAY
     if ((opts->hybrid_gc == QJS_TURBO_OFF || opts->hybrid_gc == QJS_TURBO_ON) &&
         (rt->gc_phase != JS_GC_PHASE_NONE || rt->in_free || rt->hybrid_draining_deferred)) {
@@ -102,6 +122,22 @@ JS_EXTERN int JS_SetRuntimeTurboOptions(JSRuntime *rt, const QJSTurboOptions *op
         rt->drc_ok = 1;
     }
 #endif
+
+    if (fp_flag == QJS_TURBO_OPT_FAST_POOLS_ON) {
+        if (!rt->fast_pool_ok)
+            rt->fast_pool_ok = 1;
+    } else if (fp_flag == QJS_TURBO_OPT_FAST_POOLS_OFF) {
+        rt->fast_pool_ok = 0;
+        qjs_runtime_drain_fast_pools(rt);
+    } else if (fp_flag == QJS_TURBO_OPT_FAST_POOLS_DEFAULT) {
+        if (rt->default_libc_alloc) {
+            if (!rt->fast_pool_ok)
+                rt->fast_pool_ok = 1;
+        } else {
+            rt->fast_pool_ok = 0;
+            qjs_runtime_drain_fast_pools(rt);
+        }
+    }
 
     return 0;
 }
@@ -187,6 +223,11 @@ JS_EXTERN int QJS_GetTurboInfo(JSRuntime *rt, QJSTurboInfo *info)
     local.hybrid_gc_compiled = 1u;
 #endif
     local.pregenerated_asm = (QJS_TURBO_PREGEN_ASM != 0) ? 1u : 0u;
+    if (rt)
+        local.fast_value_pools_enabled = (rt->fast_pool_ok != 0) ? 1u : 0u;
+    else
+        local.fast_value_pools_enabled =
+            (qjs_turbo_default_fast_value_pools() != QJS_TURBO_OFF) ? 1u : 0u;
     memcpy(info, &local, copy_size);
     return 0;
 }
