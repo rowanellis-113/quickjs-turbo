@@ -103,9 +103,8 @@ static inline void js_hybrid_free_rt_fast(JSRuntime *rt, void *ptr)
                 (JSArena *)((uint8_t *)b - (size_t)block_size * block_idx - sizeof(JSArena));
             JSMallocState *s = &rt->malloc_state;
             if (likely(free_size <= s->malloc_size &&
-                       (ar->n_used_blocks > 1 ||
-                        (rt->fast_pool_ok && !s->malloc_limit &&
-                         ar->free_link.next == ar->free_link.prev)))) {
+                       (ar->n_used_blocks > 1 || (rt->fast_pool_ok && !s->malloc_limit &&
+                                                  ar->free_link.next == ar->free_link.prev)))) {
 #ifdef QJS_DEBUGGER
                 qjs_debug_on_heap_entity_free(rt, ptr);
 #endif
