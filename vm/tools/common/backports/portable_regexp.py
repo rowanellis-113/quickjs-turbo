@@ -137,6 +137,24 @@ def apply_wire_source_offsets_and_inline_pc2line(body, preserve_lines=False):
             '        if (bc_get_leb128_int(s, &b->source_len) || b->source_len < 0) goto fail; if (has_source_offset) { uint32_t src_off = 0; size_t ro_len; if (b->source_len <= 0 || !ctx->rt->ro_source_base || bc_get_leb128(s, &src_off)) { if (!JS_HasException(ctx)) JS_ThrowSyntaxError(ctx, "invalid immutable source offset"); goto fail; } ro_len = (size_t)(ctx->rt->ro_source_end - ctx->rt->ro_source_base); if ((size_t)src_off > ro_len || (size_t)b->source_len > ro_len - (size_t)src_off) { JS_ThrowSyntaxError(ctx, "immutable source offset out of range"); goto fail; } b->source = (char *)(ctx->rt->ro_source_base + src_off); } else if (b->source_len) {',
             "JS_ReadFunctionTag debug tail (4-space)",
         ),
+        (
+            "    for(i = 0; i < prop_count; i++) {\n"
+            "        if (bc_get_atom(s, &atom))\n"
+            "            goto fail;",
+            "    for(i = 0; i < prop_count; i++) {\n"
+            '        if (bc_get_atom(s, &atom) || (unlikely(atom == JS_ATOM_NULL) && (JS_ThrowSyntaxError(ctx, "invalid property atom"), 1)))\n'
+            "            goto fail;",
+            "JS_ReadObjectTag reject JS_ATOM_NULL property key",
+        ),
+        (
+            "    m->func_obj = JS_ReadObjectRec(s);\n"
+            "    if (JS_IsException(m->func_obj))\n"
+            "        goto fail;",
+            "    m->func_obj = JS_ReadObjectRec(s);\n"
+            '    if (JS_IsException(m->func_obj) || (unlikely(JS_VALUE_GET_TAG(m->func_obj) != JS_TAG_FUNCTION_BYTECODE) && (JS_ThrowSyntaxError(ctx, "invalid module function bytecode"), 1)))\n'
+            "        goto fail;",
+            "JS_ReadModule require JS_TAG_FUNCTION_BYTECODE func_obj",
+        ),
     ]
     # Handle both wire.c (4-space indent in JS_ReadFunctionTag debug block + size_t overflow check)
     # and raw quickjs.c (8-space indent when portable_regexp=OFF).
