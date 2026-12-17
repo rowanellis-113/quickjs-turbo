@@ -8,6 +8,7 @@
 #include <cassert>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 namespace {
@@ -30,6 +31,13 @@ JSValue relay_callback(JSContext *ctx, JSValueConst this_val, int argc, JSValueC
     (void)this_val;
     assert(argc == 2);
     return JS_Call(ctx, argv[0], JS_UNDEFINED, 1, argv + 1);
+}
+
+void release_qbc(void *opaque, const uint8_t *buf, size_t len)
+{
+    (void)buf;
+    (void)len;
+    std::free(opaque);
 }
 
 class ScopedRuntime {
@@ -185,7 +193,13 @@ int main()
         assert(qbc_buf != nullptr && qbc_len > 0);
         JS_FreeValue(ctx.get(), compiled);
 
-        JSValue lazy_root = QJS_ReadLazyBytecode(ctx.get(), qbc_buf, qbc_len, nullptr, nullptr, 0);
+        uint8_t *qbc_owned = static_cast<uint8_t *>(std::malloc(qbc_len));
+        assert(qbc_owned != nullptr);
+        std::memcpy(qbc_owned, qbc_buf, qbc_len);
+        js_free(ctx.get(), qbc_buf);
+
+        JSValue lazy_root =
+            QJS_ReadLazyBytecode(ctx.get(), qbc_owned, qbc_len, release_qbc, qbc_owned, 0);
         assert(!JS_IsException(lazy_root));
         JSValue lazy_res = JS_EvalFunction(ctx.get(), lazy_root);
         assert(!JS_IsException(lazy_res));
@@ -193,7 +207,6 @@ int main()
         assert(JS_ToInt32(ctx.get(), &lazy_out, lazy_res) == 0 && lazy_out == 42);
         JS_FreeValue(ctx.get(), lazy_res);
         JS_RunGC(rt.get());
-        js_free(ctx.get(), qbc_buf);
     }
 
     JS_RunGC(rt.get());

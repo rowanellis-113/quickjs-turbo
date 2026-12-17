@@ -20,7 +20,7 @@ JS_SetInterruptHandler(rt, my_timeout_cb, &deadline);
 ```
 
 - **High-density / idle worker reclamation**: Call `JS_PurgePropertyIC(rt)` (or configure `QJS_SetTurboDefaults()` with `own_bytecode_tail = QJS_TURBO_OFF` and `property_ic_warmup = 16`) to minimize per-worker memory across hundreds of concurrent runtimes.
-- **Dynamic code-generation lock & hard-unwind hygiene**: For untrusted JS sandboxes that prohibit runtime code generation, call `QJS_SetAllowDynamicCode(ctx, false)` to reject `eval`, `Function`, and async/generator constructors with `EvalError`. After catching an OOM/interrupt unwind from `JS_Eval` or `JS_Call`, inspect `JS_IsHardUnwindActive(rt)` / clear via `JS_ConsumeHardUnwindException(ctx)` before reusing the runtime.
+- **Dynamic code-generation lock & hard-unwind hygiene**: For untrusted JS sandboxes that prohibit runtime code generation, call `QJS_SetAllowDynamicCode(ctx, false)` to reject `eval`, `Function`, and async/generator constructors with `EvalError`. After catching an OOM/interrupt unwind from `JS_Eval` or `JS_Call`, inspect `JS_IsHardUnwindActive(rt)` / clear via `JS_ConsumeHardUnwindException(ctx, &diag)` before reusing the runtime.
 
 ---
 
