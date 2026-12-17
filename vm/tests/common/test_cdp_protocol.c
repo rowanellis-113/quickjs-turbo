@@ -4412,12 +4412,14 @@ static void test_audit_2026_12_15_regressions(void)
     }
 }
 
-/* P2-1: CDP Debugger.setBreakpointByUrl before lazy materialization + Profiler.start/stop
- * CPU sampling across freshly materialized QBC v2 closures with QJS_SetImmutableSource. */
-static void test_lazy_qbc_v2_cdp_breakpoint_and_profiler(void)
+/* P2-1: CDP Debugger pause inside freshly materialized QBC v2 closure (debugger; statement) +
+ * Profiler.start/stop CPU sampling across freshly materialized QBC v2 closures with
+ * QJS_SetImmutableSource. (Note: deserialized .qbc / QBC v2 scriptParsed & deferred
+ * setBreakpointByUrl binding is tracked separately; see test_debugger_bytecode.py.) */
+static void test_lazy_qbc_v2_cdp_debugger_and_profiler(void)
 {
     static const char kLazyCdpSrc[] =
-        "function coldBpTarget(x) {\n"
+        "function coldDbgTarget(x) {\n"
         "  debugger;\n"
         "  return x + 22;\n"
         "}\n"
@@ -4427,7 +4429,7 @@ static void test_lazy_qbc_v2_cdp_breakpoint_and_profiler(void)
         "  for (let i = 0; i < 10000; i++) acc = (acc + i) | 0;\n"
         "  return acc;\n"
         "}\n"
-        "globalThis.__coldBp = coldBpTarget;\n"
+        "globalThis.__coldDbg = coldDbgTarget;\n"
         "globalThis.__coldProf = coldProfileTarget;\n"
         "1;\n";
 
@@ -4477,7 +4479,7 @@ static void test_lazy_qbc_v2_cdp_breakpoint_and_profiler(void)
         "{\"id\":3,\"method\":\"Profiler.setSamplingInterval\",\"params\":{\"interval\":200}}");
     CHECK(resp && strstr(resp, "\"result\":{}") != NULL, "T16-QBC2 setSamplingInterval");
 
-    /* Load QBC v2 root; coldBpTarget & coldProfileTarget remain unmaterialized stubs. */
+    /* Load QBC v2 root; coldDbgTarget & coldProfileTarget remain unmaterialized stubs. */
     {
         JSValue root = QJS_ReadLazyBytecode(ctx, owned_qbc, qbc_len, NULL, NULL, 0);
         CHECK(!JS_IsException(root), "T16-QBC2 QJS_ReadLazyBytecode");
@@ -4486,30 +4488,24 @@ static void test_lazy_qbc_v2_cdp_breakpoint_and_profiler(void)
         JS_FreeValue(ctx, r);
     }
 
-    /* Set URL breakpoint BEFORE coldBpTarget is materialized, and start CPU Profiler. */
-    resp = dispatch_and_get(s, &h, 4,
-                            "{\"id\":4,\"method\":\"Debugger.setBreakpointByUrl\","
-                            "\"params\":{\"url\":\"lazy_cdp_bundle.js\",\"lineNumber\":2}}");
-    CHECK(resp && strstr(resp, "\"breakpointId\":\"bp:") != NULL,
-          "T16-QBC2 setBreakpointByUrl before materialization succeeds cleanly");
-
-    resp = dispatch_and_get(s, &h, 5, "{\"id\":5,\"method\":\"Profiler.start\"}");
+    resp = dispatch_and_get(s, &h, 4, "{\"id\":4,\"method\":\"Profiler.start\"}");
     CHECK(resp && strstr(resp, "\"result\":{}") != NULL, "T16-QBC2 Profiler.start");
 
-    /* Trigger first call to coldBpTarget (materializes + pauses inside coldBpTarget). */
+    /* Trigger first call to coldDbgTarget (materializes + pauses at debugger; inside coldDbgTarget). */
     harness_clear_msgs(&h);
     {
-        JSValue r = eval_ok(ctx, "__coldBp(20);", "t16_call_bp.js");
+        JSValue r = eval_ok(ctx, "__coldDbg(20);", "t16_call_dbg.js");
         int32_t v = 0;
-        CHECK(JS_ToInt32(ctx, &v, r) == 0 && v == 42, "T16-QBC2 coldBpTarget(20) == 42");
+        CHECK(JS_ToInt32(ctx, &v, r) == 0 && v == 42, "T16-QBC2 coldDbgTarget(20) == 42");
         JS_FreeValue(ctx, r);
     }
-    CHECK(harness_count_events(&h, "Debugger.paused") >= 1,
-          "T16-QBC2 paused inside freshly materialized coldBpTarget");
+    CHECK(harness_count_events(&h, "Debugger.paused") == 1,
+          "T16-QBC2 paused once at debugger; inside freshly materialized coldDbgTarget");
     {
         const char *paused_ev = harness_find_event(&h, "Debugger.paused");
-        CHECK(paused_ev && strstr(paused_ev, "\"functionName\":\"coldBpTarget\"") != NULL,
-              "T16-QBC2 paused frame carries coldBpTarget functionName");
+        CHECK(paused_ev && strstr(paused_ev, "\"functionName\":\"coldDbgTarget\"") != NULL &&
+                  strstr(paused_ev, "\"reason\":\"debugCommand\"") != NULL,
+              "T16-QBC2 paused frame carries coldDbgTarget functionName + debugCommand reason");
     }
 
     /* Trigger CPU sample inside freshly materialized coldProfileTarget. */
@@ -4529,7 +4525,7 @@ static void test_lazy_qbc_v2_cdp_breakpoint_and_profiler(void)
         QJS_DebugReleaseSignal(sig);
     }
 
-    resp = dispatch_and_get(s, &h, 6, "{\"id\":6,\"method\":\"Profiler.stop\"}");
+    resp = dispatch_and_get(s, &h, 5, "{\"id\":5,\"method\":\"Profiler.stop\"}");
     CHECK(resp && strstr(resp, "\"profile\":{") != NULL &&
               strstr(resp, "\"coldProfileTarget\"") != NULL &&
               strstr(resp, "\"positionTicks\"") != NULL,
@@ -4560,7 +4556,7 @@ int main(void)
     test_audit_2026_12_12_regressions();
     test_audit_2026_12_14_regressions();
     test_audit_2026_12_15_regressions();
-    test_lazy_qbc_v2_cdp_breakpoint_and_profiler();
+    test_lazy_qbc_v2_cdp_debugger_and_profiler();
 #if !defined(__EMSCRIPTEN__) && !defined(__wasi__)
     test_loopback_http_and_ws_server();
     test_audit_m2_server_regressions();

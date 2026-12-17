@@ -71,7 +71,7 @@ jobs:
             "${{ matrix.source }}" build/libfuzzer/libqjs.a -lm -lpthread \
             -o "build/libfuzzer/${{ matrix.target }}"
           if [ "${{ matrix.target }}" = "fuzz_bytecode_read" ]; then
-            clang -O1 -g -fsanitize=address,undefined -DQJS_FUZZ_STANDALONE -I. -Ivm \
+            clang -O1 -g -fsanitize=fuzzer-no-link,address,undefined -DQJS_FUZZ_STANDALONE -I. -Ivm \
               "${{ matrix.source }}" build/libfuzzer/libqjs.a -lm -lpthread \
               -o build/libfuzzer/fuzz_bytecode_read_seedgen
           fi

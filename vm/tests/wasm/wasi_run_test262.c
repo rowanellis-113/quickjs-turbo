@@ -3,10 +3,28 @@
  * js_cond_t. When built with WASI threads (-pthread / wasi-sdk-p1-threads.cmake, _REENTRANT),
  * forward to real WASI pthreads; otherwise provide single-threaded stubs so -t 1 compiles. MIT. */
 #if defined(__wasi__)
+/* Pre-include standard & QuickJS headers BEFORE setting __TINYC__ so only run-test262.c's
+ * CC_IS_TCC check (line 54) sees __TINYC__=1, cleanly skipping Atomics=!tcc & Atomics.pause=!tcc
+ * since upstream quickjs.c omits CONFIG_ATOMICS under __wasi__. */
+#include <assert.h>
+#include <ctype.h>
+#include <dirent.h>
+#include <errno.h>
+#include <inttypes.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
 #include "cutils.h"
+#include "list.h"
+#include "quickjs-c-atomics.h"
+#include "quickjs-libc.h"
+#include "quickjs.h"
 #if defined(_REENTRANT)
 #include <pthread.h>
-#include <time.h>
 
 typedef pthread_mutex_t js_mutex_t;
 typedef pthread_cond_t js_cond_t;
@@ -184,6 +202,9 @@ static inline int js_thread_join(js_thread_t thrd)
     (void)thrd;
     return 0;
 }
+#endif
+#ifndef __TINYC__
+#define __TINYC__ 1
 #endif
 #endif
 

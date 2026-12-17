@@ -400,36 +400,40 @@ JS_EXTERN int QJS_GetTurboInfo(JSRuntime *rt, QJSTurboInfo *info)
 
 JS_EXTERN int QJS_GetDateValue(JSContext *ctx, JSValueConst v, double *epoch_ms)
 {
-    JSValue global, date_ctor, date_proto, get_time, res;
-    double d;
+    uint8_t *bc;
+    size_t bc_len = 0;
+    JSValue num;
+    double d = 0.0;
+
     if (!ctx || !epoch_ms)
         return -1;
     if (!JS_IsDate(v)) {
         JS_ThrowTypeError(ctx, "not a Date object");
         return -1;
     }
-    global = JS_GetGlobalObject(ctx);
-    date_ctor = JS_GetPropertyStr(ctx, global, "Date");
-    JS_FreeValue(ctx, global);
-    if (JS_IsException(date_ctor))
+    /* Pure-C internal [[DateValue]] extraction via wire format without invoking any JS or
+     * user-overridable Date.prototype / globalThis.Date lookups:
+     * JS_WriteObject emits [BC_VERSION(1), csum(4), atom_count=0(1), BC_TAG_DATE(1), <Number>]. */
+    bc = JS_WriteObject(ctx, &bc_len, v, 0);
+    if (!bc)
         return -1;
-    date_proto = JS_GetPropertyStr(ctx, date_ctor, "prototype");
-    JS_FreeValue(ctx, date_ctor);
-    if (JS_IsException(date_proto))
-        return -1;
-    get_time = JS_GetPropertyStr(ctx, date_proto, "getTime");
-    JS_FreeValue(ctx, date_proto);
-    if (JS_IsException(get_time))
-        return -1;
-    res = JS_Call(ctx, get_time, v, 0, NULL);
-    JS_FreeValue(ctx, get_time);
-    if (JS_IsException(res))
-        return -1;
-    if (JS_ToFloat64(ctx, &d, res) < 0) {
-        JS_FreeValue(ctx, res);
+    if (bc_len < 8u || bc[5] != 0u) {
+        js_free(ctx, bc);
+        JS_ThrowTypeError(ctx, "not a Date object");
         return -1;
     }
-    JS_FreeValue(ctx, res);
+    memset(bc + 1, 0xFF, 4);
+    memmove(bc + 6, bc + 7, bc_len - 7u);
+    num = JS_ReadObject(ctx, bc, bc_len - 1u, 0);
+    js_free(ctx, bc);
+    if (JS_IsException(num))
+        return -1;
+    if (!JS_IsNumber(num) || JS_ToFloat64(ctx, &d, num) < 0) {
+        JS_FreeValue(ctx, num);
+        JS_ThrowTypeError(ctx, "not a Date object");
+        return -1;
+    }
+    JS_FreeValue(ctx, num);
     *epoch_ms = d;
     return 0;
 }
@@ -573,8 +577,10 @@ JS_EXTERN void QJS_SetImmutableSource(JSRuntime *rt, const char *base, size_t le
 
 JS_EXTERN void QJS_SetAllowDynamicCode(JSContext *ctx, bool allow)
 {
-    (void)ctx;
-    (void)allow;
+    if (ctx && !allow) {
+        (void)JS_ThrowInternalError(
+            ctx, "QJS_SetAllowDynamicCode(false) requires QJS_ENABLE_TURBO_CORE_OVERLAY=ON");
+    }
 }
 
 JS_EXTERN bool QJS_GetAllowDynamicCode(JSContext *ctx)

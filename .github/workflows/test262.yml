@@ -644,7 +644,7 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends cmake ninja-build python3 curl xz-utils
+          sudo apt-get install -y --no-install-recommends cmake ninja-build python3 curl xz-utils tzdata
           TOOLS_DIR="$RUNNER_TEMP/wasi-tools"
           mkdir -p "$TOOLS_DIR"
           curl -fsSL https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-34/wasi-sdk-34.0-x86_64-linux.tar.gz \
@@ -662,6 +662,7 @@ jobs:
             -DCMAKE_TOOLCHAIN_FILE="$WASI_SDK/share/cmake/wasi-sdk-p1-threads.cmake" \
             -DWASI_SDK_PREFIX="$WASI_SDK" \
             -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_EXE_LINKER_FLAGS="-Wl,--max-memory=2147483648" \
             -DQJS_BUILD_CLI=ON \
             -DQJS_FRAME_BUILD_TESTS=OFF
           cmake --build build/test262-wasi --target run-test262 --parallel 4
@@ -673,6 +674,7 @@ jobs:
             --emulator "-S" \
             --emulator "threads=y" \
             --emulator "--dir=." \
+            --emulator "--dir=/usr/share/zoneinfo" \
             --threads 4 \
             --expect-backend WASM32_TURBO \
             --name wasm32-wasi \

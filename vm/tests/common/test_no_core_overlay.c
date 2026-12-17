@@ -57,14 +57,45 @@ int main(void)
     /* 5: JS_PurgePropertyIC */
     (void)JS_PurgePropertyIC(rt);
 
-    /* 6: QJS_GetDateValue */
+    /* 6: QJS_GetDateValue (must read [[DateValue]] without invoking Date.prototype or globalThis.Date) */
     {
         JSValue dt = JS_Eval(ctx, "new Date(1700000000000)", 23, "<date>", JS_EVAL_TYPE_GLOBAL);
         CHECK(!JS_IsException(dt));
         double ms = 0.0;
         CHECK(QJS_GetDateValue(ctx, dt, &ms) == 0);
         CHECK(fabs(ms - 1700000000000.0) < 1.0);
+
+        /* Adversarial tamper: hijack Date.prototype.getTime AND delete globalThis.Date. */
+        static const char kTamper[] =
+            "Date.prototype.getTime = function() { throw new Error('hijack'); };"
+            "delete globalThis.Date;";
+        JSValue t = JS_Eval(ctx, kTamper, sizeof(kTamper) - 1, "<tamper>", JS_EVAL_TYPE_GLOBAL);
+        CHECK(!JS_IsException(t));
+        JS_FreeValue(ctx, t);
+
+        ms = -1.0;
+        CHECK(QJS_GetDateValue(ctx, dt, &ms) == 0);
+        CHECK(!JS_HasException(ctx));
+        CHECK(fabs(ms - 1700000000000.0) < 1.0);
         JS_FreeValue(ctx, dt);
+
+        JSValue dt_nan = JS_NewDate(ctx, NAN);
+        CHECK(!JS_IsException(dt_nan));
+        ms = 0.0;
+        CHECK(QJS_GetDateValue(ctx, dt_nan, &ms) == 0 && isnan(ms));
+        JS_FreeValue(ctx, dt_nan);
+
+        JSValue dt_zero = JS_NewDate(ctx, 0.0);
+        CHECK(!JS_IsException(dt_zero));
+        ms = 123.0;
+        CHECK(QJS_GetDateValue(ctx, dt_zero, &ms) == 0 && ms == 0.0);
+        JS_FreeValue(ctx, dt_zero);
+
+        JSValue dt_neg = JS_NewDate(ctx, -86400000.0);
+        CHECK(!JS_IsException(dt_neg));
+        ms = 0.0;
+        CHECK(QJS_GetDateValue(ctx, dt_neg, &ms) == 0 && fabs(ms - (-86400000.0)) < 1.0);
+        JS_FreeValue(ctx, dt_neg);
 
         JSValue not_dt = JS_NewInt32(ctx, 7);
         CHECK(QJS_GetDateValue(ctx, not_dt, &ms) < 0);
@@ -128,7 +159,25 @@ int main(void)
     /* 16-17: QJS_SetAllowDynamicCode / QJS_GetAllowDynamicCode */
     CHECK(QJS_GetAllowDynamicCode(ctx) == true);
     QJS_SetAllowDynamicCode(ctx, true);
+    CHECK(!JS_HasException(ctx));
     CHECK(QJS_GetAllowDynamicCode(ctx) == true);
+    QJS_SetAllowDynamicCode(ctx, false);
+#if defined(QJS_TEST_HAS_CORE_OVERLAY) && !QJS_TEST_HAS_CORE_OVERLAY
+    CHECK(JS_HasException(ctx));
+    CHECK(QJS_GetAllowDynamicCode(ctx) == true);
+    {
+        JSValue exc = JS_GetException(ctx);
+        const char *emsg = JS_ToCString(ctx, exc);
+        CHECK(emsg != NULL && strstr(emsg, "InternalError") != NULL);
+        JS_FreeCString(ctx, emsg);
+        JS_FreeValue(ctx, exc);
+    }
+#else
+    CHECK(!JS_HasException(ctx));
+    CHECK(QJS_GetAllowDynamicCode(ctx) == false);
+    QJS_SetAllowDynamicCode(ctx, true);
+    CHECK(QJS_GetAllowDynamicCode(ctx) == true);
+#endif
 
     /* 18: QJS_GetErrorSourceLocation */
     {
