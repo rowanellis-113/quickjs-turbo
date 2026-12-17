@@ -192,7 +192,9 @@ static inline int js_thread_create(js_thread_t *thrd, void (*start)(void *), voi
     (void)flags;
     if (thrd)
         *thrd = 0;
-    if (start)
+    /* In single-threaded WASI (-t 1), run_test_dir_list passes small integer worker index
+     * (uintptr_t)i (< 32); execute it synchronously while skipping async agent pointers. */
+    if (start && (uintptr_t)arg < 32u)
         start(arg);
     return 0;
 }

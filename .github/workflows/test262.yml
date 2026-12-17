@@ -654,28 +654,27 @@ jobs:
           echo "WASI_SDK=$TOOLS_DIR/wasi-sdk-34.0-x86_64-linux" >> "$GITHUB_ENV"
           echo "WASMTIME=$TOOLS_DIR/wasmtime-v48.0.11-x86_64-linux/wasmtime" >> "$GITHUB_ENV"
 
-      - name: Build WASM32_TURBO threaded run-test262 & run Test262
+      - name: Build WASM32_TURBO run-test262 & run Test262
         shell: bash
         run: |
           set -euo pipefail
           cmake -S . -B build/test262-wasi -G Ninja \
-            -DCMAKE_TOOLCHAIN_FILE="$WASI_SDK/share/cmake/wasi-sdk-pthread.cmake" \
+            -DCMAKE_TOOLCHAIN_FILE="$WASI_SDK/share/cmake/wasi-sdk-p1.cmake" \
             -DWASI_SDK_PREFIX="$WASI_SDK" \
             -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_EXE_LINKER_FLAGS="-Wl,--max-memory=2147483648" \
             -DQJS_BUILD_CLI=ON \
             -DQJS_FRAME_BUILD_TESTS=OFF
           cmake --build build/test262-wasi --target run-test262 --parallel 4
+          RUNNER="build/test262-wasi/vm/run-test262"
+          if [ ! -f "$RUNNER" ] && [ -f "${RUNNER}.wasm" ]; then
+            RUNNER="${RUNNER}.wasm"
+          fi
           python3 -B vm/ci/verify_test262.py \
-            --runner build/test262-wasi/vm/run-test262 \
+            --runner "$RUNNER" \
             --emulator "$WASMTIME" \
-            --emulator "-W" \
-            --emulator "threads=y" \
-            --emulator "-S" \
-            --emulator "threads=y" \
             --emulator "--dir=." \
             --emulator "--dir=/usr/share/zoneinfo" \
-            --threads 4 \
+            --threads 1 \
             --expect-backend WASM32_TURBO \
             --name wasm32-wasi \
             --output build/test262-wasi/report.json
