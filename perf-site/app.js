@@ -966,7 +966,7 @@ function renderHistory() {
     <div class="inspector-kpis">
       <div class="mini-tile">
         <div class="mini-tile-name">V8-v7</div>
-        <div class="mini-tile-val" style="color:var(--accent-bright)">${current.v8Score.toLocaleString("en-US", { maximumFractionDigits: 1 })}</div>
+        <div class="mini-tile-val" style="color:var(--accent-bright)">${current.v8Score.toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}</div>
       </div>
       <div class="mini-tile">
         <div class="mini-tile-name">vs Node</div>
@@ -1650,7 +1650,7 @@ function detectDefaultSdkTarget() {
 
 function getHeroCmdState() {
   const repoBase = "https://github.com/rowanellis-113/quickjs-turbo";
-  const tag = LIVE_RELEASE?.tag_name || DATA?.latestVersion || "v0.18.0-turbo.2";
+  const tag = LIVE_RELEASE?.tag_name || DATA?.latestVersion || "v0.18.0-turbo.3";
   if (selectedHeroCmd === "docker") {
     return {
       cmd: 'docker run --rm -v "${PWD}:/work" ghcr.io/rowanellis-113/quickjs-turbo app.js',

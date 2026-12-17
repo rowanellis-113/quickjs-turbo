@@ -20,6 +20,7 @@ JS_SetInterruptHandler(rt, my_timeout_cb, &deadline);
 ```
 
 - **High-density / idle worker reclamation**: Call `JS_PurgePropertyIC(rt)` (or configure `QJS_SetTurboDefaults()` with `own_bytecode_tail = QJS_TURBO_OFF` and `property_ic_warmup = 16`) to minimize per-worker memory across hundreds of concurrent runtimes.
+- **Dynamic code-generation lock & hard-unwind hygiene**: For untrusted JS sandboxes that prohibit runtime code generation, call `QJS_SetAllowDynamicCode(ctx, false)` to reject `eval`, `Function`, and async/generator constructors with `EvalError`. After catching an OOM/interrupt unwind from `JS_Eval` or `JS_Call`, inspect `JS_IsHardUnwindActive(rt)` / clear via `JS_ConsumeHardUnwindException(ctx, &diag)` before reusing the runtime.
 
 ---
 
@@ -61,9 +62,9 @@ If an unforeseen edge case appears in production, you can disable individual Tur
 
 ## 5. Versioning, ABI & Bytecode Compatibility
 
-- **Release scheme**: `v<upstream>-turbo.<N>` (e.g., `v0.18.0-turbo.2`). `<upstream>` pins the exact byte-identical QuickJS-NG release (`vm/cmake/QuickJSUpstreamPin.cmake`); `<N>` increments for Turbo releases on that upstream pin.
+- **Release scheme**: `v<upstream>-turbo.<N>` (e.g., `v0.18.0-turbo.3`). `<upstream>` pins the exact byte-identical QuickJS-NG release (`vm/cmake/QuickJSUpstreamPin.cmake`); `<N>` increments for Turbo releases on that upstream pin.
 - **C ABI**: 100% drop-in compatible with unmodified upstream `quickjs.h`; Turbo tuning APIs are additive in `quickjs-turbo.h`.
-- **Bytecode trust boundary**: Tracks QuickJS-NG v29 bytecode (`JS_WriteObject` / `JS_ReadObject`). **Only load precompiled bytecode produced by a trusted, integrity-verified writer matching the same engine build** — never deserialize untrusted or externally supplied bytecode directly. `JS_SetMemoryLimit`, `JS_SetMaxStackSize`, and `JS_SetInterruptHandler` bound runtime resource consumption only; they do **not** verify bytecode origin, authenticity, or integrity (matching upstream QuickJS-NG guidance). Bytecode decoding is additionally fuzzed under ASan+UBSan (`fuzz-continuous.yml`) as defense-in-depth.
+- **Bytecode trust boundary**: Tracks QuickJS-NG v29 bytecode (`JS_WriteObject` / `JS_ReadObject`) and the unified lazy **QBC v2** (`QBC\0`) container (`QJS_WRITE_OBJ_LAZY` / `QJS_WriteLazyBytecode` / `QJS_WriteLazyBytecodeEntries` / `QJS_ReadLazyBytecode`). **Only load precompiled bytecode produced by a trusted, integrity-verified writer matching the same engine build** — never deserialize untrusted or externally supplied bytecode directly. `JS_SetMemoryLimit`, `JS_SetMaxStackSize`, and `JS_SetInterruptHandler` bound runtime resource consumption only; they do **not** verify bytecode origin, authenticity, or integrity (matching upstream QuickJS-NG guidance). Both legacy v29 and QBC v2 bytecode decoding are additionally fuzzed under ASan+UBSan (`fuzz-continuous.yml`) as defense-in-depth.
 
 ---
 
@@ -76,6 +77,6 @@ Every GitHub Release publishes `SHA256SUMS.txt` and SLSA Build Provenance attest
 sha256sum -c SHA256SUMS.txt --ignore-missing
 
 # 2. Verify GitHub SLSA Build Provenance (requires GitHub CLI `gh`)
-gh attestation verify quickjs-turbo-v0.18.0-turbo.2-linux-x86_64-sdk.tar.gz \
+gh attestation verify quickjs-turbo-v0.18.0-turbo.3-linux-x86_64-sdk.tar.gz \
   --repo rowanellis-113/quickjs-turbo
 ```

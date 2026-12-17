@@ -407,8 +407,8 @@ static WIN64_HOST_COLD_CODE int win64_host_direct_extra(JSFrameRegisterState *st
                     JSObject *target_obj = JS_VALUE_GET_OBJ(argv[0]);
                     if (target_obj->class_id == JS_CLASS_BYTECODE_FUNCTION) {
                         JSFunctionBytecode *tb = target_obj->u.func.function_bytecode;
-                        if (likely(tb->func_kind == JS_FUNC_NORMAL && tb->realm == ctx &&
-                                   !tb->is_derived_class_constructor)) {
+                        if (likely(tb->byte_code_buf && tb->func_kind == JS_FUNC_NORMAL &&
+                                   tb->realm == ctx && !tb->is_derived_class_constructor)) {
                             if (unlikely(!FRAME_KIND(tb)) && !js_frame_win64_admit(tb))
                                 FRAME_KIND(tb) = 2;
                             if (likely(FRAME_SUPPORTED(tb))) {
@@ -1033,7 +1033,7 @@ static WIN64_HOST_COLD_CODE int win64_host_call_forward(JSFrameRegisterState *st
         JSContext *ctx = state->frame->bytecode->realm;
         JSRuntime *rt = state->rt;
         JSFunctionBytecode *tb = target_obj->u.func.function_bytecode;
-        if (likely(tb->func_kind == JS_FUNC_NORMAL && tb->realm == ctx &&
+        if (likely(tb->byte_code_buf && tb->func_kind == JS_FUNC_NORMAL && tb->realm == ctx &&
                    !tb->is_derived_class_constructor && fn->u.cfunc.realm == ctx &&
                    ctx->interrupt_counter > 2 && !rt->dump_flags && js_frame_shared_enabled(rt) &&
                    !(FRAME_SHARED_BITS(rt) & 8) && FRAME_STATE(rt) == 1 &&
@@ -1101,7 +1101,7 @@ static WIN64_HOST_COLD_CODE int win64_host_apply_forward(JSFrameRegisterState *s
         JSContext *ctx = state->frame->bytecode->realm;
         JSRuntime *rt = state->rt;
         JSFunctionBytecode *tb = target_obj->u.func.function_bytecode;
-        if (likely(tb->func_kind == JS_FUNC_NORMAL && tb->realm == ctx &&
+        if (likely(tb->byte_code_buf && tb->func_kind == JS_FUNC_NORMAL && tb->realm == ctx &&
                    !tb->is_derived_class_constructor && fn->u.cfunc.realm == ctx &&
                    ctx->interrupt_counter > 2 && !rt->dump_flags && js_frame_shared_enabled(rt) &&
                    !(FRAME_SHARED_BITS(rt) & 8) && FRAME_STATE(rt) == 1 &&
@@ -1703,7 +1703,7 @@ WIN64_HOST_FAST_CODE int JS_Win64HostBoundFast(JSFrameRegisterState *state, JSVa
             JSContext *ctx = state->frame->bytecode->realm;
             JSRuntime *rt = state->rt;
             JSFunctionBytecode *tb = target_obj->u.func.function_bytecode;
-            if (likely(tb->func_kind == JS_FUNC_NORMAL && tb->realm == ctx &&
+            if (likely(tb->byte_code_buf && tb->func_kind == JS_FUNC_NORMAL && tb->realm == ctx &&
                        !tb->is_derived_class_constructor && ctx->interrupt_counter > 2 &&
                        !rt->dump_flags && js_frame_shared_enabled(rt) &&
                        !(FRAME_SHARED_BITS(rt) & 8) && FRAME_STATE(rt) == 1 &&
@@ -2549,7 +2549,7 @@ static WIN64_HOST_COLD_CODE int win64_for_of_next_bytecode(JSFrameRegisterState 
 {
     JSRuntime *rt = state->rt;
     JSFunctionBytecode *tb = method->u.func.function_bytecode;
-    if (likely(tb->func_kind == JS_FUNC_NORMAL && tb->realm == ctx &&
+    if (likely(tb->byte_code_buf && tb->func_kind == JS_FUNC_NORMAL && tb->realm == ctx &&
                !tb->is_derived_class_constructor && ctx->interrupt_counter > 2 && !rt->dump_flags &&
                js_frame_shared_enabled(rt) && !(FRAME_SHARED_BITS(rt) & 8) &&
                FRAME_STATE(rt) == 1 && FRAME_REGISTER_STATE(rt) == 1 &&
@@ -4547,7 +4547,8 @@ int JS_FrameVarargsConstructCall(JSFrameRegisterState *state)
         callee->is_exotic)
         return -1;
     JSFunctionBytecode *b = callee->u.func.function_bytecode;
-    if (b->is_derived_class_constructor || b->func_kind != JS_FUNC_NORMAL || b->realm != ctx)
+    if (!b->byte_code_buf || b->is_derived_class_constructor || b->func_kind != JS_FUNC_NORMAL ||
+        b->realm != ctx)
         return -1;
     if (!FRAME_KIND(b) && !js_frame_win64_admit(b))
         FRAME_KIND(b) = 2;
@@ -4744,6 +4745,10 @@ int JS_FrameVarargsConstructCall(JSFrameRegisterState *state)
                 return -1;
             }
             init_b = init_fn->u.func.function_bytecode;
+            if (!init_b->byte_code_buf) {
+                m->tier = 0;
+                return -1;
+            }
             if (!FRAME_KIND(init_b) && !js_frame_win64_admit(init_b))
                 FRAME_KIND(init_b) = 2;
             if (init_b->realm != ctx || !(FRAME_KIND(init_b) & 1) ||

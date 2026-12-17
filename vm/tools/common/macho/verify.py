@@ -395,6 +395,19 @@ def verify_compact_unwind_entry(
     return encoding, (fde_offset, fde_lo, fde_hi)
 
 
+def is_cmake_option_on(build, option):
+    prefix = f"{option}:"
+    for directory in (Path(build), *Path(build).parents):
+        cache = directory / "CMakeCache.txt"
+        if cache.is_file():
+            for line in cache.read_text(encoding="utf-8", errors="replace").splitlines():
+                if line.startswith(prefix):
+                    _, _, val = line.partition("=")
+                    return val.strip().upper() in {"1", "ON", "TRUE", "YES", "Y"}
+            return False
+    return False
+
+
 def collect_git_metadata(source, git_root):
     git = subprocess.run(
         ["git", "-C", str(git_root), "rev-parse", "--show-toplevel"],
