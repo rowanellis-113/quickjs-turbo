@@ -1825,6 +1825,27 @@ static void qjs_clear_fast_shape_caches(JSRuntime *rt)
     qjs_clear_dyn_trans_shapes(rt);
 }
 
+static void qjs_evict_context_fast_shapes(JSRuntime *rt, JSContext *ctx)
+{
+    QJSFastValuePools *fp = rt ? rt->fast_pools : NULL;
+    if (!fp || !ctx || !ctx->class_proto || rt->gc_phase != JS_GC_PHASE_NONE ||
+        !JS_IsObject(ctx->class_proto[JS_CLASS_OBJECT]))
+        return;
+    JSObject *obj_proto = JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_OBJECT]);
+    if (fp->iter_result_shape && fp->iter_result_shape->proto == obj_proto) {
+        JSShape *ish = fp->iter_result_shape;
+        fp->iter_result_shape = NULL;
+        js_free_shape(rt, ish);
+    }
+    for (uint32_t i = 0; i < 256u; i++) {
+        JSShape *sh = fp->dyn_trans_shapes[i];
+        if (sh && sh->proto == obj_proto) {
+            fp->dyn_trans_shapes[i] = NULL;
+            js_free_shape(rt, sh);
+        }
+    }
+}
+
 static inline void qjs_retain_dyn_trans_shape(JSContext *ctx, JSShape *sh)
 {
 #ifndef FORCE_GC_AT_MALLOC

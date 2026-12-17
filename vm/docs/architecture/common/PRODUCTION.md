@@ -20,6 +20,7 @@ JS_SetInterruptHandler(rt, my_timeout_cb, &deadline);
 ```
 
 - **High-density / idle worker reclamation**: Call `JS_PurgePropertyIC(rt)` (or configure `QJS_SetTurboDefaults()` with `own_bytecode_tail = QJS_TURBO_OFF` and `property_ic_warmup = 16`) to minimize per-worker memory across hundreds of concurrent runtimes.
+- **Custom allocators (`JS_NewRuntime2`, e.g., `snmalloc`, `mimalloc`, `jemalloc`)**: By default, `QJSFastValuePools`, warm empty-arena retention, and pre-sized string/array/JSON buffers are enabled for `JS_NewRuntime()` and left off for `JS_NewRuntime2()` so strict OOM/accounting harnesses stay deterministic. Production embedders using a custom allocator can opt in via `QJS_SetTurboDefaults()` or `JS_SetRuntimeTurboOptions()` with `opts.flags = QJS_TURBO_OPT_FAST_POOLS_ON` (glibc `malloc_trim(0)` remains strictly gated on the default libc allocator and is never invoked on custom allocators).
 - **Dynamic code-generation lock & hard-unwind hygiene**: For untrusted JS sandboxes that prohibit runtime code generation, call `QJS_SetAllowDynamicCode(ctx, false)` to reject `eval`, `Function`, and async/generator constructors with `EvalError`. After catching an OOM/interrupt unwind from `JS_Eval` or `JS_Call`, inspect `JS_IsHardUnwindActive(rt)` / clear via `JS_ConsumeHardUnwindException(ctx, &diag)` before reusing the runtime.
 
 ---
@@ -48,6 +49,8 @@ If an unforeseen edge case appears in production, you can disable individual Tur
 | `QJS_DISABLE_INTERP_FRAME=1` | Disables native ASM / `WASM32_TURBO` frame interpreter (falls back to portable C interpreter). |
 | `QJS_DISABLE_INTERNAL_INTERP=1` | Disables internal register/bytecode dispatch shortcuts. |
 | `QJS_DISABLE_OWN_BYTECODE_TAIL=1` | Disables per-function bytecode tail copy for lower idle RSS. |
+| `QJS_DISABLE_FAST_VALUE_POOLS=1` | Disables fast value pools, warm empty-arena retention, and pre-sized string/array/JSON buffers even on `JS_NewRuntime()`. |
+| `QJS_ENABLE_CUSTOM_ALLOC_FAST_POOLS=1` | Opts `JS_NewRuntime2()` custom allocators in to fast value pools without calling glibc `malloc_trim(0)`. |
 
 ---
 

@@ -46,6 +46,7 @@ uint32_t qjs_turbo_default_property_ic_warmup(void);
 int qjs_turbo_default_frame_backend_disabled(void);
 int qjs_turbo_default_hybrid_gc_disabled(void);
 int qjs_turbo_default_binding_cell_disabled(void);
+int qjs_turbo_default_fast_value_pools(void);
 uint64_t qjs_turbo_next_runtime_mega_epoch(void);
 
 #ifdef QJS_TEST_CTOR_CACHE_PROBES
