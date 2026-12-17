@@ -2911,8 +2911,8 @@ patched = patched.replace(_af_old, _af_new, 1)
 _density_hooks = [
     (
         "const char *filename, int line, int flags, int scope_idx);\n    void *user_opaque;",
-        "const char *filename, int line, int flags, int scope_idx);\n    void *user_opaque; uint8_t disallow_dynamic_code;",
-        "JSContext disallow_dynamic_code tail field",
+        "const char *filename, int line, int flags, int scope_idx);\n    void *user_opaque; uint8_t disallow_dynamic_code; uint32_t ext_ref_count;",
+        "JSContext disallow_dynamic_code and ext_ref_count tail fields",
     ),
     (
         "} JSIteratorKindEnum;",

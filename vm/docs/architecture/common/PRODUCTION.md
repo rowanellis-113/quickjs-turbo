@@ -49,6 +49,8 @@ If an unforeseen edge case appears in production, you can disable individual Tur
 | `QJS_DISABLE_INTERP_FRAME=1` | Disables native ASM / `WASM32_TURBO` frame interpreter (falls back to portable C interpreter). |
 | `QJS_DISABLE_INTERNAL_INTERP=1` | Disables internal register/bytecode dispatch shortcuts. |
 | `QJS_DISABLE_OWN_BYTECODE_TAIL=1` | Disables per-function bytecode tail copy for lower idle RSS. |
+| `QJS_DISABLE_FAST_VALUE_POOLS=1` | Disables fast value pools, warm empty-arena retention, and pre-sized string/array/JSON buffers even on `JS_NewRuntime()`. |
+| `QJS_ENABLE_CUSTOM_ALLOC_FAST_POOLS=1` | Opts `JS_NewRuntime2()` custom allocators in to fast value pools without calling glibc `malloc_trim(0)`. |
 
 ---
 

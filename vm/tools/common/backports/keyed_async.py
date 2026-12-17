@@ -415,6 +415,35 @@ def value_fast_paths(text):
     )
     text = replace_exact_lines(
         text,
+        "    JS_REF_COUNT(ctx) = 1;\n    add_gc_object(rt, &ctx->header, JS_GC_OBJ_TYPE_JS_CONTEXT);",
+        "    JS_REF_COUNT(ctx) = 1; ctx->ext_ref_count = 1;\n    add_gc_object(rt, &ctx->header, JS_GC_OBJ_TYPE_JS_CONTEXT);",
+    )
+    text = replace_exact_lines(
+        text,
+        "JSContext *JS_DupContext(JSContext *ctx)\n{\n    JS_REF_COUNT(ctx)++;\n    return ctx;\n}",
+        "static void qjs_evict_context_fast_shapes(JSRuntime *rt, JSContext *ctx); JSContext *JS_DupContext(JSContext *ctx)\n{\n    JS_REF_COUNT(ctx)++; ctx->ext_ref_count++;\n    return ctx;\n}",
+    )
+    text = replace_exact_lines(
+        text,
+        "void JS_FreeContext(JSContext *ctx)\n{\n    JSRuntime *rt = ctx->rt;\n    int i;\n\n    if (--JS_REF_COUNT(ctx) > 0)",
+        "void JS_FreeContext(JSContext *ctx)\n{\n    JSRuntime *rt = ctx->rt;\n    int i;\n    if (ctx->ext_ref_count > 1) { ctx->ext_ref_count--; JS_REF_COUNT(ctx)--; return; } if (ctx->ext_ref_count == 1) { ctx->ext_ref_count = 0; qjs_evict_context_fast_shapes(rt, ctx); }\n    if (--JS_REF_COUNT(ctx) > 0)",
+    )
+    text = replace_exact_lines(
+        text,
+        "    js_free_rt(ctx->rt, ctx);\n}\n\nJSRuntime *JS_GetRuntime(JSContext *ctx)\n{\n    return ctx->rt;\n}",
+        "    js_free_rt(ctx->rt, ctx);\n}\n"
+        "static inline JSContext *qjs_dup_context_internal(JSContext *ctx) { JS_REF_COUNT(ctx)++; return ctx; } static inline void qjs_free_context_internal(JSContext *ctx) { if (--JS_REF_COUNT(ctx) == 0) { JS_REF_COUNT(ctx) = 1; JS_FreeContext(ctx); } } JSRuntime *JS_GetRuntime(JSContext *ctx) { return ctx->rt; }\n"
+        "#define JS_DupContext(ctx) qjs_dup_context_internal(ctx)\n"
+        "#define JS_FreeContext(ctx) qjs_free_context_internal(ctx)\n"
+        "\n",
+    )
+    text = replace_exact_lines(
+        text,
+        "    JS_FreeValue(ctx, val);\n    JS_FreeContext(ctx);\n    JS_FreeRuntime(rt);",
+        "    JS_FreeValue(ctx, val);\n    (JS_FreeContext)(ctx);\n    JS_FreeRuntime(rt);",
+    )
+    text = replace_exact_lines(
+        text,
         "    rt->current_exception = JS_UNINITIALIZED;\n\n    return rt;",
         "    rt->current_exception = JS_UNINITIALIZED;\n    if (qjs_turbo_default_fast_value_pools() == 1) rt->fast_pool_ok = 1;\n    return rt;",
     )

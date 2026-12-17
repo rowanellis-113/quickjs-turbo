@@ -45,8 +45,9 @@ typedef enum QJSTurboBackend {
  *                                       entries when toggled on a live runtime).
  *   - QJS_TURBO_OPT_FAST_POOLS_DEFAULT: reset process default policy (in
  *                                       QJS_SetTurboDefaults) or restore the
- *                                       runtime's allocator-native default (in
- *                                       JS_SetRuntimeTurboOptions). */
+ *                                       effective default policy for rt (in
+ *                                       JS_SetRuntimeTurboOptions, honoring process
+ *                                       defaults, env overrides, and allocator type). */
 #define QJS_TURBO_OPT_FAST_POOLS_ON (1u << 0)
 #define QJS_TURBO_OPT_FAST_POOLS_OFF (1u << 1)
 #define QJS_TURBO_OPT_FAST_POOLS_DEFAULT (1u << 2)
@@ -81,10 +82,10 @@ typedef struct QJSTurboInfo {
     uint8_t
         property_ic_enabled; /* 1 if property_ic active for rt (or process default if rt==NULL) */
     uint8_t hybrid_gc_compiled; /* 1 if QJS_HYBRID_GC compiled in */
-    uint8_t pregenerated_asm; /* 1 if built from pre-generated assembly */
-    uint8_t
-        fast_value_pools_enabled; /* 1 if fast value pools enabled for rt (or default if rt==NULL) */
-    uint32_t property_ic_warmup;  /* effective warmup threshold (0 = eager) */
+    uint8_t pregenerated_asm;   /* 1 if built from pre-generated assembly */
+    /* 1 if fast value pools are enabled for rt, or for JS_NewRuntime() default when rt == NULL */
+    uint8_t fast_value_pools_enabled;
+    uint32_t property_ic_warmup;     /* effective warmup threshold (0 = eager) */
     uint32_t property_ic_slab_count; /* live IC slabs in rt (0 if rt==NULL) */
     uint32_t reserved_u32;
     size_t property_ic_bytes; /* live bytes in IC slabs + secondary arrays in rt */

@@ -8759,13 +8759,14 @@ static void test_custom_alloc_fast_value_pools(void)
 
         assert(JS_SetRuntimeTurboOptions(rt, &opt_on) == 0);
         assert(QJS_GetTurboInfo(rt, &info) == 0 && info.fast_value_pools_enabled == 1u);
-        assert(eval_int32(
-                   ctx,
-                   "globalThis.heldA = String.fromCharCode(65);"
-                   "globalThis.held42 = String(42);"
-                   "(function(){ let s = 0; for (let i = 0; i < 20; i++)"
-                   "  s += String(10 + i).length + String.fromCharCode(65 + i).length; return s; })()",
-                   "toggle_populate.js") == 60);
+        assert(
+            eval_int32(
+                ctx,
+                "globalThis.heldA = String.fromCharCode(65);"
+                "globalThis.held42 = String(42);"
+                "(function(){ let s = 0; for (let i = 0; i < 20; i++)"
+                "  s += String(10 + i).length + String.fromCharCode(65 + i).length; return s; })()",
+                "toggle_populate.js") == 60);
 
         /* Disable live: drains rt->fast_pools while preserving live JS references. */
         assert(JS_SetRuntimeTurboOptions(rt, &opt_off) == 0);
@@ -8811,11 +8812,10 @@ static void test_custom_alloc_fast_value_pools(void)
             assert(ctx != NULL);
 
             st.fail_countdown = fail_at;
-            const char *oom_js =
-                "let a = String.fromCharCode(65) + String(42);"
-                "let b = (1n << 70n) + 1n;"
-                "let p = Promise.resolve(1).then(x => x + 1);"
-                "JSON.stringify({a:1,b:2,c:3,d:4,e:5,f:a});";
+            const char *oom_js = "let a = String.fromCharCode(65) + String(42);"
+                                 "let b = (1n << 70n) + 1n;"
+                                 "let p = Promise.resolve(1).then(x => x + 1);"
+                                 "JSON.stringify({a:1,b:2,c:3,d:4,e:5,f:a});";
             JSValue v = JS_Eval(ctx, oom_js, strlen(oom_js), "fp_oom.js", JS_EVAL_TYPE_GLOBAL);
             st.fail_countdown = 0;
             if (JS_IsException(v)) {
@@ -8825,8 +8825,7 @@ static void test_custom_alloc_fast_value_pools(void)
                 JS_FreeValue(ctx, v);
             }
             JSContext *jctx = NULL;
-            while (JS_ExecutePendingJob(rt, &jctx) > 0) {
-            }
+            while (JS_ExecutePendingJob(rt, &jctx) > 0) {}
             JS_FreeContext(ctx);
             JS_FreeRuntime(rt);
             assert(st.live_allocs == 0 && st.live_bytes == 0);
@@ -8851,9 +8850,11 @@ static void test_custom_alloc_fast_value_pools(void)
         for (int i = 0; i < 16; i++) {
             JSContext *dup = JS_DupContext(ctx);
             assert(dup == ctx);
-            assert(eval_int32(dup,
-                              "(function(){ let o = {}; o['k' + 1] = 10; o.b = 32; return o.k1 + o.b; })()",
-                              "dup_ctx_fp.js") == 42);
+            assert(
+                eval_int32(
+                    dup,
+                    "(function(){ let o = {}; o['k' + 1] = 10; o.b = 32; return o.k1 + o.b; })()",
+                    "dup_ctx_fp.js") == 42);
             JS_FreeContext(dup);
         }
         JS_FreeContext(ctx);
@@ -8861,14 +8862,110 @@ static void test_custom_alloc_fast_value_pools(void)
         assert(st.live_allocs == 0 && st.live_bytes == 0);
     }
 
-#if !defined(__wasi__)
-    /* 8. Environment variable fallback when process default is QJS_TURBO_DEFAULT:
-     * QJS_ENABLE_CUSTOM_ALLOC_FAST_POOLS enables JS_NewRuntime2 pools;
-     * QJS_DISABLE_FAST_VALUE_POOLS disables JS_NewRuntime pools. */
+    /* 7b. PR #47 Gate B-1a: Final external JS_FreeContext(req_ctx) must evict req_ctx's
+     * dyn_trans_shapes and iter_result_shape immediately so Hybrid Minor GC / QJS_RunGCIdle
+     * collects the closed context in Young Gen without promoting its globalThis to Old Gen. */
     {
-        QJSTurboOptions reset;
+        for (int shape_kind = 0; shape_kind < 2; shape_kind++) {
+            JSRuntime *rt = JS_NewRuntime();
+            assert(rt != NULL);
+            QJSTurboInfo tinfo = {0};
+            assert(QJS_GetTurboInfo(rt, &tinfo) == 0);
+            if (!tinfo.hybrid_gc_compiled) {
+                JS_FreeRuntime(rt);
+                continue;
+            }
+            JSContext *base_ctx = JS_NewContext(rt);
+            assert(base_ctx != NULL);
+            assert(eval_int32(
+                       base_ctx,
+                       "globalThis.__base = Array.from({length: 15000}, (_, i) => ({a: i, b: i + "
+                       "1, c: i + 2, d: i + 3})); globalThis.__base.length;",
+                       "b1a_base.js") == 15000);
+            JS_RunGC(rt); /* Promote base_ctx (~5 MiB) into Old Generation */
+            /* Prevent auto Minor GC during req_ctx setup so req_ctx stays in Young Gen
+             * until JS_FreeContext(req_ctx) + QJS_RunGCIdle(rt, 10000) runs. */
+            JS_SetGCThreshold(rt, 16u * 1024u * 1024u);
+
+            JSContext *req_ctx = JS_NewContext(rt);
+            assert(req_ctx != NULL);
+            const char *req_js =
+                shape_kind == 0
+                    ? "globalThis.__req = new Array(25000).fill('short_lived_req_payload');"
+                      "(function(){ let s = 0; for (let i = 0; i < 16; i++) { const o = {}; o['k' "
+                      "+ i] = i; s += o['k' + i]; } return s; })()"
+                    : "globalThis.__req = new Array(25000).fill('short_lived_req_payload');"
+                      "(function(){ function* g(){ for (let i = 0; i < 16; i++) yield i; }"
+                      " let s = 0; for (const x of g()) s += x; return s; })()";
+            assert(eval_int32(req_ctx, req_js, "b1a_req.js") == 120);
+
+            JSMemoryUsage mu_during = {0}, mu_after = {0};
+            JS_ComputeMemoryUsage(rt, &mu_during);
+            JS_FreeContext(req_ctx);
+            /* Trigger Hybrid Minor GC (budget_us > 0 does not run Full GC). */
+            QJS_RunGCIdle(rt, 10000u);
+            JS_ComputeMemoryUsage(rt, &mu_after);
+            assert(mu_after.malloc_size + 128u * 1024u < mu_during.malloc_size);
+
+            /* Sibling base_ctx must remain completely intact. */
+            assert(eval_int32(base_ctx, "globalThis.__base.length", "b1a_base_ok.js") == 15000);
+            JS_FreeContext(base_ctx);
+            JS_FreeRuntime(rt);
+        }
+    }
+
+    /* 7c. PR #47 Gate B-1b: Non-final JS_FreeContext(dup) inside an active Wave G1.5 frame
+     * must NOT drain hybrid_deferred_free_stack synchronously mid-frame. */
+    {
+        JSRuntime *rt = JS_NewRuntime();
+        assert(rt != NULL);
+        QJSGCSchedulerConfig scfg;
+        QJS_GCSchedulerConfigInit(&scfg);
+        scfg.sync_free_budget = 64u;
+        scfg.max_deferred_objs = 4096u;
+        if (QJS_SetGCScheduler(rt, &scfg) == 0) {
+            JSContext *ctx = JS_NewContext(rt);
+            assert(ctx != NULL);
+            assert(eval_int32(ctx,
+                              "globalThis.__tree = Array.from({length: 600}, (_, i) => ({id: i, "
+                              "child: {v: i * 2}})); 1;",
+                              "b1b_setup.js") == 1);
+            QJS_SetGCFrameMode(rt, 1);
+            assert(eval_int32(ctx, "globalThis.__tree = null; 1;", "b1b_unmount.js") == 1);
+            JSMemoryUsage mu_before = {0}, mu_after_dup = {0}, mu_after_idle = {0};
+            JS_ComputeMemoryUsage(rt, &mu_before);
+
+            JSContext *dup = JS_DupContext(ctx);
+            assert(dup == ctx);
+            JS_FreeContext(dup);
+            JS_ComputeMemoryUsage(rt, &mu_after_dup);
+
+            /* Non-final JS_FreeContext(dup) must keep deferred objects deferred (> 400 live). */
+            assert(mu_after_dup.malloc_count + 32 > mu_before.malloc_count);
+
+            QJS_SetGCFrameMode(rt, 0);
+            assert(QJS_RunGCIdle(rt, 0) == QJS_GC_IDLE_DONE);
+            JS_ComputeMemoryUsage(rt, &mu_after_idle);
+            assert(mu_after_idle.malloc_count + 400 < mu_after_dup.malloc_count);
+
+            JS_FreeContext(ctx);
+        }
+        JS_FreeRuntime(rt);
+    }
+
+#if !defined(__wasi__)
+    /* 8. Environment variable fallback & PR #47 Gate B-2: QJS_TURBO_OPT_FAST_POOLS_DEFAULT
+     * on JS_SetRuntimeTurboOptions must honor both process defaults and env overrides. */
+    {
+        QJSTurboOptions reset, opt_def, opt_off, opt_on;
         QJS_TurboOptionsInit(&reset);
         reset.flags = QJS_TURBO_OPT_FAST_POOLS_DEFAULT;
+        QJS_TurboOptionsInit(&opt_def);
+        opt_def.flags = QJS_TURBO_OPT_FAST_POOLS_DEFAULT;
+        QJS_TurboOptionsInit(&opt_off);
+        opt_off.flags = QJS_TURBO_OPT_FAST_POOLS_OFF;
+        QJS_TurboOptionsInit(&opt_on);
+        opt_on.flags = QJS_TURBO_OPT_FAST_POOLS_ON;
         assert(QJS_SetTurboDefaults(&reset) == 0);
 
         test_set_env_var("QJS_DISABLE_FAST_VALUE_POOLS", NULL);
@@ -8881,10 +8978,15 @@ static void test_custom_alloc_fast_value_pools(void)
             QJSTurboInfo info = {0};
             assert(QJS_GetTurboInfo(rt, &info) == 0);
             assert(info.fast_value_pools_enabled == 1u);
+            assert(JS_SetRuntimeTurboOptions(rt, &opt_off) == 0);
+            assert(QJS_GetTurboInfo(rt, &info) == 0 && info.fast_value_pools_enabled == 0u);
+            assert(JS_SetRuntimeTurboOptions(rt, &opt_def) == 0);
+            assert(QJS_GetTurboInfo(rt, &info) == 0 && info.fast_value_pools_enabled == 1u);
             JS_FreeRuntime(rt);
             assert(st.live_allocs == 0 && st.live_bytes == 0);
         }
 
+        /* PROBE_C1: QJS_DISABLE_FAST_VALUE_POOLS=1 must remain authoritative across DEFAULT. */
         test_set_env_var("QJS_DISABLE_FAST_VALUE_POOLS", "1");
         {
             JSRuntime *rt = JS_NewRuntime();
@@ -8892,10 +8994,30 @@ static void test_custom_alloc_fast_value_pools(void)
             QJSTurboInfo info = {0};
             assert(QJS_GetTurboInfo(rt, &info) == 0);
             assert(info.fast_value_pools_enabled == 0u);
+            assert(JS_SetRuntimeTurboOptions(rt, &opt_def) == 0);
+            assert(QJS_GetTurboInfo(rt, &info) == 0 && info.fast_value_pools_enabled == 0u);
             JS_FreeRuntime(rt);
         }
         test_set_env_var("QJS_DISABLE_FAST_VALUE_POOLS", NULL);
         test_set_env_var("QJS_ENABLE_CUSTOM_ALLOC_FAST_POOLS", NULL);
+
+        /* PROBE_C2: QJS_SetTurboDefaults(ON) must remain authoritative across DEFAULT. */
+        assert(QJS_SetTurboDefaults(&opt_on) == 0);
+        {
+            F4TrackAlloc st;
+            memset(&st, 0, sizeof(st));
+            JSRuntime *rt = JS_NewRuntime2(&f4_track_mf, &st);
+            assert(rt != NULL);
+            QJSTurboInfo info = {0};
+            assert(QJS_GetTurboInfo(rt, &info) == 0 && info.fast_value_pools_enabled == 1u);
+            assert(JS_SetRuntimeTurboOptions(rt, &opt_off) == 0);
+            assert(QJS_GetTurboInfo(rt, &info) == 0 && info.fast_value_pools_enabled == 0u);
+            assert(JS_SetRuntimeTurboOptions(rt, &opt_def) == 0);
+            assert(QJS_GetTurboInfo(rt, &info) == 0 && info.fast_value_pools_enabled == 1u);
+            JS_FreeRuntime(rt);
+            assert(st.live_allocs == 0 && st.live_bytes == 0);
+        }
+        assert(QJS_SetTurboDefaults(&reset) == 0);
     }
 #endif
 }

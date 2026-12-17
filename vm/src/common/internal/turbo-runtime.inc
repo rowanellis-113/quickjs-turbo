@@ -44,12 +44,11 @@ JS_EXTERN int JS_SetRuntimeTurboOptions(JSRuntime *rt, const QJSTurboOptions *op
     if (opts->own_bytecode_tail != QJS_TURBO_DEFAULT)
         return -1; /* Process-wide allocator option; configure via QJS_SetTurboDefaults(). */
     fp_flag = opts->flags & QJS_TURBO_OPT_VALID_MASK;
-    if (fp_flag != 0u &&
-        (rt->gc_phase != JS_GC_PHASE_NONE || rt->in_free
+    if (fp_flag != 0u && (rt->gc_phase != JS_GC_PHASE_NONE || rt->in_free
 #ifdef QJS_HYBRID_GC_OVERLAY
-         || rt->hybrid_draining_deferred
+                          || rt->hybrid_draining_deferred
 #endif
-         )) {
+                          )) {
         return -1;
     }
 #ifdef QJS_HYBRID_GC_OVERLAY
@@ -130,7 +129,9 @@ JS_EXTERN int JS_SetRuntimeTurboOptions(JSRuntime *rt, const QJSTurboOptions *op
         rt->fast_pool_ok = 0;
         qjs_runtime_drain_fast_pools(rt);
     } else if (fp_flag == QJS_TURBO_OPT_FAST_POOLS_DEFAULT) {
-        if (rt->default_libc_alloc) {
+        int def_fp = qjs_turbo_default_fast_value_pools();
+        int want_on = rt->default_libc_alloc ? (def_fp != QJS_TURBO_OFF) : (def_fp == QJS_TURBO_ON);
+        if (want_on) {
             if (!rt->fast_pool_ok)
                 rt->fast_pool_ok = 1;
         } else {
@@ -161,7 +162,7 @@ JS_EXTERN size_t JS_PurgePropertyIC(JSRuntime *rt)
         if (has_fast_cache)
             js_property_ic_free_mega(rt);
 #ifdef QJS_HAS_DYN_TRANS_SHAPE_CACHE
-        qjs_clear_dyn_trans_shapes(rt);
+        qjs_clear_fast_shape_caches(rt);
 #endif
     } else {
         js_len_cache_clear(rt);

@@ -362,6 +362,8 @@ JS_EXTERN int JS_SetRuntimeTurboOptions(JSRuntime *rt, const QJSTurboOptions *op
         return -1;
     if (opts->own_bytecode_tail != QJS_TURBO_DEFAULT)
         return -1;
+    if ((opts->flags & QJS_TURBO_OPT_FAST_POOLS_ON) != 0u)
+        return -1;
     return 0;
 }
 
