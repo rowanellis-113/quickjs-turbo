@@ -121,6 +121,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--threads", type=int, default=max(1, os.cpu_count() or 4))
     parser.add_argument("--allocator", help="Explicit QJS_EXPERIMENT_ALLOCATOR override")
     parser.add_argument("--extra-env", action="append", default=[], help="Extra KEY=VALUE env var")
+    parser.add_argument(
+        "--emulator",
+        action="append",
+        default=[],
+        help="Repeatable emulator command tokens prefixed before --runner (e.g., wasmtime --dir=.)",
+    )
     parser.add_argument("--expected-corpus", default=DEFAULT_CORPUS_REV)
     parser.add_argument(
         "--expect-backend",
@@ -181,7 +187,7 @@ def main(argv: list[str] | None = None) -> int:
         key, val = item.split("=", 1)
         env[key] = val
 
-    cmd = [str(runner), "-m", "-c", "test262.conf", "-a", "-t", str(args.threads)]
+    cmd = [*args.emulator, str(runner), "-m", "-c", "test262.conf", "-a", "-t", str(args.threads)]
     stdout_path = output.with_name(f"{args.name}.stdout")
     stderr_path = output.with_name(f"{args.name}.stderr")
 

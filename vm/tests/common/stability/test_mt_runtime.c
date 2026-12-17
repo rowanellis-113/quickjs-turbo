@@ -20,9 +20,18 @@
 #include "../native_oom_allocator.h"
 #include "stability_check.h"
 
+static const char kSharedRoSource[] = "function sharedLazy(n) {\n"
+                                      "  function inner(k) { return (k * 3 + 7) | 0; }\n"
+                                      "  return inner(n);\n"
+                                      "}\n"
+                                      "sharedLazy(11);\n";
+
 typedef struct {
     int tid;
     int rounds;
+    const uint8_t *shared_qbc;
+    size_t shared_qbc_len;
+    uint32_t shared_entry_id;
     uint64_t checksum;
     int ok;
 } WorkerArg;
@@ -33,6 +42,13 @@ static void run_worker(WorkerArg *w)
     memset(&alloc, 0, sizeof(alloc));
     JSRuntime *rt = JS_NewRuntime2(&functions, &alloc);
     STAB_CHECK(rt != NULL);
+    if ((w->tid & 1) == 0) {
+        QJSTurboOptions topts;
+        QJS_TurboOptionsInit(&topts);
+        topts.flags = QJS_TURBO_OPT_FAST_POOLS_ON;
+        STAB_CHECK(JS_SetRuntimeTurboOptions(rt, &topts) == 0);
+    }
+    QJS_SetImmutableSource(rt, kSharedRoSource, sizeof(kSharedRoSource) - 1);
     JSContext *ctx = JS_NewContext(rt);
     STAB_CHECK(ctx != NULL);
 
@@ -72,6 +88,43 @@ static void run_worker(WorkerArg *w)
         if ((r % 16) == 15) {
             JS_RunGC(rt);
             (void)JS_PurgePropertyIC(rt);
+        }
+
+        /* Concurrently exercise shared read-only QBC v2 + QJS_SetImmutableSource + atomic defaults. */
+        if (w->shared_qbc && (r % 8) == 0) {
+            JSValue loaded =
+                QJS_ReadLazyBytecode(ctx, w->shared_qbc, w->shared_qbc_len, NULL, NULL, 0);
+            STAB_CHECK(!JS_IsException(loaded));
+            QJSLazyImage *img = QJS_RetainLazyImage(ctx, loaded);
+            if (img) {
+                JSValue cl = QJS_NewLazyClosure(ctx, img, w->shared_entry_id);
+                STAB_CHECK(!JS_IsException(cl));
+                JSValue s = JS_ToString(ctx, cl);
+                STAB_CHECK(!JS_IsException(s));
+                JS_FreeValue(ctx, s);
+                JSValue r2 = JS_Call(ctx, cl, JS_UNDEFINED, 0, NULL);
+                STAB_CHECK(!JS_IsException(r2));
+                int32_t v2 = 0;
+                STAB_CHECK(JS_ToInt32(ctx, &v2, r2) == 0 && v2 == 42);
+                JS_FreeValue(ctx, r2);
+                JS_FreeValue(ctx, cl);
+                QJS_ReleaseLazyImage(rt, img);
+            }
+            JSValue r1 = JS_EvalFunction(ctx, loaded);
+            STAB_CHECK(!JS_IsException(r1));
+            int32_t v1 = 0;
+            STAB_CHECK(JS_ToInt32(ctx, &v1, r1) == 0 && v1 == 40);
+            JS_FreeValue(ctx, r1);
+            sum ^= (uint64_t)(uint32_t)v1;
+
+            QJSTurboOptions cur_def;
+            QJS_TurboOptionsInit(&cur_def);
+            QJS_GetTurboDefaults(&cur_def);
+            STAB_CHECK(QJS_SetTurboDefaults(&cur_def) == 0);
+            QJSTurboInfo proc_info;
+            memset(&proc_info, 0, sizeof(proc_info));
+            proc_info.struct_size = sizeof(proc_info);
+            STAB_CHECK(QJS_GetTurboInfo(NULL, &proc_info) == 0);
         }
     }
 
@@ -122,11 +175,46 @@ int main(int argc, char **argv)
     threads = 1;
 #endif
 
+    /* Pre-compile one shared read-only QBC v2 multi-entry buffer shared by all worker threads. */
+    uint8_t *shared_qbc = NULL;
+    size_t shared_qbc_len = 0;
+    uint32_t shared_entry_id = 0;
+    {
+        static const char entry_b[] = "function entryB() { return 42; } entryB();";
+        JSRuntime *crt = JS_NewRuntime();
+        STAB_CHECK(crt != NULL);
+        QJS_SetImmutableSource(crt, kSharedRoSource, sizeof(kSharedRoSource) - 1);
+        JSContext *cctx = JS_NewContext(crt);
+        STAB_CHECK(cctx != NULL);
+        JSValue fa = JS_Eval(cctx, kSharedRoSource, sizeof(kSharedRoSource) - 1, "shared_a.js",
+                             JS_EVAL_TYPE_GLOBAL | JS_EVAL_FLAG_COMPILE_ONLY);
+        JSValue fb = JS_Eval(cctx, entry_b, sizeof(entry_b) - 1, "shared_b.js",
+                             JS_EVAL_TYPE_GLOBAL | JS_EVAL_FLAG_COMPILE_ONLY);
+        STAB_CHECK(!JS_IsException(fa) && !JS_IsException(fb));
+        JSValueConst entries[2] = {fa, fb};
+        uint32_t ids[2] = {0u, 0u};
+        uint8_t *raw = QJS_WriteLazyBytecodeEntries(cctx, &shared_qbc_len, 2u, entries, ids,
+                                                    JS_WRITE_OBJ_SOURCE_OFFSETS);
+        STAB_CHECK(raw != NULL && shared_qbc_len > 0u);
+        shared_qbc = (uint8_t *)malloc(shared_qbc_len);
+        STAB_CHECK(shared_qbc != NULL);
+        memcpy(shared_qbc, raw, shared_qbc_len);
+        shared_entry_id = ids[1];
+        js_free(cctx, raw);
+        JS_FreeValue(cctx, fb);
+        JS_FreeValue(cctx, fa);
+        JS_FreeContext(cctx);
+        JS_FreeRuntime(crt);
+    }
+
     WorkerArg args[16];
     memset(args, 0, sizeof(args));
     for (int i = 0; i < threads; ++i) {
         args[i].tid = i + 1;
         args[i].rounds = rounds;
+        args[i].shared_qbc = shared_qbc;
+        args[i].shared_qbc_len = shared_qbc_len;
+        args[i].shared_entry_id = shared_entry_id;
     }
 
 #if defined(_WIN32)
@@ -154,6 +242,7 @@ int main(int argc, char **argv)
         combined ^= args[i].checksum;
     }
 
+    free(shared_qbc);
     printf("STABILITY_MT_RUNTIME_OK threads=%d rounds=%d checksum=%016llx live=0 bytes=0\n",
            threads, rounds, (unsigned long long)combined);
     return 0;

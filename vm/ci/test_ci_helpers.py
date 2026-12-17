@@ -2403,7 +2403,7 @@ class DockerBenchEnvTests(unittest.TestCase):
 
         # P2-01 in InterpreterTests.cmake: negative ASan traps must pass --expect-nonzero.
         self.assertIn("--expect-nonzero", tests_cmake)
-        self.assertIn("FUZZ_GC_GRAPH_OK runs=131 curated_steps=18", tests_cmake)
+        self.assertIn("FUZZ_GC_GRAPH_OK runs=132 curated_steps=24", tests_cmake)
 
         # P1 WASI UBSan-trap pinned subset manifest must exist, point to 14 real files with
         # matching pinned SHA-256 digests, reject mismatched build identity (PORTABLE / UBSan OFF),

@@ -53,8 +53,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: fuzz-corpus/${{ matrix.target }}
-          key: libfuzzer-v1-${{ matrix.target }}-${{ github.run_id }}
+          key: libfuzzer-v2-${{ matrix.target }}-${{ github.run_id }}
           restore-keys: |
+            libfuzzer-v2-${{ matrix.target }}-
             libfuzzer-v1-${{ matrix.target }}-
 
       - name: Build instrumented ASan+UBSan libFuzzer target
@@ -69,6 +70,11 @@ jobs:
           clang -O1 -g -fsanitize=fuzzer,address,undefined -I. -Ivm \
             "${{ matrix.source }}" build/libfuzzer/libqjs.a -lm -lpthread \
             -o "build/libfuzzer/${{ matrix.target }}"
+          if [ "${{ matrix.target }}" = "fuzz_bytecode_read" ]; then
+            clang -O1 -g -fsanitize=fuzzer-no-link,address,undefined -DQJS_FUZZ_STANDALONE -I. -Ivm \
+              "${{ matrix.source }}" build/libfuzzer/libqjs.a -lm -lpthread \
+              -o build/libfuzzer/fuzz_bytecode_read_seedgen
+          fi
 
       - name: Run coverage-guided fuzzing & merge corpus
         shell: bash
@@ -80,6 +86,9 @@ jobs:
           set -euo pipefail
           python3 -c 'import os, re; v = os.environ["FUZZ_SECS"]; assert re.fullmatch(r"[1-9][0-9]*", v) and 1 <= int(v) <= 3600, f"Invalid seconds: {v!r}"'
           mkdir -p "fuzz-corpus/${{ matrix.target }}" "fuzz-new/${{ matrix.target }}" fuzz-crashes
+          if [ "${{ matrix.target }}" = "fuzz_bytecode_read" ]; then
+            ./build/libfuzzer/fuzz_bytecode_read_seedgen --dump-seeds "fuzz-corpus/${{ matrix.target }}"
+          fi
           "./build/libfuzzer/${{ matrix.target }}" \
             "fuzz-new/${{ matrix.target }}" \
             "fuzz-corpus/${{ matrix.target }}" \

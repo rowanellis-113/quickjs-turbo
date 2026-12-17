@@ -5187,6 +5187,126 @@ static void test_lazy_qbc_v2_under_attached_debugger(void)
     free(owned_qbc);
 }
 
+/* P2-1: Unmaterialized QBC v2 child stubs + borrowed pc2line + QJS_SetImmutableSource
+ * must conserve HeapSnapshot 4-class accounting without double-counting external RO source
+ * or borrowed mmap intervals. */
+static void test_lazy_qbc_v2_unmaterialized_heap_snapshot_conservation(void)
+{
+    static const JSMallocFunctions exact_mf = {
+        cons_calloc, cons_malloc, cons_free, cons_realloc, cons_usable_size,
+    };
+    const size_t pad_len = 131072u;
+    char *pad = (char *)malloc(pad_len + 1u);
+    char *src = (char *)malloc(pad_len + 4096u);
+    CHECK(pad != NULL && src != NULL);
+    memset(pad, 'z', pad_len);
+    pad[pad_len] = '\0';
+
+    /* 12 cold functions stay unmaterialized (byte_code_buf == NULL && lazy_state != NULL)
+     * while 1 hot function executes and allocates retained JS objects. The 128 KiB comment
+     * stays purely in the external QJS_SetImmutableSource buffer (never interned as an atom). */
+    snprintf(
+        src, pad_len + 4096u,
+        "/* %s */\n"
+        "function cold0(x){return x+1;} function cold1(x){return x+2;}\n"
+        "function cold2(x){return x+3;} function cold3(x){return x+4;}\n"
+        "function cold4(x){return x+5;} function cold5(x){return x+6;}\n"
+        "function cold6(x){return x+7;} function cold7(x){return x+8;}\n"
+        "function cold8(x){return x+9;} function cold9(x){return x+10;}\n"
+        "function cold10(x){return x+11;} function cold11(x){return x+12;}\n"
+        "function hotInit() {\n"
+        "  const arr = new Uint8Array(65536);\n"
+        "  arr[0] = 7; arr[65535] = 9;\n"
+        "  return { arr, cold: [cold0,cold1,cold2,cold3,cold4,cold5,cold6,cold7,cold8,cold9,cold10,cold11] };\n"
+        "}\n"
+        "globalThis.__lazyCons = hotInit();\n"
+        "globalThis.__lazyCons.cold.length;\n",
+        pad);
+    size_t src_len = strlen(src);
+
+    /* Compile to QBC v2 with JS_WRITE_OBJ_SOURCE_OFFSETS so cold stubs borrow RO source. */
+    uint8_t *owned_qbc = NULL;
+    size_t qbc_len = 0;
+    {
+        JSRuntime *crt = JS_NewRuntime();
+        CHECK(crt != NULL);
+        QJS_SetImmutableSource(crt, src, src_len);
+        JSContext *cctx = JS_NewContext(crt);
+        CHECK(cctx != NULL);
+        JSValue bc = JS_Eval(cctx, src, src_len, "lazy_cons_p2.js",
+                             JS_EVAL_TYPE_GLOBAL | JS_EVAL_FLAG_COMPILE_ONLY);
+        CHECK(!JS_IsException(bc));
+        uint8_t *qbc = QJS_WriteLazyBytecode(cctx, &qbc_len, bc, JS_WRITE_OBJ_SOURCE_OFFSETS);
+        CHECK(qbc != NULL && qbc_len > 64u);
+        owned_qbc = (uint8_t *)malloc(qbc_len);
+        CHECK(owned_qbc != NULL);
+        memcpy(owned_qbc, qbc, qbc_len);
+        js_free(cctx, qbc);
+        JS_FreeValue(cctx, bc);
+        JS_FreeContext(cctx);
+        JS_FreeRuntime(crt);
+    }
+
+    JSRuntime *rt = JS_NewRuntime2(&exact_mf, NULL);
+    CHECK(rt != NULL);
+    QJS_SetImmutableSource(rt, src, src_len);
+    JSContext *ctx = JS_NewContext(rt);
+    CHECK(ctx != NULL);
+
+    QJSDebugHeapSnapshotOptions opts;
+    memset(&opts, 0, sizeof(opts));
+    opts.struct_size = sizeof(opts);
+    M4HeapBuf hbuf;
+    JSMemoryUsage m0 = {0}, m1 = {0};
+
+    JS_RunGC(rt);
+    JS_ComputeMemoryUsage(rt, &m0);
+    memset(&hbuf, 0, sizeof(hbuf));
+    CHECK(QJS_DebugTakeHeapSnapshot(rt, ctx, &opts, m4_heap_chunk_cb, NULL, &hbuf) == 0);
+    int64_t snap0 = sum_heap_snapshot_self_size(ctx, hbuf.data, hbuf.len);
+    free(hbuf.data);
+
+    JSValue lazy_root = QJS_ReadLazyBytecode(ctx, owned_qbc, qbc_len, NULL, NULL, 0);
+    CHECK(!JS_IsException(lazy_root));
+    JSValue res = JS_EvalFunction(ctx, lazy_root);
+    CHECK(!JS_IsException(res));
+    int32_t cold_cnt = 0;
+    CHECK(JS_ToInt32(ctx, &cold_cnt, res) == 0 && cold_cnt == 12);
+    JS_FreeValue(ctx, res);
+
+    /* Confirm cold child closures genuinely stayed unmaterialized. */
+    QJSLazyBytecodeStats lstats;
+    memset(&lstats, 0, sizeof(lstats));
+    QJS_GetLazyBytecodeStats(rt, &lstats);
+    CHECK(lstats.funcs_total >= 14u);
+    CHECK(lstats.funcs_materialized < lstats.funcs_total);
+
+    JS_RunGC(rt);
+    JS_ComputeMemoryUsage(rt, &m1);
+    memset(&hbuf, 0, sizeof(hbuf));
+    CHECK(QJS_DebugTakeHeapSnapshot(rt, ctx, &opts, m4_heap_chunk_cb, NULL, &hbuf) == 0);
+    int64_t snap1 = sum_heap_snapshot_self_size(ctx, hbuf.data, hbuf.len);
+    free(hbuf.data);
+
+    int64_t snap_delta = snap1 - snap0;
+    int64_t mem_used_delta =
+        (m1.memory_used_size - m0.memory_used_size) - (m1.atom_size - m0.atom_size);
+    int64_t malloc_delta = (m1.malloc_size - m0.malloc_size) - (m1.atom_size - m0.atom_size);
+    CHECK(mem_used_delta > 65000);
+    /* External 128 KiB immutable source must NOT inflate snapshot or heap accounting. */
+    CHECK(snap_delta < 120000);
+    CHECK(snap_delta * 100 >= mem_used_delta * 75);
+    CHECK(snap_delta * 100 <= mem_used_delta * 130);
+    CHECK(snap_delta * 100 >= malloc_delta * 75);
+    CHECK(snap_delta * 100 <= malloc_delta * 130);
+
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
+    free(owned_qbc);
+    free(src);
+    free(pad);
+}
+
 int main(int argc, char **argv)
 {
     if (argc > 1 && strcmp(argv[1], "--bench-latency") == 0) {
@@ -5212,6 +5332,7 @@ int main(int argc, char **argv)
     test_audit_2026_12_12_global_setvar_isolation();
     test_wave_g15_deferred_free_heap_snapshot_readonly();
     test_lazy_qbc_v2_under_attached_debugger();
+    test_lazy_qbc_v2_unmaterialized_heap_snapshot_conservation();
     printf("DEBUGGER_CORE_PASS\n");
     return 0;
 }

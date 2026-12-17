@@ -75,7 +75,7 @@ BELLARD_VERSION = "2026-06-04"
 BELLARD_URL = f"https://bellard.org/quickjs/quickjs-{BELLARD_VERSION}.tar.xz"
 BELLARD_SHA256 = "b376e839b322978313d929fd20663b11ba58b75df5a46c126dd19ea2fa70ad2a"
 
-V8_V7_TAG = "3.14.5"
+V8_V7_TAG = "3.14.5.10"
 V8_V7_BASE_URL = f"https://raw.githubusercontent.com/v8/v8/{V8_V7_TAG}/benchmarks"
 V8_V7_FILES: dict[str, str] = {
     "base.js": "ac383759c3cbf5f3a499ade526a4e296f7925733d8c3889b6d5840ce6867ff51",

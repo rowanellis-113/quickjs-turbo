@@ -7,7 +7,7 @@
 #   - WASI SDK 34.0 + Wasmtime v48.0.11 (WASM32_TURBO + WASI peer builds & execution)
 #   - Bellard QuickJS 2026-06-04 (native -O3 binary + source for WASI peer build)
 #   - Optional pre-bundled offline corpora:
-#       * V8-v7 (official v8/v8@3.14.5, 10 SHA-256 verified files, PREINSTALL_V8=1)
+#       * V8-v7 (official v8/v8@3.14.5.10, 10 SHA-256 verified files, PREINSTALL_V8=1)
 #       * JetStream 3.0 (WebKit/JetStream@06785cf861ac sparse checkout, PREINSTALL_JETSTREAM=1)
 #       * Real-World 100 npm ESM bundles (PREINSTALL_NPM100=1)
 #

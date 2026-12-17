@@ -360,11 +360,13 @@ jobs:
             -DQJS_ENABLE_GC_STRESS=ON -DQJS_PROPERTY_IC=ON -DQJS_FRAME_BUILD_TESTS=ON
           cmake --build build/gc-stress --parallel 4 \
             --target interpreter-test-turbo_api \
+                     interpreter-test-hybrid_gc_wave1 interpreter-test-gc_frame_scheduler \
+                     interpreter-test-no_core_overlay \
                      stability-fault-recovery stability-bytecode-roundtrip \
                      stability-fuzz-bytecode-read stability-fuzz-regexp-json \
                      stability-fuzz-gc-graph
           ctest --test-dir build/gc-stress --no-tests=error \
-            -R '^(interpreter-turbo-api|stability-(fault-recovery|bytecode-roundtrip|fuzz-))' \
+            -R '^(interpreter-(turbo-api|hybrid-gc-wave1|gc-frame-scheduler|no-core-overlay)|stability-(fault-recovery|bytecode-roundtrip|fuzz-))' \
             --output-on-failure --verbose
 
   differential-and-libfuzzer:
@@ -577,10 +579,15 @@ jobs:
             -DQJS_HYBRID_GC=ON -DQJS_PROPERTY_IC=ON -DQJS_FRAME_BUILD_TESTS=ON
           python3 -c 'import json; d = json.load(open("build/valgrind-x64/interpreter-backend.json", encoding="utf-8")); assert d["effective"] == "LINUX_X86_64", d; print("Verified effective backend:", d["effective"])'
           cmake --build build/valgrind-x64 --parallel 4 \
-            --target qjs_exe stability-fault-recovery stability-bytecode-roundtrip \
+            --target qjs_exe interpreter-test-hybrid_gc_wave1 interpreter-test-gc_frame_scheduler \
+                     interpreter-test-no_core_overlay \
+                     stability-fault-recovery stability-bytecode-roundtrip \
                      stability-fuzz-bytecode-read stability-fuzz-regexp-json stability-fuzz-gc-graph
           VG="valgrind --tool=memcheck --error-exitcode=99 --leak-check=full --show-leak-kinds=definite --track-origins=yes"
           $VG ./build/valgrind-x64/qjs --std vm/tests/common/test_hybrid_gc_ab.js
+          $VG ./build/valgrind-x64/interpreter-test-hybrid_gc_wave1
+          $VG ./build/valgrind-x64/interpreter-test-gc_frame_scheduler
+          $VG ./build/valgrind-x64/interpreter-test-no_core_overlay
           $VG ./build/valgrind-x64/stability-bytecode-roundtrip
           $VG ./build/valgrind-x64/stability-fuzz-bytecode-read
           $VG ./build/valgrind-x64/stability-fuzz-regexp-json
