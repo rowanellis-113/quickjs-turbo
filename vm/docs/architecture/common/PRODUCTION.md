@@ -19,8 +19,10 @@ JS_SetMaxStackSize(rt, 512 * 1024);          /* Linear C/VM stack guard */
 JS_SetInterruptHandler(rt, my_timeout_cb, &deadline);
 ```
 
-- **High-density / idle worker reclamation**: Call `JS_PurgePropertyIC(rt)` (or configure `QJS_SetTurboDefaults()` with `own_bytecode_tail = QJS_TURBO_OFF` and `property_ic_warmup = 16`) to minimize per-worker memory across hundreds of concurrent runtimes.
-- **Custom allocators (`JS_NewRuntime2`, e.g., `snmalloc`, `mimalloc`, `jemalloc`)**: By default, `QJSFastValuePools`, warm empty-arena retention, and pre-sized string/array/JSON buffers are enabled for `JS_NewRuntime()` and left off for `JS_NewRuntime2()` so strict OOM/accounting harnesses stay deterministic. Production embedders using a custom allocator can opt in via `QJS_SetTurboDefaults()` or `JS_SetRuntimeTurboOptions()` with `opts.flags = QJS_TURBO_OPT_FAST_POOLS_ON` (glibc `malloc_trim(0)` remains strictly gated on the default libc allocator and is never invoked on custom allocators).
+- **Idle workers**. Call `JS_PurgePropertyIC(rt)` between requests to release idle property IC slabs, cached shapes and fast value pools. This preserves the pool policy and live JS references. The return value counts only the property IC bytes reclaimed.
+- **Custom allocators**. `JS_NewRuntime()` enables fast value pools by default. `JS_NewRuntime2()` leaves them off. To opt in, pass `opts.flags = QJS_TURBO_OPT_FAST_POOLS_ON` to `QJS_SetTurboDefaults()` or `JS_SetRuntimeTurboOptions()`. Custom allocators never invoke glibc’s `malloc_trim(0)`.
+- **Memory limits**. A nonzero `JS_SetMemoryLimit` prevents new fast pool entries, speculative string, array and JSON buffer growth, and retention of newly emptied arenas, even with explicit opt-in. `QJS_GetTurboInfo(rt, &info)` reports `fast_value_pools_enabled = 0` while the limit applies. `QJS_GetTurboInfo(NULL, &info)` still reports the process default.
+- **Changing limits**. Set the limit while the worker is idle to drain cached values immediately. During JS execution or GC, previously cached values can still be reused. Call `JS_PurgePropertyIC(rt)` when the worker next becomes idle to release them. Calling `JS_SetMemoryLimit(rt, 0)` removes the cap and restores the configured pool policy.
 - **Dynamic code-generation lock & hard-unwind hygiene**: For untrusted JS sandboxes that prohibit runtime code generation, call `QJS_SetAllowDynamicCode(ctx, false)` and verify `!QJS_GetAllowDynamicCode(ctx)` (e.g., `if (QJS_GetAllowDynamicCode(ctx)) abort();` — disabling dynamic code requires `QJS_ENABLE_TURBO_CORE_OVERLAY=ON`, the default; under `QJS_TURBO_NO_CORE_OVERLAY`, `QJS_SetAllowDynamicCode(ctx, false)` throws an `InternalError` and leaves `QJS_GetAllowDynamicCode(ctx) == true`) to reject `eval`, `Function`, and async/generator constructors with `EvalError`. After catching an OOM/interrupt unwind from `JS_Eval` or `JS_Call`, inspect `JS_IsHardUnwindActive(rt)` / clear via `JS_ConsumeHardUnwindException(ctx, &diag)` before reusing the runtime.
 
 ---
@@ -51,6 +53,10 @@ If an unforeseen edge case appears in production, you can disable individual Tur
 | `QJS_DISABLE_OWN_BYTECODE_TAIL=1` | Disables per-function bytecode tail copy for lower idle RSS. |
 | `QJS_DISABLE_FAST_VALUE_POOLS=1` | Disables fast value pools, warm empty-arena retention, and pre-sized string/array/JSON buffers even on `JS_NewRuntime()`. |
 | `QJS_ENABLE_CUSTOM_ALLOC_FAST_POOLS=1` | Opts `JS_NewRuntime2()` custom allocators in to fast value pools without calling glibc `malloc_trim(0)`. |
+| `QJS_DISABLE_FILE_LOAD_GROWTH=1` | Use the upstream streaming loader, which requests the exact size after each read. |
+| `QJS_DISABLE_FILE_LOAD_COMPACT=1` | Skip the optional final shrink and keep spare capacity in the buffer. |
+
+The Turbo file loader checks both variables on each call. Even a value of `0` activates a switch. Unset it to restore the default. The upstream loader ignores the compaction switch. By default, if a larger allocation fails, the loader retries with just enough space for the data and its NUL terminator. If the final shrink fails, it returns the complete file in the original buffer.
 
 ---
 

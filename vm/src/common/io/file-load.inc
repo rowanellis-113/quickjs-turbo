@@ -40,9 +40,18 @@ uint8_t *js_load_file(JSContext *ctx, size_t *pbuf_len, const char *filename)
                 }
                 next_capacity *= 2;
             }
-            p = ctx ? js_realloc(ctx, buf, next_capacity) : realloc(buf, next_capacity);
-            if (!p)
+            /* Speculative growth must not leave a pending OOM on a successful retry. */
+            p = ctx ? js_realloc_rt(JS_GetRuntime(ctx), buf, next_capacity)
+                    : realloc(buf, next_capacity);
+            if (!p && next_capacity > need) {
+                next_capacity = need;
+                p = ctx ? js_realloc_rt(JS_GetRuntime(ctx), buf, need) : realloc(buf, need);
+            }
+            if (!p) {
+                if (ctx)
+                    JS_ThrowOutOfMemory(ctx);
                 goto fail;
+            }
             buf = p;
             capacity = next_capacity;
         }
@@ -52,13 +61,11 @@ uint8_t *js_load_file(JSContext *ctx, size_t *pbuf_len, const char *filename)
     } while (n == sizeof(tmp));
     if (ferror(f))
         goto fail;
-    /* Parsing (or a binary buffer owner) need not retain spare input capacity.
-     * Compact before handing off, while preserving the allocator/OOM contract. */
+    /* The file is complete. A failed shrink leaves the original buffer valid. */
     if (capacity > len + 1 && !getenv("QJS_DISABLE_FILE_LOAD_COMPACT")) {
-        p = ctx ? js_realloc(ctx, buf, len + 1) : realloc(buf, len + 1);
-        if (!p)
-            goto fail;
-        buf = p;
+        p = ctx ? js_realloc_rt(JS_GetRuntime(ctx), buf, len + 1) : realloc(buf, len + 1);
+        if (p)
+            buf = p;
     }
     fclose(f);
     *pbuf_len = len;

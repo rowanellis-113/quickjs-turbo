@@ -1634,6 +1634,9 @@ static void test_wave_f2_literals_and_string_keys(void)
     /* Keep empty null-proto shape refcount >= 2 so add_property must allocate a new shape. */
     JSValue null_anchor = eval_val(ctx, "Object.create(null)", "f2_null_anchor.js");
     assert(!JS_IsException(null_anchor));
+    /* Enter capped mode before measuring. The first limit drains idle pools,
+     * which would otherwise give add_property unexpected allocation headroom. */
+    JS_SetMemoryLimit(rt, SIZE_MAX);
     JSMemoryUsage cur;
     JS_ComputeMemoryUsage(rt, &cur);
     JS_SetMemoryLimit(rt, (size_t)cur.malloc_size);
@@ -6340,7 +6343,12 @@ static void test_audit_regressions(void)
         JSRuntime *rt = JS_NewRuntime();
         JSContext *ctx = JS_NewContext(rt);
         assert(rt && ctx);
-        JSValue v = eval_val(ctx, "JSON.parse('{\"pi\":3.14159,\"neg\":-0.25,\"exp\":1.5e2}')",
+        /* Exercise repeated calls through the native JSON worker as well as
+         * the portable parser under the host's decimal separator. */
+        JSValue v = eval_val(ctx,
+                             "(()=>{let r; for(let i=0;i<64;i++)"
+                             "r=JSON.parse('{\"pi\":3.14159,\"neg\":-0.25,\"exp\":1.5e2}');"
+                             "return r;})()",
                              "locale_json.js");
         assert(!JS_IsException(v));
         JSValue pi = JS_GetPropertyStr(ctx, v, "pi");
@@ -8767,6 +8775,44 @@ static void test_custom_alloc_fast_value_pools(void)
                 "(function(){ let s = 0; for (let i = 0; i < 20; i++)"
                 "  s += String(10 + i).length + String.fromCharCode(65 + i).length; return s; })()",
                 "toggle_populate.js") == 60);
+
+        /* Keep each string live so allocator address reuse cannot fake a hit. */
+        JSValue held = JS_ToString(ctx, JS_NewInt32(ctx, 42));
+        JSValue hit = JS_ToString(ctx, JS_NewInt32(ctx, 42));
+        assert(JS_IsString(held) && JS_IsString(hit));
+#ifndef FORCE_GC_AT_MALLOC
+        assert(JS_VALUE_GET_PTR(held) == JS_VALUE_GET_PTR(hit));
+#endif
+        JS_FreeValue(ctx, hit);
+        JS_PurgePropertyIC(rt);
+        assert(QJS_GetTurboInfo(rt, &info) == 0 && info.fast_value_pools_enabled == 1u);
+        JSValue fresh = JS_ToString(ctx, JS_NewInt32(ctx, 42));
+        assert(JS_IsString(fresh) && JS_VALUE_GET_PTR(fresh) != JS_VALUE_GET_PTR(held));
+        JS_SetMemoryLimit(rt, 32u * 1024 * 1024);
+        assert(QJS_GetTurboInfo(rt, &info) == 0 && info.fast_value_pools_enabled == 0u);
+        assert(JS_SetRuntimeTurboOptions(rt, &opt_on) == 0);
+        assert(QJS_GetTurboInfo(rt, &info) == 0 && info.fast_value_pools_enabled == 0u);
+        /* A capped runtime must return newly emptied arenas to the allocator. */
+        size_t live_before = st.live_bytes;
+        void *blocks[32];
+        for (size_t i = 0; i < 32; i++) {
+            blocks[i] = js_malloc_rt(rt, 480);
+            assert(blocks[i]);
+        }
+        for (size_t i = 0; i < 32; i++)
+            js_free_rt(rt, blocks[i]);
+        assert(st.live_bytes <= live_before);
+        JSValue capped = JS_ToString(ctx, JS_NewInt32(ctx, 42));
+        JSValue again = JS_ToString(ctx, JS_NewInt32(ctx, 42));
+        assert(JS_IsString(capped) && JS_IsString(again));
+        assert(JS_VALUE_GET_PTR(capped) != JS_VALUE_GET_PTR(fresh));
+        assert(JS_VALUE_GET_PTR(capped) != JS_VALUE_GET_PTR(again));
+        JS_FreeValue(ctx, again);
+        JS_FreeValue(ctx, capped);
+        JS_FreeValue(ctx, fresh);
+        JS_FreeValue(ctx, held);
+        JS_SetMemoryLimit(rt, 0);
+        assert(QJS_GetTurboInfo(rt, &info) == 0 && info.fast_value_pools_enabled == 1u);
 
         /* Disable live: drains rt->fast_pools while preserving live JS references. */
         assert(JS_SetRuntimeTurboOptions(rt, &opt_off) == 0);

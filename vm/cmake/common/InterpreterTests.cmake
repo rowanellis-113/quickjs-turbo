@@ -189,6 +189,9 @@ add_test(NAME interpreter-c-source-match
                  "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_c_source_match.py")
 add_executable(interpreter-test-file_load tests/common/native_file_load.c)
 target_compile_features(interpreter-test-file_load PRIVATE c_std_11)
+target_compile_definitions(
+    interpreter-test-file_load
+    PRIVATE QJS_TEST_HAS_CORE_OVERLAY=$<BOOL:${QJS_ENABLE_TURBO_CORE_OVERLAY}>)
 add_qjs_libc_if_needed(interpreter-test-file_load)
 target_link_libraries(interpreter-test-file_load PRIVATE qjs)
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
