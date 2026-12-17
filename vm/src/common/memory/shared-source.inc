@@ -350,7 +350,8 @@ static QJSSharedSource *js_shared_source_find(JSRuntime *rt, const char *p)
     return NULL;
 }
 
-static QJSSharedSource *js_shared_source_create(JSContext *ctx, const char *raw, size_t len)
+static __maybe_unused QJSSharedSource *js_shared_source_create(JSContext *ctx, const char *raw,
+                                                               size_t len)
 {
     JSRuntime *rt = ctx->rt;
     QJSSharedSource *sh = js_malloc(ctx, sizeof(QJSSharedSource) + len + 1u);

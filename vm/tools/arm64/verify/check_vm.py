@@ -29,12 +29,27 @@ def find_build_file(build, name):
     raise FileNotFoundError(f"{name} not found in {build} or parent build directories")
 
 
+def is_cmake_option_on(build, option):
+    prefix = f"{option}:"
+    for directory in (Path(build), *Path(build).parents):
+        cache = directory / "CMakeCache.txt"
+        if cache.is_file():
+            for line in cache.read_text(encoding="utf-8", errors="replace").splitlines():
+                if line.startswith(prefix):
+                    _, _, val = line.partition("=")
+                    return val.strip().upper() in {"1", "ON", "TRUE", "YES", "Y"}
+            return False
+    return False
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     for name in ("source", "build", "image", "readelf", "archive", "ar"):
         ap.add_argument("--" + name, type=Path, required=True)
+    ap.add_argument("--parser-disabled", action="store_true")
     a = ap.parse_args()
     source, build, image = (p.resolve() for p in (a.source, a.build, a.image))
+    parser_disabled = a.parser_disabled or is_cmake_option_on(build, "QJS_DISABLE_PARSER")
     cache_text = find_build_file(build, "CMakeCache.txt").read_text()
     compile_commands_path = find_build_file(build, "compile_commands.json")
     output = build / "generated/aarch64-vm"
@@ -766,7 +781,9 @@ def main():
         names += ("JS_FrameAArch64CallLeaf",)
     names += tuple(varargs["entries"])
     names += tuple(strings["entries"])
-    names += tuple(numeric["numeric"]["entries"]) + tuple(numeric["projection"]["entries"])
+    names += tuple(numeric["numeric"]["entries"]) + (
+        () if parser_disabled else tuple(numeric["projection"]["entries"])
+    )
     if numeric["numeric"]["enabled"]:
         names += (
             "JS_FrameBigIntRelease",

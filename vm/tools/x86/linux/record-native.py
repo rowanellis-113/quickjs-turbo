@@ -23,12 +23,26 @@ def sha(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
+def is_cmake_option_on(build, option):
+    prefix = f"{option}:"
+    for directory in (Path(build), *Path(build).parents):
+        cache = directory / "CMakeCache.txt"
+        if cache.is_file():
+            for line in cache.read_text(encoding="utf-8", errors="replace").splitlines():
+                if line.startswith(prefix):
+                    _, _, val = line.partition("=")
+                    return val.strip().upper() in {"1", "ON", "TRUE", "YES", "Y"}
+            return False
+    return False
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--source", type=Path, required=True)
     ap.add_argument("--build", type=Path, required=True)
     ap.add_argument("--binary", type=Path, required=True)
     ap.add_argument("--archive", type=Path, required=True)
+    ap.add_argument("--parser-disabled", action="store_true")
     a = ap.parse_args()
     source, build, binary, archive = [p.resolve() for p in (a.source, a.build, a.binary, a.archive)]
     generated = build / "generated/linux-native"
@@ -245,10 +259,13 @@ def main():
         if json.loads((generated / "NUMERIC-VM.json").read_text()) != vm["native_numeric"]:
             raise ValueError("Numeric native receipt differs from actual stream")
         compiler_projection = json.loads((generated / "COMPILER-PROJECTION.json").read_text())
+        parser_disabled = a.parser_disabled or is_cmake_option_on(build, "QJS_DISABLE_PARSER")
         for record in (numeric_workers, compiler_projection):
             for name, digest in {**record["owners"], **record["source_files"]}.items():
                 if sha(source_file(source, name)) != digest:
                     raise ValueError("Numeric/compiler source owner changed: " + name)
+            if record is compiler_projection and parser_disabled:
+                continue
             worker_entries += record["entries"]
             required += record["entries"]
         paths = {

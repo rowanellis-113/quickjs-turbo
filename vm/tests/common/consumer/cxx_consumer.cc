@@ -3,10 +3,12 @@
 #ifdef NDEBUG
 #undef NDEBUG
 #endif
+#include "quickjs-turbo.h"
 #include "quickjs.h"
 #include <cassert>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 namespace {
@@ -29,6 +31,13 @@ JSValue relay_callback(JSContext *ctx, JSValueConst this_val, int argc, JSValueC
     (void)this_val;
     assert(argc == 2);
     return JS_Call(ctx, argv[0], JS_UNDEFINED, 1, argv + 1);
+}
+
+void release_qbc(void *opaque, const uint8_t *buf, size_t len)
+{
+    (void)buf;
+    (void)len;
+    std::free(opaque);
 }
 
 class ScopedRuntime {
@@ -148,8 +157,58 @@ int main()
     assert(!JS_IsUndefined(loop_exc));
     JS_FreeValue(ctx.get(), loop_exc);
     assert(interrupt_state.calls >= 1);
+    interrupt_state.limit = 0;
 
     JS_FreeValue(ctx.get(), global);
+
+    /* Smoke-test v0.18.0-turbo.3 additive C++11 SDK symbols (QBC v2 & dynamic-code guard). */
+    {
+        assert(QJS_GetAllowDynamicCode(ctx.get()) == true);
+        QJS_SetAllowDynamicCode(ctx.get(), false);
+        assert(QJS_GetAllowDynamicCode(ctx.get()) == false);
+        JSValue blocked =
+            JS_Eval(ctx.get(), "eval('1+1')", 11, "dyn_guard.js", JS_EVAL_TYPE_GLOBAL);
+        assert(JS_IsException(blocked));
+        JSValue b_exc = JS_GetException(ctx.get());
+        JSValue err_fn = JS_UNDEFINED;
+        int err_line = 0, err_col = -1;
+        QJS_GetErrorSourceLocation(ctx.get(), b_exc, &err_fn, &err_line, &err_col);
+        assert(JS_IsString(err_fn));
+        const char *err_fn_cstr = JS_ToCString(ctx.get(), err_fn);
+        assert(err_fn_cstr != nullptr && std::strcmp(err_fn_cstr, "dyn_guard.js") == 0);
+        JS_FreeCString(ctx.get(), err_fn_cstr);
+        assert(err_line == 1);
+        assert(err_col >= 0);
+        JS_FreeValue(ctx.get(), err_fn);
+        JS_FreeValue(ctx.get(), b_exc);
+        QJS_SetAllowDynamicCode(ctx.get(), true);
+        assert(QJS_GetAllowDynamicCode(ctx.get()) == true);
+
+        const char *lazy_src = "function add(x){return x+1;} add(41);";
+        JSValue compiled = JS_Eval(ctx.get(), lazy_src, std::strlen(lazy_src), "cxx_lazy.js",
+                                   JS_EVAL_TYPE_GLOBAL | JS_EVAL_FLAG_COMPILE_ONLY);
+        assert(!JS_IsException(compiled));
+        size_t qbc_len = 0;
+        uint8_t *qbc_buf = QJS_WriteLazyBytecode(ctx.get(), &qbc_len, compiled, 0);
+        assert(qbc_buf != nullptr && qbc_len > 0);
+        JS_FreeValue(ctx.get(), compiled);
+
+        uint8_t *qbc_owned = static_cast<uint8_t *>(std::malloc(qbc_len));
+        assert(qbc_owned != nullptr);
+        std::memcpy(qbc_owned, qbc_buf, qbc_len);
+        js_free(ctx.get(), qbc_buf);
+
+        JSValue lazy_root =
+            QJS_ReadLazyBytecode(ctx.get(), qbc_owned, qbc_len, release_qbc, qbc_owned, 0);
+        assert(!JS_IsException(lazy_root));
+        JSValue lazy_res = JS_EvalFunction(ctx.get(), lazy_root);
+        assert(!JS_IsException(lazy_res));
+        int32_t lazy_out = 0;
+        assert(JS_ToInt32(ctx.get(), &lazy_out, lazy_res) == 0 && lazy_out == 42);
+        JS_FreeValue(ctx.get(), lazy_res);
+        JS_RunGC(rt.get());
+    }
+
     JS_RunGC(rt.get());
 
     JSMemoryUsage usage;

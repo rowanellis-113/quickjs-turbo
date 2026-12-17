@@ -3823,13 +3823,17 @@ set_tests_properties(
         ENVIRONMENT
         "QJS_DISABLE_INTERP_FRAME=1;QJS_DISABLE_INTERNAL_INTERP=1;QJS_DISABLE_REGISTER_INTERP=1")
 
+set(qjs_aarch64_check_vm_args "")
+if(QJS_DISABLE_PARSER)
+    list(APPEND qjs_aarch64_check_vm_args --parser-disabled)
+endif()
 add_test(
     NAME interpreter-aarch64-register-image
     COMMAND
         "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tools/arm64/verify/check_vm.py"
         --source "${CMAKE_CURRENT_SOURCE_DIR}" --build "${CMAKE_CURRENT_BINARY_DIR}" --image
         "$<TARGET_FILE:qjs_exe>" --archive "$<TARGET_FILE:qjs>" --ar "${CMAKE_AR}" --readelf
-        "${CMAKE_READELF}")
+        "${CMAKE_READELF}" ${qjs_aarch64_check_vm_args})
 
 if(QJS_AARCH64_VM_INSTRUMENT)
     add_executable(interpreter-aarch64-register-vm tests/arm64/register-vm.c)

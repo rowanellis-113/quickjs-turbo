@@ -1029,8 +1029,16 @@ def shared_source_and_compile_trim(text):
     )
     text = replace_exact_lines(
         text,
-        "    if (b->pc2line_len) {\n        memory_used_count++;",
-        "    if (b->pc2line_len) {\n        if ((b->pc2line_buf && b->byte_code_buf && b->pc2line_buf + b->pc2line_len == b->byte_code_buf) || qjs_lazy_pc2line_is_borrowed(b)) memory_used_count--; else memory_used_count++;",
+        "    if (b->pc2line_len) {\n"
+        "        memory_used_count++;\n"
+        "        hp->js_func_pc2line_count += 1;\n"
+        "        hp->js_func_pc2line_size += b->pc2line_len;\n"
+        "    }",
+        "    qjs_lazy_account_bytecode_memory(b, &memory_used_count, &js_func_size);\n"
+        "    if (b->pc2line_len && !qjs_lazy_pc2line_is_borrowed(b)) {\n"
+        "        if (b->pc2line_buf && b->byte_code_buf && b->pc2line_buf + b->pc2line_len == b->byte_code_buf) memory_used_count--;\n"
+        "        hp->js_func_pc2line_count += 1;\n"
+        "        hp->js_func_pc2line_size += b->pc2line_len; }",
     )
     text = replace_exact_lines(
         text,

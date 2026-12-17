@@ -2152,9 +2152,14 @@ static __attribute__((noinline)) JSValue qjs_wasm_hot_loop(QJSWasmFrame *wf)
 
     do_poll_slow:;
         {
-            wf->sf->cur_pc = pc;
+            /* pc points to the first byte of the jump target opcode; QuickJS's
+             * build_backtrace / hard-unwind convention expects sf->cur_pc past the
+             * active opcode byte so (cur_pc - 1) resolves to the loop target line. */
+            uint8_t *poll_pc = (pc < b->byte_code_buf + b->byte_code_len) ? pc + 1 : pc;
+            wf->sf->cur_pc = poll_pc;
             int prc = qjs_wasm_poll_slow(ctx);
             if (unlikely(prc == 1)) {
+                pc = poll_pc;
                 QJS_COLD_EXC();
                 goto qjs_next_op;
             }

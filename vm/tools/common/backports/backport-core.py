@@ -2836,6 +2836,46 @@ if patched.count(arr_from_old) != 1:
     raise ValueError("js_array_from anchor changed")
 patched = patched.replace(arr_from_old, arr_from_new, 1)
 
+# Unified QBC v2 (lazy mmap .qbc) overlay hooks: tail fields (ABI-neutral) + materialize/free hooks.
+# Must run BEFORE debugger_overlay so JS_CallInternalDebug inherits qjs_lazy_materialize_func!
+_lazy_hooks = [
+    (
+        "} JSFunctionBytecode;",
+        "struct QJSLazyFuncState *lazy_state; } JSFunctionBytecode;",
+        "JSFunctionBytecode lazy_state tail field",
+    ),
+    (
+        "    JSRuntimeFinalizerState *finalizers;",
+        "    JSRuntimeFinalizerState *finalizers; uint32_t lazy_funcs_total, lazy_funcs_materialized, lazy_atoms_total, lazy_atoms_interned;",
+        "JSRuntime lazy stats fields",
+    ),
+    (
+        "int JS_ExecutePendingJob(JSRuntime *rt, JSContext **pctx)",
+        "static __maybe_unused int qjs_lazy_materialize_func(JSContext *ctx, JSFunctionBytecode *b); static __maybe_unused void qjs_lazy_free_func(JSRuntime *rt, JSFunctionBytecode *b); static __maybe_unused int qjs_lazy_pc2line_is_borrowed(const JSFunctionBytecode *b); static __maybe_unused void qjs_lazy_account_bytecode_memory(const JSFunctionBytecode *b, int *pmemory_used_count, int *pjs_func_size); static __maybe_unused uint8_t *qjs_qbc_write_lazy(JSContext *ctx, size_t *psize, JSValueConst obj, int flags); static __maybe_unused JSValue qjs_qbc_read_owned(JSContext *ctx, const uint8_t *buf, size_t buf_len, int flags); int JS_ExecutePendingJob(JSRuntime *rt, JSContext **pctx)",
+        "lazy forward declarations",
+    ),
+    (
+        "    b = p->u.func.function_bytecode;\n\n    if (unlikely(argc < b->arg_count",
+        "    b = p->u.func.function_bytecode; if (unlikely(!b->byte_code_buf && b->lazy_state)) { if (unlikely(qjs_lazy_materialize_func(caller_ctx, b) < 0)) return JS_EXCEPTION; }\n\n    if (unlikely(argc < b->arg_count",
+        "JS_CallInternal lazy materialization hook",
+    ),
+    (
+        "    b = p->u.func.function_bytecode;\n    sf->is_strict_mode = b->is_strict_mode;",
+        "    b = p->u.func.function_bytecode; if (unlikely(!b->byte_code_buf && b->lazy_state)) { if (unlikely(qjs_lazy_materialize_func(ctx, b) < 0)) return -1; }\n    sf->is_strict_mode = b->is_strict_mode;",
+        "async_func_init lazy materialization hook",
+    ),
+    (
+        "    if (b->pc2line_buf && !(b->byte_code_buf && b->pc2line_buf + b->pc2line_len == b->byte_code_buf)) js_free_rt(rt, b->pc2line_buf);",
+        "    qjs_lazy_free_func(rt, b); if (b->pc2line_buf && !(b->byte_code_buf && b->pc2line_buf + b->pc2line_len == b->byte_code_buf)) js_free_rt(rt, b->pc2line_buf);",
+        "free_function_bytecode lazy cleanup hook",
+    ),
+]
+for _lo, _ln, _ld in _lazy_hooks:
+    assert _lo.count("\n") == _ln.count("\n"), _ld
+    if patched.count(_lo) != 1:
+        raise ValueError(f"expected 1 {_ld} site, got {patched.count(_lo)}")
+    patched = patched.replace(_lo, _ln, 1)
+
 if args.debugger:
     from debugger import core_overlay as debugger_overlay
 
@@ -2865,45 +2905,6 @@ _af_new = """        JS_FreeValue(ctx, val); val = JS_UNDEFINED;
 if patched.count(_af_old) != 1:
     raise ValueError(f"expected 1 js_array_find cleanup site, got {patched.count(_af_old)}")
 patched = patched.replace(_af_old, _af_new, 1)
-
-# Unified QBC v2 (lazy mmap .qbc) overlay hooks: tail fields (ABI-neutral) + materialize/free hooks.
-_lazy_hooks = [
-    (
-        "} JSFunctionBytecode;",
-        "struct QJSLazyFuncState *lazy_state; } JSFunctionBytecode;",
-        "JSFunctionBytecode lazy_state tail field",
-    ),
-    (
-        "    JSRuntimeFinalizerState *finalizers;",
-        "    JSRuntimeFinalizerState *finalizers; uint32_t lazy_funcs_total, lazy_funcs_materialized, lazy_atoms_total, lazy_atoms_interned;",
-        "JSRuntime lazy stats fields",
-    ),
-    (
-        "int JS_ExecutePendingJob(JSRuntime *rt, JSContext **pctx)",
-        "static __maybe_unused int qjs_lazy_materialize_func(JSContext *ctx, JSFunctionBytecode *b); static __maybe_unused void qjs_lazy_free_func(JSRuntime *rt, JSFunctionBytecode *b); static __maybe_unused uint8_t *qjs_qbc_write_lazy(JSContext *ctx, size_t *psize, JSValueConst obj, int flags); static __maybe_unused JSValue qjs_qbc_read_owned(JSContext *ctx, const uint8_t *buf, size_t buf_len, int flags); int JS_ExecutePendingJob(JSRuntime *rt, JSContext **pctx)",
-        "lazy forward declarations",
-    ),
-    (
-        "    b = p->u.func.function_bytecode;\n\n    if (unlikely(argc < b->arg_count",
-        "    b = p->u.func.function_bytecode; if (unlikely(!b->byte_code_buf && b->lazy_state)) { if (unlikely(qjs_lazy_materialize_func(caller_ctx, b) < 0)) return JS_EXCEPTION; }\n\n    if (unlikely(argc < b->arg_count",
-        "JS_CallInternal lazy materialization hook",
-    ),
-    (
-        "    b = p->u.func.function_bytecode;\n    sf->is_strict_mode = b->is_strict_mode;",
-        "    b = p->u.func.function_bytecode; if (unlikely(!b->byte_code_buf && b->lazy_state)) { if (unlikely(qjs_lazy_materialize_func(ctx, b) < 0)) return -1; }\n    sf->is_strict_mode = b->is_strict_mode;",
-        "async_func_init lazy materialization hook",
-    ),
-    (
-        "    if (b->pc2line_buf && !(b->byte_code_buf && b->pc2line_buf + b->pc2line_len == b->byte_code_buf)) js_free_rt(rt, b->pc2line_buf);",
-        "    qjs_lazy_free_func(rt, b); if (b->pc2line_buf && !(b->byte_code_buf && b->pc2line_buf + b->pc2line_len == b->byte_code_buf)) js_free_rt(rt, b->pc2line_buf);",
-        "free_function_bytecode lazy cleanup hook",
-    ),
-]
-for _lo, _ln, _ld in _lazy_hooks:
-    assert _lo.count("\n") == _ln.count("\n"), _ld
-    if patched.count(_lo) != 1:
-        raise ValueError(f"expected 1 {_ld} site, got {patched.count(_lo)}")
-    patched = patched.replace(_lo, _ln, 1)
 
 # Capsid density & embedder absorption: inline JSArrayIteratorData, QJS_SetAllowDynamicCode,
 # and QJS_GetErrorSourceLocation (zero JSObject/JSContext existing-offset shifts).
@@ -2936,7 +2937,6 @@ _density_hooks = [
         "static __maybe_unused JSValue JS_PRINTF_FORMAT_ATTR(2, 3) qjs_throw_eval_error(JSContext *ctx, JS_PRINTF_FORMAT const char *fmt, ...); "
         "static __maybe_unused JSValue qjs_new_array_iterator_object(JSContext *ctx, JSClassID class_id, JSArrayIteratorData **pit); "
         "static __maybe_unused void js_immutable_source_free_rt(JSRuntime *rt); "
-        "static __maybe_unused int qjs_lazy_pc2line_is_borrowed(const JSFunctionBytecode *b); "
         "static JSClassShortDef const js_std_class_def[] = {",
         "density helper forward declarations",
     ),
@@ -2982,7 +2982,7 @@ _density_hooks = [
     ),
     (
         "    sh = p->shape;\n    if (sh->is_hashed) {\n        /* try to find an existing shape */",
-        "    sh = p->shape; if (unlikely(!p->prop)) { assert(sh->prop_count == 0); p->prop = js_malloc(ctx, sizeof(*p->prop) * sh->prop_size); if (!p->prop) return NULL; }\n    if (sh->is_hashed) {\n        /* try to find an existing shape */",
+        "    sh = p->shape; if (unlikely(!p->prop && sh->prop_size > 0)) { assert(sh->prop_count == 0); p->prop = js_malloc(ctx, sizeof(*p->prop) * sh->prop_size); if (!p->prop) return NULL; }\n    if (sh->is_hashed) {\n        /* try to find an existing shape */",
         "add_property lazy p->prop alloc",
     ),
     (

@@ -10,9 +10,10 @@ Use [BUILDING.md](BUILDING.md) to build the product configuration on the pinned 
 | Native CVM coroutine executors | `tools/x86/common/codegen/cvm_fast_native.py` (Linux CET-IBT `endbr64`, macOS full DWARF CFI, Win64 SEH), `tools/arm64/workers/cvm_fast_arm64.py`; [COROUTINES.md](subsystems/COROUTINES.md) |
 | Tier-5 VA constructor compiler | `src/common/kernel/fast-construct.inc` (`LINUX_X86_64`, `MACOS_X86_64`, `WIN_X86_64`, `LINUX_AARCH64`, `MACOS_ARM64`, `ANDROID_ARM64`) |
 | Property get/set and method caches | `src/common/property/{property-ic,property-ic-getter,string-key-lookup}.inc` (5–16 way native PIC + runtime MSC, tagged warmup, `JS_PurgePropertyIC`) |
-| Native slow-opcode fast paths | `src/common/kernel/fast-slow-ops.inc` (`put_var`, `for_in_next`, `for_of_start/next`, `define_field`, `#private`/brand, `fclosure`/`fclosure8`, `delete`, `array_from`, dynamic string-key `get/put_array_el`) |
-| Web framework & modern-JS fast paths | `src/common/internal/framework-fastpaths.inc` (shape-cached `JSON.stringify` + ISO-8601 `Date`, URI single-pass codecs, `parseInt`, ASCII case, `split`, `Object.assign`/spread shape-clone, `Object.keys`, `Reflect.apply`, `BoundFunction`) |
-| Runtime config & diagnostics API | `quickjs-turbo.h`, `src/common/internal/turbo-config.{h,c}`, `turbo-runtime.inc` |
+| Native slow-opcode fast paths | `src/common/kernel/fast-slow-ops.inc` (`put_var`, `in`, `for_in_start/next`, `for_of_start/next`, `define_field`, `#private`/brand, `fclosure`/`fclosure8`, `delete`, `array_from`, `rest`/`append`/`apply`, dynamic string-key `get/put/define_array_el`) |
+| Web framework & modern-JS fast paths | `src/common/internal/framework-fastpaths.inc` (shape-cached `JSON.stringify` + ISO-8601 `Date`, URI single-pass codecs, `parseInt`, ASCII case, `split`, `Object.assign`/spread shape-clone, `Object.keys`, `Reflect.apply`, `BoundFunction`, `Array.prototype.find`) |
+| Runtime config, safety & diagnostics API | `quickjs-turbo.h`, `src/common/internal/turbo-config.{h,c}`, `turbo-runtime.inc` (`QJS_SetAllowDynamicCode`, `QJS_GetErrorSourceLocation`, `JS_ConsumeHardUnwindException`, GUI GC scheduler, cold-start GC windows) |
+| Unified QBC v2 lazy bytecode | `src/common/wire/lazy-qbc.inc`, `quickjs-turbo.h` (`QBC\0` v2 zero-copy `mmap` container, 8,192-atom prealloc cap, 1,024-atom paged cache, zero-copy `pc2line` + `col_num` parity, multi-entry `QJS_WriteLazyBytecodeEntries` / `QJS_NewLazyClosure`, bidirectional `JS_ReadObject` interop) |
 | Chrome DevTools / CDP inspector | `quickjs-turbo-debug.h`, `src/common/{debug,cdp}/`, `quickjs-turbo::qjs-cdp-core` (serverless) / `quickjs-turbo::qjs-cdp` (built-in server), [CDP-DEBUGGING.md](CDP-DEBUGGING.md) (off by default; zero-compile overlay contract via `test_debugger_overlay_contract.py`) |
 | Win64 source-level native ASM VM | `tools/x86/win64/`, `src/x86/win64/internal/win64-native-supplements.inc` (native PE TLS on MinGW); [WIN-X86-64.md](../x86/win64/WIN-X86-64.md) |
 | macOS x86-64 Mach-O ASM VM | `tools/x86/macos/{adapt_macho,macho64,prepare-native,record-native}.py`; [MACOS-X86-64.md](../x86/macos/MACOS-X86-64.md) |
@@ -30,7 +31,7 @@ Use [BUILDING.md](BUILDING.md) to build the product configuration on the pinned 
 | Map/Set string-key fast paths | `src/common/value/map-string-keys.inc`, `tools/common/backports/keyed_async.py` |
 | Compiler lexical planning | `src/common/bytecode/`; [COMPILER-PLAN.md](subsystems/COMPILER-PLAN.md) |
 | Resolved Symbol conditions | [SYMBOL-CONDITIONS.md](subsystems/SYMBOL-CONDITIONS.md) |
-| Memory, Hybrid RC & Shared Source | `src/common/memory/{hybrid-gc.{h,inc},shared-source.inc}` (AVL + O(G log M) GC shrink, 96B MinGW arena bucket, 64 KiB `malloc_trim` gate); [HYBRID-GC.md](HYBRID-GC.md) |
+| Memory, Hybrid RC & Shared Source | `src/common/memory/{hybrid-gc.{h,inc},shared-source.inc}` (AVL + O(G log M) GC shrink, multi-span immutable `.rodata` `QJS_SetImmutableSource`, inline `pc2line_buf` & `JSArrayIteratorData`, cold-start GC windows, 96B MinGW arena bucket, 64 KiB `malloc_trim` gate); [HYBRID-GC.md](HYBRID-GC.md) |
 
 ## Cross-Architecture Fast-Path Matrix
 
@@ -48,7 +49,8 @@ Use [BUILDING.md](BUILDING.md) to build the product configuration on the pinned 
 | Fast `dtoa` / `atod` & JSON Date | `dtoa-fast` + `JS_FrameAtod` + shape-cached JSON | `dtoa-fast` + `JS_FrameAtod` + shape-cached JSON | `dtoa-fast` + shape-cached JSON | `dtoa-fast` + shape-cached JSON |
 | Zero-JIT RegExp range/sticky/tail | `common/regexp` | `common/regexp` | `common/regexp` (+ owned replace/flags) | `common/regexp` |
 | Native `String.prototype.slice` & `charCodeAt` | `slice-native.inc` + AArch64 leaf | `slice-native.inc` + pure-ASM `charCodeAt` / `Math.imul` | `slice-native.inc` + pure-ASM `charCodeAt` / `Math.imul` | Common C |
-| `for..of` / `OP_define_field` / `#private` / `OP_fclosure` | `fast-for-of-next.inc` + `fast-slow-ops.inc` | `fast-for-of-next.inc` + `fast-slow-ops.inc` (`__qjs_opt`) | Win64 native + `fast-slow-ops.inc` | Common C |
+| `for..of` / `OP_in` / `OP_define_field` / `#private` / `OP_fclosure` | `fast-for-of-next.inc` + `fast-slow-ops.inc` (`__qjs_opt`) | `fast-for-of-next.inc` + `fast-slow-ops.inc` (`__qjs_opt`) | Win64 native + `fast-slow-ops.inc` | Common C |
+| Unified QBC v2 lazy `mmap` bytecode & inline `pc2line` | `lazy-qbc.inc` + zero-copy `pc2line` | `lazy-qbc.inc` + zero-copy `pc2line` | `lazy-qbc.inc` + zero-copy `pc2line` | `lazy-qbc.inc` + zero-copy `pc2line` |
 | Inline property storage & Property IC / MSC | `inline-*.{h,inc}` + `property-ic*` | `inline-*.{h,inc}` + `property-ic*` | `property-ic*` | `property-ic*` |
 | Prototype `length` getter cache & plain-object indexed get | `length-cache.h` + `indexed_arm64.py` + `fast-root-leaf.inc` | `length-cache.h` + `property_family.py` / `indexed_ops.py` + `fast-root-leaf.inc` | `length-cache.h` (slot 5) + `prepare_win64_native.py` + `fast-root-leaf.inc` | `length-cache.h` + `wasm32-hot-ops.inc` |
 | Ordinary literal capacity reserve | `ordinary-literal.c` | `ordinary-literal.c` | `ordinary-literal.c` (MinGW / MSVC) | `ordinary-literal.c` |
