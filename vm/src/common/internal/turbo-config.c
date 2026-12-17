@@ -515,8 +515,10 @@ JS_EXTERN void QJS_SetImmutableSource(JSRuntime *rt, const char *base, size_t le
 
 JS_EXTERN void QJS_SetAllowDynamicCode(JSContext *ctx, bool allow)
 {
-    (void)ctx;
-    (void)allow;
+    if (ctx && !allow) {
+        (void)JS_ThrowInternalError(
+            ctx, "QJS_SetAllowDynamicCode(false) requires QJS_ENABLE_TURBO_CORE_OVERLAY=ON");
+    }
 }
 
 JS_EXTERN bool QJS_GetAllowDynamicCode(JSContext *ctx)

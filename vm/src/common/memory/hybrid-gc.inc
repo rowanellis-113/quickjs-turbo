@@ -42,6 +42,8 @@ static void js_hybrid_gc_init(JSRuntime *rt, const JSMallocFunctions *mf)
     rt->hybrid_max_deferred_objs = 65536u;
     rt->hybrid_full_gc_ema_us = 0;
     rt->hybrid_gc_in_frame = 0;
+    rt->startup_gc_window_depth = 0;
+    rt->startup_gc_prev_in_frame = 0;
     rt->hybrid_gc_full_pending = 0;
     rt->hybrid_draining_deferred = 0;
 }
