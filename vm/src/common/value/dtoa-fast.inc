@@ -1714,9 +1714,9 @@ static QJS_BIGINT_COLD_CODE int qjs_bigint_mul_fast(JSContext *ctx, const JSBigI
     return 0;
 }
 
+#ifndef FORCE_GC_AT_MALLOC
 static no_inline JSValue qjs_int_to_string_populate(JSContext *ctx, int32_t v)
 {
-#ifndef FORCE_GC_AT_MALLOC
     JSRuntime *rt = ctx->rt;
     if (rt->fast_pool_ok && !rt->in_free && !rt->malloc_state.malloc_limit) {
         if (!rt->fast_pools)
@@ -1733,9 +1733,9 @@ static no_inline JSValue qjs_int_to_string_populate(JSContext *ctx, int32_t v)
             return js_dup(s);
         }
     }
-#endif
     return js_new_string8_len(ctx, qjs_digit_pairs + (size_t)v * 2u, 2);
 }
+#endif
 
 #define QJS_INT_TO_STRING_FAST_AVAILABLE 1
 static inline JSValue qjs_int_to_string_fast(JSContext *ctx, int32_t v)
