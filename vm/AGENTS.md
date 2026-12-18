@@ -1,7 +1,7 @@
 <!-- UTF-8. PowerShell: Get-Content -LiteralPath AGENTS.md -Encoding UTF8 -->
 # QuickJS-NG engineering guide
 
-Upstream QuickJS-NG 0.17.0 at the revision in
+Upstream QuickJS-NG 0.18.0 at the revision in
 `vm/cmake/QuickJSUpstreamPin.cmake` remains untouched outside `vm/`. Keep those
 upstream files byte-for-byte unmodified at the repository root. Preserve
 existing notices and consolidate all product changes inside `vm/`.

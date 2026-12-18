@@ -36,7 +36,7 @@ JS_SetInterruptHandler(rt, my_timeout_cb, &deadline);
 | **Memory Protection** | Zero JIT, `0 RWX`, NX stack, PIE/PIC | Native backends ship with full DWARF CFI / Win64 SEH unwind tables and Linux CET-IBT (`endbr64`). |
 | **Linux Distro & `.so` Portability** | `manylinux_2_28` (`glibc <= 2.28`), `-fPIC`, standalone `musl` SDKs | Linux static SDKs are built with `-DCMAKE_POSITION_INDEPENDENT_CODE=ON` and CI-verified via `dlopen()` `.so` linking (`0 TEXTREL`, `0 STATIC_TLS`) and `vm/ci/verify_elf_sdk.py`. |
 | **Windows Static CRT** | `-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded` | Links cleanly against `KERNEL32.dll` only (CI-enforced PE import gate). |
-| **Offline / Python-Free Builds** | `-DQJS_USE_PREGEN_ASM=ON -DQJS_PREGEN_DIR=<sdk>/share/quickjs-turbo/pregen` | Every Release SDK ships pre-generated native/WASM sources so airgapped CI needs zero Python. |
+| **Offline / Python-Free Builds** | `-DQJS_USE_PREGEN_ASM=ON` with `-DQJS_PREGEN_DIR=<root>` | Set `<root>` to `<sdk>/share/quickjs-turbo/pregen` on desktop or `<sdk>/pregen` for Android ARM64. Linux x86-64 SDKs cover CET 0 and 3. For WASI, [export a matching bundle](BUILDING.md#offline-python-free-builds-qjs_use_pregen_asm) from a `WASM32_TURBO` build. |
 | **Non-CMake Consumers** | `pkg-config --cflags --libs quickjs-turbo` | Installed at `<prefix>/<libdir>/pkgconfig/quickjs-turbo.pc` alongside `quickjs-turboConfig.cmake` (static SDKs include platform link libs directly in `Libs:`; `--static` also works). Builds with `-DQJS_DEBUGGER=ON` also emit `-DQJS_DEBUGGER` / `-lpthread` and install `quickjs-turbo-cdp.pc`. |
 
 ---
