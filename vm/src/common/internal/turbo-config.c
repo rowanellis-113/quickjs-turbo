@@ -74,6 +74,10 @@ static int valid_options_flags(uint32_t flags)
     uint32_t fp_bits = flags & QJS_TURBO_OPT_VALID_MASK;
     if ((flags & ~QJS_TURBO_OPT_VALID_MASK) != 0u)
         return 0;
+#ifdef QJS_TURBO_NO_CORE_OVERLAY
+    if (fp_bits & QJS_TURBO_OPT_FAST_POOLS_ON)
+        return 0;
+#endif
     if ((fp_bits & (fp_bits - 1u)) != 0u)
         return 0;
     return 1;
@@ -361,8 +365,6 @@ JS_EXTERN int JS_SetRuntimeTurboOptions(JSRuntime *rt, const QJSTurboOptions *op
         !valid_options_flags(opts->flags))
         return -1;
     if (opts->own_bytecode_tail != QJS_TURBO_DEFAULT)
-        return -1;
-    if ((opts->flags & QJS_TURBO_OPT_FAST_POOLS_ON) != 0u)
         return -1;
     return 0;
 }
