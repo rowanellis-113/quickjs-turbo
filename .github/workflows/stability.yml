@@ -357,6 +357,7 @@ jobs:
           set -euo pipefail
           CC=gcc-13 cmake -S vm -B build/gc-stress -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
+            -DQJS_BUILD_WERROR=ON \
             -DQJS_ENABLE_GC_STRESS=ON -DQJS_PROPERTY_IC=ON -DQJS_FRAME_BUILD_TESTS=ON
           cmake --build build/gc-stress --parallel 4 \
             --target interpreter-test-turbo_api \
