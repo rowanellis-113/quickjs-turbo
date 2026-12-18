@@ -342,6 +342,17 @@ if args.hybrid_gc:
         )
     )
 
+# Apply after the optional hybrid threshold hook, preserving upstream line numbers.
+limit_set = "void JS_SetMemoryLimit(JSRuntime *rt, size_t limit)\n{\n    rt->malloc_state.malloc_limit = limit;"
+if patched.count(limit_set) != 1:
+    raise ValueError("review JS_SetMemoryLimit fast pool hook")
+patched = patched.replace(
+    limit_set,
+    "static void qjs_drain_idle_fast_pools(JSRuntime *); "
+    + limit_set
+    + " if (limit && rt->fast_pools) qjs_drain_idle_fast_pools(rt);",
+)
+
 # A small borrowed compiler view; all analyses compile in a separate C TU.
 compiler_marker = "\n\n/* create a function object from a function definition. The function"
 assert patched.count(compiler_marker) == 1

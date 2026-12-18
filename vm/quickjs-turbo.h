@@ -36,6 +36,9 @@ typedef enum QJSTurboBackend {
  * Fast value pools (QJSFastValuePools, warm empty-arena retention, and pre-sized
  * string/array/JSON buffers) default to ON for JS_NewRuntime() and OFF for
  * JS_NewRuntime2() custom allocators (preserving strict OOM/accounting harnesses).
+ * A nonzero JS_SetMemoryLimit suspends new pool entries, buffer preallocation
+ * and retention of newly emptied arenas. Setting the limit on an idle runtime
+ * also drains cached values. Removing the limit restores the configured policy.
  * At most one QJS_TURBO_OPT_FAST_POOLS_* bit may be set in a single call:
  *   - QJS_TURBO_OPT_FAST_POOLS_ON:      enable fast pools even on JS_NewRuntime2()
  *                                       custom allocators (e.g. snmalloc, mimalloc,
@@ -83,7 +86,8 @@ typedef struct QJSTurboInfo {
         property_ic_enabled; /* 1 if property_ic active for rt (or process default if rt==NULL) */
     uint8_t hybrid_gc_compiled; /* 1 if QJS_HYBRID_GC compiled in */
     uint8_t pregenerated_asm;   /* 1 if built from pre-generated assembly */
-    /* 1 if fast value pools are enabled for rt, or for JS_NewRuntime() default when rt == NULL */
+    /* 1 if rt may populate fast pools (0 under a nonzero memory limit).
+     * For rt == NULL this reports the JS_NewRuntime() process default. */
     uint8_t fast_value_pools_enabled;
     uint32_t property_ic_warmup;     /* effective warmup threshold (0 = eager) */
     uint32_t property_ic_slab_count; /* live IC slabs in rt (0 if rt==NULL) */
@@ -168,8 +172,9 @@ JS_EXTERN void QJS_GetTurboDefaults(QJSTurboOptions *opts);
  * Returns 0 on success, < 0 on invalid arguments. */
 JS_EXTERN int JS_SetRuntimeTurboOptions(JSRuntime *rt, const QJSTurboOptions *opts);
 
-/* Reclaim idle Property IC slabs owned by rt; returns total bytes freed.
- * Safe to invoke when a worker is idle/hibernating (active frames are skipped). */
+/* Reclaim Property IC slabs, skipping active frames. An idle runtime also
+ * drops cached fast values and shapes without changing its pool policy.
+ * The return value counts only reclaimed Property IC bytes. */
 JS_EXTERN size_t JS_PurgePropertyIC(JSRuntime *rt);
 
 /* Structured read-only diagnostics. rt may be NULL for process-level info.

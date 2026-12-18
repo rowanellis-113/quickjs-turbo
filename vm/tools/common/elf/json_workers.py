@@ -293,7 +293,7 @@ JSValue JS_FrameJSONToJSONProperty(JSContext *, JSValueConst, JSAtom, JSValueCon
     text, n_strtod = re.subn(
         r"\bvalue = strtod\(buf, NULL\);",
         "#if defined(QJS_AARCH64_VM_INSTRUMENT) || defined(QJS_X86_VM_INSTRUMENT)\n"
-        "    value = strtod(buf, NULL);\n"
+        "    { JSATODTempMem _atod_tm; value = js_atod(buf, NULL, 10, 0, &_atod_tm); }\n"
         "#else\n"
         "    { extern double JS_FrameAtod(const char *, const char **, int, int, JSATODTempMem *);"
         " JSATODTempMem _atod_tm; value = JS_FrameAtod(buf, NULL, 10, 0, &_atod_tm); }\n"

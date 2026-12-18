@@ -145,10 +145,24 @@ JS_EXTERN int JS_SetRuntimeTurboOptions(JSRuntime *rt, const QJSTurboOptions *op
     return 0;
 }
 
+/* A cached shape can own a prototype. Drop those references only at an idle
+ * boundary, never while a frame or a collector is using the pool. */
+static void qjs_drain_idle_fast_pools(JSRuntime *rt)
+{
+    if (!rt || rt->current_stack_frame || rt->in_free || rt->gc_phase != JS_GC_PHASE_NONE)
+        return;
+#ifdef QJS_HYBRID_GC_OVERLAY
+    if (rt->hybrid_draining_deferred)
+        return;
+#endif
+    qjs_runtime_drain_fast_pools(rt);
+}
+
 JS_EXTERN size_t JS_PurgePropertyIC(JSRuntime *rt)
 {
+    size_t freed = 0;
 #ifdef QJS_PROPERTY_IC
-    size_t freed = js_property_ic_purge(rt);
+    freed = js_property_ic_purge(rt);
     if (rt && !rt->current_stack_frame) {
         /* js_property_ic_purge() only calls js_property_ic_free_mega() when
          * property_ic_mega_cache is allocated; reclaim lazy fast_cache_slots[]
@@ -163,17 +177,12 @@ JS_EXTERN size_t JS_PurgePropertyIC(JSRuntime *rt)
         }
         if (has_fast_cache)
             js_property_ic_free_mega(rt);
-#ifdef QJS_HAS_DYN_TRANS_SHAPE_CACHE
-        qjs_clear_fast_shape_caches(rt);
-#endif
     } else {
         js_len_cache_clear(rt);
     }
-    return freed;
-#else
-    (void)rt;
-    return 0;
 #endif
+    qjs_drain_idle_fast_pools(rt);
+    return freed;
 }
 
 JS_EXTERN int QJS_GetTurboInfo(JSRuntime *rt, QJSTurboInfo *info)
@@ -227,7 +236,7 @@ JS_EXTERN int QJS_GetTurboInfo(JSRuntime *rt, QJSTurboInfo *info)
 #endif
     local.pregenerated_asm = (QJS_TURBO_PREGEN_ASM != 0) ? 1u : 0u;
     if (rt)
-        local.fast_value_pools_enabled = (rt->fast_pool_ok != 0) ? 1u : 0u;
+        local.fast_value_pools_enabled = rt->fast_pool_ok && !rt->malloc_state.malloc_limit;
     else
         local.fast_value_pools_enabled =
             (qjs_turbo_default_fast_value_pools() != QJS_TURBO_OFF) ? 1u : 0u;
