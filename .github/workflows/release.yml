@@ -84,7 +84,8 @@ jobs:
           CC=gcc CXX=g++ QJS_BUILD_JOBS=4 \
             bash vm/tools/x86/linux/build/product-linux.sh \
               build/linux-x86_64 \
-              "dist/${SDK_NAME}"
+              "dist/${SDK_NAME}" \
+              "dist/${SDK_NAME}/share/quickjs-turbo/pregen"
           CC=gcc CXX=g++ cmake -S vm/tests/common/consumer -B build/consumer-linux-x86_64 -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DQJS_CONSUMER_TEST_SHARED=ON \
@@ -97,10 +98,6 @@ jobs:
             --max-glibc 2.28 \
             --check-pic \
             --shared-so build/consumer-linux-x86_64/libinterpreter-installed-consumer-shared.so
-          python3 -B vm/tools/common/export-pregen.py \
-            --source vm \
-            --build build/linux-x86_64 \
-            --output "dist/${SDK_NAME}/share/quickjs-turbo/pregen"
           python3 -B vm/ci/release_version.py \
             --write-sdk-metadata "dist/${SDK_NAME}" \
             --platform linux-x86_64 \
@@ -209,10 +206,12 @@ jobs:
           cmake --version | head -n 1
           ninja --version
           python3 --version
+          git config --global --add safe.directory /work
           CC=gcc CXX=g++ QJS_BUILD_JOBS=4 \
             bash vm/tools/x86/linux/build/product-linux.sh \
               build/linux-x86_64-musl \
-              "dist/${SDK_NAME}"
+              "dist/${SDK_NAME}" \
+              "dist/${SDK_NAME}/share/quickjs-turbo/pregen"
           CC=gcc CXX=g++ cmake -S vm/tests/common/consumer -B build/consumer-linux-x86_64-musl -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DQJS_CONSUMER_TEST_SHARED=ON \
@@ -224,10 +223,6 @@ jobs:
             --libc musl \
             --check-pic \
             --shared-so build/consumer-linux-x86_64-musl/libinterpreter-installed-consumer-shared.so
-          python3 -B vm/tools/common/export-pregen.py \
-            --source vm \
-            --build build/linux-x86_64-musl \
-            --output "dist/${SDK_NAME}/share/quickjs-turbo/pregen"
           python3 -B vm/ci/release_version.py \
             --write-sdk-metadata "dist/${SDK_NAME}" \
             --platform linux-x86_64-musl \
@@ -560,9 +555,61 @@ jobs:
           name: sdk-android-ndk
           path: quickjs-turbo-*-android-ndk-sdk.tar.gz
 
+  verify-native-sdks:
+    name: Verify packaged receipts and Ubuntu GCC 13 offline builds
+    needs: [meta, linux-x86_64, linux-x86_64-musl, macos-arm64, macos-x86_64]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: "sdk-{linux-x86_64*,macos-*}"
+          merge-multiple: true
+          path: packages
+
+      - name: Check installed hashes, source revisions and CET profiles
+        env:
+          TAG: ${{ needs.meta.outputs.tag }}
+        run: |
+          set -euo pipefail
+          for platform in linux-x86_64 linux-x86_64-musl macos-arm64 macos-x86_64; do
+            sdk="quickjs-turbo-${TAG}-${platform}-sdk"
+            tar -C packages -xzf "packages/$sdk.tar.gz"
+            python3 -B vm/ci/verify_sdk_receipt.py "packages/$sdk" "$platform" "$GITHUB_SHA"
+          done
+
+      - name: Rebuild from the extracted manylinux SDK with Ubuntu GCC 13
+        env:
+          CC: gcc-13
+          TAG: ${{ needs.meta.outputs.tag }}
+        run: |
+          set -euo pipefail
+          pregen="$PWD/packages/quickjs-turbo-${TAG}-linux-x86_64-sdk/share/quickjs-turbo/pregen"
+          configure() {
+            cmake -S vm -B "$1" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+              -DQJS_FRAME_BACKEND=LINUX_X86_64 -DQJS_PROPERTY_IC=ON \
+              -DQJS_USE_PREGEN_ASM=ON -DQJS_PREGEN_DIR="$pregen"
+          }
+          for variant in default none full; do
+            build="build/offline-$variant"
+            if [[ "$variant" == default ]]; then
+              configure "$build"
+            else
+              CFLAGS="-fcf-protection=$variant" configure "$build"
+            fi
+            cmake --build "$build" --parallel 4 --target qjs_exe
+            test "$("$build/qjs" -e 'print(21*2)')" = 42
+          done
+          if CFLAGS=-fcf-protection=branch configure build/unsupported >unsupported.log 2>&1; then
+            echo "Expected the SDK to reject the missing CET 1 profile" >&2
+            exit 1
+          fi
+          grep 'CET mismatch' unsupported.log
+
   publish:
     name: Generate SHA256SUMS & Publish Release
     needs:
+      - verify-native-sdks
       - meta
       - linux-x86_64
       - linux-aarch64
