@@ -26,7 +26,7 @@ QuickJS-Turbo targets WebAssembly JIT hosts (V8 TurboFan in browsers/Node.js/Wor
 
 ## Resuming methods that use `super`
 
-When a generator, async method or async generator resumes, the call argument can carry the saved async state. The Wasm frame and the cold opcode handler read the current function from `sf->cur_func` to resolve the method's home object. This fixes traps on `super` access in [`v0.18.0-turbo.4`](../../releases/v0.18.0-turbo.4.md). The weekly WASI Test262 job uses WASI Preview 1 with a single worker.
+When a generator, async method or async generator resumes, the call argument can carry the saved async state. The Wasm frame and the cold opcode handler read the current function from `sf->cur_func` to resolve the method's home object. This fix for `super` access landed on `main` in [#50](https://github.com/rowanellis-113/quickjs-turbo/pull/50) after the `turbo.3` release. The weekly WASI Test262 job uses WASI Preview 1 with a single worker.
 
 ## Build, Downgrade & Pregen
 

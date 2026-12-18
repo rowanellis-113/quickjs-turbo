@@ -1376,11 +1376,11 @@ class UnifiedBenchAndChartTests(unittest.TestCase):
             )
             self.assertEqual(res3.returncode, 0, res3.stderr)
             notes_text = notes_out.read_text(encoding="utf-8")
-            self.assertIn("## Highlights in `v0.18.0-turbo.4`", notes_text)
+            self.assertIn("## Highlights in `v0.18.0-turbo.3`", notes_text)
             self.assertIn("d7215b0ad3fc2c562e8317fd9bca058fd4863804", notes_text)
             self.assertIn("QJS_SetGCScheduler", notes_text)
             self.assertIn("QJS_WriteLazyBytecodeEntries", notes_text)
-            self.assertIn("QJS_TURBO_OPT_FAST_POOLS_ON", notes_text)
+            self.assertNotIn("QJS_TURBO_OPT_FAST_POOLS_ON", notes_text)
             self.assertIn("WASM32_TURBO", notes_text)
 
         dbg_wf = (repo_root / ".github" / "workflows" / "debugger.yml").read_text(encoding="utf-8")
@@ -1844,7 +1844,7 @@ class DockerBenchEnvTests(unittest.TestCase):
         self.assertIn("trusted, integrity-verified writer", prod_doc)
         self.assertIn("verify bytecode origin", prod_doc)
         self.assertIn("qjs_lre_compile_cached", prod_doc)
-        self.assertIn("v0.18.0-turbo.4", prod_doc)
+        self.assertIn("v0.18.0-turbo.3", prod_doc)
 
         bs_path = bench_dir / "bootstrap.py"
         spec = importlib.util.spec_from_file_location("qjs_bench_bootstrap", bs_path)

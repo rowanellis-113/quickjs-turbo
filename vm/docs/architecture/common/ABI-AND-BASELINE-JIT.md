@@ -1,6 +1,6 @@
 # QuickJS-Turbo ABI Contract & Proposed Baseline JIT Architecture
 
-> **`v0.18.0-turbo.4` on QuickJS-NG `0.18.0`**
+> **`v0.18.0-turbo.3` on QuickJS-NG `0.18.0`**
 >
 > QuickJS-Turbo uses ahead-of-time assembly on native backends (`LINUX_X86_64`, `LINUX_AARCH64`, `ANDROID_ARM64`, `WIN_X86_64`, `MACOS_X86_64`, `MACOS_ARM64`), a Hot-Core Split-Loop C/Wasm backend (`WASM32_TURBO`), and a C interpreter on `PORTABLE`. All shipping backends execute bytecode with **zero JIT and `0 RWX`**. Section 1 describes the shipping ABI. Section 2 proposes an optional bytecode-driven Baseline JIT.
 
