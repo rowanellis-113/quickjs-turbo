@@ -126,6 +126,41 @@ equal(null + "x", "nullx");
 equal("x" + undefined, "xundefined");
 equal("x" + NaN, "xNaN");
 
+// String.prototype.concat copies both the receiver and each argument.
+{
+  const source = "ab".repeat(128) + "\xff\0" + "cd".repeat(128);
+  const pieces = [
+    "",
+    "a",
+    "\0",
+    "\xff",
+    "\xe9x",
+    "\u4e2d",
+    "\ud800",
+    "\udfff",
+    "\ud83d\ude03",
+    source.slice(256, 258),
+    source.slice(127, 384),
+  ];
+  for (const a of pieces) {
+    for (const b of pieces) {
+      equal(a.concat(b), [a, b].join(""), "concat pair");
+      equal(a.concat("", b, a, "", b), [a, b, a, b].join(""), "concat sequence");
+    }
+  }
+  const args = Array.from({ length: 257 }, (_, i) => String.fromCharCode(i & 255));
+  equal("\xff".concat(...args), "\xff" + args.join(""), "concat Latin-1 bytes");
+  equal("\ud83d".concat("\ude03"), "\ud83d\ude03", "concat surrogate halves");
+  equal(String.prototype.concat.call(new String("a"), "b", 3), "ab3");
+  effects = [];
+  equal(String.prototype.concat.call(left, "x", right), "leftxright");
+  equal(effects.join(","), "L:string,R:string");
+  effects = [];
+  throwsType(() => "x".concat("y", broken, right), RangeError);
+  equal(effects.join(","), "bad");
+  throwsType(() => "x".concat("", Symbol("s")), TypeError);
+}
+
 let text = "ab" + "cd" + ("ef" + "gh");
 equal(text.indexOf("cdef"), 2);
 equal(text.replace(/cd(ef)/, "$1!"), "abef!gh");

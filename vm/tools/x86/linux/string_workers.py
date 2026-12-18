@@ -9,7 +9,40 @@ from x86.common.paths_x86 import source_file
 import hashlib
 import json
 import re
+from textwrap import indent
 from c_workers import module, replace_one
+
+
+def specialize_concat_copy(core, layout):
+    """Inline one- and two-byte copies in the same-width String.prototype.concat path."""
+    target = layout.get("target", "").split("-")
+    if target[0] != "x86_64" or "linux" not in target:
+        return core
+
+    # Keep strv() for slices and indirect strings. The length is in bytes.
+    original = """n = p->len << is_wide_char;
+memcpy(d, strv(p), n);
+d += n;"""
+    replacement = """n = p->len << is_wide_char;
+{
+    const void *src = strv(p);
+    if (n == 1)
+        *d = *(const char *)src;
+    else if (n == 2)
+        memcpy(d, src, 2);
+    else
+        memcpy(d, src, n);
+}
+d += n;"""
+    # The receiver is copied once before the loop over the arguments.
+    for prefix in ("    ", "        "):
+        core = replace_one(
+            core,
+            "\n" + indent(original, prefix),
+            "\n" + indent(replacement, prefix),
+            "String.prototype.concat copy",
+        )
+    return core
 
 
 def generate(source, output, core, adapter, layout):
@@ -17,6 +50,7 @@ def generate(source, output, core, adapter, layout):
     from string_rope import equality_function
 
     raw = source_file(source, "quickjs.c").read_text()
+    core = specialize_concat_copy(core, layout)
     _, equality = equality_function(raw)
     if core.count(equality) != 1:
         raise ValueError("Review existing complete common rope-equality algorithm")

@@ -443,21 +443,32 @@ static QJS_HYBRID_INLINE uint32_t js_hybrid_free_unlinked_loop(JSRuntime *rt, JS
                         int nrefs = b->closure_var_count;
                         for (int k = 0; k < nrefs; k++) {
                             JSVarRef *vr = var_refs[k];
-                            if (likely(vr && JS_REF_COUNT(vr) > 1)) {
+                            if (!vr)
+                                continue;
+                            if (likely(JS_REF_COUNT(vr) > 1)) {
                                 --JS_REF_COUNT(vr);
-                            } else if (vr && vr->is_detached) {
-                                /* W6A: Inline detached JSVarRef destruction without flush/call. */
+                                continue;
+                            }
+                            assert(JS_REF_COUNT(vr) == 1);
+                            if (!vr->is_detached) {
+                                if (unlikely(vr->is_coro)) {
+                                    js_hybrid_flush_malloc(rt, &freed_count, &freed_size);
+                                    rt->hybrid_free_stack = stack;
+                                    free_var_ref(rt, vr);
+                                    stack = rt->hybrid_free_stack;
+                                    continue;
+                                }
+                                /* The stack frame owns the value until the cell is detached. */
+                                JSStackFrame *sf = vr->stack_frame;
+                                assert(sf->var_refs[vr->var_ref_idx] == vr);
+                                sf->var_refs[vr->var_ref_idx] = NULL;
+                                JS_REF_COUNT(vr) = 0;
+                            } else {
                                 list_del(&vr->header.link);
                                 js_hybrid_drop_val_fast(rt, vr->value, &next_cur, &stack,
                                                         &freed_count, &freed_size);
-                                js_hybrid_free_rt_batched(rt, vr, &stack, &freed_count,
-                                                          &freed_size);
-                            } else if (vr) {
-                                js_hybrid_flush_malloc(rt, &freed_count, &freed_size);
-                                rt->hybrid_free_stack = stack;
-                                free_var_ref(rt, vr);
-                                stack = rt->hybrid_free_stack;
                             }
+                            js_hybrid_free_rt_batched(rt, vr, &stack, &freed_count, &freed_size);
                         }
 #ifdef QJS_PROPERTY_IC
                         if (!(obj->turbo_obj_flags & 64))
