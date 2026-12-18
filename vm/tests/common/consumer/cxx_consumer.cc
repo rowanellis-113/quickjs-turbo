@@ -215,8 +215,15 @@ int main()
         QJSTurboInfo tinfo;
         std::memset(&tinfo, 0, sizeof(tinfo));
         tinfo.struct_size = static_cast<uint32_t>(sizeof(tinfo));
+        // The cap suspends the requested policy without clearing it.
+        assert(QJS_GetTurboInfo(rt.get(), &tinfo) == 0);
+        assert(tinfo.fast_value_pools_enabled == 0u);
+        JS_SetMemoryLimit(rt.get(), 0);
         assert(QJS_GetTurboInfo(rt.get(), &tinfo) == 0);
         assert(tinfo.fast_value_pools_enabled == 1u);
+        JS_SetMemoryLimit(rt.get(), memory_limit);
+        assert(QJS_GetTurboInfo(rt.get(), &tinfo) == 0);
+        assert(tinfo.fast_value_pools_enabled == 0u);
     }
 
     JS_RunGC(rt.get());

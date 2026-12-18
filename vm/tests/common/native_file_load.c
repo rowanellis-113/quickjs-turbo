@@ -15,7 +15,7 @@ typedef struct {
 typedef struct {
     size_t live, bytes, peak, sequence, fail_at;
     size_t reallocs, requested, max_request;
-    int observe;
+    int observe, reject_shrink, shrink_rejected;
 } Allocator;
 static int reject(Allocator *a)
 {
@@ -80,6 +80,10 @@ static void *resize(void *opaque, void *ptr, size_t n)
         return NULL;
     h = (Header *)ptr - 1;
     old = h->bytes;
+    if (a->reject_shrink && n < old) {
+        a->shrink_rejected++;
+        return NULL;
+    }
     p = realloc(h, sizeof(*h) + n);
     if (!p)
         return NULL;
@@ -111,6 +115,7 @@ static void verify_file(JSContext *ctx, const char *folder, size_t n)
     assert(snprintf(path, sizeof(path), "%s/%zu.bin", folder, n) > 0);
     buf = js_load_file(ctx, &length, path);
     verify_bytes(buf, length, n);
+    assert(!ctx || !JS_HasException(ctx));
     if (ctx)
         js_free(ctx, buf);
     else
@@ -125,7 +130,7 @@ static void close_context(JSRuntime *rt, JSContext *ctx, Allocator *a)
 }
 int main(int argc, char **argv)
 {
-    const size_t sizes[] = {0, 1, 8191, 8192, 8193, 16383, 16384, 16385, 65537, 1048577};
+    const size_t sizes[] = {0, 1, 8191, 8192, 8193, 16383, 16384, 16385, 65537, 70000, 1048577};
     Allocator a = {0};
     JSRuntime *rt;
     JSContext *ctx;
@@ -181,6 +186,24 @@ int main(int argc, char **argv)
     assert(ctx);
     for (i = 0; i < sizeof(sizes) / sizeof(sizes[0]); i++)
         verify_file(ctx, argv[1], sizes[i]);
+    /* The payload fits, but doubling to 131088 bytes would exceed the cap. */
+    JSMemoryUsage usage;
+    JS_ComputeMemoryUsage(rt, &usage);
+    JS_SetMemoryLimit(rt, usage.malloc_size + 100000);
+    verify_file(ctx, argv[1], 70000);
+    JS_SetMemoryLimit(rt, usage.malloc_size + 50000);
+    assert(snprintf(path, sizeof(path), "%s/70000.bin", argv[1]) > 0);
+    length = SIZE_MAX;
+    assert(!js_load_file(ctx, &length, path));
+    assert(length == SIZE_MAX && JS_HasException(ctx));
+    JS_FreeValue(ctx, JS_GetException(ctx));
+    JS_SetMemoryLimit(rt, 0);
+    a.reject_shrink = 1;
+    verify_file(ctx, argv[1], 70000);
+    a.reject_shrink = 0;
+    if (QJS_TEST_HAS_CORE_OVERLAY && !getenv("QJS_DISABLE_FILE_LOAD_GROWTH") &&
+        !getenv("QJS_DISABLE_FILE_LOAD_COMPACT"))
+        assert(a.shrink_rejected == 1);
     a.observe = 1;
     a.reallocs = a.requested = a.max_request = 0;
     verify_file(ctx, argv[1], 1048577);
@@ -203,8 +226,17 @@ int main(int argc, char **argv)
         assert(snprintf(path, sizeof(path), "%s/65537.bin", argv[1]) > 0);
         length = SIZE_MAX;
         buf = js_load_file(ctx, &length, path);
-        assert(!buf && length == SIZE_MAX);
-        JS_FreeValue(ctx, JS_GetException(ctx));
+        /* The initial allocation is required. Later speculative reallocations
+         * can recover from a single failure without raising an exception. */
+        if (buf) {
+            assert(n > 1 && !getenv("QJS_DISABLE_FILE_LOAD_GROWTH"));
+            assert(!JS_HasException(ctx));
+            verify_bytes(buf, length, 65537);
+            js_free(ctx, buf);
+        } else {
+            assert(length == SIZE_MAX && JS_HasException(ctx));
+            JS_FreeValue(ctx, JS_GetException(ctx));
+        }
         trial.fail_at = 0;
         verify_file(ctx, argv[1], 8193);
         close_context(rt, ctx, &trial);

@@ -262,7 +262,7 @@ static void *js_arena_malloc(JSRuntime *rt, size_t size)
         if (unlikely(ar->n_used_blocks == ar->n_blocks))
             list_add(&ar->free_link, &rt->arena_state.free_arena_list[block_size_idx]);
         ar->n_used_blocks--;
-        if (unlikely(ar->n_used_blocks == 0 && (!rt->fast_pool_ok || ar->free_link.next != ar->free_link.prev))) {
+        if (unlikely(ar->n_used_blocks == 0 && (!rt->fast_pool_ok || rt->malloc_state.malloc_limit || ar->free_link.next != ar->free_link.prev))) {
             list_del(&ar->link); list_del(&ar->free_link); QJS_ASAN_UNPOISON_REGION(ar->blocks, (size_t)ar->n_blocks * block_size); rt->mf.js_free(rt->malloc_state.opaque, ar); }""",
     )
     text = replace_exact_lines(
@@ -300,7 +300,7 @@ static void *js_arena_malloc(JSRuntime *rt, size_t size)
         s->malloc_count--; s->malloc_size -= free_size;
         JSArena *ar = (JSArena *)((uint8_t *)b - (size_t)bsz * bidx - sizeof(JSArena)); QJS_ASAN_CHECK_NOT_POISONED(b->user_data); b->u.free_next = ar->first_free_block; ar->first_free_block = bidx; QJS_ASAN_POISON_REGION(b->user_data, (size_t)bsz - sizeof(JSMallocBlockHeader));
         if (unlikely(ar->n_used_blocks == ar->n_blocks)) list_add(&ar->free_link, &rt->arena_state.free_arena_list[sidx]);
-        if (unlikely(--ar->n_used_blocks == 0) && unlikely(!rt->fast_pool_ok || ar->free_link.next != ar->free_link.prev)) { list_del(&ar->link); list_del(&ar->free_link); QJS_ASAN_UNPOISON_REGION(ar->blocks, (size_t)ar->n_blocks * bsz); rt->mf.js_free(s->opaque, ar); }
+        if (unlikely(--ar->n_used_blocks == 0) && unlikely(!rt->fast_pool_ok || s->malloc_limit || ar->free_link.next != ar->free_link.prev)) { list_del(&ar->link); list_del(&ar->free_link); QJS_ASAN_UNPOISON_REGION(ar->blocks, (size_t)ar->n_blocks * bsz); rt->mf.js_free(s->opaque, ar); }
         return; }
     size_t free_size = js_arena_usable_size(rt, ptr) + MALLOC_OVERHEAD; if (unlikely(free_size > s->malloc_size)) { printf("js_free_rt: malloc_size underflow: freeing %zu but only %zu tracked\\n", free_size, s->malloc_size); abort(); } s->malloc_count--; s->malloc_size -= free_size; js_arena_free(rt, ptr); }""",
     )
