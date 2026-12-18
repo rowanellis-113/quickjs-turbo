@@ -1,8 +1,12 @@
 # Linux x86-64 Release Qualification
 
+## `v0.18.0-turbo.4` · Native Linux x86-64
+
+See the [release notes](../../../releases/v0.18.0-turbo.4.md) for the allocator options, memory limit behavior and bytecode reader fixes.
+
 ## `v0.18.0-turbo.3` · Native Linux x86-64
 
-See [linux-x86_64.md](../../../benchmarks/turbo.3/linux-x86_64.md) and [nsh-jscall-linux-x86_64.md](../../../benchmarks/turbo.3/nsh-jscall-linux-x86_64.md) for current release measurements, [AUDIT-SUMMARY-turbo.3.md](../../../benchmarks/turbo.3/AUDIT-SUMMARY-turbo.3.md) for the release verification matrix, and [PRODUCT-BASELINE.md](../../common/PRODUCT-BASELINE.md) for the `manylinux_2_28` glibc & Alpine `musl` (`-fPIC`) SDK links. Historical `turbo.10` qualification receipts remain archived at [AUDIT-SUMMARY-turbo.10.md](../../../benchmarks/turbo.10/AUDIT-SUMMARY-turbo.10.md).
+See [linux-x86_64.md](../../../benchmarks/turbo.3/linux-x86_64.md) and [nsh-jscall-linux-x86_64.md](../../../benchmarks/turbo.3/nsh-jscall-linux-x86_64.md) for the `turbo.3` measurements, [AUDIT-SUMMARY-turbo.3.md](../../../benchmarks/turbo.3/AUDIT-SUMMARY-turbo.3.md) for the release verification matrix, and [PRODUCT-BASELINE.md](../../common/PRODUCT-BASELINE.md) for the `manylinux_2_28` glibc & Alpine `musl` (`-fPIC`) SDK links. Historical `turbo.10` qualification receipts remain archived at [AUDIT-SUMMARY-turbo.10.md](../../../benchmarks/turbo.10/AUDIT-SUMMARY-turbo.10.md).
 
 ## Historical Verification
 
