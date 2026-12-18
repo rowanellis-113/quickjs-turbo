@@ -24,6 +24,10 @@ QuickJS-Turbo targets WebAssembly JIT hosts (V8 TurboFan in browsers/Node.js/Wor
 4. **32-bit NaN-Boxed Fast Paths**
    - Uses WASM32's native `JS_NAN_BOXING=1` (`sizeof(JSValue) == 8`, `sizeof(void*) == 4`, `sizeof(JSString) == 16` Release / `24` Debug) for single-register `i64` int32 checks (`((a | b) >> 32) == 0`), direct `JS_VALUE_IS_BOTH_FLOAT(op1, op2)` float64 arithmetic/comparisons, `float64 | int32` bitwise fast paths (`x | 0`), single-compare RC checks (`v >= 0xfffffff700000000ULL`), branch/loop fusion (`lt/lte/gt/gte/eq/neq/strict_eq/strict_neq` + `if_false8/if_true8/if_false`, `inc_loc/dec_loc` + `goto8/goto16`), inline 3-way Property IC (`JS_IC_OWN`, `JS_IC_PROTO`, `JS_IC_UNSET`, `JS_IC_REPLACE`, `JS_IC_TRANSITION`), inline `JS_CLASS_ARRAY_ITERATOR` `for..of`, direct `js_core_spread_call` + `OP_rest`, inline generator `OP_yield`/`OP_yield_star`, dense/sparse array length, TypedArrays (`Int32Array`, `Uint8Array`, `Uint8ClampedArray`, `Float64Array`), and in-place local string append.
 
+## Resuming methods that use `super`
+
+When a generator, async method or async generator resumes, the call argument can carry the saved async state. The Wasm frame and the cold opcode handler read the current function from `sf->cur_func` to resolve the method's home object. This fixes traps on `super` access in [`v0.18.0-turbo.4`](../../releases/v0.18.0-turbo.4.md). The weekly WASI Test262 job uses WASI Preview 1 with a single worker.
+
 ## Build, Downgrade & Pregen
 
 - **WASI (default `AUTO` -> `WASM32_TURBO`)**:

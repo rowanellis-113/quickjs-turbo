@@ -1569,6 +1569,13 @@ elseif(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_ARM64")
 elseif(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "ANDROID_ARM64")
     include(cmake/arm64/android/Install.cmake)
 endif()
+if(QJS_ENABLE_INSTALL
+   AND TARGET qjs_exe
+   AND NOT QJS_USE_PREGEN_ASM
+   AND QJS_FRAME_BACKEND_EFFECTIVE MATCHES "^MACOS_(ARM64|X86_64)$")
+    cmake_policy(SET CMP0087 NEW)
+    include(cmake/common/InstallArchiveReceipt.cmake)
+endif()
 if(QJS_FRAME_BUILD_TESTS)
     if(NOT QJS_BUILD_CLI)
         message(FATAL_ERROR "QJS_FRAME_BUILD_TESTS requires QJS_BUILD_CLI=ON")

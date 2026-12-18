@@ -39,6 +39,8 @@ typedef enum QJSTurboBackend {
  * A nonzero JS_SetMemoryLimit suspends new pool entries, buffer preallocation
  * and retention of newly emptied arenas. Setting the limit on an idle runtime
  * also drains cached values. Removing the limit restores the configured policy.
+ * Builds without the core overlay reject FAST_POOLS_ON in both setters and
+ * leave all settings unchanged. Query QJS_GetTurboInfo for the effective state.
  * At most one QJS_TURBO_OPT_FAST_POOLS_* bit may be set in a single call:
  *   - QJS_TURBO_OPT_FAST_POOLS_ON:      enable fast pools even on JS_NewRuntime2()
  *                                       custom allocators (e.g. snmalloc, mimalloc,

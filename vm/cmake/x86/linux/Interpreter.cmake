@@ -13,7 +13,66 @@ set(qjs_linux_entry "${qjs_linux_native_dir}/quickjs-linux-entry.S")
 set(QJS_OWN_BYTECODE_RECEIPT_FILE "${qjs_linux_native_dir}/PROPERTIES.json")
 if(QJS_USE_PREGEN_ASM)
     include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/common/Pregen.cmake")
-    qjs_load_pregen_bundle("linux_x86_64")
+    # The generated assembly and ABI assertions bind the compiler's CET bits.
+    # Probe the active configuration without running a target executable.
+    function(qjs_linux_pregen_cet result)
+        set(CMAKE_REQUIRED_QUIET TRUE)
+        set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+        set(configs "${CMAKE_BUILD_TYPE}")
+        if(CMAKE_CONFIGURATION_TYPES)
+            # Ninja Multi-Config's scratch project omits custom configurations
+            # (including MinSizeRel) unless the parent explicitly forwards them.
+            set(configs ${CMAKE_CONFIGURATION_TYPES})
+            list(APPEND CMAKE_TRY_COMPILE_PLATFORM_VARIABLES CMAKE_CONFIGURATION_TYPES)
+        elseif(NOT configs)
+            set(configs "__default__")
+        endif()
+        set(profile "")
+        foreach(config IN LISTS configs)
+            if(NOT config STREQUAL "__default__")
+                set(CMAKE_TRY_COMPILE_CONFIGURATION "${config}")
+            endif()
+            foreach(bits IN ITEMS 0 3 1 2)
+                unset(QJS_LINUX_CET_MATCH CACHE)
+                check_c_source_compiles(
+                    "#ifndef __CET__\n#define __CET__ 0\n#endif\n_Static_assert(__CET__ == ${bits}, \"CET\");\nint main(void) { return 0; }"
+                    QJS_LINUX_CET_MATCH)
+                if(QJS_LINUX_CET_MATCH)
+                    if(NOT profile STREQUAL "" AND NOT profile STREQUAL bits)
+                        message(
+                            FATAL_ERROR
+                                "Linux x86-64 pregen requires the same CET profile in every configuration"
+                        )
+                    endif()
+                    set(profile "${bits}")
+                    break()
+                endif()
+            endforeach()
+            if(NOT QJS_LINUX_CET_MATCH)
+                message(
+                    FATAL_ERROR "Cannot determine Linux x86-64 compiler CET profile for ${config}")
+            endif()
+        endforeach()
+        set(${result}
+            "${profile}"
+            PARENT_SCOPE)
+    endfunction()
+
+    qjs_linux_pregen_cet(qjs_linux_cet)
+    set(qjs_linux_bundle "linux_x86_64")
+    if(EXISTS "${QJS_PREGEN_DIR}/cet${qjs_linux_cet}/linux_x86_64/PREGEN-MANIFEST.json")
+        set(qjs_linux_bundle "cet${qjs_linux_cet}/linux_x86_64")
+    endif()
+    qjs_load_pregen_bundle("${qjs_linux_bundle}")
+    file(READ "${qjs_linux_abi_dir}/layout.json" qjs_linux_layout)
+    string(JSON qjs_linux_bundle_cet GET "${qjs_linux_layout}" compiler_features cet)
+    if(NOT qjs_linux_cet STREQUAL qjs_linux_bundle_cet)
+        message(
+            FATAL_ERROR
+                "Linux x86-64 CET mismatch: compiler=${qjs_linux_cet}, pregen=${qjs_linux_bundle_cet}. "
+                "Re-export with matching compiler flags using vm/tools/common/export-pregen.py "
+                "or build from source with QJS_USE_PREGEN_ASM=OFF.")
+    endif()
     return()
 endif()
 set(qjs_linux_global_outputs)

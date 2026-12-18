@@ -1,6 +1,8 @@
-# QuickJS-Turbo Product Baseline · `v0.18.0-turbo.3` (`60cf9195` / `0a7deeb4` / `b4f21ad4`, All 8 Platforms Fresh) · 2026-12-17
+# QuickJS-Turbo product baseline · `v0.18.0-turbo.4`
 
-## Platform Summary
+This release includes [seven changes since `turbo.3`](../../releases/v0.18.0-turbo.4.md). See the [Linux custom allocator measurements](../../benchmarks/turbo.4/custom-allocator.md) for the memory cost of opting in to fast value pools. The platform tables below retain the `turbo.3` measurements from `60cf9195`, `0a7deeb4` and `b4f21ad4`.
+
+## Platform summary for `v0.18.0-turbo.3`
 
 | Platform | V8-v7 score ↑ | micro56 ns/op ↓ | JetStream-17 body ms ↓ | V8 peak MiB ↓ |
 | --- | ---: | ---: | ---: | ---: |
@@ -41,10 +43,14 @@
 
 - Full cohorts (including MSVC stock NG 2 MiB supplement, Apple M1, Android arm64-v8a, and WebAssembly `WASM32_TURBO`): [BENCHMARK-turbo.3.md](../../benchmarks/turbo.3/BENCHMARK-turbo.3.md)
 - Audit closures and 8-platform CI / Stability / Debugger / Test262 verification: [AUDIT-SUMMARY-turbo.3.md](../../benchmarks/turbo.3/AUDIT-SUMMARY-turbo.3.md) (historical `turbo.2`: [AUDIT-SUMMARY-turbo.2.md](../../benchmarks/turbo.2/AUDIT-SUMMARY-turbo.2.md))
-- Release notes (`v0.18.0-turbo.3`): [v0.18.0-turbo.3.md](../../releases/v0.18.0-turbo.3.md) (previous: [v0.18.0-turbo.2.md](../../releases/v0.18.0-turbo.2.md))
-- Release SDKs and checksums: [v0.18.0-turbo.3](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.3)
+- Release notes (`v0.18.0-turbo.4`): [v0.18.0-turbo.4.md](../../releases/v0.18.0-turbo.4.md) (previous: [v0.18.0-turbo.3.md](../../releases/v0.18.0-turbo.3.md))
+- Release SDKs and checksums: [v0.18.0-turbo.4](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.4)
 
 ## Release Verification
+
+### `v0.18.0-turbo.4` (engine commit `a68b6f43`)
+
+The last engine commit before the version bump passed [CI](https://github.com/rowanellis-113/quickjs-turbo/actions/runs/50211724613), [Debugger](https://github.com/rowanellis-113/quickjs-turbo/actions/runs/50211724672) and [Test262](https://github.com/rowanellis-113/quickjs-turbo/actions/runs/50211724757). GitHub reported 31 successful checks and four skipped checks.
 
 ### `v0.18.0-turbo.3` (`c05060af`, Unified QBC v2 Lazy Bytecode, Multi-Entry Closures, Capsid v0.6.1 Density Absorption & 2026-12-16 Audit Closures)
 

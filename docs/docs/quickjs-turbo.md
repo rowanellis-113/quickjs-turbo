@@ -3,11 +3,11 @@ sidebar_position: 2.5
 sidebar_label: QuickJS-Turbo
 ---
 
-# QuickJS-Turbo v0.18.0-turbo.3
+# QuickJS-Turbo v0.18.0-turbo.4
 
 Native assembly register VMs (no JIT required, `0 RWX` by default) for Linux (`x86-64`, `ARM64`), Android (`arm64-v8a`), Windows (`x64`), macOS (`x86-64`, `ARM64`), and WebAssembly (`WASM32_TURBO`), with automatic `PORTABLE` C fallback. Built on unmodified QuickJS-NG `0.18.0` (`d7215b0ad3`).
 
-[Release SDKs (`v0.18.0-turbo.3`)](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.3) · [Release Notes](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/releases/v0.18.0-turbo.3.md) · [Interactive Charts](https://rowanellis-113.github.io/quickjs-turbo/)
+[Release SDKs (`v0.18.0-turbo.4`)](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.4) · [Release Notes](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/releases/v0.18.0-turbo.4.md) · [Interactive Charts](https://rowanellis-113.github.io/quickjs-turbo/)
 
 ## Quick Start
 
@@ -22,7 +22,13 @@ cmake --build build/turbo --parallel
 
 [Building](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/common/BUILDING.md) · [Apple CMake](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/common/APPLE-CMAKE.md) · [Android NDK](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/common/ANDROID-NDK.md) · [WASM32](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/wasm/WASM32-TURBO.md) · [CDP Inspector](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/common/CDP-DEBUGGING.md) · [Docs Index](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/common/README.md)
 
-## What's New in `v0.18.0-turbo.3`
+## What's new in `v0.18.0-turbo.4`
+
+If your host uses `JS_NewRuntime2()`, you can now opt in to fast value pools with `QJS_TURBO_OPT_FAST_POOLS_ON`. They stay off by default for custom allocators. A nonzero memory limit suspends new cache entries. On an idle worker, `JS_PurgePropertyIC(rt)` releases cached values while preserving the configured policy.
+
+This release also fixes `super` in WASM32 generator and async methods, preserves source locations for lazy functions, and rejects malformed bytecode records. Hosts that disable dynamic code should check `QJS_GetAllowDynamicCode(ctx)` before running scripts. See the [upgrade notes](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/releases/v0.18.0-turbo.4.md) for details.
+
+### Previous Milestone (`v0.18.0-turbo.3`)
 
 - **Unified QBC v2 Lazy Bytecode & 8-Backend React/RN Fast Paths (#41, #45)**: Introduces bidirectional `QBC\0` v2 lazy `mmap`-friendly containers (`QJS_WRITE_OBJ_LAZY`, `QJS_WriteLazyBytecode`, `QJS_WriteLazyBytecodeEntries`, `QJS_ReadLazyBytecode`, `QJS_RetainLazyImage`, `QJS_ReleaseLazyImage`, `QJS_NewLazyClosure`, `QJS_GetLazyBytecodeStats`) with 8,192-atom cold-start prealloc caps, on-demand 1,024-atom pages, zero-copy `pc2line` + `col_num` stack parity, cold-start GC windows (`QJS_BeginStartupGCWindow` / `QJS_EndStartupGCWindow`), and 8-backend alignment of React/RN hot paths (`OP_in`, array iteration/spread/`Array.from`, `Array.prototype.find`, `dtoa-fast`, Apple Clang `always_inline` teardown helpers). On a 1,000-module / 33k-atom bundle (5% boot working set, Linux x86-64 CPU 2), QBC v2 cuts cold start to **0.57 ms** (**5.0×** faster than legacy `.qbc`, **41.3×** vs `JS_Eval`) and boot heap by **-61.3%** (`1.45` vs `3.76 MiB`).
 - **Capsid `v0.6.1` Memory Density & Embedder Safety Absorption (#44)**: Adds multi-span immutable `.rodata`/`mmap` source retention (`QJS_SetImmutableSource`, `JS_WRITE_OBJ_SOURCE_OFFSETS`), 4-byte-aligned inline `pc2line_buf` (`JS_WRITE_OBJ_INLINE_PC2LINE`), inline `JSArrayIteratorData`, dynamic code-generation locks (`QJS_SetAllowDynamicCode` / `QJS_GetAllowDynamicCode`), and tamper-proof `QJS_GetErrorSourceLocation`.

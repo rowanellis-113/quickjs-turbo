@@ -54,6 +54,30 @@ int main(void)
     CHECK(info.api_version == QJS_TURBO_API_VERSION);
     CHECK(info.backend_name != NULL);
 
+#if defined(QJS_TEST_HAS_CORE_OVERLAY) && !QJS_TEST_HAS_CORE_OVERLAY
+    /* Reject unavailable pools before changing any process defaults. */
+    rtopts.flags = QJS_TURBO_OPT_FAST_POOLS_OFF;
+    CHECK(QJS_SetTurboDefaults(&rtopts) == 0);
+    CHECK(JS_SetRuntimeTurboOptions(rt, &rtopts) == 0);
+    QJS_GetTurboDefaults(&defaults);
+    CHECK(defaults.flags == QJS_TURBO_OPT_FAST_POOLS_OFF);
+    rtopts.flags = QJS_TURBO_OPT_FAST_POOLS_ON;
+    rtopts.property_ic_warmup = defaults.property_ic_warmup == 7 ? 8 : 7;
+    CHECK(QJS_SetTurboDefaults(&rtopts) == -1);
+    CHECK(JS_SetRuntimeTurboOptions(rt, &rtopts) == -1);
+    QJSTurboOptions after;
+    QJS_GetTurboDefaults(&after);
+    CHECK(after.flags == defaults.flags);
+    CHECK(after.property_ic_warmup == defaults.property_ic_warmup);
+    CHECK(QJS_GetTurboInfo(rt, &info) == 0 && !info.fast_value_pools_enabled);
+    QJS_TurboOptionsInit(&rtopts);
+    rtopts.flags = QJS_TURBO_OPT_FAST_POOLS_DEFAULT;
+    CHECK(QJS_SetTurboDefaults(&rtopts) == 0);
+    CHECK(JS_SetRuntimeTurboOptions(rt, &rtopts) == 0);
+    QJS_GetTurboDefaults(&after);
+    CHECK(after.flags == 0);
+#endif
+
     /* 5: JS_PurgePropertyIC */
     (void)JS_PurgePropertyIC(rt);
 
