@@ -20,7 +20,10 @@ if(QJS_USE_PREGEN_ASM)
         set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
         set(configs "${CMAKE_BUILD_TYPE}")
         if(CMAKE_CONFIGURATION_TYPES)
+            # Ninja Multi-Config's scratch project omits custom configurations
+            # (including MinSizeRel) unless the parent explicitly forwards them.
             set(configs ${CMAKE_CONFIGURATION_TYPES})
+            list(APPEND CMAKE_TRY_COMPILE_PLATFORM_VARIABLES CMAKE_CONFIGURATION_TYPES)
         elseif(NOT configs)
             set(configs "__default__")
         endif()

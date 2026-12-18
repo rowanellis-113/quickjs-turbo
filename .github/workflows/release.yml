@@ -605,6 +605,21 @@ jobs:
             exit 1
           fi
           grep 'CET mismatch' unsupported.log
+          # MinSizeRel is outside Ninja Multi-Config's default scratch project.
+          multi_configure() {
+            cmake -S vm -B build/offline-multi -G "Ninja Multi-Config" \
+              -DCMAKE_CONFIGURATION_TYPES="Release;MinSizeRel" \
+              -DCMAKE_C_FLAGS=-fcf-protection=full \
+              -DCMAKE_C_FLAGS_MINSIZEREL="-Os -DNDEBUG -fcf-protection=$1" \
+              -DQJS_FRAME_BACKEND=LINUX_X86_64 -DQJS_PROPERTY_IC=ON \
+              -DQJS_USE_PREGEN_ASM=ON -DQJS_PREGEN_DIR="$pregen"
+          }
+          multi_configure full
+          if multi_configure none >mixed.log 2>&1; then
+            echo "Expected mixed CET profiles to be rejected" >&2
+            exit 1
+          fi
+          grep 'same CET profile' mixed.log
 
   publish:
     name: Generate SHA256SUMS & Publish Release
