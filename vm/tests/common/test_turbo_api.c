@@ -8929,9 +8929,10 @@ static void test_custom_alloc_fast_value_pools(void)
                        "1, c: i + 2, d: i + 3})); globalThis.__base.length;",
                        "b1a_base.js") == 15000);
             JS_RunGC(rt); /* Promote base_ctx (~5 MiB) into Old Generation */
-            /* Prevent auto Minor GC during req_ctx setup so req_ctx stays in Young Gen
-             * until JS_FreeContext(req_ctx) + QJS_RunGCIdle(rt, 10000) runs. */
+#ifndef FORCE_GC_AT_MALLOC
+            /* Keep req_ctx young until the idle collection below. */
             JS_SetGCThreshold(rt, 16u * 1024u * 1024u);
+#endif
 
             JSContext *req_ctx = JS_NewContext(rt);
             assert(req_ctx != NULL);
@@ -8948,8 +8949,13 @@ static void test_custom_alloc_fast_value_pools(void)
             JSMemoryUsage mu_during = {0}, mu_after = {0};
             JS_ComputeMemoryUsage(rt, &mu_during);
             JS_FreeContext(req_ctx);
-            /* Trigger Hybrid Minor GC (budget_us > 0 does not run Full GC). */
+#ifdef FORCE_GC_AT_MALLOC
+            /* Stress collections ignore the threshold and promote req_ctx during setup.
+             * A minor collection cannot reclaim the resulting old-generation cycle. */
+            JS_RunGC(rt);
+#else
             QJS_RunGCIdle(rt, 10000u);
+#endif
             JS_ComputeMemoryUsage(rt, &mu_after);
             assert(mu_after.malloc_size + 128u * 1024u < mu_during.malloc_size);
 
