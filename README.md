@@ -1,6 +1,6 @@
 <div align="center">
 
-# QuickJS-Turbo
+# ⚡ QuickJS-Turbo
 
 An embeddable JavaScript interpreter based on QuickJS-NG `0.18.0`.
 
