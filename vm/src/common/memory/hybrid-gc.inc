@@ -307,9 +307,10 @@ static QJS_HYBRID_INLINE bool js_hybrid_can_defer_obj(JSGCObjectHeader *h)
 }
 
 /* Inner loop operating strictly on already-unlinked nodes (never calls list_del on cur). */
-static QJS_HYBRID_INLINE uint32_t js_hybrid_free_unlinked_loop(JSRuntime *rt, JSGCObjectHeader *cur,
-                                                               uint32_t step_budget,
-                                                               uint32_t defer_cap)
+static no_inline QJS_HYBRID_HOT uint32_t js_hybrid_free_unlinked_loop(JSRuntime *rt,
+                                                                      JSGCObjectHeader *cur,
+                                                                      uint32_t step_budget,
+                                                                      uint32_t defer_cap)
 {
     JSGCObjectHeader *stack = NULL;
     size_t freed_count = 0, freed_size = 0;
@@ -620,7 +621,8 @@ static QJS_HYBRID_INLINE uint32_t js_hybrid_free_unlinked_loop(JSRuntime *rt, JS
     return steps + 1u;
 }
 
-static no_inline void js_hybrid_free_object_root(JSRuntime *rt, JSGCObjectHeader *root)
+static no_inline QJS_HYBRID_HOT void js_hybrid_free_object_root(JSRuntime *rt,
+                                                                JSGCObjectHeader *root)
 {
     list_del(&root->link);
     root->link.next = NULL;
@@ -628,7 +630,7 @@ static no_inline void js_hybrid_free_object_root(JSRuntime *rt, JSGCObjectHeader
                                        rt->hybrid_max_deferred_objs);
 }
 
-static uint32_t js_hybrid_drain_deferred_free(JSRuntime *rt, uint32_t max_steps)
+static no_inline uint32_t js_hybrid_drain_deferred_free(JSRuntime *rt, uint32_t max_steps)
 {
     uint32_t drained = 0;
     if (!rt->hybrid_deferred_free_stack || rt->gc_phase != JS_GC_PHASE_NONE ||
