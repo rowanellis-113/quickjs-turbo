@@ -1,10 +1,10 @@
 # Linux x86-64 Release Qualification
 
-**Turbo.4 candidate on Linux x86-64** · `faa017e4` · [suite results](../../../benchmarks/turbo.4/linux-x86_64.md) and [C→JS timings](../../../benchmarks/turbo.4/nsh-jscall-linux-x86_64.md) compared with turbo.3.
+**v0.18.0-turbo.4 on Linux x86-64** · `faa017e4` · [suite results](../../../benchmarks/turbo.4/linux-x86_64.md) and [C→JS timings](../../../benchmarks/turbo.4/nsh-jscall-linux-x86_64.md) compared with turbo.3.
 
-## `v0.18.0-turbo.3` · Native Linux x86-64
+## `v0.18.0-turbo.4` · Native Linux x86-64
 
-See [linux-x86_64.md](../../../benchmarks/turbo.3/linux-x86_64.md) and [nsh-jscall-linux-x86_64.md](../../../benchmarks/turbo.3/nsh-jscall-linux-x86_64.md) for current release measurements, [AUDIT-SUMMARY-turbo.3.md](../../../benchmarks/turbo.3/AUDIT-SUMMARY-turbo.3.md) for the release verification matrix, and [PRODUCT-BASELINE.md](../../common/PRODUCT-BASELINE.md) for the `manylinux_2_28` glibc & Alpine `musl` (`-fPIC`) SDK links. Historical `turbo.10` qualification receipts remain archived at [AUDIT-SUMMARY-turbo.10.md](../../../benchmarks/turbo.10/AUDIT-SUMMARY-turbo.10.md).
+The [Linux SDKs](../../common/PRODUCT-BASELINE.md) support `manylinux_2_28` glibc, Alpine `musl` and `-fPIC`. The [measurement checks](../../../benchmarks/turbo.4/AUDIT-SUMMARY-turbo.4.md) identify the binaries used for the comparisons above. Earlier results cover [turbo.3](../../../benchmarks/turbo.3/linux-x86_64.md), [turbo.3 C→JS](../../../benchmarks/turbo.3/nsh-jscall-linux-x86_64.md) and [turbo.10](../../../benchmarks/turbo.10/AUDIT-SUMMARY-turbo.10.md).
 
 ## Historical Verification
 

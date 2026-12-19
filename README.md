@@ -8,11 +8,11 @@ An embeddable JavaScript interpreter based on QuickJS-NG `0.18.0`.
 [![Test262](https://github.com/rowanellis-113/quickjs-turbo/actions/workflows/test262.yml/badge.svg)](https://github.com/rowanellis-113/quickjs-turbo/actions/workflows/test262.yml)
 [![Stability](https://img.shields.io/github/actions/workflow/status/rowanellis-113/quickjs-turbo/stability.yml?branch=main&label=stability)](https://github.com/rowanellis-113/quickjs-turbo/actions/workflows/stability.yml)
 [![Fuzz CI](https://img.shields.io/github/actions/workflow/status/rowanellis-113/quickjs-turbo/optimization.yml?branch=main&label=fuzz)](https://github.com/rowanellis-113/quickjs-turbo/actions/workflows/optimization.yml)
-[![Release](https://img.shields.io/github/v/release/rowanellis-113/quickjs-turbo?include_prereleases&label=release)](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.3)
+[![Release](https://img.shields.io/github/v/release/rowanellis-113/quickjs-turbo?include_prereleases&label=release)](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.4)
 [![Benchmarks](https://img.shields.io/badge/benchmarks-perf--site-f59e0b)](https://rowanellis-113.github.io/quickjs-turbo/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-[Quick Start](#quick-start) · [SDKs (`v0.18.0-turbo.3`)](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.3) · [Benchmarks](#benchmarks) · [Reproduce Benchmarks](#reproduce-benchmarks) · [CDP &amp; Debugger](#chrome-devtools-inspector) · [Docs](docs/docs/quickjs-turbo.md) · [Application tests](#real-world-app-benchmarks)
+[Quick Start](#quick-start) · [SDKs (`v0.18.0-turbo.4`)](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.4) · [Benchmarks](#benchmarks) · [Reproduce Benchmarks](#reproduce-benchmarks) · [CDP &amp; Debugger](#chrome-devtools-inspector) · [Docs](docs/docs/quickjs-turbo.md) · [Application tests](#real-world-app-benchmarks)
 
 </div>
 
@@ -20,7 +20,7 @@ An embeddable JavaScript interpreter based on QuickJS-NG `0.18.0`.
 
 ### SDKs and source builds
 
-[v0.18.0-turbo.3](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.3) ships 10 SDKs (`libqjs`, `qjs`, `qjsc`) for Linux, macOS, Windows and Android NDK. Linux builds support `manylinux_2_28` glibc, Alpine `musl` and `-fPIC` for `.so`, `.node` or `cdylib`.
+[v0.18.0-turbo.4](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.4) includes 10 SDKs (`libqjs`, `qjs`, `qjsc`) for Linux, macOS, Windows and Android NDK. Linux builds support `manylinux_2_28` glibc, Alpine `musl` and `-fPIC` for `.so`, `.node` or `cdylib`.
 
 Build from the repository root with CMake `3.20+`, Ninja and Python `3.10+`. A matching assembly bundle with `QJS_USE_PREGEN_ASM=ON` lets you omit Python.
 
@@ -93,6 +93,12 @@ docker run --rm -p 127.0.0.1:9229:9229 -v "${PWD}:/work" \
 
 </details>
 
+## Changes in `v0.18.0-turbo.4`
+
+Hosts using `JS_NewRuntime2` can opt in to fast value pools with `QJS_TURBO_OPT_FAST_POOLS_ON`. A nonzero memory limit stops pool growth. `JS_PurgePropertyIC` releases idle pools between requests.
+
+The collector now batches releases of open closure references. The lazy QBC reader validates RegExp constants. WebAssembly resumes generator and async methods with the correct home object for `super`. See the [release notes](vm/docs/releases/v0.18.0-turbo.4.md) for migration and SDK details.
+
 ## How it works
 
 On x86-64 and ARM64, the interpreter checks stack bounds, argument counts and branch targets before dispatching to assembly. Other functions run in C. The assembly path keeps the program counter and stack pointer in registers until a call, GC safepoint, exception or finalizer needs them.
@@ -136,7 +142,7 @@ QBC v2 loads bytecode on demand from `mmap` and can share immutable `.rodata`. O
 
 ## Benchmarks
 
-We compared the turbo.4 candidate ([`803b431c`](https://github.com/rowanellis-113/quickjs-turbo/commit/803b431c) on macOS, [`faa017e4`](https://github.com/rowanellis-113/quickjs-turbo/commit/faa017e4) elsewhere) with [turbo.3](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.3) on December 19, 2026.
+We compared turbo.4 ([`803b431c`](https://github.com/rowanellis-113/quickjs-turbo/commit/803b431c) on macOS, [`faa017e4`](https://github.com/rowanellis-113/quickjs-turbo/commit/faa017e4) elsewhere) with [turbo.3](vm/docs/benchmarks/turbo.3/BENCHMARK-turbo.3.md) on December 19, 2026.
 
 On Linux x86-64, Turbo scored 2,397.2 on V8-v7 (2.08× QuickJS-NG, 104.9% of Node.js 24 `--jitless`). Peak RSS was 172.1 MiB vs 463.3 MiB for Node. Node ran JetStream-17 in 120.19 ms vs 126.13 ms for Turbo.
 
@@ -144,7 +150,7 @@ On Linux x86-64, Turbo scored 2,397.2 on V8-v7 (2.08× QuickJS-NG, 104.9% of Nod
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="vm/docs/architecture/common/assets/bench-native-dark.svg" />
     <source media="(prefers-color-scheme: light)" srcset="vm/docs/architecture/common/assets/bench-native-light.svg" />
-    <img alt="QuickJS-Turbo turbo.4 candidate Linux x86-64 Benchmarks" src="vm/docs/architecture/common/assets/bench-native-dark.svg" width="100%" />
+    <img alt="QuickJS-Turbo 0.18.0-turbo.4 Linux x86-64 Benchmarks" src="vm/docs/architecture/common/assets/bench-native-dark.svg" width="100%" />
   </picture>
 </a>
 
@@ -211,7 +217,7 @@ Pairs list Node.js first. We timed the original modules. After `wasm-opt -Oz` an
 
 | Engine | V8-v7 ↑ | Micro 56 ns/op ↓ | JetStream-11 ms ↓ | -Oz + gzip KiB ↓ | V8 linear MiB ↓ |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Turbo.4 candidate | 1,292.0 / 1,021.0 | 63.00 / 72.07 | 161.57 / 181.05 | 533.9 | 95.25 |
+| Turbo.4 | 1,292.0 / 1,021.0 | 63.00 / 72.07 | 161.57 / 181.05 | 533.9 | 95.25 |
 | Portable | 1,188.0 / 923.0 | 73.50 / 89.01 | 170.33 / 196.47 | 518.7 | 95.00 |
 | QuickJS-NG 0.18.0 | 924.0 / 743.0 | 84.44 / 104.81 | 232.22 / 260.36 | 381.8 | 94.81 |
 | Bellard 2026-06-04 | 923.0 / 795.0 | 91.40 / 109.28 | 215.22 / 245.74 | 316.9 | 127.81 |
@@ -386,7 +392,7 @@ Docker includes the inspector (`-p 127.0.0.1:9229:9229 ... --inspect-brk=0.0.0.0
 
 | Category | Guides |
 | --- | --- |
-| Getting Started | [Release Guide](docs/docs/quickjs-turbo.md) · [Production & Security Guide](vm/docs/architecture/common/PRODUCTION.md) · [v0.18.0-turbo.3 Notes](vm/docs/releases/v0.18.0-turbo.3.md) · [Build & Embed](vm/docs/architecture/common/BUILDING.md) · [Chrome DevTools / CDP](vm/docs/architecture/common/CDP-DEBUGGING.md) · [Upstream Manual](docs/docs/intro.md) |
+| Getting Started | [Release Guide](docs/docs/quickjs-turbo.md) · [Production & Security Guide](vm/docs/architecture/common/PRODUCTION.md) · [v0.18.0-turbo.4 Notes](vm/docs/releases/v0.18.0-turbo.4.md) · [Build & Embed](vm/docs/architecture/common/BUILDING.md) · [Chrome DevTools / CDP](vm/docs/architecture/common/CDP-DEBUGGING.md) · [Upstream Manual](docs/docs/intro.md) |
 | Platform Backends | [Linux x86-64](vm/docs/architecture/x86/linux/LINUX-PORT.md) · [Linux ARM64](vm/docs/architecture/arm64/LINUX-AARCH64-RELEASE.md) · [Windows x64](vm/docs/architecture/x86/win64/WIN-X86-64.md) · [Apple CMake (macOS / iOS)](vm/docs/architecture/common/APPLE-CMAKE.md) · [macOS ARM64](vm/docs/architecture/arm64/MACOS-ARM64-RELEASE.md) · [macOS x86-64](vm/docs/architecture/x86/macos/MACOS-X86-64.md) · [Android NDK](vm/docs/architecture/common/ANDROID-NDK.md) · [WebAssembly (`WASM32_TURBO`)](vm/docs/architecture/wasm/WASM32-TURBO.md) |
 | Architecture & Internals | [Documentation Index](vm/docs/architecture/common/README.md) · [Optimizations](vm/docs/architecture/common/OPTIMIZATIONS.md) · [Hybrid GC & Memory](vm/docs/architecture/common/HYBRID-GC.md) · [ABI & Baseline JIT](vm/docs/architecture/common/ABI-AND-BASELINE-JIT.md) · [Directory Layout](vm/docs/architecture/common/DIRECTORY-LAYOUT.md) |
 | Quality & Benchmarks | [Eight-platform turbo.4 report](vm/docs/benchmarks/turbo.4/BENCHMARK-turbo.4.md) · [Measurement checks](vm/docs/benchmarks/turbo.4/AUDIT-SUMMARY-turbo.4.md) · [Product Baseline](vm/docs/architecture/common/PRODUCT-BASELINE.md) · [Optimization Fuzzing](vm/docs/architecture/common/OPTIMIZATION-TESTS.md) · [Formatting & Contracts](vm/docs/architecture/common/FORMAT.md) · [Engineering Policy](vm/AGENTS.md) |

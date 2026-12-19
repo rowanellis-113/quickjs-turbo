@@ -3,11 +3,11 @@ sidebar_position: 2.5
 sidebar_label: QuickJS-Turbo
 ---
 
-# QuickJS-Turbo v0.18.0-turbo.3
+# QuickJS-Turbo v0.18.0-turbo.4
 
 QuickJS-Turbo runs QuickJS-NG `0.18.0` (`d7215b0ad3`) bytecode. Linux (`x86-64`, `ARM64`), Android (`arm64-v8a`), Windows (`x64`) and macOS (`x86-64`, `ARM64`) have assembly backends. WebAssembly uses `WASM32_TURBO`. Other configurations use the `PORTABLE` C interpreter. The default build uses no JIT or writable executable memory (`0 RWX`).
 
-[Release SDKs (`v0.18.0-turbo.3`)](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.3) · [Release Notes](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/releases/v0.18.0-turbo.3.md) · [Interactive Charts](https://rowanellis-113.github.io/quickjs-turbo/)
+[Release SDKs (`v0.18.0-turbo.4`)](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.4) · [Release Notes](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/releases/v0.18.0-turbo.4.md) · [Interactive Charts](https://rowanellis-113.github.io/quickjs-turbo/)
 
 ## Quick Start
 
@@ -24,9 +24,16 @@ Check `interpreter-backend.json` after configuration or call `QJS_GetTurboInfo(r
 
 [Building](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/common/BUILDING.md) · [Apple CMake](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/common/APPLE-CMAKE.md) · [Android NDK](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/common/ANDROID-NDK.md) · [WASM32](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/wasm/WASM32-TURBO.md) · [CDP Inspector](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/common/CDP-DEBUGGING.md) · [Docs Index](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/common/README.md)
 
-## Embedding `v0.18.0-turbo.3`
+## Embedding `v0.18.0-turbo.4`
 
 The SDK keeps the upstream `quickjs.h` interface. Include `quickjs-turbo.h` for the extensions below.
+
+### Upgrading from `turbo.3`
+
+- `JS_NewRuntime2` leaves fast value pools off by default. Initialize `QJSTurboOptions` with `QJS_TurboOptionsInit`, set `QJS_TURBO_OPT_FAST_POOLS_ON` in `flags` and call `JS_SetRuntimeTurboOptions`. Check `fast_value_pools_enabled` with `QJS_GetTurboInfo`.
+- A nonzero `JS_SetMemoryLimit` stops pool growth. Call `JS_PurgePropertyIC` between requests to release idle pools. Its return value counts only property cache bytes.
+- The lazy QBC reader rejects empty RegExp bytecode and invalid constant references. The wire format is unchanged. On WebAssembly, resumed generator and async methods now resolve `super` through the current function.
+- Linux x86-64 SDKs include pre-generated assembly for CET profiles 0 and 3. CMake selects the profile matching the compiler.
 
 ### Lazy bytecode
 
@@ -48,16 +55,9 @@ We loaded 5% of a 1,000-module bundle (33k atoms) on Linux x86-64, CPU 2. Mean s
 - `QJS_SetAllowDynamicCode` and `QJS_GetAllowDynamicCode` control dynamic compilation. `QJS_GetErrorSourceLocation` reads the engine's error location.
 - `QJS_SetGCScheduler(sync_free_budget > 0)` requires both Hybrid GC and Fast RC. `hybrid_max_deferred_objs` also applies when a single object releases many children.
 
-<details>
-<summary>Other changes in turbo.3</summary>
+## Performance of turbo.4
 
-The eight backends share changes to `OP_in`, array iteration, spread, `Array.from`, `Array.prototype.find` and `dtoa-fast` (#41, #45). Apple Clang uses `always_inline` teardown helpers. Capsid `v0.6.1` contributed the source storage changes and inline `JSArrayIteratorData` (#44). The December 16 fixes (`QJT-1216-01..04`, #43) also cover ARMv8.5 BTI/PAC verification and the Docker `qjsc` and `HYBRID-GC.md` instructions.
-
-</details>
-
-## Performance of the turbo.4 candidate
-
-On December 19, 2026, we tested [`803b431c`](https://github.com/rowanellis-113/quickjs-turbo/commit/803b431c) on macOS and [`faa017e4`](https://github.com/rowanellis-113/quickjs-turbo/commit/faa017e4) on the other six targets. The [published turbo.3 SDKs](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.3) provide the release baseline.
+On December 19, 2026, we tested [`803b431c`](https://github.com/rowanellis-113/quickjs-turbo/commit/803b431c) on macOS and [`faa017e4`](https://github.com/rowanellis-113/quickjs-turbo/commit/faa017e4) on the other six targets. We reran [turbo.3](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.3/BENCHMARK-turbo.3.md) on each host as a control.
 
 JetStream-17 body time fell 0.23–1.07% relative to turbo.3 across seven native targets. Linux ARM64 and Android initially took longer on Micro 56. Neither slowdown recurred in 12-block repeats.
 
@@ -81,9 +81,9 @@ Percentages compare JetStream body time against turbo.3 on the same host. Native
 
 Each value is the median of the per-block geometric means for five C→JS cases (ns/call). We exclude `js_loop_closure_leaf` because the loop runs inside JavaScript. The Mac reports also isolate three reactive cases.
 
-On Linux x86-64, the candidate took 5.11% longer in the main run and 3.54% longer in 32 paired repeats.
+On Linux x86-64, turbo.4 took 5.11% longer in the main run and 3.54% longer in 32 paired repeats.
 
-| Target | Blocks | Turbo.3 | Candidate | Time change | NG 0.18.0 |
+| Target | Blocks | Turbo.3 | Turbo.4 | Time change | NG 0.18.0 |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | [Linux x86-64](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.4/nsh-jscall-linux-x86_64.md) | 5 | 94.29 | 99.11 | +5.11% | 125.56 |
 | [Linux ARM64](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.4/nsh-jscall-linux-aarch64.md) | 5 | 168.33 | 167.98 | -0.21% | 205.63 |
@@ -100,7 +100,7 @@ Read each pair as Node.js 24 WASI / Wasmtime 48. We timed the original modules. 
 
 | Engine | V8-v7 ↑ | Micro 56 ns/op ↓ | JetStream-11 ms ↓ | -Oz + gzip KiB ↓ | V8 linear MiB ↓ |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Turbo.4 candidate | 1,292.0 / 1,021.0 | 63.00 / 72.07 | 161.57 / 181.05 | 533.9 | 95.25 |
+| Turbo.4 | 1,292.0 / 1,021.0 | 63.00 / 72.07 | 161.57 / 181.05 | 533.9 | 95.25 |
 | Portable | 1,188.0 / 923.0 | 73.50 / 89.01 | 170.33 / 196.47 | 518.7 | 95.00 |
 | QuickJS-NG 0.18.0 | 924.0 / 743.0 | 84.44 / 104.81 | 232.22 / 260.36 | 381.8 | 94.81 |
 | Bellard 2026-06-04 | 923.0 / 795.0 | 91.40 / 109.28 | 215.22 / 245.74 | 316.9 | 127.81 |
@@ -122,6 +122,13 @@ Turbo matched all 100 Node.js reference digests on Linux x86-64 and both WASI ho
 [Package results](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.4/realworld-npm100.md)
 
 ## Earlier releases
+
+<details>
+<summary>Earlier runtime changes in v0.18.0-turbo.3</summary>
+
+The eight backends share changes to `OP_in`, array iteration, spread, `Array.from`, `Array.prototype.find` and `dtoa-fast` (#41, #45). Apple Clang uses `always_inline` teardown helpers. Capsid `v0.6.1` contributed the source storage changes and inline `JSArrayIteratorData` (#44). The December 16 fixes (`QJT-1216-01..04`, #43) also cover ARMv8.5 BTI/PAC verification and the Docker `qjsc` and `HYBRID-GC.md` instructions.
+
+</details>
 
 <details>
 <summary>Runtime changes from v0.17.0-turbo.13 through v0.18.0-turbo.2</summary>

@@ -1,6 +1,6 @@
-# QuickJS-Turbo 0.18.0-turbo.4 candidate benchmarks
+# QuickJS-Turbo 0.18.0-turbo.4 benchmarks
 
-We measured the **turbo.4 candidate** on December 19, 2026. The two Macs ran [`803b431c`](https://github.com/rowanellis-113/quickjs-turbo/commit/803b431c). The other six targets ran [`faa017e4`](https://github.com/rowanellis-113/quickjs-turbo/commit/faa017e4). The [published turbo.3 SDKs](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.3) remain the current downloads.
+We measured **v0.18.0-turbo.4** on December 19, 2026. The two Macs ran [`803b431c`](https://github.com/rowanellis-113/quickjs-turbo/commit/803b431c). The other six targets ran [`faa017e4`](https://github.com/rowanellis-113/quickjs-turbo/commit/faa017e4). [Turbo.4 SDKs and checksums](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.4).
 
 [Measurement checks](AUDIT-SUMMARY-turbo.4.md) · [Non-macOS report](BENCHMARK-turbo.4-non-macOS.md) · [Per-case repeats](repeats-by-case.csv) · [Published turbo.3 report](../turbo.3/BENCHMARK-turbo.3.md)
 
@@ -41,7 +41,7 @@ Ryzen 3 3300X · WSL2 · GCC 13.3 · CPU 2. The density configuration uses the s
 
 Each block contributes the geometric mean of five C→JS cases. The table shows the median in ns/call across the main blocks. It excludes `js_loop_closure_leaf`, which measures a loop inside JavaScript. The linked reports also show other aggregates. The three reactive cases in the Mac reports are a subset of those five cases.
 
-| Target | Blocks | Turbo.3 | Candidate | Time change | NG 0.18.0 |
+| Target | Blocks | Turbo.3 | Turbo.4 | Time change | NG 0.18.0 |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | [Linux x86-64](nsh-jscall-linux-x86_64.md) | 5 | 94.29 | 99.11 | +5.11% | 125.56 |
 | [Linux ARM64](nsh-jscall-linux-aarch64.md) | 5 | 168.33 | 167.98 | -0.21% | 205.63 |
@@ -52,7 +52,7 @@ Each block contributes the geometric mean of five C→JS cases. The table shows 
 | [macOS ARM64 (M1)](nsh-jscall-macos-arm64-pr56.md) | 30 | 95.41 | 94.92 | -0.51% | 110.34 |
 | [WASI (Wasmtime)](nsh-jscall-wasm32-wasi.md) | 5 | 189.87 | 187.94 | -1.02% | 194.99 |
 
-The [20- and 32-pair comparisons](calls.csv) alternate the two versions. On Linux x86-64, the candidate took longer in 27 of 32 pairs. On MSVC, `mount_component` took 3.96% longer in the repeat. Both ARM targets ran the mount case faster in all 20 pairs.
+The [20- and 32-pair comparisons](calls.csv) alternate the two versions. On Linux x86-64, turbo.4 took longer in 27 of 32 pairs. On MSVC, `mount_component` took 3.96% longer in the repeat. Both ARM targets ran the mount case faster in all 20 pairs.
 
 ## npm100
 
@@ -64,15 +64,15 @@ All 100 package digests matched the Node.js reference on Linux x86-64, Wasmtime 
 | Wasmtime 48 | 57.450 | 62.117 | 73.433 | 1.28× | 93/100 |
 | Node.js 24 WASI | 92.932 | 115.914 | 122.286 | 1.32× | 85/100 |
 
-[Linux and WASI package results](realworld-npm100.md) · [Per-package medians](raw/realworld-npm100-raw.json). The separate [Apple M1 run](macos-arm64-pr56.md) also matched all 100 digests. It measured 19.080 ms for the candidate and 19.091 ms for turbo.3. Intel macOS did not run npm100.
+[Linux and WASI package results](realworld-npm100.md) · [Per-package medians](raw/realworld-npm100-raw.json). The separate [Apple M1 run](macos-arm64-pr56.md) also matched all 100 digests. It measured 19.080 ms for turbo.4 and 19.091 ms for turbo.3. Intel macOS did not run npm100.
 
 ## WebAssembly
 
-Each pair lists Node.js 24 WASI first and Wasmtime 48 second. The candidate module is 533.9 KiB after `wasm-opt -Oz` and gzip, 15.2 KiB (2.9%) larger than Portable. The timings use the original modules.
+Each pair lists Node.js 24 WASI first and Wasmtime 48 second. The turbo.4 module is 533.9 KiB after `wasm-opt -Oz` and gzip, 15.2 KiB (2.9%) larger than Portable. The timings use the original modules.
 
 | Engine | V8-v7 ↑ | Micro 56 ns/op ↓ | JetStream-11 ms ↓ | -Oz + gzip KiB ↓ | V8 linear MiB ↓ |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Turbo.4 candidate | 1,292.0 / 1,021.0 | 63.00 / 72.07 | 161.57 / 181.05 | 533.9 | 95.25 |
+| Turbo.4 | 1,292.0 / 1,021.0 | 63.00 / 72.07 | 161.57 / 181.05 | 533.9 | 95.25 |
 | Portable | 1,188.0 / 923.0 | 73.50 / 89.01 | 170.33 / 196.47 | 518.7 | 95.00 |
 | QuickJS-NG 0.18.0 | 924.0 / 743.0 | 84.44 / 104.81 | 232.22 / 260.36 | 381.8 | 94.81 |
 | Bellard 2026-06-04 | 923.0 / 795.0 | 91.40 / 109.28 | 215.22 / 245.74 | 316.9 | 127.81 |
@@ -81,7 +81,7 @@ Each pair lists Node.js 24 WASI first and Wasmtime 48 second. The candidate modu
 
 ## Historical comparisons
 
-The following measurements come from [the turbo.9 archive](../turbo.9/). We did not rerun them for this candidate.
+The following measurements come from [the turbo.9 archive](../turbo.9/). We did not rerun them for turbo.4.
 
 ### Real-World Web Frameworks & JSON Date (6 Balanced CPU-2 Blocks)
 

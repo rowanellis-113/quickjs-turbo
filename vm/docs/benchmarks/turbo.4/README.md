@@ -1,4 +1,4 @@
-# QuickJS-Turbo 0.18.0-turbo.4 candidate benchmarks
+# QuickJS-Turbo 0.18.0-turbo.4 benchmarks
 
 [Eight-platform results](BENCHMARK-turbo.4.md) · [Verification and source files](AUDIT-SUMMARY-turbo.4.md) · [Apple M1](macos-arm64-pr56.md) · [Intel Mac](macos-x86_64-pr56.md)
 
@@ -30,14 +30,14 @@ Android used static Bionic binaries on a Graviton2 Linux host. JetStream covers 
 
 | File | Contents |
 | --- | --- |
-| [comparison.csv](comparison.csv) | Candidate and baseline results by target, metric, unit, run count and source. Each repeat has its own row. |
-| [repeats-by-case.csv](repeats-by-case.csv) | First and repeat results side by side. `worse_pairs` counts lower V8 scores or longer times for the candidate. |
+| [comparison.csv](comparison.csv) | Turbo.4 and turbo.3 results by target, metric, unit, run count and source. Each repeat has its own row. |
+| [repeats-by-case.csv](repeats-by-case.csv) | First and repeat results side by side. `worse_pairs` counts lower V8 scores or longer times for turbo.4. |
 | [comparison-by-case.csv](comparison-by-case.csv) | All 591 primary case comparisons, including cases without a repeat. |
 | [calls.csv](calls.csv) | Five C→JS calls, the JS loop control, and both aggregates. `five_calls` excludes the control. `all_six` includes it. |
 | [summary.csv](summary.csv) · [summary.json](summary.json) | Primary results for all engines, plus repeat details and compatibility exceptions in JSON. |
 | [raw/](raw/) · [SHA256SUMS](SHA256SUMS) | Samples, repeat records and checksums. The individual platform reports link from the table above. |
 
-Each percentage uses `100 × (candidate / baseline − 1)`. In the comparison tables, `runs` counts blocks per engine on native targets and Android, or runs per case for WASI. Native JetStream blocks include two body timings. Each paired C→JS block runs both versions, reversing their order in the next block.
+Each percentage uses `100 × (turbo.4 / turbo.3 − 1)`. In the comparison tables, `runs` counts blocks per engine on native targets and Android, or runs per case for WASI. Native JetStream blocks include two body timings. Each paired C→JS block runs both versions, reversing their order in the next block.
 
 In the repeat table, `full` covers a complete suite, `selected` covers a subset and `paired` identifies the two-version call runs. The `array_for` selector also matched `array_for_in` and `array_for_of`. Those rows carry the label `prefix`. The labels `wasmtime` and `node` distinguish WASI hosts. The call files use `wasm32-wasi` for Wasmtime.
 

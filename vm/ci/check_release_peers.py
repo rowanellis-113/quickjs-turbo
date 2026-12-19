@@ -303,6 +303,28 @@ const ctx = vm.createContext({
     ctx
   );
 
+  // A newer Pages deployment must never offer the previous release's SDK.
+  ctx.window.location = { protocol: "https:" };
+  let sdkLookup;
+  ctx.fetch = async (url) => {
+    sdkLookup = url;
+    return { ok: true, json: async () => ({ tag_name: "v0.0.0-turbo.1", assets: [] }) };
+  };
+  await vm.runInContext("hydrateReleaseAssets()", ctx);
+  if (!sdkLookup?.endsWith("/releases/tags/" + encodeURIComponent(siteData.latestVersion))) {
+    throw new Error("Unexpected SDK lookup: " + sdkLookup);
+  }
+  const sdkCmd = vm.runInContext("getHeroCmdState().cmd", ctx);
+  if (!sdkCmd.includes("/releases/download/" + siteData.latestVersion + "/")) {
+    throw new Error("Stale release replaced the configured SDK: " + sdkCmd);
+  }
+  ctx.fetch = async () => ({ ok: false, status: 404 });
+  await vm.runInContext("hydrateReleaseAssets()", ctx);
+  const pending = vm.runInContext("getHeroCmdState()", ctx);
+  if (pending.cmd.includes("/releases/download/") || !pending.actionLabel.includes("Unavailable")) {
+    throw new Error("Missing release must not offer an SDK download");
+  }
+
   process.stdout.write(JSON.stringify({
     headerVersion,
     heroReleaseHref,

@@ -6,7 +6,7 @@ Build instructions, ABI contracts and measurements for the backends under `vm/do
 
 | Document | Summary |
 | --- | --- |
-| [Release Guide](../../../../docs/docs/quickjs-turbo.md) | SDKs and runtime APIs for `v0.18.0-turbo.3`, plus candidate measurements |
+| [Release Guide](../../../../docs/docs/quickjs-turbo.md) | SDKs, runtime APIs and migration to `v0.18.0-turbo.4` |
 | [Build & Embed Guide](BUILDING.md) | Platform builds, `quickjs-turbo::qjs`, `quickjs-turbo.h`, `QJS_USE_PREGEN_ASM` and Test262 |
 | [Chrome DevTools / CDP Inspector](CDP-DEBUGGING.md) | `qjs --inspect-brk`, source maps, CPU profiles, heap snapshots and the CDP API |
 | [Apple CMake Integration](APPLE-CMAKE.md) | Mach-O builds and XCFrameworks for macOS, iOS, iPadOS, tvOS and visionOS |
@@ -58,9 +58,9 @@ Build instructions, ABI contracts and measurements for the backends under `vm/do
 
 | Document | Summary |
 | --- | --- |
-| [turbo.4 candidate measurements](../../benchmarks/turbo.4/BENCHMARK-turbo.4.md) | Eight platforms, [measurement checks](../../benchmarks/turbo.4/AUDIT-SUMMARY-turbo.4.md) and same-host comparisons with turbo.3. |
-| [`v0.18.0-turbo.3` Benchmarks](../../benchmarks/turbo.3/BENCHMARK-turbo.3.md) | `nsh_jscall`, npm100, Node `--jitless`, Bellard and raw measurements for eight targets |
-| [`v0.18.0-turbo.3` Audit Summary](../../benchmarks/turbo.3/AUDIT-SUMMARY-turbo.3.md) | Release checks and earlier audit results for `turbo.13` and `turbo.12` |
+| [v0.18.0-turbo.4 benchmarks](../../benchmarks/turbo.4/BENCHMARK-turbo.4.md) | Eight platforms, [measurement checks](../../benchmarks/turbo.4/AUDIT-SUMMARY-turbo.4.md) and same-host comparisons with turbo.3. |
+| [`v0.18.0-turbo.3` benchmark archive](../../benchmarks/turbo.3/BENCHMARK-turbo.3.md) | `nsh_jscall`, npm100, Node `--jitless`, Bellard and raw measurements for eight targets |
+| [`v0.18.0-turbo.3` audit archive](../../benchmarks/turbo.3/AUDIT-SUMMARY-turbo.3.md) | Release checks and earlier audit results for `turbo.13` and `turbo.12` |
 | [Product Baseline](PRODUCT-BASELINE.md) | SDK links, compiler heap and dated Linux results |
 | [Optimization Fuzzing & Tests](OPTIMIZATION-TESTS.md) | Seeded differential tests, assembly label tracing and C coverage |
 | [Formatting & Source Contracts](FORMAT.md) | Pinned formatters (`clang-format`, Ruff, `cmakelang`, Prettier, `shfmt`, PowerShell, Meson) and frozen input rules |

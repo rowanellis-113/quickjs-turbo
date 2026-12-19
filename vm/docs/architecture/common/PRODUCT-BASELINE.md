@@ -1,6 +1,6 @@
 # QuickJS-Turbo performance baseline
 
-We measured the **turbo.4 candidate** on December 19, 2026. The two Macs ran [`803b431c`](https://github.com/rowanellis-113/quickjs-turbo/commit/803b431c). The other six targets ran [`faa017e4`](https://github.com/rowanellis-113/quickjs-turbo/commit/faa017e4). The [published turbo.3 SDKs](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.3) remain the current downloads.
+We measured **v0.18.0-turbo.4** on December 19, 2026. The two Macs ran [`803b431c`](https://github.com/rowanellis-113/quickjs-turbo/commit/803b431c). The other six targets ran [`faa017e4`](https://github.com/rowanellis-113/quickjs-turbo/commit/faa017e4). [Turbo.4 SDKs and checksums](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.4).
 
 [Eight-platform turbo.4 report](../../benchmarks/turbo.4/BENCHMARK-turbo.4.md) · [Measurement checks](../../benchmarks/turbo.4/AUDIT-SUMMARY-turbo.4.md)
 
@@ -37,7 +37,7 @@ JetStream uses 17 workloads on native targets and Android, and 11 on WASI. The p
 
 Each block contributes the geometric mean of five C→JS cases. The table shows the median in ns/call across the main blocks. It excludes `js_loop_closure_leaf`, which measures a loop inside JavaScript. The linked reports also show other aggregates. The three reactive cases in the Mac reports are a subset of those five cases.
 
-| Target | Blocks | Turbo.3 | Candidate | Time change | NG 0.18.0 |
+| Target | Blocks | Turbo.3 | Turbo.4 | Time change | NG 0.18.0 |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | [Linux x86-64](../../benchmarks/turbo.4/nsh-jscall-linux-x86_64.md) | 5 | 94.29 | 99.11 | +5.11% | 125.56 |
 | [Linux ARM64](../../benchmarks/turbo.4/nsh-jscall-linux-aarch64.md) | 5 | 168.33 | 167.98 | -0.21% | 205.63 |
@@ -50,7 +50,7 @@ Each block contributes the geometric mean of five C→JS cases. The table shows 
 
 ## Earlier measurements
 
-The following measurements come from [the turbo.9 archive](../../benchmarks/turbo.9/). We did not rerun them for this candidate.
+The following measurements come from [the turbo.9 archive](../../benchmarks/turbo.9/). We did not rerun them for turbo.4.
 
 ### Real-World Web Frameworks & JSON Date (6 Balanced CPU-2 Blocks)
 
@@ -68,14 +68,13 @@ The following measurements come from [the turbo.9 archive](../../benchmarks/turb
 | `prettier.bundle.js` | 597.3 KiB | 2,568,544 B (-49.2% NG / -53.6% Bellard) | 5,052,696 B | 5,537,056 B | 4,220 / 7,768 / 8,280 KiB | 77.99 / 76.46 / 84.78 |
 | `typescript-compiler.js` | 1,228.6 KiB | 2,726,872 B (-54.0% NG / -56.4% Bellard) | 5,932,392 B | 6,259,424 B | 3,992 / 8,160 / 9,228 KiB | 54.17 / 59.32 / 67.53 |
 
-## Published turbo.3 SDKs and measurements
+## Release SDKs and verification
 
-- Full cohorts (including MSVC stock NG 2 MiB supplement, Apple M1, Android arm64-v8a, and WebAssembly `WASM32_TURBO`): [BENCHMARK-turbo.3.md](../../benchmarks/turbo.3/BENCHMARK-turbo.3.md)
-- Audit closures and 8-platform CI / Stability / Debugger / Test262 verification: [AUDIT-SUMMARY-turbo.3.md](../../benchmarks/turbo.3/AUDIT-SUMMARY-turbo.3.md) (historical `turbo.2`: [AUDIT-SUMMARY-turbo.2.md](../../benchmarks/turbo.2/AUDIT-SUMMARY-turbo.2.md))
-- Release notes (`v0.18.0-turbo.3`): [v0.18.0-turbo.3.md](../../releases/v0.18.0-turbo.3.md) (previous: [v0.18.0-turbo.2.md](../../releases/v0.18.0-turbo.2.md))
-- Release SDKs and checksums: [v0.18.0-turbo.3](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.3)
+### `v0.18.0-turbo.4`
 
-## Release Verification
+- [SDKs and checksums](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.4) · [Release notes](../../releases/v0.18.0-turbo.4.md) · [Build and ABI checks](BUILDING.md)
+- [Eight-platform report](../../benchmarks/turbo.4/BENCHMARK-turbo.4.md) · [Source revisions and measurement checks](../../benchmarks/turbo.4/AUDIT-SUMMARY-turbo.4.md) · [npm100](../../benchmarks/turbo.4/realworld-npm100.md)
+- Linux x86-64 SDKs include CET profiles 0 and 3. The macOS manifests distinguish the installed library from the build archive.
 
 ### `v0.18.0-turbo.3` (`c05060af`, Unified QBC v2 Lazy Bytecode, Multi-Entry Closures, Capsid v0.6.1 Density Absorption & 2026-12-16 Audit Closures)
 
@@ -271,4 +270,4 @@ Cold-Worker Heap (`cold_heap_probe_t4` on `6ed860a` `libqjs.a`, exact binary KiB
 | `v0.18.0-turbo.1` | 2026-12-14 | 2,414.4 | 2.09× (0.18.0) | Official QuickJS-NG `0.18.0` (`d7215b0ad3`) base alignment on Linux x86-64 (`fedd99a0`, `103.8%` vs Node `--jitless`, micro56 `35.20 ns/op`, JetStream-17 `124.64 ms` [`-0.52%` vs t.13], `nsh_jscall` `73.94 ns`); Native npm100 `31.64 ms` (`1.41×` NG); `JS_PurgePropertyIC` & 2026-12-13/14 CDP/audit closures (#32, #33, #35) |
 | `v0.18.0-turbo.2` | 2026-12-15 | 2,428.1 | 2.07× (0.18.0) | Hybrid GC Wave G1 (#37, `EarleyBoyer` +3.25% Linux / +2.75% MSVC), opt-in GUI Frame-Budget GC Scheduler Wave G1.5 (#38, 54k unmount 377× lower P50, real `nsh-engine` 0 drops), sanitizer CI (#39) & 2026-12-15 audit closures on Linux x86-64 (`4581f664`, `103.5%` vs Node `--jitless`, micro56 `35.35 ns/op`, JetStream-17 `123.63 ms` [`-1.23%` vs t.1], `nsh_jscall` `70.50 ns`, Native npm100 `31.47 ms` [`1.42×` NG]) |
 | `v0.18.0-turbo.3` | 2026-12-16 | 2,433.0 | 2.09× (0.18.0) | Unified QBC v2 lazy mmap bytecode & multi-entry closures (#41, #45, `0.57 ms` / `-61.3%` boot heap), Capsid v0.6.1 density & embedder guards (#44), and 2026-12-16 audit closures (#43) on Linux x86-64 (`60cf9195`, `105.4%` vs Node `--jitless`, micro56 `35.54 ns/op`, JetStream-17 `124.08 ms` [`-0.60%` vs t.2], `nsh_jscall` `73.29 ns`, Native npm100 `31.75 ms` [`1.40×` NG]) |
-| `v0.18.0-turbo.4` candidate | 2026-12-19 | 2,397.2 | 2.08× (0.18.0) | [Linux x86-64](../../benchmarks/turbo.4/linux-x86_64.md) (`faa017e4`) reached 104.9% of Node `--jitless`. In the same session, turbo.3 scored 2,387.9. The candidate took 35.15 ns/op on Micro 56 and 126.13 ms on JetStream-17. |
+| `v0.18.0-turbo.4` | 2026-12-19 | 2,397.2 | 2.08× (0.18.0) | [Linux x86-64](../../benchmarks/turbo.4/linux-x86_64.md) (`faa017e4`) reached 104.9% of Node `--jitless`. In the same session, turbo.3 scored 2,387.9. Turbo.4 took 35.15 ns/op on Micro 56 and 126.13 ms on JetStream-17. |

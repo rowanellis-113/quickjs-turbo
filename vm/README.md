@@ -2,6 +2,8 @@
 
 `vm/` contains the interpreter, assembly generators, build rules, tests and ABI checks. The 19 pinned QuickJS-NG `0.18.0` (`d7215b0ad3`) files at the repository root retain their upstream hashes. See the [README](../README.md) for embedding examples.
 
+[SDKs for `v0.18.0-turbo.4`](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.4) · [Release notes](docs/releases/v0.18.0-turbo.4.md)
+
 ## Backend selection
 
 Configure from the repository root with `-S vm` and `-DQJS_FRAME_BACKEND=AUTO`. Check the selected backend in `interpreter-backend.json` or call `QJS_GetTurboInfo(rt, &info)`.
@@ -123,9 +125,9 @@ cmake -S . -B build/wasi-portable -G Ninja -DCMAKE_TOOLCHAIN_FILE="$WASI_SDK/sha
 
 See [WASM32-TURBO.md](docs/architecture/wasm/WASM32-TURBO.md) for the interpreter design and the [WASI results](docs/benchmarks/turbo.4/wasm32-wasi.md) for timings, size and linear memory.
 
-## Candidate benchmarks
+## Turbo.4 benchmarks
 
-The December 19, 2026 comparison used [`803b431c`](https://github.com/rowanellis-113/quickjs-turbo/commit/803b431c) on macOS and [`faa017e4`](https://github.com/rowanellis-113/quickjs-turbo/commit/faa017e4) on the other six targets. The [published turbo.3 SDKs](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.3) provide the baseline.
+The December 19, 2026 comparison used [`803b431c`](https://github.com/rowanellis-113/quickjs-turbo/commit/803b431c) on macOS and [`faa017e4`](https://github.com/rowanellis-113/quickjs-turbo/commit/faa017e4) on the other six targets. We used turbo.3 as the baseline.
 
 On Linux x86-64, turbo.4 measured 2,397.2 on V8-v7 (2.08× QuickJS-NG and 104.9% of Node.js 24 `--jitless`), 35.15 ns/op on Micro 56 and 126.13 ms on JetStream-17. C→JS latency rose 3.54% against turbo.3 in 32 paired runs.
 

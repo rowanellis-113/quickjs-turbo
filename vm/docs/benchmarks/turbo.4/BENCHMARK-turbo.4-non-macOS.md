@@ -1,14 +1,14 @@
-# Non-macOS benchmarks for the turbo.4 candidate
+# Non-macOS benchmarks for turbo.4
 
-December 19, 2026 · `faa017e4` vs. `60cf9195` · [Candidate](https://github.com/rowanellis-113/quickjs-turbo/commit/faa017e4d304f9d0a30d61d7fa20142540407cec) · [Turbo.3 archive](../turbo.3/BENCHMARK-turbo.3.md) · [Version comparison](comparison.csv) · [Case repeats](repeats-by-case.csv) · [Summary CSV](summary.csv) · [Case comparisons](comparison-by-case.csv) · [C→JS CSV](calls.csv) · [Summary JSON](summary.json)
+December 19, 2026 · `faa017e4` vs. `60cf9195` · [Turbo.4 source](https://github.com/rowanellis-113/quickjs-turbo/commit/faa017e4d304f9d0a30d61d7fa20142540407cec) · [Turbo.3 archive](../turbo.3/BENCHMARK-turbo.3.md) · [Version comparison](comparison.csv) · [Case repeats](repeats-by-case.csv) · [Summary CSV](summary.csv) · [Case comparisons](comparison-by-case.csv) · [C→JS CSV](calls.csv) · [Summary JSON](summary.json)
 
-These measurements cover six targets. The WASI module ran under two hosts. The candidate includes the changes through [#57](https://github.com/rowanellis-113/quickjs-turbo/pull/57). Each target reran the archived turbo.3 build on the same machine. The binary hashes match the turbo.3 records. This snapshot excludes macOS.
+These measurements cover six targets. The WASI module ran under two hosts. Turbo.4 includes the changes through [#57](https://github.com/rowanellis-113/quickjs-turbo/pull/57). Each target reran the archived turbo.3 build on the same machine. The binary hashes match the turbo.3 records. This snapshot excludes macOS.
 
 ## Results against turbo.3
 
 JetStream took less time in all seven configurations. Linux x86-64 took 3.54% longer across the five C→JS calls in the 32-block repeat. The ARM Micro 56 increases did not recur in the 12-block repeats.
 
-Parentheses show `100 × (candidate / turbo.3 − 1)`. Higher V8 scores are better. Lower times and memory use are better. Compare versions within each row.
+Parentheses show `100 × (turbo.4 / turbo.3 − 1)`. Higher V8 scores are better. Lower times and memory use are better. Compare versions within each row.
 
 | Target | V8-v7 score ↑ | Micro 56 ns/op ↓ | JetStream ms ↓ | V8 peak MiB ↓ | nsh, six cases ns ↓ |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -28,7 +28,7 @@ The five-call average includes `leaf_floor`, `closure_leaf`, `reactive_thunk`, `
 
 The main table uses five blocks with peers. The two-version comparisons below alternated launch order in each block. The 32-block repeats ran after the local suites. All blocks count, including slower launches after WSL startup. “Slower” counts blocks in which the five-call average rose.
 
-| Target | Blocks | Turbo.3 (5 calls, ns) | Candidate (5 calls, ns) | Slower | Mount ns | Captured add ns | Six-case Δ |
+| Target | Blocks | Turbo.3 (5 calls, ns) | Turbo.4 (5 calls, ns) | Slower | Mount ns | Captured add ns | Six-case Δ |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | Linux x86-64 | 20 | 93.33 | 96.01 (+2.87%) | 19/20 | 620.20 (+4.08%) | 24.90 (+5.29%) | +2.42% |
 | Linux x86-64 | 32 | 93.26 | 96.56 (+3.54%) | 27/32 | 632.35 (+6.67%) | 25.05 (+6.60%) | +2.86% |
@@ -47,7 +47,7 @@ Linux x86-64 took longer in 19 of 20 and 27 of 32 paired blocks. MSVC `mount_com
 
 The first results above remain unchanged. The ARM repeat used all 57 microbenchmarks with the same clock, calibration and script hash. Both V8 repeats used the original eight workloads and reversed the order of the two binaries after each block.
 
-| Target | Suite | First run | Repeat turbo.3 | Repeat candidate | Blocks |
+| Target | Suite | First run | Repeat turbo.3 | Repeat turbo.4 | Blocks |
 | --- | --- | ---: | ---: | ---: | ---: |
 | Linux ARM64 | Micro 56 ns/op | 56.50 (+3.05%) | 56.42 | 56.17 (-0.44%) | 12 |
 | Android ARM64 | Micro 56 ns/op | 51.19 (+2.43%) | 49.98 | 49.50 (-0.96%) | 12 |
@@ -62,7 +62,7 @@ The Android V8 score ranged from 1,177.5 to 1,319.1 in the first four blocks. It
 
 For each x86-64 build we repeated up to four cases whose median time increased by at least 10%. We ran the selected cases with `tests/microbench.js` and its adaptive loop counts. MinGW had no case above this threshold. The ARM rows use the complete 12-block repeat. These measurements do not replace full-suite scores.
 
-| Target | Case | First Δ | Repeat turbo.3 ns/op | Repeat candidate ns/op | Slower |
+| Target | Case | First Δ | Repeat turbo.3 ns/op | Repeat turbo.4 ns/op | Slower |
 | --- | --- | ---: | ---: | ---: | ---: |
 | Linux x86-64 | `array_for` | +45.93% | 8.49 | 8.52 (+0.29%) | 8/12 |
 | Linux x86-64 | `float_toString` | +17.02% | 81.23 | 90.08 (+10.89%) | 12/12 |

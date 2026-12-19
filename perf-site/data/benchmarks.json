@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "updatedAt": "2026-12-19",
-  "latestVersion": "v0.18.0-turbo.3",
+  "latestVersion": "v0.18.0-turbo.4",
   "benchmarkCohort": "v0.18.0-turbo.4",
   "sourceRef": "main",
   "upstream": {
@@ -11,7 +11,7 @@
   },
   "heroComparison": {
     "suite": "V8-v7 Whole Score (Monotonic Clock)",
-    "cohort": "v0.18.0-turbo.4 candidate · Linux x86-64 · Ryzen 3 3300X · CPU 2",
+    "cohort": "v0.18.0-turbo.4 · Linux x86-64 · Ryzen 3 3300X · CPU 2",
     "sourceDoc": "vm/docs/benchmarks/turbo.4/BENCHMARK-turbo.4.md",
     "engines": [
       {
@@ -45,7 +45,7 @@
       "id": "v8v7",
       "tab": "V8-v7",
       "title": "V8-v7 Throughput (Single-Core)",
-      "subtitle": "v0.18.0-turbo.4 candidate · Linux x86-64 · Ryzen 3 3300X · CPU 2",
+      "subtitle": "v0.18.0-turbo.4 · Linux x86-64 · Ryzen 3 3300X · CPU 2",
       "badge": "Higher is better",
       "higherIsBetter": true,
       "unit": "",
@@ -81,7 +81,7 @@
       "id": "micro56",
       "tab": "micro56",
       "title": "micro56 Geomean (56 Cases)",
-      "subtitle": "v0.18.0-turbo.4 candidate · Linux x86-64 · Ryzen 3 3300X · CPU 2",
+      "subtitle": "v0.18.0-turbo.4 · Linux x86-64 · Ryzen 3 3300X · CPU 2",
       "badge": "Lower is better",
       "higherIsBetter": false,
       "unit": " ns",
@@ -117,7 +117,7 @@
       "id": "js17",
       "tab": "JetStream-17",
       "title": "JetStream-17 Geomean (17 Workloads)",
-      "subtitle": "v0.18.0-turbo.4 candidate · Linux x86-64 · Ryzen 3 3300X · CPU 2",
+      "subtitle": "v0.18.0-turbo.4 · Linux x86-64 · Ryzen 3 3300X · CPU 2",
       "badge": "Lower is better",
       "higherIsBetter": false,
       "unit": " ms",
@@ -153,7 +153,7 @@
       "id": "rss",
       "tab": "Memory (RSS)",
       "title": "V8-v7 Peak Memory (RSS)",
-      "subtitle": "v0.18.0-turbo.4 candidate · Linux x86-64 · Ryzen 3 3300X · CPU 2",
+      "subtitle": "v0.18.0-turbo.4 · Linux x86-64 · Ryzen 3 3300X · CPU 2",
       "badge": "Lower is better",
       "higherIsBetter": false,
       "unit": " MiB",
@@ -839,7 +839,7 @@
       "peakRssKiB": 176198.0,
       "ratioVsNg": 2.073532482297922,
       "ratioVsV8": 104.47313864117548,
-      "summary": "Published SDK. We reran the archived Linux binary alongside the turbo.4 candidate on December 19.",
+      "summary": "We reran the archived turbo.3 Linux binary alongside turbo.4 on December 19.",
       "highlights": [
         "V8-v7 1.68× Bellard QuickJS 2026-06-04 (104.5% of Node --jitless)",
         "micro56 35.24 ns/op · JetStream-17 126.42 ms"
@@ -877,7 +877,7 @@
       "peakRssKiB": 176180.0,
       "ratioVsNg": 2.081654316354497,
       "ratioVsV8": 104.88235021739,
-      "summary": "Candidate build. JetStream-17 body time fell by 0.23% to 1.07% across all 7 native targets. Linux x86-64 latency across five C→JS cases rose 3.54% in 32 paired runs.",
+      "summary": "JetStream-17 body time fell by 0.23% to 1.07% across all 7 native targets. Linux x86-64 latency across five C→JS cases rose 3.54% in 32 paired runs.",
       "highlights": [
         "V8-v7 1.69× Bellard QuickJS 2026-06-04 (104.9% of Node --jitless)",
         "micro56 35.15 ns/op · JetStream-17 126.13 ms"

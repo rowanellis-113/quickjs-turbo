@@ -129,9 +129,7 @@ target_link_libraries(your_app PRIVATE quickjs-turbo::qjs)
 
 For a desktop release SDK, set `<pregen-dir>` to `<sdk>/share/quickjs-turbo/pregen`. For the Android NDK SDK, use `<sdk>/pregen` with `ANDROID_ARM64`. Use the matching QuickJS-Turbo source revision. WASI requires a separate export from a `WASM32_TURBO` build.
 
-The published `turbo.3` Linux x86-64 SDKs include only the CET 0 bundle. If your compiler uses another profile, build from source and export a matching bundle before going offline.
-
-Linux x86-64 SDKs built from `main` include two independently generated variants. CMake selects the one matching GCC's `__CET__` value (undefined or 0, and 3 for full protection). Keep the compiler's protection settings. For branch-only or return-only protection, export a bundle with the same flags as the offline target. All configurations sharing a build directory must use the same CET profile.
+Linux x86-64 SDKs for `turbo.4` include two independently generated variants. CMake selects the one matching GCC's `__CET__` value (undefined or 0, and 3 for full protection). Keep the compiler's protection settings. For branch-only or return-only protection, export a bundle with the same flags as the offline target. All configurations sharing a build directory must use the same CET profile.
 
 To create your own bundle, run the export command once on a machine with Python after a native build. Skip this step if you already have a matching SDK bundle.
 

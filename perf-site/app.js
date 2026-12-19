@@ -1671,7 +1671,7 @@ async function init() {
   renderQuickStart();
   selectedSdkTarget = detectDefaultSdkTarget();
   renderHeroCmd();
-  hydrateLatestRelease();
+  hydrateReleaseAssets();
 }
 
 function detectDefaultSdkTarget() {
@@ -1685,7 +1685,7 @@ function detectDefaultSdkTarget() {
 
 function getHeroCmdState() {
   const repoBase = "https://github.com/rowanellis-113/quickjs-turbo";
-  const tag = LIVE_RELEASE?.tag_name || DATA?.latestVersion || "v0.18.0-turbo.3";
+  const tag = LIVE_RELEASE?.tag_name || DATA.latestVersion;
   if (selectedHeroCmd === "docker") {
     return {
       cmd: 'docker run --rm -v "${PWD}:/work" ghcr.io/rowanellis-113/quickjs-turbo app.js',
@@ -1795,34 +1795,36 @@ function renderHeroCmd() {
   }
 }
 
-async function hydrateLatestRelease() {
+async function hydrateReleaseAssets() {
   if (typeof window === "undefined" || !window.location || !/^https?:/.test(window.location.protocol)) {
     return;
   }
+  const tag = DATA.latestVersion;
   try {
     const r = await fetch(
-      "https://api.github.com/repos/rowanellis-113/quickjs-turbo/releases/latest",
+      `https://api.github.com/repos/rowanellis-113/quickjs-turbo/releases/tags/${encodeURIComponent(tag)}`,
       { headers: { Accept: "application/vnd.github+json" } }
     );
-    if (!r.ok) return;
-    const rel = await r.json();
-    if (rel && typeof rel.tag_name === "string" && Array.isArray(rel.assets)) {
-      LIVE_RELEASE = rel;
-      const headerVer = document.getElementById("header-version");
-      if (headerVer) headerVer.textContent = rel.tag_name;
-      if (typeof rel.html_url === "string" && rel.html_url) {
-        const heroReleaseLink = document.getElementById("hero-release-link");
-        if (heroReleaseLink) heroReleaseLink.href = rel.html_url;
-        const footerReleaseLink = document.getElementById("footer-release-link");
-        if (footerReleaseLink) {
-          footerReleaseLink.href = rel.html_url;
-          footerReleaseLink.textContent = `Release ${rel.tag_name}`;
+    if (r.status === 404) {
+      // Pages can deploy before the release job publishes the SDK archives.
+      const releases = "https://github.com/rowanellis-113/quickjs-turbo/releases";
+      LIVE_RELEASE = { tag_name: tag, html_url: releases, assets: [] };
+      for (const id of ["hero-release-link", "footer-release-link"]) {
+        const link = document.getElementById(id);
+        if (link) {
+          link.href = releases;
+          link.textContent = `${tag} SDKs pending`;
         }
       }
-      renderHeroCmd();
+    } else {
+      if (!r.ok) return;
+      const rel = await r.json();
+      if (rel?.tag_name !== tag || !Array.isArray(rel.assets)) return;
+      LIVE_RELEASE = rel;
     }
+    renderHeroCmd();
   } catch {
-    // Keep static fallback URLs derived from benchmarks.json
+    // Keep the versioned static links if the GitHub API is unavailable.
   }
 }
 

@@ -26,7 +26,7 @@ QuickJS-Turbo targets WebAssembly JIT hosts (V8 TurboFan in browsers/Node.js/Wor
 
 ## Resuming methods that use `super`
 
-When a generator, async method or async generator resumes, the call argument can carry the saved async state. The Wasm frame and the cold opcode handler read the current function from `sf->cur_func` to resolve the method's home object. This fix for `super` access landed on `main` in [#50](https://github.com/rowanellis-113/quickjs-turbo/pull/50) after the `turbo.3` release. The weekly WASI Test262 job uses WASI Preview 1 with a single worker.
+When a generator, async method or async generator resumes, the call argument can carry the saved async state. The Wasm frame and the cold opcode handler read the current function from `sf->cur_func` to resolve the method's home object. This fix for `super` access ships in `turbo.4` via [#50](https://github.com/rowanellis-113/quickjs-turbo/pull/50). The weekly WASI Test262 job uses WASI Preview 1 with a single worker.
 
 ## Build, Downgrade & Pregen
 
@@ -46,13 +46,13 @@ When a generator, async method or async generator resumes, the call argument can
 - **Runtime Fallback**:
   Set `QJS_DISABLE_INTERP_FRAME=1` (or `QJS_SetTurboDefaults`) to dispatch through the preserved `JS_CallInternalPortableFallback` without rebuilding.
 
-## WASI benchmarks for the turbo.4 candidate
+## WASI benchmarks for turbo.4
 
-We measured [`faa017e4`](https://github.com/rowanellis-113/quickjs-turbo/commit/faa017e4) on Linux x86-64 under WSL2 using Clang 23.1.0 from wasi-sdk 34, `-O3 -DNDEBUG` and a 2 MiB stack. Each pair lists Node.js 24 WASI first and Wasmtime 48 second. The candidate module is 533.9 KiB after `wasm-opt -Oz` and gzip, 15.2 KiB (2.9%) larger than Portable. The timings use the original modules.
+We measured [`faa017e4`](https://github.com/rowanellis-113/quickjs-turbo/commit/faa017e4) on Linux x86-64 under WSL2 using Clang 23.1.0 from wasi-sdk 34, `-O3 -DNDEBUG` and a 2 MiB stack. Each pair lists Node.js 24 WASI first and Wasmtime 48 second. The turbo.4 module is 533.9 KiB after `wasm-opt -Oz` and gzip, 15.2 KiB (2.9%) larger than Portable. The timings use the original modules.
 
 | Engine | V8-v7 ↑ | Micro 56 ns/op ↓ | JetStream-11 ms ↓ | -Oz + gzip KiB ↓ | V8 linear MiB ↓ |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Turbo.4 candidate | 1,292.0 / 1,021.0 | 63.00 / 72.07 | 161.57 / 181.05 | 533.9 | 95.25 |
+| Turbo.4 | 1,292.0 / 1,021.0 | 63.00 / 72.07 | 161.57 / 181.05 | 533.9 | 95.25 |
 | Portable | 1,188.0 / 923.0 | 73.50 / 89.01 | 170.33 / 196.47 | 518.7 | 95.00 |
 | QuickJS-NG 0.18.0 | 924.0 / 743.0 | 84.44 / 104.81 | 232.22 / 260.36 | 381.8 | 94.81 |
 | Bellard 2026-06-04 | 923.0 / 795.0 | 91.40 / 109.28 | 215.22 / 245.74 | 316.9 | 127.81 |

@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 396" width="840" height="396" role="img" aria-label="QuickJS-Turbo npm100 · Linux x86-64">
   <rect width="840" height="396" rx="12" fill="#ffffff"/>
   <text x="14" y="22" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="700">npm100 · Linux x86-64</text>
-  <text x="826" y="22" fill="#59636e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="10.2" text-anchor="end">Linux x86-64 · GCC 13.3 · 100/100 verified · v0.18.0-turbo.4 candidate</text>
+  <text x="826" y="22" fill="#59636e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="10.2" text-anchor="end">Linux x86-64 · GCC 13.3 · 100/100 verified · v0.18.0-turbo.4</text>
   <rect x="12.0" y="34.0" width="376.0" height="156.0" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
   <text x="26.0" y="57.0" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="700">Geometric mean time (ms)</text>
   <text x="26.0" y="73.0" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.5">Package body only · 2 blocks ↓</text>
