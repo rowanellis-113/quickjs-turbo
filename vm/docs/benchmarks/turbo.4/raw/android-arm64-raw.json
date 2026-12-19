@@ -1,0 +1,4154 @@
+{
+  "tag": "v0.18.0-turbo.4",
+  "started_utc": "2026-12-19T07:09:35.789095+00:00",
+  "finished_utc": "2026-12-19T07:52:55.470771+00:00",
+  "engines": {
+    "android": {
+      "label": "Android arm64-v8a (ANDROID_ARM64)",
+      "backend": "ANDROID_ARM64",
+      "toolchain": "Android NDK r27c Clang 18.0.3 (API 29 static Bionic, 16 KiB PT_LOAD)",
+      "args": [
+        "--std"
+      ],
+      "commit": "faa017e4",
+      "sha256": "df8affe7c6421737bf4a7dc6717fb4dc08eaa2306b2d576cac503da779439f49"
+    },
+    "android-portable": {
+      "label": "Android arm64-v8a (PORTABLE)",
+      "backend": "PORTABLE",
+      "toolchain": "Android NDK r27c Clang 18.0.3 (API 29 static Bionic, 16 KiB PT_LOAD)",
+      "args": [
+        "--std"
+      ],
+      "commit": "faa017e4",
+      "sha256": "af25acb6bca1f2038d739b067bedb128df0f7b7f4fff9c5ab0397d7eb5d8339f"
+    },
+    "previous": {
+      "label": "Android arm64-v8a (0.18.0-turbo.3)",
+      "backend": "ANDROID_ARM64",
+      "toolchain": "Android NDK r27c Clang 18.0.3 (API 29 static Bionic, 16 KiB PT_LOAD)",
+      "args": [
+        "--std"
+      ],
+      "commit": "60cf9195",
+      "sha256": "dc13f05e9a38be25daeb4aaea9bdf4f1044726184aab14509fd7ccc51ee98927"
+    },
+    "linux-aarch64": {
+      "label": "Linux ARM64 (LINUX_AARCH64)",
+      "backend": "LINUX_AARCH64",
+      "toolchain": "GCC 13 (glibc)",
+      "args": [
+        "--std"
+      ],
+      "commit": "faa017e4",
+      "sha256": "b6750a0ade90a6240640ad66f104019a89bc5b6740485ad8deda114b87187e0f"
+    },
+    "ng": {
+      "label": "QuickJS-NG 0.18.0",
+      "backend": "STOCK",
+      "toolchain": "GCC 13 (glibc)",
+      "args": [
+        "--std"
+      ],
+      "commit": "d7215b0ad3fc2c562e8317fd9bca058fd4863804",
+      "sha256": "5b6b9e681a5178682d497c90231e272a289c16ebbaf0441793c8854c2285f55a"
+    }
+  },
+  "v8": [
+    {
+      "engine": "android",
+      "block": 1,
+      "score": 1313.429502396592,
+      "cases": {
+        "Richards": 772.0,
+        "DeltaBlue": 770.0,
+        "Crypto": 847.0,
+        "RayTrace": 2132.0,
+        "EarleyBoyer": 1612.0,
+        "RegExp": 1350.0,
+        "Splay": 2708.0,
+        "NavierStokes": 1400.0
+      },
+      "rss_kib": 177304
+    },
+    {
+      "engine": "android-portable",
+      "block": 1,
+      "score": 1046.1196175351076,
+      "cases": {
+        "Richards": 584.0,
+        "DeltaBlue": 589.0,
+        "Crypto": 550.0,
+        "RayTrace": 1197.0,
+        "EarleyBoyer": 1360.0,
+        "RegExp": 1502.0,
+        "Splay": 2552.0,
+        "NavierStokes": 1215.0
+      },
+      "rss_kib": 159620
+    },
+    {
+      "engine": "previous",
+      "block": 1,
+      "score": 1319.011653504133,
+      "cases": {
+        "Richards": 749.0,
+        "DeltaBlue": 781.0,
+        "Crypto": 845.0,
+        "RayTrace": 2152.0,
+        "EarleyBoyer": 1606.0,
+        "RegExp": 1396.0,
+        "Splay": 2715.0,
+        "NavierStokes": 1415.0
+      },
+      "rss_kib": 177408
+    },
+    {
+      "engine": "linux-aarch64",
+      "block": 1,
+      "score": 1368.5973107994048,
+      "cases": {
+        "Richards": 773.0,
+        "DeltaBlue": 805.0,
+        "Crypto": 850.0,
+        "RayTrace": 2344.0,
+        "EarleyBoyer": 1873.0,
+        "RegExp": 1390.0,
+        "Splay": 2676.0,
+        "NavierStokes": 1425.0
+      },
+      "rss_kib": 175880
+    },
+    {
+      "engine": "ng",
+      "block": 1,
+      "score": 705.9156520313294,
+      "cases": {
+        "Richards": 461.0,
+        "DeltaBlue": 466.0,
+        "Crypto": 502.0,
+        "RayTrace": 972.0,
+        "EarleyBoyer": 1183.0,
+        "RegExp": 219.0,
+        "Splay": 2130.0,
+        "NavierStokes": 1066.0
+      },
+      "rss_kib": 158004
+    },
+    {
+      "engine": "ng",
+      "block": 2,
+      "score": 712.2623129771332,
+      "cases": {
+        "Richards": 462.0,
+        "DeltaBlue": 477.0,
+        "Crypto": 501.0,
+        "RayTrace": 991.0,
+        "EarleyBoyer": 1188.0,
+        "RegExp": 220.0,
+        "Splay": 2175.0,
+        "NavierStokes": 1065.0
+      },
+      "rss_kib": 158016
+    },
+    {
+      "engine": "linux-aarch64",
+      "block": 2,
+      "score": 1374.0064951987717,
+      "cases": {
+        "Richards": 773.0,
+        "DeltaBlue": 812.0,
+        "Crypto": 850.0,
+        "RayTrace": 2407.0,
+        "EarleyBoyer": 1866.0,
+        "RegExp": 1392.0,
+        "Splay": 2680.0,
+        "NavierStokes": 1421.0
+      },
+      "rss_kib": 175924
+    },
+    {
+      "engine": "previous",
+      "block": 2,
+      "score": 1311.1350435233617,
+      "cases": {
+        "Richards": 759.0,
+        "DeltaBlue": 763.0,
+        "Crypto": 850.0,
+        "RayTrace": 2145.0,
+        "EarleyBoyer": 1572.0,
+        "RegExp": 1398.0,
+        "Splay": 2643.0,
+        "NavierStokes": 1424.0
+      },
+      "rss_kib": 177420
+    },
+    {
+      "engine": "android-portable",
+      "block": 2,
+      "score": 1043.8311453621516,
+      "cases": {
+        "Richards": 586.0,
+        "DeltaBlue": 590.0,
+        "Crypto": 551.0,
+        "RayTrace": 1178.0,
+        "EarleyBoyer": 1363.0,
+        "RegExp": 1493.0,
+        "Splay": 2536.0,
+        "NavierStokes": 1217.0
+      },
+      "rss_kib": 159640
+    },
+    {
+      "engine": "android",
+      "block": 2,
+      "score": 1258.8970911211643,
+      "cases": {
+        "Richards": 744.0,
+        "DeltaBlue": 744.0,
+        "Crypto": 824.0,
+        "RayTrace": 2056.0,
+        "EarleyBoyer": 1519.0,
+        "RegExp": 1354.0,
+        "Splay": 2348.0,
+        "NavierStokes": 1393.0
+      },
+      "rss_kib": 177356
+    },
+    {
+      "engine": "android",
+      "block": 3,
+      "score": 1177.5068193807006,
+      "cases": {
+        "Richards": 685.0,
+        "DeltaBlue": 692.0,
+        "Crypto": 767.0,
+        "RayTrace": 1905.0,
+        "EarleyBoyer": 1398.0,
+        "RegExp": 1237.0,
+        "Splay": 2422.0,
+        "NavierStokes": 1274.0
+      },
+      "rss_kib": 177268
+    },
+    {
+      "engine": "android-portable",
+      "block": 3,
+      "score": 1006.8180236020837,
+      "cases": {
+        "Richards": 555.0,
+        "DeltaBlue": 547.0,
+        "Crypto": 489.0,
+        "RayTrace": 1125.0,
+        "EarleyBoyer": 1387.0,
+        "RegExp": 1497.0,
+        "Splay": 2504.0,
+        "NavierStokes": 1216.0
+      },
+      "rss_kib": 159600
+    },
+    {
+      "engine": "previous",
+      "block": 3,
+      "score": 1326.089420634751,
+      "cases": {
+        "Richards": 772.0,
+        "DeltaBlue": 766.0,
+        "Crypto": 849.0,
+        "RayTrace": 2163.0,
+        "EarleyBoyer": 1613.0,
+        "RegExp": 1406.0,
+        "Splay": 2721.0,
+        "NavierStokes": 1427.0
+      },
+      "rss_kib": 177388
+    },
+    {
+      "engine": "linux-aarch64",
+      "block": 3,
+      "score": 1382.3941444614452,
+      "cases": {
+        "Richards": 772.0,
+        "DeltaBlue": 806.0,
+        "Crypto": 849.0,
+        "RayTrace": 2394.0,
+        "EarleyBoyer": 1905.0,
+        "RegExp": 1398.0,
+        "Splay": 2771.0,
+        "NavierStokes": 1429.0
+      },
+      "rss_kib": 175920
+    },
+    {
+      "engine": "ng",
+      "block": 3,
+      "score": 696.4896605402416,
+      "cases": {
+        "Richards": 433.0,
+        "DeltaBlue": 449.0,
+        "Crypto": 475.0,
+        "RayTrace": 985.0,
+        "EarleyBoyer": 1198.0,
+        "RegExp": 220.0,
+        "Splay": 2177.0,
+        "NavierStokes": 1061.0
+      },
+      "rss_kib": 158060
+    },
+    {
+      "engine": "ng",
+      "block": 4,
+      "score": 715.5262274741574,
+      "cases": {
+        "Richards": 463.0,
+        "DeltaBlue": 478.0,
+        "Crypto": 502.0,
+        "RayTrace": 1006.0,
+        "EarleyBoyer": 1207.0,
+        "RegExp": 219.0,
+        "Splay": 2194.0,
+        "NavierStokes": 1060.0
+      },
+      "rss_kib": 158088
+    },
+    {
+      "engine": "linux-aarch64",
+      "block": 4,
+      "score": 1368.827946666709,
+      "cases": {
+        "Richards": 772.0,
+        "DeltaBlue": 806.0,
+        "Crypto": 849.0,
+        "RayTrace": 2347.0,
+        "EarleyBoyer": 1887.0,
+        "RegExp": 1396.0,
+        "Splay": 2665.0,
+        "NavierStokes": 1416.0
+      },
+      "rss_kib": 175956
+    },
+    {
+      "engine": "previous",
+      "block": 4,
+      "score": 1327.0428292344864,
+      "cases": {
+        "Richards": 773.0,
+        "DeltaBlue": 778.0,
+        "Crypto": 850.0,
+        "RayTrace": 2161.0,
+        "EarleyBoyer": 1604.0,
+        "RegExp": 1403.0,
+        "Splay": 2715.0,
+        "NavierStokes": 1425.0
+      },
+      "rss_kib": 177360
+    },
+    {
+      "engine": "android-portable",
+      "block": 4,
+      "score": 1042.6793790212712,
+      "cases": {
+        "Richards": 588.0,
+        "DeltaBlue": 587.0,
+        "Crypto": 549.0,
+        "RayTrace": 1168.0,
+        "EarleyBoyer": 1370.0,
+        "RegExp": 1496.0,
+        "Splay": 2539.0,
+        "NavierStokes": 1213.0
+      },
+      "rss_kib": 159604
+    },
+    {
+      "engine": "android",
+      "block": 4,
+      "score": 1319.119869227048,
+      "cases": {
+        "Richards": 768.0,
+        "DeltaBlue": 776.0,
+        "Crypto": 849.0,
+        "RayTrace": 2123.0,
+        "EarleyBoyer": 1597.0,
+        "RegExp": 1390.0,
+        "Splay": 2700.0,
+        "NavierStokes": 1424.0
+      },
+      "rss_kib": 177256
+    }
+  ],
+  "micro": [
+    {
+      "engine": "android",
+      "block": 1,
+      "m56": 49.0049218425345,
+      "cases": {
+        "empty_loop": 7.45,
+        "date_now": 95.6,
+        "prop_read": 11.57,
+        "prop_write": 6.61,
+        "prop_create": 46.18,
+        "prop_delete": 31.0,
+        "array_read": 10.66,
+        "array_write": 9.22,
+        "array_prop_create": 22.1,
+        "array_length_decr": 20.93,
+        "array_hole_length_decr": 32.7,
+        "array_push": 54.6,
+        "array_pop": 71.6,
+        "typed_array_read": 10.16,
+        "typed_array_write": 10.64,
+        "global_read": 7.44,
+        "global_write": 6.89,
+        "global_write_strict": 4.5,
+        "local_destruct": 38.83,
+        "global_destruct": 51.75,
+        "global_destruct_strict": 50.69,
+        "func_call": 29.35,
+        "closure_var": 31.25,
+        "int_arith": 16.86,
+        "float_arith": 23.82,
+        "map_set": 276.0,
+        "map_delete": 147.3,
+        "weak_map_set": 78.52,
+        "weak_map_delete": 61.2,
+        "array_for": 18.2,
+        "array_for_in": 40.5,
+        "array_for_of": 20.03,
+        "math_min": 34.55,
+        "object_null": 38.46,
+        "regexp_ascii": 357.6,
+        "regexp_utf16": 355.4,
+        "string_build1": 163.5,
+        "string_build2": 83.2,
+        "string_concat0": 90.7,
+        "string_concat1": 160.3,
+        "string_concat2": 539.6,
+        "string_concat3": 3339.0,
+        "string_slice1": 43.7,
+        "string_slice2": 78.6,
+        "string_slice3": 51.95,
+        "sort_bench": 0.39,
+        "int_to_string": 44.27,
+        "int_toString": 77.67,
+        "float_to_string": 129.1,
+        "float_toString": 170.67,
+        "float_toFixed": 218.33,
+        "float_toPrecision": 241.93,
+        "float_toExponential": 244.67,
+        "string_to_int": 49.16,
+        "string_to_float": 78.8,
+        "bigint64_arith": 9.74,
+        "bigint256_arith": 92.8
+      },
+      "rss_kib": 50024
+    },
+    {
+      "engine": "android-portable",
+      "block": 1,
+      "m56": 65.43152745908608,
+      "cases": {
+        "empty_loop": 25.6,
+        "date_now": 107.4,
+        "prop_read": 21.56,
+        "prop_write": 4.16,
+        "prop_create": 74.08,
+        "prop_delete": 14.8,
+        "array_read": 18.15,
+        "array_write": 13.65,
+        "array_prop_create": 27.06,
+        "array_length_decr": 42.48,
+        "array_hole_length_decr": 41.26,
+        "array_push": 49.32,
+        "array_pop": 147.6,
+        "typed_array_read": 18.35,
+        "typed_array_write": 19.45,
+        "global_read": 17.86,
+        "global_write": 19.05,
+        "global_write_strict": 19.05,
+        "local_destruct": 30.15,
+        "global_destruct": 41.55,
+        "global_destruct_strict": 41.6,
+        "func_call": 48.13,
+        "closure_var": 48.25,
+        "int_arith": 34.9,
+        "float_arith": 49.2,
+        "map_set": 280.9,
+        "map_delete": 110.9,
+        "weak_map_set": 43.56,
+        "weak_map_delete": 50.2,
+        "array_for": 26.34,
+        "array_for_in": 98.9,
+        "array_for_of": 22.97,
+        "math_min": 70.0,
+        "object_null": 30.7,
+        "regexp_ascii": 300.9,
+        "regexp_utf16": 301.8,
+        "string_build1": 161.0,
+        "string_build2": 171.0,
+        "string_concat0": 122.0,
+        "string_concat1": 155.6,
+        "string_concat2": 523.8,
+        "string_concat3": 3287.0,
+        "string_slice1": 104.7,
+        "string_slice2": 88.6,
+        "string_slice3": 29.7,
+        "sort_bench": 1.16,
+        "int_to_string": 49.5,
+        "int_toString": 79.33,
+        "float_to_string": 151.67,
+        "float_toString": 177.2,
+        "float_toFixed": 233.0,
+        "float_toPrecision": 252.93,
+        "float_toExponential": 253.2,
+        "string_to_int": 76.6,
+        "string_to_float": 98.3,
+        "bigint64_arith": 107.8,
+        "bigint256_arith": 172.4
+      },
+      "rss_kib": 50024
+    },
+    {
+      "engine": "previous",
+      "block": 1,
+      "m56": 48.553251062605696,
+      "cases": {
+        "empty_loop": 5.47,
+        "date_now": 76.9,
+        "prop_read": 11.53,
+        "prop_write": 6.63,
+        "prop_create": 46.38,
+        "prop_delete": 68.32,
+        "array_read": 10.6,
+        "array_write": 9.3,
+        "array_prop_create": 13.17,
+        "array_length_decr": 21.17,
+        "array_hole_length_decr": 23.31,
+        "array_push": 53.4,
+        "array_pop": 72.7,
+        "typed_array_read": 10.2,
+        "typed_array_write": 10.64,
+        "global_read": 8.15,
+        "global_write": 6.88,
+        "global_write_strict": 6.95,
+        "local_destruct": 24.35,
+        "global_destruct": 50.28,
+        "global_destruct_strict": 51.0,
+        "func_call": 29.5,
+        "closure_var": 31.38,
+        "int_arith": 15.82,
+        "float_arith": 26.1,
+        "map_set": 275.5,
+        "map_delete": 60.6,
+        "weak_map_set": 50.35,
+        "weak_map_delete": 54.6,
+        "array_for": 13.47,
+        "array_for_in": 41.75,
+        "array_for_of": 20.13,
+        "math_min": 34.5,
+        "object_null": 56.4,
+        "regexp_ascii": 350.0,
+        "regexp_utf16": 347.6,
+        "string_build1": 161.5,
+        "string_build2": 83.0,
+        "string_concat0": 90.26,
+        "string_concat1": 161.35,
+        "string_concat2": 544.2,
+        "string_concat3": 3341.0,
+        "string_slice1": 40.1,
+        "string_slice2": 83.4,
+        "string_slice3": 47.9,
+        "sort_bench": 0.56,
+        "int_to_string": 48.13,
+        "int_toString": 79.5,
+        "float_to_string": 129.1,
+        "float_toString": 172.17,
+        "float_toFixed": 222.8,
+        "float_toPrecision": 240.27,
+        "float_toExponential": 245.2,
+        "string_to_int": 64.4,
+        "string_to_float": 80.92,
+        "bigint64_arith": 27.4,
+        "bigint256_arith": 94.0
+      },
+      "rss_kib": 50024
+    },
+    {
+      "engine": "linux-aarch64",
+      "block": 1,
+      "m56": 52.051252179063404,
+      "cases": {
+        "empty_loop": 7.41,
+        "date_now": 92.4,
+        "prop_read": 11.51,
+        "prop_write": 6.61,
+        "prop_create": 18.88,
+        "prop_delete": 45.35,
+        "array_read": 10.6,
+        "array_write": 9.3,
+        "array_prop_create": 20.3,
+        "array_length_decr": 20.97,
+        "array_hole_length_decr": 36.18,
+        "array_push": 52.4,
+        "array_pop": 70.3,
+        "typed_array_read": 10.26,
+        "typed_array_write": 10.62,
+        "global_read": 7.44,
+        "global_write": 6.7,
+        "global_write_strict": 6.78,
+        "local_destruct": 41.22,
+        "global_destruct": 53.55,
+        "global_destruct_strict": 53.6,
+        "func_call": 29.5,
+        "closure_var": 31.25,
+        "int_arith": 15.89,
+        "float_arith": 25.0,
+        "map_set": 289.5,
+        "map_delete": 228.0,
+        "weak_map_set": 143.7,
+        "weak_map_delete": 335.5,
+        "array_for": 17.92,
+        "array_for_in": 21.98,
+        "array_for_of": 20.17,
+        "math_min": 34.5,
+        "object_null": 11.85,
+        "regexp_ascii": 356.5,
+        "regexp_utf16": 356.8,
+        "string_build1": 50.78,
+        "string_build2": 79.6,
+        "string_concat0": 89.86,
+        "string_concat1": 158.7,
+        "string_concat2": 555.0,
+        "string_concat3": 3423.0,
+        "string_slice1": 77.16,
+        "string_slice2": 214.9,
+        "string_slice3": 89.16,
+        "sort_bench": 0.78,
+        "int_to_string": 44.83,
+        "int_toString": 79.67,
+        "float_to_string": 148.67,
+        "float_toString": 209.33,
+        "float_toFixed": 223.4,
+        "float_toPrecision": 238.93,
+        "float_toExponential": 242.07,
+        "string_to_int": 70.2,
+        "string_to_float": 85.05,
+        "bigint64_arith": 17.59,
+        "bigint256_arith": 103.2
+      },
+      "rss_kib": 50024
+    },
+    {
+      "engine": "ng",
+      "block": 1,
+      "m56": 94.22447305877266,
+      "cases": {
+        "empty_loop": 20.2,
+        "date_now": 26.8,
+        "prop_read": 26.19,
+        "prop_write": 20.05,
+        "prop_create": 113.0,
+        "prop_delete": 83.65,
+        "array_read": 17.46,
+        "array_write": 16.93,
+        "array_prop_create": 28.98,
+        "array_length_decr": 42.7,
+        "array_hole_length_decr": 59.92,
+        "array_push": 82.16,
+        "array_pop": 156.4,
+        "typed_array_read": 20.77,
+        "typed_array_write": 23.85,
+        "global_read": 24.3,
+        "global_write": 25.89,
+        "global_write_strict": 25.9,
+        "local_destruct": 62.03,
+        "global_destruct": 96.38,
+        "global_destruct_strict": 96.19,
+        "func_call": 50.88,
+        "closure_var": 51.4,
+        "int_arith": 8.4,
+        "float_arith": 56.0,
+        "map_set": 464.0,
+        "map_delete": 471.5,
+        "weak_map_set": 283.9,
+        "weak_map_delete": 323.4,
+        "array_for": 33.56,
+        "array_for_in": 117.8,
+        "array_for_of": 47.2,
+        "math_min": 79.2,
+        "object_null": 98.8,
+        "regexp_ascii": 362.7,
+        "regexp_utf16": 385.8,
+        "string_build1": 143.0,
+        "string_build2": 157.0,
+        "string_concat0": 130.0,
+        "string_concat1": 163.5,
+        "string_concat2": 674.4,
+        "string_concat3": 4354.0,
+        "string_slice1": 127.9,
+        "string_slice2": 233.0,
+        "string_slice3": 125.55,
+        "sort_bench": 2.61,
+        "int_to_string": 72.33,
+        "int_toString": 103.33,
+        "float_to_string": 347.0,
+        "float_toString": 383.67,
+        "float_toFixed": 225.27,
+        "float_toPrecision": 250.0,
+        "float_toExponential": 243.0,
+        "string_to_int": 198.3,
+        "string_to_float": 248.7,
+        "bigint64_arith": 26.5,
+        "bigint256_arith": 216.0
+      },
+      "rss_kib": 50024
+    },
+    {
+      "engine": "ng",
+      "block": 2,
+      "m56": 97.61982491392834,
+      "cases": {
+        "empty_loop": 24.09,
+        "date_now": 121.0,
+        "prop_read": 26.2,
+        "prop_write": 20.05,
+        "prop_create": 65.2,
+        "prop_delete": 125.3,
+        "array_read": 21.3,
+        "array_write": 15.94,
+        "array_prop_create": 9.46,
+        "array_length_decr": 42.7,
+        "array_hole_length_decr": 60.04,
+        "array_push": 82.0,
+        "array_pop": 151.8,
+        "typed_array_read": 21.33,
+        "typed_array_write": 23.55,
+        "global_read": 24.31,
+        "global_write": 25.93,
+        "global_write_strict": 25.88,
+        "local_destruct": 61.97,
+        "global_destruct": 96.5,
+        "global_destruct_strict": 97.25,
+        "func_call": 25.8,
+        "closure_var": 52.0,
+        "int_arith": 29.35,
+        "float_arith": 40.45,
+        "map_set": 451.2,
+        "map_delete": 460.4,
+        "weak_map_set": 186.7,
+        "weak_map_delete": 505.0,
+        "array_for": 29.38,
+        "array_for_in": 118.3,
+        "array_for_of": 47.2,
+        "math_min": 96.0,
+        "object_null": 99.4,
+        "regexp_ascii": 457.9,
+        "regexp_utf16": 481.7,
+        "string_build1": 141.5,
+        "string_build2": 156.5,
+        "string_concat0": 130.15,
+        "string_concat1": 164.1,
+        "string_concat2": 675.6,
+        "string_concat3": 2386.0,
+        "string_slice1": 121.55,
+        "string_slice2": 229.2,
+        "string_slice3": 119.65,
+        "sort_bench": 2.67,
+        "int_to_string": 72.33,
+        "int_toString": 103.6,
+        "float_to_string": 346.17,
+        "float_toString": 376.83,
+        "float_toFixed": 219.0,
+        "float_toPrecision": 236.67,
+        "float_toExponential": 238.8,
+        "string_to_int": 196.0,
+        "string_to_float": 247.4,
+        "bigint64_arith": 123.05,
+        "bigint256_arith": 214.9
+      },
+      "rss_kib": 50024
+    },
+    {
+      "engine": "linux-aarch64",
+      "block": 2,
+      "m56": 52.90246992837167,
+      "cases": {
+        "empty_loop": 7.41,
+        "date_now": 92.4,
+        "prop_read": 11.5,
+        "prop_write": 6.61,
+        "prop_create": 31.68,
+        "prop_delete": 35.1,
+        "array_read": 10.62,
+        "array_write": 9.3,
+        "array_prop_create": 20.3,
+        "array_length_decr": 21.04,
+        "array_hole_length_decr": 36.15,
+        "array_push": 52.4,
+        "array_pop": 70.0,
+        "typed_array_read": 10.24,
+        "typed_array_write": 10.62,
+        "global_read": 7.4,
+        "global_write": 6.75,
+        "global_write_strict": 6.76,
+        "local_destruct": 41.3,
+        "global_destruct": 53.55,
+        "global_destruct_strict": 53.5,
+        "func_call": 29.56,
+        "closure_var": 31.25,
+        "int_arith": 16.91,
+        "float_arith": 24.25,
+        "map_set": 288.6,
+        "map_delete": 412.0,
+        "weak_map_set": 144.0,
+        "weak_map_delete": 335.0,
+        "array_for": 17.92,
+        "array_for_in": 41.6,
+        "array_for_of": 20.17,
+        "math_min": 24.74,
+        "object_null": 59.8,
+        "regexp_ascii": 356.9,
+        "regexp_utf16": 358.1,
+        "string_build1": 31.36,
+        "string_build2": 79.8,
+        "string_concat0": 89.84,
+        "string_concat1": 158.75,
+        "string_concat2": 555.4,
+        "string_concat3": 3428.0,
+        "string_slice1": 78.32,
+        "string_slice2": 222.0,
+        "string_slice3": 91.88,
+        "sort_bench": 0.93,
+        "int_to_string": 44.67,
+        "int_toString": 14.8,
+        "float_to_string": 148.33,
+        "float_toString": 209.33,
+        "float_toFixed": 223.07,
+        "float_toPrecision": 238.93,
+        "float_toExponential": 186.87,
+        "string_to_int": 70.5,
+        "string_to_float": 85.24,
+        "bigint64_arith": 27.35,
+        "bigint256_arith": 103.2
+      },
+      "rss_kib": 50024
+    },
+    {
+      "engine": "previous",
+      "block": 2,
+      "m56": 49.107543282696106,
+      "cases": {
+        "empty_loop": 7.42,
+        "date_now": 95.8,
+        "prop_read": 11.53,
+        "prop_write": 6.61,
+        "prop_create": 45.65,
+        "prop_delete": 29.55,
+        "array_read": 10.65,
+        "array_write": 8.72,
+        "array_prop_create": 22.2,
+        "array_length_decr": 20.93,
+        "array_hole_length_decr": 33.53,
+        "array_push": 54.6,
+        "array_pop": 72.8,
+        "typed_array_read": 10.26,
+        "typed_array_write": 5.94,
+        "global_read": 7.42,
+        "global_write": 6.9,
+        "global_write_strict": 6.73,
+        "local_destruct": 39.5,
+        "global_destruct": 50.56,
+        "global_destruct_strict": 50.75,
+        "func_call": 29.6,
+        "closure_var": 31.55,
+        "int_arith": 16.5,
+        "float_arith": 25.6,
+        "map_set": 275.0,
+        "map_delete": 244.2,
+        "weak_map_set": 52.0,
+        "weak_map_delete": 53.4,
+        "array_for": 17.91,
+        "array_for_in": 41.4,
+        "array_for_of": 21.59,
+        "math_min": 34.5,
+        "object_null": 55.2,
+        "regexp_ascii": 352.1,
+        "regexp_utf16": 346.9,
+        "string_build1": 161.5,
+        "string_build2": 83.0,
+        "string_concat0": 90.08,
+        "string_concat1": 159.55,
+        "string_concat2": 543.6,
+        "string_concat3": 3318.0,
+        "string_slice1": 37.6,
+        "string_slice2": 79.2,
+        "string_slice3": 46.35,
+        "sort_bench": 0.46,
+        "int_to_string": 45.15,
+        "int_toString": 79.67,
+        "float_to_string": 129.43,
+        "float_toString": 172.33,
+        "float_toFixed": 67.17,
+        "float_toPrecision": 245.87,
+        "float_toExponential": 246.67,
+        "string_to_int": 62.9,
+        "string_to_float": 81.0,
+        "bigint64_arith": 27.4,
+        "bigint256_arith": 94.4
+      },
+      "rss_kib": 50024
+    },
+    {
+      "engine": "android-portable",
+      "block": 2,
+      "m56": 65.20681907965403,
+      "cases": {
+        "empty_loop": 24.63,
+        "date_now": 112.4,
+        "prop_read": 21.28,
+        "prop_write": 4.04,
+        "prop_create": 74.03,
+        "prop_delete": 14.75,
+        "array_read": 17.01,
+        "array_write": 13.66,
+        "array_prop_create": 30.6,
+        "array_length_decr": 42.28,
+        "array_hole_length_decr": 59.82,
+        "array_push": 89.8,
+        "array_pop": 61.0,
+        "typed_array_read": 21.1,
+        "typed_array_write": 19.65,
+        "global_read": 17.7,
+        "global_write": 7.76,
+        "global_write_strict": 19.0,
+        "local_destruct": 44.5,
+        "global_destruct": 66.0,
+        "global_destruct_strict": 66.38,
+        "func_call": 47.75,
+        "closure_var": 49.08,
+        "int_arith": 16.04,
+        "float_arith": 49.2,
+        "map_set": 281.4,
+        "map_delete": 209.6,
+        "weak_map_set": 67.08,
+        "weak_map_delete": 58.6,
+        "array_for": 26.17,
+        "array_for_in": 80.72,
+        "array_for_of": 22.9,
+        "math_min": 71.7,
+        "object_null": 79.6,
+        "regexp_ascii": 197.1,
+        "regexp_utf16": 305.2,
+        "string_build1": 163.5,
+        "string_build2": 167.5,
+        "string_concat0": 121.7,
+        "string_concat1": 155.25,
+        "string_concat2": 520.6,
+        "string_concat3": 3275.0,
+        "string_slice1": 52.35,
+        "string_slice2": 98.8,
+        "string_slice3": 31.4,
+        "sort_bench": 1.12,
+        "int_to_string": 51.97,
+        "int_toString": 80.83,
+        "float_to_string": 152.33,
+        "float_toString": 178.2,
+        "float_toFixed": 78.67,
+        "float_toPrecision": 254.4,
+        "float_toExponential": 255.67,
+        "string_to_int": 69.9,
+        "string_to_float": 99.12,
+        "bigint64_arith": 106.1,
+        "bigint256_arith": 168.6
+      },
+      "rss_kib": 50024
+    },
+    {
+      "engine": "android",
+      "block": 2,
+      "m56": 47.08431096366872,
+      "cases": {
+        "empty_loop": 7.46,
+        "date_now": 95.9,
+        "prop_read": 11.53,
+        "prop_write": 6.6,
+        "prop_create": 21.85,
+        "prop_delete": 86.58,
+        "array_read": 10.6,
+        "array_write": 9.3,
+        "array_prop_create": 22.1,
+        "array_length_decr": 20.97,
+        "array_hole_length_decr": 32.63,
+        "array_push": 53.3,
+        "array_pop": 71.6,
+        "typed_array_read": 10.2,
+        "typed_array_write": 10.64,
+        "global_read": 8.19,
+        "global_write": 6.83,
+        "global_write_strict": 7.03,
+        "local_destruct": 39.46,
+        "global_destruct": 51.5,
+        "global_destruct_strict": 51.88,
+        "func_call": 29.46,
+        "closure_var": 31.38,
+        "int_arith": 16.9,
+        "float_arith": 26.1,
+        "map_set": 177.6,
+        "map_delete": 149.2,
+        "weak_map_set": 54.55,
+        "weak_map_delete": 65.4,
+        "array_for": 18.18,
+        "array_for_in": 41.4,
+        "array_for_of": 20.11,
+        "math_min": 16.02,
+        "object_null": 11.5,
+        "regexp_ascii": 354.7,
+        "regexp_utf16": 356.1,
+        "string_build1": 164.0,
+        "string_build2": 83.0,
+        "string_concat0": 71.8,
+        "string_concat1": 154.5,
+        "string_concat2": 102.5,
+        "string_concat3": 3340.0,
+        "string_slice1": 42.05,
+        "string_slice2": 151.2,
+        "string_slice3": 46.75,
+        "sort_bench": 0.3,
+        "int_to_string": 45.58,
+        "int_toString": 79.33,
+        "float_to_string": 130.43,
+        "float_toString": 109.73,
+        "float_toFixed": 222.0,
+        "float_toPrecision": 246.47,
+        "float_toExponential": 249.87,
+        "string_to_int": 61.4,
+        "string_to_float": 78.64,
+        "bigint64_arith": 27.4,
+        "bigint256_arith": 93.2
+      },
+      "rss_kib": 50024
+    },
+    {
+      "engine": "android",
+      "block": 3,
+      "m56": 47.65199981474768,
+      "cases": {
+        "empty_loop": 7.41,
+        "date_now": 95.76,
+        "prop_read": 11.53,
+        "prop_write": 6.63,
+        "prop_create": 47.33,
+        "prop_delete": 34.95,
+        "array_read": 10.61,
+        "array_write": 9.3,
+        "array_prop_create": 22.05,
+        "array_length_decr": 21.0,
+        "array_hole_length_decr": 33.31,
+        "array_push": 34.94,
+        "array_pop": 73.1,
+        "typed_array_read": 10.22,
+        "typed_array_write": 10.62,
+        "global_read": 8.13,
+        "global_write": 6.93,
+        "global_write_strict": 6.9,
+        "local_destruct": 23.97,
+        "global_destruct": 50.88,
+        "global_destruct_strict": 50.81,
+        "func_call": 29.36,
+        "closure_var": 31.31,
+        "int_arith": 16.88,
+        "float_arith": 23.8,
+        "map_set": 86.4,
+        "map_delete": 212.0,
+        "weak_map_set": 54.85,
+        "weak_map_delete": 60.8,
+        "array_for": 18.11,
+        "array_for_in": 41.65,
+        "array_for_of": 20.05,
+        "math_min": 34.7,
+        "object_null": 56.7,
+        "regexp_ascii": 354.5,
+        "regexp_utf16": 355.6,
+        "string_build1": 163.0,
+        "string_build2": 67.08,
+        "string_concat0": 91.86,
+        "string_concat1": 64.6,
+        "string_concat2": 538.6,
+        "string_concat3": 1586.0,
+        "string_slice1": 40.3,
+        "string_slice2": 85.6,
+        "string_slice3": 46.2,
+        "sort_bench": 0.44,
+        "int_to_string": 43.93,
+        "int_toString": 77.57,
+        "float_to_string": 129.37,
+        "float_toString": 170.8,
+        "float_toFixed": 222.33,
+        "float_toPrecision": 244.53,
+        "float_toExponential": 248.07,
+        "string_to_int": 66.24,
+        "string_to_float": 78.65,
+        "bigint64_arith": 27.4,
+        "bigint256_arith": 95.0
+      },
+      "rss_kib": 50024
+    },
+    {
+      "engine": "android-portable",
+      "block": 3,
+      "m56": 65.80400561365597,
+      "cases": {
+        "empty_loop": 28.4,
+        "date_now": 113.2,
+        "prop_read": 21.15,
+        "prop_write": 16.05,
+        "prop_create": 74.0,
+        "prop_delete": 14.2,
+        "array_read": 17.38,
+        "array_write": 13.48,
+        "array_prop_create": 21.24,
+        "array_length_decr": 42.06,
+        "array_hole_length_decr": 59.66,
+        "array_push": 82.88,
+        "array_pop": 151.48,
+        "typed_array_read": 20.75,
+        "typed_array_write": 19.47,
+        "global_read": 17.6,
+        "global_write": 19.0,
+        "global_write_strict": 18.9,
+        "local_destruct": 45.33,
+        "global_destruct": 65.63,
+        "global_destruct_strict": 65.0,
+        "func_call": 47.25,
+        "closure_var": 48.69,
+        "int_arith": 34.7,
+        "float_arith": 49.2,
+        "map_set": 282.5,
+        "map_delete": 202.8,
+        "weak_map_set": 12.15,
+        "weak_map_delete": 57.8,
+        "array_for": 32.7,
+        "array_for_in": 99.62,
+        "array_for_of": 24.22,
+        "math_min": 70.6,
+        "object_null": 79.4,
+        "regexp_ascii": 304.2,
+        "regexp_utf16": 303.2,
+        "string_build1": 162.0,
+        "string_build2": 171.0,
+        "string_concat0": 123.3,
+        "string_concat1": 112.15,
+        "string_concat2": 329.2,
+        "string_concat3": 3286.0,
+        "string_slice1": 54.35,
+        "string_slice2": 87.2,
+        "string_slice3": 28.9,
+        "sort_bench": 1.42,
+        "int_to_string": 54.33,
+        "int_toString": 80.67,
+        "float_to_string": 153.17,
+        "float_toString": 177.13,
+        "float_toFixed": 231.67,
+        "float_toPrecision": 113.33,
+        "float_toExponential": 256.07,
+        "string_to_int": 74.1,
+        "string_to_float": 99.1,
+        "bigint64_arith": 20.2,
+        "bigint256_arith": 172.4
+      },
+      "rss_kib": 50024
+    },
+    {
+      "engine": "previous",
+      "block": 3,
+      "m56": 46.52376199507302,
+      "cases": {
+        "empty_loop": 7.36,
+        "date_now": 95.4,
+        "prop_read": 6.94,
+        "prop_write": 6.63,
+        "prop_create": 33.74,
+        "prop_delete": 30.05,
+        "array_read": 10.7,
+        "array_write": 9.3,
+        "array_prop_create": 22.3,
+        "array_length_decr": 20.99,
+        "array_hole_length_decr": 34.02,
+        "array_push": 39.26,
+        "array_pop": 73.1,
+        "typed_array_read": 10.26,
+        "typed_array_write": 10.62,
+        "global_read": 7.47,
+        "global_write": 6.88,
+        "global_write_strict": 2.66,
+        "local_destruct": 40.25,
+        "global_destruct": 51.45,
+        "global_destruct_strict": 51.69,
+        "func_call": 29.4,
+        "closure_var": 31.15,
+        "int_arith": 15.89,
+        "float_arith": 16.56,
+        "map_set": 276.0,
+        "map_delete": 50.2,
+        "weak_map_set": 42.36,
+        "weak_map_delete": 68.2,
+        "array_for": 18.06,
+        "array_for_in": 41.75,
+        "array_for_of": 20.21,
+        "math_min": 34.55,
+        "object_null": 53.6,
+        "regexp_ascii": 344.4,
+        "regexp_utf16": 344.9,
+        "string_build1": 162.0,
+        "string_build2": 83.4,
+        "string_concat0": 90.48,
+        "string_concat1": 70.0,
+        "string_concat2": 549.2,
+        "string_concat3": 3356.0,
+        "string_slice1": 42.1,
+        "string_slice2": 79.6,
+        "string_slice3": 45.35,
+        "sort_bench": 0.37,
+        "int_to_string": 44.17,
+        "int_toString": 78.0,
+        "float_to_string": 129.0,
+        "float_toString": 171.33,
+        "float_toFixed": 228.0,
+        "float_toPrecision": 239.6,
+        "float_toExponential": 243.0,
+        "string_to_int": 63.7,
+        "string_to_float": 80.8,
+        "bigint64_arith": 27.4,
+        "bigint256_arith": 93.5
+      },
+      "rss_kib": 50024
+    },
+    {
+      "engine": "linux-aarch64",
+      "block": 3,
+      "m56": 52.680745841572325,
+      "cases": {
+        "empty_loop": 7.4,
+        "date_now": 82.0,
+        "prop_read": 6.6,
+        "prop_write": 4.15,
+        "prop_create": 43.6,
+        "prop_delete": 91.1,
+        "array_read": 10.6,
+        "array_write": 9.3,
+        "array_prop_create": 20.3,
+        "array_length_decr": 20.93,
+        "array_hole_length_decr": 33.24,
+        "array_push": 52.4,
+        "array_pop": 69.4,
+        "typed_array_read": 10.1,
+        "typed_array_write": 10.64,
+        "global_read": 7.43,
+        "global_write": 4.63,
+        "global_write_strict": 6.75,
+        "local_destruct": 40.2,
+        "global_destruct": 51.53,
+        "global_destruct_strict": 51.63,
+        "func_call": 29.53,
+        "closure_var": 31.15,
+        "int_arith": 16.88,
+        "float_arith": 26.1,
+        "map_set": 288.9,
+        "map_delete": 412.0,
+        "weak_map_set": 143.55,
+        "weak_map_delete": 332.0,
+        "array_for": 17.92,
+        "array_for_in": 40.08,
+        "array_for_of": 21.89,
+        "math_min": 34.5,
+        "object_null": 58.9,
+        "regexp_ascii": 357.4,
+        "regexp_utf16": 357.9,
+        "string_build1": 31.02,
+        "string_build2": 79.4,
+        "string_concat0": 90.86,
+        "string_concat1": 159.65,
+        "string_concat2": 558.4,
+        "string_concat3": 3419.0,
+        "string_slice1": 76.58,
+        "string_slice2": 225.4,
+        "string_slice3": 90.88,
+        "sort_bench": 0.54,
+        "int_to_string": 44.33,
+        "int_toString": 79.67,
+        "float_to_string": 147.67,
+        "float_toString": 51.17,
+        "float_toFixed": 157.87,
+        "float_toPrecision": 238.67,
+        "float_toExponential": 242.6,
+        "string_to_int": 50.56,
+        "string_to_float": 84.96,
+        "bigint64_arith": 27.35,
+        "bigint256_arith": 100.6
+      },
+      "rss_kib": 50024
+    },
+    {
+      "engine": "ng",
+      "block": 3,
+      "m56": 97.5468578973472,
+      "cases": {
+        "empty_loop": 24.08,
+        "date_now": 121.8,
+        "prop_read": 26.23,
+        "prop_write": 20.08,
+        "prop_create": 115.5,
+        "prop_delete": 75.7,
+        "array_read": 18.86,
+        "array_write": 16.34,
+        "array_prop_create": 26.55,
+        "array_length_decr": 23.96,
+        "array_hole_length_decr": 60.06,
+        "array_push": 87.6,
+        "array_pop": 146.3,
+        "typed_array_read": 25.1,
+        "typed_array_write": 14.05,
+        "global_read": 24.25,
+        "global_write": 25.73,
+        "global_write_strict": 13.94,
+        "local_destruct": 63.92,
+        "global_destruct": 95.5,
+        "global_destruct_strict": 97.13,
+        "func_call": 51.5,
+        "closure_var": 52.38,
+        "int_arith": 34.95,
+        "float_arith": 40.4,
+        "map_set": 263.8,
+        "map_delete": 476.6,
+        "weak_map_set": 283.5,
+        "weak_map_delete": 323.0,
+        "array_for": 29.6,
+        "array_for_in": 118.3,
+        "array_for_of": 47.3,
+        "math_min": 92.8,
+        "object_null": 98.6,
+        "regexp_ascii": 457.9,
+        "regexp_utf16": 482.0,
+        "string_build1": 142.5,
+        "string_build2": 136.6,
+        "string_concat0": 129.0,
+        "string_concat1": 163.8,
+        "string_concat2": 675.8,
+        "string_concat3": 4362.0,
+        "string_slice1": 121.85,
+        "string_slice2": 222.7,
+        "string_slice3": 119.85,
+        "sort_bench": 2.67,
+        "int_to_string": 72.33,
+        "int_toString": 103.33,
+        "float_to_string": 347.0,
+        "float_toString": 375.83,
+        "float_toFixed": 219.0,
+        "float_toPrecision": 236.73,
+        "float_toExponential": 239.67,
+        "string_to_int": 156.45,
+        "string_to_float": 245.8,
+        "bigint64_arith": 115.6,
+        "bigint256_arith": 215.6
+      },
+      "rss_kib": 50024
+    },
+    {
+      "engine": "ng",
+      "block": 4,
+      "m56": 101.27169866438004,
+      "cases": {
+        "empty_loop": 24.65,
+        "date_now": 121.0,
+        "prop_read": 26.35,
+        "prop_write": 20.05,
+        "prop_create": 114.5,
+        "prop_delete": 157.6,
+        "array_read": 9.76,
+        "array_write": 16.91,
+        "array_prop_create": 26.26,
+        "array_length_decr": 42.84,
+        "array_hole_length_decr": 59.88,
+        "array_push": 87.2,
+        "array_pop": 149.0,
+        "typed_array_read": 24.54,
+        "typed_array_write": 23.8,
+        "global_read": 24.4,
+        "global_write": 26.0,
+        "global_write_strict": 25.95,
+        "local_destruct": 63.58,
+        "global_destruct": 96.38,
+        "global_destruct_strict": 95.63,
+        "func_call": 50.5,
+        "closure_var": 52.0,
+        "int_arith": 28.35,
+        "float_arith": 40.2,
+        "map_set": 455.0,
+        "map_delete": 479.0,
+        "weak_map_set": 107.6,
+        "weak_map_delete": 514.0,
+        "array_for": 28.92,
+        "array_for_in": 117.95,
+        "array_for_of": 47.26,
+        "math_min": 96.9,
+        "object_null": 99.4,
+        "regexp_ascii": 461.3,
+        "regexp_utf16": 482.3,
+        "string_build1": 143.5,
+        "string_build2": 151.0,
+        "string_concat0": 130.8,
+        "string_concat1": 165.0,
+        "string_concat2": 679.4,
+        "string_concat3": 4362.0,
+        "string_slice1": 122.9,
+        "string_slice2": 225.9,
+        "string_slice3": 127.35,
+        "sort_bench": 2.65,
+        "int_to_string": 72.67,
+        "int_toString": 104.0,
+        "float_to_string": 362.83,
+        "float_toString": 387.33,
+        "float_toFixed": 169.2,
+        "float_toPrecision": 247.33,
+        "float_toExponential": 243.47,
+        "string_to_int": 205.0,
+        "string_to_float": 249.2,
+        "bigint64_arith": 120.8,
+        "bigint256_arith": 215.0
+      },
+      "rss_kib": 50024
+    },
+    {
+      "engine": "linux-aarch64",
+      "block": 4,
+      "m56": 52.09843185038087,
+      "cases": {
+        "empty_loop": 7.4,
+        "date_now": 92.4,
+        "prop_read": 6.64,
+        "prop_write": 6.61,
+        "prop_create": 19.02,
+        "prop_delete": 124.2,
+        "array_read": 10.62,
+        "array_write": 9.3,
+        "array_prop_create": 20.5,
+        "array_length_decr": 21.04,
+        "array_hole_length_decr": 34.26,
+        "array_push": 52.3,
+        "array_pop": 29.96,
+        "typed_array_read": 10.12,
+        "typed_array_write": 10.64,
+        "global_read": 7.4,
+        "global_write": 6.71,
+        "global_write_strict": 6.93,
+        "local_destruct": 39.67,
+        "global_destruct": 51.43,
+        "global_destruct_strict": 27.08,
+        "func_call": 29.65,
+        "closure_var": 31.55,
+        "int_arith": 15.98,
+        "float_arith": 26.1,
+        "map_set": 290.0,
+        "map_delete": 412.0,
+        "weak_map_set": 143.5,
+        "weak_map_delete": 332.5,
+        "array_for": 17.94,
+        "array_for_in": 30.24,
+        "array_for_of": 21.74,
+        "math_min": 34.5,
+        "object_null": 59.9,
+        "regexp_ascii": 356.7,
+        "regexp_utf16": 357.1,
+        "string_build1": 50.7,
+        "string_build2": 79.52,
+        "string_concat0": 71.44,
+        "string_concat1": 158.7,
+        "string_concat2": 558.2,
+        "string_concat3": 3416.0,
+        "string_slice1": 56.66,
+        "string_slice2": 217.9,
+        "string_slice3": 90.66,
+        "sort_bench": 0.89,
+        "int_to_string": 44.17,
+        "int_toString": 79.67,
+        "float_to_string": 148.33,
+        "float_toString": 209.6,
+        "float_toFixed": 59.33,
+        "float_toPrecision": 238.8,
+        "float_toExponential": 242.0,
+        "string_to_int": 70.34,
+        "string_to_float": 84.98,
+        "bigint64_arith": 27.4,
+        "bigint256_arith": 101.0
+      },
+      "rss_kib": 50024
+    },
+    {
+      "engine": "previous",
+      "block": 4,
+      "m56": 48.81383450239863,
+      "cases": {
+        "empty_loop": 7.42,
+        "date_now": 95.7,
+        "prop_read": 11.51,
+        "prop_write": 6.61,
+        "prop_create": 46.1,
+        "prop_delete": 33.15,
+        "array_read": 10.58,
+        "array_write": 7.55,
+        "array_prop_create": 22.3,
+        "array_length_decr": 21.01,
+        "array_hole_length_decr": 33.41,
+        "array_push": 53.4,
+        "array_pop": 73.0,
+        "typed_array_read": 10.12,
+        "typed_array_write": 10.62,
+        "global_read": 7.45,
+        "global_write": 6.78,
+        "global_write_strict": 6.87,
+        "local_destruct": 39.47,
+        "global_destruct": 50.63,
+        "global_destruct_strict": 30.43,
+        "func_call": 29.35,
+        "closure_var": 31.25,
+        "int_arith": 12.27,
+        "float_arith": 5.76,
+        "map_set": 277.0,
+        "map_delete": 248.3,
+        "weak_map_set": 55.3,
+        "weak_map_delete": 58.8,
+        "array_for": 17.91,
+        "array_for_in": 42.5,
+        "array_for_of": 20.12,
+        "math_min": 34.45,
+        "object_null": 56.5,
+        "regexp_ascii": 349.4,
+        "regexp_utf16": 349.0,
+        "string_build1": 162.5,
+        "string_build2": 83.6,
+        "string_concat0": 90.0,
+        "string_concat1": 157.65,
+        "string_concat2": 539.2,
+        "string_concat3": 3349.0,
+        "string_slice1": 38.4,
+        "string_slice2": 85.0,
+        "string_slice3": 46.15,
+        "sort_bench": 0.44,
+        "int_to_string": 44.88,
+        "int_toString": 77.67,
+        "float_to_string": 133.83,
+        "float_toString": 171.67,
+        "float_toFixed": 221.33,
+        "float_toPrecision": 250.6,
+        "float_toExponential": 244.8,
+        "string_to_int": 62.48,
+        "string_to_float": 80.95,
+        "bigint64_arith": 27.4,
+        "bigint256_arith": 95.2
+      },
+      "rss_kib": 50024
+    },
+    {
+      "engine": "android-portable",
+      "block": 4,
+      "m56": 66.35063254885631,
+      "cases": {
+        "empty_loop": 28.45,
+        "date_now": 104.45,
+        "prop_read": 17.24,
+        "prop_write": 15.95,
+        "prop_create": 73.7,
+        "prop_delete": 19.9,
+        "array_read": 17.1,
+        "array_write": 12.78,
+        "array_prop_create": 30.6,
+        "array_length_decr": 42.56,
+        "array_hole_length_decr": 60.92,
+        "array_push": 83.0,
+        "array_pop": 153.6,
+        "typed_array_read": 21.08,
+        "typed_array_write": 18.72,
+        "global_read": 17.76,
+        "global_write": 7.38,
+        "global_write_strict": 19.19,
+        "local_destruct": 46.02,
+        "global_destruct": 66.5,
+        "global_destruct_strict": 66.63,
+        "func_call": 46.14,
+        "closure_var": 24.68,
+        "int_arith": 34.9,
+        "float_arith": 49.2,
+        "map_set": 274.6,
+        "map_delete": 202.4,
+        "weak_map_set": 20.0,
+        "weak_map_delete": 57.0,
+        "array_for": 35.46,
+        "array_for_in": 98.86,
+        "array_for_of": 22.9,
+        "math_min": 72.7,
+        "object_null": 79.6,
+        "regexp_ascii": 304.0,
+        "regexp_utf16": 201.2,
+        "string_build1": 159.5,
+        "string_build2": 167.5,
+        "string_concat0": 121.6,
+        "string_concat1": 154.7,
+        "string_concat2": 336.4,
+        "string_concat3": 3283.0,
+        "string_slice1": 22.0,
+        "string_slice2": 91.4,
+        "string_slice3": 29.1,
+        "sort_bench": 1.22,
+        "int_to_string": 51.47,
+        "int_toString": 82.33,
+        "float_to_string": 148.6,
+        "float_toString": 177.67,
+        "float_toFixed": 230.13,
+        "float_toPrecision": 241.27,
+        "float_toExponential": 242.67,
+        "string_to_int": 76.0,
+        "string_to_float": 96.65,
+        "bigint64_arith": 92.1,
+        "bigint256_arith": 168.8
+      },
+      "rss_kib": 50024
+    },
+    {
+      "engine": "android",
+      "block": 4,
+      "m56": 51.13419341500662,
+      "cases": {
+        "empty_loop": 7.44,
+        "date_now": 95.8,
+        "prop_read": 11.51,
+        "prop_write": 4.16,
+        "prop_create": 46.56,
+        "prop_delete": 87.24,
+        "array_read": 10.6,
+        "array_write": 9.3,
+        "array_prop_create": 22.3,
+        "array_length_decr": 21.02,
+        "array_hole_length_decr": 32.9,
+        "array_push": 53.4,
+        "array_pop": 73.0,
+        "typed_array_read": 10.2,
+        "typed_array_write": 10.62,
+        "global_read": 7.44,
+        "global_write": 6.95,
+        "global_write_strict": 6.85,
+        "local_destruct": 39.38,
+        "global_destruct": 50.56,
+        "global_destruct_strict": 50.48,
+        "func_call": 29.85,
+        "closure_var": 31.7,
+        "int_arith": 16.88,
+        "float_arith": 16.58,
+        "map_set": 276.5,
+        "map_delete": 238.6,
+        "weak_map_set": 56.45,
+        "weak_map_delete": 58.8,
+        "array_for": 18.05,
+        "array_for_in": 42.3,
+        "array_for_of": 21.7,
+        "math_min": 34.6,
+        "object_null": 55.6,
+        "regexp_ascii": 357.5,
+        "regexp_utf16": 353.2,
+        "string_build1": 163.5,
+        "string_build2": 83.0,
+        "string_concat0": 89.52,
+        "string_concat1": 156.7,
+        "string_concat2": 539.4,
+        "string_concat3": 3343.0,
+        "string_slice1": 42.0,
+        "string_slice2": 146.2,
+        "string_slice3": 47.2,
+        "sort_bench": 0.66,
+        "int_to_string": 44.12,
+        "int_toString": 79.33,
+        "float_to_string": 130.87,
+        "float_toString": 171.0,
+        "float_toFixed": 222.07,
+        "float_toPrecision": 242.13,
+        "float_toExponential": 247.2,
+        "string_to_int": 63.4,
+        "string_to_float": 78.86,
+        "bigint64_arith": 27.4,
+        "bigint256_arith": 46.45
+      },
+      "rss_kib": 50024
+    },
+    {
+      "engine": "android",
+      "block": 5,
+      "m56": 49.54053571439256,
+      "cases": {
+        "empty_loop": 7.45,
+        "date_now": 96.3,
+        "prop_read": 11.53,
+        "prop_write": 6.61,
+        "prop_create": 46.6,
+        "prop_delete": 87.48,
+        "array_read": 10.62,
+        "array_write": 4.79,
+        "array_prop_create": 22.2,
+        "array_length_decr": 11.73,
+        "array_hole_length_decr": 32.72,
+        "array_push": 54.6,
+        "array_pop": 53.94,
+        "typed_array_read": 10.2,
+        "typed_array_write": 10.62,
+        "global_read": 7.44,
+        "global_write": 6.82,
+        "global_write_strict": 4.5,
+        "local_destruct": 39.25,
+        "global_destruct": 50.44,
+        "global_destruct_strict": 50.75,
+        "func_call": 18.09,
+        "closure_var": 31.65,
+        "int_arith": 16.31,
+        "float_arith": 23.85,
+        "map_set": 275.0,
+        "map_delete": 244.8,
+        "weak_map_set": 63.22,
+        "weak_map_delete": 57.4,
+        "array_for": 18.02,
+        "array_for_in": 41.2,
+        "array_for_of": 21.63,
+        "math_min": 34.5,
+        "object_null": 56.0,
+        "regexp_ascii": 359.4,
+        "regexp_utf16": 261.2,
+        "string_build1": 164.0,
+        "string_build2": 82.8,
+        "string_concat0": 90.24,
+        "string_concat1": 161.2,
+        "string_concat2": 542.8,
+        "string_concat3": 3327.0,
+        "string_slice1": 42.6,
+        "string_slice2": 78.4,
+        "string_slice3": 50.05,
+        "sort_bench": 0.46,
+        "int_to_string": 44.07,
+        "int_toString": 77.33,
+        "float_to_string": 129.33,
+        "float_toString": 170.67,
+        "float_toFixed": 223.4,
+        "float_toPrecision": 243.07,
+        "float_toExponential": 246.93,
+        "string_to_int": 61.12,
+        "string_to_float": 78.76,
+        "bigint64_arith": 27.4,
+        "bigint256_arith": 93.1
+      },
+      "rss_kib": 50024
+    },
+    {
+      "engine": "android-portable",
+      "block": 5,
+      "m56": 67.11264979340027,
+      "cases": {
+        "empty_loop": 24.32,
+        "date_now": 55.85,
+        "prop_read": 21.93,
+        "prop_write": 15.99,
+        "prop_create": 74.13,
+        "prop_delete": 20.2,
+        "array_read": 12.73,
+        "array_write": 13.22,
+        "array_prop_create": 28.32,
+        "array_length_decr": 23.62,
+        "array_hole_length_decr": 59.4,
+        "array_push": 88.0,
+        "array_pop": 153.84,
+        "typed_array_read": 22.4,
+        "typed_array_write": 19.62,
+        "global_read": 17.81,
+        "global_write": 18.96,
+        "global_write_strict": 19.0,
+        "local_destruct": 45.67,
+        "global_destruct": 65.63,
+        "global_destruct_strict": 65.75,
+        "func_call": 46.4,
+        "closure_var": 36.92,
+        "int_arith": 34.9,
+        "float_arith": 49.2,
+        "map_set": 282.5,
+        "map_delete": 206.0,
+        "weak_map_set": 21.3,
+        "weak_map_delete": 61.6,
+        "array_for": 26.27,
+        "array_for_in": 98.86,
+        "array_for_of": 22.89,
+        "math_min": 70.0,
+        "object_null": 79.2,
+        "regexp_ascii": 302.6,
+        "regexp_utf16": 303.7,
+        "string_build1": 161.5,
+        "string_build2": 175.0,
+        "string_concat0": 77.7,
+        "string_concat1": 154.4,
+        "string_concat2": 524.2,
+        "string_concat3": 3285.0,
+        "string_slice1": 49.55,
+        "string_slice2": 87.0,
+        "string_slice3": 29.2,
+        "sort_bench": 1.2,
+        "int_to_string": 52.47,
+        "int_toString": 84.33,
+        "float_to_string": 153.0,
+        "float_toString": 178.8,
+        "float_toFixed": 230.67,
+        "float_toPrecision": 249.83,
+        "float_toExponential": 244.53,
+        "string_to_int": 62.8,
+        "string_to_float": 96.75,
+        "bigint64_arith": 62.55,
+        "bigint256_arith": 172.0
+      },
+      "rss_kib": 50024
+    },
+    {
+      "engine": "previous",
+      "block": 5,
+      "m56": 47.197952762072525,
+      "cases": {
+        "empty_loop": 7.2,
+        "date_now": 77.48,
+        "prop_read": 11.55,
+        "prop_write": 4.17,
+        "prop_create": 45.21,
+        "prop_delete": 32.65,
+        "array_read": 10.6,
+        "array_write": 9.3,
+        "array_prop_create": 22.3,
+        "array_length_decr": 21.02,
+        "array_hole_length_decr": 32.8,
+        "array_push": 54.6,
+        "array_pop": 73.0,
+        "typed_array_read": 5.59,
+        "typed_array_write": 10.68,
+        "global_read": 7.38,
+        "global_write": 6.75,
+        "global_write_strict": 6.75,
+        "local_destruct": 39.67,
+        "global_destruct": 51.13,
+        "global_destruct_strict": 50.56,
+        "func_call": 30.0,
+        "closure_var": 31.5,
+        "int_arith": 16.91,
+        "float_arith": 26.1,
+        "map_set": 83.2,
+        "map_delete": 143.6,
+        "weak_map_set": 55.25,
+        "weak_map_delete": 71.2,
+        "array_for": 18.01,
+        "array_for_in": 41.8,
+        "array_for_of": 21.69,
+        "math_min": 34.6,
+        "object_null": 56.6,
+        "regexp_ascii": 254.9,
+        "regexp_utf16": 347.2,
+        "string_build1": 161.5,
+        "string_build2": 83.0,
+        "string_concat0": 89.4,
+        "string_concat1": 120.95,
+        "string_concat2": 548.8,
+        "string_concat3": 3347.0,
+        "string_slice1": 38.9,
+        "string_slice2": 79.6,
+        "string_slice3": 45.2,
+        "sort_bench": 0.41,
+        "int_to_string": 44.7,
+        "int_toString": 78.0,
+        "float_to_string": 129.4,
+        "float_toString": 171.53,
+        "float_toFixed": 228.33,
+        "float_toPrecision": 93.5,
+        "float_toExponential": 250.73,
+        "string_to_int": 62.4,
+        "string_to_float": 80.9,
+        "bigint64_arith": 27.4,
+        "bigint256_arith": 94.0
+      },
+      "rss_kib": 50024
+    },
+    {
+      "engine": "linux-aarch64",
+      "block": 5,
+      "m56": 56.07192832736671,
+      "cases": {
+        "empty_loop": 7.42,
+        "date_now": 92.2,
+        "prop_read": 11.53,
+        "prop_write": 6.61,
+        "prop_create": 44.35,
+        "prop_delete": 125.2,
+        "array_read": 10.65,
+        "array_write": 7.35,
+        "array_prop_create": 20.3,
+        "array_length_decr": 11.43,
+        "array_hole_length_decr": 33.21,
+        "array_push": 52.2,
+        "array_pop": 68.8,
+        "typed_array_read": 10.1,
+        "typed_array_write": 10.64,
+        "global_read": 7.45,
+        "global_write": 6.81,
+        "global_write_strict": 6.79,
+        "local_destruct": 39.88,
+        "global_destruct": 51.5,
+        "global_destruct_strict": 51.6,
+        "func_call": 29.15,
+        "closure_var": 31.2,
+        "int_arith": 16.08,
+        "float_arith": 26.1,
+        "map_set": 289.0,
+        "map_delete": 412.0,
+        "weak_map_set": 142.25,
+        "weak_map_delete": 330.0,
+        "array_for": 17.92,
+        "array_for_in": 40.05,
+        "array_for_of": 21.86,
+        "math_min": 34.5,
+        "object_null": 58.8,
+        "regexp_ascii": 356.9,
+        "regexp_utf16": 356.3,
+        "string_build1": 50.62,
+        "string_build2": 79.32,
+        "string_concat0": 90.98,
+        "string_concat1": 158.55,
+        "string_concat2": 557.4,
+        "string_concat3": 3412.0,
+        "string_slice1": 77.66,
+        "string_slice2": 224.9,
+        "string_slice3": 90.46,
+        "sort_bench": 0.92,
+        "int_to_string": 44.53,
+        "int_toString": 79.67,
+        "float_to_string": 148.0,
+        "float_toString": 209.33,
+        "float_toFixed": 223.53,
+        "float_toPrecision": 238.67,
+        "float_toExponential": 242.67,
+        "string_to_int": 69.2,
+        "string_to_float": 84.92,
+        "bigint64_arith": 27.35,
+        "bigint256_arith": 100.6
+      },
+      "rss_kib": 50024
+    },
+    {
+      "engine": "ng",
+      "block": 5,
+      "m56": 98.24241379500839,
+      "cases": {
+        "empty_loop": 21.3,
+        "date_now": 121.6,
+        "prop_read": 26.13,
+        "prop_write": 15.27,
+        "prop_create": 117.6,
+        "prop_delete": 159.2,
+        "array_read": 21.45,
+        "array_write": 16.1,
+        "array_prop_create": 26.46,
+        "array_length_decr": 43.04,
+        "array_hole_length_decr": 60.38,
+        "array_push": 82.24,
+        "array_pop": 146.92,
+        "typed_array_read": 20.3,
+        "typed_array_write": 24.45,
+        "global_read": 24.25,
+        "global_write": 26.05,
+        "global_write_strict": 27.55,
+        "local_destruct": 64.04,
+        "global_destruct": 73.25,
+        "global_destruct_strict": 37.25,
+        "func_call": 50.38,
+        "closure_var": 50.88,
+        "int_arith": 35.0,
+        "float_arith": 57.6,
+        "map_set": 457.0,
+        "map_delete": 467.0,
+        "weak_map_set": 280.7,
+        "weak_map_delete": 517.5,
+        "array_for": 28.96,
+        "array_for_in": 122.15,
+        "array_for_of": 47.2,
+        "math_min": 92.44,
+        "object_null": 99.2,
+        "regexp_ascii": 474.7,
+        "regexp_utf16": 498.3,
+        "string_build1": 143.0,
+        "string_build2": 149.5,
+        "string_concat0": 128.9,
+        "string_concat1": 169.1,
+        "string_concat2": 240.5,
+        "string_concat3": 4568.0,
+        "string_slice1": 128.9,
+        "string_slice2": 226.5,
+        "string_slice3": 119.25,
+        "sort_bench": 2.53,
+        "int_to_string": 75.0,
+        "int_toString": 104.87,
+        "float_to_string": 353.83,
+        "float_toString": 380.83,
+        "float_toFixed": 68.33,
+        "float_toPrecision": 242.8,
+        "float_toExponential": 243.73,
+        "string_to_int": 208.9,
+        "string_to_float": 252.2,
+        "bigint64_arith": 80.4,
+        "bigint256_arith": 235.5
+      },
+      "rss_kib": 50024
+    },
+    {
+      "engine": "ng",
+      "block": 6,
+      "m56": 100.48245197325191,
+      "cases": {
+        "empty_loop": 24.1,
+        "date_now": 120.6,
+        "prop_read": 26.2,
+        "prop_write": 20.05,
+        "prop_create": 111.95,
+        "prop_delete": 75.5,
+        "array_read": 18.44,
+        "array_write": 15.85,
+        "array_prop_create": 26.4,
+        "array_length_decr": 43.02,
+        "array_hole_length_decr": 59.94,
+        "array_push": 82.44,
+        "array_pop": 148.2,
+        "typed_array_read": 20.74,
+        "typed_array_write": 23.75,
+        "global_read": 24.33,
+        "global_write": 26.0,
+        "global_write_strict": 25.75,
+        "local_destruct": 47.57,
+        "global_destruct": 96.5,
+        "global_destruct_strict": 96.5,
+        "func_call": 50.53,
+        "closure_var": 51.4,
+        "int_arith": 37.8,
+        "float_arith": 43.0,
+        "map_set": 452.0,
+        "map_delete": 463.0,
+        "weak_map_set": 281.8,
+        "weak_map_delete": 503.0,
+        "array_for": 29.54,
+        "array_for_in": 118.35,
+        "array_for_of": 47.25,
+        "math_min": 92.1,
+        "object_null": 80.32,
+        "regexp_ascii": 456.9,
+        "regexp_utf16": 482.3,
+        "string_build1": 141.5,
+        "string_build2": 148.5,
+        "string_concat0": 129.05,
+        "string_concat1": 164.8,
+        "string_concat2": 675.2,
+        "string_concat3": 4356.0,
+        "string_slice1": 124.7,
+        "string_slice2": 224.3,
+        "string_slice3": 125.5,
+        "sort_bench": 2.57,
+        "int_to_string": 72.33,
+        "int_toString": 103.33,
+        "float_to_string": 346.67,
+        "float_toString": 376.5,
+        "float_toFixed": 219.73,
+        "float_toPrecision": 236.73,
+        "float_toExponential": 239.07,
+        "string_to_int": 101.2,
+        "string_to_float": 247.8,
+        "bigint64_arith": 115.4,
+        "bigint256_arith": 215.0
+      },
+      "rss_kib": 50024
+    },
+    {
+      "engine": "linux-aarch64",
+      "block": 6,
+      "m56": 54.0719324213468,
+      "cases": {
+        "empty_loop": 7.42,
+        "date_now": 92.2,
+        "prop_read": 11.53,
+        "prop_write": 6.61,
+        "prop_create": 43.45,
+        "prop_delete": 123.6,
+        "array_read": 10.55,
+        "array_write": 7.33,
+        "array_prop_create": 20.4,
+        "array_length_decr": 20.96,
+        "array_hole_length_decr": 16.14,
+        "array_push": 51.1,
+        "array_pop": 69.9,
+        "typed_array_read": 10.15,
+        "typed_array_write": 10.64,
+        "global_read": 7.4,
+        "global_write": 4.49,
+        "global_write_strict": 6.95,
+        "local_destruct": 40.25,
+        "global_destruct": 51.81,
+        "global_destruct_strict": 52.0,
+        "func_call": 29.23,
+        "closure_var": 31.15,
+        "int_arith": 15.98,
+        "float_arith": 24.79,
+        "map_set": 290.5,
+        "map_delete": 416.6,
+        "weak_map_set": 142.85,
+        "weak_map_delete": 332.0,
+        "array_for": 18.1,
+        "array_for_in": 39.89,
+        "array_for_of": 21.81,
+        "math_min": 34.5,
+        "object_null": 58.92,
+        "regexp_ascii": 360.6,
+        "regexp_utf16": 358.3,
+        "string_build1": 50.7,
+        "string_build2": 79.8,
+        "string_concat0": 90.0,
+        "string_concat1": 163.0,
+        "string_concat2": 563.0,
+        "string_concat3": 3417.0,
+        "string_slice1": 78.02,
+        "string_slice2": 222.3,
+        "string_slice3": 100.8,
+        "sort_bench": 0.87,
+        "int_to_string": 44.85,
+        "int_toString": 14.47,
+        "float_to_string": 149.93,
+        "float_toString": 210.4,
+        "float_toFixed": 227.33,
+        "float_toPrecision": 241.33,
+        "float_toExponential": 245.87,
+        "string_to_int": 69.1,
+        "string_to_float": 85.25,
+        "bigint64_arith": 27.4,
+        "bigint256_arith": 101.2
+      },
+      "rss_kib": 50024
+    },
+    {
+      "engine": "previous",
+      "block": 6,
+      "m56": 48.7851259728316,
+      "cases": {
+        "empty_loop": 7.42,
+        "date_now": 95.9,
+        "prop_read": 11.51,
+        "prop_write": 4.15,
+        "prop_create": 45.45,
+        "prop_delete": 87.52,
+        "array_read": 10.59,
+        "array_write": 9.3,
+        "array_prop_create": 22.0,
+        "array_length_decr": 20.93,
+        "array_hole_length_decr": 33.78,
+        "array_push": 34.94,
+        "array_pop": 72.8,
+        "typed_array_read": 10.26,
+        "typed_array_write": 10.62,
+        "global_read": 8.16,
+        "global_write": 6.94,
+        "global_write_strict": 6.83,
+        "local_destruct": 40.33,
+        "global_destruct": 51.35,
+        "global_destruct_strict": 51.44,
+        "func_call": 29.5,
+        "closure_var": 31.15,
+        "int_arith": 16.86,
+        "float_arith": 16.59,
+        "map_set": 275.5,
+        "map_delete": 57.8,
+        "weak_map_set": 62.24,
+        "weak_map_delete": 64.8,
+        "array_for": 17.92,
+        "array_for_in": 41.2,
+        "array_for_of": 20.04,
+        "math_min": 34.5,
+        "object_null": 56.7,
+        "regexp_ascii": 349.8,
+        "regexp_utf16": 350.8,
+        "string_build1": 162.0,
+        "string_build2": 83.0,
+        "string_concat0": 90.56,
+        "string_concat1": 153.0,
+        "string_concat2": 541.2,
+        "string_concat3": 1518.0,
+        "string_slice1": 43.05,
+        "string_slice2": 149.2,
+        "string_slice3": 46.95,
+        "sort_bench": 0.62,
+        "int_to_string": 44.53,
+        "int_toString": 77.67,
+        "float_to_string": 96.53,
+        "float_toString": 171.33,
+        "float_toFixed": 226.93,
+        "float_toPrecision": 240.07,
+        "float_toExponential": 248.2,
+        "string_to_int": 63.0,
+        "string_to_float": 80.95,
+        "bigint64_arith": 27.4,
+        "bigint256_arith": 50.6
+      },
+      "rss_kib": 50024
+    },
+    {
+      "engine": "android-portable",
+      "block": 6,
+      "m56": 65.8621554179768,
+      "cases": {
+        "empty_loop": 13.2,
+        "date_now": 112.9,
+        "prop_read": 22.15,
+        "prop_write": 15.85,
+        "prop_create": 73.55,
+        "prop_delete": 15.45,
+        "array_read": 9.39,
+        "array_write": 13.65,
+        "array_prop_create": 30.7,
+        "array_length_decr": 42.34,
+        "array_hole_length_decr": 59.6,
+        "array_push": 88.36,
+        "array_pop": 144.7,
+        "typed_array_read": 18.6,
+        "typed_array_write": 18.66,
+        "global_read": 13.37,
+        "global_write": 14.42,
+        "global_write_strict": 18.95,
+        "local_destruct": 29.87,
+        "global_destruct": 65.43,
+        "global_destruct_strict": 65.19,
+        "func_call": 47.0,
+        "closure_var": 48.16,
+        "int_arith": 32.22,
+        "float_arith": 47.96,
+        "map_set": 278.0,
+        "map_delete": 111.0,
+        "weak_map_set": 13.85,
+        "weak_map_delete": 71.6,
+        "array_for": 26.32,
+        "array_for_in": 98.6,
+        "array_for_of": 22.87,
+        "math_min": 71.2,
+        "object_null": 79.0,
+        "regexp_ascii": 214.1,
+        "regexp_utf16": 304.2,
+        "string_build1": 162.5,
+        "string_build2": 175.5,
+        "string_concat0": 122.8,
+        "string_concat1": 155.25,
+        "string_concat2": 522.0,
+        "string_concat3": 3278.0,
+        "string_slice1": 52.35,
+        "string_slice2": 92.8,
+        "string_slice3": 30.0,
+        "sort_bench": 1.15,
+        "int_to_string": 56.22,
+        "int_toString": 81.4,
+        "float_to_string": 151.0,
+        "float_toString": 176.67,
+        "float_toFixed": 232.0,
+        "float_toPrecision": 252.27,
+        "float_toExponential": 254.0,
+        "string_to_int": 55.76,
+        "string_to_float": 98.65,
+        "bigint64_arith": 105.8,
+        "bigint256_arith": 171.65
+      },
+      "rss_kib": 50024
+    },
+    {
+      "engine": "android",
+      "block": 6,
+      "m56": 47.02529882560298,
+      "cases": {
+        "empty_loop": 7.42,
+        "date_now": 95.8,
+        "prop_read": 11.53,
+        "prop_write": 6.61,
+        "prop_create": 46.65,
+        "prop_delete": 34.55,
+        "array_read": 10.66,
+        "array_write": 9.3,
+        "array_prop_create": 22.2,
+        "array_length_decr": 20.93,
+        "array_hole_length_decr": 32.63,
+        "array_push": 53.3,
+        "array_pop": 73.3,
+        "typed_array_read": 10.16,
+        "typed_array_write": 10.62,
+        "global_read": 7.45,
+        "global_write": 6.84,
+        "global_write_strict": 6.8,
+        "local_destruct": 39.5,
+        "global_destruct": 27.3,
+        "global_destruct_strict": 51.0,
+        "func_call": 29.55,
+        "closure_var": 31.25,
+        "int_arith": 16.88,
+        "float_arith": 24.98,
+        "map_set": 183.1,
+        "map_delete": 45.2,
+        "weak_map_set": 11.8,
+        "weak_map_delete": 68.8,
+        "array_for": 18.06,
+        "array_for_in": 40.8,
+        "array_for_of": 20.04,
+        "math_min": 25.54,
+        "object_null": 55.8,
+        "regexp_ascii": 356.5,
+        "regexp_utf16": 353.6,
+        "string_build1": 164.0,
+        "string_build2": 83.5,
+        "string_concat0": 90.84,
+        "string_concat1": 157.5,
+        "string_concat2": 538.8,
+        "string_concat3": 3339.0,
+        "string_slice1": 37.7,
+        "string_slice2": 96.6,
+        "string_slice3": 48.8,
+        "sort_bench": 0.41,
+        "int_to_string": 43.97,
+        "int_toString": 77.4,
+        "float_to_string": 98.5,
+        "float_toString": 170.67,
+        "float_toFixed": 220.2,
+        "float_toPrecision": 250.0,
+        "float_toExponential": 245.13,
+        "string_to_int": 62.2,
+        "string_to_float": 79.06,
+        "bigint64_arith": 27.4,
+        "bigint256_arith": 93.8
+      },
+      "rss_kib": 50024
+    }
+  ],
+  "jet": [
+    {
+      "engine": "android",
+      "block": 1,
+      "name": "Air",
+      "body_ms": [
+        65.48000001907349,
+        64.43800020217896
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "android-portable",
+      "block": 1,
+      "name": "Air",
+      "body_ms": [
+        69.9850001335144,
+        70.41000032424927
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "previous",
+      "block": 1,
+      "name": "Air",
+      "body_ms": [
+        65.91799974441528,
+        65.32999992370605
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "linux-aarch64",
+      "block": 1,
+      "name": "Air",
+      "body_ms": [
+        60.979000091552734,
+        61.11899995803833
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "ng",
+      "block": 1,
+      "name": "Air",
+      "body_ms": [
+        95.65299987792969,
+        94.94600009918213
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "android",
+      "block": 1,
+      "name": "delta-blue",
+      "body_ms": [
+        169.44600009918213,
+        167.4670000076294
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "android-portable",
+      "block": 1,
+      "name": "delta-blue",
+      "body_ms": [
+        223.30700016021729,
+        223.19400024414062
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "previous",
+      "block": 1,
+      "name": "delta-blue",
+      "body_ms": [
+        169.53600025177002,
+        170.264000415802
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "linux-aarch64",
+      "block": 1,
+      "name": "delta-blue",
+      "body_ms": [
+        162.66599988937378,
+        162.1909999847412
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "ng",
+      "block": 1,
+      "name": "delta-blue",
+      "body_ms": [
+        278.0970001220703,
+        277.40000009536743
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "android",
+      "block": 1,
+      "name": "Babylon",
+      "body_ms": [
+        96.03800010681152,
+        97.59899997711182
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "android-portable",
+      "block": 1,
+      "name": "Babylon",
+      "body_ms": [
+        111.45799970626831,
+        111.2039999961853
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "previous",
+      "block": 1,
+      "name": "Babylon",
+      "body_ms": [
+        98.89600038528442,
+        96.60900020599365
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "linux-aarch64",
+      "block": 1,
+      "name": "Babylon",
+      "body_ms": [
+        85.86500024795532,
+        86.0479998588562
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "ng",
+      "block": 1,
+      "name": "Babylon",
+      "body_ms": [
+        121.71200037002563,
+        122.54399967193604
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "android",
+      "block": 1,
+      "name": "cdjs",
+      "body_ms": [
+        509.5989999771118,
+        512.6989998817444
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "android-portable",
+      "block": 1,
+      "name": "cdjs",
+      "body_ms": [
+        695.018000125885,
+        699.1519999504089
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "previous",
+      "block": 1,
+      "name": "cdjs",
+      "body_ms": [
+        512.2969999313354,
+        515.8359999656677
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "linux-aarch64",
+      "block": 1,
+      "name": "cdjs",
+      "body_ms": [
+        475.87900018692017,
+        475.56199979782104
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "ng",
+      "block": 1,
+      "name": "cdjs",
+      "body_ms": [
+        803.7709999084473,
+        810.018000125885
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "android",
+      "block": 1,
+      "name": "FlightPlanner",
+      "body_ms": [
+        53.145999908447266,
+        52.508999824523926
+      ],
+      "rss_kib": 65584
+    },
+    {
+      "engine": "android-portable",
+      "block": 1,
+      "name": "FlightPlanner",
+      "body_ms": [
+        56.876999855041504,
+        56.723000049591064
+      ],
+      "rss_kib": 64932
+    },
+    {
+      "engine": "previous",
+      "block": 1,
+      "name": "FlightPlanner",
+      "body_ms": [
+        53.44200038909912,
+        53.44799995422363
+      ],
+      "rss_kib": 65608
+    },
+    {
+      "engine": "linux-aarch64",
+      "block": 1,
+      "name": "FlightPlanner",
+      "body_ms": [
+        48.02300024032593,
+        49.883999824523926
+      ],
+      "rss_kib": 69692
+    },
+    {
+      "engine": "ng",
+      "block": 1,
+      "name": "FlightPlanner",
+      "body_ms": [
+        84.35799980163574,
+        86.0629997253418
+      ],
+      "rss_kib": 67252
+    },
+    {
+      "engine": "android",
+      "block": 1,
+      "name": "pdfjs",
+      "body_ms": [
+        303.40700006484985,
+        296.2840003967285
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "android-portable",
+      "block": 1,
+      "name": "pdfjs",
+      "body_ms": [
+        446.19000005722046,
+        439.8990001678467
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "previous",
+      "block": 1,
+      "name": "pdfjs",
+      "body_ms": [
+        299.38700008392334,
+        295.4119997024536
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "linux-aarch64",
+      "block": 1,
+      "name": "pdfjs",
+      "body_ms": [
+        296.03700017929077,
+        296.19000005722046
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "ng",
+      "block": 1,
+      "name": "pdfjs",
+      "body_ms": [
+        492.01700019836426,
+        491.6970000267029
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "android",
+      "block": 1,
+      "name": "typescript-octane",
+      "body_ms": [
+        3727.4569997787476,
+        3645.031000137329
+      ],
+      "rss_kib": 153476
+    },
+    {
+      "engine": "android-portable",
+      "block": 1,
+      "name": "typescript-octane",
+      "body_ms": [
+        3839.8940000534058,
+        3838.0789999961853
+      ],
+      "rss_kib": 137008
+    },
+    {
+      "engine": "previous",
+      "block": 1,
+      "name": "typescript-octane",
+      "body_ms": [
+        3771.602999687195,
+        3716.4879999160767
+      ],
+      "rss_kib": 153352
+    },
+    {
+      "engine": "linux-aarch64",
+      "block": 1,
+      "name": "typescript-octane",
+      "body_ms": [
+        3309.1620001792908,
+        3226.0920000076294
+      ],
+      "rss_kib": 157724
+    },
+    {
+      "engine": "ng",
+      "block": 1,
+      "name": "typescript-octane",
+      "body_ms": [
+        3604.7300000190735,
+        3655.669000148773
+      ],
+      "rss_kib": 142288
+    },
+    {
+      "engine": "android",
+      "block": 1,
+      "name": "crypto",
+      "body_ms": [
+        143.67300033569336,
+        143.24599981307983
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "android-portable",
+      "block": 1,
+      "name": "crypto",
+      "body_ms": [
+        220.28799962997437,
+        220.55100011825562
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "previous",
+      "block": 1,
+      "name": "crypto",
+      "body_ms": [
+        142.50600004196167,
+        138.13500022888184
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "linux-aarch64",
+      "block": 1,
+      "name": "crypto",
+      "body_ms": [
+        143.26799964904785,
+        142.68699979782104
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "ng",
+      "block": 1,
+      "name": "crypto",
+      "body_ms": [
+        242.59999990463257,
+        243.143000125885
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "android",
+      "block": 1,
+      "name": "richards",
+      "body_ms": [
+        229.46000003814697,
+        230.04599952697754
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "android-portable",
+      "block": 1,
+      "name": "richards",
+      "body_ms": [
+        299.0989999771118,
+        298.87599992752075
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "previous",
+      "block": 1,
+      "name": "richards",
+      "body_ms": [
+        230.16299962997437,
+        228.8860001564026
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "linux-aarch64",
+      "block": 1,
+      "name": "richards",
+      "body_ms": [
+        228.24000024795532,
+        229.4049997329712
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "ng",
+      "block": 1,
+      "name": "richards",
+      "body_ms": [
+        382.26399993896484,
+        382.6870002746582
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "android",
+      "block": 1,
+      "name": "json-parse-inspector",
+      "body_ms": [
+        80.0809998512268,
+        80.25699996948242
+      ],
+      "rss_kib": 70408
+    },
+    {
+      "engine": "android-portable",
+      "block": 1,
+      "name": "json-parse-inspector",
+      "body_ms": [
+        131.04399967193604,
+        131.96799993515015
+      ],
+      "rss_kib": 77724
+    },
+    {
+      "engine": "previous",
+      "block": 1,
+      "name": "json-parse-inspector",
+      "body_ms": [
+        79.34999990463257,
+        79.55600023269653
+      ],
+      "rss_kib": 70436
+    },
+    {
+      "engine": "linux-aarch64",
+      "block": 1,
+      "name": "json-parse-inspector",
+      "body_ms": [
+        64.59500026702881,
+        64.6540002822876
+      ],
+      "rss_kib": 79760
+    },
+    {
+      "engine": "ng",
+      "block": 1,
+      "name": "json-parse-inspector",
+      "body_ms": [
+        116.40199995040894,
+        116.9079999923706
+      ],
+      "rss_kib": 88760
+    },
+    {
+      "engine": "android",
+      "block": 1,
+      "name": "json-stringify-inspector",
+      "body_ms": [
+        42.73099994659424,
+        42.69000005722046
+      ],
+      "rss_kib": 64024
+    },
+    {
+      "engine": "android-portable",
+      "block": 1,
+      "name": "json-stringify-inspector",
+      "body_ms": [
+        42.93100023269653,
+        42.72700023651123
+      ],
+      "rss_kib": 66428
+    },
+    {
+      "engine": "previous",
+      "block": 1,
+      "name": "json-stringify-inspector",
+      "body_ms": [
+        43.45700025558472,
+        43.08799982070923
+      ],
+      "rss_kib": 64040
+    },
+    {
+      "engine": "linux-aarch64",
+      "block": 1,
+      "name": "json-stringify-inspector",
+      "body_ms": [
+        26.420000076293945,
+        25.824999809265137
+      ],
+      "rss_kib": 66312
+    },
+    {
+      "engine": "ng",
+      "block": 1,
+      "name": "json-stringify-inspector",
+      "body_ms": [
+        185.74200010299683,
+        184.38399982452393
+      ],
+      "rss_kib": 65092
+    },
+    {
+      "engine": "android",
+      "block": 1,
+      "name": "acorn-wtb",
+      "body_ms": [
+        2480.089000225067,
+        2532.1449999809265
+      ],
+      "rss_kib": 57172
+    },
+    {
+      "engine": "android-portable",
+      "block": 1,
+      "name": "acorn-wtb",
+      "body_ms": [
+        2831.851999759674,
+        2804.0510001182556
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "previous",
+      "block": 1,
+      "name": "acorn-wtb",
+      "body_ms": [
+        2432.3720002174377,
+        2444.164999961853
+      ],
+      "rss_kib": 57228
+    },
+    {
+      "engine": "linux-aarch64",
+      "block": 1,
+      "name": "acorn-wtb",
+      "body_ms": [
+        2261.2199997901917,
+        2252.616000175476
+      ],
+      "rss_kib": 58104
+    },
+    {
+      "engine": "ng",
+      "block": 1,
+      "name": "acorn-wtb",
+      "body_ms": [
+        3880.151999950409,
+        3880.2890000343323
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "android",
+      "block": 1,
+      "name": "prettier-wtb",
+      "body_ms": [
+        1056.4529995918274,
+        1079.718999862671
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "android-portable",
+      "block": 1,
+      "name": "prettier-wtb",
+      "body_ms": [
+        981.5549998283386,
+        999.4550004005432
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "previous",
+      "block": 1,
+      "name": "prettier-wtb",
+      "body_ms": [
+        1046.5550003051758,
+        1180.8140001296997
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "linux-aarch64",
+      "block": 1,
+      "name": "prettier-wtb",
+      "body_ms": [
+        1004.6139998435974,
+        1022.7639999389648
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "ng",
+      "block": 1,
+      "name": "prettier-wtb",
+      "body_ms": [
+        1096.1310000419617,
+        1116.2660002708435
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "android",
+      "block": 1,
+      "name": "async-fs",
+      "body_ms": [
+        159.55600023269653,
+        158.4720001220703
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "android-portable",
+      "block": 1,
+      "name": "async-fs",
+      "body_ms": [
+        178.20900011062622,
+        176.92799997329712
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "previous",
+      "block": 1,
+      "name": "async-fs",
+      "body_ms": [
+        180.393000125885,
+        176.89000034332275
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "linux-aarch64",
+      "block": 1,
+      "name": "async-fs",
+      "body_ms": [
+        162.8459997177124,
+        163.28700017929077
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "ng",
+      "block": 1,
+      "name": "async-fs",
+      "body_ms": [
+        357.8529996871948,
+        351.09800004959106
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "android",
+      "block": 1,
+      "name": "lazy-collections",
+      "body_ms": [
+        114.77099990844727,
+        115.34999990463257
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "android-portable",
+      "block": 1,
+      "name": "lazy-collections",
+      "body_ms": [
+        101.9040002822876,
+        101.9500002861023
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "previous",
+      "block": 1,
+      "name": "lazy-collections",
+      "body_ms": [
+        114.23899984359741,
+        115.1690001487732
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "linux-aarch64",
+      "block": 1,
+      "name": "lazy-collections",
+      "body_ms": [
+        111.70900011062622,
+        113.30600023269653
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "ng",
+      "block": 1,
+      "name": "lazy-collections",
+      "body_ms": [
+        119.06699991226196,
+        119.78900003433228
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "android",
+      "block": 1,
+      "name": "js-tokens",
+      "body_ms": [
+        135.26900005340576,
+        135.1729998588562
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "android-portable",
+      "block": 1,
+      "name": "js-tokens",
+      "body_ms": [
+        136.9889998435974,
+        136.9210000038147
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "previous",
+      "block": 1,
+      "name": "js-tokens",
+      "body_ms": [
+        135.43899965286255,
+        134.38899993896484
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "linux-aarch64",
+      "block": 1,
+      "name": "js-tokens",
+      "body_ms": [
+        144.1419997215271,
+        143.94799995422363
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "ng",
+      "block": 1,
+      "name": "js-tokens",
+      "body_ms": [
+        247.93899965286255,
+        249.0199999809265
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "android",
+      "block": 1,
+      "name": "bigint-noble-ed25519",
+      "body_ms": [
+        257.3179998397827,
+        256.746000289917
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "android-portable",
+      "block": 1,
+      "name": "bigint-noble-ed25519",
+      "body_ms": [
+        235.143000125885,
+        232.0490002632141
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "previous",
+      "block": 1,
+      "name": "bigint-noble-ed25519",
+      "body_ms": [
+        253.8899998664856,
+        254.3270001411438
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "linux-aarch64",
+      "block": 1,
+      "name": "bigint-noble-ed25519",
+      "body_ms": [
+        244.8780002593994,
+        245.0160002708435
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "ng",
+      "block": 1,
+      "name": "bigint-noble-ed25519",
+      "body_ms": [
+        363.2239999771118,
+        364.8990001678467
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "ng",
+      "block": 2,
+      "name": "Air",
+      "body_ms": [
+        97.58200025558472,
+        96.9390001296997
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "linux-aarch64",
+      "block": 2,
+      "name": "Air",
+      "body_ms": [
+        61.1419997215271,
+        65.04100036621094
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "previous",
+      "block": 2,
+      "name": "Air",
+      "body_ms": [
+        65.2519998550415,
+        62.88700008392334
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "android-portable",
+      "block": 2,
+      "name": "Air",
+      "body_ms": [
+        68.92500019073486,
+        68.62600040435791
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "android",
+      "block": 2,
+      "name": "Air",
+      "body_ms": [
+        64.03000020980835,
+        64.10900020599365
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "ng",
+      "block": 2,
+      "name": "delta-blue",
+      "body_ms": [
+        279.07299995422363,
+        279.97300004959106
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "linux-aarch64",
+      "block": 2,
+      "name": "delta-blue",
+      "body_ms": [
+        165.96000003814697,
+        161.89799976348877
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "previous",
+      "block": 2,
+      "name": "delta-blue",
+      "body_ms": [
+        170.14599990844727,
+        168.1549997329712
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "android-portable",
+      "block": 2,
+      "name": "delta-blue",
+      "body_ms": [
+        225.1840000152588,
+        224.10299968719482
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "android",
+      "block": 2,
+      "name": "delta-blue",
+      "body_ms": [
+        168.95900011062622,
+        168.11100006103516
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "ng",
+      "block": 2,
+      "name": "Babylon",
+      "body_ms": [
+        122.19500017166138,
+        121.17000007629395
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "linux-aarch64",
+      "block": 2,
+      "name": "Babylon",
+      "body_ms": [
+        86.48799991607666,
+        87.52699995040894
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "previous",
+      "block": 2,
+      "name": "Babylon",
+      "body_ms": [
+        95.61800003051758,
+        95.5609998703003
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "android-portable",
+      "block": 2,
+      "name": "Babylon",
+      "body_ms": [
+        112.19300031661987,
+        111.3730001449585
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "android",
+      "block": 2,
+      "name": "Babylon",
+      "body_ms": [
+        95.83600044250488,
+        95.34400033950806
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "ng",
+      "block": 2,
+      "name": "cdjs",
+      "body_ms": [
+        1043.259000301361,
+        1023.9219999313354
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "linux-aarch64",
+      "block": 2,
+      "name": "cdjs",
+      "body_ms": [
+        553.0710000991821,
+        551.8090000152588
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "previous",
+      "block": 2,
+      "name": "cdjs",
+      "body_ms": [
+        534.0830001831055,
+        541.1169996261597
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "android-portable",
+      "block": 2,
+      "name": "cdjs",
+      "body_ms": [
+        702.3239998817444,
+        707.951000213623
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "android",
+      "block": 2,
+      "name": "cdjs",
+      "body_ms": [
+        524.066999912262,
+        536.5329999923706
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "ng",
+      "block": 2,
+      "name": "FlightPlanner",
+      "body_ms": [
+        88.45300006866455,
+        89.3309998512268
+      ],
+      "rss_kib": 68372
+    },
+    {
+      "engine": "linux-aarch64",
+      "block": 2,
+      "name": "FlightPlanner",
+      "body_ms": [
+        48.016000270843506,
+        48.32600021362305
+      ],
+      "rss_kib": 68540
+    },
+    {
+      "engine": "previous",
+      "block": 2,
+      "name": "FlightPlanner",
+      "body_ms": [
+        56.60900020599365,
+        56.68300008773804
+      ],
+      "rss_kib": 65616
+    },
+    {
+      "engine": "android-portable",
+      "block": 2,
+      "name": "FlightPlanner",
+      "body_ms": [
+        58.58099985122681,
+        58.55200004577637
+      ],
+      "rss_kib": 64944
+    },
+    {
+      "engine": "android",
+      "block": 2,
+      "name": "FlightPlanner",
+      "body_ms": [
+        52.44099998474121,
+        51.89299964904785
+      ],
+      "rss_kib": 65592
+    },
+    {
+      "engine": "ng",
+      "block": 2,
+      "name": "pdfjs",
+      "body_ms": [
+        497.0679998397827,
+        499.6779999732971
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "linux-aarch64",
+      "block": 2,
+      "name": "pdfjs",
+      "body_ms": [
+        374.92000007629395,
+        292.2039999961853
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "previous",
+      "block": 2,
+      "name": "pdfjs",
+      "body_ms": [
+        303.1779999732971,
+        295.26500034332275
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "android-portable",
+      "block": 2,
+      "name": "pdfjs",
+      "body_ms": [
+        457.9319996833801,
+        450.1199998855591
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "android",
+      "block": 2,
+      "name": "pdfjs",
+      "body_ms": [
+        307.125,
+        306.04500007629395
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "ng",
+      "block": 2,
+      "name": "typescript-octane",
+      "body_ms": [
+        3650.5159997940063,
+        3711.723999977112
+      ],
+      "rss_kib": 141116
+    },
+    {
+      "engine": "linux-aarch64",
+      "block": 2,
+      "name": "typescript-octane",
+      "body_ms": [
+        3228.9220004081726,
+        3121.9979996681213
+      ],
+      "rss_kib": 157780
+    },
+    {
+      "engine": "previous",
+      "block": 2,
+      "name": "typescript-octane",
+      "body_ms": [
+        3700.0199999809265,
+        3645.677999973297
+      ],
+      "rss_kib": 153356
+    },
+    {
+      "engine": "android-portable",
+      "block": 2,
+      "name": "typescript-octane",
+      "body_ms": [
+        3679.403000354767,
+        3846.464000225067
+      ],
+      "rss_kib": 137044
+    },
+    {
+      "engine": "android",
+      "block": 2,
+      "name": "typescript-octane",
+      "body_ms": [
+        3695.482000350952,
+        3578.430000305176
+      ],
+      "rss_kib": 153488
+    },
+    {
+      "engine": "ng",
+      "block": 2,
+      "name": "crypto",
+      "body_ms": [
+        243.05000019073486,
+        242.46600008010864
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "linux-aarch64",
+      "block": 2,
+      "name": "crypto",
+      "body_ms": [
+        142.35299968719482,
+        142.371000289917
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "previous",
+      "block": 2,
+      "name": "crypto",
+      "body_ms": [
+        141.4229998588562,
+        138.6139998435974
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "android-portable",
+      "block": 2,
+      "name": "crypto",
+      "body_ms": [
+        220.27299976348877,
+        220.22300004959106
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "android",
+      "block": 2,
+      "name": "crypto",
+      "body_ms": [
+        143.11999988555908,
+        143.25699996948242
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "ng",
+      "block": 2,
+      "name": "richards",
+      "body_ms": [
+        382.07499980926514,
+        382.7519998550415
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "linux-aarch64",
+      "block": 2,
+      "name": "richards",
+      "body_ms": [
+        227.97599983215332,
+        228.6599998474121
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "previous",
+      "block": 2,
+      "name": "richards",
+      "body_ms": [
+        227.7389998435974,
+        228.49700021743774
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "android-portable",
+      "block": 2,
+      "name": "richards",
+      "body_ms": [
+        300.78600025177,
+        300.5750002861023
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "android",
+      "block": 2,
+      "name": "richards",
+      "body_ms": [
+        232.1119999885559,
+        232.83500003814697
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "ng",
+      "block": 2,
+      "name": "json-parse-inspector",
+      "body_ms": [
+        117.03900003433228,
+        117.75799989700317
+      ],
+      "rss_kib": 87280
+    },
+    {
+      "engine": "linux-aarch64",
+      "block": 2,
+      "name": "json-parse-inspector",
+      "body_ms": [
+        65.74399995803833,
+        65.15499973297119
+      ],
+      "rss_kib": 79284
+    },
+    {
+      "engine": "previous",
+      "block": 2,
+      "name": "json-parse-inspector",
+      "body_ms": [
+        80.66599988937378,
+        81.59099960327148
+      ],
+      "rss_kib": 70396
+    },
+    {
+      "engine": "android-portable",
+      "block": 2,
+      "name": "json-parse-inspector",
+      "body_ms": [
+        130.44799995422363,
+        132.37200021743774
+      ],
+      "rss_kib": 77716
+    },
+    {
+      "engine": "android",
+      "block": 2,
+      "name": "json-parse-inspector",
+      "body_ms": [
+        79.15300035476685,
+        79.92199993133545
+      ],
+      "rss_kib": 70420
+    },
+    {
+      "engine": "ng",
+      "block": 2,
+      "name": "json-stringify-inspector",
+      "body_ms": [
+        186.75400018692017,
+        185.19300031661987
+      ],
+      "rss_kib": 67960
+    },
+    {
+      "engine": "linux-aarch64",
+      "block": 2,
+      "name": "json-stringify-inspector",
+      "body_ms": [
+        26.537999629974365,
+        25.905999660491943
+      ],
+      "rss_kib": 65496
+    },
+    {
+      "engine": "previous",
+      "block": 2,
+      "name": "json-stringify-inspector",
+      "body_ms": [
+        43.19900035858154,
+        42.91499996185303
+      ],
+      "rss_kib": 64052
+    },
+    {
+      "engine": "android-portable",
+      "block": 2,
+      "name": "json-stringify-inspector",
+      "body_ms": [
+        43.45100021362305,
+        43.47000026702881
+      ],
+      "rss_kib": 66424
+    },
+    {
+      "engine": "android",
+      "block": 2,
+      "name": "json-stringify-inspector",
+      "body_ms": [
+        43.170000076293945,
+        43.08899974822998
+      ],
+      "rss_kib": 64028
+    },
+    {
+      "engine": "ng",
+      "block": 2,
+      "name": "acorn-wtb",
+      "body_ms": [
+        3903.223999977112,
+        3904.763000011444
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "linux-aarch64",
+      "block": 2,
+      "name": "acorn-wtb",
+      "body_ms": [
+        2288.9759998321533,
+        2278.151999950409
+      ],
+      "rss_kib": 59216
+    },
+    {
+      "engine": "previous",
+      "block": 2,
+      "name": "acorn-wtb",
+      "body_ms": [
+        2422.9539999961853,
+        2453.674000263214
+      ],
+      "rss_kib": 57328
+    },
+    {
+      "engine": "android-portable",
+      "block": 2,
+      "name": "acorn-wtb",
+      "body_ms": [
+        2615.843999862671,
+        2629.0599999427795
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "android",
+      "block": 2,
+      "name": "acorn-wtb",
+      "body_ms": [
+        2496.28200006485,
+        2513.3330001831055
+      ],
+      "rss_kib": 57232
+    },
+    {
+      "engine": "ng",
+      "block": 2,
+      "name": "prettier-wtb",
+      "body_ms": [
+        1107.3629999160767,
+        1129.5370001792908
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "linux-aarch64",
+      "block": 2,
+      "name": "prettier-wtb",
+      "body_ms": [
+        1012.9430003166199,
+        1031.8210000991821
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "previous",
+      "block": 2,
+      "name": "prettier-wtb",
+      "body_ms": [
+        1063.3709998130798,
+        1100.869999885559
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "android-portable",
+      "block": 2,
+      "name": "prettier-wtb",
+      "body_ms": [
+        1012.3410000801086,
+        1020.7550001144409
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "android",
+      "block": 2,
+      "name": "prettier-wtb",
+      "body_ms": [
+        1060.2310004234314,
+        1094.031000137329
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "ng",
+      "block": 2,
+      "name": "async-fs",
+      "body_ms": [
+        358.45699977874756,
+        350.4930000305176
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "linux-aarch64",
+      "block": 2,
+      "name": "async-fs",
+      "body_ms": [
+        162.86100006103516,
+        162.31899976730347
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "previous",
+      "block": 2,
+      "name": "async-fs",
+      "body_ms": [
+        178.50400018692017,
+        191.6399998664856
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "android-portable",
+      "block": 2,
+      "name": "async-fs",
+      "body_ms": [
+        176.6050000190735,
+        178.1439995765686
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "android",
+      "block": 2,
+      "name": "async-fs",
+      "body_ms": [
+        161.9409999847412,
+        160.44700002670288
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "ng",
+      "block": 2,
+      "name": "lazy-collections",
+      "body_ms": [
+        120.89400005340576,
+        121.0620002746582
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "linux-aarch64",
+      "block": 2,
+      "name": "lazy-collections",
+      "body_ms": [
+        112.05499982833862,
+        111.64499998092651
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "previous",
+      "block": 2,
+      "name": "lazy-collections",
+      "body_ms": [
+        126.71199989318848,
+        117.38000011444092
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "android-portable",
+      "block": 2,
+      "name": "lazy-collections",
+      "body_ms": [
+        104.19700002670288,
+        104.3250002861023
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "android",
+      "block": 2,
+      "name": "lazy-collections",
+      "body_ms": [
+        116.43600034713745,
+        116.25500011444092
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "ng",
+      "block": 2,
+      "name": "js-tokens",
+      "body_ms": [
+        243.7530002593994,
+        244.02899980545044
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "linux-aarch64",
+      "block": 2,
+      "name": "js-tokens",
+      "body_ms": [
+        141.98400020599365,
+        141.68200016021729
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "previous",
+      "block": 2,
+      "name": "js-tokens",
+      "body_ms": [
+        135.7310004234314,
+        136.3159999847412
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "android-portable",
+      "block": 2,
+      "name": "js-tokens",
+      "body_ms": [
+        137.69600009918213,
+        137.7630000114441
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "android",
+      "block": 2,
+      "name": "js-tokens",
+      "body_ms": [
+        135.03200006484985,
+        135.64800024032593
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "ng",
+      "block": 2,
+      "name": "bigint-noble-ed25519",
+      "body_ms": [
+        363.8489999771118,
+        364.66100025177
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "linux-aarch64",
+      "block": 2,
+      "name": "bigint-noble-ed25519",
+      "body_ms": [
+        245.83799982070923,
+        246.25900030136108
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "previous",
+      "block": 2,
+      "name": "bigint-noble-ed25519",
+      "body_ms": [
+        254.33699989318848,
+        255.8730001449585
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "android-portable",
+      "block": 2,
+      "name": "bigint-noble-ed25519",
+      "body_ms": [
+        231.9850001335144,
+        233.32800006866455
+      ],
+      "rss_kib": 50024
+    },
+    {
+      "engine": "android",
+      "block": 2,
+      "name": "bigint-noble-ed25519",
+      "body_ms": [
+        258.5629997253418,
+        258.72499990463257
+      ],
+      "rss_kib": 50024
+    }
+  ],
+  "jet_checks": {
+    "Air": {
+      "native_assertions_completed": true
+    },
+    "delta-blue": {
+      "native_assertions_completed": true
+    },
+    "Babylon": {
+      "native_assertions_completed": true,
+      "ast": [
+        {
+          "type": "File",
+          "end": 4192,
+          "body": 2
+        },
+        {
+          "type": "File",
+          "end": 8076,
+          "body": 37
+        },
+        {
+          "type": "File",
+          "end": 51043,
+          "body": 3
+        },
+        {
+          "type": "File",
+          "end": 3007,
+          "body": 5
+        }
+      ]
+    },
+    "cdjs": {
+      "native_assertions_completed": true
+    },
+    "FlightPlanner": {
+      "native_assertions_completed": true
+    },
+    "pdfjs": {
+      "native_assertions_completed": true,
+      "pdf": {
+        "length": 36788,
+        "hash": 939524096
+      }
+    },
+    "typescript-octane": {
+      "native_assertions_completed": true,
+      "compiler": {
+        "errors": 192,
+        "checksum": -412589664
+      }
+    },
+    "crypto": {
+      "native_assertions_completed": true
+    },
+    "richards": {
+      "native_assertions_completed": true
+    },
+    "json-parse-inspector": {
+      "length": 7333850,
+      "fnv32": 3414185565,
+      "djb32": 757927277
+    },
+    "json-stringify-inspector": {
+      "length": 7333850,
+      "fnv32": 3414185565,
+      "djb32": 757927277
+    },
+    "acorn-wtb": [
+      18479,
+      73648,
+      12608,
+      7354,
+      3880,
+      5760,
+      17842,
+      117058
+    ],
+    "prettier-wtb": [
+      {
+        "length": 20341,
+        "fnv32": 3073661918,
+        "djb32": 3688152596
+      },
+      {
+        "length": 111471,
+        "fnv32": 4174940892,
+        "djb32": 4031302790
+      },
+      {
+        "length": 3840,
+        "fnv32": 1263039765,
+        "djb32": 1107513699
+      },
+      {
+        "length": 1382,
+        "fnv32": 1562357563,
+        "djb32": 2853556251
+      },
+      {
+        "length": 2930,
+        "fnv32": 2013513133,
+        "djb32": 646040381
+      }
+    ],
+    "async-fs": {
+      "files_per_iteration": 739,
+      "directories_per_iteration": 2501,
+      "last_file_hash": 436945457
+    },
+    "lazy-collections": {
+      "total_length": 635
+    },
+    "js-tokens": {
+      "token_count": 113975
+    },
+    "bigint-noble-ed25519": {
+      "rfc8032_test1": true,
+      "invalid_message_rejected": true
+    }
+  }
+}

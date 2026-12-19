@@ -1,0 +1,742 @@
+{
+  "platform": "linux-x86_64",
+  "revision": "faa017e4",
+  "previous": "60cf9195",
+  "started_utc": "2026-12-19T10:00:00.721036+00:00",
+  "blocks": 12,
+  "cpu": 2,
+  "binary_sha256": {
+    "turbo": "6c41421825d73a2dd3a08d67db6107debf78c099a96b382082996ac3cd4f445f",
+    "previous": "2f0d84636a954214bdcfc7864ca110691ab5f3a71bfe0e712505b83bcd34bd85",
+    "ng": "9e1b750249358a3f3eb93f73572743b3b8ee5a1ee71ba0f616831e8a3be504db"
+  },
+  "microbench_sha256": "8745b6b1d616153ba1f0a19349ee37e6d83804af25062d0ee7451f6d6edaad6c",
+  "micro": [
+    {
+      "engine": "turbo",
+      "block": 1,
+      "elapsed_s": 3.09042732599994,
+      "rss_kib": 24588,
+      "cases": {
+        "array_for": 8.54,
+        "array_for_in": 21.5,
+        "array_for_of": 24.6,
+        "float_toString": 90.03,
+        "string_concat0": 57.7
+      },
+      "iterations": {
+        "array_for": 5000,
+        "array_for_in": 1000,
+        "array_for_of": 1000,
+        "float_toString": 10000,
+        "string_concat0": 50000
+      }
+    },
+    {
+      "engine": "previous",
+      "block": 1,
+      "elapsed_s": 2.8837888450000264,
+      "rss_kib": 24588,
+      "cases": {
+        "array_for": 8.52,
+        "array_for_in": 21.2,
+        "array_for_of": 24.5,
+        "float_toString": 81.33,
+        "string_concat0": 50.84
+      },
+      "iterations": {
+        "array_for": 5000,
+        "array_for_in": 1000,
+        "array_for_of": 1000,
+        "float_toString": 10000,
+        "string_concat0": 50000
+      }
+    },
+    {
+      "engine": "ng",
+      "block": 1,
+      "elapsed_s": 3.201740905999941,
+      "rss_kib": 24588,
+      "cases": {
+        "array_for": 14.83,
+        "array_for_in": 75.35,
+        "array_for_of": 25.3,
+        "float_toString": 343.67,
+        "string_concat0": 80.74
+      },
+      "iterations": {
+        "array_for": 2000,
+        "array_for_in": 500,
+        "array_for_of": 1000,
+        "float_toString": 2000,
+        "string_concat0": 50000
+      }
+    },
+    {
+      "engine": "ng",
+      "block": 2,
+      "elapsed_s": 4.6405135740000105,
+      "rss_kib": 24588,
+      "cases": {
+        "array_for": 14.85,
+        "array_for_in": 76.5,
+        "array_for_of": 25.28,
+        "float_toString": 345.5,
+        "string_concat0": 80.52
+      },
+      "iterations": {
+        "array_for": 2000,
+        "array_for_in": 1000,
+        "array_for_of": 2000,
+        "float_toString": 2000,
+        "string_concat0": 50000
+      }
+    },
+    {
+      "engine": "previous",
+      "block": 2,
+      "elapsed_s": 4.573953849999953,
+      "rss_kib": 24588,
+      "cases": {
+        "array_for": 8.2,
+        "array_for_in": 20.98,
+        "array_for_of": 24.02,
+        "float_toString": 81.0,
+        "string_concat0": 15.69
+      },
+      "iterations": {
+        "array_for": 5000,
+        "array_for_in": 1000,
+        "array_for_of": 1000,
+        "float_toString": 10000,
+        "string_concat0": 200000
+      }
+    },
+    {
+      "engine": "turbo",
+      "block": 2,
+      "elapsed_s": 2.9241215899999133,
+      "rss_kib": 24588,
+      "cases": {
+        "array_for": 8.55,
+        "array_for_in": 21.34,
+        "array_for_of": 24.55,
+        "float_toString": 90.33,
+        "string_concat0": 57.5
+      },
+      "iterations": {
+        "array_for": 5000,
+        "array_for_in": 1000,
+        "array_for_of": 1000,
+        "float_toString": 10000,
+        "string_concat0": 50000
+      }
+    },
+    {
+      "engine": "turbo",
+      "block": 3,
+      "elapsed_s": 2.97073943700002,
+      "rss_kib": 24588,
+      "cases": {
+        "array_for": 8.51,
+        "array_for_in": 21.4,
+        "array_for_of": 23.82,
+        "float_toString": 88.67,
+        "string_concat0": 59.05
+      },
+      "iterations": {
+        "array_for": 5000,
+        "array_for_in": 1000,
+        "array_for_of": 1000,
+        "float_toString": 10000,
+        "string_concat0": 50000
+      }
+    },
+    {
+      "engine": "previous",
+      "block": 3,
+      "elapsed_s": 2.762274646000037,
+      "rss_kib": 24588,
+      "cases": {
+        "array_for": 8.46,
+        "array_for_in": 20.93,
+        "array_for_of": 24.0,
+        "float_toString": 81.17,
+        "string_concat0": 51.02
+      },
+      "iterations": {
+        "array_for": 5000,
+        "array_for_in": 1000,
+        "array_for_of": 1000,
+        "float_toString": 10000,
+        "string_concat0": 50000
+      }
+    },
+    {
+      "engine": "ng",
+      "block": 3,
+      "elapsed_s": 3.9326854729999923,
+      "rss_kib": 24588,
+      "cases": {
+        "array_for": 14.85,
+        "array_for_in": 78.45,
+        "array_for_of": 24.6,
+        "float_toString": 345.33,
+        "string_concat0": 10.92
+      },
+      "iterations": {
+        "array_for": 2000,
+        "array_for_in": 500,
+        "array_for_of": 1000,
+        "float_toString": 2000,
+        "string_concat0": 100000
+      }
+    },
+    {
+      "engine": "ng",
+      "block": 4,
+      "elapsed_s": 5.3626364790000025,
+      "rss_kib": 24588,
+      "cases": {
+        "array_for": 14.9,
+        "array_for_in": 78.54,
+        "array_for_of": 25.58,
+        "float_toString": 103.53,
+        "string_concat0": 80.8
+      },
+      "iterations": {
+        "array_for": 2000,
+        "array_for_in": 500,
+        "array_for_of": 2000,
+        "float_toString": 10000,
+        "string_concat0": 50000
+      }
+    },
+    {
+      "engine": "previous",
+      "block": 4,
+      "elapsed_s": 2.9351369570000543,
+      "rss_kib": 24588,
+      "cases": {
+        "array_for": 8.49,
+        "array_for_in": 21.45,
+        "array_for_of": 24.42,
+        "float_toString": 81.2,
+        "string_concat0": 51.55
+      },
+      "iterations": {
+        "array_for": 5000,
+        "array_for_in": 1000,
+        "array_for_of": 1000,
+        "float_toString": 10000,
+        "string_concat0": 50000
+      }
+    },
+    {
+      "engine": "turbo",
+      "block": 4,
+      "elapsed_s": 4.418023381000012,
+      "rss_kib": 24588,
+      "cases": {
+        "array_for": 1.64,
+        "array_for_in": 21.54,
+        "array_for_of": 24.56,
+        "float_toString": 91.2,
+        "string_concat0": 58.06
+      },
+      "iterations": {
+        "array_for": 10000,
+        "array_for_in": 1000,
+        "array_for_of": 1000,
+        "float_toString": 10000,
+        "string_concat0": 100000
+      }
+    },
+    {
+      "engine": "turbo",
+      "block": 5,
+      "elapsed_s": 2.976580431000002,
+      "rss_kib": 24588,
+      "cases": {
+        "array_for": 8.54,
+        "array_for_in": 21.48,
+        "array_for_of": 24.5,
+        "float_toString": 90.47,
+        "string_concat0": 57.54
+      },
+      "iterations": {
+        "array_for": 5000,
+        "array_for_in": 1000,
+        "array_for_of": 1000,
+        "float_toString": 10000,
+        "string_concat0": 50000
+      }
+    },
+    {
+      "engine": "previous",
+      "block": 5,
+      "elapsed_s": 2.8355672950000326,
+      "rss_kib": 24588,
+      "cases": {
+        "array_for": 8.5,
+        "array_for_in": 21.35,
+        "array_for_of": 24.2,
+        "float_toString": 81.47,
+        "string_concat0": 52.16
+      },
+      "iterations": {
+        "array_for": 5000,
+        "array_for_in": 1000,
+        "array_for_of": 1000,
+        "float_toString": 10000,
+        "string_concat0": 50000
+      }
+    },
+    {
+      "engine": "ng",
+      "block": 5,
+      "elapsed_s": 3.0978219630000012,
+      "rss_kib": 24588,
+      "cases": {
+        "array_for": 14.84,
+        "array_for_in": 78.15,
+        "array_for_of": 25.26,
+        "float_toString": 344.5,
+        "string_concat0": 80.64
+      },
+      "iterations": {
+        "array_for": 2000,
+        "array_for_in": 500,
+        "array_for_of": 1000,
+        "float_toString": 2000,
+        "string_concat0": 50000
+      }
+    },
+    {
+      "engine": "ng",
+      "block": 6,
+      "elapsed_s": 3.124040233999949,
+      "rss_kib": 24588,
+      "cases": {
+        "array_for": 14.53,
+        "array_for_in": 75.85,
+        "array_for_of": 25.25,
+        "float_toString": 345.5,
+        "string_concat0": 80.88
+      },
+      "iterations": {
+        "array_for": 2000,
+        "array_for_in": 500,
+        "array_for_of": 1000,
+        "float_toString": 2000,
+        "string_concat0": 50000
+      }
+    },
+    {
+      "engine": "previous",
+      "block": 6,
+      "elapsed_s": 2.79419588799999,
+      "rss_kib": 24588,
+      "cases": {
+        "array_for": 8.5,
+        "array_for_in": 21.3,
+        "array_for_of": 24.46,
+        "float_toString": 81.0,
+        "string_concat0": 52.92
+      },
+      "iterations": {
+        "array_for": 5000,
+        "array_for_in": 1000,
+        "array_for_of": 1000,
+        "float_toString": 10000,
+        "string_concat0": 50000
+      }
+    },
+    {
+      "engine": "turbo",
+      "block": 6,
+      "elapsed_s": 2.907607437000024,
+      "rss_kib": 24588,
+      "cases": {
+        "array_for": 8.52,
+        "array_for_in": 21.7,
+        "array_for_of": 24.58,
+        "float_toString": 90.13,
+        "string_concat0": 57.54
+      },
+      "iterations": {
+        "array_for": 5000,
+        "array_for_in": 1000,
+        "array_for_of": 1000,
+        "float_toString": 10000,
+        "string_concat0": 50000
+      }
+    },
+    {
+      "engine": "turbo",
+      "block": 7,
+      "elapsed_s": 3.5318064829999685,
+      "rss_kib": 24588,
+      "cases": {
+        "array_for": 8.5,
+        "array_for_in": 21.7,
+        "array_for_of": 24.54,
+        "float_toString": 90.5,
+        "string_concat0": 57.4
+      },
+      "iterations": {
+        "array_for": 5000,
+        "array_for_in": 1000,
+        "array_for_of": 1000,
+        "float_toString": 10000,
+        "string_concat0": 100000
+      }
+    },
+    {
+      "engine": "previous",
+      "block": 7,
+      "elapsed_s": 2.869385460999979,
+      "rss_kib": 24588,
+      "cases": {
+        "array_for": 8.48,
+        "array_for_in": 21.14,
+        "array_for_of": 24.2,
+        "float_toString": 81.33,
+        "string_concat0": 51.26
+      },
+      "iterations": {
+        "array_for": 5000,
+        "array_for_in": 1000,
+        "array_for_of": 1000,
+        "float_toString": 10000,
+        "string_concat0": 50000
+      }
+    },
+    {
+      "engine": "ng",
+      "block": 7,
+      "elapsed_s": 3.267310203000079,
+      "rss_kib": 24588,
+      "cases": {
+        "array_for": 15.04,
+        "array_for_in": 78.12,
+        "array_for_of": 25.26,
+        "float_toString": 344.83,
+        "string_concat0": 80.5
+      },
+      "iterations": {
+        "array_for": 2000,
+        "array_for_in": 500,
+        "array_for_of": 1000,
+        "float_toString": 2000,
+        "string_concat0": 50000
+      }
+    },
+    {
+      "engine": "ng",
+      "block": 8,
+      "elapsed_s": 3.17024607999997,
+      "rss_kib": 24588,
+      "cases": {
+        "array_for": 14.07,
+        "array_for_in": 79.3,
+        "array_for_of": 25.28,
+        "float_toString": 345.17,
+        "string_concat0": 80.7
+      },
+      "iterations": {
+        "array_for": 2000,
+        "array_for_in": 500,
+        "array_for_of": 1000,
+        "float_toString": 2000,
+        "string_concat0": 50000
+      }
+    },
+    {
+      "engine": "previous",
+      "block": 8,
+      "elapsed_s": 3.3209137530000135,
+      "rss_kib": 24588,
+      "cases": {
+        "array_for": 8.51,
+        "array_for_in": 21.18,
+        "array_for_of": 24.54,
+        "float_toString": 81.27,
+        "string_concat0": 51.94
+      },
+      "iterations": {
+        "array_for": 5000,
+        "array_for_in": 1000,
+        "array_for_of": 1000,
+        "float_toString": 20000,
+        "string_concat0": 50000
+      }
+    },
+    {
+      "engine": "turbo",
+      "block": 8,
+      "elapsed_s": 3.10405600699994,
+      "rss_kib": 24588,
+      "cases": {
+        "array_for": 8.49,
+        "array_for_in": 21.54,
+        "array_for_of": 24.37,
+        "float_toString": 91.3,
+        "string_concat0": 57.9
+      },
+      "iterations": {
+        "array_for": 5000,
+        "array_for_in": 1000,
+        "array_for_of": 1000,
+        "float_toString": 10000,
+        "string_concat0": 50000
+      }
+    },
+    {
+      "engine": "turbo",
+      "block": 9,
+      "elapsed_s": 2.9888807779999524,
+      "rss_kib": 24588,
+      "cases": {
+        "array_for": 8.51,
+        "array_for_in": 21.48,
+        "array_for_of": 24.14,
+        "float_toString": 88.67,
+        "string_concat0": 57.76
+      },
+      "iterations": {
+        "array_for": 5000,
+        "array_for_in": 1000,
+        "array_for_of": 1000,
+        "float_toString": 10000,
+        "string_concat0": 50000
+      }
+    },
+    {
+      "engine": "previous",
+      "block": 9,
+      "elapsed_s": 4.79321440199999,
+      "rss_kib": 24588,
+      "cases": {
+        "array_for": 8.36,
+        "array_for_in": 21.2,
+        "array_for_of": 5.74,
+        "float_toString": 82.1,
+        "string_concat0": 50.32
+      },
+      "iterations": {
+        "array_for": 5000,
+        "array_for_in": 1000,
+        "array_for_of": 5000,
+        "float_toString": 10000,
+        "string_concat0": 50000
+      }
+    },
+    {
+      "engine": "ng",
+      "block": 9,
+      "elapsed_s": 3.9108956430000035,
+      "rss_kib": 24588,
+      "cases": {
+        "array_for": 14.88,
+        "array_for_in": 79.05,
+        "array_for_of": 25.31,
+        "float_toString": 345.5,
+        "string_concat0": 81.0
+      },
+      "iterations": {
+        "array_for": 5000,
+        "array_for_in": 500,
+        "array_for_of": 1000,
+        "float_toString": 2000,
+        "string_concat0": 50000
+      }
+    },
+    {
+      "engine": "ng",
+      "block": 10,
+      "elapsed_s": 4.0570676259999345,
+      "rss_kib": 24588,
+      "cases": {
+        "array_for": 14.85,
+        "array_for_in": 78.3,
+        "array_for_of": 25.26,
+        "float_toString": 345.17,
+        "string_concat0": 13.08
+      },
+      "iterations": {
+        "array_for": 2000,
+        "array_for_in": 500,
+        "array_for_of": 1000,
+        "float_toString": 2000,
+        "string_concat0": 100000
+      }
+    },
+    {
+      "engine": "previous",
+      "block": 10,
+      "elapsed_s": 3.657063665999999,
+      "rss_kib": 24588,
+      "cases": {
+        "array_for": 8.49,
+        "array_for_in": 21.3,
+        "array_for_of": 24.49,
+        "float_toString": 80.0,
+        "string_concat0": 51.26
+      },
+      "iterations": {
+        "array_for": 5000,
+        "array_for_in": 1000,
+        "array_for_of": 1000,
+        "float_toString": 10000,
+        "string_concat0": 100000
+      }
+    },
+    {
+      "engine": "turbo",
+      "block": 10,
+      "elapsed_s": 2.8985893010000154,
+      "rss_kib": 24588,
+      "cases": {
+        "array_for": 8.1,
+        "array_for_in": 21.64,
+        "array_for_of": 24.5,
+        "float_toString": 88.67,
+        "string_concat0": 57.1
+      },
+      "iterations": {
+        "array_for": 5000,
+        "array_for_in": 1000,
+        "array_for_of": 1000,
+        "float_toString": 10000,
+        "string_concat0": 50000
+      }
+    },
+    {
+      "engine": "turbo",
+      "block": 11,
+      "elapsed_s": 2.957744410000032,
+      "rss_kib": 24588,
+      "cases": {
+        "array_for": 8.52,
+        "array_for_in": 21.61,
+        "array_for_of": 24.22,
+        "float_toString": 89.0,
+        "string_concat0": 55.45
+      },
+      "iterations": {
+        "array_for": 5000,
+        "array_for_in": 1000,
+        "array_for_of": 1000,
+        "float_toString": 10000,
+        "string_concat0": 50000
+      }
+    },
+    {
+      "engine": "previous",
+      "block": 11,
+      "elapsed_s": 3.757542527999931,
+      "rss_kib": 24588,
+      "cases": {
+        "array_for": 2.38,
+        "array_for_in": 21.4,
+        "array_for_of": 24.54,
+        "float_toString": 81.17,
+        "string_concat0": 52.22
+      },
+      "iterations": {
+        "array_for": 10000,
+        "array_for_in": 1000,
+        "array_for_of": 1000,
+        "float_toString": 10000,
+        "string_concat0": 50000
+      }
+    },
+    {
+      "engine": "ng",
+      "block": 11,
+      "elapsed_s": 3.9332704740000963,
+      "rss_kib": 24588,
+      "cases": {
+        "array_for": 7.99,
+        "array_for_in": 77.6,
+        "array_for_of": 25.32,
+        "float_toString": 345.67,
+        "string_concat0": 80.6
+      },
+      "iterations": {
+        "array_for": 5000,
+        "array_for_in": 500,
+        "array_for_of": 1000,
+        "float_toString": 2000,
+        "string_concat0": 50000
+      }
+    },
+    {
+      "engine": "ng",
+      "block": 12,
+      "elapsed_s": 3.9501416489999883,
+      "rss_kib": 24588,
+      "cases": {
+        "array_for": 14.87,
+        "array_for_in": 77.4,
+        "array_for_of": 25.4,
+        "float_toString": 344.83,
+        "string_concat0": 80.82
+      },
+      "iterations": {
+        "array_for": 5000,
+        "array_for_in": 500,
+        "array_for_of": 1000,
+        "float_toString": 2000,
+        "string_concat0": 50000
+      }
+    },
+    {
+      "engine": "previous",
+      "block": 12,
+      "elapsed_s": 2.7535615939999616,
+      "rss_kib": 24588,
+      "cases": {
+        "array_for": 8.54,
+        "array_for_in": 21.12,
+        "array_for_of": 24.43,
+        "float_toString": 81.27,
+        "string_concat0": 50.94
+      },
+      "iterations": {
+        "array_for": 5000,
+        "array_for_in": 1000,
+        "array_for_of": 1000,
+        "float_toString": 10000,
+        "string_concat0": 50000
+      }
+    },
+    {
+      "engine": "turbo",
+      "block": 12,
+      "elapsed_s": 2.8176241840000102,
+      "rss_kib": 24588,
+      "cases": {
+        "array_for": 8.53,
+        "array_for_in": 21.78,
+        "array_for_of": 24.3,
+        "float_toString": 88.33,
+        "string_concat0": 57.6
+      },
+      "iterations": {
+        "array_for": 5000,
+        "array_for_in": 1000,
+        "array_for_of": 1000,
+        "float_toString": 10000,
+        "string_concat0": 50000
+      }
+    }
+  ],
+  "selection": [
+    "array_for",
+    "float_toString",
+    "string_concat0"
+  ],
+  "finished_utc": "2026-12-19T10:02:03.079140+00:00"
+}
