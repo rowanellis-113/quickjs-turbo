@@ -1,4 +1,4 @@
-# Building QuickJS-Turbo (`vm/`)
+# ⚡ Building QuickJS-Turbo (`vm/`)
 
 `vm/` contains the interpreter, assembly generators, build rules, tests and ABI checks. The 19 pinned QuickJS-NG `0.18.0` (`d7215b0ad3`) files at the repository root retain their upstream hashes. See the [README](../README.md) for embedding examples.
 
