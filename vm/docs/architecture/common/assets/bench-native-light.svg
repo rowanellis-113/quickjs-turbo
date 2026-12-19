@@ -1,49 +1,49 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 344" width="840" height="344" role="img" aria-label="QuickJS-Turbo v0.18.0-turbo.3 Linux x86-64 Benchmarks">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 344" width="840" height="344" role="img" aria-label="QuickJS-Turbo v0.18.0-turbo.4 Linux x86-64 Benchmarks">
   <rect width="840" height="344" rx="12" fill="#ffffff"/>
-  <text x="14" y="22" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="700">QuickJS-Turbo (v0.18.0-turbo.3) · Linux x86-64</text>
-  <text x="826" y="22" fill="#59636e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="10.5" text-anchor="end">Ryzen 3 3300X · GCC 13.3 · 0 RWX · Zero JIT</text>
+  <text x="14" y="22" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="700">QuickJS-Turbo (v0.18.0-turbo.4) · Linux x86-64</text>
+  <text x="826" y="22" fill="#59636e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="10.5" text-anchor="end">Ryzen 3 3300X · GCC 13.3 · CPU 2 · WSL2</text>
   <rect x="12.0" y="34.0" width="402.0" height="148.0" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
   <text x="26.0" y="57.0" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="700">V8-v7 Score</text>
   <text x="26.0" y="73.0" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.5">Higher is better (↑)</text>
   <rect x="328.0" y="45.0" width="72.0" height="20" rx="10" fill="#dafbe1" stroke="#aceebb" stroke-width="1"/>
-  <text x="364.0" y="58.5" fill="#116329" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="10.5" font-weight="700" text-anchor="middle">2.09× NG</text>
+  <text x="364.0" y="58.5" fill="#116329" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="10.5" font-weight="700" text-anchor="middle">2.08× NG</text>
   <text x="26.0" y="95.0" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11.5" font-weight="700">QuickJS-Turbo</text>
   <rect x="134.0" y="85.0" width="170.0" height="12" rx="4" fill="#eaeef2"/>
   <rect x="134.0" y="85.0" width="170.0" height="12" rx="4" fill="#d97706"/>
-  <text x="400.0" y="95.0" fill="#b45309" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="11" font-weight="700" text-anchor="end">2,433.0</text>
+  <text x="400.0" y="95.0" fill="#b45309" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="11" font-weight="700" text-anchor="end">2,397.2</text>
   <text x="26.0" y="120.0" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11.5" font-weight="500">Node --jitless</text>
   <rect x="134.0" y="110.0" width="170.0" height="12" rx="4" fill="#eaeef2"/>
-  <rect x="134.0" y="110.0" width="161.2" height="12" rx="4" fill="#0969da"/>
-  <text x="400.0" y="120.0" fill="#59636e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="11" font-weight="500" text-anchor="end">2,307.4</text>
+  <rect x="134.0" y="110.0" width="162.1" height="12" rx="4" fill="#0969da"/>
+  <text x="400.0" y="120.0" fill="#59636e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="11" font-weight="500" text-anchor="end">2,285.6</text>
   <text x="26.0" y="145.0" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11.5" font-weight="500">Bellard 260604</text>
   <rect x="134.0" y="135.0" width="170.0" height="12" rx="4" fill="#eaeef2"/>
-  <rect x="134.0" y="135.0" width="99.9" height="12" rx="4" fill="#6e7781"/>
-  <text x="400.0" y="145.0" fill="#59636e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="11" font-weight="500" text-anchor="end">1,430.1</text>
+  <rect x="134.0" y="135.0" width="100.7" height="12" rx="4" fill="#6e7781"/>
+  <text x="400.0" y="145.0" fill="#59636e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="11" font-weight="500" text-anchor="end">1,419.7</text>
   <text x="26.0" y="170.0" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11.5" font-weight="500">QuickJS-NG 0.18</text>
   <rect x="134.0" y="160.0" width="170.0" height="12" rx="4" fill="#eaeef2"/>
-  <rect x="134.0" y="160.0" width="81.4" height="12" rx="4" fill="#8c959f"/>
-  <text x="400.0" y="170.0" fill="#59636e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="11" font-weight="500" text-anchor="end">1,164.5</text>
+  <rect x="134.0" y="160.0" width="81.7" height="12" rx="4" fill="#8c959f"/>
+  <text x="400.0" y="170.0" fill="#59636e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="11" font-weight="500" text-anchor="end">1,151.6</text>
   <rect x="426.0" y="34.0" width="402.0" height="148.0" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
   <text x="440.0" y="57.0" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="700">V8-v7 Peak RSS</text>
   <text x="440.0" y="73.0" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.5">Lower is better (↓ MiB)</text>
-  <rect x="720.0" y="45.0" width="94.0" height="20" rx="10" fill="#dafbe1" stroke="#aceebb" stroke-width="1"/>
-  <text x="767.0" y="58.5" fill="#116329" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="10.5" font-weight="700" text-anchor="middle">2.7× vs Node</text>
+  <rect x="700.5" y="45.0" width="113.5" height="20" rx="10" fill="#dafbe1" stroke="#aceebb" stroke-width="1"/>
+  <text x="757.2" y="58.5" fill="#116329" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="10.5" font-weight="700" text-anchor="middle">2.7× Node/Turbo</text>
   <text x="440.0" y="95.0" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11.5" font-weight="700">QuickJS-Turbo</text>
   <rect x="548.0" y="85.0" width="170.0" height="12" rx="4" fill="#eaeef2"/>
-  <rect x="548.0" y="85.0" width="63.2" height="12" rx="4" fill="#d97706"/>
+  <rect x="548.0" y="85.0" width="63.1" height="12" rx="4" fill="#d97706"/>
   <text x="814.0" y="95.0" fill="#b45309" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="11" font-weight="700" text-anchor="end">172.1 MiB</text>
   <text x="440.0" y="120.0" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11.5" font-weight="500">Node --jitless</text>
   <rect x="548.0" y="110.0" width="170.0" height="12" rx="4" fill="#eaeef2"/>
   <rect x="548.0" y="110.0" width="170.0" height="12" rx="4" fill="#0969da"/>
-  <text x="814.0" y="120.0" fill="#59636e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="11" font-weight="500" text-anchor="end">463.1 MiB</text>
+  <text x="814.0" y="120.0" fill="#59636e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="11" font-weight="500" text-anchor="end">463.3 MiB</text>
   <text x="440.0" y="145.0" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11.5" font-weight="500">Bellard 260604</text>
   <rect x="548.0" y="135.0" width="170.0" height="12" rx="4" fill="#eaeef2"/>
   <rect x="548.0" y="135.0" width="53.6" height="12" rx="4" fill="#6e7781"/>
-  <text x="814.0" y="145.0" fill="#59636e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="11" font-weight="500" text-anchor="end">146.0 MiB</text>
+  <text x="814.0" y="145.0" fill="#59636e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="11" font-weight="500" text-anchor="end">146.1 MiB</text>
   <text x="440.0" y="170.0" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11.5" font-weight="500">QuickJS-NG 0.18</text>
   <rect x="548.0" y="160.0" width="170.0" height="12" rx="4" fill="#eaeef2"/>
-  <rect x="548.0" y="160.0" width="56.7" height="12" rx="4" fill="#8c959f"/>
-  <text x="814.0" y="170.0" fill="#59636e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="11" font-weight="500" text-anchor="end">154.6 MiB</text>
+  <rect x="548.0" y="160.0" width="56.8" height="12" rx="4" fill="#8c959f"/>
+  <text x="814.0" y="170.0" fill="#59636e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="11" font-weight="500" text-anchor="end">154.7 MiB</text>
   <rect x="12.0" y="194.0" width="402.0" height="148.0" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
   <text x="26.0" y="217.0" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="700">JetStream-17 Body Time</text>
   <text x="26.0" y="233.0" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.5">Lower is better (↓ ms)</text>
@@ -51,23 +51,23 @@
   <text x="364.0" y="218.5" fill="#116329" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="10.5" font-weight="700" text-anchor="middle">1.80× NG</text>
   <text x="26.0" y="255.0" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11.5" font-weight="700">QuickJS-Turbo</text>
   <rect x="134.0" y="245.0" width="170.0" height="12" rx="4" fill="#eaeef2"/>
-  <rect x="134.0" y="245.0" width="94.6" height="12" rx="4" fill="#d97706"/>
-  <text x="400.0" y="255.0" fill="#b45309" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="11" font-weight="700" text-anchor="end">124.1 ms</text>
+  <rect x="134.0" y="245.0" width="94.4" height="12" rx="4" fill="#d97706"/>
+  <text x="400.0" y="255.0" fill="#b45309" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="11" font-weight="700" text-anchor="end">126.1 ms</text>
   <text x="26.0" y="280.0" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11.5" font-weight="500">Node --jitless</text>
   <rect x="134.0" y="270.0" width="170.0" height="12" rx="4" fill="#eaeef2"/>
-  <rect x="134.0" y="270.0" width="90.1" height="12" rx="4" fill="#0969da"/>
-  <text x="400.0" y="280.0" fill="#59636e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="11" font-weight="500" text-anchor="end">118.1 ms</text>
+  <rect x="134.0" y="270.0" width="90.0" height="12" rx="4" fill="#0969da"/>
+  <text x="400.0" y="280.0" fill="#59636e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="11" font-weight="500" text-anchor="end">120.2 ms</text>
   <text x="26.0" y="305.0" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11.5" font-weight="500">Bellard 260604</text>
   <rect x="134.0" y="295.0" width="170.0" height="12" rx="4" fill="#eaeef2"/>
-  <rect x="134.0" y="295.0" width="145.8" height="12" rx="4" fill="#6e7781"/>
-  <text x="400.0" y="305.0" fill="#59636e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="11" font-weight="500" text-anchor="end">191.2 ms</text>
+  <rect x="134.0" y="295.0" width="145.3" height="12" rx="4" fill="#6e7781"/>
+  <text x="400.0" y="305.0" fill="#59636e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="11" font-weight="500" text-anchor="end">194.1 ms</text>
   <text x="26.0" y="330.0" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11.5" font-weight="500">QuickJS-NG 0.18</text>
   <rect x="134.0" y="320.0" width="170.0" height="12" rx="4" fill="#eaeef2"/>
   <rect x="134.0" y="320.0" width="170.0" height="12" rx="4" fill="#8c959f"/>
-  <text x="400.0" y="330.0" fill="#59636e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="11" font-weight="500" text-anchor="end">222.9 ms</text>
+  <text x="400.0" y="330.0" fill="#59636e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="11" font-weight="500" text-anchor="end">227.1 ms</text>
   <rect x="426.0" y="194.0" width="402.0" height="148.0" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
   <text x="440.0" y="217.0" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="700">Compile Heap (TS 1.2 MiB)</text>
-  <text x="440.0" y="233.0" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.5">Lower is better (↓ post-compile MiB)</text>
+  <text x="440.0" y="233.0" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.5">Archive · turbo.9 · post-compile MiB ↓</text>
   <rect x="739.5" y="205.0" width="74.5" height="20" rx="10" fill="#dafbe1" stroke="#aceebb" stroke-width="1"/>
   <text x="776.8" y="218.5" fill="#116329" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="10.5" font-weight="700" text-anchor="middle">-54.0% NG</text>
   <text x="440.0" y="264.0" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11.5" font-weight="700">QuickJS-Turbo</text>

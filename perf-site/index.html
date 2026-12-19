@@ -3,13 +3,13 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>QuickJS-Turbo — Still QuickJS-NG. V8 jitless-class speed. QuickJS-class memory footprint.</title>
+    <title>QuickJS-Turbo | Interpreter benchmarks and build guide</title>
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <link rel="shortcut icon" href="./favicon.svg" />
     <meta name="theme-color" content="#090b10" />
     <meta
       name="description"
-      content="Still QuickJS-NG. V8 jitless-class speed. QuickJS-class memory footprint — no JIT required, 0 RWX by default, and 100% quickjs.h ABI compatibility."
+      content="QuickJS-NG 0.18.0 with native and WebAssembly interpreters. Compare throughput, C-to-JavaScript call latency and memory use across eight targets."
     />
     <script>
       (function () {
@@ -18,7 +18,7 @@
         document.documentElement.setAttribute("data-theme", theme);
       })();
     </script>
-    <link rel="stylesheet" href="./styles.css?v=20261210a" />
+    <link rel="stylesheet" href="./styles.css?v=20261219a" />
   </head>
   <body>
     <header class="site-header">
@@ -31,10 +31,10 @@
         <nav class="nav-links" aria-label="Primary">
           <a href="#platforms">Benchmarks</a>
           <a href="#wasm">WASM</a>
-          <a href="#realworld">Real-World</a>
+          <a href="#realworld">npm100</a>
           <a href="#memory">Memory</a>
           <a href="#history">History</a>
-          <a href="#architecture">Design</a>
+          <a href="#architecture">Runtime</a>
           <a href="#quickstart">Quick Start</a>
         </nav>
         <div class="header-actions">
@@ -65,17 +65,16 @@
           <div class="hero-grid">
             <div class="hero-copy">
               <h1>
-                Still QuickJS-NG.<br />
-                <span class="accent">V8 jitless-class</span> speed.<br />
-                QuickJS-class memory footprint.
+                QuickJS-Turbo<br />
+                <span class="accent">Interpreter benchmarks</span>
               </h1>
               <p class="hero-lead">
-                Performance &amp; developer experience across 8 targets — tracking QuickJS-NG <code>0.18.0</code> directly for ES standards.
+                The VM interprets QuickJS-NG <code>0.18.0</code> bytecode without a JIT. The <strong>turbo.4</strong> results compare each target with turbo.3 on the same host.
               </p>
 
               <div class="hero-cmd" id="hero-cmd">
                 <div class="hero-cmd-top">
-                  <div class="hero-cmd-tabs" id="hero-cmd-tabs" role="tablist" aria-label="One-line install or run"></div>
+                  <div class="hero-cmd-tabs" id="hero-cmd-tabs" role="tablist" aria-label="Run, debug or download an SDK"></div>
                   <div class="hero-cmd-meta">
                     <select id="hero-sdk-select" class="hero-sdk-select mono" aria-label="SDK target" hidden></select>
                     <a
@@ -96,7 +95,7 @@
               </div>
 
               <div class="hero-cta">
-                <a class="btn btn-primary" href="#platforms">Explore Benchmarks</a>
+                <a class="btn btn-primary" href="#platforms">Compare targets</a>
                 <a class="btn btn-secondary" href="#quickstart">Quick Start</a>
                 <a
                   id="hero-release-link"
@@ -110,12 +109,12 @@
             </div>
 
             <div class="panel-card hero-chart-card">
-              <div class="segmented-tabs" id="hero-metric-tabs" role="tablist" aria-label="Hero benchmark metric"></div>
+              <div class="segmented-tabs" id="hero-metric-tabs" role="tablist" aria-label="Linux benchmark metric"></div>
               <div class="panel-header compact">
                 <div>
-                  <h2 class="panel-title" id="hero-title">V8-v7 Whole Score</h2>
+                  <h2 class="panel-title" id="hero-title">V8-v7 score</h2>
                   <p class="panel-subtitle" id="hero-cohort">
-                    v0.18.0-turbo.3 · Linux x86-64 · Ryzen 3 3300X · CPU 2
+                    v0.18.0-turbo.4 · Linux x86-64 · Ryzen 3 3300X · CPU 2
                   </p>
                 </div>
                 <span class="badge" id="hero-badge">Higher is better</span>
@@ -125,11 +124,11 @@
                 <span id="hero-footnote">Median of four runs per engine.</span>
                 <a
                   id="hero-report-link"
-                  href="https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.3/BENCHMARK-turbo.3.md"
+                  href="https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.4/BENCHMARK-turbo.4.md"
                   target="_blank"
                   rel="noopener"
                   class="mono link-accent"
-                  >Receipts &amp; hashes ↗</a
+                  >Report and hashes ↗</a
                 >
               </div>
             </div>
@@ -138,12 +137,12 @@
           <div class="kpi-strip">
             <div class="kpi-card">
               <div class="kpi-value accent" id="kpi-node-v8">—</div>
-              <div class="kpi-title">V8-v7 vs Node --jitless</div>
+              <div class="kpi-title">V8-v7 score vs Node --jitless</div>
               <div class="kpi-label" id="kpi-node-scores"></div>
             </div>
             <div class="kpi-card">
               <div class="kpi-value" id="kpi-node-micro">—</div>
-              <div class="kpi-title">micro56 vs Node --jitless</div>
+              <div class="kpi-title">Micro 56 · Node time / Turbo time</div>
               <div class="kpi-label" id="kpi-node-micro-sub"></div>
             </div>
             <div class="kpi-card">
@@ -153,8 +152,8 @@
             </div>
             <div class="kpi-card">
               <div class="kpi-value green" id="kpi-compile-heap">—</div>
-              <div class="kpi-title">Bundle Compile Heap</div>
-              <div class="kpi-label" id="kpi-compile-sub">vs QuickJS-NG 0.17 · 0 RWX</div>
+              <div class="kpi-title">Largest heap decrease (3 bundles)</div>
+              <div class="kpi-label" id="kpi-compile-sub">Archive · turbo.9 vs NG 0.17</div>
             </div>
           </div>
         </div>
@@ -165,9 +164,9 @@
         <div class="container">
           <div class="section-row">
             <div class="section-head">
-              <div class="section-kicker">Eight-Platform Verification</div>
-              <h2>Release Benchmarks</h2>
-              <p>Same-hardware comparison against Node <code>--jitless</code>, Bellard QuickJS, and QuickJS-NG.</p>
+              <div class="section-kicker">December 19, 2026 · Eight targets</div>
+              <h2>Performance by target</h2>
+              <p>Each host ran both builds. Ratios above 1× favor Turbo. Positive C→JS deltas mean slower calls.</p>
             </div>
             <div
               class="segmented-tabs platform-tabs"
@@ -186,16 +185,16 @@
         <div class="container">
           <div class="section-row">
             <div class="section-head">
-              <div class="section-kicker">WebAssembly · WASM32_TURBO</div>
-              <h2>WebAssembly · wasm32</h2>
-              <p>Dedicated Wasm interpreter for Wasmtime, Node WASI, and browsers — zero runtime flags.</p>
+              <div class="section-kicker">WASM32_TURBO</div>
+              <h2>WebAssembly on WASI</h2>
+              <p>Node.js 24 and Wasmtime 48 ran one module with default flags. RSS includes the host. Linear memory counts guest pages.</p>
             </div>
             <div style="display:flex; gap:8px; align-items:center">
-              <button type="button" class="btn btn-primary btn-sm" id="wasm-open-tab">WASM Tab</button>
+              <button type="button" class="btn btn-primary btn-sm" id="wasm-open-tab">WASI results</button>
               <a
                 id="wasm-report-link"
                 class="btn btn-secondary btn-sm mono"
-                href="https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.3/wasm32-wasi.md"
+                href="https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.4/wasm32-wasi.md"
                 target="_blank"
                 rel="noopener"
                 >Report ↗</a
@@ -211,10 +210,10 @@
         <div class="container">
           <div class="section-row">
             <div class="section-head">
-              <div class="section-kicker">Real-World Ecosystem · Pure JS/TS Libraries</div>
-              <h2>Real-World JS · 100 npm Packages</h2>
+              <div class="section-kicker">JavaScript and TypeScript</div>
+              <h2>100 npm packages</h2>
               <p id="rw-subtitle">
-                100 pure-JS/TS npm libraries verified bit-for-bit against Node.js, plus 9 upstream test suites.
+                All 100 package digests matched Node.js. The nine upstream suites are from turbo.3.
               </p>
             </div>
             <div class="rw-controls">
@@ -222,12 +221,12 @@
                 class="segmented-tabs"
                 id="rw-peer-tabs"
                 role="tablist"
-                aria-label="Real-World peer comparison"
+                aria-label="npm100 reference engine"
               ></div>
               <a
                 id="rw-report-link"
                 class="btn btn-secondary btn-sm mono"
-                href="https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.3/realworld-npm100.md"
+                href="https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.4/realworld-npm100.md"
                 target="_blank"
                 rel="noopener"
                 >Report ↗</a
@@ -244,7 +243,7 @@
 
           <details class="compact-details rw-drawer" id="rw-drawer">
             <summary>
-              <span id="rw-drawer-title">All 100 Libraries &amp; 9 Upstream Test Suites</span>
+              <span id="rw-drawer-title">Package timings and upstream tests</span>
               <span class="mono details-hint" id="rw-drawer-hint">100 libraries · Expand ▾</span>
             </summary>
             <div class="details-body" id="rw-drawer-body"></div>
@@ -257,10 +256,10 @@
         <div class="container">
           <div class="section-row">
             <div class="section-head">
-              <div class="section-kicker">Compiler &amp; Source Footprint</div>
-              <h2>Whole-Bundle Compile Memory</h2>
+              <div class="section-kicker">Archive · v0.17.0-turbo.9</div>
+              <h2>Heap after compilation</h2>
               <p id="cm-subtitle">
-                Live heap retained right after compiling real JS bundles.
+                Retained heap after compiling each bundle and running <code>std.gc()</code>.
               </p>
             </div>
             <a
@@ -280,17 +279,17 @@
       <section class="section" id="history">
         <div class="container">
           <div class="section-head">
-            <div class="section-kicker">Release Trajectory</div>
-            <h2>Performance Across Releases</h2>
-            <p>Click any release to inspect Linux x86-64 benchmarks.</p>
+            <div class="section-kicker">Linux x86-64</div>
+            <h2>V8-v7 by build</h2>
+            <p>Turbo.3 and turbo.4 share a test session. Earlier builds ran separately.</p>
           </div>
 
           <div class="history-grid">
             <div class="panel-card">
               <div class="panel-header compact">
                 <div>
-                  <h3 class="panel-title">V8-v7 Score History</h3>
-                  <p class="panel-subtitle">Ryzen 3 3300X · GCC 13.3 · CPU 2 serial</p>
+                  <h3 class="panel-title">V8-v7 score</h3>
+                  <p class="panel-subtitle">Ryzen 3 3300X · GCC 13.3 · CPU 2</p>
                 </div>
                 <span class="badge badge-green" id="history-gain-badge"></span>
               </div>
@@ -306,40 +305,40 @@
       <section class="section" id="architecture">
         <div class="container">
           <div class="section-head">
-            <div class="section-kicker">Engine Design</div>
-            <h2>Built for Production Embedding</h2>
-            <p>Isolated in <code>vm/</code> over unmodified QuickJS-NG root files for fast upstream syncs.</p>
+            <div class="section-kicker">QuickJS-NG 0.18.0</div>
+            <h2>Interpreter and C API</h2>
+            <p>The <code>vm/</code> build verifies the upstream source hashes.</p>
           </div>
 
           <div class="feature-grid">
             <article class="feature-card">
-              <span class="feature-tag">01 · 0 RWX DEFAULT</span>
-              <h3>Strict W^X &amp; Full Unwind</h3>
-              <p>Native assembly register VMs with DWARF CFI, Win64 SEH, and CET-IBT.</p>
+              <span class="feature-tag">Native code</span>
+              <h3>Unwinding</h3>
+              <p>Native backends use DWARF CFI or Win64 SEH. Linux x86-64 also supports CET-IBT.</p>
               <div class="feature-metric">PIE/PIC · NX stack · 0 RWX</div>
             </article>
 
             <article class="feature-card">
-              <span class="feature-tag">02 · EXECUTION</span>
-              <h3>Register VM, CVM &amp; ICs</h3>
-              <p>Callee-saved register dispatch, native coroutines, and adaptive Property ICs.</p>
+              <span class="feature-tag">Execution</span>
+              <h3>Register frames</h3>
+              <p>Functions that pass stack and branch checks can run in assembly. Others run in C.</p>
               <div class="feature-metric" id="feature-regexp"></div>
             </article>
 
             <article class="feature-card">
-              <span class="feature-tag">03 · MEMORY</span>
-              <h3>Shared Source &amp; Hybrid GC</h3>
-              <p>Shared source slabs, generational cycle GC, and idle IC purging.</p>
+              <span class="feature-tag">Memory</span>
+              <h3>Object lifetime</h3>
+              <p>A generational collector handles cycles left by reference counting. Hosts can schedule GC between frames.</p>
               <div class="feature-metric" id="feature-memory"></div>
             </article>
 
             <article class="feature-card">
-              <span class="feature-tag">04 · DX &amp; UPSTREAM SYNC</span>
-              <h3>Drop-In ABI &amp; DevTools</h3>
-              <p>100% <code>quickjs.h</code> drop-in, built-in Chrome DevTools CDP, and clean upstream syncs.</p>
+              <span class="feature-tag">Embedding</span>
+              <h3>Debugging</h3>
+              <p>Build with <code>-DQJS_DEBUGGER=ON</code> to inspect scripts in Chrome DevTools.</p>
               <div class="feature-metric">
                 <a href="https://github.com/rowanellis-113/quickjs-turbo/actions/workflows/test262.yml" target="_blank" rel="noopener">
-                  8-Platform CI, Stability &amp; Test262 ↗
+                  Test262 runs ↗
                 </a>
               </div>
             </article>
@@ -347,25 +346,25 @@
 
           <details class="compact-details" id="abi-jit" style="margin-top: 16px">
             <summary>
-              <span>ABI Contract &amp; Proposed Opt-In Baseline JIT Roadmap (Not Shipped)</span>
+              <span>ABI details and baseline JIT proposal</span>
               <span class="mono details-hint">Expand ▾</span>
             </summary>
             <div class="details-body">
               <div class="two-col">
                 <div>
-                  <h4 class="details-heading">Shipping Two-Layer ABI</h4>
+                  <h4 class="details-heading">Current interpreter</h4>
                   <ul class="inspector-list">
-                    <li>Unmodified <span class="mono">quickjs.h</span> public C ABI and v29 bytecode (extended capture encoding for 255–65,535 groups).</li>
-                    <li>Callee-saved register-frame ABI with lazy Clean/Dirty safepoint publication.</li>
-                    <li>515 SHA-256 build receipts, DWARF CFI, Linux CET <span class="mono">endbr64</span>, and Win64 SEH.</li>
+                    <li>The <span class="mono">quickjs.h</span> ABI matches QuickJS-NG 0.18.0. RegExp literals with 255–65,535 captures need an updated v29 reader.</li>
+                    <li>Before calls, finalizers and GC safepoints, the VM writes the register state back to the frame.</li>
+                    <li>The build checks 515 source and ABI hashes. CET-enabled x86-64 builds use <span class="mono">endbr64</span> at indirect targets.</li>
                   </ul>
                 </div>
                 <div>
-                  <h4 class="details-heading">Proposed Opt-In Baseline JIT (Future Only)</h4>
+                  <h4 class="details-heading">Proposed baseline JIT</h4>
                   <ul class="inspector-list">
-                    <li>Direct <span class="mono">JSFunctionBytecode</span> → Copy-and-Patch stencils without an AST.</li>
-                    <li>Zero-bridge interop with native ASM VM, baked Property ICs, and Loop OSR.</li>
-                    <li>Strictly opt-in (<span class="mono">RW → RX</span> only); default remains <span class="mono">0 RWX</span> (no JIT required).</li>
+                    <li>Generate code from <span class="mono">JSFunctionBytecode</span> with copy-and-patch templates.</li>
+                    <li>Reuse native frames and property caches. Switch tiers at loop boundaries.</li>
+                    <li>Require opt-in. Change page permissions (<span class="mono">RW → RX</span>) to preserve <span class="mono">0 RWX</span>.</li>
                   </ul>
                   <a
                     id="abi-doc-link"
@@ -387,9 +386,9 @@
         <div class="container">
           <div class="section-row">
             <div class="section-head">
-              <div class="section-kicker">Embed in 30 Seconds</div>
-              <h2>Quick Start</h2>
-              <p>Zero changes to existing <code>quickjs.h</code> code.</p>
+              <div class="section-kicker">Build and integration</div>
+              <h2>Quick start</h2>
+              <p>Link <code>quickjs-turbo::qjs</code>. Include <code>quickjs.h</code> for the C API and <code>quickjs-turbo.h</code> for extensions.</p>
             </div>
             <div class="segmented-tabs" id="qs-tabs" role="tablist" aria-label="Quick start snippet"></div>
           </div>
@@ -413,12 +412,12 @@
         <div class="footer-links">
           <a href="https://github.com/rowanellis-113/quickjs-turbo" target="_blank" rel="noopener">Repository</a>
           <a id="footer-release-link" href="https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.4" target="_blank" rel="noopener">Release v0.18.0-turbo.4</a>
-          <a id="footer-audit-link" href="https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.3/AUDIT-SUMMARY-turbo.3.md" target="_blank" rel="noopener">Audit Summary</a>
+          <a id="footer-audit-link" href="https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.4/AUDIT-SUMMARY-turbo.4.md" target="_blank" rel="noopener">Audit Summary</a>
           <a href="https://github.com/rowanellis-113/quickjs-turbo/actions/workflows/test262.yml" target="_blank" rel="noopener">Test262 CI</a>
         </div>
       </div>
     </footer>
 
-    <script type="module" src="./app.js?v=20261217a"></script>
+    <script type="module" src="./app.js?v=20261219a"></script>
   </body>
 </html>

@@ -1,0 +1,193 @@
+{
+  "runtime": "wasmtime",
+  "cpu": 2,
+  "started_utc": "2026-12-19T09:52:07.579935+00:00",
+  "blocks": 6,
+  "binary_sha256": {
+    "turbo": "b62abc3dd0619748cb8956b776e2ba69fa1616d2aaa3596096e4e4c83da5661f",
+    "previous": "1f45f3ca4f2b9008320d8099a69e9d029926efb3df5eea365fb5f2f39b54147c"
+  },
+  "v8": [
+    {
+      "engine": "turbo",
+      "block": 1,
+      "score": 922.0,
+      "cases": {
+        "Richards": 357.0,
+        "DeltaBlue": 405.0,
+        "Crypto": 558.0,
+        "RayTrace": 978.0,
+        "EarleyBoyer": 1676.0,
+        "RegExp": 1264.0,
+        "Splay": 2971.0,
+        "NavierStokes": 1053.0
+      }
+    },
+    {
+      "engine": "previous",
+      "block": 1,
+      "score": 1039.0,
+      "cases": {
+        "Richards": 575.0,
+        "DeltaBlue": 641.0,
+        "Crypto": 598.0,
+        "RayTrace": 957.0,
+        "EarleyBoyer": 1624.0,
+        "RegExp": 1184.0,
+        "Splay": 2871.0,
+        "NavierStokes": 1166.0
+      }
+    },
+    {
+      "engine": "previous",
+      "block": 2,
+      "score": 1064.0,
+      "cases": {
+        "Richards": 582.0,
+        "DeltaBlue": 609.0,
+        "Crypto": 593.0,
+        "RayTrace": 1002.0,
+        "EarleyBoyer": 1689.0,
+        "RegExp": 1290.0,
+        "Splay": 3031.0,
+        "NavierStokes": 1183.0
+      }
+    },
+    {
+      "engine": "turbo",
+      "block": 2,
+      "score": 1034.0,
+      "cases": {
+        "Richards": 540.0,
+        "DeltaBlue": 616.0,
+        "Crypto": 567.0,
+        "RayTrace": 963.0,
+        "EarleyBoyer": 1697.0,
+        "RegExp": 1284.0,
+        "Splay": 3009.0,
+        "NavierStokes": 1097.0
+      }
+    },
+    {
+      "engine": "turbo",
+      "block": 3,
+      "score": 1030.0,
+      "cases": {
+        "Richards": 530.0,
+        "DeltaBlue": 620.0,
+        "Crypto": 564.0,
+        "RayTrace": 1005.0,
+        "EarleyBoyer": 1704.0,
+        "RegExp": 1269.0,
+        "Splay": 2944.0,
+        "NavierStokes": 1071.0
+      }
+    },
+    {
+      "engine": "previous",
+      "block": 3,
+      "score": 1030.0,
+      "cases": {
+        "Richards": 563.0,
+        "DeltaBlue": 608.0,
+        "Crypto": 591.0,
+        "RayTrace": 971.0,
+        "EarleyBoyer": 1696.0,
+        "RegExp": 1196.0,
+        "Splay": 2820.0,
+        "NavierStokes": 1130.0
+      }
+    },
+    {
+      "engine": "previous",
+      "block": 4,
+      "score": 1049.0,
+      "cases": {
+        "Richards": 559.0,
+        "DeltaBlue": 611.0,
+        "Crypto": 595.0,
+        "RayTrace": 974.0,
+        "EarleyBoyer": 1705.0,
+        "RegExp": 1258.0,
+        "Splay": 2934.0,
+        "NavierStokes": 1176.0
+      }
+    },
+    {
+      "engine": "turbo",
+      "block": 4,
+      "score": 1031.0,
+      "cases": {
+        "Richards": 549.0,
+        "DeltaBlue": 628.0,
+        "Crypto": 561.0,
+        "RayTrace": 976.0,
+        "EarleyBoyer": 1673.0,
+        "RegExp": 1264.0,
+        "Splay": 2983.0,
+        "NavierStokes": 1071.0
+      }
+    },
+    {
+      "engine": "turbo",
+      "block": 5,
+      "score": 1022.0,
+      "cases": {
+        "Richards": 537.0,
+        "DeltaBlue": 614.0,
+        "Crypto": 563.0,
+        "RayTrace": 943.0,
+        "EarleyBoyer": 1669.0,
+        "RegExp": 1275.0,
+        "Splay": 3012.0,
+        "NavierStokes": 1061.0
+      }
+    },
+    {
+      "engine": "previous",
+      "block": 5,
+      "score": 1035.0,
+      "cases": {
+        "Richards": 564.0,
+        "DeltaBlue": 581.0,
+        "Crypto": 586.0,
+        "RayTrace": 976.0,
+        "EarleyBoyer": 1714.0,
+        "RegExp": 1263.0,
+        "Splay": 2909.0,
+        "NavierStokes": 1118.0
+      }
+    },
+    {
+      "engine": "previous",
+      "block": 6,
+      "score": 1063.0,
+      "cases": {
+        "Richards": 568.0,
+        "DeltaBlue": 610.0,
+        "Crypto": 697.0,
+        "RayTrace": 958.0,
+        "EarleyBoyer": 1672.0,
+        "RegExp": 1226.0,
+        "Splay": 2923.0,
+        "NavierStokes": 1173.0
+      }
+    },
+    {
+      "engine": "turbo",
+      "block": 6,
+      "score": 1036.0,
+      "cases": {
+        "Richards": 551.0,
+        "DeltaBlue": 634.0,
+        "Crypto": 573.0,
+        "RayTrace": 970.0,
+        "EarleyBoyer": 1630.0,
+        "RegExp": 1415.0,
+        "Splay": 2825.0,
+        "NavierStokes": 1052.0
+      }
+    }
+  ],
+  "finished_utc": "2026-12-19T10:00:00.489487+00:00"
+}

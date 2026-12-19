@@ -129,7 +129,7 @@ target_link_libraries(your_app PRIVATE quickjs-turbo::qjs)
 
 For a desktop release SDK, set `<pregen-dir>` to `<sdk>/share/quickjs-turbo/pregen`. For the Android NDK SDK, use `<sdk>/pregen` with `ANDROID_ARM64`. Use the matching QuickJS-Turbo source revision. WASI requires a separate export from a `WASM32_TURBO` build.
 
-Linux x86-64 SDKs include two independently generated variants. CMake selects the one matching GCC's `__CET__` value (undefined or 0, and 3 for full protection). Keep the compiler's protection settings. For branch-only or return-only protection, export a bundle with the same flags as the offline target. All configurations sharing a build directory must use the same CET profile.
+Linux x86-64 SDKs for `turbo.4` include two independently generated variants. CMake selects the one matching GCC's `__CET__` value (undefined or 0, and 3 for full protection). Keep the compiler's protection settings. For branch-only or return-only protection, export a bundle with the same flags as the offline target. All configurations sharing a build directory must use the same CET profile.
 
 To create your own bundle, run the export command once on a machine with Python after a native build. Skip this step if you already have a matching SDK bundle.
 
@@ -154,6 +154,8 @@ python3 -B vm/ci/verify_test262.py --runner build/linux/run-test262 --name linux
   --threads 8 --output build/linux/test262-report.json
 ```
 
-The [turbo.4 candidate](https://github.com/rowanellis-113/quickjs-turbo/actions/runs/50228009209) ran 82,220 cases on each of seven configurations (Linux x86-64 and ARM64, macOS x86-64 and ARM64, Windows MSVC and MinGW, and `PORTABLE`). Each reported 39 known failures and one passing case on the upstream failure list. The cases match [turbo.3](https://github.com/rowanellis-113/quickjs-turbo/actions/runs/49968560935). See the [turbo.3 audit](../../benchmarks/turbo.3/AUDIT-SUMMARY-turbo.3.md) for the previous benchmark results.
+The [build at `47b2755e`](https://github.com/rowanellis-113/quickjs-turbo/actions/runs/50246543498) ran 82,220 cases on each of seven configurations (Linux x86-64 and ARM64, macOS x86-64 and ARM64, Windows MSVC and MinGW, and `PORTABLE`). Each reported 39 known failures and one passing case on the upstream failure list. The cases match [turbo.3](https://github.com/rowanellis-113/quickjs-turbo/actions/runs/49968560935). See the [turbo.3 audit](../../benchmarks/turbo.3/AUDIT-SUMMARY-turbo.3.md) for the previous benchmark results.
+
+The [turbo.4 measurement checks](../../benchmarks/turbo.4/AUDIT-SUMMARY-turbo.4.md) list the source revisions and test coverage for the [eight-platform comparison](../../benchmarks/turbo.4/BENCHMARK-turbo.4.md).
 
 Formatting setup and boundary checks: see [FORMAT.md](FORMAT.md).

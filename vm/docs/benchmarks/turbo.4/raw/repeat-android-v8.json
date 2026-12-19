@@ -1,0 +1,287 @@
+{
+  "revision": "faa017e4",
+  "previous": "60cf9195",
+  "started_utc": "2026-12-19T08:33:58.584686+00:00",
+  "cpu": 1,
+  "blocks": 8,
+  "binary_sha256": {
+    "android": "df8affe7c6421737bf4a7dc6717fb4dc08eaa2306b2d576cac503da779439f49",
+    "previous": "dc13f05e9a38be25daeb4aaea9bdf4f1044726184aab14509fd7ccc51ee98927"
+  },
+  "v8": [
+    {
+      "engine": "android",
+      "block": 1,
+      "elapsed_s": 34.77944306842983,
+      "rss_kib": 177348,
+      "score": 1315.9750886406202,
+      "cases": {
+        "Richards": 751.0,
+        "DeltaBlue": 771.0,
+        "Crypto": 851.0,
+        "RayTrace": 2136.0,
+        "EarleyBoyer": 1578.0,
+        "RegExp": 1393.0,
+        "Splay": 2734.0,
+        "NavierStokes": 1422.0
+      }
+    },
+    {
+      "engine": "previous",
+      "block": 1,
+      "elapsed_s": 34.790182169061154,
+      "rss_kib": 177376,
+      "score": 1314.0597466780932,
+      "cases": {
+        "Richards": 776.0,
+        "DeltaBlue": 773.0,
+        "Crypto": 843.0,
+        "RayTrace": 2138.0,
+        "EarleyBoyer": 1577.0,
+        "RegExp": 1409.0,
+        "Splay": 2621.0,
+        "NavierStokes": 1412.0
+      }
+    },
+    {
+      "engine": "previous",
+      "block": 2,
+      "elapsed_s": 34.69294159905985,
+      "rss_kib": 177320,
+      "score": 1323.0085900279291,
+      "cases": {
+        "Richards": 771.0,
+        "DeltaBlue": 776.0,
+        "Crypto": 851.0,
+        "RayTrace": 2167.0,
+        "EarleyBoyer": 1602.0,
+        "RegExp": 1405.0,
+        "Splay": 2645.0,
+        "NavierStokes": 1429.0
+      }
+    },
+    {
+      "engine": "android",
+      "block": 2,
+      "elapsed_s": 34.71905488008633,
+      "rss_kib": 177424,
+      "score": 1318.156244094857,
+      "cases": {
+        "Richards": 771.0,
+        "DeltaBlue": 776.0,
+        "Crypto": 843.0,
+        "RayTrace": 2151.0,
+        "EarleyBoyer": 1587.0,
+        "RegExp": 1391.0,
+        "Splay": 2667.0,
+        "NavierStokes": 1427.0
+      }
+    },
+    {
+      "engine": "android",
+      "block": 3,
+      "elapsed_s": 33.85780370282009,
+      "rss_kib": 177424,
+      "score": 1312.4218606156567,
+      "cases": {
+        "Richards": 755.0,
+        "DeltaBlue": 780.0,
+        "Crypto": 845.0,
+        "RayTrace": 2124.0,
+        "EarleyBoyer": 1593.0,
+        "RegExp": 1395.0,
+        "Splay": 2628.0,
+        "NavierStokes": 1426.0
+      }
+    },
+    {
+      "engine": "previous",
+      "block": 3,
+      "elapsed_s": 34.71205189311877,
+      "rss_kib": 177400,
+      "score": 1322.9811184785563,
+      "cases": {
+        "Richards": 761.0,
+        "DeltaBlue": 777.0,
+        "Crypto": 851.0,
+        "RayTrace": 2159.0,
+        "EarleyBoyer": 1601.0,
+        "RegExp": 1405.0,
+        "Splay": 2695.0,
+        "NavierStokes": 1425.0
+      }
+    },
+    {
+      "engine": "previous",
+      "block": 4,
+      "elapsed_s": 34.77469356311485,
+      "rss_kib": 177316,
+      "score": 1316.6216532130939,
+      "cases": {
+        "Richards": 752.0,
+        "DeltaBlue": 771.0,
+        "Crypto": 851.0,
+        "RayTrace": 2172.0,
+        "EarleyBoyer": 1565.0,
+        "RegExp": 1395.0,
+        "Splay": 2718.0,
+        "NavierStokes": 1420.0
+      }
+    },
+    {
+      "engine": "android",
+      "block": 4,
+      "elapsed_s": 34.773293120320886,
+      "rss_kib": 177336,
+      "score": 1316.0210060988657,
+      "cases": {
+        "Richards": 754.0,
+        "DeltaBlue": 772.0,
+        "Crypto": 847.0,
+        "RayTrace": 2109.0,
+        "EarleyBoyer": 1599.0,
+        "RegExp": 1393.0,
+        "Splay": 2728.0,
+        "NavierStokes": 1424.0
+      }
+    },
+    {
+      "engine": "android",
+      "block": 5,
+      "elapsed_s": 34.863560338970274,
+      "rss_kib": 177432,
+      "score": 1313.7371452627542,
+      "cases": {
+        "Richards": 750.0,
+        "DeltaBlue": 776.0,
+        "Crypto": 851.0,
+        "RayTrace": 2156.0,
+        "EarleyBoyer": 1590.0,
+        "RegExp": 1369.0,
+        "Splay": 2717.0,
+        "NavierStokes": 1405.0
+      }
+    },
+    {
+      "engine": "previous",
+      "block": 5,
+      "elapsed_s": 34.85670283669606,
+      "rss_kib": 177312,
+      "score": 1326.1601847679071,
+      "cases": {
+        "Richards": 776.0,
+        "DeltaBlue": 775.0,
+        "Crypto": 846.0,
+        "RayTrace": 2176.0,
+        "EarleyBoyer": 1605.0,
+        "RegExp": 1393.0,
+        "Splay": 2718.0,
+        "NavierStokes": 1422.0
+      }
+    },
+    {
+      "engine": "previous",
+      "block": 6,
+      "elapsed_s": 34.762491517234594,
+      "rss_kib": 177364,
+      "score": 1315.3536801377365,
+      "cases": {
+        "Richards": 776.0,
+        "DeltaBlue": 773.0,
+        "Crypto": 849.0,
+        "RayTrace": 2142.0,
+        "EarleyBoyer": 1539.0,
+        "RegExp": 1395.0,
+        "Splay": 2685.0,
+        "NavierStokes": 1425.0
+      }
+    },
+    {
+      "engine": "android",
+      "block": 6,
+      "elapsed_s": 34.98768948297948,
+      "rss_kib": 177316,
+      "score": 1314.4432492954315,
+      "cases": {
+        "Richards": 746.0,
+        "DeltaBlue": 777.0,
+        "Crypto": 846.0,
+        "RayTrace": 2169.0,
+        "EarleyBoyer": 1556.0,
+        "RegExp": 1385.0,
+        "Splay": 2732.0,
+        "NavierStokes": 1423.0
+      }
+    },
+    {
+      "engine": "android",
+      "block": 7,
+      "elapsed_s": 34.76441878499463,
+      "rss_kib": 177432,
+      "score": 1318.4309288970264,
+      "cases": {
+        "Richards": 773.0,
+        "DeltaBlue": 778.0,
+        "Crypto": 847.0,
+        "RayTrace": 2151.0,
+        "EarleyBoyer": 1565.0,
+        "RegExp": 1386.0,
+        "Splay": 2740.0,
+        "NavierStokes": 1402.0
+      }
+    },
+    {
+      "engine": "previous",
+      "block": 7,
+      "elapsed_s": 34.78156383568421,
+      "rss_kib": 177320,
+      "score": 1327.7917355558923,
+      "cases": {
+        "Richards": 772.0,
+        "DeltaBlue": 775.0,
+        "Crypto": 854.0,
+        "RayTrace": 2172.0,
+        "EarleyBoyer": 1615.0,
+        "RegExp": 1404.0,
+        "Splay": 2700.0,
+        "NavierStokes": 1422.0
+      }
+    },
+    {
+      "engine": "previous",
+      "block": 8,
+      "elapsed_s": 34.76965916994959,
+      "rss_kib": 177380,
+      "score": 1318.9275059710471,
+      "cases": {
+        "Richards": 771.0,
+        "DeltaBlue": 772.0,
+        "Crypto": 849.0,
+        "RayTrace": 2134.0,
+        "EarleyBoyer": 1590.0,
+        "RegExp": 1401.0,
+        "Splay": 2677.0,
+        "NavierStokes": 1424.0
+      }
+    },
+    {
+      "engine": "android",
+      "block": 8,
+      "elapsed_s": 34.896145215258,
+      "rss_kib": 177352,
+      "score": 1307.9637730195702,
+      "cases": {
+        "Richards": 755.0,
+        "DeltaBlue": 748.0,
+        "Crypto": 843.0,
+        "RayTrace": 2150.0,
+        "EarleyBoyer": 1584.0,
+        "RegExp": 1381.0,
+        "Splay": 2696.0,
+        "NavierStokes": 1419.0
+      }
+    }
+  ],
+  "v8_adapted_base_sha256": "5455372db33ca864c02384626b91f86010728a958288682c56cfba9c196daff6",
+  "finished_utc": "2026-12-19T08:43:14.410848+00:00"
+}

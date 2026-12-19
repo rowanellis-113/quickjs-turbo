@@ -1722,3 +1722,42 @@ pre {
     width: 100%;
   }
 }
+
+.call-comparison {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 18px;
+  margin-top: 16px;
+}
+
+.call-comparison a {
+  display: inline-block;
+  margin-top: 6px;
+  font-size: 13px;
+}
+
+.call-comparison dl {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+  margin: 0;
+}
+
+.call-comparison dt {
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.call-comparison dd {
+  margin: 4px 0 0;
+  font: 600 20px var(--font-mono);
+}
+
+@media (max-width: 640px) {
+  .call-comparison dl {
+    width: 100%;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

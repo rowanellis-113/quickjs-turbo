@@ -1,6 +1,6 @@
-# QuickJS-Turbo Performance & Landing Site (`perf-site`)
+# QuickJS-Turbo benchmarks (`perf-site`)
 
-Static, zero-build site for **QuickJS-Turbo** eight-platform release benchmarks, Linux x86-64 score history and engine architecture.
+The site reads static JSON files. Preview it from the repository root without a build step.
 
 ## Local Preview
 
@@ -9,14 +9,14 @@ python3 -m http.server 8080 --directory perf-site
 # Open http://localhost:8080
 ```
 
-## Updating Benchmark History for a New Release
+## Updating measurements
 
-Release measurements and version history live in [`data/benchmarks.json`](data/benchmarks.json).
+1. Keep `latestVersion` in [benchmarks.json](data/benchmarks.json) aligned with `vm/VERSION` and the published SDK. Set `benchmarkCohort` to the build under test. Label candidates and record each target’s commit.
+2. Use each report for its platform panel, C→JS timings, Linux charts and README tables. Record incomplete suites as `null`. Report alternate stack limits separately. End `versionHistory` with the two Linux builds from the same session.
+3. Use package medians for [realworld-npm100.json](data/realworld-npm100.json). Preserve version labels on archived tests.
+4. Check `#abi-jit` in [`index.html`](index.html) against [`vm/docs/architecture/common/ABI-AND-BASELINE-JIT.md`](../vm/docs/architecture/common/ABI-AND-BASELINE-JIT.md). Label the baseline JIT as a proposal.
 
-1. Record the new version in vm/VERSION. Keep one receipt per measured platform with the engine commit, SHA-256 digests, build options, workload hashes and raw runs. Run Turbo default, density, the previous release, stock NG, Bellard QuickJS and Node with --jitless in the same session on each platform.
-2. Update the eight platform panels, Linux hero cards, README tables and release report from the matching receipts. Include the pre-PR control when measured. Use null for an incomplete suite, and publish any alternate stack limit as a separate comparison.
-3. End versionHistory with the previous release and current Linux x86-64 release, both measured in the new session with their same-host peers. Preserve earlier dated measurements. Run python3 vm/ci/check_release_peers.py from the repository root before deploying.
-4. Keep the `#abi-jit` section in [`index.html`](index.html) synchronized with [`vm/docs/architecture/common/ABI-AND-BASELINE-JIT.md`](../vm/docs/architecture/common/ABI-AND-BASELINE-JIT.md), clearly distinguishing the shipping register-frame ABI from the proposed Baseline JIT roadmap.
+Regenerate the README charts with `python3 -B vm/ci/generate_readme_charts.py`. Run `python3 -B vm/ci/check_release_peers.py` to verify the tables and rendered panels.
 
 ## Deployment
 
