@@ -39,7 +39,7 @@
     "tools/arm64/vm/vm_source.py": "a404ef51dae5f14f15edc6cee4dc83d5e0c71b607f2e0a1db47591913c66152e",
     "tools/arm64/vm/value_flow.py": "e801dd4c80d8117e741a87cfa177a1aa7a525720ea864e53aad7087a093d22dd",
     "tools/arm64/vm/linear_return.py": "d347a03208785a711f930165d3f8fc77e7c005091d1aeb85febd8fdcca13a1ee",
-    "src/arm64/linux/abi/linear-return.json": "4e3f6da4d1d7c5216908782831724088415e04d7bdddeee08c608170a3db1c30"
+    "src/arm64/linux/abi/linear-return.json": "f613728f864aba373563c96666bc1763b4b9f591953928e9636720d28b35e0d4"
   },
   "scope": "Complete opcode-owned value flow and optional single-pass return; unchanged core C and private compiler input",
   "ABI": "Original measured operands and frame layout; no mirrored structs/offsets/new fields",

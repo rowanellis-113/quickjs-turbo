@@ -154,6 +154,11 @@ static QJS_FRAME_SLOW_HOST_CODE int js_linux_op_define_method(
         setter = sp[-1];
         flags |= JS_PROP_HAS_SET;
     }
+    if (!is_computed && op_flags == 0) {
+        ret = qjs_try_defer_method(ctx, sp[-2], atom, value);
+        if (ret != 0)
+            return ret;
+    }
     ret = js_method_set_properties(ctx, sp[-1], atom, flags, sp[-2 - (int)is_computed]);
     if (ret >= 0)
         ret = JS_DefineProperty(ctx, sp[-2 - (int)is_computed], atom, value, getter, setter, flags);

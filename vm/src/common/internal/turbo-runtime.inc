@@ -4,6 +4,7 @@
 #include "src/common/internal/interpreter-env.h"
 #include "src/common/internal/framework-fastpaths.inc"
 #include "src/common/wire/lazy-qbc.inc"
+#include "src/common/property/lazy-init.inc"
 #include "src/common/internal/hard-unwind.inc"
 
 #ifndef QJS_TURBO_FRAME_STATE_PTR

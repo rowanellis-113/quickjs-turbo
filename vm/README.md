@@ -28,6 +28,42 @@ Link `quickjs-turbo::qjs` with `add_subdirectory()` or the SDK. Host LTO setting
 
 [OPTIMIZATIONS.md](docs/architecture/common/OPTIMIZATIONS.md) · [HYBRID-GC.md](docs/architecture/common/HYBRID-GC.md) · [ABI-AND-BASELINE-JIT.md](docs/architecture/common/ABI-AND-BASELINE-JIT.md)
 
+### Loading precompiled modules
+
+Use bytecode only with trusted caches from a compatible build. The default module
+writer still emits standard QuickJS-NG bytecode. To store an unevaluated ES
+module with lazy function bodies, compile it with `JS_EVAL_TYPE_MODULE |
+JS_EVAL_FLAG_COMPILE_ONLY` and pass `QJS_WRITE_OBJ_LAZY_MODULE` to
+`QJS_WriteLazyBytecode`. The result uses QBC v3. Earlier readers reject it.
+Scripts and bundles of non-capturing functions keep their QBC v2 format.
+
+Install the module loader before reading. The image contains one module's
+linkage records and functions. Dependencies are resolved by name. Import
+attributes require a different loading path. Use `JS_ResolveModule` on the
+returned module before passing it to `JS_EvalFunction`. Drain pending jobs
+and check the evaluation promise, including for top-level `await`.
+
+| Reader | Image lifetime |
+|---|---|
+| `JS_ReadObject` with `JS_READ_OBJ_BYTECODE` | The runtime copies the QBC image. The caller can release its input immediately. |
+| `QJS_ReadLazyBytecode` | The runtime borrows the bytes until the release callback runs. Keep the image immutable until then. |
+
+Pass `QJS_READ_OBJ_LAZY_METHODS` to either reader when most class methods go
+unused. Eligible non-capturing methods are created on first property or
+descriptor access. First access costs more and can keep the image alive
+longer. The default creates method objects during evaluation. Both modes
+release the module entry after successful evaluation and retain live exports.
+
+When using `JS_WRITE_OBJ_SOURCE_OFFSETS`, register the matching source with
+`QJS_SetImmutableSource` before reading each image. Keep all registered
+source buffers alive until the runtime is destroyed. Registering new source
+does not redirect deferred functions from earlier images.
+
+For optional host APIs, `QJS_DefineLazyGlobal` installs an absent global as
+a data property. Its loader receives the property name. A successful lookup
+caches the value. If the loader throws, the next access retries. Deleting or
+replacing the property from the loader takes precedence over its return value.
+
 ### Realm and RegExp compatibility
 
 With the default `QJS_REALM_ISOLATION=ON`, Promise reaction jobs use their
