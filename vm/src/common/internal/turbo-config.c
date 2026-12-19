@@ -486,12 +486,25 @@ JS_EXTERN QJSGCIdleStatus QJS_RunGCIdle(JSRuntime *rt, uint64_t budget_us)
     return QJS_GC_IDLE_DONE;
 }
 
+JS_EXTERN int QJS_DefineLazyGlobal(JSContext *ctx, JSAtom atom, JSValueConst loader, int flags)
+{
+    (void)atom;
+    (void)loader;
+    (void)flags;
+    JS_ThrowTypeError(ctx, "lazy globals require the turbo core overlay");
+    return -1;
+}
+
 JS_EXTERN uint8_t *QJS_WriteLazyBytecode(JSContext *ctx, size_t *psize, JSValueConst obj, int flags)
 {
     if (psize)
         *psize = 0;
     if (!ctx)
         return NULL;
+    if (flags & QJS_WRITE_OBJ_LAZY_MODULE) {
+        JS_ThrowTypeError(ctx, "QBC modules require the turbo core overlay");
+        return NULL;
+    }
     return JS_WriteObject(ctx, psize, obj,
                           JS_WRITE_OBJ_BYTECODE |
                               (flags & (JS_WRITE_OBJ_STRIP_SOURCE | JS_WRITE_OBJ_STRIP_DEBUG |

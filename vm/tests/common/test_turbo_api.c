@@ -9525,6 +9525,267 @@ static void test_audit_2026_12_17_regressions(void)
     }
 }
 
+static void test_lazy_globals(void)
+{
+    JSRuntime *rt = JS_NewRuntime();
+    JSContext *ctx = JS_NewContext(rt);
+    JSValue loader =
+        eval_val(ctx,
+                 "(name => { globalThis.calls = (globalThis.calls || 0) + 1;"
+                 " if (name === 'Retry' && calls === 1) throw Error('retry');"
+                 " if (name === 'Loop') return Loop;"
+                 " if (name === 'Replace') { delete globalThis.Replace; globalThis.Replace = 42; }"
+                 " for (let i=0; i<64; ++i) globalThis['added'+i] = i;"
+                 " return {name}; })",
+                 "loader.js");
+    assert(JS_IsFunction(ctx, loader));
+    const char *names[] = {"Retry", "Loop", "Replace", "Deleted", "Unused"};
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+        JSAtom name = JS_NewAtom(ctx, names[i]);
+        assert(QJS_DefineLazyGlobal(ctx, name, loader, JS_PROP_CONFIGURABLE | JS_PROP_WRITABLE) ==
+               1);
+        assert(QJS_DefineLazyGlobal(ctx, name, loader, 0) == -1);
+        JS_FreeValue(ctx, JS_GetException(ctx));
+        JS_FreeAtom(ctx, name);
+    }
+    JS_FreeValue(ctx, loader);
+    JS_RunGC(rt);
+    assert(
+        eval_int32(
+            ctx,
+            "(() => {"
+            " if (!Reflect.ownKeys(globalThis).includes('Retry') || !Object.hasOwn(globalThis, 'Unused')"
+            "     || !delete globalThis.Deleted || 'Deleted' in globalThis || globalThis.calls) return 1;"
+            " try { void Retry; return 2; } catch(e) { if(e.message !== 'retry') return 3; }"
+            " const d = Object.getOwnPropertyDescriptor(globalThis, 'Retry');"
+            " if (d.value !== Retry || !d.configurable || d.enumerable || !d.writable ||"
+            "     Retry.name !== 'Retry' || calls !== 2) return 4;"
+            " try { void Loop; return 5; } catch(e) { if (!(e instanceof TypeError)) return 6; }"
+            " return Replace === 42 && globalThis.Replace === 42 ? 0 : 7;"
+            "})()",
+            "lazy-globals.js") == 0);
+    JS_FreeContext(ctx);
+    JS_RunGC(rt);
+    JS_FreeRuntime(rt);
+}
+
+static void check_qbc_reject(JSContext *ctx, const uint8_t *buf, size_t len)
+{
+    int releases = 0;
+    JSValue v = QJS_ReadLazyBytecode(ctx, buf, len, test_qlzy_release_cb, &releases, 0);
+    assert(JS_IsException(v) && releases == 1);
+    JS_FreeValue(ctx, JS_GetException(ctx));
+    v = JS_ReadObject(ctx, buf, len, JS_READ_OBJ_BYTECODE);
+    assert(JS_IsException(v));
+    JS_FreeValue(ctx, JS_GetException(ctx));
+}
+
+static void check_module_methods(JSContext *ctx, int deferred)
+{
+    JSRuntime *rt = JS_GetRuntime(ctx);
+    JSValue global = JS_GetGlobalObject(ctx);
+    JSValue cls = JS_GetPropertyStr(ctx, global, "Subject");
+    JSValue proto = JS_GetPropertyStr(ctx, cls, "prototype");
+    JSAtom key = JS_NewAtom(ctx, "method");
+    JS_RunGC(rt);
+    JSMemoryUsage before, after;
+    JS_ComputeMemoryUsage(rt, &before);
+    if (deferred) {
+        JS_SetMemoryLimit(rt, 1);
+        JSValue failed = JS_GetProperty(ctx, proto, key);
+        JS_SetMemoryLimit(rt, (size_t)-1);
+        assert(JS_IsException(failed));
+        JS_FreeValue(ctx, JS_GetException(ctx));
+    }
+    JSValue first = JS_GetProperty(ctx, proto, key);
+    JS_RunGC(rt);
+    JSValue again = JS_GetProperty(ctx, proto, key);
+    assert(JS_IsFunction(ctx, first) && JS_IsStrictEqual(ctx, first, again));
+    JS_ComputeMemoryUsage(rt, &after);
+    assert(after.js_func_count == before.js_func_count + deferred);
+    JS_FreeValue(ctx, first);
+    JS_FreeValue(ctx, again);
+    JS_FreeAtom(ctx, key);
+    JS_FreeValue(ctx, proto);
+    JS_FreeValue(ctx, cls);
+    JS_FreeValue(ctx, global);
+    assert(
+        eval_int32(
+            ctx,
+            "(() => { const p = Subject.prototype;"
+            " const d = Object.getOwnPropertyDescriptor(p,'method');"
+            " if (!d.configurable || !d.writable || d.enumerable || d.value !== p.method ||"
+            "     d.value.name !== 'method' || d.value.length !== 1 || new Subject().method(2) !== 42 ||"
+            "     !d.value.toString().includes('super.base')) return 1;"
+            " if (!delete p.drop || 'drop' in p || Subject.staticFn() !== 42 || p.capture() !== 42 ||"
+            "     p.computed() !== 5 || p.dup() !== 2 || p.getter !== 9) return 2;"
+            " p.replace = 42; Object.freeze(p);"
+            " return p.replace === 42 && p.frozen() === 4 &&"
+            "     !Object.getOwnPropertyDescriptor(p,'frozen').writable ? 0 : 3;"
+            "})()",
+            "methods.js") == 0);
+    JS_RunGC(rt);
+    JS_ComputeMemoryUsage(rt, &before);
+    assert(eval_int32(
+               ctx, "Peers.forEach(({prototype:p},i)=>{void p[i%2?'a':'b'];void p.a;void p.b;});0",
+               "layouts.js") == 0);
+    JS_RunGC(rt);
+    JS_ComputeMemoryUsage(rt, &after);
+    assert(after.shape_count <= before.shape_count + 1);
+    assert(
+        eval_int32(
+            ctx,
+            "(() => { const [a,b,c,d] = Peers.map(C=>C.prototype);"
+            " if (a.a === b.a || a.a() !== 1 || b.a() !== 3) return 1;"
+            " const read = p => p.b(); for (let i=0;i<100;i++) if (read(d)!==8) return 2;"
+            " a.b=()=>42; delete b.b; Object.freeze(c); d.extra=1;"
+            " return read(a)===42 && !('b' in b) && read(c)===6 && read(d)===8 && !('extra' in c) ? 0:3;"
+            "})()",
+            "mutations.js") == 0);
+}
+
+/* Even a module with no local bindings must retain its module identity. */
+static void check_module_completion(int reject)
+{
+    const char *source =
+        reject ? "export {}; await Promise.reject(42);" : "export {}; globalThis.loaded = 42;";
+    JSRuntime *rt = JS_NewRuntime();
+    JSContext *writer = JS_NewContext(rt);
+    JSContext *reader = JS_NewContext(rt);
+    size_t len = 0;
+    JSValue script =
+        JS_Eval(writer, "42", 2, "script.js", JS_EVAL_TYPE_GLOBAL | JS_EVAL_FLAG_COMPILE_ONLY);
+    assert(!QJS_WriteLazyBytecode(writer, &len, script, QJS_WRITE_OBJ_LAZY_MODULE));
+    JS_FreeValue(writer, JS_GetException(writer));
+    uint8_t *buf = QJS_WriteLazyBytecode(writer, &len, script, 0);
+    assert(buf && len > 32 && buf[4] == 2);
+    buf[11] |= 0x80;
+    check_qbc_reject(reader, buf, len);
+    js_free(writer, buf);
+    JS_FreeValue(writer, script);
+    JSValue mod = JS_Eval(writer, source, strlen(source), "empty.mjs",
+                          JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
+    assert(!JS_IsException(mod));
+    buf = QJS_WriteLazyBytecode(writer, &len, mod,
+                                QJS_WRITE_OBJ_LAZY_MODULE | JS_WRITE_OBJ_STRIP_DEBUG);
+    assert(buf);
+    JS_FreeValue(writer, mod);
+    JSValue entry = JS_ReadObject(reader, buf, len, JS_READ_OBJ_BYTECODE);
+    js_free(writer, buf);
+    JS_FreeContext(writer);
+    assert(JS_VALUE_GET_TAG(entry) == JS_TAG_MODULE && JS_ResolveModule(reader, entry) == 0);
+    JSValue result = JS_EvalFunction(reader, entry);
+    JSContext *job;
+    while (JS_IsJobPending(rt))
+        assert(JS_ExecutePendingJob(rt, &job) > 0);
+    if (reject) {
+        assert(JS_PromiseState(reader, result) == JS_PROMISE_REJECTED);
+        JSValue reason = JS_PromiseResult(reader, result);
+        assert(JS_VALUE_GET_TAG(reason) == JS_TAG_INT && JS_VALUE_GET_INT(reason) == 42);
+        JS_FreeValue(reader, reason);
+    } else {
+        assert(JS_PromiseState(reader, result) == JS_PROMISE_FULFILLED);
+        assert(eval_int32(reader, "loaded", "loaded.js") == 42);
+    }
+    JS_FreeValue(reader, result);
+    JS_FreeContext(reader);
+    JS_FreeRuntime(rt);
+}
+
+static void test_lazy_modules(void)
+{
+    check_module_completion(0);
+    check_module_completion(1);
+    static const char source[] =
+        "import {read} from './peer.mjs'; export {read} from './peer.mjs';"
+        "export let x = await Promise.resolve(41); export function inc(){++x;return read();}"
+        "class Base {base(){return 40;}}"
+        "globalThis.Subject=class extends Base {method(n){return super.base()+n;}"
+        " drop(){} replace(){} frozen(){return 4;} capture(){return x;}"
+        " static staticFn(){return 42;} ['computed'](){return 5;} dup(){return 1;}"
+        " dup(){return 2;} get getter(){return 9;} };"
+        "globalThis.Peers=[class{a(){return 1;} b(){return 2;}},"
+        " class{a(){return 3;} b(){return 4;}},class{a(){return 5;} b(){return 6;}},"
+        " class{a(){return 7;} b(){return 8;}}];";
+    TestMemModule deps[] = {
+        {"peer.mjs", "import {x} from './entry.mjs'; export function read(){return x;}"},
+        {NULL, NULL}};
+    JSRuntime *writer = JS_NewRuntime();
+    JSContext *wc = JS_NewContext(writer);
+    JS_SetModuleLoaderFunc(writer, NULL, hu_mem_module_loader, deps);
+    QJS_SetImmutableSource(writer, source, sizeof(source) - 1);
+    JSValue mod = JS_Eval(wc, source, sizeof(source) - 1, "entry.mjs",
+                          JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
+    assert(!JS_IsException(mod));
+    size_t len = 0;
+    const int flags = QJS_WRITE_OBJ_LAZY_MODULE | JS_WRITE_OBJ_SOURCE_OFFSETS;
+    assert(!QJS_WriteLazyBytecodeEntries(wc, &len, 1, &mod, NULL, flags) && len == 0);
+    JS_FreeValue(wc, JS_GetException(wc));
+    uint8_t *image = QJS_WriteLazyBytecode(wc, &len, mod, flags);
+    assert(image && len > 32 && memcmp(image, "QBC\0\3\0\0\0", 8) == 0);
+    JS_FreeValue(wc, mod);
+    JS_FreeContext(wc);
+    for (int mode = 0; mode < 4; ++mode) {
+        const int owned = mode & 1;
+        const int deferred = mode >> 1;
+        const int options = JS_READ_OBJ_BYTECODE | (deferred ? QJS_READ_OBJ_LAZY_METHODS : 0);
+        JSRuntime *rt = JS_NewRuntime();
+        JSContext *ctx = JS_NewContext(rt);
+        JS_SetModuleLoaderFunc(rt, NULL, hu_mem_module_loader, deps);
+        QJS_SetImmutableSource(rt, source, sizeof(source) - 1);
+        if (!mode) {
+            check_qbc_reject(ctx, image, 32);
+            image[4] = 2;
+            image[11] |= 0x80;
+            check_qbc_reject(ctx, image, len);
+            image[4] = 3;
+            check_qbc_reject(ctx, image, len);
+            image[11] &= 0x7f;
+            image[33] ^= 1;
+            check_qbc_reject(ctx, image, len);
+            image[33] ^= 1;
+        }
+        int releases = 0;
+        JSValue module =
+            owned ? JS_ReadObject(ctx, image, len, options)
+                  : QJS_ReadLazyBytecode(ctx, image, len, test_qlzy_release_cb, &releases, options);
+        assert(JS_VALUE_GET_TAG(module) == JS_TAG_MODULE);
+        QJS_SetImmutableSource(rt, "next", 4);
+        assert(JS_ResolveModule(ctx, module) == 0);
+        JSValue result = JS_EvalFunction(ctx, JS_DupValue(ctx, module));
+        JSContext *job;
+        while (JS_IsJobPending(rt))
+            assert(JS_ExecutePendingJob(rt, &job) > 0);
+        assert(JS_PromiseState(ctx, result) == JS_PROMISE_FULFILLED);
+        JS_FreeValue(ctx, result);
+        JSValue ns = JS_GetModuleNamespace(ctx, JS_VALUE_GET_PTR(module));
+        size_t invalid = 1;
+        assert(!QJS_WriteLazyBytecode(ctx, &invalid, module, flags) && !invalid);
+        JS_FreeValue(ctx, JS_GetException(ctx));
+        JS_FreeValue(ctx, module);
+        JS_RunGC(rt);
+        assert(releases == 0);
+        JSValue inc = JS_GetPropertyStr(ctx, ns, "inc");
+        JSValue answer = JS_Call(ctx, inc, JS_UNDEFINED, 0, NULL);
+        JSValue read = JS_GetPropertyStr(ctx, ns, "read");
+        JSValue current = JS_Call(ctx, read, JS_UNDEFINED, 0, NULL);
+        assert(JS_VALUE_GET_TAG(answer) == JS_TAG_INT && JS_VALUE_GET_INT(answer) == 42);
+        assert(JS_IsStrictEqual(ctx, answer, current));
+        JS_FreeValue(ctx, answer);
+        JS_FreeValue(ctx, current);
+        JS_FreeValue(ctx, read);
+        JS_FreeValue(ctx, inc);
+        JS_FreeValue(ctx, ns);
+        check_module_methods(ctx, deferred);
+        JS_FreeContext(ctx);
+        JS_RunGC(rt);
+        JS_FreeRuntime(rt);
+        assert(releases == !owned);
+    }
+    js_free_rt(writer, image);
+    JS_FreeRuntime(writer);
+}
+
 int main(int argc, char **argv)
 {
     const char *case_filter = NULL;
@@ -9583,6 +9844,8 @@ int main(int argc, char **argv)
         {"purge_reclaims_rt_fast_cache_slots", test_purge_reclaims_rt_fast_cache_slots},
         {"lazy_bytecode_roundtrip_and_execution", test_lazy_bytecode_roundtrip_and_execution},
         {"pr41_audit_regressions", test_pr41_audit_regressions},
+        {"lazy_globals", test_lazy_globals},
+        {"lazy_modules", test_lazy_modules},
         {"capsid_density_absorption", test_capsid_density_absorption},
         {"lazy_bytecode_bounded_atom_prealloc", test_lazy_bytecode_bounded_atom_prealloc},
         {"lazy_bytecode_multi_entry_and_error_stack",

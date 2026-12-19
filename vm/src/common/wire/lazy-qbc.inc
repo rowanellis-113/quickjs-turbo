@@ -1,4 +1,4 @@
-/* Unified QBC v2 (lazy mmap-friendly .qbc bytecode container) for QuickJS-Turbo.
+/* QBC v2 scripts/functions and QBC v3 modules for QuickJS-Turbo.
  * Included in the overlaid core TU via turbo-runtime.inc.
  * Keeps upstream quickjs-ng wire.c untouched and preserves all native VM ABI offsets. */
 
@@ -7,6 +7,9 @@
 #define QJS_QBC_MAGIC2 'C'
 #define QJS_QBC_MAGIC3 '\0'
 #define QJS_QBC_VERSION 2u
+#define QJS_QBC_MODULE_VERSION 3u
+#define QJS_QBC_IMAGE_FLAGS                                                                        \
+    (JS_WRITE_OBJ_STRIP_SOURCE | JS_WRITE_OBJ_STRIP_DEBUG | JS_WRITE_OBJ_SOURCE_OFFSETS)
 #define QJS_QBC_HEADER_SIZE 32u
 
 enum {
@@ -43,6 +46,8 @@ struct QJSLazyImage {
     uint8_t *materialized_bitmap;
     uint32_t funcs_materialized;
     uint32_t atoms_interned;
+    uint32_t module_root; /* UINT32_MAX for v2 scripts and function bundles. */
+    bool defer_methods;
 };
 
 typedef struct QJSLazyFuncState {
@@ -50,7 +55,10 @@ typedef struct QJSLazyFuncState {
     /* The payload pointer replaces the index only when byte_code_buf commits.
      * A materialized function retains its image only for borrowed pc2line. */
     union {
-        uint32_t func_id;
+        struct {
+            uint32_t func_id;
+            bool module_child;
+        } stub;
         void *payload;
     } u;
 } QJSLazyFuncState;
@@ -551,11 +559,37 @@ static const JSFunctionBytecode *qlzy_extract_bytecode(JSContext *ctx, JSValueCo
     return b;
 }
 
+/* Encode only the module linkage records, with their own standard atom table.
+ * The ordinary writer still includes the function. No private flags leak into it. */
+static int qlzy_write_descriptor(JSContext *ctx, DynBuf *out, JSValueConst module)
+{
+    BCWriterState state = {0};
+    state.ctx = ctx;
+    state.first_atom = JS_ATOM_END;
+    state.allow_bytecode = true;
+    js_dbuf_init(ctx, &state.dbuf);
+    int ret = JS_WriteModule(&state, module, false);
+    if (!ret && !dbuf_error(&state.dbuf))
+        ret = JS_WriteObjectAtoms(&state);
+    js_free(ctx, state.atom_to_idx);
+    js_free(ctx, state.idx_to_atom);
+    if (ret || dbuf_error(&state.dbuf) || state.dbuf.size < 5) {
+        dbuf_free(&state.dbuf);
+        if (!JS_HasException(ctx))
+            JS_ThrowOutOfMemory(ctx);
+        return -1;
+    }
+    *out = state.dbuf;
+    put_u32(out->buf + 1, bc_csum(out->buf + 5, out->size - 5));
+    return 0;
+}
+
 static uint8_t *qjs_qbc_write_lazy_entries(JSContext *ctx, size_t *psize, uint32_t entry_count,
                                            const JSValueConst *entries, uint32_t *out_func_ids,
-                                           int flags)
+                                           int flags, const JSModuleDef *module)
 {
     QJSLazyWriter w;
+    DynBuf descriptor = {0};
     DynBuf stub_pool, body_pool, atom_pool, out;
     uint32_t *stub_offs = NULL, *stub_lens = NULL, *body_offs = NULL, *body_lens = NULL;
     uint32_t *atom_offs = NULL;
@@ -570,9 +604,13 @@ static uint8_t *qjs_qbc_write_lazy_entries(JSContext *ctx, size_t *psize, uint32
         JS_ThrowTypeError(ctx, "QJS_WriteLazyBytecodeEntries requires at least one function");
         return NULL;
     }
-    for (uint32_t e = 0; e < entry_count; e++) {
-        if (!qlzy_extract_bytecode(ctx, entries[e]))
-            return NULL;
+
+    /* Reject invalid multi-entry input before publishing any function IDs. */
+    if (out_func_ids) {
+        for (uint32_t e = 0; e < entry_count; e++) {
+            if (!qlzy_extract_bytecode(ctx, entries[e]))
+                return NULL;
+        }
     }
 
     memset(&w, 0, sizeof(w));
@@ -589,7 +627,8 @@ static uint8_t *qjs_qbc_write_lazy_entries(JSContext *ctx, size_t *psize, uint32
 
     for (uint32_t e = 0; e < entry_count; e++) {
         uint32_t fid = 0;
-        const JSFunctionBytecode *eb = qlzy_extract_bytecode(ctx, entries[e]);
+        const JSFunctionBytecode *eb =
+            module ? JS_VALUE_GET_PTR(module->func_obj) : qlzy_extract_bytecode(ctx, entries[e]);
         if (!eb || qlzy_writer_add_func(&w, eb, &fid))
             goto fail;
         if (e == 0)
@@ -644,16 +683,19 @@ static uint8_t *qjs_qbc_write_lazy_entries(JSContext *ctx, size_t *psize, uint32
         }
     }
 
+    if (module && qlzy_write_descriptor(ctx, &descriptor, entries[0]))
+        goto fail;
+
     /* Compute final section offsets (fail-closed if total image exceeds 32-bit offset format):
-     * [Header 32B] [FuncDir 16*F] [AtomDir 4*A] [AtomPool] [StubPool] [BodyPool] */
-    uint64_t func_dir_off64 = QJS_QBC_HEADER_SIZE;
+     * [Header 32B] [v3 descriptor] [FuncDir 16*F] [AtomDir 4*A] [AtomPool] [StubPool] [BodyPool] */
+    uint64_t func_dir_off64 = QJS_QBC_HEADER_SIZE + (uint64_t)descriptor.size;
     uint64_t atom_dir_off64 = func_dir_off64 + (uint64_t)w.func_count * 16ull;
     uint64_t atom_pool_off64 = atom_dir_off64 + (uint64_t)w.idx_to_atom_count * 4ull;
     uint64_t stub_pool_off64 = atom_pool_off64 + (uint64_t)atom_pool.size;
     uint64_t body_pool_off64 = stub_pool_off64 + (uint64_t)stub_pool.size;
     if (unlikely(body_pool_off64 > (uint64_t)UINT32_MAX ||
                  (uint64_t)body_pool.size > (uint64_t)UINT32_MAX - body_pool_off64)) {
-        JS_ThrowRangeError(ctx, "QBC v2 image exceeds 4 GiB offset limit");
+        JS_ThrowRangeError(ctx, "QBC image exceeds 4 GiB offset limit");
         goto fail;
     }
     uint32_t func_dir_off = (uint32_t)func_dir_off64;
@@ -666,14 +708,15 @@ static uint8_t *qjs_qbc_write_lazy_entries(JSContext *ctx, size_t *psize, uint32
     qlzy_put_u8(&out, QJS_QBC_MAGIC1);
     qlzy_put_u8(&out, QJS_QBC_MAGIC2);
     qlzy_put_u8(&out, QJS_QBC_MAGIC3);
-    qlzy_put_u32(&out, QJS_QBC_VERSION);
-    qlzy_put_u32(&out, (uint32_t)(flags & (JS_WRITE_OBJ_STRIP_SOURCE | JS_WRITE_OBJ_STRIP_DEBUG |
-                                           JS_WRITE_OBJ_SOURCE_OFFSETS)));
+    qlzy_put_u32(&out, module ? QJS_QBC_MODULE_VERSION : QJS_QBC_VERSION);
+    qlzy_put_u32(&out, (uint32_t)(flags & QJS_QBC_IMAGE_FLAGS));
     qlzy_put_u32(&out, (uint32_t)w.idx_to_atom_count);
     qlzy_put_u32(&out, atom_dir_off);
     qlzy_put_u32(&out, (uint32_t)w.func_count);
     qlzy_put_u32(&out, func_dir_off);
     qlzy_put_u32(&out, root_id);
+    if (module)
+        dbuf_put(&out, descriptor.buf, descriptor.size);
 
     for (i = 0; i < w.func_count; i++) {
         qlzy_put_u32(&out, stub_pool_off + stub_offs[i]);
@@ -695,6 +738,7 @@ static uint8_t *qjs_qbc_write_lazy_entries(JSContext *ctx, size_t *psize, uint32
         dbuf_error(&out))
         goto fail;
 
+    js_free(ctx, descriptor.buf);
     js_free(ctx, w.atom_to_idx);
     js_free(ctx, w.idx_to_atom);
     js_free(ctx, w.funcs);
@@ -712,6 +756,7 @@ static uint8_t *qjs_qbc_write_lazy_entries(JSContext *ctx, size_t *psize, uint32
     return out.buf;
 
 fail:
+    js_free(ctx, descriptor.buf);
     js_free(ctx, w.atom_to_idx);
     js_free(ctx, w.idx_to_atom);
     js_free(ctx, w.funcs);
@@ -730,7 +775,27 @@ fail:
 static __maybe_unused uint8_t *qjs_qbc_write_lazy(JSContext *ctx, size_t *psize, JSValueConst obj,
                                                   int flags)
 {
-    return qjs_qbc_write_lazy_entries(ctx, psize, 1u, &obj, NULL, flags);
+    const JSModuleDef *module = NULL;
+    if (flags & QJS_WRITE_OBJ_LAZY_MODULE) {
+        if (psize)
+            *psize = 0;
+        if (!ctx)
+            return NULL;
+        if (JS_VALUE_GET_TAG(obj) == JS_TAG_MODULE)
+            module = JS_VALUE_GET_PTR(obj);
+        if (!module || JS_VALUE_GET_TAG(module->func_obj) != JS_TAG_FUNCTION_BYTECODE) {
+            JS_ThrowTypeError(ctx, "expected an unevaluated module");
+            return NULL;
+        }
+        /* The standard module descriptor cannot represent import attributes. */
+        for (int i = 0; i < module->req_module_entries_count; ++i) {
+            if (!JS_IsUndefined(module->req_module_entries[i].attributes)) {
+                JS_ThrowTypeError(ctx, "QBC modules do not support import attributes");
+                return NULL;
+            }
+        }
+    }
+    return qjs_qbc_write_lazy_entries(ctx, psize, 1u, &obj, NULL, flags, module);
 }
 
 /* ---------- Reader & Lazy Materializer ---------- */
@@ -1039,7 +1104,7 @@ static JSValue qlzy_create_stub(JSContext *ctx, QJSLazyImage *img, uint32_t func
     b->realm = JS_DupContext(ctx);
     b->lazy_state = st;
     st->image = img;
-    st->u.func_id = func_id;
+    st->u.stub.func_id = func_id;
     img->ref_count++;
     if (cv_count > 0)
         b->closure_var = (JSClosureVar *)((uint8_t *)b + cv_off);
@@ -1091,7 +1156,7 @@ static no_inline int qjs_lazy_materialize_func(JSContext *ctx, JSFunctionBytecod
         return -1;
     }
     QJSLazyImage *img = st->image;
-    uint32_t func_id = st->u.func_id;
+    uint32_t func_id = st->u.stub.func_id;
     const uint8_t *dir = img->buf + img->func_dir_off + (size_t)func_id * 16u;
     uint32_t stub_off = get_u32(dir + 0);
     uint32_t body_off = get_u32(dir + 8);
@@ -1270,6 +1335,12 @@ static no_inline int qjs_lazy_materialize_func(JSContext *ctx, JSFunctionBytecod
             JSValue child = qlzy_create_stub(ctx, img, child_id);
             if (JS_IsException(child))
                 goto fail;
+            /* Only the once-evaluated module's immediate children are eligible.
+             * Repeated class factories should keep sharing their existing bytecode. */
+            if (img->defer_methods && func_id == img->module_root) {
+                JSFunctionBytecode *entry = JS_VALUE_GET_PTR(child);
+                entry->lazy_state->u.stub.module_child = true;
+            }
             cpool[i] = child;
             break;
         }
@@ -1475,7 +1546,14 @@ JS_EXTERN uint8_t *QJS_WriteLazyBytecodeEntries(JSContext *ctx, size_t *psize, u
                                                 const JSValueConst *funcs, uint32_t *out_func_ids,
                                                 int flags)
 {
-    return qjs_qbc_write_lazy_entries(ctx, psize, count, funcs, out_func_ids, flags);
+    if (flags & QJS_WRITE_OBJ_LAZY_MODULE) {
+        if (psize)
+            *psize = 0;
+        if (ctx)
+            JS_ThrowTypeError(ctx, "modules require the single-entry writer");
+        return NULL;
+    }
+    return qjs_qbc_write_lazy_entries(ctx, psize, count, funcs, out_func_ids, flags, NULL);
 }
 
 JS_EXTERN QJSLazyImage *QJS_RetainLazyImage(JSContext *ctx, JSValueConst lazy_func)
@@ -1513,6 +1591,8 @@ JS_EXTERN JSValue QJS_NewLazyClosure(JSContext *ctx, QJSLazyImage *img, uint32_t
         return JS_EXCEPTION;
     if (unlikely(!img || img->rt != ctx->rt))
         return JS_ThrowTypeError(ctx, "invalid lazy bytecode image handle");
+    if (unlikely(func_id == img->module_root))
+        return JS_ThrowTypeError(ctx, "module entry requires module evaluation");
     JSValue bfunc = qlzy_create_stub(ctx, img, func_id);
     if (JS_IsException(bfunc))
         return JS_EXCEPTION;
@@ -1528,6 +1608,26 @@ static void qjs_qbc_free_owned_buf(void *opaque, const uint8_t *buf, size_t len)
 {
     (void)len;
     js_free_rt((JSRuntime *)opaque, (void *)buf);
+}
+
+static JSValue qlzy_read_module(JSContext *ctx, const uint8_t *buf, size_t len, JSValueConst root)
+{
+    BCReaderState state = {0};
+    JSValue result = JS_EXCEPTION;
+    uint8_t tag;
+    state.ctx = ctx;
+    state.ptr = state.buf_start = buf;
+    state.buf_end = buf + len;
+    state.first_atom = JS_ATOM_END;
+    state.allow_bytecode = true;
+    if (!JS_ReadObjectAtoms(&state) && !bc_get_u8(&state, &tag)) {
+        if (tag == BC_TAG_MODULE)
+            result = JS_ReadModule(&state, root);
+        else
+            JS_ThrowSyntaxError(ctx, "expected QBC module descriptor");
+    }
+    bc_reader_free(&state);
+    return result;
 }
 
 JS_EXTERN JSValue QJS_ReadLazyBytecode(JSContext *ctx, const uint8_t *buf, size_t buf_len,
@@ -1565,10 +1665,17 @@ JS_EXTERN JSValue QJS_ReadLazyBytecode(JSContext *ctx, const uint8_t *buf, size_
         return JS_ThrowSyntaxError(ctx, "invalid QBC bytecode magic");
     }
     uint32_t version = get_u32(buf + 4);
-    if (unlikely(version != QJS_QBC_VERSION)) {
+    bool module = version == QJS_QBC_MODULE_VERSION;
+    if (unlikely(!module && version != QJS_QBC_VERSION)) {
         if (release_fn)
             release_fn(opaque, buf, buf_len);
         return JS_ThrowSyntaxError(ctx, "unsupported QBC bytecode version %u", version);
+    }
+    /* A private v2 extension must never silently load as a script. */
+    if (unlikely(get_u32(buf + 8) & ~(uint32_t)QJS_QBC_IMAGE_FLAGS)) {
+        if (release_fn)
+            release_fn(opaque, buf, buf_len);
+        return JS_ThrowSyntaxError(ctx, "unsupported QBC image flags");
     }
     uint32_t atom_count = get_u32(buf + 12);
     uint32_t atom_dir_off = get_u32(buf + 16);
@@ -1577,10 +1684,12 @@ JS_EXTERN JSValue QJS_ReadLazyBytecode(JSContext *ctx, const uint8_t *buf, size_
     uint32_t root_func_id = get_u32(buf + 28);
 
     const uint64_t max_atoms = (uint64_t)(SIZE_MAX / sizeof(JSAtom));
-    if (unlikely(func_count == 0 || root_func_id >= func_count ||
-                 (uint64_t)atom_count > max_atoms ||
-                 (uint64_t)func_dir_off + (uint64_t)func_count * 16ull > (uint64_t)buf_len ||
-                 (uint64_t)atom_dir_off + (uint64_t)atom_count * 4ull > (uint64_t)buf_len)) {
+    if (unlikely(
+            func_count == 0 || root_func_id >= func_count ||
+            (module ? func_dir_off <= QJS_QBC_HEADER_SIZE : func_dir_off != QJS_QBC_HEADER_SIZE) ||
+            (uint64_t)atom_count > max_atoms ||
+            (uint64_t)func_dir_off + (uint64_t)func_count * 16ull > (uint64_t)buf_len ||
+            (uint64_t)atom_dir_off + (uint64_t)atom_count * 4ull > (uint64_t)buf_len)) {
         if (release_fn)
             release_fn(opaque, buf, buf_len);
         return JS_ThrowSyntaxError(ctx, "corrupt lazy bytecode directory");
@@ -1602,6 +1711,8 @@ JS_EXTERN JSValue QJS_ReadLazyBytecode(JSContext *ctx, const uint8_t *buf, size_
     img->atom_dir_off = atom_dir_off;
     img->func_count = func_count;
     img->func_dir_off = func_dir_off;
+    img->module_root = module ? root_func_id : UINT32_MAX;
+    img->defer_methods = module && (flags & QJS_READ_OBJ_LAZY_METHODS);
     /* Delayed children use the source registered when this image was read. */
     img->source_base = ctx->rt->ro_source_base;
     if (img->source_base)
@@ -1630,19 +1741,22 @@ JS_EXTERN JSValue QJS_ReadLazyBytecode(JSContext *ctx, const uint8_t *buf, size_
 
     JSValue root = qlzy_create_stub(ctx, img, root_func_id);
     if (!JS_IsException(root)) {
-        JSFunctionBytecode *rb = (JSFunctionBytecode *)JS_VALUE_GET_PTR(root);
-        if (unlikely(rb->closure_var_count != 0)) {
+        JSFunctionBytecode *rb = JS_VALUE_GET_PTR(root);
+        if (module) {
+            JSValue obj = qlzy_read_module(ctx, buf + QJS_QBC_HEADER_SIZE,
+                                           func_dir_off - QJS_QBC_HEADER_SIZE, root);
             JS_FreeValue(ctx, root);
-            if (ctx->rt->lazy_atoms_interned >= img->atoms_interned)
-                ctx->rt->lazy_atoms_interned -= img->atoms_interned;
-            qjs_lazy_image_release(ctx->rt, img);
-            return JS_ThrowSyntaxError(ctx, "lazy root function cannot capture outer locals");
+            root = obj;
+        } else if (unlikely(rb->closure_var_count != 0)) {
+            JS_FreeValue(ctx, root);
+            root = JS_ThrowSyntaxError(ctx, "lazy root function cannot capture outer locals");
         }
+    }
+    if (!JS_IsException(root)) {
         ctx->rt->lazy_funcs_total += func_count;
         ctx->rt->lazy_atoms_total += atom_count;
-    } else {
-        if (ctx->rt->lazy_atoms_interned >= img->atoms_interned)
-            ctx->rt->lazy_atoms_interned -= img->atoms_interned;
+    } else if (ctx->rt->lazy_atoms_interned >= img->atoms_interned) {
+        ctx->rt->lazy_atoms_interned -= img->atoms_interned;
     }
     /* Transfer sole ownership of img to the root stub (and future child stubs). */
     qjs_lazy_image_release(ctx->rt, img);

@@ -280,24 +280,42 @@ JS_EXTERN void QJS_SetGCFrameMode(JSRuntime *rt, int in_frame);
  * budget_us == 0: Unbounded quiescent idle sweep (drains all deferred frees + runs pending Full GC). */
 JS_EXTERN QJSGCIdleStatus QJS_RunGCIdle(JSRuntime *rt, uint64_t budget_us);
 
-/* Unified QBC v2 (lazy mmap-friendly .qbc bytecode container):
- * - Header magic 'Q','B','C','\0' + version=2 (disjoint from legacy .qbc single-byte BC_VERSION).
+/* Define an absent global as a deferred data property. The runtime retains the
+ * loader and calls it with the property name on first value/descriptor access.
+ * A thrown exception allows a retry. Deletion or replacement wins over a loader
+ * result. Pass only JS_PROP_C_W_E bits. Returns 1 on success, -1 on exception.
+ * Requires the Turbo core overlay. */
+JS_EXTERN int QJS_DefineLazyGlobal(JSContext *ctx, JSAtom atom, JSValueConst loader, int flags);
+
+/* QBC lazy bytecode containers:
+ * - Header magic 'Q','B','C','\0' + version 2 for scripts/functions or version 3 for modules.
  * - Functions and atoms stay in the mapped image until actually called/referenced.
  * - JS_WriteObject(..., JS_WRITE_OBJ_BYTECODE | QJS_WRITE_OBJ_LAZY) writes QBC v2 for compiled
  *   function bytecode while keeping default JS_WriteObject 100% QuickJS-NG wire-compatible.
- * - JS_ReadObject(..., JS_READ_OBJ_BYTECODE) transparently reads both legacy .qbc and QBC v2
- *   (making a runtime-owned copy of QBC v2 so callers may free buf immediately).
- * - QJS_ReadLazyBytecode() supports zero-copy mmap for QBC v2 AND transparently falls back to
+ * - JS_ReadObject(..., JS_READ_OBJ_BYTECODE) reads legacy .qbc and both QBC versions
+ *   (making a runtime-owned copy of QBC so callers may free buf immediately).
+ * - QJS_ReadLazyBytecode() borrows a QBC buffer until release_fn runs and falls back to
  *   JS_ReadObject() for legacy .qbc (invoking release_fn once).
  * - Scope: QBC v2 supports compiled classic scripts (JS_EVAL_TYPE_GLOBAL | JS_EVAL_FLAG_COMPILE_ONLY)
  *   and non-capturing bytecode closures (closure_var_count == 0). Top-level ES Modules
  *   (JS_TAG_MODULE from JS_EVAL_TYPE_MODULE) are not wrapped in QBC v2: QJS_WriteLazyBytecode*
- *   rejects JS_TAG_MODULE with TypeError, while JS_WriteObject(..., JS_WRITE_OBJ_BYTECODE |
+ *   rejects JS_TAG_MODULE by default, while JS_WriteObject(..., JS_WRITE_OBJ_BYTECODE |
  *   QJS_WRITE_OBJ_LAZY) transparently falls back to standard QuickJS-NG .qbc (BC_VERSION).
  * - Intended for trusted local compilation caches (same trust boundary as JS_ReadObject);
  *   Function.prototype.toString() source text is stripped unless written with
  *   JS_WRITE_OBJ_SOURCE_OFFSETS against a QJS_SetImmutableSource() mapping. */
 #define QJS_WRITE_OBJ_LAZY (1 << 16)
+
+/* Only for QJS_WriteLazyBytecode. Write one unevaluated JS_TAG_MODULE as QBC v3.
+ * Dependencies are resolved by the reader's module loader, not bundled. Import
+ * attributes are unsupported. Call JS_ResolveModule before JS_EvalFunction.
+ * QBC v2 readers reject v3. Use standard bytecode for older readers. */
+#define QJS_WRITE_OBJ_LAZY_MODULE (1 << 17)
+
+/* Opt in at read time with QJS_ReadLazyBytecode or JS_ReadObject. Only affects
+ * v3 modules. Trade first access time for less retained memory when many
+ * non-capturing class methods go unused. The image must stay alive until release. */
+#define QJS_READ_OBJ_LAZY_METHODS (1 << 16)
 
 typedef void QJSBufferReleaseFunc(void *opaque, const uint8_t *buf, size_t len);
 
@@ -310,7 +328,8 @@ typedef struct QJSLazyBytecodeStats {
 
 typedef struct QJSLazyImage QJSLazyImage;
 
-/* Serialize a compiled script or non-capturing bytecode closure into a QBC v2 buffer.
+/* Write a script or non-capturing closure as QBC v2, or a module as QBC v3
+ * with QJS_WRITE_OBJ_LAZY_MODULE. The latter requires the Turbo core overlay.
  * The returned buffer is allocated via the runtime allocator (js_malloc); caller owns it
  * and MUST release it with js_free(ctx, buf) / js_free_rt(rt, buf) (never libc free()). */
 JS_EXTERN uint8_t *QJS_WriteLazyBytecode(JSContext *ctx, size_t *psize, JSValueConst obj,

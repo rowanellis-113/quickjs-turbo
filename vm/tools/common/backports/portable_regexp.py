@@ -26,6 +26,28 @@ def apply_wire_source_offsets_and_inline_pc2line(body, preserve_lines=False):
     js_mallocz call count (3) for native own-bytecode verification.
     """
     edits = [
+        # QBC v3 reuses the standard module descriptor. Its entry lives in the
+        # function directory, never in a second copy of the bytecode tree.
+        (
+            "static int JS_WriteModule(BCWriterState *s, JSValueConst obj)",
+            "static int JS_WriteModule(BCWriterState *s, JSValueConst obj, bool with_function)",
+            "JS_WriteModule descriptor mode",
+        ),
+        (
+            "    if (JS_WriteObjectRec(s, m->func_obj))",
+            "    if (with_function && JS_WriteObjectRec(s, m->func_obj))",
+            "JS_WriteModule optional entry",
+        ),
+        (
+            "        if (JS_WriteModule(s, obj))",
+            "        if (JS_WriteModule(s, obj, true))",
+            "JS_WriteObjectRec standard module entry",
+        ),
+        (
+            "static JSValue JS_ReadModule(BCReaderState *s)",
+            "static JSValue JS_ReadModule(BCReaderState *s, JSValueConst lazy_root)",
+            "JS_ReadModule descriptor mode",
+        ),
         (
             "/* object list */\n",
             "/* object list */\n"
@@ -189,7 +211,7 @@ def apply_wire_source_offsets_and_inline_pc2line(body, preserve_lines=False):
             "        no_allow_bytecode:\n"
             '            return JS_ThrowSyntaxError(ctx, "no bytecode allowed");\n'
             "        }\n"
-            "        obj = JS_ReadModule(s);\n"
+            "        obj = JS_ReadModule(s, JS_UNDEFINED);\n"
             "        break;",
             "JS_ReadObjectRec enforce bc_pos on FUNCTION_BYTECODE and MODULE",
         ),
@@ -240,7 +262,9 @@ def apply_wire_source_offsets_and_inline_pc2line(body, preserve_lines=False):
             "    m->func_obj = JS_ReadObjectRec(s);\n"
             "    if (JS_IsException(m->func_obj))\n"
             "        goto fail;",
-            "    s->bc_pos = s->allow_bytecode ? 2u : 0u; m->func_obj = JS_ReadObjectRec(s);\n"
+            "    s->bc_pos = s->allow_bytecode ? 2u : 0u; "
+            'if (!JS_IsUndefined(lazy_root) && s->ptr != s->buf_end) { JS_ThrowSyntaxError(ctx, "trailing module descriptor data"); goto fail; } '
+            "m->func_obj = JS_IsUndefined(lazy_root) ? JS_ReadObjectRec(s) : js_dup(lazy_root);\n"
             '    if (JS_IsException(m->func_obj) || (unlikely(JS_VALUE_GET_TAG(m->func_obj) != JS_TAG_FUNCTION_BYTECODE) && (JS_ThrowSyntaxError(ctx, "invalid module function bytecode"), 1)))\n'
             "        goto fail;",
             "JS_ReadModule require JS_TAG_FUNCTION_BYTECODE func_obj",

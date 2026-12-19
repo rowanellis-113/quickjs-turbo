@@ -418,6 +418,16 @@ fixes.append(
     )
 )
 
+# The persistent-frame and debugger interpreters both derive their opcode
+# bodies from this loop. Install the class-method hook before either copy.
+_method_old = """                ret = js_method_set_properties(ctx, sp[-1], atom, flags, obj);
+                if (ret >= 0) {"""
+_method_new = """                ret = !is_computed && !(flags & JS_PROP_ENUMERABLE) && op_flags == OP_DEFINE_METHOD_METHOD ? qjs_try_defer_method(ctx, obj, atom, value) : 0;
+                if (!ret && (ret = js_method_set_properties(ctx, sp[-1], atom, flags, obj)) >= 0) {"""
+if patched.count(_method_old) != 1:
+    raise ValueError("define_method anchor changed")
+patched = patched.replace(_method_old, _method_new, 1)
+
 if args.coroutine_segments:
     from cvm_segments_c import core_overlay as coroutine_overlay
 
@@ -2876,6 +2886,46 @@ patched = patched.replace(arr_from_old, arr_from_new, 1)
 # Unified QBC v2 (lazy mmap .qbc) overlay hooks: tail fields (ABI-neutral) + materialize/free hooks.
 # Must run BEFORE debugger_overlay so JS_CallInternalDebug inherits qjs_lazy_materialize_func!
 _lazy_hooks = [
+    (
+        "\n\nstatic void js_autoinit_free(JSRuntime *rt, JSProperty *pr)",
+        '\n#include "src/common/property/lazy-init.h"\nstatic void js_autoinit_free(JSRuntime *rt, JSProperty *pr)',
+        "deferred property declarations",
+    ),
+    (
+        "    JS_FreeContext(js_autoinit_get_realm(pr));",
+        "    QJSPropertyInit *init = qjs_deferred_init(pr); if (init) qjs_free_deferred_init(rt, init); JS_FreeContext(js_autoinit_get_realm(pr));",
+        "deferred property release",
+    ),
+    (
+        "    mark_func(rt, &js_autoinit_get_realm(pr)->header);",
+        "    QJSPropertyInit *init = qjs_deferred_init(pr); if (init && init->kind == QJS_INIT_GLOBAL && init->u.loader) mark_func(rt, &init->u.loader->header); mark_func(rt, &js_autoinit_get_realm(pr)->header);",
+        "deferred loader GC traversal",
+    ),
+    (
+        "    switch ((uintptr_t)opaque) {\n    default:\n        abort();\n    case JS_BUILTIN_ARRAY_FROMASYNC:",
+        "    switch (((const QJSPropertyInit *)opaque)->kind) {\n    default:\n        abort();\n    case JS_BUILTIN_ARRAY_FROMASYNC:",
+        "typed bytecode initializer",
+    ),
+    (
+        "    JSAutoInitFunc *func;\n\n    if (js_shape_prepare_update(ctx, p, &prs))",
+        "    JSAutoInitFunc *func;\n    QJSPropertyInit *init = qjs_deferred_init(pr); if (init) return qjs_resolve_deferred_init(ctx, p, prop, pr, prs, init);\n    if (js_shape_prepare_update(ctx, p, &prs))",
+        "deferred property dispatch",
+    ),
+    (
+        "(void *)(uintptr_t)JS_BUILTIN_ARRAY_FROMASYNC,",
+        "&qjs_array_from_async_init,",
+        "typed builtin ARRAY_FROMASYNC",
+    ),
+    (
+        "(void *)(uintptr_t)JS_BUILTIN_ITERATOR_ZIP,",
+        "&qjs_iterator_zip_init,",
+        "typed builtin ITERATOR_ZIP",
+    ),
+    (
+        "(void *)(uintptr_t)JS_BUILTIN_ITERATOR_ZIP_KEYED,",
+        "&qjs_iterator_zip_keyed_init,",
+        "typed builtin ITERATOR_ZIP_KEYED",
+    ),
     (
         "} JSFunctionBytecode;",
         "struct QJSLazyFuncState *lazy_state; } JSFunctionBytecode;",
