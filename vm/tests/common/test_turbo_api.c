@@ -7041,12 +7041,95 @@ static void test_qlzy_release_cb(void *opaque, const uint8_t *buf, size_t len)
         (*called)++;
 }
 
+/* Re-serialization materializes the lazy body without running it. */
+static void check_lazy_regexp_rejection(JSContext *ctx, const uint8_t *buf, size_t len,
+                                        const char *reason)
+{
+    int released = 0;
+    JSValue root = QJS_ReadLazyBytecode(ctx, buf, len, test_qlzy_release_cb, &released, 0);
+    assert(!JS_IsException(root));
+    size_t size = 0;
+    uint8_t *copy = QJS_WriteLazyBytecode(ctx, &size, root, 0);
+    assert(copy == NULL && JS_HasException(ctx));
+    JSValue exc = JS_GetException(ctx);
+    const char *message = JS_ToCString(ctx, exc);
+    assert(message && strstr(message, reason));
+    JS_FreeCString(ctx, message);
+    JS_FreeValue(ctx, exc);
+    JS_FreeValue(ctx, root);
+    assert(released == 1);
+}
+
+static void test_lazy_regexp_constants(JSContext *ctx)
+{
+    /* Keep one valid regexp in the pool while checking a different slot. */
+    const char src[] = "[/aa/, /bb/]";
+    JSValue compiled = JS_Eval(ctx, src, sizeof(src) - 1, "regexp.js", JS_EVAL_FLAG_COMPILE_ONLY);
+    assert(!JS_IsException(compiled));
+    size_t len = 0;
+    uint8_t *buf = QJS_WriteLazyBytecode(ctx, &len, compiled,
+                                         JS_WRITE_OBJ_STRIP_DEBUG | JS_WRITE_OBJ_STRIP_SOURCE);
+    JS_FreeValue(ctx, compiled);
+    assert(buf);
+
+    /* Locate the short pattern and its bytecode by their writer-emitted tags. */
+    enum { CP_STRING = 6, CP_REGEXP_BC = 7 };
+    const uint8_t pattern[] = {CP_STRING, 2 << 1, 'b', 'b', CP_REGEXP_BC};
+    size_t pos = 0;
+    while (pos + sizeof(pattern) < len && memcmp(buf + pos, pattern, sizeof(pattern)) != 0)
+        pos++;
+    pos += sizeof(pattern);
+    assert(pos < len);
+    uint8_t size = buf[pos];
+    assert(size > 0 && size < 64);
+
+    buf[pos] = 0;
+    check_lazy_regexp_rejection(ctx, buf, len, "invalid lazy regexp bytecode length");
+
+    /* Preserve the bytes but give the slot the ordinary narrow string encoding. */
+    buf[pos - 1] = CP_STRING;
+    buf[pos] = (uint8_t)(size << 1);
+    check_lazy_regexp_rejection(ctx, buf, len, "invalid lazy regexp constant");
+
+    buf[pos - 1] = CP_REGEXP_BC;
+    buf[pos] = size;
+    JSValue root = JS_ReadObject(ctx, buf, len, JS_READ_OBJ_BYTECODE);
+    js_free(ctx, buf);
+    assert(!JS_IsException(root));
+    JSValue value = JS_EvalFunction(ctx, root);
+    assert(JS_IsArray(value));
+    JS_FreeValue(ctx, value);
+
+    /* Force OP_push_const rather than OP_push_const8 for the final regexp. */
+    char wide[4096] = "[";
+    size_t used = 1;
+    for (int i = 0; i < 260; i++) {
+        int n = snprintf(wide + used, sizeof(wide) - used, "'item%d',", i);
+        assert(n > 0 && (size_t)n < sizeof(wide) - used);
+        used += (size_t)n;
+    }
+    snprintf(wide + used, sizeof(wide) - used, "/end/][260].test('end')");
+    compiled = JS_Eval(ctx, wide, strlen(wide), "wide.js", JS_EVAL_FLAG_COMPILE_ONLY);
+    assert(!JS_IsException(compiled));
+    buf = QJS_WriteLazyBytecode(ctx, &len, compiled, 0);
+    JS_FreeValue(ctx, compiled);
+    assert(buf);
+    root = JS_ReadObject(ctx, buf, len, JS_READ_OBJ_BYTECODE);
+    js_free(ctx, buf);
+    assert(!JS_IsException(root));
+    value = JS_EvalFunction(ctx, root);
+    assert(JS_IsBool(value) && JS_ToBool(ctx, value) == 1);
+    JS_FreeValue(ctx, value);
+}
+
 static void test_lazy_bytecode_roundtrip_and_execution(void)
 {
     JSRuntime *rt = JS_NewRuntime();
     assert(rt != NULL);
     JSContext *ctx = JS_NewContext(rt);
     assert(ctx != NULL);
+
+    test_lazy_regexp_constants(ctx);
 
     const char *src = "(function() {\n"
                       "  function deadColdHelper(x) { return x * 999 + 'never_called'; }\n"
