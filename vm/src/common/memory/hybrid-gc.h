@@ -51,13 +51,20 @@ _Static_assert(offsetof(JSMallocBlockHeader, user_data) == 8 &&
 #define QJS_ASAN_UNPOISON_REGION(addr, size) ((void)(addr), (void)(size))
 #endif
 
+#if defined(__GNUC__) || defined(__clang__)
+#define QJS_HYBRID_HOT __attribute__((hot))
+#else
+#define QJS_HYBRID_HOT
+#endif
+
 static void js_hybrid_gc_init(JSRuntime *rt, const JSMallocFunctions *mf);
 static void js_hybrid_on_free_runtime(JSRuntime *rt);
 static void js_hybrid_on_set_memory_limit(JSRuntime *rt);
 static void js_hybrid_unlink_boundary(JSRuntime *rt);
 static void js_hybrid_run_full_gc(JSRuntime *rt);
 static no_inline void js_hybrid_trigger_gc_slow(JSRuntime *rt);
-static no_inline void js_hybrid_free_object_root(JSRuntime *rt, JSGCObjectHeader *root);
+static no_inline QJS_HYBRID_HOT void js_hybrid_free_object_root(JSRuntime *rt,
+                                                                JSGCObjectHeader *root);
 static uint32_t js_hybrid_drain_deferred_free(JSRuntime *rt, uint32_t max_steps);
 static int js_hybrid_run_gc_idle(JSRuntime *rt, uint64_t budget_us);
 static void js_hybrid_compute_deferred_memory_usage(JSRuntime *rt, JSMemoryUsage *s, void *hp_void);

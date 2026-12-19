@@ -133,6 +133,40 @@ for (let n = 0; n < 32; n++) {
   check(pair[0]() === null, "mutable cell after GC");
   pair = null;
 }
+// A frame slot must be reusable after the last transient closure drops it.
+// Later closures must still share writes and survive the end of the frame.
+function invokeOnce(fn) {
+  return fn();
+}
+function rebindAfterRelease(arg) {
+  let local = { n: 0 };
+  for (let i = 0; i < 12; ++i) {
+    check(invokeOnce(() => ++arg) === i + 1, "rebind argument");
+    check(invokeOnce(() => ++local.n) === i + 1, "rebind local");
+  }
+  let read = () => arg + local.n;
+  let update = () => ++arg + ++local.n;
+  collect();
+  check(read() === 24 && update() === 26, "open shared cells");
+  return [read, update];
+}
+for (let i = 0; i < 8; ++i) {
+  let [read, update] = rebindAfterRelease(0);
+  collect();
+  check(read() === 26 && update() === 28 && read() === 28, "detached shared cells");
+}
+// A suspended frame still owns its captured argument after the callback dies.
+function* suspendAndRebind(arg) {
+  yield () => ++arg;
+  return () => ++arg;
+}
+{
+  const iter = suspendAndRebind(0);
+  check(invokeOnce(iter.next().value) === 1, "suspended argument");
+  collect();
+  const next = iter.next();
+  check(next.done && next.value() === 2, "rebind after resume");
+}
 // Exercise both sides of the 256-byte object-plus-vector allocation bound.
 for (const count of [0, 1, 22, 23, 40]) {
   const declarations = Array.from({ length: count }, (_, i) => `let v${i} = {n: ${i}};`).join("");
