@@ -1,6 +1,6 @@
 # Non-macOS benchmarks for the turbo.4 candidate
 
-December 19, 2026 · `faa017e4` vs. `60cf9195` · [Candidate](https://github.com/rowanellis-113/quickjs-turbo/commit/faa017e4d304f9d0a30d61d7fa20142540407cec) · [Turbo.3 archive](../turbo.3/BENCHMARK-turbo.3.md) · [Summary CSV](summary.csv) · [Case comparisons](comparison-by-case.csv) · [C→JS CSV](calls.csv) · [Summary JSON](summary.json)
+December 19, 2026 · `faa017e4` vs. `60cf9195` · [Candidate](https://github.com/rowanellis-113/quickjs-turbo/commit/faa017e4d304f9d0a30d61d7fa20142540407cec) · [Turbo.3 archive](../turbo.3/BENCHMARK-turbo.3.md) · [Version comparison](comparison.csv) · [Case repeats](repeats-by-case.csv) · [Summary CSV](summary.csv) · [Case comparisons](comparison-by-case.csv) · [C→JS CSV](calls.csv) · [Summary JSON](summary.json)
 
 These measurements cover six targets. The WASI module ran under two hosts. The candidate includes the changes through [#57](https://github.com/rowanellis-113/quickjs-turbo/pull/57). Each target reran the archived turbo.3 build on the same machine. The binary hashes match the turbo.3 records. This snapshot excludes macOS.
 
