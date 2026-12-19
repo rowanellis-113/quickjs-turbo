@@ -8,6 +8,32 @@ import subprocess
 import tempfile
 
 
+def check_overlay_defaults(cmake, root, directory):
+    script = directory / "overlay.cmake"
+    script.write_text(
+        "cmake_minimum_required(VERSION 3.20)\n"
+        f'include("{(root / "cmake/common/Backports.cmake").as_posix()}")\n',
+        encoding="utf-8",
+    )
+    # Each script invocation starts with a fresh cache. An explicit conflict must still fail.
+    for options, error in [
+        ([], None),
+        (["-DQJS_PROPERTY_IC=ON"], "Property IC requires"),
+        (["-DQJS_BACKPORT_PORTABLE_REGEXP=ON"], "Portable RegExp compatibility requires"),
+        (["-DQJS_TURBO_COROUTINE_SEGMENTS=ON"], "Coroutine segments require"),
+    ]:
+        result = subprocess.run(
+            [cmake, "-DQJS_ENABLE_TURBO_CORE_OVERLAY=OFF", *options, "-P", str(script)],
+            cwd=directory,
+            capture_output=True,
+            text=True,
+        )
+        if error is None:
+            result.check_returncode()
+        elif result.returncode == 0 or error not in result.stderr:
+            raise AssertionError((options, result.stderr))
+
+
 def check_pregen_realm(cmake, root, directory):
     bundle = directory / "bundles" / "test"
     bundle.mkdir(parents=True)
@@ -191,6 +217,7 @@ def main():
     current = "QJS_INTERP_FRAME_DIAGNOSTICS"
     with tempfile.TemporaryDirectory(prefix="interpreter-options-") as directory:
         cwd = Path(directory)
+        check_overlay_defaults(args.cmake, root, cwd)
         check_pregen_realm(args.cmake, root, cwd)
         check_pregen_debug_build(args.cmake, root, cwd)
         script = cwd / "options.cmake"

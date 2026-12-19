@@ -82,7 +82,6 @@ ctest --test-dir build/win-x86_64 --output-on-failure
 ```
 
 - MSVC defaults to `/MD`; pass `-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded` for static CRT `/MT` (`vm/ci/verify_pe_imports.py` checks `KERNEL32.dll`-only PE imports).
-- Pass `-DQJS_DEFAULT_EXPERIMENT_ALLOCATOR=256` (or `512` on Linux) when embedding into hosts that do not set `QJS_EXPERIMENT_ALLOCATOR` in the process environment.
 
 ### Portable C Fallback (`PORTABLE`)
 
@@ -91,6 +90,11 @@ cmake -S vm -B build/portable -G Ninja -DCMAKE_BUILD_TYPE=Release -DQJS_FRAME_BA
 cmake --build build/portable --parallel
 ctest --test-dir build/portable --output-on-failure
 ```
+
+To build without the Turbo core overlay, add `-DQJS_ENABLE_TURBO_CORE_OVERLAY=OFF` to the
+portable configure command above. In a fresh build directory, the property IC, portable RegExp
+backport and coroutine segments then default to off. If you reuse a build directory, CMake keeps
+the cached settings and rejects any of these options that are still on.
 
 ### WebAssembly `wasm32` (`WASM32_TURBO`)
 
