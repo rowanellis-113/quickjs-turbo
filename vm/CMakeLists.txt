@@ -586,8 +586,10 @@ if(QJS_ENABLE_INTERP_FRAME)
         include(cmake/arm64/macos/Interpreter.cmake)
         add_library(qjs-core OBJECT "${qjs_arm_vm_core}")
         target_compile_definitions(
-            qjs-core PRIVATE QJS_INTERP_FRAME_LINUX QJS_INTERP_FRAME_INTERNAL_ENTRY
-                             QJS_INTERP_FRAME_REGISTER_ABI QJS_LINUX_REGISTER_FOUNDATION)
+            qjs-core
+            PRIVATE QJS_INTERP_FRAME_LINUX QJS_INTERP_FRAME_INTERNAL_ENTRY
+                    QJS_INTERP_FRAME_REGISTER_ABI QJS_LINUX_REGISTER_FOUNDATION
+                    QJS_MACOS_ARM64_SPREAD_PREFIX)
         target_include_directories(
             qjs-core BEFORE PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated/backports"
                                     "${qjs_arm_vm_dir}")
