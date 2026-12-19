@@ -769,9 +769,8 @@ static void qjs_lazy_free_func(JSRuntime *rt, JSFunctionBytecode *b)
     QJSLazyFuncState *st = b->lazy_state;
     if (!st)
         return;
-    if (qjs_lazy_pc2line_is_borrowed(b) ||
-        (b->pc2line_buf && b->byte_code_buf &&
-         b->pc2line_buf + b->pc2line_len == b->byte_code_buf)) {
+    if (qjs_lazy_pc2line_is_borrowed(b) || (b->pc2line_buf && b->byte_code_buf &&
+                                            b->pc2line_buf + b->pc2line_len == b->byte_code_buf)) {
         b->pc2line_buf = NULL;
         b->pc2line_len = 0;
     }
@@ -1071,7 +1070,8 @@ static JSValue qlzy_create_stub(JSContext *ctx, QJSLazyImage *img, uint32_t func
             JS_FreeValue(ctx, obj);
             return JS_ThrowSyntaxError(ctx, "invalid lazy immutable source offset");
         }
-        if ((size_t)src_off > img->source_len || (size_t)src_len > img->source_len - (size_t)src_off) {
+        if ((size_t)src_off > img->source_len ||
+            (size_t)src_len > img->source_len - (size_t)src_off) {
             JS_FreeValue(ctx, obj);
             return JS_ThrowSyntaxError(ctx, "lazy immutable source offset out of range");
         }
