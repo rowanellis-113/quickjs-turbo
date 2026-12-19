@@ -243,9 +243,35 @@ static void qlzy_writer_put_string(DynBuf *db, JSString *p)
     }
 }
 
+/* The compiler emits the regexp bytecode constant immediately before OP_regexp. */
+static uint32_t qlzy_const_index(const uint8_t *pc)
+{
+    if (pc && *pc == OP_push_const)
+        return get_u32(pc + 1);
+    if (pc && *pc == OP_push_const8)
+        return pc[1];
+    return UINT32_MAX;
+}
+
+static int qlzy_mark_regexp_slot(JSContext *ctx, uint8_t **mask, uint32_t count, uint32_t index)
+{
+    if (!*mask) {
+        *mask = js_mallocz(ctx, ((size_t)count + 7) / 8);
+        if (!*mask)
+            return -1;
+    }
+    (*mask)[index >> 3] |= (uint8_t)(1u << (index & 7));
+    return 0;
+}
+
+static bool qlzy_is_regexp_slot(const uint8_t *mask, uint32_t index)
+{
+    return mask && (mask[index >> 3] & (1u << (index & 7)));
+}
+
 static int qlzy_detect_regexp_cpool(JSContext *ctx, const JSFunctionBytecode *b, uint8_t **pmask)
 {
-    uint32_t last_const = UINT32_MAX;
+    const uint8_t *previous = NULL;
     int pos = 0;
     *pmask = NULL;
     if (b->cpool_count == 0)
@@ -257,21 +283,16 @@ static int qlzy_detect_regexp_cpool(JSContext *ctx, const JSFunctionBytecode *b,
         if (len <= 0 || len > b->byte_code_len - pos)
             goto bad;
         if (op == OP_regexp) {
+            uint32_t last_const = qlzy_const_index(previous);
             if (last_const >= (uint32_t)b->cpool_count)
                 goto bad;
             JSValueConst val = b->cpool[last_const];
             if (JS_VALUE_GET_TAG(val) != JS_TAG_STRING || JS_VALUE_GET_STRING(val)->is_wide_char)
                 goto bad;
-            if (!*pmask) {
-                *pmask = js_mallocz(ctx, (size_t)b->cpool_count);
-                if (!*pmask)
-                    return -1;
-            }
-            (*pmask)[last_const] = 1;
+            if (qlzy_mark_regexp_slot(ctx, pmask, b->cpool_count, last_const))
+                return -1;
         }
-        last_const = (op == OP_push_const)    ? get_u32(pc + 1)
-                     : (op == OP_push_const8) ? pc[1]
-                                              : UINT32_MAX;
+        previous = pc;
         pos += len;
     }
     return 0;
@@ -409,7 +430,7 @@ static int qlzy_write_one_func(QJSLazyWriter *w, const JSFunctionBytecode *b, Dy
         }
         case JS_TAG_STRING: {
             JSString *sp = JS_VALUE_GET_STRING(val);
-            if (re_mask && re_mask[i]) {
+            if (qlzy_is_regexp_slot(re_mask, i)) {
                 qlzy_put_u8(body_db, QLZY_CP_REGEXP_BC);
                 qlzy_put_leb128(body_db, sp->len);
                 if (sp->len) {
@@ -1139,6 +1160,8 @@ static no_inline int qjs_lazy_materialize_func(JSContext *ctx, JSFunctionBytecod
     JSValue *cpool = cpool_count ? (JSValue *)(payload + cpool_off) : NULL;
     JSVarDef *vardefs = local_count ? (JSVarDef *)(payload + vardefs_off) : NULL;
     uint8_t *bc_buf = payload + bc_off;
+    /* Ordinary strings and validated regexp bytecode both become JS_TAG_STRING. */
+    uint8_t *regexp_slots = NULL;
     uint8_t *inline_pc2line = payload_pc2line_len ? (bc_buf - payload_pc2line_len) : NULL;
     uint32_t i;
 
@@ -1211,7 +1234,7 @@ static no_inline int qjs_lazy_materialize_func(JSContext *ctx, JSFunctionBytecod
         }
         case QLZY_CP_REGEXP_BC: {
             uint32_t rlen;
-            if (qlzy_get_leb128(&c, &rlen) || rlen > (uint32_t)JS_STRING_LEN_MAX ||
+            if (qlzy_get_leb128(&c, &rlen) || rlen == 0 || rlen > (uint32_t)JS_STRING_LEN_MAX ||
                 (size_t)(c.end - c.ptr) < (size_t)rlen) {
                 JS_ThrowSyntaxError(ctx, "invalid lazy regexp bytecode length");
                 goto fail;
@@ -1219,21 +1242,21 @@ static no_inline int qjs_lazy_materialize_func(JSContext *ctx, JSFunctionBytecod
             JSString *sp = js_alloc_string(ctx, (int)rlen, 0);
             if (!sp)
                 goto fail;
-            if (rlen > 0) {
-                memcpy(str8(sp), c.ptr, rlen);
-                c.ptr += rlen;
-            }
+            memcpy(str8(sp), c.ptr, rlen);
+            c.ptr += rlen;
             str8(sp)[rlen] = '\0';
 #ifdef QJS_USE_TURBO_REGEXP
-            if (rlen && lre_prepare_bytecode(str8(sp), rlen, true)) {
+            if (lre_prepare_bytecode(str8(sp), rlen, true)) {
 #else
-            if (rlen && lre_check_bytecode((const uint8_t *)str8(sp), (int)rlen)) {
+            if (lre_check_bytecode((const uint8_t *)str8(sp), (int)rlen)) {
 #endif
                 JS_FreeValue(ctx, JS_MKPTR(JS_TAG_STRING, sp));
                 JS_ThrowInternalError(ctx, "bad lazy regexp bytecode");
                 goto fail;
             }
             cpool[i] = JS_MKPTR(JS_TAG_STRING, sp);
+            if (qlzy_mark_regexp_slot(ctx, &regexp_slots, cpool_count, i))
+                goto fail;
             break;
         }
         case QLZY_CP_FUNC_REF: {
@@ -1286,6 +1309,7 @@ static no_inline int qjs_lazy_materialize_func(JSContext *ctx, JSFunctionBytecod
         if (qlzy_get_buf(&c, bc_buf, bc_len))
             goto fail;
         uint32_t pos = 0;
+        const uint8_t *previous = NULL;
         while (pos < bc_len) {
             int op = bc_buf[pos];
             if (unlikely(op == 0 || op >= OP_COUNT)) {
@@ -1297,6 +1321,14 @@ static no_inline int qjs_lazy_materialize_func(JSContext *ctx, JSFunctionBytecod
                 JS_ThrowSyntaxError(ctx, "truncated lazy opcode %d", op);
                 goto fail_bc;
             }
+            if (op == OP_regexp) {
+                uint32_t slot = qlzy_const_index(previous);
+                if (slot >= cpool_count || !qlzy_is_regexp_slot(regexp_slots, slot)) {
+                    JS_ThrowSyntaxError(ctx, "invalid lazy regexp constant");
+                    goto fail_bc;
+                }
+            }
+            previous = bc_buf + pos;
             switch (short_opcode_info(op).fmt) {
             case OP_FMT_atom:
             case OP_FMT_atom_u8:
@@ -1355,6 +1387,8 @@ static no_inline int qjs_lazy_materialize_func(JSContext *ctx, JSFunctionBytecod
             dbg_pc2line_len = (int)pc2line_len;
         }
     }
+
+    js_free(ctx, regexp_slots);
 
     /* Atomically commit materialized state onto b (pointer b never moved!).
      * Use alias fn so own_bytecode_c.py static check on quickjs.c is unaffected. */
@@ -1416,6 +1450,7 @@ fail_bc:
     if (decoded_bc_len > 0)
         free_bytecode_atoms(ctx->rt, bc_buf, (int)decoded_bc_len, true);
 fail:
+    js_free(ctx, regexp_slots);
     if (vardefs) {
         for (i = 0; i < local_count; i++)
             JS_FreeAtom(ctx, vardefs[i].var_name);
