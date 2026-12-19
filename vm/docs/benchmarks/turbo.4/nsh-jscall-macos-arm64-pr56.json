@@ -1,0 +1,4479 @@
+{
+  "schema": 1,
+  "suite": "nsh_jscall",
+  "platform": "macos-arm64",
+  "host": "Apple M1",
+  "os": "macOS 26.5.2",
+  "compiler": "Apple clang version 14.0.3 (clang-1403.0.22.14.1)",
+  "build": "CMake Release",
+  "driver_flags": "-std=c11 -O3 -DNDEBUG -Wall -Wextra -Isrc <libqjs.a> -lm",
+  "date": "2026-12-19",
+  "started": "2026-12-19T15:35:11.427612+08:00",
+  "affinity_cpu": "taskpolicy -a -t 0 -l 0, no hard pin",
+  "blocks": 30,
+  "source_commit": "803b431c2cbcdfe07cf125e3e3b65827fa5fba29",
+  "source_commits": {
+    "main": "803b431c2cbcdfe07cf125e3e3b65827fa5fba29",
+    "previous": "30851965c19aa2cb007acc0e5f25b08565919235",
+    "ng": "d7215b0ad3fc2c562e8317fd9bca058fd4863804"
+  },
+  "benchmark_source": "vm/tools/common/bench/nsh_root_jscall_microbench.c",
+  "benchmark_source_sha256": "293cc7c7465dbc655e3ce4821bf6011f12cf766a3fdc1cd4215a6f198effb09c",
+  "quickjs_header_sha256": "6d3879c856551653a1c64fabe52d6d07dc84e97bac3df45848df626702fc30de",
+  "warmup_per_case": 2000,
+  "iterations": {
+    "leaf_floor": 500000,
+    "closure_leaf": 500000,
+    "js_loop_closure_leaf": 500000,
+    "reactive_thunk": 200000,
+    "prop_getter_thunk": 200000,
+    "mount_component": 100000
+  },
+  "forward_order": [
+    "turbo",
+    "previous",
+    "turbo_no_sl",
+    "turbo_no_frame",
+    "portable",
+    "ng"
+  ],
+  "engines": {
+    "turbo": {
+      "label": "PR #56 at 803b431",
+      "backend": "MACOS_ARM64",
+      "commit": "803b431c2cbcdfe07cf125e3e3b65827fa5fba29",
+      "binary": "nsh-turbo",
+      "sha256": "625c709f2f68a6e8267d9d0aa1de8f726c56b2ad3b1fe06527a7a5dba41091ca",
+      "bytes": 2161654,
+      "archive_sha256": "726e7971f5189d365c903dd3d9eb38195a1b8abaaeb1b98e48a133c019dddba7",
+      "env": {}
+    },
+    "previous": {
+      "label": "v0.18.0-turbo.3",
+      "backend": "MACOS_ARM64",
+      "commit": "30851965c19aa2cb007acc0e5f25b08565919235",
+      "binary": "nsh-previous",
+      "sha256": "0f174aefed013af8598187a2c6e2c138502b574eb0e553fc308a43ccd8e5c42e",
+      "bytes": 2161417,
+      "archive_sha256": "ca0d1201a5fca3fd1927ffdb164a7b8b3a34edaca9a0b54c94ab28b76a874ff0",
+      "env": {}
+    },
+    "turbo_no_sl": {
+      "label": "803b431 without straightline filter",
+      "backend": "MACOS_ARM64",
+      "commit": "803b431c2cbcdfe07cf125e3e3b65827fa5fba29",
+      "binary": "nsh-turbo",
+      "sha256": "625c709f2f68a6e8267d9d0aa1de8f726c56b2ad3b1fe06527a7a5dba41091ca",
+      "bytes": 2161654,
+      "archive_sha256": "726e7971f5189d365c903dd3d9eb38195a1b8abaaeb1b98e48a133c019dddba7",
+      "env": {
+        "QJS_DISABLE_STRAIGHTLINE_FILTER": "1"
+      }
+    },
+    "turbo_no_frame": {
+      "label": "803b431 without minimal call frame",
+      "backend": "MACOS_ARM64",
+      "commit": "803b431c2cbcdfe07cf125e3e3b65827fa5fba29",
+      "binary": "nsh-turbo",
+      "sha256": "625c709f2f68a6e8267d9d0aa1de8f726c56b2ad3b1fe06527a7a5dba41091ca",
+      "bytes": 2161654,
+      "archive_sha256": "726e7971f5189d365c903dd3d9eb38195a1b8abaaeb1b98e48a133c019dddba7",
+      "env": {
+        "QJS_DISABLE_MIN_CALL_FRAME": "1"
+      }
+    },
+    "portable": {
+      "label": "803b431 portable",
+      "backend": "PORTABLE",
+      "commit": "803b431c2cbcdfe07cf125e3e3b65827fa5fba29",
+      "binary": "nsh-portable",
+      "sha256": "80a6c8136909773bebf0dfa3fb44782429e9a0700f43689c9b18bbac7881c25e",
+      "bytes": 1488009,
+      "archive_sha256": "30671543a9afc048d4339d5bd071cb8c189ec9d0034130ea913a356b1024583e",
+      "env": {}
+    },
+    "ng": {
+      "label": "QuickJS-NG 0.18.0",
+      "backend": "STOCK",
+      "commit": "d7215b0ad3fc2c562e8317fd9bca058fd4863804",
+      "binary": "nsh-ng",
+      "sha256": "57ea9cfa0b4dca95e9ddee385b324c0cd13b8d4f6266525b8db53715b675ecb5",
+      "bytes": 1037379,
+      "archive_sha256": "c35f1f45619be04f9ba982a0ef064650c6744df77830d8c125d3d00d8b0d8977",
+      "env": {}
+    }
+  },
+  "runs": [
+    {
+      "engine": "turbo",
+      "block": 1,
+      "started": "2026-12-19T15:35:11.429777+08:00",
+      "pid": 44777,
+      "elapsed_s": 0.972325709,
+      "rss_kib": 2912.0,
+      "case_count": 6,
+      "geomean_ns": 78.56,
+      "reactive_geomean_ns": 216.22,
+      "cases": {
+        "leaf_floor": 43.5,
+        "closure_leaf": 26.6,
+        "js_loop_closure_leaf": 20.1,
+        "reactive_thunk": 144.9,
+        "prop_getter_thunk": 190.2,
+        "mount_component": 366.8
+      }
+    },
+    {
+      "engine": "previous",
+      "block": 1,
+      "started": "2026-12-19T15:35:12.404989+08:00",
+      "pid": 44782,
+      "elapsed_s": 0.591584584,
+      "rss_kib": 2928.0,
+      "case_count": 6,
+      "geomean_ns": 80.01,
+      "reactive_geomean_ns": 205.5,
+      "cases": {
+        "leaf_floor": 49.3,
+        "closure_leaf": 26.9,
+        "js_loop_closure_leaf": 22.8,
+        "reactive_thunk": 122.3,
+        "prop_getter_thunk": 190.1,
+        "mount_component": 373.3
+      }
+    },
+    {
+      "engine": "turbo_no_sl",
+      "block": 1,
+      "started": "2026-12-19T15:35:12.999367+08:00",
+      "pid": 44783,
+      "elapsed_s": 0.1969996249999999,
+      "rss_kib": 2944.0,
+      "case_count": 6,
+      "geomean_ns": 82.3,
+      "reactive_geomean_ns": 333.33,
+      "cases": {
+        "leaf_floor": 16.3,
+        "closure_leaf": 26.4,
+        "js_loop_closure_leaf": 19.5,
+        "reactive_thunk": 231.0,
+        "prop_getter_thunk": 303.3,
+        "mount_component": 528.6
+      }
+    },
+    {
+      "engine": "turbo_no_frame",
+      "block": 1,
+      "started": "2026-12-19T15:35:13.199005+08:00",
+      "pid": 44784,
+      "elapsed_s": 0.14427245799999988,
+      "rss_kib": 2704.0,
+      "case_count": 6,
+      "geomean_ns": 67.65,
+      "reactive_geomean_ns": 219.75,
+      "cases": {
+        "leaf_floor": 17.4,
+        "closure_leaf": 18.6,
+        "js_loop_closure_leaf": 27.9,
+        "reactive_thunk": 135.9,
+        "prop_getter_thunk": 201.1,
+        "mount_component": 388.3
+      }
+    },
+    {
+      "engine": "portable",
+      "block": 1,
+      "started": "2026-12-19T15:35:13.345738+08:00",
+      "pid": 44785,
+      "elapsed_s": 0.6005524589999998,
+      "rss_kib": 2464.0,
+      "case_count": 6,
+      "geomean_ns": 72.48,
+      "reactive_geomean_ns": 209.52,
+      "cases": {
+        "leaf_floor": 37.8,
+        "closure_leaf": 17.3,
+        "js_loop_closure_leaf": 24.1,
+        "reactive_thunk": 129.5,
+        "prop_getter_thunk": 192.9,
+        "mount_component": 368.2
+      }
+    },
+    {
+      "engine": "ng",
+      "block": 1,
+      "started": "2026-12-19T15:35:13.948168+08:00",
+      "pid": 44787,
+      "elapsed_s": 0.6503228750000001,
+      "rss_kib": 2240.0,
+      "case_count": 6,
+      "geomean_ns": 95.05,
+      "reactive_geomean_ns": 344.77,
+      "cases": {
+        "leaf_floor": 41.5,
+        "closure_leaf": 14.7,
+        "js_loop_closure_leaf": 29.5,
+        "reactive_thunk": 260.0,
+        "prop_getter_thunk": 237.2,
+        "mount_component": 664.5
+      }
+    },
+    {
+      "engine": "ng",
+      "block": 2,
+      "started": "2026-12-19T15:35:14.600464+08:00",
+      "pid": 44788,
+      "elapsed_s": 0.20316487500000013,
+      "rss_kib": 2240.0,
+      "case_count": 6,
+      "geomean_ns": 84.48,
+      "reactive_geomean_ns": 331.36,
+      "cases": {
+        "leaf_floor": 16.7,
+        "closure_leaf": 17.7,
+        "js_loop_closure_leaf": 33.8,
+        "reactive_thunk": 200.6,
+        "prop_getter_thunk": 252.4,
+        "mount_component": 718.6
+      }
+    },
+    {
+      "engine": "portable",
+      "block": 2,
+      "started": "2026-12-19T15:35:14.806021+08:00",
+      "pid": 44789,
+      "elapsed_s": 0.14754645799999988,
+      "rss_kib": 2448.0,
+      "case_count": 6,
+      "geomean_ns": 67.82,
+      "reactive_geomean_ns": 227.73,
+      "cases": {
+        "leaf_floor": 16.8,
+        "closure_leaf": 18.3,
+        "js_loop_closure_leaf": 26.8,
+        "reactive_thunk": 139.7,
+        "prop_getter_thunk": 212.1,
+        "mount_component": 398.6
+      }
+    },
+    {
+      "engine": "turbo_no_frame",
+      "block": 2,
+      "started": "2026-12-19T15:35:14.956825+08:00",
+      "pid": 44790,
+      "elapsed_s": 0.14616920800000033,
+      "rss_kib": 2688.0,
+      "case_count": 6,
+      "geomean_ns": 69.71,
+      "reactive_geomean_ns": 221.38,
+      "cases": {
+        "leaf_floor": 18.6,
+        "closure_leaf": 19.4,
+        "js_loop_closure_leaf": 29.3,
+        "reactive_thunk": 139.7,
+        "prop_getter_thunk": 199.8,
+        "mount_component": 388.7
+      }
+    },
+    {
+      "engine": "turbo_no_sl",
+      "block": 2,
+      "started": "2026-12-19T15:35:15.106082+08:00",
+      "pid": 44791,
+      "elapsed_s": 0.20060837500000028,
+      "rss_kib": 2928.0,
+      "case_count": 6,
+      "geomean_ns": 84.78,
+      "reactive_geomean_ns": 334.7,
+      "cases": {
+        "leaf_floor": 17.3,
+        "closure_leaf": 27.4,
+        "js_loop_closure_leaf": 20.9,
+        "reactive_thunk": 234.2,
+        "prop_getter_thunk": 306.7,
+        "mount_component": 522.0
+      }
+    },
+    {
+      "engine": "previous",
+      "block": 2,
+      "started": "2026-12-19T15:35:15.309551+08:00",
+      "pid": 44792,
+      "elapsed_s": 0.14597700000000025,
+      "rss_kib": 2928.0,
+      "case_count": 6,
+      "geomean_ns": 68.21,
+      "reactive_geomean_ns": 223.85,
+      "cases": {
+        "leaf_floor": 17.0,
+        "closure_leaf": 26.4,
+        "js_loop_closure_leaf": 20.0,
+        "reactive_thunk": 136.1,
+        "prop_getter_thunk": 196.7,
+        "mount_component": 419.0
+      }
+    },
+    {
+      "engine": "turbo",
+      "block": 2,
+      "started": "2026-12-19T15:35:15.458635+08:00",
+      "pid": 44795,
+      "elapsed_s": 0.1493629580000002,
+      "rss_kib": 2928.0,
+      "case_count": 6,
+      "geomean_ns": 71.39,
+      "reactive_geomean_ns": 225.56,
+      "cases": {
+        "leaf_floor": 19.3,
+        "closure_leaf": 28.6,
+        "js_loop_closure_leaf": 20.9,
+        "reactive_thunk": 146.1,
+        "prop_getter_thunk": 198.4,
+        "mount_component": 395.9
+      }
+    },
+    {
+      "engine": "turbo",
+      "block": 3,
+      "started": "2026-12-19T15:35:15.611593+08:00",
+      "pid": 44796,
+      "elapsed_s": 0.146948042,
+      "rss_kib": 2912.0,
+      "case_count": 6,
+      "geomean_ns": 69.04,
+      "reactive_geomean_ns": 222.92,
+      "cases": {
+        "leaf_floor": 17.3,
+        "closure_leaf": 27.3,
+        "js_loop_closure_leaf": 20.7,
+        "reactive_thunk": 134.6,
+        "prop_getter_thunk": 208.5,
+        "mount_component": 394.7
+      }
+    },
+    {
+      "engine": "previous",
+      "block": 3,
+      "started": "2026-12-19T15:35:15.770826+08:00",
+      "pid": 44797,
+      "elapsed_s": 0.14457741699999982,
+      "rss_kib": 2928.0,
+      "case_count": 6,
+      "geomean_ns": 68.2,
+      "reactive_geomean_ns": 220.34,
+      "cases": {
+        "leaf_floor": 16.7,
+        "closure_leaf": 27.2,
+        "js_loop_closure_leaf": 20.7,
+        "reactive_thunk": 138.7,
+        "prop_getter_thunk": 197.2,
+        "mount_component": 391.1
+      }
+    },
+    {
+      "engine": "turbo_no_sl",
+      "block": 3,
+      "started": "2026-12-19T15:35:15.918669+08:00",
+      "pid": 44798,
+      "elapsed_s": 0.1984826660000003,
+      "rss_kib": 2928.0,
+      "case_count": 6,
+      "geomean_ns": 83.62,
+      "reactive_geomean_ns": 333.08,
+      "cases": {
+        "leaf_floor": 17.1,
+        "closure_leaf": 27.6,
+        "js_loop_closure_leaf": 19.6,
+        "reactive_thunk": 227.1,
+        "prop_getter_thunk": 307.0,
+        "mount_component": 530.0
+      }
+    },
+    {
+      "engine": "turbo_no_frame",
+      "block": 3,
+      "started": "2026-12-19T15:35:16.120537+08:00",
+      "pid": 44799,
+      "elapsed_s": 0.14358437499999965,
+      "rss_kib": 2688.0,
+      "case_count": 6,
+      "geomean_ns": 67.71,
+      "reactive_geomean_ns": 218.46,
+      "cases": {
+        "leaf_floor": 17.4,
+        "closure_leaf": 19.1,
+        "js_loop_closure_leaf": 27.8,
+        "reactive_thunk": 135.2,
+        "prop_getter_thunk": 199.0,
+        "mount_component": 387.5
+      }
+    },
+    {
+      "engine": "portable",
+      "block": 3,
+      "started": "2026-12-19T15:35:16.266779+08:00",
+      "pid": 44800,
+      "elapsed_s": 0.15089491700000046,
+      "rss_kib": 2464.0,
+      "case_count": 6,
+      "geomean_ns": 69.89,
+      "reactive_geomean_ns": 228.82,
+      "cases": {
+        "leaf_floor": 16.6,
+        "closure_leaf": 17.7,
+        "js_loop_closure_leaf": 33.1,
+        "reactive_thunk": 134.4,
+        "prop_getter_thunk": 206.2,
+        "mount_component": 432.3
+      }
+    },
+    {
+      "engine": "ng",
+      "block": 3,
+      "started": "2026-12-19T15:35:16.420096+08:00",
+      "pid": 44801,
+      "elapsed_s": 0.21696079200000007,
+      "rss_kib": 2240.0,
+      "case_count": 6,
+      "geomean_ns": 92.77,
+      "reactive_geomean_ns": 345.3,
+      "cases": {
+        "leaf_floor": 18.3,
+        "closure_leaf": 21.1,
+        "js_loop_closure_leaf": 40.1,
+        "reactive_thunk": 206.6,
+        "prop_getter_thunk": 258.9,
+        "mount_component": 769.7
+      }
+    },
+    {
+      "engine": "ng",
+      "block": 4,
+      "started": "2026-12-19T15:35:16.639595+08:00",
+      "pid": 44804,
+      "elapsed_s": 0.2163064170000002,
+      "rss_kib": 2240.0,
+      "case_count": 6,
+      "geomean_ns": 94.96,
+      "reactive_geomean_ns": 341.58,
+      "cases": {
+        "leaf_floor": 19.2,
+        "closure_leaf": 22.5,
+        "js_loop_closure_leaf": 42.6,
+        "reactive_thunk": 220.9,
+        "prop_getter_thunk": 244.5,
+        "mount_component": 737.9
+      }
+    },
+    {
+      "engine": "portable",
+      "block": 4,
+      "started": "2026-12-19T15:35:16.858647+08:00",
+      "pid": 44805,
+      "elapsed_s": 0.14577174999999976,
+      "rss_kib": 2464.0,
+      "case_count": 6,
+      "geomean_ns": 67.27,
+      "reactive_geomean_ns": 223.03,
+      "cases": {
+        "leaf_floor": 16.5,
+        "closure_leaf": 17.7,
+        "js_loop_closure_leaf": 28.6,
+        "reactive_thunk": 135.0,
+        "prop_getter_thunk": 201.8,
+        "mount_component": 407.2
+      }
+    },
+    {
+      "engine": "turbo_no_frame",
+      "block": 4,
+      "started": "2026-12-19T15:35:17.008086+08:00",
+      "pid": 44807,
+      "elapsed_s": 0.1496646669999997,
+      "rss_kib": 2688.0,
+      "case_count": 6,
+      "geomean_ns": 70.86,
+      "reactive_geomean_ns": 227.24,
+      "cases": {
+        "leaf_floor": 18.9,
+        "closure_leaf": 20.6,
+        "js_loop_closure_leaf": 27.7,
+        "reactive_thunk": 144.1,
+        "prop_getter_thunk": 205.0,
+        "mount_component": 397.2
+      }
+    },
+    {
+      "engine": "turbo_no_sl",
+      "block": 4,
+      "started": "2026-12-19T15:35:17.160954+08:00",
+      "pid": 44808,
+      "elapsed_s": 0.20524587500000013,
+      "rss_kib": 2944.0,
+      "case_count": 6,
+      "geomean_ns": 86.65,
+      "reactive_geomean_ns": 344.69,
+      "cases": {
+        "leaf_floor": 17.6,
+        "closure_leaf": 27.7,
+        "js_loop_closure_leaf": 21.2,
+        "reactive_thunk": 243.1,
+        "prop_getter_thunk": 309.5,
+        "mount_component": 544.3
+      }
+    },
+    {
+      "engine": "previous",
+      "block": 4,
+      "started": "2026-12-19T15:35:17.369519+08:00",
+      "pid": 44809,
+      "elapsed_s": 0.1496900840000004,
+      "rss_kib": 2928.0,
+      "case_count": 6,
+      "geomean_ns": 70.69,
+      "reactive_geomean_ns": 226.99,
+      "cases": {
+        "leaf_floor": 17.1,
+        "closure_leaf": 28.5,
+        "js_loop_closure_leaf": 21.9,
+        "reactive_thunk": 138.0,
+        "prop_getter_thunk": 206.4,
+        "mount_component": 410.6
+      }
+    },
+    {
+      "engine": "turbo",
+      "block": 4,
+      "started": "2026-12-19T15:35:17.522656+08:00",
+      "pid": 44810,
+      "elapsed_s": 0.15475729100000013,
+      "rss_kib": 2928.0,
+      "case_count": 6,
+      "geomean_ns": 72.56,
+      "reactive_geomean_ns": 234.94,
+      "cases": {
+        "leaf_floor": 18.4,
+        "closure_leaf": 29.4,
+        "js_loop_closure_leaf": 20.8,
+        "reactive_thunk": 145.2,
+        "prop_getter_thunk": 221.9,
+        "mount_component": 402.5
+      }
+    },
+    {
+      "engine": "turbo",
+      "block": 5,
+      "started": "2026-12-19T15:35:17.680904+08:00",
+      "pid": 44811,
+      "elapsed_s": 0.14916462500000005,
+      "rss_kib": 2928.0,
+      "case_count": 6,
+      "geomean_ns": 69.87,
+      "reactive_geomean_ns": 227.77,
+      "cases": {
+        "leaf_floor": 17.3,
+        "closure_leaf": 28.6,
+        "js_loop_closure_leaf": 19.9,
+        "reactive_thunk": 138.1,
+        "prop_getter_thunk": 210.5,
+        "mount_component": 406.5
+      }
+    },
+    {
+      "engine": "previous",
+      "block": 5,
+      "started": "2026-12-19T15:35:17.833467+08:00",
+      "pid": 44812,
+      "elapsed_s": 0.15078562500000015,
+      "rss_kib": 2928.0,
+      "case_count": 6,
+      "geomean_ns": 71.27,
+      "reactive_geomean_ns": 228.71,
+      "cases": {
+        "leaf_floor": 17.8,
+        "closure_leaf": 28.5,
+        "js_loop_closure_leaf": 21.6,
+        "reactive_thunk": 144.4,
+        "prop_getter_thunk": 201.2,
+        "mount_component": 411.8
+      }
+    },
+    {
+      "engine": "turbo_no_sl",
+      "block": 5,
+      "started": "2026-12-19T15:35:17.987613+08:00",
+      "pid": 44813,
+      "elapsed_s": 0.21027504100000005,
+      "rss_kib": 2928.0,
+      "case_count": 6,
+      "geomean_ns": 87.31,
+      "reactive_geomean_ns": 354.08,
+      "cases": {
+        "leaf_floor": 17.9,
+        "closure_leaf": 26.8,
+        "js_loop_closure_leaf": 20.8,
+        "reactive_thunk": 233.2,
+        "prop_getter_thunk": 332.5,
+        "mount_component": 572.5
+      }
+    },
+    {
+      "engine": "turbo_no_frame",
+      "block": 5,
+      "started": "2026-12-19T15:35:18.201366+08:00",
+      "pid": 44814,
+      "elapsed_s": 0.16125149999999966,
+      "rss_kib": 2688.0,
+      "case_count": 6,
+      "geomean_ns": 75.31,
+      "reactive_geomean_ns": 245.34,
+      "cases": {
+        "leaf_floor": 20.0,
+        "closure_leaf": 19.8,
+        "js_loop_closure_leaf": 31.2,
+        "reactive_thunk": 146.7,
+        "prop_getter_thunk": 223.1,
+        "mount_component": 451.2
+      }
+    },
+    {
+      "engine": "portable",
+      "block": 5,
+      "started": "2026-12-19T15:35:18.365589+08:00",
+      "pid": 44815,
+      "elapsed_s": 0.17288700000000023,
+      "rss_kib": 2464.0,
+      "case_count": 6,
+      "geomean_ns": 78.58,
+      "reactive_geomean_ns": 270.3,
+      "cases": {
+        "leaf_floor": 19.6,
+        "closure_leaf": 20.0,
+        "js_loop_closure_leaf": 30.4,
+        "reactive_thunk": 161.3,
+        "prop_getter_thunk": 238.3,
+        "mount_component": 513.8
+      }
+    },
+    {
+      "engine": "ng",
+      "block": 5,
+      "started": "2026-12-19T15:35:18.541677+08:00",
+      "pid": 44816,
+      "elapsed_s": 0.2951816670000005,
+      "rss_kib": 2256.0,
+      "case_count": 6,
+      "geomean_ns": 121.59,
+      "reactive_geomean_ns": 485.75,
+      "cases": {
+        "leaf_floor": 23.8,
+        "closure_leaf": 25.2,
+        "js_loop_closure_leaf": 47.0,
+        "reactive_thunk": 289.6,
+        "prop_getter_thunk": 377.0,
+        "mount_component": 1049.8
+      }
+    },
+    {
+      "engine": "ng",
+      "block": 6,
+      "started": "2026-12-19T15:35:18.840445+08:00",
+      "pid": 44818,
+      "elapsed_s": 0.2483961670000001,
+      "rss_kib": 2240.0,
+      "case_count": 6,
+      "geomean_ns": 108.29,
+      "reactive_geomean_ns": 399.35,
+      "cases": {
+        "leaf_floor": 22.7,
+        "closure_leaf": 26.0,
+        "js_loop_closure_leaf": 42.9,
+        "reactive_thunk": 252.5,
+        "prop_getter_thunk": 305.3,
+        "mount_component": 826.2
+      }
+    },
+    {
+      "engine": "portable",
+      "block": 6,
+      "started": "2026-12-19T15:35:19.092248+08:00",
+      "pid": 44819,
+      "elapsed_s": 0.16913708400000083,
+      "rss_kib": 2464.0,
+      "case_count": 6,
+      "geomean_ns": 80.03,
+      "reactive_geomean_ns": 255.3,
+      "cases": {
+        "leaf_floor": 21.1,
+        "closure_leaf": 22.4,
+        "js_loop_closure_leaf": 33.4,
+        "reactive_thunk": 157.8,
+        "prop_getter_thunk": 230.0,
+        "mount_component": 458.5
+      }
+    },
+    {
+      "engine": "turbo_no_frame",
+      "block": 6,
+      "started": "2026-12-19T15:35:19.265502+08:00",
+      "pid": 44820,
+      "elapsed_s": 0.18787770900000034,
+      "rss_kib": 2688.0,
+      "case_count": 6,
+      "geomean_ns": 88.47,
+      "reactive_geomean_ns": 289.33,
+      "cases": {
+        "leaf_floor": 22.0,
+        "closure_leaf": 25.5,
+        "js_loop_closure_leaf": 35.3,
+        "reactive_thunk": 191.1,
+        "prop_getter_thunk": 254.5,
+        "mount_component": 498.0
+      }
+    },
+    {
+      "engine": "turbo_no_sl",
+      "block": 6,
+      "started": "2026-12-19T15:35:19.457250+08:00",
+      "pid": 44821,
+      "elapsed_s": 0.2834141670000001,
+      "rss_kib": 2928.0,
+      "case_count": 6,
+      "geomean_ns": 115.17,
+      "reactive_geomean_ns": 483.83,
+      "cases": {
+        "leaf_floor": 21.3,
+        "closure_leaf": 32.8,
+        "js_loop_closure_leaf": 29.5,
+        "reactive_thunk": 315.0,
+        "prop_getter_thunk": 472.1,
+        "mount_component": 761.6
+      }
+    },
+    {
+      "engine": "previous",
+      "block": 6,
+      "started": "2026-12-19T15:35:19.745134+08:00",
+      "pid": 44823,
+      "elapsed_s": 0.15917500000000118,
+      "rss_kib": 2928.0,
+      "case_count": 6,
+      "geomean_ns": 76.36,
+      "reactive_geomean_ns": 238.2,
+      "cases": {
+        "leaf_floor": 20.3,
+        "closure_leaf": 31.7,
+        "js_loop_closure_leaf": 22.8,
+        "reactive_thunk": 148.8,
+        "prop_getter_thunk": 210.2,
+        "mount_component": 432.1
+      }
+    },
+    {
+      "engine": "turbo",
+      "block": 6,
+      "started": "2026-12-19T15:35:19.908173+08:00",
+      "pid": 44824,
+      "elapsed_s": 0.1651627910000002,
+      "rss_kib": 2912.0,
+      "case_count": 6,
+      "geomean_ns": 77.31,
+      "reactive_geomean_ns": 252.06,
+      "cases": {
+        "leaf_floor": 19.3,
+        "closure_leaf": 30.3,
+        "js_loop_closure_leaf": 22.8,
+        "reactive_thunk": 160.6,
+        "prop_getter_thunk": 225.1,
+        "mount_component": 443.0
+      }
+    },
+    {
+      "engine": "turbo",
+      "block": 7,
+      "started": "2026-12-19T15:35:33.196025+08:00",
+      "pid": 44869,
+      "elapsed_s": 0.14693870799999997,
+      "rss_kib": 2912.0,
+      "case_count": 6,
+      "geomean_ns": 65.02,
+      "reactive_geomean_ns": 226.65,
+      "cases": {
+        "leaf_floor": 14.6,
+        "closure_leaf": 24.7,
+        "js_loop_closure_leaf": 18.0,
+        "reactive_thunk": 135.4,
+        "prop_getter_thunk": 206.6,
+        "mount_component": 416.2
+      }
+    },
+    {
+      "engine": "previous",
+      "block": 7,
+      "started": "2026-12-19T15:35:33.346486+08:00",
+      "pid": 44871,
+      "elapsed_s": 0.15311333300000002,
+      "rss_kib": 2928.0,
+      "case_count": 6,
+      "geomean_ns": 71.31,
+      "reactive_geomean_ns": 231.94,
+      "cases": {
+        "leaf_floor": 17.7,
+        "closure_leaf": 28.5,
+        "js_loop_closure_leaf": 20.9,
+        "reactive_thunk": 139.2,
+        "prop_getter_thunk": 207.1,
+        "mount_component": 432.8
+      }
+    },
+    {
+      "engine": "turbo_no_sl",
+      "block": 7,
+      "started": "2026-12-19T15:35:33.503232+08:00",
+      "pid": 44872,
+      "elapsed_s": 0.20589833300000004,
+      "rss_kib": 2944.0,
+      "case_count": 6,
+      "geomean_ns": 87.83,
+      "reactive_geomean_ns": 343.02,
+      "cases": {
+        "leaf_floor": 18.5,
+        "closure_leaf": 28.6,
+        "js_loop_closure_leaf": 21.5,
+        "reactive_thunk": 236.4,
+        "prop_getter_thunk": 311.2,
+        "mount_component": 548.6
+      }
+    },
+    {
+      "engine": "turbo_no_frame",
+      "block": 7,
+      "started": "2026-12-19T15:35:33.712767+08:00",
+      "pid": 44875,
+      "elapsed_s": 0.15136358299999997,
+      "rss_kib": 2688.0,
+      "case_count": 6,
+      "geomean_ns": 71.22,
+      "reactive_geomean_ns": 230.23,
+      "cases": {
+        "leaf_floor": 18.1,
+        "closure_leaf": 19.7,
+        "js_loop_closure_leaf": 30.0,
+        "reactive_thunk": 144.4,
+        "prop_getter_thunk": 208.1,
+        "mount_component": 406.1
+      }
+    },
+    {
+      "engine": "portable",
+      "block": 7,
+      "started": "2026-12-19T15:35:33.867760+08:00",
+      "pid": 44877,
+      "elapsed_s": 0.15320654199999995,
+      "rss_kib": 2464.0,
+      "case_count": 6,
+      "geomean_ns": 70.93,
+      "reactive_geomean_ns": 234.57,
+      "cases": {
+        "leaf_floor": 17.8,
+        "closure_leaf": 18.6,
+        "js_loop_closure_leaf": 29.8,
+        "reactive_thunk": 141.4,
+        "prop_getter_thunk": 209.8,
+        "mount_component": 435.1
+      }
+    },
+    {
+      "engine": "ng",
+      "block": 7,
+      "started": "2026-12-19T15:35:34.024263+08:00",
+      "pid": 44879,
+      "elapsed_s": 0.2154179999999999,
+      "rss_kib": 2240.0,
+      "case_count": 6,
+      "geomean_ns": 91.23,
+      "reactive_geomean_ns": 342.77,
+      "cases": {
+        "leaf_floor": 18.8,
+        "closure_leaf": 20.8,
+        "js_loop_closure_leaf": 36.6,
+        "reactive_thunk": 203.4,
+        "prop_getter_thunk": 255.7,
+        "mount_component": 774.3
+      }
+    },
+    {
+      "engine": "ng",
+      "block": 8,
+      "started": "2026-12-19T15:35:34.243038+08:00",
+      "pid": 44881,
+      "elapsed_s": 0.2079118339999999,
+      "rss_kib": 2240.0,
+      "case_count": 6,
+      "geomean_ns": 89.91,
+      "reactive_geomean_ns": 332.44,
+      "cases": {
+        "leaf_floor": 19.1,
+        "closure_leaf": 19.7,
+        "js_loop_closure_leaf": 38.2,
+        "reactive_thunk": 205.6,
+        "prop_getter_thunk": 250.7,
+        "mount_component": 712.8
+      }
+    },
+    {
+      "engine": "portable",
+      "block": 8,
+      "started": "2026-12-19T15:35:34.454430+08:00",
+      "pid": 44882,
+      "elapsed_s": 0.14815241599999984,
+      "rss_kib": 2464.0,
+      "case_count": 6,
+      "geomean_ns": 69.58,
+      "reactive_geomean_ns": 228.15,
+      "cases": {
+        "leaf_floor": 17.9,
+        "closure_leaf": 18.8,
+        "js_loop_closure_leaf": 28.4,
+        "reactive_thunk": 147.9,
+        "prop_getter_thunk": 201.6,
+        "mount_component": 398.3
+      }
+    },
+    {
+      "engine": "turbo_no_frame",
+      "block": 8,
+      "started": "2026-12-19T15:35:34.606155+08:00",
+      "pid": 44883,
+      "elapsed_s": 0.14727595800000004,
+      "rss_kib": 2688.0,
+      "case_count": 6,
+      "geomean_ns": 69.64,
+      "reactive_geomean_ns": 222.39,
+      "cases": {
+        "leaf_floor": 18.1,
+        "closure_leaf": 19.9,
+        "js_loop_closure_leaf": 28.8,
+        "reactive_thunk": 138.6,
+        "prop_getter_thunk": 202.6,
+        "mount_component": 391.7
+      }
+    },
+    {
+      "engine": "turbo_no_sl",
+      "block": 8,
+      "started": "2026-12-19T15:35:34.757233+08:00",
+      "pid": 44884,
+      "elapsed_s": 0.21145879199999995,
+      "rss_kib": 2928.0,
+      "case_count": 6,
+      "geomean_ns": 89.67,
+      "reactive_geomean_ns": 354.92,
+      "cases": {
+        "leaf_floor": 18.5,
+        "closure_leaf": 29.1,
+        "js_loop_closure_leaf": 21.6,
+        "reactive_thunk": 244.3,
+        "prop_getter_thunk": 323.5,
+        "mount_component": 565.7
+      }
+    },
+    {
+      "engine": "previous",
+      "block": 8,
+      "started": "2026-12-19T15:35:34.972512+08:00",
+      "pid": 44887,
+      "elapsed_s": 0.1545271669999999,
+      "rss_kib": 2928.0,
+      "case_count": 6,
+      "geomean_ns": 72.82,
+      "reactive_geomean_ns": 229.79,
+      "cases": {
+        "leaf_floor": 17.9,
+        "closure_leaf": 30.1,
+        "js_loop_closure_leaf": 22.8,
+        "reactive_thunk": 141.9,
+        "prop_getter_thunk": 205.8,
+        "mount_component": 415.5
+      }
+    },
+    {
+      "engine": "turbo",
+      "block": 8,
+      "started": "2026-12-19T15:35:35.130779+08:00",
+      "pid": 44888,
+      "elapsed_s": 0.1573597499999999,
+      "rss_kib": 2912.0,
+      "case_count": 6,
+      "geomean_ns": 73.04,
+      "reactive_geomean_ns": 243.07,
+      "cases": {
+        "leaf_floor": 18.4,
+        "closure_leaf": 27.9,
+        "js_loop_closure_leaf": 20.6,
+        "reactive_thunk": 147.6,
+        "prop_getter_thunk": 222.1,
+        "mount_component": 438.1
+      }
+    },
+    {
+      "engine": "turbo",
+      "block": 9,
+      "started": "2026-12-19T15:35:35.292920+08:00",
+      "pid": 44889,
+      "elapsed_s": 0.17491858300000018,
+      "rss_kib": 2928.0,
+      "case_count": 6,
+      "geomean_ns": 82.79,
+      "reactive_geomean_ns": 265.1,
+      "cases": {
+        "leaf_floor": 20.3,
+        "closure_leaf": 34.9,
+        "js_loop_closure_leaf": 24.4,
+        "reactive_thunk": 165.9,
+        "prop_getter_thunk": 256.7,
+        "mount_component": 437.5
+      }
+    },
+    {
+      "engine": "previous",
+      "block": 9,
+      "started": "2026-12-19T15:35:35.472095+08:00",
+      "pid": 44890,
+      "elapsed_s": 0.15758870800000002,
+      "rss_kib": 2928.0,
+      "case_count": 6,
+      "geomean_ns": 76.06,
+      "reactive_geomean_ns": 236.01,
+      "cases": {
+        "leaf_floor": 21.0,
+        "closure_leaf": 30.9,
+        "js_loop_closure_leaf": 22.7,
+        "reactive_thunk": 147.6,
+        "prop_getter_thunk": 212.2,
+        "mount_component": 419.7
+      }
+    },
+    {
+      "engine": "turbo_no_sl",
+      "block": 9,
+      "started": "2026-12-19T15:35:35.633524+08:00",
+      "pid": 44891,
+      "elapsed_s": 0.21127170799999995,
+      "rss_kib": 2928.0,
+      "case_count": 6,
+      "geomean_ns": 88.42,
+      "reactive_geomean_ns": 355.73,
+      "cases": {
+        "leaf_floor": 17.7,
+        "closure_leaf": 28.7,
+        "js_loop_closure_leaf": 20.9,
+        "reactive_thunk": 243.5,
+        "prop_getter_thunk": 324.4,
+        "mount_component": 569.9
+      }
+    },
+    {
+      "engine": "turbo_no_frame",
+      "block": 9,
+      "started": "2026-12-19T15:35:35.848699+08:00",
+      "pid": 44893,
+      "elapsed_s": 0.15906283300000013,
+      "rss_kib": 2688.0,
+      "case_count": 6,
+      "geomean_ns": 74.73,
+      "reactive_geomean_ns": 243.43,
+      "cases": {
+        "leaf_floor": 19.0,
+        "closure_leaf": 21.4,
+        "js_loop_closure_leaf": 29.7,
+        "reactive_thunk": 153.1,
+        "prop_getter_thunk": 218.2,
+        "mount_component": 431.8
+      }
+    },
+    {
+      "engine": "portable",
+      "block": 9,
+      "started": "2026-12-19T15:35:36.011155+08:00",
+      "pid": 44894,
+      "elapsed_s": 0.15225758299999992,
+      "rss_kib": 2464.0,
+      "case_count": 6,
+      "geomean_ns": 71.85,
+      "reactive_geomean_ns": 232.15,
+      "cases": {
+        "leaf_floor": 18.9,
+        "closure_leaf": 19.2,
+        "js_loop_closure_leaf": 30.3,
+        "reactive_thunk": 144.6,
+        "prop_getter_thunk": 214.8,
+        "mount_component": 402.8
+      }
+    },
+    {
+      "engine": "ng",
+      "block": 9,
+      "started": "2026-12-19T15:35:36.166514+08:00",
+      "pid": 44895,
+      "elapsed_s": 0.21364216699999972,
+      "rss_kib": 2240.0,
+      "case_count": 6,
+      "geomean_ns": 91.77,
+      "reactive_geomean_ns": 346.05,
+      "cases": {
+        "leaf_floor": 18.4,
+        "closure_leaf": 21.0,
+        "js_loop_closure_leaf": 37.3,
+        "reactive_thunk": 219.6,
+        "prop_getter_thunk": 263.7,
+        "mount_component": 715.6
+      }
+    },
+    {
+      "engine": "ng",
+      "block": 10,
+      "started": "2026-12-19T15:35:36.385962+08:00",
+      "pid": 44896,
+      "elapsed_s": 0.21309245899999985,
+      "rss_kib": 2240.0,
+      "case_count": 6,
+      "geomean_ns": 89.9,
+      "reactive_geomean_ns": 343.41,
+      "cases": {
+        "leaf_floor": 18.4,
+        "closure_leaf": 19.3,
+        "js_loop_closure_leaf": 36.7,
+        "reactive_thunk": 206.2,
+        "prop_getter_thunk": 256.2,
+        "mount_component": 766.6
+      }
+    },
+    {
+      "engine": "portable",
+      "block": 10,
+      "started": "2026-12-19T15:35:36.602951+08:00",
+      "pid": 44897,
+      "elapsed_s": 0.14941283299999997,
+      "rss_kib": 2464.0,
+      "case_count": 6,
+      "geomean_ns": 70.85,
+      "reactive_geomean_ns": 225.64,
+      "cases": {
+        "leaf_floor": 19.6,
+        "closure_leaf": 19.1,
+        "js_loop_closure_leaf": 29.4,
+        "reactive_thunk": 141.4,
+        "prop_getter_thunk": 202.7,
+        "mount_component": 400.8
+      }
+    },
+    {
+      "engine": "turbo_no_frame",
+      "block": 10,
+      "started": "2026-12-19T15:35:36.756399+08:00",
+      "pid": 44898,
+      "elapsed_s": 0.15387649999999997,
+      "rss_kib": 2704.0,
+      "case_count": 6,
+      "geomean_ns": 73.16,
+      "reactive_geomean_ns": 233.36,
+      "cases": {
+        "leaf_floor": 19.3,
+        "closure_leaf": 20.3,
+        "js_loop_closure_leaf": 30.8,
+        "reactive_thunk": 150.2,
+        "prop_getter_thunk": 208.2,
+        "mount_component": 406.4
+      }
+    },
+    {
+      "engine": "turbo_no_sl",
+      "block": 10,
+      "started": "2026-12-19T15:35:36.914160+08:00",
+      "pid": 44899,
+      "elapsed_s": 0.2081997499999999,
+      "rss_kib": 2928.0,
+      "case_count": 6,
+      "geomean_ns": 87.64,
+      "reactive_geomean_ns": 348.36,
+      "cases": {
+        "leaf_floor": 18.6,
+        "closure_leaf": 27.7,
+        "js_loop_closure_leaf": 20.8,
+        "reactive_thunk": 237.4,
+        "prop_getter_thunk": 328.2,
+        "mount_component": 542.6
+      }
+    },
+    {
+      "engine": "previous",
+      "block": 10,
+      "started": "2026-12-19T15:35:37.126623+08:00",
+      "pid": 44900,
+      "elapsed_s": 0.1545217919999997,
+      "rss_kib": 2928.0,
+      "case_count": 6,
+      "geomean_ns": 72.76,
+      "reactive_geomean_ns": 236.62,
+      "cases": {
+        "leaf_floor": 17.8,
+        "closure_leaf": 28.6,
+        "js_loop_closure_leaf": 22.0,
+        "reactive_thunk": 148.6,
+        "prop_getter_thunk": 213.6,
+        "mount_component": 417.4
+      }
+    },
+    {
+      "engine": "turbo",
+      "block": 10,
+      "started": "2026-12-19T15:35:37.285184+08:00",
+      "pid": 44901,
+      "elapsed_s": 0.15408004200000036,
+      "rss_kib": 2912.0,
+      "case_count": 6,
+      "geomean_ns": 72.07,
+      "reactive_geomean_ns": 236.52,
+      "cases": {
+        "leaf_floor": 17.8,
+        "closure_leaf": 28.6,
+        "js_loop_closure_leaf": 20.8,
+        "reactive_thunk": 145.6,
+        "prop_getter_thunk": 211.1,
+        "mount_component": 430.5
+      }
+    },
+    {
+      "engine": "turbo",
+      "block": 11,
+      "started": "2026-12-19T15:35:37.444056+08:00",
+      "pid": 44902,
+      "elapsed_s": 0.1554048330000004,
+      "rss_kib": 2928.0,
+      "case_count": 6,
+      "geomean_ns": 73.83,
+      "reactive_geomean_ns": 235.7,
+      "cases": {
+        "leaf_floor": 19.3,
+        "closure_leaf": 29.4,
+        "js_loop_closure_leaf": 21.8,
+        "reactive_thunk": 149.6,
+        "prop_getter_thunk": 209.5,
+        "mount_component": 417.8
+      }
+    },
+    {
+      "engine": "previous",
+      "block": 11,
+      "started": "2026-12-19T15:35:37.603455+08:00",
+      "pid": 44903,
+      "elapsed_s": 0.1523525000000001,
+      "rss_kib": 2928.0,
+      "case_count": 6,
+      "geomean_ns": 72.28,
+      "reactive_geomean_ns": 232.08,
+      "cases": {
+        "leaf_floor": 18.5,
+        "closure_leaf": 29.5,
+        "js_loop_closure_leaf": 20.9,
+        "reactive_thunk": 145.7,
+        "prop_getter_thunk": 209.2,
+        "mount_component": 410.1
+      }
+    },
+    {
+      "engine": "turbo_no_sl",
+      "block": 11,
+      "started": "2026-12-19T15:35:37.759714+08:00",
+      "pid": 44904,
+      "elapsed_s": 0.20864612500000046,
+      "rss_kib": 2944.0,
+      "case_count": 6,
+      "geomean_ns": 87.72,
+      "reactive_geomean_ns": 350.88,
+      "cases": {
+        "leaf_floor": 17.7,
+        "closure_leaf": 28.5,
+        "js_loop_closure_leaf": 20.9,
+        "reactive_thunk": 238.5,
+        "prop_getter_thunk": 318.5,
+        "mount_component": 568.7
+      }
+    },
+    {
+      "engine": "turbo_no_frame",
+      "block": 11,
+      "started": "2026-12-19T15:35:37.972694+08:00",
+      "pid": 44911,
+      "elapsed_s": 0.1571614170000002,
+      "rss_kib": 2688.0,
+      "case_count": 6,
+      "geomean_ns": 75.31,
+      "reactive_geomean_ns": 238.22,
+      "cases": {
+        "leaf_floor": 20.8,
+        "closure_leaf": 22.6,
+        "js_loop_closure_leaf": 28.7,
+        "reactive_thunk": 148.6,
+        "prop_getter_thunk": 213.0,
+        "mount_component": 427.1
+      }
+    },
+    {
+      "engine": "portable",
+      "block": 11,
+      "started": "2026-12-19T15:35:38.133638+08:00",
+      "pid": 44912,
+      "elapsed_s": 0.14994470899999968,
+      "rss_kib": 2464.0,
+      "case_count": 6,
+      "geomean_ns": 69.96,
+      "reactive_geomean_ns": 231.35,
+      "cases": {
+        "leaf_floor": 18.0,
+        "closure_leaf": 18.2,
+        "js_loop_closure_leaf": 28.9,
+        "reactive_thunk": 149.5,
+        "prop_getter_thunk": 206.6,
+        "mount_component": 400.9
+      }
+    },
+    {
+      "engine": "ng",
+      "block": 11,
+      "started": "2026-12-19T15:35:38.287010+08:00",
+      "pid": 44913,
+      "elapsed_s": 0.20897962500000045,
+      "rss_kib": 2240.0,
+      "case_count": 6,
+      "geomean_ns": 90.08,
+      "reactive_geomean_ns": 333.56,
+      "cases": {
+        "leaf_floor": 18.0,
+        "closure_leaf": 21.5,
+        "js_loop_closure_leaf": 37.2,
+        "reactive_thunk": 203.6,
+        "prop_getter_thunk": 245.8,
+        "mount_component": 741.6
+      }
+    },
+    {
+      "engine": "ng",
+      "block": 12,
+      "started": "2026-12-19T15:35:38.499555+08:00",
+      "pid": 44914,
+      "elapsed_s": 0.21957950000000004,
+      "rss_kib": 2240.0,
+      "case_count": 6,
+      "geomean_ns": 93.23,
+      "reactive_geomean_ns": 354.94,
+      "cases": {
+        "leaf_floor": 18.1,
+        "closure_leaf": 20.8,
+        "js_loop_closure_leaf": 39.0,
+        "reactive_thunk": 220.2,
+        "prop_getter_thunk": 262.8,
+        "mount_component": 772.7
+      }
+    },
+    {
+      "engine": "portable",
+      "block": 12,
+      "started": "2026-12-19T15:35:38.723477+08:00",
+      "pid": 44916,
+      "elapsed_s": 0.17484795799999997,
+      "rss_kib": 2448.0,
+      "case_count": 6,
+      "geomean_ns": 81.29,
+      "reactive_geomean_ns": 264.54,
+      "cases": {
+        "leaf_floor": 20.2,
+        "closure_leaf": 22.7,
+        "js_loop_closure_leaf": 34.0,
+        "reactive_thunk": 161.6,
+        "prop_getter_thunk": 243.8,
+        "mount_component": 469.9
+      }
+    },
+    {
+      "engine": "turbo_no_frame",
+      "block": 12,
+      "started": "2026-12-19T15:35:38.903392+08:00",
+      "pid": 44917,
+      "elapsed_s": 0.17891904200000042,
+      "rss_kib": 2688.0,
+      "case_count": 6,
+      "geomean_ns": 84.95,
+      "reactive_geomean_ns": 270.04,
+      "cases": {
+        "leaf_floor": 21.9,
+        "closure_leaf": 24.2,
+        "js_loop_closure_leaf": 36.0,
+        "reactive_thunk": 163.9,
+        "prop_getter_thunk": 244.9,
+        "mount_component": 490.6
+      }
+    },
+    {
+      "engine": "turbo_no_sl",
+      "block": 12,
+      "started": "2026-12-19T15:35:39.087291+08:00",
+      "pid": 44918,
+      "elapsed_s": 0.23702870800000042,
+      "rss_kib": 2928.0,
+      "case_count": 6,
+      "geomean_ns": 101.7,
+      "reactive_geomean_ns": 394.91,
+      "cases": {
+        "leaf_floor": 22.2,
+        "closure_leaf": 35.5,
+        "js_loop_closure_leaf": 22.8,
+        "reactive_thunk": 287.6,
+        "prop_getter_thunk": 366.3,
+        "mount_component": 584.6
+      }
+    },
+    {
+      "engine": "previous",
+      "block": 12,
+      "started": "2026-12-19T15:35:39.328514+08:00",
+      "pid": 44919,
+      "elapsed_s": 0.15295133299999986,
+      "rss_kib": 2928.0,
+      "case_count": 6,
+      "geomean_ns": 72.78,
+      "reactive_geomean_ns": 231.62,
+      "cases": {
+        "leaf_floor": 18.6,
+        "closure_leaf": 29.1,
+        "js_loop_closure_leaf": 22.1,
+        "reactive_thunk": 144.2,
+        "prop_getter_thunk": 209.5,
+        "mount_component": 411.3
+      }
+    },
+    {
+      "engine": "turbo",
+      "block": 12,
+      "started": "2026-12-19T15:35:39.485723+08:00",
+      "pid": 44920,
+      "elapsed_s": 0.15353437499999956,
+      "rss_kib": 2912.0,
+      "case_count": 6,
+      "geomean_ns": 72.66,
+      "reactive_geomean_ns": 233.65,
+      "cases": {
+        "leaf_floor": 18.6,
+        "closure_leaf": 29.4,
+        "js_loop_closure_leaf": 21.1,
+        "reactive_thunk": 145.8,
+        "prop_getter_thunk": 209.1,
+        "mount_component": 418.4
+      }
+    },
+    {
+      "engine": "turbo",
+      "block": 13,
+      "started": "2026-12-19T15:35:39.643998+08:00",
+      "pid": 44921,
+      "elapsed_s": 0.1581029169999999,
+      "rss_kib": 2928.0,
+      "case_count": 6,
+      "geomean_ns": 74.28,
+      "reactive_geomean_ns": 241.62,
+      "cases": {
+        "leaf_floor": 18.5,
+        "closure_leaf": 29.4,
+        "js_loop_closure_leaf": 21.9,
+        "reactive_thunk": 148.4,
+        "prop_getter_thunk": 229.1,
+        "mount_component": 414.9
+      }
+    },
+    {
+      "engine": "previous",
+      "block": 13,
+      "started": "2026-12-19T15:35:39.806650+08:00",
+      "pid": 44922,
+      "elapsed_s": 0.1570403340000004,
+      "rss_kib": 2928.0,
+      "case_count": 6,
+      "geomean_ns": 74.59,
+      "reactive_geomean_ns": 236.31,
+      "cases": {
+        "leaf_floor": 18.5,
+        "closure_leaf": 30.8,
+        "js_loop_closure_leaf": 22.9,
+        "reactive_thunk": 142.2,
+        "prop_getter_thunk": 219.6,
+        "mount_component": 422.6
+      }
+    },
+    {
+      "engine": "turbo_no_sl",
+      "block": 13,
+      "started": "2026-12-19T15:35:39.967819+08:00",
+      "pid": 44923,
+      "elapsed_s": 0.21452279100000027,
+      "rss_kib": 2944.0,
+      "case_count": 6,
+      "geomean_ns": 89.67,
+      "reactive_geomean_ns": 360.68,
+      "cases": {
+        "leaf_floor": 18.5,
+        "closure_leaf": 28.8,
+        "js_loop_closure_leaf": 20.8,
+        "reactive_thunk": 242.4,
+        "prop_getter_thunk": 336.4,
+        "mount_component": 575.4
+      }
+    },
+    {
+      "engine": "turbo_no_frame",
+      "block": 13,
+      "started": "2026-12-19T15:35:40.186871+08:00",
+      "pid": 44924,
+      "elapsed_s": 0.15836937500000037,
+      "rss_kib": 2688.0,
+      "case_count": 6,
+      "geomean_ns": 74.61,
+      "reactive_geomean_ns": 239.32,
+      "cases": {
+        "leaf_floor": 18.9,
+        "closure_leaf": 21.2,
+        "js_loop_closure_leaf": 31.4,
+        "reactive_thunk": 141.9,
+        "prop_getter_thunk": 213.9,
+        "mount_component": 451.6
+      }
+    },
+    {
+      "engine": "portable",
+      "block": 13,
+      "started": "2026-12-19T15:35:40.349413+08:00",
+      "pid": 44925,
+      "elapsed_s": 0.15808400000000056,
+      "rss_kib": 2448.0,
+      "case_count": 6,
+      "geomean_ns": 75.07,
+      "reactive_geomean_ns": 238.58,
+      "cases": {
+        "leaf_floor": 18.9,
+        "closure_leaf": 21.2,
+        "js_loop_closure_leaf": 32.9,
+        "reactive_thunk": 154.6,
+        "prop_getter_thunk": 213.2,
+        "mount_component": 412.0
+      }
+    },
+    {
+      "engine": "ng",
+      "block": 13,
+      "started": "2026-12-19T15:35:40.511166+08:00",
+      "pid": 44926,
+      "elapsed_s": 0.21472758299999928,
+      "rss_kib": 2240.0,
+      "case_count": 6,
+      "geomean_ns": 90.83,
+      "reactive_geomean_ns": 346.29,
+      "cases": {
+        "leaf_floor": 18.2,
+        "closure_leaf": 19.3,
+        "js_loop_closure_leaf": 38.5,
+        "reactive_thunk": 218.7,
+        "prop_getter_thunk": 249.7,
+        "mount_component": 760.4
+      }
+    },
+    {
+      "engine": "ng",
+      "block": 14,
+      "started": "2026-12-19T15:35:40.729450+08:00",
+      "pid": 44927,
+      "elapsed_s": 0.21419787499999998,
+      "rss_kib": 2256.0,
+      "case_count": 6,
+      "geomean_ns": 90.61,
+      "reactive_geomean_ns": 341.52,
+      "cases": {
+        "leaf_floor": 18.2,
+        "closure_leaf": 20.8,
+        "js_loop_closure_leaf": 36.7,
+        "reactive_thunk": 201.1,
+        "prop_getter_thunk": 249.5,
+        "mount_component": 793.9
+      }
+    },
+    {
+      "engine": "portable",
+      "block": 14,
+      "started": "2026-12-19T15:35:40.947759+08:00",
+      "pid": 44928,
+      "elapsed_s": 0.1558944999999996,
+      "rss_kib": 2464.0,
+      "case_count": 6,
+      "geomean_ns": 73.17,
+      "reactive_geomean_ns": 239.33,
+      "cases": {
+        "leaf_floor": 19.9,
+        "closure_leaf": 18.5,
+        "js_loop_closure_leaf": 30.4,
+        "reactive_thunk": 156.4,
+        "prop_getter_thunk": 212.8,
+        "mount_component": 411.9
+      }
+    },
+    {
+      "engine": "turbo_no_frame",
+      "block": 14,
+      "started": "2026-12-19T15:35:41.108354+08:00",
+      "pid": 44929,
+      "elapsed_s": 0.15479008400000005,
+      "rss_kib": 2704.0,
+      "case_count": 6,
+      "geomean_ns": 73.23,
+      "reactive_geomean_ns": 234.53,
+      "cases": {
+        "leaf_floor": 19.6,
+        "closure_leaf": 20.0,
+        "js_loop_closure_leaf": 30.5,
+        "reactive_thunk": 144.4,
+        "prop_getter_thunk": 214.5,
+        "mount_component": 416.5
+      }
+    },
+    {
+      "engine": "turbo_no_sl",
+      "block": 14,
+      "started": "2026-12-19T15:35:41.267745+08:00",
+      "pid": 44930,
+      "elapsed_s": 0.21558016699999882,
+      "rss_kib": 2944.0,
+      "case_count": 6,
+      "geomean_ns": 90.94,
+      "reactive_geomean_ns": 362.07,
+      "cases": {
+        "leaf_floor": 18.7,
+        "closure_leaf": 29.5,
+        "js_loop_closure_leaf": 21.6,
+        "reactive_thunk": 252.6,
+        "prop_getter_thunk": 331.4,
+        "mount_component": 567.0
+      }
+    },
+    {
+      "engine": "previous",
+      "block": 14,
+      "started": "2026-12-19T15:35:41.487764+08:00",
+      "pid": 44931,
+      "elapsed_s": 0.1538180829999991,
+      "rss_kib": 2928.0,
+      "case_count": 6,
+      "geomean_ns": 72.18,
+      "reactive_geomean_ns": 233.62,
+      "cases": {
+        "leaf_floor": 18.0,
+        "closure_leaf": 28.4,
+        "js_loop_closure_leaf": 21.7,
+        "reactive_thunk": 139.7,
+        "prop_getter_thunk": 208.2,
+        "mount_component": 438.4
+      }
+    },
+    {
+      "engine": "turbo",
+      "block": 14,
+      "started": "2026-12-19T15:35:41.646486+08:00",
+      "pid": 44932,
+      "elapsed_s": 0.1551345830000006,
+      "rss_kib": 2912.0,
+      "case_count": 6,
+      "geomean_ns": 73.41,
+      "reactive_geomean_ns": 234.77,
+      "cases": {
+        "leaf_floor": 18.5,
+        "closure_leaf": 30.7,
+        "js_loop_closure_leaf": 21.3,
+        "reactive_thunk": 141.8,
+        "prop_getter_thunk": 212.7,
+        "mount_component": 429.0
+      }
+    },
+    {
+      "engine": "turbo",
+      "block": 15,
+      "started": "2026-12-19T15:35:41.806263+08:00",
+      "pid": 44933,
+      "elapsed_s": 0.15841545800000034,
+      "rss_kib": 2928.0,
+      "case_count": 6,
+      "geomean_ns": 75.23,
+      "reactive_geomean_ns": 239.99,
+      "cases": {
+        "leaf_floor": 19.7,
+        "closure_leaf": 29.2,
+        "js_loop_closure_leaf": 22.8,
+        "reactive_thunk": 153.3,
+        "prop_getter_thunk": 211.9,
+        "mount_component": 425.5
+      }
+    },
+    {
+      "engine": "previous",
+      "block": 15,
+      "started": "2026-12-19T15:35:41.969235+08:00",
+      "pid": 44934,
+      "elapsed_s": 0.16108987500000005,
+      "rss_kib": 2928.0,
+      "case_count": 6,
+      "geomean_ns": 75.95,
+      "reactive_geomean_ns": 244.45,
+      "cases": {
+        "leaf_floor": 19.4,
+        "closure_leaf": 31.2,
+        "js_loop_closure_leaf": 21.7,
+        "reactive_thunk": 148.2,
+        "prop_getter_thunk": 215.5,
+        "mount_component": 457.4
+      }
+    },
+    {
+      "engine": "turbo_no_sl",
+      "block": 15,
+      "started": "2026-12-19T15:35:42.135113+08:00",
+      "pid": 44935,
+      "elapsed_s": 0.22585704199999945,
+      "rss_kib": 2944.0,
+      "case_count": 6,
+      "geomean_ns": 95.32,
+      "reactive_geomean_ns": 379.07,
+      "cases": {
+        "leaf_floor": 18.7,
+        "closure_leaf": 32.3,
+        "js_loop_closure_leaf": 22.8,
+        "reactive_thunk": 271.6,
+        "prop_getter_thunk": 345.9,
+        "mount_component": 579.8
+      }
+    },
+    {
+      "engine": "turbo_no_frame",
+      "block": 15,
+      "started": "2026-12-19T15:35:42.365833+08:00",
+      "pid": 44936,
+      "elapsed_s": 0.15377137499999982,
+      "rss_kib": 2688.0,
+      "case_count": 6,
+      "geomean_ns": 73.49,
+      "reactive_geomean_ns": 232.83,
+      "cases": {
+        "leaf_floor": 19.2,
+        "closure_leaf": 21.6,
+        "js_loop_closure_leaf": 30.1,
+        "reactive_thunk": 146.7,
+        "prop_getter_thunk": 212.5,
+        "mount_component": 404.9
+      }
+    },
+    {
+      "engine": "portable",
+      "block": 15,
+      "started": "2026-12-19T15:35:42.523849+08:00",
+      "pid": 44937,
+      "elapsed_s": 0.1506261250000005,
+      "rss_kib": 2464.0,
+      "case_count": 6,
+      "geomean_ns": 69.93,
+      "reactive_geomean_ns": 229.91,
+      "cases": {
+        "leaf_floor": 17.1,
+        "closure_leaf": 19.2,
+        "js_loop_closure_leaf": 29.3,
+        "reactive_thunk": 139.2,
+        "prop_getter_thunk": 209.2,
+        "mount_component": 417.3
+      }
+    },
+    {
+      "engine": "ng",
+      "block": 15,
+      "started": "2026-12-19T15:35:42.678296+08:00",
+      "pid": 44938,
+      "elapsed_s": 0.21132324999999952,
+      "rss_kib": 2256.0,
+      "case_count": 6,
+      "geomean_ns": 90.29,
+      "reactive_geomean_ns": 341.35,
+      "cases": {
+        "leaf_floor": 18.4,
+        "closure_leaf": 19.8,
+        "js_loop_closure_leaf": 37.4,
+        "reactive_thunk": 213.6,
+        "prop_getter_thunk": 252.1,
+        "mount_component": 738.6
+      }
+    },
+    {
+      "engine": "ng",
+      "block": 16,
+      "started": "2026-12-19T15:35:42.893226+08:00",
+      "pid": 44939,
+      "elapsed_s": 0.21283104200000125,
+      "rss_kib": 2240.0,
+      "case_count": 6,
+      "geomean_ns": 90.47,
+      "reactive_geomean_ns": 342.81,
+      "cases": {
+        "leaf_floor": 18.1,
+        "closure_leaf": 20.0,
+        "js_loop_closure_leaf": 37.6,
+        "reactive_thunk": 208.0,
+        "prop_getter_thunk": 262.6,
+        "mount_component": 737.6
+      }
+    },
+    {
+      "engine": "portable",
+      "block": 16,
+      "started": "2026-12-19T15:35:43.110278+08:00",
+      "pid": 44940,
+      "elapsed_s": 0.15261875000000025,
+      "rss_kib": 2464.0,
+      "case_count": 6,
+      "geomean_ns": 70.62,
+      "reactive_geomean_ns": 234.3,
+      "cases": {
+        "leaf_floor": 17.9,
+        "closure_leaf": 18.2,
+        "js_loop_closure_leaf": 29.6,
+        "reactive_thunk": 143.2,
+        "prop_getter_thunk": 208.7,
+        "mount_component": 430.4
+      }
+    },
+    {
+      "engine": "turbo_no_frame",
+      "block": 16,
+      "started": "2026-12-19T15:35:43.267572+08:00",
+      "pid": 44941,
+      "elapsed_s": 0.1528128750000004,
+      "rss_kib": 2688.0,
+      "case_count": 6,
+      "geomean_ns": 72.72,
+      "reactive_geomean_ns": 232.41,
+      "cases": {
+        "leaf_floor": 19.0,
+        "closure_leaf": 20.2,
+        "js_loop_closure_leaf": 30.7,
+        "reactive_thunk": 148.8,
+        "prop_getter_thunk": 203.3,
+        "mount_component": 415.0
+      }
+    },
+    {
+      "engine": "turbo_no_sl",
+      "block": 16,
+      "started": "2026-12-19T15:35:43.425764+08:00",
+      "pid": 44942,
+      "elapsed_s": 0.2242347089999992,
+      "rss_kib": 2944.0,
+      "case_count": 6,
+      "geomean_ns": 93.66,
+      "reactive_geomean_ns": 379.84,
+      "cases": {
+        "leaf_floor": 19.0,
+        "closure_leaf": 29.6,
+        "js_loop_closure_leaf": 21.9,
+        "reactive_thunk": 264.0,
+        "prop_getter_thunk": 338.3,
+        "mount_component": 613.6
+      }
+    },
+    {
+      "engine": "previous",
+      "block": 16,
+      "started": "2026-12-19T15:35:43.654822+08:00",
+      "pid": 44944,
+      "elapsed_s": 0.17212899999999998,
+      "rss_kib": 2928.0,
+      "case_count": 6,
+      "geomean_ns": 81.0,
+      "reactive_geomean_ns": 261.62,
+      "cases": {
+        "leaf_floor": 19.6,
+        "closure_leaf": 32.7,
+        "js_loop_closure_leaf": 24.6,
+        "reactive_thunk": 158.7,
+        "prop_getter_thunk": 229.2,
+        "mount_component": 492.3
+      }
+    },
+    {
+      "engine": "turbo",
+      "block": 16,
+      "started": "2026-12-19T15:35:43.831977+08:00",
+      "pid": 44945,
+      "elapsed_s": 0.16486433300000058,
+      "rss_kib": 2928.0,
+      "case_count": 6,
+      "geomean_ns": 77.44,
+      "reactive_geomean_ns": 250.94,
+      "cases": {
+        "leaf_floor": 19.4,
+        "closure_leaf": 31.0,
+        "js_loop_closure_leaf": 22.7,
+        "reactive_thunk": 148.0,
+        "prop_getter_thunk": 230.5,
+        "mount_component": 463.2
+      }
+    },
+    {
+      "engine": "turbo",
+      "block": 17,
+      "started": "2026-12-19T15:35:44.001808+08:00",
+      "pid": 44946,
+      "elapsed_s": 0.16150041700000095,
+      "rss_kib": 2928.0,
+      "case_count": 6,
+      "geomean_ns": 76.68,
+      "reactive_geomean_ns": 242.98,
+      "cases": {
+        "leaf_floor": 20.6,
+        "closure_leaf": 31.4,
+        "js_loop_closure_leaf": 21.9,
+        "reactive_thunk": 150.4,
+        "prop_getter_thunk": 229.5,
+        "mount_component": 415.6
+      }
+    },
+    {
+      "engine": "previous",
+      "block": 17,
+      "started": "2026-12-19T15:35:44.167805+08:00",
+      "pid": 44947,
+      "elapsed_s": 0.160517166,
+      "rss_kib": 2928.0,
+      "case_count": 6,
+      "geomean_ns": 74.98,
+      "reactive_geomean_ns": 243.84,
+      "cases": {
+        "leaf_floor": 18.6,
+        "closure_leaf": 30.1,
+        "js_loop_closure_leaf": 21.9,
+        "reactive_thunk": 146.3,
+        "prop_getter_thunk": 217.8,
+        "mount_component": 455.0
+      }
+    },
+    {
+      "engine": "turbo_no_sl",
+      "block": 17,
+      "started": "2026-12-19T15:35:44.333230+08:00",
+      "pid": 44948,
+      "elapsed_s": 0.2199550420000005,
+      "rss_kib": 2928.0,
+      "case_count": 6,
+      "geomean_ns": 93.26,
+      "reactive_geomean_ns": 368.39,
+      "cases": {
+        "leaf_floor": 19.2,
+        "closure_leaf": 31.3,
+        "js_loop_closure_leaf": 21.9,
+        "reactive_thunk": 254.2,
+        "prop_getter_thunk": 338.5,
+        "mount_component": 581.0
+      }
+    },
+    {
+      "engine": "turbo_no_frame",
+      "block": 17,
+      "started": "2026-12-19T15:35:44.558326+08:00",
+      "pid": 44949,
+      "elapsed_s": 0.16014183400000093,
+      "rss_kib": 2704.0,
+      "case_count": 6,
+      "geomean_ns": 74.97,
+      "reactive_geomean_ns": 243.87,
+      "cases": {
+        "leaf_floor": 18.9,
+        "closure_leaf": 20.7,
+        "js_loop_closure_leaf": 31.3,
+        "reactive_thunk": 149.6,
+        "prop_getter_thunk": 229.3,
+        "mount_component": 422.8
+      }
+    },
+    {
+      "engine": "portable",
+      "block": 17,
+      "started": "2026-12-19T15:35:44.723064+08:00",
+      "pid": 44953,
+      "elapsed_s": 0.15644129100000015,
+      "rss_kib": 2448.0,
+      "case_count": 6,
+      "geomean_ns": 73.32,
+      "reactive_geomean_ns": 238.45,
+      "cases": {
+        "leaf_floor": 19.3,
+        "closure_leaf": 20.2,
+        "js_loop_closure_leaf": 29.4,
+        "reactive_thunk": 145.8,
+        "prop_getter_thunk": 212.8,
+        "mount_component": 437.0
+      }
+    },
+    {
+      "engine": "ng",
+      "block": 17,
+      "started": "2026-12-19T15:35:44.883757+08:00",
+      "pid": 44954,
+      "elapsed_s": 0.2375856669999994,
+      "rss_kib": 2256.0,
+      "case_count": 6,
+      "geomean_ns": 96.25,
+      "reactive_geomean_ns": 380.27,
+      "cases": {
+        "leaf_floor": 18.4,
+        "closure_leaf": 20.9,
+        "js_loop_closure_leaf": 37.6,
+        "reactive_thunk": 208.4,
+        "prop_getter_thunk": 282.0,
+        "mount_component": 935.7
+      }
+    },
+    {
+      "engine": "ng",
+      "block": 18,
+      "started": "2026-12-19T15:35:45.126679+08:00",
+      "pid": 44955,
+      "elapsed_s": 0.23366566600000027,
+      "rss_kib": 2240.0,
+      "case_count": 6,
+      "geomean_ns": 103.09,
+      "reactive_geomean_ns": 374.7,
+      "cases": {
+        "leaf_floor": 23.3,
+        "closure_leaf": 23.1,
+        "js_loop_closure_leaf": 42.4,
+        "reactive_thunk": 250.0,
+        "prop_getter_thunk": 274.5,
+        "mount_component": 766.6
+      }
+    },
+    {
+      "engine": "portable",
+      "block": 18,
+      "started": "2026-12-19T15:35:45.364883+08:00",
+      "pid": 44956,
+      "elapsed_s": 0.16184791699999934,
+      "rss_kib": 2464.0,
+      "case_count": 6,
+      "geomean_ns": 74.78,
+      "reactive_geomean_ns": 251.85,
+      "cases": {
+        "leaf_floor": 19.9,
+        "closure_leaf": 19.3,
+        "js_loop_closure_leaf": 28.5,
+        "reactive_thunk": 156.5,
+        "prop_getter_thunk": 237.7,
+        "mount_component": 429.4
+      }
+    },
+    {
+      "engine": "turbo_no_frame",
+      "block": 18,
+      "started": "2026-12-19T15:35:45.531848+08:00",
+      "pid": 44957,
+      "elapsed_s": 0.16698295800000018,
+      "rss_kib": 2704.0,
+      "case_count": 6,
+      "geomean_ns": 77.98,
+      "reactive_geomean_ns": 254.99,
+      "cases": {
+        "leaf_floor": 19.8,
+        "closure_leaf": 22.6,
+        "js_loop_closure_leaf": 30.3,
+        "reactive_thunk": 154.1,
+        "prop_getter_thunk": 243.9,
+        "mount_component": 441.1
+      }
+    },
+    {
+      "engine": "turbo_no_sl",
+      "block": 18,
+      "started": "2026-12-19T15:35:45.703900+08:00",
+      "pid": 44958,
+      "elapsed_s": 0.22763420899999964,
+      "rss_kib": 2928.0,
+      "case_count": 6,
+      "geomean_ns": 96.69,
+      "reactive_geomean_ns": 380.77,
+      "cases": {
+        "leaf_floor": 20.3,
+        "closure_leaf": 33.3,
+        "js_loop_closure_leaf": 21.9,
+        "reactive_thunk": 277.9,
+        "prop_getter_thunk": 345.5,
+        "mount_component": 575.0
+      }
+    },
+    {
+      "engine": "previous",
+      "block": 18,
+      "started": "2026-12-19T15:35:45.936318+08:00",
+      "pid": 44959,
+      "elapsed_s": 0.16291566700000004,
+      "rss_kib": 2928.0,
+      "case_count": 6,
+      "geomean_ns": 75.88,
+      "reactive_geomean_ns": 250.96,
+      "cases": {
+        "leaf_floor": 18.5,
+        "closure_leaf": 29.8,
+        "js_loop_closure_leaf": 21.9,
+        "reactive_thunk": 152.5,
+        "prop_getter_thunk": 225.4,
+        "mount_component": 459.8
+      }
+    },
+    {
+      "engine": "turbo",
+      "block": 18,
+      "started": "2026-12-19T15:35:46.104373+08:00",
+      "pid": 44960,
+      "elapsed_s": 0.16022054199999936,
+      "rss_kib": 2912.0,
+      "case_count": 6,
+      "geomean_ns": 75.29,
+      "reactive_geomean_ns": 244.89,
+      "cases": {
+        "leaf_floor": 18.5,
+        "closure_leaf": 29.4,
+        "js_loop_closure_leaf": 22.8,
+        "reactive_thunk": 156.4,
+        "prop_getter_thunk": 223.3,
+        "mount_component": 420.5
+      }
+    },
+    {
+      "engine": "turbo",
+      "block": 19,
+      "started": "2026-12-19T15:35:46.269595+08:00",
+      "pid": 44961,
+      "elapsed_s": 0.16672204099999988,
+      "rss_kib": 2912.0,
+      "case_count": 6,
+      "geomean_ns": 78.68,
+      "reactive_geomean_ns": 254.97,
+      "cases": {
+        "leaf_floor": 19.4,
+        "closure_leaf": 31.4,
+        "js_loop_closure_leaf": 23.5,
+        "reactive_thunk": 163.5,
+        "prop_getter_thunk": 239.6,
+        "mount_component": 423.1
+      }
+    },
+    {
+      "engine": "previous",
+      "block": 19,
+      "started": "2026-12-19T15:35:46.441796+08:00",
+      "pid": 44962,
+      "elapsed_s": 0.15540741700000105,
+      "rss_kib": 2928.0,
+      "case_count": 6,
+      "geomean_ns": 73.23,
+      "reactive_geomean_ns": 236.1,
+      "cases": {
+        "leaf_floor": 18.8,
+        "closure_leaf": 29.0,
+        "js_loop_closure_leaf": 21.5,
+        "reactive_thunk": 141.5,
+        "prop_getter_thunk": 216.5,
+        "mount_component": 429.6
+      }
+    },
+    {
+      "engine": "turbo_no_sl",
+      "block": 19,
+      "started": "2026-12-19T15:35:46.602672+08:00",
+      "pid": 44963,
+      "elapsed_s": 0.2106133339999996,
+      "rss_kib": 2928.0,
+      "case_count": 6,
+      "geomean_ns": 89.97,
+      "reactive_geomean_ns": 350.91,
+      "cases": {
+        "leaf_floor": 18.5,
+        "closure_leaf": 29.1,
+        "js_loop_closure_leaf": 22.8,
+        "reactive_thunk": 241.6,
+        "prop_getter_thunk": 324.9,
+        "mount_component": 550.5
+      }
+    },
+    {
+      "engine": "turbo_no_frame",
+      "block": 19,
+      "started": "2026-12-19T15:35:46.818097+08:00",
+      "pid": 44964,
+      "elapsed_s": 0.15483620799999898,
+      "rss_kib": 2704.0,
+      "case_count": 6,
+      "geomean_ns": 72.03,
+      "reactive_geomean_ns": 238.34,
+      "cases": {
+        "leaf_floor": 18.5,
+        "closure_leaf": 19.5,
+        "js_loop_closure_leaf": 28.6,
+        "reactive_thunk": 145.7,
+        "prop_getter_thunk": 212.1,
+        "mount_component": 438.1
+      }
+    },
+    {
+      "engine": "portable",
+      "block": 19,
+      "started": "2026-12-19T15:35:46.977809+08:00",
+      "pid": 44965,
+      "elapsed_s": 0.15851166699999908,
+      "rss_kib": 2464.0,
+      "case_count": 6,
+      "geomean_ns": 74.54,
+      "reactive_geomean_ns": 241.35,
+      "cases": {
+        "leaf_floor": 18.6,
+        "closure_leaf": 20.0,
+        "js_loop_closure_leaf": 32.8,
+        "reactive_thunk": 151.3,
+        "prop_getter_thunk": 224.7,
+        "mount_component": 413.5
+      }
+    },
+    {
+      "engine": "ng",
+      "block": 19,
+      "started": "2026-12-19T15:35:47.140648+08:00",
+      "pid": 44966,
+      "elapsed_s": 0.21748937499999954,
+      "rss_kib": 2240.0,
+      "case_count": 6,
+      "geomean_ns": 91.96,
+      "reactive_geomean_ns": 347.18,
+      "cases": {
+        "leaf_floor": 18.2,
+        "closure_leaf": 20.1,
+        "js_loop_closure_leaf": 39.5,
+        "reactive_thunk": 210.9,
+        "prop_getter_thunk": 247.8,
+        "mount_component": 800.7
+      }
+    },
+    {
+      "engine": "ng",
+      "block": 20,
+      "started": "2026-12-19T15:35:47.362541+08:00",
+      "pid": 44967,
+      "elapsed_s": 0.21961487500000132,
+      "rss_kib": 2240.0,
+      "case_count": 6,
+      "geomean_ns": 91.95,
+      "reactive_geomean_ns": 355.86,
+      "cases": {
+        "leaf_floor": 19.3,
+        "closure_leaf": 19.2,
+        "js_loop_closure_leaf": 36.2,
+        "reactive_thunk": 216.3,
+        "prop_getter_thunk": 262.9,
+        "mount_component": 792.5
+      }
+    },
+    {
+      "engine": "portable",
+      "block": 20,
+      "started": "2026-12-19T15:35:47.586654+08:00",
+      "pid": 44968,
+      "elapsed_s": 0.1561502499999996,
+      "rss_kib": 2464.0,
+      "case_count": 6,
+      "geomean_ns": 73.45,
+      "reactive_geomean_ns": 238.48,
+      "cases": {
+        "leaf_floor": 19.1,
+        "closure_leaf": 20.0,
+        "js_loop_closure_leaf": 30.3,
+        "reactive_thunk": 146.3,
+        "prop_getter_thunk": 221.2,
+        "mount_component": 419.1
+      }
+    },
+    {
+      "engine": "turbo_no_frame",
+      "block": 20,
+      "started": "2026-12-19T15:35:47.747649+08:00",
+      "pid": 44969,
+      "elapsed_s": 0.16020670800000048,
+      "rss_kib": 2688.0,
+      "case_count": 6,
+      "geomean_ns": 76.0,
+      "reactive_geomean_ns": 241.92,
+      "cases": {
+        "leaf_floor": 19.7,
+        "closure_leaf": 21.8,
+        "js_loop_closure_leaf": 31.7,
+        "reactive_thunk": 149.5,
+        "prop_getter_thunk": 221.7,
+        "mount_component": 427.2
+      }
+    },
+    {
+      "engine": "turbo_no_sl",
+      "block": 20,
+      "started": "2026-12-19T15:35:47.913166+08:00",
+      "pid": 44970,
+      "elapsed_s": 0.2170702500000008,
+      "rss_kib": 2944.0,
+      "case_count": 6,
+      "geomean_ns": 92.31,
+      "reactive_geomean_ns": 362.75,
+      "cases": {
+        "leaf_floor": 18.8,
+        "closure_leaf": 30.1,
+        "js_loop_closure_leaf": 22.9,
+        "reactive_thunk": 250.3,
+        "prop_getter_thunk": 336.7,
+        "mount_component": 566.4
+      }
+    },
+    {
+      "engine": "previous",
+      "block": 20,
+      "started": "2026-12-19T15:35:48.135498+08:00",
+      "pid": 44971,
+      "elapsed_s": 0.15567587500000002,
+      "rss_kib": 2928.0,
+      "case_count": 6,
+      "geomean_ns": 73.92,
+      "reactive_geomean_ns": 234.25,
+      "cases": {
+        "leaf_floor": 19.9,
+        "closure_leaf": 29.4,
+        "js_loop_closure_leaf": 21.7,
+        "reactive_thunk": 141.5,
+        "prop_getter_thunk": 212.8,
+        "mount_component": 426.9
+      }
+    },
+    {
+      "engine": "turbo",
+      "block": 20,
+      "started": "2026-12-19T15:35:48.296597+08:00",
+      "pid": 44972,
+      "elapsed_s": 0.15601049999999894,
+      "rss_kib": 2912.0,
+      "case_count": 6,
+      "geomean_ns": 74.0,
+      "reactive_geomean_ns": 235.98,
+      "cases": {
+        "leaf_floor": 19.0,
+        "closure_leaf": 29.9,
+        "js_loop_closure_leaf": 22.0,
+        "reactive_thunk": 147.3,
+        "prop_getter_thunk": 216.6,
+        "mount_component": 411.9
+      }
+    },
+    {
+      "engine": "turbo",
+      "block": 21,
+      "started": "2026-12-19T15:35:48.457707+08:00",
+      "pid": 44973,
+      "elapsed_s": 0.15470008299999982,
+      "rss_kib": 2928.0,
+      "case_count": 6,
+      "geomean_ns": 73.26,
+      "reactive_geomean_ns": 235.31,
+      "cases": {
+        "leaf_floor": 19.1,
+        "closure_leaf": 29.3,
+        "js_loop_closure_leaf": 21.2,
+        "reactive_thunk": 147.7,
+        "prop_getter_thunk": 207.8,
+        "mount_component": 424.5
+      }
+    },
+    {
+      "engine": "previous",
+      "block": 21,
+      "started": "2026-12-19T15:35:48.617839+08:00",
+      "pid": 44975,
+      "elapsed_s": 0.1721678750000013,
+      "rss_kib": 2928.0,
+      "case_count": 6,
+      "geomean_ns": 79.36,
+      "reactive_geomean_ns": 266.33,
+      "cases": {
+        "leaf_floor": 18.6,
+        "closure_leaf": 30.9,
+        "js_loop_closure_leaf": 23.0,
+        "reactive_thunk": 161.5,
+        "prop_getter_thunk": 251.4,
+        "mount_component": 465.3
+      }
+    },
+    {
+      "engine": "turbo_no_sl",
+      "block": 21,
+      "started": "2026-12-19T15:35:48.795383+08:00",
+      "pid": 44976,
+      "elapsed_s": 0.23093420799999897,
+      "rss_kib": 2944.0,
+      "case_count": 6,
+      "geomean_ns": 96.71,
+      "reactive_geomean_ns": 387.54,
+      "cases": {
+        "leaf_floor": 19.7,
+        "closure_leaf": 31.3,
+        "js_loop_closure_leaf": 22.8,
+        "reactive_thunk": 256.7,
+        "prop_getter_thunk": 366.9,
+        "mount_component": 618.0
+      }
+    },
+    {
+      "engine": "turbo_no_frame",
+      "block": 21,
+      "started": "2026-12-19T15:35:49.031789+08:00",
+      "pid": 44977,
+      "elapsed_s": 0.1586691249999994,
+      "rss_kib": 2704.0,
+      "case_count": 6,
+      "geomean_ns": 77.07,
+      "reactive_geomean_ns": 235.98,
+      "cases": {
+        "leaf_floor": 20.7,
+        "closure_leaf": 23.7,
+        "js_loop_closure_leaf": 32.5,
+        "reactive_thunk": 146.7,
+        "prop_getter_thunk": 214.5,
+        "mount_component": 417.6
+      }
+    },
+    {
+      "engine": "portable",
+      "block": 21,
+      "started": "2026-12-19T15:35:49.195285+08:00",
+      "pid": 44978,
+      "elapsed_s": 0.16178004200000018,
+      "rss_kib": 2464.0,
+      "case_count": 6,
+      "geomean_ns": 73.9,
+      "reactive_geomean_ns": 250.47,
+      "cases": {
+        "leaf_floor": 18.0,
+        "closure_leaf": 19.0,
+        "js_loop_closure_leaf": 30.3,
+        "reactive_thunk": 149.0,
+        "prop_getter_thunk": 220.8,
+        "mount_component": 477.6
+      }
+    },
+    {
+      "engine": "ng",
+      "block": 21,
+      "started": "2026-12-19T15:35:49.361696+08:00",
+      "pid": 44979,
+      "elapsed_s": 0.2192906249999993,
+      "rss_kib": 2240.0,
+      "case_count": 6,
+      "geomean_ns": 94.49,
+      "reactive_geomean_ns": 350.1,
+      "cases": {
+        "leaf_floor": 19.8,
+        "closure_leaf": 21.0,
+        "js_loop_closure_leaf": 39.9,
+        "reactive_thunk": 217.3,
+        "prop_getter_thunk": 254.8,
+        "mount_component": 775.0
+      }
+    },
+    {
+      "engine": "ng",
+      "block": 22,
+      "started": "2026-12-19T15:35:49.585848+08:00",
+      "pid": 44980,
+      "elapsed_s": 0.2130641670000024,
+      "rss_kib": 2240.0,
+      "case_count": 6,
+      "geomean_ns": 93.15,
+      "reactive_geomean_ns": 339.48,
+      "cases": {
+        "leaf_floor": 19.4,
+        "closure_leaf": 22.3,
+        "js_loop_closure_leaf": 38.6,
+        "reactive_thunk": 210.6,
+        "prop_getter_thunk": 254.0,
+        "mount_component": 731.4
+      }
+    },
+    {
+      "engine": "portable",
+      "block": 22,
+      "started": "2026-12-19T15:35:49.803925+08:00",
+      "pid": 44981,
+      "elapsed_s": 0.15773466599999963,
+      "rss_kib": 2464.0,
+      "case_count": 6,
+      "geomean_ns": 72.11,
+      "reactive_geomean_ns": 245.13,
+      "cases": {
+        "leaf_floor": 17.9,
+        "closure_leaf": 18.2,
+        "js_loop_closure_leaf": 29.3,
+        "reactive_thunk": 156.2,
+        "prop_getter_thunk": 219.4,
+        "mount_component": 429.8
+      }
+    },
+    {
+      "engine": "turbo_no_frame",
+      "block": 22,
+      "started": "2026-12-19T15:35:49.967759+08:00",
+      "pid": 44982,
+      "elapsed_s": 0.16876258300000302,
+      "rss_kib": 2704.0,
+      "case_count": 6,
+      "geomean_ns": 80.89,
+      "reactive_geomean_ns": 251.15,
+      "cases": {
+        "leaf_floor": 20.7,
+        "closure_leaf": 22.9,
+        "js_loop_closure_leaf": 37.3,
+        "reactive_thunk": 154.3,
+        "prop_getter_thunk": 237.0,
+        "mount_component": 433.2
+      }
+    },
+    {
+      "engine": "turbo_no_sl",
+      "block": 22,
+      "started": "2026-12-19T15:35:50.142524+08:00",
+      "pid": 44983,
+      "elapsed_s": 0.21743220900000182,
+      "rss_kib": 2928.0,
+      "case_count": 6,
+      "geomean_ns": 92.08,
+      "reactive_geomean_ns": 363.44,
+      "cases": {
+        "leaf_floor": 18.7,
+        "closure_leaf": 31.0,
+        "js_loop_closure_leaf": 21.9,
+        "reactive_thunk": 243.3,
+        "prop_getter_thunk": 334.6,
+        "mount_component": 589.7
+      }
+    },
+    {
+      "engine": "previous",
+      "block": 22,
+      "started": "2026-12-19T15:35:50.365497+08:00",
+      "pid": 44984,
+      "elapsed_s": 0.1573316250000012,
+      "rss_kib": 2928.0,
+      "case_count": 6,
+      "geomean_ns": 74.58,
+      "reactive_geomean_ns": 240.09,
+      "cases": {
+        "leaf_floor": 18.5,
+        "closure_leaf": 29.6,
+        "js_loop_closure_leaf": 22.7,
+        "reactive_thunk": 150.4,
+        "prop_getter_thunk": 212.9,
+        "mount_component": 432.2
+      }
+    },
+    {
+      "engine": "turbo",
+      "block": 22,
+      "started": "2026-12-19T15:35:50.528580+08:00",
+      "pid": 44985,
+      "elapsed_s": 0.15373950000000036,
+      "rss_kib": 2928.0,
+      "case_count": 6,
+      "geomean_ns": 72.3,
+      "reactive_geomean_ns": 234.96,
+      "cases": {
+        "leaf_floor": 18.6,
+        "closure_leaf": 28.6,
+        "js_loop_closure_leaf": 20.7,
+        "reactive_thunk": 143.9,
+        "prop_getter_thunk": 212.3,
+        "mount_component": 424.6
+      }
+    },
+    {
+      "engine": "turbo",
+      "block": 23,
+      "started": "2026-12-19T15:35:50.687772+08:00",
+      "pid": 44986,
+      "elapsed_s": 0.15298966599999986,
+      "rss_kib": 2928.0,
+      "case_count": 6,
+      "geomean_ns": 72.1,
+      "reactive_geomean_ns": 232.82,
+      "cases": {
+        "leaf_floor": 18.5,
+        "closure_leaf": 28.8,
+        "js_loop_closure_leaf": 20.9,
+        "reactive_thunk": 147.3,
+        "prop_getter_thunk": 211.5,
+        "mount_component": 405.1
+      }
+    },
+    {
+      "engine": "previous",
+      "block": 23,
+      "started": "2026-12-19T15:35:50.845835+08:00",
+      "pid": 44987,
+      "elapsed_s": 0.1609814579999984,
+      "rss_kib": 2928.0,
+      "case_count": 6,
+      "geomean_ns": 74.59,
+      "reactive_geomean_ns": 247.59,
+      "cases": {
+        "leaf_floor": 17.7,
+        "closure_leaf": 29.4,
+        "js_loop_closure_leaf": 21.8,
+        "reactive_thunk": 148.7,
+        "prop_getter_thunk": 233.4,
+        "mount_component": 437.3
+      }
+    },
+    {
+      "engine": "turbo_no_sl",
+      "block": 23,
+      "started": "2026-12-19T15:35:51.012936+08:00",
+      "pid": 44988,
+      "elapsed_s": 0.21898450000000125,
+      "rss_kib": 2944.0,
+      "case_count": 6,
+      "geomean_ns": 92.99,
+      "reactive_geomean_ns": 365.75,
+      "cases": {
+        "leaf_floor": 18.7,
+        "closure_leaf": 31.0,
+        "js_loop_closure_leaf": 22.8,
+        "reactive_thunk": 249.2,
+        "prop_getter_thunk": 335.8,
+        "mount_component": 584.7
+      }
+    },
+    {
+      "engine": "turbo_no_frame",
+      "block": 23,
+      "started": "2026-12-19T15:35:51.237316+08:00",
+      "pid": 44989,
+      "elapsed_s": 0.16689462500000118,
+      "rss_kib": 2688.0,
+      "case_count": 6,
+      "geomean_ns": 76.38,
+      "reactive_geomean_ns": 257.81,
+      "cases": {
+        "leaf_floor": 18.9,
+        "closure_leaf": 19.9,
+        "js_loop_closure_leaf": 30.8,
+        "reactive_thunk": 148.8,
+        "prop_getter_thunk": 234.3,
+        "mount_component": 491.5
+      }
+    },
+    {
+      "engine": "portable",
+      "block": 23,
+      "started": "2026-12-19T15:35:51.409347+08:00",
+      "pid": 44990,
+      "elapsed_s": 0.15262625000000085,
+      "rss_kib": 2448.0,
+      "case_count": 6,
+      "geomean_ns": 72.68,
+      "reactive_geomean_ns": 229.06,
+      "cases": {
+        "leaf_floor": 18.7,
+        "closure_leaf": 20.0,
+        "js_loop_closure_leaf": 32.8,
+        "reactive_thunk": 143.3,
+        "prop_getter_thunk": 203.9,
+        "mount_component": 411.3
+      }
+    },
+    {
+      "engine": "ng",
+      "block": 23,
+      "started": "2026-12-19T15:35:51.566464+08:00",
+      "pid": 44991,
+      "elapsed_s": 0.21742499999999865,
+      "rss_kib": 2240.0,
+      "case_count": 6,
+      "geomean_ns": 91.0,
+      "reactive_geomean_ns": 355.46,
+      "cases": {
+        "leaf_floor": 18.2,
+        "closure_leaf": 19.3,
+        "js_loop_closure_leaf": 36.0,
+        "reactive_thunk": 220.1,
+        "prop_getter_thunk": 267.5,
+        "mount_component": 762.8
+      }
+    },
+    {
+      "engine": "ng",
+      "block": 24,
+      "started": "2026-12-19T15:35:51.793122+08:00",
+      "pid": 44992,
+      "elapsed_s": 0.22534512500000048,
+      "rss_kib": 2240.0,
+      "case_count": 6,
+      "geomean_ns": 95.73,
+      "reactive_geomean_ns": 366.79,
+      "cases": {
+        "leaf_floor": 19.5,
+        "closure_leaf": 20.3,
+        "js_loop_closure_leaf": 39.4,
+        "reactive_thunk": 222.9,
+        "prop_getter_thunk": 289.4,
+        "mount_component": 765.0
+      }
+    },
+    {
+      "engine": "portable",
+      "block": 24,
+      "started": "2026-12-19T15:35:52.023875+08:00",
+      "pid": 44993,
+      "elapsed_s": 0.1561049170000004,
+      "rss_kib": 2448.0,
+      "case_count": 6,
+      "geomean_ns": 72.09,
+      "reactive_geomean_ns": 240.64,
+      "cases": {
+        "leaf_floor": 17.9,
+        "closure_leaf": 19.2,
+        "js_loop_closure_leaf": 29.3,
+        "reactive_thunk": 149.1,
+        "prop_getter_thunk": 211.5,
+        "mount_component": 441.9
+      }
+    },
+    {
+      "engine": "turbo_no_frame",
+      "block": 24,
+      "started": "2026-12-19T15:35:52.185358+08:00",
+      "pid": 45000,
+      "elapsed_s": 0.17126850000000005,
+      "rss_kib": 2704.0,
+      "case_count": 6,
+      "geomean_ns": 79.72,
+      "reactive_geomean_ns": 262.28,
+      "cases": {
+        "leaf_floor": 19.8,
+        "closure_leaf": 22.1,
+        "js_loop_closure_leaf": 32.5,
+        "reactive_thunk": 156.3,
+        "prop_getter_thunk": 240.5,
+        "mount_component": 480.0
+      }
+    },
+    {
+      "engine": "turbo_no_sl",
+      "block": 24,
+      "started": "2026-12-19T15:35:52.363280+08:00",
+      "pid": 45001,
+      "elapsed_s": 0.22115858399999766,
+      "rss_kib": 2928.0,
+      "case_count": 6,
+      "geomean_ns": 94.01,
+      "reactive_geomean_ns": 367.61,
+      "cases": {
+        "leaf_floor": 20.1,
+        "closure_leaf": 29.8,
+        "js_loop_closure_leaf": 23.2,
+        "reactive_thunk": 258.0,
+        "prop_getter_thunk": 332.2,
+        "mount_component": 579.6
+      }
+    },
+    {
+      "engine": "previous",
+      "block": 24,
+      "started": "2026-12-19T15:35:52.590269+08:00",
+      "pid": 45002,
+      "elapsed_s": 0.16062029200000083,
+      "rss_kib": 2928.0,
+      "case_count": 6,
+      "geomean_ns": 74.97,
+      "reactive_geomean_ns": 246.2,
+      "cases": {
+        "leaf_floor": 19.0,
+        "closure_leaf": 28.6,
+        "js_loop_closure_leaf": 21.9,
+        "reactive_thunk": 152.2,
+        "prop_getter_thunk": 209.7,
+        "mount_component": 467.6
+      }
+    },
+    {
+      "engine": "turbo",
+      "block": 24,
+      "started": "2026-12-19T15:35:52.756799+08:00",
+      "pid": 45003,
+      "elapsed_s": 0.16530783299999996,
+      "rss_kib": 2928.0,
+      "case_count": 6,
+      "geomean_ns": 78.3,
+      "reactive_geomean_ns": 247.54,
+      "cases": {
+        "leaf_floor": 20.4,
+        "closure_leaf": 31.3,
+        "js_loop_closure_leaf": 23.8,
+        "reactive_thunk": 147.6,
+        "prop_getter_thunk": 227.6,
+        "mount_component": 451.5
+      }
+    },
+    {
+      "engine": "turbo",
+      "block": 25,
+      "started": "2026-12-19T15:35:52.928159+08:00",
+      "pid": 45004,
+      "elapsed_s": 0.1582229580000032,
+      "rss_kib": 2928.0,
+      "case_count": 6,
+      "geomean_ns": 74.11,
+      "reactive_geomean_ns": 241.63,
+      "cases": {
+        "leaf_floor": 18.6,
+        "closure_leaf": 29.5,
+        "js_loop_closure_leaf": 21.4,
+        "reactive_thunk": 146.8,
+        "prop_getter_thunk": 226.5,
+        "mount_component": 424.3
+      }
+    },
+    {
+      "engine": "previous",
+      "block": 25,
+      "started": "2026-12-19T15:35:53.092790+08:00",
+      "pid": 45005,
+      "elapsed_s": 0.16489933299999748,
+      "rss_kib": 2928.0,
+      "case_count": 6,
+      "geomean_ns": 76.96,
+      "reactive_geomean_ns": 254.36,
+      "cases": {
+        "leaf_floor": 18.6,
+        "closure_leaf": 29.9,
+        "js_loop_closure_leaf": 22.7,
+        "reactive_thunk": 157.3,
+        "prop_getter_thunk": 224.7,
+        "mount_component": 465.6
+      }
+    },
+    {
+      "engine": "turbo_no_sl",
+      "block": 25,
+      "started": "2026-12-19T15:35:53.263053+08:00",
+      "pid": 45006,
+      "elapsed_s": 0.21865645800000166,
+      "rss_kib": 2944.0,
+      "case_count": 6,
+      "geomean_ns": 93.34,
+      "reactive_geomean_ns": 365.29,
+      "cases": {
+        "leaf_floor": 19.2,
+        "closure_leaf": 30.2,
+        "js_loop_closure_leaf": 23.4,
+        "reactive_thunk": 254.9,
+        "prop_getter_thunk": 336.0,
+        "mount_component": 569.1
+      }
+    },
+    {
+      "engine": "turbo_no_frame",
+      "block": 25,
+      "started": "2026-12-19T15:35:53.486976+08:00",
+      "pid": 45007,
+      "elapsed_s": 0.16394033299999933,
+      "rss_kib": 2704.0,
+      "case_count": 6,
+      "geomean_ns": 76.27,
+      "reactive_geomean_ns": 250.17,
+      "cases": {
+        "leaf_floor": 19.4,
+        "closure_leaf": 20.7,
+        "js_loop_closure_leaf": 31.3,
+        "reactive_thunk": 148.5,
+        "prop_getter_thunk": 222.1,
+        "mount_component": 474.7
+      }
+    },
+    {
+      "engine": "portable",
+      "block": 25,
+      "started": "2026-12-19T15:35:53.657035+08:00",
+      "pid": 45009,
+      "elapsed_s": 0.17228466699999956,
+      "rss_kib": 2464.0,
+      "case_count": 6,
+      "geomean_ns": 79.92,
+      "reactive_geomean_ns": 267.39,
+      "cases": {
+        "leaf_floor": 20.8,
+        "closure_leaf": 21.2,
+        "js_loop_closure_leaf": 30.9,
+        "reactive_thunk": 171.1,
+        "prop_getter_thunk": 243.9,
+        "mount_component": 458.1
+      }
+    },
+    {
+      "engine": "ng",
+      "block": 25,
+      "started": "2026-12-19T15:35:53.834796+08:00",
+      "pid": 45010,
+      "elapsed_s": 0.2222542919999988,
+      "rss_kib": 2240.0,
+      "case_count": 6,
+      "geomean_ns": 96.55,
+      "reactive_geomean_ns": 351.55,
+      "cases": {
+        "leaf_floor": 19.8,
+        "closure_leaf": 22.0,
+        "js_loop_closure_leaf": 42.8,
+        "reactive_thunk": 216.1,
+        "prop_getter_thunk": 263.6,
+        "mount_component": 762.7
+      }
+    },
+    {
+      "engine": "ng",
+      "block": 26,
+      "started": "2026-12-19T15:35:54.062022+08:00",
+      "pid": 45011,
+      "elapsed_s": 0.21767762500000032,
+      "rss_kib": 2240.0,
+      "case_count": 6,
+      "geomean_ns": 92.13,
+      "reactive_geomean_ns": 348.64,
+      "cases": {
+        "leaf_floor": 18.5,
+        "closure_leaf": 20.1,
+        "js_loop_closure_leaf": 38.8,
+        "reactive_thunk": 210.8,
+        "prop_getter_thunk": 253.4,
+        "mount_component": 793.3
+      }
+    },
+    {
+      "engine": "portable",
+      "block": 26,
+      "started": "2026-12-19T15:35:54.285255+08:00",
+      "pid": 45012,
+      "elapsed_s": 0.1630305409999977,
+      "rss_kib": 2464.0,
+      "case_count": 6,
+      "geomean_ns": 78.31,
+      "reactive_geomean_ns": 244.77,
+      "cases": {
+        "leaf_floor": 20.4,
+        "closure_leaf": 21.6,
+        "js_loop_closure_leaf": 35.7,
+        "reactive_thunk": 161.5,
+        "prop_getter_thunk": 213.4,
+        "mount_component": 425.5
+      }
+    },
+    {
+      "engine": "turbo_no_frame",
+      "block": 26,
+      "started": "2026-12-19T15:35:54.454399+08:00",
+      "pid": 45013,
+      "elapsed_s": 0.15969233299999885,
+      "rss_kib": 2688.0,
+      "case_count": 6,
+      "geomean_ns": 75.65,
+      "reactive_geomean_ns": 243.85,
+      "cases": {
+        "leaf_floor": 19.8,
+        "closure_leaf": 21.4,
+        "js_loop_closure_leaf": 30.5,
+        "reactive_thunk": 152.1,
+        "prop_getter_thunk": 221.3,
+        "mount_component": 430.8
+      }
+    },
+    {
+      "engine": "turbo_no_sl",
+      "block": 26,
+      "started": "2026-12-19T15:35:54.620029+08:00",
+      "pid": 45014,
+      "elapsed_s": 0.22099125000000086,
+      "rss_kib": 2944.0,
+      "case_count": 6,
+      "geomean_ns": 94.07,
+      "reactive_geomean_ns": 369.66,
+      "cases": {
+        "leaf_floor": 19.6,
+        "closure_leaf": 30.7,
+        "js_loop_closure_leaf": 22.8,
+        "reactive_thunk": 255.1,
+        "prop_getter_thunk": 332.9,
+        "mount_component": 594.8
+      }
+    },
+    {
+      "engine": "previous",
+      "block": 26,
+      "started": "2026-12-19T15:35:54.846770+08:00",
+      "pid": 45015,
+      "elapsed_s": 0.15756183299999904,
+      "rss_kib": 2928.0,
+      "case_count": 6,
+      "geomean_ns": 74.32,
+      "reactive_geomean_ns": 239.91,
+      "cases": {
+        "leaf_floor": 18.6,
+        "closure_leaf": 30.8,
+        "js_loop_closure_leaf": 21.3,
+        "reactive_thunk": 148.7,
+        "prop_getter_thunk": 211.2,
+        "mount_component": 439.7
+      }
+    },
+    {
+      "engine": "turbo",
+      "block": 26,
+      "started": "2026-12-19T15:35:55.010728+08:00",
+      "pid": 45016,
+      "elapsed_s": 0.1652182919999987,
+      "rss_kib": 2928.0,
+      "case_count": 6,
+      "geomean_ns": 78.55,
+      "reactive_geomean_ns": 250.74,
+      "cases": {
+        "leaf_floor": 19.3,
+        "closure_leaf": 32.3,
+        "js_loop_closure_leaf": 23.9,
+        "reactive_thunk": 162.9,
+        "prop_getter_thunk": 219.2,
+        "mount_component": 441.5
+      }
+    },
+    {
+      "engine": "turbo",
+      "block": 27,
+      "started": "2026-12-19T15:35:55.182230+08:00",
+      "pid": 45017,
+      "elapsed_s": 0.16445620800000071,
+      "rss_kib": 2928.0,
+      "case_count": 6,
+      "geomean_ns": 77.72,
+      "reactive_geomean_ns": 249.9,
+      "cases": {
+        "leaf_floor": 20.4,
+        "closure_leaf": 30.5,
+        "js_loop_closure_leaf": 22.7,
+        "reactive_thunk": 150.8,
+        "prop_getter_thunk": 220.7,
+        "mount_component": 468.9
+      }
+    },
+    {
+      "engine": "previous",
+      "block": 27,
+      "started": "2026-12-19T15:35:55.352785+08:00",
+      "pid": 45018,
+      "elapsed_s": 0.15937133299999928,
+      "rss_kib": 2928.0,
+      "case_count": 6,
+      "geomean_ns": 74.33,
+      "reactive_geomean_ns": 243.92,
+      "cases": {
+        "leaf_floor": 19.3,
+        "closure_leaf": 28.8,
+        "js_loop_closure_leaf": 20.9,
+        "reactive_thunk": 149.7,
+        "prop_getter_thunk": 218.5,
+        "mount_component": 443.7
+      }
+    },
+    {
+      "engine": "turbo_no_sl",
+      "block": 27,
+      "started": "2026-12-19T15:35:55.517686+08:00",
+      "pid": 45019,
+      "elapsed_s": 0.21507391700000156,
+      "rss_kib": 2928.0,
+      "case_count": 6,
+      "geomean_ns": 89.86,
+      "reactive_geomean_ns": 361.36,
+      "cases": {
+        "leaf_floor": 18.6,
+        "closure_leaf": 28.7,
+        "js_loop_closure_leaf": 20.9,
+        "reactive_thunk": 247.7,
+        "prop_getter_thunk": 332.4,
+        "mount_component": 573.1
+      }
+    },
+    {
+      "engine": "turbo_no_frame",
+      "block": 27,
+      "started": "2026-12-19T15:35:55.738694+08:00",
+      "pid": 45020,
+      "elapsed_s": 0.1546289999999999,
+      "rss_kib": 2688.0,
+      "case_count": 6,
+      "geomean_ns": 72.62,
+      "reactive_geomean_ns": 236.34,
+      "cases": {
+        "leaf_floor": 18.9,
+        "closure_leaf": 19.8,
+        "js_loop_closure_leaf": 29.7,
+        "reactive_thunk": 148.8,
+        "prop_getter_thunk": 213.0,
+        "mount_component": 416.5
+      }
+    },
+    {
+      "engine": "portable",
+      "block": 27,
+      "started": "2026-12-19T15:35:55.898552+08:00",
+      "pid": 45021,
+      "elapsed_s": 0.15387766699999972,
+      "rss_kib": 2448.0,
+      "case_count": 6,
+      "geomean_ns": 71.81,
+      "reactive_geomean_ns": 235.19,
+      "cases": {
+        "leaf_floor": 18.8,
+        "closure_leaf": 19.0,
+        "js_loop_closure_leaf": 29.5,
+        "reactive_thunk": 145.3,
+        "prop_getter_thunk": 209.1,
+        "mount_component": 428.2
+      }
+    },
+    {
+      "engine": "ng",
+      "block": 27,
+      "started": "2026-12-19T15:35:56.058374+08:00",
+      "pid": 45022,
+      "elapsed_s": 0.2211390410000007,
+      "rss_kib": 2240.0,
+      "case_count": 6,
+      "geomean_ns": 94.3,
+      "reactive_geomean_ns": 355.93,
+      "cases": {
+        "leaf_floor": 19.7,
+        "closure_leaf": 21.0,
+        "js_loop_closure_leaf": 37.7,
+        "reactive_thunk": 221.9,
+        "prop_getter_thunk": 258.1,
+        "mount_component": 787.3
+      }
+    },
+    {
+      "engine": "ng",
+      "block": 28,
+      "started": "2026-12-19T15:35:56.284811+08:00",
+      "pid": 45023,
+      "elapsed_s": 0.21772024999999928,
+      "rss_kib": 2240.0,
+      "case_count": 6,
+      "geomean_ns": 92.42,
+      "reactive_geomean_ns": 352.7,
+      "cases": {
+        "leaf_floor": 18.9,
+        "closure_leaf": 20.2,
+        "js_loop_closure_leaf": 37.2,
+        "reactive_thunk": 220.7,
+        "prop_getter_thunk": 261.0,
+        "mount_component": 761.7
+      }
+    },
+    {
+      "engine": "portable",
+      "block": 28,
+      "started": "2026-12-19T15:35:56.508489+08:00",
+      "pid": 45027,
+      "elapsed_s": 0.165682125,
+      "rss_kib": 2464.0,
+      "case_count": 6,
+      "geomean_ns": 77.44,
+      "reactive_geomean_ns": 253.19,
+      "cases": {
+        "leaf_floor": 19.6,
+        "closure_leaf": 20.0,
+        "js_loop_closure_leaf": 33.9,
+        "reactive_thunk": 160.2,
+        "prop_getter_thunk": 223.4,
+        "mount_component": 453.5
+      }
+    },
+    {
+      "engine": "turbo_no_frame",
+      "block": 28,
+      "started": "2026-12-19T15:35:56.680773+08:00",
+      "pid": 45028,
+      "elapsed_s": 0.16467441600000043,
+      "rss_kib": 2688.0,
+      "case_count": 6,
+      "geomean_ns": 78.76,
+      "reactive_geomean_ns": 248.63,
+      "cases": {
+        "leaf_floor": 20.8,
+        "closure_leaf": 23.7,
+        "js_loop_closure_leaf": 31.5,
+        "reactive_thunk": 155.4,
+        "prop_getter_thunk": 222.2,
+        "mount_component": 445.1
+      }
+    },
+    {
+      "engine": "turbo_no_sl",
+      "block": 28,
+      "started": "2026-12-19T15:35:56.851483+08:00",
+      "pid": 45029,
+      "elapsed_s": 0.23068079200000113,
+      "rss_kib": 2928.0,
+      "case_count": 6,
+      "geomean_ns": 96.82,
+      "reactive_geomean_ns": 388.2,
+      "cases": {
+        "leaf_floor": 19.7,
+        "closure_leaf": 31.9,
+        "js_loop_closure_leaf": 22.4,
+        "reactive_thunk": 257.8,
+        "prop_getter_thunk": 362.2,
+        "mount_component": 626.5
+      }
+    },
+    {
+      "engine": "previous",
+      "block": 28,
+      "started": "2026-12-19T15:35:57.088774+08:00",
+      "pid": 45030,
+      "elapsed_s": 0.16881295900000026,
+      "rss_kib": 2928.0,
+      "case_count": 6,
+      "geomean_ns": 77.93,
+      "reactive_geomean_ns": 262.59,
+      "cases": {
+        "leaf_floor": 18.5,
+        "closure_leaf": 29.6,
+        "js_loop_closure_leaf": 22.6,
+        "reactive_thunk": 170.8,
+        "prop_getter_thunk": 220.8,
+        "mount_component": 480.1
+      }
+    },
+    {
+      "engine": "turbo",
+      "block": 28,
+      "started": "2026-12-19T15:35:57.264501+08:00",
+      "pid": 45031,
+      "elapsed_s": 0.17727216699999815,
+      "rss_kib": 2912.0,
+      "case_count": 6,
+      "geomean_ns": 82.55,
+      "reactive_geomean_ns": 271.67,
+      "cases": {
+        "leaf_floor": 21.1,
+        "closure_leaf": 30.4,
+        "js_loop_closure_leaf": 24.6,
+        "reactive_thunk": 168.5,
+        "prop_getter_thunk": 270.0,
+        "mount_component": 440.7
+      }
+    },
+    {
+      "engine": "turbo",
+      "block": 29,
+      "started": "2026-12-19T15:35:57.448668+08:00",
+      "pid": 45032,
+      "elapsed_s": 0.15774750000000282,
+      "rss_kib": 2928.0,
+      "case_count": 6,
+      "geomean_ns": 75.03,
+      "reactive_geomean_ns": 238.35,
+      "cases": {
+        "leaf_floor": 20.2,
+        "closure_leaf": 28.6,
+        "js_loop_closure_leaf": 22.8,
+        "reactive_thunk": 149.5,
+        "prop_getter_thunk": 217.0,
+        "mount_component": 417.4
+      }
+    },
+    {
+      "engine": "previous",
+      "block": 29,
+      "started": "2026-12-19T15:35:57.612400+08:00",
+      "pid": 45033,
+      "elapsed_s": 0.15895525000000177,
+      "rss_kib": 2928.0,
+      "case_count": 6,
+      "geomean_ns": 74.61,
+      "reactive_geomean_ns": 241.93,
+      "cases": {
+        "leaf_floor": 18.6,
+        "closure_leaf": 30.9,
+        "js_loop_closure_leaf": 21.2,
+        "reactive_thunk": 145.3,
+        "prop_getter_thunk": 222.9,
+        "mount_component": 437.2
+      }
+    },
+    {
+      "engine": "turbo_no_sl",
+      "block": 29,
+      "started": "2026-12-19T15:35:57.777847+08:00",
+      "pid": 45034,
+      "elapsed_s": 0.22143970799999835,
+      "rss_kib": 2928.0,
+      "case_count": 6,
+      "geomean_ns": 92.64,
+      "reactive_geomean_ns": 372.13,
+      "cases": {
+        "leaf_floor": 19.6,
+        "closure_leaf": 28.7,
+        "js_loop_closure_leaf": 21.8,
+        "reactive_thunk": 251.0,
+        "prop_getter_thunk": 349.7,
+        "mount_component": 587.1
+      }
+    },
+    {
+      "engine": "turbo_no_frame",
+      "block": 29,
+      "started": "2026-12-19T15:35:58.005565+08:00",
+      "pid": 45035,
+      "elapsed_s": 0.16782695799999914,
+      "rss_kib": 2704.0,
+      "case_count": 6,
+      "geomean_ns": 77.68,
+      "reactive_geomean_ns": 260.62,
+      "cases": {
+        "leaf_floor": 19.2,
+        "closure_leaf": 20.4,
+        "js_loop_closure_leaf": 31.7,
+        "reactive_thunk": 164.2,
+        "prop_getter_thunk": 240.2,
+        "mount_component": 448.8
+      }
+    },
+    {
+      "engine": "portable",
+      "block": 29,
+      "started": "2026-12-19T15:35:58.179109+08:00",
+      "pid": 45036,
+      "elapsed_s": 0.15252483400000116,
+      "rss_kib": 2464.0,
+      "case_count": 6,
+      "geomean_ns": 72.39,
+      "reactive_geomean_ns": 231.17,
+      "cases": {
+        "leaf_floor": 18.7,
+        "closure_leaf": 19.9,
+        "js_loop_closure_leaf": 31.3,
+        "reactive_thunk": 145.9,
+        "prop_getter_thunk": 209.9,
+        "mount_component": 403.4
+      }
+    },
+    {
+      "engine": "ng",
+      "block": 29,
+      "started": "2026-12-19T15:35:58.336720+08:00",
+      "pid": 45037,
+      "elapsed_s": 0.21264879199999953,
+      "rss_kib": 2240.0,
+      "case_count": 6,
+      "geomean_ns": 90.35,
+      "reactive_geomean_ns": 344.09,
+      "cases": {
+        "leaf_floor": 18.0,
+        "closure_leaf": 20.0,
+        "js_loop_closure_leaf": 37.1,
+        "reactive_thunk": 212.6,
+        "prop_getter_thunk": 257.7,
+        "mount_component": 743.6
+      }
+    },
+    {
+      "engine": "ng",
+      "block": 30,
+      "started": "2026-12-19T15:35:58.554863+08:00",
+      "pid": 45038,
+      "elapsed_s": 0.23907962499999869,
+      "rss_kib": 2240.0,
+      "case_count": 6,
+      "geomean_ns": 96.6,
+      "reactive_geomean_ns": 391.19,
+      "cases": {
+        "leaf_floor": 18.1,
+        "closure_leaf": 20.0,
+        "js_loop_closure_leaf": 37.5,
+        "reactive_thunk": 227.4,
+        "prop_getter_thunk": 295.0,
+        "mount_component": 892.4
+      }
+    },
+    {
+      "engine": "portable",
+      "block": 30,
+      "started": "2026-12-19T15:35:58.800935+08:00",
+      "pid": 45040,
+      "elapsed_s": 0.16490737500000208,
+      "rss_kib": 2464.0,
+      "case_count": 6,
+      "geomean_ns": 77.47,
+      "reactive_geomean_ns": 249.35,
+      "cases": {
+        "leaf_floor": 20.7,
+        "closure_leaf": 22.3,
+        "js_loop_closure_leaf": 30.2,
+        "reactive_thunk": 154.4,
+        "prop_getter_thunk": 218.1,
+        "mount_component": 460.4
+      }
+    },
+    {
+      "engine": "turbo_no_frame",
+      "block": 30,
+      "started": "2026-12-19T15:35:58.973055+08:00",
+      "pid": 45041,
+      "elapsed_s": 0.165760542000001,
+      "rss_kib": 2688.0,
+      "case_count": 6,
+      "geomean_ns": 78.7,
+      "reactive_geomean_ns": 249.73,
+      "cases": {
+        "leaf_floor": 20.7,
+        "closure_leaf": 22.2,
+        "js_loop_closure_leaf": 33.2,
+        "reactive_thunk": 156.5,
+        "prop_getter_thunk": 228.3,
+        "mount_component": 435.9
+      }
+    },
+    {
+      "engine": "turbo_no_sl",
+      "block": 30,
+      "started": "2026-12-19T15:35:59.145142+08:00",
+      "pid": 45042,
+      "elapsed_s": 0.2185597919999971,
+      "rss_kib": 2944.0,
+      "case_count": 6,
+      "geomean_ns": 92.49,
+      "reactive_geomean_ns": 364.1,
+      "cases": {
+        "leaf_floor": 19.5,
+        "closure_leaf": 29.7,
+        "js_loop_closure_leaf": 22.4,
+        "reactive_thunk": 242.9,
+        "prop_getter_thunk": 347.4,
+        "mount_component": 572.0
+      }
+    },
+    {
+      "engine": "previous",
+      "block": 30,
+      "started": "2026-12-19T15:35:59.369916+08:00",
+      "pid": 45043,
+      "elapsed_s": 0.16451729099999923,
+      "rss_kib": 2928.0,
+      "case_count": 6,
+      "geomean_ns": 76.32,
+      "reactive_geomean_ns": 250.9,
+      "cases": {
+        "leaf_floor": 18.6,
+        "closure_leaf": 31.0,
+        "js_loop_closure_leaf": 21.7,
+        "reactive_thunk": 148.9,
+        "prop_getter_thunk": 237.1,
+        "mount_component": 447.4
+      }
+    },
+    {
+      "engine": "turbo",
+      "block": 30,
+      "started": "2026-12-19T15:35:59.541309+08:00",
+      "pid": 45044,
+      "elapsed_s": 0.1642625829999993,
+      "rss_kib": 2912.0,
+      "case_count": 6,
+      "geomean_ns": 78.85,
+      "reactive_geomean_ns": 248.19,
+      "cases": {
+        "leaf_floor": 20.4,
+        "closure_leaf": 32.1,
+        "js_loop_closure_leaf": 24.0,
+        "reactive_thunk": 159.0,
+        "prop_getter_thunk": 223.7,
+        "mount_component": 429.8
+      }
+    }
+  ],
+  "first_six_summary": {
+    "turbo": {
+      "cases": {
+        "leaf_floor": 18.85,
+        "closure_leaf": 28.6,
+        "js_loop_closure_leaf": 20.75,
+        "reactive_thunk": 145.05,
+        "prop_getter_thunk": 209.5,
+        "mount_component": 399.2
+      },
+      "geomean_ns": 71.69,
+      "reactive_geomean_ns": 229.77,
+      "median_peak_rss_kib": 2920.0,
+      "median_elapsed_s": 0.15206012450000017
+    },
+    "previous": {
+      "cases": {
+        "leaf_floor": 17.45,
+        "closure_leaf": 27.85,
+        "js_loop_closure_leaf": 21.75,
+        "reactive_thunk": 138.35,
+        "prop_getter_thunk": 199.2,
+        "mount_component": 411.2
+      },
+      "geomean_ns": 70.21,
+      "reactive_geomean_ns": 224.62,
+      "median_peak_rss_kib": 2928.0,
+      "median_elapsed_s": 0.15023785450000027
+    },
+    "turbo_no_sl": {
+      "cases": {
+        "leaf_floor": 17.45,
+        "closure_leaf": 27.5,
+        "js_loop_closure_leaf": 20.85,
+        "reactive_thunk": 233.7,
+        "prop_getter_thunk": 308.25,
+        "mount_component": 537.15
+      },
+      "geomean_ns": 85.37,
+      "reactive_geomean_ns": 338.24,
+      "median_peak_rss_kib": 2928.0,
+      "median_elapsed_s": 0.2029271250000002
+    },
+    "turbo_no_frame": {
+      "cases": {
+        "leaf_floor": 18.75,
+        "closure_leaf": 19.6,
+        "js_loop_closure_leaf": 28.6,
+        "reactive_thunk": 141.9,
+        "prop_getter_thunk": 203.05,
+        "mount_component": 392.95
+      },
+      "geomean_ns": 70.13,
+      "reactive_geomean_ns": 224.55,
+      "median_peak_rss_kib": 2688.0,
+      "median_elapsed_s": 0.1479169375
+    },
+    "portable": {
+      "cases": {
+        "leaf_floor": 18.2,
+        "closure_leaf": 18.0,
+        "js_loop_closure_leaf": 29.5,
+        "reactive_thunk": 137.35,
+        "prop_getter_thunk": 209.15,
+        "mount_component": 419.75
+      },
+      "geomean_ns": 69.89,
+      "reactive_geomean_ns": 229.31,
+      "median_peak_rss_kib": 2464.0,
+      "median_elapsed_s": 0.16001600050000064
+    },
+    "ng": {
+      "cases": {
+        "leaf_floor": 20.95,
+        "closure_leaf": 21.8,
+        "js_loop_closure_leaf": 41.35,
+        "reactive_thunk": 236.7,
+        "prop_getter_thunk": 255.65,
+        "mount_component": 753.8
+      },
+      "geomean_ns": 97.54,
+      "reactive_geomean_ns": 357.3,
+      "median_peak_rss_kib": 2240.0,
+      "median_elapsed_s": 0.2326784795000001
+    }
+  },
+  "extension_started": "2026-12-19T15:35:33.193766+08:00",
+  "finished": "2026-12-19T15:35:59.710332+08:00",
+  "summary": {
+    "turbo": {
+      "cases": {
+        "leaf_floor": 19.2,
+        "closure_leaf": 29.4,
+        "js_loop_closure_leaf": 21.85,
+        "reactive_thunk": 147.65,
+        "prop_getter_thunk": 218.1,
+        "mount_component": 423.7
+      },
+      "geomean_ns": 74.3,
+      "reactive_geomean_ns": 238.95,
+      "median_peak_rss_kib": 2928.0,
+      "median_elapsed_s": 0.15792520850000136
+    },
+    "previous": {
+      "cases": {
+        "leaf_floor": 18.6,
+        "closure_leaf": 29.55,
+        "js_loop_closure_leaf": 21.9,
+        "reactive_thunk": 146.95,
+        "prop_getter_thunk": 212.85,
+        "mount_component": 432.5
+      },
+      "geomean_ns": 73.9,
+      "reactive_geomean_ns": 238.27,
+      "median_peak_rss_kib": 2928.0,
+      "median_elapsed_s": 0.15757527049999953
+    },
+    "turbo_no_sl": {
+      "cases": {
+        "leaf_floor": 18.7,
+        "closure_leaf": 29.55,
+        "js_loop_closure_leaf": 21.9,
+        "reactive_thunk": 248.45,
+        "prop_getter_thunk": 333.75,
+        "mount_component": 572.8
+      },
+      "geomean_ns": 91.18,
+      "reactive_geomean_ns": 362.15,
+      "median_peak_rss_kib": 2928.0,
+      "median_elapsed_s": 0.2172512295000013
+    },
+    "turbo_no_frame": {
+      "cases": {
+        "leaf_floor": 19.25,
+        "closure_leaf": 20.7,
+        "js_loop_closure_leaf": 30.75,
+        "reactive_thunk": 148.8,
+        "prop_getter_thunk": 216.35,
+        "mount_component": 429.0
+      },
+      "geomean_ns": 74.37,
+      "reactive_geomean_ns": 239.92,
+      "median_peak_rss_kib": 2688.0,
+      "median_elapsed_s": 0.15886597899999977
+    },
+    "portable": {
+      "cases": {
+        "leaf_floor": 18.85,
+        "closure_leaf": 19.2,
+        "js_loop_closure_leaf": 30.25,
+        "reactive_thunk": 148.45,
+        "prop_getter_thunk": 212.8,
+        "mount_component": 426.85
+      },
+      "geomean_ns": 72.7,
+      "reactive_geomean_ns": 238.02,
+      "median_peak_rss_kib": 2464.0,
+      "median_elapsed_s": 0.1561275835
+    },
+    "ng": {
+      "cases": {
+        "leaf_floor": 18.45,
+        "closure_leaf": 20.55,
+        "js_loop_closure_leaf": 37.65,
+        "reactive_thunk": 216.2,
+        "prop_getter_thunk": 257.9,
+        "mount_component": 765.8
+      },
+      "geomean_ns": 92.08,
+      "reactive_geomean_ns": 349.52,
+      "median_peak_rss_kib": 2240.0,
+      "median_elapsed_s": 0.2174571874999991
+    }
+  },
+  "followup": {
+    "started": "2026-12-19T15:36:19.677454+08:00",
+    "finished": "2026-12-19T15:36:25.796578+08:00",
+    "blocks": 6,
+    "runs": [
+      {
+        "engine": "turbo",
+        "block": 1,
+        "started": "2026-12-19T15:36:19.679740+08:00",
+        "pid": 45089,
+        "elapsed_s": 0.141676,
+        "rss_kib": 2912.0,
+        "case_count": 6,
+        "geomean_ns": 66.65,
+        "reactive_geomean_ns": 213.13,
+        "cases": {
+          "leaf_floor": 17.2,
+          "closure_leaf": 24.6,
+          "js_loop_closure_leaf": 21.4,
+          "reactive_thunk": 127.8,
+          "prop_getter_thunk": 200.1,
+          "mount_component": 378.6
+        }
+      },
+      {
+        "engine": "previous",
+        "block": 1,
+        "started": "2026-12-19T15:36:19.824540+08:00",
+        "pid": 45090,
+        "elapsed_s": 0.145889333,
+        "rss_kib": 2928.0,
+        "case_count": 6,
+        "geomean_ns": 68.89,
+        "reactive_geomean_ns": 221.45,
+        "cases": {
+          "leaf_floor": 17.0,
+          "closure_leaf": 27.7,
+          "js_loop_closure_leaf": 20.9,
+          "reactive_thunk": 135.2,
+          "prop_getter_thunk": 195.4,
+          "mount_component": 411.1
+        }
+      },
+      {
+        "engine": "turbo_no_sl",
+        "block": 1,
+        "started": "2026-12-19T15:36:19.973247+08:00",
+        "pid": 45091,
+        "elapsed_s": 0.19879087499999998,
+        "rss_kib": 2928.0,
+        "case_count": 6,
+        "geomean_ns": 84.14,
+        "reactive_geomean_ns": 331.59,
+        "cases": {
+          "leaf_floor": 17.1,
+          "closure_leaf": 27.9,
+          "js_loop_closure_leaf": 20.4,
+          "reactive_thunk": 228.2,
+          "prop_getter_thunk": 304.9,
+          "mount_component": 524.0
+        }
+      },
+      {
+        "engine": "turbo_no_frame",
+        "block": 1,
+        "started": "2026-12-19T15:36:20.174897+08:00",
+        "pid": 45092,
+        "elapsed_s": 0.145645916,
+        "rss_kib": 2704.0,
+        "case_count": 6,
+        "geomean_ns": 68.86,
+        "reactive_geomean_ns": 221.21,
+        "cases": {
+          "leaf_floor": 17.4,
+          "closure_leaf": 19.8,
+          "js_loop_closure_leaf": 28.6,
+          "reactive_thunk": 138.4,
+          "prop_getter_thunk": 201.0,
+          "mount_component": 389.1
+        }
+      },
+      {
+        "engine": "portable",
+        "block": 1,
+        "started": "2026-12-19T15:36:20.322997+08:00",
+        "pid": 45093,
+        "elapsed_s": 0.147891667,
+        "rss_kib": 2464.0,
+        "case_count": 6,
+        "geomean_ns": 70.49,
+        "reactive_geomean_ns": 223.87,
+        "cases": {
+          "leaf_floor": 18.5,
+          "closure_leaf": 19.9,
+          "js_loop_closure_leaf": 29.7,
+          "reactive_thunk": 147.9,
+          "prop_getter_thunk": 201.8,
+          "mount_component": 375.9
+        }
+      },
+      {
+        "engine": "ng",
+        "block": 1,
+        "started": "2026-12-19T15:36:20.473143+08:00",
+        "pid": 45094,
+        "elapsed_s": 0.19967716599999996,
+        "rss_kib": 2240.0,
+        "case_count": 6,
+        "geomean_ns": 84.16,
+        "reactive_geomean_ns": 324.03,
+        "cases": {
+          "leaf_floor": 17.0,
+          "closure_leaf": 18.9,
+          "js_loop_closure_leaf": 32.5,
+          "reactive_thunk": 196.7,
+          "prop_getter_thunk": 246.0,
+          "mount_component": 703.1
+        }
+      },
+      {
+        "engine": "ng",
+        "block": 2,
+        "started": "2026-12-19T15:36:20.675036+08:00",
+        "pid": 45095,
+        "elapsed_s": 0.19537516600000004,
+        "rss_kib": 2240.0,
+        "case_count": 6,
+        "geomean_ns": 82.63,
+        "reactive_geomean_ns": 315.45,
+        "cases": {
+          "leaf_floor": 16.8,
+          "closure_leaf": 17.7,
+          "js_loop_closure_leaf": 34.1,
+          "reactive_thunk": 192.9,
+          "prop_getter_thunk": 238.5,
+          "mount_component": 682.3
+        }
+      },
+      {
+        "engine": "portable",
+        "block": 2,
+        "started": "2026-12-19T15:36:20.872973+08:00",
+        "pid": 45096,
+        "elapsed_s": 0.14135066699999999,
+        "rss_kib": 2464.0,
+        "case_count": 6,
+        "geomean_ns": 67.17,
+        "reactive_geomean_ns": 214.58,
+        "cases": {
+          "leaf_floor": 18.2,
+          "closure_leaf": 19.2,
+          "js_loop_closure_leaf": 26.6,
+          "reactive_thunk": 133.8,
+          "prop_getter_thunk": 195.4,
+          "mount_component": 377.9
+        }
+      },
+      {
+        "engine": "turbo_no_frame",
+        "block": 2,
+        "started": "2026-12-19T15:36:21.017433+08:00",
+        "pid": 45097,
+        "elapsed_s": 0.1506512499999999,
+        "rss_kib": 2688.0,
+        "case_count": 6,
+        "geomean_ns": 71.29,
+        "reactive_geomean_ns": 229.07,
+        "cases": {
+          "leaf_floor": 18.7,
+          "closure_leaf": 19.8,
+          "js_loop_closure_leaf": 29.5,
+          "reactive_thunk": 142.6,
+          "prop_getter_thunk": 204.2,
+          "mount_component": 412.8
+        }
+      },
+      {
+        "engine": "turbo_no_sl",
+        "block": 2,
+        "started": "2026-12-19T15:36:21.171203+08:00",
+        "pid": 45098,
+        "elapsed_s": 0.21064916700000014,
+        "rss_kib": 2928.0,
+        "case_count": 6,
+        "geomean_ns": 88.32,
+        "reactive_geomean_ns": 351.72,
+        "cases": {
+          "leaf_floor": 18.0,
+          "closure_leaf": 27.8,
+          "js_loop_closure_leaf": 21.8,
+          "reactive_thunk": 233.6,
+          "prop_getter_thunk": 345.0,
+          "mount_component": 539.9
+        }
+      },
+      {
+        "engine": "previous",
+        "block": 2,
+        "started": "2026-12-19T15:36:21.384841+08:00",
+        "pid": 45099,
+        "elapsed_s": 0.14705983400000022,
+        "rss_kib": 2928.0,
+        "case_count": 6,
+        "geomean_ns": 68.6,
+        "reactive_geomean_ns": 223.41,
+        "cases": {
+          "leaf_floor": 17.0,
+          "closure_leaf": 27.9,
+          "js_loop_closure_leaf": 19.7,
+          "reactive_thunk": 132.8,
+          "prop_getter_thunk": 198.7,
+          "mount_component": 422.6
+        }
+      },
+      {
+        "engine": "turbo",
+        "block": 2,
+        "started": "2026-12-19T15:36:21.535120+08:00",
+        "pid": 45100,
+        "elapsed_s": 0.15014483300000014,
+        "rss_kib": 2928.0,
+        "case_count": 6,
+        "geomean_ns": 71.7,
+        "reactive_geomean_ns": 226.25,
+        "cases": {
+          "leaf_floor": 18.6,
+          "closure_leaf": 27.9,
+          "js_loop_closure_leaf": 22.6,
+          "reactive_thunk": 139.5,
+          "prop_getter_thunk": 204.9,
+          "mount_component": 405.2
+        }
+      },
+      {
+        "engine": "turbo",
+        "block": 3,
+        "started": "2026-12-19T15:36:21.688739+08:00",
+        "pid": 45101,
+        "elapsed_s": 0.14870391699999974,
+        "rss_kib": 2928.0,
+        "case_count": 6,
+        "geomean_ns": 69.92,
+        "reactive_geomean_ns": 227.95,
+        "cases": {
+          "leaf_floor": 17.1,
+          "closure_leaf": 27.6,
+          "js_loop_closure_leaf": 20.9,
+          "reactive_thunk": 143.6,
+          "prop_getter_thunk": 208.6,
+          "mount_component": 395.4
+        }
+      },
+      {
+        "engine": "previous",
+        "block": 3,
+        "started": "2026-12-19T15:36:21.840535+08:00",
+        "pid": 45102,
+        "elapsed_s": 0.1483487090000004,
+        "rss_kib": 2928.0,
+        "case_count": 6,
+        "geomean_ns": 69.13,
+        "reactive_geomean_ns": 227.14,
+        "cases": {
+          "leaf_floor": 17.1,
+          "closure_leaf": 27.1,
+          "js_loop_closure_leaf": 20.1,
+          "reactive_thunk": 139.2,
+          "prop_getter_thunk": 210.4,
+          "mount_component": 400.1
+        }
+      },
+      {
+        "engine": "turbo_no_sl",
+        "block": 3,
+        "started": "2026-12-19T15:36:21.992048+08:00",
+        "pid": 45103,
+        "elapsed_s": 0.20272004100000007,
+        "rss_kib": 2928.0,
+        "case_count": 6,
+        "geomean_ns": 86.15,
+        "reactive_geomean_ns": 339.96,
+        "cases": {
+          "leaf_floor": 18.1,
+          "closure_leaf": 28.6,
+          "js_loop_closure_leaf": 20.1,
+          "reactive_thunk": 236.7,
+          "prop_getter_thunk": 312.9,
+          "mount_component": 530.5
+        }
+      },
+      {
+        "engine": "turbo_no_frame",
+        "block": 3,
+        "started": "2026-12-19T15:36:22.197583+08:00",
+        "pid": 45104,
+        "elapsed_s": 0.14327616600000015,
+        "rss_kib": 2704.0,
+        "case_count": 6,
+        "geomean_ns": 67.54,
+        "reactive_geomean_ns": 217.52,
+        "cases": {
+          "leaf_floor": 18.1,
+          "closure_leaf": 18.6,
+          "js_loop_closure_leaf": 27.4,
+          "reactive_thunk": 136.7,
+          "prop_getter_thunk": 197.4,
+          "mount_component": 381.4
+        }
+      },
+      {
+        "engine": "portable",
+        "block": 3,
+        "started": "2026-12-19T15:36:22.343501+08:00",
+        "pid": 45105,
+        "elapsed_s": 0.14406095799999985,
+        "rss_kib": 2464.0,
+        "case_count": 6,
+        "geomean_ns": 66.98,
+        "reactive_geomean_ns": 222.1,
+        "cases": {
+          "leaf_floor": 16.5,
+          "closure_leaf": 17.9,
+          "js_loop_closure_leaf": 27.9,
+          "reactive_thunk": 137.8,
+          "prop_getter_thunk": 194.1,
+          "mount_component": 409.6
+        }
+      },
+      {
+        "engine": "ng",
+        "block": 3,
+        "started": "2026-12-19T15:36:22.490193+08:00",
+        "pid": 45106,
+        "elapsed_s": 0.20472404099999997,
+        "rss_kib": 2240.0,
+        "case_count": 6,
+        "geomean_ns": 87.17,
+        "reactive_geomean_ns": 331.79,
+        "cases": {
+          "leaf_floor": 18.7,
+          "closure_leaf": 18.4,
+          "js_loop_closure_leaf": 34.9,
+          "reactive_thunk": 206.4,
+          "prop_getter_thunk": 253.9,
+          "mount_component": 697.0
+        }
+      },
+      {
+        "engine": "ng",
+        "block": 4,
+        "started": "2026-12-19T15:36:22.697424+08:00",
+        "pid": 45107,
+        "elapsed_s": 0.20302304199999988,
+        "rss_kib": 2240.0,
+        "case_count": 6,
+        "geomean_ns": 86.43,
+        "reactive_geomean_ns": 327.31,
+        "cases": {
+          "leaf_floor": 17.0,
+          "closure_leaf": 19.1,
+          "js_loop_closure_leaf": 36.6,
+          "reactive_thunk": 202.1,
+          "prop_getter_thunk": 245.0,
+          "mount_component": 708.2
+        }
+      },
+      {
+        "engine": "portable",
+        "block": 4,
+        "started": "2026-12-19T15:36:22.903078+08:00",
+        "pid": 45108,
+        "elapsed_s": 0.14379120899999975,
+        "rss_kib": 2464.0,
+        "case_count": 6,
+        "geomean_ns": 68.25,
+        "reactive_geomean_ns": 217.49,
+        "cases": {
+          "leaf_floor": 17.9,
+          "closure_leaf": 18.8,
+          "js_loop_closure_leaf": 29.2,
+          "reactive_thunk": 137.6,
+          "prop_getter_thunk": 193.8,
+          "mount_component": 385.8
+        }
+      },
+      {
+        "engine": "turbo_no_frame",
+        "block": 4,
+        "started": "2026-12-19T15:36:23.050030+08:00",
+        "pid": 45109,
+        "elapsed_s": 0.15113937500000008,
+        "rss_kib": 2704.0,
+        "case_count": 6,
+        "geomean_ns": 69.9,
+        "reactive_geomean_ns": 233.13,
+        "cases": {
+          "leaf_floor": 17.5,
+          "closure_leaf": 19.0,
+          "js_loop_closure_leaf": 27.7,
+          "reactive_thunk": 142.5,
+          "prop_getter_thunk": 209.5,
+          "mount_component": 424.4
+        }
+      },
+      {
+        "engine": "turbo_no_sl",
+        "block": 4,
+        "started": "2026-12-19T15:36:23.204552+08:00",
+        "pid": 45110,
+        "elapsed_s": 0.21441500000000024,
+        "rss_kib": 2944.0,
+        "case_count": 6,
+        "geomean_ns": 91.08,
+        "reactive_geomean_ns": 359.91,
+        "cases": {
+          "leaf_floor": 19.4,
+          "closure_leaf": 30.2,
+          "js_loop_closure_leaf": 20.9,
+          "reactive_thunk": 257.4,
+          "prop_getter_thunk": 325.4,
+          "mount_component": 556.6
+        }
+      },
+      {
+        "engine": "previous",
+        "block": 4,
+        "started": "2026-12-19T15:36:23.421942+08:00",
+        "pid": 45111,
+        "elapsed_s": 0.15040229200000033,
+        "rss_kib": 2928.0,
+        "case_count": 6,
+        "geomean_ns": 71.0,
+        "reactive_geomean_ns": 227.85,
+        "cases": {
+          "leaf_floor": 17.8,
+          "closure_leaf": 28.3,
+          "js_loop_closure_leaf": 21.5,
+          "reactive_thunk": 139.5,
+          "prop_getter_thunk": 211.1,
+          "mount_component": 401.7
+        }
+      },
+      {
+        "engine": "turbo",
+        "block": 4,
+        "started": "2026-12-19T15:36:23.575582+08:00",
+        "pid": 45112,
+        "elapsed_s": 0.15432083299999988,
+        "rss_kib": 2928.0,
+        "case_count": 6,
+        "geomean_ns": 71.91,
+        "reactive_geomean_ns": 237.7,
+        "cases": {
+          "leaf_floor": 17.8,
+          "closure_leaf": 27.8,
+          "js_loop_closure_leaf": 20.8,
+          "reactive_thunk": 147.5,
+          "prop_getter_thunk": 215.2,
+          "mount_component": 423.1
+        }
+      },
+      {
+        "engine": "turbo",
+        "block": 5,
+        "started": "2026-12-19T15:36:23.733592+08:00",
+        "pid": 45114,
+        "elapsed_s": 0.15837183300000035,
+        "rss_kib": 2912.0,
+        "case_count": 6,
+        "geomean_ns": 74.88,
+        "reactive_geomean_ns": 242.31,
+        "cases": {
+          "leaf_floor": 18.5,
+          "closure_leaf": 29.5,
+          "js_loop_closure_leaf": 22.7,
+          "reactive_thunk": 154.9,
+          "prop_getter_thunk": 217.8,
+          "mount_component": 421.7
+        }
+      },
+      {
+        "engine": "previous",
+        "block": 5,
+        "started": "2026-12-19T15:36:23.895372+08:00",
+        "pid": 45115,
+        "elapsed_s": 0.15033424999999934,
+        "rss_kib": 2928.0,
+        "case_count": 6,
+        "geomean_ns": 71.02,
+        "reactive_geomean_ns": 228.31,
+        "cases": {
+          "leaf_floor": 18.4,
+          "closure_leaf": 27.9,
+          "js_loop_closure_leaf": 21.0,
+          "reactive_thunk": 140.1,
+          "prop_getter_thunk": 203.7,
+          "mount_component": 417.0
+        }
+      },
+      {
+        "engine": "turbo_no_sl",
+        "block": 5,
+        "started": "2026-12-19T15:36:24.048883+08:00",
+        "pid": 45116,
+        "elapsed_s": 0.20412125000000003,
+        "rss_kib": 2928.0,
+        "case_count": 6,
+        "geomean_ns": 85.75,
+        "reactive_geomean_ns": 342.18,
+        "cases": {
+          "leaf_floor": 17.8,
+          "closure_leaf": 27.2,
+          "js_loop_closure_leaf": 20.5,
+          "reactive_thunk": 233.0,
+          "prop_getter_thunk": 316.9,
+          "mount_component": 542.6
+        }
+      },
+      {
+        "engine": "turbo_no_frame",
+        "block": 5,
+        "started": "2026-12-19T15:36:24.256816+08:00",
+        "pid": 45117,
+        "elapsed_s": 0.14885533400000028,
+        "rss_kib": 2688.0,
+        "case_count": 6,
+        "geomean_ns": 70.78,
+        "reactive_geomean_ns": 226.0,
+        "cases": {
+          "leaf_floor": 18.5,
+          "closure_leaf": 20.3,
+          "js_loop_closure_leaf": 29.0,
+          "reactive_thunk": 145.1,
+          "prop_getter_thunk": 201.6,
+          "mount_component": 394.6
+        }
+      },
+      {
+        "engine": "portable",
+        "block": 5,
+        "started": "2026-12-19T15:36:24.408513+08:00",
+        "pid": 45118,
+        "elapsed_s": 0.1432994170000006,
+        "rss_kib": 2464.0,
+        "case_count": 6,
+        "geomean_ns": 66.91,
+        "reactive_geomean_ns": 219.48,
+        "cases": {
+          "leaf_floor": 16.9,
+          "closure_leaf": 17.5,
+          "js_loop_closure_leaf": 28.7,
+          "reactive_thunk": 137.6,
+          "prop_getter_thunk": 196.0,
+          "mount_component": 392.0
+        }
+      },
+      {
+        "engine": "ng",
+        "block": 5,
+        "started": "2026-12-19T15:36:24.554313+08:00",
+        "pid": 45119,
+        "elapsed_s": 0.20201758400000003,
+        "rss_kib": 2240.0,
+        "case_count": 6,
+        "geomean_ns": 86.48,
+        "reactive_geomean_ns": 323.67,
+        "cases": {
+          "leaf_floor": 18.1,
+          "closure_leaf": 20.1,
+          "js_loop_closure_leaf": 33.9,
+          "reactive_thunk": 200.1,
+          "prop_getter_thunk": 239.0,
+          "mount_component": 709.0
+        }
+      },
+      {
+        "engine": "ng",
+        "block": 6,
+        "started": "2026-12-19T15:36:24.758857+08:00",
+        "pid": 45120,
+        "elapsed_s": 0.2113749580000004,
+        "rss_kib": 2240.0,
+        "case_count": 6,
+        "geomean_ns": 89.47,
+        "reactive_geomean_ns": 341.8,
+        "cases": {
+          "leaf_floor": 17.9,
+          "closure_leaf": 20.1,
+          "js_loop_closure_leaf": 35.7,
+          "reactive_thunk": 211.1,
+          "prop_getter_thunk": 253.5,
+          "mount_component": 746.2
+        }
+      },
+      {
+        "engine": "portable",
+        "block": 6,
+        "started": "2026-12-19T15:36:24.973106+08:00",
+        "pid": 45121,
+        "elapsed_s": 0.14810545799999986,
+        "rss_kib": 2464.0,
+        "case_count": 6,
+        "geomean_ns": 69.79,
+        "reactive_geomean_ns": 225.84,
+        "cases": {
+          "leaf_floor": 18.6,
+          "closure_leaf": 18.6,
+          "js_loop_closure_leaf": 29.0,
+          "reactive_thunk": 144.9,
+          "prop_getter_thunk": 200.7,
+          "mount_component": 396.1
+        }
+      },
+      {
+        "engine": "turbo_no_frame",
+        "block": 6,
+        "started": "2026-12-19T15:36:25.125032+08:00",
+        "pid": 45122,
+        "elapsed_s": 0.15415420800000046,
+        "rss_kib": 2704.0,
+        "case_count": 6,
+        "geomean_ns": 72.11,
+        "reactive_geomean_ns": 237.63,
+        "cases": {
+          "leaf_floor": 18.2,
+          "closure_leaf": 19.0,
+          "js_loop_closure_leaf": 30.3,
+          "reactive_thunk": 151.6,
+          "prop_getter_thunk": 214.9,
+          "mount_component": 411.9
+        }
+      },
+      {
+        "engine": "turbo_no_sl",
+        "block": 6,
+        "started": "2026-12-19T15:36:25.282792+08:00",
+        "pid": 45123,
+        "elapsed_s": 0.21303125000000023,
+        "rss_kib": 2928.0,
+        "case_count": 6,
+        "geomean_ns": 90.58,
+        "reactive_geomean_ns": 356.14,
+        "cases": {
+          "leaf_floor": 18.5,
+          "closure_leaf": 29.5,
+          "js_loop_closure_leaf": 22.4,
+          "reactive_thunk": 255.4,
+          "prop_getter_thunk": 330.9,
+          "mount_component": 534.5
+        }
+      },
+      {
+        "engine": "previous",
+        "block": 6,
+        "started": "2026-12-19T15:36:25.498869+08:00",
+        "pid": 45124,
+        "elapsed_s": 0.14582333300000005,
+        "rss_kib": 2928.0,
+        "case_count": 6,
+        "geomean_ns": 69.35,
+        "reactive_geomean_ns": 220.84,
+        "cases": {
+          "leaf_floor": 17.0,
+          "closure_leaf": 28.4,
+          "js_loop_closure_leaf": 21.4,
+          "reactive_thunk": 141.7,
+          "prop_getter_thunk": 195.7,
+          "mount_component": 388.4
+        }
+      },
+      {
+        "engine": "turbo",
+        "block": 6,
+        "started": "2026-12-19T15:36:25.648283+08:00",
+        "pid": 45125,
+        "elapsed_s": 0.14666841699999988,
+        "rss_kib": 2912.0,
+        "case_count": 6,
+        "geomean_ns": 69.03,
+        "reactive_geomean_ns": 222.76,
+        "cases": {
+          "leaf_floor": 17.3,
+          "closure_leaf": 28.3,
+          "js_loop_closure_leaf": 20.0,
+          "reactive_thunk": 134.1,
+          "prop_getter_thunk": 204.3,
+          "mount_component": 403.5
+        }
+      }
+    ],
+    "summary": {
+      "turbo": {
+        "cases": {
+          "leaf_floor": 17.55,
+          "closure_leaf": 27.85,
+          "js_loop_closure_leaf": 21.15,
+          "reactive_thunk": 141.55,
+          "prop_getter_thunk": 206.75,
+          "mount_component": 404.35
+        },
+        "geomean_ns": 70.46,
+        "reactive_geomean_ns": 227.88,
+        "median_peak_rss_kib": 2920.0,
+        "median_elapsed_s": 0.14942437499999994
+      },
+      "previous": {
+        "cases": {
+          "leaf_floor": 17.05,
+          "closure_leaf": 27.9,
+          "js_loop_closure_leaf": 20.95,
+          "reactive_thunk": 139.35,
+          "prop_getter_thunk": 201.2,
+          "mount_component": 406.4
+        },
+        "geomean_ns": 69.59,
+        "reactive_geomean_ns": 225.02,
+        "median_peak_rss_kib": 2928.0,
+        "median_elapsed_s": 0.14770427150000032
+      },
+      "turbo_no_sl": {
+        "cases": {
+          "leaf_floor": 18.05,
+          "closure_leaf": 28.25,
+          "js_loop_closure_leaf": 20.7,
+          "reactive_thunk": 235.15,
+          "prop_getter_thunk": 321.15,
+          "mount_component": 537.2
+        },
+        "geomean_ns": 86.82,
+        "reactive_geomean_ns": 343.61,
+        "median_peak_rss_kib": 2928.0,
+        "median_elapsed_s": 0.20738520850000008
+      },
+      "turbo_no_frame": {
+        "cases": {
+          "leaf_floor": 18.15,
+          "closure_leaf": 19.4,
+          "js_loop_closure_leaf": 28.8,
+          "reactive_thunk": 142.55,
+          "prop_getter_thunk": 202.9,
+          "mount_component": 403.25
+        },
+        "geomean_ns": 70.06,
+        "reactive_geomean_ns": 226.78,
+        "median_peak_rss_kib": 2704.0,
+        "median_elapsed_s": 0.1497532920000001
+      },
+      "portable": {
+        "cases": {
+          "leaf_floor": 18.05,
+          "closure_leaf": 18.7,
+          "js_loop_closure_leaf": 28.85,
+          "reactive_thunk": 137.7,
+          "prop_getter_thunk": 195.7,
+          "mount_component": 388.9
+        },
+        "geomean_ns": 68.36,
+        "reactive_geomean_ns": 218.84,
+        "median_peak_rss_kib": 2464.0,
+        "median_elapsed_s": 0.1439260834999998
+      },
+      "ng": {
+        "cases": {
+          "leaf_floor": 17.45,
+          "closure_leaf": 19.0,
+          "js_loop_closure_leaf": 34.5,
+          "reactive_thunk": 201.1,
+          "prop_getter_thunk": 245.5,
+          "mount_component": 705.65
+        },
+        "geomean_ns": 85.78,
+        "reactive_geomean_ns": 326.6,
+        "median_peak_rss_kib": 2240.0,
+        "median_elapsed_s": 0.20252031299999995
+      }
+    }
+  }
+}
