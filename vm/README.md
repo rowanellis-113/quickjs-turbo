@@ -1,43 +1,30 @@
-# ⚡ QuickJS-Turbo (`vm/` Overlay & Build Guide)
+# Building QuickJS-Turbo (`vm/`)
 
-## Overview
+`vm/` contains the interpreter, assembly generators, build rules, tests and ABI checks. The 19 pinned QuickJS-NG `0.18.0` (`d7215b0ad3`) files at the repository root retain their upstream hashes. See the [README](../README.md) for embedding examples.
 
-`vm/` contains all **QuickJS-Turbo** optimizations, native register-frame VMs,
-zero-spill native CVM coroutine executors, Tier-5 VA constructor compilers,
-specialized builtins, ABI contracts, CMake build rules, tests, and architecture
-documentation layered cleanly over unmodified QuickJS-NG `0.18.0` (`d7215b0ad3`).
+## Backend selection
 
-See the repository root [README](../README.md) for the project overview and embedding quick start.
+Configure from the repository root with `-S vm` and `-DQJS_FRAME_BACKEND=AUTO`. Check the selected backend in `interpreter-backend.json` or call `QJS_GetTurboInfo(rt, &info)`.
 
-## Candidate benchmarks
+| Target | Backend | Toolchain and ABI |
+| --- | --- | --- |
+| Linux `x86-64` | `LINUX_X86_64` | GCC 13+, `glibc` or `musl`, CET-IBT `endbr64` on coroutine dispatch targets |
+| Linux `ARM64` | `LINUX_AARCH64` | GCC 13+, `glibc` or `musl`, `161` native opcodes, AArch64 coroutine executor |
+| Windows `x86-64` | `WIN_X86_64` | MSVC or `clang-cl` with `ml64`, or MinGW GCC 13+ with PE TLS |
+| macOS `x86-64` | `MACOS_X86_64` | Apple Clang 15+, Mach-O, DWARF CFI, `indirectbr` spill handling |
+| Apple `ARM64` | `MACOS_ARM64` | Apple Clang 14+, `161` native opcodes, Mach-O XCFrameworks for iOS, tvOS and visionOS |
+| Android `arm64-v8a` | `ANDROID_ARM64` | NDK Clang, Bionic, `161` native opcodes, PIC TLS, reserved `x18`, 16 KiB ELF alignment |
+| WebAssembly `wasm32` | `WASM32_TURBO` | `wasi-sdk` or Emscripten, separate hot and cold loops, 256 KiB arena |
 
-We measured the **turbo.4 candidate** on December 19, 2026. The two Macs ran [`803b431c`](https://github.com/rowanellis-113/quickjs-turbo/commit/803b431c). The other six targets ran [`faa017e4`](https://github.com/rowanellis-113/quickjs-turbo/commit/faa017e4). The [published turbo.3 SDKs](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.3) remain the current downloads.
+`AUTO` selects `PORTABLE` for shared libraries, single-pass universal builds, Debug builds without `-DNDEBUG`, Android `armeabi-v7a`/`x86_64`/`x86`, TSan/MSan and `FORCE_GC_AT_MALLOC`.
 
-On Linux x86-64, the candidate scored **2,397.2** on V8-v7, 2.08× stock QuickJS-NG and 104.9% of Node.js 24 with `--jitless`. Micro 56 took 35.15 ns/op and JetStream-17 took 126.13 ms.
+Native ASan/UBSan builds require `-DQJS_SANITIZE_NATIVE_VM=ON` and support `QJS_ASAN_POISON_ARENA=ON`. Otherwise they use `PORTABLE`. WASM32 UBSan-trap builds retain `WASM32_TURBO` under `AUTO`. See [STABILITY-TESTING.md](docs/architecture/common/STABILITY-TESTING.md).
 
-[Eight-platform turbo.4 report](docs/benchmarks/turbo.4/BENCHMARK-turbo.4.md) · [Measurement checks](docs/benchmarks/turbo.4/AUDIT-SUMMARY-turbo.4.md)
+To select `PORTABLE` on WebAssembly, pass `-DQJS_WASM_TAILCALL=OFF` to CMake or `-DQJS_WASM_TAILCALL=0` to the C compiler.
 
-## Getting Started
+Link `quickjs-turbo::qjs` with `add_subdirectory()` or the SDK. Host LTO settings stay local. `quickjs-turbo.h` exposes cache controls including `JS_PurgePropertyIC`. To build without Python, supply a matching assembly bundle and enable `QJS_USE_PREGEN_ASM`.
 
-The 19 pinned upstream source files at the repository root retain their original hashes. The
-product configuration (`-S vm`) automatically selects the native register-frame
-ASM VM on supported platforms via `-DQJS_FRAME_BACKEND=AUTO`:
-
-- **Linux `x86-64`** (`LINUX_X86_64`, `glibc` & `musl`, GCC 13/14+, native ASM VM + CET-IBT `endbr64` CVM)
-- **macOS `x86-64`** (`MACOS_X86_64`, Apple Clang 15+, Mach-O ASM VM + CVM, full DWARF CFI + Clang `indirectbr` spill tuning)
-- **macOS `ARM64` & Apple Targets** (`MACOS_ARM64`, Apple Clang 14+, Mach-O `161`-opcode ASM VM + CVM + Tier-5 VA constructors, iOS/tvOS/visionOS XCFramework)
-- **Windows `x86-64`** (`WIN_X86_64`, MSVC / `clang-cl` + `ml64` with zero GNU binutils, or MinGW GCC 13+ with native PE TLS)
-- **Linux `ARM64`** (`LINUX_AARCH64`, `glibc` & `musl`, GCC 13/14+, `161` native opcodes + zero-spill AArch64 CVM + Tier-5 VA constructors)
-- **Android `arm64-v8a`** (`ANDROID_ARM64`, Android NDK Clang + Bionic, PIC-safe TLS, zero `x18`, 16 KB ELF alignment, `161` native opcodes + CVM + Tier-5 VA constructors; `armeabi-v7a`/`x86_64`/`x86` auto-route to `PORTABLE` C + full Turbo overlays)
-- **WebAssembly `wasm32`** (`WASM32_TURBO`, `wasi-sdk` / Emscripten, zero-shadow-stack Hot-Core Split-Loop, 256 KiB BSS In-Loop Arena, zero-flag V8 TurboFan OSR, Python-free Pregen, and compile-time `PORTABLE` downgrade via `-DQJS_WASM_TAILCALL=OFF` or `-DQJS_WASM_TAILCALL=0`)
-- **`PORTABLE` fallback**: auto-selected on non-`arm64-v8a` Android ABIs, Debug builds without `-DNDEBUG`, single-pass universal/fat builds, shared builds, TSan/MSan (or ASan/UBSan without `-DQJS_SANITIZE_NATIVE_VM=ON`, except `WASM32_TURBO` UBSan-trap which stays native under `AUTO`), and `FORCE_GC_AT_MALLOC`. Native ASM VMs support ASan/UBSan + `QJS_ASAN_POISON_ARENA=ON` with `-DQJS_SANITIZE_NATIVE_VM=ON` (see [STABILITY-TESTING.md](docs/architecture/common/STABILITY-TESTING.md)).
-
-Embedders can link `quickjs-turbo::qjs` (with local host-LTO isolation and
-`add_subdirectory()` support), configure density/IC behavior via `quickjs-turbo.h`
-(`JS_PurgePropertyIC`), and export Python-free offline assembly bundles with
-`QJS_USE_PREGEN_ASM`. See [OPTIMIZATIONS.md](docs/architecture/common/OPTIMIZATIONS.md),
-[HYBRID-GC.md](docs/architecture/common/HYBRID-GC.md), and
-[ABI-AND-BASELINE-JIT.md](docs/architecture/common/ABI-AND-BASELINE-JIT.md).
+[OPTIMIZATIONS.md](docs/architecture/common/OPTIMIZATIONS.md) · [HYBRID-GC.md](docs/architecture/common/HYBRID-GC.md) · [ABI-AND-BASELINE-JIT.md](docs/architecture/common/ABI-AND-BASELINE-JIT.md)
 
 ### Realm and RegExp compatibility
 
@@ -55,6 +42,8 @@ updated reader. Group zero represents the whole match in both formats.
 To list changes to pinned sources and native owners during a port, run
 `python vm/ci/guard_vm_integration.py --range main..HEAD`. Add `--check` to
 make protected-file changes fail the command.
+
+## Platform builds
 
 ### Windows x86-64 (`WIN_X86_64`)
 
@@ -133,6 +122,14 @@ cmake -S . -B build/wasi-portable -G Ninja -DCMAKE_TOOLCHAIN_FILE="$WASI_SDK/sha
 ```
 
 See [WASM32-TURBO.md](docs/architecture/wasm/WASM32-TURBO.md) for the interpreter design and the [WASI results](docs/benchmarks/turbo.4/wasm32-wasi.md) for timings, size and linear memory.
+
+## Candidate benchmarks
+
+The December 19, 2026 comparison used [`803b431c`](https://github.com/rowanellis-113/quickjs-turbo/commit/803b431c) on macOS and [`faa017e4`](https://github.com/rowanellis-113/quickjs-turbo/commit/faa017e4) on the other six targets. The [published turbo.3 SDKs](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.3) provide the baseline.
+
+On Linux x86-64, turbo.4 measured 2,397.2 on V8-v7 (2.08× QuickJS-NG and 104.9% of Node.js 24 `--jitless`), 35.15 ns/op on Micro 56 and 126.13 ms on JetStream-17. C→JS latency rose 3.54% against turbo.3 in 32 paired runs.
+
+[Eight-platform turbo.4 report](docs/benchmarks/turbo.4/BENCHMARK-turbo.4.md) · [Measurement checks](docs/benchmarks/turbo.4/AUDIT-SUMMARY-turbo.4.md)
 
 ## Documentation Index
 

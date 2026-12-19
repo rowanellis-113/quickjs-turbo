@@ -1,6 +1,6 @@
-# QuickJS-Turbo Performance & Landing Site (`perf-site`)
+# QuickJS-Turbo benchmarks (`perf-site`)
 
-Static, zero-build site for **QuickJS-Turbo** eight-platform release benchmarks, Linux x86-64 score history and engine architecture.
+The site reads static JSON files. Preview it from the repository root without a build step.
 
 ## Local Preview
 
@@ -11,10 +11,12 @@ python3 -m http.server 8080 --directory perf-site
 
 ## Updating measurements
 
-1. In [benchmarks.json](data/benchmarks.json), keep `latestVersion` aligned with `vm/VERSION` and the published SDKs. Set `benchmarkCohort` to the version under test. Mark an unreleased build as a candidate and record the exact commit for each platform.
-2. Update the platform panels, C→JS timings, Linux hero cards and README tables from the matching reports. Use `null` for an incomplete suite. List any alternate stack limit separately. Keep the previous and current Linux results from the same session at the end of `versionHistory`.
-3. Update [realworld-npm100.json](data/realworld-npm100.json) from the package medians. Keep the original version labels on any archived results. Run `python3 -B vm/ci/generate_readme_charts.py` and `python3 -B vm/ci/check_release_peers.py` from the repository root.
-4. Keep the `#abi-jit` section in [`index.html`](index.html) synchronized with [`vm/docs/architecture/common/ABI-AND-BASELINE-JIT.md`](../vm/docs/architecture/common/ABI-AND-BASELINE-JIT.md), clearly distinguishing the shipping register-frame ABI from the proposed Baseline JIT roadmap.
+1. Keep `latestVersion` in [benchmarks.json](data/benchmarks.json) aligned with `vm/VERSION` and the published SDK. Set `benchmarkCohort` to the build under test. Label candidates and record each target’s commit.
+2. Use each report for its platform panel, C→JS timings, Linux charts and README tables. Record incomplete suites as `null`. Report alternate stack limits separately. End `versionHistory` with the two Linux builds from the same session.
+3. Use package medians for [realworld-npm100.json](data/realworld-npm100.json). Preserve version labels on archived tests.
+4. Check `#abi-jit` in [`index.html`](index.html) against [`vm/docs/architecture/common/ABI-AND-BASELINE-JIT.md`](../vm/docs/architecture/common/ABI-AND-BASELINE-JIT.md). Label the baseline JIT as a proposal.
+
+Regenerate the README charts with `python3 -B vm/ci/generate_readme_charts.py`. Run `python3 -B vm/ci/check_release_peers.py` to verify the tables and rendered panels.
 
 ## Deployment
 

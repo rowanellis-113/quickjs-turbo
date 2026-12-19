@@ -4,7 +4,7 @@
   <text x="826" y="22" fill="#59636e" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="10.5" text-anchor="end">wasi-sdk-34 · 0 $__stack_pointer · 256 KiB arena</text>
   <rect x="12.0" y="34.0" width="402.0" height="152.0" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
   <text x="26.0" y="57.0" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="700">V8-v7 Score (Node v24 / WT48)</text>
-  <text x="26.0" y="73.0" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.5">Higher is better (↑ zero CLI flags)</text>
+  <text x="26.0" y="73.0" fill="#59636e" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.5">Higher is better (↑ default flags)</text>
   <rect x="328.0" y="45.0" width="72.0" height="20" rx="10" fill="#dafbe1" stroke="#aceebb" stroke-width="1"/>
   <text x="364.0" y="58.5" fill="#116329" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="10.5" font-weight="700" text-anchor="middle">1.40× NG</text>
   <text x="26.0" y="96.0" fill="#1f2328" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11.5" font-weight="700">WASM32_TURBO</text>

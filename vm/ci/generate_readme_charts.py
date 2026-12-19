@@ -166,7 +166,7 @@ def build_native_svg(bench: dict, theme_name: str, candidate: bool = False) -> s
         f'  <text x="{pad + 2}" y="22" fill="{t["text"]}" font-family="{FONT_SANS}" '
         f'font-size="13" font-weight="700">QuickJS-Turbo ({escape(cohort_ver)}) · Linux x86-64</text>',
         f'  <text x="{w - pad - 2}" y="22" fill="{t["muted"]}" font-family="{FONT_MONO}" '
-        f'font-size="10.5" text-anchor="end">Ryzen 3 3300X · GCC 13.3 · 0 RWX · Zero JIT</text>',
+        f'font-size="10.5" text-anchor="end">Ryzen 3 3300X · GCC 13.3 · CPU 2 · WSL2</text>',
     ]
 
     # Card 1: V8-v7 Score
@@ -204,7 +204,7 @@ def build_native_svg(bench: dict, theme_name: str, candidate: bool = False) -> s
         ch,
         "V8-v7 Peak RSS",
         "Lower is better (↓ MiB)",
-        f"{rss['node'] / rss['turbo']:.1f}× vs Node",
+        f"{rss['node'] / rss['turbo']:.1f}× Node/Turbo",
         t,
     )
     lines += _bar_rows(
@@ -317,7 +317,7 @@ def build_wasm_svg(wasm: dict, theme_name: str, candidate: bool = False) -> str:
         cw,
         ch,
         "V8-v7 Score (Node v24 / WT48)",
-        "Higher is better (↑ zero CLI flags)",
+        "Higher is better (↑ default flags)",
         f"{nv_v8['turbo'] / nv_v8['ng']:.2f}× NG",
         t,
     )
@@ -452,10 +452,10 @@ def build_realworld_native_svg(rw: dict, theme_name: str, candidate: bool = Fals
 
     lines = [
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}" role="img" '
-        f'aria-label="QuickJS-Turbo Real-World JS · 100 npm Packages (Native)">',
+        f'aria-label="QuickJS-Turbo npm100 · Linux x86-64">',
         f'  <rect width="{w}" height="{h}" rx="12" fill="{t["bg"]}"/>',
         f'  <text x="{pad + 2}" y="22" fill="{t["text"]}" font-family="{FONT_SANS}" '
-        f'font-size="13" font-weight="700">Real-World JS · 100 npm Packages (Native)</text>',
+        f'font-size="13" font-weight="700">npm100 · Linux x86-64</text>',
         f'  <text x="{w - pad - 2}" y="22" fill="{t["muted"]}" font-family="{FONT_MONO}" '
         f'font-size="10.2" text-anchor="end">Linux x86-64 · GCC 13.3 · 100/100 verified · {escape(rw["cohort"])}{" candidate" if candidate else ""}</text>',
     ]
@@ -466,8 +466,8 @@ def build_realworld_native_svg(rw: dict, theme_name: str, candidate: bool = Fals
         top_y,
         left_w,
         c1_h,
-        "100-Lib Geomean · Native (ms)",
-        "Lower is better (↓ body_ms · 2 blocks)",
+        "Geometric mean time (ms)",
+        "Package body only · 2 blocks ↓",
         f"{ov['vs_ng']:.2f}× NG · {ov['wins_vs_ng']}/100",
         t,
     )
@@ -546,7 +546,7 @@ def build_realworld_native_svg(rw: dict, theme_name: str, candidate: bool = Fals
         right_w,
         right_h,
         "12 Categories · Turbo vs NG (× ↑)",
-        "Native speedup (right: vs NG · vs Bellard)",
+        "Time ratios vs NG and Bellard",
         f"{ov['wins_vs_ng']}/100 NG · {ov['wins_vs_bellard']}/99 Bel",
         t,
     )
@@ -629,7 +629,7 @@ def build_realworld_wasm_svg(rw: dict, theme_name: str, candidate: bool = False)
 
     lines = [
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}" role="img" '
-        f'aria-label="QuickJS-Turbo Real-World JS · 100 npm Packages (WebAssembly WASM32_TURBO)">',
+        f'aria-label="QuickJS-Turbo npm100 · WASM32_TURBO">',
         f'  <rect width="{w}" height="{h}" rx="12" fill="{t["bg"]}"/>',
         f'  <text x="{pad + 2}" y="22" fill="{t["text"]}" font-family="{FONT_SANS}" '
         f'font-size="13" font-weight="700">npm100 · WASM32 · {escape(rw["cohort"])}{" candidate" if candidate else ""}</text>',
@@ -672,7 +672,7 @@ def build_realworld_wasm_svg(rw: dict, theme_name: str, candidate: bool = False)
         left_w,
         c2_h,
         "Node v24 WASI · Geomean (ms)",
-        "Lower is better (↓ 100-lib · zero flags)",
+        "Lower is better (↓ default flags)",
         f"{nv['vs_wasm_ng']:.2f}× NG · {nv['wins_vs_wasm_ng']}/100",
         t,
     )
@@ -780,7 +780,7 @@ def build_how_it_works_svg(theme: str) -> str:
     lines = [
         '<svg xmlns="http://www.w3.org/2000/svg" width="880" height="148" '
         'viewBox="0 0 880 148" role="img" '
-        'aria-label="How QuickJS-Turbo works: QuickJS-NG C engine fast path to QuickJS-Turbo register VM and future Baseline JIT">',
+        'aria-label="C interpreter, native register dispatch and fallback. The baseline JIT is a proposal.">',
         f'  <rect x="0.5" y="0.5" width="879" height="147" rx="12" '
         f'fill="{t["bg"]}" stroke="{t["border"]}"/>',
         # Left card: QuickJS-NG VM
@@ -789,26 +789,26 @@ def build_how_it_works_svg(theme: str) -> str:
         f'  <text x="140" y="68" text-anchor="middle" font-family="{FONT_SANS}" '
         f'font-size="16" font-weight="700" fill="{t["text"]}">QuickJS-NG VM</text>',
         f'  <text x="140" y="92" text-anchor="middle" font-family="{FONT_SANS}" '
-        f'font-size="12.5" fill="{t["muted"]}">Original C engine</text>',
+        f'font-size="12.5" fill="{t["muted"]}">C interpreter</text>',
         # Center card: QuickJS-Turbo VM
         f'  <rect x="332" y="30" width="216" height="88" rx="10" '
         f'fill="{t["card"]}" stroke="{t["turbo"]}" stroke-width="1.8"/>',
         f'  <text x="440" y="68" text-anchor="middle" font-family="{FONT_SANS}" '
         f'font-size="16" font-weight="700" fill="{t["turbo_text"]}">QuickJS-Turbo VM</text>',
         f'  <text x="440" y="92" text-anchor="middle" font-family="{FONT_SANS}" '
-        f'font-size="12.5" fill="{t["muted"]}">Faster register VM</text>',
+        f'font-size="12.5" fill="{t["muted"]}">Native register frames</text>',
         # Right card: Baseline JIT (Future)
         f'  <rect x="632" y="30" width="216" height="88" rx="10" '
         f'fill="{t["card"]}" stroke="{t["node"]}" stroke-width="1.3" stroke-dasharray="5,4"/>',
         f'  <text x="740" y="68" text-anchor="middle" font-family="{FONT_SANS}" '
         f'font-size="16" font-weight="700" fill="{t["node"]}">Baseline JIT</text>',
         f'  <text x="740" y="92" text-anchor="middle" font-family="{FONT_MONO}" '
-        f'font-size="12.5" fill="{t["muted"]}">TJIT + RJIT</text>',
+        f'font-size="12.5" fill="{t["muted"]}">Copy-and-patch</text>',
         # Fast path arrow (Left -> Center)
         f'  <line x1="248" y1="58" x2="323" y2="58" stroke="{t["turbo"]}" stroke-width="2"/>',
         f'  <polygon points="331,58 321,53 321,63" fill="{t["turbo"]}"/>',
         f'  <text x="290" y="48" text-anchor="middle" font-family="{FONT_SANS}" '
-        f'font-size="12" font-weight="600" fill="{t["turbo_text"]}">Fast path</text>',
+        f'font-size="12" font-weight="600" fill="{t["turbo_text"]}">Eligible</text>',
         # Fallback arrow (Center -> Left)
         f'  <line x1="332" y1="90" x2="257" y2="90" stroke="{t["muted"]}" stroke-width="1.6"/>',
         f'  <polygon points="249,90 259,85 259,95" fill="{t["muted"]}"/>',
@@ -819,7 +819,7 @@ def build_how_it_works_svg(theme: str) -> str:
         f'stroke="{t["node"]}" stroke-width="1.8" stroke-dasharray="5,4"/>',
         f'  <polygon points="631,74 621,69 621,79" fill="{t["node"]}"/>',
         f'  <text x="590" y="63" text-anchor="middle" font-family="{FONT_SANS}" '
-        f'font-size="12" font-weight="600" fill="{t["node"]}">Future</text>',
+        f'font-size="12" font-weight="600" fill="{t["node"]}">Proposed</text>',
         "</svg>",
         "",
     ]
