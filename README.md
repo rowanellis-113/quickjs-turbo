@@ -12,7 +12,7 @@ An embeddable JavaScript interpreter based on QuickJS-NG `0.18.0`.
 [![Benchmarks](https://img.shields.io/badge/benchmarks-perf--site-f59e0b)](https://rowanellis-113.github.io/quickjs-turbo/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-[Start](#quick-start "Quick Start") · [SDKs](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.4) · [Benchmarks](#benchmarks) · [Reproduce](#reproduce-benchmarks "Reproduce benchmarks") · [CDP](#chrome-devtools-inspector "Chrome DevTools debugger") · [Docs](docs/docs/quickjs-turbo.md) · [Apps](#real-world-app-benchmarks "Application tests (archive)")
+[Start](#quick-start "Quick Start") · [SDKs](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.4) · [Benchmarks](#benchmarks) · [Run](#reproduce-benchmarks "Run benchmarks locally") · [CDP](#chrome-devtools-inspector "Chrome DevTools debugger") · [Docs](docs/docs/quickjs-turbo.md)
 
 </div>
 
@@ -307,31 +307,6 @@ Bellard returned no result for `p-queue` on either WASI host. [Full package tabl
 </details>
 
 [Full 100-library report](vm/docs/benchmarks/turbo.4/realworld-npm100.md) · [Benchmark harness](vm/tools/common/bench/realworld-npm100/README.md) · [Reproduce locally](#reproduce-benchmarks) · [Interactive charts](https://rowanellis-113.github.io/quickjs-turbo/#realworld)
-
-<a id="real-world-app-benchmarks"></a>
-
-## Application tests (archive)
-
-We tested five Rust applications with `v0.17.0-turbo.13`. The linked proposals include reproduction steps (2–3 minutes). The builds used `0 RWX` and showed no test regressions. Binary size changed by `+0.73–1.8 MiB`.
-
-<details>
-<summary>Application timings, test coverage and integration changes</summary>
-
-| Project | Platforms | Ratio vs stock | Checks and size change | Proposal |
-| --- | --- | --- | --- | :---: |
-| [AWS LLRT](https://github.com/awslabs/llrt) | Linux x64<br>macOS M1 | 1.83× / 1.41× JS geomean<br>1.18×–1.57× Hono QPS | `1,117` tests · SHA-256<br>`+0.77–1.37 MiB` | [#1997](https://github.com/awslabs/llrt/issues/1997) |
-| [Parcel 3](https://github.com/parcel-bundler/parcel) | Linux x64<br>macOS M1 | 1.43× cold builds (peak 3.71×)<br>1.33×–1.44× warm `watch` | `121` tests · `9/9` SHA-256<br>`+0.77–1.54 MiB` | [#10418](https://github.com/parcel-bundler/parcel/issues/10418) |
-| [TinyBrowser](https://github.com/tinybrowser-dev/tinybrowser) | Linux x64<br>macOS M1 | 2.80× / 2.65× #439 WPT (peak 4.91×)<br>1.75× / 1.68× WebDriver | `56,632` WPT (0 regressions)<br>`+0.73 MiB` | [#629](https://github.com/tinybrowser-dev/tinybrowser/issues/629) |
-| [Fresh](https://github.com/sinelaw/fresh) | Linux x64<br>macOS M2 | 1.81× / 1.68× Markdown scroll<br>3.38× / 3.33× with [#3981](https://github.com/sinelaw/fresh/pull/3981) | `155` tests · exact output<br>`+1.2–1.8 MiB` | [#3983](https://github.com/sinelaw/fresh/issues/3983) |
-| [`nsh`](https://github.com/longbridge/nsh) | Android<br>macOS M1 | 1.15× / 1.17× JS calls (peak 1.90×)<br>1.01×–1.04× FFI TSX (peak 1.62×) | `409` `nsh-js` · 0 dropped frames<br>`+0.80–0.87 MiB` | [#5888](https://github.com/longbridge/nsh/issues/5888) |
-
-- LLRT used [DelSkayn/rquickjs#828](https://github.com/DelSkayn/rquickjs/pull/828) without Rust changes. Hono `app.fetch` throughput reached 1.18×–1.31× with the engine alone and 1.45×–1.57× with native `JSON.stringify`. RSS was about `50 MiB` vs `100–112 MiB` for Node. Cold start cost `+0.29–0.40 ms`.
-- Parcel kept `parcel-quickjs.c` unchanged. With `rquickjs 0.15`, nine cold builds ran at `1.43×` on Linux (8 threads) and M1 (3 cores), or `1.41× / 1.36×` single-threaded. Warm `watch` runs changed 15 files. The Rust SWC/LightningCSS control measured `1.00×`.
-- TinyBrowser used [host hooks](https://github.com/tinybrowser-dev/rquickjs/pull/1). Three `NodeList` tests fell from `6.1–9.2 s` to `1.7–2.5 s` (`3.17×–4.91×`). Across 288 WPT files, throughput rose to 1.23× / 1.11× with `56,632 / 57,682` passing and no regressions.
-- In Fresh, the [CDP profiler](vm/docs/architecture/common/CDP-DEBUGGING.md) identified redundant `refreshLines()` calls in `markdown_compose.ts` ([#3981](https://github.com/sinelaw/fresh/pull/3981)). With `#3981` applied, Turbo ran the remaining JS 2.60×–2.83× faster. Unmodified plugins measured 1.25× / 1.43× for cold load (52 plugins), 1.22×–1.33× for `audit_mode` and 1.14×–1.19× for `vi_mode`.
-- Unmodified `nsh` ran on Android NDK r30 `arm64-v8a` (16 KiB `PT_LOAD`) and Apple M1 FatLTO. `gc_bench` recorded no missed frames or idle pauses with 150k rows and 300k objects at 60 FPS. Android post-animation GC ran `1.15×` faster.
-
-</details>
 
 ## Reproduce Benchmarks
 
