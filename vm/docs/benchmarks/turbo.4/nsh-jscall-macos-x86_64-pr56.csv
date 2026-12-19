@@ -1,0 +1,9 @@
+series,blocks,metric,unit,turbo,previous,ng,density,portable,time_vs_previous_pct,throughput_vs_ng_x
+main,6,leaf_floor,ns/call,21.25,22.15,27.85,21.15,28.35,-4.063,1.311
+main,6,closure_leaf,ns/call,35.50,36.40,28.50,35.45,28.80,-2.473,0.803
+main,6,js_loop_closure_leaf,ns/iter,26.80,26.80,53.50,26.80,43.15,0.000,1.996
+main,6,reactive_thunk,ns/call,203.95,203.75,317.50,203.45,200.95,0.098,1.557
+main,6,prop_getter_thunk,ns/call,301.95,296.95,378.50,301.40,287.55,1.684,1.254
+main,6,mount_component,ns/call,621.50,645.40,1109.80,621.25,600.95,-3.703,1.786
+main,6,all_6,ns,95.82,97.21,133.51,95.64,103.42,-1.433,1.393
+main,6,reactive_3,ns/call,337.00,339.26,510.92,336.48,326.25,-0.666,1.516
