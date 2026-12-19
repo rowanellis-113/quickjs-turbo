@@ -12,7 +12,7 @@ An embeddable JavaScript interpreter based on QuickJS-NG `0.18.0`.
 [![Benchmarks](https://img.shields.io/badge/benchmarks-perf--site-f59e0b)](https://rowanellis-113.github.io/quickjs-turbo/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-[Quick Start](#quick-start) · [SDKs (`v0.18.0-turbo.4`)](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.4) · [Benchmarks](#benchmarks) · [Reproduce Benchmarks](#reproduce-benchmarks) · [CDP &amp; Debugger](#chrome-devtools-inspector) · [Docs](docs/docs/quickjs-turbo.md) · [Application tests](#real-world-app-benchmarks)
+[Start](#quick-start "Quick Start") · [SDKs](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.4) · [Benchmarks](#benchmarks) · [Reproduce](#reproduce-benchmarks "Reproduce benchmarks") · [CDP](#chrome-devtools-inspector "Chrome DevTools debugger") · [Docs](docs/docs/quickjs-turbo.md) · [Apps](#real-world-app-benchmarks "Application tests (archive)")
 
 </div>
 
