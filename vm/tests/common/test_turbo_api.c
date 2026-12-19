@@ -7724,6 +7724,8 @@ static void test_capsid_density_absorption(void)
         JSContext *ctx2 = JS_NewContext(rt2);
         JSValue root = QJS_ReadLazyBytecode(ctx2, qbc_buf, qbc_sz, NULL, NULL, 0);
         assert(!JS_IsException(root));
+        /* Register another bundle before any children have been materialized. */
+        QJS_SetImmutableSource(rt2, "next", 4);
         JSValue exports = JS_EvalFunction(ctx2, root);
         assert(!JS_IsException(exports));
 
@@ -9446,6 +9448,44 @@ static void test_audit_2026_12_17_regressions(void)
 
             JS_FreeContext(ctx);
         }
+        JS_FreeRuntime(rt);
+    }
+
+    /* Both completion paths must keep the exported binding, not the entry. */
+    for (int async = 0; async < 2; async++) {
+        JSRuntime *rt = JS_NewRuntime();
+        JSContext *ctx = JS_NewContext(rt);
+        const char *source =
+            async ? "export let x = await Promise.resolve(41); function cold() {} "
+                    "export function inc() { return ++x; }"
+                  : "export let x = 41; function cold() {} export function inc() { return ++x; }";
+        JSValue module = JS_Eval(ctx, source, strlen(source), "entry.mjs",
+                                 JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
+        assert(!JS_IsException(module));
+        JS_RunGC(rt);
+        JSMemoryUsage before, after;
+        JS_ComputeMemoryUsage(rt, &before);
+        JSValue result = JS_EvalFunction(ctx, JS_DupValue(ctx, module));
+        JSContext *job;
+        while (JS_IsJobPending(rt))
+            assert(JS_ExecutePendingJob(rt, &job) > 0);
+        assert(JS_PromiseState(ctx, result) == JS_PROMISE_FULFILLED);
+        JS_FreeValue(ctx, result);
+        JS_RunGC(rt);
+        JS_ComputeMemoryUsage(rt, &after);
+        assert(after.js_func_count < before.js_func_count);
+        JSValue ns = JS_GetModuleNamespace(ctx, JS_VALUE_GET_PTR(module));
+        JSValue inc = JS_GetPropertyStr(ctx, ns, "inc");
+        JSValue answer = JS_Call(ctx, inc, JS_UNDEFINED, 0, NULL);
+        JSValue x = JS_GetPropertyStr(ctx, ns, "x");
+        assert(JS_VALUE_GET_TAG(answer) == JS_TAG_INT && JS_VALUE_GET_INT(answer) == 42);
+        assert(JS_IsStrictEqual(ctx, answer, x));
+        JS_FreeValue(ctx, x);
+        JS_FreeValue(ctx, answer);
+        JS_FreeValue(ctx, inc);
+        JS_FreeValue(ctx, ns);
+        JS_FreeValue(ctx, module);
+        JS_FreeContext(ctx);
         JS_FreeRuntime(rt);
     }
 

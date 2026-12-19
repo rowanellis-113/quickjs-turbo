@@ -38,6 +38,8 @@ struct QJSLazyImage {
     JSAtom **atom_pages;
     uint32_t func_count;
     uint32_t func_dir_off;
+    const char *source_base;
+    size_t source_len;
     uint8_t *materialized_bitmap;
     uint32_t funcs_materialized;
     uint32_t atoms_interned;
@@ -45,16 +47,19 @@ struct QJSLazyImage {
 
 typedef struct QJSLazyFuncState {
     QJSLazyImage *image;
-    uint32_t func_id;
-    uint32_t pc2line_borrowed;
-    void *payload;
+    /* The payload pointer replaces the index only when byte_code_buf commits.
+     * A materialized function retains its image only for borrowed pc2line. */
+    union {
+        uint32_t func_id;
+        void *payload;
+    } u;
 } QJSLazyFuncState;
 
 static void qjs_qbc_free_owned_buf(void *opaque, const uint8_t *buf, size_t len);
 
 static int qjs_lazy_pc2line_is_borrowed(const JSFunctionBytecode *b)
 {
-    return b && b->lazy_state && b->lazy_state->pc2line_borrowed != 0;
+    return b && b->lazy_state && b->byte_code_buf && b->lazy_state->image;
 }
 
 static void qjs_lazy_account_bytecode_memory(const JSFunctionBytecode *b, int *pmemory_used_count,
@@ -62,7 +67,7 @@ static void qjs_lazy_account_bytecode_memory(const JSFunctionBytecode *b, int *p
 {
     if (b && b->lazy_state) {
         *pjs_func_size += (int)sizeof(*b->lazy_state);
-        if (b->lazy_state->payload)
+        if (b->byte_code_buf)
             *pmemory_used_count += 1;
     }
 }
@@ -764,15 +769,15 @@ static void qjs_lazy_free_func(JSRuntime *rt, JSFunctionBytecode *b)
     QJSLazyFuncState *st = b->lazy_state;
     if (!st)
         return;
-    b->lazy_state = NULL;
-    if (st->pc2line_borrowed || (b->pc2line_buf && b->byte_code_buf &&
-                                 b->pc2line_buf + b->pc2line_len == b->byte_code_buf)) {
+    if (qjs_lazy_pc2line_is_borrowed(b) ||
+        (b->pc2line_buf && b->byte_code_buf &&
+         b->pc2line_buf + b->pc2line_len == b->byte_code_buf)) {
         b->pc2line_buf = NULL;
         b->pc2line_len = 0;
-        st->pc2line_borrowed = 0;
     }
-    if (st->payload)
-        js_free_rt(rt, st->payload);
+    b->lazy_state = NULL;
+    if (b->byte_code_buf)
+        js_free_rt(rt, st->u.payload);
     if (st->image)
         qjs_lazy_image_release(rt, st->image);
     /* st is inline in b's single allocation; freed together with b. */
@@ -1035,7 +1040,7 @@ static JSValue qlzy_create_stub(JSContext *ctx, QJSLazyImage *img, uint32_t func
     b->realm = JS_DupContext(ctx);
     b->lazy_state = st;
     st->image = img;
-    st->func_id = func_id;
+    st->u.func_id = func_id;
     img->ref_count++;
     if (cv_count > 0)
         b->closure_var = (JSClosureVar *)((uint8_t *)b + cv_off);
@@ -1061,18 +1066,16 @@ static JSValue qlzy_create_stub(JSContext *ctx, QJSLazyImage *img, uint32_t func
     }
     if (has_source_offset) {
         uint32_t src_len = 0, src_off = 0;
-        size_t ro_len;
         if (qlzy_get_leb128(&c, &src_len) || qlzy_get_leb128(&c, &src_off) || src_len == 0 ||
-            src_len > (uint32_t)INT32_MAX || !ctx->rt->ro_source_base) {
+            src_len > (uint32_t)INT32_MAX || !img->source_base) {
             JS_FreeValue(ctx, obj);
             return JS_ThrowSyntaxError(ctx, "invalid lazy immutable source offset");
         }
-        ro_len = (size_t)(ctx->rt->ro_source_end - ctx->rt->ro_source_base);
-        if ((size_t)src_off > ro_len || (size_t)src_len > ro_len - (size_t)src_off) {
+        if ((size_t)src_off > img->source_len || (size_t)src_len > img->source_len - (size_t)src_off) {
             JS_FreeValue(ctx, obj);
             return JS_ThrowSyntaxError(ctx, "lazy immutable source offset out of range");
         }
-        b->source = (char *)(ctx->rt->ro_source_base + src_off);
+        b->source = (char *)(img->source_base + src_off);
         b->source_len = (int)src_len;
     }
     return obj;
@@ -1088,7 +1091,8 @@ static no_inline int qjs_lazy_materialize_func(JSContext *ctx, JSFunctionBytecod
         return -1;
     }
     QJSLazyImage *img = st->image;
-    const uint8_t *dir = img->buf + img->func_dir_off + (size_t)st->func_id * 16u;
+    uint32_t func_id = st->u.func_id;
+    const uint8_t *dir = img->buf + img->func_dir_off + (size_t)func_id * 16u;
     uint32_t stub_off = get_u32(dir + 0);
     uint32_t body_off = get_u32(dir + 8);
     uint32_t body_len = get_u32(dir + 12);
@@ -1102,7 +1106,7 @@ static no_inline int qjs_lazy_materialize_func(JSContext *ctx, JSFunctionBytecod
     int has_col_num = (stub_flags >> 14) & 1;
     /* Borrow pc2line zero-copy directly from caller/mmap-backed QBC images.
      * On JS_ReadObject()'s internal heap-copied image (qjs_qbc_free_owned_buf), pack pc2line
-     * inline into st->payload instead so an escaping closure never pins a multi-MB heap copy. */
+     * inline into st->u.payload instead so an escaping closure never pins a multi-MB heap copy. */
     bool borrow_pc2line = (img->release_fn != qjs_qbc_free_owned_buf);
 
     QJSLazyCursor c = {img->buf + body_off, img->buf + body_off + body_len};
@@ -1394,14 +1398,13 @@ static no_inline int qjs_lazy_materialize_func(JSContext *ctx, JSFunctionBytecod
      * Use alias fn so own_bytecode_c.py static check on quickjs.c is unaffected. */
     {
         JSFunctionBytecode *fn = b;
-        st->payload = payload;
+        st->u.payload = payload;
         if (has_debug_info) {
             fn->filename = dbg_filename;
             fn->line_num = dbg_line_num;
             fn->col_num = dbg_col_num;
             fn->pc2line_buf = dbg_pc2line_buf;
             fn->pc2line_len = dbg_pc2line_len;
-            st->pc2line_borrowed = dbg_pc2line_borrowed;
         }
         fn->arg_count = (uint16_t)arg_count;
         fn->var_count = (uint16_t)var_count;
@@ -1423,9 +1426,9 @@ static no_inline int qjs_lazy_materialize_func(JSContext *ctx, JSFunctionBytecod
 #endif
     }
 
-    if (img->materialized_bitmap && st->func_id < img->func_count) {
-        uint32_t byte_i = st->func_id >> 3;
-        uint8_t bit_m = (uint8_t)(1u << (st->func_id & 7u));
+    if (img->materialized_bitmap && func_id < img->func_count) {
+        uint32_t byte_i = func_id >> 3;
+        uint8_t bit_m = (uint8_t)(1u << (func_id & 7u));
         if (!(img->materialized_bitmap[byte_i] & bit_m)) {
             img->materialized_bitmap[byte_i] |= bit_m;
             img->funcs_materialized++;
@@ -1436,7 +1439,7 @@ static no_inline int qjs_lazy_materialize_func(JSContext *ctx, JSFunctionBytecod
         ctx->rt->lazy_funcs_materialized++;
     }
     /* If pc2line is borrowed zero-copy from img->buf, retain img until qjs_lazy_free_func. */
-    if (!st->pc2line_borrowed) {
+    if (!dbg_pc2line_borrowed) {
         st->image = NULL;
         qjs_lazy_image_release(ctx->rt, img);
     }
@@ -1599,6 +1602,10 @@ JS_EXTERN JSValue QJS_ReadLazyBytecode(JSContext *ctx, const uint8_t *buf, size_
     img->atom_dir_off = atom_dir_off;
     img->func_count = func_count;
     img->func_dir_off = func_dir_off;
+    /* Delayed children use the source registered when this image was read. */
+    img->source_base = ctx->rt->ro_source_base;
+    if (img->source_base)
+        img->source_len = (size_t)(ctx->rt->ro_source_end - img->source_base);
 
     if (atom_count > 0) {
         img->atom_page_count =

@@ -1876,11 +1876,24 @@ hu_seteval_new = (
     "static void js_set_module_evaluated(JSContext *ctx, JSModuleDef *m)\n"
     "{\n"
     "    m->async_evaluation = false; m->status = JS_MODULE_STATUS_EVALUATED;"
+    " set_value(ctx, &m->func_obj, JS_UNDEFINED);"
 )
 assert hu_seteval_old.count("\n") == hu_seteval_new.count("\n")
 if patched.count(hu_seteval_old) != 1:
     raise ValueError("js_set_module_evaluated anchor changed")
 patched = patched.replace(hu_seteval_old, hu_seteval_new, 1)
+
+# Linked exports and escaping closures own their var_refs. Drop the entry and
+# its constant pool after success, including synchronous members of a cycle.
+module_sync_done = (
+    "            if (!m1->async_evaluation) {\n"
+    "                m1->status = JS_MODULE_STATUS_EVALUATED;"
+)
+if patched.count(module_sync_done) != 1:
+    raise ValueError("synchronous module completion anchor changed")
+patched = patched.replace(
+    module_sync_done, module_sync_done + " set_value(ctx, &m1->func_obj, JS_UNDEFINED);", 1
+)
 
 hu_jobpend_old = (
     "bool JS_IsJobPending(JSRuntime *rt)\n"
