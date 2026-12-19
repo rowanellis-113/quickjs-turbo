@@ -1,0 +1,17 @@
+{
+  "platform": "win64-mingw",
+  "revision": "faa017e4",
+  "previous": "60cf9195",
+  "started_utc": "2026-12-19T10:03:22.172248+00:00",
+  "blocks": 12,
+  "cpu": 2,
+  "binary_sha256": {
+    "turbo": "d3e09b698ebe7f7ba72534c3e195ee5faebfffe5fabbbd916e8eb3472b055a7d",
+    "previous": "3167f7e9d5a61c819440f5c0bcaac1cc9ea5147d4b76258cc2d5716a4cd331ac",
+    "ng": "5e89fed90014db20eca45065c082a5fc70ec04361bc2f2fcb12dafa5bb16dd5a"
+  },
+  "microbench_sha256": "8745b6b1d616153ba1f0a19349ee37e6d83804af25062d0ee7451f6d6edaad6c",
+  "micro": [],
+  "selection": [],
+  "finished_utc": "2026-12-19T10:03:22.180276+00:00"
+}
