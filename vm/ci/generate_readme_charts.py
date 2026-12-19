@@ -135,7 +135,7 @@ def _short_version(ver: str | None, fallback: str = "0.18") -> str:
     return ".".join(parts[:2]) if len(parts) >= 2 else fallback
 
 
-def build_native_svg(bench: dict, theme_name: str) -> str:
+def build_native_svg(bench: dict, theme_name: str, candidate: bool = False) -> str:
     t = THEMES[theme_name]
     hero = {m["id"]: {e["id"]: e["value"] for e in m["engines"]} for m in bench["heroMetrics"]}
     v8 = hero["v8v7"]
@@ -156,7 +156,9 @@ def build_native_svg(bench: dict, theme_name: str) -> str:
     ch = 148.0
     top_y = 34.0
 
-    cohort_ver = bench.get("benchmarkCohort") or bench.get("latestVersion", "v0.17.0-turbo.10")
+    cohort_ver = bench.get("benchmarkCohort") or bench["latestVersion"]
+    if candidate:
+        cohort_ver += " candidate"
     lines = [
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}" role="img" '
         f'aria-label="QuickJS-Turbo {escape(cohort_ver)} Linux x86-64 Benchmarks">',
@@ -256,7 +258,7 @@ def build_native_svg(bench: dict, theme_name: str) -> str:
         cw,
         ch,
         "Compile Heap (TS 1.2 MiB)",
-        "Lower is better (↓ post-compile MiB)",
+        "Archive · turbo.9 · post-compile MiB ↓",
         f"{ts_bundle['deltaVsNgPct']:.1f}% NG",
         t,
     )
@@ -278,7 +280,7 @@ def build_native_svg(bench: dict, theme_name: str) -> str:
     return "\n".join(lines)
 
 
-def build_wasm_svg(wasm: dict, theme_name: str) -> str:
+def build_wasm_svg(wasm: dict, theme_name: str, candidate: bool = False) -> str:
     t = THEMES[theme_name]
     nv_v8 = wasm["runtimes"]["node_v24"]["v8"]["scores"]
     wt_v8 = wasm["runtimes"]["wasmtime_48"]["v8"]["scores"]
@@ -302,7 +304,7 @@ def build_wasm_svg(wasm: dict, theme_name: str) -> str:
         f'aria-label="QuickJS-Turbo WASM32_TURBO WebAssembly Benchmarks">',
         f'  <rect width="{w}" height="{h}" rx="12" fill="{t["bg"]}"/>',
         f'  <text x="{pad + 2}" y="22" fill="{t["text"]}" font-family="{FONT_SANS}" '
-        f'font-size="13" font-weight="700">WebAssembly · WASM32_TURBO</text>',
+        f'font-size="13" font-weight="700">WebAssembly · WASM32_TURBO · {escape(wasm["tag"])}{" candidate" if candidate else ""}</text>',
         f'  <text x="{w - pad - 2}" y="22" fill="{t["muted"]}" font-family="{FONT_MONO}" '
         f'font-size="10.5" text-anchor="end">wasi-sdk-34 · 0 $__stack_pointer · 256 KiB arena</text>',
     ]
@@ -411,10 +413,15 @@ def build_wasm_svg(wasm: dict, theme_name: str) -> str:
     json_t = mem["json-parse-inspector"]["turbo"]
     json_ng = mem["json-parse-inspector"]["ng"]
     json_delta = (1.0 - json_t / json_ng) * 100.0
+    page_deltas = [
+        p["turbo"] - p["portable"] for p in wasm["memory"]["wasm_linear_peak_pages"].values()
+    ]
+    low, high = min(page_deltas), max(page_deltas)
+    page_range = str(low) if low == high else f"{low}–{high}"
     strip_text = (
         f"-Oz+gz: {bs['turbo']['opt_oz_gzip9_kib']:.1f} KiB "
         f"(+{oz_delta_kib:.1f} KiB / +{oz_delta_pct:.1f}% vs PORT)  ·  "
-        f"Linear Peak: +4 pages (+0.25 MiB) vs PORT  ·  "
+        f"Linear peak +{page_range} pages vs PORT  ·  "
         f"V8 {v8_mem:.1f} MiB · JSON -{json_delta:.1f}% vs NG"
     )
     lines += [
@@ -427,11 +434,10 @@ def build_wasm_svg(wasm: dict, theme_name: str) -> str:
     return "\n".join(lines)
 
 
-def build_realworld_native_svg(rw: dict, theme_name: str) -> str:
+def build_realworld_native_svg(rw: dict, theme_name: str, candidate: bool = False) -> str:
     t = THEMES[theme_name]
     ov = rw["overall"]
     cats = rw["categories"]
-    up = rw["upstream"]
     ng_label = f"QuickJS-NG {_short_version(rw.get('cohort'))}"
 
     w, h = 840, 396
@@ -451,7 +457,7 @@ def build_realworld_native_svg(rw: dict, theme_name: str) -> str:
         f'  <text x="{pad + 2}" y="22" fill="{t["text"]}" font-family="{FONT_SANS}" '
         f'font-size="13" font-weight="700">Real-World JS · 100 npm Packages (Native)</text>',
         f'  <text x="{w - pad - 2}" y="22" fill="{t["muted"]}" font-family="{FONT_MONO}" '
-        f'font-size="10.2" text-anchor="end">Linux x86-64 · GCC 13.3 · 100/100 verified · {up["totalAssertions"]:,} upstream PASS</text>',
+        f'font-size="10.2" text-anchor="end">Linux x86-64 · GCC 13.3 · 100/100 verified · {escape(rw["cohort"])}{" candidate" if candidate else ""}</text>',
     ]
 
     # Left Card 1: Native 100-Lib Geomean body_ms
@@ -604,7 +610,7 @@ def build_realworld_native_svg(rw: dict, theme_name: str) -> str:
     return "\n".join(lines)
 
 
-def build_realworld_wasm_svg(rw: dict, theme_name: str) -> str:
+def build_realworld_wasm_svg(rw: dict, theme_name: str, candidate: bool = False) -> str:
     t = THEMES[theme_name]
     cats = rw["categories"]
     wt = rw["wasm"]["runtimes"]["wasmtime_48"]
@@ -626,7 +632,7 @@ def build_realworld_wasm_svg(rw: dict, theme_name: str) -> str:
         f'aria-label="QuickJS-Turbo Real-World JS · 100 npm Packages (WebAssembly WASM32_TURBO)">',
         f'  <rect width="{w}" height="{h}" rx="12" fill="{t["bg"]}"/>',
         f'  <text x="{pad + 2}" y="22" fill="{t["text"]}" font-family="{FONT_SANS}" '
-        f'font-size="13" font-weight="700">Real-World JS · 100 npm Packages (WebAssembly · WASM32)</text>',
+        f'font-size="13" font-weight="700">npm100 · WASM32 · {escape(rw["cohort"])}{" candidate" if candidate else ""}</text>',
         f'  <text x="{w - pad - 2}" y="22" fill="{t["muted"]}" font-family="{FONT_MONO}" '
         f'font-size="10.2" text-anchor="end">wasi-sdk-34 -O3 · 100/100 verified (TZ=UTC) · {wt["turbo_rss_mib"]:.1f} MiB WT48 RSS</text>',
     ]
@@ -826,6 +832,7 @@ def main() -> int:
     args = ap.parse_args()
 
     bench = json.loads(BENCH_JSON.read_text(encoding="utf-8"))
+    candidate = bench.get("benchmarkCohort") != bench["latestVersion"]
     wasm_path = REPO_ROOT / bench["platforms"]["wasm32-wasi"]["receipt"]
     wasm = json.loads(wasm_path.read_text(encoding="utf-8"))
     realworld = json.loads(REALWORLD_JSON.read_text(encoding="utf-8"))
@@ -834,14 +841,22 @@ def main() -> int:
     outputs = {
         OUT_DIR / "how-it-works-dark.svg": build_how_it_works_svg("dark"),
         OUT_DIR / "how-it-works-light.svg": build_how_it_works_svg("light"),
-        OUT_DIR / "bench-native-dark.svg": build_native_svg(bench, "dark"),
-        OUT_DIR / "bench-native-light.svg": build_native_svg(bench, "light"),
-        OUT_DIR / "bench-wasm-dark.svg": build_wasm_svg(wasm, "dark"),
-        OUT_DIR / "bench-wasm-light.svg": build_wasm_svg(wasm, "light"),
-        OUT_DIR / "bench-realworld-dark.svg": build_realworld_native_svg(realworld, "dark"),
-        OUT_DIR / "bench-realworld-light.svg": build_realworld_native_svg(realworld, "light"),
-        OUT_DIR / "bench-realworld-wasm-dark.svg": build_realworld_wasm_svg(realworld, "dark"),
-        OUT_DIR / "bench-realworld-wasm-light.svg": build_realworld_wasm_svg(realworld, "light"),
+        OUT_DIR / "bench-native-dark.svg": build_native_svg(bench, "dark", candidate),
+        OUT_DIR / "bench-native-light.svg": build_native_svg(bench, "light", candidate),
+        OUT_DIR / "bench-wasm-dark.svg": build_wasm_svg(wasm, "dark", candidate),
+        OUT_DIR / "bench-wasm-light.svg": build_wasm_svg(wasm, "light", candidate),
+        OUT_DIR / "bench-realworld-dark.svg": build_realworld_native_svg(
+            realworld, "dark", candidate
+        ),
+        OUT_DIR / "bench-realworld-light.svg": build_realworld_native_svg(
+            realworld, "light", candidate
+        ),
+        OUT_DIR / "bench-realworld-wasm-dark.svg": build_realworld_wasm_svg(
+            realworld, "dark", candidate
+        ),
+        OUT_DIR / "bench-realworld-wasm-light.svg": build_realworld_wasm_svg(
+            realworld, "light", candidate
+        ),
     }
     stale = []
     for path, content in outputs.items():

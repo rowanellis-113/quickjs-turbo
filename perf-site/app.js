@@ -233,7 +233,7 @@ function renderPeerSummary() {
       .join(".");
     document.getElementById("kpi-compile-heap").textContent = `Up to −${hi}%`;
     document.getElementById("kpi-compile-sub").textContent =
-      `vs QuickJS-NG ${cmNgShort} · 0 RWX`;
+      `${cm.receipt.split("/").at(-2)} · vs NG ${cmNgShort}`;
   } else {
     document.getElementById("kpi-compile-heap").textContent = "0 RWX";
   }
@@ -479,6 +479,9 @@ function renderJetStreamCard(js) {
       ? `${s.vsPortable.toFixed(2)}× Portable`
       : "";
 
+  const ratios = [s.vsStock === null ? "" : s.vsStock.toFixed(2) + "× NG", badgePeer]
+    .filter(Boolean)
+    .join(" · ");
   return `
     <div class="panel-card js17-card">
       <div class="panel-header compact">
@@ -487,7 +490,7 @@ function renderJetStreamCard(js) {
           <p class="panel-subtitle">${js.subtitle}</p>
         </div>
         <div class="js17-summary">
-          <span class="badge badge-green">${s.turboBodyMs.toFixed(1)} ms (${s.vsStock === null ? "" : s.vsStock.toFixed(2) + "× NG"}${badgePeer ? " · " + badgePeer : ""})</span>
+          <span class="badge badge-green">${s.turboBodyMs.toFixed(1)} ms (${ratios})</span>
           <span class="badge">${s.rssNote}</span>
         </div>
       </div>
@@ -559,6 +562,10 @@ function renderWasmFootprintCard(fp) {
         : (turboSize.opt_oz_gzip9_kib - portSize.opt_oz_gzip9_kib).toFixed(1)
       : "0.0";
 
+  const differences = fp.memoryWorkloads.map((row) => row.pages.turbo - row.pages.portable);
+  const low = Math.min(...differences);
+  const high = Math.max(...differences);
+  const pageRange = low === high ? String(low) : `${low}–${high}`;
   const memRows = fp.memoryWorkloads
     .map((w) => {
       const l = w.linear;
@@ -590,7 +597,7 @@ function renderWasmFootprintCard(fp) {
           <h3 class="panel-title">Binary Size &amp; Linear Memory</h3>
           <p class="panel-subtitle">wasi-sdk-34 Clang 23.1.0 -O3 · 64 KiB linear pages &amp; Wasmtime 48 Peak RSS</p>
         </div>
-        <span class="badge badge-green">+${ozDeltaKiB} KiB (-Oz+gz) · +4 pages (+0.25 MiB) vs Portable</span>
+        <span class="badge badge-green">+${ozDeltaKiB} KiB (-Oz+gz) · +${pageRange} pages vs Portable</span>
       </div>
       <div class="wasm-footprint-stack">
         <div class="table-wrap">
@@ -659,6 +666,32 @@ function renderWasmSpotlight() {
   }
 }
 
+function renderCallComparison(p) {
+  const c = p.calls;
+  if (!c) return "";
+  const shortVersion = (tag) => tag.split("-").pop().replace(/^turbo/, "Turbo");
+  const current = shortVersion(DATA.benchmarkCohort);
+  const previous = shortVersion(DATA.versionHistory.at(-2).version);
+  const status = DATA.benchmarkCohort === DATA.latestVersion ? "" : " candidate";
+  const delta = (c.turbo / c.previous - 1) * 100;
+  const change = `${delta > 0 ? "+" : ""}${delta.toFixed(2)}%`;
+  const href = `https://github.com/rowanellis-113/quickjs-turbo/blob/${DATA.sourceRef}/${c.report}`;
+  return `
+    <div class="panel-card call-comparison">
+      <div>
+        <h3 class="panel-title">C → JS${p.wasmFootprint ? " · Wasmtime" : ""}</h3>
+        <p class="panel-subtitle">Five cases · ${c.blocks} blocks · ns/call · lower is better</p>
+        <a class="link-accent" href="${href}" target="_blank" rel="noopener">Case results ↗</a>
+      </div>
+      <dl>
+        <div><dt>${current}${status}</dt><dd class="accent">${c.turbo.toFixed(2)}</dd></div>
+        <div><dt>${previous}</dt><dd>${c.previous.toFixed(2)}</dd></div>
+        <div><dt>Time change</dt><dd>${change}</dd></div>
+        <div><dt>Stock NG</dt><dd>${c.ng.toFixed(2)}</dd></div>
+      </dl>
+    </div>`;
+}
+
 function renderPlatformPanel() {
   const p = DATA.platforms[selectedPlatform];
   const panel = document.getElementById("platform-panel");
@@ -720,6 +753,8 @@ function renderPlatformPanel() {
         </table>
       </div>
     </div>
+
+    ${renderCallComparison(p)}
 
     ${renderJetStreamCard(p.jetstream17)}
 
@@ -1255,7 +1290,7 @@ function renderRealWorld() {
 
   const subtitleEl = document.getElementById("rw-subtitle");
   if (subtitleEl) {
-    subtitleEl.textContent = `100 popular pure-JS/TS npm libraries run on ${RW_DATA.platform} — every output checked bit-for-bit against Node.js, alongside real upstream test suites.`;
+    subtitleEl.textContent = `All ${RW_DATA.verifiedCount} package digests matched Node.js · ${RW_DATA.platform}. The separate upstream suites ran on ${RW_DATA.upstream.cohort}.`;
   }
 
   const ref = DATA?.sourceRef || DATA?.site?.repoRef || "main";
@@ -1306,7 +1341,7 @@ function renderRealWorld() {
       <div class="kpi-card">
         <div class="kpi-value green">${RW_DATA.verifiedCount}/${RW_DATA.totalPackages}</div>
         <div class="kpi-title">Verified vs Node v24</div>
-        <div class="kpi-label">${up.suiteCount}/${up.suiteCount} upstream suites · ${up.totalAssertions.toLocaleString("en-US")} PASS</div>
+        <div class="kpi-label">${up.cohort} · ${up.suiteCount} suites · ${up.totalAssertions.toLocaleString("en-US")} PASS</div>
       </div>`;
   }
 
@@ -1449,7 +1484,7 @@ function renderRealWorld() {
   // Collapsed drawer content: filters + scrollable table + 9 upstream suites
   const drawerTitle = document.getElementById("rw-drawer-title");
   if (drawerTitle) {
-    drawerTitle.textContent = `All ${RW_DATA.totalPackages} Libraries & ${up.suiteCount} Upstream Test Suites (${up.totalAssertions.toLocaleString("en-US")} PASS)`;
+    drawerTitle.textContent = `All ${RW_DATA.totalPackages} Libraries & ${up.suiteCount} Upstream Test Suites from ${up.cohort} (${up.totalAssertions.toLocaleString("en-US")} PASS)`;
   }
   const drawerBody = document.getElementById("rw-drawer-body");
   if (drawerBody) {
@@ -1510,7 +1545,7 @@ function renderRealWorld() {
       <div class="rw-upstream-block">
         <div class="rw-upstream-head">
           <span class="details-heading" style="margin:0">Tier-1 Upstream Test Suites (Unmodified npm Suites)</span>
-          <span class="badge badge-green">${up.suiteCount}/${up.suiteCount} PASS · ${up.totalAssertions.toLocaleString("en-US")} assertions</span>
+          <span class="badge badge-green">${up.cohort} · ${up.suiteCount}/${up.suiteCount} PASS · ${up.totalAssertions.toLocaleString("en-US")} assertions</span>
         </div>
         <div class="rw-upstream-chips">${suiteChips}</div>
         ${
@@ -1627,7 +1662,7 @@ async function init() {
   if (cmBundles.length) {
     const ngPcts = cmBundles.map((b) => Math.abs(b.deltaVsNgPct));
     document.getElementById("feature-memory").textContent =
-      `${linux.baselineLabel} · −${Math.min(...ngPcts).toFixed(1)}% to −${Math.max(...ngPcts).toFixed(1)}% compile heap vs NG`;
+      `${DATA.compilerMemory.receipt.split("/").at(-2)} · −${Math.min(...ngPcts).toFixed(1)}% to −${Math.max(...ngPcts).toFixed(1)}% compile heap vs NG`;
   } else {
     document.getElementById("feature-memory").textContent =
       `${linux.baselineLabel} · 0 RWX`;

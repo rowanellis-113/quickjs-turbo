@@ -1,5 +1,7 @@
 # Native macOS ARM64 (`MACOS_ARM64`)
 
+**Turbo.4 candidate on Apple M1** · `803b431c` · [suite results](../../benchmarks/turbo.4/macos-arm64-pr56.md) and [C→JS timings](../../benchmarks/turbo.4/nsh-jscall-macos-arm64-pr56.md) compared with turbo.3.
+
 `MACOS_ARM64` runs the native register VM and coroutine executor on little-endian LP64 Darwin ARM64. Compatible Apple Silicon configurations select it automatically with `QJS_FRAME_BACKEND=AUTO` (and support native VM ASan/UBSan + `QJS_ASAN_POISON_ARENA=ON` with `-DQJS_SANITIZE_NATIVE_VM=ON`; see [STABILITY-TESTING.md](../common/STABILITY-TESTING.md)). An explicit `MACOS_ARM64` request reports unsupported configurations during configure. Select `PORTABLE` for a C-only build; `AUTO` falls back to `PORTABLE` for shared libraries, default sanitizer builds without `QJS_SANITIZE_NATIVE_VM=ON`, TSan/MSan, and other unsupported toolchain or VM options.
 
 Use an optimized configuration with `NDEBUG` defined. `Debug`, an explicit `-O0` in the selected C flags, or `QJS_AARCH64_VM_INSTRUMENT=ON` triggers the same fallback. A multi-config pregen build selects the backend once, so every configuration listed in `CMAKE_CONFIGURATION_TYPES` must satisfy these conditions. Single-config builds inspect only the selected configuration. Inherited C options are checked after their configuration and language expressions are evaluated; if options or definitions depend on a parent target, the isolated ABI probe cannot qualify them (`AUTO` selects `PORTABLE`, and an explicit native request reports the reason).

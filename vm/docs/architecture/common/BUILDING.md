@@ -158,4 +158,6 @@ python3 -B vm/ci/verify_test262.py --runner build/linux/run-test262 --name linux
 
 The [build at `47b2755e`](https://github.com/rowanellis-113/quickjs-turbo/actions/runs/50246543498) ran 82,220 cases on each of seven configurations (Linux x86-64 and ARM64, macOS x86-64 and ARM64, Windows MSVC and MinGW, and `PORTABLE`). Each reported 39 known failures and one passing case on the upstream failure list. The cases match [turbo.3](https://github.com/rowanellis-113/quickjs-turbo/actions/runs/49968560935). See the [turbo.3 audit](../../benchmarks/turbo.3/AUDIT-SUMMARY-turbo.3.md) for the previous benchmark results.
 
+The [turbo.4 measurement checks](../../benchmarks/turbo.4/AUDIT-SUMMARY-turbo.4.md) list the source revisions and test coverage for the [eight-platform comparison](../../benchmarks/turbo.4/BENCHMARK-turbo.4.md).
+
 Formatting setup and boundary checks: see [FORMAT.md](FORMAT.md).

@@ -1,5 +1,7 @@
 # macOS x86-64 Native Mach-O ASM VM (`MACOS_X86_64`)
 
+**Turbo.4 candidate on Intel Mac** · `803b431c` · [suite results](../../../benchmarks/turbo.4/macos-x86_64-pr56.md) and [C→JS timings](../../../benchmarks/turbo.4/nsh-jscall-macos-x86_64-pr56.md) compared with turbo.3.
+
 The `v0.18.0-turbo.3` macOS x86-64 cohort (V8-v7, `micro56`, JetStream-17, and `nsh_jscall`, pinned to QuickJS-NG `0.18.0` @ `d7215b0ad3`, with Unified QBC v2 Lazy Bytecode, Multi-Entry Closures, Capsid `v0.6.1` Density Absorption & 2026-12-16 Audit Closures) was freshly measured on real Intel Mac hardware (2026-12-16, `release/v0.18.0-turbo.3@0a7deeb4`, [turbo.3/macos-x86_64.md](../../../benchmarks/turbo.3/macos-x86_64.md) · [nsh-jscall-macos-x86_64.md](../../../benchmarks/turbo.3/nsh-jscall-macos-x86_64.md)), superseding the `v0.18.0-turbo.2` receipt ([turbo.2/macos-x86_64.md](../../../benchmarks/turbo.2/macos-x86_64.md)). Historical `v0.18.0-turbo.1`, `v0.17.0-turbo.13`, `v0.17.0-turbo.12`, `v0.17.0-turbo.11`, `v0.17.0-turbo.10`, `v0.17.0-turbo.9`, `v0.17.0-turbo.8`, `v0.17.0-turbo.5`, and `v0.15.1` runs remain dated below.
 
 ## Overview

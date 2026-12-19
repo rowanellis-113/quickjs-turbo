@@ -58,6 +58,7 @@ Complete index of QuickJS-Turbo build guides, platform architecture documents, s
 
 | Document | Summary |
 | --- | --- |
+| [turbo.4 candidate measurements](../../benchmarks/turbo.4/BENCHMARK-turbo.4.md) | Eight platforms, [measurement checks](../../benchmarks/turbo.4/AUDIT-SUMMARY-turbo.4.md) and same-host comparisons with turbo.3. |
 | [`v0.18.0-turbo.3` Benchmarks](../../benchmarks/turbo.3/BENCHMARK-turbo.3.md) | Eight-platform release benchmarks, `nsh_jscall` C-to-JS root-call suite, Real-World 100 npm, Node `--jitless` / Bellard comparisons, and raw receipts |
 | [`v0.18.0-turbo.3` Audit Summary](../../benchmarks/turbo.3/AUDIT-SUMMARY-turbo.3.md) | Release verification matrix and pre-release audit closures (links to historical `turbo.13` / `turbo.12` rounds) |
 | [Product Baseline](PRODUCT-BASELINE.md) | Current release figures, compiler-memory baseline, SDK release links, and historical qualification ledger |

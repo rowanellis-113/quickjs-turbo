@@ -1,10 +1,14 @@
 # QuickJS-Turbo 0.18.0-turbo.4 candidate benchmarks
 
-[Full report](BENCHMARK-turbo.4-non-macOS.md) · [Version comparison](comparison.csv) · [Case repeats](repeats-by-case.csv) · [npm100](realworld-npm100.md)
+[Eight-platform results](BENCHMARK-turbo.4.md) · [Verification and source files](AUDIT-SUMMARY-turbo.4.md) · [Apple M1](macos-arm64-pr56.md) · [Intel Mac](macos-x86_64-pr56.md)
+
+## Non-macOS data
+
+[Non-macOS report](BENCHMARK-turbo.4-non-macOS.md) · [Version comparison](comparison.csv) · [Case repeats](repeats-by-case.csv) · [npm100](realworld-npm100.md)
 
 On December 19, 2026, we measured [`faa017e4`](https://github.com/rowanellis-113/quickjs-turbo/commit/faa017e4d304f9d0a30d61d7fa20142540407cec) and reran the [turbo.3 binaries](../turbo.3/BENCHMARK-turbo.3.md) built from `60cf9195`. This snapshot covers six non-macOS targets. The same WASI module ran under two hosts.
 
-## Change from turbo.3
+### Change from turbo.3
 
 An arrow between values shows **first run → full repeat**. Higher V8 scores are better. Lower times are better. A dash means the test did not run.
 
@@ -22,7 +26,7 @@ The Linux x86-64 five-call average took longer in 27 of 32 pairs. On MSVC, `moun
 
 Android used static Bionic binaries on a Graviton2 Linux host. JetStream covers 17 cases on native targets and Android, and 11 under WASI. Micro 56 excludes `sort_bench` everywhere. The [WASI report](wasm32-wasi.md) also preserves the original 57-case values.
 
-## Find the data
+### Find the data
 
 | File | Contents |
 | --- | --- |
@@ -37,8 +41,8 @@ Each percentage uses `100 × (candidate / baseline − 1)`. In the comparison ta
 
 In the repeat table, `full` covers a complete suite, `selected` covers a subset and `paired` identifies the two-version call runs. The `array_for` selector also matched `array_for_in` and `array_for_of`. Those rows carry the label `prefix`. The labels `wasmtime` and `node` distinguish WASI hosts. The call files use `wasm32-wasi` for Wasmtime.
 
-## Coverage notes
+### Coverage notes
 
 All three Turbo builds matched the Node.js reference for [100 of 100 packages](realworld-npm100.md). Bellard QuickJS completed 99 on each host. The native build reported a missing `DOMException` for `p-queue`. The WASI runs returned no result marker. Stock QuickJS-NG reached its stack limit on [MSVC](win64-msvc.md) in `prettier-wtb`, so its JetStream aggregate is blank.
 
-The [custom allocator experiment](custom-allocator.md) predates this run and is outside the checksum manifest.
+The [custom allocator experiment](custom-allocator.md) predates this run. The checksum manifest covers the non-macOS files, including this index.

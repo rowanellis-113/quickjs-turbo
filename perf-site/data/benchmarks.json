@@ -1,8 +1,8 @@
 {
   "schema": 1,
-  "updatedAt": "2026-12-17",
+  "updatedAt": "2026-12-19",
   "latestVersion": "v0.18.0-turbo.3",
-  "benchmarkCohort": "v0.18.0-turbo.3",
+  "benchmarkCohort": "v0.18.0-turbo.4",
   "sourceRef": "main",
   "upstream": {
     "name": "QuickJS-NG",
@@ -11,31 +11,31 @@
   },
   "heroComparison": {
     "suite": "V8-v7 Whole Score (Monotonic Clock)",
-    "cohort": "v0.18.0-turbo.3 · Linux x86-64 · Ryzen 3 3300X · CPU 2",
-    "sourceDoc": "vm/docs/benchmarks/turbo.3/BENCHMARK-turbo.3.md",
+    "cohort": "v0.18.0-turbo.4 candidate · Linux x86-64 · Ryzen 3 3300X · CPU 2",
+    "sourceDoc": "vm/docs/benchmarks/turbo.4/BENCHMARK-turbo.4.md",
     "engines": [
       {
         "id": "v8-jitless",
         "label": "Node v24.13.0 --jitless",
-        "score": 2307.402896863363,
+        "score": 2285.638432644727,
         "role": "reference"
       },
       {
         "id": "turbo",
-        "label": "QuickJS-Turbo (0.18.0-turbo.3)",
-        "score": 2433.043979681249,
+        "label": "QuickJS-Turbo (0.18.0-turbo.4)",
+        "score": 2397.231305629706,
         "role": "turbo"
       },
       {
         "id": "bellard",
         "label": "Bellard QuickJS 2026-06-04",
-        "score": 1430.093299009905,
+        "score": 1419.6762257695073,
         "role": "peer"
       },
       {
         "id": "quickjs-ng",
         "label": "QuickJS-NG 0.18.0",
-        "score": 1164.5111833075712,
+        "score": 1151.5991328607645,
         "role": "baseline"
       }
     ]
@@ -45,7 +45,7 @@
       "id": "v8v7",
       "tab": "V8-v7",
       "title": "V8-v7 Throughput (Single-Core)",
-      "subtitle": "v0.18.0-turbo.3 · Linux x86-64 · Ryzen 3 3300X · CPU 2",
+      "subtitle": "v0.18.0-turbo.4 candidate · Linux x86-64 · Ryzen 3 3300X · CPU 2",
       "badge": "Higher is better",
       "higherIsBetter": true,
       "unit": "",
@@ -53,26 +53,26 @@
       "engines": [
         {
           "id": "turbo",
-          "label": "QuickJS-Turbo (0.18.0-turbo.3)",
-          "value": 2433.043979681249,
+          "label": "QuickJS-Turbo (0.18.0-turbo.4)",
+          "value": 2397.231305629706,
           "role": "turbo"
         },
         {
           "id": "node",
           "label": "Node v24.13.0 --jitless",
-          "value": 2307.402896863363,
+          "value": 2285.638432644727,
           "role": "reference"
         },
         {
           "id": "bellard",
           "label": "Bellard QuickJS 2026-06-04",
-          "value": 1430.093299009905,
+          "value": 1419.6762257695073,
           "role": "peer"
         },
         {
           "id": "ng",
           "label": "QuickJS-NG 0.18.0",
-          "value": 1164.5111833075712,
+          "value": 1151.5991328607645,
           "role": "baseline"
         }
       ]
@@ -81,7 +81,7 @@
       "id": "micro56",
       "tab": "micro56",
       "title": "micro56 Geomean (56 Cases)",
-      "subtitle": "v0.18.0-turbo.3 · Linux x86-64 · Ryzen 3 3300X · CPU 2",
+      "subtitle": "v0.18.0-turbo.4 candidate · Linux x86-64 · Ryzen 3 3300X · CPU 2",
       "badge": "Lower is better",
       "higherIsBetter": false,
       "unit": " ns",
@@ -89,26 +89,26 @@
       "engines": [
         {
           "id": "turbo",
-          "label": "QuickJS-Turbo (0.18.0-turbo.3)",
-          "value": 35.538635649199676,
+          "label": "QuickJS-Turbo (0.18.0-turbo.4)",
+          "value": 35.15354062891076,
           "role": "turbo"
         },
         {
           "id": "node",
           "label": "Node v24.13.0 --jitless",
-          "value": 38.582142473857516,
+          "value": 38.5939807232891,
           "role": "reference"
         },
         {
           "id": "bellard",
           "label": "Bellard QuickJS 2026-06-04",
-          "value": 55.736628067094756,
+          "value": 56.701193183411796,
           "role": "peer"
         },
         {
           "id": "ng",
           "label": "QuickJS-NG 0.18.0",
-          "value": 61.56063838055975,
+          "value": 62.420339046626616,
           "role": "baseline"
         }
       ]
@@ -117,7 +117,7 @@
       "id": "js17",
       "tab": "JetStream-17",
       "title": "JetStream-17 Geomean (17 Workloads)",
-      "subtitle": "v0.18.0-turbo.3 · Linux x86-64 · Ryzen 3 3300X · CPU 2",
+      "subtitle": "v0.18.0-turbo.4 candidate · Linux x86-64 · Ryzen 3 3300X · CPU 2",
       "badge": "Lower is better",
       "higherIsBetter": false,
       "unit": " ms",
@@ -126,25 +126,25 @@
         {
           "id": "node",
           "label": "Node v24.13.0 --jitless",
-          "value": 118.13400825552942,
+          "value": 120.18875234496403,
           "role": "reference"
         },
         {
           "id": "turbo",
-          "label": "QuickJS-Turbo (0.18.0-turbo.3)",
-          "value": 124.07754752582859,
+          "label": "QuickJS-Turbo (0.18.0-turbo.4)",
+          "value": 126.12796864593867,
           "role": "turbo"
         },
         {
           "id": "bellard",
           "label": "Bellard QuickJS 2026-06-04",
-          "value": 191.1616979664628,
+          "value": 194.10818418501955,
           "role": "peer"
         },
         {
           "id": "ng",
           "label": "QuickJS-NG 0.18.0",
-          "value": 222.86292081185402,
+          "value": 227.1413877667338,
           "role": "baseline"
         }
       ]
@@ -153,7 +153,7 @@
       "id": "rss",
       "tab": "Memory (RSS)",
       "title": "V8-v7 Peak Memory (RSS)",
-      "subtitle": "v0.18.0-turbo.3 · Linux x86-64 · Ryzen 3 3300X · CPU 2",
+      "subtitle": "v0.18.0-turbo.4 candidate · Linux x86-64 · Ryzen 3 3300X · CPU 2",
       "badge": "Lower is better",
       "higherIsBetter": false,
       "unit": " MiB",
@@ -162,25 +162,25 @@
         {
           "id": "bellard",
           "label": "Bellard QuickJS 2026-06-04",
-          "value": 145.96875,
+          "value": 146.12109375,
           "role": "peer"
         },
         {
           "id": "ng",
           "label": "QuickJS-NG 0.18.0",
-          "value": 154.6015625,
+          "value": 154.68359375,
           "role": "baseline"
         },
         {
           "id": "turbo",
-          "label": "QuickJS-Turbo (0.18.0-turbo.3)",
-          "value": 172.09765625,
+          "label": "QuickJS-Turbo (0.18.0-turbo.4)",
+          "value": 172.05078125,
           "role": "turbo"
         },
         {
           "id": "node",
           "label": "Node v24.13.0 --jitless",
-          "value": 463.13671875,
+          "value": 463.271484375,
           "role": "reference"
         }
       ]
@@ -830,39 +830,77 @@
     {
       "version": "v0.18.0-turbo.3",
       "shortLabel": "0.18-t.3",
-      "date": "2026-12-16",
+      "date": "2026-12-19",
       "measurement": "Linux x86-64 · default build (60cf9195)",
       "baselineVersion": "0.18.0",
-      "v8Score": 2433.043979681249,
-      "baselineV8Score": 1164.5111833075712,
-      "nodeV8Score": 2307.402896863363,
-      "peakRssKiB": 176228.0,
-      "ratioVsNg": 2.0893264182922255,
-      "ratioVsV8": 105.44512980323809,
-      "summary": "Unified QBC v2 lazy mmap bytecode & multi-entry closures (#41, #45), Capsid v0.6.1 memory-density & embedder guards (#44), and 2026-12-16 audit closures (#43): -0.95% to +0.98% JetStream-17 across all 6 same-host cohorts.",
+      "v8Score": 2387.878208572916,
+      "baselineV8Score": 1151.5991328607645,
+      "nodeV8Score": 2285.638432644727,
+      "peakRssKiB": 176198.0,
+      "ratioVsNg": 2.073532482297922,
+      "ratioVsV8": 104.47313864117548,
+      "summary": "Published SDK. We reran the archived Linux binary alongside the turbo.4 candidate on December 19.",
       "highlights": [
-        "V8-v7 1.70× Bellard QuickJS 2026-06-04 (105.4% of Node --jitless)",
-        "micro56 35.54 ns/op · JetStream-17 124.08 ms"
+        "V8-v7 1.68× Bellard QuickJS 2026-06-04 (104.5% of Node --jitless)",
+        "micro56 35.24 ns/op · JetStream-17 126.42 ms"
       ],
       "baselineSubtests": {
-        "Richards": 739.0,
-        "DeltaBlue": 794.0,
-        "Crypto": 904.0,
-        "RayTrace": 1366.5,
-        "EarleyBoyer": 1944.5,
-        "RegExp": 377.5,
-        "Splay": 3107.5,
-        "NavierStokes": 2049.5
+        "Richards": 730.0,
+        "DeltaBlue": 789.5,
+        "Crypto": 894.0,
+        "RayTrace": 1386.5,
+        "EarleyBoyer": 1914.5,
+        "RegExp": 373.5,
+        "Splay": 3038.5,
+        "NavierStokes": 2017.0
       },
       "subtests": {
-        "Richards": 1502.0,
-        "DeltaBlue": 1383.0,
-        "Crypto": 1665.0,
-        "RayTrace": 3290.0,
-        "EarleyBoyer": 3201.0,
-        "RegExp": 2302.5,
-        "Splay": 4324.0,
-        "NavierStokes": 3429.0
+        "Richards": 1489.0,
+        "DeltaBlue": 1364.5,
+        "Crypto": 1647.5,
+        "RayTrace": 3316.5,
+        "EarleyBoyer": 3138.0,
+        "RegExp": 2233.0,
+        "Splay": 4204.5,
+        "NavierStokes": 3311.5
+      }
+    },
+    {
+      "version": "v0.18.0-turbo.4",
+      "shortLabel": "0.18-t.4",
+      "date": "2026-12-19",
+      "measurement": "Linux x86-64 · default build (faa017e4)",
+      "baselineVersion": "0.18.0",
+      "v8Score": 2397.231305629706,
+      "baselineV8Score": 1151.5991328607645,
+      "nodeV8Score": 2285.638432644727,
+      "peakRssKiB": 176180.0,
+      "ratioVsNg": 2.081654316354497,
+      "ratioVsV8": 104.88235021739,
+      "summary": "Candidate build. JetStream-17 body time fell by 0.23% to 1.07% across all 7 native targets. Linux x86-64 latency across five C→JS cases rose 3.54% in 32 paired runs.",
+      "highlights": [
+        "V8-v7 1.69× Bellard QuickJS 2026-06-04 (104.9% of Node --jitless)",
+        "micro56 35.15 ns/op · JetStream-17 126.13 ms"
+      ],
+      "baselineSubtests": {
+        "Richards": 730.0,
+        "DeltaBlue": 789.5,
+        "Crypto": 894.0,
+        "RayTrace": 1386.5,
+        "EarleyBoyer": 1914.5,
+        "RegExp": 373.5,
+        "Splay": 3038.5,
+        "NavierStokes": 2017.0
+      },
+      "subtests": {
+        "Richards": 1491.5,
+        "DeltaBlue": 1364.5,
+        "Crypto": 1649.5,
+        "RayTrace": 3268.5,
+        "EarleyBoyer": 3138.5,
+        "RegExp": 2230.5,
+        "Splay": 4214.0,
+        "NavierStokes": 3399.0
       }
     }
   ],
@@ -871,2108 +909,2157 @@
       "title": "Linux x86-64",
       "backend": "LINUX_X86_64",
       "toolchain": "Ryzen 3 3300X · WSL2 · GCC 13.3 · CPU 2",
-      "baselineLabel": "v0.18.0-turbo.3",
-      "sourceDoc": "vm/docs/benchmarks/turbo.3/linux-x86_64.md",
-      "receipt": "vm/docs/benchmarks/turbo.3/linux-x86_64.json",
+      "baselineLabel": "v0.18.0-turbo.4",
+      "sourceDoc": "vm/docs/benchmarks/turbo.4/linux-x86_64.md",
+      "receipt": "vm/docs/benchmarks/turbo.4/linux-x86_64.json",
       "headlineStats": [
         {
-          "label": "V8-v7 · default / density",
-          "value": "2,433.0 / 2,431.5",
-          "sub": "105.4% of Node · 1.70× Bellard"
+          "label": "V8-v7 score",
+          "value": "2,397.2",
+          "sub": "+0.39% vs turbo.3 · 2.08× NG"
         },
         {
-          "label": "micro56",
-          "value": "35.54 ns/op",
-          "sub": "1.086× Node · 1.57× Bellard"
+          "label": "Micro 56",
+          "value": "35.15 ns/op",
+          "sub": "-0.24% vs turbo.3 · 1.78× NG"
         },
         {
           "label": "JetStream-17 body",
-          "value": "124.08 ms",
-          "sub": "-0.60% vs t.2 · 7/17 faster than Node"
+          "value": "126.13 ms",
+          "sub": "-0.23% vs turbo.3 · V8 peak 172.1 MiB"
         }
       ],
       "v8SubtestBars": [
         {
           "name": "Richards",
-          "turbo": 1502.0,
-          "node": 1317.0,
-          "stock": 739.0,
-          "bellard": 1028.5,
-          "ratio": 2.0324763193504736
+          "turbo": 1491.5,
+          "stock": 730.0,
+          "node": 1320.5,
+          "bellard": 1022.5,
+          "ratio": 2.043150684931507
         },
         {
           "name": "DeltaBlue",
-          "turbo": 1383.0,
-          "node": 1503.0,
-          "stock": 794.0,
-          "bellard": 975.5,
-          "ratio": 1.7418136020151134
+          "turbo": 1364.5,
+          "stock": 789.5,
+          "node": 1479.5,
+          "bellard": 971.0,
+          "ratio": 1.7283090563647878
         },
         {
           "name": "Crypto",
-          "turbo": 1665.0,
-          "node": 1150.5,
-          "stock": 904.0,
-          "bellard": 1144.5,
-          "ratio": 1.8418141592920354
+          "turbo": 1649.5,
+          "stock": 894.0,
+          "node": 1146.0,
+          "bellard": 1130.5,
+          "ratio": 1.8450782997762865
         },
         {
           "name": "RayTrace",
-          "turbo": 3290.0,
-          "node": 3309.5,
-          "stock": 1366.5,
-          "bellard": 1666.0,
-          "ratio": 2.407610684229784
+          "turbo": 3268.5,
+          "stock": 1386.5,
+          "node": 3273.5,
+          "bellard": 1676.0,
+          "ratio": 2.3573746844572665
         },
         {
           "name": "EarleyBoyer",
-          "turbo": 3201.0,
-          "node": 5514.5,
-          "stock": 1944.5,
-          "bellard": 2301.0,
-          "ratio": 1.6461815376703524
+          "turbo": 3138.5,
+          "stock": 1914.5,
+          "node": 5436.0,
+          "bellard": 2332.0,
+          "ratio": 1.6393314181248368
         },
         {
           "name": "RegExp",
-          "turbo": 2302.5,
-          "node": 3251.0,
-          "stock": 377.5,
-          "bellard": 438.5,
-          "ratio": 6.099337748344371
+          "turbo": 2230.5,
+          "stock": 373.5,
+          "node": 3291.5,
+          "bellard": 430.5,
+          "ratio": 5.971887550200803
         },
         {
           "name": "Splay",
-          "turbo": 4324.0,
-          "node": 3420.0,
-          "stock": 3107.5,
-          "bellard": 3576.0,
-          "ratio": 1.3914722445695897
+          "turbo": 4214.0,
+          "stock": 3038.5,
+          "node": 3363.0,
+          "bellard": 3461.0,
+          "ratio": 1.3868685206516373
         },
         {
           "name": "NavierStokes",
-          "turbo": 3429.0,
-          "node": 1731.5,
-          "stock": 2049.5,
-          "bellard": 2557.0,
-          "ratio": 1.6730909978043425
+          "turbo": 3399.0,
+          "stock": 2017.0,
+          "node": 1703.5,
+          "bellard": 2539.0,
+          "ratio": 1.6851760039662866
         }
       ],
       "targetedSpeedups": [
         {
+          "name": "V8-v7 vs turbo.3",
+          "before": "2,387.88",
+          "after": "2,397.23",
+          "speedup": 1.003916907078096
+        },
+        {
           "name": "V8-v7 vs Node --jitless",
-          "before": "2,307.40",
-          "after": "2,433.04",
-          "speedup": 1.0544512980323808
+          "before": "2,285.64",
+          "after": "2,397.23",
+          "speedup": 1.0488235021739
         },
         {
           "name": "V8-v7 vs Bellard",
-          "before": "1,430.09",
-          "after": "2,433.04",
-          "speedup": 1.7013183554987046
+          "before": "1,419.68",
+          "after": "2,397.23",
+          "speedup": 1.6885760725691765
         },
         {
           "name": "V8-v7 vs Stock NG",
-          "before": "1,164.51",
-          "after": "2,433.04",
-          "speedup": 2.0893264182922255
+          "before": "1,151.60",
+          "after": "2,397.23",
+          "speedup": 2.081654316354497
         },
         {
-          "name": "micro56 vs Node --jitless",
-          "before": "38.58 ns/op",
-          "after": "35.54 ns/op",
-          "speedup": 1.0856393828592679
+          "name": "Micro 56 vs Stock NG",
+          "before": "62.42 ns/op",
+          "after": "35.15 ns/op",
+          "speedup": 1.775648709344835
         },
         {
-          "name": "micro56 vs Stock NG",
-          "before": "61.56 ns/op",
-          "after": "35.54 ns/op",
-          "speedup": 1.732217268783814
+          "name": "Micro 56 vs Node --jitless",
+          "before": "38.59 ns/op",
+          "after": "35.15 ns/op",
+          "speedup": 1.097868949551809
         },
         {
-          "name": "JetStream-17 vs Bellard",
-          "before": "191.16 ms",
-          "after": "124.08 ms",
-          "speedup": 1.5406630915772224
+          "name": "JetStream-17 vs turbo.3",
+          "before": "126.42 ms",
+          "after": "126.13 ms",
+          "speedup": 1.0023308215232292
+        },
+        {
+          "name": "JetStream-17 vs Stock NG",
+          "before": "227.14 ms",
+          "after": "126.13 ms",
+          "speedup": 1.8008804090419939
         }
       ],
-      "note": "Dec 16, 2026 (60cf9195, Ryzen 3 3300X, CPU 2). Six configurations ran serially in alternating order, including v0.18.0-turbo.2 and 0.18.0-turbo.3 density; Node v24.13.0 used --jitless.",
+      "note": "December 19, 2026 · faa017e4 vs 60cf9195. Node v24.13.0 --jitless and Bellard QuickJS 2026-06-04 ran alongside both Turbo versions and stock NG. Across five C→JS cases, latency was 96.56 vs 93.26 ns/call (+3.54%) in 32 paired runs.",
       "jetstream17": {
         "title": "JetStream-17 workloads (Linux x86-64)",
         "subtitle": "Body time in milliseconds · lower is better",
         "summary": {
-          "turboBodyMs": 124.07754752582859,
-          "turboColdMs": 130.5241626393466,
-          "stockBodyMs": 222.86292081185402,
-          "bellardBodyMs": 191.1616979664628,
-          "v8BodyMs": 118.13400825552942,
-          "vsStock": 1.796158332074236,
-          "vsBellard": 1.5406630915772224,
-          "vsV8Pct": 95.20981886826709,
-          "rssNote": "Median peak RSS 138.45 MiB Turbo · 138.45 MiB Node"
+          "turboBodyMs": 126.12796864593867,
+          "turboColdMs": 133.11689805778042,
+          "stockBodyMs": 227.1413877667338,
+          "vsStock": 1.8008804090419939,
+          "rssNote": "Median peak RSS 138.3 MiB",
+          "v8BodyMs": 120.18875234496403,
+          "bellardBodyMs": 194.10818418501955,
+          "vsBellard": 1.5389781209424866,
+          "vsV8Pct": 95.291118722726
         },
         "cases": [
           {
             "name": "Air",
-            "turbo": 32.86574998497963,
-            "v8": 27.832079749999995,
-            "bellard": 51.67323823273182,
-            "stock": 60.91125001013279
+            "turbo": 33.421249999897555,
+            "stock": 62.7829999999376,
+            "v8": 28.604178749999996,
+            "bellard": 53.435045999940485
           },
           {
             "name": "Babylon",
-            "turbo": 63.85425001382828,
-            "v8": 50.092646,
-            "bellard": 79.71785774827003,
-            "stock": 94.16574999690056
+            "turbo": 63.98400000005495,
+            "stock": 95.84525000001304,
+            "v8": 51.099479,
+            "bellard": 80.69545300013851
           },
           {
             "name": "FlightPlanner",
-            "turbo": 34.917750000953674,
-            "v8": 23.067789250000047,
-            "bellard": 52.57759100198746,
-            "stock": 66.85474999248981
+            "turbo": 37.34675000002608,
+            "stock": 67.81675000023097,
+            "v8": 23.613525499999994,
+            "bellard": 53.474673999939114
           },
           {
             "name": "acorn-wtb",
-            "turbo": 1639.8277500122786,
-            "v8": 1260.4919895000003,
-            "bellard": 2474.957473233342,
-            "stock": 2691.6375000029802
+            "turbo": 1680.6530000000494,
+            "stock": 2704.7360000000335,
+            "v8": 1278.0890757500001,
+            "bellard": 2468.6108385000844
           },
           {
             "name": "async-fs",
-            "turbo": 110.66549998521805,
-            "v8": 73.96482250000003,
-            "bellard": 304.1755602359772,
-            "stock": 222.98325000703335
+            "turbo": 102.98975000006612,
+            "stock": 226.4047500002198,
+            "v8": 76.29658575,
+            "bellard": 305.9631037497893
           },
           {
             "name": "bigint-noble-ed25519",
-            "turbo": 155.08174999058247,
-            "v8": 193.745343,
-            "bellard": 181.75629150867462,
-            "stock": 250.3459999859333
+            "turbo": 159.15325000009034,
+            "stock": 253.79649999993853,
+            "v8": 197.93290775,
+            "bellard": 186.87412974995095
           },
           {
             "name": "cdjs",
-            "turbo": 240.78024999797344,
-            "v8": 235.0571,
-            "bellard": 397.02551448345184,
-            "stock": 489.8187500089407
+            "turbo": 247.2132500000298,
+            "stock": 505.81949999998324,
+            "v8": 238.165806,
+            "bellard": 403.51134150021244
           },
           {
             "name": "crypto",
-            "turbo": 71.87800000607967,
-            "v8": 104.61321174999999,
-            "bellard": 105.43658152222633,
-            "stock": 136.0869999974966
+            "turbo": 73.42775000003166,
+            "stock": 136.23199999995995,
+            "v8": 105.06463774999999,
+            "bellard": 106.27814599988051
           },
           {
             "name": "delta-blue",
-            "turbo": 93.60849998891354,
-            "v8": 87.96031800000003,
-            "bellard": 132.1393282264471,
-            "stock": 165.2407499998808
+            "turbo": 94.94375000009313,
+            "stock": 168.045749999932,
+            "v8": 89.00216275000001,
+            "bellard": 133.45555775018875
           },
           {
             "name": "js-tokens",
-            "turbo": 93.20200000703335,
-            "v8": 109.834194,
-            "bellard": 139.11237074434757,
-            "stock": 169.56550000607967
+            "turbo": 95.95274999993853,
+            "stock": 167.76699999999255,
+            "v8": 106.86549149999999,
+            "bellard": 140.2425807499094
           },
           {
             "name": "json-parse-inspector",
-            "turbo": 38.77600000798702,
-            "v8": 43.77816875000002,
-            "bellard": 75.69086450338364,
-            "stock": 74.56049999594688
+            "turbo": 39.29074999992736,
+            "stock": 78.87474999995902,
+            "v8": 45.54761125,
+            "bellard": 77.54250599991065
           },
           {
             "name": "json-stringify-inspector",
-            "turbo": 19.05000001192093,
-            "v8": 24.740779499999974,
-            "bellard": 86.70399777591228,
-            "stock": 107.34375001490116
+            "turbo": 19.674749999889173,
+            "stock": 110.56500000006054,
+            "v8": 25.589660499999994,
+            "bellard": 87.6570502499817
           },
           {
             "name": "lazy-collections",
-            "turbo": 66.73450000584126,
-            "v8": 103.66748625,
-            "bellard": 65.12357026338577,
-            "stock": 69.07699999213219
+            "turbo": 66.09124999993946,
+            "stock": 69.71274999994785,
+            "v8": 104.67128324999999,
+            "bellard": 65.25250900001265
           },
           {
             "name": "pdfjs",
-            "turbo": 155.2407500296831,
-            "v8": 130.08394849999996,
-            "bellard": 238.42859725654125,
-            "stock": 285.5979999899864
+            "turbo": 157.82950000010896,
+            "stock": 290.1064999999944,
+            "v8": 131.9642715,
+            "bellard": 247.05105024995282
           },
           {
             "name": "prettier-wtb",
-            "turbo": 692.2450000047684,
-            "v8": 423.32024549999994,
-            "bellard": 709.8078769892454,
-            "stock": 796.841249987483
+            "turbo": 714.4217499998631,
+            "stock": 826.7512500000885,
+            "v8": 432.39760325,
+            "bellard": 725.34244700009
           },
           {
             "name": "richards",
-            "turbo": 116.74975000321865,
-            "v8": 129.0489705,
-            "bellard": 165.92188227176666,
-            "stock": 235.30849999189377
+            "turbo": 118.49499999987893,
+            "stock": 237.61750000005122,
+            "v8": 131.07859625000003,
+            "bellard": 168.6537227499066
           },
           {
             "name": "typescript-octane",
-            "turbo": 2033.0419999957085,
-            "v8": 1543.50018575,
-            "bellard": 2221.1621467620134,
-            "stock": 2590.6000000089407
+            "turbo": 2083.133999999962,
+            "stock": 2671.1827499998035,
+            "v8": 1575.0375475,
+            "bellard": 2251.5688089999603
           }
         ]
+      },
+      "calls": {
+        "blocks": 5,
+        "turbo": 99.11275709988756,
+        "previous": 94.29391371851611,
+        "ng": 125.56209578515916,
+        "report": "vm/docs/benchmarks/turbo.4/nsh-jscall-linux-x86_64.md"
       }
     },
     "linux-aarch64": {
       "title": "Linux ARM64",
       "backend": "LINUX_AARCH64",
       "toolchain": "AWS Graviton2 · GCC 13.4 · CPU 1",
-      "baselineLabel": "v0.18.0-turbo.3",
-      "sourceDoc": "vm/docs/benchmarks/turbo.3/linux-aarch64.md",
-      "receipt": "vm/docs/benchmarks/turbo.3/linux-aarch64.json",
+      "baselineLabel": "v0.18.0-turbo.4",
+      "sourceDoc": "vm/docs/benchmarks/turbo.4/linux-aarch64.md",
+      "receipt": "vm/docs/benchmarks/turbo.4/linux-aarch64.json",
       "headlineStats": [
         {
-          "label": "V8-v7 · default / density",
-          "value": "1,368.3 / 1,367.8",
-          "sub": "99.6% of Node · 1.64× Bellard"
+          "label": "V8-v7 score",
+          "value": "1,359.8",
+          "sub": "-0.76% vs turbo.3 · 1.90× NG"
         },
         {
-          "label": "micro56",
-          "value": "55.65 ns/op",
-          "sub": "1.148× Node · 1.73× Bellard"
+          "label": "Micro 56",
+          "value": "56.50 ns/op",
+          "sub": "+3.05% vs turbo.3 · 1.80× NG"
         },
         {
           "label": "JetStream-17 body",
-          "value": "203.86 ms",
-          "sub": "-0.57% vs t.2 · 5/17 faster than Node"
+          "value": "202.77 ms",
+          "sub": "-0.92% vs turbo.3 · V8 peak 171.9 MiB"
         }
       ],
       "v8SubtestBars": [
         {
           "name": "Richards",
-          "turbo": 773.0,
-          "node": 820.0,
-          "stock": 462.0,
-          "bellard": 591.0,
-          "ratio": 1.673160173160173
+          "turbo": 769.0,
+          "stock": 462.5,
+          "node": 820.5,
+          "bellard": 592.0,
+          "ratio": 1.6627027027027026
         },
         {
           "name": "DeltaBlue",
-          "turbo": 811.0,
-          "node": 883.5,
+          "turbo": 802.5,
           "stock": 479.5,
-          "bellard": 580.5,
-          "ratio": 1.6913451511991657
+          "node": 882.5,
+          "bellard": 580.0,
+          "ratio": 1.6736183524504693
         },
         {
           "name": "Crypto",
-          "turbo": 851.0,
-          "node": 627.0,
-          "stock": 500.5,
-          "bellard": 596.0,
-          "ratio": 1.7002997002997002
+          "turbo": 844.5,
+          "stock": 501.5,
+          "node": 628.0,
+          "bellard": 595.5,
+          "ratio": 1.6839481555333997
         },
         {
           "name": "RayTrace",
-          "turbo": 2380.0,
-          "node": 2185.0,
-          "stock": 993.5,
-          "bellard": 1185.0,
-          "ratio": 2.3955712128837443
+          "turbo": 2372.5,
+          "stock": 1015.5,
+          "node": 2175.5,
+          "bellard": 1184.0,
+          "ratio": 2.3362875430822254
         },
         {
           "name": "EarleyBoyer",
-          "turbo": 1859.5,
-          "node": 3301.5,
-          "stock": 1189.5,
-          "bellard": 1388.0,
-          "ratio": 1.5632618747372846
+          "turbo": 1856.0,
+          "stock": 1197.5,
+          "node": 3307.5,
+          "bellard": 1406.0,
+          "ratio": 1.5498956158663884
         },
         {
           "name": "RegExp",
-          "turbo": 1376.5,
-          "node": 1853.0,
-          "stock": 220.0,
-          "bellard": 256.0,
-          "ratio": 6.256818181818182
+          "turbo": 1380.5,
+          "stock": 218.0,
+          "node": 1858.0,
+          "bellard": 258.0,
+          "ratio": 6.33256880733945
         },
         {
           "name": "Splay",
-          "turbo": 2662.5,
+          "turbo": 2655.5,
+          "stock": 2169.0,
           "node": 2235.5,
-          "stock": 2137.0,
-          "bellard": 2341.0,
-          "ratio": 1.2459054749649041
+          "bellard": 2386.5,
+          "ratio": 1.2242969110189028
         },
         {
           "name": "NavierStokes",
-          "turbo": 1425.5,
-          "node": 935.5,
-          "stock": 1067.0,
-          "bellard": 1165.5,
-          "ratio": 1.3359887535145267
+          "turbo": 1417.0,
+          "stock": 1066.0,
+          "node": 937.5,
+          "bellard": 1167.0,
+          "ratio": 1.329268292682927
         }
       ],
       "targetedSpeedups": [
         {
+          "name": "V8-v7 vs turbo.3",
+          "before": "1,370.19",
+          "after": "1,359.75",
+          "speedup": 0.9923859843511704
+        },
+        {
           "name": "V8-v7 vs Node --jitless",
-          "before": "1,373.22",
-          "after": "1,368.30",
-          "speedup": 0.9964158013739352
+          "before": "1,375.20",
+          "after": "1,359.75",
+          "speedup": 0.9887703293891812
         },
         {
           "name": "V8-v7 vs Bellard",
-          "before": "834.42",
-          "after": "1,368.30",
-          "speedup": 1.6398250705903947
+          "before": "837.39",
+          "after": "1,359.75",
+          "speedup": 1.6237935457815689
         },
         {
           "name": "V8-v7 vs Stock NG",
-          "before": "711.49",
-          "after": "1,368.30",
-          "speedup": 1.9231477534479817
+          "before": "715.23",
+          "after": "1,359.75",
+          "speedup": 1.9011493063263996
         },
         {
-          "name": "micro56 vs Node --jitless",
-          "before": "63.86 ns/op",
-          "after": "55.65 ns/op",
-          "speedup": 1.147510734482759
+          "name": "Micro 56 vs Stock NG",
+          "before": "101.78 ns/op",
+          "after": "56.50 ns/op",
+          "speedup": 1.8014582753755262
         },
         {
-          "name": "micro56 vs Stock NG",
-          "before": "103.52 ns/op",
-          "after": "55.65 ns/op",
-          "speedup": 1.8600956009942802
+          "name": "Micro 56 vs Node --jitless",
+          "before": "63.71 ns/op",
+          "after": "56.50 ns/op",
+          "speedup": 1.1276024489837304
         },
         {
-          "name": "JetStream-17 vs Bellard",
-          "before": "299.41 ms",
-          "after": "203.86 ms",
-          "speedup": 1.4687250884496972
+          "name": "JetStream-17 vs turbo.3",
+          "before": "204.66 ms",
+          "after": "202.77 ms",
+          "speedup": 1.009325520829884
+        },
+        {
+          "name": "JetStream-17 vs Stock NG",
+          "before": "342.89 ms",
+          "after": "202.77 ms",
+          "speedup": 1.6910379856192201
         }
       ],
-      "note": "Dec 16, 2026 (60cf9195, AWS Graviton2, CPU 1). Six configurations ran serially in alternating order, including v0.18.0-turbo.2 and 0.18.0-turbo.3 density; Node used --jitless.",
+      "note": "December 19, 2026 · faa017e4 vs 60cf9195. Node v24.13.0 --jitless and Bellard QuickJS 2026-06-04 ran alongside both Turbo versions and stock NG. A 12-block repeat put Micro 56 at 56.17 vs 56.42 ns/op (−0.44%).",
       "jetstream17": {
         "title": "JetStream-17 workloads (Linux ARM64)",
         "subtitle": "Body time in milliseconds · lower is better",
         "summary": {
-          "turboBodyMs": 203.85579994891765,
-          "turboColdMs": 211.36059893073968,
-          "stockBodyMs": 346.734001607952,
-          "bellardBodyMs": 299.40812781095786,
-          "v8BodyMs": 184.76797005058603,
-          "vsStock": 1.7008787667303893,
-          "vsBellard": 1.4687250884496972,
-          "vsV8Pct": 90.63660199851334,
-          "rssNote": "Median peak RSS 140.28 MiB Turbo · 140.28 MiB Node"
+          "turboBodyMs": 202.77022216365975,
+          "turboColdMs": 209.53880334779763,
+          "stockBodyMs": 342.89214803119694,
+          "vsStock": 1.6910379856192201,
+          "rssNote": "Median peak RSS 139.3 MiB",
+          "v8BodyMs": 185.44832865576174,
+          "bellardBodyMs": 300.00459566789533,
+          "vsBellard": 1.479529846476944,
+          "vsV8Pct": 91.45737804936802
         },
         "cases": [
           {
             "name": "Air",
-            "turbo": 61.7502498626709,
-            "v8": 51.97269425000001,
-            "bellard": 86.47339034080505,
-            "stock": 110.98450005054474
+            "turbo": 61.386250138282776,
+            "stock": 96.78475022315979,
+            "v8": 49.660371,
+            "bellard": 85.41370630264282
           },
           {
             "name": "Babylon",
-            "turbo": 84.97200000286102,
-            "v8": 65.1368555,
-            "bellard": 104.00246000289917,
-            "stock": 123.5440000295639
+            "turbo": 86.46074986457825,
+            "stock": 121.54900002479553,
+            "v8": 74.442939,
+            "bellard": 102.74632406234741
           },
           {
             "name": "FlightPlanner",
-            "turbo": 49.10450005531311,
-            "v8": 37.90555125,
-            "bellard": 70.5708577632904,
-            "stock": 85.14300000667572
+            "turbo": 48.00400006771088,
+            "stock": 84.59500002861023,
+            "v8": 36.74118924999999,
+            "bellard": 70.36393392086029
           },
           {
             "name": "acorn-wtb",
-            "turbo": 2283.6007499694824,
-            "v8": 1760.703348,
-            "bellard": 3488.725123524666,
-            "stock": 3868.15700006485
+            "turbo": 2238.2860000133514,
+            "stock": 3903.676750063896,
+            "v8": 1718.26550325,
+            "bellard": 3476.0230742692947
           },
           {
             "name": "async-fs",
-            "turbo": 185.1287500858307,
-            "v8": 130.16052125,
-            "bellard": 473.34157621860504,
-            "stock": 354.6675001382828
+            "turbo": 168.07274997234344,
+            "stock": 351.6062499284744,
+            "v8": 128.34675450000003,
+            "bellard": 475.81588566303253
           },
           {
             "name": "bigint-noble-ed25519",
-            "turbo": 246.65349996089935,
-            "v8": 286.9475195,
-            "bellard": 283.5728814601898,
-            "stock": 363.676500082016
+            "turbo": 246.99499988555908,
+            "stock": 363.63900005817413,
+            "v8": 282.73384250000004,
+            "bellard": 282.6576409339905
           },
           {
             "name": "cdjs",
-            "turbo": 490.0942499637604,
-            "v8": 391.45998625000004,
-            "bellard": 675.5877877473831,
-            "stock": 812.1177500486374
+            "turbo": 499.22324991226196,
+            "stock": 821.1709998846054,
+            "v8": 390.95610875,
+            "bellard": 673.5827417373657
           },
           {
             "name": "crypto",
-            "turbo": 141.13750004768372,
-            "v8": 193.46991875,
-            "bellard": 203.49103367328644,
-            "stock": 241.32449996471405
+            "turbo": 142.3954998254776,
+            "stock": 241.91674995422363,
+            "v8": 192.42941274999998,
+            "bellard": 202.51691007614136
           },
           {
             "name": "delta-blue",
-            "turbo": 161.6784999370575,
-            "v8": 149.970463,
-            "bellard": 225.32429432868958,
-            "stock": 277.16674995422363
+            "turbo": 163.34074997901917,
+            "stock": 276.0957500934601,
+            "v8": 149.24704325,
+            "bellard": 223.68656933307648
           },
           {
             "name": "js-tokens",
-            "turbo": 143.2044997215271,
-            "v8": 167.05094925000003,
-            "bellard": 197.64844179153442,
-            "stock": 241.18700003623962
+            "turbo": 149.5659999847412,
+            "stock": 240.09975016117096,
+            "v8": 168.197072,
+            "bellard": 197.72139835357666
           },
           {
             "name": "json-parse-inspector",
-            "turbo": 63.974000096321106,
-            "v8": 60.66812700000001,
-            "bellard": 115.83514976501465,
-            "stock": 116.97474992275238
+            "turbo": 63.93274986743927,
+            "stock": 117.59174990653992,
+            "v8": 61.541987750000004,
+            "bellard": 115.88287842273712
           },
           {
             "name": "json-stringify-inspector",
-            "turbo": 26.44224989414215,
-            "v8": 32.23184425000001,
-            "bellard": 142.06802546977997,
-            "stock": 181.83399999141693
+            "turbo": 26.416750073432922,
+            "stock": 181.86950016021729,
+            "v8": 32.48625849999999,
+            "bellard": 142.32852125167847
           },
           {
             "name": "lazy-collections",
-            "turbo": 113.64375007152557,
-            "v8": 177.05907224999999,
-            "bellard": 105.71550107002258,
-            "stock": 120.39824986457825
+            "turbo": 111.45874989032745,
+            "stock": 120.53275001049042,
+            "v8": 184.18490774999998,
+            "bellard": 110.53934514522552
           },
           {
             "name": "pdfjs",
-            "turbo": 286.58000004291534,
-            "v8": 213.978217,
-            "bellard": 431.18109810352325,
-            "stock": 485.90349996089935
+            "turbo": 287.33700001239777,
+            "stock": 485.4447498321533,
+            "v8": 215.30425475,
+            "bellard": 430.88827204704285
           },
           {
             "name": "prettier-wtb",
-            "turbo": 1019.8432500362396,
-            "v8": 616.176854,
-            "bellard": 972.5338978767395,
-            "stock": 1109.1242501735687
+            "turbo": 1008.4772499799728,
+            "stock": 1104.281000137329,
+            "v8": 620.1617479999999,
+            "bellard": 1001.8243129253387
           },
           {
             "name": "richards",
-            "turbo": 228.4447499513626,
-            "v8": 215.410253,
-            "bellard": 300.02631199359894,
-            "stock": 382.9837498664856
+            "turbo": 228.62950015068054,
+            "stock": 382.44725000858307,
+            "v8": 214.1819605,
+            "bellard": 299.83130037784576
           },
           {
             "name": "typescript-octane",
-            "turbo": 3283.493250131607,
-            "v8": 2165.31037625,
-            "bellard": 3135.419750928879,
-            "stock": 3751.9087500572205
+            "turbo": 3229.810750246048,
+            "stock": 3622.351249933243,
+            "v8": 2154.57048175,
+            "bellard": 3142.9755638837814
           }
         ]
+      },
+      "calls": {
+        "blocks": 5,
+        "turbo": 167.9779537567785,
+        "previous": 168.334861184413,
+        "ng": 205.628713094435,
+        "report": "vm/docs/benchmarks/turbo.4/nsh-jscall-linux-aarch64.md"
       }
     },
     "android-arm64": {
       "title": "Android arm64-v8a (ANDROID_ARM64)",
       "backend": "ANDROID_ARM64",
       "toolchain": "Android NDK r27c Clang 18 · API 29 static Bionic (16 KiB PT_LOAD) · Graviton2 CPU 1",
-      "baselineLabel": "v0.18.0-turbo.3 (60cf9195)",
+      "baselineLabel": "v0.18.0-turbo.4 (faa017e4)",
       "sourceRef": "main",
-      "sourceDoc": "vm/docs/benchmarks/turbo.3/android-arm64.md",
-      "receipt": "vm/docs/benchmarks/turbo.3/android-arm64.json",
+      "sourceDoc": "vm/docs/benchmarks/turbo.4/android-arm64.md",
+      "receipt": "vm/docs/benchmarks/turbo.4/android-arm64.json",
       "headlineStats": [
         {
           "label": "V8-v7 Score",
-          "value": "1,317.5",
-          "sub": "1.86× Stock NG · +26.8% vs Android Portable"
+          "value": "1,286.2",
+          "sub": "-2.75% vs turbo.3 · 1.81× NG"
         },
         {
           "label": "micro56 Geomean",
-          "value": "51.27 ns",
-          "sub": "1.99× Stock NG · 1.38× Android Portable"
+          "value": "51.19 ns",
+          "sub": "+2.43% vs turbo.3 · 2.01× NG"
         },
         {
           "label": "JetStream-17",
-          "value": "219.82 ms",
-          "sub": "1.56× Stock NG · 17/17 pass (no Node --jitless)"
+          "value": "219.26 ms",
+          "sub": "-1.07% vs turbo.3 · 1.59× NG"
         },
         {
           "label": "V8 Peak / JS-17 Median RSS",
-          "value": "173.2 / 38.0 MiB",
-          "sub": "Full-batch JS-17 max 149.9 MiB (60cf9195, typescript-octane peak 149.9 MiB; down from 203.9 MiB pre-Hybrid-GC)"
+          "value": "173.1 / 48.9 MiB",
+          "sub": "Max 149.9 MiB · typescript-octane 149.9 MiB (faa017e4)"
         }
       ],
       "v8SubtestBars": [
         {
-          "name": "Richards",
-          "turbo": 763.5,
-          "portable": 589.0,
-          "linuxArm64": 772.0,
-          "stock": 463.0,
-          "ratio": 1.6490280777537798
+          "name": "Crypto",
+          "turbo": 835.5,
+          "portable": 549.5,
+          "linuxArm64": 849.5,
+          "stock": 501.5,
+          "ratio": 1.6660019940179462
         },
         {
           "name": "DeltaBlue",
-          "turbo": 773.0,
-          "portable": 586.0,
-          "linuxArm64": 810.0,
-          "stock": 478.5,
-          "ratio": 1.6154649947753397
-        },
-        {
-          "name": "Crypto",
-          "turbo": 849.5,
-          "portable": 541.5,
-          "linuxArm64": 853.5,
-          "stock": 500.5,
-          "ratio": 1.6973026973026972
-        },
-        {
-          "name": "RayTrace",
-          "turbo": 2148.5,
-          "portable": 1182.0,
-          "linuxArm64": 2353.0,
-          "stock": 970.5,
-          "ratio": 2.2138073158165894
+          "turbo": 757.0,
+          "portable": 588.0,
+          "linuxArm64": 806.0,
+          "stock": 471.5,
+          "ratio": 1.6055143160127254
         },
         {
           "name": "EarleyBoyer",
-          "turbo": 1583.0,
-          "portable": 1370.5,
-          "linuxArm64": 1860.5,
-          "stock": 1184.0,
-          "ratio": 1.3369932432432432
-        },
-        {
-          "name": "RegExp",
-          "turbo": 1406.5,
-          "portable": 1484.0,
-          "linuxArm64": 1379.5,
-          "stock": 220.0,
-          "ratio": 6.3931818181818185
-        },
-        {
-          "name": "Splay",
-          "turbo": 2693.5,
-          "portable": 2609.5,
-          "linuxArm64": 2667.5,
-          "stock": 2135.0,
-          "ratio": 1.261592505854801
+          "turbo": 1558.0,
+          "portable": 1366.5,
+          "linuxArm64": 1880.0,
+          "stock": 1193.0,
+          "ratio": 1.3059513830678962
         },
         {
           "name": "NavierStokes",
-          "turbo": 1423.0,
-          "portable": 1157.5,
-          "linuxArm64": 1420.0,
-          "stock": 1064.5,
-          "ratio": 1.3367778299671207
+          "turbo": 1396.5,
+          "portable": 1215.5,
+          "linuxArm64": 1423.0,
+          "stock": 1063.0,
+          "ratio": 1.3137347130761994
+        },
+        {
+          "name": "RayTrace",
+          "turbo": 2089.5,
+          "portable": 1173.0,
+          "linuxArm64": 2370.5,
+          "stock": 988.0,
+          "ratio": 2.1148785425101213
+        },
+        {
+          "name": "RegExp",
+          "turbo": 1352.0,
+          "portable": 1496.5,
+          "linuxArm64": 1394.0,
+          "stock": 219.5,
+          "ratio": 6.159453302961276
+        },
+        {
+          "name": "Richards",
+          "turbo": 756.0,
+          "portable": 585.0,
+          "linuxArm64": 772.5,
+          "stock": 461.5,
+          "ratio": 1.638136511375948
+        },
+        {
+          "name": "Splay",
+          "turbo": 2561.0,
+          "portable": 2537.5,
+          "linuxArm64": 2678.0,
+          "stock": 2176.0,
+          "ratio": 1.1769301470588236
         }
       ],
       "targetedSpeedups": [
         {
           "name": "V8-v7 vs Stock NG 0.18",
-          "before": "708.6 pts",
-          "after": "1,317.5 pts",
-          "speedup": 1.8594554234624419
+          "before": "709.1 pts",
+          "after": "1,286.2 pts",
+          "speedup": 1.8138249620190694
         },
         {
           "name": "V8-v7 vs Android Portable",
-          "before": "1,039.1 pts",
-          "after": "1,317.5 pts",
-          "speedup": 1.2679538050146817
+          "before": "1,043.3 pts",
+          "after": "1,286.2 pts",
+          "speedup": 1.2328366252923144
         },
         {
           "name": "micro56 vs Stock NG 0.18",
-          "before": "102.22 ns/op",
-          "after": "51.27 ns/op",
-          "speedup": 1.99367217540316
+          "before": "103.05 ns/op",
+          "after": "51.19 ns/op",
+          "speedup": 2.0129981545874136
         },
         {
           "name": "micro56 vs Android Portable",
-          "before": "70.95 ns/op",
-          "after": "51.27 ns/op",
-          "speedup": 1.3837340621665075
+          "before": "69.99 ns/op",
+          "after": "51.19 ns/op",
+          "speedup": 1.3672190643469837
         },
         {
           "name": "JetStream-17 vs Stock NG 0.18",
-          "before": "343.58 ms",
-          "after": "219.82 ms",
-          "speedup": 1.562987748742322
+          "before": "347.63 ms",
+          "after": "219.26 ms",
+          "speedup": 1.585444954961754
         },
         {
           "name": "JetStream-17 vs Android Portable",
-          "before": "252.65 ms",
-          "after": "219.82 ms",
-          "speedup": 1.1493508517393165
+          "before": "253.09 ms",
+          "after": "219.26 ms",
+          "speedup": 1.1542774786119827
         }
       ],
-      "note": "Dec 16, 2026 (60cf9195), native static Bionic API 29 CLI (NDK r27c, 16 KiB PT_LOAD) on AWS Graviton2 CPU 1 without QEMU or Node --jitless. Full-batch JS-17 max RSS is 149.9 MiB.",
+      "note": "December 19, 2026 · faa017e4. Static Bionic binaries ran on Linux ARM64. V8-v7 was 0.43% lower in the eight-block repeat. Micro 56 took 0.96% less time in the twelve-block repeat.",
       "jetstream17": {
         "title": "JetStream-17 Application Suite",
-        "subtitle": "Static Bionic NDK r27c API 29 (16 KiB PT_LOAD, 60cf9195) on AWS Graviton2 CPU 1 — 1.56× Stock NG across all 17 cases",
+        "subtitle": "Static Bionic · Android NDK r27c API 29 · faa017e4 · Graviton2 CPU 1",
         "summary": {
-          "turboBodyMs": 219.820032684802,
-          "portableBodyMs": 252.65034179564154,
-          "linuxArm64BodyMs": 202.92659940724147,
-          "stockBodyMs": 343.5760180144823,
-          "vsStock": 1.562987748742322,
-          "vsPortable": 1.1493508517393165,
-          "rssNote": "Median 38.0 MiB · Full-batch max 149.9 MiB (60cf9195)"
+          "turboBodyMs": 219.26147007063872,
+          "stockBodyMs": 347.62699154099175,
+          "portableBodyMs": 253.08857682989358,
+          "linuxArm64BodyMs": 203.92450251026793,
+          "vsStock": 1.585444954961754,
+          "vsPortable": 1.1542774786119827,
+          "rssNote": "Median peak RSS 48.9 MiB"
         },
         "cases": [
           {
             "name": "Air",
-            "turbo": 65.0204998254776,
-            "portable": 70.09249985218048,
-            "linuxArm64": 61.043749928474426,
-            "stock": 97.54849994182587
+            "turbo": 64.51425015926361,
+            "portable": 69.48650026321411,
+            "linuxArm64": 62.070250034332275,
+            "stock": 96.28000009059906
           },
           {
             "name": "delta-blue",
-            "turbo": 168.88100004196167,
-            "portable": 223.75499999523163,
-            "linuxArm64": 162.57850015163422,
-            "stock": 276.9577499628067
+            "turbo": 168.49575006961823,
+            "portable": 223.94700002670288,
+            "linuxArm64": 163.17874991893768,
+            "stock": 278.6357500553131
           },
           {
             "name": "Babylon",
-            "turbo": 96.71024990081787,
-            "portable": 109.60675013065338,
-            "linuxArm64": 85.10999989509583,
-            "stock": 121.62824988365173
+            "turbo": 96.20425021648407,
+            "portable": 111.557000041008,
+            "linuxArm64": 86.48199999332428,
+            "stock": 121.90525007247925
           },
           {
             "name": "cdjs",
-            "turbo": 516.7764998674393,
-            "portable": 706.9797501564026,
-            "linuxArm64": 482.5052499771118,
-            "stock": 806.149500131607
+            "turbo": 520.7244999408722,
+            "portable": 701.1112500429153,
+            "linuxArm64": 514.0802500247955,
+            "stock": 920.2425000667572
           },
           {
             "name": "FlightPlanner",
-            "turbo": 53.231249928474426,
-            "portable": 57.213249921798706,
-            "linuxArm64": 48.95274996757507,
-            "stock": 84.77975010871887
+            "turbo": 52.49724984169006,
+            "portable": 57.683249950408936,
+            "linuxArm64": 48.5622501373291,
+            "stock": 87.05124986171722
           },
           {
             "name": "pdfjs",
-            "turbo": 296.59149980545044,
-            "portable": 442.43850004673004,
-            "linuxArm64": 285.4722499847412,
-            "stock": 484.9264999628067
+            "turbo": 303.2152501344681,
+            "portable": 448.5352499485016,
+            "linuxArm64": 314.8377500772476,
+            "stock": 495.11500000953674
           },
           {
             "name": "typescript-octane",
-            "turbo": 3633.1930000782013,
-            "portable": 3729.1549999713898,
-            "linuxArm64": 3259.660749912262,
-            "stock": 3636.095749974251
+            "turbo": 3661.600000143051,
+            "portable": 3800.9600001573563,
+            "linuxArm64": 3221.5435000658035,
+            "stock": 3655.659749984741
           },
           {
             "name": "crypto",
-            "turbo": 139.4449998140335,
-            "portable": 223.00424993038177,
-            "linuxArm64": 140.37250006198883,
-            "stock": 241.29525005817413
+            "turbo": 143.32400000095367,
+            "portable": 220.33374989032745,
+            "linuxArm64": 142.66974985599518,
+            "stock": 242.81475007534027
           },
           {
             "name": "richards",
-            "turbo": 227.6030000448227,
-            "portable": 302.0664999485016,
-            "linuxArm64": 228.37799990177155,
-            "stock": 381.1134999990463
+            "turbo": 231.11324989795685,
+            "portable": 299.8340001106262,
+            "linuxArm64": 228.570249915123,
+            "stock": 382.4444999694824
           },
           {
             "name": "json-parse-inspector",
-            "turbo": 80.06150007247925,
-            "portable": 133.05900013446808,
-            "linuxArm64": 64.70375001430511,
-            "stock": 117.30550003051758
+            "turbo": 79.85325002670288,
+            "portable": 131.4579999446869,
+            "linuxArm64": 65.03700006008148,
+            "stock": 117.02674996852875
           },
           {
             "name": "json-stringify-inspector",
-            "turbo": 43.075000166893005,
-            "portable": 43.2924998998642,
-            "linuxArm64": 26.28624999523163,
-            "stock": 185.9857498407364
+            "turbo": 42.919999957084656,
+            "portable": 43.144750237464905,
+            "linuxArm64": 26.172249794006348,
+            "stock": 185.5182501077652
           },
           {
             "name": "acorn-wtb",
-            "turbo": 2436.837249994278,
-            "portable": 2568.5954998731613,
-            "linuxArm64": 2262.15324985981,
-            "stock": 3894.9199999570847
+            "turbo": 2505.4622501134872,
+            "portable": 2720.201749920845,
+            "linuxArm64": 2270.2409999370575,
+            "stock": 3892.1069999933243
           },
           {
             "name": "prettier-wtb",
-            "turbo": 1081.5977499485016,
-            "portable": 1001.9222500324249,
-            "linuxArm64": 1004.8987500667572,
-            "stock": 1104.5630000829697
+            "turbo": 1072.6085000038147,
+            "portable": 1003.5265001058578,
+            "linuxArm64": 1018.0355000495911,
+            "stock": 1112.3242501020432
           },
           {
             "name": "async-fs",
-            "turbo": 180.19350004196167,
-            "portable": 191.52700006961823,
-            "linuxArm64": 184.44675016403198,
-            "stock": 356.07575011253357
+            "turbo": 160.10400009155273,
+            "portable": 177.47149991989136,
+            "linuxArm64": 162.82824993133545,
+            "stock": 354.47524988651276
           },
           {
             "name": "lazy-collections",
-            "turbo": 114.4740000963211,
-            "portable": 98.62700009346008,
-            "linuxArm64": 112.61324989795685,
-            "stock": 119.42824983596802
+            "turbo": 115.70300006866455,
+            "portable": 103.09400022029877,
+            "linuxArm64": 112.17875003814697,
+            "stock": 120.20300006866455
           },
           {
             "name": "js-tokens",
-            "turbo": 136.17149996757507,
-            "portable": 138.65524983406067,
-            "linuxArm64": 142.26425004005432,
-            "stock": 245.09625005722046
+            "turbo": 135.28050005435944,
+            "portable": 137.34224998950958,
+            "linuxArm64": 142.93900001049042,
+            "stock": 246.18524992465973
           },
           {
             "name": "bigint-noble-ed25519",
-            "turbo": 256.13499999046326,
-            "portable": 232.0732500553131,
-            "linuxArm64": 246.75575006008148,
-            "stock": 363.60049998760223
+            "turbo": 257.8379999399185,
+            "portable": 233.12625014781952,
+            "linuxArm64": 245.4977501630783,
+            "stock": 364.1582500934601
           }
         ]
+      },
+      "calls": {
+        "blocks": 5,
+        "turbo": 165.02672198013656,
+        "previous": 166.41348233893555,
+        "ng": 205.76309934806878,
+        "report": "vm/docs/benchmarks/turbo.4/nsh-jscall-android-arm64.md"
       }
     },
     "win64-msvc": {
       "title": "Windows x64 · MSVC /MT",
       "backend": "WIN_X86_64",
       "toolchain": "Ryzen 3 3300X · MSVC 19.50 /MT · CPU 2",
-      "baselineLabel": "v0.18.0-turbo.3",
-      "sourceDoc": "vm/docs/benchmarks/turbo.3/win64-msvc.md",
-      "receipt": "vm/docs/benchmarks/turbo.3/win64-msvc.json",
+      "baselineLabel": "v0.18.0-turbo.4",
+      "sourceDoc": "vm/docs/benchmarks/turbo.4/win64-msvc.md",
+      "receipt": "vm/docs/benchmarks/turbo.4/win64-msvc.json",
       "headlineStats": [
         {
-          "label": "V8-v7 · default / density",
-          "value": "2,244.1 / 2,249.7",
-          "sub": "94.1% of Node · 1.85× Bellard"
+          "label": "V8-v7 score",
+          "value": "2,173.0",
+          "sub": "-0.47% vs turbo.3 · 2.49× NG"
         },
         {
-          "label": "micro56",
-          "value": "38.05 ns/op",
-          "sub": "1.013× Node · 1.88× Bellard"
+          "label": "Micro 56",
+          "value": "38.73 ns/op",
+          "sub": "+0.66% vs turbo.3 · 2.46× NG"
         },
         {
           "label": "JetStream-17 body",
-          "value": "134.63 ms",
-          "sub": "+0.98% vs t.2 · 5/17 faster than Node"
+          "value": "138.16 ms",
+          "sub": "-0.44% vs turbo.3 · V8 peak 205.0 MiB"
         }
       ],
       "v8SubtestBars": [
         {
           "name": "Richards",
-          "turbo": 1493.5,
-          "node": 1404.5,
-          "stock": 581.5,
-          "bellard": 760.0,
-          "ratio": 2.5683576956147895
+          "turbo": 1444.5,
+          "stock": 579.0,
+          "node": 1398.0,
+          "bellard": 758.0,
+          "ratio": 2.494818652849741
         },
         {
           "name": "DeltaBlue",
-          "turbo": 1294.5,
-          "node": 1518.5,
-          "stock": 654.5,
-          "bellard": 745.0,
-          "ratio": 1.9778456837280367
+          "turbo": 1265.0,
+          "stock": 653.0,
+          "node": 1519.0,
+          "bellard": 738.5,
+          "ratio": 1.9372128637059725
         },
         {
           "name": "Crypto",
-          "turbo": 1779.0,
-          "node": 1165.0,
-          "stock": 575.5,
-          "bellard": 957.0,
-          "ratio": 3.091225021720243
+          "turbo": 1695.0,
+          "stock": 574.0,
+          "node": 1163.5,
+          "bellard": 955.0,
+          "ratio": 2.9529616724738674
         },
         {
           "name": "RayTrace",
-          "turbo": 2472.0,
-          "node": 3533.5,
-          "stock": 1180.0,
-          "bellard": 1498.0,
-          "ratio": 2.094915254237288
+          "turbo": 2332.0,
+          "stock": 1139.0,
+          "node": 3502.5,
+          "bellard": 1464.5,
+          "ratio": 2.0474100087796314
         },
         {
           "name": "EarleyBoyer",
-          "turbo": 2882.0,
-          "node": 5834.5,
-          "stock": 1570.5,
-          "bellard": 2002.5,
-          "ratio": 1.8350843680356574
+          "turbo": 2849.5,
+          "stock": 1550.5,
+          "node": 5828.0,
+          "bellard": 1981.0,
+          "ratio": 1.837794259916156
         },
         {
           "name": "RegExp",
-          "turbo": 1815.5,
-          "node": 3006.0,
-          "stock": 293.0,
-          "bellard": 432.5,
-          "ratio": 6.196245733788396
+          "turbo": 1758.0,
+          "stock": 302.0,
+          "node": 2993.0,
+          "bellard": 428.0,
+          "ratio": 5.821192052980132
         },
         {
           "name": "Splay",
-          "turbo": 4149.0,
-          "node": 3883.0,
-          "stock": 2557.0,
-          "bellard": 3290.0,
-          "ratio": 1.6226046147829487
+          "turbo": 4093.0,
+          "stock": 2524.0,
+          "node": 3861.5,
+          "bellard": 3204.0,
+          "ratio": 1.6216323296354993
         },
         {
           "name": "NavierStokes",
-          "turbo": 3532.0,
-          "node": 1746.0,
-          "stock": 1144.0,
-          "bellard": 2045.0,
-          "ratio": 3.0874125874125875
+          "turbo": 3391.5,
+          "stock": 1141.5,
+          "node": 1744.0,
+          "bellard": 2046.0,
+          "ratio": 2.971090670170828
         }
       ],
       "targetedSpeedups": [
         {
+          "name": "V8-v7 vs turbo.3",
+          "before": "2,183.38",
+          "after": "2,173.03",
+          "speedup": 0.9952578734631771
+        },
+        {
           "name": "V8-v7 vs Node --jitless",
-          "before": "2,384.70",
-          "after": "2,244.08",
-          "speedup": 0.9410339696602269
+          "before": "2,375.86",
+          "after": "2,173.03",
+          "speedup": 0.9146285290976961
         },
         {
           "name": "V8-v7 vs Bellard",
-          "before": "1,213.84",
-          "after": "2,244.08",
-          "speedup": 1.8487453892424286
+          "before": "1,201.97",
+          "after": "2,173.03",
+          "speedup": 1.8078869025805173
         },
         {
           "name": "V8-v7 vs Stock NG",
-          "before": "875.98",
-          "after": "2,244.08",
-          "speedup": 2.56178978236765
+          "before": "871.32",
+          "after": "2,173.03",
+          "speedup": 2.4939418297614773
         },
         {
-          "name": "micro56 vs Node --jitless",
-          "before": "38.52 ns/op",
-          "after": "38.05 ns/op",
-          "speedup": 1.0125237010329053
+          "name": "Micro 56 vs Stock NG",
+          "before": "95.35 ns/op",
+          "after": "38.73 ns/op",
+          "speedup": 2.4615416451585896
         },
         {
-          "name": "micro56 vs Stock NG",
-          "before": "95.25 ns/op",
-          "after": "38.05 ns/op",
-          "speedup": 2.5035479764118898
+          "name": "Micro 56 vs Node --jitless",
+          "before": "38.50 ns/op",
+          "after": "38.73 ns/op",
+          "speedup": 0.9938552445797111
         },
         {
-          "name": "JetStream-17 vs Bellard",
-          "before": "220.92 ms",
-          "after": "134.63 ms",
-          "speedup": 1.6409796922841589
+          "name": "JetStream-17 vs turbo.3",
+          "before": "138.77 ms",
+          "after": "138.16 ms",
+          "speedup": 1.00443902141227
         }
       ],
-      "note": "Dec 16, 2026 (60cf9195, MSVC /MT, Ryzen 3 3300X, CPU 2). Six configurations ran serially in alternating order, including v0.18.0-turbo.2 and 0.18.0-turbo.3 density; Node used --jitless.",
+      "note": "December 19, 2026 · faa017e4 vs 60cf9195. Node v24.13.0 --jitless and Bellard QuickJS 2026-06-04 ran alongside both Turbo versions and stock NG. Stock NG exceeded its stack limit on prettier-wtb. Its aggregate is blank.",
       "jetstream17": {
         "title": "JetStream-17 workloads (Windows x64 · MSVC /MT)",
-        "subtitle": "Body time in milliseconds · lower is better · Stock NG passed 16/17 at its default stack limit. Both engines passed 17/17 with 2 MiB (Turbo 137.49 ms, stock NG 286.50 ms).",
+        "subtitle": "Body time in milliseconds · lower is better",
         "summary": {
-          "turboBodyMs": 134.6290932462081,
-          "turboColdMs": 137.71012383140882,
+          "turboBodyMs": 138.16097935483896,
+          "turboColdMs": 141.2397624747555,
           "stockBodyMs": null,
-          "bellardBodyMs": 220.9236080076579,
-          "v8BodyMs": 112.30425978985217,
           "vsStock": null,
-          "vsBellard": 1.6409796922841589,
-          "vsV8Pct": 83.4175266890281,
-          "rssNote": "Median peak working set 12.16 MiB Turbo · 65.05 MiB Node"
+          "rssNote": "Median peak RSS 12.0 MiB",
+          "v8BodyMs": 113.10365032158151,
+          "bellardBodyMs": 225.2407951772149,
+          "vsBellard": 1.6302779281748487,
+          "vsV8Pct": 81.86367152993127
         },
         "cases": [
           {
             "name": "Air",
-            "turbo": 42.55224999785423,
-            "v8": 25.313125000000003,
-            "bellard": 57.27020263671875,
-            "stock": 78.83224999904633
+            "turbo": 44.44000002741814,
+            "stock": 79.74300000071526,
+            "v8": 25.326375,
+            "bellard": 58.4295654296875
           },
           {
             "name": "Babylon",
-            "turbo": 62.386250019073486,
-            "v8": 45.506775,
-            "bellard": 90.95074462890625,
-            "stock": 112.45974999666214
+            "turbo": 63.97725000977516,
+            "stock": 113.99199998378754,
+            "v8": 45.37362500000001,
+            "bellard": 92.154296875
           },
           {
             "name": "FlightPlanner",
-            "turbo": 35.277499943971634,
-            "v8": 20.165125000000018,
-            "bellard": 52.5775146484375,
-            "stock": 66.9109999537468
+            "turbo": 36.892250031232834,
+            "stock": 68.67599999904633,
+            "v8": 20.70852500000001,
+            "bellard": 54.51995849609375
           },
           {
             "name": "acorn-wtb",
-            "turbo": 1505.3380000293255,
-            "v8": 1177.302425,
-            "bellard": 2717.1795654296875,
-            "stock": 3355.005249977112
+            "turbo": 1550.8030000030994,
+            "stock": 3369.2829999923706,
+            "v8": 1179.0610749999998,
+            "bellard": 2739.4974365234375
           },
           {
             "name": "async-fs",
-            "turbo": 145.99500000476837,
-            "v8": 72.22034999999998,
-            "bellard": 316.0213623046875,
-            "stock": 285.77524998784065
+            "turbo": 135.69300001859665,
+            "stock": 288.46099999547005,
+            "v8": 73.45349999999999,
+            "bellard": 337.65020751953125
           },
           {
             "name": "bigint-noble-ed25519",
-            "turbo": 162.8012499809265,
-            "v8": 196.812775,
-            "bellard": 205.589599609375,
-            "stock": 310.130999982357
+            "turbo": 168.15349999070168,
+            "stock": 314.37099999189377,
+            "v8": 199.084375,
+            "bellard": 211.27679443359375
           },
           {
             "name": "cdjs",
-            "turbo": 282.36649999022484,
-            "v8": 269.181025,
-            "bellard": 486.33477783203125,
-            "stock": 605.4822499752045
+            "turbo": 294.6837500035763,
+            "stock": 610.6590000092983,
+            "v8": 272.4498,
+            "bellard": 495.1558837890625
           },
           {
             "name": "crypto",
-            "turbo": 67.63499996066093,
-            "v8": 104.92500000000001,
-            "bellard": 127.4224853515625,
-            "stock": 210.8642499744892
+            "turbo": 69.91175001859665,
+            "stock": 211.29374995827675,
+            "v8": 105.586625,
+            "bellard": 128.85076904296875
           },
           {
             "name": "delta-blue",
-            "turbo": 100.79599997401237,
-            "v8": 88.01052500000002,
-            "bellard": 178.75201416015625,
-            "stock": 201.36500003933907
+            "turbo": 102.29975003004074,
+            "stock": 202.80750000476837,
+            "v8": 87.747825,
+            "bellard": 179.53277587890625
           },
           {
             "name": "js-tokens",
-            "turbo": 113.70049998164177,
-            "v8": 107.00454999999998,
-            "bellard": 155.73907470703125,
-            "stock": 213.02874997258186
+            "turbo": 117.95950001478195,
+            "stock": 220.4200000166893,
+            "v8": 107.701875,
+            "bellard": 157.71942138671875
           },
           {
             "name": "json-parse-inspector",
-            "turbo": 51.278499990701675,
-            "v8": 37.48857500000001,
-            "bellard": 82.3951416015625,
-            "stock": 97.2199999988079
+            "turbo": 52.840999990701675,
+            "stock": 96.77099996805191,
+            "v8": 37.94185,
+            "bellard": 86.436279296875
           },
           {
             "name": "json-stringify-inspector",
-            "turbo": 17.94699999690056,
-            "v8": 21.774400000000007,
-            "bellard": 95.27593994140625,
-            "stock": 143.6269999742508
+            "turbo": 18.10699999332428,
+            "stock": 147.19474998116493,
+            "v8": 21.46530000000002,
+            "bellard": 95.3455810546875
           },
           {
             "name": "lazy-collections",
-            "turbo": 81.7182500064373,
-            "v8": 97.01962499999999,
-            "bellard": 76.9039306640625,
-            "stock": 108.39949998259544
+            "turbo": 83.93999996781349,
+            "stock": 108.70749995112419,
+            "v8": 98.55092499999999,
+            "bellard": 77.90216064453125
           },
           {
             "name": "pdfjs",
-            "turbo": 177.07350000739098,
-            "v8": 123.252,
-            "bellard": 304.13055419921875,
-            "stock": 414.8365000486374
+            "turbo": 184.66875004768372,
+            "stock": 419.05300000309944,
+            "v8": 124.42277500000002,
+            "bellard": 309.80804443359375
           },
           {
             "name": "prettier-wtb",
-            "turbo": 691.658999979496,
-            "v8": 392.81352499999997,
-            "bellard": 788.702392578125,
-            "stock": null
+            "turbo": 719.0464999973774,
+            "stock": null,
+            "v8": 397.24497500000007,
+            "bellard": 800.2052001953125
           },
           {
             "name": "richards",
-            "turbo": 116.73174998164177,
-            "v8": 126.08667500000001,
-            "bellard": 230.56329345703125,
-            "stock": 293.7382499873638
+            "turbo": 120.43474999070168,
+            "stock": 294.06274995207787,
+            "v8": 126.81130000000003,
+            "bellard": 232.34466552734375
           },
           {
             "name": "typescript-octane",
-            "turbo": 1988.6187500059605,
-            "v8": 1438.45955,
-            "bellard": 2554.5741577148438,
-            "stock": 3028.2335000038147
+            "turbo": 2054.9182499349117,
+            "stock": 3053.7789999842644,
+            "v8": 1445.451325,
+            "bellard": 2579.1441650390625
           }
         ]
+      },
+      "calls": {
+        "blocks": 5,
+        "turbo": 167.3596420674301,
+        "previous": 165.84489449191005,
+        "ng": 184.54400605082606,
+        "report": "vm/docs/benchmarks/turbo.4/nsh-jscall-win64-msvc.md"
       }
     },
     "win64-mingw": {
       "title": "Windows x64 · MinGW",
       "backend": "WIN_X86_64",
       "toolchain": "Ryzen 3 3300X · MinGW GCC 13.1 · CPU 2",
-      "baselineLabel": "v0.18.0-turbo.3",
-      "sourceDoc": "vm/docs/benchmarks/turbo.3/win64-mingw.md",
-      "receipt": "vm/docs/benchmarks/turbo.3/win64-mingw.json",
+      "baselineLabel": "v0.18.0-turbo.4",
+      "sourceDoc": "vm/docs/benchmarks/turbo.4/win64-mingw.md",
+      "receipt": "vm/docs/benchmarks/turbo.4/win64-mingw.json",
       "headlineStats": [
         {
-          "label": "V8-v7 · default / density",
-          "value": "2,321.8 / 2,322.8",
-          "sub": "97.4% of Node · 1.91× Bellard"
+          "label": "V8-v7 score",
+          "value": "2,328.1",
+          "sub": "-0.56% vs turbo.3 · 2.20× NG"
         },
         {
-          "label": "micro56",
-          "value": "36.24 ns/op",
-          "sub": "1.061× Node · 1.99× Bellard"
+          "label": "Micro 56",
+          "value": "36.27 ns/op",
+          "sub": "+0.46% vs turbo.3 · 2.06× NG"
         },
         {
           "label": "JetStream-17 body",
-          "value": "127.93 ms",
-          "sub": "+0.33% vs t.2 · 6/17 faster than Node"
+          "value": "125.75 ms",
+          "sub": "-0.93% vs turbo.3 · V8 peak 205.1 MiB"
         }
       ],
       "v8SubtestBars": [
         {
           "name": "Richards",
-          "turbo": 1455.5,
-          "node": 1405.0,
-          "stock": 658.0,
-          "bellard": 760.5,
-          "ratio": 2.2120060790273555
+          "turbo": 1466.0,
+          "stock": 657.0,
+          "node": 1399.5,
+          "bellard": 754.0,
+          "ratio": 2.2313546423135464
         },
         {
           "name": "DeltaBlue",
-          "turbo": 1306.5,
-          "node": 1522.5,
-          "stock": 636.0,
-          "bellard": 743.0,
-          "ratio": 2.0542452830188678
+          "turbo": 1307.0,
+          "stock": 634.5,
+          "node": 1520.0,
+          "bellard": 738.5,
+          "ratio": 2.0598896769109536
         },
         {
           "name": "Crypto",
-          "turbo": 1723.0,
-          "node": 1165.5,
-          "stock": 872.5,
-          "bellard": 957.0,
-          "ratio": 1.9747851002865329
+          "turbo": 1761.0,
+          "stock": 869.0,
+          "node": 1163.5,
+          "bellard": 951.5,
+          "ratio": 2.0264672036823934
         },
         {
           "name": "RayTrace",
-          "turbo": 2612.5,
-          "node": 3533.5,
-          "stock": 1351.0,
-          "bellard": 1495.5,
-          "ratio": 1.9337527757216877
+          "turbo": 2616.5,
+          "stock": 1295.5,
+          "node": 3499.5,
+          "bellard": 1497.0,
+          "ratio": 2.0196835198764957
         },
         {
           "name": "EarleyBoyer",
-          "turbo": 2942.5,
-          "node": 5857.5,
-          "stock": 1766.5,
-          "bellard": 2002.5,
-          "ratio": 1.6657231814322107
+          "turbo": 2984.0,
+          "stock": 1749.0,
+          "node": 5821.0,
+          "bellard": 1985.0,
+          "ratio": 1.7061177815894797
         },
         {
           "name": "RegExp",
-          "turbo": 2116.5,
-          "node": 3010.0,
-          "stock": 349.0,
-          "bellard": 432.5,
-          "ratio": 6.064469914040115
+          "turbo": 2083.0,
+          "stock": 348.0,
+          "node": 2990.0,
+          "bellard": 429.0,
+          "ratio": 5.985632183908046
         },
         {
           "name": "Splay",
-          "turbo": 4691.0,
-          "node": 3866.5,
-          "stock": 2920.5,
-          "bellard": 3278.0,
-          "ratio": 1.6062318096216401
+          "turbo": 4623.5,
+          "stock": 2860.0,
+          "node": 3735.5,
+          "bellard": 3269.0,
+          "ratio": 1.6166083916083915
         },
         {
           "name": "NavierStokes",
-          "turbo": 3380.0,
-          "node": 1750.0,
-          "stock": 1941.5,
-          "bellard": 2050.0,
-          "ratio": 1.7409219675508627
+          "turbo": 3433.5,
+          "stock": 1934.0,
+          "node": 1739.0,
+          "bellard": 2043.5,
+          "ratio": 1.7753360910031024
         }
       ],
       "targetedSpeedups": [
         {
+          "name": "V8-v7 vs turbo.3",
+          "before": "2,341.12",
+          "after": "2,328.05",
+          "speedup": 0.9944184443464762
+        },
+        {
           "name": "V8-v7 vs Node --jitless",
-          "before": "2,384.06",
-          "after": "2,321.77",
-          "speedup": 0.9738733867447826
+          "before": "2,360.97",
+          "after": "2,328.05",
+          "speedup": 0.9860560362947378
         },
         {
           "name": "V8-v7 vs Bellard",
-          "before": "1,212.50",
-          "after": "2,321.77",
-          "speedup": 1.9148637259998038
+          "before": "1,204.87",
+          "after": "2,328.05",
+          "speedup": 1.9322103050923425
         },
         {
           "name": "V8-v7 vs Stock NG",
-          "before": "1,068.07",
-          "after": "2,321.77",
-          "speedup": 2.17379912550935
+          "before": "1,059.00",
+          "after": "2,328.05",
+          "speedup": 2.1983605691174763
         },
         {
-          "name": "micro56 vs Node --jitless",
+          "name": "Micro 56 vs Stock NG",
+          "before": "74.64 ns/op",
+          "after": "36.27 ns/op",
+          "speedup": 2.0581870940972493
+        },
+        {
+          "name": "Micro 56 vs Node --jitless",
           "before": "38.47 ns/op",
-          "after": "36.24 ns/op",
-          "speedup": 1.0614460469259468
+          "after": "36.27 ns/op",
+          "speedup": 1.0606476772996718
         },
         {
-          "name": "micro56 vs Stock NG",
-          "before": "74.35 ns/op",
-          "after": "36.24 ns/op",
-          "speedup": 2.0513790751166674
+          "name": "JetStream-17 vs turbo.3",
+          "before": "126.94 ms",
+          "after": "125.75 ms",
+          "speedup": 1.0094328915336848
         },
         {
-          "name": "JetStream-17 vs Bellard",
-          "before": "221.98 ms",
-          "after": "127.93 ms",
-          "speedup": 1.735102554185245
+          "name": "JetStream-17 vs Stock NG",
+          "before": "248.89 ms",
+          "after": "125.75 ms",
+          "speedup": 1.9792473867173663
         }
       ],
-      "note": "Dec 16, 2026 (60cf9195, MinGW GCC 13.1, Ryzen 3 3300X, CPU 2). Six configurations ran serially in alternating order, including v0.18.0-turbo.2 and 0.18.0-turbo.3 density; Node used --jitless.",
+      "note": "December 19, 2026 · faa017e4 vs 60cf9195. Node v24.13.0 --jitless and Bellard QuickJS 2026-06-04 ran alongside both Turbo versions and stock NG.",
       "jetstream17": {
         "title": "JetStream-17 workloads (Windows x64 · MinGW)",
         "subtitle": "Body time in milliseconds · lower is better",
         "summary": {
-          "turboBodyMs": 127.93358639584979,
-          "turboColdMs": 131.66954478617575,
-          "stockBodyMs": 248.85187894955337,
-          "bellardBodyMs": 221.97789252151767,
-          "v8BodyMs": 112.83110924924755,
-          "vsStock": 1.9451645651483607,
-          "vsBellard": 1.735102554185245,
-          "vsV8Pct": 88.19506466435449,
-          "rssNote": "Median peak working set 12.33 MiB Turbo · 65.08 MiB Node"
+          "turboBodyMs": 125.74996987311766,
+          "turboColdMs": 129.24493614003978,
+          "stockBodyMs": 248.89029925115568,
+          "vsStock": 1.9792473867173663,
+          "rssNote": "Median peak RSS 12.3 MiB",
+          "v8BodyMs": 112.53525932477514,
+          "bellardBodyMs": 221.22296020391582,
+          "vsBellard": 1.7592287332325476,
+          "vsV8Pct": 89.4912813405234
         },
         "cases": [
           {
             "name": "Air",
-            "turbo": 41.20899999141693,
-            "v8": 25.110724999999995,
-            "bellard": 57.56195068359375,
-            "stock": 66.98174998164177
+            "turbo": 39.819000005722046,
+            "stock": 67.21400001645088,
+            "v8": 25.635750000000005,
+            "bellard": 57.798095703125
           },
           {
             "name": "Babylon",
-            "turbo": 62.96174997091293,
-            "v8": 46.055175000000006,
-            "bellard": 92.242431640625,
-            "stock": 100.54000002145767
+            "turbo": 61.457249999046326,
+            "stock": 101.99475002288818,
+            "v8": 45.606725000000004,
+            "bellard": 91.583251953125
           },
           {
             "name": "FlightPlanner",
-            "turbo": 33.10350003838539,
-            "v8": 20.467600000000004,
-            "bellard": 53.3485107421875,
-            "stock": 62.511249989271164
+            "turbo": 32.863749980926514,
+            "stock": 63.258500039577484,
+            "v8": 20.573424999999986,
+            "bellard": 53.73779296875
           },
           {
             "name": "acorn-wtb",
-            "turbo": 1521.2409999966621,
-            "v8": 1177.468,
-            "bellard": 2726.555419921875,
-            "stock": 2876.549250036478
+            "turbo": 1485.0824999809265,
+            "stock": 2877.4480000138283,
+            "v8": 1171.4028750000002,
+            "bellard": 2716.9392700195312
           },
           {
             "name": "async-fs",
-            "turbo": 115.86775001883507,
-            "v8": 72.85167499999999,
-            "bellard": 316.39947509765625,
-            "stock": 250.65174999833107
+            "turbo": 105.31149998307228,
+            "stock": 249.31575000286102,
+            "v8": 72.98997499999999,
+            "bellard": 314.86627197265625
           },
           {
             "name": "bigint-noble-ed25519",
-            "turbo": 152.65650004148483,
-            "v8": 197.49352499999998,
-            "bellard": 206.14556884765625,
-            "stock": 256.07225000858307
+            "turbo": 148.82149997353554,
+            "stock": 255.5590000152588,
+            "v8": 197.775375,
+            "bellard": 206.23651123046875
           },
           {
             "name": "cdjs",
-            "turbo": 279.81874999403954,
-            "v8": 270.342675,
-            "bellard": 489.09552001953125,
-            "stock": 531.0674999654293
+            "turbo": 275.7590000331402,
+            "stock": 530.9907499849796,
+            "v8": 269.6119,
+            "bellard": 488.14617919921875
           },
           {
             "name": "crypto",
-            "turbo": 69.28924998641014,
-            "v8": 105.08077500000002,
-            "bellard": 127.26605224609375,
-            "stock": 140.93225002288818
+            "turbo": 67.8415000140667,
+            "stock": 139.71524998545647,
+            "v8": 105.188075,
+            "bellard": 126.8880615234375
           },
           {
             "name": "delta-blue",
-            "turbo": 99.02274999022484,
-            "v8": 88.06730000000002,
-            "bellard": 178.95263671875,
-            "stock": 206.8102500140667
+            "turbo": 98.83725002408028,
+            "stock": 206.0362499654293,
+            "v8": 87.811925,
+            "bellard": 177.529296875
           },
           {
             "name": "js-tokens",
-            "turbo": 94.44499996304512,
-            "v8": 107.51049999999998,
-            "bellard": 155.7196044921875,
-            "stock": 197.13875004649162
+            "turbo": 94.127749979496,
+            "stock": 200.127749979496,
+            "v8": 107.8262,
+            "bellard": 154.95172119140625
           },
           {
             "name": "json-parse-inspector",
-            "turbo": 44.79975000023842,
-            "v8": 37.14892499999999,
-            "bellard": 82.947998046875,
-            "stock": 111.29100000858307
+            "turbo": 44.527499973773956,
+            "stock": 110.07174998521805,
+            "v8": 37.278175000000005,
+            "bellard": 82.32611083984375
           },
           {
             "name": "json-stringify-inspector",
-            "turbo": 19.74424996972084,
-            "v8": 22.349349999999994,
-            "bellard": 96.0611572265625,
-            "stock": 118.83974999189377
+            "turbo": 19.761249989271164,
+            "stock": 118.09749999642372,
+            "v8": 21.306925,
+            "bellard": 94.5052490234375
           },
           {
             "name": "lazy-collections",
-            "turbo": 67.91424998641014,
-            "v8": 97.583175,
-            "bellard": 77.61590576171875,
-            "stock": 76.0160000026226
+            "turbo": 67.42850005626678,
+            "stock": 75.29475000500679,
+            "v8": 97.043025,
+            "bellard": 76.9222412109375
           },
           {
             "name": "pdfjs",
-            "turbo": 165.8302499949932,
-            "v8": 124.05375,
-            "bellard": 304.44134521484375,
-            "stock": 348.43299999833107
+            "turbo": 164.08750000596046,
+            "stock": 349.93199998140335,
+            "v8": 122.97104999999999,
+            "bellard": 305.11822509765625
           },
           {
             "name": "prettier-wtb",
-            "turbo": 657.7944999933243,
-            "v8": 393.504175,
-            "bellard": 792.1556396484375,
-            "stock": 872.5115000009537
+            "turbo": 655.6685000061989,
+            "stock": 871.6235000193119,
+            "v8": 392.65762499999994,
+            "bellard": 791.7000732421875
           },
           {
             "name": "richards",
-            "turbo": 120.16350001096725,
-            "v8": 126.38615000000001,
-            "bellard": 231.48681640625,
-            "stock": 268.3265000283718
+            "turbo": 119.30099999904633,
+            "stock": 269.50650000572205,
+            "v8": 127.271625,
+            "bellard": 230.144775390625
           },
           {
             "name": "typescript-octane",
-            "turbo": 1996.4514999985695,
-            "v8": 1444.09645,
-            "bellard": 2556.937744140625,
-            "stock": 2767.2737500071526
+            "turbo": 1981.5629999935627,
+            "stock": 2757.94650003314,
+            "v8": 1439.1684500000001,
+            "bellard": 2558.7027587890625
           }
         ]
+      },
+      "calls": {
+        "blocks": 5,
+        "turbo": 115.97174716334153,
+        "previous": 115.76766640021735,
+        "ng": 153.33649927875933,
+        "report": "vm/docs/benchmarks/turbo.4/nsh-jscall-win64-mingw.md"
       }
     },
     "macos-x86_64": {
       "title": "macOS x86-64",
       "backend": "MACOS_X86_64",
-      "toolchain": "MacBookPro14,1 · Intel Core i5-7360U · Darwin 22.6.0 · Apple Clang 15.0",
-      "baselineLabel": "v0.18.0-turbo.3",
+      "toolchain": "Intel Core i5-7360U · macOS 13.7.8 · Apple Clang",
+      "baselineLabel": "v0.18.0-turbo.4",
       "sourceRef": "main",
-      "sourceDoc": "vm/docs/benchmarks/turbo.3/macos-x86_64.md",
-      "receipt": "vm/docs/benchmarks/turbo.3/macos-x86_64.json",
+      "sourceDoc": "vm/docs/benchmarks/turbo.4/macos-x86_64-pr56.md",
+      "receipt": "vm/docs/benchmarks/turbo.4/macos-x86_64-pr56.json",
       "headlineStats": [
         {
-          "label": "V8-v7 · default / density",
-          "value": "2,104.0 / 2,113.7",
-          "sub": "95.6% of Node · 1.75× Bellard"
+          "label": "V8-v7 score",
+          "value": "2,087.1",
+          "sub": "-1.63% vs turbo.3 · 2.03× NG"
         },
         {
-          "label": "micro56",
-          "value": "44.48 ns/op",
-          "sub": "0.971× Node · 1.64× Bellard"
+          "label": "Micro 56",
+          "value": "44.43 ns/op",
+          "sub": "-0.10% vs turbo.3 · 1.76× NG"
         },
         {
           "label": "JetStream-17 body",
-          "value": "145.77 ms",
-          "sub": "-0.05% vs t.2 · 5/17 faster than Node"
+          "value": "143.27 ms",
+          "sub": "-0.90% vs turbo.3 · V8 peak 184.5 MiB"
         }
       ],
       "v8SubtestBars": [
         {
           "name": "Richards",
-          "turbo": 1215.7272102834772,
-          "node": 1218.1555186252226,
-          "stock": 740.9739044680696,
-          "bellard": 806.8222674162434,
-          "ratio": 1.64071528423963
+          "turbo": 1144.661925220813,
+          "stock": 740.4137765348388,
+          "node": 1222.0156493515956,
+          "bellard": 809.4690513836562,
+          "ratio": 1.5459759954465853
         },
         {
           "name": "DeltaBlue",
-          "turbo": 1107.3332069188293,
-          "node": 1338.9055111318585,
-          "stock": 684.0330692421496,
-          "bellard": 753.6322007653455,
-          "ratio": 1.6188299319295487
+          "turbo": 1124.5321205131384,
+          "stock": 691.1023799389486,
+          "node": 1345.4956245468275,
+          "bellard": 755.0868836738607,
+          "ratio": 1.627157065516803
         },
         {
           "name": "Crypto",
-          "turbo": 1666.4805483380394,
-          "node": 1084.362412845893,
-          "stock": 762.114997012435,
-          "bellard": 947.114831442219,
-          "ratio": 2.1866523488854117
+          "turbo": 1646.8291569571622,
+          "stock": 764.5152054983437,
+          "node": 1088.9947181778105,
+          "bellard": 948.3264877243473,
+          "ratio": 2.1540829340126577
         },
         {
           "name": "RayTrace",
-          "turbo": 2758.1270456021875,
-          "node": 3151.486551691545,
-          "stock": 1243.4417193232732,
-          "bellard": 1514.2437234733318,
-          "ratio": 2.218139380994279
+          "turbo": 2764.5277970053726,
+          "stock": 1214.0012208874741,
+          "node": 3153.4242866786376,
+          "bellard": 1509.7714044118648,
+          "ratio": 2.277203473472962
         },
         {
           "name": "EarleyBoyer",
-          "turbo": 2773.851281816369,
-          "node": 4964.489641882581,
-          "stock": 1767.977061621893,
-          "bellard": 1989.9827630401887,
-          "ratio": 1.568940764011788
+          "turbo": 2775.80250891165,
+          "stock": 1767.8150288412417,
+          "node": 4961.335776296378,
+          "bellard": 1997.5858882226385,
+          "ratio": 1.57018831926727
         },
         {
           "name": "RegExp",
-          "turbo": 1797.2419500039198,
-          "node": 2586.326495580841,
-          "stock": 292.6522556190557,
-          "bellard": 370.6753826831218,
-          "ratio": 6.141220221255983
+          "turbo": 1791.2860872187407,
+          "stock": 299.69967045974346,
+          "node": 2598.4727887950285,
+          "bellard": 371.11670181567285,
+          "ratio": 5.9769371266604425
         },
         {
           "name": "Splay",
-          "turbo": 4210.175566949484,
-          "node": 5366.421739149559,
-          "stock": 2756.4174597587835,
-          "bellard": 3369.3502218828926,
-          "ratio": 1.527408539676686
+          "turbo": 4204.689193039595,
+          "stock": 2772.0165423048093,
+          "node": 5287.044531598503,
+          "bellard": 3276.2464740655705,
+          "ratio": 1.5168340913086982
         },
         {
           "name": "NavierStokes",
-          "turbo": 2919.2636446407673,
-          "node": 1426.854130025129,
-          "stock": 1754.4556525913893,
-          "bellard": 2080.202492843338,
-          "ratio": 1.6639141834841582
+          "turbo": 2966.0632637343833,
+          "stock": 1762.8627809065426,
+          "node": 1429.3675925859834,
+          "bellard": 2086.2077003239356,
+          "ratio": 1.6825264540494191
         }
       ],
       "targetedSpeedups": [
         {
+          "name": "V8-v7 vs turbo.3",
+          "before": "2,121.64",
+          "after": "2,087.09",
+          "speedup": 0.9837132840052847
+        },
+        {
           "name": "V8-v7 vs Node --jitless",
-          "before": "2,201.04",
-          "after": "2,103.97",
-          "speedup": 0.9558994623127923
+          "before": "2,200.30",
+          "after": "2,087.09",
+          "speedup": 0.9485451840447316
         },
         {
           "name": "V8-v7 vs Bellard",
-          "before": "1,205.31",
-          "after": "2,103.97",
-          "speedup": 1.7455854214620081
+          "before": "1,205.17",
+          "after": "2,087.09",
+          "speedup": 1.7317797807162252
         },
         {
           "name": "V8-v7 vs Stock NG",
-          "before": "1,018.64",
-          "after": "2,103.97",
-          "speedup": 2.0654622499180797
+          "before": "1,027.30",
+          "after": "2,087.09",
+          "speedup": 2.031613710375762
         },
         {
-          "name": "micro56 vs Node --jitless",
-          "before": "43.17 ns/op",
-          "after": "44.48 ns/op",
-          "speedup": 0.9705525226499732
+          "name": "Micro 56 vs Stock NG",
+          "before": "78.29 ns/op",
+          "after": "44.43 ns/op",
+          "speedup": 1.7623321525468287
         },
         {
-          "name": "micro56 vs Stock NG",
-          "before": "78.01 ns/op",
-          "after": "44.48 ns/op",
-          "speedup": 1.7538475917892806
+          "name": "Micro 56 vs Node --jitless",
+          "before": "43.20 ns/op",
+          "after": "44.43 ns/op",
+          "speedup": 0.9723001290883888
         },
         {
-          "name": "JetStream-17 vs Bellard",
-          "before": "233.79 ms",
-          "after": "145.77 ms",
-          "speedup": 1.603869969153075
+          "name": "JetStream-17 vs turbo.3",
+          "before": "144.58 ms",
+          "after": "143.27 ms",
+          "speedup": 1.0091261793772108
+        },
+        {
+          "name": "JetStream-17 vs Stock NG",
+          "before": "255.54 ms",
+          "after": "143.27 ms",
+          "speedup": 1.7835634259531088
         }
       ],
-      "note": "Freshly measured on v0.18.0-turbo.3 (Dec 16, 2026, 0a7deeb4, MacBookPro14,1 Core i5-7360U, Apple Clang 15.0). Six configurations ran serially in alternating order under Darwin affinity tag 1; V8-v7 reaches 2,104.0 (95.6% of Node, 2.07× NG), micro56 holds 44.48 ns/op, JetStream-17 measures 145.77 ms (-0.05% vs t.2, 5/17 faster than Node), and nsh_jscall averages 98.01 ns/call (1.38× NG).",
+      "note": "December 19, 2026 · 803b431c vs 0a7deeb4. Node v26.4.0 --jitless and Bellard QuickJS 2026-06-04 ran alongside both Turbo versions and stock NG.",
       "jetstream17": {
         "title": "JetStream-17 workloads (macOS x86-64)",
         "subtitle": "Body time in milliseconds · lower is better",
         "summary": {
-          "turboBodyMs": 145.76508293595845,
-          "turboColdMs": 149.81399871618294,
-          "stockBodyMs": 256.3971840769483,
-          "bellardBodyMs": 233.78823907209107,
-          "v8BodyMs": 120.80514322512522,
-          "vsStock": 1.75897532462967,
-          "vsBellard": 1.603869969153075,
-          "vsV8Pct": 82.87659897137415,
-          "rssNote": "Median peak RSS 12.15 MiB Turbo · 73.16 MiB Node"
+          "turboBodyMs": 143.27403774199288,
+          "turboColdMs": 146.5143429167734,
+          "stockBodyMs": 255.53833360524385,
+          "vsStock": 1.7835634259531088,
+          "rssNote": "Median peak RSS 11.0 MiB",
+          "v8BodyMs": 121.33379301483248,
+          "bellardBodyMs": 231.73528463150927,
+          "vsBellard": 1.6174269133729373,
+          "vsV8Pct": 84.68651747871426
         },
         "cases": [
           {
             "name": "Air",
-            "turbo": 39.55475001037121,
-            "v8": 29.871540250000002,
-            "bellard": 62.206749990582466,
-            "stock": 69.46199998259544
+            "turbo": 38.80525001883507,
+            "stock": 68.79199996590614,
+            "v8": 29.773006499999997,
+            "bellard": 61.36775001883507
           },
           {
             "name": "Babylon",
-            "turbo": 72.73850001394749,
-            "v8": 47.53833099999999,
-            "bellard": 91.4852499961853,
-            "stock": 98.64025001227856
+            "turbo": 71.014250010252,
+            "stock": 98.37799999117851,
+            "v8": 47.77700099999999,
+            "bellard": 91.43824997544289
           },
           {
             "name": "FlightPlanner",
-            "turbo": 39.685250014066696,
-            "v8": 23.72073525000002,
-            "bellard": 59.86050000786781,
-            "stock": 70.50375001132488
+            "turbo": 38.982000052928925,
+            "stock": 70.20899999141693,
+            "v8": 24.11067750000001,
+            "bellard": 59.11675003170967
           },
           {
             "name": "acorn-wtb",
-            "turbo": 1833.3579999804497,
-            "v8": 1247.5961379999999,
-            "bellard": 2918.5522499978542,
-            "stock": 3059.1767500042915
+            "turbo": 1804.6504999995232,
+            "stock": 3048.1545000076294,
+            "v8": 1248.87899475,
+            "bellard": 2895.2860000133514
           },
           {
             "name": "async-fs",
-            "turbo": 124.29624998569489,
-            "v8": 82.843476,
-            "bellard": 343.42849999666214,
-            "stock": 256.4712499976158
+            "turbo": 113.20924997329712,
+            "stock": 254.22550001740456,
+            "v8": 81.95932425000001,
+            "bellard": 339.4734999835491
           },
           {
             "name": "bigint-noble-ed25519",
-            "turbo": 171.25725001096725,
-            "v8": 242.0107505,
-            "bellard": 213.58300000429153,
-            "stock": 278.4882499873638
+            "turbo": 170.28499999642372,
+            "stock": 277.4384999573231,
+            "v8": 243.53994624999999,
+            "bellard": 212.26974999904633
           },
           {
             "name": "cdjs",
-            "turbo": 289.1907500177622,
-            "v8": 249.9708095,
-            "bellard": 488.0612500011921,
-            "stock": 543.2175000011921
+            "turbo": 287.4812500178814,
+            "stock": 537.6170000433922,
+            "v8": 249.24051075000003,
+            "bellard": 482.4202499985695
           },
           {
             "name": "crypto",
-            "turbo": 75.18024998903275,
-            "v8": 114.20037049999998,
-            "bellard": 127.7197499871254,
-            "stock": 159.11849999427795
+            "turbo": 71.77974998950958,
+            "stock": 158.4197500348091,
+            "v8": 111.498319,
+            "bellard": 127.5275000333786
           },
           {
             "name": "delta-blue",
-            "turbo": 115.99224999547005,
-            "v8": 98.36077925000001,
-            "bellard": 175.63799998164177,
-            "stock": 190.82175001502037
+            "turbo": 115.43850001692772,
+            "stock": 191.2984999716282,
+            "v8": 98.25640400000002,
+            "bellard": 173.68399998545647
           },
           {
             "name": "js-tokens",
-            "turbo": 104.87350000441074,
-            "v8": 118.82501925,
-            "bellard": 162.24125000834465,
-            "stock": 194.83374999463558
+            "turbo": 104.67200002074242,
+            "stock": 195.09650003910065,
+            "v8": 118.72934950000001,
+            "bellard": 162.78549998998642
           },
           {
             "name": "json-parse-inspector",
-            "turbo": 53.94650000333786,
-            "v8": 37.10627625000001,
-            "bellard": 102.26850001513958,
-            "stock": 93.88400000333786
+            "turbo": 52.9512500166893,
+            "stock": 93.19874998927116,
+            "v8": 37.192618249999995,
+            "bellard": 103.05224999785423
           },
           {
             "name": "json-stringify-inspector",
-            "turbo": 27.940500020980835,
-            "v8": 18.05182075000002,
-            "bellard": 113.7027499973774,
-            "stock": 159.92874997854233
+            "turbo": 27.338000029325485,
+            "stock": 161.46299999952316,
+            "v8": 18.67895799999998,
+            "bellard": 113.53900003433228
           },
           {
             "name": "lazy-collections",
-            "turbo": 74.56274999678135,
-            "v8": 98.997364,
-            "bellard": 84.72450003027916,
-            "stock": 83.56649997830391
+            "turbo": 74.66725000739098,
+            "stock": 84.18500003218651,
+            "v8": 102.83270949999999,
+            "bellard": 79.41699996590614
           },
           {
             "name": "pdfjs",
-            "turbo": 179.56575000286102,
-            "v8": 138.93087,
-            "bellard": 305.0632499605417,
-            "stock": 358.2230000048876
+            "turbo": 178.94800001382828,
+            "stock": 354.1867500245571,
+            "v8": 136.88699000000003,
+            "bellard": 304.33849999308586
           },
           {
             "name": "prettier-wtb",
-            "turbo": 769.2794999927282,
-            "v8": 428.63969375,
-            "bellard": 823.4225000143051,
-            "stock": 886.4202499985695
+            "turbo": 762.8855000138283,
+            "stock": 881.3090000450611,
+            "v8": 440.67985124999996,
+            "bellard": 816.0102500319481
           },
           {
             "name": "richards",
-            "turbo": 141.93599998950958,
-            "v8": 144.07432425000002,
-            "bellard": 220.27425000071526,
-            "stock": 237.37950000166893
+            "turbo": 141.70024996995926,
+            "stock": 237.05799996852875,
+            "v8": 144.53403525,
+            "bellard": 219.84299996495247
           },
           {
             "name": "typescript-octane",
-            "turbo": 2331.6357499957085,
-            "v8": 1554.17213675,
-            "bellard": 2636.7892500013113,
-            "stock": 2787.971249997616
+            "turbo": 2318.319999963045,
+            "stock": 2775.39724996686,
+            "v8": 1550.77273125,
+            "bellard": 2624.319000005722
           }
         ]
+      },
+      "calls": {
+        "blocks": 6,
+        "turbo": 123.79877908021871,
+        "previous": 126.03964390916431,
+        "ng": 160.57840168535347,
+        "report": "vm/docs/benchmarks/turbo.4/nsh-jscall-macos-x86_64-pr56.md"
       }
     },
     "macos-arm64": {
       "title": "macOS ARM64",
       "backend": "MACOS_ARM64",
-      "toolchain": "iMac21,2 · Apple M1 · Darwin 25.5.0 · Apple Clang 14.0.3",
-      "baselineLabel": "v0.18.0-turbo.3",
+      "toolchain": "Apple M1 · macOS 26.5.2 · Apple Clang 14",
+      "baselineLabel": "v0.18.0-turbo.4",
       "sourceRef": "main",
-      "sourceDoc": "vm/docs/benchmarks/turbo.3/macos-arm64.md",
-      "receipt": "vm/docs/benchmarks/turbo.3/macos-arm64.json",
+      "sourceDoc": "vm/docs/benchmarks/turbo.4/macos-arm64-pr56.md",
+      "receipt": "vm/docs/benchmarks/turbo.4/macos-arm64-pr56.json",
       "headlineStats": [
         {
-          "label": "V8-v7 · default / density",
-          "value": "3,537.5 / 3,530.6",
-          "sub": "111.5% of Node · 1.70× Bellard"
+          "label": "V8-v7 score",
+          "value": "3,496.8",
+          "sub": "-0.76% vs turbo.3 · 1.91× NG"
         },
         {
-          "label": "micro56",
-          "value": "21.40 ns/op",
-          "sub": "1.417× Node · 1.73× Bellard"
+          "label": "Micro 56",
+          "value": "21.48 ns/op",
+          "sub": "+0.12% vs turbo.3 · 1.78× NG"
         },
         {
           "label": "JetStream-17 body",
-          "value": "77.98 ms",
-          "sub": "-0.95% vs t.2 · 8/17 faster than Node"
+          "value": "77.91 ms",
+          "sub": "-0.28% vs turbo.3 · V8 peak 163.3 MiB"
         }
       ],
       "v8SubtestBars": [
         {
           "name": "Richards",
-          "turbo": 1907.5562974518941,
-          "node": 1501.6701098617923,
-          "stock": 1212.9942182222806,
-          "bellard": 1308.250511075217,
-          "ratio": 1.572601310703309
+          "turbo": 1887.3832000243615,
+          "stock": 1205.7616691300418,
+          "ratio": 1.5653036983553394
         },
         {
           "name": "DeltaBlue",
-          "turbo": 2213.660927397033,
-          "node": 1456.81344818652,
-          "stock": 1172.5211645613879,
-          "bellard": 1321.8404274802735,
-          "ratio": 1.8879496543886358
+          "turbo": 2198.195889242291,
+          "stock": 1167.5708319938522,
+          "ratio": 1.8827088079002863
         },
         {
           "name": "Crypto",
-          "turbo": 2230.663316133023,
-          "node": 1545.954947170835,
-          "stock": 1460.8870551383086,
-          "bellard": 1580.2489270735778,
-          "ratio": 1.5269238701836783
+          "turbo": 2206.0502372061173,
+          "stock": 1455.6897615598396,
+          "ratio": 1.5154673031719557
         },
         {
           "name": "RayTrace",
-          "turbo": 5491.990694956227,
-          "node": 4973.1153800787215,
-          "stock": 2544.2186439966663,
-          "bellard": 3046.8641829812514,
-          "ratio": 2.1586158516348894
+          "turbo": 5396.038258254646,
+          "stock": 2528.0997750786228,
+          "ratio": 2.1344245632421024
         },
         {
           "name": "EarleyBoyer",
-          "turbo": 4908.538458360228,
-          "node": 7452.796454928946,
-          "stock": 3303.066718059299,
-          "bellard": 3889.791450986446,
-          "ratio": 1.4860548930250541
+          "turbo": 4845.588504573934,
+          "stock": 3280.2222296903974,
+          "ratio": 1.477213482889933
         },
         {
           "name": "RegExp",
-          "turbo": 3642.3235887606916,
-          "node": 4908.089641151417,
-          "stock": 465.1955985746057,
-          "bellard": 534.8805106429327,
-          "ratio": 7.829660469533772
+          "turbo": 3611.1707746623706,
+          "stock": 462.84564463332265,
+          "ratio": 7.802105986161383
         },
         {
           "name": "Splay",
-          "turbo": 7406.398808985519,
-          "node": 7731.368375885102,
-          "stock": 5843.734662281816,
-          "bellard": 6601.858490235654,
-          "ratio": 1.2674084702698543
+          "turbo": 7319.730319863753,
+          "stock": 5820.165446850562,
+          "ratio": 1.2576498703872143
         },
         {
           "name": "NavierStokes",
-          "turbo": 3603.0510716988665,
-          "node": 2190.7610037646236,
-          "stock": 2885.6445110200098,
-          "bellard": 3064.036878173556,
-          "ratio": 1.2486122451809802
+          "turbo": 3579.033261133439,
+          "stock": 2867.866996127331,
+          "ratio": 1.2479774222327753
         }
       ],
       "targetedSpeedups": [
         {
-          "name": "V8-v7 vs Node --jitless",
-          "before": "3,173.85",
-          "after": "3,537.52",
-          "speedup": 1.1145813520446608
-        },
-        {
-          "name": "V8-v7 vs Bellard",
-          "before": "2,077.73",
-          "after": "3,537.52",
-          "speedup": 1.702586559353459
+          "name": "V8-v7 vs turbo.3",
+          "before": "3,523.51",
+          "after": "3,496.83",
+          "speedup": 0.9924284186376789
         },
         {
           "name": "V8-v7 vs Stock NG",
-          "before": "1,849.81",
-          "after": "3,537.52",
-          "speedup": 1.9123698835667582
+          "before": "1,835.47",
+          "after": "3,496.83",
+          "speedup": 1.9051480235055924
         },
         {
-          "name": "micro56 vs Node --jitless",
-          "before": "30.31 ns/op",
-          "after": "21.40 ns/op",
-          "speedup": 1.4165310565093274
+          "name": "Micro 56 vs Stock NG",
+          "before": "38.22 ns/op",
+          "after": "21.48 ns/op",
+          "speedup": 1.7796551312278455
         },
         {
-          "name": "micro56 vs Stock NG",
-          "before": "38.16 ns/op",
-          "after": "21.40 ns/op",
-          "speedup": 1.7832411706071836
+          "name": "JetStream-17 vs turbo.3",
+          "before": "78.13 ms",
+          "after": "77.91 ms",
+          "speedup": 1.0028544324390267
         },
         {
-          "name": "JetStream-17 vs Bellard",
-          "before": "119.65 ms",
-          "after": "77.98 ms",
-          "speedup": 1.5344608688926624
+          "name": "JetStream-17 vs Stock NG",
+          "before": "131.21 ms",
+          "after": "77.91 ms",
+          "speedup": 1.6841209357333886
         }
       ],
-      "note": "Freshly measured on v0.18.0-turbo.3 (Dec 17, 2026, b4f21ad4, Apple M1 iMac21,2, Apple Clang 14.0.3, P-core locked). Six configurations ran serially in alternating order on official QuickJS-NG 0.18.0; V8-v7 reaches 3,537.5 (+2.08% vs t.2, 111.5% of Node, 1.91× NG), micro56 hits 21.40 ns/op (1.42× Node), JetStream-17 measures 77.98 ms (-0.95% vs t.2, 101.89% vs Node, 8/17 wins, 10.33 vs 73.67 MiB median RSS), and nsh_jscall hits 54.33 ns/call (1.21× NG).",
+      "note": "December 19, 2026 · 803b431c vs 30851965. Three engines ran four V8 blocks and two blocks each of Micro 56, JetStream and npm100. Node provided the npm100 reference output.",
       "jetstream17": {
         "title": "JetStream-17 workloads (macOS ARM64)",
         "subtitle": "Body time in milliseconds · lower is better",
         "summary": {
-          "turboBodyMs": 77.97500132279343,
-          "turboColdMs": 79.60626036728485,
-          "stockBodyMs": 130.68875567874954,
-          "bellardBodyMs": 119.64958828168011,
-          "v8BodyMs": 79.44881887226842,
-          "vsStock": 1.6760340296467167,
-          "vsBellard": 1.5344608688926624,
-          "vsV8Pct": 101.89011545299476,
-          "rssNote": "Median peak RSS 10.33 MiB Turbo · 73.67 MiB Node"
+          "turboBodyMs": 77.9123625178066,
+          "turboColdMs": 79.44321534383602,
+          "stockBodyMs": 131.21384086868744,
+          "vsStock": 1.6841209357333886,
+          "rssNote": "Median peak RSS 10.1 MiB"
         },
         "cases": [
           {
             "name": "Air",
-            "turbo": 23.356750011444092,
-            "v8": 19.59576052427292,
-            "bellard": 30.141250014305115,
-            "stock": 34.098749935626984
-          },
-          {
-            "name": "delta-blue",
-            "turbo": 60.52149999141693,
-            "v8": 90.4624685049057,
-            "bellard": 99.02274996042252,
-            "stock": 112.81275004148483
+            "turbo": 23.54949999973178,
+            "stock": 33.7977499961853
           },
           {
             "name": "Babylon",
-            "turbo": 32.5302500128746,
-            "v8": 29.472468733787537,
-            "bellard": 42.20924997329712,
-            "stock": 45.99525010585785
-          },
-          {
-            "name": "cdjs",
-            "turbo": 178.94525003433228,
-            "v8": 180.15838515758514,
-            "bellard": 253.05399996042252,
-            "stock": 284.1144999861717
+            "turbo": 32.479749996215105,
+            "stock": 46.296249996870756
           },
           {
             "name": "FlightPlanner",
-            "turbo": 15.94474995136261,
-            "v8": 11.906604051589966,
-            "bellard": 26.24175000190735,
-            "stock": 30.914750039577484
-          },
-          {
-            "name": "pdfjs",
-            "turbo": 104.64675009250641,
-            "v8": 89.14856255054474,
-            "bellard": 166.417249917984,
-            "stock": 182.9175000190735
-          },
-          {
-            "name": "typescript-octane",
-            "turbo": 1190.8900000452995,
-            "v8": 935.568291425705,
-            "bellard": 1250.3342499732971,
-            "stock": 1342.180250108242
-          },
-          {
-            "name": "crypto",
-            "turbo": 55.027750074863434,
-            "v8": 78.23809427022934,
-            "bellard": 77.23249995708466,
-            "stock": 82.84399998188019
-          },
-          {
-            "name": "richards",
-            "turbo": 92.56199997663498,
-            "v8": 117.14705222845078,
-            "bellard": 135.5469999909401,
-            "stock": 145.0274999141693
-          },
-          {
-            "name": "json-parse-inspector",
-            "turbo": 24.971750020980835,
-            "v8": 21.729979276657104,
-            "bellard": 49.717500030994415,
-            "stock": 43.90725004673004
-          },
-          {
-            "name": "json-stringify-inspector",
-            "turbo": 13.785249948501587,
-            "v8": 15.92334371805191,
-            "bellard": 51.90950000286102,
-            "stock": 68.78200000524521
+            "turbo": 16.08475000411272,
+            "stock": 30.809999998658895
           },
           {
             "name": "acorn-wtb",
-            "turbo": 904.2419999241829,
-            "v8": 776.1353954076767,
-            "bellard": 1562.3187500238419,
-            "stock": 1637.194750070572
-          },
-          {
-            "name": "prettier-wtb",
-            "turbo": 376.348749935627,
-            "v8": 249.1908544898033,
-            "bellard": 390.0987499952316,
-            "stock": 420.08074992895126
+            "turbo": 926.0652499943972,
+            "stock": 1650.1280000023544
           },
           {
             "name": "async-fs",
-            "turbo": 66.86100000143051,
-            "v8": 55.79869771003723,
-            "bellard": 177.16774994134903,
-            "stock": 133.7417499423027
-          },
-          {
-            "name": "lazy-collections",
-            "turbo": 44.43474990129471,
-            "v8": 81.85172897577286,
-            "bellard": 44.11549997329712,
-            "stock": 43.907999992370605
-          },
-          {
-            "name": "js-tokens",
-            "turbo": 54.66925001144409,
-            "v8": 59.99911421537399,
-            "bellard": 81.05525004863739,
-            "stock": 97.0957499742508
+            "turbo": 59.34025000035763,
+            "stock": 133.71950000151992
           },
           {
             "name": "bigint-noble-ed25519",
-            "turbo": 91.89775002002716,
-            "v8": 127.43763530254364,
-            "bellard": 116.25424998998642,
-            "stock": 174.32049995660782
+            "turbo": 92.3260000012815,
+            "stock": 175.32799999788404
+          },
+          {
+            "name": "cdjs",
+            "turbo": 180.3420000001788,
+            "stock": 286.1600000038743
+          },
+          {
+            "name": "crypto",
+            "turbo": 54.94575000554323,
+            "stock": 83.27350000292063
+          },
+          {
+            "name": "delta-blue",
+            "turbo": 60.84800000861287,
+            "stock": 112.0004999935627
+          },
+          {
+            "name": "js-tokens",
+            "turbo": 55.37425000220537,
+            "stock": 97.48574999719858
+          },
+          {
+            "name": "json-parse-inspector",
+            "turbo": 24.676249995827675,
+            "stock": 43.97249999642372
+          },
+          {
+            "name": "json-stringify-inspector",
+            "turbo": 13.70949999988079,
+            "stock": 68.48275000229478
+          },
+          {
+            "name": "lazy-collections",
+            "turbo": 44.465999998152256,
+            "stock": 44.09724999964237
+          },
+          {
+            "name": "pdfjs",
+            "turbo": 106.77224999666214,
+            "stock": 184.18499999120831
+          },
+          {
+            "name": "prettier-wtb",
+            "turbo": 381.6187499985099,
+            "stock": 423.0127499997616
+          },
+          {
+            "name": "richards",
+            "turbo": 93.37300000339746,
+            "stock": 145.4877499975264
+          },
+          {
+            "name": "typescript-octane",
+            "turbo": 1204.3737499974668,
+            "stock": 1387.012000001967
           }
         ]
+      },
+      "calls": {
+        "blocks": 30,
+        "turbo": 94.92323861260024,
+        "previous": 95.40556244114906,
+        "ng": 110.33652947763613,
+        "report": "vm/docs/benchmarks/turbo.4/nsh-jscall-macos-arm64-pr56.md"
       }
     },
     "wasm32-wasi": {
       "title": "WebAssembly wasm32 (WASM32_TURBO)",
       "backend": "WASM32_TURBO",
       "toolchain": "wasi-sdk-34 Clang 23.1 · Node v24 + Wasmtime 48",
-      "baselineLabel": "v0.18.0-turbo.3 (60cf9195)",
+      "baselineLabel": "v0.18.0-turbo.4 (faa017e4)",
       "sourceRef": "main",
-      "sourceDoc": "vm/docs/benchmarks/turbo.3/wasm32-wasi.md",
-      "receipt": "vm/docs/benchmarks/turbo.3/wasm32-wasi.json",
+      "sourceDoc": "vm/docs/benchmarks/turbo.4/wasm32-wasi.md",
+      "receipt": "vm/docs/benchmarks/turbo.4/wasm32-wasi.json",
       "portableLabel": "WASM32 Portable",
       "headlineStats": [
         {
           "label": "V8-v7 Score (Node v24 / WT48)",
-          "value": "1,295.0 / 1,059.0",
-          "sub": "1.41× NG · 1.09×–1.14× Portable"
+          "value": "1,292.0 / 1,021.0",
+          "sub": "1.40× / 1.37× NG"
         },
         {
           "label": "JetStream-11 (Node v24 / WT48)",
-          "value": "163.85 / 181.97 ms",
-          "sub": "1.41× NG · 1.03×–1.07× Portable"
+          "value": "161.57 / 181.05 ms",
+          "sub": "1.44× / 1.44× NG"
         },
         {
           "label": "WASM Size (stripped / -Oz+gz)",
-          "value": "1,623.1 / 535.6 KiB",
-          "sub": "+15.6 KiB (+3.0%) -Oz+gz vs Portable"
+          "value": "1,614.0 / 533.9 KiB",
+          "sub": "+15.2 KiB (+2.9%) vs Portable"
         },
         {
           "label": "Linear Peak (Startup / V8 / JSON)",
           "value": "2.62 / 95.2 / 70.9 MiB",
-          "sub": "+4 Wasm pages (+0.25 MiB) · single-thread peak"
+          "sub": "+3–4 Wasm pages vs Portable"
         }
       ],
       "v8SubtestBars": [
         {
           "name": "Richards",
-          "turbo": 755.0,
-          "portable": 664.0,
+          "turbo": 730.0,
+          "portable": 642.0,
           "bellard": 688.0,
-          "stock": 619.0,
-          "ratio": 1.2197092084006462
+          "stock": 626.0,
+          "ratio": 1.1661341853035143
         },
         {
           "name": "DeltaBlue",
-          "turbo": 789.0,
-          "portable": 771.0,
-          "bellard": 777.0,
-          "stock": 692.0,
-          "ratio": 1.1401734104046244
+          "turbo": 786.0,
+          "portable": 762.0,
+          "bellard": 774.0,
+          "stock": 690.0,
+          "ratio": 1.1391304347826088
         },
         {
           "name": "Crypto",
-          "turbo": 652.0,
-          "portable": 580.0,
-          "bellard": 646.0,
-          "stock": 641.0,
-          "ratio": 1.0171606864274572
+          "turbo": 653.0,
+          "portable": 576.0,
+          "bellard": 636.0,
+          "stock": 648.0,
+          "ratio": 1.007716049382716
         },
         {
           "name": "RayTrace",
-          "turbo": 1198.0,
-          "portable": 1155.0,
-          "bellard": 1134.0,
-          "stock": 1057.0,
-          "ratio": 1.1333964049195837
+          "turbo": 1177.0,
+          "portable": 1162.0,
+          "bellard": 1143.0,
+          "stock": 1047.0,
+          "ratio": 1.1241642788920725
         },
         {
           "name": "EarleyBoyer",
-          "turbo": 2028.0,
-          "portable": 1874.0,
-          "bellard": 1023.0,
-          "stock": 1532.0,
-          "ratio": 1.3237597911227155
+          "turbo": 2011.0,
+          "portable": 1882.0,
+          "bellard": 1015.0,
+          "stock": 1525.0,
+          "ratio": 1.3186885245901638
         },
         {
           "name": "RegExp",
-          "turbo": 1488.0,
-          "portable": 1490.0,
-          "bellard": 383.0,
-          "stock": 315.0,
-          "ratio": 4.723809523809524
+          "turbo": 1491.0,
+          "portable": 1489.0,
+          "bellard": 394.0,
+          "stock": 317.0,
+          "ratio": 4.703470031545741
         },
         {
           "name": "Splay",
-          "turbo": 3574.0,
-          "portable": 3159.0,
-          "bellard": 2971.0,
-          "stock": 2630.0,
-          "ratio": 1.35893536121673
+          "turbo": 3496.0,
+          "portable": 3094.0,
+          "bellard": 2852.0,
+          "stock": 2578.0,
+          "ratio": 1.3560899922420482
         },
         {
           "name": "NavierStokes",
-          "turbo": 1604.0,
-          "portable": 1486.0,
-          "bellard": 1164.0,
-          "stock": 1495.0,
-          "ratio": 1.0729096989966556
+          "turbo": 1632.0,
+          "portable": 1442.0,
+          "bellard": 1184.0,
+          "stock": 1514.0,
+          "ratio": 1.0779392338177014
         }
       ],
       "targetedSpeedups": [
         {
           "name": "Node v24 · V8-v7 vs NG",
-          "before": "920.0",
-          "after": "1,295.0",
-          "speedup": 1.4076
-        },
-        {
-          "name": "Node v24 · V8-v7 vs Bellard",
-          "before": "922.0",
-          "after": "1,295.0",
-          "speedup": 1.4046
+          "before": "924.0",
+          "after": "1,292.0",
+          "speedup": 1.3982683982683983
         },
         {
           "name": "Node v24 · V8-v7 vs Portable",
-          "before": "1,187.0",
-          "after": "1,295.0",
-          "speedup": 1.091
+          "before": "1,188.0",
+          "after": "1,292.0",
+          "speedup": 1.0875420875420876
+        },
+        {
+          "name": "Node v24 · V8-v7 vs Bellard",
+          "before": "923.0",
+          "after": "1,292.0",
+          "speedup": 1.399783315276273
+        },
+        {
+          "name": "Node v24 · Micro 56 vs NG",
+          "before": "84.44 ns/op",
+          "after": "63.00 ns/op",
+          "speedup": 1.3404731892642205
         },
         {
           "name": "WT48 · V8-v7 vs NG",
-          "before": "756.0",
-          "after": "1,059.0",
-          "speedup": 1.4008
+          "before": "743.0",
+          "after": "1,021.0",
+          "speedup": 1.3741588156123823
         },
         {
           "name": "WT48 · V8-v7 vs Portable",
-          "before": "929.0",
-          "after": "1,059.0",
-          "speedup": 1.1399
+          "before": "923.0",
+          "after": "1,021.0",
+          "speedup": 1.1061755146262189
         },
         {
-          "name": "Node v24 · micro56 vs NG",
-          "before": "11,128 ns",
-          "after": "8,461 ns",
-          "speedup": 1.3151
+          "name": "WT48 · V8-v7 vs Bellard",
+          "before": "795.0",
+          "after": "1,021.0",
+          "speedup": 1.2842767295597484
         },
         {
-          "name": "WT48 · micro56 vs NG",
-          "before": "12,831 ns",
-          "after": "9,535 ns",
-          "speedup": 1.3456
+          "name": "WT48 · Micro 56 vs NG",
+          "before": "104.81 ns/op",
+          "after": "72.07 ns/op",
+          "speedup": 1.4541654324235795
         },
         {
           "name": "WT48 · JS-11 vs Portable",
-          "before": "194.3 ms",
-          "after": "182.0 ms",
-          "speedup": 1.0678
+          "before": "196.5 ms",
+          "after": "181.1 ms",
+          "speedup": 1.0851698425849212
         }
       ],
       "jetstream17": {
         "title": "JetStream-11 (Node v24)",
-        "subtitle": "Node.js v24 WASI (primary) · Wasmtime 48: 181.97 ms (1.43× NG)",
+        "subtitle": "Node.js v24 WASI · Wasmtime 48 181.05 ms (1.44× NG)",
         "portableLabel": "Portable",
         "summary": {
-          "turboBodyMs": 163.85,
-          "stockBodyMs": 230.69,
-          "bellardBodyMs": 215.76,
-          "portableBodyMs": 169.1,
-          "vsStock": 1.4079,
-          "vsBellard": 1.3168,
-          "vsPortable": 1.032,
-          "rssNote": "WT48 181.97 ms (1.07× Port)"
+          "turboBodyMs": 161.57,
+          "stockBodyMs": 232.22,
+          "bellardBodyMs": 215.22,
+          "portableBodyMs": 170.33,
+          "vsStock": 1.4372717707495204,
+          "vsBellard": 1.3320542179860122,
+          "vsPortable": 1.054217986012255,
+          "rssNote": "Wasmtime 181.05 ms"
         },
         "cases": [
           {
             "name": "Air",
-            "stock": 88.17,
-            "bellard": 79.2,
-            "portable": 85.39,
-            "turbo": 75.61
+            "turbo": 75.02,
+            "portable": 84.76,
+            "bellard": 80.04,
+            "stock": 88.46
           },
           {
             "name": "Babylon",
-            "stock": 128.1,
-            "bellard": 119.71,
-            "portable": 113.8,
-            "turbo": 107.43
+            "turbo": 103.47,
+            "portable": 113.21,
+            "bellard": 119.11,
+            "stock": 129.33
           },
           {
             "name": "cdjs",
-            "stock": 646.76,
-            "bellard": 585.93,
-            "portable": 578.92,
-            "turbo": 539.86
+            "turbo": 523.35,
+            "portable": 583.61,
+            "bellard": 591.73,
+            "stock": 658.48
           },
           {
             "name": "FlightPlanner",
-            "stock": 80.17,
-            "bellard": 72.17,
-            "portable": 66.18,
-            "turbo": 64.1
+            "turbo": 63.76,
+            "portable": 65.83,
+            "bellard": 70.72,
+            "stock": 81.82
           },
           {
             "name": "pdfjs",
-            "stock": 394.49,
-            "bellard": 366.1,
-            "portable": 370.99,
-            "turbo": 344.09
+            "turbo": 342.18,
+            "portable": 383.53,
+            "bellard": 367.68,
+            "stock": 388.38
           },
           {
             "name": "typescript-octane",
-            "stock": 3126.4,
-            "bellard": 3841.41,
-            "portable": 3275.68,
-            "turbo": 3137.29
+            "turbo": 3191.78,
+            "portable": 3284.09,
+            "bellard": 3872.74,
+            "stock": 3153.08
           },
           {
             "name": "json-parse-inspector",
-            "stock": 103.91,
-            "bellard": 108.85,
-            "portable": 102.28,
-            "turbo": 101.29
+            "turbo": 100.65,
+            "portable": 100.15,
+            "bellard": 108.37,
+            "stock": 106.01
           },
           {
             "name": "json-stringify-inspector",
-            "stock": 168.44,
-            "bellard": 120.53,
-            "portable": 20.76,
-            "turbo": 21.38
+            "turbo": 21.38,
+            "portable": 20.84,
+            "bellard": 120.87,
+            "stock": 169.6
           },
           {
             "name": "lazy-collections",
-            "stock": 106.69,
-            "bellard": 108.05,
-            "portable": 90.27,
-            "turbo": 99.49
+            "turbo": 94.6,
+            "portable": 92.69,
+            "bellard": 105.59,
+            "stock": 107.17
           },
           {
             "name": "js-tokens",
-            "stock": 219.1,
-            "bellard": 186.26,
-            "portable": 145.2,
-            "turbo": 134.92
+            "turbo": 131.99,
+            "portable": 149.36,
+            "bellard": 183.61,
+            "stock": 219.35
           },
           {
             "name": "bigint-noble-ed25519",
-            "stock": 333.23,
-            "bellard": 316.89,
-            "portable": 256.78,
-            "turbo": 259.12
+            "turbo": 257.75,
+            "portable": 260.97,
+            "bellard": 318.06,
+            "stock": 332.0
           }
         ]
       },
@@ -3009,30 +3096,30 @@
           {
             "engine": "QuickJS-Turbo PORTABLE",
             "id": "portable",
-            "raw_kib": 1970.5,
-            "stripped_kib": 1539.6,
-            "code_kib": 1328.0,
-            "data_kib": 206.7,
-            "gzip9_kib": 543.0,
-            "opt_oz_kib": 1405.0,
-            "opt_oz_gzip9_kib": 520.1,
+            "raw_kib": 1961.3,
+            "stripped_kib": 1530.2,
+            "code_kib": 1318.4,
+            "data_kib": 206.9,
+            "gzip9_kib": 539.9,
+            "opt_oz_kib": 1396.1,
+            "opt_oz_gzip9_kib": 518.7,
             "init_pages": 36,
             "init_kib": 2304,
-            "opt_oz_gzip9_bytes": 532559
+            "opt_oz_gzip9_bytes": 531157
           },
           {
             "engine": "QuickJS-Turbo WASM32_TURBO",
             "id": "turbo",
-            "raw_kib": 2055.1,
-            "stripped_kib": 1623.1,
-            "code_kib": 1411.4,
-            "data_kib": 206.8,
-            "gzip9_kib": 560.3,
-            "opt_oz_kib": 1483.2,
-            "opt_oz_gzip9_kib": 535.6,
+            "raw_kib": 2046.1,
+            "stripped_kib": 1614.0,
+            "code_kib": 1402.0,
+            "data_kib": 207.0,
+            "gzip9_kib": 557.3,
+            "opt_oz_kib": 1474.4,
+            "opt_oz_gzip9_kib": 533.9,
             "init_pages": 40,
             "init_kib": 2560,
-            "opt_oz_gzip9_bytes": 548496
+            "opt_oz_gzip9_bytes": 546703
           }
         ],
         "memoryWorkloads": [
@@ -3045,8 +3132,8 @@
               "bellard": 2.25
             },
             "wasmtimeRss": {
-              "turbo": 25.62,
-              "portable": 22.43,
+              "turbo": 23.86,
+              "portable": 22.29,
               "ng": 20.88,
               "bellard": 19.75
             },
@@ -3066,10 +3153,10 @@
               "bellard": 127.81
             },
             "wasmtimeRss": {
-              "turbo": 113.42,
-              "portable": 113.46,
-              "ng": 112.69,
-              "bellard": 145.02
+              "turbo": 113.55,
+              "portable": 113.52,
+              "ng": 112.39,
+              "bellard": 145.13
             },
             "pages": {
               "turbo": 1524,
@@ -3087,10 +3174,10 @@
               "bellard": 5.69
             },
             "wasmtimeRss": {
-              "turbo": 22.95,
-              "portable": 22.59,
-              "ng": 21.87,
-              "bellard": 22.86
+              "turbo": 22.75,
+              "portable": 22.78,
+              "ng": 21.46,
+              "bellard": 22.61
             },
             "pages": {
               "turbo": 80,
@@ -3108,10 +3195,10 @@
               "bellard": 58.38
             },
             "wasmtimeRss": {
-              "turbo": 22.67,
-              "portable": 22.43,
-              "ng": 21.35,
-              "bellard": 75.12
+              "turbo": 22.66,
+              "portable": 22.6,
+              "ng": 21.24,
+              "bellard": 75.14
             },
             "pages": {
               "turbo": 73,
@@ -3129,10 +3216,10 @@
               "bellard": 13.0
             },
             "wasmtimeRss": {
-              "turbo": 30.94,
-              "portable": 30.98,
-              "ng": 30.99,
-              "bellard": 29.93
+              "turbo": 30.9,
+              "portable": 30.73,
+              "ng": 30.62,
+              "bellard": 29.73
             },
             "pages": {
               "turbo": 209,
@@ -3150,10 +3237,10 @@
               "bellard": 130.0
             },
             "wasmtimeRss": {
-              "turbo": 91.09,
-              "portable": 90.69,
-              "ng": 82.86,
-              "bellard": 146.79
+              "turbo": 90.8,
+              "portable": 90.67,
+              "ng": 83.18,
+              "bellard": 146.77
             },
             "pages": {
               "turbo": 1163,
@@ -3171,10 +3258,10 @@
               "bellard": 67.88
             },
             "wasmtimeRss": {
-              "turbo": 88.61,
-              "portable": 88.29,
-              "ng": 94.3,
-              "bellard": 83.63
+              "turbo": 88.39,
+              "portable": 88.53,
+              "ng": 94.02,
+              "bellard": 83.85
             },
             "pages": {
               "turbo": 1134,
@@ -3192,10 +3279,10 @@
               "bellard": 9.0
             },
             "wasmtimeRss": {
-              "turbo": 24.99,
-              "portable": 24.99,
-              "ng": 26.22,
-              "bellard": 26.01
+              "turbo": 25.12,
+              "portable": 24.59,
+              "ng": 26.42,
+              "bellard": 25.75
             },
             "pages": {
               "turbo": 110,
@@ -3206,7 +3293,14 @@
           }
         ]
       },
-      "note": "Dec 16, 2026 (60cf9195, wasi-sdk-34 Clang 23.1.0 -O3, Ryzen 3 3300X WSL2 CPU 2). WASM32_TURBO adds +15.6 KiB (+3.0%) -Oz+gz and +3..+4 Wasm pages (+0.19..+0.25 MiB) vs PORTABLE; downgrade via -DQJS_WASM_TAILCALL=OFF or -DQJS_WASM_TAILCALL=0."
+      "note": "December 19, 2026 · faa017e4. Node WASI supplies the per-case charts. Micro 56 excludes sort_bench. Wasmtime V8-v7 was 3.31% below turbo.3 in the first run and 1.29% below in six alternating pairs.",
+      "calls": {
+        "blocks": 5,
+        "turbo": 187.9380317797642,
+        "previous": 189.87436482773302,
+        "ng": 194.99008021532748,
+        "report": "vm/docs/benchmarks/turbo.4/nsh-jscall-wasm32-wasi.md"
+      }
     }
   },
   "compilerMemory": {

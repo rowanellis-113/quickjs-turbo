@@ -47,34 +47,66 @@ cmake --build build/turbo --parallel
 - **2026-12-12 Audit Closures & `QJS_DEBUGGER=OFF` CLI Guidance (#28)**: Hardened `QJS_DebugSetFrameVar` global-scope exception/re-entry isolation, eliminated `cdp_json_get_i64` float-cast UB, guarded heap-snapshot table growth overflows, preserved JSON `-0`, added friendly `-DQJS_DEBUGGER=ON` CLI hints on `QJS_DEBUGGER=OFF` builds, and synced `BUILDING.md` audit checks.
 - **Linux `manylinux_2_28`, `-fPIC` (+ ARM64 PIC TLS) & Standalone `musl` SDKs (#31)**: Upgraded Linux glibc SDKs to `manylinux_2_28` (`GLIBC <= 2.28`), enabled `-fPIC` by default (including PIC/TLSDESC-safe `LINUX_AARCH64` fast-VM TLS storage verified via `.so` `dlopen()` + host TLS canary), and added standalone Alpine `musl` SDK archives for `x86_64` and `aarch64`.
 
-## Performance (`v0.18.0-turbo.3` · All 8 Platforms)
+## Performance of the turbo.4 candidate
 
-| Platform | V8-v7 ↑ | micro56 ns/op ↓ | JetStream-17 ms ↓ | V8 Peak MiB ↓ |
-| --- | ---: | ---: | ---: | ---: |
-| Linux x86-64 (`60cf9195`) | 2,433.0 | 35.54 | 124.08 | 172.1 |
-| Linux ARM64 (`60cf9195`) | 1,368.3 | 55.65 | 203.86 | 171.8 |
-| Android `arm64-v8a` *(`60cf9195`, NDK r27c, no Node)* | 1,317.5 | 51.27 | 219.82 | 173.2 |
-| Windows x64 MSVC `/MT` (`60cf9195`) | 2,244.1 | 38.05 | 134.63 | 205.0 |
-| Windows x64 MinGW (`60cf9195`) | 2,321.8 | 36.24 | 127.93 | 205.6 |
-| macOS x86-64 *(`0a7deeb4`, Intel i5-7360U)* | 2,104.0 | 44.48 | 145.77 | 184.0 |
-| macOS ARM64 *(`b4f21ad4`, Apple M1)* | 3,537.5 | 21.40 | 77.98 | 163.5 |
-| WebAssembly `wasm32` *(`60cf9195`, Node v24 WASI)* | 1,295.0 | 8,461.4 *(total)* | 163.85 *(JS-11)* | 95.2 *(linear)* |
+We measured the **turbo.4 candidate** on December 19, 2026. The two Macs ran [`803b431c`](https://github.com/rowanellis-113/quickjs-turbo/commit/803b431c). The other six targets ran [`faa017e4`](https://github.com/rowanellis-113/quickjs-turbo/commit/faa017e4). The [published turbo.3 SDKs](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.3) remain the current downloads.
 
-Measured Dec 16–17, 2026 on pinned CPUs across all 8 platforms (`60cf9195` / `0a7deeb4` / `b4f21ad4`): Apple M1 macOS ARM64 V8-v7 hits **3,537.5** (**111.5%** of Node `--jitless`, **1.91×** NG `0.18.0`, JetStream-17 **77.98 ms** vs Node `79.45 ms`); Linux x86-64 reaches **2,433.0** (**105.4%** of Node, **2.09×** NG) and JetStream-17 **124.08 ms**; Linux ARM64 hits **1,368.3** (**99.6%** of Node); Windows x64 MinGW reaches **2,321.8** (**97.4%** of Node); `WASM32_TURBO` hits **1,295.0 / 1,059.0** (Node v24 / Wasmtime 48, `1.41×` NG); and Real-World 100 npm hits **31.75 ms** native (**1.40×** NG, 100/100 verified).
+JetStream-17 body time fell by 0.23% to 1.07% across the seven native and Android targets. On Linux x86-64, latency across five C→JS cases rose 3.54% in 32 paired runs. On Linux ARM64 and Android, the initial Micro 56 slowdowns did not recur in 12-block repeats.
+
+| Target | V8-v7 ↑ | Micro 56 ns/op ↓ | JetStream ms ↓ | JetStream vs turbo.3 | V8 peak MiB ↓ |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [Linux x86-64](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.4/linux-x86_64.md) | 2,397.2 | 35.15 | 126.13 | -0.23% | 172.1 |
+| [Linux ARM64](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.4/linux-aarch64.md) | 1,359.8 | 56.50 | 202.77 | -0.92% | 171.9 |
+| [Android ARM64](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.4/android-arm64.md) | 1,286.2 | 51.19 | 219.26 | -1.07% | 173.1 |
+| [Windows x64 MSVC](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.4/win64-msvc.md) | 2,173.0 | 38.73 | 138.16 | -0.44% | 205.0 |
+| [Windows x64 MinGW](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.4/win64-mingw.md) | 2,328.1 | 36.27 | 125.75 | -0.93% | 205.1 |
+| [macOS x86-64 (Intel)](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.4/macos-x86_64-pr56.md) | 2,087.1 | 44.43 | 143.27 | -0.90% | 184.5 |
+| [macOS ARM64 (M1)](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.4/macos-arm64-pr56.md) | 3,496.8 | 21.48 | 77.91 | -0.28% | 163.3 |
+| [WASI (Node.js)](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.4/wasm32-wasi.md) | 1,292.0 | 63.00 | 161.57 | -2.72% | — |
+| [WASI (Wasmtime)](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.4/wasm32-wasi.md) | 1,021.0 | 72.07 | 181.05 | -1.74% | — |
+
+JetStream uses 17 workloads on native targets and Android, and 11 on WASI. The percentage compares body time with turbo.3 on the same host. Micro 56 excludes `sort_bench`. Android ran static Bionic executables on Graviton2 under Linux. The two WASI rows use one module. Its linear memory and host RSS are reported separately.
+
+[Eight-platform turbo.4 report](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.4/BENCHMARK-turbo.4.md) · [Measurement checks](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.4/AUDIT-SUMMARY-turbo.4.md) · [Interactive charts](https://rowanellis-113.github.io/quickjs-turbo/#platforms)
+
+## Calls from C into JavaScript
+
+Each block contributes the geometric mean of five C→JS cases. The table shows the median in ns/call across the main blocks. It excludes `js_loop_closure_leaf`, which measures a loop inside JavaScript. The linked reports also show other aggregates. The three reactive cases in the Mac reports are a subset of those five cases.
+
+| Target | Blocks | Turbo.3 | Candidate | Time change | NG 0.18.0 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [Linux x86-64](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.4/nsh-jscall-linux-x86_64.md) | 5 | 94.29 | 99.11 | +5.11% | 125.56 |
+| [Linux ARM64](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.4/nsh-jscall-linux-aarch64.md) | 5 | 168.33 | 167.98 | -0.21% | 205.63 |
+| [Android ARM64](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.4/nsh-jscall-android-arm64.md) | 5 | 166.41 | 165.03 | -0.83% | 205.76 |
+| [Windows x64 MSVC](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.4/nsh-jscall-win64-msvc.md) | 5 | 165.84 | 167.36 | +0.91% | 184.54 |
+| [Windows x64 MinGW](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.4/nsh-jscall-win64-mingw.md) | 5 | 115.77 | 115.97 | +0.18% | 153.34 |
+| [macOS x86-64 (Intel)](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.4/nsh-jscall-macos-x86_64-pr56.md) | 6 | 126.04 | 123.80 | -1.78% | 160.58 |
+| [macOS ARM64 (M1)](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.4/nsh-jscall-macos-arm64-pr56.md) | 30 | 95.41 | 94.92 | -0.51% | 110.34 |
+| [WASI (Wasmtime)](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.4/nsh-jscall-wasm32-wasi.md) | 5 | 189.87 | 187.94 | -1.02% | 194.99 |
 
 ## WebAssembly (`WASM32_TURBO`)
 
-Dedicated Hot-Core Split-Loop Wasm interpreter (`0 $__stack_pointer`, 256 KiB arena, `wasi-sdk-34`, `60cf9195`):
+Each pair lists Node.js 24 WASI first and Wasmtime 48 second. The candidate module is 533.9 KiB after `wasm-opt -Oz` and gzip, 15.2 KiB (2.9%) larger than Portable. The timings use the original modules.
 
-| Engine | V8-v7 (Node/WT) ↑ | JS-11 ms (Node/WT) ↓ | `-Oz`+gz ↓ | Linear Peak (V8/JSON) ↓ |
-| --- | ---: | ---: | ---: | ---: |
-| **WASM32_TURBO** | **1,295.0 / 1,059.0** | **163.85 / 181.97** | **535.6 KiB** | **95.25 / 70.88 MiB** |
-| PORTABLE | 1,187.0 / 929.0 | 169.10 / 194.31 | 520.1 KiB | 95.00 / 70.62 MiB |
-| Bellard 260604 | 922.0 / 804.0 | 215.76 / 244.59 | 316.9 KiB\* | 127.81 / 67.88 MiB |
-| QuickJS-NG 0.18 | 920.0 / 756.0 | 230.69 / 260.14 | 381.8 KiB | 94.81 / 80.00 MiB |
+| Engine | V8-v7 ↑ | Micro 56 ns/op ↓ | JetStream-11 ms ↓ | -Oz + gzip KiB ↓ | V8 linear MiB ↓ |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Turbo.4 candidate | 1,292.0 / 1,021.0 | 63.00 / 72.07 | 161.57 / 181.05 | 533.9 | 95.25 |
+| Portable | 1,188.0 / 923.0 | 73.50 / 89.01 | 170.33 / 196.47 | 518.7 | 95.00 |
+| QuickJS-NG 0.18.0 | 924.0 / 743.0 | 84.44 / 104.81 | 232.22 / 260.36 | 381.8 | 94.81 |
+| Bellard 2026-06-04 | 923.0 / 795.0 | 91.40 / 109.28 | 215.22 / 245.74 | 316.9 | 127.81 |
 
-- **Speed**: **1.40×–1.43×** vs NG · **1.32×–1.40×** vs Bellard · **1.03×–1.14×** vs `PORTABLE`
-- **Footprint**: **`+15.6 KiB` (`+3.0%`)** `-Oz`+gz · **`+4` pages (`+0.25 MiB`)** linear peak vs `PORTABLE`
 - **Downgrade**: `-DQJS_WASM_TAILCALL=OFF` (CMake) or `-DQJS_WASM_TAILCALL=0` (C macro) → `PORTABLE` (`*` minimal runner)
 
-[Architecture Guide](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/wasm/WASM32-TURBO.md) · [WASI Report & Hashes](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.3/wasm32-wasi.md) · [Interactive Charts](https://rowanellis-113.github.io/quickjs-turbo/#wasm)
+[Architecture Guide](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/wasm/WASM32-TURBO.md) · [WASI Report & Hashes](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.4/wasm32-wasi.md) · [Interactive Charts](https://rowanellis-113.github.io/quickjs-turbo/#wasm)
+
+## npm100
+
+All 100 package digests matched the Node.js reference on Linux x86-64, Wasmtime and Node WASI. The table shows geometric mean body times across two blocks in opposite order. Stock NG is QuickJS-NG 0.18.0. This run did not include turbo.3.
+
+| Host | Turbo ms ↓ | Portable ms ↓ | NG ms ↓ | vs NG ↑ | Faster than NG |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Linux x86-64 | 32.345 | 33.269 | 45.581 | 1.41× | 97/100 |
+| Wasmtime 48 | 57.450 | 62.117 | 73.433 | 1.28× | 93/100 |
+| Node.js 24 WASI | 92.932 | 115.914 | 122.286 | 1.32× | 85/100 |
+
+[Package results](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.4/realworld-npm100.md)

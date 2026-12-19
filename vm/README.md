@@ -9,9 +9,13 @@ documentation layered cleanly over unmodified QuickJS-NG `0.18.0` (`d7215b0ad3`)
 
 See the repository root [README](../README.md) for the project overview and embedding quick start.
 
-## Latest release measurement
+## Candidate benchmarks
 
-On Linux x86-64 (`60cf9195`), `v0.18.0-turbo.3` scored **2,433.0** on V8-v7 (**105.4% of Node v24.13.0 --jitless**, **1.70× Bellard QuickJS 2026-06-04**, **2.09× Stock QuickJS-NG 0.18.0**), led Node `--jitless` on micro56 (**35.54** vs **38.58 ns/op**, **1.086×**), and measured **-0.60%** on JetStream-17 body time vs `turbo.2` (**124.08** vs **124.82 ms**). [Release SDKs (`v0.18.0-turbo.3`)](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.3) · [Release notes](docs/releases/v0.18.0-turbo.3.md) · [Eight-platform benchmarks](docs/benchmarks/turbo.3/BENCHMARK-turbo.3.md) · [Audit summary](docs/benchmarks/turbo.3/AUDIT-SUMMARY-turbo.3.md)
+We measured the **turbo.4 candidate** on December 19, 2026. The two Macs ran [`803b431c`](https://github.com/rowanellis-113/quickjs-turbo/commit/803b431c). The other six targets ran [`faa017e4`](https://github.com/rowanellis-113/quickjs-turbo/commit/faa017e4). The [published turbo.3 SDKs](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.3) remain the current downloads.
+
+On Linux x86-64, the candidate scored **2,397.2** on V8-v7, 2.08× stock QuickJS-NG and 104.9% of Node.js 24 with `--jitless`. Micro 56 took 35.15 ns/op and JetStream-17 took 126.13 ms.
+
+[Eight-platform turbo.4 report](docs/benchmarks/turbo.4/BENCHMARK-turbo.4.md) · [Measurement checks](docs/benchmarks/turbo.4/AUDIT-SUMMARY-turbo.4.md)
 
 ## Getting Started
 
@@ -72,7 +76,7 @@ bash vm/tools/x86/linux/build/product-linux.sh build/linux-native out/sdk-linux-
 QJS_EXPERIMENT_ALLOCATOR=512 ./out/sdk-linux-native/bin/qjs -e 'print(1 + 2)'
 ```
 
-See [LINUX-PORT.md](docs/architecture/x86/linux/LINUX-PORT.md), [LINUX-RELEASE.md](docs/architecture/x86/linux/LINUX-RELEASE.md), and the [current Linux benchmark](docs/benchmarks/turbo.3/linux-x86_64.md).
+See [LINUX-PORT.md](docs/architecture/x86/linux/LINUX-PORT.md), [LINUX-RELEASE.md](docs/architecture/x86/linux/LINUX-RELEASE.md), and the [current Linux benchmark](docs/benchmarks/turbo.4/linux-x86_64.md).
 
 ### macOS x86-64 (`MACOS_X86_64`)
 
@@ -80,7 +84,7 @@ See [LINUX-PORT.md](docs/architecture/x86/linux/LINUX-PORT.md), [LINUX-RELEASE.m
 bash vm/tools/x86/macos/build/product-macos.sh build/macos-x86_64 out/sdk-macos-x86_64
 ```
 
-See [MACOS-X86-64.md](docs/architecture/x86/macos/MACOS-X86-64.md) and [macos-x86_64.md](docs/benchmarks/turbo.3/macos-x86_64.md).
+See [MACOS-X86-64.md](docs/architecture/x86/macos/MACOS-X86-64.md) and [macOS x86-64 (Intel) measurements](docs/benchmarks/turbo.4/macos-x86_64-pr56.md).
 
 ### macOS ARM64 & Apple Targets (`MACOS_ARM64`)
 
@@ -92,7 +96,7 @@ bash vm/tools/arm64/build/product-macos-arm64.sh build/macos-arm64 out/sdk-macos
 bash vm/tools/arm64/build/product-ios-arm64.sh build/apple-arm64 out/xcframework --with-macos
 ```
 
-See [APPLE-CMAKE.md](docs/architecture/common/APPLE-CMAKE.md), [MACOS-ARM64-RELEASE.md](docs/architecture/arm64/MACOS-ARM64-RELEASE.md), and [macos-arm64.md](docs/benchmarks/turbo.3/macos-arm64.md).
+See [APPLE-CMAKE.md](docs/architecture/common/APPLE-CMAKE.md), [MACOS-ARM64-RELEASE.md](docs/architecture/arm64/MACOS-ARM64-RELEASE.md), and [macOS ARM64 (M1) measurements](docs/benchmarks/turbo.4/macos-arm64-pr56.md).
 
 ### Linux ARM64 (`LINUX_AARCH64`)
 
@@ -128,7 +132,7 @@ cmake -S . -B build/wasi-portable -G Ninja -DCMAKE_TOOLCHAIN_FILE="$WASI_SDK/sha
 # or with C preprocessor macro: -DCMAKE_C_FLAGS="-DQJS_WASM_TAILCALL=0"
 ```
 
-See [WASM32-TURBO.md](docs/architecture/wasm/WASM32-TURBO.md) and [wasm32-wasi.md](docs/benchmarks/turbo.3/wasm32-wasi.md) for architecture, dual-runtime benchmarks (`60cf9195`: `1.40×–1.43×` vs NG, `1.32×–1.40×` vs Bellard, `1.03×–1.14×` vs `PORTABLE`), binary size (`535.6 KiB` `-Oz`+gz, `+15.6 KiB` / `+3.0%` vs `PORTABLE`), and single-thread linear memory footprint (`+4` Wasm pages / `+0.25 MiB` fixed 256 KiB BSS arena vs `PORTABLE`).
+See [WASM32-TURBO.md](docs/architecture/wasm/WASM32-TURBO.md) for the interpreter design and the [WASI results](docs/benchmarks/turbo.4/wasm32-wasi.md) for timings, size and linear memory.
 
 ## Documentation Index
 

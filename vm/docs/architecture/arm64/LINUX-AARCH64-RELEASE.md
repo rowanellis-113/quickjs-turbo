@@ -1,6 +1,8 @@
 # Linux AArch64 (`LINUX_AARCH64`) Release & Architecture
 
-`v0.18.0-turbo.3` ships `manylinux_2_28` glibc and Alpine `musl` (`-fPIC`) Linux AArch64 SDKs. See [linux-aarch64.md](../../benchmarks/turbo.3/linux-aarch64.md) and [nsh-jscall-linux-aarch64.md](../../benchmarks/turbo.3/nsh-jscall-linux-aarch64.md) for current measurements, [AUDIT-SUMMARY-turbo.3.md](../../benchmarks/turbo.3/AUDIT-SUMMARY-turbo.3.md) for the current verification matrix, and [PRODUCT-BASELINE.md](../common/PRODUCT-BASELINE.md) for SDK links. Historical native Graviton2 `turbo.10` receipts remain archived at [AUDIT-SUMMARY-turbo.10.md](../../benchmarks/turbo.10/AUDIT-SUMMARY-turbo.10.md).
+**Turbo.4 candidate on Linux ARM64** · `faa017e4` · [suite results](../../benchmarks/turbo.4/linux-aarch64.md) and [C→JS timings](../../benchmarks/turbo.4/nsh-jscall-linux-aarch64.md) compared with turbo.3.
+
+`v0.18.0-turbo.3` ships `manylinux_2_28` glibc and Alpine `musl` (`-fPIC`) Linux AArch64 SDKs. See [linux-aarch64.md](../../benchmarks/turbo.3/linux-aarch64.md) and [nsh-jscall-linux-aarch64.md](../../benchmarks/turbo.3/nsh-jscall-linux-aarch64.md) for the published release measurements, [AUDIT-SUMMARY-turbo.3.md](../../benchmarks/turbo.3/AUDIT-SUMMARY-turbo.3.md) for the current verification matrix, and [PRODUCT-BASELINE.md](../common/PRODUCT-BASELINE.md) for SDK links. Historical native Graviton2 `turbo.10` receipts remain archived at [AUDIT-SUMMARY-turbo.10.md](../../benchmarks/turbo.10/AUDIT-SUMMARY-turbo.10.md).
 
 ## Build & Architecture
 
