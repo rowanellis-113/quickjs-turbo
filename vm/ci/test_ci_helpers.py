@@ -22,6 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build_android_ndk
 import install_win64_mingw
 import release_version
+import turbo_history
 import verify_elf_sdk
 import verify_pe_imports
 import verify_test262
@@ -2790,6 +2791,45 @@ Relocation section '.rela.text' at offset 0x400 contains 1 entries:
             self.assertIn(
                 "-DCMAKE_POSITION_INDEPENDENT_CODE=ON",
                 (repo_root / script).read_text(encoding="utf-8"),
+            )
+
+
+class TurboHistoryTests(unittest.TestCase):
+    def test_replay_preserves_order_and_body(self) -> None:
+        ident = b"author A <a@example.org> 1 +0800\ncommitter B <b@example.org> 2 -0700"
+        body = b"\n\nMerge\n\nparent left\nCo-authored-by: C <c@example.org>\n"
+        raw = b"tree t\nparent left\nparent right\n" + ident + b"\ngpgsig begin\n data\n end" + body
+        expected = b"tree t\nparent L\nparent R\n" + ident + body
+        self.assertEqual(turbo_history.replay(raw, {"left": "L", "right": "R"}), expected)
+
+    def test_replay_rejects_unmapped_parents_and_headers(self) -> None:
+        for header in (b"parent other", b"mergetag custom\n signature"):
+            with self.assertRaises(ValueError):
+                turbo_history.replay(b"tree t\n" + header + b"\n\nmessage", {})
+
+    def test_turbo4_history_bundle(self) -> None:
+        root = Path(__file__).resolve().parents[2]
+        source = "c5b166d0f82a008276bae89a282cc04f43ddedd8"
+        expected = "cb6c692beac5d25c7e3855cebeb9d75ef49813ee"
+        if (
+            not shutil.which("git")
+            or subprocess.run(
+                ["git", "cat-file", "-e", source], cwd=root, stderr=subprocess.DEVNULL
+            ).returncode
+            or turbo_history.git(root, "rev-parse", "--is-shallow-repository").strip() != b"false"
+        ):
+            self.skipTest("requires full original turbo.4 history")
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle = Path(tmp) / "turbo.bundle"
+            subprocess.run(
+                [sys.executable, "-B", turbo_history.__file__, source, "--bundle", str(bundle)],
+                cwd=root,
+                check=True,
+                stdout=subprocess.PIPE,
+            )
+            self.assertEqual(
+                turbo_history.git(root, "bundle", "list-heads", str(bundle)).decode().split(),
+                [expected, "refs/heads/turbo-history"],
             )
 
 
