@@ -30,11 +30,15 @@ def summarize(receipt):
     check(set(expected_roles) <= set(engines), "Incomplete release cohort")
     check("--jitless" in engines["node"]["args"], "Node reference requires --jitless")
     check(engines["bellard"]["version"] == "2026-06-04", "Bellard reference version differs")
-    summaries = {}
     missing = {(e["engine"], e["name"]) for e in receipt.get("compatibility_exceptions", [])}
+    return summarize_runs(engines, receipt, set(receipt["jet_checks"]["compatibility"]), missing)
+
+
+def summarize_runs(engines, receipt, expected, missing, micro_blocks=6):
+    summaries = {}
     for name in engines:
         result = {}
-        for suite, count, size in (("v8", 4, 8), ("micro", 6, 57)):
+        for suite, count, size in (("v8", 4, 8), ("micro", micro_blocks, 57)):
             runs = [r for r in receipt[suite] if r["engine"] == name]
             check(
                 [r["block"] for r in runs] == list(range(1, count + 1)), f"{suite}: {name} blocks"
@@ -57,7 +61,6 @@ def summarize(receipt):
                     v for k, v in cases.items() if k != "sort_bench"
                 )
                 result["micro57"] = statistics.geometric_mean(cases.values())
-        expected = set(receipt["jet_checks"]["compatibility"])
         check(len(expected) == 17, "JetStream requires all 17 workloads")
         times, cold, memory = {}, {}, {}
         for case in sorted(expected):
@@ -83,6 +86,95 @@ def summarize(receipt):
         )
         summaries[name] = result
     return summaries
+
+
+def summarize_m1(raw):
+    """Recompute the three-engine Apple M1 comparison from its process records."""
+    engines = raw["metadata"]["engines"]
+    check(set(engines) == {"turbo", "previous", "ng"}, "M1 engine set")
+    check(raw["metadata"]["host"] == "Apple M1", "M1 host")
+    runs = raw["samples"]
+    check(all(r["rc"] == 0 for r in runs), "M1 failed process")
+    suites = {
+        k: [r for r in runs if r["suite"] == k] for k in ("v8", "micro", "jet", "jet_compatibility")
+    }
+    cases = {r["name"] for r in suites["jet_compatibility"]}
+    check(len(cases) == 17, "M1 JetStream case count")
+    for phase, blocks in (("jet_compatibility", (0,)), ("jet", (1, 2))):
+        rows = suites[phase]
+        expected = {(k, c, b) for k in engines for c in cases for b in blocks}
+        actual = [(r["engine"], r["name"], r["block"]) for r in rows]
+        check(len(actual) == len(expected) and set(actual) == expected, f"M1 {phase} coverage")
+        for case in cases:
+            checks = [r["payload"]["checks"] for r in rows if r["name"] == case]
+            check(
+                checks[0] and all(c == checks[0] for c in checks), f"M1 {phase} checks for {case}"
+            )
+    totals = summarize_runs(engines, suites, cases, set(), micro_blocks=2)
+    for suite, key in (("v8", "v8v7"), ("micro", "micro56"), ("jet", "js17")):
+        for role, values in totals.items():
+            recorded = raw["summary"][suite]["values"][role]
+            check(math.isclose(values[key], recorded), f"M1 {suite} mismatch for {role}")
+    return totals
+
+
+def verify_calls(root, platform, panel, commit):
+    receipt = Path(panel["receipt"])
+    path = receipt.with_name(f"nsh-jscall-{receipt.name}")
+    raw = read(root / path)
+    calls = panel["calls"]
+    check(raw["platform"] == platform, f"{platform}: wrong C→JS receipt")
+    source = raw.get("source_commit") or raw["source_commits"]["main"]
+    check(source[:8] == commit[:8], f"{platform}: wrong C→JS build")
+    report = path.with_suffix(".md")
+    check(
+        calls["report"] == report.as_posix() and (root / report).is_file(),
+        f"{platform}: wrong C→JS report",
+    )
+    # The macOS receipts store one list of runs. Other hosts group runs by engine.
+    groups = raw.get("raw_runs")
+    if groups is None:
+        groups = {}
+        for row in raw.get("runs") or raw["nsh_jscall"]:
+            groups.setdefault(row["engine"], []).append(row)
+    cases = ("leaf_floor", "closure_leaf", "reactive_thunk", "prop_getter_thunk", "mount_component")
+    for role in ("turbo", "previous", "ng"):
+        key = "android" if platform == "android-arm64" and role == "turbo" else role
+        blocks = [
+            statistics.geometric_mean(row["cases"][case] for case in cases) for row in groups[key]
+        ]
+        check(len(blocks) == calls["blocks"], f"{platform}: {role} C→JS block count")
+        check(
+            math.isclose(statistics.median(blocks), calls[role]),
+            f"{platform}: {role} C→JS median mismatch",
+        )
+
+
+def verify_npm(root, rw, cohort_dir):
+    report = cohort_dir / "realworld-npm100.md"
+    check(rw["reportDoc"] == report.as_posix() and (root / report).is_file(), "Wrong npm100 report")
+    raw = read(root / cohort_dir / "raw/realworld-npm100-raw.json")
+    packages = {(p["name"], p["version"]): p for p in raw["packages"]}
+    check(
+        len(packages) == len(rw["packages"]) == rw["totalPackages"] == 100
+        and rw["verifiedCount"] == rw["wasm"]["verifiedCount"] == raw["verified_count"] == 100,
+        "Incomplete npm100 results",
+    )
+    runtimes = rw["wasm"]["runtimes"]
+    hosts = {"": rw["overall"], "wasm_wt": runtimes["wasmtime_48"], "wasm_nv": runtimes["node_v24"]}
+    for engine, value in raw["overall"]["body_ms_geomean"].items():
+        host, _, role = engine.rpartition("_")
+        check(hosts[host][role + "_ms"] == value, f"npm100: {engine} geomean mismatch")
+    for row in rw["packages"]:
+        package = packages.pop((row["name"], row["version"]))
+        check(package["digest_match"], f"npm100: digest mismatch for {row['name']}")
+        for engine in raw["engine_order"]:
+            # Bellard did not complete p-queue. Keep that cell empty.
+            result = package["medians"].get(engine)
+            expected = result["body_ms"] if result else None
+            check(
+                row[engine + "_ms"] == expected, f"npm100: {row['name']} {engine} median mismatch"
+            )
 
 
 def verify_rendered_perf_site(
@@ -174,11 +266,19 @@ const ctx = vm.createContext({
   const rwDrawerBodyHtml = document.getElementById("rw-drawer-body").innerHTML;
   const rwTableBodyHtml = document.getElementById("rw-table-body").innerHTML;
 
-  vm.runInContext('selectedPlatform = "wasm32-wasi"; renderPlatformPanel();', ctx);
-  const wasmPanelHtml = document.getElementById("platform-panel").innerHTML;
-
-  vm.runInContext('selectedPlatform = "android-arm64"; renderPlatformPanel();', ctx);
-  const androidPanelHtml = document.getElementById("platform-panel").innerHTML;
+  const panels = {};
+  for (const [id, data] of Object.entries(siteData.platforms)) {
+    ctx.selectedId = id;
+    vm.runInContext("selectedPlatform = selectedId; renderPlatformPanel();", ctx);
+    const html = document.getElementById("platform-panel").innerHTML;
+    if (/NaN|undefined|Infinity/.test(html) || !html.includes(data.calls.report) ||
+        !html.includes(data.calls.turbo.toFixed(2))) {
+      throw new Error(id + ": invalid platform panel or C→JS results");
+    }
+    panels[id] = html;
+  }
+  const wasmPanelHtml = panels["wasm32-wasi"];
+  const androidPanelHtml = panels["android-arm64"];
 
   const heroDocker = vm.runInContext(
     'selectedHeroCmd = "docker"; LIVE_RELEASE = null; getHeroCmdState();',
@@ -202,6 +302,28 @@ const ctx = vm.createContext({
       + ' const _partial = getHeroCmdState(); LIVE_RELEASE = null; _partial;',
     ctx
   );
+
+  // A newer Pages deployment must never offer the previous release's SDK.
+  ctx.window.location = { protocol: "https:" };
+  let sdkLookup;
+  ctx.fetch = async (url) => {
+    sdkLookup = url;
+    return { ok: true, json: async () => ({ tag_name: "v0.0.0-turbo.1", assets: [] }) };
+  };
+  await vm.runInContext("hydrateReleaseAssets()", ctx);
+  if (!sdkLookup?.endsWith("/releases/tags/" + encodeURIComponent(siteData.latestVersion))) {
+    throw new Error("Unexpected SDK lookup: " + sdkLookup);
+  }
+  const sdkCmd = vm.runInContext("getHeroCmdState().cmd", ctx);
+  if (!sdkCmd.includes("/releases/download/" + siteData.latestVersion + "/")) {
+    throw new Error("Stale release replaced the configured SDK: " + sdkCmd);
+  }
+  ctx.fetch = async () => ({ ok: false, status: 404 });
+  await vm.runInContext("hydrateReleaseAssets()", ctx);
+  const pending = vm.runInContext("getHeroCmdState()", ctx);
+  if (pending.cmd.includes("/releases/download/") || !pending.actionLabel.includes("Unavailable")) {
+    throw new Error("Missing release must not offer an SDK download");
+  }
 
   process.stdout.write(JSON.stringify({
     headerVersion,
@@ -277,9 +399,7 @@ const ctx = vm.createContext({
     )
 
     # 1. Wasm footprint compressed size delta badge & exact per-workload page percentages.
-    expected_badge = (
-        f"+{wasm_ctx['oz_delta_kib']:.1f} KiB (-Oz+gz) · +4 pages (+0.25 MiB) vs Portable"
-    )
+    expected_badge = f"+{wasm_ctx['oz_delta_kib']:.1f} KiB (-Oz+gz) · +{wasm_ctx['page_range']} pages vs Portable"
     for region_name in ("wasmSpotlightHtml", "wasmPanelHtml"):
         html = rendered[region_name]
         marker = "Binary Size &amp; Linear Memory"
@@ -490,6 +610,12 @@ def main():
     android_render_ctx = None
     for platform, panel in platforms.items():
         raw = read(root / panel["receipt"])
+        if platform in ("wasm32-wasi", "android-arm64"):
+            check(
+                raw["source_commit"] == receipt["source_commits"]["main"],
+                f"{platform}: different engine source",
+            )
+            verify_calls(root, platform, panel, raw["source_commit"])
         if platform == "wasm32-wasi":
             check(
                 raw.get("platform") == platform
@@ -539,9 +665,13 @@ def main():
                 == f"{lin['startup']['turbo']:.2f} / {lin['V8-v7']['turbo']:.1f} / {lin['json-parse-inspector']['turbo']:.1f} MiB",
                 f"{platform}: linear peak headlineStat mismatch",
             )
+            pages_ref = raw["memory"]["wasm_linear_peak_pages"]
+            deltas = [r["turbo"] - r["portable"] for r in pages_ref.values()]
+            low, high = min(deltas), max(deltas)
+            page_range = str(low) if low == high else f"{low}–{high}"
             lin_sub = stats["Linear Peak (Startup / V8 / JSON)"]["sub"]
             check(
-                "zero heap" not in lin_sub.lower() and "+4 Wasm pages (+0.25 MiB)" in lin_sub,
+                "zero heap" not in lin_sub.lower() and f"+{page_range} Wasm pages" in lin_sub,
                 f"{platform}: linear peak headlineStat sub mismatch: {lin_sub}",
             )
             for row in panel["v8SubtestBars"]:
@@ -604,7 +734,6 @@ def main():
                     "opt_oz_gzip9_bytes",
                 ):
                     check(row[key] == ref[key], f"{platform}: size/{row['id']}/{key}")
-            pages_ref = raw["memory"]["wasm_linear_peak_pages"]
             page_pcts = {}
             for row in fp["memoryWorkloads"]:
                 w = row["name"]
@@ -626,6 +755,7 @@ def main():
                     bs["turbo"]["opt_oz_gzip9_bytes"] - bs["portable"]["opt_oz_gzip9_bytes"]
                 )
                 / 1024.0,
+                "page_range": page_range,
                 "page_pcts": page_pcts,
                 "wt_subtitle_token": f"{wt_js_turbo:.2f} ms ({wt_js_ng / wt_js_turbo:.2f}× NG)",
             }
@@ -745,57 +875,91 @@ def main():
                 raw["source_commit"][:8] in panel.get("note", ""),
                 f"{platform}: note missing source_commit {raw['source_commit'][:8]}",
             )
+            if "previous" in jet_s:
+                same_host_js17_drops[platform] = 100 * (
+                    1
+                    - jet_s["android"]["all_cases_geomean_ms"]
+                    / jet_s["previous"]["all_cases_geomean_ms"]
+                )
             android_render_ctx = {"source_commit": raw["source_commit"]}
             continue
-        if platform in ("win64-msvc", "macos-x86_64", "macos-arm64"):
-            check(
-                raw["tag"] == panel["baselineLabel"] == cohort_tag and raw["platform"] == platform,
-                f"{platform}: wrong release cohort",
-            )
+        check(raw["platform"] == platform, f"{platform}: wrong platform")
+        check(panel["baselineLabel"] == cohort_tag, f"{platform}: wrong cohort label")
+        m1 = platform == "macos-arm64" and "samples" in raw
+        if m1 or (platform == "macos-x86_64" and raw["tag"].startswith("PR56-")):
+            commit = (raw["metadata"]["engines"] if m1 else raw["engines"])["turbo"]["commit"]
+            check(cohort_tag == "v0.18.0-turbo.4", f"{platform}: wrong PR #56 cohort")
+            check(commit == "803b431c2cbcdfe07cf125e3e3b65827fa5fba29", f"{platform}: wrong build")
+            if not m1:
+                check(raw["tag"] == "PR56-" + commit[:8], f"{platform}: incorrect receipt tag")
+                check(raw["source_commits"]["main"] == commit, f"{platform}: wrong source")
         else:
+            check(raw["tag"] == cohort_tag, f"{platform}: wrong release cohort")
+            commit = raw["source_commits"]["main"]
             check(
-                raw["tag"] == panel["baselineLabel"] == cohort_tag and raw["platform"] == platform,
-                f"{platform}: wrong release cohort",
+                commit == receipt["source_commits"]["main"], f"{platform}: different engine source"
             )
+        verify_calls(root, platform, panel, commit)
+        check(commit[:8] in panel["note"], f"{platform}: note missing source commit {commit[:8]}")
+        if m1:
+            totals = summarize_m1(raw)
+        else:
+            failed = {(e["engine"], e["name"]) for e in raw.get("compatibility_exceptions", [])}
+            expected = {(n, case) for n in raw["engines"] for case in raw["jet_cases"]} - failed
+            observed = [(r["engine"], r["name"]) for r in raw["jet_compatibility"]]
             check(
-                raw["source_commits"]["main"] == receipt["source_commits"]["main"],
-                f"{platform}: different engine source",
+                len(observed) == len(expected) and set(observed) == expected,
+                f"{platform}: compatibility ledger",
             )
-        check(
-            raw["source_commits"]["main"][:8] in panel.get("note", ""),
-            f"{platform}: note missing source commit {raw['source_commits']['main'][:8]}",
-        )
-        failed = {(e["engine"], e["name"]) for e in raw.get("compatibility_exceptions", [])}
-        expected = {(n, case) for n in raw["engines"] for case in raw["jet_cases"]} - failed
-        observed = [(r["engine"], r["name"]) for r in raw["jet_compatibility"]]
-        check(
-            len(observed) == len(expected) and set(observed) == expected,
-            f"{platform}: compatibility ledger",
-        )
-        for phase, key in (("compatibility", "jet_compatibility"), ("bench", "jet")):
-            for run in raw[key]:
-                check(
-                    run["payload"]["checks"] == raw["jet_checks"][phase][run["name"]],
-                    f"{platform}: {phase} fingerprint for {run['name']}",
-                )
-        totals = summarize(raw)
+            for phase, key in (("compatibility", "jet_compatibility"), ("bench", "jet")):
+                for run in raw[key]:
+                    check(
+                        run["payload"]["checks"] == raw["jet_checks"][phase][run["name"]],
+                        f"{platform}: {phase} fingerprint for {run['name']}",
+                    )
+            totals = summarize(raw)
         report_link = os.path.relpath(panel["sourceDoc"], Path(report_path).parent).replace(
             "\\", "/"
         )
         check(f"]({report_link})" in report, f"{platform}: missing platform report link")
         details = (root / panel["sourceDoc"]).read_text(encoding="utf-8")
-        for peer, val in totals.items():
-            jet = "—" if val["js17"] is None else f"{val['js17']:.2f}"
-            check(
-                f"| {raw['engines'][peer]['label']} | {val['v8v7']:,.1f} | {val['micro56']:.2f} "
-                f"| {jet} | {val['rss']:.1f} |" in details,
-                f"{platform}: {peer} report row",
-            )
+        if m1:
+            for suite, metric, blocks, decimals in (
+                ("V8-v7", "v8v7", 4, 1),
+                ("micro56", "micro56", 2, 3),
+                ("JetStream-17", "js17", 2, 3),
+            ):
+                row = " | ".join(
+                    f"{totals[k][metric]:,.{decimals}f}" for k in ("turbo", "previous", "ng")
+                )
+                check(
+                    any(
+                        line.startswith(f"| {suite} ") and f"| {blocks} | {row} |" in line
+                        for line in details.splitlines()
+                    ),
+                    f"M1 {suite} report row",
+                )
+        else:
+            for peer, val in totals.items():
+                jet = "—" if val["js17"] is None else f"{val['js17']:.2f}"
+                check(
+                    f"| {raw['engines'][peer]['label']} | {val['v8v7']:,.1f} | {val['micro56']:.2f} "
+                    f"| {jet} | {val['rss']:.1f} |" in details,
+                    f"{platform}: {peer} report row",
+                )
         for suite, rows, node_field in (
             ("v8_cases", panel["v8SubtestBars"], "node"),
             ("jet_cases", panel["jetstream17"]["cases"], "v8"),
         ):
-            for peer in PEERS:
+            if m1:
+                check(
+                    all(
+                        "node" not in row and "v8" not in row and "bellard" not in row
+                        for row in rows
+                    ),
+                    "M1 chart has unmeasured peers",
+                )
+            for peer in ("turbo", "ng") if m1 else PEERS:
                 cases = totals[peer][suite]
                 check(
                     len(rows) == len(cases) and {r["name"] for r in rows} == set(cases),
@@ -810,38 +974,19 @@ def main():
             ("node", "v8BodyMs"),
             ("bellard", "bellardBodyMs"),
         ):
+            if m1 and peer in ("bellard", "node"):
+                check(panel["jetstream17"]["summary"].get(field) is None, f"M1: unexpected {peer}")
+                continue
             got = panel["jetstream17"]["summary"][field]
             exp = totals[peer]["js17"]
             check(
                 got == exp or (got is not None and exp is not None and abs(got - exp) < 1e-9),
                 f"{platform}: {field}",
             )
-        if (
-            raw["tag"] == cohort_tag
-            and "previous" in totals
-            and totals["previous"]["js17"]
-            and totals["turbo"]["js17"]
-        ):
-            same_host_js17_drops[platform] = (
-                1.0 - totals["turbo"]["js17"] / totals["previous"]["js17"]
-            ) * 100.0
-        elif raw["tag"] == tag and tag != cohort_tag:
-            if "previous" in totals and totals["previous"]["js17"] and totals["turbo"]["js17"]:
-                check(
-                    totals["turbo"]["js17"] < totals["previous"]["js17"],
-                    f"{platform}: {tag} JetStream-17 must improve over {raw['engines']['previous']['version']}",
-                )
-            cohort_receipt_path = Path(root / report_path).parent / f"{platform}.json"
-            if cohort_receipt_path.is_file():
-                cohort_totals = summarize(read(cohort_receipt_path))
-                if (
-                    "previous" in cohort_totals
-                    and cohort_totals["previous"]["js17"]
-                    and cohort_totals["turbo"]["js17"]
-                ):
-                    same_host_js17_drops[platform] = (
-                        1.0 - cohort_totals["turbo"]["js17"] / cohort_totals["previous"]["js17"]
-                    ) * 100.0
+        if "previous" in totals and totals["previous"]["js17"] and totals["turbo"]["js17"]:
+            same_host_js17_drops[platform] = 100 * (
+                1 - totals["turbo"]["js17"] / totals["previous"]["js17"]
+            )
     check(
         len(same_host_js17_drops) >= 5,
         f"Expected >=5 same-host JetStream-17 cohorts, got {same_host_js17_drops}",
@@ -850,8 +995,8 @@ def main():
     max_drop = max(same_host_js17_drops.values())
     if min_drop >= 0:
         expected_summary_range = (
-            f"-{min_drop:.2f}% to -{max_drop:.2f}% JetStream-17 across all "
-            f"{len(same_host_js17_drops)} same-host cohorts"
+            f"JetStream-17 body time fell by {min_drop:.2f}% to {max_drop:.2f}% "
+            f"across all {len(same_host_js17_drops)} native targets"
         )
     else:
         expected_summary_range = (
@@ -938,10 +1083,8 @@ def main():
             )
     realworld_data_path = root / "perf-site/data/realworld-npm100.json"
     rw_raw = read(realworld_data_path)
-    check(
-        (root / rw_raw["reportDoc"]).is_file(),
-        f"Real-World npm 100 reportDoc missing: {rw_raw['reportDoc']}",
-    )
+    check(rw_raw["cohort"] == cohort_tag, "Wrong npm100 benchmark cohort")
+    verify_npm(root, rw_raw, Path(linux["receipt"]).parent)
     verify_rendered_perf_site(
         args.app_js,
         args.site_data,

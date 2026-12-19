@@ -1,0 +1,221 @@
+{
+  "schema": 1,
+  "engines": {
+    "turbo": "turbo.3/qjs-wasm-turbo.wasm"
+  },
+  "binary_size": {
+    "turbo": {
+      "raw_bytes": 2104463,
+      "raw_kib": 2055.1,
+      "raw_sha256": "1f45f3ca4f2b9008320d8099a69e9d029926efb3df5eea365fb5f2f39b54147c",
+      "stripped_bytes": 1662090,
+      "stripped_kib": 1623.1,
+      "stripped_sha256": "0111b17e4251ee8c0705a0cd71375e8a500cd1826ed6cda8c6689332d657313d",
+      "code_kib": 1411.4,
+      "data_kib": 206.8,
+      "gzip9_bytes": 573719,
+      "gzip9_kib": 560.3,
+      "gzip9_sha256": "2146a584f9f4d728d90111c273200235bfd57667fe8c2b3e74e85f07d12f2861",
+      "opt_oz_bytes": 1518754,
+      "opt_oz_kib": 1483.2,
+      "opt_oz_sha256": "23176acf1725679bc4e7820c867a29029c40b717741bf5f191c5ef81eb533646",
+      "opt_oz_gzip9_bytes": 548496,
+      "opt_oz_gzip9_kib": 535.6,
+      "opt_oz_gzip9_sha256": "0bcf0477826e96ea4a9cb7a4c9fb457202e9970e131a92270f3cd8eb2a99ab8c",
+      "init_pages": 40,
+      "init_kib": 2560
+    }
+  },
+  "hot_loop_metrics": {
+    "release_cli_sha256": "1f45f3ca4f2b9008320d8099a69e9d029926efb3df5eea365fb5f2f39b54147c",
+    "wat_lines": 21604,
+    "stack_pointer_refs": 0,
+    "direct_calls": 193,
+    "indirect_calls": 1,
+    "call_instructions": 194
+  },
+  "runtimes": {
+    "wasmtime": {
+      "v8": {
+        "turbo": {
+          "median_score": 1056.0,
+          "runs": [
+            1056.0,
+            1056.0,
+            1062.0
+          ],
+          "cases": {
+            "Richards": 582.0,
+            "DeltaBlue": 624.0,
+            "Crypto": 591.0,
+            "RayTrace": 990.0,
+            "EarleyBoyer": 1710.0,
+            "RegExp": 1277.0,
+            "Splay": 3001.0,
+            "NavierStokes": 1148.0
+          }
+        }
+      },
+      "micro56": {
+        "turbo": {
+          "median_geomean_ns": 68.73,
+          "median_total_ns": 9511.3,
+          "runs": [
+            9498.2,
+            9511.3,
+            9578.4
+          ]
+        }
+      },
+      "jetstream11": {
+        "turbo": {
+          "geomean_ms": 184.25,
+          "cases": {
+            "Air": 64.43,
+            "Babylon": 116.4,
+            "cdjs": 633.82,
+            "FlightPlanner": 60.71,
+            "pdfjs": 391.16,
+            "typescript-octane": 3441.72,
+            "json-parse-inspector": 117.99,
+            "json-stringify-inspector": 28.59,
+            "lazy-collections": 125.29,
+            "js-tokens": 175.01,
+            "bigint-noble-ed25519": 289.02
+          }
+        }
+      }
+    },
+    "node": {
+      "v8": {
+        "turbo": {
+          "median_score": 1280.0,
+          "runs": [
+            1286.0,
+            1272.0,
+            1280.0
+          ],
+          "cases": {
+            "Richards": 754.0,
+            "DeltaBlue": 780.0,
+            "Crypto": 649.0,
+            "RayTrace": 1166.0,
+            "EarleyBoyer": 1984.0,
+            "RegExp": 1472.0,
+            "Splay": 3455.0,
+            "NavierStokes": 1572.0
+          }
+        }
+      },
+      "micro56": {
+        "turbo": {
+          "median_geomean_ns": 59.79,
+          "median_total_ns": 8406.0,
+          "runs": [
+            8437.8,
+            8367.6,
+            8406.0
+          ]
+        }
+      },
+      "jetstream11": {
+        "turbo": {
+          "geomean_ms": 166.09,
+          "cases": {
+            "Air": 76.19,
+            "Babylon": 108.16,
+            "cdjs": 539.58,
+            "FlightPlanner": 63.97,
+            "pdfjs": 350.07,
+            "typescript-octane": 3169.87,
+            "json-parse-inspector": 100.42,
+            "json-stringify-inspector": 21.4,
+            "lazy-collections": 105.03,
+            "js-tokens": 137.01,
+            "bigint-noble-ed25519": 271.81
+          }
+        }
+      }
+    }
+  },
+  "memory": {
+    "wasm_linear_peak_pages": {
+      "startup": {
+        "turbo": 42
+      },
+      "V8-v7": {
+        "turbo": 1524
+      },
+      "Air": {
+        "turbo": 80
+      },
+      "cdjs": {
+        "turbo": 73
+      },
+      "pdfjs": {
+        "turbo": 209
+      },
+      "typescript-octane": {
+        "turbo": 1163
+      },
+      "json-parse-inspector": {
+        "turbo": 1134
+      },
+      "bigint-noble-ed25519": {
+        "turbo": 110
+      }
+    },
+    "wasm_linear_peak_mib": {
+      "startup": {
+        "turbo": 2.62
+      },
+      "V8-v7": {
+        "turbo": 95.25
+      },
+      "Air": {
+        "turbo": 5.0
+      },
+      "cdjs": {
+        "turbo": 4.56
+      },
+      "pdfjs": {
+        "turbo": 13.06
+      },
+      "typescript-octane": {
+        "turbo": 72.69
+      },
+      "json-parse-inspector": {
+        "turbo": 70.88
+      },
+      "bigint-noble-ed25519": {
+        "turbo": 6.88
+      }
+    },
+    "wasmtime_peak_rss_mib": {
+      "startup": {
+        "turbo": 23.75
+      },
+      "V8-v7": {
+        "turbo": 113.16
+      },
+      "Air": {
+        "turbo": 23.5
+      },
+      "cdjs": {
+        "turbo": 23.88
+      },
+      "pdfjs": {
+        "turbo": 31.13
+      },
+      "typescript-octane": {
+        "turbo": 90.97
+      },
+      "json-parse-inspector": {
+        "turbo": 88.55
+      },
+      "bigint-noble-ed25519": {
+        "turbo": 24.96
+      }
+    }
+  }
+}

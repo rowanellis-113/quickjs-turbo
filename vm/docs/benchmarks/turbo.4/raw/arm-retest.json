@@ -1,0 +1,2156 @@
+{
+  "source": "faa017e4",
+  "baseline": "60cf9195",
+  "cpu": 1,
+  "started_utc": "2026-12-19T07:53:31.053287+00:00",
+  "sha256": {
+    "turbo": "b6750a0ade90a6240640ad66f104019a89bc5b6740485ad8deda114b87187e0f",
+    "previous": "9832877fbce025cc7fd9782c9bce0f0426cd62cabe8895d1b6656263cbb38da3",
+    "ng": "5b6b9e681a5178682d497c90231e272a289c16ebbaf0441793c8854c2285f55a",
+    "android": "df8affe7c6421737bf4a7dc6717fb4dc08eaa2306b2d576cac503da779439f49",
+    "android-prev": "dc13f05e9a38be25daeb4aaea9bdf4f1044726184aab14509fd7ccc51ee98927"
+  },
+  "clock": "os.cputime",
+  "script_sha256": "8745b6b1d616153ba1f0a19349ee37e6d83804af25062d0ee7451f6d6edaad6c",
+  "micro": [
+    {
+      "block": 1,
+      "engine": "turbo",
+      "values": {
+        "prop_delete": {
+          "n": 50000,
+          "ns": 92.55
+        },
+        "string_concat1": {
+          "n": 20000,
+          "ns": 155.3
+        },
+        "int_toString": {
+          "n": 10000,
+          "ns": 79.67
+        }
+      },
+      "elapsed_s": 2.3853257661685348,
+      "stdout": "                  TEST          N TIME (ns)  REF (ns) SCORE (%)\n           prop_delete      50000     92.55\n        string_concat1      20000    155.30\n          int_toString      10000     79.67\n                 total               327.52\n"
+    },
+    {
+      "block": 1,
+      "engine": "previous",
+      "values": {
+        "prop_delete": {
+          "n": 20000,
+          "ns": 102.25
+        },
+        "string_concat1": {
+          "n": 20000,
+          "ns": 155.3
+        },
+        "int_toString": {
+          "n": 10000,
+          "ns": 80.0
+        }
+      },
+      "elapsed_s": 1.6196140460669994,
+      "stdout": "                  TEST          N TIME (ns)  REF (ns) SCORE (%)\n           prop_delete      20000    102.25\n        string_concat1      20000    155.30\n          int_toString      10000     80.00\n                 total               337.55\n"
+    },
+    {
+      "block": 1,
+      "engine": "ng",
+      "values": {
+        "prop_delete": {
+          "n": 20000,
+          "ns": 74.9
+        },
+        "string_concat1": {
+          "n": 20000,
+          "ns": 164.0
+        },
+        "int_toString": {
+          "n": 10000,
+          "ns": 103.33
+        }
+      },
+      "elapsed_s": 1.9741717888973653,
+      "stdout": "                  TEST          N TIME (ns)  REF (ns) SCORE (%)\n           prop_delete      20000     74.90\n        string_concat1      20000    164.00\n          int_toString      10000    103.33\n                 total               342.23\n"
+    },
+    {
+      "block": 1,
+      "engine": "android",
+      "values": {
+        "prop_delete": {
+          "n": 50000,
+          "ns": 34.05
+        },
+        "string_concat1": {
+          "n": 20000,
+          "ns": 116.65
+        },
+        "int_toString": {
+          "n": 10000,
+          "ns": 77.5
+        }
+      },
+      "elapsed_s": 2.707131816074252,
+      "stdout": "                  TEST          N TIME (ns)  REF (ns) SCORE (%)\n           prop_delete      50000     34.05\n        string_concat1      20000    116.65\n          int_toString      10000     77.50\n                 total               228.20\n"
+    },
+    {
+      "block": 1,
+      "engine": "android-prev",
+      "values": {
+        "prop_delete": {
+          "n": 50000,
+          "ns": 34.2
+        },
+        "string_concat1": {
+          "n": 20000,
+          "ns": 152.45
+        },
+        "int_toString": {
+          "n": 10000,
+          "ns": 77.67
+        }
+      },
+      "elapsed_s": 2.702941166702658,
+      "stdout": "                  TEST          N TIME (ns)  REF (ns) SCORE (%)\n           prop_delete      50000     34.20\n        string_concat1      20000    152.45\n          int_toString      10000     77.67\n                 total               264.32\n"
+    },
+    {
+      "block": 2,
+      "engine": "android-prev",
+      "values": {
+        "prop_delete": {
+          "n": 50000,
+          "ns": 34.55
+        },
+        "string_concat1": {
+          "n": 20000,
+          "ns": 68.7
+        },
+        "int_toString": {
+          "n": 10000,
+          "ns": 77.33
+        }
+      },
+      "elapsed_s": 2.692964008077979,
+      "stdout": "                  TEST          N TIME (ns)  REF (ns) SCORE (%)\n           prop_delete      50000     34.55\n        string_concat1      20000     68.70\n          int_toString      10000     77.33\n                 total               180.58\n"
+    },
+    {
+      "block": 2,
+      "engine": "android",
+      "values": {
+        "prop_delete": {
+          "n": 50000,
+          "ns": 34.9
+        },
+        "string_concat1": {
+          "n": 20000,
+          "ns": 77.6
+        },
+        "int_toString": {
+          "n": 10000,
+          "ns": 77.67
+        }
+      },
+      "elapsed_s": 2.738275195006281,
+      "stdout": "                  TEST          N TIME (ns)  REF (ns) SCORE (%)\n           prop_delete      50000     34.90\n        string_concat1      20000     77.60\n          int_toString      10000     77.67\n                 total               190.17\n"
+    },
+    {
+      "block": 2,
+      "engine": "ng",
+      "values": {
+        "prop_delete": {
+          "n": 50000,
+          "ns": 72.9
+        },
+        "string_concat1": {
+          "n": 20000,
+          "ns": 164.25
+        },
+        "int_toString": {
+          "n": 10000,
+          "ns": 103.67
+        }
+      },
+      "elapsed_s": 2.902141278143972,
+      "stdout": "                  TEST          N TIME (ns)  REF (ns) SCORE (%)\n           prop_delete      50000     72.90\n        string_concat1      20000    164.25\n          int_toString      10000    103.67\n                 total               340.82\n"
+    },
+    {
+      "block": 2,
+      "engine": "previous",
+      "values": {
+        "prop_delete": {
+          "n": 50000,
+          "ns": 98.0
+        },
+        "string_concat1": {
+          "n": 20000,
+          "ns": 158.15
+        },
+        "int_toString": {
+          "n": 10000,
+          "ns": 80.0
+        }
+      },
+      "elapsed_s": 2.4266227297484875,
+      "stdout": "                  TEST          N TIME (ns)  REF (ns) SCORE (%)\n           prop_delete      50000     98.00\n        string_concat1      20000    158.15\n          int_toString      10000     80.00\n                 total               336.15\n"
+    },
+    {
+      "block": 2,
+      "engine": "turbo",
+      "values": {
+        "prop_delete": {
+          "n": 50000,
+          "ns": 43.85
+        },
+        "string_concat1": {
+          "n": 20000,
+          "ns": 156.0
+        },
+        "int_toString": {
+          "n": 10000,
+          "ns": 80.0
+        }
+      },
+      "elapsed_s": 2.380349932704121,
+      "stdout": "                  TEST          N TIME (ns)  REF (ns) SCORE (%)\n           prop_delete      50000     43.85\n        string_concat1      20000    156.00\n          int_toString      10000     80.00\n                 total               279.85\n"
+    },
+    {
+      "block": 3,
+      "engine": "turbo",
+      "values": {
+        "prop_delete": {
+          "n": 20000,
+          "ns": 107.4
+        },
+        "string_concat1": {
+          "n": 20000,
+          "ns": 155.15
+        },
+        "int_toString": {
+          "n": 10000,
+          "ns": 79.67
+        }
+      },
+      "elapsed_s": 1.6368635720573366,
+      "stdout": "                  TEST          N TIME (ns)  REF (ns) SCORE (%)\n           prop_delete      20000    107.40\n        string_concat1      20000    155.15\n          int_toString      10000     79.67\n                 total               342.22\n"
+    },
+    {
+      "block": 3,
+      "engine": "previous",
+      "values": {
+        "prop_delete": {
+          "n": 20000,
+          "ns": 124.6
+        },
+        "string_concat1": {
+          "n": 20000,
+          "ns": 154.25
+        },
+        "int_toString": {
+          "n": 10000,
+          "ns": 79.83
+        }
+      },
+      "elapsed_s": 1.637636583764106,
+      "stdout": "                  TEST          N TIME (ns)  REF (ns) SCORE (%)\n           prop_delete      20000    124.60\n        string_concat1      20000    154.25\n          int_toString      10000     79.83\n                 total               358.68\n"
+    },
+    {
+      "block": 3,
+      "engine": "ng",
+      "values": {
+        "prop_delete": {
+          "n": 50000,
+          "ns": 81.65
+        },
+        "string_concat1": {
+          "n": 20000,
+          "ns": 124.75
+        },
+        "int_toString": {
+          "n": 10000,
+          "ns": 103.5
+        }
+      },
+      "elapsed_s": 2.937162145972252,
+      "stdout": "                  TEST          N TIME (ns)  REF (ns) SCORE (%)\n           prop_delete      50000     81.65\n        string_concat1      20000    124.75\n          int_toString      10000    103.50\n                 total               309.90\n"
+    },
+    {
+      "block": 3,
+      "engine": "android",
+      "values": {
+        "prop_delete": {
+          "n": 50000,
+          "ns": 29.2
+        },
+        "string_concat1": {
+          "n": 20000,
+          "ns": 154.7
+        },
+        "int_toString": {
+          "n": 10000,
+          "ns": 77.67
+        }
+      },
+      "elapsed_s": 2.708667011000216,
+      "stdout": "                  TEST          N TIME (ns)  REF (ns) SCORE (%)\n           prop_delete      50000     29.20\n        string_concat1      20000    154.70\n          int_toString      10000     77.67\n                 total               261.57\n"
+    },
+    {
+      "block": 3,
+      "engine": "android-prev",
+      "values": {
+        "prop_delete": {
+          "n": 50000,
+          "ns": 22.15
+        },
+        "string_concat1": {
+          "n": 20000,
+          "ns": 161.65
+        },
+        "int_toString": {
+          "n": 10000,
+          "ns": 77.67
+        }
+      },
+      "elapsed_s": 2.7298130840063095,
+      "stdout": "                  TEST          N TIME (ns)  REF (ns) SCORE (%)\n           prop_delete      50000     22.15\n        string_concat1      20000    161.65\n          int_toString      10000     77.67\n                 total               261.47\n"
+    },
+    {
+      "block": 4,
+      "engine": "android-prev",
+      "values": {
+        "prop_delete": {
+          "n": 50000,
+          "ns": 67.0
+        },
+        "string_concat1": {
+          "n": 20000,
+          "ns": 120.05
+        },
+        "int_toString": {
+          "n": 10000,
+          "ns": 77.67
+        }
+      },
+      "elapsed_s": 2.71518066059798,
+      "stdout": "                  TEST          N TIME (ns)  REF (ns) SCORE (%)\n           prop_delete      50000     67.00\n        string_concat1      20000    120.05\n          int_toString      10000     77.67\n                 total               264.72\n"
+    },
+    {
+      "block": 4,
+      "engine": "android",
+      "values": {
+        "prop_delete": {
+          "n": 50000,
+          "ns": 36.3
+        },
+        "string_concat1": {
+          "n": 20000,
+          "ns": 156.1
+        },
+        "int_toString": {
+          "n": 10000,
+          "ns": 77.5
+        }
+      },
+      "elapsed_s": 2.7252077907323837,
+      "stdout": "                  TEST          N TIME (ns)  REF (ns) SCORE (%)\n           prop_delete      50000     36.30\n        string_concat1      20000    156.10\n          int_toString      10000     77.50\n                 total               269.90\n"
+    },
+    {
+      "block": 4,
+      "engine": "ng",
+      "values": {
+        "prop_delete": {
+          "n": 20000,
+          "ns": 127.15
+        },
+        "string_concat1": {
+          "n": 20000,
+          "ns": 116.6
+        },
+        "int_toString": {
+          "n": 10000,
+          "ns": 103.5
+        }
+      },
+      "elapsed_s": 1.9501701756380498,
+      "stdout": "                  TEST          N TIME (ns)  REF (ns) SCORE (%)\n           prop_delete      20000    127.15\n        string_concat1      20000    116.60\n          int_toString      10000    103.50\n                 total               347.25\n"
+    },
+    {
+      "block": 4,
+      "engine": "previous",
+      "values": {
+        "prop_delete": {
+          "n": 50000,
+          "ns": 86.2
+        },
+        "string_concat1": {
+          "n": 20000,
+          "ns": 156.0
+        },
+        "int_toString": {
+          "n": 10000,
+          "ns": 79.67
+        }
+      },
+      "elapsed_s": 2.381262455135584,
+      "stdout": "                  TEST          N TIME (ns)  REF (ns) SCORE (%)\n           prop_delete      50000     86.20\n        string_concat1      20000    156.00\n          int_toString      10000     79.67\n                 total               321.87\n"
+    },
+    {
+      "block": 4,
+      "engine": "turbo",
+      "values": {
+        "prop_delete": {
+          "n": 50000,
+          "ns": 93.75
+        },
+        "string_concat1": {
+          "n": 20000,
+          "ns": 155.05
+        },
+        "int_toString": {
+          "n": 10000,
+          "ns": 79.67
+        }
+      },
+      "elapsed_s": 2.4010235173627734,
+      "stdout": "                  TEST          N TIME (ns)  REF (ns) SCORE (%)\n           prop_delete      50000     93.75\n        string_concat1      20000    155.05\n          int_toString      10000     79.67\n                 total               328.47\n"
+    },
+    {
+      "block": 5,
+      "engine": "turbo",
+      "values": {
+        "prop_delete": {
+          "n": 20000,
+          "ns": 125.8
+        },
+        "string_concat1": {
+          "n": 20000,
+          "ns": 155.5
+        },
+        "int_toString": {
+          "n": 10000,
+          "ns": 79.67
+        }
+      },
+      "elapsed_s": 1.627463701646775,
+      "stdout": "                  TEST          N TIME (ns)  REF (ns) SCORE (%)\n           prop_delete      20000    125.80\n        string_concat1      20000    155.50\n          int_toString      10000     79.67\n                 total               360.97\n"
+    },
+    {
+      "block": 5,
+      "engine": "previous",
+      "values": {
+        "prop_delete": {
+          "n": 50000,
+          "ns": 89.0
+        },
+        "string_concat1": {
+          "n": 20000,
+          "ns": 158.1
+        },
+        "int_toString": {
+          "n": 20000,
+          "ns": 49.5
+        }
+      },
+      "elapsed_s": 2.892017923761159,
+      "stdout": "                  TEST          N TIME (ns)  REF (ns) SCORE (%)\n           prop_delete      50000     89.00\n        string_concat1      20000    158.10\n          int_toString      20000     49.50\n                 total               296.60\n"
+    },
+    {
+      "block": 5,
+      "engine": "ng",
+      "values": {
+        "prop_delete": {
+          "n": 20000,
+          "ns": 160.0
+        },
+        "string_concat1": {
+          "n": 20000,
+          "ns": 164.05
+        },
+        "int_toString": {
+          "n": 10000,
+          "ns": 104.5
+        }
+      },
+      "elapsed_s": 1.9294575620442629,
+      "stdout": "                  TEST          N TIME (ns)  REF (ns) SCORE (%)\n           prop_delete      20000    160.00\n        string_concat1      20000    164.05\n          int_toString      10000    104.50\n                 total               428.55\n"
+    },
+    {
+      "block": 5,
+      "engine": "android",
+      "values": {
+        "prop_delete": {
+          "n": 50000,
+          "ns": 35.8
+        },
+        "string_concat1": {
+          "n": 20000,
+          "ns": 156.7
+        },
+        "int_toString": {
+          "n": 10000,
+          "ns": 77.67
+        }
+      },
+      "elapsed_s": 2.7277047159150243,
+      "stdout": "                  TEST          N TIME (ns)  REF (ns) SCORE (%)\n           prop_delete      50000     35.80\n        string_concat1      20000    156.70\n          int_toString      10000     77.67\n                 total               270.17\n"
+    },
+    {
+      "block": 5,
+      "engine": "android-prev",
+      "values": {
+        "prop_delete": {
+          "n": 50000,
+          "ns": 36.35
+        },
+        "string_concat1": {
+          "n": 20000,
+          "ns": 70.9
+        },
+        "int_toString": {
+          "n": 10000,
+          "ns": 77.67
+        }
+      },
+      "elapsed_s": 2.731686337850988,
+      "stdout": "                  TEST          N TIME (ns)  REF (ns) SCORE (%)\n           prop_delete      50000     36.35\n        string_concat1      20000     70.90\n          int_toString      10000     77.67\n                 total               184.92\n"
+    },
+    {
+      "block": 6,
+      "engine": "android-prev",
+      "values": {
+        "prop_delete": {
+          "n": 50000,
+          "ns": 25.75
+        },
+        "string_concat1": {
+          "n": 20000,
+          "ns": 157.6
+        },
+        "int_toString": {
+          "n": 10000,
+          "ns": 77.67
+        }
+      },
+      "elapsed_s": 2.7389781181700528,
+      "stdout": "                  TEST          N TIME (ns)  REF (ns) SCORE (%)\n           prop_delete      50000     25.75\n        string_concat1      20000    157.60\n          int_toString      10000     77.67\n                 total               261.02\n"
+    },
+    {
+      "block": 6,
+      "engine": "android",
+      "values": {
+        "prop_delete": {
+          "n": 50000,
+          "ns": 34.6
+        },
+        "string_concat1": {
+          "n": 20000,
+          "ns": 159.75
+        },
+        "int_toString": {
+          "n": 10000,
+          "ns": 27.8
+        }
+      },
+      "elapsed_s": 2.7389542502351105,
+      "stdout": "                  TEST          N TIME (ns)  REF (ns) SCORE (%)\n           prop_delete      50000     34.60\n        string_concat1      20000    159.75\n          int_toString      10000     27.80\n                 total               222.15\n"
+    },
+    {
+      "block": 6,
+      "engine": "ng",
+      "values": {
+        "prop_delete": {
+          "n": 20000,
+          "ns": 160.6
+        },
+        "string_concat1": {
+          "n": 20000,
+          "ns": 163.35
+        },
+        "int_toString": {
+          "n": 10000,
+          "ns": 103.27
+        }
+      },
+      "elapsed_s": 1.952196427155286,
+      "stdout": "                  TEST          N TIME (ns)  REF (ns) SCORE (%)\n           prop_delete      20000    160.60\n        string_concat1      20000    163.35\n          int_toString      10000    103.27\n                 total               427.22\n"
+    },
+    {
+      "block": 6,
+      "engine": "previous",
+      "values": {
+        "prop_delete": {
+          "n": 50000,
+          "ns": 37.9
+        },
+        "string_concat1": {
+          "n": 20000,
+          "ns": 158.7
+        },
+        "int_toString": {
+          "n": 10000,
+          "ns": 79.83
+        }
+      },
+      "elapsed_s": 2.432202639989555,
+      "stdout": "                  TEST          N TIME (ns)  REF (ns) SCORE (%)\n           prop_delete      50000     37.90\n        string_concat1      20000    158.70\n          int_toString      10000     79.83\n                 total               276.43\n"
+    },
+    {
+      "block": 6,
+      "engine": "turbo",
+      "values": {
+        "prop_delete": {
+          "n": 50000,
+          "ns": 90.7
+        },
+        "string_concat1": {
+          "n": 20000,
+          "ns": 159.5
+        },
+        "int_toString": {
+          "n": 10000,
+          "ns": 80.0
+        }
+      },
+      "elapsed_s": 2.417930487077683,
+      "stdout": "                  TEST          N TIME (ns)  REF (ns) SCORE (%)\n           prop_delete      50000     90.70\n        string_concat1      20000    159.50\n          int_toString      10000     80.00\n                 total               330.20\n"
+    },
+    {
+      "block": 7,
+      "engine": "turbo",
+      "values": {
+        "prop_delete": {
+          "n": 50000,
+          "ns": 35.2
+        },
+        "string_concat1": {
+          "n": 20000,
+          "ns": 156.85
+        },
+        "int_toString": {
+          "n": 10000,
+          "ns": 79.83
+        }
+      },
+      "elapsed_s": 2.4077534079551697,
+      "stdout": "                  TEST          N TIME (ns)  REF (ns) SCORE (%)\n           prop_delete      50000     35.20\n        string_concat1      20000    156.85\n          int_toString      10000     79.83\n                 total               271.88\n"
+    },
+    {
+      "block": 7,
+      "engine": "previous",
+      "values": {
+        "prop_delete": {
+          "n": 50000,
+          "ns": 34.8
+        },
+        "string_concat1": {
+          "n": 20000,
+          "ns": 112.35
+        },
+        "int_toString": {
+          "n": 10000,
+          "ns": 80.0
+        }
+      },
+      "elapsed_s": 2.4067144081927836,
+      "stdout": "                  TEST          N TIME (ns)  REF (ns) SCORE (%)\n           prop_delete      50000     34.80\n        string_concat1      20000    112.35\n          int_toString      10000     80.00\n                 total               227.15\n"
+    },
+    {
+      "block": 7,
+      "engine": "ng",
+      "values": {
+        "prop_delete": {
+          "n": 50000,
+          "ns": 81.35
+        },
+        "string_concat1": {
+          "n": 20000,
+          "ns": 164.1
+        },
+        "int_toString": {
+          "n": 10000,
+          "ns": 103.33
+        }
+      },
+      "elapsed_s": 2.921005800832063,
+      "stdout": "                  TEST          N TIME (ns)  REF (ns) SCORE (%)\n           prop_delete      50000     81.35\n        string_concat1      20000    164.10\n          int_toString      10000    103.33\n                 total               348.78\n"
+    },
+    {
+      "block": 7,
+      "engine": "android",
+      "values": {
+        "prop_delete": {
+          "n": 50000,
+          "ns": 37.3
+        },
+        "string_concat1": {
+          "n": 20000,
+          "ns": 158.15
+        },
+        "int_toString": {
+          "n": 10000,
+          "ns": 77.57
+        }
+      },
+      "elapsed_s": 2.7248071040958166,
+      "stdout": "                  TEST          N TIME (ns)  REF (ns) SCORE (%)\n           prop_delete      50000     37.30\n        string_concat1      20000    158.15\n          int_toString      10000     77.57\n                 total               273.02\n"
+    },
+    {
+      "block": 7,
+      "engine": "android-prev",
+      "values": {
+        "prop_delete": {
+          "n": 50000,
+          "ns": 81.96
+        },
+        "string_concat1": {
+          "n": 20000,
+          "ns": 156.1
+        },
+        "int_toString": {
+          "n": 10000,
+          "ns": 79.0
+        }
+      },
+      "elapsed_s": 2.735167014412582,
+      "stdout": "                  TEST          N TIME (ns)  REF (ns) SCORE (%)\n           prop_delete      50000     81.96\n        string_concat1      20000    156.10\n          int_toString      10000     79.00\n                 total               317.06\n"
+    },
+    {
+      "block": 8,
+      "engine": "android-prev",
+      "values": {
+        "prop_delete": {
+          "n": 50000,
+          "ns": 36.15
+        },
+        "string_concat1": {
+          "n": 20000,
+          "ns": 156.2
+        },
+        "int_toString": {
+          "n": 10000,
+          "ns": 77.83
+        }
+      },
+      "elapsed_s": 2.756116862408817,
+      "stdout": "                  TEST          N TIME (ns)  REF (ns) SCORE (%)\n           prop_delete      50000     36.15\n        string_concat1      20000    156.20\n          int_toString      10000     77.83\n                 total               270.18\n"
+    },
+    {
+      "block": 8,
+      "engine": "android",
+      "values": {
+        "prop_delete": {
+          "n": 50000,
+          "ns": 62.98
+        },
+        "string_concat1": {
+          "n": 20000,
+          "ns": 158.0
+        },
+        "int_toString": {
+          "n": 10000,
+          "ns": 77.33
+        }
+      },
+      "elapsed_s": 2.8056877101771533,
+      "stdout": "                  TEST          N TIME (ns)  REF (ns) SCORE (%)\n           prop_delete      50000     62.98\n        string_concat1      20000    158.00\n          int_toString      10000     77.33\n                 total               298.31\n"
+    },
+    {
+      "block": 8,
+      "engine": "ng",
+      "values": {
+        "prop_delete": {
+          "n": 20000,
+          "ns": 134.7
+        },
+        "string_concat1": {
+          "n": 20000,
+          "ns": 163.8
+        },
+        "int_toString": {
+          "n": 10000,
+          "ns": 103.33
+        }
+      },
+      "elapsed_s": 1.9606308918446302,
+      "stdout": "                  TEST          N TIME (ns)  REF (ns) SCORE (%)\n           prop_delete      20000    134.70\n        string_concat1      20000    163.80\n          int_toString      10000    103.33\n                 total               401.83\n"
+    },
+    {
+      "block": 8,
+      "engine": "previous",
+      "values": {
+        "prop_delete": {
+          "n": 50000,
+          "ns": 44.55
+        },
+        "string_concat1": {
+          "n": 20000,
+          "ns": 156.8
+        },
+        "int_toString": {
+          "n": 10000,
+          "ns": 80.0
+        }
+      },
+      "elapsed_s": 2.4114953307434916,
+      "stdout": "                  TEST          N TIME (ns)  REF (ns) SCORE (%)\n           prop_delete      50000     44.55\n        string_concat1      20000    156.80\n          int_toString      10000     80.00\n                 total               281.35\n"
+    },
+    {
+      "block": 8,
+      "engine": "turbo",
+      "values": {
+        "prop_delete": {
+          "n": 20000,
+          "ns": 112.4
+        },
+        "string_concat1": {
+          "n": 20000,
+          "ns": 155.4
+        },
+        "int_toString": {
+          "n": 10000,
+          "ns": 79.67
+        }
+      },
+      "elapsed_s": 1.6325782854110003,
+      "stdout": "                  TEST          N TIME (ns)  REF (ns) SCORE (%)\n           prop_delete      20000    112.40\n        string_concat1      20000    155.40\n          int_toString      10000     79.67\n                 total               347.47\n"
+    },
+    {
+      "block": 9,
+      "engine": "turbo",
+      "values": {
+        "prop_delete": {
+          "n": 20000,
+          "ns": 35.4
+        },
+        "string_concat1": {
+          "n": 20000,
+          "ns": 155.1
+        },
+        "int_toString": {
+          "n": 10000,
+          "ns": 79.67
+        }
+      },
+      "elapsed_s": 1.610114835202694,
+      "stdout": "                  TEST          N TIME (ns)  REF (ns) SCORE (%)\n           prop_delete      20000     35.40\n        string_concat1      20000    155.10\n          int_toString      10000     79.67\n                 total               270.17\n"
+    },
+    {
+      "block": 9,
+      "engine": "previous",
+      "values": {
+        "prop_delete": {
+          "n": 20000,
+          "ns": 122.4
+        },
+        "string_concat1": {
+          "n": 20000,
+          "ns": 154.85
+        },
+        "int_toString": {
+          "n": 10000,
+          "ns": 80.0
+        }
+      },
+      "elapsed_s": 1.6308998498134315,
+      "stdout": "                  TEST          N TIME (ns)  REF (ns) SCORE (%)\n           prop_delete      20000    122.40\n        string_concat1      20000    154.85\n          int_toString      10000     80.00\n                 total               357.25\n"
+    },
+    {
+      "block": 9,
+      "engine": "ng",
+      "values": {
+        "prop_delete": {
+          "n": 20000,
+          "ns": 116.2
+        },
+        "string_concat1": {
+          "n": 20000,
+          "ns": 163.45
+        },
+        "int_toString": {
+          "n": 10000,
+          "ns": 103.33
+        }
+      },
+      "elapsed_s": 1.9877189910039306,
+      "stdout": "                  TEST          N TIME (ns)  REF (ns) SCORE (%)\n           prop_delete      20000    116.20\n        string_concat1      20000    163.45\n          int_toString      10000    103.33\n                 total               382.98\n"
+    },
+    {
+      "block": 9,
+      "engine": "android",
+      "values": {
+        "prop_delete": {
+          "n": 50000,
+          "ns": 21.75
+        },
+        "string_concat1": {
+          "n": 20000,
+          "ns": 85.0
+        },
+        "int_toString": {
+          "n": 10000,
+          "ns": 76.67
+        }
+      },
+      "elapsed_s": 2.722050960175693,
+      "stdout": "                  TEST          N TIME (ns)  REF (ns) SCORE (%)\n           prop_delete      50000     21.75\n        string_concat1      20000     85.00\n          int_toString      10000     76.67\n                 total               183.42\n"
+    },
+    {
+      "block": 9,
+      "engine": "android-prev",
+      "values": {
+        "prop_delete": {
+          "n": 50000,
+          "ns": 37.75
+        },
+        "string_concat1": {
+          "n": 20000,
+          "ns": 119.5
+        },
+        "int_toString": {
+          "n": 10000,
+          "ns": 79.0
+        }
+      },
+      "elapsed_s": 2.766380830667913,
+      "stdout": "                  TEST          N TIME (ns)  REF (ns) SCORE (%)\n           prop_delete      50000     37.75\n        string_concat1      20000    119.50\n          int_toString      10000     79.00\n                 total               236.25\n"
+    },
+    {
+      "block": 10,
+      "engine": "android-prev",
+      "values": {
+        "prop_delete": {
+          "n": 50000,
+          "ns": 30.05
+        },
+        "string_concat1": {
+          "n": 20000,
+          "ns": 151.5
+        },
+        "int_toString": {
+          "n": 10000,
+          "ns": 77.33
+        }
+      },
+      "elapsed_s": 2.7196745136752725,
+      "stdout": "                  TEST          N TIME (ns)  REF (ns) SCORE (%)\n           prop_delete      50000     30.05\n        string_concat1      20000    151.50\n          int_toString      10000     77.33\n                 total               258.88\n"
+    },
+    {
+      "block": 10,
+      "engine": "android",
+      "values": {
+        "prop_delete": {
+          "n": 50000,
+          "ns": 87.16
+        },
+        "string_concat1": {
+          "n": 20000,
+          "ns": 152.85
+        },
+        "int_toString": {
+          "n": 10000,
+          "ns": 77.33
+        }
+      },
+      "elapsed_s": 2.7125778729096055,
+      "stdout": "                  TEST          N TIME (ns)  REF (ns) SCORE (%)\n           prop_delete      50000     87.16\n        string_concat1      20000    152.85\n          int_toString      10000     77.33\n                 total               317.34\n"
+    },
+    {
+      "block": 10,
+      "engine": "ng",
+      "values": {
+        "prop_delete": {
+          "n": 20000,
+          "ns": 81.9
+        },
+        "string_concat1": {
+          "n": 20000,
+          "ns": 164.0
+        },
+        "int_toString": {
+          "n": 10000,
+          "ns": 73.3
+        }
+      },
+      "elapsed_s": 1.9486081511713564,
+      "stdout": "                  TEST          N TIME (ns)  REF (ns) SCORE (%)\n           prop_delete      20000     81.90\n        string_concat1      20000    164.00\n          int_toString      10000     73.30\n                 total               319.20\n"
+    },
+    {
+      "block": 10,
+      "engine": "previous",
+      "values": {
+        "prop_delete": {
+          "n": 50000,
+          "ns": 86.85
+        },
+        "string_concat1": {
+          "n": 20000,
+          "ns": 157.8
+        },
+        "int_toString": {
+          "n": 10000,
+          "ns": 79.67
+        }
+      },
+      "elapsed_s": 2.416469565127045,
+      "stdout": "                  TEST          N TIME (ns)  REF (ns) SCORE (%)\n           prop_delete      50000     86.85\n        string_concat1      20000    157.80\n          int_toString      10000     79.67\n                 total               324.32\n"
+    },
+    {
+      "block": 10,
+      "engine": "turbo",
+      "values": {
+        "prop_delete": {
+          "n": 50000,
+          "ns": 47.3
+        },
+        "string_concat1": {
+          "n": 20000,
+          "ns": 62.8
+        },
+        "int_toString": {
+          "n": 10000,
+          "ns": 80.07
+        }
+      },
+      "elapsed_s": 2.4065799661912024,
+      "stdout": "                  TEST          N TIME (ns)  REF (ns) SCORE (%)\n           prop_delete      50000     47.30\n        string_concat1      20000     62.80\n          int_toString      10000     80.07\n                 total               190.17\n"
+    },
+    {
+      "block": 11,
+      "engine": "turbo",
+      "values": {
+        "prop_delete": {
+          "n": 50000,
+          "ns": 92.56
+        },
+        "string_concat1": {
+          "n": 20000,
+          "ns": 113.3
+        },
+        "int_toString": {
+          "n": 10000,
+          "ns": 79.67
+        }
+      },
+      "elapsed_s": 2.4084755098447204,
+      "stdout": "                  TEST          N TIME (ns)  REF (ns) SCORE (%)\n           prop_delete      50000     92.56\n        string_concat1      20000    113.30\n          int_toString      10000     79.67\n                 total               285.53\n"
+    },
+    {
+      "block": 11,
+      "engine": "previous",
+      "values": {
+        "prop_delete": {
+          "n": 50000,
+          "ns": 40.3
+        },
+        "string_concat1": {
+          "n": 20000,
+          "ns": 66.2
+        },
+        "int_toString": {
+          "n": 20000,
+          "ns": 48.8
+        }
+      },
+      "elapsed_s": 2.8813850870355964,
+      "stdout": "                  TEST          N TIME (ns)  REF (ns) SCORE (%)\n           prop_delete      50000     40.30\n        string_concat1      20000     66.20\n          int_toString      20000     48.80\n                 total               155.30\n"
+    },
+    {
+      "block": 11,
+      "engine": "ng",
+      "values": {
+        "prop_delete": {
+          "n": 20000,
+          "ns": 127.75
+        },
+        "string_concat1": {
+          "n": 20000,
+          "ns": 164.2
+        },
+        "int_toString": {
+          "n": 10000,
+          "ns": 103.67
+        }
+      },
+      "elapsed_s": 1.941314126830548,
+      "stdout": "                  TEST          N TIME (ns)  REF (ns) SCORE (%)\n           prop_delete      20000    127.75\n        string_concat1      20000    164.20\n          int_toString      10000    103.67\n                 total               395.62\n"
+    },
+    {
+      "block": 11,
+      "engine": "android",
+      "values": {
+        "prop_delete": {
+          "n": 50000,
+          "ns": 34.7
+        },
+        "string_concat1": {
+          "n": 20000,
+          "ns": 153.35
+        },
+        "int_toString": {
+          "n": 10000,
+          "ns": 77.0
+        }
+      },
+      "elapsed_s": 2.717524806037545,
+      "stdout": "                  TEST          N TIME (ns)  REF (ns) SCORE (%)\n           prop_delete      50000     34.70\n        string_concat1      20000    153.35\n          int_toString      10000     77.00\n                 total               265.05\n"
+    },
+    {
+      "block": 11,
+      "engine": "android-prev",
+      "values": {
+        "prop_delete": {
+          "n": 50000,
+          "ns": 87.04
+        },
+        "string_concat1": {
+          "n": 20000,
+          "ns": 151.55
+        },
+        "int_toString": {
+          "n": 10000,
+          "ns": 26.07
+        }
+      },
+      "elapsed_s": 2.7448420552536845,
+      "stdout": "                  TEST          N TIME (ns)  REF (ns) SCORE (%)\n           prop_delete      50000     87.04\n        string_concat1      20000    151.55\n          int_toString      10000     26.07\n                 total               264.66\n"
+    },
+    {
+      "block": 12,
+      "engine": "android-prev",
+      "values": {
+        "prop_delete": {
+          "n": 50000,
+          "ns": 23.75
+        },
+        "string_concat1": {
+          "n": 20000,
+          "ns": 127.8
+        },
+        "int_toString": {
+          "n": 10000,
+          "ns": 77.67
+        }
+      },
+      "elapsed_s": 2.767242244910449,
+      "stdout": "                  TEST          N TIME (ns)  REF (ns) SCORE (%)\n           prop_delete      50000     23.75\n        string_concat1      20000    127.80\n          int_toString      10000     77.67\n                 total               229.22\n"
+    },
+    {
+      "block": 12,
+      "engine": "android",
+      "values": {
+        "prop_delete": {
+          "n": 50000,
+          "ns": 25.4
+        },
+        "string_concat1": {
+          "n": 20000,
+          "ns": 156.8
+        },
+        "int_toString": {
+          "n": 10000,
+          "ns": 77.17
+        }
+      },
+      "elapsed_s": 2.7717292117886245,
+      "stdout": "                  TEST          N TIME (ns)  REF (ns) SCORE (%)\n           prop_delete      50000     25.40\n        string_concat1      20000    156.80\n          int_toString      10000     77.17\n                 total               259.37\n"
+    },
+    {
+      "block": 12,
+      "engine": "ng",
+      "values": {
+        "prop_delete": {
+          "n": 50000,
+          "ns": 83.45
+        },
+        "string_concat1": {
+          "n": 20000,
+          "ns": 164.0
+        },
+        "int_toString": {
+          "n": 10000,
+          "ns": 72.67
+        }
+      },
+      "elapsed_s": 2.9338387358002365,
+      "stdout": "                  TEST          N TIME (ns)  REF (ns) SCORE (%)\n           prop_delete      50000     83.45\n        string_concat1      20000    164.00\n          int_toString      10000     72.67\n                 total               320.12\n"
+    },
+    {
+      "block": 12,
+      "engine": "previous",
+      "values": {
+        "prop_delete": {
+          "n": 20000,
+          "ns": 124.6
+        },
+        "string_concat1": {
+          "n": 20000,
+          "ns": 154.3
+        },
+        "int_toString": {
+          "n": 10000,
+          "ns": 79.83
+        }
+      },
+      "elapsed_s": 1.620028791949153,
+      "stdout": "                  TEST          N TIME (ns)  REF (ns) SCORE (%)\n           prop_delete      20000    124.60\n        string_concat1      20000    154.30\n          int_toString      10000     79.83\n                 total               358.73\n"
+    },
+    {
+      "block": 12,
+      "engine": "turbo",
+      "values": {
+        "prop_delete": {
+          "n": 20000,
+          "ns": 122.2
+        },
+        "string_concat1": {
+          "n": 20000,
+          "ns": 156.2
+        },
+        "int_toString": {
+          "n": 10000,
+          "ns": 80.0
+        }
+      },
+      "elapsed_s": 1.6399419750086963,
+      "stdout": "                  TEST          N TIME (ns)  REF (ns) SCORE (%)\n           prop_delete      20000    122.20\n        string_concat1      20000    156.20\n          int_toString      10000     80.00\n                 total               358.40\n"
+    }
+  ],
+  "air": [
+    {
+      "block": 1,
+      "engine": "turbo",
+      "body_ms": [
+        61.48699998855591,
+        61.604000091552734
+      ],
+      "elapsed_s": 0.28824808495119214,
+      "payload": {
+        "name": "Air",
+        "phase": "bench",
+        "load_ms": 29.493000030517578,
+        "init_ms": 0.034999847412109375,
+        "cold": {
+          "body_ms": 62.801000118255615,
+          "prepare_ms": 0.0030002593994140625
+        },
+        "warmup": {
+          "body_ms": 62.29300022125244,
+          "prepare_ms": 0.0019998550415039062
+        },
+        "samples": [
+          {
+            "body_ms": 61.48699998855591,
+            "prepare_ms": 0.0009999275207519531
+          },
+          {
+            "body_ms": 61.604000091552734,
+            "prepare_ms": 0.0019998550415039062
+          }
+        ],
+        "warm_elapsed_ms": 123.12400007247925,
+        "checks": {
+          "native_assertions_completed": true
+        },
+        "upstream_validation_present": false,
+        "supplemental_validation_completed": true
+      }
+    },
+    {
+      "block": 1,
+      "engine": "previous",
+      "body_ms": [
+        62.73699998855591,
+        62.34100008010864
+      ],
+      "elapsed_s": 0.2936964347027242,
+      "payload": {
+        "name": "Air",
+        "phase": "bench",
+        "load_ms": 29.56100034713745,
+        "init_ms": 0.03399991989135742,
+        "cold": {
+          "body_ms": 64.79699993133545,
+          "prepare_ms": 0.0029997825622558594
+        },
+        "warmup": {
+          "body_ms": 63.758999824523926,
+          "prepare_ms": 0.0020003318786621094
+        },
+        "samples": [
+          {
+            "body_ms": 62.73699998855591,
+            "prepare_ms": 0.0019998550415039062
+          },
+          {
+            "body_ms": 62.34100008010864,
+            "prepare_ms": 0.0009999275207519531
+          }
+        ],
+        "warm_elapsed_ms": 125.1080002784729,
+        "checks": {
+          "native_assertions_completed": true
+        },
+        "upstream_validation_present": false,
+        "supplemental_validation_completed": true
+      }
+    },
+    {
+      "block": 1,
+      "engine": "ng",
+      "body_ms": [
+        96.65199995040894,
+        96.07299995422363
+      ],
+      "elapsed_s": 0.42195087391883135,
+      "payload": {
+        "name": "Air",
+        "phase": "bench",
+        "load_ms": 27.7810001373291,
+        "init_ms": 0.026999950408935547,
+        "cold": {
+          "body_ms": 95.75399971008301,
+          "prepare_ms": 0.0009999275207519531
+        },
+        "warmup": {
+          "body_ms": 96.47700023651123,
+          "prepare_ms": 0.0009999275207519531
+        },
+        "samples": [
+          {
+            "body_ms": 96.65199995040894,
+            "prepare_ms": 0.0009999275207519531
+          },
+          {
+            "body_ms": 96.07299995422363,
+            "prepare_ms": 0.0009999275207519531
+          }
+        ],
+        "warm_elapsed_ms": 192.74599981307983,
+        "checks": {
+          "native_assertions_completed": true
+        },
+        "upstream_validation_present": false,
+        "supplemental_validation_completed": true
+      }
+    },
+    {
+      "block": 2,
+      "engine": "ng",
+      "body_ms": [
+        96.82299995422363,
+        96.33199977874756
+      ],
+      "elapsed_s": 0.421143286395818,
+      "payload": {
+        "name": "Air",
+        "phase": "bench",
+        "load_ms": 28.25499963760376,
+        "init_ms": 0.023999691009521484,
+        "cold": {
+          "body_ms": 95.70699977874756,
+          "prepare_ms": 0.0009999275207519531
+        },
+        "warmup": {
+          "body_ms": 96.61999988555908,
+          "prepare_ms": 0.0009999275207519531
+        },
+        "samples": [
+          {
+            "body_ms": 96.82299995422363,
+            "prepare_ms": 0.0009999275207519531
+          },
+          {
+            "body_ms": 96.33199977874756,
+            "prepare_ms": 0.0009999275207519531
+          }
+        ],
+        "warm_elapsed_ms": 193.17799997329712,
+        "checks": {
+          "native_assertions_completed": true
+        },
+        "upstream_validation_present": false,
+        "supplemental_validation_completed": true
+      }
+    },
+    {
+      "block": 2,
+      "engine": "previous",
+      "body_ms": [
+        61.47100019454956,
+        61.35699987411499
+      ],
+      "elapsed_s": 0.2874197056517005,
+      "payload": {
+        "name": "Air",
+        "phase": "bench",
+        "load_ms": 29.361000061035156,
+        "init_ms": 0.03299999237060547,
+        "cold": {
+          "body_ms": 62.33699989318848,
+          "prepare_ms": 0.0029997825622558594
+        },
+        "warmup": {
+          "body_ms": 62.37599992752075,
+          "prepare_ms": 0.0030002593994140625
+        },
+        "samples": [
+          {
+            "body_ms": 61.47100019454956,
+            "prepare_ms": 0.0019998550415039062
+          },
+          {
+            "body_ms": 61.35699987411499,
+            "prepare_ms": 0.0020003318786621094
+          }
+        ],
+        "warm_elapsed_ms": 122.85900020599365,
+        "checks": {
+          "native_assertions_completed": true
+        },
+        "upstream_validation_present": false,
+        "supplemental_validation_completed": true
+      }
+    },
+    {
+      "block": 2,
+      "engine": "turbo",
+      "body_ms": [
+        60.54300022125244,
+        59.87599992752075
+      ],
+      "elapsed_s": 0.2834214558824897,
+      "payload": {
+        "name": "Air",
+        "phase": "bench",
+        "load_ms": 29.703999996185303,
+        "init_ms": 0.03399991989135742,
+        "cold": {
+          "body_ms": 61.65299987792969,
+          "prepare_ms": 0.0030002593994140625
+        },
+        "warmup": {
+          "body_ms": 61.32600021362305,
+          "prepare_ms": 0.0019998550415039062
+        },
+        "samples": [
+          {
+            "body_ms": 60.54300022125244,
+            "prepare_ms": 0.0019998550415039062
+          },
+          {
+            "body_ms": 59.87599992752075,
+            "prepare_ms": 0.0019998550415039062
+          }
+        ],
+        "warm_elapsed_ms": 120.4520001411438,
+        "checks": {
+          "native_assertions_completed": true
+        },
+        "upstream_validation_present": false,
+        "supplemental_validation_completed": true
+      }
+    },
+    {
+      "block": 3,
+      "engine": "turbo",
+      "body_ms": [
+        60.19399976730347,
+        59.89400005340576
+      ],
+      "elapsed_s": 0.27813523495569825,
+      "payload": {
+        "name": "Air",
+        "phase": "bench",
+        "load_ms": 28.381999969482422,
+        "init_ms": 0.032000064849853516,
+        "cold": {
+          "body_ms": 60.71999979019165,
+          "prepare_ms": 0.0030002593994140625
+        },
+        "warmup": {
+          "body_ms": 60.56700038909912,
+          "prepare_ms": 0.0029997825622558594
+        },
+        "samples": [
+          {
+            "body_ms": 60.19399976730347,
+            "prepare_ms": 0.0019998550415039062
+          },
+          {
+            "body_ms": 59.89400005340576,
+            "prepare_ms": 0.0019998550415039062
+          }
+        ],
+        "warm_elapsed_ms": 120.12599992752075,
+        "checks": {
+          "native_assertions_completed": true
+        },
+        "upstream_validation_present": false,
+        "supplemental_validation_completed": true
+      }
+    },
+    {
+      "block": 3,
+      "engine": "previous",
+      "body_ms": [
+        62.03499984741211,
+        61.09299993515015
+      ],
+      "elapsed_s": 0.2882175059057772,
+      "payload": {
+        "name": "Air",
+        "phase": "bench",
+        "load_ms": 29.748000144958496,
+        "init_ms": 0.032000064849853516,
+        "cold": {
+          "body_ms": 62.58400011062622,
+          "prepare_ms": 0.0030002593994140625
+        },
+        "warmup": {
+          "body_ms": 62.44199991226196,
+          "prepare_ms": 0.0019998550415039062
+        },
+        "samples": [
+          {
+            "body_ms": 62.03499984741211,
+            "prepare_ms": 0.0020003318786621094
+          },
+          {
+            "body_ms": 61.09299993515015,
+            "prepare_ms": 0.0019998550415039062
+          }
+        ],
+        "warm_elapsed_ms": 123.15999984741211,
+        "checks": {
+          "native_assertions_completed": true
+        },
+        "upstream_validation_present": false,
+        "supplemental_validation_completed": true
+      }
+    },
+    {
+      "block": 3,
+      "engine": "ng",
+      "body_ms": [
+        97.95900011062622,
+        97.13199996948242
+      ],
+      "elapsed_s": 0.4273515618406236,
+      "payload": {
+        "name": "Air",
+        "phase": "bench",
+        "load_ms": 28.15000009536743,
+        "init_ms": 0.02299976348876953,
+        "cold": {
+          "body_ms": 98.21099996566772,
+          "prepare_ms": 0.0009999275207519531
+        },
+        "warmup": {
+          "body_ms": 98.32599973678589,
+          "prepare_ms": 0.0009999275207519531
+        },
+        "samples": [
+          {
+            "body_ms": 97.95900011062622,
+            "prepare_ms": 0.0009999275207519531
+          },
+          {
+            "body_ms": 97.13199996948242,
+            "prepare_ms": 0.0020003318786621094
+          }
+        ],
+        "warm_elapsed_ms": 195.11400032043457,
+        "checks": {
+          "native_assertions_completed": true
+        },
+        "upstream_validation_present": false,
+        "supplemental_validation_completed": true
+      }
+    },
+    {
+      "block": 4,
+      "engine": "ng",
+      "body_ms": [
+        97.6520004272461,
+        97.44600009918213
+      ],
+      "elapsed_s": 0.4265662180259824,
+      "payload": {
+        "name": "Air",
+        "phase": "bench",
+        "load_ms": 28.277000427246094,
+        "init_ms": 0.023999691009521484,
+        "cold": {
+          "body_ms": 96.57499980926514,
+          "prepare_ms": 0.0009999275207519531
+        },
+        "warmup": {
+          "body_ms": 97.16400003433228,
+          "prepare_ms": 0.0009999275207519531
+        },
+        "samples": [
+          {
+            "body_ms": 97.6520004272461,
+            "prepare_ms": 0.0009999275207519531
+          },
+          {
+            "body_ms": 97.44600009918213,
+            "prepare_ms": 0
+          }
+        ],
+        "warm_elapsed_ms": 195.12099981307983,
+        "checks": {
+          "native_assertions_completed": true
+        },
+        "upstream_validation_present": false,
+        "supplemental_validation_completed": true
+      }
+    },
+    {
+      "block": 4,
+      "engine": "previous",
+      "body_ms": [
+        61.519999980926514,
+        61.57800006866455
+      ],
+      "elapsed_s": 0.2883223812095821,
+      "payload": {
+        "name": "Air",
+        "phase": "bench",
+        "load_ms": 29.264000415802002,
+        "init_ms": 0.03399991989135742,
+        "cold": {
+          "body_ms": 62.692999839782715,
+          "prepare_ms": 0.0030002593994140625
+        },
+        "warmup": {
+          "body_ms": 62.65000009536743,
+          "prepare_ms": 0.0030002593994140625
+        },
+        "samples": [
+          {
+            "body_ms": 61.519999980926514,
+            "prepare_ms": 0.0010004043579101562
+          },
+          {
+            "body_ms": 61.57800006866455,
+            "prepare_ms": 0.0019998550415039062
+          }
+        ],
+        "warm_elapsed_ms": 123.12799978256226,
+        "checks": {
+          "native_assertions_completed": true
+        },
+        "upstream_validation_present": false,
+        "supplemental_validation_completed": true
+      }
+    },
+    {
+      "block": 4,
+      "engine": "turbo",
+      "body_ms": [
+        60.519999980926514,
+        60.236000061035156
+      ],
+      "elapsed_s": 0.2830974920652807,
+      "payload": {
+        "name": "Air",
+        "phase": "bench",
+        "load_ms": 29.48099994659424,
+        "init_ms": 0.03399991989135742,
+        "cold": {
+          "body_ms": 61.85200023651123,
+          "prepare_ms": 0.0029997825622558594
+        },
+        "warmup": {
+          "body_ms": 60.92700004577637,
+          "prepare_ms": 0.0019998550415039062
+        },
+        "samples": [
+          {
+            "body_ms": 60.519999980926514,
+            "prepare_ms": 0.0019998550415039062
+          },
+          {
+            "body_ms": 60.236000061035156,
+            "prepare_ms": 0.0010004043579101562
+          }
+        ],
+        "warm_elapsed_ms": 120.78900003433228,
+        "checks": {
+          "native_assertions_completed": true
+        },
+        "upstream_validation_present": false,
+        "supplemental_validation_completed": true
+      }
+    },
+    {
+      "block": 5,
+      "engine": "turbo",
+      "body_ms": [
+        61.35199975967407,
+        65.74399995803833
+      ],
+      "elapsed_s": 0.29207399068400264,
+      "payload": {
+        "name": "Air",
+        "phase": "bench",
+        "load_ms": 29.808000087738037,
+        "init_ms": 0.034000396728515625,
+        "cold": {
+          "body_ms": 61.776999950408936,
+          "prepare_ms": 0.0030002593994140625
+        },
+        "warmup": {
+          "body_ms": 61.23400020599365,
+          "prepare_ms": 0.0029997825622558594
+        },
+        "samples": [
+          {
+            "body_ms": 61.35199975967407,
+            "prepare_ms": 0.0019998550415039062
+          },
+          {
+            "body_ms": 65.74399995803833,
+            "prepare_ms": 0.0019998550415039062
+          }
+        ],
+        "warm_elapsed_ms": 127.13500022888184,
+        "checks": {
+          "native_assertions_completed": true
+        },
+        "upstream_validation_present": false,
+        "supplemental_validation_completed": true
+      }
+    },
+    {
+      "block": 5,
+      "engine": "previous",
+      "body_ms": [
+        76.47200012207031,
+        80.85100030899048
+      ],
+      "elapsed_s": 0.35942917689681053,
+      "payload": {
+        "name": "Air",
+        "phase": "bench",
+        "load_ms": 43.72599983215332,
+        "init_ms": 0.03900003433227539,
+        "cold": {
+          "body_ms": 76.13800001144409,
+          "prepare_ms": 0.0039997100830078125
+        },
+        "warmup": {
+          "body_ms": 74.2979998588562,
+          "prepare_ms": 0.0029997825622558594
+        },
+        "samples": [
+          {
+            "body_ms": 76.47200012207031,
+            "prepare_ms": 0.0019998550415039062
+          },
+          {
+            "body_ms": 80.85100030899048,
+            "prepare_ms": 0.0019998550415039062
+          }
+        ],
+        "warm_elapsed_ms": 157.36100006103516,
+        "checks": {
+          "native_assertions_completed": true
+        },
+        "upstream_validation_present": false,
+        "supplemental_validation_completed": true
+      }
+    },
+    {
+      "block": 5,
+      "engine": "ng",
+      "body_ms": [
+        97.79100036621094,
+        96.69799995422363
+      ],
+      "elapsed_s": 0.4357859781011939,
+      "payload": {
+        "name": "Air",
+        "phase": "bench",
+        "load_ms": 30.02500009536743,
+        "init_ms": 0.026999950408935547,
+        "cold": {
+          "body_ms": 102.25600004196167,
+          "prepare_ms": 0.0009999275207519531
+        },
+        "warmup": {
+          "body_ms": 98.8270001411438,
+          "prepare_ms": 0.0009999275207519531
+        },
+        "samples": [
+          {
+            "body_ms": 97.79100036621094,
+            "prepare_ms": 0.0009999275207519531
+          },
+          {
+            "body_ms": 96.69799995422363,
+            "prepare_ms": 0
+          }
+        ],
+        "warm_elapsed_ms": 194.51099967956543,
+        "checks": {
+          "native_assertions_completed": true
+        },
+        "upstream_validation_present": false,
+        "supplemental_validation_completed": true
+      }
+    },
+    {
+      "block": 6,
+      "engine": "ng",
+      "body_ms": [
+        101.52300024032593,
+        98.37599992752075
+      ],
+      "elapsed_s": 0.43291005585342646,
+      "payload": {
+        "name": "Air",
+        "phase": "bench",
+        "load_ms": 28.573999881744385,
+        "init_ms": 0.024999618530273438,
+        "cold": {
+          "body_ms": 97.47199964523315,
+          "prepare_ms": 0.0010004043579101562
+        },
+        "warmup": {
+          "body_ms": 98.25900030136108,
+          "prepare_ms": 0.0009999275207519531
+        },
+        "samples": [
+          {
+            "body_ms": 101.52300024032593,
+            "prepare_ms": 0.0009999275207519531
+          },
+          {
+            "body_ms": 98.37599992752075,
+            "prepare_ms": 0.0009999275207519531
+          }
+        ],
+        "warm_elapsed_ms": 199.9229998588562,
+        "checks": {
+          "native_assertions_completed": true
+        },
+        "upstream_validation_present": false,
+        "supplemental_validation_completed": true
+      }
+    },
+    {
+      "block": 6,
+      "engine": "previous",
+      "body_ms": [
+        60.891000270843506,
+        60.770999908447266
+      ],
+      "elapsed_s": 0.28298576502129436,
+      "payload": {
+        "name": "Air",
+        "phase": "bench",
+        "load_ms": 28.80400037765503,
+        "init_ms": 0.03399991989135742,
+        "cold": {
+          "body_ms": 62.44000005722046,
+          "prepare_ms": 0.0030002593994140625
+        },
+        "warmup": {
+          "body_ms": 61.93400001525879,
+          "prepare_ms": 0.0029997825622558594
+        },
+        "samples": [
+          {
+            "body_ms": 60.891000270843506,
+            "prepare_ms": 0.0019998550415039062
+          },
+          {
+            "body_ms": 60.770999908447266,
+            "prepare_ms": 0.0009999275207519531
+          }
+        ],
+        "warm_elapsed_ms": 121.6899995803833,
+        "checks": {
+          "native_assertions_completed": true
+        },
+        "upstream_validation_present": false,
+        "supplemental_validation_completed": true
+      }
+    },
+    {
+      "block": 6,
+      "engine": "turbo",
+      "body_ms": [
+        60.99900007247925,
+        60.77799987792969
+      ],
+      "elapsed_s": 0.283719418104738,
+      "payload": {
+        "name": "Air",
+        "phase": "bench",
+        "load_ms": 29.675000190734863,
+        "init_ms": 0.032000064849853516,
+        "cold": {
+          "body_ms": 61.858999729156494,
+          "prepare_ms": 0.0030002593994140625
+        },
+        "warmup": {
+          "body_ms": 61.879000186920166,
+          "prepare_ms": 0.0039997100830078125
+        },
+        "samples": [
+          {
+            "body_ms": 60.99900007247925,
+            "prepare_ms": 0.0019998550415039062
+          },
+          {
+            "body_ms": 60.77799987792969,
+            "prepare_ms": 0.0019998550415039062
+          }
+        ],
+        "warm_elapsed_ms": 121.8109998703003,
+        "checks": {
+          "native_assertions_completed": true
+        },
+        "upstream_validation_present": false,
+        "supplemental_validation_completed": true
+      }
+    },
+    {
+      "block": 7,
+      "engine": "turbo",
+      "body_ms": [
+        61.128000259399414,
+        60.479000091552734
+      ],
+      "elapsed_s": 0.2809540987946093,
+      "payload": {
+        "name": "Air",
+        "phase": "bench",
+        "load_ms": 28.58799982070923,
+        "init_ms": 0.03399991989135742,
+        "cold": {
+          "body_ms": 61.36299991607666,
+          "prepare_ms": 0.0030002593994140625
+        },
+        "warmup": {
+          "body_ms": 61.790000438690186,
+          "prepare_ms": 0.0029997825622558594
+        },
+        "samples": [
+          {
+            "body_ms": 61.128000259399414,
+            "prepare_ms": 0.0019998550415039062
+          },
+          {
+            "body_ms": 60.479000091552734,
+            "prepare_ms": 0.0030002593994140625
+          }
+        ],
+        "warm_elapsed_ms": 121.64599990844727,
+        "checks": {
+          "native_assertions_completed": true
+        },
+        "upstream_validation_present": false,
+        "supplemental_validation_completed": true
+      }
+    },
+    {
+      "block": 7,
+      "engine": "previous",
+      "body_ms": [
+        62.61400032043457,
+        62.22800016403198
+      ],
+      "elapsed_s": 0.28874907875433564,
+      "payload": {
+        "name": "Air",
+        "phase": "bench",
+        "load_ms": 29.65999984741211,
+        "init_ms": 0.03500032424926758,
+        "cold": {
+          "body_ms": 63.32300043106079,
+          "prepare_ms": 0.0029997825622558594
+        },
+        "warmup": {
+          "body_ms": 63.38700008392334,
+          "prepare_ms": 0.0029997825622558594
+        },
+        "samples": [
+          {
+            "body_ms": 62.61400032043457,
+            "prepare_ms": 0.0019998550415039062
+          },
+          {
+            "body_ms": 62.22800016403198,
+            "prepare_ms": 0.0019998550415039062
+          }
+        ],
+        "warm_elapsed_ms": 124.8730001449585,
+        "checks": {
+          "native_assertions_completed": true
+        },
+        "upstream_validation_present": false,
+        "supplemental_validation_completed": true
+      }
+    },
+    {
+      "block": 7,
+      "engine": "ng",
+      "body_ms": [
+        96.31300020217896,
+        95.45499992370605
+      ],
+      "elapsed_s": 0.41592101380228996,
+      "payload": {
+        "name": "Air",
+        "phase": "bench",
+        "load_ms": 27.40999984741211,
+        "init_ms": 0.023999691009521484,
+        "cold": {
+          "body_ms": 95.01999998092651,
+          "prepare_ms": 0
+        },
+        "warmup": {
+          "body_ms": 96.01999998092651,
+          "prepare_ms": 0.0009999275207519531
+        },
+        "samples": [
+          {
+            "body_ms": 96.31300020217896,
+            "prepare_ms": 0.0009999275207519531
+          },
+          {
+            "body_ms": 95.45499992370605,
+            "prepare_ms": 0.0010004043579101562
+          }
+        ],
+        "warm_elapsed_ms": 191.79199981689453,
+        "checks": {
+          "native_assertions_completed": true
+        },
+        "upstream_validation_present": false,
+        "supplemental_validation_completed": true
+      }
+    },
+    {
+      "block": 8,
+      "engine": "ng",
+      "body_ms": [
+        100.07800006866455,
+        98.02200031280518
+      ],
+      "elapsed_s": 0.4328844230622053,
+      "payload": {
+        "name": "Air",
+        "phase": "bench",
+        "load_ms": 28.438000202178955,
+        "init_ms": 0.024999618530273438,
+        "cold": {
+          "body_ms": 98.03599977493286,
+          "prepare_ms": 0
+        },
+        "warmup": {
+          "body_ms": 98.11999988555908,
+          "prepare_ms": 0.0009999275207519531
+        },
+        "samples": [
+          {
+            "body_ms": 100.07800006866455,
+            "prepare_ms": 0.0009999275207519531
+          },
+          {
+            "body_ms": 98.02200031280518,
+            "prepare_ms": 0.0009999275207519531
+          }
+        ],
+        "warm_elapsed_ms": 198.12200021743774,
+        "checks": {
+          "native_assertions_completed": true
+        },
+        "upstream_validation_present": false,
+        "supplemental_validation_completed": true
+      }
+    },
+    {
+      "block": 8,
+      "engine": "previous",
+      "body_ms": [
+        63.91700029373169,
+        62.098999977111816
+      ],
+      "elapsed_s": 0.2886517671868205,
+      "payload": {
+        "name": "Air",
+        "phase": "bench",
+        "load_ms": 29.45799970626831,
+        "init_ms": 0.03500032424926758,
+        "cold": {
+          "body_ms": 63,
+          "prepare_ms": 0.0020003318786621094
+        },
+        "warmup": {
+          "body_ms": 62.5460000038147,
+          "prepare_ms": 0.0029997825622558594
+        },
+        "samples": [
+          {
+            "body_ms": 63.91700029373169,
+            "prepare_ms": 0.0019998550415039062
+          },
+          {
+            "body_ms": 62.098999977111816,
+            "prepare_ms": 0.0020003318786621094
+          }
+        ],
+        "warm_elapsed_ms": 126.04700040817261,
+        "checks": {
+          "native_assertions_completed": true
+        },
+        "upstream_validation_present": false,
+        "supplemental_validation_completed": true
+      }
+    },
+    {
+      "block": 8,
+      "engine": "turbo",
+      "body_ms": [
+        61.026000022888184,
+        60.52499961853027
+      ],
+      "elapsed_s": 0.28824888821691275,
+      "payload": {
+        "name": "Air",
+        "phase": "bench",
+        "load_ms": 29.604000091552734,
+        "init_ms": 0.03399991989135742,
+        "cold": {
+          "body_ms": 64.49700021743774,
+          "prepare_ms": 0.0019998550415039062
+        },
+        "warmup": {
+          "body_ms": 62.361000061035156,
+          "prepare_ms": 0.0029997825622558594
+        },
+        "samples": [
+          {
+            "body_ms": 61.026000022888184,
+            "prepare_ms": 0.0019998550415039062
+          },
+          {
+            "body_ms": 60.52499961853027,
+            "prepare_ms": 0.0020003318786621094
+          }
+        ],
+        "warm_elapsed_ms": 121.58200025558472,
+        "checks": {
+          "native_assertions_completed": true
+        },
+        "upstream_validation_present": false,
+        "supplemental_validation_completed": true
+      }
+    }
+  ],
+  "finished_utc": "2026-12-19T07:56:03.875491+00:00"
+}

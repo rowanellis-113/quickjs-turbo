@@ -221,7 +221,7 @@ function renderPeerSummary() {
   document.getElementById("kpi-turbo-rss").textContent =
     rss.turbo.toFixed(1) + " MiB";
   document.getElementById("kpi-node-rss").textContent =
-    `${(rss.node / rss.turbo).toFixed(1)}× lower than Node`;
+    `Node used ${(rss.node / rss.turbo).toFixed(1)}× as much`;
 
   const cm = DATA.compilerMemory;
   if (cm && cm.bundles.length) {
@@ -231,9 +231,9 @@ function renderPeerSummary() {
       .split(".")
       .slice(0, 2)
       .join(".");
-    document.getElementById("kpi-compile-heap").textContent = `Up to −${hi}%`;
+    document.getElementById("kpi-compile-heap").textContent = `−${hi}%`;
     document.getElementById("kpi-compile-sub").textContent =
-      `vs QuickJS-NG ${cmNgShort} · 0 RWX`;
+      `Archive · ${cm.receipt.split("/").at(-2)} vs NG ${cmNgShort}`;
   } else {
     document.getElementById("kpi-compile-heap").textContent = "0 RWX";
   }
@@ -321,7 +321,7 @@ function renderHero() {
         } else if (active.id === "micro56") {
           tag = `${(nodeVal / e.value).toFixed(2)}× vs Node`;
         } else if (active.id === "rss") {
-          tag = `${(nodeVal / e.value).toFixed(1)}× smaller`;
+          tag = `${(nodeVal / e.value).toFixed(1)}× Node/Turbo`;
         }
       }
       return `
@@ -399,7 +399,7 @@ function renderV8SubtestChart(p, peer) {
       <div class="panel-header compact">
         <div>
           <h3 class="panel-title">V8-v7 Subtests</h3>
-          <p class="panel-subtitle">Turbo vs ${labels[activePeer]} · higher is faster</p>
+          <p class="panel-subtitle">Turbo vs ${labels[activePeer]} · higher scores are better</p>
         </div>
         <span class="badge ${ahead >= 4 ? "badge-green" : ""}">${ahead}/${bars.length} ahead</span>
       </div>
@@ -479,6 +479,9 @@ function renderJetStreamCard(js) {
       ? `${s.vsPortable.toFixed(2)}× Portable`
       : "";
 
+  const ratios = [s.vsStock === null ? "" : s.vsStock.toFixed(2) + "× NG", badgePeer]
+    .filter(Boolean)
+    .join(" · ");
   return `
     <div class="panel-card js17-card">
       <div class="panel-header compact">
@@ -487,14 +490,14 @@ function renderJetStreamCard(js) {
           <p class="panel-subtitle">${js.subtitle}</p>
         </div>
         <div class="js17-summary">
-          <span class="badge badge-green">${s.turboBodyMs.toFixed(1)} ms (${s.vsStock === null ? "" : s.vsStock.toFixed(2) + "× NG"}${badgePeer ? " · " + badgePeer : ""})</span>
+          <span class="badge badge-green">${s.turboBodyMs.toFixed(1)} ms (${ratios})</span>
           <span class="badge">${s.rssNote}</span>
         </div>
       </div>
       <div class="js17-highlights">${highlightTiles}</div>
       <details class="compact-details">
         <summary>
-          <span>All ${caseCount} JetStream workloads (geomean ${s.turboBodyMs.toFixed(1)} ms vs ${s.stockBodyMs === null ? "incomplete NG cohort" : s.stockBodyMs.toFixed(1) + " ms NG"})</span>
+          <span>${caseCount} JetStream workloads (geomean ${s.turboBodyMs.toFixed(1)} ms vs ${s.stockBodyMs === null ? "incomplete NG cohort" : s.stockBodyMs.toFixed(1) + " ms NG"})</span>
           <span class="mono details-hint">Expand ▾</span>
         </summary>
         <div class="table-wrap" style="border:none; border-radius:0; box-shadow:none">
@@ -559,6 +562,10 @@ function renderWasmFootprintCard(fp) {
         : (turboSize.opt_oz_gzip9_kib - portSize.opt_oz_gzip9_kib).toFixed(1)
       : "0.0";
 
+  const differences = fp.memoryWorkloads.map((row) => row.pages.turbo - row.pages.portable);
+  const low = Math.min(...differences);
+  const high = Math.max(...differences);
+  const pageRange = low === high ? String(low) : `${low}–${high}`;
   const memRows = fp.memoryWorkloads
     .map((w) => {
       const l = w.linear;
@@ -588,9 +595,9 @@ function renderWasmFootprintCard(fp) {
       <div class="panel-header compact">
         <div>
           <h3 class="panel-title">Binary Size &amp; Linear Memory</h3>
-          <p class="panel-subtitle">wasi-sdk-34 Clang 23.1.0 -O3 · 64 KiB linear pages &amp; Wasmtime 48 Peak RSS</p>
+          <p class="panel-subtitle">wasi-sdk-34 Clang 23.1.0 -O3 · 64 KiB pages · Wasmtime 48 peak RSS</p>
         </div>
-        <span class="badge badge-green">+${ozDeltaKiB} KiB (-Oz+gz) · +4 pages (+0.25 MiB) vs Portable</span>
+        <span class="badge badge-green">+${ozDeltaKiB} KiB (-Oz+gz) · +${pageRange} pages vs Portable</span>
       </div>
       <div class="wasm-footprint-stack">
         <div class="table-wrap">
@@ -659,6 +666,32 @@ function renderWasmSpotlight() {
   }
 }
 
+function renderCallComparison(p) {
+  const c = p.calls;
+  if (!c) return "";
+  const shortVersion = (tag) => tag.split("-").pop().replace(/^turbo/, "Turbo");
+  const current = shortVersion(DATA.benchmarkCohort);
+  const previous = shortVersion(DATA.versionHistory.at(-2).version);
+  const status = DATA.benchmarkCohort === DATA.latestVersion ? "" : " candidate";
+  const delta = (c.turbo / c.previous - 1) * 100;
+  const change = `${delta > 0 ? "+" : ""}${delta.toFixed(2)}%`;
+  const href = `https://github.com/rowanellis-113/quickjs-turbo/blob/${DATA.sourceRef}/${c.report}`;
+  return `
+    <div class="panel-card call-comparison">
+      <div>
+        <h3 class="panel-title">C → JS${p.wasmFootprint ? " · Wasmtime" : ""}</h3>
+        <p class="panel-subtitle">Five cases · median across ${c.blocks} blocks · ns/call · lower is better</p>
+        <a class="link-accent" href="${href}" target="_blank" rel="noopener">Case results ↗</a>
+      </div>
+      <dl>
+        <div><dt>${current}${status}</dt><dd class="accent">${c.turbo.toFixed(2)}</dd></div>
+        <div><dt>${previous}</dt><dd>${c.previous.toFixed(2)}</dd></div>
+        <div><dt>Time change</dt><dd>${change}</dd></div>
+        <div><dt>Stock NG</dt><dd>${c.ng.toFixed(2)}</dd></div>
+      </dl>
+    </div>`;
+}
+
 function renderPlatformPanel() {
   const p = DATA.platforms[selectedPlatform];
   const panel = document.getElementById("platform-panel");
@@ -710,16 +743,18 @@ function renderPlatformPanel() {
         <table>
           <thead>
             <tr>
-              <th>Suite Comparison</th>
+              <th>Workload</th>
               <th class="num">Reference</th>
               <th class="num">Turbo</th>
-              <th class="num">Speedup</th>
+              <th class="num">Ratio</th>
             </tr>
           </thead>
           <tbody>${targetedRows}</tbody>
         </table>
       </div>
     </div>
+
+    ${renderCallComparison(p)}
 
     ${renderJetStreamCard(p.jetstream17)}
 
@@ -729,7 +764,7 @@ function renderPlatformPanel() {
       p.note
         ? `<details class="compact-details" style="margin-top: 14px">
              <summary>
-               <span>Measurement methodology &amp; binary SHA-256 receipts</span>
+               <span>Method and SHA-256 hashes</span>
                <span class="mono details-hint">Details ▾</span>
              </summary>
              <div class="details-body">${p.note}</div>
@@ -765,7 +800,7 @@ function renderCompilerMemory() {
       : "";
 
   document.getElementById("cm-subtitle").textContent =
-    `How much heap memory stays allocated after compiling real-world JS bundles (${cm.platform}${baselineSuffix}).`;
+    `Retained heap after std.gc() · ${cm.platform}${baselineSuffix}`;
 
   const fmtMiB = (bytes) => (bytes / (1024 * 1024)).toFixed(2) + " MiB";
 
@@ -1255,7 +1290,7 @@ function renderRealWorld() {
 
   const subtitleEl = document.getElementById("rw-subtitle");
   if (subtitleEl) {
-    subtitleEl.textContent = `100 popular pure-JS/TS npm libraries run on ${RW_DATA.platform} — every output checked bit-for-bit against Node.js, alongside real upstream test suites.`;
+    subtitleEl.textContent = `${RW_DATA.verifiedCount} package digests matched Node.js · ${RW_DATA.platform}. Upstream tests ran on ${RW_DATA.upstream.cohort}.`;
   }
 
   const ref = DATA?.sourceRef || DATA?.site?.repoRef || "main";
@@ -1296,17 +1331,17 @@ function renderRealWorld() {
       <div class="kpi-card">
         <div class="kpi-value">${ov.vs_bellard.toFixed(2)}×</div>
         <div class="kpi-title">vs Bellard QuickJS</div>
-        <div class="kpi-label" title="${escapeHtml(ov.bellard_skip_reason || "")}">${ov.wins_vs_bellard}/${ov.bellard_completed} faster · 1 compat skip (<code>p-queue</code>)</div>
+        <div class="kpi-label" title="${escapeHtml(ov.bellard_skip_reason || "")}">${ov.wins_vs_bellard}/${ov.bellard_completed} faster · 1 failure (<code>p-queue</code>)</div>
       </div>
       <div class="kpi-card">
         <div class="kpi-value">${escapeHtml(nodeDisplay)}</div>
         <div class="kpi-title">of Node --jitless</div>
-        <div class="kpi-label">${ov.rss_ratio_vs_node.toFixed(1)}× lower RSS · ${ov.turbo_rss_mib.toFixed(1)} vs ${ov.node_rss_mib.toFixed(1)} MiB</div>
+        <div class="kpi-label">${ov.rss_ratio_vs_node.toFixed(1)}× Node/Turbo RSS · ${ov.turbo_rss_mib.toFixed(1)} vs ${ov.node_rss_mib.toFixed(1)} MiB</div>
       </div>
       <div class="kpi-card">
         <div class="kpi-value green">${RW_DATA.verifiedCount}/${RW_DATA.totalPackages}</div>
-        <div class="kpi-title">Verified vs Node v24</div>
-        <div class="kpi-label">${up.suiteCount}/${up.suiteCount} upstream suites · ${up.totalAssertions.toLocaleString("en-US")} PASS</div>
+        <div class="kpi-title">Digests matching Node v24</div>
+        <div class="kpi-label">${up.cohort} · ${up.suiteCount} suites · ${up.totalAssertions.toLocaleString("en-US")} PASS</div>
       </div>`;
   }
 
@@ -1323,8 +1358,8 @@ function renderRealWorld() {
     catsPanel.innerHTML = `
       <div class="panel-header compact">
         <div>
-          <h3 class="panel-title">12 Categories ${escapeHtml(peer.label)}</h3>
-          <p class="panel-subtitle">Geomean speedup (× ↑) · click a category to filter</p>
+          <h3 class="panel-title">12 categories ${escapeHtml(peer.label)}</h3>
+          <p class="panel-subtitle">Geometric mean of reference time / Turbo time · select to filter</p>
         </div>
         <div style="display:flex; gap:6px; align-items:center">
           ${
@@ -1367,7 +1402,7 @@ function renderRealWorld() {
       <div class="legend-inline">
         <span><span class="legend-dot" style="background: var(--accent)"></span>QuickJS-Turbo</span>
         <span><span class="legend-dot" style="background: var(--bar-peer)"></span>${escapeHtml(peer.short)} (1.0×)</span>
-        <span style="margin-left:auto">Longer bar = faster</span>
+        <span style="margin-left:auto">1× = equal time</span>
       </div>`;
 
     catsPanel.querySelectorAll(".rw-cat-row").forEach((btn) => {
@@ -1400,8 +1435,8 @@ function renderRealWorld() {
     distPanel.innerHTML = `
       <div class="panel-header compact">
         <div>
-          <h3 class="panel-title">100-Library Spread</h3>
-          <p class="panel-subtitle">Log-scale speedup ${escapeHtml(peer.label)} (hover any dot)</p>
+          <h3 class="panel-title">Package timings</h3>
+          <p class="panel-subtitle">Time ratios ${escapeHtml(peer.label)} · logarithmic scale</p>
         </div>
         <span class="badge ${peer.id !== "node" ? "badge-green" : ""}">${escapeHtml(winText)}</span>
       </div>
@@ -1411,12 +1446,12 @@ function renderRealWorld() {
           <span>Min ${dist.minR.toFixed(2)}×</span>
           <span>Median ${dist.mid.toFixed(2)}×</span>
           <span>Geomean <strong>${peer.id === "node" ? escapeHtml(nodeDisplay) : `${overallGeo.toFixed(2)}×`}</strong></span>
-          <span>Peak ${dist.maxR.toFixed(2)}×</span>
+          <span>Max ${dist.maxR.toFixed(2)}×</span>
         </div>
       </div>
       <div class="rw-highlights-head">
-        <span class="rw-highlights-title">Representative Libraries</span>
-        <span class="rw-highlights-sub">Click a tile to inspect category</span>
+        <span class="rw-highlights-title">Selected packages</span>
+        <span class="rw-highlights-sub">Select a package to filter by category</span>
       </div>
       <div class="js17-highlights" style="margin-bottom: 0">
         ${RW_DATA.highlights
@@ -1449,7 +1484,7 @@ function renderRealWorld() {
   // Collapsed drawer content: filters + scrollable table + 9 upstream suites
   const drawerTitle = document.getElementById("rw-drawer-title");
   if (drawerTitle) {
-    drawerTitle.textContent = `All ${RW_DATA.totalPackages} Libraries & ${up.suiteCount} Upstream Test Suites (${up.totalAssertions.toLocaleString("en-US")} PASS)`;
+    drawerTitle.textContent = `${RW_DATA.totalPackages} packages and ${up.suiteCount} upstream suites from ${up.cohort} (${up.totalAssertions.toLocaleString("en-US")} PASS)`;
   }
   const drawerBody = document.getElementById("rw-drawer-body");
   if (drawerBody) {
@@ -1509,13 +1544,13 @@ function renderRealWorld() {
       </div>
       <div class="rw-upstream-block">
         <div class="rw-upstream-head">
-          <span class="details-heading" style="margin:0">Tier-1 Upstream Test Suites (Unmodified npm Suites)</span>
-          <span class="badge badge-green">${up.suiteCount}/${up.suiteCount} PASS · ${up.totalAssertions.toLocaleString("en-US")} assertions</span>
+          <span class="details-heading" style="margin:0">Upstream npm test suites</span>
+          <span class="badge badge-green">${up.cohort} · ${up.suiteCount}/${up.suiteCount} PASS · ${up.totalAssertions.toLocaleString("en-US")} assertions</span>
         </div>
         <div class="rw-upstream-chips">${suiteChips}</div>
         ${
           ov.bellard_skip_reason
-            ? `<p class="panel-subtitle" style="margin-top:8px">Note: Bellard QuickJS completes ${ov.bellard_completed}/${RW_DATA.totalPackages} packages — <code>p-queue</code> fails with <code>ReferenceError: 'DOMException' is not defined</code> (Turbo, QuickJS-NG ${ngShort}, and Node v24 pass 100/100).</p>`
+            ? `<p class="panel-subtitle" style="margin-top:8px">Bellard QuickJS completed ${ov.bellard_completed}/${RW_DATA.totalPackages} packages. <code>p-queue</code> failed with <code>ReferenceError: 'DOMException' is not defined</code> (Turbo, QuickJS-NG ${ngShort}, and Node v24 passed 100/100).</p>`
             : ""
         }
       </div>`;
@@ -1627,7 +1662,7 @@ async function init() {
   if (cmBundles.length) {
     const ngPcts = cmBundles.map((b) => Math.abs(b.deltaVsNgPct));
     document.getElementById("feature-memory").textContent =
-      `${linux.baselineLabel} · −${Math.min(...ngPcts).toFixed(1)}% to −${Math.max(...ngPcts).toFixed(1)}% compile heap vs NG`;
+      `${DATA.compilerMemory.receipt.split("/").at(-2)} · −${Math.min(...ngPcts).toFixed(1)}% to −${Math.max(...ngPcts).toFixed(1)}% heap vs NG 0.17`;
   } else {
     document.getElementById("feature-memory").textContent =
       `${linux.baselineLabel} · 0 RWX`;
@@ -1636,7 +1671,7 @@ async function init() {
   renderQuickStart();
   selectedSdkTarget = detectDefaultSdkTarget();
   renderHeroCmd();
-  hydrateLatestRelease();
+  hydrateReleaseAssets();
 }
 
 function detectDefaultSdkTarget() {
@@ -1650,7 +1685,7 @@ function detectDefaultSdkTarget() {
 
 function getHeroCmdState() {
   const repoBase = "https://github.com/rowanellis-113/quickjs-turbo";
-  const tag = LIVE_RELEASE?.tag_name || DATA?.latestVersion || "v0.18.0-turbo.4";
+  const tag = LIVE_RELEASE?.tag_name || DATA.latestVersion;
   if (selectedHeroCmd === "docker") {
     return {
       cmd: 'docker run --rm -v "${PWD}:/work" ghcr.io/rowanellis-113/quickjs-turbo app.js',
@@ -1760,34 +1795,36 @@ function renderHeroCmd() {
   }
 }
 
-async function hydrateLatestRelease() {
+async function hydrateReleaseAssets() {
   if (typeof window === "undefined" || !window.location || !/^https?:/.test(window.location.protocol)) {
     return;
   }
+  const tag = DATA.latestVersion;
   try {
     const r = await fetch(
-      "https://api.github.com/repos/rowanellis-113/quickjs-turbo/releases/latest",
+      `https://api.github.com/repos/rowanellis-113/quickjs-turbo/releases/tags/${encodeURIComponent(tag)}`,
       { headers: { Accept: "application/vnd.github+json" } }
     );
-    if (!r.ok) return;
-    const rel = await r.json();
-    if (rel && typeof rel.tag_name === "string" && Array.isArray(rel.assets)) {
-      LIVE_RELEASE = rel;
-      const headerVer = document.getElementById("header-version");
-      if (headerVer) headerVer.textContent = rel.tag_name;
-      if (typeof rel.html_url === "string" && rel.html_url) {
-        const heroReleaseLink = document.getElementById("hero-release-link");
-        if (heroReleaseLink) heroReleaseLink.href = rel.html_url;
-        const footerReleaseLink = document.getElementById("footer-release-link");
-        if (footerReleaseLink) {
-          footerReleaseLink.href = rel.html_url;
-          footerReleaseLink.textContent = `Release ${rel.tag_name}`;
+    if (r.status === 404) {
+      // Pages can deploy before the release job publishes the SDK archives.
+      const releases = "https://github.com/rowanellis-113/quickjs-turbo/releases";
+      LIVE_RELEASE = { tag_name: tag, html_url: releases, assets: [] };
+      for (const id of ["hero-release-link", "footer-release-link"]) {
+        const link = document.getElementById(id);
+        if (link) {
+          link.href = releases;
+          link.textContent = `${tag} SDKs pending`;
         }
       }
-      renderHeroCmd();
+    } else {
+      if (!r.ok) return;
+      const rel = await r.json();
+      if (rel?.tag_name !== tag || !Array.isArray(rel.assets)) return;
+      LIVE_RELEASE = rel;
     }
+    renderHeroCmd();
   } catch {
-    // Keep static fallback URLs derived from benchmarks.json
+    // Keep the versioned static links if the GitHub API is unavailable.
   }
 }
 
