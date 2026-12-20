@@ -1164,13 +1164,14 @@ static inline void qjs_bigint_pool_put(JSRuntime *rt, JSBigInt *p)
 #ifndef FORCE_GC_AT_MALLOC
     uint32_t l = (uint32_t)p->len;
     QJSFastValuePools *fp = rt->fast_pools;
-    if (likely((l - 1u) < 18u && fp != NULL && rt->fast_pool_ok && !rt->in_free &&
-               !rt->malloc_state.malloc_limit && fp->bigint_count[l] < 8u
 #ifdef QJS_DEBUGGER
-               &&
-               (rt->debugger == NULL || ((const QJSDebugHostHead *)rt->debugger)->has_heap_ids == 0)
+    int dbg_ok =
+        (rt->debugger == NULL || ((const QJSDebugHostHead *)rt->debugger)->has_heap_ids == 0);
+#else
+    int dbg_ok = 1;
 #endif
-                   )) {
+    if (likely((l - 1u) < 18u && fp != NULL && rt->fast_pool_ok && !rt->in_free &&
+               !rt->malloc_state.malloc_limit && fp->bigint_count[l] < 8u && dbg_ok)) {
         fp->bigint_pool[l][fp->bigint_count[l]++] = p;
         return;
     }

@@ -158,7 +158,9 @@ JS_EXTERN int JS_SetRuntimeTurboOptions(JSRuntime *rt, const QJSTurboOptions *op
         rt->fast_pool_ok = 0;
         qjs_runtime_drain_fast_pools(rt);
 #if defined(QJS_TJIT_ARCH_OK)
+        js_hybrid_flush_med_pools(rt);
         tjit_flush_pools(rt);
+        js_arena_flush_empty(rt);
 #endif
     } else if (fp_flag == QJS_TURBO_OPT_FAST_POOLS_DEFAULT) {
         int def_fp = qjs_turbo_default_fast_value_pools();
@@ -170,7 +172,9 @@ JS_EXTERN int JS_SetRuntimeTurboOptions(JSRuntime *rt, const QJSTurboOptions *op
             rt->fast_pool_ok = 0;
             qjs_runtime_drain_fast_pools(rt);
 #if defined(QJS_TJIT_ARCH_OK)
+            js_hybrid_flush_med_pools(rt);
             tjit_flush_pools(rt);
+            js_arena_flush_empty(rt);
 #endif
         }
     }
@@ -190,7 +194,9 @@ static void qjs_drain_idle_fast_pools(JSRuntime *rt)
 #endif
     qjs_runtime_drain_fast_pools(rt);
 #if defined(QJS_TJIT_ARCH_OK)
+    js_hybrid_flush_med_pools(rt);
     tjit_flush_pools(rt);
+    js_arena_flush_empty(rt);
 #endif
 }
 

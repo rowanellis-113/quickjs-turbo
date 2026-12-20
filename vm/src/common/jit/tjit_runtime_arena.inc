@@ -909,12 +909,10 @@ static void tjit_flush_pools(JSRuntime *rt)
         rt->fast_pools->iter_result_shape = NULL;
         js_free_shape(rt, ish);
     }
-    js_hybrid_flush_med_pools(rt);
     TJitRuntime *jrt = rt->tjit_rt;
-    if (!jrt) {
-        js_arena_flush_empty(rt);
+    if (!jrt)
         return;
-    }
+    js_hybrid_flush_med_pools(rt);
     memset(jrt->norm_sh_cache, 0, sizeof(jrt->norm_sh_cache));
     if (jrt->io_pool) {
         TJitInstanceOfCache *ioc = (TJitInstanceOfCache *)jrt->io_pool;

@@ -2697,7 +2697,9 @@ static int a64_t2_is_inlineable_leaf_callee_ex(JSContext *ctx, JSFunctionBytecod
         if (seen_heap_write) {
             /* After any committed heap write (OP_put_field), only infallible straight-line ops allowed! */
             switch (op) {
+#ifndef QJS_DEBUGGER
             case OP_nop:
+#endif
             case OP_undefined:
             case OP_null:
             case OP_push_false:
@@ -2753,7 +2755,9 @@ static int a64_t2_is_inlineable_leaf_callee_ex(JSContext *ctx, JSFunctionBytecod
             }
         } else {
             switch (op) {
+#ifndef QJS_DEBUGGER
             case OP_nop:
+#endif
             case OP_drop:
             case OP_dup:
             case OP_swap:
@@ -3078,20 +3082,7 @@ static void a64_t2_emit_inlined_ops(A64T2Ctx *cu, JSFunctionBytecode *cb, JSVarR
 
         switch (op) {
         case OP_nop:
-#ifdef QJS_DEBUGGER
-        {
-            int32_t nop_skip = tb_new_label(c);
-            a64_ldr64(c, A64_X0, A64_TJIT_CTX, (int64_t)offsetof(JSContext, rt));
-            a64_ldr64(c, A64_X0, A64_X0, (int64_t)offsetof(JSRuntime, debugger));
-            a64_cbz_lbl(c, 1, A64_X0, nop_skip);
-            a64_t2_flush_vs(cu, pos);
-            a64_mov_ri32(c, A64_X1, (int32_t)pos);
-            a64_t2_emit_synced_helper(cu, pos, (void *)(uintptr_t)tjit_slow_debug_nop, 1,
-                                      &did_helper);
-            tb_bind_label(c, nop_skip);
-        }
-#endif
-        break;
+            break;
         case OP_undefined:
             a64_emit_push_tag_val(c, JS_TAG_UNDEFINED, 0);
             break;
@@ -5211,14 +5202,18 @@ static int a64_t2_emit_pass1(A64T2Ctx *cu)
         case OP_nop:
 #ifdef QJS_DEBUGGER
         {
+            a64_t2_flush_vs(cu, pos);
             int32_t nop_skip = tb_new_label(c);
             a64_ldr64(c, A64_X0, A64_TJIT_CTX, (int64_t)offsetof(JSContext, rt));
             a64_ldr64(c, A64_X0, A64_X0, (int64_t)offsetof(JSRuntime, debugger));
             a64_cbz_lbl(c, 1, A64_X0, nop_skip);
-            a64_t2_flush_vs(cu, pos);
+            int nop_did = 0;
             a64_mov_ri32(c, A64_X1, (int32_t)pos);
-            a64_t2_emit_synced_helper(cu, pos, (void *)(uintptr_t)tjit_slow_debug_nop, 1,
-                                      &did_helper);
+            a64_t2_emit_synced_helper(cu, pos, (void *)(uintptr_t)tjit_slow_debug_nop, 1, &nop_did);
+            if (nop_did) {
+                int32_t rel_deopt = a64_t2_add_deopt(cu, next_pos);
+                a64_t2_emit_loop_preload_and_guards(c, &cu->loops[cu->cur_lp1 - 1u], rel_deopt);
+            }
             tb_bind_label(c, nop_skip);
         }
 #endif
