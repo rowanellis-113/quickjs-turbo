@@ -2358,51 +2358,72 @@ static __maybe_unused uint8_t *tjit_ensure_direct_ctor_stub(TJitRuntime *jrt)
             x_cmp32_ri(c, X_RAX, 5);
             x_jcc(c, X_CC_AE, c_alloc_lbl);
 
-            /* Pop JSObject* from jrt->obj_pool[bkt] (or jrt->obj_pool_ext[bkt])! */
+            /* Pop JSObject* from jrt->obj_pool[bkt..min(bkt+2,4)] (or obj_pool_ext[..])! */
             tb_bind(c, pop_bkt_lbl);
             x_mov_rm(c, X_R9, X_R8, offsetof(JSRuntime, tjit_rt));
             x_test64_rr(c, X_R9, X_R9);
             x_jcc(c, X_CC_E, c_alloc_lbl);
-            x_mov32_rr(c, X_R10, X_RAX);
-            x_shl64_ri(c, X_R10, 2);
-            x_lea(c, X_R11, X_R9, offsetof(TJitRuntime, obj_pool_n));
-            x_add64_rr(c, X_R11, X_R10);
-            x_mov32_rm(c, X_RDI, X_R11, 0);
-            x_test32_rr(c, X_RDI, X_RDI);
-            x_jcc(c, X_CC_E, try_ext_pool);
-            x_sub32_ri(c, X_RDI, 1);
-            x_mov32_mr(c, X_R11, 0, X_RDI);
-            x_shl64_ri(c, X_RAX, 14); /* bkt * 2048 * 8 == bkt << 14 */
-            x_lea(c, X_R11, X_R9, offsetof(TJitRuntime, obj_pool));
-            x_add64_rr(c, X_R11, X_RAX);
-            x_mov_rm_idx(c, X_RAX, X_R11, X_RDI, 3, 0);
             {
-                int32_t no_pf0 = tb_new_label(c);
-                x_test32_rr(c, X_RDI, X_RDI);
-                x_jcc(c, X_CC_E, no_pf0);
-                x_mov_rm_idx(c, X_RSI, X_R11, X_RDI, 3, -8);
-                x_prefetchw_m(c, X_RSI, -8);
-                tb_bind(c, no_pf0);
-            }
-            x_jmp(c, obj_popped);
+                int32_t try_bkt_loop = tb_new_label(c);
+                int32_t next_bkt_lbl = tb_new_label(c);
+                int32_t max_ok_lbl = tb_new_label(c);
+                /* RDX = max_sb = min(bkt + 2, 4) (cache already saved in OFF_CACHE) */
+                x_mov32_rr(c, X_RDX, X_RAX);
+                x_add32_ri(c, X_RDX, 2);
+                x_cmp32_ri(c, X_RDX, 4);
+                x_jcc(c, X_CC_BE, max_ok_lbl);
+                x_mov_ri32(c, X_RDX, 4);
+                tb_bind(c, max_ok_lbl);
 
-            tb_bind(c, try_ext_pool);
-            x_lea(c, X_R11, X_R9, offsetof(TJitRuntime, obj_pool_ext_n));
-            x_add64_rr(c, X_R11, X_R10);
-            x_mov32_rm(c, X_RDI, X_R11, 0);
-            x_test32_rr(c, X_RDI, X_RDI);
-            x_jcc(c, X_CC_E, c_alloc_lbl);
-            x_sub32_ri(c, X_RDI, 1);
-            x_mov32_mr(c, X_R11, 0, X_RDI);
-            x_mov_rm_idx(c, X_R11, X_R9, X_RAX, 3, offsetof(TJitRuntime, obj_pool_ext));
-            x_mov_rm_idx(c, X_RAX, X_R11, X_RDI, 3, 0);
-            {
-                int32_t no_pf1 = tb_new_label(c);
+                tb_bind(c, try_bkt_loop);
+                x_mov32_rr(c, X_R10, X_RAX);
+                x_shl64_ri(c, X_R10, 2);
+                x_lea(c, X_R11, X_R9, offsetof(TJitRuntime, obj_pool_n));
+                x_add64_rr(c, X_R11, X_R10);
+                x_mov32_rm(c, X_RDI, X_R11, 0);
                 x_test32_rr(c, X_RDI, X_RDI);
-                x_jcc(c, X_CC_E, no_pf1);
-                x_mov_rm_idx(c, X_RSI, X_R11, X_RDI, 3, -8);
-                x_prefetchw_m(c, X_RSI, -8);
-                tb_bind(c, no_pf1);
+                x_jcc(c, X_CC_E, try_ext_pool);
+                x_sub32_ri(c, X_RDI, 1);
+                x_mov32_mr(c, X_R11, 0, X_RDI);
+                x_shl64_ri(c, X_RAX, 14); /* bkt * 2048 * 8 == bkt << 14 */
+                x_lea(c, X_R11, X_R9, offsetof(TJitRuntime, obj_pool));
+                x_add64_rr(c, X_R11, X_RAX);
+                x_mov_rm_idx(c, X_RAX, X_R11, X_RDI, 3, 0);
+                {
+                    int32_t no_pf0 = tb_new_label(c);
+                    x_test32_rr(c, X_RDI, X_RDI);
+                    x_jcc(c, X_CC_E, no_pf0);
+                    x_mov_rm_idx(c, X_RSI, X_R11, X_RDI, 3, -8);
+                    x_prefetchw_m(c, X_RSI, -8);
+                    tb_bind(c, no_pf0);
+                }
+                x_jmp(c, obj_popped);
+
+                tb_bind(c, try_ext_pool);
+                x_lea(c, X_R11, X_R9, offsetof(TJitRuntime, obj_pool_ext_n));
+                x_add64_rr(c, X_R11, X_R10);
+                x_mov32_rm(c, X_RDI, X_R11, 0);
+                x_test32_rr(c, X_RDI, X_RDI);
+                x_jcc(c, X_CC_E, next_bkt_lbl);
+                x_sub32_ri(c, X_RDI, 1);
+                x_mov32_mr(c, X_R11, 0, X_RDI);
+                x_mov_rm_idx(c, X_R11, X_R9, X_RAX, 3, offsetof(TJitRuntime, obj_pool_ext));
+                x_mov_rm_idx(c, X_RAX, X_R11, X_RDI, 3, 0);
+                {
+                    int32_t no_pf1 = tb_new_label(c);
+                    x_test32_rr(c, X_RDI, X_RDI);
+                    x_jcc(c, X_CC_E, no_pf1);
+                    x_mov_rm_idx(c, X_RSI, X_R11, X_RDI, 3, -8);
+                    x_prefetchw_m(c, X_RSI, -8);
+                    tb_bind(c, no_pf1);
+                }
+                x_jmp(c, obj_popped);
+
+                tb_bind(c, next_bkt_lbl);
+                x_add32_ri(c, X_RAX, 1);
+                x_cmp32_rr(c, X_RAX, X_RDX);
+                x_jcc(c, X_CC_BE, try_bkt_loop);
+                x_jmp(c, c_alloc_lbl);
             }
 
             /* Initialize pre-normalized RAX (JSObject*) with RCX (JSShape*) & link onto rt->gc_obj_list! */

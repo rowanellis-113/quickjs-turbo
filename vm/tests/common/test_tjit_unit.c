@@ -6372,6 +6372,87 @@ static int test_u67_sparse_dict_int_tail_inline_f64_loop_parity(void)
     return 0;
 }
 
+static int test_u68_wave4_poly_inline_fwd_tail_f64_bitops_pure_i32_arr(void)
+{
+    static const char src[] =
+        "(function () {\n"
+        "  /* 1. Polymorphic OP_get_field (primary + secondary[0..3]) & 1-level forwarding\n"
+        "   *    OP_get_field2 + OP_tail_call_method inlining (DeltaBlue Plan/BinaryConstraint) */\n"
+        "  function Ord(n) { this.elms = []; for (var i = 0; i < n; i++) this.elms.push(i + 1); }\n"
+        "  Ord.prototype.size = function () { return this.elms.length; };\n"
+        "  Ord.prototype.at = function (i) { return this.elms[i]; };\n"
+        "  function Plan(n) { this.v = new Ord(n); }\n"
+        "  Plan.prototype.size = function () { return this.v.size(); };\n"
+        "  Plan.prototype.at = function (i) { return this.v.at(i); };\n"
+        "  function readDir(o) { return (o.dir === 1) ? o.v1 : o.v2; }\n"
+        "  var s1 = { dir: 1, v1: 11, v2: 22 };\n"
+        "  var s2 = { a: 0, dir: 2, v1: 13, v2: 24 };\n"
+        "  var s3 = { a: 0, b: 1, dir: 1, v1: 15, v2: 26 };\n"
+        "  var s4 = { a: 0, b: 1, c: 2, dir: 2, v1: 17, v2: 28 };\n"
+        "  var shapes = [s1, s2, s3, s4];\n"
+        "  var pl = new Plan(6), acc = 0;\n"
+        "  for (var r = 0; r < 120; r++) {\n"
+        "    acc += readDir(shapes[r & 3]);\n"
+        "    var sz = pl.size();\n"
+        "    for (var k = 0; k < sz; k++) acc += pl.at(k);\n"
+        "    if (r === 80) {\n"
+        "      /* Mutate forwarded method mid-run to verify IC/target guard invalidation */\n"
+        "      Ord.prototype.at = function (i) { return this.elms[i] * 2; };\n"
+        "    }\n"
+        "  }\n"
+        "  /* 2. Float64-to-Int32 bitwise ToInt32 fast paths & edge cases */\n"
+        "  function f64BitMix(arr) {\n"
+        "    var s = 0;\n"
+        "    for (var i = 0; i < arr.length; i++) {\n"
+        "      var x = arr[i];\n"
+        "      var a = x | 0;\n"
+        "      var b = (x + 0.5) & 0xff;\n"
+        "      var c = (x * 1.25) ^ 7;\n"
+        "      var d = (x + 1.5) << 1;\n"
+        "      var e = (x - 1.5) >> 1;\n"
+        "      s = (s + a + b + c + d + e) | 0;\n"
+        "    }\n"
+        "    return s;\n"
+        "  }\n"
+        "  var fvals = [0.0, -0.0, 1.9, -1.9, 128.75, -128.75, 2147483647.4, -2147483648.4,\n"
+        "               2147483648.0, -2147483649.0, 4294967297.5, NaN, Infinity, -Infinity];\n"
+        "  var bsum = 0;\n"
+        "  for (var r = 0; r < 60; r++) bsum = (bsum + f64BitMix(fvals)) | 0;\n"
+        "  /* 3. pure_i32_arr sparse dict-int & fast-array this[i++] / w[j++] loop + deopt */\n"
+        "  function am3Core(i, x, w, j, c, n) {\n"
+        "    var xl = x & 0x3fff, xh = x >> 14;\n"
+        "    while (--n >= 0) {\n"
+        "      var l = this[i] & 0x3fff;\n"
+        "      var h = this[i++] >> 14;\n"
+        "      var m = xh * l + h * xl;\n"
+        "      l = xl * l + ((m & 0x3fff) << 14) + w[j] + c;\n"
+        "      c = (l >> 28) + (m >> 14) + xh * h;\n"
+        "      w[j++] = l & 0xfffffff;\n"
+        "    }\n"
+        "    return c;\n"
+        "  }\n"
+        "  var spThis = []; spThis[1000] = 1; delete spThis[1000];\n"
+        "  var spW = []; spW[1000] = 1; delete spW[1000];\n"
+        "  var fastThis = new Array(16), fastW = new Array(16);\n"
+        "  for (var k = 0; k < 16; k++) {\n"
+        "    spThis[k] = (k * 1234567 + 91) & 0xfffffff;\n"
+        "    spW[k] = (k * 7654321 + 17) & 0xfffffff;\n"
+        "    fastThis[k] = spThis[k];\n"
+        "    fastW[k] = spW[k];\n"
+        "  }\n"
+        "  var csum = 0;\n"
+        "  for (var r = 0; r < 60; r++) {\n"
+        "    csum = (csum + am3Core.call(spThis, 0, 0x123456, spW, 0, 3, 12)) | 0;\n"
+        "    csum = (csum + am3Core.call(fastThis, 0, 0x123456, fastW, 0, 3, 12)) | 0;\n"
+        "  }\n"
+        "  /* Trigger clean deopt on non-int element inside pure_i32_arr loop */\n"
+        "  spW[5] = '7';\n"
+        "  csum = (csum + am3Core.call(spThis, 0, 5, spW, 0, 1, 8)) | 0;\n"
+        "  return (acc ^ bsum ^ csum ^ spW[4] ^ fastW[4]) | 0;\n"
+        "})();";
+    return run_js_expect_i32("U68_wave4_poly_fwd_f64bit_i32arr", src, 0);
+}
+
 int main(void)
 {
     if (test_u1_tier_up_and_call_ic() != 0)
@@ -6487,6 +6568,9 @@ int main(void)
     if (test_u67_sparse_dict_int_tail_inline_f64_loop_parity() != 0)
         return 1;
     printf("U67 sparse dict-int + tail/get_var inline + f64 insert3 parity: PASS\n");
+    if (test_u68_wave4_poly_inline_fwd_tail_f64_bitops_pure_i32_arr() != 0)
+        return 1;
+    printf("U68 poly get_field + fwd tail_call + f64 bitops + pure_i32_arr parity: PASS\n");
     printf("TJIT_UNIT_PASS\n");
     test_inlined_zero_slot_throw_catch_args();
     return 0;
