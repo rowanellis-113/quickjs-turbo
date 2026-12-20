@@ -243,7 +243,10 @@ if(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "LINUX_X86_64"
    OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "LINUX_AARCH64"
    OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "ANDROID_ARM64"
    OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "ANDROID_X86_64"
-   OR (QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_X86_64" AND CMAKE_SYSTEM_NAME STREQUAL "Darwin"))
+   OR ((QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_X86_64" OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL
+                                                               "MACOS_ARM64") AND CMAKE_SYSTEM_NAME
+                                                                                  STREQUAL "Darwin"
+      ))
     set(_qjs_jit_supported_backend TRUE)
 endif()
 set(_qjs_jit_tvm_active FALSE)
@@ -270,7 +273,7 @@ else()
         else()
             message(
                 WARNING
-                    "QJS_BASELINE_JIT=ON requested, but target backend '${QJS_FRAME_BACKEND_EFFECTIVE}' (system=${CMAKE_SYSTEM_NAME}) does not support native TJIT+RJIT (supported TVM backends: LINUX_X86_64, LINUX_AARCH64, ANDROID_ARM64, ANDROID_X86_64, MACOS_X86_64 on Darwin); Baseline JIT is disabled for this build."
+                    "QJS_BASELINE_JIT=ON requested, but target backend '${QJS_FRAME_BACKEND_EFFECTIVE}' (system=${CMAKE_SYSTEM_NAME}) does not support native TJIT+RJIT (supported TVM backends: LINUX_X86_64, LINUX_AARCH64, ANDROID_ARM64, ANDROID_X86_64, MACOS_X86_64/MACOS_ARM64 on Darwin); Baseline JIT is disabled for this build."
             )
         endif()
     else()
@@ -1846,8 +1849,11 @@ if(QJS_FRAME_BUILD_TESTS)
         add_test(NAME tjit-x86-emitter-wx COMMAND tjit-test-emitter-wx)
         set_tests_properties(tjit-x86-emitter-wx PROPERTIES PASS_REGULAR_EXPRESSION
                                                             "TJIT_X86_EMITTER_WX_PASS")
-    elseif(QJS_BASELINE_JIT_EFFECTIVE AND (QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "LINUX_AARCH64"
-                                           OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "ANDROID_ARM64"))
+    elseif(
+        QJS_BASELINE_JIT_EFFECTIVE
+        AND (QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "LINUX_AARCH64"
+             OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "ANDROID_ARM64"
+             OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_ARM64"))
         add_executable(tjit-test-aarch64-emitter-wx tests/arm64/linux/test_tjit_emitter_wx.c)
         target_compile_features(tjit-test-aarch64-emitter-wx PRIVATE c_std_11)
         target_include_directories(tjit-test-aarch64-emitter-wx

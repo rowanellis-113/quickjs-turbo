@@ -2,7 +2,7 @@
 
 > **`v0.18.0-turbo.4` on QuickJS-NG `0.18.0`**
 >
-> QuickJS-Turbo uses ahead-of-time assembly on native backends (`LINUX_X86_64`, `LINUX_AARCH64`, `ANDROID_ARM64`, `ANDROID_X86_64`, `WIN_X86_64`, `MACOS_X86_64`, `MACOS_ARM64`), a Hot-Core Split-Loop C/Wasm backend (`WASM32_TURBO`), and a C interpreter on `PORTABLE`. All shipping backends execute bytecode with **zero JIT and `0 RWX`**. Section 1 describes the shipping ABI. Section 2 proposes an optional bytecode-driven Baseline JIT.
+> QuickJS-Turbo uses ahead-of-time assembly on native backends (`LINUX_X86_64`, `LINUX_AARCH64`, `ANDROID_ARM64`, `ANDROID_X86_64`, `WIN_X86_64`, `MACOS_X86_64`, `MACOS_ARM64`), a Hot-Core Split-Loop C/Wasm backend (`WASM32_TURBO`), and a C interpreter on `PORTABLE`. Native TVM backends (`LINUX_X86_64`, `LINUX_AARCH64`, `ANDROID_ARM64`, `ANDROID_X86_64`, and Darwin `MACOS_X86_64`/`MACOS_ARM64`) optionally layer the TVM-linked three-tier Baseline JIT (`QJS_BASELINE_JIT=AUTO|ON|OFF`, strict W^X / Darwin `MAP_JIT` APRR), while `QJS_BASELINE_JIT=OFF`, iOS/tvOS/visionOS, `WIN_X86_64`, and `PORTABLE` execute bytecode with **zero JIT and `0 RWX`**. Section 1 describes the shipping ABI. Section 2 describes the Baseline JIT architecture.
 
 ## 1. Two-Layer ABI Contract (Shipping Production Invariant)
 

@@ -14,8 +14,8 @@ All native platforms require **CMake 3.20+**, **Ninja**, **Python 3.10+** (zero 
 | Linux `x86-64` | `LINUX_X86_64` | GCC 13/14+ (`glibc` / `musl`), GNU binutils (`readelf`, `objdump`, `as`) |
 | Linux `ARM64` | `LINUX_AARCH64` | Native GCC 13/14+ or `aarch64-linux-gnu-gcc` + `qemu-aarch64` (`qemu-user`) for cross-testing |
 | Android `arm64-v8a` & `x86_64` | `ANDROID_ARM64`, `ANDROID_X86_64` | Android NDK r26+ (CI: r29) Clang + Bionic (`ANDROID_NDK_HOME`; `PORTABLE` on 32-bit `armeabi-v7a`, `x86`). See [ANDROID-NDK.md](ANDROID-NDK.md) |
-| macOS `x86-64` | `MACOS_X86_64` | Apple Clang 15+, Xcode Command Line Tools (`otool`, `dwarfdump`). See [MACOS-X86-64.md](../x86/macos/MACOS-X86-64.md) |
-| macOS / iOS `ARM64` | `MACOS_ARM64` | Apple Clang 14+, Xcode Command Line Tools (`otool`, `dwarfdump`). See [APPLE-CMAKE.md](APPLE-CMAKE.md) & [MACOS-ARM64-RELEASE.md](../arm64/MACOS-ARM64-RELEASE.md) |
+| macOS `x86-64` | `MACOS_X86_64` | Apple Clang 15+, Xcode Command Line Tools (`otool`, `dwarfdump`), optional `QJS_BASELINE_JIT` (Darwin). See [MACOS-X86-64.md](../x86/macos/MACOS-X86-64.md) |
+| macOS / iOS `ARM64` | `MACOS_ARM64` | Apple Clang 14+, Xcode Command Line Tools (`otool`, `dwarfdump`), optional `QJS_BASELINE_JIT` (Darwin macOS; zero JIT on iOS/tvOS/visionOS). See [APPLE-CMAKE.md](APPLE-CMAKE.md) & [MACOS-ARM64-RELEASE.md](../arm64/MACOS-ARM64-RELEASE.md) |
 | Windows `x86-64` | `WIN_X86_64` | MSVC 19+ (`cl` + `ml64`), LLVM `clang-cl`, or MinGW-w64 GCC 13+ (zero GNU binutils required for MSVC/`clang-cl`; keep MinGW `bin/` first on `PATH` so 32-bit `libwinpthread-1.dll` cannot shadow 64-bit DLLs). See [WIN-X86-64.md](../x86/win64/WIN-X86-64.md) |
 | WebAssembly `wasm32` | `WASM32_TURBO` | `wasi-sdk` (`wasm32-wasip1`, Clang + WASI sysroot) or Emscripten (`emcmake`). See [WASM32-TURBO.md](../wasm/WASM32-TURBO.md) |
 

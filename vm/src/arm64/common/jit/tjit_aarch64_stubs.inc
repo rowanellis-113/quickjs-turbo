@@ -3721,7 +3721,7 @@ static uint8_t *tjit_a64_ensure_direct_call_stub(TJitRuntime *jrt)
             a64_cmp_ri(c, 0, A64_X1, 1);
             a64_b_cond_lbl(c, A64_CC_NE, cf_h_direct_c);
             a64_ldr32(c, A64_X12, A64_X9, 8);
-            a64_cbnz_lbl(c, A64_X12 != A64_X12 ? 1 : 0, A64_X12, mi_f64);
+            a64_cbnz_lbl(c, 0, A64_X12, mi_f64);
             a64_ldr32(c, A64_X0, A64_X9, 0);
             a64_b_lbl(c, cf_sc_commit);
 

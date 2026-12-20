@@ -21,15 +21,36 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#if defined(__APPLE__)
+#include <mach/mach.h>
+#include <mach/mach_vm.h>
+#include <sys/sysctl.h>
+#else
 #include <sys/auxv.h>
+#endif
 #include <unistd.h>
 
+#if !defined(__APPLE__)
 #ifndef AT_HWCAP
 #define AT_HWCAP 16
 #endif
 #ifndef HWCAP_JSCVT
 #define HWCAP_JSCVT (1UL << 12)
 #endif
+#endif
+
+static int a64_has_jscvt(void)
+{
+#if defined(__APPLE__)
+    int val = 0;
+    size_t sz = sizeof(val);
+    if (sysctlbyname("hw.optional.arm.FEAT_JSCVT", &val, &sz, NULL, 0) == 0)
+        return val != 0;
+    return 1; /* All Apple Silicon (M1+) implement ARMv8.3-A FJCVTZS */
+#else
+    return (getauxval(AT_HWCAP) & HWCAP_JSCVT) != 0;
+#endif
+}
 
 #include "quickjs.h"
 #include "src/common/jit/tjit_arena.h"
@@ -63,18 +84,26 @@ static uint8_t *publish_aarch64_buf(TJitRuntime *jrt, TJitBuf *b, int is_temp_t1
         if (!ch)
             return NULL;
     }
+#ifdef TJIT_DARWIN_MAP_JIT
+    pthread_jit_write_protect_np(0);
+#else
     if (ch->is_exec) {
         if (mprotect(ch->base, ch->size, PROT_READ | PROT_WRITE) != 0)
             return NULL;
         ch->is_exec = 0;
     }
+#endif
     uint8_t *dst = ch->base + ch->used;
     memcpy(dst, b->buf, len);
     for (uint32_t i = 0; i < b->patch_cnt; i++) {
         const TJitPatch *p = &b->patches[i];
         if (p->kind == TJIT_PATCH_EXT_REL32) {
             if (!tjit_arch_patch_ext_rel32(dst, p->disp_off, p->target_addr)) {
+#ifdef TJIT_DARWIN_MAP_JIT
+                pthread_jit_write_protect_np(1);
+#else
                 mprotect(ch->base, ch->size, PROT_READ | PROT_EXEC);
+#endif
                 ch->is_exec = 1;
                 return NULL;
             }
@@ -83,8 +112,12 @@ static uint8_t *publish_aarch64_buf(TJitRuntime *jrt, TJitBuf *b, int is_temp_t1
     if (aligned_len > len)
         tjit_arch_fill_trap(dst + len, aligned_len - len);
     ch->used += aligned_len;
+#ifdef TJIT_DARWIN_MAP_JIT
+    pthread_jit_write_protect_np(1);
+#else
     if (mprotect(ch->base, ch->size, PROT_READ | PROT_EXEC) != 0)
         return NULL;
+#endif
     ch->rx_end = ch->size;
     ch->is_exec = 1;
     tjit_arch_flush_icache(dst, aligned_len);
@@ -94,6 +127,60 @@ static uint8_t *publish_aarch64_buf(TJitRuntime *jrt, TJitBuf *b, int is_temp_t1
 static int inspect_proc_maps(uintptr_t range_lo, uintptr_t range_hi, int *out_rwx_all,
                              int *out_rw_in_range, int *out_rx_in_range)
 {
+#if defined(__APPLE__)
+    int rwx_all = 0, rw_in = 0, rx_in = 0;
+    mach_vm_address_t addr = 0;
+    mach_vm_size_t size = 0;
+    while (1) {
+        vm_region_basic_info_data_64_t info;
+        mach_msg_type_number_t count = VM_REGION_BASIC_INFO_COUNT_64;
+        mach_port_t obj = MACH_PORT_NULL;
+        kern_return_t kr = mach_vm_region(mach_task_self(), &addr, &size, VM_REGION_BASIC_INFO_64,
+                                          (vm_region_info_t)&info, &count, &obj);
+        if (obj != MACH_PORT_NULL)
+            mach_port_deallocate(mach_task_self(), obj);
+        if (kr != KERN_SUCCESS)
+            break;
+        uintptr_t lo = (uintptr_t)addr;
+        uintptr_t hi = lo + (uintptr_t)size;
+        vm_prot_t rwx = VM_PROT_READ | VM_PROT_WRITE | VM_PROT_EXECUTE;
+        int in_range = (range_hi > range_lo && lo < range_hi && hi > range_lo);
+        if ((info.protection & rwx) == rwx) {
+#ifdef TJIT_DARWIN_MAP_JIT
+            /* On Apple Silicon, MAP_JIT enforces per-thread hardware APRR W^X; count only
+             * unexpected RWX mappings outside the audited MAP_JIT arena range. */
+            if (!in_range)
+                rwx_all++;
+#else
+            rwx_all++;
+#endif
+        }
+        if (in_range) {
+#ifdef TJIT_DARWIN_MAP_JIT
+            if ((info.protection & (VM_PROT_READ | VM_PROT_EXECUTE)) ==
+                (VM_PROT_READ | VM_PROT_EXECUTE))
+                rx_in++;
+            else if ((info.protection & VM_PROT_WRITE) != 0)
+                rw_in++;
+#else
+            if ((info.protection & VM_PROT_WRITE) != 0)
+                rw_in++;
+            if ((info.protection & rwx) == (VM_PROT_READ | VM_PROT_EXECUTE))
+                rx_in++;
+#endif
+        }
+        if (size == 0 || addr > UINT64_MAX - size)
+            break;
+        addr += size;
+    }
+    if (out_rwx_all)
+        *out_rwx_all = rwx_all;
+    if (out_rw_in_range)
+        *out_rw_in_range = rw_in;
+    if (out_rx_in_range)
+        *out_rx_in_range = rx_in;
+    return 0;
+#else
     /* Use raw open/read on a stack buffer so libc stdio (e.g. musl fopen)
      * never calls mmap() into a freshly unmapped JIT reservation range. */
     int fd = open("/proc/self/maps", O_RDONLY);
@@ -150,6 +237,7 @@ static int inspect_proc_maps(uintptr_t range_lo, uintptr_t range_hi, int *out_rw
     if (out_rx_in_range)
         *out_rx_in_range = rx_in;
     return 0;
+#endif
 }
 
 /* Suite 1: CFG, TBZ/TBNZ, ADR jump table, and Int32 overflow (ADDS/SMULL) */
@@ -340,7 +428,7 @@ static int test_float64_and_nan(TJitRuntime *jrt)
     CHECK(isnan(d3) && cmp == -1, "IEEE NaN FCMP B.VS unordered detection mismatch");
 
     /* When running on ARMv8.3+ (Apple M-series / Neoverse / QEMU -cpu max), verify hardware FJCVTZS! */
-    if (getauxval(AT_HWCAP) & HWCAP_JSCVT) {
+    if (a64_has_jscvt()) {
         TJitBuf jb;
         tb_init(&jb);
         /* int32_t jcvt_fn(double d [D0], int32_t *z_flag_out [X0]) */
@@ -368,59 +456,66 @@ static int test_float64_and_nan(TJitRuntime *jrt)
 typedef uint64_t (*a64_abi_fn_t)(uint64_t, uint64_t, int *);
 extern uint64_t a64_invoke_audit(a64_abi_fn_t fn, int *sp_ptr, const uint64_t *gpr_in,
                                  uint64_t *gpr_out, const double *fp_in, double *fp_out);
+#if defined(__APPLE__)
+#define A64_ASM_SYM(name) "_" #name
+#define A64_ASM_FUNC_HEADER(name) ".globl " A64_ASM_SYM(name) "\n" A64_ASM_SYM(name) ":\n"
+#define A64_ASM_FUNC_FOOTER(name) ""
+#else
+#define A64_ASM_SYM(name) #name
+#define A64_ASM_FUNC_HEADER(name) ".type " #name ", %function\n" #name ":\n"
+#define A64_ASM_FUNC_FOOTER(name) ".size " #name ", .-" #name "\n"
+#endif
+
 __asm__(".text\n"
-        ".p2align 4\n"
-        ".type a64_invoke_audit, %function\n"
-        "a64_invoke_audit:\n"
-        "    stp x29, x30, [sp, #-192]!\n"
-        "    mov x29, sp\n"
-        "    stp x19, x20, [sp, #16]\n"
-        "    stp x21, x22, [sp, #32]\n"
-        "    stp x23, x24, [sp, #48]\n"
-        "    stp x25, x26, [sp, #64]\n"
-        "    stp x27, x28, [sp, #80]\n"
-        "    stp d8,  d9,  [sp, #96]\n"
-        "    stp d10, d11, [sp, #112]\n"
-        "    stp d12, d13, [sp, #128]\n"
-        "    stp d14, d15, [sp, #144]\n"
-        "    stp x3,  x5,  [sp, #160]\n"
-        "    mov x9,  x0\n"
-        "    mov x10, x1\n"
-        "    ldp x19, x20, [x2, #0]\n"
-        "    ldp x21, x22, [x2, #16]\n"
-        "    ldp x23, x24, [x2, #32]\n"
-        "    ldp x25, x26, [x2, #48]\n"
-        "    ldp x27, x28, [x2, #64]\n"
-        "    ldp d8,  d9,  [x4, #0]\n"
-        "    ldp d10, d11, [x4, #16]\n"
-        "    ldp d12, d13, [x4, #32]\n"
-        "    ldp d14, d15, [x4, #48]\n"
-        "    mov x0, #100\n"
-        "    mov x1, #200\n"
-        "    mov x2, x10\n"
-        "    blr x9\n"
-        "    ldp x3, x5, [sp, #160]\n"
-        "    stp x19, x20, [x3, #0]\n"
-        "    stp x21, x22, [x3, #16]\n"
-        "    stp x23, x24, [x3, #32]\n"
-        "    stp x25, x26, [x3, #48]\n"
-        "    stp x27, x28, [x3, #64]\n"
-        "    stp d8,  d9,  [x5, #0]\n"
-        "    stp d10, d11, [x5, #16]\n"
-        "    stp d12, d13, [x5, #32]\n"
-        "    stp d14, d15, [x5, #48]\n"
-        "    ldp d14, d15, [sp, #144]\n"
-        "    ldp d12, d13, [sp, #128]\n"
-        "    ldp d10, d11, [sp, #112]\n"
-        "    ldp d8,  d9,  [sp, #96]\n"
-        "    ldp x27, x28, [sp, #80]\n"
-        "    ldp x25, x26, [sp, #64]\n"
-        "    ldp x23, x24, [sp, #48]\n"
-        "    ldp x21, x22, [sp, #32]\n"
-        "    ldp x19, x20, [sp, #16]\n"
-        "    ldp x29, x30, [sp], #192\n"
-        "    ret\n"
-        ".size a64_invoke_audit, .-a64_invoke_audit\n");
+        ".p2align 4\n" A64_ASM_FUNC_HEADER(a64_invoke_audit) "    stp x29, x30, [sp, #-192]!\n"
+                                                             "    mov x29, sp\n"
+                                                             "    stp x19, x20, [sp, #16]\n"
+                                                             "    stp x21, x22, [sp, #32]\n"
+                                                             "    stp x23, x24, [sp, #48]\n"
+                                                             "    stp x25, x26, [sp, #64]\n"
+                                                             "    stp x27, x28, [sp, #80]\n"
+                                                             "    stp d8,  d9,  [sp, #96]\n"
+                                                             "    stp d10, d11, [sp, #112]\n"
+                                                             "    stp d12, d13, [sp, #128]\n"
+                                                             "    stp d14, d15, [sp, #144]\n"
+                                                             "    stp x3,  x5,  [sp, #160]\n"
+                                                             "    mov x9,  x0\n"
+                                                             "    mov x10, x1\n"
+                                                             "    ldp x19, x20, [x2, #0]\n"
+                                                             "    ldp x21, x22, [x2, #16]\n"
+                                                             "    ldp x23, x24, [x2, #32]\n"
+                                                             "    ldp x25, x26, [x2, #48]\n"
+                                                             "    ldp x27, x28, [x2, #64]\n"
+                                                             "    ldp d8,  d9,  [x4, #0]\n"
+                                                             "    ldp d10, d11, [x4, #16]\n"
+                                                             "    ldp d12, d13, [x4, #32]\n"
+                                                             "    ldp d14, d15, [x4, #48]\n"
+                                                             "    mov x0, #100\n"
+                                                             "    mov x1, #200\n"
+                                                             "    mov x2, x10\n"
+                                                             "    blr x9\n"
+                                                             "    ldp x3, x5, [sp, #160]\n"
+                                                             "    stp x19, x20, [x3, #0]\n"
+                                                             "    stp x21, x22, [x3, #16]\n"
+                                                             "    stp x23, x24, [x3, #32]\n"
+                                                             "    stp x25, x26, [x3, #48]\n"
+                                                             "    stp x27, x28, [x3, #64]\n"
+                                                             "    stp d8,  d9,  [x5, #0]\n"
+                                                             "    stp d10, d11, [x5, #16]\n"
+                                                             "    stp d12, d13, [x5, #32]\n"
+                                                             "    stp d14, d15, [x5, #48]\n"
+                                                             "    ldp d14, d15, [sp, #144]\n"
+                                                             "    ldp d12, d13, [sp, #128]\n"
+                                                             "    ldp d10, d11, [sp, #112]\n"
+                                                             "    ldp d8,  d9,  [sp, #96]\n"
+                                                             "    ldp x27, x28, [sp, #80]\n"
+                                                             "    ldp x25, x26, [sp, #64]\n"
+                                                             "    ldp x23, x24, [sp, #48]\n"
+                                                             "    ldp x21, x22, [sp, #32]\n"
+                                                             "    ldp x19, x20, [sp, #16]\n"
+                                                             "    ldp x29, x30, [sp], #192\n"
+                                                             "    ret\n" A64_ASM_FUNC_FOOTER(
+                                                                 a64_invoke_audit));
 
 /* Helper C callback verifying 16-byte hardware SP alignment inside JIT activation */
 static uint64_t c_check_sp_alignment_and_add(uint64_t a, uint64_t b, int *sp_aligned_out)
@@ -2206,6 +2301,30 @@ static int test_zero_bt_gpr_stp_capture_commit(TJitRuntime *jrt)
 typedef uint64_t (*a64_x18_target_fn)(uint64_t, uint64_t);
 extern uint64_t a64_call_with_x18_canary(a64_x18_target_fn fn, uint64_t a0, uint64_t a1,
                                          uint64_t canary_in, uint64_t *canary_out);
+#if defined(__APPLE__)
+/* Darwin reserves x18 as the platform register; never overwrite live x18, instead observe it
+ * before and after the call and report canary_in iff x18 remained bit-for-bit unchanged. */
+__asm__(".text\n"
+        ".p2align 4\n"
+        ".globl _a64_call_with_x18_canary\n"
+        "_a64_call_with_x18_canary:\n"
+        "    stp x29, x30, [sp, #-48]!\n"
+        "    mov x29, sp\n"
+        "    stp x18, x3, [sp, #16]\n"
+        "    str x4, [sp, #32]\n"
+        "    mov x9, x0\n"
+        "    mov x0, x1\n"
+        "    mov x1, x2\n"
+        "    blr x9\n"
+        "    ldp x10, x12, [sp, #16]\n"
+        "    ldr x11, [sp, #32]\n"
+        "    cmp x18, x10\n"
+        "    eor x13, x12, #1\n"
+        "    csel x12, x12, x13, eq\n"
+        "    str x12, [x11]\n"
+        "    ldp x29, x30, [sp], #48\n"
+        "    ret\n");
+#else
 __asm__(".text\n"
         ".p2align 4\n"
         ".type a64_call_with_x18_canary, %function\n"
@@ -2224,6 +2343,7 @@ __asm__(".text\n"
         "    ldp x29, x30, [sp], #32\n"
         "    ret\n"
         ".size a64_call_with_x18_canary, .-a64_call_with_x18_canary\n");
+#endif
 
 #ifdef __ANDROID__
 static uint64_t android_full_runtime_x18_workload(uint64_t a0, uint64_t a1)
@@ -2332,11 +2452,13 @@ static int test_android_armv8_pagesize_wx_and_x18_canary(void)
     CHECK(rw_in_rx == 0 && rx_in_rx >= 1,
           "Suite 11 published [0, rx_end) pages must be strictly r-xp (0 rw)");
     if (arena.chunks->rx_end < arena.chunks->size) {
+#ifndef TJIT_DARWIN_MAP_JIT
         int rw_tail = -1, rx_tail = -1;
         CHECK(inspect_proc_maps(rx_hi, rx_lo + arena.chunks->size, NULL, &rw_tail, &rx_tail) == 0,
               "Suite 11 tail /proc/self/maps failed");
         CHECK(rx_tail == 0 && rw_tail >= 1,
               "Suite 11 unwritten tail pages [rx_end, size) must be non-exec rw-p");
+#endif
     }
     tjit_arena_free_all(&arena);
     return 0;

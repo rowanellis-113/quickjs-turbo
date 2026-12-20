@@ -7722,7 +7722,7 @@ static int a64_t2_emit_pass1(A64T2Ctx *cu)
                     a64_mov_ri64(c, A64_X2, (uint64_t)(uintptr_t)cc);
                     a64_mov_ri32(c, A64_X3, (int32_t)pos);
                     a64_call_stub_ptr(c, jrt, dctor_stub);
-                    a64_cbnz_lbl(c, A64_X0 != A64_X0 ? 1 : 0, A64_X0, cu->exit_exception_lbl);
+                    a64_cbnz_lbl(c, 0, A64_X0, cu->exit_exception_lbl);
                 } else {
                     a64_mov_ri32(c, A64_X1, (int32_t)argc);
                     a64_mov_ri64(c, A64_X2, (uint64_t)(uintptr_t)cc);

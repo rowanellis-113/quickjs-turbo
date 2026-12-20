@@ -589,11 +589,19 @@ static TJitChunk *tjit_arena_new_chunk_ex(TJitRuntime *jrt, size_t min_bytes, in
         pthread_jit_write_protect_np(1);
     }
 #else
+    int mmap_flags = MAP_PRIVATE | MAP_ANONYMOUS;
+#if defined(__APPLE__) && defined(MAP_JIT)
+    mmap_flags |= MAP_JIT;
+#endif
     if (!jrt->arena_res_base && jrt->chunks == NULL && jrt->tier1_chunks == NULL &&
         jrt->max_bytes >= sz) {
         size_t pmask = page_sz - 1u;
         size_t rsz = (jrt->max_bytes + pmask) & ~pmask;
-        void *res = mmap(NULL, rsz, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        void *res = mmap(NULL, rsz, PROT_NONE, mmap_flags, -1, 0);
+#if defined(__APPLE__) && defined(MAP_JIT)
+        if (res == MAP_FAILED)
+            res = mmap(NULL, rsz, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+#endif
         if (res != MAP_FAILED) {
             jrt->arena_res_base = (uint8_t *)res;
             jrt->arena_res_size = rsz;
@@ -612,7 +620,11 @@ static TJitChunk *tjit_arena_new_chunk_ex(TJitRuntime *jrt, size_t min_bytes, in
         }
     }
     if (mem == MAP_FAILED) {
-        mem = mmap(NULL, sz, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        mem = mmap(NULL, sz, PROT_READ | PROT_WRITE, mmap_flags, -1, 0);
+#if defined(__APPLE__) && defined(MAP_JIT)
+        if (mem == MAP_FAILED)
+            mem = mmap(NULL, sz, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+#endif
         if (mem == MAP_FAILED)
             return NULL;
     }
