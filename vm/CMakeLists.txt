@@ -242,7 +242,8 @@ set(_qjs_jit_supported_backend FALSE)
 if(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "LINUX_X86_64"
    OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "LINUX_AARCH64"
    OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "ANDROID_ARM64"
-   OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "ANDROID_X86_64")
+   OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "ANDROID_X86_64"
+   OR (QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_X86_64" AND CMAKE_SYSTEM_NAME STREQUAL "Darwin"))
     set(_qjs_jit_supported_backend TRUE)
 endif()
 set(_qjs_jit_tvm_active FALSE)
@@ -269,7 +270,7 @@ else()
         else()
             message(
                 WARNING
-                    "QJS_BASELINE_JIT=ON requested, but target backend '${QJS_FRAME_BACKEND_EFFECTIVE}' does not support native TJIT+RJIT (supported TVM backends: LINUX_X86_64, LINUX_AARCH64, ANDROID_ARM64, ANDROID_X86_64); Baseline JIT is disabled for this build."
+                    "QJS_BASELINE_JIT=ON requested, but target backend '${QJS_FRAME_BACKEND_EFFECTIVE}' (system=${CMAKE_SYSTEM_NAME}) does not support native TJIT+RJIT (supported TVM backends: LINUX_X86_64, LINUX_AARCH64, ANDROID_ARM64, ANDROID_X86_64, MACOS_X86_64 on Darwin); Baseline JIT is disabled for this build."
             )
         endif()
     else()
@@ -1060,15 +1061,16 @@ target_include_directories(
     PUBLIC $<BUILD_INTERFACE:${QJS_UPSTREAM_DIR}>
            $<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}/public-include>
            $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
-if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$" OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL
-                                                              "ANDROID_X86_64")
+if(QJS_FRAME_BACKEND_EFFECTIVE MATCHES "^(LINUX|ANDROID|MACOS|WIN)_X86_64$"
+   OR (NOT QJS_FRAME_BACKEND_EFFECTIVE MATCHES "^(LINUX|ANDROID|MACOS)_A(RM|ARCH)64$"
+       AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$"))
     include_directories("${CMAKE_CURRENT_SOURCE_DIR}/src/x86/common")
     target_include_directories(qjs PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/x86/common")
     if(TARGET qjs-core)
         target_include_directories(qjs-core PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/x86/common")
     endif()
-elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64|ARM64|armv8.*)$"
-       OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "ANDROID_ARM64")
+elseif(QJS_FRAME_BACKEND_EFFECTIVE MATCHES "^(LINUX|ANDROID|MACOS)_A(RM|ARCH)64$"
+       OR CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64|ARM64|armv8.*)$")
     include_directories("${CMAKE_CURRENT_SOURCE_DIR}/src/arm64/common")
     target_include_directories(qjs PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/arm64/common")
     if(TARGET qjs-core)
@@ -1834,8 +1836,10 @@ if(QJS_FRAME_BUILD_TESTS)
         set(qjs_test_has_argument_counter ON)
     endif()
     include(cmake/common/OptimizationTests.cmake)
-    if(QJS_BASELINE_JIT_EFFECTIVE AND (QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "LINUX_X86_64"
-                                       OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "ANDROID_X86_64"))
+    if(QJS_BASELINE_JIT_EFFECTIVE
+       AND (QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "LINUX_X86_64"
+            OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "ANDROID_X86_64"
+            OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_X86_64"))
         add_executable(tjit-test-emitter-wx tests/x86/linux/test_tjit_emitter_wx.c)
         target_compile_features(tjit-test-emitter-wx PRIVATE c_std_11)
         target_include_directories(tjit-test-emitter-wx PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")

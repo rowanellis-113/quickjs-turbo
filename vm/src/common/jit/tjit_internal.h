@@ -577,10 +577,9 @@ static JSMapRecord *map_add_record(JSContext *ctx, JSMapState *s, JSValueConst k
 static JSValue js_map_get_size(JSContext *ctx, JSValueConst this_val, int magic);
 static JSValue js_create_map_iterator(JSContext *ctx, JSValueConst this_val, int argc,
                                       JSValueConst *argv, int magic);
-static __maybe_unused JSValue JS_ThrowReferenceErrorUninitialized2(JSContext *ctx,
-                                                                   JSFunctionBytecode *b, int idx,
-                                                                   bool is_ref);
-static __maybe_unused JSVarRef *js_create_var_ref(JSContext *ctx, bool is_gc_object);
+static JSValue JS_ThrowReferenceErrorUninitialized2(JSContext *ctx, JSFunctionBytecode *b, int idx,
+                                                    bool is_ref);
+static JSVarRef *js_create_var_ref(JSContext *ctx, bool is_gc_object);
 static __maybe_unused JSValue js_map_forEach(JSContext *ctx, JSValueConst this_val, int argc,
                                              JSValueConst *argv, int magic);
 typedef struct TJitLazyHOFFrameCtx {

@@ -16,6 +16,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#if defined(__APPLE__)
+#include <mach/mach.h>
+#include <mach/mach_vm.h>
+#endif
 
 #include "src/common/jit/tjit_arena.h"
 #include "src/x86/common/jit/tjit_emit_x86_64.h"
@@ -71,6 +75,43 @@ static uint8_t *publish_buf_ex(TJitRuntime *jrt, const TJitBuf *b, int is_temp_t
 static int inspect_proc_maps(uintptr_t range_lo, uintptr_t range_hi, int *out_rwx_all,
                              int *out_rw_in_range, int *out_rx_in_range)
 {
+#if defined(__APPLE__)
+    int rwx_all = 0, rw_in = 0, rx_in = 0;
+    mach_vm_address_t addr = 0;
+    mach_vm_size_t size = 0;
+    while (1) {
+        vm_region_basic_info_data_64_t info;
+        mach_msg_type_number_t count = VM_REGION_BASIC_INFO_COUNT_64;
+        mach_port_t obj = MACH_PORT_NULL;
+        kern_return_t kr = mach_vm_region(mach_task_self(), &addr, &size, VM_REGION_BASIC_INFO_64,
+                                          (vm_region_info_t)&info, &count, &obj);
+        if (obj != MACH_PORT_NULL)
+            mach_port_deallocate(mach_task_self(), obj);
+        if (kr != KERN_SUCCESS)
+            break;
+        uintptr_t lo = (uintptr_t)addr;
+        uintptr_t hi = lo + (uintptr_t)size;
+        vm_prot_t rwx = VM_PROT_READ | VM_PROT_WRITE | VM_PROT_EXECUTE;
+        if ((info.protection & rwx) == rwx)
+            rwx_all++;
+        if (range_hi > range_lo && lo < range_hi && hi > range_lo) {
+            if ((info.protection & VM_PROT_WRITE) != 0)
+                rw_in++;
+            if ((info.protection & rwx) == (VM_PROT_READ | VM_PROT_EXECUTE))
+                rx_in++;
+        }
+        if (size == 0 || addr > UINT64_MAX - size)
+            break;
+        addr += size;
+    }
+    if (out_rwx_all)
+        *out_rwx_all = rwx_all;
+    if (out_rw_in_range)
+        *out_rw_in_range = rw_in;
+    if (out_rx_in_range)
+        *out_rx_in_range = rx_in;
+    return 0;
+#else
     /* Use raw open/read on a stack buffer so libc stdio (e.g. musl fopen)
      * never calls mmap() into a freshly unmapped JIT reservation range. */
     int fd = open("/proc/self/maps", O_RDONLY);
@@ -127,6 +168,7 @@ static int inspect_proc_maps(uintptr_t range_lo, uintptr_t range_hi, int *out_rw
     if (out_rx_in_range)
         *out_rx_in_range = rx_in;
     return 0;
+#endif
 }
 
 /* T1: Loop + diamond + int32 signed overflow (JO) whitebox emitter test */

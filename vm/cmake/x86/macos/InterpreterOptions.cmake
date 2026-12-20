@@ -17,7 +17,9 @@ elseif(
     OR QJS_BUILD_CLI_STATIC
     OR QJS_ENABLE_MSAN
     OR QJS_ENABLE_TSAN
-    OR ((QJS_ENABLE_ASAN OR QJS_ENABLE_UBSAN) AND NOT QJS_SANITIZE_NATIVE_VM))
+    OR ((QJS_ENABLE_ASAN OR QJS_ENABLE_UBSAN)
+        AND NOT QJS_SANITIZE_NATIVE_VM
+        AND NOT _qjs_san_native_ok))
     set(frame_unavailable
         "macOS shared-library, fully static CLI and non-opted-in sanitizer native profiles are not qualified yet"
     )
@@ -25,7 +27,8 @@ elseif(QJS_INTERP_FRAME_DIAGNOSTICS)
     set(frame_unavailable "macOS native diagnostic record profile is not implemented yet")
 elseif(NOT QJS_BACKPORT_CONTEXT_OOM)
     set(frame_unavailable "macOS native backend requires the source-bound core overlay")
-elseif(_qjs_macos_all_flags MATCHES "-mabi=|-mx32|-m32|-fpack-struct|-fshort-enums|-fsanitize")
+elseif(_qjs_macos_all_flags MATCHES "-mabi=|-mx32|-m32|-fpack-struct|-fshort-enums"
+       OR (NOT _qjs_san_native_ok AND _qjs_macos_all_flags MATCHES "-fsanitize"))
     set(frame_unavailable
         "macOS native backend does not admit ABI-altering or sanitizer/fuzz flags")
 endif()

@@ -328,16 +328,13 @@ static inline JSPromiseReactionData *tjit_alloc_prom_react(JSContext *ctx, TJitR
     return (JSPromiseReactionData *)js_mallocz(ctx, sizeof(JSPromiseReactionData));
 }
 
-static __maybe_unused void js_async_function_free(JSRuntime *rt, JSAsyncFunctionData *s);
-static __maybe_unused bool js_async_function_resume(JSContext *ctx, JSAsyncFunctionData *s);
-static __maybe_unused JSValue js_async_generator_resolve_function(JSContext *ctx,
-                                                                  JSValueConst this_obj, int argc,
-                                                                  JSValueConst *argv, int magic,
-                                                                  JSValueConst *func_data);
-static __maybe_unused JSValue js_async_gen_core_resume_job(JSContext *ctx, int argc,
-                                                           JSValueConst *argv);
-static __maybe_unused JSValue js_async_func_fast_resume_job(JSContext *ctx, int argc,
-                                                            JSValueConst *argv);
+static void js_async_function_free(JSRuntime *rt, JSAsyncFunctionData *s);
+static bool js_async_function_resume(JSContext *ctx, JSAsyncFunctionData *s);
+static JSValue js_async_generator_resolve_function(JSContext *ctx, JSValueConst this_obj, int argc,
+                                                   JSValueConst *argv, int magic,
+                                                   JSValueConst *func_data);
+static JSValue js_async_gen_core_resume_job(JSContext *ctx, int argc, JSValueConst *argv);
+static JSValue js_async_func_fast_resume_job(JSContext *ctx, int argc, JSValueConst *argv);
 
 static __maybe_unused JSValue js_async_gen_core_reject_job(JSContext *ctx, int argc,
                                                            JSValueConst *argv)
@@ -1162,10 +1159,9 @@ static __maybe_unused int tjit_close_gen_fast(JSContext *ctx, JSValue gen_val)
     return 1;
 }
 
-static __maybe_unused void js_async_generator_complete(JSContext *ctx, JSAsyncGeneratorData *s);
-static __maybe_unused int js_async_generator_await(JSContext *ctx, JSAsyncGeneratorData *s,
-                                                   JSValue value);
-static __maybe_unused JSValue async_func_resume(JSContext *ctx, JSAsyncFunctionState *s);
+static void js_async_generator_complete(JSContext *ctx, JSAsyncGeneratorData *s);
+static int js_async_generator_await(JSContext *ctx, JSAsyncGeneratorData *s, JSValue value);
+static JSValue async_func_resume(JSContext *ctx, JSAsyncFunctionState *s);
 
 /* F3-6a: Fast AsyncGeneratorNext for empty queue & standard Promise/Object prototypes.
  * If want_raw_iter_result != 0 (caller is fused OP_iterator_next + OP_await!), returns the non-thenable

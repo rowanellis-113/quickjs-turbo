@@ -13,7 +13,7 @@ Configure from the repository root with `-S vm` and `-DQJS_FRAME_BACKEND=AUTO`. 
 | Linux `x86-64` | `LINUX_X86_64` | GCC 13+, `glibc` or `musl`, CET-IBT `endbr64` on coroutine dispatch targets |
 | Linux `ARM64` | `LINUX_AARCH64` | GCC 13+, `glibc` or `musl`, `161` native opcodes, AArch64 coroutine executor |
 | Windows `x86-64` | `WIN_X86_64` | MSVC or `clang-cl` with `ml64`, or MinGW GCC 13+ with PE TLS |
-| macOS `x86-64` | `MACOS_X86_64` | Apple Clang 15+, Mach-O, DWARF CFI, `indirectbr` spill handling |
+| macOS `x86-64` | `MACOS_X86_64` | Apple Clang 15+, Mach-O, DWARF CFI, `indirectbr` spill handling, optional `QJS_BASELINE_JIT` (Darwin) |
 | Apple `ARM64` | `MACOS_ARM64` | Apple Clang 14+, `161` native opcodes, Mach-O XCFrameworks for iOS, tvOS and visionOS |
 | Android `arm64-v8a` | `ANDROID_ARM64` | NDK Clang, Bionic, `161` native opcodes, PIC TLS, reserved `x18`, 16 KiB ELF alignment, optional `QJS_BASELINE_JIT` |
 | Android `x86_64` | `ANDROID_X86_64` | NDK Clang, Bionic, native register-frame ASM VM + CVM, PIC TLS, 16 KiB ELF alignment, optional `QJS_BASELINE_JIT` |
