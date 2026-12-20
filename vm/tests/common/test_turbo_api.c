@@ -9535,11 +9535,21 @@ static void test_lazy_globals(void)
                  " if (name === 'Retry' && calls === 1) throw Error('retry');"
                  " if (name === 'Loop') return Loop;"
                  " if (name === 'Replace') { delete globalThis.Replace; globalThis.Replace = 42; }"
+                 " if (name === 'Assign') globalThis.Assign = 11;"
+                 " if (name === 'DefineValue')"
+                 "   Object.defineProperty(globalThis, name, {value:22, configurable:false});"
+                 " if (name === 'DefineGetter')"
+                 "   Object.defineProperty(globalThis, name, {get(){return 33;}});"
+                 " if (name === 'FlagsOnly')"
+                 "   Object.defineProperty(globalThis, name, {writable:false});"
+                 " if (name === 'ReadOnly' && Reflect.set(globalThis, name, 44))"
+                 "   throw Error('read-only write succeeded');"
                  " for (let i=0; i<64; ++i) globalThis['added'+i] = i;"
                  " return {name}; })",
                  "loader.js");
     assert(JS_IsFunction(ctx, loader));
-    const char *names[] = {"Retry", "Loop", "Replace", "Deleted", "Unused"};
+    const char *names[] = {"Retry",  "Loop",        "Replace",      "Deleted",  "Unused",
+                           "Assign", "DefineValue", "DefineGetter", "FlagsOnly"};
     for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
         JSAtom name = JS_NewAtom(ctx, names[i]);
         assert(QJS_DefineLazyGlobal(ctx, name, loader, JS_PROP_CONFIGURABLE | JS_PROP_WRITABLE) ==
@@ -9548,6 +9558,10 @@ static void test_lazy_globals(void)
         JS_FreeValue(ctx, JS_GetException(ctx));
         JS_FreeAtom(ctx, name);
     }
+    JSAtom read_only = JS_NewAtom(ctx, "ReadOnly");
+    assert(QJS_DefineLazyGlobal(NULL, read_only, loader, JS_PROP_CONFIGURABLE) == -1);
+    assert(QJS_DefineLazyGlobal(ctx, read_only, loader, JS_PROP_CONFIGURABLE) == 1);
+    JS_FreeAtom(ctx, read_only);
     JS_FreeValue(ctx, loader);
     JS_RunGC(rt);
     assert(
@@ -9564,6 +9578,23 @@ static void test_lazy_globals(void)
             " return Replace === 42 && globalThis.Replace === 42 ? 0 : 7;"
             "})()",
             "lazy-globals.js") == 0);
+    assert(
+        eval_int32(
+            ctx,
+            "(() => {"
+            " const before = calls;"
+            " const desc = key => Object.getOwnPropertyDescriptor(globalThis, key);"
+            " if (Assign !== 11 || desc('Assign').value !== 11) return 1;"
+            " if (DefineValue !== 22 || desc('DefineValue').configurable) return 2;"
+            " if (DefineGetter !== 33 || typeof desc('DefineGetter').get !== 'function') return 3;"
+            " for (const key of ['FlagsOnly', 'ReadOnly']) {"
+            "   const value = globalThis[key], d = desc(key);"
+            "   if (value.name !== key || d.value !== value || d.writable || !d.configurable)"
+            "     return 4;"
+            " }"
+            " return calls === before + 5 ? 0 : 5;"
+            "})()",
+            "lazy-global-writes.js") == 0);
     JS_FreeContext(ctx);
     JS_RunGC(rt);
     JS_FreeRuntime(rt);
