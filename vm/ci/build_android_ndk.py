@@ -571,8 +571,24 @@ def verify_qemu_bionic(
         jit_env = dict(os.environ, QJS_BASELINE_JIT="1")
         for jname, jobj, jargs in jit_suites:
             if not jobj.is_file():
-                raise FileNotFoundError(f"Missing Android {abi} TJIT test object for {jname}: {jobj}")
+                raise FileNotFoundError(
+                    f"Missing Android {abi} TJIT test object for {jname}: {jobj}"
+                )
             jexe = out_dir / f"android_{jname}_static"
+            extra_inputs: list[Path] = []
+            if jname == "tjit_unit":
+                probe_lib = build_dir / "libqjs-test-p0_p2_probe_lib.a"
+                if probe_lib.is_file():
+                    extra_inputs.append(probe_lib)
+                else:
+                    for probe_dir_name in (
+                        "qjs-test-p0_p2_probe_core.dir",
+                        "qjs-test-p0_p2_probe_cfg.dir",
+                        "qjs-test-p0_p2_probe_re.dir",
+                    ):
+                        pdir = build_dir / "CMakeFiles" / probe_dir_name
+                        if pdir.is_dir():
+                            extra_inputs.extend(sorted(pdir.rglob("*.o")))
             run(
                 [
                     clang,
@@ -580,6 +596,7 @@ def verify_qemu_bionic(
                     "-static",
                     "-Wl,-z,max-page-size=16384",
                     jobj,
+                    *extra_inputs,
                     build_dir / "libqjs.a",
                     "-lm",
                     "-o",
@@ -587,12 +604,19 @@ def verify_qemu_bionic(
                 ]
             )
             verify_elf_image(
-                llvm_bin, jexe, abi, expect_16kb=True, require_bionic_only=False, is_shared_lib=False
+                llvm_bin,
+                jexe,
+                abi,
+                expect_16kb=True,
+                require_bionic_only=False,
+                is_shared_lib=False,
             )
             # Verify on both 4 KB and Android 15+ 16 KB page-size configurations!
             for page_args in ([], ["-p", "16384"]):
                 subprocess.run([qemu, *page_args, jexe, *jargs], env=jit_env, check=True)
-        print(f"ANDROID_BASELINE_JIT_QEMU_OK abi={abi} suites={len(jit_suites)} pages=4K,16K api={api}")
+        print(
+            f"ANDROID_BASELINE_JIT_QEMU_OK abi={abi} suites={len(jit_suites)} pages=4K,16K api={api}"
+        )
     if include_stability:
         runner = (
             vm_root or Path(__file__).resolve().parents[1]
