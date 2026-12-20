@@ -23,6 +23,10 @@ __attribute__((visibility("hidden"))) int lre_rjit_rt_allowed(void *opaque)
                 return 1;
             if (state == 2)
                 return 0;
+            int dis = qjs_internal_interp_frame_disabled() ||
+                      getenv("QJS_DISABLE_MIN_CALL_FRAME") != NULL;
+            *QJS_TURBO_FRAME_STATE_PTR(rt) = dis ? 2 : 1;
+            return dis ? 0 : 1;
         }
     }
     return qjs_internal_interp_frame_disabled() ? 0 : 1;
