@@ -2857,6 +2857,7 @@ static uint8_t *tjit_a64_ensure_direct_call_stub(TJitRuntime *jrt)
     int32_t cf_h_math_i32 = tb_new_label(c);
     int32_t cf_h_num_pred = tb_new_label(c);
     int32_t cf_h_math_abs = tb_new_label(c);
+    int32_t cf_h_math_sqrt = tb_new_label(c);
     int32_t cf_h_charcodeat = tb_new_label(c);
     int32_t cf_h_fromcharcode = tb_new_label(c);
     int32_t cf_h_charat = tb_new_label(c);
@@ -2995,7 +2996,8 @@ static uint8_t *tjit_a64_ensure_direct_call_stub(TJitRuntime *jrt)
     tb_bind_label(c, dcs_go_lbl);
     a64_ldr64(c, A64_X15, A64_X8, (int64_t)offsetof(TJitCode, fast_call_entry));
     a64_cbz_lbl(c, 1, A64_X15, slow_lbl);
-    a64_br(c, A64_X15);
+    a64_mov_rr(c, 1, A64_IP0, A64_X15);
+    a64_br(c, A64_IP0);
 
     /* Lanes 0, 1 (Ref-Locals) & Lanes 6, 7 (NO_REF_LOCALS): 576B Zero-JSStackFrame Thin-Tiny (+lazy var_refs[8]) */
     {
@@ -3607,7 +3609,8 @@ static uint8_t *tjit_a64_ensure_direct_call_stub(TJitRuntime *jrt)
             tb_bind_label(c, cf_hit);
             a64_ldr64(c, A64_X15, A64_X14, 16);
             a64_ldr64(c, A64_X14, A64_X14, 8);
-            a64_br(c, A64_X14);
+            a64_mov_rr(c, 1, A64_IP0, A64_X14);
+            a64_br(c, A64_IP0);
 
             tb_bind_label(c, cf_tab_miss);
             a64_ldrb(c, A64_X12, A64_X10, (int64_t)offsetof(JSObject, u.cfunc.cproto));
@@ -3778,6 +3781,30 @@ static uint8_t *tjit_a64_ensure_direct_call_stub(TJitRuntime *jrt)
             a64_lsl_ri(c, 1, A64_X0, A64_X0, 1);
             a64_lsr_ri(c, 1, A64_X0, A64_X0, 1);
             a64_fmov_dx(c, A64_D0, A64_X0);
+            a64_b_lbl(c, cf_num_f64_commit);
+        }
+
+        tb_bind_label(c, cf_h_math_sqrt);
+        a64_bti_c(c);
+        {
+            int32_t sq_f64 = tb_new_label(c), sq_do = tb_new_label(c);
+            a64_cmp_ri(c, 0, A64_X1, 1);
+            a64_b_cond_lbl(c, A64_CC_NE, cf_h_direct_c);
+            a64_ldr32(c, A64_X12, A64_X9, 8);
+            a64_cbnz_lbl(c, 0, A64_X12, sq_f64);
+            a64_ldr32(c, A64_X0, A64_X9, 0);
+            a64_scvtf_dx32(c, A64_D0, A64_X0);
+            a64_b_lbl(c, sq_do);
+
+            tb_bind_label(c, sq_f64);
+            a64_cmp_ri(c, 0, A64_X12, JS_TAG_FLOAT64);
+            a64_b_cond_lbl(c, A64_CC_NE, cf_h_direct_c);
+            a64_ldr64(c, A64_X0, A64_X9, 0);
+            a64_fmov_dx(c, A64_D0, A64_X0);
+
+            tb_bind_label(c, sq_do);
+            a64_fsqrt_d(c, A64_D0, A64_D0);
+            a64_fmov_xd(c, A64_X0, A64_D0);
             a64_b_lbl(c, cf_num_f64_commit);
         }
 
@@ -4664,7 +4691,8 @@ static uint8_t *tjit_a64_ensure_direct_call_stub(TJitRuntime *jrt)
         a64_cbz_lbl(c, 0, A64_X12, dtr_lane);
         a64_ldr64(c, A64_X15, A64_X8, (int64_t)offsetof(TJitCode, entry));
         a64_add_rr(c, 1, A64_X15, A64_X15, A64_X12);
-        a64_br(c, A64_X15);
+        a64_mov_rr(c, 1, A64_IP0, A64_X15);
+        a64_br(c, A64_IP0);
 
         tb_bind_label(c, dtr_lane);
         {
@@ -4684,7 +4712,8 @@ static uint8_t *tjit_a64_ensure_direct_call_stub(TJitRuntime *jrt)
         a64_add_ext64(c, A64_X13, A64_X13, A64_X12, 3);
         a64_ldr64(c, A64_X15, A64_X13, 0);
         a64_cbz_lbl(c, 1, A64_X15, slow_lbl);
-        a64_br(c, A64_X15);
+        a64_mov_rr(c, 1, A64_IP0, A64_X15);
+        a64_br(c, A64_IP0);
 
         tb_bind_label(c, do_upg);
         a64_stp64_pre(c, A64_FP, A64_LR, A64_SP, -64);
@@ -4730,7 +4759,8 @@ static uint8_t *tjit_a64_ensure_direct_call_stub(TJitRuntime *jrt)
         tb_bind_label(c, bm_use_de);
         a64_ldr64(c, A64_X15, A64_X8, (int64_t)offsetof(TJitCode, direct_entry));
         a64_cbz_lbl(c, 1, A64_X15, slow_lbl);
-        a64_br(c, A64_X15);
+        a64_mov_rr(c, 1, A64_IP0, A64_X15);
+        a64_br(c, A64_IP0);
     }
 
     if (!tb_link(c) || c->oom) {
@@ -4760,8 +4790,9 @@ static uint8_t *tjit_a64_ensure_direct_call_stub(TJitRuntime *jrt)
             rx + buf.labels[cf_h_clz32], rx + buf.labels[cf_h_minmax],
             rx + buf.labels[cf_h_is_array], rx + buf.labels[cf_h_pow2],
             rx + buf.labels[cf_h_math_i32], rx + buf.labels[cf_h_math_abs],
-            rx + buf.labels[cf_h_charcodeat], rx + buf.labels[cf_h_fromcharcode],
-            rx + buf.labels[cf_h_num_pred], rx + buf.labels[cf_h_charat]);
+            rx + buf.labels[cf_h_math_sqrt], rx + buf.labels[cf_h_charcodeat],
+            rx + buf.labels[cf_h_fromcharcode], rx + buf.labels[cf_h_num_pred],
+            rx + buf.labels[cf_h_charat]);
         for (TJitCode *it = jrt->code_list; it; it = it->next_code)
             tjit_sync_code_call_entries(jrt, it);
     }
@@ -4888,7 +4919,8 @@ static uint8_t *tjit_a64_ensure_light_call_stub(TJitRuntime *jrt)
                 a64_b_ext(c, (uint64_t)(uintptr_t)jrt->dcs_lanes[map_dcs[i]]);
             else {
                 a64_mov_ri64(c, A64_X15, (uint64_t)(uintptr_t)jrt->dcs_lanes[map_dcs[i]]);
-                a64_br(c, A64_X15);
+                a64_mov_rr(c, 1, A64_IP0, A64_X15);
+                a64_br(c, A64_IP0);
             }
         }
     }
@@ -4900,7 +4932,8 @@ static uint8_t *tjit_a64_ensure_light_call_stub(TJitRuntime *jrt)
         a64_b_ext(c, (uint64_t)(uintptr_t)jrt->dcs_lanes[5]);
     else {
         a64_mov_ri64(c, A64_X15, (uint64_t)(uintptr_t)jrt->dcs_lanes[5]);
-        a64_br(c, A64_X15);
+        a64_mov_rr(c, 1, A64_IP0, A64_X15);
+        a64_br(c, A64_IP0);
     }
 
     if (!tb_link(c) || c->oom) {
@@ -5019,7 +5052,8 @@ static uint8_t *tjit_a64_ensure_dyn_call_stub(TJitRuntime *jrt)
         a64_str64(c, A64_X11, A64_X4, (int64_t)offsetof(TJitT2DynCallWay, target_cb));
         a64_str64(c, A64_X8, A64_X4, (int64_t)offsetof(TJitT2DynCallWay, target_jc));
         a64_str64(c, A64_X15, A64_X4, (int64_t)offsetof(TJitT2DynCallWay, lane_entry));
-        a64_br(c, A64_X15);
+        a64_mov_rr(c, 1, A64_IP0, A64_X15);
+        a64_br(c, A64_IP0);
     }
 
     /* 2) JS_CLASS_C_FUNCTION: probe dcs_cfunc_tab + generic cproto fallback, MRU-update 2-way ds, tail-branch */
@@ -5109,7 +5143,8 @@ static uint8_t *tjit_a64_ensure_dyn_call_stub(TJitRuntime *jrt)
         a64_mov_ri32(c, A64_X12, 2);
         a64_str64(c, A64_X12, A64_X4, (int64_t)offsetof(TJitT2DynCallWay, epoch));
         tb_bind_label(c, cf_go);
-        a64_br(c, A64_X14);
+        a64_mov_rr(c, 1, A64_IP0, A64_X14);
+        a64_br(c, A64_IP0);
     }
 
     tb_bind_label(c, ds_slow);
@@ -5117,7 +5152,8 @@ static uint8_t *tjit_a64_ensure_dyn_call_stub(TJitRuntime *jrt)
         a64_b_ext(c, (uint64_t)(uintptr_t)jrt->dcs_lanes[5]);
     else {
         a64_mov_ri64(c, A64_X15, (uint64_t)(uintptr_t)jrt->dcs_lanes[5]);
-        a64_br(c, A64_X15);
+        a64_mov_rr(c, 1, A64_IP0, A64_X15);
+        a64_br(c, A64_IP0);
     }
 
     tb_bind_label(c, ds_skip);
@@ -5126,7 +5162,8 @@ static uint8_t *tjit_a64_ensure_dyn_call_stub(TJitRuntime *jrt)
         a64_b_ext(c, (uint64_t)(uintptr_t)jrt->direct_call_stub);
     else {
         a64_mov_ri64(c, A64_X15, (uint64_t)(uintptr_t)jrt->direct_call_stub);
-        a64_br(c, A64_X15);
+        a64_mov_rr(c, 1, A64_IP0, A64_X15);
+        a64_br(c, A64_IP0);
     }
 
     if (!tb_link(c) || c->oom) {
@@ -6957,6 +6994,78 @@ static void a64_prescan_objlit_sites(const uint8_t *bc, uint32_t bc_len, const u
         sites[i].is_acyclic = acyc[i];
         for (uint32_t k = 0; k < plans[i].count; k++)
             sites[i].atoms[k] = plans[i].atoms[k];
+        if (plans[i].count == 0u) {
+            uint32_t np = plans[i].obj_pos + 1u;
+            if (np < bc_len && !(boundaries[np >> 3] & (uint8_t)(1u << (np & 7u)))) {
+                int nop = bc[np];
+                int nsz = tc_opcode_size(nop);
+                int32_t loc_idx = -1;
+                if (nop >= OP_put_loc0 && nop <= OP_put_loc3)
+                    loc_idx = nop - OP_put_loc0;
+                else if (nop == OP_put_loc8)
+                    loc_idx = bc[np + 1u];
+                else if (nop == OP_put_loc)
+                    loc_idx = (int32_t)get_u16(bc + np + 1u);
+                else if (nop >= OP_set_loc0 && nop <= OP_set_loc3)
+                    loc_idx = nop - OP_set_loc0;
+                else if (nop == OP_set_loc8)
+                    loc_idx = bc[np + 1u];
+                else if (nop == OP_set_loc)
+                    loc_idx = (int32_t)get_u16(bc + np + 1u);
+                if (loc_idx >= 0 && nsz > 0) {
+                    uint32_t reads = 0u, puts = 0u, pel = 0u;
+                    for (uint32_t spc = np + (uint32_t)nsz; spc < bc_len;) {
+                        int sop = bc[spc];
+                        int ssz = tc_opcode_size(sop);
+                        if (ssz <= 0 || spc + (uint32_t)ssz > bc_len)
+                            break;
+                        int32_t gidx = -1, widx = -1;
+                        if (sop >= OP_get_loc0 && sop <= OP_get_loc3)
+                            gidx = sop - OP_get_loc0;
+                        else if (sop == OP_get_loc8)
+                            gidx = bc[spc + 1u];
+                        else if (sop == OP_get_loc)
+                            gidx = (int32_t)get_u16(bc + spc + 1u);
+                        else if (sop >= OP_put_loc0 && sop <= OP_put_loc3)
+                            widx = sop - OP_put_loc0;
+                        else if (sop == OP_put_loc8)
+                            widx = bc[spc + 1u];
+                        else if (sop == OP_put_loc)
+                            widx = (int32_t)get_u16(bc + spc + 1u);
+                        else if (sop == OP_put_field)
+                            puts++;
+                        else if (sop == OP_put_array_el)
+                            pel++;
+                        if (gidx == loc_idx)
+                            reads++;
+                        if (widx == loc_idx)
+                            break;
+                        spc += (uint32_t)ssz;
+                    }
+                    if (reads > 0u && (puts > 0u || pel > 0u)) {
+                        uint32_t est = (reads > 1u) ? (reads - 1u) : 1u;
+                        if (pel > 0u && est < 4u)
+                            est = 4u;
+                        sites[i].pool_bkt = (est <= 2u)   ? 1u
+                                            : (est <= 4u) ? 2u
+                                            : (est <= 8u) ? 3u
+                                                          : 4u;
+                    }
+                } else if (nop == OP_put_field && nsz > 0) {
+                    for (uint32_t spc = np + (uint32_t)nsz; spc < bc_len;) {
+                        int sop = bc[spc];
+                        int ssz = tc_opcode_size(sop);
+                        if (ssz <= 0 || spc + (uint32_t)ssz > bc_len)
+                            break;
+                        if (sop == OP_put_array_el) {
+                            sites[i].pool_bkt = 2u;
+                            break;
+                        }
+                        spc += (uint32_t)ssz;
+                    }
+                }
+            }
+        }
     }
     free(acyc);
     *out_plans = plans;

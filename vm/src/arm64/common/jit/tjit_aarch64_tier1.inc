@@ -1366,8 +1366,8 @@ static int a64_emit_load_ic_site_ex(TJitBuf *c, JSContext *ctx, JSFunctionByteco
               (int64_t)(offsetof(JSPropertyIC, map) + (size_t)midx * sizeof(JSPropertyICSite *)));
     a64_cmp_ri(c, 1, A64_X11, 8);
     a64_b_cond_lbl(c, A64_CC_LS, slow_lbl);
-    a64_tbnz_lbl(c, A64_X11, 0, slow_lbl);
-    a64_tbnz_lbl(c, A64_X11, 1, slow_lbl);
+    a64_lsl_ri(c, 1, A64_X12, A64_X11, 62);
+    a64_cbnz_lbl(c, 1, A64_X12, slow_lbl);
     return 0;
 }
 #endif
@@ -1443,7 +1443,18 @@ static int a64_emit_pass1(A64CompileCtx *cu)
 
         switch (op) {
         case OP_nop:
-            break;
+#ifdef QJS_DEBUGGER
+        {
+            int32_t nop_skip = tb_new_label(c);
+            a64_ldr64(c, A64_X0, A64_TJIT_CTX, (int64_t)offsetof(JSContext, rt));
+            a64_ldr64(c, A64_X0, A64_X0, (int64_t)offsetof(JSRuntime, debugger));
+            a64_cbz_lbl(c, 1, A64_X0, nop_skip);
+            a64_mov_ri32(c, A64_X1, (int32_t)pos);
+            a64_emit_helper_invoke(cu, pos, (void *)(uintptr_t)tjit_slow_debug_nop, 1);
+            tb_bind_label(c, nop_skip);
+        }
+#endif
+        break;
 
         /* ---- Constants & Immediates ---- */
         case OP_push_minus1:

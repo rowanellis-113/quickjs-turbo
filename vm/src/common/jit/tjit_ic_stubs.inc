@@ -3,16 +3,6 @@
 static __maybe_unused int tjit_slow_interrupt(TJitState *st)
 {
     st->sf->cur_pc = st->pc + 1;
-#ifdef QJS_DEBUGGER
-    {
-        JSRuntime *rt = st->ctx->rt;
-        if (unlikely(qjs_debug_use_debug_interp(rt) && rt->tjit_rt &&
-                     rt->tjit_rt->top_bailout_st == (void *)st)) {
-            st->exit_kind = TJIT_EXIT_DEBUG_BAILOUT;
-            return 2;
-        }
-    }
-#endif
     if (unlikely(__js_poll_interrupts(st->ctx)))
         return 1;
 #ifdef QJS_DEBUGGER
@@ -27,6 +17,20 @@ static __maybe_unused int tjit_slow_interrupt(TJitState *st)
 #endif
     return 0;
 }
+
+#ifdef QJS_DEBUGGER
+static __maybe_unused int tjit_slow_debug_nop(TJitState *st, uint32_t pc_off)
+{
+    JSContext *ctx = st->ctx;
+    JSRuntime *rt = ctx->rt;
+    if (unlikely(qjs_debug_session_active(rt))) {
+        tjit_ensure_leaf_sf_pc(st, 1);
+        if (unlikely(qjs_debug_on_fast_debugger_stmt(ctx, st->sf, st->b, pc_off) != 0))
+            return 1;
+    }
+    return 0;
+}
+#endif
 
 static inline JSValue tjit_compact_bigint(JSContext *ctx, JSBigInt *r)
 {
@@ -6704,11 +6708,11 @@ static inline int tjit_try_get_obj_str_key(JSContext *ctx, JSObject *p, JSString
             if (unlikely(cur->is_exotic && cur->class_id != JS_CLASS_ARRAY))
                 return 0;
         }
-        if (can_neg) {
+        if (can_neg && (sh->is_hashed & 1u)) {
             TJitStrKeyEntry *se = &sk_tbl[sk_idx];
             JSShape *old_ps = se->pinned_shape;
             se->shape = sh;
-            se->pinned_shape = sh->is_hashed ? js_dup_shape(sh) : NULL;
+            se->pinned_shape = js_dup_shape(sh);
             se->epoch = rt->property_ic_epoch;
             se->hash = h;
             se->atom =

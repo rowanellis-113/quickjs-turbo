@@ -26,6 +26,23 @@ emit_range_start:
             pos = cu->elide_rest_end;
             continue;
         }
+        if (cu->elide_rest_loc >= 0 && pos == cu->elide_rest_apply_start) {
+            if (cu->tc.pc_labels[pos] >= 0) {
+                tc_flush_tos(&cu->tc);
+                tc_sc_on_label(&cu->tc);
+                tb_bind(c, cu->tc.pc_labels[pos]);
+            }
+            tc_flush_tos(&cu->tc);
+            tc_sc_on_label(&cu->tc);
+            int32_t cont = tb_new_label(c);
+            int32_t slow = tc_add_slow(
+                &cu->tc, TJIT_SLOW_APPLY_ELIDED_REST, cu->elide_rest_apply_end - 3u, cont, -1,
+                cu->elide_rest_first | ((uint32_t)cu->elide_rest_is_method << 8), 0);
+            x_jmp(c, slow);
+            tb_bind(c, cont);
+            pos = cu->elide_rest_apply_end;
+            continue;
+        }
         /* DFG-Lite v2 (2d): Unpin XMM8..XMM11 when leaving a pinned loop, and redirect intra-loop backedges! */
         int dfg_enter_lp = -1;
         cu->tc.cur_dfg_lp1 = 0;
@@ -661,13 +678,7 @@ static int tc_prove_no_ref_locals(const TJitCompileCtx *cu)
         case OP_null:
         case OP_undefined:
         case OP_lnot:
-        case OP_not:
-        case OP_shl:
-        case OP_sar:
         case OP_shr:
-        case OP_and:
-        case OP_xor:
-        case OP_or:
         case OP_is_undefined:
         case OP_is_null:
         case OP_is_undefined_or_null:

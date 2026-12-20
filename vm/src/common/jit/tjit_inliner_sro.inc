@@ -415,8 +415,7 @@ static int tc_inl_check_common_op(JSContext *ctx, JSFunctionBytecode *cb, JSVarR
     switch (op) {
     case OP_nop:
 #ifdef QJS_DEBUGGER
-        if (unlikely(qjs_debug_script_registry(ctx->rt) != NULL))
-            return 0;
+        return 0;
 #endif
         /* fallthrough */
     case OP_drop:
@@ -1222,6 +1221,10 @@ static int tc_emit_stack_common_op(TJitCompiler *ptc, JSContext *ctx, TJitRuntim
             x_jcc(c, X_CC_NE, io_sl);
             x_mov_rm(c, X_RAX, X_R9, offsetof(JSObject, shape));
             x_cmp64_mr(c, X_R11, offsetof(TJitInstanceOfCache, rhs_shape), X_RAX);
+            x_jcc(c, X_CC_NE, io_sl);
+            x_movzx16_rm(c, X_RAX, X_R9, offsetof(JSObject, class_id));
+            x_movzx16_rm(c, X_RCX, X_R11, offsetof(TJitInstanceOfCache, rhs_class_id));
+            x_cmp32_rr(c, X_RAX, X_RCX);
             x_jcc(c, X_CC_NE, io_sl);
             x_mov_ri64(c, X_R10, (uint64_t)(uintptr_t)&ctx->rt->property_ic_epoch);
             x_mov_rm(c, X_R10, X_R10, 0);

@@ -2175,6 +2175,7 @@ JS_EXTERN int QJS_DebugTakeHeapSnapshot(JSRuntime *rt, JSContext *ctx,
         return -1;
     if (host->active_heap_builder != NULL)
         return -1; /* disallow re-entrant snapshot */
+    qjs_runtime_drain_fast_pools(rt);
 #if defined(QJS_TJIT_ARCH_OK)
     tjit_flush_pools(rt);
 #endif

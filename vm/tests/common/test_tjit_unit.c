@@ -6961,6 +6961,207 @@ static int test_u73_rjit_cross_thread_runtime_migration(void)
     return 0;
 }
 
+static int run_u74_on_runtime(int force_interp, char *out_buf, size_t out_cap)
+{
+    JSRuntime *rt = JS_NewRuntime();
+    if (!rt)
+        return 1;
+    QJSTurboOptions opts;
+    QJS_TurboOptionsInit(&opts);
+    opts.frame_backend = force_interp ? QJS_TURBO_OFF : QJS_TURBO_ON;
+    JS_SetRuntimeTurboOptions(rt, &opts);
+    JSContext *ctx = JS_NewContext(rt);
+    if (!ctx) {
+        JS_FreeRuntime(rt);
+        return 1;
+    }
+    const char *src =
+        "(() => {\n"
+        "  /* A-02: Tier-2 detach_slot multiple vstack aliases */\n"
+        "  function detachAlias(a, b) {\n"
+        "    let x = 10;\n"
+        "    return (1 + (x + (x + (x = 20)))) + a + b;\n"
+        "  }\n"
+        "  let a02_cold = detachAlias(1, 2);\n"
+        "  let a02_warm = 0;\n"
+        "  for (let i = 0; i < 80; i++) a02_warm = detachAlias(1, 2);\n"
+        "  if (a02_cold !== 44 || a02_warm !== 44) throw new Error('A02:' + a02_cold + ':' + a02_warm);\n"
+        "  /* A-09.1 + QW #2: sticky REOP_dot alternation + Gear-1 64B + Gear-4 hull */\n"
+        "  function dotAlt(s) { return /\\n|./y.exec(s) !== null; }\n"
+        "  let a09_cold = dotAlt('\\n');\n"
+        "  let a09_warm = false;\n"
+        "  for (let i = 0; i < 80; i++) a09_warm = dotAlt('\\n');\n"
+        "  if (!a09_cold || !a09_warm) throw new Error('A09.1:' + a09_cold + ':' + a09_warm);\n"
+        "  const hay = 'abcdef0123456789_'.repeat(30) + 'target_token_42!';\n"
+        "  const re1 = /target_token_[0-9]+!/;\n"
+        "  const re4 = /[0-9!@#]+/;\n"
+        "  let re_hits = 0;\n"
+        "  for (let i = 0; i < 60; i++) { if (re1.test(hay)) re_hits++; if (re4.test('zzz!!!')) re_hits++; }\n"
+        "  /* A-01: norm_sh_cache invalidation on getter transition */\n"
+        "  function makeNorm(v) { const o = {}; o.x = v; o.y = v + 1; return o; }\n"
+        "  let a01_sum = 0;\n"
+        "  for (let i = 0; i < 60; i++) {\n"
+        "    let o = makeNorm(i);\n"
+        "    if (i === 30) Object.defineProperty(o, 'x', { get() { return 999; }, configurable: true });\n"
+        "    a01_sum += o.x;\n"
+        "  }\n"
+        "  /* A-06: BigInt bitops in leaf + Pattern 5b strict_eq + loop pinned XMM + TDZ */\n"
+        "  function biOps(a, b) { return ((~a) ^ (a & b) | (a << 1n) | (a >> 1n)); }\n"
+        "  let bi_acc = 0n;\n"
+        "  for (let i = 0; i < 60; i++) bi_acc += biOps(BigInt(i + 1), BigInt(i + 3));\n"
+        "  function pinCmp(n) {\n"
+        "    let s = 0, a = 1, b = 2;\n"
+        "    for (let i = 0; i < n; i++) {\n"
+        "      if (a === b) s += 100;\n"
+        "      if (a !== b) s += 1;\n"
+        "      if (i === 10) s += 5;\n"
+        "      a = (a + 1) | 0; b = (b + 1) | 0;\n"
+        "    }\n"
+        "    return s;\n"
+        "  }\n"
+        "  let p5b = 0;\n"
+        "  for (let i = 0; i < 60; i++) p5b += pinCmp(20);\n"
+        "  function tdzCheck(flag) {\n"
+        "    try { if (flag) return y; let y = 7; return y; } catch (e) { return -1; }\n"
+        "  }\n"
+        "  let tdz_sum = 0;\n"
+        "  for (let i = 0; i < 60; i++) tdz_sum += tdzCheck((i & 1) === 0);\n"
+        "  /* A-07: Array.prototype.sort / map via Function.prototype.apply */\n"
+        "  function sortApply(a) { return Array.prototype.sort.apply(a, [(x, y) => x - y]); }\n"
+        "  function mapApply(a) { return Array.prototype.map.apply(a, [(x) => x * 2]); }\n"
+        "  let a07_sum = 0;\n"
+        "  for (let i = 0; i < 60; i++) {\n"
+        "    let s = sortApply([5, 1, 4, 2, 3]);\n"
+        "    let m = mapApply(s);\n"
+        "    a07_sum += m[0] + m[4];\n"
+        "  }\n"
+        "  /* A-08: instanceof shape churn */\n"
+        "  function CtorA() {} CtorA.prototype = { tag: 1 };\n"
+        "  function chkInst(o, C) { return o instanceof C; }\n"
+        "  let a08_cnt = 0;\n"
+        "  let instA = new CtorA();\n"
+        "  for (let i = 0; i < 60; i++) if (chkInst(instA, CtorA)) a08_cnt++;\n"
+        "  /* QW #1: elide_rest (...args => fn(...args) & obj.m(...args)) */\n"
+        "  function leafAdd(a, b, c) { return (a | 0) + (b | 0) + (c | 0); }\n"
+        "  function wrapSpread(...args) { return leafAdd(...args); }\n"
+        "  const holder = { k: 10, add(a, b) { return this.k + a + b; } };\n"
+        "  function wrapMethod(o, ...args) { return o.add(...args); }\n"
+        "  let qw1_sum = 0;\n"
+        "  for (let i = 0; i < 80; i++) {\n"
+        "    qw1_sum += wrapSpread(i, i + 1, i + 2) + wrapMethod(holder, i, 1);\n"
+        "  }\n"
+        "  /* QW #4: Math.sqrt + f64->i32 bitops + empty {} pre-sizing */\n"
+        "  function qw4(n) {\n"
+        "    let s = 0;\n"
+        "    for (let i = 1; i <= n; i++) {\n"
+        "      let r = Math.sqrt(i * 4.0);\n"
+        "      let o = {}; o.a = (r | 0); o.b = ((r + 0.5) & 255); o.c = ((r * 2.0) >>> 0);\n"
+        "      s += o.a + o.b + o.c;\n"
+        "    }\n"
+        "    return s;\n"
+        "  }\n"
+        "  let qw4_sum = 0;\n"
+        "  for (let i = 0; i < 60; i++) qw4_sum += qw4(10);\n"
+        "  return [a02_warm, re_hits, a01_sum, bi_acc.toString(), p5b, tdz_sum, a07_sum, a08_cnt, qw1_sum, qw4_sum].join('|');\n"
+        "})();\n";
+    JSValue val = JS_Eval(ctx, src, strlen(src), "u72.js", JS_EVAL_TYPE_GLOBAL);
+    int bad = 0;
+    if (JS_IsException(val)) {
+        JSValue exc = JS_GetException(ctx);
+        const char *es = JS_ToCString(ctx, exc);
+        fprintf(stderr, "U74 exception (interp=%d): %s\n", force_interp, es ? es : "<null>");
+        JS_FreeCString(ctx, es);
+        JS_FreeValue(ctx, exc);
+        bad = 1;
+    } else {
+        const char *s = JS_ToCString(ctx, val);
+        if (!s) {
+            bad = 1;
+        } else {
+            snprintf(out_buf, out_cap, "%s", s);
+            JS_FreeCString(ctx, s);
+        }
+        JS_FreeValue(ctx, val);
+    }
+    /* A-08.3: Multi-context async/await safety (create 2nd context, await pending promise, free cleanly) */
+    if (!bad) {
+        JSContext *ctx2 = JS_NewContext(rt);
+        if (!ctx2) {
+            bad = 1;
+        } else {
+            const char *asrc = "let resolveP; const p = new Promise(r => { resolveP = r; });\n"
+                               "let doneVal = 0;\n"
+                               "(async () => { doneVal = (await p) + 1; })();\n"
+                               "resolveP(41);";
+            JSValue av = JS_Eval(ctx2, asrc, strlen(asrc), "u72_ctx2.js", JS_EVAL_TYPE_GLOBAL);
+            if (JS_IsException(av)) {
+                bad = 1;
+            } else {
+                JS_FreeValue(ctx2, av);
+                JSContext *jctx = NULL;
+                while (JS_ExecutePendingJob(rt, &jctx) > 0) {}
+                JSValue dv = JS_Eval(ctx2, "doneVal", 7, "u72_ctx2_chk.js", JS_EVAL_TYPE_GLOBAL);
+                int32_t dvi = 0;
+                if (JS_IsException(dv) || JS_ToInt32(ctx2, &dvi, dv) != 0 || dvi != 42)
+                    bad = 1;
+                JS_FreeValue(ctx2, dv);
+            }
+            JS_FreeContext(ctx2);
+        }
+    }
+    JS_FreeContext(ctx);
+    JS_RunGC(rt);
+    JSMemoryUsage mu;
+    JS_ComputeMemoryUsage(rt, &mu);
+    if (mu.obj_count != 2) {
+        fprintf(stderr,
+                "U74 leak detected (interp=%d): obj_count=%lld, str_count=%lld, shape_count=%lld\n",
+                force_interp, (long long)mu.obj_count, (long long)mu.str_count,
+                (long long)mu.shape_count);
+        bad = 1;
+    }
+    JS_FreeRuntime(rt);
+    return bad ? 1 : 0;
+}
+
+static int test_u74_audit_pr64_correctness_and_qw_parity(void)
+{
+    char jit_out[256], ref_out[256];
+    jit_out[0] = '\0';
+    ref_out[0] = '\0';
+    CHECK(run_u74_on_runtime(0, jit_out, sizeof(jit_out)) == 0, "U74 JIT run failed");
+    CHECK(run_u74_on_runtime(1, ref_out, sizeof(ref_out)) == 0, "U74 Tier-0 ref run failed");
+    if (strcmp(jit_out, ref_out) != 0) {
+        fprintf(stderr, "U74 mismatch: jit='%s' ref='%s'\n", jit_out, ref_out);
+        return 1;
+    }
+    /* A-09.2: Verify runtime frame_backend=OFF prevents RJIT compilations on fresh runtime */
+    {
+        uint32_t before = lre_rjit_debug_compiled_count(-1);
+        JSRuntime *rt = JS_NewRuntime();
+        CHECK(rt != NULL, "U72 A09.2 rt");
+        QJSTurboOptions opts;
+        QJS_TurboOptionsInit(&opts);
+        opts.frame_backend = QJS_TURBO_OFF;
+        JS_SetRuntimeTurboOptions(rt, &opts);
+        JSContext *ctx = JS_NewContext(rt);
+        CHECK(ctx != NULL, "U72 A09.2 ctx");
+        const char *rsrc =
+            "(() => { const re = /a09_2_unique_rjit_gate_[0-9]+!/; let c = 0; "
+            "for (let i = 0; i < 40; i++) if (re.test('xxx a09_2_unique_rjit_gate_99!')) c++; return c; })()";
+        JSValue rv = JS_Eval(ctx, rsrc, strlen(rsrc), "u72_a09_2.js", JS_EVAL_TYPE_GLOBAL);
+        int32_t cnt = 0;
+        CHECK(!JS_IsException(rv) && JS_ToInt32(ctx, &cnt, rv) == 0 && cnt == 40, "U72 A09.2 eval");
+        JS_FreeValue(ctx, rv);
+        uint32_t after = lre_rjit_debug_compiled_count(-1);
+        CHECK(after == before, "U72 A09.2 RJIT must not compile when frame_backend=OFF");
+        JS_FreeContext(ctx);
+        JS_RunGC(rt);
+        JS_FreeRuntime(rt);
+    }
+    return 0;
+}
+
 int main(void)
 {
     if (test_u1_tier_up_and_call_ic() != 0)
@@ -7094,6 +7295,9 @@ int main(void)
     if (test_u73_rjit_cross_thread_runtime_migration() != 0)
         return 1;
     printf("U73 RJIT cross-thread JSRuntime migration TLS safety: PASS\n");
+    if (test_u74_audit_pr64_correctness_and_qw_parity() != 0)
+        return 1;
+    printf("U74 PR#64 audit Gate-A/B & QW#1/#2/#4 parity + A-09.2 gate: PASS\n");
     printf("TJIT_UNIT_PASS\n");
     test_inlined_zero_slot_throw_catch_args();
     return 0;

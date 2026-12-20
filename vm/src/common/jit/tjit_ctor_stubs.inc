@@ -1688,25 +1688,37 @@ static __maybe_unused int tjit_asm_complete_ctor(TJitState *st, JSValue *call_ar
             v = js_dup(arg_prop_vals[k]);
             break;
         case TJIT_BP_EMPTY_ARR: {
-            JSObject *ap = (JSObject *)jrt->arr_pool[--jrt->arr_pool_n];
-            ap->shape = js_dup_shape(ctx->array_shape);
-            ap->class_id = JS_CLASS_ARRAY;
-            ap->extensible = true;
-            ap->free_mark = 0;
-            ap->is_exotic = 1;
-            ap->fast_array = 1;
-            ap->is_constructor = 0;
-            ap->is_uncatchable_error = 0;
-            ap->tmp_mark = 0;
-            ap->is_HTMLDDA = 0;
-            ap->is_prototype = 0;
-            ap->turbo_obj_flags &= 32u;
-            ap->first_weak_ref = NULL;
-            ap->u.array.count = 0;
-            ap->prop[0].u.value = js_int32(0);
-            JS_REF_COUNT(ap) = 1;
-            add_gc_object(rt, &ap->header, JS_GC_OBJ_TYPE_JS_OBJECT);
-            v = JS_MKPTR(JS_TAG_OBJECT, ap);
+            if (likely(jrt && jrt->arr_pool_ctx == (void *)ctx && jrt->arr_pool_n > 0 &&
+                       ctx->array_shape)) {
+                JSObject *ap = (JSObject *)jrt->arr_pool[--jrt->arr_pool_n];
+                ap->shape = js_dup_shape(ctx->array_shape);
+                ap->class_id = JS_CLASS_ARRAY;
+                ap->extensible = true;
+                ap->free_mark = 0;
+                ap->is_exotic = 1;
+                ap->fast_array = 1;
+                ap->is_constructor = 0;
+                ap->is_uncatchable_error = 0;
+                ap->tmp_mark = 0;
+                ap->is_HTMLDDA = 0;
+                ap->is_prototype = 0;
+                ap->turbo_obj_flags &= 32u;
+                ap->first_weak_ref = NULL;
+                ap->u.array.count = 0;
+                ap->prop[0].u.value = js_int32(0);
+                JS_REF_COUNT(ap) = 1;
+                add_gc_object(rt, &ap->header, JS_GC_OBJ_TYPE_JS_OBJECT);
+                v = JS_MKPTR(JS_TAG_OBJECT, ap);
+            } else {
+                v = JS_NewArray(ctx);
+                if (unlikely(JS_IsException(v))) {
+                    for (uint32_t j = k; j < kcnt; j++)
+                        props[j].u.value = JS_UNDEFINED;
+                    JS_FreeValue(ctx, JS_MKPTR(JS_TAG_OBJECT, obj));
+                    tjit_capture_backtrace_if_needed(ctx);
+                    return 1;
+                }
+            }
             all_acyclic_val = 0;
             break;
         }

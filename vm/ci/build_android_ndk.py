@@ -170,11 +170,11 @@ def verify_elf_image(
             raise RuntimeError(
                 f"Expected 16 KB (0x4000) PT_LOAD alignment in {image}, got {[hex(a) for a in load_aligns]}"
             )
-    # Bionic enforces >= 64 B static TLS alignment for main ARM64 executables, not DSOs.
-    if abi == "arm64-v8a" and not is_shared_lib and tls_aligns:
+    # Bionic enforces >= 64 B static TLS alignment for main 64-bit executables, not DSOs.
+    if meta["is_64bit"] and not is_shared_lib and tls_aligns:
         if any(a < 0x40 for a in tls_aligns):
             raise RuntimeError(
-                f"ARM64 Bionic executable requires PT_TLS alignment >= 64 in {image}, got {tls_aligns}"
+                f"64-bit Bionic executable requires PT_TLS alignment >= 64 in {image}, got {tls_aligns}"
             )
 
     dyn = run([readelf, "-dW", image], capture=True)
@@ -1047,6 +1047,7 @@ def main(argv: list[str] | None = None) -> int:
                         debugger=False,
                         work_dir=build_root / f"qemu-{abi}-pregen",
                         abi=abi,
+                        baseline_jit=(summary[abi]["baseline_jit"] == "ON"),
                     )
                 print(ok_tag)
 

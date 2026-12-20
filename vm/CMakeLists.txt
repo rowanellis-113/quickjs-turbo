@@ -254,7 +254,8 @@ if(QJS_ENABLE_INTERP_FRAME
    AND QJS_ENABLE_TURBO_CORE_OVERLAY
    AND QJS_PROPERTY_IC
    AND QJS_HYBRID_GC
-   AND QJS_TURBO_COROUTINE_SEGMENTS)
+   AND QJS_TURBO_COROUTINE_SEGMENTS
+   AND QJS_REALM_ISOLATION)
     set(_qjs_jit_tvm_active TRUE)
 endif()
 set(QJS_BASELINE_JIT_EFFECTIVE OFF)
@@ -295,10 +296,22 @@ if((CMAKE_SYSTEM_NAME STREQUAL "WASI"
    AND NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
     set(_qjs_is_wasm32_target TRUE)
 endif()
+set(_qjs_wjit_eligible FALSE)
+if(_qjs_is_wasm32_target AND QJS_ENABLE_TURBO_CORE_OVERLAY)
+    if(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "WASM32_TURBO")
+        set(_qjs_wjit_eligible TRUE)
+    elseif(
+        QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "PORTABLE"
+        AND NOT BUILD_SHARED_LIBS
+        AND NOT QJS_ENABLE_ASAN
+        AND NOT QJS_ENABLE_GC_STRESS)
+        set(_qjs_wjit_eligible TRUE)
+    endif()
+endif()
 set(QJS_WASM_JIT_EFFECTIVE OFF)
 if(_qjs_wjit_requested STREQUAL "OFF")
     message(STATUS "QuickJS WASM-JIT (WJIT): OFF (explicitly disabled)")
-elseif(_qjs_is_wasm32_target AND QJS_ENABLE_TURBO_CORE_OVERLAY)
+elseif(_qjs_wjit_eligible)
     set(QJS_WASM_JIT_EFFECTIVE ON)
     message(
         STATUS
@@ -308,7 +321,7 @@ else()
     if(_qjs_wjit_requested STREQUAL "ON")
         message(
             WARNING
-                "QJS_WASM_JIT=ON requested, but target is not a 32-bit WebAssembly build with core overlay enabled (system=${CMAKE_SYSTEM_NAME}, processor=${CMAKE_SYSTEM_PROCESSOR}, core_overlay=${QJS_ENABLE_TURBO_CORE_OVERLAY}); WASM-JIT is disabled for this build."
+                "QJS_WASM_JIT=ON requested, but target is not an eligible 32-bit WebAssembly build (system=${CMAKE_SYSTEM_NAME}, processor=${CMAKE_SYSTEM_PROCESSOR}, backend=${QJS_FRAME_BACKEND_EFFECTIVE}, core_overlay=${QJS_ENABLE_TURBO_CORE_OVERLAY}); WASM-JIT is disabled for this build."
         )
     endif()
 endif()
@@ -804,6 +817,7 @@ elseif(QJS_WASM_JIT_EFFECTIVE AND QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "PORTABLE
     include(cmake/wasm/PortableWjit.cmake)
     add_library(qjs-core OBJECT "${qjs_wasm_portable_core}")
     add_dependencies(qjs-core qjs-wasm32-portable-wjit-inputs)
+    target_compile_options(qjs-core PRIVATE ${qjs_wasm_compile_flags})
     target_compile_definitions(qjs-core PRIVATE ${qjs_defines} QJS_WASM_PORTABLE_WJIT=1)
     target_include_directories(
         qjs-core BEFORE PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated/backports"
@@ -927,6 +941,7 @@ if(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "WASM32_TURBO")
     target_compile_options(qjs PRIVATE ${qjs_wasm_compile_flags})
 elseif(QJS_WASM_JIT_EFFECTIVE AND QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "PORTABLE")
     add_dependencies(qjs qjs-wasm32-portable-wjit-inputs)
+    target_compile_options(qjs PRIVATE ${qjs_wasm_compile_flags})
 endif()
 if(QJS_WASM_JIT_EFFECTIVE)
     target_compile_definitions(qjs PRIVATE QJS_WASM_JIT=1)
@@ -1229,10 +1244,6 @@ endif()
 
 if(EMSCRIPTEN)
     set(qjs_wasm_sources ${qjs_sources})
-    if(QJS_ENABLE_INTERP_FRAME OR (QJS_WASM_JIT_EFFECTIVE AND QJS_FRAME_BACKEND_EFFECTIVE STREQUAL
-                                                              "PORTABLE"))
-        list(APPEND qjs_wasm_sources $<TARGET_OBJECTS:qjs-core>)
-    endif()
     add_executable(qjs_wasm ${qjs_wasm_sources})
     target_include_directories(qjs_wasm PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${QJS_UPSTREAM_DIR}")
     qjs_apply_declared_backports(qjs_wasm)
@@ -1241,9 +1252,21 @@ if(EMSCRIPTEN)
         target_compile_options(qjs_wasm PRIVATE ${qjs_wasm_compile_flags})
     elseif(QJS_WASM_JIT_EFFECTIVE AND QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "PORTABLE")
         add_dependencies(qjs_wasm qjs-wasm32-portable-wjit-inputs)
+        target_compile_options(qjs_wasm PRIVATE ${qjs_wasm_compile_flags})
     endif()
     if(QJS_WASM_JIT_EFFECTIVE)
         target_compile_definitions(qjs_wasm PRIVATE QJS_WASM_JIT=1)
+        target_link_options(
+            qjs_wasm
+            PRIVATE
+            -Wl,--export-table
+            -Wl,--growable-table
+            -Wl,--undefined=QJS_WasmJitBindHost
+            -Wl,--undefined=QJS_WasmJitGetAbiTable
+            -Wl,--undefined=QJS_WasmJitGetStats
+            -Wl,--export-if-defined=QJS_WasmJitBindHost
+            -Wl,--export-if-defined=QJS_WasmJitGetAbiTable
+            -Wl,--export-if-defined=QJS_WasmJitGetStats)
     endif()
     target_link_options(
         qjs_wasm
@@ -1737,15 +1760,15 @@ if(QJS_ENABLE_INSTALL)
             list(APPEND _qjs_pc_dep_libs "-l${_qjs_lib}")
         endif()
     endforeach()
-    if(QJS_DEBUGGER
+    if((QJS_DEBUGGER OR QJS_BASELINE_JIT_EFFECTIVE)
        AND NOT WIN32
        AND NOT EMSCRIPTEN
        AND NOT ANDROID
        AND NOT CMAKE_SYSTEM_NAME STREQUAL "WASI")
         # Modern glibc >= 2.34 leaves CMAKE_THREAD_LIBS_INIT empty, but libqjs.a
-        # still references pthread_* symbols when QJS_DEBUGGER=ON. Emit -lpthread
-        # explicitly so the installed .pc file also links cleanly on glibc < 2.34,
-        # musl, and BSD consumers.
+        # still references pthread_* symbols when QJS_DEBUGGER=ON or Baseline JIT
+        # is enabled. Emit -lpthread explicitly so the installed .pc file also
+        # links cleanly on glibc < 2.34, musl, and BSD consumers.
         list(APPEND _qjs_pc_dep_libs "-lpthread")
     endif()
     if(_qjs_pc_dep_libs)

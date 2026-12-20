@@ -137,6 +137,7 @@ typedef struct A64T2ColdStub {
     int32_t branch_lbl;
     uint32_t pc_off;
     uint32_t resume_pc_off;
+    uint32_t branch_pc_off;
     uint32_t arg1;
     uint32_t arg2;
     void *ptr_arg;
@@ -1569,7 +1570,8 @@ static uint8_t a64_t2_alloc_tmp_fpr(A64T2Ctx *cu, uint32_t pos)
 static void a64_t2_detach_slot(A64T2Ctx *cu, uint32_t pos, int is_arg, uint32_t idx)
 {
     TJitBuf *c = &cu->code;
-    for (uint8_t k = 0; k < cu->vs_depth; k++) {
+    uint8_t k = 0;
+    while (k < cu->vs_depth) {
         A64T2VSlot *v = &cu->vs[k];
         if (v->kind == A64_VS_PIN_I32 && v->is_arg == (uint8_t)is_arg && v->idx == idx) {
             if ((cu->used_gpr_mask & 0x3Fu) == 0x3Fu) {
@@ -1601,8 +1603,28 @@ static void a64_t2_detach_slot(A64T2Ctx *cu, uint32_t pos, int is_arg, uint32_t 
                 k--;
             }
             k = 0;
+            continue;
         }
+        k++;
     }
+}
+
+static inline int a64_has_jscvt(void)
+{
+#if defined(__APPLE__)
+    return 1;
+#elif defined(__linux__) || defined(__ANDROID__)
+    extern unsigned long getauxval(unsigned long);
+    static int cached = -1;
+    int v = __atomic_load_n(&cached, __ATOMIC_RELAXED);
+    if (unlikely(v < 0)) {
+        v = ((getauxval(16UL) & (1UL << 13)) != 0UL) ? 1 : 0;
+        __atomic_store_n(&cached, v, __ATOMIC_RELAXED);
+    }
+    return v;
+#else
+    return 0;
+#endif
 }
 
 static void a64_t2_push_imm_i32(A64T2Ctx *cu, uint32_t pos, int32_t val)
@@ -3056,7 +3078,20 @@ static void a64_t2_emit_inlined_ops(A64T2Ctx *cu, JSFunctionBytecode *cb, JSVarR
 
         switch (op) {
         case OP_nop:
-            break;
+#ifdef QJS_DEBUGGER
+        {
+            int32_t nop_skip = tb_new_label(c);
+            a64_ldr64(c, A64_X0, A64_TJIT_CTX, (int64_t)offsetof(JSContext, rt));
+            a64_ldr64(c, A64_X0, A64_X0, (int64_t)offsetof(JSRuntime, debugger));
+            a64_cbz_lbl(c, 1, A64_X0, nop_skip);
+            a64_t2_flush_vs(cu, pos);
+            a64_mov_ri32(c, A64_X1, (int32_t)pos);
+            a64_t2_emit_synced_helper(cu, pos, (void *)(uintptr_t)tjit_slow_debug_nop, 1,
+                                      &did_helper);
+            tb_bind_label(c, nop_skip);
+        }
+#endif
+        break;
         case OP_undefined:
             a64_emit_push_tag_val(c, JS_TAG_UNDEFINED, 0);
             break;
@@ -4888,6 +4923,7 @@ static int a64_t2_emit_pass1(A64T2Ctx *cu)
     a64_ldr64(c, A64_TJIT_BC, A64_X9, (int64_t)offsetof(JSFunctionBytecode, byte_code_buf));
     cu->body_start_lbl = tb_new_label(c);
     tb_bind_label(c, cu->body_start_lbl);
+    a64_bti_c(c);
 
     int prev_uncond = 0;
 
@@ -5173,7 +5209,20 @@ static int a64_t2_emit_pass1(A64T2Ctx *cu)
 
         switch (op) {
         case OP_nop:
-            break;
+#ifdef QJS_DEBUGGER
+        {
+            int32_t nop_skip = tb_new_label(c);
+            a64_ldr64(c, A64_X0, A64_TJIT_CTX, (int64_t)offsetof(JSContext, rt));
+            a64_ldr64(c, A64_X0, A64_X0, (int64_t)offsetof(JSRuntime, debugger));
+            a64_cbz_lbl(c, 1, A64_X0, nop_skip);
+            a64_t2_flush_vs(cu, pos);
+            a64_mov_ri32(c, A64_X1, (int32_t)pos);
+            a64_t2_emit_synced_helper(cu, pos, (void *)(uintptr_t)tjit_slow_debug_nop, 1,
+                                      &did_helper);
+            tb_bind_label(c, nop_skip);
+        }
+#endif
+        break;
 
         /* ---- Constants & Immediates (0-instruction VStack push + LICM-2 Float64 Constant Hit!) ---- */
         case OP_push_minus1:
@@ -5899,7 +5948,8 @@ static int a64_t2_emit_pass1(A64T2Ctx *cu)
                         a64_b_cond_lbl(c, A64_CC_NE, deopt_lbl);
                         a64_cbnz_lbl(c, 0, A64_X10, ok_mul);
                         a64_orr_rr(c, 0, A64_X11, lr, rr);
-                        a64_tbnz_lbl(c, A64_X11, 31, deopt_lbl); /* 0 * (-x) -> -0.0 deopt */
+                        a64_cmp_ri(c, 0, A64_X11, 0);
+                        a64_b_cond_lbl(c, A64_CC_LT, deopt_lbl); /* 0 * (-x) -> -0.0 deopt */
                         tb_bind_label(c, ok_mul);
                         a64_t2_release_vslot_reg(cu, &lhs);
                         a64_t2_release_vslot_reg(cu, &rhs);
@@ -5976,9 +6026,13 @@ static int a64_t2_emit_pass1(A64T2Ctx *cu)
                     (cu->used_gpr_mask & 0x3Fu) != 0x3Fu) {
                     int32_t deopt_lbl = a64_t2_add_deopt(cu, pos);
                     int ld = a64_t2_load_vs_f64_reg(c, &lhs, A64_D0, A64_X8);
-                    a64_fcvtzs_xd64(c, A64_X10, ld);
-                    a64_cmp_sxtw(c, A64_X10, A64_X10);
-                    a64_b_cond_lbl(c, A64_CC_NE, deopt_lbl);
+                    if (a64_has_jscvt()) {
+                        a64_fjcvtzs(c, A64_X10, ld);
+                    } else {
+                        a64_fcvtzs_xd64(c, A64_X10, ld);
+                        a64_cmp_sxtw(c, A64_X10, A64_X10);
+                        a64_b_cond_lbl(c, A64_CC_NE, deopt_lbl);
+                    }
                     if (!(op == OP_or && rhs.kind == A64_VS_IMM_I32 && rhs.imm32 == 0)) {
                         int rr =
                             a64_t2_load_vs_i32_spec(cu, pos, c, &rhs, A64_X9, A64_X11, deopt_lbl);
@@ -6538,6 +6592,7 @@ static int a64_t2_emit_pass1(A64T2Ctx *cu)
                                                (void *)(uintptr_t)tjit_slow_to_bool, 0, 0, NULL);
             if (slow_lbl >= 0) {
                 cu->stubs[cu->stub_cnt - 1u].branch_lbl = br_lbl;
+                cu->stubs[cu->stub_cnt - 1u].branch_pc_off = (uint32_t)tgt;
                 cu->stubs[cu->stub_cnt - 1u].is_false_br = (uint8_t)is_false;
             }
             a64_ldp_jsval(c, A64_X0, A64_X1, A64_TJIT_SP, -16);
@@ -7323,7 +7378,8 @@ static int a64_t2_emit_pass1(A64T2Ctx *cu)
                     int ir = a64_t2_load_vs_i32_spec(cu, pos, c, &idxv, A64_X8, A64_X9, deopt_lbl);
                     if (ir != A64_X8)
                         a64_mov_rr(c, 0, A64_X8, ir);
-                    a64_tbnz_lbl(c, A64_X8, 31, deopt_lbl);
+                    a64_cmp_ri(c, 0, A64_X8, 0);
+                    a64_b_cond_lbl(c, A64_CC_LT, deopt_lbl);
                     if (recv.kind == A64_VS_PIN_OBJ) {
                         a64_mov_rr(c, 1, A64_X0, recv.reg);
                     } else if (recv.kind == A64_VS_BORROW_THIS) {
@@ -7728,7 +7784,8 @@ static int a64_t2_emit_pass1(A64T2Ctx *cu)
                 int ir = a64_t2_load_vs_i32_spec(cu, pos, c, &idxv, A64_X8, A64_X9, deopt_lbl);
                 if (ir != A64_X8)
                     a64_mov_rr(c, 0, A64_X8, ir);
-                a64_tbnz_lbl(c, A64_X8, 31, deopt_lbl);
+                a64_cmp_ri(c, 0, A64_X8, 0);
+                a64_b_cond_lbl(c, A64_CC_LT, deopt_lbl);
                 int vr = a64_t2_load_vs_i32_spec(cu, pos, c, &valv, A64_X1, A64_X9, deopt_lbl);
                 a64_mov_rr(c, 0, A64_X1, vr);
                 if (recv.kind == A64_VS_PIN_OBJ) {
@@ -10069,19 +10126,23 @@ static int a64_t2_emit_pass2_and_publish(A64T2Ctx *cu)
             a64_t2_emit_helper_invoke(cu, s.pc_off, s.fn_ptr, 0);
             if (post_reload_lbl >= 0) {
                 /* Re-verify & reload pinned registers before either branch_lbl or s.resume_lbl! */
+                const A64T2LoopPlan *lp = &cu->loops[s.active_lp1 - 1u];
                 int32_t saved_w0_true = tb_new_label(c);
                 uint8_t saved_cur_lp1 = cu->cur_lp1;
                 cu->cur_lp1 = 0; /* already written back! */
                 int32_t rel_deopt_f = a64_t2_add_deopt(cu, s.resume_pc_off);
+                int br_in_lp = (s.branch_pc_off >= lp->hdr_pc && s.branch_pc_off < lp->end_pc);
+                int32_t rel_deopt_t = br_in_lp ? a64_t2_add_deopt(cu, s.branch_pc_off) : -1;
                 cu->cur_lp1 = saved_cur_lp1;
                 if (s.is_false_br)
                     a64_cbz_lbl(c, 0, A64_X0, saved_w0_true);
                 else
                     a64_cbnz_lbl(c, 0, A64_X0, saved_w0_true);
-                a64_t2_emit_loop_preload_and_guards(c, &cu->loops[s.active_lp1 - 1u], rel_deopt_f);
+                a64_t2_emit_loop_preload_and_guards(c, lp, rel_deopt_f);
                 a64_b_lbl(c, s.resume_lbl);
                 tb_bind_label(c, saved_w0_true);
-                a64_t2_emit_loop_preload_and_guards(c, &cu->loops[s.active_lp1 - 1u], rel_deopt_f);
+                if (br_in_lp)
+                    a64_t2_emit_loop_preload_and_guards(c, lp, rel_deopt_t);
                 a64_b_lbl(c, s.branch_lbl);
                 post_reload_lbl = -1;
             } else {

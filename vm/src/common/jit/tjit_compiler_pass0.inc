@@ -64,6 +64,9 @@ typedef struct TJitCompileCtx {
     uint32_t elide_rest_first;
     uint32_t elide_rest_start;
     uint32_t elide_rest_end;
+    uint32_t elide_rest_apply_start;
+    uint32_t elide_rest_apply_end;
+    uint8_t elide_rest_is_method;
     TJitLbbvBlk lbbv_blks[TJIT_LBBV_MAX_BLKS];
     TJitLbbvVer lbbv_vers[TJIT_LBBV_MAX_VERS];
     uint32_t lbbv_blk_cnt;
@@ -716,8 +719,11 @@ static void tc_pass0_analyze_and_plan_blocks(TJitCompileCtx *cu)
             if (tc_is_boundary(cu->tc.boundaries, kb))
                 cap_bad = 1;
         }
-        if (rloc >= 0 && !cap_bad && rfirst <= 16u) {
+        if (rloc >= 0 && !cap_bad && rfirst <= 16u && !cu->tc.has_mapped_args &&
+            (rkind == 0 ? (uint32_t)b->arg_count <= rfirst : (uint32_t)rloc == rfirst)) {
             uint32_t rloc_uses = 0, rloc_use_pos = 0, spread_src_pos = UINT32_MAX;
+            uint32_t spread_seq_start = 0, spread_seq_end = 0;
+            uint8_t spread_is_method = 0;
             int safe = 1;
             for (uint32_t sp_pos = put_end; sp_pos < bc_len;) {
                 int sop = bc[sp_pos];
@@ -730,11 +736,74 @@ static void tc_pass0_analyze_and_plan_blocks(TJitCompileCtx *cu)
                     sop == OP_fclosure8 || sop == OP_make_loc_ref || sop == OP_make_arg_ref ||
                     sop == OP_close_loc || sop == OP_special_object || sop == OP_with_get_var ||
                     sop == OP_with_put_var || sop == OP_with_delete_var ||
-                    sop == OP_with_make_ref || sop == OP_with_get_ref) {
+                    sop == OP_with_make_ref || sop == OP_with_get_ref
+#ifdef QJS_DEBUGGER
+                    || sop == OP_nop
+#endif
+                ) {
                     safe = 0;
                     break;
                 }
-                (void)spread_src_pos;
+                if (sop == OP_array_from && sp_pos + 3u < bc_len &&
+                    get_u16(bc + sp_pos + 1) == 0u) {
+                    uint32_t p1 = sp_pos + 3u;
+                    if (p1 + 1u < bc_len && !tc_is_boundary(cu->tc.boundaries, p1) &&
+                        bc[p1] == OP_push_0) {
+                        uint32_t p2 = p1 + 1u;
+                        if (p2 < bc_len && !tc_is_boundary(cu->tc.boundaries, p2)) {
+                            int gop = bc[p2];
+                            int32_t gref = -1;
+                            uint32_t gsz = 0;
+                            if (rkind == 0) {
+                                if (gop >= OP_get_loc0 && gop <= OP_get_loc3) {
+                                    gref = gop - OP_get_loc0;
+                                    gsz = 1u;
+                                } else if (gop == OP_get_loc8 && p2 + 2u <= bc_len) {
+                                    gref = bc[p2 + 1u];
+                                    gsz = 2u;
+                                } else if (gop == OP_get_loc && p2 + 3u <= bc_len) {
+                                    gref = get_u16(bc + p2 + 1u);
+                                    gsz = 3u;
+                                }
+                            } else {
+                                if (gop >= OP_get_arg0 && gop <= OP_get_arg3) {
+                                    gref = gop - OP_get_arg0;
+                                    gsz = 1u;
+                                } else if (gop == OP_get_arg && p2 + 3u <= bc_len) {
+                                    gref = get_u16(bc + p2 + 1u);
+                                    gsz = 3u;
+                                }
+                            }
+                            uint32_t p3 = p2 + gsz;
+                            if (gref == rloc && gsz > 0u && p3 + 6u <= bc_len &&
+                                !tc_is_boundary(cu->tc.boundaries, p3) && bc[p3] == OP_append &&
+                                !tc_is_boundary(cu->tc.boundaries, p3 + 1u) &&
+                                bc[p3 + 1u] == OP_drop) {
+                                uint32_t p4 = p3 + 2u;
+                                if (p4 + 5u <= bc_len && !tc_is_boundary(cu->tc.boundaries, p4) &&
+                                    bc[p4] == OP_undefined &&
+                                    !tc_is_boundary(cu->tc.boundaries, p4 + 1u) &&
+                                    bc[p4 + 1u] == OP_swap &&
+                                    !tc_is_boundary(cu->tc.boundaries, p4 + 2u) &&
+                                    bc[p4 + 2u] == OP_apply && get_u16(bc + p4 + 3u) == 0u) {
+                                    spread_src_pos = p2;
+                                    spread_seq_start = sp_pos;
+                                    spread_seq_end = p4 + 5u;
+                                    spread_is_method = 0u;
+                                } else if (p4 + 4u <= bc_len &&
+                                           !tc_is_boundary(cu->tc.boundaries, p4) &&
+                                           bc[p4] == OP_perm3 &&
+                                           !tc_is_boundary(cu->tc.boundaries, p4 + 1u) &&
+                                           bc[p4 + 1u] == OP_apply && get_u16(bc + p4 + 2u) == 0u) {
+                                    spread_src_pos = p2;
+                                    spread_seq_start = sp_pos;
+                                    spread_seq_end = p4 + 4u;
+                                    spread_is_method = 1u;
+                                }
+                            }
+                        }
+                    }
+                }
                 int32_t ref1 = -1, ref2 = -1;
                 if (rkind == 0) {
                     if (sop >= OP_get_loc0 && sop <= OP_get_loc3)
@@ -770,12 +839,16 @@ static void tc_pass0_analyze_and_plan_blocks(TJitCompileCtx *cu)
                 }
                 sp_pos += (uint32_t)ssz;
             }
-            if (safe && rloc_uses == 1u && rloc_use_pos == spread_src_pos) {
+            if (safe && rloc_uses == 1u && rloc_use_pos == spread_src_pos &&
+                spread_seq_end > spread_seq_start) {
                 cu->elide_rest_loc = rloc;
                 cu->elide_rest_kind = rkind;
                 cu->elide_rest_first = rfirst;
                 cu->elide_rest_start = rstart;
                 cu->elide_rest_end = put_end;
+                cu->elide_rest_apply_start = spread_seq_start;
+                cu->elide_rest_apply_end = spread_seq_end;
+                cu->elide_rest_is_method = spread_is_method;
                 /* If the ONLY arg mutation was the elided OP_put_arg itself, re-check cu->has_arg_mut after put_end! */
                 if (rkind == 1 && cu->has_arg_mut) {
                     int rem_mut = 0;

@@ -12,6 +12,20 @@
     (((unsigned char *)(rt_)) + offsetof(JSRuntime, current_stack_frame) - 1)
 #endif
 
+#if defined(QJS_TJIT_ARCH_OK)
+__attribute__((visibility("hidden"))) int lre_rjit_rt_allowed(void *opaque)
+{
+    if (qjs_internal_interp_frame_disabled())
+        return 0;
+    if (opaque) {
+        JSRuntime *rt = ((JSContext *)opaque)->rt;
+        if (unlikely(rt && *QJS_TURBO_FRAME_STATE_PTR(rt) == 2))
+            return 0;
+    }
+    return 1;
+}
+#endif
+
 static int qjs_turbo_valid_tristate_rt(int32_t v)
 {
     return v == QJS_TURBO_DEFAULT || v == QJS_TURBO_OFF || v == QJS_TURBO_ON;
@@ -143,6 +157,9 @@ JS_EXTERN int JS_SetRuntimeTurboOptions(JSRuntime *rt, const QJSTurboOptions *op
     } else if (fp_flag == QJS_TURBO_OPT_FAST_POOLS_OFF) {
         rt->fast_pool_ok = 0;
         qjs_runtime_drain_fast_pools(rt);
+#if defined(QJS_TJIT_ARCH_OK)
+        tjit_flush_pools(rt);
+#endif
     } else if (fp_flag == QJS_TURBO_OPT_FAST_POOLS_DEFAULT) {
         int def_fp = qjs_turbo_default_fast_value_pools();
         int want_on = rt->default_libc_alloc ? (def_fp != QJS_TURBO_OFF) : (def_fp == QJS_TURBO_ON);
@@ -152,6 +169,9 @@ JS_EXTERN int JS_SetRuntimeTurboOptions(JSRuntime *rt, const QJSTurboOptions *op
         } else {
             rt->fast_pool_ok = 0;
             qjs_runtime_drain_fast_pools(rt);
+#if defined(QJS_TJIT_ARCH_OK)
+            tjit_flush_pools(rt);
+#endif
         }
     }
 
@@ -169,6 +189,9 @@ static void qjs_drain_idle_fast_pools(JSRuntime *rt)
         return;
 #endif
     qjs_runtime_drain_fast_pools(rt);
+#if defined(QJS_TJIT_ARCH_OK)
+    tjit_flush_pools(rt);
+#endif
 }
 
 JS_EXTERN size_t JS_PurgePropertyIC(JSRuntime *rt)

@@ -253,6 +253,7 @@ static __maybe_unused int tjit_slow_instanceof(TJitState *st, TJitInstanceOfCach
         JSObject *rhs = JS_VALUE_GET_OBJ(op2);
         /* W4b-1: Fast C hit for cached ordinary Function.prototype[Symbol.hasInstance] */
         if (cache->epoch == cur_epoch && cache->rhs_obj == rhs && cache->rhs_shape == rhs->shape &&
+            rhs->class_id == cache->rhs_class_id &&
             cache->proto_slot < (uint32_t)rhs->shape->prop_count) {
             JSValue pv = rhs->prop[cache->proto_slot].u.value;
             if (likely(JS_VALUE_GET_TAG(pv) == JS_TAG_OBJECT)) {
@@ -290,8 +291,8 @@ static __maybe_unused int tjit_slow_instanceof(TJitState *st, TJitInstanceOfCach
         }
         /* W4b-2: Fast C hit for custom bytecode [Symbol.hasInstance] (e.g. ArkErrors[Symbol.hasInstance]) */
         if (cache->custom_epoch == cur_epoch && cache->rhs_obj == rhs &&
-            cache->rhs_shape == rhs->shape && cache->custom_holder != NULL &&
-            cache->custom_fn != NULL) {
+            cache->rhs_shape == rhs->shape && rhs->class_id == cache->rhs_class_id &&
+            cache->custom_holder != NULL && cache->custom_fn != NULL) {
             JSObject *walk = rhs;
             uint32_t cdepth = cache->custom_depth;
             for (uint32_t d = 0; walk && d < cdepth; d++)
@@ -356,12 +357,21 @@ static __maybe_unused int tjit_slow_instanceof(TJitState *st, TJitInstanceOfCach
                             for (int ci = 0; ci < n_chain; ci++)
                                 chain[ci]->is_prototype = true;
                             fproto->is_prototype = true;
+                            JSShape *old_rs = cache->rhs_shape;
+                            JSShape *old_cs = cache->custom_holder_shape;
                             cache->rhs_obj = rhs;
-                            cache->rhs_shape = rhs->shape;
+                            cache->rhs_shape = js_dup_shape(rhs->shape);
+                            cache->rhs_class_id = rcid;
                             cache->proto_slot = (uint32_t)(pr - rhs->prop);
                             cache->custom_epoch = 0;
+                            cache->custom_holder = NULL;
+                            cache->custom_holder_shape = NULL;
                             cache->custom_fn = NULL;
                             cache->epoch = cur_epoch;
+                            if (old_rs)
+                                js_free_shape(rt, old_rs);
+                            if (old_cs)
+                                js_free_shape(rt, old_cs);
                         }
                     }
                 } else if (cp && custom_sp && !(custom_sp->flags & JS_PROP_TMASK) &&
@@ -373,15 +383,22 @@ static __maybe_unused int tjit_slow_instanceof(TJitState *st, TJitInstanceOfCach
                         for (int ci = 0; ci < n_chain; ci++)
                             chain[ci]->is_prototype = true;
                         cp->is_prototype = true;
+                        JSShape *old_rs = cache->rhs_shape;
+                        JSShape *old_cs = cache->custom_holder_shape;
                         cache->rhs_obj = rhs;
-                        cache->rhs_shape = rhs->shape;
+                        cache->rhs_shape = js_dup_shape(rhs->shape);
+                        cache->rhs_class_id = rcid;
                         cache->epoch = 0;
                         cache->custom_holder = cp;
-                        cache->custom_holder_shape = cp->shape;
+                        cache->custom_holder_shape = js_dup_shape(cp->shape);
                         cache->custom_fn = cfn;
                         cache->custom_slot = (uint32_t)(custom_pr - cp->prop);
                         cache->custom_depth = (uint32_t)n_chain;
                         cache->custom_epoch = cur_epoch;
+                        if (old_rs)
+                            js_free_shape(rt, old_rs);
+                        if (old_cs)
+                            js_free_shape(rt, old_cs);
                     }
                 }
             }
@@ -1220,9 +1237,11 @@ static __maybe_unused int tjit_slow_fclosure(TJitState *st, uint32_t idx)
                         sf = st->sf;
                     }
                     bool is_arg = (cv->closure_type == JS_CLOSURE_ARG);
-                    JSVarDef *vd = is_arg ? &st->b->vardefs[cv->var_idx]
-                                          : &st->b->vardefs[st->b->arg_count + cv->var_idx];
-                    if (likely(vd->is_captured && !sf->cur_gc_obj)) {
+                    JSVarDef *vd = st->b->vardefs
+                                       ? (is_arg ? &st->b->vardefs[cv->var_idx]
+                                                 : &st->b->vardefs[st->b->arg_count + cv->var_idx])
+                                       : NULL;
+                    if (likely(vd && vd->is_captured && !sf->cur_gc_obj)) {
                         int vri = vd->var_ref_idx;
                         vr = sf->var_refs[vri];
                         if (vr) {
@@ -1669,6 +1688,90 @@ static __maybe_unused int tjit_slow_apply(TJitState *st, int magic)
     JS_FreeValue(ctx, sp[-1]);
     sp[-3] = ret;
     st->sp = sp - 2;
+    return 0;
+}
+
+static inline int tjit_array_iter_intact(JSContext *ctx, TJitRuntime *jrt);
+
+static __maybe_unused int tjit_slow_apply_elided_rest(TJitState *st, int packed)
+{
+    JSContext *ctx = st->ctx;
+    JSValue *sp = st->sp;
+    tjit_ensure_leaf_sf_pc(st, 3);
+    int first = packed & 0xff;
+    int is_method = (packed >> 8) & 1;
+    JSValue func_val = sp[-1];
+    JSValue this_arg = is_method ? sp[-2] : JS_UNDEFINED;
+    int argc = st->argc;
+    int i0 = first < argc ? first : argc;
+    int r_argc = argc - i0;
+    JSValue *r_argv = (r_argc > 0) ? &st->argv[i0] : sp;
+    JSRuntime *rt = ctx->rt;
+    if (likely(tjit_array_iter_intact(ctx, rt->tjit_rt) && qjs_tjit_pools_allowed(rt) &&
+               !rt->malloc_state.malloc_limit && JS_VALUE_GET_TAG(func_val) == JS_TAG_OBJECT)) {
+        JSValue ret = JS_UNDEFINED;
+        int drc = tjit_direct_call_js(ctx, func_val, this_arg, r_argc, r_argv, &ret);
+        if (drc < 0)
+            drc = tjit_direct_call_cfunc(ctx, func_val, this_arg, r_argc, r_argv, &ret);
+        if (drc == 0) {
+            tjit_dec_or_free_val(ctx, func_val);
+            if (is_method) {
+                tjit_dec_or_free_val(ctx, this_arg);
+                sp[-2] = ret;
+                st->sp = sp - 1;
+            } else {
+                sp[-1] = ret;
+            }
+            return 0;
+        }
+        if (drc > 0)
+            return 1;
+        ret = JS_Call(ctx, func_val, this_arg, r_argc, (JSValueConst *)r_argv);
+        if (unlikely(JS_IsException(ret)))
+            return 1;
+        JS_FreeValue(ctx, func_val);
+        if (is_method) {
+            JS_FreeValue(ctx, this_arg);
+            sp[-2] = ret;
+            st->sp = sp - 1;
+        } else {
+            sp[-1] = ret;
+        }
+        return 0;
+    }
+    JSValue dst = JS_NewArray(ctx);
+    if (unlikely(JS_IsException(dst)))
+        return 1;
+    JSValue rest = js_create_array(ctx, r_argc, r_argc ? r_argv : NULL);
+    if (unlikely(JS_IsException(rest))) {
+        JS_FreeValue(ctx, dst);
+        return 1;
+    }
+    JSValue app_sp[3];
+    app_sp[0] = dst;
+    app_sp[1] = js_int32(0);
+    app_sp[2] = rest;
+    if (unlikely(js_append_enumerate(ctx, app_sp + 3))) {
+        JS_FreeValue(ctx, rest);
+        JS_FreeValue(ctx, dst);
+        return 1;
+    }
+    JS_FreeValue(ctx, rest);
+    JSValue apply_args[2];
+    apply_args[0] = this_arg;
+    apply_args[1] = dst;
+    JSValue ret = js_function_apply(ctx, func_val, 2, (JSValueConst *)apply_args, 0);
+    JS_FreeValue(ctx, dst);
+    if (unlikely(JS_IsException(ret)))
+        return 1;
+    JS_FreeValue(ctx, func_val);
+    if (is_method) {
+        JS_FreeValue(ctx, this_arg);
+        sp[-2] = ret;
+        st->sp = sp - 1;
+    } else {
+        sp[-1] = ret;
+    }
     return 0;
 }
 

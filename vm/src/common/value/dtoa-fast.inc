@@ -1139,6 +1139,13 @@ static QJS_BIGINT_COLD_CODE void qjs_bigint_pool_put_slow(JSRuntime *rt, JSBigIn
 {
 #ifndef FORCE_GC_AT_MALLOC
     uint32_t l = (uint32_t)p->len;
+#ifdef QJS_DEBUGGER
+    if (unlikely(rt->debugger != NULL &&
+                 ((const QJSDebugHostHead *)rt->debugger)->has_heap_ids != 0)) {
+        js_free_rt(rt, p);
+        return;
+    }
+#endif
     if ((l - 1u) < 18u && rt->fast_pool_ok && !rt->in_free && !rt->malloc_state.malloc_limit) {
         QJSFastValuePools *fp = rt->fast_pools;
         if (!fp)
@@ -1158,7 +1165,12 @@ static inline void qjs_bigint_pool_put(JSRuntime *rt, JSBigInt *p)
     uint32_t l = (uint32_t)p->len;
     QJSFastValuePools *fp = rt->fast_pools;
     if (likely((l - 1u) < 18u && fp != NULL && rt->fast_pool_ok && !rt->in_free &&
-               !rt->malloc_state.malloc_limit && fp->bigint_count[l] < 8u)) {
+               !rt->malloc_state.malloc_limit && fp->bigint_count[l] < 8u
+#ifdef QJS_DEBUGGER
+               &&
+               (rt->debugger == NULL || ((const QJSDebugHostHead *)rt->debugger)->has_heap_ids == 0)
+#endif
+                   )) {
         fp->bigint_pool[l][fp->bigint_count[l]++] = p;
         return;
     }

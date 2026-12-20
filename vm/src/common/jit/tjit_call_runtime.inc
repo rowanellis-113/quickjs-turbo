@@ -385,8 +385,10 @@ have_cmp_res:;
     return (dv > 0.0) - (dv < 0.0);
 }
 
-static __maybe_unused __attribute__((hot)) int
-tjit_fast_array_sort(JSContext *ctx, JSValueConst tval, int argc, JSValue *call_argv, JSValue *pret)
+static __maybe_unused __attribute__((hot)) int tjit_fast_array_sort(JSContext *ctx, JSObject *fn,
+                                                                    JSValueConst tval, int argc,
+                                                                    JSValue *call_argv,
+                                                                    JSValue *pret)
 {
     if (unlikely(argc < 1 || JS_IsUndefined(call_argv[0]) ||
                  JS_VALUE_GET_TAG(tval) != JS_TAG_OBJECT ||
@@ -443,7 +445,7 @@ tjit_fast_array_sort(JSContext *ctx, JSValueConst tval, int argc, JSValue *call_
         JSStackFrame sort_sf;
         memset(&sort_sf, 0, sizeof(sort_sf));
         sort_sf.prev_frame = rt->current_stack_frame;
-        sort_sf.cur_func = call_argv[-1];
+        sort_sf.cur_func = JS_MKPTR(JS_TAG_OBJECT, fn);
         sort_sf.arg_buf = call_argv;
         sort_sf.arg_count = (uint16_t)argc;
         rt->current_stack_frame = &sort_sf;
@@ -785,7 +787,7 @@ static int tjit_fast_array_hof_ex(JSContext *ctx, TJitState *caller_st, JSObject
     JSValueConst this_arg = (!is_reduce && argc >= 2) ? call_argv[1] : JS_UNDEFINED;
     TJitLazyHOFFrameCtx hof_ctx;
     hof_ctx.caller_st = caller_st;
-    hof_ctx.cur_func = call_argv[-1];
+    hof_ctx.cur_func = JS_MKPTR(JS_TAG_OBJECT, fn);
     hof_ctx.arg_buf = call_argv;
     hof_ctx.arg_count = (uint16_t)argc;
     hof_ctx.linked = 0;

@@ -1,6 +1,10 @@
 # WebAssembly 32-bit PORTABLE + adaptive WASM-JIT (L1+L2) core generation rules.
 set(qjs_wasm_portable_dir "${CMAKE_CURRENT_BINARY_DIR}/generated/wasm32-portable-wjit")
 set(qjs_wasm_portable_core "${qjs_wasm_portable_dir}/quickjs-wasm32-portable.c")
+set(qjs_wasm_compile_flags -mbulk-memory -mmultivalue -mnontrapping-fptoint -msign-ext)
+if(QJS_WASM_SIMD128)
+    list(APPEND qjs_wasm_compile_flags -msimd128)
+endif()
 
 find_package(Python3 3.10 REQUIRED COMPONENTS Interpreter)
 set(qjs_wasm_portable_bp_args

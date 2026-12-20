@@ -163,6 +163,7 @@ extern uint64_t lre_rjit_bc_free_gen(void);
 extern uint64_t lre_rjit_tls_id(void);
 extern uint64_t lre_rjit_bc_addr_gen(const uint8_t *bc_buf);
 extern int lre_rjit_entry_still_valid(const void *entry_obj, const uint8_t *bc_buf);
+extern int lre_rjit_rt_allowed(void *opaque);
 extern int lre_rjit_exec_zero_bt_once(const LREZeroBtSession *sess, const uint8_t *cbuf, int clen,
                                       uint8_t **capture, int cindex, void *opaque);
 extern int lre_rjit_exec_zero_bt_scalar(const LREZeroBtSession *sess, const uint8_t *cbuf, int clen,
@@ -298,9 +299,11 @@ tjit_lookup_re_exec_bc_slot_fast(TJitRegExpExecShapeCache *sc, JSContext *ctx, J
                                  const uint8_t *re_bc, uint64_t cur_free_gen, int shift,
                                  int allow_bt, uint32_t *out_set_base)
 {
-    uint64_t cur_tls_id = lre_rjit_tls_id();
     uint32_t sb = tjit_re_exec_bc_set_base(ctx, bc_str);
     *out_set_base = sb;
+    if (unlikely(!lre_rjit_rt_allowed(ctx)))
+        return (TJitRegExpExecBcSlot *)(uintptr_t)1u;
+    uint64_t cur_tls_id = lre_rjit_tls_id();
     if (unlikely(cur_tls_id == 0ULL))
         return NULL;
     for (uint32_t w = 0; w < 4u; w++) {
@@ -529,6 +532,8 @@ tjit_get_re_exec_bc_slot_cold(JSContext *ctx, TJitRegExpExecShapeCache *sc, uint
                               JSString *bc_str, const uint8_t *re_bc, int shift,
                               const uint8_t *str_buf, int str_len, int allow_bt)
 {
+    if (unlikely(!lre_rjit_rt_allowed(ctx)))
+        return NULL;
     uint64_t cur_free_gen = lre_rjit_bc_free_gen();
     TJitRegExpExecBcSlot *slot = NULL;
     for (uint32_t w = 0; w < 4u; w++) {

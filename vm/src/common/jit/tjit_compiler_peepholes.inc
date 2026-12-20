@@ -2054,7 +2054,13 @@ static inline int tc_try_emit_slot_super_peepholes(TJitCompileCtx *cu, uint32_t 
                             return 1;
                         }
                     } else if ((op2 == OP_add || op2 == OP_sub || op2 == OP_mul || op2 == OP_and ||
-                                op2 == OP_or || op2 == OP_xor)) {
+                                op2 == OP_or || op2 == OP_xor || op2 == OP_strict_eq ||
+                                op2 == OP_strict_neq)) {
+                        const TJitSlotEntry *se5_1 = tc_sc_find(&cu->tc, base1 == X_R15, loc1);
+                        const TJitSlotEntry *se5_2 = tc_sc_find(&cu->tc, base2 == X_R15, loc2);
+                        if (cu->tc.vs_depth != 0 || (se5_1 && se5_1->xmm >= 4) ||
+                            (se5_2 && se5_2->xmm >= 4))
+                            goto skip_pat5;
                         /* AF-1 Pattern 5b: get_slot X + get_slot Y + OP_strict_eq/neq (0 stack push, 0 RC!) */
                         if (op2 == OP_strict_eq || op2 == OP_strict_neq) {
                             int is_neq = (op2 == OP_strict_neq);
@@ -2138,13 +2144,6 @@ static inline int tc_try_emit_slot_super_peepholes(TJitCompileCtx *cu, uint32_t 
                             }
                         }
                         /* Pattern 5: get_slot X + get_slot Y + ALU -> TJIT_VS_VAL_REG (skip when Gear-A or XMM-cached!) */
-                        const TJitSlotEntry *se5_1 =
-                            tc_sc_find(&cu->tc, base1, (int32_t)(loc1 * 16));
-                        const TJitSlotEntry *se5_2 =
-                            tc_sc_find(&cu->tc, base2, (int32_t)(loc2 * 16));
-                        if (cu->tc.vs_depth != 0 || (se5_1 && se5_1->xmm >= 4) ||
-                            (se5_2 && se5_2->xmm >= 4))
-                            goto skip_pat5;
                         int32_t cont = tb_new_label(c), slow_res5 = tb_new_label(c);
                         int32_t f64_lbl = tb_new_label(c);
                         int32_t fb_lbl = tb_new_label(c);
@@ -2282,6 +2281,8 @@ static inline int tc_try_emit_slot_super_peepholes(TJitCompileCtx *cu, uint32_t 
                                             return 1;
                                         }
                                     }
+                                    if (se1 && se1->pinned == 2)
+                                        goto skip_pat34;
                                 }
                                 int32_t slow =
                                     tc_add_slow(&cu->tc, TJIT_SLOW_CMP_BRANCH, p2, fall_lbl, br_lbl,
@@ -2348,6 +2349,13 @@ static inline int tc_try_emit_slot_super_peepholes(TJitCompileCtx *cu, uint32_t 
                         int fuse_put =
                             (p2 + 1 < bc_len && !tc_is_boundary(cu->tc.boundaries, p2 + 1) &&
                              tc_decode_put_loc(bc, p2 + 1, &dst_loc, &dst_sz));
+                        {
+                            const TJitSlotEntry *se_p4 = tc_sc_find(&cu->tc, base1 == X_R15, loc1);
+                            const TJitSlotEntry *se_dst =
+                                fuse_put ? tc_sc_find(&cu->tc, 0, dst_loc) : NULL;
+                            if ((se_p4 && se_p4->pinned == 2) || (se_dst && se_dst->pinned == 2))
+                                goto skip_pat34;
+                        }
                         int32_t cont = tb_new_label(c);
                         int32_t put_cont = fuse_put ? tb_new_label(c) : cont;
                         int32_t f64_lbl = tb_new_label(c);
@@ -2562,6 +2570,7 @@ static inline int tc_try_emit_slot_super_peepholes(TJitCompileCtx *cu, uint32_t 
                             return 1;
                         }
                     }
+                skip_pat34:;
                 }
             }
         }

@@ -42,7 +42,7 @@ bash vm/tools/x86/build/product-android-x86_64.sh build/android-x86_64 out/sdk-a
 Optional environment variables:
 
 - `ANDROID_API=24` (default `24`; supports `21`–`35+`)
-- `QJS_BASELINE_JIT=ON` (default `OFF`; enables three-tier `TJIT` + `RJIT` on `ANDROID_ARM64` and `ANDROID_X86_64`)
+- `QJS_BASELINE_JIT=AUTO|ON|OFF` (default `AUTO`, which follows TVM and enables three-tier `TJIT` + `RJIT` on `ANDROID_ARM64` and `ANDROID_X86_64`, and disables JIT on `PORTABLE` ABIs)
 - `QJS_DEBUGGER=ON` (default `OFF`; also builds `libqjs-cdp-core.a` and `libqjs-cdp.a`)
 - `QJS_BUILD_CLI=ON` (default `OFF`; also builds Android `qjs` and `qjsc` binaries)
 - `QJS_BUILD_JOBS=8`

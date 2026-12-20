@@ -230,6 +230,11 @@ static int tc_emit_x64_tier2_call_dispatch(TJitCompileCtx *cu, uint32_t pos, uin
             x_jcc(c, X_CC_NE, bc_miss);
             x_cmp8_mi(c, X_R8, offsetof(TJitCode, disabled), 0);
             x_jcc(c, X_CC_NE, bc_miss);
+#ifdef QJS_DEBUGGER
+            x_mov_rm(c, X_RAX, X_R12, offsetof(JSContext, rt));
+            x_cmp64_mi32(c, X_RAX, offsetof(JSRuntime, debugger), 0);
+            x_jcc(c, X_CC_NE, bc_miss);
+#endif
             if (argc == 0u)
                 x_xor32_rr(c, X_RSI, X_RSI);
             else

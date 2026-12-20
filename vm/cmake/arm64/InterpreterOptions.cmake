@@ -25,7 +25,8 @@ elseif(
     set(frame_unavailable
         "LINUX_AARCH64 currently requires static qjs, source overlays, no unqualified sanitizers or old VM diagnostics"
     )
-elseif(_qjs_arm64_all_flags MATCHES "-mabi=|-fpack-struct|-fshort-enums|-fsanitize")
+elseif(_qjs_arm64_all_flags MATCHES "-mabi=|-fpack-struct|-fshort-enums"
+       OR (NOT _qjs_san_native_ok AND _qjs_arm64_all_flags MATCHES "-fsanitize"))
     set(frame_unavailable "LINUX_AARCH64 does not admit ABI-altering or sanitizer/fuzz flags")
 elseif(
     _qjs_arm64_all_flags

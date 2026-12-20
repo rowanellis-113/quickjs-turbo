@@ -31,17 +31,19 @@ elseif(
     )
 elseif(
     BUILD_SHARED_LIBS
-    OR QJS_ENABLE_ASAN
     OR QJS_ENABLE_MSAN
     OR QJS_ENABLE_TSAN
-    OR (QJS_ENABLE_UBSAN AND NOT QJS_SANITIZE_NATIVE_VM)
+    OR ((QJS_ENABLE_ASAN OR QJS_ENABLE_UBSAN)
+        AND NOT QJS_SANITIZE_NATIVE_VM
+        AND NOT _qjs_san_native_ok)
     OR QJS_ENABLE_GC_STRESS
     OR QJS_INTERP_FRAME_DIAGNOSTICS
     OR NOT QJS_BACKPORT_CONTEXT_OOM)
     set(frame_unavailable
         "ANDROID_ARM64 requires static qjs, source overlays, no unqualified sanitizers, GC stress, or old VM diagnostics"
     )
-elseif(_qjs_android_arm64_all_flags MATCHES "-mabi=|-fpack-struct|-fshort-enums|-fsanitize")
+elseif(_qjs_android_arm64_all_flags MATCHES "-mabi=|-fpack-struct|-fshort-enums"
+       OR (NOT _qjs_san_native_ok AND _qjs_android_arm64_all_flags MATCHES "-fsanitize"))
     set(frame_unavailable "ANDROID_ARM64 does not admit ABI-altering or sanitizer/fuzz flags")
 elseif(
     _qjs_android_arm64_all_flags

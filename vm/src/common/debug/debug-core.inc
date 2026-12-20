@@ -858,9 +858,15 @@ JS_EXTERN void QJS_DebugSetDebugInterpEnabled(JSRuntime *rt, int enabled)
     host = rt->debugger;
     if (enabled) {
         if (!host->head.debug_interp_enabled) {
+            struct list_head *el;
             host->head.saved_frame_state = *QJS_TURBO_FRAME_STATE_PTR(rt);
             *QJS_TURBO_FRAME_STATE_PTR(rt) = 2;
             host->head.debug_interp_enabled = 1;
+            list_for_each(el, &rt->context_list)
+            {
+                JSContext *c = list_entry(el, JSContext, link);
+                c->interrupt_counter = 0;
+            }
         }
     } else {
         if (host->head.debug_interp_enabled) {
@@ -923,6 +929,14 @@ JS_EXTERN int QJS_DebugAttach(JSRuntime *rt, JSContext *primary_ctx, const QJSDe
     host->head.debug_interp_enabled = 1;
     *QJS_TURBO_FRAME_STATE_PTR(rt) = 2;
     host->head.active_session = s;
+    {
+        struct list_head *el;
+        list_for_each(el, &rt->context_list)
+        {
+            JSContext *c = list_entry(el, JSContext, link);
+            c->interrupt_counter = 0;
+        }
+    }
 #if defined(QJS_TJIT_ARCH_OK)
     tjit_flush_pools(rt);
 #endif

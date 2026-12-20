@@ -2263,16 +2263,43 @@ static void w2_emit_ir_inst(QJSWasmEmitBuf *eb, const QJSWjitFunc *fn, QJSW2Ctrl
         break;
     }
 
-    /* Inline String.length & fast Array.length */
+    /* Inline fast Array.length & String.length */
     case WJIT_OP_GET_LENGTH: {
         uint32_t oreg = W2_L_REG(ins.s1);
+        w2_local_get(eb, oreg);
+        w2_i64_const(eb, (int64_t)UINT64_C(0xffffffff00000000));
+        qjs_wb_u8(eb, 0x5a); /* is_object(obj) */
+        w2_if_i32(eb);
+        w2_local_get(eb, oreg);
+        qjs_wb_u8(eb, 0xa7);
+        w2_local_tee(eb, W2_L_T0);
+        w2_i32_load16u(eb, (uint32_t)offsetof(JSObject, class_id));
+        w2_i32_const(eb, JS_CLASS_ARRAY);
+        qjs_wb_u8(eb, 0x46);
+        w2_if_i32(eb);
+        w2_local_get(eb, W2_L_T0);
+        w2_i32_load(eb, (uint32_t)offsetof(JSObject, prop));
+        w2_local_tee(eb, W2_L_T1);
+        w2_if_i32(eb);
+        w2_local_get(eb, W2_L_T1);
+        w2_i64_load(eb, (uint32_t)offsetof(JSProperty, u.value));
+        w2_local_tee(eb, W2_L_V0);
+        w2_i64_const(eb, INT64_C(0x100000000));
+        qjs_wb_u8(eb, 0x54); /* is_int(length) */
+        w2_else(eb);
+        w2_i32_const(eb, 0);
+        w2_end(eb);
+        w2_else(eb);
+        w2_i32_const(eb, 0);
+        w2_end(eb);
+        w2_else(eb);
         w2_local_get(eb, oreg);
         w2_i64_const(eb, 32);
         qjs_wb_u8(eb, 0x88);
         qjs_wb_u8(eb, 0xa7);
         w2_i32_const(eb, JS_TAG_STRING);
         qjs_wb_u8(eb, 0x46);
-        w2_if_void(eb);
+        w2_if_i32(eb);
         w2_local_get(eb, oreg);
         qjs_wb_u8(eb, 0xa7);
         w2_i32_load(eb, 0u);
@@ -2280,6 +2307,13 @@ static void w2_emit_ir_inst(QJSWasmEmitBuf *eb, const QJSWjitFunc *fn, QJSW2Ctrl
         qjs_wb_u8(eb, 0x71); /* mask 31-bit JSString.len */
         qjs_wb_u8(eb, 0xad);
         w2_local_set(eb, W2_L_V0);
+        w2_i32_const(eb, 1);
+        w2_else(eb);
+        w2_i32_const(eb, 0);
+        w2_end(eb);
+        w2_end(eb);
+
+        w2_if_void(eb);
         if (!(ins.s1 & QJS_WJIT_REG_BORROW))
             w2_emit_rc_dec(eb, oreg);
         w2_local_get(eb, W2_L_V0);
@@ -2448,14 +2482,15 @@ static void w2_emit_ir_inst(QJSWasmEmitBuf *eb, const QJSWjitFunc *fn, QJSW2Ctrl
         w2_local_get(eb, r1);
         w2_i64_const(eb, 0);
         w2_call_helper(eb, WJIT_H_IDX_UNOP, W2_TY_H5_TO_I64);
-        w2_local_tee(eb, W2_L_V0);
+        w2_local_set(eb, W2_L_V0);
+        if (fn->has_var_refs)
+            w2_emit_load_locals(eb, fn);
+        w2_local_get(eb, W2_L_V0);
         w2_i64_const(eb, (int64_t)JS_EXCEPTION);
         qjs_wb_u8(eb, 0x51);
         w2_if_void(eb);
         w2_emit_exc_return(eb, fn, depth, depth, pc_off);
         w2_end(eb);
-        if (fn->has_var_refs)
-            w2_emit_load_locals(eb, fn);
         w2_local_get(eb, W2_L_V0);
         qjs_wb_u8(eb, 0xa7);
         if (!want_true)
@@ -2570,14 +2605,15 @@ static void w2_emit_ir_inst(QJSWasmEmitBuf *eb, const QJSWjitFunc *fn, QJSW2Ctrl
             w2_local_get(eb, r1);
             w2_local_get(eb, r2);
             w2_call_helper(eb, WJIT_H_IDX_BINOP, W2_TY_H5_TO_I64);
-            w2_local_tee(eb, W2_L_V0);
+            w2_local_set(eb, W2_L_V0);
+            if (fn->has_var_refs)
+                w2_emit_load_locals(eb, fn);
+            w2_local_get(eb, W2_L_V0);
             w2_i64_const(eb, (int64_t)JS_EXCEPTION);
             qjs_wb_u8(eb, 0x51);
             w2_if_void(eb);
             w2_emit_exc_return(eb, fn, depth, depth, pc_off);
             w2_end(eb);
-            if (fn->has_var_refs)
-                w2_emit_load_locals(eb, fn);
             w2_local_get(eb, W2_L_V0);
             qjs_wb_u8(eb, 0xa7);
             if (inv)
@@ -2592,14 +2628,15 @@ static void w2_emit_ir_inst(QJSWasmEmitBuf *eb, const QJSWjitFunc *fn, QJSW2Ctrl
             w2_local_get(eb, r1);
             w2_local_get(eb, r2);
             w2_call_helper(eb, WJIT_H_IDX_BINOP, W2_TY_H5_TO_I64);
-            w2_local_tee(eb, W2_L_V0);
+            w2_local_set(eb, W2_L_V0);
+            if (fn->has_var_refs)
+                w2_emit_load_locals(eb, fn);
+            w2_local_get(eb, W2_L_V0);
             w2_i64_const(eb, (int64_t)JS_EXCEPTION);
             qjs_wb_u8(eb, 0x51);
             w2_if_void(eb);
             w2_emit_exc_return(eb, fn, depth, depth, pc_off);
             w2_end(eb);
-            if (fn->has_var_refs)
-                w2_emit_load_locals(eb, fn);
             w2_local_get(eb, W2_L_V0);
             qjs_wb_u8(eb, 0xa7);
             if (inv)
@@ -3006,7 +3043,8 @@ static __attribute__((noinline)) int qjs_wjit_enter(QJSWasmFrame *wf, uint32_t e
 
     qjs_wjit_call_depth++;
     int res;
-    if (b->wjit_state == QJS_WJIT_L2 && fn->l2_table_idx > 0 && qjs_wjit_mode() == 1) {
+    if (b->wjit_state == QJS_WJIT_L2 && fn->l2_table_idx > 0 && qjs_wjit_host_compile_cb > 0 &&
+        qjs_wjit_mode() == 1) {
         QJSWjitL2Fn l2fn = (QJSWjitL2Fn)(uintptr_t)fn->l2_table_idx;
         int32_t rc = l2fn(wf, entry_pc_off);
         if (likely(rc >= 0)) {
@@ -3018,7 +3056,7 @@ static __attribute__((noinline)) int qjs_wjit_enter(QJSWasmFrame *wf, uint32_t e
                 qjs_wjit_stat_deopts++;
                 if (rc == QJS_WJIT_RET_DEOPT &&
                     unlikely(++fn->deopt_count > 64u && !qjs_wjit_is_force_all()))
-                    b->wjit_state = QJS_WJIT_DECLINED;
+                    qjs_wjit_retire_func(wf->rt, b);
             }
             return (int)rc;
         }

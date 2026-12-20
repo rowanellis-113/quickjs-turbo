@@ -63,6 +63,7 @@ typedef enum TJitSlowKind {
     TJIT_SLOW_CHECK_CTOR_RET,
     TJIT_SLOW_APPEND,
     TJIT_SLOW_APPLY,
+    TJIT_SLOW_APPLY_ELIDED_REST,
     TJIT_SLOW_FOR_OF_START,
     TJIT_SLOW_FOR_OF_NEXT,
     TJIT_SLOW_ITERATOR_CLOSE,
@@ -1756,6 +1757,9 @@ static int tc_dfg_run_fixed_point(JSContext *ctx, TJitRuntime *jrt, const TJitCo
                         cur_lb &= (uint16_t)~(1u << idx);
                         if (plan->slot_xmm[idx] >= 8)
                             cur_xm &= (uint8_t)~(1u << (plan->slot_xmm[idx] - 8));
+                        for (int k = 0; k < cur_sp; k++)
+                            if (stk_src[k] == (int8_t)idx)
+                                stk_src[k] = -1;
                     }
                     if (idx < 64u)
                         cur_tdz &= ~(UINT64_C(1) << idx);
@@ -1788,6 +1792,9 @@ static int tc_dfg_run_fixed_point(JSContext *ctx, TJitRuntime *jrt, const TJitCo
                         cur_lb &= (uint16_t)~(1u << idx);
                         if (plan->slot_xmm[idx] >= 8)
                             cur_xm &= (uint8_t)~(1u << (plan->slot_xmm[idx] - 8));
+                        for (int k = 0; k < cur_sp - 1; k++)
+                            if (stk_src[k] == (int8_t)idx)
+                                stk_src[k] = -1;
                     }
                     if (idx < 64u && (tdz_track_mask & (UINT64_C(1) << idx))) {
                         if (v != TJIT_DFG_BOT && v != TJIT_KTAG_NONREF)
@@ -2704,7 +2711,17 @@ static int tc_dfg_lite_analyze_v2(JSContext *ctx, TJitRuntime *jrt, TJitCompiler
                 out->label_xmm_mask, out->tdz, out->spec_int_pc)) {
             out->spec_enabled = 1u;
         } else {
-            memcpy(out->ktag, out->sound_ktag, (size_t)bc_len * 12u);
+            out->shape_cnt = 0;
+            if (!tc_dfg_run_fixed_point(
+                    ctx, jrt, tc, b, bc, bc_len, sp_h, op_npop, op_npush, slot_ok, tdz_track_mask,
+#ifdef QJS_PROPERTY_IC
+                    ic_slab,
+#endif
+                    0, out, out->reached, out->ktag, out->dfg_sh, out->this_obj_known,
+                    out->label_xmm_mask, out->tdz, out->spec_int_pc)) {
+                tc_dfg_free(out);
+                return 0;
+            }
             memset(out->dfg_sh, 0, (size_t)bc_len * 13u);
         }
     } else {

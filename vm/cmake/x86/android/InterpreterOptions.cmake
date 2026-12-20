@@ -146,6 +146,7 @@ option(QJS_INTERP_FRAME_LARGE_CODE "Admit bounded large-bytecode frames beyond 8
 option(QJS_INTERP_FRAME_REGEXP_SPLIT "Native String.prototype.split(RegExp) leaves" ON)
 option(QJS_INTERP_FRAME_REGEXP_BYTE "Native byte-scanner RegExp helpers" ON)
 option(QJS_INTERP_FRAME_REGEXP_WINDOW "Native literal-window RegExp helpers" ON)
+set(QJS_BACKPORT_PORTABLE_REGEXP_REQUIRED ON)
 message(
     STATUS "QuickJS frame backend: ${QJS_FRAME_BACKEND_EFFECTIVE} (requested ${frame_requested})")
 file(

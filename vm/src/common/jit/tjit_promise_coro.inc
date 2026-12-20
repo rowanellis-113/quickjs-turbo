@@ -370,7 +370,7 @@ static __maybe_unused int tjit_try_await_pending_afunc(JSContext *ctx, void *s_p
     JSRuntime *rt = ctx->rt;
     TJitRuntime *jrt = rt->tjit_rt;
     if (unlikely(!jrt || !jrt->enabled || !qjs_tjit_pools_allowed(rt) || rt->promise_hook ||
-                 !JS_IsObject(value)))
+                 ctx->link.next != ctx->link.prev || !JS_IsObject(value)))
         return 0;
     JSObject *po = JS_VALUE_GET_OBJ(value);
     if (po->class_id != JS_CLASS_PROMISE)

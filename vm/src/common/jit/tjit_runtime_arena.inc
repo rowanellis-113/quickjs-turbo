@@ -3,7 +3,12 @@
 
 static inline int tjit_ptr_in_arena_res(const TJitRuntime *jrt, const uint8_t *p)
 {
-    if (!jrt || !jrt->arena_res_base || jrt->arena_res_size > (1ULL << 30))
+#ifdef __aarch64__
+    const size_t max_rel_span = (120ULL << 20);
+#else
+    const size_t max_rel_span = (1ULL << 30);
+#endif
+    if (!jrt || !jrt->arena_res_base || jrt->arena_res_size > max_rel_span)
         return 0;
     if (p < jrt->arena_res_base || p >= jrt->arena_res_base + jrt->arena_res_size)
         return 0;
@@ -882,6 +887,19 @@ static inline void tjit_record_mega_trans(JSRuntime *rt, TJitRuntime *jrt, JSSha
     }
 }
 
+void qjs_tjit_invalidate_norm_shape(JSRuntime *rt, JSShape *sh)
+{
+    TJitRuntime *jrt = rt ? rt->tjit_rt : NULL;
+    if (jrt && jrt->norm_sh_cache[TJIT_NORM_SH_SLOT(sh)] == (void *)sh)
+        jrt->norm_sh_cache[TJIT_NORM_SH_SLOT(sh)] = NULL;
+}
+
+void qjs_tjit_clear_norm_shapes(JSRuntime *rt)
+{
+    if (rt && rt->tjit_rt)
+        memset(rt->tjit_rt->norm_sh_cache, 0, sizeof(rt->tjit_rt->norm_sh_cache));
+}
+
 static void tjit_flush_pools(JSRuntime *rt)
 {
     if (rt->gc_phase != JS_GC_PHASE_NONE)
@@ -891,9 +909,25 @@ static void tjit_flush_pools(JSRuntime *rt)
         rt->fast_pools->iter_result_shape = NULL;
         js_free_shape(rt, ish);
     }
+    js_hybrid_flush_med_pools(rt);
     TJitRuntime *jrt = rt->tjit_rt;
-    if (!jrt)
+    if (!jrt) {
+        js_arena_flush_empty(rt);
         return;
+    }
+    memset(jrt->norm_sh_cache, 0, sizeof(jrt->norm_sh_cache));
+    if (jrt->io_pool) {
+        TJitInstanceOfCache *ioc = (TJitInstanceOfCache *)jrt->io_pool;
+        for (uint32_t i = 0; i < jrt->io_pool_next; i++) {
+            JSShape *rs = ioc[i].rhs_shape;
+            JSShape *cs = ioc[i].custom_holder_shape;
+            memset(&ioc[i], 0, sizeof(ioc[i]));
+            if (rs)
+                js_free_shape(rt, rs);
+            if (cs)
+                js_free_shape(rt, cs);
+        }
+    }
 #ifdef QJS_PROPERTY_IC
     for (int rpass = 0; rpass < 2; rpass++) {
         for (TJitCode *jc = (rpass == 0 ? jrt->code_list : jrt->retired_code_list); jc;
@@ -1057,7 +1091,6 @@ static void tjit_flush_pools(JSRuntime *rt)
         TJIT_ASAN_UNPOISON(mr_p, sizeof(JSMapRecord));
         js_free_rt(rt, mr_p);
     }
-    js_hybrid_flush_med_pools(rt);
     tjit_flush_re_exec_shape_cache(rt, jrt);
     jrt->re_inst_clean_shape = NULL;
     jrt->re_inst_clean_epoch = 0;
@@ -3891,6 +3924,8 @@ tjit_free_shape_blk(JSRuntime *rt, void *sh_alloc, size_t cur_size)
                   : (usable >= s0 && cur_size <= s0) ? 0
                                                      : -1;
         if (likely(bkt >= 0 && jrt->shape_pool_n[bkt] < TJIT_SHAPE_POOL_MAX)) {
+            if (jrt->norm_sh_cache[TJIT_NORM_SH_SLOT(sh_alloc)] == sh_alloc)
+                jrt->norm_sh_cache[TJIT_NORM_SH_SLOT(sh_alloc)] = NULL;
             TJIT_ASAN_POISON(sh_alloc, get_shape_size(4u << (uint32_t)bkt, 4u << (uint32_t)bkt));
             jrt->shape_pool[bkt][jrt->shape_pool_n[bkt]++] = sh_alloc;
             return;

@@ -756,7 +756,7 @@ static __maybe_unused void tjit_lazy_init_leaf_sf(TJitState *st)
 
 static __maybe_unused int tjit_slow_inline_tdz(TJitState *st)
 {
-    st->sf->cur_pc = st->pc;
+    tjit_ensure_leaf_sf_pc(st, 0);
     JS_ThrowReferenceError(st->ctx, "variable is not initialized");
     return 1;
 }
@@ -797,7 +797,7 @@ static __maybe_unused int tjit_slow_inline_put_field(TJitState *st, JSFunctionBy
     JSAtom atom = (JSAtom)get_u32(cb->byte_code_buf + ip + 1);
     JSValue obj = sp[-2];
     JSValue val = sp[-1];
-    st->sf->cur_pc = st->pc + call_sz;
+    tjit_ensure_leaf_sf_pc(st, call_sz);
 #ifdef QJS_PROPERTY_IC
     int rc = js_property_ic_put(ctx, cb, cb->byte_code_buf + ip, obj, atom, val);
 #else
@@ -3085,7 +3085,7 @@ tjit_cf_reentrant_hof(TJitState *st, JSValue *call_argv, int argc, int is_method
     } else if (cp == JS_CFUNC_generic) {
         if (fn->u.cfunc.c_function.generic == TJIT_CFUNC_ARRAY_SORT ||
             fn->u.cfunc.c_function.generic == js_array_sort) {
-            int srt_rc = tjit_fast_array_sort(ctx, tval, argc, call_argv, &res);
+            int srt_rc = tjit_fast_array_sort(ctx, fn, tval, argc, call_argv, &res);
             if (unlikely(srt_rc < 0))
                 tjit_ensure_sf_for_cfunc(st);
             rc = (srt_rc == 0) ? 0 : (srt_rc > 0 ? 1 : -1);
@@ -3335,12 +3335,11 @@ static inline TJitT2DynCallSite *tjit_alloc_dyn_call_site(TJitRuntime *jrt)
 }
 
 /* Shared 256-slot O(1) C-Builtin Table Initializer used identically by both native backends */
-static __maybe_unused void
-tjit_populate_dcs_cfunc_tab(TJitRuntime *jrt, uint8_t *t_direct_c, uint8_t *t_reentrant_c,
-                            uint8_t *t_pop, uint8_t *t_push, uint8_t *t_imul, uint8_t *t_clz32,
-                            uint8_t *t_minmax, uint8_t *t_is_array, uint8_t *t_pow2,
-                            uint8_t *t_math_i32, uint8_t *t_math_abs, uint8_t *t_charcodeat,
-                            uint8_t *t_fromcharcode, uint8_t *t_num_pred, uint8_t *t_charat)
+static __maybe_unused void tjit_populate_dcs_cfunc_tab(
+    TJitRuntime *jrt, uint8_t *t_direct_c, uint8_t *t_reentrant_c, uint8_t *t_pop, uint8_t *t_push,
+    uint8_t *t_imul, uint8_t *t_clz32, uint8_t *t_minmax, uint8_t *t_is_array, uint8_t *t_pow2,
+    uint8_t *t_math_i32, uint8_t *t_math_abs, uint8_t *t_math_sqrt, uint8_t *t_charcodeat,
+    uint8_t *t_fromcharcode, uint8_t *t_num_pred, uint8_t *t_charat)
 {
     memset(jrt->dcs_cfunc_tab, 0, sizeof(jrt->dcs_cfunc_tab));
     jrt->dcs_cf_direct_c = t_direct_c;
@@ -3444,7 +3443,7 @@ tjit_populate_dcs_cfunc_tab(TJitRuntime *jrt, uint8_t *t_direct_c, uint8_t *t_re
     REG_ASM(js_math_round, t_math_i32 ? t_math_i32 : t_direct_c, tjit_cf_math_num);
     REG_ASM(js_math_trunc, t_math_i32 ? t_math_i32 : t_direct_c, tjit_cf_math_num);
     REG_ASM(js_math_fabs, t_math_abs ? t_math_abs : t_direct_c, tjit_cf_math_num);
-    REG_DIR(js_math_sqrt, tjit_cf_math_num);
+    REG_ASM(js_math_sqrt, t_math_sqrt ? t_math_sqrt : t_direct_c, tjit_cf_math_num);
     REG_ASM(js_math_pow, t_pow2 ? t_pow2 : t_direct_c, tjit_cf_math_num);
     REG_DIR(js_math_atan2, tjit_cf_math_num);
     REG_DIR(js_math_random, tjit_cf_math_num);
@@ -3798,7 +3797,7 @@ tjit_try_fast_cfunc_shared(JSContext *ctx, TJitState *st, JSObject *fn, JSValueC
             rc = tjit_fast_cf_array_ops(ctx, st, fn, tval, argc, call_argv, pret);
         } else if (gf == TJIT_CFUNC_ARRAY_SORT || gf == js_array_sort) {
             tjit_ensure_sf_for_cfunc(st);
-            int srt_rc = tjit_fast_array_sort(ctx, tval, argc, call_argv, pret);
+            int srt_rc = tjit_fast_array_sort(ctx, fn, tval, argc, call_argv, pret);
             return (srt_rc == 0) ? 0 : (srt_rc > 0 ? 1 : -1);
         }
         if (unlikely(rc > 0) && st) {
@@ -4395,6 +4394,14 @@ static __maybe_unused TJitCode *tjit_upgrade_to_tier2(JSContext *ctx, JSFunction
     if (!new_jc)
         return old_jc;
     /* Detach old_jc from active code_list and keep on retired_code_list so active frames never dangle! */
+    if (old_jc->coro_inst_shape && !new_jc->coro_inst_shape) {
+        new_jc->coro_inst_shape = old_jc->coro_inst_shape;
+        new_jc->coro_fn_shape = old_jc->coro_fn_shape;
+        new_jc->coro_inst_proto = old_jc->coro_inst_proto;
+        old_jc->coro_inst_shape = NULL;
+        old_jc->coro_fn_shape = NULL;
+        old_jc->coro_inst_proto = NULL;
+    }
     if (old_jc->prev_code || old_jc->next_code || jrt->code_list == old_jc) {
         if (old_jc->prev_code)
             old_jc->prev_code->next_code = old_jc->next_code;
@@ -6306,6 +6313,14 @@ static __maybe_unused TJitCode *tjit_upgrade_to_tier2(JSContext *ctx, JSFunction
     TJitCode *new_jc = tjit_compile_function_tiered(b->realm, b, var_refs, 2, old_jc);
     if (!new_jc)
         return old_jc;
+    if (old_jc->coro_inst_shape && !new_jc->coro_inst_shape) {
+        new_jc->coro_inst_shape = old_jc->coro_inst_shape;
+        new_jc->coro_fn_shape = old_jc->coro_fn_shape;
+        new_jc->coro_inst_proto = old_jc->coro_inst_proto;
+        old_jc->coro_inst_shape = NULL;
+        old_jc->coro_fn_shape = NULL;
+        old_jc->coro_inst_proto = NULL;
+    }
     if (old_jc->prev_code || old_jc->next_code || jrt->code_list == old_jc) {
         if (old_jc->prev_code)
             old_jc->prev_code->next_code = old_jc->next_code;

@@ -450,9 +450,13 @@ static int test_arena_wx_and_exhaustion(void)
 /* Test 2c: 8-bit 16B/cycle SSE2 PSUBB+PSUBUSB range & SSSE3 PSHUFB 8-bucket nibble bitmask scan */
 static int test_ssse3_pshufb_nibble8_and_psubusb_scan(TJitRuntime *jrt)
 {
-#if !defined(__SSSE3__) && (defined(__GNUC__) || defined(__clang__)) && !defined(__MINGW32__)
+#if !defined(__SSSE3__)
+#if (defined(__GNUC__) || defined(__clang__)) && !defined(__MINGW32__) && !defined(__ANDROID__)
     if (!__builtin_cpu_supports("ssse3"))
         return 0;
+#else
+    return 0;
+#endif
 #endif
     /* 8 simultaneous disjoint ASCII + Latin-1 buckets:
      *   b0: 0x09 ('\t'), b1: 0x20 (' '), b2: 0x28 ('('), b3: 0x7B ('{'),
@@ -1193,9 +1197,13 @@ static int test_simd_first_last_anchor_offsets(TJitRuntime *jrt)
  * on `"GXS"`, `"GXL"`, `"PXL"`, `"DXT"`, `"DXS"` decoys and exact offset across alignments 0..48. */
 static int test_ssse3_teddy_dual_nibble_multi_pattern_scan(TJitRuntime *jrt)
 {
-#if !defined(__SSSE3__) && (defined(__GNUC__) || defined(__clang__)) && !defined(__MINGW32__)
+#if !defined(__SSSE3__)
+#if (defined(__GNUC__) || defined(__clang__)) && !defined(__MINGW32__) && !defined(__ANDROID__)
     if (!__builtin_cpu_supports("ssse3"))
         return 0;
+#else
+    return 0;
+#endif
 #endif
 
     static const char *pats[4] = {"GET", "POST", "PUT", "DELETE"};

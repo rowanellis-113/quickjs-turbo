@@ -424,7 +424,8 @@ typedef struct TJitInstanceOfCache {
     JSShape *custom_holder_shape;
     JSObject *custom_fn;
     uint32_t custom_depth;
-    uint32_t _pad2;
+    uint16_t rhs_class_id;
+    uint16_t _pad2;
     uint64_t custom_epoch;
 } TJitInstanceOfCache;
 
@@ -452,8 +453,8 @@ static double time_clip(double t);
 static int64_t date_now(void);
 static __maybe_unused int tjit_fast_array_slice(JSContext *ctx, JSValueConst this_val, int argc,
                                                 JSValue *call_argv, JSValue *pret);
-static __maybe_unused int tjit_fast_array_sort(JSContext *ctx, JSValueConst tval, int argc,
-                                               JSValue *call_argv, JSValue *pret);
+static __maybe_unused int tjit_fast_array_sort(JSContext *ctx, JSObject *fn, JSValueConst tval,
+                                               int argc, JSValue *call_argv, JSValue *pret);
 JSValue JS_FrameCallbackWriteArrayEvery(JSContext *, JSValueConst, int, JSValueConst *, int);
 JSValue JS_FrameCallbackWriteArrayReduce(JSContext *, JSValueConst, int, JSValueConst *, int);
 JSValue JS_FrameLocaleCompare(JSContext *, JSValueConst, int, JSValueConst *);

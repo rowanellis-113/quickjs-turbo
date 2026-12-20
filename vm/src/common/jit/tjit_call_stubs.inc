@@ -3341,7 +3341,7 @@ static __maybe_unused uint8_t *tjit_build_direct_call_stub_unified(TJitRuntime *
             rx + buf.labels[cf_h_pop], rx + buf.labels[cf_h_push], rx + buf.labels[cf_h_imul],
             rx + buf.labels[cf_h_clz32], rx + buf.labels[cf_h_minmax],
             rx + buf.labels[cf_h_is_array], rx + buf.labels[cf_h_pow2],
-            rx + buf.labels[cf_h_math_i32], rx + buf.labels[cf_h_math_abs],
+            rx + buf.labels[cf_h_math_i32], rx + buf.labels[cf_h_math_abs], NULL,
             rx + buf.labels[cf_h_charcodeat], rx + buf.labels[cf_h_fromcharcode],
             rx + buf.labels[cf_h_num_pred], rx + buf.labels[cf_h_charat]);
         for (TJitCode *it = jrt->code_list; it; it = it->next_code)
