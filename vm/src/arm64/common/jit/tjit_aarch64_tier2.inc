@@ -479,9 +479,11 @@ static int a64_t2_analyze(A64T2Ctx *cu)
     }
     if (!cu->has_arg_mut && (cu->has_mapped_args || tjit_callee_child_mutates_captured_arg(b)))
         cu->has_arg_mut = 1;
+    if (!cu->has_arg_mut && (!b->vardefs && cu->has_fclosure))
+        cu->has_arg_mut = 1;
     (void)has_high_tdz;
     cu->slot_ok = 0;
-    if (!cu->has_high_loc_alias) {
+    if (!cu->has_high_loc_alias && (b->vardefs || !cu->has_fclosure)) {
         for (uint32_t i = 0; i < 8u && i < (uint32_t)b->var_count; i++) {
             if ((cu->aliased_loc_mask & (1ULL << i)) || (tdz_loc_mask & (1ULL << i)))
                 continue;
@@ -490,7 +492,8 @@ static int a64_t2_analyze(A64T2Ctx *cu)
             cu->slot_ok |= (uint16_t)(1u << i);
         }
     }
-    if (!cu->has_mapped_args && !cu->has_op_rest && !cu->has_high_arg_alias) {
+    if (!cu->has_mapped_args && !cu->has_op_rest && !cu->has_high_arg_alias &&
+        (b->vardefs || !cu->has_fclosure)) {
         for (uint32_t j = 0; j < 8u && j < (uint32_t)b->arg_count; j++) {
             if (cu->aliased_arg_mask & (1ULL << j))
                 continue;
@@ -666,7 +669,9 @@ static int a64_t2_analyze(A64T2Ctx *cu)
                     break;
                 case OP_sub:
                 case OP_mul:
-                    if (nh < 16 && a64_t2_kt_is_nonref(top0) && a64_t2_kt_is_nonref(top1))
+                    if (nh < 16 &&
+                        (top0 == A64_KT_INT || top0 == A64_KT_F64 || top0 == A64_KT_BOOL) &&
+                        (top1 == A64_KT_INT || top1 == A64_KT_F64 || top1 == A64_KT_BOOL))
                         st[nh] =
                             (top0 == A64_KT_F64 || top1 == A64_KT_F64) ? A64_KT_F64 : A64_KT_NONREF;
                     break;
@@ -709,8 +714,10 @@ static int a64_t2_analyze(A64T2Ctx *cu)
                 case OP_dec_loc: {
                     uint32_t lidx = bc[p + 1];
                     if (lidx < 8u && (cu->slot_ok & (1u << lidx)))
-                        cur_kt[lidx] =
-                            a64_t2_kt_is_nonref(cur_kt[lidx]) ? A64_KT_NONREF : A64_KT_BOT;
+                        cur_kt[lidx] = (cur_kt[lidx] == A64_KT_INT || cur_kt[lidx] == A64_KT_F64 ||
+                                        cur_kt[lidx] == A64_KT_BOOL)
+                                           ? A64_KT_NONREF
+                                           : A64_KT_BOT;
                     break;
                 }
                 case OP_add_loc: {
@@ -771,6 +778,8 @@ static int a64_t2_analyze(A64T2Ctx *cu)
             p += (uint32_t)sz;
         }
     }
+    if (changed)
+        memset(cu->sound_kt, A64_KT_BOT, (size_t)bc_len * 16u);
 
     /* Discover innermost non-overlapping natural loops [hdr_pc, end_pc) for Register Allocation & LICM */
     uint32_t cand_h[16], cand_e[16];
