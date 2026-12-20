@@ -4155,8 +4155,7 @@ static int a64_emit_pass2_and_publish(A64CompileCtx *cu)
         !cu->has_special_obj && bc_len <= 4096u && !tjit_tier2_env_disabled()) {
         if (cu->has_loop_backedge) {
             init_t2_cd = (jrt->threshold <= 1u) ? 2u : 4u;
-        } else if (bc_len <= 640u && (uninit_pic_cnt > 0 || cu->jc->call_ic_cnt > 0 ||
-                                      cu->jc->ctor_ic_cnt > 0 || bc_len >= 24u)) {
+        } else if (bc_len <= 640u) {
             init_t2_cd = (jrt->threshold <= 1u) ? 4u : 24u;
         }
     }

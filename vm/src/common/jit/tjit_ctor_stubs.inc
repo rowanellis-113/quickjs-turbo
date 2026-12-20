@@ -1387,6 +1387,10 @@ static __maybe_unused int tjit_slow_call_ctor(TJitState *st, int argc, TJitCtorC
                                             cache->apply_slot = (uint32_t)(apr - fproto->prop);
                                             cache->cached_apply_fn = JS_VALUE_GET_OBJ(apr->u.value);
                                             cache->init_epoch = ctx->rt->property_ic_epoch;
+                                            uint16_t init_est =
+                                                tjit_estimate_ctor_prop_cap(ifo, ifo);
+                                            if (init_est > cache->init_prop_cap)
+                                                cache->init_prop_cap = init_est;
                                         }
                                     }
                                 }

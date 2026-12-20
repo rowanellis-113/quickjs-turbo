@@ -109,9 +109,10 @@ typedef struct A64T2LoopPlan {
     int32_t orig_hdr_lbl;
     int32_t inner_hdr_lbl;
     uint8_t call_free;
+    uint8_t pure_f64_arr;
     uint8_t nslots;
     uint8_t nfconsts;
-    int8_t sid_to_pin[12];
+    int8_t sid_to_pin[16];
     A64T2PinSlot slots[A64_T2_MAX_PIN_SLOTS];
     A64T2HoistFConst fconsts[A64_T2_MAX_FCONST];
 } A64T2LoopPlan;
@@ -490,7 +491,7 @@ static int a64_t2_analyze(A64T2Ctx *cu)
         }
     }
     if (!cu->has_mapped_args && !cu->has_op_rest && !cu->has_high_arg_alias) {
-        for (uint32_t j = 0; j < 4u && j < (uint32_t)b->arg_count; j++) {
+        for (uint32_t j = 0; j < 8u && j < (uint32_t)b->arg_count; j++) {
             if (cu->aliased_arg_mask & (1ULL << j))
                 continue;
             if (b->vardefs && b->vardefs[j].is_captured)
@@ -560,7 +561,7 @@ static int a64_t2_analyze(A64T2Ctx *cu)
         return 0;
     }
     reached[0] = 1;
-    for (uint32_t s = 0; s < 12u; s++)
+    for (uint32_t s = 0; s < 16u; s++)
         cu->sound_kt[s] = (s < 8u && (cu->slot_ok & (1u << s))) ? A64_KT_NONREF : A64_KT_BOT;
 
     int changed = 1;
@@ -574,8 +575,8 @@ static int a64_t2_analyze(A64T2Ctx *cu)
                 p += (uint32_t)sz;
                 continue;
             }
-            uint8_t cur_kt[12];
-            memcpy(cur_kt, &cu->sound_kt[(size_t)p * 12u], 12u);
+            uint8_t cur_kt[16];
+            memcpy(cur_kt, &cu->sound_kt[(size_t)p * 16u], 16u);
             uint8_t st[16];
             int32_t h = cu->sp_h[p];
             for (int k = 0; k < 16; k++)
@@ -591,7 +592,7 @@ static int a64_t2_analyze(A64T2Ctx *cu)
             uint32_t sk_idx = 0;
             if (a64_t2_decode_slot_op(bc, p, &sk_kind, &sk_arg, &sk_idx)) {
                 uint32_t sid = sk_arg ? (8u + sk_idx) : sk_idx;
-                int ok_s = (sk_arg ? (sk_idx < 4u) : (sk_idx < 8u)) && (cu->slot_ok & (1u << sid));
+                int ok_s = (sk_idx < 8u) && (cu->slot_ok & (1u << sid));
                 if (sk_kind == 0) {
                     if (nh >= 0 && nh < 16)
                         st[nh] = ok_s ? cur_kt[sid] : A64_KT_BOT;
@@ -744,13 +745,13 @@ static int a64_t2_analyze(A64T2Ctx *cu)
                 uint32_t t = tgts[ti];
                 if (!reached[t]) {
                     reached[t] = 1;
-                    memcpy(&cu->sound_kt[(size_t)t * 12u], cur_kt, 12u);
+                    memcpy(&cu->sound_kt[(size_t)t * 16u], cur_kt, 16u);
                     for (int k = 0; k < 8; k++)
                         stk_kt[(size_t)t * 8u + (size_t)k] = (k < nh_out) ? st[k] : A64_KT_BOT;
                     changed = 1;
                 } else {
-                    uint8_t *dkt = &cu->sound_kt[(size_t)t * 12u];
-                    for (int s = 0; s < 12; s++) {
+                    uint8_t *dkt = &cu->sound_kt[(size_t)t * 16u];
+                    for (int s = 0; s < 16; s++) {
                         uint8_t m = a64_t2_kt_meet(dkt[s], cur_kt[s]);
                         if (m != dkt[s]) {
                             dkt[s] = m;
@@ -831,30 +832,32 @@ static int a64_t2_analyze(A64T2Ctx *cu)
         /* Scan loop body [h, e) for call-freeness, dominant header prefix, slot types & F64 constants */
         int call_free = 1;
         int has_any_put_field = 0;
+        int has_any_get_field = 0;
         int has_non_replace_put = 0;
         int has_arr_shape_hazard = 0;
         uint32_t dom_limit =
             e; /* first forward branch target inside (h, e], bounds unconditional prefix */
 
-        uint16_t read_cnt[12] = {0};
-        uint16_t write_cnt[12] = {0};
-        uint8_t has_f64_src[12] = {0};
-        uint8_t has_i32_src[12] = {0};
-        uint8_t has_nonnum_src[12] = {0};
-        uint8_t dom_arr_use[12] = {0};
-        uint8_t dom_get_len_use[12] = {0};
-        uint8_t has_put_arr_use[12] = {0};
-        JSShape *dom_obj_shape[12] = {NULL};
-        uint8_t obj_shape_conflict[12] = {0};
-        uint8_t slot_put_replace[12] = {0};
+        uint16_t read_cnt[16] = {0};
+        uint16_t write_cnt[16] = {0};
+        uint8_t has_f64_src[16] = {0};
+        uint8_t has_i32_src[16] = {0};
+        uint8_t has_mul_use[16] = {0};
+        uint8_t has_nonnum_src[16] = {0};
+        uint8_t dom_arr_use[16] = {0};
+        uint8_t dom_get_len_use[16] = {0};
+        uint8_t has_put_arr_use[16] = {0};
+        JSShape *dom_obj_shape[16] = {NULL};
+        uint8_t obj_shape_conflict[16] = {0};
+        uint8_t slot_put_replace[16] = {0};
 
         uint32_t fc_idx[8] = {0};
         uint16_t fc_cnt[8] = {0};
         uint8_t fc_n = 0;
 
         /* Check pre-loop assignments [0, h) for initial slot type hints (e.g. `let s = 0.5;` vs `let i = 0;`) */
-        uint8_t pre_f64_hint[12] = {0};
-        uint8_t pre_i32_hint[12] = {0};
+        uint8_t pre_f64_hint[16] = {0};
+        uint8_t pre_i32_hint[16] = {0};
         uint8_t last_push_f64 = 0, last_push_i32 = 0;
         for (uint32_t p = 0; p < h;) {
             int op = bc[p], sz = tc_opcode_size(op);
@@ -862,7 +865,7 @@ static int a64_t2_analyze(A64T2Ctx *cu)
             uint32_t sk_i = 0;
             if (a64_t2_decode_slot_op(bc, p, &sk_k, &sk_a, &sk_i) && sk_k >= 1) {
                 uint32_t sid = sk_a ? (8u + sk_i) : sk_i;
-                if ((sk_a ? (sk_i < 4u) : (sk_i < 8u)) && (cu->slot_ok & (1u << sid))) {
+                if (sk_i < 8u && (cu->slot_ok & (1u << sid))) {
                     if (last_push_f64)
                         pre_f64_hint[sid] = 1;
                     if (last_push_i32)
@@ -919,8 +922,9 @@ static int a64_t2_analyze(A64T2Ctx *cu)
                 call_free = 0;
                 has_arr_shape_hazard = 1;
             }
-#ifdef QJS_PROPERTY_IC
             if (op == OP_get_field || op == OP_get_field2) {
+                has_any_get_field = 1;
+#ifdef QJS_PROPERTY_IC
                 JSPropertyICSite *gs = tc_compile_ic_site(cu->ctx, b, bc + p);
                 if (!gs || gs->megamorphic || gs->count != 1 || gs->primary.kind != JS_IC_OWN ||
                     !gs->primary.shape) {
@@ -930,23 +934,25 @@ static int a64_t2_analyze(A64T2Ctx *cu)
                         gs->primary.kind == JS_IC_GETTER_BOOL)
                         call_free = 0;
                 }
+#endif
             } else if (op == OP_put_field) {
                 has_any_put_field = 1;
                 has_arr_shape_hazard = 1;
+#ifdef QJS_PROPERTY_IC
                 JSPropertyICSite *ps = tc_compile_ic_site(cu->ctx, b, bc + p);
                 if (!ps || ps->megamorphic || ps->count != 1 || ps->primary.kind != JS_IC_REPLACE ||
                     !ps->primary.shape) {
                     has_non_replace_put = 1;
                     call_free = 0;
                 }
-            }
 #endif
+            }
 
             int sk_k = 0, sk_a = 0;
             uint32_t sk_i = 0;
             if (a64_t2_decode_slot_op(bc, p, &sk_k, &sk_a, &sk_i)) {
                 uint32_t sid = sk_a ? (8u + sk_i) : sk_i;
-                int ok_s = (sk_a ? (sk_i < 4u) : (sk_i < 8u)) && (cu->slot_ok & (1u << sid));
+                int ok_s = (sk_i < 8u) && (cu->slot_ok & (1u << sid));
                 if (sk_k == 0) {
                     if (ok_s)
                         read_cnt[sid]++;
@@ -1037,8 +1043,20 @@ static int a64_t2_analyze(A64T2Ctx *cu)
                     mini_sp++;
                 }
             } else if (op == OP_add || op == OP_sub || op == OP_mul) {
+                int8_t rs = (mini_sp > 0) ? mini_sid[mini_sp - 1] : -1;
+                int8_t ls = (mini_sp > 1) ? mini_sid[mini_sp - 2] : -1;
                 uint8_t rt = (mini_sp > 0) ? mini_ty[--mini_sp] : 0u;
                 uint8_t lt = (mini_sp > 0) ? mini_ty[--mini_sp] : 0u;
+                if (op == OP_mul) {
+                    if (ls >= 0)
+                        has_mul_use[ls] = 1;
+                    if (rs >= 0)
+                        has_mul_use[rs] = 1;
+                }
+                if (ls >= 0 && rt == 2u)
+                    has_f64_src[ls] = 1;
+                if (rs >= 0 && lt == 2u)
+                    has_f64_src[rs] = 1;
                 uint8_t ot = (lt == 2u || rt == 2u) ? 2u : ((lt == 1u && rt == 1u) ? 1u : 0u);
                 if (ot == 2u)
                     loop_has_f64_math = 1;
@@ -1048,6 +1066,12 @@ static int a64_t2_analyze(A64T2Ctx *cu)
                     mini_sp++;
                 }
             } else if (op == OP_div) {
+                int8_t rs = (mini_sp > 0) ? mini_sid[mini_sp - 1] : -1;
+                int8_t ls = (mini_sp > 1) ? mini_sid[mini_sp - 2] : -1;
+                if (ls >= 0)
+                    has_mul_use[ls] = 1;
+                if (rs >= 0)
+                    has_mul_use[rs] = 1;
                 if (mini_sp >= 2)
                     mini_sp -= 2;
                 else
@@ -1175,7 +1199,45 @@ static int a64_t2_analyze(A64T2Ctx *cu)
                     mini_sp = 0;
             }
 #endif
-            else {
+            else if (op == OP_dup) {
+                if (mini_sp >= 1 && mini_sp < 15) {
+                    mini_sid[mini_sp] = mini_sid[mini_sp - 1];
+                    mini_ty[mini_sp] = mini_ty[mini_sp - 1];
+                    mini_sp++;
+                } else {
+                    mini_sp = 0;
+                }
+            } else if (op == OP_insert2) {
+                if (mini_sp >= 2 && mini_sp < 15) {
+                    int8_t ts = mini_sid[mini_sp - 1];
+                    uint8_t tt = mini_ty[mini_sp - 1];
+                    mini_sid[mini_sp] = mini_sid[mini_sp - 1];
+                    mini_ty[mini_sp] = mini_ty[mini_sp - 1];
+                    mini_sid[mini_sp - 1] = mini_sid[mini_sp - 2];
+                    mini_ty[mini_sp - 1] = mini_ty[mini_sp - 2];
+                    mini_sid[mini_sp - 2] = ts;
+                    mini_ty[mini_sp - 2] = tt;
+                    mini_sp++;
+                } else {
+                    mini_sp = 0;
+                }
+            } else if (op == OP_insert3) {
+                if (mini_sp >= 3 && mini_sp < 15) {
+                    int8_t ts = mini_sid[mini_sp - 1];
+                    uint8_t tt = mini_ty[mini_sp - 1];
+                    mini_sid[mini_sp] = mini_sid[mini_sp - 1];
+                    mini_ty[mini_sp] = mini_ty[mini_sp - 1];
+                    mini_sid[mini_sp - 1] = mini_sid[mini_sp - 2];
+                    mini_ty[mini_sp - 1] = mini_ty[mini_sp - 2];
+                    mini_sid[mini_sp - 2] = mini_sid[mini_sp - 3];
+                    mini_ty[mini_sp - 2] = mini_ty[mini_sp - 3];
+                    mini_sid[mini_sp - 3] = ts;
+                    mini_ty[mini_sp - 3] = tt;
+                    mini_sp++;
+                } else {
+                    mini_sp = 0;
+                }
+            } else {
                 int npop = 0, npush = 0;
                 a64_t2_opcode_npop_npush(bc, p, op, &npop, &npush);
                 mini_sp = (mini_sp >= npop) ? (mini_sp - npop) : 0;
@@ -1187,21 +1249,20 @@ static int a64_t2_analyze(A64T2Ctx *cu)
             }
             p += (uint32_t)sz;
         }
-        (void)has_any_put_field;
-        (void)loop_has_f64_math;
-
         /* Classify candidate slots for this loop by weighted hotness */
         A64T2LoopPlan lp;
         memset(&lp, 0, sizeof(lp));
         lp.hdr_pc = h;
         lp.end_pc = e;
         lp.call_free = (uint8_t)call_free;
-        for (int s = 0; s < 12; s++)
+        lp.pure_f64_arr =
+            (uint8_t)(call_free && !has_any_put_field && !has_any_get_field && loop_has_f64_math);
+        for (int s = 0; s < 16; s++)
             lp.sid_to_pin[s] = -1;
 
-        uint8_t cand_kind[12] = {0};
-        uint32_t cand_score[12] = {0};
-        for (int s = 0; s < 12; s++) {
+        uint8_t cand_kind[16] = {0};
+        uint32_t cand_score[16] = {0};
+        for (int s = 0; s < 16; s++) {
             if (!(cu->slot_ok & (1u << s)))
                 continue;
             uint32_t total_ops = (uint32_t)read_cnt[s] + (uint32_t)write_cnt[s] * 2u;
@@ -1218,7 +1279,9 @@ static int a64_t2_analyze(A64T2Ctx *cu)
                        dom_obj_shape[s] != NULL && !obj_shape_conflict[s] && !dom_arr_use[s]) {
                 cand_kind[s] = A64_PIN_OBJ;
                 cand_score[s] = total_ops * 10u + 4u;
-            } else if ((has_f64_src[s] || (pre_f64_hint[s] && !has_i32_src[s])) &&
+            } else if ((has_f64_src[s] || (pre_f64_hint[s] && !has_i32_src[s]) ||
+                        (loop_has_f64_math && write_cnt[s] == 0 && has_mul_use[s] &&
+                         !has_i32_src[s])) &&
                        !dom_arr_use[s] && !dom_obj_shape[s]) {
                 cand_kind[s] = A64_PIN_F64;
                 cand_score[s] = total_ops * 12u;
@@ -1235,7 +1298,7 @@ static int a64_t2_analyze(A64T2Ctx *cu)
         while (lp.nslots < A64_T2_MAX_PIN_SLOTS) {
             int best_s = -1;
             uint32_t best_sc = 0;
-            for (int s = 0; s < 12; s++) {
+            for (int s = 0; s < 16; s++) {
                 if ((picked & (1u << s)) || cand_kind[s] == A64_PIN_NONE)
                     continue;
                 if (cand_kind[s] == A64_PIN_F64) {
@@ -1323,7 +1386,7 @@ static int a64_t2_analyze(A64T2Ctx *cu)
         if (sz0 <= 0 || p0 + (uint32_t)sz0 > bc_len)
             break;
         if ((op0 >= OP_call0 && op0 <= OP_call3) || op0 == OP_call || op0 == OP_call_method ||
-            op0 == OP_get_field2)
+            op0 == OP_tail_call || op0 == OP_tail_call_method || op0 == OP_get_field2)
             cu->has_inline_sites = 1;
         p0 += (uint32_t)sz0;
     }
@@ -1424,7 +1487,7 @@ static void a64_t2_flush_vs_bottom(A64T2Ctx *cu, uint32_t pos)
     if (cu->vs_depth == 0)
         return;
     A64T2VSlot bot = cu->vs[0];
-    uint8_t skt = (bot.sid < 12u) ? cu->sound_kt[(size_t)pos * 12u + bot.sid] : A64_KT_BOT;
+    uint8_t skt = (bot.sid < 16u) ? cu->sound_kt[(size_t)pos * 16u + bot.sid] : A64_KT_BOT;
     a64_t2_emit_materialize_vslot(&cu->code, &bot, skt);
     a64_t2_release_vslot_reg(cu, &bot);
     for (uint8_t i = 1; i < cu->vs_depth; i++)
@@ -1545,7 +1608,7 @@ static const A64T2PinSlot *a64_t2_find_pin(const A64T2Ctx *cu, int is_arg, uint3
 {
     if (cu->cur_lp1 == 0)
         return NULL;
-    if (is_arg ? (idx >= 4u) : (idx >= 8u))
+    if (idx >= 8u)
         return NULL;
     uint32_t sid = is_arg ? (8u + idx) : idx;
     const A64T2LoopPlan *lp = &cu->loops[cu->cur_lp1 - 1u];
@@ -2521,6 +2584,30 @@ static int a64_t2_is_inlineable_leaf_callee(JSContext *ctx, JSFunctionBytecode *
                 if (is_method || (int)get_u16(cbc + p + 1) >= cb->closure_var_count)
                     return 0;
                 break;
+            case OP_get_var:
+            case OP_get_var_undef: {
+#ifdef QJS_PROPERTY_IC
+                if (ctx->rt->property_ic_mode != 1 || ctx != cb->realm ||
+                    !ctx->rt->property_ic_epoch || !JS_IsObject(ctx->global_var_obj) ||
+                    !JS_IsObject(ctx->global_obj))
+                    return 0;
+                JSObject *gvo = JS_VALUE_GET_OBJ(ctx->global_var_obj);
+                JSObject *go = JS_VALUE_GET_OBJ(ctx->global_obj);
+                if (gvo->class_id != JS_CLASS_OBJECT || gvo->is_exotic ||
+                    go->class_id != JS_CLASS_OBJECT || go->is_exotic)
+                    return 0;
+                JSAtom gv_atom = (JSAtom)get_u32(cbc + p + 1);
+                JSProperty *gpr = NULL;
+                JSShapeProperty *gprs = find_own_property(&gpr, gvo, gv_atom);
+                if (!gprs)
+                    gprs = find_own_property(&gpr, go, gv_atom);
+                if (!gprs || (gprs->flags & JS_PROP_TMASK) != JS_PROP_NORMAL)
+                    return 0;
+                break;
+#else
+                return 0;
+#endif
+            }
             case OP_call_method:
                 return 0;
             case OP_call1:
@@ -3313,6 +3400,54 @@ static void a64_t2_emit_inlined_leaf_body(A64T2Ctx *cu, JSFunctionBytecode *cb, 
             a64_stp_jsval(c, A64_X0, A64_X1, A64_TJIT_SP, 0);
             a64_add_ri(c, 1, A64_TJIT_SP, A64_TJIT_SP, 16);
             break;
+        }
+        case OP_get_var:
+        case OP_get_var_undef: {
+#ifdef QJS_PROPERTY_IC
+            uint32_t gv_atom = get_u32(cbc + p + 1);
+            TJitGlobalCell *gc = NULL;
+            if (cu->ctx == cb->realm) {
+                if (!cu->jrt->gcell_pool)
+                    cu->jrt->gcell_pool = calloc(32768, sizeof(TJitGlobalCell));
+                if (cu->jrt->gcell_pool && cu->jrt->gcell_pool_next < 32768u) {
+                    gc = &((TJitGlobalCell *)cu->jrt->gcell_pool)[cu->jrt->gcell_pool_next++];
+                    tjit_populate_global_cell(cu->ctx, (JSAtom)gv_atom, gc);
+                }
+            }
+            if (!gc || !gc->slot || !gc->epoch)
+                goto a64_inl_abort_op;
+            {
+                int32_t gv_hit = tb_new_label(c);
+                a64_mov_ri64(c, A64_X11, (uint64_t)(uintptr_t)gc);
+                a64_mov_ri64(c, A64_X10, (uint64_t)(uintptr_t)&cu->ctx->rt->property_ic_epoch);
+                a64_ldr64(c, A64_X10, A64_X10, 0);
+                a64_cbz_lbl(c, 1, A64_X10, inl_abort_lbl);
+                a64_ldr64(c, A64_X12, A64_X11, (int64_t)offsetof(TJitGlobalCell, epoch));
+                a64_cmp_rr(c, 1, A64_X12, A64_X10);
+                a64_b_cond_lbl(c, A64_CC_EQ, gv_hit);
+                a64_mov_rr(c, 1, A64_X0, A64_TJIT_CTX);
+                a64_mov_ri32(c, A64_X1, (int32_t)gv_atom);
+                a64_mov_rr(c, 1, A64_X2, A64_X11);
+                a64_call_abs(c, (uint64_t)(uintptr_t)tjit_populate_global_cell);
+                a64_mov_ri64(c, A64_X11, (uint64_t)(uintptr_t)gc);
+                a64_mov_ri64(c, A64_X10, (uint64_t)(uintptr_t)&cu->ctx->rt->property_ic_epoch);
+                a64_ldr64(c, A64_X10, A64_X10, 0);
+                a64_ldr64(c, A64_X12, A64_X11, (int64_t)offsetof(TJitGlobalCell, epoch));
+                a64_cmp_rr(c, 1, A64_X12, A64_X10);
+                a64_b_cond_lbl(c, A64_CC_NE, inl_abort_lbl);
+                tb_bind_label(c, gv_hit);
+            }
+            a64_ldr64(c, A64_X9, A64_X11, (int64_t)offsetof(TJitGlobalCell, slot));
+            a64_ldp_jsval(c, A64_X0, A64_X1, A64_X9, 0);
+            a64_cmp_ri(c, 0, A64_X1, JS_TAG_UNINITIALIZED);
+            a64_b_cond_lbl(c, A64_CC_EQ, inl_abort_lbl);
+            a64_emit_jsval_dup_inline(c, A64_X0, A64_X1, A64_X8);
+            a64_stp_jsval(c, A64_X0, A64_X1, A64_TJIT_SP, 0);
+            a64_add_ri(c, 1, A64_TJIT_SP, A64_TJIT_SP, 16);
+            break;
+#else
+            goto a64_inl_abort_op;
+#endif
         }
         case OP_call_method:
             goto a64_inl_abort_op;
@@ -4965,7 +5100,7 @@ static int a64_t2_emit_pass1(A64T2Ctx *cu)
                 break;
             }
             uint32_t sid = is_a ? (8u + idx) : idx;
-            if ((is_a ? (idx < 4u) : (idx < 8u)) && (cu->slot_ok & (1u << sid))) {
+            if (idx < 8u && (cu->slot_ok & (1u << sid))) {
                 a64_t2_prepare_push(cu, pos);
                 A64T2VSlot *v = &cu->vs[cu->vs_depth++];
                 memset(v, 0, sizeof(*v));
@@ -5099,9 +5234,9 @@ static int a64_t2_emit_pass1(A64T2Ctx *cu)
 
             /* Non-pinned slot store: elide old_val refcount check when sound_kt proves old value is non-ref! */
             uint32_t sid = is_a ? (8u + idx) : idx;
-            int old_nonref = (is_a ? (idx < 4u) : (idx < 8u)) && (cu->slot_ok & (1u << sid)) &&
-                             a64_t2_kt_is_nonref(cu->sound_kt[(size_t)pos * 12u + sid]);
-            if (old_nonref && cu->vs_depth >= 1u && !is_set) {
+            int old_nonref = (idx < 8u) && (cu->slot_ok & (1u << sid)) &&
+                             a64_t2_kt_is_nonref(cu->sound_kt[(size_t)pos * 16u + sid]);
+            if (old_nonref && cu->vs_depth >= 1u) {
                 A64T2VSlot top = cu->vs[cu->vs_depth - 1u];
                 if (a64_t2_vs_is_i32(&top) || a64_t2_vs_is_f64(&top) ||
                     top.kind == A64_VS_TMP_BOOL) {
@@ -5122,7 +5257,10 @@ static int a64_t2_emit_pass1(A64T2Ctx *cu)
                         a64_mov_ri64(c, A64_X9, JS_TAG_FLOAT64);
                         a64_stp_jsval(c, A64_X8, A64_X9, breg, disp);
                     }
-                    a64_t2_release_vslot_reg(cu, &top);
+                    if (is_set)
+                        cu->vs[cu->vs_depth++] = top;
+                    else
+                        a64_t2_release_vslot_reg(cu, &top);
                     break;
                 }
             }
@@ -5722,6 +5860,24 @@ static int a64_t2_emit_pass1(A64T2Ctx *cu)
                 a64_t2_push_tmp(cu, pos, A64_VS_TMP_I32, dr);
                 break;
             }
+            if (cu->vs_depth >= 1u && cu->vs[cu->vs_depth - 1u].kind == A64_VS_BORROW &&
+                (cu->used_gpr_mask & 0x3Fu) != 0x3Fu) {
+                int32_t deopt_lbl = a64_t2_add_deopt(cu, pos);
+                A64T2VSlot top = cu->vs[cu->vs_depth - 1u];
+                int breg = top.is_arg ? A64_TJIT_ARG : A64_TJIT_LOC;
+                a64_ldp_jsval(c, A64_X8, A64_X9, breg, (int32_t)(top.idx * 16u));
+                a64_cbnz_lbl(c, 0, A64_X9, deopt_lbl);
+                if (op == OP_dec)
+                    a64_subs_ri32(c, A64_X10, A64_X8, 1);
+                else
+                    a64_adds_ri32(c, A64_X10, A64_X8, 1);
+                a64_b_cond_lbl(c, A64_CC_VS, deopt_lbl);
+                cu->vs_depth--;
+                uint8_t dr = a64_t2_alloc_tmp_gpr(cu, pos);
+                a64_mov_rr(c, 0, dr, A64_X10);
+                a64_t2_push_tmp(cu, pos, A64_VS_TMP_I32, dr);
+                break;
+            }
             a64_t2_flush_vs(cu, pos);
             int32_t cont_lbl = tb_new_label(c);
             int32_t slow_lbl =
@@ -6129,7 +6285,7 @@ static int a64_t2_emit_pass1(A64T2Ctx *cu)
                 if (miss_nonobj_lbl >= 0) {
                     tb_bind_label(c, miss_nonobj_lbl);
                     uint8_t skt =
-                        (recv.sid < 12u) ? cu->sound_kt[(size_t)pos * 12u + recv.sid] : A64_KT_BOT;
+                        (recv.sid < 16u) ? cu->sound_kt[(size_t)pos * 16u + recv.sid] : A64_KT_BOT;
                     a64_t2_emit_materialize_vslot(c, &recv, skt);
                     a64_b_lbl(c, slow_lbl);
                 }
@@ -6638,6 +6794,99 @@ static int a64_t2_emit_pass1(A64T2Ctx *cu)
                 a64_t2_vs_is_i32(&cu->vs[cu->vs_depth - 1u])) {
                 A64T2VSlot recv = cu->vs[cu->vs_depth - 2u];
                 const A64T2PinSlot *ps = a64_t2_find_pin(cu, recv.is_arg, recv.idx);
+                if (ps && ps->hoist_fast_arr >= 1u && cu->cur_lp1 > 0 &&
+                    cu->loops[cu->cur_lp1 - 1u].pure_f64_arr) {
+                    if (cu->vs_depth > 2u && (cu->used_fpr_mask & 0x3Fu) == 0x3Fu)
+                        a64_t2_flush_vs_bottom(cu, pos);
+                    if ((cu->used_fpr_mask & 0x3Fu) != 0x3Fu) {
+                        A64T2VSlot idxv = cu->vs[cu->vs_depth - 1u];
+                        int32_t deopt_lbl = a64_t2_add_deopt(cu, pos);
+                        int ir = a64_t2_load_vs_i32_reg(c, &idxv, A64_X8);
+                        a64_ldr32(c, A64_X11, ps->reg, (int64_t)offsetof(JSObject, u.array.count));
+                        a64_cmp_rr(c, 0, ir, A64_X11);
+                        a64_b_cond_lbl(c, A64_CC_HS, deopt_lbl);
+                        a64_uxtw(c, A64_X9, ir);
+                        if (ps->hoist_fast_arr == 1u) {
+                            int32_t is_f = tb_new_label(c), num_ok = tb_new_label(c);
+                            a64_ldr64(c, A64_X10, ps->reg,
+                                      (int64_t)offsetof(JSObject, u.array.u.values));
+                            a64_add_ext64(c, A64_X10, A64_X10, A64_X9, 4);
+                            a64_ldp_jsval(c, A64_X0, A64_X1, A64_X10, 0);
+                            a64_cmp_ri(c, 0, A64_X1, JS_TAG_FLOAT64);
+                            a64_b_cond_lbl(c, A64_CC_EQ, is_f);
+                            a64_cbnz_lbl(c, 0, A64_X1, deopt_lbl);
+                            a64_scvtf_dx32(c, A64_D0, A64_X0);
+                            a64_b_lbl(c, num_ok);
+                            tb_bind_label(c, is_f);
+                            a64_fmov_dx(c, A64_D0, A64_X0);
+                            tb_bind_label(c, num_ok);
+                        } else {
+                            int32_t ge_ta = tb_new_label(c), ge_f64_p = tb_new_label(c);
+                            int32_t ge_i32 = tb_new_label(c), ge_u8 = tb_new_label(c);
+                            int32_t is_f = tb_new_label(c), ge_done = tb_new_label(c);
+                            a64_ldrh(c, A64_X11, ps->reg, (int64_t)offsetof(JSObject, class_id));
+                            a64_cmp_ri(c, 0, A64_X11, JS_CLASS_ARRAY);
+                            a64_b_cond_lbl(c, A64_CC_NE, ge_ta);
+                            a64_ldr64(c, A64_X10, ps->reg,
+                                      (int64_t)offsetof(JSObject, u.array.u.values));
+                            a64_add_ext64(c, A64_X10, A64_X10, A64_X9, 4);
+                            a64_ldp_jsval(c, A64_X0, A64_X1, A64_X10, 0);
+                            a64_cmp_ri(c, 0, A64_X1, JS_TAG_FLOAT64);
+                            a64_b_cond_lbl(c, A64_CC_EQ, is_f);
+                            a64_cbnz_lbl(c, 0, A64_X1, deopt_lbl);
+                            a64_scvtf_dx32(c, A64_D0, A64_X0);
+                            a64_b_lbl(c, ge_done);
+                            tb_bind_label(c, is_f);
+                            a64_fmov_dx(c, A64_D0, A64_X0);
+                            a64_b_lbl(c, ge_done);
+
+                            tb_bind_label(c, ge_ta);
+                            a64_cmp_ri(c, 0, A64_X11, JS_CLASS_FLOAT32_ARRAY);
+                            a64_b_cond_lbl(c, A64_CC_NE, ge_f64_p);
+                            a64_ldr64(c, A64_X10, ps->reg,
+                                      (int64_t)offsetof(JSObject, u.array.u.ptr));
+                            a64_add_ext64(c, A64_X10, A64_X10, A64_X9, 2);
+                            a64_fldr32(c, A64_D0, A64_X10, 0);
+                            a64_fcvt_ds(c, A64_D0, A64_D0);
+                            a64_b_lbl(c, ge_done);
+
+                            tb_bind_label(c, ge_f64_p);
+                            a64_cmp_ri(c, 0, A64_X11, JS_CLASS_FLOAT64_ARRAY);
+                            a64_b_cond_lbl(c, A64_CC_NE, ge_i32);
+                            a64_ldr64(c, A64_X10, ps->reg,
+                                      (int64_t)offsetof(JSObject, u.array.u.double_ptr));
+                            a64_add_ext64(c, A64_X10, A64_X10, A64_X9, 3);
+                            a64_ldr64(c, A64_X0, A64_X10, 0);
+                            a64_fmov_dx(c, A64_D0, A64_X0);
+                            a64_b_lbl(c, ge_done);
+
+                            tb_bind_label(c, ge_i32);
+                            a64_cmp_ri(c, 0, A64_X11, JS_CLASS_INT32_ARRAY);
+                            a64_b_cond_lbl(c, A64_CC_NE, ge_u8);
+                            a64_ldr64(c, A64_X10, ps->reg,
+                                      (int64_t)offsetof(JSObject, u.array.u.int32_ptr));
+                            a64_add_ext64(c, A64_X10, A64_X10, A64_X9, 2);
+                            a64_ldr32(c, A64_X0, A64_X10, 0);
+                            a64_scvtf_dx32(c, A64_D0, A64_X0);
+                            a64_b_lbl(c, ge_done);
+
+                            tb_bind_label(c, ge_u8);
+                            a64_ldr64(c, A64_X10, ps->reg,
+                                      (int64_t)offsetof(JSObject, u.array.u.uint8_ptr));
+                            a64_add_rr(c, 1, A64_X10, A64_X10, A64_X9);
+                            a64_ldrb(c, A64_X0, A64_X10, 0);
+                            a64_scvtf_dx32(c, A64_D0, A64_X0);
+
+                            tb_bind_label(c, ge_done);
+                        }
+                        a64_t2_release_vslot_reg(cu, &idxv);
+                        cu->vs_depth -= 2u;
+                        uint8_t dd = a64_t2_alloc_tmp_fpr(cu, pos);
+                        a64_fmov_dd(c, dd, A64_D0);
+                        a64_t2_push_tmp(cu, pos, A64_VS_TMP_F64, dd);
+                        break;
+                    }
+                }
                 if (ps && ps->hoist_fast_arr == 1u) {
                     while (cu->vs_depth > 2u)
                         a64_t2_flush_vs_bottom(cu, pos);
@@ -6886,10 +7135,8 @@ static int a64_t2_emit_pass1(A64T2Ctx *cu)
                 A64T2VSlot recv = cu->vs[cu->vs_depth - 3u];
                 const A64T2PinSlot *ps = a64_t2_find_pin(cu, recv.is_arg, recv.idx);
                 if (ps && ps->hoist_fast_arr == 1u) {
-                    while (cu->vs_depth > 3u)
-                        a64_t2_flush_vs_bottom(cu, pos);
-                    A64T2VSlot idxv = cu->vs[1];
-                    A64T2VSlot valv = cu->vs[2];
+                    A64T2VSlot idxv = cu->vs[cu->vs_depth - 2u];
+                    A64T2VSlot valv = cu->vs[cu->vs_depth - 1u];
                     int32_t deopt_lbl = a64_t2_add_deopt(cu, pos);
                     int32_t el_ok = tb_new_label(c);
                     int ir = a64_t2_load_vs_i32_reg(c, &idxv, A64_X8);
@@ -6929,10 +7176,8 @@ static int a64_t2_emit_pass1(A64T2Ctx *cu)
                 }
                 if (ps && ps->hoist_fast_arr == 3u) {
                     /* LICM-4 Hoisted Writable Array OR TypedArray Zero-Box Store! */
-                    while (cu->vs_depth > 3u)
-                        a64_t2_flush_vs_bottom(cu, pos);
-                    A64T2VSlot idxv = cu->vs[1];
-                    A64T2VSlot valv = cu->vs[2];
+                    A64T2VSlot idxv = cu->vs[cu->vs_depth - 2u];
+                    A64T2VSlot valv = cu->vs[cu->vs_depth - 1u];
                     int32_t deopt_lbl = a64_t2_add_deopt(cu, pos);
                     int32_t pe_ta = tb_new_label(c), pe_i32 = tb_new_label(c);
                     int32_t pe_u8 = tb_new_label(c), pe_u8c = tb_new_label(c);
@@ -7406,6 +7651,12 @@ static int a64_t2_emit_pass1(A64T2Ctx *cu)
             if (dcall_stub) {
                 int32_t tc_fb_lbl = tb_new_label(c);
                 int32_t tc_done_lbl = tb_new_label(c);
+                {
+                    int32_t tc_inl_miss = tb_new_label(c);
+                    (void)a64_t2_try_emit_inline_call(cu, cic, argc, is_m, tc_inl_miss,
+                                                      tc_done_lbl);
+                    tb_bind_label(c, tc_inl_miss);
+                }
                 (void)a64_t2_try_emit_poly_call_ic(cu, pos, cic, argc, is_m, tc_fb_lbl,
                                                    tc_done_lbl);
                 tb_bind_label(c, tc_fb_lbl);
@@ -7731,6 +7982,47 @@ static int a64_t2_emit_pass1(A64T2Ctx *cu)
             a64_stp_jsval(c, A64_X0, A64_X1, A64_TJIT_SP, -16);
             break;
 
+        case OP_insert3:
+            if (cu->vs_depth >= 3u && cu->vs_depth < A64_T2_VS_MAX) {
+                A64T2VSlot top = cu->vs[cu->vs_depth - 1u];
+                A64T2VSlot dup_s = top;
+                int ok_ins = 0;
+                if (top.kind == A64_VS_TMP_F64 && (cu->used_fpr_mask & 0x3Fu) != 0x3Fu) {
+                    uint8_t dd = a64_t2_alloc_tmp_fpr(cu, pos);
+                    a64_fmov_dd(c, dd, top.reg);
+                    dup_s.reg = dd;
+                    ok_ins = 1;
+                } else if (top.kind == A64_VS_TMP_I32 && (cu->used_gpr_mask & 0x3Fu) != 0x3Fu) {
+                    uint8_t dr = a64_t2_alloc_tmp_gpr(cu, pos);
+                    a64_mov_rr(c, 0, dr, top.reg);
+                    dup_s.reg = dr;
+                    ok_ins = 1;
+                } else if (top.kind == A64_VS_PIN_F64 || top.kind == A64_VS_PIN_I32 ||
+                           top.kind == A64_VS_IMM_F64 || top.kind == A64_VS_IMM_I32) {
+                    ok_ins = 1;
+                }
+                if (ok_ins) {
+                    uint8_t d = cu->vs_depth;
+                    cu->vs[d] = cu->vs[d - 1u];
+                    cu->vs[d - 1u] = cu->vs[d - 2u];
+                    cu->vs[d - 2u] = cu->vs[d - 3u];
+                    cu->vs[d - 3u] = dup_s;
+                    cu->vs_depth++;
+                    break;
+                }
+            }
+            a64_t2_flush_vs(cu, pos);
+            a64_ldp_jsval(c, A64_X0, A64_X1, A64_TJIT_SP, -16);
+            a64_ldp_jsval(c, A64_X8, A64_X9, A64_TJIT_SP, -32);
+            a64_stp_jsval(c, A64_X0, A64_X1, A64_TJIT_SP, 0);
+            a64_stp_jsval(c, A64_X8, A64_X9, A64_TJIT_SP, -16);
+            a64_ldp_jsval(c, A64_X8, A64_X9, A64_TJIT_SP, -48);
+            a64_stp_jsval(c, A64_X8, A64_X9, A64_TJIT_SP, -32);
+            a64_emit_jsval_dup_inline(c, A64_X0, A64_X1, A64_X10);
+            a64_stp_jsval(c, A64_X0, A64_X1, A64_TJIT_SP, -48);
+            a64_add_ri(c, 1, A64_TJIT_SP, A64_TJIT_SP, 16);
+            break;
+
         default: {
             /* Flush VStack (and sync dirty loop registers around C helpers!) for remaining opcodes */
             a64_t2_flush_vs(cu, pos);
@@ -7784,17 +8076,6 @@ static int a64_t2_emit_pass1(A64T2Ctx *cu)
                 a64_stp_jsval(c, A64_X8, A64_X9, A64_TJIT_SP, -16);
                 a64_emit_jsval_dup_inline(c, A64_X0, A64_X1, A64_X10);
                 a64_stp_jsval(c, A64_X0, A64_X1, A64_TJIT_SP, -32);
-                a64_add_ri(c, 1, A64_TJIT_SP, A64_TJIT_SP, 16);
-                break;
-            case OP_insert3:
-                a64_ldp_jsval(c, A64_X0, A64_X1, A64_TJIT_SP, -16);
-                a64_ldp_jsval(c, A64_X8, A64_X9, A64_TJIT_SP, -32);
-                a64_stp_jsval(c, A64_X0, A64_X1, A64_TJIT_SP, 0);
-                a64_stp_jsval(c, A64_X8, A64_X9, A64_TJIT_SP, -16);
-                a64_ldp_jsval(c, A64_X8, A64_X9, A64_TJIT_SP, -48);
-                a64_stp_jsval(c, A64_X8, A64_X9, A64_TJIT_SP, -32);
-                a64_emit_jsval_dup_inline(c, A64_X0, A64_X1, A64_X10);
-                a64_stp_jsval(c, A64_X0, A64_X1, A64_TJIT_SP, -48);
                 a64_add_ri(c, 1, A64_TJIT_SP, A64_TJIT_SP, 16);
                 break;
             case OP_insert4:
@@ -8986,8 +9267,8 @@ static int a64_t2_emit_pass2_and_publish(A64T2Ctx *cu)
         if (s.kind == A64_T2_COLD_SPEC_DEOPT) {
             /* 1) Materialize any live VStack items onto [X21] BEFORE overwriting var_buf */
             for (uint8_t k = 0; k < s.vs_cnt; k++) {
-                uint8_t skt = (s.vs_snap[k].sid < 12u)
-                                  ? cu->sound_kt[(size_t)s.pc_off * 12u + s.vs_snap[k].sid]
+                uint8_t skt = (s.vs_snap[k].sid < 16u)
+                                  ? cu->sound_kt[(size_t)s.pc_off * 16u + s.vs_snap[k].sid]
                                   : A64_KT_BOT;
                 a64_t2_emit_materialize_vslot(c, &s.vs_snap[k], skt);
             }
@@ -9368,7 +9649,7 @@ static TJitCode *tjit_a64_compile_tier2(JSContext *ctx, JSFunctionBytecode *b,
     cu.boundaries = (uint8_t *)calloc((bc_len + 7u) / 8u + 1u, 1);
     cu.backedge_tgts = (uint8_t *)calloc((bc_len + 7u) / 8u + 1u, 1);
     cu.sp_h = (int16_t *)malloc(bc_len * sizeof(int16_t));
-    cu.sound_kt = (uint8_t *)calloc((size_t)bc_len * 12u, 1);
+    cu.sound_kt = (uint8_t *)calloc((size_t)bc_len * 16u, 1);
     if (!cu.pc_labels || !cu.boundaries || !cu.backedge_tgts || !cu.sp_h || !cu.sound_kt) {
         a64_t2_cleanup(&cu, 1);
         return NULL;

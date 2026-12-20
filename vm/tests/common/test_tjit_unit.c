@@ -6287,6 +6287,91 @@ static int test_u66_typed_array_own_prop_and_proto_mega_parity(void)
     return 0;
 }
 
+static int test_u67_sparse_dict_int_tail_inline_f64_loop_parity(void)
+{
+    const char *src =
+        "var U67_FLAG = 4;\n"
+        "(function () {\n"
+        "  /* 1. Sparse JS_CLASS_ARRAY dict-int GET/PUT + self-ref + 6-arg loop */\n"
+        "  var spA = [];\n"
+        "  spA[100000] = 1;\n"
+        "  for (var k = 0; k < 16; k++) spA[k] = (k * 17 + 3) & 0x3fff;\n"
+        "  var spW = [];\n"
+        "  spW[100000] = 1;\n"
+        "  for (var k = 0; k < 20; k++) spW[k] = k + 1;\n"
+        "  function amLike(i, x, w, j, c, n) {\n"
+        "    while (--n >= 0) {\n"
+        "      var l = spA[i++] & 0xff;\n"
+        "      l = (l * x + w[j] + c) & 0xffff;\n"
+        "      c = l >> 8;\n"
+        "      w[j++] = l & 0xff;\n"
+        "    }\n"
+        "    return c;\n"
+        "  }\n"
+        "  var csum = 0;\n"
+        "  for (var r = 0; r < 60; r++) csum += amLike(0, 3, spW, 0, 1, 12);\n"
+        "  /* 2. OP_tail_call_method + OP_get_var inlining across property_ic_epoch bump & getter */\n"
+        "  function Box(v) { this.s = v; }\n"
+        "  Box.prototype.mark = function () { this.s = this.s | U67_FLAG; return this.s; };\n"
+        "  function Wrap(b) { this.b = b; }\n"
+        "  Wrap.prototype.go = function () { return this.b.mark(); };\n"
+        "  var bx = new Box(1), wr = new Wrap(bx), gsum = 0;\n"
+        "  for (var i = 0; i < 80; i++) {\n"
+        "    bx.s = i & 3;\n"
+        "    gsum += wr.go();\n"
+        "    if (i === 35) globalThis.__u67EpochBump = 1;\n"
+        "    if (i === 55) U67_FLAG = 8;\n"
+        "  }\n"
+        "  delete globalThis.__u67EpochBump;\n"
+        "  /* 3. pure_f64_arr OP_insert3 + OP_put_array_el + OP_get_array_el + OP_inc/set_loc */\n"
+        "  function f64Stencil(x, x0, a, invC) {\n"
+        "    var cur = 1, last = 0, next = 2, lx = x[0];\n"
+        "    for (var i = 1; i <= 12; i++) {\n"
+        "      lx = x[cur] = (x0[cur] + a * (lx + x[++cur] + x[++last] + x[++next])) * invC;\n"
+        "    }\n"
+        "    return lx;\n"
+        "  }\n"
+        "  var xa = new Array(20), x0a = new Array(20);\n"
+        "  for (var i = 0; i < 20; i++) { xa[i] = i * 0.25; x0a[i] = 1.5; }\n"
+        "  var fsum = 0;\n"
+        "  for (var t = 0; t < 40; t++) fsum += f64Stencil(xa, x0a, 0.5, 0.25);\n"
+        "  /* 4. Class.create multi-field + small-bucket ctor pool borrow */\n"
+        "  function mkCls(init) {\n"
+        "    var C = function () { this.initialize.apply(this, arguments); };\n"
+        "    C.prototype.initialize = init;\n"
+        "    return C;\n"
+        "  }\n"
+        "  var Pair = mkCls(function (a, b) { this.a = a; this.b = b; });\n"
+        "  var Wide = mkCls(function (v) { this.p1 = v; this.p2 = v + 1; this.p3 = v + 2; this.p4 = v + 3; this.p5 = v + 4; this.p6 = v + 5; });\n"
+        "  var psum = 0;\n"
+        "  for (var i = 0; i < 80; i++) {\n"
+        "    var w = new Wide(i);\n"
+        "    var p = new Pair(w.p1, w.p6);\n"
+        "    psum += p.a + p.b;\n"
+        "  }\n"
+        "  if (!(fsum > 0 && Number.isFinite(fsum))) return 'bad_fsum:' + fsum;\n"
+        "  return 'ok:' + csum + ':' + gsum + ':' + psum;\n"
+        "})();";
+    JSRuntime *rt = JS_NewRuntime();
+    CHECK(rt != NULL, "u67 rt");
+    JSContext *ctx = JS_NewContext(rt);
+    CHECK(ctx != NULL, "u67 ctx");
+    JSValue val = JS_Eval(ctx, src, strlen(src), "<u67_arm64_opt>", JS_EVAL_TYPE_GLOBAL);
+    CHECK(!JS_IsException(val), "u67 eval no exception");
+    const char *s = JS_ToCString(ctx, val);
+    /* Verify exact parity against interpreter-only expected sum:
+     * gsum: 56 iters with flag=4 (sum(i&3 | 4) for i=0..55 = 14*(4+5+6+7) = 308)
+     *     + 24 iters with flag=8 (sum(i&3 | 8) for i=56..79 = 6*(8+9+10+11) = 228) = 536
+     * psum: sum(i + i + 5) for i=0..79 = 2*3160 + 400 = 6720 */
+    CHECK(s != NULL && strncmp(s, "ok:", 3) == 0 && strstr(s, ":536:6720") != NULL,
+          "u67 sparse dict-int / tail-inline get_var / f64 insert3 / ctor pool parity");
+    JS_FreeCString(ctx, s);
+    JS_FreeValue(ctx, val);
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
+    return 0;
+}
+
 int main(void)
 {
     if (test_u1_tier_up_and_call_ic() != 0)
@@ -6399,6 +6484,9 @@ int main(void)
     if (test_u66_typed_array_own_prop_and_proto_mega_parity() != 0)
         return 1;
     printf("U66 TypedArray own-prop & mega proto parity: PASS\n");
+    if (test_u67_sparse_dict_int_tail_inline_f64_loop_parity() != 0)
+        return 1;
+    printf("U67 sparse dict-int + tail/get_var inline + f64 insert3 parity: PASS\n");
     printf("TJIT_UNIT_PASS\n");
     test_inlined_zero_slot_throw_catch_args();
     return 0;
