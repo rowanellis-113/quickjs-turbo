@@ -2911,6 +2911,39 @@ _lazy_hooks = [
         "    JSAutoInitFunc *func;\n    QJSPropertyInit *init = qjs_deferred_init(pr); if (init) return qjs_resolve_deferred_init(ctx, p, prop, pr, prs, init);\n    if (js_shape_prepare_update(ctx, p, &prs))",
         "deferred property dispatch",
     ),
+    # Intercept only writes made while the global's loader is running. Keep
+    # ordinary AUTOINIT reads (including recursive reads) on the original path.
+    (
+        "            /* Instantiate property and retry (potentially useless) */\n"
+        "            if (JS_AutoInitProperty(ctx, p, prop, pr, prs))",
+        "            if (qjs_global_is_loading(pr)) { if (!(prs->flags & JS_PROP_WRITABLE)) goto read_only_prop; "
+        "return qjs_publish_deferred_value(ctx, p, pr, prs, val, false) ? -1 : true; }\n"
+        "            if (JS_AutoInitProperty(ctx, p, prop, pr, prs))",
+        "assign to a loading global",
+    ),
+    (
+        "                /* Instantiate property and retry (potentially useless) */\n"
+        "                if (JS_AutoInitProperty(ctx, p1, prop, pr, prs))",
+        "                if (qjs_global_is_loading(pr)) { if (!(prs->flags & JS_PROP_WRITABLE)) goto read_only_prop; break; }\n"
+        "                if (JS_AutoInitProperty(ctx, p1, prop, pr, prs))",
+        "assign through a loading global on the prototype",
+    ),
+    # check_define_prop_flags already ran. Attribute-only updates preserve the
+    # pending value. For a replacement, retry the normal descriptor update on
+    # a plain slot so the engine owns accessor conversion and flag changes.
+    (
+        "            /* Instantiate property and retry */\n"
+        "            if (JS_AutoInitProperty(ctx, p, prop, pr, prs))\n"
+        "                return -1;\n"
+        "            goto redo_prop_update;",
+        "            if (qjs_global_is_loading(pr)) {\n"
+        "                if (!(flags & (JS_PROP_HAS_VALUE | JS_PROP_HAS_GET | JS_PROP_HAS_SET))) "
+        "return js_update_property_flags(ctx, p, &prs, get_prop_flags(flags, prs->flags)) ? -1 : true;\n"
+        "                if (!(prs->flags & (JS_PROP_CONFIGURABLE | JS_PROP_WRITABLE))) { goto not_configurable; } "
+        "if (qjs_publish_deferred_value(ctx, p, pr, prs, JS_UNDEFINED, false)) return -1;\n"
+        "            } else if (JS_AutoInitProperty(ctx, p, prop, pr, prs)) { return -1; } goto redo_prop_update;",
+        "redefine a loading global",
+    ),
     (
         "(void *)(uintptr_t)JS_BUILTIN_ARRAY_FROMASYNC,",
         "&qjs_array_from_async_init,",

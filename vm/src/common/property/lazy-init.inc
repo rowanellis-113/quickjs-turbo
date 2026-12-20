@@ -12,6 +12,8 @@ static void qjs_free_deferred_init(JSRuntime *rt, QJSPropertyInit *init)
 
 JS_EXTERN int QJS_DefineLazyGlobal(JSContext *ctx, JSAtom atom, JSValueConst loader, int flags)
 {
+    if (unlikely(!ctx))
+        return -1;
     JSProperty *pr;
     JSObject *global = JS_VALUE_GET_OBJ(ctx->global_obj);
     if (atom == JS_ATOM_NULL || (flags & ~JS_PROP_C_W_E) || !JS_IsFunction(ctx, loader) ||
@@ -153,6 +155,13 @@ static int qjs_resolve_deferred_init(JSContext *ctx, JSObject *p, JSAtom atom, J
         if (JS_IsException(value))
             return -1;
     }
+    return qjs_publish_deferred_value(ctx, p, pr, prs, value, method);
+}
+
+/* Consumes value on both paths. A failed shape update leaves the loader intact. */
+static int qjs_publish_deferred_value(JSContext *ctx, JSObject *p, JSProperty *pr,
+                                      JSShapeProperty *prs, JSValue value, bool method)
+{
     if (qjs_resolve_property_shape(ctx, p, prs, method)) {
         JS_FreeValue(ctx, value);
         return -1;

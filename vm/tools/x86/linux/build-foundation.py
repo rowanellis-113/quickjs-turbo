@@ -251,7 +251,7 @@ JSValue JS_LinuxCallPublicFallback(JSContext *ctx, JSValueConst func_obj, JSValu
     if vm and vm.get("native_c_invoke"):
         from inline_objects import core_storage
 
-        text = core_storage(text, property_ic=layout["property_ic"])
+        text = core_storage(text)
         text += (
             "\n#if defined(__ELF__)\n"
             '#define QJS_FAST_SLOW_OP_ATTR __attribute__((visibility("hidden"), noipa, '

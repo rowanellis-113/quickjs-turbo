@@ -30,6 +30,15 @@ static inline QJSPropertyInit *qjs_deferred_init(JSProperty *pr)
     return init->kind >= QJS_INIT_METHOD ? init : NULL;
 }
 
+/* Called only for an AUTOINIT slot. A running loader holds its own reference. */
+static inline bool qjs_global_is_loading(JSProperty *pr)
+{
+    QJSPropertyInit *init = qjs_deferred_init(pr);
+    return init && init->kind == QJS_INIT_GLOBAL && !init->u.loader;
+}
+
+static int qjs_publish_deferred_value(JSContext *ctx, JSObject *p, JSProperty *pr,
+                                      JSShapeProperty *prs, JSValue value, bool method);
 static void qjs_free_deferred_init(JSRuntime *rt, QJSPropertyInit *init);
 static int qjs_resolve_deferred_init(JSContext *ctx, JSObject *p, JSAtom atom, JSProperty *pr,
                                      JSShapeProperty *prs, QJSPropertyInit *init);

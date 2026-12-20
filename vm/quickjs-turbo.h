@@ -282,8 +282,9 @@ JS_EXTERN QJSGCIdleStatus QJS_RunGCIdle(JSRuntime *rt, uint64_t budget_us);
 
 /* Define an absent global as a deferred data property. The runtime retains the
  * loader and calls it with the property name on first value/descriptor access.
- * A thrown exception allows a retry. Deletion or replacement wins over a loader
- * result. Pass only JS_PROP_C_W_E bits. Returns 1 on success, -1 on exception.
+ * A thrown exception allows a retry. Deletion, assignment or redefinition by
+ * the loader takes precedence over its result, subject to property attributes.
+ * Pass only JS_PROP_C_W_E bits. Returns 1 on success, -1 on exception or NULL ctx.
  * Requires the Turbo core overlay. */
 JS_EXTERN int QJS_DefineLazyGlobal(JSContext *ctx, JSAtom atom, JSValueConst loader, int flags);
 

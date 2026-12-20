@@ -221,7 +221,7 @@ def _inject_property_ic_win64(masm_lines, gas_lines, build, layout, source):
     return masm_lines, gas_lines
 
 
-def _wire_win64_inline_properties(text, property_ic):
+def _wire_win64_inline_properties(text):
     text = replace_once(
         text,
         "static no_inline int resize_properties(JSContext *ctx, JSShape **psh,",
@@ -287,13 +287,6 @@ def _wire_win64_inline_properties(text, property_ic):
         "            s->prop_count += sh->prop_count;\n            qjs_inline_property_account(s, p);",
         "Win64 memory usage inline property accounting",
     )
-    if property_ic:
-        text = replace_once(
-            text,
-            '#include "src/common/property/property-ic.inc"',
-            '#include "src/common/property/inline-property-ic-storage.inc"',
-            "Win64 co-allocated property IC resize",
-        )
     return text
 
 
@@ -1034,42 +1027,12 @@ static QJS_FRAME_SLOW_HOST_CODE int js_win64_op_put_super_value(JSContext *ctx, 
     return ret;
 }
 
-static QJS_FRAME_SLOW_HOST_CODE int js_win64_op_define_method(
-    JSContext *ctx, JSValue *sp, JSAtom atom, int op_flags, bool is_computed)
-{
-    int flags, ret;
-    JSValue value = JS_UNDEFINED, getter = JS_UNDEFINED, setter = JS_UNDEFINED;
-    if (is_computed) {
-        atom = JS_ValueToAtom(ctx, sp[-2]);
-        if (unlikely(atom == JS_ATOM_NULL))
-            return -1;
-    }
-    flags = JS_PROP_HAS_CONFIGURABLE | JS_PROP_CONFIGURABLE | JS_PROP_HAS_ENUMERABLE | JS_PROP_THROW;
-    if (op_flags & 4)
-        flags |= JS_PROP_ENUMERABLE;
-    if ((op_flags & 3) == 0) {
-        value = sp[-1];
-        flags |= JS_PROP_HAS_VALUE | JS_PROP_HAS_WRITABLE | JS_PROP_WRITABLE;
-    } else if ((op_flags & 3) == 1) {
-        getter = sp[-1];
-        flags |= JS_PROP_HAS_GET;
-    } else {
-        setter = sp[-1];
-        flags |= JS_PROP_HAS_SET;
-    }
-    if (!is_computed && op_flags == 0) {
-        ret = qjs_try_defer_method(ctx, sp[-2], atom, value);
-        if (ret != 0)
-            return ret;
-    }
-    ret = js_method_set_properties(ctx, sp[-1], atom, flags, sp[-2 - (int)is_computed]);
-    if (ret >= 0)
-        ret = JS_DefineProperty(ctx, sp[-2 - (int)is_computed], atom, value, getter, setter, flags);
-    if (is_computed)
-        JS_FreeAtom(ctx, atom);
-    return ret;
-}
 """
+    helper_defs += (
+        (source / "src/common/call/define-method.inc")
+        .read_text(encoding="utf-8")
+        .replace("js_native_op_define_method", "js_win64_op_define_method")
+    )
     decls, defs = [], [helper_defs]
     for name, result, extra, call in specs:
         decl_sig = f"static {result} js_win64_slow_host_{name}({common_decl}{extra})"
@@ -3404,9 +3367,7 @@ def _build_foundation_c(core_path, output_dir, layout, source):
     _prepare_win64_regexp(source, output_dir, core_path.parent)
     _prepare_win64_small_char(source, output_dir)
     _prepare_win64_slow_host(source, output_dir)
-    original = _wire_win64_inline_properties(
-        core_path.read_text(encoding="utf-8"), bool(layout.get("property_ic"))
-    )
+    original = _wire_win64_inline_properties(core_path.read_text(encoding="utf-8"))
     orig_char_fn = c_match.extract_function(
         original, "static JSValue js_new_string_char(JSContext *ctx, uint16_t c)"
     )

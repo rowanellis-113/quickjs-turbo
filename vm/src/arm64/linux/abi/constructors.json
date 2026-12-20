@@ -2,7 +2,8 @@
   "schema": 1,
   "target": "Linux AArch64 LE LP64/glibc/GCC",
   "source_owners": {
-    "tools/common/elf/constructors_c.py": "245a0b290692008f1d942a77cbaf75a859383495b4feb09c9f1e4b31d0ac9087",
+    "src/common/call/define-method.inc": "8de847ef79eb0395c99bf0ab27896bd71ad3bf0db7a07528e4756651adc6c914",
+    "tools/common/elf/constructors_c.py": "85477b9de3ffafe186e2459b5329f9ae283123ad7a907aaaa2962bd03470fbee",
     "tools/common/elf/forwarding_c.py": "e9f25448e9748e64f8b7cf563194491fc7fd4361291267ecea7fec3dff06788e",
     "tools/common/c_extract/construct_continuation_c.py": "167d6c501e8379c6947301d3ad0827d6463877b72bb838a6f74a646849f2cc7f",
     "tools/common/c_extract/iterator_c.py": "0554c241dc5c6214a70ba221b6f30ae106bb125403b1b9891488e4bf400cd679",
