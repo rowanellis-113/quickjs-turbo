@@ -3240,6 +3240,7 @@ static inline void tc_emit_ic_call_and_misc_opcode(TJitCompileCtx *cu, uint32_t 
                         x_sub64_ri(c, X_R13, 16);
                         tc_emit_reload_xmm3_from_r13(c, sp_x3);
                     }
+                    tc_sc_emit_reload_live_xmm(c, &cu->tc);
 
                     tb_bind(c, fin_v);
                     if (is_vreg)
@@ -3303,6 +3304,7 @@ static inline void tc_emit_ic_call_and_misc_opcode(TJitCompileCtx *cu, uint32_t 
                 x_call_stub(c, jrt, bg_stub);
                 x_cmp32_ri(c, X_RDX, TJIT_MEGA_MISS_TAG);
                 x_jcc(c, X_CC_E, slow);
+                tc_sc_emit_reload_live_xmm(c, &cu->tc);
 
                 tb_bind(c, fin_v);
                 if (is_f2) {

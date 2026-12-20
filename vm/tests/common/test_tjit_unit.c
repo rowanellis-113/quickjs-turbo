@@ -6831,14 +6831,27 @@ static int test_u72_pic_get_field_xmm_reload_parity(void)
         "    }\n"
         "    return Math.round((a + b + c + d + acc) * 100) | 0;\n"
         "  }\n"
+        "  const protoBase = { v: 7.5 };\n"
+        "  const protoChild = Object.create(protoBase);\n"
+        "  protoChild.k = 1;\n"
+        "  function runBracket(arr) {\n"
+        "    let a = 2.25, b = 3.5, c = 4.75, d = 5.125;\n"
+        "    for (let i = 0; i < arr.length; i++) {\n"
+        "      const o = arr[i];\n"
+        "      const x = o['v'];\n"
+        "      a += x * 0.5; b += a * 0.25; c += b * 0.125; d += c * 0.0625;\n"
+        "    }\n"
+        "    return Math.round((a + b + c + d) * 1000) | 0;\n"
+        "  }\n"
         "  const warmPoly = [];\n"
         "  for (let i = 0; i < 40; i++) warmPoly.push(shapes[i % 4]);\n"
         "  const mixPoly = [];\n"
-        "  for (let i = 0; i < 70; i++) mixPoly.push(shapes[i % shapes.length]);\n"
+        "  for (let i = 0; i < 70; i++) mixPoly.push(i % 9 === 0 ? protoChild : shapes[i % shapes.length]);\n"
         "  let out = 0;\n"
         "  for (let r = 0; r < 60; r++) {\n"
         "    out = (out + runPoly(r < 25 ? warmPoly : mixPoly)) | 0;\n"
         "    out = (out + runPeep(r < 25 ? warmPoly : mixPoly)) | 0;\n"
+        "    out = (out + runBracket(r < 25 ? warmPoly : mixPoly)) | 0;\n"
         "  }\n"
         "  return out;\n"
         "})();";
@@ -6940,6 +6953,18 @@ static void *u73_thread3_verify_and_free(void *arg)
     return NULL;
 }
 
+static void *u73_thread_free_roundtrip(void *arg)
+{
+    U73MigrState *st = (U73MigrState *)arg;
+    JS_UpdateStackTop(st->rt);
+    static const char drop_src[] = "globalThis.__u73_rt_re = null; 1;";
+    int32_t dummy = 0;
+    if (u73_eval_i32(st->ctx, drop_src, "<u73_rt_drop>", &dummy) != 0)
+        st->err = 6;
+    JS_RunGC(st->rt);
+    return NULL;
+}
+
 static int test_u73_rjit_cross_thread_runtime_migration(void)
 {
     U73MigrState st;
@@ -6958,6 +6983,46 @@ static int test_u73_rjit_cross_thread_runtime_migration(void)
     CHECK(st.err == 0, "U73 T3 migrated exec/free ok");
     CHECK(st.res_t1 == st.res_t3, "U73 T1 and T3 deterministic RegExp results match");
     CHECK(st.res_t2 > st.res_t1, "U73 T2 churn result positive");
+
+    /* Round-trip A -> B (free + GC) -> A (allocate disjoint sticky_bm RegExp at reused addr) */
+    U73MigrState rt_st;
+    memset(&rt_st, 0, sizeof(rt_st));
+    rt_st.rt = JS_NewRuntime();
+    CHECK(rt_st.rt != NULL, "U73 roundtrip rt");
+    rt_st.ctx = JS_NewContext(rt_st.rt);
+    CHECK(rt_st.ctx != NULL, "U73 roundtrip ctx");
+    static const char rt_a1[] = "globalThis.__u73_rt_re = /^alpha([0-9]+)/;\n"
+                                "(function () {\n"
+                                "  let s = 0;\n"
+                                "  for (let i = 0; i < 64; i++) {\n"
+                                "    const m = globalThis.__u73_rt_re.exec('alpha' + (10 + i));\n"
+                                "    if (m) s += (m[1] | 0);\n"
+                                "  }\n"
+                                "  return s | 0;\n"
+                                "})();";
+    CHECK(u73_eval_i32(rt_st.ctx, rt_a1, "<u73_rt_a1>", &rt_st.res_t1) == 0 && rt_st.res_t1 > 0,
+          "U73 roundtrip A1 warm");
+    pthread_t th_b;
+    CHECK(pthread_create(&th_b, NULL, u73_thread_free_roundtrip, &rt_st) == 0, "U73 spawn B");
+    CHECK(pthread_join(th_b, NULL) == 0, "U73 join B");
+    CHECK(rt_st.err == 0, "U73 roundtrip B free/GC ok");
+    JS_UpdateStackTop(rt_st.rt);
+    static const char rt_a2[] = "(function () {\n"
+                                "  let s = 0;\n"
+                                "  for (let k = 0; k < 16; k++) {\n"
+                                "    const r = new RegExp('^omega([0-9]+)');\n"
+                                "    for (let i = 0; i < 16; i++) {\n"
+                                "      const m = r.exec('omega' + (20 + i));\n"
+                                "      if (m) s += (m[1] | 0);\n"
+                                "    }\n"
+                                "  }\n"
+                                "  return s | 0;\n"
+                                "})();";
+    CHECK(u73_eval_i32(rt_st.ctx, rt_a2, "<u73_rt_a2>", &rt_st.res_t2) == 0 &&
+              rt_st.res_t2 == 16 * (16 * 20 + 120),
+          "U73 roundtrip A2 disjoint sticky_bm match exact");
+    JS_FreeContext(rt_st.ctx);
+    JS_FreeRuntime(rt_st.rt);
     return 0;
 }
 

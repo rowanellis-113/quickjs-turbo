@@ -126,6 +126,8 @@ static void rjit_sync_global_invalidation(RJitTLSState *tls, RJitGlobal *rg)
             e->fn = NULL;
         }
     }
+    for (uint32_t k = 0; k < 128u; k++)
+        tls->bc_addr_gen[k]++;
     tls->bc_free_gen++;
     tls->seen_global_free_gen = ggen;
 }
@@ -187,7 +189,8 @@ static inline RJitGlobal *rjit_get_tls(int create_if_enabled)
     g->arena.max_bytes = 16u * 1024u * 1024u;
     (void)pthread_once(&rjit_pthread_once, rjit_make_key);
     (void)pthread_setspecific(rjit_pthread_key, g);
-    tls->tls_inst_id = __atomic_fetch_add(&rjit_next_tls_id, 1ULL, __ATOMIC_RELAXED);
+    if (tls->tls_inst_id == 0ULL)
+        tls->tls_inst_id = __atomic_fetch_add(&rjit_next_tls_id, 1ULL, __ATOMIC_RELAXED);
     tls->seen_global_free_gen = __atomic_load_n(&rjit_global_free_gen, __ATOMIC_ACQUIRE);
     tls->inst = g;
     return g;
@@ -6327,18 +6330,20 @@ int lre_rjit_entry_still_valid(const void *entry_obj, const uint8_t *bc_buf)
             __atomic_load_n(&e->bc_buf, __ATOMIC_RELAXED) == bc_buf && e->fn != NULL);
 }
 
-void lre_rjit_invalidate(const uint8_t *bc_buf)
+void lre_rjit_invalidate_ex(const uint8_t *bc_buf, int cross_thread)
 {
     RJitTLSState *tls = rjit_tls_ptr();
     uint64_t prev_seen = tls->seen_global_free_gen;
-    uint64_t ggen = __atomic_add_fetch(&rjit_global_free_gen, 1ULL, __ATOMIC_RELEASE);
+    uint64_t ggen = prev_seen;
+    if (unlikely(cross_thread != 0))
+        ggen = __atomic_add_fetch(&rjit_global_free_gen, 1ULL, __ATOMIC_RELEASE);
     tls->bc_free_gen++;
     if (bc_buf)
         tls->bc_addr_gen[rjit_bc_addr_bkt(bc_buf)]++;
     RJitGlobal *rg = tls->inst;
     if (!rg || !bc_buf)
         return;
-    if (prev_seen + 1ULL == ggen)
+    if (unlikely(cross_thread != 0) && prev_seen + 1ULL == ggen)
         tls->seen_global_free_gen = ggen;
     for (uint8_t ct = 0; ct <= 2; ct++) {
         uint32_t base = rjit_slot_for_bc(bc_buf, ct);
@@ -6353,6 +6358,11 @@ void lre_rjit_invalidate(const uint8_t *bc_buf)
             }
         }
     }
+}
+
+void lre_rjit_invalidate(const uint8_t *bc_buf)
+{
+    lre_rjit_invalidate_ex(bc_buf, 1);
 }
 
 static inline void rjit_compute_full_sig(const uint8_t *bc_buf, uint32_t total_len,
@@ -7200,7 +7210,13 @@ uint64_t lre_rjit_bc_free_gen(void)
 
 uint64_t lre_rjit_tls_id(void)
 {
-    return rjit_tls_ptr()->tls_inst_id;
+    RJitTLSState *tls = rjit_tls_ptr();
+    uint64_t id = tls->tls_inst_id;
+    if (unlikely(id == 0ULL)) {
+        id = __atomic_fetch_add(&rjit_next_tls_id, 1ULL, __ATOMIC_RELAXED);
+        tls->tls_inst_id = id;
+    }
+    return id;
 }
 
 void lre_rjit_note_zbt_exec_shape_hit(int shift, uint32_t caps_filled, int kind_mask)

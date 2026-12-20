@@ -3601,6 +3601,11 @@ static no_inline const uint8_t *lre_scan_atom_run8(REExecContext *s, const uint8
 #if defined(QJS_RJIT_ARCH_OK)
 #include "src/common/jit/rjit.inc"
 #elif defined(QJS_TJIT_ARCH_OK)
+void lre_rjit_invalidate_ex(const uint8_t *bc_buf, int cross_thread)
+{
+    (void)bc_buf;
+    (void)cross_thread;
+}
 void lre_rjit_invalidate(const uint8_t *bc_buf)
 {
     (void)bc_buf;

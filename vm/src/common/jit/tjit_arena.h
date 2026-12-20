@@ -531,6 +531,8 @@ typedef struct TJitRuntime {
         void *bp_cb;
         void *cc;
     } ctor_bc_cache[16];
+    uint64_t rjit_owner_tls_id;
+    uint8_t rjit_migrated;
 } TJitRuntime;
 #define TJIT_SHAPE_POOL_MAX 512u
 

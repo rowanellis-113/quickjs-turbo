@@ -257,13 +257,16 @@ def main():
         verify_pure_code_section(macho, "__qjs_icext", label="extended IC code")
 
     defined_symbols = {s["name"]: s for s in macho.symbols() if s["defined"]}
+    fast_opt_leaves = tuple(
+        s for s in FAST_OPT_LEAVES if layout.get("property_ic") or s != "JS_FastPutVarInitCell"
+    )
     required = [
         vm["private_entry"],
         *vm["helper_mapping"].values(),
         *vm.get("extra_native_functions", []),
         *vm.get("extra_vm_functions", []),
         *vm.get("returning_forward_functions", []),
-        *FAST_OPT_LEAVES,
+        *fast_opt_leaves,
         "JS_FastNullProto",
         "JS_Call",
         "JS_FrameCallEntryDispatch",
@@ -295,7 +298,7 @@ def main():
     require_in_section(
         defined_symbols, "JS_LinuxVirtualArgumentsStep", varg_section, "__TEXT,__qjs_varg"
     )
-    for leaf_sym in (*FAST_OPT_LEAVES, "JS_FastNullProto"):
+    for leaf_sym in (*fast_opt_leaves, "JS_FastNullProto"):
         require_in_section(defined_symbols, leaf_sym, opt_section, "__TEXT,__qjs_opt")
     for opt_asm_sym in opt_asm_syms:
         if vm.get("native_c_invoke") or ("_" + opt_asm_sym) in defined_symbols:

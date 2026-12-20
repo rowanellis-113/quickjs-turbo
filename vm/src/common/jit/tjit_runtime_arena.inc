@@ -246,10 +246,34 @@ static TJitRuntime *tjit_ensure_runtime(JSRuntime *rt)
     return jrt;
 }
 
+static void tjit_invalidate_regexp_bc(JSRuntime *rt, const uint8_t *bc_buf)
+{
+    extern void lre_rjit_invalidate_ex(const uint8_t *bc_buf, int cross_thread);
+    extern uint64_t lre_rjit_tls_id(void);
+    TJitRuntime *jrt = rt ? rt->tjit_rt : NULL;
+    int cross = 1;
+    if (likely(jrt != NULL)) {
+        uint64_t tid = lre_rjit_tls_id();
+        if (unlikely(tid != 0ULL && jrt->rjit_owner_tls_id != tid)) {
+            if (jrt->rjit_owner_tls_id == 0ULL)
+                jrt->rjit_owner_tls_id = tid;
+            else
+                jrt->rjit_migrated = 1u;
+        }
+        cross = (jrt->rjit_migrated != 0u);
+    }
+    lre_rjit_invalidate_ex(bc_buf, cross);
+}
+
 static void tjit_on_runtime_init(JSRuntime *rt)
 {
-    if (!tjit_env_explicitly_disabled())
-        tjit_ensure_runtime(rt);
+    if (!tjit_env_explicitly_disabled()) {
+        TJitRuntime *jrt = tjit_ensure_runtime(rt);
+        if (jrt && jrt->rjit_owner_tls_id == 0ULL) {
+            extern uint64_t lre_rjit_tls_id(void);
+            jrt->rjit_owner_tls_id = lre_rjit_tls_id();
+        }
+    }
 }
 
 #define TJIT_BC_FRAME_KIND(b)                                                                      \
@@ -683,13 +707,12 @@ static __maybe_unused void tjit_post_property_ic_purge(JSRuntime *rt, void *s)
 static void tjit_on_bytecode_free(JSRuntime *rt, JSFunctionBytecode *b)
 {
     if (b->cpool && b->cpool_count > 0) {
-        extern void lre_rjit_invalidate(const uint8_t *);
         for (int i = 0; i < b->cpool_count; i++) {
             JSValue cv = b->cpool[i];
             if (JS_VALUE_GET_TAG(cv) == JS_TAG_STRING) {
                 JSString *cs = JS_VALUE_GET_STRING(cv);
                 if (cs && JS_REF_COUNT(cs) <= 1 && !cs->is_wide_char && cs->len >= 8)
-                    lre_rjit_invalidate(str8(cs));
+                    tjit_invalidate_regexp_bc(rt, str8(cs));
             }
         }
     }

@@ -333,12 +333,13 @@ jobs:
           cmake --build build/asan-native-x64 --parallel 4 \
             --target qjs_exe interpreter-test-arena_asan_poison interpreter-test-turbo_api \
                      interpreter-test-hybrid_gc_wave1 interpreter-test-gc_frame_scheduler \
+                     tjit-test-unit tjit-test-jit-gcstress \
                      stability-oom-sweep stability-soak-memory stability-fault-recovery \
                      stability-mt-runtime stability-bytecode-roundtrip \
                      stability-fuzz-bytecode-read stability-fuzz-regexp-json \
                      stability-fuzz-gc-graph
           ctest --test-dir build/asan-native-x64 --no-tests=error \
-            -R '^(interpreter-turbo-api|interpreter-hybrid-gc-|interpreter-gc-frame-scheduler|interpreter-arena-asan-|stability-)' \
+            -R '^(interpreter-turbo-api|interpreter-hybrid-gc-|interpreter-gc-frame-scheduler|interpreter-arena-asan-|tjit-unit-asan-poison-pools|tjit-t1-jit-gcstress|stability-)' \
             --output-on-failure --verbose
 
       - name: ThreadSanitizer multi-runtime concurrency torture

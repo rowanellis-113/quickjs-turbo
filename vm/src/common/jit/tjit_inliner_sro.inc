@@ -1864,6 +1864,7 @@ static int tc_emit_inlined_callee_way(TJitCompiler *ptc, JSContext *ctx, TJitRun
                     x_call_stub(c, jrt, bg_stub);
                     x_cmp32_ri(c, X_RDX, TJIT_MEGA_MISS_TAG);
                     x_jcc(c, X_CC_E, bg_miss);
+                    tc_sc_emit_reload_live_xmm(c, ptc);
 
                     tb_bind(c, bg_fin);
                     x_load_jsval(c, X_RCX, X_R9, X_R13, -16);
@@ -3256,6 +3257,7 @@ static int tc_emit_inlined_callee_way(TJitCompiler *ptc, JSContext *ctx, TJitRun
                 x_call_stub(c, jrt, gl_tail);
                 x_test32_rr(c, X_RAX, X_RAX);
                 x_jcc(c, X_CC_NE, gl_sl);
+                tc_sc_emit_reload_live_xmm(c, ptc);
             }
             tb_bind(c, gl_ok);
             break;

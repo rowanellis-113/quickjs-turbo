@@ -31,9 +31,9 @@
     "src/common/value/bigint-divrem-fast.inc": "06d8b368fc685f548fa4c8cb1e01fc2c8bcd22e980f779051706be8a1e8235ff",
     "src/common/call/compound-leaf.inc": "e4e391b94e0b8fc44cf635e96b151185a408259acf4ab57384fe06ea9c33f489",
     "src/common/call/fast-for-of-next.inc": "2789b22caca478476eae39c499db5874204d16ac27998e006d1c56e8ffcdf56f",
-    "src/common/kernel/fast-construct.inc": "3f4d09730c98ebb3db71b3dd3ed186577ffd32ce8355d8bf233e2543de475af6",
+    "src/common/kernel/fast-construct.inc": "843ba9ced2d41a2a35f8428e874fab05f0cb6c49b66e225828d1ea203ce3dd11",
     "src/common/kernel/fast-array-from.inc": "998c6c39e22f82656797184d7885550b534097cad1f596170100dac60733232e",
-    "src/common/linux/virtual-arguments-fast.inc": "f4bfe3f6a09b45663f364cfb3f04ed782560dbe12c162aa23448604d8bd0ad44",
+    "src/common/linux/virtual-arguments-fast.inc": "2bc5f788f4a85dcc7c612eacd8784f2ed7006bb2f996a6e810f8ba69d86fcaaf",
     "src/arm64/linux/interpreter-literals-fast.inc": "c1b61ab348f524b22b9ee5c34b84ccff76840da93498587eea3c96ba7abf08bd",
     "src/arm64/linux/interpreter-c-entry-fast.inc": "dd1364dd1aff25ea0c27bbb4723da785d7adbc3cfc53910b05594f5fc3b3eea2",
     "src/arm64/linux/interpreter-call-leaves-fast.inc": "7c89c97d73c6ec8181508035d6883b389ca8922dec136bce944dbd6fa5013d93"

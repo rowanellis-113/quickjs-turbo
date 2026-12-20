@@ -19,14 +19,27 @@ __attribute__((visibility("hidden"))) int lre_rjit_rt_allowed(void *opaque)
         JSRuntime *rt = ((JSContext *)opaque)->rt;
         if (likely(rt != NULL)) {
             unsigned char state = *QJS_TURBO_FRAME_STATE_PTR(rt);
-            if (likely(state == 1))
-                return 1;
-            if (state == 2)
+            if (unlikely(state == 2))
                 return 0;
-            int dis = qjs_internal_interp_frame_disabled() ||
-                      getenv("QJS_DISABLE_MIN_CALL_FRAME") != NULL;
-            *QJS_TURBO_FRAME_STATE_PTR(rt) = dis ? 2 : 1;
-            return dis ? 0 : 1;
+            if (unlikely(state != 1)) {
+                int dis = qjs_internal_interp_frame_disabled() ||
+                          getenv("QJS_DISABLE_MIN_CALL_FRAME") != NULL;
+                *QJS_TURBO_FRAME_STATE_PTR(rt) = dis ? 2 : 1;
+                if (dis)
+                    return 0;
+            }
+            TJitRuntime *jrt = rt->tjit_rt;
+            if (likely(jrt != NULL)) {
+                extern uint64_t lre_rjit_tls_id(void);
+                uint64_t tid = lre_rjit_tls_id();
+                if (unlikely(tid != 0ULL && jrt->rjit_owner_tls_id != tid)) {
+                    if (jrt->rjit_owner_tls_id == 0ULL)
+                        jrt->rjit_owner_tls_id = tid;
+                    else
+                        jrt->rjit_migrated = 1u;
+                }
+            }
+            return 1;
         }
     }
     return qjs_internal_interp_frame_disabled() ? 0 : 1;
