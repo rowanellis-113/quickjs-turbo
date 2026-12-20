@@ -272,8 +272,7 @@ static int proto_index_overflow_and_eviction(JSContext *ctx, JSRuntime *rt, JSCl
 
     for (i = 0; i < N_SLABS; i++) {
         char code[96];
-        snprintf(code, sizeof(code),
-                 "(function(o){try{return o.value + %d}catch(e){throw e}})", i);
+        snprintf(code, sizeof(code), "(function(o){try{return o.value + %d}catch(e){throw e}})", i);
         fns[i] = JS_Eval(ctx, code, strlen(code), "proto-idx-slab", JS_EVAL_TYPE_GLOBAL);
         if (JS_IsException(fns[i]))
             return 35;

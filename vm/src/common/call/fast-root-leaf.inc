@@ -484,8 +484,8 @@ static SHARED_INLINE bool js_try_fast_borrowed_leaf(JSContext *ctx, JSValueConst
                     t2 == JS_TAG_INT ? (double)JS_VALUE_GET_INT(v2) : JS_VALUE_GET_FLOAT64(v2);
                 double ad2 = fabs(d2);
                 double r;
-                if (likely(ad2 > 0.0 && ad2 < 4503599627370496.0 &&
-                           d1 > -4503599627370496.0 && d1 < 4503599627370496.0)) {
+                if (likely(ad2 > 0.0 && ad2 < 4503599627370496.0 && d1 > -4503599627370496.0 &&
+                           d1 < 4503599627370496.0)) {
                     int64_t i1 = (int64_t)d1;
                     int64_t i2 = (int64_t)ad2;
                     if (likely((double)i1 == d1 && (double)i2 == ad2)) {

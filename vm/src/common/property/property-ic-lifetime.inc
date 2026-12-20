@@ -82,15 +82,24 @@ static inline uint32_t js_ic_proto_hash(const JSObject *proto, uint32_t mask)
 
 static bool js_ic_proto_index_rehash(JSRuntime *rt, JSPropertyICProtoIndex *idx, uint32_t new_cap)
 {
+    JSPropertyICProtoEntry *fresh = js_calloc_rt(rt, new_cap, sizeof(JSPropertyICProtoEntry));
+    if (!fresh) {
+        if (rt->property_ic_proto_index == idx)
+            idx->overflow = true;
+        return false;
+    }
+    /* Custom allocators may re-enter JS/GC during allocation and purge or grow idx. */
+    if (unlikely(rt->property_ic_proto_index != idx || idx->overflow)) {
+        js_free_rt(rt, fresh);
+        return false;
+    }
+    if (unlikely(idx->cap >= new_cap && (idx->used + 1u) * 4u < idx->cap * 3u)) {
+        js_free_rt(rt, fresh);
+        return true;
+    }
     JSPropertyICProtoEntry *old_entries = idx->entries;
     uint32_t old_cap = idx->cap;
     uint32_t mask = new_cap - 1u;
-    JSPropertyICProtoEntry *fresh =
-        js_calloc_rt(rt, new_cap, sizeof(JSPropertyICProtoEntry));
-    if (!fresh) {
-        idx->overflow = true;
-        return false;
-    }
     uint32_t live = 0;
     for (uint32_t i = 0; i < old_cap; i++) {
         JSObject *p = old_entries[i].proto;
@@ -102,11 +111,11 @@ static bool js_ic_proto_index_rehash(JSRuntime *rt, JSPropertyICProtoIndex *idx,
         fresh[slot] = old_entries[i];
         live++;
     }
-    js_free_rt(rt, old_entries);
     idx->entries = fresh;
     idx->cap = new_cap;
     idx->count = live;
     idx->used = live;
+    js_free_rt(rt, old_entries);
     return true;
 }
 
@@ -120,8 +129,7 @@ void js_property_ic_slab_register(JSRuntime *rt, JSPropertyIC *ic)
          * so it can never miss pre-existing slabs; skip under tiny memory limits. */
         if (rt->property_ic_list != NULL)
             return;
-        if (rt->malloc_state.malloc_limit != 0 &&
-            rt->malloc_state.malloc_limit < (256u * 1024u))
+        if (rt->malloc_state.malloc_limit != 0 && rt->malloc_state.malloc_limit < (256u * 1024u))
             return;
         idx = js_calloc_rt(rt, 1, sizeof(*idx));
         if (!idx)
@@ -129,16 +137,20 @@ void js_property_ic_slab_register(JSRuntime *rt, JSPropertyIC *ic)
         idx->slabs = js_calloc_rt(rt, 64u, sizeof(JSPropertyIC *));
         idx->free_ids = js_malloc_rt(rt, 64u * sizeof(uint32_t));
         idx->entries = js_calloc_rt(rt, 128u, sizeof(JSPropertyICProtoEntry));
-        if (!idx->slabs || !idx->free_ids || !idx->entries) {
+        if (!idx->slabs || !idx->free_ids || !idx->entries ||
+            unlikely(rt->property_ic_proto_index != NULL || rt->property_ic_list != NULL)) {
             js_free_rt(rt, idx->slabs);
             js_free_rt(rt, idx->free_ids);
             js_free_rt(rt, idx->entries);
             js_free_rt(rt, idx);
-            return;
+            idx = rt->property_ic_proto_index;
+            if (!idx)
+                return;
+        } else {
+            idx->slab_cap = 64u;
+            idx->cap = 128u;
+            rt->property_ic_proto_index = idx;
         }
-        idx->slab_cap = 64u;
-        idx->cap = 128u;
-        rt->property_ic_proto_index = idx;
     }
     if (idx->overflow)
         return;
@@ -152,23 +164,46 @@ void js_property_ic_slab_register(JSRuntime *rt, JSPropertyIC *ic)
                 return;
             }
             uint32_t new_cap = idx->slab_cap * 2u;
-            JSPropertyIC **new_slabs =
-                js_realloc_rt(rt, idx->slabs, (size_t)new_cap * sizeof(JSPropertyIC *));
-            if (!new_slabs) {
-                idx->overflow = true;
-                return;
-            }
-            idx->slabs = new_slabs;
+            JSPropertyIC **new_slabs = js_calloc_rt(rt, new_cap, sizeof(JSPropertyIC *));
             uint32_t *new_free =
-                js_realloc_rt(rt, idx->free_ids, (size_t)new_cap * sizeof(uint32_t));
-            if (!new_free) {
+                new_slabs ? js_malloc_rt(rt, (size_t)new_cap * sizeof(uint32_t)) : NULL;
+            if (!new_slabs || !new_free) {
+                js_free_rt(rt, new_slabs);
+                js_free_rt(rt, new_free);
+                if (rt->property_ic_proto_index == idx)
+                    idx->overflow = true;
+                return;
+            }
+            if (unlikely(rt->property_ic_proto_index != idx || idx->overflow)) {
+                js_free_rt(rt, new_slabs);
+                js_free_rt(rt, new_free);
+                return;
+            }
+            if (idx->slab_cap < new_cap) {
+                JSPropertyIC **old_slabs = idx->slabs;
+                uint32_t *old_free = idx->free_ids;
+                memcpy(new_slabs, old_slabs, (size_t)idx->slab_used * sizeof(JSPropertyIC *));
+                if (idx->free_count > 0)
+                    memcpy(new_free, old_free, (size_t)idx->free_count * sizeof(uint32_t));
+                idx->slabs = new_slabs;
+                idx->free_ids = new_free;
+                idx->slab_cap = new_cap;
+                js_free_rt(rt, old_slabs);
+                js_free_rt(rt, old_free);
+            } else {
+                js_free_rt(rt, new_slabs);
+                js_free_rt(rt, new_free);
+            }
+            if (idx->free_count > 0) {
+                sid = idx->free_ids[--idx->free_count];
+                idx->slabs[sid] = ic;
+                meta->slab_id = sid;
+                return;
+            }
+            if (unlikely(idx->slab_used >= idx->slab_cap)) {
                 idx->overflow = true;
                 return;
             }
-            idx->free_ids = new_free;
-            memset(idx->slabs + idx->slab_cap, 0,
-                   (size_t)(new_cap - idx->slab_cap) * sizeof(JSPropertyIC *));
-            idx->slab_cap = new_cap;
         }
         sid = idx->slab_used++;
     }
@@ -202,6 +237,8 @@ void js_property_ic_proto_index_add(JSRuntime *rt, JSObject *proto, JSPropertyIC
     if ((idx->used + 1u) * 4u >= idx->cap * 3u) {
         uint32_t new_cap = (idx->count * 2u < idx->cap) ? idx->cap : (idx->cap * 2u);
         if (new_cap < idx->cap || !js_ic_proto_index_rehash(rt, idx, new_cap))
+            return;
+        if (unlikely(rt->property_ic_proto_index != idx || idx->overflow))
             return;
     }
     uint32_t mask = idx->cap - 1u;

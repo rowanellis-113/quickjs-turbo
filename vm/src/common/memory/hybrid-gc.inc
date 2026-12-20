@@ -931,8 +931,7 @@ static no_inline void js_hybrid_full_scan(JSRuntime *rt)
     {
         p = list_entry(el, JSGCObjectHeader, link);
 #ifdef QJS_PROPERTY_IC
-        if (JS_GC_TYPE(p) == JS_GC_OBJ_TYPE_SHAPE &&
-            js_property_ic_shape_refs((JSShape *)p) != 0)
+        if (JS_GC_TYPE(p) == JS_GC_OBJ_TYPE_SHAPE && js_property_ic_shape_refs((JSShape *)p) != 0)
             has_dead_shape = true;
 #endif
         js_hybrid_walk_full_scan2(rt, p);
@@ -1314,8 +1313,7 @@ static no_inline void js_hybrid_gc_minor(JSRuntime *rt)
     {
         p = list_entry(el, JSGCObjectHeader, link);
 #ifdef QJS_PROPERTY_IC
-        if (JS_GC_TYPE(p) == JS_GC_OBJ_TYPE_SHAPE &&
-            js_property_ic_shape_refs((JSShape *)p) != 0)
+        if (JS_GC_TYPE(p) == JS_GC_OBJ_TYPE_SHAPE && js_property_ic_shape_refs((JSShape *)p) != 0)
             has_dead_shape = true;
 #endif
         js_hybrid_walk_minor_scan2(rt, p);

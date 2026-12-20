@@ -4,7 +4,7 @@
   "source_owners": {
     "src/common/property/property-ic.h": "b174978381ad9330ee5155349579b5996b2a3372d3e517f24eda0bc0e38c8af5",
     "src/common/property/property-ic.inc": "87ce220eaede2f43c5e8be772d8941c7359cc7be16a480e39b9ed44cd86714c4",
-    "src/common/property/property-ic-lifetime.inc": "4c9f5f21aa8ea5cf0a0df7335a5c133ac88648456e616f2f7cf87b59327418f2",
+    "src/common/property/property-ic-lifetime.inc": "9bf50e74386ccdeaf06a1733093f7f797d3824600343a212e4545fb003dcb7e0",
     "asm/arm64/common/register-property-ic.inc": "d2b2cccbfc791cede89d41274ed3a5e3e413ede31e2a646a1c11144fa909299e",
     "tools/arm64/workers/properties.py": "85faa4e15910cf9ea4d2433c3eb9fc0f2f1be28ccfe0eb4f231885fb49fd1eed"
   },
