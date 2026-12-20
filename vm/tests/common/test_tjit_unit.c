@@ -6453,6 +6453,126 @@ static int test_u68_wave4_poly_inline_fwd_tail_f64_bitops_pure_i32_arr(void)
     return run_js_expect_i32("U68_wave4_poly_fwd_f64bit_i32arr", src, 0);
 }
 
+static int run_stripped_bc_i32_once(const char *label, const uint8_t *bc_buf, size_t bc_len,
+                                    int force_interp, int32_t *out_val)
+{
+    const char *prev_jit = getenv("QJS_BASELINE_JIT");
+    char saved_jit[16] = {0};
+    int had_prev = (prev_jit != NULL);
+    if (had_prev)
+        snprintf(saved_jit, sizeof(saved_jit), "%s", prev_jit);
+    if (force_interp)
+        setenv("QJS_BASELINE_JIT", "0", 1);
+
+    JSRuntime *rt = JS_NewRuntime();
+    if (force_interp) {
+        if (had_prev)
+            setenv("QJS_BASELINE_JIT", saved_jit, 1);
+        else
+            unsetenv("QJS_BASELINE_JIT");
+    }
+    CHECK(rt != NULL, label);
+    JSContext *ctx = JS_NewContext(rt);
+    CHECK(ctx != NULL, label);
+
+    JSValue fn = JS_ReadObject(ctx, bc_buf, bc_len, JS_READ_OBJ_BYTECODE);
+    CHECK(!JS_IsException(fn), "U69 JS_ReadObject stripped bytecode failed");
+    JSValue val = JS_EvalFunction(ctx, fn);
+    if (JS_IsException(val)) {
+        JSValue exc = JS_GetException(ctx);
+        const char *s = JS_ToCString(ctx, exc);
+        fprintf(stderr, "[%s] (interp=%d) JS exception: %s\n", label, force_interp,
+                s ? s : "<exc>");
+        JS_FreeCString(ctx, s);
+        JS_FreeValue(ctx, exc);
+        JS_FreeContext(ctx);
+        JS_FreeRuntime(rt);
+        return 1;
+    }
+    CHECK(JS_ToInt32(ctx, out_val, val) == 0, "U69 non-int32 result");
+    JS_FreeValue(ctx, val);
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
+    return 0;
+}
+
+static int test_u69_stripped_bytecode_captured_arg_and_tdz(void)
+{
+    static const char src[] =
+        "(function () {\n"
+        "  function sink(cb, a, b) {\n"
+        "    cb();\n"
+        "    return a.v + b.length;\n"
+        "  }\n"
+        "  function outerArg(argObj, n) {\n"
+        "    let locStr = 's_' + n;\n"
+        "    function mut() {\n"
+        "      argObj = { v: n + 100 };\n"
+        "      locStr = 'm_' + (n * 3);\n"
+        "    }\n"
+        "    const r = sink(mut, argObj, locStr);\n"
+        "    return r + argObj.v + locStr.length;\n"
+        "  }\n"
+        "  function outerClass(argObj, k) {\n"
+        "    class Holder {\n"
+        "      swap() {\n"
+        "        argObj = { v: k + 7 };\n"
+        "        return argObj.v;\n"
+        "      }\n"
+        "    }\n"
+        "    const h = new Holder();\n"
+        "    const before = argObj.v;\n"
+        "    const after = h.swap();\n"
+        "    return before + after + argObj.v;\n"
+        "  }\n"
+        "  function outerTdz(flag, k) {\n"
+        "    const readLate = () => late;\n"
+        "    if (flag) {\n"
+        "      try { readLate(); return -1000; } catch (e) { if (!(e instanceof ReferenceError)) return -2000; }\n"
+        "    }\n"
+        "    let late = k + 11;\n"
+        "    const bump = () => { late += 5; return late; };\n"
+        "    return readLate() + bump() + late;\n"
+        "  }\n"
+        "  let acc = 0;\n"
+        "  for (let i = 0; i < 120; i++) {\n"
+        "    const orig = { v: i };\n"
+        "    acc = (acc + outerArg(orig, i) + orig.v) | 0;\n"
+        "    const orig2 = { v: i + 1 };\n"
+        "    acc = (acc + outerClass(orig2, i) + orig2.v) | 0;\n"
+        "    acc = (acc + outerTdz((i & 7) === 0, i)) | 0;\n"
+        "  }\n"
+        "  return acc;\n"
+        "})();";
+
+    JSRuntime *crt = JS_NewRuntime();
+    CHECK(crt != NULL, "U69 compile rt");
+    JSContext *cctx = JS_NewContext(crt);
+    CHECK(cctx != NULL, "U69 compile ctx");
+    JSValue comp = JS_Eval(cctx, src, strlen(src), "<u69-stripped>",
+                           JS_EVAL_TYPE_GLOBAL | JS_EVAL_FLAG_COMPILE_ONLY);
+    CHECK(!JS_IsException(comp), "U69 compile failed");
+    size_t bc_len = 0;
+    uint8_t *bc_buf = JS_WriteObject(cctx, &bc_len, comp,
+                                     JS_WRITE_OBJ_BYTECODE | JS_WRITE_OBJ_STRIP_SOURCE |
+                                         JS_WRITE_OBJ_STRIP_DEBUG);
+    JS_FreeValue(cctx, comp);
+    CHECK(bc_buf != NULL && bc_len > 0, "U69 JS_WriteObject stripped failed");
+
+    int32_t jit_res = 0, ref_res = 0;
+    int rc0 = run_stripped_bc_i32_once("U69_stripped_jit", bc_buf, bc_len, 0, &jit_res);
+    int rc1 = run_stripped_bc_i32_once("U69_stripped_ref", bc_buf, bc_len, 1, &ref_res);
+    js_free(cctx, bc_buf);
+    JS_FreeContext(cctx);
+    JS_FreeRuntime(crt);
+    CHECK(rc0 == 0 && rc1 == 0, "U69 eval failed");
+    if (jit_res != ref_res) {
+        fprintf(stderr, "U69 mismatch: jit=%" PRId32 " ref=%" PRId32 "\n", jit_res, ref_res);
+        return 1;
+    }
+    return 0;
+}
+
 int main(void)
 {
     if (test_u1_tier_up_and_call_ic() != 0)
@@ -6571,6 +6691,9 @@ int main(void)
     if (test_u68_wave4_poly_inline_fwd_tail_f64_bitops_pure_i32_arr() != 0)
         return 1;
     printf("U68 poly get_field + fwd tail_call + f64 bitops + pure_i32_arr parity: PASS\n");
+    if (test_u69_stripped_bytecode_captured_arg_and_tdz() != 0)
+        return 1;
+    printf("U69 stripped-bytecode captured arg/class/TDZ parity: PASS\n");
     printf("TJIT_UNIT_PASS\n");
     test_inlined_zero_slot_throw_catch_args();
     return 0;

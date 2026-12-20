@@ -200,7 +200,8 @@ static int tc_pass0_scan_and_prescan_inlines(TJitCompileCtx *cu)
         } else if (op == OP_gosub || op == OP_ret) {
             cu->has_catch = 1;
         }
-        if (op == OP_fclosure || op == OP_fclosure8)
+        if (op == OP_fclosure || op == OP_fclosure8 || op == OP_define_class ||
+            op == OP_define_class_computed)
             cu->tc.has_fclosure_op = 1;
         if (op == OP_define_class || op == OP_define_class_computed)
             cu->has_define_class = 1;

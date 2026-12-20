@@ -4299,6 +4299,8 @@ static int a64_t2_is_borrowable_push_op(const A64T2Ctx *cu, uint32_t p)
     int sk_k = 0, sk_a = 0;
     uint32_t sk_i = 0;
     if (a64_t2_decode_slot_op(bc, p, &sk_k, &sk_a, &sk_i) && sk_k == 0 && op != OP_get_loc0_loc1) {
+        if (!b->vardefs && cu->has_fclosure)
+            return 0;
         if (sk_a) {
             if (cu->has_mapped_args || cu->has_op_rest || sk_i >= (uint32_t)b->arg_count)
                 return 0;

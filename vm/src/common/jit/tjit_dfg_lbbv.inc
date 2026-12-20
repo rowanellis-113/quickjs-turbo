@@ -2534,7 +2534,7 @@ static int tc_dfg_lite_analyze_v2(JSContext *ctx, TJitRuntime *jrt, TJitCompiler
     uint64_t tdz_track_mask = 0;
     uint32_t ntdz = ((uint32_t)b->var_count < 64u) ? (uint32_t)b->var_count : 64u;
     for (uint32_t i = 0; i < ntdz; i++) {
-        if (!b->vardefs || !b->vardefs[b->arg_count + i].is_captured)
+        if (b->vardefs ? !b->vardefs[b->arg_count + i].is_captured : !tc->has_fclosure_op)
             tdz_track_mask |= (UINT64_C(1) << i);
     }
     if (slot_ok == 0 && tdz_track_mask == 0)

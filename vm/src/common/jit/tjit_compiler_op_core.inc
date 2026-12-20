@@ -863,7 +863,8 @@ static inline int tc_try_emit_core_opcode(TJitCompileCtx *cu, uint32_t *p_pos, i
                 }
             }
             if (!is_a && idx < 64u && !cu->has_aliased_slots &&
-                (!b->vardefs || !b->vardefs[b->arg_count + idx].is_captured)) {
+                (b->vardefs ? !b->vardefs[b->arg_count + idx].is_captured
+                            : !cu->tc.has_fclosure_op)) {
                 if (tk == TJIT_VS_INT_RAX || tk == TJIT_VS_BOOL_RAX || tk == TJIT_VS_F64_XMM0 ||
                     (tk == TJIT_VS_CONST_IMM && ttg != JS_TAG_UNINITIALIZED))
                     cu->tdz_checked_mask |= (UINT64_C(1) << idx);
@@ -894,7 +895,7 @@ static inline int tc_try_emit_core_opcode(TJitCompileCtx *cu, uint32_t *p_pos, i
             }
         }
         if (!is_a && idx < 64u && !cu->has_aliased_slots &&
-            (!b->vardefs || !b->vardefs[b->arg_count + idx].is_captured))
+            (b->vardefs ? !b->vardefs[b->arg_count + idx].is_captured : !cu->tc.has_fclosure_op))
             cu->tdz_checked_mask &= ~(UINT64_C(1) << idx);
         if (se && se->pinned == 2 && se->xmm >= 4) {
             if (se->ktag == TJIT_KTAG_F64)
@@ -1088,8 +1089,9 @@ static inline int tc_try_emit_core_opcode(TJitCompileCtx *cu, uint32_t *p_pos, i
     case OP_put_loc_check:
     case OP_put_loc_check_init: {
         uint32_t idx = get_u16(bc + pos + 1);
-        int tdz_trackable = (!cu->has_aliased_slots && idx < 64u &&
-                             (!b->vardefs || !b->vardefs[b->arg_count + idx].is_captured));
+        int tdz_trackable =
+            (!cu->has_aliased_slots && idx < 64u &&
+             (b->vardefs ? !b->vardefs[b->arg_count + idx].is_captured : !cu->tc.has_fclosure_op));
         int known_init = (tdz_trackable && (cu->tdz_checked_mask & (UINT64_C(1) << idx)));
         if (op == OP_get_loc_check && known_init) {
             if (tc_can_borrow_slot(&cu->tc, 0, idx)) {
