@@ -62,6 +62,8 @@ TLS_MODEL_IN_ATTR_RE = re.compile(
 
 NOIPA_RE = re.compile(r"\bnoipa\b")
 X18_OPERAND_RE = re.compile(r"\b[xw]18\b")
+A64_X18_ENUM_RE = re.compile(r"\bA64_X18\b")
+C_STR_LITERAL_RE = re.compile(r'"(?:\\.|[^"\\])*"')
 
 
 def sha(path: Path) -> str:
@@ -102,6 +104,52 @@ def verify_no_x18(text: str, label: str) -> None:
             raise ValueError(
                 f"Reserved Android platform register x18/w18 in {label}:{lineno}: {raw}"
             )
+
+
+def verify_jit_no_x18(source: Path) -> list[str]:
+    """Verify Android ARM64 TJIT/Tier-2/RJIT sources reserve A64_X18 and never emit x18/w18."""
+    jit_dir = source / "src/arm64/common/jit"
+    if not jit_dir.is_dir():
+        return []
+    verified: list[str] = []
+    for path in sorted(jit_dir.iterdir()):
+        if not path.is_file() or path.suffix not in {".h", ".inc", ".c"}:
+            continue
+        rel = path.relative_to(source).as_posix()
+        text = path.read_text(encoding="utf-8")
+        if path.name == "tjit_abi_aarch64.h":
+            if "(1u << A64_X18)" not in text or "A64_TJIT_FORBIDDEN_GPR_MASK" not in text:
+                raise ValueError(
+                    f"Missing A64_X18 in A64_TJIT_FORBIDDEN_GPR_MASK inside {rel}"
+                )
+        in_block = False
+        for lineno, raw in enumerate(text.splitlines(), 1):
+            line = raw
+            if in_block:
+                end = line.find("*/")
+                if end < 0:
+                    continue
+                line = line[end + 2 :]
+                in_block = False
+            while "/*" in line:
+                start = line.find("/*")
+                end = line.find("*/", start + 2)
+                if end < 0:
+                    line = line[:start]
+                    in_block = True
+                    break
+                line = line[:start] + line[end + 2 :]
+            code = C_STR_LITERAL_RE.sub('""', _strip_asm_comments(line))
+            if X18_OPERAND_RE.search(code):
+                raise ValueError(
+                    f"Reserved Android platform register x18/w18 in {rel}:{lineno}: {raw}"
+                )
+            if path.name != "tjit_abi_aarch64.h" and A64_X18_ENUM_RE.search(code):
+                raise ValueError(
+                    f"Forbidden A64_X18 register emission in {rel}:{lineno}: {raw}"
+                )
+        verified.append(rel)
+    return verified
 
 
 def adapt_vm_asm(text: str) -> tuple[str, dict[str, int]]:
@@ -293,6 +341,7 @@ def main() -> int:
     put(vm_asm, adapted_asm)
     for rel in STANDALONE_ASM_SOURCES:
         verify_no_x18((source / rel).read_text(encoding="utf-8"), rel)
+    verified_jit_files = verify_jit_no_x18(source)
 
     # 3. Copy & adapt standalone Linux ARM64 policy C units so Linux source owners stay untouched.
     adapted_c_files: dict[str, str] = {
@@ -323,6 +372,7 @@ def main() -> int:
         "tls_model": "bionic-pic-safe-cached-slot-x29-112",
         "tls_ic_sites": tls_counts,
         "x18_verified_files": [vm_asm.name, *STANDALONE_ASM_SOURCES],
+        "x18_verified_jit_files": verified_jit_files,
         "vm_asm_sha256": sha(vm_asm),
         "tls_header_sha256": sha(tls_h),
         "adapted_c_files": adapted_c_files,

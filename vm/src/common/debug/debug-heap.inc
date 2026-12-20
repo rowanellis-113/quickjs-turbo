@@ -460,6 +460,10 @@ JS_EXTERN int QJS_DebugGetHeapObjectId(JSRuntime *rt, JSValueConst val, uint64_t
     host = qjs_dbg_get_or_create_host(rt);
     if (!host)
         return -1;
+#if defined(QJS_TJIT_ARCH_OK)
+    if (!host->head.has_heap_ids)
+        tjit_flush_pools(rt);
+#endif
     p = JS_VALUE_GET_OBJ(val);
     id = qjs_dbg_heap_id_assign(host, p, QJS_HS_KIND_GC_OBJ, p->class_id);
     if (id == 0)
@@ -531,11 +535,49 @@ JS_EXTERN int QJS_DebugCaptureSampleStack(JSRuntime *rt, QJSDebugSampleFrame *ou
     if (out_count)
         *out_count = 0;
     s = qjs_debug_session_active(rt) ? rt->debugger->head.active_session : NULL;
+    JSStackFrame *inner_sf = NULL;
     sf = rt->current_stack_frame;
     while (sf) {
         if (JS_VALUE_GET_TAG(sf->cur_func) == JS_TAG_OBJECT) {
             JSObject *p = JS_VALUE_GET_OBJ(sf->cur_func);
             if (js_class_has_bytecode(p->class_id)) {
+#if defined(QJS_TJIT_ARCH_OK)
+                JSFunctionBytecode *inl_cb = NULL;
+                uint32_t inl_cpc = 0;
+                if (qjs_tjit_get_inlined_sample_frame(rt, sf, inner_sf, &inl_cb, &inl_cpc)) {
+                    if (out_frames && count < max_frames) {
+                        QJSDebugSampleFrame *ifr = &out_frames[count];
+                        QJSDebugBytecodeMeta *im = s ? qjs_dbg_find_bc_meta(s, inl_cb) : NULL;
+                        int icol = 0, iline = 0;
+                        memset(ifr, 0, sizeof(*ifr));
+                        if (inl_cb->byte_code_buf && inl_cb->byte_code_len > 0 && inl_cb->realm)
+                            iline = find_line_num(inl_cb->realm, inl_cb, inl_cpc, &icol);
+                        if (iline > 0) {
+                            ifr->line = iline;
+                            ifr->col = icol > 0 ? icol : 1;
+                        }
+                        ifr->func_line = inl_cb->line_num > 0 ? inl_cb->line_num : ifr->line;
+                        ifr->func_col = inl_cb->col_num > 0 ? inl_cb->col_num : ifr->col;
+                        if (inl_cb->func_name != JS_ATOM_NULL)
+                            (void)JS_AtomGetStrRT(rt, ifr->function_name, (int)sizeof(ifr->function_name), inl_cb->func_name);
+                        if (im && im->script_id != 0) {
+                            QJSDebugScript *isc = qjs_dbg_find_script(s, im->script_id);
+                            ifr->script_id = im->script_id;
+                            if (isc && isc->url)
+                                snprintf(ifr->url, sizeof(ifr->url), "%s", isc->url);
+                        } else if (inl_cb->filename != JS_ATOM_NULL) {
+                            char raw_ifn[256];
+                            raw_ifn[0] = '\0';
+                            (void)JS_AtomGetStrRT(rt, raw_ifn, (int)sizeof(raw_ifn), inl_cb->filename);
+                            if (raw_ifn[0])
+                                (void)QJS_DebugCanonicalizeUrl(raw_ifn, ifr->url, sizeof(ifr->url));
+                        }
+                    }
+                    count++;
+                    if (max_frames > 0 && count >= max_frames)
+                        break;
+                }
+#endif
                 if (out_frames && count < max_frames) {
                     QJSDebugSampleFrame *fr = &out_frames[count];
                     JSFunctionBytecode *b = p->u.func.function_bytecode;
@@ -576,6 +618,7 @@ JS_EXTERN int QJS_DebugCaptureSampleStack(JSRuntime *rt, QJSDebugSampleFrame *ou
                 count++;
                 if (max_frames > 0 && count >= max_frames)
                     break;
+                inner_sf = sf;
             }
         }
         sf = sf->prev_frame;
@@ -1285,7 +1328,13 @@ static uint32_t qjs_hs_object_self_size(const JSObject *p)
     case JS_CLASS_WEAKSET:
         if (p->u.map_state) {
             sz += sizeof(JSMapState) +
+#ifdef QJS_BASELINE_JIT
+                  (p->u.map_state->hash_table != p->u.map_state->inline_buckets
+                       ? (size_t)p->u.map_state->hash_size * sizeof(struct list_head)
+                       : 0) +
+#else
                   (size_t)p->u.map_state->hash_size * sizeof(struct list_head) +
+#endif
                   (size_t)p->u.map_state->record_count * sizeof(JSMapRecord);
         }
         break;
@@ -2123,6 +2172,9 @@ JS_EXTERN int QJS_DebugTakeHeapSnapshot(JSRuntime *rt, JSContext *ctx,
         return -1;
     if (host->active_heap_builder != NULL)
         return -1; /* disallow re-entrant snapshot */
+#if defined(QJS_TJIT_ARCH_OK)
+    tjit_flush_pools(rt);
+#endif
 
     if (opts) {
         report_progress = opts->report_progress ? 1 : 0;

@@ -1,0 +1,10 @@
+# Single-threaded WASI unsupported Test262 tests:
+# 1. Atomics is disabled when !JS_HAVE_THREADS (CONFIG_ATOMICS unbound)
+# 2. Growable SharedArrayBuffer requires pthread-backed SAB allocator hooks
+[exclude]
+test262/test/built-ins/Atomics/
+test262/test/built-ins/SharedArrayBuffer/prototype/grow/grow-larger-size.js
+test262/test/built-ins/SharedArrayBuffer/prototype/grow/grow-same-size.js
+test262/test/built-ins/SharedArrayBuffer/prototype/grow/grow-smaller-size.js
+test262/test/built-ins/SharedArrayBuffer/prototype/grow/new-length-non-number.js
+test262/test/built-ins/SharedArrayBuffer/prototype/maxByteLength/return-maxbytelength-growable.js

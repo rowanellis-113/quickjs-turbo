@@ -68,7 +68,9 @@ def main():
     for mode in ("off", "on"):
         build = base / mode
         off_exe = base / "off" / ("qjs" + suffix)
-        extra = [f"-DQJS_TEST_DEBUGGER_OFF_EXE={off_exe.as_posix()}"] if mode == "on" else []
+        extra = ["-DQJS_BASELINE_JIT=OFF"]
+        if mode == "on":
+            extra.append(f"-DQJS_TEST_DEBUGGER_OFF_EXE={off_exe.as_posix()}")
         subprocess.run(
             [
                 "cmake",
@@ -154,6 +156,39 @@ def main():
                 )
         subprocess.run(
             [*ctest, "--no-tests=error", "--output-on-failure", "--timeout", "180"], check=True
+        )
+    if backend in ("LINUX_X86_64", "LINUX_AARCH64"):
+        tjit_build = base / "on-tjit"
+        subprocess.run(
+            [
+                "cmake",
+                "-S",
+                ROOT / "vm",
+                "-B",
+                tjit_build,
+                *options,
+                "-DQJS_DEBUGGER=ON",
+                "-DQJS_BASELINE_JIT=AUTO",
+            ],
+            check=True,
+        )
+        subprocess.run(
+            ["cmake", "--build", tjit_build, "--parallel", "3", "--target", "tjit-test-debug-cdp"],
+            check=True,
+        )
+        subprocess.run(
+            [
+                "ctest",
+                "--test-dir",
+                str(tjit_build),
+                "-R",
+                "^tjit-debug-cdp$",
+                "--no-tests=error",
+                "--output-on-failure",
+                "--timeout",
+                "180",
+            ],
+            check=True,
         )
     if args.performance:
         if not sys.platform.startswith("linux"):

@@ -1,0 +1,10 @@
+# Single-threaded WASI unsupported upstream tests (os.exec/Worker/Atomics/C-stack)
+[exclude]
+tests/test_std.js
+tests/test_worker.js
+tests/test_bjson.js
+tests/test_op_overloading.js
+tests/atomics-store-leak.js
+tests/bug904.js
+tests/bug1301.js
+tests/bug1302.js

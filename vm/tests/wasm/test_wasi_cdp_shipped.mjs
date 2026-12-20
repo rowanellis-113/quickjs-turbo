@@ -41,7 +41,7 @@ async function main() {
       );
     }
     const wasi = new WASI({ version: "preview1" });
-    const inst = await WebAssembly.instantiate(mod, wasi.getImportObject());
+    const inst = await WebAssembly.instantiate(mod, (typeof wasi.getImportObject === "function" ? wasi.getImportObject() : { wasi_snapshot_preview1: wasi.wasiImport }));
     wasi.initialize(inst);
     if (inst.exports.qjs_init() !== 0) {
       throw new Error("qjs_init failed on QJS_DEBUGGER=OFF qjs.wasm");
@@ -65,7 +65,7 @@ async function main() {
   const messages = [];
 
   const imports = {
-    ...wasi.getImportObject(),
+    ...(typeof wasi.getImportObject === "function" ? wasi.getImportObject() : { wasi_snapshot_preview1: wasi.wasiImport }),
     env: {
       qjs_cdp_host_send(ptr, len) {
         const text = Buffer.from(inst.exports.memory.buffer, ptr, len).toString("utf8");

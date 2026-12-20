@@ -1,5 +1,8 @@
 # Register after the backend tests so the observer uses only counters built by this configuration.
 set(qjs_opt_observe_args)
+if(QJS_BASELINE_JIT_EFFECTIVE)
+    list(APPEND qjs_opt_observe_args --baseline-jit)
+endif()
 if(TARGET interpreter-test-property_ic_adaptive)
     add_executable(interpreter-test-optimization_observe tests/common/optimization_observe.c)
     target_link_libraries(interpreter-test-optimization_observe PRIVATE qjs)

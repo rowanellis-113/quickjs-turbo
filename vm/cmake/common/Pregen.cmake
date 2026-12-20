@@ -179,6 +179,59 @@ function(qjs_load_pregen_bundle bundle_slug)
                 "QJS_REALM_ISOLATION=${expected_realm} does not match pregen bundle (${manifest_path} has realm_isolation=${bundle_realm})"
         )
     endif()
+    string(
+        JSON
+        bundle_baseline_jit
+        ERROR_VARIABLE
+        baseline_jit_error
+        GET
+        "${manifest_json}"
+        baseline_jit)
+    if(baseline_jit_error)
+        set(bundle_baseline_jit "OFF")
+        set(_jit_receipt_rel "generated/backports/BACKPORTS.json")
+        string(
+            JSON
+            _jit_receipt_hash
+            ERROR_VARIABLE
+            _jit_receipt_missing
+            GET
+            "${manifest_json}"
+            files
+            "${_jit_receipt_rel}")
+        set(_jit_receipt_path "${bundle_dir}/${_jit_receipt_rel}")
+        if(NOT _jit_receipt_missing AND EXISTS "${_jit_receipt_path}")
+            file(READ "${_jit_receipt_path}" _jit_core_receipt)
+            string(
+                JSON
+                _receipt_jit
+                ERROR_VARIABLE
+                _jit_field_err
+                GET
+                "${_jit_core_receipt}"
+                baseline_jit)
+            if(NOT _jit_field_err AND _receipt_jit)
+                set(bundle_baseline_jit "ON")
+            endif()
+        endif()
+    endif()
+    if(DEFINED QJS_BASELINE_JIT_EFFECTIVE)
+        if(QJS_BASELINE_JIT_EFFECTIVE)
+            set(expected_baseline_jit "ON")
+        else()
+            set(expected_baseline_jit "OFF")
+        endif()
+    elseif(QJS_BASELINE_JIT)
+        set(expected_baseline_jit "ON")
+    else()
+        set(expected_baseline_jit "OFF")
+    endif()
+    if(NOT bundle_baseline_jit STREQUAL expected_baseline_jit)
+        message(
+            FATAL_ERROR
+                "QJS_BASELINE_JIT=${expected_baseline_jit} does not match pregen bundle (${manifest_path} has baseline_jit=${bundle_baseline_jit})"
+        )
+    endif()
     string(JSON file_count LENGTH "${manifest_json}" files)
     if(file_count EQUAL 0)
         message(FATAL_ERROR "Pregen manifest contains no files: ${manifest_path}")

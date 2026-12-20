@@ -30,6 +30,7 @@ typedef enum QJSTurboBackend {
     QJS_TURBO_BACKEND_MACOS_ARM64 = 5,
     QJS_TURBO_BACKEND_ANDROID_ARM64 = 6,
     QJS_TURBO_BACKEND_WASM32_TURBO = 7,
+    QJS_TURBO_BACKEND_ANDROID_X86_64 = 8,
 } QJSTurboBackend;
 
 /* Optional bitmask flags for QJSTurboOptions.flags (0 = leave setting unchanged).
@@ -76,7 +77,7 @@ typedef struct QJSTurboInfo {
     uint32_t api_version;    /* QJS_TURBO_API_VERSION */
     QJSTurboBackend backend; /* effective compiled backend */
     /* "LINUX_X86_64", "LINUX_AARCH64", "MACOS_X86_64", "WIN_X86_64",
-     * "MACOS_ARM64", "ANDROID_ARM64", "WASM32_TURBO", "C_FALLBACK" */
+     * "MACOS_ARM64", "ANDROID_ARM64", "WASM32_TURBO", "ANDROID_X86_64", "C_FALLBACK" */
     const char *backend_name;
     uint8_t native_vm_compiled; /* 1 if native ASM VM compiled in, 0 if C_FALLBACK */
     uint8_t

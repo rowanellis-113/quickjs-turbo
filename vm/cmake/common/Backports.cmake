@@ -36,6 +36,20 @@ option(QJS_TURBO_COROUTINE_SEGMENTS
 option(QJS_HYBRID_GC "Build hybrid reference counting with generational partial cycle collection"
        ${QJS_ENABLE_TURBO_CORE_OVERLAY})
 option(QJS_DEBUGGER "Build zero-overhead dev debugger overlay" OFF)
+set(QJS_BASELINE_JIT
+    "AUTO"
+    CACHE
+        STRING
+        "Native three-tier Baseline JIT (TJIT+RJIT): AUTO (follows TVM on LINUX_X86_64/LINUX_AARCH64/ANDROID_ARM64/ANDROID_X86_64), ON, or OFF"
+)
+set_property(CACHE QJS_BASELINE_JIT PROPERTY STRINGS AUTO ON OFF)
+set(QJS_WASM_JIT
+    "AUTO"
+    CACHE
+        STRING
+        "Adaptive WASM-JIT (L1 Register-IR + L2 dynamic .wasm emitter): AUTO (default ON on WASM32 for both WASM32_TURBO and PORTABLE), ON, or OFF"
+)
+set_property(CACHE QJS_WASM_JIT PROPERTY STRINGS AUTO ON OFF)
 option(QJS_REALM_ISOLATION "Queue promise jobs and C data calls in their owning realm"
        ${QJS_ENABLE_TURBO_CORE_OVERLAY})
 if(QJS_REALM_ISOLATION AND NOT QJS_ENABLE_TURBO_CORE_OVERLAY)
@@ -136,6 +150,9 @@ function(qjs_apply_declared_backports target)
     if(QJS_REALM_ISOLATION)
         list(APPEND backport_launcher --realm-isolation)
     endif()
+    if(QJS_BASELINE_JIT_EFFECTIVE)
+        list(APPEND backport_launcher --baseline-jit)
+    endif()
     set(backport_generation ${backport_launcher})
     list(APPEND backport_launcher --)
     get_target_property(existing_launcher ${target} C_COMPILER_LAUNCHER)
@@ -193,6 +210,7 @@ function(qjs_apply_declared_backports target)
                  "${CMAKE_CURRENT_SOURCE_DIR}/quickjs-turbo-debug.h"
                  "${CMAKE_CURRENT_SOURCE_DIR}/tools/common/backports/debugger.py"
                  "${CMAKE_CURRENT_SOURCE_DIR}/tools/common/backports/realm_isolation.py"
+                 "${CMAKE_CURRENT_SOURCE_DIR}/tools/common/backports/baseline_jit.py"
                  "${CMAKE_CURRENT_SOURCE_DIR}/src/common/call/realm-isolation.inc"
                  "${CMAKE_CURRENT_SOURCE_DIR}/src/common/debug/debug-hooks.h"
                  "${CMAKE_CURRENT_SOURCE_DIR}/src/common/debug/debug-core.inc"

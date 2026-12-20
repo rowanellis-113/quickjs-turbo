@@ -88,6 +88,8 @@ static void qjs_debug_on_context_created(JSContext *ctx);
 static void qjs_debug_on_context_final_free(JSContext *ctx);
 static void qjs_debug_set_saved_frame_state(JSRuntime *rt, unsigned char state);
 static int qjs_debug_on_interrupt(JSContext *ctx);
+static __attribute__((unused)) int qjs_debug_on_fast_debugger_stmt(JSContext *ctx, JSStackFrame *sf,
+                                           JSFunctionBytecode *b, uint32_t pc_off);
 static void qjs_debug_on_throw(JSContext *ctx, JSValueConst exc);
 static void qjs_debug_on_resume_throw(JSContext *ctx, JSValueConst exc);
 static void qjs_debug_defer_resume_throw(JSContext *ctx);
@@ -181,5 +183,16 @@ static void qjs_debug_on_catch_dispatch(JSContext *ctx, QJSDebugFrame *f, uint32
                                         uint32_t saved_exc_slot);
 static void qjs_debug_on_unwind_slot(JSRuntime *rt, JSStackFrame *sf, uint32_t new_sp_offset);
 static void qjs_debug_on_frame_return(JSContext *ctx, QJSDebugFrame *f, JSValueConst ret_val);
+
+static inline int qjs_tjit_pools_allowed(JSRuntime *rt)
+{
+    if (unlikely(rt == NULL || !rt->fast_pool_ok))
+        return 0;
+    if (unlikely(rt->debugger != NULL &&
+                 (((const QJSDebugHostHead *)rt->debugger)->active_session != NULL ||
+                  ((const QJSDebugHostHead *)rt->debugger)->has_heap_ids != 0)))
+        return 0;
+    return 1;
+}
 
 #endif /* QJS_DEBUG_HOOKS_H */

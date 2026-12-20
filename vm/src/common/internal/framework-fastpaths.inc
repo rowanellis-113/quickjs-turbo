@@ -2352,6 +2352,14 @@ static no_inline JSValue qjs_object_keys_fast(JSContext *ctx, JSValueConst obj1,
         enum_count++;
     }
 
+#if defined(QJS_TJIT_ARCH_OK)
+    r = tjit_alloc_std_fast_array(ctx, 0, (int32_t)(enum_count < 8u ? 8u : enum_count));
+    if (unlikely(JS_IsException(r)))
+        return JS_EXCEPTION;
+    if (enum_count == 0)
+        return r;
+    ro = JS_VALUE_GET_OBJ(r);
+#else
     r = JS_NewArray(ctx);
     if (unlikely(JS_IsException(r)))
         return JS_EXCEPTION;
@@ -2364,6 +2372,7 @@ static no_inline JSValue qjs_object_keys_fast(JSContext *ctx, JSValueConst obj1,
         return JS_EXCEPTION;
     }
     ro->u.array.count = 0;
+#endif
 
     for (i = 0; i < prop_count; i++) {
         JSAtom atom = prs[i].atom;
@@ -2564,6 +2573,12 @@ static no_inline JSValue qjs_map_new_empty_fast(JSContext *ctx, JSValueConst new
     init_list_head(&s->records);
     s->is_weak = is_weak;
     JS_SetOpaqueInternal(obj, s);
+#ifdef QJS_BASELINE_JIT
+    s->hash_size = 2;
+    s->hash_table = s->inline_buckets;
+    init_list_head(&s->inline_buckets[0]);
+    init_list_head(&s->inline_buckets[1]);
+#else
     s->hash_size = 1;
     s->hash_table = (struct list_head *)js_malloc(ctx, sizeof(s->hash_table[0]));
     if (unlikely(!s->hash_table)) {
@@ -2571,6 +2586,7 @@ static no_inline JSValue qjs_map_new_empty_fast(JSContext *ctx, JSValueConst new
         return JS_EXCEPTION;
     }
     init_list_head(&s->hash_table[0]);
+#endif
     s->record_count_threshold = 4;
     return obj;
 }

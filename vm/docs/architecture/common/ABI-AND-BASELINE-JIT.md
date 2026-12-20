@@ -2,7 +2,7 @@
 
 > **`v0.18.0-turbo.4` on QuickJS-NG `0.18.0`**
 >
-> QuickJS-Turbo uses ahead-of-time assembly on native backends (`LINUX_X86_64`, `LINUX_AARCH64`, `ANDROID_ARM64`, `WIN_X86_64`, `MACOS_X86_64`, `MACOS_ARM64`), a Hot-Core Split-Loop C/Wasm backend (`WASM32_TURBO`), and a C interpreter on `PORTABLE`. All shipping backends execute bytecode with **zero JIT and `0 RWX`**. Section 1 describes the shipping ABI. Section 2 proposes an optional bytecode-driven Baseline JIT.
+> QuickJS-Turbo uses ahead-of-time assembly on native backends (`LINUX_X86_64`, `LINUX_AARCH64`, `ANDROID_ARM64`, `ANDROID_X86_64`, `WIN_X86_64`, `MACOS_X86_64`, `MACOS_ARM64`), a Hot-Core Split-Loop C/Wasm backend (`WASM32_TURBO`), and a C interpreter on `PORTABLE`. All shipping backends execute bytecode with **zero JIT and `0 RWX`**. Section 1 describes the shipping ABI. Section 2 proposes an optional bytecode-driven Baseline JIT.
 
 ## 1. Two-Layer ABI Contract (Shipping Production Invariant)
 
@@ -22,7 +22,7 @@ QuickJS-Turbo enforces a strict separation between the public embedder ABI and t
 - **Pinned hardware register contracts across tier-1 native backends**:
   - **ARM64** (`LINUX_AARCH64` / `MACOS_ARM64` / `ANDROID_ARM64` — `vm/asm/arm64/linux/interpreter.S` + `cvm_fast_arm64.py`):
     `x19` `JSFrameRegisterState*`, `x20` bytecode `pc`, `x21` operand `sp`, `x22` `JSStackFrame*`, `x23` `var_buf` (locals), `x24` `arg_buf` (args), `x25` relative dispatch table; `JS_FrameInterp` strictly 64B/128B-aligned (`161` native opcodes, zero-spill native `JS_CVMRunFastSegment` coroutine executor, Tier-5 VA constructor compiler, PIE, NX stack, `0 RWX`, full DWARF FDE coverage; zero `x18` use on Darwin & Android).
-  - **x86-64** (`LINUX_X86_64` / `MACOS_X86_64` / `WIN_X86_64`):
+  - **x86-64** (`LINUX_X86_64` / `ANDROID_X86_64` / `MACOS_X86_64` / `WIN_X86_64`):
     Equivalent callee-saved register pinning over the shared `JSFrame` segment arena and native `JS_CVMRunFastSegment` coroutine executors, with SysV/Mach-O DWARF CFI, Linux CET-IBT `endbr64` on all `139/139` CVM indirect jump targets, native PE TLS on Win64 MinGW, and Win64 SEH `.pdata`/`.xdata` unwind metadata.
 - **Bounded bytecode admission (`FRAME_KIND(b)` + jump-target `boundaries` bitmap)**:
   Pre-validates stack bounds, arity, and branch targets per `JSFunctionBytecode` before entering native execution.

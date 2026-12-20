@@ -101,6 +101,24 @@ def append(source, output, stream, blocks, handlers, forward_leaves, layout):
             for r in rows
         ]
         if name == "Guard":
+            if "JSRuntime.tjit_rt" in layout["offsets"]:
+                offs = layout["offsets"]
+                rows[:0] = [
+                    "mov r10, QWORD PTR [rbx+56]",
+                    f"mov r10, QWORD PTR [r10+{offs['JSRuntime.tjit_rt']}]",
+                    "test r10, r10",
+                    "jz linux_args_tjit_done",
+                    f"cmp QWORD PTR [r9+{offs['JSFunctionBytecode.tjit_code']}], 0",
+                    "jne linux_forward_original_host",
+                    f"mov eax, DWORD PTR [r9+{offs['JSFunctionBytecode.tjit_hotness']}]",
+                    "cmp eax, -1",
+                    "je linux_args_tjit_done",
+                    "inc eax",
+                    f"cmp eax, DWORD PTR [r10+{offs['TJitRuntime.threshold']}]",
+                    "jae linux_forward_original_host",
+                    f"mov DWORD PTR [r9+{offs['JSFunctionBytecode.tjit_hotness']}], eax",
+                    "linux_args_tjit_done:",
+                ]
             op_rest = stream["opcodes"].index("rest")
             rows = replace_one(
                 "\n".join(rows),
@@ -377,7 +395,7 @@ def generate(
     candidate = """
 static FRAME_CODE bool js_linux_arguments_prefix(JSFunctionBytecode *b)
 {
-    if(FRAME_SUPPORTED(b))return false;
+    if(FRAME_SUPPORTED(b) || FRAME_KIND(b)==128)return false;
     if(FRAME_KIND(b)==ARGUMENTS_KIND && ARGUMENTS_MARKER(b)==ARGUMENTS_READY)return true;
     if(FRAME_KIND(b)==ARGUMENTS_REJECTED && ARGUMENTS_MARKER(b)==ARGUMENTS_DENIED)return false;
     unsigned limit=b->byte_code_len<17?b->byte_code_len:17;
@@ -450,8 +468,10 @@ __attribute__((visibility("hidden"))) JSValue JS_FrameArgumentsRootBridge(JSCont
             "                 (JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->byte_code_buf[0]==OP_special_object ||\n"
             "                  JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->byte_code_buf[0]==OP_rest ||\n"
             "                  JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->byte_code_buf[0]==OP_push_this) &&\n"
-            "                 JS_LinuxArgumentsCandidate(ctx,func_obj)))\n"
-            "        return JS_FrameArgumentsRootBridge(ctx,func_obj,this_obj,new_target,argc,argv,flags);\n"
+            "                 JS_LinuxArgumentsCandidate(ctx,func_obj))) {\n"
+            + ("        JSFunctionBytecode *_ab = JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode;\n        if (unlikely(ctx->rt->tjit_rt != NULL) && !_ab->tjit_code && _ab->tjit_hotness != UINT32_MAX && tjit_is_enabled_rt(ctx->rt)) _ab->tjit_hotness++;\n" if "JSRuntime.tjit_rt" in layout["offsets"] else "")
+            + "        return JS_FrameArgumentsRootBridge(ctx,func_obj,this_obj,new_target,argc,argv,flags);\n"
+            + "    }\n"
             + marker,
             "internal original entry decline to argument root",
         )
@@ -466,8 +486,10 @@ __attribute__((visibility("hidden"))) JSValue JS_FrameArgumentsRootBridge(JSCont
             "                (JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->byte_code_buf[0]==OP_special_object ||\n"
             "                 JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->byte_code_buf[0]==OP_rest ||\n"
             "                 JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->byte_code_buf[0]==OP_push_this) &&\n"
-            "                JS_LinuxArgumentsCandidate(ctx,func_obj)))\n"
-            "        return JS_FrameArgumentsRootBridge(ctx,func_obj,this_obj,JS_UNDEFINED,argc,argv,JS_CALL_FLAG_COPY_ARGV);\n"
+            "                JS_LinuxArgumentsCandidate(ctx,func_obj))) {\n"
+            + ("        JSFunctionBytecode *_ab = JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode;\n        if (unlikely(ctx->rt->tjit_rt != NULL) && !_ab->tjit_code && _ab->tjit_hotness != UINT32_MAX && tjit_is_enabled_rt(ctx->rt)) _ab->tjit_hotness++;\n" if "JSRuntime.tjit_rt" in layout["offsets"] else "")
+            + "        return JS_FrameArgumentsRootBridge(ctx,func_obj,this_obj,JS_UNDEFINED,argc,argv,JS_CALL_FLAG_COPY_ARGV);\n"
+            + "    }\n"
             + marker,
             "actual SysV public argument root",
         )

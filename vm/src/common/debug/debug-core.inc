@@ -923,6 +923,9 @@ JS_EXTERN int QJS_DebugAttach(JSRuntime *rt, JSContext *primary_ctx, const QJSDe
     host->head.debug_interp_enabled = 1;
     *QJS_TURBO_FRAME_STATE_PTR(rt) = 2;
     host->head.active_session = s;
+#if defined(QJS_TJIT_ARCH_OK)
+    tjit_flush_pools(rt);
+#endif
     return 0;
 }
 
@@ -2467,6 +2470,42 @@ static void qjs_debug_on_frame_return(JSContext *ctx, QJSDebugFrame *f, JSValueC
         s->step_return_ctx = ctx;
         s->has_step_return_val = 1;
     }
+}
+
+static __attribute__((unused)) int qjs_debug_on_fast_debugger_stmt(JSContext *ctx, JSStackFrame *sf,
+                                           JSFunctionBytecode *b, uint32_t pc_off)
+{
+    JSRuntime *rt = ctx->rt;
+    QJSDebugHost *host = rt->debugger;
+    QJSDebugSession *s;
+    if (!host || host->head.eval_top != NULL)
+        return 0;
+    s = host->head.active_session;
+    if (!s || s->in_pause || s->skip_all_pauses)
+        return 0;
+    if (sf && b && b->byte_code_buf)
+        sf->cur_pc = b->byte_code_buf + pc_off + 1u;
+    QJSDebugLocation loc;
+    memset(&loc, 0, sizeof(loc));
+    if (b) {
+        QJSDebugBytecodeMeta *m = qjs_dbg_find_bc_meta(s, b);
+        int col = 1;
+        int line = find_line_num(ctx, b, pc_off, &col);
+        loc.script_id = m ? m->script_id : 0;
+        loc.line = line > 0 ? line : b->line_num;
+        loc.col = line > 0 ? col : b->col_num;
+        loc.pc_offset = pc_off;
+    }
+    if (qjs_dbg_trigger_pause(ctx, s, QJS_DEBUG_PAUSE_DEBUGGER_STMT, &loc, 0, JS_UNDEFINED, 0) < 0) {
+        JS_ThrowInterrupted(ctx);
+        return -1;
+    }
+    if (rt->debugger && unlikely(rt->debugger->terminate_requested)) {
+        rt->debugger->terminate_requested = 0;
+        qjs_hard_unwind_throw(ctx);
+        return -1;
+    }
+    return 0;
 }
 
 static int qjs_debug_on_interrupt(JSContext *ctx)

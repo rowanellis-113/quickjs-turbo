@@ -74,7 +74,7 @@ async function main() {
   }
 
   const imports = {
-    ...wasi.getImportObject(),
+    ...(typeof wasi.getImportObject === "function" ? wasi.getImportObject() : { wasi_snapshot_preview1: wasi.wasiImport }),
     env: {
       qjs_cdp_host_send(ptr, len) {
         const text = Buffer.from(inst.exports.memory.buffer, ptr, len).toString("utf8");

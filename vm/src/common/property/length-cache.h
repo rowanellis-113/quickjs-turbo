@@ -34,6 +34,10 @@ typedef struct QjsLengthCacheEntry {
 
 QJS_LEN_CACHE_INLINE void js_len_cache_invalidate_shape(JSRuntime *rt, JSShape *sh)
 {
+#ifdef QJS_TJIT_ARENA_H
+    if (rt->tjit_rt && rt->tjit_rt->norm_sh_cache[TJIT_NORM_SH_SLOT(sh)] == (void *)sh)
+        rt->tjit_rt->norm_sh_cache[TJIT_NORM_SH_SLOT(sh)] = NULL;
+#endif
 #if QJS_ENABLE_NATIVE_LENGTH_CACHE
     QjsLengthCacheEntry *tab = (QjsLengthCacheEntry *)rt->fast_cache_slots[QJS_LENGTH_CACHE_SLOT];
     if (unlikely(tab != NULL)) {
@@ -49,6 +53,10 @@ QJS_LEN_CACHE_INLINE void js_len_cache_invalidate_shape(JSRuntime *rt, JSShape *
 
 QJS_LEN_CACHE_INLINE void js_len_cache_clear(JSRuntime *rt)
 {
+#ifdef QJS_TJIT_ARENA_H
+    if (rt && rt->tjit_rt)
+        memset(rt->tjit_rt->norm_sh_cache, 0, sizeof(rt->tjit_rt->norm_sh_cache));
+#endif
 #if QJS_ENABLE_NATIVE_LENGTH_CACHE
     if (rt && rt->fast_cache_slots[QJS_LENGTH_CACHE_SLOT])
         memset(rt->fast_cache_slots[QJS_LENGTH_CACHE_SLOT], 0, 64u * sizeof(QjsLengthCacheEntry));

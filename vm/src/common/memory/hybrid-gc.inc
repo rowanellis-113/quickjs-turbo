@@ -360,13 +360,6 @@ static no_inline QJS_HYBRID_HOT uint32_t js_hybrid_free_unlinked_loop(JSRuntime 
                         }
                     }
                 }
-#ifdef QJS_HYBRID_INLINE_PROPERTIES
-                if (prop && !qjs_inline_property_current(obj))
-                    js_hybrid_free_rt_batched(rt, prop, &stack, &freed_count, &freed_size);
-#else
-                if (prop)
-                    js_hybrid_free_rt_batched(rt, prop, &stack, &freed_count, &freed_size);
-#endif
 #ifdef QJS_PROPERTY_IC
                 {
                     int32_t sh_rc = --JS_REF_COUNT(sh);
@@ -396,15 +389,50 @@ static no_inline QJS_HYBRID_HOT uint32_t js_hybrid_free_unlinked_loop(JSRuntime 
                         js_hybrid_drop_val_fast(rt, vals[j], &next_cur, &stack, &freed_count,
                                                 &freed_size);
                     }
+#if defined(QJS_TJIT_ARCH_OK)
+                    if (!obj->is_prototype && prop && vals &&
+                        tjit_try_recycle_fast_array(rt, obj, prop, vals)) {
+                        if (unlikely(report))
+                            fast_frees++;
+                        goto next_unlinked_node;
+                    }
+#endif
                     if (vals)
                         js_hybrid_free_rt_batched(rt, vals, &stack, &freed_count, &freed_size);
                 }
-
+#if defined(QJS_TJIT_ARCH_OK)
+                else if (cid == JS_CLASS_OBJECT && !obj->is_prototype && prop &&
+                         tjit_try_recycle_plain_obj(rt, obj, prop)) {
+                    if (unlikely(report))
+                        fast_frees++;
+                    goto next_unlinked_node;
+                }
+#endif
+#ifdef QJS_HYBRID_INLINE_PROPERTIES
+                if (prop && !qjs_inline_property_current(obj))
+                    js_hybrid_free_rt_batched(rt, prop, &stack, &freed_count, &freed_size);
+#else
+                if (prop)
+                    js_hybrid_free_rt_batched(rt, prop, &stack, &freed_count, &freed_size);
+#endif
                 js_hybrid_free_rt_batched(rt, obj, &stack, &freed_count, &freed_size);
                 if (unlikely(report))
                     fast_frees++;
             } else if (likely(cid == JS_CLASS_BYTECODE_FUNCTION && !obj->first_weak_ref &&
                               !obj->u.func.home_object && !obj->is_prototype)) {
+#if defined(QJS_TJIT_ARCH_OK)
+                if (unlikely((obj->turbo_obj_flags & 0x48u) == 0x48u)) {
+                    js_hybrid_flush_malloc(rt, &freed_count, &freed_size);
+                    rt->hybrid_free_stack = stack;
+                    int _rec_cl = tjit_try_recycle_closure_unlinked(rt, obj);
+                    stack = rt->hybrid_free_stack;
+                    if (_rec_cl) {
+                        if (unlikely(report))
+                            fast_frees++;
+                        goto next_unlinked_node;
+                    }
+                }
+#endif
                 JSShape *sh;
                 JSShapeProperty *pr;
                 JSProperty *prop;
@@ -573,6 +601,9 @@ static no_inline QJS_HYBRID_HOT uint32_t js_hybrid_free_unlinked_loop(JSRuntime 
             stack = rt->hybrid_free_stack;
         }
 
+#if defined(QJS_TJIT_ARCH_OK)
+next_unlinked_node:;
+#endif
         if (next_cur) {
             cur = next_cur;
             if (stack)

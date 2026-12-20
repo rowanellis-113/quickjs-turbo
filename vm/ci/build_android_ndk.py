@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Build, package, and verify QuickJS-Turbo Android NDK multi-ABI SDKs.
 
-64-bit arm64-v8a selects the native ANDROID_ARM64 ASM VM under QJS_FRAME_BACKEND=AUTO
-(for static qjs without sanitizers); armeabi-v7a, x86_64, and x86 automatically select
-PORTABLE C with the full Turbo overlay (Property IC, Hybrid GC, Coroutine Segments,
-Portable RegExp, Realm Isolation, Hard Unwind, and optional Debugger/CDP).
+64-bit arm64-v8a and x86_64 select the native ANDROID_ARM64 and ANDROID_X86_64
+register-frame ASM VMs (with optional three-tier QJS_BASELINE_JIT TJIT+RJIT)
+under QJS_FRAME_BACKEND=AUTO (for static qjs without sanitizers); 32-bit
+armeabi-v7a and x86 automatically select PORTABLE C with the full Turbo overlay
+(Property IC, Hybrid GC, Coroutine Segments, Portable RegExp, Realm Isolation,
+Hard Unwind, and optional Debugger/CDP).
 """
 
 from __future__ import annotations
@@ -33,7 +35,7 @@ ABI_METADATA = {
         "triple_prefix": "armv7a-linux-androideabi",
     },
     "x86_64": {
-        "expected_backend": "PORTABLE",
+        "expected_backend": "ANDROID_X86_64",
         "elf_machine": "Advanced Micro Devices X86-64",
         "is_64bit": True,
         "triple_prefix": "x86_64-linux-android",
@@ -45,6 +47,16 @@ ABI_METADATA = {
         "triple_prefix": "i686-linux-android",
     },
 }
+
+NATIVE_ANDROID_BACKENDS = frozenset({"ANDROID_ARM64", "ANDROID_X86_64"})
+BACKEND_ENUM_MAP = {
+    "ANDROID_ARM64": "QJS_TURBO_BACKEND_ANDROID_ARM64",
+    "ANDROID_X86_64": "QJS_TURBO_BACKEND_ANDROID_X86_64",
+    "PORTABLE": "QJS_TURBO_BACKEND_C_FALLBACK",
+}
+FORBIDDEN_X86_64_RELOC_RE = re.compile(
+    r"\b(R_X86_64_TPOFF32|R_X86_64_TPOFF64|R_X86_64_GOTTPOFF|R_X86_64_32|R_X86_64_32S)\b"
+)
 
 ALLOWED_BIONIC_NEEDED = frozenset({"libc.so", "libm.so", "libdl.so", "liblog.so", "libz.so"})
 FORBIDDEN_CDP_CORE_EXACT = frozenset({"socket", "listen", "bind", "setsockopt", "accept"})
@@ -103,6 +115,26 @@ def find_ndk_llvm_bin(ndk: Path) -> Path:
         if (child / "bin").is_dir():
             return child / "bin"
     raise FileNotFoundError(f"Cannot locate NDK LLVM prebuilt bin under {prebuilt}")
+
+
+def _qemu_for_abi(abi: str) -> str:
+    if abi == "arm64-v8a":
+        qemu = shutil.which("qemu-aarch64") or shutil.which("qemu-aarch64-static")
+        if not qemu:
+            raise FileNotFoundError("qemu-aarch64 is required for arm64-v8a --verify-qemu")
+        return qemu
+    if abi == "x86_64":
+        qemu = shutil.which("qemu-x86_64") or shutil.which("qemu-x86_64-static")
+        if not qemu:
+            raise FileNotFoundError("qemu-x86_64 is required for x86_64 --verify-qemu")
+        return qemu
+    raise ValueError(f"--verify-qemu unsupported for ABI: {abi}")
+
+
+def _clang_for_abi(llvm_bin: Path, abi: str, api: int) -> Path:
+    prefix = ABI_METADATA[abi]["triple_prefix"]
+    suffix = ".cmd" if os.name == "nt" else ""
+    return llvm_bin / f"{prefix}{api}-clang{suffix}"
 
 
 def verify_elf_image(
@@ -167,6 +199,35 @@ def verify_arm64_archive(llvm_bin: Path, archive: Path) -> None:
     print(f"ARCHIVE_TLS_OK {archive.name}: 0 local-exec TLS relocations")
 
 
+def find_forbidden_x86_64_relocs(readelf_output: str) -> list[str]:
+    """Return sorted forbidden non-PIC or static-TLS x86-64 relocations in loadable sections."""
+    bad: set[str] = set()
+    in_debug_section = False
+    for line in readelf_output.splitlines():
+        m = re.match(r"^Relocation section '([^']+)'", line.strip())
+        if m:
+            sec = m.group(1)
+            in_debug_section = sec.startswith(".rela.debug") or sec.startswith(".rel.debug")
+            continue
+        if in_debug_section:
+            continue
+        bad.update(FORBIDDEN_X86_64_RELOC_RE.findall(line))
+    return sorted(bad)
+
+
+def verify_x86_64_archive(llvm_bin: Path, archive: Path) -> None:
+    readelf = llvm_bin / ("llvm-readelf.exe" if os.name == "nt" else "llvm-readelf")
+    relocs = run([readelf, "-rW", archive], capture=True)
+    bad_relocs = find_forbidden_x86_64_relocs(relocs)
+    if bad_relocs:
+        raise RuntimeError(
+            f"Forbidden non-PIC / static-TLS x86_64 relocations in {archive}: {bad_relocs}"
+        )
+    if "__cpu_model" in relocs:
+        raise RuntimeError(f"Forbidden __cpu_model symbol relocation in {archive}")
+    print(f"ARCHIVE_X86_64_PIC_OK {archive.name}: 0 non-PIC/static-TLS/__cpu_model relocations")
+
+
 def find_forbidden_cdp_core_symbols(nm_output: str) -> list[str]:
     """Return sorted forbidden undefined symbols from `llvm-nm -u` output."""
     bad: set[str] = set()
@@ -210,6 +271,7 @@ def verify_jni_consumer(
     jobs: int,
     expected_backend: str,
     backend_arg: str = "AUTO",
+    baseline_jit: bool = False,
     use_subdirectory: bool = False,
     verify_qemu: bool = False,
 ) -> Path:
@@ -220,11 +282,7 @@ def verify_jni_consumer(
         shutil.rmtree(bld_dir)
     src_dir.mkdir(parents=True, exist_ok=True)
 
-    expect_enum = (
-        "QJS_TURBO_BACKEND_ANDROID_ARM64"
-        if expected_backend == "ANDROID_ARM64"
-        else "QJS_TURBO_BACKEND_C_FALLBACK"
-    )
+    expect_enum = BACKEND_ENUM_MAP.get(expected_backend, "QJS_TURBO_BACKEND_C_FALLBACK")
     cdp_check = (
         """
     QJSCdpSession *cdp = QJS_CdpCreate(ctx, NULL, NULL, NULL);
@@ -308,6 +366,7 @@ target_link_libraries(qjs_jni_consumer PRIVATE {link_target})
     ]
     if use_subdirectory:
         cmake_args.append(f"-DQJS_DEBUGGER={'ON' if debugger else 'OFF'}")
+        cmake_args.append(f"-DQJS_BASELINE_JIT={'ON' if baseline_jit else 'OFF'}")
     else:
         cmake_args.append(f"-DCMAKE_PREFIX_PATH={sdk_dir}")
     run(cmake_args)
@@ -323,11 +382,9 @@ target_link_libraries(qjs_jni_consumer PRIVATE {link_target})
         require_bionic_only=True,
         is_shared_lib=True,
     )
-    if verify_qemu and abi == "arm64-v8a" and api >= 29 and not use_subdirectory:
-        qemu = shutil.which("qemu-aarch64") or shutil.which("qemu-aarch64-static")
-        if not qemu:
-            raise FileNotFoundError("qemu-aarch64 is required to execute JNI bridge smoke check")
-        clang = llvm_bin / f"aarch64-linux-android{api}-clang"
+    if verify_qemu and abi in ("arm64-v8a", "x86_64") and api >= 29 and not use_subdirectory:
+        qemu = _qemu_for_abi(abi)
+        clang = _clang_for_abi(llvm_bin, abi, api)
         driver_c = bld_dir / "jni_smoke_driver.c"
         driver_c.write_text(
             """#include <stdio.h>
@@ -420,18 +477,18 @@ def verify_qemu_bionic(
     api: int,
     debugger: bool,
     work_dir: Path,
+    abi: str = "arm64-v8a",
     vm_root: Path | None = None,
     include_stability: bool = False,
     include_hybrid_gc: bool = False,
+    baseline_jit: bool = False,
 ) -> None:
     if api < 29:
         raise RuntimeError(
             f"--verify-qemu requires --api >= 29 (native Bionic static ELF TLS); got API {api}"
         )
-    qemu = shutil.which("qemu-aarch64") or shutil.which("qemu-aarch64-static")
-    if not qemu:
-        raise FileNotFoundError("qemu-aarch64 is required for --verify-qemu")
-    clang = llvm_bin / f"aarch64-linux-android{api}-clang"
+    qemu = _qemu_for_abi(abi)
+    clang = _clang_for_abi(llvm_bin, abi, api)
     suites = [
         (
             "turbo_api",
@@ -488,7 +545,54 @@ def verify_qemu_bionic(
     for name, obj, libs in suites:
         exe = out_dir / f"android_{name}_static"
         run([clang, "-O2", "-static", "-Wl,-z,max-page-size=16384", obj, *libs, "-lm", "-o", exe])
+        verify_elf_image(
+            llvm_bin, exe, abi, expect_16kb=True, require_bionic_only=False, is_shared_lib=False
+        )
         run([qemu, exe])
+    if baseline_jit:
+        emitter_rel = (
+            "CMakeFiles/tjit-test-aarch64-emitter-wx.dir/tests/arm64/linux/test_tjit_emitter_wx.c.o"
+            if abi == "arm64-v8a"
+            else "CMakeFiles/tjit-test-emitter-wx.dir/tests/x86/linux/test_tjit_emitter_wx.c.o"
+        )
+        jit_suites = [
+            ("tjit_emitter_wx", build_dir / emitter_rel, []),
+            (
+                "tjit_unit",
+                build_dir / "CMakeFiles/tjit-test-unit.dir/tests/common/test_tjit_unit.c.o",
+                [],
+            ),
+            (
+                "tjit_fuzz_diff",
+                build_dir / "CMakeFiles/tjit-test-fuzz-diff.dir/tests/common/fuzz_tjit_diff.c.o",
+                ["300"],
+            ),
+        ]
+        jit_env = dict(os.environ, QJS_BASELINE_JIT="1")
+        for jname, jobj, jargs in jit_suites:
+            if not jobj.is_file():
+                raise FileNotFoundError(f"Missing Android {abi} TJIT test object for {jname}: {jobj}")
+            jexe = out_dir / f"android_{jname}_static"
+            run(
+                [
+                    clang,
+                    "-O2",
+                    "-static",
+                    "-Wl,-z,max-page-size=16384",
+                    jobj,
+                    build_dir / "libqjs.a",
+                    "-lm",
+                    "-o",
+                    jexe,
+                ]
+            )
+            verify_elf_image(
+                llvm_bin, jexe, abi, expect_16kb=True, require_bionic_only=False, is_shared_lib=False
+            )
+            # Verify on both 4 KB and Android 15+ 16 KB page-size configurations!
+            for page_args in ([], ["-p", "16384"]):
+                subprocess.run([qemu, *page_args, jexe, *jargs], env=jit_env, check=True)
+        print(f"ANDROID_BASELINE_JIT_QEMU_OK abi={abi} suites={len(jit_suites)} pages=4K,16K api={api}")
     if include_stability:
         runner = (
             vm_root or Path(__file__).resolve().parents[1]
@@ -512,7 +616,7 @@ def verify_qemu_bionic(
                 ]
             )
             run([sys.executable, "-B", runner, "--expect-regex", expect_regex, "--", qemu, exe])
-        print(f"ANDROID_STABILITY_QEMU_OK suites={len(STABILITY_SUITES)} api={api}")
+        print(f"ANDROID_STABILITY_QEMU_OK abi={abi} suites={len(STABILITY_SUITES)} api={api}")
 
 
 def build_static_bionic_cli(
@@ -523,14 +627,15 @@ def build_static_bionic_cli(
     debugger: bool,
     out_exe: Path,
     work_dir: Path,
+    abi: str = "arm64-v8a",
     verify_qemu: bool = False,
 ) -> Path:
-    """Link a standalone static Bionic qjs CLI for native benchmarking on Linux ARM64."""
+    """Link a standalone static Bionic qjs CLI for native Linux benchmarking."""
     if api < 29:
         raise RuntimeError(
             f"--build-static-bench-cli requires --api >= 29 (native Bionic static ELF TLS); got API {api}"
         )
-    clang = llvm_bin / f"aarch64-linux-android{api}-clang"
+    clang = _clang_for_abi(llvm_bin, abi, api)
     stub_dir = work_dir / "static-cli"
     stub_dir.mkdir(parents=True, exist_ok=True)
     stub_c = stub_dir / "bionic_dl_stub.c"
@@ -578,16 +683,14 @@ const char *dlerror(void) { return "dlopen is unavailable in static Bionic bench
     verify_elf_image(
         llvm_bin,
         out_exe,
-        "arm64-v8a",
+        abi,
         expect_16kb=True,
         require_bionic_only=False,
         is_shared_lib=False,
     )
     print(f"STATIC_BIONIC_CLI_OK {out_exe}")
     if verify_qemu:
-        qemu = shutil.which("qemu-aarch64") or shutil.which("qemu-aarch64-static")
-        if not qemu:
-            raise FileNotFoundError("qemu-aarch64 is required to verify static Bionic CLI")
+        qemu = _qemu_for_abi(abi)
         out = run(
             [
                 qemu,
@@ -623,8 +726,14 @@ def main(argv: list[str] | None = None) -> int:
         help="Build QJS_DEBUGGER + qjs-cdp-core / qjs-cdp (default: OFF)",
     )
     parser.add_argument(
+        "--baseline-jit",
+        choices=("AUTO", "OFF", "ON"),
+        default="AUTO",
+        help="Native three-tier TJIT+RJIT on ANDROID_ARM64 / ANDROID_X86_64: AUTO (follows TVM), ON, or OFF (default: AUTO)",
+    )
+    parser.add_argument(
         "--backend",
-        choices=("AUTO", "ANDROID_ARM64", "PORTABLE"),
+        choices=("AUTO", "ANDROID_ARM64", "ANDROID_X86_64", "PORTABLE"),
         default="AUTO",
         help="Override QJS_FRAME_BACKEND (default: AUTO)",
     )
@@ -634,16 +743,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--build-static-bench-cli",
         action="store_true",
-        help="Build static Bionic arm64-v8a qjs-static-bionic CLI for native Linux ARM64 benchmarking (requires --api >= 29)",
+        help="Build static Bionic arm64-v8a / x86_64 qjs-static-bionic CLI for native Linux benchmarking (requires --api >= 29)",
     )
     parser.add_argument("--build-tests", action="store_true", help="Build test targets")
     parser.add_argument(
-        "--export-pregen", action="store_true", help="Export android_arm64 pregen bundle"
+        "--export-pregen",
+        action="store_true",
+        help="Export android_arm64 / android_x86_64 pregen bundles",
     )
     parser.add_argument(
         "--verify-pregen",
         action="store_true",
-        help="Rebuild arm64-v8a offline with QJS_USE_PREGEN_ASM=ON and verify",
+        help="Rebuild native 64-bit Android ABIs offline with QJS_USE_PREGEN_ASM=ON and verify",
     )
     parser.add_argument(
         "--verify-consumer",
@@ -656,7 +767,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--verify-qemu",
         action="store_true",
-        help="Link static Bionic arm64-v8a test suites and execute under qemu-aarch64 (requires --api >= 29)",
+        help="Link static Bionic 64-bit test suites and execute under qemu-aarch64 / qemu-x86_64 (requires --api >= 29)",
     )
     parser.add_argument("--jobs", type=int, default=4, help="Parallel ninja jobs (default: 4)")
     args = parser.parse_args(argv)
@@ -671,6 +782,19 @@ def main(argv: list[str] | None = None) -> int:
     build_root = args.build.resolve()
     out_root = args.out.resolve()
     debugger_on = args.debugger == "ON"
+    baseline_jit_mode = args.baseline_jit
+    if baseline_jit_mode == "ON":
+        has_native_jit = any(
+            (ABI_METADATA[a]["expected_backend"] if args.backend == "AUTO" else args.backend)
+            in NATIVE_ANDROID_BACKENDS
+            for a in abis
+        )
+        if not has_native_jit:
+            print(
+                "WARNING: --baseline-jit=ON requested, but selected Android ABIs/backend do not enable "
+                "ANDROID_ARM64 or ANDROID_X86_64 native TVM; TJIT+RJIT will be disabled.",
+                file=sys.stderr,
+            )
     need_tests = args.build_tests or args.verify_qemu
     need_cli = args.build_cli or args.build_static_bench_cli or need_tests
 
@@ -680,6 +804,9 @@ def main(argv: list[str] | None = None) -> int:
         abi_build = build_root / abi
         abi_sdk = out_root / abi
         expected_backend = meta["expected_backend"] if args.backend == "AUTO" else args.backend
+        abi_jit_on = (
+            baseline_jit_mode in ("AUTO", "ON") and expected_backend in NATIVE_ANDROID_BACKENDS
+        )
         cmake_args = [
             "cmake",
             "-S",
@@ -695,6 +822,7 @@ def main(argv: list[str] | None = None) -> int:
             f"-DQJS_FRAME_BACKEND={args.backend}",
             "-DQJS_PROPERTY_IC=ON",
             f"-DQJS_DEBUGGER={args.debugger}",
+            f"-DQJS_BASELINE_JIT={'ON' if abi_jit_on else 'OFF'}",
             f"-DQJS_BUILD_CLI={'ON' if need_cli else 'OFF'}",
             f"-DQJS_FRAME_BUILD_TESTS={'ON' if need_tests else 'OFF'}",
             "-DQJS_ENABLE_INSTALL=ON",
@@ -727,14 +855,23 @@ def main(argv: list[str] | None = None) -> int:
             )
             if debugger_on:
                 targets.extend(["interpreter-test-debugger_core", "interpreter-test-cdp_protocol"])
-            if abi == "arm64-v8a":
+            if abi in ("arm64-v8a", "x86_64"):
                 targets.extend(st_name for st_name, _, _ in STABILITY_SUITES)
+                if abi_jit_on:
+                    emitter_tgt = (
+                        "tjit-test-aarch64-emitter-wx"
+                        if abi == "arm64-v8a"
+                        else "tjit-test-emitter-wx"
+                    )
+                    targets.extend([emitter_tgt, "tjit-test-unit", "tjit-test-fuzz-diff"])
         run(["cmake", "--build", abi_build, "--parallel", str(args.jobs), "--target", *targets])
         run(["cmake", "--install", abi_build])
 
         if args.verify_elf or args.verify_consumer:
             if abi == "arm64-v8a":
                 verify_arm64_archive(llvm_bin, abi_sdk / "lib/libqjs.a")
+            elif abi == "x86_64":
+                verify_x86_64_archive(llvm_bin, abi_sdk / "lib/libqjs.a")
             if debugger_on:
                 verify_cdp_core_archive(llvm_bin, abi_sdk / "lib/libqjs-cdp-core.a")
             if need_cli:
@@ -753,10 +890,11 @@ def main(argv: list[str] | None = None) -> int:
                 jobs=args.jobs,
                 expected_backend=backend_info["effective"],
                 backend_arg=args.backend,
+                baseline_jit=abi_jit_on,
                 use_subdirectory=False,
                 verify_qemu=args.verify_qemu,
             )
-            if abi == "arm64-v8a":
+            if abi in ("arm64-v8a", "x86_64"):
                 verify_jni_consumer(
                     ndk=ndk,
                     llvm_bin=llvm_bin,
@@ -769,31 +907,35 @@ def main(argv: list[str] | None = None) -> int:
                     jobs=args.jobs,
                     expected_backend=backend_info["effective"],
                     backend_arg=args.backend,
+                    baseline_jit=abi_jit_on,
                     use_subdirectory=True,
                     verify_qemu=False,
                 )
 
-        if args.verify_qemu and abi == "arm64-v8a":
+        if args.verify_qemu and abi in ("arm64-v8a", "x86_64"):
             verify_qemu_bionic(
                 llvm_bin=llvm_bin,
                 build_dir=abi_build,
                 api=args.api,
                 debugger=debugger_on,
-                work_dir=build_root / "qemu-arm64",
+                work_dir=build_root / f"qemu-{abi}",
+                abi=abi,
                 vm_root=vm_root,
                 include_stability=True,
                 include_hybrid_gc=True,
+                baseline_jit=abi_jit_on,
             )
 
         static_cli_path = None
-        if args.build_static_bench_cli and abi == "arm64-v8a":
+        if args.build_static_bench_cli and abi in ("arm64-v8a", "x86_64"):
             static_cli_path = build_static_bionic_cli(
                 llvm_bin=llvm_bin,
                 build_dir=abi_build,
                 api=args.api,
                 debugger=debugger_on,
                 out_exe=abi_sdk / "bin/qjs-static-bionic",
-                work_dir=build_root / "static-cli-arm64",
+                work_dir=build_root / f"static-cli-{abi}",
+                abi=abi,
                 verify_qemu=args.verify_qemu,
             )
 
@@ -801,74 +943,88 @@ def main(argv: list[str] | None = None) -> int:
             "effective_backend": backend_info["effective"],
             "api": args.api,
             "debugger": args.debugger,
+            "baseline_jit": "ON" if abi_jit_on else "OFF",
             "sdk_dir": str(abi_sdk),
             **({"static_bench_cli": str(static_cli_path)} if static_cli_path else {}),
         }
 
-    if (args.export_pregen or args.verify_pregen) and "arm64-v8a" in abis:
+    if args.export_pregen or args.verify_pregen:
         pregen_root = out_root / "pregen"
-        run(
-            [
-                sys.executable,
-                "-B",
-                vm_root / "tools/common/export-pregen.py",
-                "--source",
-                vm_root,
-                "--build",
-                build_root / "arm64-v8a",
-                "--output",
-                pregen_root,
-            ]
-        )
-        if args.verify_pregen:
-            pregen_build = build_root / "arm64-v8a-pregen"
-            if pregen_build.exists():
-                shutil.rmtree(pregen_build)
+        for abi, native_backend, ok_tag in (
+            ("arm64-v8a", "ANDROID_ARM64", "PREGEN_ANDROID_ARM64_OK"),
+            ("x86_64", "ANDROID_X86_64", "PREGEN_ANDROID_X86_64_OK"),
+        ):
+            if abi not in abis:
+                continue
+            if summary[abi]["effective_backend"] != native_backend:
+                continue
             run(
                 [
-                    "cmake",
-                    "-S",
-                    vm_root,
+                    sys.executable,
                     "-B",
-                    pregen_build,
-                    "-G",
-                    "Ninja",
-                    f"-DCMAKE_TOOLCHAIN_FILE={ndk / 'build/cmake/android.toolchain.cmake'}",
-                    "-DANDROID_ABI=arm64-v8a",
-                    f"-DANDROID_PLATFORM=android-{args.api}",
-                    "-DCMAKE_BUILD_TYPE=Release",
-                    "-DQJS_FRAME_BACKEND=ANDROID_ARM64",
-                    "-DQJS_PROPERTY_IC=ON",
-                    f"-DQJS_DEBUGGER={args.debugger}",
-                    "-DQJS_USE_PREGEN_ASM=ON",
-                    f"-DQJS_PREGEN_DIR={pregen_root}",
-                    f"-DQJS_BUILD_CLI={'ON' if args.verify_qemu else 'OFF'}",
-                    f"-DQJS_FRAME_BUILD_TESTS={'ON' if args.verify_qemu else 'OFF'}",
-                    "-DQJS_ENABLE_INSTALL=OFF",
-                ]
-            )
-            p_targets = ["qjs"] + (["interpreter-test-turbo_api"] if args.verify_qemu else [])
-            run(
-                [
-                    "cmake",
+                    vm_root / "tools/common/export-pregen.py",
+                    "--source",
+                    vm_root,
                     "--build",
-                    pregen_build,
-                    "--parallel",
-                    str(args.jobs),
-                    "--target",
-                    *p_targets,
+                    build_root / abi,
+                    "--output",
+                    pregen_root,
                 ]
             )
-            verify_arm64_archive(llvm_bin, pregen_build / "libqjs.a")
-            if args.verify_qemu:
-                verify_qemu_bionic(
-                    llvm_bin=llvm_bin,
-                    build_dir=pregen_build,
-                    api=args.api,
-                    debugger=False,
-                    work_dir=build_root / "qemu-arm64-pregen",
+            if args.verify_pregen:
+                pregen_build = build_root / f"{abi}-pregen"
+                if pregen_build.exists():
+                    shutil.rmtree(pregen_build)
+                run(
+                    [
+                        "cmake",
+                        "-S",
+                        vm_root,
+                        "-B",
+                        pregen_build,
+                        "-G",
+                        "Ninja",
+                        f"-DCMAKE_TOOLCHAIN_FILE={ndk / 'build/cmake/android.toolchain.cmake'}",
+                        f"-DANDROID_ABI={abi}",
+                        f"-DANDROID_PLATFORM=android-{args.api}",
+                        "-DCMAKE_BUILD_TYPE=Release",
+                        f"-DQJS_FRAME_BACKEND={native_backend}",
+                        "-DQJS_PROPERTY_IC=ON",
+                        f"-DQJS_DEBUGGER={args.debugger}",
+                        f"-DQJS_BASELINE_JIT={summary[abi]['baseline_jit']}",
+                        "-DQJS_USE_PREGEN_ASM=ON",
+                        f"-DQJS_PREGEN_DIR={pregen_root}",
+                        f"-DQJS_BUILD_CLI={'ON' if args.verify_qemu else 'OFF'}",
+                        f"-DQJS_FRAME_BUILD_TESTS={'ON' if args.verify_qemu else 'OFF'}",
+                        "-DQJS_ENABLE_INSTALL=OFF",
+                    ]
                 )
-            print("PREGEN_ANDROID_ARM64_OK")
+                p_targets = ["qjs"] + (["interpreter-test-turbo_api"] if args.verify_qemu else [])
+                run(
+                    [
+                        "cmake",
+                        "--build",
+                        pregen_build,
+                        "--parallel",
+                        str(args.jobs),
+                        "--target",
+                        *p_targets,
+                    ]
+                )
+                if abi == "arm64-v8a":
+                    verify_arm64_archive(llvm_bin, pregen_build / "libqjs.a")
+                else:
+                    verify_x86_64_archive(llvm_bin, pregen_build / "libqjs.a")
+                if args.verify_qemu:
+                    verify_qemu_bionic(
+                        llvm_bin=llvm_bin,
+                        build_dir=pregen_build,
+                        api=args.api,
+                        debugger=False,
+                        work_dir=build_root / f"qemu-{abi}-pregen",
+                        abi=abi,
+                    )
+                print(ok_tag)
 
     out_root.mkdir(parents=True, exist_ok=True)
     (out_root / "android-ndk-manifest.json").write_text(
@@ -878,6 +1034,7 @@ def main(argv: list[str] | None = None) -> int:
                 "ndk": ndk.name,
                 "api": args.api,
                 "debugger": args.debugger,
+                "baseline_jit": args.baseline_jit,
                 "abis": summary,
             },
             indent=2,

@@ -94,6 +94,10 @@ JS_EXTERN int JS_SetRuntimeTurboOptions(JSRuntime *rt, const QJSTurboOptions *op
 #else
         *QJS_TURBO_FRAME_STATE_PTR(rt) = 2;
 #endif
+#if defined(QJS_TJIT_ARCH_OK)
+        if (rt->tjit_rt)
+            rt->tjit_rt->enabled = 0;
+#endif
     } else if (opts->frame_backend == QJS_TURBO_ON) {
         unsigned char desired_state = (QJS_TURBO_EFFECTIVE_BACKEND_ID != 0) ? 1 : 0;
 #ifdef QJS_DEBUGGER
@@ -103,6 +107,14 @@ JS_EXTERN int JS_SetRuntimeTurboOptions(JSRuntime *rt, const QJSTurboOptions *op
             *QJS_TURBO_FRAME_STATE_PTR(rt) = desired_state;
 #else
         *QJS_TURBO_FRAME_STATE_PTR(rt) = desired_state;
+#endif
+#if defined(QJS_TJIT_ARCH_OK)
+        if (desired_state == 1 && !tjit_env_explicitly_disabled()) {
+            if (rt->tjit_rt)
+                rt->tjit_rt->enabled = 1;
+            else
+                tjit_ensure_runtime(rt);
+        }
 #endif
     }
 
@@ -163,7 +175,13 @@ JS_EXTERN size_t JS_PurgePropertyIC(JSRuntime *rt)
 {
     size_t freed = 0;
 #ifdef QJS_PROPERTY_IC
+#if defined(QJS_TJIT_ARCH_OK)
+    void *tjit_saved_ic = tjit_pre_property_ic_purge(rt);
+#endif
     freed = js_property_ic_purge(rt);
+#if defined(QJS_TJIT_ARCH_OK)
+    tjit_post_property_ic_purge(rt, tjit_saved_ic);
+#endif
     if (rt && !rt->current_stack_frame) {
         /* js_property_ic_purge() only calls js_property_ic_free_mega() when
          * property_ic_mega_cache is allocated; reclaim lazy fast_cache_slots[]
@@ -178,6 +196,15 @@ JS_EXTERN size_t JS_PurgePropertyIC(JSRuntime *rt)
         }
         if (has_fast_cache)
             js_property_ic_free_mega(rt);
+#ifdef QJS_HAS_DYN_TRANS_SHAPE_CACHE
+        qjs_clear_dyn_trans_shapes(rt);
+#endif
+#if defined(__wasm32__) && defined(QJS_WASM_JIT_ACTIVE) && QJS_WASM_JIT_ACTIVE
+        {
+            extern void qjs_wjit_purge_idle_runtime(JSRuntime *rt);
+            qjs_wjit_purge_idle_runtime(rt);
+        }
+#endif
     } else {
         js_len_cache_clear(rt);
     }

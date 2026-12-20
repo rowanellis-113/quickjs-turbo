@@ -1,3 +1,4 @@
+import re
 """Measured, source-bound private ABI constants for C and Win64 assemblers."""
 
 import hashlib
@@ -16,8 +17,12 @@ def validate_measured_override(source, layout):
     platform = layout.get("platform", "")
     linux_suffixes = ("-linux-gnu", "-linux-musl", "-linux")
     linux_target = target.startswith("x86_64-") and target.endswith(linux_suffixes)
+    android_target = target.startswith("x86_64-") and bool(
+        re.fullmatch(r"x86_64-(?:[A-Za-z0-9_]+-)?linux-android[0-9]*", target)
+    )
     valid_target = (
-        platform == "linux-x86_64-sysv" and (linux_target or target.startswith("x86_64-apple-"))
+        platform == "linux-x86_64-sysv"
+        and (linux_target or android_target or target.startswith("x86_64-apple-"))
     ) or (platform == "win64-x86_64" and target in ("x86_64-pc-windows-msvc", "x86_64-w64-mingw32"))
     if not valid_target:
         raise ValueError("Unsupported measured native platform override")

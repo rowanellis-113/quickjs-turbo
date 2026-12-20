@@ -47,6 +47,7 @@ parser.add_argument("--portable-regexp", action="store_true")
 parser.add_argument("--external-compiler-plan", action="store_true")
 parser.add_argument("--debugger", action="store_true")
 parser.add_argument("--realm-isolation", action="store_true")
+parser.add_argument("--baseline-jit", action="store_true")
 parser.add_argument("--generate-only", action="store_true")
 args, command = parser.parse_known_args()
 if command and command[0] == "--":
@@ -2996,6 +2997,17 @@ for _lo, _ln, _ld in _lazy_hooks:
         raise ValueError(f"expected 1 {_ld} site, got {patched.count(_lo)}")
     patched = patched.replace(_lo, _ln, 1)
 
+if args.baseline_jit:
+    from baseline_jit import core_overlay as baseline_jit_overlay
+
+    patched = baseline_jit_overlay(patched)
+    fixes.append(
+        dict(
+            mechanism="Optional Linux 64-bit Baseline JIT (TJIT)",
+            source="src/common/jit/tjit.inc",
+        )
+    )
+
 if args.debugger:
     from debugger import core_overlay as debugger_overlay
 
@@ -3010,6 +3022,11 @@ if args.debugger:
             ],
         )
     )
+
+if args.baseline_jit:
+    from baseline_jit import post_debugger_overlay as baseline_jit_post_debugger
+
+    patched = baseline_jit_post_debugger(patched)
 
 # Fix js_array_find double-free when js_poll_interrupts fires on a subsequent iteration.
 _af_old = """        JS_FreeValue(ctx, val);
@@ -3290,6 +3307,7 @@ receipt = dict(
     hybrid_gc=args.hybrid_gc,
     debugger=args.debugger,
     realm_isolation=args.realm_isolation,
+    baseline_jit=args.baseline_jit,
 )
 (output / "BACKPORTS.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
 if args.generate_only:

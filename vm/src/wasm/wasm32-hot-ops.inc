@@ -16,15 +16,6 @@
  *     (read/write/append/length), and TypedArray fast paths.
  */
 
-static inline bool qjs_wasm_is_num(JSValue v)
-{
-    return qjs_wasm_is_int(v) || qjs_wasm_is_float64(v);
-}
-
-static inline double qjs_wasm_num_to_f64(JSValue v)
-{
-    return qjs_wasm_is_int(v) ? (double)(int32_t)v : JS_VALUE_GET_FLOAT64(v);
-}
 
 static inline JSProperty *qjs_wasm_find_own_data_prop(JSObject *p, JSAtom atom)
 {
@@ -123,12 +114,34 @@ static __attribute__((noinline)) JSValue qjs_wasm_hot_loop(QJSWasmFrame *wf)
             goto do_poll_slow;                                                                     \
     } while (0)
 
+qjs_enter_frame:;
     for (;;) {
     qjs_next_op:;
         QJS_WASM_PROF_HOT_TICK();
         op = *pc++;
         switch (op) {
         case OP_nop:
+#ifdef QJS_DEBUGGER
+            if (unlikely(qjs_debug_session_active(rt))) {
+                uint32_t _nop_off = (uint32_t)((pc - 1) - b->byte_code_buf);
+                QJSDebugFrame _wdf;
+                bool _pushed = (qjs_dbg_find_debug_frame(rt, wf->sf) == NULL);
+                if (_pushed) {
+                    uint8_t _ro = (wf->caller_wf == NULL && wf->arg_allocated_size == 0 && b->arg_count > 0) ? 1u : 0u;
+                    wf->cur_pc = pc;
+                    wf->cur_sp = sp;
+                    qjs_debug_push_frame(rt, &_wdf, wf->sf, b, wf->stack_buf, &wf->cur_sp,
+                                         &wf->cur_pc, wf->this_obj, _ro);
+                }
+                int _drc = qjs_debug_on_fast_debugger_stmt(ctx, wf->sf, b, _nop_off);
+                if (_pushed)
+                    qjs_debug_pop_frame(rt, &_wdf, _drc != 0, false);
+                if (unlikely(_drc != 0)) {
+                    QJS_COLD_EXC();
+                    continue;
+                }
+            }
+#endif
             continue;
         case OP_undefined:
             *sp++ = JS_UNDEFINED;
@@ -2152,6 +2165,10 @@ static __attribute__((noinline)) JSValue qjs_wasm_hot_loop(QJSWasmFrame *wf)
 
     do_poll_slow:;
         {
+#if QJS_WASM_JIT_ACTIVE
+            if (unlikely(b->wjit_state != QJS_WJIT_DECLINED))
+                goto do_wjit_poll_osr;
+#endif
             /* pc points to the first byte of the jump target opcode; QuickJS's
              * build_backtrace / hard-unwind convention expects sf->cur_pc past the
              * active opcode byte so (cur_pc - 1) resolves to the loop target line. */
@@ -2327,7 +2344,11 @@ static __attribute__((noinline)) JSValue qjs_wasm_hot_loop(QJSWasmFrame *wf)
                 pc = cb->byte_code_buf;
                 sp = sbuf;
                 wf = cwf;
-                goto qjs_next_op;
+#if QJS_WASM_JIT_ACTIVE
+                if (unlikely(b->wjit_state != QJS_WJIT_DECLINED))
+                    goto do_wjit_arena_entry;
+#endif
+                goto qjs_enter_frame;
             }
         do_arena_accessor_decline:;
             if (call_is_tail < QJS_WASM_CALL_GETTER) {
@@ -2400,6 +2421,10 @@ static __attribute__((noinline)) JSValue qjs_wasm_hot_loop(QJSWasmFrame *wf)
                         qjs_wasm_free_fast(ctx, ret_val);
                     else
                         *sp++ = ret_val;
+#if QJS_WASM_JIT_ACTIVE
+                    if (unlikely(b->wjit_state == QJS_WJIT_COLD && ctx->interrupt_counter > 64))
+                        ctx->interrupt_counter = 64;
+#endif
                     goto qjs_next_op;
                 }
                 QJS_COLD_DONE(ret_val);
@@ -2484,6 +2509,11 @@ static __attribute__((noinline)) JSValue qjs_wasm_hot_loop(QJSWasmFrame *wf)
                 arg_buf = wf->arg_buf;
                 var_refs = wf->var_refs;
             }
+            uint32_t _ctick = ++qjs_wasm_cold_ticks;
+            if (unlikely((_ctick & (_ctick - 1u)) == 0u)) {
+                qjs_wasm_next_wf = wf;
+                return JS_UNINITIALIZED;
+            }
             pc = wf->cur_pc;
             sp = wf->cur_sp;
             goto qjs_next_op;
@@ -2524,6 +2554,45 @@ static __attribute__((noinline)) JSValue qjs_wasm_hot_loop(QJSWasmFrame *wf)
             sp = wf->cur_sp;
             goto qjs_next_op;
         }
+#if QJS_WASM_JIT_ACTIVE
+    do_wjit_arena_entry:;
+        if (b->wjit_state >= QJS_WJIT_L1 || ++b->wjit_slot >= qjs_wjit_hot_thresh)
+            goto do_wjit_dispatch;
+        if (ctx->interrupt_counter > 64)
+            ctx->interrupt_counter = 64;
+        goto qjs_next_op;
+    do_wjit_poll_osr:;
+        {
+            uint8_t *poll_pc = (pc < b->byte_code_buf + b->byte_code_len) ? pc + 1 : pc;
+            wf->sf->cur_pc = poll_pc;
+            if (unlikely(js_poll_interrupts(ctx) != 0)) {
+                pc = poll_pc;
+                QJS_COLD_EXC();
+                goto qjs_next_op;
+            }
+            goto do_wjit_dispatch;
+        }
+    do_wjit_dispatch:;
+        {
+            wf->cur_pc = pc;
+            wf->cur_sp = sp;
+            int _wrc = qjs_wjit_dispatch_cold(wf, (uint32_t)(pc - b->byte_code_buf));
+            if (_wrc >= 0) {
+                if (likely(_wrc == QJS_WJIT_RET_DONE)) {
+                    ret_val = wf->ret_val;
+                    sp = wf->cur_sp;
+                    goto do_return_val;
+                }
+                pc = wf->cur_pc;
+                sp = wf->cur_sp;
+                if (unlikely(_wrc == QJS_WJIT_RET_EXC))
+                    goto do_cold_exc;
+            }
+            if (unlikely(b->wjit_state == QJS_WJIT_COLD && ctx->interrupt_counter > 64))
+                ctx->interrupt_counter = 64;
+            goto qjs_next_op;
+        }
+#endif
     }
 #undef QJS_POLL_BACKEDGE
 #undef QJS_COLD_OP
