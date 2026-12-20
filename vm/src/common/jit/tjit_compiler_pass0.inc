@@ -557,6 +557,8 @@ static void tc_pass0_analyze_and_plan_blocks(TJitCompileCtx *cu)
     }
     if (!cu->has_arg_mut && (cu->tc.has_mapped_args || tjit_callee_child_mutates_captured_arg(b)))
         cu->has_arg_mut = 1;
+    if (!cu->has_arg_mut && !b->vardefs && cu->tc.has_fclosure_op)
+        cu->has_arg_mut = 1;
 
     /* Scan past stack-neutral local prologue (OP_set_loc_uninitialized, OP_push_this + OP_put_loc*) */
     uint32_t rstart = 0;
@@ -726,7 +728,8 @@ static void tc_pass0_analyze_and_plan_blocks(TJitCompileCtx *cu)
                         ap1 += (uint32_t)asz;
                     }
                     if (!rem_mut &&
-                        (cu->tc.has_mapped_args || tjit_callee_child_mutates_captured_arg(b)))
+                        (cu->tc.has_mapped_args || tjit_callee_child_mutates_captured_arg(b) ||
+                         (!b->vardefs && cu->tc.has_fclosure_op)))
                         rem_mut = 1;
                     cu->has_arg_mut = rem_mut;
                 }

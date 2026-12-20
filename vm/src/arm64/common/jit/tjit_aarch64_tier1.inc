@@ -1072,6 +1072,8 @@ static int a64_pass0_scan(A64CompileCtx *cu)
     }
     if (!cu->has_arg_mut && (cu->has_mapped_args || tjit_callee_child_mutates_captured_arg(cu->b)))
         cu->has_arg_mut = 1;
+    if (!cu->has_arg_mut && !cu->b->vardefs && cu->has_fclosure)
+        cu->has_arg_mut = 1;
     a64_prescan_objlit_sites(bc, bc_len, cu->boundaries, &cu->obj_plans, &cu->obj_sites,
                              &cu->obj_plan_cnt);
     cu->exit_return_lbl = tb_new_label(c);

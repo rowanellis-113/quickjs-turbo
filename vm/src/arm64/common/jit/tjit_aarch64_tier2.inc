@@ -1726,7 +1726,7 @@ static void a64_t2_emit_loop_preload_and_guards(TJitBuf *c, const A64T2LoopPlan 
                 a64_b_cond_lbl(c, A64_CC_NE, try_ta_hdr);
                 a64_ldrb(c, A64_X10, ps->reg, (int64_t)fa_o);
                 a64_mov_ri32(c, A64_X11, fa_m);
-                a64_tst_rr(c, A64_X10 != A64_X11 ? 0 : 0, A64_X10, A64_X11);
+                a64_tst_rr(c, 0, A64_X10, A64_X11);
                 a64_b_cond_lbl(c, A64_CC_EQ, fail_lbl);
                 a64_ldr64(c, A64_X10, ps->reg, (int64_t)offsetof(JSObject, prop));
                 a64_ldp_jsval(c, A64_X11, A64_X12, A64_X10, 0);

@@ -7077,8 +7077,7 @@ static uint8_t *tjit_a64_ensure_objlit_alloc_stub(TJitRuntime *jrt)
     a64_sub_ri(c, 0, A64_X15, A64_X15, 1);
     a64_str32(c, A64_X15, A64_X14, 0);
     a64_lsl_ri(c, 1, A64_X12, A64_X13, 14); /* bkt * 2048 * 8 */
-    a64_add_ri(c, A64_X14 != A64_X9 ? 1 : 1, A64_X14, A64_X9,
-               (int64_t)offsetof(TJitRuntime, obj_pool));
+    a64_add_ri(c, 1, A64_X14, A64_X9, (int64_t)offsetof(TJitRuntime, obj_pool));
     a64_add_rr(c, 1, A64_X14, A64_X14, A64_X12);
     a64_add_ext64(c, A64_X14, A64_X14, A64_X15, 3);
     a64_ldr64(c, A64_X0, A64_X14, 0);
