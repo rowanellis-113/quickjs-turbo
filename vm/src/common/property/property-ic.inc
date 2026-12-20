@@ -785,6 +785,8 @@ void js_property_ic_free(JSRuntime *rt, JSFunctionBytecode *b)
         js_free_rt(rt, site->secondary);
     }
     js_free_rt(rt, ic);
+    if (!rt->property_ic_list)
+        js_property_ic_free_proto_index(rt);
 }
 
 int js_property_ic_inspect(JSValueConst func, uint32_t counts[7])

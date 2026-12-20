@@ -267,7 +267,7 @@ static int proto_index_overflow_and_eviction(JSContext *ctx, JSRuntime *rt, JSCl
     enum { N_SLABS = 12 };
     JSValue fns[N_SLABS];
     unsigned before_fin = probe_finalized;
-    uint32_t counts[6];
+    uint32_t counts[7];
     int i;
 
     for (i = 0; i < N_SLABS; i++) {

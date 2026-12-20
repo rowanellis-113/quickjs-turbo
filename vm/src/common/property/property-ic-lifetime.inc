@@ -583,14 +583,38 @@ void js_property_ic_free_mega(JSRuntime *rt)
     js_property_ic_bump_mega_epoch(rt);
 }
 
+static void js_ic_proto_index_remove(JSRuntime *rt, const JSObject *proto)
+{
+    JSPropertyICProtoIndex *idx = rt->property_ic_proto_index;
+    if (!idx || idx->overflow || idx->count == 0)
+        return;
+    uint32_t mask = idx->cap - 1u;
+    uint32_t slot = js_ic_proto_hash(proto, mask);
+    for (;;) {
+        JSPropertyICProtoEntry *e = &idx->entries[slot];
+        if (!e->proto)
+            return;
+        if (e->proto == proto) {
+            e->proto = JS_IC_PROTO_TOMBSTONE;
+            e->count = 0;
+            idx->count--;
+            return;
+        }
+        slot = (slot + 1u) & mask;
+    }
+}
+
 void js_property_ic_prototype_free(JSRuntime *rt, JSObject *proto)
 {
     if (unlikely(proto->turbo_obj_flags & JS_TURBO_OBJ_BINDING_ARMED))
         js_property_ic_binding_invalidate(rt, proto);
     js_property_ic_bump_mega_epoch(rt);
-    if (unlikely(proto->turbo_obj_flags & JS_TURBO_OBJ_IC_PROTO) && rt->property_ic_list &&
-        !(rt->property_ic_gc_mode & JS_IC_RETAIN_ORPHANS))
-        js_ic_evict_group(rt, proto);
+    if (unlikely(proto->turbo_obj_flags & JS_TURBO_OBJ_IC_PROTO)) {
+        if (rt->property_ic_list && !(rt->property_ic_gc_mode & JS_IC_RETAIN_ORPHANS))
+            js_ic_evict_group(rt, proto);
+        else
+            js_ic_proto_index_remove(rt, proto);
+    }
 }
 
 #ifdef QJS_TEST_CTOR_CACHE_PROBES
