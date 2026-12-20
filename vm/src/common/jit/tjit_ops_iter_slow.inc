@@ -405,6 +405,93 @@ static __maybe_unused int tjit_slow_in(TJitState *st)
     JSValue *sp = st->sp;
     if (likely(JS_VALUE_GET_TAG(sp[-1]) == JS_TAG_OBJECT &&
                JS_VALUE_GET_TAG(sp[-2]) == JS_TAG_STRING)) {
+#ifdef QJS_PROPERTY_IC
+        JSObject *p = JS_VALUE_GET_OBJ(sp[-1]);
+        JSString *str = JS_VALUE_GET_STRING(sp[-2]);
+        JSShape *sh = p->shape;
+        JSRuntime *rt = ctx->rt;
+        TJitRuntime *jrt = rt->tjit_rt;
+        if (likely(!p->is_exotic && str->atom_type == JS_ATOM_TYPE_STRING && (sh->is_hashed & 1u) &&
+                   jrt != NULL && !str->is_wide_char)) {
+            uint32_t slen = (uint32_t)str->len;
+            if (!(slen > 0u && (uint32_t)(str8(str)[0] - (uint8_t)'0') <= 9u)) {
+                TJitIStrPropEntry *ic_tbl = tjit_ensure_istr_cache(jrt);
+                if (likely(ic_tbl != NULL)) {
+                    uint32_t ii = (uint32_t)((((uintptr_t)sh >> 5) ^ ((uintptr_t)str >> 4)) &
+                                             (TJIT_ISTR_CACHE_SIZE - 1u));
+                    TJitIStrPropEntry *ie = &ic_tbl[ii];
+                    if (ie->shape == sh && ie->str == str && ie->atom > 0u &&
+                        ie->atom < (uint32_t)rt->atom_size && rt->atom_array[ie->atom] == str) {
+                        if (ie->slot < (uint32_t)sh->prop_count) {
+                            const JSShapeProperty *prs = &get_shape_prop(sh)[ie->slot];
+                            if (likely(prs->atom == (JSAtom)ie->atom)) {
+                                JS_FreeValue(ctx, sp[-2]);
+                                JS_FreeValue(ctx, sp[-1]);
+                                sp[-2] = JS_TRUE;
+                                st->sp = sp - 1;
+                                return 0;
+                            }
+                        } else if (ie->slot == TJIT_ISTR_SLOT_UNSET &&
+                                   rt->property_ic_mega_epoch != 0 &&
+                                   ie->mega_epoch == rt->property_ic_mega_epoch) {
+                            JS_FreeValue(ctx, sp[-2]);
+                            JS_FreeValue(ctx, sp[-1]);
+                            sp[-2] = JS_FALSE;
+                            st->sp = sp - 1;
+                            return 0;
+                        }
+                    }
+                    JSAtom atom = js_get_atom_index(rt, str);
+                    if (likely(atom != JS_ATOM_NULL && !__JS_AtomIsTaggedInt(atom))) {
+                        JSProperty *pr = NULL;
+                        JSShapeProperty *prs = find_own_property(&pr, p, atom);
+                        if (prs) {
+                            if ((prs->flags & JS_PROP_TMASK) != JS_PROP_AUTOINIT) {
+                                ie->shape = sh;
+                                ie->str = str;
+                                ie->atom = (uint32_t)atom;
+                                ie->slot = (uint32_t)(pr - p->prop);
+                                ie->hash_mask = (uint32_t)sh->prop_hash_mask;
+                            }
+                            JS_FreeValue(ctx, sp[-2]);
+                            JS_FreeValue(ctx, sp[-1]);
+                            sp[-2] = JS_TRUE;
+                            st->sp = sp - 1;
+                            return 0;
+                        }
+                        JSObject *cur = sh->proto;
+                        unsigned d = 0;
+                        for (; d < 16u && cur != NULL; d++, cur = cur->shape->proto) {
+                            if (unlikely(cur->is_exotic))
+                                break;
+                            if (find_own_property(&pr, cur, atom)) {
+                                JS_FreeValue(ctx, sp[-2]);
+                                JS_FreeValue(ctx, sp[-1]);
+                                sp[-2] = JS_TRUE;
+                                st->sp = sp - 1;
+                                return 0;
+                            }
+                        }
+                        if (cur == NULL) {
+                            tjit_mega_cache_fill(ctx, sh, (uint32_t)atom, NULL, 0);
+                            if (rt->property_ic_mega_epoch != 0) {
+                                ie->shape = sh;
+                                ie->str = str;
+                                ie->atom = (uint32_t)atom;
+                                ie->slot = TJIT_ISTR_SLOT_UNSET;
+                                ie->mega_epoch = rt->property_ic_mega_epoch;
+                            }
+                            JS_FreeValue(ctx, sp[-2]);
+                            JS_FreeValue(ctx, sp[-1]);
+                            sp[-2] = JS_FALSE;
+                            st->sp = sp - 1;
+                            return 0;
+                        }
+                    }
+                }
+            }
+        }
+#endif
         int has_ret = 0;
         if (js_try_has_property_string(ctx, sp[-1], sp[-2], &has_ret)) {
             JS_FreeValue(ctx, sp[-2]);

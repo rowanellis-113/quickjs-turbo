@@ -1644,7 +1644,18 @@ static int tc_emit_inlined_callee_way(TJitCompiler *ptc, JSContext *ctx, TJitRun
             uint32_t af_argc = get_u16(cbc + p + 1);
             int32_t af_ok = tb_new_label(c);
             int32_t af_sl = tc_add_slow(ptc, TJIT_SLOW_ARRAY_FROM, call_pos, af_ok, -1, af_argc, 0);
-            x_jmp(c, af_sl);
+            uint8_t *af_st = (af_argc <= 4u && jrt) ? tjit_ensure_array_from_small_stub(jrt) : NULL;
+            if (af_st) {
+                if (af_argc == 0u)
+                    x_xor32_rr(c, X_RSI, X_RSI);
+                else
+                    x_mov_ri32(c, X_RSI, (int32_t)af_argc);
+                x_call_stub(c, jrt, af_st);
+                x_test32_rr(c, X_RAX, X_RAX);
+                x_jcc(c, X_CC_NE, af_sl);
+            } else {
+                x_jmp(c, af_sl);
+            }
             tb_bind(c, af_ok);
             break;
         }

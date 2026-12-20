@@ -3514,10 +3514,28 @@ static int a64_emit_pass1(A64CompileCtx *cu)
             a64_emit_helper_invoke(cu, pos, (void *)(uintptr_t)tjit_slow_fclosure, 1);
             break;
         }
-        case OP_close_loc:
-            a64_mov_ri32(c, A64_X1, (int32_t)get_u16(bc + pos + 1));
+        case OP_close_loc: {
+            uint32_t idx = get_u16(bc + pos + 1);
+            int vri = (b->vardefs && idx < (uint32_t)b->var_count)
+                          ? b->vardefs[b->arg_count + idx].var_ref_idx
+                          : -1;
+            if (vri >= 0 && vri < b->var_ref_count && vri < 4096) {
+                int32_t skip_lbl = tb_new_label(c);
+                a64_ldr64(c, A64_X0, A64_TJIT_ST, (int64_t)offsetof(TJitState, sf));
+                a64_cbz_lbl(c, 1, A64_X0, skip_lbl);
+                a64_ldr64(c, A64_X0, A64_X0, (int64_t)offsetof(JSStackFrame, var_refs));
+                a64_cbz_lbl(c, 1, A64_X0, skip_lbl);
+                a64_ldr64(c, A64_X0, A64_X0, (int64_t)vri * 8);
+                a64_cbz_lbl(c, 1, A64_X0, skip_lbl);
+                a64_mov_ri32(c, A64_X1, (int32_t)idx);
+                a64_emit_helper_invoke(cu, pos, (void *)(uintptr_t)tjit_slow_close_loc, 1);
+                tb_bind_label(c, skip_lbl);
+                break;
+            }
+            a64_mov_ri32(c, A64_X1, (int32_t)idx);
             a64_emit_helper_invoke(cu, pos, (void *)(uintptr_t)tjit_slow_close_loc, 1);
             break;
+        }
         case OP_set_name:
             a64_mov_ri32(c, A64_X1, (int32_t)get_u32(bc + pos + 1));
             a64_emit_helper_invoke(cu, pos, (void *)(uintptr_t)tjit_slow_set_name, 1);

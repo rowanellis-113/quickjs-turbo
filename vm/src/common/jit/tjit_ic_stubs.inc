@@ -7899,6 +7899,143 @@ static __maybe_unused uint8_t *tjit_ensure_str_key_put_stub(TJitRuntime *jrt)
 #endif
 }
 
+static __maybe_unused uint8_t *tjit_ensure_in_fast_stub(TJitRuntime *jrt)
+{
+/* A64_GUARD_SINGLE_STUB */
+#if defined(__x86_64__) && defined(QJS_PROPERTY_IC)
+    if (!jrt)
+        return NULL;
+    if (jrt->in_fast_stub)
+        return jrt->in_fast_stub;
+    TJitIStrPropEntry *icache = tjit_ensure_istr_cache(jrt);
+    if (!icache)
+        return NULL;
+
+    TJitBuf buf;
+    tb_init(&buf);
+    TJitBuf *c = &buf;
+    int32_t miss_lbl = tb_new_label(c);
+    int32_t unset_lbl = tb_new_label(c);
+    const int32_t istr_ht_off4_plus1 = (int32_t)(offsetof(JSShape, hash_table) >> 2) + 1;
+    size_t exo_o = tjit_bf_layout()->obj_exotic_off;
+    uint8_t exo_m = tjit_bf_layout()->obj_exotic_mask;
+
+    JSString ds_mask, ds_val;
+    memset(&ds_mask, 0, sizeof(ds_mask));
+    ds_mask.atom_type = 3;
+    memset(&ds_val, 0, sizeof(ds_val));
+    ds_val.atom_type = JS_ATOM_TYPE_STRING;
+    uint32_t at_mask = 0, at_val = 0;
+    memcpy(&at_mask, (const uint8_t *)&ds_mask + 4, 4);
+    memcpy(&at_val, (const uint8_t *)&ds_val + 4, 4);
+
+    x_arch_entry(c);
+    /* Inputs: R12 = ctx, R13 = sp ([R13-32]=key, [R13-16]=obj) */
+    x_cmp32_mi(c, X_R13, -8, JS_TAG_OBJECT);
+    x_jcc(c, X_CC_NE, miss_lbl);
+    x_cmp32_mi(c, X_R13, -24, JS_TAG_STRING);
+    x_jcc(c, X_CC_NE, miss_lbl);
+    x_mov_rm(c, X_R8, X_R13, -16); /* JSObject *p */
+    x_test8_mi(c, X_R8, (int32_t)exo_o, exo_m);
+    x_jcc(c, X_CC_NE, miss_lbl);
+    x_cmp32_mi(c, X_R8, TJIT_RC_OFF, 1);
+    x_jcc(c, X_CC_LE, miss_lbl);
+    x_mov_rm(c, X_RSI, X_R13, -32); /* JSString *str */
+    x_cmp32_mi(c, X_RSI, TJIT_RC_OFF, 1);
+    x_jcc(c, X_CC_LE, miss_lbl);
+    x_mov32_rm(c, X_RAX, X_RSI, 4);
+    x_and32_ri(c, X_RAX, (int32_t)at_mask);
+    x_cmp32_ri(c, X_RAX, (int32_t)at_val);
+    x_jcc(c, X_CC_NE, miss_lbl);
+
+    x_mov_rm(c, X_R10, X_R8, offsetof(JSObject, shape));
+    x_test8_mi(c, X_R10, offsetof(JSShape, is_hashed), 1);
+    x_jcc(c, X_CC_E, miss_lbl);
+
+    /* Probe istr_cache[(sh >> 5) ^ (str >> 4)] */
+    x_mov_rr(c, X_RCX, X_R10);
+    x_shr64_ri(c, X_RCX, 5);
+    x_mov_rr(c, X_RDX, X_RSI);
+    x_shr64_ri(c, X_RDX, 4);
+    x_xor32_rr(c, X_RCX, X_RDX);
+    x_and32_ri(c, X_RCX, (int32_t)(TJIT_ISTR_CACHE_SIZE - 1u));
+    x_shl64_ri(c, X_RCX, 5);
+    x_mov_ri64(c, X_RDI, (uint64_t)(uintptr_t)icache);
+    x_add64_rr(c, X_RDI, X_RCX);
+    x_cmp64_mr(c, X_RDI, offsetof(TJitIStrPropEntry, shape), X_R10);
+    x_jcc(c, X_CC_NE, miss_lbl);
+    x_cmp64_mr(c, X_RDI, offsetof(TJitIStrPropEntry, str), X_RSI);
+    x_jcc(c, X_CC_NE, miss_lbl);
+    x_mov32_rm(c, X_R9, X_RDI, offsetof(TJitIStrPropEntry, atom));
+    x_test32_rr(c, X_R9, X_R9);
+    x_jcc(c, X_CC_E, miss_lbl);
+    if (jrt->owner_rt)
+        x_mov_ri64(c, X_R11, (uint64_t)(uintptr_t)jrt->owner_rt);
+    else
+        x_mov_rm(c, X_R11, X_R12, offsetof(JSContext, rt));
+    x_cmp32_rm(c, X_R9, X_R11, offsetof(JSRuntime, atom_size));
+    x_jcc(c, X_CC_AE, miss_lbl);
+    x_mov_rm(c, X_RAX, X_R11, offsetof(JSRuntime, atom_array));
+    x_mov_rm_idx(c, X_RAX, X_RAX, X_R9, 3, 0);
+    x_cmp64_rr(c, X_RAX, X_RSI);
+    x_jcc(c, X_CC_NE, miss_lbl);
+
+    x_mov32_rm(c, X_RDX, X_RDI, offsetof(TJitIStrPropEntry, slot));
+    x_cmp32_ri(c, X_RDX, (int32_t)TJIT_ISTR_SLOT_UNSET);
+    x_jcc(c, X_CC_E, unset_lbl);
+    x_cmp32_rm(c, X_RDX, X_R10, offsetof(JSShape, prop_count));
+    x_jcc(c, X_CC_AE, miss_lbl);
+    x_mov32_rm(c, X_RCX, X_R10, offsetof(JSShape, prop_hash_mask));
+    x_cmp32_rm(c, X_RCX, X_RDI, offsetof(TJitIStrPropEntry, hash_mask));
+    x_jcc(c, X_CC_NE, miss_lbl);
+    x_add64_rr(c, X_RCX, X_RDX);
+    x_add64_rr(c, X_RCX, X_RDX);
+    x_add64_ri(c, X_RCX, istr_ht_off4_plus1);
+    x_shl64_ri(c, X_RCX, 2);
+    x_add64_rr(c, X_RCX, X_R10);
+    x_cmp32_rm(c, X_R9, X_RCX, 4);
+    x_jcc(c, X_CC_NE, miss_lbl);
+
+    x_sub32_mi(c, X_RSI, TJIT_RC_OFF, 1);
+    x_sub32_mi(c, X_R8, TJIT_RC_OFF, 1);
+    x_mov_mi32(c, X_R13, -32, 1);
+    x_mov_mi32(c, X_R13, -24, JS_TAG_BOOL);
+    x_sub64_ri(c, X_R13, 16);
+    x_xor32_rr(c, X_RAX, X_RAX);
+    x_ret(c);
+
+    tb_bind(c, unset_lbl);
+    x_mov_rm(c, X_RCX, X_R11, offsetof(JSRuntime, property_ic_mega_epoch));
+    x_test64_rr(c, X_RCX, X_RCX);
+    x_jcc(c, X_CC_E, miss_lbl);
+    x_cmp64_mr(c, X_RDI, offsetof(TJitIStrPropEntry, mega_epoch), X_RCX);
+    x_jcc(c, X_CC_NE, miss_lbl);
+    x_sub32_mi(c, X_RSI, TJIT_RC_OFF, 1);
+    x_sub32_mi(c, X_R8, TJIT_RC_OFF, 1);
+    x_mov_mi32(c, X_R13, -32, 0);
+    x_mov_mi32(c, X_R13, -24, JS_TAG_BOOL);
+    x_sub64_ri(c, X_R13, 16);
+    x_xor32_rr(c, X_RAX, X_RAX);
+    x_ret(c);
+
+    tb_bind(c, miss_lbl);
+    x_mov_ri32(c, X_RAX, 1);
+    x_ret(c);
+
+    if (!tb_link(c) || c->oom) {
+        tb_free(&buf);
+        return NULL;
+    }
+    uint8_t *rx = tjit_arena_publish_stub(jrt, &buf, "in_fast_stub");
+    tb_free(&buf);
+    jrt->in_fast_stub = rx;
+    return rx;
+#else
+    (void)jrt;
+    return NULL;
+#endif
+}
+
 static __maybe_unused int tjit_slow_put_array_el(TJitState *st)
 {
     JSContext *ctx = st->ctx;

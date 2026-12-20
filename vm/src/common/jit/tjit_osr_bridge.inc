@@ -1149,6 +1149,7 @@ static JSValue tjit_create_pair_array_fast(JSContext *ctx, JSValueConst k, JSVal
                 js_free_rt(rt, oldp);
             }
             jrt->arr_pool_ctx = ctx;
+            jrt->arr_pool_ash = NULL;
         }
         JSObject *p = NULL;
         int from_arr_pool = 0;

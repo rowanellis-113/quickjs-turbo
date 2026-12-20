@@ -525,6 +525,78 @@ static void tc_pass0_analyze_and_plan_blocks(TJitCompileCtx *cu)
                                     lit_acyc = 0;
                             }
                             cu->obj_sites[i].is_acyclic = (uint8_t)lit_acyc;
+                            if (cu->obj_plans[i].count == 0u) {
+                                uint32_t np = cu->obj_plans[i].obj_pos + 1u;
+                                if (np < bc_len && !tc_is_boundary(cu->tc.boundaries, np)) {
+                                    int nop = bc[np];
+                                    int nsz = tc_opcode_size(nop);
+                                    int32_t loc_idx = -1;
+                                    if (nop >= OP_put_loc0 && nop <= OP_put_loc3)
+                                        loc_idx = nop - OP_put_loc0;
+                                    else if (nop == OP_put_loc8)
+                                        loc_idx = bc[np + 1u];
+                                    else if (nop == OP_put_loc)
+                                        loc_idx = (int32_t)get_u16(bc + np + 1u);
+                                    else if (nop >= OP_set_loc0 && nop <= OP_set_loc3)
+                                        loc_idx = nop - OP_set_loc0;
+                                    else if (nop == OP_set_loc8)
+                                        loc_idx = bc[np + 1u];
+                                    else if (nop == OP_set_loc)
+                                        loc_idx = (int32_t)get_u16(bc + np + 1u);
+                                    if (loc_idx >= 0 && nsz > 0) {
+                                        uint32_t reads = 0u, puts = 0u, pel = 0u;
+                                        for (uint32_t spc = np + (uint32_t)nsz; spc < bc_len;) {
+                                            int sop = bc[spc];
+                                            int ssz = tc_opcode_size(sop);
+                                            if (ssz <= 0 || spc + (uint32_t)ssz > bc_len)
+                                                break;
+                                            int32_t gidx = -1, widx = -1;
+                                            if (sop >= OP_get_loc0 && sop <= OP_get_loc3)
+                                                gidx = sop - OP_get_loc0;
+                                            else if (sop == OP_get_loc8)
+                                                gidx = bc[spc + 1u];
+                                            else if (sop == OP_get_loc)
+                                                gidx = (int32_t)get_u16(bc + spc + 1u);
+                                            else if (sop >= OP_put_loc0 && sop <= OP_put_loc3)
+                                                widx = sop - OP_put_loc0;
+                                            else if (sop == OP_put_loc8)
+                                                widx = bc[spc + 1u];
+                                            else if (sop == OP_put_loc)
+                                                widx = (int32_t)get_u16(bc + spc + 1u);
+                                            else if (sop == OP_put_field)
+                                                puts++;
+                                            else if (sop == OP_put_array_el)
+                                                pel++;
+                                            if (gidx == loc_idx)
+                                                reads++;
+                                            if (widx == loc_idx)
+                                                break;
+                                            spc += (uint32_t)ssz;
+                                        }
+                                        if (reads > 0u && (puts > 0u || pel > 0u)) {
+                                            uint32_t est = (reads > 1u) ? (reads - 1u) : 1u;
+                                            if (pel > 0u && est < 4u)
+                                                est = 4u;
+                                            cu->obj_sites[i].pool_bkt = (est <= 2u)   ? 1u
+                                                                        : (est <= 4u) ? 2u
+                                                                        : (est <= 8u) ? 3u
+                                                                                      : 4u;
+                                        }
+                                    } else if (nop == OP_put_field && nsz > 0) {
+                                        for (uint32_t spc = np + (uint32_t)nsz; spc < bc_len;) {
+                                            int sop = bc[spc];
+                                            int ssz = tc_opcode_size(sop);
+                                            if (ssz <= 0 || spc + (uint32_t)ssz > bc_len)
+                                                break;
+                                            if (sop == OP_put_array_el) {
+                                                cu->obj_sites[i].pool_bkt = 2u;
+                                                break;
+                                            }
+                                            spc += (uint32_t)ssz;
+                                        }
+                                    }
+                                }
+                            }
                         }
                     } else {
                         cu->obj_plan_cnt = 0;

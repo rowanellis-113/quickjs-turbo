@@ -275,6 +275,7 @@ typedef struct TJitRuntime {
 #define TJIT_CORO_INST_CACHE_SIZE 32u
     uint32_t arr_pool_n;
     void *arr_pool_ctx;
+    void *arr_pool_ash;
     void *clos_tmpl_shape;
     void *clos_tmpl_ctx;
     void *no_ret_ip_shape;
@@ -399,6 +400,7 @@ typedef struct TJitRuntime {
     uint32_t coll_state_pool_n;
     uint8_t *dec_rc_rax_stub;
     uint8_t *objlit_alloc_stub;
+    uint8_t *array_from_small_stub;
     uint8_t *direct_call_borrow_stub;
     uint8_t *direct_call_borrow_t2_stub;
     uint8_t *proto_call_borrow_stub;
@@ -458,6 +460,7 @@ typedef struct TJitRuntime {
     uint32_t bric_pool_next;
     uint8_t *bric_get_stub;
     uint8_t *str_key_put_stub;
+    uint8_t *in_fast_stub;
     uint8_t *a64_str_key_get_stub;
     uint8_t *a64_put_el_tail_stub;
     void *ta_proto_ctx;

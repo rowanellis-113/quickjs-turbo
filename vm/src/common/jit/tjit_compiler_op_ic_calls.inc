@@ -2418,9 +2418,17 @@ static inline void tc_emit_ic_call_and_misc_opcode(TJitCompileCtx *cu, uint32_t 
         (void)tc_emit_stack_common_op(&cu->tc, ctx, jrt, op, 0, pos);
         break;
     case OP_in: {
+        tc_flush_tos(&cu->tc);
         int32_t cont = tb_new_label(c);
         int32_t slow = tc_add_slow(&cu->tc, TJIT_SLOW_IN, pos, cont, -1, 0, 0);
-        x_jmp(c, slow);
+        uint8_t *in_st = jrt ? tjit_ensure_in_fast_stub(jrt) : NULL;
+        if (in_st) {
+            x_call_stub(c, jrt, in_st);
+            x_test32_rr(c, X_RAX, X_RAX);
+            x_jcc(c, X_CC_NE, slow);
+        } else {
+            x_jmp(c, slow);
+        }
         tb_bind(c, cont);
         break;
     }
@@ -2681,7 +2689,18 @@ static inline void tc_emit_ic_call_and_misc_opcode(TJitCompileCtx *cu, uint32_t 
         int32_t cont = tb_new_label(c);
         int32_t slow = tc_add_slow(&cu->tc, TJIT_SLOW_ARRAY_FROM, pos, cont, -1, argc, 0);
         tc_flush_tos(&cu->tc);
-        x_jmp(c, slow);
+        uint8_t *af_st = (argc <= 4u && jrt) ? tjit_ensure_array_from_small_stub(jrt) : NULL;
+        if (af_st) {
+            if (argc == 0u)
+                x_xor32_rr(c, X_RSI, X_RSI);
+            else
+                x_mov_ri32(c, X_RSI, (int32_t)argc);
+            x_call_stub(c, jrt, af_st);
+            x_test32_rr(c, X_RAX, X_RAX);
+            x_jcc(c, X_CC_NE, slow);
+        } else {
+            x_jmp(c, slow);
+        }
         tb_bind(c, cont);
         break;
     }
@@ -4208,7 +4227,21 @@ static inline void tc_emit_ic_call_and_misc_opcode(TJitCompileCtx *cu, uint32_t 
         uint32_t idx = get_u16(bc + pos + 1);
         int32_t cont = tb_new_label(c);
         int32_t slow = tc_add_slow(&cu->tc, TJIT_SLOW_CLOSE_LOC, pos, cont, -1, idx, 0);
-        x_jmp(c, slow);
+        int vri = (b->vardefs && idx < (uint32_t)b->var_count)
+                      ? b->vardefs[b->arg_count + idx].var_ref_idx
+                      : -1;
+        if (vri >= 0 && vri < b->var_ref_count) {
+            x_mov_rm(c, X_R8, X_RBX, offsetof(TJitState, sf));
+            x_test64_rr(c, X_R8, X_R8);
+            x_jcc(c, X_CC_E, cont);
+            x_mov_rm(c, X_R8, X_R8, offsetof(JSStackFrame, var_refs));
+            x_test64_rr(c, X_R8, X_R8);
+            x_jcc(c, X_CC_E, cont);
+            x_cmp64_mi32(c, X_R8, (int32_t)(vri * (int)sizeof(JSVarRef *)), 0);
+            x_jcc(c, X_CC_NE, slow);
+        } else {
+            x_jmp(c, slow);
+        }
         tb_bind(c, cont);
         break;
     }

@@ -6607,6 +6607,183 @@ static int test_u70_fast_fmod_and_date_ieee754_parity(void)
     return run_js_expect_i32("U70_fast_fmod_date_ieee754", src, 0);
 }
 
+static int run_u71_on_runtime(int force_interp, char *out_buf, size_t out_cap)
+{
+    const char *prev_jit = getenv("QJS_BASELINE_JIT");
+    char saved_jit[64];
+    int had_prev = 0;
+    if (prev_jit) {
+        snprintf(saved_jit, sizeof(saved_jit), "%s", prev_jit);
+        had_prev = 1;
+    }
+    if (force_interp)
+        setenv("QJS_BASELINE_JIT", "0", 1);
+    JSRuntime *rt = JS_NewRuntime();
+    if (force_interp) {
+        if (had_prev)
+            setenv("QJS_BASELINE_JIT", saved_jit, 1);
+        else
+            unsetenv("QJS_BASELINE_JIT");
+    }
+    if (!rt)
+        return 1;
+    JSContext *ctx = JS_NewContext(rt);
+    if (!ctx) {
+        JS_FreeRuntime(rt);
+        return 1;
+    }
+    const char *src =
+        "(function() {\n"
+        "  /* 1. OP_array_from(0..4) + inlined empty array + recycling */\n"
+        "  function mkEmpty() { return []; }\n"
+        "  function packArrays(i) {\n"
+        "    const a0 = [];\n"
+        "    const a1 = [i];\n"
+        "    const a2 = [i, 's' + (i & 3)];\n"
+        "    const a3 = [i, i + 1, i + 2];\n"
+        "    const a4 = [i, i + 1, { v: i }, mkEmpty()];\n"
+        "    return a0.length + a1[0] + a2[1].length + a3[2] + a4[2].v + a4[3].length;\n"
+        "  }\n"
+        "  /* 2. Pre-sized OP_object {} (Zod generateFastpass + z.record + early return) */\n"
+        "  function buildFastObj(inp, early) {\n"
+        "    const res = {};\n"
+        "    if (early) return res;\n"
+        "    res.a = inp.a;\n"
+        "    res.b = inp.b;\n"
+        "    res.c = inp.c;\n"
+        "    res.d = inp.d;\n"
+        "    res.e = inp.e;\n"
+        "    res.f = inp.f;\n"
+        "    return res;\n"
+        "  }\n"
+        "  function buildRecord(keys, vals) {\n"
+        "    const payload = { value: null, issues: [] };\n"
+        "    payload.value = {};\n"
+        "    for (let i = 0; i < keys.length; i++) {\n"
+        "      payload.value[keys[i]] = vals[i];\n"
+        "    }\n"
+        "    return payload;\n"
+        "  }\n"
+        "  /* 3. OP_in fast stub: own hit, unset miss, proto hit, late proto mutation, delete, numeric, Proxy */\n"
+        "  function checkIn(o) {\n"
+        "    let bits = 0;\n"
+        "    if ('a' in o) bits |= 1;\n"
+        "    if ('missing_u71' in o) bits |= 2;\n"
+        "    if ('toString' in o) bits |= 4;\n"
+        "    if ('late_u71' in o) bits |= 8;\n"
+        "    if ('0' in o) bits |= 16;\n"
+        "    return bits;\n"
+        "  }\n"
+        "  /* 4. OP_close_loc fast skip: mixed uncaptured & captured loop lexical let */\n"
+        "  function closeLocMix(arr) {\n"
+        "    const fns = [];\n"
+        "    let sum = 0;\n"
+        "    for (const v of arr) {\n"
+        "      let x = v * 2 + 1;\n"
+        "      if ((v & 7) === 0) {\n"
+        "        fns.push(() => x);\n"
+        "      }\n"
+        "      sum += x;\n"
+        "    }\n"
+        "    for (let i = 0; i < fns.length; i++) sum += fns[i]();\n"
+        "    return sum;\n"
+        "  }\n"
+        "  let acc = 0;\n"
+        "  const recKeys = ['k_env', 'k_region', 'k_tier', 'k_owner', 'k_ver'];\n"
+        "  const numArr = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 14, 16];\n"
+        "  const sample = { a: 1, b: 2, c: 3, d: 4, e: 5, f: 6 };\n"
+        "  for (let i = 0; i < 160; i++) {\n"
+        "    acc = (acc + packArrays(i)) | 0;\n"
+        "    const fo = buildFastObj(sample, (i & 15) === 0);\n"
+        "    acc = (acc + (fo.f || 0)) | 0;\n"
+        "    const rec = buildRecord(recKeys, [i, 'us', true, 'ops', i + 1]);\n"
+        "    acc = (acc + rec.value.k_env + rec.issues.length) | 0;\n"
+        "    acc = (acc + checkIn(sample)) | 0;\n"
+        "    acc = (acc + closeLocMix(numArr)) | 0;\n"
+        "  }\n"
+        "  /* Late prototype mutation must invalidate TJIT_ISTR_SLOT_UNSET */\n"
+        "  const beforeLate = checkIn(sample);\n"
+        "  Object.prototype.late_u71 = 99;\n"
+        "  const afterLate = checkIn(sample);\n"
+        "  delete Object.prototype.late_u71;\n"
+        "  const afterDelProto = checkIn(sample);\n"
+        "  /* Own property delete + numeric key + Proxy has trap */\n"
+        "  const mut = { a: 1, '0': 7 };\n"
+        "  const bMut0 = checkIn(mut);\n"
+        "  delete mut.a;\n"
+        "  const bMut1 = checkIn(mut);\n"
+        "  let proxyHits = 0;\n"
+        "  const prx = new Proxy({ a: 1 }, { has(t, k) { proxyHits++; return k === 'missing_u71' || (k in t); } });\n"
+        "  const bPrx = checkIn(prx);\n"
+        "  return [acc, beforeLate, afterLate, afterDelProto, bMut0, bMut1, bPrx, proxyHits].join('|');\n"
+        "})();";
+
+    JSValue v = JS_Eval(ctx, src, strlen(src), "u71_zod_hono.js", JS_EVAL_TYPE_GLOBAL);
+    int bad = 0;
+    if (JS_IsException(v)) {
+        JSValue exc = JS_GetException(ctx);
+        const char *es = JS_ToCString(ctx, exc);
+        fprintf(stderr, "U71 exception (interp=%d): %s\n", force_interp, es ? es : "?");
+        if (es)
+            JS_FreeCString(ctx, es);
+        JS_FreeValue(ctx, exc);
+        bad = 1;
+    } else {
+        const char *s = JS_ToCString(ctx, v);
+        if (!s) {
+            bad = 1;
+        } else {
+            snprintf(out_buf, out_cap, "%s", s);
+            JS_FreeCString(ctx, s);
+        }
+    }
+    JS_FreeValue(ctx, v);
+    /* Second context on same runtime exercises arr_pool_ctx / arr_pool_ash switch */
+    JSContext *ctx2 = JS_NewContext(rt);
+    if (ctx2) {
+        const char *src2 =
+            "(function(){ let s=0; for(let i=0;i<60;i++){ const a=[i,i+1]; s+=a[1]; } return s; })()";
+        JSValue v2 = JS_Eval(ctx2, src2, strlen(src2), "u71_ctx2.js", JS_EVAL_TYPE_GLOBAL);
+        int32_t s2 = 0;
+        if (JS_IsException(v2)) {
+            JSValue e2 = JS_GetException(ctx2);
+            JS_FreeValue(ctx2, e2);
+            bad = 1;
+        } else if (JS_ToInt32(ctx2, &s2, v2) != 0 || s2 != 1830) {
+            bad = 1;
+        }
+        JS_FreeValue(ctx2, v2);
+        JS_FreeContext(ctx2);
+    }
+    JS_FreeContext(ctx);
+    JS_RunGC(rt);
+    JSMemoryUsage mu;
+    JS_ComputeMemoryUsage(rt, &mu);
+    if (mu.obj_count != 2) {
+        fprintf(stderr,
+                "U71 leak detected (interp=%d): obj_count=%lld, str_count=%lld, shape_count=%lld\n",
+                force_interp, (long long)mu.obj_count, (long long)mu.str_count,
+                (long long)mu.shape_count);
+        bad = 1;
+    }
+    JS_FreeRuntime(rt);
+    return bad ? 1 : 0;
+}
+
+static int test_u71_zod_hono_array_objlit_in_closeloc_parity(void)
+{
+    char jit_out[256], ref_out[256];
+    jit_out[0] = '\0';
+    ref_out[0] = '\0';
+    CHECK(run_u71_on_runtime(0, jit_out, sizeof(jit_out)) == 0, "U71 JIT run failed");
+    CHECK(run_u71_on_runtime(1, ref_out, sizeof(ref_out)) == 0, "U71 Tier-0 ref run failed");
+    if (strcmp(jit_out, ref_out) != 0) {
+        fprintf(stderr, "U71 mismatch: jit='%s' ref='%s'\n", jit_out, ref_out);
+        return 1;
+    }
+    return 0;
+}
+
 int main(void)
 {
     if (test_u1_tier_up_and_call_ic() != 0)
@@ -6731,6 +6908,9 @@ int main(void)
     if (test_u70_fast_fmod_and_date_ieee754_parity() != 0)
         return 1;
     printf("U70 fast fmod & Date IEEE-754 bit-exact parity: PASS\n");
+    if (test_u71_zod_hono_array_objlit_in_closeloc_parity() != 0)
+        return 1;
+    printf("U71 array_from_small + pre-sized {} + in_fast_stub + close_loc parity: PASS\n");
     printf("TJIT_UNIT_PASS\n");
     test_inlined_zero_slot_throw_catch_args();
     return 0;

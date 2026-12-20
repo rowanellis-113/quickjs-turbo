@@ -1840,6 +1840,7 @@ static __maybe_unused int tjit_asm_new_array(TJitState *st, JSValue *call_argv, 
             js_free_rt(rt, oldp);
         }
         jrt->arr_pool_ctx = ctx;
+        jrt->arr_pool_ash = NULL;
     }
 
     JSObject *p = NULL;

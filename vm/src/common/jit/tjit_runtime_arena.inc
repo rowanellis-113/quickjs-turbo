@@ -1072,6 +1072,7 @@ static void tjit_flush_pools(JSRuntime *rt)
         js_free_rt(rt, p);
     }
     jrt->arr_pool_ctx = NULL;
+    jrt->arr_pool_ash = NULL;
     for (uint32_t ci = 0; ci < TJIT_CORO_INST_CACHE_SIZE; ci++) {
         if (jrt->coro_inst_cache[ci].ish) {
             js_free_shape(rt, (JSShape *)jrt->coro_inst_cache[ci].ish);
@@ -4168,6 +4169,7 @@ static inline JSValue tjit_alloc_std_fast_array(JSContext *ctx, int32_t init_len
                 js_free_rt(rt, oldp);
             }
             jrt->arr_pool_ctx = ctx;
+            jrt->arr_pool_ash = NULL;
         }
         if (likely(
                 jrt->arr_pool_n > 0 &&
