@@ -2443,8 +2443,13 @@ static int test_android_armv8_pagesize_wx_and_x18_canary(void)
     }
 #endif
 
+#ifdef TJIT_DARWIN_MAP_JIT
+    uintptr_t rx_lo = (uintptr_t)(arena.arena_res_base ? arena.arena_res_base : arena.chunks->base);
+    uintptr_t rx_hi = rx_lo + (arena.arena_res_base ? arena.arena_res_size : arena.chunks->size);
+#else
     uintptr_t rx_lo = (uintptr_t)arena.chunks->base;
     uintptr_t rx_hi = rx_lo + arena.chunks->rx_end;
+#endif
     int rwx_all = -1, rw_in_rx = -1, rx_in_rx = -1;
     CHECK(inspect_proc_maps(rx_lo, rx_hi, &rwx_all, &rw_in_rx, &rx_in_rx) == 0,
           "Suite 11 /proc/self/maps failed");
@@ -2461,6 +2466,12 @@ static int test_android_armv8_pagesize_wx_and_x18_canary(void)
 #endif
     }
     tjit_arena_free_all(&arena);
+#ifdef TJIT_DARWIN_MAP_JIT
+    CHECK(inspect_proc_maps(rx_lo, rx_hi, &rwx_all, &rw_in_rx, &rx_in_rx) == 0,
+          "Suite 11 teardown maps failed");
+    CHECK(rwx_all == 0 && rw_in_rx == 0 && rx_in_rx == 0,
+          "Suite 11 MAP_JIT reservation completely unmapped");
+#endif
     return 0;
 }
 
@@ -2515,6 +2526,14 @@ static int test_tier2_arr_push_64bit_tag_signext(void)
 
 int main(void)
 {
+    /* Run standalone W^X memory-map audit suites BEFORE jrt or the process-global
+     * RJIT arena allocate any MAP_JIT reservation so Mach VM audits see zero
+     * unrelated MAP_JIT regions outside the audited arena. */
+    if (test_wx_arena_and_reloc_bounds() != 0)
+        return 1;
+    if (test_android_armv8_pagesize_wx_and_x18_canary() != 0)
+        return 1;
+
     TJitRuntime jrt;
     memset(&jrt, 0, sizeof(jrt));
     jrt.max_bytes = 4u * 1024u * 1024u;
@@ -2528,8 +2547,6 @@ int main(void)
     if (test_aapcs64_callee_saved_and_sp(&jrt) != 0)
         return 1;
     if (test_quickjs_jsvalue_interop(&jrt) != 0)
-        return 1;
-    if (test_wx_arena_and_reloc_bounds() != 0)
         return 1;
     if (test_phase3_native_ic_trampolines(&jrt) != 0)
         return 1;
@@ -2552,8 +2569,6 @@ int main(void)
     if (test_neon_teddy_dual_nibble_multi_pattern_scan(&jrt) != 0)
         return 1;
     if (test_zero_bt_gpr_stp_capture_commit(&jrt) != 0)
-        return 1;
-    if (test_android_armv8_pagesize_wx_and_x18_canary() != 0)
         return 1;
     if (test_tier2_arr_push_64bit_tag_signext() != 0)
         return 1;
