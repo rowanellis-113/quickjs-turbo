@@ -28,7 +28,6 @@ static __maybe_unused int tjit_slow_interrupt(TJitState *st)
     return 0;
 }
 
-
 static inline JSValue tjit_compact_bigint(JSContext *ctx, JSBigInt *r)
 {
     if (likely(r->len > 1))
@@ -63,30 +62,41 @@ static inline void tjit_bi_load_u256_ext(const JSBigInt *p, uint64_t *w)
     w[4] = (uint64_t)(n > 8u ? p->tab[8] : ext) | ((uint64_t)ext << 32);
 }
 
-static inline uint32_t tjit_bi_addsub_5w_len(const uint64_t a[5], const uint64_t b[5], int is_sub, uint64_t s[5])
+static inline uint32_t tjit_bi_addsub_5w_len(const uint64_t a[5], const uint64_t b[5], int is_sub,
+                                             uint64_t s[5])
 {
     if (!is_sub) {
         uint64_t r0 = a[0] + b[0], c0 = (r0 < a[0]);
         uint64_t u1 = a[1] + b[1], r1 = u1 + c0, c1 = (u1 < a[1]) | (r1 < u1);
         uint64_t u2 = a[2] + b[2], r2 = u2 + c1, c2 = (u2 < a[2]) | (r2 < u2);
         uint64_t u3 = a[3] + b[3], r3 = u3 + c2, c3 = (u3 < a[3]) | (r3 < u3);
-        s[0] = r0; s[1] = r1; s[2] = r2; s[3] = r3; s[4] = a[4] + b[4] + c3;
+        s[0] = r0;
+        s[1] = r1;
+        s[2] = r2;
+        s[3] = r3;
+        s[4] = a[4] + b[4] + c3;
     } else {
         uint64_t r0 = a[0] - b[0], bw0 = (a[0] < b[0]);
         uint64_t u1 = a[1] - b[1], r1 = u1 - bw0, bw1 = (a[1] < b[1]) | (u1 < bw0);
         uint64_t u2 = a[2] - b[2], r2 = u2 - bw1, bw2 = (a[2] < b[2]) | (u2 < bw1);
         uint64_t u3 = a[3] - b[3], r3 = u3 - bw2, bw3 = (a[3] < b[3]) | (u3 < bw2);
-        s[0] = r0; s[1] = r1; s[2] = r2; s[3] = r3; s[4] = a[4] - b[4] - bw3;
+        s[0] = r0;
+        s[1] = r1;
+        s[2] = r2;
+        s[3] = r3;
+        s[4] = a[4] - b[4] - bw3;
     }
     if ((s[4] >> 63) == 0u) {
         uint32_t nw = 5u;
-        while (nw > 1u && s[nw - 1u] == 0u) nw--;
+        while (nw > 1u && s[nw - 1u] == 0u)
+            nw--;
         uint64_t top = s[nw - 1u];
         return (top >> 32) ? (nw * 2u + (uint32_t)(top >> 63))
                            : (nw * 2u - 1u + (uint32_t)((uint32_t)top >> 31));
     } else {
         uint32_t nw = 5u;
-        while (nw > 1u && s[nw - 1u] == UINT64_MAX) nw--;
+        while (nw > 1u && s[nw - 1u] == UINT64_MAX)
+            nw--;
         uint64_t top = s[nw - 1u];
         return ((uint32_t)(top >> 32) != UINT32_MAX)
                    ? (nw * 2u + ((top >> 63) == 0u ? 1u : 0u))
@@ -95,7 +105,8 @@ static inline uint32_t tjit_bi_addsub_5w_len(const uint64_t a[5], const uint64_t
 }
 
 /* Returns: 1 = handled (result at sp[-2]), -1 = OOM exception, 0 = not BigInt pair */
-static __maybe_unused __attribute__((hot)) int tjit_bigint_add_sub_fast(JSContext *ctx, JSValue *sp, JSValue op1, JSValue op2, int is_sub)
+static __maybe_unused __attribute__((hot)) int
+tjit_bigint_add_sub_fast(JSContext *ctx, JSValue *sp, JSValue op1, JSValue op2, int is_sub)
 {
     int t1 = JS_VALUE_GET_TAG(op1), t2 = JS_VALUE_GET_TAG(op2);
     if (t1 == JS_TAG_BIG_INT && t2 == JS_TAG_BIG_INT) {
@@ -104,12 +115,14 @@ static __maybe_unused __attribute__((hot)) int tjit_bigint_add_sub_fast(JSContex
         if (likely(p1->len <= 9 && p2->len <= 9)) {
             uint64_t a[5], b[5], s[5];
             if (likely(p1->len == 8 && (p1->tab[7] >> 31) == 0)) {
-                memcpy(a, p1->tab, 32); a[4] = 0;
+                memcpy(a, p1->tab, 32);
+                a[4] = 0;
             } else {
                 tjit_bi_load_u256_ext(p1, a);
             }
             if (likely(p2->len == 8 && (p2->tab[7] >> 31) == 0)) {
-                memcpy(b, p2->tab, 32); b[4] = 0;
+                memcpy(b, p2->tab, 32);
+                b[4] = 0;
             } else {
                 tjit_bi_load_u256_ext(p2, b);
             }
@@ -136,8 +149,11 @@ static __maybe_unused __attribute__((hot)) int tjit_bigint_add_sub_fast(JSContex
             JSBigInt *res = qjs_bigint_alloc_fast(ctx, (int)l);
             tjit_release_bi(rt, p1);
             tjit_release_bi(rt, p2);
-            if (unlikely(!res))
-                { sp[-2] = JS_UNDEFINED; sp[-1] = JS_UNDEFINED; return -1; }
+            if (unlikely(!res)) {
+                sp[-2] = JS_UNDEFINED;
+                sp[-1] = JS_UNDEFINED;
+                return -1;
+            }
             qjs_bigint_store_u64_pos(res->tab, s, l);
             sp[-2] = JS_MKPTR(JS_TAG_BIG_INT, res);
             return 1;
@@ -145,8 +161,11 @@ static __maybe_unused __attribute__((hot)) int tjit_bigint_add_sub_fast(JSContex
         JSBigInt *res = js_bigint_add(ctx, p1, p2, is_sub);
         tjit_release_bi(ctx->rt, p1);
         tjit_release_bi(ctx->rt, p2);
-        if (unlikely(!res))
-            { sp[-2] = JS_UNDEFINED; sp[-1] = JS_UNDEFINED; return -1; }
+        if (unlikely(!res)) {
+            sp[-2] = JS_UNDEFINED;
+            sp[-1] = JS_UNDEFINED;
+            return -1;
+        }
         sp[-2] = tjit_compact_bigint(ctx, res);
         return 1;
     }
@@ -164,9 +183,17 @@ static __maybe_unused __attribute__((hot)) int tjit_bigint_add_sub_fast(JSContex
             uint64_t sv64 = (uint64_t)(int64_t)sv;
             if (t1 == JS_TAG_BIG_INT) {
                 tjit_bi_load_u256_ext(bp, a);
-                b[0] = sv64; b[1] = sext; b[2] = sext; b[3] = sext; b[4] = sext;
+                b[0] = sv64;
+                b[1] = sext;
+                b[2] = sext;
+                b[3] = sext;
+                b[4] = sext;
             } else {
-                a[0] = sv64; a[1] = sext; a[2] = sext; a[3] = sext; a[4] = sext;
+                a[0] = sv64;
+                a[1] = sext;
+                a[2] = sext;
+                a[3] = sext;
+                a[4] = sext;
                 tjit_bi_load_u256_ext(bp, b);
             }
             uint32_t l = tjit_bi_addsub_5w_len(a, b, is_sub, s);
@@ -183,8 +210,11 @@ static __maybe_unused __attribute__((hot)) int tjit_bigint_add_sub_fast(JSContex
             }
             JSBigInt *res = qjs_bigint_alloc_fast(ctx, (int)l);
             tjit_release_bi(rt, bp);
-            if (unlikely(!res))
-                { sp[-2] = JS_UNDEFINED; sp[-1] = JS_UNDEFINED; return -1; }
+            if (unlikely(!res)) {
+                sp[-2] = JS_UNDEFINED;
+                sp[-1] = JS_UNDEFINED;
+                return -1;
+            }
             qjs_bigint_store_u64_pos(res->tab, s, l);
             sp[-2] = JS_MKPTR(JS_TAG_BIG_INT, res);
             return 1;
@@ -194,8 +224,11 @@ static __maybe_unused __attribute__((hot)) int tjit_bigint_add_sub_fast(JSContex
         JSBigInt *res = (t1 == JS_TAG_BIG_INT) ? js_bigint_add(ctx, bp, sp_bi, is_sub)
                                                : js_bigint_add(ctx, sp_bi, bp, is_sub);
         tjit_release_bi(ctx->rt, bp);
-        if (unlikely(!res))
-            { sp[-2] = JS_UNDEFINED; sp[-1] = JS_UNDEFINED; return -1; }
+        if (unlikely(!res)) {
+            sp[-2] = JS_UNDEFINED;
+            sp[-1] = JS_UNDEFINED;
+            return -1;
+        }
         sp[-2] = tjit_compact_bigint(ctx, res);
         return 1;
     }
@@ -208,8 +241,11 @@ static __maybe_unused __attribute__((hot)) int tjit_bigint_add_sub_fast(JSContex
             return 1;
         }
         JSBigInt *r = qjs_bigint_alloc_fast(ctx, 2);
-        if (unlikely(!r))
-            { sp[-2] = JS_UNDEFINED; sp[-1] = JS_UNDEFINED; return -1; }
+        if (unlikely(!r)) {
+            sp[-2] = JS_UNDEFINED;
+            sp[-1] = JS_UNDEFINED;
+            return -1;
+        }
         r->tab[0] = (js_limb_t)(uint64_t)v;
         r->tab[1] = (js_limb_t)((uint64_t)v >> 32);
         sp[-2] = JS_MKPTR(JS_TAG_BIG_INT, r);
@@ -220,7 +256,8 @@ static __maybe_unused __attribute__((hot)) int tjit_bigint_add_sub_fast(JSContex
 
 #if defined(__SIZEOF_INT128__)
 /* Compute |a| * |b| into r[0..7] (512-bit unsigned) for na <= 8, nb <= 8; returns 1 on success, 0 on -2^255 edge */
-static __maybe_unused __attribute__((hot, always_inline)) inline int tjit_bi_mul_u256_words(const JSBigInt *a, const JSBigInt *b, uint64_t *r, int *out_neg)
+static __maybe_unused __attribute__((hot, always_inline)) inline int
+tjit_bi_mul_u256_words(const JSBigInt *a, const JSBigInt *b, uint64_t *r, int *out_neg)
 {
     uint32_t na = (uint32_t)a->len, nb = (uint32_t)b->len;
     int a_neg = (int)(a->tab[na - 1u] >> 31);
@@ -229,19 +266,27 @@ static __maybe_unused __attribute__((hot, always_inline)) inline int tjit_bi_mul
     if (likely((na == 8u || na == 9u) && !a_neg)) {
         uint64_t aw[4];
         memcpy(aw, a->tab, 32);
-        a0 = aw[0]; a1 = aw[1]; a2 = aw[2]; a3 = aw[3];
+        a0 = aw[0];
+        a1 = aw[1];
+        a2 = aw[2];
+        a3 = aw[3];
     } else {
         uint32_t aext = a_neg ? UINT32_MAX : 0u;
         a0 = (uint64_t)a->tab[0] | ((uint64_t)(na > 1u ? a->tab[1] : aext) << 32);
-        a1 = (uint64_t)(na > 2u ? a->tab[2] : aext) | ((uint64_t)(na > 3u ? a->tab[3] : aext) << 32);
-        a2 = (uint64_t)(na > 4u ? a->tab[4] : aext) | ((uint64_t)(na > 5u ? a->tab[5] : aext) << 32);
-        a3 = (uint64_t)(na > 6u ? a->tab[6] : aext) | ((uint64_t)(na > 7u ? a->tab[7] : aext) << 32);
+        a1 =
+            (uint64_t)(na > 2u ? a->tab[2] : aext) | ((uint64_t)(na > 3u ? a->tab[3] : aext) << 32);
+        a2 =
+            (uint64_t)(na > 4u ? a->tab[4] : aext) | ((uint64_t)(na > 5u ? a->tab[5] : aext) << 32);
+        a3 =
+            (uint64_t)(na > 6u ? a->tab[6] : aext) | ((uint64_t)(na > 7u ? a->tab[7] : aext) << 32);
     }
     if (a_neg) {
         a0 = ~a0 + 1u;
         uint64_t c = (a0 == 0u);
-        a1 = ~a1 + c; c &= (a1 == 0u);
-        a2 = ~a2 + c; c &= (a2 == 0u);
+        a1 = ~a1 + c;
+        c &= (a1 == 0u);
+        a2 = ~a2 + c;
+        c &= (a2 == 0u);
         a3 = ~a3 + c;
         if (unlikely(c && a3 == 0u))
             return 0;
@@ -270,13 +315,20 @@ static __maybe_unused __attribute__((hot, always_inline)) inline int tjit_bi_mul
         x3 = (x3 << 1) | (x2 >> 63);
         x2 = (x2 << 1) | (x1 >> 63);
         x1 = x1 << 1;
-        t = (__uint128_t)a0 * a0; r[0] = (uint64_t)t;
-        t = (__uint128_t)x1 + (uint64_t)(t >> 64); r[1] = (uint64_t)t;
-        t = (__uint128_t)a1 * a1 + x2 + (uint64_t)(t >> 64); r[2] = (uint64_t)t;
-        t = (__uint128_t)x3 + (uint64_t)(t >> 64); r[3] = (uint64_t)t;
-        t = (__uint128_t)a2 * a2 + x4 + (uint64_t)(t >> 64); r[4] = (uint64_t)t;
-        t = (__uint128_t)x5 + (uint64_t)(t >> 64); r[5] = (uint64_t)t;
-        t = (__uint128_t)a3 * a3 + x6 + (uint64_t)(t >> 64); r[6] = (uint64_t)t;
+        t = (__uint128_t)a0 * a0;
+        r[0] = (uint64_t)t;
+        t = (__uint128_t)x1 + (uint64_t)(t >> 64);
+        r[1] = (uint64_t)t;
+        t = (__uint128_t)a1 * a1 + x2 + (uint64_t)(t >> 64);
+        r[2] = (uint64_t)t;
+        t = (__uint128_t)x3 + (uint64_t)(t >> 64);
+        r[3] = (uint64_t)t;
+        t = (__uint128_t)a2 * a2 + x4 + (uint64_t)(t >> 64);
+        r[4] = (uint64_t)t;
+        t = (__uint128_t)x5 + (uint64_t)(t >> 64);
+        r[5] = (uint64_t)t;
+        t = (__uint128_t)a3 * a3 + x6 + (uint64_t)(t >> 64);
+        r[6] = (uint64_t)t;
         r[7] = x7 + (uint64_t)(t >> 64);
         return 1;
     }
@@ -284,48 +336,74 @@ static __maybe_unused __attribute__((hot, always_inline)) inline int tjit_bi_mul
     if (likely((nb == 8u || nb == 9u) && !b_neg)) {
         uint64_t bw[4];
         memcpy(bw, b->tab, 32);
-        b0 = bw[0]; b1 = bw[1]; b2 = bw[2]; b3 = bw[3];
+        b0 = bw[0];
+        b1 = bw[1];
+        b2 = bw[2];
+        b3 = bw[3];
     } else {
         uint32_t bext = b_neg ? UINT32_MAX : 0u;
         b0 = (uint64_t)b->tab[0] | ((uint64_t)(nb > 1u ? b->tab[1] : bext) << 32);
-        b1 = (uint64_t)(nb > 2u ? b->tab[2] : bext) | ((uint64_t)(nb > 3u ? b->tab[3] : bext) << 32);
-        b2 = (uint64_t)(nb > 4u ? b->tab[4] : bext) | ((uint64_t)(nb > 5u ? b->tab[5] : bext) << 32);
-        b3 = (uint64_t)(nb > 6u ? b->tab[6] : bext) | ((uint64_t)(nb > 7u ? b->tab[7] : bext) << 32);
+        b1 =
+            (uint64_t)(nb > 2u ? b->tab[2] : bext) | ((uint64_t)(nb > 3u ? b->tab[3] : bext) << 32);
+        b2 =
+            (uint64_t)(nb > 4u ? b->tab[4] : bext) | ((uint64_t)(nb > 5u ? b->tab[5] : bext) << 32);
+        b3 =
+            (uint64_t)(nb > 6u ? b->tab[6] : bext) | ((uint64_t)(nb > 7u ? b->tab[7] : bext) << 32);
     }
     if (b_neg) {
         b0 = ~b0 + 1u;
         uint64_t c = (b0 == 0u);
-        b1 = ~b1 + c; c &= (b1 == 0u);
-        b2 = ~b2 + c; c &= (b2 == 0u);
+        b1 = ~b1 + c;
+        c &= (b1 == 0u);
+        b2 = ~b2 + c;
+        c &= (b2 == 0u);
         b3 = ~b3 + c;
         if (unlikely(c && b3 == 0u))
             return 0;
     }
-    __uint128_t t = (__uint128_t)a0 * b0; r[0] = (uint64_t)t;
-    t = (__uint128_t)a0 * b1 + (uint64_t)(t >> 64); r[1] = (uint64_t)t;
-    t = (__uint128_t)a0 * b2 + (uint64_t)(t >> 64); r[2] = (uint64_t)t;
-    t = (__uint128_t)a0 * b3 + (uint64_t)(t >> 64); r[3] = (uint64_t)t;
+    __uint128_t t = (__uint128_t)a0 * b0;
+    r[0] = (uint64_t)t;
+    t = (__uint128_t)a0 * b1 + (uint64_t)(t >> 64);
+    r[1] = (uint64_t)t;
+    t = (__uint128_t)a0 * b2 + (uint64_t)(t >> 64);
+    r[2] = (uint64_t)t;
+    t = (__uint128_t)a0 * b3 + (uint64_t)(t >> 64);
+    r[3] = (uint64_t)t;
     r[4] = (uint64_t)(t >> 64);
-    t = (__uint128_t)a1 * b0 + r[1]; r[1] = (uint64_t)t;
-    t = (__uint128_t)a1 * b1 + r[2] + (uint64_t)(t >> 64); r[2] = (uint64_t)t;
-    t = (__uint128_t)a1 * b2 + r[3] + (uint64_t)(t >> 64); r[3] = (uint64_t)t;
-    t = (__uint128_t)a1 * b3 + r[4] + (uint64_t)(t >> 64); r[4] = (uint64_t)t;
+    t = (__uint128_t)a1 * b0 + r[1];
+    r[1] = (uint64_t)t;
+    t = (__uint128_t)a1 * b1 + r[2] + (uint64_t)(t >> 64);
+    r[2] = (uint64_t)t;
+    t = (__uint128_t)a1 * b2 + r[3] + (uint64_t)(t >> 64);
+    r[3] = (uint64_t)t;
+    t = (__uint128_t)a1 * b3 + r[4] + (uint64_t)(t >> 64);
+    r[4] = (uint64_t)t;
     r[5] = (uint64_t)(t >> 64);
-    t = (__uint128_t)a2 * b0 + r[2]; r[2] = (uint64_t)t;
-    t = (__uint128_t)a2 * b1 + r[3] + (uint64_t)(t >> 64); r[3] = (uint64_t)t;
-    t = (__uint128_t)a2 * b2 + r[4] + (uint64_t)(t >> 64); r[4] = (uint64_t)t;
-    t = (__uint128_t)a2 * b3 + r[5] + (uint64_t)(t >> 64); r[5] = (uint64_t)t;
+    t = (__uint128_t)a2 * b0 + r[2];
+    r[2] = (uint64_t)t;
+    t = (__uint128_t)a2 * b1 + r[3] + (uint64_t)(t >> 64);
+    r[3] = (uint64_t)t;
+    t = (__uint128_t)a2 * b2 + r[4] + (uint64_t)(t >> 64);
+    r[4] = (uint64_t)t;
+    t = (__uint128_t)a2 * b3 + r[5] + (uint64_t)(t >> 64);
+    r[5] = (uint64_t)t;
     r[6] = (uint64_t)(t >> 64);
-    t = (__uint128_t)a3 * b0 + r[3]; r[3] = (uint64_t)t;
-    t = (__uint128_t)a3 * b1 + r[4] + (uint64_t)(t >> 64); r[4] = (uint64_t)t;
-    t = (__uint128_t)a3 * b2 + r[5] + (uint64_t)(t >> 64); r[5] = (uint64_t)t;
-    t = (__uint128_t)a3 * b3 + r[6] + (uint64_t)(t >> 64); r[6] = (uint64_t)t;
+    t = (__uint128_t)a3 * b0 + r[3];
+    r[3] = (uint64_t)t;
+    t = (__uint128_t)a3 * b1 + r[4] + (uint64_t)(t >> 64);
+    r[4] = (uint64_t)t;
+    t = (__uint128_t)a3 * b2 + r[5] + (uint64_t)(t >> 64);
+    r[5] = (uint64_t)t;
+    t = (__uint128_t)a3 * b3 + r[6] + (uint64_t)(t >> 64);
+    r[6] = (uint64_t)t;
     r[7] = (uint64_t)(t >> 64);
     return 1;
 }
 #endif
 
-static inline __attribute__((always_inline)) void tjit_bi_copy_u64_limbs(js_limb_t *dst, const uint64_t *rw, uint32_t l)
+static inline
+    __attribute__((always_inline)) void tjit_bi_copy_u64_limbs(js_limb_t *dst, const uint64_t *rw,
+                                                               uint32_t l)
 {
     if (likely(l == 16u)) {
         memcpy(dst, rw, 64u);
@@ -349,15 +427,18 @@ static inline __attribute__((always_inline)) void tjit_bi_copy_u64_limbs(js_limb
     }
 }
 
-static __maybe_unused __attribute__((hot)) int tjit_bigint_mul_fast_op(JSContext *ctx, JSValue *sp, JSValue op1, JSValue op2)
+static __maybe_unused __attribute__((hot)) int tjit_bigint_mul_fast_op(JSContext *ctx, JSValue *sp,
+                                                                       JSValue op1, JSValue op2)
 {
     int t1 = JS_VALUE_GET_TAG(op1), t2 = JS_VALUE_GET_TAG(op2);
     if (t1 == JS_TAG_BIG_INT && t2 == JS_TAG_BIG_INT) {
         JSBigInt *p1 = (JSBigInt *)JS_VALUE_GET_PTR(op1);
         JSBigInt *p2 = (JSBigInt *)JS_VALUE_GET_PTR(op2);
 #if defined(__SIZEOF_INT128__)
-        if (likely((p1->len <= 8 || (p1->len == 9 && (p1->tab[8] == 0u || p1->tab[8] == UINT32_MAX))) &&
-                   (p2->len <= 8 || (p2->len == 9 && (p2->tab[8] == 0u || p2->tab[8] == UINT32_MAX))))) {
+        if (likely((p1->len <= 8 ||
+                    (p1->len == 9 && (p1->tab[8] == 0u || p1->tab[8] == UINT32_MAX))) &&
+                   (p2->len <= 8 ||
+                    (p2->len == 9 && (p2->tab[8] == 0u || p2->tab[8] == UINT32_MAX))))) {
             uint64_t rw[9];
             rw[8] = 0;
             int prod_neg = 0;
@@ -373,7 +454,8 @@ static __maybe_unused __attribute__((hot)) int tjit_bigint_mul_fast_op(JSContext
                         bw = (v | bw) != 0u ? 1u : 0u;
                     }
                     uint32_t nw = 9u;
-                    while (nw > 1u && rw[nw - 1u] == UINT64_MAX) nw--;
+                    while (nw > 1u && rw[nw - 1u] == UINT64_MAX)
+                        nw--;
                     uint64_t top = rw[nw - 1u];
                     l = ((uint32_t)(top >> 32) != UINT32_MAX)
                             ? (nw * 2u + ((top >> 63) == 0u ? 1u : 0u))
@@ -401,8 +483,11 @@ static __maybe_unused __attribute__((hot)) int tjit_bigint_mul_fast_op(JSContext
                 JSBigInt *res = qjs_bigint_alloc_fast(ctx, (int)l);
                 tjit_release_bi(rt, p1);
                 tjit_release_bi(rt, p2);
-                if (unlikely(!res))
-                    { sp[-2] = JS_UNDEFINED; sp[-1] = JS_UNDEFINED; return -1; }
+                if (unlikely(!res)) {
+                    sp[-2] = JS_UNDEFINED;
+                    sp[-1] = JS_UNDEFINED;
+                    return -1;
+                }
                 tjit_bi_copy_u64_limbs(res->tab, rw, l);
                 sp[-2] = JS_MKPTR(JS_TAG_BIG_INT, res);
                 return 1;
@@ -414,8 +499,11 @@ static __maybe_unused __attribute__((hot)) int tjit_bigint_mul_fast_op(JSContext
             r = js_bigint_mul(ctx, p1, p2);
         tjit_release_bi(ctx->rt, p1);
         tjit_release_bi(ctx->rt, p2);
-        if (unlikely(!r))
-            { sp[-2] = JS_UNDEFINED; sp[-1] = JS_UNDEFINED; return -1; }
+        if (unlikely(!r)) {
+            sp[-2] = JS_UNDEFINED;
+            sp[-1] = JS_UNDEFINED;
+            return -1;
+        }
         sp[-2] = tjit_compact_bigint(ctx, r);
         return 1;
     }
@@ -434,32 +522,42 @@ static __maybe_unused __attribute__((hot)) int tjit_bigint_mul_fast_op(JSContext
             return 1;
         }
 #if defined(__SIZEOF_INT128__)
-        if (likely(bp->len <= 8 || (bp->len == 9 && (bp->tab[8] == 0u || bp->tab[8] == UINT32_MAX)))) {
+        if (likely(bp->len <= 8 ||
+                   (bp->len == 9 && (bp->tab[8] == 0u || bp->tab[8] == UINT32_MAX)))) {
             uint32_t na = (uint32_t)bp->len;
             int a_neg = (int)(bp->tab[na - 1u] >> 31);
             int b_neg = (sv < 0);
             uint64_t um = b_neg ? (uint64_t)(-(int64_t)sv) : (uint64_t)sv;
             uint32_t aext = a_neg ? UINT32_MAX : 0u;
             uint64_t a0 = (uint64_t)bp->tab[0] | ((uint64_t)(na > 1u ? bp->tab[1] : aext) << 32);
-            uint64_t a1 = (uint64_t)(na > 2u ? bp->tab[2] : aext) | ((uint64_t)(na > 3u ? bp->tab[3] : aext) << 32);
-            uint64_t a2 = (uint64_t)(na > 4u ? bp->tab[4] : aext) | ((uint64_t)(na > 5u ? bp->tab[5] : aext) << 32);
-            uint64_t a3 = (uint64_t)(na > 6u ? bp->tab[6] : aext) | ((uint64_t)(na > 7u ? bp->tab[7] : aext) << 32);
+            uint64_t a1 = (uint64_t)(na > 2u ? bp->tab[2] : aext) |
+                          ((uint64_t)(na > 3u ? bp->tab[3] : aext) << 32);
+            uint64_t a2 = (uint64_t)(na > 4u ? bp->tab[4] : aext) |
+                          ((uint64_t)(na > 5u ? bp->tab[5] : aext) << 32);
+            uint64_t a3 = (uint64_t)(na > 6u ? bp->tab[6] : aext) |
+                          ((uint64_t)(na > 7u ? bp->tab[7] : aext) << 32);
             int ok_abs = 1;
             if (a_neg) {
                 a0 = ~a0 + 1u;
                 uint64_t c = (a0 == 0u);
-                a1 = ~a1 + c; c &= (a1 == 0u);
-                a2 = ~a2 + c; c &= (a2 == 0u);
+                a1 = ~a1 + c;
+                c &= (a1 == 0u);
+                a2 = ~a2 + c;
+                c &= (a2 == 0u);
                 a3 = ~a3 + c;
                 if (unlikely(c && a3 == 0u))
                     ok_abs = 0;
             }
             if (likely(ok_abs)) {
                 uint64_t r[6];
-                __uint128_t t = (__uint128_t)a0 * um; r[0] = (uint64_t)t;
-                t = (__uint128_t)a1 * um + (uint64_t)(t >> 64); r[1] = (uint64_t)t;
-                t = (__uint128_t)a2 * um + (uint64_t)(t >> 64); r[2] = (uint64_t)t;
-                t = (__uint128_t)a3 * um + (uint64_t)(t >> 64); r[3] = (uint64_t)t;
+                __uint128_t t = (__uint128_t)a0 * um;
+                r[0] = (uint64_t)t;
+                t = (__uint128_t)a1 * um + (uint64_t)(t >> 64);
+                r[1] = (uint64_t)t;
+                t = (__uint128_t)a2 * um + (uint64_t)(t >> 64);
+                r[2] = (uint64_t)t;
+                t = (__uint128_t)a3 * um + (uint64_t)(t >> 64);
+                r[3] = (uint64_t)t;
                 r[4] = (uint64_t)(t >> 64);
                 r[5] = 0;
                 uint32_t l;
@@ -471,7 +569,8 @@ static __maybe_unused __attribute__((hot)) int tjit_bigint_mul_fast_op(JSContext
                         bw = (v | bw) != 0u ? 1u : 0u;
                     }
                     uint32_t nw = 6u;
-                    while (nw > 1u && r[nw - 1u] == UINT64_MAX) nw--;
+                    while (nw > 1u && r[nw - 1u] == UINT64_MAX)
+                        nw--;
                     uint64_t top = r[nw - 1u];
                     l = ((uint32_t)(top >> 32) != UINT32_MAX)
                             ? (nw * 2u + ((top >> 63) == 0u ? 1u : 0u))
@@ -491,8 +590,11 @@ static __maybe_unused __attribute__((hot)) int tjit_bigint_mul_fast_op(JSContext
                 }
                 JSBigInt *res = qjs_bigint_alloc_fast(ctx, (int)l);
                 tjit_release_bi(ctx->rt, bp);
-                if (unlikely(!res))
-                    { sp[-2] = JS_UNDEFINED; sp[-1] = JS_UNDEFINED; return -1; }
+                if (unlikely(!res)) {
+                    sp[-2] = JS_UNDEFINED;
+                    sp[-1] = JS_UNDEFINED;
+                    return -1;
+                }
                 qjs_bigint_store_u64_pos(res->tab, r, l);
                 sp[-2] = JS_MKPTR(JS_TAG_BIG_INT, res);
                 return 1;
@@ -503,20 +605,27 @@ static __maybe_unused __attribute__((hot)) int tjit_bigint_mul_fast_op(JSContext
         JSBigInt *sp_bi = js_bigint_set_si(&buf, (js_slimb_t)sv);
         JSBigInt *res = js_bigint_mul(ctx, bp, sp_bi);
         tjit_release_bi(ctx->rt, bp);
-        if (unlikely(!res))
-            { sp[-2] = JS_UNDEFINED; sp[-1] = JS_UNDEFINED; return -1; }
+        if (unlikely(!res)) {
+            sp[-2] = JS_UNDEFINED;
+            sp[-1] = JS_UNDEFINED;
+            return -1;
+        }
         sp[-2] = tjit_compact_bigint(ctx, res);
         return 1;
     }
     if (t1 == JS_TAG_SHORT_BIG_INT && t2 == JS_TAG_SHORT_BIG_INT) {
-        int64_t v = (int64_t)JS_VALUE_GET_SHORT_BIG_INT(op1) * (int64_t)JS_VALUE_GET_SHORT_BIG_INT(op2);
+        int64_t v =
+            (int64_t)JS_VALUE_GET_SHORT_BIG_INT(op1) * (int64_t)JS_VALUE_GET_SHORT_BIG_INT(op2);
         if (likely(v >= INT32_MIN && v <= INT32_MAX)) {
             sp[-2] = __JS_NewShortBigInt(ctx, (js_slimb_t)v);
             return 1;
         }
         JSBigInt *r = qjs_bigint_alloc_fast(ctx, 2);
-        if (unlikely(!r))
-            { sp[-2] = JS_UNDEFINED; sp[-1] = JS_UNDEFINED; return -1; }
+        if (unlikely(!r)) {
+            sp[-2] = JS_UNDEFINED;
+            sp[-1] = JS_UNDEFINED;
+            return -1;
+        }
         r->tab[0] = (js_limb_t)(uint64_t)v;
         r->tab[1] = (js_limb_t)((uint64_t)v >> 32);
         sp[-2] = JS_MKPTR(JS_TAG_BIG_INT, r);
@@ -525,7 +634,8 @@ static __maybe_unused __attribute__((hot)) int tjit_bigint_mul_fast_op(JSContext
     return 0;
 }
 
-static __maybe_unused __attribute__((hot)) int tjit_bigint_mod_fast_op(JSContext *ctx, JSValue *sp, JSValue op1, JSValue op2)
+static __maybe_unused __attribute__((hot)) int tjit_bigint_mod_fast_op(JSContext *ctx, JSValue *sp,
+                                                                       JSValue op1, JSValue op2)
 {
     int t1 = JS_VALUE_GET_TAG(op1), t2 = JS_VALUE_GET_TAG(op2);
 #if defined(__SIZEOF_INT128__) || (defined(_MSC_VER) && defined(_M_X64))
@@ -538,8 +648,11 @@ static __maybe_unused __attribute__((hot)) int tjit_bigint_mod_fast_op(JSContext
                                        (int)(bp1->tab[bp1->len - 1] >> 31), b_sign, true, &br)) {
             tjit_release_bi(ctx->rt, bp1);
             tjit_release_bi(ctx->rt, bp2);
-            if (unlikely(!br))
-                { sp[-2] = JS_UNDEFINED; sp[-1] = JS_UNDEFINED; return -1; }
+            if (unlikely(!br)) {
+                sp[-2] = JS_UNDEFINED;
+                sp[-1] = JS_UNDEFINED;
+                return -1;
+            }
             sp[-2] = tjit_compact_bigint(ctx, br);
             return 1;
         }
@@ -623,10 +736,14 @@ static __maybe_unused int tjit_slow_add(TJitState *st)
                 int32_t lidx = -1;
                 int is_red_acc = 0;
                 if (st->var_buf) {
-                    if (nop >= OP_put_loc0 && nop <= OP_put_loc3) lidx = nop - OP_put_loc0;
-                    else if (nop >= OP_set_loc0 && nop <= OP_set_loc3) lidx = nop - OP_set_loc0;
-                    else if ((nop == OP_put_loc8 || nop == OP_set_loc8) && nbc + 1 < bc_end) lidx = nbc[1];
-                    else if ((nop == OP_put_loc || nop == OP_set_loc) && nbc + 2 < bc_end) lidx = get_u16(nbc + 1);
+                    if (nop >= OP_put_loc0 && nop <= OP_put_loc3)
+                        lidx = nop - OP_put_loc0;
+                    else if (nop >= OP_set_loc0 && nop <= OP_set_loc3)
+                        lidx = nop - OP_set_loc0;
+                    else if ((nop == OP_put_loc8 || nop == OP_set_loc8) && nbc + 1 < bc_end)
+                        lidx = nbc[1];
+                    else if ((nop == OP_put_loc || nop == OP_set_loc) && nbc + 2 < bc_end)
+                        lidx = get_u16(nbc + 1);
                 }
                 if (lidx < 0 && nop == OP_return && st->arg_buf && st->argc >= 1 &&
                     ctx->rt->tjit_rt && ctx->rt->tjit_rt->top_reduce_st == (void *)st)
@@ -645,8 +762,10 @@ static __maybe_unused int tjit_slow_add(TJitState *st)
                             return 0;
                         }
                         if (len1 > 0 && nlen <= 262144u) {
-                            size_t req_sz = sizeof(JSString) + ((size_t)nlen << p1->is_wide_char) + 1u - p1->is_wide_char;
-                            if (JS_REF_COUNT(p1) == 2 && !p1->atom_type && p1->kind == JS_STRING_KIND_NORMAL &&
+                            size_t req_sz = sizeof(JSString) + ((size_t)nlen << p1->is_wide_char) +
+                                            1u - p1->is_wide_char;
+                            if (JS_REF_COUNT(p1) == 2 && !p1->atom_type &&
+                                p1->kind == JS_STRING_KIND_NORMAL &&
                                 js_malloc_usable_size(ctx, p1) >= req_sz) {
                                 if (unlikely(p1->hash))
                                     p1->hash = 0;
@@ -662,7 +781,8 @@ static __maybe_unused int tjit_slow_add(TJitState *st)
                                 st->sp = sp - 1;
                                 return 0;
                             }
-                            uint32_t cap = (nlen < 32u) ? 64u : ((nlen <= 131072u) ? (nlen * 2u) : 262144u);
+                            uint32_t cap =
+                                (nlen < 32u) ? 64u : ((nlen <= 131072u) ? (nlen * 2u) : 262144u);
                             JSString *ns = js_alloc_string(ctx, (int)cap, p1->is_wide_char);
                             if (unlikely(!ns)) {
                                 JS_FreeValue(ctx, op1);
@@ -787,8 +907,8 @@ static __maybe_unused int tjit_asm_str_eq_same_len(JSString *a, JSString *b)
         return 1;
     if (likely(!a->is_wide_char && !b->is_wide_char))
         return memcmp(str8(a), str8(b), len) == 0;
-    if (a->is_wide_char && b->is_wide_char &&
-        a->kind == JS_STRING_KIND_NORMAL && b->kind == JS_STRING_KIND_NORMAL)
+    if (a->is_wide_char && b->is_wide_char && a->kind == JS_STRING_KIND_NORMAL &&
+        b->kind == JS_STRING_KIND_NORMAL)
         return memcmp(str16(a), str16(b), (size_t)len * 2) == 0;
     return js_string_memcmp(a, b, len) == 0;
 }
@@ -850,15 +970,20 @@ static __maybe_unused int tjit_slow_binop(TJitState *st, int op)
 {
     JSContext *ctx = st->ctx;
     JSValue *sp = st->sp;
-    int is_un = (op == OP_neg || op == OP_not || op == OP_inc || op == OP_dec || op == OP_plus || op == OP_lnot);
+    int is_un = (op == OP_neg || op == OP_not || op == OP_inc || op == OP_dec || op == OP_plus ||
+                 op == OP_lnot);
     JSValue op2 = sp[-1], op1 = is_un ? JS_UNDEFINED : sp[-2];
     JSValue res;
     switch (op) {
     case OP_add: {
         int rc = tjit_bigint_add_sub_fast(ctx, sp, op1, op2, 0);
-        if (rc > 0) { st->sp = sp - 1; return 0; }
+        if (rc > 0) {
+            st->sp = sp - 1;
+            return 0;
+        }
         tjit_ensure_leaf_sf_pc(st, 0);
-        if (rc < 0 || js_add_slow(ctx, sp)) return 1;
+        if (rc < 0 || js_add_slow(ctx, sp))
+            return 1;
         st->sp = sp - 1;
         return 0;
     }
@@ -868,7 +993,8 @@ static __maybe_unused int tjit_slow_binop(TJitState *st, int op)
             double dr = d1 - d2;
             if (dr >= -2147483648.0 && dr <= 2147483647.0) {
                 int32_t ir = (int32_t)dr;
-                sp[-2] = ((double)ir == dr && !(ir == 0 && signbit(dr))) ? js_int32(ir) : js_float64(dr);
+                sp[-2] =
+                    ((double)ir == dr && !(ir == 0 && signbit(dr))) ? js_int32(ir) : js_float64(dr);
             } else {
                 sp[-2] = js_float64(dr);
             }
@@ -876,9 +1002,13 @@ static __maybe_unused int tjit_slow_binop(TJitState *st, int op)
             return 0;
         }
         int rc = tjit_bigint_add_sub_fast(ctx, sp, op1, op2, 1);
-        if (rc > 0) { st->sp = sp - 1; return 0; }
+        if (rc > 0) {
+            st->sp = sp - 1;
+            return 0;
+        }
         tjit_ensure_leaf_sf_pc(st, 0);
-        if (rc < 0 || js_binary_arith_slow(ctx, sp, OP_sub)) return 1;
+        if (rc < 0 || js_binary_arith_slow(ctx, sp, OP_sub))
+            return 1;
         st->sp = sp - 1;
         return 0;
     }
@@ -888,7 +1018,8 @@ static __maybe_unused int tjit_slow_binop(TJitState *st, int op)
             double dr = d1 * d2;
             if (dr >= -2147483648.0 && dr <= 2147483647.0) {
                 int32_t ir = (int32_t)dr;
-                sp[-2] = ((double)ir == dr && !(ir == 0 && signbit(dr))) ? js_int32(ir) : js_float64(dr);
+                sp[-2] =
+                    ((double)ir == dr && !(ir == 0 && signbit(dr))) ? js_int32(ir) : js_float64(dr);
             } else {
                 sp[-2] = js_float64(dr);
             }
@@ -896,27 +1027,38 @@ static __maybe_unused int tjit_slow_binop(TJitState *st, int op)
             return 0;
         }
         int rc = tjit_bigint_mul_fast_op(ctx, sp, op1, op2);
-        if (rc > 0) { st->sp = sp - 1; return 0; }
+        if (rc > 0) {
+            st->sp = sp - 1;
+            return 0;
+        }
         tjit_ensure_leaf_sf_pc(st, 0);
-        if (rc < 0 || js_binary_arith_slow(ctx, sp, OP_mul)) return 1;
+        if (rc < 0 || js_binary_arith_slow(ctx, sp, OP_mul))
+            return 1;
         st->sp = sp - 1;
         return 0;
     }
     case OP_div: {
         if (JS_VALUE_GET_TAG(op1) == JS_TAG_BIG_INT && JS_VALUE_GET_TAG(op2) == JS_TAG_BIG_INT) {
-            JSBigInt *bp1 = (JSBigInt *)JS_VALUE_GET_PTR(op1), *bp2 = (JSBigInt *)JS_VALUE_GET_PTR(op2);
+            JSBigInt *bp1 = (JSBigInt *)JS_VALUE_GET_PTR(op1),
+                     *bp2 = (JSBigInt *)JS_VALUE_GET_PTR(op2);
             JSBigInt *br = NULL;
             if (js_bigint_try_divrem_stack(ctx, bp1, bp2, bp1->len, bp2->len,
                                            (int)(bp1->tab[bp1->len - 1] >> 31),
                                            (int)(bp2->tab[bp2->len - 1] >> 31), false, &br)) {
                 tjit_release_bi(ctx->rt, bp1);
                 tjit_release_bi(ctx->rt, bp2);
-                if (unlikely(!br)) { sp[-2] = JS_UNDEFINED; sp[-1] = JS_UNDEFINED; tjit_ensure_leaf_sf_pc(st, 0); return 1; }
+                if (unlikely(!br)) {
+                    sp[-2] = JS_UNDEFINED;
+                    sp[-1] = JS_UNDEFINED;
+                    tjit_ensure_leaf_sf_pc(st, 0);
+                    return 1;
+                }
                 sp[-2] = tjit_compact_bigint(ctx, br);
                 st->sp = sp - 1;
                 return 0;
             }
-        } else if (JS_VALUE_GET_TAG(op1) == JS_TAG_SHORT_BIG_INT && JS_VALUE_GET_TAG(op2) == JS_TAG_SHORT_BIG_INT) {
+        } else if (JS_VALUE_GET_TAG(op1) == JS_TAG_SHORT_BIG_INT &&
+                   JS_VALUE_GET_TAG(op2) == JS_TAG_SHORT_BIG_INT) {
             int32_t v1 = JS_VALUE_GET_SHORT_BIG_INT(op1), v2 = JS_VALUE_GET_SHORT_BIG_INT(op2);
             if (likely(v2 != 0 && !(v1 == INT32_MIN && v2 == -1))) {
                 sp[-2] = __JS_NewShortBigInt(ctx, v1 / v2);
@@ -932,9 +1074,13 @@ static __maybe_unused int tjit_slow_binop(TJitState *st, int op)
     }
     case OP_mod: {
         int rc = tjit_bigint_mod_fast_op(ctx, sp, op1, op2);
-        if (rc > 0) { st->sp = sp - 1; return 0; }
+        if (rc > 0) {
+            st->sp = sp - 1;
+            return 0;
+        }
         tjit_ensure_leaf_sf_pc(st, 0);
-        if (rc < 0 || js_binary_arith_slow(ctx, sp, OP_mod)) return 1;
+        if (rc < 0 || js_binary_arith_slow(ctx, sp, OP_mod))
+            return 1;
         st->sp = sp - 1;
         return 0;
     }
@@ -958,16 +1104,24 @@ static __maybe_unused int tjit_slow_binop(TJitState *st, int op)
         st->sp = sp - 1;
         return 0;
     }
-    case OP_shl: case OP_sar:
-    case OP_and: case OP_xor: case OP_or: {
+    case OP_shl:
+    case OP_sar:
+    case OP_and:
+    case OP_xor:
+    case OP_or: {
         int32_t fi1, fi2;
         if (likely(tjit_fast_val_to_int32(op1, &fi1) && tjit_fast_val_to_int32(op2, &fi2))) {
             int32_t fr;
-            if (op == OP_and) fr = fi1 & fi2;
-            else if (op == OP_or) fr = fi1 | fi2;
-            else if (op == OP_xor) fr = fi1 ^ fi2;
-            else if (op == OP_shl) fr = (int32_t)((uint32_t)fi1 << ((uint32_t)fi2 & 31u));
-            else fr = fi1 >> ((uint32_t)fi2 & 31u);
+            if (op == OP_and)
+                fr = fi1 & fi2;
+            else if (op == OP_or)
+                fr = fi1 | fi2;
+            else if (op == OP_xor)
+                fr = fi1 ^ fi2;
+            else if (op == OP_shl)
+                fr = (int32_t)((uint32_t)fi1 << ((uint32_t)fi2 & 31u));
+            else
+                fr = fi1 >> ((uint32_t)fi2 & 31u);
             sp[-2] = js_int32(fr);
             st->sp = sp - 1;
             return 0;
@@ -975,9 +1129,21 @@ static __maybe_unused int tjit_slow_binop(TJitState *st, int op)
         int t1 = JS_VALUE_GET_TAG(op1), t2 = JS_VALUE_GET_TAG(op2);
         if (t1 == JS_TAG_SHORT_BIG_INT && t2 == JS_TAG_SHORT_BIG_INT) {
             int32_t v1 = JS_VALUE_GET_SHORT_BIG_INT(op1), v2 = JS_VALUE_GET_SHORT_BIG_INT(op2);
-            if (op == OP_and) { sp[-2] = __JS_NewShortBigInt(ctx, v1 & v2); st->sp = sp - 1; return 0; }
-            if (op == OP_or)  { sp[-2] = __JS_NewShortBigInt(ctx, v1 | v2); st->sp = sp - 1; return 0; }
-            if (op == OP_xor) { sp[-2] = __JS_NewShortBigInt(ctx, v1 ^ v2); st->sp = sp - 1; return 0; }
+            if (op == OP_and) {
+                sp[-2] = __JS_NewShortBigInt(ctx, v1 & v2);
+                st->sp = sp - 1;
+                return 0;
+            }
+            if (op == OP_or) {
+                sp[-2] = __JS_NewShortBigInt(ctx, v1 | v2);
+                st->sp = sp - 1;
+                return 0;
+            }
+            if (op == OP_xor) {
+                sp[-2] = __JS_NewShortBigInt(ctx, v1 ^ v2);
+                st->sp = sp - 1;
+                return 0;
+            }
             if (op == OP_sar && v2 >= 0) {
                 sp[-2] = __JS_NewShortBigInt(ctx, v2 >= 31 ? (v1 >> 31) : (v1 >> v2));
                 st->sp = sp - 1;
@@ -997,7 +1163,10 @@ static __maybe_unused int tjit_slow_binop(TJitState *st, int op)
                         return 0;
                     }
                     JSBigInt *r2 = qjs_bigint_alloc_fast(ctx, 2);
-                    if (unlikely(!r2)) { tjit_ensure_leaf_sf_pc(st, 0); return 1; }
+                    if (unlikely(!r2)) {
+                        tjit_ensure_leaf_sf_pc(st, 0);
+                        return 1;
+                    }
                     r2->tab[0] = (js_limb_t)(uint64_t)sh;
                     r2->tab[1] = (js_limb_t)((uint64_t)sh >> 32);
                     sp[-2] = JS_MKPTR(JS_TAG_BIG_INT, r2);
@@ -1006,9 +1175,11 @@ static __maybe_unused int tjit_slow_binop(TJitState *st, int op)
                 }
                 uint64_t s[5];
                 uint64_t sext = (v1 < 0) ? UINT64_MAX : 0u;
-                for (uint32_t k = 0; k < 5u; k++) s[k] = sext;
+                for (uint32_t k = 0; k < 5u; k++)
+                    s[k] = sext;
                 uint32_t woff = (uint32_t)v2 >> 6, boff = (uint32_t)v2 & 63u;
-                for (uint32_t k = 0; k < woff; k++) s[k] = 0u;
+                for (uint32_t k = 0; k < woff; k++)
+                    s[k] = 0u;
                 uint64_t uv = (uint64_t)(int64_t)v1;
                 s[woff] = uv << boff;
                 if (woff + 1u < 5u)
@@ -1016,20 +1187,25 @@ static __maybe_unused int tjit_slow_binop(TJitState *st, int op)
                 uint32_t l;
                 if (v1 > 0) {
                     uint32_t nw = 5u;
-                    while (nw > 1u && s[nw - 1u] == 0u) nw--;
+                    while (nw > 1u && s[nw - 1u] == 0u)
+                        nw--;
                     uint64_t top = s[nw - 1u];
                     l = (top >> 32) ? (nw * 2u + (uint32_t)(top >> 63))
                                     : (nw * 2u - 1u + (uint32_t)((uint32_t)top >> 31));
                 } else {
                     uint32_t nw = 5u;
-                    while (nw > 1u && s[nw - 1u] == UINT64_MAX) nw--;
+                    while (nw > 1u && s[nw - 1u] == UINT64_MAX)
+                        nw--;
                     uint64_t top = s[nw - 1u];
                     l = ((uint32_t)(top >> 32) != UINT32_MAX)
                             ? (nw * 2u + ((top >> 63) == 0u ? 1u : 0u))
                             : (nw * 2u - 1u + (((uint32_t)top >> 31) == 0u ? 1u : 0u));
                 }
                 JSBigInt *rb = qjs_bigint_alloc_fast(ctx, (int)l);
-                if (unlikely(!rb)) { tjit_ensure_leaf_sf_pc(st, 0); return 1; }
+                if (unlikely(!rb)) {
+                    tjit_ensure_leaf_sf_pc(st, 0);
+                    return 1;
+                }
                 qjs_bigint_store_u64_pos(rb->tab, s, l);
                 sp[-2] = JS_MKPTR(JS_TAG_BIG_INT, rb);
                 st->sp = sp - 1;
@@ -1077,7 +1253,8 @@ static __maybe_unused int tjit_slow_binop(TJitState *st, int op)
                     }
                     uint64_t w[4] = {0, 0, 0, 0};
                     for (uint32_t k = 0; k < 4u - wsh; k++)
-                        w[k] = bsh ? ((src[k + wsh] >> bsh) | (src[k + wsh + 1u] << (64u - bsh))) : src[k + wsh];
+                        w[k] = bsh ? ((src[k + wsh] >> bsh) | (src[k + wsh + 1u] << (64u - bsh)))
+                                   : src[k + wsh];
                     uint32_t l = qjs_bigint_u64_pos_len(w, 4u - wsh);
                     if (l == 1u && w[0] <= (uint64_t)INT32_MAX) {
                         tjit_release_bi(ctx->rt, bp1);
@@ -1086,7 +1263,10 @@ static __maybe_unused int tjit_slow_binop(TJitState *st, int op)
                         return 0;
                     }
                     JSBigInt *rb = qjs_bigint_alloc_fast(ctx, (int)l);
-                    if (unlikely(!rb)) { tjit_ensure_leaf_sf_pc(st, 0); return 1; }
+                    if (unlikely(!rb)) {
+                        tjit_ensure_leaf_sf_pc(st, 0);
+                        return 1;
+                    }
                     qjs_bigint_store_u64_pos(rb->tab, w, l);
                     tjit_release_bi(ctx->rt, bp1);
                     sp[-2] = JS_MKPTR(JS_TAG_BIG_INT, rb);
@@ -1117,17 +1297,27 @@ static __maybe_unused int tjit_slow_binop(TJitState *st, int op)
                     }
                     JSBigInt *res = qjs_bigint_alloc_fast(ctx, (int)l);
                     tjit_release_bi(ctx->rt, bp1);
-                    if (unlikely(!res)) { tjit_ensure_leaf_sf_pc(st, 0); return 1; }
+                    if (unlikely(!res)) {
+                        tjit_ensure_leaf_sf_pc(st, 0);
+                        return 1;
+                    }
                     memcpy(res->tab, w, (size_t)l * 4u);
                     sp[-2] = JS_MKPTR(JS_TAG_BIG_INT, res);
                     st->sp = sp - 1;
                     return 0;
                 }
             }
-            if (t1 == JS_TAG_BIG_INT && t2 == JS_TAG_SHORT_BIG_INT && (op == OP_shl || op == OP_sar)) {
+            if (t1 == JS_TAG_BIG_INT && t2 == JS_TAG_SHORT_BIG_INT &&
+                (op == OP_shl || op == OP_sar)) {
                 int fr = qjs_binary_logic_bigint_fast(ctx, sp, (OPCodeEnum)op, op1, op2);
-                if (fr > 0) { st->sp = sp - 1; return 0; }
-                if (fr < 0) { tjit_ensure_leaf_sf_pc(st, 0); return 1; }
+                if (fr > 0) {
+                    st->sp = sp - 1;
+                    return 0;
+                }
+                if (fr < 0) {
+                    tjit_ensure_leaf_sf_pc(st, 0);
+                    return 1;
+                }
             } else if (op == OP_and && t1 == JS_TAG_BIG_INT && t2 == JS_TAG_SHORT_BIG_INT &&
                        JS_VALUE_GET_SHORT_BIG_INT(op2) >= 0) {
                 JSBigInt *bp1 = (JSBigInt *)JS_VALUE_GET_PTR(op1);
@@ -1146,28 +1336,45 @@ static __maybe_unused int tjit_slow_binop(TJitState *st, int op)
                     } else {
                         int64_t sv1 = JS_VALUE_GET_SHORT_BIG_INT(op1);
                         uint64_t sx1 = (sv1 < 0) ? UINT64_MAX : 0u;
-                        a[0] = (uint64_t)sv1; a[1] = sx1; a[2] = sx1; a[3] = sx1; a[4] = sx1;
+                        a[0] = (uint64_t)sv1;
+                        a[1] = sx1;
+                        a[2] = sx1;
+                        a[3] = sx1;
+                        a[4] = sx1;
                     }
                     if (bp2) {
                         tjit_bi_load_u256_ext(bp2, b_w);
                     } else {
                         int64_t sv2 = JS_VALUE_GET_SHORT_BIG_INT(op2);
                         uint64_t sx2 = (sv2 < 0) ? UINT64_MAX : 0u;
-                        b_w[0] = (uint64_t)sv2; b_w[1] = sx2; b_w[2] = sx2; b_w[3] = sx2; b_w[4] = sx2;
+                        b_w[0] = (uint64_t)sv2;
+                        b_w[1] = sx2;
+                        b_w[2] = sx2;
+                        b_w[3] = sx2;
+                        b_w[4] = sx2;
                     }
-                    if (op == OP_and)      { for (int k = 0; k < 5; k++) s[k] = a[k] & b_w[k]; }
-                    else if (op == OP_or)  { for (int k = 0; k < 5; k++) s[k] = a[k] | b_w[k]; }
-                    else                   { for (int k = 0; k < 5; k++) s[k] = a[k] ^ b_w[k]; }
+                    if (op == OP_and) {
+                        for (int k = 0; k < 5; k++)
+                            s[k] = a[k] & b_w[k];
+                    } else if (op == OP_or) {
+                        for (int k = 0; k < 5; k++)
+                            s[k] = a[k] | b_w[k];
+                    } else {
+                        for (int k = 0; k < 5; k++)
+                            s[k] = a[k] ^ b_w[k];
+                    }
                     uint32_t l;
                     if ((s[4] >> 63) == 0u) {
                         uint32_t nw = 5u;
-                        while (nw > 1u && s[nw - 1u] == 0u) nw--;
+                        while (nw > 1u && s[nw - 1u] == 0u)
+                            nw--;
                         uint64_t top = s[nw - 1u];
                         l = (top >> 32) ? (nw * 2u + (uint32_t)(top >> 63))
                                         : (nw * 2u - 1u + (uint32_t)((uint32_t)top >> 31));
                     } else {
                         uint32_t nw = 5u;
-                        while (nw > 1u && s[nw - 1u] == UINT64_MAX) nw--;
+                        while (nw > 1u && s[nw - 1u] == UINT64_MAX)
+                            nw--;
                         uint64_t top = s[nw - 1u];
                         l = ((uint32_t)(top >> 32) != UINT32_MAX)
                                 ? (nw * 2u + ((top >> 63) == 0u ? 1u : 0u))
@@ -1175,30 +1382,39 @@ static __maybe_unused int tjit_slow_binop(TJitState *st, int op)
                     }
                     JSRuntime *rt = ctx->rt;
                     if (l == 1u) {
-                        if (bp1) tjit_release_bi(rt, bp1);
-                        if (bp2) tjit_release_bi(rt, bp2);
+                        if (bp1)
+                            tjit_release_bi(rt, bp1);
+                        if (bp2)
+                            tjit_release_bi(rt, bp2);
                         sp[-2] = __JS_NewShortBigInt(ctx, (js_slimb_t)s[0]);
                         st->sp = sp - 1;
                         return 0;
                     }
                     if (bp1 && JS_REF_COUNT(bp1) == 1 && (uint32_t)bp1->len == l && bp1 != bp2) {
                         qjs_bigint_store_u64_pos(bp1->tab, s, l);
-                        if (bp2) tjit_release_bi(rt, bp2);
+                        if (bp2)
+                            tjit_release_bi(rt, bp2);
                         sp[-2] = JS_MKPTR(JS_TAG_BIG_INT, bp1);
                         st->sp = sp - 1;
                         return 0;
                     }
                     if (bp2 && JS_REF_COUNT(bp2) == 1 && (uint32_t)bp2->len == l && bp1 != bp2) {
                         qjs_bigint_store_u64_pos(bp2->tab, s, l);
-                        if (bp1) tjit_release_bi(rt, bp1);
+                        if (bp1)
+                            tjit_release_bi(rt, bp1);
                         sp[-2] = JS_MKPTR(JS_TAG_BIG_INT, bp2);
                         st->sp = sp - 1;
                         return 0;
                     }
                     JSBigInt *rb = qjs_bigint_alloc_fast(ctx, (int)l);
-                    if (bp1) tjit_release_bi(rt, bp1);
-                    if (bp2) tjit_release_bi(rt, bp2);
-                    if (unlikely(!rb)) { tjit_ensure_leaf_sf_pc(st, 0); return 1; }
+                    if (bp1)
+                        tjit_release_bi(rt, bp1);
+                    if (bp2)
+                        tjit_release_bi(rt, bp2);
+                    if (unlikely(!rb)) {
+                        tjit_ensure_leaf_sf_pc(st, 0);
+                        return 1;
+                    }
                     qjs_bigint_store_u64_pos(rb->tab, s, l);
                     sp[-2] = JS_MKPTR(JS_TAG_BIG_INT, rb);
                     st->sp = sp - 1;
@@ -1236,7 +1452,8 @@ static __maybe_unused int tjit_slow_binop(TJitState *st, int op)
             return 1;
         st->sp = sp - 1;
         return 0;
-    case OP_eq: case OP_neq:
+    case OP_eq:
+    case OP_neq:
         if (JS_VALUE_GET_TAG(op1) == JS_TAG_STRING && JS_VALUE_GET_TAG(op2) == JS_TAG_STRING) {
             JSString *s1 = JS_VALUE_GET_STRING(op1), *s2 = JS_VALUE_GET_STRING(op2);
             int r = (s1 == s2) || (s1->len == s2->len && tjit_asm_str_eq_same_len(s1, s2));
@@ -1251,7 +1468,8 @@ static __maybe_unused int tjit_slow_binop(TJitState *st, int op)
             return 1;
         st->sp = sp - 1;
         return 0;
-    case OP_strict_eq: case OP_strict_neq: {
+    case OP_strict_eq:
+    case OP_strict_neq: {
         if (JS_VALUE_GET_TAG(op1) == JS_TAG_STRING && JS_VALUE_GET_TAG(op2) == JS_TAG_STRING) {
             JSString *s1 = JS_VALUE_GET_STRING(op1), *s2 = JS_VALUE_GET_STRING(op2);
             int r = (s1 == s2) || (s1->len == s2->len && tjit_asm_str_eq_same_len(s1, s2));
@@ -1284,13 +1502,15 @@ static __maybe_unused int tjit_slow_binop(TJitState *st, int op)
                 uint32_t l;
                 if ((s[4] >> 63) == 0u) {
                     uint32_t nw = 5u;
-                    while (nw > 1u && s[nw - 1u] == 0u) nw--;
+                    while (nw > 1u && s[nw - 1u] == 0u)
+                        nw--;
                     uint64_t top = s[nw - 1u];
                     l = (top >> 32) ? (nw * 2u + (uint32_t)(top >> 63))
                                     : (nw * 2u - 1u + (uint32_t)((uint32_t)top >> 31));
                 } else {
                     uint32_t nw = 5u;
-                    while (nw > 1u && s[nw - 1u] == UINT64_MAX) nw--;
+                    while (nw > 1u && s[nw - 1u] == UINT64_MAX)
+                        nw--;
                     uint64_t top = s[nw - 1u];
                     l = ((uint32_t)(top >> 32) != UINT32_MAX)
                             ? (nw * 2u + ((top >> 63) == 0u ? 1u : 0u))
@@ -1307,7 +1527,10 @@ static __maybe_unused int tjit_slow_binop(TJitState *st, int op)
                 }
                 JSBigInt *res = qjs_bigint_alloc_fast(ctx, (int)l);
                 tjit_release_bi(ctx->rt, bp);
-                if (unlikely(!res)) { tjit_ensure_leaf_sf_pc(st, 0); return 1; }
+                if (unlikely(!res)) {
+                    tjit_ensure_leaf_sf_pc(st, 0);
+                    return 1;
+                }
                 qjs_bigint_store_u64_pos(res->tab, s, l);
                 sp[-1] = JS_MKPTR(JS_TAG_BIG_INT, res);
                 return 0;
@@ -1371,7 +1594,7 @@ static __maybe_unused int tjit_slow_inc_dec_loc(TJitState *st, int idx, int is_d
         return 0;
     }
     tjit_ensure_leaf_sf_pc(st, 0);
-    JSValue tmp[1] = { JS_DupValue(ctx, v) };
+    JSValue tmp[1] = {JS_DupValue(ctx, v)};
     if (js_unary_arith_slow(ctx, tmp + 1, is_dec ? OP_dec : OP_inc)) {
         return 1;
     }
@@ -1444,14 +1667,15 @@ static inline int tc_atom_can_lower_bracket_to_field(JSContext *ctx, uint32_t at
 }
 
 typedef struct TJitStrProtoInfo {
-    int mode;            /* 0=none, 1=sproto own normal data */
+    int mode; /* 0=none, 1=sproto own normal data */
     JSObject *sproto;
     JSShape *sproto_sh;
     int32_t slot;
     uint32_t prs_off;
 } TJitStrProtoInfo;
 
-static __maybe_unused void tc_classify_str_proto(JSContext *ctx, uint32_t atom, TJitStrProtoInfo *info)
+static __maybe_unused void tc_classify_str_proto(JSContext *ctx, uint32_t atom,
+                                                 TJitStrProtoInfo *info)
 {
     memset(info, 0, sizeof(*info));
     if ((JSAtom)atom == JS_ATOM_length || __JS_AtomIsTaggedInt((JSAtom)atom) ||
@@ -1525,13 +1749,11 @@ static __maybe_unused int tjit_ta_proto_intact(JSContext *ctx, TJitRuntime *jrt)
     for (uint32_t cid = JS_CLASS_UINT8C_ARRAY; cid <= JS_CLASS_FLOAT64_ARRAY; cid++) {
         JSObject *cp = JS_VALUE_GET_OBJ(ctx->class_proto[cid]);
         JSProperty *dpr = NULL;
-        if (find_own_property(&dpr, cp, JS_ATOM_length) ||
-            find_own_property(&dpr, cp, a_bl) ||
-            find_own_property(&dpr, cp, a_bo) ||
-            find_own_property(&dpr, cp, a_buf))
+        if (find_own_property(&dpr, cp, JS_ATOM_length) || find_own_property(&dpr, cp, a_bl) ||
+            find_own_property(&dpr, cp, a_bo) || find_own_property(&dpr, cp, a_buf))
             return 0;
     }
-    JSAtom ta_atoms[4] = { JS_ATOM_length, a_bl, a_bo, a_buf };
+    JSAtom ta_atoms[4] = {JS_ATOM_length, a_bl, a_bo, a_buf};
     JSObject *getters[4];
     for (int i = 0; i < 4; i++) {
         JSProperty *gpr = NULL;
@@ -1563,7 +1785,8 @@ static __maybe_unused int tjit_ta_proto_intact(JSContext *ctx, TJitRuntime *jrt)
     return jrt->ta_proto_epoch != 0;
 }
 
-static inline int tjit_try_fast_ta_prop_get(JSContext *ctx, JSObject *p, uint32_t atom, JSValue *out)
+static inline int tjit_try_fast_ta_prop_get(JSContext *ctx, JSObject *p, uint32_t atom,
+                                            JSValue *out)
 {
     if (!tjit_is_typed_array_cid(p->class_id) || !p->shape || p->shape->prop_count != 0)
         return 0;
@@ -1601,8 +1824,9 @@ static inline int tjit_try_fast_ta_prop_get(JSContext *ctx, JSObject *p, uint32_
  * Populates 4-way mega_cache, learns site->churn>>16 on unhashed own shapes, or learns bric->own_slot!
  * mode: 0 = JSPropertyICSite* in ptr_arg, 1 = TJitBracketICSite* in ptr_arg.
  * Returns 0 on hit (*out_val written, dup'd), 1 on miss (caller falls back to C IC/slow path). */
-static __maybe_unused int tjit_portable_mega_bric_get(
-    JSContext *ctx, JSObject *p, uint32_t atom, void *ptr_arg, uint32_t mode, JSValue *out_val)
+static __maybe_unused int tjit_portable_mega_bric_get(JSContext *ctx, JSObject *p, uint32_t atom,
+                                                      void *ptr_arg, uint32_t mode,
+                                                      JSValue *out_val)
 {
     if (unlikely(!p || !p->shape))
         return 1;
@@ -1646,11 +1870,13 @@ static __maybe_unused int tjit_portable_mega_bric_get(
     }
     JSShape *sh = p->shape;
     JSProperty *pr = NULL;
-    JSShapeProperty *prs = (!p->is_exotic || p->class_id == JS_CLASS_ARRAY)
-                               ? find_own_property(&pr, p, (JSAtom)atom)
-                               : NULL;
+    JSShapeProperty *prs =
+        (!p->is_exotic || p->class_id == JS_CLASS_ARRAY || tjit_is_typed_array_cid(p->class_id))
+            ? find_own_property(&pr, p, (JSAtom)atom)
+            : NULL;
     if (prs) {
-        if (unlikely((prs->flags & JS_PROP_TMASK) != JS_PROP_NORMAL || JS_IsUninitialized(pr->u.value)))
+        if (unlikely((prs->flags & JS_PROP_TMASK) != JS_PROP_NORMAL ||
+                     JS_IsUninitialized(pr->u.value)))
             return 1;
         uint32_t slot = (uint32_t)(pr - p->prop);
         {
@@ -1658,17 +1884,25 @@ static __maybe_unused int tjit_portable_mega_bric_get(
                                 (uint32_t)sh->prop_hash_mask + (slot << 1);
             TJitRuntime *jrt_m = ctx->rt->tjit_rt;
             TJitMegaEntry *mc = (prs_off4 < TJIT_MEGA_KIND_PROTO && slot <= 65535u && jrt_m)
-                                    ? tjit_ensure_mega_cache(jrt_m) : NULL;
+                                    ? tjit_ensure_mega_cache(jrt_m)
+                                    : NULL;
             if (mc) {
-                uint32_t idx0 = (uint32_t)((((uintptr_t)sh >> 5) ^ (atom * 0x9e3779b1u)) & (TJIT_MEGA_CACHE_SIZE - 4u));
+                uint32_t idx0 = (uint32_t)((((uintptr_t)sh >> 5) ^ (atom * 0x9e3779b1u)) &
+                                           (TJIT_MEGA_CACHE_SIZE - 4u));
                 uint32_t way = ((uint32_t)((uintptr_t)sh >> 9) ^ (atom >> 2)) & 3u;
                 for (uint32_t w = 0; w < 4u; w++) {
-                    if (mc[idx0 + w].shape == (void *)sh && mc[idx0 + w].atom == atom) { way = w; goto wr_own_mc; }
+                    if (mc[idx0 + w].shape == (void *)sh && mc[idx0 + w].atom == atom) {
+                        way = w;
+                        goto wr_own_mc;
+                    }
                 }
                 for (uint32_t w = 0; w < 4u; w++) {
-                    if (mc[idx0 + w].shape == NULL) { way = w; break; }
+                    if (mc[idx0 + w].shape == NULL) {
+                        way = w;
+                        break;
+                    }
                 }
-wr_own_mc:
+            wr_own_mc:
                 mc[idx0 + way].shape = (void *)sh;
                 mc[idx0 + way].holder = NULL;
                 mc[idx0 + way].epoch = 0;
@@ -1695,15 +1929,16 @@ wr_own_mc:
             return 1;
         JSShapeProperty *cprs = find_own_property(&pr, cur, (JSAtom)atom);
         if (cprs) {
-            if (unlikely((cprs->flags & JS_PROP_TMASK) != JS_PROP_NORMAL || JS_IsUninitialized(pr->u.value)))
+            if (unlikely((cprs->flags & JS_PROP_TMASK) != JS_PROP_NORMAL ||
+                         JS_IsUninitialized(pr->u.value)))
                 return 1;
             uint32_t pslot = (uint32_t)(pr - cur->prop);
 #ifdef QJS_PROPERTY_IC
             if (mode == 0)
                 tjit_ic_poison_homo_hint((JSPropertyICSite *)ptr_arg);
 #endif
-            if ((sh->is_hashed & 1u) &&
-                (!p->is_exotic || p->class_id == JS_CLASS_ARRAY || tjit_is_typed_array_cid(p->class_id)))
+            if ((sh->is_hashed & 1u) && (!p->is_exotic || p->class_id == JS_CLASS_ARRAY ||
+                                         tjit_is_typed_array_cid(p->class_id)))
                 tjit_mega_cache_fill(ctx, sh, atom, cur, pslot);
             *out_val = JS_DupValue(ctx, pr->u.value);
             return 0;
@@ -1716,8 +1951,8 @@ wr_own_mc:
         if (mode == 0)
             tjit_ic_poison_homo_hint((JSPropertyICSite *)ptr_arg);
 #endif
-        if ((sh->is_hashed & 1u) &&
-            (!p->is_exotic || p->class_id == JS_CLASS_ARRAY || tjit_is_typed_array_cid(p->class_id)))
+        if ((sh->is_hashed & 1u) && (!p->is_exotic || p->class_id == JS_CLASS_ARRAY ||
+                                     tjit_is_typed_array_cid(p->class_id)))
             tjit_mega_cache_fill(ctx, sh, atom, NULL, 0);
         *out_val = JS_UNDEFINED;
         return 0;
@@ -1725,16 +1960,15 @@ wr_own_mc:
     return 1;
 }
 
-static inline int tjit_try_fast_get_prim_proto_prop(JSContext *ctx, JSValueConst recv,
-                                                    JSAtom atom, JSValue *out_val)
+static inline int tjit_try_fast_get_prim_proto_prop(JSContext *ctx, JSValueConst recv, JSAtom atom,
+                                                    JSValue *out_val)
 {
     int tag = JS_VALUE_GET_TAG(recv);
     int cid = -1;
     if (tag == JS_TAG_STRING || tag == JS_TAG_STRING_ROPE) {
         if (atom == JS_ATOM_length) {
-            uint32_t slen = (tag == JS_TAG_STRING)
-                                ? (uint32_t)JS_VALUE_GET_STRING(recv)->len
-                                : JS_VALUE_GET_STRING_ROPE(recv)->len;
+            uint32_t slen = (tag == JS_TAG_STRING) ? (uint32_t)JS_VALUE_GET_STRING(recv)->len
+                                                   : JS_VALUE_GET_STRING_ROPE(recv)->len;
             *out_val = js_int32((int32_t)slen);
             return 1;
         }
@@ -1813,8 +2047,7 @@ static __maybe_unused int tjit_slow_get_field(TJitState *st, uint32_t atom, int 
             }
             return 0;
         }
-        if (tjit_is_typed_array_cid(rx_fast->class_id) &&
-            !__JS_AtomIsTaggedInt((JSAtom)atom) &&
+        if (tjit_is_typed_array_cid(rx_fast->class_id) && !__JS_AtomIsTaggedInt((JSAtom)atom) &&
             JS_AtomIsNumericIndex(ctx, (JSAtom)atom) == 0) {
             JSObject *cur = rx_fast;
             for (int hops = 0; cur && hops < 5; hops++) {
@@ -1825,7 +2058,8 @@ static __maybe_unused int tjit_slow_get_field(TJitState *st, uint32_t atom, int 
                 if (prs_t) {
                     if (likely((prs_t->flags & JS_PROP_TMASK) == JS_PROP_NORMAL)) {
                         if (hops > 0)
-                            tjit_mega_cache_fill(ctx, rx_fast->shape, atom, cur, (uint32_t)(pr_t - cur->prop));
+                            tjit_mega_cache_fill(ctx, rx_fast->shape, atom, cur,
+                                                 (uint32_t)(pr_t - cur->prop));
                         JSValue tv = JS_DupValue(ctx, pr_t->u.value);
                         if (is_field2) {
                             *sp++ = tv;
@@ -1870,9 +2104,8 @@ static __maybe_unused int tjit_slow_get_field(TJitState *st, uint32_t atom, int 
 #ifdef QJS_PROPERTY_IC
     if (JS_VALUE_GET_TAG(sp[-1]) == JS_TAG_OBJECT) {
         JSObject *receiver = JS_VALUE_GET_OBJ(sp[-1]);
-        JSPropertyICSite *gsite = js_property_ic_is_ptr(st->b->property_ic)
-                                      ? js_ic_site(ctx, st->b, st->pc)
-                                      : NULL;
+        JSPropertyICSite *gsite =
+            js_property_ic_is_ptr(st->b->property_ic) ? js_ic_site(ctx, st->b, st->pc) : NULL;
         JSPropertyICWay *gway = js_ic_match(ctx->rt, gsite, receiver->shape);
         if (gway && gway->kind == JS_IC_GETTER && !receiver->is_exotic) {
             JSObject *gh = gway->holder ? gway->holder : receiver;
@@ -1890,7 +2123,8 @@ static __maybe_unused int tjit_slow_get_field(TJitState *st, uint32_t atom, int 
             if (getter->class_id == JS_CLASS_BYTECODE_FUNCTION) {
                 JSValue gval;
                 JS_REF_COUNT(getter)++;
-                int drc = tjit_direct_call_js(ctx, JS_MKPTR(JS_TAG_OBJECT, getter), sp[-1], 0, sp, &gval);
+                int drc =
+                    tjit_direct_call_js(ctx, JS_MKPTR(JS_TAG_OBJECT, getter), sp[-1], 0, sp, &gval);
                 JS_FreeValue(ctx, JS_MKPTR(JS_TAG_OBJECT, getter));
                 if (drc >= 0) {
                     if (unlikely(drc != 0))
@@ -1945,11 +2179,14 @@ static __maybe_unused int tjit_slow_put_field(TJitState *st, uint32_t atom)
             TJitRuntime *jrt = rt->tjit_rt;
             if (likely(!p->is_exotic && !p->is_prototype && sh->is_hashed &&
                        !__JS_AtomIsTaggedInt((JSAtom)atom))) {
-                if (likely(p->extensible && !sh->deleted_prop_count && jrt && jrt->mega_trans_cache && rt->property_ic_epoch)) {
+                if (likely(p->extensible && !sh->deleted_prop_count && jrt &&
+                           jrt->mega_trans_cache && rt->property_ic_epoch)) {
                     TJitMegaTransEntry *tc = (TJitMegaTransEntry *)jrt->mega_trans_cache;
-                    uint32_t tidx = (uint32_t)((((uintptr_t)sh >> 5) ^ (atom * 0x9e3779b1u)) & (TJIT_MEGA_TRANS_SIZE - 1u));
+                    uint32_t tidx = (uint32_t)((((uintptr_t)sh >> 5) ^ (atom * 0x9e3779b1u)) &
+                                               (TJIT_MEGA_TRANS_SIZE - 1u));
                     TJitMegaTransEntry *te = &tc[tidx];
-                    if (likely(te->old_shape == (void *)sh && te->atom == atom && te->epoch == rt->property_ic_epoch)) {
+                    if (likely(te->old_shape == (void *)sh && te->atom == atom &&
+                               te->epoch == rt->property_ic_epoch)) {
                         JSShape *new_sh = (JSShape *)te->new_shape;
                         if (new_sh->prop_size != sh->prop_size) {
                             size_t need = (size_t)new_sh->prop_size * sizeof(p->prop[0]);
@@ -2048,7 +2285,7 @@ static __maybe_unused uint8_t *tjit_ensure_ta_get_stub(TJitRuntime *jrt)
     TJitBuf *c = &buf;
     int32_t try_u32 = tb_new_label(c), u32_f64 = tb_new_label(c);
     int32_t try_u8c = tb_new_label(c), load_u8 = tb_new_label(c);
-    int32_t try_i8  = tb_new_label(c), try_u16 = tb_new_label(c);
+    int32_t try_i8 = tb_new_label(c), try_u16 = tb_new_label(c);
     int32_t try_i16 = tb_new_label(c), try_f32 = tb_new_label(c);
     int32_t miss_lbl = tb_new_label(c);
 
@@ -2148,7 +2385,8 @@ static __maybe_unused uint8_t *tjit_ensure_ta_get_stub(TJitRuntime *jrt)
     jrt->ta_get_stub = rx;
     return rx;
 #else
-    (void)jrt; return NULL;
+    (void)jrt;
+    return NULL;
 #endif
 }
 
@@ -2166,7 +2404,7 @@ static __maybe_unused uint8_t *tjit_ensure_ta_put_stub(TJitRuntime *jrt)
     TJitBuf *c = &buf;
     int32_t try_u8c = tb_new_label(c), u8c_pos = tb_new_label(c), u8c_ok = tb_new_label(c);
     int32_t val_f64 = tb_new_label(c), val_ready = tb_new_label(c);
-    int32_t try_16  = tb_new_label(c), store_16 = tb_new_label(c);
+    int32_t try_16 = tb_new_label(c), store_16 = tb_new_label(c);
     int32_t try_u32 = tb_new_label(c), commit_lbl = tb_new_label(c), miss_lbl = tb_new_label(c);
 
     int32_t try_f32_put = tb_new_label(c), f32_int = tb_new_label(c), f32_store = tb_new_label(c);
@@ -2298,7 +2536,8 @@ static __maybe_unused uint8_t *tjit_ensure_ta_put_stub(TJitRuntime *jrt)
     jrt->ta_put_stub = rx;
     return rx;
 #else
-    (void)jrt; return NULL;
+    (void)jrt;
+    return NULL;
 #endif
 }
 
@@ -2319,8 +2558,10 @@ static __maybe_unused uint8_t *tjit_ensure_put_this_trans_stub(TJitRuntime *jrt)
     TJitBuf buf;
     tb_init(&buf);
     TJitBuf *c = &buf;
-    int32_t miss_lbl = tb_new_label(c), trans_ready = tb_new_label(c), cap_ok = tb_new_label(c), not_weak = tb_new_label(c);
-    int32_t way_matched = tb_new_label(c), sec_loop = tb_new_label(c), do_replace = tb_new_label(c), rep_old_ok = tb_new_label(c);
+    int32_t miss_lbl = tb_new_label(c), trans_ready = tb_new_label(c), cap_ok = tb_new_label(c),
+            not_weak = tb_new_label(c);
+    int32_t way_matched = tb_new_label(c), sec_loop = tb_new_label(c), do_replace = tb_new_label(c),
+            rep_old_ok = tb_new_label(c);
     int32_t go_mega_this = tb_new_label(c);
     x_arch_entry(c);
     x_test8_mi(c, X_R11, offsetof(JSPropertyICSite, megamorphic), 0xff);
@@ -2385,9 +2626,12 @@ static __maybe_unused uint8_t *tjit_ensure_put_this_trans_stub(TJitRuntime *jrt)
         const TJitBitfieldLayout *_bf = tjit_bf_layout();
         size_t ex_off = _bf->obj_ext_off, eo_off = _bf->obj_exotic_off, pr_off = _bf->obj_proto_off;
         uint8_t ex_m = _bf->obj_ext_mask, eo_m = _bf->obj_exotic_mask, pr_m = _bf->obj_proto_mask;
-        x_test8_mi(c, X_R8, (int32_t)ex_off, ex_m); x_jcc(c, X_CC_E, miss_lbl);
-        x_test8_mi(c, X_R8, (int32_t)eo_off, eo_m); x_jcc(c, X_CC_NE, miss_lbl);
-        x_test8_mi(c, X_R8, (int32_t)pr_off, pr_m); x_jcc(c, X_CC_NE, miss_lbl);
+        x_test8_mi(c, X_R8, (int32_t)ex_off, ex_m);
+        x_jcc(c, X_CC_E, miss_lbl);
+        x_test8_mi(c, X_R8, (int32_t)eo_off, eo_m);
+        x_jcc(c, X_CC_NE, miss_lbl);
+        x_test8_mi(c, X_R8, (int32_t)pr_off, pr_m);
+        x_jcc(c, X_CC_NE, miss_lbl);
     }
     x_cmp32_mi(c, X_R10, TJIT_RC_OFF, 1);
     x_jcc(c, X_CC_LE, miss_lbl);
@@ -2400,11 +2644,14 @@ static __maybe_unused uint8_t *tjit_ensure_put_this_trans_stub(TJitRuntime *jrt)
     {
         int32_t bsi_off = (int32_t)offsetof(JSMallocBlockHeader, block_size_idx) -
                           (int32_t)offsetof(JSMallocBlockHeader, user_data);
-        int32_t inl_prop_off = (int32_t)((sizeof(JSObject) + sizeof(TJitInlinePropHdr) + 15u) & ~(size_t)15u);
+        int32_t inl_prop_off =
+            (int32_t)((sizeof(JSObject) + sizeof(TJitInlinePropHdr) + 15u) & ~(size_t)15u);
         int32_t chk_bsi = tb_new_label(c), chk_cap64 = tb_new_label(c);
         const TJitBitfieldLayout *_bf = tjit_bf_layout();
-        size_t c64_off = _bf->obj_tcap64_off, tf32_off = _bf->obj_tflags32_off, tf64_off = _bf->obj_tflags64_off;
-        uint8_t c64_m = _bf->obj_tcap64_mask, tf32_m = _bf->obj_tflags32_mask, tf64_m = _bf->obj_tflags64_mask;
+        size_t c64_off = _bf->obj_tcap64_off, tf32_off = _bf->obj_tflags32_off,
+               tf64_off = _bf->obj_tflags64_off;
+        uint8_t c64_m = _bf->obj_tcap64_mask, tf32_m = _bf->obj_tflags32_mask,
+                tf64_m = _bf->obj_tflags64_mask;
         x_test8_mi(c, X_R8, (int32_t)tf32_off, tf32_m);
         x_jcc(c, X_CC_E, chk_bsi);
         x_test8_mi(c, X_R8, (int32_t)tf64_off, tf64_m);
@@ -2458,13 +2705,17 @@ static __maybe_unused uint8_t *tjit_ensure_put_this_trans_stub(TJitRuntime *jrt)
     tb_bind(c, miss_lbl);
     x_mov_ri32(c, X_RAX, 1);
     x_ret(c);
-    if (!tb_link(c)) { tb_free(&buf); return NULL; }
+    if (!tb_link(c)) {
+        tb_free(&buf);
+        return NULL;
+    }
     uint8_t *rx = tjit_arena_publish_stub(jrt, &buf, "put_this_trans_stub");
     tb_free(&buf);
     jrt->put_this_trans_stub = rx;
     return rx;
 #else
-    (void)jrt; return NULL;
+    (void)jrt;
+    return NULL;
 #endif
 }
 
@@ -2527,11 +2778,14 @@ static __maybe_unused uint8_t *tjit_ensure_put_trans_stub(TJitRuntime *jrt)
     {
         int32_t bsi_off = (int32_t)offsetof(JSMallocBlockHeader, block_size_idx) -
                           (int32_t)offsetof(JSMallocBlockHeader, user_data);
-        int32_t inl_prop_off = (int32_t)((sizeof(JSObject) + sizeof(TJitInlinePropHdr) + 15u) & ~(size_t)15u);
+        int32_t inl_prop_off =
+            (int32_t)((sizeof(JSObject) + sizeof(TJitInlinePropHdr) + 15u) & ~(size_t)15u);
         int32_t chk_bsi = tb_new_label(c), chk_cap64 = tb_new_label(c);
         const TJitBitfieldLayout *_bf = tjit_bf_layout();
-        size_t c64_off = _bf->obj_tcap64_off, tf32_off = _bf->obj_tflags32_off, tf64_off = _bf->obj_tflags64_off;
-        uint8_t c64_m = _bf->obj_tcap64_mask, tf32_m = _bf->obj_tflags32_mask, tf64_m = _bf->obj_tflags64_mask;
+        size_t c64_off = _bf->obj_tcap64_off, tf32_off = _bf->obj_tflags32_off,
+               tf64_off = _bf->obj_tflags64_off;
+        uint8_t c64_m = _bf->obj_tcap64_mask, tf32_m = _bf->obj_tflags32_mask,
+                tf64_m = _bf->obj_tflags64_mask;
         x_test8_mi(c, X_R8, (int32_t)tf32_off, tf32_m);
         x_jcc(c, X_CC_E, chk_bsi);
         x_test8_mi(c, X_R8, (int32_t)tf64_off, tf64_m);
@@ -2600,7 +2854,8 @@ static __maybe_unused uint8_t *tjit_ensure_put_trans_stub(TJitRuntime *jrt)
     jrt->put_trans_stub = rx;
     return rx;
 #else
-    (void)jrt; return NULL;
+    (void)jrt;
+    return NULL;
 #endif
 }
 
@@ -2669,24 +2924,21 @@ static inline int tjit_str_oob_proto_intact(JSContext *ctx, TJitRuntime *jrt)
         return 0;
     JSValue spv = ctx->class_proto[JS_CLASS_STRING];
     JSValue opv = ctx->class_proto[JS_CLASS_OBJECT];
-    if (unlikely(JS_VALUE_GET_TAG(spv) != JS_TAG_OBJECT ||
-                 JS_VALUE_GET_TAG(opv) != JS_TAG_OBJECT))
+    if (unlikely(JS_VALUE_GET_TAG(spv) != JS_TAG_OBJECT || JS_VALUE_GET_TAG(opv) != JS_TAG_OBJECT))
         return 0;
     JSObject *sp = JS_VALUE_GET_OBJ(spv);
     JSObject *op = JS_VALUE_GET_OBJ(opv);
     if (unlikely(sp->class_id != JS_CLASS_STRING || op->is_exotic ||
                  JS_VALUE_GET_TAG(sp->u.object_data) != JS_TAG_STRING ||
-                 JS_VALUE_GET_STRING(sp->u.object_data)->len != 0 ||
-                 sp->shape->proto != op || op->shape->proto != NULL))
+                 JS_VALUE_GET_STRING(sp->u.object_data)->len != 0 || sp->shape->proto != op ||
+                 op->shape->proto != NULL))
         return 0;
-    if (likely(jrt->str_oob_epoch == ep &&
-               jrt->str_oob_sproto_shape == sp->shape &&
+    if (likely(jrt->str_oob_epoch == ep && jrt->str_oob_sproto_shape == sp->shape &&
                jrt->str_oob_oproto_shape == op->shape &&
                jrt->str_oob_sproto_cnt == sp->shape->prop_count &&
                jrt->str_oob_oproto_cnt == op->shape->prop_count))
         return 1;
-    if (tjit_shape_has_int_like_atom(rt, sp->shape) ||
-        tjit_shape_has_int_like_atom(rt, op->shape))
+    if (tjit_shape_has_int_like_atom(rt, sp->shape) || tjit_shape_has_int_like_atom(rt, op->shape))
         return 0;
     jrt->str_oob_epoch = ep;
     jrt->str_oob_sproto_shape = sp->shape;
@@ -2704,23 +2956,20 @@ static inline int tjit_arr_oob_proto_intact(JSContext *ctx, TJitRuntime *jrt)
         return 0;
     JSValue apv = ctx->class_proto[JS_CLASS_ARRAY];
     JSValue opv = ctx->class_proto[JS_CLASS_OBJECT];
-    if (unlikely(JS_VALUE_GET_TAG(apv) != JS_TAG_OBJECT ||
-                 JS_VALUE_GET_TAG(opv) != JS_TAG_OBJECT))
+    if (unlikely(JS_VALUE_GET_TAG(apv) != JS_TAG_OBJECT || JS_VALUE_GET_TAG(opv) != JS_TAG_OBJECT))
         return 0;
     JSObject *ap = JS_VALUE_GET_OBJ(apv);
     JSObject *op = JS_VALUE_GET_OBJ(opv);
     if (unlikely(ap->class_id != JS_CLASS_ARRAY || !ap->fast_array || ap->u.array.count != 0 ||
-                 op->is_exotic || ctx->array_shape->proto != ap ||
-                 ap->shape->proto != op || op->shape->proto != NULL))
+                 op->is_exotic || ctx->array_shape->proto != ap || ap->shape->proto != op ||
+                 op->shape->proto != NULL))
         return 0;
-    if (likely(jrt->arr_oob_epoch == ep &&
-               jrt->arr_oob_aproto_shape == ap->shape &&
+    if (likely(jrt->arr_oob_epoch == ep && jrt->arr_oob_aproto_shape == ap->shape &&
                jrt->arr_oob_oproto_shape == op->shape &&
                jrt->arr_oob_aproto_cnt == (uint32_t)ap->shape->prop_count &&
                jrt->arr_oob_oproto_cnt == (uint32_t)op->shape->prop_count))
         return 1;
-    if (tjit_shape_has_int_like_atom(rt, ap->shape) ||
-        tjit_shape_has_int_like_atom(rt, op->shape))
+    if (tjit_shape_has_int_like_atom(rt, ap->shape) || tjit_shape_has_int_like_atom(rt, op->shape))
         return 0;
     jrt->arr_oob_epoch = ep;
     jrt->arr_oob_aproto_shape = ap->shape;
@@ -2819,7 +3068,8 @@ static __maybe_unused uint8_t *tjit_ensure_str_idx_stub(TJitRuntime *jrt)
     jrt->str_idx_stub = rx;
     return rx;
 #else
-    (void)jrt; return NULL;
+    (void)jrt;
+    return NULL;
 #endif
 }
 
@@ -2829,14 +3079,14 @@ static __maybe_unused uint8_t *tjit_ensure_str_idx_stub(TJitRuntime *jrt)
  * Outputs: RAX:RDX = dup'd JSValue on hit (OWN / PROTO / UNSET->undefined), or EDX = TJIT_MEGA_MISS_TAG on miss */
 
 static __maybe_unused void tjit_mega_cache_fill(JSContext *ctx, JSShape *rec_sh, uint32_t atom,
-                                 JSObject *holder, uint32_t slot)
+                                                JSObject *holder, uint32_t slot)
 {
     JSRuntime *rt = ctx->rt;
     TJitRuntime *jrt = rt->tjit_rt;
     uint64_t ep = rt->property_ic_mega_epoch;
-    if (!jrt || !jrt->mega_cache || !ep || rt->in_free ||
-        rt->gc_phase != JS_GC_PHASE_NONE || rt->malloc_state.malloc_limit != 0 ||
-        (rec_sh->is_hashed & JS_IC_PROTO_WEAK) || slot > 65533u)
+    if (!jrt || !jrt->mega_cache || !ep || rt->in_free || rt->gc_phase != JS_GC_PHASE_NONE ||
+        rt->malloc_state.malloc_limit != 0 || (rec_sh->is_hashed & JS_IC_PROTO_WEAK) ||
+        slot > 65533u)
         return;
     if (!(rec_sh->is_hashed & 1u)) {
         if (!holder && rec_sh->prop_count == 0 && rec_sh->proto != NULL &&
@@ -2859,22 +3109,32 @@ static __maybe_unused void tjit_mega_cache_fill(JSContext *ctx, JSShape *rec_sh,
         cur = cur->shape->proto;
     }
     TJitMegaEntry *mc = (TJitMegaEntry *)jrt->mega_cache;
-    uint32_t idx0 = (uint32_t)((((uintptr_t)rec_sh >> 5) ^ (atom * 0x9e3779b1u)) & (TJIT_MEGA_CACHE_SIZE - 4u));
+    uint32_t idx0 =
+        (uint32_t)((((uintptr_t)rec_sh >> 5) ^ (atom * 0x9e3779b1u)) & (TJIT_MEGA_CACHE_SIZE - 4u));
     TJitMegaEntry *e = NULL;
     for (uint32_t w = 0; w < 4u; w++) {
         TJitMegaEntry *ew = &mc[idx0 + w];
-        if (ew->shape == rec_sh && ew->atom == atom) { e = ew; break; }
-    }
-    if (!e) {
-        for (uint32_t w = 0; w < 4u; w++) {
-            TJitMegaEntry *ew = &mc[idx0 + w];
-            if (!ew->shape) { e = ew; break; }
+        if (ew->shape == rec_sh && ew->atom == atom) {
+            e = ew;
+            break;
         }
     }
     if (!e) {
         for (uint32_t w = 0; w < 4u; w++) {
             TJitMegaEntry *ew = &mc[idx0 + w];
-            if (ew->prs_off4 < TJIT_MEGA_KIND_PROTO) { e = ew; break; }
+            if (!ew->shape) {
+                e = ew;
+                break;
+            }
+        }
+    }
+    if (!e) {
+        for (uint32_t w = 0; w < 4u; w++) {
+            TJitMegaEntry *ew = &mc[idx0 + w];
+            if (ew->prs_off4 < TJIT_MEGA_KIND_PROTO) {
+                e = ew;
+                break;
+            }
         }
     }
     if (!e) {
@@ -2916,8 +3176,13 @@ static __maybe_unused uint8_t *tjit_ensure_mega_get_stub(TJitRuntime *jrt)
     int32_t ret_undef = tb_new_label(c);
     int32_t miss_lbl = tb_new_label(c);
 
-    size_t exo_off = 0; uint8_t exo_mask = 0;
-    { const TJitBitfieldLayout *_bf = tjit_bf_layout(); exo_off = _bf->obj_exotic_off; exo_mask = _bf->obj_exotic_mask; }
+    size_t exo_off = 0;
+    uint8_t exo_mask = 0;
+    {
+        const TJitBitfieldLayout *_bf = tjit_bf_layout();
+        exo_off = _bf->obj_exotic_off;
+        exo_mask = _bf->obj_exotic_mask;
+    }
     const int32_t ht_off4_plus1 = (int32_t)(offsetof(JSShape, hash_table) >> 2) + 1;
 
     x_arch_entry(c);
@@ -3037,8 +3302,10 @@ static __maybe_unused uint8_t *tjit_ensure_mega_get_stub(TJitRuntime *jrt)
         tb_bind(c, pu_r8_ok);
     }
     if (jrt->prop_ic_epoch_ptr) {
-        x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)((uint8_t *)jrt->prop_ic_epoch_ptr +
-                   (offsetof(JSRuntime, property_ic_mega_epoch) - offsetof(JSRuntime, property_ic_epoch))));
+        x_mov_ri64(c, X_RAX,
+                   (uint64_t)(uintptr_t)((uint8_t *)jrt->prop_ic_epoch_ptr +
+                                         (offsetof(JSRuntime, property_ic_mega_epoch) -
+                                          offsetof(JSRuntime, property_ic_epoch))));
         x_mov_rm(c, X_RAX, X_RAX, 0);
     } else {
         x_mov_rm(c, X_RSI, X_R12, offsetof(JSContext, rt));
@@ -3198,7 +3465,8 @@ static __maybe_unused uint8_t *tjit_ensure_mega_get_stub(TJitRuntime *jrt)
     tb_bind(c, try_proto);
     {
         int32_t r8_ok = tb_new_label(c), ta_walk_chk = tb_new_label(c);
-        int32_t ta_try_bl = tb_new_label(c), ta_try_bo = tb_new_label(c), ta_try_buf = tb_new_label(c);
+        int32_t ta_try_bl = tb_new_label(c), ta_try_bo = tb_new_label(c),
+                ta_try_buf = tb_new_label(c);
         x_test8_mi(c, X_R8, (int32_t)exo_off, exo_mask);
         x_jcc(c, X_CC_E, r8_ok);
         x_test32_rr(c, X_R9, X_R9);
@@ -3263,7 +3531,9 @@ static __maybe_unused uint8_t *tjit_ensure_mega_get_stub(TJitRuntime *jrt)
         x_mov_ri32(c, X_R11, -1);
         x_ret(c);
         tb_bind(c, ta_try_bo);
-        x_cmp32_rm(c, X_R9, X_RDI, (int32_t)(offsetof(TJitRuntime, ta_atom_byteOffset) - offsetof(TJitRuntime, ta_atom_byteLength)));
+        x_cmp32_rm(c, X_R9, X_RDI,
+                   (int32_t)(offsetof(TJitRuntime, ta_atom_byteOffset) -
+                             offsetof(TJitRuntime, ta_atom_byteLength)));
         x_jcc(c, X_CC_NE, ta_try_buf);
         x_mov32_rm(c, X_RAX, X_RSI, offsetof(JSTypedArray, offset));
         x_test32_rr(c, X_RAX, X_RAX);
@@ -3272,7 +3542,9 @@ static __maybe_unused uint8_t *tjit_ensure_mega_get_stub(TJitRuntime *jrt)
         x_mov_ri32(c, X_R11, -1);
         x_ret(c);
         tb_bind(c, ta_try_buf);
-        x_cmp32_rm(c, X_R9, X_RDI, (int32_t)(offsetof(TJitRuntime, ta_atom_buffer) - offsetof(TJitRuntime, ta_atom_byteLength)));
+        x_cmp32_rm(c, X_R9, X_RDI,
+                   (int32_t)(offsetof(TJitRuntime, ta_atom_buffer) -
+                             offsetof(TJitRuntime, ta_atom_byteLength)));
         x_jcc(c, X_CC_NE, ta_walk_chk);
         x_mov_rm(c, X_RAX, X_RSI, offsetof(JSTypedArray, buffer));
         x_add32_mi(c, X_RAX, TJIT_RC_OFF, 1);
@@ -3366,11 +3638,11 @@ static __maybe_unused uint8_t *tjit_ensure_mega_get_stub(TJitRuntime *jrt)
     x_push(c, X_R10);
     x_push(c, X_RAX);
     x_sub64_ri(c, X_RSP, 8);
-    x_mov_rr(c, X_RDI, X_R12);                     /* arg1: ctx */
+    x_mov_rr(c, X_RDI, X_R12);                           /* arg1: ctx */
     x_mov_rm(c, X_RSI, X_R8, offsetof(JSObject, shape)); /* arg2: rec_sh */
-    x_mov32_rr(c, X_RDX, X_R9);                    /* arg3: atom */
-    x_mov_rr(c, X_RCX, X_R10);                     /* arg4: holder */
-    x_mov32_rr(c, X_R8, X_RAX);                    /* arg5: slot */
+    x_mov32_rr(c, X_RDX, X_R9);                          /* arg3: atom */
+    x_mov_rr(c, X_RCX, X_R10);                           /* arg4: holder */
+    x_mov32_rr(c, X_R8, X_RAX);                          /* arg5: slot */
     x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)tjit_mega_cache_fill);
     x_call_reg(c, X_RAX);
     x_add64_ri(c, X_RSP, 8);
@@ -3410,11 +3682,11 @@ static __maybe_unused uint8_t *tjit_ensure_mega_get_stub(TJitRuntime *jrt)
     x_push(c, X_R8);
     x_push(c, X_R9);
     x_sub64_ri(c, X_RSP, 8);
-    x_mov_rr(c, X_RDI, X_R12);                     /* arg1: ctx */
+    x_mov_rr(c, X_RDI, X_R12);                           /* arg1: ctx */
     x_mov_rm(c, X_RSI, X_R8, offsetof(JSObject, shape)); /* arg2: rec_sh */
-    x_mov32_rr(c, X_RDX, X_R9);                    /* arg3: atom */
-    x_xor32_rr(c, X_RCX, X_RCX);                   /* arg4: holder = NULL */
-    x_xor32_rr(c, X_R8, X_R8);                     /* arg5: slot = 0 */
+    x_mov32_rr(c, X_RDX, X_R9);                          /* arg3: atom */
+    x_xor32_rr(c, X_RCX, X_RCX);                         /* arg4: holder = NULL */
+    x_xor32_rr(c, X_R8, X_R8);                           /* arg5: slot = 0 */
     x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)tjit_mega_cache_fill);
     x_call_reg(c, X_RAX);
     x_add64_ri(c, X_RSP, 8);
@@ -3438,7 +3710,8 @@ static __maybe_unused uint8_t *tjit_ensure_mega_get_stub(TJitRuntime *jrt)
     jrt->mega_get_stub = rx;
     return rx;
 #else
-    (void)jrt; return NULL;
+    (void)jrt;
+    return NULL;
 #endif
 }
 
@@ -3474,10 +3747,14 @@ static __maybe_unused uint8_t *tjit_build_mega_put_stub_common(TJitRuntime *jrt,
     uint8_t eo_m = 0, pr_m = 0, ex_m = 0, tf_m = 0;
     {
         const TJitBitfieldLayout *_bf = tjit_bf_layout();
-        eo_off = _bf->obj_exotic_off; eo_m = _bf->obj_exotic_mask;
-        pr_off = _bf->obj_proto_off;  pr_m = _bf->obj_proto_mask;
-        ex_off = _bf->obj_ext_off;    ex_m = _bf->obj_ext_mask;
-        tf_off = _bf->obj_tflags32_off; tf_m = _bf->obj_tflags32_mask;
+        eo_off = _bf->obj_exotic_off;
+        eo_m = _bf->obj_exotic_mask;
+        pr_off = _bf->obj_proto_off;
+        pr_m = _bf->obj_proto_mask;
+        ex_off = _bf->obj_ext_off;
+        ex_m = _bf->obj_ext_mask;
+        tf_off = _bf->obj_tflags32_off;
+        tf_m = _bf->obj_tflags32_mask;
     }
     const int32_t ht_off4_plus1 = (int32_t)(offsetof(JSShape, hash_table) >> 2) + 1;
 
@@ -3491,7 +3768,8 @@ static __maybe_unused uint8_t *tjit_build_mega_put_stub_common(TJitRuntime *jrt,
     /* 1. 4-Slot L1d Shape-Header Fast Scan */
     {
         int32_t mp_mcache = tb_new_label(c), mp_fs[4];
-        const int32_t wr_mask = (int32_t)((uint32_t)(JS_PROP_TMASK | JS_PROP_WRITABLE | JS_PROP_LENGTH) << 26);
+        const int32_t wr_mask =
+            (int32_t)((uint32_t)(JS_PROP_TMASK | JS_PROP_WRITABLE | JS_PROP_LENGTH) << 26);
         const int32_t wr_expect = (int32_t)((uint32_t)JS_PROP_WRITABLE << 26);
         for (int k = 0; k < 4; k++)
             mp_fs[k] = tb_new_label(c);
@@ -3699,12 +3977,16 @@ static __maybe_unused uint8_t *tjit_build_mega_put_stub_common(TJitRuntime *jrt,
     x_cmp64_mr(c, X_RDI, offsetof(TJitMegaTransEntry, epoch), X_RAX);
     x_jcc(c, X_CC_NE, pop_miss_lbl);
     {
-        int32_t mp_cap_ok = tb_new_label(c), mp_chk_bsi = tb_new_label(c), mp_chk_cap64 = tb_new_label(c);
+        int32_t mp_cap_ok = tb_new_label(c), mp_chk_bsi = tb_new_label(c),
+                mp_chk_cap64 = tb_new_label(c);
         int32_t bsi_off = (int32_t)offsetof(JSMallocBlockHeader, block_size_idx) -
                           (int32_t)offsetof(JSMallocBlockHeader, user_data);
-        int32_t inl_prop_off = (int32_t)((sizeof(JSObject) + sizeof(TJitInlinePropHdr) + 15u) & ~(size_t)15u);
-        size_t c64_off = tjit_bf_layout()->obj_tcap64_off, tf64_off = tjit_bf_layout()->obj_tflags64_off;
-        uint8_t c64_m = tjit_bf_layout()->obj_tcap64_mask, tf64_m = tjit_bf_layout()->obj_tflags64_mask;
+        int32_t inl_prop_off =
+            (int32_t)((sizeof(JSObject) + sizeof(TJitInlinePropHdr) + 15u) & ~(size_t)15u);
+        size_t c64_off = tjit_bf_layout()->obj_tcap64_off,
+               tf64_off = tjit_bf_layout()->obj_tflags64_off;
+        uint8_t c64_m = tjit_bf_layout()->obj_tcap64_mask,
+                tf64_m = tjit_bf_layout()->obj_tflags64_mask;
 
         x_mov_rm(c, X_RCX, X_R8, offsetof(JSObject, prop));
         x_test64_rr(c, X_RCX, X_RCX);
@@ -3818,7 +4100,8 @@ static __maybe_unused uint8_t *tjit_build_mega_put_stub_common(TJitRuntime *jrt,
         tb_free(&buf);
         return NULL;
     }
-    uint8_t *rx = tjit_arena_publish_stub(jrt, &buf, is_this_put ? "mega_this_put_stub" : "mega_put_stub");
+    uint8_t *rx =
+        tjit_arena_publish_stub(jrt, &buf, is_this_put ? "mega_this_put_stub" : "mega_put_stub");
     tb_free(&buf);
     if (is_this_put)
         jrt->mega_this_put_stub = rx;
@@ -3826,7 +4109,9 @@ static __maybe_unused uint8_t *tjit_build_mega_put_stub_common(TJitRuntime *jrt,
         jrt->mega_put_stub = rx;
     return rx;
 #else
-    (void)jrt; (void)is_this_put; return NULL;
+    (void)jrt;
+    (void)is_this_put;
+    return NULL;
 #endif
 }
 
@@ -3868,7 +4153,8 @@ static __maybe_unused int tjit_asm_str_key_at0_ex(JSContext *ctx, JSValue *sp_to
                                           : JS_VALUE_GET_SHORT_BIG_INT(sp_top[-1]);
         if ((uint64_t)bi <= JS_ATOM_MAX_INT) {
             uint32_t pidx = (uint32_t)bi;
-            if (obj->fast_array && (obj->class_id == JS_CLASS_ARRAY || obj->class_id == JS_CLASS_ARGUMENTS)) {
+            if (obj->fast_array &&
+                (obj->class_id == JS_CLASS_ARRAY || obj->class_id == JS_CLASS_ARGUMENTS)) {
                 if (pidx < (uint32_t)obj->u.array.count) {
                     JSValue eval = JS_DupValue(ctx, obj->u.array.u.values[pidx]);
                     if (!is_el2)
@@ -3885,7 +4171,8 @@ static __maybe_unused int tjit_asm_str_key_at0_ex(JSContext *ctx, JSValue *sp_to
                     return 0;
                 }
             }
-            if (!obj->fast_array && (obj->class_id == JS_CLASS_OBJECT || obj->class_id == JS_CLASS_ARRAY)) {
+            if (!obj->fast_array &&
+                (obj->class_id == JS_CLASS_OBJECT || obj->class_id == JS_CLASS_ARRAY)) {
                 JSProperty *pr = NULL;
                 JSShapeProperty *prs = find_own_property(&pr, obj, __JS_AtomFromUInt32(pidx));
                 if (prs) {
@@ -3898,8 +4185,12 @@ static __maybe_unused int tjit_asm_str_key_at0_ex(JSContext *ctx, JSValue *sp_to
                     }
                 } else if (obj->shape->proto == NULL ||
                            (tjit_arr_oob_proto_intact(ctx, ctx->rt->tjit_rt) &&
-                            ((obj->class_id == JS_CLASS_OBJECT && obj->shape->proto == JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_OBJECT])) ||
-                             (obj->class_id == JS_CLASS_ARRAY && obj->shape->proto == JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_ARRAY]))))) {
+                            ((obj->class_id == JS_CLASS_OBJECT &&
+                              obj->shape->proto ==
+                                  JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_OBJECT])) ||
+                             (obj->class_id == JS_CLASS_ARRAY &&
+                              obj->shape->proto ==
+                                  JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_ARRAY]))))) {
                     JSValue uval = JS_UNDEFINED;
                     if (!is_el2)
                         tjit_dec_or_free_val(ctx, sp_top[-2]);
@@ -3921,7 +4212,10 @@ static __maybe_unused int tjit_asm_str_key_at0_ex(JSContext *ctx, JSValue *sp_to
             uint32_t pidx = c0, ok_num = 1u;
             for (uint32_t k = 1u; k < (uint32_t)str->len; k++) {
                 uint32_t d = (uint32_t)sb[k] - (uint32_t)'0';
-                if (d > 9u) { ok_num = 0u; break; }
+                if (d > 9u) {
+                    ok_num = 0u;
+                    break;
+                }
                 pidx = pidx * 10u + d;
             }
             if (likely(ok_num && pidx <= JS_ATOM_MAX_INT)) {
@@ -3948,9 +4242,11 @@ static __maybe_unused int tjit_asm_str_key_at0_ex(JSContext *ctx, JSValue *sp_to
                     } else if (obj->shape->proto == NULL ||
                                (tjit_arr_oob_proto_intact(ctx, ctx->rt->tjit_rt) &&
                                 ((obj->class_id == JS_CLASS_OBJECT &&
-                                  obj->shape->proto == JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_OBJECT])) ||
+                                  obj->shape->proto ==
+                                      JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_OBJECT])) ||
                                  (obj->class_id == JS_CLASS_ARRAY &&
-                                  obj->shape->proto == JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_ARRAY]))))) {
+                                  obj->shape->proto ==
+                                      JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_ARRAY]))))) {
                         eval = JS_UNDEFINED;
                         got = 1;
                     }
@@ -4014,7 +4310,7 @@ static __maybe_unused uint8_t *tjit_ensure_str_key_stub(TJitRuntime *jrt)
     ds_val.atom_type = JS_ATOM_TYPE_STRING;
     uint32_t at_mask = 0, at_val = 0;
     memcpy(&at_mask, (const uint8_t *)&ds_mask + 4, 4);
-    memcpy(&at_val,  (const uint8_t *)&ds_val + 4, 4);
+    memcpy(&at_val, (const uint8_t *)&ds_val + 4, 4);
 
     int32_t sym_key_lbl = tb_new_label(c), hash_lookup_lbl = tb_new_label(c);
     JSString ds_sym, ds_gsym;
@@ -4034,7 +4330,7 @@ static __maybe_unused uint8_t *tjit_ensure_str_key_stub(TJitRuntime *jrt)
     uint8_t *rec_obj_st = tjit_ensure_recycle_rc1_obj_stub(jrt);
     if (rec_obj_st && !tjit_ptr_in_arena_res(jrt, rec_obj_st))
         rec_obj_st = NULL;
-    x_mov_rm(c, X_R8,  X_R13, -32); /* JSObject *obj */
+    x_mov_rm(c, X_R8, X_R13, -32);  /* JSObject *obj */
     x_mov_rm(c, X_RSI, X_R13, -16); /* JSString *str */
     int32_t at0_lbl = tb_new_label(c);
     int32_t exotic_str_lbl = tb_new_label(c);
@@ -4049,7 +4345,8 @@ static __maybe_unused uint8_t *tjit_ensure_str_key_stub(TJitRuntime *jrt)
     x_jcc(c, X_CC_NE, miss_lbl);
     /* Interned JS_ATOM_TYPE_STRING: probe 64KB zero-GC (JSShape*, JSString*) istr_cache first (OWN & UNSET in 0 calls)! */
     TJitIStrPropEntry *icache = tjit_ensure_istr_cache(jrt);
-    size_t exo_top_o = tjit_bf_layout()->obj_exotic_off; uint8_t exo_top_m = tjit_bf_layout()->obj_exotic_mask;
+    size_t exo_top_o = tjit_bf_layout()->obj_exotic_off;
+    uint8_t exo_top_m = tjit_bf_layout()->obj_exotic_mask;
     const int32_t istr_ht_off4_plus1 = (int32_t)(offsetof(JSShape, hash_table) >> 2) + 1;
     int32_t interned_verified_lbl = tb_new_label(c);
     int32_t probe_istr_lbl = tb_new_label(c);
@@ -4078,8 +4375,8 @@ static __maybe_unused uint8_t *tjit_ensure_str_key_stub(TJitRuntime *jrt)
     if (icache) {
         int32_t istr_have_atom = tb_new_label(c), istr_chk_unset = tb_new_label(c);
         int32_t istr_have_ksh = tb_new_label(c);
-        const int32_t oproto_off = (int32_t)(offsetof(JSContext, class_proto) +
-                                             (size_t)JS_CLASS_OBJECT * sizeof(JSValue));
+        const int32_t oproto_off =
+            (int32_t)(offsetof(JSContext, class_proto) + (size_t)JS_CLASS_OBJECT * sizeof(JSValue));
         x_test8_mi(c, X_R8, (int32_t)exo_top_o, exo_top_m);
         x_jcc(c, X_CC_NE, istr_chk_digit_lbl);
         x_mov_rr(c, X_R11, X_R10);
@@ -4123,7 +4420,8 @@ static __maybe_unused uint8_t *tjit_ensure_str_key_stub(TJitRuntime *jrt)
         x_mov32_rm(c, X_RCX, X_R10, offsetof(JSShape, prop_hash_mask));
         x_cmp32_rm(c, X_RCX, X_RDI, offsetof(TJitIStrPropEntry, hash_mask));
         x_jcc(c, X_CC_NE, istr_have_atom);
-        x_add64_rr(c, X_RCX, X_RDX); x_add64_rr(c, X_RCX, X_RDX);
+        x_add64_rr(c, X_RCX, X_RDX);
+        x_add64_rr(c, X_RCX, X_RDX);
         x_add64_ri(c, X_RCX, istr_ht_off4_plus1);
         x_shl64_ri(c, X_RCX, 2);
         x_add64_rr(c, X_RCX, X_R10);
@@ -4214,7 +4512,8 @@ static __maybe_unused uint8_t *tjit_ensure_str_key_stub(TJitRuntime *jrt)
         x_test8_mi(c, X_R8, (int32_t)exo_top_o, exo_top_m);
         x_jcc(c, X_CC_NE, skip_istr_fill);
         x_mov_rm(c, X_R10, X_R8, offsetof(JSObject, shape));
-        x_mov_rr(c, X_RCX, X_R10); x_shr64_ri(c, X_RCX, 5);
+        x_mov_rr(c, X_RCX, X_R10);
+        x_shr64_ri(c, X_RCX, 5);
         x_cmp32_ri(c, X_R11, (int32_t)0xFFFE0000u);
         x_jcc(c, X_CC_AE, istr_try_unset);
         x_mov32_rr(c, X_R11, X_RDI);
@@ -4245,11 +4544,13 @@ static __maybe_unused uint8_t *tjit_ensure_str_key_stub(TJitRuntime *jrt)
             x_shr64_ri(c, X_RCX, 5);
             tb_bind(c, istr_unset_ksh_ok);
         }
-        x_mov_rr(c, X_RDI, X_RSI); x_shr64_ri(c, X_RDI, 4);
+        x_mov_rr(c, X_RDI, X_RSI);
+        x_shr64_ri(c, X_RDI, 4);
         x_xor32_rr(c, X_RCX, X_RDI);
         x_and32_ri(c, X_RCX, (int32_t)(TJIT_ISTR_CACHE_SIZE - 1u));
         x_shl64_ri(c, X_RCX, 5);
-        x_mov_ri64(c, X_RDI, (uint64_t)(uintptr_t)icache); x_add64_rr(c, X_RDI, X_RCX);
+        x_mov_ri64(c, X_RDI, (uint64_t)(uintptr_t)icache);
+        x_add64_rr(c, X_RDI, X_RCX);
         if (jrt->owner_rt)
             x_mov_ri64(c, X_RCX, (uint64_t)(uintptr_t)jrt->owner_rt);
         else
@@ -4268,11 +4569,13 @@ static __maybe_unused uint8_t *tjit_ensure_str_key_stub(TJitRuntime *jrt)
         x_mov_ri32(c, X_R11, -1);
 
         tb_bind(c, istr_write_hm);
-        x_mov_rr(c, X_RDI, X_RSI); x_shr64_ri(c, X_RDI, 4);
+        x_mov_rr(c, X_RDI, X_RSI);
+        x_shr64_ri(c, X_RDI, 4);
         x_xor32_rr(c, X_RCX, X_RDI);
         x_and32_ri(c, X_RCX, (int32_t)(TJIT_ISTR_CACHE_SIZE - 1u));
         x_shl64_ri(c, X_RCX, 5);
-        x_mov_ri64(c, X_RDI, (uint64_t)(uintptr_t)icache); x_add64_rr(c, X_RDI, X_RCX);
+        x_mov_ri64(c, X_RDI, (uint64_t)(uintptr_t)icache);
+        x_add64_rr(c, X_RDI, X_RCX);
         /* Avoid redundant L1 cache-line dirtying on repeated PROTO hits */
         x_cmp64_mr(c, X_RDI, offsetof(TJitIStrPropEntry, shape), X_R10);
         int32_t do_istr_wr = tb_new_label(c);
@@ -4327,24 +4630,33 @@ static __maybe_unused uint8_t *tjit_ensure_str_key_stub(TJitRuntime *jrt)
     {
         /* X3: Pure-ASM unified (`atom_type == 0` OR `JS_ATOM_TYPE_STRING`, NORMAL / SLICE / INDIRECT, len <= 32,
          * RC(obj) >= 1, RC(str) >= 1) sk_cache lookup! Covers sliced GraphQL / lexer tokens in ~20 instructions! */
-        int32_t sl_k_lbl = tb_new_label(c), ind_k_lbl = tb_new_label(c), have_sbytes = tb_new_label(c);
+        int32_t sl_k_lbl = tb_new_label(c), ind_k_lbl = tb_new_label(c),
+                have_sbytes = tb_new_label(c);
         int32_t hash_ready = tb_new_label(c), hash_lp = tb_new_label(c), hash_xor = tb_new_label(c);
-        int32_t chk_le16 = tb_new_label(c), chk_lt8 = tb_new_label(c), chk_lt4 = tb_new_label(c), bytes_ok = tb_new_label(c);
-        int32_t neg_hit_chk = tb_new_label(c), commit_at0 = tb_new_label(c), drop_str1_lbl = tb_new_label(c);
+        int32_t chk_le16 = tb_new_label(c), chk_lt8 = tb_new_label(c), chk_lt4 = tb_new_label(c),
+                bytes_ok = tb_new_label(c);
+        int32_t neg_hit_chk = tb_new_label(c), commit_at0 = tb_new_label(c),
+                drop_str1_lbl = tb_new_label(c);
         int32_t drop_obj1_at0 = tb_new_label(c), after_obj_at0 = tb_new_label(c);
         JSString d_at2, d_km, d_kn, d_ks, d_ki;
-        memset(&d_at2, 0, sizeof(d_at2)); d_at2.atom_type = 2;
-        memset(&d_km,  0, sizeof(d_km));  d_km.kind = 3;
-        memset(&d_kn,  0, sizeof(d_kn));  d_kn.kind = JS_STRING_KIND_NORMAL;
-        memset(&d_ks,  0, sizeof(d_ks));  d_ks.kind = JS_STRING_KIND_SLICE;
-        memset(&d_ki,  0, sizeof(d_ki));  d_ki.kind = JS_STRING_KIND_INDIRECT;
+        memset(&d_at2, 0, sizeof(d_at2));
+        d_at2.atom_type = 2;
+        memset(&d_km, 0, sizeof(d_km));
+        d_km.kind = 3;
+        memset(&d_kn, 0, sizeof(d_kn));
+        d_kn.kind = JS_STRING_KIND_NORMAL;
+        memset(&d_ks, 0, sizeof(d_ks));
+        d_ks.kind = JS_STRING_KIND_SLICE;
+        memset(&d_ki, 0, sizeof(d_ki));
+        d_ki.kind = JS_STRING_KIND_INDIRECT;
         uint32_t at2_m = 0, km_m = 0, kn_v = 0, ks_v = 0, ki_v = 0;
         memcpy(&at2_m, (const uint8_t *)&d_at2 + 4, 4);
-        memcpy(&km_m,  (const uint8_t *)&d_km  + 4, 4);
-        memcpy(&kn_v,  (const uint8_t *)&d_kn  + 4, 4);
-        memcpy(&ks_v,  (const uint8_t *)&d_ks  + 4, 4);
-        memcpy(&ki_v,  (const uint8_t *)&d_ki  + 4, 4);
-        size_t exo_o = tjit_bf_layout()->obj_exotic_off; uint8_t exo_m = tjit_bf_layout()->obj_exotic_mask;
+        memcpy(&km_m, (const uint8_t *)&d_km + 4, 4);
+        memcpy(&kn_v, (const uint8_t *)&d_kn + 4, 4);
+        memcpy(&ks_v, (const uint8_t *)&d_ks + 4, 4);
+        memcpy(&ki_v, (const uint8_t *)&d_ki + 4, 4);
+        size_t exo_o = tjit_bf_layout()->obj_exotic_off;
+        uint8_t exo_m = tjit_bf_layout()->obj_exotic_mask;
 
         x_test8_mi(c, X_R8, (int32_t)exo_o, exo_m);
         x_jcc(c, X_CC_NE, exotic_str_lbl);
@@ -4585,8 +4897,10 @@ static __maybe_unused uint8_t *tjit_ensure_str_key_stub(TJitRuntime *jrt)
         /* Prototype normal-data hit: verify mega_epoch and load holder->prop[slot & 0x7fffffff] */
         tb_bind(c, proto_hit_chk);
         if (jrt->prop_ic_epoch_ptr) {
-            x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)((uint8_t *)jrt->prop_ic_epoch_ptr +
-                       (offsetof(JSRuntime, property_ic_mega_epoch) - offsetof(JSRuntime, property_ic_epoch))));
+            x_mov_ri64(c, X_RAX,
+                       (uint64_t)(uintptr_t)((uint8_t *)jrt->prop_ic_epoch_ptr +
+                                             (offsetof(JSRuntime, property_ic_mega_epoch) -
+                                              offsetof(JSRuntime, property_ic_epoch))));
             x_mov_rm(c, X_RAX, X_RAX, 0);
         } else {
             x_mov_rm(c, X_RAX, X_R12, offsetof(JSContext, rt));
@@ -4713,7 +5027,7 @@ static __maybe_unused uint8_t *tjit_ensure_str_key_stub(TJitRuntime *jrt)
     x_jcc(c, X_CC_NE, try_sbi_key);
     x_cmp32_mi(c, X_R13, -24, JS_TAG_OBJECT);
     x_jcc(c, X_CC_NE, miss_lbl);
-    x_mov_rm(c, X_R8,  X_R13, -32);
+    x_mov_rm(c, X_R8, X_R13, -32);
     x_mov_rm(c, X_RSI, X_R13, -16);
     /* AC3: istr_commit_lbl recycles RC(R8) == 1 via drop_obj1_istr! Do not bail on RC(R8) == 1! */
     x_cmp32_mi(c, X_RSI, TJIT_RC_OFF, 1);
@@ -4747,7 +5061,8 @@ static __maybe_unused uint8_t *tjit_ensure_str_key_stub(TJitRuntime *jrt)
     jrt->str_key_get_stub = rx;
     return rx;
 #else
-    (void)jrt; return NULL;
+    (void)jrt;
+    return NULL;
 #endif
 }
 
@@ -4807,7 +5122,8 @@ static __maybe_unused uint8_t *tjit_ensure_bric_get_stub(TJitRuntime *jrt)
     jrt->bric_get_stub = rx;
     return rx;
 #else
-    (void)jrt; return NULL;
+    (void)jrt;
+    return NULL;
 #endif
 }
 
@@ -4841,19 +5157,20 @@ static __maybe_unused uint8_t *tjit_ensure_getter_call_stub(TJitRuntime *jrt)
     int32_t exc_lbl = tb_new_label(c);
     int32_t sf_unl = tb_new_label(c), sf_done = tb_new_label(c);
     int32_t vrc_scan = tb_new_label(c), vrc_call = tb_new_label(c);
-    int32_t fv_loop = tb_new_label(c), fv_next = tb_new_label(c), free_var_done = tb_new_label(c), free_var_c = tb_new_label(c);
+    int32_t fv_loop = tb_new_label(c), fv_next = tb_new_label(c), free_var_done = tb_new_label(c),
+            free_var_c = tb_new_label(c);
     int32_t unroot_g_slow = tb_new_label(c), unroot_g_done = tb_new_label(c);
     int32_t unroot_r8_slow = tb_new_label(c), unroot_r8_done = tb_new_label(c);
 
-    const int32_t OFF_STACK       = 0;   /* stack_buf[20] = 320B */
-    const int32_t OFF_VAR         = 320; /* var_buf[16] = 256B */
+    const int32_t OFF_STACK = 0; /* stack_buf[20] = 320B */
+    const int32_t OFF_VAR = 320; /* var_buf[16] = 256B */
     /* [576..639] = 64B lazy var_refs[8], [640..735] = 96B reserved lazy JSStackFrame */
-    const int32_t OFF_CST         = 736; /* TJitState = 160B */
-    const int32_t OFF_SAVE_R8     = 896;
+    const int32_t OFF_CST = 736; /* TJitState = 160B */
+    const int32_t OFF_SAVE_R8 = 896;
     const int32_t OFF_SAVE_GETTER = 904;
-    const int32_t OFF_CALLER_ST   = 920; /* OFF_CST + 184 */
-    const int32_t OFF_CALLER_PC   = 928; /* OFF_CST + 192 */
-    const int32_t GETTER_FRAME    = 936; /* 936 + 8 ret = 944B (16B aligned) */
+    const int32_t OFF_CALLER_ST = 920; /* OFF_CST + 184 */
+    const int32_t OFF_CALLER_PC = 928; /* OFF_CST + 192 */
+    const int32_t GETTER_FRAME = 936;  /* 936 + 8 ret = 944B (16B aligned) */
 
     x_arch_entry(c);
     x_mov_rm(c, X_R9, X_R11, offsetof(JSFunctionBytecode, tjit_code));
@@ -4911,12 +5228,12 @@ static __maybe_unused uint8_t *tjit_ensure_getter_call_stub(TJitRuntime *jrt)
     }
 
     x_sub64_ri(c, X_RSP, GETTER_FRAME);
-    x_add32_mi(c, X_R8,  TJIT_RC_OFF, 1);
+    x_add32_mi(c, X_R8, TJIT_RC_OFF, 1);
     x_add32_mi(c, X_R10, TJIT_RC_OFF, 1);
-    x_mov_mr(c, X_RSP, OFF_SAVE_R8,     X_R8);
+    x_mov_mr(c, X_RSP, OFF_SAVE_R8, X_R8);
     x_mov_mr(c, X_RSP, OFF_SAVE_GETTER, X_R10);
-    x_mov_mr(c, X_RSP, OFF_CALLER_ST,   X_RBX);
-    x_mov_mr(c, X_RSP, OFF_CALLER_PC,   X_RCX);
+    x_mov_mr(c, X_RSP, OFF_CALLER_ST, X_RBX);
+    x_mov_mr(c, X_RSP, OFF_CALLER_PC, X_RCX);
 
     /* Init var_buf[0..var_count-1] to JS_UNDEFINED */
     x_lea(c, X_RDI, X_RSP, OFF_VAR);
@@ -4934,17 +5251,17 @@ static __maybe_unused uint8_t *tjit_ensure_getter_call_stub(TJitRuntime *jrt)
 
     /* Populate TJitState cst with lazy sf = NULL */
     x_lea(c, X_RSI, X_RSP, OFF_STACK);
-    x_mov_mr(c, X_RSP, OFF_CST + offsetof(TJitState, arg_buf),   X_RSI);
-    x_mov_mr(c, X_RSP, OFF_CST + offsetof(TJitState, sp),        X_RSI);
+    x_mov_mr(c, X_RSP, OFF_CST + offsetof(TJitState, arg_buf), X_RSI);
+    x_mov_mr(c, X_RSP, OFF_CST + offsetof(TJitState, sp), X_RSI);
     x_mov_mr(c, X_RSP, OFF_CST + offsetof(TJitState, stack_buf), X_RSI);
-    x_mov_mr(c, X_RSP, OFF_CST + offsetof(TJitState, argv),      X_RSI);
-    x_mov32_mi32(c, X_RSP, OFF_CST + offsetof(TJitState, argc),  0);
-    x_mov_mi32(c, X_RSP, OFF_CST + offsetof(TJitState, pc),      0);
-    x_mov_mi32(c, X_RSP, OFF_CST + offsetof(TJitState, result),  0);
+    x_mov_mr(c, X_RSP, OFF_CST + offsetof(TJitState, argv), X_RSI);
+    x_mov32_mi32(c, X_RSP, OFF_CST + offsetof(TJitState, argc), 0);
+    x_mov_mi32(c, X_RSP, OFF_CST + offsetof(TJitState, pc), 0);
+    x_mov_mi32(c, X_RSP, OFF_CST + offsetof(TJitState, result), 0);
     x_mov_mi32(c, X_RSP, OFF_CST + offsetof(TJitState, result) + 8, JS_TAG_UNDEFINED);
     x_mov32_mi32(c, X_RSP, OFF_CST + offsetof(TJitState, exit_kind), 0);
     x_mov_mr(c, X_RSP, OFF_CST + offsetof(TJitState, ctx), X_R12);
-    x_mov_mr(c, X_RSP, OFF_CST + offsetof(TJitState, b),   X_R11);
+    x_mov_mr(c, X_RSP, OFF_CST + offsetof(TJitState, b), X_R11);
     x_mov_mi32(c, X_RSP, OFF_CST + offsetof(TJitState, sf), 0);
     x_mov_rm(c, X_RAX, X_R11, offsetof(JSFunctionBytecode, cpool));
     x_mov_mr(c, X_RSP, OFF_CST + offsetof(TJitState, cpool), X_RAX);
@@ -5083,14 +5400,15 @@ static __maybe_unused uint8_t *tjit_ensure_getter_call_stub(TJitRuntime *jrt)
     jrt->getter_call_stub = rx;
     return rx;
 #else
-    (void)jrt; return NULL;
+    (void)jrt;
+    return NULL;
 #endif
 }
 
-
 /* AF-2/AF-5: Zero-JS_GetProperty C-getter & 7B/9B `return this.<field>` JS-getter fast helper!
  * Writes result to *out_res; returns 0=ok, 1=exception, -1=miss */
-static __maybe_unused int tjit_asm_ext_getter(TJitState *st, uint8_t *cur_pc, JSObject *recv, JSObject *gfn, JSValue *out_res)
+static __maybe_unused int tjit_asm_ext_getter(TJitState *st, uint8_t *cur_pc, JSObject *recv,
+                                              JSObject *gfn, JSValue *out_res)
 {
     JSContext *ctx = st->ctx;
     if (gfn->class_id == JS_CLASS_C_FUNCTION) {
@@ -5122,7 +5440,8 @@ static __maybe_unused int tjit_asm_ext_getter(TJitState *st, uint8_t *cur_pc, JS
         if (cp == JS_CFUNC_getter_magic) {
             JSCFunctionType fn = gfn->u.cfunc.c_function;
             int mg = gfn->u.cfunc.magic;
-            if (fn.getter_magic == js_map_get_size && recv->class_id == (uint16_t)(JS_CLASS_MAP + mg) && recv->u.opaque) {
+            if (fn.getter_magic == js_map_get_size &&
+                recv->class_id == (uint16_t)(JS_CLASS_MAP + mg) && recv->u.opaque) {
                 JSMapState *ms = (JSMapState *)recv->u.opaque;
                 *out_res = js_int32((int32_t)ms->record_count);
                 ctx->interrupt_counter--;
@@ -5155,7 +5474,8 @@ static __maybe_unused int tjit_asm_ext_getter(TJitState *st, uint8_t *cur_pc, JS
     if (cb->realm == ctx && cb->func_kind == JS_FUNC_NORMAL && !recv->is_exotic) {
         const uint8_t *gbc = cb->byte_code_buf;
         uint32_t f_atom = 0;
-        if (cb->byte_code_len == 7 && gbc[0] == OP_push_this && gbc[1] == OP_get_field && gbc[6] == OP_return)
+        if (cb->byte_code_len == 7 && gbc[0] == OP_push_this && gbc[1] == OP_get_field &&
+            gbc[6] == OP_return)
             f_atom = get_u32(gbc + 2);
         else if (cb->byte_code_len == 9 && gbc[0] == OP_push_this && gbc[1] == OP_put_loc0 &&
                  gbc[2] == OP_get_loc0 && gbc[3] == OP_get_field && gbc[8] == OP_return)
@@ -5165,7 +5485,8 @@ static __maybe_unused int tjit_asm_ext_getter(TJitState *st, uint8_t *cur_pc, JS
             uint32_t gf_off = (cb->byte_code_len == 7) ? 1u : 3u;
             if (js_property_ic_is_ptr(cb->property_ic)) {
                 JSPropertyIC *ic = cb->property_ic;
-                JSPropertyICSite *gs = ((gf_off >> 2) < ic->map_count) ? ic->map[gf_off >> 2] : NULL;
+                JSPropertyICSite *gs =
+                    ((gf_off >> 2) < ic->map_count) ? ic->map[gf_off >> 2] : NULL;
                 if (likely(tjit_ic_is_site_ptr(gs) && gs->primary.shape == recv->shape &&
                            gs->primary.kind == JS_IC_OWN)) {
                     JSValue v = recv->prop[gs->primary.slot].u.value;
@@ -5210,8 +5531,13 @@ static __maybe_unused uint8_t *tjit_ensure_ic_way_ext_stub(TJitRuntime *jrt)
     int32_t chk_gbool = tb_new_label(c);
     int32_t miss_lbl = tb_new_label(c);
 
-    size_t exo_off = 0; uint8_t exo_mask = 0;
-    { const TJitBitfieldLayout *_bf = tjit_bf_layout(); exo_off = _bf->obj_exotic_off; exo_mask = _bf->obj_exotic_mask; }
+    size_t exo_off = 0;
+    uint8_t exo_mask = 0;
+    {
+        const TJitBitfieldLayout *_bf = tjit_bf_layout();
+        exo_off = _bf->obj_exotic_off;
+        exo_mask = _bf->obj_exotic_mask;
+    }
     int allow_inline_getter = js_ic_inline_getter_enabled() ? 1 : 0;
 
     x_arch_entry(c);
@@ -5251,11 +5577,19 @@ static __maybe_unused uint8_t *tjit_ensure_ic_way_ext_stub(TJitRuntime *jrt)
         tb_bind(c, chk_gfield);
 #ifdef ENABLE_DUMPS
         {
-            JSRuntime drt; memset(&drt, 0, sizeof(drt)); drt.dump_flags = 0xffffffu;
-            size_t df_off = 0; uint32_t df_m = 0;
+            JSRuntime drt;
+            memset(&drt, 0, sizeof(drt));
+            drt.dump_flags = 0xffffffu;
+            size_t df_off = 0;
+            uint32_t df_m = 0;
             for (size_t k = 0; k + 4 <= sizeof(drt); k += 4) {
-                uint32_t w; memcpy(&w, (const uint8_t *)&drt + k, 4);
-                if (w) { df_off = k; df_m = w; break; }
+                uint32_t w;
+                memcpy(&w, (const uint8_t *)&drt + k, 4);
+                if (w) {
+                    df_off = k;
+                    df_m = w;
+                    break;
+                }
             }
             if (df_m) {
                 x_mov_rm(c, X_R9, X_R12, offsetof(JSContext, rt));
@@ -5311,7 +5645,8 @@ static __maybe_unused uint8_t *tjit_ensure_ic_way_ext_stub(TJitRuntime *jrt)
         x_mov_rm(c, X_R10, X_R9, offsetof(JSProperty, u.getset.getter));
         x_test64_rr(c, X_R10, X_R10);
         x_jcc(c, X_CC_E, ret_undef_g);
-        int32_t try_ext_c_or_prop = tb_new_label(c), ext_g_exc = tb_new_label(c), chk_bc_len = tb_new_label(c);
+        int32_t try_ext_c_or_prop = tb_new_label(c), ext_g_exc = tb_new_label(c),
+                chk_bc_len = tb_new_label(c);
         x_movzx16_rm(c, X_RAX, X_R10, offsetof(JSObject, class_id));
         x_cmp32_ri(c, X_RAX, JS_CLASS_C_FUNCTION);
         x_jcc(c, X_CC_E, try_ext_c_or_prop);
@@ -5339,7 +5674,8 @@ static __maybe_unused uint8_t *tjit_ensure_ic_way_ext_stub(TJitRuntime *jrt)
             x_jcc(c, X_CC_BE, try_ext_c_or_prop);
             x_cmp32_mi(c, X_R9, offsetof(JSPropertyIC, map_count), 0);
             x_jcc(c, X_CC_E, try_ext_c_or_prop);
-            x_mov_rm(c, X_R9, X_R9, offsetof(JSPropertyIC, map)); /* ic->map[0] (offset 1 >> 2 == 0) */
+            x_mov_rm(c, X_R9, X_R9,
+                     offsetof(JSPropertyIC, map)); /* ic->map[0] (offset 1 >> 2 == 0) */
             x_cmp64_ri(c, X_R9, 8);
             x_jcc(c, X_CC_BE, try_ext_c_or_prop);
             x_test32_ri(c, X_R9, 3);
@@ -5376,10 +5712,10 @@ static __maybe_unused uint8_t *tjit_ensure_ic_way_ext_stub(TJitRuntime *jrt)
         x_mov_rr(c, X_RDI, X_RBX);
         x_mov_rr(c, X_RDX, X_R8);
         x_mov_rr(c, X_RCX, X_R10);
-        x_mov_rr(c, X_R8,  X_RSP);
+        x_mov_rr(c, X_R8, X_RSP);
         x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)tjit_asm_ext_getter);
         x_call_reg(c, X_RAX);
-        x_mov_rm(c, X_R8,  X_RSP, 16);
+        x_mov_rm(c, X_R8, X_RSP, 16);
         x_mov_rm(c, X_RSI, X_RSP, 24);
         x_mov_rm(c, X_R10, X_RSP, 32);
         x_test32_rr(c, X_RAX, X_RAX);
@@ -5463,7 +5799,8 @@ static __maybe_unused uint8_t *tjit_ensure_ic_way_ext_stub(TJitRuntime *jrt)
     jrt->ic_way_ext_stub = rx;
     return rx;
 #else
-    (void)jrt; return NULL;
+    (void)jrt;
+    return NULL;
 #endif
 }
 
@@ -5483,19 +5820,22 @@ static __maybe_unused uint8_t *tjit_ensure_ic_poly_mega_get_stub(TJitRuntime *jr
     if (!ext_stub || !mg_stub)
         return NULL;
 
-    size_t exo_off = 0; uint8_t exo_mask = 0;
-    { const TJitBitfieldLayout *_bf = tjit_bf_layout(); exo_off = _bf->obj_exotic_off; exo_mask = _bf->obj_exotic_mask; }
+    size_t exo_off = 0;
+    uint8_t exo_mask = 0;
+    {
+        const TJitBitfieldLayout *_bf = tjit_bf_layout();
+        exo_off = _bf->obj_exotic_off;
+        exo_mask = _bf->obj_exotic_mask;
+    }
 
     TJitBuf buf;
     tb_init(&buf);
     TJitBuf *c = &buf;
-    _Static_assert(sizeof(JSPropertyICWay) == 40 &&
-                   offsetof(JSPropertyICWay, slot) == 8 &&
-                   offsetof(JSPropertyICWay, kind) == 12 &&
-                   offsetof(JSPropertyICWay, holder) == 16 &&
-                   offsetof(JSPropertyICWay, epoch) == 24 &&
-                   offsetof(JSPropertyICWay, transition) == 32,
-                   "JSPropertyICWay layout invariant for Q1 MRU swap");
+    _Static_assert(
+        sizeof(JSPropertyICWay) == 40 && offsetof(JSPropertyICWay, slot) == 8 &&
+            offsetof(JSPropertyICWay, kind) == 12 && offsetof(JSPropertyICWay, holder) == 16 &&
+            offsetof(JSPropertyICWay, epoch) == 24 && offsetof(JSPropertyICWay, transition) == 32,
+        "JSPropertyICWay layout invariant for Q1 MRU swap");
     int32_t sec_lp = tb_new_label(c);
     int32_t sec_hit = tb_new_label(c);
     int32_t sec_hit0 = tb_new_label(c);
@@ -5523,7 +5863,8 @@ static __maybe_unused uint8_t *tjit_ensure_ic_poly_mega_get_stub(TJitRuntime *jr
     /* 2. P3: Unroll secondary[0..2] with zero extra branches for 2..4-way sites, then probe O(1) homomorphic
      * own slot in RDI (preserving RSI = after_pc!) before 5..16-way sec_lp (dead 175B PM4 removed)! */
     int32_t chk_c01_mega = tb_new_label(c);
-    x_mov_rr(c, X_RAX, X_R11); /* RAX preserves JSPropertyICSite* across secondary probe & unhashed mega! */
+    x_mov_rr(c, X_RAX,
+             X_R11); /* RAX preserves JSPropertyICSite* across secondary probe & unhashed mega! */
     x_movzx8_rm(c, X_RCX, X_R11, offsetof(JSPropertyICSite, count));
     x_sub32_ri(c, X_RCX, 1);
     x_jcc(c, X_CC_LE, chk_c01_mega);
@@ -5830,7 +6171,8 @@ static __maybe_unused uint8_t *tjit_ensure_ic_poly_mega_get_stub(TJitRuntime *jr
      * once poisoned (0xFFFF) or exotic, zero-frame tail-jump directly to mega_get_stub! */
     tb_bind(c, mg_call_learn);
     {
-        int32_t lrn_poison = tb_new_label(c), lrn_done = tb_new_label(c), lrn_chk_eq = tb_new_label(c);
+        int32_t lrn_poison = tb_new_label(c), lrn_done = tb_new_label(c),
+                lrn_chk_eq = tb_new_label(c);
         x_cmp64_ri(c, X_R11, (int32_t)JS_IC_TAG_MAX);
         x_jcc(c, X_CC_BE, mg_tail_only);
         x_test32_ri(c, X_R11, 3);
@@ -5885,7 +6227,8 @@ static __maybe_unused uint8_t *tjit_ensure_ic_poly_mega_get_stub(TJitRuntime *jr
     jrt->ic_poly_mega_get_stub = rx;
     return rx;
 #else
-    (void)jrt; return NULL;
+    (void)jrt;
+    return NULL;
 #endif
 }
 
@@ -5918,10 +6261,13 @@ static __maybe_unused uint8_t *tjit_ensure_ic_poly_mega_put_stub(TJitRuntime *jr
     uint8_t p_eo_m = 0, p_pr_m = 0;
     {
         const TJitBitfieldLayout *_bf = tjit_bf_layout();
-        p_eo_off = _bf->obj_exotic_off; p_eo_m = _bf->obj_exotic_mask;
-        p_pr_off = _bf->obj_proto_off;  p_pr_m = _bf->obj_proto_mask;
+        p_eo_off = _bf->obj_exotic_off;
+        p_eo_m = _bf->obj_exotic_mask;
+        p_pr_off = _bf->obj_proto_off;
+        p_pr_m = _bf->obj_proto_mask;
     }
-    const int32_t p_wr_mask = (int32_t)((uint32_t)(JS_PROP_TMASK | JS_PROP_WRITABLE | JS_PROP_LENGTH) << 26);
+    const int32_t p_wr_mask =
+        (int32_t)((uint32_t)(JS_PROP_TMASK | JS_PROP_WRITABLE | JS_PROP_LENGTH) << 26);
     const int32_t p_wr_expect = (int32_t)((uint32_t)JS_PROP_WRITABLE << 26);
     int32_t fast_mega_put = tb_new_label(c), homo_put_store = tb_new_label(c);
     x_arch_entry(c);
@@ -6066,7 +6412,8 @@ static __maybe_unused uint8_t *tjit_ensure_ic_poly_mega_put_stub(TJitRuntime *jr
     jrt->ic_poly_mega_put_stub = rx;
     return rx;
 #else
-    (void)jrt; return NULL;
+    (void)jrt;
+    return NULL;
 #endif
 }
 #endif
@@ -6084,7 +6431,8 @@ static inline int tjit_is_non_index_ascii8(const uint8_t *s, uint32_t len)
     return 0;
 }
 
-static inline uint32_t tjit_get_obj_proto_min_plen(JSRuntime *rt, TJitRuntime *jrt, JSObject *oproto)
+static inline uint32_t tjit_get_obj_proto_min_plen(JSRuntime *rt, TJitRuntime *jrt,
+                                                   JSObject *oproto)
 {
     if (unlikely(!jrt || !oproto || !rt->property_ic_epoch))
         return 0u;
@@ -6125,7 +6473,8 @@ static inline uint32_t tjit_get_obj_proto_min_plen(JSRuntime *rt, TJitRuntime *j
     return min_len;
 }
 
-static inline int tjit_try_get_obj_str_key(JSContext *ctx, JSObject *p, JSString *str, JSValue *out_val)
+static inline int tjit_try_get_obj_str_key(JSContext *ctx, JSObject *p, JSString *str,
+                                           JSValue *out_val)
 {
     if (unlikely(str->atom_type != 0 && str->atom_type != JS_ATOM_TYPE_STRING))
         return 0;
@@ -6134,19 +6483,22 @@ static inline int tjit_try_get_obj_str_key(JSContext *ctx, JSObject *p, JSString
     JSShape *sh = p->shape;
     /* AD4b + AH3a + AJ4b: O(1) empty `{}` short-key fast miss & pointer-keyed istr_cache probe */
     JSObject *oproto_ic = JS_IsObject(ctx->class_proto[JS_CLASS_OBJECT])
-                              ? JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_OBJECT]) : NULL;
+                              ? JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_OBJECT])
+                              : NULL;
     if (sh->prop_count == 0 && !p->is_exotic && oproto_ic != NULL && sh->proto == oproto_ic &&
         (uint32_t)str->len < tjit_get_obj_proto_min_plen(rt, jrt, oproto_ic)) {
         *out_val = JS_UNDEFINED;
         return 1;
     }
     JSShape *istr_ksh = (sh->prop_count == 0 && oproto_ic != NULL && sh->proto == oproto_ic)
-                            ? (JSShape *)((uintptr_t)oproto_ic | 1u) : sh;
+                            ? (JSShape *)((uintptr_t)oproto_ic | 1u)
+                            : sh;
     if (likely(!p->is_exotic && str->atom_type == JS_ATOM_TYPE_STRING && jrt && jrt->istr_cache)) {
-        uint32_t ii = (uint32_t)((((uintptr_t)istr_ksh >> 5) ^ ((uintptr_t)str >> 4)) & (TJIT_ISTR_CACHE_SIZE - 1u));
+        uint32_t ii = (uint32_t)((((uintptr_t)istr_ksh >> 5) ^ ((uintptr_t)str >> 4)) &
+                                 (TJIT_ISTR_CACHE_SIZE - 1u));
         const TJitIStrPropEntry *ie = &((const TJitIStrPropEntry *)jrt->istr_cache)[ii];
-        if (likely(ie->shape == istr_ksh && ie->str == str &&
-                   ie->atom < (uint32_t)rt->atom_size && rt->atom_array[ie->atom] == str)) {
+        if (likely(ie->shape == istr_ksh && ie->str == str && ie->atom < (uint32_t)rt->atom_size &&
+                   rt->atom_array[ie->atom] == str)) {
             if (likely(ie->slot < (uint32_t)sh->prop_count)) {
                 const JSShapeProperty *prs = &get_shape_prop(sh)[ie->slot];
                 if (likely(prs->atom == (JSAtom)ie->atom && !(prs->flags & JS_PROP_TMASK))) {
@@ -6156,8 +6508,7 @@ static inline int tjit_try_get_obj_str_key(JSContext *ctx, JSObject *p, JSString
                         return 1;
                     }
                 }
-            } else if (ie->slot == TJIT_ISTR_SLOT_UNSET &&
-                       rt->property_ic_mega_epoch != 0 &&
+            } else if (ie->slot == TJIT_ISTR_SLOT_UNSET && rt->property_ic_mega_epoch != 0 &&
                        ie->mega_epoch == rt->property_ic_mega_epoch) {
                 *out_val = JS_UNDEFINED;
                 return 1;
@@ -6194,22 +6545,24 @@ static inline int tjit_try_get_obj_str_key(JSContext *ctx, JSObject *p, JSString
                 if (likely(key_eq)) {
                     if (se->slot < (uint32_t)sh->prop_count) {
                         JSShapeProperty *prs = &get_shape_prop(sh)[se->slot];
-                        if (likely(prs->atom == (JSAtom)se->atom && !(prs->flags & JS_PROP_TMASK))) {
+                        if (likely(prs->atom == (JSAtom)se->atom &&
+                                   !(prs->flags & JS_PROP_TMASK))) {
                             JSValue v = p->prop[se->slot].u.value;
                             if (likely(!JS_IsUninitialized(v))) {
                                 *out_val = JS_DupValue(ctx, v);
                                 return 1;
                             }
                         }
-                    } else if (se->slot == UINT32_MAX && se->epoch == rt->property_ic_epoch && se->epoch != 0 &&
-                               (uint32_t)sh->prop_count == se->neg_prop_cnt &&
+                    } else if (se->slot == UINT32_MAX && se->epoch == rt->property_ic_epoch &&
+                               se->epoch != 0 && (uint32_t)sh->prop_count == se->neg_prop_cnt &&
                                (uint32_t)sh->deleted_prop_count == se->neg_del_cnt) {
                         *out_val = JS_UNDEFINED;
                         return 1;
                     } else if ((se->slot & 0x80000000u) != 0u && se->slot != UINT32_MAX &&
                                se->epoch == rt->property_ic_mega_epoch && se->epoch != 0) {
-                        JSObject *holder = (JSObject *)(uintptr_t)(((uint64_t)se->neg_del_cnt << 32) |
-                                                                   (uint64_t)se->neg_prop_cnt);
+                        JSObject *holder =
+                            (JSObject *)(uintptr_t)(((uint64_t)se->neg_del_cnt << 32) |
+                                                    (uint64_t)se->neg_prop_cnt);
                         uint32_t pslot = se->slot & 0x7fffffffu;
                         if (likely(holder && pslot < (uint32_t)holder->shape->prop_count)) {
                             JSValue v = holder->prop[pslot].u.value;
@@ -6233,7 +6586,10 @@ static inline int tjit_try_get_obj_str_key(JSContext *ctx, JSObject *p, JSString
                 uint32_t pidx = c0, ok_d = 1u;
                 for (uint32_t k = 1u; k < slen; k++) {
                     uint32_t d = (uint32_t)nb[k] - (uint32_t)'0';
-                    if (d > 9u) { ok_d = 0u; break; }
+                    if (d > 9u) {
+                        ok_d = 0u;
+                        break;
+                    }
                     pidx = pidx * 10u + d;
                 }
                 if (ok_d && pidx <= JS_ATOM_MAX_INT)
@@ -6263,7 +6619,8 @@ static inline int tjit_try_get_obj_str_key(JSContext *ctx, JSObject *p, JSString
                     JSProperty *pr = NULL;
                     JSShapeProperty *prs = find_own_property(&pr, cur, atom);
                     if (prs) {
-                        if (likely(!(prs->flags & JS_PROP_TMASK) && !JS_IsUninitialized(pr->u.value))) {
+                        if (likely(!(prs->flags & JS_PROP_TMASK) &&
+                                   !JS_IsUninitialized(pr->u.value))) {
                             *out_val = JS_DupValue(ctx, pr->u.value);
                             return 1;
                         }
@@ -6278,14 +6635,15 @@ static inline int tjit_try_get_obj_str_key(JSContext *ctx, JSObject *p, JSString
     }
     if (unlikely(p->is_exotic || __JS_AtomIsTaggedInt(atom)))
         return 0;
-    int can_cache = non_index && !str->is_wide_char && sk_tbl && slen <= 65535u &&
-                    !rt->in_free && rt->gc_phase == JS_GC_PHASE_NONE && !rt->malloc_state.malloc_limit;
+    int can_cache = non_index && !str->is_wide_char && sk_tbl && slen <= 65535u && !rt->in_free &&
+                    rt->gc_phase == JS_GC_PHASE_NONE && !rt->malloc_state.malloc_limit;
     if (atom == JS_ATOM_NULL) {
         int can_neg = can_cache && slen <= TJIT_SK_INLINE_MAX && rt->property_ic_epoch != 0;
         unsigned depth = 0;
         for (JSObject *cur = p; cur; cur = cur->shape->proto) {
             if (cur != p) {
-                if (unlikely(cur->is_exotic || rt->class_array[cur->class_id].finalizer != NULL || ++depth > 32u))
+                if (unlikely(cur->is_exotic || rt->class_array[cur->class_id].finalizer != NULL ||
+                             ++depth > 32u))
                     can_neg = 0;
                 else if (can_neg)
                     cur->is_prototype = true;
@@ -6300,7 +6658,8 @@ static inline int tjit_try_get_obj_str_key(JSContext *ctx, JSObject *p, JSString
             se->pinned_shape = sh->is_hashed ? js_dup_shape(sh) : NULL;
             se->epoch = rt->property_ic_epoch;
             se->hash = h;
-            se->atom = (sh->prop_count > 0) ? (uint32_t)get_shape_prop(sh)[sh->prop_count - 1].atom : 0u;
+            se->atom =
+                (sh->prop_count > 0) ? (uint32_t)get_shape_prop(sh)[sh->prop_count - 1].atom : 0u;
             se->slot = UINT32_MAX;
             se->len = (uint16_t)slen;
             se->has_inline_key = 1;
@@ -6318,7 +6677,8 @@ static inline int tjit_try_get_obj_str_key(JSContext *ctx, JSObject *p, JSString
     unsigned depth = 0;
     for (JSObject *cur = p; cur; cur = cur->shape->proto) {
         if (cur != p) {
-            if (unlikely(cur->is_exotic || rt->class_array[cur->class_id].finalizer != NULL || ++depth > 32u))
+            if (unlikely(cur->is_exotic || rt->class_array[cur->class_id].finalizer != NULL ||
+                         ++depth > 32u))
                 can_neg = 0;
             else if (can_neg)
                 cur->is_prototype = true;
@@ -6332,7 +6692,9 @@ static inline int tjit_try_get_obj_str_key(JSContext *ctx, JSObject *p, JSString
                     if (str->atom_type == JS_ATOM_TYPE_STRING && jrt) {
                         TJitIStrPropEntry *ic_tbl = tjit_ensure_istr_cache(jrt);
                         if (ic_tbl) {
-                            uint32_t ii = (uint32_t)((((uintptr_t)sh >> 5) ^ ((uintptr_t)str >> 4)) & (TJIT_ISTR_CACHE_SIZE - 1u));
+                            uint32_t ii =
+                                (uint32_t)((((uintptr_t)sh >> 5) ^ ((uintptr_t)str >> 4)) &
+                                           (TJIT_ISTR_CACHE_SIZE - 1u));
                             ic_tbl[ii].shape = sh;
                             ic_tbl[ii].str = str;
                             ic_tbl[ii].atom = (uint32_t)atom;
@@ -6354,7 +6716,8 @@ static inline int tjit_try_get_obj_str_key(JSContext *ctx, JSObject *p, JSString
                         memcpy(se->key_bytes, sbytes, slen);
                     if (old_ps)
                         js_free_shape(rt, old_ps);
-                } else if (can_neg && cur != p && (sh->is_hashed & 1) && rt->property_ic_mega_epoch != 0) {
+                } else if (can_neg && cur != p && (sh->is_hashed & 1) &&
+                           rt->property_ic_mega_epoch != 0) {
                     uint32_t pslot = (uint32_t)(pr - cur->prop);
                     tjit_mega_cache_fill(ctx, sh, (uint32_t)atom, cur, pslot);
                     if (pslot < 0x7ffffffeu) {
@@ -6386,16 +6749,17 @@ static inline int tjit_try_get_obj_str_key(JSContext *ctx, JSObject *p, JSString
             return 0;
     }
     if (can_neg) {
-        int can_istr_unset = ((sh->is_hashed & 1) != 0) ||
-                             (sh->prop_count == 0 && oproto_ic != NULL && sh->proto == oproto_ic &&
-                              !oproto_ic->is_exotic && oproto_ic->shape != NULL &&
-                              oproto_ic->shape->proto == NULL);
+        int can_istr_unset =
+            ((sh->is_hashed & 1) != 0) ||
+            (sh->prop_count == 0 && oproto_ic != NULL && sh->proto == oproto_ic &&
+             !oproto_ic->is_exotic && oproto_ic->shape != NULL && oproto_ic->shape->proto == NULL);
         if (str->atom_type == JS_ATOM_TYPE_STRING && can_istr_unset && jrt) {
             tjit_mega_cache_fill(ctx, sh, (uint32_t)atom, NULL, 0);
             if (rt->property_ic_mega_epoch != 0) {
                 TJitIStrPropEntry *ic_tbl = tjit_ensure_istr_cache(jrt);
                 if (ic_tbl) {
-                    uint32_t ii = (uint32_t)((((uintptr_t)istr_ksh >> 5) ^ ((uintptr_t)str >> 4)) & (TJIT_ISTR_CACHE_SIZE - 1u));
+                    uint32_t ii = (uint32_t)((((uintptr_t)istr_ksh >> 5) ^ ((uintptr_t)str >> 4)) &
+                                             (TJIT_ISTR_CACHE_SIZE - 1u));
                     ic_tbl[ii].shape = istr_ksh;
                     ic_tbl[ii].str = str;
                     ic_tbl[ii].atom = (uint32_t)atom;
@@ -6410,7 +6774,8 @@ static inline int tjit_try_get_obj_str_key(JSContext *ctx, JSObject *p, JSString
         se->pinned_shape = sh->is_hashed ? js_dup_shape(sh) : NULL;
         se->epoch = rt->property_ic_epoch;
         se->hash = h;
-        se->atom = (sh->prop_count > 0) ? (uint32_t)get_shape_prop(sh)[sh->prop_count - 1].atom : 0u;
+        se->atom =
+            (sh->prop_count > 0) ? (uint32_t)get_shape_prop(sh)[sh->prop_count - 1].atom : 0u;
         se->slot = UINT32_MAX;
         se->len = (uint16_t)slen;
         se->has_inline_key = (slen <= TJIT_SK_INLINE_MAX) ? 1u : 0u;
@@ -6442,8 +6807,8 @@ static __maybe_unused int tjit_slow_get_array_el(TJitState *st)
             if (prs) {
                 if (likely(!(prs->flags & JS_PROP_TMASK))) {
                     if (hops > 0 && (!p0->is_exotic || p0->class_id == JS_CLASS_ARRAY))
-                        tjit_mega_cache_fill(ctx, p0->shape, (uint32_t)sym_atom,
-                                             cur, (uint32_t)(pr - cur->prop));
+                        tjit_mega_cache_fill(ctx, p0->shape, (uint32_t)sym_atom, cur,
+                                             (uint32_t)(pr - cur->prop));
                     JSValue res = js_dup(pr->u.value);
                     JS_FreeValue(ctx, obj);
                     JS_FreeValue(ctx, idx_val);
@@ -6476,10 +6841,11 @@ static __maybe_unused int tjit_slow_get_array_el(TJitState *st)
             return 0;
         }
     }
-    if (JS_VALUE_GET_TAG(idx_val) == JS_TAG_SHORT_BIG_INT && JS_VALUE_GET_TAG(obj) == JS_TAG_OBJECT) {
+    if (JS_VALUE_GET_TAG(idx_val) == JS_TAG_SHORT_BIG_INT &&
+        JS_VALUE_GET_TAG(obj) == JS_TAG_OBJECT) {
         int64_t bi = JS_VALUE_GET_SHORT_BIG_INT(idx_val);
         if ((uint64_t)bi <= JS_ATOM_MAX_INT) {
-            JSValue tmp_sp[2] = { obj, idx_val };
+            JSValue tmp_sp[2] = {obj, idx_val};
             if (tjit_asm_str_key_at0(ctx, tmp_sp + 2) == 0) {
                 sp[-2] = tmp_sp[0];
                 st->sp = sp - 1;
@@ -6510,11 +6876,13 @@ static __maybe_unused int tjit_slow_get_array_el(TJitState *st)
                     return 0;
                 }
             } else if ((p->class_id == JS_CLASS_ARRAY || p->class_id == JS_CLASS_OBJECT) &&
-                       (p->shape->proto == NULL || tjit_arr_oob_proto_intact(ctx, ctx->rt->tjit_rt))) {
+                       (p->shape->proto == NULL ||
+                        tjit_arr_oob_proto_intact(ctx, ctx->rt->tjit_rt))) {
                 JSObject *ap = JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_ARRAY]);
                 JSObject *op = JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_OBJECT]);
                 if ((p->class_id == JS_CLASS_ARRAY && p->shape->proto == ap) ||
-                    (p->class_id == JS_CLASS_OBJECT && (p->shape->proto == op || p->shape->proto == NULL))) {
+                    (p->class_id == JS_CLASS_OBJECT &&
+                     (p->shape->proto == op || p->shape->proto == NULL))) {
                     if ((int32_t)idx >= 0) {
                         JSProperty *pr = NULL;
                         JSShapeProperty *prs = find_own_property(&pr, p, __JS_AtomFromUInt32(idx));
@@ -6531,7 +6899,8 @@ static __maybe_unused int tjit_slow_get_array_el(TJitState *st)
                             st->sp = sp - 1;
                             return 0;
                         }
-                    } else if ((int32_t)idx == -1 && !tjit_shape_has_int_like_atom(ctx->rt, p->shape)) {
+                    } else if ((int32_t)idx == -1 &&
+                               !tjit_shape_has_int_like_atom(ctx->rt, p->shape)) {
                         JS_FreeValue(ctx, obj);
                         sp[-2] = JS_UNDEFINED;
                         st->sp = sp - 1;
@@ -6612,15 +6981,18 @@ static __maybe_unused int tjit_slow_get_array_el(TJitState *st)
     if (JS_VALUE_GET_TAG(obj) == JS_TAG_OBJECT && JS_VALUE_GET_TAG(idx_val) == JS_TAG_STRING) {
         JSObject *p_s = JS_VALUE_GET_OBJ(obj);
         JSString *str_i = JS_VALUE_GET_STRING(idx_val);
-        if (p_s->class_id == JS_CLASS_ARRAY && !str_i->is_wide_char &&
-            str_i->len >= 1 && str_i->len <= 9) {
+        if (p_s->class_id == JS_CLASS_ARRAY && !str_i->is_wide_char && str_i->len >= 1 &&
+            str_i->len <= 9) {
             const uint8_t *sb = str8(str_i);
             uint32_t c0 = (uint32_t)sb[0] - (uint32_t)'0';
             if (c0 <= 9u && (str_i->len == 1 || c0 != 0u)) {
                 uint32_t pidx = c0, ok_num = 1u;
                 for (uint32_t k = 1u; k < (uint32_t)str_i->len; k++) {
                     uint32_t d = (uint32_t)sb[k] - (uint32_t)'0';
-                    if (d > 9u) { ok_num = 0u; break; }
+                    if (d > 9u) {
+                        ok_num = 0u;
+                        break;
+                    }
                     pidx = pidx * 10u + d;
                 }
                 if (likely(ok_num)) {
@@ -6643,7 +7015,8 @@ static __maybe_unused int tjit_slow_get_array_el(TJitState *st)
                         }
                     } else {
                         JSProperty *pr = NULL;
-                        JSShapeProperty *prs = find_own_property(&pr, p_s, __JS_AtomFromUInt32(pidx));
+                        JSShapeProperty *prs =
+                            find_own_property(&pr, p_s, __JS_AtomFromUInt32(pidx));
                         if (prs && (prs->flags & JS_PROP_TMASK) == JS_PROP_NORMAL) {
                             JSValue eval = JS_DupValue(ctx, pr->u.value);
                             JS_FreeValue(ctx, idx_val);
@@ -6711,7 +7084,10 @@ static __maybe_unused int tjit_asm_put_el_fast(JSContext *ctx, JSValue *sp)
                 uint32_t pidx = c0, ok_num = 1u;
                 for (uint32_t k = 1u; k < (uint32_t)si->len; k++) {
                     uint32_t d = (uint32_t)sb[k] - (uint32_t)'0';
-                    if (d > 9u) { ok_num = 0u; break; }
+                    if (d > 9u) {
+                        ok_num = 0u;
+                        break;
+                    }
                     pidx = pidx * 10u + d;
                 }
                 if (likely(ok_num)) {
@@ -6728,12 +7104,13 @@ static __maybe_unused int tjit_asm_put_el_fast(JSContext *ctx, JSValue *sp)
         if (p->class_id == JS_CLASS_ARRAY && p->fast_array) {
             if (idx < (uint32_t)p->u.array.count) {
                 set_value(ctx, &p->u.array.u.values[idx], val);
-                if (free_idx_str) tjit_dec_or_free_val(ctx, idx_val);
+                if (free_idx_str)
+                    tjit_dec_or_free_val(ctx, idx_val);
                 tjit_dec_or_free_val(ctx, obj);
                 return 0;
             }
-            if (p->extensible && !p->is_prototype &&
-                idx == (uint32_t)p->u.array.count && ctx->std_array_prototype && ctx->class_proto &&
+            if (p->extensible && !p->is_prototype && idx == (uint32_t)p->u.array.count &&
+                ctx->std_array_prototype && ctx->class_proto &&
                 JS_VALUE_GET_TAG(ctx->class_proto[JS_CLASS_ARRAY]) == JS_TAG_OBJECT &&
                 p->shape->proto == JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_ARRAY]) &&
                 p->shape == ctx->array_shape && idx < 0x7ffffff0u &&
@@ -6755,7 +7132,8 @@ static __maybe_unused int tjit_asm_put_el_fast(JSContext *ctx, JSValue *sp)
                         p->u.array.count = idx + 1u;
                         if (idx == cur_len)
                             p->prop[0].u.value = js_int32((int32_t)(idx + 1u));
-                        if (free_idx_str) tjit_dec_or_free_val(ctx, idx_val);
+                        if (free_idx_str)
+                            tjit_dec_or_free_val(ctx, idx_val);
                         tjit_dec_or_free_val(ctx, obj);
                         return 0;
                     }
@@ -6772,7 +7150,8 @@ static __maybe_unused int tjit_asm_put_el_fast(JSContext *ctx, JSValue *sp)
                 if (likely((prs->flags & (JS_PROP_TMASK | JS_PROP_WRITABLE)) ==
                            (JS_PROP_NORMAL | JS_PROP_WRITABLE))) {
                     set_value(ctx, &pr->u.value, val);
-                    if (free_idx_str) tjit_dec_or_free_val(ctx, idx_val);
+                    if (free_idx_str)
+                        tjit_dec_or_free_val(ctx, idx_val);
                     tjit_dec_or_free_val(ctx, obj);
                     return 0;
                 }
@@ -6785,7 +7164,8 @@ static __maybe_unused int tjit_asm_put_el_fast(JSContext *ctx, JSValue *sp)
                 int is_arr = (p->class_id == JS_CLASS_ARRAY);
                 if ((is_arr && p->shape->proto == ap &&
                      JS_VALUE_GET_TAG(p->prop[0].u.value) == JS_TAG_INT &&
-                     (get_shape_prop(p->shape)[0].flags & (JS_PROP_TMASK | JS_PROP_WRITABLE)) == JS_PROP_WRITABLE) ||
+                     (get_shape_prop(p->shape)[0].flags & (JS_PROP_TMASK | JS_PROP_WRITABLE)) ==
+                         JS_PROP_WRITABLE) ||
                     (!is_arr && (p->shape->proto == op || p->shape->proto == NULL))) {
                     if (JS_REF_COUNT(p->shape) != 1 || p->shape->is_hashed) {
                         if (unlikely(js_shape_prepare_update(ctx, p, NULL) < 0)) {
@@ -6814,7 +7194,8 @@ static __maybe_unused int tjit_asm_put_el_fast(JSContext *ctx, JSValue *sp)
                         return 1;
                     }
                     npr->u.value = val;
-                    if (free_idx_str) tjit_dec_or_free_val(ctx, idx_val);
+                    if (free_idx_str)
+                        tjit_dec_or_free_val(ctx, idx_val);
                     tjit_dec_or_free_val(ctx, obj);
                     return 0;
                 }
@@ -6851,7 +7232,8 @@ static __maybe_unused int tjit_asm_put_el_fast(JSContext *ctx, JSValue *sp)
             /* Fast Path A: Interned JS_ATOM_TYPE_STRING -> O(1) istr_cache / js_get_atom_index + O(1) mega_trans_cache! */
             if (str->atom_type == JS_ATOM_TYPE_STRING) {
                 if (ic_tbl) {
-                    uint32_t iidx = (uint32_t)((((uintptr_t)sh >> 5) ^ ((uintptr_t)str >> 4)) & (TJIT_ISTR_CACHE_SIZE - 1u));
+                    uint32_t iidx = (uint32_t)((((uintptr_t)sh >> 5) ^ ((uintptr_t)str >> 4)) &
+                                               (TJIT_ISTR_CACHE_SIZE - 1u));
                     TJitIStrPropEntry *ie = &ic_tbl[iidx];
                     if (ie->str == str && ie->atom < (uint32_t)rt->atom_size &&
                         rt->atom_array[ie->atom] == (JSAtomStruct *)str) {
@@ -6859,7 +7241,8 @@ static __maybe_unused int tjit_asm_put_el_fast(JSContext *ctx, JSValue *sp)
                         if (ie->shape == sh && ie->slot < (uint32_t)sh->prop_count) {
                             JSShapeProperty *prs = &get_shape_prop(sh)[ie->slot];
                             if (likely(prs->atom == atom &&
-                                       (prs->flags & (JS_PROP_TMASK | JS_PROP_WRITABLE | JS_PROP_LENGTH)) == JS_PROP_WRITABLE)) {
+                                       (prs->flags & (JS_PROP_TMASK | JS_PROP_WRITABLE |
+                                                      JS_PROP_LENGTH)) == JS_PROP_WRITABLE)) {
                                 set_value(ctx, &p->prop[ie->slot].u.value, val);
                                 tjit_dec_or_free_val(ctx, idx_val);
                                 tjit_dec_or_free_val(ctx, obj);
@@ -6880,14 +7263,16 @@ static __maybe_unused int tjit_asm_put_el_fast(JSContext *ctx, JSValue *sp)
                     h = hash_string8(sbytes, slen, JS_ATOM_TYPE_STRING) & JS_ATOM_HASH_MASK;
                     str->hash = h;
                 }
-                sk_idx = (uint32_t)((((uintptr_t)sh >> 5) ^ h ^ (h >> 11)) & (TJIT_SK_CACHE_SIZE - 1u));
+                sk_idx =
+                    (uint32_t)((((uintptr_t)sh >> 5) ^ h ^ (h >> 11)) & (TJIT_SK_CACHE_SIZE - 1u));
                 TJitStrKeyEntry *se = &sk_tbl[sk_idx];
                 if (se->shape == sh && se->hash == h && se->len == slen && se->has_inline_key &&
                     (slen == 0 || memcmp(se->key_bytes, sbytes, slen) == 0)) {
                     if (se->slot < (uint32_t)sh->prop_count) {
                         JSShapeProperty *prs = &get_shape_prop(sh)[se->slot];
                         if (likely(prs->atom == (JSAtom)se->atom &&
-                                   (prs->flags & (JS_PROP_TMASK | JS_PROP_WRITABLE | JS_PROP_LENGTH)) == JS_PROP_WRITABLE)) {
+                                   (prs->flags & (JS_PROP_TMASK | JS_PROP_WRITABLE |
+                                                  JS_PROP_LENGTH)) == JS_PROP_WRITABLE)) {
                             set_value(ctx, &p->prop[se->slot].u.value, val);
                             tjit_dec_or_free_val(ctx, idx_val);
                             tjit_dec_or_free_val(ctx, obj);
@@ -6898,8 +7283,8 @@ static __maybe_unused int tjit_asm_put_el_fast(JSContext *ctx, JSValue *sp)
                         /* AK2b: ABA-verified non-atom string key -> JSAtom resolution for O(1) mega_trans_cache hit! */
                         JSAtomStruct *ap = rt->atom_array[se->atom];
                         if (likely(ap != NULL && !atom_is_free(ap) &&
-                                   ap->atom_type == JS_ATOM_TYPE_STRING &&
-                                   !ap->is_wide_char && ap->len == slen &&
+                                   ap->atom_type == JS_ATOM_TYPE_STRING && !ap->is_wide_char &&
+                                   ap->len == slen &&
                                    (slen == 0 || memcmp(str8(ap), sbytes, slen) == 0))) {
                             atom = (JSAtom)se->atom;
                         }
@@ -6908,11 +7293,12 @@ static __maybe_unused int tjit_asm_put_el_fast(JSContext *ctx, JSValue *sp)
             }
 
             /* O(1) Mega Transition Cache Probe BEFORE find_own_property / js_ic_can_transition / find_hashed_shape_prop! */
-            if (atom != JS_ATOM_NULL && !__JS_AtomIsTaggedInt(atom) &&
-                p->extensible && (sh->is_hashed & 1u) && !sh->deleted_prop_count &&
-                jrt && jrt->mega_trans_cache && rt->property_ic_epoch != 0) {
+            if (atom != JS_ATOM_NULL && !__JS_AtomIsTaggedInt(atom) && p->extensible &&
+                (sh->is_hashed & 1u) && !sh->deleted_prop_count && jrt && jrt->mega_trans_cache &&
+                rt->property_ic_epoch != 0) {
                 TJitMegaTransEntry *mtc = (TJitMegaTransEntry *)jrt->mega_trans_cache;
-                uint32_t tidx = (uint32_t)((((uintptr_t)sh >> 5) ^ ((uint32_t)atom * 0x9e3779b1u)) & (TJIT_MEGA_TRANS_SIZE - 1u));
+                uint32_t tidx = (uint32_t)((((uintptr_t)sh >> 5) ^ ((uint32_t)atom * 0x9e3779b1u)) &
+                                           (TJIT_MEGA_TRANS_SIZE - 1u));
                 TJitMegaTransEntry *te = &mtc[tidx];
                 if (likely(te->old_shape == (void *)sh && te->atom == (uint32_t)atom &&
                            te->epoch == rt->property_ic_epoch)) {
@@ -6937,7 +7323,9 @@ static __maybe_unused int tjit_asm_put_el_fast(JSContext *ctx, JSValue *sp)
                         p->prop[nslot].u.value = val;
                         js_free_shape(rt, sh);
                         if (ic_tbl && str->atom_type == JS_ATOM_TYPE_STRING) {
-                            uint32_t oi = (uint32_t)((((uintptr_t)sh >> 5) ^ ((uintptr_t)str >> 4)) & (TJIT_ISTR_CACHE_SIZE - 1u));
+                            uint32_t oi =
+                                (uint32_t)((((uintptr_t)sh >> 5) ^ ((uintptr_t)str >> 4)) &
+                                           (TJIT_ISTR_CACHE_SIZE - 1u));
                             ic_tbl[oi].shape = sh;
                             ic_tbl[oi].str = str;
                             ic_tbl[oi].atom = (uint32_t)atom;
@@ -6957,7 +7345,8 @@ static __maybe_unused int tjit_asm_put_el_fast(JSContext *ctx, JSValue *sp)
                 if (may_num && atom != JS_ATOM_NULL) {
                     JSProperty *npr = NULL;
                     JSShapeProperty *nprs = find_own_property(&npr, p, atom);
-                    if (nprs && (nprs->flags & (JS_PROP_TMASK | JS_PROP_WRITABLE | JS_PROP_LENGTH)) == JS_PROP_WRITABLE) {
+                    if (nprs && (nprs->flags & (JS_PROP_TMASK | JS_PROP_WRITABLE |
+                                                JS_PROP_LENGTH)) == JS_PROP_WRITABLE) {
                         set_value(ctx, &npr->u.value, val);
                         tjit_dec_or_free_val(ctx, idx_val);
                         tjit_dec_or_free_val(ctx, obj);
@@ -6982,17 +7371,21 @@ static __maybe_unused int tjit_asm_put_el_fast(JSContext *ctx, JSValue *sp)
                 JSProperty *pr = NULL;
                 JSShapeProperty *prs = find_own_property(&pr, p, atom);
                 if (prs) {
-                    if (likely((prs->flags & (JS_PROP_TMASK | JS_PROP_WRITABLE | JS_PROP_LENGTH)) == JS_PROP_WRITABLE)) {
+                    if (likely((prs->flags & (JS_PROP_TMASK | JS_PROP_WRITABLE | JS_PROP_LENGTH)) ==
+                               JS_PROP_WRITABLE)) {
                         uint32_t slot = (uint32_t)(pr - p->prop);
                         if (ic_tbl && str->atom_type == JS_ATOM_TYPE_STRING) {
-                            uint32_t ni = (uint32_t)((((uintptr_t)sh >> 5) ^ ((uintptr_t)str >> 4)) & (TJIT_ISTR_CACHE_SIZE - 1u));
+                            uint32_t ni =
+                                (uint32_t)((((uintptr_t)sh >> 5) ^ ((uintptr_t)str >> 4)) &
+                                           (TJIT_ISTR_CACHE_SIZE - 1u));
                             ic_tbl[ni].shape = sh;
                             ic_tbl[ni].str = str;
                             ic_tbl[ni].atom = (uint32_t)atom;
                             ic_tbl[ni].slot = slot;
                             ic_tbl[ni].hash_mask = (uint32_t)sh->prop_hash_mask;
                         } else if (sk_tbl && slen <= 65535u && !rt->in_free &&
-                                   rt->gc_phase == JS_GC_PHASE_NONE && !rt->malloc_state.malloc_limit) {
+                                   rt->gc_phase == JS_GC_PHASE_NONE &&
+                                   !rt->malloc_state.malloc_limit) {
                             TJitStrKeyEntry *se = &sk_tbl[sk_idx];
                             JSShape *old_ps = se->pinned_shape;
                             se->shape = sh;
@@ -7022,7 +7415,9 @@ static __maybe_unused int tjit_asm_put_el_fast(JSContext *ctx, JSValue *sp)
                     int hit_mtc = 0;
                     if (jrt && jrt->mega_trans_cache && rt->property_ic_epoch != 0) {
                         TJitMegaTransEntry *mtc = (TJitMegaTransEntry *)jrt->mega_trans_cache;
-                        uint32_t tidx = (uint32_t)((((uintptr_t)sh >> 5) ^ ((uint32_t)atom * 0x9e3779b1u)) & (TJIT_MEGA_TRANS_SIZE - 1u));
+                        uint32_t tidx =
+                            (uint32_t)((((uintptr_t)sh >> 5) ^ ((uint32_t)atom * 0x9e3779b1u)) &
+                                       (TJIT_MEGA_TRANS_SIZE - 1u));
                         TJitMegaTransEntry *te = &mtc[tidx];
                         if (te->old_shape == (void *)sh && te->atom == (uint32_t)atom &&
                             te->epoch == rt->property_ic_epoch) {
@@ -7052,14 +7447,17 @@ static __maybe_unused int tjit_asm_put_el_fast(JSContext *ctx, JSValue *sp)
                             if (!hit_mtc)
                                 tjit_record_mega_trans(rt, jrt, sh, new_sh, (uint32_t)atom);
                             if (ic_tbl && str->atom_type == JS_ATOM_TYPE_STRING) {
-                                uint32_t oi = (uint32_t)((((uintptr_t)sh >> 5) ^ ((uintptr_t)str >> 4)) & (TJIT_ISTR_CACHE_SIZE - 1u));
+                                uint32_t oi =
+                                    (uint32_t)((((uintptr_t)sh >> 5) ^ ((uintptr_t)str >> 4)) &
+                                               (TJIT_ISTR_CACHE_SIZE - 1u));
                                 ic_tbl[oi].shape = sh;
                                 ic_tbl[oi].str = str;
                                 ic_tbl[oi].atom = (uint32_t)atom;
                                 ic_tbl[oi].slot = 0xFFFFFFFFu;
                                 ic_tbl[oi].hash_mask = (uint32_t)sh->prop_hash_mask;
                             } else if (sk_tbl && slen <= 65535u && !rt->in_free &&
-                                       rt->gc_phase == JS_GC_PHASE_NONE && !rt->malloc_state.malloc_limit) {
+                                       rt->gc_phase == JS_GC_PHASE_NONE &&
+                                       !rt->malloc_state.malloc_limit) {
                                 if (slen <= TJIT_SK_INLINE_MAX) {
                                     TJitStrKeyEntry *tse = &sk_tbl[sk_idx];
                                     JSShape *told_ps = tse->pinned_shape;
@@ -7076,7 +7474,9 @@ static __maybe_unused int tjit_asm_put_el_fast(JSContext *ctx, JSValue *sp)
                                     if (told_ps)
                                         js_free_shape(rt, told_ps);
                                 }
-                                uint32_t nidx = (uint32_t)((((uintptr_t)new_sh >> 5) ^ h ^ (h >> 11)) & (TJIT_SK_CACHE_SIZE - 1u));
+                                uint32_t nidx =
+                                    (uint32_t)((((uintptr_t)new_sh >> 5) ^ h ^ (h >> 11)) &
+                                               (TJIT_SK_CACHE_SIZE - 1u));
                                 if (nidx != sk_idx || slen > TJIT_SK_INLINE_MAX) {
                                     TJitStrKeyEntry *se = &sk_tbl[nidx];
                                     JSShape *old_ps = se->pinned_shape;
@@ -7108,7 +7508,8 @@ static __maybe_unused int tjit_asm_put_el_fast(JSContext *ctx, JSValue *sp)
                         JSProperty *npr = add_property(ctx, p, atom, JS_PROP_C_W_E);
                         if (unlikely(!npr)) {
                             js_free_shape(rt, old_sh);
-                            if (owned_atom) JS_FreeAtom(ctx, atom);
+                            if (owned_atom)
+                                JS_FreeAtom(ctx, atom);
                             JS_FreeValue(ctx, rt->current_exception);
                             rt->current_exception = JS_NULL;
                             return 1;
@@ -7117,14 +7518,17 @@ static __maybe_unused int tjit_asm_put_el_fast(JSContext *ctx, JSValue *sp)
                             p->shape->prop_count == old_sh->prop_count + 1) {
                             tjit_record_mega_trans(rt, jrt, old_sh, p->shape, (uint32_t)atom);
                             if (ic_tbl && str->atom_type == JS_ATOM_TYPE_STRING) {
-                                uint32_t oi = (uint32_t)((((uintptr_t)old_sh >> 5) ^ ((uintptr_t)str >> 4)) & (TJIT_ISTR_CACHE_SIZE - 1u));
+                                uint32_t oi =
+                                    (uint32_t)((((uintptr_t)old_sh >> 5) ^ ((uintptr_t)str >> 4)) &
+                                               (TJIT_ISTR_CACHE_SIZE - 1u));
                                 ic_tbl[oi].shape = old_sh;
                                 ic_tbl[oi].str = str;
                                 ic_tbl[oi].atom = (uint32_t)atom;
                                 ic_tbl[oi].slot = 0xFFFFFFFFu;
                                 ic_tbl[oi].hash_mask = (uint32_t)old_sh->prop_hash_mask;
                             } else if (sk_tbl && slen <= TJIT_SK_INLINE_MAX && !rt->in_free &&
-                                       rt->gc_phase == JS_GC_PHASE_NONE && !rt->malloc_state.malloc_limit) {
+                                       rt->gc_phase == JS_GC_PHASE_NONE &&
+                                       !rt->malloc_state.malloc_limit) {
                                 TJitStrKeyEntry *tse = &sk_tbl[sk_idx];
                                 JSShape *told_ps = tse->pinned_shape;
                                 tse->shape = old_sh;
@@ -7149,7 +7553,8 @@ static __maybe_unused int tjit_asm_put_el_fast(JSContext *ctx, JSValue *sp)
                         tjit_dec_or_free_val(ctx, obj);
                         return 0;
                     }
-                } else if (!(sh->is_hashed & 1u) && p->extensible && p->class_id == JS_CLASS_OBJECT &&
+                } else if (!(sh->is_hashed & 1u) && p->extensible &&
+                           p->class_id == JS_CLASS_OBJECT &&
                            (sh->proto == NULL ||
                             (tjit_arr_oob_proto_intact(ctx, jrt) &&
                              sh->proto == JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_OBJECT]) &&
@@ -7157,15 +7562,18 @@ static __maybe_unused int tjit_asm_put_el_fast(JSContext *ctx, JSValue *sp)
                              !find_own_property(&pr, sh->proto, atom)))) {
                     if (JS_REF_COUNT(p->shape) != 1) {
                         if (unlikely(js_shape_prepare_update(ctx, p, NULL) < 0)) {
-                            if (owned_atom) JS_FreeAtom(ctx, atom);
+                            if (owned_atom)
+                                JS_FreeAtom(ctx, atom);
                             JS_FreeValue(ctx, rt->current_exception);
                             rt->current_exception = JS_NULL;
                             return 1;
                         }
                     }
                     if (unlikely(p->shape->prop_count >= p->shape->prop_size)) {
-                        if (unlikely(resize_properties(ctx, &p->shape, p, (uint32_t)p->shape->prop_count + 4u) < 0)) {
-                            if (owned_atom) JS_FreeAtom(ctx, atom);
+                        if (unlikely(resize_properties(ctx, &p->shape, p,
+                                                       (uint32_t)p->shape->prop_count + 4u) < 0)) {
+                            if (owned_atom)
+                                JS_FreeAtom(ctx, atom);
                             JS_FreeValue(ctx, rt->current_exception);
                             rt->current_exception = JS_NULL;
                             return 1;
@@ -7207,15 +7615,19 @@ static __maybe_unused uint8_t *tjit_ensure_str_key_put_stub(TJitRuntime *jrt)
     TJitBuf *c = &buf;
     int32_t c_fast_lbl = tb_new_label(c), miss_lbl = tb_new_label(c);
     const int32_t istr_ht_off4_plus1 = (int32_t)(offsetof(JSShape, hash_table) >> 2) + 1;
-    size_t exo_o = tjit_bf_layout()->obj_exotic_off; uint8_t exo_m = tjit_bf_layout()->obj_exotic_mask;
-    size_t prt_o = tjit_bf_layout()->obj_proto_off;  uint8_t prt_m = tjit_bf_layout()->obj_proto_mask;
+    size_t exo_o = tjit_bf_layout()->obj_exotic_off;
+    uint8_t exo_m = tjit_bf_layout()->obj_exotic_mask;
+    size_t prt_o = tjit_bf_layout()->obj_proto_off;
+    uint8_t prt_m = tjit_bf_layout()->obj_proto_mask;
 
     JSString ds_mask, ds_val;
-    memset(&ds_mask, 0, sizeof(ds_mask)); ds_mask.atom_type = 3;
-    memset(&ds_val, 0, sizeof(ds_val));   ds_val.atom_type = JS_ATOM_TYPE_STRING;
+    memset(&ds_mask, 0, sizeof(ds_mask));
+    ds_mask.atom_type = 3;
+    memset(&ds_val, 0, sizeof(ds_val));
+    ds_val.atom_type = JS_ATOM_TYPE_STRING;
     uint32_t at_mask = 0, at_val = 0;
     memcpy(&at_mask, (const uint8_t *)&ds_mask + 4, 4);
-    memcpy(&at_val,  (const uint8_t *)&ds_val + 4, 4);
+    memcpy(&at_val, (const uint8_t *)&ds_val + 4, 4);
 
     x_arch_entry(c);
     /* Inputs: R8 = JSObject *p (rc > 1), R12 = ctx, R13 = sp ([R13-48]=obj, [R13-32]=key, [R13-16]=val) */
@@ -7236,8 +7648,10 @@ static __maybe_unused uint8_t *tjit_ensure_str_key_put_stub(TJitRuntime *jrt)
         x_jcc(c, X_CC_NE, c_fast_lbl);
         /* Probe istr_cache[(sh >> 5) ^ (str >> 4)] for O(1) pure-ASM writable JS_PROP_NORMAL replace! */
         x_mov_rm(c, X_R10, X_R8, offsetof(JSObject, shape));
-        x_mov_rr(c, X_RCX, X_R10); x_shr64_ri(c, X_RCX, 5);
-        x_mov_rr(c, X_RDX, X_RSI); x_shr64_ri(c, X_RDX, 4);
+        x_mov_rr(c, X_RCX, X_R10);
+        x_shr64_ri(c, X_RCX, 5);
+        x_mov_rr(c, X_RDX, X_RSI);
+        x_shr64_ri(c, X_RDX, 4);
         x_xor32_rr(c, X_RCX, X_RDX);
         x_and32_ri(c, X_RCX, (int32_t)(TJIT_ISTR_CACHE_SIZE - 1u));
         x_shl64_ri(c, X_RCX, 5);
@@ -7269,7 +7683,8 @@ static __maybe_unused uint8_t *tjit_ensure_str_key_put_stub(TJitRuntime *jrt)
         x_mov32_rm(c, X_RCX, X_R10, offsetof(JSShape, prop_hash_mask));
         x_cmp32_rm(c, X_RCX, X_RDI, offsetof(TJitIStrPropEntry, hash_mask));
         x_jcc(c, X_CC_NE, c_fast_lbl);
-        x_add64_rr(c, X_RCX, X_RDX); x_add64_rr(c, X_RCX, X_RDX);
+        x_add64_rr(c, X_RCX, X_RDX);
+        x_add64_rr(c, X_RCX, X_RDX);
         x_add64_ri(c, X_RCX, istr_ht_off4_plus1);
         x_shl64_ri(c, X_RCX, 2);
         x_add64_rr(c, X_RCX, X_R10);
@@ -7305,11 +7720,13 @@ static __maybe_unused uint8_t *tjit_ensure_str_key_put_stub(TJitRuntime *jrt)
         x_ret(c);
 
         if (tcache) {
-            int32_t st_cap_ok = tb_new_label(c), st_chk_bsi = tb_new_label(c), st_chk_c64 = tb_new_label(c);
+            int32_t st_cap_ok = tb_new_label(c), st_chk_bsi = tb_new_label(c),
+                    st_chk_c64 = tb_new_label(c);
             const TJitBitfieldLayout *_bf = tjit_bf_layout();
             int32_t bsi_off = (int32_t)offsetof(JSMallocBlockHeader, block_size_idx) -
                               (int32_t)offsetof(JSMallocBlockHeader, user_data);
-            int32_t inl_prop_off = (int32_t)((sizeof(JSObject) + sizeof(TJitInlinePropHdr) + 15u) & ~(size_t)15u);
+            int32_t inl_prop_off =
+                (int32_t)((sizeof(JSObject) + sizeof(TJitInlinePropHdr) + 15u) & ~(size_t)15u);
             tb_bind(c, try_istr_trans);
             x_test8_mi(c, X_R8, (int32_t)_bf->obj_ext_off, _bf->obj_ext_mask);
             x_jcc(c, X_CC_E, c_fast_lbl);
@@ -7424,7 +7841,8 @@ static __maybe_unused uint8_t *tjit_ensure_str_key_put_stub(TJitRuntime *jrt)
     jrt->str_key_put_stub = rx;
     return rx;
 #else
-    (void)jrt; return NULL;
+    (void)jrt;
+    return NULL;
 #endif
 }
 
@@ -7456,7 +7874,10 @@ static __maybe_unused int tjit_slow_put_array_el(TJitState *st)
                 uint32_t pidx = c0, ok_num = 1u;
                 for (uint32_t k = 1u; k < (uint32_t)si->len; k++) {
                     uint32_t d = (uint32_t)sb[k] - (uint32_t)'0';
-                    if (d > 9u) { ok_num = 0u; break; }
+                    if (d > 9u) {
+                        ok_num = 0u;
+                        break;
+                    }
                     pidx = pidx * 10u + d;
                 }
                 if (likely(ok_num)) {
@@ -7473,13 +7894,14 @@ static __maybe_unused int tjit_slow_put_array_el(TJitState *st)
         if (p->class_id == JS_CLASS_ARRAY && p->fast_array) {
             if (idx < (uint32_t)p->u.array.count) {
                 set_value(ctx, &p->u.array.u.values[idx], val);
-                if (free_idx_str) JS_FreeValue(ctx, idx_val);
+                if (free_idx_str)
+                    JS_FreeValue(ctx, idx_val);
                 JS_FreeValue(ctx, obj);
                 st->sp = sp - 3;
                 return 0;
             }
-            if (p->extensible && !p->is_prototype &&
-                idx == (uint32_t)p->u.array.count && ctx->std_array_prototype && ctx->class_proto &&
+            if (p->extensible && !p->is_prototype && idx == (uint32_t)p->u.array.count &&
+                ctx->std_array_prototype && ctx->class_proto &&
                 JS_VALUE_GET_TAG(ctx->class_proto[JS_CLASS_ARRAY]) == JS_TAG_OBJECT &&
                 p->shape->proto == JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_ARRAY])) {
                 if (likely(p->shape == ctx->array_shape && idx < 0x7ffffff0u &&
@@ -7497,14 +7919,17 @@ static __maybe_unused int tjit_slow_put_array_el(TJitState *st)
                         p->u.array.count = idx + 1u;
                         if (idx == cur_len)
                             p->prop[0].u.value = js_int32((int32_t)(idx + 1u));
-                        if (free_idx_str) JS_FreeValue(ctx, idx_val);
+                        if (free_idx_str)
+                            JS_FreeValue(ctx, idx_val);
                         JS_FreeValue(ctx, obj);
                         st->sp = sp - 3;
                         return 0;
                     }
                 }
-                int ar = add_fast_array_element(ctx, p, val, st->b->is_strict_mode ? JS_PROP_THROW : 0);
-                if (free_idx_str) JS_FreeValue(ctx, idx_val);
+                int ar =
+                    add_fast_array_element(ctx, p, val, st->b->is_strict_mode ? JS_PROP_THROW : 0);
+                if (free_idx_str)
+                    JS_FreeValue(ctx, idx_val);
                 JS_FreeValue(ctx, obj);
                 st->sp = sp - 3;
                 if (unlikely(ar < 0)) {
@@ -7516,7 +7941,8 @@ static __maybe_unused int tjit_slow_put_array_el(TJitState *st)
             /* Out-of-order / hole-filling write on pre-sized Array(n): convert once and pre-size shape! */
             if (p->extensible && !p->is_prototype && idx < 0x7FFFFFF0u &&
                 JS_VALUE_GET_TAG(p->prop[0].u.value) == JS_TAG_INT &&
-                (get_shape_prop(p->shape)[0].flags & (JS_PROP_TMASK | JS_PROP_WRITABLE)) == JS_PROP_WRITABLE &&
+                (get_shape_prop(p->shape)[0].flags & (JS_PROP_TMASK | JS_PROP_WRITABLE)) ==
+                    JS_PROP_WRITABLE &&
                 tjit_arr_oob_proto_intact(ctx, ctx->rt->tjit_rt) &&
                 p->shape->proto == JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_ARRAY])) {
                 uint32_t cur_len = (uint32_t)JS_VALUE_GET_INT(p->prop[0].u.value);
@@ -7524,7 +7950,9 @@ static __maybe_unused int tjit_slow_put_array_el(TJitState *st)
                     tjit_ensure_leaf_sf_pc(st, 1);
                     return 1;
                 }
-                uint32_t want = ((cur_len > idx + 1u && cur_len <= 4096u) ? cur_len : (idx <= 4096u ? (idx + 1u) : 0u));
+                uint32_t want =
+                    ((cur_len > idx + 1u && cur_len <= 4096u) ? cur_len
+                                                              : (idx <= 4096u ? (idx + 1u) : 0u));
                 if (want > 0u) {
                     want += 2u;
                     if (want > (uint32_t)p->shape->prop_size) {
@@ -7548,7 +7976,8 @@ static __maybe_unused int tjit_slow_put_array_el(TJitState *st)
                     pr->u.value = val;
                     if (unlikely(JS_VALUE_HAS_REF_COUNT(old)))
                         JS_FreeValue(ctx, old);
-                    if (free_idx_str) JS_FreeValue(ctx, idx_val);
+                    if (free_idx_str)
+                        JS_FreeValue(ctx, idx_val);
                     JS_FreeValue(ctx, obj);
                     st->sp = sp - 3;
                     return 0;
@@ -7560,7 +7989,8 @@ static __maybe_unused int tjit_slow_put_array_el(TJitState *st)
                 int is_arr = (p->class_id == JS_CLASS_ARRAY);
                 if ((is_arr && p->shape->proto == ap &&
                      JS_VALUE_GET_TAG(p->prop[0].u.value) == JS_TAG_INT &&
-                     (get_shape_prop(p->shape)[0].flags & (JS_PROP_TMASK | JS_PROP_WRITABLE)) == JS_PROP_WRITABLE) ||
+                     (get_shape_prop(p->shape)[0].flags & (JS_PROP_TMASK | JS_PROP_WRITABLE)) ==
+                         JS_PROP_WRITABLE) ||
                     (!is_arr && p->shape->proto == op)) {
                     if (JS_REF_COUNT(p->shape) != 1 || p->shape->is_hashed) {
                         if (unlikely(js_shape_prepare_update(ctx, p, NULL) < 0)) {
@@ -7569,8 +7999,9 @@ static __maybe_unused int tjit_slow_put_array_el(TJitState *st)
                         }
                         if (is_arr) {
                             uint32_t clen = (uint32_t)JS_VALUE_GET_INT(p->prop[0].u.value);
-                            uint32_t want = (clen <= 4096u && clen > idx + 1u) ? (clen + 2u)
-                                                                               : (idx <= 4096u ? (idx + 4u) : 0u);
+                            uint32_t want = (clen <= 4096u && clen > idx + 1u)
+                                                ? (clen + 2u)
+                                                : (idx <= 4096u ? (idx + 4u) : 0u);
                             if (want > (uint32_t)p->shape->prop_size) {
                                 if (unlikely(resize_properties(ctx, &p->shape, p, want) < 0)) {
                                     tjit_ensure_leaf_sf_pc(st, 1);
@@ -7602,7 +8033,8 @@ static __maybe_unused int tjit_slow_put_array_el(TJitState *st)
                         return 1;
                     }
                     npr->u.value = val;
-                    if (free_idx_str) JS_FreeValue(ctx, idx_val);
+                    if (free_idx_str)
+                        JS_FreeValue(ctx, idx_val);
                     JS_FreeValue(ctx, obj);
                     st->sp = sp - 3;
                     return 0;
@@ -7629,19 +8061,22 @@ static __maybe_unused int tjit_slow_put_array_el(TJitState *st)
                     h = hash_string(str, JS_ATOM_TYPE_STRING) & JS_ATOM_HASH_MASK;
                     str->hash = h;
                 }
-                sk_idx = (uint32_t)((((uintptr_t)sh >> 5) ^ h ^ (h >> 11)) & (TJIT_SK_CACHE_SIZE - 1u));
+                sk_idx =
+                    (uint32_t)((((uintptr_t)sh >> 5) ^ h ^ (h >> 11)) & (TJIT_SK_CACHE_SIZE - 1u));
                 TJitStrKeyEntry *se = &sk_tbl[sk_idx];
                 if (likely(se->shape == sh && se->hash == h && se->len == slen &&
                            se->slot < (uint32_t)sh->prop_count)) {
                     JSAtom ca = (JSAtom)se->atom;
                     JSShapeProperty *prs = &get_shape_prop(sh)[se->slot];
                     if (likely(prs->atom == ca &&
-                               (prs->flags & (JS_PROP_TMASK | JS_PROP_WRITABLE | JS_PROP_LENGTH)) == JS_PROP_WRITABLE &&
+                               (prs->flags & (JS_PROP_TMASK | JS_PROP_WRITABLE | JS_PROP_LENGTH)) ==
+                                   JS_PROP_WRITABLE &&
                                ca > 0 && (uint32_t)ca < (uint32_t)rt->atom_size)) {
                         JSAtomStruct *ap = rt->atom_array[ca];
-                        if (likely(!atom_is_free(ap) && ap->atom_type == JS_ATOM_TYPE_STRING &&
-                                   !ap->is_wide_char && (uint32_t)ap->len == slen &&
-                                   (ap == str || slen == 0 || memcmp(str8(ap), sbytes, slen) == 0))) {
+                        if (likely(
+                                !atom_is_free(ap) && ap->atom_type == JS_ATOM_TYPE_STRING &&
+                                !ap->is_wide_char && (uint32_t)ap->len == slen &&
+                                (ap == str || slen == 0 || memcmp(str8(ap), sbytes, slen) == 0))) {
                             set_value(ctx, &p->prop[se->slot].u.value, val);
                             JS_FreeValue(ctx, idx_val);
                             JS_FreeValue(ctx, obj);
@@ -7656,7 +8091,8 @@ static __maybe_unused int tjit_slow_put_array_el(TJitState *st)
             if (may_num && atom != JS_ATOM_NULL) {
                 JSProperty *npr = NULL;
                 JSShapeProperty *nprs = find_own_property(&npr, p, atom);
-                if (nprs && (nprs->flags & (JS_PROP_TMASK | JS_PROP_WRITABLE | JS_PROP_LENGTH)) == JS_PROP_WRITABLE) {
+                if (nprs && (nprs->flags & (JS_PROP_TMASK | JS_PROP_WRITABLE | JS_PROP_LENGTH)) ==
+                                JS_PROP_WRITABLE) {
                     set_value(ctx, &npr->u.value, val);
                     JS_FreeValue(ctx, idx_val);
                     JS_FreeValue(ctx, obj);
@@ -7665,7 +8101,8 @@ static __maybe_unused int tjit_slow_put_array_el(TJitState *st)
                 }
             }
             int owned_atom = 0;
-            if (atom == JS_ATOM_NULL && non_index && !may_num && p->extensible && !sh->deleted_prop_count) {
+            if (atom == JS_ATOM_NULL && non_index && !may_num && p->extensible &&
+                !sh->deleted_prop_count) {
                 atom = JS_NewAtomLen(ctx, (const char *)sbytes, slen);
                 if (unlikely(atom == JS_ATOM_NULL)) {
                     tjit_ensure_leaf_sf_pc(st, 1);
@@ -7677,9 +8114,11 @@ static __maybe_unused int tjit_slow_put_array_el(TJitState *st)
                 JSProperty *pr = NULL;
                 JSShapeProperty *prs = owned_atom ? NULL : find_own_property(&pr, p, atom);
                 if (prs) {
-                    if (likely((prs->flags & (JS_PROP_TMASK | JS_PROP_WRITABLE | JS_PROP_LENGTH)) == JS_PROP_WRITABLE)) {
+                    if (likely((prs->flags & (JS_PROP_TMASK | JS_PROP_WRITABLE | JS_PROP_LENGTH)) ==
+                               JS_PROP_WRITABLE)) {
                         uint32_t slot = (uint32_t)(pr - p->prop);
-                        if (sk_tbl && slen <= 65535u && !rt->in_free && rt->gc_phase == JS_GC_PHASE_NONE && !rt->malloc_state.malloc_limit) {
+                        if (sk_tbl && slen <= 65535u && !rt->in_free &&
+                            rt->gc_phase == JS_GC_PHASE_NONE && !rt->malloc_state.malloc_limit) {
                             TJitStrKeyEntry *se = &sk_tbl[sk_idx];
                             JSShape *old_ps = se->pinned_shape;
                             se->shape = sh;
@@ -7710,15 +8149,22 @@ static __maybe_unused int tjit_slow_put_array_el(TJitState *st)
                             size_t need = (size_t)new_sh->prop_size * sizeof(p->prop[0]);
                             if (tjit_obj_prop_usable_bytes(rt, p) < need) {
                                 JSProperty *props = tjit_realloc_obj_prop(ctx, p, need);
-                                if (unlikely(!props)) alloc_ok = 0;
-                                else { p->prop = props; }
+                                if (unlikely(!props))
+                                    alloc_ok = 0;
+                                else {
+                                    p->prop = props;
+                                }
                             }
                         }
                         if (likely(alloc_ok)) {
                             uint32_t new_slot = (uint32_t)sh->prop_count;
                             tjit_record_mega_trans(rt, jrt, sh, new_sh, (uint32_t)atom);
-                            if (sk_tbl && slen <= 65535u && !rt->in_free && rt->gc_phase == JS_GC_PHASE_NONE && !rt->malloc_state.malloc_limit) {
-                                uint32_t nidx = (uint32_t)((((uintptr_t)new_sh >> 5) ^ h ^ (h >> 11)) & (TJIT_SK_CACHE_SIZE - 1u));
+                            if (sk_tbl && slen <= 65535u && !rt->in_free &&
+                                rt->gc_phase == JS_GC_PHASE_NONE &&
+                                !rt->malloc_state.malloc_limit) {
+                                uint32_t nidx =
+                                    (uint32_t)((((uintptr_t)new_sh >> 5) ^ h ^ (h >> 11)) &
+                                               (TJIT_SK_CACHE_SIZE - 1u));
                                 TJitStrKeyEntry *se = &sk_tbl[nidx];
                                 JSShape *old_ps = se->pinned_shape;
                                 se->shape = new_sh;
@@ -7752,8 +8198,8 @@ static __maybe_unused int tjit_slow_put_array_el(TJitState *st)
         }
     }
     tjit_ensure_leaf_sf_pc(st, 1);
-    int ret = JS_SetPropertyValue(ctx, obj, idx_val, val,
-                                  st->b->is_strict_mode ? JS_PROP_THROW : 0);
+    int ret =
+        JS_SetPropertyValue(ctx, obj, idx_val, val, st->b->is_strict_mode ? JS_PROP_THROW : 0);
     JS_FreeValue(ctx, obj);
     st->sp = sp - 3;
     return (ret < 0) ? 1 : 0;
@@ -7767,8 +8213,8 @@ static __maybe_unused int tjit_slow_get_length(TJitState *st)
     int tag = JS_VALUE_GET_TAG(v);
     if (tag == JS_TAG_OBJECT) {
         JSObject *p = JS_VALUE_GET_OBJ(v);
-        if (likely(p->fast_array && p->class_id == JS_CLASS_ARRAY &&
-                   p->shape != NULL && p->shape->prop_count >= 1 &&
+        if (likely(p->fast_array && p->class_id == JS_CLASS_ARRAY && p->shape != NULL &&
+                   p->shape->prop_count >= 1 &&
                    get_shape_prop(p->shape)[0].atom == JS_ATOM_length &&
                    !(get_shape_prop(p->shape)[0].flags & JS_PROP_TMASK) &&
                    JS_VALUE_GET_TAG(p->prop[0].u.value) == JS_TAG_INT)) {
@@ -7839,8 +8285,8 @@ static inline void tjit_capture_backtrace_if_needed(JSContext *ctx)
     }
 }
 
-
-static __maybe_unused void tjit_unwind_stack_vals(JSContext *ctx, JSValue *cur_sp, JSValue *stack_buf)
+static __maybe_unused void tjit_unwind_stack_vals(JSContext *ctx, JSValue *cur_sp,
+                                                  JSValue *stack_buf)
 {
     JSRuntime *rt = ctx->rt;
     int can_close = !JS_IsUncatchableError(rt->current_exception);
@@ -7855,7 +8301,7 @@ static __maybe_unused void tjit_unwind_stack_vals(JSContext *ctx, JSValue *cur_s
                 if (!JS_IsUndefined(cur_sp[-1]) && !tjit_iter_proto_no_return(ctx, rt->tjit_rt)) {
                     JSValue saved_exc = rt->current_exception;
                     rt->current_exception = JS_UNINITIALIZED;
-                    JSValue tmp[2] = { cur_sp[-1], JS_MKVAL(TJIT_TAG_FAST_ARR_ITER, idx) };
+                    JSValue tmp[2] = {cur_sp[-1], JS_MKVAL(TJIT_TAG_FAST_ARR_ITER, idx)};
                     if (tjit_materialize_fast_arr_iter(ctx, tmp) == 0) {
                         JS_FreeValue(ctx, tmp[1]);
                         cur_sp[-1] = tmp[0];
@@ -7875,8 +8321,6 @@ static __maybe_unused void tjit_unwind_stack_vals(JSContext *ctx, JSValue *cur_s
         }
     }
 }
-
-
 
 static __maybe_unused void *tjit_unwind_to_catch(TJitState *st)
 {
@@ -7913,7 +8357,7 @@ static __maybe_unused void *tjit_unwind_to_catch(TJitState *st)
                 if (!JS_IsUndefined(sp[-1]) && !tjit_iter_proto_no_return(ctx, rt->tjit_rt)) {
                     JSValue saved_exc = rt->current_exception;
                     rt->current_exception = JS_UNINITIALIZED;
-                    JSValue tmp[2] = { sp[-1], JS_MKVAL(TJIT_TAG_FAST_ARR_ITER, idx) };
+                    JSValue tmp[2] = {sp[-1], JS_MKVAL(TJIT_TAG_FAST_ARR_ITER, idx)};
                     if (tjit_materialize_fast_arr_iter(ctx, tmp) == 0) {
                         JS_FreeValue(ctx, tmp[1]);
                         sp[-1] = tmp[0];

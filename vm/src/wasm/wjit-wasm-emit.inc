@@ -229,26 +229,26 @@ static inline void qjs_wb_patch_len5(QJSWasmEmitBuf *eb, uint32_t pos)
  *  11: $d0 (f64)      12: $d1 (f64)
  *  13 + r: JS register r (i64)
  */
-#define W2_L_WF       0u
+#define W2_L_WF 0u
 #define W2_L_ENTRY_PC 1u
-#define W2_L_CTX      2u
-#define W2_L_RT       3u
-#define W2_L_B        4u
-#define W2_L_T0       5u
-#define W2_L_T1       6u
-#define W2_L_T2       7u
-#define W2_L_V0       8u
-#define W2_L_V1       9u
-#define W2_L_V2       10u
-#define W2_L_D0       11u
-#define W2_L_D1       12u
-#define W2_L_REG(r_)  (13u + ((uint32_t)(r_) & QJS_WJIT_REG_MASK))
+#define W2_L_CTX 2u
+#define W2_L_RT 3u
+#define W2_L_B 4u
+#define W2_L_T0 5u
+#define W2_L_T1 6u
+#define W2_L_T2 7u
+#define W2_L_V0 8u
+#define W2_L_V1 9u
+#define W2_L_V2 10u
+#define W2_L_D0 11u
+#define W2_L_D1 12u
+#define W2_L_REG(r_) (13u + ((uint32_t)(r_) & QJS_WJIT_REG_MASK))
 
 /* Wasm function type indices in Section 1 */
-#define W2_TY_I32_I32_TO_I32      0u /* (i32, i32) -> i32 */
-#define W2_TY_I32_I64_TO_VOID     1u /* (i32, i64) -> void */
-#define W2_TY_H5_TO_I64           2u /* (i32, i32, i32, i64, i64) -> i64 */
-#define W2_TY_H6_TO_I32           3u /* (i32, i32, i32, i64, i64, i64) -> i32 */
+#define W2_TY_I32_I32_TO_I32 0u  /* (i32, i32) -> i32 */
+#define W2_TY_I32_I64_TO_VOID 1u /* (i32, i64) -> void */
+#define W2_TY_H5_TO_I64 2u       /* (i32, i32, i32, i64, i64) -> i64 */
+#define W2_TY_H6_TO_I32 3u       /* (i32, i32, i32, i64, i64, i64) -> i32 */
 
 /* Instruction helpers */
 static inline void w2_local_get(QJSWasmEmitBuf *eb, uint32_t idx)
@@ -287,23 +287,76 @@ static inline void w2_memop(QJSWasmEmitBuf *eb, uint8_t op, uint32_t align_log2,
     qjs_wb_uleb32(eb, align_log2);
     qjs_wb_uleb32(eb, off);
 }
-static inline void w2_i32_load(QJSWasmEmitBuf *eb, uint32_t off)  { w2_memop(eb, 0x28, 2u, off); }
-static inline void w2_i64_load(QJSWasmEmitBuf *eb, uint32_t off)  { w2_memop(eb, 0x29, 3u, off); }
-static inline void w2_f64_load(QJSWasmEmitBuf *eb, uint32_t off)  { w2_memop(eb, 0x2b, 3u, off); }
-static inline void w2_i32_load8u(QJSWasmEmitBuf *eb, uint32_t off){ w2_memop(eb, 0x2d, 0u, off); }
-static inline void w2_i32_load16u(QJSWasmEmitBuf *eb, uint32_t off){ w2_memop(eb, 0x2f, 1u, off); }
-static inline void w2_i32_store(QJSWasmEmitBuf *eb, uint32_t off) { w2_memop(eb, 0x36, 2u, off); }
-static inline void w2_i64_store(QJSWasmEmitBuf *eb, uint32_t off) { w2_memop(eb, 0x37, 3u, off); }
-static inline void w2_f64_store(QJSWasmEmitBuf *eb, uint32_t off) { w2_memop(eb, 0x39, 3u, off); }
-static inline void w2_i32_store8(QJSWasmEmitBuf *eb, uint32_t off){ w2_memop(eb, 0x3a, 0u, off); }
+static inline void w2_i32_load(QJSWasmEmitBuf *eb, uint32_t off)
+{
+    w2_memop(eb, 0x28, 2u, off);
+}
+static inline void w2_i64_load(QJSWasmEmitBuf *eb, uint32_t off)
+{
+    w2_memop(eb, 0x29, 3u, off);
+}
+static inline void w2_f64_load(QJSWasmEmitBuf *eb, uint32_t off)
+{
+    w2_memop(eb, 0x2b, 3u, off);
+}
+static inline void w2_i32_load8u(QJSWasmEmitBuf *eb, uint32_t off)
+{
+    w2_memop(eb, 0x2d, 0u, off);
+}
+static inline void w2_i32_load16u(QJSWasmEmitBuf *eb, uint32_t off)
+{
+    w2_memop(eb, 0x2f, 1u, off);
+}
+static inline void w2_i32_store(QJSWasmEmitBuf *eb, uint32_t off)
+{
+    w2_memop(eb, 0x36, 2u, off);
+}
+static inline void w2_i64_store(QJSWasmEmitBuf *eb, uint32_t off)
+{
+    w2_memop(eb, 0x37, 3u, off);
+}
+static inline void w2_f64_store(QJSWasmEmitBuf *eb, uint32_t off)
+{
+    w2_memop(eb, 0x39, 3u, off);
+}
+static inline void w2_i32_store8(QJSWasmEmitBuf *eb, uint32_t off)
+{
+    w2_memop(eb, 0x3a, 0u, off);
+}
 
-static inline void w2_if_void(QJSWasmEmitBuf *eb)    { qjs_wb_u8(eb, 0x04); qjs_wb_u8(eb, 0x40); }
-static inline void w2_if_i64(QJSWasmEmitBuf *eb)     { qjs_wb_u8(eb, 0x04); qjs_wb_u8(eb, 0x7e); }
-static inline void w2_if_i32(QJSWasmEmitBuf *eb)     { qjs_wb_u8(eb, 0x04); qjs_wb_u8(eb, 0x7f); }
-static inline void w2_else(QJSWasmEmitBuf *eb)       { qjs_wb_u8(eb, 0x05); }
-static inline void w2_end(QJSWasmEmitBuf *eb)        { qjs_wb_u8(eb, 0x0b); }
-static inline void w2_block_void(QJSWasmEmitBuf *eb) { qjs_wb_u8(eb, 0x02); qjs_wb_u8(eb, 0x40); }
-static inline void w2_loop_void(QJSWasmEmitBuf *eb)  { qjs_wb_u8(eb, 0x03); qjs_wb_u8(eb, 0x40); }
+static inline void w2_if_void(QJSWasmEmitBuf *eb)
+{
+    qjs_wb_u8(eb, 0x04);
+    qjs_wb_u8(eb, 0x40);
+}
+static inline void w2_if_i64(QJSWasmEmitBuf *eb)
+{
+    qjs_wb_u8(eb, 0x04);
+    qjs_wb_u8(eb, 0x7e);
+}
+static inline void w2_if_i32(QJSWasmEmitBuf *eb)
+{
+    qjs_wb_u8(eb, 0x04);
+    qjs_wb_u8(eb, 0x7f);
+}
+static inline void w2_else(QJSWasmEmitBuf *eb)
+{
+    qjs_wb_u8(eb, 0x05);
+}
+static inline void w2_end(QJSWasmEmitBuf *eb)
+{
+    qjs_wb_u8(eb, 0x0b);
+}
+static inline void w2_block_void(QJSWasmEmitBuf *eb)
+{
+    qjs_wb_u8(eb, 0x02);
+    qjs_wb_u8(eb, 0x40);
+}
+static inline void w2_loop_void(QJSWasmEmitBuf *eb)
+{
+    qjs_wb_u8(eb, 0x03);
+    qjs_wb_u8(eb, 0x40);
+}
 static inline void w2_br(QJSWasmEmitBuf *eb, uint32_t depth)
 {
     qjs_wb_u8(eb, 0x0c);
@@ -314,7 +367,10 @@ static inline void w2_br_if(QJSWasmEmitBuf *eb, uint32_t depth)
     qjs_wb_u8(eb, 0x0d);
     qjs_wb_uleb32(eb, depth);
 }
-static inline void w2_return(QJSWasmEmitBuf *eb) { qjs_wb_u8(eb, 0x0f); }
+static inline void w2_return(QJSWasmEmitBuf *eb)
+{
+    qjs_wb_u8(eb, 0x0f);
+}
 static inline void w2_call_helper(QJSWasmEmitBuf *eb, uint32_t helper_id, uint32_t ty_idx)
 {
     w2_i32_const(eb, (int32_t)(uint32_t)qjs_wjit_abi_helpers[helper_id]);
@@ -1353,18 +1409,18 @@ static void w2_emit_ir_inst(QJSWasmEmitBuf *eb, const QJSWjitFunc *fn, QJSW2Ctrl
     case WJIT_OP_STRICT_NEQ: {
         uint32_t r1 = W2_L_REG(ins.s1);
         uint32_t r2 = W2_L_REG(ins.s2);
-        uint8_t icop = (ins.op == WJIT_OP_LT)         ? 0x48
-                       : (ins.op == WJIT_OP_LTE)      ? 0x4c
-                       : (ins.op == WJIT_OP_GT)       ? 0x4a
-                       : (ins.op == WJIT_OP_GTE)      ? 0x4e
-                       : (ins.op == WJIT_OP_STRICT_EQ)? 0x46
-                                                      : 0x47;
-        uint8_t fcop = (ins.op == WJIT_OP_LT)         ? 0x63
-                       : (ins.op == WJIT_OP_LTE)      ? 0x65
-                       : (ins.op == WJIT_OP_GT)       ? 0x64
-                       : (ins.op == WJIT_OP_GTE)      ? 0x66
-                       : (ins.op == WJIT_OP_STRICT_EQ)? 0x61
-                                                      : 0x62;
+        uint8_t icop = (ins.op == WJIT_OP_LT)          ? 0x48
+                       : (ins.op == WJIT_OP_LTE)       ? 0x4c
+                       : (ins.op == WJIT_OP_GT)        ? 0x4a
+                       : (ins.op == WJIT_OP_GTE)       ? 0x4e
+                       : (ins.op == WJIT_OP_STRICT_EQ) ? 0x46
+                                                       : 0x47;
+        uint8_t fcop = (ins.op == WJIT_OP_LT)          ? 0x63
+                       : (ins.op == WJIT_OP_LTE)       ? 0x65
+                       : (ins.op == WJIT_OP_GT)        ? 0x64
+                       : (ins.op == WJIT_OP_GTE)       ? 0x66
+                       : (ins.op == WJIT_OP_STRICT_EQ) ? 0x61
+                                                       : 0x62;
         w2_local_get(eb, r1);
         w2_local_get(eb, r2);
         qjs_wb_u8(eb, 0x84);
@@ -1553,8 +1609,7 @@ static void w2_emit_ir_inst(QJSWasmEmitBuf *eb, const QJSWjitFunc *fn, QJSW2Ctrl
     /* Inline Global Binding Cell + Helper Fallback */
     case WJIT_OP_GET_GLOBAL: {
 #ifdef QJS_PROPERTY_IC
-        uint32_t map_off =
-            (uint32_t)offsetof(JSPropertyIC, map) + ((pc_off >> 2) * 4u);
+        uint32_t map_off = (uint32_t)offsetof(JSPropertyIC, map) + ((pc_off >> 2) * 4u);
         w2_local_get(eb, W2_L_B);
         w2_i32_load(eb, (uint32_t)offsetof(JSFunctionBytecode, property_ic));
         w2_local_tee(eb, W2_L_T0);
@@ -2595,13 +2650,13 @@ static void w2_emit_ir_inst(QJSWasmEmitBuf *eb, const QJSWjitFunc *fn, QJSW2Ctrl
  *    zero-compile-latency Layer 1 and promote lazily to Layer 2 once `l1_work >= 131072`
  *    amortizes synchronous host `WebAssembly.Module` compilation.
  *  - `> 64 KiB`: retain permanently in Layer 1 (unless `QJS_WASM_JIT_ALL=1`). */
-#define QJS_WJIT_L2_EAGER_MAX_BYTES     6144u
-#define QJS_WJIT_L2_LOOPFREE_MAX_BYTES  8192u
-#define QJS_WJIT_L2_HARD_MAX_BYTES      65536u
+#define QJS_WJIT_L2_EAGER_MAX_BYTES 6144u
+#define QJS_WJIT_L2_LOOPFREE_MAX_BYTES 8192u
+#define QJS_WJIT_L2_HARD_MAX_BYTES 65536u
 
 static bool qjs_wjit_build_wasm_bytes(QJSWasmJitRuntime *jrt, const QJSWjitFunc *fn,
-                                      bool mode_dispatch, uint32_t max_bytes,
-                                      bool *out_oversize, uint32_t *out_len)
+                                      bool mode_dispatch, uint32_t max_bytes, bool *out_oversize,
+                                      uint32_t *out_len)
 {
     if (unlikely(!qjs_wjit_layout.ready))
         qjs_wjit_init_layout();
@@ -2637,9 +2692,7 @@ static bool qjs_wjit_build_wasm_bytes(QJSWasmJitRuntime *jrt, const QJSWjitFunc 
 
     /* 3. Import Section (id = 2): "e"."m" memory(0), "e"."t" table(funcref, 0) */
     static const uint8_t imp_sec[] = {
-        2,    16,   2,
-        1,    'e',  1,    'm',  0x02, 0x00, 0x00,
-        1,    'e',  1,    't',  0x01, 0x70, 0x00, 0x00,
+        2, 16, 2, 1, 'e', 1, 'm', 0x02, 0x00, 0x00, 1, 'e', 1, 't', 0x01, 0x70, 0x00, 0x00,
     };
     qjs_wb_bytes(&eb, imp_sec, sizeof(imp_sec));
 
@@ -2883,9 +2936,8 @@ static int32_t qjs_wjit_compile_l2(QJSWasmJitRuntime *jrt, QJSWjitFunc *fn, bool
         return 0;
     bool force_all = qjs_wjit_is_force_all();
     uint32_t max_bytes = force_all ? 0xffffffffu
-                                   : ((fn->backedges == 0u)
-                                          ? QJS_WJIT_L2_LOOPFREE_MAX_BYTES
-                                          : QJS_WJIT_L2_HARD_MAX_BYTES);
+                                   : ((fn->backedges == 0u) ? QJS_WJIT_L2_LOOPFREE_MAX_BYTES
+                                                            : QJS_WJIT_L2_HARD_MAX_BYTES);
     uint32_t wasm_len = 0;
     bool oversize = false;
     bool ok = false;
@@ -2907,8 +2959,7 @@ static int32_t qjs_wjit_compile_l2(QJSWasmJitRuntime *jrt, QJSWjitFunc *fn, bool
         return 0;
     }
 
-    QJSWasmJitHostCompileFn hfn =
-        (QJSWasmJitHostCompileFn)(uintptr_t)qjs_wjit_host_compile_cb;
+    QJSWasmJitHostCompileFn hfn = (QJSWasmJitHostCompileFn)(uintptr_t)qjs_wjit_host_compile_cb;
     int32_t slot = hfn(jrt->emit_buf, wasm_len, fn->uid);
     if (slot > 0) {
         fn->l2_table_idx = slot;
@@ -2930,7 +2981,8 @@ static __attribute__((noinline)) int qjs_wjit_enter(QJSWasmFrame *wf, uint32_t e
 {
     JSRuntime *rt = wf->rt;
     JSFunctionBytecode *b = wf->b;
-    if (unlikely(qjs_wjit_call_depth >= 32u || !qjs_wasm_debug_inactive(rt) || qjs_wjit_mode() == 0))
+    if (unlikely(qjs_wjit_call_depth >= 32u || !qjs_wasm_debug_inactive(rt) ||
+                 qjs_wjit_mode() == 0))
         return -1;
     QJSWasmJitRuntime *jrt = qjs_wjit_find_rt(rt);
     if (unlikely(!jrt || b->wjit_slot >= jrt->funcs_used))
@@ -2941,8 +2993,8 @@ static __attribute__((noinline)) int qjs_wjit_enter(QJSWasmFrame *wf, uint32_t e
 
     /* Lazy upgrade from Layer 1 -> Layer 2 (either host bound after warmup, or deferred large
      * loop reached `QJS_WJIT_L2_LARGE_PROMOTE_WORK` in Layer 1)! */
-    if (b->wjit_state == QJS_WJIT_L1 && fn->l2_state != 2u &&
-        qjs_wjit_host_compile_cb > 0 && qjs_wjit_mode() == 1) {
+    if (b->wjit_state == QJS_WJIT_L1 && fn->l2_state != 2u && qjs_wjit_host_compile_cb > 0 &&
+        qjs_wjit_mode() == 1) {
         if (fn->l2_state == 0u) {
             if (qjs_wjit_compile_l2(jrt, fn, false) > 0)
                 b->wjit_state = QJS_WJIT_L2;
@@ -3017,8 +3069,7 @@ static __attribute__((noinline)) int qjs_wjit_warmup_and_enter(QJSWasmFrame *wf,
             uint32_t ncap = jrt->funcs_cap ? jrt->funcs_cap * 2u : 64u;
             if (ncap > 65535u)
                 ncap = 65535u;
-            QJSWjitFunc **nf =
-                (QJSWjitFunc **)realloc(jrt->funcs, sizeof(QJSWjitFunc *) * ncap);
+            QJSWjitFunc **nf = (QJSWjitFunc **)realloc(jrt->funcs, sizeof(QJSWjitFunc *) * ncap);
             if (!nf) {
                 free(fn);
                 return -1;
@@ -3130,9 +3181,7 @@ QJS_WJIT_EXPORT("QJS_WasmJitGetStats")
 uint32_t QJS_WasmJitGetStats(uint32_t *out_stats8)
 {
     int mode = (qjs_wjit_env_mode < 0) ? 1 : (int)qjs_wjit_env_mode;
-    uint32_t active = (mode == 0)                                     ? 0u
-                      : (mode == 2 || qjs_wjit_host_compile_cb <= 0)  ? 1u
-                                                                      : 2u;
+    uint32_t active = (mode == 0) ? 0u : (mode == 2 || qjs_wjit_host_compile_cb <= 0) ? 1u : 2u;
     if (out_stats8) {
         out_stats8[QJS_WJIT_STAT_ACTIVE_LAYER] = active;
         out_stats8[QJS_WJIT_STAT_L1_COMPILED] = qjs_wjit_stat_l1_compiled;

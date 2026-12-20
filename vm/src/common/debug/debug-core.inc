@@ -2473,7 +2473,8 @@ static void qjs_debug_on_frame_return(JSContext *ctx, QJSDebugFrame *f, JSValueC
 }
 
 static __attribute__((unused)) int qjs_debug_on_fast_debugger_stmt(JSContext *ctx, JSStackFrame *sf,
-                                           JSFunctionBytecode *b, uint32_t pc_off)
+                                                                   JSFunctionBytecode *b,
+                                                                   uint32_t pc_off)
 {
     JSRuntime *rt = ctx->rt;
     QJSDebugHost *host = rt->debugger;
@@ -2496,7 +2497,8 @@ static __attribute__((unused)) int qjs_debug_on_fast_debugger_stmt(JSContext *ct
         loc.col = line > 0 ? col : b->col_num;
         loc.pc_offset = pc_off;
     }
-    if (qjs_dbg_trigger_pause(ctx, s, QJS_DEBUG_PAUSE_DEBUGGER_STMT, &loc, 0, JS_UNDEFINED, 0) < 0) {
+    if (qjs_dbg_trigger_pause(ctx, s, QJS_DEBUG_PAUSE_DEBUGGER_STMT, &loc, 0, JS_UNDEFINED, 0) <
+        0) {
         JS_ThrowInterrupted(ctx);
         return -1;
     }

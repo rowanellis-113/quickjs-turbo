@@ -128,9 +128,7 @@ if(DEFINED QJS_BASELINE_JIT AND NOT "${QJS_BASELINE_JIT}" STREQUAL "")
     elseif(_qjs_jit_raw MATCHES "^(OFF|FALSE|0|NO)$")
         set(_qjs_jit_requested "OFF")
     else()
-        message(
-            FATAL_ERROR
-                "QJS_BASELINE_JIT must be AUTO, ON, or OFF (got '${QJS_BASELINE_JIT}')")
+        message(FATAL_ERROR "QJS_BASELINE_JIT must be AUTO, ON, or OFF (got '${QJS_BASELINE_JIT}')")
     endif()
 endif()
 set(_qjs_wjit_requested "AUTO")
@@ -143,9 +141,7 @@ if(DEFINED QJS_WASM_JIT AND NOT "${QJS_WASM_JIT}" STREQUAL "")
     elseif(_qjs_wjit_raw MATCHES "^(OFF|FALSE|0|NO)$")
         set(_qjs_wjit_requested "OFF")
     else()
-        message(
-            FATAL_ERROR
-                "QJS_WASM_JIT must be AUTO, ON, or OFF (got '${QJS_WASM_JIT}')")
+        message(FATAL_ERROR "QJS_WASM_JIT must be AUTO, ON, or OFF (got '${QJS_WASM_JIT}')")
     endif()
 endif()
 set(_qjs_san_native_ok FALSE)
@@ -757,9 +753,9 @@ if(QJS_ENABLE_INTERP_FRAME)
         list(APPEND qjs_sources "${qjs_macos_vm}" "${qjs_macos_bridges}" "${qjs_macos_entry}")
     elseif(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "ANDROID_X86_64")
         include(cmake/x86/android/Interpreter.cmake)
-        add_library(qjs-core OBJECT "${qjs_android_x86_core}" "${qjs_android_x86_numeric}"
-                                    "${qjs_android_x86_projection}"
-                                    "${qjs_android_x86_virtual_arguments}")
+        add_library(
+            qjs-core OBJECT "${qjs_android_x86_core}" "${qjs_android_x86_numeric}"
+                            "${qjs_android_x86_projection}" "${qjs_android_x86_virtual_arguments}")
         target_compile_definitions(
             qjs-core
             PRIVATE QJS_INTERP_FRAME_LINUX QJS_INTERP_FRAME_INTERNAL_ENTRY
@@ -896,9 +892,9 @@ if(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "WIN_X86_64"
         endif()
     endforeach()
 endif()
-if((QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_X86_64"
-    OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "ANDROID_X86_64")
-   AND CMAKE_C_COMPILER_ID MATCHES "Clang")
+if((QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_X86_64" OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL
+                                                           "ANDROID_X86_64") AND CMAKE_C_COMPILER_ID
+                                                                                 MATCHES "Clang")
     foreach(_qjs_clang_x86_target IN ITEMS qjs-core qjs)
         if(TARGET ${_qjs_clang_x86_target})
             target_compile_options(
@@ -907,12 +903,13 @@ if((QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_X86_64"
                     "$<$<AND:$<COMPILE_LANGUAGE:C>,$<CONFIG:Release,MinSizeRel>>:-fomit-frame-pointer>"
             )
             if(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "ANDROID_X86_64")
-                set_target_properties(${_qjs_clang_x86_target}
-                                      PROPERTIES POSITION_INDEPENDENT_CODE ON)
+                set_target_properties(${_qjs_clang_x86_target} PROPERTIES POSITION_INDEPENDENT_CODE
+                                                                          ON)
                 target_compile_options(
                     ${_qjs_clang_x86_target}
-                    PRIVATE "$<$<COMPILE_LANGUAGE:C>:-fPIC;-Wno-unknown-attributes;-Wno-ignored-attributes;-Wno-misleading-indentation>"
-                            "$<$<COMPILE_LANGUAGE:ASM>:-fPIC>")
+                    PRIVATE
+                        "$<$<COMPILE_LANGUAGE:C>:-fPIC;-Wno-unknown-attributes;-Wno-ignored-attributes;-Wno-misleading-indentation>"
+                        "$<$<COMPILE_LANGUAGE:ASM>:-fPIC>")
             endif()
         endif()
     endforeach()
@@ -1063,8 +1060,8 @@ target_include_directories(
     PUBLIC $<BUILD_INTERFACE:${QJS_UPSTREAM_DIR}>
            $<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}/public-include>
            $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
-if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$"
-   OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "ANDROID_X86_64")
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$" OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL
+                                                              "ANDROID_X86_64")
     include_directories("${CMAKE_CURRENT_SOURCE_DIR}/src/x86/common")
     target_include_directories(qjs PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/x86/common")
     if(TARGET qjs-core)
@@ -1083,9 +1080,8 @@ if(QJS_BASELINE_JIT_EFFECTIVE AND CMAKE_C_COMPILER_ID STREQUAL "GNU")
         if(TARGET ${_qjs_jit_target})
             target_compile_options(
                 ${_qjs_jit_target}
-                PRIVATE
-                    "$<$<COMPILE_LANGUAGE:C>:--param=inline-unit-growth=200>"
-                    "$<$<COMPILE_LANGUAGE:C>:--param=large-unit-insns=100000>")
+                PRIVATE "$<$<COMPILE_LANGUAGE:C>:--param=inline-unit-growth=200>"
+                        "$<$<COMPILE_LANGUAGE:C>:--param=large-unit-insns=100000>")
         endif()
     endforeach()
 endif()
@@ -1224,7 +1220,8 @@ endif()
 
 if(EMSCRIPTEN)
     set(qjs_wasm_sources ${qjs_sources})
-    if(QJS_ENABLE_INTERP_FRAME OR (QJS_WASM_JIT_EFFECTIVE AND QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "PORTABLE"))
+    if(QJS_ENABLE_INTERP_FRAME OR (QJS_WASM_JIT_EFFECTIVE AND QJS_FRAME_BACKEND_EFFECTIVE STREQUAL
+                                                              "PORTABLE"))
         list(APPEND qjs_wasm_sources $<TARGET_OBJECTS:qjs-core>)
     endif()
     add_executable(qjs_wasm ${qjs_wasm_sources})
@@ -1517,6 +1514,13 @@ if(QJS_BUILD_CLI)
         target_include_directories(lre-test PRIVATE "${QJS_UPSTREAM_DIR}")
     endif()
     target_compile_definitions(lre-test PRIVATE ${qjs_defines})
+    if(TARGET Threads::Threads
+       AND NOT WIN32
+       AND NOT EMSCRIPTEN
+       AND NOT ANDROID
+       AND NOT CMAKE_SYSTEM_NAME STREQUAL "WASI")
+        target_link_libraries(lre-test PRIVATE Threads::Threads)
+    endif()
     if(CMAKE_SYSTEM_NAME STREQUAL "WASI")
         target_link_options(lre-test PRIVATE -Wl,-z,stack-size=1048576)
     endif()
@@ -1830,25 +1834,25 @@ if(QJS_FRAME_BUILD_TESTS)
         set(qjs_test_has_argument_counter ON)
     endif()
     include(cmake/common/OptimizationTests.cmake)
-    if(QJS_BASELINE_JIT_EFFECTIVE
-       AND (QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "LINUX_X86_64"
-            OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "ANDROID_X86_64"))
+    if(QJS_BASELINE_JIT_EFFECTIVE AND (QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "LINUX_X86_64"
+                                       OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "ANDROID_X86_64"))
         add_executable(tjit-test-emitter-wx tests/x86/linux/test_tjit_emitter_wx.c)
         target_compile_features(tjit-test-emitter-wx PRIVATE c_std_11)
         target_include_directories(tjit-test-emitter-wx PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
         add_test(NAME tjit-x86-emitter-wx COMMAND tjit-test-emitter-wx)
         set_tests_properties(tjit-x86-emitter-wx PROPERTIES PASS_REGULAR_EXPRESSION
-                             "TJIT_X86_EMITTER_WX_PASS")
-    elseif(QJS_BASELINE_JIT_EFFECTIVE
-           AND (QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "LINUX_AARCH64"
-                OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "ANDROID_ARM64"))
+                                                            "TJIT_X86_EMITTER_WX_PASS")
+    elseif(QJS_BASELINE_JIT_EFFECTIVE AND (QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "LINUX_AARCH64"
+                                           OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "ANDROID_ARM64"))
         add_executable(tjit-test-aarch64-emitter-wx tests/arm64/linux/test_tjit_emitter_wx.c)
         target_compile_features(tjit-test-aarch64-emitter-wx PRIVATE c_std_11)
-        target_include_directories(tjit-test-aarch64-emitter-wx PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${QJS_UPSTREAM_DIR}")
+        target_include_directories(tjit-test-aarch64-emitter-wx
+                                   PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${QJS_UPSTREAM_DIR}")
         target_link_libraries(tjit-test-aarch64-emitter-wx PRIVATE qjs)
         add_test(NAME tjit-aarch64-emitter-wx COMMAND tjit-test-aarch64-emitter-wx)
-        set_tests_properties(tjit-aarch64-emitter-wx PROPERTIES PASS_REGULAR_EXPRESSION
-                             "PASS: test_tjit_emitter_aarch64_wx")
+        set_tests_properties(
+            tjit-aarch64-emitter-wx PROPERTIES PASS_REGULAR_EXPRESSION
+                                               "PASS: test_tjit_emitter_aarch64_wx")
     endif()
 endif()
 

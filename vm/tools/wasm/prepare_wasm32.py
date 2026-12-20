@@ -135,9 +135,7 @@ def build_portable_wjit_loop(call_lines: list[str]) -> str:
         switch_block_lines.pop()
 
     switch_body = "\n".join(switch_block_lines)
-    poll_re = re.compile(
-        r"if \(unlikely\(js_poll_interrupts\(ctx\)\)\)\s*\n\s*goto exception;"
-    )
+    poll_re = re.compile(r"if \(unlikely\(js_poll_interrupts\(ctx\)\)\)\s*\n\s*goto exception;")
     poll_replacement = (
         "if (unlikely(--ctx->interrupt_counter <= 0)) {\n"
         "                sf->cur_pc = (pc < b->byte_code_buf + b->byte_code_len) ? pc + 1 : pc;\n"
@@ -193,9 +191,7 @@ def build_portable_wjit_loop(call_lines: list[str]) -> str:
         "#define DEFAULT default\n"
         "#define BREAK break\n"
         "restart:\n"
-        "    for (;;) {\n"
-        + switch_body
-        + "\n"
+        "    for (;;) {\n" + switch_body + "\n"
         "    }\n"
         "do_wjit_osr:\n"
         "    {\n"
@@ -426,7 +422,7 @@ def generate(
     bc_end_old = "} JSFunctionBytecode;"
     bc_end_new = (
         "} JSFunctionBytecode;\n"
-        '_Static_assert(offsetof(JSFunctionBytecode, byte_code_buf) == sizeof(JSGCObjectHeader) + 4, '
+        "_Static_assert(offsetof(JSFunctionBytecode, byte_code_buf) == sizeof(JSGCObjectHeader) + 4, "
         '"WASM-JIT bitfield adds 0 bytes to JSFunctionBytecode");'
         + wjit_macro_hdr
         + "#if QJS_WASM_JIT_ACTIVE\n"

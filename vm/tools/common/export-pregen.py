@@ -109,7 +109,7 @@ def _load_macos_adapt_filter(
         expected_target = effective.lower().replace("_", "-", 1) + "-macho"
         receipt_glob = "*/MACOS-ADAPT.json"
         inc_prefix = "macos-inc/"
-    elif effective.startswith("ANDROID_") and any(generated_dir.glob("*/ANDROID-ADAPT.json")):
+    elif effective == "ANDROID_X86_64" and any(generated_dir.glob("*/ANDROID-ADAPT.json")):
         expected_target = effective.lower().replace("_", "-", 1) + "-elf"
         receipt_glob = "*/ANDROID-ADAPT.json"
         inc_prefix = "android-inc/"

@@ -56,17 +56,40 @@
 
 /* General-purpose 64-bit / 32-bit register encodings (0..30, 31 = SP or XZR depending on instruction) */
 enum {
-    A64_X0  = 0,  A64_X1  = 1,  A64_X2  = 2,  A64_X3  = 3,
-    A64_X4  = 4,  A64_X5  = 5,  A64_X6  = 6,  A64_X7  = 7,
-    A64_X8  = 8,  A64_X9  = 9,  A64_X10 = 10, A64_X11 = 11,
-    A64_X12 = 12, A64_X13 = 13, A64_X14 = 14, A64_X15 = 15,
-    A64_X16 = 16, A64_X17 = 17, A64_X18 = 18, A64_X19 = 19,
-    A64_X20 = 20, A64_X21 = 21, A64_X22 = 22, A64_X23 = 23,
-    A64_X24 = 24, A64_X25 = 25, A64_X26 = 26, A64_X27 = 27,
-    A64_X28 = 28, A64_X29 = 29, A64_X30 = 30,
-    A64_FP  = 29,
-    A64_LR  = 30,
-    A64_SP  = 31,
+    A64_X0 = 0,
+    A64_X1 = 1,
+    A64_X2 = 2,
+    A64_X3 = 3,
+    A64_X4 = 4,
+    A64_X5 = 5,
+    A64_X6 = 6,
+    A64_X7 = 7,
+    A64_X8 = 8,
+    A64_X9 = 9,
+    A64_X10 = 10,
+    A64_X11 = 11,
+    A64_X12 = 12,
+    A64_X13 = 13,
+    A64_X14 = 14,
+    A64_X15 = 15,
+    A64_X16 = 16,
+    A64_X17 = 17,
+    A64_X18 = 18,
+    A64_X19 = 19,
+    A64_X20 = 20,
+    A64_X21 = 21,
+    A64_X22 = 22,
+    A64_X23 = 23,
+    A64_X24 = 24,
+    A64_X25 = 25,
+    A64_X26 = 26,
+    A64_X27 = 27,
+    A64_X28 = 28,
+    A64_X29 = 29,
+    A64_X30 = 30,
+    A64_FP = 29,
+    A64_LR = 30,
+    A64_SP = 31,
     A64_XZR = 31,
     A64_IP0 = 16,
     A64_IP1 = 17
@@ -74,37 +97,61 @@ enum {
 
 /* Scalar 64-bit FP (Dn) register encodings */
 enum {
-    A64_D0  = 0,  A64_D1  = 1,  A64_D2  = 2,  A64_D3  = 3,
-    A64_D4  = 4,  A64_D5  = 5,  A64_D6  = 6,  A64_D7  = 7,
-    A64_D8  = 8,  A64_D9  = 9,  A64_D10 = 10, A64_D11 = 11,
-    A64_D12 = 12, A64_D13 = 13, A64_D14 = 14, A64_D15 = 15,
-    A64_D16 = 16, A64_D17 = 17, A64_D18 = 18, A64_D19 = 19,
-    A64_D20 = 20, A64_D21 = 21, A64_D22 = 22, A64_D23 = 23,
-    A64_D24 = 24, A64_D25 = 25, A64_D26 = 26, A64_D27 = 27,
-    A64_D28 = 28, A64_D29 = 29, A64_D30 = 30, A64_D31 = 31
+    A64_D0 = 0,
+    A64_D1 = 1,
+    A64_D2 = 2,
+    A64_D3 = 3,
+    A64_D4 = 4,
+    A64_D5 = 5,
+    A64_D6 = 6,
+    A64_D7 = 7,
+    A64_D8 = 8,
+    A64_D9 = 9,
+    A64_D10 = 10,
+    A64_D11 = 11,
+    A64_D12 = 12,
+    A64_D13 = 13,
+    A64_D14 = 14,
+    A64_D15 = 15,
+    A64_D16 = 16,
+    A64_D17 = 17,
+    A64_D18 = 18,
+    A64_D19 = 19,
+    A64_D20 = 20,
+    A64_D21 = 21,
+    A64_D22 = 22,
+    A64_D23 = 23,
+    A64_D24 = 24,
+    A64_D25 = 25,
+    A64_D26 = 26,
+    A64_D27 = 27,
+    A64_D28 = 28,
+    A64_D29 = 29,
+    A64_D30 = 30,
+    A64_D31 = 31
 };
 
 /* Pinned TJIT VM role aliases */
 enum {
-    A64_TJIT_ST    = A64_X19,
-    A64_TJIT_CTX   = A64_X20,
-    A64_TJIT_SP    = A64_X21,
-    A64_TJIT_VARS  = A64_X22,
-    A64_TJIT_LOC   = A64_X22,
-    A64_TJIT_ARGS  = A64_X23,
-    A64_TJIT_ARG   = A64_X23,
+    A64_TJIT_ST = A64_X19,
+    A64_TJIT_CTX = A64_X20,
+    A64_TJIT_SP = A64_X21,
+    A64_TJIT_VARS = A64_X22,
+    A64_TJIT_LOC = A64_X22,
+    A64_TJIT_ARGS = A64_X23,
+    A64_TJIT_ARG = A64_X23,
     A64_TJIT_CPOOL = A64_X24,
     A64_TJIT_VREFS = A64_X25,
-    A64_TJIT_BC    = A64_X25,
-    A64_TJIT_PIN0  = A64_X26,
-    A64_TJIT_PIN1  = A64_X27,
-    A64_TJIT_PIN2  = A64_X28
+    A64_TJIT_BC = A64_X25,
+    A64_TJIT_PIN0 = A64_X26,
+    A64_TJIT_PIN1 = A64_X27,
+    A64_TJIT_PIN2 = A64_X28
 };
 
 /* Standard 160-byte callee-save frame size (16B-aligned) */
 /* QuickJS-Turbo JSMallocBlockHeader places int32 ref_count at (u.ptr - 4), gc_obj_type/mark at (u.ptr - 5) */
 #define A64_QJS_REF_COUNT_OFF (-4)
-#define A64_QJS_GC_FLAGS_OFF  (-5)
+#define A64_QJS_GC_FLAGS_OFF (-5)
 #define A64_TJIT_BASE_FRAME_BYTES 160u
 #define A64_TJIT_ALIGN16(n) (((uint32_t)(n) + 15u) & ~15u)
 

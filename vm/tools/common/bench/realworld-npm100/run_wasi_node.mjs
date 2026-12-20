@@ -9,7 +9,12 @@ if (!wasmPath || !distDir || !bundleName) {
 }
 
 const forwardedEnv = {};
-for (const key of ["QJS_WASM_JIT", "QJS_WASM_JIT_LAYER", "QJS_WASM_JIT_HOT", "QJS_DISABLE_INTERP_FRAME"]) {
+for (const key of [
+  "QJS_WASM_JIT",
+  "QJS_WASM_JIT_LAYER",
+  "QJS_WASM_JIT_HOT",
+  "QJS_DISABLE_INTERP_FRAME",
+]) {
   if (process.env[key] !== undefined) forwardedEnv[key] = process.env[key];
 }
 

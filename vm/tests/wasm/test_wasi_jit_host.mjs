@@ -27,7 +27,7 @@ const nonWasiImports = imports.filter((imp) => imp.module !== "wasi_snapshot_pre
 assert.equal(
   nonWasiImports.length,
   0,
-  `Expected 0 non-WASI imports, got: ${JSON.stringify(nonWasiImports)}`
+  `Expected 0 non-WASI imports, got: ${JSON.stringify(nonWasiImports)}`,
 );
 
 const exportsList = WebAssembly.Module.exports(mod).map((e) => e.name);
@@ -73,7 +73,7 @@ try {
       assert.equal(
         compileErrors.length,
         0,
-        `Layer 2 WebAssembly.Module compile errors:\n${compileErrors.join("\n")}`
+        `Layer 2 WebAssembly.Module compile errors:\n${compileErrors.join("\n")}`,
       );
       const active = inst.exports.QJS_WasmJitGetStats(0) >>> 0;
       const tableLen = inst.exports.__indirect_function_table.length;
@@ -100,24 +100,32 @@ try {
   const r2 = runTestInstance({ env: {}, bindHost: true });
   assert.equal(r2.active, 2);
 
-  assert.equal(r1.digest, r0.digest, `Layer 1 digest mismatch vs Tier-0: ${r1.digest} != ${r0.digest}`);
-  assert.equal(r2.digest, r0.digest, `Layer 2 digest mismatch vs Tier-0: ${r2.digest} != ${r0.digest}`);
+  assert.equal(
+    r1.digest,
+    r0.digest,
+    `Layer 1 digest mismatch vs Tier-0: ${r1.digest} != ${r0.digest}`,
+  );
+  assert.equal(
+    r2.digest,
+    r0.digest,
+    `Layer 2 digest mismatch vs Tier-0: ${r2.digest} != ${r0.digest}`,
+  );
 
   const qjsCliPath = process.argv[3];
   if (qjsCliPath) {
     const cliMod = new WebAssembly.Module(readFileSync(qjsCliPath));
     const cliNonWasi = WebAssembly.Module.imports(cliMod).filter(
-      (imp) => imp.module !== "wasi_snapshot_preview1"
+      (imp) => imp.module !== "wasi_snapshot_preview1",
     );
     assert.equal(
       cliNonWasi.length,
       0,
-      `qjs CLI must have 0 non-WASI imports, got: ${JSON.stringify(cliNonWasi)}`
+      `qjs CLI must have 0 non-WASI imports, got: ${JSON.stringify(cliNonWasi)}`,
     );
   }
 
   console.log(
-    `WASI_JIT_HOST_PASS zero_env_imports=1 t0_active=${r0.active} l1_active=${r1.active} l2_active=${r2.active} digest=${r2.digest} table_len=${r2.tableLen}`
+    `WASI_JIT_HOST_PASS zero_env_imports=1 t0_active=${r0.active} l1_active=${r1.active} l2_active=${r2.active} digest=${r2.digest} table_len=${r2.tableLen}`,
   );
 } finally {
   rmSync(scratchDir, { recursive: true, force: true });

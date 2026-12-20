@@ -64,7 +64,9 @@ def _split_command_entry(command: dict[str, object]) -> list[str]:
     return cleaned
 
 
-def load_android_input(source: Path, build: Path, command_source: Path | None = None) -> SimpleNamespace:
+def load_android_input(
+    source: Path, build: Path, command_source: Path | None = None
+) -> SimpleNamespace:
     source, build = Path(source).resolve(), Path(build).resolve()
     catalogue_path = source / "src/common/internal/abi/core-fields.json"
     catalogue = json.loads(catalogue_path.read_text(encoding="utf-8"))
@@ -72,7 +74,9 @@ def load_android_input(source: Path, build: Path, command_source: Path | None = 
     core = Path(receipt["compiler_input"])
     core_src = source_file(source, "quickjs.c")
     if sha(core) != receipt["compiler_input_sha256"] or sha(core_src) != catalogue["source_sha256"]:
-        raise ValueError("Core input changed; regenerate/review before measuring Android x86-64 layout")
+        raise ValueError(
+            "Core input changed; regenerate/review before measuring Android x86-64 layout"
+        )
     selected = Path(command_source).resolve() if command_source else core_src.resolve()
     command = next(
         c
@@ -319,7 +323,9 @@ def main() -> int:
         )
     contract += [
         "#ifdef __CET__",
-        "_Static_assert(__CET__ == " + str(cet) + ', "Android x86-64 compiler CET profile changed");',
+        "_Static_assert(__CET__ == "
+        + str(cet)
+        + ', "Android x86-64 compiler CET profile changed");',
         "#else",
         "_Static_assert(0 == " + str(cet) + ', "Android x86-64 compiler CET profile changed");',
         "#endif",

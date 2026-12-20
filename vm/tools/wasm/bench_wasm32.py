@@ -288,8 +288,11 @@ def run_guest(
             cmd = ["/usr/bin/time", "-v", *cmd]
     elif runtime == "node":
         import os
+
         env = dict(os.environ)
-        env.setdefault("QJS_WJIT_HOST_MJS", str((REPO_ROOT / "vm/src/wasm/wasi-jit-host.mjs").resolve()))
+        env.setdefault(
+            "QJS_WJIT_HOST_MJS", str((REPO_ROOT / "vm/src/wasm/wasi-jit-host.mjs").resolve())
+        )
         pre_spec = ",".join(f"{g}={h}" for g, h in preopens.items())
         cmd = [node_bin, str(node_runner), str(wasm_path), pre_spec, *guest_args]
         if track_mem:

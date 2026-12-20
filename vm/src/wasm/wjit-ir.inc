@@ -24,47 +24,47 @@ enum {
 };
 
 /* High-bit flags encoded directly in 8-bit register operands (max 120 regs). */
-#define QJS_WJIT_REG_MASK    0x7fu
-#define QJS_WJIT_REG_BORROW  0x80u /* on s1/s2: borrowed from live local/arg (skip free) */
-#define QJS_WJIT_REG_OVERWR  0x80u /* on dst: overwrites live local/arg (free old if RC) */
+#define QJS_WJIT_REG_MASK 0x7fu
+#define QJS_WJIT_REG_BORROW 0x80u /* on s1/s2: borrowed from live local/arg (skip free) */
+#define QJS_WJIT_REG_OVERWR 0x80u /* on dst: overwrites live local/arg (free old if RC) */
 
 /* Auxiliary flags stored in top 8 bits of pc_map[ir_idx]. */
-#define QJS_WJIT_F_BORROW_S1  0x01u
-#define QJS_WJIT_F_BORROW_S2  0x02u
-#define QJS_WJIT_F_DST_OLD    0x04u
-#define QJS_WJIT_F_METHOD     0x08u
-#define QJS_WJIT_F_KEEP_OBJ   0x10u /* OP_get_field2 / OP_get_array_el2 / OP_define_* */
-#define QJS_WJIT_F_BACKEDGE   0x20u
-#define QJS_WJIT_F_INVERT     0x40u
+#define QJS_WJIT_F_BORROW_S1 0x01u
+#define QJS_WJIT_F_BORROW_S2 0x02u
+#define QJS_WJIT_F_DST_OLD 0x04u
+#define QJS_WJIT_F_METHOD 0x08u
+#define QJS_WJIT_F_KEEP_OBJ 0x10u /* OP_get_field2 / OP_get_array_el2 / OP_define_* */
+#define QJS_WJIT_F_BACKEDGE 0x20u
+#define QJS_WJIT_F_INVERT 0x40u
 
 #define QJS_WJIT_PCMAP_PACK(pc_off_, depth_, flags_)                                               \
     (((uint32_t)(pc_off_) & 0xffffu) | (((uint32_t)(depth_) & 0xffu) << 16) |                      \
      (((uint32_t)(flags_) & 0xffu) << 24))
-#define QJS_WJIT_PCMAP_PC(m_)    ((m_) & 0xffffu)
+#define QJS_WJIT_PCMAP_PC(m_) ((m_) & 0xffffu)
 #define QJS_WJIT_PCMAP_DEPTH(m_) (((m_) >> 16) & 0xffu)
 #define QJS_WJIT_PCMAP_FLAGS(m_) (((m_) >> 24) & 0xffu)
 
-#define QJS_WJIT_MAX_BC_LEN   4096u
-#define QJS_WJIT_MAX_REGS     120u
-#define QJS_WJIT_MAX_BLOCKS   256u
-#define QJS_WJIT_MAX_IR       3072u
-#define QJS_WJIT_DEFAULT_HOT  24u
+#define QJS_WJIT_MAX_BC_LEN 4096u
+#define QJS_WJIT_MAX_REGS 120u
+#define QJS_WJIT_MAX_BLOCKS 256u
+#define QJS_WJIT_MAX_IR 3072u
+#define QJS_WJIT_DEFAULT_HOT 24u
 
 /* Fixed-width 64-bit 3-address Register-IR instruction. */
 typedef enum QJSWjitOp {
     WJIT_OP_NOP = 0,
-    WJIT_OP_MOV,           /* dst = s1 (move ownership; free old dst if OVERWR) */
-    WJIT_OP_MOV_DUP,       /* dst = dup(s1) (free old dst if OVERWR) */
-    WJIT_OP_FREE_REG,      /* free(s1) */
-    WJIT_OP_CONST_I32,     /* dst = box_int((int32_t)imm) */
-    WJIT_OP_CONST_TAG,     /* dst = JS_MKVAL((int32_t)imm, s2_val) */
-    WJIT_OP_CONST_CPOOL,   /* dst = dup(b->cpool[imm]) */
-    WJIT_OP_PUSH_THIS,     /* dst = dup(wf->this_obj) (deopt if sloppy non-obj) */
-    WJIT_OP_GET_LOC_CHK,   /* dst = dup(s1), TDZ throw if JS_UNINITIALIZED */
-    WJIT_OP_PUT_LOC_CHK,   /* dst = s1, TDZ throw if old dst == JS_UNINITIALIZED */
-    WJIT_OP_GET_VAR_REF,   /* dst = dup(*var_refs[imm]->pvalue) (+ TDZ if s2!=0) */
-    WJIT_OP_PUT_VAR_REF,   /* *var_refs[imm]->pvalue = s1 (or dup if s2&2; + TDZ if s2&1) */
-    WJIT_OP_CLOSE_LOC,     /* close_lexical_var(loc=imm) when sf->var_ref_count != 0 */
+    WJIT_OP_MOV,         /* dst = s1 (move ownership; free old dst if OVERWR) */
+    WJIT_OP_MOV_DUP,     /* dst = dup(s1) (free old dst if OVERWR) */
+    WJIT_OP_FREE_REG,    /* free(s1) */
+    WJIT_OP_CONST_I32,   /* dst = box_int((int32_t)imm) */
+    WJIT_OP_CONST_TAG,   /* dst = JS_MKVAL((int32_t)imm, s2_val) */
+    WJIT_OP_CONST_CPOOL, /* dst = dup(b->cpool[imm]) */
+    WJIT_OP_PUSH_THIS,   /* dst = dup(wf->this_obj) (deopt if sloppy non-obj) */
+    WJIT_OP_GET_LOC_CHK, /* dst = dup(s1), TDZ throw if JS_UNINITIALIZED */
+    WJIT_OP_PUT_LOC_CHK, /* dst = s1, TDZ throw if old dst == JS_UNINITIALIZED */
+    WJIT_OP_GET_VAR_REF, /* dst = dup(*var_refs[imm]->pvalue) (+ TDZ if s2!=0) */
+    WJIT_OP_PUT_VAR_REF, /* *var_refs[imm]->pvalue = s1 (or dup if s2&2; + TDZ if s2&1) */
+    WJIT_OP_CLOSE_LOC,   /* close_lexical_var(loc=imm) when sf->var_ref_count != 0 */
 
     /* Arithmetic & bitwise */
     WJIT_OP_ADD,
@@ -73,9 +73,9 @@ typedef enum QJSWjitOp {
     WJIT_OP_DIV,
     WJIT_OP_MOD,
     WJIT_OP_POW,
-    WJIT_OP_ADD_I32_WRAP,  /* (a + b) | 0 */
-    WJIT_OP_SUB_I32_WRAP,  /* (a - b) | 0 */
-    WJIT_OP_MUL_I32_WRAP,  /* (a * b) | 0 (exact <= 2^53) */
+    WJIT_OP_ADD_I32_WRAP, /* (a + b) | 0 */
+    WJIT_OP_SUB_I32_WRAP, /* (a - b) | 0 */
+    WJIT_OP_MUL_I32_WRAP, /* (a * b) | 0 (exact <= 2^53) */
     WJIT_OP_SHL,
     WJIT_OP_SAR,
     WJIT_OP_SHR,
@@ -87,8 +87,8 @@ typedef enum QJSWjitOp {
     WJIT_OP_PLUS,
     WJIT_OP_INC,
     WJIT_OP_DEC,
-    WJIT_OP_INC_LOC,       /* r[dst] = r[dst] + 1 (fast int32) */
-    WJIT_OP_DEC_LOC,       /* r[dst] = r[dst] - 1 (fast int32) */
+    WJIT_OP_INC_LOC, /* r[dst] = r[dst] + 1 (fast int32) */
+    WJIT_OP_DEC_LOC, /* r[dst] = r[dst] - 1 (fast int32) */
 
     /* Comparisons & predicates */
     WJIT_OP_LT,
@@ -130,19 +130,19 @@ typedef enum QJSWjitOp {
     WJIT_OP_TO_PROPKEY,    /* dst = ToPropertyKey(s1) */
 
     /* Calls */
-    WJIT_OP_CALL,          /* dst = call(stack_base=s1, argc=imm&0xffff, is_method=s2) */
-    WJIT_OP_CALL_CTOR,     /* dst = new(stack_base=s1, argc=imm&0xffff) */
-    WJIT_OP_APPLY,         /* dst = apply(stack_base=s1, magic=imm) */
+    WJIT_OP_CALL,      /* dst = call(stack_base=s1, argc=imm&0xffff, is_method=s2) */
+    WJIT_OP_CALL_CTOR, /* dst = new(stack_base=s1, argc=imm&0xffff) */
+    WJIT_OP_APPLY,     /* dst = apply(stack_base=s1, magic=imm) */
 
     /* Control flow */
-    WJIT_OP_JUMP,          /* ir_pc = imm (poll backedge if F_BACKEDGE) */
-    WJIT_OP_BR_FALSE,      /* if (!ToBool(s1)) ir_pc = imm */
-    WJIT_OP_BR_TRUE,       /* if (ToBool(s1)) ir_pc = imm */
-    WJIT_OP_BR_CMP,        /* cmp_kind = dst (0:< 1:<= 2:> 3:>= 4:=== 5:!== 6:== 7:!=), target=imm */
-    WJIT_OP_RET,           /* return s1 */
-    WJIT_OP_RET_UNDEF,     /* return undefined */
-    WJIT_OP_DEOPT,         /* materialize & resume qjs_wasm_hot_loop at bc_pc_off=imm */
-    WJIT_OP_DEBUGGER,      /* debugger; statement safepoint (QJS_DEBUGGER) */
+    WJIT_OP_JUMP,      /* ir_pc = imm (poll backedge if F_BACKEDGE) */
+    WJIT_OP_BR_FALSE,  /* if (!ToBool(s1)) ir_pc = imm */
+    WJIT_OP_BR_TRUE,   /* if (ToBool(s1)) ir_pc = imm */
+    WJIT_OP_BR_CMP,    /* cmp_kind = dst (0:< 1:<= 2:> 3:>= 4:=== 5:!== 6:== 7:!=), target=imm */
+    WJIT_OP_RET,       /* return s1 */
+    WJIT_OP_RET_UNDEF, /* return undefined */
+    WJIT_OP_DEOPT,     /* materialize & resume qjs_wasm_hot_loop at bc_pc_off=imm */
+    WJIT_OP_DEBUGGER,  /* debugger; statement safepoint (QJS_DEBUGGER) */
 } QJSWjitOp;
 
 enum {
@@ -193,7 +193,7 @@ typedef struct QJSWjitFunc {
     uint8_t structured_ok;
     uint8_t has_var_refs;
     uint8_t backedges;
-    uint8_t l2_state;     /* 0=eligible, 1=deferred_large_loop, 2=declined_oversize */
+    uint8_t l2_state; /* 0=eligible, 1=deferred_large_loop, 2=declined_oversize */
     uint16_t deopt_count;
     uint32_t l1_work;
     uint32_t l2_promote_work;
@@ -302,8 +302,7 @@ static QJSWasmJitRuntime *qjs_wjit_ensure_rt(JSRuntime *rt)
 static inline void qjs_wjit_release_l2_slot(int32_t slot)
 {
     if (slot > 0 && qjs_wjit_host_compile_cb > 0) {
-        QJSWasmJitHostCompileFn hfn =
-            (QJSWasmJitHostCompileFn)(uintptr_t)qjs_wjit_host_compile_cb;
+        QJSWasmJitHostCompileFn hfn = (QJSWasmJitHostCompileFn)(uintptr_t)qjs_wjit_host_compile_cb;
         hfn(NULL, 0u, (uint32_t)slot);
     }
 }
@@ -390,34 +389,34 @@ enum {
     WJIT_FMT_NPOP_U16 = 3,
 };
 
-#define WJIT_MAP_FMT_npop     WJIT_FMT_NPOP
-#define WJIT_MAP_FMT_npopx    WJIT_FMT_NPOPX
+#define WJIT_MAP_FMT_npop WJIT_FMT_NPOP
+#define WJIT_MAP_FMT_npopx WJIT_FMT_NPOPX
 #define WJIT_MAP_FMT_npop_u16 WJIT_FMT_NPOP_U16
-#define WJIT_MAP_FMT_none     0
+#define WJIT_MAP_FMT_none 0
 #define WJIT_MAP_FMT_none_int 0
 #define WJIT_MAP_FMT_none_loc 0
 #define WJIT_MAP_FMT_none_arg 0
 #define WJIT_MAP_FMT_none_var_ref 0
-#define WJIT_MAP_FMT_u8       0
-#define WJIT_MAP_FMT_i8       0
-#define WJIT_MAP_FMT_loc8     0
-#define WJIT_MAP_FMT_const8   0
-#define WJIT_MAP_FMT_label8   0
-#define WJIT_MAP_FMT_u16      0
-#define WJIT_MAP_FMT_i16      0
-#define WJIT_MAP_FMT_label16  0
-#define WJIT_MAP_FMT_loc      0
-#define WJIT_MAP_FMT_arg      0
-#define WJIT_MAP_FMT_var_ref  0
-#define WJIT_MAP_FMT_u32      0
-#define WJIT_MAP_FMT_u32x2    0
-#define WJIT_MAP_FMT_i32      0
-#define WJIT_MAP_FMT_const    0
-#define WJIT_MAP_FMT_label    0
-#define WJIT_MAP_FMT_atom     0
-#define WJIT_MAP_FMT_atom_u8  0
+#define WJIT_MAP_FMT_u8 0
+#define WJIT_MAP_FMT_i8 0
+#define WJIT_MAP_FMT_loc8 0
+#define WJIT_MAP_FMT_const8 0
+#define WJIT_MAP_FMT_label8 0
+#define WJIT_MAP_FMT_u16 0
+#define WJIT_MAP_FMT_i16 0
+#define WJIT_MAP_FMT_label16 0
+#define WJIT_MAP_FMT_loc 0
+#define WJIT_MAP_FMT_arg 0
+#define WJIT_MAP_FMT_var_ref 0
+#define WJIT_MAP_FMT_u32 0
+#define WJIT_MAP_FMT_u32x2 0
+#define WJIT_MAP_FMT_i32 0
+#define WJIT_MAP_FMT_const 0
+#define WJIT_MAP_FMT_label 0
+#define WJIT_MAP_FMT_atom 0
+#define WJIT_MAP_FMT_atom_u8 0
 #define WJIT_MAP_FMT_atom_u16 0
-#define WJIT_MAP_FMT_atom_label_u8  0
+#define WJIT_MAP_FMT_atom_label_u8 0
 #define WJIT_MAP_FMT_atom_label_u16 0
 #define WJIT_MAP_FMT_label_u16 0
 
@@ -470,7 +469,8 @@ static __attribute__((noinline)) int32_t qjs_wjit_h_poll(QJSWasmFrame *wf, uint3
     bool pushed_df = false;
     if (unlikely(qjs_debug_session_active(wf->rt)) &&
         qjs_dbg_find_debug_frame(wf->rt, wf->sf) == NULL) {
-        uint8_t ro = (wf->caller_wf == NULL && wf->arg_allocated_size == 0 && b->arg_count > 0) ? 1u : 0u;
+        uint8_t ro =
+            (wf->caller_wf == NULL && wf->arg_allocated_size == 0 && b->arg_count > 0) ? 1u : 0u;
         qjs_debug_push_frame(wf->rt, &tmp_df, wf->sf, b, wf->stack_buf, &wf->cur_sp, &wf->cur_pc,
                              wf->this_obj, ro);
         pushed_df = true;
@@ -651,9 +651,8 @@ static __attribute__((noinline)) JSValue qjs_wjit_h_unop(QJSWasmFrame *wf, uint3
             qjs_wasm_free_fast(ctx, a);
         /* fall through */
     case WJIT_OP_GET_LOC_CHK:
-        return JS_ThrowReferenceErrorUninitialized(ctx, b->vardefs
-                                                            ? b->vardefs[b->arg_count + imm].var_name
-                                                            : JS_ATOM_empty_string);
+        return JS_ThrowReferenceErrorUninitialized(
+            ctx, b->vardefs ? b->vardefs[b->arg_count + imm].var_name : JS_ATOM_empty_string);
     case WJIT_OP_PUT_VAR_REF:
         if (!(flags & QJS_WJIT_F_BORROW_S1))
             qjs_wasm_free_fast(ctx, a);
@@ -729,9 +728,7 @@ static __attribute__((noinline)) JSValue qjs_wjit_h_unop(QJSWasmFrame *wf, uint3
     case WJIT_OP_NEG:
     case WJIT_OP_INC:
     case WJIT_OP_DEC: {
-        OPCodeEnum jop = (wop == WJIT_OP_NEG)   ? OP_neg
-                         : (wop == WJIT_OP_INC) ? OP_inc
-                                                : OP_dec;
+        OPCodeEnum jop = (wop == WJIT_OP_NEG) ? OP_neg : (wop == WJIT_OP_INC) ? OP_inc : OP_dec;
         JSValue tmp = (flags & QJS_WJIT_F_BORROW_S1) ? qjs_wasm_dup_fast(a) : a;
         if (unlikely(js_unary_arith_slow(ctx, &tmp + 1, jop) != 0))
             return JS_EXCEPTION;
@@ -1106,7 +1103,8 @@ typedef struct QJSWjitBuildCtx {
 
     QJSWjitInst ir[QJS_WJIT_MAX_IR];
     uint32_t pc_map[QJS_WJIT_MAX_IR];
-    uint16_t bb_jump_fix[QJS_WJIT_MAX_IR]; /* 1-based target BB index + 1 if imm needs BB->ir_start */
+    uint16_t
+        bb_jump_fix[QJS_WJIT_MAX_IR]; /* 1-based target BB index + 1 if imm needs BB->ir_start */
     uint16_t ir_count;
 
     uint64_t imm64_pool[256];
@@ -1123,8 +1121,9 @@ static inline bool qjs_wjit_emit_inst(QJSWjitBuildCtx *cc, uint8_t op, uint8_t d
                                       uint8_t s2, uint32_t imm, uint32_t pc_off, uint8_t depth,
                                       uint8_t flags, uint16_t target_bb_plus1)
 {
-    if (depth > 0 && op != WJIT_OP_NOP && op != WJIT_OP_MOV && op != WJIT_OP_MOV_DUP && op != WJIT_OP_FREE_REG &&
-        op != WJIT_OP_CONST_I32 && op != WJIT_OP_CONST_TAG && op != WJIT_OP_CONST_CPOOL) {
+    if (depth > 0 && op != WJIT_OP_NOP && op != WJIT_OP_MOV && op != WJIT_OP_MOV_DUP &&
+        op != WJIT_OP_FREE_REG && op != WJIT_OP_CONST_I32 && op != WJIT_OP_CONST_TAG &&
+        op != WJIT_OP_CONST_CPOOL) {
         uint8_t lim = depth < cc->cur_sp ? depth : cc->cur_sp;
         qjs_wjit_flush_vstack_prefix(cc, lim, pc_off);
     }
@@ -1376,7 +1375,8 @@ static QJSWjitFunc *qjs_wjit_compile_ir(JSRuntime *rt, JSFunctionBytecode *b)
     if (b->func_kind != JS_FUNC_NORMAL || !b->byte_code_buf || b->byte_code_len <= 0 ||
         (uint32_t)b->byte_code_len > QJS_WJIT_MAX_BC_LEN)
         return NULL;
-    uint32_t total_regs = (uint32_t)b->arg_count + (uint32_t)b->var_count + (uint32_t)b->stack_size + 1u;
+    uint32_t total_regs =
+        (uint32_t)b->arg_count + (uint32_t)b->var_count + (uint32_t)b->stack_size + 1u;
     if (total_regs > QJS_WJIT_MAX_REGS)
         return NULL;
 
@@ -1418,8 +1418,8 @@ static QJSWjitFunc *qjs_wjit_compile_ir(JSRuntime *rt, JSFunctionBytecode *b)
             return NULL;
         }
         if ((op >= OP_call0 && op <= OP_call3) || op == OP_call || op == OP_call_method ||
-            op == OP_call_constructor || op == OP_apply || op == OP_object ||
-            op == OP_array_from || op == OP_fclosure8 || op == OP_fclosure) {
+            op == OP_call_constructor || op == OP_apply || op == OP_object || op == OP_array_from ||
+            op == OP_fclosure8 || op == OP_fclosure) {
             heavy_ops++;
         }
         int32_t tgt = 0;
@@ -1448,7 +1448,8 @@ static QJSWjitFunc *qjs_wjit_compile_ir(JSRuntime *rt, JSFunctionBytecode *b)
         bool has_l2 = (qjs_wjit_host_compile_cb > 0 && qjs_wjit_mode() == 1);
         bool profitable = false;
         if (backedges > 0u) {
-            profitable = (heavy_ops == 0u) || (has_l2 && backedges >= 2u && insn_count >= heavy_ops * 32u);
+            profitable =
+                (heavy_ops == 0u) || (has_l2 && backedges >= 2u && insn_count >= heavy_ops * 32u);
         } else if (has_l2 && heavy_ops == 0u && insn_count >= 96u && insn_count <= 220u) {
             profitable = true;
         }
@@ -1590,8 +1591,7 @@ static QJSWjitFunc *qjs_wjit_compile_ir(JSRuntime *rt, JSFunctionBytecode *b)
                     uint16_t tbb = (uint16_t)cc->pc_to_bb[tgt];
                     for (uint16_t h = 0; h < bb_n; h++) {
                         int16_t l = cc->bbs[h].loop_end_bb;
-                        if (l >= 0 && tbb > h && (int16_t)tbb <= l &&
-                            (bi < h || (int16_t)bi > l)) {
+                        if (l >= 0 && tbb > h && (int16_t)tbb <= l && (bi < h || (int16_t)bi > l)) {
                             structured_ok = false;
                             break;
                         }
@@ -1693,9 +1693,8 @@ static QJSWjitFunc *qjs_wjit_compile_ir(JSRuntime *rt, JSFunctionBytecode *b)
                 uint8_t dreg = cc->stack_base + cc->cur_sp;
                 uint32_t flen = 0;
                 if (qjs_wjit_try_fuse_put_loc(cc, pos + sz, end, &dreg, &flen)) {
-                    qjs_wjit_emit_inst(cc, WJIT_OP_CONST_I32,
-                                       (uint8_t)(dreg | QJS_WJIT_REG_OVERWR), 0, 0, (uint32_t)iv,
-                                       pos, cc->cur_sp, QJS_WJIT_F_DST_OLD, 0);
+                    qjs_wjit_emit_inst(cc, WJIT_OP_CONST_I32, (uint8_t)(dreg | QJS_WJIT_REG_OVERWR),
+                                       0, 0, (uint32_t)iv, pos, cc->cur_sp, QJS_WJIT_F_DST_OLD, 0);
                     pos += sz + flen;
                 } else {
                     qjs_wjit_emit_inst(cc, WJIT_OP_CONST_I32, dreg, 0, 0, (uint32_t)iv, pos,
@@ -1765,7 +1764,7 @@ static QJSWjitFunc *qjs_wjit_compile_ir(JSRuntime *rt, JSFunctionBytecode *b)
             case OP_get_loc: {
                 uint16_t idx = (op >= OP_get_loc0 && op <= OP_get_loc3) ? (op - OP_get_loc0)
                                : (op == OP_get_loc8)                    ? cc->bc[pos + 1]
-                                                     : get_u16(cc->bc + pos + 1);
+                                                                        : get_u16(cc->bc + pos + 1);
                 if (idx >= cc->var_count) {
                     cc->overflow = true;
                     break;
@@ -1790,7 +1789,7 @@ static QJSWjitFunc *qjs_wjit_compile_ir(JSRuntime *rt, JSFunctionBytecode *b)
             case OP_put_loc: {
                 uint16_t idx = (op >= OP_put_loc0 && op <= OP_put_loc3) ? (op - OP_put_loc0)
                                : (op == OP_put_loc8)                    ? cc->bc[pos + 1]
-                                                     : get_u16(cc->bc + pos + 1);
+                                                                        : get_u16(cc->bc + pos + 1);
                 if (idx >= cc->var_count) {
                     cc->overflow = true;
                     break;
@@ -1818,7 +1817,7 @@ static QJSWjitFunc *qjs_wjit_compile_ir(JSRuntime *rt, JSFunctionBytecode *b)
             case OP_set_loc: {
                 uint16_t idx = (op >= OP_set_loc0 && op <= OP_set_loc3) ? (op - OP_set_loc0)
                                : (op == OP_set_loc8)                    ? cc->bc[pos + 1]
-                                                     : get_u16(cc->bc + pos + 1);
+                                                                        : get_u16(cc->bc + pos + 1);
                 if (idx >= cc->var_count) {
                     cc->overflow = true;
                     break;
@@ -2240,9 +2239,8 @@ static QJSWjitFunc *qjs_wjit_compile_ir(JSRuntime *rt, JSFunctionBytecode *b)
                 uint8_t b2 = 0;
                 uint8_t s2 = qjs_wjit_pop_borrow_ok(cc, &b2);
                 qjs_wjit_spill_aliases(cc, lreg, pos);
-                uint8_t fl =
-                    (uint8_t)(QJS_WJIT_F_BORROW_S1 | QJS_WJIT_F_DST_OLD |
-                              (b2 ? QJS_WJIT_F_BORROW_S2 : 0u));
+                uint8_t fl = (uint8_t)(QJS_WJIT_F_BORROW_S1 | QJS_WJIT_F_DST_OLD |
+                                       (b2 ? QJS_WJIT_F_BORROW_S2 : 0u));
                 qjs_wjit_emit_inst(cc, WJIT_OP_ADD, (uint8_t)(lreg | QJS_WJIT_REG_OVERWR),
                                    (uint8_t)(lreg | QJS_WJIT_REG_BORROW), s2, OP_add, pos,
                                    cc->cur_sp, fl, 0);
@@ -2268,20 +2266,20 @@ static QJSWjitFunc *qjs_wjit_compile_ir(JSRuntime *rt, JSFunctionBytecode *b)
                 uint8_t b2 = 0, b1 = 0;
                 uint8_t s2 = qjs_wjit_pop_borrow_ok(cc, &b2);
                 uint8_t s1 = qjs_wjit_pop_borrow_ok(cc, &b1);
-                uint8_t wop = (op == OP_add)          ? WJIT_OP_ADD
-                              : (op == OP_sub)        ? WJIT_OP_SUB
-                              : (op == OP_mul)        ? WJIT_OP_MUL
-                              : (op == OP_div)        ? WJIT_OP_DIV
-                              : (op == OP_mod)        ? WJIT_OP_MOD
-                              : (op == OP_pow)        ? WJIT_OP_POW
-                              : (op == OP_shl)        ? WJIT_OP_SHL
-                              : (op == OP_sar)        ? WJIT_OP_SAR
-                              : (op == OP_shr)        ? WJIT_OP_SHR
-                              : (op == OP_and)        ? WJIT_OP_AND
-                              : (op == OP_or)         ? WJIT_OP_OR
-                              : (op == OP_xor)        ? WJIT_OP_XOR
-                              : (op == OP_in)         ? WJIT_OP_IN
-                                                      : WJIT_OP_INSTANCEOF;
+                uint8_t wop = (op == OP_add)   ? WJIT_OP_ADD
+                              : (op == OP_sub) ? WJIT_OP_SUB
+                              : (op == OP_mul) ? WJIT_OP_MUL
+                              : (op == OP_div) ? WJIT_OP_DIV
+                              : (op == OP_mod) ? WJIT_OP_MOD
+                              : (op == OP_pow) ? WJIT_OP_POW
+                              : (op == OP_shl) ? WJIT_OP_SHL
+                              : (op == OP_sar) ? WJIT_OP_SAR
+                              : (op == OP_shr) ? WJIT_OP_SHR
+                              : (op == OP_and) ? WJIT_OP_AND
+                              : (op == OP_or)  ? WJIT_OP_OR
+                              : (op == OP_xor) ? WJIT_OP_XOR
+                              : (op == OP_in)  ? WJIT_OP_IN
+                                               : WJIT_OP_INSTANCEOF;
                 uint32_t adv = sz;
                 /* Peephole: `(a + b) | 0`, `(a - b) | 0`, `(a * b) | 0`! */
                 uint32_t bimm = op;
@@ -2332,14 +2330,14 @@ static QJSWjitFunc *qjs_wjit_compile_ir(JSRuntime *rt, JSFunctionBytecode *b)
                     qjs_wjit_branch_target(cc->bc, pos + sz, cc->bc_len, &btgt, &buncond)) {
                     uint8_t bop = cc->bc[pos + sz];
                     bool inv = (bop == OP_if_false8 || bop == OP_if_false);
-                    uint8_t ckind = (op == OP_lt)          ? WJIT_CMP_LT
-                                    : (op == OP_lte)       ? WJIT_CMP_LTE
-                                    : (op == OP_gt)        ? WJIT_CMP_GT
-                                    : (op == OP_gte)       ? WJIT_CMP_GTE
-                                    : (op == OP_strict_eq) ? WJIT_CMP_SEQ
-                                    : (op == OP_strict_neq)? WJIT_CMP_SNEQ
-                                    : (op == OP_eq)        ? WJIT_CMP_EQ
-                                                           : WJIT_CMP_NEQ;
+                    uint8_t ckind = (op == OP_lt)           ? WJIT_CMP_LT
+                                    : (op == OP_lte)        ? WJIT_CMP_LTE
+                                    : (op == OP_gt)         ? WJIT_CMP_GT
+                                    : (op == OP_gte)        ? WJIT_CMP_GTE
+                                    : (op == OP_strict_eq)  ? WJIT_CMP_SEQ
+                                    : (op == OP_strict_neq) ? WJIT_CMP_SNEQ
+                                    : (op == OP_eq)         ? WJIT_CMP_EQ
+                                                            : WJIT_CMP_NEQ;
                     uint16_t tbb = (uint16_t)cc->pc_to_bb[btgt];
                     if (tbb <= bi)
                         fl |= QJS_WJIT_F_BACKEDGE;
@@ -2352,14 +2350,14 @@ static QJSWjitFunc *qjs_wjit_compile_ir(JSRuntime *rt, JSFunctionBytecode *b)
                     break;
                 }
 
-                uint8_t wop = (op == OP_lt)           ? WJIT_OP_LT
-                              : (op == OP_lte)        ? WJIT_OP_LTE
-                              : (op == OP_gt)         ? WJIT_OP_GT
-                              : (op == OP_gte)        ? WJIT_OP_GTE
-                              : (op == OP_eq)         ? WJIT_OP_EQ
-                              : (op == OP_neq)        ? WJIT_OP_NEQ
-                              : (op == OP_strict_eq)  ? WJIT_OP_STRICT_EQ
-                                                      : WJIT_OP_STRICT_NEQ;
+                uint8_t wop = (op == OP_lt)          ? WJIT_OP_LT
+                              : (op == OP_lte)       ? WJIT_OP_LTE
+                              : (op == OP_gt)        ? WJIT_OP_GT
+                              : (op == OP_gte)       ? WJIT_OP_GTE
+                              : (op == OP_eq)        ? WJIT_OP_EQ
+                              : (op == OP_neq)       ? WJIT_OP_NEQ
+                              : (op == OP_strict_eq) ? WJIT_OP_STRICT_EQ
+                                                     : WJIT_OP_STRICT_NEQ;
                 uint8_t dreg = cc->stack_base + cc->cur_sp;
                 qjs_wjit_emit_inst(cc, wop, dreg, s1, s2, op, pos, cc->cur_sp, fl, 0);
                 qjs_wjit_push_owned(cc, dreg);
@@ -2385,21 +2383,21 @@ static QJSWjitFunc *qjs_wjit_compile_ir(JSRuntime *rt, JSFunctionBytecode *b)
             case OP_to_propkey: {
                 uint8_t b1 = 0;
                 uint8_t s1 = qjs_wjit_pop_borrow_ok(cc, &b1);
-                uint8_t wop = (op == OP_neg)                   ? WJIT_OP_NEG
-                              : (op == OP_plus)                ? WJIT_OP_PLUS
-                              : (op == OP_inc)                 ? WJIT_OP_INC
-                              : (op == OP_dec)                 ? WJIT_OP_DEC
-                              : (op == OP_not)                 ? WJIT_OP_NOT
-                              : (op == OP_lnot)                ? WJIT_OP_LNOT
-                              : (op == OP_is_undefined)        ? WJIT_OP_IS_UNDEF
-                              : (op == OP_is_null)             ? WJIT_OP_IS_NULL
-                              : (op == OP_is_undefined_or_null)? WJIT_OP_IS_UNDEF_OR_NULL
-                              : (op == OP_typeof)              ? WJIT_OP_TYPEOF
-                              : (op == OP_typeof_is_undefined) ? WJIT_OP_TYPEOF_IS_UNDEF
-                              : (op == OP_typeof_is_function)  ? WJIT_OP_TYPEOF_IS_FUNC
-                              : (op == OP_to_object)           ? WJIT_OP_TO_OBJECT
-                              : (op == OP_check_object)        ? WJIT_OP_CHECK_OBJ
-                                                               : WJIT_OP_TO_PROPKEY;
+                uint8_t wop = (op == OP_neg)                    ? WJIT_OP_NEG
+                              : (op == OP_plus)                 ? WJIT_OP_PLUS
+                              : (op == OP_inc)                  ? WJIT_OP_INC
+                              : (op == OP_dec)                  ? WJIT_OP_DEC
+                              : (op == OP_not)                  ? WJIT_OP_NOT
+                              : (op == OP_lnot)                 ? WJIT_OP_LNOT
+                              : (op == OP_is_undefined)         ? WJIT_OP_IS_UNDEF
+                              : (op == OP_is_null)              ? WJIT_OP_IS_NULL
+                              : (op == OP_is_undefined_or_null) ? WJIT_OP_IS_UNDEF_OR_NULL
+                              : (op == OP_typeof)               ? WJIT_OP_TYPEOF
+                              : (op == OP_typeof_is_undefined)  ? WJIT_OP_TYPEOF_IS_UNDEF
+                              : (op == OP_typeof_is_function)   ? WJIT_OP_TYPEOF_IS_FUNC
+                              : (op == OP_to_object)            ? WJIT_OP_TO_OBJECT
+                              : (op == OP_check_object)         ? WJIT_OP_CHECK_OBJ
+                                                                : WJIT_OP_TO_PROPKEY;
                 uint8_t fl = b1 ? QJS_WJIT_F_BORROW_S1 : 0u;
                 uint8_t dreg = cc->stack_base + cc->cur_sp;
                 qjs_wjit_emit_inst(cc, wop, dreg, s1, 0, op, pos, cc->cur_sp, fl, 0);
@@ -2633,8 +2631,8 @@ static QJSWjitFunc *qjs_wjit_compile_ir(JSRuntime *rt, JSFunctionBytecode *b)
             case OP_call3:
             case OP_call:
             case OP_call_method: {
-                uint16_t argc_c =
-                    (op >= OP_call0 && op <= OP_call3) ? (op - OP_call0) : get_u16(cc->bc + pos + 1);
+                uint16_t argc_c = (op >= OP_call0 && op <= OP_call3) ? (op - OP_call0)
+                                                                     : get_u16(cc->bc + pos + 1);
                 bool is_method = (op == OP_call_method);
                 uint8_t tot_pop = (uint8_t)(argc_c + (is_method ? 2u : 1u));
                 if (tot_pop > 64u) {
@@ -2648,8 +2646,8 @@ static QJSWjitFunc *qjs_wjit_compile_ir(JSRuntime *rt, JSFunctionBytecode *b)
                 cc->cur_sp -= tot_pop;
                 uint8_t bslot = cc->cur_sp;
                 uint8_t dreg = cc->stack_base + bslot;
-                uint32_t desc = WJIT_OP_CALL | (is_method ? 0x80u : 0u) |
-                                ((uint32_t)argc_c << 8) | (sz << 24);
+                uint32_t desc =
+                    WJIT_OP_CALL | (is_method ? 0x80u : 0u) | ((uint32_t)argc_c << 8) | (sz << 24);
                 /* Note: pass total_depth = bslot + tot_pop in pc_map so on exception all unfreed
                  * call arguments on stack_buf are properly unwound and freed! */
                 qjs_wjit_emit_inst(cc, WJIT_OP_CALL, dreg, cc->stack_base + bslot, tot_pop, desc,
@@ -2710,8 +2708,7 @@ static QJSWjitFunc *qjs_wjit_compile_ir(JSRuntime *rt, JSFunctionBytecode *b)
                                        ((tbb <= bi) ? QJS_WJIT_F_BACKEDGE : 0u));
                 uint8_t wop =
                     (op == OP_if_false8 || op == OP_if_false) ? WJIT_OP_BR_FALSE : WJIT_OP_BR_TRUE;
-                qjs_wjit_emit_inst(cc, wop, 0, s1, 0, 0, pos, cc->cur_sp, fl,
-                                   (uint16_t)(tbb + 1u));
+                qjs_wjit_emit_inst(cc, wop, 0, s1, 0, 0, pos, cc->cur_sp, fl, (uint16_t)(tbb + 1u));
                 pos += sz;
                 break;
             }
@@ -2797,8 +2794,7 @@ static QJSWjitFunc *qjs_wjit_compile_ir(JSRuntime *rt, JSFunctionBytecode *b)
     fn->ir = (QJSWjitInst *)(slab + sz_fn);
     fn->pc_map = (uint32_t *)(slab + sz_fn + sz_ir);
     fn->bbs = (QJSWjitBB *)(slab + sz_fn + sz_ir + sz_pm);
-    fn->imm64_pool =
-        cc->imm64_count ? (uint64_t *)(slab + sz_fn + sz_ir + sz_pm + sz_bb) : NULL;
+    fn->imm64_pool = cc->imm64_count ? (uint64_t *)(slab + sz_fn + sz_ir + sz_pm + sz_bb) : NULL;
     fn->ir_count = cc->ir_count;
     fn->bb_count = cc->bb_count;
     fn->imm64_count = cc->imm64_count;
@@ -3332,8 +3328,7 @@ static __attribute__((noinline)) int qjs_wjit_exec_l1(QJSWasmFrame *wf, const QJ
                 } else if (t1 != t2 && t1 != (uint32_t)JS_TAG_STRING &&
                            t2 != (uint32_t)JS_TAG_STRING && t1 != (uint32_t)JS_TAG_STRING_ROPE &&
                            t2 != (uint32_t)JS_TAG_STRING_ROPE && t1 != (uint32_t)JS_TAG_BIG_INT &&
-                           t2 != (uint32_t)JS_TAG_BIG_INT &&
-                           t1 != (uint32_t)JS_TAG_SHORT_BIG_INT &&
+                           t2 != (uint32_t)JS_TAG_BIG_INT && t1 != (uint32_t)JS_TAG_SHORT_BIG_INT &&
                            t2 != (uint32_t)JS_TAG_SHORT_BIG_INT) {
                     c = 0;
                 } else {
@@ -3393,10 +3388,9 @@ static __attribute__((noinline)) int qjs_wjit_exec_l1(QJSWasmFrame *wf, const QJ
         case WJIT_OP_IS_NULL:
         case WJIT_OP_IS_UNDEF_OR_NULL: {
             JSValue a = regs[ins.s1 & QJS_WJIT_REG_MASK];
-            int res = (ins.op == WJIT_OP_IS_UNDEF) ? (a == JS_UNDEFINED)
-                      : (ins.op == WJIT_OP_IS_NULL)
-                          ? (a == JS_NULL)
-                          : (a == JS_UNDEFINED || a == JS_NULL);
+            int res = (ins.op == WJIT_OP_IS_UNDEF)  ? (a == JS_UNDEFINED)
+                      : (ins.op == WJIT_OP_IS_NULL) ? (a == JS_NULL)
+                                                    : (a == JS_UNDEFINED || a == JS_NULL);
             regs[ins.dst & QJS_WJIT_REG_MASK] = JS_MKVAL(JS_TAG_BOOL, res);
             if (!(ins.s1 & QJS_WJIT_REG_BORROW))
                 L1_DEC_OR_YIELD_FREE(a, next_pc);
@@ -3518,8 +3512,7 @@ static __attribute__((noinline)) int qjs_wjit_exec_l1(QJSWasmFrame *wf, const QJ
                             if (likely(k == JS_IC_OWN)) {
                                 val = r->prop[w->slot].u.value;
                                 hit = true;
-                            } else if (rt->property_ic_epoch &&
-                                       w->epoch == rt->property_ic_epoch &&
+                            } else if (rt->property_ic_epoch && w->epoch == rt->property_ic_epoch &&
                                        (k == JS_IC_PROTO || k == JS_IC_UNSET)) {
                                 val = (k == JS_IC_UNSET) ? JS_UNDEFINED
                                                          : w->holder->prop[w->slot].u.value;
@@ -3528,8 +3521,8 @@ static __attribute__((noinline)) int qjs_wjit_exec_l1(QJSWasmFrame *wf, const QJ
                             if (likely(hit)) {
                                 if (val >= QJS_WASM_RC_MIN_VAL)
                                     JS_REF_COUNT(JS_VALUE_GET_PTR(val))++;
-                                bool need_free_obj =
-                                    (ins.op == WJIT_OP_GET_FIELD) && !(ins.s1 & QJS_WJIT_REG_BORROW);
+                                bool need_free_obj = (ins.op == WJIT_OP_GET_FIELD) &&
+                                                     !(ins.s1 & QJS_WJIT_REG_BORROW);
                                 if (need_free_obj && unlikely(--JS_REF_COUNT(r) <= 0)) {
                                     /* Store result first, then yield to free `obj`! */
                                     if (ins.dst & QJS_WJIT_REG_OVERWR) {
@@ -4221,8 +4214,8 @@ static __attribute__((noinline)) int qjs_wjit_run_l1(QJSWasmFrame *wf, QJSWjitFu
         }
 
         if (st.action == WJIT_L1_ACT_PUT_FIELD) {
-            JSValue rv = qjs_wjit_h_put_field(wf, pc_off | (st.aux1 << 16), st.aux0, st.val0,
-                                              st.val1);
+            JSValue rv =
+                qjs_wjit_h_put_field(wf, pc_off | (st.aux1 << 16), st.aux0, st.val0, st.val1);
             if (fn->has_var_refs)
                 qjs_wjit_load_from_frame(wf, fn, st.regs);
             if (unlikely(JS_IsException(rv)))
@@ -4269,8 +4262,7 @@ static __attribute__((noinline)) int qjs_wjit_run_l1(QJSWasmFrame *wf, QJSWjitFu
             continue;
         } else {
             /* WJIT_L1_ACT_CALL */
-            res = qjs_wjit_h_call(wf, pc_off, st.aux0,
-                                  (JSValue)(uintptr_t)(&st.regs[st.aux1]), 0);
+            res = qjs_wjit_h_call(wf, pc_off, st.aux0, (JSValue)(uintptr_t)(&st.regs[st.aux1]), 0);
         }
 
 #ifdef QJS_DEBUGGER

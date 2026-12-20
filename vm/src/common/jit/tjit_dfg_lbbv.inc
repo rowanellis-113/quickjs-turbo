@@ -90,16 +90,16 @@ typedef enum TJitSlowKind {
 
 enum {
     TJIT_KTAG_UNKNOWN = 0,
-    TJIT_KTAG_INT     = 1,
-    TJIT_KTAG_F64     = 2,
-    TJIT_KTAG_BOOL    = 3,
-    TJIT_KTAG_NONREF  = 4,
-    TJIT_KTAG_OBJECT  = 5,
+    TJIT_KTAG_INT = 1,
+    TJIT_KTAG_F64 = 2,
+    TJIT_KTAG_BOOL = 3,
+    TJIT_KTAG_NONREF = 4,
+    TJIT_KTAG_OBJECT = 5,
 };
 
 typedef struct TJitSlowXmmReload {
     uint8_t xmm;
-    uint8_t kind;   /* 0=loc, 1=arg, 2=var_ref */
+    uint8_t kind; /* 0=loc, 1=arg, 2=var_ref */
     uint8_t is_f64;
     uint16_t idx;
 } TJitSlowXmmReload;
@@ -124,8 +124,8 @@ typedef struct TJitSlotEntry {
     uint8_t is_arg;
     uint8_t is_vref;
     uint8_t ktag;
-    int8_t  xmm;      /* -1, or 4..11 */
-    uint8_t pinned;   /* 2 when locked across DFG-Lite v2 pinned loop */
+    int8_t xmm;     /* -1, or 4..11 */
+    uint8_t pinned; /* 2 when locked across DFG-Lite v2 pinned loop */
     uint32_t idx;
 } TJitSlotEntry;
 
@@ -170,10 +170,10 @@ typedef struct TJitCompiler {
     JSShape *lbbv_shape;
     uint8_t dfg_res_xmm_mask;
     uint8_t cur_dfg_lp1;
-    int8_t  dfg_slot_xmm[12];
+    int8_t dfg_slot_xmm[12];
     struct TJitColdGf {
         uint8_t dfg_lp1;
-        uint8_t kind;        /* 1=vref, 2=this, 3=slot, 4=vs, 5=slot_anchor_deopt, 6=this_anchor_deopt */
+        uint8_t kind; /* 1=vref, 2=this, 3=slot, 4=vs, 5=slot_anchor_deopt, 6=this_anchor_deopt */
         uint8_t is_f2;
         uint8_t is_vreg;
         uint8_t sp_x3;
@@ -213,22 +213,22 @@ static void tc_add_cold_gf(TJitCompiler *tc, struct TJitColdGf item)
 }
 
 enum {
-    TJIT_VS_NONE      = 0,
-    TJIT_VS_INT_RAX   = 1,
-    TJIT_VS_BOOL_RAX  = 2,
-    TJIT_VS_F64_XMM0  = 3,
+    TJIT_VS_NONE = 0,
+    TJIT_VS_INT_RAX = 1,
+    TJIT_VS_BOOL_RAX = 2,
+    TJIT_VS_F64_XMM0 = 3,
     TJIT_VS_CONST_IMM = 4,
-    TJIT_VS_BORROW    = 5,
-    TJIT_VS_VAL_REG   = 6,
-    TJIT_VS_INT_XMM3  = 7,
-    TJIT_VS_F64_XMM3  = 8,
-    TJIT_VS_VAL_XMM3  = 9,
+    TJIT_VS_BORROW = 5,
+    TJIT_VS_VAL_REG = 6,
+    TJIT_VS_INT_XMM3 = 7,
+    TJIT_VS_F64_XMM3 = 8,
+    TJIT_VS_VAL_XMM3 = 9,
 };
 
 /* Emit materialization of a single virtual slot onto [R13]; R13 += 16.
  * Uses RCX/R8 as scratch for BORROW & F64 so live RAX/RDX/XMM0 in an upper slot stay intact! */
-static void tc_emit_push_vslot_code(TJitBuf *c, uint8_t kind, uint8_t base_reg,
-                                    int32_t disp, int32_t imm, int32_t tag)
+static void tc_emit_push_vslot_code(TJitBuf *c, uint8_t kind, uint8_t base_reg, int32_t disp,
+                                    int32_t imm, int32_t tag)
 {
     switch (kind) {
     case TJIT_VS_INT_RAX:
@@ -282,8 +282,8 @@ static void tc_emit_push_vslot_code(TJitBuf *c, uint8_t kind, uint8_t base_reg,
     }
 }
 
-static void tc_emit_push_vslot_code_nodup(TJitBuf *c, uint8_t kind, uint8_t base_reg,
-                                          int32_t disp, int32_t imm, int32_t tag)
+static void tc_emit_push_vslot_code_nodup(TJitBuf *c, uint8_t kind, uint8_t base_reg, int32_t disp,
+                                          int32_t imm, int32_t tag)
 {
     if (kind == TJIT_VS_BORROW) {
         x_load_jsval(c, X_RCX, X_R8, base_reg, disp);
@@ -300,9 +300,8 @@ static inline int tc_vs_is_nonref_or_borrow(uint8_t kind, int32_t tag, int *has_
         *has_borrow = 1;
         return 1;
     }
-    if (kind == TJIT_VS_INT_RAX || kind == TJIT_VS_BOOL_RAX ||
-        kind == TJIT_VS_F64_XMM0 || kind == TJIT_VS_INT_XMM3 ||
-        kind == TJIT_VS_F64_XMM3)
+    if (kind == TJIT_VS_INT_RAX || kind == TJIT_VS_BOOL_RAX || kind == TJIT_VS_F64_XMM0 ||
+        kind == TJIT_VS_INT_XMM3 || kind == TJIT_VS_F64_XMM3)
         return 1;
     if (kind == TJIT_VS_CONST_IMM && tag >= 0)
         return 1;
@@ -312,8 +311,8 @@ static inline int tc_vs_is_nonref_or_borrow(uint8_t kind, int32_t tag, int *has_
 static void tc_flush_tos(TJitCompiler *tc)
 {
     for (int i = 0; i < tc->vs_depth; i++) {
-        tc_emit_push_vslot_code(&tc->code, tc->vs[i].kind, tc->vs[i].base_reg,
-                                tc->vs[i].disp, tc->vs[i].imm, tc->vs[i].tag);
+        tc_emit_push_vslot_code(&tc->code, tc->vs[i].kind, tc->vs[i].base_reg, tc->vs[i].disp,
+                                tc->vs[i].imm, tc->vs[i].tag);
     }
     tc->vs_depth = 0;
 }
@@ -322,8 +321,8 @@ static void tc_vs_flush_bottom(TJitCompiler *tc)
 {
     if (tc->vs_depth <= 0)
         return;
-    tc_emit_push_vslot_code(&tc->code, tc->vs[0].kind, tc->vs[0].base_reg,
-                            tc->vs[0].disp, tc->vs[0].imm, tc->vs[0].tag);
+    tc_emit_push_vslot_code(&tc->code, tc->vs[0].kind, tc->vs[0].base_reg, tc->vs[0].disp,
+                            tc->vs[0].imm, tc->vs[0].tag);
     if (tc->vs_depth == 2) {
         tc->vs[0] = tc->vs[1];
         tc->vs_depth = 1;
@@ -460,8 +459,8 @@ static inline void tc_vs_push_reg(TJitCompiler *tc, uint8_t kind)
 static inline void tc_vs_unborrow_slot(TJitCompiler *tc, uint8_t base_reg, int32_t disp)
 {
     for (int i = 0; i < tc->vs_depth; i++) {
-        if (tc->vs[i].kind == TJIT_VS_BORROW &&
-            tc->vs[i].base_reg == base_reg && tc->vs[i].disp == disp) {
+        if (tc->vs[i].kind == TJIT_VS_BORROW && tc->vs[i].base_reg == base_reg &&
+            tc->vs[i].disp == disp) {
             tc_flush_tos(tc);
             return;
         }
@@ -586,8 +585,8 @@ static void tc_sc_emit_reload_live_xmm(TJitBuf *c, const TJitCompiler *tc)
 static TJitSlotEntry *tc_sc_find(TJitCompiler *tc, int is_arg, uint32_t idx)
 {
     for (int i = 0; i < TJIT_SC_MAX; i++) {
-        if (tc->sc[i].valid && !tc->sc[i].is_vref &&
-            tc->sc[i].is_arg == (uint8_t)is_arg && tc->sc[i].idx == idx)
+        if (tc->sc[i].valid && !tc->sc[i].is_vref && tc->sc[i].is_arg == (uint8_t)is_arg &&
+            tc->sc[i].idx == idx)
             return &tc->sc[i];
     }
     return NULL;
@@ -604,7 +603,8 @@ static TJitSlotEntry *tc_sc_find_vref(TJitCompiler *tc, uint32_t vidx)
 
 static inline int tc_sc_ktag_is_nonref(uint8_t kt)
 {
-    return kt == TJIT_KTAG_INT || kt == TJIT_KTAG_F64 || kt == TJIT_KTAG_BOOL || kt == TJIT_KTAG_NONREF;
+    return kt == TJIT_KTAG_INT || kt == TJIT_KTAG_F64 || kt == TJIT_KTAG_BOOL ||
+           kt == TJIT_KTAG_NONREF;
 }
 
 static TJitSlotEntry *tc_sc_get_or_alloc(TJitCompiler *tc, int is_arg, uint32_t idx)
@@ -660,14 +660,16 @@ static int tc_sc_assign_xmm(TJitCompiler *tc, TJitSlotEntry *e)
             int cand = tc->dfg_slot_xmm[sid];
             int pinned_use = 0;
             for (int i = 0; i < TJIT_SC_MAX; i++) {
-                if (&tc->sc[i] != e && tc->sc[i].valid && tc->sc[i].pinned && tc->sc[i].xmm == cand) {
+                if (&tc->sc[i] != e && tc->sc[i].valid && tc->sc[i].pinned &&
+                    tc->sc[i].xmm == cand) {
                     pinned_use = 1;
                     break;
                 }
             }
             if (!pinned_use) {
                 for (int i = 0; i < TJIT_SC_MAX; i++) {
-                    if (&tc->sc[i] != e && tc->sc[i].valid && !tc->sc[i].pinned && tc->sc[i].xmm == cand)
+                    if (&tc->sc[i] != e && tc->sc[i].valid && !tc->sc[i].pinned &&
+                        tc->sc[i].xmm == cand)
                         tc->sc[i].xmm = -1;
                 }
                 e->xmm = (int8_t)cand;
@@ -716,8 +718,8 @@ static int tc_pic_site_has_getter(const JSPropertyICSite *site)
 }
 #endif
 
-static int32_t tc_add_slow(TJitCompiler *tc, TJitSlowKind kind, uint32_t pc_off,
-                           int32_t resume_lbl, int32_t branch_lbl, uint32_t arg1, uint32_t arg2)
+static int32_t tc_add_slow(TJitCompiler *tc, TJitSlowKind kind, uint32_t pc_off, int32_t resume_lbl,
+                           int32_t branch_lbl, uint32_t arg1, uint32_t arg2)
 {
     if (tc->code.oom)
         return -1;
@@ -747,7 +749,8 @@ static int32_t tc_add_slow(TJitCompiler *tc, TJitSlowKind kind, uint32_t pc_off,
         if (tc->sc[i].valid && tc->sc[i].xmm >= 4 &&
             (tc->sc[i].ktag == TJIT_KTAG_INT || tc->sc[i].ktag == TJIT_KTAG_F64) &&
             tc->sc[i].idx <= 0xffffu) {
-            if ((kind == TJIT_SLOW_INC_DEC_LOC || kind == TJIT_SLOW_ADD_LOC || kind == TJIT_SLOW_ADD_LOC_F64) &&
+            if ((kind == TJIT_SLOW_INC_DEC_LOC || kind == TJIT_SLOW_ADD_LOC ||
+                 kind == TJIT_SLOW_ADD_LOC_F64) &&
                 !tc->sc[i].is_vref && !tc->sc[i].is_arg && tc->sc[i].idx == arg1)
                 continue;
             TJitSlowXmmReload *xr = &s->xmm_rel[s->xmm_rel_cnt++];
@@ -781,8 +784,8 @@ static uint8_t *tjit_ensure_call_helper_stub(TJitRuntime *jrt)
     x_cmp64_mi32(c, X_RBX, offsetof(TJitState, sf), 0);
     x_jcc(c, X_CC_NE, sf_ok);
     x_sub64_ri(c, X_RSP, 56); /* 56 + 8 ret = 64B (16B aligned) */
-    x_mov_mr(c, X_RSP, 0,  X_RAX);
-    x_mov_mr(c, X_RSP, 8,  X_RSI);
+    x_mov_mr(c, X_RSP, 0, X_RAX);
+    x_mov_mr(c, X_RSP, 8, X_RSI);
     x_mov_mr(c, X_RSP, 16, X_RDX);
     x_mov_mr(c, X_RSP, 24, X_RCX);
     x_mov_mr(c, X_RSP, 32, X_R8);
@@ -793,7 +796,7 @@ static uint8_t *tjit_ensure_call_helper_stub(TJitRuntime *jrt)
     x_mov_rm(c, X_RSI, X_RSP, 8);
     x_mov_rm(c, X_RDX, X_RSP, 16);
     x_mov_rm(c, X_RCX, X_RSP, 24);
-    x_mov_rm(c, X_R8,  X_RSP, 32);
+    x_mov_rm(c, X_R8, X_RSP, 32);
     x_add64_ri(c, X_RSP, 56);
     tb_bind(c, sf_ok);
     x_sub64_ri(c, X_RSP, 8);
@@ -839,9 +842,9 @@ static uint8_t *tjit_ensure_call_leaf_helper_stub(TJitRuntime *jrt)
 static void tc_emit_call_helper_ex(TJitBuf *c, TJitRuntime *jrt, void *fn_ptr, int maybe_null_sf)
 {
     int leaf_ok = (!maybe_null_sf || tjit_is_leaf_sf_safe_helper(fn_ptr));
-    uint8_t *ch_stub = jrt ? (leaf_ok ? tjit_ensure_call_leaf_helper_stub(jrt)
-                                      : tjit_ensure_call_helper_stub(jrt))
-                           : NULL;
+    uint8_t *ch_stub =
+        jrt ? (leaf_ok ? tjit_ensure_call_leaf_helper_stub(jrt) : tjit_ensure_call_helper_stub(jrt))
+            : NULL;
     if (ch_stub) {
         x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)fn_ptr);
         x_call_stub(c, jrt, ch_stub);
@@ -882,56 +885,166 @@ static void tc_emit_bailout(TJitBuf *c, JSFunctionBytecode *b, uint32_t pc_off, 
 
 /* Shared tjit_op_size, tc_opcode_size & tc_branch_target live in tjit_internal.h */
 
-static int tc_decode_get_slot(const uint8_t *bc, uint32_t pos, int *pbase, uint32_t *pidx, uint32_t *psz)
+static int tc_decode_get_slot(const uint8_t *bc, uint32_t pos, int *pbase, uint32_t *pidx,
+                              uint32_t *psz)
 {
     int op = bc[pos];
-    if (op >= OP_get_loc0 && op <= OP_get_loc3) { *pbase = X_R14; *pidx = (uint32_t)(op - OP_get_loc0); *psz = 1; return 1; }
-    if (op == OP_get_loc8) { *pbase = X_R14; *pidx = bc[pos + 1]; *psz = 2; return 1; }
-    if (op == OP_get_loc)  { *pbase = X_R14; *pidx = get_u16(bc + pos + 1); *psz = 3; return 1; }
-    if (op >= OP_get_arg0 && op <= OP_get_arg3) { *pbase = X_R15; *pidx = (uint32_t)(op - OP_get_arg0); *psz = 1; return 1; }
-    if (op == OP_get_arg)  { *pbase = X_R15; *pidx = get_u16(bc + pos + 1); *psz = 3; return 1; }
+    if (op >= OP_get_loc0 && op <= OP_get_loc3) {
+        *pbase = X_R14;
+        *pidx = (uint32_t)(op - OP_get_loc0);
+        *psz = 1;
+        return 1;
+    }
+    if (op == OP_get_loc8) {
+        *pbase = X_R14;
+        *pidx = bc[pos + 1];
+        *psz = 2;
+        return 1;
+    }
+    if (op == OP_get_loc) {
+        *pbase = X_R14;
+        *pidx = get_u16(bc + pos + 1);
+        *psz = 3;
+        return 1;
+    }
+    if (op >= OP_get_arg0 && op <= OP_get_arg3) {
+        *pbase = X_R15;
+        *pidx = (uint32_t)(op - OP_get_arg0);
+        *psz = 1;
+        return 1;
+    }
+    if (op == OP_get_arg) {
+        *pbase = X_R15;
+        *pidx = get_u16(bc + pos + 1);
+        *psz = 3;
+        return 1;
+    }
     return 0;
 }
 
 static int tc_decode_put_loc(const uint8_t *bc, uint32_t pos, uint32_t *pidx, uint32_t *psz)
 {
     int op = bc[pos];
-    if (op >= OP_put_loc0 && op <= OP_put_loc3) { *pidx = (uint32_t)(op - OP_put_loc0); *psz = 1; return 1; }
-    if (op == OP_put_loc8) { *pidx = bc[pos + 1]; *psz = 2; return 1; }
-    if (op == OP_put_loc)  { *pidx = get_u16(bc + pos + 1); *psz = 3; return 1; }
+    if (op >= OP_put_loc0 && op <= OP_put_loc3) {
+        *pidx = (uint32_t)(op - OP_put_loc0);
+        *psz = 1;
+        return 1;
+    }
+    if (op == OP_put_loc8) {
+        *pidx = bc[pos + 1];
+        *psz = 2;
+        return 1;
+    }
+    if (op == OP_put_loc) {
+        *pidx = get_u16(bc + pos + 1);
+        *psz = 3;
+        return 1;
+    }
     return 0;
 }
 
-static int tc_decode_put_slot(const uint8_t *bc, uint32_t pos, int *pbase, uint32_t *pidx, uint32_t *psz)
+static int tc_decode_put_slot(const uint8_t *bc, uint32_t pos, int *pbase, uint32_t *pidx,
+                              uint32_t *psz)
 {
     int op = bc[pos];
-    if (op >= OP_put_loc0 && op <= OP_put_loc3) { *pbase = X_R14; *pidx = (uint32_t)(op - OP_put_loc0); *psz = 1; return 1; }
-    if (op == OP_put_loc8) { *pbase = X_R14; *pidx = bc[pos + 1]; *psz = 2; return 1; }
-    if (op == OP_put_loc)  { *pbase = X_R14; *pidx = get_u16(bc + pos + 1); *psz = 3; return 1; }
-    if (op >= OP_put_arg0 && op <= OP_put_arg3) { *pbase = X_R15; *pidx = (uint32_t)(op - OP_put_arg0); *psz = 1; return 1; }
-    if (op == OP_put_arg)  { *pbase = X_R15; *pidx = get_u16(bc + pos + 1); *psz = 3; return 1; }
+    if (op >= OP_put_loc0 && op <= OP_put_loc3) {
+        *pbase = X_R14;
+        *pidx = (uint32_t)(op - OP_put_loc0);
+        *psz = 1;
+        return 1;
+    }
+    if (op == OP_put_loc8) {
+        *pbase = X_R14;
+        *pidx = bc[pos + 1];
+        *psz = 2;
+        return 1;
+    }
+    if (op == OP_put_loc) {
+        *pbase = X_R14;
+        *pidx = get_u16(bc + pos + 1);
+        *psz = 3;
+        return 1;
+    }
+    if (op >= OP_put_arg0 && op <= OP_put_arg3) {
+        *pbase = X_R15;
+        *pidx = (uint32_t)(op - OP_put_arg0);
+        *psz = 1;
+        return 1;
+    }
+    if (op == OP_put_arg) {
+        *pbase = X_R15;
+        *pidx = get_u16(bc + pos + 1);
+        *psz = 3;
+        return 1;
+    }
     return 0;
 }
 
-static int tc_decode_set_slot(const uint8_t *bc, uint32_t pos, int *pbase, uint32_t *pidx, uint32_t *psz)
+static int tc_decode_set_slot(const uint8_t *bc, uint32_t pos, int *pbase, uint32_t *pidx,
+                              uint32_t *psz)
 {
     int op = bc[pos];
-    if (op >= OP_set_loc0 && op <= OP_set_loc3) { *pbase = X_R14; *pidx = (uint32_t)(op - OP_set_loc0); *psz = 1; return 1; }
-    if (op == OP_set_loc8) { *pbase = X_R14; *pidx = bc[pos + 1]; *psz = 2; return 1; }
-    if (op == OP_set_loc)  { *pbase = X_R14; *pidx = get_u16(bc + pos + 1); *psz = 3; return 1; }
-    if (op >= OP_set_arg0 && op <= OP_set_arg3) { *pbase = X_R15; *pidx = (uint32_t)(op - OP_set_arg0); *psz = 1; return 1; }
-    if (op == OP_set_arg)  { *pbase = X_R15; *pidx = get_u16(bc + pos + 1); *psz = 3; return 1; }
+    if (op >= OP_set_loc0 && op <= OP_set_loc3) {
+        *pbase = X_R14;
+        *pidx = (uint32_t)(op - OP_set_loc0);
+        *psz = 1;
+        return 1;
+    }
+    if (op == OP_set_loc8) {
+        *pbase = X_R14;
+        *pidx = bc[pos + 1];
+        *psz = 2;
+        return 1;
+    }
+    if (op == OP_set_loc) {
+        *pbase = X_R14;
+        *pidx = get_u16(bc + pos + 1);
+        *psz = 3;
+        return 1;
+    }
+    if (op >= OP_set_arg0 && op <= OP_set_arg3) {
+        *pbase = X_R15;
+        *pidx = (uint32_t)(op - OP_set_arg0);
+        *psz = 1;
+        return 1;
+    }
+    if (op == OP_set_arg) {
+        *pbase = X_R15;
+        *pidx = get_u16(bc + pos + 1);
+        *psz = 3;
+        return 1;
+    }
     return 0;
 }
 
 static int tc_decode_push_int(const uint8_t *bc, uint32_t pos, int32_t *pimm, uint32_t *psz)
 {
     int op = bc[pos];
-    if (op == OP_push_minus1) { *pimm = -1; *psz = 1; return 1; }
-    if (op >= OP_push_0 && op <= OP_push_7) { *pimm = op - OP_push_0; *psz = 1; return 1; }
-    if (op == OP_push_i8)  { *pimm = (int8_t)bc[pos + 1]; *psz = 2; return 1; }
-    if (op == OP_push_i16) { *pimm = (int16_t)get_u16(bc + pos + 1); *psz = 3; return 1; }
-    if (op == OP_push_i32) { *pimm = (int32_t)get_u32(bc + pos + 1); *psz = 5; return 1; }
+    if (op == OP_push_minus1) {
+        *pimm = -1;
+        *psz = 1;
+        return 1;
+    }
+    if (op >= OP_push_0 && op <= OP_push_7) {
+        *pimm = op - OP_push_0;
+        *psz = 1;
+        return 1;
+    }
+    if (op == OP_push_i8) {
+        *pimm = (int8_t)bc[pos + 1];
+        *psz = 2;
+        return 1;
+    }
+    if (op == OP_push_i16) {
+        *pimm = (int16_t)get_u16(bc + pos + 1);
+        *psz = 3;
+        return 1;
+    }
+    if (op == OP_push_i32) {
+        *pimm = (int32_t)get_u32(bc + pos + 1);
+        *psz = 5;
+        return 1;
+    }
     return 0;
 }
 
@@ -943,66 +1056,76 @@ static inline int tc_is_boundary(const uint8_t *boundaries, uint32_t p)
 static int tc_cmp_to_x86_cc(int op)
 {
     switch (op) {
-    case OP_lt:  return X_CC_L;
-    case OP_lte: return X_CC_LE;
-    case OP_gt:  return X_CC_G;
-    case OP_gte: return X_CC_GE;
+    case OP_lt:
+        return X_CC_L;
+    case OP_lte:
+        return X_CC_LE;
+    case OP_gt:
+        return X_CC_G;
+    case OP_gte:
+        return X_CC_GE;
     case OP_eq:
-    case OP_strict_eq:  return X_CC_E;
+    case OP_strict_eq:
+        return X_CC_E;
     case OP_neq:
-    case OP_strict_neq: return X_CC_NE;
-    default: return -1;
+    case OP_strict_neq:
+        return X_CC_NE;
+    default:
+        return -1;
     }
 }
 
 /* ---- DFG-Lite v2: Tier-2 Speculative & Branch-Refined Forward Abstract Interpreter ---- */
-#define TJIT_DFG_TOP     0u
-#define TJIT_DFG_BOT     7u
-#define TJIT_DFG_SH_TOP  0xffu
+#define TJIT_DFG_TOP 0u
+#define TJIT_DFG_BOT 7u
+#define TJIT_DFG_SH_TOP 0xffu
 
 typedef struct TJitDfgShapeInfo {
     JSShape *shape;
-    void    *anchor_site;
+    void *anchor_site;
     uint32_t anchor_slot;
 } TJitDfgShapeInfo;
 
 typedef struct TJitDfgLoopXmm {
     uint32_t hdr_pc;
     uint32_t end_pc;
-    int32_t  orig_hdr_lbl;
-    int32_t  inner_hdr_lbl;
-    uint8_t  nslots;
-    uint8_t  has_spec_guard;
+    int32_t orig_hdr_lbl;
+    int32_t inner_hdr_lbl;
+    uint8_t nslots;
+    uint8_t has_spec_guard;
     struct {
-        uint8_t  is_arg;
-        uint8_t  ktag;
-        uint8_t  xmm;
-        uint8_t  spec_hdr;
+        uint8_t is_arg;
+        uint8_t ktag;
+        uint8_t xmm;
+        uint8_t spec_hdr;
         uint32_t idx;
     } slots[4];
 } TJitDfgLoopXmm;
 
 typedef struct TJitDfgPlan {
-    uint8_t  valid;
-    uint8_t  spec_enabled;
-    uint8_t  has_t2_cand;
-    uint8_t  has_loop_arith;
+    uint8_t valid;
+    uint8_t spec_enabled;
+    uint8_t has_t2_cand;
+    uint8_t has_loop_arith;
     uint8_t *reached;
     uint8_t *ktag;
     uint8_t *sound_ktag;
     uint64_t *tdz;
     uint8_t *this_obj_known;
-    uint8_t *spec_int_pc;     /* 1 = Tier-2 speculative INT32 (deopts on jo), 2 = sound bounded non-ovf */
-    uint8_t *anchor_gf_sh;    /* at g_pos: 1..63 sh_id if active KnownShape Anchor */
-    uint16_t *elide_gf_slot;  /* at g_pos: (slot + 1) if dominated KnownShape Consumer (own data prop) */
-    uint16_t *elide_pf_slot;  /* at pf_pos: (slot + 1) if dominated KnownShape JS_IC_REPLACE */
-    uint8_t *dfg_sh;          /* [bc_len * 13] incoming KnownShape sh_id (0=unk, 1..63=sh_id, 255=TOP) */
-    uint8_t *label_xmm_mask;  /* [bc_len] 4-bit mask of XMM8..11 proven live across all incoming edges */
-    int8_t   slot_xmm[12];
-    uint8_t  res_xmm_mask;
-    uint8_t  shape_cnt;
+    uint8_t
+        *spec_int_pc; /* 1 = Tier-2 speculative INT32 (deopts on jo), 2 = sound bounded non-ovf */
+    uint8_t *anchor_gf_sh; /* at g_pos: 1..63 sh_id if active KnownShape Anchor */
+    uint16_t
+        *elide_gf_slot; /* at g_pos: (slot + 1) if dominated KnownShape Consumer (own data prop) */
+    uint16_t *elide_pf_slot; /* at pf_pos: (slot + 1) if dominated KnownShape JS_IC_REPLACE */
+    uint8_t *dfg_sh; /* [bc_len * 13] incoming KnownShape sh_id (0=unk, 1..63=sh_id, 255=TOP) */
+    uint8_t
+        *label_xmm_mask; /* [bc_len] 4-bit mask of XMM8..11 proven live across all incoming edges */
+    int8_t slot_xmm[12];
+    uint8_t res_xmm_mask;
+    uint8_t shape_cnt;
     TJitDfgShapeInfo shapes[64];
-    uint8_t  loop_cnt;
+    uint8_t loop_cnt;
     TJitDfgLoopXmm loops[8];
 } TJitDfgPlan;
 
@@ -1065,8 +1188,8 @@ static void tc_dfg_apply_on_label(TJitCompiler *tc, const uint8_t *in_kt, uint8_
             if (se && !se->pinned) {
                 se->ktag = kt;
                 int8_t dx = tc->dfg_slot_xmm[s];
-                if ((kt == TJIT_KTAG_INT || kt == TJIT_KTAG_F64) &&
-                    dx >= 8 && (xmm_mask & (uint8_t)(1u << (dx - 8)))) {
+                if ((kt == TJIT_KTAG_INT || kt == TJIT_KTAG_F64) && dx >= 8 &&
+                    (xmm_mask & (uint8_t)(1u << (dx - 8)))) {
                     se->xmm = dx;
                 } else {
                     se->xmm = -1;
@@ -1077,12 +1200,13 @@ static void tc_dfg_apply_on_label(TJitCompiler *tc, const uint8_t *in_kt, uint8_
 }
 
 static int tc_dfg_merge_edge_v2(uint32_t tgt, const uint8_t cur_kt[12], const uint8_t cur_sh[13],
-                                uint8_t cur_th_obj, uint16_t cur_ub, uint16_t cur_lb, uint8_t cur_xm,
-                                const uint8_t cur_stk[4], const uint8_t cur_stk_sh[4],
-                                int32_t nxt_sp, uint64_t cur_tdz,
+                                uint8_t cur_th_obj, uint16_t cur_ub, uint16_t cur_lb,
+                                uint8_t cur_xm, const uint8_t cur_stk[4],
+                                const uint8_t cur_stk_sh[4], int32_t nxt_sp, uint64_t cur_tdz,
                                 uint8_t *reached, uint8_t *dfg_kt, uint8_t *dfg_sh,
-                                uint8_t *dfg_th_obj, uint16_t *dfg_ub, uint16_t *dfg_lb, uint8_t *dfg_xm,
-                                uint8_t *dfg_stk, uint8_t *dfg_stk_sh, uint64_t *dfg_tdz)
+                                uint8_t *dfg_th_obj, uint16_t *dfg_ub, uint16_t *dfg_lb,
+                                uint8_t *dfg_xm, uint8_t *dfg_stk, uint8_t *dfg_stk_sh,
+                                uint64_t *dfg_tdz)
 {
     int chg = 0;
     int lim = (nxt_sp < 4) ? (int)nxt_sp : 4;
@@ -1105,31 +1229,58 @@ static int tc_dfg_merge_edge_v2(uint32_t tgt, const uint8_t cur_kt[12], const ui
     uint8_t *dst_kt = &dfg_kt[(size_t)tgt * 12u];
     for (int s = 0; s < 12; s++) {
         uint8_t m = tc_dfg_meet(dst_kt[s], cur_kt[s]);
-        if (m != dst_kt[s]) { dst_kt[s] = m; chg = 1; }
+        if (m != dst_kt[s]) {
+            dst_kt[s] = m;
+            chg = 1;
+        }
     }
     uint8_t *dst_sh = &dfg_sh[(size_t)tgt * 13u];
     for (int s = 0; s < 13; s++) {
         uint8_t ms = tc_dfg_meet_sh(dst_sh[s], cur_sh[s]);
-        if (ms != dst_sh[s]) { dst_sh[s] = ms; chg = 1; }
+        if (ms != dst_sh[s]) {
+            dst_sh[s] = ms;
+            chg = 1;
+        }
     }
     uint8_t nth = (uint8_t)(dfg_th_obj[tgt] & cur_th_obj);
-    if (nth != dfg_th_obj[tgt]) { dfg_th_obj[tgt] = nth; chg = 1; }
+    if (nth != dfg_th_obj[tgt]) {
+        dfg_th_obj[tgt] = nth;
+        chg = 1;
+    }
     uint16_t nub = (uint16_t)(dfg_ub[tgt] & cur_ub);
-    if (nub != dfg_ub[tgt]) { dfg_ub[tgt] = nub; chg = 1; }
+    if (nub != dfg_ub[tgt]) {
+        dfg_ub[tgt] = nub;
+        chg = 1;
+    }
     uint16_t nlb = (uint16_t)(dfg_lb[tgt] & cur_lb);
-    if (nlb != dfg_lb[tgt]) { dfg_lb[tgt] = nlb; chg = 1; }
+    if (nlb != dfg_lb[tgt]) {
+        dfg_lb[tgt] = nlb;
+        chg = 1;
+    }
     uint8_t nxm = (uint8_t)(dfg_xm[tgt] & cur_xm);
-    if (nxm != dfg_xm[tgt]) { dfg_xm[tgt] = nxm; chg = 1; }
+    if (nxm != dfg_xm[tgt]) {
+        dfg_xm[tgt] = nxm;
+        chg = 1;
+    }
     uint8_t *dst_st = &dfg_stk[(size_t)tgt * 4u];
     uint8_t *dst_ssh = &dfg_stk_sh[(size_t)tgt * 4u];
     for (int k = 0; k < lim; k++) {
         uint8_t m = tc_dfg_meet(dst_st[k], cur_stk[k]);
-        if (m != dst_st[k]) { dst_st[k] = m; chg = 1; }
+        if (m != dst_st[k]) {
+            dst_st[k] = m;
+            chg = 1;
+        }
         uint8_t ms = tc_dfg_meet_sh(dst_ssh[k], cur_stk_sh[k]);
-        if (ms != dst_ssh[k]) { dst_ssh[k] = ms; chg = 1; }
+        if (ms != dst_ssh[k]) {
+            dst_ssh[k] = ms;
+            chg = 1;
+        }
     }
     uint64_t nt = dfg_tdz[tgt] & cur_tdz;
-    if (nt != dfg_tdz[tgt]) { dfg_tdz[tgt] = nt; chg = 1; }
+    if (nt != dfg_tdz[tgt]) {
+        dfg_tdz[tgt] = nt;
+        chg = 1;
+    }
     return chg;
 }
 
@@ -1150,24 +1301,27 @@ static uint8_t tc_dfg_intern_shape(TJitDfgPlan *plan, JSShape *sh, void *site, u
     return nid;
 }
 
-static int tc_dfg_run_fixed_point(
-    JSContext *ctx, TJitRuntime *jrt, const TJitCompiler *tc, const JSFunctionBytecode *b,
-    const uint8_t *bc, uint32_t bc_len, const int16_t *sp_h,
-    const uint8_t *op_npop, const uint8_t *op_npush,
-    uint16_t slot_ok, uint64_t tdz_track_mask,
+static int tc_dfg_run_fixed_point(JSContext *ctx, TJitRuntime *jrt, const TJitCompiler *tc,
+                                  const JSFunctionBytecode *b, const uint8_t *bc, uint32_t bc_len,
+                                  const int16_t *sp_h, const uint8_t *op_npop,
+                                  const uint8_t *op_npush, uint16_t slot_ok,
+                                  uint64_t tdz_track_mask,
 #ifdef QJS_PROPERTY_IC
-    JSPropertyIC *ic_slab,
+                                  JSPropertyIC *ic_slab,
 #endif
-    int allow_spec, TJitDfgPlan *plan,
-    uint8_t *reached, uint8_t *dfg_kt, uint8_t *dfg_sh, uint8_t *dfg_th_obj,
-    uint8_t *dfg_xm, uint64_t *dfg_tdz, uint8_t *spec_int_out)
+                                  int allow_spec, TJitDfgPlan *plan, uint8_t *reached,
+                                  uint8_t *dfg_kt, uint8_t *dfg_sh, uint8_t *dfg_th_obj,
+                                  uint8_t *dfg_xm, uint64_t *dfg_tdz, uint8_t *spec_int_out)
 {
-    uint8_t *dfg_stk    = (uint8_t *)calloc((size_t)bc_len * 4u, 1);
+    uint8_t *dfg_stk = (uint8_t *)calloc((size_t)bc_len * 4u, 1);
     uint8_t *dfg_stk_sh = (uint8_t *)malloc((size_t)bc_len * 4u);
-    uint16_t *dfg_ub    = (uint16_t *)malloc((size_t)bc_len * sizeof(uint16_t));
-    uint16_t *dfg_lb    = (uint16_t *)malloc((size_t)bc_len * sizeof(uint16_t));
+    uint16_t *dfg_ub = (uint16_t *)malloc((size_t)bc_len * sizeof(uint16_t));
+    uint16_t *dfg_lb = (uint16_t *)malloc((size_t)bc_len * sizeof(uint16_t));
     if (!dfg_stk || !dfg_stk_sh || !dfg_ub || !dfg_lb) {
-        free(dfg_stk); free(dfg_stk_sh); free(dfg_ub); free(dfg_lb);
+        free(dfg_stk);
+        free(dfg_stk_sh);
+        free(dfg_ub);
+        free(dfg_lb);
         return 0;
     }
     memset(reached, 0, bc_len);
@@ -1229,7 +1383,8 @@ static int tc_dfg_run_fixed_point(
             memcpy(cur_kt, &dfg_kt[(size_t)p * 12u], 12u);
             memcpy(cur_sh, &dfg_sh[(size_t)p * 13u], 13u);
             for (int s = 0; s < 13; s++)
-                if (cur_sh[s] == TJIT_DFG_SH_TOP) cur_sh[s] = 0u;
+                if (cur_sh[s] == TJIT_DFG_SH_TOP)
+                    cur_sh[s] = 0u;
             uint8_t cur_th_obj = dfg_th_obj[p];
             uint16_t cur_ub = dfg_ub[p];
             uint16_t cur_lb = dfg_lb[p];
@@ -1246,7 +1401,8 @@ static int tc_dfg_run_fixed_point(
                 spec_int_out[p] = 0u;
 
             int npop = op_npop[op], npush = op_npush[op];
-            if (op == OP_call || op == OP_call_constructor || op == OP_call_method || op == OP_array_from)
+            if (op == OP_call || op == OP_call_constructor || op == OP_call_method ||
+                op == OP_array_from)
                 npop += (int)get_u16(bc + p + 1);
             else if (op >= OP_call0 && op <= OP_call3)
                 npop += (op - OP_call0);
@@ -1254,8 +1410,8 @@ static int tc_dfg_run_fixed_point(
                 npop += (int)get_u16(bc + p + 1);
 
             if (op == OP_return || op == OP_return_undef || op == OP_return_async ||
-                op == OP_throw || op == OP_throw_error ||
-                op == OP_tail_call || op == OP_tail_call_method) {
+                op == OP_throw || op == OP_throw_error || op == OP_tail_call ||
+                op == OP_tail_call_method) {
                 pred_sid = -1;
                 p += (uint32_t)sz;
                 continue;
@@ -1263,19 +1419,23 @@ static int tc_dfg_run_fixed_point(
 
             /* Peephole KnownShape Anchor/Consumer lookahead for `OP_push_this + OP_get_field*` & `get_slot + OP_get_field*` */
 #ifdef QJS_PROPERTY_IC
-            if (allow_spec && ic_slab && ctx->rt->property_ic_mode == 1 && b->property_ic != JS_IC_DISABLED) {
-                int p_rb = 0; uint32_t p_idx = 0, p_sz = 0;
+            if (allow_spec && ic_slab && ctx->rt->property_ic_mode == 1 &&
+                b->property_ic != JS_IC_DISABLED) {
+                int p_rb = 0;
+                uint32_t p_idx = 0, p_sz = 0;
                 int cand_sid = -1;
                 uint32_t g_pos = 0;
-                if (op == OP_push_this && p + 1u < bc_len && !tc_is_boundary(tc->boundaries, p + 1u) &&
+                if (op == OP_push_this && p + 1u < bc_len &&
+                    !tc_is_boundary(tc->boundaries, p + 1u) &&
                     (bc[p + 1u] == OP_get_field || bc[p + 1u] == OP_get_field2)) {
                     cand_sid = 12;
                     g_pos = p + 1u;
-                } else if (tc_decode_get_slot(bc, p, &p_rb, &p_idx, &p_sz) &&
-                           p + p_sz < bc_len && !tc_is_boundary(tc->boundaries, p + p_sz) &&
+                } else if (tc_decode_get_slot(bc, p, &p_rb, &p_idx, &p_sz) && p + p_sz < bc_len &&
+                           !tc_is_boundary(tc->boundaries, p + p_sz) &&
                            (bc[p + p_sz] == OP_get_field || bc[p + p_sz] == OP_get_field2)) {
                     int is_a = (p_rb == X_R15);
-                    if ((is_a ? (p_idx < 4u) : (p_idx < 8u)) && (slot_ok & (1u << (is_a ? (8u + p_idx) : p_idx)))) {
+                    if ((is_a ? (p_idx < 4u) : (p_idx < 8u)) &&
+                        (slot_ok & (1u << (is_a ? (8u + p_idx) : p_idx)))) {
                         cand_sid = (int)(is_a ? (8u + p_idx) : p_idx);
                         g_pos = p + p_sz;
                     }
@@ -1289,11 +1449,12 @@ static int tc_dfg_run_fixed_point(
                 }
                 if (cand_sid >= 0 && g_pos + 5u <= bc_len) {
                     int is_f2 = (bc[g_pos] == OP_get_field2);
-                    JSPropertyICSite *gsite = ((g_pos >> 2) < ic_slab->map_count) ? ic_slab->map[g_pos >> 2] : NULL;
-                    int monomorphic_own = (tjit_ic_is_site_ptr(gsite) && !gsite->megamorphic &&
-                                           gsite->count == 1 && gsite->primary.kind == JS_IC_OWN &&
-                                           gsite->primary.shape && gsite->primary.shape->is_hashed &&
-                                           gsite->primary.slot <= 4096u);
+                    JSPropertyICSite *gsite =
+                        ((g_pos >> 2) < ic_slab->map_count) ? ic_slab->map[g_pos >> 2] : NULL;
+                    int monomorphic_own =
+                        (tjit_ic_is_site_ptr(gsite) && !gsite->megamorphic && gsite->count == 1 &&
+                         gsite->primary.kind == JS_IC_OWN && gsite->primary.shape &&
+                         gsite->primary.shape->is_hashed && gsite->primary.slot <= 4096u);
                     if (monomorphic_own) {
                         uint8_t cur_s = cur_sh[cand_sid];
                         if (cur_s != 0u && plan->shapes[cur_s].shape == gsite->primary.shape) {
@@ -1315,9 +1476,13 @@ static int tc_dfg_run_fixed_point(
                                 stk_has_cint[cur_sp] = 0;
                             }
                             int32_t af_sp = cur_sp + (is_f2 ? 2 : 1);
-                            uint8_t out_s4[4] = { TJIT_DFG_BOT, TJIT_DFG_BOT, TJIT_DFG_BOT, TJIT_DFG_BOT };
-                            uint8_t out_sh4[4] = { 0, 0, 0, 0 };
-                            for (int k = 0; k < 4 && k < af_sp; k++) { out_s4[k] = stk[k]; out_sh4[k] = stk_sh[k]; }
+                            uint8_t out_s4[4] = {TJIT_DFG_BOT, TJIT_DFG_BOT, TJIT_DFG_BOT,
+                                                 TJIT_DFG_BOT};
+                            uint8_t out_sh4[4] = {0, 0, 0, 0};
+                            for (int k = 0; k < 4 && k < af_sp; k++) {
+                                out_s4[k] = stk[k];
+                                out_sh4[k] = stk_sh[k];
+                            }
                             /* Also populate intermediate g_pos state for inspection */
                             reached[g_pos] = 1u;
                             memcpy(&dfg_kt[(size_t)g_pos * 12u], cur_kt, 12u);
@@ -1325,15 +1490,17 @@ static int tc_dfg_run_fixed_point(
                             dfg_th_obj[g_pos] = cur_th_obj;
                             dfg_tdz[g_pos] = cur_tdz;
                             if (g_pos + 5u < bc_len)
-                                chg |= tc_dfg_merge_edge_v2(g_pos + 5u, cur_kt, cur_sh, cur_th_obj, cur_ub, cur_lb, cur_xm,
-                                                            out_s4, out_sh4, af_sp, cur_tdz,
-                                                            reached, dfg_kt, dfg_sh, dfg_th_obj, dfg_ub, dfg_lb, dfg_xm,
+                                chg |= tc_dfg_merge_edge_v2(g_pos + 5u, cur_kt, cur_sh, cur_th_obj,
+                                                            cur_ub, cur_lb, cur_xm, out_s4, out_sh4,
+                                                            af_sp, cur_tdz, reached, dfg_kt, dfg_sh,
+                                                            dfg_th_obj, dfg_ub, dfg_lb, dfg_xm,
                                                             dfg_stk, dfg_stk_sh, dfg_tdz);
                             p = g_pos + 5u;
                             continue;
                         } else if (spec_here && cur_s == 0u) {
                             /* Candidate Anchor! Establishes KnownShape on fallthrough */
-                            uint8_t nsh = tc_dfg_intern_shape(plan, gsite->primary.shape, gsite, gsite->primary.slot);
+                            uint8_t nsh = tc_dfg_intern_shape(plan, gsite->primary.shape, gsite,
+                                                              gsite->primary.slot);
                             if (nsh != 0u) {
                                 reached[g_pos] = 1u;
                                 memcpy(&dfg_kt[(size_t)g_pos * 12u], cur_kt, 12u);
@@ -1341,8 +1508,10 @@ static int tc_dfg_run_fixed_point(
                                 dfg_th_obj[g_pos] = cur_th_obj;
                                 dfg_tdz[g_pos] = cur_tdz;
                                 cur_sh[cand_sid] = nsh;
-                                if (cand_sid == 12) cur_th_obj = 1u;
-                                else cur_kt[cand_sid] = TJIT_KTAG_OBJECT;
+                                if (cand_sid == 12)
+                                    cur_th_obj = 1u;
+                                else
+                                    cur_kt[cand_sid] = TJIT_KTAG_OBJECT;
                                 pred_sid = -1;
                                 if (is_f2) {
                                     stk[cur_sp] = TJIT_KTAG_OBJECT;
@@ -1360,14 +1529,19 @@ static int tc_dfg_run_fixed_point(
                                     stk_has_cint[cur_sp] = 0;
                                 }
                                 int32_t af_sp = cur_sp + (is_f2 ? 2 : 1);
-                                uint8_t out_s4[4] = { TJIT_DFG_BOT, TJIT_DFG_BOT, TJIT_DFG_BOT, TJIT_DFG_BOT };
-                                uint8_t out_sh4[4] = { 0, 0, 0, 0 };
-                                for (int k = 0; k < 4 && k < af_sp; k++) { out_s4[k] = stk[k]; out_sh4[k] = stk_sh[k]; }
+                                uint8_t out_s4[4] = {TJIT_DFG_BOT, TJIT_DFG_BOT, TJIT_DFG_BOT,
+                                                     TJIT_DFG_BOT};
+                                uint8_t out_sh4[4] = {0, 0, 0, 0};
+                                for (int k = 0; k < 4 && k < af_sp; k++) {
+                                    out_s4[k] = stk[k];
+                                    out_sh4[k] = stk_sh[k];
+                                }
                                 if (g_pos + 5u < bc_len)
-                                    chg |= tc_dfg_merge_edge_v2(g_pos + 5u, cur_kt, cur_sh, cur_th_obj, cur_ub, cur_lb, cur_xm,
-                                                                out_s4, out_sh4, af_sp, cur_tdz,
-                                                                reached, dfg_kt, dfg_sh, dfg_th_obj, dfg_ub, dfg_lb, dfg_xm,
-                                                                dfg_stk, dfg_stk_sh, dfg_tdz);
+                                    chg |= tc_dfg_merge_edge_v2(
+                                        g_pos + 5u, cur_kt, cur_sh, cur_th_obj, cur_ub, cur_lb,
+                                        cur_xm, out_s4, out_sh4, af_sp, cur_tdz, reached, dfg_kt,
+                                        dfg_sh, dfg_th_obj, dfg_ub, dfg_lb, dfg_xm, dfg_stk,
+                                        dfg_stk_sh, dfg_tdz);
                                 p = g_pos + 5u;
                                 continue;
                             }
@@ -1378,23 +1552,28 @@ static int tc_dfg_run_fixed_point(
 #endif
             /* G5-1b Super-Fusion lookahead: `get_slot X + (inc|dec|post_inc|post_dec) + (set_slot|put_slot) X` */
             {
-                int g_b1 = 0; uint32_t g_l1 = 0, g_s1 = 0;
+                int g_b1 = 0;
+                uint32_t g_l1 = 0, g_s1 = 0;
                 if (cur_sp == 0 && tc_decode_get_slot(bc, p, &g_b1, &g_l1, &g_s1) &&
                     p + g_s1 + 1u < bc_len && !tc_is_boundary(tc->boundaries, p + g_s1) &&
                     !tc_is_boundary(tc->boundaries, p + g_s1 + 1u)) {
                     int nop1 = bc[p + g_s1];
-                    if (nop1 == OP_inc || nop1 == OP_dec || nop1 == OP_post_inc || nop1 == OP_post_dec) {
+                    if (nop1 == OP_inc || nop1 == OP_dec || nop1 == OP_post_inc ||
+                        nop1 == OP_post_dec) {
                         int is_post = (nop1 == OP_post_inc || nop1 == OP_post_dec);
-                        int is_inc  = (nop1 == OP_inc || nop1 == OP_post_inc);
-                        int sb2 = 0; uint32_t sl2 = 0, ss2 = 0;
-                        int m_st = is_post ? tc_decode_put_slot(bc, p + g_s1 + 1u, &sb2, &sl2, &ss2)
-                                           : tc_decode_set_slot(bc, p + g_s1 + 1u, &sb2, &sl2, &ss2);
+                        int is_inc = (nop1 == OP_inc || nop1 == OP_post_inc);
+                        int sb2 = 0;
+                        uint32_t sl2 = 0, ss2 = 0;
+                        int m_st = is_post
+                                       ? tc_decode_put_slot(bc, p + g_s1 + 1u, &sb2, &sl2, &ss2)
+                                       : tc_decode_set_slot(bc, p + g_s1 + 1u, &sb2, &sl2, &ss2);
                         int is_a1 = (g_b1 == X_R15);
                         uint32_t sid1 = is_a1 ? (8u + g_l1) : g_l1;
                         if (m_st && sb2 == g_b1 && sl2 == g_l1 &&
                             (is_a1 ? (g_l1 < 4u) : (g_l1 < 8u)) && (slot_ok & (1u << sid1)) &&
                             cur_kt[sid1] == TJIT_KTAG_INT) {
-                            int bounded_ok = is_inc ? ((cur_ub & (1u << sid1)) != 0) : ((cur_lb & (1u << sid1)) != 0);
+                            int bounded_ok = is_inc ? ((cur_ub & (1u << sid1)) != 0)
+                                                    : ((cur_lb & (1u << sid1)) != 0);
                             if (bounded_ok || spec_here) {
                                 uint32_t after_g5 = p + g_s1 + 1u + ss2;
                                 if (spec_int_out)
@@ -1403,7 +1582,8 @@ static int tc_dfg_run_fixed_point(
                                 cur_sh[sid1] = 0u;
                                 cur_ub &= (uint16_t)~(1u << sid1);
                                 cur_lb &= (uint16_t)~(1u << sid1);
-                                if (!is_a1 && g_l1 < 64u && (tdz_track_mask & (UINT64_C(1) << g_l1)))
+                                if (!is_a1 && g_l1 < 64u &&
+                                    (tdz_track_mask & (UINT64_C(1) << g_l1)))
                                     cur_tdz |= (UINT64_C(1) << g_l1);
                                 if (plan->slot_xmm[sid1] >= 8)
                                     cur_xm |= (uint8_t)(1u << (plan->slot_xmm[sid1] - 8));
@@ -1412,13 +1592,15 @@ static int tc_dfg_run_fixed_point(
                                 stk_sh[0] = 0u;
                                 stk_src[0] = is_post ? -1 : (int8_t)sid1;
                                 stk_has_cint[0] = 0;
-                                uint8_t out_s4[4] = { TJIT_KTAG_INT, TJIT_DFG_BOT, TJIT_DFG_BOT, TJIT_DFG_BOT };
-                                uint8_t out_sh4[4] = { 0, 0, 0, 0 };
+                                uint8_t out_s4[4] = {TJIT_KTAG_INT, TJIT_DFG_BOT, TJIT_DFG_BOT,
+                                                     TJIT_DFG_BOT};
+                                uint8_t out_sh4[4] = {0, 0, 0, 0};
                                 if (after_g5 < bc_len)
-                                    chg |= tc_dfg_merge_edge_v2(after_g5, cur_kt, cur_sh, cur_th_obj, cur_ub, cur_lb, cur_xm,
-                                                                out_s4, out_sh4, 1, cur_tdz,
-                                                                reached, dfg_kt, dfg_sh, dfg_th_obj, dfg_ub, dfg_lb, dfg_xm,
-                                                                dfg_stk, dfg_stk_sh, dfg_tdz);
+                                    chg |= tc_dfg_merge_edge_v2(
+                                        after_g5, cur_kt, cur_sh, cur_th_obj, cur_ub, cur_lb,
+                                        cur_xm, out_s4, out_sh4, 1, cur_tdz, reached, dfg_kt,
+                                        dfg_sh, dfg_th_obj, dfg_ub, dfg_lb, dfg_xm, dfg_stk,
+                                        dfg_stk_sh, dfg_tdz);
                                 p = after_g5;
                                 continue;
                             }
@@ -1446,14 +1628,16 @@ static int tc_dfg_run_fixed_point(
                     stk_src[cur_sp] = -1;
                 }
                 stk_has_cint[cur_sp] = 0;
-            } else if (tc_decode_put_slot(bc, p, &rb, &ridx, &rsz) || tc_decode_set_slot(bc, p, &rb, &ridx, &rsz)) {
+            } else if (tc_decode_put_slot(bc, p, &rb, &ridx, &rsz) ||
+                       tc_decode_set_slot(bc, p, &rb, &ridx, &rsz)) {
                 int is_set = tc_decode_set_slot(bc, p, &rb, &ridx, &rsz);
                 int is_a = (rb == X_R15);
                 uint8_t v = stk[cur_sp - 1];
                 uint8_t vsh = stk_sh[cur_sp - 1];
                 uint32_t sid = is_a ? (8u + ridx) : ridx;
                 for (int k = 0; k < cur_sp - (is_set ? 0 : 1); k++)
-                    if (stk_src[k] == (int8_t)sid) stk_src[k] = -1;
+                    if (stk_src[k] == (int8_t)sid)
+                        stk_src[k] = -1;
                 if ((is_a ? (ridx < 4u) : (ridx < 8u)) && (slot_ok & (1u << sid))) {
                     cur_kt[sid] = v;
                     cur_sh[sid] = vsh;
@@ -1479,10 +1663,20 @@ static int tc_dfg_run_fixed_point(
                 }
             } else {
                 switch (op) {
-                case OP_push_minus1: case OP_push_0: case OP_push_1: case OP_push_2:
-                case OP_push_3: case OP_push_4: case OP_push_5: case OP_push_6: case OP_push_7:
-                case OP_push_i8: case OP_push_i16: case OP_push_i32: {
-                    int32_t iv = 0; uint32_t dsz = 0;
+                case OP_push_minus1:
+                case OP_push_0:
+                case OP_push_1:
+                case OP_push_2:
+                case OP_push_3:
+                case OP_push_4:
+                case OP_push_5:
+                case OP_push_6:
+                case OP_push_7:
+                case OP_push_i8:
+                case OP_push_i16:
+                case OP_push_i32: {
+                    int32_t iv = 0;
+                    uint32_t dsz = 0;
                     (void)tc_decode_push_int(bc, p, &iv, &dsz);
                     stk[cur_sp] = TJIT_KTAG_INT;
                     stk_sh[cur_sp] = 0u;
@@ -1491,25 +1685,30 @@ static int tc_dfg_run_fixed_point(
                     stk_has_cint[cur_sp] = 1u;
                     break;
                 }
-                case OP_push_true: case OP_push_false:
+                case OP_push_true:
+                case OP_push_false:
                     stk[cur_sp] = TJIT_KTAG_BOOL;
                     stk_sh[cur_sp] = 0u;
                     stk_src[cur_sp] = -1;
                     stk_has_cint[cur_sp] = 0u;
                     break;
-                case OP_undefined: case OP_null: case OP_push_bigint_i32:
+                case OP_undefined:
+                case OP_null:
+                case OP_push_bigint_i32:
                     stk[cur_sp] = TJIT_KTAG_NONREF;
                     stk_sh[cur_sp] = 0u;
                     stk_src[cur_sp] = -1;
                     stk_has_cint[cur_sp] = 0u;
                     break;
                 case OP_push_this:
-                    stk[cur_sp] = (!b->is_strict_mode || cur_th_obj) ? TJIT_KTAG_OBJECT : TJIT_DFG_BOT;
+                    stk[cur_sp] =
+                        (!b->is_strict_mode || cur_th_obj) ? TJIT_KTAG_OBJECT : TJIT_DFG_BOT;
                     stk_sh[cur_sp] = cur_sh[12];
                     stk_src[cur_sp] = 12;
                     stk_has_cint[cur_sp] = 0u;
                     break;
-                case OP_push_const8: case OP_push_const: {
+                case OP_push_const8:
+                case OP_push_const: {
                     uint32_t cidx = (op == OP_push_const8) ? bc[p + 1] : get_u32(bc + p + 1);
                     uint8_t cvk = TJIT_DFG_BOT;
                     stk_has_cint[cur_sp] = 0u;
@@ -1519,9 +1718,12 @@ static int tc_dfg_run_fixed_point(
                             cvk = TJIT_KTAG_INT;
                             stk_cval[cur_sp] = JS_VALUE_GET_INT(b->cpool[cidx]);
                             stk_has_cint[cur_sp] = 1u;
-                        } else if (ctg == JS_TAG_FLOAT64) cvk = TJIT_KTAG_F64;
-                        else if (ctg == JS_TAG_BOOL) cvk = TJIT_KTAG_BOOL;
-                        else if (ctg == JS_TAG_NULL || ctg == JS_TAG_UNDEFINED || ctg == JS_TAG_SHORT_BIG_INT)
+                        } else if (ctg == JS_TAG_FLOAT64)
+                            cvk = TJIT_KTAG_F64;
+                        else if (ctg == JS_TAG_BOOL)
+                            cvk = TJIT_KTAG_BOOL;
+                        else if (ctg == JS_TAG_NULL || ctg == JS_TAG_UNDEFINED ||
+                                 ctg == JS_TAG_SHORT_BIG_INT)
                             cvk = TJIT_KTAG_NONREF;
                     }
                     stk[cur_sp] = cvk;
@@ -1529,10 +1731,16 @@ static int tc_dfg_run_fixed_point(
                     stk_src[cur_sp] = -1;
                     break;
                 }
-                case OP_push_atom_value: case OP_push_empty_string:
-                case OP_object: case OP_regexp: case OP_fclosure: case OP_fclosure8:
-                    stk[cur_sp] = (op == OP_object || op == OP_regexp || op == OP_fclosure || op == OP_fclosure8)
-                                      ? TJIT_KTAG_OBJECT : TJIT_DFG_BOT;
+                case OP_push_atom_value:
+                case OP_push_empty_string:
+                case OP_object:
+                case OP_regexp:
+                case OP_fclosure:
+                case OP_fclosure8:
+                    stk[cur_sp] = (op == OP_object || op == OP_regexp || op == OP_fclosure ||
+                                   op == OP_fclosure8)
+                                      ? TJIT_KTAG_OBJECT
+                                      : TJIT_DFG_BOT;
                     stk_sh[cur_sp] = 0u;
                     stk_src[cur_sp] = -1;
                     stk_has_cint[cur_sp] = 0u;
@@ -1590,12 +1798,12 @@ static int tc_dfg_run_fixed_point(
                     break;
                 }
                 case OP_get_loc0_loc1:
-                    stk[cur_sp]     = (slot_ok & 1u) ? cur_kt[0] : TJIT_DFG_BOT;
-                    stk_sh[cur_sp]  = (slot_ok & 1u) ? cur_sh[0] : 0u;
+                    stk[cur_sp] = (slot_ok & 1u) ? cur_kt[0] : TJIT_DFG_BOT;
+                    stk_sh[cur_sp] = (slot_ok & 1u) ? cur_sh[0] : 0u;
                     stk_src[cur_sp] = (slot_ok & 1u) ? 0 : -1;
                     stk_has_cint[cur_sp] = 0u;
-                    stk[cur_sp + 1]     = (slot_ok & 2u) ? cur_kt[1] : TJIT_DFG_BOT;
-                    stk_sh[cur_sp + 1]  = (slot_ok & 2u) ? cur_sh[1] : 0u;
+                    stk[cur_sp + 1] = (slot_ok & 2u) ? cur_kt[1] : TJIT_DFG_BOT;
+                    stk_sh[cur_sp + 1] = (slot_ok & 2u) ? cur_sh[1] : 0u;
                     stk_src[cur_sp + 1] = (slot_ok & 2u) ? 1 : -1;
                     stk_has_cint[cur_sp + 1] = 0u;
                     break;
@@ -1603,7 +1811,8 @@ static int tc_dfg_run_fixed_point(
                 case OP_dec_loc: {
                     uint32_t idx = bc[p + 1];
                     for (int k = 0; k < cur_sp; k++)
-                        if (stk_src[k] == (int8_t)idx) stk_src[k] = -1;
+                        if (stk_src[k] == (int8_t)idx)
+                            stk_src[k] = -1;
                     if (idx < 8u && (slot_ok & (1u << idx))) {
                         cur_sh[idx] = 0u;
                         if (cur_kt[idx] == TJIT_KTAG_INT) {
@@ -1623,7 +1832,8 @@ static int tc_dfg_run_fixed_point(
                         } else {
                             if (!tc_dfg_is_nonref(cur_kt[idx]))
                                 memset(cur_sh, 0, sizeof(cur_sh));
-                            cur_kt[idx] = tc_dfg_is_num_or_bool(cur_kt[idx]) ? TJIT_KTAG_NONREF : TJIT_DFG_BOT;
+                            cur_kt[idx] = tc_dfg_is_num_or_bool(cur_kt[idx]) ? TJIT_KTAG_NONREF
+                                                                             : TJIT_DFG_BOT;
                             if (plan->slot_xmm[idx] >= 8)
                                 cur_xm &= (uint8_t)~(1u << (plan->slot_xmm[idx] - 8));
                         }
@@ -1638,7 +1848,8 @@ static int tc_dfg_run_fixed_point(
                     uint32_t idx = bc[p + 1];
                     uint8_t rhs = stk[cur_sp - 1];
                     for (int k = 0; k < cur_sp - 1; k++)
-                        if (stk_src[k] == (int8_t)idx) stk_src[k] = -1;
+                        if (stk_src[k] == (int8_t)idx)
+                            stk_src[k] = -1;
                     if (idx < 8u && (slot_ok & (1u << idx))) {
                         cur_sh[idx] = 0u;
                         if (spec_here && cur_kt[idx] == TJIT_KTAG_INT && rhs == TJIT_KTAG_INT) {
@@ -1650,8 +1861,10 @@ static int tc_dfg_run_fixed_point(
                         } else {
                             if (!tc_dfg_is_nonref(cur_kt[idx]) || !tc_dfg_is_nonref(rhs))
                                 memset(cur_sh, 0, sizeof(cur_sh));
-                            cur_kt[idx] = (tc_dfg_is_num_or_bool(cur_kt[idx]) && tc_dfg_is_num_or_bool(rhs))
-                                              ? TJIT_KTAG_NONREF : TJIT_DFG_BOT;
+                            cur_kt[idx] =
+                                (tc_dfg_is_num_or_bool(cur_kt[idx]) && tc_dfg_is_num_or_bool(rhs))
+                                    ? TJIT_KTAG_NONREF
+                                    : TJIT_DFG_BOT;
                             if (plan->slot_xmm[idx] >= 8)
                                 cur_xm &= (uint8_t)~(1u << (plan->slot_xmm[idx] - 8));
                         }
@@ -1671,14 +1884,20 @@ static int tc_dfg_run_fixed_point(
                     break;
                 case OP_drop:
                 case OP_nop:
-                case OP_goto8: case OP_goto16: case OP_goto:
+                case OP_goto8:
+                case OP_goto16:
+                case OP_goto:
                     break;
-                case OP_if_false8: case OP_if_false: case OP_if_true8: case OP_if_true: {
+                case OP_if_false8:
+                case OP_if_false:
+                case OP_if_true8:
+                case OP_if_true: {
                     /* Branch-sensitive path type & bound refinement! */
                     int is_if_false = (op == OP_if_false8 || op == OP_if_false);
                     uint8_t cond_kt = stk[cur_sp - 1];
                     if (cond_kt != TJIT_KTAG_INT && cond_kt != TJIT_KTAG_BOOL)
-                        cur_xm = 0u; /* slow to_bool branch stub does not reload unpinned XMM on branch_lbl */
+                        cur_xm =
+                            0u; /* slow to_bool branch stub does not reload unpinned XMM on branch_lbl */
                     uint8_t tk_kt[12], fk_kt[12];
                     uint8_t tk_sh[13], fk_sh[13];
                     uint16_t tk_ub = cur_ub, fk_ub = cur_ub;
@@ -1690,37 +1909,48 @@ static int tc_dfg_run_fixed_point(
                     memcpy(fk_sh, cur_sh, 13u);
 
                     /* Direct truthiness check on `this` or slot (`if (x)` / `if (!x)`): if falsy, cannot be normal non-HTMLDDA JS_TAG_OBJECT with KnownShape */
-                    int8_t direct_s = (pred_sid >= 0 && pred_sp == cur_sp - 1) ? -1 : stk_src[cur_sp - 1];
+                    int8_t direct_s =
+                        (pred_sid >= 0 && pred_sp == cur_sp - 1) ? -1 : stk_src[cur_sp - 1];
                     if (direct_s >= 0 && direct_s < 13 && tk_sh[direct_s] != 0u) {
                         /* KnownShape is hashed JS_IC_OWN normal object (truthy!) */
                     }
                     if (pred_sid >= 0 && pred_sp == cur_sp - 1) {
                         int ps = pred_sid;
                         if (ps < 12 && (slot_ok & (1u << ps))) {
-                            if (pred_t_kt && (tk_kt[ps] == TJIT_DFG_BOT || (tk_kt[ps] == TJIT_KTAG_NONREF && pred_t_kt != TJIT_KTAG_NONREF)))
+                            if (pred_t_kt &&
+                                (tk_kt[ps] == TJIT_DFG_BOT ||
+                                 (tk_kt[ps] == TJIT_KTAG_NONREF && pred_t_kt != TJIT_KTAG_NONREF)))
                                 tk_kt[ps] = pred_t_kt;
-                            if (pred_f_kt && (fk_kt[ps] == TJIT_DFG_BOT || (fk_kt[ps] == TJIT_KTAG_NONREF && pred_f_kt != TJIT_KTAG_NONREF)))
+                            if (pred_f_kt &&
+                                (fk_kt[ps] == TJIT_DFG_BOT ||
+                                 (fk_kt[ps] == TJIT_KTAG_NONREF && pred_f_kt != TJIT_KTAG_NONREF)))
                                 fk_kt[ps] = pred_f_kt;
-                            if (pred_t_ub && tk_kt[ps] == TJIT_KTAG_INT) tk_ub |= (uint16_t)(1u << ps);
-                            if (pred_f_ub && fk_kt[ps] == TJIT_KTAG_INT) fk_ub |= (uint16_t)(1u << ps);
-                            if (pred_t_lb && tk_kt[ps] == TJIT_KTAG_INT) tk_lb |= (uint16_t)(1u << ps);
-                            if (pred_f_lb && fk_kt[ps] == TJIT_KTAG_INT) fk_lb |= (uint16_t)(1u << ps);
+                            if (pred_t_ub && tk_kt[ps] == TJIT_KTAG_INT)
+                                tk_ub |= (uint16_t)(1u << ps);
+                            if (pred_f_ub && fk_kt[ps] == TJIT_KTAG_INT)
+                                fk_ub |= (uint16_t)(1u << ps);
+                            if (pred_t_lb && tk_kt[ps] == TJIT_KTAG_INT)
+                                tk_lb |= (uint16_t)(1u << ps);
+                            if (pred_f_lb && fk_kt[ps] == TJIT_KTAG_INT)
+                                fk_lb |= (uint16_t)(1u << ps);
                         }
                         if (ps < 13) {
                             if (pred_t_sh && tk_sh[ps] == 0u) {
                                 tk_sh[ps] = pred_t_sh;
-                                if (ps == 12) tk_th = 1u;
+                                if (ps == 12)
+                                    tk_th = 1u;
                             }
                             if (pred_f_sh && fk_sh[ps] == 0u) {
                                 fk_sh[ps] = pred_f_sh;
-                                if (ps == 12) fk_th = 1u;
+                                if (ps == 12)
+                                    fk_th = 1u;
                             }
                         }
                     }
                     pred_sid = -1;
 
-                    uint8_t out_stk4[4] = { TJIT_DFG_BOT, TJIT_DFG_BOT, TJIT_DFG_BOT, TJIT_DFG_BOT };
-                    uint8_t out_sh4[4]  = { 0, 0, 0, 0 };
+                    uint8_t out_stk4[4] = {TJIT_DFG_BOT, TJIT_DFG_BOT, TJIT_DFG_BOT, TJIT_DFG_BOT};
+                    uint8_t out_sh4[4] = {0, 0, 0, 0};
                     for (int k = 0; k < 4 && k < nxt_sp; k++) {
                         out_stk4[k] = stk[k];
                         out_sh4[k] = stk_sh[k];
@@ -1728,27 +1958,19 @@ static int tc_dfg_run_fixed_point(
                     int32_t bt = tc_branch_target(bc, p, op);
                     if (bt >= 0 && (uint32_t)bt < bc_len) {
                         chg |= tc_dfg_merge_edge_v2(
-                            (uint32_t)bt,
-                            is_if_false ? fk_kt : tk_kt,
-                            is_if_false ? fk_sh : tk_sh,
-                            is_if_false ? fk_th : tk_th,
-                            is_if_false ? fk_ub : tk_ub,
-                            is_if_false ? fk_lb : tk_lb,
-                            cur_xm, out_stk4, out_sh4, nxt_sp, cur_tdz,
-                            reached, dfg_kt, dfg_sh, dfg_th_obj, dfg_ub, dfg_lb, dfg_xm,
-                            dfg_stk, dfg_stk_sh, dfg_tdz);
+                            (uint32_t)bt, is_if_false ? fk_kt : tk_kt, is_if_false ? fk_sh : tk_sh,
+                            is_if_false ? fk_th : tk_th, is_if_false ? fk_ub : tk_ub,
+                            is_if_false ? fk_lb : tk_lb, cur_xm, out_stk4, out_sh4, nxt_sp, cur_tdz,
+                            reached, dfg_kt, dfg_sh, dfg_th_obj, dfg_ub, dfg_lb, dfg_xm, dfg_stk,
+                            dfg_stk_sh, dfg_tdz);
                     }
                     if (p + (uint32_t)sz < bc_len) {
                         chg |= tc_dfg_merge_edge_v2(
-                            p + (uint32_t)sz,
-                            is_if_false ? tk_kt : fk_kt,
-                            is_if_false ? tk_sh : fk_sh,
-                            is_if_false ? tk_th : fk_th,
-                            is_if_false ? tk_ub : fk_ub,
-                            is_if_false ? tk_lb : fk_lb,
-                            cur_xm, out_stk4, out_sh4, nxt_sp, cur_tdz,
-                            reached, dfg_kt, dfg_sh, dfg_th_obj, dfg_ub, dfg_lb, dfg_xm,
-                            dfg_stk, dfg_stk_sh, dfg_tdz);
+                            p + (uint32_t)sz, is_if_false ? tk_kt : fk_kt,
+                            is_if_false ? tk_sh : fk_sh, is_if_false ? tk_th : fk_th,
+                            is_if_false ? tk_ub : fk_ub, is_if_false ? tk_lb : fk_lb, cur_xm,
+                            out_stk4, out_sh4, nxt_sp, cur_tdz, reached, dfg_kt, dfg_sh, dfg_th_obj,
+                            dfg_ub, dfg_lb, dfg_xm, dfg_stk, dfg_stk_sh, dfg_tdz);
                     }
                     p += (uint32_t)sz;
                     continue;
@@ -1761,20 +1983,38 @@ static int tc_dfg_run_fixed_point(
                     stk_has_cint[cur_sp - 2] = stk_has_cint[cur_sp - 1];
                     break;
                 case OP_swap: {
-                    uint8_t t = stk[cur_sp - 1]; stk[cur_sp - 1] = stk[cur_sp - 2]; stk[cur_sp - 2] = t;
-                    uint8_t ts = stk_sh[cur_sp - 1]; stk_sh[cur_sp - 1] = stk_sh[cur_sp - 2]; stk_sh[cur_sp - 2] = ts;
-                    int8_t tr = stk_src[cur_sp - 1]; stk_src[cur_sp - 1] = stk_src[cur_sp - 2]; stk_src[cur_sp - 2] = tr;
-                    int32_t tv = stk_cval[cur_sp - 1]; stk_cval[cur_sp - 1] = stk_cval[cur_sp - 2]; stk_cval[cur_sp - 2] = tv;
-                    uint8_t tc2 = stk_has_cint[cur_sp - 1]; stk_has_cint[cur_sp - 1] = stk_has_cint[cur_sp - 2]; stk_has_cint[cur_sp - 2] = tc2;
+                    uint8_t t = stk[cur_sp - 1];
+                    stk[cur_sp - 1] = stk[cur_sp - 2];
+                    stk[cur_sp - 2] = t;
+                    uint8_t ts = stk_sh[cur_sp - 1];
+                    stk_sh[cur_sp - 1] = stk_sh[cur_sp - 2];
+                    stk_sh[cur_sp - 2] = ts;
+                    int8_t tr = stk_src[cur_sp - 1];
+                    stk_src[cur_sp - 1] = stk_src[cur_sp - 2];
+                    stk_src[cur_sp - 2] = tr;
+                    int32_t tv = stk_cval[cur_sp - 1];
+                    stk_cval[cur_sp - 1] = stk_cval[cur_sp - 2];
+                    stk_cval[cur_sp - 2] = tv;
+                    uint8_t tc2 = stk_has_cint[cur_sp - 1];
+                    stk_has_cint[cur_sp - 1] = stk_has_cint[cur_sp - 2];
+                    stk_has_cint[cur_sp - 2] = tc2;
                     break;
                 }
                 case OP_lnot:
                     if (pred_sid >= 0 && pred_sp == cur_sp - 1) {
                         uint8_t t;
-                        t = pred_t_kt; pred_t_kt = pred_f_kt; pred_f_kt = t;
-                        t = pred_t_sh; pred_t_sh = pred_f_sh; pred_f_sh = t;
-                        t = pred_t_ub; pred_t_ub = pred_f_ub; pred_f_ub = t;
-                        t = pred_t_lb; pred_t_lb = pred_f_lb; pred_f_lb = t;
+                        t = pred_t_kt;
+                        pred_t_kt = pred_f_kt;
+                        pred_f_kt = t;
+                        t = pred_t_sh;
+                        pred_t_sh = pred_f_sh;
+                        pred_f_sh = t;
+                        t = pred_t_ub;
+                        pred_t_ub = pred_f_ub;
+                        pred_f_ub = t;
+                        t = pred_t_lb;
+                        pred_t_lb = pred_f_lb;
+                        pred_f_lb = t;
                         keep_pred = 1;
                     } else if (stk_src[cur_sp - 1] >= 0 && stk_src[cur_sp - 1] < 12) {
                         /* `!x` without prior predicate */
@@ -1790,8 +2030,13 @@ static int tc_dfg_run_fixed_point(
                         pred_sid = stk_src[cur_sp - 1];
                         pred_sp = cur_sp - 1;
                         pred_t_kt = TJIT_KTAG_NONREF;
-                        pred_f_kt = 0; pred_t_sh = 0; pred_f_sh = 0;
-                        pred_t_ub = 0; pred_f_ub = 0; pred_t_lb = 0; pred_f_lb = 0;
+                        pred_f_kt = 0;
+                        pred_t_sh = 0;
+                        pred_f_sh = 0;
+                        pred_t_ub = 0;
+                        pred_f_ub = 0;
+                        pred_t_lb = 0;
+                        pred_f_lb = 0;
                         keep_pred = 1;
                     }
                     stk[cur_sp - 1] = TJIT_KTAG_BOOL;
@@ -1811,8 +2056,13 @@ static int tc_dfg_run_fixed_point(
                         pred_sid = stk_src[cur_sp - 1];
                         pred_sp = cur_sp - 1;
                         pred_t_kt = TJIT_KTAG_OBJECT;
-                        pred_f_kt = 0; pred_t_sh = 0; pred_f_sh = 0;
-                        pred_t_ub = 0; pred_f_ub = 0; pred_t_lb = 0; pred_f_lb = 0;
+                        pred_f_kt = 0;
+                        pred_t_sh = 0;
+                        pred_f_sh = 0;
+                        pred_t_ub = 0;
+                        pred_f_ub = 0;
+                        pred_t_lb = 0;
+                        pred_f_lb = 0;
                         keep_pred = 1;
                     }
                     stk[cur_sp - 1] = TJIT_KTAG_BOOL;
@@ -1830,18 +2080,27 @@ static int tc_dfg_run_fixed_point(
                     if ((lkt != TJIT_KTAG_INT && lkt != TJIT_KTAG_F64) ||
                         (rkt != TJIT_KTAG_INT && rkt != TJIT_KTAG_F64))
                         cur_xm = 0u;
-                    int8_t ts = -1; uint8_t ok_kt = 0, ok_sh = 0;
-                    if (ls >= 0 && ls < 13 && (tc_dfg_is_nonref(rkt) || rsh != 0u || rkt == TJIT_KTAG_OBJECT)) {
+                    int8_t ts = -1;
+                    uint8_t ok_kt = 0, ok_sh = 0;
+                    if (ls >= 0 && ls < 13 &&
+                        (tc_dfg_is_nonref(rkt) || rsh != 0u || rkt == TJIT_KTAG_OBJECT)) {
                         ts = ls;
-                        if (rkt == TJIT_KTAG_BOOL) ok_kt = TJIT_KTAG_BOOL;
-                        else if (tc_dfg_is_nonref(rkt)) ok_kt = TJIT_KTAG_NONREF;
-                        else if (rkt == TJIT_KTAG_OBJECT) ok_kt = TJIT_KTAG_OBJECT;
+                        if (rkt == TJIT_KTAG_BOOL)
+                            ok_kt = TJIT_KTAG_BOOL;
+                        else if (tc_dfg_is_nonref(rkt))
+                            ok_kt = TJIT_KTAG_NONREF;
+                        else if (rkt == TJIT_KTAG_OBJECT)
+                            ok_kt = TJIT_KTAG_OBJECT;
                         ok_sh = rsh;
-                    } else if (rs >= 0 && rs < 13 && (tc_dfg_is_nonref(lkt) || lsh != 0u || lkt == TJIT_KTAG_OBJECT)) {
+                    } else if (rs >= 0 && rs < 13 &&
+                               (tc_dfg_is_nonref(lkt) || lsh != 0u || lkt == TJIT_KTAG_OBJECT)) {
                         ts = rs;
-                        if (lkt == TJIT_KTAG_BOOL) ok_kt = TJIT_KTAG_BOOL;
-                        else if (tc_dfg_is_nonref(lkt)) ok_kt = TJIT_KTAG_NONREF;
-                        else if (lkt == TJIT_KTAG_OBJECT) ok_kt = TJIT_KTAG_OBJECT;
+                        if (lkt == TJIT_KTAG_BOOL)
+                            ok_kt = TJIT_KTAG_BOOL;
+                        else if (tc_dfg_is_nonref(lkt))
+                            ok_kt = TJIT_KTAG_NONREF;
+                        else if (lkt == TJIT_KTAG_OBJECT)
+                            ok_kt = TJIT_KTAG_OBJECT;
                         ok_sh = lsh;
                     }
                     if (ts >= 0 && (ok_kt || ok_sh)) {
@@ -1851,7 +2110,10 @@ static int tc_dfg_run_fixed_point(
                         pred_f_kt = is_neq ? ok_kt : 0;
                         pred_t_sh = is_neq ? 0 : ok_sh;
                         pred_f_sh = is_neq ? ok_sh : 0;
-                        pred_t_ub = 0; pred_f_ub = 0; pred_t_lb = 0; pred_f_lb = 0;
+                        pred_t_ub = 0;
+                        pred_f_ub = 0;
+                        pred_t_lb = 0;
+                        pred_f_lb = 0;
                         keep_pred = 1;
                     }
                     stk[cur_sp - 2] = TJIT_KTAG_BOOL;
@@ -1860,7 +2122,10 @@ static int tc_dfg_run_fixed_point(
                     stk_has_cint[cur_sp - 2] = 0u;
                     break;
                 }
-                case OP_lt: case OP_lte: case OP_gt: case OP_gte: {
+                case OP_lt:
+                case OP_lte:
+                case OP_gt:
+                case OP_gte: {
                     uint8_t lkt = stk[cur_sp - 2], rkt = stk[cur_sp - 1];
                     int8_t ls = stk_src[cur_sp - 2], rs = stk_src[cur_sp - 1];
                     if (!tc_dfg_is_nonref(lkt) || !tc_dfg_is_nonref(rkt))
@@ -1871,20 +2136,38 @@ static int tc_dfg_run_fixed_point(
                     if (ls >= 0 && ls < 12 && lkt == TJIT_KTAG_INT && rkt == TJIT_KTAG_INT) {
                         pred_sid = ls;
                         pred_sp = cur_sp - 2;
-                        pred_t_kt = 0; pred_f_kt = 0; pred_t_sh = 0; pred_f_sh = 0;
-                        pred_t_ub = (op == OP_lt || (op == OP_lte && stk_has_cint[cur_sp - 1] && stk_cval[cur_sp - 1] < INT32_MAX)) ? 1u : 0u;
+                        pred_t_kt = 0;
+                        pred_f_kt = 0;
+                        pred_t_sh = 0;
+                        pred_f_sh = 0;
+                        pred_t_ub = (op == OP_lt || (op == OP_lte && stk_has_cint[cur_sp - 1] &&
+                                                     stk_cval[cur_sp - 1] < INT32_MAX))
+                                        ? 1u
+                                        : 0u;
                         pred_f_ub = (op == OP_gte) ? 1u : 0u;
-                        pred_t_lb = (op == OP_gt || (op == OP_gte && stk_has_cint[cur_sp - 1] && stk_cval[cur_sp - 1] > INT32_MIN)) ? 1u : 0u;
+                        pred_t_lb = (op == OP_gt || (op == OP_gte && stk_has_cint[cur_sp - 1] &&
+                                                     stk_cval[cur_sp - 1] > INT32_MIN))
+                                        ? 1u
+                                        : 0u;
                         pred_f_lb = (op == OP_lte) ? 1u : 0u;
                         if (pred_t_ub || pred_f_ub || pred_t_lb || pred_f_lb)
                             keep_pred = 1;
                     } else if (rs >= 0 && rs < 12 && rkt == TJIT_KTAG_INT && lkt == TJIT_KTAG_INT) {
                         pred_sid = rs;
                         pred_sp = cur_sp - 2;
-                        pred_t_kt = 0; pred_f_kt = 0; pred_t_sh = 0; pred_f_sh = 0;
-                        pred_t_ub = (op == OP_gt || (op == OP_gte && stk_has_cint[cur_sp - 2] && stk_cval[cur_sp - 2] < INT32_MAX)) ? 1u : 0u;
+                        pred_t_kt = 0;
+                        pred_f_kt = 0;
+                        pred_t_sh = 0;
+                        pred_f_sh = 0;
+                        pred_t_ub = (op == OP_gt || (op == OP_gte && stk_has_cint[cur_sp - 2] &&
+                                                     stk_cval[cur_sp - 2] < INT32_MAX))
+                                        ? 1u
+                                        : 0u;
                         pred_f_ub = (op == OP_lte) ? 1u : 0u;
-                        pred_t_lb = (op == OP_lt || (op == OP_lte && stk_has_cint[cur_sp - 2] && stk_cval[cur_sp - 2] > INT32_MIN)) ? 1u : 0u;
+                        pred_t_lb = (op == OP_lt || (op == OP_lte && stk_has_cint[cur_sp - 2] &&
+                                                     stk_cval[cur_sp - 2] > INT32_MIN))
+                                        ? 1u
+                                        : 0u;
                         pred_f_lb = (op == OP_gte) ? 1u : 0u;
                         if (pred_t_ub || pred_f_ub || pred_t_lb || pred_f_lb)
                             keep_pred = 1;
@@ -1895,7 +2178,8 @@ static int tc_dfg_run_fixed_point(
                     stk_has_cint[cur_sp - 2] = 0u;
                     break;
                 }
-                case OP_eq: case OP_neq:
+                case OP_eq:
+                case OP_neq:
                     if (!tc_dfg_is_nonref(stk[cur_sp - 2]) || !tc_dfg_is_nonref(stk[cur_sp - 1]))
                         memset(cur_sh, 0, sizeof(cur_sh));
                     cur_xm = 0u;
@@ -1904,7 +2188,8 @@ static int tc_dfg_run_fixed_point(
                     stk_src[cur_sp - 2] = -1;
                     stk_has_cint[cur_sp - 2] = 0u;
                     break;
-                case OP_in: case OP_instanceof:
+                case OP_in:
+                case OP_instanceof:
                     memset(cur_sh, 0, sizeof(cur_sh));
                     cur_xm = 0u;
                     stk[cur_sp - 2] = TJIT_KTAG_BOOL;
@@ -1915,48 +2200,68 @@ static int tc_dfg_run_fixed_point(
                 case OP_not:
                     if (!tc_dfg_is_nonref(stk[cur_sp - 1]))
                         memset(cur_sh, 0, sizeof(cur_sh));
-                    stk[cur_sp - 1] = tc_dfg_is_num_or_bool(stk[cur_sp - 1]) ? TJIT_KTAG_INT : TJIT_DFG_BOT;
+                    stk[cur_sp - 1] =
+                        tc_dfg_is_num_or_bool(stk[cur_sp - 1]) ? TJIT_KTAG_INT : TJIT_DFG_BOT;
                     stk_sh[cur_sp - 1] = 0u;
                     stk_src[cur_sp - 1] = -1;
                     stk_has_cint[cur_sp - 1] = 0u;
                     break;
-                case OP_shl: case OP_sar: case OP_and: case OP_xor: case OP_or:
+                case OP_shl:
+                case OP_sar:
+                case OP_and:
+                case OP_xor:
+                case OP_or:
                     if (!tc_dfg_is_nonref(stk[cur_sp - 2]) || !tc_dfg_is_nonref(stk[cur_sp - 1]))
                         memset(cur_sh, 0, sizeof(cur_sh));
-                    stk[cur_sp - 2] = (tc_dfg_is_num_or_bool(stk[cur_sp - 2]) && tc_dfg_is_num_or_bool(stk[cur_sp - 1]))
-                                          ? TJIT_KTAG_INT : TJIT_DFG_BOT;
+                    stk[cur_sp - 2] = (tc_dfg_is_num_or_bool(stk[cur_sp - 2]) &&
+                                       tc_dfg_is_num_or_bool(stk[cur_sp - 1]))
+                                          ? TJIT_KTAG_INT
+                                          : TJIT_DFG_BOT;
                     stk_sh[cur_sp - 2] = 0u;
                     stk_src[cur_sp - 2] = -1;
                     stk_has_cint[cur_sp - 2] = 0u;
                     break;
                 case OP_add:
                 case OP_sub:
-                    if (spec_here && stk[cur_sp - 2] == TJIT_KTAG_INT && stk[cur_sp - 1] == TJIT_KTAG_INT) {
+                    if (spec_here && stk[cur_sp - 2] == TJIT_KTAG_INT &&
+                        stk[cur_sp - 1] == TJIT_KTAG_INT) {
                         stk[cur_sp - 2] = TJIT_KTAG_INT;
                         if (spec_int_out)
                             spec_int_out[p] = 1u;
                     } else {
-                        if (!tc_dfg_is_nonref(stk[cur_sp - 2]) || !tc_dfg_is_nonref(stk[cur_sp - 1]))
+                        if (!tc_dfg_is_nonref(stk[cur_sp - 2]) ||
+                            !tc_dfg_is_nonref(stk[cur_sp - 1]))
                             memset(cur_sh, 0, sizeof(cur_sh));
-                        stk[cur_sp - 2] = (tc_dfg_is_num_or_bool(stk[cur_sp - 2]) && tc_dfg_is_num_or_bool(stk[cur_sp - 1]))
-                                              ? ((op == OP_sub && (stk[cur_sp - 2] == TJIT_KTAG_F64 || stk[cur_sp - 1] == TJIT_KTAG_F64))
-                                                     ? TJIT_KTAG_F64 : TJIT_KTAG_NONREF)
-                                              : TJIT_DFG_BOT;
+                        stk[cur_sp - 2] =
+                            (tc_dfg_is_num_or_bool(stk[cur_sp - 2]) &&
+                             tc_dfg_is_num_or_bool(stk[cur_sp - 1]))
+                                ? ((op == OP_sub && (stk[cur_sp - 2] == TJIT_KTAG_F64 ||
+                                                     stk[cur_sp - 1] == TJIT_KTAG_F64))
+                                       ? TJIT_KTAG_F64
+                                       : TJIT_KTAG_NONREF)
+                                : TJIT_DFG_BOT;
                     }
                     stk_sh[cur_sp - 2] = 0u;
                     stk_src[cur_sp - 2] = -1;
                     stk_has_cint[cur_sp - 2] = 0u;
                     break;
                 case OP_shr:
-                case OP_mul: case OP_div: case OP_mod: case OP_pow:
+                case OP_mul:
+                case OP_div:
+                case OP_mod:
+                case OP_pow:
                     if (!tc_dfg_is_nonref(stk[cur_sp - 2]) || !tc_dfg_is_nonref(stk[cur_sp - 1]))
                         memset(cur_sh, 0, sizeof(cur_sh));
                     if (op == OP_pow)
                         cur_xm = 0u;
-                    stk[cur_sp - 2] = (tc_dfg_is_num_or_bool(stk[cur_sp - 2]) && tc_dfg_is_num_or_bool(stk[cur_sp - 1]))
-                                          ? ((op != OP_shr && (op == OP_div || stk[cur_sp - 2] == TJIT_KTAG_F64 || stk[cur_sp - 1] == TJIT_KTAG_F64))
-                                                 ? TJIT_KTAG_F64 : TJIT_KTAG_NONREF)
-                                          : TJIT_DFG_BOT;
+                    stk[cur_sp - 2] =
+                        (tc_dfg_is_num_or_bool(stk[cur_sp - 2]) &&
+                         tc_dfg_is_num_or_bool(stk[cur_sp - 1]))
+                            ? ((op != OP_shr && (op == OP_div || stk[cur_sp - 2] == TJIT_KTAG_F64 ||
+                                                 stk[cur_sp - 1] == TJIT_KTAG_F64))
+                                   ? TJIT_KTAG_F64
+                                   : TJIT_KTAG_NONREF)
+                            : TJIT_DFG_BOT;
                     stk_sh[cur_sp - 2] = 0u;
                     stk_src[cur_sp - 2] = -1;
                     stk_has_cint[cur_sp - 2] = 0u;
@@ -1969,23 +2274,30 @@ static int tc_dfg_run_fixed_point(
                     stk_src[cur_sp - 1] = -1;
                     stk_has_cint[cur_sp - 1] = 0u;
                     break;
-                case OP_neg: case OP_inc: case OP_dec:
+                case OP_neg:
+                case OP_inc:
+                case OP_dec:
                     if (!tc_dfg_is_nonref(stk[cur_sp - 1]))
                         memset(cur_sh, 0, sizeof(cur_sh));
-                    stk[cur_sp - 1] = tc_dfg_is_num_or_bool(stk[cur_sp - 1]) ? TJIT_KTAG_NONREF : TJIT_DFG_BOT;
+                    stk[cur_sp - 1] =
+                        tc_dfg_is_num_or_bool(stk[cur_sp - 1]) ? TJIT_KTAG_NONREF : TJIT_DFG_BOT;
                     stk_sh[cur_sp - 1] = 0u;
                     stk_src[cur_sp - 1] = -1;
                     stk_has_cint[cur_sp - 1] = 0u;
                     break;
-                case OP_post_inc: case OP_post_dec: {
+                case OP_post_inc:
+                case OP_post_dec: {
                     if (!tc_dfg_is_nonref(stk[cur_sp - 1]))
                         memset(cur_sh, 0, sizeof(cur_sh));
                     uint8_t ok_nb = tc_dfg_is_num_or_bool(stk[cur_sp - 1]);
                     stk[cur_sp - 1] = ok_nb ? TJIT_KTAG_NONREF : TJIT_DFG_BOT;
-                    stk[cur_sp]     = ok_nb ? TJIT_KTAG_NONREF : TJIT_DFG_BOT;
-                    stk_sh[cur_sp - 1] = 0u; stk_sh[cur_sp] = 0u;
-                    stk_src[cur_sp - 1] = -1; stk_src[cur_sp] = -1;
-                    stk_has_cint[cur_sp - 1] = 0u; stk_has_cint[cur_sp] = 0u;
+                    stk[cur_sp] = ok_nb ? TJIT_KTAG_NONREF : TJIT_DFG_BOT;
+                    stk_sh[cur_sp - 1] = 0u;
+                    stk_sh[cur_sp] = 0u;
+                    stk_src[cur_sp - 1] = -1;
+                    stk_src[cur_sp] = -1;
+                    stk_has_cint[cur_sp - 1] = 0u;
+                    stk_has_cint[cur_sp] = 0u;
                     break;
                 }
                 case OP_get_length: {
@@ -1994,13 +2306,14 @@ static int tc_dfg_run_fixed_point(
                     if (recv_sh == 0u)
                         memset(cur_sh, 0, sizeof(cur_sh));
                     int gl_arith_cmp = 0;
-                    if (spec_here && recv_sh == 0u &&
-                        p + 1u < bc_len && !tc_is_boundary(tc->boundaries, p + 1u)) {
+                    if (spec_here && recv_sh == 0u && p + 1u < bc_len &&
+                        !tc_is_boundary(tc->boundaries, p + 1u)) {
                         int nop_gl = bc[p + 1u];
-                        if (nop_gl == OP_lt || nop_gl == OP_lte || nop_gl == OP_gt || nop_gl == OP_gte ||
-                            nop_gl == OP_add || nop_gl == OP_sub || nop_gl == OP_add_loc ||
-                            nop_gl == OP_shl || nop_gl == OP_sar || nop_gl == OP_shr ||
-                            nop_gl == OP_and || nop_gl == OP_or || nop_gl == OP_xor)
+                        if (nop_gl == OP_lt || nop_gl == OP_lte || nop_gl == OP_gt ||
+                            nop_gl == OP_gte || nop_gl == OP_add || nop_gl == OP_sub ||
+                            nop_gl == OP_add_loc || nop_gl == OP_shl || nop_gl == OP_sar ||
+                            nop_gl == OP_shr || nop_gl == OP_and || nop_gl == OP_or ||
+                            nop_gl == OP_xor)
                             gl_arith_cmp = 1;
                     }
                     if (gl_arith_cmp) {
@@ -2020,12 +2333,15 @@ static int tc_dfg_run_fixed_point(
                     int is_f2 = (op == OP_get_field2);
                     int preserved = 0;
 #ifdef QJS_PROPERTY_IC
-                    if (ic_slab && ctx->rt->property_ic_mode == 1 && b->property_ic != JS_IC_DISABLED) {
+                    if (ic_slab && ctx->rt->property_ic_mode == 1 &&
+                        b->property_ic != JS_IC_DISABLED) {
                         uint8_t rsh = stk_sh[cur_sp - 1];
-                        JSPropertyICSite *gs = ((p >> 2) < ic_slab->map_count) ? ic_slab->map[p >> 2] : NULL;
+                        JSPropertyICSite *gs =
+                            ((p >> 2) < ic_slab->map_count) ? ic_slab->map[p >> 2] : NULL;
                         if (rsh != 0u && tjit_ic_is_site_ptr(gs) && !gs->megamorphic &&
                             gs->count == 1 && gs->primary.kind == JS_IC_OWN &&
-                            gs->primary.shape == plan->shapes[rsh].shape && gs->primary.slot <= 4096u) {
+                            gs->primary.shape == plan->shapes[rsh].shape &&
+                            gs->primary.slot <= 4096u) {
                             preserved = 1;
                             if (is_f2) {
                                 stk[cur_sp - 1] = TJIT_KTAG_OBJECT;
@@ -2062,12 +2378,15 @@ static int tc_dfg_run_fixed_point(
                 case OP_put_field: {
                     int preserved_pf = 0;
 #ifdef QJS_PROPERTY_IC
-                    if (ic_slab && ctx->rt->property_ic_mode == 1 && b->property_ic != JS_IC_DISABLED) {
+                    if (ic_slab && ctx->rt->property_ic_mode == 1 &&
+                        b->property_ic != JS_IC_DISABLED) {
                         uint8_t rsh = stk_sh[cur_sp - 2];
-                        JSPropertyICSite *ps = ((p >> 2) < ic_slab->map_count) ? ic_slab->map[p >> 2] : NULL;
+                        JSPropertyICSite *ps =
+                            ((p >> 2) < ic_slab->map_count) ? ic_slab->map[p >> 2] : NULL;
                         if (rsh != 0u && tjit_ic_is_site_ptr(ps) && !ps->megamorphic &&
                             ps->count == 1 && ps->primary.kind == JS_IC_REPLACE &&
-                            ps->primary.shape == plan->shapes[rsh].shape && ps->primary.slot <= 4096u) {
+                            ps->primary.shape == plan->shapes[rsh].shape &&
+                            ps->primary.slot <= 4096u) {
                             preserved_pf = 1;
                         }
                     }
@@ -2076,16 +2395,28 @@ static int tc_dfg_run_fixed_point(
                         memset(cur_sh, 0, sizeof(cur_sh));
                     break;
                 }
-                case OP_get_var_ref0: case OP_get_var_ref1: case OP_get_var_ref2: case OP_get_var_ref3:
-                case OP_get_var_ref: case OP_get_var_ref_check:
+                case OP_get_var_ref0:
+                case OP_get_var_ref1:
+                case OP_get_var_ref2:
+                case OP_get_var_ref3:
+                case OP_get_var_ref:
+                case OP_get_var_ref_check:
                     stk[cur_sp] = TJIT_DFG_BOT;
                     stk_sh[cur_sp] = 0u;
                     stk_src[cur_sp] = -1;
                     stk_has_cint[cur_sp] = 0u;
                     break;
-                case OP_put_var_ref0: case OP_put_var_ref1: case OP_put_var_ref2: case OP_put_var_ref3:
-                case OP_put_var_ref: case OP_put_var_ref_check: case OP_put_var_ref_check_init:
-                case OP_set_var_ref0: case OP_set_var_ref1: case OP_set_var_ref2: case OP_set_var_ref3:
+                case OP_put_var_ref0:
+                case OP_put_var_ref1:
+                case OP_put_var_ref2:
+                case OP_put_var_ref3:
+                case OP_put_var_ref:
+                case OP_put_var_ref_check:
+                case OP_put_var_ref_check_init:
+                case OP_set_var_ref0:
+                case OP_set_var_ref1:
+                case OP_set_var_ref2:
+                case OP_set_var_ref3:
                 case OP_set_var_ref:
                     break;
                 default:
@@ -2100,14 +2431,29 @@ static int tc_dfg_run_fixed_point(
                 if (op == OP_init_ctor)
                     cur_th_obj = 0u;
                 switch (op) {
-                case OP_get_array_el: case OP_get_array_el2: case OP_put_array_el:
-                case OP_define_field: case OP_check_object:
-                case OP_to_object: case OP_to_propkey: case OP_to_propkey2:
-                case OP_dup1: case OP_dup2: case OP_dup3:
-                case OP_insert2: case OP_insert3: case OP_insert4:
-                case OP_perm3: case OP_perm4: case OP_perm5:
-                case OP_rot3l: case OP_rot3r: case OP_rot4l: case OP_rot5l:
-                case OP_nip1: case OP_swap2:
+                case OP_get_array_el:
+                case OP_get_array_el2:
+                case OP_put_array_el:
+                case OP_define_field:
+                case OP_check_object:
+                case OP_to_object:
+                case OP_to_propkey:
+                case OP_to_propkey2:
+                case OP_dup1:
+                case OP_dup2:
+                case OP_dup3:
+                case OP_insert2:
+                case OP_insert3:
+                case OP_insert4:
+                case OP_perm3:
+                case OP_perm4:
+                case OP_perm5:
+                case OP_rot3l:
+                case OP_rot3r:
+                case OP_rot4l:
+                case OP_rot5l:
+                case OP_nip1:
+                case OP_swap2:
                     break;
                 default:
                     cur_xm = 0u;
@@ -2121,24 +2467,24 @@ static int tc_dfg_run_fixed_point(
                 }
             }
 
-            uint8_t out_stk4[4] = { TJIT_DFG_BOT, TJIT_DFG_BOT, TJIT_DFG_BOT, TJIT_DFG_BOT };
-            uint8_t out_sh4[4]  = { 0, 0, 0, 0 };
+            uint8_t out_stk4[4] = {TJIT_DFG_BOT, TJIT_DFG_BOT, TJIT_DFG_BOT, TJIT_DFG_BOT};
+            uint8_t out_sh4[4] = {0, 0, 0, 0};
             for (int k = 0; k < 4 && k < nxt_sp; k++) {
                 out_stk4[k] = stk[k];
-                out_sh4[k]  = stk_sh[k];
+                out_sh4[k] = stk_sh[k];
             }
 
             int32_t bt = tc_branch_target(bc, p, op);
             if (bt >= 0 && (uint32_t)bt < bc_len)
-                chg |= tc_dfg_merge_edge_v2((uint32_t)bt, cur_kt, cur_sh, cur_th_obj, cur_ub, cur_lb, cur_xm,
-                                            out_stk4, out_sh4, nxt_sp, cur_tdz,
-                                            reached, dfg_kt, dfg_sh, dfg_th_obj, dfg_ub, dfg_lb, dfg_xm,
-                                            dfg_stk, dfg_stk_sh, dfg_tdz);
+                chg |= tc_dfg_merge_edge_v2((uint32_t)bt, cur_kt, cur_sh, cur_th_obj, cur_ub,
+                                            cur_lb, cur_xm, out_stk4, out_sh4, nxt_sp, cur_tdz,
+                                            reached, dfg_kt, dfg_sh, dfg_th_obj, dfg_ub, dfg_lb,
+                                            dfg_xm, dfg_stk, dfg_stk_sh, dfg_tdz);
             if (op != OP_goto8 && op != OP_goto16 && op != OP_goto && p + (uint32_t)sz < bc_len)
-                chg |= tc_dfg_merge_edge_v2(p + (uint32_t)sz, cur_kt, cur_sh, cur_th_obj, cur_ub, cur_lb, cur_xm,
-                                            out_stk4, out_sh4, nxt_sp, cur_tdz,
-                                            reached, dfg_kt, dfg_sh, dfg_th_obj, dfg_ub, dfg_lb, dfg_xm,
-                                            dfg_stk, dfg_stk_sh, dfg_tdz);
+                chg |= tc_dfg_merge_edge_v2(p + (uint32_t)sz, cur_kt, cur_sh, cur_th_obj, cur_ub,
+                                            cur_lb, cur_xm, out_stk4, out_sh4, nxt_sp, cur_tdz,
+                                            reached, dfg_kt, dfg_sh, dfg_th_obj, dfg_ub, dfg_lb,
+                                            dfg_xm, dfg_stk, dfg_stk_sh, dfg_tdz);
 
             p += (uint32_t)sz;
         }
@@ -2154,15 +2500,14 @@ static int tc_dfg_run_fixed_point(
     return converged;
 }
 
-static int tc_dfg_lite_analyze_v2(
-    JSContext *ctx, TJitRuntime *jrt, TJitCompiler *tc, const JSFunctionBytecode *b,
-    const uint8_t *bc, uint32_t bc_len, const int16_t *sp_h,
-    const uint8_t *op_npop, const uint8_t *op_npush,
-    int tier, int force_no_spec,
+static int tc_dfg_lite_analyze_v2(JSContext *ctx, TJitRuntime *jrt, TJitCompiler *tc,
+                                  const JSFunctionBytecode *b, const uint8_t *bc, uint32_t bc_len,
+                                  const int16_t *sp_h, const uint8_t *op_npop,
+                                  const uint8_t *op_npush, int tier, int force_no_spec,
 #ifdef QJS_PROPERTY_IC
-    JSPropertyIC *ic_slab,
+                                  JSPropertyIC *ic_slab,
 #endif
-    TJitDfgPlan *out)
+                                  TJitDfgPlan *out)
 {
     memset(out, 0, sizeof(*out));
     for (int i = 0; i < 12; i++) {
@@ -2174,7 +2519,8 @@ static int tc_dfg_lite_analyze_v2(
     if (qjs_debug_script_registry(ctx->rt) != NULL)
         return 0;
 #endif
-    if (!tc->can_borrow_base || bc_len == 0 || bc_len > (tc->is_coro_fn ? 512u : 4096u) || b->stack_size > 128)
+    if (!tc->can_borrow_base || bc_len == 0 || bc_len > (tc->is_coro_fn ? 512u : 4096u) ||
+        b->stack_size > 128)
         return 0;
     uint16_t slot_ok = 0;
     for (uint32_t i = 0; i < 8u && i < (uint32_t)b->var_count; i++) {
@@ -2194,9 +2540,9 @@ static int tc_dfg_lite_analyze_v2(
     if (slot_ok == 0 && tdz_track_mask == 0)
         return 0;
 
-    uint16_t s_freq[12] = { 0 };
+    uint16_t s_freq[12] = {0};
     uint32_t gf_on_this = 0;
-    uint16_t gf_on_slot[12] = { 0 };
+    uint16_t gf_on_slot[12] = {0};
     uint32_t nga_lo[16], nga_hi[16];
     uint32_t n_nga = 0;
     int has_call_or_ctor = 0;
@@ -2210,8 +2556,8 @@ static int tc_dfg_lite_analyze_v2(
             (op >= OP_with_get_var && op <= OP_with_get_ref_undef))
             return 0;
         if ((!sp_h || sp_h[p] >= 0) &&
-            ((op >= OP_call_constructor && op <= OP_apply_eval) ||
-             op == OP_iterator_call || (op >= OP_call0 && op <= OP_call3)))
+            ((op >= OP_call_constructor && op <= OP_apply_eval) || op == OP_iterator_call ||
+             (op >= OP_call0 && op <= OP_call3)))
             has_call_or_ctor = 1;
         int32_t bt_s = tc_branch_target(bc, p, op);
         if (bt_s >= 0 && (uint32_t)bt_s <= p && n_nga < 16u) {
@@ -2219,15 +2565,18 @@ static int tc_dfg_lite_analyze_v2(
             nga_hi[n_nga] = p + (uint32_t)sz;
             n_nga++;
         }
-        int rb = 0; uint32_t ridx = 0, rsz = 0;
+        int rb = 0;
+        uint32_t ridx = 0, rsz = 0;
         if (tc_decode_get_slot(bc, p, &rb, &ridx, &rsz)) {
             uint32_t sid = (rb == X_R15) ? (8u + ridx) : ridx;
             if ((rb == X_R15 ? (ridx < 4u) : (ridx < 8u)) && (slot_ok & (1u << sid))) {
                 s_freq[sid]++;
-                if (p + rsz < bc_len && (bc[p + rsz] == OP_get_field || (bc_len <= 96u && bc[p + rsz] == OP_get_field2)))
+                if (p + rsz < bc_len && (bc[p + rsz] == OP_get_field ||
+                                         (bc_len <= 96u && bc[p + rsz] == OP_get_field2)))
                     gf_on_slot[sid]++;
             }
-        } else if (tc_decode_put_slot(bc, p, &rb, &ridx, &rsz) || tc_decode_set_slot(bc, p, &rb, &ridx, &rsz)) {
+        } else if (tc_decode_put_slot(bc, p, &rb, &ridx, &rsz) ||
+                   tc_decode_set_slot(bc, p, &rb, &ridx, &rsz)) {
             uint32_t sid = (rb == X_R15) ? (8u + ridx) : ridx;
             if ((rb == X_R15 ? (ridx < 4u) : (ridx < 8u)) && (slot_ok & (1u << sid)))
                 s_freq[sid] += 2u;
@@ -2235,28 +2584,36 @@ static int tc_dfg_lite_analyze_v2(
             uint32_t idx = bc[p + 1];
             if (idx < 8u && (slot_ok & (1u << idx)))
                 s_freq[idx] += 3u;
-        } else if (op == OP_push_this && p + 1u < bc_len && (bc[p + 1u] == OP_get_field || (bc_len <= 96u && bc[p + 1u] == OP_get_field2))) {
+        } else if (op == OP_push_this && p + 1u < bc_len &&
+                   (bc[p + 1u] == OP_get_field || (bc_len <= 96u && bc[p + 1u] == OP_get_field2))) {
             gf_on_this++;
         }
         p += (uint32_t)sz;
     }
 
     int has_loop_arith = 0;
-    if (tier == 1 && (bc_len <= 640u || (b->closure_var_count > 0 && bc_len <= 1536u)) && n_nga > 0u) {
+    if (tier == 1 && (bc_len <= 640u || (b->closure_var_count > 0 && bc_len <= 1536u)) &&
+        n_nga > 0u) {
         for (uint32_t p = 0; p < bc_len && !has_loop_arith;) {
             int op = bc[p], sz = tc_opcode_size(op);
             {
                 int in_lp = 0;
                 for (uint32_t li = 0; li < n_nga; li++) {
-                    if (p >= nga_lo[li] && p < nga_hi[li]) { in_lp = 1; break; }
+                    if (p >= nga_lo[li] && p < nga_hi[li]) {
+                        in_lp = 1;
+                        break;
+                    }
                 }
                 if (in_lp) {
-                    int rb = 0; uint32_t ridx = 0, rsz = 0;
+                    int rb = 0;
+                    uint32_t ridx = 0, rsz = 0;
                     if (op == OP_inc_loc || op == OP_dec_loc || op == OP_add_loc || op == OP_sub) {
                         has_loop_arith = 1;
-                    } else if (tc_decode_get_slot(bc, p, &rb, &ridx, &rsz) && p + rsz + 1u < bc_len) {
+                    } else if (tc_decode_get_slot(bc, p, &rb, &ridx, &rsz) &&
+                               p + rsz + 1u < bc_len) {
                         int nop1 = bc[p + rsz];
-                        if (nop1 == OP_inc || nop1 == OP_dec || nop1 == OP_post_inc || nop1 == OP_post_dec)
+                        if (nop1 == OP_inc || nop1 == OP_dec || nop1 == OP_post_inc ||
+                            nop1 == OP_post_dec)
                             has_loop_arith = 1;
                     } else if (op == OP_get_length && p + 1u < bc_len) {
                         int ng = bc[p + 1u];
@@ -2291,59 +2648,60 @@ static int tc_dfg_lite_analyze_v2(
     /* Check if Tier-1 has worthwhile Tier-2 DFG-Lite v2 specialization potential (<= 320 B, or <= 640 B pure mono leaf) */
     int any_multi_gf = (gf_on_this >= 2u), any_dense_gf = (gf_on_this >= 4u);
     for (int s = 0; s < 12; s++) {
-        if (gf_on_slot[s] >= 2u) any_multi_gf = 1;
-        if (gf_on_slot[s] >= 4u) any_dense_gf = 1;
+        if (gf_on_slot[s] >= 2u)
+            any_multi_gf = 1;
+        if (gf_on_slot[s] >= 4u)
+            any_dense_gf = 1;
     }
     const uint32_t spec_max_bc = has_call_or_ctor ? (any_dense_gf ? 576u : 384u) : 640u;
     if (!tc->is_coro_fn && tier == 1 &&
-        (bc_len <= 320u || (any_dense_gf && bc_len <= 576u) || (!has_call_or_ctor && bc_len <= 640u) ||
+        (bc_len <= 320u || (any_dense_gf && bc_len <= 576u) ||
+         (!has_call_or_ctor && bc_len <= 640u) ||
          (b->closure_var_count > 0 && has_loop_arith && bc_len <= 1536u)) &&
         (any_multi_gf || has_loop_arith)) {
         out->has_t2_cand = 1u;
         out->has_loop_arith = (uint8_t)has_loop_arith;
     }
 
-    out->reached        = (uint8_t *)calloc(bc_len, 1);
-    out->ktag           = (uint8_t *)calloc((size_t)bc_len * 12u, 1);
-    out->sound_ktag     = (uint8_t *)calloc((size_t)bc_len * 12u, 1);
-    out->tdz            = (uint64_t *)malloc((size_t)bc_len * sizeof(uint64_t));
+    out->reached = (uint8_t *)calloc(bc_len, 1);
+    out->ktag = (uint8_t *)calloc((size_t)bc_len * 12u, 1);
+    out->sound_ktag = (uint8_t *)calloc((size_t)bc_len * 12u, 1);
+    out->tdz = (uint64_t *)malloc((size_t)bc_len * sizeof(uint64_t));
     out->this_obj_known = (uint8_t *)calloc(bc_len, 1);
-    out->spec_int_pc    = (uint8_t *)calloc(bc_len, 1);
-    out->anchor_gf_sh   = (uint8_t *)calloc(bc_len, 1);
-    out->elide_gf_slot  = (uint16_t *)calloc(bc_len, sizeof(uint16_t));
-    out->elide_pf_slot  = (uint16_t *)calloc(bc_len, sizeof(uint16_t));
-    out->dfg_sh         = (uint8_t *)calloc((size_t)bc_len * 13u, 1);
+    out->spec_int_pc = (uint8_t *)calloc(bc_len, 1);
+    out->anchor_gf_sh = (uint8_t *)calloc(bc_len, 1);
+    out->elide_gf_slot = (uint16_t *)calloc(bc_len, sizeof(uint16_t));
+    out->elide_pf_slot = (uint16_t *)calloc(bc_len, sizeof(uint16_t));
+    out->dfg_sh = (uint8_t *)calloc((size_t)bc_len * 13u, 1);
     out->label_xmm_mask = (uint8_t *)calloc(bc_len, 1);
-    if (!out->reached || !out->ktag || !out->sound_ktag || !out->tdz ||
-        !out->this_obj_known || !out->spec_int_pc || !out->anchor_gf_sh ||
-        !out->elide_gf_slot || !out->elide_pf_slot || !out->dfg_sh || !out->label_xmm_mask) {
+    if (!out->reached || !out->ktag || !out->sound_ktag || !out->tdz || !out->this_obj_known ||
+        !out->spec_int_pc || !out->anchor_gf_sh || !out->elide_gf_slot || !out->elide_pf_slot ||
+        !out->dfg_sh || !out->label_xmm_mask) {
         tc_dfg_free(out);
         return 0;
     }
 
     int want_spec = (!tc->is_coro_fn && tier >= 2 && !force_no_spec && bc_len <= spec_max_bc);
-    if (!tc_dfg_run_fixed_point(ctx, jrt, tc, b, bc, bc_len, sp_h, op_npop, op_npush,
-                                slot_ok, tdz_track_mask,
+    if (!tc_dfg_run_fixed_point(
+            ctx, jrt, tc, b, bc, bc_len, sp_h, op_npop, op_npush, slot_ok, tdz_track_mask,
 #ifdef QJS_PROPERTY_IC
-                                ic_slab,
+            ic_slab,
 #endif
-                                0, out,
-                                out->reached, out->sound_ktag, out->dfg_sh, out->this_obj_known,
-                                out->label_xmm_mask, out->tdz, out->spec_int_pc)) {
+            0, out, out->reached, out->sound_ktag, out->dfg_sh, out->this_obj_known,
+            out->label_xmm_mask, out->tdz, out->spec_int_pc)) {
         tc_dfg_free(out);
         return 0;
     }
 
     if (want_spec) {
         out->shape_cnt = 0;
-        if (tc_dfg_run_fixed_point(ctx, jrt, tc, b, bc, bc_len, sp_h, op_npop, op_npush,
-                                   slot_ok, tdz_track_mask,
+        if (tc_dfg_run_fixed_point(
+                ctx, jrt, tc, b, bc, bc_len, sp_h, op_npop, op_npush, slot_ok, tdz_track_mask,
 #ifdef QJS_PROPERTY_IC
-                                   ic_slab,
+                ic_slab,
 #endif
-                                   1, out,
-                                   out->reached, out->ktag, out->dfg_sh, out->this_obj_known,
-                                   out->label_xmm_mask, out->tdz, out->spec_int_pc)) {
+                1, out, out->reached, out->ktag, out->dfg_sh, out->this_obj_known,
+                out->label_xmm_mask, out->tdz, out->spec_int_pc)) {
             out->spec_enabled = 1u;
         } else {
             memcpy(out->ktag, out->sound_ktag, (size_t)bc_len * 12u);
@@ -2372,9 +2730,9 @@ static int tc_dfg_lite_analyze_v2(
                 ks_poly_sites++;
         }
     }
-    if (out->spec_enabled && out->shape_cnt > 0 && bc_len <= spec_max_bc && ks_poly_sites == 0u && ic_slab &&
-        ctx->rt->property_ic_mode == 1 && b->property_ic != JS_IC_DISABLED) {
-        uint8_t sh_used[64] = { 0 };
+    if (out->spec_enabled && out->shape_cnt > 0 && bc_len <= spec_max_bc && ks_poly_sites == 0u &&
+        ic_slab && ctx->rt->property_ic_mode == 1 && b->property_ic != JS_IC_DISABLED) {
+        uint8_t sh_used[64] = {0};
         for (uint32_t p = 0; p < bc_len;) {
             int op = bc[p];
             int sz = tc_opcode_size(op);
@@ -2383,18 +2741,20 @@ static int tc_dfg_lite_analyze_v2(
                 continue;
             }
             /* Check Pattern 0b (`OP_push_this + OP_get_field*`) & Pattern 0 (`get_slot + OP_get_field*`) */
-            int p_rb = 0; uint32_t p_idx = 0, p_sz = 0;
+            int p_rb = 0;
+            uint32_t p_idx = 0, p_sz = 0;
             int cand_sid = -1;
             uint32_t g_pos = 0;
             if (op == OP_push_this && p + 1u < bc_len && !tc_is_boundary(tc->boundaries, p + 1u) &&
                 (bc[p + 1u] == OP_get_field || bc[p + 1u] == OP_get_field2)) {
                 cand_sid = 12;
                 g_pos = p + 1u;
-            } else if (tc_decode_get_slot(bc, p, &p_rb, &p_idx, &p_sz) &&
-                       p + p_sz < bc_len && !tc_is_boundary(tc->boundaries, p + p_sz) &&
+            } else if (tc_decode_get_slot(bc, p, &p_rb, &p_idx, &p_sz) && p + p_sz < bc_len &&
+                       !tc_is_boundary(tc->boundaries, p + p_sz) &&
                        (bc[p + p_sz] == OP_get_field || bc[p + p_sz] == OP_get_field2)) {
                 int is_a = (p_rb == X_R15);
-                if ((is_a ? (p_idx < 4u) : (p_idx < 8u)) && (slot_ok & (1u << (is_a ? (8u + p_idx) : p_idx)))) {
+                if ((is_a ? (p_idx < 4u) : (p_idx < 8u)) &&
+                    (slot_ok & (1u << (is_a ? (8u + p_idx) : p_idx)))) {
                     cand_sid = (int)(is_a ? (8u + p_idx) : p_idx);
                     g_pos = p + p_sz;
                 }
@@ -2406,7 +2766,8 @@ static int tc_dfg_lite_analyze_v2(
                 cand_sid = -1;
             if (cand_sid >= 0 && g_pos + 5u <= bc_len) {
                 uint8_t in_s = out->dfg_sh[(size_t)p * 13u + (size_t)cand_sid];
-                JSPropertyICSite *gs = ((g_pos >> 2) < ic_slab->map_count) ? ic_slab->map[g_pos >> 2] : NULL;
+                JSPropertyICSite *gs =
+                    ((g_pos >> 2) < ic_slab->map_count) ? ic_slab->map[g_pos >> 2] : NULL;
                 if (in_s > 0u && in_s < 64u && tjit_ic_is_site_ptr(gs) && !gs->megamorphic &&
                     gs->count == 1 && gs->primary.kind == JS_IC_OWN &&
                     gs->primary.shape == out->shapes[in_s].shape && gs->primary.slot <= 4096u) {
@@ -2427,18 +2788,20 @@ static int tc_dfg_lite_analyze_v2(
                 p += (uint32_t)sz;
                 continue;
             }
-            int p_rb = 0; uint32_t p_idx = 0, p_sz = 0;
+            int p_rb = 0;
+            uint32_t p_idx = 0, p_sz = 0;
             int cand_sid = -1;
             uint32_t g_pos = 0;
             if (op == OP_push_this && p + 1u < bc_len && !tc_is_boundary(tc->boundaries, p + 1u) &&
                 (bc[p + 1u] == OP_get_field || bc[p + 1u] == OP_get_field2)) {
                 cand_sid = 12;
                 g_pos = p + 1u;
-            } else if (tc_decode_get_slot(bc, p, &p_rb, &p_idx, &p_sz) &&
-                       p + p_sz < bc_len && !tc_is_boundary(tc->boundaries, p + p_sz) &&
+            } else if (tc_decode_get_slot(bc, p, &p_rb, &p_idx, &p_sz) && p + p_sz < bc_len &&
+                       !tc_is_boundary(tc->boundaries, p + p_sz) &&
                        (bc[p + p_sz] == OP_get_field || bc[p + p_sz] == OP_get_field2)) {
                 int is_a = (p_rb == X_R15);
-                if ((is_a ? (p_idx < 4u) : (p_idx < 8u)) && (slot_ok & (1u << (is_a ? (8u + p_idx) : p_idx)))) {
+                if ((is_a ? (p_idx < 4u) : (p_idx < 8u)) &&
+                    (slot_ok & (1u << (is_a ? (8u + p_idx) : p_idx)))) {
                     cand_sid = (int)(is_a ? (8u + p_idx) : p_idx);
                     g_pos = p + p_sz;
                 }
@@ -2450,7 +2813,8 @@ static int tc_dfg_lite_analyze_v2(
                 cand_sid = -1;
             if (cand_sid >= 0 && g_pos + 5u <= bc_len) {
                 uint8_t in_s = out->dfg_sh[(size_t)p * 13u + (size_t)cand_sid];
-                JSPropertyICSite *gs = ((g_pos >> 2) < ic_slab->map_count) ? ic_slab->map[g_pos >> 2] : NULL;
+                JSPropertyICSite *gs =
+                    ((g_pos >> 2) < ic_slab->map_count) ? ic_slab->map[g_pos >> 2] : NULL;
                 if ((in_s == 0u || in_s == TJIT_DFG_SH_TOP) && tjit_ic_is_site_ptr(gs) &&
                     !gs->megamorphic && gs->count == 1 && gs->primary.kind == JS_IC_OWN &&
                     gs->primary.shape && gs->primary.slot <= 4096u) {
@@ -2469,7 +2833,8 @@ static int tc_dfg_lite_analyze_v2(
         /* Clear unused dfg_sh & non-strict this_obj_known where Anchor was not materialized as a guard */
         int any_used_sh = 0;
         for (uint8_t id = 1; id <= out->shape_cnt; id++)
-            if (sh_used[id]) any_used_sh = 1;
+            if (sh_used[id])
+                any_used_sh = 1;
         int any_this_anchor = 0;
         for (uint32_t q = 1; q < bc_len; q++) {
             if (out->anchor_gf_sh[q] > 0 && bc[q - 1] == OP_push_this)
@@ -2549,7 +2914,10 @@ static int tc_dfg_lite_analyze_v2(
                 int op = bc[p], sz = tc_opcode_size(op);
                 if (p < h || p >= e) {
                     int32_t bt = tc_branch_target(bc, p, op);
-                    if (bt > (int32_t)h && bt < (int32_t)e) { ok_loop = 0; break; }
+                    if (bt > (int32_t)h && bt < (int32_t)e) {
+                        ok_loop = 0;
+                        break;
+                    }
                 }
                 p += (uint32_t)sz;
             }
@@ -2559,57 +2927,167 @@ static int tc_dfg_lite_analyze_v2(
                 int op = bc[p], sz = tc_opcode_size(op);
                 switch (op) {
                 case OP_nop:
-                case OP_push_minus1: case OP_push_0: case OP_push_1: case OP_push_2:
-                case OP_push_3: case OP_push_4: case OP_push_5: case OP_push_6: case OP_push_7:
-                case OP_push_i8: case OP_push_i16: case OP_push_i32: case OP_push_bigint_i32:
-                case OP_undefined: case OP_null: case OP_push_false: case OP_push_true:
-                case OP_push_const8: case OP_push_const: case OP_push_this:
-                case OP_push_atom_value: case OP_push_empty_string:
-                case OP_drop: case OP_dup: case OP_swap: case OP_nip: case OP_nip1:
-                case OP_dup1: case OP_dup2: case OP_dup3:
-                case OP_insert2: case OP_insert3: case OP_insert4:
-                case OP_perm3: case OP_perm4: case OP_perm5:
-                case OP_rot3l: case OP_rot3r: case OP_rot4l: case OP_rot5l: case OP_swap2:
+                case OP_push_minus1:
+                case OP_push_0:
+                case OP_push_1:
+                case OP_push_2:
+                case OP_push_3:
+                case OP_push_4:
+                case OP_push_5:
+                case OP_push_6:
+                case OP_push_7:
+                case OP_push_i8:
+                case OP_push_i16:
+                case OP_push_i32:
+                case OP_push_bigint_i32:
+                case OP_undefined:
+                case OP_null:
+                case OP_push_false:
+                case OP_push_true:
+                case OP_push_const8:
+                case OP_push_const:
+                case OP_push_this:
+                case OP_push_atom_value:
+                case OP_push_empty_string:
+                case OP_drop:
+                case OP_dup:
+                case OP_swap:
+                case OP_nip:
+                case OP_nip1:
+                case OP_dup1:
+                case OP_dup2:
+                case OP_dup3:
+                case OP_insert2:
+                case OP_insert3:
+                case OP_insert4:
+                case OP_perm3:
+                case OP_perm4:
+                case OP_perm5:
+                case OP_rot3l:
+                case OP_rot3r:
+                case OP_rot4l:
+                case OP_rot5l:
+                case OP_swap2:
                 case OP_get_loc0_loc1:
-                case OP_get_loc0: case OP_get_loc1: case OP_get_loc2: case OP_get_loc3:
-                case OP_get_loc8: case OP_get_loc: case OP_get_loc_check:
-                case OP_put_loc0: case OP_put_loc1: case OP_put_loc2: case OP_put_loc3:
-                case OP_put_loc8: case OP_put_loc:
-                case OP_set_loc0: case OP_set_loc1: case OP_set_loc2: case OP_set_loc3:
-                case OP_set_loc8: case OP_set_loc:
-                case OP_get_arg0: case OP_get_arg1: case OP_get_arg2: case OP_get_arg3: case OP_get_arg:
-                case OP_put_arg0: case OP_put_arg1: case OP_put_arg2: case OP_put_arg3: case OP_put_arg:
-                case OP_set_arg0: case OP_set_arg1: case OP_set_arg2: case OP_set_arg3: case OP_set_arg:
-                case OP_inc_loc: case OP_dec_loc: case OP_add_loc:
-                case OP_get_var_ref0: case OP_get_var_ref1: case OP_get_var_ref2: case OP_get_var_ref3:
-                case OP_get_var_ref: case OP_get_var_ref_check:
-                case OP_put_var_ref0: case OP_put_var_ref1: case OP_put_var_ref2: case OP_put_var_ref3:
-                case OP_put_var_ref: case OP_put_var_ref_check: case OP_put_var_ref_check_init:
-                case OP_set_var_ref0: case OP_set_var_ref1: case OP_set_var_ref2: case OP_set_var_ref3:
+                case OP_get_loc0:
+                case OP_get_loc1:
+                case OP_get_loc2:
+                case OP_get_loc3:
+                case OP_get_loc8:
+                case OP_get_loc:
+                case OP_get_loc_check:
+                case OP_put_loc0:
+                case OP_put_loc1:
+                case OP_put_loc2:
+                case OP_put_loc3:
+                case OP_put_loc8:
+                case OP_put_loc:
+                case OP_set_loc0:
+                case OP_set_loc1:
+                case OP_set_loc2:
+                case OP_set_loc3:
+                case OP_set_loc8:
+                case OP_set_loc:
+                case OP_get_arg0:
+                case OP_get_arg1:
+                case OP_get_arg2:
+                case OP_get_arg3:
+                case OP_get_arg:
+                case OP_put_arg0:
+                case OP_put_arg1:
+                case OP_put_arg2:
+                case OP_put_arg3:
+                case OP_put_arg:
+                case OP_set_arg0:
+                case OP_set_arg1:
+                case OP_set_arg2:
+                case OP_set_arg3:
+                case OP_set_arg:
+                case OP_inc_loc:
+                case OP_dec_loc:
+                case OP_add_loc:
+                case OP_get_var_ref0:
+                case OP_get_var_ref1:
+                case OP_get_var_ref2:
+                case OP_get_var_ref3:
+                case OP_get_var_ref:
+                case OP_get_var_ref_check:
+                case OP_put_var_ref0:
+                case OP_put_var_ref1:
+                case OP_put_var_ref2:
+                case OP_put_var_ref3:
+                case OP_put_var_ref:
+                case OP_put_var_ref_check:
+                case OP_put_var_ref_check_init:
+                case OP_set_var_ref0:
+                case OP_set_var_ref1:
+                case OP_set_var_ref2:
+                case OP_set_var_ref3:
                 case OP_set_var_ref:
-                case OP_add: case OP_sub: case OP_mul: case OP_div: case OP_mod:
-                case OP_shl: case OP_sar: case OP_shr: case OP_and: case OP_xor: case OP_or:
-                case OP_not: case OP_neg: case OP_inc: case OP_dec: case OP_post_inc: case OP_post_dec:
-                case OP_plus: case OP_lnot:
-                case OP_is_undefined: case OP_is_null: case OP_is_undefined_or_null:
-                case OP_typeof_is_undefined: case OP_typeof_is_function:
-                case OP_lt: case OP_lte: case OP_gt: case OP_gte:
-                case OP_eq: case OP_neq: case OP_strict_eq: case OP_strict_neq:
-                case OP_goto8: case OP_goto16: case OP_goto:
-                case OP_if_false8: case OP_if_false: case OP_if_true8: case OP_if_true:
-                case OP_get_array_el: case OP_get_array_el2: case OP_put_array_el: case OP_get_length:
-                case OP_object: case OP_define_field: case OP_check_object:
-                case OP_return: case OP_return_undef:
+                case OP_add:
+                case OP_sub:
+                case OP_mul:
+                case OP_div:
+                case OP_mod:
+                case OP_shl:
+                case OP_sar:
+                case OP_shr:
+                case OP_and:
+                case OP_xor:
+                case OP_or:
+                case OP_not:
+                case OP_neg:
+                case OP_inc:
+                case OP_dec:
+                case OP_post_inc:
+                case OP_post_dec:
+                case OP_plus:
+                case OP_lnot:
+                case OP_is_undefined:
+                case OP_is_null:
+                case OP_is_undefined_or_null:
+                case OP_typeof_is_undefined:
+                case OP_typeof_is_function:
+                case OP_lt:
+                case OP_lte:
+                case OP_gt:
+                case OP_gte:
+                case OP_eq:
+                case OP_neq:
+                case OP_strict_eq:
+                case OP_strict_neq:
+                case OP_goto8:
+                case OP_goto16:
+                case OP_goto:
+                case OP_if_false8:
+                case OP_if_false:
+                case OP_if_true8:
+                case OP_if_true:
+                case OP_get_array_el:
+                case OP_get_array_el2:
+                case OP_put_array_el:
+                case OP_get_length:
+                case OP_object:
+                case OP_define_field:
+                case OP_check_object:
+                case OP_return:
+                case OP_return_undef:
                     break;
-                case OP_put_loc_check: case OP_put_loc_check_init: case OP_set_loc_uninitialized: {
+                case OP_put_loc_check:
+                case OP_put_loc_check_init:
+                case OP_set_loc_uninitialized: {
                     uint32_t lidx = get_u16(bc + p + 1);
-                    if (lidx < 8u) td_check_slots |= (uint16_t)(1u << lidx);
+                    if (lidx < 8u)
+                        td_check_slots |= (uint16_t)(1u << lidx);
                     break;
                 }
-                case OP_get_field: case OP_get_field2: {
+                case OP_get_field:
+                case OP_get_field2: {
 #ifdef QJS_PROPERTY_IC
-                    JSPropertyICSite *gs = (ic_slab && (p >> 2) < ic_slab->map_count) ? ic_slab->map[p >> 2] : NULL;
-                    if (b->property_ic == JS_IC_DISABLED || (gs && gs->megamorphic) || tc_pic_site_has_getter(gs))
+                    JSPropertyICSite *gs =
+                        (ic_slab && (p >> 2) < ic_slab->map_count) ? ic_slab->map[p >> 2] : NULL;
+                    if (b->property_ic == JS_IC_DISABLED || (gs && gs->megamorphic) ||
+                        tc_pic_site_has_getter(gs))
                         ok_loop = 0;
 #else
                     ok_loop = 0;
@@ -2646,26 +3124,28 @@ static int tc_dfg_lite_analyze_v2(
                         inv_ok = 0;
                         break;
                     }
-                    int rb = 0; uint32_t ridx = 0, rsz = 0;
+                    int rb = 0;
+                    uint32_t ridx = 0, rsz = 0;
                     if ((tc_decode_get_slot(bc, p, &rb, &ridx, &rsz) ||
                          tc_decode_put_slot(bc, p, &rb, &ridx, &rsz) ||
                          tc_decode_set_slot(bc, p, &rb, &ridx, &rsz)) &&
                         ((rb == X_R15) ? (8u + ridx) : ridx) == (uint32_t)s)
                         used_in_loop = 1;
-                    else if ((op == OP_inc_loc || op == OP_dec_loc || op == OP_add_loc) &&
-                             s < 8 && bc[p + 1] == (uint8_t)s)
+                    else if ((op == OP_inc_loc || op == OP_dec_loc || op == OP_add_loc) && s < 8 &&
+                             bc[p + 1] == (uint8_t)s)
                         used_in_loop = 1;
                     p += (uint32_t)sz;
                 }
                 if (!inv_ok || !used_in_loop)
                     continue;
                 uint8_t si = lp.nslots++;
-                lp.slots[si].is_arg   = (uint8_t)(s >= 8 ? 1 : 0);
-                lp.slots[si].idx      = (uint32_t)(s >= 8 ? (s - 8) : s);
-                lp.slots[si].ktag     = kt_h;
-                lp.slots[si].xmm      = (uint8_t)out->slot_xmm[s];
-                lp.slots[si].spec_hdr = (uint8_t)(kt_h == TJIT_KTAG_INT &&
-                                                  out->sound_ktag[(size_t)h * 12u + (size_t)s] != TJIT_KTAG_INT);
+                lp.slots[si].is_arg = (uint8_t)(s >= 8 ? 1 : 0);
+                lp.slots[si].idx = (uint32_t)(s >= 8 ? (s - 8) : s);
+                lp.slots[si].ktag = kt_h;
+                lp.slots[si].xmm = (uint8_t)out->slot_xmm[s];
+                lp.slots[si].spec_hdr =
+                    (uint8_t)(kt_h == TJIT_KTAG_INT &&
+                              out->sound_ktag[(size_t)h * 12u + (size_t)s] != TJIT_KTAG_INT);
                 if (lp.slots[si].spec_hdr)
                     lp.has_spec_guard = 1u;
                 if (lp.nslots >= 4u)
@@ -2679,7 +3159,7 @@ static int tc_dfg_lite_analyze_v2(
                         tc->pc_labels[e] = tb_new_label(&tc->code);
                     tc->boundaries[e >> 3] |= (uint8_t)(1u << (e & 7));
                 }
-                lp.orig_hdr_lbl  = tc->pc_labels[h];
+                lp.orig_hdr_lbl = tc->pc_labels[h];
                 lp.inner_hdr_lbl = tb_new_label(&tc->code);
                 out->loops[out->loop_cnt++] = lp;
             }
@@ -2689,8 +3169,6 @@ static int tc_dfg_lite_analyze_v2(
     out->valid = 1u;
     return 1;
 }
-
-
 
 /* TS2-2c: Shared Pure-ASM Out-of-Line Cold Tail Stubs (saves 3.5+ MB of I-cache bloat across TypeScript!)
  * Note on RSP alignment: On entry to every JIT-called stub, RSP % 16 == 8.
@@ -2709,19 +3187,23 @@ static void tjit_emit_cmp_core_shared(TJitBuf *c, int op, int is_val_mode)
     int32_t ret_cond_true = tb_new_label(c);
     int32_t ret_cond_false = tb_new_label(c);
     int32_t slow_lbl = tb_new_label(c);
-    int32_t eq_true_lbl  = is_neq ? ret_cond_false : ret_cond_true;
-    int32_t eq_false_lbl = is_neq ? ret_cond_true  : ret_cond_false;
+    int32_t eq_true_lbl = is_neq ? ret_cond_false : ret_cond_true;
+    int32_t eq_false_lbl = is_neq ? ret_cond_true : ret_cond_false;
 
     JSString ds_atm, ds_atv, d_km, d_kn;
-    memset(&ds_atm, 0, sizeof(ds_atm)); ds_atm.atom_type = 3;
-    memset(&ds_atv, 0, sizeof(ds_atv)); ds_atv.atom_type = JS_ATOM_TYPE_STRING;
-    memset(&d_km,   0, sizeof(d_km));   d_km.kind = 3;
-    memset(&d_kn,   0, sizeof(d_kn));   d_kn.kind = JS_STRING_KIND_NORMAL;
+    memset(&ds_atm, 0, sizeof(ds_atm));
+    ds_atm.atom_type = 3;
+    memset(&ds_atv, 0, sizeof(ds_atv));
+    ds_atv.atom_type = JS_ATOM_TYPE_STRING;
+    memset(&d_km, 0, sizeof(d_km));
+    d_km.kind = 3;
+    memset(&d_kn, 0, sizeof(d_kn));
+    d_kn.kind = JS_STRING_KIND_NORMAL;
     uint32_t at_m = 0, at_v = 0, km_m = 0, kn_v = 0;
     memcpy(&at_m, (const uint8_t *)&ds_atm + 4, 4);
     memcpy(&at_v, (const uint8_t *)&ds_atv + 4, 4);
-    memcpy(&km_m, (const uint8_t *)&d_km   + 4, 4);
-    memcpy(&kn_v, (const uint8_t *)&d_kn   + 4, 4);
+    memcpy(&km_m, (const uint8_t *)&d_km + 4, 4);
+    memcpy(&kn_v, (const uint8_t *)&d_kn + 4, 4);
 
     x_arch_entry(c);
     if (op == OP_eq || op == OP_neq || op == OP_strict_eq || op == OP_strict_neq) {
@@ -2774,8 +3256,12 @@ static void tjit_emit_cmp_core_shared(TJitBuf *c, int op, int is_val_mode)
             x_jmp(c, eq_false_lbl);
         } else {
             int32_t b_is_nu = tb_new_label(c), a_is_nu = tb_new_label(c);
-            size_t hdda_off = 0; uint8_t hdda_mask = 0;
-            { hdda_off = tjit_bf_layout()->obj_htmldda_off; hdda_mask = tjit_bf_layout()->obj_htmldda_mask; }
+            size_t hdda_off = 0;
+            uint8_t hdda_mask = 0;
+            {
+                hdda_off = tjit_bf_layout()->obj_htmldda_off;
+                hdda_mask = tjit_bf_layout()->obj_htmldda_mask;
+            }
             x_cmp32_ri(c, X_R8, JS_TAG_NULL);
             x_jcc(c, X_CC_E, b_is_nu);
             x_cmp32_ri(c, X_R8, JS_TAG_UNDEFINED);
@@ -2839,8 +3325,10 @@ static void tjit_emit_cmp_core_shared(TJitBuf *c, int op, int is_val_mode)
         tb_bind(c, same_tag_lbl);
         {
             /* AG3: Hot-first same-tag dispatch: STRING -> OBJECT -> UNDEFINED/NULL -> FLOAT64 -> BOOL -> SYMBOL */
-            int32_t chk_ptr = tb_new_label(c), ptr_eq_chk = tb_new_label(c), ptr_diff = tb_new_label(c);
-            int32_t always_eq = tb_new_label(c), chk_str = tb_new_label(c), do_stk_eq = tb_new_label(c);
+            int32_t chk_ptr = tb_new_label(c), ptr_eq_chk = tb_new_label(c),
+                    ptr_diff = tb_new_label(c);
+            int32_t always_eq = tb_new_label(c), chk_str = tb_new_label(c),
+                    do_stk_eq = tb_new_label(c);
             x_cmp32_ri(c, X_RDX, JS_TAG_STRING);
             x_jcc(c, X_CC_E, do_stk_eq);
             x_cmp32_ri(c, X_RDX, JS_TAG_OBJECT);
@@ -2925,7 +3413,7 @@ static void tjit_emit_cmp_core_shared(TJitBuf *c, int op, int is_val_mode)
                     x_cmp32_mi(c, X_RCX, TJIT_RC_OFF, 1);
                     x_jcc(c, X_CC_LE, slow_lbl);
 
-                    x_mov32_rm(c, X_R9,  X_RAX, 0);
+                    x_mov32_rm(c, X_R9, X_RAX, 0);
                     x_mov32_rm(c, X_R10, X_RCX, 0);
                     x_mov32_rr(c, X_R11, X_R9);
                     x_xor32_rr(c, X_R11, X_R10);
@@ -3003,9 +3491,13 @@ static void tjit_emit_cmp_core_shared(TJitBuf *c, int op, int is_val_mode)
     }
     if (op == OP_lt || op == OP_lte || op == OP_gt || op == OP_gte) {
         int cc = tc_cmp_to_x86_cc(op);
-        int ucc = (op == OP_lt) ? X_CC_B : (op == OP_lte) ? X_CC_BE : (op == OP_gt) ? X_CC_A : X_CC_AE;
+        int ucc = (op == OP_lt)    ? X_CC_B
+                  : (op == OP_lte) ? X_CC_BE
+                  : (op == OP_gt)  ? X_CC_A
+                                   : X_CC_AE;
         int32_t not_str_rel = tb_new_label(c);
-        int32_t not_bi_fc = tb_new_label(c), bi_lhs_fc = tb_new_label(c), sbi_bi_fc = tb_new_label(c);
+        int32_t not_bi_fc = tb_new_label(c), bi_lhs_fc = tb_new_label(c),
+                sbi_bi_fc = tb_new_label(c);
 
         /* AG3: Pure-ASM 8-bit JS_STRING_KIND_NORMAL relational (<, <=, >, >=) comparison (lodash-es sortBy/orderBy) */
         x_cmp32_ri(c, X_RDX, JS_TAG_STRING);
@@ -3014,7 +3506,8 @@ static void tjit_emit_cmp_core_shared(TJitBuf *c, int op, int is_val_mode)
         x_jcc(c, X_CC_NE, slow_lbl);
         {
             int32_t srel_diff_ptr = tb_new_label(c), srel_min_ok = tb_new_label(c);
-            int32_t srel_lp8 = tb_new_label(c), srel_lp1_chk = tb_new_label(c), srel_lp1 = tb_new_label(c);
+            int32_t srel_lp8 = tb_new_label(c), srel_lp1_chk = tb_new_label(c),
+                    srel_lp1 = tb_new_label(c);
             int32_t srel_tie = tb_new_label(c), srel_finish = tb_new_label(c);
             x_mov_rm(c, X_RAX, X_R13, -32);
             x_mov_rm(c, X_RCX, X_R13, -16);
@@ -3031,7 +3524,7 @@ static void tjit_emit_cmp_core_shared(TJitBuf *c, int op, int is_val_mode)
             x_jcc(c, X_CC_LE, slow_lbl);
             x_cmp32_mi(c, X_RCX, TJIT_RC_OFF, 1);
             x_jcc(c, X_CC_LE, slow_lbl);
-            x_mov32_rm(c, X_R9,  X_RAX, 0);
+            x_mov32_rm(c, X_R9, X_RAX, 0);
             x_mov32_rm(c, X_R10, X_RCX, 0);
             x_mov32_rr(c, X_R11, X_R9);
             x_or32_rr(c, X_R11, X_R10);
@@ -3070,7 +3563,7 @@ static void tjit_emit_cmp_core_shared(TJitBuf *c, int op, int is_val_mode)
             x_test32_rr(c, X_R11, X_R11);
             x_jcc(c, X_CC_E, srel_tie);
             tb_bind(c, srel_lp1);
-            x_movzx8_rm(c, X_R9,  X_RSI, 0);
+            x_movzx8_rm(c, X_R9, X_RSI, 0);
             x_movzx8_rm(c, X_R10, X_RDI, 0);
             x_cmp32_rr(c, X_R9, X_R10);
             x_jcc(c, X_CC_NE, srel_finish);
@@ -3080,7 +3573,7 @@ static void tjit_emit_cmp_core_shared(TJitBuf *c, int op, int is_val_mode)
             x_jcc(c, X_CC_NE, srel_lp1);
 
             tb_bind(c, srel_tie);
-            x_mov32_rm(c, X_R9,  X_RAX, 0);
+            x_mov32_rm(c, X_R9, X_RAX, 0);
             x_mov32_rm(c, X_R10, X_RCX, 0);
 
             tb_bind(c, srel_finish);
@@ -3173,11 +3666,12 @@ static void tjit_emit_cmp_core_shared(TJitBuf *c, int op, int is_val_mode)
         x_sub64_ri(c, X_R13, 32);
         x_ucomisd(c, 1, 2);
         x_jcc(c, TJIT_CC_FP_NAN, is_neq ? ret_cond_true : ret_cond_false);
-        int fcc = (op == OP_lt)  ? X_CC_B  :
-                  (op == OP_lte) ? X_CC_BE :
-                  (op == OP_gt)  ? X_CC_A  :
-                  (op == OP_gte) ? X_CC_AE :
-                  (op == OP_eq || op == OP_strict_eq) ? X_CC_E : X_CC_NE;
+        int fcc = (op == OP_lt)                         ? X_CC_B
+                  : (op == OP_lte)                      ? X_CC_BE
+                  : (op == OP_gt)                       ? X_CC_A
+                  : (op == OP_gte)                      ? X_CC_AE
+                  : (op == OP_eq || op == OP_strict_eq) ? X_CC_E
+                                                        : X_CC_NE;
         x_jcc(c, fcc, ret_cond_true);
     }
     if (is_val_mode) {
@@ -3254,8 +3748,8 @@ static uint8_t *tjit_ensure_cmp_br_reg_stub(TJitRuntime *jrt, int op)
     int32_t ret_cond_true = tb_new_label(c);
     int32_t ret_cond_false = tb_new_label(c);
     int32_t slow_lbl = tb_new_label(c);
-    int32_t eq_true_lbl  = is_neq ? ret_cond_false : ret_cond_true;
-    int32_t eq_false_lbl = is_neq ? ret_cond_true  : ret_cond_false;
+    int32_t eq_true_lbl = is_neq ? ret_cond_false : ret_cond_true;
+    int32_t eq_false_lbl = is_neq ? ret_cond_true : ret_cond_false;
 
     x_arch_entry(c);
     if (op == OP_eq || op == OP_neq || op == OP_strict_eq || op == OP_strict_neq) {
@@ -3312,7 +3806,8 @@ static uint8_t *tjit_ensure_cmp_br_reg_stub(TJitRuntime *jrt, int op)
 
         tb_bind(c, same_tag_lbl);
         {
-            int32_t chk_val32 = tb_new_label(c), chk_str = tb_new_label(c), do_val32 = tb_new_label(c);
+            int32_t chk_val32 = tb_new_label(c), chk_str = tb_new_label(c),
+                    do_val32 = tb_new_label(c);
             x_cmp32_ri(c, X_RDX, JS_TAG_OBJECT);
             x_jcc(c, X_CC_E, chk_val32);
             x_cmp32_ri(c, X_RDX, JS_TAG_SYMBOL);
@@ -3344,21 +3839,25 @@ static uint8_t *tjit_ensure_cmp_br_reg_stub(TJitRuntime *jrt, int op)
             x_jcc(c, X_CC_NE, try_num_cmp);
             {
                 JSString ds_atm, ds_atv, d_km, d_kn;
-                memset(&ds_atm, 0, sizeof(ds_atm)); ds_atm.atom_type = 3;
-                memset(&ds_atv, 0, sizeof(ds_atv)); ds_atv.atom_type = JS_ATOM_TYPE_STRING;
-                memset(&d_km,   0, sizeof(d_km));   d_km.kind = 3;
-                memset(&d_kn,   0, sizeof(d_kn));   d_kn.kind = JS_STRING_KIND_NORMAL;
+                memset(&ds_atm, 0, sizeof(ds_atm));
+                ds_atm.atom_type = 3;
+                memset(&ds_atv, 0, sizeof(ds_atv));
+                ds_atv.atom_type = JS_ATOM_TYPE_STRING;
+                memset(&d_km, 0, sizeof(d_km));
+                d_km.kind = 3;
+                memset(&d_kn, 0, sizeof(d_kn));
+                d_kn.kind = JS_STRING_KIND_NORMAL;
                 uint32_t at_m = 0, at_v = 0, km_m = 0, kn_v = 0;
                 memcpy(&at_m, (const uint8_t *)&ds_atm + 4, 4);
                 memcpy(&at_v, (const uint8_t *)&ds_atv + 4, 4);
-                memcpy(&km_m, (const uint8_t *)&d_km   + 4, 4);
-                memcpy(&kn_v, (const uint8_t *)&d_kn   + 4, 4);
+                memcpy(&km_m, (const uint8_t *)&d_km + 4, 4);
+                memcpy(&kn_v, (const uint8_t *)&d_kn + 4, 4);
 
                 int32_t s_bytes = tb_new_label(c), s_lp8 = tb_new_label(c);
                 int32_t s_lp1_chk = tb_new_label(c), s_lp1 = tb_new_label(c);
                 x_cmp64_rr(c, X_RAX, X_RCX);
                 x_jcc(c, X_CC_E, eq_true_lbl);
-                x_mov32_rm(c, X_R9,  X_RAX, 0);
+                x_mov32_rm(c, X_R9, X_RAX, 0);
                 x_mov32_rm(c, X_R10, X_RCX, 0);
                 x_mov32_rr(c, X_R11, X_R9);
                 x_xor32_rr(c, X_R11, X_R10);
@@ -3457,11 +3956,12 @@ static uint8_t *tjit_ensure_cmp_br_reg_stub(TJitRuntime *jrt, int op)
 
         x_ucomisd(c, 1, 2);
         x_jcc(c, TJIT_CC_FP_NAN, is_neq ? ret_cond_true : ret_cond_false);
-        int fcc = (op == OP_lt)  ? X_CC_B  :
-                  (op == OP_lte) ? X_CC_BE :
-                  (op == OP_gt)  ? X_CC_A  :
-                  (op == OP_gte) ? X_CC_AE :
-                  (op == OP_eq || op == OP_strict_eq) ? X_CC_E : X_CC_NE;
+        int fcc = (op == OP_lt)                         ? X_CC_B
+                  : (op == OP_lte)                      ? X_CC_BE
+                  : (op == OP_gt)                       ? X_CC_A
+                  : (op == OP_gte)                      ? X_CC_AE
+                  : (op == OP_eq || op == OP_strict_eq) ? X_CC_E
+                                                        : X_CC_NE;
         x_jcc(c, fcc, ret_cond_true);
     }
     tb_bind(c, ret_cond_false);
@@ -3582,8 +4082,8 @@ static uint8_t *tjit_ensure_get_el_tail_stub(TJitRuntime *jrt, int is_el2)
     if (*slot)
         return *slot;
     uint8_t *str_st = tjit_ensure_str_idx_stub(jrt);
-    uint8_t *sk_st  = is_el2 ? NULL : tjit_ensure_str_key_stub(jrt);
-    uint8_t *mg_st  = tjit_ensure_mega_get_stub(jrt);
+    uint8_t *sk_st = is_el2 ? NULL : tjit_ensure_str_key_stub(jrt);
+    uint8_t *mg_st = tjit_ensure_mega_get_stub(jrt);
     uint8_t *ta_get = tjit_ensure_ta_get_stub(jrt);
     if (!str_st || (!is_el2 && !sk_st) || !mg_st || !ta_get)
         return NULL;
@@ -3591,12 +4091,12 @@ static uint8_t *tjit_ensure_get_el_tail_stub(TJitRuntime *jrt, int is_el2)
     TJitBuf buf;
     tb_init(&buf);
     TJitBuf *c = &buf;
-    int32_t try_str_key  = tb_new_label(c);
-    int32_t try_str_el   = tb_new_label(c);
-    int32_t try_i32      = tb_new_label(c);
-    int32_t try_ta_ext   = tb_new_label(c);
+    int32_t try_str_key = tb_new_label(c);
+    int32_t try_str_el = tb_new_label(c);
+    int32_t try_i32 = tb_new_label(c);
+    int32_t try_ta_ext = tb_new_label(c);
     int32_t try_dict_int = tb_new_label(c);
-    int32_t miss_lbl     = tb_new_label(c);
+    int32_t miss_lbl = tb_new_label(c);
 
     x_arch_entry(c);
     x_cmp32_mi(c, X_R13, -8, JS_TAG_INT);
@@ -3793,14 +4293,18 @@ static uint8_t *tjit_ensure_get_el_tail_stub(TJitRuntime *jrt, int is_el2)
         /* AC3: Pure-ASM OP_get_array_el2 fast path for bracket method calls `visitor[node.type](...)` & `x[Symbol.iterator]()`!
          * Note: OP_get_array_el2 keeps [R13-32] = obj intact on stack and replaces [R13-16] = prop with method! */
         JSString ds_mask, ds_str, ds_sym, ds_gsym;
-        memset(&ds_mask, 0, sizeof(ds_mask)); ds_mask.atom_type = 3;
-        memset(&ds_str,  0, sizeof(ds_str));  ds_str.atom_type  = JS_ATOM_TYPE_STRING;
-        memset(&ds_sym,  0, sizeof(ds_sym));  ds_sym.atom_type  = JS_ATOM_TYPE_SYMBOL;
-        memset(&ds_gsym, 0, sizeof(ds_gsym)); ds_gsym.atom_type = JS_ATOM_TYPE_GLOBAL_SYMBOL;
+        memset(&ds_mask, 0, sizeof(ds_mask));
+        ds_mask.atom_type = 3;
+        memset(&ds_str, 0, sizeof(ds_str));
+        ds_str.atom_type = JS_ATOM_TYPE_STRING;
+        memset(&ds_sym, 0, sizeof(ds_sym));
+        ds_sym.atom_type = JS_ATOM_TYPE_SYMBOL;
+        memset(&ds_gsym, 0, sizeof(ds_gsym));
+        ds_gsym.atom_type = JS_ATOM_TYPE_GLOBAL_SYMBOL;
         uint32_t at_mask = 0, str_at_val = 0, sym_at_val = 0, gsym_at_val = 0;
-        memcpy(&at_mask,     (const uint8_t *)&ds_mask + 4, 4);
-        memcpy(&str_at_val,  (const uint8_t *)&ds_str  + 4, 4);
-        memcpy(&sym_at_val,  (const uint8_t *)&ds_sym  + 4, 4);
+        memcpy(&at_mask, (const uint8_t *)&ds_mask + 4, 4);
+        memcpy(&str_at_val, (const uint8_t *)&ds_str + 4, 4);
+        memcpy(&sym_at_val, (const uint8_t *)&ds_sym + 4, 4);
         memcpy(&gsym_at_val, (const uint8_t *)&ds_gsym + 4, 4);
         TJitIStrPropEntry *icache = tjit_ensure_istr_cache(jrt);
         size_t exo_o = tjit_bf_layout()->obj_exotic_off;
@@ -3831,8 +4335,10 @@ static uint8_t *tjit_ensure_get_el_tail_stub(TJitRuntime *jrt, int is_el2)
             int32_t el2_have_at = tb_new_label(c), el2_unset = tb_new_label(c);
             x_test8_mi(c, X_R8, (int32_t)exo_o, exo_m);
             x_jcc(c, X_CC_NE, el2_chk_dig);
-            x_mov_rr(c, X_RCX, X_R10); x_shr64_ri(c, X_RCX, 5);
-            x_mov_rr(c, X_RDX, X_RSI); x_shr64_ri(c, X_RDX, 4);
+            x_mov_rr(c, X_RCX, X_R10);
+            x_shr64_ri(c, X_RCX, 5);
+            x_mov_rr(c, X_RDX, X_RSI);
+            x_shr64_ri(c, X_RDX, 4);
             x_xor32_rr(c, X_RCX, X_RDX);
             x_and32_ri(c, X_RCX, (int32_t)(TJIT_ISTR_CACHE_SIZE - 1u));
             x_shl64_ri(c, X_RCX, 5);
@@ -3859,7 +4365,8 @@ static uint8_t *tjit_ensure_get_el_tail_stub(TJitRuntime *jrt, int is_el2)
             x_mov32_rm(c, X_RCX, X_R10, offsetof(JSShape, prop_hash_mask));
             x_cmp32_rm(c, X_RCX, X_RDI, offsetof(TJitIStrPropEntry, hash_mask));
             x_jcc(c, X_CC_NE, el2_have_at);
-            x_add64_rr(c, X_RCX, X_RDX); x_add64_rr(c, X_RCX, X_RDX);
+            x_add64_rr(c, X_RCX, X_RDX);
+            x_add64_rr(c, X_RCX, X_RDX);
             x_add64_ri(c, X_RCX, ht_off4_p1);
             x_shl64_ri(c, X_RCX, 2);
             x_add64_rr(c, X_RCX, X_R10);
@@ -3964,8 +4471,10 @@ static uint8_t *tjit_ensure_get_el_tail_stub(TJitRuntime *jrt, int is_el2)
             x_jmp(c, sk_fill);
             tb_bind(c, el2_Own);
             x_mov_rm(c, X_R10, X_R8, offsetof(JSObject, shape));
-            x_mov_rr(c, X_RCX, X_R10); x_shr64_ri(c, X_RCX, 5);
-            x_mov_rr(c, X_R11, X_RSI); x_shr64_ri(c, X_R11, 4);
+            x_mov_rr(c, X_RCX, X_R10);
+            x_shr64_ri(c, X_RCX, 5);
+            x_mov_rr(c, X_R11, X_RSI);
+            x_shr64_ri(c, X_R11, 4);
             x_xor32_rr(c, X_RCX, X_R11);
             x_and32_ri(c, X_RCX, (int32_t)(TJIT_ISTR_CACHE_SIZE - 1u));
             x_shl64_ri(c, X_RCX, 5);
@@ -3995,7 +4504,8 @@ static uint8_t *tjit_ensure_get_el_tail_stub(TJitRuntime *jrt, int is_el2)
         tb_free(&buf);
         return NULL;
     }
-    uint8_t *rx = tjit_arena_publish_stub(jrt, &buf, is_el2 ? "get_el2_tail_stub" : "get_el_tail_stub");
+    uint8_t *rx =
+        tjit_arena_publish_stub(jrt, &buf, is_el2 ? "get_el2_tail_stub" : "get_el_tail_stub");
     tb_free(&buf);
     *slot = rx;
     return rx;
@@ -4018,14 +4528,17 @@ static uint8_t *tjit_ensure_put_el_tail_stub(TJitRuntime *jrt)
     TJitBuf buf;
     tb_init(&buf);
     TJitBuf *c = &buf;
-    int32_t put_i32    = tb_new_label(c);
+    int32_t put_i32 = tb_new_label(c);
     int32_t try_ta_put = tb_new_label(c);
-    int32_t miss_lbl   = tb_new_label(c);
+    int32_t miss_lbl = tb_new_label(c);
 
     int32_t try_append = tb_new_label(c);
-    size_t fa_off  = tjit_bf_layout()->obj_fast_arr_off; uint8_t fa_mask  = tjit_bf_layout()->obj_fast_arr_mask;
-    size_t ext_off = tjit_bf_layout()->obj_ext_off;      uint8_t ext_mask = tjit_bf_layout()->obj_ext_mask;
-    size_t sap_off = tjit_bf_layout()->ctx_sap_off;      uint8_t sap_mask = tjit_bf_layout()->ctx_sap_mask;
+    size_t fa_off = tjit_bf_layout()->obj_fast_arr_off;
+    uint8_t fa_mask = tjit_bf_layout()->obj_fast_arr_mask;
+    size_t ext_off = tjit_bf_layout()->obj_ext_off;
+    uint8_t ext_mask = tjit_bf_layout()->obj_ext_mask;
+    size_t sap_off = tjit_bf_layout()->ctx_sap_off;
+    uint8_t sap_mask = tjit_bf_layout()->ctx_sap_mask;
 
     int32_t try_non_int_put = tb_new_label(c), grow_app_lbl = tb_new_label(c);
     int32_t chk_dict_put = tb_new_label(c);
@@ -4280,7 +4793,6 @@ static uint8_t *tjit_ensure_get_len_tail_stub(TJitRuntime *jrt)
     return rx;
 }
 
-
 static inline int tc_scan_objlit(const uint8_t *bc, uint32_t bc_len, const uint8_t *boundaries,
                                  uint32_t obj_pos, TJitObjLitPlan *out)
 {
@@ -4418,8 +4930,11 @@ static uint8_t *tjit_ensure_arr_pop_push_fast_stub(TJitRuntime *jrt, int is_push
     const TJitBitfieldLayout *_bf = tjit_bf_layout();
     size_t fa_o = _bf->obj_fast_arr_off, ex_o = _bf->obj_ext_off, sap_o = _bf->ctx_sap_off;
     uint8_t fa_m = _bf->obj_fast_arr_mask, ex_m = _bf->obj_ext_mask, sap_m = _bf->ctx_sap_mask;
-    JSShapeProperty dp; memset(&dp, 0, sizeof(dp)); dp.flags = JS_PROP_WRITABLE;
-    uint32_t wr_mask = 0; memcpy(&wr_mask, &dp, 4);
+    JSShapeProperty dp;
+    memset(&dp, 0, sizeof(dp));
+    dp.flags = JS_PROP_WRITABLE;
+    uint32_t wr_mask = 0;
+    memcpy(&wr_mask, &dp, 4);
 
     x_arch_entry(c);
     if (is_push) {
@@ -4455,25 +4970,30 @@ static uint8_t *tjit_ensure_arr_pop_push_fast_stub(TJitRuntime *jrt, int is_push
     x_mov_rm(c, X_RDX, X_RSI, offsetof(JSObject, shape));
     x_cmp64_mr(c, X_R11, offsetof(TJitRuntime, ap_fast_sh), X_RDX);
     x_jcc(c, X_CC_NE, miss_lbl);
-    x_mov32_rm(c, X_RDI, X_R11, is_push ? (int32_t)offsetof(TJitRuntime, ap_push_prs_off)
-                                        : (int32_t)offsetof(TJitRuntime, ap_pop_prs_off));
+    x_mov32_rm(c, X_RDI, X_R11,
+               is_push ? (int32_t)offsetof(TJitRuntime, ap_push_prs_off)
+                       : (int32_t)offsetof(TJitRuntime, ap_pop_prs_off));
     x_add64_rr(c, X_RDX, X_RDI);
-    x_mov32_rm(c, X_RAX, X_R11, is_push ? (int32_t)offsetof(TJitRuntime, ap_push_atom)
-                                        : (int32_t)offsetof(TJitRuntime, ap_pop_atom));
+    x_mov32_rm(c, X_RAX, X_R11,
+               is_push ? (int32_t)offsetof(TJitRuntime, ap_push_atom)
+                       : (int32_t)offsetof(TJitRuntime, ap_pop_atom));
     x_cmp32_rm(c, X_RAX, X_RDX, 4);
     x_jcc(c, X_CC_NE, miss_lbl);
     x_test32_mi(c, X_RDX, 0, (int32_t)((uint32_t)JS_PROP_TMASK << 26));
     x_jcc(c, X_CC_NE, miss_lbl);
-    x_mov32_rm(c, X_RDI, X_R11, is_push ? (int32_t)offsetof(TJitRuntime, ap_push_slot)
-                                        : (int32_t)offsetof(TJitRuntime, ap_pop_slot));
+    x_mov32_rm(c, X_RDI, X_R11,
+               is_push ? (int32_t)offsetof(TJitRuntime, ap_push_slot)
+                       : (int32_t)offsetof(TJitRuntime, ap_pop_slot));
     x_shl64_ri(c, X_RDI, 4);
     x_mov_rm(c, X_RSI, X_RSI, offsetof(JSObject, prop));
     x_add64_rr(c, X_RSI, X_RDI);
     x_cmp32_mi(c, X_RSI, 8, JS_TAG_OBJECT);
     x_jcc(c, X_CC_NE, miss_lbl);
     x_mov_rm(c, X_RDX, X_RSI, 0);
-    x_cmp64_mr(c, X_R11, is_push ? (int32_t)offsetof(TJitRuntime, ap_push_fn)
-                                 : (int32_t)offsetof(TJitRuntime, ap_pop_fn), X_RDX);
+    x_cmp64_mr(c, X_R11,
+               is_push ? (int32_t)offsetof(TJitRuntime, ap_push_fn)
+                       : (int32_t)offsetof(TJitRuntime, ap_pop_fn),
+               X_RDX);
     x_jcc(c, X_CC_NE, miss_lbl);
 
     /* 3. Verify prop[0] int32 length == u.array.count and execute in-place pop / push1 */
@@ -4554,7 +5074,8 @@ static uint8_t *tjit_ensure_arr_pop_push_fast_stub(TJitRuntime *jrt, int is_push
         tb_free(&sb);
         return NULL;
     }
-    uint8_t *rx = tjit_arena_publish_stub(jrt, &sb, is_push ? "arr_push1_fast_stub" : "arr_pop_fast_stub");
+    uint8_t *rx =
+        tjit_arena_publish_stub(jrt, &sb, is_push ? "arr_push1_fast_stub" : "arr_pop_fast_stub");
     tb_free(&sb);
     if (is_push)
         jrt->arr_push1_fast_stub = rx;
@@ -4563,7 +5084,8 @@ static uint8_t *tjit_ensure_arr_pop_push_fast_stub(TJitRuntime *jrt, int is_push
     return rx;
 }
 
-static uint8_t *tc_try_prepare_arr_pop_push_stub(JSContext *ctx, TJitRuntime *jrt, uint32_t atom, int is_push)
+static uint8_t *tc_try_prepare_arr_pop_push_stub(JSContext *ctx, TJitRuntime *jrt, uint32_t atom,
+                                                 int is_push)
 {
     if (!tjit_prepare_arr_pop_push_meta(ctx, jrt, atom, is_push))
         return NULL;
@@ -4594,8 +5116,8 @@ static uint8_t *tc_try_prepare_cca_stub(JSContext *ctx, TJitRuntime *jrt, uint32
     return tjit_ensure_cca_fast_stub(jrt);
 }
 
-static void tc_emit_str_proto_guard_load(TJitBuf *c, const TJitStrProtoInfo *sp_info,
-                                         uint32_t atom, int32_t fail_lbl)
+static void tc_emit_str_proto_guard_load(TJitBuf *c, const TJitStrProtoInfo *sp_info, uint32_t atom,
+                                         int32_t fail_lbl)
 {
     x_mov_ri64(c, X_R9, (uint64_t)(uintptr_t)sp_info->sproto);
     x_mov_rm(c, X_R10, X_R9, offsetof(JSObject, shape));
@@ -4610,10 +5132,11 @@ static void tc_emit_str_proto_guard_load(TJitBuf *c, const TJitStrProtoInfo *sp_
     x_test32_rr(c, X_RAX, X_RAX);
     x_jcc(c, X_CC_NE, fail_lbl);
     x_mov_rm(c, X_R9, X_R9, offsetof(JSObject, prop));
-    x_load_jsval(c, X_RAX, X_RDX, X_R9, sp_info->slot * (int32_t)sizeof(JSProperty) + (int32_t)offsetof(JSProperty, u.value));
+    x_load_jsval(c, X_RAX, X_RDX, X_R9,
+                 sp_info->slot * (int32_t)sizeof(JSProperty) +
+                     (int32_t)offsetof(JSProperty, u.value));
     x_dup_if_ref(c, X_RAX, X_RDX, TJIT_RC_OFF);
 }
-
 
 #ifdef QJS_PROPERTY_IC
 /* G4-3: Unified Inline Property-IC Get Fast Path:
@@ -4622,19 +5145,24 @@ static void tc_emit_str_proto_guard_load(TJitBuf *c, const TJitStrProtoInfo *sp_
  * Inputs: R8 = receiver (JSObject*), R10 = receiver->shape, R12 = ctx.
  * Outputs at finish_lbl: RAX:RDX = dup'd JSValue (R8 preserved!). */
 static void tc_emit_pic_get_fast_ex(TJitBuf *c, JSContext *ctx, TJitRuntime *jrt,
-                                    JSPropertyICSite *site, uint32_t atom,
-                                    const uint8_t *after_pc, int is_f2,
-                                    int32_t finish_lbl, int32_t miss_lbl, int32_t exc_lbl,
-                                    uint8_t *pm_stub, uint8_t spill_xmm3_kind, int32_t miss_spilled_lbl)
+                                    JSPropertyICSite *site, uint32_t atom, const uint8_t *after_pc,
+                                    int is_f2, int32_t finish_lbl, int32_t miss_lbl,
+                                    int32_t exc_lbl, uint8_t *pm_stub, uint8_t spill_xmm3_kind,
+                                    int32_t miss_spilled_lbl)
 {
     int compact_cold = (is_f2 & 2) != 0;
-    int t1_hmega_ok  = (is_f2 & 16) != 0;
+    int t1_hmega_ok = (is_f2 & 16) != 0;
     is_f2 &= 1;
     int32_t poly_lbl = tb_new_label(c);
-    size_t exo_off = 0; uint8_t exo_mask = 0;
-    { const TJitBitfieldLayout *_bf = tjit_bf_layout(); exo_off = _bf->obj_exotic_off; exo_mask = _bf->obj_exotic_mask; }
-    int warmed_own   = (site->count >= 1 && !site->megamorphic && site->primary.shape &&
-                        site->primary.kind == JS_IC_OWN && site->primary.slot <= 4096u);
+    size_t exo_off = 0;
+    uint8_t exo_mask = 0;
+    {
+        const TJitBitfieldLayout *_bf = tjit_bf_layout();
+        exo_off = _bf->obj_exotic_off;
+        exo_mask = _bf->obj_exotic_mask;
+    }
+    int warmed_own = (site->count >= 1 && !site->megamorphic && site->primary.shape &&
+                      site->primary.kind == JS_IC_OWN && site->primary.slot <= 4096u);
     int warmed_proto = (site->count >= 1 && !site->megamorphic && site->primary.shape &&
                         site->primary.kind == JS_IC_PROTO && site->primary.slot <= 4096u);
     int warmed_unset = (site->count >= 1 && !site->megamorphic && site->primary.shape &&
@@ -4643,16 +5171,19 @@ static void tc_emit_pic_get_fast_ex(TJitBuf *c, JSContext *ctx, TJitRuntime *jrt
                                       ((site->primary.shape && site->primary.kind == JS_IC_PROTO) ||
                                        (is_f2 && site->count == 0)));
     int raw_nsec = (!site->megamorphic && site->count >= 2 && site->secondary != NULL)
-                       ? (int)(site->count - 1) : 0;
+                       ? (int)(site->count - 1)
+                       : 0;
     int nsec = 0;
     int allow_arr_exo = 0;
     if (!__JS_AtomIsTaggedInt((JSAtom)atom)) {
-        JSObject *ap_obj = (ctx->class_proto && JS_VALUE_GET_TAG(ctx->class_proto[JS_CLASS_ARRAY]) == JS_TAG_OBJECT)
-                               ? JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_ARRAY]) : NULL;
+        JSObject *ap_obj = (ctx->class_proto &&
+                            JS_VALUE_GET_TAG(ctx->class_proto[JS_CLASS_ARRAY]) == JS_TAG_OBJECT)
+                               ? JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_ARRAY])
+                               : NULL;
         if (ap_obj && site->count >= 1 && !site->megamorphic) {
-            if (site->primary.shape && (site->primary.shape == ctx->array_shape ||
-                                        site->primary.shape->proto == ap_obj ||
-                                        site->primary.holder == ap_obj))
+            if (site->primary.shape &&
+                (site->primary.shape == ctx->array_shape || site->primary.shape->proto == ap_obj ||
+                 site->primary.holder == ap_obj))
                 allow_arr_exo = 1;
             for (int k = 0; k < raw_nsec && !allow_arr_exo; k++) {
                 if (site->secondary[k].shape && (site->secondary[k].shape == ctx->array_shape ||
@@ -4669,7 +5200,8 @@ static void tc_emit_pic_get_fast_ex(TJitBuf *c, JSContext *ctx, TJitRuntime *jrt
     if (raw_nsec > 0 && raw_nsec <= 15 && warmed_own) {
         same_slot_own_all = 1;
         for (int k = 0; k < raw_nsec; k++) {
-            if (site->secondary[k].kind != JS_IC_OWN || site->secondary[k].slot != site->primary.slot) {
+            if (site->secondary[k].kind != JS_IC_OWN ||
+                site->secondary[k].slot != site->primary.slot) {
                 same_slot_own_all = 0;
                 break;
             }
@@ -4703,8 +5235,10 @@ static void tc_emit_pic_get_fast_ex(TJitBuf *c, JSContext *ctx, TJitRuntime *jrt
     /* P3 + U61-2: Compact ~56B shape-independent O(1) inline homomorphic own-slot load for Tier-2 5..16-way & megamorphic sites!
      * Replaces 180..450B linear 5..15-way secondary shape unrolls AND eliminates L3 mega_cache calls on AST .type/.kind! */
     int hmega_hint = (site->megamorphic && (compact_cold || t1_hmega_ok))
-                         ? tjit_ic_has_homo_mega(site, JS_IC_OWN) : 0;
-    if ((hmega_hint > 0) || (!site->megamorphic && same_slot_own_all && raw_nsec >= 4 && site->primary.slot < 254u)) {
+                         ? tjit_ic_has_homo_mega(site, JS_IC_OWN)
+                         : 0;
+    if ((hmega_hint > 0) ||
+        (!site->megamorphic && same_slot_own_all && raw_nsec >= 4 && site->primary.slot < 254u)) {
         uint32_t hslot = (hmega_hint > 0) ? (uint32_t)(hmega_hint - 1) : site->primary.slot;
         int32_t homo_miss = tb_new_label(c);
         x_test8_mi(c, X_R8, (int32_t)exo_off, exo_mask);
@@ -4714,7 +5248,8 @@ static void tc_emit_pic_get_fast_ex(TJitBuf *c, JSContext *ctx, TJitRuntime *jrt
         x_mov32_rm(c, X_RDX, X_R10, offsetof(JSShape, prop_hash_mask));
         x_shl64_ri(c, X_RDX, 2);
         x_add64_rr(c, X_RDX, X_R10);
-        x_mov_rm(c, X_RDX, X_RDX, (int32_t)offsetof(JSShape, hash_table) + 4 + (int32_t)(hslot * 8u));
+        x_mov_rm(c, X_RDX, X_RDX,
+                 (int32_t)offsetof(JSShape, hash_table) + 4 + (int32_t)(hslot * 8u));
         x_mov_rr(c, X_RAX, X_RDX);
         x_shr64_ri(c, X_RAX, 32);
         x_cmp32_ri(c, X_RAX, (int32_t)atom);
@@ -4868,7 +5403,8 @@ static void tc_emit_pic_get_fast_ex(TJitBuf *c, JSContext *ctx, TJitRuntime *jrt
     if (sec_mode == 4) {
         /* Wave-3 Minimorphic Same-Offset OWN: up to 15 secondary ways sharing prim_own_hit_lbl & R11! */
         int32_t sw4[15];
-        for (int k = 0; k < nsec; k++) sw4[k] = tb_new_label(c);
+        for (int k = 0; k < nsec; k++)
+            sw4[k] = tb_new_label(c);
         tb_bind(c, try_sec_lbl);
         x_cmp8_mi(c, X_R11, offsetof(JSPropertyICSite, count), (uint8_t)(nsec + 1));
         x_jcc(c, X_CC_B, poly_lbl);
@@ -4876,7 +5412,9 @@ static void tc_emit_pic_get_fast_ex(TJitBuf *c, JSContext *ctx, TJitRuntime *jrt
         x_test64_rr(c, X_R9, X_R9);
         x_jcc(c, X_CC_E, poly_lbl);
         for (int k = 0; k < nsec; k++) {
-            x_cmp64_mr(c, X_R9, (int32_t)(k * sizeof(JSPropertyICWay) + offsetof(JSPropertyICWay, shape)), X_R10);
+            x_cmp64_mr(c, X_R9,
+                       (int32_t)(k * sizeof(JSPropertyICWay) + offsetof(JSPropertyICWay, shape)),
+                       X_R10);
             x_jcc(c, X_CC_E, sw4[k]);
         }
         x_jmp(c, poly_lbl);
@@ -4906,7 +5444,9 @@ static void tc_emit_pic_get_fast_ex(TJitBuf *c, JSContext *ctx, TJitRuntime *jrt
         if (nsec >= 2) {
             x_cmp32_ri(c, X_RCX, 3);
             x_jcc(c, X_CC_B, poly_lbl);
-            x_cmp64_mr(c, X_R9, (int32_t)(sizeof(JSPropertyICWay) + offsetof(JSPropertyICWay, shape)), X_R10);
+            x_cmp64_mr(c, X_R9,
+                       (int32_t)(sizeof(JSPropertyICWay) + offsetof(JSPropertyICWay, shape)),
+                       X_R10);
             if (nsec == 2) {
                 x_jcc(c, X_CC_NE, poly_lbl);
                 x_add64_ri(c, X_R9, (int32_t)sizeof(JSPropertyICWay));
@@ -4914,7 +5454,10 @@ static void tc_emit_pic_get_fast_ex(TJitBuf *c, JSContext *ctx, TJitRuntime *jrt
                 x_jcc(c, X_CC_E, sw1_lbl);
                 x_cmp32_ri(c, X_RCX, 4);
                 x_jcc(c, X_CC_B, poly_lbl);
-                x_cmp64_mr(c, X_R9, (int32_t)(2 * sizeof(JSPropertyICWay) + offsetof(JSPropertyICWay, shape)), X_R10);
+                x_cmp64_mr(
+                    c, X_R9,
+                    (int32_t)(2 * sizeof(JSPropertyICWay) + offsetof(JSPropertyICWay, shape)),
+                    X_R10);
                 x_jcc(c, X_CC_NE, poly_lbl);
                 x_add64_ri(c, X_R9, (int32_t)sizeof(JSPropertyICWay));
                 tb_bind(c, sw1_lbl);
@@ -5002,13 +5545,12 @@ static void tc_emit_pic_get_fast_ex(TJitBuf *c, JSContext *ctx, TJitRuntime *jrt
 }
 
 static void tc_emit_pic_get_fast(TJitBuf *c, JSContext *ctx, TJitRuntime *jrt,
-                                 JSPropertyICSite *site, uint32_t atom,
-                                 const uint8_t *after_pc, int is_f2,
-                                 int32_t finish_lbl, int32_t miss_lbl, int32_t exc_lbl,
+                                 JSPropertyICSite *site, uint32_t atom, const uint8_t *after_pc,
+                                 int is_f2, int32_t finish_lbl, int32_t miss_lbl, int32_t exc_lbl,
                                  uint8_t *pm_stub)
 {
-    tc_emit_pic_get_fast_ex(c, ctx, jrt, site, atom, after_pc, is_f2,
-                            finish_lbl, miss_lbl, exc_lbl, pm_stub, 0, miss_lbl);
+    tc_emit_pic_get_fast_ex(c, ctx, jrt, site, atom, after_pc, is_f2, finish_lbl, miss_lbl, exc_lbl,
+                            pm_stub, 0, miss_lbl);
 }
 #endif
 
@@ -5042,7 +5584,8 @@ typedef struct TJitInlineSitePlan {
     TJitInlineWay ways[4];
 } TJitInlineSitePlan;
 
-static int tjit_slow_inline_get_field2(TJitState *st, JSFunctionBytecode *cb, uint32_t ip, uint32_t call_sz)
+static int tjit_slow_inline_get_field2(TJitState *st, JSFunctionBytecode *cb, uint32_t ip,
+                                       uint32_t call_sz)
 {
     JSContext *ctx = st->ctx;
     JSValue *sp = st->sp;
@@ -5084,9 +5627,6 @@ static int tjit_slow_inline_call_m1(TJitState *st, uint32_t call_sz)
     return 0;
 }
 
-
-
-
 /* Emit zero-frame inline pooled boilerplate constructor!
  * Stack at entry: [R13 - (argc+2)*16] = func_obj, [R13 - (argc+1)*16] = new_target, [R13 - argc*16 .. R13) = args.
  * On hit: pops (argc+2) slots, pushes new JSObject onto [R13 - (argc+1)*16] (so R13 -= (argc+1)*16) and jumps to done_lbl!
@@ -5098,8 +5638,8 @@ static int tjit_has_inlineable_ctor_ic(const TJitRuntime *jrt, const TJitCode *o
     const TJitCtorCache *cpool = (const TJitCtorCache *)jrt->ctor_pool;
     for (uint32_t ci = 0; ci < old_jc->ctor_ic_cnt; ci++) {
         const TJitCtorCache *cc = &cpool[old_jc->ctor_ic_base + ci];
-        if (cc->bp_state == 1 && !cc->bp_has_ext &&
-            cc->final_cnt >= 1 && cc->final_shapes[0] != NULL &&
+        if (cc->bp_state == 1 && !cc->bp_has_ext && cc->final_cnt >= 1 &&
+            cc->final_shapes[0] != NULL &&
             (cc->bp_complete ||
              (((old_jc->flags & TJIT_FLAG_HAS_LOOP) || old_jc->bytecode_len <= 160u) && cc->bp_cb &&
               cc->bp_cb->byte_code_len <= 112 && !cc->bp_cb->is_derived_class_constructor)))
@@ -5123,8 +5663,7 @@ static inline JSObject *tc_get_str_locale_compare_fn(JSContext *ctx, uint32_t at
         return NULL;
     JSObject *fn = JS_VALUE_GET_OBJ(spr->u.value);
     if (fn->class_id == JS_CLASS_C_FUNCTION &&
-        fn->u.cfunc.c_function.generic == TJIT_CFUNC_LOCALE_COMPARE &&
-        fn->u.cfunc.realm == ctx)
+        fn->u.cfunc.c_function.generic == TJIT_CFUNC_LOCALE_COMPARE && fn->u.cfunc.realm == ctx)
         return fn;
     return NULL;
 }
@@ -5140,7 +5679,10 @@ static uintptr_t tjit_switch_str_slow(JSContext *ctx, const JSValue *sp_top,
     if (tag == JS_TAG_STRING) {
         JSString *str = JS_VALUE_GET_STRING(val);
         if (str->kind == JS_STRING_KIND_NORMAL) {
-            uint32_t h = str->hash ? str->hash : (str->hash = (hash_string(str, JS_ATOM_TYPE_STRING) & JS_ATOM_HASH_MASK));
+            uint32_t h =
+                str->hash
+                    ? str->hash
+                    : (str->hash = (hash_string(str, JS_ATOM_TYPE_STRING) & JS_ATOM_HASH_MASK));
             uint32_t idx = h & mask;
             for (;;) {
                 const uint8_t *bp = htab_raw + ((size_t)idx << 4);
@@ -5149,7 +5691,8 @@ static uintptr_t tjit_switch_str_slow(JSContext *ctx, const JSValue *sp_top,
                 if (!sptr)
                     return 0;
                 JSString *cand = (JSString *)(uintptr_t)sptr;
-                if (cand->hash == h && cand->len == str->len && js_string_memcmp(cand, str, str->len) == 0) {
+                if (cand->hash == h && cand->len == str->len &&
+                    js_string_memcmp(cand, str, str->len) == 0) {
                     int32_t rdisp;
                     memcpy(&rdisp, bp + 8, sizeof(rdisp));
                     return (uintptr_t)(bp + 12 + (intptr_t)rdisp);
@@ -5175,8 +5718,6 @@ static uintptr_t tjit_switch_str_slow(JSContext *ctx, const JSValue *sp_top,
     }
     return 0;
 }
-
-
 
 typedef struct TJitPureArgOp {
     uint8_t kind; /* 0=imm, 1=f64, 2=str_const, 3=this, 4=slot */

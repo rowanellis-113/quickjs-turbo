@@ -8,6 +8,7 @@ and optional runtime GC stress (`QJS_JIT_GC_STRESS=1`) across:
 Enforces zero new or changed failures against `test262_errors.txt` (or 0 errors on `tests.conf`)
 and verifies positive runtime WASM-JIT compilation & execution counts across active layers.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -356,7 +357,9 @@ def main(argv: list[str] | None = None) -> int:
             for ln in all_diffs[:20]:
                 print(f"  DIFF: {ln}", file=sys.stderr)
             for bs in bad_shards[:3]:
-                print(f"  BAD_SHARD {bs['shard']} rc={bs['rc']}: {bs['stderr_tail']}", file=sys.stderr)
+                print(
+                    f"  BAD_SHARD {bs['shard']} rc={bs['rc']}: {bs['stderr_tail']}", file=sys.stderr
+                )
                 for uln in bs["upstream_err"]:
                     print(f"    {uln}", file=sys.stderr)
             return 1

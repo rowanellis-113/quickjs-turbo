@@ -3601,11 +3601,28 @@ static no_inline const uint8_t *lre_scan_atom_run8(REExecContext *s, const uint8
 #if defined(QJS_RJIT_ARCH_OK)
 #include "src/common/jit/rjit.inc"
 #elif defined(QJS_TJIT_ARCH_OK)
-void lre_rjit_invalidate(const uint8_t *bc_buf) { (void)bc_buf; }
+void lre_rjit_invalidate(const uint8_t *bc_buf)
+{
+    (void)bc_buf;
+}
 int lre_rjit_sticky_reject8(const uint8_t *bc_buf, const uint8_t *cbuf, int cindex, int clen)
-{ (void)bc_buf; (void)cbuf; (void)cindex; (void)clen; return 0; }
-__attribute__((visibility("default"))) uint32_t lre_rjit_debug_compiled_count(int cbuf_type) { (void)cbuf_type; return 0; }
-__attribute__((visibility("default"))) uint32_t lre_rjit_debug_zero_bt_count(int cbuf_type) { (void)cbuf_type; return 0; }
+{
+    (void)bc_buf;
+    (void)cbuf;
+    (void)cindex;
+    (void)clen;
+    return 0;
+}
+__attribute__((visibility("default"))) uint32_t lre_rjit_debug_compiled_count(int cbuf_type)
+{
+    (void)cbuf_type;
+    return 0;
+}
+__attribute__((visibility("default"))) uint32_t lre_rjit_debug_zero_bt_count(int cbuf_type)
+{
+    (void)cbuf_type;
+    return 0;
+}
 typedef struct LREZeroBtSession {
     const void *entry_obj;
     const uint8_t *bc_buf;
@@ -3619,40 +3636,143 @@ typedef struct LREZeroBtSession {
 } LREZeroBtSession;
 int lre_rjit_open_zero_bt_session(LREZeroBtSession *sess, const uint8_t *bc_buf,
                                   const uint8_t *cbuf, int clen, int shift)
-{ (void)sess; (void)bc_buf; (void)cbuf; (void)clen; (void)shift; return 0; }
-void lre_rjit_extract_sess_sticky_bm(const LREZeroBtSession *sess,
-                                     uint8_t *out_mode, uint64_t out_bm[4])
-{ (void)sess; *out_mode = 0u; (void)out_bm; }
-int lre_rjit_bind_bt_session(const uint8_t *bc_buf, int shift,
-                             const void **out_entry, uint8_t *out_sticky_mode,
-                             uint64_t out_start_bm[4], uint8_t *out_zbt_flags)
-{ (void)bc_buf; (void)shift; *out_entry = NULL; *out_sticky_mode = 0u; (void)out_start_bm; *out_zbt_flags = 0u; return 0; }
-int lre_rjit_exec_bt_cached(const void *entry_obj, uint8_t **capture,
-                            const uint8_t *cbuf, int cindex, int clen,
-                            int shift, void *opaque)
-{ (void)entry_obj; (void)capture; (void)cbuf; (void)cindex; (void)clen; (void)shift; (void)opaque; return 0; }
-int lre_rjit_step_zero_bt_session(const LREZeroBtSession *sess, uint8_t **capture,
-                                  int cindex, void *opaque)
-{ (void)sess; (void)capture; (void)cindex; (void)opaque; return 0; }
-uint64_t lre_rjit_bc_free_gen(void) { return 0ULL; }
-uint64_t lre_rjit_bc_addr_gen(const uint8_t *bc_buf) { (void)bc_buf; return 0ULL; }
+{
+    (void)sess;
+    (void)bc_buf;
+    (void)cbuf;
+    (void)clen;
+    (void)shift;
+    return 0;
+}
+void lre_rjit_extract_sess_sticky_bm(const LREZeroBtSession *sess, uint8_t *out_mode,
+                                     uint64_t out_bm[4])
+{
+    (void)sess;
+    *out_mode = 0u;
+    (void)out_bm;
+}
+int lre_rjit_bind_bt_session(const uint8_t *bc_buf, int shift, const void **out_entry,
+                             uint8_t *out_sticky_mode, uint64_t out_start_bm[4],
+                             uint8_t *out_zbt_flags)
+{
+    (void)bc_buf;
+    (void)shift;
+    *out_entry = NULL;
+    *out_sticky_mode = 0u;
+    (void)out_start_bm;
+    *out_zbt_flags = 0u;
+    return 0;
+}
+int lre_rjit_exec_bt_cached(const void *entry_obj, uint8_t **capture, const uint8_t *cbuf,
+                            int cindex, int clen, int shift, void *opaque)
+{
+    (void)entry_obj;
+    (void)capture;
+    (void)cbuf;
+    (void)cindex;
+    (void)clen;
+    (void)shift;
+    (void)opaque;
+    return 0;
+}
+int lre_rjit_step_zero_bt_session(const LREZeroBtSession *sess, uint8_t **capture, int cindex,
+                                  void *opaque)
+{
+    (void)sess;
+    (void)capture;
+    (void)cindex;
+    (void)opaque;
+    return 0;
+}
+uint64_t lre_rjit_bc_free_gen(void)
+{
+    return 0ULL;
+}
+uint64_t lre_rjit_bc_addr_gen(const uint8_t *bc_buf)
+{
+    (void)bc_buf;
+    return 0ULL;
+}
 int lre_rjit_entry_still_valid(const void *entry_obj, const uint8_t *bc_buf)
-{ (void)entry_obj; (void)bc_buf; return 0; }
-__attribute__((visibility("default"))) uint32_t lre_rjit_debug_zbt_exec_shape_count(int kind) { (void)kind; return 0; }
+{
+    (void)entry_obj;
+    (void)bc_buf;
+    return 0;
+}
+__attribute__((visibility("default"))) uint32_t lre_rjit_debug_zbt_exec_shape_count(int kind)
+{
+    (void)kind;
+    return 0;
+}
 void lre_rjit_note_zbt_exec_shape_hit(int shift, uint32_t caps_filled, int kind_mask)
-{ (void)shift; (void)caps_filled; (void)kind_mask; }
+{
+    (void)shift;
+    (void)caps_filled;
+    (void)kind_mask;
+}
 int lre_rjit_exec_zero_bt_once(const LREZeroBtSession *sess, const uint8_t *cbuf, int clen,
                                uint8_t **capture, int cindex, void *opaque)
-{ (void)sess; (void)cbuf; (void)clen; (void)capture; (void)cindex; (void)opaque; return 0; }
-__attribute__((visibility("default"))) uint32_t lre_rjit_debug_zbt_test_search_count(int kind) { (void)kind; return 0; }
-void lre_rjit_note_zbt_test_search_hit(int shift, int kind) { (void)shift; (void)kind; }
+{
+    (void)sess;
+    (void)cbuf;
+    (void)clen;
+    (void)capture;
+    (void)cindex;
+    (void)opaque;
+    return 0;
+}
+__attribute__((visibility("default"))) uint32_t lre_rjit_debug_zbt_test_search_count(int kind)
+{
+    (void)kind;
+    return 0;
+}
+void lre_rjit_note_zbt_test_search_hit(int shift, int kind)
+{
+    (void)shift;
+    (void)kind;
+}
 int lre_rjit_exec_zero_bt_scalar(const LREZeroBtSession *sess, const uint8_t *cbuf, int clen,
                                  int cindex, int *out_start, int *out_end, void *opaque)
-{ (void)sess; (void)cbuf; (void)clen; (void)cindex; (void)out_start; (void)out_end; (void)opaque; return 0; }
-typedef struct LREGeneralRjitSession { const void *a; const uint8_t *bc; void *b; const uint8_t *c; int d; uint8_t e, f, g, h; } LREGeneralRjitSession;
-int lre_rjit_open_general_session(LREGeneralRjitSession *gs, const uint8_t *b, const uint8_t *c, int l, int s, void *o) { (void)gs;(void)b;(void)c;(void)l;(void)s;(void)o; return 0; }
-int lre_rjit_step_general_session(LREGeneralRjitSession *gs, uint8_t **cap, int i) { (void)gs;(void)cap;(void)i; return 0; }
-void lre_rjit_close_general_session(LREGeneralRjitSession *gs) { (void)gs; }
+{
+    (void)sess;
+    (void)cbuf;
+    (void)clen;
+    (void)cindex;
+    (void)out_start;
+    (void)out_end;
+    (void)opaque;
+    return 0;
+}
+typedef struct LREGeneralRjitSession {
+    const void *a;
+    const uint8_t *bc;
+    void *b;
+    const uint8_t *c;
+    int d;
+    uint8_t e, f, g, h;
+} LREGeneralRjitSession;
+int lre_rjit_open_general_session(LREGeneralRjitSession *gs, const uint8_t *b, const uint8_t *c,
+                                  int l, int s, void *o)
+{
+    (void)gs;
+    (void)b;
+    (void)c;
+    (void)l;
+    (void)s;
+    (void)o;
+    return 0;
+}
+int lre_rjit_step_general_session(LREGeneralRjitSession *gs, uint8_t **cap, int i)
+{
+    (void)gs;
+    (void)cap;
+    (void)i;
+    return 0;
+}
+void lre_rjit_close_general_session(LREGeneralRjitSession *gs)
+{
+    (void)gs;
+}
 #endif
 
 /* Return 1 if match, 0 if not match or < 0 if error (see LRE_RET_x). cindex is the
@@ -3735,7 +3855,8 @@ static int lre_exec_registers(uint8_t **capture, const uint8_t *bc_buf, const ui
     RJitEntryFn rjit_fn = NULL;
     if (s->cbuf_type == 0) {
         if (prefix != 0) {
-            const uint8_t *body_entry = (filter != NULL || lookahead != NULL) ? entry : (entry + prefix);
+            const uint8_t *body_entry =
+                (filter != NULL || lookahead != NULL) ? entry : (entry + prefix);
             rjit_fn = rjit_lookup8(s, bc_buf, body_entry, 1, filter, lookahead);
             if (rjit_fn) {
                 ret = rjit_invoke_entry(rjit_fn, s, capture, cptr, body_entry, lookahead);
@@ -4087,7 +4208,8 @@ int lre_exec(uint8_t **capture, const uint8_t *bc_buf, const uint8_t *cbuf, int 
 #if defined(QJS_RJIT_ARCH_OK)
     if (likely(cbuf_type == 0)) {
         int rjit_top_ok = 0;
-        int rjit_ret = rjit_try_exec_top8(capture, bc_buf, cbuf, cindex, clen, opaque, &rjit_top_ok);
+        int rjit_ret =
+            rjit_try_exec_top8(capture, bc_buf, cbuf, cindex, clen, opaque, &rjit_top_ok);
         if (likely(rjit_top_ok))
             return rjit_ret;
     }

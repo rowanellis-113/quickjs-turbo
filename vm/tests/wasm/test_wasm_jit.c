@@ -111,11 +111,7 @@ static size_t track_usable_size(const void *ptr)
 }
 
 static const JSMallocFunctions track_mf = {
-    track_calloc,
-    track_malloc,
-    track_free,
-    track_realloc,
-    track_usable_size,
+    track_calloc, track_malloc, track_free, track_realloc, track_usable_size,
 };
 
 static const char *DIFF_SUITE_JS =
@@ -260,8 +256,8 @@ static char *run_suite_in_mode(const char *env_jit, const char *env_layer, Track
     JSContext *ctx = JS_NewContext(rt);
     assert(ctx != NULL);
 
-    JSValue val = JS_Eval(ctx, DIFF_SUITE_JS, strlen(DIFF_SUITE_JS), "<wjit-diff>",
-                          JS_EVAL_TYPE_GLOBAL);
+    JSValue val =
+        JS_Eval(ctx, DIFF_SUITE_JS, strlen(DIFF_SUITE_JS), "<wjit-diff>", JS_EVAL_TYPE_GLOBAL);
     assert(!JS_IsException(val));
     const char *cstr = JS_ToCString(ctx, val);
     assert(cstr != NULL);
@@ -284,15 +280,17 @@ static char *run_suite_in_mode(const char *env_jit, const char *env_layer, Track
         JS_FreeCString(ctx, s2);
         JS_FreeValue(ctx, v2);
 
-        const char *so_js =
-            "function inf(a) { return inf(a + 1) + 1; }\n"
-            "let caught = 0;\n"
-            "try { inf(1); } catch (e) { caught = 1; }\n"
-            "caught;\n";
+        const char *so_js = "function inf(a) { return inf(a + 1) + 1; }\n"
+                            "let caught = 0;\n"
+                            "try { inf(1); } catch (e) { caught = 1; }\n"
+                            "caught;\n";
         JSValue vso = JS_Eval(ctx, so_js, strlen(so_js), "<wjit-so>", JS_EVAL_TYPE_GLOBAL);
         assert(!JS_IsException(vso));
         int32_t c_so = 0;
-        int r_so = JS_ToInt32(ctx, &c_so, vso); assert(r_so == 0 && c_so == 1); (void)r_so; (void)c_so;
+        int r_so = JS_ToInt32(ctx, &c_so, vso);
+        assert(r_so == 0 && c_so == 1);
+        (void)r_so;
+        (void)c_so;
         JS_FreeValue(ctx, vso);
     }
 
@@ -317,7 +315,8 @@ int main(void)
     assert(abi != NULL);
     assert(abi->magic == QJS_WASM_JIT_ABI_MAGIC);
     assert(abi->version == QJS_WASM_JIT_ABI_VERSION);
-    assert(abi->helper_count >= 10u); (void)abi;
+    assert(abi->helper_count >= 10u);
+    (void)abi;
 
     uint32_t stats_before[QJS_WJIT_STAT_COUNT] = {0};
     (void)QJS_WasmJitGetStats(stats_before);
@@ -342,7 +341,8 @@ int main(void)
     } else {
         assert(stats_after[QJS_WJIT_STAT_L1_COMPILED] > stats_before[QJS_WJIT_STAT_L1_COMPILED]);
         if (active_layer == 2u) {
-            assert(stats_after[QJS_WJIT_STAT_L2_COMPILED] > stats_before[QJS_WJIT_STAT_L2_COMPILED]);
+            assert(stats_after[QJS_WJIT_STAT_L2_COMPILED] >
+                   stats_before[QJS_WJIT_STAT_L2_COMPILED]);
             assert(stats_after[QJS_WJIT_STAT_L2_ENTRIES] > stats_before[QJS_WJIT_STAT_L2_ENTRIES]);
         } else {
             assert(stats_after[QJS_WJIT_STAT_L1_ENTRIES] > stats_before[QJS_WJIT_STAT_L1_ENTRIES]);

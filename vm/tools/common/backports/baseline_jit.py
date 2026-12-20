@@ -30,11 +30,13 @@ def core_overlay(text):
     )
 
     # 2. Inject TJIT implementation in place of blank line before JS_CallInternal (0 extra lines)
-    idx_c = text.index("static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,")
+    idx_c = text.index(
+        "static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,"
+    )
     b_idx = text.rfind("\n\n", max(0, idx_c - 600), idx_c)
     if b_idx < 0:
         raise ValueError("No blank line before JS_CallInternal")
-    text = text[:b_idx] + '\n#include "src/common/jit/tjit.inc"\n' + text[b_idx + 2:]
+    text = text[:b_idx] + '\n#include "src/common/jit/tjit.inc"\n' + text[b_idx + 2 :]
 
     # 3. Hook runtime, pool flushes, JSVarRef pool, and fast closure recycle (0 extra lines)
     text = replace_once(
@@ -106,7 +108,9 @@ def core_overlay(text):
     )
 
     # 4. Hook TJIT execution on the exact restart: line inside JS_CallInternal (0 extra lines)
-    idx_call = text.index("static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,")
+    idx_call = text.index(
+        "static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,"
+    )
     restart_anchor = " restart:\n"
     idx_restart = text.index(restart_anchor, idx_call)
     tjit_dispatch = (
@@ -118,7 +122,7 @@ def core_overlay(text):
         " if (!b->tjit_code && b->func_kind == JS_FUNC_NORMAL && b->tjit_hotness != UINT32_MAX && !rt->interrupt_handler && ctx->interrupt_counter > 1531) ctx->interrupt_counter = 1531;"
         " }\n"
     )
-    text = text[:idx_restart] + tjit_dispatch + text[idx_restart + len(restart_anchor):]
+    text = text[:idx_restart] + tjit_dispatch + text[idx_restart + len(restart_anchor) :]
 
     if "static inline void *js_arena_malloc_fast(" in text:
         text = replace_once(
@@ -211,7 +215,7 @@ def core_overlay(text):
         text = replace_once(
             text,
             "        if (unlikely(--ar->n_used_blocks == 0) && unlikely(!rt->fast_pool_ok || s->malloc_limit || ar->free_link.next != ar->free_link.prev)) { list_del(&ar->link); list_del(&ar->free_link); QJS_ASAN_UNPOISON_REGION(ar->blocks, (size_t)ar->n_blocks * bsz); rt->mf.js_free(s->opaque, ar); }\n        return; }",
-            "        if (unlikely(--ar->n_used_blocks == 0) && !js_arena_try_retain_empty(rt, ar, sidx)) { list_del(&ar->link); list_del(&ar->free_link); QJS_ASAN_UNPOISON_REGION(ar->blocks, (size_t)ar->n_blocks * bsz); rt->mf.js_free(s->opaque, ar); }\n        return; } uint8_t _mbi = (uint8_t)(b->block_size_idx - 0xf0u); if (likely(_mbi < 6u)) { size_t _usz = ((size_t)1024u << _mbi) - sizeof(JSMallocBlockHeader), _fsz = _usz + MALLOC_OVERHEAD; if (unlikely(_fsz > s->malloc_size)) { printf(\"js_free_rt: malloc_size underflow: freeing %zu but only %zu tracked\\n\", _fsz, s->malloc_size); abort(); } s->malloc_count--; s->malloc_size -= _fsz; QJS_ASAN_CHECK_NOT_POISONED(b->user_data); if (likely(QJS_MED_POOL_OK(rt) && rt->med_blk_pool_n[_mbi] < 32u)) { QJS_MED_POISON(b->user_data, _usz); rt->med_blk_pool[_mbi][rt->med_blk_pool_n[_mbi]++] = b; } else { rt->mf.js_free(s->opaque, b); } return; }",
+            '        if (unlikely(--ar->n_used_blocks == 0) && !js_arena_try_retain_empty(rt, ar, sidx)) { list_del(&ar->link); list_del(&ar->free_link); QJS_ASAN_UNPOISON_REGION(ar->blocks, (size_t)ar->n_blocks * bsz); rt->mf.js_free(s->opaque, ar); }\n        return; } uint8_t _mbi = (uint8_t)(b->block_size_idx - 0xf0u); if (likely(_mbi < 6u)) { size_t _usz = ((size_t)1024u << _mbi) - sizeof(JSMallocBlockHeader), _fsz = _usz + MALLOC_OVERHEAD; if (unlikely(_fsz > s->malloc_size)) { printf("js_free_rt: malloc_size underflow: freeing %zu but only %zu tracked\\n", _fsz, s->malloc_size); abort(); } s->malloc_count--; s->malloc_size -= _fsz; QJS_ASAN_CHECK_NOT_POISONED(b->user_data); if (likely(QJS_MED_POOL_OK(rt) && rt->med_blk_pool_n[_mbi] < 32u)) { QJS_MED_POISON(b->user_data, _usz); rt->med_blk_pool[_mbi][rt->med_blk_pool_n[_mbi]++] = b; } else { rt->mf.js_free(s->opaque, b); } return; }',
         )
     if "static void *js_arena_realloc(JSRuntime *rt, void *ptr, size_t size)" in text:
         text = replace_once(
@@ -342,7 +346,7 @@ def core_overlay(text):
         "static void qjs_async_direct_reaction_fire(JSContext *ctx, JSPromiseReactionData *rd, JSValueConst value, bool is_reject);\n"
         "static void promise_reaction_data_free(JSRuntime *rt, JSPromiseReactionData *rd) {\n"
         "    if (unlikely(JS_VALUE_GET_TAG(rd->handler) == JS_TAG_UNINITIALIZED)) { qjs_async_direct_reaction_free(rt, rd); return; }",
-        "#include \"src/common/jit/tjit_promise_coro.inc\"\n"
+        '#include "src/common/jit/tjit_promise_coro.inc"\n'
         "static void qjs_async_direct_reaction_free(JSRuntime *rt, JSPromiseReactionData *rd); static void qjs_async_direct_reaction_fire(JSContext *ctx, JSPromiseReactionData *rd, JSValueConst value, bool is_reject);\n"
         "static void promise_reaction_data_free(JSRuntime *rt, JSPromiseReactionData *rd) {\n"
         "    if (tjit_free_coro_reaction(rt, rd)) return; if (unlikely(JS_VALUE_GET_TAG(rd->handler) == JS_TAG_UNINITIALIZED)) { qjs_async_direct_reaction_free(rt, rd); return; }",
@@ -366,7 +370,7 @@ def core_overlay(text):
     text = replace_once(
         text,
         "static JSValue js_json_parse(JSContext *ctx, JSValueConst this_val,\n                             int argc, JSValueConst *argv)\n{\n    JSValue obj;\n    const char *str;\n    size_t len;\n\n    str = JS_ToCStringLen(ctx, &len, argv[0]);",
-        "#include \"src/common/jit/tjit_json_fast.inc\"\nstatic JSValue js_json_parse(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv)\n{\n    JSValue obj;\n    const char *str;\n    size_t len;\n\n    if (!(argc > 1 && JS_IsFunction(ctx, argv[1]))) { int _jp_ok = 0; JSValue _jpr = tjit_fast_json_parse(ctx, argv[0], &_jp_ok); if (_jp_ok) return _jpr; } str = JS_ToCStringLen(ctx, &len, argv[0]);",
+        '#include "src/common/jit/tjit_json_fast.inc"\nstatic JSValue js_json_parse(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv)\n{\n    JSValue obj;\n    const char *str;\n    size_t len;\n\n    if (!(argc > 1 && JS_IsFunction(ctx, argv[1]))) { int _jp_ok = 0; JSValue _jpr = tjit_fast_json_parse(ctx, argv[0], &_jp_ok); if (_jp_ok) return _jpr; } str = JS_ToCStringLen(ctx, &len, argv[0]);',
     )
     text = replace_once(
         text,
@@ -391,15 +395,13 @@ def core_overlay(text):
     )
     text = replace_once(
         text,
-        "    if (JS_IsUndefined(O) || JS_IsNull(O))\n        return JS_ThrowTypeError(ctx, \"cannot convert to object\");\n\n    if (JS_IsObject(regexp)) {",
-        "    if (JS_IsUndefined(O) || JS_IsNull(O))\n        return JS_ThrowTypeError(ctx, \"cannot convert to object\");\n    if (argc >= 1 && unlikely(ctx->rt->tjit_rt != NULL)) { if (atom == JS_ATOM_Symbol_match) { int _zmg_ok = 0; JSValue _zmg = tjit_fast_regexp_match_nonglobal(ctx, O, regexp, 1, &_zmg_ok); if (_zmg_ok) return _zmg; } else if (atom == JS_ATOM_Symbol_search) { int _zsr_ok = 0; JSValue _zsr = tjit_fast_regexp_search(ctx, O, regexp, 1, &_zsr_ok); if (_zsr_ok) return _zsr; } }\n    if (JS_IsObject(regexp)) {",
+        '    if (JS_IsUndefined(O) || JS_IsNull(O))\n        return JS_ThrowTypeError(ctx, "cannot convert to object");\n\n    if (JS_IsObject(regexp)) {',
+        '    if (JS_IsUndefined(O) || JS_IsNull(O))\n        return JS_ThrowTypeError(ctx, "cannot convert to object");\n    if (argc >= 1 && unlikely(ctx->rt->tjit_rt != NULL)) { if (atom == JS_ATOM_Symbol_match) { int _zmg_ok = 0; JSValue _zmg = tjit_fast_regexp_match_nonglobal(ctx, O, regexp, 1, &_zmg_ok); if (_zmg_ok) return _zmg; } else if (atom == JS_ATOM_Symbol_search) { int _zsr_ok = 0; JSValue _zsr = tjit_fast_regexp_search(ctx, O, regexp, 1, &_zsr_ok); if (_zsr_ok) return _zsr; } }\n    if (JS_IsObject(regexp)) {',
     )
     # 9. Embedded JSWeakRefRecord + O(1) weak_pprev unlink & 2-bucket inline_buckets in JSMapState (0 net line delta)
     text = replace_once(
         text,
-        "    JSValue key;\n"
-        "    JSValue value;\n"
-        "} JSMapRecord;",
+        "    JSValue key;\n    JSValue value;\n} JSMapRecord;",
         "    JSValue key;\n"
         "    JSValue value; JSWeakRefRecord weak_rec; struct JSWeakRefRecord **weak_pprev;\n"
         "} JSMapRecord;",
@@ -484,8 +486,7 @@ def core_overlay(text):
     )
     text = replace_once(
         text,
-        "        js_free_rt(rt, s->hash_table);\n"
-        "        js_free_rt(rt, s);",
+        "        js_free_rt(rt, s->hash_table);\n        js_free_rt(rt, s);",
         "        if (s->hash_table != s->inline_buckets) js_free_rt(rt, s->hash_table);\n"
         "        js_free_rt(rt, s);",
     )
@@ -660,16 +661,32 @@ def post_debugger_overlay(text):
     if "qjs_debug_poll_interrupts_at(ctx, sf, dbg_pc_)" in sub_body:
         d1 = "if (unlikely(qjs_debug_poll_interrupts_at(ctx, sf, dbg_pc_)))\n                goto exception;"
         d2 = "if (unlikely(qjs_debug_poll_interrupts_at(ctx, sf, dbg_pc_)))\n                    goto exception;"
-        r1 = "{ int _dp = qjs_debug_poll_interrupts_at(ctx, sf, dbg_pc_); if (unlikely(_dp)) goto exception; " + osr_tail + "\n                if (0) goto exception;"
-        r2 = "{ int _dp = qjs_debug_poll_interrupts_at(ctx, sf, dbg_pc_); if (unlikely(_dp)) goto exception; " + osr_tail + "\n                    if (0) goto exception;"
+        r1 = (
+            "{ int _dp = qjs_debug_poll_interrupts_at(ctx, sf, dbg_pc_); if (unlikely(_dp)) goto exception; "
+            + osr_tail
+            + "\n                if (0) goto exception;"
+        )
+        r2 = (
+            "{ int _dp = qjs_debug_poll_interrupts_at(ctx, sf, dbg_pc_); if (unlikely(_dp)) goto exception; "
+            + osr_tail
+            + "\n                    if (0) goto exception;"
+        )
         if sub_body.count(d1) != 3 or sub_body.count(d2) != 4:
             raise ValueError("JS_CallInternal debug branch interrupt poll anchors changed")
         sub_body = sub_body.replace(d1, r1).replace(d2, r2)
     else:
         p1 = "if (unlikely(js_poll_interrupts(ctx)))\n                goto exception;"
         p2 = "if (unlikely(js_poll_interrupts(ctx)))\n                    goto exception;"
-        r1 = "if (unlikely(--ctx->interrupt_counter <= 0)) { if (__js_poll_interrupts(ctx)) goto exception; " + osr_tail + "\n                if (0) goto exception;"
-        r2 = "if (unlikely(--ctx->interrupt_counter <= 0)) { if (__js_poll_interrupts(ctx)) goto exception; " + osr_tail + "\n                    if (0) goto exception;"
+        r1 = (
+            "if (unlikely(--ctx->interrupt_counter <= 0)) { if (__js_poll_interrupts(ctx)) goto exception; "
+            + osr_tail
+            + "\n                if (0) goto exception;"
+        )
+        r2 = (
+            "if (unlikely(--ctx->interrupt_counter <= 0)) { if (__js_poll_interrupts(ctx)) goto exception; "
+            + osr_tail
+            + "\n                    if (0) goto exception;"
+        )
         if sub_body.count(p1) != 3 or sub_body.count(p2) != 4:
             raise ValueError("JS_CallInternal branch interrupt poll anchors changed")
         sub_body = sub_body.replace(p1, r1).replace(p2, r2)

@@ -33,15 +33,21 @@ elseif(
     BUILD_SHARED_LIBS
     OR QJS_ENABLE_MSAN
     OR QJS_ENABLE_TSAN
-    OR ((QJS_ENABLE_ASAN OR QJS_ENABLE_UBSAN) AND NOT QJS_SANITIZE_NATIVE_VM AND NOT _qjs_san_native_ok)
+    OR ((QJS_ENABLE_ASAN OR QJS_ENABLE_UBSAN)
+        AND NOT QJS_SANITIZE_NATIVE_VM
+        AND NOT _qjs_san_native_ok)
     OR QJS_ENABLE_GC_STRESS
     OR QJS_INTERP_FRAME_DIAGNOSTICS
     OR NOT QJS_BACKPORT_CONTEXT_OOM)
     set(frame_unavailable
         "ANDROID_X86_64 requires static qjs, source overlays, no unqualified sanitizers, GC stress, or old VM diagnostics"
     )
-elseif(_qjs_android_x86_all_flags MATCHES "-mabi=|-mx32|-m32|-fpack-struct|-fshort-enums|FORCE_GC_AT_MALLOC"
-       OR (NOT QJS_SANITIZE_NATIVE_VM AND NOT _qjs_san_native_ok AND _qjs_android_x86_all_flags MATCHES "-fsanitize"))
+elseif(
+    _qjs_android_x86_all_flags MATCHES
+    "-mabi=|-mx32|-m32|-fpack-struct|-fshort-enums|FORCE_GC_AT_MALLOC"
+    OR (NOT QJS_SANITIZE_NATIVE_VM
+        AND NOT _qjs_san_native_ok
+        AND _qjs_android_x86_all_flags MATCHES "-fsanitize"))
     set(frame_unavailable "ANDROID_X86_64 does not admit ABI-altering or sanitizer/fuzz flags")
 elseif(
     _qjs_android_x86_all_flags
@@ -72,7 +78,8 @@ if(NOT frame_unavailable)
     set(_qjs_saved_required_flags "${CMAKE_REQUIRED_FLAGS}")
     set(_qjs_saved_try_compile_type "${CMAKE_TRY_COMPILE_TARGET_TYPE}")
     set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
-    if(_qjs_android_x86_build_type_upper AND DEFINED CMAKE_C_FLAGS_${_qjs_android_x86_build_type_upper})
+    if(_qjs_android_x86_build_type_upper AND DEFINED
+                                             CMAKE_C_FLAGS_${_qjs_android_x86_build_type_upper})
         set(CMAKE_REQUIRED_FLAGS
             "${CMAKE_REQUIRED_FLAGS} ${CMAKE_C_FLAGS_${_qjs_android_x86_build_type_upper}}")
     endif()
@@ -94,11 +101,13 @@ if(NOT frame_unavailable)
         if(NOT QJS_USE_PREGEN_ASM)
             find_package(Python3 3.10 QUIET COMPONENTS Interpreter)
             if(NOT Python3_Interpreter_FOUND)
-                set(frame_unavailable "ANDROID_X86_64 native generation requires Python 3.10 or newer")
+                set(frame_unavailable
+                    "ANDROID_X86_64 native generation requires Python 3.10 or newer")
             endif()
         elseif(NOT EXISTS "${QJS_PREGEN_DIR}/android_x86_64/PREGEN-MANIFEST.json")
             set(frame_unavailable
-                "QJS_USE_PREGEN_ASM=ON requires ${QJS_PREGEN_DIR}/android_x86_64/PREGEN-MANIFEST.json")
+                "QJS_USE_PREGEN_ASM=ON requires ${QJS_PREGEN_DIR}/android_x86_64/PREGEN-MANIFEST.json"
+            )
         endif()
     endif()
 endif()

@@ -236,17 +236,16 @@ static int test_d1_prewarm_attach_detach(bool expect_l2)
     QJSDebugScriptRegistry *reg = QJS_DebugRetainScripts(rt);
     CHECK(reg != NULL, "D1 retain scripts");
 
-    const char *src =
-        "function addStep(a, b) {\n"
-        "  return (a + b) | 0;\n"
-        "}\n"
-        "function computeHot(n) {\n"
-        "  let acc = 0;\n"
-        "  for (let i = 0; i < n; i++) {\n"
-        "    acc = addStep(acc, i);\n"
-        "  }\n"
-        "  return acc + 2;\n"
-        "}\n";
+    const char *src = "function addStep(a, b) {\n"
+                      "  return (a + b) | 0;\n"
+                      "}\n"
+                      "function computeHot(n) {\n"
+                      "  let acc = 0;\n"
+                      "  for (let i = 0; i < n; i++) {\n"
+                      "    acc = addStep(acc, i);\n"
+                      "  }\n"
+                      "  return acc + 2;\n"
+                      "}\n";
     JSValue rv = JS_Eval(ctx, src, strlen(src), "d1_wjit.js", JS_EVAL_TYPE_GLOBAL);
     CHECK(!JS_IsException(rv), "D1 compile");
     JS_FreeValue(ctx, rv);
@@ -368,12 +367,11 @@ static int test_d2_debugger_stmt(bool expect_l2)
     QJSDebugScriptRegistry *reg = QJS_DebugRetainScripts(rt);
     CHECK(reg != NULL, "D2 retain scripts");
 
-    const char *src =
-        "function fnWithDebugger(x) {\n" /* line 1 */
-        "  let y = x + 10;\n"            /* line 2 */
-        "  debugger;\n"                  /* line 3 */
-        "  return y * 2;\n"              /* line 4 */
-        "}\n";
+    const char *src = "function fnWithDebugger(x) {\n" /* line 1 */
+                      "  let y = x + 10;\n"            /* line 2 */
+                      "  debugger;\n"                  /* line 3 */
+                      "  return y * 2;\n"              /* line 4 */
+                      "}\n";
     JSValue rv = JS_Eval(ctx, src, strlen(src), "d2_wjit.js", JS_EVAL_TYPE_GLOBAL);
     CHECK(!JS_IsException(rv), "D2 compile");
     JS_FreeValue(ctx, rv);
@@ -388,10 +386,10 @@ static int test_d2_debugger_stmt(bool expect_l2)
         JS_FreeValue(ctx, r);
     }
     QJS_WasmJitGetStats(s0);
-    CHECK(s0[QJS_WJIT_STAT_L1_COMPILED] >= s_base[QJS_WJIT_STAT_L1_COMPILED] + 1u &&
-              (!expect_l2 ||
-               s0[QJS_WJIT_STAT_L2_COMPILED] >= s_base[QJS_WJIT_STAT_L2_COMPILED] + 1u),
-          "D2 compiled in JIT");
+    CHECK(
+        s0[QJS_WJIT_STAT_L1_COMPILED] >= s_base[QJS_WJIT_STAT_L1_COMPILED] + 1u &&
+            (!expect_l2 || s0[QJS_WJIT_STAT_L2_COMPILED] >= s_base[QJS_WJIT_STAT_L2_COMPILED] + 1u),
+        "D2 compiled in JIT");
 
     D2State st = {0, 0, 0};
     QJSDebugCallbacks cbs;
@@ -516,21 +514,20 @@ static int test_d3_mid_loop_bailout_and_sync(bool expect_l2)
     CHECK(QJS_DebugAttach(rt, ctx, &cbs, &st) == 0, "D3 attach");
     QJS_DebugSetDebugInterpEnabled(rt, 0);
 
-    const char *src =
-        "function childAfterBailout(v) {\n" /* line 1 */
-        "  return v + 1;\n"                 /* line 2 */
-        "}\n"
-        "function hotFloatCmpLoop(lim, arm) {\n"
-        "  let s = 0;\n"
-        "  let i = 0.5;\n"
-        "  while (i < lim) {\n"
-        "    if (i >= lim - 30.0) s = (s + childAfterBailout(i | 0)) | 0;\n"
-        "    else s = (s + ((i | 0) + 1)) | 0;\n"
-        "    i = i + 1.0;\n"
-        "    if (arm && i === 21.5) __reqPause();\n"
-        "  }\n"
-        "  return s;\n"
-        "}\n";
+    const char *src = "function childAfterBailout(v) {\n" /* line 1 */
+                      "  return v + 1;\n"                 /* line 2 */
+                      "}\n"
+                      "function hotFloatCmpLoop(lim, arm) {\n"
+                      "  let s = 0;\n"
+                      "  let i = 0.5;\n"
+                      "  while (i < lim) {\n"
+                      "    if (i >= lim - 30.0) s = (s + childAfterBailout(i | 0)) | 0;\n"
+                      "    else s = (s + ((i | 0) + 1)) | 0;\n"
+                      "    i = i + 1.0;\n"
+                      "    if (arm && i === 21.5) __reqPause();\n"
+                      "  }\n"
+                      "  return s;\n"
+                      "}\n";
     JSValue rv = JS_Eval(ctx, src, strlen(src), "d3_wjit.js", JS_EVAL_TYPE_GLOBAL);
     CHECK(!JS_IsException(rv), "D3 compile");
     JS_FreeValue(ctx, rv);
@@ -546,10 +543,10 @@ static int test_d3_mid_loop_bailout_and_sync(bool expect_l2)
     }
 
     QJS_WasmJitGetStats(s0);
-    CHECK(s0[QJS_WJIT_STAT_L1_COMPILED] >= s_base[QJS_WJIT_STAT_L1_COMPILED] + 2u &&
-              (!expect_l2 ||
-               s0[QJS_WJIT_STAT_L2_COMPILED] >= s_base[QJS_WJIT_STAT_L2_COMPILED] + 2u),
-          "D3 compiled in JIT");
+    CHECK(
+        s0[QJS_WJIT_STAT_L1_COMPILED] >= s_base[QJS_WJIT_STAT_L1_COMPILED] + 2u &&
+            (!expect_l2 || s0[QJS_WJIT_STAT_L2_COMPILED] >= s_base[QJS_WJIT_STAT_L2_COMPILED] + 2u),
+        "D3 compiled in JIT");
 
     g_d3_sig = QJS_DebugAcquireSignal(rt);
     CHECK(g_d3_sig != NULL, "D3 signal");
@@ -564,7 +561,8 @@ static int test_d3_mid_loop_bailout_and_sync(bool expect_l2)
     /* 1..15000 sum = 112507500, plus +10000 mutated via SetFrameVar during mid-loop pause = 112517500! */
     CHECK(got == 112517500,
           "D3 SetFrameVar(s += 10000) preserved across mid-loop JIT bailout (112517500)");
-    CHECK(st.pause_req_hits == 1 && st.outer_i_seen >= 21, "D3 live JIT local i synced before pause");
+    CHECK(st.pause_req_hits == 1 && st.outer_i_seen >= 21,
+          "D3 live JIT local i synced before pause");
     CHECK(st.bp_after_bailout_hits == 30, "D3 dynamic breakpoint hit immediately after bailout");
 
     QJS_DebugReleaseSignal(g_d3_sig);
@@ -626,20 +624,19 @@ static int test_d4_d5_cdp_profiler_and_heapsnapshot(bool expect_l2)
         "{\"id\":2,\"method\":\"Profiler.setSamplingInterval\",\"params\":{\"interval\":100}}");
     CHECK(r && strstr(r, "\"result\""), "D4 setSamplingInterval");
 
-    const char *prof_src =
-        "function hotLeaf(v) {\n"
-        "  let t = 0;\n"
-        "  for (let k = 0; k < 40; k++) t = (t + ((v * k) ^ k)) | 0;\n"
-        "  return t;\n"
-        "}\n"
-        "function midProf(x) {\n"
-        "  return (hotLeaf(x) + hotLeaf(x + 1)) | 0;\n"
-        "}\n"
-        "function outerProf(n) {\n"
-        "  let acc = 0;\n"
-        "  for (let i = 0; i < n; i++) acc = (acc + midProf(i)) | 0;\n"
-        "  return acc;\n"
-        "}\n";
+    const char *prof_src = "function hotLeaf(v) {\n"
+                           "  let t = 0;\n"
+                           "  for (let k = 0; k < 40; k++) t = (t + ((v * k) ^ k)) | 0;\n"
+                           "  return t;\n"
+                           "}\n"
+                           "function midProf(x) {\n"
+                           "  return (hotLeaf(x) + hotLeaf(x + 1)) | 0;\n"
+                           "}\n"
+                           "function outerProf(n) {\n"
+                           "  let acc = 0;\n"
+                           "  for (let i = 0; i < n; i++) acc = (acc + midProf(i)) | 0;\n"
+                           "  return acc;\n"
+                           "}\n";
     JSValue rv = JS_Eval(ctx, prof_src, strlen(prof_src), "d4_prof.js", JS_EVAL_TYPE_GLOBAL);
     CHECK(!JS_IsException(rv), "D4 compile");
     JS_FreeValue(ctx, rv);
@@ -682,18 +679,17 @@ static int test_d4_d5_cdp_profiler_and_heapsnapshot(bool expect_l2)
     r = cdp_call_sync(cdp, &box, 49, "{\"id\":49,\"method\":\"HeapProfiler.enable\"}");
     CHECK(r && strstr(r, "\"result\""), "D5 HeapProfiler.enable");
 
-    const char *d5_src =
-        "function osrOverwriteAndSnap(n) {\n"
-        "  let hold = { tag: 'initial_doomed_obj', arr: [1, 2, 3] };\n"
-        "  let sum = 0;\n"
-        "  for (let i = 0; i < n; i++) {\n"
-        "    hold = { tag: 'live_' + i, idx: i };\n"
-        "    if (i === n - 2) sum += __midSnap();\n"
-        "    sum += hold.idx;\n"
-        "  }\n"
-        "  return sum + ':' + hold.tag;\n"
-        "}\n"
-        "osrOverwriteAndSnap(120);\n";
+    const char *d5_src = "function osrOverwriteAndSnap(n) {\n"
+                         "  let hold = { tag: 'initial_doomed_obj', arr: [1, 2, 3] };\n"
+                         "  let sum = 0;\n"
+                         "  for (let i = 0; i < n; i++) {\n"
+                         "    hold = { tag: 'live_' + i, idx: i };\n"
+                         "    if (i === n - 2) sum += __midSnap();\n"
+                         "    sum += hold.idx;\n"
+                         "  }\n"
+                         "  return sum + ':' + hold.tag;\n"
+                         "}\n"
+                         "osrOverwriteAndSnap(120);\n";
     JSValue d5r = JS_Eval(ctx, d5_src, strlen(d5_src), "d5_heap.js", JS_EVAL_TYPE_GLOBAL);
     CHECK(!JS_IsException(d5r), "D5 osrOverwriteAndSnap");
     JS_FreeValue(ctx, d5r);
@@ -745,8 +741,7 @@ int main(void)
     uint32_t fin_st[QJS_WJIT_STAT_COUNT] = {0};
     QJS_WasmJitGetStats(fin_st);
     printf("WASM_JIT_DEBUG_CDP_PASS layer=%" PRIu32 " l1_comp=%" PRIu32 " l2_comp=%" PRIu32
-           " l1_ent=%" PRIu32 " l2_ent=%" PRIu32 " deopts=%" PRIu32
-           " live_allocs=0 live_bytes=0\n",
+           " l1_ent=%" PRIu32 " l2_ent=%" PRIu32 " deopts=%" PRIu32 " live_allocs=0 live_bytes=0\n",
            fin_st[QJS_WJIT_STAT_ACTIVE_LAYER], fin_st[QJS_WJIT_STAT_L1_COMPILED],
            fin_st[QJS_WJIT_STAT_L2_COMPILED], fin_st[QJS_WJIT_STAT_L1_ENTRIES],
            fin_st[QJS_WJIT_STAT_L2_ENTRIES], fin_st[QJS_WJIT_STAT_DEOPTS]);

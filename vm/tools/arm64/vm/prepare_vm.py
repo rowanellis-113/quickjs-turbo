@@ -620,7 +620,11 @@ _Static_assert(sizeof(double)==8 && FLT_RADIX==2 && DBL_MANT_DIG==53 && DBL_MAX_
         keys.append(("offsets", "JSRuntime.drc_ok"))
         expr.append("offsetof(JSRuntime, drc_ok)")
     bits = actual.catalogue["bits"]
-    text = actual.prelude.replace('#include "src/common/jit/tjit.inc"', "") + "\n#include <stddef.h>\n" + checks
+    text = (
+        actual.prelude.replace('#include "src/common/jit/tjit.inc"', "")
+        + "\n#include <stddef.h>\n"
+        + checks
+    )
     text += (
         '__attribute__((used,section(".qjs.vm.core"),aligned(8))) const uint64_t qjs_core[] = {\n'
     )
@@ -1271,10 +1275,15 @@ _Static_assert(sizeof(double)==8 && FLT_RADIX==2 && DBL_MANT_DIG==53 && DBL_MAX_
             "    return FRAME_SUPPORTED(b) ? b : NULL;",
             1,
         )
-        assert loop.count('              FRAME_SUPPORTED(JS_VALUE_GET_OBJ(callee)->u.func.function_bytecode)))) {') == 1
+        assert (
+            loop.count(
+                "              FRAME_SUPPORTED(JS_VALUE_GET_OBJ(callee)->u.func.function_bytecode)))) {"
+            )
+            == 1
+        )
         loop = loop.replace(
-            '              FRAME_SUPPORTED(JS_VALUE_GET_OBJ(callee)->u.func.function_bytecode)))) {',
-            '              FRAME_SUPPORTED(JS_VALUE_GET_OBJ(callee)->u.func.function_bytecode) &&\n              !(unlikely(rt->tjit_rt != NULL) && tjit_linux_should_tier_up(JS_VALUE_GET_OBJ(callee)->u.func.function_bytecode))))) {',
+            "              FRAME_SUPPORTED(JS_VALUE_GET_OBJ(callee)->u.func.function_bytecode)))) {",
+            "              FRAME_SUPPORTED(JS_VALUE_GET_OBJ(callee)->u.func.function_bytecode) &&\n              !(unlikely(rt->tjit_rt != NULL) && tjit_linux_should_tier_up(JS_VALUE_GET_OBJ(callee)->u.func.function_bytecode))))) {",
             1,
         )
         assert loop.count("        if (object->class_id != JS_CLASS_BYTECODE_FUNCTION) {") == 1
@@ -1524,9 +1533,7 @@ size_t qjs_aarch64_vm_function_code(JSValueConst function,const uint8_t **code)
             + tjit_coro_anchor,
             1,
         )
-        ci_old = (
-            "    if ((flags & ~JS_CALL_FLAG_COPY_ARGV) || FRAME_STATE(ctx->rt)==2 ||\n"
-        )
+        ci_old = "    if ((flags & ~JS_CALL_FLAG_COPY_ARGV) || FRAME_STATE(ctx->rt)==2 ||\n"
         assert text.count(ci_old) == 1
         text = text.replace(
             ci_old,
@@ -1541,8 +1548,7 @@ size_t qjs_aarch64_vm_function_code(JSValueConst function,const uint8_t **code)
             "        if (likely(tjit_linux_try_call_direct(ctx,func_obj,this_obj,new_target,argc,argv,flags,&_tjr)))\n"
             "            return _tjr;\n"
             "        return JS_LegacyCallInternal(ctx,func_obj,this_obj,new_target,argc,argv,flags);\n"
-            "    }\n"
-            + ci_old,
+            "    }\n" + ci_old,
             1,
         )
         ci_disp = "    return JS_FrameCallEntryDispatch(ctx,func_obj,this_obj,new_target,argc,argv,flags);\n"
@@ -1553,8 +1559,7 @@ size_t qjs_aarch64_vm_function_code(JSValueConst function,const uint8_t **code)
             "        JSFunctionBytecode *_hb=JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode;\n"
             "        if (!_hb->tjit_code && _hb->tjit_hotness!=UINT32_MAX && tjit_is_enabled_rt(ctx->rt))\n"
             "            _hb->tjit_hotness++;\n"
-            "    }\n"
-            + ci_disp,
+            "    }\n" + ci_disp,
             1,
         )
         jc_pre_sl = (
@@ -1585,8 +1590,7 @@ size_t qjs_aarch64_vm_function_code(JSValueConst function,const uint8_t **code)
             "        JSFunctionBytecode *_hb=JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode;\n"
             "        if (_hb->func_kind==JS_FUNC_NORMAL && FRAME_KIND(_hb)!=2 && !_hb->tjit_code && _hb->tjit_hotness!=UINT32_MAX && tjit_is_enabled_rt(ctx->rt))\n"
             "            _hb->tjit_hotness++;\n"
-            "    }\n"
-            + jc_old,
+            "    }\n" + jc_old,
             1,
         )
         js_hdr = out / "quickjs-linux-json.h"
@@ -1599,14 +1603,16 @@ size_t qjs_aarch64_vm_function_code(JSValueConst function,const uint8_t **code)
             if js_txt.count(jp_old) == 1:
                 js_txt = js_txt.replace(
                     jp_old,
-                    jp_old + "    if (unlikely(ctx->rt->tjit_rt != NULL)) { int _jp_ok = 0; JSValue _jpr = tjit_fast_json_parse(ctx, argc > 0 ? argv[0] : JS_UNDEFINED, &_jp_ok); if (_jp_ok) return _jpr; }\n",
+                    jp_old
+                    + "    if (unlikely(ctx->rt->tjit_rt != NULL)) { int _jp_ok = 0; JSValue _jpr = tjit_fast_json_parse(ctx, argc > 0 ? argv[0] : JS_UNDEFINED, &_jp_ok); if (_jp_ok) return _jpr; }\n",
                     1,
                 )
             jst_old = "    return JS_JSONStringify(ctx, argv[0], argv[1], argv[2]);\n"
             if js_txt.count(jst_old) >= 1:
                 js_txt = js_txt.replace(
                     jst_old,
-                    "    if (unlikely(ctx->rt->tjit_rt != NULL)) { int _js_ok = 0; JSValue _jsr = tjit_fast_json_stringify(ctx, argc > 0 ? argv[0] : JS_UNDEFINED, argc > 1 ? argv[1] : JS_UNDEFINED, argc > 2 ? argv[2] : JS_UNDEFINED, &_js_ok); if (_js_ok) return _jsr; }\n" + jst_old,
+                    "    if (unlikely(ctx->rt->tjit_rt != NULL)) { int _js_ok = 0; JSValue _jsr = tjit_fast_json_stringify(ctx, argc > 0 ? argv[0] : JS_UNDEFINED, argc > 1 ? argv[1] : JS_UNDEFINED, argc > 2 ? argv[2] : JS_UNDEFINED, &_js_ok); if (_js_ok) return _jsr; }\n"
+                    + jst_old,
                 )
             js_hdr.write_text(js_txt)
             jw_rec_p = out / "JSON-WORKERS.json"
@@ -1756,7 +1762,11 @@ FRAME_CODE int JS_FrameAArch64FinishCall(JSFrameRegisterState *state)
                 stxt = stxt.replace("incoming_copy, opcode, i,", "incoming_copy, opcode = -1, i,")
                 sp_p.write_text(stxt.replace(osr_disp_old, osr_disp_new, 1))
         slow_h_sha = sha(out / "quickjs-interpreter-slow.h")
-        cons_h_sha = sha(out / "interpreter-aarch64-constructors.h") if (out / "interpreter-aarch64-constructors.h").is_file() else ""
+        cons_h_sha = (
+            sha(out / "interpreter-aarch64-constructors.h")
+            if (out / "interpreter-aarch64-constructors.h").is_file()
+            else ""
+        )
         if (out / "EXTENDED-CALLS.json").is_file():
             ext_j = json.loads((out / "EXTENDED-CALLS.json").read_text())
             if "generated_sha256" in ext_j and cons_h_sha:
@@ -1766,7 +1776,10 @@ FRAME_CODE int JS_FrameAArch64FinishCall(JSFrameRegisterState *state)
             (out / "EXTENDED-CALLS.json").write_text(json.dumps(ext_j, indent=2) + "\n")
             extended_record = ext_j
             ext_rec_sha = sha(out / "EXTENDED-CALLS.json")
-            for dep_fn, attr_name in (("CONSTRUCTORS.json", "constructor_record"), ("ITERATORS.json", "iterator_record")):
+            for dep_fn, attr_name in (
+                ("CONSTRUCTORS.json", "constructor_record"),
+                ("ITERATORS.json", "iterator_record"),
+            ):
                 dp = out / dep_fn
                 if dp.is_file():
                     dj = json.loads(dp.read_text())
@@ -1782,7 +1795,10 @@ FRAME_CODE int JS_FrameAArch64FinishCall(JSFrameRegisterState *state)
             for k, v in list(fwd_j.items()):
                 if isinstance(v, dict) and "quickjs-interpreter-slow.h" in v:
                     v["quickjs-interpreter-slow.h"] = slow_h_sha
-            if "complete_executor_receipt_sha256" in fwd_j and (out / "EXTENDED-CALLS.json").is_file():
+            if (
+                "complete_executor_receipt_sha256" in fwd_j
+                and (out / "EXTENDED-CALLS.json").is_file()
+            ):
                 fwd_j["complete_executor_receipt_sha256"] = sha(out / "EXTENDED-CALLS.json")
             (out / "FORWARDING.json").write_text(json.dumps(fwd_j, indent=2) + "\n")
             forwarding_record = fwd_j

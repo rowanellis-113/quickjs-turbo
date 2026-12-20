@@ -87,7 +87,8 @@ def main():
     probe, obj = output / "layout-probe.c", output / "layout-probe.o"
     probe.write_text("\n".join(lines) + "\n")
     probe_flags = [
-        f for f in flags
+        f
+        for f in flags
         if not f.startswith(("-fsanitize=", "-fno-sanitize=", "-fno-sanitize-recover"))
     ]
     actual = [

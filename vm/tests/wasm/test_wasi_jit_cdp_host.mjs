@@ -11,7 +11,7 @@ const debugJitWasm = process.argv[2];
 const reactorWasm = process.argv[3] || "";
 if (!debugJitWasm) {
   console.error(
-    "Usage: node test_wasi_jit_cdp_host.mjs <interpreter-test-wasm_jit_debug_cdp> [interpreter-test-wasi_cdp_reactor]"
+    "Usage: node test_wasi_jit_cdp_host.mjs <interpreter-test-wasm_jit_debug_cdp> [interpreter-test-wasi_cdp_reactor]",
   );
   process.exit(2);
 }
@@ -72,7 +72,7 @@ async function runDebugJitLayer(wasmBytes, layer) {
     assert.equal(jit.bound, true, "Expected bindQuickJSWasmJit bound on QJS_DEBUGGER=ON build");
     assert.ok(
       tbl.length - baseTblLen >= 5,
-      `Expected >= 4 L2 modules compiled, table delta=${tbl.length - baseTblLen}`
+      `Expected >= 4 L2 modules compiled, table delta=${tbl.length - baseTblLen}`,
     );
     assert.match(stdout, /layer=2 /);
   } else {
@@ -130,7 +130,7 @@ async function verifyDualBridgeReactor(reactorPath) {
 
   const res1 = evalI32(
     "function reactorHot(n){let s=0;for(let i=1;i<=n;i++)s=(s+i)|0;return s;}" +
-      "let r=0;for(let k=0;k<40;k++)r=reactorHot(100);r;"
+      "let r=0;for(let k=0;k<40;k++)r=reactorHot(100);r;",
   );
   assert.equal(res1, 5050);
   assert.ok(tbl.length - baseTblLen >= 2, "Reactor compiled reactorHot into Layer-2 .wasm");
@@ -139,7 +139,7 @@ async function verifyDualBridgeReactor(reactorPath) {
   dispatch(2, "HeapProfiler.takeHeapSnapshot", { reportProgress: false });
   assert.ok(
     msgs.some((m) => m.method === "HeapProfiler.addHeapSnapshotChunk"),
-    "Dual-bridge reactor emitted HeapSnapshot chunks"
+    "Dual-bridge reactor emitted HeapSnapshot chunks",
   );
   inst.exports.test_destroy();
 

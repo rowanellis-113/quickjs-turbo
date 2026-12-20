@@ -48,10 +48,15 @@ typedef struct LREZeroBtSession {
 } LREZeroBtSession;
 
 typedef struct LREGeneralRjitSession {
-    const void *entry_obj; const uint8_t *bc_buf; void *exec_ctx; const uint8_t *cbuf; int clen;
+    const void *entry_obj;
+    const uint8_t *bc_buf;
+    void *exec_ctx;
+    const uint8_t *cbuf;
+    int clen;
     uint8_t cbuf_type, cap_count, zbt_flags, took_tls;
 } LREGeneralRjitSession;
-extern int lre_rjit_open_general_session(LREGeneralRjitSession *, const uint8_t *, const uint8_t *, int, int, void *);
+extern int lre_rjit_open_general_session(LREGeneralRjitSession *, const uint8_t *, const uint8_t *,
+                                         int, int, void *);
 extern int lre_rjit_step_general_session(LREGeneralRjitSession *, uint8_t **, int);
 extern void lre_rjit_close_general_session(LREGeneralRjitSession *);
 
@@ -87,14 +92,10 @@ static inline bool tjit_get_regexp_flag_atoms(JSRuntime *rt, JSAtom out_atoms[8]
         uint8_t length;
         uint32_t hash;
     } fdefs[8] = {
-        {"hasIndices", 10, 0x019d5f70u},
-        {"global", 6, 0x04fc0996u},
-        {"ignoreCase", 10, 0x013805fdu},
-        {"multiline", 9, 0x0c342653u},
-        {"dotAll", 6, 0x0ee820b3u},
-        {"unicode", 7, 0x0fad343du},
-        {"unicodeSets", 11, 0x0c91f478u},
-        {"sticky", 6, 0x0694e038u},
+        {"hasIndices", 10, 0x019d5f70u},  {"global", 6, 0x04fc0996u},
+        {"ignoreCase", 10, 0x013805fdu},  {"multiline", 9, 0x0c342653u},
+        {"dotAll", 6, 0x0ee820b3u},       {"unicode", 7, 0x0fad343du},
+        {"unicodeSets", 11, 0x0c91f478u}, {"sticky", 6, 0x0694e038u},
     };
     TJitRuntime *jrt = rt->tjit_rt;
     if (likely(jrt && jrt->re_flag_atoms_ready)) {
@@ -130,8 +131,7 @@ static inline bool tjit_is_intrinsic_sm_fn(JSContext *ctx, JSValue v)
     if (JS_VALUE_GET_TAG(v) != JS_TAG_OBJECT)
         return false;
     JSObject *o = JS_VALUE_GET_OBJ(v);
-    return o->class_id == JS_CLASS_C_FUNCTION &&
-           o->u.cfunc.cproto == JS_CFUNC_generic &&
+    return o->class_id == JS_CLASS_C_FUNCTION && o->u.cfunc.cproto == JS_CFUNC_generic &&
            o->u.cfunc.realm == ctx &&
            (o->u.cfunc.c_function.generic == TJIT_CFUNC_REGEXP_MATCH ||
             o->u.cfunc.c_function.generic == js_regexp_Symbol_match);
@@ -139,8 +139,7 @@ static inline bool tjit_is_intrinsic_sm_fn(JSContext *ctx, JSValue v)
 
 static inline bool tjit_is_intrinsic_flags_getter(JSContext *ctx, JSObject *fg)
 {
-    return fg && fg->class_id == JS_CLASS_C_FUNCTION &&
-           fg->u.cfunc.cproto == JS_CFUNC_getter &&
+    return fg && fg->class_id == JS_CLASS_C_FUNCTION && fg->u.cfunc.cproto == JS_CFUNC_getter &&
            fg->u.cfunc.realm == ctx &&
            (fg->u.cfunc.c_function.getter == js_regexp_get_flags ||
             fg->u.cfunc.c_function.getter == TJIT_CFUNC_REGEXP_GET_FLAGS);
@@ -150,8 +149,7 @@ static inline void tjit_re_touch_autoinit_prop(JSContext *ctx, JSObject *proto,
                                                JSShapeProperty **ps, JSProperty **pp, JSAtom atom)
 {
     if (*ps && ((*ps)->flags & JS_PROP_TMASK) == JS_PROP_AUTOINIT &&
-        js_autoinit_get_realm(*pp) == ctx &&
-        ctx->rt->malloc_state.malloc_limit == 0) {
+        js_autoinit_get_realm(*pp) == ctx && ctx->rt->malloc_state.malloc_limit == 0) {
         JSValue tmp = JS_GetProperty(ctx, JS_MKPTR(JS_TAG_OBJECT, proto), atom);
         if (unlikely(JS_IsException(tmp)))
             JS_FreeValue(ctx, JS_GetException(ctx));
@@ -164,21 +162,17 @@ static inline void tjit_re_touch_autoinit_prop(JSContext *ctx, JSObject *proto,
 extern uint64_t lre_rjit_bc_free_gen(void);
 extern uint64_t lre_rjit_bc_addr_gen(const uint8_t *bc_buf);
 extern int lre_rjit_entry_still_valid(const void *entry_obj, const uint8_t *bc_buf);
-extern int lre_rjit_exec_zero_bt_once(const LREZeroBtSession *sess,
-                                      const uint8_t *cbuf, int clen,
+extern int lre_rjit_exec_zero_bt_once(const LREZeroBtSession *sess, const uint8_t *cbuf, int clen,
                                       uint8_t **capture, int cindex, void *opaque);
-extern int lre_rjit_exec_zero_bt_scalar(const LREZeroBtSession *sess,
-                                        const uint8_t *cbuf, int clen,
-                                        int cindex, int *out_start, int *out_end,
-                                        void *opaque);
-extern void lre_rjit_extract_sess_sticky_bm(const LREZeroBtSession *sess,
-                                            uint8_t *out_mode, uint64_t out_bm[4]);
-extern int lre_rjit_bind_bt_session(const uint8_t *bc_buf, int shift,
-                                    const void **out_entry, uint8_t *out_sticky_mode,
-                                    uint64_t out_start_bm[4], uint8_t *out_zbt_flags);
-extern int lre_rjit_exec_bt_cached(const void *entry_obj, uint8_t **capture,
-                                   const uint8_t *cbuf, int cindex, int clen,
-                                   int shift, void *opaque);
+extern int lre_rjit_exec_zero_bt_scalar(const LREZeroBtSession *sess, const uint8_t *cbuf, int clen,
+                                        int cindex, int *out_start, int *out_end, void *opaque);
+extern void lre_rjit_extract_sess_sticky_bm(const LREZeroBtSession *sess, uint8_t *out_mode,
+                                            uint64_t out_bm[4]);
+extern int lre_rjit_bind_bt_session(const uint8_t *bc_buf, int shift, const void **out_entry,
+                                    uint8_t *out_sticky_mode, uint64_t out_start_bm[4],
+                                    uint8_t *out_zbt_flags);
+extern int lre_rjit_exec_bt_cached(const void *entry_obj, uint8_t **capture, const uint8_t *cbuf,
+                                   int cindex, int clen, int shift, void *opaque);
 extern void lre_rjit_note_zbt_exec_shape_hit(int shift, uint32_t caps_filled, int kind_mask);
 extern void lre_rjit_note_zbt_test_search_hit(int shift, int kind);
 
@@ -269,7 +263,8 @@ typedef struct TJitRegExpExecShapeCache {
 static inline __attribute__((always_inline)) uint32_t
 tjit_re_exec_bc_set_base(JSContext *ctx, const JSString *bc_str)
 {
-    uint64_t k = (uint64_t)(uintptr_t)bc_str ^ ((uint64_t)(uint32_t)bc_str->len * UINT64_C(0x9e3779b97f4a7c15));
+    uint64_t k = (uint64_t)(uintptr_t)bc_str ^
+                 ((uint64_t)(uint32_t)bc_str->len * UINT64_C(0x9e3779b97f4a7c15));
     uint64_t h = (k * UINT64_C(11400714819323198485)) >> 58;
     return (uint32_t)((h ^ ((uint64_t)(uintptr_t)ctx >> 6)) & TJIT_RE_EXEC_BC_SET_MASK) << 2;
 }
@@ -295,20 +290,22 @@ tjit_try_renew_re_exec_bc_slot_gen(TJitRegExpExecBcSlot *s, const uint8_t *re_bc
 }
 
 static inline __attribute__((always_inline)) TJitRegExpExecBcSlot *
-tjit_lookup_re_exec_bc_slot_fast(TJitRegExpExecShapeCache *sc, JSContext *ctx,
-                                 JSString *bc_str, const uint8_t *re_bc,
-                                 uint64_t cur_free_gen, int shift, int allow_bt,
-                                 uint32_t *out_set_base)
+tjit_lookup_re_exec_bc_slot_fast(TJitRegExpExecShapeCache *sc, JSContext *ctx, JSString *bc_str,
+                                 const uint8_t *re_bc, uint64_t cur_free_gen, int shift,
+                                 int allow_bt, uint32_t *out_set_base)
 {
     uint32_t sb = tjit_re_exec_bc_set_base(ctx, bc_str);
     *out_set_base = sb;
     for (uint32_t w = 0; w < 4u; w++) {
         TJitRegExpExecBcSlot *s = &sc->slots[sb + w];
         if (s->bytecode_str == bc_str && s->ctx == ctx && s->bc_buf == re_bc &&
-            (s->verified_free_gen == cur_free_gen || tjit_try_renew_re_exec_bc_slot_gen(s, re_bc, cur_free_gen))) {
+            (s->verified_free_gen == cur_free_gen ||
+             tjit_try_renew_re_exec_bc_slot_gen(s, re_bc, cur_free_gen))) {
             uint8_t st = s->sess_state[shift];
-            if (likely(st == 1u || (allow_bt && st == 2u))) return s;
-            if (st == 2u) return (TJitRegExpExecBcSlot *)(uintptr_t)1u;
+            if (likely(st == 1u || (allow_bt && st == 2u)))
+                return s;
+            if (st == 2u)
+                return (TJitRegExpExecBcSlot *)(uintptr_t)1u;
         }
     }
     return NULL;
@@ -382,15 +379,16 @@ static inline uint64_t tjit_hash_re_bc_bytes(const uint8_t *buf, uint32_t len)
     return h;
 }
 
-static __attribute__((noinline)) bool tjit_verify_or_build_result_shapes_cold(
-    JSContext *ctx, TJitRegExpExecShapeCache *sc, bool need_indices)
+static __attribute__((noinline)) bool
+tjit_verify_or_build_result_shapes_cold(JSContext *ctx, TJitRegExpExecShapeCache *sc,
+                                        bool need_indices)
 {
     JSShape *rsh = ctx->regexp_result_shape;
     if (unlikely(!rsh || !JS_IsObject(ctx->class_proto[JS_CLASS_ARRAY])))
         return false;
     JSObject *ap = JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_ARRAY]);
-    if (unlikely(rsh->proto != ap || rsh->prop_count != 4 ||
-                 rsh->deleted_prop_count != 0 || rsh->prop_size < 4))
+    if (unlikely(rsh->proto != ap || rsh->prop_count != 4 || rsh->deleted_prop_count != 0 ||
+                 rsh->prop_size < 4))
         return false;
 
     if (sc->shapes_ctx != ctx || sc->array_proto != ap || sc->res_std_shape != rsh) {
@@ -418,15 +416,15 @@ static __attribute__((noinline)) bool tjit_verify_or_build_result_shapes_cold(
 
     if (need_indices && (!sc->res_indices_shape || !sc->indices_arr_shape)) {
         static const JSShapeProperty res_indices_props[5] = {
-            { .atom = JS_ATOM_length,  .flags = JS_PROP_WRITABLE | JS_PROP_LENGTH },
-            { .atom = JS_ATOM_index,   .flags = JS_PROP_C_W_E },
-            { .atom = JS_ATOM_input,   .flags = JS_PROP_C_W_E },
-            { .atom = JS_ATOM_groups,  .flags = JS_PROP_C_W_E },
-            { .atom = JS_ATOM_indices, .flags = JS_PROP_C_W_E },
+            {.atom = JS_ATOM_length, .flags = JS_PROP_WRITABLE | JS_PROP_LENGTH},
+            {.atom = JS_ATOM_index, .flags = JS_PROP_C_W_E},
+            {.atom = JS_ATOM_input, .flags = JS_PROP_C_W_E},
+            {.atom = JS_ATOM_groups, .flags = JS_PROP_C_W_E},
+            {.atom = JS_ATOM_indices, .flags = JS_PROP_C_W_E},
         };
         static const JSShapeProperty indices_arr_props[2] = {
-            { .atom = JS_ATOM_length, .flags = JS_PROP_WRITABLE | JS_PROP_LENGTH },
-            { .atom = JS_ATOM_groups, .flags = JS_PROP_C_W_E },
+            {.atom = JS_ATOM_length, .flags = JS_PROP_WRITABLE | JS_PROP_LENGTH},
+            {.atom = JS_ATOM_groups, .flags = JS_PROP_C_W_E},
         };
         if (!sc->res_indices_shape) {
             JSShape *nish = js_new_shape_with2(ctx, ap, 5, res_indices_props);
@@ -513,16 +511,15 @@ static bool tjit_build_named_groups_shape(JSContext *ctx, const uint8_t *re_bc, 
     *out_gsh = gsh;
     *out_has_groups = 1u;
     *out_unique_cnt = (uint8_t)n_unique;
-    *out_prop_cap = (uint16_t)((uint32_t)gsh->prop_size > n_unique
-                                   ? (uint32_t)gsh->prop_size
-                                   : n_unique);
+    *out_prop_cap =
+        (uint16_t)((uint32_t)gsh->prop_size > n_unique ? (uint32_t)gsh->prop_size : n_unique);
     return true;
 }
 
-static __attribute__((noinline)) TJitRegExpExecBcSlot *tjit_get_re_exec_bc_slot_cold(
-    JSContext *ctx, TJitRegExpExecShapeCache *sc, uint32_t set_base,
-    JSString *bc_str, const uint8_t *re_bc, int shift, const uint8_t *str_buf, int str_len,
-    int allow_bt)
+static __attribute__((noinline)) TJitRegExpExecBcSlot *
+tjit_get_re_exec_bc_slot_cold(JSContext *ctx, TJitRegExpExecShapeCache *sc, uint32_t set_base,
+                              JSString *bc_str, const uint8_t *re_bc, int shift,
+                              const uint8_t *str_buf, int str_len, int allow_bt)
 {
     uint64_t cur_free_gen = lre_rjit_bc_free_gen();
     TJitRegExpExecBcSlot *slot = NULL;
@@ -559,15 +556,13 @@ static __attribute__((noinline)) TJitRegExpExecBcSlot *tjit_get_re_exec_bc_slot_
         if (st == 2u)
             return allow_bt ? slot : NULL;
         if (lre_rjit_open_zero_bt_session(&slot->sess[shift], re_bc, str_buf, str_len, shift)) {
-            lre_rjit_extract_sess_sticky_bm(&slot->sess[shift],
-                                            &slot->sticky_bm_mode[shift],
+            lre_rjit_extract_sess_sticky_bm(&slot->sess[shift], &slot->sticky_bm_mode[shift],
                                             slot->start_bm[shift]);
             slot->sess_state[shift] = 1u;
             return slot;
         }
         (void)lre_rjit_bind_bt_session(re_bc, shift, &slot->bt_entry[shift],
-                                       &slot->sticky_bm_mode[shift],
-                                       slot->start_bm[shift],
+                                       &slot->sticky_bm_mode[shift], slot->start_bm[shift],
                                        &slot->bt_zbt_flags[shift]);
         slot->sess_state[shift] = 2u;
         return allow_bt ? slot : NULL;
@@ -576,8 +571,8 @@ static __attribute__((noinline)) TJitRegExpExecBcSlot *tjit_get_re_exec_bc_slot_
 rebuild_slot:;
     int cap_cnt = lre_get_capture_count(re_bc);
     int alloc_cnt = lre_get_alloc_count(re_bc);
-    if (unlikely(cap_cnt <= 0 || cap_cnt > (int)TJIT_RE_EXEC_MAX_CAPS ||
-                 alloc_cnt <= 0 || alloc_cnt > (int)TJIT_RE_EXEC_MAX_ALLOC))
+    if (unlikely(cap_cnt <= 0 || cap_cnt > (int)TJIT_RE_EXEC_MAX_CAPS || alloc_cnt <= 0 ||
+                 alloc_cnt > (int)TJIT_RE_EXEC_MAX_ALLOC))
         return NULL;
 
     LREZeroBtSession tmp_sess;
@@ -591,8 +586,8 @@ rebuild_slot:;
         lre_rjit_extract_sess_sticky_bm(&tmp_sess, &tmp_sbm_mode, tmp_sbm);
     } else {
         new_st = 2u;
-        (void)lre_rjit_bind_bt_session(re_bc, shift, &tmp_bt_entry,
-                                       &tmp_sbm_mode, tmp_sbm, &tmp_bt_zfl);
+        (void)lre_rjit_bind_bt_session(re_bc, shift, &tmp_bt_entry, &tmp_sbm_mode, tmp_sbm,
+                                       &tmp_bt_zfl);
     }
 
     /* Build groups_shape into stack locals first in case js_new_shape_with2 triggers GC flush */
@@ -601,14 +596,16 @@ rebuild_slot:;
     uint16_t g_prop_cap = 0;
     int16_t cap_map[TJIT_RE_EXEC_MAX_CAPS];
     memset(cap_map, 0, sizeof(cap_map));
-    if (!tjit_build_named_groups_shape(ctx, re_bc, cap_cnt, &new_gsh, &has_groups,
-                                       &unique_cnt, &g_prop_cap, cap_map))
+    if (!tjit_build_named_groups_shape(ctx, re_bc, cap_cnt, &new_gsh, &has_groups, &unique_cnt,
+                                       &g_prop_cap, cap_map))
         return NULL;
 
     if (!slot) {
         for (uint32_t w = 0; w < 4u && !slot; w++)
-            if (!sc->slots[set_base + w].bytecode_str) slot = &sc->slots[set_base + w];
-        if (!slot) slot = &sc->slots[set_base + ((sc->evict_rr++) & 3u)];
+            if (!sc->slots[set_base + w].bytecode_str)
+                slot = &sc->slots[set_base + w];
+        if (!slot)
+            slot = &sc->slots[set_base + ((sc->evict_rr++) & 3u)];
     }
 
     if (slot->groups_shape) {
@@ -661,11 +658,14 @@ static inline uint32_t tjit_re_res_obj_prop_cap(const JSObject *obj)
            (uint32_t)sizeof(JSProperty);
 }
 
-static __attribute__((noinline)) JSObject *tjit_alloc_shaped_fast_array_cold(
-    JSContext *ctx, JSShape *sh, uint32_t need_props, uint32_t cap_cnt)
+static __attribute__((noinline)) JSObject *tjit_alloc_shaped_fast_array_cold(JSContext *ctx,
+                                                                             JSShape *sh,
+                                                                             uint32_t need_props,
+                                                                             uint32_t cap_cnt)
 {
     JSRuntime *rt = ctx->rt;
-    uint32_t arr_cap = (cap_cnt <= 4u) ? 4u : ((cap_cnt <= 8u) ? 8u : ((cap_cnt <= 16u) ? 16u : cap_cnt));
+    uint32_t arr_cap =
+        (cap_cnt <= 4u) ? 4u : ((cap_cnt <= 8u) ? 8u : ((cap_cnt <= 16u) ? 16u : cap_cnt));
     uint32_t alloc_props = (need_props < 6u) ? 6u : need_props;
     if ((uint32_t)sh->prop_size > alloc_props)
         alloc_props = (uint32_t)sh->prop_size;
@@ -709,7 +709,8 @@ static __attribute__((noinline)) JSObject *tjit_alloc_shaped_fast_array_cold(
     }
 #endif
 
-    js_trigger_gc(rt, sizeof(JSObject) + sizeof(JSProperty) * alloc_props + sizeof(JSValue) * arr_cap);
+    js_trigger_gc(rt,
+                  sizeof(JSObject) + sizeof(JSProperty) * alloc_props + sizeof(JSValue) * arr_cap);
     p = (JSObject *)js_malloc(ctx, sizeof(JSObject));
     if (unlikely(!p)) {
         js_free_shape(rt, sh);
@@ -751,25 +752,27 @@ static __attribute__((noinline)) JSObject *tjit_alloc_shaped_fast_array_cold(
 }
 
 /* Inline LIFO pool pop for pre-shaped fast JS_CLASS_ARRAY taking ownership of `sh`. */
-static inline __attribute__((always_inline)) JSObject *tjit_alloc_shaped_fast_array_take(
-    JSContext *ctx, TJitRuntime *jrt, JSShape *sh, uint32_t need_props, uint32_t cap_cnt)
+static inline __attribute__((always_inline)) JSObject *
+tjit_alloc_shaped_fast_array_take(JSContext *ctx, TJitRuntime *jrt, JSShape *sh,
+                                  uint32_t need_props, uint32_t cap_cnt)
 {
 #if !defined(FORCE_GC_AT_MALLOC)
     JSRuntime *rt = ctx->rt;
-    if (likely(cap_cnt <= 16u && jrt->re_res_pool_n > 0 &&
-               qjs_tjit_pools_allowed(rt) && !rt->malloc_state.malloc_limit
+    if (likely(cap_cnt <= 16u && jrt->re_res_pool_n > 0 && qjs_tjit_pools_allowed(rt) &&
+               !rt->malloc_state.malloc_limit
 #ifdef ENABLE_DUMPS
                && !check_dump_flag(rt, JS_DUMP_FREE)
 #endif
-               )) {
+                   )) {
         JSObject *top = (JSObject *)jrt->re_res_pool[--jrt->re_res_pool_n];
         uint32_t top_pcap = tjit_re_res_obj_prop_cap(top);
-        uint32_t req_pcap = (uint32_t)sh->prop_count > need_props ? (uint32_t)sh->prop_count : need_props;
+        uint32_t req_pcap =
+            (uint32_t)sh->prop_count > need_props ? (uint32_t)sh->prop_count : need_props;
         if (likely(top_pcap >= req_pcap)) {
             if (unlikely((uint32_t)top->u.array.u1.size < cap_cnt)) {
                 uint32_t arr_cap = (cap_cnt <= 4u) ? 4u : ((cap_cnt <= 8u) ? 8u : 16u);
-                JSValue *nv = (JSValue *)js_realloc(ctx, top->u.array.u.values,
-                                                    sizeof(JSValue) * arr_cap);
+                JSValue *nv =
+                    (JSValue *)js_realloc(ctx, top->u.array.u.values, sizeof(JSValue) * arr_cap);
                 if (unlikely(!nv)) {
                     jrt->re_res_pool[jrt->re_res_pool_n++] = top;
                     js_free_shape(rt, sh);
@@ -807,8 +810,8 @@ static inline __attribute__((always_inline)) JSObject *tjit_alloc_shaped_fast_ar
 }
 
 static inline JSValue tjit_exec_slice_wide16_fast(JSContext *ctx, TJitRegExpExecShapeCache *sc,
-                                                  JSString *str, const uint16_t *u16,
-                                                  int st_i, int en_i)
+                                                  JSString *str, const uint16_t *u16, int st_i,
+                                                  int en_i)
 {
     uint32_t clen = (uint32_t)(en_i - st_i);
     if (clen == 1u)
@@ -818,8 +821,8 @@ static inline JSValue tjit_exec_slice_wide16_fast(JSContext *ctx, TJitRegExpExec
     JSRuntime *rt = ctx->rt;
     TJitRuntime *jrt = rt->tjit_rt;
     const uint16_t *src = u16 + st_i;
-    if (likely(clen <= 40u && jrt != NULL &&
-               qjs_tjit_pools_allowed(rt) && !rt->malloc_state.malloc_limit)) {
+    if (likely(clen <= 40u && jrt != NULL && qjs_tjit_pools_allowed(rt) &&
+               !rt->malloc_state.malloc_limit)) {
         /* Fast O(1) boundary check + 64-bit SWAR 4-char narrowing for pure Latin-1 captures */
         if ((src[0] | src[clen - 1u]) <= 0xFFu && clen <= 31u) {
             uint8_t narrow[32];
@@ -829,7 +832,7 @@ static inline JSValue tjit_exec_slice_wide16_fast(JSContext *ctx, TJitRegExpExec
                 memcpy(&w64, src + k, 8);
                 if (unlikely((w64 & UINT64_C(0xFF00FF00FF00FF00)) != 0))
                     goto try_wide_tok;
-                narrow[k]      = (uint8_t)src[k];
+                narrow[k] = (uint8_t)src[k];
                 narrow[k + 1u] = (uint8_t)src[k + 1u];
                 narrow[k + 2u] = (uint8_t)src[k + 2u];
                 narrow[k + 3u] = (uint8_t)src[k + 3u];
@@ -931,14 +934,14 @@ static inline JSValue tjit_exec_slice_wide16_fast(JSContext *ctx, TJitRegExpExec
 }
 
 static inline __attribute__((always_inline)) JSValue tjit_exec_slice_capture_fast(
-    JSContext *ctx, TJitRegExpExecShapeCache *sc, JSString *str, const uint8_t *str_buf,
-    int shift, JSString *pattern, int cap_idx, int st_i, int en_i)
+    JSContext *ctx, TJitRegExpExecShapeCache *sc, JSString *str, const uint8_t *str_buf, int shift,
+    JSString *pattern, int cap_idx, int st_i, int en_i)
 {
     int clen = en_i - st_i;
     if (unlikely(clen <= 0))
         return js_empty_string(ctx->rt);
-    if (cap_idx == 0 && pattern && unlikely(pattern->len == clen) &&
-        clen > 1 && clen <= 64 && clen != str->len && pattern->is_wide_char == shift &&
+    if (cap_idx == 0 && pattern && unlikely(pattern->len == clen) && clen > 1 && clen <= 64 &&
+        clen != str->len && pattern->is_wide_char == shift &&
         memcmp(str_buf + ((size_t)st_i << shift), str8(pattern), (size_t)clen << shift) == 0) {
         JS_REF_COUNT(pattern)++;
         return JS_MKPTR(JS_TAG_STRING, pattern);
@@ -1014,8 +1017,7 @@ static __attribute__((hot)) int tjit_fast_regexp_exec_zbt(JSContext *ctx, JSValu
         last_idx = (raw_li > 0) ? (int)raw_li : 0;
     } else if (unlikely(li_tag != JS_TAG_INT)) {
         if (unlikely(li_tag != JS_TAG_FLOAT64 && li_tag != JS_TAG_UNDEFINED &&
-                     li_tag != JS_TAG_NULL && li_tag != JS_TAG_BOOL &&
-                     li_tag != JS_TAG_STRING))
+                     li_tag != JS_TAG_NULL && li_tag != JS_TAG_BOOL && li_tag != JS_TAG_STRING))
             return -1;
     }
 
@@ -1046,8 +1048,8 @@ static __attribute__((hot)) int tjit_fast_regexp_exec_zbt(JSContext *ctx, JSValu
                 JS_FreeValue(ctx, rope_s);
             return -1;
         }
-        slot = tjit_get_re_exec_bc_slot_cold(ctx, sc, set_base, bc_str, re_bc,
-                                             shift, str_buf, str_len, allow_bt);
+        slot = tjit_get_re_exec_bc_slot_cold(ctx, sc, set_base, bc_str, re_bc, shift, str_buf,
+                                             str_len, allow_bt);
         if (unlikely(!slot)) {
             if (!JS_IsUndefined(rope_s))
                 JS_FreeValue(ctx, rope_s);
@@ -1064,9 +1066,10 @@ static __attribute__((hot)) int tjit_fast_regexp_exec_zbt(JSContext *ctx, JSValu
             return -1;
         }
         if (unlikely(slot->ctx != ctx || slot->bytecode_str != bc_str)) {
-            slot = tjit_get_re_exec_bc_slot_cold(ctx, sc, set_base, bc_str, re_bc,
-                                                 shift, str_buf, str_len, allow_bt);
-            if (unlikely(!slot || !tjit_verify_or_build_result_shapes_cold(ctx, sc, need_indices))) {
+            slot = tjit_get_re_exec_bc_slot_cold(ctx, sc, set_base, bc_str, re_bc, shift, str_buf,
+                                                 str_len, allow_bt);
+            if (unlikely(!slot ||
+                         !tjit_verify_or_build_result_shapes_cold(ctx, sc, need_indices))) {
                 if (!JS_IsUndefined(rope_s))
                     JS_FreeValue(ctx, rope_s);
                 return -1;
@@ -1092,12 +1095,14 @@ static __attribute__((hot)) int tjit_fast_regexp_exec_zbt(JSContext *ctx, JSValu
     if (sbm_mode != 0u) {
         bool sbm_miss;
         if (likely(!shift)) {
-            sbm_miss = (last_idx >= str_len) ||
-                       !((slot->start_bm[0][str_buf[last_idx] >> 6] >> (str_buf[last_idx] & 63u)) & 1ULL);
+            sbm_miss =
+                (last_idx >= str_len) ||
+                !((slot->start_bm[0][str_buf[last_idx] >> 6] >> (str_buf[last_idx] & 63u)) & 1ULL);
         } else {
             int eff_idx = last_idx;
             const uint16_t *u16 = (const uint16_t *)str_buf;
-            if ((re_flags & (LRE_FLAG_UNICODE | LRE_FLAG_UNICODE_SETS)) && 0 < eff_idx && eff_idx < str_len &&
+            if ((re_flags & (LRE_FLAG_UNICODE | LRE_FLAG_UNICODE_SETS)) && 0 < eff_idx &&
+                eff_idx < str_len &&
                 unlikely(u16[eff_idx] >= 0xDC00u && u16[eff_idx] <= 0xDFFFu &&
                          u16[eff_idx - 1] >= 0xD800u && u16[eff_idx - 1] <= 0xDBFFu)) {
                 eff_idx--;
@@ -1106,9 +1111,8 @@ static __attribute__((hot)) int tjit_fast_regexp_exec_zbt(JSContext *ctx, JSValu
                 sbm_miss = true;
             } else {
                 uint16_t ch16 = u16[eff_idx];
-                sbm_miss = (ch16 < 256u)
-                               ? !((slot->start_bm[1][ch16 >> 6] >> (ch16 & 63u)) & 1ULL)
-                               : (sbm_mode == 1u);
+                sbm_miss = (ch16 < 256u) ? !((slot->start_bm[1][ch16 >> 6] >> (ch16 & 63u)) & 1ULL)
+                                         : (sbm_mode == 1u);
             }
         }
         if (sbm_miss) {
@@ -1126,11 +1130,11 @@ static __attribute__((hot)) int tjit_fast_regexp_exec_zbt(JSContext *ctx, JSValu
     uint8_t *small_cap[TJIT_RE_EXEC_MAX_ALLOC];
     int rc;
     if (is_zbt) {
-        rc = lre_rjit_exec_zero_bt_once(&slot->sess[shift], str_buf, str_len,
-                                        small_cap, last_idx, ctx);
+        rc = lre_rjit_exec_zero_bt_once(&slot->sess[shift], str_buf, str_len, small_cap, last_idx,
+                                        ctx);
     } else if (likely(slot->bt_entry[shift] != NULL)) {
-        rc = lre_rjit_exec_bt_cached(slot->bt_entry[shift], small_cap,
-                                     str_buf, last_idx, str_len, shift, ctx);
+        rc = lre_rjit_exec_bt_cached(slot->bt_entry[shift], small_cap, str_buf, last_idx, str_len,
+                                     shift, ctx);
     } else {
         rc = lre_exec(small_cap, re_bc, str_buf, last_idx, str_len, shift, ctx);
     }
@@ -1190,8 +1194,8 @@ static __attribute__((hot)) int tjit_fast_regexp_exec_zbt(JSContext *ctx, JSValu
             for (uint32_t i = 0; i < cap_cnt; i++) {
                 int st_i = (int)((small_cap[2u * i] - str_buf) >> shift);
                 int en_i = (int)((small_cap[2u * i + 1u] - str_buf) >> shift);
-                JSValue cv = tjit_exec_slice_capture_fast(ctx, sc, str, str_buf, shift,
-                                                          pattern, (int)i, st_i, en_i);
+                JSValue cv = tjit_exec_slice_capture_fast(ctx, sc, str, str_buf, shift, pattern,
+                                                          (int)i, st_i, en_i);
                 if (unlikely(JS_IsException(cv))) {
                     arp->u.array.count = i;
                     JS_FreeValue(ctx, obj);
@@ -1206,8 +1210,8 @@ static __attribute__((hot)) int tjit_fast_regexp_exec_zbt(JSContext *ctx, JSValu
                 if (small_cap[2u * i] && small_cap[2u * i + 1u]) {
                     int st_i = (int)((small_cap[2u * i] - str_buf) >> shift);
                     int en_i = (int)((small_cap[2u * i + 1u] - str_buf) >> shift);
-                    cv = tjit_exec_slice_capture_fast(ctx, sc, str, str_buf, shift,
-                                                      pattern, (int)i, st_i, en_i);
+                    cv = tjit_exec_slice_capture_fast(ctx, sc, str, str_buf, shift, pattern, (int)i,
+                                                      st_i, en_i);
                     if (unlikely(JS_IsException(cv))) {
                         arp->u.array.count = i;
                         JS_FreeValue(ctx, obj);
@@ -1242,8 +1246,10 @@ static __attribute__((hot)) int tjit_fast_regexp_exec_zbt(JSContext *ctx, JSValu
         groups_val = tjit_alloc_object_with_cap(ctx, grp_sh1, (uint32_t)groups_prop_cap);
         grp_sh1 = NULL;
         if (unlikely(JS_IsException(groups_val))) {
-            if (grp_sh2) js_free_shape(rt, grp_sh2);
-            if (ind_sh) js_free_shape(rt, ind_sh);
+            if (grp_sh2)
+                js_free_shape(rt, grp_sh2);
+            if (ind_sh)
+                js_free_shape(rt, ind_sh);
             js_free_shape(rt, res_sh);
             JS_FreeValue(ctx, owned_s);
             *pret = JS_EXCEPTION;
@@ -1273,8 +1279,8 @@ static __attribute__((hot)) int tjit_fast_regexp_exec_zbt(JSContext *ctx, JSValu
             if (all_mandatory || (small_cap[2u * i] && small_cap[2u * i + 1u])) {
                 int st_i = (int)((small_cap[2u * i] - str_buf) >> shift);
                 int en_i = (int)((small_cap[2u * i + 1u] - str_buf) >> shift);
-                cv = tjit_exec_slice_capture_fast(ctx, sc, str, str_buf, shift,
-                                                  pattern, (int)i, st_i, en_i);
+                cv = tjit_exec_slice_capture_fast(ctx, sc, str, str_buf, shift, pattern, (int)i,
+                                                  st_i, en_i);
                 if (unlikely(JS_IsException(cv))) {
                     arp->u.array.count = i;
                     JS_FreeValue(ctx, obj);
@@ -1352,8 +1358,8 @@ static __attribute__((hot)) int tjit_fast_regexp_exec_zbt(JSContext *ctx, JSValu
         if (all_mandatory || (small_cap[2u * i] && small_cap[2u * i + 1u])) {
             int st_i = (int)((small_cap[2u * i] - str_buf) >> shift);
             int en_i = (int)((small_cap[2u * i + 1u] - str_buf) >> shift);
-            cv = tjit_exec_slice_capture_fast(ctx, sc, str, str_buf, shift,
-                                              pattern, (int)i, st_i, en_i);
+            cv = tjit_exec_slice_capture_fast(ctx, sc, str, str_buf, shift, pattern, (int)i, st_i,
+                                              en_i);
             if (unlikely(JS_IsException(cv))) {
                 arp->u.array.count = i;
                 ind_arp->u.array.count = i;
@@ -1361,7 +1367,7 @@ static __attribute__((hot)) int tjit_fast_regexp_exec_zbt(JSContext *ctx, JSValu
                 *pret = JS_EXCEPTION;
                 return 1;
             }
-            JSValue pair_els[2] = { js_int32(st_i), js_int32(en_i) };
+            JSValue pair_els[2] = {js_int32(st_i), js_int32(en_i)};
             pv = tjit_json_alloc_arr_fast(ctx, 2u, pair_els);
             if (unlikely(JS_IsException(pv))) {
                 JS_FreeValue(ctx, cv);
@@ -1399,8 +1405,9 @@ static __attribute__((hot)) int tjit_fast_regexp_exec_zbt(JSContext *ctx, JSValu
 }
 
 /* Cold RegExp.prototype verification & epoch-cache refill (stored on `sc->mng_proto`, zero TLS). */
-static __attribute__((noinline)) bool tjit_regexp_match_nonglobal_guard_cold(
-    JSContext *ctx, TJitRegExpExecShapeCache *sc, JSObject *proto, int check_sm_prop)
+static __attribute__((noinline)) bool
+tjit_regexp_match_nonglobal_guard_cold(JSContext *ctx, TJitRegExpExecShapeCache *sc,
+                                       JSObject *proto, int check_sm_prop)
 {
     static const struct {
         char name[12];
@@ -1453,12 +1460,10 @@ static __attribute__((noinline)) bool tjit_regexp_match_nonglobal_guard_cold(
     for (unsigned i = 0; i < 8u; i++) {
         JSProperty *pf = NULL;
         JSShapeProperty *sf = find_own_property(&pf, proto, fatoms[i]);
-        JSObject *go = (sf && (sf->flags & JS_PROP_TMASK) == JS_PROP_GETSET)
-                           ? pf->u.getset.getter
-                           : NULL;
+        JSObject *go =
+            (sf && (sf->flags & JS_PROP_TMASK) == JS_PROP_GETSET) ? pf->u.getset.getter : NULL;
         if (!go || go->class_id != JS_CLASS_C_FUNCTION ||
-            go->u.cfunc.cproto != JS_CFUNC_getter_magic ||
-            go->u.cfunc.realm != ctx ||
+            go->u.cfunc.cproto != JS_CFUNC_getter_magic || go->u.cfunc.realm != ctx ||
             go->u.cfunc.c_function.getter_magic != js_regexp_get_flag ||
             go->u.cfunc.magic != flag_defs[i].mask)
             return false;
@@ -1466,8 +1471,8 @@ static __attribute__((noinline)) bool tjit_regexp_match_nonglobal_guard_cold(
 
     uint64_t epoch = ctx->rt->property_ic_epoch;
     psh = proto->shape;
-    if (epoch != 0 && !psh->deleted_prop_count &&
-        s_sm && (s_sm->flags & JS_PROP_TMASK) == JS_PROP_NORMAL &&
+    if (epoch != 0 && !psh->deleted_prop_count && s_sm &&
+        (s_sm->flags & JS_PROP_TMASK) == JS_PROP_NORMAL &&
         tjit_is_intrinsic_sm_fn(ctx, p_sm->u.value)) {
         TJitRegExpMatchGlobalProtoCache *c = &sc->mng_proto;
         proto->is_prototype = true;
@@ -1501,25 +1506,47 @@ static __attribute__((noinline)) bool tjit_regexp_match_nonglobal_guard_cold(
         JSShapeProperty *s_ct = find_own_property(&p_ct, proto, JS_ATOM_constructor);
         c->proto_shape = proto->shape;
         c->proto_prop_count = (uint32_t)proto->shape->prop_count;
-        JSObject *sro = (s_sr && (s_sr->flags & JS_PROP_TMASK) == JS_PROP_NORMAL && JS_IsObject(p_sr->u.value)) ? JS_VALUE_GET_OBJ(p_sr->u.value) : NULL;
-        JSObject *spo = (s_sp && (s_sp->flags & JS_PROP_TMASK) == JS_PROP_NORMAL && JS_IsObject(p_sp->u.value)) ? JS_VALUE_GET_OBJ(p_sp->u.value) : NULL;
-        JSObject *srcg = (s_src && (s_src->flags & JS_PROP_TMASK) == JS_PROP_GETSET) ? p_src->u.getset.getter : NULL;
+        JSObject *sro =
+            (s_sr && (s_sr->flags & JS_PROP_TMASK) == JS_PROP_NORMAL && JS_IsObject(p_sr->u.value))
+                ? JS_VALUE_GET_OBJ(p_sr->u.value)
+                : NULL;
+        JSObject *spo =
+            (s_sp && (s_sp->flags & JS_PROP_TMASK) == JS_PROP_NORMAL && JS_IsObject(p_sp->u.value))
+                ? JS_VALUE_GET_OBJ(p_sp->u.value)
+                : NULL;
+        JSObject *srcg = (s_src && (s_src->flags & JS_PROP_TMASK) == JS_PROP_GETSET)
+                             ? p_src->u.getset.getter
+                             : NULL;
         c->rep_ok = (sro && sro->class_id == JS_CLASS_C_FUNCTION && sro->u.cfunc.realm == ctx &&
-                     (sro->u.cfunc.c_function.generic == TJIT_CFUNC_REGEXP_REPLACE || sro->u.cfunc.c_function.generic == js_regexp_Symbol_replace));
-        c->spl_ok = 0u; c->ctor_shape = NULL;
+                     (sro->u.cfunc.c_function.generic == TJIT_CFUNC_REGEXP_REPLACE ||
+                      sro->u.cfunc.c_function.generic == js_regexp_Symbol_replace));
+        c->spl_ok = 0u;
+        c->ctor_shape = NULL;
         if (spo && spo->class_id == JS_CLASS_C_FUNCTION && spo->u.cfunc.realm == ctx &&
-            (spo->u.cfunc.c_function.generic == TJIT_CFUNC_REGEXP_SPLIT || spo->u.cfunc.c_function.generic == js_regexp_Symbol_split) &&
-            srcg && srcg->class_id == JS_CLASS_C_FUNCTION && srcg->u.cfunc.cproto == JS_CFUNC_getter &&
+            (spo->u.cfunc.c_function.generic == TJIT_CFUNC_REGEXP_SPLIT ||
+             spo->u.cfunc.c_function.generic == js_regexp_Symbol_split) &&
+            srcg && srcg->class_id == JS_CLASS_C_FUNCTION &&
+            srcg->u.cfunc.cproto == JS_CFUNC_getter &&
             srcg->u.cfunc.c_function.getter == js_regexp_get_source && srcg->u.cfunc.realm == ctx &&
-            s_ct && (s_ct->flags & JS_PROP_TMASK) == JS_PROP_NORMAL && JS_IsObject(p_ct->u.value) && JS_IsObject(ctx->regexp_ctor) && JS_VALUE_GET_OBJ(p_ct->u.value) == JS_VALUE_GET_OBJ(ctx->regexp_ctor)) {
+            s_ct && (s_ct->flags & JS_PROP_TMASK) == JS_PROP_NORMAL && JS_IsObject(p_ct->u.value) &&
+            JS_IsObject(ctx->regexp_ctor) &&
+            JS_VALUE_GET_OBJ(p_ct->u.value) == JS_VALUE_GET_OBJ(ctx->regexp_ctor)) {
             JSObject *rco = JS_VALUE_GET_OBJ(ctx->regexp_ctor);
-            JSShapeProperty *s_cp = (!rco->is_exotic && !rco->shape->deleted_prop_count) ? find_own_property(&p_cp, rco, JS_ATOM_prototype) : NULL;
-            JSShapeProperty *s_cs = s_cp ? find_own_property(&p_cs, rco, JS_ATOM_Symbol_species) : NULL;
-            JSObject *gs = (s_cs && (s_cs->flags & JS_PROP_TMASK) == JS_PROP_GETSET) ? p_cs->u.getset.getter : NULL;
-            if (s_cp && (s_cp->flags & JS_PROP_TMASK) == JS_PROP_NORMAL && JS_IsObject(p_cp->u.value) && JS_VALUE_GET_OBJ(p_cp->u.value) == proto &&
-                gs && gs->class_id == JS_CLASS_C_FUNCTION && gs->u.cfunc.cproto == JS_CFUNC_getter &&
+            JSShapeProperty *s_cp = (!rco->is_exotic && !rco->shape->deleted_prop_count)
+                                        ? find_own_property(&p_cp, rco, JS_ATOM_prototype)
+                                        : NULL;
+            JSShapeProperty *s_cs =
+                s_cp ? find_own_property(&p_cs, rco, JS_ATOM_Symbol_species) : NULL;
+            JSObject *gs = (s_cs && (s_cs->flags & JS_PROP_TMASK) == JS_PROP_GETSET)
+                               ? p_cs->u.getset.getter
+                               : NULL;
+            if (s_cp && (s_cp->flags & JS_PROP_TMASK) == JS_PROP_NORMAL &&
+                JS_IsObject(p_cp->u.value) && JS_VALUE_GET_OBJ(p_cp->u.value) == proto && gs &&
+                gs->class_id == JS_CLASS_C_FUNCTION && gs->u.cfunc.cproto == JS_CFUNC_getter &&
                 gs->u.cfunc.c_function.getter == js_get_this && gs->u.cfunc.realm == ctx) {
-                rco->is_prototype = true; c->ctor_shape = rco->shape; c->spl_ok = 1u;
+                rco->is_prototype = true;
+                c->ctor_shape = rco->shape;
+                c->spl_ok = 1u;
             }
         }
         c->epoch = ctx->rt->property_ic_epoch;
@@ -1528,8 +1555,10 @@ static __attribute__((noinline)) bool tjit_regexp_match_nonglobal_guard_cold(
     return true;
 }
 
-static __attribute__((hot)) JSValue tjit_fast_regexp_match_nonglobal(
-    JSContext *ctx, JSValueConst str_val, JSValueConst rx_val, int check_sm_prop, int *p_ok)
+static __attribute__((hot)) JSValue tjit_fast_regexp_match_nonglobal(JSContext *ctx,
+                                                                     JSValueConst str_val,
+                                                                     JSValueConst rx_val,
+                                                                     int check_sm_prop, int *p_ok)
 {
     *p_ok = 0;
     JSRuntime *rt = ctx->rt;
@@ -1545,8 +1574,8 @@ static __attribute__((hot)) JSValue tjit_fast_regexp_match_nonglobal(
 
     JSObject *rx = JS_VALUE_GET_OBJ(rx_val);
     JSObject *proto = JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_REGEXP]);
-    if (unlikely(rx->class_id != JS_CLASS_REGEXP || rx->is_exotic ||
-                 rx->shape->proto != proto || !rx->u.regexp.bytecode || proto->is_exotic))
+    if (unlikely(rx->class_id != JS_CLASS_REGEXP || rx->is_exotic || rx->shape->proto != proto ||
+                 !rx->u.regexp.bytecode || proto->is_exotic))
         return JS_UNDEFINED;
 
     if (lre_get_flags(str8(rx->u.regexp.bytecode)) & LRE_FLAG_GLOBAL)
@@ -1563,9 +1592,8 @@ static __attribute__((hot)) JSValue tjit_fast_regexp_match_nonglobal(
     uint64_t epoch = rt->property_ic_epoch;
     JSShape *psh = proto->shape;
     TJitRegExpMatchGlobalProtoCache *c = &sc->mng_proto;
-    if (unlikely(!(epoch != 0 && proto->is_prototype && !psh->deleted_prop_count &&
-                   c->ctx == ctx && c->epoch == epoch &&
-                   c->proto == proto && c->proto_shape == psh &&
+    if (unlikely(!(epoch != 0 && proto->is_prototype && !psh->deleted_prop_count && c->ctx == ctx &&
+                   c->epoch == epoch && c->proto == proto && c->proto_shape == psh &&
                    c->proto_prop_count == (uint32_t)psh->prop_count &&
                    JS_VALUE_GET_TAG(proto->prop[c->exec_slot].u.value) == JS_TAG_OBJECT &&
                    JS_VALUE_GET_OBJ(proto->prop[c->exec_slot].u.value) == c->exec_obj &&
@@ -1590,9 +1618,8 @@ static inline bool tjit_re_proto_exec_intact_fast(JSContext *ctx, TJitRegExpExec
     uint64_t epoch = ctx->rt->property_ic_epoch;
     JSShape *psh = proto->shape;
     TJitRegExpMatchGlobalProtoCache *c = &sc->mng_proto;
-    if (likely(epoch != 0 && proto->is_prototype && !psh->deleted_prop_count &&
-               c->ctx == ctx && c->epoch == epoch &&
-               c->proto == proto && c->proto_shape == psh &&
+    if (likely(epoch != 0 && proto->is_prototype && !psh->deleted_prop_count && c->ctx == ctx &&
+               c->epoch == epoch && c->proto == proto && c->proto_shape == psh &&
                c->proto_prop_count == (uint32_t)psh->prop_count &&
                JS_VALUE_GET_TAG(proto->prop[c->exec_slot].u.value) == JS_TAG_OBJECT &&
                JS_VALUE_GET_OBJ(proto->prop[c->exec_slot].u.value) == c->exec_obj))
@@ -1606,9 +1633,8 @@ static inline bool tjit_re_proto_search_intact_fast(JSContext *ctx, TJitRegExpEx
     uint64_t epoch = ctx->rt->property_ic_epoch;
     JSShape *psh = proto->shape;
     TJitRegExpMatchGlobalProtoCache *c = &sc->mng_proto;
-    if (likely(epoch != 0 && proto->is_prototype && !psh->deleted_prop_count &&
-               c->ctx == ctx && c->epoch == epoch &&
-               c->proto == proto && c->proto_shape == psh &&
+    if (likely(epoch != 0 && proto->is_prototype && !psh->deleted_prop_count && c->ctx == ctx &&
+               c->epoch == epoch && c->proto == proto && c->proto_shape == psh &&
                c->proto_prop_count == (uint32_t)psh->prop_count &&
                JS_VALUE_GET_TAG(proto->prop[c->exec_slot].u.value) == JS_TAG_OBJECT &&
                JS_VALUE_GET_OBJ(proto->prop[c->exec_slot].u.value) == c->exec_obj &&
@@ -1631,8 +1657,8 @@ static inline bool tjit_re_proto_search_intact_fast(JSContext *ctx, TJitRegExpEx
 /* Zero-Alloc Scalar RegExp.prototype.test & Boolean-Context exec() Fusion Fast Path.
  * Returns: 0 = handled (*pret = JS_TRUE/JS_FALSE), 1 = exception, -1 = fallback */
 static __attribute__((hot)) int tjit_fast_regexp_test_zbt(JSContext *ctx, JSValueConst rx_val,
-                                                          JSValueConst str_val, int from_bool_fusion,
-                                                          JSValue *pret)
+                                                          JSValueConst str_val,
+                                                          int from_bool_fusion, JSValue *pret)
 {
     JSRuntime *rt = ctx->rt;
     TJitRuntime *jrt = rt->tjit_rt;
@@ -1649,8 +1675,8 @@ static __attribute__((hot)) int tjit_fast_regexp_test_zbt(JSContext *ctx, JSValu
 
     JSObject *rx = JS_VALUE_GET_OBJ(rx_val);
     JSObject *proto = JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_REGEXP]);
-    if (unlikely(rx->class_id != JS_CLASS_REGEXP || rx->is_exotic ||
-                 rx->shape->proto != proto || !rx->u.regexp.bytecode || proto->is_exotic))
+    if (unlikely(rx->class_id != JS_CLASS_REGEXP || rx->is_exotic || rx->shape->proto != proto ||
+                 !rx->u.regexp.bytecode || proto->is_exotic))
         return -1;
 
     TJitRegExpExecShapeCache *sc = (TJitRegExpExecShapeCache *)jrt->re_exec_shape_cache;
@@ -1700,8 +1726,7 @@ static __attribute__((hot)) int tjit_fast_regexp_test_zbt(JSContext *ctx, JSValu
         last_idx = (raw_li > 0) ? (int)raw_li : 0;
     } else if (unlikely(li_tag != JS_TAG_INT)) {
         if (unlikely(li_tag != JS_TAG_FLOAT64 && li_tag != JS_TAG_UNDEFINED &&
-                     li_tag != JS_TAG_NULL && li_tag != JS_TAG_BOOL &&
-                     li_tag != JS_TAG_STRING))
+                     li_tag != JS_TAG_NULL && li_tag != JS_TAG_BOOL && li_tag != JS_TAG_STRING))
             return -1;
     }
 
@@ -1732,8 +1757,8 @@ static __attribute__((hot)) int tjit_fast_regexp_test_zbt(JSContext *ctx, JSValu
                 JS_FreeValue(ctx, rope_s);
             return -1;
         }
-        slot = tjit_get_re_exec_bc_slot_cold(ctx, sc, set_base, bc_str, re_bc,
-                                             shift, str_buf, str_len, allow_bt);
+        slot = tjit_get_re_exec_bc_slot_cold(ctx, sc, set_base, bc_str, re_bc, shift, str_buf,
+                                             str_len, allow_bt);
         if (unlikely(!slot)) {
             if (!JS_IsUndefined(rope_s))
                 JS_FreeValue(ctx, rope_s);
@@ -1757,12 +1782,14 @@ static __attribute__((hot)) int tjit_fast_regexp_test_zbt(JSContext *ctx, JSValu
     if (sbm_mode != 0u) {
         bool sbm_miss;
         if (likely(!shift)) {
-            sbm_miss = (last_idx >= str_len) ||
-                       !((slot->start_bm[0][str_buf[last_idx] >> 6] >> (str_buf[last_idx] & 63u)) & 1ULL);
+            sbm_miss =
+                (last_idx >= str_len) ||
+                !((slot->start_bm[0][str_buf[last_idx] >> 6] >> (str_buf[last_idx] & 63u)) & 1ULL);
         } else {
             int eff_idx = last_idx;
             const uint16_t *u16 = (const uint16_t *)str_buf;
-            if ((re_flags & (LRE_FLAG_UNICODE | LRE_FLAG_UNICODE_SETS)) && 0 < eff_idx && eff_idx < str_len &&
+            if ((re_flags & (LRE_FLAG_UNICODE | LRE_FLAG_UNICODE_SETS)) && 0 < eff_idx &&
+                eff_idx < str_len &&
                 unlikely(u16[eff_idx] >= 0xDC00u && u16[eff_idx] <= 0xDFFFu &&
                          u16[eff_idx - 1] >= 0xD800u && u16[eff_idx - 1] <= 0xDBFFu)) {
                 eff_idx--;
@@ -1771,9 +1798,8 @@ static __attribute__((hot)) int tjit_fast_regexp_test_zbt(JSContext *ctx, JSValu
                 sbm_miss = true;
             } else {
                 uint16_t ch16 = u16[eff_idx];
-                sbm_miss = (ch16 < 256u)
-                               ? !((slot->start_bm[1][ch16 >> 6] >> (ch16 & 63u)) & 1ULL)
-                               : (sbm_mode == 1u);
+                sbm_miss = (ch16 < 256u) ? !((slot->start_bm[1][ch16 >> 6] >> (ch16 & 63u)) & 1ULL)
+                                         : (sbm_mode == 1u);
             }
         }
         if (sbm_miss) {
@@ -1790,13 +1816,13 @@ static __attribute__((hot)) int tjit_fast_regexp_test_zbt(JSContext *ctx, JSValu
 
     int m_start = 0, m_end = 0, rc;
     if (is_zbt) {
-        rc = lre_rjit_exec_zero_bt_scalar(&slot->sess[shift], str_buf, str_len,
-                                          last_idx, &m_start, &m_end, ctx);
+        rc = lre_rjit_exec_zero_bt_scalar(&slot->sess[shift], str_buf, str_len, last_idx, &m_start,
+                                          &m_end, ctx);
     } else {
         uint8_t *small_cap[TJIT_RE_EXEC_MAX_ALLOC];
         if (likely(slot->bt_entry[shift] != NULL)) {
-            rc = lre_rjit_exec_bt_cached(slot->bt_entry[shift], small_cap,
-                                         str_buf, last_idx, str_len, shift, ctx);
+            rc = lre_rjit_exec_bt_cached(slot->bt_entry[shift], small_cap, str_buf, last_idx,
+                                         str_len, shift, ctx);
         } else {
             rc = lre_exec(small_cap, re_bc, str_buf, last_idx, str_len, shift, ctx);
         }
@@ -1845,8 +1871,8 @@ static __attribute__((hot)) JSValue tjit_fast_regexp_search(JSContext *ctx, JSVa
 
     JSObject *rx = JS_VALUE_GET_OBJ(rx_val);
     JSObject *proto = JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_REGEXP]);
-    if (unlikely(rx->class_id != JS_CLASS_REGEXP || rx->is_exotic ||
-                 rx->shape->proto != proto || !rx->u.regexp.bytecode || proto->is_exotic))
+    if (unlikely(rx->class_id != JS_CLASS_REGEXP || rx->is_exotic || rx->shape->proto != proto ||
+                 !rx->u.regexp.bytecode || proto->is_exotic))
         return JS_UNDEFINED;
 
     TJitRegExpExecShapeCache *sc = (TJitRegExpExecShapeCache *)jrt->re_exec_shape_cache;
@@ -1925,8 +1951,8 @@ static __attribute__((hot)) JSValue tjit_fast_regexp_search(JSContext *ctx, JSVa
                 JS_FreeValue(ctx, rope_s);
             return JS_UNDEFINED;
         }
-        slot = tjit_get_re_exec_bc_slot_cold(ctx, sc, set_base, bc_str, re_bc,
-                                             shift, str_buf, str_len, 0);
+        slot = tjit_get_re_exec_bc_slot_cold(ctx, sc, set_base, bc_str, re_bc, shift, str_buf,
+                                             str_len, 0);
         if (unlikely(!slot)) {
             if (!JS_IsUndefined(rope_s))
                 JS_FreeValue(ctx, rope_s);
@@ -1935,8 +1961,8 @@ static __attribute__((hot)) JSValue tjit_fast_regexp_search(JSContext *ctx, JSVa
     }
 
     int m_start = 0, m_end = 0;
-    int rc = lre_rjit_exec_zero_bt_scalar(&slot->sess[shift], str_buf, str_len,
-                                          0, &m_start, &m_end, ctx);
+    int rc = lre_rjit_exec_zero_bt_scalar(&slot->sess[shift], str_buf, str_len, 0, &m_start, &m_end,
+                                          ctx);
     if (!JS_IsUndefined(rope_s))
         JS_FreeValue(ctx, rope_s);
     if (unlikely(rc < 0)) {
@@ -1949,8 +1975,10 @@ static __attribute__((hot)) JSValue tjit_fast_regexp_search(JSContext *ctx, JSVa
 }
 
 /* Boolean-Context `if (s.match(rx))` / `if (!s.match(rx))` Zero-Alloc Fusion (Non-Global & Global /g). */
-static __attribute__((hot)) JSValue tjit_fast_regexp_match_bool_zbt(
-    JSContext *ctx, JSValueConst str_val, JSValueConst rx_val, int check_sm_prop, int *p_ok)
+static __attribute__((hot)) JSValue tjit_fast_regexp_match_bool_zbt(JSContext *ctx,
+                                                                    JSValueConst str_val,
+                                                                    JSValueConst rx_val,
+                                                                    int check_sm_prop, int *p_ok)
 {
     *p_ok = 0;
     JSRuntime *rt = ctx->rt;
@@ -1967,8 +1995,8 @@ static __attribute__((hot)) JSValue tjit_fast_regexp_match_bool_zbt(
 
     JSObject *rx = JS_VALUE_GET_OBJ(rx_val);
     JSObject *proto = JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_REGEXP]);
-    if (unlikely(rx->class_id != JS_CLASS_REGEXP || rx->is_exotic ||
-                 rx->shape->proto != proto || !rx->u.regexp.bytecode || proto->is_exotic))
+    if (unlikely(rx->class_id != JS_CLASS_REGEXP || rx->is_exotic || rx->shape->proto != proto ||
+                 !rx->u.regexp.bytecode || proto->is_exotic))
         return JS_UNDEFINED;
 
     TJitRegExpExecShapeCache *sc = (TJitRegExpExecShapeCache *)jrt->re_exec_shape_cache;
@@ -1982,9 +2010,8 @@ static __attribute__((hot)) JSValue tjit_fast_regexp_match_bool_zbt(
     uint64_t epoch = rt->property_ic_epoch;
     JSShape *psh = proto->shape;
     TJitRegExpMatchGlobalProtoCache *c = &sc->mng_proto;
-    if (unlikely(!(epoch != 0 && proto->is_prototype && !psh->deleted_prop_count &&
-                   c->ctx == ctx && c->epoch == epoch &&
-                   c->proto == proto && c->proto_shape == psh &&
+    if (unlikely(!(epoch != 0 && proto->is_prototype && !psh->deleted_prop_count && c->ctx == ctx &&
+                   c->epoch == epoch && c->proto == proto && c->proto_shape == psh &&
                    c->proto_prop_count == (uint32_t)psh->prop_count &&
                    JS_VALUE_GET_TAG(proto->prop[c->exec_slot].u.value) == JS_TAG_OBJECT &&
                    JS_VALUE_GET_OBJ(proto->prop[c->exec_slot].u.value) == c->exec_obj &&
@@ -2052,8 +2079,8 @@ static __attribute__((hot)) JSValue tjit_fast_regexp_match_bool_zbt(
                 JS_FreeValue(ctx, rope_s);
             return JS_UNDEFINED;
         }
-        slot = tjit_get_re_exec_bc_slot_cold(ctx, sc, set_base, bc_str, re_bc,
-                                             shift, str_buf, str_len, 0);
+        slot = tjit_get_re_exec_bc_slot_cold(ctx, sc, set_base, bc_str, re_bc, shift, str_buf,
+                                             str_len, 0);
         if (unlikely(!slot)) {
             if (!JS_IsUndefined(rope_s))
                 JS_FreeValue(ctx, rope_s);
@@ -2067,8 +2094,8 @@ static __attribute__((hot)) JSValue tjit_fast_regexp_match_bool_zbt(
         JS_FreeValue(ctx, old_li);
 
     int m_start = 0, m_end = 0;
-    int rc = lre_rjit_exec_zero_bt_scalar(&slot->sess[shift], str_buf, str_len,
-                                          0, &m_start, &m_end, ctx);
+    int rc = lre_rjit_exec_zero_bt_scalar(&slot->sess[shift], str_buf, str_len, 0, &m_start, &m_end,
+                                          ctx);
     if (!JS_IsUndefined(rope_s))
         JS_FreeValue(ctx, rope_s);
     if (unlikely(rc < 0)) {
@@ -2086,23 +2113,27 @@ static inline int tjit_re_toggle_on(int which)
     static uint8_t st[2];
     uint8_t v = __atomic_load_n(&st[which], __ATOMIC_RELAXED);
     if (unlikely(!v)) {
-        v = getenv(which ? "QJS_DISABLE_REGEXP_SPLIT" : "QJS_DISABLE_REGEXP_REPLACE_EMPTY") ? 2u : 1u;
+        v = getenv(which ? "QJS_DISABLE_REGEXP_SPLIT" : "QJS_DISABLE_REGEXP_REPLACE_EMPTY") ? 2u
+                                                                                            : 1u;
         __atomic_store_n(&st[which], v, __ATOMIC_RELAXED);
     }
     return v == 1u;
 }
 
-static inline TJitRegExpExecBcSlot *tjit_re_prepare_slot8(
-    JSContext *ctx, JSValueConst rx_val, const uint8_t *sbuf, int slen,
-    int need_li_int, int check_kind, JSObject **out_rx, int *out_flags)
+static inline TJitRegExpExecBcSlot *tjit_re_prepare_slot8(JSContext *ctx, JSValueConst rx_val,
+                                                          const uint8_t *sbuf, int slen,
+                                                          int need_li_int, int check_kind,
+                                                          JSObject **out_rx, int *out_flags)
 {
     JSRuntime *rt = ctx->rt;
     TJitRuntime *jrt = rt->tjit_rt;
     if (unlikely(!jrt || !jrt->enabled || !tjit_exec_shape_fast_enabled() ||
                  rt->malloc_state.malloc_limit != 0 || rt->interrupt_handler != NULL ||
-                 JS_VALUE_GET_TAG(rx_val) != JS_TAG_OBJECT || !JS_IsObject(ctx->class_proto[JS_CLASS_REGEXP])))
+                 JS_VALUE_GET_TAG(rx_val) != JS_TAG_OBJECT ||
+                 !JS_IsObject(ctx->class_proto[JS_CLASS_REGEXP])))
         return NULL;
-    JSObject *rx = JS_VALUE_GET_OBJ(rx_val), *proto = JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_REGEXP]);
+    JSObject *rx = JS_VALUE_GET_OBJ(rx_val),
+             *proto = JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_REGEXP]);
     if (unlikely(rx->class_id != JS_CLASS_REGEXP || rx->is_exotic || rx->shape->proto != proto ||
                  !rx->u.regexp.bytecode || proto->is_exotic))
         return NULL;
@@ -2111,40 +2142,50 @@ static inline TJitRegExpExecBcSlot *tjit_re_prepare_slot8(
         return NULL;
     jrt->re_exec_shape_cache = sc;
     JSShape *osh = rx->shape;
-    if (unlikely(osh != ctx->regexp_shape && !(osh == sc->clean_rx_w_shape && sc->clean_rx_epoch == rt->property_ic_epoch))) {
-        JSShapeProperty *p0 = (osh->prop_count == 1 && !osh->deleted_prop_count) ? get_shape_prop(osh) : NULL;
+    if (unlikely(osh != ctx->regexp_shape &&
+                 !(osh == sc->clean_rx_w_shape && sc->clean_rx_epoch == rt->property_ic_epoch))) {
+        JSShapeProperty *p0 =
+            (osh->prop_count == 1 && !osh->deleted_prop_count) ? get_shape_prop(osh) : NULL;
         if (!p0 || p0->atom != JS_ATOM_lastIndex || (p0->flags & JS_PROP_TMASK) != JS_PROP_NORMAL ||
             (need_li_int && !(p0->flags & JS_PROP_WRITABLE)))
             return NULL;
         if ((p0->flags & JS_PROP_WRITABLE) && (osh->is_hashed & 1u) && rt->property_ic_epoch != 0) {
-            sc->clean_rx_w_shape = osh; sc->clean_rx_epoch = rt->property_ic_epoch;
+            sc->clean_rx_w_shape = osh;
+            sc->clean_rx_epoch = rt->property_ic_epoch;
         }
     }
     if ((need_li_int && unlikely(JS_VALUE_GET_TAG(rx->prop[0].u.value) != JS_TAG_INT)) ||
         unlikely(!tjit_re_proto_exec_intact_fast(ctx, sc, proto)))
         return NULL;
     TJitRegExpMatchGlobalProtoCache *c = &sc->mng_proto;
-    if (unlikely(c->epoch != rt->property_ic_epoch || ((check_kind & 1) && !c->rep_ok) ||
-                 ((check_kind & 2) && (!c->spl_ok || !JS_IsObject(ctx->regexp_ctor) ||
-                                       JS_VALUE_GET_OBJ(ctx->regexp_ctor)->shape != c->ctor_shape))))
+    if (unlikely(
+            c->epoch != rt->property_ic_epoch || ((check_kind & 1) && !c->rep_ok) ||
+            ((check_kind & 2) && (!c->spl_ok || !JS_IsObject(ctx->regexp_ctor) ||
+                                  JS_VALUE_GET_OBJ(ctx->regexp_ctor)->shape != c->ctor_shape))))
         return NULL;
     JSString *bc_str = rx->u.regexp.bytecode;
     const uint8_t *re_bc = str8(bc_str);
     int flags = lre_get_flags(re_bc);
-    if (unlikely(flags & LRE_FLAG_STICKY)) return NULL;
+    if (unlikely(flags & LRE_FLAG_STICKY))
+        return NULL;
     uint32_t sb = 0u;
-    TJitRegExpExecBcSlot *slot = tjit_lookup_re_exec_bc_slot_fast(sc, ctx, bc_str, re_bc, lre_rjit_bc_free_gen(), 0, 1, &sb);
+    TJitRegExpExecBcSlot *slot =
+        tjit_lookup_re_exec_bc_slot_fast(sc, ctx, bc_str, re_bc, lre_rjit_bc_free_gen(), 0, 1, &sb);
     if (unlikely((uintptr_t)slot <= 1u)) {
-        slot = !slot ? tjit_get_re_exec_bc_slot_cold(ctx, sc, sb, bc_str, re_bc, 0, sbuf, slen, 1) : NULL;
-        if (unlikely(!slot)) return NULL;
+        slot = !slot ? tjit_get_re_exec_bc_slot_cold(ctx, sc, sb, bc_str, re_bc, 0, sbuf, slen, 1)
+                     : NULL;
+        if (unlikely(!slot))
+            return NULL;
     }
-    *out_rx = rx; *out_flags = flags;
+    *out_rx = rx;
+    *out_flags = flags;
     return slot;
 }
 
-static inline int tjit_re_step_slot8(
-    JSContext *ctx, const TJitRegExpExecBcSlot *slot, const uint8_t *re_bc, const uint8_t *sbuf, int slen,
-    LREGeneralRjitSession *gs, int *gs_st, uint8_t **cap, int cindex, int *ms, int *me)
+static inline int tjit_re_step_slot8(JSContext *ctx, const TJitRegExpExecBcSlot *slot,
+                                     const uint8_t *re_bc, const uint8_t *sbuf, int slen,
+                                     LREGeneralRjitSession *gs, int *gs_st, uint8_t **cap,
+                                     int cindex, int *ms, int *me)
 {
     if (likely(slot->bc_buf == re_bc) && slot->sess_state[0] == 1u)
         return lre_rjit_exec_zero_bt_scalar(&slot->sess[0], sbuf, slen, cindex, ms, me, ctx);
@@ -2152,88 +2193,152 @@ static inline int tjit_re_step_slot8(
         *gs_st = lre_rjit_open_general_session(gs, re_bc, sbuf, slen, 0, ctx) ? 1 : -1;
     int rc = (*gs_st > 0) ? lre_rjit_step_general_session(gs, cap, cindex)
                           : lre_exec(cap, re_bc, (uint8_t *)sbuf, cindex, slen, 0, ctx);
-    if (rc == 1) { *ms = (int)(cap[0] - sbuf); *me = (int)(cap[1] - sbuf); }
+    if (rc == 1) {
+        *ms = (int)(cap[0] - sbuf);
+        *me = (int)(cap[1] - sbuf);
+    }
     return rc;
 }
 
-static __attribute__((hot)) int tjit_fast_regexp_replace_plain8(
-    JSContext *ctx, JSString *sp, JSValueConst rx_val, JSString *repp, int is_all, int check_sr, JSValue *pret)
+static __attribute__((hot)) int tjit_fast_regexp_replace_plain8(JSContext *ctx, JSString *sp,
+                                                                JSValueConst rx_val, JSString *repp,
+                                                                int is_all, int check_sr,
+                                                                JSValue *pret)
 {
-    if (unlikely(!tjit_re_toggle_on(0))) return -1;
+    if (unlikely(!tjit_re_toggle_on(0)))
+        return -1;
     const uint8_t *sbuf = str8(sp), *rbuf = str8(repp);
     int slen = sp->len, rlen = repp->len, re_flags = 0, gs_st = 0, ms = 0, me = 0, cidx = 0, rc = 0;
     JSObject *rx = NULL;
-    TJitRegExpExecBcSlot *slot = tjit_re_prepare_slot8(ctx, rx_val, sbuf, slen, 1, check_sr ? 1 : 0, &rx, &re_flags);
-    if (unlikely(!slot || (is_all && !(re_flags & LRE_FLAG_GLOBAL)))) return -1;
+    TJitRegExpExecBcSlot *slot =
+        tjit_re_prepare_slot8(ctx, rx_val, sbuf, slen, 1, check_sr ? 1 : 0, &rx, &re_flags);
+    if (unlikely(!slot || (is_all && !(re_flags & LRE_FLAG_GLOBAL))))
+        return -1;
     const uint8_t *re_bc = str8(rx->u.regexp.bytecode);
-    if (re_flags & LRE_FLAG_GLOBAL) rx->prop[0].u.value = js_int32(0);
-    LREGeneralRjitSession gs; memset(&gs, 0, sizeof(gs));
+    if (re_flags & LRE_FLAG_GLOBAL)
+        rx->prop[0].u.value = js_int32(0);
+    LREGeneralRjitSession gs;
+    memset(&gs, 0, sizeof(gs));
     uint8_t *cap_buf[TJIT_RE_EXEC_MAX_CAPS * 2];
     int32_t stk_sp[64], *spans = stk_sp;
     uint32_t n_hits = 0, sp_cap = 32;
     int64_t matched_sum = 0;
     while (cidx <= slen) {
         rc = tjit_re_step_slot8(ctx, slot, re_bc, sbuf, slen, &gs, &gs_st, cap_buf, cidx, &ms, &me);
-        if (rc <= 0) break;
+        if (rc <= 0)
+            break;
         if (unlikely(n_hits == sp_cap)) {
             uint32_t nc = sp_cap * 2u;
-            int32_t *ns = (spans == stk_sp) ? (int32_t *)malloc((size_t)nc * 8u) : (int32_t *)realloc(spans, (size_t)nc * 8u);
-            if (unlikely(!ns)) { rc = LRE_RET_MEMORY_ERROR; break; }
-            if (spans == stk_sp) memcpy(ns, stk_sp, (size_t)n_hits * 8u);
-            spans = ns; sp_cap = nc;
+            int32_t *ns = (spans == stk_sp) ? (int32_t *)malloc((size_t)nc * 8u)
+                                            : (int32_t *)realloc(spans, (size_t)nc * 8u);
+            if (unlikely(!ns)) {
+                rc = LRE_RET_MEMORY_ERROR;
+                break;
+            }
+            if (spans == stk_sp)
+                memcpy(ns, stk_sp, (size_t)n_hits * 8u);
+            spans = ns;
+            sp_cap = nc;
         }
-        spans[n_hits * 2u] = ms; spans[n_hits * 2u + 1u] = me;
-        n_hits++; matched_sum += (me - ms);
-        if (!(re_flags & LRE_FLAG_GLOBAL)) break;
+        spans[n_hits * 2u] = ms;
+        spans[n_hits * 2u + 1u] = me;
+        n_hits++;
+        matched_sum += (me - ms);
+        if (!(re_flags & LRE_FLAG_GLOBAL))
+            break;
         cidx = (me == ms) ? (me + 1) : me;
     }
-    if (gs_st > 0) lre_rjit_close_general_session(&gs);
-    if (unlikely(rc < 0)) { if (spans != stk_sp) free(spans); *pret = tjit_split_throw_lre_err(ctx, rc); return 1; }
+    if (gs_st > 0)
+        lre_rjit_close_general_session(&gs);
+    if (unlikely(rc < 0)) {
+        if (spans != stk_sp)
+            free(spans);
+        *pret = tjit_split_throw_lre_err(ctx, rc);
+        return 1;
+    }
     if (n_hits == 0 || (matched_sum == 0 && rlen == 0)) {
-        if (spans != stk_sp) free(spans);
+        if (spans != stk_sp)
+            free(spans);
         *pret = JS_DupValue(ctx, JS_MKPTR(JS_TAG_STRING, sp));
         return 0;
     }
     int64_t olen = (int64_t)slen - matched_sum + (int64_t)n_hits * rlen;
-    if (unlikely(olen < 0 || olen > JS_STRING_LEN_MAX)) { if (spans != stk_sp) free(spans); return -1; }
+    if (unlikely(olen < 0 || olen > JS_STRING_LEN_MAX)) {
+        if (spans != stk_sp)
+            free(spans);
+        return -1;
+    }
     JSString *dst = js_alloc_string(ctx, (int)olen, 0);
-    if (unlikely(!dst)) { if (spans != stk_sp) free(spans); *pret = JS_EXCEPTION; return 1; }
+    if (unlikely(!dst)) {
+        if (spans != stk_sp)
+            free(spans);
+        *pret = JS_EXCEPTION;
+        return 1;
+    }
     uint8_t *o = str8(dst);
     int cur = 0;
     for (uint32_t i = 0; i < n_hits; i++) {
         int a = spans[i * 2u], b = spans[i * 2u + 1u];
-        if (a > cur) { memcpy(o, sbuf + cur, (size_t)(a - cur)); o += (a - cur); }
-        if (rlen > 0) { memcpy(o, rbuf, (size_t)rlen); o += rlen; }
+        if (a > cur) {
+            memcpy(o, sbuf + cur, (size_t)(a - cur));
+            o += (a - cur);
+        }
+        if (rlen > 0) {
+            memcpy(o, rbuf, (size_t)rlen);
+            o += rlen;
+        }
         cur = b;
     }
-    if (slen > cur) { memcpy(o, sbuf + cur, (size_t)(slen - cur)); o += (slen - cur); }
+    if (slen > cur) {
+        memcpy(o, sbuf + cur, (size_t)(slen - cur));
+        o += (slen - cur);
+    }
     *o = 0;
-    if (spans != stk_sp) free(spans);
+    if (spans != stk_sp)
+        free(spans);
     *pret = JS_MKPTR(JS_TAG_STRING, dst);
     return 0;
 }
 
-static __attribute__((hot)) int tjit_fast_regexp_split_0cap8(
-    JSContext *ctx, JSString *sp, JSValueConst rx_val, uint32_t lim, JSValue *pret)
+static __attribute__((hot)) int tjit_fast_regexp_split_0cap8(JSContext *ctx, JSString *sp,
+                                                             JSValueConst rx_val, uint32_t lim,
+                                                             JSValue *pret)
 {
-    if (unlikely(!tjit_re_toggle_on(1))) return -1;
+    if (unlikely(!tjit_re_toggle_on(1)))
+        return -1;
     const uint8_t *sbuf = str8(sp);
     int slen = sp->len, re_flags = 0, gs_st = 0, ms = 0, me = 0, rc = 0, p = 0, q = 0;
     JSObject *rx = NULL;
-    TJitRegExpExecBcSlot *slot = tjit_re_prepare_slot8(ctx, rx_val, sbuf, slen, 0, 2, &rx, &re_flags);
-    if (unlikely(!slot || slot->cap_count != 1u)) return -1;
-    if (unlikely(lim == 0u)) { *pret = tjit_json_alloc_arr_fast(ctx, 0, NULL); return JS_IsException(*pret) ? 1 : 0; }
+    TJitRegExpExecBcSlot *slot =
+        tjit_re_prepare_slot8(ctx, rx_val, sbuf, slen, 0, 2, &rx, &re_flags);
+    if (unlikely(!slot || slot->cap_count != 1u))
+        return -1;
+    if (unlikely(lim == 0u)) {
+        *pret = tjit_json_alloc_arr_fast(ctx, 0, NULL);
+        return JS_IsException(*pret) ? 1 : 0;
+    }
     const uint8_t *re_bc = str8(rx->u.regexp.bytecode);
-    LREGeneralRjitSession gs; memset(&gs, 0, sizeof(gs));
+    LREGeneralRjitSession gs;
+    memset(&gs, 0, sizeof(gs));
     uint8_t *cap_buf[4];
     if (unlikely(slen == 0)) {
         rc = tjit_re_step_slot8(ctx, slot, re_bc, sbuf, 0, &gs, &gs_st, cap_buf, 0, &ms, &me);
-        if (gs_st > 0) lre_rjit_close_general_session(&gs);
-        if (unlikely(rc < 0)) { *pret = tjit_split_throw_lre_err(ctx, rc); return 1; }
-        if (rc == 1) { *pret = tjit_json_alloc_arr_fast(ctx, 0u, NULL); return JS_IsException(*pret) ? 1 : 0; }
+        if (gs_st > 0)
+            lre_rjit_close_general_session(&gs);
+        if (unlikely(rc < 0)) {
+            *pret = tjit_split_throw_lre_err(ctx, rc);
+            return 1;
+        }
+        if (rc == 1) {
+            *pret = tjit_json_alloc_arr_fast(ctx, 0u, NULL);
+            return JS_IsException(*pret) ? 1 : 0;
+        }
         JSValue e0 = js_empty_string(ctx->rt);
         *pret = tjit_json_alloc_arr_fast(ctx, 1u, &e0);
-        if (unlikely(JS_IsException(*pret))) { JS_FreeValue(ctx, e0); return 1; }
+        if (unlikely(JS_IsException(*pret))) {
+            JS_FreeValue(ctx, e0);
+            return 1;
+        }
         return 0;
     }
     JSValue stk_els[32], *els = stk_els;
@@ -2241,50 +2346,85 @@ static __attribute__((hot)) int tjit_fast_regexp_split_0cap8(
     for (;;) {
         int seg_end = slen, hit = 0;
         while (q < slen) {
-            rc = tjit_re_step_slot8(ctx, slot, re_bc, sbuf, slen, &gs, &gs_st, cap_buf, q, &ms, &me);
-            if (rc <= 0 || unlikely(ms >= slen)) break;
-            if (unlikely(me == p)) { q = p + 1; continue; }
-            seg_end = ms; hit = 1; break;
+            rc =
+                tjit_re_step_slot8(ctx, slot, re_bc, sbuf, slen, &gs, &gs_st, cap_buf, q, &ms, &me);
+            if (rc <= 0 || unlikely(ms >= slen))
+                break;
+            if (unlikely(me == p)) {
+                q = p + 1;
+                continue;
+            }
+            seg_end = ms;
+            hit = 1;
+            break;
         }
-        if (unlikely(rc < 0)) { *pret = tjit_split_throw_lre_err(ctx, rc); goto fail; }
+        if (unlikely(rc < 0)) {
+            *pret = tjit_split_throw_lre_err(ctx, rc);
+            goto fail;
+        }
         int len = seg_end - p;
-        JSValue seg = (len <= 0) ? js_empty_string(ctx->rt)
-                    : (len == 1) ? tjit_new_char_fast(ctx, (uint32_t)sbuf[p])
-                    : (len == slen) ? JS_DupValue(ctx, JS_MKPTR(JS_TAG_STRING, sp))
-                    : tjit_new_substr8_cached(ctx, sp, sbuf + p, p, seg_end);
-        if (unlikely(JS_IsException(seg))) { *pret = JS_EXCEPTION; goto fail; }
+        JSValue seg = (len <= 0)      ? js_empty_string(ctx->rt)
+                      : (len == 1)    ? tjit_new_char_fast(ctx, (uint32_t)sbuf[p])
+                      : (len == slen) ? JS_DupValue(ctx, JS_MKPTR(JS_TAG_STRING, sp))
+                                      : tjit_new_substr8_cached(ctx, sp, sbuf + p, p, seg_end);
+        if (unlikely(JS_IsException(seg))) {
+            *pret = JS_EXCEPTION;
+            goto fail;
+        }
         if (unlikely(cnt == cap)) {
             uint32_t nc = cap * 2u;
-            JSValue *nv = (els == stk_els) ? (JSValue *)js_malloc(ctx, (size_t)nc * sizeof(JSValue))
-                                           : (JSValue *)js_realloc(ctx, els, (size_t)nc * sizeof(JSValue));
-            if (unlikely(!nv)) { JS_FreeValue(ctx, seg); *pret = JS_EXCEPTION; goto fail; }
-            if (els == stk_els) memcpy(nv, stk_els, (size_t)cnt * sizeof(JSValue));
-            els = nv; cap = nc;
+            JSValue *nv = (els == stk_els)
+                              ? (JSValue *)js_malloc(ctx, (size_t)nc * sizeof(JSValue))
+                              : (JSValue *)js_realloc(ctx, els, (size_t)nc * sizeof(JSValue));
+            if (unlikely(!nv)) {
+                JS_FreeValue(ctx, seg);
+                *pret = JS_EXCEPTION;
+                goto fail;
+            }
+            if (els == stk_els)
+                memcpy(nv, stk_els, (size_t)cnt * sizeof(JSValue));
+            els = nv;
+            cap = nc;
         }
         els[cnt++] = seg;
-        if (!hit || cnt == lim) break;
+        if (!hit || cnt == lim)
+            break;
         p = q = me;
     }
-    if (gs_st > 0) lre_rjit_close_general_session(&gs);
+    if (gs_st > 0)
+        lre_rjit_close_general_session(&gs);
     if (els == stk_els && cnt <= 8u) {
         *pret = tjit_json_alloc_arr_fast(ctx, cnt, stk_els);
-        if (unlikely(JS_IsException(*pret))) goto fail_nogs;
+        if (unlikely(JS_IsException(*pret)))
+            goto fail_nogs;
         return 0;
     }
     *pret = JS_NewArray(ctx);
-    if (unlikely(JS_IsException(*pret))) goto fail_nogs;
-    JSValue *vbuf = (els == stk_els) ? (JSValue *)js_malloc(ctx, (size_t)cnt * sizeof(JSValue)) : els;
-    if (unlikely(!vbuf)) { JS_FreeValue(ctx, *pret); *pret = JS_EXCEPTION; goto fail_nogs; }
-    if (els == stk_els) memcpy(vbuf, stk_els, (size_t)cnt * sizeof(JSValue));
+    if (unlikely(JS_IsException(*pret)))
+        goto fail_nogs;
+    JSValue *vbuf =
+        (els == stk_els) ? (JSValue *)js_malloc(ctx, (size_t)cnt * sizeof(JSValue)) : els;
+    if (unlikely(!vbuf)) {
+        JS_FreeValue(ctx, *pret);
+        *pret = JS_EXCEPTION;
+        goto fail_nogs;
+    }
+    if (els == stk_els)
+        memcpy(vbuf, stk_els, (size_t)cnt * sizeof(JSValue));
     JSObject *ao = JS_VALUE_GET_OBJ(*pret);
-    ao->u.array.u.values = vbuf; ao->u.array.u1.size = (els == stk_els) ? (int)cnt : (int)cap;
-    ao->u.array.count = (int)cnt; ao->prop[0].u.value = JS_NewUint32(ctx, cnt);
+    ao->u.array.u.values = vbuf;
+    ao->u.array.u1.size = (els == stk_els) ? (int)cnt : (int)cap;
+    ao->u.array.count = (int)cnt;
+    ao->prop[0].u.value = JS_NewUint32(ctx, cnt);
     return 0;
 fail:
-    if (gs_st > 0) lre_rjit_close_general_session(&gs);
+    if (gs_st > 0)
+        lre_rjit_close_general_session(&gs);
 fail_nogs:
-    for (uint32_t i = 0; i < cnt; i++) JS_FreeValue(ctx, els[i]);
-    if (els != stk_els) js_free(ctx, els);
+    for (uint32_t i = 0; i < cnt; i++)
+        JS_FreeValue(ctx, els[i]);
+    if (els != stk_els)
+        js_free(ctx, els);
     return 1;
 }
 
@@ -2294,14 +2434,31 @@ fail_nogs:
 #pragma pop_macro("malloc")
 
 #else
-static inline int tjit_fast_regexp_replace_plain8(JSContext *c, JSString *s, JSValueConst x, JSString *r, int a, int k, JSValue *p)
-{ (void)c;(void)s;(void)x;(void)r;(void)a;(void)k;(void)p; return -1; }
-static inline int tjit_fast_regexp_split_0cap8(JSContext *c, JSString *s, JSValueConst x, uint32_t l, JSValue *p)
-{ (void)c;(void)s;(void)x;(void)l;(void)p; return -1; }
+static inline int tjit_fast_regexp_replace_plain8(JSContext *c, JSString *s, JSValueConst x,
+                                                  JSString *r, int a, int k, JSValue *p)
+{
+    (void)c;
+    (void)s;
+    (void)x;
+    (void)r;
+    (void)a;
+    (void)k;
+    (void)p;
+    return -1;
+}
+static inline int tjit_fast_regexp_split_0cap8(JSContext *c, JSString *s, JSValueConst x,
+                                               uint32_t l, JSValue *p)
+{
+    (void)c;
+    (void)s;
+    (void)x;
+    (void)l;
+    (void)p;
+    return -1;
+}
 
 static inline int tjit_fast_regexp_exec_zbt(JSContext *ctx, JSValueConst rx_val,
-                                            JSValueConst str_val, int from_match,
-                                            JSValue *pret)
+                                            JSValueConst str_val, int from_match, JSValue *pret)
 {
     (void)ctx;
     (void)rx_val;
@@ -2336,8 +2493,7 @@ static inline int tjit_fast_regexp_test_zbt(JSContext *ctx, JSValueConst rx_val,
 }
 
 static inline JSValue tjit_fast_regexp_search(JSContext *ctx, JSValueConst str_val,
-                                              JSValueConst rx_val, int check_ss_prop,
-                                              int *p_ok)
+                                              JSValueConst rx_val, int check_ss_prop, int *p_ok)
 {
     (void)ctx;
     (void)str_val;

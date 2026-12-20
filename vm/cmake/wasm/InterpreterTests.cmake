@@ -117,9 +117,9 @@ if(QJS_WASM_JIT_EFFECTIVE)
     endif()
     add_test(NAME interpreter-wasm-jit-l1 COMMAND interpreter-test-wasm_jit)
     set_tests_properties(
-        interpreter-wasm-jit-l1 PROPERTIES PASS_REGULAR_EXPRESSION
-                                           "WASM_JIT_TEST_PASS .*live_allocs=0 live_bytes=0"
-                                           LABELS "wasm-jit")
+        interpreter-wasm-jit-l1
+        PROPERTIES PASS_REGULAR_EXPRESSION "WASM_JIT_TEST_PASS .*live_allocs=0 live_bytes=0" LABELS
+                   "wasm-jit")
     if(CMAKE_SYSTEM_NAME STREQUAL "WASI" AND QJS_WASI_NODE_EXECUTABLE)
         add_test(
             NAME interpreter-wasi-jit-host-l2
@@ -129,9 +129,9 @@ if(QJS_WASM_JIT_EFFECTIVE)
                 "$<TARGET_FILE:interpreter-test-wasm_jit>"
                 "$<$<TARGET_EXISTS:qjs_exe>:$<TARGET_FILE:qjs_exe>>")
         set_tests_properties(
-            interpreter-wasi-jit-host-l2 PROPERTIES PASS_REGULAR_EXPRESSION
-                                                    "WASI_JIT_HOST_PASS zero_env_imports=1"
-                                                    LABELS "wasm-jit")
+            interpreter-wasi-jit-host-l2
+            PROPERTIES PASS_REGULAR_EXPRESSION "WASI_JIT_HOST_PASS zero_env_imports=1" LABELS
+                       "wasm-jit")
     endif()
 
     # 2. Fuzz: In-process 3-way differential fuzzer + JSInterruptHandler reentry + OOM sweep
@@ -146,22 +146,17 @@ if(QJS_WASM_JIT_EFFECTIVE)
     add_test(NAME wjit-l1-fuzz-diff COMMAND wjit-test-fuzz-diff 120)
     set_tests_properties(
         wjit-l1-fuzz-diff
-        PROPERTIES PASS_REGULAR_EXPRESSION
-                   "WASM_JIT_FUZZ_DIFF_OK .*live_allocs=0 live_bytes=0"
-                   LABELS "wasm-jit"
-                   TIMEOUT 240)
+        PROPERTIES PASS_REGULAR_EXPRESSION "WASM_JIT_FUZZ_DIFF_OK .*live_allocs=0 live_bytes=0"
+                   LABELS "wasm-jit" TIMEOUT 240)
     if(CMAKE_SYSTEM_NAME STREQUAL "WASI" AND QJS_WASI_NODE_EXECUTABLE)
-        add_test(
-            NAME wjit-l2-fuzz-diff
-            COMMAND
-                "${QJS_WASI_NODE_EXECUTABLE}" --no-warnings "${QJS_WASI_JIT_CLI_RUNNER}"
-                --require-l2 -- "$<TARGET_FILE:wjit-test-fuzz-diff>" 120)
+        add_test(NAME wjit-l2-fuzz-diff
+                 COMMAND "${QJS_WASI_NODE_EXECUTABLE}" --no-warnings "${QJS_WASI_JIT_CLI_RUNNER}"
+                         --require-l2 -- "$<TARGET_FILE:wjit-test-fuzz-diff>" 120)
         set_tests_properties(
             wjit-l2-fuzz-diff
             PROPERTIES PASS_REGULAR_EXPRESSION
-                       "WASM_JIT_FUZZ_DIFF_OK .*host_l2=1 .*live_allocs=0 live_bytes=0"
-                       LABELS "wasm-jit"
-                       TIMEOUT 240)
+                       "WASM_JIT_FUZZ_DIFF_OK .*host_l2=1 .*live_allocs=0 live_bytes=0" LABELS
+                       "wasm-jit" TIMEOUT 240)
     endif()
 
     # 3. GC Stress: Runtime JS_SetGCThreshold(rt, 0) torture with HOT=1, ALL=1 across L1 & L2
@@ -176,22 +171,22 @@ if(QJS_WASM_JIT_EFFECTIVE)
     add_test(NAME wjit-l1-jit-gcstress COMMAND wjit-test-jit-gcstress)
     set_tests_properties(
         wjit-l1-jit-gcstress
-        PROPERTIES PASS_REGULAR_EXPRESSION
-                   "JIT_GCSTRESS_OK .*live_allocs=0 live_bytes=0"
-                   LABELS "wasm-jit"
-                   TIMEOUT 180)
+        PROPERTIES PASS_REGULAR_EXPRESSION "JIT_GCSTRESS_OK .*live_allocs=0 live_bytes=0" LABELS
+                   "wasm-jit" TIMEOUT 180)
     if(CMAKE_SYSTEM_NAME STREQUAL "WASI" AND QJS_WASI_NODE_EXECUTABLE)
-        add_test(
-            NAME wjit-l2-jit-gcstress
-            COMMAND
-                "${QJS_WASI_NODE_EXECUTABLE}" --no-warnings "${QJS_WASI_JIT_CLI_RUNNER}"
-                --require-l2 -- "$<TARGET_FILE:wjit-test-jit-gcstress>")
+        add_test(NAME wjit-l2-jit-gcstress
+                 COMMAND "${QJS_WASI_NODE_EXECUTABLE}" --no-warnings "${QJS_WASI_JIT_CLI_RUNNER}"
+                         --require-l2 -- "$<TARGET_FILE:wjit-test-jit-gcstress>")
         set_tests_properties(
             wjit-l2-jit-gcstress
-            PROPERTIES ENVIRONMENT "QJS_GCSTRESS_REQUIRE_L2=1"
-                       PASS_REGULAR_EXPRESSION "JIT_GCSTRESS_OK .*live_allocs=0 live_bytes=0"
-                       LABELS "wasm-jit"
-                       TIMEOUT 180)
+            PROPERTIES ENVIRONMENT
+                       "QJS_GCSTRESS_REQUIRE_L2=1"
+                       PASS_REGULAR_EXPRESSION
+                       "JIT_GCSTRESS_OK .*live_allocs=0 live_bytes=0"
+                       LABELS
+                       "wasm-jit"
+                       TIMEOUT
+                       180)
     endif()
 
     # 4. CDP Debug x WASM-JIT (D1-D5 parity across L1, L2, and WASI CDP Reactor dual-bridge)
@@ -204,15 +199,14 @@ if(QJS_WASM_JIT_EFFECTIVE)
         target_link_libraries(interpreter-test-wasm_jit_debug_cdp
                               PRIVATE quickjs-turbo::qjs-cdp-core quickjs-turbo::qjs)
         if(CMAKE_SYSTEM_NAME STREQUAL "WASI")
-            target_link_options(interpreter-test-wasm_jit_debug_cdp
-                                PRIVATE -Wl,-z,stack-size=2097152)
+            target_link_options(interpreter-test-wasm_jit_debug_cdp PRIVATE
+                                -Wl,-z,stack-size=2097152)
         endif()
         add_test(NAME wjit-l1-debug-cdp COMMAND interpreter-test-wasm_jit_debug_cdp)
         set_tests_properties(
             wjit-l1-debug-cdp
             PROPERTIES PASS_REGULAR_EXPRESSION
-                       "WASM_JIT_DEBUG_CDP_PASS .*live_allocs=0 live_bytes=0"
-                       LABELS "wasm-jit"
+                       "WASM_JIT_DEBUG_CDP_PASS .*live_allocs=0 live_bytes=0" LABELS "wasm-jit"
                        TIMEOUT 180)
         if(CMAKE_SYSTEM_NAME STREQUAL "WASI" AND QJS_WASI_NODE_EXECUTABLE)
             add_test(
@@ -221,19 +215,21 @@ if(QJS_WASM_JIT_EFFECTIVE)
                     "${QJS_WASI_NODE_EXECUTABLE}" --no-warnings
                     "${CMAKE_CURRENT_SOURCE_DIR}/tests/wasm/test_wasi_jit_cdp_host.mjs"
                     "$<TARGET_FILE:interpreter-test-wasm_jit_debug_cdp>"
-                    "$<$<TARGET_EXISTS:interpreter-test-wasi_cdp_reactor>:$<TARGET_FILE:interpreter-test-wasi_cdp_reactor>>")
+                    "$<$<TARGET_EXISTS:interpreter-test-wasi_cdp_reactor>:$<TARGET_FILE:interpreter-test-wasi_cdp_reactor>>"
+            )
             set_tests_properties(
                 wjit-l2-debug-cdp-dual-bridge
-                PROPERTIES PASS_REGULAR_EXPRESSION "WASI_JIT_CDP_DUAL_BRIDGE_PASS l1=1 l2=1"
-                           LABELS "wasm-jit"
-                           TIMEOUT 180)
+                PROPERTIES PASS_REGULAR_EXPRESSION "WASI_JIT_CDP_DUAL_BRIDGE_PASS l1=1 l2=1" LABELS
+                           "wasm-jit" TIMEOUT 180)
         endif()
     endif()
 
     # 5. Stability: All 8 stability-* targets forced through WASM-JIT (HOT=1, ALL=1) on L1 & L2
     if(CMAKE_SYSTEM_NAME STREQUAL "WASI" AND Python3_EXECUTABLE)
-        set(_wjit_force_l1_env "QJS_WASM_JIT=1;QJS_WASM_JIT_LAYER=1;QJS_WASM_JIT_HOT=1;QJS_WASM_JIT_ALL=1")
-        set(_wjit_force_l2_env "QJS_WASM_JIT=1;QJS_WASM_JIT_LAYER=2;QJS_WASM_JIT_HOT=1;QJS_WASM_JIT_ALL=1")
+        set(_wjit_force_l1_env
+            "QJS_WASM_JIT=1;QJS_WASM_JIT_LAYER=1;QJS_WASM_JIT_HOT=1;QJS_WASM_JIT_ALL=1")
+        set(_wjit_force_l2_env
+            "QJS_WASM_JIT=1;QJS_WASM_JIT_LAYER=2;QJS_WASM_JIT_HOT=1;QJS_WASM_JIT_ALL=1")
         foreach(entry IN LISTS qjs_stability_targets)
             string(REPLACE ":" ";" parts "${entry}")
             list(GET parts 0 st_name)
@@ -247,10 +243,8 @@ if(QJS_WASM_JIT_EFFECTIVE)
                         --expect-regex "${st_regex}" -- ${CMAKE_CROSSCOMPILING_EMULATOR}
                         "$<TARGET_FILE:${st_name}>")
                 set_tests_properties(
-                    "wjit-l1-${st_name}"
-                    PROPERTIES ENVIRONMENT "${_wjit_force_l1_env}"
-                               LABELS "wasm-jit"
-                               TIMEOUT 240)
+                    "wjit-l1-${st_name}" PROPERTIES ENVIRONMENT "${_wjit_force_l1_env}" LABELS
+                                                    "wasm-jit" TIMEOUT 240)
                 if(QJS_WASI_NODE_EXECUTABLE)
                     add_test(
                         NAME "wjit-l2-${st_name}"
@@ -261,10 +255,8 @@ if(QJS_WASM_JIT_EFFECTIVE)
                             --no-warnings "${QJS_WASI_JIT_CLI_RUNNER}" --
                             "$<TARGET_FILE:${st_name}>")
                     set_tests_properties(
-                        "wjit-l2-${st_name}"
-                        PROPERTIES ENVIRONMENT "${_wjit_force_l2_env}"
-                                   LABELS "wasm-jit"
-                                   TIMEOUT 240)
+                        "wjit-l2-${st_name}" PROPERTIES ENVIRONMENT "${_wjit_force_l2_env}" LABELS
+                                                        "wasm-jit" TIMEOUT 240)
                 endif()
             endif()
         endforeach()
@@ -293,13 +285,13 @@ if(QJS_WASM_JIT_EFFECTIVE)
                 COMMAND
                     "${Python3_EXECUTABLE}" -B
                     "${CMAKE_CURRENT_SOURCE_DIR}/tests/wasm/run_wasi_test262_parallel.py"
-                    --repo-root "${QJS_UPSTREAM_DIR}" --runner-wasm "$<TARGET_FILE:wasi-run-test262>"
-                    --wasmtime "${_wasi_wt_bin}" --layer 1 --suite upstream)
+                    --repo-root "${QJS_UPSTREAM_DIR}" --runner-wasm
+                    "$<TARGET_FILE:wasi-run-test262>" --wasmtime "${_wasi_wt_bin}" --layer 1
+                    --suite upstream)
             set_tests_properties(
                 wjit-l1-upstream-tests-suite
-                PROPERTIES PASS_REGULAR_EXPRESSION "WASI_SUITE_OK suite=upstream layer=1"
-                           LABELS "wasm-jit"
-                           TIMEOUT 300)
+                PROPERTIES PASS_REGULAR_EXPRESSION "WASI_SUITE_OK suite=upstream layer=1" LABELS
+                           "wasm-jit" TIMEOUT 300)
             if(QJS_WASI_NODE_EXECUTABLE)
                 add_test(
                     NAME wjit-l2-upstream-tests-suite
@@ -312,8 +304,7 @@ if(QJS_WASM_JIT_EFFECTIVE)
                 set_tests_properties(
                     wjit-l2-upstream-tests-suite
                     PROPERTIES PASS_REGULAR_EXPRESSION "WASI_SUITE_OK suite=upstream layer=2"
-                               LABELS "wasm-jit"
-                               TIMEOUT 300)
+                               LABELS "wasm-jit" TIMEOUT 300)
             endif()
 
             if(EXISTS "${QJS_UPSTREAM_DIR}/test262/test/language")
@@ -327,9 +318,8 @@ if(QJS_WASM_JIT_EFFECTIVE)
                         --suite test262 --fast --subdir test262/test/language)
                 set_tests_properties(
                     wjit-l1-test262-language
-                    PROPERTIES PASS_REGULAR_EXPRESSION "WASI_SUITE_OK suite=test262 layer=1"
-                               LABELS "wasm-jit;test262"
-                               TIMEOUT 900)
+                    PROPERTIES PASS_REGULAR_EXPRESSION "WASI_SUITE_OK suite=test262 layer=1" LABELS
+                               "wasm-jit;test262" TIMEOUT 900)
                 if(QJS_WASI_NODE_EXECUTABLE)
                     add_test(
                         NAME wjit-l2-test262-language
@@ -342,8 +332,7 @@ if(QJS_WASM_JIT_EFFECTIVE)
                     set_tests_properties(
                         wjit-l2-test262-language
                         PROPERTIES PASS_REGULAR_EXPRESSION "WASI_SUITE_OK suite=test262 layer=2"
-                                   LABELS "wasm-jit;test262"
-                                   TIMEOUT 900)
+                                   LABELS "wasm-jit;test262" TIMEOUT 900)
                 endif()
             endif()
         endif()

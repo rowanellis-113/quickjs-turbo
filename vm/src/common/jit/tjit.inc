@@ -25,7 +25,8 @@
 
 #if defined(QJS_TJIT_ARCH_OK)
 #if !defined(QJS_INTERP_FRAME_LINUX) && !(defined(__aarch64__) && defined(QJS_INTERP_FRAME))
-#error "TJIT requires the native LINUX_X86_64, LINUX_AARCH64, ANDROID_ARM64 or ANDROID_X86_64 interpreter backend"
+#error                                                                                             \
+    "TJIT requires the native LINUX_X86_64, LINUX_AARCH64, ANDROID_ARM64 or ANDROID_X86_64 interpreter backend"
 #endif
 
 #pragma push_macro("malloc")
@@ -40,7 +41,10 @@
 #include "src/common/jit/tjit_internal.h"
 #include "src/common/jit/tjit_runtime_arena.inc"
 #include "src/common/jit/tjit_ic_stubs.inc"
-__attribute__((visibility("default"))) int qjs_tjit_debug_wx_arena_mode(void) { return tjit_arena_wx_mode(); }
+__attribute__((visibility("default"))) int qjs_tjit_debug_wx_arena_mode(void)
+{
+    return tjit_arena_wx_mode();
+}
 #include "src/common/jit/tjit_cfunc_tier2_bridge.inc"
 #include "src/common/jit/tjit_call_stubs.inc"
 #include "src/common/jit/tjit_call_runtime.inc"
@@ -65,5 +69,8 @@ __attribute__((visibility("default"))) int qjs_tjit_debug_wx_arena_mode(void) { 
 #pragma pop_macro("calloc")
 #pragma pop_macro("malloc")
 #else
-__attribute__((visibility("default"))) int qjs_tjit_debug_wx_arena_mode(void) { return 0; }
+__attribute__((visibility("default"))) int qjs_tjit_debug_wx_arena_mode(void)
+{
+    return 0;
+}
 #endif /* QJS_TJIT_ARCH_OK */

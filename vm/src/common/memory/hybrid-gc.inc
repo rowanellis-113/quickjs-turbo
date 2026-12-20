@@ -602,7 +602,7 @@ static no_inline QJS_HYBRID_HOT uint32_t js_hybrid_free_unlinked_loop(JSRuntime 
         }
 
 #if defined(QJS_TJIT_ARCH_OK)
-next_unlinked_node:;
+    next_unlinked_node:;
 #endif
         if (next_cur) {
             cur = next_cur;

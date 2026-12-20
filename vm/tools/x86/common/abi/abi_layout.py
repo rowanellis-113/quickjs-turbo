@@ -1,4 +1,5 @@
 import re
+
 """Measured, source-bound private ABI constants for C and Win64 assemblers."""
 
 import hashlib

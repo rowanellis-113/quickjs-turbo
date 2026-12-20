@@ -559,7 +559,9 @@ JS_EXTERN int QJS_DebugCaptureSampleStack(JSRuntime *rt, QJSDebugSampleFrame *ou
                         ifr->func_line = inl_cb->line_num > 0 ? inl_cb->line_num : ifr->line;
                         ifr->func_col = inl_cb->col_num > 0 ? inl_cb->col_num : ifr->col;
                         if (inl_cb->func_name != JS_ATOM_NULL)
-                            (void)JS_AtomGetStrRT(rt, ifr->function_name, (int)sizeof(ifr->function_name), inl_cb->func_name);
+                            (void)JS_AtomGetStrRT(rt, ifr->function_name,
+                                                  (int)sizeof(ifr->function_name),
+                                                  inl_cb->func_name);
                         if (im && im->script_id != 0) {
                             QJSDebugScript *isc = qjs_dbg_find_script(s, im->script_id);
                             ifr->script_id = im->script_id;
@@ -568,7 +570,8 @@ JS_EXTERN int QJS_DebugCaptureSampleStack(JSRuntime *rt, QJSDebugSampleFrame *ou
                         } else if (inl_cb->filename != JS_ATOM_NULL) {
                             char raw_ifn[256];
                             raw_ifn[0] = '\0';
-                            (void)JS_AtomGetStrRT(rt, raw_ifn, (int)sizeof(raw_ifn), inl_cb->filename);
+                            (void)JS_AtomGetStrRT(rt, raw_ifn, (int)sizeof(raw_ifn),
+                                                  inl_cb->filename);
                             if (raw_ifn[0])
                                 (void)QJS_DebugCanonicalizeUrl(raw_ifn, ifr->url, sizeof(ifr->url));
                         }

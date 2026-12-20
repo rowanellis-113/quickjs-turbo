@@ -46,7 +46,8 @@ static uint8_t *tjit_a64_ensure_recycle_rc1_obj_stub(TJitRuntime *jrt)
         return NULL;
     if (jrt->recycle_rc1_obj_stub)
         return jrt->recycle_rc1_obj_stub;
-#if defined(QJS_PROPERTY_IC) && !defined(FORCE_GC_AT_MALLOC) && !defined(QJS_TJIT_ASAN_ACTIVE) && !defined(ENABLE_DUMPS) && !defined(QJS_DEBUGGER)
+#if defined(QJS_PROPERTY_IC) && !defined(FORCE_GC_AT_MALLOC) && !defined(QJS_TJIT_ASAN_ACTIVE) &&  \
+    !defined(ENABLE_DUMPS) && !defined(QJS_DEBUGGER)
     _Static_assert(offsetof(JSShape, property_ic_refs) == offsetof(JSShape, is_hashed) + 1,
                    "JSShape is_hashed + property_ic_refs packed 32-bit layout");
     _Static_assert(sizeof(JSShapeProperty) == 8, "JSShapeProperty 8B");
@@ -54,11 +55,13 @@ static uint8_t *tjit_a64_ensure_recycle_rc1_obj_stub(TJitRuntime *jrt)
     tb_init(&buf);
     TJitBuf *c = &buf;
 
-    int32_t bail_lbl = tb_new_label(c), ext_prop_lbl = tb_new_label(c), chk_pool_lbl = tb_new_label(c);
+    int32_t bail_lbl = tb_new_label(c), ext_prop_lbl = tb_new_label(c),
+            chk_pool_lbl = tb_new_label(c);
     int32_t b1_lbl = tb_new_label(c), b2_lbl = tb_new_label(c), b3_lbl = tb_new_label(c);
     int32_t norm_ok_lbl = tb_new_label(c), norm_miss_obj_lbl = tb_new_label(c);
     int32_t have_min_lbl = tb_new_label(c), sh_guard_ok_lbl = tb_new_label(c);
-    int32_t prop_lp_lbl = tb_new_label(c), prop_nx_lbl = tb_new_label(c), commit_lbl = tb_new_label(c);
+    int32_t prop_lp_lbl = tb_new_label(c), prop_nx_lbl = tb_new_label(c),
+            commit_lbl = tb_new_label(c);
     int32_t no_sr2_lbl = tb_new_label(c), sh_rel_dn_lbl = tb_new_label(c);
 
     JSMallocBlockHeader dh;
@@ -66,8 +69,8 @@ static uint8_t *tjit_a64_ensure_recycle_rc1_obj_stub(TJitRuntime *jrt)
     dh.gc_obj_type = JS_GC_OBJ_TYPE_JS_OBJECT;
     int32_t ob_bidx_off = (int32_t)offsetof(JSMallocBlockHeader, u.block_idx) -
                           (int32_t)offsetof(JSMallocBlockHeader, user_data);
-    int32_t ob_bsi_off  = (int32_t)offsetof(JSMallocBlockHeader, block_size_idx) -
-                          (int32_t)offsetof(JSMallocBlockHeader, user_data);
+    int32_t ob_bsi_off = (int32_t)offsetof(JSMallocBlockHeader, block_size_idx) -
+                         (int32_t)offsetof(JSMallocBlockHeader, user_data);
     int32_t gc_byte_off = (int32_t)offsetof(JSMallocBlockHeader, block_size_idx) + 1 -
                           (int32_t)offsetof(JSMallocBlockHeader, user_data);
     uint8_t gc_byte_val = ((const uint8_t *)&dh)[offsetof(JSMallocBlockHeader, block_size_idx) + 1];
@@ -79,13 +82,17 @@ static uint8_t *tjit_a64_ensure_recycle_rc1_obj_stub(TJitRuntime *jrt)
     memcpy(&prop_tmask_u32, &dp_tm, 4);
 
     const TJitBitfieldLayout *bf = tjit_bf_layout();
-    int32_t inl_off = (int32_t)((sizeof(JSObject) + sizeof(TJitInlinePropHdr) + 15u) & ~(size_t)15u);
+    int32_t inl_off =
+        (int32_t)((sizeof(JSObject) + sizeof(TJitInlinePropHdr) + 15u) & ~(size_t)15u);
     int32_t inl_cap_off = inl_off - (int32_t)sizeof(TJitInlinePropHdr) +
                           (int32_t)offsetof(TJitInlinePropHdr, property_capacity);
 
-    int32_t try_arr_lbl = tb_new_label(c), arr_ext_p_lbl = tb_new_label(c), arr_p_ok_lbl = tb_new_label(c);
-    int32_t arr_min_lbl = tb_new_label(c), arr_sh_ok_lbl = tb_new_label(c), arr_lp_lbl = tb_new_label(c);
-    int32_t arr_nx_lbl = tb_new_label(c), arr_commit_lbl = tb_new_label(c), arr_nosr_lbl = tb_new_label(c);
+    int32_t try_arr_lbl = tb_new_label(c), arr_ext_p_lbl = tb_new_label(c),
+            arr_p_ok_lbl = tb_new_label(c);
+    int32_t arr_min_lbl = tb_new_label(c), arr_sh_ok_lbl = tb_new_label(c),
+            arr_lp_lbl = tb_new_label(c);
+    int32_t arr_nx_lbl = tb_new_label(c), arr_commit_lbl = tb_new_label(c),
+            arr_nosr_lbl = tb_new_label(c);
     int32_t arr_shdn_lbl = tb_new_label(c);
     int32_t norm_miss_arr_lbl = tb_new_label(c), arr_norm_ok_lbl = tb_new_label(c);
     int32_t prop_rc1_lbl = tb_new_label(c), arr_rc1_lbl = tb_new_label(c);
@@ -184,16 +191,30 @@ static uint8_t *tjit_a64_ensure_recycle_rc1_obj_stub(TJitRuntime *jrt)
     a64_b_cond_lbl(c, A64_CC_NE, ext_prop_lbl);
     int32_t b4_lbl = tb_new_label(c);
     a64_ldr32(c, A64_X11, A64_X3, inl_cap_off);
-    a64_cmp_ri(c, 0, A64_X11, 28); a64_b_cond_lbl(c, A64_CC_HS, b4_lbl);
-    a64_cmp_ri(c, 0, A64_X11, 16); a64_b_cond_lbl(c, A64_CC_HS, b3_lbl);
-    a64_cmp_ri(c, 0, A64_X11, 8);  a64_b_cond_lbl(c, A64_CC_HS, b2_lbl);
-    a64_cmp_ri(c, 0, A64_X11, 4);  a64_b_cond_lbl(c, A64_CC_HS, b1_lbl);
-    a64_cmp_ri(c, 0, A64_X11, 2);  a64_b_cond_lbl(c, A64_CC_LO, bail_lbl);
-    a64_movz(c, 0, A64_X6, 0, 0);  a64_b_lbl(c, chk_pool_lbl);
-    tb_bind_label(c, b4_lbl); a64_mov_ri32(c, A64_X6, 4); a64_b_lbl(c, chk_pool_lbl);
-    tb_bind_label(c, b3_lbl); a64_mov_ri32(c, A64_X6, 3); a64_b_lbl(c, chk_pool_lbl);
-    tb_bind_label(c, b2_lbl); a64_mov_ri32(c, A64_X6, 2); a64_b_lbl(c, chk_pool_lbl);
-    tb_bind_label(c, b1_lbl); a64_mov_ri32(c, A64_X6, 1); a64_b_lbl(c, chk_pool_lbl);
+    a64_cmp_ri(c, 0, A64_X11, 28);
+    a64_b_cond_lbl(c, A64_CC_HS, b4_lbl);
+    a64_cmp_ri(c, 0, A64_X11, 16);
+    a64_b_cond_lbl(c, A64_CC_HS, b3_lbl);
+    a64_cmp_ri(c, 0, A64_X11, 8);
+    a64_b_cond_lbl(c, A64_CC_HS, b2_lbl);
+    a64_cmp_ri(c, 0, A64_X11, 4);
+    a64_b_cond_lbl(c, A64_CC_HS, b1_lbl);
+    a64_cmp_ri(c, 0, A64_X11, 2);
+    a64_b_cond_lbl(c, A64_CC_LO, bail_lbl);
+    a64_movz(c, 0, A64_X6, 0, 0);
+    a64_b_lbl(c, chk_pool_lbl);
+    tb_bind_label(c, b4_lbl);
+    a64_mov_ri32(c, A64_X6, 4);
+    a64_b_lbl(c, chk_pool_lbl);
+    tb_bind_label(c, b3_lbl);
+    a64_mov_ri32(c, A64_X6, 3);
+    a64_b_lbl(c, chk_pool_lbl);
+    tb_bind_label(c, b2_lbl);
+    a64_mov_ri32(c, A64_X6, 2);
+    a64_b_lbl(c, chk_pool_lbl);
+    tb_bind_label(c, b1_lbl);
+    a64_mov_ri32(c, A64_X6, 1);
+    a64_b_lbl(c, chk_pool_lbl);
 
     tb_bind_label(c, ext_prop_lbl);
     a64_ldrh(c, A64_X11, A64_X8, ob_bidx_off);
@@ -765,7 +786,7 @@ static uint8_t *tjit_a64_ensure_recycle_rc1_obj_stub(TJitRuntime *jrt)
     /* Bounded 2-level RC==1 JSObject/Array self-recursion */
     for (int which = 0; which < 2; which++) {
         int32_t entry_lbl = (which == 0) ? prop_rc1_lbl : arr_rc1_lbl;
-        int32_t nx_lbl    = (which == 0) ? prop_nx_lbl  : arr_nx_lbl;
+        int32_t nx_lbl = (which == 0) ? prop_nx_lbl : arr_nx_lbl;
         tb_bind_label(c, entry_lbl);
         a64_cmn_ri(c, 0, A64_X12, -(int64_t)JS_TAG_OBJECT);
         a64_b_cond_lbl(c, A64_CC_NE, bail_lbl);
@@ -777,19 +798,19 @@ static uint8_t *tjit_a64_ensure_recycle_rc1_obj_stub(TJitRuntime *jrt)
         a64_add_ri(c, 0, A64_IP0, A64_IP0, 1);
         a64_str32(c, A64_IP0, A64_X5, (int64_t)offsetof(TJitRuntime, rec_obj_depth));
         a64_sub_ri(c, 1, A64_SP, A64_SP, 80);
-        a64_stp64(c, A64_X3,  A64_X4,  A64_SP, 0);
-        a64_stp64(c, A64_X5,  A64_X6,  A64_SP, 16);
-        a64_stp64(c, A64_X7,  A64_X8,  A64_SP, 32);
-        a64_stp64(c, A64_X9,  A64_X10, A64_SP, 48);
-        a64_stp64(c, A64_X14, A64_LR,  A64_SP, 64);
+        a64_stp64(c, A64_X3, A64_X4, A64_SP, 0);
+        a64_stp64(c, A64_X5, A64_X6, A64_SP, 16);
+        a64_stp64(c, A64_X7, A64_X8, A64_SP, 32);
+        a64_stp64(c, A64_X9, A64_X10, A64_SP, 48);
+        a64_stp64(c, A64_X14, A64_LR, A64_SP, 64);
         a64_mov_rr(c, 1, A64_X3, A64_X11);
         a64_bl_lbl(c, self_entry_lbl);
         a64_mov_rr(c, 0, A64_X11, A64_X3);
-        a64_ldp64(c, A64_X3,  A64_X4,  A64_SP, 0);
-        a64_ldp64(c, A64_X5,  A64_X6,  A64_SP, 16);
-        a64_ldp64(c, A64_X7,  A64_X8,  A64_SP, 32);
-        a64_ldp64(c, A64_X9,  A64_X10, A64_SP, 48);
-        a64_ldp64(c, A64_X14, A64_LR,  A64_SP, 64);
+        a64_ldp64(c, A64_X3, A64_X4, A64_SP, 0);
+        a64_ldp64(c, A64_X5, A64_X6, A64_SP, 16);
+        a64_ldp64(c, A64_X7, A64_X8, A64_SP, 32);
+        a64_ldp64(c, A64_X9, A64_X10, A64_SP, 48);
+        a64_ldp64(c, A64_X14, A64_LR, A64_SP, 64);
         a64_add_ri(c, 1, A64_SP, A64_SP, 80);
         a64_ldr32(c, A64_IP0, A64_X5, (int64_t)offsetof(TJitRuntime, rec_obj_depth));
         a64_sub_ri(c, 0, A64_IP0, A64_IP0, 1);
@@ -899,7 +920,8 @@ static uint8_t *tjit_a64_ensure_free_vals_stub(TJitRuntime *jrt)
         return NULL;
     if (jrt->free_vals_stub)
         return jrt->free_vals_stub;
-#if defined(QJS_PROPERTY_IC) && !defined(FORCE_GC_AT_MALLOC) && !defined(QJS_TJIT_ASAN_ACTIVE) && !defined(ENABLE_DUMPS) && !defined(QJS_DEBUGGER)
+#if defined(QJS_PROPERTY_IC) && !defined(FORCE_GC_AT_MALLOC) && !defined(QJS_TJIT_ASAN_ACTIVE) &&  \
+    !defined(ENABLE_DUMPS) && !defined(QJS_DEBUGGER)
     uint8_t *rec_st = tjit_a64_ensure_recycle_rc1_obj_stub(jrt);
     if (!rec_st)
         return NULL;
@@ -987,7 +1009,8 @@ static uint8_t *tjit_a64_ensure_free_val_stub(TJitRuntime *jrt)
     a64_ldr32(c, A64_X5, A64_X1, A64_QJS_REF_COUNT_OFF);
     a64_cmp_ri(c, 0, A64_X5, 1);
     a64_b_cond_lbl(c, A64_CC_GT, c_fb_lbl);
-#if defined(QJS_PROPERTY_IC) && !defined(FORCE_GC_AT_MALLOC) && !defined(QJS_TJIT_ASAN_ACTIVE) && !defined(ENABLE_DUMPS) && !defined(QJS_DEBUGGER)
+#if defined(QJS_PROPERTY_IC) && !defined(FORCE_GC_AT_MALLOC) && !defined(QJS_TJIT_ASAN_ACTIVE) &&  \
+    !defined(ENABLE_DUMPS) && !defined(QJS_DEBUGGER)
     uint8_t *rec_st = tjit_a64_ensure_recycle_rc1_obj_stub(jrt);
     if (rec_st) {
         int32_t not_obj_lbl = tb_new_label(c);
@@ -1092,20 +1115,20 @@ static uint8_t *tjit_a64_ensure_poly_get_stub(TJitRuntime *jrt)
     const int allow_inline_getter = js_ic_inline_getter_enabled() ? 1 : 0;
     const int32_t ht_off4_plus1 = (int32_t)(offsetof(JSShape, hash_table) >> 2) + 1;
 
-    int32_t try_sec_lbl     = tb_new_label(c);
-    int32_t sec_loop_lbl    = tb_new_label(c);
-    int32_t sec_hit_lbl     = tb_new_label(c);
-    int32_t sec_after_mru   = tb_new_label(c);
-    int32_t way_ext_lbl     = tb_new_label(c);
-    int32_t chk_unset_lbl   = tb_new_label(c);
-    int32_t chk_gfield_lbl  = tb_new_label(c);
-    int32_t chk_gbool_lbl   = tb_new_label(c);
-    int32_t chk_getter_lbl  = tb_new_label(c);
-    int32_t try_mega_lbl    = tb_new_label(c);
+    int32_t try_sec_lbl = tb_new_label(c);
+    int32_t sec_loop_lbl = tb_new_label(c);
+    int32_t sec_hit_lbl = tb_new_label(c);
+    int32_t sec_after_mru = tb_new_label(c);
+    int32_t way_ext_lbl = tb_new_label(c);
+    int32_t chk_unset_lbl = tb_new_label(c);
+    int32_t chk_gfield_lbl = tb_new_label(c);
+    int32_t chk_gbool_lbl = tb_new_label(c);
+    int32_t chk_getter_lbl = tb_new_label(c);
+    int32_t try_mega_lbl = tb_new_label(c);
     int32_t mega_chk_pu_lbl = tb_new_label(c);
-    int32_t commit_lbl      = tb_new_label(c);
-    int32_t commit_f2_lbl   = tb_new_label(c);
-    int32_t miss_lbl        = tb_new_label(c);
+    int32_t commit_lbl = tb_new_label(c);
+    int32_t commit_f2_lbl = tb_new_label(c);
+    int32_t miss_lbl = tb_new_label(c);
 
     a64_bti_c(c);
     /* If site == NULL or bit0-tagged TJitBracketICSite*, jump directly to megamorphic cache */
@@ -1222,7 +1245,11 @@ static uint8_t *tjit_a64_ensure_poly_get_stub(TJitRuntime *jrt)
             for (size_t k = 0; k + 4 <= sizeof(drt); k += 4) {
                 uint32_t w;
                 memcpy(&w, (const uint8_t *)&drt + k, 4);
-                if (w) { df_off = k; df_m = w; break; }
+                if (w) {
+                    df_off = k;
+                    df_m = w;
+                    break;
+                }
             }
             if (df_m) {
                 a64_ldr32(c, A64_X14, A64_X9, (int64_t)df_off);
@@ -1333,12 +1360,12 @@ static uint8_t *tjit_a64_ensure_poly_get_stub(TJitRuntime *jrt)
     /* 4-way Set-Associative Megamorphic + Unhashed Homomorphic + TypedArray + BracketIC Lookup */
     tb_bind_label(c, try_mega_lbl);
     {
-        int32_t do_mega_lbl      = tb_new_label(c);
-        int32_t chk_unh_exo_lbl  = tb_new_label(c);
-        int32_t mg_w1_lbl        = tb_new_label(c);
-        int32_t mg_w2_lbl        = tb_new_label(c);
-        int32_t mg_w3_lbl        = tb_new_label(c);
-        int32_t mg_hit_lbl       = tb_new_label(c);
+        int32_t do_mega_lbl = tb_new_label(c);
+        int32_t chk_unh_exo_lbl = tb_new_label(c);
+        int32_t mg_w1_lbl = tb_new_label(c);
+        int32_t mg_w2_lbl = tb_new_label(c);
+        int32_t mg_w3_lbl = tb_new_label(c);
+        int32_t mg_hit_lbl = tb_new_label(c);
         int32_t mg_cold_fill_lbl = tb_new_label(c);
         int32_t mg_cold_miss_lbl = tb_new_label(c);
 
@@ -1451,7 +1478,7 @@ static uint8_t *tjit_a64_ensure_poly_get_stub(TJitRuntime *jrt)
         a64_b_cond_lbl(c, A64_CC_NE, miss_lbl);
 
         a64_add_ext64(c, A64_X15, A64_X10, A64_X14, 2); /* X15 = &prs[slot] */
-        a64_ldr32(c, A64_X5, A64_X15, 4); /* prs[slot].atom */
+        a64_ldr32(c, A64_X5, A64_X15, 4);               /* prs[slot].atom */
         a64_cmp_rr(c, 0, A64_X5, A64_X3);
         a64_b_cond_lbl(c, A64_CC_NE, miss_lbl);
         a64_ldr32(c, A64_X5, A64_X15, 0); /* prs[slot] flags in bits [31:26] */
@@ -1471,20 +1498,37 @@ static uint8_t *tjit_a64_ensure_poly_get_stub(TJitRuntime *jrt)
         tb_bind_label(c, mega_chk_pu_lbl);
         {
             int32_t pu_exo_ok = tb_new_label(c);
-            int32_t mg_unset  = tb_new_label(c);
+            int32_t mg_unset = tb_new_label(c);
             a64_ldrb(c, A64_X5, A64_X8, (int64_t)exo_off);
             a64_mov_ri32(c, A64_X6, exo_mask);
             a64_tst_rr(c, 0, A64_X5, A64_X6);
             a64_b_cond_lbl(c, A64_CC_EQ, pu_exo_ok);
-            int32_t pu_chk_int = tb_new_label(c);
+            a64_tbnz_lbl(c, A64_X3, 31,
+                         miss_lbl); /* tagged-int atom rejected on exotic Array/TypedArray */
             a64_ldrh(c, A64_X5, A64_X8, (int64_t)offsetof(JSObject, class_id));
             a64_cmp_ri(c, 0, A64_X5, JS_CLASS_ARRAY);
-            a64_b_cond_lbl(c, A64_CC_EQ, pu_chk_int);
+            a64_b_cond_lbl(c, A64_CC_EQ, pu_exo_ok);
             a64_sub_ri(c, 0, A64_X5, A64_X5, JS_CLASS_UINT8C_ARRAY);
             a64_cmp_ri(c, 0, A64_X5, JS_CLASS_FLOAT64_ARRAY - JS_CLASS_UINT8C_ARRAY);
             a64_b_cond_lbl(c, A64_CC_HI, miss_lbl);
-            tb_bind_label(c, pu_chk_int);
-            a64_tbnz_lbl(c, A64_X3, 31, miss_lbl); /* tagged-int atom rejected on exotic Array/TypedArray */
+            a64_ldr64(c, A64_X5, A64_TJIT_CTX, (int64_t)offsetof(JSContext, rt));
+            a64_ldr32(c, A64_X6, A64_X5, (int64_t)offsetof(JSRuntime, atom_size));
+            a64_cmp_rr(c, 0, A64_X3, A64_X6);
+            a64_b_cond_lbl(c, A64_CC_HS, miss_lbl);
+            a64_ldr64(c, A64_X5, A64_X5, (int64_t)offsetof(JSRuntime, atom_array));
+            a64_add_ext64(c, A64_X5, A64_X5, A64_X3, 3);
+            a64_ldr64(c, A64_X5, A64_X5, 0);
+            a64_cbz_lbl(c, 1, A64_X5, miss_lbl);
+            a64_tbnz_lbl(c, A64_X5, 0, miss_lbl);
+            a64_ldr32(c, A64_X6, A64_X5, 0);
+            a64_cmp_ri(c, 0, A64_X6, 0);
+            a64_b_cond_lbl(c, A64_CC_LE, miss_lbl);
+            a64_ldrb(c, A64_X6, A64_X5, (int64_t)sizeof(JSString));
+            a64_cmp_ri(c, 0, A64_X6, '_');
+            a64_b_cond_lbl(c, A64_CC_EQ, pu_exo_ok);
+            a64_sub_ri(c, 0, A64_X6, A64_X6, 'a');
+            a64_cmp_ri(c, 0, A64_X6, 25);
+            a64_b_cond_lbl(c, A64_CC_HI, miss_lbl);
             tb_bind_label(c, pu_exo_ok);
 
             a64_ldr64(c, A64_X5, A64_TJIT_CTX, (int64_t)offsetof(JSContext, rt));
@@ -1640,11 +1684,13 @@ static __maybe_unused uint8_t *tjit_a64_ensure_arr_pop_push_fast_stub(TJitRuntim
     a64_cmp_rr(c, 1, A64_X13, A64_X14);
     a64_b_cond_lbl(c, A64_CC_NE, miss_lbl);
 
-    a64_ldr32(c, A64_X14, A64_X11, is_push ? (int64_t)offsetof(TJitRuntime, ap_push_prs_off)
-                                           : (int64_t)offsetof(TJitRuntime, ap_pop_prs_off));
+    a64_ldr32(c, A64_X14, A64_X11,
+              is_push ? (int64_t)offsetof(TJitRuntime, ap_push_prs_off)
+                      : (int64_t)offsetof(TJitRuntime, ap_pop_prs_off));
     a64_add_rr(c, 1, A64_X13, A64_X13, A64_X14);
-    a64_ldr32(c, A64_X14, A64_X11, is_push ? (int64_t)offsetof(TJitRuntime, ap_push_atom)
-                                           : (int64_t)offsetof(TJitRuntime, ap_pop_atom));
+    a64_ldr32(c, A64_X14, A64_X11,
+              is_push ? (int64_t)offsetof(TJitRuntime, ap_push_atom)
+                      : (int64_t)offsetof(TJitRuntime, ap_pop_atom));
     a64_ldr32(c, A64_X15, A64_X13, 4);
     a64_cmp_rr(c, 0, A64_X14, A64_X15);
     a64_b_cond_lbl(c, A64_CC_NE, miss_lbl);
@@ -1654,15 +1700,17 @@ static __maybe_unused uint8_t *tjit_a64_ensure_arr_pop_push_fast_stub(TJitRuntim
     a64_tst_rr(c, 0, A64_X15, A64_X14);
     a64_b_cond_lbl(c, A64_CC_NE, miss_lbl);
 
-    a64_ldr32(c, A64_X14, A64_X11, is_push ? (int64_t)offsetof(TJitRuntime, ap_push_slot)
-                                           : (int64_t)offsetof(TJitRuntime, ap_pop_slot));
+    a64_ldr32(c, A64_X14, A64_X11,
+              is_push ? (int64_t)offsetof(TJitRuntime, ap_push_slot)
+                      : (int64_t)offsetof(TJitRuntime, ap_pop_slot));
     a64_ldr64(c, A64_X12, A64_X12, (int64_t)offsetof(JSObject, prop));
     a64_add_ext64(c, A64_X12, A64_X12, A64_X14, 4);
     a64_ldp_jsval(c, A64_X13, A64_X14, A64_X12, 0);
     a64_cmn_ri(c, 0, A64_X14, 1);
     a64_b_cond_lbl(c, A64_CC_NE, miss_lbl);
-    a64_ldr64(c, A64_X15, A64_X11, is_push ? (int64_t)offsetof(TJitRuntime, ap_push_fn)
-                                           : (int64_t)offsetof(TJitRuntime, ap_pop_fn));
+    a64_ldr64(c, A64_X15, A64_X11,
+              is_push ? (int64_t)offsetof(TJitRuntime, ap_push_fn)
+                      : (int64_t)offsetof(TJitRuntime, ap_pop_fn));
     a64_cmp_rr(c, 1, A64_X13, A64_X15);
     a64_b_cond_lbl(c, A64_CC_NE, miss_lbl);
 
@@ -1708,17 +1756,17 @@ static __maybe_unused uint8_t *tjit_a64_ensure_arr_pop_push_fast_stub(TJitRuntim
 
         tb_bind_label(c, p1_grow);
         a64_sub_ri(c, 1, A64_SP, A64_SP, 48);
-        a64_stp64(c, A64_X30, A64_X8,  A64_SP, 0);
-        a64_stp64(c, A64_X6,  A64_X7,  A64_SP, 16);
-        a64_str64(c, A64_X12,          A64_SP, 32);
+        a64_stp64(c, A64_X30, A64_X8, A64_SP, 0);
+        a64_stp64(c, A64_X6, A64_X7, A64_SP, 16);
+        a64_str64(c, A64_X12, A64_SP, 32);
         a64_mov_rr(c, 1, A64_X0, A64_TJIT_CTX);
         a64_mov_rr(c, 1, A64_X1, A64_X8);
         a64_add_ri(c, 0, A64_X2, A64_X12, 1);
         a64_call_abs(c, (uint64_t)(uintptr_t)tjit_fast_grow_array_no_gc);
         a64_mov_rr(c, 0, A64_X14, A64_X0);
-        a64_ldp64(c, A64_X30, A64_X8,  A64_SP, 0);
-        a64_ldp64(c, A64_X6,  A64_X7,  A64_SP, 16);
-        a64_ldr64(c, A64_X12,          A64_SP, 32);
+        a64_ldp64(c, A64_X30, A64_X8, A64_SP, 0);
+        a64_ldp64(c, A64_X6, A64_X7, A64_SP, 16);
+        a64_ldr64(c, A64_X12, A64_SP, 32);
         a64_add_ri(c, 1, A64_SP, A64_SP, 48);
         a64_cbnz_lbl(c, 0, A64_X14, miss_lbl);
         a64_ldr64(c, A64_X15, A64_X8, (int64_t)offsetof(JSObject, prop));
@@ -1733,11 +1781,14 @@ static __maybe_unused uint8_t *tjit_a64_ensure_arr_pop_push_fast_stub(TJitRuntim
         tb_free(&sb);
         return NULL;
     }
-    uint8_t *rx = tjit_arena_publish_stub(jrt, &sb, is_push ? "a64_arr_push1_fast_stub" : "a64_arr_pop_fast_stub");
+    uint8_t *rx = tjit_arena_publish_stub(
+        jrt, &sb, is_push ? "a64_arr_push1_fast_stub" : "a64_arr_pop_fast_stub");
     tb_free(&sb);
     if (rx) {
-        if (is_push) jrt->arr_push1_fast_stub = rx;
-        else         jrt->arr_pop_fast_stub = rx;
+        if (is_push)
+            jrt->arr_push1_fast_stub = rx;
+        else
+            jrt->arr_pop_fast_stub = rx;
     }
     return rx;
 }
@@ -1771,20 +1822,21 @@ static uint8_t *tjit_a64_ensure_poly_put_stub(TJitRuntime *jrt)
     TJitBuf *c = &buf;
 
     const TJitBitfieldLayout *bf = tjit_bf_layout();
-    const size_t ext_off = bf->obj_ext_off, exo_off = bf->obj_exotic_off, pr_off = bf->obj_proto_off;
+    const size_t ext_off = bf->obj_ext_off, exo_off = bf->obj_exotic_off,
+                 pr_off = bf->obj_proto_off;
     const uint8_t ext_m = bf->obj_ext_mask, exo_m = bf->obj_exotic_mask, pr_m = bf->obj_proto_mask;
     const int32_t ht_off4_plus1 = (int32_t)(offsetof(JSShape, hash_table) >> 2) + 1;
 
-    int32_t try_sec_lbl    = tb_new_label(c);
-    int32_t sec_loop_lbl   = tb_new_label(c);
-    int32_t sec_hit_lbl    = tb_new_label(c);
-    int32_t sec_after_mru  = tb_new_label(c);
+    int32_t try_sec_lbl = tb_new_label(c);
+    int32_t sec_loop_lbl = tb_new_label(c);
+    int32_t sec_hit_lbl = tb_new_label(c);
+    int32_t sec_after_mru = tb_new_label(c);
     int32_t do_replace_lbl = tb_new_label(c);
-    int32_t try_trans_lbl  = tb_new_label(c);
-    int32_t apply_trans    = tb_new_label(c);
-    int32_t try_mega_lbl   = tb_new_label(c);
+    int32_t try_trans_lbl = tb_new_label(c);
+    int32_t apply_trans = tb_new_label(c);
+    int32_t try_mega_lbl = tb_new_label(c);
     int32_t mega_trans_lbl = tb_new_label(c);
-    int32_t miss_lbl       = tb_new_label(c);
+    int32_t miss_lbl = tb_new_label(c);
 
     a64_bti_c(c);
     a64_cbz_lbl(c, 1, A64_X11, try_mega_lbl);
@@ -1953,8 +2005,8 @@ static uint8_t *tjit_a64_ensure_poly_put_stub(TJitRuntime *jrt)
     tb_bind_label(c, try_mega_lbl);
     {
         int32_t do_mega_put = tb_new_label(c);
-        int32_t mp_w1_lbl   = tb_new_label(c);
-        int32_t mp_hit_lbl  = tb_new_label(c);
+        int32_t mp_w1_lbl = tb_new_label(c);
+        int32_t mp_hit_lbl = tb_new_label(c);
 
         a64_cbz_lbl(c, 1, A64_X11, do_mega_put);
         a64_ldrb(c, A64_X14, A64_X11, (int64_t)offsetof(JSPropertyICSite, megamorphic));
@@ -2082,13 +2134,13 @@ _Static_assert(TJIT_FLAG_BORROW_DCS == (1u << 20), "BORROW_DCS bit 20");
 
 /* Whole-function proof that var_buf[0 .. var_count - 1] only ever holds non-refcounted tags
  * (up to 64 locals, zero aliased locals), enabling zero-decref epilogues across Tier-1 & Tier-2. */
-static int a64_prove_no_ref_locals(const JSFunctionBytecode *b,
-                                   uint64_t aliased_loc_mask, int has_high_loc_alias)
+static int a64_prove_no_ref_locals(const JSFunctionBytecode *b, uint64_t aliased_loc_mask,
+                                   int has_high_loc_alias)
 {
     if (!b || b->var_count == 0)
         return 1;
-    if (b->var_count > 64 || aliased_loc_mask != 0 || has_high_loc_alias ||
-        !b->byte_code_buf || b->byte_code_len <= 0)
+    if (b->var_count > 64 || aliased_loc_mask != 0 || has_high_loc_alias || !b->byte_code_buf ||
+        b->byte_code_len <= 0)
         return 0;
     const uint8_t *bc = b->byte_code_buf;
     uint32_t bc_len = (uint32_t)b->byte_code_len;
@@ -2122,20 +2174,33 @@ static int a64_prove_no_ref_locals(const JSFunctionBytecode *b,
         case OP_nop:
             break;
         case OP_push_minus1:
-        case OP_push_0: case OP_push_1: case OP_push_2: case OP_push_3:
-        case OP_push_4: case OP_push_5: case OP_push_6: case OP_push_7:
-        case OP_push_i8: case OP_push_i16: case OP_push_i32:
-        case OP_push_false: case OP_push_true:
-            if (sp < 32) st_nr[sp++] = 1;
+        case OP_push_0:
+        case OP_push_1:
+        case OP_push_2:
+        case OP_push_3:
+        case OP_push_4:
+        case OP_push_5:
+        case OP_push_6:
+        case OP_push_7:
+        case OP_push_i8:
+        case OP_push_i16:
+        case OP_push_i32:
+        case OP_push_false:
+        case OP_push_true:
+            if (sp < 32)
+                st_nr[sp++] = 1;
             break;
-        case OP_undefined: case OP_null:
+        case OP_undefined:
+        case OP_null:
         case OP_catch:
-            if (sp < 32) st_nr[sp++] = 2;
+            if (sp < 32)
+                st_nr[sp++] = 2;
             break;
         case OP_gosub:
             sp = 0;
             break;
-        case OP_push_const8: case OP_push_const: {
+        case OP_push_const8:
+        case OP_push_const: {
             uint32_t cidx = (op == OP_push_const8) ? bc[p + 1] : get_u32(bc + p + 1);
             uint8_t nr = 0;
             if (b->cpool && cidx < (uint32_t)b->cpool_count) {
@@ -2146,84 +2211,172 @@ static int a64_prove_no_ref_locals(const JSFunctionBytecode *b,
                 else if (ct == JS_TAG_NULL || ct == JS_TAG_UNDEFINED)
                     nr = 2;
             }
-            if (sp < 32) st_nr[sp++] = nr;
+            if (sp < 32)
+                st_nr[sp++] = nr;
             break;
         }
-        case OP_get_loc0: case OP_get_loc1: case OP_get_loc2: case OP_get_loc3:
-        case OP_get_loc8: case OP_get_loc:
+        case OP_get_loc0:
+        case OP_get_loc1:
+        case OP_get_loc2:
+        case OP_get_loc3:
+        case OP_get_loc8:
+        case OP_get_loc:
         case OP_get_loc_check:
-            if (sp < 32) st_nr[sp++] = 2;
+            if (sp < 32)
+                st_nr[sp++] = 2;
             break;
         case OP_get_loc0_loc1:
-            if (sp + 1 < 32) { st_nr[sp++] = 2; st_nr[sp++] = 2; }
-            else sp = 0;
+            if (sp + 1 < 32) {
+                st_nr[sp++] = 2;
+                st_nr[sp++] = 2;
+            } else
+                sp = 0;
             break;
         case OP_dup:
-            if (sp >= 1 && sp < 32) { st_nr[sp] = st_nr[sp - 1]; sp++; }
-            else sp = 0;
+            if (sp >= 1 && sp < 32) {
+                st_nr[sp] = st_nr[sp - 1];
+                sp++;
+            } else
+                sp = 0;
             break;
         case OP_drop:
-            if (sp > 0) sp--;
+            if (sp > 0)
+                sp--;
             break;
         case OP_nip:
-            if (sp >= 2) { st_nr[sp - 2] = st_nr[sp - 1]; sp--; }
-            else sp = 0;
+            if (sp >= 2) {
+                st_nr[sp - 2] = st_nr[sp - 1];
+                sp--;
+            } else
+                sp = 0;
             break;
         case OP_swap:
-            if (sp >= 2) { uint8_t t = st_nr[sp - 1]; st_nr[sp - 1] = st_nr[sp - 2]; st_nr[sp - 2] = t; }
-            else sp = 0;
+            if (sp >= 2) {
+                uint8_t t = st_nr[sp - 1];
+                st_nr[sp - 1] = st_nr[sp - 2];
+                st_nr[sp - 2] = t;
+            } else
+                sp = 0;
             break;
-        case OP_sub: case OP_mul: case OP_div: case OP_mod: case OP_pow:
-        case OP_shl: case OP_sar: case OP_shr: case OP_and: case OP_or: case OP_xor:
+        case OP_sub:
+        case OP_mul:
+        case OP_div:
+        case OP_mod:
+        case OP_pow:
+        case OP_shl:
+        case OP_sar:
+        case OP_shr:
+        case OP_and:
+        case OP_or:
+        case OP_xor:
             if (op == OP_shr) {
-                if (sp >= 2) { sp--; st_nr[sp - 1] = 1; } else { sp = 1; st_nr[0] = 1; }
+                if (sp >= 2) {
+                    sp--;
+                    st_nr[sp - 1] = 1;
+                } else {
+                    sp = 1;
+                    st_nr[0] = 1;
+                }
             } else if (sp >= 2 && st_nr[sp - 1] == 1 && st_nr[sp - 2] == 1) {
-                sp--; st_nr[sp - 1] = 1;
+                sp--;
+                st_nr[sp - 1] = 1;
             } else {
-                if (sp >= 2) { sp--; st_nr[sp - 1] = 0; } else sp = 0;
+                if (sp >= 2) {
+                    sp--;
+                    st_nr[sp - 1] = 0;
+                } else
+                    sp = 0;
             }
             break;
         case OP_add:
             if (sp >= 2 && st_nr[sp - 1] == 1 && st_nr[sp - 2] == 1) {
-                sp--; st_nr[sp - 1] = 1;
+                sp--;
+                st_nr[sp - 1] = 1;
             } else {
-                if (sp >= 2) { sp--; st_nr[sp - 1] = 0; } else sp = 0;
+                if (sp >= 2) {
+                    sp--;
+                    st_nr[sp - 1] = 0;
+                } else
+                    sp = 0;
             }
             break;
-        case OP_neg: case OP_inc: case OP_dec: case OP_not:
-            if (sp >= 1 && st_nr[sp - 1] == 1) st_nr[sp - 1] = 1;
-            else if (sp >= 1) st_nr[sp - 1] = 0;
+        case OP_neg:
+        case OP_inc:
+        case OP_dec:
+        case OP_not:
+            if (sp >= 1 && st_nr[sp - 1] == 1)
+                st_nr[sp - 1] = 1;
+            else if (sp >= 1)
+                st_nr[sp - 1] = 0;
             break;
         case OP_plus:
-        case OP_lnot: case OP_is_undefined: case OP_is_null: case OP_is_undefined_or_null:
-        case OP_typeof_is_undefined: case OP_typeof_is_function:
-            if (sp >= 1) st_nr[sp - 1] = 1;
-            else { sp = 1; st_nr[0] = 1; }
+        case OP_lnot:
+        case OP_is_undefined:
+        case OP_is_null:
+        case OP_is_undefined_or_null:
+        case OP_typeof_is_undefined:
+        case OP_typeof_is_function:
+            if (sp >= 1)
+                st_nr[sp - 1] = 1;
+            else {
+                sp = 1;
+                st_nr[0] = 1;
+            }
             break;
-        case OP_lt: case OP_lte: case OP_gt: case OP_gte:
-        case OP_eq: case OP_neq: case OP_strict_eq: case OP_strict_neq:
-        case OP_in: case OP_instanceof:
-            if (sp >= 2) { sp--; st_nr[sp - 1] = 1; }
-            else { sp = 1; st_nr[0] = 1; }
+        case OP_lt:
+        case OP_lte:
+        case OP_gt:
+        case OP_gte:
+        case OP_eq:
+        case OP_neq:
+        case OP_strict_eq:
+        case OP_strict_neq:
+        case OP_in:
+        case OP_instanceof:
+            if (sp >= 2) {
+                sp--;
+                st_nr[sp - 1] = 1;
+            } else {
+                sp = 1;
+                st_nr[0] = 1;
+            }
             break;
-        case OP_if_false8: case OP_if_true8: case OP_if_false: case OP_if_true:
-            if (sp > 0) sp--;
+        case OP_if_false8:
+        case OP_if_true8:
+        case OP_if_false:
+        case OP_if_true:
+            if (sp > 0)
+                sp--;
             break;
         case OP_set_loc_uninitialized:
-        case OP_inc_loc: case OP_dec_loc:
+        case OP_inc_loc:
+        case OP_dec_loc:
             break;
         case OP_add_loc:
-            if (sp >= 1 && st_nr[sp - 1] == 1) sp--;
-            else ok = 0;
+            if (sp >= 1 && st_nr[sp - 1] == 1)
+                sp--;
+            else
+                ok = 0;
             break;
-        case OP_put_loc0: case OP_put_loc1: case OP_put_loc2: case OP_put_loc3:
-        case OP_put_loc8: case OP_put_loc:
-        case OP_put_loc_check: case OP_put_loc_check_init:
-            if (sp >= 1 && st_nr[sp - 1] != 0) sp--;
-            else ok = 0;
+        case OP_put_loc0:
+        case OP_put_loc1:
+        case OP_put_loc2:
+        case OP_put_loc3:
+        case OP_put_loc8:
+        case OP_put_loc:
+        case OP_put_loc_check:
+        case OP_put_loc_check_init:
+            if (sp >= 1 && st_nr[sp - 1] != 0)
+                sp--;
+            else
+                ok = 0;
             break;
-        case OP_set_loc0: case OP_set_loc1: case OP_set_loc2: case OP_set_loc3:
-        case OP_set_loc8: case OP_set_loc:
+        case OP_set_loc0:
+        case OP_set_loc1:
+        case OP_set_loc2:
+        case OP_set_loc3:
+        case OP_set_loc8:
+        case OP_set_loc:
             if (!(sp >= 1 && st_nr[sp - 1] != 0))
                 ok = 0;
             break;
@@ -2241,10 +2394,10 @@ static int a64_prove_no_ref_locals(const JSFunctionBytecode *b,
 }
 
 /* Emit 2x-unrolled 32B/iter var_buf undefined initialization */
-static void a64_emit_var_init_2x(TJitBuf *c, int ptr_reg, int cnt_reg,
-                                 int undef_tag_reg, int32_t done_lbl)
+static void a64_emit_var_init_2x(TJitBuf *c, int ptr_reg, int cnt_reg, int undef_tag_reg,
+                                 int32_t done_lbl)
 {
-    int32_t lp2_lbl  = tb_new_label(c);
+    int32_t lp2_lbl = tb_new_label(c);
     int32_t rem1_lbl = tb_new_label(c);
     a64_cbz_lbl(c, 0, cnt_reg, done_lbl);
     a64_cmp_ri(c, 0, cnt_reg, 2);
@@ -2268,8 +2421,8 @@ static void a64_emit_var_init_2x(TJitBuf *c, int ptr_reg, int cnt_reg,
 static void a64_emit_stub_decref_loop(TJitBuf *c, int32_t cold_free_lbl)
 {
     int32_t chk4_lbl = tb_new_label(c);
-    int32_t lp_lbl   = tb_new_label(c);
-    int32_t nx_lbl   = tb_new_label(c);
+    int32_t lp_lbl = tb_new_label(c);
+    int32_t nx_lbl = tb_new_label(c);
     int32_t done_lbl = tb_new_label(c);
 
     tb_bind_label(c, chk4_lbl);
@@ -2278,9 +2431,9 @@ static void a64_emit_stub_decref_loop(TJitBuf *c, int32_t cold_free_lbl)
     a64_ldr32(c, A64_X14, A64_X12, 8);
     a64_ldr32(c, A64_X15, A64_X12, 24);
     a64_orr_rr(c, 0, A64_X14, A64_X14, A64_X15);
-    a64_ldr32(c, A64_X5,  A64_X12, 40);
+    a64_ldr32(c, A64_X5, A64_X12, 40);
     a64_ldr32(c, A64_X15, A64_X12, 56);
-    a64_orr_rr(c, 0, A64_X5,  A64_X5,  A64_X15);
+    a64_orr_rr(c, 0, A64_X5, A64_X5, A64_X15);
     a64_orr_rr(c, 0, A64_X14, A64_X14, A64_X5);
     a64_tbnz_lbl(c, A64_X14, 31, lp_lbl);
     a64_add_ri(c, 1, A64_X12, A64_X12, 64);
@@ -2320,11 +2473,11 @@ static void a64_emit_stub_decref_loop(TJitBuf *c, int32_t cold_free_lbl)
 static void a64_emit_materialize_borrowed_asm(TJitBuf *c, int save_callee_meta)
 {
     (void)save_callee_meta;
-    int32_t ok_lbl  = tb_new_label(c);
-    int32_t chk_th  = tb_new_label(c);
-    int32_t chk_av  = tb_new_label(c);
-    int32_t av_lp   = tb_new_label(c);
-    int32_t bd_lbl  = tb_new_label(c);
+    int32_t ok_lbl = tb_new_label(c);
+    int32_t chk_th = tb_new_label(c);
+    int32_t chk_av = tb_new_label(c);
+    int32_t av_lp = tb_new_label(c);
+    int32_t bd_lbl = tb_new_label(c);
 
     a64_cmp_ri(c, 0, A64_X2, 1);
     a64_b_cond_lbl(c, A64_CC_LS, ok_lbl);
@@ -2364,7 +2517,7 @@ _Static_assert(TJIT_FLAG_LAZY_VREFS == (1u << 21), "TJIT_FLAG_LAZY_VREFS bit 21"
 static void a64_emit_unlink_lazy_sf(TJitBuf *c, int32_t st_off)
 {
     int32_t done_lbl = tb_new_label(c);
-    int32_t unl_lbl  = tb_new_label(c);
+    int32_t unl_lbl = tb_new_label(c);
     a64_ldr64(c, A64_X12, A64_SP, st_off + (int64_t)offsetof(TJitState, sf));
     a64_cbz_lbl(c, 1, A64_X12, done_lbl);
     a64_ldrh(c, A64_X13, A64_X12, (int64_t)offsetof(JSStackFrame, var_ref_count));
@@ -2385,20 +2538,24 @@ static void a64_emit_unlink_lazy_sf(TJitBuf *c, int32_t st_off)
  *     X20 = ctx, X11 = cb, X10 = func_obj (JSObject*), X9 = call_argv, W1 = argc,
  *     X14 = JS_TAG_UNDEFINED (int64_t), stack_buf at [SP + stack_off].
  *     var_buf, arg_buf, sf, this_obj, new_target set by caller or below. */
-static void a64_emit_populate_cst_core(TJitBuf *c, int32_t st_off, int32_t stack_off, int set_undef_nt)
+static void a64_emit_populate_cst_core(TJitBuf *c, int32_t st_off, int32_t stack_off,
+                                       int set_undef_nt)
 {
-    a64_stp64(c, A64_TJIT_CTX, A64_X11, A64_SP, st_off + (int32_t)offsetof(TJitState, ctx)); /* ctx@0, b@8 */
+    a64_stp64(c, A64_TJIT_CTX, A64_X11, A64_SP,
+              st_off + (int32_t)offsetof(TJitState, ctx)); /* ctx@0, b@8 */
     a64_add_ri(c, 1, A64_X12, A64_SP, stack_off);
     a64_str64(c, A64_X12, A64_SP, st_off + (int64_t)offsetof(TJitState, sp));
     a64_str64(c, A64_XZR, A64_SP, st_off + (int64_t)offsetof(TJitState, pc));
     a64_stp_jsval(c, A64_XZR, A64_X14, A64_SP, st_off + (int32_t)offsetof(TJitState, result));
     a64_ldr64(c, A64_X13, A64_X11, (int64_t)offsetof(JSFunctionBytecode, cpool));
     a64_ldr64(c, A64_X15, A64_X10, (int64_t)offsetof(JSObject, u.func.var_refs));
-    a64_stp64(c, A64_X13, A64_X15, A64_SP, st_off + (int32_t)offsetof(TJitState, cpool)); /* cpool@72, var_refs@80 */
+    a64_stp64(c, A64_X13, A64_X15, A64_SP,
+              st_off + (int32_t)offsetof(TJitState, cpool)); /* cpool@72, var_refs@80 */
     a64_mov_ri64(c, A64_X13, JS_TAG_OBJECT);
     a64_stp_jsval(c, A64_X10, A64_X13, A64_SP, st_off + (int32_t)offsetof(TJitState, func_obj));
     if (set_undef_nt)
-        a64_stp_jsval(c, A64_XZR, A64_X14, A64_SP, st_off + (int32_t)offsetof(TJitState, new_target));
+        a64_stp_jsval(c, A64_XZR, A64_X14, A64_SP,
+                      st_off + (int32_t)offsetof(TJitState, new_target));
     a64_str64(c, A64_X9, A64_SP, st_off + (int64_t)offsetof(TJitState, argv));
     a64_str32(c, A64_X1, A64_SP, st_off + (int64_t)offsetof(TJitState, argc));
     a64_str32(c, A64_XZR, A64_SP, st_off + (int64_t)offsetof(TJitState, exit_kind));
@@ -2414,34 +2571,34 @@ static void a64_emit_populate_cst_core(TJitBuf *c, int32_t st_off, int32_t stack
  *     [st_off + 176] : JSValue *call_argv
  *     [st_off + 184] : TJitState *caller_st
  *     [st_off + 192] : uint8_t *caller_pc */
-static void a64_emit_dcs_epilogue_ex(TJitBuf *c, TJitRuntime *jrt, int32_t frame_sz, int32_t stack_off,
-                                     int32_t var_off, int32_t st_off, int eager_sf, int32_t sf_off,
-                                     int skip_var_decref)
+static void a64_emit_dcs_epilogue_ex(TJitBuf *c, TJitRuntime *jrt, int32_t frame_sz,
+                                     int32_t stack_off, int32_t var_off, int32_t st_off,
+                                     int eager_sf, int32_t sf_off, int skip_var_decref)
 {
-    const int32_t argc_off  = st_off + 160;
-    const int32_t is_m_off  = st_off + 164;
-    const int32_t ndec_off  = st_off + 168;
-    const int32_t vrc_off   = st_off + 172;
-    const int32_t argv_off  = st_off + 176;
+    const int32_t argc_off = st_off + 160;
+    const int32_t is_m_off = st_off + 164;
+    const int32_t ndec_off = st_off + 168;
+    const int32_t vrc_off = st_off + 172;
+    const int32_t argv_off = st_off + 176;
 
-    int32_t exc_lbl       = tb_new_label(c);
-    int32_t vd_done_lbl   = skip_var_decref ? -1 : tb_new_label(c);
-    int32_t fvc_cold_lbl  = skip_var_decref ? -1 : tb_new_label(c);
-    int32_t ad_done_lbl   = tb_new_label(c);
-    int32_t fac_cold_lbl  = tb_new_label(c);
-    int32_t fn_cold_lbl   = tb_new_label(c);
-    int32_t fn_done_lbl   = tb_new_label(c);
-    int32_t th_cold_lbl   = tb_new_label(c);
-    int32_t res_nom_lbl   = tb_new_label(c);
-    int32_t res_m_lbl     = tb_new_label(c);
-    int32_t ret_done_lbl  = tb_new_label(c);
+    int32_t exc_lbl = tb_new_label(c);
+    int32_t vd_done_lbl = skip_var_decref ? -1 : tb_new_label(c);
+    int32_t fvc_cold_lbl = skip_var_decref ? -1 : tb_new_label(c);
+    int32_t ad_done_lbl = tb_new_label(c);
+    int32_t fac_cold_lbl = tb_new_label(c);
+    int32_t fn_cold_lbl = tb_new_label(c);
+    int32_t fn_done_lbl = tb_new_label(c);
+    int32_t th_cold_lbl = tb_new_label(c);
+    int32_t res_nom_lbl = tb_new_label(c);
+    int32_t res_m_lbl = tb_new_label(c);
+    int32_t ret_done_lbl = tb_new_label(c);
 
     a64_ldr32(c, A64_X12, A64_SP, st_off + (int64_t)offsetof(TJitState, exit_kind));
     a64_cbnz_lbl(c, 0, A64_X12, exc_lbl);
 
     if (eager_sf) {
-        int32_t no_vref_lbl  = tb_new_label(c);
-        int32_t vr_chk_loop  = tb_new_label(c);
+        int32_t no_vref_lbl = tb_new_label(c);
+        int32_t vr_chk_loop = tb_new_label(c);
         int32_t do_close_lbl = tb_new_label(c);
         a64_ldr32(c, A64_X13, A64_SP, vrc_off);
         a64_cbz_lbl(c, 0, A64_X13, no_vref_lbl);
@@ -2619,34 +2776,34 @@ static uint8_t *tjit_a64_ensure_direct_call_stub(TJitRuntime *jrt)
     tb_init(&buf);
     TJitBuf *c = &buf;
 
-    int32_t lane_tiny_nothis    = tb_new_label(c);
-    int32_t lane_tiny_this      = tb_new_label(c);
+    int32_t lane_tiny_nothis = tb_new_label(c);
+    int32_t lane_tiny_this = tb_new_label(c);
     int32_t lane_tiny_nr_nothis = tb_new_label(c);
-    int32_t lane_tiny_nr_this   = tb_new_label(c);
-    int32_t lane_compact        = tb_new_label(c);
-    int32_t lane_general        = tb_new_label(c);
-    int32_t lane_fclosure       = tb_new_label(c);
-    int32_t non_bc_lbl          = tb_new_label(c);
-    int32_t dcs_t2_cd_lbl       = tb_new_label(c);
-    int32_t dcs_go_lbl          = tb_new_label(c);
-    int32_t dcs_bmat_lbl        = tb_new_label(c);
-    int32_t slow_lbl            = tb_new_label(c);
-    int32_t cf_h_direct_c       = tb_new_label(c);
-    int32_t cf_h_reentrant_c    = tb_new_label(c);
-    int32_t do_cfunc_lbl        = tb_new_label(c);
-    int32_t cf_h_pop            = tb_new_label(c);
-    int32_t cf_h_push           = tb_new_label(c);
-    int32_t cf_h_imul           = tb_new_label(c);
-    int32_t cf_h_clz32          = tb_new_label(c);
-    int32_t cf_h_minmax         = tb_new_label(c);
-    int32_t cf_h_is_array       = tb_new_label(c);
-    int32_t cf_h_pow2           = tb_new_label(c);
-    int32_t cf_h_math_i32       = tb_new_label(c);
-    int32_t cf_h_num_pred       = tb_new_label(c);
-    int32_t cf_h_math_abs       = tb_new_label(c);
-    int32_t cf_h_charcodeat     = tb_new_label(c);
-    int32_t cf_h_fromcharcode   = tb_new_label(c);
-    int32_t cf_h_charat         = tb_new_label(c);
+    int32_t lane_tiny_nr_this = tb_new_label(c);
+    int32_t lane_compact = tb_new_label(c);
+    int32_t lane_general = tb_new_label(c);
+    int32_t lane_fclosure = tb_new_label(c);
+    int32_t non_bc_lbl = tb_new_label(c);
+    int32_t dcs_t2_cd_lbl = tb_new_label(c);
+    int32_t dcs_go_lbl = tb_new_label(c);
+    int32_t dcs_bmat_lbl = tb_new_label(c);
+    int32_t slow_lbl = tb_new_label(c);
+    int32_t cf_h_direct_c = tb_new_label(c);
+    int32_t cf_h_reentrant_c = tb_new_label(c);
+    int32_t do_cfunc_lbl = tb_new_label(c);
+    int32_t cf_h_pop = tb_new_label(c);
+    int32_t cf_h_push = tb_new_label(c);
+    int32_t cf_h_imul = tb_new_label(c);
+    int32_t cf_h_clz32 = tb_new_label(c);
+    int32_t cf_h_minmax = tb_new_label(c);
+    int32_t cf_h_is_array = tb_new_label(c);
+    int32_t cf_h_pow2 = tb_new_label(c);
+    int32_t cf_h_math_i32 = tb_new_label(c);
+    int32_t cf_h_num_pred = tb_new_label(c);
+    int32_t cf_h_math_abs = tb_new_label(c);
+    int32_t cf_h_charcodeat = tb_new_label(c);
+    int32_t cf_h_fromcharcode = tb_new_label(c);
+    int32_t cf_h_charat = tb_new_label(c);
 
     a64_bti_c(c);
     a64_uxtw(c, A64_X9, A64_X1);
@@ -2681,13 +2838,13 @@ static uint8_t *tjit_a64_ensure_direct_call_stub(TJitRuntime *jrt)
     a64_ldr64(c, A64_X11, A64_X10, (int64_t)offsetof(JSObject, u.func.function_bytecode));
 
     {
-        int32_t cic_done  = tb_new_label(c);
+        int32_t cic_done = tb_new_label(c);
         int32_t cic_reset = tb_new_label(c);
-        int32_t cic_poly  = tb_new_label(c);
-        int32_t cic_add   = tb_new_label(c);
-        int32_t cic_h1    = tb_new_label(c);
-        int32_t cic_h2    = tb_new_label(c);
-        int32_t cic_h3    = tb_new_label(c);
+        int32_t cic_poly = tb_new_label(c);
+        int32_t cic_add = tb_new_label(c);
+        int32_t cic_h1 = tb_new_label(c);
+        int32_t cic_h2 = tb_new_label(c);
+        int32_t cic_h3 = tb_new_label(c);
 
         a64_cbz_lbl(c, 1, A64_X4, cic_done);
         a64_ldrb(c, A64_X12, A64_X4, (int64_t)offsetof(TJitCallICSite, megamorphic));
@@ -2730,18 +2887,18 @@ static uint8_t *tjit_a64_ensure_direct_call_stub(TJitRuntime *jrt)
         a64_strb(c, A64_X14, A64_X4, (int64_t)offsetof(TJitCallICSite, megamorphic));
         a64_b_lbl(c, cic_done);
 
-        #define A64_EMIT_CIC_HIT(lbl, off) \
-            tb_bind_label(c, lbl); \
-            a64_ldr32(c, A64_X14, A64_X4, (int64_t)offsetof(TJitCallICSite, hits) + (off)); \
-            a64_cmp_ri(c, 0, A64_X14, 1024); \
-            a64_b_cond_lbl(c, A64_CC_HS, cic_done); \
-            a64_add_ri(c, 0, A64_X14, A64_X14, 1); \
-            a64_str32(c, A64_X14, A64_X4, (int64_t)offsetof(TJitCallICSite, hits) + (off)); \
-            a64_b_lbl(c, cic_done)
+#define A64_EMIT_CIC_HIT(lbl, off)                                                                 \
+    tb_bind_label(c, lbl);                                                                         \
+    a64_ldr32(c, A64_X14, A64_X4, (int64_t)offsetof(TJitCallICSite, hits) + (off));                \
+    a64_cmp_ri(c, 0, A64_X14, 1024);                                                               \
+    a64_b_cond_lbl(c, A64_CC_HS, cic_done);                                                        \
+    a64_add_ri(c, 0, A64_X14, A64_X14, 1);                                                         \
+    a64_str32(c, A64_X14, A64_X4, (int64_t)offsetof(TJitCallICSite, hits) + (off));                \
+    a64_b_lbl(c, cic_done)
         A64_EMIT_CIC_HIT(cic_h1, 4);
         A64_EMIT_CIC_HIT(cic_h2, 8);
         A64_EMIT_CIC_HIT(cic_h3, 12);
-        #undef A64_EMIT_CIC_HIT
+#undef A64_EMIT_CIC_HIT
 
         tb_bind_label(c, cic_reset);
         a64_str64(c, A64_X12, A64_X4, (int64_t)offsetof(TJitCallICSite, epoch));
@@ -2788,47 +2945,51 @@ static uint8_t *tjit_a64_ensure_direct_call_stub(TJitRuntime *jrt)
     {
         const int32_t TINY_FRAME = 576;
         const int32_t T_STK = 16, T_VAR = 144, T_CST = 368;
-        int32_t tiny_common    = tb_new_label(c);
+        int32_t tiny_common = tb_new_label(c);
         int32_t tiny_nr_common = tb_new_label(c);
-        int32_t tl_v0          = tb_new_label(c);
-        int32_t tl_nr_v0       = tb_new_label(c);
+        int32_t tl_v0 = tb_new_label(c);
+        int32_t tl_nr_v0 = tb_new_label(c);
 
-        #define A64_EMIT_TINY_HDR(lbl, uses_th, comm_lbl) \
-            tb_bind_label(c, lbl); \
-            a64_bti_c(c); \
-            a64_ldrh(c, A64_X12, A64_X11, (int64_t)offsetof(JSFunctionBytecode, arg_count)); \
-            a64_cmp_rr(c, 0, A64_X1, A64_X12); \
-            a64_b_cond_lbl(c, A64_CC_LO, lane_general); \
-            a64_ldr64(c, A64_X12, A64_TJIT_CTX, (int64_t)offsetof(JSContext, rt)); \
-            a64_ldr64(c, A64_X12, A64_X12, (int64_t)offsetof(JSRuntime, stack_limit)); \
-            a64_add_ri(c, 1, A64_X12, A64_X12, 1536 * TJIT_STACK_MARGIN_SCALE); \
-            a64_mov_sp(c, A64_X13, A64_SP); \
-            a64_cmp_rr(c, 1, A64_X13, A64_X12); \
-            a64_b_cond_lbl(c, A64_CC_LO, slow_lbl); \
-            a64_ldr32(c, A64_X12, A64_TJIT_CTX, (int64_t)offsetof(JSContext, interrupt_counter)); \
-            a64_subs_ri32(c, A64_X12, A64_X12, 1); \
-            a64_b_cond_lbl(c, A64_CC_LE, slow_lbl); \
-            a64_str32(c, A64_X12, A64_TJIT_CTX, (int64_t)offsetof(JSContext, interrupt_counter)); \
-            a64_sub_ri(c, 1, A64_SP, A64_SP, TINY_FRAME); \
-            a64_stp64(c, A64_FP, A64_LR, A64_SP, 0); \
-            a64_mov_sp(c, A64_FP, A64_SP); \
-            a64_mov_ri64(c, A64_X14, JS_TAG_UNDEFINED); \
-            if (!(uses_th)) { \
-                a64_stp_jsval(c, A64_XZR, A64_X14, A64_SP, T_CST + (int32_t)offsetof(TJitState, this_obj)); \
-                a64_b_lbl(c, comm_lbl); \
-            } else { \
-                int32_t th_u = tb_new_label(c); \
-                a64_tbz_lbl(c, A64_X2, 0, th_u); \
-                a64_ldp_jsval(c, A64_X12, A64_X13, A64_X9, -32); \
-                a64_stp_jsval(c, A64_X12, A64_X13, A64_SP, T_CST + (int32_t)offsetof(TJitState, this_obj)); \
-                a64_b_lbl(c, comm_lbl); \
-                tb_bind_label(c, th_u); \
-                a64_stp_jsval(c, A64_XZR, A64_X14, A64_SP, T_CST + (int32_t)offsetof(TJitState, this_obj)); \
-                if ((comm_lbl) != tiny_common) a64_b_lbl(c, comm_lbl); \
-            }
+#define A64_EMIT_TINY_HDR(lbl, uses_th, comm_lbl)                                                  \
+    tb_bind_label(c, lbl);                                                                         \
+    a64_bti_c(c);                                                                                  \
+    a64_ldrh(c, A64_X12, A64_X11, (int64_t)offsetof(JSFunctionBytecode, arg_count));               \
+    a64_cmp_rr(c, 0, A64_X1, A64_X12);                                                             \
+    a64_b_cond_lbl(c, A64_CC_LO, lane_general);                                                    \
+    a64_ldr64(c, A64_X12, A64_TJIT_CTX, (int64_t)offsetof(JSContext, rt));                         \
+    a64_ldr64(c, A64_X12, A64_X12, (int64_t)offsetof(JSRuntime, stack_limit));                     \
+    a64_add_ri(c, 1, A64_X12, A64_X12, 1536 * TJIT_STACK_MARGIN_SCALE);                            \
+    a64_mov_sp(c, A64_X13, A64_SP);                                                                \
+    a64_cmp_rr(c, 1, A64_X13, A64_X12);                                                            \
+    a64_b_cond_lbl(c, A64_CC_LO, slow_lbl);                                                        \
+    a64_ldr32(c, A64_X12, A64_TJIT_CTX, (int64_t)offsetof(JSContext, interrupt_counter));          \
+    a64_subs_ri32(c, A64_X12, A64_X12, 1);                                                         \
+    a64_b_cond_lbl(c, A64_CC_LE, slow_lbl);                                                        \
+    a64_str32(c, A64_X12, A64_TJIT_CTX, (int64_t)offsetof(JSContext, interrupt_counter));          \
+    a64_sub_ri(c, 1, A64_SP, A64_SP, TINY_FRAME);                                                  \
+    a64_stp64(c, A64_FP, A64_LR, A64_SP, 0);                                                       \
+    a64_mov_sp(c, A64_FP, A64_SP);                                                                 \
+    a64_mov_ri64(c, A64_X14, JS_TAG_UNDEFINED);                                                    \
+    if (!(uses_th)) {                                                                              \
+        a64_stp_jsval(c, A64_XZR, A64_X14, A64_SP,                                                 \
+                      T_CST + (int32_t)offsetof(TJitState, this_obj));                             \
+        a64_b_lbl(c, comm_lbl);                                                                    \
+    } else {                                                                                       \
+        int32_t th_u = tb_new_label(c);                                                            \
+        a64_tbz_lbl(c, A64_X2, 0, th_u);                                                           \
+        a64_ldp_jsval(c, A64_X12, A64_X13, A64_X9, -32);                                           \
+        a64_stp_jsval(c, A64_X12, A64_X13, A64_SP,                                                 \
+                      T_CST + (int32_t)offsetof(TJitState, this_obj));                             \
+        a64_b_lbl(c, comm_lbl);                                                                    \
+        tb_bind_label(c, th_u);                                                                    \
+        a64_stp_jsval(c, A64_XZR, A64_X14, A64_SP,                                                 \
+                      T_CST + (int32_t)offsetof(TJitState, this_obj));                             \
+        if ((comm_lbl) != tiny_common)                                                             \
+            a64_b_lbl(c, comm_lbl);                                                                \
+    }
 
         A64_EMIT_TINY_HDR(lane_tiny_nothis, 0, tiny_common)
-        A64_EMIT_TINY_HDR(lane_tiny_this,   1, tiny_common)
+        A64_EMIT_TINY_HDR(lane_tiny_this, 1, tiny_common)
 
         tb_bind_label(c, tiny_common);
         a64_str32(c, A64_X1, A64_SP, T_CST + 160);
@@ -2856,8 +3017,8 @@ static uint8_t *tjit_a64_ensure_direct_call_stub(TJitRuntime *jrt)
         a64_emit_dcs_epilogue_ex(c, jrt, TINY_FRAME, T_STK, T_VAR, T_CST, 0, 0, 0);
 
         A64_EMIT_TINY_HDR(lane_tiny_nr_nothis, 0, tiny_nr_common)
-        A64_EMIT_TINY_HDR(lane_tiny_nr_this,   1, tiny_nr_common)
-        #undef A64_EMIT_TINY_HDR
+        A64_EMIT_TINY_HDR(lane_tiny_nr_this, 1, tiny_nr_common)
+#undef A64_EMIT_TINY_HDR
 
         tb_bind_label(c, tiny_nr_common);
         a64_str32(c, A64_X1, A64_SP, T_CST + 160);
@@ -2889,8 +3050,8 @@ static uint8_t *tjit_a64_ensure_direct_call_stub(TJitRuntime *jrt)
         const int32_t CMP_FRAME = 960;
         const int32_t C_STK = 16, C_VAR = 272, C_CST = 688;
         int32_t c_slots_done = tb_new_label(c);
-        int32_t c_has_ref    = tb_new_label(c);
-        int32_t c_ndec_ok    = tb_new_label(c);
+        int32_t c_has_ref = tb_new_label(c);
+        int32_t c_ndec_ok = tb_new_label(c);
 
         tb_bind_label(c, lane_compact);
         a64_bti_c(c);
@@ -2923,10 +3084,12 @@ static uint8_t *tjit_a64_ensure_direct_call_stub(TJitRuntime *jrt)
             int32_t th_u = tb_new_label(c), th_ok = tb_new_label(c);
             a64_tbz_lbl(c, A64_X2, 0, th_u);
             a64_ldp_jsval(c, A64_X12, A64_X13, A64_X9, -32);
-            a64_stp_jsval(c, A64_X12, A64_X13, A64_SP, C_CST + (int32_t)offsetof(TJitState, this_obj));
+            a64_stp_jsval(c, A64_X12, A64_X13, A64_SP,
+                          C_CST + (int32_t)offsetof(TJitState, this_obj));
             a64_b_lbl(c, th_ok);
             tb_bind_label(c, th_u);
-            a64_stp_jsval(c, A64_XZR, A64_X14, A64_SP, C_CST + (int32_t)offsetof(TJitState, this_obj));
+            a64_stp_jsval(c, A64_XZR, A64_X14, A64_SP,
+                          C_CST + (int32_t)offsetof(TJitState, this_obj));
             tb_bind_label(c, th_ok);
         }
 
@@ -2955,12 +3118,12 @@ static uint8_t *tjit_a64_ensure_direct_call_stub(TJitRuntime *jrt)
     {
         const int32_t GEN_FRAME = 1968;
         const int32_t G_STK = 16, G_VAR = 528, G_CST = 1712;
-        int32_t g_under_chk  = tb_new_label(c);
-        int32_t g_frame_ok   = tb_new_label(c);
+        int32_t g_under_chk = tb_new_label(c);
+        int32_t g_frame_ok = tb_new_label(c);
         int32_t g_under_init = tb_new_label(c);
         int32_t g_slots_done = tb_new_label(c);
-        int32_t g_has_ref    = tb_new_label(c);
-        int32_t g_ndec_ok    = tb_new_label(c);
+        int32_t g_has_ref = tb_new_label(c);
+        int32_t g_ndec_ok = tb_new_label(c);
 
         tb_bind_label(c, lane_general);
         a64_bti_c(c);
@@ -3002,10 +3165,12 @@ static uint8_t *tjit_a64_ensure_direct_call_stub(TJitRuntime *jrt)
             int32_t th_u = tb_new_label(c), th_ok = tb_new_label(c);
             a64_tbz_lbl(c, A64_X2, 0, th_u);
             a64_ldp_jsval(c, A64_X12, A64_X13, A64_X9, -32);
-            a64_stp_jsval(c, A64_X12, A64_X13, A64_SP, G_CST + (int32_t)offsetof(TJitState, this_obj));
+            a64_stp_jsval(c, A64_X12, A64_X13, A64_SP,
+                          G_CST + (int32_t)offsetof(TJitState, this_obj));
             a64_b_lbl(c, th_ok);
             tb_bind_label(c, th_u);
-            a64_stp_jsval(c, A64_XZR, A64_X14, A64_SP, G_CST + (int32_t)offsetof(TJitState, this_obj));
+            a64_stp_jsval(c, A64_XZR, A64_X14, A64_SP,
+                          G_CST + (int32_t)offsetof(TJitState, this_obj));
             tb_bind_label(c, th_ok);
         }
 
@@ -3031,7 +3196,7 @@ static uint8_t *tjit_a64_ensure_direct_call_stub(TJitRuntime *jrt)
         tb_bind_label(c, g_under_init);
         {
             int32_t cp_pad_lbl = tb_new_label(c);
-            int32_t cp_lp_lbl  = tb_new_label(c);
+            int32_t cp_lp_lbl = tb_new_label(c);
 
             a64_add_rr(c, 0, A64_X15, A64_X12, A64_X13);
             a64_str32(c, A64_X15, A64_SP, G_CST + 168);
@@ -3072,12 +3237,12 @@ static uint8_t *tjit_a64_ensure_direct_call_stub(TJitRuntime *jrt)
         const int32_t FC_FRAME = 1840;
         const int32_t F_STK = 16, F_VAR = 400, F_VREF = 1424, F_SF = 1488, F_CST = 1584;
         const TJitBitfieldLayout *bf = tjit_bf_layout();
-        int32_t f_under_chk  = tb_new_label(c);
-        int32_t f_frame_ok   = tb_new_label(c);
+        int32_t f_under_chk = tb_new_label(c);
+        int32_t f_frame_ok = tb_new_label(c);
         int32_t f_under_init = tb_new_label(c);
         int32_t f_slots_done = tb_new_label(c);
-        int32_t f_has_ref    = tb_new_label(c);
-        int32_t f_ndec_ok    = tb_new_label(c);
+        int32_t f_has_ref = tb_new_label(c);
+        int32_t f_ndec_ok = tb_new_label(c);
 
         tb_bind_label(c, lane_fclosure);
         a64_bti_c(c);
@@ -3141,10 +3306,12 @@ static uint8_t *tjit_a64_ensure_direct_call_stub(TJitRuntime *jrt)
             int32_t th_u = tb_new_label(c), th_ok = tb_new_label(c);
             a64_tbz_lbl(c, A64_X2, 0, th_u);
             a64_ldp_jsval(c, A64_X12, A64_X13, A64_X9, -32);
-            a64_stp_jsval(c, A64_X12, A64_X13, A64_SP, F_CST + (int32_t)offsetof(TJitState, this_obj));
+            a64_stp_jsval(c, A64_X12, A64_X13, A64_SP,
+                          F_CST + (int32_t)offsetof(TJitState, this_obj));
             a64_b_lbl(c, th_ok);
             tb_bind_label(c, th_u);
-            a64_stp_jsval(c, A64_XZR, A64_X14, A64_SP, F_CST + (int32_t)offsetof(TJitState, this_obj));
+            a64_stp_jsval(c, A64_XZR, A64_X14, A64_SP,
+                          F_CST + (int32_t)offsetof(TJitState, this_obj));
             tb_bind_label(c, th_ok);
         }
 
@@ -3176,7 +3343,7 @@ static uint8_t *tjit_a64_ensure_direct_call_stub(TJitRuntime *jrt)
         tb_bind_label(c, f_under_init);
         {
             int32_t cp_pad_lbl = tb_new_label(c);
-            int32_t cp_lp_lbl  = tb_new_label(c);
+            int32_t cp_lp_lbl = tb_new_label(c);
 
             a64_add_rr(c, 0, A64_X15, A64_X12, A64_X13);
             a64_str32(c, A64_X15, A64_SP, F_CST + 168);
@@ -3210,7 +3377,8 @@ static uint8_t *tjit_a64_ensure_direct_call_stub(TJitRuntime *jrt)
         a64_ldr64(c, A64_X13, A64_X12, (int64_t)offsetof(JSRuntime, current_stack_frame));
         a64_str64(c, A64_X13, A64_SP, F_SF + (int64_t)offsetof(JSStackFrame, prev_frame));
         a64_mov_ri64(c, A64_X13, JS_TAG_OBJECT);
-        a64_stp_jsval(c, A64_X10, A64_X13, A64_SP, F_SF + (int32_t)offsetof(JSStackFrame, cur_func));
+        a64_stp_jsval(c, A64_X10, A64_X13, A64_SP,
+                      F_SF + (int32_t)offsetof(JSStackFrame, cur_func));
         a64_add_ri(c, 1, A64_X13, A64_SP, F_VREF);
         a64_str64(c, A64_X13, A64_SP, F_SF + (int64_t)offsetof(JSStackFrame, var_refs));
         a64_ldr64(c, A64_X13, A64_X11, (int64_t)offsetof(JSFunctionBytecode, byte_code_buf));
@@ -3250,19 +3418,19 @@ static uint8_t *tjit_a64_ensure_direct_call_stub(TJitRuntime *jrt)
 
         int32_t try_bound_lbl = tb_new_label(c);
         /* do_cfunc_lbl lifted to outer scope for dcs_cfunc_fast_entry */
-        int32_t fn_rc_ok_lbl  = tb_new_label(c);
-        int32_t cf_exc_lbl    = tb_new_label(c);
-        int32_t cf_m0_lbl     = tb_new_label(c);
-        int32_t cf_sc_commit  = tb_new_label(c);
+        int32_t fn_rc_ok_lbl = tb_new_label(c);
+        int32_t cf_exc_lbl = tb_new_label(c);
+        int32_t cf_m0_lbl = tb_new_label(c);
+        int32_t cf_sc_commit = tb_new_label(c);
 
         {
-            int32_t nbc_mark  = tb_new_label(c);
+            int32_t nbc_mark = tb_new_label(c);
             int32_t nbc_reset = tb_new_label(c);
-            int32_t nbc_add   = tb_new_label(c);
-            int32_t nbc_h0    = tb_new_label(c);
-            int32_t nbc_h1    = tb_new_label(c);
-            int32_t nbc_h2    = tb_new_label(c);
-            int32_t nbc_h3    = tb_new_label(c);
+            int32_t nbc_add = tb_new_label(c);
+            int32_t nbc_h0 = tb_new_label(c);
+            int32_t nbc_h1 = tb_new_label(c);
+            int32_t nbc_h2 = tb_new_label(c);
+            int32_t nbc_h3 = tb_new_label(c);
 
             a64_cbz_lbl(c, 1, A64_X4, do_cfunc_lbl);
             a64_cmp_ri(c, 0, A64_X7, JS_CLASS_C_FUNCTION);
@@ -3305,12 +3473,19 @@ static uint8_t *tjit_a64_ensure_direct_call_stub(TJitRuntime *jrt)
             a64_strb(c, A64_X14, A64_X4, (int64_t)offsetof(TJitCallICSite, megamorphic));
             a64_b_lbl(c, do_cfunc_lbl);
 
-            #define A64_EMIT_NBC_HIT(lbl, off)                 tb_bind_label(c, lbl);                 a64_ldr32(c, A64_X14, A64_X4, (int64_t)offsetof(TJitCallICSite, hits) + (off));                 a64_cmp_ri(c, 0, A64_X14, 1024);                 a64_b_cond_lbl(c, A64_CC_HS, do_cfunc_lbl);                 a64_add_ri(c, 0, A64_X14, A64_X14, 1);                 a64_str32(c, A64_X14, A64_X4, (int64_t)offsetof(TJitCallICSite, hits) + (off));                 a64_b_lbl(c, do_cfunc_lbl)
+#define A64_EMIT_NBC_HIT(lbl, off)                                                                 \
+    tb_bind_label(c, lbl);                                                                         \
+    a64_ldr32(c, A64_X14, A64_X4, (int64_t)offsetof(TJitCallICSite, hits) + (off));                \
+    a64_cmp_ri(c, 0, A64_X14, 1024);                                                               \
+    a64_b_cond_lbl(c, A64_CC_HS, do_cfunc_lbl);                                                    \
+    a64_add_ri(c, 0, A64_X14, A64_X14, 1);                                                         \
+    a64_str32(c, A64_X14, A64_X4, (int64_t)offsetof(TJitCallICSite, hits) + (off));                \
+    a64_b_lbl(c, do_cfunc_lbl)
             A64_EMIT_NBC_HIT(nbc_h0, 0);
             A64_EMIT_NBC_HIT(nbc_h1, 4);
             A64_EMIT_NBC_HIT(nbc_h2, 8);
             A64_EMIT_NBC_HIT(nbc_h3, 12);
-            #undef A64_EMIT_NBC_HIT
+#undef A64_EMIT_NBC_HIT
 
             tb_bind_label(c, nbc_reset);
             a64_str64(c, A64_X12, A64_X4, (int64_t)offsetof(TJitCallICSite, epoch));
@@ -3446,7 +3621,7 @@ static uint8_t *tjit_a64_ensure_direct_call_stub(TJitRuntime *jrt)
         tb_bind_label(c, cf_sc_commit);
         {
             int32_t sc_free = tb_new_label(c), sc_th_ok = tb_new_label(c);
-            int32_t sc_fn1  = tb_new_label(c), sc_fn2   = tb_new_label(c);
+            int32_t sc_fn1 = tb_new_label(c), sc_fn2 = tb_new_label(c);
             a64_tbz_lbl(c, A64_X2, 0, sc_free);
             a64_tbnz_lbl(c, A64_X2, 3, sc_th_ok);
             a64_ldp_jsval(c, A64_X12, A64_X13, A64_X9, -32);
@@ -3554,7 +3729,8 @@ static uint8_t *tjit_a64_ensure_direct_call_stub(TJitRuntime *jrt)
         {
             int32_t a_i32 = tb_new_label(c), a_ok = tb_new_label(c);
             int32_t b_i32 = tb_new_label(c), b_ok = tb_new_label(c);
-            int32_t mm_is_max = tb_new_label(c), mm_eq_min = tb_new_label(c), mm_eq_max = tb_new_label(c);
+            int32_t mm_is_max = tb_new_label(c), mm_eq_min = tb_new_label(c),
+                    mm_eq_max = tb_new_label(c);
             int32_t mm_pick_b = tb_new_label(c), mm_nan = tb_new_label(c);
 
             a64_cmp_ri(c, 0, A64_X12, JS_TAG_FLOAT64);
@@ -3627,7 +3803,8 @@ static uint8_t *tjit_a64_ensure_direct_call_stub(TJitRuntime *jrt)
         tb_bind_label(c, cf_h_pow2);
         a64_bti_c(c);
         {
-            int32_t p2_chk_f64 = tb_new_label(c), p2_base_ok = tb_new_label(c), p2_f64_exp = tb_new_label(c);
+            int32_t p2_chk_f64 = tb_new_label(c), p2_base_ok = tb_new_label(c),
+                    p2_f64_exp = tb_new_label(c);
             a64_cmp_ri(c, 0, A64_X1, 2);
             a64_b_cond_lbl(c, A64_CC_NE, cf_h_direct_c);
             a64_ldr32(c, A64_X13, A64_X9, 24);
@@ -3664,7 +3841,7 @@ static uint8_t *tjit_a64_ensure_direct_call_stub(TJitRuntime *jrt)
         tb_bind_label(c, cf_sc_f64_commit);
         {
             int32_t sf_free = tb_new_label(c), sf_th_ok = tb_new_label(c);
-            int32_t sf_fn1  = tb_new_label(c), sf_fn2   = tb_new_label(c);
+            int32_t sf_fn1 = tb_new_label(c), sf_fn2 = tb_new_label(c);
             a64_mov_ri64(c, A64_X11, JS_TAG_FLOAT64);
             a64_tbz_lbl(c, A64_X2, 0, sf_free);
             a64_tbnz_lbl(c, A64_X2, 3, sf_th_ok);
@@ -3703,13 +3880,16 @@ static uint8_t *tjit_a64_ensure_direct_call_stub(TJitRuntime *jrt)
         a64_bti_c(c);
         {
             JSString dk_m, dk_s;
-            memset(&dk_m, 0, sizeof(dk_m)); dk_m.kind = 3;
-            memset(&dk_s, 0, sizeof(dk_s)); dk_s.kind = JS_STRING_KIND_SLICE;
+            memset(&dk_m, 0, sizeof(dk_m));
+            dk_m.kind = 3;
+            memset(&dk_s, 0, sizeof(dk_s));
+            dk_s.kind = JS_STRING_KIND_SLICE;
             uint32_t kind_mask = 0, kind_slice = 0;
-            memcpy(&kind_mask,  (const uint8_t *)&dk_m + 4, 4);
+            memcpy(&kind_mask, (const uint8_t *)&dk_m + 4, 4);
             memcpy(&kind_slice, (const uint8_t *)&dk_s + 4, 4);
 
-            int32_t cca_is_m = tb_new_label(c), cca_zero = tb_new_label(c), cca_idx_ok = tb_new_label(c);
+            int32_t cca_is_m = tb_new_label(c), cca_zero = tb_new_label(c),
+                    cca_idx_ok = tb_new_label(c);
             int32_t cca_slice = tb_new_label(c), cca_ptr_ok = tb_new_label(c);
             int32_t cca_wide = tb_new_label(c), cca_oob = tb_new_label(c);
 
@@ -3755,8 +3935,10 @@ static uint8_t *tjit_a64_ensure_direct_call_stub(TJitRuntime *jrt)
             a64_mov_ri32(c, A64_X14, (int32_t)kind_slice);
             a64_cmp_rr(c, 0, A64_X13, A64_X14);
             a64_b_cond_lbl(c, A64_CC_NE, cf_h_direct_c);
-            a64_ldr64(c, A64_X14, A64_X11, (int64_t)(sizeof(JSString) + offsetof(JSStringSlice, parent)));
-            a64_ldr32(c, A64_X13, A64_X11, (int64_t)(sizeof(JSString) + offsetof(JSStringSlice, start)));
+            a64_ldr64(c, A64_X14, A64_X11,
+                      (int64_t)(sizeof(JSString) + offsetof(JSStringSlice, parent)));
+            a64_ldr32(c, A64_X13, A64_X11,
+                      (int64_t)(sizeof(JSString) + offsetof(JSStringSlice, start)));
             a64_add_ri(c, 1, A64_X14, A64_X14, (int64_t)sizeof(JSString));
             a64_add_rr(c, 1, A64_X14, A64_X14, A64_X13);
 
@@ -3849,18 +4031,22 @@ static uint8_t *tjit_a64_ensure_direct_call_stub(TJitRuntime *jrt)
         {
             void **lc = tjit_ensure_latin1_chars(jrt);
             JSString dk_m, dk_s;
-            memset(&dk_m, 0, sizeof(dk_m)); dk_m.kind = 3;
-            memset(&dk_s, 0, sizeof(dk_s)); dk_s.kind = JS_STRING_KIND_SLICE;
+            memset(&dk_m, 0, sizeof(dk_m));
+            dk_m.kind = 3;
+            memset(&dk_s, 0, sizeof(dk_s));
+            dk_s.kind = JS_STRING_KIND_SLICE;
             uint32_t kind_mask = 0, kind_slice = 0;
-            memcpy(&kind_mask,  (const uint8_t *)&dk_m + 4, 4);
+            memcpy(&kind_mask, (const uint8_t *)&dk_m + 4, 4);
             memcpy(&kind_slice, (const uint8_t *)&dk_s + 4, 4);
             if (!lc) {
                 a64_b_lbl(c, cf_h_direct_c);
             } else {
-                int32_t ca_m_ok = tb_new_label(c), ca_zero = tb_new_label(c), ca_idx = tb_new_label(c);
+                int32_t ca_m_ok = tb_new_label(c), ca_zero = tb_new_label(c),
+                        ca_idx = tb_new_label(c);
                 int32_t ca_slice = tb_new_label(c), ca_ptr_ok = tb_new_label(c);
                 int32_t ca_oob = tb_new_label(c), ca_have = tb_new_label(c);
-                int32_t ca_th_ok = tb_new_label(c), ca_fn_ok = tb_new_label(c), ca_bail = tb_new_label(c);
+                int32_t ca_th_ok = tb_new_label(c), ca_fn_ok = tb_new_label(c),
+                        ca_bail = tb_new_label(c);
                 a64_tbnz_lbl(c, A64_X2, 0, ca_m_ok);
                 a64_b_lbl(c, cf_h_direct_c);
                 tb_bind_label(c, ca_m_ok);
@@ -3903,8 +4089,10 @@ static uint8_t *tjit_a64_ensure_direct_call_stub(TJitRuntime *jrt)
                 a64_mov_ri32(c, A64_IP0, (int32_t)kind_slice);
                 a64_cmp_rr(c, 0, A64_X14, A64_IP0);
                 a64_b_cond_lbl(c, A64_CC_NE, cf_h_direct_c);
-                a64_ldr64(c, A64_X14, A64_X11, (int64_t)(sizeof(JSString) + offsetof(JSStringSlice, parent)));
-                a64_ldr32(c, A64_IP0, A64_X11, (int64_t)(sizeof(JSString) + offsetof(JSStringSlice, start)));
+                a64_ldr64(c, A64_X14, A64_X11,
+                          (int64_t)(sizeof(JSString) + offsetof(JSStringSlice, parent)));
+                a64_ldr32(c, A64_IP0, A64_X11,
+                          (int64_t)(sizeof(JSString) + offsetof(JSStringSlice, start)));
                 a64_add_ri(c, 1, A64_X14, A64_X14, (int64_t)sizeof(JSString));
                 a64_add_rr(c, 1, A64_X14, A64_X14, A64_IP0);
 
@@ -3958,8 +4146,8 @@ static uint8_t *tjit_a64_ensure_direct_call_stub(TJitRuntime *jrt)
         a64_bti_c(c);
         {
             int32_t ia_not_obj = tb_new_label(c), ia_arg_ok = tb_new_label(c);
-            int32_t ia_free    = tb_new_label(c), ia_th_ok  = tb_new_label(c);
-            int32_t ia_fn1     = tb_new_label(c), ia_fn2    = tb_new_label(c);
+            int32_t ia_free = tb_new_label(c), ia_th_ok = tb_new_label(c);
+            int32_t ia_fn1 = tb_new_label(c), ia_fn2 = tb_new_label(c);
             a64_cmp_ri(c, 0, A64_X1, 1);
             a64_b_cond_lbl(c, A64_CC_NE, cf_h_direct_c);
             a64_ldp_jsval(c, A64_X12, A64_X13, A64_X9, 0);
@@ -4078,8 +4266,8 @@ static uint8_t *tjit_a64_ensure_direct_call_stub(TJitRuntime *jrt)
         a64_bti_c(c);
         {
             int32_t pop_empty = tb_new_label(c), pop_th_ok = tb_new_label(c);
-            int32_t pop_fn1   = tb_new_label(c), pop_th1   = tb_new_label(c);
-            int32_t pop_fn2   = tb_new_label(c), pop_th2   = tb_new_label(c);
+            int32_t pop_fn1 = tb_new_label(c), pop_th1 = tb_new_label(c);
+            int32_t pop_fn2 = tb_new_label(c), pop_th2 = tb_new_label(c);
             a64_tbz_lbl(c, A64_X2, 0, slow_lbl);
             a64_cbnz_lbl(c, 0, A64_X1, slow_lbl);
             a64_ldrh(c, A64_X12, A64_X10, (int64_t)offsetof(JSObject, u.cfunc.magic));
@@ -4164,10 +4352,10 @@ static uint8_t *tjit_a64_ensure_direct_call_stub(TJitRuntime *jrt)
         tb_bind_label(c, cf_h_push);
         a64_bti_c(c);
         {
-            int32_t push_th_ok    = tb_new_label(c);
+            int32_t push_th_ok = tb_new_label(c);
             int32_t push_loop_own = tb_new_label(c), push_loop_bor = tb_new_label(c);
-            int32_t push_bor_nx   = tb_new_label(c), push_done     = tb_new_label(c);
-            int32_t push_fn_ok    = tb_new_label(c), push_th_done  = tb_new_label(c);
+            int32_t push_bor_nx = tb_new_label(c), push_done = tb_new_label(c);
+            int32_t push_fn_ok = tb_new_label(c), push_th_done = tb_new_label(c);
             a64_tbz_lbl(c, A64_X2, 0, slow_lbl);
             a64_ldrb(c, A64_X12, A64_TJIT_CTX, (int64_t)bfl->ctx_sap_off);
             a64_mov_ri32(c, A64_X13, bfl->ctx_sap_mask);
@@ -4226,20 +4414,20 @@ static uint8_t *tjit_a64_ensure_direct_call_stub(TJitRuntime *jrt)
             /* Cold zero-frame capacity expansion via tjit_fast_grow_array_no_gc (16B-aligned SP-=80) */
             tb_bind_label(c, push_grow_lbl);
             a64_sub_ri(c, 1, A64_SP, A64_SP, 80);
-            a64_stp64(c, A64_X30, A64_X8,  A64_SP, 0);
-            a64_stp64(c, A64_X9,  A64_X10, A64_SP, 16);
-            a64_stp64(c, A64_X1,  A64_X2,  A64_SP, 32);
-            a64_stp64(c, A64_X3,  A64_X4,  A64_SP, 48);
+            a64_stp64(c, A64_X30, A64_X8, A64_SP, 0);
+            a64_stp64(c, A64_X9, A64_X10, A64_SP, 16);
+            a64_stp64(c, A64_X1, A64_X2, A64_SP, 32);
+            a64_stp64(c, A64_X3, A64_X4, A64_SP, 48);
             a64_stp64(c, A64_X12, A64_X13, A64_SP, 64);
             a64_mov_rr(c, 1, A64_X0, A64_TJIT_CTX);
             a64_mov_rr(c, 1, A64_X1, A64_X8);
             a64_mov_rr(c, 0, A64_X2, A64_X13);
             a64_call_abs(c, (uint64_t)(uintptr_t)tjit_fast_grow_array_no_gc);
             a64_mov_rr(c, 0, A64_X14, A64_X0);
-            a64_ldp64(c, A64_X30, A64_X8,  A64_SP, 0);
-            a64_ldp64(c, A64_X9,  A64_X10, A64_SP, 16);
-            a64_ldp64(c, A64_X1,  A64_X2,  A64_SP, 32);
-            a64_ldp64(c, A64_X3,  A64_X4,  A64_SP, 48);
+            a64_ldp64(c, A64_X30, A64_X8, A64_SP, 0);
+            a64_ldp64(c, A64_X9, A64_X10, A64_SP, 16);
+            a64_ldp64(c, A64_X1, A64_X2, A64_SP, 32);
+            a64_ldp64(c, A64_X3, A64_X4, A64_SP, 48);
             a64_ldp64(c, A64_X12, A64_X13, A64_SP, 64);
             a64_add_ri(c, 1, A64_SP, A64_SP, 80);
             a64_cbnz_lbl(c, 0, A64_X14, slow_lbl);
@@ -4401,7 +4589,8 @@ static uint8_t *tjit_a64_ensure_direct_call_stub(TJitRuntime *jrt)
             a64_cbnz_lbl(c, 1, A64_X13, slow_lbl);
             a64_ldr64(c, A64_X13, A64_X12, (int64_t)offsetof(QJSDebugHostHead, active_session));
             a64_cbz_lbl(c, 1, A64_X13, dtr_dok);
-            a64_ldrb(c, A64_X13, A64_X12, (int64_t)offsetof(QJSDebugHostHead, debug_interp_enabled));
+            a64_ldrb(c, A64_X13, A64_X12,
+                     (int64_t)offsetof(QJSDebugHostHead, debug_interp_enabled));
             a64_cbnz_lbl(c, 0, A64_X13, slow_lbl);
             tb_bind_label(c, dtr_dok);
         }
@@ -4494,9 +4683,9 @@ static uint8_t *tjit_a64_ensure_direct_call_stub(TJitRuntime *jrt)
     }
     uint8_t *rx = tjit_arena_publish_stub(jrt, &buf, "a64_direct_call_stub");
     if (rx) {
-        jrt->direct_call_stub           = rx;
-        jrt->direct_call_t2_stub        = rx;
-        jrt->direct_call_borrow_stub    = rx;
+        jrt->direct_call_stub = rx;
+        jrt->direct_call_t2_stub = rx;
+        jrt->direct_call_borrow_stub = rx;
         jrt->direct_call_borrow_t2_stub = rx;
         jrt->dcs_lanes[0] = rx + buf.labels[lane_tiny_nothis];
         jrt->dcs_lanes[1] = rx + buf.labels[lane_tiny_this];
@@ -4507,25 +4696,16 @@ static uint8_t *tjit_a64_ensure_direct_call_stub(TJitRuntime *jrt)
         jrt->dcs_lanes[6] = rx + buf.labels[lane_tiny_nr_nothis];
         jrt->dcs_lanes[7] = rx + buf.labels[lane_tiny_nr_this];
         jrt->dcs_t2_cd_tramp = rx + buf.labels[dcs_t2_cd_lbl];
-        jrt->dcs_bmat_tramp  = rx + buf.labels[dcs_bmat_lbl];
+        jrt->dcs_bmat_tramp = rx + buf.labels[dcs_bmat_lbl];
         jrt->dcs_cfunc_fast_entry = rx + buf.labels[do_cfunc_lbl];
         tjit_populate_dcs_cfunc_tab(
-            jrt,
-            rx + buf.labels[cf_h_direct_c],
-            rx + buf.labels[cf_h_reentrant_c],
-            rx + buf.labels[cf_h_pop],
-            rx + buf.labels[cf_h_push],
-            rx + buf.labels[cf_h_imul],
-            rx + buf.labels[cf_h_clz32],
-            rx + buf.labels[cf_h_minmax],
-            rx + buf.labels[cf_h_is_array],
-            rx + buf.labels[cf_h_pow2],
-            rx + buf.labels[cf_h_math_i32],
-            rx + buf.labels[cf_h_math_abs],
-            rx + buf.labels[cf_h_charcodeat],
-            rx + buf.labels[cf_h_fromcharcode],
-            rx + buf.labels[cf_h_num_pred],
-            rx + buf.labels[cf_h_charat]);
+            jrt, rx + buf.labels[cf_h_direct_c], rx + buf.labels[cf_h_reentrant_c],
+            rx + buf.labels[cf_h_pop], rx + buf.labels[cf_h_push], rx + buf.labels[cf_h_imul],
+            rx + buf.labels[cf_h_clz32], rx + buf.labels[cf_h_minmax],
+            rx + buf.labels[cf_h_is_array], rx + buf.labels[cf_h_pow2],
+            rx + buf.labels[cf_h_math_i32], rx + buf.labels[cf_h_math_abs],
+            rx + buf.labels[cf_h_charcodeat], rx + buf.labels[cf_h_fromcharcode],
+            rx + buf.labels[cf_h_num_pred], rx + buf.labels[cf_h_charat]);
         for (TJitCode *it = jrt->code_list; it; it = it->next_code)
             tjit_sync_code_call_entries(jrt, it);
     }
@@ -4537,7 +4717,8 @@ static uint8_t *tjit_a64_ensure_direct_call_stub(TJitRuntime *jrt)
 /* AM1b: Shared Zero-C-Frame Pure-ASM Map/Set OP_for_of_next Stub (AArch64)
  * C ABI compatible signature: (X0 = ctx, X1 = sp_iter, X2 = sp_out) -> W0 = 0 (yielded),
  * tail-branches with LR intact to tjit_for_of_next_map_set_direct on done/tombstone/entries. */
-static __maybe_unused __attribute__((hot)) int tjit_for_of_next_map_set_direct(JSContext *ctx, JSValue *sp_iter, JSValue *sp_out);
+static __maybe_unused __attribute__((hot)) int
+tjit_for_of_next_map_set_direct(JSContext *ctx, JSValue *sp_iter, JSValue *sp_out);
 static uint8_t *tjit_a64_ensure_light_call_stub(TJitRuntime *jrt)
 {
     if (!jrt)
@@ -4553,30 +4734,30 @@ static uint8_t *tjit_a64_ensure_light_call_stub(TJitRuntime *jrt)
 
     const int32_t TINY_FRAME = 576;
     const int32_t T_STK = 16, T_VAR = 144, T_CST = 368;
-    int32_t lc_0       = tb_new_label(c);
-    int32_t lc_1       = tb_new_label(c);
-    int32_t lc01_comm  = tb_new_label(c);
-    int32_t lc_slow    = tb_new_label(c);
+    int32_t lc_0 = tb_new_label(c);
+    int32_t lc_1 = tb_new_label(c);
+    int32_t lc01_comm = tb_new_label(c);
+    int32_t lc_slow = tb_new_label(c);
 #ifdef QJS_DEBUGGER
     int32_t lc_dbg_tramps[7];
     for (int i = 0; i < 7; i++)
         lc_dbg_tramps[i] = tb_new_label(c);
-    #define A64_LC_DBG_GUARD() \
-        do { \
-            int32_t _dok = tb_new_label(c); \
-            a64_ldr64(c, A64_X12, A64_TJIT_CTX, (int64_t)offsetof(JSContext, rt)); \
-            a64_ldr64(c, A64_X12, A64_X12, (int64_t)offsetof(JSRuntime, debugger)); \
-            a64_cbz_lbl(c, 1, A64_X12, _dok); \
-            a64_ldr64(c, A64_X13, A64_X12, (int64_t)offsetof(QJSDebugHostHead, eval_top)); \
-            a64_cbnz_lbl(c, 1, A64_X13, lc_slow); \
-            a64_ldr64(c, A64_X13, A64_X12, (int64_t)offsetof(QJSDebugHostHead, active_session)); \
-            a64_cbz_lbl(c, 1, A64_X13, _dok); \
-            a64_ldrb(c, A64_X13, A64_X12, (int64_t)offsetof(QJSDebugHostHead, debug_interp_enabled)); \
-            a64_cbnz_lbl(c, 0, A64_X13, lc_slow); \
-            tb_bind_label(c, _dok); \
-        } while (0)
+#define A64_LC_DBG_GUARD()                                                                         \
+    do {                                                                                           \
+        int32_t _dok = tb_new_label(c);                                                            \
+        a64_ldr64(c, A64_X12, A64_TJIT_CTX, (int64_t)offsetof(JSContext, rt));                     \
+        a64_ldr64(c, A64_X12, A64_X12, (int64_t)offsetof(JSRuntime, debugger));                    \
+        a64_cbz_lbl(c, 1, A64_X12, _dok);                                                          \
+        a64_ldr64(c, A64_X13, A64_X12, (int64_t)offsetof(QJSDebugHostHead, eval_top));             \
+        a64_cbnz_lbl(c, 1, A64_X13, lc_slow);                                                      \
+        a64_ldr64(c, A64_X13, A64_X12, (int64_t)offsetof(QJSDebugHostHead, active_session));       \
+        a64_cbz_lbl(c, 1, A64_X13, _dok);                                                          \
+        a64_ldrb(c, A64_X13, A64_X12, (int64_t)offsetof(QJSDebugHostHead, debug_interp_enabled));  \
+        a64_cbnz_lbl(c, 0, A64_X13, lc_slow);                                                      \
+        tb_bind_label(c, _dok);                                                                    \
+    } while (0)
 #else
-    #define A64_LC_DBG_GUARD() ((void)0)
+#define A64_LC_DBG_GUARD() ((void)0)
 #endif
 
     tb_bind_label(c, lc_0);
@@ -4642,7 +4823,7 @@ static uint8_t *tjit_a64_ensure_light_call_stub(TJitRuntime *jrt)
 
 #ifdef QJS_DEBUGGER
     {
-        static const uint8_t map_dcs[7] = { 6, 7, 0, 1, 2, 3, 4 };
+        static const uint8_t map_dcs[7] = {6, 7, 0, 1, 2, 3, 4};
         for (int i = 0; i < 7; i++) {
             tb_bind_label(c, lc_dbg_tramps[i]);
             a64_bti_c(c);
@@ -4656,7 +4837,7 @@ static uint8_t *tjit_a64_ensure_light_call_stub(TJitRuntime *jrt)
         }
     }
 #endif
-    #undef A64_LC_DBG_GUARD
+#undef A64_LC_DBG_GUARD
 
     tb_bind_label(c, lc_slow);
     if (tjit_ptr_in_arena_res(jrt, jrt->dcs_lanes[5]))
@@ -4672,7 +4853,7 @@ static uint8_t *tjit_a64_ensure_light_call_stub(TJitRuntime *jrt)
     }
     uint8_t *rx = tjit_arena_publish_stub(jrt, &buf, "a64_light_call_stub");
     if (rx) {
-        jrt->light_call_stub     = rx;
+        jrt->light_call_stub = rx;
         jrt->light_call_lanes[0] = rx + buf.labels[lc_0];
         jrt->light_call_lanes[1] = rx + buf.labels[lc_1];
 #ifdef QJS_DEBUGGER
@@ -4710,8 +4891,8 @@ static uint8_t *tjit_a64_ensure_dyn_call_stub(TJitRuntime *jrt)
     tb_init(&buf);
     TJitBuf *c = &buf;
     int32_t ds_try_cf = tb_new_label(c);
-    int32_t ds_skip   = tb_new_label(c);
-    int32_t ds_slow   = tb_new_label(c);
+    int32_t ds_skip = tb_new_label(c);
+    int32_t ds_slow = tb_new_label(c);
 
     a64_bti_c(c);
     a64_uxtw(c, A64_X9, A64_X1);
@@ -4780,7 +4961,7 @@ static uint8_t *tjit_a64_ensure_dyn_call_stub(TJitRuntime *jrt)
         a64_ldr64(c, A64_X12, A64_X12, 0);
         a64_str64(c, A64_X12, A64_X4, (int64_t)offsetof(TJitT2DynCallWay, epoch));
         a64_str64(c, A64_X11, A64_X4, (int64_t)offsetof(TJitT2DynCallWay, target_cb));
-        a64_str64(c, A64_X8,  A64_X4, (int64_t)offsetof(TJitT2DynCallWay, target_jc));
+        a64_str64(c, A64_X8, A64_X4, (int64_t)offsetof(TJitT2DynCallWay, target_jc));
         a64_str64(c, A64_X15, A64_X4, (int64_t)offsetof(TJitT2DynCallWay, lane_entry));
         a64_br(c, A64_X15);
     }
@@ -4792,7 +4973,8 @@ static uint8_t *tjit_a64_ensure_dyn_call_stub(TJitRuntime *jrt)
     {
         int32_t cf_rc_ok = tb_new_label(c), cf_prb = tb_new_label(c);
         int32_t cf_hit = tb_new_label(c), cf_miss = tb_new_label(c), cf_gen = tb_new_label(c);
-        int32_t cf_store = tb_new_label(c), cf_same_w0 = tb_new_label(c), cf_ep2 = tb_new_label(c), cf_go = tb_new_label(c);
+        int32_t cf_store = tb_new_label(c), cf_same_w0 = tb_new_label(c), cf_ep2 = tb_new_label(c),
+                cf_go = tb_new_label(c);
         a64_ldr64(c, A64_X12, A64_X10, (int64_t)offsetof(JSObject, u.cfunc.realm));
         a64_cmp_rr(c, 1, A64_X12, A64_TJIT_CTX);
         a64_b_cond_lbl(c, A64_CC_NE, ds_slow);
@@ -4918,14 +5100,14 @@ static uint8_t *tjit_a64_ensure_folded_ret_tail_stub(TJitRuntime *jrt)
     tb_init(&buf);
     TJitBuf *c = &buf;
 
-    int32_t sf_unl   = tb_new_label(c), sf_done  = tb_new_label(c);
-    int32_t vd_go    = tb_new_label(c), vd_done  = tb_new_label(c), fvc_cold = tb_new_label(c);
-    int32_t pd_done  = tb_new_label(c);
-    int32_t ad_done  = tb_new_label(c), fac_cold = tb_new_label(c);
-    int32_t fn_cold  = tb_new_label(c), fn_done  = tb_new_label(c);
-    int32_t th_cold  = tb_new_label(c), res_nom  = tb_new_label(c);
-    int32_t res_m    = tb_new_label(c), res_dn   = tb_new_label(c);
-    int32_t exc_lbl  = tb_new_label(c);
+    int32_t sf_unl = tb_new_label(c), sf_done = tb_new_label(c);
+    int32_t vd_go = tb_new_label(c), vd_done = tb_new_label(c), fvc_cold = tb_new_label(c);
+    int32_t pd_done = tb_new_label(c);
+    int32_t ad_done = tb_new_label(c), fac_cold = tb_new_label(c);
+    int32_t fn_cold = tb_new_label(c), fn_done = tb_new_label(c);
+    int32_t th_cold = tb_new_label(c), res_nom = tb_new_label(c);
+    int32_t res_m = tb_new_label(c), res_dn = tb_new_label(c);
+    int32_t exc_lbl = tb_new_label(c);
 
     a64_bti_c(c);
     a64_uxtw(c, A64_X6, A64_X6);
@@ -5156,15 +5338,15 @@ static uint8_t *tjit_a64_ensure_folded_shared_epilogue_stub(TJitRuntime *jrt)
     tb_init(&buf);
     TJitBuf *c = &buf;
 
-    int32_t go_tail    = tb_new_label(c);
-    int32_t loc_go     = tb_new_label(c), loc_lp   = tb_new_label(c), loc_nx   = tb_new_label(c);
-    int32_t loc_rc1    = tb_new_label(c), loc_c    = tb_new_label(c), loc_done = tb_new_label(c);
-    int32_t pad_lp     = tb_new_label(c), pad_nx   = tb_new_label(c), pad_rc1  = tb_new_label(c);
-    int32_t pad_c      = tb_new_label(c), pad_done = tb_new_label(c);
-    int32_t arg_lp     = tb_new_label(c), arg_nx   = tb_new_label(c), arg_rc1  = tb_new_label(c);
-    int32_t arg_c      = tb_new_label(c), arg_done = tb_new_label(c);
-    int32_t th_rc1     = tb_new_label(c), th_c     = tb_new_label(c), th_done  = tb_new_label(c);
-    int32_t fn_rc1     = tb_new_label(c), fn_c     = tb_new_label(c), fn_done  = tb_new_label(c);
+    int32_t go_tail = tb_new_label(c);
+    int32_t loc_go = tb_new_label(c), loc_lp = tb_new_label(c), loc_nx = tb_new_label(c);
+    int32_t loc_rc1 = tb_new_label(c), loc_c = tb_new_label(c), loc_done = tb_new_label(c);
+    int32_t pad_lp = tb_new_label(c), pad_nx = tb_new_label(c), pad_rc1 = tb_new_label(c);
+    int32_t pad_c = tb_new_label(c), pad_done = tb_new_label(c);
+    int32_t arg_lp = tb_new_label(c), arg_nx = tb_new_label(c), arg_rc1 = tb_new_label(c);
+    int32_t arg_c = tb_new_label(c), arg_done = tb_new_label(c);
+    int32_t th_rc1 = tb_new_label(c), th_c = tb_new_label(c), th_done = tb_new_label(c);
+    int32_t fn_rc1 = tb_new_label(c), fn_c = tb_new_label(c), fn_done = tb_new_label(c);
     int32_t commit_nom = tb_new_label(c), commit_m = tb_new_label(c), ret_done = tb_new_label(c);
 
     a64_bti_c(c);
@@ -5195,7 +5377,7 @@ static uint8_t *tjit_a64_ensure_folded_shared_epilogue_stub(TJitRuntime *jrt)
 
     /* 1. Complete local var_buf teardown (0..64 locals) */
     a64_ldr64(c, A64_X11, A64_TJIT_ST, (int64_t)offsetof(TJitState, b));
-    a64_ldr64(c, A64_X8,  A64_X11, (int64_t)offsetof(JSFunctionBytecode, tjit_code));
+    a64_ldr64(c, A64_X8, A64_X11, (int64_t)offsetof(JSFunctionBytecode, tjit_code));
     a64_cbz_lbl(c, 1, A64_X8, loc_go);
     a64_ldr32(c, A64_X12, A64_X8, (int64_t)offsetof(TJitCode, flags));
     a64_tbnz_lbl(c, A64_X12, 17, loc_done);
@@ -5453,7 +5635,8 @@ static uint8_t *tjit_a64_ensure_folded_prologues(TJitRuntime *jrt)
         return NULL;
     if (jrt->folded_prologues[0])
         return jrt->folded_prologues[0];
-    if (!tjit_a64_ensure_direct_call_stub(jrt) || !tjit_a64_ensure_folded_shared_epilogue_stub(jrt) || !jrt->dcs_lanes[5])
+    if (!tjit_a64_ensure_direct_call_stub(jrt) ||
+        !tjit_a64_ensure_folded_shared_epilogue_stub(jrt) || !jrt->dcs_lanes[5])
         return NULL;
 
     TJitBuf buf;
@@ -5470,10 +5653,10 @@ static uint8_t *tjit_a64_ensure_folded_prologues(TJitRuntime *jrt)
         if (stk_margin < 1536 * TJIT_STACK_MARGIN_SCALE)
             stk_margin = 1536 * TJIT_STACK_MARGIN_SCALE;
 
-        bkt_lbls[bkt]       = tb_new_label(c);
-        int32_t under_lbl   = tb_new_label(c);
+        bkt_lbls[bkt] = tb_new_label(c);
+        int32_t under_lbl = tb_new_label(c);
         int32_t args_ok_lbl = tb_new_label(c);
-        int32_t v_done_lbl  = tb_new_label(c);
+        int32_t v_done_lbl = tb_new_label(c);
 
         tb_bind_label(c, bkt_lbls[bkt]);
         a64_bti_c(c);
@@ -5487,7 +5670,8 @@ static uint8_t *tjit_a64_ensure_folded_prologues(TJitRuntime *jrt)
             a64_cbnz_lbl(c, 1, A64_X13, stk_ovf_lbl);
             a64_ldr64(c, A64_X13, A64_X12, (int64_t)offsetof(QJSDebugHostHead, active_session));
             a64_cbz_lbl(c, 1, A64_X13, f_dok);
-            a64_ldrb(c, A64_X13, A64_X12, (int64_t)offsetof(QJSDebugHostHead, debug_interp_enabled));
+            a64_ldrb(c, A64_X13, A64_X12,
+                     (int64_t)offsetof(QJSDebugHostHead, debug_interp_enabled));
             a64_cbnz_lbl(c, 0, A64_X13, stk_ovf_lbl);
             tb_bind_label(c, f_dok);
         }
@@ -5505,23 +5689,23 @@ static uint8_t *tjit_a64_ensure_folded_prologues(TJitRuntime *jrt)
         a64_str32(c, A64_X12, A64_TJIT_CTX, (int64_t)offsetof(JSContext, interrupt_counter));
 
         a64_sub_ri(c, 1, A64_SP, A64_SP, fold_sz);
-        a64_stp64(c, A64_FP,  A64_LR,  A64_SP, 0);
+        a64_stp64(c, A64_FP, A64_LR, A64_SP, 0);
         a64_mov_sp(c, A64_FP, A64_SP);
         a64_stp64(c, A64_X22, A64_X23, A64_SP, 16);
         a64_stp64(c, A64_X24, A64_X25, A64_SP, 32);
         a64_str64(c, A64_X26, A64_SP, 48);
 
         a64_mov_rr(c, 1, A64_X13, A64_TJIT_ST);
-        a64_add_ri(c, 1, A64_TJIT_ST,  A64_SP, cst_off);
-        a64_add_ri(c, 1, A64_TJIT_SP,  A64_SP, stk_off);
+        a64_add_ri(c, 1, A64_TJIT_ST, A64_SP, cst_off);
+        a64_add_ri(c, 1, A64_TJIT_SP, A64_SP, stk_off);
         a64_add_ri(c, 1, A64_TJIT_LOC, A64_SP, var_off);
         a64_mov_rr(c, 1, A64_TJIT_ARG, A64_X9);
-        a64_ldr64(c, A64_TJIT_BC,    A64_X11, (int64_t)offsetof(JSFunctionBytecode, byte_code_buf));
+        a64_ldr64(c, A64_TJIT_BC, A64_X11, (int64_t)offsetof(JSFunctionBytecode, byte_code_buf));
         a64_ldr64(c, A64_TJIT_CPOOL, A64_X11, (int64_t)offsetof(JSFunctionBytecode, cpool));
         a64_mov_rr(c, 1, A64_X26, A64_X11);
 
-        a64_str32(c, A64_X1,  A64_TJIT_ST, 160);
-        a64_str32(c, A64_X2,  A64_TJIT_ST, 164);
+        a64_str32(c, A64_X1, A64_TJIT_ST, 160);
+        a64_str32(c, A64_X2, A64_TJIT_ST, 164);
         a64_stp64(c, A64_X13, A64_X5, A64_TJIT_ST, 184);
         a64_mov_sp(c, A64_X12, A64_SP);
         a64_mvn_rr(c, 1, A64_X12, A64_X12);
@@ -5564,7 +5748,8 @@ static uint8_t *tjit_a64_ensure_folded_prologues(TJitRuntime *jrt)
 
         a64_stp64(c, A64_TJIT_CTX, A64_X11, A64_TJIT_ST, (int32_t)offsetof(TJitState, ctx));
         a64_str64(c, A64_XZR, A64_TJIT_ST, (int64_t)offsetof(TJitState, sf));
-        a64_stp64(c, A64_TJIT_LOC, A64_TJIT_ARG, A64_TJIT_ST, (int32_t)offsetof(TJitState, var_buf));
+        a64_stp64(c, A64_TJIT_LOC, A64_TJIT_ARG, A64_TJIT_ST,
+                  (int32_t)offsetof(TJitState, var_buf));
         a64_stp64(c, A64_TJIT_SP, A64_XZR, A64_TJIT_ST, (int32_t)offsetof(TJitState, sp));
         a64_ldr64(c, A64_X15, A64_X10, (int64_t)offsetof(JSObject, u.func.var_refs));
         a64_stp64(c, A64_TJIT_CPOOL, A64_X15, A64_TJIT_ST, (int32_t)offsetof(TJitState, cpool));
@@ -5598,7 +5783,7 @@ static uint8_t *tjit_a64_ensure_folded_prologues(TJitRuntime *jrt)
             a64_emit_jsval_dup_inline(c, A64_X3, A64_X4, A64_X7);
             a64_stp_jsval(c, A64_X3, A64_X4, A64_X6, 0);
             a64_add_ri(c, 1, A64_X13, A64_X13, 16);
-            a64_add_ri(c, 1, A64_X6,  A64_X6,  16);
+            a64_add_ri(c, 1, A64_X6, A64_X6, 16);
             a64_subs_ri32(c, A64_X12, A64_X12, 1);
             a64_b_cond_lbl(c, A64_CC_NE, up_cp);
             a64_b_lbl(c, up_pd);
@@ -5613,7 +5798,7 @@ static uint8_t *tjit_a64_ensure_folded_prologues(TJitRuntime *jrt)
             a64_ldp_jsval(c, A64_X3, A64_X4, A64_X13, 0);
             a64_stp_jsval(c, A64_X3, A64_X4, A64_X6, 0);
             a64_add_ri(c, 1, A64_X13, A64_X13, 16);
-            a64_add_ri(c, 1, A64_X6,  A64_X6,  16);
+            a64_add_ri(c, 1, A64_X6, A64_X6, 16);
             a64_subs_ri32(c, A64_X12, A64_X12, 1);
             a64_b_cond_lbl(c, A64_CC_NE, up_bcp);
 
@@ -5672,34 +5857,34 @@ static uint8_t *tjit_a64_ensure_direct_ctor_stub(TJitRuntime *jrt)
     TJitBuf *c = &buf;
 
     const TJitBitfieldLayout *bf = tjit_bf_layout();
-    const int32_t CTOR_FRAME    = 1024;
-    const int32_t OFF_STACK     = 16;   /* 16 slots = 256B */
-    const int32_t OFF_VAR       = 272;  /* 24 slots = 384B */
-    const int32_t OFF_CST       = 752;  /* [656..751] = 96B reserved lazy JSStackFrame */
-    const int32_t OFF_ARGC      = 912;  /* OFF_CST + 160 */
-    const int32_t OFF_ARGV      = 920;  /* OFF_CST + 168 */
-    const int32_t OFF_P         = 928;  /* OFF_CST + 176 */
-    const int32_t OFF_CALLER_ST = 936;  /* OFF_CST + 184 (mandatory for tjit_lazy_init_leaf_sf) */
-    const int32_t OFF_CALLER_PC = 944;  /* OFF_CST + 192 (mandatory for tjit_lazy_init_leaf_sf) */
-    const int32_t OFF_CB        = 952;
-    const int32_t OFF_JC        = 960;
-    const int32_t OFF_THIS      = 968;
-    const int32_t OFF_CALLEE    = 976;
-    const int32_t OFF_IS_WRAP   = 984;  /* uint32_t */
-    const int32_t OFF_IS_DERIVED= 988;  /* uint32_t */
-    const int32_t OFF_CACHE     = 992;
-    const int32_t OFF_NT        = 1000;
-    const int32_t OFF_NDEC      = 1008; /* uint32_t slots in OFF_VAR to decref */
+    const int32_t CTOR_FRAME = 1024;
+    const int32_t OFF_STACK = 16;      /* 16 slots = 256B */
+    const int32_t OFF_VAR = 272;       /* 24 slots = 384B */
+    const int32_t OFF_CST = 752;       /* [656..751] = 96B reserved lazy JSStackFrame */
+    const int32_t OFF_ARGC = 912;      /* OFF_CST + 160 */
+    const int32_t OFF_ARGV = 920;      /* OFF_CST + 168 */
+    const int32_t OFF_P = 928;         /* OFF_CST + 176 */
+    const int32_t OFF_CALLER_ST = 936; /* OFF_CST + 184 (mandatory for tjit_lazy_init_leaf_sf) */
+    const int32_t OFF_CALLER_PC = 944; /* OFF_CST + 192 (mandatory for tjit_lazy_init_leaf_sf) */
+    const int32_t OFF_CB = 952;
+    const int32_t OFF_JC = 960;
+    const int32_t OFF_THIS = 968;
+    const int32_t OFF_CALLEE = 976;
+    const int32_t OFF_IS_WRAP = 984;    /* uint32_t */
+    const int32_t OFF_IS_DERIVED = 988; /* uint32_t */
+    const int32_t OFF_CACHE = 992;
+    const int32_t OFF_NT = 1000;
+    const int32_t OFF_NDEC = 1008; /* uint32_t slots in OFF_VAR to decref */
 
-    int32_t try_wrap_lbl     = tb_new_label(c);
-    int32_t common_chk_lbl   = tb_new_label(c);
-    int32_t free_var_done    = tb_new_label(c);
-    int32_t free_var_cold    = tb_new_label(c);
-    int32_t free_args_done   = tb_new_label(c);
-    int32_t free_args_cold   = tb_new_label(c);
-    int32_t exc_lbl          = tb_new_label(c);
-    int32_t alloc_exc_lbl    = tb_new_label(c);
-    int32_t slow_lbl         = tb_new_label(c);
+    int32_t try_wrap_lbl = tb_new_label(c);
+    int32_t common_chk_lbl = tb_new_label(c);
+    int32_t free_var_done = tb_new_label(c);
+    int32_t free_var_cold = tb_new_label(c);
+    int32_t free_args_done = tb_new_label(c);
+    int32_t free_args_cold = tb_new_label(c);
+    int32_t exc_lbl = tb_new_label(c);
+    int32_t alloc_exc_lbl = tb_new_label(c);
+    int32_t slow_lbl = tb_new_label(c);
 
     a64_bti_c(c);
     /* X9 = call_argv = X21 - (W1 << 4), X5 = caller_pc = X25 + W3 */
@@ -5729,7 +5914,7 @@ static uint8_t *tjit_a64_ensure_direct_ctor_stub(TJitRuntime *jrt)
     a64_ldp_jsval(c, A64_X10, A64_X12, A64_X9, -32); /* X10 = p */
     a64_cmn_ri(c, 0, A64_X12, 1);
     a64_b_cond_lbl(c, A64_CC_NE, slow_lbl);
-    a64_ldp_jsval(c, A64_X6, A64_X13, A64_X9, -16);  /* X6 = nt_obj */
+    a64_ldp_jsval(c, A64_X6, A64_X13, A64_X9, -16); /* X6 = nt_obj */
     a64_cmn_ri(c, 0, A64_X13, 1);
     a64_b_cond_lbl(c, A64_CC_NE, slow_lbl);
 
@@ -5738,8 +5923,8 @@ static uint8_t *tjit_a64_ensure_direct_ctor_stub(TJitRuntime *jrt)
     /* Fast Path A: Pooled `new Array(...)` when func_obj == new_target == Array */
     {
         int32_t not_c_ctor = tb_new_label(c);
-        int32_t na_exc     = tb_new_label(c);
-        int32_t na_miss    = tb_new_label(c);
+        int32_t na_exc = tb_new_label(c);
+        int32_t na_miss = tb_new_label(c);
         a64_cmp_rr(c, 1, A64_X6, A64_X10);
         a64_b_cond_lbl(c, A64_CC_NE, not_c_ctor);
         a64_cmp_ri(c, 0, A64_X7, JS_CLASS_C_FUNCTION);
@@ -5841,7 +6026,7 @@ static uint8_t *tjit_a64_ensure_direct_ctor_stub(TJitRuntime *jrt)
     /* Fast Path B: Zero-frame complete boilerplate constructor (cache->bp_complete == 1) */
     {
         int32_t not_bp_comp = tb_new_label(c);
-        int32_t bp_exc      = tb_new_label(c);
+        int32_t bp_exc = tb_new_label(c);
         a64_cbz_lbl(c, 1, A64_X2, not_bp_comp);
         a64_ldrb(c, A64_X12, A64_X2, (int64_t)offsetof(TJitCtorCache, bp_complete));
         a64_cmp_ri(c, 0, A64_X12, 1);
@@ -6026,7 +6211,7 @@ static uint8_t *tjit_a64_ensure_direct_ctor_stub(TJitRuntime *jrt)
     /* Allocate `this_obj` (skipped for derived constructors!) */
     {
         int32_t do_base_alloc = tb_new_label(c);
-        int32_t alloc_done    = tb_new_label(c);
+        int32_t alloc_done = tb_new_label(c);
         a64_ldrb(c, A64_X12, A64_X11, (int64_t)bf->fb_derived_off);
         a64_mov_ri32(c, A64_X13, bf->fb_derived_mask);
         a64_tst_rr(c, 0, A64_X12, A64_X13);
@@ -6039,18 +6224,19 @@ static uint8_t *tjit_a64_ensure_direct_ctor_stub(TJitRuntime *jrt)
         tb_bind_label(c, do_base_alloc);
         a64_str32(c, A64_XZR, A64_SP, OFF_IS_DERIVED);
 
-#if !defined(FORCE_GC_AT_MALLOC) && !defined(QJS_TJIT_ASAN_ACTIVE) && !defined(ENABLE_DUMPS) && !defined(QJS_DEBUGGER)
+#if !defined(FORCE_GC_AT_MALLOC) && !defined(QJS_TJIT_ASAN_ACTIVE) && !defined(ENABLE_DUMPS) &&    \
+    !defined(QJS_DEBUGGER)
         {
-            int32_t c_alloc_lbl    = tb_new_label(c);
+            int32_t c_alloc_lbl = tb_new_label(c);
             int32_t try_mono_empty = tb_new_label(c);
-            int32_t way_loop_lbl   = tb_new_label(c);
-            int32_t way_hit_lbl    = tb_new_label(c);
-            int32_t have_fsh_lbl   = tb_new_label(c);
-            int32_t pop_bkt_lbl    = tb_new_label(c);
-            int32_t try_ext_pool   = tb_new_label(c);
-            int32_t obj_popped     = tb_new_label(c);
-            int32_t p_clr_lp       = tb_new_label(c);
-            int32_t p_clr_dn       = tb_new_label(c);
+            int32_t way_loop_lbl = tb_new_label(c);
+            int32_t way_hit_lbl = tb_new_label(c);
+            int32_t have_fsh_lbl = tb_new_label(c);
+            int32_t pop_bkt_lbl = tb_new_label(c);
+            int32_t try_ext_pool = tb_new_label(c);
+            int32_t obj_popped = tb_new_label(c);
+            int32_t p_clr_lp = tb_new_label(c);
+            int32_t p_clr_dn = tb_new_label(c);
 
             a64_cbz_lbl(c, 1, A64_X2, c_alloc_lbl);
             a64_ldrb(c, A64_X12, A64_X2, (int64_t)offsetof(TJitCtorCache, bp_state));
@@ -6060,7 +6246,8 @@ static uint8_t *tjit_a64_ensure_direct_ctor_stub(TJitRuntime *jrt)
 
             {
                 int32_t vr0_ok = tb_new_label(c);
-                a64_ldrb(c, A64_X12, A64_X2, (int64_t)offsetof(TJitCtorCache, bp_has_field_init_vref));
+                a64_ldrb(c, A64_X12, A64_X2,
+                         (int64_t)offsetof(TJitCtorCache, bp_has_field_init_vref));
                 a64_cbz_lbl(c, 0, A64_X12, vr0_ok);
                 a64_ldr64(c, A64_X12, A64_X10, (int64_t)offsetof(JSObject, u.func.var_refs));
                 a64_cbz_lbl(c, 1, A64_X12, c_alloc_lbl);
@@ -6200,7 +6387,8 @@ static uint8_t *tjit_a64_ensure_direct_ctor_stub(TJitRuntime *jrt)
                 a64_ldr64(c, A64_X4, A64_X2, (int64_t)offsetof(TJitCtorCache, mono_empty_shape));
                 a64_cbz_lbl(c, 1, A64_X4, c_alloc_lbl);
                 a64_ldr64(c, A64_X3, A64_TJIT_CTX, (int64_t)offsetof(JSContext, rt));
-                a64_ldr64(c, A64_X13, A64_X3, (int64_t)offsetof(JSRuntime, malloc_state.malloc_limit));
+                a64_ldr64(c, A64_X13, A64_X3,
+                          (int64_t)offsetof(JSRuntime, malloc_state.malloc_limit));
                 a64_cbnz_lbl(c, 1, A64_X13, c_alloc_lbl);
                 a64_ldr64(c, A64_X13, A64_X3, (int64_t)offsetof(JSRuntime, property_ic_epoch));
                 a64_cbz_lbl(c, 1, A64_X13, c_alloc_lbl);
@@ -6228,15 +6416,28 @@ static uint8_t *tjit_a64_ensure_direct_ctor_stub(TJitRuntime *jrt)
                 a64_ldrh(c, A64_X13, A64_X2, (int64_t)offsetof(TJitCtorCache, init_prop_cap));
                 a64_cmp_ri(c, 0, A64_X13, 28);
                 a64_b_cond_lbl(c, A64_CC_HI, c_alloc_lbl);
-                a64_cmp_ri(c, 0, A64_X13, 2);  a64_b_cond_lbl(c, A64_CC_LS, mb0);
-                a64_cmp_ri(c, 0, A64_X13, 4);  a64_b_cond_lbl(c, A64_CC_LS, mb1);
-                a64_cmp_ri(c, 0, A64_X13, 8);  a64_b_cond_lbl(c, A64_CC_LS, mb2);
-                a64_cmp_ri(c, 0, A64_X13, 16); a64_b_cond_lbl(c, A64_CC_LS, mb3);
-                a64_mov_ri32(c, A64_X0, 4);    a64_b_lbl(c, pop_bkt_lbl);
-                tb_bind_label(c, mb0); a64_movz(c, 0, A64_X0, 0, 0); a64_b_lbl(c, pop_bkt_lbl);
-                tb_bind_label(c, mb1); a64_mov_ri32(c, A64_X0, 1);   a64_b_lbl(c, pop_bkt_lbl);
-                tb_bind_label(c, mb2); a64_mov_ri32(c, A64_X0, 2);   a64_b_lbl(c, pop_bkt_lbl);
-                tb_bind_label(c, mb3); a64_mov_ri32(c, A64_X0, 3);   a64_b_lbl(c, pop_bkt_lbl);
+                a64_cmp_ri(c, 0, A64_X13, 2);
+                a64_b_cond_lbl(c, A64_CC_LS, mb0);
+                a64_cmp_ri(c, 0, A64_X13, 4);
+                a64_b_cond_lbl(c, A64_CC_LS, mb1);
+                a64_cmp_ri(c, 0, A64_X13, 8);
+                a64_b_cond_lbl(c, A64_CC_LS, mb2);
+                a64_cmp_ri(c, 0, A64_X13, 16);
+                a64_b_cond_lbl(c, A64_CC_LS, mb3);
+                a64_mov_ri32(c, A64_X0, 4);
+                a64_b_lbl(c, pop_bkt_lbl);
+                tb_bind_label(c, mb0);
+                a64_movz(c, 0, A64_X0, 0, 0);
+                a64_b_lbl(c, pop_bkt_lbl);
+                tb_bind_label(c, mb1);
+                a64_mov_ri32(c, A64_X0, 1);
+                a64_b_lbl(c, pop_bkt_lbl);
+                tb_bind_label(c, mb2);
+                a64_mov_ri32(c, A64_X0, 2);
+                a64_b_lbl(c, pop_bkt_lbl);
+                tb_bind_label(c, mb3);
+                a64_mov_ri32(c, A64_X0, 3);
+                a64_b_lbl(c, pop_bkt_lbl);
             }
 
             tb_bind_label(c, c_alloc_lbl);
@@ -6258,11 +6459,11 @@ static uint8_t *tjit_a64_ensure_direct_ctor_stub(TJitRuntime *jrt)
     }
 
     /* Reload saved registers & root wrapper callee if needed */
-    a64_ldr64(c, A64_X1,  A64_SP, OFF_ARGC);
-    a64_ldr64(c, A64_X9,  A64_SP, OFF_ARGV);
+    a64_ldr64(c, A64_X1, A64_SP, OFF_ARGC);
+    a64_ldr64(c, A64_X9, A64_SP, OFF_ARGV);
     a64_ldr64(c, A64_X10, A64_SP, OFF_CALLEE);
     a64_ldr64(c, A64_X11, A64_SP, OFF_CB);
-    a64_ldr64(c, A64_X8,  A64_SP, OFF_JC);
+    a64_ldr64(c, A64_X8, A64_SP, OFF_JC);
     {
         int32_t no_root = tb_new_label(c);
         a64_ldr32(c, A64_X12, A64_SP, OFF_IS_WRAP);
@@ -6277,8 +6478,8 @@ static uint8_t *tjit_a64_ensure_direct_ctor_stub(TJitRuntime *jrt)
     a64_mov_ri64(c, A64_X14, JS_TAG_UNDEFINED);
     {
         int32_t c_under_init = tb_new_label(c);
-        int32_t c_no_copy    = tb_new_label(c);
-        int32_t c_ptrs_done  = tb_new_label(c);
+        int32_t c_no_copy = tb_new_label(c);
+        int32_t c_ptrs_done = tb_new_label(c);
 
         a64_ldrh(c, A64_X12, A64_X11, (int64_t)offsetof(JSFunctionBytecode, arg_count));
         a64_ldrh(c, A64_X13, A64_X11, (int64_t)offsetof(JSFunctionBytecode, var_count));
@@ -6308,9 +6509,9 @@ static uint8_t *tjit_a64_ensure_direct_ctor_stub(TJitRuntime *jrt)
         tb_bind_label(c, c_under_init);
         {
             int32_t cp_min_ok = tb_new_label(c);
-            int32_t cp_pad    = tb_new_label(c);
-            int32_t cp_lp     = tb_new_label(c);
-            int32_t pad_lp    = tb_new_label(c);
+            int32_t cp_pad = tb_new_label(c);
+            int32_t cp_lp = tb_new_label(c);
+            int32_t pad_lp = tb_new_label(c);
 
             a64_add_rr(c, 0, A64_X15, A64_X12, A64_X13); /* total = arg_count + var_count */
             a64_str32(c, A64_X15, A64_SP, OFF_NDEC);
@@ -6356,11 +6557,13 @@ static uint8_t *tjit_a64_ensure_direct_ctor_stub(TJitRuntime *jrt)
         int32_t th_obj = tb_new_label(c), th_done = tb_new_label(c);
         a64_ldr64(c, A64_X12, A64_SP, OFF_THIS);
         a64_cbnz_lbl(c, 1, A64_X12, th_obj);
-        a64_stp_jsval(c, A64_XZR, A64_X14, A64_SP, OFF_CST + (int32_t)offsetof(TJitState, this_obj));
+        a64_stp_jsval(c, A64_XZR, A64_X14, A64_SP,
+                      OFF_CST + (int32_t)offsetof(TJitState, this_obj));
         a64_b_lbl(c, th_done);
         tb_bind_label(c, th_obj);
         a64_mov_ri64(c, A64_X13, JS_TAG_OBJECT);
-        a64_stp_jsval(c, A64_X12, A64_X13, A64_SP, OFF_CST + (int32_t)offsetof(TJitState, this_obj));
+        a64_stp_jsval(c, A64_X12, A64_X13, A64_SP,
+                      OFF_CST + (int32_t)offsetof(TJitState, this_obj));
         tb_bind_label(c, th_done);
     }
     {
@@ -6369,10 +6572,12 @@ static uint8_t *tjit_a64_ensure_direct_ctor_stub(TJitRuntime *jrt)
         a64_cbnz_lbl(c, 0, A64_X12, nt_wrap);
         a64_ldr64(c, A64_X12, A64_SP, OFF_NT);
         a64_mov_ri64(c, A64_X13, JS_TAG_OBJECT);
-        a64_stp_jsval(c, A64_X12, A64_X13, A64_SP, OFF_CST + (int32_t)offsetof(TJitState, new_target));
+        a64_stp_jsval(c, A64_X12, A64_X13, A64_SP,
+                      OFF_CST + (int32_t)offsetof(TJitState, new_target));
         a64_b_lbl(c, nt_done);
         tb_bind_label(c, nt_wrap);
-        a64_stp_jsval(c, A64_XZR, A64_X14, A64_SP, OFF_CST + (int32_t)offsetof(TJitState, new_target));
+        a64_stp_jsval(c, A64_XZR, A64_X14, A64_SP,
+                      OFF_CST + (int32_t)offsetof(TJitState, new_target));
         tb_bind_label(c, nt_done);
     }
 
@@ -6415,9 +6620,9 @@ static uint8_t *tjit_a64_ensure_direct_ctor_stub(TJitRuntime *jrt)
     /* ECMAScript constructor return value resolution */
     {
         int32_t ret_derived = tb_new_label(c);
-        int32_t ret_is_obj  = tb_new_label(c);
+        int32_t ret_is_obj = tb_new_label(c);
         int32_t ret_discard = tb_new_label(c);
-        int32_t ret_done    = tb_new_label(c);
+        int32_t ret_done = tb_new_label(c);
 
         a64_ldr32(c, A64_X12, A64_SP, OFF_IS_DERIVED);
         a64_cbnz_lbl(c, 0, A64_X12, ret_derived);
@@ -6451,7 +6656,7 @@ static uint8_t *tjit_a64_ensure_direct_ctor_stub(TJitRuntime *jrt)
     {
         int32_t p_diff = tb_new_label(c), p_slow = tb_new_label(c), p_done = tb_new_label(c);
         a64_ldr64(c, A64_X10, A64_SP, OFF_P);
-        a64_ldr64(c, A64_X6,  A64_SP, OFF_NT);
+        a64_ldr64(c, A64_X6, A64_SP, OFF_NT);
         a64_cmp_rr(c, 1, A64_X10, A64_X6);
         a64_b_cond_lbl(c, A64_CC_NE, p_diff);
         a64_ldr32(c, A64_X12, A64_X10, A64_QJS_REF_COUNT_OFF);
@@ -6640,7 +6845,8 @@ static void a64_prescan_objlit_sites(const uint8_t *bc, uint32_t bc_len, const u
         if (sz <= 0 || p + (uint32_t)sz > bc_len)
             break;
         uint8_t is_acyc = 0;
-        if (op == OP_object && tjit_scan_objlit_ex(bc, bc_len, boundaries, p, &plans[cnt], &is_acyc)) {
+        if (op == OP_object &&
+            tjit_scan_objlit_ex(bc, bc_len, boundaries, p, &plans[cnt], &is_acyc)) {
             int overlap = 0;
             for (uint32_t prev = 0; prev < cnt && !overlap; prev++) {
                 for (uint32_t a = 0; a < plans[prev].count && !overlap; a++) {
@@ -6703,7 +6909,8 @@ static uint8_t *tjit_a64_ensure_objlit_alloc_stub(TJitRuntime *jrt)
         return NULL;
     if (jrt->objlit_alloc_stub)
         return jrt->objlit_alloc_stub;
-#if defined(QJS_PROPERTY_IC) && !defined(FORCE_GC_AT_MALLOC) && !defined(QJS_TJIT_ASAN_ACTIVE) && !defined(ENABLE_DUMPS) && !defined(QJS_DEBUGGER)
+#if defined(QJS_PROPERTY_IC) && !defined(FORCE_GC_AT_MALLOC) && !defined(QJS_TJIT_ASAN_ACTIVE) &&  \
+    !defined(ENABLE_DUMPS) && !defined(QJS_DEBUGGER)
     TJitBuf buf;
     tb_init(&buf);
     TJitBuf *c = &buf;
@@ -6712,7 +6919,8 @@ static uint8_t *tjit_a64_ensure_objlit_alloc_stub(TJitRuntime *jrt)
     int32_t miss_lbl = tb_new_label(c);
     int32_t b0_lbl = tb_new_label(c);
     int32_t have_bkt_lbl = tb_new_label(c), try_ext_lbl = tb_new_label(c);
-    int32_t popped_lbl = tb_new_label(c), clr_lp_lbl = tb_new_label(c), clr_dn_lbl = tb_new_label(c);
+    int32_t popped_lbl = tb_new_label(c), clr_lp_lbl = tb_new_label(c),
+            clr_dn_lbl = tb_new_label(c);
 
     JSMallocBlockHeader dh;
     memset(&dh, 0, sizeof(dh));
@@ -6795,7 +7003,8 @@ static uint8_t *tjit_a64_ensure_objlit_alloc_stub(TJitRuntime *jrt)
     a64_sub_ri(c, 0, A64_X15, A64_X15, 1);
     a64_str32(c, A64_X15, A64_X14, 0);
     a64_lsl_ri(c, 1, A64_X12, A64_X13, 14); /* bkt * 2048 * 8 */
-    a64_add_ri(c, A64_X14 != A64_X9 ? 1 : 1, A64_X14, A64_X9, (int64_t)offsetof(TJitRuntime, obj_pool));
+    a64_add_ri(c, A64_X14 != A64_X9 ? 1 : 1, A64_X14, A64_X9,
+               (int64_t)offsetof(TJitRuntime, obj_pool));
     a64_add_rr(c, 1, A64_X14, A64_X14, A64_X12);
     a64_add_ext64(c, A64_X14, A64_X14, A64_X15, 3);
     a64_ldr64(c, A64_X0, A64_X14, 0);
@@ -6875,7 +7084,8 @@ static uint8_t *tjit_a64_ensure_objlit_alloc_stub(TJitRuntime *jrt)
         a64_cbz_lbl(c, 0, A64_X12, ol_tail);
         a64_ldrb(c, A64_X12, A64_X8, (int64_t)offsetof(JSRuntime, hybrid_gc_boundary_linked));
         a64_cbz_lbl(c, 0, A64_X12, ol_tail);
-        a64_add_ri(c, 1, A64_X12, A64_X8, (int64_t)offsetof(JSRuntime, hybrid_gc_boundary.node.link));
+        a64_add_ri(c, 1, A64_X12, A64_X8,
+                   (int64_t)offsetof(JSRuntime, hybrid_gc_boundary.node.link));
         a64_b_lbl(c, ol_link);
         tb_bind_label(c, ol_tail);
         a64_add_ri(c, 1, A64_X12, A64_X8, (int64_t)offsetof(JSRuntime, gc_obj_list));
@@ -6966,11 +7176,12 @@ static JSObject *a64_fast_pop_bp_obj(JSContext *ctx, JSShape *fsh, int bkt_flags
     if (unlikely(check_dump_flag(rt, JS_DUMP_FREE)))
         return NULL;
 #endif
-    if (unlikely(!jrt || !jrt->enabled || !qjs_tjit_pools_allowed(rt) || rt->malloc_state.malloc_limit != 0))
+    if (unlikely(!jrt || !jrt->enabled || !qjs_tjit_pools_allowed(rt) ||
+                 rt->malloc_state.malloc_limit != 0))
         return NULL;
     int acyclic_old = (bkt_flags >> 3) & 1;
     int bkt = bkt_flags & 7;
-    static const uint8_t bkt_caps[5] = { 2u, 4u, 8u, 16u, 28u };
+    static const uint8_t bkt_caps[5] = {2u, 4u, 8u, 16u, 28u};
     uint32_t acap = bkt_caps[bkt];
     if (unlikely((uint32_t)fsh->prop_size > acap))
         return NULL;
@@ -7043,7 +7254,6 @@ static JSObject *a64_fast_pop_bp_obj(JSContext *ctx, JSShape *fsh, int bkt_flags
     return obj;
 }
 
-
 static uint8_t *tjit_a64_build_str_key_get_stub_common(TJitRuntime *jrt, int is_el2)
 {
     if (!jrt)
@@ -7064,14 +7274,18 @@ static uint8_t *tjit_a64_build_str_key_get_stub_common(TJitRuntime *jrt, int is_
     const int64_t ht_off4_p1 = (int64_t)(offsetof(JSShape, hash_table) >> 2) + 1;
 
     JSString ds_mask, ds_val, ds_sym, ds_gsym;
-    memset(&ds_mask, 0, sizeof(ds_mask)); ds_mask.atom_type = 3;
-    memset(&ds_val, 0, sizeof(ds_val));   ds_val.atom_type = JS_ATOM_TYPE_STRING;
-    memset(&ds_sym, 0, sizeof(ds_sym));   ds_sym.atom_type = JS_ATOM_TYPE_SYMBOL;
-    memset(&ds_gsym, 0, sizeof(ds_gsym)); ds_gsym.atom_type = JS_ATOM_TYPE_GLOBAL_SYMBOL;
+    memset(&ds_mask, 0, sizeof(ds_mask));
+    ds_mask.atom_type = 3;
+    memset(&ds_val, 0, sizeof(ds_val));
+    ds_val.atom_type = JS_ATOM_TYPE_STRING;
+    memset(&ds_sym, 0, sizeof(ds_sym));
+    ds_sym.atom_type = JS_ATOM_TYPE_SYMBOL;
+    memset(&ds_gsym, 0, sizeof(ds_gsym));
+    ds_gsym.atom_type = JS_ATOM_TYPE_GLOBAL_SYMBOL;
     uint32_t at_mask = 0, at_val = 0, sym_at_val = 0, gsym_at_val = 0;
-    memcpy(&at_mask,     (const uint8_t *)&ds_mask + 4, 4);
-    memcpy(&at_val,      (const uint8_t *)&ds_val  + 4, 4);
-    memcpy(&sym_at_val,  (const uint8_t *)&ds_sym  + 4, 4);
+    memcpy(&at_mask, (const uint8_t *)&ds_mask + 4, 4);
+    memcpy(&at_val, (const uint8_t *)&ds_val + 4, 4);
+    memcpy(&sym_at_val, (const uint8_t *)&ds_sym + 4, 4);
     memcpy(&gsym_at_val, (const uint8_t *)&ds_gsym + 4, 4);
 
     a64_bti_c(c);
@@ -7085,7 +7299,8 @@ static uint8_t *tjit_a64_build_str_key_get_stub_common(TJitRuntime *jrt, int is_
 
     {
         int32_t try_sk = tb_new_label(c);
-        int32_t drop_obj1 = tb_new_label(c), after_obj = tb_new_label(c), drop_str1 = tb_new_label(c);
+        int32_t drop_obj1 = tb_new_label(c), after_obj = tb_new_label(c),
+                drop_str1 = tb_new_label(c);
         uint8_t *rec_obj_st = tjit_a64_ensure_recycle_rc1_obj_stub(jrt);
 
         a64_ldrb(c, A64_X4, A64_X8, (int64_t)tjit_bf_layout()->obj_exotic_off);
@@ -7191,20 +7406,27 @@ static uint8_t *tjit_a64_build_str_key_get_stub_common(TJitRuntime *jrt, int is_
         {
             int32_t sl_k = tb_new_label(c), ind_k = tb_new_label(c), have_sb = tb_new_label(c);
             int32_t h_rdy = tb_new_label(c), h_lp = tb_new_label(c), h_xor = tb_new_label(c);
-            int32_t le16 = tb_new_label(c), lt8 = tb_new_label(c), lt4 = tb_new_label(c), b_ok = tb_new_label(c);
-            int32_t neg_chk = tb_new_label(c), proto_chk = tb_new_label(c), neg_emp = tb_new_label(c);
+            int32_t le16 = tb_new_label(c), lt8 = tb_new_label(c), lt4 = tb_new_label(c),
+                    b_ok = tb_new_label(c);
+            int32_t neg_chk = tb_new_label(c), proto_chk = tb_new_label(c),
+                    neg_emp = tb_new_label(c);
             JSString d_at2, d_km, d_kn, d_ks, d_ki;
-            memset(&d_at2, 0, sizeof(d_at2)); d_at2.atom_type = 2;
-            memset(&d_km,  0, sizeof(d_km));  d_km.kind = 3;
-            memset(&d_kn,  0, sizeof(d_kn));  d_kn.kind = JS_STRING_KIND_NORMAL;
-            memset(&d_ks,  0, sizeof(d_ks));  d_ks.kind = JS_STRING_KIND_SLICE;
-            memset(&d_ki,  0, sizeof(d_ki));  d_ki.kind = JS_STRING_KIND_INDIRECT;
+            memset(&d_at2, 0, sizeof(d_at2));
+            d_at2.atom_type = 2;
+            memset(&d_km, 0, sizeof(d_km));
+            d_km.kind = 3;
+            memset(&d_kn, 0, sizeof(d_kn));
+            d_kn.kind = JS_STRING_KIND_NORMAL;
+            memset(&d_ks, 0, sizeof(d_ks));
+            d_ks.kind = JS_STRING_KIND_SLICE;
+            memset(&d_ki, 0, sizeof(d_ki));
+            d_ki.kind = JS_STRING_KIND_INDIRECT;
             uint32_t at2_m = 0, km_m = 0, kn_v = 0, ks_v = 0, ki_v = 0;
             memcpy(&at2_m, (const uint8_t *)&d_at2 + 4, 4);
-            memcpy(&km_m,  (const uint8_t *)&d_km  + 4, 4);
-            memcpy(&kn_v,  (const uint8_t *)&d_kn  + 4, 4);
-            memcpy(&ks_v,  (const uint8_t *)&d_ks  + 4, 4);
-            memcpy(&ki_v,  (const uint8_t *)&d_ki  + 4, 4);
+            memcpy(&km_m, (const uint8_t *)&d_km + 4, 4);
+            memcpy(&kn_v, (const uint8_t *)&d_kn + 4, 4);
+            memcpy(&ks_v, (const uint8_t *)&d_ks + 4, 4);
+            memcpy(&ki_v, (const uint8_t *)&d_ki + 4, 4);
 
             a64_ldr32(c, A64_X2, A64_X9, 0);
             a64_cmp_ri(c, 0, A64_X2, (int32_t)TJIT_SK_INLINE_MAX);
@@ -7226,13 +7448,15 @@ static uint8_t *tjit_a64_build_str_key_get_stub_common(TJitRuntime *jrt, int is_
             a64_mov_ri32(c, A64_X6, (int32_t)ks_v);
             a64_cmp_rr(c, 0, A64_X5, A64_X6);
             a64_b_cond_lbl(c, A64_CC_NE, ind_k);
-            a64_ldr64(c, A64_X7, A64_X9, (int64_t)(sizeof(JSString) + offsetof(JSStringSlice, parent)));
+            a64_ldr64(c, A64_X7, A64_X9,
+                      (int64_t)(sizeof(JSString) + offsetof(JSStringSlice, parent)));
             a64_ldr32(c, A64_X11, A64_X7, 4);
             a64_and_rr(c, 0, A64_X11, A64_X11, A64_X4);
             a64_mov_ri32(c, A64_X6, (int32_t)kn_v);
             a64_cmp_rr(c, 0, A64_X11, A64_X6);
             a64_b_cond_lbl(c, A64_CC_NE, call_c);
-            a64_ldr32(c, A64_X11, A64_X9, (int64_t)(sizeof(JSString) + offsetof(JSStringSlice, start)));
+            a64_ldr32(c, A64_X11, A64_X9,
+                      (int64_t)(sizeof(JSString) + offsetof(JSStringSlice, start)));
             a64_add_ri(c, 1, A64_X7, A64_X7, (int64_t)sizeof(JSString));
             a64_add_rr(c, 1, A64_X7, A64_X7, A64_X11);
             a64_b_lbl(c, have_sb);
@@ -7511,9 +7735,11 @@ static uint8_t *tjit_a64_build_str_key_get_stub_common(TJitRuntime *jrt, int is_
     /* AC3: Pure-ASM AArch64 JS_TAG_SYMBOL bracket lookup (OWN + Array/Object PROTO + UNSET via 4-way mega_cache) */
     tb_bind_label(c, try_sym);
     {
-        int32_t sym_gsym_lk = tb_new_label(c), sym_at_lp = tb_new_label(c), sym_at_ok = tb_new_label(c);
+        int32_t sym_gsym_lk = tb_new_label(c), sym_at_lp = tb_new_label(c),
+                sym_at_ok = tb_new_label(c);
         int32_t sm_w1 = tb_new_label(c), sm_w2 = tb_new_label(c), sm_w3 = tb_new_label(c);
-        int32_t sm_hit = tb_new_label(c), sm_pu = tb_new_label(c), sm_cold = tb_new_label(c), sm_cold_miss = tb_new_label(c);
+        int32_t sm_hit = tb_new_label(c), sm_pu = tb_new_label(c), sm_cold = tb_new_label(c),
+                sm_cold_miss = tb_new_label(c);
         size_t exo_off = tjit_bf_layout()->obj_exotic_off;
         uint8_t exo_mask = tjit_bf_layout()->obj_exotic_mask;
 
@@ -7648,11 +7874,30 @@ static uint8_t *tjit_a64_build_str_key_get_stub_common(TJitRuntime *jrt, int is_
                 a64_mov_ri32(c, A64_X6, exo_mask);
                 a64_tst_rr(c, 0, A64_X5, A64_X6);
                 a64_b_cond_lbl(c, A64_CC_EQ, sm_exo_ok);
+                a64_tbnz_lbl(c, A64_X3, 31, miss_lbl);
                 a64_ldrh(c, A64_X5, A64_X8, (int64_t)offsetof(JSObject, class_id));
                 a64_cmp_ri(c, 0, A64_X5, JS_CLASS_ARRAY);
                 a64_b_cond_lbl(c, A64_CC_EQ, sm_exo_ok);
                 a64_sub_ri(c, 0, A64_X5, A64_X5, JS_CLASS_UINT8C_ARRAY);
                 a64_cmp_ri(c, 0, A64_X5, JS_CLASS_FLOAT64_ARRAY - JS_CLASS_UINT8C_ARRAY);
+                a64_b_cond_lbl(c, A64_CC_HI, miss_lbl);
+                a64_ldr64(c, A64_X5, A64_TJIT_CTX, (int64_t)offsetof(JSContext, rt));
+                a64_ldr32(c, A64_X6, A64_X5, (int64_t)offsetof(JSRuntime, atom_size));
+                a64_cmp_rr(c, 0, A64_X3, A64_X6);
+                a64_b_cond_lbl(c, A64_CC_HS, miss_lbl);
+                a64_ldr64(c, A64_X5, A64_X5, (int64_t)offsetof(JSRuntime, atom_array));
+                a64_add_ext64(c, A64_X5, A64_X5, A64_X3, 3);
+                a64_ldr64(c, A64_X5, A64_X5, 0);
+                a64_cbz_lbl(c, 1, A64_X5, miss_lbl);
+                a64_tbnz_lbl(c, A64_X5, 0, miss_lbl);
+                a64_ldr32(c, A64_X6, A64_X5, 0);
+                a64_cmp_ri(c, 0, A64_X6, 0);
+                a64_b_cond_lbl(c, A64_CC_LE, miss_lbl);
+                a64_ldrb(c, A64_X6, A64_X5, (int64_t)sizeof(JSString));
+                a64_cmp_ri(c, 0, A64_X6, '_');
+                a64_b_cond_lbl(c, A64_CC_EQ, sm_exo_ok);
+                a64_sub_ri(c, 0, A64_X6, A64_X6, 'a');
+                a64_cmp_ri(c, 0, A64_X6, 25);
                 a64_b_cond_lbl(c, A64_CC_HI, miss_lbl);
                 tb_bind_label(c, sm_exo_ok);
 
@@ -7733,7 +7978,8 @@ static uint8_t *tjit_a64_build_str_key_get_stub_common(TJitRuntime *jrt, int is_
         tb_free(&buf);
         return NULL;
     }
-    uint8_t *rx = tjit_arena_publish_stub(jrt, &buf, is_el2 ? "a64_get_el2_stub" : "a64_str_key_get_stub");
+    uint8_t *rx =
+        tjit_arena_publish_stub(jrt, &buf, is_el2 ? "a64_get_el2_stub" : "a64_str_key_get_stub");
     tb_free(&buf);
     if (rx) {
         if (is_el2)
@@ -7848,7 +8094,8 @@ static uint8_t *tjit_a64_ensure_fclosure_fast_stub(TJitRuntime *jrt)
         return NULL;
     if (jrt->fclosure_fast_stub)
         return jrt->fclosure_fast_stub;
-#if defined(QJS_PROPERTY_IC) && !defined(FORCE_GC_AT_MALLOC) && !defined(QJS_TJIT_ASAN_ACTIVE) && !defined(ENABLE_DUMPS) && !defined(QJS_DEBUGGER)
+#if defined(QJS_PROPERTY_IC) && !defined(FORCE_GC_AT_MALLOC) && !defined(QJS_TJIT_ASAN_ACTIVE) &&  \
+    !defined(ENABLE_DUMPS) && !defined(QJS_DEBUGGER)
     _Static_assert(sizeof(JSGCObjectHeader) == 16 && offsetof(JSObject, shape) == 24,
                    "JSObject packed flags + class_id at +16");
     _Static_assert(offsetof(JSVarRef, is_coro) == offsetof(JSVarRef, is_detached) + 3,
@@ -7899,7 +8146,8 @@ static uint8_t *tjit_a64_ensure_fclosure_fast_stub(TJitRuntime *jrt)
     a64_cbz_lbl(c, 1, A64_X5, cold_lbl);
 
     a64_ldr64(c, A64_X6, A64_TJIT_CTX, (int64_t)offsetof(JSContext, class_proto));
-    a64_ldp_jsval(c, A64_X6, A64_X7, A64_X6, (int32_t)(JS_CLASS_BYTECODE_FUNCTION * sizeof(JSValue)));
+    a64_ldp_jsval(c, A64_X6, A64_X7, A64_X6,
+                  (int32_t)(JS_CLASS_BYTECODE_FUNCTION * sizeof(JSValue)));
     a64_cmn_ri(c, 0, A64_X7, 1); /* JS_TAG_OBJECT == -1 */
     a64_b_cond_lbl(c, A64_CC_NE, cold_lbl);
 
@@ -8111,7 +8359,8 @@ static uint8_t *tjit_a64_ensure_fclosure_fast_stub(TJitRuntime *jrt)
         a64_b_cond_lbl(c, A64_CC_HI, cold_lbl);
 
         a64_sub_ri(c, 1, A64_X8, A64_TJIT_ST, (int64_t)sizeof(JSStackFrame));
-        a64_sub_ri(c, 1, A64_X9, A64_TJIT_ST, (int64_t)(sizeof(JSStackFrame) + 8 * sizeof(JSVarRef *)));
+        a64_sub_ri(c, 1, A64_X9, A64_TJIT_ST,
+                   (int64_t)(sizeof(JSStackFrame) + 8 * sizeof(JSVarRef *)));
         a64_stp64(c, A64_XZR, A64_XZR, A64_X9, 0);
         a64_stp64(c, A64_XZR, A64_XZR, A64_X9, 16);
         a64_stp64(c, A64_XZR, A64_XZR, A64_X9, 32);
@@ -8221,19 +8470,23 @@ static __maybe_unused uint8_t *tjit_a64_ensure_cmp_br_stub(TJitRuntime *jrt, int
     TJitBuf *c = &buf;
     int is_neq = (op == OP_neq || op == OP_strict_neq);
     int32_t ret_true = tb_new_label(c), ret_false = tb_new_label(c), slow_lbl = tb_new_label(c);
-    int32_t eq_true_lbl  = is_neq ? ret_false : ret_true;
-    int32_t eq_false_lbl = is_neq ? ret_true  : ret_false;
+    int32_t eq_true_lbl = is_neq ? ret_false : ret_true;
+    int32_t eq_false_lbl = is_neq ? ret_true : ret_false;
 
     JSString ds_atm, ds_atv, d_km, d_kn;
-    memset(&ds_atm, 0, sizeof(ds_atm)); ds_atm.atom_type = 3;
-    memset(&ds_atv, 0, sizeof(ds_atv)); ds_atv.atom_type = JS_ATOM_TYPE_STRING;
-    memset(&d_km,   0, sizeof(d_km));   d_km.kind = 3;
-    memset(&d_kn,   0, sizeof(d_kn));   d_kn.kind = JS_STRING_KIND_NORMAL;
+    memset(&ds_atm, 0, sizeof(ds_atm));
+    ds_atm.atom_type = 3;
+    memset(&ds_atv, 0, sizeof(ds_atv));
+    ds_atv.atom_type = JS_ATOM_TYPE_STRING;
+    memset(&d_km, 0, sizeof(d_km));
+    d_km.kind = 3;
+    memset(&d_kn, 0, sizeof(d_kn));
+    d_kn.kind = JS_STRING_KIND_NORMAL;
     uint32_t at_m = 0, at_v = 0, km_m = 0, kn_v = 0;
     memcpy(&at_m, (const uint8_t *)&ds_atm + 4, 4);
     memcpy(&at_v, (const uint8_t *)&ds_atv + 4, 4);
-    memcpy(&km_m, (const uint8_t *)&d_km   + 4, 4);
-    memcpy(&kn_v, (const uint8_t *)&d_kn   + 4, 4);
+    memcpy(&km_m, (const uint8_t *)&d_km + 4, 4);
+    memcpy(&kn_v, (const uint8_t *)&d_kn + 4, 4);
 
     a64_bti_c(c);
     if (op == OP_eq || op == OP_neq || op == OP_strict_eq || op == OP_strict_neq) {
@@ -8243,7 +8496,8 @@ static __maybe_unused uint8_t *tjit_a64_ensure_cmp_br_stub(TJitRuntime *jrt, int
         a64_b_cond_lbl(c, A64_CC_EQ, same_tag);
         if (is_strict) {
             int32_t has_ref_d = tb_new_label(c);
-            int32_t chk_b = tb_new_label(c), do_pop = tb_new_label(c), dec_b = tb_new_label(c), done_d = tb_new_label(c);
+            int32_t chk_b = tb_new_label(c), do_pop = tb_new_label(c), dec_b = tb_new_label(c),
+                    done_d = tb_new_label(c);
             a64_cmp_ri(c, 0, A64_X2, JS_TAG_FLOAT64);
             a64_b_cond_lbl(c, A64_CC_EQ, try_num);
             a64_cmp_ri(c, 0, A64_X3, JS_TAG_FLOAT64);
@@ -8353,7 +8607,8 @@ static __maybe_unused uint8_t *tjit_a64_ensure_cmp_br_stub(TJitRuntime *jrt, int
         {
             /* AG3: Hot-first same-tag dispatch: STRING -> OBJECT -> UNDEFINED/NULL -> FLOAT64 -> BOOL -> SYMBOL */
             int32_t ptr_eq_chk = tb_new_label(c), ptr_diff = tb_new_label(c);
-            int32_t chk_val = tb_new_label(c), always_eq = tb_new_label(c), cmp_w = tb_new_label(c), do_str_eq = tb_new_label(c);
+            int32_t chk_val = tb_new_label(c), always_eq = tb_new_label(c), cmp_w = tb_new_label(c),
+                    do_str_eq = tb_new_label(c);
             a64_mov_ri32(c, A64_X4, JS_TAG_STRING);
             a64_cmp_rr(c, 0, A64_X2, A64_X4);
             a64_b_cond_lbl(c, A64_CC_EQ, do_str_eq);
@@ -8413,7 +8668,8 @@ static __maybe_unused uint8_t *tjit_a64_ensure_cmp_br_stub(TJitRuntime *jrt, int
             {
 
                 int32_t s_neq = tb_new_label(c), s_eq = tb_new_label(c), s_bytes = tb_new_label(c);
-                int32_t s_lp8 = tb_new_label(c), s_lp1_chk = tb_new_label(c), s_lp1 = tb_new_label(c);
+                int32_t s_lp8 = tb_new_label(c), s_lp1_chk = tb_new_label(c),
+                        s_lp1 = tb_new_label(c);
                 a64_cmp_rr(c, 1, A64_X0, A64_X1);
                 a64_b_cond_lbl(c, A64_CC_EQ, ptr_eq_chk);
                 a64_ldr32(c, A64_X4, A64_X0, A64_QJS_REF_COUNT_OFF);
@@ -8429,7 +8685,7 @@ static __maybe_unused uint8_t *tjit_a64_ensure_cmp_br_stub(TJitRuntime *jrt, int
                 a64_ubfm(c, 0, A64_X8, A64_X8, 0, 30);
                 a64_cbnz_lbl(c, 0, A64_X8, s_neq);
 
-                a64_ldr32(c, A64_X9,  A64_X0, 4);
+                a64_ldr32(c, A64_X9, A64_X0, 4);
                 a64_ldr32(c, A64_X10, A64_X1, 4);
                 a64_mov_ri32(c, A64_X11, (int32_t)at_m);
                 a64_mov_ri32(c, A64_X12, (int32_t)at_v);
@@ -8453,16 +8709,16 @@ static __maybe_unused uint8_t *tjit_a64_ensure_cmp_br_stub(TJitRuntime *jrt, int
                 a64_b_cond_lbl(c, A64_CC_NE, slow_lbl);
 
                 a64_cbz_lbl(c, 0, A64_X6, s_eq);
-                a64_add_ri(c, 1, A64_X9,  A64_X0, (int64_t)sizeof(JSString));
+                a64_add_ri(c, 1, A64_X9, A64_X0, (int64_t)sizeof(JSString));
                 a64_add_ri(c, 1, A64_X10, A64_X1, (int64_t)sizeof(JSString));
                 tb_bind_label(c, s_lp8);
                 a64_cmp_ri(c, 0, A64_X6, 8);
                 a64_b_cond_lbl(c, A64_CC_LO, s_lp1_chk);
-                a64_ldr64(c, A64_X11, A64_X9,  0);
+                a64_ldr64(c, A64_X11, A64_X9, 0);
                 a64_ldr64(c, A64_X12, A64_X10, 0);
                 a64_cmp_rr(c, 1, A64_X11, A64_X12);
                 a64_b_cond_lbl(c, A64_CC_NE, s_neq);
-                a64_add_ri(c, 1, A64_X9,  A64_X9,  8);
+                a64_add_ri(c, 1, A64_X9, A64_X9, 8);
                 a64_add_ri(c, 1, A64_X10, A64_X10, 8);
                 a64_subs_ri32(c, A64_X6, A64_X6, 8);
                 a64_b_cond_lbl(c, A64_CC_NE, s_lp8);
@@ -8471,11 +8727,11 @@ static __maybe_unused uint8_t *tjit_a64_ensure_cmp_br_stub(TJitRuntime *jrt, int
                 tb_bind_label(c, s_lp1_chk);
                 a64_cbz_lbl(c, 0, A64_X6, s_eq);
                 tb_bind_label(c, s_lp1);
-                a64_ldrb(c, A64_X11, A64_X9,  0);
+                a64_ldrb(c, A64_X11, A64_X9, 0);
                 a64_ldrb(c, A64_X12, A64_X10, 0);
                 a64_cmp_rr(c, 0, A64_X11, A64_X12);
                 a64_b_cond_lbl(c, A64_CC_NE, s_neq);
-                a64_add_ri(c, 1, A64_X9,  A64_X9,  1);
+                a64_add_ri(c, 1, A64_X9, A64_X9, 1);
                 a64_add_ri(c, 1, A64_X10, A64_X10, 1);
                 a64_subs_ri32(c, A64_X6, A64_X6, 1);
                 a64_b_cond_lbl(c, A64_CC_NE, s_lp1);
@@ -8499,10 +8755,14 @@ static __maybe_unused uint8_t *tjit_a64_ensure_cmp_br_stub(TJitRuntime *jrt, int
         }
         tb_bind_label(c, try_num);
     } else {
-        uint8_t sbi_cc = (op == OP_lt) ? A64_CC_LT : (op == OP_lte) ? A64_CC_LE :
-                         (op == OP_gt) ? A64_CC_GT : A64_CC_GE;
-        uint8_t str_ucc = (op == OP_lt) ? A64_CC_LO : (op == OP_lte) ? A64_CC_LS :
-                          (op == OP_gt) ? A64_CC_HI : A64_CC_HS;
+        uint8_t sbi_cc = (op == OP_lt)    ? A64_CC_LT
+                         : (op == OP_lte) ? A64_CC_LE
+                         : (op == OP_gt)  ? A64_CC_GT
+                                          : A64_CC_GE;
+        uint8_t str_ucc = (op == OP_lt)    ? A64_CC_LO
+                          : (op == OP_lte) ? A64_CC_LS
+                          : (op == OP_gt)  ? A64_CC_HI
+                                           : A64_CC_HS;
         int32_t not_str_rel = tb_new_label(c), try_num_rel = tb_new_label(c);
 
         /* AG3: Pure-ASM 8-bit JS_STRING_KIND_NORMAL relational (<, <=, >, >=) comparison on AArch64 */
@@ -8513,7 +8773,8 @@ static __maybe_unused uint8_t *tjit_a64_ensure_cmp_br_stub(TJitRuntime *jrt, int
         a64_b_cond_lbl(c, A64_CC_NE, slow_lbl);
         {
             int32_t sr_diff_p = tb_new_label(c), sr_min_ok = tb_new_label(c);
-            int32_t sr_lp8 = tb_new_label(c), sr_lp1_chk = tb_new_label(c), sr_lp1 = tb_new_label(c);
+            int32_t sr_lp8 = tb_new_label(c), sr_lp1_chk = tb_new_label(c),
+                    sr_lp1 = tb_new_label(c);
             int32_t sr_tie = tb_new_label(c), sr_fin = tb_new_label(c);
             a64_cmp_rr(c, 1, A64_X0, A64_X1);
             a64_b_cond_lbl(c, A64_CC_NE, sr_diff_p);
@@ -8538,7 +8799,7 @@ static __maybe_unused uint8_t *tjit_a64_ensure_cmp_br_stub(TJitRuntime *jrt, int
             a64_orr_rr(c, 0, A64_X8, A64_X6, A64_X7);
             a64_tbnz_lbl(c, A64_X8, 31, slow_lbl);
 
-            a64_ldr32(c, A64_X9,  A64_X0, 4);
+            a64_ldr32(c, A64_X9, A64_X0, 4);
             a64_ldr32(c, A64_X10, A64_X1, 4);
             a64_mov_ri32(c, A64_X11, (int32_t)km_m);
             a64_mov_ri32(c, A64_X12, (int32_t)kn_v);
@@ -8554,17 +8815,17 @@ static __maybe_unused uint8_t *tjit_a64_ensure_cmp_br_stub(TJitRuntime *jrt, int
             a64_b_cond_lbl(c, A64_CC_HS, sr_min_ok);
             a64_mov_rr(c, 0, A64_X8, A64_X7);
             tb_bind_label(c, sr_min_ok);
-            a64_add_ri(c, 1, A64_X9,  A64_X0, (int64_t)sizeof(JSString));
+            a64_add_ri(c, 1, A64_X9, A64_X0, (int64_t)sizeof(JSString));
             a64_add_ri(c, 1, A64_X10, A64_X1, (int64_t)sizeof(JSString));
 
             tb_bind_label(c, sr_lp8);
             a64_cmp_ri(c, 0, A64_X8, 8);
             a64_b_cond_lbl(c, A64_CC_LO, sr_lp1_chk);
-            a64_ldr64(c, A64_X11, A64_X9,  0);
+            a64_ldr64(c, A64_X11, A64_X9, 0);
             a64_ldr64(c, A64_X12, A64_X10, 0);
             a64_cmp_rr(c, 1, A64_X11, A64_X12);
             a64_b_cond_lbl(c, A64_CC_NE, sr_lp1);
-            a64_add_ri(c, 1, A64_X9,  A64_X9,  8);
+            a64_add_ri(c, 1, A64_X9, A64_X9, 8);
             a64_add_ri(c, 1, A64_X10, A64_X10, 8);
             a64_subs_ri32(c, A64_X8, A64_X8, 8);
             a64_b_cond_lbl(c, A64_CC_NE, sr_lp8);
@@ -8573,11 +8834,11 @@ static __maybe_unused uint8_t *tjit_a64_ensure_cmp_br_stub(TJitRuntime *jrt, int
             tb_bind_label(c, sr_lp1_chk);
             a64_cbz_lbl(c, 0, A64_X8, sr_tie);
             tb_bind_label(c, sr_lp1);
-            a64_ldrb(c, A64_X11, A64_X9,  0);
+            a64_ldrb(c, A64_X11, A64_X9, 0);
             a64_ldrb(c, A64_X12, A64_X10, 0);
             a64_cmp_rr(c, 0, A64_X11, A64_X12);
             a64_b_cond_lbl(c, A64_CC_NE, sr_fin);
-            a64_add_ri(c, 1, A64_X9,  A64_X9,  1);
+            a64_add_ri(c, 1, A64_X9, A64_X9, 1);
             a64_add_ri(c, 1, A64_X10, A64_X10, 1);
             a64_subs_ri32(c, A64_X8, A64_X8, 1);
             a64_b_cond_lbl(c, A64_CC_NE, sr_lp1);
@@ -8609,7 +8870,8 @@ static __maybe_unused uint8_t *tjit_a64_ensure_cmp_br_stub(TJitRuntime *jrt, int
         tb_bind_label(c, try_num_rel);
     }
     {
-        int32_t l_nf = tb_new_label(c), chk_r = tb_new_label(c), r_nf = tb_new_label(c), do_fc = tb_new_label(c);
+        int32_t l_nf = tb_new_label(c), chk_r = tb_new_label(c), r_nf = tb_new_label(c),
+                do_fc = tb_new_label(c);
         a64_cbnz_lbl(c, 0, A64_X2, l_nf);
         a64_scvtf_dx32(c, A64_D0, A64_X0);
         a64_b_lbl(c, chk_r);
@@ -8631,11 +8893,12 @@ static __maybe_unused uint8_t *tjit_a64_ensure_cmp_br_stub(TJitRuntime *jrt, int
         a64_sub_ri(c, 1, A64_TJIT_SP, A64_TJIT_SP, 32);
         a64_fcmp_dd(c, A64_D0, A64_D1);
         a64_b_cond_lbl(c, A64_CC_VS, is_neq ? ret_true : ret_false);
-        uint8_t fcc = (op == OP_lt)  ? A64_CC_MI :
-                      (op == OP_lte) ? A64_CC_LS :
-                      (op == OP_gt)  ? A64_CC_GT :
-                      (op == OP_gte) ? A64_CC_GE :
-                      (op == OP_eq || op == OP_strict_eq) ? A64_CC_EQ : A64_CC_NE;
+        uint8_t fcc = (op == OP_lt)                         ? A64_CC_MI
+                      : (op == OP_lte)                      ? A64_CC_LS
+                      : (op == OP_gt)                       ? A64_CC_GT
+                      : (op == OP_gte)                      ? A64_CC_GE
+                      : (op == OP_eq || op == OP_strict_eq) ? A64_CC_EQ
+                                                            : A64_CC_NE;
         a64_b_cond_lbl(c, fcc, ret_true);
     }
     tb_bind_label(c, ret_false);

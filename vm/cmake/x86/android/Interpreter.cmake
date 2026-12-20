@@ -7,8 +7,7 @@ set(qjs_android_x86_numeric "${qjs_android_x86_native_dir}/quickjs-linux-atod.c"
 set(qjs_android_x86_virtual_arguments
     "${qjs_android_x86_native_dir}/quickjs-linux-virtual-arguments.c")
 set(qjs_android_x86_projection "${qjs_android_x86_native_dir}/quickjs-linux-compiler-projection.c")
-set(qjs_android_x86_int_expr
-    "${qjs_android_x86_native_dir}/quickjs-android-integer-expression.c")
+set(qjs_android_x86_int_expr "${qjs_android_x86_native_dir}/quickjs-android-integer-expression.c")
 set(qjs_android_x86_vm "${qjs_android_x86_native_dir}/quickjs-linux-vm.S")
 set(qjs_android_x86_bridges "${qjs_android_x86_native_dir}/quickjs-linux-bridges.S")
 set(qjs_android_x86_entry "${qjs_android_x86_native_dir}/quickjs-linux-entry.S")
@@ -47,8 +46,7 @@ endif()
 set(qjs_android_x86_global_outputs)
 set(qjs_android_x86_generation_options)
 if(QJS_INTERP_FRAME_GLOBAL_BINDING)
-    list(APPEND qjs_android_x86_global_outputs
-         "${qjs_android_x86_native_dir}/GLOBAL-BINDINGS.json"
+    list(APPEND qjs_android_x86_global_outputs "${qjs_android_x86_native_dir}/GLOBAL-BINDINGS.json"
          "${qjs_android_x86_native_dir}/GLOBAL-BINDINGS-VM.json"
          "${qjs_android_x86_native_dir}/quickjs-linux-global-bindings.h")
 else()

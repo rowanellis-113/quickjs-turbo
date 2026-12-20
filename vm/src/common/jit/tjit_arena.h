@@ -19,7 +19,8 @@
 #endif
 #endif
 
-#if defined(QJS_BASELINE_JIT) && (defined(__x86_64__) || defined(__aarch64__)) && (defined(__linux__) || defined(__ANDROID__) || defined(__APPLE__))
+#if defined(QJS_BASELINE_JIT) && (defined(__x86_64__) || defined(__aarch64__)) &&                  \
+    (defined(__linux__) || defined(__ANDROID__) || defined(__APPLE__))
 #define QJS_TJIT_ARCH_OK 1
 #define QJS_RJIT_ARCH_OK 1
 #endif
@@ -44,9 +45,8 @@ static inline size_t tjit_os_page_size(void)
     size_t psz = __atomic_load_n(&s_tjit_page_sz, __ATOMIC_RELAXED);
     if (__builtin_expect(psz == 0, 0)) {
         long sc = sysconf(_SC_PAGESIZE);
-        psz = (sc > 4096 && ((unsigned long)sc & ((unsigned long)sc - 1ul)) == 0ul)
-                  ? (size_t)sc
-                  : (size_t)4096u;
+        psz = (sc > 4096 && ((unsigned long)sc & ((unsigned long)sc - 1ul)) == 0ul) ? (size_t)sc
+                                                                                    : (size_t)4096u;
         __atomic_store_n(&s_tjit_page_sz, psz, __ATOMIC_RELAXED);
     }
     return psz;
@@ -124,7 +124,8 @@ typedef struct TJitCFuncDispSlot {
     void *c_handler;
     uint64_t flags;
 } TJitCFuncDispSlot;
-_Static_assert(sizeof(TJitCFuncDispSlot) == 32, "TJitCFuncDispSlot must be 32 bytes for shift-5 indexing");
+_Static_assert(sizeof(TJitCFuncDispSlot) == 32,
+               "TJitCFuncDispSlot must be 32 bytes for shift-5 indexing");
 
 typedef struct TJitCode {
     /* Cache Line 0 (0x00..0x3f): All call-dispatch hot fields co-located in first 53 bytes! */
@@ -517,11 +518,12 @@ typedef struct TJitRuntime {
 } TJitRuntime;
 #define TJIT_SHAPE_POOL_MAX 512u
 
-#define TJIT_CLOS_SITE_MAX_CAPS  8u
+#define TJIT_CLOS_SITE_MAX_CAPS 8u
 #define TJIT_CLOS_SITE_CHUNK_CAP 256u
 
 typedef struct TJitClosCapOp {
-    uint8_t kind;     /* 0 = outer var_refs[src_idx], 1 = sf->var_buf[src_idx], 2 = sf->arg_buf[src_idx] */
+    uint8_t
+        kind; /* 0 = outer var_refs[src_idx], 1 = sf->var_buf[src_idx], 2 = sf->arg_buf[src_idx] */
     uint8_t pad;
     uint16_t src_idx; /* var_idx in outer var_refs / var_buf / arg_buf */
     uint16_t vri;     /* precomputed outer b->vardefs[...].var_ref_idx */
@@ -559,7 +561,8 @@ static TJitChunk *tjit_arena_new_chunk_ex(TJitRuntime *jrt, size_t min_bytes, in
         return NULL;
 #ifdef TJIT_DARWIN_MAP_JIT
     /* Apple Silicon hardened runtime enforces thread-level APRR W^X on MAP_JIT regions */
-    if (!jrt->arena_res_base && jrt->chunks == NULL && jrt->tier1_chunks == NULL && jrt->max_bytes >= sz) {
+    if (!jrt->arena_res_base && jrt->chunks == NULL && jrt->tier1_chunks == NULL &&
+        jrt->max_bytes >= sz) {
         size_t rsz = (jrt->max_bytes + 16383u) & ~(size_t)16383u;
         void *res = mmap(NULL, rsz, PROT_READ | PROT_WRITE | PROT_EXEC,
                          MAP_PRIVATE | MAP_ANONYMOUS | MAP_JIT, -1, 0);
@@ -586,7 +589,8 @@ static TJitChunk *tjit_arena_new_chunk_ex(TJitRuntime *jrt, size_t min_bytes, in
         pthread_jit_write_protect_np(1);
     }
 #else
-    if (!jrt->arena_res_base && jrt->chunks == NULL && jrt->tier1_chunks == NULL && jrt->max_bytes >= sz) {
+    if (!jrt->arena_res_base && jrt->chunks == NULL && jrt->tier1_chunks == NULL &&
+        jrt->max_bytes >= sz) {
         size_t pmask = page_sz - 1u;
         size_t rsz = (jrt->max_bytes + pmask) & ~pmask;
         void *res = mmap(NULL, rsz, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
@@ -620,7 +624,7 @@ static TJitChunk *tjit_arena_new_chunk_ex(TJitRuntime *jrt, size_t min_bytes, in
             mprotect(mem, sz, PROT_NONE);
         else
 #endif
-        if (!is_sub)
+            if (!is_sub)
             munmap(mem, sz);
         return NULL;
     }

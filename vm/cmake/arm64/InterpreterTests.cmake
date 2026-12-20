@@ -3878,20 +3878,36 @@ if(NOT QJS_HAVE_EXECINFO_H)
     endforeach()
 endif()
 
-get_property(_qjs_arm_test_targets DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" PROPERTY BUILDSYSTEM_TARGETS)
+get_property(
+    _qjs_arm_test_targets
+    DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+    PROPERTY BUILDSYSTEM_TARGETS)
 foreach(_qjs_arm_tgt IN LISTS _qjs_arm_test_targets)
     if(_qjs_arm_tgt MATCHES "^(aarch64-|interpreter-aarch64-)")
-        target_compile_options(${_qjs_arm_tgt} PRIVATE -UNDEBUG -Wno-unused-variable -Wno-unused-function)
+        target_compile_options(${_qjs_arm_tgt} PRIVATE -UNDEBUG -Wno-unused-variable
+                                                       -Wno-unused-function)
     endif()
 endforeach()
 
 # Isolate Tier-0 AArch64 VM internal hit-counter / frame-arena / TLS whitebox probes from global TJIT=1 runs,
 # keeping Tier-0 VM internal probe assertions pinned to interpreter mode.
-get_property(_qjs_arm_all_tests DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" PROPERTY TESTS)
+get_property(
+    _qjs_arm_all_tests
+    DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+    PROPERTY TESTS)
 foreach(_arm_t IN LISTS _qjs_arm_all_tests)
-    if(_arm_t MATCHES "^interpreter-aarch64-(c-entry-|json-|prepared-|shared-tls-|shared-scope-|captured-entry-|class-host-|call-oom-|forward-quota-|array-copy-host-off-|sort-|arguments-constructor-on$|arguments-virtual$|varargs-apply-public-on$|literal-reserve-on$|native-string-ownership-|register-vm-)")
-        set_property(TEST ${_arm_t} APPEND PROPERTY ENVIRONMENT "QJS_BASELINE_JIT=0")
-        set_property(TEST ${_arm_t} APPEND PROPERTY LABELS "interpreter-whitebox")
+    if(_arm_t
+       MATCHES
+       "^interpreter-aarch64-(c-entry-|json-|prepared-|shared-tls-|shared-scope-|captured-entry-|class-host-|call-oom-|forward-quota-|array-copy-host-off-|sort-|arguments-constructor-on$|arguments-virtual$|varargs-apply-public-on$|literal-reserve-on$|native-string-ownership-|register-vm-)"
+    )
+        set_property(
+            TEST ${_arm_t}
+            APPEND
+            PROPERTY ENVIRONMENT "QJS_BASELINE_JIT=0")
+        set_property(
+            TEST ${_arm_t}
+            APPEND
+            PROPERTY LABELS "interpreter-whitebox")
     endif()
 endforeach()
 
@@ -3901,51 +3917,107 @@ if(QJS_BASELINE_JIT_EFFECTIVE AND QJS_ENABLE_INTERP_FRAME)
         set(_aenv "QJS_BASELINE_JIT=1;QJS_BASELINE_JIT_THRESHOLD=${_tjit_thr}")
         if(TARGET aarch64-null-proto-public)
             add_test(NAME ${_apfx}-null-proto COMMAND aarch64-null-proto-public)
-            set_tests_properties(${_apfx}-null-proto PROPERTIES ENVIRONMENT "${_aenv}"
-                                 PASS_REGULAR_EXPRESSION "LINUX_NULL_PROTO_PUBLIC_OK"
-                                 LABELS "baseline-jit" TIMEOUT 240)
+            set_tests_properties(
+                ${_apfx}-null-proto
+                PROPERTIES ENVIRONMENT
+                           "${_aenv}"
+                           PASS_REGULAR_EXPRESSION
+                           "LINUX_NULL_PROTO_PUBLIC_OK"
+                           LABELS
+                           "baseline-jit"
+                           TIMEOUT
+                           240)
         endif()
         if(TARGET aarch64-global-api)
             add_test(NAME ${_apfx}-global-bindings-api COMMAND aarch64-global-api)
-            set_tests_properties(${_apfx}-global-bindings-api PROPERTIES ENVIRONMENT "${_aenv}"
-                                 PASS_REGULAR_EXPRESSION "LINUX_GLOBAL_BINDINGS_PUBLIC_OK"
-                                 LABELS "baseline-jit" TIMEOUT 240)
+            set_tests_properties(
+                ${_apfx}-global-bindings-api
+                PROPERTIES ENVIRONMENT
+                           "${_aenv}"
+                           PASS_REGULAR_EXPRESSION
+                           "LINUX_GLOBAL_BINDINGS_PUBLIC_OK"
+                           LABELS
+                           "baseline-jit"
+                           TIMEOUT
+                           240)
         endif()
         if(TARGET aarch64-numeric-api)
             add_test(NAME ${_apfx}-numeric-api COMMAND aarch64-numeric-api)
-            set_tests_properties(${_apfx}-numeric-api PROPERTIES ENVIRONMENT "${_aenv}"
-                                 PASS_REGULAR_EXPRESSION "LINUX_NUMERIC_PUBLIC_OK"
-                                 LABELS "baseline-jit" TIMEOUT 240)
+            set_tests_properties(
+                ${_apfx}-numeric-api
+                PROPERTIES ENVIRONMENT
+                           "${_aenv}"
+                           PASS_REGULAR_EXPRESSION
+                           "LINUX_NUMERIC_PUBLIC_OK"
+                           LABELS
+                           "baseline-jit"
+                           TIMEOUT
+                           240)
         endif()
         if(TARGET aarch64-comparison-api)
             add_test(NAME ${_apfx}-comparison-api COMMAND aarch64-comparison-api)
-            set_tests_properties(${_apfx}-comparison-api PROPERTIES ENVIRONMENT "${_aenv}"
-                                 PASS_REGULAR_EXPRESSION "LINUX_COMPARISON_API_OK"
-                                 LABELS "baseline-jit" TIMEOUT 240)
+            set_tests_properties(
+                ${_apfx}-comparison-api
+                PROPERTIES ENVIRONMENT
+                           "${_aenv}"
+                           PASS_REGULAR_EXPRESSION
+                           "LINUX_COMPARISON_API_OK"
+                           LABELS
+                           "baseline-jit"
+                           TIMEOUT
+                           240)
         endif()
         if(TARGET aarch64-regexp-api)
             add_test(NAME ${_apfx}-regexp-api COMMAND aarch64-regexp-api)
-            set_tests_properties(${_apfx}-regexp-api PROPERTIES ENVIRONMENT "${_aenv}"
-                                 PASS_REGULAR_EXPRESSION "LINUX_REGEXP_API_OK"
-                                 LABELS "baseline-jit" TIMEOUT 240)
+            set_tests_properties(
+                ${_apfx}-regexp-api
+                PROPERTIES ENVIRONMENT
+                           "${_aenv}"
+                           PASS_REGULAR_EXPRESSION
+                           "LINUX_REGEXP_API_OK"
+                           LABELS
+                           "baseline-jit"
+                           TIMEOUT
+                           240)
         endif()
         if(TARGET aarch64-publication-api)
             add_test(NAME ${_apfx}-publication-api COMMAND aarch64-publication-api)
-            set_tests_properties(${_apfx}-publication-api PROPERTIES ENVIRONMENT "${_aenv}"
-                                 PASS_REGULAR_EXPRESSION "LINUX_PUBLICATION_API_OK"
-                                 LABELS "baseline-jit" TIMEOUT 240)
+            set_tests_properties(
+                ${_apfx}-publication-api
+                PROPERTIES ENVIRONMENT
+                           "${_aenv}"
+                           PASS_REGULAR_EXPRESSION
+                           "LINUX_PUBLICATION_API_OK"
+                           LABELS
+                           "baseline-jit"
+                           TIMEOUT
+                           240)
         endif()
         if(TARGET aarch64-construct-api)
             add_test(NAME ${_apfx}-construct-api COMMAND aarch64-construct-api)
-            set_tests_properties(${_apfx}-construct-api PROPERTIES ENVIRONMENT "${_aenv}"
-                                 PASS_REGULAR_EXPRESSION "LINUX_CONSTRUCT_API_OK"
-                                 LABELS "baseline-jit" TIMEOUT 240)
+            set_tests_properties(
+                ${_apfx}-construct-api
+                PROPERTIES ENVIRONMENT
+                           "${_aenv}"
+                           PASS_REGULAR_EXPRESSION
+                           "LINUX_CONSTRUCT_API_OK"
+                           LABELS
+                           "baseline-jit"
+                           TIMEOUT
+                           240)
         endif()
         if(TARGET aarch64-iterators-api)
             add_test(NAME ${_apfx}-iterators-api COMMAND aarch64-iterators-api)
-            set_tests_properties(${_apfx}-iterators-api PROPERTIES ENVIRONMENT "${_aenv}"
-                                 PASS_REGULAR_EXPRESSION "LINUX_ITERATORS_API_OK"
-                                 LABELS "baseline-jit" TIMEOUT 240)
+            set_tests_properties(
+                ${_apfx}-iterators-api
+                PROPERTIES ENVIRONMENT
+                           "${_aenv}"
+                           PASS_REGULAR_EXPRESSION
+                           "LINUX_ITERATORS_API_OK"
+                           LABELS
+                           "baseline-jit"
+                           TIMEOUT
+                           240)
         endif()
     endforeach()
 endif()

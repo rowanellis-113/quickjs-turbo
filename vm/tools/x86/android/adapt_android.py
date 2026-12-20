@@ -73,9 +73,7 @@ def adapt_c_text(
     return text
 
 
-def adapt_c_tree(
-    source: Path, output: Path
-) -> tuple[dict[str, str], list[str], dict[str, str]]:
+def adapt_c_tree(source: Path, output: Path) -> tuple[dict[str, str], list[str], dict[str, str]]:
     """Adapt generated C/headers and transitively copy+adapt included ELF .inc files."""
     inc_root = output / "android-inc"
     if inc_root.exists():
@@ -187,7 +185,9 @@ def adapt_all(source: Path, output: Path) -> dict[str, object]:
         pic_verified_jit_files=jit_verified,
         vm_receipt_sha256=sha(output / "VM.json"),
     )
-    (output / "ANDROID-ADAPT.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+    (output / "ANDROID-ADAPT.json").write_text(
+        json.dumps(record, indent=2) + "\n", encoding="utf-8"
+    )
     print(
         "ANDROID_X86_64_ADAPTED",
         len(c_hashes),

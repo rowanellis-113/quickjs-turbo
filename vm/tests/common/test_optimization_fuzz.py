@@ -165,9 +165,15 @@ def check(args, directory, summary):
         for name, command, mode_env in modes:
             entry["running"] = name
             result = run(command, directory, mode_env)
-            if "-d" in command and ("leak" in result.stderr.lower() or "leaks:" in result.stdout.lower()):
+            if "-d" in command and (
+                "leak" in result.stderr.lower() or "leaks:" in result.stdout.lower()
+            ):
                 raise RuntimeError(f"Leak detected in {name} seed {seed}:\n{result.stderr}")
-            raw_trace = result.stdout.splitlines()[0] if "-d" in command and result.stdout else result.stdout
+            raw_trace = (
+                result.stdout.splitlines()[0]
+                if "-d" in command and result.stdout
+                else result.stdout
+            )
             try:
                 actual = json.loads(raw_trace)
             except ValueError as exc:

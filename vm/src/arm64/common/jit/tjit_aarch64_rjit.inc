@@ -22,15 +22,15 @@
  *   X28 : const uint8_t *entry
  */
 
-#define A64_RJIT_FRAME_BYTES     160
-#define A64_RJIT_OFF_LOOKAHEAD    96
+#define A64_RJIT_FRAME_BYTES 160
+#define A64_RJIT_OFF_LOOKAHEAD 96
 #define A64_RJIT_OFF_SEARCH_CPTR 104
-#define A64_RJIT_OFF_TMP_SP      112
-#define A64_RJIT_OFF_TMP_BP      120
-#define A64_RJIT_OFF_TMP_SLOT2   128
-#define A64_RJIT_OFF_RESUME      136
-#define A64_RJIT_OFF_SAVED_VAL   144
-#define A64_RJIT_OFF_SAVED_IDX   152
+#define A64_RJIT_OFF_TMP_SP 112
+#define A64_RJIT_OFF_TMP_BP 120
+#define A64_RJIT_OFF_TMP_SLOT2 128
+#define A64_RJIT_OFF_RESUME 136
+#define A64_RJIT_OFF_SAVED_VAL 144
+#define A64_RJIT_OFF_SAVED_IDX 152
 
 /* Verified AArch64 NEON & bit-manipulation encodings for single-char 16B/cycle SIMD scan */
 static inline void a64_rjit_dup_v16b_w(TJitBuf *b, int vd, int wn)
@@ -45,8 +45,8 @@ static inline void a64_rjit_ldr_q0(TJitBuf *b, int vt, int xn)
 
 static inline void a64_rjit_cmeq_v16b(TJitBuf *b, int vd, int vn, int vm)
 {
-    tb_u32(b, 0x6E208C00u | (((uint32_t)vm & 31u) << 16) |
-              (((uint32_t)vn & 31u) << 5) | ((uint32_t)vd & 31u));
+    tb_u32(b, 0x6E208C00u | (((uint32_t)vm & 31u) << 16) | (((uint32_t)vn & 31u) << 5) |
+                  ((uint32_t)vd & 31u));
 }
 
 static inline void a64_rjit_shrn_v8b_4(TJitBuf *b, int vd, int vn)
@@ -71,36 +71,36 @@ static inline void a64_rjit_tst_bit0(TJitBuf *b, int wn)
 
 static inline void a64_rjit_ldr_q_uoff(TJitBuf *b, int vt, int xn, uint32_t uoff16)
 {
-    tb_u32(b, 0x3DC00000u | (((uoff16 >> 4) & 0xFFFu) << 10) |
-              (((uint32_t)xn & 31u) << 5) | ((uint32_t)vt & 31u));
+    tb_u32(b, 0x3DC00000u | (((uoff16 >> 4) & 0xFFFu) << 10) | (((uint32_t)xn & 31u) << 5) |
+                  ((uint32_t)vt & 31u));
 }
 
 /* LDUR Qt, [Xn, #simm9] (-256..255 unscaled byte offset) */
 static inline void a64_rjit_ldur_q(TJitBuf *b, int vt, int xn, int32_t simm9)
 {
-    tb_u32(b, 0x3CC00000u | (((uint32_t)simm9 & 0x1FFu) << 12) |
-              (((uint32_t)xn & 31u) << 5) | ((uint32_t)vt & 31u));
+    tb_u32(b, 0x3CC00000u | (((uint32_t)simm9 & 0x1FFu) << 12) | (((uint32_t)xn & 31u) << 5) |
+                  ((uint32_t)vt & 31u));
 }
 
 /* LDUR Wt, [Xn, #simm9] (-256..255 unscaled 32-bit load) */
 static inline void a64_rjit_ldur_w(TJitBuf *b, int wt, int xn, int32_t simm9)
 {
-    tb_u32(b, 0xB8400000u | (((uint32_t)simm9 & 0x1FFu) << 12) |
-              (((uint32_t)xn & 31u) << 5) | ((uint32_t)wt & 31u));
+    tb_u32(b, 0xB8400000u | (((uint32_t)simm9 & 0x1FFu) << 12) | (((uint32_t)xn & 31u) << 5) |
+                  ((uint32_t)wt & 31u));
 }
 
 /* LDURH Wt, [Xn, #simm9] (-256..255 unscaled 16-bit zero-extending load) */
 static inline void a64_rjit_ldurh_w(TJitBuf *b, int wt, int xn, int32_t simm9)
 {
-    tb_u32(b, 0x78400000u | (((uint32_t)simm9 & 0x1FFu) << 12) |
-              (((uint32_t)xn & 31u) << 5) | ((uint32_t)wt & 31u));
+    tb_u32(b, 0x78400000u | (((uint32_t)simm9 & 0x1FFu) << 12) | (((uint32_t)xn & 31u) << 5) |
+                  ((uint32_t)wt & 31u));
 }
 
 /* BIC Xd, Xn, Xm (Xd = Xn & ~Xm) */
 static inline void a64_rjit_bic64(TJitBuf *b, int xd, int xn, int xm)
 {
-    tb_u32(b, 0x8A200000u | (((uint32_t)xm & 31u) << 16) |
-              (((uint32_t)xn & 31u) << 5) | ((uint32_t)xd & 31u));
+    tb_u32(b, 0x8A200000u | (((uint32_t)xm & 31u) << 16) | (((uint32_t)xn & 31u) << 5) |
+                  ((uint32_t)xd & 31u));
 }
 
 /* UMOV Xd, Vn.D[1] (extract high 64-bit lane of 128-bit vector without SHRN helper) */
@@ -111,27 +111,27 @@ static inline void a64_rjit_umov_xd_hi(TJitBuf *b, int xd, int vn)
 
 static inline void a64_rjit_orr_v16b(TJitBuf *b, int vd, int vn, int vm)
 {
-    tb_u32(b, 0x4EA01C00u | (((uint32_t)vm & 31u) << 16) |
-              (((uint32_t)vn & 31u) << 5) | ((uint32_t)vd & 31u));
+    tb_u32(b, 0x4EA01C00u | (((uint32_t)vm & 31u) << 16) | (((uint32_t)vn & 31u) << 5) |
+                  ((uint32_t)vd & 31u));
 }
 
 static inline void a64_rjit_and_v16b(TJitBuf *b, int vd, int vn, int vm)
 {
-    tb_u32(b, 0x4E201C00u | (((uint32_t)vm & 31u) << 16) |
-              (((uint32_t)vn & 31u) << 5) | ((uint32_t)vd & 31u));
+    tb_u32(b, 0x4E201C00u | (((uint32_t)vm & 31u) << 16) | (((uint32_t)vn & 31u) << 5) |
+                  ((uint32_t)vd & 31u));
 }
 
 static inline void a64_rjit_tbl1_v16b(TJitBuf *b, int vd, int vn, int vm)
 {
-    tb_u32(b, 0x4E000000u | (((uint32_t)vm & 31u) << 16) |
-              (((uint32_t)vn & 31u) << 5) | ((uint32_t)vd & 31u));
+    tb_u32(b, 0x4E000000u | (((uint32_t)vm & 31u) << 16) | (((uint32_t)vn & 31u) << 5) |
+                  ((uint32_t)vd & 31u));
 }
 
 /* TBL Vd.16B, {Vn.16B, V(n+1).16B, V(n+2).16B, V(n+3).16B}, Vm.16B (64B exact lookup; index >= 64 -> 0) */
 static inline void a64_rjit_tbl4_v16b(TJitBuf *b, int vd, int vn, int vm)
 {
-    tb_u32(b, 0x4E006000u | (((uint32_t)vm & 31u) << 16) |
-              (((uint32_t)vn & 31u) << 5) | ((uint32_t)vd & 31u));
+    tb_u32(b, 0x4E006000u | (((uint32_t)vm & 31u) << 16) | (((uint32_t)vn & 31u) << 5) |
+                  ((uint32_t)vd & 31u));
 }
 
 static inline void a64_rjit_ushr_v16b_4(TJitBuf *b, int vd, int vn)
@@ -141,32 +141,32 @@ static inline void a64_rjit_ushr_v16b_4(TJitBuf *b, int vd, int vn)
 
 static inline void a64_rjit_sub_v16b(TJitBuf *b, int vd, int vn, int vm)
 {
-    tb_u32(b, 0x6E208400u | (((uint32_t)vm & 31u) << 16) |
-              (((uint32_t)vn & 31u) << 5) | ((uint32_t)vd & 31u));
+    tb_u32(b, 0x6E208400u | (((uint32_t)vm & 31u) << 16) | (((uint32_t)vn & 31u) << 5) |
+                  ((uint32_t)vd & 31u));
 }
 
 static inline void a64_rjit_cmhs_v16b(TJitBuf *b, int vd, int vn, int vm)
 {
-    tb_u32(b, 0x6E203C00u | (((uint32_t)vm & 31u) << 16) |
-              (((uint32_t)vn & 31u) << 5) | ((uint32_t)vd & 31u));
+    tb_u32(b, 0x6E203C00u | (((uint32_t)vm & 31u) << 16) | (((uint32_t)vn & 31u) << 5) |
+                  ((uint32_t)vd & 31u));
 }
 
 static inline void a64_rjit_cmtst_v16b(TJitBuf *b, int vd, int vn, int vm)
 {
-    tb_u32(b, 0x4E208C00u | (((uint32_t)vm & 31u) << 16) |
-              (((uint32_t)vn & 31u) << 5) | ((uint32_t)vd & 31u));
+    tb_u32(b, 0x4E208C00u | (((uint32_t)vm & 31u) << 16) | (((uint32_t)vn & 31u) << 5) |
+                  ((uint32_t)vd & 31u));
 }
 
 static inline void a64_rjit_ubfx_nib32(TJitBuf *b, int wd, int wn, uint32_t lsb)
 {
     tb_u32(b, 0x53000000u | ((lsb & 31u) << 16) | (((lsb + 3u) & 31u) << 10) |
-              (((uint32_t)wn & 31u) << 5) | ((uint32_t)wd & 31u));
+                  (((uint32_t)wn & 31u) << 5) | ((uint32_t)wd & 31u));
 }
 
 static inline void a64_rjit_ldrb_reg(TJitBuf *b, int wt, int xn, int xm)
 {
-    tb_u32(b, 0x38606800u | (((uint32_t)xm & 31u) << 16) |
-              (((uint32_t)xn & 31u) << 5) | ((uint32_t)wt & 31u));
+    tb_u32(b, 0x38606800u | (((uint32_t)xm & 31u) << 16) | (((uint32_t)xn & 31u) << 5) |
+                  ((uint32_t)wt & 31u));
 }
 
 static inline void a64_rjit_mvn_v16b(TJitBuf *b, int vd, int vn)
@@ -187,9 +187,12 @@ static int rjit_emit_test_bitmap8(RJitCompiler *rc, const uint64_t bm[4], int32_
     int cnt = 0, first = -1, last = -1, second = -1, contiguous = 1;
     for (int i = 0; i < 256; i++) {
         if (bm[i >> 6] & (1ULL << (i & 63))) {
-            if (first < 0) first = i;
-            else if (cnt == 1) second = i;
-            if (last >= 0 && i != last + 1) contiguous = 0;
+            if (first < 0)
+                first = i;
+            else if (cnt == 1)
+                second = i;
+            if (last >= 0 && i != last + 1)
+                contiguous = 0;
             last = i;
             cnt++;
         }
@@ -385,7 +388,8 @@ static int a64_rjit_emit_greedy_quant8(RJitCompiler *rc, const uint8_t *entry, u
     if (rjit_simd_quant_enabled())
         is_tail = rjit_is_tail_match(entry, bc_len, exit_pc);
     else
-        is_tail = (exit_pc + 3u <= bc_len && entry[exit_pc] == REOP_save_end && entry[exit_pc + 2u] == REOP_match);
+        is_tail = (exit_pc + 3u <= bc_len && entry[exit_pc] == REOP_save_end &&
+                   entry[exit_pc + 2u] == REOP_match);
 
     RJitQuantInfo8 qi;
     rjit_analyze_quant8(&qi, entry, atom_pos, lop, is_unicode, 1);
@@ -682,8 +686,8 @@ static int a64_rjit_emit_greedy_quant8(RJitCompiler *rc, const uint8_t *entry, u
 
 static int a64_rjit_emit_lazy_quant8(RJitCompiler *rc, const uint8_t *entry, uint32_t bc_len,
                                      uint32_t atom_pos, int lop, bool is_unicode,
-                                     uint32_t quant_min, uint32_t quant_max,
-                                     uint32_t exit_pc, int *out_handled)
+                                     uint32_t quant_min, uint32_t quant_max, uint32_t exit_pc,
+                                     int *out_handled)
 {
     TJitBuf *c = &rc->code;
     *out_handled = 0;
@@ -697,8 +701,8 @@ static int a64_rjit_emit_lazy_quant8(RJitCompiler *rc, const uint8_t *entry, uin
         rc->pc_labels[exit_pc] = tb_new_label(c);
 
     if (quant_min > 0u) {
-        if (!a64_rjit_emit_greedy_quant8(rc, entry, bc_len, atom_pos, lop, is_unicode,
-                                         quant_min, quant_min, exit_pc))
+        if (!a64_rjit_emit_greedy_quant8(rc, entry, bc_len, atom_pos, lop, is_unicode, quant_min,
+                                         quant_min, exit_pc))
             return 0;
     }
 
@@ -990,21 +994,17 @@ static int a64_rjit_emit_lazy_quant8(RJitCompiler *rc, const uint8_t *entry, uin
     return 1;
 }
 
-
 /* Unrolled packed 32/16/8-bit middle verifier for AArch64 8-bit anchor `ai->ch[start_i..end_i)`.
  * Clobbers only X9, X10; preserves X2, X3, X4, X12, X13, X14, X15, X21, X22. */
-static void a64_rjit_emit_verify_anchor_span8(TJitBuf *c, const RJitAnchorInfo8 *ai,
-                                              int base_reg, uint32_t start_i, uint32_t end_i,
+static void a64_rjit_emit_verify_anchor_span8(TJitBuf *c, const RJitAnchorInfo8 *ai, int base_reg,
+                                              uint32_t start_i, uint32_t end_i,
                                               int32_t mismatch_lbl)
 {
     uint32_t i = start_i;
     while (i + 4u <= end_i) {
-        uint32_t tgt32 = (uint32_t)ai->ch[i] |
-                         ((uint32_t)ai->ch[i + 1u] << 8) |
-                         ((uint32_t)ai->ch[i + 2u] << 16) |
-                         ((uint32_t)ai->ch[i + 3u] << 24);
-        uint32_t msk32 = (ai->fold20[i] ? 0x20u : 0u) |
-                         (ai->fold20[i + 1u] ? 0x2000u : 0u) |
+        uint32_t tgt32 = (uint32_t)ai->ch[i] | ((uint32_t)ai->ch[i + 1u] << 8) |
+                         ((uint32_t)ai->ch[i + 2u] << 16) | ((uint32_t)ai->ch[i + 3u] << 24);
+        uint32_t msk32 = (ai->fold20[i] ? 0x20u : 0u) | (ai->fold20[i + 1u] ? 0x2000u : 0u) |
                          (ai->fold20[i + 2u] ? 0x200000u : 0u) |
                          (ai->fold20[i + 3u] ? 0x20000000u : 0u);
         a64_rjit_ldur_w(c, A64_X9, base_reg, (int32_t)i);
@@ -1116,9 +1116,9 @@ static int a64_rjit_emit_first_last_anchor8(RJitCompiler *rc, const RJitAnchorIn
     a64_fmov_xd(c, A64_X12, A64_D3);
     tb_bind_label(c, vec_hit);
     a64_rjit_rbit64(c, A64_X9, A64_X12);
-    a64_rjit_clz64(c, A64_X9, A64_X9); /* X9 = 4 * lane_k */
-    a64_lsr_ri(c, 1, A64_X10, A64_X9, 2); /* X10 = lane_k */
-    a64_lsl_ri(c, 1, A64_X3, A64_X10, 2); /* X3 = exact 4*lane_k nibble shift */
+    a64_rjit_clz64(c, A64_X9, A64_X9);          /* X9 = 4 * lane_k */
+    a64_lsr_ri(c, 1, A64_X10, A64_X9, 2);       /* X10 = lane_k */
+    a64_lsl_ri(c, 1, A64_X3, A64_X10, 2);       /* X3 = exact 4*lane_k nibble shift */
     a64_add_rr(c, 1, A64_X2, A64_X13, A64_X10); /* X2 = cand_q */
     if (L > 2u)
         a64_rjit_emit_verify_anchor_span8(c, ai, A64_X2, 1u, span, vec_next_bit);
@@ -1189,18 +1189,14 @@ static int a64_rjit_emit_first_last_anchor8(RJitCompiler *rc, const RJitAnchorIn
     return 1;
 }
 
-
-static void a64_rjit_emit_verify_teddy_pat8(TJitBuf *c, const RJitTeddyPat8 *pat,
-                                            int base_reg, int32_t mismatch_lbl)
+static void a64_rjit_emit_verify_teddy_pat8(TJitBuf *c, const RJitTeddyPat8 *pat, int base_reg,
+                                            int32_t mismatch_lbl)
 {
     uint32_t i = 0u, end_i = pat->len;
     while (i + 4u <= end_i) {
-        uint32_t tgt32 = (uint32_t)pat->ch[i] |
-                         ((uint32_t)pat->ch[i + 1u] << 8) |
-                         ((uint32_t)pat->ch[i + 2u] << 16) |
-                         ((uint32_t)pat->ch[i + 3u] << 24);
-        uint32_t msk32 = (pat->fold20[i] ? 0x20u : 0u) |
-                         (pat->fold20[i + 1u] ? 0x2000u : 0u) |
+        uint32_t tgt32 = (uint32_t)pat->ch[i] | ((uint32_t)pat->ch[i + 1u] << 8) |
+                         ((uint32_t)pat->ch[i + 2u] << 16) | ((uint32_t)pat->ch[i + 3u] << 24);
+        uint32_t msk32 = (pat->fold20[i] ? 0x20u : 0u) | (pat->fold20[i + 1u] ? 0x2000u : 0u) |
                          (pat->fold20[i + 2u] ? 0x200000u : 0u) |
                          (pat->fold20[i + 3u] ? 0x20000000u : 0u);
         a64_rjit_ldur_w(c, A64_X9, base_reg, (int32_t)i);
@@ -1238,8 +1234,7 @@ static void a64_rjit_emit_verify_teddy_pat8(TJitBuf *c, const RJitTeddyPat8 *pat
 }
 
 static int a64_rjit_emit_teddy8(RJitCompiler *rc, const RJitTeddyInfo8 *ti,
-                                const RJitStartInfo8 *si, int has_filter,
-                                int32_t search_scan_lbl)
+                                const RJitStartInfo8 *si, int has_filter, int32_t search_scan_lbl)
 {
     TJitBuf *c = &rc->code;
     uint64_t lbm0[4], lbm1[4];
@@ -1258,8 +1253,10 @@ static int a64_rjit_emit_teddy8(RJitCompiler *rc, const RJitTeddyInfo8 *ti,
     const uint32_t D = ti->fixed_off;
     const uint32_t min_l = ti->min_len;
     const uint32_t vec_span = ti->max_len - 1u;
-    int32_t vec_loop = tb_new_label(c), vec_compute_mask = tb_new_label(c), vec_hit = tb_new_label(c);
-    int32_t scalar_tail = tb_new_label(c), scalar_loop = tb_new_label(c), scalar_next = tb_new_label(c);
+    int32_t vec_loop = tb_new_label(c), vec_compute_mask = tb_new_label(c),
+            vec_hit = tb_new_label(c);
+    int32_t scalar_tail = tb_new_label(c), scalar_loop = tb_new_label(c),
+            scalar_next = tb_new_label(c);
     int32_t verify_cand = tb_new_label(c), cand_mismatch = tb_new_label(c);
     int32_t teddy_matched = tb_new_label(c), teddy_done = tb_new_label(c);
 
@@ -1379,8 +1376,10 @@ static int a64_rjit_emit_teddy8(RJitCompiler *rc, const RJitTeddyInfo8 *ti,
             uint8_t f1 = (uint8_t)(ch | (h_or20[1] ? 0x20u : 0u));
             in0[i] = ((uint8_t)(f0 - h_lo[0]) <= h_span[0]) ? 1u : 0u;
             in1[i] = ((uint8_t)(f1 - h_lo[1]) <= h_span[1]) ? 1u : 0u;
-            wt[i] = ((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') ||
-                     ch == ' ' || ch == '_' || ch == '=' || ch == ':' || ch == '-' || ch == '/') ? 4u : 1u;
+            wt[i] = ((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == ' ' ||
+                     ch == '_' || ch == '=' || ch == ':' || ch == '-' || ch == '/')
+                        ? 4u
+                        : 1u;
         }
         for (uint32_t i = 0; i < 95u; i++) {
             uint32_t wi = wt[i];
@@ -1636,7 +1635,8 @@ static void a64_rjit_assign_zbt_slots(RJitZeroBtInfo *zbt, int is_search)
     uint32_t gpr_used = 0u, stage_cnt = 0u;
 
     zbt->uses_extra_reg0 = 0u; /* X23/X24 pair at [SP + 48] */
-    zbt->uses_extra_reg1 = (is_search || zbt->fuse_entry_mask != 0u) ? 1u : 0u; /* X25/X26 pair at [SP + 64] */
+    zbt->uses_extra_reg1 =
+        (is_search || zbt->fuse_entry_mask != 0u) ? 1u : 0u; /* X25/X26 pair at [SP + 64] */
 
     for (uint32_t idx = 0; idx < RJIT_ZERO_BT_MAX_SLOTS; idx++) {
         uint32_t bit = (1u << idx);
@@ -1730,9 +1730,8 @@ static void a64_rjit_emit_zbt_commit(RJitCompiler *rc)
         if (idx + 1u < RJIT_ZERO_BT_MAX_SLOTS && (rc->zbt.written_mask & (1u << (idx + 1u)))) {
             /* Paired 128-bit STP commit for adjacent capture slots! */
             int r0, r1;
-            if (rc->zbt.slot_reg[idx] < 0 &&
-                !(rc->zbt.fuse_entry_mask & bit0) && !(rc->zbt.fuse_tail_mask & bit0) &&
-                rc->zbt.slot_reg[idx + 1u] < 0 &&
+            if (rc->zbt.slot_reg[idx] < 0 && !(rc->zbt.fuse_entry_mask & bit0) &&
+                !(rc->zbt.fuse_tail_mask & bit0) && rc->zbt.slot_reg[idx + 1u] < 0 &&
                 !(rc->zbt.fuse_entry_mask & (1u << (idx + 1u))) &&
                 !(rc->zbt.fuse_tail_mask & (1u << (idx + 1u))) &&
                 rc->zbt.slot_sp_off[idx + 1u] == rc->zbt.slot_sp_off[idx] + 8) {
@@ -1766,12 +1765,9 @@ static void a64_rjit_emit_lit_diamond8(RJitCompiler *rc, const RJitLitDiamond8 *
         a64_b_cond_lbl(c, A64_CC_HI, next_lbl);
         uint32_t k = 0;
         while (k + 4u <= arm->len) {
-            uint32_t target = (uint32_t)arm->ch[k] |
-                              ((uint32_t)arm->ch[k + 1u] << 8) |
-                              ((uint32_t)arm->ch[k + 2u] << 16) |
-                              ((uint32_t)arm->ch[k + 3u] << 24);
-            uint32_t fmask = (arm->fold20[k] ? 0x20u : 0u) |
-                             (arm->fold20[k + 1u] ? 0x2000u : 0u) |
+            uint32_t target = (uint32_t)arm->ch[k] | ((uint32_t)arm->ch[k + 1u] << 8) |
+                              ((uint32_t)arm->ch[k + 2u] << 16) | ((uint32_t)arm->ch[k + 3u] << 24);
+            uint32_t fmask = (arm->fold20[k] ? 0x20u : 0u) | (arm->fold20[k + 1u] ? 0x2000u : 0u) |
                              (arm->fold20[k + 2u] ? 0x200000u : 0u) |
                              (arm->fold20[k + 3u] ? 0x20000000u : 0u);
             a64_ldr32(c, A64_X9, A64_X21, (int64_t)k);
@@ -1813,9 +1809,9 @@ static void a64_rjit_emit_lit_diamond8(RJitCompiler *rc, const RJitLitDiamond8 *
     }
 }
 
-static RJitEntryFn rjit_compile_8bit(const uint8_t *bc_buf, const uint8_t *entry,
-                                     uint32_t bc_len, int cap_count, bool is_unicode,
-                                     int is_search, const uint8_t *filter, const uint8_t *lookahead,
+static RJitEntryFn rjit_compile_8bit(const uint8_t *bc_buf, const uint8_t *entry, uint32_t bc_len,
+                                     int cap_count, bool is_unicode, int is_search,
+                                     const uint8_t *filter, const uint8_t *lookahead,
                                      uint8_t *out_zbt_flags)
 {
     (void)bc_buf;
@@ -1870,7 +1866,8 @@ static RJitEntryFn rjit_compile_8bit(const uint8_t *bc_buf, const uint8_t *entry
         if (op == REOP_split_goto_first || op == REOP_split_next_first ||
             op == REOP_split_guard_goto_first || op == REOP_split_guard_next_first ||
             op == REOP_loop_split_goto_first || op == REOP_loop_split_next_first ||
-            op == REOP_loop_check_adv_split_goto_first || op == REOP_loop_check_adv_split_next_first) {
+            op == REOP_loop_check_adv_split_goto_first ||
+            op == REOP_loop_check_adv_split_next_first) {
             uint32_t fall = pos + (uint32_t)sz;
             if (fall >= bc_len)
                 goto fail;
@@ -1881,13 +1878,15 @@ static RJitEntryFn rjit_compile_8bit(const uint8_t *bc_buf, const uint8_t *entry
         pos += (uint32_t)sz;
     }
 
-    rc.is_zero_bt = rjit_analyze_zero_bt8(&rc.zbt, entry, bc_len, cap_count, is_unicode, rc.is_target, 1);
+    rc.is_zero_bt =
+        rjit_analyze_zero_bt8(&rc.zbt, entry, bc_len, cap_count, is_unicode, rc.is_target, 1);
     if (rc.is_zero_bt)
         a64_rjit_assign_zbt_slots(&rc.zbt, is_search);
     const int uses_23_24 = (!rc.is_zero_bt || rc.zbt.uses_extra_reg0);
     const int uses_25_26 = (!rc.is_zero_bt || rc.zbt.uses_extra_reg1);
-    const int32_t frame_bytes = A64_RJIT_FRAME_BYTES +
-                                (rc.is_zero_bt ? (int32_t)(((rc.zbt.stack_stage_cnt + 1u) & ~1u) * 8u) : 0);
+    const int32_t frame_bytes =
+        A64_RJIT_FRAME_BYTES +
+        (rc.is_zero_bt ? (int32_t)(((rc.zbt.stack_stage_cnt + 1u) & ~1u) * 8u) : 0);
 
     TJitBuf *c = &rc.code;
     rc.ret_lbl = tb_new_label(c);
@@ -1920,7 +1919,7 @@ static RJitEntryFn rjit_compile_8bit(const uint8_t *bc_buf, const uint8_t *entry
         a64_ldr64(c, A64_X25, A64_X19, (int64_t)offsetof(REExecContext, stack_buf));
         a64_mov_rr(c, 1, A64_X23, A64_X25); /* sp */
         a64_mov_rr(c, 1, A64_X24, A64_X25); /* bp */
-        a64_ldr64(c, A64_X9,  A64_X19, (int64_t)offsetof(REExecContext, stack_size));
+        a64_ldr64(c, A64_X9, A64_X19, (int64_t)offsetof(REExecContext, stack_size));
         a64_add_ext64(c, A64_X26, A64_X25, A64_X9, 3); /* stack_end */
     }
     a64_ldr64(c, A64_X27, A64_X19, (int64_t)offsetof(REExecContext, cbuf));
@@ -1936,16 +1935,19 @@ static RJitEntryFn rjit_compile_8bit(const uint8_t *bc_buf, const uint8_t *entry
         rjit_extract_start_info8(&si, entry, bc_len, filter, is_unicode);
         rjit_extract_anchor8(&ai, entry, bc_len, is_unicode);
         rjit_extract_teddy8(&ti, entry, bc_len, is_unicode, 1);
-        const int use_teddy = ti.ok && (!ai.ok || (ai.min_off < ai.max_off && ti.min_len >= ai.len));
+        const int use_teddy =
+            ti.ok && (!ai.ok || (ai.min_off < ai.max_off && ti.min_len >= ai.len));
         const int use_anchor = (ai.ok && !use_teddy) || use_teddy;
         search_mandatory = si.mandatory;
         int is_win_la = (lookahead != NULL && (lookahead[1] & RE_SEARCH_LOOKAHEAD_WINDOW) != 0);
         uint32_t la_cnt_h = (!is_win_la && lookahead) ? RE_SEARCH_LOOKAHEAD_COUNT(lookahead) : 0u;
-        uint32_t la_step_h = (!is_win_la && lookahead) ? (uint32_t)(lookahead[3] - lookahead[2] + 1u) : 0u;
-        int simd_ready = search_mandatory &&
-                         (si.cnt == 0 || si.single_ch >= 0 || si.pair_ci_ch >= 0 ||
-                          si.simd_range_cnt > 0 || si.nibble_ok);
-        int use_simd_over_la = (!use_anchor && !is_win_la && lookahead != NULL && simd_ready && la_step_h <= 4u);
+        uint32_t la_step_h =
+            (!is_win_la && lookahead) ? (uint32_t)(lookahead[3] - lookahead[2] + 1u) : 0u;
+        int simd_ready =
+            search_mandatory && (si.cnt == 0 || si.single_ch >= 0 || si.pair_ci_ch >= 0 ||
+                                 si.simd_range_cnt > 0 || si.nibble_ok);
+        int use_simd_over_la =
+            (!use_anchor && !is_win_la && lookahead != NULL && simd_ready && la_step_h <= 4u);
         int has_lookahead = (!use_anchor && lookahead != NULL && !use_simd_over_la);
         tb_bind_label(c, search_scan_lbl);
         if (use_teddy) {
@@ -1974,7 +1976,8 @@ static RJitEntryFn rjit_compile_8bit(const uint8_t *bc_buf, const uint8_t *entry
                 goto fail;
             for (uint32_t pi = 0; pi < count; pi++) {
                 uint64_t pbm[4];
-                rjit_expand_search_map8(pbm, lookahead + RE_SEARCH_LOOKAHEAD_BASE + pi * RE_SEARCH_LOOKAHEAD_MAP_BYTES);
+                rjit_expand_search_map8(pbm, lookahead + RE_SEARCH_LOOKAHEAD_BASE +
+                                                 pi * RE_SEARCH_LOOKAHEAD_MAP_BYTES);
                 a64_ldrb(c, A64_X9, A64_X21, (int64_t)pi);
                 if (!rjit_emit_test_bitmap8(&rc, pbm, la_adv1))
                     goto fail;
@@ -2093,8 +2096,8 @@ static RJitEntryFn rjit_compile_8bit(const uint8_t *bc_buf, const uint8_t *entry
              *   SUB.16B(V, lo) + CMHS.16B(hi - lo, V - lo) -> 0xFF on hit! */
             int32_t vec_loop = tb_new_label(c), scalar_tail = tb_new_label(c);
             int32_t vec_hit = tb_new_label(c), scan_hit = tb_new_label(c);
-            const int need_fold = (si.simd_fold20[0] != 0) ||
-                                  (si.simd_range_cnt == 2 && si.simd_fold20[1] != 0);
+            const int need_fold =
+                (si.simd_fold20[0] != 0) || (si.simd_range_cnt == 2 && si.simd_fold20[1] != 0);
 
             a64_add_ri(c, 1, A64_X9, A64_X21, 16);
             a64_cmp_rr(c, 1, A64_X9, A64_X22);
@@ -2172,8 +2175,10 @@ static RJitEntryFn rjit_compile_8bit(const uint8_t *bc_buf, const uint8_t *entry
             int32_t lut_lbl = rjit_intern_bitmap(&rc, nbm);
             if (lut_lbl < 0)
                 goto fail;
-            int32_t vec_loop = tb_new_label(c), vec_next = tb_new_label(c), scalar_tail = tb_new_label(c);
-            int32_t tail_loop = tb_new_label(c), vec_hit = tb_new_label(c), scan_hit = tb_new_label(c);
+            int32_t vec_loop = tb_new_label(c), vec_next = tb_new_label(c),
+                    scalar_tail = tb_new_label(c);
+            int32_t tail_loop = tb_new_label(c), vec_hit = tb_new_label(c),
+                    scan_hit = tb_new_label(c);
 
             a64_adr_lbl(c, A64_X12, lut_lbl);
             a64_add_ri(c, 1, A64_X9, A64_X21, 16);
@@ -2183,12 +2188,12 @@ static RJitEntryFn rjit_compile_8bit(const uint8_t *bc_buf, const uint8_t *entry
             a64_rjit_ldr_q0(c, A64_D0, A64_X12);         /* V0.16B = lut_lo */
             a64_rjit_ldr_q_uoff(c, A64_D1, A64_X12, 16); /* V1.16B = lut_hi */
             a64_mov_ri32(c, A64_X9, 0x0F);
-            a64_rjit_dup_v16b_w(c, A64_D3, A64_X9);      /* V3.16B = 16x 0x0F */
+            a64_rjit_dup_v16b_w(c, A64_D3, A64_X9); /* V3.16B = 16x 0x0F */
             if (si.hull_ok) {
                 a64_mov_ri32(c, A64_X9, si.hull_lo);
-                a64_rjit_dup_v16b_w(c, 16, A64_X9);      /* V16.16B = hull_lo (volatile scratch) */
+                a64_rjit_dup_v16b_w(c, 16, A64_X9); /* V16.16B = hull_lo (volatile scratch) */
                 a64_mov_ri32(c, A64_X9, si.hull_span);
-                a64_rjit_dup_v16b_w(c, 17, A64_X9);      /* V17.16B = hull_span (volatile scratch) */
+                a64_rjit_dup_v16b_w(c, 17, A64_X9); /* V17.16B = hull_span (volatile scratch) */
                 if (si.hull_and7f) {
                     a64_mov_ri32(c, A64_X9, 0x7F);
                     a64_rjit_dup_v16b_w(c, 18, A64_X9);
@@ -2307,7 +2312,8 @@ static RJitEntryFn rjit_compile_8bit(const uint8_t *bc_buf, const uint8_t *entry
             a64_b_cond_lbl(c, A64_CC_HI, rc.ret_0_lbl);
             for (uint32_t pi = 1u; pi < la_cnt_h; pi++) {
                 uint64_t pbm[4];
-                rjit_expand_search_map8(pbm, lookahead + RE_SEARCH_LOOKAHEAD_BASE + pi * RE_SEARCH_LOOKAHEAD_MAP_BYTES);
+                rjit_expand_search_map8(pbm, lookahead + RE_SEARCH_LOOKAHEAD_BASE +
+                                                 pi * RE_SEARCH_LOOKAHEAD_MAP_BYTES);
                 a64_ldrb(c, A64_X9, A64_X21, (int64_t)pi);
                 if (!rjit_emit_test_bitmap8(&rc, pbm, la_miss))
                     goto fail;
@@ -2349,9 +2355,11 @@ static RJitEntryFn rjit_compile_8bit(const uint8_t *bc_buf, const uint8_t *entry
             lit[0] = (uint8_t)ch0;
             uint32_t lit_len = 1;
             uint32_t scan = pos + 3;
-            while (lit_len < 4 && scan + 3 <= bc_len && !rc.is_target[scan] && entry[scan] == REOP_char) {
+            while (lit_len < 4 && scan + 3 <= bc_len && !rc.is_target[scan] &&
+                   entry[scan] == REOP_char) {
                 uint32_t chn = get_u16(entry + scan + 1);
-                if (chn >= 256) break;
+                if (chn >= 256)
+                    break;
                 lit[lit_len++] = (uint8_t)chn;
                 scan += 3;
             }
@@ -2411,7 +2419,8 @@ static RJitEntryFn rjit_compile_8bit(const uint8_t *bc_buf, const uint8_t *entry
                 a64_b_cond_lbl(c, A64_CC_HI, rc.no_match_lbl);
                 for (uint32_t pi = 0; pi < count; pi++) {
                     uint64_t pbm[4];
-                    rjit_expand_search_map8(pbm, slm + RE_SEARCH_LOOKAHEAD_BASE + pi * RE_SEARCH_LOOKAHEAD_MAP_BYTES);
+                    rjit_expand_search_map8(pbm, slm + RE_SEARCH_LOOKAHEAD_BASE +
+                                                     pi * RE_SEARCH_LOOKAHEAD_MAP_BYTES);
                     a64_ldrb(c, A64_X9, A64_X21, (int64_t)pi);
                     if (!rjit_emit_test_bitmap8(&rc, pbm, rc.no_match_lbl))
                         goto fail;
@@ -2512,9 +2521,11 @@ static RJitEntryFn rjit_compile_8bit(const uint8_t *bc_buf, const uint8_t *entry
             if (rc.word_bm_lbl < 0) {
                 uint64_t wbm[4] = {0, 0, 0, 0};
                 for (uint32_t ch = 0; ch < 256; ch++)
-                    if (lre_is_word_byte(ch)) wbm[ch >> 6] |= (1ULL << (ch & 63));
+                    if (lre_is_word_byte(ch))
+                        wbm[ch >> 6] |= (1ULL << (ch & 63));
                 rc.word_bm_lbl = rjit_intern_bitmap(&rc, wbm);
-                if (rc.word_bm_lbl < 0) goto fail;
+                if (rc.word_bm_lbl < 0)
+                    goto fail;
             }
             int32_t prev_done = tb_new_label(c), cur_done = tb_new_label(c);
             a64_movz(c, 0, A64_X13, 0, 0);
@@ -2565,27 +2576,27 @@ static RJitEntryFn rjit_compile_8bit(const uint8_t *bc_buf, const uint8_t *entry
             uint32_t fall = pos + (uint32_t)sz;
             /* 16B/Cycle NEON 16B Single-Atom Greedy Quantifier (X+, X*, and X{0,n}) */
             uint32_t q_atom_pc = 0, q_exit_pc = 0, q_min = 0, q_max = 0;
-            if (rjit_match_greedy_quant_bc(entry, bc_len, pos, op, tgt, fall,
-                                           &q_atom_pc, &q_exit_pc, &q_min, &q_max)) {
-                if (!a64_rjit_emit_greedy_quant8(&rc, entry, bc_len, q_atom_pc,
-                                                 entry[q_atom_pc], is_unicode, q_min, q_max, q_exit_pc))
+            if (rjit_match_greedy_quant_bc(entry, bc_len, pos, op, tgt, fall, &q_atom_pc,
+                                           &q_exit_pc, &q_min, &q_max)) {
+                if (!a64_rjit_emit_greedy_quant8(&rc, entry, bc_len, q_atom_pc, entry[q_atom_pc],
+                                                 is_unicode, q_min, q_max, q_exit_pc))
                     goto fail;
                 pos = q_exit_pc;
                 continue;
             }
-            if (rjit_match_lazy_quant_bc(entry, bc_len, pos, op, tgt, fall,
-                                         &q_atom_pc, &q_exit_pc, &q_min, &q_max)) {
+            if (rjit_match_lazy_quant_bc(entry, bc_len, pos, op, tgt, fall, &q_atom_pc, &q_exit_pc,
+                                         &q_min, &q_max)) {
                 int lq_handled = 0;
-                if (!a64_rjit_emit_lazy_quant8(&rc, entry, bc_len, q_atom_pc,
-                                               entry[q_atom_pc], is_unicode, q_min, q_max,
-                                               q_exit_pc, &lq_handled))
+                if (!a64_rjit_emit_lazy_quant8(&rc, entry, bc_len, q_atom_pc, entry[q_atom_pc],
+                                               is_unicode, q_min, q_max, q_exit_pc, &lq_handled))
                     goto fail;
                 if (lq_handled) {
                     pos = q_exit_pc;
                     continue;
                 }
             }
-            if (rjit_match_auto_poss_opt8(entry, bc_len, pos, op, tgt, fall, is_unicode, &q_atom_pc, &q_exit_pc)) {
+            if (rjit_match_auto_poss_opt8(entry, bc_len, pos, op, tgt, fall, is_unicode, &q_atom_pc,
+                                          &q_exit_pc)) {
                 int32_t skip_opt = tb_new_label(c);
                 a64_cmp_rr(c, 1, A64_X21, A64_X22);
                 a64_b_cond_lbl(c, A64_CC_HS, skip_opt);
@@ -2623,12 +2634,14 @@ static RJitEntryFn rjit_compile_8bit(const uint8_t *bc_buf, const uint8_t *entry
                         a64_ldrb(c, A64_X9, A64_X21, 0);
                         a64_cmp_ri(c, 0, A64_X9, (int32_t)pch);
                         a64_b_cond_lbl(c, A64_CC_EQ, do_split);
-                        a64_b_lbl(c, (op == REOP_split_next_first) ? rc.pc_labels[tgt] : rc.pc_labels[fall]);
+                        a64_b_lbl(c, (op == REOP_split_next_first) ? rc.pc_labels[tgt]
+                                                                   : rc.pc_labels[fall]);
                         tb_bind_label(c, do_split);
                     }
                 }
             }
-            int32_t retry_lbl = (op == REOP_split_goto_first) ? rc.pc_labels[fall] : rc.pc_labels[tgt];
+            int32_t retry_lbl =
+                (op == REOP_split_goto_first) ? rc.pc_labels[fall] : rc.pc_labels[tgt];
             rjit_emit_push_split(&rc, retry_lbl);
             if (op == REOP_split_goto_first)
                 a64_b_lbl(c, rc.pc_labels[tgt]);
@@ -2640,27 +2653,27 @@ static RJitEntryFn rjit_compile_8bit(const uint8_t *bc_buf, const uint8_t *entry
             int32_t tgt = rjit_branch_target(entry, pos, op);
             uint32_t fall = pos + (uint32_t)sz;
             uint32_t q_atom_pc = 0, q_exit_pc = 0, q_min = 0, q_max = 0;
-            if (rjit_match_greedy_quant_bc(entry, bc_len, pos, op, tgt, fall,
-                                           &q_atom_pc, &q_exit_pc, &q_min, &q_max)) {
-                if (!a64_rjit_emit_greedy_quant8(&rc, entry, bc_len, q_atom_pc,
-                                                 entry[q_atom_pc], is_unicode, q_min, q_max, q_exit_pc))
+            if (rjit_match_greedy_quant_bc(entry, bc_len, pos, op, tgt, fall, &q_atom_pc,
+                                           &q_exit_pc, &q_min, &q_max)) {
+                if (!a64_rjit_emit_greedy_quant8(&rc, entry, bc_len, q_atom_pc, entry[q_atom_pc],
+                                                 is_unicode, q_min, q_max, q_exit_pc))
                     goto fail;
                 pos = q_exit_pc;
                 continue;
             }
-            if (rjit_match_lazy_quant_bc(entry, bc_len, pos, op, tgt, fall,
-                                         &q_atom_pc, &q_exit_pc, &q_min, &q_max)) {
+            if (rjit_match_lazy_quant_bc(entry, bc_len, pos, op, tgt, fall, &q_atom_pc, &q_exit_pc,
+                                         &q_min, &q_max)) {
                 int lq_handled = 0;
-                if (!a64_rjit_emit_lazy_quant8(&rc, entry, bc_len, q_atom_pc,
-                                               entry[q_atom_pc], is_unicode, q_min, q_max,
-                                               q_exit_pc, &lq_handled))
+                if (!a64_rjit_emit_lazy_quant8(&rc, entry, bc_len, q_atom_pc, entry[q_atom_pc],
+                                               is_unicode, q_min, q_max, q_exit_pc, &lq_handled))
                     goto fail;
                 if (lq_handled) {
                     pos = q_exit_pc;
                     continue;
                 }
             }
-            if (rjit_match_auto_poss_opt8(entry, bc_len, pos, op, tgt, fall, is_unicode, &q_atom_pc, &q_exit_pc)) {
+            if (rjit_match_auto_poss_opt8(entry, bc_len, pos, op, tgt, fall, is_unicode, &q_atom_pc,
+                                          &q_exit_pc)) {
                 int32_t skip_opt = tb_new_label(c);
                 a64_cmp_rr(c, 1, A64_X21, A64_X22);
                 a64_b_cond_lbl(c, A64_CC_HS, skip_opt);
@@ -2735,18 +2748,19 @@ static RJitEntryFn rjit_compile_8bit(const uint8_t *bc_buf, const uint8_t *entry
 
         case REOP_set_i32: {
             uint32_t q_atom_pc = 0, q_exit_pc = 0, q_min = 0, q_max = 0;
-            if (rjit_match_bounded_set_bc(entry, bc_len, pos, &q_atom_pc, &q_exit_pc, &q_min, &q_max)) {
-                if (!a64_rjit_emit_greedy_quant8(&rc, entry, bc_len, q_atom_pc,
-                                                 entry[q_atom_pc], is_unicode, q_min, q_max, q_exit_pc))
+            if (rjit_match_bounded_set_bc(entry, bc_len, pos, &q_atom_pc, &q_exit_pc, &q_min,
+                                          &q_max)) {
+                if (!a64_rjit_emit_greedy_quant8(&rc, entry, bc_len, q_atom_pc, entry[q_atom_pc],
+                                                 is_unicode, q_min, q_max, q_exit_pc))
                     goto fail;
                 pos = q_exit_pc;
                 continue;
             }
-            if (rjit_match_lazy_set_bc(entry, bc_len, pos, &q_atom_pc, &q_exit_pc, &q_min, &q_max)) {
+            if (rjit_match_lazy_set_bc(entry, bc_len, pos, &q_atom_pc, &q_exit_pc, &q_min,
+                                       &q_max)) {
                 int lq_handled = 0;
-                if (!a64_rjit_emit_lazy_quant8(&rc, entry, bc_len, q_atom_pc,
-                                               entry[q_atom_pc], is_unicode, q_min, q_max,
-                                               q_exit_pc, &lq_handled))
+                if (!a64_rjit_emit_lazy_quant8(&rc, entry, bc_len, q_atom_pc, entry[q_atom_pc],
+                                               is_unicode, q_min, q_max, q_exit_pc, &lq_handled))
                     goto fail;
                 if (lq_handled) {
                     pos = q_exit_pc;
@@ -2787,8 +2801,10 @@ static RJitEntryFn rjit_compile_8bit(const uint8_t *bc_buf, const uint8_t *entry
             uint32_t limit = get_u32(entry + pos + 2);
             int32_t tgt = rjit_branch_target(entry, pos, op);
             uint32_t fall = pos + (uint32_t)sz;
-            int is_chk = (op == REOP_loop_check_adv_split_goto_first || op == REOP_loop_check_adv_split_next_first);
-            int is_next = (op == REOP_loop_split_next_first || op == REOP_loop_check_adv_split_next_first);
+            int is_chk = (op == REOP_loop_check_adv_split_goto_first ||
+                          op == REOP_loop_check_adv_split_next_first);
+            int is_next =
+                (op == REOP_loop_split_next_first || op == REOP_loop_check_adv_split_next_first);
             int32_t le_limit = tb_new_label(c), done_lbl = tb_new_label(c);
 
             a64_ldr64(c, A64_X13, A64_X20, (int64_t)(idx * 8u));
@@ -2838,7 +2854,8 @@ static RJitEntryFn rjit_compile_8bit(const uint8_t *bc_buf, const uint8_t *entry
                 break;
             }
             int32_t tgt = rjit_branch_target(entry, pos, op);
-            uint64_t type = (op == REOP_lookahead) ? RE_EXEC_STATE_LOOKAHEAD : RE_EXEC_STATE_NEGATIVE_LOOKAHEAD;
+            uint64_t type =
+                (op == REOP_lookahead) ? RE_EXEC_STATE_LOOKAHEAD : RE_EXEC_STATE_NEGATIVE_LOOKAHEAD;
             rjit_emit_check_stack(&rc, 3);
             a64_adr_lbl(c, A64_X9, rc.pc_labels[tgt]);
             a64_stp64(c, A64_X9, A64_X21, A64_X23, 0);
@@ -2979,75 +2996,75 @@ static RJitEntryFn rjit_compile_8bit(const uint8_t *bc_buf, const uint8_t *entry
     a64_br(c, A64_X15);
 
     if (!rc.is_zero_bt) {
-    /* Shared Stack Realloc Cold Stub (input: W14 = need_elems, X15 = native resume target) */
-    tb_bind_label(c, rc.grow_stack_lbl);
-    a64_str64(c, A64_X15, A64_SP, A64_RJIT_OFF_RESUME);
-    a64_stp64(c, A64_X23, A64_X24, A64_SP, A64_RJIT_OFF_TMP_SP);
-    a64_mov_rr(c, 1, A64_X0, A64_X19);
-    a64_mov_sp(c, A64_X1, A64_SP);
-    a64_add_ri(c, 1, A64_X1, A64_X1, A64_RJIT_OFF_TMP_SP);
-    a64_add_ri(c, 1, A64_X2, A64_X1, 8);
-    a64_uxtw(c, A64_X3, A64_X14);
-    a64_call_abs(c, (uint64_t)(uintptr_t)rjit_grow_stack);
-    a64_cbnz_lbl(c, 1, A64_X0, rc.ret_lbl);
-    a64_ldp64(c, A64_X23, A64_X24, A64_SP, A64_RJIT_OFF_TMP_SP);
-    a64_ldr64(c, A64_X25, A64_X19, (int64_t)offsetof(REExecContext, stack_buf));
-    a64_ldr64(c, A64_X9,  A64_X19, (int64_t)offsetof(REExecContext, stack_size));
-    a64_add_ext64(c, A64_X26, A64_X25, A64_X9, 3);
-    a64_ldr64(c, A64_X15, A64_SP, A64_RJIT_OFF_RESUME);
-    a64_br(c, A64_X15);
-
-    /* Shared SAVE_CAPTURE_CHECK Subroutine (X13 = new_val, W14 = idx, X15 = resume target) */
-    tb_bind_label(c, rc.save_cap_check_lbl);
-    {
-        int32_t scan_loop = tb_new_label(c), do_push = tb_new_label(c);
-        int32_t push_ok = tb_new_label(c), write_val = tb_new_label(c);
-        a64_mov_rr(c, 1, A64_X10, A64_X23);
-        tb_bind_label(c, scan_loop);
-        a64_cmp_rr(c, 1, A64_X10, A64_X24);
-        a64_b_cond_lbl(c, A64_CC_LS, do_push);
-        a64_sub_ri(c, 1, A64_X10, A64_X10, 16);
-        a64_ldr32(c, A64_X9, A64_X10, 0);
-        a64_cmp_rr(c, 0, A64_X9, A64_X14);
-        a64_b_cond_lbl(c, A64_CC_EQ, write_val);
-        a64_b_lbl(c, scan_loop);
-
-        tb_bind_label(c, do_push);
-        a64_add_ri(c, 1, A64_X9, A64_X23, 16);
-        a64_cmp_rr(c, 1, A64_X9, A64_X26);
-        a64_b_cond_lbl(c, A64_CC_LS, push_ok);
-
-        /* Spill X13 (new_val), X14 (idx), X15 (resume) across rjit_grow_stack */
+        /* Shared Stack Realloc Cold Stub (input: W14 = need_elems, X15 = native resume target) */
+        tb_bind_label(c, rc.grow_stack_lbl);
         a64_str64(c, A64_X15, A64_SP, A64_RJIT_OFF_RESUME);
-        a64_stp64(c, A64_X13, A64_X14, A64_SP, A64_RJIT_OFF_SAVED_VAL);
         a64_stp64(c, A64_X23, A64_X24, A64_SP, A64_RJIT_OFF_TMP_SP);
         a64_mov_rr(c, 1, A64_X0, A64_X19);
         a64_mov_sp(c, A64_X1, A64_SP);
         a64_add_ri(c, 1, A64_X1, A64_X1, A64_RJIT_OFF_TMP_SP);
         a64_add_ri(c, 1, A64_X2, A64_X1, 8);
-        a64_mov_ri32(c, A64_X3, 2);
+        a64_uxtw(c, A64_X3, A64_X14);
         a64_call_abs(c, (uint64_t)(uintptr_t)rjit_grow_stack);
         a64_cbnz_lbl(c, 1, A64_X0, rc.ret_lbl);
         a64_ldp64(c, A64_X23, A64_X24, A64_SP, A64_RJIT_OFF_TMP_SP);
         a64_ldr64(c, A64_X25, A64_X19, (int64_t)offsetof(REExecContext, stack_buf));
-        a64_ldr64(c, A64_X9,  A64_X19, (int64_t)offsetof(REExecContext, stack_size));
+        a64_ldr64(c, A64_X9, A64_X19, (int64_t)offsetof(REExecContext, stack_size));
         a64_add_ext64(c, A64_X26, A64_X25, A64_X9, 3);
         a64_ldr64(c, A64_X15, A64_SP, A64_RJIT_OFF_RESUME);
-        a64_ldp64(c, A64_X13, A64_X14, A64_SP, A64_RJIT_OFF_SAVED_VAL);
-
-        tb_bind_label(c, push_ok);
-        a64_uxtw(c, A64_X9, A64_X14);
-        a64_add_ext64(c, A64_X10, A64_X20, A64_X9, 3);
-        a64_ldr64(c, A64_X11, A64_X10, 0);
-        a64_stp64(c, A64_X9, A64_X11, A64_X23, 0);
-        a64_add_ri(c, 1, A64_X23, A64_X23, 16);
-
-        tb_bind_label(c, write_val);
-        a64_uxtw(c, A64_X9, A64_X14);
-        a64_add_ext64(c, A64_X10, A64_X20, A64_X9, 3);
-        a64_str64(c, A64_X13, A64_X10, 0);
         a64_br(c, A64_X15);
-    }
+
+        /* Shared SAVE_CAPTURE_CHECK Subroutine (X13 = new_val, W14 = idx, X15 = resume target) */
+        tb_bind_label(c, rc.save_cap_check_lbl);
+        {
+            int32_t scan_loop = tb_new_label(c), do_push = tb_new_label(c);
+            int32_t push_ok = tb_new_label(c), write_val = tb_new_label(c);
+            a64_mov_rr(c, 1, A64_X10, A64_X23);
+            tb_bind_label(c, scan_loop);
+            a64_cmp_rr(c, 1, A64_X10, A64_X24);
+            a64_b_cond_lbl(c, A64_CC_LS, do_push);
+            a64_sub_ri(c, 1, A64_X10, A64_X10, 16);
+            a64_ldr32(c, A64_X9, A64_X10, 0);
+            a64_cmp_rr(c, 0, A64_X9, A64_X14);
+            a64_b_cond_lbl(c, A64_CC_EQ, write_val);
+            a64_b_lbl(c, scan_loop);
+
+            tb_bind_label(c, do_push);
+            a64_add_ri(c, 1, A64_X9, A64_X23, 16);
+            a64_cmp_rr(c, 1, A64_X9, A64_X26);
+            a64_b_cond_lbl(c, A64_CC_LS, push_ok);
+
+            /* Spill X13 (new_val), X14 (idx), X15 (resume) across rjit_grow_stack */
+            a64_str64(c, A64_X15, A64_SP, A64_RJIT_OFF_RESUME);
+            a64_stp64(c, A64_X13, A64_X14, A64_SP, A64_RJIT_OFF_SAVED_VAL);
+            a64_stp64(c, A64_X23, A64_X24, A64_SP, A64_RJIT_OFF_TMP_SP);
+            a64_mov_rr(c, 1, A64_X0, A64_X19);
+            a64_mov_sp(c, A64_X1, A64_SP);
+            a64_add_ri(c, 1, A64_X1, A64_X1, A64_RJIT_OFF_TMP_SP);
+            a64_add_ri(c, 1, A64_X2, A64_X1, 8);
+            a64_mov_ri32(c, A64_X3, 2);
+            a64_call_abs(c, (uint64_t)(uintptr_t)rjit_grow_stack);
+            a64_cbnz_lbl(c, 1, A64_X0, rc.ret_lbl);
+            a64_ldp64(c, A64_X23, A64_X24, A64_SP, A64_RJIT_OFF_TMP_SP);
+            a64_ldr64(c, A64_X25, A64_X19, (int64_t)offsetof(REExecContext, stack_buf));
+            a64_ldr64(c, A64_X9, A64_X19, (int64_t)offsetof(REExecContext, stack_size));
+            a64_add_ext64(c, A64_X26, A64_X25, A64_X9, 3);
+            a64_ldr64(c, A64_X15, A64_SP, A64_RJIT_OFF_RESUME);
+            a64_ldp64(c, A64_X13, A64_X14, A64_SP, A64_RJIT_OFF_SAVED_VAL);
+
+            tb_bind_label(c, push_ok);
+            a64_uxtw(c, A64_X9, A64_X14);
+            a64_add_ext64(c, A64_X10, A64_X20, A64_X9, 3);
+            a64_ldr64(c, A64_X11, A64_X10, 0);
+            a64_stp64(c, A64_X9, A64_X11, A64_X23, 0);
+            a64_add_ri(c, 1, A64_X23, A64_X23, 16);
+
+            tb_bind_label(c, write_val);
+            a64_uxtw(c, A64_X9, A64_X14);
+            a64_add_ext64(c, A64_X10, A64_X20, A64_X9, 3);
+            a64_str64(c, A64_X13, A64_X10, 0);
+            a64_br(c, A64_X15);
+        }
     } /* !rc.is_zero_bt */
 
     /* Return 0 & Epilogue */

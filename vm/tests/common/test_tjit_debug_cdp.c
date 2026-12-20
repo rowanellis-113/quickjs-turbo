@@ -116,7 +116,8 @@ static QJSDebugResumeAction d1_on_pause(JSContext *ctx, const QJSDebugPauseInfo 
         }
         if (QJS_DebugGetFrameScopes(ctx, 0, scopes, 8, &nscopes) == 0) {
             for (uint32_t i = 0; i < nscopes; i++) {
-                if (!st->mutate_ok && (scopes[i].type == QJS_DEBUG_SCOPE_BLOCK || scopes[i].type == QJS_DEBUG_SCOPE_LOCAL)) {
+                if (!st->mutate_ok && (scopes[i].type == QJS_DEBUG_SCOPE_BLOCK ||
+                                       scopes[i].type == QJS_DEBUG_SCOPE_LOCAL)) {
                     if (QJS_DebugSetFrameVar(ctx, 0, scopes[i].scope_number, "acc",
                                              JS_NewInt32(ctx, 1021)) == 0)
                         st->mutate_ok = 1;
@@ -143,18 +144,17 @@ static int test_d1_tier2_attach_bp_mutate_step_detach(void)
     QJSDebugScriptRegistry *reg = QJS_DebugRetainScripts(rt);
     CHECK(reg != NULL, "retain scripts before compile");
 
-    const char *src =
-        "function helperStep(v) {\n"            /* line 1 */
-        "  return v * 2;\n"                     /* line 2 */
-        "}\n"                                   /* line 3 */
-        "function computeHot(n) {\n"            /* line 4 */
-        "  let acc = 0;\n"                      /* line 5 */
-        "  for (let i = 0; i < n; i++) {\n"     /* line 6 */
-        "    acc += i;\n"                       /* line 7 */
-        "    if (i === 7) acc += helperStep(1);\n" /* line 8 */
-        "  }\n"                                 /* line 9 */
-        "  return acc;\n"                       /* line 10 */
-        "}\n";
+    const char *src = "function helperStep(v) {\n"               /* line 1 */
+                      "  return v * 2;\n"                        /* line 2 */
+                      "}\n"                                      /* line 3 */
+                      "function computeHot(n) {\n"               /* line 4 */
+                      "  let acc = 0;\n"                         /* line 5 */
+                      "  for (let i = 0; i < n; i++) {\n"        /* line 6 */
+                      "    acc += i;\n"                          /* line 7 */
+                      "    if (i === 7) acc += helperStep(1);\n" /* line 8 */
+                      "  }\n"                                    /* line 9 */
+                      "  return acc;\n"                          /* line 10 */
+                      "}\n";
     JSValue rv = JS_Eval(ctx, src, strlen(src), "d1_hot.js", JS_EVAL_TYPE_GLOBAL);
     CHECK(!JS_IsException(rv), "compile d1_hot.js");
     JS_FreeValue(ctx, rv);
@@ -190,8 +190,8 @@ static int test_d1_tier2_attach_bp_mutate_step_detach(void)
     CHECK(!JS_IsException(dbg_r) && JS_ToInt32(ctx, &dbg_v, dbg_r) == 0, "debug call succeeded");
     JS_FreeValue(ctx, dbg_r);
     if (!(st.bp_hits == 1 && st.eval_ok == 1 && st.mutate_ok == 1 && st.step_hits >= 2)) {
-        fprintf(stderr, "D1 diag: bp=%d eval=%d mut=%d step=%d dbg_v=%d\n",
-                st.bp_hits, st.eval_ok, st.mutate_ok, st.step_hits, dbg_v);
+        fprintf(stderr, "D1 diag: bp=%d eval=%d mut=%d step=%d dbg_v=%d\n", st.bp_hits, st.eval_ok,
+                st.mutate_ok, st.step_hits, dbg_v);
     }
     CHECK(st.bp_hits == 1 && st.eval_ok == 1 && st.mutate_ok == 1 && st.step_hits >= 2,
           "conditional bp + EvalInFrame + SetFrameVar + StepOver/Into/Out all fired");
@@ -238,12 +238,11 @@ static int test_d2_debugger_stmt_tjit(void)
     QJSDebugScriptRegistry *reg = QJS_DebugRetainScripts(rt);
     CHECK(reg != NULL, "retain scripts for debugger;");
 
-    const char *src =
-        "function fnWithDebugger(x) {\n" /* line 1 */
-        "  let y = x + 10;\n"            /* line 2 */
-        "  debugger;\n"                  /* line 3 */
-        "  return y * 2;\n"              /* line 4 */
-        "}\n";
+    const char *src = "function fnWithDebugger(x) {\n" /* line 1 */
+                      "  let y = x + 10;\n"            /* line 2 */
+                      "  debugger;\n"                  /* line 3 */
+                      "  return y * 2;\n"              /* line 4 */
+                      "}\n";
     JSValue rv = JS_Eval(ctx, src, strlen(src), "d2_dbg.js", JS_EVAL_TYPE_GLOBAL);
     CHECK(!JS_IsException(rv), "compile d2_dbg.js");
     JS_FreeValue(ctx, rv);
@@ -252,7 +251,8 @@ static int test_d2_debugger_stmt_tjit(void)
     for (int i = 0; i < 30; i++) {
         JSValue r = JS_Eval(ctx, "fnWithDebugger(5)", 17, "<d2_warm>", JS_EVAL_TYPE_GLOBAL);
         int32_t v = 0;
-        CHECK(!JS_IsException(r) && JS_ToInt32(ctx, &v, r) == 0 && v == 30, "detached debugger; noop");
+        CHECK(!JS_IsException(r) && JS_ToInt32(ctx, &v, r) == 0 && v == 30,
+              "detached debugger; noop");
         JS_FreeValue(ctx, r);
     }
 
@@ -265,7 +265,8 @@ static int test_d2_debugger_stmt_tjit(void)
 
     JSValue r = JS_Eval(ctx, "fnWithDebugger(5)", 17, "<d2_attached>", JS_EVAL_TYPE_GLOBAL);
     int32_t v = 0;
-    CHECK(!JS_IsException(r) && JS_ToInt32(ctx, &v, r) == 0 && v == 30, "attached debugger; result");
+    CHECK(!JS_IsException(r) && JS_ToInt32(ctx, &v, r) == 0 && v == 30,
+          "attached debugger; result");
     JS_FreeValue(ctx, r);
     CHECK(st.dbg_stmt_hits == 1 && st.hit_line == 3, "debugger; paused at exact line 3");
 
@@ -340,8 +341,8 @@ static int test_d3_mid_loop_safepoint_bailout(void)
 
     const char *src =
         "function childAfterBailout(v) {\n" /* line 1 */
-        "  return v + 1;\n"                 /* line 2: breakpoint set dynamically during mid-loop pause! */
-        "}\n"                               /* line 3 */
+        "  return v + 1;\n" /* line 2: breakpoint set dynamically during mid-loop pause! */
+        "}\n"               /* line 3 */
         "function hotBailoutLoop(n, arm) {\n"
         "  let s = 0;\n"
         "  for (let i = 0; i < n; i++) {\n"
@@ -359,7 +360,7 @@ static int test_d3_mid_loop_safepoint_bailout(void)
     JS_FreeValue(ctx, glob);
     /* Warm up 80x via JS_Call so hotBailoutLoop upgrades to Tier-2 (inlining childAfterBailout)! */
     for (int k = 0; k < 80; k++) {
-        JSValueConst wargs[2] = { JS_NewInt32(ctx, 50), JS_FALSE };
+        JSValueConst wargs[2] = {JS_NewInt32(ctx, 50), JS_FALSE};
         JSValue w = JS_Call(ctx, hot_fn, JS_UNDEFINED, 2, wargs);
         int32_t wv = 0;
         CHECK(!JS_IsException(w) && JS_ToInt32(ctx, &wv, w) == 0 && wv == 1275, "d3 warmup");
@@ -368,13 +369,14 @@ static int test_d3_mid_loop_safepoint_bailout(void)
 
     g_d3_sig = QJS_DebugAcquireSignal(rt);
     CHECK(g_d3_sig != NULL, "acquire d3 signal");
-    JSValueConst largs[2] = { JS_NewInt32(ctx, 25000), JS_TRUE };
+    JSValueConst largs[2] = {JS_NewInt32(ctx, 25000), JS_TRUE};
     JSValue run_v = JS_Call(ctx, hot_fn, JS_UNDEFINED, 2, largs);
     JS_FreeValue(ctx, hot_fn);
     int32_t got = 0;
     CHECK(!JS_IsException(run_v) && JS_ToInt32(ctx, &got, run_v) == 0, "d3 live bailout completed");
     JS_FreeValue(ctx, run_v);
-    CHECK(got == (int32_t)((25000LL * 25001LL) / 2LL), "exact sum preserved across mid-loop bailout");
+    CHECK(got == (int32_t)((25000LL * 25001LL) / 2LL),
+          "exact sum preserved across mid-loop bailout");
     CHECK(st.pause_req_hits == 1, "mid-loop QJS_DebugSignalPause fired inside Tier-2 loop");
     CHECK(st.bp_after_bailout_hits > 0,
           "dynamic breakpoint hit immediately on subsequent calls after mid-loop bailout");
@@ -421,28 +423,29 @@ static int test_d4_d5_cdp_inline_profiler_and_heap_snapshot(void)
     /* Profiler.start sets debug_interp = 0 -> full-speed TJIT Tier-1 & Tier-2! */
     const char *st_resp = cdp_call_sync(s, &box, 3, "{\"id\":3,\"method\":\"Profiler.start\"}");
     CHECK(st_resp && strstr(st_resp, "\"result\":{}") != NULL, "Profiler.start");
-    CHECK(QJS_DebugGetDebugInterpEnabled(rt) == 0, "Profiler.start disabled debug_interp for native TJIT");
+    CHECK(QJS_DebugGetDebugInterpEnabled(rt) == 0,
+          "Profiler.start disabled debug_interp for native TJIT");
 
     g_d4_sig = QJS_CdpAcquireSignal(s);
     CHECK(g_d4_sig != NULL, "QJS_CdpAcquireSignal");
 
     /* Define 3-level chain where `inlinedMid` is an acyclic wrapper inlined into `outerProf` at Tier-2! */
     const char *prof_src =
-        "function hotLeaf(n, sampleNow) {\n"                       /* line 1 */
-        "  if (sampleNow) __fireSample();\n"                       /* line 2 */
-        "  let s = 0;\n"                                           /* line 3 */
-        "  for (let i = 0; i < n; i++) s = (s + (i ^ 3)) | 0;\n"   /* line 4 */
-        "  return s;\n"                                            /* line 5 */
-        "}\n"                                                      /* line 6 */
-        "function inlinedMid(n, sampleNow) {\n"                    /* line 7 */
-        "  return hotLeaf(n, sampleNow) + 1;\n"                    /* line 8 */
-        "}\n"                                                      /* line 9 */
-        "function outerProf(rounds) {\n"                           /* line 10 */
-        "  let total = 0;\n"                                       /* line 11 */
-        "  for (let r = 0; r < rounds; r++) {\n"                   /* line 12 */
+        "function hotLeaf(n, sampleNow) {\n"                                     /* line 1 */
+        "  if (sampleNow) __fireSample();\n"                                     /* line 2 */
+        "  let s = 0;\n"                                                         /* line 3 */
+        "  for (let i = 0; i < n; i++) s = (s + (i ^ 3)) | 0;\n"                 /* line 4 */
+        "  return s;\n"                                                          /* line 5 */
+        "}\n"                                                                    /* line 6 */
+        "function inlinedMid(n, sampleNow) {\n"                                  /* line 7 */
+        "  return hotLeaf(n, sampleNow) + 1;\n"                                  /* line 8 */
+        "}\n"                                                                    /* line 9 */
+        "function outerProf(rounds) {\n"                                         /* line 10 */
+        "  let total = 0;\n"                                                     /* line 11 */
+        "  for (let r = 0; r < rounds; r++) {\n"                                 /* line 12 */
         "    total = (total + inlinedMid(r >= 30 ? 25000 : 16, r >= 30)) | 0;\n" /* line 13 */
-        "  }\n"                                                    /* line 14 */
-        "  return total;\n"                                        /* line 15 */
+        "  }\n"                                                                  /* line 14 */
+        "  return total;\n"                                                      /* line 15 */
         "}\n"
         "outerProf(35);\n";
     JSValue pv = JS_Eval(ctx, prof_src, strlen(prof_src), "d4_inline_prof.js", JS_EVAL_TYPE_GLOBAL);
@@ -493,9 +496,10 @@ static int test_d4_d5_cdp_inline_profiler_and_heap_snapshot(void)
     snprintf(oid, sizeof(oid), "%.*s", (int)(oid_end - oid_start), oid_start);
 
     char hid_req[256];
-    snprintf(hid_req, sizeof(hid_req),
-             "{\"id\":13,\"method\":\"HeapProfiler.getHeapObjectId\",\"params\":{\"objectId\":\"%s\"}}",
-             oid);
+    snprintf(
+        hid_req, sizeof(hid_req),
+        "{\"id\":13,\"method\":\"HeapProfiler.getHeapObjectId\",\"params\":{\"objectId\":\"%s\"}}",
+        oid);
     const char *hid_resp = cdp_call_sync(s, &box, 13, hid_req);
     CHECK(hid_resp && strstr(hid_resp, "\"heapSnapshotObjectId\":\"") != NULL, "getHeapObjectId");
     const char *hid_s =
@@ -525,22 +529,26 @@ static int test_d4_d5_cdp_inline_profiler_and_heap_snapshot(void)
     JSValue dv = JS_Eval(ctx, drop_src, strlen(drop_src), "<drop>", JS_EVAL_TYPE_GLOBAL);
     CHECK(!JS_IsException(dv), "drop __liveTarget");
     JS_FreeValue(ctx, dv);
-    CHECK(cdp_call_sync(s, &box, 15, "{\"id\":15,\"method\":\"Runtime.releaseObject\",\"params\":{\"objectId\":\""
-                                     "1\"}}") != NULL,
-          "releaseObject");
+    CHECK(
+        cdp_call_sync(s, &box, 15,
+                      "{\"id\":15,\"method\":\"Runtime.releaseObject\",\"params\":{\"objectId\":\""
+                      "1\"}}") != NULL,
+        "releaseObject");
     /* Release actual oid too */
     char rel_req[256];
     snprintf(rel_req, sizeof(rel_req),
              "{\"id\":16,\"method\":\"Runtime.releaseObject\",\"params\":{\"objectId\":\"%s\"}}",
              oid);
     CHECK(cdp_call_sync(s, &box, 16, rel_req) != NULL, "release __liveTarget oid");
-    CHECK(cdp_call_sync(s, &box, 17, "{\"id\":17,\"method\":\"HeapProfiler.collectGarbage\"}") != NULL,
+    CHECK(cdp_call_sync(s, &box, 17, "{\"id\":17,\"method\":\"HeapProfiler.collectGarbage\"}") !=
+              NULL,
           "HeapProfiler.collectGarbage");
 
     char get_by_id[256];
-    snprintf(get_by_id, sizeof(get_by_id),
-             "{\"id\":18,\"method\":\"HeapProfiler.getObjectByHeapObjectId\",\"params\":{\"objectId\":\"%s\"}}",
-             heap_id);
+    snprintf(
+        get_by_id, sizeof(get_by_id),
+        "{\"id\":18,\"method\":\"HeapProfiler.getObjectByHeapObjectId\",\"params\":{\"objectId\":\"%s\"}}",
+        heap_id);
     const char *dead_resp = cdp_call_sync(s, &box, 18, get_by_id);
     CHECK(dead_resp && strstr(dead_resp, "\"error\":") != NULL,
           "dead object invalidated cleanly (never aliased by TJIT object pool)");

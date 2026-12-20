@@ -558,6 +558,13 @@ if(QJS_ENABLE_INTERP_FRAME OR QJS_BACKPORT_PORTABLE_REGEXP)
         PRIVATE ${qjs_defines} QJS_FRAME_REGEXP_PRIVATE_UNICODE=1
                 QJS_TEST_REGEXP_TRAILING_SCAN_COUNTER=1)
     target_compile_features(interpreter-test-regexp_trailing_prefilter PRIVATE c_std_11)
+    if(TARGET Threads::Threads
+       AND NOT WIN32
+       AND NOT EMSCRIPTEN
+       AND NOT ANDROID
+       AND NOT CMAKE_SYSTEM_NAME STREQUAL "WASI")
+        target_link_libraries(interpreter-test-regexp_trailing_prefilter PRIVATE Threads::Threads)
+    endif()
     if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
         target_compile_options(interpreter-test-regexp_trailing_prefilter PRIVATE -UNDEBUG)
     elseif(WIN32)
@@ -653,8 +660,14 @@ if(QJS_PROPERTY_IC)
                              PROPERTIES ENVIRONMENT "QJS_DISABLE_PROPERTY_IC_WEAK_PROTO=1")
         foreach(_ic_wb_test interpreter-property-ic-host interpreter-property-ic-host-c
                             interpreter-property-ic-host-retain)
-            set_property(TEST ${_ic_wb_test} APPEND PROPERTY ENVIRONMENT "QJS_BASELINE_JIT=0")
-            set_property(TEST ${_ic_wb_test} APPEND PROPERTY LABELS "interpreter-whitebox")
+            set_property(
+                TEST ${_ic_wb_test}
+                APPEND
+                PROPERTY ENVIRONMENT "QJS_BASELINE_JIT=0")
+            set_property(
+                TEST ${_ic_wb_test}
+                APPEND
+                PROPERTY LABELS "interpreter-whitebox")
         endforeach()
         add_executable(interpreter-test-property_ic_adaptive
                        tests/common/native_property_ic_adaptive.c)
@@ -1535,25 +1548,24 @@ target_compile_definitions(
     PRIVATE QJS_TEST_CTOR_CACHE_PROBES=1 QJS_TEST_HAS_PROPERTY_IC=$<BOOL:${QJS_PROPERTY_IC}>
             QJS_TEST_VM_INSTRUMENT=$<BOOL:${qjs_test_vm_instrument}>)
 add_test(NAME interpreter-p0-p2-probes COMMAND interpreter-test-p0_p2_probes)
-set_tests_properties(interpreter-p0-p2-probes
-                     PROPERTIES ENVIRONMENT "QJS_BASELINE_JIT=0"
-                                LABELS "interpreter-whitebox")
-
+set_tests_properties(interpreter-p0-p2-probes PROPERTIES ENVIRONMENT "QJS_BASELINE_JIT=0" LABELS
+                                                         "interpreter-whitebox")
 
 if(QJS_BASELINE_JIT_EFFECTIVE AND QJS_ENABLE_INTERP_FRAME)
     add_executable(tjit-test-unit tests/common/test_tjit_unit.c)
     target_compile_features(tjit-test-unit PRIVATE c_std_11)
     target_link_libraries(tjit-test-unit PRIVATE quickjs-turbo::qjs)
     add_test(NAME tjit-unit-t16 COMMAND tjit-test-unit)
-    set_tests_properties(tjit-unit-t16 PROPERTIES ENVIRONMENT
-                         "QJS_BASELINE_JIT=1;QJS_BASELINE_JIT_THRESHOLD=16"
-                         PASS_REGULAR_EXPRESSION "TJIT_UNIT_PASS")
+    set_tests_properties(
+        tjit-unit-t16 PROPERTIES ENVIRONMENT "QJS_BASELINE_JIT=1;QJS_BASELINE_JIT_THRESHOLD=16"
+                                 PASS_REGULAR_EXPRESSION "TJIT_UNIT_PASS")
     add_test(NAME tjit-unit-t1 COMMAND tjit-test-unit)
-    set_tests_properties(tjit-unit-t1 PROPERTIES ENVIRONMENT
-                         "QJS_BASELINE_JIT=1;QJS_BASELINE_JIT_THRESHOLD=1"
-                         PASS_REGULAR_EXPRESSION "TJIT_UNIT_PASS")
+    set_tests_properties(
+        tjit-unit-t1 PROPERTIES ENVIRONMENT "QJS_BASELINE_JIT=1;QJS_BASELINE_JIT_THRESHOLD=1"
+                                PASS_REGULAR_EXPRESSION "TJIT_UNIT_PASS")
 
-    option(QJS_LIBFUZZER "Build tjit-test-fuzz-diff in coverage-guided LibFuzzer / SanitizerCoverage mode" OFF)
+    option(QJS_LIBFUZZER
+           "Build tjit-test-fuzz-diff in coverage-guided LibFuzzer / SanitizerCoverage mode" OFF)
     add_executable(tjit-test-fuzz-diff tests/common/fuzz_tjit_diff.c)
     target_compile_features(tjit-test-fuzz-diff PRIVATE c_std_11)
     target_link_libraries(tjit-test-fuzz-diff PRIVATE quickjs-turbo::qjs)
@@ -1561,38 +1573,48 @@ if(QJS_BASELINE_JIT_EFFECTIVE AND QJS_ENABLE_INTERP_FRAME)
         target_compile_definitions(tjit-test-fuzz-diff PRIVATE QJS_LIBFUZZER=1)
         if(CMAKE_C_COMPILER_ID MATCHES "Clang")
             if(TARGET qjs-core)
-                target_compile_options(qjs-core PRIVATE "$<$<COMPILE_LANGUAGE:C>:-fsanitize=fuzzer-no-link>")
+                target_compile_options(qjs-core
+                                       PRIVATE "$<$<COMPILE_LANGUAGE:C>:-fsanitize=fuzzer-no-link>")
             endif()
             target_compile_options(qjs PRIVATE "$<$<COMPILE_LANGUAGE:C>:-fsanitize=fuzzer-no-link>")
             target_compile_options(tjit-test-fuzz-diff PRIVATE -fsanitize=fuzzer)
             target_link_options(tjit-test-fuzz-diff PRIVATE -fsanitize=fuzzer)
         elseif(CMAKE_C_COMPILER_ID STREQUAL "GNU")
             if(TARGET qjs-core)
-                target_compile_options(qjs-core PRIVATE "$<$<COMPILE_LANGUAGE:C>:-fsanitize-coverage=trace-pc>")
+                target_compile_options(
+                    qjs-core PRIVATE "$<$<COMPILE_LANGUAGE:C>:-fsanitize-coverage=trace-pc>")
             endif()
-            target_compile_options(qjs PRIVATE "$<$<COMPILE_LANGUAGE:C>:-fsanitize-coverage=trace-pc>")
+            target_compile_options(qjs
+                                   PRIVATE "$<$<COMPILE_LANGUAGE:C>:-fsanitize-coverage=trace-pc>")
         endif()
     else()
         add_test(NAME tjit-fuzz-diff COMMAND tjit-test-fuzz-diff 300)
-        set_tests_properties(tjit-fuzz-diff PROPERTIES TIMEOUT 180
-                             PASS_REGULAR_EXPRESSION "TJIT_FUZZ_DIFF_AND_OOM_PASS")
+        set_tests_properties(tjit-fuzz-diff PROPERTIES TIMEOUT 180 PASS_REGULAR_EXPRESSION
+                                                       "TJIT_FUZZ_DIFF_AND_OOM_PASS")
     endif()
 
     add_executable(tjit-test-jit-gcstress tests/common/test_jit_gcstress.c)
     target_compile_features(tjit-test-jit-gcstress PRIVATE c_std_11)
     target_link_libraries(tjit-test-jit-gcstress PRIVATE quickjs-turbo::qjs)
     add_test(NAME tjit-t1-jit-gcstress COMMAND tjit-test-jit-gcstress)
-    set_tests_properties(tjit-t1-jit-gcstress PROPERTIES
-                         PASS_REGULAR_EXPRESSION "JIT_GCSTRESS_OK .*live_allocs=0 live_bytes=0"
-                         LABELS "baseline-jit" TIMEOUT 180)
+    set_tests_properties(
+        tjit-t1-jit-gcstress
+        PROPERTIES PASS_REGULAR_EXPRESSION "JIT_GCSTRESS_OK .*live_allocs=0 live_bytes=0" LABELS
+                   "baseline-jit" TIMEOUT 180)
 
     if(TARGET run-test262 AND EXISTS "${QJS_UPSTREAM_DIR}/test262/test/language")
-        add_test(NAME tjit-t1-test262-fast
-                 COMMAND run-test262 -m -c test262.conf -x test262-fast.conf -a)
-        set_tests_properties(tjit-t1-test262-fast PROPERTIES
-                             WORKING_DIRECTORY "${QJS_UPSTREAM_DIR}"
-                             ENVIRONMENT "QJS_BASELINE_JIT=1;QJS_BASELINE_JIT_THRESHOLD=1"
-                             LABELS "baseline-jit;test262" TIMEOUT 900)
+        add_test(NAME tjit-t1-test262-fast COMMAND run-test262 -m -c test262.conf -x
+                                                   test262-fast.conf -a)
+        set_tests_properties(
+            tjit-t1-test262-fast
+            PROPERTIES WORKING_DIRECTORY
+                       "${QJS_UPSTREAM_DIR}"
+                       ENVIRONMENT
+                       "QJS_BASELINE_JIT=1;QJS_BASELINE_JIT_THRESHOLD=1"
+                       LABELS
+                       "baseline-jit;test262"
+                       TIMEOUT
+                       900)
     endif()
 
     if(QJS_DEBUGGER)
@@ -1600,24 +1622,35 @@ if(QJS_BASELINE_JIT_EFFECTIVE AND QJS_ENABLE_INTERP_FRAME)
         target_compile_features(tjit-test-debug-cdp PRIVATE c_std_11)
         target_link_libraries(tjit-test-debug-cdp PRIVATE quickjs-turbo::qjs-cdp)
         add_test(NAME tjit-debug-cdp COMMAND tjit-test-debug-cdp)
-        set_tests_properties(tjit-debug-cdp PROPERTIES TIMEOUT 120
-                             PASS_REGULAR_EXPRESSION "TJIT_DEBUG_CDP_PASS")
+        set_tests_properties(tjit-debug-cdp PROPERTIES TIMEOUT 120 PASS_REGULAR_EXPRESSION
+                                                       "TJIT_DEBUG_CDP_PASS")
     endif()
-    set_tests_properties(tjit-unit-t16 tjit-unit-t1
-                         PROPERTIES LABELS "baseline-jit")
+    set_tests_properties(tjit-unit-t16 tjit-unit-t1 PROPERTIES LABELS "baseline-jit")
     if(NOT QJS_LIBFUZZER)
-        set_property(TEST tjit-fuzz-diff APPEND PROPERTY LABELS "baseline-jit")
+        set_property(
+            TEST tjit-fuzz-diff
+            APPEND
+            PROPERTY LABELS "baseline-jit")
     endif()
     if(TARGET tjit-test-debug-cdp)
-        set_property(TEST tjit-debug-cdp APPEND PROPERTY LABELS "baseline-jit")
+        set_property(
+            TEST tjit-debug-cdp
+            APPEND
+            PROPERTY LABELS "baseline-jit")
     endif()
     if(QJS_ENABLE_ASAN)
         add_test(NAME tjit-unit-asan-poison-pools COMMAND tjit-test-unit)
-        set_tests_properties(tjit-unit-asan-poison-pools PROPERTIES
-                             ENVIRONMENT "QJS_BASELINE_JIT=1;QJS_BASELINE_JIT_THRESHOLD=1;QJS_TJIT_ASAN_POISON_POOLS=1"
-                             PASS_REGULAR_EXPRESSION "TJIT_UNIT_PASS"
-                             LABELS "baseline-jit"
-                             TIMEOUT 240)
+        set_tests_properties(
+            tjit-unit-asan-poison-pools
+            PROPERTIES
+                ENVIRONMENT
+                "QJS_BASELINE_JIT=1;QJS_BASELINE_JIT_THRESHOLD=1;QJS_TJIT_ASAN_POISON_POOLS=1"
+                PASS_REGULAR_EXPRESSION
+                "TJIT_UNIT_PASS"
+                LABELS
+                "baseline-jit"
+                TIMEOUT
+                240)
     endif()
 
     # Comprehensive semantic, IC, GC, coroutine, RegExp, OOM & stability suites in Baseline JIT
@@ -1625,15 +1658,23 @@ if(QJS_BASELINE_JIT_EFFECTIVE AND QJS_ENABLE_INTERP_FRAME)
         set(_tjit_pfx "tjit-t${_tjit_thr}")
         set(_tjit_env "QJS_BASELINE_JIT=1;QJS_BASELINE_JIT_THRESHOLD=${_tjit_thr}")
 
-        add_test(NAME ${_tjit_pfx}-upstream-language
-                 COMMAND run-test262 -c tests.conf -f tests/test_language.js)
-        add_test(NAME ${_tjit_pfx}-upstream-builtins
-                 COMMAND run-test262 -c tests.conf -f tests/test_builtin.js)
-        set_tests_properties(${_tjit_pfx}-upstream-language ${_tjit_pfx}-upstream-builtins
-                             PROPERTIES WORKING_DIRECTORY "${QJS_UPSTREAM_DIR}"
-                                        ENVIRONMENT "${_tjit_env}"
-                                        LABELS "baseline-jit" TIMEOUT 240)
-        if(UNIX AND DEFINED qjs_upstream_tests_conf_file AND Python3_EXECUTABLE)
+        add_test(NAME ${_tjit_pfx}-upstream-language COMMAND run-test262 -c tests.conf -f
+                                                             tests/test_language.js)
+        add_test(NAME ${_tjit_pfx}-upstream-builtins COMMAND run-test262 -c tests.conf -f
+                                                             tests/test_builtin.js)
+        set_tests_properties(
+            ${_tjit_pfx}-upstream-language ${_tjit_pfx}-upstream-builtins
+            PROPERTIES WORKING_DIRECTORY
+                       "${QJS_UPSTREAM_DIR}"
+                       ENVIRONMENT
+                       "${_tjit_env}"
+                       LABELS
+                       "baseline-jit"
+                       TIMEOUT
+                       240)
+        if(UNIX
+           AND DEFINED qjs_upstream_tests_conf_file
+           AND Python3_EXECUTABLE)
             add_test(
                 NAME ${_tjit_pfx}-upstream-tests-suite
                 COMMAND
@@ -1642,10 +1683,16 @@ if(QJS_BASELINE_JIT_EFFECTIVE AND QJS_ENABLE_INTERP_FRAME)
                     --max-nofile 256 --stream both --expect-regex "Result: 0/121 errors" --
                     ${CMAKE_CROSSCOMPILING_EMULATOR} "$<TARGET_FILE:run-test262>" -t 1 -c
                     "${qjs_upstream_tests_conf_file}")
-            set_tests_properties(${_tjit_pfx}-upstream-tests-suite
-                                 PROPERTIES WORKING_DIRECTORY "${QJS_UPSTREAM_DIR}"
-                                            ENVIRONMENT "${_tjit_env}"
-                                            LABELS "baseline-jit" TIMEOUT 300)
+            set_tests_properties(
+                ${_tjit_pfx}-upstream-tests-suite
+                PROPERTIES WORKING_DIRECTORY
+                           "${QJS_UPSTREAM_DIR}"
+                           ENVIRONMENT
+                           "${_tjit_env}"
+                           LABELS
+                           "baseline-jit"
+                           TIMEOUT
+                           300)
         endif()
 
         add_test(NAME ${_tjit_pfx}-upstream-api COMMAND api-test)
@@ -1657,101 +1704,151 @@ if(QJS_BASELINE_JIT_EFFECTIVE AND QJS_ENABLE_INTERP_FRAME)
         add_test(NAME ${_tjit_pfx}-bigint
                  COMMAND qjs_exe --std "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_vm_bigint.js")
         add_test(NAME ${_tjit_pfx}-string-key-numeric
-                 COMMAND qjs_exe "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_string_key_numeric.js")
+                 COMMAND qjs_exe
+                         "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_string_key_numeric.js")
         add_test(NAME ${_tjit_pfx}-array-splice
-                 COMMAND qjs_exe -m "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_vm_array_splice.js")
+                 COMMAND qjs_exe -m
+                         "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_vm_array_splice.js")
         add_test(NAME ${_tjit_pfx}-realm-isolation COMMAND interpreter-test-realm_isolation)
         add_test(NAME ${_tjit_pfx}-turbo-api COMMAND interpreter-test-turbo_api)
         set_tests_properties(
-            ${_tjit_pfx}-upstream-api ${_tjit_pfx}-semantics ${_tjit_pfx}-p0-p2-opt
-            ${_tjit_pfx}-p0-p2-host ${_tjit_pfx}-bigint ${_tjit_pfx}-string-key-numeric
-            ${_tjit_pfx}-array-splice ${_tjit_pfx}-realm-isolation ${_tjit_pfx}-turbo-api
+            ${_tjit_pfx}-upstream-api
+            ${_tjit_pfx}-semantics
+            ${_tjit_pfx}-p0-p2-opt
+            ${_tjit_pfx}-p0-p2-host
+            ${_tjit_pfx}-bigint
+            ${_tjit_pfx}-string-key-numeric
+            ${_tjit_pfx}-array-splice
+            ${_tjit_pfx}-realm-isolation
+            ${_tjit_pfx}-turbo-api
             PROPERTIES ENVIRONMENT "${_tjit_env}" LABELS "baseline-jit" TIMEOUT 240)
 
         if(TARGET interpreter-test-property_store)
             add_test(NAME ${_tjit_pfx}-property-store COMMAND interpreter-test-property_store)
-            set_tests_properties(${_tjit_pfx}-property-store
-                                 PROPERTIES ENVIRONMENT "${_tjit_env}" LABELS "baseline-jit" TIMEOUT 180)
+            set_tests_properties(
+                ${_tjit_pfx}-property-store PROPERTIES ENVIRONMENT "${_tjit_env}" LABELS
+                                                       "baseline-jit" TIMEOUT 180)
         endif()
         if(TARGET interpreter-test-property_ic_public)
-            add_test(NAME ${_tjit_pfx}-property-ic-public COMMAND interpreter-test-property_ic_public)
-            set_tests_properties(${_tjit_pfx}-property-ic-public
-                                 PROPERTIES ENVIRONMENT "${_tjit_env}" LABELS "baseline-jit" TIMEOUT 180)
-            add_test(NAME ${_tjit_pfx}-property-ic-public-adaptive-off COMMAND interpreter-test-property_ic_public)
-            set_tests_properties(${_tjit_pfx}-property-ic-public-adaptive-off
-                                 PROPERTIES ENVIRONMENT "${_tjit_env};QJS_DISABLE_IC_ADAPTIVE_WAYS=1"
-                                            LABELS "baseline-jit" TIMEOUT 180)
+            add_test(NAME ${_tjit_pfx}-property-ic-public
+                     COMMAND interpreter-test-property_ic_public)
+            set_tests_properties(
+                ${_tjit_pfx}-property-ic-public PROPERTIES ENVIRONMENT "${_tjit_env}" LABELS
+                                                           "baseline-jit" TIMEOUT 180)
+            add_test(NAME ${_tjit_pfx}-property-ic-public-adaptive-off
+                     COMMAND interpreter-test-property_ic_public)
+            set_tests_properties(
+                ${_tjit_pfx}-property-ic-public-adaptive-off
+                PROPERTIES ENVIRONMENT "${_tjit_env};QJS_DISABLE_IC_ADAPTIVE_WAYS=1" LABELS
+                           "baseline-jit" TIMEOUT 180)
         endif()
         if(TARGET interpreter-test-property_ic_adaptive)
-            add_test(NAME ${_tjit_pfx}-property-ic-adaptive COMMAND interpreter-test-property_ic_adaptive)
-            set_tests_properties(${_tjit_pfx}-property-ic-adaptive
-                                 PROPERTIES ENVIRONMENT "${_tjit_env}" LABELS "baseline-jit" TIMEOUT 180)
-            add_test(NAME ${_tjit_pfx}-property-ic-adaptive-off COMMAND interpreter-test-property_ic_adaptive)
-            set_tests_properties(${_tjit_pfx}-property-ic-adaptive-off
-                                 PROPERTIES ENVIRONMENT "${_tjit_env};QJS_DISABLE_IC_ADAPTIVE_WAYS=1"
-                                            LABELS "baseline-jit" TIMEOUT 180)
+            add_test(NAME ${_tjit_pfx}-property-ic-adaptive
+                     COMMAND interpreter-test-property_ic_adaptive)
+            set_tests_properties(
+                ${_tjit_pfx}-property-ic-adaptive PROPERTIES ENVIRONMENT "${_tjit_env}" LABELS
+                                                             "baseline-jit" TIMEOUT 180)
+            add_test(NAME ${_tjit_pfx}-property-ic-adaptive-off
+                     COMMAND interpreter-test-property_ic_adaptive)
+            set_tests_properties(
+                ${_tjit_pfx}-property-ic-adaptive-off
+                PROPERTIES ENVIRONMENT "${_tjit_env};QJS_DISABLE_IC_ADAPTIVE_WAYS=1" LABELS
+                           "baseline-jit" TIMEOUT 180)
         endif()
         if(TARGET interpreter-test-string_concat)
             add_test(NAME ${_tjit_pfx}-string-concat-host COMMAND interpreter-test-string_concat)
-            set_tests_properties(${_tjit_pfx}-string-concat-host
-                                 PROPERTIES ENVIRONMENT "${_tjit_env}" LABELS "baseline-jit" TIMEOUT 180)
+            set_tests_properties(
+                ${_tjit_pfx}-string-concat-host PROPERTIES ENVIRONMENT "${_tjit_env}" LABELS
+                                                           "baseline-jit" TIMEOUT 180)
         endif()
         if(TARGET interpreter-test-regexp_exec)
             add_test(NAME ${_tjit_pfx}-regexp-exec-ownership COMMAND interpreter-test-regexp_exec)
-            set_tests_properties(${_tjit_pfx}-regexp-exec-ownership
-                                 PROPERTIES ENVIRONMENT "${_tjit_env}" LABELS "baseline-jit" TIMEOUT 180)
+            set_tests_properties(
+                ${_tjit_pfx}-regexp-exec-ownership PROPERTIES ENVIRONMENT "${_tjit_env}" LABELS
+                                                              "baseline-jit" TIMEOUT 180)
         endif()
         if(TARGET interpreter-test-coroutine_segments)
-            add_test(NAME ${_tjit_pfx}-coroutine-segments
-                     COMMAND qjs_exe --std -m "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_vm_coroutine_native_segments.js")
-            add_test(NAME ${_tjit_pfx}-coroutine-segments-host COMMAND interpreter-test-coroutine_segments)
-            set_tests_properties(${_tjit_pfx}-coroutine-segments ${_tjit_pfx}-coroutine-segments-host
-                                 PROPERTIES ENVIRONMENT "${_tjit_env}" LABELS "baseline-jit" TIMEOUT 180)
+            add_test(
+                NAME ${_tjit_pfx}-coroutine-segments
+                COMMAND
+                    qjs_exe --std -m
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_vm_coroutine_native_segments.js")
+            add_test(NAME ${_tjit_pfx}-coroutine-segments-host
+                     COMMAND interpreter-test-coroutine_segments)
+            set_tests_properties(
+                ${_tjit_pfx}-coroutine-segments ${_tjit_pfx}-coroutine-segments-host
+                PROPERTIES ENVIRONMENT "${_tjit_env}" LABELS "baseline-jit" TIMEOUT 180)
         endif()
         if(TARGET interpreter-test-promise_oom)
             add_test(NAME ${_tjit_pfx}-promise-oom COMMAND interpreter-test-promise_oom)
-            set_tests_properties(${_tjit_pfx}-promise-oom
-                                 PROPERTIES ENVIRONMENT "${_tjit_env}"
-                                            PASS_REGULAR_EXPRESSION "PROMISE_OOM_OK trials=[0-9]+ live=0"
-                                            LABELS "baseline-jit" TIMEOUT 180)
+            set_tests_properties(
+                ${_tjit_pfx}-promise-oom
+                PROPERTIES ENVIRONMENT
+                           "${_tjit_env}"
+                           PASS_REGULAR_EXPRESSION
+                           "PROMISE_OOM_OK trials=[0-9]+ live=0"
+                           LABELS
+                           "baseline-jit"
+                           TIMEOUT
+                           180)
         endif()
-        if(QJS_HYBRID_GC AND QJS_BACKPORT_CONTEXT_OOM AND NOT QJS_BACKPORT_NATIVE_MODULES)
+        if(QJS_HYBRID_GC
+           AND QJS_BACKPORT_CONTEXT_OOM
+           AND NOT QJS_BACKPORT_NATIVE_MODULES)
             add_test(NAME ${_tjit_pfx}-hybrid-gc
-                     COMMAND qjs_exe --std "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_hybrid_gc_ab.js")
-            set_tests_properties(${_tjit_pfx}-hybrid-gc
-                                 PROPERTIES ENVIRONMENT "${_tjit_env}"
-                                            PASS_REGULAR_EXPRESSION "HYBRID_GC_AB_TORTURE_OK"
-                                            LABELS "baseline-jit" TIMEOUT 240)
+                     COMMAND qjs_exe --std
+                             "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_hybrid_gc_ab.js")
+            set_tests_properties(
+                ${_tjit_pfx}-hybrid-gc
+                PROPERTIES ENVIRONMENT
+                           "${_tjit_env}"
+                           PASS_REGULAR_EXPRESSION
+                           "HYBRID_GC_AB_TORTURE_OK"
+                           LABELS
+                           "baseline-jit"
+                           TIMEOUT
+                           240)
         endif()
         if(QJS_BACKPORT_CONTEXT_OOM)
-            add_test(NAME ${_tjit_pfx}-keyed-async-fastpaths
-                     COMMAND qjs_exe --std "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_keyed_async_fastpaths.js")
-            set_tests_properties(${_tjit_pfx}-keyed-async-fastpaths
-                                 PROPERTIES ENVIRONMENT "${_tjit_env}"
-                                            PASS_REGULAR_EXPRESSION "KEYED_ASYNC_FASTPATHS_OK"
-                                            LABELS "baseline-jit" TIMEOUT 180)
+            add_test(
+                NAME ${_tjit_pfx}-keyed-async-fastpaths
+                COMMAND qjs_exe --std
+                        "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_keyed_async_fastpaths.js")
+            set_tests_properties(
+                ${_tjit_pfx}-keyed-async-fastpaths
+                PROPERTIES ENVIRONMENT
+                           "${_tjit_env}"
+                           PASS_REGULAR_EXPRESSION
+                           "KEYED_ASYNC_FASTPATHS_OK"
+                           LABELS
+                           "baseline-jit"
+                           TIMEOUT
+                           180)
         endif()
         if(TARGET interpreter-test-async_capability)
             add_test(NAME ${_tjit_pfx}-async-ordinary-ownership
                      COMMAND interpreter-test-async_capability ordinary)
             add_test(NAME ${_tjit_pfx}-async-generator-ownership
                      COMMAND interpreter-test-async_capability generator)
-            set_tests_properties(${_tjit_pfx}-async-ordinary-ownership ${_tjit_pfx}-async-generator-ownership
-                                 PROPERTIES ENVIRONMENT "${_tjit_env}" LABELS "baseline-jit" TIMEOUT 180)
+            set_tests_properties(
+                ${_tjit_pfx}-async-ordinary-ownership ${_tjit_pfx}-async-generator-ownership
+                PROPERTIES ENVIRONMENT "${_tjit_env}" LABELS "baseline-jit" TIMEOUT 180)
         endif()
         if(TARGET interpreter-test-hybrid_gc_wave1)
             add_test(NAME ${_tjit_pfx}-hybrid-gc-wave1 COMMAND interpreter-test-hybrid_gc_wave1)
-            set_tests_properties(${_tjit_pfx}-hybrid-gc-wave1
-                                 PROPERTIES ENVIRONMENT "${_tjit_env}" LABELS "baseline-jit" TIMEOUT 180)
+            set_tests_properties(
+                ${_tjit_pfx}-hybrid-gc-wave1 PROPERTIES ENVIRONMENT "${_tjit_env}" LABELS
+                                                        "baseline-jit" TIMEOUT 180)
         endif()
         if(TARGET interpreter-test-gc_frame_scheduler)
-            add_test(NAME ${_tjit_pfx}-gc-frame-scheduler COMMAND interpreter-test-gc_frame_scheduler)
-            set_tests_properties(${_tjit_pfx}-gc-frame-scheduler
-                                 PROPERTIES ENVIRONMENT "${_tjit_env}" LABELS "baseline-jit" TIMEOUT 180)
+            add_test(NAME ${_tjit_pfx}-gc-frame-scheduler
+                     COMMAND interpreter-test-gc_frame_scheduler)
+            set_tests_properties(
+                ${_tjit_pfx}-gc-frame-scheduler PROPERTIES ENVIRONMENT "${_tjit_env}" LABELS
+                                                           "baseline-jit" TIMEOUT 180)
         endif()
     endforeach()
 endif()
-
 
 add_test(NAME interpreter-arch-boundaries
          COMMAND "${Python3_EXECUTABLE}" -B
@@ -1863,7 +1960,10 @@ foreach(entry IN LISTS qjs_stability_targets)
     endif()
     if(QJS_BASELINE_JIT_EFFECTIVE
        AND QJS_ENABLE_INTERP_FRAME
-       AND st_name MATCHES "^stability-(oom-sweep|soak-memory|fault-recovery|mt-runtime|bytecode-roundtrip|fuzz-bytecode-read|fuzz-regexp-json|fuzz-gc-graph)$")
+       AND st_name
+           MATCHES
+           "^stability-(oom-sweep|soak-memory|fault-recovery|mt-runtime|bytecode-roundtrip|fuzz-bytecode-read|fuzz-regexp-json|fuzz-gc-graph)$"
+    )
         foreach(_tjit_thr 16 1)
             set(_st_tjit "tjit-t${_tjit_thr}-${st_name}")
             if(Python3_EXECUTABLE)
@@ -1881,11 +1981,15 @@ foreach(entry IN LISTS qjs_stability_targets)
             if(QJS_ENABLE_ASAN AND st_name STREQUAL "stability-oom-sweep")
                 list(APPEND _st_tjit_env "QJS_DISABLE_NATIVE_OWN_BYTECODE=1")
             endif()
-            set_tests_properties("${_st_tjit}" PROPERTIES
-                                 ENVIRONMENT "${_st_tjit_env}"
-                                 LABELS "baseline-jit" TIMEOUT 240)
-            if(QJS_ENABLE_ASAN AND QJS_ENABLE_INTERP_FRAME AND CMAKE_VERSION VERSION_GREATER_EQUAL 3.22)
-                set_property(TEST "${_st_tjit}" APPEND PROPERTY ENVIRONMENT_MODIFICATION
+            set_tests_properties("${_st_tjit}" PROPERTIES ENVIRONMENT "${_st_tjit_env}" LABELS
+                                                          "baseline-jit" TIMEOUT 240)
+            if(QJS_ENABLE_ASAN
+               AND QJS_ENABLE_INTERP_FRAME
+               AND CMAKE_VERSION VERSION_GREATER_EQUAL 3.22)
+                set_property(
+                    TEST "${_st_tjit}"
+                    APPEND
+                    PROPERTY ENVIRONMENT_MODIFICATION
                              "ASAN_OPTIONS=string_prepend:detect_stack_use_after_return=0:")
             endif()
         endforeach()

@@ -130,10 +130,10 @@ static int test_cfg_and_int32_overflow(TJitRuntime *jrt)
     TJitBuf b;
     tb_init(&b);
     int32_t lbl_loop = tb_new_label(&b);
-    int32_t lbl_odd  = tb_new_label(&b);
+    int32_t lbl_odd = tb_new_label(&b);
     int32_t lbl_step = tb_new_label(&b);
     int32_t lbl_done = tb_new_label(&b);
-    int32_t lbl_ovf  = tb_new_label(&b);
+    int32_t lbl_ovf = tb_new_label(&b);
     int32_t lbl_after_ovf = tb_new_label(&b);
 
     /* X9 = acc = 0, W10 = i = 1 */
@@ -194,12 +194,13 @@ static int test_cfg_and_int32_overflow(TJitRuntime *jrt)
     CHECK(r1 == 333 && ovf == 0, "CFG loop + non-overflow ADDS mismatch");
 
     int64_t r2 = fn(6, INT32_MAX, 10, &ovf);
-    CHECK(r2 == 33LL + (int64_t)INT32_MAX + 10LL && ovf == 1, "CFG INT32_MAX ADDS B.VS deopt mismatch");
+    CHECK(r2 == 33LL + (int64_t)INT32_MAX + 10LL && ovf == 1,
+          "CFG INT32_MAX ADDS B.VS deopt mismatch");
 
     /* 1B: SMULL + CMP SXTW exact Int32 multiplication overflow check + ADR PC-relative load */
     tb_init(&b);
     int32_t lbl_mul_ovf = tb_new_label(&b);
-    int32_t lbl_const   = tb_new_label(&b);
+    int32_t lbl_const = tb_new_label(&b);
     a64_smull_rr(&b, A64_X9, A64_X0, A64_X1);
     a64_cmp_sxtw(&b, A64_X9, A64_X9);
     a64_b_cond_lbl(&b, A64_CC_NE, lbl_mul_ovf);
@@ -217,24 +218,23 @@ static int test_cfg_and_int32_overflow(TJitRuntime *jrt)
     tb_free(&b);
     CHECK(mfn != NULL, "publish_aarch64_buf SMULL+ADR failed");
     CHECK(mfn(-7000, 8000) == -56000000LL, "SMULL in-range Int32 mismatch");
-    CHECK((uint64_t)mfn(100000, 100000) == 0x7EADBEEFCAFE0001ULL, "SMULL overflow + ADR pool load mismatch");
+    CHECK((uint64_t)mfn(100000, 100000) == 0x7EADBEEFCAFE0001ULL,
+          "SMULL overflow + ADR pool load mismatch");
     return 0;
 }
 
 /* Suite 2: Optimal 64-bit immediate materializer (MOVZ/MOVN/MOVK) */
 static int test_mov_ri64_patterns(TJitRuntime *jrt)
 {
-    static const uint64_t kPatterns[] = {
-        0ULL,
-        1ULL,
-        0xFFFFFFFFFFFFFFFFULL,
-        0xFFFFFFFFFFFFFF00ULL,
-        0x0000123400000000ULL,
-        0xFFFFDEADFFFFBEEFULL,
-        0x8000000000000000ULL,
-        0x0123456789ABCDEFULL,
-        0x00007FFF12345678ULL
-    };
+    static const uint64_t kPatterns[] = {0ULL,
+                                         1ULL,
+                                         0xFFFFFFFFFFFFFFFFULL,
+                                         0xFFFFFFFFFFFFFF00ULL,
+                                         0x0000123400000000ULL,
+                                         0xFFFFDEADFFFFBEEFULL,
+                                         0x8000000000000000ULL,
+                                         0x0123456789ABCDEFULL,
+                                         0x00007FFF12345678ULL};
     for (size_t i = 0; i < sizeof(kPatterns) / sizeof(kPatterns[0]); i++) {
         TJitBuf b;
         tb_init(&b);
@@ -262,8 +262,8 @@ static int test_float64_and_nan(TJitRuntime *jrt)
      * Computes: sqrt(a * a + b * b) + (double)k, and sets *cmp_out = (a == b ? 1 : (unordered ? -1 : 0)) */
     TJitBuf b;
     tb_init(&b);
-    int32_t lbl_nan  = tb_new_label(&b);
-    int32_t lbl_eq   = tb_new_label(&b);
+    int32_t lbl_nan = tb_new_label(&b);
+    int32_t lbl_eq = tb_new_label(&b);
     int32_t lbl_calc = tb_new_label(&b);
 
     a64_fcmp_dd(&b, A64_D0, A64_D1);
@@ -336,64 +336,61 @@ static int test_float64_and_nan(TJitRuntime *jrt)
  *                           const uint64_t gpr_in[10] [x2], uint64_t gpr_out[10] [x3],
  *                           const double fp_in[8] [x4], double fp_out[8] [x5]) */
 typedef uint64_t (*a64_abi_fn_t)(uint64_t, uint64_t, int *);
-extern uint64_t a64_invoke_audit(a64_abi_fn_t fn, int *sp_ptr,
-                                 const uint64_t *gpr_in, uint64_t *gpr_out,
-                                 const double *fp_in, double *fp_out);
-__asm__(
-    ".text\n"
-    ".p2align 4\n"
-    ".type a64_invoke_audit, %function\n"
-    "a64_invoke_audit:\n"
-    "    stp x29, x30, [sp, #-192]!\n"
-    "    mov x29, sp\n"
-    "    stp x19, x20, [sp, #16]\n"
-    "    stp x21, x22, [sp, #32]\n"
-    "    stp x23, x24, [sp, #48]\n"
-    "    stp x25, x26, [sp, #64]\n"
-    "    stp x27, x28, [sp, #80]\n"
-    "    stp d8,  d9,  [sp, #96]\n"
-    "    stp d10, d11, [sp, #112]\n"
-    "    stp d12, d13, [sp, #128]\n"
-    "    stp d14, d15, [sp, #144]\n"
-    "    stp x3,  x5,  [sp, #160]\n"
-    "    mov x9,  x0\n"
-    "    mov x10, x1\n"
-    "    ldp x19, x20, [x2, #0]\n"
-    "    ldp x21, x22, [x2, #16]\n"
-    "    ldp x23, x24, [x2, #32]\n"
-    "    ldp x25, x26, [x2, #48]\n"
-    "    ldp x27, x28, [x2, #64]\n"
-    "    ldp d8,  d9,  [x4, #0]\n"
-    "    ldp d10, d11, [x4, #16]\n"
-    "    ldp d12, d13, [x4, #32]\n"
-    "    ldp d14, d15, [x4, #48]\n"
-    "    mov x0, #100\n"
-    "    mov x1, #200\n"
-    "    mov x2, x10\n"
-    "    blr x9\n"
-    "    ldp x3, x5, [sp, #160]\n"
-    "    stp x19, x20, [x3, #0]\n"
-    "    stp x21, x22, [x3, #16]\n"
-    "    stp x23, x24, [x3, #32]\n"
-    "    stp x25, x26, [x3, #48]\n"
-    "    stp x27, x28, [x3, #64]\n"
-    "    stp d8,  d9,  [x5, #0]\n"
-    "    stp d10, d11, [x5, #16]\n"
-    "    stp d12, d13, [x5, #32]\n"
-    "    stp d14, d15, [x5, #48]\n"
-    "    ldp d14, d15, [sp, #144]\n"
-    "    ldp d12, d13, [sp, #128]\n"
-    "    ldp d10, d11, [sp, #112]\n"
-    "    ldp d8,  d9,  [sp, #96]\n"
-    "    ldp x27, x28, [sp, #80]\n"
-    "    ldp x25, x26, [sp, #64]\n"
-    "    ldp x23, x24, [sp, #48]\n"
-    "    ldp x21, x22, [sp, #32]\n"
-    "    ldp x19, x20, [sp, #16]\n"
-    "    ldp x29, x30, [sp], #192\n"
-    "    ret\n"
-    ".size a64_invoke_audit, .-a64_invoke_audit\n"
-);
+extern uint64_t a64_invoke_audit(a64_abi_fn_t fn, int *sp_ptr, const uint64_t *gpr_in,
+                                 uint64_t *gpr_out, const double *fp_in, double *fp_out);
+__asm__(".text\n"
+        ".p2align 4\n"
+        ".type a64_invoke_audit, %function\n"
+        "a64_invoke_audit:\n"
+        "    stp x29, x30, [sp, #-192]!\n"
+        "    mov x29, sp\n"
+        "    stp x19, x20, [sp, #16]\n"
+        "    stp x21, x22, [sp, #32]\n"
+        "    stp x23, x24, [sp, #48]\n"
+        "    stp x25, x26, [sp, #64]\n"
+        "    stp x27, x28, [sp, #80]\n"
+        "    stp d8,  d9,  [sp, #96]\n"
+        "    stp d10, d11, [sp, #112]\n"
+        "    stp d12, d13, [sp, #128]\n"
+        "    stp d14, d15, [sp, #144]\n"
+        "    stp x3,  x5,  [sp, #160]\n"
+        "    mov x9,  x0\n"
+        "    mov x10, x1\n"
+        "    ldp x19, x20, [x2, #0]\n"
+        "    ldp x21, x22, [x2, #16]\n"
+        "    ldp x23, x24, [x2, #32]\n"
+        "    ldp x25, x26, [x2, #48]\n"
+        "    ldp x27, x28, [x2, #64]\n"
+        "    ldp d8,  d9,  [x4, #0]\n"
+        "    ldp d10, d11, [x4, #16]\n"
+        "    ldp d12, d13, [x4, #32]\n"
+        "    ldp d14, d15, [x4, #48]\n"
+        "    mov x0, #100\n"
+        "    mov x1, #200\n"
+        "    mov x2, x10\n"
+        "    blr x9\n"
+        "    ldp x3, x5, [sp, #160]\n"
+        "    stp x19, x20, [x3, #0]\n"
+        "    stp x21, x22, [x3, #16]\n"
+        "    stp x23, x24, [x3, #32]\n"
+        "    stp x25, x26, [x3, #48]\n"
+        "    stp x27, x28, [x3, #64]\n"
+        "    stp d8,  d9,  [x5, #0]\n"
+        "    stp d10, d11, [x5, #16]\n"
+        "    stp d12, d13, [x5, #32]\n"
+        "    stp d14, d15, [x5, #48]\n"
+        "    ldp d14, d15, [sp, #144]\n"
+        "    ldp d12, d13, [sp, #128]\n"
+        "    ldp d10, d11, [sp, #112]\n"
+        "    ldp d8,  d9,  [sp, #96]\n"
+        "    ldp x27, x28, [sp, #80]\n"
+        "    ldp x25, x26, [sp, #64]\n"
+        "    ldp x23, x24, [sp, #48]\n"
+        "    ldp x21, x22, [sp, #32]\n"
+        "    ldp x19, x20, [sp, #16]\n"
+        "    ldp x29, x30, [sp], #192\n"
+        "    ret\n"
+        ".size a64_invoke_audit, .-a64_invoke_audit\n");
 
 /* Helper C callback verifying 16-byte hardware SP alignment inside JIT activation */
 static uint64_t c_check_sp_alignment_and_add(uint64_t a, uint64_t b, int *sp_aligned_out)
@@ -451,7 +448,8 @@ static int test_aapcs64_callee_saved_and_sp(TJitRuntime *jrt)
 
     CHECK(sp_ok == 1, "SP was not 16-byte aligned inside C call from JIT frame");
     CHECK(ret_val == (100u + 200u + 42u + 100u), "AAPCS64 JIT return value mismatch");
-    CHECK(memcmp(gpr_before, gpr_after, sizeof(gpr_before)) == 0, "Callee-saved X19..X28 corrupted!");
+    CHECK(memcmp(gpr_before, gpr_after, sizeof(gpr_before)) == 0,
+          "Callee-saved X19..X28 corrupted!");
     CHECK(memcmp(fp_before, fp_after, sizeof(fp_before)) == 0, "Callee-saved D8..D15 corrupted!");
     return 0;
 }
@@ -510,10 +508,10 @@ static int test_quickjs_jsvalue_interop(TJitRuntime *jrt)
     tb_init(&b);
     uint32_t fsz = a64_emit_tjit_prologue(&b, 0);
 
-    a64_mov_rr(&b, 1, A64_TJIT_CTX,  A64_X0);
+    a64_mov_rr(&b, 1, A64_TJIT_CTX, A64_X0);
     a64_mov_rr(&b, 1, A64_TJIT_VARS, A64_X1);
     a64_mov_rr(&b, 1, A64_TJIT_ARGS, A64_X2);
-    a64_mov_rr(&b, 1, A64_TJIT_SP,   A64_X3);
+    a64_mov_rr(&b, 1, A64_TJIT_SP, A64_X3);
 
     /* Step A: LDP var_buf[1] (offset +16), inline JS_DupValue, STP to out_sp[0] */
     a64_ldp_jsval(&b, A64_X9, A64_X10, A64_TJIT_VARS, 16);
@@ -535,7 +533,7 @@ static int test_quickjs_jsvalue_interop(TJitRuntime *jrt)
     tb_free(&b);
     CHECK(jfn != NULL, "publish QuickJS JSValue interop JIT function failed");
 
-    JSValue out_sp[2] = { JS_UNDEFINED, JS_UNDEFINED };
+    JSValue out_sp[2] = {JS_UNDEFINED, JS_UNDEFINED};
     JSValue res = jfn(ctx, var_buf, arg_buf, out_sp);
 
     CHECK(JS_VALUE_GET_TAG(res) == JS_TAG_INT, "JIT returned JSValue tag != JS_TAG_INT");
@@ -572,8 +570,10 @@ static int test_wx_arena_and_reloc_bounds(void)
     add_fn_t f_t1 = (add_fn_t)(uintptr_t)publish_aarch64_buf(&arena, &b, 1);
     tb_free(&b);
     CHECK(f_t2 && f_t1, "dual-ended Tier-1/Tier-2 publish failed");
-    CHECK(arena.arena_res_base != NULL && arena.arena_res_size == 128u * 1024u, "128 KiB reservation failed");
-    CHECK((uint8_t *)(uintptr_t)f_t1 > (uint8_t *)(uintptr_t)f_t2, "top-down Tier-1 sits above bottom-up Tier-2");
+    CHECK(arena.arena_res_base != NULL && arena.arena_res_size == 128u * 1024u,
+          "128 KiB reservation failed");
+    CHECK((uint8_t *)(uintptr_t)f_t1 > (uint8_t *)(uintptr_t)f_t2,
+          "top-down Tier-1 sits above bottom-up Tier-2");
     CHECK(f_t2(19, 23) == 42 && f_t1(100, -58) == 42, "dual-ended AArch64 execution failed");
 
     /* Verify BRK #0 (0xD4200000) trap fill in alignment tail */
@@ -583,7 +583,8 @@ static int test_wx_arena_and_reloc_bounds(void)
 
     /* Out-of-range (> +/- 128 MiB) external BL26 patch MUST fail gracefully & restore RX! */
     tb_init(&b);
-    uint64_t far_target = (uint64_t)(uintptr_t)arena.arena_res_base + (1ULL << 30); /* +1 GiB > 128 MiB */
+    uint64_t far_target =
+        (uint64_t)(uintptr_t)arena.arena_res_base + (1ULL << 30); /* +1 GiB > 128 MiB */
     a64_bl_ext(&b, far_target);
     a64_ret(&b);
     uint8_t *bad = publish_aarch64_buf(&arena, &b, 0);
@@ -603,11 +604,13 @@ static int test_wx_arena_and_reloc_bounds(void)
     uint8_t *big_brk = (uint8_t *)malloc(TJIT_CHUNK_SIZE);
     CHECK(big_brk != NULL, "alloc big_brk");
     tjit_arch_fill_trap(big_brk, TJIT_CHUNK_SIZE);
-    CHECK(tjit_arena_publish(&arena, big_brk, TJIT_CHUNK_SIZE) == NULL, "max_bytes cap NULL fallback");
+    CHECK(tjit_arena_publish(&arena, big_brk, TJIT_CHUNK_SIZE) == NULL,
+          "max_bytes cap NULL fallback");
     free(big_brk);
 
     tjit_arena_free_all(&arena);
-    CHECK(arena.total_bytes == 0 && arena.chunks == NULL && arena.tier1_chunks == NULL, "arena reset");
+    CHECK(arena.total_bytes == 0 && arena.chunks == NULL && arena.tier1_chunks == NULL,
+          "arena reset");
     CHECK(inspect_proc_maps(lo, hi, &rwx_all, &rw_in, &rx_in) == 0, "re-read /proc/self/maps");
     CHECK(rwx_all == 0 && rw_in == 0 && rx_in == 0, "reservation completely unmapped");
     return 0;
@@ -697,7 +700,8 @@ static int test_phase3_native_ic_trampolines(TJitRuntime *jrt)
     JSContext *ctx0 = JS_NewContext(rt0);
     JSValue val0 = JS_Eval(ctx0, script, strlen(script), "<phase3_ic_ref>", JS_EVAL_TYPE_GLOBAL);
     int32_t res_interp = -1;
-    CHECK(!JS_IsException(val0) && JS_ToInt32(ctx0, &res_interp, val0) == 0, "Tier-0 ref eval failed");
+    CHECK(!JS_IsException(val0) && JS_ToInt32(ctx0, &res_interp, val0) == 0,
+          "Tier-0 ref eval failed");
     JS_FreeValue(ctx0, val0);
     JS_FreeContext(ctx0);
     JS_FreeRuntime(rt0);
@@ -852,12 +856,18 @@ static int test_phase4_tier2_optimizer(void)
     unsetenv("QJS_JIT_PERF_MAP_PATH");
 
     /* Verify Tier-2 compilation symbols in perf map (including single-call OSR & overflow NO_SPEC deopt!) */
-    CHECK(count_perf_map_substr(map_path, "tjit_T2:scalarGprLoop@") >= 1, "scalarGprLoop did not promote to Tier-2");
-    CHECK(count_perf_map_substr(map_path, "tjit_T2:float64Licm2Loop@") >= 1, "float64Licm2Loop did not promote to Tier-2");
-    CHECK(count_perf_map_substr(map_path, "tjit_T2:objShapeLicm3Loop@") >= 2, "objShapeLicm3Loop Tier-2 + shape deopt missing");
-    CHECK(count_perf_map_substr(map_path, "tjit_T2:fastArrLicm4Loop@") >= 1, "fastArrLicm4Loop did not promote to Tier-2");
-    CHECK(count_perf_map_substr(map_path, "tjit_T2:overflowDeoptLoop@") >= 2, "overflowDeoptLoop Tier-2 + NO_SPEC deopt missing");
-    CHECK(count_perf_map_substr(map_path, "tjit_T2:singleCallOsrLoop@") >= 1, "singleCallOsrLoop in-loop Tier-1->Tier-2 OSR missing");
+    CHECK(count_perf_map_substr(map_path, "tjit_T2:scalarGprLoop@") >= 1,
+          "scalarGprLoop did not promote to Tier-2");
+    CHECK(count_perf_map_substr(map_path, "tjit_T2:float64Licm2Loop@") >= 1,
+          "float64Licm2Loop did not promote to Tier-2");
+    CHECK(count_perf_map_substr(map_path, "tjit_T2:objShapeLicm3Loop@") >= 2,
+          "objShapeLicm3Loop Tier-2 + shape deopt missing");
+    CHECK(count_perf_map_substr(map_path, "tjit_T2:fastArrLicm4Loop@") >= 1,
+          "fastArrLicm4Loop did not promote to Tier-2");
+    CHECK(count_perf_map_substr(map_path, "tjit_T2:overflowDeoptLoop@") >= 2,
+          "overflowDeoptLoop Tier-2 + NO_SPEC deopt missing");
+    CHECK(count_perf_map_substr(map_path, "tjit_T2:singleCallOsrLoop@") >= 1,
+          "singleCallOsrLoop in-loop Tier-1->Tier-2 OSR missing");
     unlink(map_path);
 
     /* Cross-check exact output string against Tier-0 interpreter */
@@ -1086,10 +1096,14 @@ static int test_phase5_rjit_and_inliner(void)
     JS_FreeRuntime(rt);
     unsetenv("QJS_JIT_PERF_MAP_PATH");
 
-    CHECK(count_perf_map_substr(map_path, "tjit_T2:inlineCallerLoop@") >= 1, "inlineCallerLoop Tier-2 promotion missing");
-    CHECK(count_perf_map_substr(map_path, "tjit_T2:bpAndObjLitLoop@") >= 1, "bpAndObjLitLoop Tier-2 promotion missing");
-    CHECK(count_perf_map_substr(map_path, "tjit_T2:typedArrayKernel@") >= 1, "typedArrayKernel Tier-2 promotion missing");
-    CHECK(count_perf_map_substr(map_path, "tjit_T2:switchJumpTable@") >= 1, "switchJumpTable Tier-2 promotion missing");
+    CHECK(count_perf_map_substr(map_path, "tjit_T2:inlineCallerLoop@") >= 1,
+          "inlineCallerLoop Tier-2 promotion missing");
+    CHECK(count_perf_map_substr(map_path, "tjit_T2:bpAndObjLitLoop@") >= 1,
+          "bpAndObjLitLoop Tier-2 promotion missing");
+    CHECK(count_perf_map_substr(map_path, "tjit_T2:typedArrayKernel@") >= 1,
+          "typedArrayKernel Tier-2 promotion missing");
+    CHECK(count_perf_map_substr(map_path, "tjit_T2:switchJumpTable@") >= 1,
+          "switchJumpTable Tier-2 promotion missing");
     unlink(map_path);
 
     /* Cross-check exact output against Tier-0 interpreter */
@@ -1122,48 +1136,52 @@ static int test_neon_tbl_nibble16_scan(TJitRuntime *jrt)
     const uint16_t m0[4] = {1u << 0, (1u << 0) | (1u << 1), 1u << 15, (1u << 12) | (1u << 13)};
     for (int b = 0; b < 4; b++) {
         for (int n = 0; n < 16; n++) {
-            if ((m0[b] >> n) & 1u) lut[n] |= (uint8_t)(1u << b);
-            if ((m2[b] >> n) & 1u) lut[n] |= (uint8_t)(1u << (b + 4));
-            if ((m1[b] >> n) & 1u) lut[16 + n] |= (uint8_t)(1u << b);
-            if ((m3[b] >> n) & 1u) lut[16 + n] |= (uint8_t)(1u << (b + 4));
+            if ((m0[b] >> n) & 1u)
+                lut[n] |= (uint8_t)(1u << b);
+            if ((m2[b] >> n) & 1u)
+                lut[n] |= (uint8_t)(1u << (b + 4));
+            if ((m1[b] >> n) & 1u)
+                lut[16 + n] |= (uint8_t)(1u << b);
+            if ((m3[b] >> n) & 1u)
+                lut[16 + n] |= (uint8_t)(1u << (b + 4));
         }
     }
 
     /* Signature: int64_t scan_nib16(const uint16_t *buf [X0], size_t byte_len [X1], const uint8_t *lut32 [X2]) */
     TJitBuf c;
     tb_init(&c);
-    int32_t loop_lbl  = tb_new_label(&c);
-    int32_t tail_lbl  = tb_new_label(&c);
+    int32_t loop_lbl = tb_new_label(&c);
+    int32_t tail_lbl = tb_new_label(&c);
     int32_t tloop_lbl = tb_new_label(&c);
-    int32_t hit_lbl   = tb_new_label(&c);
+    int32_t hit_lbl = tb_new_label(&c);
     int32_t found_lbl = tb_new_label(&c);
-    int32_t miss_lbl  = tb_new_label(&c);
+    int32_t miss_lbl = tb_new_label(&c);
 
     a64_bti_c(&c);
-    a64_mov_rr(&c, 1, A64_X14, A64_X0);           /* X14 = start */
-    a64_add_rr(&c, 1, A64_X15, A64_X0, A64_X1);   /* X15 = end */
-    a64_mov_rr(&c, 1, A64_X12, A64_X2);           /* X12 = lut_lo */
+    a64_mov_rr(&c, 1, A64_X14, A64_X0);         /* X14 = start */
+    a64_add_rr(&c, 1, A64_X15, A64_X0, A64_X1); /* X15 = end */
+    a64_mov_rr(&c, 1, A64_X12, A64_X2);         /* X12 = lut_lo */
 
     a64_add_ri(&c, 1, A64_X9, A64_X0, 16);
     a64_cmp_rr(&c, 1, A64_X9, A64_X15);
     a64_b_cond_lbl(&c, A64_CC_HI, tail_lbl);
 
-    tb_u32(&c, 0x3DC00000u | (12u << 5) | 0u);    /* LDR Q0, [X12] */
-    tb_u32(&c, 0x3DC00400u | (12u << 5) | 1u);    /* LDR Q1, [X12, #16] */
+    tb_u32(&c, 0x3DC00000u | (12u << 5) | 0u); /* LDR Q0, [X12] */
+    tb_u32(&c, 0x3DC00400u | (12u << 5) | 1u); /* LDR Q1, [X12, #16] */
     a64_mov_ri32(&c, A64_X9, 0x0F);
-    tb_u32(&c, 0x4E010C00u | (9u << 5) | 3u);     /* DUP V3.16B, W9 */
+    tb_u32(&c, 0x4E010C00u | (9u << 5) | 3u); /* DUP V3.16B, W9 */
 
     tb_bind_label(&c, loop_lbl);
-    tb_u32(&c, 0x3DC00000u | (0u << 5) | 2u);     /* LDR Q2, [X0] */
+    tb_u32(&c, 0x3DC00000u | (0u << 5) | 2u);              /* LDR Q2, [X0] */
     tb_u32(&c, 0x4E201C00u | (3u << 16) | (2u << 5) | 4u); /* AND V4.16B, V2.16B, V3.16B */
-    tb_u32(&c, 0x6F0C0400u | (2u << 5) | 5u);     /* USHR V5.16B, V2.16B, #4 */
+    tb_u32(&c, 0x6F0C0400u | (2u << 5) | 5u);              /* USHR V5.16B, V2.16B, #4 */
     tb_u32(&c, 0x4E000000u | (4u << 16) | (0u << 5) | 6u); /* TBL V6.16B, {V0.16B}, V4.16B */
     tb_u32(&c, 0x4E000000u | (5u << 16) | (1u << 5) | 7u); /* TBL V7.16B, {V1.16B}, V5.16B */
     tb_u32(&c, 0x4E201C00u | (7u << 16) | (6u << 5) | 6u); /* AND V6.16B, V6.16B, V7.16B */
-    tb_u32(&c, 0x6F140400u | (6u << 5) | 7u);     /* USHR V7.8H, V6.8H, #12 */
+    tb_u32(&c, 0x6F140400u | (6u << 5) | 7u);              /* USHR V7.8H, V6.8H, #12 */
     tb_u32(&c, 0x4E201C00u | (7u << 16) | (6u << 5) | 6u); /* AND V6.16B, V6.16B, V7.16B */
     tb_u32(&c, 0x4E608C00u | (6u << 16) | (6u << 5) | 6u); /* CMTST V6.8H, V6.8H, V6.8H */
-    tb_u32(&c, 0x0F0C8400u | (6u << 5) | 6u);     /* SHRN V6.8B, V6.8H, #4 */
+    tb_u32(&c, 0x0F0C8400u | (6u << 5) | 6u);              /* SHRN V6.8B, V6.8H, #4 */
     a64_fmov_xd(&c, A64_X9, A64_D6);
     a64_cbnz_lbl(&c, 1, A64_X9, hit_lbl);
     a64_add_ri(&c, 1, A64_X0, A64_X0, 16);
@@ -1177,15 +1195,15 @@ static int test_neon_tbl_nibble16_scan(TJitRuntime *jrt)
     a64_cmp_rr(&c, 1, A64_X0, A64_X15);
     a64_b_cond_lbl(&c, A64_CC_HS, miss_lbl);
     a64_ldrh(&c, A64_X9, A64_X0, 0);
-    tb_u32(&c, 0x53000D2Au);                      /* UBFX W10, W9, #0, #4 */
-    tb_u32(&c, 0x386A698Au);                      /* LDRB W10, [X12, X10] */
-    tb_u32(&c, 0x53041D2Bu);                      /* UBFX W11, W9, #4, #4 */
-    tb_u32(&c, 0x386B69ABu);                      /* LDRB W11, [X13, X11] */
+    tb_u32(&c, 0x53000D2Au); /* UBFX W10, W9, #0, #4 */
+    tb_u32(&c, 0x386A698Au); /* LDRB W10, [X12, X10] */
+    tb_u32(&c, 0x53041D2Bu); /* UBFX W11, W9, #4, #4 */
+    tb_u32(&c, 0x386B69ABu); /* LDRB W11, [X13, X11] */
     a64_and_rr(&c, 0, A64_X10, A64_X10, A64_X11);
-    tb_u32(&c, 0x53082D2Bu);                      /* UBFX W11, W9, #8, #4 */
-    tb_u32(&c, 0x386B698Bu);                      /* LDRB W11, [X12, X11] */
+    tb_u32(&c, 0x53082D2Bu); /* UBFX W11, W9, #8, #4 */
+    tb_u32(&c, 0x386B698Bu); /* LDRB W11, [X12, X11] */
     a64_lsr_ri(&c, 0, A64_X9, A64_X9, 12);
-    tb_u32(&c, 0x386969A9u);                      /* LDRB W9, [X13, X9] */
+    tb_u32(&c, 0x386969A9u); /* LDRB W9, [X13, X9] */
     a64_and_rr(&c, 0, A64_X9, A64_X11, A64_X9);
     a64_lsr_ri(&c, 0, A64_X9, A64_X9, 4);
     a64_and_rr(&c, 0, A64_X10, A64_X10, A64_X9);
@@ -1194,8 +1212,8 @@ static int test_neon_tbl_nibble16_scan(TJitRuntime *jrt)
     a64_b_lbl(&c, tloop_lbl);
 
     tb_bind_label(&c, hit_lbl);
-    tb_u32(&c, 0xDAC00129u);                      /* RBIT X9, X9 */
-    tb_u32(&c, 0xDAC01129u);                      /* CLZ  X9, X9 */
+    tb_u32(&c, 0xDAC00129u); /* RBIT X9, X9 */
+    tb_u32(&c, 0xDAC01129u); /* CLZ  X9, X9 */
     a64_lsr_ri(&c, 1, A64_X9, A64_X9, 2);
     a64_add_rr(&c, 1, A64_X0, A64_X0, A64_X9);
 
@@ -1213,7 +1231,7 @@ static int test_neon_tbl_nibble16_scan(TJitRuntime *jrt)
     CHECK(fn != NULL, "NEON TBL.16B nibble16 publish");
 
     const uint16_t targets[4] = {0x3000u, 0x3011u, 0x017Fu, 0xD83Du};
-    const uint16_t decoys[4]  = {0x3002u, 0x3021u, 0x016Fu, 0xD82Du};
+    const uint16_t decoys[4] = {0x3002u, 0x3021u, 0x016Fu, 0xD82Du};
     uint16_t buf[64];
     for (int t = 0; t < 4; t++) {
         for (int pos = 0; pos < 42; pos++) {
@@ -1232,7 +1250,7 @@ static int test_neon_tbl_nibble16_scan(TJitRuntime *jrt)
 static int test_neon_tbl_nibble8_and_cmhs_scan(TJitRuntime *jrt)
 {
     const uint8_t targets[8] = {0x09u, 0x20u, 0x3Bu, 0x47u, 0x7Bu, 0xA0u, 0xC9u, 0xF1u};
-    const uint8_t decoys[8]  = {0x00u, 0x29u, 0x37u, 0x4Bu, 0x71u, 0xA9u, 0xC0u, 0xFBu};
+    const uint8_t decoys[8] = {0x00u, 0x29u, 0x37u, 0x4Bu, 0x71u, 0xA9u, 0xC0u, 0xFBu};
     uint8_t lut[32];
     memset(lut, 0, sizeof(lut));
     for (int b = 0; b < 8; b++) {
@@ -1243,36 +1261,36 @@ static int test_neon_tbl_nibble8_and_cmhs_scan(TJitRuntime *jrt)
 
     TJitBuf jb;
     tb_init(&jb);
-    int32_t loop_lbl  = tb_new_label(&jb);
-    int32_t tail_lbl  = tb_new_label(&jb);
+    int32_t loop_lbl = tb_new_label(&jb);
+    int32_t tail_lbl = tb_new_label(&jb);
     int32_t tloop_lbl = tb_new_label(&jb);
-    int32_t hit_lbl   = tb_new_label(&jb);
+    int32_t hit_lbl = tb_new_label(&jb);
     int32_t found_lbl = tb_new_label(&jb);
-    int32_t miss_lbl  = tb_new_label(&jb);
+    int32_t miss_lbl = tb_new_label(&jb);
 
     a64_bti_c(&jb);
-    a64_mov_rr(&jb, 1, A64_X14, A64_X0); /* base */
+    a64_mov_rr(&jb, 1, A64_X14, A64_X0);         /* base */
     a64_add_rr(&jb, 1, A64_X15, A64_X0, A64_X1); /* end */
-    a64_mov_rr(&jb, 1, A64_X12, A64_X2); /* lut */
+    a64_mov_rr(&jb, 1, A64_X12, A64_X2);         /* lut */
 
     a64_add_ri(&jb, 1, A64_X9, A64_X0, 16);
     a64_cmp_rr(&jb, 1, A64_X9, A64_X15);
     a64_b_cond_lbl(&jb, A64_CC_HI, tail_lbl);
 
-    tb_u32(&jb, 0x3DC00000u | (12u << 5) | 0u);  /* LDR Q0, [X12] */
-    tb_u32(&jb, 0x3DC00400u | (12u << 5) | 1u);  /* LDR Q1, [X12, #16] */
+    tb_u32(&jb, 0x3DC00000u | (12u << 5) | 0u); /* LDR Q0, [X12] */
+    tb_u32(&jb, 0x3DC00400u | (12u << 5) | 1u); /* LDR Q1, [X12, #16] */
     a64_mov_ri32(&jb, A64_X9, 0x0F);
-    tb_u32(&jb, 0x4E010C00u | (9u << 5) | 3u);   /* DUP V3.16B, W9 */
+    tb_u32(&jb, 0x4E010C00u | (9u << 5) | 3u); /* DUP V3.16B, W9 */
 
     tb_bind_label(&jb, loop_lbl);
-    tb_u32(&jb, 0x3DC00000u | (0u << 5) | 2u);   /* LDR Q2, [X0] */
+    tb_u32(&jb, 0x3DC00000u | (0u << 5) | 2u);              /* LDR Q2, [X0] */
     tb_u32(&jb, 0x4E201C00u | (3u << 16) | (2u << 5) | 4u); /* AND V4.16B, V2.16B, V3.16B */
-    tb_u32(&jb, 0x6F0C0400u | (2u << 5) | 5u);   /* USHR V5.16B, V2.16B, #4 */
+    tb_u32(&jb, 0x6F0C0400u | (2u << 5) | 5u);              /* USHR V5.16B, V2.16B, #4 */
     tb_u32(&jb, 0x4E000000u | (4u << 16) | (0u << 5) | 6u); /* TBL V6.16B, {V0.16B}, V4.16B */
     tb_u32(&jb, 0x4E000000u | (5u << 16) | (1u << 5) | 7u); /* TBL V7.16B, {V1.16B}, V5.16B */
     tb_u32(&jb, 0x4E201C00u | (7u << 16) | (6u << 5) | 6u); /* AND V6.16B, V6.16B, V7.16B */
     tb_u32(&jb, 0x4E208C00u | (6u << 16) | (6u << 5) | 6u); /* CMTST V6.16B, V6.16B, V6.16B */
-    tb_u32(&jb, 0x0F0C8400u | (6u << 5) | 6u);   /* SHRN V6.8B, V6.8H, #4 */
+    tb_u32(&jb, 0x0F0C8400u | (6u << 5) | 6u);              /* SHRN V6.8B, V6.8H, #4 */
     a64_fmov_xd(&jb, A64_X9, A64_D6);
     a64_cbnz_lbl(&jb, 1, A64_X9, hit_lbl);
     a64_add_ri(&jb, 1, A64_X0, A64_X0, 16);
@@ -1286,18 +1304,18 @@ static int test_neon_tbl_nibble8_and_cmhs_scan(TJitRuntime *jrt)
     a64_cmp_rr(&jb, 1, A64_X0, A64_X15);
     a64_b_cond_lbl(&jb, A64_CC_HS, miss_lbl);
     a64_ldrb(&jb, A64_X9, A64_X0, 0);
-    tb_u32(&jb, 0x53000C00u | (9u << 5) | 10u);  /* UBFX W10, W9, #0, #4 */
+    tb_u32(&jb, 0x53000C00u | (9u << 5) | 10u);                /* UBFX W10, W9, #0, #4 */
     tb_u32(&jb, 0x38606800u | (10u << 16) | (12u << 5) | 10u); /* LDRB W10, [X12, X10] */
     a64_lsr_ri(&jb, 0, A64_X9, A64_X9, 4);
-    tb_u32(&jb, 0x38606800u | (9u << 16) | (13u << 5) | 9u);   /* LDRB W9, [X13, X9] */
+    tb_u32(&jb, 0x38606800u | (9u << 16) | (13u << 5) | 9u); /* LDRB W9, [X13, X9] */
     a64_and_rr(&jb, 0, A64_X10, A64_X10, A64_X9);
     a64_cbnz_lbl(&jb, 0, A64_X10, found_lbl);
     a64_add_ri(&jb, 1, A64_X0, A64_X0, 1);
     a64_b_lbl(&jb, tloop_lbl);
 
     tb_bind_label(&jb, hit_lbl);
-    tb_u32(&jb, 0xDAC00000u | (9u << 5) | 9u);   /* RBIT X9, X9 */
-    tb_u32(&jb, 0xDAC01000u | (9u << 5) | 9u);   /* CLZ X9, X9 */
+    tb_u32(&jb, 0xDAC00000u | (9u << 5) | 9u); /* RBIT X9, X9 */
+    tb_u32(&jb, 0xDAC01000u | (9u << 5) | 9u); /* CLZ X9, X9 */
     a64_lsr_ri(&jb, 1, A64_X9, A64_X9, 2);
     a64_add_rr(&jb, 1, A64_X0, A64_X0, A64_X9);
 
@@ -1340,10 +1358,10 @@ static int test_neon_tbl_nibble8_and_cmhs_scan(TJitRuntime *jrt)
     tb_bind_label(&rb, r_loop);
     a64_cmp_rr(&rb, 1, A64_X0, A64_X15);
     a64_b_cond_lbl(&rb, A64_CC_HS, r_miss);
-    tb_u32(&rb, 0x3DC00000u | (0u << 5) | 4u); /* LDR Q4, [X0] */
+    tb_u32(&rb, 0x3DC00000u | (0u << 5) | 4u);              /* LDR Q4, [X0] */
     tb_u32(&rb, 0x6E208400u | (0u << 16) | (4u << 5) | 5u); /* SUB V5.16B, V4.16B, V0.16B */
     tb_u32(&rb, 0x6E203C00u | (5u << 16) | (1u << 5) | 5u); /* CMHS V5.16B, V1.16B, V5.16B */
-    tb_u32(&rb, 0x0F0C8400u | (5u << 5) | 5u); /* SHRN V5.8B, V5.8H, #4 */
+    tb_u32(&rb, 0x0F0C8400u | (5u << 5) | 5u);              /* SHRN V5.8B, V5.8H, #4 */
     a64_fmov_xd(&rb, A64_X9, A64_D5);
     a64_cbnz_lbl(&rb, 1, A64_X9, r_hit);
     a64_add_ri(&rb, 1, A64_X0, A64_X0, 16);
@@ -1388,25 +1406,31 @@ static int test_neon_greedy_quant_stop_offsets(TJitRuntime *jrt)
     a64_cmp_rr(&qb8, 1, A64_X9, A64_X15);
     a64_b_cond_lbl(&qb8, A64_CC_HI, qtail8);
 
-    a64_mov_ri32(&qb8, A64_X9, 0x30); tb_u32(&qb8, 0x4E010C00u | (9u << 5) | 16u);
-    a64_mov_ri32(&qb8, A64_X9, 0x09); tb_u32(&qb8, 0x4E010C00u | (9u << 5) | 17u);
-    a64_mov_ri32(&qb8, A64_X9, 0x5F); tb_u32(&qb8, 0x4E010C00u | (9u << 5) | 18u);
-    a64_mov_ri32(&qb8, A64_X9, 0x61); tb_u32(&qb8, 0x4E010C00u | (9u << 5) | 20u);
-    a64_mov_ri32(&qb8, A64_X9, 0x19); tb_u32(&qb8, 0x4E010C00u | (9u << 5) | 21u);
-    a64_mov_ri32(&qb8, A64_X9, 0x20); tb_u32(&qb8, 0x4E010C00u | (9u << 5) | 24u);
+    a64_mov_ri32(&qb8, A64_X9, 0x30);
+    tb_u32(&qb8, 0x4E010C00u | (9u << 5) | 16u);
+    a64_mov_ri32(&qb8, A64_X9, 0x09);
+    tb_u32(&qb8, 0x4E010C00u | (9u << 5) | 17u);
+    a64_mov_ri32(&qb8, A64_X9, 0x5F);
+    tb_u32(&qb8, 0x4E010C00u | (9u << 5) | 18u);
+    a64_mov_ri32(&qb8, A64_X9, 0x61);
+    tb_u32(&qb8, 0x4E010C00u | (9u << 5) | 20u);
+    a64_mov_ri32(&qb8, A64_X9, 0x19);
+    tb_u32(&qb8, 0x4E010C00u | (9u << 5) | 21u);
+    a64_mov_ri32(&qb8, A64_X9, 0x20);
+    tb_u32(&qb8, 0x4E010C00u | (9u << 5) | 24u);
 
     tb_bind_label(&qb8, vloop8);
-    tb_u32(&qb8, 0x3DC00000u | (0u << 5) | 0u);                  /* LDR Q0, [X0] */
-    tb_u32(&qb8, 0x6E208400u | (16u << 16) | (0u << 5) | 1u);    /* SUB V1.16B, V0.16B, V16.16B */
-    tb_u32(&qb8, 0x6E203C00u | (1u << 16) | (17u << 5) | 1u);    /* CMHS V1.16B, V17.16B, V1.16B */
-    tb_u32(&qb8, 0x6E208C00u | (18u << 16) | (0u << 5) | 2u);    /* CMEQ V2.16B, V0.16B, V18.16B */
-    tb_u32(&qb8, 0x4EA01C00u | (2u << 16) | (1u << 5) | 1u);     /* ORR V1.16B, V1.16B, V2.16B */
-    tb_u32(&qb8, 0x4EA01C00u | (24u << 16) | (0u << 5) | 2u);    /* ORR V2.16B, V0.16B, V24.16B */
-    tb_u32(&qb8, 0x6E208400u | (20u << 16) | (2u << 5) | 2u);    /* SUB V2.16B, V2.16B, V20.16B */
-    tb_u32(&qb8, 0x6E203C00u | (2u << 16) | (21u << 5) | 2u);    /* CMHS V2.16B, V21.16B, V2.16B */
-    tb_u32(&qb8, 0x4EA01C00u | (2u << 16) | (1u << 5) | 1u);     /* ORR V1.16B, V1.16B, V2.16B */
-    tb_u32(&qb8, 0x6E205800u | (1u << 5) | 1u);                  /* MVN V1.16B, V1.16B */
-    tb_u32(&qb8, 0x0F0C8400u | (1u << 5) | 1u);                  /* SHRN V1.8B, V1.8H, #4 */
+    tb_u32(&qb8, 0x3DC00000u | (0u << 5) | 0u);               /* LDR Q0, [X0] */
+    tb_u32(&qb8, 0x6E208400u | (16u << 16) | (0u << 5) | 1u); /* SUB V1.16B, V0.16B, V16.16B */
+    tb_u32(&qb8, 0x6E203C00u | (1u << 16) | (17u << 5) | 1u); /* CMHS V1.16B, V17.16B, V1.16B */
+    tb_u32(&qb8, 0x6E208C00u | (18u << 16) | (0u << 5) | 2u); /* CMEQ V2.16B, V0.16B, V18.16B */
+    tb_u32(&qb8, 0x4EA01C00u | (2u << 16) | (1u << 5) | 1u);  /* ORR V1.16B, V1.16B, V2.16B */
+    tb_u32(&qb8, 0x4EA01C00u | (24u << 16) | (0u << 5) | 2u); /* ORR V2.16B, V0.16B, V24.16B */
+    tb_u32(&qb8, 0x6E208400u | (20u << 16) | (2u << 5) | 2u); /* SUB V2.16B, V2.16B, V20.16B */
+    tb_u32(&qb8, 0x6E203C00u | (2u << 16) | (21u << 5) | 2u); /* CMHS V2.16B, V21.16B, V2.16B */
+    tb_u32(&qb8, 0x4EA01C00u | (2u << 16) | (1u << 5) | 1u);  /* ORR V1.16B, V1.16B, V2.16B */
+    tb_u32(&qb8, 0x6E205800u | (1u << 5) | 1u);               /* MVN V1.16B, V1.16B */
+    tb_u32(&qb8, 0x0F0C8400u | (1u << 5) | 1u);               /* SHRN V1.8B, V1.8H, #4 */
     a64_fmov_xd(&qb8, A64_X9, A64_D1);
     a64_cbnz_lbl(&qb8, 1, A64_X9, vstop8);
     a64_add_ri(&qb8, 1, A64_X0, A64_X0, 16);
@@ -1465,13 +1489,18 @@ static int test_neon_greedy_quant_stop_offsets(TJitRuntime *jrt)
     uint8_t lut16[32];
     memset(lut16, 0, sizeof(lut16));
     /* Bucket 0: 0x3000 (Ideographic space), Bucket 1: 0x0020 (ASCII space) */
-    lut16[0] |= 0x11u; lut16[16 + 0] |= 0x01u; lut16[16 + 3] |= 0x10u;
-    lut16[0] |= 0x22u; lut16[16 + 2] |= 0x02u; lut16[16 + 0] |= 0x20u;
+    lut16[0] |= 0x11u;
+    lut16[16 + 0] |= 0x01u;
+    lut16[16 + 3] |= 0x10u;
+    lut16[0] |= 0x22u;
+    lut16[16 + 2] |= 0x02u;
+    lut16[16 + 0] |= 0x20u;
 
     TJitBuf qb16;
     tb_init(&qb16);
     int32_t vloop16 = tb_new_label(&qb16), qtail16 = tb_new_label(&qb16);
-    int32_t vstop16 = tb_new_label(&qb16), qdone16 = tb_new_label(&qb16), adv16 = tb_new_label(&qb16);
+    int32_t vstop16 = tb_new_label(&qb16), qdone16 = tb_new_label(&qb16),
+            adv16 = tb_new_label(&qb16);
 
     a64_bti_c(&qb16);
     a64_mov_rr(&qb16, 1, A64_X14, A64_X0);
@@ -1541,7 +1570,8 @@ static int test_neon_greedy_quant_stop_offsets(TJitRuntime *jrt)
             if (run < 38)
                 b16[1 + run] = stop16[t];
             int64_t got = qfn16(b16 + 1, 38 * 2, lut16);
-            CHECK(got == (int64_t)(run * 2), "NEON 16-bit CMEQ.8H #0 greedy quantifier exact 2*k stop offset");
+            CHECK(got == (int64_t)(run * 2),
+                  "NEON 16-bit CMEQ.8H #0 greedy quantifier exact 2*k stop offset");
         }
     }
     return 0;
@@ -1557,11 +1587,11 @@ static int test_neon_bounded_clamped_quant_stop_offsets(TJitRuntime *jrt)
     int32_t qtail = tb_new_label(&cb16), vstop = tb_new_label(&cb16), qdone = tb_new_label(&cb16);
 
     a64_bti_c(&cb16);
-    a64_mov_rr(&cb16, 1, A64_X13, A64_X0);           /* start */
-    a64_add_rr(&cb16, 1, A64_X15, A64_X0, A64_X1);   /* cbuf_end */
+    a64_mov_rr(&cb16, 1, A64_X13, A64_X0);         /* start */
+    a64_add_rr(&cb16, 1, A64_X15, A64_X0, A64_X1); /* cbuf_end */
     a64_cmp_rr(&cb16, 1, A64_X1, A64_X2);
     a64_csel(&cb16, 1, A64_X9, A64_X2, A64_X1, A64_CC_HI);
-    a64_add_rr(&cb16, 1, A64_X14, A64_X0, A64_X9);   /* scan_end */
+    a64_add_rr(&cb16, 1, A64_X14, A64_X0, A64_X9); /* scan_end */
 
     a64_add_ri(&cb16, 1, A64_X9, A64_X0, 16);
     a64_cmp_rr(&cb16, 1, A64_X9, A64_X15);
@@ -1570,19 +1600,21 @@ static int test_neon_bounded_clamped_quant_stop_offsets(TJitRuntime *jrt)
     a64_cmp_rr(&cb16, 1, A64_X9, A64_X14);
     a64_b_cond_lbl(&cb16, A64_CC_HI, qtail);
 
-    a64_mov_ri32(&cb16, A64_X9, 0x4E00); tb_u32(&cb16, 0x4E020C00u | (9u << 5) | 16u);
-    a64_mov_ri32(&cb16, A64_X9, 0x9FFF - 0x4E00); tb_u32(&cb16, 0x4E020C00u | (9u << 5) | 17u);
+    a64_mov_ri32(&cb16, A64_X9, 0x4E00);
+    tb_u32(&cb16, 0x4E020C00u | (9u << 5) | 16u);
+    a64_mov_ri32(&cb16, A64_X9, 0x9FFF - 0x4E00);
+    tb_u32(&cb16, 0x4E020C00u | (9u << 5) | 17u);
 
     a64_add_ri(&cb16, 1, A64_X9, A64_X0, 16);
     a64_cmp_rr(&cb16, 1, A64_X9, A64_X14);
     a64_b_cond_lbl(&cb16, A64_CC_HI, vclamped);
 
     tb_bind_label(&cb16, vloop);
-    tb_u32(&cb16, 0x3DC00000u | (0u << 5) | 0u);                  /* LDR Q0, [X0] */
-    tb_u32(&cb16, 0x6E608400u | (16u << 16) | (0u << 5) | 1u);    /* SUB V1.8H, V0.8H, V16.8H */
-    tb_u32(&cb16, 0x6E603C00u | (1u << 16) | (17u << 5) | 1u);    /* CMHS V1.8H, V17.8H, V1.8H */
-    tb_u32(&cb16, 0x6E205800u | (1u << 5) | 1u);                  /* MVN V1.16B, V1.16B */
-    tb_u32(&cb16, 0x0F0C8400u | (1u << 5) | 1u);                  /* SHRN V1.8B, V1.8H, #4 */
+    tb_u32(&cb16, 0x3DC00000u | (0u << 5) | 0u);               /* LDR Q0, [X0] */
+    tb_u32(&cb16, 0x6E608400u | (16u << 16) | (0u << 5) | 1u); /* SUB V1.8H, V0.8H, V16.8H */
+    tb_u32(&cb16, 0x6E603C00u | (1u << 16) | (17u << 5) | 1u); /* CMHS V1.8H, V17.8H, V1.8H */
+    tb_u32(&cb16, 0x6E205800u | (1u << 5) | 1u);               /* MVN V1.16B, V1.16B */
+    tb_u32(&cb16, 0x0F0C8400u | (1u << 5) | 1u);               /* SHRN V1.8B, V1.8H, #4 */
     a64_fmov_xd(&cb16, A64_X9, A64_D1);
     a64_cbnz_lbl(&cb16, 1, A64_X9, vstop);
     a64_add_ri(&cb16, 1, A64_X0, A64_X0, 16);
@@ -1650,7 +1682,9 @@ static int test_neon_bounded_clamped_quant_stop_offsets(TJitRuntime *jrt)
                     u16b[1 + run] = stop_u16[run & 3];
                 int64_t got = cfn16(u16b + 1, ulen * 2, cap_u * 2);
                 int64_t exp = (int64_t)(((run < cap_u) ? run : cap_u) * 2);
-                CHECK(got == exp, "NEON 16-bit clamped CJK greedy quantifier exact vec_clamped + CSEL stop offset");
+                CHECK(
+                    got == exp,
+                    "NEON 16-bit clamped CJK greedy quantifier exact vec_clamped + CSEL stop offset");
             }
         }
     }
@@ -1673,11 +1707,16 @@ static int test_neon_lazy_terminator_quant_stop_offsets(TJitRuntime *jrt)
     a64_cmp_rr(&lb16, 1, A64_X9, A64_X15);
     a64_b_cond_lbl(&lb16, A64_CC_HI, qtail);
 
-    a64_mov_ri32(&lb16, A64_X9, 0x000A); tb_u32(&lb16, 0x4E020C00u | (9u << 5) | 16u);
-    a64_mov_ri32(&lb16, A64_X9, 0x000D); tb_u32(&lb16, 0x4E020C00u | (9u << 5) | 18u);
-    a64_mov_ri32(&lb16, A64_X9, 0x2028); tb_u32(&lb16, 0x4E020C00u | (9u << 5) | 20u);
-    a64_mov_ri32(&lb16, A64_X9, 0x0001); tb_u32(&lb16, 0x4E020C00u | (9u << 5) | 21u);
-    a64_mov_ri32(&lb16, A64_X9, 0x3011); tb_u32(&lb16, 0x4E020C00u | (9u << 5) | 22u);
+    a64_mov_ri32(&lb16, A64_X9, 0x000A);
+    tb_u32(&lb16, 0x4E020C00u | (9u << 5) | 16u);
+    a64_mov_ri32(&lb16, A64_X9, 0x000D);
+    tb_u32(&lb16, 0x4E020C00u | (9u << 5) | 18u);
+    a64_mov_ri32(&lb16, A64_X9, 0x2028);
+    tb_u32(&lb16, 0x4E020C00u | (9u << 5) | 20u);
+    a64_mov_ri32(&lb16, A64_X9, 0x0001);
+    tb_u32(&lb16, 0x4E020C00u | (9u << 5) | 21u);
+    a64_mov_ri32(&lb16, A64_X9, 0x3011);
+    tb_u32(&lb16, 0x4E020C00u | (9u << 5) | 22u);
 
     tb_bind_label(&lb16, vloop);
     tb_u32(&lb16, 0x3DC00000u | (0u << 5) | 0u);
@@ -1704,8 +1743,10 @@ static int test_neon_lazy_terminator_quant_stop_offsets(TJitRuntime *jrt)
     a64_mov_ri32(&lb16, A64_X10, 0x3011);
     a64_cmp_rr(&lb16, 0, A64_X9, A64_X10);
     a64_b_cond_lbl(&lb16, A64_CC_EQ, lhit);
-    a64_cmp_ri(&lb16, 0, A64_X9, 0x000A); a64_b_cond_lbl(&lb16, A64_CC_EQ, lfail);
-    a64_cmp_ri(&lb16, 0, A64_X9, 0x000D); a64_b_cond_lbl(&lb16, A64_CC_EQ, lfail);
+    a64_cmp_ri(&lb16, 0, A64_X9, 0x000A);
+    a64_b_cond_lbl(&lb16, A64_CC_EQ, lfail);
+    a64_cmp_ri(&lb16, 0, A64_X9, 0x000D);
+    a64_b_cond_lbl(&lb16, A64_CC_EQ, lfail);
     a64_mov_ri32(&lb16, A64_X10, 0x2028);
     a64_sub_rr(&lb16, 0, A64_X10, A64_X9, A64_X10);
     a64_cmp_ri(&lb16, 0, A64_X10, 1);
@@ -1753,7 +1794,6 @@ static int test_neon_lazy_terminator_quant_stop_offsets(TJitRuntime *jrt)
     return 0;
 }
 
-
 /* Whitebox verification of NEON 16-bit First+Last Dual-Vector Anchor (`CMEQ.8H + AND.16B + SHRN.8B #4 + LDUR Q + BIC`)
  * across dense same-chunk false `first+last` decoys (`【XXXX】` vs true `【系统告警】`). */
 static int test_neon_first_last_anchor_offsets(TJitRuntime *jrt)
@@ -1761,7 +1801,8 @@ static int test_neon_first_last_anchor_offsets(TJitRuntime *jrt)
     TJitBuf ab16;
     tb_init(&ab16);
     int32_t vloop = tb_new_label(&ab16), vhit = tb_new_label(&ab16), vnext = tb_new_label(&ab16);
-    int32_t stail = tb_new_label(&ab16), snext = tb_new_label(&ab16), matched = tb_new_label(&ab16), fail = tb_new_label(&ab16);
+    int32_t stail = tb_new_label(&ab16), snext = tb_new_label(&ab16), matched = tb_new_label(&ab16),
+            fail = tb_new_label(&ab16);
 
     /* X0 = uint16_t *buf, X1 = byte_len; target = 【系统告警】 (6 UTF-16 units = 12B, span_b = 10B) */
     a64_mov_rr(&ab16, 1, A64_X13, A64_X0);
@@ -1780,7 +1821,7 @@ static int test_neon_first_last_anchor_offsets(TJitRuntime *jrt)
     tb_u32(&ab16, 0x4E020C00u | (9u << 5) | 1u);
 
     tb_bind_label(&ab16, vloop);
-    tb_u32(&ab16, 0x3DC00000u | (13u << 5) | 3u); /* LDR Q3, [X13] */
+    tb_u32(&ab16, 0x3DC00000u | (13u << 5) | 3u);                          /* LDR Q3, [X13] */
     tb_u32(&ab16, 0x3CC00000u | ((10u & 0x1FFu) << 12) | (13u << 5) | 4u); /* LDUR Q4, [X13, #10] */
     tb_u32(&ab16, 0x6E608C00u | (0u << 16) | (3u << 5) | 3u); /* CMEQ V3.8H, V3.8H, V0.8H */
     tb_u32(&ab16, 0x6E608C00u | (1u << 16) | (4u << 5) | 4u); /* CMEQ V4.8H, V4.8H, V1.8H */
@@ -1870,11 +1911,11 @@ static int test_neon_first_last_anchor_offsets(TJitRuntime *jrt)
             memcpy(wbuf + 1 + pos, target6, sizeof(target6));
         int64_t got = fn16(wbuf + 1, 36 * 2);
         int64_t exp = (pos <= 30) ? (int64_t)(pos * 2) : -1;
-        CHECK(got == exp, "NEON 8H first+last anchor16 exact 2*k offset across same-chunk 【XXXX】 decoys");
+        CHECK(got == exp,
+              "NEON 8H first+last anchor16 exact 2*k offset across same-chunk 【XXXX】 decoys");
     }
     return 0;
 }
-
 
 /* Whitebox verification of NEON 4-Bucket Full-4-Nibble 16-bit UTF-16 Teddy Dual-Position Scanner
  * (`TBL.16B + W = M0 & M1 + R = W & (W >>_u16 12)`) on 4 CJK patterns (`pos0=0`, `pos1=3`),
@@ -1893,10 +1934,14 @@ static int test_neon_teddy_dual_nibble_multi_pattern_scan(TJitRuntime *jrt)
     for (int b = 0; b < 4; b++) {
         uint16_t u0 = pats16[b][0], u3 = pats16[b][3];
         uint8_t lob = (uint8_t)(1u << b), hib = (uint8_t)(1u << (b + 4));
-        lut0[u0 & 15u] |= lob; lut0[16u + ((u0 >> 4) & 15u)] |= lob;
-        lut0[(u0 >> 8) & 15u] |= hib; lut0[16u + ((u0 >> 12) & 15u)] |= hib;
-        lut1[u3 & 15u] |= lob; lut1[16u + ((u3 >> 4) & 15u)] |= lob;
-        lut1[(u3 >> 8) & 15u] |= hib; lut1[16u + ((u3 >> 12) & 15u)] |= hib;
+        lut0[u0 & 15u] |= lob;
+        lut0[16u + ((u0 >> 4) & 15u)] |= lob;
+        lut0[(u0 >> 8) & 15u] |= hib;
+        lut0[16u + ((u0 >> 12) & 15u)] |= hib;
+        lut1[u3 & 15u] |= lob;
+        lut1[16u + ((u3 >> 4) & 15u)] |= lob;
+        lut1[(u3 >> 8) & 15u] |= hib;
+        lut1[16u + ((u3 >> 12) & 15u)] |= hib;
     }
 
     TJitBuf tb16;
@@ -1909,33 +1954,33 @@ static int test_neon_teddy_dual_nibble_multi_pattern_scan(TJitRuntime *jrt)
     a64_add_rr(&tb16, 1, A64_X14, A64_X0, A64_X1);
     a64_sub_ri(&tb16, 1, A64_X14, A64_X14, 6 + 16);
 
-    tb_u32(&tb16, 0x3DC00000u | (2u << 5) | 0u);                  /* LDR Q0, [X2] */
-    tb_u32(&tb16, 0x3DC00000u | (1u << 10) | (2u << 5) | 1u);     /* LDR Q1, [X2, #16] */
-    tb_u32(&tb16, 0x3DC00000u | (3u << 5) | 2u);                  /* LDR Q2, [X3] */
-    tb_u32(&tb16, 0x3DC00000u | (1u << 10) | (3u << 5) | 3u);     /* LDR Q3, [X3, #16] */
+    tb_u32(&tb16, 0x3DC00000u | (2u << 5) | 0u);              /* LDR Q0, [X2] */
+    tb_u32(&tb16, 0x3DC00000u | (1u << 10) | (2u << 5) | 1u); /* LDR Q1, [X2, #16] */
+    tb_u32(&tb16, 0x3DC00000u | (3u << 5) | 2u);              /* LDR Q2, [X3] */
+    tb_u32(&tb16, 0x3DC00000u | (1u << 10) | (3u << 5) | 3u); /* LDR Q3, [X3, #16] */
     a64_mov_ri32(&tb16, A64_X9, 0x0F);
-    tb_u32(&tb16, 0x4E010C00u | (9u << 5) | 4u);                  /* DUP V4.16B, W9 */
+    tb_u32(&tb16, 0x4E010C00u | (9u << 5) | 4u); /* DUP V4.16B, W9 */
 
     tb_bind_label(&tb16, vloop);
-    tb_u32(&tb16, 0x3DC00000u | (13u << 5) | 5u);                 /* LDR Q5, [X13] */
-    tb_u32(&tb16, 0x6F0C0400u | (5u << 5) | 6u);                  /* USHR V6.16B, V5.16B, #4 */
-    tb_u32(&tb16, 0x4E201C00u | (4u << 16) | (5u << 5) | 5u);     /* AND V5.16B, V5.16B, V4.16B */
-    tb_u32(&tb16, 0x4E000000u | (5u << 16) | (0u << 5) | 5u);     /* TBL V5.16B, {V0.16B}, V5.16B */
-    tb_u32(&tb16, 0x4E000000u | (6u << 16) | (1u << 5) | 6u);     /* TBL V6.16B, {V1.16B}, V6.16B */
-    tb_u32(&tb16, 0x4E201C00u | (6u << 16) | (5u << 5) | 5u);     /* AND V5.16B, V5.16B, V6.16B */
+    tb_u32(&tb16, 0x3DC00000u | (13u << 5) | 5u);             /* LDR Q5, [X13] */
+    tb_u32(&tb16, 0x6F0C0400u | (5u << 5) | 6u);              /* USHR V6.16B, V5.16B, #4 */
+    tb_u32(&tb16, 0x4E201C00u | (4u << 16) | (5u << 5) | 5u); /* AND V5.16B, V5.16B, V4.16B */
+    tb_u32(&tb16, 0x4E000000u | (5u << 16) | (0u << 5) | 5u); /* TBL V5.16B, {V0.16B}, V5.16B */
+    tb_u32(&tb16, 0x4E000000u | (6u << 16) | (1u << 5) | 6u); /* TBL V6.16B, {V1.16B}, V6.16B */
+    tb_u32(&tb16, 0x4E201C00u | (6u << 16) | (5u << 5) | 5u); /* AND V5.16B, V5.16B, V6.16B */
 
     tb_u32(&tb16, 0x3CC00000u | ((6u & 0x1FFu) << 12) | (13u << 5) | 6u); /* LDUR Q6, [X13, #6] */
-    tb_u32(&tb16, 0x6F0C0400u | (6u << 5) | 7u);                  /* USHR V7.16B, V6.16B, #4 */
-    tb_u32(&tb16, 0x4E201C00u | (4u << 16) | (6u << 5) | 6u);     /* AND V6.16B, V6.16B, V4.16B */
-    tb_u32(&tb16, 0x4E000000u | (6u << 16) | (2u << 5) | 6u);     /* TBL V6.16B, {V2.16B}, V6.16B */
-    tb_u32(&tb16, 0x4E000000u | (7u << 16) | (3u << 5) | 7u);     /* TBL V7.16B, {V3.16B}, V7.16B */
-    tb_u32(&tb16, 0x4E201C00u | (7u << 16) | (6u << 5) | 6u);     /* AND V6.16B, V6.16B, V7.16B */
+    tb_u32(&tb16, 0x6F0C0400u | (6u << 5) | 7u);              /* USHR V7.16B, V6.16B, #4 */
+    tb_u32(&tb16, 0x4E201C00u | (4u << 16) | (6u << 5) | 6u); /* AND V6.16B, V6.16B, V4.16B */
+    tb_u32(&tb16, 0x4E000000u | (6u << 16) | (2u << 5) | 6u); /* TBL V6.16B, {V2.16B}, V6.16B */
+    tb_u32(&tb16, 0x4E000000u | (7u << 16) | (3u << 5) | 7u); /* TBL V7.16B, {V3.16B}, V7.16B */
+    tb_u32(&tb16, 0x4E201C00u | (7u << 16) | (6u << 5) | 6u); /* AND V6.16B, V6.16B, V7.16B */
 
-    tb_u32(&tb16, 0x4E201C00u | (6u << 16) | (5u << 5) | 5u);     /* W = M0 & M1 */
-    tb_u32(&tb16, 0x6F140400u | (5u << 5) | 6u);                  /* USHR V6.8H, V5.8H, #12 */
-    tb_u32(&tb16, 0x4E201C00u | (6u << 16) | (5u << 5) | 5u);     /* R = W & (W >> 12) */
+    tb_u32(&tb16, 0x4E201C00u | (6u << 16) | (5u << 5) | 5u); /* W = M0 & M1 */
+    tb_u32(&tb16, 0x6F140400u | (5u << 5) | 6u);              /* USHR V6.8H, V5.8H, #12 */
+    tb_u32(&tb16, 0x4E201C00u | (6u << 16) | (5u << 5) | 5u); /* R = W & (W >> 12) */
     a64_fmov_xd(&tb16, A64_X9, A64_D5);
-    tb_u32(&tb16, 0x4E183C00u | (5u << 5) | 10u);                 /* UMOV X10, V5.D[1] */
+    tb_u32(&tb16, 0x4E183C00u | (5u << 5) | 10u); /* UMOV X10, V5.D[1] */
     a64_orr_rr(&tb16, 1, A64_X9, A64_X9, A64_X10);
     a64_cbnz_lbl(&tb16, 1, A64_X9, vmask);
     a64_add_ri(&tb16, 1, A64_X13, A64_X13, 16);
@@ -1947,8 +1992,8 @@ static int test_neon_teddy_dual_nibble_multi_pattern_scan(TJitRuntime *jrt)
     a64_ret(&tb16);
 
     tb_bind_label(&tb16, vmask);
-    tb_u32(&tb16, 0x4E608C00u | (5u << 16) | (5u << 5) | 5u);     /* CMTST V5.8H, V5.8H, V5.8H */
-    tb_u32(&tb16, 0x0F0C8400u | (5u << 5) | 5u);                  /* SHRN V5.8B, V5.8H, #4 */
+    tb_u32(&tb16, 0x4E608C00u | (5u << 16) | (5u << 5) | 5u); /* CMTST V5.8H, V5.8H, V5.8H */
+    tb_u32(&tb16, 0x0F0C8400u | (5u << 5) | 5u);              /* SHRN V5.8B, V5.8H, #4 */
     a64_fmov_xd(&tb16, A64_X9, A64_D5);
     tb_u32(&tb16, 0xDAC00000u | (9u << 5) | 9u);
     tb_u32(&tb16, 0xDAC01000u | (9u << 5) | 9u);
@@ -1963,10 +2008,8 @@ static int test_neon_teddy_dual_nibble_multi_pattern_scan(TJitRuntime *jrt)
     CHECK(tfn16 != NULL, "neon teddy16 publish");
 
     /* Cross-bucket decoys: 系统日线 (pos0=系[b0], pos3=线[b1]!) and 节点正警 (pos0=节[b1], pos3=警[b0]!) */
-    static const uint16_t decoys16[8] = {
-        0x7CFBu, 0x7EDFu, 0x65E5u, 0x7EBFu,
-        0x8282u, 0x70B9u, 0x6B63u, 0x8B66u
-    };
+    static const uint16_t decoys16[8] = {0x7CFBu, 0x7EDFu, 0x65E5u, 0x7EBFu,
+                                         0x8282u, 0x70B9u, 0x6B63u, 0x8B66u};
     uint16_t wbuf[64];
     for (int pi = 0; pi < 4; pi++) {
         for (int pos = 0; pos <= 26; pos++) {
@@ -1981,7 +2024,8 @@ static int test_neon_teddy_dual_nibble_multi_pattern_scan(TJitRuntime *jrt)
                 memcpy(wbuf + 1 + pos, pats16[pi], 4 * sizeof(uint16_t));
             int64_t got = tfn16(wbuf + 1, 36 * 2, lut0, lut1);
             int64_t exp = (pos <= 25) ? (int64_t)(pos * 2) : -1;
-            CHECK(got == exp, "NEON Teddy16 4-bucket full-4-nibble zero cross-bucket FP & exact 2*k offset");
+            CHECK(got == exp,
+                  "NEON Teddy16 4-bucket full-4-nibble zero cross-bucket FP & exact 2*k offset");
         }
     }
 
@@ -1993,13 +2037,13 @@ static int test_neon_teddy_dual_nibble_multi_pattern_scan(TJitRuntime *jrt)
         TJitBuf tb64;
         tb_init(&tb64);
         /* fn64(X0=const uint8_t *in16, X1=uint8_t *out16, X2=const uint8_t *tbl64) */
-        tb_u32(&tb64, 0x3DC00000u | (2u << 5) | 0u);                  /* LDR Q0, [X2, #0] */
-        tb_u32(&tb64, 0x3DC00000u | (1u << 10) | (2u << 5) | 1u);     /* LDR Q1, [X2, #16] */
-        tb_u32(&tb64, 0x3DC00000u | (2u << 10) | (2u << 5) | 2u);     /* LDR Q2, [X2, #32] */
-        tb_u32(&tb64, 0x3DC00000u | (3u << 10) | (2u << 5) | 3u);     /* LDR Q3, [X2, #48] */
-        tb_u32(&tb64, 0x3DC00000u | (0u << 5) | 4u);                  /* LDR Q4, [X0, #0] */
-        tb_u32(&tb64, 0x4E006000u | (4u << 16) | (0u << 5) | 5u);     /* TBL V5.16B, {V0..V3}, V4.16B */
-        tb_u32(&tb64, 0x3D800000u | (1u << 5) | 5u);                  /* STR Q5, [X1, #0] */
+        tb_u32(&tb64, 0x3DC00000u | (2u << 5) | 0u);              /* LDR Q0, [X2, #0] */
+        tb_u32(&tb64, 0x3DC00000u | (1u << 10) | (2u << 5) | 1u); /* LDR Q1, [X2, #16] */
+        tb_u32(&tb64, 0x3DC00000u | (2u << 10) | (2u << 5) | 2u); /* LDR Q2, [X2, #32] */
+        tb_u32(&tb64, 0x3DC00000u | (3u << 10) | (2u << 5) | 3u); /* LDR Q3, [X2, #48] */
+        tb_u32(&tb64, 0x3DC00000u | (0u << 5) | 4u);              /* LDR Q4, [X0, #0] */
+        tb_u32(&tb64, 0x4E006000u | (4u << 16) | (0u << 5) | 5u); /* TBL V5.16B, {V0..V3}, V4.16B */
+        tb_u32(&tb64, 0x3D800000u | (1u << 5) | 5u);              /* STR Q5, [X1, #0] */
         a64_ret(&tb64);
 
         typedef void (*Tbl64Fn)(const uint8_t *, uint8_t *, const uint8_t *);
@@ -2012,7 +2056,8 @@ static int test_neon_teddy_dual_nibble_multi_pattern_scan(TJitRuntime *jrt)
         fn64(in16, out16, tbl64);
         for (int k = 0; k < 16; k++) {
             uint8_t exp = (in16[k] < 64u) ? (uint8_t)(0x80u | in16[k]) : 0u;
-            CHECK(out16[k] == exp, "NEON TBL4 64B exact lookup & >=64 out-of-range hardware zeroing");
+            CHECK(out16[k] == exp,
+                  "NEON TBL4 64B exact lookup & >=64 out-of-range hardware zeroing");
         }
     }
     return 0;
@@ -2038,9 +2083,9 @@ static int test_zero_bt_gpr_stp_capture_commit(TJitRuntime *jrt)
     a64_stp64(&zb, A64_X23, A64_X24, A64_SP, 48);
     a64_stp64(&zb, A64_X25, A64_X26, A64_SP, 64);
 
-    a64_mov_rr(&zb, 1, A64_X21, A64_X0); /* cptr */
+    a64_mov_rr(&zb, 1, A64_X21, A64_X0);         /* cptr */
     a64_add_rr(&zb, 1, A64_X22, A64_X0, A64_X1); /* cbuf_end */
-    a64_mov_rr(&zb, 1, A64_X20, A64_X2); /* capture */
+    a64_mov_rr(&zb, 1, A64_X20, A64_X2);         /* capture */
 
     tb_bind_label(&zb, scan_lbl);
     a64_cmp_rr(&zb, 1, A64_X21, A64_X22);
@@ -2131,26 +2176,24 @@ static int test_zero_bt_gpr_stp_capture_commit(TJitRuntime *jrt)
 typedef uint64_t (*a64_x18_target_fn)(uint64_t, uint64_t);
 extern uint64_t a64_call_with_x18_canary(a64_x18_target_fn fn, uint64_t a0, uint64_t a1,
                                          uint64_t canary_in, uint64_t *canary_out);
-__asm__(
-    ".text\n"
-    ".p2align 4\n"
-    ".type a64_call_with_x18_canary, %function\n"
-    "a64_call_with_x18_canary:\n"
-    "    stp x29, x30, [sp, #-32]!\n"
-    "    mov x29, sp\n"
-    "    stp x18, x4, [sp, #16]\n"
-    "    mov x9, x0\n"
-    "    mov x0, x1\n"
-    "    mov x1, x2\n"
-    "    mov x18, x3\n"
-    "    blr x9\n"
-    "    ldp x10, x11, [sp, #16]\n"
-    "    str x18, [x11]\n"
-    "    mov x18, x10\n"
-    "    ldp x29, x30, [sp], #32\n"
-    "    ret\n"
-    ".size a64_call_with_x18_canary, .-a64_call_with_x18_canary\n"
-);
+__asm__(".text\n"
+        ".p2align 4\n"
+        ".type a64_call_with_x18_canary, %function\n"
+        "a64_call_with_x18_canary:\n"
+        "    stp x29, x30, [sp, #-32]!\n"
+        "    mov x29, sp\n"
+        "    stp x18, x4, [sp, #16]\n"
+        "    mov x9, x0\n"
+        "    mov x0, x1\n"
+        "    mov x1, x2\n"
+        "    mov x18, x3\n"
+        "    blr x9\n"
+        "    ldp x10, x11, [sp, #16]\n"
+        "    str x18, [x11]\n"
+        "    mov x18, x10\n"
+        "    ldp x29, x30, [sp], #32\n"
+        "    ret\n"
+        ".size a64_call_with_x18_canary, .-a64_call_with_x18_canary\n");
 
 #ifdef __ANDROID__
 static uint64_t android_full_runtime_x18_workload(uint64_t a0, uint64_t a1)
@@ -2165,15 +2208,14 @@ static uint64_t android_full_runtime_x18_workload(uint64_t a0, uint64_t a1)
         JS_FreeRuntime(rt);
         return 0;
     }
-    const char *code =
-        "function Box(v) { this.v = v; }\n"
-        "Box.prototype.inc = function(d) { return (this.v + d) | 0; };\n"
-        "let s = 0; const re = /k_([0-9]{2,4})_v/;\n"
-        "for (let i = 0; i < 48; i++) {\n"
-        "  const b = new Box(i); s += b.inc(3);\n"
-        "  const m = re.exec('xx_k_1638_v_yy'); if (m) s += m[1].length;\n"
-        "}\n"
-        "s;\n";
+    const char *code = "function Box(v) { this.v = v; }\n"
+                       "Box.prototype.inc = function(d) { return (this.v + d) | 0; };\n"
+                       "let s = 0; const re = /k_([0-9]{2,4})_v/;\n"
+                       "for (let i = 0; i < 48; i++) {\n"
+                       "  const b = new Box(i); s += b.inc(3);\n"
+                       "  const m = re.exec('xx_k_1638_v_yy'); if (m) s += m[1].length;\n"
+                       "}\n"
+                       "s;\n";
     JSValue v = JS_Eval(ctx, code, strlen(code), "<android_x18>", JS_EVAL_TYPE_GLOBAL);
     int32_t res = 0;
     if (!JS_IsException(v))
@@ -2190,7 +2232,8 @@ static int test_android_armv8_pagesize_wx_and_x18_canary(void)
 {
     size_t psz = tjit_os_page_size();
     long sys_psz = sysconf(_SC_PAGESIZE);
-    CHECK(psz >= 4096u && (psz & (psz - 1u)) == 0u, "tjit_os_page_size must be power-of-two >= 4096");
+    CHECK(psz >= 4096u && (psz & (psz - 1u)) == 0u,
+          "tjit_os_page_size must be power-of-two >= 4096");
     if (sys_psz > 4096 && ((unsigned long)sys_psz & ((unsigned long)sys_psz - 1ul)) == 0ul)
         CHECK(psz == (size_t)sys_psz, "tjit_os_page_size must match kernel/QEMU _SC_PAGESIZE");
 
@@ -2221,7 +2264,8 @@ static int test_android_armv8_pagesize_wx_and_x18_canary(void)
         uint8_t *rx = tjit_arena_publish(&arena, b.buf, b.len);
         tb_free(&b);
         CHECK(rx != NULL, "Suite 11 incremental multi-page tjit_arena_publish failed");
-        CHECK((arena.chunks->rx_end % psz) == 0u, "chunk rx_end must stay aligned to dynamic OS page size");
+        CHECK((arena.chunks->rx_end % psz) == 0u,
+              "chunk rx_end must stay aligned to dynamic OS page size");
         fns[i] = (a64_x18_target_fn)(uintptr_t)rx;
     }
     CHECK(arena.chunks->used > 16384u, "Suite 11 must cross 16 KiB page boundary inside chunk");
@@ -2234,29 +2278,35 @@ static int test_android_armv8_pagesize_wx_and_x18_canary(void)
         uint64_t observed_canary = 0;
         uint64_t got = a64_call_with_x18_canary(fns[i], 10u, 7u, expected_canary, &observed_canary);
         CHECK(got == 10u + 48u + 14u + i, "Suite 11 cross-page function execution mismatch");
-        CHECK(observed_canary == expected_canary, "Android ARM64 x18 SCS platform register clobbered by JIT!");
+        CHECK(observed_canary == expected_canary,
+              "Android ARM64 x18 SCS platform register clobbered by JIT!");
     }
 
 #ifdef __ANDROID__
     {
         uint64_t obs_rt = 0;
         uint64_t exp_rt = 0x5C50B1091CA64018ULL;
-        uint64_t rt_res = a64_call_with_x18_canary(android_full_runtime_x18_workload, 1u, 2u, exp_rt, &obs_rt);
-        CHECK(rt_res > 1000u && obs_rt == exp_rt, "Android Bionic full three-tier + RJIT clobbered x18!");
+        uint64_t rt_res =
+            a64_call_with_x18_canary(android_full_runtime_x18_workload, 1u, 2u, exp_rt, &obs_rt);
+        CHECK(rt_res > 1000u && obs_rt == exp_rt,
+              "Android Bionic full three-tier + RJIT clobbered x18!");
     }
 #endif
 
     uintptr_t rx_lo = (uintptr_t)arena.chunks->base;
     uintptr_t rx_hi = rx_lo + arena.chunks->rx_end;
     int rwx_all = -1, rw_in_rx = -1, rx_in_rx = -1;
-    CHECK(inspect_proc_maps(rx_lo, rx_hi, &rwx_all, &rw_in_rx, &rx_in_rx) == 0, "Suite 11 /proc/self/maps failed");
+    CHECK(inspect_proc_maps(rx_lo, rx_hi, &rwx_all, &rw_in_rx, &rx_in_rx) == 0,
+          "Suite 11 /proc/self/maps failed");
     CHECK(rwx_all == 0, "Suite 11 found RWX mapping (Android SELinux W^X violation!)");
-    CHECK(rw_in_rx == 0 && rx_in_rx >= 1, "Suite 11 published [0, rx_end) pages must be strictly r-xp (0 rw)");
+    CHECK(rw_in_rx == 0 && rx_in_rx >= 1,
+          "Suite 11 published [0, rx_end) pages must be strictly r-xp (0 rw)");
     if (arena.chunks->rx_end < arena.chunks->size) {
         int rw_tail = -1, rx_tail = -1;
         CHECK(inspect_proc_maps(rx_hi, rx_lo + arena.chunks->size, NULL, &rw_tail, &rx_tail) == 0,
               "Suite 11 tail /proc/self/maps failed");
-        CHECK(rx_tail == 0 && rw_tail >= 1, "Suite 11 unwritten tail pages [rx_end, size) must be non-exec rw-p");
+        CHECK(rx_tail == 0 && rw_tail >= 1,
+              "Suite 11 unwritten tail pages [rx_end, size) must be non-exec rw-p");
     }
     tjit_arena_free_all(&arena);
     return 0;
@@ -2271,23 +2321,22 @@ static int test_tier2_arr_push_64bit_tag_signext(void)
     JSContext *ctx = JS_NewContext(rt);
     CHECK(ctx != NULL, "JS_NewContext failed in Suite 12");
 
-    const char *src =
-        "function interpSink(x) { with ({}) { return x[0]; } }\n"
-        "function pushThree(tok) {\n"
-        "  let arr = [];\n"
-        "  arr.push(tok);\n"
-        "  arr.push('str_' + tok[0]);\n"
-        "  arr.push(123456789012345678901234567890n);\n"
-        "  return arr;\n"
-        "}\n"
-        "function popOne(arr) { return arr.pop(); }\n"
-        "globalThis.lastArr = null;\n"
-        "for (let i = 0; i < 160; i++) {\n"
-        "  let a = pushThree(['k' + (i & 7), i]);\n"
-        "  if (i < 159) { popOne(a); popOne(a); interpSink(popOne(a)); }\n"
-        "  else globalThis.lastArr = a;\n"
-        "}\n"
-        "1;\n";
+    const char *src = "function interpSink(x) { with ({}) { return x[0]; } }\n"
+                      "function pushThree(tok) {\n"
+                      "  let arr = [];\n"
+                      "  arr.push(tok);\n"
+                      "  arr.push('str_' + tok[0]);\n"
+                      "  arr.push(123456789012345678901234567890n);\n"
+                      "  return arr;\n"
+                      "}\n"
+                      "function popOne(arr) { return arr.pop(); }\n"
+                      "globalThis.lastArr = null;\n"
+                      "for (let i = 0; i < 160; i++) {\n"
+                      "  let a = pushThree(['k' + (i & 7), i]);\n"
+                      "  if (i < 159) { popOne(a); popOne(a); interpSink(popOne(a)); }\n"
+                      "  else globalThis.lastArr = a;\n"
+                      "}\n"
+                      "1;\n";
 
     JSValue r0 = JS_Eval(ctx, src, strlen(src), "<suite12-arr-push-tag64>", JS_EVAL_TYPE_GLOBAL);
     CHECK(!JS_IsException(r0), "Suite 12 setup eval failed");
@@ -2358,6 +2407,7 @@ int main(void)
         return 1;
 
     tjit_arena_free_all(&jrt);
-    printf("PASS: test_tjit_emitter_aarch64_wx (all 10 AArch64 AAPCS64 emitter + Phase-3 IC + Phase-4 Tier-2 + Phase-5 RJIT/Inliner + W^X suites OK)\n");
+    printf(
+        "PASS: test_tjit_emitter_aarch64_wx (all 10 AArch64 AAPCS64 emitter + Phase-3 IC + Phase-4 Tier-2 + Phase-5 RJIT/Inliner + W^X suites OK)\n");
     return 0;
 }

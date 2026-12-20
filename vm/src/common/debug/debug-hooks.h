@@ -89,7 +89,8 @@ static void qjs_debug_on_context_final_free(JSContext *ctx);
 static void qjs_debug_set_saved_frame_state(JSRuntime *rt, unsigned char state);
 static int qjs_debug_on_interrupt(JSContext *ctx);
 static __attribute__((unused)) int qjs_debug_on_fast_debugger_stmt(JSContext *ctx, JSStackFrame *sf,
-                                           JSFunctionBytecode *b, uint32_t pc_off);
+                                                                   JSFunctionBytecode *b,
+                                                                   uint32_t pc_off);
 static void qjs_debug_on_throw(JSContext *ctx, JSValueConst exc);
 static void qjs_debug_on_resume_throw(JSContext *ctx, JSValueConst exc);
 static void qjs_debug_defer_resume_throw(JSContext *ctx);

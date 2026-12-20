@@ -16,7 +16,6 @@
  *     (read/write/append/length), and TypedArray fast paths.
  */
 
-
 static inline JSProperty *qjs_wasm_find_own_data_prop(JSObject *p, JSAtom atom)
 {
     JSShape *sh = p->shape;
@@ -127,7 +126,10 @@ qjs_enter_frame:;
                 QJSDebugFrame _wdf;
                 bool _pushed = (qjs_dbg_find_debug_frame(rt, wf->sf) == NULL);
                 if (_pushed) {
-                    uint8_t _ro = (wf->caller_wf == NULL && wf->arg_allocated_size == 0 && b->arg_count > 0) ? 1u : 0u;
+                    uint8_t _ro =
+                        (wf->caller_wf == NULL && wf->arg_allocated_size == 0 && b->arg_count > 0)
+                            ? 1u
+                            : 0u;
                     wf->cur_pc = pc;
                     wf->cur_sp = sp;
                     qjs_debug_push_frame(rt, &_wdf, wf->sf, b, wf->stack_buf, &wf->cur_sp,

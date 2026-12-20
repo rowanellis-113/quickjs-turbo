@@ -230,11 +230,7 @@ static int run_once(bool enable_jit, const char *req_layer, char *digest_out, si
                     uint32_t *out_l1, uint32_t *out_l2, size_t *out_total_allocs)
 {
     const JSMallocFunctions mf = {
-        gc_leak_calloc,
-        gc_leak_malloc,
-        gc_leak_free,
-        gc_leak_realloc,
-        gc_leak_usable_size,
+        gc_leak_calloc, gc_leak_malloc, gc_leak_free, gc_leak_realloc, gc_leak_usable_size,
     };
     LeakAlloc la = {0, 0, 0};
 
@@ -326,8 +322,8 @@ static int run_once(bool enable_jit, const char *req_layer, char *digest_out, si
     JS_FreeRuntime(rt);
 
     if (la.live_allocs != 0 || la.live_bytes != 0) {
-        fprintf(stderr, "GCSTRESS_LEAK (jit=%d): live_allocs=%zu live_bytes=%zu\n",
-                (int)enable_jit, la.live_allocs, la.live_bytes);
+        fprintf(stderr, "GCSTRESS_LEAK (jit=%d): live_allocs=%zu live_bytes=%zu\n", (int)enable_jit,
+                la.live_allocs, la.live_bytes);
         return 1;
     }
     if (out_total_allocs)

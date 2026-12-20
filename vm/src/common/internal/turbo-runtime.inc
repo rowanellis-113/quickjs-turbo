@@ -201,7 +201,7 @@ JS_EXTERN size_t JS_PurgePropertyIC(JSRuntime *rt)
 #endif
 #if defined(__wasm32__) && defined(QJS_WASM_JIT_ACTIVE) && QJS_WASM_JIT_ACTIVE
         {
-            extern void qjs_wjit_purge_idle_runtime(JSRuntime *rt);
+            extern void qjs_wjit_purge_idle_runtime(JSRuntime * rt);
             qjs_wjit_purge_idle_runtime(rt);
         }
 #endif

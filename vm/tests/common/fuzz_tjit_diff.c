@@ -128,11 +128,7 @@ static size_t trk_usable_size(const void *ptr)
 }
 
 static const JSMallocFunctions g_trk_mf = {
-    trk_calloc,
-    trk_malloc,
-    trk_free,
-    trk_realloc,
-    trk_usable_size,
+    trk_calloc, trk_malloc, trk_free, trk_realloc, trk_usable_size,
 };
 
 static int step_interrupt_cb(JSContext *ctx, void *opaque)
@@ -328,14 +324,38 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 }
 
 static const char *const kJsTokens[] = {
-    "0",                  "-0",                 "1",                  "-1",
-    "2147483647",         "-2147483648",        "0.5",                "NaN",
-    "null",               "true",               "false",              "undefined",
-    "1n",                 "-1n",                " + ",                " - ",
-    " * ",                " | ",                " ^ ",                " >>> ",
-    " === ",              " !== ",              "?.a",                "[0]",
-    ".x",                 "delete o.x;",        "break;",             "continue;",
-    "Object.keys(o).length", ".replace(/a+/g,'b')", ".split(/[,;]/,2)", "new Proxy({}, {})",
+    "0",
+    "-0",
+    "1",
+    "-1",
+    "2147483647",
+    "-2147483648",
+    "0.5",
+    "NaN",
+    "null",
+    "true",
+    "false",
+    "undefined",
+    "1n",
+    "-1n",
+    " + ",
+    " - ",
+    " * ",
+    " | ",
+    " ^ ",
+    " >>> ",
+    " === ",
+    " !== ",
+    "?.a",
+    "[0]",
+    ".x",
+    "delete o.x;",
+    "break;",
+    "continue;",
+    "Object.keys(o).length",
+    ".replace(/a+/g,'b')",
+    ".split(/[,;]/,2)",
+    "new Proxy({}, {})",
 };
 
 static uint32_t xorshift32(uint32_t *state)
@@ -384,8 +404,8 @@ static __attribute__((unused)) void synthesize_program(uint32_t seed, char *out,
     uint32_t rng = seed * 2654435761u + 17u;
     static const char *const kOps[] = {"+", "-", "*", "|", "&", "^", ">>>", "<<", "==", "===", "<"};
     static const char *const kVals[] = {
-        "0", "-0", "1", "-1", "2", "7", "0x7ffffffe", "-0x80000000", "1.5", "-2.25",
-        "NaN", "true", "false", "null", "undefined", "'s'", "'12'"};
+        "0",     "-0",  "1",    "-1",    "2",    "7",         "0x7ffffffe", "-0x80000000", "1.5",
+        "-2.25", "NaN", "true", "false", "null", "undefined", "'s'",        "'12'"};
     const char *op1 = kOps[xorshift32(&rng) % 11u];
     const char *op2 = kOps[xorshift32(&rng) % 11u];
     const char *v1 = kVals[xorshift32(&rng) % 17u];
@@ -517,66 +537,69 @@ static __attribute__((unused)) void synthesize_program(uint32_t seed, char *out,
     } else if (variant == 6) {
         /* U63: 4-class polymorphic prototype-holder Call-IC + mid-loop prototype override */
         int flip = 3 + (n_iters >> 1);
-        snprintf(out, cap,
-                 "class B { constructor(w) { this.w = w; } calc(x) { return (this.w %s x) %s (%s); } }\n"
-                 "class C1 extends B { constructor(w) { super(w); this.p1 = 1; } }\n"
-                 "class C2 extends B { constructor(w) { super(w); this.p2 = 2; this.q = 3; } }\n"
-                 "class C3 extends C1 { calc(x) { return String(this.w) + ':' + String(x); } }\n"
-                 "function runPic(n) {\n"
-                 "  const xs = [new B(2), new C1(5), new C2(9), new C3(4)];\n"
-                 "  let out = [];\n"
-                 "  for (let i = 0; i < n; i++) {\n"
-                 "    if (i === %d) B.prototype.calc = function(z) { return (this.w - z) | 0; };\n"
-                 "    out.push(xs[i & 3].calc(i));\n"
-                 "  }\n"
-                 "  return JSON.stringify(out);\n"
-                 "}\n"
-                 "runPic(%d);\n",
-                 op1, op2, v1, flip, n_iters);
+        snprintf(
+            out, cap,
+            "class B { constructor(w) { this.w = w; } calc(x) { return (this.w %s x) %s (%s); } }\n"
+            "class C1 extends B { constructor(w) { super(w); this.p1 = 1; } }\n"
+            "class C2 extends B { constructor(w) { super(w); this.p2 = 2; this.q = 3; } }\n"
+            "class C3 extends C1 { calc(x) { return String(this.w) + ':' + String(x); } }\n"
+            "function runPic(n) {\n"
+            "  const xs = [new B(2), new C1(5), new C2(9), new C3(4)];\n"
+            "  let out = [];\n"
+            "  for (let i = 0; i < n; i++) {\n"
+            "    if (i === %d) B.prototype.calc = function(z) { return (this.w - z) | 0; };\n"
+            "    out.push(xs[i & 3].calc(i));\n"
+            "  }\n"
+            "  return JSON.stringify(out);\n"
+            "}\n"
+            "runPic(%d);\n",
+            op1, op2, v1, flip, n_iters);
     } else if (variant == 7) {
         /* U64: 6-RegExp 4-way RJIT cache churn + exec/test/replace/split + named groups & bt */
         uint32_t lim = 1u + (xorshift32(&rng) % 4u);
-        snprintf(out, cap,
-                 "const rxs = [/^(?<h>[a-z]+)-(\\d+)$/, /(a+)+b/, /[0-9]+/y, /[,;|]+/, /\\s+/g, /([xy])\\1/];\n"
-                 "function lex(i) {\n"
-                 "  const s = 'ab-42 ; xx  aaab,cd|' + String(i);\n"
-                 "  const m = rxs[0].exec('tok-' + i);\n"
-                 "  const bt = rxs[1].test((i & 1) ? 'aaaaab' : 'aaaaac');\n"
-                 "  rxs[2].lastIndex = 3;\n"
-                 "  const st = rxs[2].test('id=987');\n"
-                 "  const cl = s.replace(rxs[4], '_');\n"
-                 "  const sp = cl.split(rxs[3], %u);\n"
-                 "  return (m ? m.groups.h + m[2] : '') + ':' + bt + st + ':' + sp.join('/') + ':' + rxs[5].test(cl);\n"
-                 "}\n"
-                 "let acc = ''; for (let i = 0; i < %d; i++) acc = lex(i);\n"
-                 "acc;\n",
-                 lim, n_iters);
+        snprintf(
+            out, cap,
+            "const rxs = [/^(?<h>[a-z]+)-(\\d+)$/, /(a+)+b/, /[0-9]+/y, /[,;|]+/, /\\s+/g, /([xy])\\1/];\n"
+            "function lex(i) {\n"
+            "  const s = 'ab-42 ; xx  aaab,cd|' + String(i);\n"
+            "  const m = rxs[0].exec('tok-' + i);\n"
+            "  const bt = rxs[1].test((i & 1) ? 'aaaaab' : 'aaaaac');\n"
+            "  rxs[2].lastIndex = 3;\n"
+            "  const st = rxs[2].test('id=987');\n"
+            "  const cl = s.replace(rxs[4], '_');\n"
+            "  const sp = cl.split(rxs[3], %u);\n"
+            "  return (m ? m.groups.h + m[2] : '') + ':' + bt + st + ':' + sp.join('/') + ':' + rxs[5].test(cl);\n"
+            "}\n"
+            "let acc = ''; for (let i = 0; i < %d; i++) acc = lex(i);\n"
+            "acc;\n",
+            lim, n_iters);
     } else if (variant == 8) {
         /* U65: G1a+G1b+G2a + G7-4b sub-ctor + OP_put_loc8 (>=6 locals) + ext const mutation/getter */
-        snprintf(out, cap,
-                 "let Cfg = { K: %s };\n"
-                 "class Sub { constructor(u) { this.u = u; this.tag = 'S'; } }\n"
-                 "class Node {\n"
-                 "  constructor(x) {\n"
-                 "    let l0=1,l1=2,l2=3,l3=4,l4=5,l5=6;\n"
-                 "    this.x = x; this.sum = (l0+l1+l2+l3+l4+l5) %s (%s);\n"
-                 "    this.arr = [x]; this.meta = { ok: !x };\n"
-                 "    this.sub = new Sub(x); this.k = Cfg.K;\n"
-                 "  }\n"
-                 "}\n"
-                 "class SubNode extends Node {}\n"
-                 "function build(n) {\n"
-                 "  let log = [];\n"
-                 "  for (let i = 0; i < n; i++) {\n"
-                 "    if (i === (n >> 1)) Cfg.K = %s;\n"
-                 "    if (i === n - 2) Object.defineProperty(Cfg, 'K', { get() { return 99; }, configurable: true });\n"
-                 "    const o = (i & 1) ? new Node(i) : new SubNode(i);\n"
-                 "    log.push(String(o.k) + ':' + Object.keys(o).length + ':' + o.sub.u);\n"
-                 "  }\n"
-                 "  return log.join(',');\n"
-                 "}\n"
-                 "build(%d);\n",
-                 v1, op1, v2, v3, n_iters);
+        snprintf(
+            out, cap,
+            "let Cfg = { K: %s };\n"
+            "class Sub { constructor(u) { this.u = u; this.tag = 'S'; } }\n"
+            "class Node {\n"
+            "  constructor(x) {\n"
+            "    let l0=1,l1=2,l2=3,l3=4,l4=5,l5=6;\n"
+            "    this.x = x; this.sum = (l0+l1+l2+l3+l4+l5) %s (%s);\n"
+            "    this.arr = [x]; this.meta = { ok: !x };\n"
+            "    this.sub = new Sub(x); this.k = Cfg.K;\n"
+            "  }\n"
+            "}\n"
+            "class SubNode extends Node {}\n"
+            "function build(n) {\n"
+            "  let log = [];\n"
+            "  for (let i = 0; i < n; i++) {\n"
+            "    if (i === (n >> 1)) Cfg.K = %s;\n"
+            "    if (i === n - 2) Object.defineProperty(Cfg, 'K', { get() { return 99; }, configurable: true });\n"
+            "    const o = (i & 1) ? new Node(i) : new SubNode(i);\n"
+            "    log.push(String(o.k) + ':' + Object.keys(o).length + ':' + o.sub.u);\n"
+            "  }\n"
+            "  return log.join(',');\n"
+            "}\n"
+            "build(%d);\n",
+            v1, op1, v2, v3, n_iters);
     } else {
         /* Tier-2 DFG edge merge + int32 overflow bailout + fast/sparse array + HOF sort/map/reduce */
         int base_ov = (xorshift32(&rng) & 1u) ? 2147483640 : -2147483640;
@@ -622,14 +645,22 @@ void __sanitizer_cov_trace_pc(void)
 
 static inline uint8_t hit_to_bucket(uint8_t h)
 {
-    if (h == 0) return 0;
-    if (h == 1) return 1u << 0;
-    if (h == 2) return 1u << 1;
-    if (h == 3) return 1u << 2;
-    if (h <= 7) return 1u << 3;
-    if (h <= 15) return 1u << 4;
-    if (h <= 31) return 1u << 5;
-    if (h <= 127) return 1u << 6;
+    if (h == 0)
+        return 0;
+    if (h == 1)
+        return 1u << 0;
+    if (h == 2)
+        return 1u << 1;
+    if (h == 3)
+        return 1u << 2;
+    if (h <= 7)
+        return 1u << 3;
+    if (h <= 15)
+        return 1u << 4;
+    if (h <= 31)
+        return 1u << 5;
+    if (h <= 127)
+        return 1u << 6;
     return 1u << 7;
 }
 
@@ -720,7 +751,8 @@ int main(int argc, char **argv)
         }
 
         if (gained) {
-            size_t slot = (corpus_cnt < MAX_CORPUS) ? corpus_cnt++ : (xorshift32(&rng) % MAX_CORPUS);
+            size_t slot =
+                (corpus_cnt < MAX_CORPUS) ? corpus_cnt++ : (xorshift32(&rng) % MAX_CORPUS);
             free(corpus[slot].data);
             corpus[slot].data = (uint8_t *)malloc(wlen + 1u);
             if (corpus[slot].data) {
@@ -744,8 +776,10 @@ int main(int argc, char **argv)
     free(corpus);
     free(work);
 
-    printf("QJS_LIBFUZZER_COV_PASS runs=%d cov_edges=%u features=%u corpus=%zu diff_compared=%" PRIu64 "\n",
-           max_runs, total_edges, total_features, corpus_cnt, g_diff_compared);
+    printf(
+        "QJS_LIBFUZZER_COV_PASS runs=%d cov_edges=%u features=%u corpus=%zu diff_compared=%" PRIu64
+        "\n",
+        max_runs, total_edges, total_features, corpus_cnt, g_diff_compared);
     return 0;
 }
 #endif /* !__clang__ */
@@ -793,7 +827,8 @@ static void irq_token_finalizer(JSRuntime *rt, JSValue val)
     }
 }
 
-static JSValue js_make_irq_token(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv)
+static JSValue js_make_irq_token(JSContext *ctx, JSValueConst this_val, int argc,
+                                 JSValueConst *argv)
 {
     (void)this_val;
     (void)argc;
@@ -914,9 +949,11 @@ static int run_interrupt_reentry_case(const char *name, const char *setup_src, c
         if (trip_at == 0u) {
             /* Pass-through reentry + mid-flight GC mode: must complete with exact expected value! */
             int32_t got = 0;
-            if (JS_IsException(rv) || JS_ToInt32(ctx, &got, rv) != 0 || got != expected || st.ticks == 0) {
+            if (JS_IsException(rv) || JS_ToInt32(ctx, &got, rv) != 0 || got != expected ||
+                st.ticks == 0) {
                 fprintf(stderr,
-                        "IRQ_PASSTHROUGH_FAIL [%s pool=%d] got=%" PRId32 " expected=%" PRId32 " ticks=%u\n",
+                        "IRQ_PASSTHROUGH_FAIL [%s pool=%d] got=%" PRId32 " expected=%" PRId32
+                        " ticks=%u\n",
                         name, use_fast_pool, got, expected, st.ticks);
                 abort();
             }
@@ -925,8 +962,8 @@ static int run_interrupt_reentry_case(const char *name, const char *setup_src, c
             /* Step-abort mode: must raise uncatchable interrupt error, NOT be swallowed by catch,
              * and cleanly recover on the SAME JSContext afterwards! */
             if (!JS_IsException(rv) || !st.tripped) {
-                fprintf(stderr, "IRQ_ABORT_NOT_TRIPPED [%s pool=%d trip_at=%u ticks=%u]\n",
-                        name, use_fast_pool, trip_at, st.ticks);
+                fprintf(stderr, "IRQ_ABORT_NOT_TRIPPED [%s pool=%d trip_at=%u ticks=%u]\n", name,
+                        use_fast_pool, trip_at, st.ticks);
                 abort();
             }
             JS_FreeValue(ctx, JS_GetException(ctx));
@@ -939,8 +976,8 @@ static int run_interrupt_reentry_case(const char *name, const char *setup_src, c
             JS_FreeValue(ctx, sw);
             JS_FreeValue(ctx, g2);
             if (sw_i != 0) {
-                fprintf(stderr, "IRQ_SWALLOWED_BY_CATCH [%s pool=%d trip_at=%u]\n",
-                        name, use_fast_pool, trip_at);
+                fprintf(stderr, "IRQ_SWALLOWED_BY_CATCH [%s pool=%d trip_at=%u]\n", name,
+                        use_fast_pool, trip_at);
                 abort();
             }
 
@@ -949,7 +986,8 @@ static int run_interrupt_reentry_case(const char *name, const char *setup_src, c
             int32_t got = 0;
             if (JS_IsException(rec) || JS_ToInt32(ctx, &got, rec) != 0 || got != expected) {
                 fprintf(stderr,
-                        "IRQ_RECOVERY_FAIL [%s pool=%d trip_at=%u] got=%" PRId32 " expected=%" PRId32 "\n",
+                        "IRQ_RECOVERY_FAIL [%s pool=%d trip_at=%u] got=%" PRId32
+                        " expected=%" PRId32 "\n",
                         name, use_fast_pool, trip_at, got, expected);
                 abort();
             }
@@ -969,13 +1007,13 @@ static int run_interrupt_reentry_case(const char *name, const char *setup_src, c
         JS_FreeRuntime(rt);
 
         if (st.born_tokens != st.finalized_tokens) {
-            fprintf(stderr, "IRQ_TOKEN_FINALIZER_MISMATCH [%s] born=%u finalized=%u\n",
-                    name, st.born_tokens, st.finalized_tokens);
+            fprintf(stderr, "IRQ_TOKEN_FINALIZER_MISMATCH [%s] born=%u finalized=%u\n", name,
+                    st.born_tokens, st.finalized_tokens);
             abort();
         }
         if (!use_fast_pool && (trk.live_blocks != 0 || trk.live_bytes != 0)) {
-            fprintf(stderr, "IRQ_LEAK [%s trip=%u] blocks=%zu bytes=%zu\n",
-                    name, trip_at, trk.live_blocks, trk.live_bytes);
+            fprintf(stderr, "IRQ_LEAK [%s trip=%u] blocks=%zu bytes=%zu\n", name, trip_at,
+                    trk.live_blocks, trk.live_bytes);
             abort();
         }
     }
@@ -1131,12 +1169,12 @@ static int run_all_interrupt_reentry_sweeps(void)
         JS_FreeRuntime(rt0);
 
         if (run_interrupt_reentry_case(kIrqSuites[i].name, kIrqSuites[i].setup_src,
-                                       kIrqSuites[i].loop_src, kIrqSuites[i].verify_src,
-                                       ref_val, 0) != 0)
+                                       kIrqSuites[i].loop_src, kIrqSuites[i].verify_src, ref_val,
+                                       0) != 0)
             return 1;
         if (run_interrupt_reentry_case(kIrqSuites[i].name, kIrqSuites[i].setup_src,
-                                       kIrqSuites[i].loop_src, kIrqSuites[i].verify_src,
-                                       ref_val, 1) != 0)
+                                       kIrqSuites[i].loop_src, kIrqSuites[i].verify_src, ref_val,
+                                       1) != 0)
             return 1;
     }
     return 0;
@@ -1202,7 +1240,9 @@ static int run_oom_sweep_workload(const char *name, const char *src, int32_t exp
             JS_SetMemoryLimit(rt, 0);
             oom_trk.byte_limit = 0;
             if (JS_ToInt32(ctx, &got, val) != 0 || got != expected) {
-                fprintf(stderr, "OOM_SWEEP [%s] wrong value at limit=%zu: got=%" PRId32 " expected=%" PRId32 "\n",
+                fprintf(stderr,
+                        "OOM_SWEEP [%s] wrong value at limit=%zu: got=%" PRId32 " expected=%" PRId32
+                        "\n",
                         name, limit, got, expected);
                 JS_FreeValue(ctx, val);
                 JS_FreeContext(ctx);
@@ -1220,8 +1260,8 @@ static int run_oom_sweep_workload(const char *name, const char *src, int32_t exp
         JS_FreeContext(ctx);
         JS_FreeRuntime(rt);
         if (oom_trk.live_blocks != 0 || oom_trk.live_bytes != 0) {
-            fprintf(stderr, "OOM_SWEEP [%s] leaked blocks=%zu bytes=%zu at limit=%zu\n",
-                    name, oom_trk.live_blocks, oom_trk.live_bytes, limit);
+            fprintf(stderr, "OOM_SWEEP [%s] leaked blocks=%zu bytes=%zu at limit=%zu\n", name,
+                    oom_trk.live_blocks, oom_trk.live_bytes, limit);
             return 1;
         }
         if (succeeded && oom_trials >= 6)
@@ -1293,8 +1333,8 @@ static int run_all_oom_sweeps(void)
         setenv("QJS_BASELINE_JIT", "0", 1);
         JSRuntime *rt = JS_NewRuntime();
         JSContext *ctx = JS_NewContext(rt);
-        JSValue rv = JS_Eval(ctx, kCases[i].src, strlen(kCases[i].src), kCases[i].name,
-                             JS_EVAL_TYPE_GLOBAL);
+        JSValue rv =
+            JS_Eval(ctx, kCases[i].src, strlen(kCases[i].src), kCases[i].name, JS_EVAL_TYPE_GLOBAL);
         int32_t ref_val = 0;
         (void)JS_ToInt32(ctx, &ref_val, rv);
         JS_FreeValue(ctx, rv);

@@ -29,7 +29,7 @@ extern "C" {
 #define QJS_WJIT_EXTERN
 #endif
 
-#define QJS_WASM_JIT_ABI_MAGIC   UINT32_C(0x54494a57) /* "WJIT" */
+#define QJS_WASM_JIT_ABI_MAGIC UINT32_C(0x54494a57) /* "WJIT" */
 #define QJS_WASM_JIT_ABI_VERSION UINT32_C(1)
 
 /* Host compiler callback signature placed in `__indirect_function_table`:

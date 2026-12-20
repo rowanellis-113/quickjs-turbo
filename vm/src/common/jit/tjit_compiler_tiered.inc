@@ -8,7 +8,9 @@ static int tc_emit_pass1_and_lbbv_ranges(TJitCompileCtx *cu)
     const uint8_t *bc = cu->bc;
     uint32_t bc_len = cu->bc_len;
     TJitBuf *c = &cu->tc.code;
-    (void)ctx; (void)jrt; (void)b;
+    (void)ctx;
+    (void)jrt;
+    (void)b;
     cu->emit_range_lo = 0;
     cu->emit_range_hi = bc_len;
     cu->tdz_checked_mask = 0;
@@ -45,12 +47,15 @@ emit_range_start:
             }
         }
         if (cu->tc.pc_labels[pos] >= 0 || tc_is_boundary(cu->tc.boundaries, pos))
-            cu->tdz_checked_mask = (cu->dfg.valid && !cu->tc.lbbv_active && cu->dfg.reached[pos]) ? cu->dfg.tdz[pos] : 0;
+            cu->tdz_checked_mask = (cu->dfg.valid && !cu->tc.lbbv_active && cu->dfg.reached[pos])
+                                       ? cu->dfg.tdz[pos]
+                                       : 0;
         if (cu->tc.pc_labels[pos] >= 0) {
             tc_flush_tos(&cu->tc);
             tc_sc_on_label(&cu->tc);
             if (cu->dfg.valid && !cu->tc.lbbv_active && cu->dfg.reached[pos])
-                tc_dfg_apply_on_label(&cu->tc, &cu->dfg.ktag[(size_t)pos * 12u], cu->dfg.label_xmm_mask[pos]);
+                tc_dfg_apply_on_label(&cu->tc, &cu->dfg.ktag[(size_t)pos * 12u],
+                                      cu->dfg.label_xmm_mask[pos]);
             tb_bind(c, cu->tc.pc_labels[pos]);
 #ifdef QJS_PROPERTY_IC
             if (!cu->tc.lbbv_active && cu->lbbv_blk_cnt > 0) {
@@ -66,8 +71,10 @@ emit_range_start:
                         x_jcc(c, X_CC_NE, try_str_v);
                         x_mov_rm(c, X_R8, f_breg, f_disp);
                         if (lb->needs_epoch_exo) {
-                            size_t exo_o = tjit_bf_layout()->obj_exotic_off, pr_o = tjit_bf_layout()->obj_proto_off;
-                            uint8_t exo_m = tjit_bf_layout()->obj_exotic_mask, pr_m = tjit_bf_layout()->obj_proto_mask;
+                            size_t exo_o = tjit_bf_layout()->obj_exotic_off,
+                                   pr_o = tjit_bf_layout()->obj_proto_off;
+                            uint8_t exo_m = tjit_bf_layout()->obj_exotic_mask,
+                                    pr_m = tjit_bf_layout()->obj_proto_mask;
                             x_test8_mi(c, X_R8, (int32_t)exo_o, exo_m);
                             x_jcc(c, X_CC_NE, v0_lbl);
                             if (lb->has_put_replace) {
@@ -102,7 +109,9 @@ emit_range_start:
                                 for (uint8_t w = 1; w < lb->n_sh; w++) {
                                     int32_t nx_v = (w + 1 < lb->n_sh) ? tb_new_label(c) : v0_lbl;
                                     int32_t woff = (int32_t)((w - 1u) * sizeof(JSPropertyICWay));
-                                    x_cmp64_mr(c, X_R9, woff + (int32_t)offsetof(JSPropertyICWay, shape), X_R10);
+                                    x_cmp64_mr(c, X_R9,
+                                               woff + (int32_t)offsetof(JSPropertyICWay, shape),
+                                               X_R10);
                                     x_jcc(c, X_CC_NE, nx_v);
                                     x_mov_ri64(c, X_RCX, (uint64_t)(uintptr_t)lb->shapes[w]);
                                     x_cmp64_rr(c, X_R10, X_RCX);
@@ -132,9 +141,9 @@ emit_range_start:
             /* DFG-Lite v2 (2a/2d): Speculative OSR/preheader tag guard + XMM8..XMM11 preload outside inner_hdr_lbl! */
             if (dfg_enter_lp >= 0) {
                 const TJitDfgLoopXmm *dlp = &cu->dfg.loops[dfg_enter_lp];
-                int32_t hdr_deopt = dlp->has_spec_guard
-                                        ? tc_add_slow(&cu->tc, TJIT_SLOW_SPEC_DEOPT, pos, -1, -1, 0, pos << 4)
-                                        : -1;
+                int32_t hdr_deopt = dlp->has_spec_guard ? tc_add_slow(&cu->tc, TJIT_SLOW_SPEC_DEOPT,
+                                                                      pos, -1, -1, 0, pos << 4)
+                                                        : -1;
                 for (uint8_t si = 0; si < dlp->nslots; si++) {
                     int breg_l = dlp->slots[si].is_arg ? X_R15 : X_R14;
                     int32_t disp_l = (int32_t)(dlp->slots[si].idx * 16u);
@@ -148,7 +157,8 @@ emit_range_start:
                         x_mov32_rm(c, X_RAX, breg_l, disp_l);
                         x_movd_xr(c, dlp->slots[si].xmm, X_RAX);
                     }
-                    TJitSlotEntry *se_l = tc_sc_get_or_alloc(&cu->tc, dlp->slots[si].is_arg, dlp->slots[si].idx);
+                    TJitSlotEntry *se_l =
+                        tc_sc_get_or_alloc(&cu->tc, dlp->slots[si].is_arg, dlp->slots[si].idx);
                     if (se_l) {
                         se_l->ktag = dlp->slots[si].ktag;
                         se_l->xmm = (int8_t)dlp->slots[si].xmm;
@@ -156,7 +166,8 @@ emit_range_start:
                     }
                 }
                 tb_bind(c, dlp->inner_hdr_lbl);
-            } else if (!cu->tc.lbbv_active && cu->dfg.valid && cu->dfg.spec_enabled && cu->dfg.reached[pos] &&
+            } else if (!cu->tc.lbbv_active && cu->dfg.valid && cu->dfg.spec_enabled &&
+                       cu->dfg.reached[pos] &&
                        (cu->tc.backedge_tgts[pos >> 3] & (1u << (pos & 7)))) {
                 /* Non-pinned loop header with speculative INT32 slot: guard once on OSR/preheader entry if needed */
                 int need_g = 0;
@@ -166,7 +177,8 @@ emit_range_start:
                         need_g = 1;
                 }
                 if (need_g) {
-                    int32_t hdr_deopt = tc_add_slow(&cu->tc, TJIT_SLOW_SPEC_DEOPT, pos, -1, -1, 0, pos << 4);
+                    int32_t hdr_deopt =
+                        tc_add_slow(&cu->tc, TJIT_SLOW_SPEC_DEOPT, pos, -1, -1, 0, pos << 4);
                     for (uint32_t s = 0; s < 12u; s++) {
                         if (cu->dfg.ktag[(size_t)pos * 12u + s] == TJIT_KTAG_INT &&
                             cu->dfg.sound_ktag[(size_t)pos * 12u + s] != TJIT_KTAG_INT) {
@@ -188,7 +200,8 @@ emit_range_start:
             uint32_t back_end = pos;
             for (uint32_t lp = pos; lp < bc_len;) {
                 int lop = bc[lp], lsz = tc_opcode_size(lop);
-                if (lsz <= 0 || lp + (uint32_t)lsz > bc_len) break;
+                if (lsz <= 0 || lp + (uint32_t)lsz > bc_len)
+                    break;
                 if (tc_branch_target(bc, lp, lop) == (int32_t)pos)
                     back_end = lp + (uint32_t)lsz;
                 lp += (uint32_t)lsz;
@@ -196,11 +209,14 @@ emit_range_start:
             int32_t poll_step = 0;
             for (uint32_t lp = pos; lp < back_end && poll_step < 8;) {
                 int lop = bc[lp], lsz = tc_opcode_size(lop);
-                if (lsz <= 0 || lp + (uint32_t)lsz > bc_len) break;
-                if (tc_branch_target(bc, lp, lop) >= 0) poll_step++;
+                if (lsz <= 0 || lp + (uint32_t)lsz > bc_len)
+                    break;
+                if (tc_branch_target(bc, lp, lop) >= 0)
+                    poll_step++;
                 lp += (uint32_t)lsz;
             }
-            if (poll_step < 1) poll_step = 1;
+            if (poll_step < 1)
+                poll_step = 1;
             tc_flush_tos(&cu->tc);
             int32_t cont = tb_new_label(c);
             int32_t slow = tc_add_slow(&cu->tc, TJIT_SLOW_INTERRUPT, pos, cont, -1, 0, 0);
@@ -219,36 +235,97 @@ emit_range_start:
         if (cu->tc.vs_depth > 0) {
             switch (op) {
             case OP_nop:
-            case OP_push_minus1: case OP_push_0: case OP_push_1: case OP_push_2:
-            case OP_push_3: case OP_push_4: case OP_push_5: case OP_push_6: case OP_push_7:
-            case OP_push_i8: case OP_push_i16: case OP_push_i32: case OP_push_bigint_i32:
-            case OP_undefined: case OP_null: case OP_push_false: case OP_push_true:
-            case OP_push_const8: case OP_push_const:
+            case OP_push_minus1:
+            case OP_push_0:
+            case OP_push_1:
+            case OP_push_2:
+            case OP_push_3:
+            case OP_push_4:
+            case OP_push_5:
+            case OP_push_6:
+            case OP_push_7:
+            case OP_push_i8:
+            case OP_push_i16:
+            case OP_push_i32:
+            case OP_push_bigint_i32:
+            case OP_undefined:
+            case OP_null:
+            case OP_push_false:
+            case OP_push_true:
+            case OP_push_const8:
+            case OP_push_const:
             case OP_push_this:
-            case OP_drop: case OP_dup: case OP_swap: case OP_insert3:
-            case OP_get_loc0: case OP_get_loc1: case OP_get_loc2: case OP_get_loc3:
-            case OP_get_loc8: case OP_get_loc:
-            case OP_put_loc0: case OP_put_loc1: case OP_put_loc2: case OP_put_loc3:
-            case OP_put_loc8: case OP_put_loc:
-            case OP_set_loc0: case OP_set_loc1: case OP_set_loc2: case OP_set_loc3:
-            case OP_set_loc8: case OP_set_loc:
-            case OP_get_arg0: case OP_get_arg1: case OP_get_arg2: case OP_get_arg3:
+            case OP_drop:
+            case OP_dup:
+            case OP_swap:
+            case OP_insert3:
+            case OP_get_loc0:
+            case OP_get_loc1:
+            case OP_get_loc2:
+            case OP_get_loc3:
+            case OP_get_loc8:
+            case OP_get_loc:
+            case OP_put_loc0:
+            case OP_put_loc1:
+            case OP_put_loc2:
+            case OP_put_loc3:
+            case OP_put_loc8:
+            case OP_put_loc:
+            case OP_set_loc0:
+            case OP_set_loc1:
+            case OP_set_loc2:
+            case OP_set_loc3:
+            case OP_set_loc8:
+            case OP_set_loc:
+            case OP_get_arg0:
+            case OP_get_arg1:
+            case OP_get_arg2:
+            case OP_get_arg3:
             case OP_get_arg:
-            case OP_put_arg0: case OP_put_arg1: case OP_put_arg2: case OP_put_arg3:
+            case OP_put_arg0:
+            case OP_put_arg1:
+            case OP_put_arg2:
+            case OP_put_arg3:
             case OP_put_arg:
-            case OP_set_arg0: case OP_set_arg1: case OP_set_arg2: case OP_set_arg3:
+            case OP_set_arg0:
+            case OP_set_arg1:
+            case OP_set_arg2:
+            case OP_set_arg3:
             case OP_set_arg:
-            case OP_get_var_ref0: case OP_get_var_ref1: case OP_get_var_ref2: case OP_get_var_ref3:
-            case OP_get_var_ref: case OP_get_var: case OP_get_var_undef:
-            case OP_inc_loc: case OP_dec_loc: case OP_add_loc:
-            case OP_add: case OP_sub: case OP_mul: case OP_div: case OP_mod:
-            case OP_and: case OP_xor: case OP_or: case OP_shl: case OP_sar: case OP_shr:
-            case OP_pow: case OP_not: case OP_neg:
-            case OP_is_undefined: case OP_is_null: case OP_is_undefined_or_null:
+            case OP_get_var_ref0:
+            case OP_get_var_ref1:
+            case OP_get_var_ref2:
+            case OP_get_var_ref3:
+            case OP_get_var_ref:
+            case OP_get_var:
+            case OP_get_var_undef:
+            case OP_inc_loc:
+            case OP_dec_loc:
+            case OP_add_loc:
+            case OP_add:
+            case OP_sub:
+            case OP_mul:
+            case OP_div:
+            case OP_mod:
+            case OP_and:
+            case OP_xor:
+            case OP_or:
+            case OP_shl:
+            case OP_sar:
+            case OP_shr:
+            case OP_pow:
+            case OP_not:
+            case OP_neg:
+            case OP_is_undefined:
+            case OP_is_null:
+            case OP_is_undefined_or_null:
             case OP_typeof_is_undefined:
             case OP_call_method:
             case OP_lnot:
-            case OP_if_false8: case OP_if_false: case OP_if_true8: case OP_if_true:
+            case OP_if_false8:
+            case OP_if_false:
+            case OP_if_true8:
+            case OP_if_true:
             case OP_get_field:
             case OP_put_field:
             case OP_get_array_el:
@@ -266,50 +343,166 @@ emit_range_start:
         {
             switch (op) {
             case OP_nop:
-            case OP_push_minus1: case OP_push_0: case OP_push_1: case OP_push_2:
-            case OP_push_3: case OP_push_4: case OP_push_5: case OP_push_6: case OP_push_7:
-            case OP_push_i8: case OP_push_i16: case OP_push_i32: case OP_push_bigint_i32:
-            case OP_undefined: case OP_null: case OP_push_false: case OP_push_true:
-            case OP_push_const8: case OP_push_const: case OP_push_this:
-            case OP_push_atom_value: case OP_push_empty_string:
-            case OP_drop: case OP_dup: case OP_swap: case OP_nip: case OP_nip1:
-            case OP_dup1: case OP_dup2: case OP_dup3:
-            case OP_insert2: case OP_insert3: case OP_insert4:
-            case OP_perm3: case OP_perm4: case OP_perm5:
-            case OP_rot3l: case OP_rot3r: case OP_rot4l: case OP_rot5l: case OP_swap2:
+            case OP_push_minus1:
+            case OP_push_0:
+            case OP_push_1:
+            case OP_push_2:
+            case OP_push_3:
+            case OP_push_4:
+            case OP_push_5:
+            case OP_push_6:
+            case OP_push_7:
+            case OP_push_i8:
+            case OP_push_i16:
+            case OP_push_i32:
+            case OP_push_bigint_i32:
+            case OP_undefined:
+            case OP_null:
+            case OP_push_false:
+            case OP_push_true:
+            case OP_push_const8:
+            case OP_push_const:
+            case OP_push_this:
+            case OP_push_atom_value:
+            case OP_push_empty_string:
+            case OP_drop:
+            case OP_dup:
+            case OP_swap:
+            case OP_nip:
+            case OP_nip1:
+            case OP_dup1:
+            case OP_dup2:
+            case OP_dup3:
+            case OP_insert2:
+            case OP_insert3:
+            case OP_insert4:
+            case OP_perm3:
+            case OP_perm4:
+            case OP_perm5:
+            case OP_rot3l:
+            case OP_rot3r:
+            case OP_rot4l:
+            case OP_rot5l:
+            case OP_swap2:
             case OP_get_loc0_loc1:
-            case OP_get_loc0: case OP_get_loc1: case OP_get_loc2: case OP_get_loc3:
-            case OP_get_loc8: case OP_get_loc: case OP_get_loc_check:
-            case OP_put_loc0: case OP_put_loc1: case OP_put_loc2: case OP_put_loc3:
-            case OP_put_loc8: case OP_put_loc: case OP_put_loc_check: case OP_put_loc_check_init:
-            case OP_set_loc0: case OP_set_loc1: case OP_set_loc2: case OP_set_loc3:
-            case OP_set_loc8: case OP_set_loc: case OP_set_loc_uninitialized:
-            case OP_get_arg0: case OP_get_arg1: case OP_get_arg2: case OP_get_arg3: case OP_get_arg:
-            case OP_put_arg0: case OP_put_arg1: case OP_put_arg2: case OP_put_arg3: case OP_put_arg:
-            case OP_set_arg0: case OP_set_arg1: case OP_set_arg2: case OP_set_arg3: case OP_set_arg:
-            case OP_inc_loc: case OP_dec_loc: case OP_add_loc:
-            case OP_get_var_ref0: case OP_get_var_ref1: case OP_get_var_ref2: case OP_get_var_ref3:
-            case OP_get_var_ref: case OP_get_var_ref_check:
-            case OP_put_var_ref0: case OP_put_var_ref1: case OP_put_var_ref2: case OP_put_var_ref3:
-            case OP_put_var_ref: case OP_put_var_ref_check: case OP_put_var_ref_check_init:
-            case OP_set_var_ref0: case OP_set_var_ref1: case OP_set_var_ref2: case OP_set_var_ref3:
+            case OP_get_loc0:
+            case OP_get_loc1:
+            case OP_get_loc2:
+            case OP_get_loc3:
+            case OP_get_loc8:
+            case OP_get_loc:
+            case OP_get_loc_check:
+            case OP_put_loc0:
+            case OP_put_loc1:
+            case OP_put_loc2:
+            case OP_put_loc3:
+            case OP_put_loc8:
+            case OP_put_loc:
+            case OP_put_loc_check:
+            case OP_put_loc_check_init:
+            case OP_set_loc0:
+            case OP_set_loc1:
+            case OP_set_loc2:
+            case OP_set_loc3:
+            case OP_set_loc8:
+            case OP_set_loc:
+            case OP_set_loc_uninitialized:
+            case OP_get_arg0:
+            case OP_get_arg1:
+            case OP_get_arg2:
+            case OP_get_arg3:
+            case OP_get_arg:
+            case OP_put_arg0:
+            case OP_put_arg1:
+            case OP_put_arg2:
+            case OP_put_arg3:
+            case OP_put_arg:
+            case OP_set_arg0:
+            case OP_set_arg1:
+            case OP_set_arg2:
+            case OP_set_arg3:
+            case OP_set_arg:
+            case OP_inc_loc:
+            case OP_dec_loc:
+            case OP_add_loc:
+            case OP_get_var_ref0:
+            case OP_get_var_ref1:
+            case OP_get_var_ref2:
+            case OP_get_var_ref3:
+            case OP_get_var_ref:
+            case OP_get_var_ref_check:
+            case OP_put_var_ref0:
+            case OP_put_var_ref1:
+            case OP_put_var_ref2:
+            case OP_put_var_ref3:
+            case OP_put_var_ref:
+            case OP_put_var_ref_check:
+            case OP_put_var_ref_check_init:
+            case OP_set_var_ref0:
+            case OP_set_var_ref1:
+            case OP_set_var_ref2:
+            case OP_set_var_ref3:
             case OP_set_var_ref:
-            case OP_get_var: case OP_get_var_undef: case OP_put_var: case OP_put_var_init:
-            case OP_add: case OP_sub: case OP_mul: case OP_div: case OP_mod: case OP_pow:
-            case OP_shl: case OP_sar: case OP_shr: case OP_and: case OP_xor: case OP_or:
-            case OP_not: case OP_neg: case OP_inc: case OP_dec: case OP_post_inc: case OP_post_dec:
-            case OP_plus: case OP_lnot:
-            case OP_is_undefined: case OP_is_null: case OP_is_undefined_or_null:
-            case OP_typeof: case OP_typeof_is_undefined: case OP_typeof_is_function:
-            case OP_lt: case OP_lte: case OP_gt: case OP_gte:
-            case OP_eq: case OP_neq: case OP_strict_eq: case OP_strict_neq:
-            case OP_goto8: case OP_goto16: case OP_goto:
-            case OP_if_false8: case OP_if_false: case OP_if_true8: case OP_if_true:
-            case OP_get_field: case OP_get_field2: case OP_put_field:
-            case OP_get_array_el: case OP_get_array_el2: case OP_put_array_el: case OP_get_length:
-            case OP_object: case OP_define_field: case OP_check_object:
-            case OP_to_object: case OP_to_propkey: case OP_to_propkey2:
-            case OP_return: case OP_return_undef:
+            case OP_get_var:
+            case OP_get_var_undef:
+            case OP_put_var:
+            case OP_put_var_init:
+            case OP_add:
+            case OP_sub:
+            case OP_mul:
+            case OP_div:
+            case OP_mod:
+            case OP_pow:
+            case OP_shl:
+            case OP_sar:
+            case OP_shr:
+            case OP_and:
+            case OP_xor:
+            case OP_or:
+            case OP_not:
+            case OP_neg:
+            case OP_inc:
+            case OP_dec:
+            case OP_post_inc:
+            case OP_post_dec:
+            case OP_plus:
+            case OP_lnot:
+            case OP_is_undefined:
+            case OP_is_null:
+            case OP_is_undefined_or_null:
+            case OP_typeof:
+            case OP_typeof_is_undefined:
+            case OP_typeof_is_function:
+            case OP_lt:
+            case OP_lte:
+            case OP_gt:
+            case OP_gte:
+            case OP_eq:
+            case OP_neq:
+            case OP_strict_eq:
+            case OP_strict_neq:
+            case OP_goto8:
+            case OP_goto16:
+            case OP_goto:
+            case OP_if_false8:
+            case OP_if_false:
+            case OP_if_true8:
+            case OP_if_true:
+            case OP_get_field:
+            case OP_get_field2:
+            case OP_put_field:
+            case OP_get_array_el:
+            case OP_get_array_el2:
+            case OP_put_array_el:
+            case OP_get_length:
+            case OP_object:
+            case OP_define_field:
+            case OP_check_object:
+            case OP_to_object:
+            case OP_to_propkey:
+            case OP_to_propkey2:
+            case OP_return:
+            case OP_return_undef:
                 break;
             default:
                 tc_sc_clear_xmm_unpinned(&cu->tc);
@@ -343,7 +536,10 @@ emit_range_start:
         tc_sc_reset_all(&cu->tc);
         if (!lv->is_str && lv->sid < 12) {
             TJitSlotEntry *se_f = tc_sc_get_or_alloc(&cu->tc, lv->sid >= 8 ? 1 : 0, lv->sid & 7u);
-            if (se_f) { se_f->ktag = TJIT_KTAG_OBJECT; se_f->xmm = -1; }
+            if (se_f) {
+                se_f->ktag = TJIT_KTAG_OBJECT;
+                se_f->xmm = -1;
+            }
         }
         cu->lbbv_saved_blo_lbl = cu->tc.pc_labels[lv->b_lo];
         cu->tc.pc_labels[lv->b_lo] = -1;
@@ -351,7 +547,8 @@ emit_range_start:
         cu->tc.lbbv_sid = lv->sid;
         cu->tc.lbbv_is_str = lv->is_str;
         cu->tc.lbbv_shape = lv->shape;
-        if (cu->sw_visited) memset(cu->sw_visited, 0, bc_len);
+        if (cu->sw_visited)
+            memset(cu->sw_visited, 0, bc_len);
         cu->tc.vs_depth = 0;
         cu->emit_range_lo = lv->b_lo;
         cu->emit_range_hi = lv->b_hi;
@@ -398,22 +595,37 @@ static int tc_prove_no_ref_locals(const TJitCompileCtx *cu)
             prev_prim_push = 0;
         int op0 = bc[p0];
         int sz0 = tc_opcode_size(op0);
-        if (sz0 <= 0 || p0 + (uint32_t)sz0 > bc_len) { all_prim_locs = 0; break; }
+        if (sz0 <= 0 || p0 + (uint32_t)sz0 > bc_len) {
+            all_prim_locs = 0;
+            break;
+        }
         int cur_prim = 0;
         switch (op0) {
         case OP_set_loc_uninitialized:
         case OP_inc_loc:
         case OP_dec_loc:
             break;
-        case OP_put_loc0: case OP_put_loc1: case OP_put_loc2: case OP_put_loc3:
-        case OP_put_loc8: case OP_put_loc:
-        case OP_put_loc_check: case OP_put_loc_check_init:
-            if (!prev_prim_push) all_prim_locs = 0;
+        case OP_put_loc0:
+        case OP_put_loc1:
+        case OP_put_loc2:
+        case OP_put_loc3:
+        case OP_put_loc8:
+        case OP_put_loc:
+        case OP_put_loc_check:
+        case OP_put_loc_check_init:
+            if (!prev_prim_push)
+                all_prim_locs = 0;
             break;
-        case OP_set_loc0: case OP_set_loc1: case OP_set_loc2: case OP_set_loc3:
-        case OP_set_loc8: case OP_set_loc:
-            if (!prev_prim_push) all_prim_locs = 0;
-            else cur_prim = 1;
+        case OP_set_loc0:
+        case OP_set_loc1:
+        case OP_set_loc2:
+        case OP_set_loc3:
+        case OP_set_loc8:
+        case OP_set_loc:
+            if (!prev_prim_push)
+                all_prim_locs = 0;
+            else
+                cur_prim = 1;
             break;
         case OP_add_loc:
         case OP_make_loc_ref:
@@ -425,25 +637,60 @@ static int tc_prove_no_ref_locals(const TJitCompileCtx *cu)
         case OP_catch:
             all_prim_locs = 0;
             break;
-        case OP_get_loc0: case OP_get_loc1: case OP_get_loc2: case OP_get_loc3:
-        case OP_get_loc8: case OP_get_loc: case OP_get_loc_check:
-        case OP_push_minus1: case OP_push_0: case OP_push_1: case OP_push_2:
-        case OP_push_3: case OP_push_4: case OP_push_5: case OP_push_6: case OP_push_7:
-        case OP_push_i8: case OP_push_i16: case OP_push_i32:
-        case OP_push_true: case OP_push_false: case OP_null: case OP_undefined:
-        case OP_lnot: case OP_not: case OP_shl: case OP_sar: case OP_shr:
-        case OP_and: case OP_xor: case OP_or:
-        case OP_is_undefined: case OP_is_null: case OP_is_undefined_or_null:
-        case OP_typeof_is_undefined: case OP_typeof_is_function:
-        case OP_lt: case OP_lte: case OP_gt: case OP_gte:
-        case OP_eq: case OP_neq: case OP_strict_eq: case OP_strict_neq:
-        case OP_instanceof: case OP_in: case OP_private_in:
+        case OP_get_loc0:
+        case OP_get_loc1:
+        case OP_get_loc2:
+        case OP_get_loc3:
+        case OP_get_loc8:
+        case OP_get_loc:
+        case OP_get_loc_check:
+        case OP_push_minus1:
+        case OP_push_0:
+        case OP_push_1:
+        case OP_push_2:
+        case OP_push_3:
+        case OP_push_4:
+        case OP_push_5:
+        case OP_push_6:
+        case OP_push_7:
+        case OP_push_i8:
+        case OP_push_i16:
+        case OP_push_i32:
+        case OP_push_true:
+        case OP_push_false:
+        case OP_null:
+        case OP_undefined:
+        case OP_lnot:
+        case OP_not:
+        case OP_shl:
+        case OP_sar:
+        case OP_shr:
+        case OP_and:
+        case OP_xor:
+        case OP_or:
+        case OP_is_undefined:
+        case OP_is_null:
+        case OP_is_undefined_or_null:
+        case OP_typeof_is_undefined:
+        case OP_typeof_is_function:
+        case OP_lt:
+        case OP_lte:
+        case OP_gt:
+        case OP_gte:
+        case OP_eq:
+        case OP_neq:
+        case OP_strict_eq:
+        case OP_strict_neq:
+        case OP_instanceof:
+        case OP_in:
+        case OP_private_in:
             cur_prim = 1;
             break;
         case OP_dup:
             cur_prim = prev_prim_push;
             break;
-        case OP_push_const8: case OP_push_const: {
+        case OP_push_const8:
+        case OP_push_const: {
             uint32_t ci = (op0 == OP_push_const8) ? bc[p0 + 1] : get_u32(bc + p0 + 1);
             if (b->cpool && ci < (uint32_t)b->cpool_count) {
                 int tg = JS_VALUE_GET_TAG(b->cpool[ci]);
@@ -460,7 +707,8 @@ static int tc_prove_no_ref_locals(const TJitCompileCtx *cu)
         p0 += (uint32_t)sz0;
     }
     for (uint32_t ipi = 0; all_prim_locs && ipi < cu->inl_plan_cnt; ipi++)
-        if (cu->inl_plans[ipi].destr_cnt > 0) all_prim_locs = 0;
+        if (cu->inl_plans[ipi].destr_cnt > 0)
+            all_prim_locs = 0;
     return all_prim_locs;
 }
 
@@ -480,16 +728,17 @@ static void tc_try_emit_folded_direct_frame(TJitCompileCtx *cu, int eff_max_stk,
     if (!tjit_ensure_direct_call_stub(jrt))
         return;
     uint8_t *ret_tail = tjit_ensure_folded_ret_tail_stub(jrt);
-    uint8_t *sh_ep    = tjit_ensure_folded_shared_epilogue_stub(jrt);
+    uint8_t *sh_ep = tjit_ensure_folded_shared_epilogue_stub(jrt);
     if (!ret_tail || !sh_ep || !jrt->dcs_lanes[5])
         return;
 
     const int need_vrefs = (cu->has_fclosure && b->var_ref_count > 0) ? 1 : 0;
     const int can_fast_ep = 1;
-    const int want_inline = (cu->tier >= 2) ||
-                            (cu->max_inl_slots > 0 && cu->bc_len <= 1024u) ||
-                            (cu->max_inl_slots == 0 && (no_ref_locs || b->var_count <= 8) &&
-                             (cu->bc_len <= 256u && (cu->has_loop_backedge || (cu->call_ic_cnt <= 4u && jrt->compiled_funcs < 256u))));
+    const int want_inline =
+        (cu->tier >= 2) || (cu->max_inl_slots > 0 && cu->bc_len <= 1024u) ||
+        (cu->max_inl_slots == 0 && (no_ref_locs || b->var_count <= 8) &&
+         (cu->bc_len <= 256u &&
+          (cu->has_loop_backedge || (cu->call_ic_cnt <= 4u && jrt->compiled_funcs < 256u))));
     if (!want_inline) {
         if (cu->max_inl_slots > 0)
             return;
@@ -498,37 +747,38 @@ static void tc_try_emit_folded_direct_frame(TJitCompileCtx *cu, int eff_max_stk,
             return;
         int32_t b_stk = 0, b_pad = 0, b_var = 0, b_cst = 0, b_sub = 0;
         tjit_folded_bucket_layout(bkt, 0, 216, &b_stk, &b_pad, &b_var, &b_cst, &b_sub);
-        cu->has_folded_entry    = 1;
-        cu->folded_bkt          = (uint8_t)(bkt + 1);
-        cu->folded_cst_off      = b_cst;
-        cu->folded_sub          = b_sub;
-        cu->folded_entry_lbl    = -1;
+        cu->has_folded_entry = 1;
+        cu->folded_bkt = (uint8_t)(bkt + 1);
+        cu->folded_cst_off = b_cst;
+        cu->folded_sub = b_sub;
+        cu->folded_entry_lbl = -1;
         cu->folded_epilogue_lbl = -1;
         return;
     }
 
     const int32_t stk_slots = (eff_max_stk > 0) ? eff_max_stk : 1;
     const int32_t stk_bytes = stk_slots * 16;
-    const int32_t pad_off   = stk_bytes;
+    const int32_t pad_off = stk_bytes;
     const int32_t pad_bytes = (int32_t)b->arg_count * 16;
-    const int32_t var_off   = pad_off + pad_bytes;
+    const int32_t var_off = pad_off + pad_bytes;
     const int32_t var_bytes = (int32_t)b->var_count * 16;
-    const int32_t sf_bytes  = (int32_t)((sizeof(JSStackFrame) + (need_vrefs ? 64u : 0u) + 15u) & ~(size_t)15u);
-    const int32_t cst_off   = var_off + var_bytes + sf_bytes;
-    const int32_t fold_sub  = cst_off + ((cu->max_inl_slots > 0) ? 440 : 216);
-    int32_t stk_margin      = ((fold_sub + 1024 + 511) & ~511) * TJIT_STACK_MARGIN_SCALE;
+    const int32_t sf_bytes =
+        (int32_t)((sizeof(JSStackFrame) + (need_vrefs ? 64u : 0u) + 15u) & ~(size_t)15u);
+    const int32_t cst_off = var_off + var_bytes + sf_bytes;
+    const int32_t fold_sub = cst_off + ((cu->max_inl_slots > 0) ? 440 : 216);
+    int32_t stk_margin = ((fold_sub + 1024 + 511) & ~511) * TJIT_STACK_MARGIN_SCALE;
     if (stk_margin < 1536 * TJIT_STACK_MARGIN_SCALE)
         stk_margin = 1536 * TJIT_STACK_MARGIN_SCALE;
 
-    cu->has_folded_entry    = 1;
-    cu->folded_cst_off      = cst_off;
-    cu->folded_sub          = fold_sub;
-    cu->folded_entry_lbl    = tb_new_label(c);
+    cu->has_folded_entry = 1;
+    cu->folded_cst_off = cst_off;
+    cu->folded_sub = fold_sub;
+    cu->folded_entry_lbl = tb_new_label(c);
     cu->folded_epilogue_lbl = tb_new_label(c);
 
-    int32_t stk_ovf_lbl   = tb_new_label(c);
+    int32_t stk_ovf_lbl = tb_new_label(c);
     int32_t under_pad_lbl = (b->arg_count > 0) ? tb_new_label(c) : -1;
-    int32_t args_ok_lbl   = (b->arg_count > 0) ? tb_new_label(c) : -1;
+    int32_t args_ok_lbl = (b->arg_count > 0) ? tb_new_label(c) : -1;
 
     x_align_code_nop(c, 15u);
     tb_bind(c, cu->folded_entry_lbl);
@@ -691,19 +941,19 @@ static void tc_try_emit_folded_direct_frame(TJitCompileCtx *cu, int eff_max_stk,
         if (rec_st && !tjit_ptr_in_arena_res(jrt, rec_st))
             rec_st = NULL;
 
-        int32_t go_tail    = tb_new_label(c);
-        int32_t arg_done   = tb_new_label(c);
-        int32_t th_done    = tb_new_label(c);
-        int32_t fn_done    = tb_new_label(c);
+        int32_t go_tail = tb_new_label(c);
+        int32_t arg_done = tb_new_label(c);
+        int32_t th_done = tb_new_label(c);
+        int32_t fn_done = tb_new_label(c);
         int32_t commit_nom = tb_new_label(c);
-        int32_t commit_m   = tb_new_label(c);
-        int32_t ret_done   = tb_new_label(c);
-        int32_t loc_rc1    = (!no_ref_locs && b->var_count > 0 && rec_st) ? tb_new_label(c) : -1;
-        int32_t loc_nx     = (!no_ref_locs && b->var_count > 0) ? tb_new_label(c) : -1;
-        int32_t arg_rc1    = rec_st ? tb_new_label(c) : -1;
-        int32_t arg_nx     = tb_new_label(c);
-        int32_t th_rc1     = rec_st ? tb_new_label(c) : -1;
-        int32_t fn_rc1     = rec_st ? tb_new_label(c) : -1;
+        int32_t commit_m = tb_new_label(c);
+        int32_t ret_done = tb_new_label(c);
+        int32_t loc_rc1 = (!no_ref_locs && b->var_count > 0 && rec_st) ? tb_new_label(c) : -1;
+        int32_t loc_nx = (!no_ref_locs && b->var_count > 0) ? tb_new_label(c) : -1;
+        int32_t arg_rc1 = rec_st ? tb_new_label(c) : -1;
+        int32_t arg_nx = tb_new_label(c);
+        int32_t th_rc1 = rec_st ? tb_new_label(c) : -1;
+        int32_t fn_rc1 = rec_st ? tb_new_label(c) : -1;
 
         x_cmp32_mi(c, X_RBX, offsetof(TJitState, exit_kind), TJIT_EXIT_RETURN);
         x_jcc(c, X_CC_NE, go_tail);
@@ -730,8 +980,8 @@ static void tc_try_emit_folded_direct_frame(TJitCompileCtx *cu, int eff_max_stk,
 
         if (!no_ref_locs && b->var_count > 0) {
             int32_t loc_done = tb_new_label(c);
-            int32_t loc_lp   = tb_new_label(c);
-            int32_t loc_one  = tb_new_label(c);
+            int32_t loc_lp = tb_new_label(c);
+            int32_t loc_one = tb_new_label(c);
             if (b->var_count <= 8) {
                 x_mov32_rm(c, X_RAX, X_R14, 8);
                 for (int k = 1; k < b->var_count; k++)
@@ -941,17 +1191,16 @@ static int tc_finalize_and_publish_code(TJitCompileCtx *cu)
     uint32_t bc_len = cu->bc_len;
     TJitBuf *c = &cu->tc.code;
     const int pre_eff_stk = tc_calc_eff_max_stk(cu);
-    const int pre_no_ref  = tc_prove_no_ref_locals(cu);
+    const int pre_no_ref = tc_prove_no_ref_locals(cu);
     tc_try_emit_folded_direct_frame(cu, pre_eff_stk, pre_no_ref);
     int32_t osr_hdr_lbls[16];
     uint32_t osr_hdr_pcs[16];
     uint32_t osr_hdr_shim_cnt = 0;
-    tc_emit_cold_slow_tail(&cu->tc, c, jrt, b, bc_len, cu->is_coro, cu->elide_rest_loc,
-                           cu->max_inl_slots, cu->has_catch_op, cu->exit_return_clean_lbl,
-                           cu->frame_rsp_sub, cu->has_folded_entry, cu->folded_cst_off, cu->folded_sub, cu->folded_epilogue_lbl,
-                           cu->has_loop_backedge, cu->force_no_spec,
-                           &cu->dfg, cu->inl_plans,
-                           osr_hdr_pcs, osr_hdr_lbls, &osr_hdr_shim_cnt);
+    tc_emit_cold_slow_tail(
+        &cu->tc, c, jrt, b, bc_len, cu->is_coro, cu->elide_rest_loc, cu->max_inl_slots,
+        cu->has_catch_op, cu->exit_return_clean_lbl, cu->frame_rsp_sub, cu->has_folded_entry,
+        cu->folded_cst_off, cu->folded_sub, cu->folded_epilogue_lbl, cu->has_loop_backedge,
+        cu->force_no_spec, &cu->dfg, cu->inl_plans, osr_hdr_pcs, osr_hdr_lbls, &osr_hdr_shim_cnt);
     int32_t osr_tramp_lbl = -1;
     if (!cu->is_coro && (cu->has_loop_backedge || cu->force_no_spec) && cu->elide_rest_loc < 0) {
         osr_tramp_lbl = tb_new_label(c);
@@ -984,8 +1233,8 @@ static int tc_finalize_and_publish_code(TJitCompileCtx *cu)
 #ifdef QJS_PROPERTY_IC
     const int allow_t2 = (b->func_kind == JS_FUNC_NORMAL || b->func_kind == JS_FUNC_GENERATOR);
     const uint32_t max_t2_bc = cu->is_coro ? 12288u : 6144u;
-    if (cu->tier == 1 && allow_t2 && bc_len <= max_t2_bc &&
-        ctx->rt->property_ic_mode == 1 && b->property_ic != JS_IC_DISABLED) {
+    if (cu->tier == 1 && allow_t2 && bc_len <= max_t2_bc && ctx->rt->property_ic_mode == 1 &&
+        b->property_ic != JS_IC_DISABLED) {
         if (js_property_ic_is_ptr(b->property_ic)) {
             const JSPropertyIC *pic_end = b->property_ic;
             for (uint32_t mi = 0; mi < pic_end->site_count; mi++) {
@@ -1010,25 +1259,39 @@ static int tc_finalize_and_publish_code(TJitCompileCtx *cu)
 #endif
     const uint32_t loop_dfg_cap = 3072u;
     const uint32_t loop_poly_cap = 3072u;
-    int track_poly_growth = (cu->tier == 1 && allow_t2 && cu->has_loop_backedge && bc_len <= loop_poly_cap &&
-                             ctx->rt->property_ic_mode == 1 && b->property_ic != JS_IC_DISABLED);
+    int track_poly_growth =
+        (cu->tier == 1 && allow_t2 && cu->has_loop_backedge && bc_len <= loop_poly_cap &&
+         ctx->rt->property_ic_mode == 1 && b->property_ic != JS_IC_DISABLED);
     int pure_mono_leaf_640 = (bc_len <= 640u && cu->call_ic_cnt <= 1u && cu->ctor_ic_cnt == 0 &&
                               uninit_pic_cnt <= 1u && poly_pic_init_cnt == 0);
-    int dfg_t2_cand = (cu->tier == 1 && allow_t2 && !cu->is_coro &&
-                       (bc_len <= 576u || pure_mono_leaf_640 ||
-                        (cu->has_loop_backedge && cu->dfg.has_loop_arith && bc_len <= loop_dfg_cap)) &&
-                       cu->dfg.valid && cu->dfg.has_t2_cand);
+    int dfg_t2_cand =
+        (cu->tier == 1 && allow_t2 && !cu->is_coro &&
+         (bc_len <= 576u || pure_mono_leaf_640 ||
+          (cu->has_loop_backedge && cu->dfg.has_loop_arith && bc_len <= loop_dfg_cap)) &&
+         cu->dfg.valid && cu->dfg.has_t2_cand);
     int dfg_loop_arith = (dfg_t2_cand && cu->dfg.has_loop_arith);
-    int base_t2_cand = (cu->call_ic_cnt > 0 || cu->ctor_ic_cnt > 0 || uninit_pic_cnt > 0 || track_poly_growth);
+    int base_t2_cand =
+        (cu->call_ic_cnt > 0 || cu->ctor_ic_cnt > 0 || uninit_pic_cnt > 0 || track_poly_growth);
     uint32_t init_t2_cd = 0u;
     if (cu->tier == 1 && allow_t2 && bc_len <= max_t2_bc && (base_t2_cand || dfg_t2_cand)) {
         if (!base_t2_cand) {
             init_t2_cd = (bc_len > 320u) ? (cu->has_loop_backedge ? 64u : 128u)
                                          : (cu->has_loop_backedge ? 48u : 64u);
         } else {
-            init_t2_cd = (cu->is_coro && bc_len <= 96u) ? 220u : (cu->is_coro ? 24u : (cu->has_loop_backedge ? 6u : ((uninit_pic_cnt >= 2u || cu->ctor_ic_cnt > 0) ? 20u : (uninit_pic_cnt > 0 ? 128u : (cu->call_ic_cnt > 0 ? 96u : 48u)))));
+            init_t2_cd =
+                (cu->is_coro && bc_len <= 96u)
+                    ? 220u
+                    : (cu->is_coro ? 24u
+                                   : (cu->has_loop_backedge
+                                          ? 6u
+                                          : ((uninit_pic_cnt >= 2u || cu->ctor_ic_cnt > 0)
+                                                 ? 20u
+                                                 : (uninit_pic_cnt > 0
+                                                        ? 128u
+                                                        : (cu->call_ic_cnt > 0 ? 96u : 48u)))));
         }
-        if (!jrt->threshold_custom && jrt->compiled_funcs >= 160u && !cu->has_loop_backedge && init_t2_cd < 128u)
+        if (!jrt->threshold_custom && jrt->compiled_funcs >= 160u && !cu->has_loop_backedge &&
+            init_t2_cd < 128u)
             init_t2_cd = 128u;
     }
     uint8_t *rx = tjit_arena_publish_buf_ex(jrt, c, init_t2_cd > 0);
@@ -1053,11 +1316,11 @@ static int tc_finalize_and_publish_code(TJitCompileCtx *cu)
     cu->jc->code_size = c->len;
     cu->jc->bytecode_len = bc_len;
     cu->jc->flags = (cu->has_loop_backedge ? TJIT_FLAG_HAS_LOOP : 0) |
-                (cu->has_fclosure ? TJIT_FLAG_HAS_FCLOSURE : 0) |
-                (!cu->has_arg_mut ? TJIT_FLAG_NO_PUT_ARG : 0) |
-                (cu->force_no_spec ? TJIT_FLAG_NO_SPEC : 0) |
-                (dfg_t2_cand ? TJIT_FLAG_DFG_T2_CAND : 0) |
-                (dfg_loop_arith ? TJIT_FLAG_DFG_LOOP_ARITH : 0);
+                    (cu->has_fclosure ? TJIT_FLAG_HAS_FCLOSURE : 0) |
+                    (!cu->has_arg_mut ? TJIT_FLAG_NO_PUT_ARG : 0) |
+                    (cu->force_no_spec ? TJIT_FLAG_NO_SPEC : 0) |
+                    (dfg_t2_cand ? TJIT_FLAG_DFG_T2_CAND : 0) |
+                    (dfg_loop_arith ? TJIT_FLAG_DFG_LOOP_ARITH : 0);
     cu->jc->bailout_streak = 0;
     cu->jc->disabled = 0;
     cu->jc->obj_site_cnt = (uint16_t)cu->obj_plan_cnt;
@@ -1066,15 +1329,18 @@ static int tc_finalize_and_publish_code(TJitCompileCtx *cu)
     cu->jc->last_resume_pc_off = UINT32_MAX;
     cu->jc->last_resume_code_off = 0;
     cu->jc->owner_bc = (void *)b;
-    cu->jc->folded_entry_off = (cu->has_folded_entry && cu->folded_entry_lbl >= 0 && c->labels[cu->folded_entry_lbl] > 0)
-                                   ? (uint32_t)c->labels[cu->folded_entry_lbl]
-                                   : 0u;
+    cu->jc->folded_entry_off =
+        (cu->has_folded_entry && cu->folded_entry_lbl >= 0 && c->labels[cu->folded_entry_lbl] > 0)
+            ? (uint32_t)c->labels[cu->folded_entry_lbl]
+            : 0u;
     cu->jc->body_entry_off = (cu->body_start_lbl >= 0 && c->labels[cu->body_start_lbl] > 0 &&
                               c->labels[cu->body_start_lbl] <= 65535)
                                  ? (uint16_t)c->labels[cu->body_start_lbl]
                                  : 0u;
     cu->jc->folded_bkt = (cu->jc->body_entry_off > 0u) ? cu->folded_bkt : 0u;
-    cu->jc->osr_entry_off = (osr_tramp_lbl >= 0 && c->labels[osr_tramp_lbl] >= 0) ? (uint32_t)c->labels[osr_tramp_lbl] : 0u;
+    cu->jc->osr_entry_off = (osr_tramp_lbl >= 0 && c->labels[osr_tramp_lbl] >= 0)
+                                ? (uint32_t)c->labels[osr_tramp_lbl]
+                                : 0u;
     cu->jc->coro_fn_shape = NULL;
     cu->jc->coro_inst_proto = NULL;
     cu->jc->coro_inst_shape = NULL;
@@ -1095,18 +1361,27 @@ static int tc_finalize_and_publish_code(TJitCompileCtx *cu)
         for (int pass_o = 0; pass_o < 2; pass_o++) {
             TJitResumeEntry *rtab = NULL;
             if (pass_o == 1) {
-                if (osr_cnt == 0 || osr_cnt > 65535u) break;
+                if (osr_cnt == 0 || osr_cnt > 65535u)
+                    break;
                 rtab = (TJitResumeEntry *)malloc(osr_cnt * sizeof(TJitResumeEntry));
-                if (!rtab) break;
+                if (!rtab)
+                    break;
             }
             uint32_t wi = 0;
             for (uint32_t h = 0; h < bc_len; h++) {
-                if (cu->force_no_spec ? (cu->tc.pc_labels[h] >= 0) : ((cu->tc.backedge_tgts[h >> 3] & (1u << (h & 7))) != 0)) {
+                if (cu->force_no_spec ? (cu->tc.pc_labels[h] >= 0)
+                                      : ((cu->tc.backedge_tgts[h >> 3] & (1u << (h & 7))) != 0)) {
                     int32_t tlbl = cu->tc.pc_labels[h];
                     for (uint8_t li = 0; li < cu->dfg.loop_cnt; li++)
-                        if (cu->dfg.loops[li].hdr_pc == h) { tlbl = cu->dfg.loops[li].orig_hdr_lbl; break; }
+                        if (cu->dfg.loops[li].hdr_pc == h) {
+                            tlbl = cu->dfg.loops[li].orig_hdr_lbl;
+                            break;
+                        }
                     for (uint32_t oi = 0; oi < osr_hdr_shim_cnt; oi++)
-                        if (osr_hdr_pcs[oi] == h) { tlbl = osr_hdr_lbls[oi]; break; }
+                        if (osr_hdr_pcs[oi] == h) {
+                            tlbl = osr_hdr_lbls[oi];
+                            break;
+                        }
                     if (tlbl >= 0 && (uint32_t)tlbl < c->label_cnt && c->labels[tlbl] >= 0) {
                         if (rtab) {
                             rtab[wi].pc_off = h;
@@ -1126,8 +1401,8 @@ static int tc_finalize_and_publish_code(TJitCompileCtx *cu)
     }
     cu->jc->obj_sites = cu->obj_sites;
     if (cu->tc.inl_call_cnt > 0) {
-        TJitInlineCallSite *ic_copy = (TJitInlineCallSite *)malloc(
-            cu->tc.inl_call_cnt * sizeof(TJitInlineCallSite));
+        TJitInlineCallSite *ic_copy =
+            (TJitInlineCallSite *)malloc(cu->tc.inl_call_cnt * sizeof(TJitInlineCallSite));
         if (ic_copy) {
             memcpy(ic_copy, cu->tc.inl_calls, cu->tc.inl_call_cnt * sizeof(TJitInlineCallSite));
             cu->jc->inl_calls = ic_copy;
@@ -1137,14 +1412,14 @@ static int tc_finalize_and_publish_code(TJitCompileCtx *cu)
     }
     if (jrt->perf_map_fp) {
         char fn_buf[128], file_buf[128];
-        fn_buf[0] = '\0'; file_buf[0] = '\0';
+        fn_buf[0] = '\0';
+        file_buf[0] = '\0';
         if (b->func_name != JS_ATOM_NULL)
             (void)JS_AtomGetStrRT(rt, fn_buf, (int)sizeof(fn_buf), b->func_name);
         if (b->filename != JS_ATOM_NULL)
             (void)JS_AtomGetStrRT(rt, file_buf, (int)sizeof(file_buf), b->filename);
         fprintf((FILE *)jrt->perf_map_fp, "%lx %x tjit_T%d:%s@%s:%d\n",
-                (unsigned long)(uintptr_t)rx, c->len, cu->tier,
-                fn_buf[0] ? fn_buf : "<anonymous>",
+                (unsigned long)(uintptr_t)rx, c->len, cu->tier, fn_buf[0] ? fn_buf : "<anonymous>",
                 file_buf[0] ? file_buf : "<eval>", b->line_num);
         fflush((FILE *)jrt->perf_map_fp);
     }
@@ -1163,9 +1438,12 @@ static int tc_finalize_and_publish_code(TJitCompileCtx *cu)
         for (uint32_t cp0 = 0; cp0 < bc_len;) {
             int cop = bc[cp0];
             int csz = tc_opcode_size(cop);
-            if (csz <= 0 || cp0 + (uint32_t)csz > bc_len) { has_complex_close = 1; break; }
-            if (cop == OP_yield_star || cop == OP_async_yield_star ||
-                cop == OP_using_dispose || cop == OP_using_dispose_async) {
+            if (csz <= 0 || cp0 + (uint32_t)csz > bc_len) {
+                has_complex_close = 1;
+                break;
+            }
+            if (cop == OP_yield_star || cop == OP_async_yield_star || cop == OP_using_dispose ||
+                cop == OP_using_dispose_async) {
                 has_complex_close = 1;
                 break;
             }
@@ -1178,9 +1456,8 @@ static int tc_finalize_and_publish_code(TJitCompileCtx *cu)
     (void)tjit_ensure_proto_call_stub(jrt);
     cu->jc->dcs_lane_idx = 5;
     cu->jc->pcs_lane_idx = 3;
-    if (!cu->is_coro && !cu->has_bailout &&
-        b->var_count <= 256 && b->stack_size <= 128 && b->arg_count <= 16 &&
-        b->var_ref_count <= 32) {
+    if (!cu->is_coro && !cu->has_bailout && b->var_count <= 256 && b->stack_size <= 128 &&
+        b->arg_count <= 16 && b->var_ref_count <= 32) {
         cu->jc->flags |= TJIT_FLAG_FAST_CALL;
         if (pre_no_ref)
             cu->jc->flags |= TJIT_FLAG_NO_REF_LOCALS;
@@ -1193,7 +1470,8 @@ static int tc_finalize_and_publish_code(TJitCompileCtx *cu)
             if (!cu->has_js_call && !cu->has_fclosure && !b->need_home_object && !cu->has_catch &&
                 b->var_count <= 8 && b->arg_count <= 8 && b->stack_size <= 20) {
                 cu->jc->flags |= TJIT_FLAG_LEAF_SIMPLE | TJIT_FLAG_LEAF_PURE;
-                if (!cu->uses_this && cu->inl_plan_cnt == 0 && b->stack_size <= 8 && b->var_count <= 4)
+                if (!cu->uses_this && cu->inl_plan_cnt == 0 && b->stack_size <= 8 &&
+                    b->var_count <= 4)
                     cu->jc->flags |= TJIT_FLAG_TINY_LEAF;
             }
             if (!cu->has_fclosure || (!cu->has_define_class && b->var_ref_count <= 8)) {
@@ -1202,7 +1480,8 @@ static int tc_finalize_and_publish_code(TJitCompileCtx *cu)
                 if (tiny_stk_ok && b->var_count <= 4 && b->arg_count <= 8) {
                     cu->jc->flags |= TJIT_FLAG_TINY_CALL | TJIT_FLAG_COMPACT_CALL;
                     int use_nr_lane = ((cu->jc->flags & TJIT_FLAG_NO_REF_LOCALS) != 0);
-                    cu->jc->dcs_lane_idx = (uint8_t)(use_nr_lane ? (cu->uses_this ? 7 : 6) : (cu->uses_this ? 1 : 0));
+                    cu->jc->dcs_lane_idx =
+                        (uint8_t)(use_nr_lane ? (cu->uses_this ? 7 : 6) : (cu->uses_this ? 1 : 0));
                     cu->jc->pcs_lane_idx = (uint8_t)(b->var_count == 0 ? 5 : (use_nr_lane ? 4 : 0));
                 } else if (compact_stk_ok && b->var_count <= 16 && b->arg_count <= 8) {
                     cu->jc->flags |= TJIT_FLAG_COMPACT_CALL;
@@ -1218,11 +1497,13 @@ static int tc_finalize_and_publish_code(TJitCompileCtx *cu)
                 cu->jc->dcs_lane_idx = 4;
             }
             if (!cu->has_arg_mut && !cu->has_op_rest && cu->elide_rest_loc < 0 &&
-                !cu->tc.has_mapped_args && cu->tc.aliased_arg_mask == 0 && !cu->tc.has_high_arg_alias) {
+                !cu->tc.has_mapped_args && cu->tc.aliased_arg_mask == 0 &&
+                !cu->tc.has_high_arg_alias) {
                 cu->jc->flags |= TJIT_FLAG_BORROW_ARGS;
                 if (cu->jc->pcs_lane_idx != 3)
                     cu->jc->flags |= TJIT_FLAG_BORROW_PCS;
-                if (cu->jc->dcs_lane_idx != 5 || cu->jc->folded_entry_off > 0u || cu->jc->folded_bkt > 0u)
+                if (cu->jc->dcs_lane_idx != 5 || cu->jc->folded_entry_off > 0u ||
+                    cu->jc->folded_bkt > 0u)
                     cu->jc->flags |= TJIT_FLAG_BORROW_DCS;
             }
         }
@@ -1234,13 +1515,15 @@ static int tc_finalize_and_publish_code(TJitCompileCtx *cu)
     return 1;
 }
 
-static TJitCode *tjit_compile_function_ex(JSContext *ctx, JSFunctionBytecode *b, JSVarRef **live_var_refs)
+static TJitCode *tjit_compile_function_ex(JSContext *ctx, JSFunctionBytecode *b,
+                                          JSVarRef **live_var_refs)
 {
     return tjit_compile_function_tiered(ctx, b, live_var_refs, 1, NULL);
 }
 
 static TJitCode *tjit_compile_function_tiered(JSContext *ctx, JSFunctionBytecode *b,
-                                              JSVarRef **live_var_refs, int tier, const TJitCode *prev_jc)
+                                              JSVarRef **live_var_refs, int tier,
+                                              const TJitCode *prev_jc)
 {
     JSRuntime *rt = ctx->rt;
     TJitRuntime *jrt = rt->tjit_rt;
@@ -1248,7 +1531,8 @@ static TJitCode *tjit_compile_function_tiered(JSContext *ctx, JSFunctionBytecode
         return NULL;
     if (!b->byte_code_buf || b->byte_code_len <= 0 || b->byte_code_len > 65536)
         return NULL;
-    const int force_no_spec = (tier == 3) || (prev_jc != NULL && (prev_jc->flags & TJIT_FLAG_NO_SPEC) != 0);
+    const int force_no_spec =
+        (tier == 3) || (prev_jc != NULL && (prev_jc->flags & TJIT_FLAG_NO_SPEC) != 0);
     if (tier == 3)
         tier = 2;
 
@@ -1296,8 +1580,8 @@ static TJitCode *tjit_compile_function_tiered(JSContext *ctx, JSFunctionBytecode
     cu.tc.backedge_tgts = (uint8_t *)calloc((bc_len + 7) / 8 + 1, 1);
     cu.tc.gosub_ret_tgts = (uint8_t *)calloc((bc_len + 7) / 8 + 1, 1);
     cu.loop_body_pcs = (uint8_t *)calloc((bc_len + 7) / 8 + 1, 1);
-    if (!cu.tc.pc_labels || !cu.tc.boundaries || !cu.tc.backedge_tgts ||
-        !cu.tc.gosub_ret_tgts || !cu.loop_body_pcs) {
+    if (!cu.tc.pc_labels || !cu.tc.boundaries || !cu.tc.backedge_tgts || !cu.tc.gosub_ret_tgts ||
+        !cu.loop_body_pcs) {
         tc_compile_ctx_cleanup(&cu, 1);
         return NULL;
     }

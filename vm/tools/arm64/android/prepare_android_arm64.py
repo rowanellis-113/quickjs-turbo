@@ -119,9 +119,7 @@ def verify_jit_no_x18(source: Path) -> list[str]:
         text = path.read_text(encoding="utf-8")
         if path.name == "tjit_abi_aarch64.h":
             if "(1u << A64_X18)" not in text or "A64_TJIT_FORBIDDEN_GPR_MASK" not in text:
-                raise ValueError(
-                    f"Missing A64_X18 in A64_TJIT_FORBIDDEN_GPR_MASK inside {rel}"
-                )
+                raise ValueError(f"Missing A64_X18 in A64_TJIT_FORBIDDEN_GPR_MASK inside {rel}")
         in_block = False
         for lineno, raw in enumerate(text.splitlines(), 1):
             line = raw
@@ -145,9 +143,7 @@ def verify_jit_no_x18(source: Path) -> list[str]:
                     f"Reserved Android platform register x18/w18 in {rel}:{lineno}: {raw}"
                 )
             if path.name != "tjit_abi_aarch64.h" and A64_X18_ENUM_RE.search(code):
-                raise ValueError(
-                    f"Forbidden A64_X18 register emission in {rel}:{lineno}: {raw}"
-                )
+                raise ValueError(f"Forbidden A64_X18 register emission in {rel}:{lineno}: {raw}")
         verified.append(rel)
     return verified
 

@@ -217,7 +217,8 @@ static int test_callee_saved_abi(TJitRuntime *jrt)
     x_mov_rr(c, X_RAX, X_RSP);
     x_and32_ri(c, X_RAX, 15);
     x_jcc(c, X_CC_E, aligned_ok);
-    tb_u8(c, 0x0F); tb_u8(c, 0x0B);
+    tb_u8(c, 0x0F);
+    tb_u8(c, 0x0B);
     tb_bind(c, aligned_ok);
 
     x_mov_ri64(c, X_RBX, UINT64_C(0x1111222233334444));
@@ -247,9 +248,9 @@ static int test_callee_saved_abi(TJitRuntime *jrt)
     CHECK(fn != NULL, "publish AbiFn");
 
     uint64_t got = fn(UINT64_C(0x10));
-    uint64_t exp = ((UINT64_C(0x10) + UINT64_C(0x1111222233334444)) ^
-                    UINT64_C(0x55aa55aa55aa55aa)) ^
-                   UINT64_C(0x5555666677778888);
+    uint64_t exp =
+        ((UINT64_C(0x10) + UINT64_C(0x1111222233334444)) ^ UINT64_C(0x55aa55aa55aa55aa)) ^
+        UINT64_C(0x5555666677778888);
     CHECK(got == exp, "ABI callee-saved + 16B alignment exact result");
     CHECK(g_observed_rsp_mod16 == 0, "helper invoked");
     return 0;
@@ -283,8 +284,7 @@ static int test_arena_wx_and_exhaustion(void)
     uint32_t disp_off = bad.len;
     tb_u32(&bad, 0);
     x_ret(&bad);
-    tb_add_patch_ex(&bad, disp_off, -1,
-                    (uint64_t)((uintptr_t)p1 ^ UINT64_C(0x400000000)),
+    tb_add_patch_ex(&bad, disp_off, -1, (uint64_t)((uintptr_t)p1 ^ UINT64_C(0x400000000)),
                     TJIT_PATCH_EXT_REL32, 0);
     CHECK(publish_buf_ex(&small_jrt, &bad, 0) == NULL, "out-of-range rel32 rejected cleanly");
     CHECK(small_jrt.chunks->is_exec == 1, "chunk restored to RX after rel32 failure");
@@ -329,11 +329,11 @@ static int test_arena_wx_and_exhaustion(void)
     tjit_arena_free_all(&small_jrt);
     CHECK(small_jrt.total_bytes == 0 && small_jrt.chunks == NULL && small_jrt.tier1_chunks == NULL,
           "arena counters reset to zero");
-    CHECK(inspect_proc_maps(res_lo, res_hi, &rwx_all, &rw_in, &rx_in) == 0, "re-read /proc/self/maps");
+    CHECK(inspect_proc_maps(res_lo, res_hi, &rwx_all, &rw_in, &rx_in) == 0,
+          "re-read /proc/self/maps");
     CHECK(rwx_all == 0 && rw_in == 0 && rx_in == 0, "reservation completely unmapped");
     return 0;
 }
-
 
 /* Test 2c: 8-bit 16B/cycle SSE2 PSUBB+PSUBUSB range & SSSE3 PSHUFB 8-bucket nibble bitmask scan */
 static int test_ssse3_pshufb_nibble8_and_psubusb_scan(TJitRuntime *jrt)
@@ -350,7 +350,7 @@ static int test_ssse3_pshufb_nibble8_and_psubusb_scan(TJitRuntime *jrt)
      *   0x7B (h=7,l=11 '{'), 0xA0 (h=10,l=0), 0xC9 (h=12,l=9), 0xF1 (h=15,l=1)! */
     const uint8_t targets[8] = {0x09u, 0x20u, 0x3Bu, 0x47u, 0x7Bu, 0xA0u, 0xC9u, 0xF1u};
     /* Nibble-collision decoys sharing high or low nibbles with targets (e.g. 0x00, 0x29, 0x37, 0x4B, 0x71, 0xA9, 0xC0, 0xFB) */
-    const uint8_t decoys[8]  = {0x00u, 0x29u, 0x37u, 0x4Bu, 0x71u, 0xA9u, 0xC0u, 0xFBu};
+    const uint8_t decoys[8] = {0x00u, 0x29u, 0x37u, 0x4Bu, 0x71u, 0xA9u, 0xC0u, 0xFBu};
     uint8_t lut[32];
     memset(lut, 0, sizeof(lut));
     for (int b = 0; b < 8; b++) {
@@ -361,11 +361,11 @@ static int test_ssse3_pshufb_nibble8_and_psubusb_scan(TJitRuntime *jrt)
 
     TJitBuf jb;
     tb_init(&jb);
-    int32_t loop_lbl  = tb_new_label(&jb);
-    int32_t tail_lbl  = tb_new_label(&jb);
-    int32_t hit_lbl   = tb_new_label(&jb);
+    int32_t loop_lbl = tb_new_label(&jb);
+    int32_t tail_lbl = tb_new_label(&jb);
+    int32_t hit_lbl = tb_new_label(&jb);
     int32_t found_lbl = tb_new_label(&jb);
-    int32_t miss_lbl  = tb_new_label(&jb);
+    int32_t miss_lbl = tb_new_label(&jb);
 
     x_endbr64(&jb);
     x_mov_rr(&jb, X_R10, X_RDI);
@@ -517,19 +517,40 @@ static int test_simd_greedy_quant_stop_offsets(TJitRuntime *jrt)
     x_cmp64_rr(&qb8, X_RAX, X_R9);
     x_jcc(&qb8, X_CC_A, qtail8);
 
-    x_mov_ri32(&qb8, X_RAX, 0x30303030); x_movd_xr(&qb8, 0, X_RAX); x_pshufd(&qb8, 0, 0, 0);
-    x_mov_ri32(&qb8, X_RAX, 0x09090909); x_movd_xr(&qb8, 1, X_RAX); x_pshufd(&qb8, 1, 1, 0);
-    x_mov_ri32(&qb8, X_RAX, 0x5F5F5F5F); x_movd_xr(&qb8, 2, X_RAX); x_pshufd(&qb8, 2, 2, 0);
-    x_mov_ri32(&qb8, X_RAX, 0x61616161); x_movd_xr(&qb8, 4, X_RAX); x_pshufd(&qb8, 4, 4, 0);
-    x_mov_ri32(&qb8, X_RAX, 0x19191919); x_movd_xr(&qb8, 5, X_RAX); x_pshufd(&qb8, 5, 5, 0);
-    x_mov_ri32(&qb8, X_RAX, 0x20202020); x_movd_xr(&qb8, 8, X_RAX); x_pshufd(&qb8, 8, 8, 0);
+    x_mov_ri32(&qb8, X_RAX, 0x30303030);
+    x_movd_xr(&qb8, 0, X_RAX);
+    x_pshufd(&qb8, 0, 0, 0);
+    x_mov_ri32(&qb8, X_RAX, 0x09090909);
+    x_movd_xr(&qb8, 1, X_RAX);
+    x_pshufd(&qb8, 1, 1, 0);
+    x_mov_ri32(&qb8, X_RAX, 0x5F5F5F5F);
+    x_movd_xr(&qb8, 2, X_RAX);
+    x_pshufd(&qb8, 2, 2, 0);
+    x_mov_ri32(&qb8, X_RAX, 0x61616161);
+    x_movd_xr(&qb8, 4, X_RAX);
+    x_pshufd(&qb8, 4, 4, 0);
+    x_mov_ri32(&qb8, X_RAX, 0x19191919);
+    x_movd_xr(&qb8, 5, X_RAX);
+    x_pshufd(&qb8, 5, 5, 0);
+    x_mov_ri32(&qb8, X_RAX, 0x20202020);
+    x_movd_xr(&qb8, 8, X_RAX);
+    x_pshufd(&qb8, 8, 8, 0);
     x_pxor(&qb8, 9, 9);
 
     tb_bind(&qb8, vloop8);
     x_movdqu_rm(&qb8, 10, X_RDI, 0);
-    x_movdqa_rr(&qb8, 11, 10); x_psubb(&qb8, 11, 0); x_psubusb(&qb8, 11, 1); x_pcmpeqb(&qb8, 11, 9);
-    x_movdqa_rr(&qb8, 12, 10); x_pcmpeqb(&qb8, 12, 2); x_por(&qb8, 11, 12);
-    x_movdqa_rr(&qb8, 12, 10); x_por(&qb8, 12, 8); x_psubb(&qb8, 12, 4); x_psubusb(&qb8, 12, 5); x_pcmpeqb(&qb8, 12, 9);
+    x_movdqa_rr(&qb8, 11, 10);
+    x_psubb(&qb8, 11, 0);
+    x_psubusb(&qb8, 11, 1);
+    x_pcmpeqb(&qb8, 11, 9);
+    x_movdqa_rr(&qb8, 12, 10);
+    x_pcmpeqb(&qb8, 12, 2);
+    x_por(&qb8, 11, 12);
+    x_movdqa_rr(&qb8, 12, 10);
+    x_por(&qb8, 12, 8);
+    x_psubb(&qb8, 12, 4);
+    x_psubusb(&qb8, 12, 5);
+    x_pcmpeqb(&qb8, 12, 9);
     x_por(&qb8, 11, 12);
     x_pmovmskb(&qb8, X_RAX, 11);
     x_cmp32_ri(&qb8, X_RAX, 0xFFFF);
@@ -546,9 +567,13 @@ static int test_simd_greedy_quant_stop_offsets(TJitRuntime *jrt)
     x_cmp32_ri(&qb8, X_RAX, '_');
     int32_t adv8 = tb_new_label(&qb8);
     x_jcc(&qb8, X_CC_E, adv8);
-    x_mov32_rr(&qb8, X_RDX, X_RAX); x_sub32_ri(&qb8, X_RDX, '0'); x_cmp32_ri(&qb8, X_RDX, 9);
+    x_mov32_rr(&qb8, X_RDX, X_RAX);
+    x_sub32_ri(&qb8, X_RDX, '0');
+    x_cmp32_ri(&qb8, X_RDX, 9);
     x_jcc(&qb8, X_CC_BE, adv8);
-    x_or32_ri(&qb8, X_RAX, 0x20); x_sub32_ri(&qb8, X_RAX, 'a'); x_cmp32_ri(&qb8, X_RAX, 25);
+    x_or32_ri(&qb8, X_RAX, 0x20);
+    x_sub32_ri(&qb8, X_RAX, 'a');
+    x_cmp32_ri(&qb8, X_RAX, 25);
     x_jcc(&qb8, X_CC_A, qdone8);
     tb_bind(&qb8, adv8);
     x_add64_ri(&qb8, X_RDI, 1);
@@ -599,17 +624,31 @@ static int test_simd_greedy_quant_stop_offsets(TJitRuntime *jrt)
     x_cmp64_rr(&qb16, X_RAX, X_R9);
     x_jcc(&qb16, X_CC_A, qtail16);
 
-    x_mov_ri32(&qb16, X_RAX, 0x000A000A); x_movd_xr(&qb16, 0, X_RAX); x_pshufd(&qb16, 0, 0, 0);
-    x_mov_ri32(&qb16, X_RAX, 0x000D000D); x_movd_xr(&qb16, 2, X_RAX); x_pshufd(&qb16, 2, 2, 0);
-    x_mov_ri32(&qb16, X_RAX, 0x20282028); x_movd_xr(&qb16, 4, X_RAX); x_pshufd(&qb16, 4, 4, 0);
-    x_mov_ri32(&qb16, X_RAX, 0x00010001); x_movd_xr(&qb16, 5, X_RAX); x_pshufd(&qb16, 5, 5, 0);
+    x_mov_ri32(&qb16, X_RAX, 0x000A000A);
+    x_movd_xr(&qb16, 0, X_RAX);
+    x_pshufd(&qb16, 0, 0, 0);
+    x_mov_ri32(&qb16, X_RAX, 0x000D000D);
+    x_movd_xr(&qb16, 2, X_RAX);
+    x_pshufd(&qb16, 2, 2, 0);
+    x_mov_ri32(&qb16, X_RAX, 0x20282028);
+    x_movd_xr(&qb16, 4, X_RAX);
+    x_pshufd(&qb16, 4, 4, 0);
+    x_mov_ri32(&qb16, X_RAX, 0x00010001);
+    x_movd_xr(&qb16, 5, X_RAX);
+    x_pshufd(&qb16, 5, 5, 0);
     x_pxor(&qb16, 9, 9);
 
     tb_bind(&qb16, vloop16);
     x_movdqu_rm(&qb16, 10, X_RDI, 0);
-    x_movdqa_rr(&qb16, 11, 10); x_pcmpeqw(&qb16, 11, 0);
-    x_movdqa_rr(&qb16, 12, 10); x_pcmpeqw(&qb16, 12, 2); x_por(&qb16, 11, 12);
-    x_movdqa_rr(&qb16, 12, 10); x_psubw(&qb16, 12, 4); x_psubusw(&qb16, 12, 5); x_pcmpeqw(&qb16, 12, 9);
+    x_movdqa_rr(&qb16, 11, 10);
+    x_pcmpeqw(&qb16, 11, 0);
+    x_movdqa_rr(&qb16, 12, 10);
+    x_pcmpeqw(&qb16, 12, 2);
+    x_por(&qb16, 11, 12);
+    x_movdqa_rr(&qb16, 12, 10);
+    x_psubw(&qb16, 12, 4);
+    x_psubusw(&qb16, 12, 5);
+    x_pcmpeqw(&qb16, 12, 9);
     x_por(&qb16, 11, 12);
     x_pmovmskb(&qb16, X_RAX, 11);
     x_test32_rr(&qb16, X_RAX, X_RAX);
@@ -623,9 +662,13 @@ static int test_simd_greedy_quant_stop_offsets(TJitRuntime *jrt)
     x_cmp64_rr(&qb16, X_RDI, X_R9);
     x_jcc(&qb16, X_CC_AE, qdone16);
     x_movzx16_rm(&qb16, X_RAX, X_RDI, 0);
-    x_cmp32_ri(&qb16, X_RAX, 0x000A); x_jcc(&qb16, X_CC_E, qdone16);
-    x_cmp32_ri(&qb16, X_RAX, 0x000D); x_jcc(&qb16, X_CC_E, qdone16);
-    x_sub32_ri(&qb16, X_RAX, 0x2028); x_cmp32_ri(&qb16, X_RAX, 1); x_jcc(&qb16, X_CC_BE, qdone16);
+    x_cmp32_ri(&qb16, X_RAX, 0x000A);
+    x_jcc(&qb16, X_CC_E, qdone16);
+    x_cmp32_ri(&qb16, X_RAX, 0x000D);
+    x_jcc(&qb16, X_CC_E, qdone16);
+    x_sub32_ri(&qb16, X_RAX, 0x2028);
+    x_cmp32_ri(&qb16, X_RAX, 1);
+    x_jcc(&qb16, X_CC_BE, qdone16);
     x_add64_ri(&qb16, X_RDI, 2);
     x_jmp(&qb16, qtail16);
 
@@ -645,7 +688,7 @@ static int test_simd_greedy_quant_stop_offsets(TJitRuntime *jrt)
     CHECK(qfn16 != NULL, "simd greedy quant16 publish");
 
     static const uint16_t terms16[4] = {0x000Au, 0x000Du, 0x2028u, 0x2029u};
-    static const uint16_t body16[4]  = {0x4E2Du, 0x2027u, 0x202Au, 0xD83Du};
+    static const uint16_t body16[4] = {0x4E2Du, 0x2027u, 0x202Au, 0xD83Du};
     uint16_t b16[64];
     for (int t = 0; t < 4; t++) {
         for (int run = 0; run <= 40; run++) {
@@ -654,7 +697,8 @@ static int test_simd_greedy_quant_stop_offsets(TJitRuntime *jrt)
             if (run < 40)
                 b16[1 + run] = terms16[t];
             int64_t got = qfn16(b16 + 1, 40 * 2);
-            CHECK(got == (int64_t)(run * 2), "SIMD 16-bit REOP_dot greedy quantifier exact 2*k stop offset");
+            CHECK(got == (int64_t)(run * 2),
+                  "SIMD 16-bit REOP_dot greedy quantifier exact 2*k stop offset");
         }
     }
     return 0;
@@ -666,8 +710,10 @@ static int test_simd_bounded_clamped_quant_stop_offsets(TJitRuntime *jrt)
     /* 1. 8-bit [0-9a-f]{0,cap} (RDI=buf, RSI=buf_len, RDX=cap_bytes): returns min(hex_run, buf_len, cap_bytes) */
     TJitBuf cb8;
     tb_init(&cb8);
-    int32_t clamp_ok8 = tb_new_label(&cb8), vloop8 = tb_new_label(&cb8), vclamped8 = tb_new_label(&cb8);
-    int32_t qtail8 = tb_new_label(&cb8), vstop8 = tb_new_label(&cb8), qdone8 = tb_new_label(&cb8), adv8 = tb_new_label(&cb8);
+    int32_t clamp_ok8 = tb_new_label(&cb8), vloop8 = tb_new_label(&cb8),
+            vclamped8 = tb_new_label(&cb8);
+    int32_t qtail8 = tb_new_label(&cb8), vstop8 = tb_new_label(&cb8), qdone8 = tb_new_label(&cb8),
+            adv8 = tb_new_label(&cb8);
 
     x_endbr64(&cb8);
     x_mov_rr(&cb8, X_R10, X_RDI); /* start */
@@ -688,11 +734,21 @@ static int test_simd_bounded_clamped_quant_stop_offsets(TJitRuntime *jrt)
     x_cmp64_rr(&cb8, X_RAX, X_R11);
     x_jcc(&cb8, X_CC_A, qtail8);
 
-    x_mov_ri32(&cb8, X_RAX, 0x30303030); x_movd_xr(&cb8, 0, X_RAX); x_pshufd(&cb8, 0, 0, 0);
-    x_mov_ri32(&cb8, X_RAX, 0x09090909); x_movd_xr(&cb8, 1, X_RAX); x_pshufd(&cb8, 1, 1, 0);
-    x_mov_ri32(&cb8, X_RAX, 0x61616161); x_movd_xr(&cb8, 2, X_RAX); x_pshufd(&cb8, 2, 2, 0);
-    x_mov_ri32(&cb8, X_RAX, 0x05050505); x_movd_xr(&cb8, 3, X_RAX); x_pshufd(&cb8, 3, 3, 0);
-    x_mov_ri32(&cb8, X_RAX, 0x20202020); x_movd_xr(&cb8, 8, X_RAX); x_pshufd(&cb8, 8, 8, 0);
+    x_mov_ri32(&cb8, X_RAX, 0x30303030);
+    x_movd_xr(&cb8, 0, X_RAX);
+    x_pshufd(&cb8, 0, 0, 0);
+    x_mov_ri32(&cb8, X_RAX, 0x09090909);
+    x_movd_xr(&cb8, 1, X_RAX);
+    x_pshufd(&cb8, 1, 1, 0);
+    x_mov_ri32(&cb8, X_RAX, 0x61616161);
+    x_movd_xr(&cb8, 2, X_RAX);
+    x_pshufd(&cb8, 2, 2, 0);
+    x_mov_ri32(&cb8, X_RAX, 0x05050505);
+    x_movd_xr(&cb8, 3, X_RAX);
+    x_pshufd(&cb8, 3, 3, 0);
+    x_mov_ri32(&cb8, X_RAX, 0x20202020);
+    x_movd_xr(&cb8, 8, X_RAX);
+    x_pshufd(&cb8, 8, 8, 0);
     x_pxor(&cb8, 9, 9);
 
     x_lea(&cb8, X_RAX, X_RDI, 16);
@@ -701,8 +757,15 @@ static int test_simd_bounded_clamped_quant_stop_offsets(TJitRuntime *jrt)
 
     tb_bind(&cb8, vloop8);
     x_movdqu_rm(&cb8, 10, X_RDI, 0);
-    x_movdqa_rr(&cb8, 11, 10); x_psubb(&cb8, 11, 0); x_psubusb(&cb8, 11, 1); x_pcmpeqb(&cb8, 11, 9);
-    x_movdqa_rr(&cb8, 12, 10); x_por(&cb8, 12, 8); x_psubb(&cb8, 12, 2); x_psubusb(&cb8, 12, 3); x_pcmpeqb(&cb8, 12, 9);
+    x_movdqa_rr(&cb8, 11, 10);
+    x_psubb(&cb8, 11, 0);
+    x_psubusb(&cb8, 11, 1);
+    x_pcmpeqb(&cb8, 11, 9);
+    x_movdqa_rr(&cb8, 12, 10);
+    x_por(&cb8, 12, 8);
+    x_psubb(&cb8, 12, 2);
+    x_psubusb(&cb8, 12, 3);
+    x_pcmpeqb(&cb8, 12, 9);
     x_por(&cb8, 11, 12);
     x_pmovmskb(&cb8, X_RAX, 11);
     x_cmp32_ri(&cb8, X_RAX, 0xFFFF);
@@ -720,8 +783,15 @@ static int test_simd_bounded_clamped_quant_stop_offsets(TJitRuntime *jrt)
 
     tb_bind(&cb8, vclamped8);
     x_movdqu_rm(&cb8, 10, X_RDI, 0);
-    x_movdqa_rr(&cb8, 11, 10); x_psubb(&cb8, 11, 0); x_psubusb(&cb8, 11, 1); x_pcmpeqb(&cb8, 11, 9);
-    x_movdqa_rr(&cb8, 12, 10); x_por(&cb8, 12, 8); x_psubb(&cb8, 12, 2); x_psubusb(&cb8, 12, 3); x_pcmpeqb(&cb8, 12, 9);
+    x_movdqa_rr(&cb8, 11, 10);
+    x_psubb(&cb8, 11, 0);
+    x_psubusb(&cb8, 11, 1);
+    x_pcmpeqb(&cb8, 11, 9);
+    x_movdqa_rr(&cb8, 12, 10);
+    x_por(&cb8, 12, 8);
+    x_psubb(&cb8, 12, 2);
+    x_psubusb(&cb8, 12, 3);
+    x_pcmpeqb(&cb8, 12, 9);
     x_por(&cb8, 11, 12);
     x_pmovmskb(&cb8, X_RAX, 11);
     x_cmp32_ri(&cb8, X_RAX, 0xFFFF);
@@ -733,9 +803,13 @@ static int test_simd_bounded_clamped_quant_stop_offsets(TJitRuntime *jrt)
     x_cmp64_rr(&cb8, X_RDI, X_R11);
     x_jcc(&cb8, X_CC_AE, qdone8);
     x_movzx8_rm(&cb8, X_RAX, X_RDI, 0);
-    x_mov32_rr(&cb8, X_RCX, X_RAX); x_sub32_ri(&cb8, X_RCX, '0'); x_cmp32_ri(&cb8, X_RCX, 9);
+    x_mov32_rr(&cb8, X_RCX, X_RAX);
+    x_sub32_ri(&cb8, X_RCX, '0');
+    x_cmp32_ri(&cb8, X_RCX, 9);
     x_jcc(&cb8, X_CC_BE, adv8);
-    x_or32_ri(&cb8, X_RAX, 0x20); x_sub32_ri(&cb8, X_RAX, 'a'); x_cmp32_ri(&cb8, X_RAX, 5);
+    x_or32_ri(&cb8, X_RAX, 0x20);
+    x_sub32_ri(&cb8, X_RAX, 'a');
+    x_cmp32_ri(&cb8, X_RAX, 5);
     x_jcc(&cb8, X_CC_A, qdone8);
     tb_bind(&cb8, adv8);
     x_add64_ri(&cb8, X_RDI, 1);
@@ -761,7 +835,8 @@ static int test_simd_bounded_clamped_quant_stop_offsets(TJitRuntime *jrt)
     CHECK(cfn8 != NULL, "clamped simd quant8 publish");
 
     static const size_t caps8[7] = {2, 6, 8, 12, 16, 23, 39};
-    static const uint8_t hex_chars[16] = {'0','1','2','3','4','5','6','7','8','9','a','B','c','D','e','F'};
+    static const uint8_t hex_chars[16] = {'0', '1', '2', '3', '4', '5', '6', '7',
+                                          '8', '9', 'a', 'B', 'c', 'D', 'e', 'F'};
     uint8_t hb[80];
     for (int ci = 0; ci < 7; ci++) {
         size_t cap = caps8[ci];
@@ -773,7 +848,8 @@ static int test_simd_bounded_clamped_quant_stop_offsets(TJitRuntime *jrt)
                     hb[2 + run] = (run & 1) ? '-' : 'g';
                 int64_t got = cfn8(hb + 2, blen, cap);
                 int64_t exp = (int64_t)((run < cap) ? run : cap);
-                CHECK(got == exp, "Clamped SIMD 8-bit [0-9a-f]{0,cap} exact vec_clamped stop length");
+                CHECK(got == exp,
+                      "Clamped SIMD 8-bit [0-9a-f]{0,cap} exact vec_clamped stop length");
             }
         }
     }
@@ -797,15 +873,26 @@ static int test_simd_lazy_terminator_quant_stop_offsets(TJitRuntime *jrt)
     x_cmp64_rr(&lb, X_RAX, X_R9);
     x_jcc(&lb, X_CC_A, qtail);
 
-    x_mov_ri32(&lb, X_RAX, 0x0A0A0A0A); x_movd_xr(&lb, 0, X_RAX); x_pshufd(&lb, 0, 0, 0);
-    x_mov_ri32(&lb, X_RAX, 0x0D0D0D0D); x_movd_xr(&lb, 2, X_RAX); x_pshufd(&lb, 2, 2, 0);
-    x_mov_ri32(&lb, X_RAX, 0x22222222); x_movd_xr(&lb, 4, X_RAX); x_pshufd(&lb, 4, 4, 0);
+    x_mov_ri32(&lb, X_RAX, 0x0A0A0A0A);
+    x_movd_xr(&lb, 0, X_RAX);
+    x_pshufd(&lb, 0, 0, 0);
+    x_mov_ri32(&lb, X_RAX, 0x0D0D0D0D);
+    x_movd_xr(&lb, 2, X_RAX);
+    x_pshufd(&lb, 2, 2, 0);
+    x_mov_ri32(&lb, X_RAX, 0x22222222);
+    x_movd_xr(&lb, 4, X_RAX);
+    x_pshufd(&lb, 4, 4, 0);
 
     tb_bind(&lb, vloop);
     x_movdqu_rm(&lb, 10, X_RDI, 0);
-    x_movdqa_rr(&lb, 11, 10); x_pcmpeqb(&lb, 11, 0);
-    x_movdqa_rr(&lb, 12, 10); x_pcmpeqb(&lb, 12, 2); x_por(&lb, 11, 12);
-    x_movdqa_rr(&lb, 12, 10); x_pcmpeqb(&lb, 12, 4); x_por(&lb, 11, 12);
+    x_movdqa_rr(&lb, 11, 10);
+    x_pcmpeqb(&lb, 11, 0);
+    x_movdqa_rr(&lb, 12, 10);
+    x_pcmpeqb(&lb, 12, 2);
+    x_por(&lb, 11, 12);
+    x_movdqa_rr(&lb, 12, 10);
+    x_pcmpeqb(&lb, 12, 4);
+    x_por(&lb, 11, 12);
     x_pmovmskb(&lb, X_RAX, 11);
     x_test32_rr(&lb, X_RAX, X_RAX);
     x_jcc(&lb, X_CC_NE, vstop);
@@ -818,9 +905,12 @@ static int test_simd_lazy_terminator_quant_stop_offsets(TJitRuntime *jrt)
     x_cmp64_rr(&lb, X_RDI, X_R9);
     x_jcc(&lb, X_CC_AE, lfail);
     x_movzx8_rm(&lb, X_RAX, X_RDI, 0);
-    x_cmp32_ri(&lb, X_RAX, '\n'); x_jcc(&lb, X_CC_E, lfail);
-    x_cmp32_ri(&lb, X_RAX, '\r'); x_jcc(&lb, X_CC_E, lfail);
-    x_cmp32_ri(&lb, X_RAX, '"');  x_jcc(&lb, X_CC_E, lstop);
+    x_cmp32_ri(&lb, X_RAX, '\n');
+    x_jcc(&lb, X_CC_E, lfail);
+    x_cmp32_ri(&lb, X_RAX, '\r');
+    x_jcc(&lb, X_CC_E, lfail);
+    x_cmp32_ri(&lb, X_RAX, '"');
+    x_jcc(&lb, X_CC_E, lstop);
     x_add64_ri(&lb, X_RDI, 1);
     x_jmp(&lb, qtail);
 
@@ -862,7 +952,6 @@ static int test_simd_lazy_terminator_quant_stop_offsets(TJitRuntime *jrt)
     return 0;
 }
 
-
 /* Whitebox verification of 8-bit & 16-bit SSE2 First+Last Dual-Character SIMD Anchor Scanner
  * including multi-hit false-first+last in-chunk bit clearing (`ecx &= ecx - 1`). */
 static int test_simd_first_last_anchor_offsets(TJitRuntime *jrt)
@@ -871,7 +960,8 @@ static int test_simd_first_last_anchor_offsets(TJitRuntime *jrt)
     TJitBuf ab8;
     tb_init(&ab8);
     int32_t vloop = tb_new_label(&ab8), vhit = tb_new_label(&ab8), vnext = tb_new_label(&ab8);
-    int32_t stail = tb_new_label(&ab8), snext = tb_new_label(&ab8), matched = tb_new_label(&ab8), fail = tb_new_label(&ab8);
+    int32_t stail = tb_new_label(&ab8), snext = tb_new_label(&ab8), matched = tb_new_label(&ab8),
+            fail = tb_new_label(&ab8);
 
     /* RDI = buf, RSI = byte_len -> return byte offset of match or -1 */
     x_mov_rr(&ab8, X_R10, X_RDI);
@@ -879,17 +969,20 @@ static int test_simd_first_last_anchor_offsets(TJitRuntime *jrt)
     x_add64_rr(&ab8, X_RSI, X_RDI); /* RSI = end (caller-saved!) */
     x_cmp64_ri(&ab8, X_RDX, 8);
     x_jcc(&ab8, X_CC_B, fail);
-    x_lea(&ab8, X_R11, X_RSI, -8);  /* R11 = scalar_limit */
+    x_lea(&ab8, X_R11, X_RSI, -8); /* R11 = scalar_limit */
     x_cmp64_ri(&ab8, X_RDX, 7 + 16);
     x_jcc(&ab8, X_CC_B, stail);
     x_lea(&ab8, X_R9, X_RSI, -(7 + 16)); /* R9 = vec_limit */
 
     x_mov_ri32(&ab8, X_RAX, (int32_t)((uint32_t)'b' * 0x01010101u));
-    x_movd_xr(&ab8, 0, X_RAX); x_pshufd(&ab8, 0, 0, 0);
+    x_movd_xr(&ab8, 0, X_RAX);
+    x_pshufd(&ab8, 0, 0, 0);
     x_mov_ri32(&ab8, X_RAX, (int32_t)((uint32_t)' ' * 0x01010101u));
-    x_movd_xr(&ab8, 1, X_RAX); x_pshufd(&ab8, 1, 1, 0);
+    x_movd_xr(&ab8, 1, X_RAX);
+    x_pshufd(&ab8, 1, 1, 0);
     x_mov_ri32(&ab8, X_RAX, 0x20202020);
-    x_movd_xr(&ab8, 2, X_RAX); x_pshufd(&ab8, 2, 2, 0);
+    x_movd_xr(&ab8, 2, X_RAX);
+    x_pshufd(&ab8, 2, 2, 0);
 
     tb_bind(&ab8, vloop);
     x_movdqu_rm(&ab8, 3, X_R10, 0);
@@ -932,14 +1025,19 @@ static int test_simd_first_last_anchor_offsets(TJitRuntime *jrt)
     tb_bind(&ab8, stail);
     x_cmp64_rr(&ab8, X_R10, X_R11);
     x_jcc(&ab8, X_CC_A, fail);
-    x_movzx8_rm(&ab8, X_RAX, X_R10, 0); x_or32_ri(&ab8, X_RAX, 0x20);
-    x_cmp32_ri(&ab8, X_RAX, 'b'); x_jcc(&ab8, X_CC_NE, snext);
+    x_movzx8_rm(&ab8, X_RAX, X_R10, 0);
+    x_or32_ri(&ab8, X_RAX, 0x20);
+    x_cmp32_ri(&ab8, X_RAX, 'b');
+    x_jcc(&ab8, X_CC_NE, snext);
     x_movzx8_rm(&ab8, X_RAX, X_R10, 7);
-    x_cmp32_ri(&ab8, X_RAX, ' '); x_jcc(&ab8, X_CC_NE, snext);
-    x_mov32_rm(&ab8, X_RAX, X_R10, 1); x_or32_ri(&ab8, X_RAX, 0x20202020);
+    x_cmp32_ri(&ab8, X_RAX, ' ');
+    x_jcc(&ab8, X_CC_NE, snext);
+    x_mov32_rm(&ab8, X_RAX, X_R10, 1);
+    x_or32_ri(&ab8, X_RAX, 0x20202020);
     x_cmp32_ri(&ab8, X_RAX, (int32_t)('e' | ('a' << 8) | ('r' << 16) | ('e' << 24)));
     x_jcc(&ab8, X_CC_NE, snext);
-    x_movzx16_rm(&ab8, X_RAX, X_R10, 5); x_or32_ri(&ab8, X_RAX, 0x0020);
+    x_movzx16_rm(&ab8, X_RAX, X_R10, 5);
+    x_or32_ri(&ab8, X_RAX, 0x0020);
     x_cmp32_ri(&ab8, X_RAX, (int32_t)('r' | (':' << 8)));
     x_jcc(&ab8, X_CC_NE, snext);
     x_mov_rr(&ab8, X_R8, X_R10);
@@ -977,7 +1075,6 @@ static int test_simd_first_last_anchor_offsets(TJitRuntime *jrt)
     }
     return 0;
 }
-
 
 /* Whitebox verification of SSSE3 8-Bucket Teddy Dual-Position Nibble Fingerprint Multi-Pattern Scanner
  * on `{"GET", "POST", "PUT", "DELETE"}` (`pos0=0`, `pos1=2`), verifying ZERO cross-bucket false positives
@@ -1024,17 +1121,25 @@ static int test_ssse3_teddy_dual_nibble_multi_pattern_scan(TJitRuntime *jrt)
 
     tb_bind(&tb, vloop);
     x_movdqu_rm(&tb, 6, X_R10, 0);
-    x_movdqa_rr(&tb, 7, 6); x_psrlw_ri(&tb, 7, 4);
-    x_pand(&tb, 6, 4); x_pand(&tb, 7, 4);
-    x_movdqa_rr(&tb, 8, 0); x_pshufb(&tb, 8, 6);
-    x_movdqa_rr(&tb, 6, 1); x_pshufb(&tb, 6, 7);
+    x_movdqa_rr(&tb, 7, 6);
+    x_psrlw_ri(&tb, 7, 4);
+    x_pand(&tb, 6, 4);
+    x_pand(&tb, 7, 4);
+    x_movdqa_rr(&tb, 8, 0);
+    x_pshufb(&tb, 8, 6);
+    x_movdqa_rr(&tb, 6, 1);
+    x_pshufb(&tb, 6, 7);
     x_pand(&tb, 8, 6);
 
     x_movdqu_rm(&tb, 6, X_R10, 2);
-    x_movdqa_rr(&tb, 7, 6); x_psrlw_ri(&tb, 7, 4);
-    x_pand(&tb, 6, 4); x_pand(&tb, 7, 4);
-    x_movdqa_rr(&tb, 9, 2); x_pshufb(&tb, 9, 6);
-    x_movdqa_rr(&tb, 6, 3); x_pshufb(&tb, 6, 7);
+    x_movdqa_rr(&tb, 7, 6);
+    x_psrlw_ri(&tb, 7, 4);
+    x_pand(&tb, 6, 4);
+    x_pand(&tb, 7, 4);
+    x_movdqa_rr(&tb, 9, 2);
+    x_pshufb(&tb, 9, 6);
+    x_movdqa_rr(&tb, 6, 3);
+    x_pshufb(&tb, 6, 7);
     x_pand(&tb, 9, 6);
 
     x_pand(&tb, 8, 9);
@@ -1075,7 +1180,8 @@ static int test_ssse3_teddy_dual_nibble_multi_pattern_scan(TJitRuntime *jrt)
                 memcpy(hay + 1 + pos, pats[pi], plen[pi]);
             int64_t got = tfn(hay + 1, 64, lut0, lut1);
             int64_t exp = (pos <= 45) ? pos : -1;
-            CHECK(got == exp, "SSSE3 Teddy 8-bucket dual-nibble zero cross-bucket FP & exact offset");
+            CHECK(got == exp,
+                  "SSSE3 Teddy 8-bucket dual-nibble zero cross-bucket FP & exact offset");
         }
     }
     return 0;
@@ -1105,7 +1211,7 @@ static int test_zero_bt_gpr_direct_capture_commit(TJitRuntime *jrt)
     x_mov_rr(&zb, X_R13, X_RDI); /* cptr */
     x_mov_rr(&zb, X_R14, X_RDI);
     x_add64_rr(&zb, X_R14, X_RSI); /* cbuf_end */
-    x_mov_rr(&zb, X_R12, X_RDX); /* capture */
+    x_mov_rr(&zb, X_R12, X_RDX);   /* capture */
 
     tb_bind(&zb, scan_lbl);
     x_cmp64_rr(&zb, X_R13, X_R14);

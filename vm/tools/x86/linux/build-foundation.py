@@ -270,7 +270,9 @@ JSValue JS_LinuxCallPublicFallback(JSContext *ctx, JSValueConst func_obj, JSValu
             1,
         )
         if a.route_internal:
-            ci_flag_anchor = "    if ((flags & ~JS_CALL_FLAG_COPY_ARGV) || FRAME_STATE(ctx->rt) == 2 ||\n"
+            ci_flag_anchor = (
+                "    if ((flags & ~JS_CALL_FLAG_COPY_ARGV) || FRAME_STATE(ctx->rt) == 2 ||\n"
+            )
             assert text.count(ci_flag_anchor) == 1
             text = text.replace(
                 ci_flag_anchor,
@@ -285,8 +287,7 @@ JSValue JS_LinuxCallPublicFallback(JSContext *ctx, JSValueConst func_obj, JSValu
                 "        if (likely(tjit_linux_try_call_direct(ctx, func_obj, this_obj, new_target, argc, argv, flags, &_tjr)))\n"
                 "            return _tjr;\n"
                 "        return JS_LegacyCallInternal(ctx, func_obj, this_obj, new_target, argc, argv, flags);\n"
-                "    }\n"
-                + ci_flag_anchor,
+                "    }\n" + ci_flag_anchor,
                 1,
             )
             ci_disp_anchor = "    return JS_FrameCallEntryDispatch(ctx, func_obj, this_obj, new_target, argc, argv, flags);\n"
@@ -297,8 +298,7 @@ JSValue JS_LinuxCallPublicFallback(JSContext *ctx, JSValueConst func_obj, JSValu
                 "        JSFunctionBytecode *_hb = JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode;\n"
                 "        if (!_hb->tjit_code && _hb->tjit_hotness != UINT32_MAX && tjit_is_enabled_rt(ctx->rt))\n"
                 "            _hb->tjit_hotness++;\n"
-                "    }\n"
-                + ci_disp_anchor,
+                "    }\n" + ci_disp_anchor,
                 1,
             )
         pf_anchor = (
@@ -332,8 +332,7 @@ JSValue JS_LinuxCallPublicFallback(JSContext *ctx, JSValueConst func_obj, JSValu
             "        JSFunctionBytecode *_hb = JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode;\n"
             "        if (_hb->func_kind == JS_FUNC_NORMAL && FRAME_KIND(_hb) != 2 && !_hb->tjit_code && _hb->tjit_hotness != UINT32_MAX && tjit_is_enabled_rt(ctx->rt))\n"
             "            _hb->tjit_hotness++;\n"
-            "    }\n"
-            + pf_disp_anchor,
+            "    }\n" + pf_disp_anchor,
             1,
         )
         cw_hdr = output / "quickjs-linux-c-workers.h"
@@ -365,7 +364,8 @@ JSValue JS_LinuxCallPublicFallback(JSContext *ctx, JSValueConst func_obj, JSValu
             if cw_txt.count(cw_pstd_old) == 1:
                 cw_txt = cw_txt.replace(
                     cw_pstd_old,
-                    cw_pstd_old + "    if (unlikely(ctx->rt->tjit_rt != NULL)) return tjit_promise_proto_std_fast(ctx, ctx->rt->tjit_rt) != 0;\n",
+                    cw_pstd_old
+                    + "    if (unlikely(ctx->rt->tjit_rt != NULL)) return tjit_promise_proto_std_fast(ctx, ctx->rt->tjit_rt) != 0;\n",
                     1,
                 )
             cw_hdr.write_text(cw_txt)
@@ -564,10 +564,16 @@ JSValue JS_LinuxCallPublicFallback(JSContext *ctx, JSValueConst func_obj, JSValu
                     stxt = sp_path.read_text()
                     assert stxt.count(osr_disp_old) == 1, f"Missing dispatch anchor in {slow_fn}"
                     assert "incoming_copy, opcode, i," in stxt, f"Missing opcode decl in {slow_fn}"
-                    stxt = stxt.replace("incoming_copy, opcode, i,", "incoming_copy, opcode = -1, i,")
+                    stxt = stxt.replace(
+                        "incoming_copy, opcode, i,", "incoming_copy, opcode = -1, i,"
+                    )
                     sp_path.write_text(stxt.replace(osr_disp_old, osr_disp_new, 1))
             slow_h_sha = sha(output / "quickjs-interpreter-slow.h")
-            cons_h_sha = sha(output / "quickjs-linux-construct.h") if (output / "quickjs-linux-construct.h").is_file() else ""
+            cons_h_sha = (
+                sha(output / "quickjs-linux-construct.h")
+                if (output / "quickjs-linux-construct.h").is_file()
+                else ""
+            )
             for jname, kmap in (
                 ("ARGUMENTS.json", {"slow_sha256": slow_h_sha}),
                 ("COMPARISONS.json", {"slow_sha256": slow_h_sha}),
@@ -575,7 +581,10 @@ JSValue JS_LinuxCallPublicFallback(JSContext *ctx, JSValueConst func_obj, JSValu
                 ("ITERATORS.json", {"generated_sha256": cons_h_sha}),
                 ("VARARGS.json", {"slow_sha256": cons_h_sha}),
                 ("LITERALS.json", {"slow_sha256": cons_h_sha}),
-                ("CONSTRUCT.json", {"generated_sha256": cons_h_sha, "base_slow_after_sha256": slow_h_sha}),
+                (
+                    "CONSTRUCT.json",
+                    {"generated_sha256": cons_h_sha, "base_slow_after_sha256": slow_h_sha},
+                ),
             ):
                 jp = output / jname
                 if jp.is_file():
@@ -767,12 +776,16 @@ JSValue JS_LinuxCallPublicFallback(JSContext *ctx, JSValueConst func_obj, JSValu
             if not sysv:
                 raise ValueError("Literal physical entry requires the actual SysV VM")
             vm_osr_prime = (
-                "if (unlikely(state->rt->tjit_rt != NULL) && !state->rt->interrupt_handler && "
-                "state->frame && !state->frame->bytecode->tjit_code && "
-                "state->frame->bytecode->tjit_hotness != UINT32_MAX && "
-                "state->frame->bytecode->realm->interrupt_counter > 1531) "
-                "state->frame->bytecode->realm->interrupt_counter = 1531; "
-            ) if "JSRuntime.tjit_rt" in layout["offsets"] else ""
+                (
+                    "if (unlikely(state->rt->tjit_rt != NULL) && !state->rt->interrupt_handler && "
+                    "state->frame && !state->frame->bytecode->tjit_code && "
+                    "state->frame->bytecode->tjit_hotness != UINT32_MAX && "
+                    "state->frame->bytecode->realm->interrupt_counter > 1531) "
+                    "state->frame->bytecode->realm->interrupt_counter = 1531; "
+                )
+                if "JSRuntime.tjit_rt" in layout["offsets"]
+                else ""
+            )
             bridges += [
                 "int JS_LinuxLiteralRunVM(JSFrameRegisterState *state) { "
                 + vm_osr_prime

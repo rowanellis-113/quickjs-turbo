@@ -50,8 +50,13 @@ if(NOT qjs_wasm_portable_bp_ready)
 endif()
 
 set(qjs_wasm_portable_gen_args
-    --source "${CMAKE_CURRENT_SOURCE_DIR}" --build "${CMAKE_CURRENT_BINARY_DIR}" --output
-    "${qjs_wasm_portable_dir}" --portable-wjit)
+    --source
+    "${CMAKE_CURRENT_SOURCE_DIR}"
+    --build
+    "${CMAKE_CURRENT_BINARY_DIR}"
+    --output
+    "${qjs_wasm_portable_dir}"
+    --portable-wjit)
 string(TOUPPER "${CMAKE_BUILD_TYPE}" _qjs_wasm_p_bt_upper)
 if(_qjs_wasm_p_bt_upper STREQUAL "DEBUG")
     list(APPEND qjs_wasm_portable_gen_args --debug-build)

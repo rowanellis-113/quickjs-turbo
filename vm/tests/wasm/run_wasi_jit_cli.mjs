@@ -33,7 +33,7 @@ function parseCli(argv) {
   }
   if (idx >= argv.length) {
     console.error(
-      "Usage: node run_wasi_jit_cli.mjs [--dir=<path>] [--require-l2] [--] <binary.wasm> [args...]"
+      "Usage: node run_wasi_jit_cli.mjs [--dir=<path>] [--require-l2] [--] <binary.wasm> [args...]",
     );
     process.exit(2);
   }
@@ -51,7 +51,7 @@ async function main() {
   const mod = await WebAssembly.compile(bytes);
 
   const nonWasiImports = WebAssembly.Module.imports(mod).filter(
-    (imp) => imp.module !== "wasi_snapshot_preview1"
+    (imp) => imp.module !== "wasi_snapshot_preview1",
   );
   if (nonWasiImports.length !== 0) {
     throw new Error(`Unexpected non-WASI imports: ${JSON.stringify(nonWasiImports)}`);
@@ -78,7 +78,7 @@ async function main() {
   const exitCode = wasi.start(inst) ?? 0;
   if (requireL2 && (!tbl || tbl.length - baseTblLen < 2)) {
     throw new Error(
-      `Expected >= 1 Layer-2 .wasm compilation, table delta=${tbl ? tbl.length - baseTblLen : 0}`
+      `Expected >= 1 Layer-2 .wasm compilation, table delta=${tbl ? tbl.length - baseTblLen : 0}`,
     );
   }
   process.exit(exitCode);

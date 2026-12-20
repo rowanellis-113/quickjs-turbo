@@ -142,14 +142,11 @@ static uint64_t xorshift64(uint64_t *s)
 static void gen_expr(uint64_t *rng, int depth, char *buf, size_t cap)
 {
     static const char *ATOMS[] = {
-        "0", "-0", "1", "-1", "7", "2147483647", "-2147483648",
-        "1.5", "-0.25", "NaN", "Infinity", "'s'", "'9'", "true", "false",
-        "null", "undefined", "a", "b", "(o.x)", "(o.y)", "(arr[i & 3])", "(ta[i & 3])"
-    };
-    static const char *OPS[] = {
-        "+", "-", "*", "/", "%", "|", "&", "^", "<<", ">>", ">>>",
-        "===", "!==", "==", "!=", "<", "<=", ">", ">="
-    };
+        "0",         "-0",  "1",        "-1",    "7",     "2147483647",   "-2147483648", "1.5",
+        "-0.25",     "NaN", "Infinity", "'s'",   "'9'",   "true",         "false",       "null",
+        "undefined", "a",   "b",        "(o.x)", "(o.y)", "(arr[i & 3])", "(ta[i & 3])"};
+    static const char *OPS[] = {"+",   "-",   "*",   "/",  "%",  "|", "&",  "^", "<<", ">>",
+                                ">>>", "===", "!==", "==", "!=", "<", "<=", ">", ">="};
     if (depth >= 2 || (xorshift64(rng) % 100u) < 45u) {
         const char *at = ATOMS[xorshift64(rng) % (sizeof(ATOMS) / sizeof(ATOMS[0]))];
         snprintf(buf, cap, "%s", at);
@@ -215,8 +212,8 @@ typedef struct Outcome {
     char text[512];
 } Outcome;
 
-static int eval_mode(const char *prog, int layer, bool gc_stress, Outcome *out,
-                     uint32_t *out_l1, uint32_t *out_l2)
+static int eval_mode(const char *prog, int layer, bool gc_stress, Outcome *out, uint32_t *out_l1,
+                     uint32_t *out_l2)
 {
     FuzzLeak fl = {0, 0, 0};
     if (layer == 0) {
@@ -278,8 +275,8 @@ static int eval_mode(const char *prog, int layer, bool gc_stress, Outcome *out,
     JS_FreeRuntime(rt);
 
     if (fl.live_blocks != 0 || fl.live_bytes != 0) {
-        fprintf(stderr, "WFUZZ_LEAK layer=%d blocks=%zu bytes=%zu\n",
-                layer, fl.live_blocks, fl.live_bytes);
+        fprintf(stderr, "WFUZZ_LEAK layer=%d blocks=%zu bytes=%zu\n", layer, fl.live_blocks,
+                fl.live_bytes);
         return -2;
     }
     return 0;
@@ -312,16 +309,15 @@ static int test_interrupt_reentry_and_oom(bool has_host_l2)
         StepFuse fuse = {0, 4};
         JS_SetInterruptHandler(rt, fuse_interrupt_cb, &fuse);
 
-        const char *inf_src =
-            "function spin() {\n"
-            "  let acc = { v: 1 };\n"
-            "  for (let i = 0; i < 100000000; i++) {\n"
-            "    acc = { v: (acc.v + i) | 0, prev: acc };\n"
-            "    acc.prev = null;\n"
-            "  }\n"
-            "  return acc.v;\n"
-            "}\n"
-            "spin();\n";
+        const char *inf_src = "function spin() {\n"
+                              "  let acc = { v: 1 };\n"
+                              "  for (let i = 0; i < 100000000; i++) {\n"
+                              "    acc = { v: (acc.v + i) | 0, prev: acc };\n"
+                              "    acc.prev = null;\n"
+                              "  }\n"
+                              "  return acc.v;\n"
+                              "}\n"
+                              "spin();\n";
         JSValue r = JS_Eval(ctx, inf_src, strlen(inf_src), "<spin>", JS_EVAL_TYPE_GLOBAL);
         if (!JS_IsException(r)) {
             fprintf(stderr, "WFUZZ_INTERRUPT_FAIL: spin did not abort on layer=%d\n", layer);
@@ -343,25 +339,24 @@ static int test_interrupt_reentry_and_oom(bool has_host_l2)
         JS_FreeContext(ctx);
         JS_FreeRuntime(rt);
         if (fl.live_blocks != 0 || fl.live_bytes != 0) {
-            fprintf(stderr, "WFUZZ_INTERRUPT_LEAK: layer=%d blocks=%zu bytes=%zu\n",
-                    layer, fl.live_blocks, fl.live_bytes);
+            fprintf(stderr, "WFUZZ_INTERRUPT_LEAK: layer=%d blocks=%zu bytes=%zu\n", layer,
+                    fl.live_blocks, fl.live_bytes);
             return 1;
         }
     }
 
     /* 2. Monotonic OOM byte-limit sweep through WASM-JIT IR/L2 compiler & runtime */
-    const char *oom_prog =
-        "function hotOom(n) {\n"
-        "  const arr = [1, 2, 3, 4];\n"
-        "  let s = 0;\n"
-        "  for (let i = 0; i < n; i++) {\n"
-        "    const o = { x: i, y: i + 1 };\n"
-        "    arr[i & 3] = o.x + o.y;\n"
-        "    s = (s + arr[i & 3]) | 0;\n"
-        "  }\n"
-        "  return s;\n"
-        "}\n"
-        "hotOom(40);\n";
+    const char *oom_prog = "function hotOom(n) {\n"
+                           "  const arr = [1, 2, 3, 4];\n"
+                           "  let s = 0;\n"
+                           "  for (let i = 0; i < n; i++) {\n"
+                           "    const o = { x: i, y: i + 1 };\n"
+                           "    arr[i & 3] = o.x + o.y;\n"
+                           "    s = (s + arr[i & 3]) | 0;\n"
+                           "  }\n"
+                           "  return s;\n"
+                           "}\n"
+                           "hotOom(40);\n";
     int oom_succeeded = 0;
     for (size_t lim = 32 * 1024; lim <= 768 * 1024; lim += 12 * 1024) {
         FuzzLeak fl = {0, 0, lim};
@@ -388,8 +383,8 @@ static int test_interrupt_reentry_and_oom(bool has_host_l2)
         }
         JS_FreeRuntime(rt);
         if (fl.live_blocks != 0 || fl.live_bytes != 0) {
-            fprintf(stderr, "WFUZZ_OOM_LEAK lim=%zu blocks=%zu bytes=%zu\n",
-                    lim, fl.live_blocks, fl.live_bytes);
+            fprintf(stderr, "WFUZZ_OOM_LEAK lim=%zu blocks=%zu bytes=%zu\n", lim, fl.live_blocks,
+                    fl.live_bytes);
             return 1;
         }
     }
@@ -425,8 +420,8 @@ int main(int argc, char **argv)
             return 1;
         total_l1 += l1c;
         if (o0.kind != o1.kind || strcmp(o0.text, o1.text) != 0) {
-            fprintf(stderr, "WFUZZ_DIFF_L1 seed=%" PRIu32 ":\n  T0=%s\n  L1=%s\nPROG:\n%s\n",
-                    seed, o0.text, o1.text, prog);
+            fprintf(stderr, "WFUZZ_DIFF_L1 seed=%" PRIu32 ":\n  T0=%s\n  L1=%s\nPROG:\n%s\n", seed,
+                    o0.text, o1.text, prog);
             return 1;
         }
 
@@ -452,8 +447,8 @@ int main(int argc, char **argv)
     if (test_interrupt_reentry_and_oom(has_host_l2) != 0)
         return 1;
 
-    printf("WASM_JIT_FUZZ_DIFF_OK seeds=%" PRIu32 " host_l2=%d l1_comp=%" PRIu32
-           " l2_comp=%" PRIu32 " live_allocs=0 live_bytes=0\n",
+    printf("WASM_JIT_FUZZ_DIFF_OK seeds=%" PRIu32 " host_l2=%d l1_comp=%" PRIu32 " l2_comp=%" PRIu32
+           " live_allocs=0 live_bytes=0\n",
            count, (int)has_host_l2, total_l1, total_l2);
     return 0;
 }

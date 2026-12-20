@@ -8,8 +8,11 @@
 #include "src/common/jit/tjit_arena.h"
 #include "jit/tjit_emit_arch.h"
 
-typedef intptr_t (*RJitEntryFn)(REExecContext *s, uint8_t **capture, const uint8_t *cptr, const uint8_t *entry, const uint8_t *lookahead);
-static TJIT_NO_SAN_FUNC inline int rjit_invoke_entry(RJitEntryFn fn, REExecContext *s, uint8_t **capture, const uint8_t *cptr, const uint8_t *entry, const uint8_t *lookahead)
+typedef intptr_t (*RJitEntryFn)(REExecContext *s, uint8_t **capture, const uint8_t *cptr,
+                                const uint8_t *entry, const uint8_t *lookahead);
+static TJIT_NO_SAN_FUNC inline int rjit_invoke_entry(RJitEntryFn fn, REExecContext *s,
+                                                     uint8_t **capture, const uint8_t *cptr,
+                                                     const uint8_t *entry, const uint8_t *lookahead)
 {
     return (int)fn(s, capture, cptr, entry, lookahead);
 }
@@ -134,9 +137,10 @@ static inline RJitGlobal *rjit_get_tls(int create_if_enabled)
     }
     if (tls->state == 0) {
         const char *env = getenv("QJS_BASELINE_JIT");
-        if ((env && (env[0] == '0' || env[0] == 'n' || env[0] == 'N' || env[0] == 'f' ||
-                     env[0] == 'F')) ||
-            qjs_internal_interp_frame_disabled()) {
+        if ((env &&
+             (env[0] == '0' || env[0] == 'n' || env[0] == 'N' || env[0] == 'f' || env[0] == 'F')) ||
+            js_interp_env_is_set("QJS_DISABLE_INTERP_FRAME",
+                                 "QJS_DISABLE_" QJS_INTERP_PREVIOUS_MARKER "_FRAME")) {
             tls->state = -1;
             return NULL;
         }
@@ -165,25 +169,31 @@ static int rjit_opcode_len(const uint8_t *bc, uint32_t pos, uint32_t len)
     switch (op) {
     case REOP_range:
     case REOP_range_i: {
-        if (pos + 3 > len) return -1;
+        if (pos + 3 > len)
+            return -1;
         uint32_t n = get_u16(bc + pos + 1);
-        if (n == 0 || pos + 3 + 4 * n > len) return -1;
+        if (n == 0 || pos + 3 + 4 * n > len)
+            return -1;
         return (int)(3 + 4 * n);
     }
     case REOP_range32:
     case REOP_range32_i: {
-        if (pos + 3 > len) return -1;
+        if (pos + 3 > len)
+            return -1;
         uint32_t n = get_u16(bc + pos + 1);
-        if (n == 0 || pos + 3 + 8 * n > len) return -1;
+        if (n == 0 || pos + 3 + 8 * n > len)
+            return -1;
         return (int)(3 + 8 * n);
     }
     case REOP_back_reference:
     case REOP_back_reference_i:
     case REOP_backward_back_reference:
     case REOP_backward_back_reference_i: {
-        if (pos + 2 > len) return -1;
+        if (pos + 2 > len)
+            return -1;
         uint32_t n = bc[pos + 1];
-        if (pos + 2 + n > len) return -1;
+        if (pos + 2 + n > len)
+            return -1;
         return (int)(2 + n);
     }
     case REOP_search_lookahead: {
@@ -192,7 +202,8 @@ static int rjit_opcode_len(const uint8_t *bc, uint32_t pos, uint32_t len)
     }
     default: {
         int sz = reopcode_info[op].size;
-        if (sz <= 0 || pos + (uint32_t)sz > len) return -1;
+        if (sz <= 0 || pos + (uint32_t)sz > len)
+            return -1;
         return sz;
     }
     }
@@ -241,7 +252,8 @@ static intptr_t rjit_poll_timeout_helper(REExecContext *s)
     return 0;
 }
 
-static intptr_t rjit_search_lookahead_helper(REExecContext *s, const uint8_t *meta, const uint8_t *cptr)
+static intptr_t rjit_search_lookahead_helper(REExecContext *s, const uint8_t *meta,
+                                             const uint8_t *cptr)
 {
     return (intptr_t)re_test_search_lookahead(s, meta, cptr);
 }
@@ -257,7 +269,7 @@ static const uint8_t *rjit_scan_lookahead_helper(REExecContext *s, const uint8_t
 
 /* YARR Y4: Lookahead & 8-bit Backreference helpers (bp_word = byte_off | ((uint64_t)type << 61)) */
 #define RJIT_BP_TYPE_SHIFT 61u
-#define RJIT_BP_OFF_MASK   ((1ULL << RJIT_BP_TYPE_SHIFT) - 1ULL)
+#define RJIT_BP_OFF_MASK ((1ULL << RJIT_BP_TYPE_SHIFT) - 1ULL)
 
 static void *rjit_lookahead_match_helper(REExecContext *s, StackElem **psp, StackElem **pbp,
                                          const uint8_t **pcptr)
@@ -295,8 +307,8 @@ static void *rjit_lookahead_match_helper(REExecContext *s, StackElem **psp, Stac
     return resume_ip;
 }
 
-static void rjit_neg_lookahead_match_helper(REExecContext *s, uint8_t **capture,
-                                            StackElem **psp, StackElem **pbp)
+static void rjit_neg_lookahead_match_helper(REExecContext *s, uint8_t **capture, StackElem **psp,
+                                            StackElem **pbp)
 {
     StackElem *sp = *psp;
     StackElem *bp = *pbp;
@@ -316,8 +328,8 @@ static void rjit_neg_lookahead_match_helper(REExecContext *s, uint8_t **capture,
     *pbp = bp;
 }
 
-static const uint8_t *rjit_backref8_helper(REExecContext *s, uint8_t **capture,
-                                           const uint8_t *cptr, const uint8_t *pc, int is_icase)
+static const uint8_t *rjit_backref8_helper(REExecContext *s, uint8_t **capture, const uint8_t *cptr,
+                                           const uint8_t *pc, int is_icase)
 {
     int n = pc[1];
     const uint8_t *cbuf_end = s->cbuf_end;
@@ -347,7 +359,6 @@ static const uint8_t *rjit_backref8_helper(REExecContext *s, uint8_t **capture,
     }
     return cptr;
 }
-
 
 static inline int rjit_simd_quant_enabled(void)
 {
@@ -423,22 +434,21 @@ static inline int rjit_is_zbt_end_match(const uint8_t *entry, uint32_t bc_len, u
     if (pc >= bc_len)
         return 0;
     int op = entry[pc];
-    return (op == REOP_match || op == REOP_lookahead_match || op == REOP_negative_lookahead_match) ? 1 : 0;
+    return (op == REOP_match || op == REOP_lookahead_match || op == REOP_negative_lookahead_match)
+               ? 1
+               : 0;
 }
 
 static inline int rjit_is_single_quant_atom_op(int lop)
 {
-    return (lop == REOP_any || lop == REOP_dot ||
-            lop == REOP_char || lop == REOP_char_i ||
-            lop == REOP_char32 || lop == REOP_char32_i ||
-            lop == REOP_space || lop == REOP_not_space ||
-            lop == REOP_range || lop == REOP_range_i ||
+    return (lop == REOP_any || lop == REOP_dot || lop == REOP_char || lop == REOP_char_i ||
+            lop == REOP_char32 || lop == REOP_char32_i || lop == REOP_space ||
+            lop == REOP_not_space || lop == REOP_range || lop == REOP_range_i ||
             lop == REOP_range32 || lop == REOP_range32_i);
 }
 
-static int rjit_has_external_target_in_span2(const uint8_t *entry, uint32_t bc_len,
-                                             uint32_t skip1, uint32_t skip2,
-                                             uint32_t span_lo, uint32_t span_hi)
+static int rjit_has_external_target_in_span2(const uint8_t *entry, uint32_t bc_len, uint32_t skip1,
+                                             uint32_t skip2, uint32_t span_lo, uint32_t span_hi)
 {
     for (uint32_t p = 0; p < bc_len;) {
         int op_p = entry[p];
@@ -476,10 +486,10 @@ static int rjit_match_bounded_set_bc(const uint8_t *entry, uint32_t bc_len, uint
     if (lsz <= 0 || !rjit_is_single_quant_atom_op(entry[atom_pc]))
         return 0;
     uint32_t loop_pc = atom_pc + (uint32_t)lsz;
-    if (loop_pc + 6u < bc_len && entry[loop_pc] == REOP_loop &&
-        entry[loop_pc + 1] == reg &&
+    if (loop_pc + 6u < bc_len && entry[loop_pc] == REOP_loop && entry[loop_pc + 1] == reg &&
         rjit_branch_target(entry, loop_pc, REOP_loop) == (int32_t)atom_pc &&
-        !rjit_has_external_target_in_span2(entry, bc_len, loop_pc, UINT32_MAX, atom_pc, loop_pc + 6u)) {
+        !rjit_has_external_target_in_span2(entry, bc_len, loop_pc, UINT32_MAX, atom_pc,
+                                           loop_pc + 6u)) {
         *out_atom_pc = atom_pc;
         *out_exit_pc = loop_pc + 6u;
         *out_qmin = val;
@@ -490,8 +500,8 @@ static int rjit_match_bounded_set_bc(const uint8_t *entry, uint32_t bc_len, uint
         entry[loop_pc + 1] == reg &&
         rjit_branch_target(entry, loop_pc, REOP_loop_split_goto_first) == (int32_t)atom_pc) {
         uint32_t limit = get_u32(entry + loop_pc + 2);
-        if (limit < val &&
-            !rjit_has_external_target_in_span2(entry, bc_len, loop_pc, UINT32_MAX, atom_pc, loop_pc + 10u)) {
+        if (limit < val && !rjit_has_external_target_in_span2(entry, bc_len, loop_pc, UINT32_MAX,
+                                                              atom_pc, loop_pc + 10u)) {
             *out_atom_pc = atom_pc;
             *out_exit_pc = loop_pc + 10u;
             *out_qmin = val - limit;
@@ -505,13 +515,12 @@ static int rjit_match_bounded_set_bc(const uint8_t *entry, uint32_t bc_len, uint
 /* Recognizes greedy X+ (backward REOP_split_[guard_]goto_first after atom X),
  * greedy X* (forward REOP_split_[guard_]next_first -> atom X -> backward REOP_goto), and
  * greedy X{0,n} (forward REOP_split_[guard_]next_first -> REOP_set_i32(n) -> atom X -> REOP_loop_split_goto_first(n)). */
-static int rjit_match_greedy_quant_bc(const uint8_t *entry, uint32_t bc_len,
-                                      uint32_t pos, int op, int32_t tgt, uint32_t fall,
-                                      uint32_t *out_atom_pc, uint32_t *out_exit_pc,
-                                      uint32_t *out_qmin, uint32_t *out_qmax)
+static int rjit_match_greedy_quant_bc(const uint8_t *entry, uint32_t bc_len, uint32_t pos, int op,
+                                      int32_t tgt, uint32_t fall, uint32_t *out_atom_pc,
+                                      uint32_t *out_exit_pc, uint32_t *out_qmin, uint32_t *out_qmax)
 {
-    const int is_goto_split = (op == REOP_split_goto_first ||
-                               (op == REOP_split_guard_goto_first && rjit_bounded_simd_quant_enabled()));
+    const int is_goto_split = (op == REOP_split_goto_first || (op == REOP_split_guard_goto_first &&
+                                                               rjit_bounded_simd_quant_enabled()));
     if (is_goto_split && tgt >= 0 && (uint32_t)tgt < pos && fall < bc_len) {
         int lsz = rjit_opcode_len(entry, (uint32_t)tgt, bc_len);
         if (lsz > 0 && (uint32_t)tgt + (uint32_t)lsz == pos &&
@@ -524,8 +533,9 @@ static int rjit_match_greedy_quant_bc(const uint8_t *entry, uint32_t bc_len,
         }
         return 0;
     }
-    const int is_next_split = ((op == REOP_split_next_first && rjit_simd_quant_enabled()) ||
-                               (op == REOP_split_guard_next_first && rjit_bounded_simd_quant_enabled()));
+    const int is_next_split =
+        ((op == REOP_split_next_first && rjit_simd_quant_enabled()) ||
+         (op == REOP_split_guard_next_first && rjit_bounded_simd_quant_enabled()));
     if (is_next_split && tgt >= 0 && (uint32_t)tgt > fall && (uint32_t)tgt < bc_len) {
         uint32_t atom_pc = fall;
         int lsz = rjit_opcode_len(entry, atom_pc, bc_len);
@@ -533,7 +543,8 @@ static int rjit_match_greedy_quant_bc(const uint8_t *entry, uint32_t bc_len,
             uint32_t goto_pc = atom_pc + (uint32_t)lsz;
             if (goto_pc + 5u == (uint32_t)tgt && entry[goto_pc] == REOP_goto &&
                 rjit_branch_target(entry, goto_pc, REOP_goto) == (int32_t)pos &&
-                !rjit_has_external_target_in_span2(entry, bc_len, pos, goto_pc, atom_pc, (uint32_t)tgt)) {
+                !rjit_has_external_target_in_span2(entry, bc_len, pos, goto_pc, atom_pc,
+                                                   (uint32_t)tgt)) {
                 *out_atom_pc = atom_pc;
                 *out_exit_pc = (uint32_t)tgt;
                 *out_qmin = 0u;
@@ -541,20 +552,22 @@ static int rjit_match_greedy_quant_bc(const uint8_t *entry, uint32_t bc_len,
                 return 1;
             }
         }
-        if (rjit_bounded_simd_quant_enabled() && fall + 6u < (uint32_t)tgt && entry[fall] == REOP_set_i32) {
+        if (rjit_bounded_simd_quant_enabled() && fall + 6u < (uint32_t)tgt &&
+            entry[fall] == REOP_set_i32) {
             uint32_t reg = entry[fall + 1];
             uint32_t val = get_u32(entry + fall + 2);
             uint32_t b_atom_pc = fall + 6u;
             int blsz = rjit_opcode_len(entry, b_atom_pc, bc_len);
-            if (val >= 1u && val <= (uint32_t)INT32_MAX &&
-                blsz > 0 && rjit_is_single_quant_atom_op(entry[b_atom_pc])) {
+            if (val >= 1u && val <= (uint32_t)INT32_MAX && blsz > 0 &&
+                rjit_is_single_quant_atom_op(entry[b_atom_pc])) {
                 uint32_t loop_pc = b_atom_pc + (uint32_t)blsz;
                 if (loop_pc + 10u == (uint32_t)tgt &&
-                    entry[loop_pc] == REOP_loop_split_goto_first &&
-                    entry[loop_pc + 1] == reg &&
+                    entry[loop_pc] == REOP_loop_split_goto_first && entry[loop_pc + 1] == reg &&
                     get_u32(entry + loop_pc + 2) == val &&
-                    rjit_branch_target(entry, loop_pc, REOP_loop_split_goto_first) == (int32_t)b_atom_pc &&
-                    !rjit_has_external_target_in_span2(entry, bc_len, pos, loop_pc, fall, (uint32_t)tgt)) {
+                    rjit_branch_target(entry, loop_pc, REOP_loop_split_goto_first) ==
+                        (int32_t)b_atom_pc &&
+                    !rjit_has_external_target_in_span2(entry, bc_len, pos, loop_pc, fall,
+                                                       (uint32_t)tgt)) {
                     *out_atom_pc = b_atom_pc;
                     *out_exit_pc = (uint32_t)tgt;
                     *out_qmin = 0u;
@@ -570,8 +583,8 @@ static int rjit_match_greedy_quant_bc(const uint8_t *entry, uint32_t bc_len,
 /* Recognizes bounded lazy single-atom loops starting at REOP_set_i32:
  *   X{m,n}? / X{m,}? : REOP_set_i32(reg, n) + <atom X> + REOP_loop_split_next_first(reg, n - m, atom_pc) */
 static int rjit_match_lazy_set_bc(const uint8_t *entry, uint32_t bc_len, uint32_t pos,
-                                  uint32_t *out_atom_pc, uint32_t *out_exit_pc,
-                                  uint32_t *out_qmin, uint32_t *out_qmax)
+                                  uint32_t *out_atom_pc, uint32_t *out_exit_pc, uint32_t *out_qmin,
+                                  uint32_t *out_qmax)
 {
     if (!rjit_lazy_simd_quant_enabled() || pos + 6u >= bc_len || entry[pos] != REOP_set_i32)
         return 0;
@@ -589,7 +602,8 @@ static int rjit_match_lazy_set_bc(const uint8_t *entry, uint32_t bc_len, uint32_
         rjit_branch_target(entry, loop_pc, REOP_loop_split_next_first) == (int32_t)atom_pc) {
         uint32_t limit = get_u32(entry + loop_pc + 2);
         if (limit > 0u && limit < val &&
-            !rjit_has_external_target_in_span2(entry, bc_len, loop_pc, UINT32_MAX, atom_pc, loop_pc + 10u)) {
+            !rjit_has_external_target_in_span2(entry, bc_len, loop_pc, UINT32_MAX, atom_pc,
+                                               loop_pc + 10u)) {
             *out_atom_pc = atom_pc;
             *out_exit_pc = loop_pc + 10u;
             *out_qmin = val - limit;
@@ -603,15 +617,14 @@ static int rjit_match_lazy_set_bc(const uint8_t *entry, uint32_t bc_len, uint32_
 /* Recognizes lazy X+? (backward REOP_split_[guard_]next_first after atom X),
  * lazy X*? (forward REOP_split_[guard_]goto_first -> atom X -> backward REOP_goto), and
  * lazy X{0,n}? (forward REOP_split_[guard_]goto_first -> REOP_set_i32(n) -> atom X -> REOP_loop_split_next_first(n)). */
-static int rjit_match_lazy_quant_bc(const uint8_t *entry, uint32_t bc_len,
-                                    uint32_t pos, int op, int32_t tgt, uint32_t fall,
-                                    uint32_t *out_atom_pc, uint32_t *out_exit_pc,
-                                    uint32_t *out_qmin, uint32_t *out_qmax)
+static int rjit_match_lazy_quant_bc(const uint8_t *entry, uint32_t bc_len, uint32_t pos, int op,
+                                    int32_t tgt, uint32_t fall, uint32_t *out_atom_pc,
+                                    uint32_t *out_exit_pc, uint32_t *out_qmin, uint32_t *out_qmax)
 {
     if (!rjit_lazy_simd_quant_enabled())
         return 0;
-    if ((op == REOP_split_next_first || op == REOP_split_guard_next_first) &&
-        tgt >= 0 && (uint32_t)tgt < pos && fall < bc_len) {
+    if ((op == REOP_split_next_first || op == REOP_split_guard_next_first) && tgt >= 0 &&
+        (uint32_t)tgt < pos && fall < bc_len) {
         int lsz = rjit_opcode_len(entry, (uint32_t)tgt, bc_len);
         if (lsz > 0 && (uint32_t)tgt + (uint32_t)lsz == pos &&
             rjit_is_single_quant_atom_op(entry[tgt])) {
@@ -623,15 +636,16 @@ static int rjit_match_lazy_quant_bc(const uint8_t *entry, uint32_t bc_len,
         }
         return 0;
     }
-    if ((op == REOP_split_goto_first || op == REOP_split_guard_goto_first) &&
-        tgt >= 0 && (uint32_t)tgt > fall && (uint32_t)tgt < bc_len) {
+    if ((op == REOP_split_goto_first || op == REOP_split_guard_goto_first) && tgt >= 0 &&
+        (uint32_t)tgt > fall && (uint32_t)tgt < bc_len) {
         uint32_t atom_pc = fall;
         int lsz = rjit_opcode_len(entry, atom_pc, bc_len);
         if (lsz > 0 && rjit_is_single_quant_atom_op(entry[atom_pc])) {
             uint32_t goto_pc = atom_pc + (uint32_t)lsz;
             if (goto_pc + 5u == (uint32_t)tgt && entry[goto_pc] == REOP_goto &&
                 rjit_branch_target(entry, goto_pc, REOP_goto) == (int32_t)pos &&
-                !rjit_has_external_target_in_span2(entry, bc_len, pos, goto_pc, atom_pc, (uint32_t)tgt)) {
+                !rjit_has_external_target_in_span2(entry, bc_len, pos, goto_pc, atom_pc,
+                                                   (uint32_t)tgt)) {
                 *out_atom_pc = atom_pc;
                 *out_exit_pc = (uint32_t)tgt;
                 *out_qmin = 0u;
@@ -644,15 +658,16 @@ static int rjit_match_lazy_quant_bc(const uint8_t *entry, uint32_t bc_len,
             uint32_t val = get_u32(entry + fall + 2);
             uint32_t b_atom_pc = fall + 6u;
             int blsz = rjit_opcode_len(entry, b_atom_pc, bc_len);
-            if (val >= 2u && val <= (uint32_t)INT32_MAX &&
-                blsz > 0 && rjit_is_single_quant_atom_op(entry[b_atom_pc])) {
+            if (val >= 2u && val <= (uint32_t)INT32_MAX && blsz > 0 &&
+                rjit_is_single_quant_atom_op(entry[b_atom_pc])) {
                 uint32_t loop_pc = b_atom_pc + (uint32_t)blsz;
                 if (loop_pc + 10u == (uint32_t)tgt &&
-                    entry[loop_pc] == REOP_loop_split_next_first &&
-                    entry[loop_pc + 1] == reg &&
+                    entry[loop_pc] == REOP_loop_split_next_first && entry[loop_pc + 1] == reg &&
                     get_u32(entry + loop_pc + 2) == val &&
-                    rjit_branch_target(entry, loop_pc, REOP_loop_split_next_first) == (int32_t)b_atom_pc &&
-                    !rjit_has_external_target_in_span2(entry, bc_len, pos, loop_pc, fall, (uint32_t)tgt)) {
+                    rjit_branch_target(entry, loop_pc, REOP_loop_split_next_first) ==
+                        (int32_t)b_atom_pc &&
+                    !rjit_has_external_target_in_span2(entry, bc_len, pos, loop_pc, fall,
+                                                       (uint32_t)tgt)) {
                     *out_atom_pc = b_atom_pc;
                     *out_exit_pc = (uint32_t)tgt;
                     *out_qmin = 0u;
@@ -666,8 +681,8 @@ static int rjit_match_lazy_quant_bc(const uint8_t *entry, uint32_t bc_len,
 }
 
 static int rjit16_extract_raw_intervals32(uint32_t *raw_lo, uint32_t *raw_hi, uint32_t *out_rn,
-                                          const uint8_t *entry, uint32_t bc_len,
-                                          uint32_t atom_pos, int op, int cbuf_type)
+                                          const uint8_t *entry, uint32_t bc_len, uint32_t atom_pos,
+                                          int op, int cbuf_type)
 {
     *out_rn = 0;
     if (op == REOP_any) {
@@ -677,10 +692,14 @@ static int rjit16_extract_raw_intervals32(uint32_t *raw_lo, uint32_t *raw_hi, ui
         return 1;
     }
     if (op == REOP_dot) {
-        raw_lo[0] = 0x0000u; raw_hi[0] = 0x0009u;
-        raw_lo[1] = 0x000Bu; raw_hi[1] = 0x000Cu;
-        raw_lo[2] = 0x000Eu; raw_hi[2] = 0x2027u;
-        raw_lo[3] = 0x202Au; raw_hi[3] = (cbuf_type == 2) ? 0x10FFFFu : 0xFFFFu;
+        raw_lo[0] = 0x0000u;
+        raw_hi[0] = 0x0009u;
+        raw_lo[1] = 0x000Bu;
+        raw_hi[1] = 0x000Cu;
+        raw_lo[2] = 0x000Eu;
+        raw_hi[2] = 0x2027u;
+        raw_lo[3] = 0x202Au;
+        raw_hi[3] = (cbuf_type == 2) ? 0x10FFFFu : 0xFFFFu;
         *out_rn = 4u;
         return 1;
     }
@@ -688,8 +707,7 @@ static int rjit16_extract_raw_intervals32(uint32_t *raw_lo, uint32_t *raw_hi, ui
         static const uint16_t ws[10][2] = {
             {0x0009u, 0x000Du}, {0x0020u, 0x0020u}, {0x00A0u, 0x00A0u}, {0x1680u, 0x1680u},
             {0x2000u, 0x200Au}, {0x2028u, 0x2029u}, {0x202Fu, 0x202Fu}, {0x205Fu, 0x205Fu},
-            {0x3000u, 0x3000u}, {0xFEFFu, 0xFEFFu}
-        };
+            {0x3000u, 0x3000u}, {0xFEFFu, 0xFEFFu}};
         for (uint32_t i = 0; i < 10u; i++) {
             raw_lo[i] = ws[i][0];
             raw_hi[i] = ws[i][1];
@@ -699,10 +717,9 @@ static int rjit16_extract_raw_intervals32(uint32_t *raw_lo, uint32_t *raw_hi, ui
     }
     if (op == REOP_not_space) {
         static const uint32_t nws[11][2] = {
-            {0x0000u, 0x0008u}, {0x000Eu, 0x001Fu}, {0x0021u, 0x009Fu}, {0x00A1u, 0x167Fu},
-            {0x1681u, 0x1FFFu}, {0x200Bu, 0x2027u}, {0x202Au, 0x202Eu}, {0x2030u, 0x205Eu},
-            {0x2060u, 0x2FFFu}, {0x3001u, 0xFEFEu}, {0xFF00u, 0x10FFFFu}
-        };
+            {0x0000u, 0x0008u}, {0x000Eu, 0x001Fu}, {0x0021u, 0x009Fu},  {0x00A1u, 0x167Fu},
+            {0x1681u, 0x1FFFu}, {0x200Bu, 0x2027u}, {0x202Au, 0x202Eu},  {0x2030u, 0x205Eu},
+            {0x2060u, 0x2FFFu}, {0x3001u, 0xFEFEu}, {0xFF00u, 0x10FFFFu}};
         for (uint32_t i = 0; i < 11u; i++) {
             raw_lo[i] = nws[i][0];
             raw_hi[i] = (i == 10u && cbuf_type == 1) ? 0xFFFFu : nws[i][1];
@@ -711,8 +728,8 @@ static int rjit16_extract_raw_intervals32(uint32_t *raw_lo, uint32_t *raw_hi, ui
         return 1;
     }
     if (op == REOP_char || op == REOP_char32) {
-        uint32_t ch = (op == REOP_char) ? get_u16(entry + atom_pos + 1)
-                                        : get_u32(entry + atom_pos + 1);
+        uint32_t ch =
+            (op == REOP_char) ? get_u16(entry + atom_pos + 1) : get_u32(entry + atom_pos + 1);
         if (cbuf_type == 1 && ch > 0xFFFFu)
             return 0;
         if (ch > 0x10FFFFu)
@@ -723,8 +740,8 @@ static int rjit16_extract_raw_intervals32(uint32_t *raw_lo, uint32_t *raw_hi, ui
     }
     if (op == REOP_char_i || op == REOP_char32_i) {
 #ifdef QJS_FRAME_REGEXP_PRIVATE_UNICODE
-        uint32_t val = (op == REOP_char_i) ? get_u16(entry + atom_pos + 1)
-                                           : get_u32(entry + atom_pos + 1);
+        uint32_t val =
+            (op == REOP_char_i) ? get_u16(entry + atom_pos + 1) : get_u32(entry + atom_pos + 1);
         int fn = 0;
         const uint32_t *members = qjs_frame_regexp_fold_char(val, cbuf_type == 2, &fn);
         if (fn > 0 && fn <= 8) {
@@ -765,7 +782,6 @@ static int rjit16_extract_raw_intervals32(uint32_t *raw_lo, uint32_t *raw_hi, ui
     return 0;
 }
 
-
 /* Compute mandatory first-byte 256-bit bitmap for `entry` (skipping leading save_start/literal_hint).
  * Returns 1 if a mandatory first byte/set exists (and fills bm[4]), 0 if empty match possible. */
 static void rjit_expand_search_map8(uint64_t bm[4], const uint8_t *map16)
@@ -780,12 +796,14 @@ static void rjit_expand_search_map8(uint64_t bm[4], const uint8_t *map16)
     bm[3] = hi;
 }
 
-static void rjit_build_bitmap8(uint64_t bm[4], const uint8_t *bc, uint32_t pos, int op, bool is_unicode);
+static void rjit_build_bitmap8(uint64_t bm[4], const uint8_t *bc, uint32_t pos, int op,
+                               bool is_unicode);
 
 /* Bounded acyclic multi-branch CFG first-byte collector for 8-bit ASCII/Latin-1 strings.
  * Walks zero-width assertions (^, $, \b, \B, negative/positive lookahead), save/set ops,
  * forward gotos, and alternation splits; unions exact 256-bit bitmaps across all branches. */
-static int rjit_collect_cfg_start_bm8(uint64_t bm[4], const uint8_t *entry, uint32_t bc_len, bool is_unicode)
+static int rjit_collect_cfg_start_bm8(uint64_t bm[4], const uint8_t *entry, uint32_t bc_len,
+                                      bool is_unicode)
 {
     uint32_t pending[64];
     uint32_t pend_cnt = 1;
@@ -814,11 +832,10 @@ static int rjit_collect_cfg_start_bm8(uint64_t bm[4], const uint8_t *entry, uint
 
             if (op == REOP_save_start || op == REOP_save_end || op == REOP_save_reset ||
                 op == REOP_set_i32 || op == REOP_set_char_pos || op == REOP_literal_hint ||
-                op == REOP_search_lookahead ||
-                op == REOP_line_start || op == REOP_line_start_m ||
-                op == REOP_line_end || op == REOP_line_end_m ||
-                op == REOP_word_boundary || op == REOP_word_boundary_i ||
-                op == REOP_not_word_boundary || op == REOP_not_word_boundary_i) {
+                op == REOP_search_lookahead || op == REOP_line_start || op == REOP_line_start_m ||
+                op == REOP_line_end || op == REOP_line_end_m || op == REOP_word_boundary ||
+                op == REOP_word_boundary_i || op == REOP_not_word_boundary ||
+                op == REOP_not_word_boundary_i) {
                 p += (uint32_t)sz;
                 continue;
             }
@@ -845,8 +862,8 @@ static int rjit_collect_cfg_start_bm8(uint64_t bm[4], const uint8_t *entry, uint
                 continue;
             }
             if (op == REOP_char || op == REOP_char_i || op == REOP_char32 || op == REOP_char32_i ||
-                op == REOP_dot || op == REOP_space || op == REOP_not_space ||
-                op == REOP_range || op == REOP_range_i || op == REOP_range32 || op == REOP_range32_i) {
+                op == REOP_dot || op == REOP_space || op == REOP_not_space || op == REOP_range ||
+                op == REOP_range_i || op == REOP_range32 || op == REOP_range32_i) {
                 uint64_t abm[4];
                 rjit_build_bitmap8(abm, entry, p, op, is_unicode);
                 bm[0] |= abm[0];
@@ -971,13 +988,16 @@ static int rjit8_build_nibble_lut(RJitStartInfo8 *si)
                                 (uint32_t)__builtin_popcount((unsigned)nm0);
                 uint32_t vol = blks[i].vol + blks[j].vol;
                 uint32_t fp = (area > vol) ? (area - vol) : 0u;
-                uint16_t ascii_rows = (uint16_t)(nm1 & 0x00FCu); /* printable ASCII rows 0x20..0x7F */
+                uint16_t ascii_rows =
+                    (uint16_t)(nm1 & 0x00FCu); /* printable ASCII rows 0x20..0x7F */
                 uint32_t ascii_fp = 0;
                 if (ascii_rows) {
                     for (uint32_t h = 2u; h < 8u; h++) {
                         if (ascii_rows & (uint16_t)(1u << h)) {
-                            uint16_t orig = (uint16_t)((si->bm[h >> 2] >> ((h & 3u) * 16u)) & 0xFFFFu);
-                            ascii_fp += (uint32_t)__builtin_popcount((unsigned)(nm0 & (uint16_t)~orig));
+                            uint16_t orig =
+                                (uint16_t)((si->bm[h >> 2] >> ((h & 3u) * 16u)) & 0xFFFFu);
+                            ascii_fp +=
+                                (uint32_t)__builtin_popcount((unsigned)(nm0 & (uint16_t)~orig));
                         }
                     }
                 }
@@ -1019,8 +1039,9 @@ static int rjit8_build_nibble_lut(RJitStartInfo8 *si)
             lut_cnt++;
         }
     }
-    if (((si->bm[0] & ~lut_bm[0]) | (si->bm[1] & ~lut_bm[1]) |
-         (si->bm[2] & ~lut_bm[2]) | (si->bm[3] & ~lut_bm[3])) != 0ULL || lut_cnt > 192) {
+    if (((si->bm[0] & ~lut_bm[0]) | (si->bm[1] & ~lut_bm[1]) | (si->bm[2] & ~lut_bm[2]) |
+         (si->bm[3] & ~lut_bm[3])) != 0ULL ||
+        lut_cnt > 192) {
         return 0;
     }
     si->nibble_ok = 1;
@@ -1073,7 +1094,8 @@ static int rjit8_build_nibble_lut(RJitStartInfo8 *si)
                 if (!hit) {
                     if (c >= 'a' && c <= 'z')
                         score += 4;
-                    else if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == ' ')
+                    else if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' ||
+                             c == ' ')
                         score += 2;
                     else if (c >= 0x20u && c <= 0x7Eu)
                         score += 1;
@@ -1154,8 +1176,7 @@ static void rjit_extract_start_info8(RJitStartInfo8 *si, const uint8_t *entry, u
             int paired = 0;
             if (((run_lo[i] | run_hi[i]) & 0x20u) == 0u) {
                 for (uint32_t j = i + 1u; j < run_cnt; j++) {
-                    if (!consumed[j] &&
-                        run_lo[j] == (uint8_t)(run_lo[i] | 0x20u) &&
+                    if (!consumed[j] && run_lo[j] == (uint8_t)(run_lo[i] | 0x20u) &&
                         run_hi[j] == (uint8_t)(run_hi[i] | 0x20u)) {
                         consumed[j] = 1;
                         r_lo[rc_n] = run_lo[j];
@@ -1201,7 +1222,8 @@ static void rjit_extract_start_info8(RJitStartInfo8 *si, const uint8_t *entry, u
 }
 
 /* Build exact 256-bit membership bitmap for 8-bit characters (0..255) */
-static void rjit_build_bitmap8(uint64_t bm[4], const uint8_t *bc, uint32_t pos, int op, bool is_unicode)
+static void rjit_build_bitmap8(uint64_t bm[4], const uint8_t *bc, uint32_t pos, int op,
+                               bool is_unicode)
 {
     bm[0] = bm[1] = bm[2] = bm[3] = 0;
     if (op == REOP_space || op == REOP_not_space) {
@@ -1220,7 +1242,8 @@ static void rjit_build_bitmap8(uint64_t bm[4], const uint8_t *bc, uint32_t pos, 
         return;
     }
     if (op == REOP_char || op == REOP_char_i || op == REOP_char32 || op == REOP_char32_i) {
-        uint32_t val = (op == REOP_char || op == REOP_char_i) ? get_u16(bc + pos + 1) : get_u32(bc + pos + 1);
+        uint32_t val =
+            (op == REOP_char || op == REOP_char_i) ? get_u16(bc + pos + 1) : get_u32(bc + pos + 1);
         int icase = (op == REOP_char_i || op == REOP_char32_i);
         for (uint32_t c = 0; c < 256; c++) {
             uint32_t cc = icase ? lre_canonicalize(c, is_unicode) : c;
@@ -1237,9 +1260,11 @@ static void rjit_build_bitmap8(uint64_t bm[4], const uint8_t *bc, uint32_t pos, 
         if (!icase) {
             for (uint32_t i = 0; i < n; i++) {
                 uint32_t lo = is32 ? get_u32(ranges + i * 8) : get_u16(ranges + i * 4);
-                if (lo >= 256) break;
+                if (lo >= 256)
+                    break;
                 uint32_t hi = is32 ? get_u32(ranges + i * 8 + 4) : get_u16(ranges + i * 4 + 2);
-                if (hi > 255) hi = 255;
+                if (hi > 255)
+                    hi = 255;
                 for (uint32_t c = lo; c <= hi; c++)
                     bm[c >> 6] |= (1ULL << (c & 63));
             }
@@ -1248,11 +1273,15 @@ static void rjit_build_bitmap8(uint64_t bm[4], const uint8_t *bc, uint32_t pos, 
                 uint32_t cc = lre_canonicalize(c, is_unicode);
                 for (uint32_t i = 0; i < n; i++) {
                     uint32_t lo = is32 ? get_u32(ranges + i * 8) : get_u16(ranges + i * 4);
-                    if (cc < lo) break;
+                    if (cc < lo)
+                        break;
                     uint32_t hi = is32 ? get_u32(ranges + i * 8 + 4) : get_u16(ranges + i * 4 + 2);
                     if (!is32 && i == n - 1 && hi == 0xffff)
                         hi = UINT32_MAX;
-                    if (cc <= hi) { bm[c >> 6] |= (1ULL << (c & 63)); break; }
+                    if (cc <= hi) {
+                        bm[c >> 6] |= (1ULL << (c & 63));
+                        break;
+                    }
                 }
             }
         }
@@ -1261,8 +1290,8 @@ static void rjit_build_bitmap8(uint64_t bm[4], const uint8_t *bc, uint32_t pos, 
 
 enum {
     RJIT_Q8_SCALAR = 0,
-    RJIT_Q8_NONE   = 1,
-    RJIT_Q8_ALL    = 2,
+    RJIT_Q8_NONE = 1,
+    RJIT_Q8_ALL = 2,
     RJIT_Q8_RANGES = 3,
     RJIT_Q8_NIBBLE = 4
 };
@@ -1281,10 +1310,8 @@ typedef struct RJitQuantInfo8 {
 
 static void rjit_classify_quant_bm8(RJitQuantInfo8 *qi, int has_byte_shuffle)
 {
-    int pop = (int)__builtin_popcountll(qi->bm[0]) +
-              (int)__builtin_popcountll(qi->bm[1]) +
-              (int)__builtin_popcountll(qi->bm[2]) +
-              (int)__builtin_popcountll(qi->bm[3]);
+    int pop = (int)__builtin_popcountll(qi->bm[0]) + (int)__builtin_popcountll(qi->bm[1]) +
+              (int)__builtin_popcountll(qi->bm[2]) + (int)__builtin_popcountll(qi->bm[3]);
     if (pop == 0) {
         qi->mode = RJIT_Q8_NONE;
         qi->vec_exact = 1;
@@ -1332,8 +1359,7 @@ static void rjit_classify_quant_bm8(RJitQuantInfo8 *qi, int has_byte_shuffle)
             int paired = 0;
             if (((run_lo[i] | run_hi[i]) & 0x20u) == 0u) {
                 for (uint32_t j = i + 1u; j < run_cnt; j++) {
-                    if (!consumed[j] &&
-                        run_lo[j] == (uint8_t)(run_lo[i] | 0x20u) &&
+                    if (!consumed[j] && run_lo[j] == (uint8_t)(run_lo[i] | 0x20u) &&
                         run_hi[j] == (uint8_t)(run_hi[i] | 0x20u)) {
                         consumed[j] = 1;
                         r_lo[rc_n] = run_lo[j];
@@ -1433,18 +1459,17 @@ typedef struct RJitLazyQuantInfo8 {
 } RJitLazyQuantInfo8;
 
 static int rjit_analyze_lazy_quant8(RJitLazyQuantInfo8 *li, const uint8_t *entry, uint32_t bc_len,
-                                    uint32_t atom_pos, int lop, bool is_unicode,
-                                    uint32_t exit_pc, int has_byte_shuffle)
+                                    uint32_t atom_pos, int lop, bool is_unicode, uint32_t exit_pc,
+                                    int has_byte_shuffle)
 {
     memset(li, 0, sizeof(*li));
     if (!rjit_lazy_simd_quant_enabled() || exit_pc >= bc_len)
         return 0;
     if (!rjit_collect_cfg_start_bm8(li->term_bm, entry + exit_pc, bc_len - exit_pc, is_unicode))
         return 0;
-    int tpop = (int)__builtin_popcountll(li->term_bm[0]) +
-               (int)__builtin_popcountll(li->term_bm[1]) +
-               (int)__builtin_popcountll(li->term_bm[2]) +
-               (int)__builtin_popcountll(li->term_bm[3]);
+    int tpop =
+        (int)__builtin_popcountll(li->term_bm[0]) + (int)__builtin_popcountll(li->term_bm[1]) +
+        (int)__builtin_popcountll(li->term_bm[2]) + (int)__builtin_popcountll(li->term_bm[3]);
     if (tpop <= 0 || tpop >= 256)
         return 0;
 
@@ -1474,22 +1499,24 @@ static int rjit_analyze_lazy_quant8(RJitLazyQuantInfo8 *li, const uint8_t *entry
     return 1;
 }
 
-static int rjit_atom_disjoint_bm8(const uint8_t *entry, uint32_t fpos, int fop,
-                                  bool is_unicode, const uint64_t q_bm[4])
+static int rjit_atom_disjoint_bm8(const uint8_t *entry, uint32_t fpos, int fop, bool is_unicode,
+                                  const uint64_t q_bm[4])
 {
     if (fop == REOP_any)
         return ((q_bm[0] | q_bm[1] | q_bm[2] | q_bm[3]) == 0ULL) ? 1 : 0;
     uint64_t fbm[4];
     rjit_build_bitmap8(fbm, entry, fpos, fop, is_unicode);
-    return (((q_bm[0] & fbm[0]) | (q_bm[1] & fbm[1]) |
-             (q_bm[2] & fbm[2]) | (q_bm[3] & fbm[3])) == 0ULL) ? 1 : 0;
+    return (((q_bm[0] & fbm[0]) | (q_bm[1] & fbm[1]) | (q_bm[2] & fbm[2]) | (q_bm[3] & fbm[3])) ==
+            0ULL)
+               ? 1
+               : 0;
 }
 
 /* Auto-possessive proof for 8-bit single-atom greedy quantifiers:
  * if S_X \cap S_Y == empty across zero-width capture saves and nullable disjoint Z* / Z? / Z{0,n},
  * no backtracked cursor in [min_cptr, cptr - 1] can match exit_pc -> 0 backtrack frames needed! */
-static int rjit_is_auto_possessive8(const uint8_t *entry, uint32_t bc_len,
-                                    const uint64_t q_bm[4], bool is_unicode, uint32_t exit_pc)
+static int rjit_is_auto_possessive8(const uint8_t *entry, uint32_t bc_len, const uint64_t q_bm[4],
+                                    bool is_unicode, uint32_t exit_pc)
 {
     uint32_t pc = exit_pc;
     for (int hop = 0; hop < 4; hop++) {
@@ -1505,7 +1532,8 @@ static int rjit_is_auto_possessive8(const uint8_t *entry, uint32_t bc_len,
             rjit_match_bounded_set_bc(entry, bc_len, pc, &ya, &ye, &ymin, &ymax) && ymin >= 1u)
             return rjit_atom_disjoint_bm8(entry, ya, entry[ya], is_unicode, q_bm);
         if (rjit_zero_bt_enabled()) {
-            if (fop == REOP_match || fop == REOP_lookahead_match || fop == REOP_negative_lookahead_match)
+            if (fop == REOP_match || fop == REOP_lookahead_match ||
+                fop == REOP_negative_lookahead_match)
                 return 1;
             if (fop == REOP_line_end && rjit_is_zbt_end_match(entry, bc_len, pc + 1u))
                 return 1;
@@ -1517,9 +1545,9 @@ static int rjit_is_auto_possessive8(const uint8_t *entry, uint32_t bc_len,
             int fsz = rjit_opcode_len(entry, pc, bc_len);
             int32_t ftgt = rjit_branch_target(entry, pc, fop);
             if (fsz > 0 &&
-                rjit_match_greedy_quant_bc(entry, bc_len, pc, fop, ftgt, pc + (uint32_t)fsz,
-                                           &ya, &ye, &ymin, &ymax) && ymin == 0u &&
-                rjit_atom_disjoint_bm8(entry, ya, entry[ya], is_unicode, q_bm)) {
+                rjit_match_greedy_quant_bc(entry, bc_len, pc, fop, ftgt, pc + (uint32_t)fsz, &ya,
+                                           &ye, &ymin, &ymax) &&
+                ymin == 0u && rjit_atom_disjoint_bm8(entry, ya, entry[ya], is_unicode, q_bm)) {
                 pc = ye;
                 continue;
             }
@@ -1537,8 +1565,8 @@ static int rjit_is_auto_possessive8(const uint8_t *entry, uint32_t bc_len,
         if (rjit_zero_bt_enabled()) {
             uint64_t fbm[4];
             if (rjit_collect_cfg_start_bm8(fbm, entry + pc, bc_len - pc, is_unicode) &&
-                ((q_bm[0] & fbm[0]) | (q_bm[1] & fbm[1]) |
-                 (q_bm[2] & fbm[2]) | (q_bm[3] & fbm[3])) == 0ULL)
+                ((q_bm[0] & fbm[0]) | (q_bm[1] & fbm[1]) | (q_bm[2] & fbm[2]) |
+                 (q_bm[3] & fbm[3])) == 0ULL)
                 return 1;
         }
         return 0;
@@ -1546,10 +1574,10 @@ static int rjit_is_auto_possessive8(const uint8_t *entry, uint32_t bc_len,
     return 0;
 }
 
-#define RJIT_ZERO_BT_MAX_CAPS     16u
-#define RJIT_ZERO_BT_MAX_SLOTS    32u
-#define RJIT_DIAMOND_MAX_ARMS     16u
-#define RJIT_DIAMOND_MAX_LEN      16u
+#define RJIT_ZERO_BT_MAX_CAPS 16u
+#define RJIT_ZERO_BT_MAX_SLOTS 32u
+#define RJIT_DIAMOND_MAX_ARMS 16u
+#define RJIT_DIAMOND_MAX_LEN 16u
 
 typedef struct RJitLitArm8 {
     uint8_t len;
@@ -1634,7 +1662,7 @@ static int32_t rjit_intern_bitmap(RJitCompiler *rc, const uint64_t bm[4])
  *   selects the highest-selectivity anchor island within `max_off <= 48`,
  *   `max_off - min_off <= 32`.
  * ============================================================================ */
-#define RJIT_ANCHOR_MAX_LEN    32u
+#define RJIT_ANCHOR_MAX_LEN 32u
 #define RJIT_ANCHOR_MAX_OFFSET 48u
 #define RJIT_ANCHOR_MAX_WINDOW 32u
 
@@ -1651,13 +1679,13 @@ static int rjit_anchor_is_zero_width_op(int op)
 {
     return (op == REOP_save_start || op == REOP_save_end || op == REOP_save_reset ||
             op == REOP_set_char_pos || op == REOP_literal_hint || op == REOP_search_lookahead ||
-            op == REOP_line_start || op == REOP_line_start_m ||
-            op == REOP_line_end || op == REOP_line_end_m ||
-            op == REOP_word_boundary || op == REOP_word_boundary_i ||
+            op == REOP_line_start || op == REOP_line_start_m || op == REOP_line_end ||
+            op == REOP_line_end_m || op == REOP_word_boundary || op == REOP_word_boundary_i ||
             op == REOP_not_word_boundary || op == REOP_not_word_boundary_i);
 }
 
-static void rjit_anchor_build_back_targets(uint8_t back_bm[256], const uint8_t *entry, uint32_t bc_len)
+static void rjit_anchor_build_back_targets(uint8_t back_bm[256], const uint8_t *entry,
+                                           uint32_t bc_len)
 {
     memset(back_bm, 0, 256);
     for (uint32_t p = 0; p < bc_len;) {
@@ -1677,9 +1705,8 @@ static inline int rjit_anchor_is_back_tgt(const uint8_t back_bm[256], uint32_t p
     return (pc >= 2048u) || ((back_bm[pc >> 3] & (uint8_t)(1u << (pc & 7u))) != 0);
 }
 
-static int rjit_anchor_atom_unit_bounds(const uint8_t *entry, uint32_t bc_len,
-                                        uint32_t pos, int op, int is_16bit,
-                                        int cbuf_type, bool is_unicode,
+static int rjit_anchor_atom_unit_bounds(const uint8_t *entry, uint32_t bc_len, uint32_t pos, int op,
+                                        int is_16bit, int cbuf_type, bool is_unicode,
                                         uint32_t *out_min_u, uint32_t *out_max_u)
 {
     if (!rjit_is_single_quant_atom_op(op))
@@ -1724,9 +1751,9 @@ static int rjit_anchor_atom_unit_bounds(const uint8_t *entry, uint32_t bc_len,
 
 /* Recognizes bounded single-atom loops ({m}, {m,n}, {m,n}?, {0,n}, {0,n}?) independently of inner quant toggles */
 static int rjit_anchor_match_bounded_quant(const uint8_t *entry, uint32_t bc_len, uint32_t pos,
-                                           const uint8_t back_bm[256],
-                                           uint32_t *out_atom_pc, uint32_t *out_exit_pc,
-                                           uint32_t *out_qmin, uint32_t *out_qmax)
+                                           const uint8_t back_bm[256], uint32_t *out_atom_pc,
+                                           uint32_t *out_exit_pc, uint32_t *out_qmin,
+                                           uint32_t *out_qmax)
 {
     int op = entry[pos];
     if (op == REOP_set_i32 && !rjit_anchor_is_back_tgt(back_bm, pos) && pos + 6u < bc_len) {
@@ -1739,10 +1766,10 @@ static int rjit_anchor_match_bounded_quant(const uint8_t *entry, uint32_t bc_len
         if (lsz <= 0 || !rjit_is_single_quant_atom_op(entry[atom_pc]))
             return 0;
         uint32_t loop_pc = atom_pc + (uint32_t)lsz;
-        if (loop_pc + 6u < bc_len && entry[loop_pc] == REOP_loop &&
-            entry[loop_pc + 1] == reg &&
+        if (loop_pc + 6u < bc_len && entry[loop_pc] == REOP_loop && entry[loop_pc + 1] == reg &&
             rjit_branch_target(entry, loop_pc, REOP_loop) == (int32_t)atom_pc &&
-            !rjit_has_external_target_in_span2(entry, bc_len, loop_pc, UINT32_MAX, pos + 1u, loop_pc + 6u)) {
+            !rjit_has_external_target_in_span2(entry, bc_len, loop_pc, UINT32_MAX, pos + 1u,
+                                               loop_pc + 6u)) {
             *out_atom_pc = atom_pc;
             *out_exit_pc = loop_pc + 6u;
             *out_qmin = val;
@@ -1750,12 +1777,13 @@ static int rjit_anchor_match_bounded_quant(const uint8_t *entry, uint32_t bc_len
             return 1;
         }
         if (loop_pc + 10u < bc_len &&
-            (entry[loop_pc] == REOP_loop_split_goto_first || entry[loop_pc] == REOP_loop_split_next_first) &&
+            (entry[loop_pc] == REOP_loop_split_goto_first ||
+             entry[loop_pc] == REOP_loop_split_next_first) &&
             entry[loop_pc + 1] == reg &&
             rjit_branch_target(entry, loop_pc, entry[loop_pc]) == (int32_t)atom_pc) {
             uint32_t limit = get_u32(entry + loop_pc + 2);
-            if (limit < val &&
-                !rjit_has_external_target_in_span2(entry, bc_len, loop_pc, UINT32_MAX, pos + 1u, loop_pc + 10u)) {
+            if (limit < val && !rjit_has_external_target_in_span2(
+                                   entry, bc_len, loop_pc, UINT32_MAX, pos + 1u, loop_pc + 10u)) {
                 *out_atom_pc = atom_pc;
                 *out_exit_pc = loop_pc + 10u;
                 *out_qmin = val - limit;
@@ -1775,15 +1803,16 @@ static int rjit_anchor_match_bounded_quant(const uint8_t *entry, uint32_t bc_len
             uint32_t val = get_u32(entry + fall + 2);
             uint32_t atom_pc = fall + 6u;
             int lsz = rjit_opcode_len(entry, atom_pc, bc_len);
-            if (val >= 1u && val <= RJIT_ANCHOR_MAX_OFFSET &&
-                lsz > 0 && rjit_is_single_quant_atom_op(entry[atom_pc])) {
+            if (val >= 1u && val <= RJIT_ANCHOR_MAX_OFFSET && lsz > 0 &&
+                rjit_is_single_quant_atom_op(entry[atom_pc])) {
                 uint32_t loop_pc = atom_pc + (uint32_t)lsz;
                 if (loop_pc + 10u == (uint32_t)tgt &&
-                    (entry[loop_pc] == REOP_loop_split_goto_first || entry[loop_pc] == REOP_loop_split_next_first) &&
-                    entry[loop_pc + 1] == reg &&
-                    get_u32(entry + loop_pc + 2) == val &&
+                    (entry[loop_pc] == REOP_loop_split_goto_first ||
+                     entry[loop_pc] == REOP_loop_split_next_first) &&
+                    entry[loop_pc + 1] == reg && get_u32(entry + loop_pc + 2) == val &&
                     rjit_branch_target(entry, loop_pc, entry[loop_pc]) == (int32_t)atom_pc &&
-                    !rjit_has_external_target_in_span2(entry, bc_len, pos, loop_pc, pos + 1u, (uint32_t)tgt)) {
+                    !rjit_has_external_target_in_span2(entry, bc_len, pos, loop_pc, pos + 1u,
+                                                       (uint32_t)tgt)) {
                     *out_atom_pc = atom_pc;
                     *out_exit_pc = (uint32_t)tgt;
                     *out_qmin = 0u;
@@ -1797,11 +1826,10 @@ static int rjit_anchor_match_bounded_quant(const uint8_t *entry, uint32_t bc_len
 }
 
 /* Walks a straight-line basic block [start_pc, end_pc) with no splits or back-targets */
-static int rjit_anchor_walk_linear_span(const uint8_t *entry, uint32_t bc_len,
-                                        uint32_t start_pc, uint32_t end_pc,
-                                        const uint8_t back_bm[256],
-                                        int is_16bit, int cbuf_type, bool is_unicode,
-                                        uint32_t *out_min_u, uint32_t *out_max_u)
+static int rjit_anchor_walk_linear_span(const uint8_t *entry, uint32_t bc_len, uint32_t start_pc,
+                                        uint32_t end_pc, const uint8_t back_bm[256], int is_16bit,
+                                        int cbuf_type, bool is_unicode, uint32_t *out_min_u,
+                                        uint32_t *out_max_u)
 {
     uint32_t p = start_pc, smin = 0u, smax = 0u;
     int budget = 32;
@@ -1817,11 +1845,12 @@ static int rjit_anchor_walk_linear_span(const uint8_t *entry, uint32_t bc_len,
             continue;
         }
         uint32_t q_atom = 0, q_exit = 0, qmin = 0, qmax = 0;
-        if (rjit_anchor_match_bounded_quant(entry, bc_len, p, back_bm, &q_atom, &q_exit, &qmin, &qmax) &&
+        if (rjit_anchor_match_bounded_quant(entry, bc_len, p, back_bm, &q_atom, &q_exit, &qmin,
+                                            &qmax) &&
             q_exit <= end_pc) {
             uint32_t amin = 0, amax = 0;
-            if (!rjit_anchor_atom_unit_bounds(entry, bc_len, q_atom, entry[q_atom],
-                                              is_16bit, cbuf_type, is_unicode, &amin, &amax))
+            if (!rjit_anchor_atom_unit_bounds(entry, bc_len, q_atom, entry[q_atom], is_16bit,
+                                              cbuf_type, is_unicode, &amin, &amax))
                 return 0;
             smin += qmin * amin;
             smax += qmax * amax;
@@ -1831,7 +1860,8 @@ static int rjit_anchor_walk_linear_span(const uint8_t *entry, uint32_t bc_len,
             continue;
         }
         uint32_t amin = 0, amax = 0;
-        if (rjit_anchor_atom_unit_bounds(entry, bc_len, p, op, is_16bit, cbuf_type, is_unicode, &amin, &amax)) {
+        if (rjit_anchor_atom_unit_bounds(entry, bc_len, p, op, is_16bit, cbuf_type, is_unicode,
+                                         &amin, &amax)) {
             uint32_t next_p = p + (uint32_t)sz;
             if (next_p < bc_len) {
                 int nop = entry[next_p];
@@ -1857,9 +1887,8 @@ static int rjit_anchor_walk_linear_span(const uint8_t *entry, uint32_t bc_len,
 
 /* Steps over either an optional subsequence `X?` or a multi-arm alternation diamond `(?:A|B|C)` */
 static int rjit_anchor_step_split_diamond(const uint8_t *entry, uint32_t bc_len, uint32_t pos,
-                                          const uint8_t back_bm[256],
-                                          int is_16bit, int cbuf_type, bool is_unicode,
-                                          uint32_t *out_join_pc,
+                                          const uint8_t back_bm[256], int is_16bit, int cbuf_type,
+                                          bool is_unicode, uint32_t *out_join_pc,
                                           uint32_t *out_add_min, uint32_t *out_add_max)
 {
     int op = entry[pos];
@@ -1875,9 +1904,10 @@ static int rjit_anchor_step_split_diamond(const uint8_t *entry, uint32_t bc_len,
 
     /* 1. Optional sub-sequence `X?`: split targets `tgt`, and `[fall, tgt)` is straight-line */
     uint32_t opt_min = 0, opt_max = 0;
-    if (rjit_anchor_walk_linear_span(entry, bc_len, fall, (uint32_t)tgt, back_bm,
-                                     is_16bit, cbuf_type, is_unicode, &opt_min, &opt_max) &&
-        !rjit_has_external_target_in_span2(entry, bc_len, pos, UINT32_MAX, pos + 1u, (uint32_t)tgt)) {
+    if (rjit_anchor_walk_linear_span(entry, bc_len, fall, (uint32_t)tgt, back_bm, is_16bit,
+                                     cbuf_type, is_unicode, &opt_min, &opt_max) &&
+        !rjit_has_external_target_in_span2(entry, bc_len, pos, UINT32_MAX, pos + 1u,
+                                           (uint32_t)tgt)) {
         *out_join_pc = (uint32_t)tgt;
         *out_add_min = 0u;
         *out_add_max = opt_max;
@@ -1896,7 +1926,8 @@ static int rjit_anchor_step_split_diamond(const uint8_t *entry, uint32_t bc_len,
             if (rjit_anchor_is_back_tgt(back_bm, arm_pc))
                 return 0;
             int32_t next_arm = rjit_branch_target(entry, arm_pc, aop);
-            if (next_arm <= (int32_t)(arm_pc + 10u) || (uint32_t)next_arm >= bc_len || (uint32_t)next_arm >= 2048u)
+            if (next_arm <= (int32_t)(arm_pc + 10u) || (uint32_t)next_arm >= bc_len ||
+                (uint32_t)next_arm >= 2048u)
                 return 0;
             uint32_t goto_pc = (uint32_t)next_arm - 5u;
             if (entry[goto_pc] != REOP_goto)
@@ -1925,8 +1956,8 @@ static int rjit_anchor_step_split_diamond(const uint8_t *entry, uint32_t bc_len,
         if (!have_join || arm_pc >= join_pc)
             return 0;
         uint32_t bmin = 0, bmax = 0;
-        if (!rjit_anchor_walk_linear_span(entry, bc_len, arm_pc, join_pc, back_bm,
-                                          is_16bit, cbuf_type, is_unicode, &bmin, &bmax))
+        if (!rjit_anchor_walk_linear_span(entry, bc_len, arm_pc, join_pc, back_bm, is_16bit,
+                                          cbuf_type, is_unicode, &bmin, &bmax))
             return 0;
         if (bmin < min_u)
             min_u = bmin;
@@ -2005,7 +2036,8 @@ static int rjit_anchor_try_lit8(const uint8_t *entry, uint32_t pos, int op, bool
     return 0;
 }
 
-static void rjit_extract_anchor8(RJitAnchorInfo8 *best, const uint8_t *entry, uint32_t bc_len, bool is_unicode)
+static void rjit_extract_anchor8(RJitAnchorInfo8 *best, const uint8_t *entry, uint32_t bc_len,
+                                 bool is_unicode)
 {
     memset(best, 0, sizeof(*best));
     if (!rjit_simd_anchor_enabled() || bc_len == 0)
@@ -2049,7 +2081,8 @@ static void rjit_extract_anchor8(RJitAnchorInfo8 *best, const uint8_t *entry, ui
 
         /* Check bounded loops BEFORE checking back_bm (note: pos itself is set_i32 or split, not loop target) */
         uint32_t q_atom = 0, q_exit = 0, qmin = 0, qmax = 0;
-        if (rjit_anchor_match_bounded_quant(entry, bc_len, p, back_bm, &q_atom, &q_exit, &qmin, &qmax)) {
+        if (rjit_anchor_match_bounded_quant(entry, bc_len, p, back_bm, &q_atom, &q_exit, &qmin,
+                                            &qmax)) {
             if (cur.len > 0) {
                 if (!rjit_has_external_target_in_span2(entry, bc_len, UINT32_MAX, UINT32_MAX,
                                                        cur_island_start_pc + 1u, p)) {
@@ -2064,7 +2097,8 @@ static void rjit_extract_anchor8(RJitAnchorInfo8 *best, const uint8_t *entry, ui
             }
             /* Check if the repeated atom is ITSELF an exact/fold20 literal with qmin >= 2! */
             uint8_t lch = 0, lf20 = 0;
-            if (qmin >= 2u && rjit_anchor_try_lit8(entry, q_atom, entry[q_atom], is_unicode, &lch, &lf20)) {
+            if (qmin >= 2u &&
+                rjit_anchor_try_lit8(entry, q_atom, entry[q_atom], is_unicode, &lch, &lf20)) {
                 RJitAnchorInfo8 rep;
                 memset(&rep, 0, sizeof(rep));
                 rep.min_off = cur_min;
@@ -2082,8 +2116,8 @@ static void rjit_extract_anchor8(RJitAnchorInfo8 *best, const uint8_t *entry, ui
                 }
             }
             uint32_t amin = 0, amax = 0;
-            if (!rjit_anchor_atom_unit_bounds(entry, bc_len, q_atom, entry[q_atom],
-                                              0, 0, is_unicode, &amin, &amax))
+            if (!rjit_anchor_atom_unit_bounds(entry, bc_len, q_atom, entry[q_atom], 0, 0,
+                                              is_unicode, &amin, &amax))
                 break;
             cur_min += qmin * amin;
             cur_max += qmax * amax;
@@ -2169,8 +2203,8 @@ static void rjit_extract_anchor8(RJitAnchorInfo8 *best, const uint8_t *entry, ui
 
         /* Optional sub-sequence `X?` or reconverging alternation diamond `(?:A|B|C)` */
         uint32_t join_pc = 0, dmin = 0, dmax = 0;
-        if (rjit_anchor_step_split_diamond(entry, bc_len, p, back_bm,
-                                           0, 0, is_unicode, &join_pc, &dmin, &dmax)) {
+        if (rjit_anchor_step_split_diamond(entry, bc_len, p, back_bm, 0, 0, is_unicode, &join_pc,
+                                           &dmin, &dmax)) {
             cur_min += dmin;
             cur_max += dmax;
             if (cur_max > RJIT_ANCHOR_MAX_OFFSET || (cur_max - cur_min) > RJIT_ANCHOR_MAX_WINDOW)
@@ -2192,9 +2226,8 @@ static void rjit_extract_anchor8(RJitAnchorInfo8 *best, const uint8_t *entry, ui
         break;
     }
 
-    if (cur.len > 0 &&
-        !rjit_has_external_target_in_span2(entry, bc_len, UINT32_MAX, UINT32_MAX,
-                                           cur_island_start_pc + 1u, p)) {
+    if (cur.len > 0 && !rjit_has_external_target_in_span2(entry, bc_len, UINT32_MAX, UINT32_MAX,
+                                                          cur_island_start_pc + 1u, p)) {
         int sc = rjit_anchor_score_island8(&cur);
         if (sc > best_score) {
             *best = cur;
@@ -2202,9 +2235,6 @@ static void rjit_extract_anchor8(RJitAnchorInfo8 *best, const uint8_t *entry, ui
         }
     }
 }
-
-
-
 
 /* ============================================================================
  * Dual-Width (8-bit & 16-bit) Teddy Dual-Position Nibble Fingerprint
@@ -2216,9 +2246,9 @@ static void rjit_extract_anchor8(RJitAnchorInfo8 *best, const uint8_t *entry, ui
  *   and selects the minimum-collision fingerprint pair `(pos0, pos1)` across
  *   `0 <= pos0 < pos1 < min(L_min, 8)`.
  * ============================================================================ */
-#define RJIT_TEDDY_MAX_PATS       24u
-#define RJIT_TEDDY_MAX_PAT_LEN    16u
-#define RJIT_TEDDY_MAX_FIXED_OFF  32u
+#define RJIT_TEDDY_MAX_PATS 24u
+#define RJIT_TEDDY_MAX_PAT_LEN 16u
+#define RJIT_TEDDY_MAX_FIXED_OFF 32u
 
 typedef struct RJitTeddyPat8 {
     uint8_t len;
@@ -2254,13 +2284,11 @@ static int rjit_teddy_add_pat8(RJitTeddyInfo8 *ti, const RJitTeddyDfs8 *st)
         return 0;
     for (uint32_t i = 0; i < ti->num_pats; i++) {
         /* If an already-recorded pattern is a prefix of `st` (or equal), `st` is redundant! */
-        if (ti->pats[i].len <= st->len &&
-            memcmp(ti->pats[i].ch, st->ch, ti->pats[i].len) == 0 &&
+        if (ti->pats[i].len <= st->len && memcmp(ti->pats[i].ch, st->ch, ti->pats[i].len) == 0 &&
             memcmp(ti->pats[i].fold20, st->fold20, ti->pats[i].len) == 0)
             return 1;
         /* If `st` is a strict prefix of `ti->pats[i]`, replace `pats[i]` with the shorter necessary prefix */
-        if (st->len < ti->pats[i].len &&
-            memcmp(ti->pats[i].ch, st->ch, st->len) == 0 &&
+        if (st->len < ti->pats[i].len && memcmp(ti->pats[i].ch, st->ch, st->len) == 0 &&
             memcmp(ti->pats[i].fold20, st->fold20, st->len) == 0) {
             ti->pats[i].len = st->len;
             memcpy(ti->pats[i].ch, st->ch, st->len);
@@ -2278,9 +2306,10 @@ static int rjit_teddy_add_pat8(RJitTeddyInfo8 *ti, const RJitTeddyDfs8 *st)
     return 1;
 }
 
-static void rjit_teddy8_build_luts_for_pair(const RJitTeddyInfo8 *ti, const uint8_t bucket_of[RJIT_TEDDY_MAX_PATS],
-                                            uint32_t p0, uint32_t p1,
-                                            uint8_t lut0[32], uint8_t lut1[32])
+static void rjit_teddy8_build_luts_for_pair(const RJitTeddyInfo8 *ti,
+                                            const uint8_t bucket_of[RJIT_TEDDY_MAX_PATS],
+                                            uint32_t p0, uint32_t p1, uint8_t lut0[32],
+                                            uint8_t lut1[32])
 {
     memset(lut0, 0, 32);
     memset(lut1, 0, 32);
@@ -2323,9 +2352,11 @@ static uint32_t rjit_teddy8_assign_and_cost(const RJitTeddyInfo8 *ti, uint32_t p
             uint8_t c0 = ti->pats[m].ch[p0], f0 = ti->pats[m].fold20[p0];
             uint8_t c1 = ti->pats[m].ch[p1], f1 = ti->pats[m].fold20[p1];
             uint16_t m_lo0 = (uint16_t)(1u << (c0 & 15u));
-            uint16_t m_hi0 = (uint16_t)((1u << (c0 >> 4)) | (f0 ? (1u << ((c0 & ~0x20u) >> 4)) : 0u));
+            uint16_t m_hi0 =
+                (uint16_t)((1u << (c0 >> 4)) | (f0 ? (1u << ((c0 & ~0x20u) >> 4)) : 0u));
             uint16_t m_lo1 = (uint16_t)(1u << (c1 & 15u));
-            uint16_t m_hi1 = (uint16_t)((1u << (c1 >> 4)) | (f1 ? (1u << ((c1 & ~0x20u) >> 4)) : 0u));
+            uint16_t m_hi1 =
+                (uint16_t)((1u << (c1 >> 4)) | (f1 ? (1u << ((c1 & ~0x20u) >> 4)) : 0u));
             if (nb < 8u) {
                 /* First check if an existing bucket ALREADY matches identical (m_lo0, m_hi0) or (m_lo1, m_hi1) */
                 int exact_b = -1;
@@ -2341,16 +2372,19 @@ static uint32_t rjit_teddy8_assign_and_cost(const RJitTeddyInfo8 *ti, uint32_t p
                     continue;
                 }
                 out_bucket[m] = (uint8_t)nb;
-                lo0[nb] = m_lo0; hi0[nb] = m_hi0;
-                lo1[nb] = m_lo1; hi1[nb] = m_hi1;
+                lo0[nb] = m_lo0;
+                hi0[nb] = m_hi0;
+                lo1[nb] = m_lo1;
+                hi1[nb] = m_hi1;
                 bcnt[nb] = 1u;
                 nb++;
                 continue;
             }
             uint32_t best_b = 0, best_delta = UINT32_MAX;
             for (uint32_t b = 0; b < 8u; b++) {
-                uint32_t old_v = (uint32_t)__builtin_popcount(lo0[b]) * (uint32_t)__builtin_popcount(hi0[b]) *
-                                 (uint32_t)__builtin_popcount(lo1[b]) * (uint32_t)__builtin_popcount(hi1[b]);
+                uint32_t old_v =
+                    (uint32_t)__builtin_popcount(lo0[b]) * (uint32_t)__builtin_popcount(hi0[b]) *
+                    (uint32_t)__builtin_popcount(lo1[b]) * (uint32_t)__builtin_popcount(hi1[b]);
                 uint32_t new_v = (uint32_t)__builtin_popcount((unsigned)(lo0[b] | m_lo0)) *
                                  (uint32_t)__builtin_popcount((unsigned)(hi0[b] | m_hi0)) *
                                  (uint32_t)__builtin_popcount((unsigned)(lo1[b] | m_lo1)) *
@@ -2362,8 +2396,10 @@ static uint32_t rjit_teddy8_assign_and_cost(const RJitTeddyInfo8 *ti, uint32_t p
                 }
             }
             out_bucket[m] = (uint8_t)best_b;
-            lo0[best_b] |= m_lo0; hi0[best_b] |= m_hi0;
-            lo1[best_b] |= m_lo1; hi1[best_b] |= m_hi1;
+            lo0[best_b] |= m_lo0;
+            hi0[best_b] |= m_hi0;
+            lo1[best_b] |= m_lo1;
+            hi1[best_b] |= m_hi1;
             bcnt[best_b]++;
         }
         *out_nbuckets = nb;
@@ -2429,11 +2465,13 @@ static void rjit_extract_teddy8(RJitTeddyInfo8 *ti, const uint8_t *entry, uint32
             break; /* reached top-level alternation split */
 
         uint32_t q_atom = 0, q_exit = 0, qmin = 0, qmax = 0;
-        if (rjit_anchor_match_bounded_quant(entry, bc_len, p, back_bm, &q_atom, &q_exit, &qmin, &qmax) &&
+        if (rjit_anchor_match_bounded_quant(entry, bc_len, p, back_bm, &q_atom, &q_exit, &qmin,
+                                            &qmax) &&
             qmin == qmax && qmin > 0u) {
             uint32_t amin = 0, amax = 0;
-            if (!rjit_anchor_atom_unit_bounds(entry, bc_len, q_atom, entry[q_atom],
-                                              0, 0, is_unicode, &amin, &amax) || amin != amax)
+            if (!rjit_anchor_atom_unit_bounds(entry, bc_len, q_atom, entry[q_atom], 0, 0,
+                                              is_unicode, &amin, &amax) ||
+                amin != amax)
                 return;
             if (fixed_off + qmin * amin > RJIT_TEDDY_MAX_FIXED_OFF)
                 return;
@@ -2450,7 +2488,8 @@ static void rjit_extract_teddy8(RJitTeddyInfo8 *ti, const uint8_t *entry, uint32
                 return;
         }
         uint32_t amin = 0, amax = 0;
-        if (rjit_anchor_atom_unit_bounds(entry, bc_len, p, op, 0, 0, is_unicode, &amin, &amax) && amin == amax) {
+        if (rjit_anchor_atom_unit_bounds(entry, bc_len, p, op, 0, 0, is_unicode, &amin, &amax) &&
+            amin == amax) {
             if (fixed_off + amin > RJIT_TEDDY_MAX_FIXED_OFF)
                 return;
             fixed_off += amin;
@@ -2501,7 +2540,8 @@ static void rjit_extract_teddy8(RJitTeddyInfo8 *ti, const uint8_t *entry, uint32
                 }
                 /* If branching budget is nearly full and we ALREADY have >= 2 mandatory literal chars,
                  * commit the current prefix instead of combinatorial suffix expansion! */
-                if (sp + 1u >= 48u || (ti->num_pats + sp + 2u > RJIT_TEDDY_MAX_PATS && cur.len >= 2u)) {
+                if (sp + 1u >= 48u ||
+                    (ti->num_pats + sp + 2u > RJIT_TEDDY_MAX_PATS && cur.len >= 2u)) {
                     if (cur.len >= 2u && rjit_teddy_add_pat8(ti, &cur))
                         break;
                     return;
@@ -2600,7 +2640,6 @@ static void rjit_extract_teddy8(RJitTeddyInfo8 *ti, const uint8_t *entry, uint32
     ti->ok = 1;
 }
 
-
 /* ============================================================================
  * Whole-Body Zero-Backtrack Linear Regex Static Verifier & Register Allocator
  * (`rjit_analyze_zero_bt8` & `rjit_analyze_zero_bt16`):
@@ -2612,14 +2651,14 @@ static void rjit_extract_teddy8(RJitTeddyInfo8 *ti, const uint8_t *entry, uint32
  *   prefix-free pure-literal reconverging alternation diamonds `(?:A|B|C)`.
  * ============================================================================ */
 
-static int rjit_match_auto_poss_opt8(const uint8_t *entry, uint32_t bc_len,
-                                     uint32_t pos, int op, int32_t tgt, uint32_t fall,
-                                     bool is_unicode, uint32_t *out_atom_pc, uint32_t *out_exit_pc)
+static int rjit_match_auto_poss_opt8(const uint8_t *entry, uint32_t bc_len, uint32_t pos, int op,
+                                     int32_t tgt, uint32_t fall, bool is_unicode,
+                                     uint32_t *out_atom_pc, uint32_t *out_exit_pc)
 {
     if (!rjit_zero_bt_enabled())
         return 0;
-    if ((op != REOP_split_next_first && op != REOP_split_guard_next_first) ||
-        tgt < 0 || (uint32_t)tgt <= fall || (uint32_t)tgt >= bc_len)
+    if ((op != REOP_split_next_first && op != REOP_split_guard_next_first) || tgt < 0 ||
+        (uint32_t)tgt <= fall || (uint32_t)tgt >= bc_len)
         return 0;
     int lsz = rjit_opcode_len(entry, fall, bc_len);
     if (lsz <= 0 || fall + (uint32_t)lsz != (uint32_t)tgt ||
@@ -2791,9 +2830,9 @@ static int rjit_test_search_fast_gate(void)
     return m == 1u;
 }
 
-static int rjit_match_stateless_lookahead8(const uint8_t *entry, uint32_t bc_len,
-                                           uint32_t pos, int op, bool is_unicode,
-                                           int has_byte_shuffle, uint32_t *out_next_pc)
+static int rjit_match_stateless_lookahead8(const uint8_t *entry, uint32_t bc_len, uint32_t pos,
+                                           int op, bool is_unicode, int has_byte_shuffle,
+                                           uint32_t *out_next_pc)
 {
     if (!rjit_zero_bt_enabled() || !rjit_test_search_fast_gate())
         return 0;
@@ -2829,14 +2868,14 @@ static int rjit_match_stateless_lookahead8(const uint8_t *entry, uint32_t bc_len
         int bsz = rjit_opcode_len(entry, p, bc_len);
         if (bsz <= 0 || p + (uint32_t)bsz > end_pc)
             return 0;
-        if (bop == REOP_literal_hint ||
-            bop == REOP_char || bop == REOP_char_i || bop == REOP_char32 || bop == REOP_char32_i ||
-            bop == REOP_dot || bop == REOP_any || bop == REOP_space || bop == REOP_not_space ||
-            bop == REOP_range || bop == REOP_range_i || bop == REOP_range32 || bop == REOP_range32_i ||
+        if (bop == REOP_literal_hint || bop == REOP_char || bop == REOP_char_i ||
+            bop == REOP_char32 || bop == REOP_char32_i || bop == REOP_dot || bop == REOP_any ||
+            bop == REOP_space || bop == REOP_not_space || bop == REOP_range ||
+            bop == REOP_range_i || bop == REOP_range32 || bop == REOP_range32_i ||
             bop == REOP_prev || bop == REOP_line_start || bop == REOP_line_start_m ||
-            bop == REOP_line_end || bop == REOP_line_end_m ||
-            bop == REOP_word_boundary || bop == REOP_word_boundary_i ||
-            bop == REOP_not_word_boundary || bop == REOP_not_word_boundary_i) {
+            bop == REOP_line_end || bop == REOP_line_end_m || bop == REOP_word_boundary ||
+            bop == REOP_word_boundary_i || bop == REOP_not_word_boundary ||
+            bop == REOP_not_word_boundary_i) {
             p += (uint32_t)bsz;
             continue;
         }
@@ -2845,7 +2884,8 @@ static int rjit_match_stateless_lookahead8(const uint8_t *entry, uint32_t bc_len
             if (rjit_match_bounded_set_bc(entry, bc_len, p, &q_atom, &q_exit, &q_min, &q_max) &&
                 q_exit <= end_pc) {
                 RJitQuantInfo8 qi;
-                rjit_analyze_quant8(&qi, entry, q_atom, entry[q_atom], is_unicode, has_byte_shuffle);
+                rjit_analyze_quant8(&qi, entry, q_atom, entry[q_atom], is_unicode,
+                                    has_byte_shuffle);
                 if (qi.mode != RJIT_Q8_NONE && q_max > 0u && q_min < q_max) {
                     if (!rjit_bounded_simd_quant_enabled() ||
                         !rjit_is_auto_possessive8(entry, bc_len, qi.bm, is_unicode, q_exit))
@@ -2857,8 +2897,8 @@ static int rjit_match_stateless_lookahead8(const uint8_t *entry, uint32_t bc_len
             if (rjit_match_lazy_set_bc(entry, bc_len, p, &q_atom, &q_exit, &q_min, &q_max) &&
                 q_exit <= end_pc) {
                 RJitLazyQuantInfo8 li;
-                if (!rjit_analyze_lazy_quant8(&li, entry, bc_len, q_atom, entry[q_atom],
-                                              is_unicode, q_exit, has_byte_shuffle) ||
+                if (!rjit_analyze_lazy_quant8(&li, entry, bc_len, q_atom, entry[q_atom], is_unicode,
+                                              q_exit, has_byte_shuffle) ||
                     !li.disjoint_xt)
                     return 0;
                 p = q_exit;
@@ -2871,11 +2911,12 @@ static int rjit_match_stateless_lookahead8(const uint8_t *entry, uint32_t bc_len
             int32_t btgt = rjit_branch_target(entry, p, bop);
             uint32_t bfall = p + (uint32_t)bsz;
             uint32_t q_atom = 0, q_exit = 0, q_min = 0, q_max = 0;
-            if (rjit_match_greedy_quant_bc(entry, bc_len, p, bop, btgt, bfall,
-                                           &q_atom, &q_exit, &q_min, &q_max) &&
+            if (rjit_match_greedy_quant_bc(entry, bc_len, p, bop, btgt, bfall, &q_atom, &q_exit,
+                                           &q_min, &q_max) &&
                 q_exit <= end_pc) {
                 RJitQuantInfo8 qi;
-                rjit_analyze_quant8(&qi, entry, q_atom, entry[q_atom], is_unicode, has_byte_shuffle);
+                rjit_analyze_quant8(&qi, entry, q_atom, entry[q_atom], is_unicode,
+                                    has_byte_shuffle);
                 if (qi.mode != RJIT_Q8_NONE && q_max > 0u && q_min < q_max) {
                     if (!rjit_bounded_simd_quant_enabled() ||
                         !rjit_is_auto_possessive8(entry, bc_len, qi.bm, is_unicode, q_exit))
@@ -2884,19 +2925,19 @@ static int rjit_match_stateless_lookahead8(const uint8_t *entry, uint32_t bc_len
                 p = q_exit;
                 continue;
             }
-            if (rjit_match_lazy_quant_bc(entry, bc_len, p, bop, btgt, bfall,
-                                         &q_atom, &q_exit, &q_min, &q_max) &&
+            if (rjit_match_lazy_quant_bc(entry, bc_len, p, bop, btgt, bfall, &q_atom, &q_exit,
+                                         &q_min, &q_max) &&
                 q_exit <= end_pc) {
                 RJitLazyQuantInfo8 li;
-                if (!rjit_analyze_lazy_quant8(&li, entry, bc_len, q_atom, entry[q_atom],
-                                              is_unicode, q_exit, has_byte_shuffle) ||
+                if (!rjit_analyze_lazy_quant8(&li, entry, bc_len, q_atom, entry[q_atom], is_unicode,
+                                              q_exit, has_byte_shuffle) ||
                     !li.disjoint_xt)
                     return 0;
                 p = q_exit;
                 continue;
             }
-            if (rjit_match_auto_poss_opt8(entry, bc_len, p, bop, btgt, bfall, is_unicode,
-                                          &q_atom, &q_exit) &&
+            if (rjit_match_auto_poss_opt8(entry, bc_len, p, bop, btgt, bfall, is_unicode, &q_atom,
+                                          &q_exit) &&
                 q_exit <= end_pc) {
                 p = q_exit;
                 continue;
@@ -2926,7 +2967,8 @@ static int rjit_analyze_zero_bt8(RJitZeroBtInfo *zbt, const uint8_t *entry, uint
         zbt->slot_reg[i] = -1;
         zbt->slot_sp_off[i] = -1;
     }
-    if (!rjit_zero_bt_enabled() || bc_len == 0 || cap_count < 0 || cap_count > (int)RJIT_ZERO_BT_MAX_CAPS)
+    if (!rjit_zero_bt_enabled() || bc_len == 0 || cap_count < 0 ||
+        cap_count > (int)RJIT_ZERO_BT_MAX_CAPS)
         return 0;
     if (entry[bc_len - 1u] != REOP_match)
         return 0;
@@ -3020,10 +3062,10 @@ static int rjit_analyze_zero_bt8(RJitZeroBtInfo *zbt, const uint8_t *entry, uint
             op == REOP_dot || op == REOP_any || op == REOP_space || op == REOP_not_space ||
             op == REOP_range || op == REOP_range_i || op == REOP_range32 || op == REOP_range32_i ||
             op == REOP_prev || op == REOP_line_start || op == REOP_line_start_m ||
-            op == REOP_line_end || op == REOP_line_end_m ||
-            op == REOP_word_boundary || op == REOP_word_boundary_i ||
-            op == REOP_not_word_boundary || op == REOP_not_word_boundary_i ||
-            op == REOP_search_lookahead || op == REOP_set_char_pos || op == REOP_check_advance) {
+            op == REOP_line_end || op == REOP_line_end_m || op == REOP_word_boundary ||
+            op == REOP_word_boundary_i || op == REOP_not_word_boundary ||
+            op == REOP_not_word_boundary_i || op == REOP_search_lookahead ||
+            op == REOP_set_char_pos || op == REOP_check_advance) {
             if (op == REOP_search_lookahead) {
                 zbt->rdi_free = 0u;
                 zbt->rsi_free = 0u;
@@ -3063,9 +3105,11 @@ static int rjit_analyze_zero_bt8(RJitZeroBtInfo *zbt, const uint8_t *entry, uint
             if (rjit_match_bounded_set_bc(entry, bc_len, pos, &q_atom, &q_exit, &q_min, &q_max)) {
                 int is_tail = rjit_simd_quant_enabled()
                                   ? rjit_is_tail_match(entry, bc_len, q_exit)
-                                  : (q_exit + 3u <= bc_len && entry[q_exit] == REOP_save_end && entry[q_exit + 2u] == REOP_match);
+                                  : (q_exit + 3u <= bc_len && entry[q_exit] == REOP_save_end &&
+                                     entry[q_exit + 2u] == REOP_match);
                 RJitQuantInfo8 qi;
-                rjit_analyze_quant8(&qi, entry, q_atom, entry[q_atom], is_unicode, has_byte_shuffle);
+                rjit_analyze_quant8(&qi, entry, q_atom, entry[q_atom], is_unicode,
+                                    has_byte_shuffle);
                 if (qi.mode != RJIT_Q8_NONE && q_max > 0u && !is_tail && q_min < q_max) {
                     if (!rjit_bounded_simd_quant_enabled() ||
                         !rjit_is_auto_possessive8(entry, bc_len, qi.bm, is_unicode, q_exit))
@@ -3076,8 +3120,8 @@ static int rjit_analyze_zero_bt8(RJitZeroBtInfo *zbt, const uint8_t *entry, uint
             }
             if (rjit_match_lazy_set_bc(entry, bc_len, pos, &q_atom, &q_exit, &q_min, &q_max)) {
                 RJitLazyQuantInfo8 li;
-                if (!rjit_analyze_lazy_quant8(&li, entry, bc_len, q_atom, entry[q_atom],
-                                              is_unicode, q_exit, has_byte_shuffle) ||
+                if (!rjit_analyze_lazy_quant8(&li, entry, bc_len, q_atom, entry[q_atom], is_unicode,
+                                              q_exit, has_byte_shuffle) ||
                     !li.disjoint_xt)
                     return 0;
                 pos = q_exit;
@@ -3093,13 +3137,15 @@ static int rjit_analyze_zero_bt8(RJitZeroBtInfo *zbt, const uint8_t *entry, uint
             int32_t tgt = rjit_branch_target(entry, pos, op);
             uint32_t fall = pos + (uint32_t)sz;
             uint32_t q_atom = 0, q_exit = 0, q_min = 0, q_max = 0;
-            if (rjit_match_greedy_quant_bc(entry, bc_len, pos, op, tgt, fall,
-                                           &q_atom, &q_exit, &q_min, &q_max)) {
+            if (rjit_match_greedy_quant_bc(entry, bc_len, pos, op, tgt, fall, &q_atom, &q_exit,
+                                           &q_min, &q_max)) {
                 int is_tail = rjit_simd_quant_enabled()
                                   ? rjit_is_tail_match(entry, bc_len, q_exit)
-                                  : (q_exit + 3u <= bc_len && entry[q_exit] == REOP_save_end && entry[q_exit + 2u] == REOP_match);
+                                  : (q_exit + 3u <= bc_len && entry[q_exit] == REOP_save_end &&
+                                     entry[q_exit + 2u] == REOP_match);
                 RJitQuantInfo8 qi;
-                rjit_analyze_quant8(&qi, entry, q_atom, entry[q_atom], is_unicode, has_byte_shuffle);
+                rjit_analyze_quant8(&qi, entry, q_atom, entry[q_atom], is_unicode,
+                                    has_byte_shuffle);
                 if (qi.mode != RJIT_Q8_NONE && q_max > 0u && !is_tail && q_min < q_max) {
                     if (!rjit_bounded_simd_quant_enabled() ||
                         !rjit_is_auto_possessive8(entry, bc_len, qi.bm, is_unicode, q_exit))
@@ -3108,17 +3154,18 @@ static int rjit_analyze_zero_bt8(RJitZeroBtInfo *zbt, const uint8_t *entry, uint
                 pos = q_exit;
                 continue;
             }
-            if (rjit_match_lazy_quant_bc(entry, bc_len, pos, op, tgt, fall,
-                                         &q_atom, &q_exit, &q_min, &q_max)) {
+            if (rjit_match_lazy_quant_bc(entry, bc_len, pos, op, tgt, fall, &q_atom, &q_exit,
+                                         &q_min, &q_max)) {
                 RJitLazyQuantInfo8 li;
-                if (!rjit_analyze_lazy_quant8(&li, entry, bc_len, q_atom, entry[q_atom],
-                                              is_unicode, q_exit, has_byte_shuffle) ||
+                if (!rjit_analyze_lazy_quant8(&li, entry, bc_len, q_atom, entry[q_atom], is_unicode,
+                                              q_exit, has_byte_shuffle) ||
                     !li.disjoint_xt)
                     return 0;
                 pos = q_exit;
                 continue;
             }
-            if (rjit_match_auto_poss_opt8(entry, bc_len, pos, op, tgt, fall, is_unicode, &q_atom, &q_exit)) {
+            if (rjit_match_auto_poss_opt8(entry, bc_len, pos, op, tgt, fall, is_unicode, &q_atom,
+                                          &q_exit)) {
                 pos = q_exit;
                 continue;
             }
@@ -3171,12 +3218,12 @@ static int rjit_analyze_zero_bt8(RJitZeroBtInfo *zbt, const uint8_t *entry, uint
         tail_cand_mask = 0u;
 
     zbt->fuse_entry_mask = entry_cand_mask & single_write_mask & zbt->mandatory_mask;
-    zbt->fuse_tail_mask = tail_cand_mask & single_write_mask & zbt->mandatory_mask & ~zbt->fuse_entry_mask;
+    zbt->fuse_tail_mask =
+        tail_cand_mask & single_write_mask & zbt->mandatory_mask & ~zbt->fuse_entry_mask;
     zbt->opt_mask = zbt->written_mask & ~zbt->mandatory_mask;
     zbt->ok = 1;
     return 1;
 }
-
 
 static inline uint8_t rjit_compute_zbt_flags(const RJitZeroBtInfo *zbt, int cap_count)
 {
@@ -3219,9 +3266,12 @@ static int rjit_emit_test_bitmap8(RJitCompiler *rc, const uint64_t bm[4], int32_
     int cnt = 0, first = -1, last = -1, second = -1, contiguous = 1;
     for (int i = 0; i < 256; i++) {
         if (bm[i >> 6] & (1ULL << (i & 63))) {
-            if (first < 0) first = i;
-            else if (cnt == 1) second = i;
-            if (last >= 0 && i != last + 1) contiguous = 0;
+            if (first < 0)
+                first = i;
+            else if (cnt == 1)
+                second = i;
+            if (last >= 0 && i != last + 1)
+                contiguous = 0;
             last = i;
             cnt++;
         }
@@ -3389,8 +3439,8 @@ static void rjit_emit_nibble_step8(TJitBuf *c, const RJitQuantInfo8 *qi, int32_t
 }
 
 static int rjit_emit_greedy_quant8(RJitCompiler *rc, const uint8_t *entry, uint32_t bc_len,
-                                   uint32_t atom_pos, int lop, bool is_unicode,
-                                   uint32_t quant_min, uint32_t quant_max, uint32_t exit_pc)
+                                   uint32_t atom_pos, int lop, bool is_unicode, uint32_t quant_min,
+                                   uint32_t quant_max, uint32_t exit_pc)
 {
     TJitBuf *c = &rc->code;
     if (rc->pc_labels[exit_pc] < 0)
@@ -3400,7 +3450,8 @@ static int rjit_emit_greedy_quant8(RJitCompiler *rc, const uint8_t *entry, uint3
     if (rjit_simd_quant_enabled())
         is_tail = rjit_is_tail_match(entry, bc_len, exit_pc);
     else
-        is_tail = (exit_pc + 3u <= bc_len && entry[exit_pc] == REOP_save_end && entry[exit_pc + 2u] == REOP_match);
+        is_tail = (exit_pc + 3u <= bc_len && entry[exit_pc] == REOP_save_end &&
+                   entry[exit_pc + 2u] == REOP_match);
 
     RJitQuantInfo8 qi;
     rjit_analyze_quant8(&qi, entry, atom_pos, lop, is_unicode, rjit_cpu_has_byte_shuffle());
@@ -3746,16 +3797,15 @@ static int rjit_emit_greedy_quant8(RJitCompiler *rc, const uint8_t *entry, uint3
 }
 
 static int rjit_emit_lazy_quant8(RJitCompiler *rc, const uint8_t *entry, uint32_t bc_len,
-                                 uint32_t atom_pos, int lop, bool is_unicode,
-                                 uint32_t quant_min, uint32_t quant_max,
-                                 uint32_t exit_pc, int *out_handled)
+                                 uint32_t atom_pos, int lop, bool is_unicode, uint32_t quant_min,
+                                 uint32_t quant_max, uint32_t exit_pc, int *out_handled)
 {
     TJitBuf *c = &rc->code;
     *out_handled = 0;
 
     RJitLazyQuantInfo8 li;
-    if (!rjit_analyze_lazy_quant8(&li, entry, bc_len, atom_pos, lop, is_unicode,
-                                  exit_pc, rjit_cpu_has_byte_shuffle()))
+    if (!rjit_analyze_lazy_quant8(&li, entry, bc_len, atom_pos, lop, is_unicode, exit_pc,
+                                  rjit_cpu_has_byte_shuffle()))
         return 1;
 
     *out_handled = 1;
@@ -3763,8 +3813,8 @@ static int rjit_emit_lazy_quant8(RJitCompiler *rc, const uint8_t *entry, uint32_
         rc->pc_labels[exit_pc] = tb_new_label(c);
 
     if (quant_min > 0u) {
-        if (!rjit_emit_greedy_quant8(rc, entry, bc_len, atom_pos, lop, is_unicode,
-                                     quant_min, quant_min, exit_pc))
+        if (!rjit_emit_greedy_quant8(rc, entry, bc_len, atom_pos, lop, is_unicode, quant_min,
+                                     quant_min, exit_pc))
             return 0;
     }
 
@@ -4095,22 +4145,16 @@ static int rjit_emit_lazy_quant8(RJitCompiler *rc, const uint8_t *entry, uint32_
     return 1;
 }
 
-
-
 /* Emit packed 32/16/8-bit unrolled verification of anchor bytes `ai->ch[start_i .. end_i)` at `[base_reg + start_i]`.
  * Clobbers only RAX; preserves RCX, R8, R9, R10, R11, R13, R14. */
-static void rjit_emit_verify_anchor_span8(TJitBuf *c, const RJitAnchorInfo8 *ai,
-                                          int base_reg, uint32_t start_i, uint32_t end_i,
-                                          int32_t mismatch_lbl)
+static void rjit_emit_verify_anchor_span8(TJitBuf *c, const RJitAnchorInfo8 *ai, int base_reg,
+                                          uint32_t start_i, uint32_t end_i, int32_t mismatch_lbl)
 {
     uint32_t i = start_i;
     while (i + 4u <= end_i) {
-        uint32_t tgt32 = (uint32_t)ai->ch[i] |
-                         ((uint32_t)ai->ch[i + 1u] << 8) |
-                         ((uint32_t)ai->ch[i + 2u] << 16) |
-                         ((uint32_t)ai->ch[i + 3u] << 24);
-        uint32_t msk32 = (ai->fold20[i] ? 0x20u : 0u) |
-                         (ai->fold20[i + 1u] ? 0x2000u : 0u) |
+        uint32_t tgt32 = (uint32_t)ai->ch[i] | ((uint32_t)ai->ch[i + 1u] << 8) |
+                         ((uint32_t)ai->ch[i + 2u] << 16) | ((uint32_t)ai->ch[i + 3u] << 24);
+        uint32_t msk32 = (ai->fold20[i] ? 0x20u : 0u) | (ai->fold20[i + 1u] ? 0x2000u : 0u) |
                          (ai->fold20[i + 2u] ? 0x200000u : 0u) |
                          (ai->fold20[i + 3u] ? 0x20000000u : 0u);
         if (msk32 == 0u) {
@@ -4290,18 +4334,14 @@ static int rjit_emit_first_last_anchor8(RJitCompiler *rc, const RJitAnchorInfo8 
     return 1;
 }
 
-
-static void rjit_emit_verify_teddy_pat8(TJitBuf *c, const RJitTeddyPat8 *pat,
-                                        int base_reg, int32_t mismatch_lbl)
+static void rjit_emit_verify_teddy_pat8(TJitBuf *c, const RJitTeddyPat8 *pat, int base_reg,
+                                        int32_t mismatch_lbl)
 {
     uint32_t i = 0u, end_i = pat->len;
     while (i + 4u <= end_i) {
-        uint32_t tgt32 = (uint32_t)pat->ch[i] |
-                         ((uint32_t)pat->ch[i + 1u] << 8) |
-                         ((uint32_t)pat->ch[i + 2u] << 16) |
-                         ((uint32_t)pat->ch[i + 3u] << 24);
-        uint32_t msk32 = (pat->fold20[i] ? 0x20u : 0u) |
-                         (pat->fold20[i + 1u] ? 0x2000u : 0u) |
+        uint32_t tgt32 = (uint32_t)pat->ch[i] | ((uint32_t)pat->ch[i + 1u] << 8) |
+                         ((uint32_t)pat->ch[i + 2u] << 16) | ((uint32_t)pat->ch[i + 3u] << 24);
+        uint32_t msk32 = (pat->fold20[i] ? 0x20u : 0u) | (pat->fold20[i + 1u] ? 0x2000u : 0u) |
                          (pat->fold20[i + 2u] ? 0x200000u : 0u) |
                          (pat->fold20[i + 3u] ? 0x20000000u : 0u);
         if (msk32 == 0u) {
@@ -4334,9 +4374,8 @@ static void rjit_emit_verify_teddy_pat8(TJitBuf *c, const RJitTeddyPat8 *pat,
     }
 }
 
-static int rjit_emit_teddy8(RJitCompiler *rc, const RJitTeddyInfo8 *ti,
-                            const RJitStartInfo8 *si, int has_filter,
-                            int32_t search_scan_lbl)
+static int rjit_emit_teddy8(RJitCompiler *rc, const RJitTeddyInfo8 *ti, const RJitStartInfo8 *si,
+                            int has_filter, int32_t search_scan_lbl)
 {
     TJitBuf *c = &rc->code;
     uint64_t lbm0[4], lbm1[4];
@@ -4356,7 +4395,8 @@ static int rjit_emit_teddy8(RJitCompiler *rc, const RJitTeddyInfo8 *ti,
     const uint32_t min_l = ti->min_len;
     const uint32_t vec_span = ti->max_len - 1u;
     int32_t vec_loop = tb_new_label(c), vec_hit = tb_new_label(c);
-    int32_t scalar_tail = tb_new_label(c), scalar_loop = tb_new_label(c), scalar_next = tb_new_label(c);
+    int32_t scalar_tail = tb_new_label(c), scalar_loop = tb_new_label(c),
+            scalar_next = tb_new_label(c);
     int32_t verify_cand = tb_new_label(c), cand_mismatch = tb_new_label(c);
     int32_t teddy_matched = tb_new_label(c), teddy_done = tb_new_label(c);
 
@@ -4379,14 +4419,14 @@ static int rjit_emit_teddy8(RJitCompiler *rc, const RJitTeddyInfo8 *ti,
     x_jcc(c, X_CC_B, scalar_tail);
 
     x_lea(c, X_R9, X_R14, -(int32_t)(vec_span + 16u)); /* R9 = vec_limit */
-    x_movdqu_rm(c, 0, X_RDI, 0);  /* XMM0 = lut0_lo */
-    x_movdqu_rm(c, 1, X_RDI, 16); /* XMM1 = lut0_hi */
-    x_movdqu_rm(c, 2, X_RSI, 0);  /* XMM2 = lut1_lo */
-    x_movdqu_rm(c, 3, X_RSI, 16); /* XMM3 = lut1_hi */
+    x_movdqu_rm(c, 0, X_RDI, 0);                       /* XMM0 = lut0_lo */
+    x_movdqu_rm(c, 1, X_RDI, 16);                      /* XMM1 = lut0_hi */
+    x_movdqu_rm(c, 2, X_RSI, 0);                       /* XMM2 = lut1_lo */
+    x_movdqu_rm(c, 3, X_RSI, 16);                      /* XMM3 = lut1_hi */
     x_mov_ri32(c, X_RAX, 0x0F0F0F0F);
     x_movd_xr(c, 4, X_RAX);
-    x_pshufd(c, 4, 4, 0);         /* XMM4 = 16x 0x0F */
-    x_pxor(c, 5, 5);              /* XMM5 = 0 */
+    x_pshufd(c, 4, 4, 0); /* XMM4 = 16x 0x0F */
+    x_pxor(c, 5, 5);      /* XMM5 = 0 */
 
     /* 16B/cycle SSSE3 Teddy 8-Bucket Dual-Position Nibble Fingerprint Vector Loop */
     tb_bind(c, vec_loop);
@@ -4647,12 +4687,9 @@ static void rjit_emit_lit_diamond8_amd64(RJitCompiler *rc, const RJitLitDiamond8
         x_jcc(c, X_CC_A, next_lbl);
         uint32_t k = 0;
         while (k + 4u <= arm->len) {
-            uint32_t target = (uint32_t)arm->ch[k] |
-                              ((uint32_t)arm->ch[k + 1u] << 8) |
-                              ((uint32_t)arm->ch[k + 2u] << 16) |
-                              ((uint32_t)arm->ch[k + 3u] << 24);
-            uint32_t fmask = (arm->fold20[k] ? 0x20u : 0u) |
-                             (arm->fold20[k + 1u] ? 0x2000u : 0u) |
+            uint32_t target = (uint32_t)arm->ch[k] | ((uint32_t)arm->ch[k + 1u] << 8) |
+                              ((uint32_t)arm->ch[k + 2u] << 16) | ((uint32_t)arm->ch[k + 3u] << 24);
+            uint32_t fmask = (arm->fold20[k] ? 0x20u : 0u) | (arm->fold20[k + 1u] ? 0x2000u : 0u) |
                              (arm->fold20[k + 2u] ? 0x200000u : 0u) |
                              (arm->fold20[k + 3u] ? 0x20000000u : 0u);
             if (fmask == 0u) {
@@ -4689,9 +4726,9 @@ static void rjit_emit_lit_diamond8_amd64(RJitCompiler *rc, const RJitLitDiamond8
     }
 }
 
-static RJitEntryFn rjit_compile_8bit(const uint8_t *bc_buf, const uint8_t *entry,
-                                     uint32_t bc_len, int cap_count, bool is_unicode,
-                                     int is_search, const uint8_t *filter, const uint8_t *lookahead,
+static RJitEntryFn rjit_compile_8bit(const uint8_t *bc_buf, const uint8_t *entry, uint32_t bc_len,
+                                     int cap_count, bool is_unicode, int is_search,
+                                     const uint8_t *filter, const uint8_t *lookahead,
                                      uint8_t *out_zbt_flags)
 {
     if (out_zbt_flags)
@@ -4746,7 +4783,8 @@ static RJitEntryFn rjit_compile_8bit(const uint8_t *bc_buf, const uint8_t *entry
         if (op == REOP_split_goto_first || op == REOP_split_next_first ||
             op == REOP_split_guard_goto_first || op == REOP_split_guard_next_first ||
             op == REOP_loop_split_goto_first || op == REOP_loop_split_next_first ||
-            op == REOP_loop_check_adv_split_goto_first || op == REOP_loop_check_adv_split_next_first) {
+            op == REOP_loop_check_adv_split_goto_first ||
+            op == REOP_loop_check_adv_split_next_first) {
             uint32_t fall = pos + (uint32_t)sz;
             if (fall >= bc_len)
                 goto fail;
@@ -4765,7 +4803,8 @@ static RJitEntryFn rjit_compile_8bit(const uint8_t *bc_buf, const uint8_t *entry
     const int uses_r15 = (!rc.is_zero_bt || rc.zbt.uses_extra_reg1);
     const uint32_t npushes = 4u + (uses_rbp ? 1u : 0u) + (uses_r15 ? 1u : 0u);
     const uint32_t base_sub = ((npushes & 1u) != 0u) ? 80u : 72u;
-    const uint32_t frame_sub = base_sub + (rc.is_zero_bt ? (((rc.zbt.stack_stage_cnt + 1u) & ~1u) * 8u) : 0u);
+    const uint32_t frame_sub =
+        base_sub + (rc.is_zero_bt ? (((rc.zbt.stack_stage_cnt + 1u) & ~1u) * 8u) : 0u);
 
     TJitBuf *c = &rc.code;
     rc.ret_lbl = tb_new_label(c);
@@ -4817,16 +4856,19 @@ static RJitEntryFn rjit_compile_8bit(const uint8_t *bc_buf, const uint8_t *entry
         rjit_extract_start_info8(&si, entry, bc_len, filter, is_unicode);
         rjit_extract_anchor8(&ai, entry, bc_len, is_unicode);
         rjit_extract_teddy8(&ti, entry, bc_len, is_unicode, rjit_cpu_has_byte_shuffle());
-        const int use_teddy = ti.ok && (!ai.ok || (ai.min_off < ai.max_off && ti.min_len >= ai.len));
+        const int use_teddy =
+            ti.ok && (!ai.ok || (ai.min_off < ai.max_off && ti.min_len >= ai.len));
         const int use_anchor = (ai.ok && !use_teddy) || use_teddy;
         search_mandatory = si.mandatory;
         int is_win_la = (lookahead != NULL && (lookahead[1] & RE_SEARCH_LOOKAHEAD_WINDOW) != 0);
         uint32_t la_cnt_h = (!is_win_la && lookahead) ? RE_SEARCH_LOOKAHEAD_COUNT(lookahead) : 0u;
-        uint32_t la_step_h = (!is_win_la && lookahead) ? (uint32_t)(lookahead[3] - lookahead[2] + 1u) : 0u;
+        uint32_t la_step_h =
+            (!is_win_la && lookahead) ? (uint32_t)(lookahead[3] - lookahead[2] + 1u) : 0u;
         int simd_ready = search_mandatory &&
                          (si.cnt == 0 || si.single_ch >= 0 || si.pair_ci_ch >= 0 ||
                           si.simd_range_cnt > 0 || (si.nibble_ok && rjit_cpu_has_byte_shuffle()));
-        int use_simd_over_la = (!use_anchor && !is_win_la && lookahead != NULL && simd_ready && la_step_h <= 4u);
+        int use_simd_over_la =
+            (!use_anchor && !is_win_la && lookahead != NULL && simd_ready && la_step_h <= 4u);
         int has_lookahead = (!use_anchor && lookahead != NULL && !use_simd_over_la);
         tb_bind(c, search_scan_lbl);
         if (use_teddy) {
@@ -4857,7 +4899,8 @@ static RJitEntryFn rjit_compile_8bit(const uint8_t *bc_buf, const uint8_t *entry
             /* Union hit at cptr[to]: verify all positions 0..count-1 inline! */
             for (uint32_t pi = 0; pi < count; pi++) {
                 uint64_t pbm[4];
-                rjit_expand_search_map8(pbm, lookahead + RE_SEARCH_LOOKAHEAD_BASE + pi * RE_SEARCH_LOOKAHEAD_MAP_BYTES);
+                rjit_expand_search_map8(pbm, lookahead + RE_SEARCH_LOOKAHEAD_BASE +
+                                                 pi * RE_SEARCH_LOOKAHEAD_MAP_BYTES);
                 x_movzx8_rm(c, X_RAX, X_R13, (int32_t)pi);
                 if (!rjit_emit_test_bitmap8(&rc, pbm, la_adv1))
                     goto fail;
@@ -4972,8 +5015,8 @@ static RJitEntryFn rjit_compile_8bit(const uint8_t *bc_buf, const uint8_t *entry
              *   PSUBUSB(c -_u8 lo, hi - lo) == 0  <=>  lo <=_u8 c <=_u8 hi! */
             int32_t vec_loop = tb_new_label(c), scalar_tail = tb_new_label(c);
             int32_t vec_hit = tb_new_label(c), scan_hit = tb_new_label(c);
-            const int need_fold = (si.simd_fold20[0] != 0) ||
-                                  (si.simd_range_cnt == 2 && si.simd_fold20[1] != 0);
+            const int need_fold =
+                (si.simd_fold20[0] != 0) || (si.simd_range_cnt == 2 && si.simd_fold20[1] != 0);
             x_lea(c, X_RAX, X_R13, 16);
             x_cmp64_rr(c, X_RAX, X_R14);
             x_jcc(c, X_CC_A, scalar_tail);
@@ -5045,7 +5088,8 @@ static RJitEntryFn rjit_compile_8bit(const uint8_t *bc_buf, const uint8_t *entry
             x_bsf32_rr(c, X_RAX, X_RAX);
             x_add64_rr(c, X_R13, X_RAX);
             tb_bind(c, scan_hit);
-        } else if (!use_anchor && !has_lookahead && search_mandatory && si.nibble_ok && rjit_cpu_has_byte_shuffle()) {
+        } else if (!use_anchor && !has_lookahead && search_mandatory && si.nibble_ok &&
+                   rjit_cpu_has_byte_shuffle()) {
             /* Gear 4: Inline SSSE3 8-Bucket 8-bit Nibble Bitmask Vector Scanner (16 chars / 16B per cycle):
              *   M = PSHUFB(lut_lo, V & 0x0F) & PSHUFB(lut_hi, (V >> 4) & 0x0F)
              *   PCMPEQB(M, 0) + PMOVMSKB -> 0xFFFF on all-miss; XOR 0xFFFF + BSF -> exact 1B lane offset! */
@@ -5066,8 +5110,8 @@ static RJitEntryFn rjit_compile_8bit(const uint8_t *bc_buf, const uint8_t *entry
             x_movdqu_rm(c, 1, X_R10, 16); /* XMM1 = lut_hi */
             x_mov_ri32(c, X_RAX, 0x0F0F0F0F);
             x_movd_xr(c, 2, X_RAX);
-            x_pshufd(c, 2, 2, 0);         /* XMM2 = 16x 0x0F */
-            x_pxor(c, 3, 3);              /* XMM3 = 0 */
+            x_pshufd(c, 2, 2, 0); /* XMM2 = 16x 0x0F */
+            x_pxor(c, 3, 3);      /* XMM3 = 0 */
 
             tb_bind(c, vec_loop);
             x_movdqu_rm(c, 4, X_R13, 0);
@@ -5165,7 +5209,8 @@ static RJitEntryFn rjit_compile_8bit(const uint8_t *bc_buf, const uint8_t *entry
             x_jcc(c, X_CC_A, rc.ret_0_lbl);
             for (uint32_t pi = 1u; pi < la_cnt_h; pi++) {
                 uint64_t pbm[4];
-                rjit_expand_search_map8(pbm, lookahead + RE_SEARCH_LOOKAHEAD_BASE + pi * RE_SEARCH_LOOKAHEAD_MAP_BYTES);
+                rjit_expand_search_map8(pbm, lookahead + RE_SEARCH_LOOKAHEAD_BASE +
+                                                 pi * RE_SEARCH_LOOKAHEAD_MAP_BYTES);
                 x_movzx8_rm(c, X_RAX, X_R13, (int32_t)pi);
                 if (!rjit_emit_test_bitmap8(&rc, pbm, la_miss))
                     goto fail;
@@ -5207,9 +5252,11 @@ static RJitEntryFn rjit_compile_8bit(const uint8_t *bc_buf, const uint8_t *entry
             lit[0] = (uint8_t)ch0;
             uint32_t lit_len = 1;
             uint32_t scan = pos + 3;
-            while (lit_len < 4 && scan + 3 <= bc_len && !rc.is_target[scan] && entry[scan] == REOP_char) {
+            while (lit_len < 4 && scan + 3 <= bc_len && !rc.is_target[scan] &&
+                   entry[scan] == REOP_char) {
                 uint32_t chn = get_u16(entry + scan + 1);
-                if (chn >= 256) break;
+                if (chn >= 256)
+                    break;
                 lit[lit_len++] = (uint8_t)chn;
                 scan += 3;
             }
@@ -5267,7 +5314,8 @@ static RJitEntryFn rjit_compile_8bit(const uint8_t *bc_buf, const uint8_t *entry
                 x_jcc(c, X_CC_A, rc.no_match_lbl);
                 for (uint32_t pi = 0; pi < count; pi++) {
                     uint64_t pbm[4];
-                    rjit_expand_search_map8(pbm, slm + RE_SEARCH_LOOKAHEAD_BASE + pi * RE_SEARCH_LOOKAHEAD_MAP_BYTES);
+                    rjit_expand_search_map8(pbm, slm + RE_SEARCH_LOOKAHEAD_BASE +
+                                                     pi * RE_SEARCH_LOOKAHEAD_MAP_BYTES);
                     x_movzx8_rm(c, X_RAX, X_R13, (int32_t)pi);
                     if (!rjit_emit_test_bitmap8(&rc, pbm, rc.no_match_lbl))
                         goto fail;
@@ -5371,9 +5419,11 @@ static RJitEntryFn rjit_compile_8bit(const uint8_t *bc_buf, const uint8_t *entry
             if (rc.word_bm_lbl < 0) {
                 uint64_t wbm[4] = {0, 0, 0, 0};
                 for (uint32_t ch = 0; ch < 256; ch++)
-                    if (lre_is_word_byte(ch)) wbm[ch >> 6] |= (1ULL << (ch & 63));
+                    if (lre_is_word_byte(ch))
+                        wbm[ch >> 6] |= (1ULL << (ch & 63));
                 rc.word_bm_lbl = rjit_intern_bitmap(&rc, wbm);
-                if (rc.word_bm_lbl < 0) goto fail;
+                if (rc.word_bm_lbl < 0)
+                    goto fail;
             }
             int32_t prev_done = tb_new_label(c), cur_done = tb_new_label(c);
             /* R8d = v1 (prev is word) */
@@ -5420,27 +5470,27 @@ static RJitEntryFn rjit_compile_8bit(const uint8_t *bc_buf, const uint8_t *entry
             uint32_t fall = pos + (uint32_t)sz;
             /* 16B/Cycle SIMD Single-Atom Greedy Quantifier (X+, X*, and X{0,n}) */
             uint32_t q_atom_pc = 0, q_exit_pc = 0, q_min = 0, q_max = 0;
-            if (rjit_match_greedy_quant_bc(entry, bc_len, pos, op, tgt, fall,
-                                           &q_atom_pc, &q_exit_pc, &q_min, &q_max)) {
-                if (!rjit_emit_greedy_quant8(&rc, entry, bc_len, q_atom_pc,
-                                             entry[q_atom_pc], is_unicode, q_min, q_max, q_exit_pc))
+            if (rjit_match_greedy_quant_bc(entry, bc_len, pos, op, tgt, fall, &q_atom_pc,
+                                           &q_exit_pc, &q_min, &q_max)) {
+                if (!rjit_emit_greedy_quant8(&rc, entry, bc_len, q_atom_pc, entry[q_atom_pc],
+                                             is_unicode, q_min, q_max, q_exit_pc))
                     goto fail;
                 pos = q_exit_pc;
                 continue;
             }
-            if (rjit_match_lazy_quant_bc(entry, bc_len, pos, op, tgt, fall,
-                                         &q_atom_pc, &q_exit_pc, &q_min, &q_max)) {
+            if (rjit_match_lazy_quant_bc(entry, bc_len, pos, op, tgt, fall, &q_atom_pc, &q_exit_pc,
+                                         &q_min, &q_max)) {
                 int lq_handled = 0;
-                if (!rjit_emit_lazy_quant8(&rc, entry, bc_len, q_atom_pc,
-                                           entry[q_atom_pc], is_unicode, q_min, q_max,
-                                           q_exit_pc, &lq_handled))
+                if (!rjit_emit_lazy_quant8(&rc, entry, bc_len, q_atom_pc, entry[q_atom_pc],
+                                           is_unicode, q_min, q_max, q_exit_pc, &lq_handled))
                     goto fail;
                 if (lq_handled) {
                     pos = q_exit_pc;
                     continue;
                 }
             }
-            if (rjit_match_auto_poss_opt8(entry, bc_len, pos, op, tgt, fall, is_unicode, &q_atom_pc, &q_exit_pc)) {
+            if (rjit_match_auto_poss_opt8(entry, bc_len, pos, op, tgt, fall, is_unicode, &q_atom_pc,
+                                          &q_exit_pc)) {
                 int32_t skip_opt = tb_new_label(c);
                 x_cmp64_rr(c, X_R13, X_R14);
                 x_jcc(c, X_CC_AE, skip_opt);
@@ -5487,7 +5537,8 @@ static RJitEntryFn rjit_compile_8bit(const uint8_t *bc_buf, const uint8_t *entry
                     }
                 }
             }
-            int32_t retry_lbl = (op == REOP_split_goto_first) ? rc.pc_labels[fall] : rc.pc_labels[tgt];
+            int32_t retry_lbl =
+                (op == REOP_split_goto_first) ? rc.pc_labels[fall] : rc.pc_labels[tgt];
             rjit_emit_push_split(&rc, retry_lbl);
             if (op == REOP_split_goto_first)
                 x_jmp(c, rc.pc_labels[tgt]);
@@ -5499,27 +5550,27 @@ static RJitEntryFn rjit_compile_8bit(const uint8_t *bc_buf, const uint8_t *entry
             int32_t tgt = rjit_branch_target(entry, pos, op);
             uint32_t fall = pos + (uint32_t)sz;
             uint32_t q_atom_pc = 0, q_exit_pc = 0, q_min = 0, q_max = 0;
-            if (rjit_match_greedy_quant_bc(entry, bc_len, pos, op, tgt, fall,
-                                           &q_atom_pc, &q_exit_pc, &q_min, &q_max)) {
-                if (!rjit_emit_greedy_quant8(&rc, entry, bc_len, q_atom_pc,
-                                             entry[q_atom_pc], is_unicode, q_min, q_max, q_exit_pc))
+            if (rjit_match_greedy_quant_bc(entry, bc_len, pos, op, tgt, fall, &q_atom_pc,
+                                           &q_exit_pc, &q_min, &q_max)) {
+                if (!rjit_emit_greedy_quant8(&rc, entry, bc_len, q_atom_pc, entry[q_atom_pc],
+                                             is_unicode, q_min, q_max, q_exit_pc))
                     goto fail;
                 pos = q_exit_pc;
                 continue;
             }
-            if (rjit_match_lazy_quant_bc(entry, bc_len, pos, op, tgt, fall,
-                                         &q_atom_pc, &q_exit_pc, &q_min, &q_max)) {
+            if (rjit_match_lazy_quant_bc(entry, bc_len, pos, op, tgt, fall, &q_atom_pc, &q_exit_pc,
+                                         &q_min, &q_max)) {
                 int lq_handled = 0;
-                if (!rjit_emit_lazy_quant8(&rc, entry, bc_len, q_atom_pc,
-                                           entry[q_atom_pc], is_unicode, q_min, q_max,
-                                           q_exit_pc, &lq_handled))
+                if (!rjit_emit_lazy_quant8(&rc, entry, bc_len, q_atom_pc, entry[q_atom_pc],
+                                           is_unicode, q_min, q_max, q_exit_pc, &lq_handled))
                     goto fail;
                 if (lq_handled) {
                     pos = q_exit_pc;
                     continue;
                 }
             }
-            if (rjit_match_auto_poss_opt8(entry, bc_len, pos, op, tgt, fall, is_unicode, &q_atom_pc, &q_exit_pc)) {
+            if (rjit_match_auto_poss_opt8(entry, bc_len, pos, op, tgt, fall, is_unicode, &q_atom_pc,
+                                          &q_exit_pc)) {
                 int32_t skip_opt = tb_new_label(c);
                 x_cmp64_rr(c, X_R13, X_R14);
                 x_jcc(c, X_CC_AE, skip_opt);
@@ -5600,18 +5651,19 @@ static RJitEntryFn rjit_compile_8bit(const uint8_t *bc_buf, const uint8_t *entry
 
         case REOP_set_i32: {
             uint32_t q_atom_pc = 0, q_exit_pc = 0, q_min = 0, q_max = 0;
-            if (rjit_match_bounded_set_bc(entry, bc_len, pos, &q_atom_pc, &q_exit_pc, &q_min, &q_max)) {
-                if (!rjit_emit_greedy_quant8(&rc, entry, bc_len, q_atom_pc,
-                                             entry[q_atom_pc], is_unicode, q_min, q_max, q_exit_pc))
+            if (rjit_match_bounded_set_bc(entry, bc_len, pos, &q_atom_pc, &q_exit_pc, &q_min,
+                                          &q_max)) {
+                if (!rjit_emit_greedy_quant8(&rc, entry, bc_len, q_atom_pc, entry[q_atom_pc],
+                                             is_unicode, q_min, q_max, q_exit_pc))
                     goto fail;
                 pos = q_exit_pc;
                 continue;
             }
-            if (rjit_match_lazy_set_bc(entry, bc_len, pos, &q_atom_pc, &q_exit_pc, &q_min, &q_max)) {
+            if (rjit_match_lazy_set_bc(entry, bc_len, pos, &q_atom_pc, &q_exit_pc, &q_min,
+                                       &q_max)) {
                 int lq_handled = 0;
-                if (!rjit_emit_lazy_quant8(&rc, entry, bc_len, q_atom_pc,
-                                           entry[q_atom_pc], is_unicode, q_min, q_max,
-                                           q_exit_pc, &lq_handled))
+                if (!rjit_emit_lazy_quant8(&rc, entry, bc_len, q_atom_pc, entry[q_atom_pc],
+                                           is_unicode, q_min, q_max, q_exit_pc, &lq_handled))
                     goto fail;
                 if (lq_handled) {
                     pos = q_exit_pc;
@@ -5656,8 +5708,10 @@ static RJitEntryFn rjit_compile_8bit(const uint8_t *bc_buf, const uint8_t *entry
             uint32_t limit = get_u32(entry + pos + 2);
             int32_t tgt = rjit_branch_target(entry, pos, op);
             uint32_t fall = pos + (uint32_t)sz;
-            int is_chk = (op == REOP_loop_check_adv_split_goto_first || op == REOP_loop_check_adv_split_next_first);
-            int is_next = (op == REOP_loop_split_next_first || op == REOP_loop_check_adv_split_next_first);
+            int is_chk = (op == REOP_loop_check_adv_split_goto_first ||
+                          op == REOP_loop_check_adv_split_next_first);
+            int is_next =
+                (op == REOP_loop_split_next_first || op == REOP_loop_check_adv_split_next_first);
             int32_t le_limit = tb_new_label(c), done_lbl = tb_new_label(c);
             x_mov_rm(c, X_R8, X_R12, (int32_t)(idx * 8));
             x_sub64_ri(c, X_R8, 1);
@@ -5708,7 +5762,8 @@ static RJitEntryFn rjit_compile_8bit(const uint8_t *bc_buf, const uint8_t *entry
                 break;
             }
             int32_t tgt = rjit_branch_target(entry, pos, op);
-            uint64_t type = (op == REOP_lookahead) ? RE_EXEC_STATE_LOOKAHEAD : RE_EXEC_STATE_NEGATIVE_LOOKAHEAD;
+            uint64_t type =
+                (op == REOP_lookahead) ? RE_EXEC_STATE_LOOKAHEAD : RE_EXEC_STATE_NEGATIVE_LOOKAHEAD;
             rjit_emit_check_stack(&rc, 3);
             x_lea_rip_label(c, X_RAX, rc.pc_labels[tgt]);
             x_mov_mr(c, X_R15, 0, X_RAX);
@@ -5870,66 +5925,17 @@ static RJitEntryFn rjit_compile_8bit(const uint8_t *bc_buf, const uint8_t *entry
     x_jmp_reg(c, X_RCX);
 
     if (!rc.is_zero_bt) {
-    /* Shared Stack Realloc Cold Stub (input: RSI = need_elems, RCX = resume native target) */
-    tb_bind(c, rc.grow_stack_lbl);
-    x_mov_mr(c, X_RSP, 24, X_RCX);
-    x_mov_mr(c, X_RSP, 0, X_R15);  /* temp slot for &sp */
-    x_mov_mr(c, X_RSP, 8, X_RBP);  /* temp slot for &bp */
-    x_mov_rr(c, X_RCX, X_RSI);     /* arg4: need_elems */
-    x_mov_rr(c, X_RDI, X_RBX);     /* arg1: s */
-    x_lea(c, X_RSI, X_RSP, 0);     /* arg2: &sp */
-    x_lea(c, X_RDX, X_RSP, 8);     /* arg3: &bp */
-    x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)rjit_grow_stack);
-    x_call_reg(c, X_RAX);
-    x_test32_rr(c, X_RAX, X_RAX);
-    x_jcc(c, X_CC_NE, rc.ret_lbl);
-    x_mov_rm(c, X_R15, X_RSP, 0);
-    x_mov_rm(c, X_RBP, X_RSP, 8);
-    x_mov_rm(c, X_RAX, X_RBX, offsetof(REExecContext, stack_buf));
-    x_mov_mr(c, X_RSP, 0, X_RAX);
-    x_mov_rm(c, X_RDX, X_RBX, offsetof(REExecContext, stack_size));
-    x_shl64_ri(c, X_RDX, 3);
-    x_add64_rr(c, X_RDX, X_RAX);
-    x_mov_mr(c, X_RSP, 8, X_RDX);
-    x_mov_rm(c, X_RCX, X_RSP, 24);
-    x_jmp_reg(c, X_RCX);
-
-    /* Shared SAVE_CAPTURE_CHECK Subroutine (R9d = idx, R8 = new_val, RCX = resume target) */
-    tb_bind(c, rc.save_cap_check_lbl);
-    {
-        int32_t scan_loop = tb_new_label(c), do_push = tb_new_label(c), write_val = tb_new_label(c);
-        int32_t push_ok = tb_new_label(c);
-        x_mov_rr(c, X_R10, X_R15); /* sp1 = sp */
-        tb_bind(c, scan_loop);
-        x_cmp64_rr(c, X_R10, X_RBP);
-        x_jcc(c, X_CC_BE, do_push);
-        x_sub64_ri(c, X_R10, 16);
-        x_mov32_rm(c, X_RAX, X_R10, 0);
-        x_cmp32_rr(c, X_RAX, X_R9);
-        x_jcc(c, X_CC_E, write_val);
-        x_jmp(c, scan_loop);
-
-        tb_bind(c, do_push);
-        x_lea(c, X_RAX, X_R15, 16);
-        x_cmp64_rm(c, X_RAX, X_RSP, 8);
-        x_jcc(c, X_CC_BE, push_ok);
-        /* Need grow_stack: preserve R8, R9, RCX across grow_stack */
-        x_mov_mr(c, X_RSP, 32, X_RCX);
-        x_mov_rr(c, X_R11, X_R8);
-        x_mov_rr(c, X_R10, X_R9);
-        x_mov_mr(c, X_RSP, 0, X_R15);
-        x_mov_mr(c, X_RSP, 8, X_RBP);
-        x_mov_rr(c, X_RDI, X_RBX);
-        x_lea(c, X_RSI, X_RSP, 0);
-        x_lea(c, X_RDX, X_RSP, 8);
-        x_mov_ri32(c, X_RCX, 2);
-        /* Save R8/R9 on C stack across call */
-        x_push(c, X_R8);
-        x_push(c, X_R9);
+        /* Shared Stack Realloc Cold Stub (input: RSI = need_elems, RCX = resume native target) */
+        tb_bind(c, rc.grow_stack_lbl);
+        x_mov_mr(c, X_RSP, 24, X_RCX);
+        x_mov_mr(c, X_RSP, 0, X_R15); /* temp slot for &sp */
+        x_mov_mr(c, X_RSP, 8, X_RBP); /* temp slot for &bp */
+        x_mov_rr(c, X_RCX, X_RSI);    /* arg4: need_elems */
+        x_mov_rr(c, X_RDI, X_RBX);    /* arg1: s */
+        x_lea(c, X_RSI, X_RSP, 0);    /* arg2: &sp */
+        x_lea(c, X_RDX, X_RSP, 8);    /* arg3: &bp */
         x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)rjit_grow_stack);
         x_call_reg(c, X_RAX);
-        x_pop(c, X_R9);
-        x_pop(c, X_R8);
         x_test32_rr(c, X_RAX, X_RAX);
         x_jcc(c, X_CC_NE, rc.ret_lbl);
         x_mov_rm(c, X_R15, X_RSP, 0);
@@ -5940,24 +5946,74 @@ static RJitEntryFn rjit_compile_8bit(const uint8_t *bc_buf, const uint8_t *entry
         x_shl64_ri(c, X_RDX, 3);
         x_add64_rr(c, X_RDX, X_RAX);
         x_mov_mr(c, X_RSP, 8, X_RDX);
-        x_mov_rm(c, X_RCX, X_RSP, 32);
-
-        tb_bind(c, push_ok);
-        x_mov32_rr(c, X_RAX, X_R9);
-        x_mov_mr(c, X_R15, 0, X_RAX);
-        x_shl64_ri(c, X_RAX, 3);
-        x_add64_rr(c, X_RAX, X_R12);
-        x_mov_rm(c, X_RDX, X_RAX, 0);
-        x_mov_mr(c, X_R15, 8, X_RDX);
-        x_add64_ri(c, X_R15, 16);
-
-        tb_bind(c, write_val);
-        x_mov32_rr(c, X_RAX, X_R9);
-        x_shl64_ri(c, X_RAX, 3);
-        x_add64_rr(c, X_RAX, X_R12);
-        x_mov_mr(c, X_RAX, 0, X_R8);
+        x_mov_rm(c, X_RCX, X_RSP, 24);
         x_jmp_reg(c, X_RCX);
-    }
+
+        /* Shared SAVE_CAPTURE_CHECK Subroutine (R9d = idx, R8 = new_val, RCX = resume target) */
+        tb_bind(c, rc.save_cap_check_lbl);
+        {
+            int32_t scan_loop = tb_new_label(c), do_push = tb_new_label(c),
+                    write_val = tb_new_label(c);
+            int32_t push_ok = tb_new_label(c);
+            x_mov_rr(c, X_R10, X_R15); /* sp1 = sp */
+            tb_bind(c, scan_loop);
+            x_cmp64_rr(c, X_R10, X_RBP);
+            x_jcc(c, X_CC_BE, do_push);
+            x_sub64_ri(c, X_R10, 16);
+            x_mov32_rm(c, X_RAX, X_R10, 0);
+            x_cmp32_rr(c, X_RAX, X_R9);
+            x_jcc(c, X_CC_E, write_val);
+            x_jmp(c, scan_loop);
+
+            tb_bind(c, do_push);
+            x_lea(c, X_RAX, X_R15, 16);
+            x_cmp64_rm(c, X_RAX, X_RSP, 8);
+            x_jcc(c, X_CC_BE, push_ok);
+            /* Need grow_stack: preserve R8, R9, RCX across grow_stack */
+            x_mov_mr(c, X_RSP, 32, X_RCX);
+            x_mov_rr(c, X_R11, X_R8);
+            x_mov_rr(c, X_R10, X_R9);
+            x_mov_mr(c, X_RSP, 0, X_R15);
+            x_mov_mr(c, X_RSP, 8, X_RBP);
+            x_mov_rr(c, X_RDI, X_RBX);
+            x_lea(c, X_RSI, X_RSP, 0);
+            x_lea(c, X_RDX, X_RSP, 8);
+            x_mov_ri32(c, X_RCX, 2);
+            /* Save R8/R9 on C stack across call */
+            x_push(c, X_R8);
+            x_push(c, X_R9);
+            x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)rjit_grow_stack);
+            x_call_reg(c, X_RAX);
+            x_pop(c, X_R9);
+            x_pop(c, X_R8);
+            x_test32_rr(c, X_RAX, X_RAX);
+            x_jcc(c, X_CC_NE, rc.ret_lbl);
+            x_mov_rm(c, X_R15, X_RSP, 0);
+            x_mov_rm(c, X_RBP, X_RSP, 8);
+            x_mov_rm(c, X_RAX, X_RBX, offsetof(REExecContext, stack_buf));
+            x_mov_mr(c, X_RSP, 0, X_RAX);
+            x_mov_rm(c, X_RDX, X_RBX, offsetof(REExecContext, stack_size));
+            x_shl64_ri(c, X_RDX, 3);
+            x_add64_rr(c, X_RDX, X_RAX);
+            x_mov_mr(c, X_RSP, 8, X_RDX);
+            x_mov_rm(c, X_RCX, X_RSP, 32);
+
+            tb_bind(c, push_ok);
+            x_mov32_rr(c, X_RAX, X_R9);
+            x_mov_mr(c, X_R15, 0, X_RAX);
+            x_shl64_ri(c, X_RAX, 3);
+            x_add64_rr(c, X_RAX, X_R12);
+            x_mov_rm(c, X_RDX, X_RAX, 0);
+            x_mov_mr(c, X_R15, 8, X_RDX);
+            x_add64_ri(c, X_R15, 16);
+
+            tb_bind(c, write_val);
+            x_mov32_rr(c, X_RAX, X_R9);
+            x_shl64_ri(c, X_RAX, 3);
+            x_add64_rr(c, X_RAX, X_R12);
+            x_mov_mr(c, X_RAX, 0, X_R8);
+            x_jmp_reg(c, X_RCX);
+        }
     } /* !rc.is_zero_bt */
 
     /* Return 0 & Epilogue */
@@ -6027,9 +6083,9 @@ static inline void rjit_compute_bc_sigs(const uint8_t *bc_buf, uint64_t *psig0, 
 static inline uint32_t rjit_slot_for_bc(const uint8_t *bc_buf, uint8_t cbuf_type)
 {
     return (uint32_t)((((uintptr_t)bc_buf >> 4) ^ ((uintptr_t)bc_buf >> 16) ^
-                       ((uint32_t)cbuf_type * 0x5bd1u)) & RJIT_CACHE_MASK);
+                       ((uint32_t)cbuf_type * 0x5bd1u)) &
+                      RJIT_CACHE_MASK);
 }
-
 
 /* AJ-5 v2: Sound 256-bit 8-bit start-byte bitmap proof for sticky/anchored regexes (is_search == 0).
  * Supports large Unicode property regexes (up to 64 KB bytecode, e.g. \p{ID_Start}\p{ID_Continue}*).
@@ -6116,7 +6172,8 @@ static int rjit_compute_start_bm8(const uint8_t *code, uint32_t code_len, uint64
                 const uint8_t *rp = code + pc + 3;
                 for (uint32_t i = 0; i < n; i++) {
                     uint32_t low = (stride == 4u) ? get_u16(rp + 4u * i) : get_u32(rp + 8u * i);
-                    uint32_t high = (stride == 4u) ? get_u16(rp + 4u * i + 2u) : get_u32(rp + 8u * i + 4u);
+                    uint32_t high =
+                        (stride == 4u) ? get_u16(rp + 4u * i + 2u) : get_u32(rp + 8u * i + 4u);
                     if (low > 255u)
                         break;
                     if (high > 255u)
@@ -6127,8 +6184,8 @@ static int rjit_compute_start_bm8(const uint8_t *code, uint32_t code_len, uint64
                 break;
             }
             case REOP_space:
-                bm[0] |= (1ULL << 0x09) | (1ULL << 0x0a) | (1ULL << 0x0b) |
-                         (1ULL << 0x0c) | (1ULL << 0x0d) | (1ULL << 0x20);
+                bm[0] |= (1ULL << 0x09) | (1ULL << 0x0a) | (1ULL << 0x0b) | (1ULL << 0x0c) |
+                         (1ULL << 0x0d) | (1ULL << 0x20);
                 bm[2] |= (1ULL << (0xa0 - 128));
                 break;
             case REOP_dot:
@@ -6145,7 +6202,6 @@ static int rjit_compute_start_bm8(const uint8_t *code, uint32_t code_len, uint64
     }
     return 1;
 }
-
 
 extern uint64_t lre_rjit_bc_free_gen(void);
 extern uint64_t lre_rjit_bc_addr_gen(const uint8_t *bc_buf);
@@ -6167,8 +6223,7 @@ int lre_rjit_entry_still_valid(const void *entry_obj, const uint8_t *bc_buf)
         return 0;
     const RJitCacheEntry *e = (const RJitCacheEntry *)entry_obj;
     return (__atomic_load_n(&e->state, __ATOMIC_ACQUIRE) == 2u &&
-            __atomic_load_n(&e->bc_buf, __ATOMIC_RELAXED) == bc_buf &&
-            e->fn != NULL);
+            __atomic_load_n(&e->bc_buf, __ATOMIC_RELAXED) == bc_buf && e->fn != NULL);
 }
 
 void lre_rjit_invalidate(const uint8_t *bc_buf)
@@ -6196,11 +6251,13 @@ void lre_rjit_invalidate(const uint8_t *bc_buf)
 }
 
 static inline void rjit_compute_full_sig(const uint8_t *bc_buf, uint32_t total_len,
-                                         uint32_t entry_off, int32_t lookahead_off, int32_t filter_off,
-                                         uint16_t flags, uint8_t cap_cnt, uint8_t srch, uint8_t cbuf_type,
-                                         uint64_t *ph0, uint64_t *ph1)
+                                         uint32_t entry_off, int32_t lookahead_off,
+                                         int32_t filter_off, uint16_t flags, uint8_t cap_cnt,
+                                         uint8_t srch, uint8_t cbuf_type, uint64_t *ph0,
+                                         uint64_t *ph1)
 {
-    uint64_t h0 = 0x9e3779b97f4a7c15ULL ^ ((uint64_t)total_len << 32) ^ entry_off ^ ((uint64_t)cbuf_type << 56);
+    uint64_t h0 = 0x9e3779b97f4a7c15ULL ^ ((uint64_t)total_len << 32) ^ entry_off ^
+                  ((uint64_t)cbuf_type << 56);
     uint64_t h1 = 0xbf58476d1ce4e5b9ULL ^ ((uint64_t)(uint32_t)lookahead_off << 32) ^
                   (uint32_t)filter_off ^ ((uint64_t)flags << 16) ^ ((uint64_t)cap_cnt << 8) ^
                   ((uint64_t)cbuf_type << 2) ^ srch;
@@ -6223,12 +6280,12 @@ static inline void rjit_compute_full_sig(const uint8_t *bc_buf, uint32_t total_l
     *ph1 = h1;
 }
 
-static inline RJitSigEntry *rjit_find_sig_entry(RJitGlobal *rg, const uint8_t *bc_buf, uint32_t total_len,
-                                                uint32_t body_len, uint32_t entry_off,
-                                                int32_t lookahead_off, int32_t filter_off,
-                                                uint16_t flags, uint8_t cap_cnt, uint8_t srch,
-                                                uint8_t cbuf_type, uint64_t fh0, uint64_t fh1,
-                                                RJitSigEntry **out_victim)
+static inline RJitSigEntry *rjit_find_sig_entry(RJitGlobal *rg, const uint8_t *bc_buf,
+                                                uint32_t total_len, uint32_t body_len,
+                                                uint32_t entry_off, int32_t lookahead_off,
+                                                int32_t filter_off, uint16_t flags, uint8_t cap_cnt,
+                                                uint8_t srch, uint8_t cbuf_type, uint64_t fh0,
+                                                uint64_t fh1, RJitSigEntry **out_victim)
 {
     uint32_t sbase = (uint32_t)((fh0 ^ (fh1 >> 17)) & RJIT_SIG_CACHE_MASK);
     RJitSigEntry *sv = &rg->sig_cache[sbase];
@@ -6237,10 +6294,9 @@ static inline RJitSigEntry *rjit_find_sig_entry(RJitGlobal *rg, const uint8_t *b
         if (se->state >= 1 && se->full_hash0 == fh0 && se->full_hash1 == fh1 &&
             se->total_bc_len == total_len && se->body_len == body_len &&
             se->entry_off == entry_off && se->lookahead_off == lookahead_off &&
-            se->filter_off == filter_off && se->flags == flags &&
-            se->cap_count == cap_cnt && se->is_search == srch &&
-            se->cbuf_type == cbuf_type &&
-            se->bc_copy != NULL && memcmp(se->bc_copy, bc_buf, total_len) == 0) {
+            se->filter_off == filter_off && se->flags == flags && se->cap_count == cap_cnt &&
+            se->is_search == srch && se->cbuf_type == cbuf_type && se->bc_copy != NULL &&
+            memcmp(se->bc_copy, bc_buf, total_len) == 0) {
             return se;
         }
         if (se->state == 0 && sv->state != 0)
@@ -6270,24 +6326,21 @@ static RJitEntryFn rjit_lookup8(REExecContext *s, const uint8_t *bc_buf, const u
     for (uint32_t w = 0; w < 4; w++) {
         RJitCacheEntry *e = &rg->cache[(base + w) & RJIT_CACHE_MASK];
         if (__atomic_load_n(&e->state, __ATOMIC_ACQUIRE) >= 2 &&
-            __atomic_load_n(&e->bc_buf, __ATOMIC_RELAXED) == bc_buf &&
-            e->cbuf_type == 0 && e->sig0 == sig0 && e->sig1 == sig1 &&
-            e->entry == entry && e->body_len == body_len &&
+            __atomic_load_n(&e->bc_buf, __ATOMIC_RELAXED) == bc_buf && e->cbuf_type == 0 &&
+            e->sig0 == sig0 && e->sig1 == sig1 && e->entry == entry && e->body_len == body_len &&
             e->flags == flags && e->cap_count == cap_cnt && e->is_search == srch) {
             return e->fn;
         }
     }
 
-    uint32_t total_bc_len = (entry >= bc_buf && s->bytecode_end >= entry)
-                                ? (uint32_t)(s->bytecode_end - bc_buf)
-                                : 0u;
+    uint32_t total_bc_len =
+        (entry >= bc_buf && s->bytecode_end >= entry) ? (uint32_t)(s->bytecode_end - bc_buf) : 0u;
     uint32_t entry_off = (entry >= bc_buf) ? (uint32_t)(entry - bc_buf) : 0u;
     int32_t lookahead_off = (lookahead && lookahead >= bc_buf && lookahead <= s->bytecode_end)
                                 ? (int32_t)(lookahead - bc_buf)
                                 : -1;
-    int32_t filter_off = (filter && filter >= bc_buf && filter <= s->bytecode_end)
-                             ? (int32_t)(filter - bc_buf)
-                             : -1;
+    int32_t filter_off =
+        (filter && filter >= bc_buf && filter <= s->bytecode_end) ? (int32_t)(filter - bc_buf) : -1;
     const int can_sig_cache = (total_bc_len >= RE_HEADER_LEN && total_bc_len <= 32768u &&
                                (!lookahead || lookahead_off >= 0) && (!filter || filter_off >= 0));
 
@@ -6296,24 +6349,25 @@ static RJitEntryFn rjit_lookup8(REExecContext *s, const uint8_t *bc_buf, const u
     for (uint32_t w = 0; w < 4; w++) {
         RJitCacheEntry *e = &rg->cache[(base + w) & RJIT_CACHE_MASK];
         if (e->bc_buf == bc_buf && e->cbuf_type == 0 && e->sig0 == sig0 && e->sig1 == sig1 &&
-            e->entry == entry && e->body_len == body_len &&
-            e->flags == flags && e->cap_count == cap_cnt && e->is_search == srch) {
+            e->entry == entry && e->body_len == body_len && e->flags == flags &&
+            e->cap_count == cap_cnt && e->is_search == srch) {
             if (e->state == 2) {
                 fn = e->fn;
             } else if (e->state == 1) {
                 uint8_t zfl = 0u;
-                fn = rjit_compile_8bit(bc_buf, entry, body_len, s->capture_count, s->is_unicode, is_search, filter, lookahead, &zfl);
+                fn = rjit_compile_8bit(bc_buf, entry, body_len, s->capture_count, s->is_unicode,
+                                       is_search, filter, lookahead, &zfl);
                 e->fn = fn;
                 e->zbt_flags = zfl;
                 uint8_t nst = fn ? 2 : 3;
                 __atomic_store_n(&e->state, nst, __ATOMIC_RELEASE);
                 if (can_sig_cache) {
                     uint64_t fh0, fh1;
-                    rjit_compute_full_sig(bc_buf, total_bc_len, entry_off, lookahead_off, filter_off,
-                                          flags, cap_cnt, srch, 0, &fh0, &fh1);
-                    RJitSigEntry *se = rjit_find_sig_entry(rg, bc_buf, total_bc_len, body_len, entry_off,
-                                                           lookahead_off, filter_off, flags, cap_cnt, srch,
-                                                           0, fh0, fh1, NULL);
+                    rjit_compute_full_sig(bc_buf, total_bc_len, entry_off, lookahead_off,
+                                          filter_off, flags, cap_cnt, srch, 0, &fh0, &fh1);
+                    RJitSigEntry *se = rjit_find_sig_entry(rg, bc_buf, total_bc_len, body_len,
+                                                           entry_off, lookahead_off, filter_off,
+                                                           flags, cap_cnt, srch, 0, fh0, fh1, NULL);
                     if (se) {
                         se->fn = fn;
                         se->zbt_flags = zfl;
@@ -6333,12 +6387,12 @@ static RJitEntryFn rjit_lookup8(REExecContext *s, const uint8_t *bc_buf, const u
     uint64_t sbm[4] = {0, 0, 0, 0};
     if (can_sig_cache) {
         uint64_t fh0, fh1;
-        rjit_compute_full_sig(bc_buf, total_bc_len, entry_off, lookahead_off, filter_off,
-                              flags, cap_cnt, srch, 0, &fh0, &fh1);
+        rjit_compute_full_sig(bc_buf, total_bc_len, entry_off, lookahead_off, filter_off, flags,
+                              cap_cnt, srch, 0, &fh0, &fh1);
         RJitSigEntry *se_victim = NULL;
-        RJitSigEntry *se = rjit_find_sig_entry(rg, bc_buf, total_bc_len, body_len, entry_off,
-                                               lookahead_off, filter_off, flags, cap_cnt, srch,
-                                               0, fh0, fh1, &se_victim);
+        RJitSigEntry *se =
+            rjit_find_sig_entry(rg, bc_buf, total_bc_len, body_len, entry_off, lookahead_off,
+                                filter_off, flags, cap_cnt, srch, 0, fh0, fh1, &se_victim);
         if (se) {
             sticky_flt = se->has_sticky_filter;
             memcpy(sbm, se->start_bm, 32);
@@ -6347,7 +6401,8 @@ static RJitEntryFn rjit_lookup8(REExecContext *s, const uint8_t *bc_buf, const u
                 new_zfl = se->zbt_flags;
                 new_state = se->state;
             } else {
-                fn = rjit_compile_8bit(bc_buf, entry, body_len, s->capture_count, s->is_unicode, is_search, filter, lookahead, &new_zfl);
+                fn = rjit_compile_8bit(bc_buf, entry, body_len, s->capture_count, s->is_unicode,
+                                       is_search, filter, lookahead, &new_zfl);
                 new_state = fn ? 2 : 3;
                 se->fn = fn;
                 se->zbt_flags = new_zfl;
@@ -6449,11 +6504,10 @@ static RJitEntryFn rjit_lookup8(REExecContext *s, const uint8_t *bc_buf, const u
     return fn;
 }
 
-
-
-static __attribute__((noinline)) int rjit_exec_top8_reentrant(
-    const RJitCacheEntry *e, uint8_t **capture,
-    const uint8_t *cbuf, int cindex, int clen, void *opaque)
+static __attribute__((noinline)) int rjit_exec_top8_reentrant(const RJitCacheEntry *e,
+                                                              uint8_t **capture,
+                                                              const uint8_t *cbuf, int cindex,
+                                                              int clen, void *opaque)
 {
     REExecContext s;
     int cap_cnt = e->cap_count;
@@ -6483,9 +6537,8 @@ static __attribute__((noinline)) int rjit_exec_top8_reentrant(
 /* Top-level O(1) RJIT fast entry for lre_exec (cbuf_type == 0):
  * Skips re_search_prefix_len / re_start_filter / re_search_lookahead_size on cache hit,
  * and reuses a re-entrancy-guarded TLS REExecContext (avoiding 768B per-call stack frame). */
-static inline int rjit_try_exec_top8(uint8_t **capture, const uint8_t *bc_buf,
-                                     const uint8_t *cbuf, int cindex, int clen,
-                                     void *opaque, int *phandled)
+static inline int rjit_try_exec_top8(uint8_t **capture, const uint8_t *bc_buf, const uint8_t *cbuf,
+                                     int cindex, int clen, void *opaque, int *phandled)
 {
     RJitTLSState *tls = rjit_tls_ptr();
     RJitGlobal *rg = tls->inst;
@@ -6503,7 +6556,8 @@ static inline int rjit_try_exec_top8(uint8_t **capture, const uint8_t *bc_buf,
         if (st >= 1 && __atomic_load_n(&cand->bc_buf, __ATOMIC_RELAXED) == bc_buf &&
             cand->cbuf_type == 0 && likely(cand->sig0 == sig0 && cand->sig1 == sig1)) {
             if (cand->has_sticky_filter == 1u &&
-                (cindex >= clen || !((cand->start_bm[cbuf[cindex] >> 6] >> (cbuf[cindex] & 63)) & 1ULL))) {
+                (cindex >= clen ||
+                 !((cand->start_bm[cbuf[cindex] >> 6] >> (cbuf[cindex] & 63)) & 1ULL))) {
                 int cap2 = cand->cap_count * 2;
                 for (int k = 0; k < cap2; k++)
                     capture[k] = NULL;
@@ -6567,19 +6621,20 @@ int lre_rjit_sticky_reject8(const uint8_t *bc_buf, const uint8_t *cbuf, int cind
     if (likely(c0->bc_buf == bc_buf && __atomic_load_n(&c0->state, __ATOMIC_ACQUIRE) >= 1 &&
                c0->cbuf_type == 0 && c0->sig0 == sig0 && c0->sig1 == sig1)) {
         return (c0->has_sticky_filter == 1u) &&
-               (cindex >= clen || !((c0->start_bm[cbuf[cindex] >> 6] >> (cbuf[cindex] & 63)) & 1ULL));
+               (cindex >= clen ||
+                !((c0->start_bm[cbuf[cindex] >> 6] >> (cbuf[cindex] & 63)) & 1ULL));
     }
     for (uint32_t w = 1; w < 4; w++) {
         RJitCacheEntry *cand = &rg->cache[(base + w) & RJIT_CACHE_MASK];
         if (cand->bc_buf == bc_buf && __atomic_load_n(&cand->state, __ATOMIC_ACQUIRE) >= 1 &&
             cand->cbuf_type == 0 && cand->sig0 == sig0 && cand->sig1 == sig1) {
             return (cand->has_sticky_filter == 1u) &&
-                   (cindex >= clen || !((cand->start_bm[cbuf[cindex] >> 6] >> (cbuf[cindex] & 63)) & 1ULL));
+                   (cindex >= clen ||
+                    !((cand->start_bm[cbuf[cindex] >> 6] >> (cbuf[cindex] & 63)) & 1ULL));
         }
     }
     return 0;
 }
-
 
 __attribute__((visibility("default"))) uint32_t lre_rjit_debug_compiled_count(int cbuf_type)
 {
@@ -6701,9 +6756,9 @@ int lre_rjit_open_zero_bt_session(LREZeroBtSession *sess, const uint8_t *bc_buf,
     s_tmp.cbuf_type = (int)ct;
 
     if (ct == 0u) {
-        const uint8_t *body_entry = (prefix != 0)
-                                        ? ((filter != NULL || lookahead != NULL) ? entry : (entry + prefix))
-                                        : entry;
+        const uint8_t *body_entry =
+            (prefix != 0) ? ((filter != NULL || lookahead != NULL) ? entry : (entry + prefix))
+                          : entry;
         const uint8_t *eff_flt = (prefix != 0) ? filter : NULL;
         const uint8_t *eff_la = (prefix != 0) ? lookahead : NULL;
         RJitEntryFn fn = rjit_lookup8(&s_tmp, bc_buf, body_entry, prefix != 0, eff_flt, eff_la);
@@ -6716,8 +6771,8 @@ int lre_rjit_open_zero_bt_session(LREZeroBtSession *sess, const uint8_t *bc_buf,
     for (uint32_t w = 0; w < 4; w++) {
         RJitCacheEntry *cand = &rg->cache[(base + w) & RJIT_CACHE_MASK];
         if (__atomic_load_n(&cand->state, __ATOMIC_ACQUIRE) == 2 &&
-            __atomic_load_n(&cand->bc_buf, __ATOMIC_RELAXED) == bc_buf &&
-            cand->cbuf_type == ct && cand->sig0 == sig0 && cand->sig1 == sig1) {
+            __atomic_load_n(&cand->bc_buf, __ATOMIC_RELAXED) == bc_buf && cand->cbuf_type == ct &&
+            cand->sig0 == sig0 && cand->sig1 == sig1) {
             if (!cand->fn || !(cand->zbt_flags & 1u))
                 return 0;
             sess->entry_obj = cand;
@@ -6735,8 +6790,8 @@ int lre_rjit_open_zero_bt_session(LREZeroBtSession *sess, const uint8_t *bc_buf,
     return 0;
 }
 
-void lre_rjit_extract_sess_sticky_bm(const LREZeroBtSession *sess,
-                                     uint8_t *out_mode, uint64_t out_bm[4])
+void lre_rjit_extract_sess_sticky_bm(const LREZeroBtSession *sess, uint8_t *out_mode,
+                                     uint64_t out_bm[4])
 {
     *out_mode = 0u;
     if (!sess || !sess->entry_obj)
@@ -6748,9 +6803,9 @@ void lre_rjit_extract_sess_sticky_bm(const LREZeroBtSession *sess,
     }
 }
 
-int lre_rjit_bind_bt_session(const uint8_t *bc_buf, int shift,
-                             const void **out_entry, uint8_t *out_sticky_mode,
-                             uint64_t out_start_bm[4], uint8_t *out_zbt_flags)
+int lre_rjit_bind_bt_session(const uint8_t *bc_buf, int shift, const void **out_entry,
+                             uint8_t *out_sticky_mode, uint64_t out_start_bm[4],
+                             uint8_t *out_zbt_flags)
 {
     *out_entry = NULL;
     *out_sticky_mode = 0u;
@@ -6867,9 +6922,9 @@ int lre_rjit_bind_bt_session(const uint8_t *bc_buf, int shift,
     s_tmp.cbuf_type = (int)ct;
 
     if (ct == 0u) {
-        const uint8_t *body_entry = (prefix != 0)
-                                        ? ((filter != NULL || lookahead != NULL) ? entry : (entry + prefix))
-                                        : entry;
+        const uint8_t *body_entry =
+            (prefix != 0) ? ((filter != NULL || lookahead != NULL) ? entry : (entry + prefix))
+                          : entry;
         const uint8_t *eff_flt = (prefix != 0) ? filter : NULL;
         const uint8_t *eff_la = (prefix != 0) ? lookahead : NULL;
         RJitEntryFn fn = rjit_lookup8(&s_tmp, bc_buf, body_entry, prefix != 0, eff_flt, eff_la);
@@ -6899,9 +6954,8 @@ int lre_rjit_bind_bt_session(const uint8_t *bc_buf, int shift,
     return 0;
 }
 
-int lre_rjit_exec_bt_cached(const void *entry_obj, uint8_t **capture,
-                            const uint8_t *cbuf, int cindex, int clen,
-                            int shift, void *opaque)
+int lre_rjit_exec_bt_cached(const void *entry_obj, uint8_t **capture, const uint8_t *cbuf,
+                            int cindex, int clen, int shift, void *opaque)
 {
     const RJitCacheEntry *e = (const RJitCacheEntry *)entry_obj;
     if (!shift) {
@@ -6943,8 +6997,8 @@ int lre_rjit_exec_bt_cached(const void *entry_obj, uint8_t **capture,
     return lre_exec(capture, e->bc_buf, cbuf, cindex, clen, 1, opaque);
 }
 
-int lre_rjit_step_zero_bt_session(const LREZeroBtSession *sess, uint8_t **capture,
-                                  int cindex, void *opaque)
+int lre_rjit_step_zero_bt_session(const LREZeroBtSession *sess, uint8_t **capture, int cindex,
+                                  void *opaque)
 {
     const RJitCacheEntry *e = (const RJitCacheEntry *)sess->entry_obj;
     const uint8_t *cbuf = sess->cbuf;
@@ -6955,7 +7009,8 @@ int lre_rjit_step_zero_bt_session(const LREZeroBtSession *sess, uint8_t **captur
                  __atomic_load_n(&e->state, __ATOMIC_ACQUIRE) != 2 || !e->fn)) {
         LREZeroBtSession refreshed;
         if (!lre_rjit_open_zero_bt_session(&refreshed, sess->bc_buf, cbuf, clen, sess->shift))
-            return lre_exec(capture, sess->bc_buf, (uint8_t *)cbuf, cindex, clen, sess->shift, opaque);
+            return lre_exec(capture, sess->bc_buf, (uint8_t *)cbuf, cindex, clen, sess->shift,
+                            opaque);
         e = (const RJitCacheEntry *)refreshed.entry_obj;
     }
 
@@ -6966,8 +7021,7 @@ int lre_rjit_step_zero_bt_session(const LREZeroBtSession *sess, uint8_t **captur
         } else {
             const uint16_t *u16_buf = (const uint16_t *)cbuf;
             uint16_t ch16 = (cindex < clen) ? u16_buf[cindex] : 0xFFFFu;
-            if (cindex >= clen || ch16 >= 256u ||
-                !((e->start_bm[ch16 >> 6] >> (ch16 & 63)) & 1ULL))
+            if (cindex >= clen || ch16 >= 256u || !((e->start_bm[ch16 >> 6] >> (ch16 & 63)) & 1ULL))
                 return 0;
         }
     } else if (e->has_sticky_filter == 2u && ct == 0u && cindex >= 0) {
@@ -7059,8 +7113,7 @@ __attribute__((visibility("default"))) uint32_t lre_rjit_debug_zbt_exec_shape_co
     return tls->zbt_exec_shape_hits[kind ? 1 : 0];
 }
 
-int lre_rjit_exec_zero_bt_once(const LREZeroBtSession *sess,
-                               const uint8_t *cbuf, int clen,
+int lre_rjit_exec_zero_bt_once(const LREZeroBtSession *sess, const uint8_t *cbuf, int clen,
                                uint8_t **capture, int cindex, void *opaque)
 {
     const RJitCacheEntry *e = (const RJitCacheEntry *)sess->entry_obj;
@@ -7073,7 +7126,8 @@ int lre_rjit_exec_zero_bt_once(const LREZeroBtSession *sess,
             int cap2 = (int)sess->cap_count * 2;
             for (int k = 0; k < cap2; k++)
                 capture[k] = NULL;
-            return lre_exec(capture, sess->bc_buf, (uint8_t *)cbuf, cindex, clen, sess->shift, opaque);
+            return lre_exec(capture, sess->bc_buf, (uint8_t *)cbuf, cindex, clen, sess->shift,
+                            opaque);
         }
         e = (const RJitCacheEntry *)refreshed.entry_obj;
     }
@@ -7091,8 +7145,7 @@ int lre_rjit_exec_zero_bt_once(const LREZeroBtSession *sess,
         } else {
             const uint16_t *u16_buf = (const uint16_t *)cbuf;
             uint16_t ch16 = (cindex < clen) ? u16_buf[cindex] : 0xFFFFu;
-            if (cindex >= clen || ch16 >= 256u ||
-                !((e->start_bm[ch16 >> 6] >> (ch16 & 63)) & 1ULL))
+            if (cindex >= clen || ch16 >= 256u || !((e->start_bm[ch16 >> 6] >> (ch16 & 63)) & 1ULL))
                 return 0;
         }
     } else if (e->has_sticky_filter == 2u && ct == 0u && cindex >= 0) {
@@ -7169,10 +7222,8 @@ __attribute__((visibility("default"))) uint32_t lre_rjit_debug_zbt_test_search_c
     return tls->zbt_test_search_hits[kind ? 1 : 0];
 }
 
-int lre_rjit_exec_zero_bt_scalar(const LREZeroBtSession *sess,
-                                 const uint8_t *cbuf, int clen,
-                                 int cindex, int *out_start, int *out_end,
-                                 void *opaque)
+int lre_rjit_exec_zero_bt_scalar(const LREZeroBtSession *sess, const uint8_t *cbuf, int clen,
+                                 int cindex, int *out_start, int *out_end, void *opaque)
 {
     const RJitCacheEntry *e = (const RJitCacheEntry *)sess->entry_obj;
     const uint8_t ct = sess->cbuf_type;
@@ -7186,7 +7237,8 @@ int lre_rjit_exec_zero_bt_scalar(const LREZeroBtSession *sess,
             if (unlikely(alloc_cnt > (int)countof(scratch_cap)))
                 return LRE_RET_MEMORY_ERROR;
             memset(scratch_cap, 0, (size_t)alloc_cnt * sizeof(uint8_t *));
-            int rc = lre_exec(scratch_cap, sess->bc_buf, (uint8_t *)cbuf, cindex, clen, sess->shift, opaque);
+            int rc = lre_exec(scratch_cap, sess->bc_buf, (uint8_t *)cbuf, cindex, clen, sess->shift,
+                              opaque);
             if (rc == 1) {
                 *out_start = (int)((scratch_cap[0] - cbuf) >> sess->shift);
                 *out_end = (int)((scratch_cap[1] - cbuf) >> sess->shift);
@@ -7209,8 +7261,7 @@ int lre_rjit_exec_zero_bt_scalar(const LREZeroBtSession *sess,
         } else {
             const uint16_t *u16_buf = (const uint16_t *)cbuf;
             uint16_t ch16 = (cindex < clen) ? u16_buf[cindex] : 0xFFFFu;
-            if (cindex >= clen || ch16 >= 256u ||
-                !((e->start_bm[ch16 >> 6] >> (ch16 & 63)) & 1ULL))
+            if (cindex >= clen || ch16 >= 256u || !((e->start_bm[ch16 >> 6] >> (ch16 & 63)) & 1ULL))
                 return 0;
         }
     } else if (e->has_sticky_filter == 2u && ct == 0u && cindex >= 0) {
@@ -7339,7 +7390,8 @@ int lre_rjit_step_general_session(LREGeneralRjitSession *gs, uint8_t **capture, 
     const uint8_t *cbuf = gs->cbuf;
     const int clen = gs->clen;
     const uint8_t ct = gs->cbuf_type;
-    if (unlikely(e->bc_buf != gs->bc_buf || e->cbuf_type != ct || __atomic_load_n(&e->state, __ATOMIC_ACQUIRE) != 2u || !e->fn))
+    if (unlikely(e->bc_buf != gs->bc_buf || e->cbuf_type != ct ||
+                 __atomic_load_n(&e->state, __ATOMIC_ACQUIRE) != 2u || !e->fn))
         return lre_exec(capture, gs->bc_buf, cbuf, cindex, clen, ct ? 1 : 0, s->opaque);
     if (e->has_sticky_filter == 1u) {
         if (ct == 0u) {
@@ -7348,8 +7400,7 @@ int lre_rjit_step_general_session(LREGeneralRjitSession *gs, uint8_t **capture, 
         } else {
             const uint16_t *u16_buf = (const uint16_t *)cbuf;
             uint16_t ch16 = (cindex < clen) ? u16_buf[cindex] : 0xFFFFu;
-            if (cindex >= clen || ch16 >= 256u ||
-                !((e->start_bm[ch16 >> 6] >> (ch16 & 63)) & 1ULL))
+            if (cindex >= clen || ch16 >= 256u || !((e->start_bm[ch16 >> 6] >> (ch16 & 63)) & 1ULL))
                 return 0;
         }
     } else if (e->has_sticky_filter == 2u && ct == 0u && cindex >= 0) {

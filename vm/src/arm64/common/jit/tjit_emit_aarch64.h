@@ -51,23 +51,25 @@ enum {
 
 /* Patch kinds for internal label fixups and external code-arena relocations */
 enum {
-    TJIT_PATCH_A64_B26    = 0, /* B / BL imm26: +/- 128 MiB, bits [25:0] = rel >> 2 */
-    TJIT_PATCH_A64_IMM19  = 1, /* B.cond / CBZ / CBNZ / ADR: +/- 1 MiB, bits [23:5] = rel >> 2 (or byte rel for ADR) */
-    TJIT_PATCH_A64_ADR19  = 2, /* ADR Xd, label: +/- 1 MiB byte-accurate (immlo[30:29], immhi[23:5]) */
-    TJIT_PATCH_A64_TBZ14  = 3, /* TBZ / TBNZ imm14: +/- 32 KiB, bits [18:5] = rel >> 2 */
-    TJIT_PATCH_EXT_REL32  = 4  /* External B / BL imm26 target resolved at arena publish time */
+    TJIT_PATCH_A64_B26 = 0, /* B / BL imm26: +/- 128 MiB, bits [25:0] = rel >> 2 */
+    TJIT_PATCH_A64_IMM19 =
+        1, /* B.cond / CBZ / CBNZ / ADR: +/- 1 MiB, bits [23:5] = rel >> 2 (or byte rel for ADR) */
+    TJIT_PATCH_A64_ADR19 =
+        2, /* ADR Xd, label: +/- 1 MiB byte-accurate (immlo[30:29], immhi[23:5]) */
+    TJIT_PATCH_A64_TBZ14 = 3, /* TBZ / TBNZ imm14: +/- 32 KiB, bits [18:5] = rel >> 2 */
+    TJIT_PATCH_EXT_REL32 = 4  /* External B / BL imm26 target resolved at arena publish time */
 };
 
 /* AArch64 BRK #0 trap instruction encoding */
-#define A64_INSN_NOP   0xD503201Fu
-#define A64_INSN_BRK0  0xD4200000u
+#define A64_INSN_NOP 0xD503201Fu
+#define A64_INSN_BRK0 0xD4200000u
 #define A64_INSN_BTI_C 0xD503245Fu
 
-#define TJIT_INLINE_LABELS  256u
+#define TJIT_INLINE_LABELS 256u
 #define TJIT_INLINE_PATCHES 256u
 
 typedef struct TJitPatch {
-    uint32_t disp_off;    /* byte offset of 32-bit AArch64 instruction in buf */
+    uint32_t disp_off; /* byte offset of 32-bit AArch64 instruction in buf */
     uint8_t kind;
     uint8_t cc;
     uint8_t is_short;
@@ -83,7 +85,7 @@ typedef struct TJitBuf {
     uint8_t *buf;
     uint32_t len;
     uint32_t cap;
-    int32_t *labels;      /* label_id -> byte offset (-1 if unbound) */
+    int32_t *labels; /* label_id -> byte offset (-1 if unbound) */
     uint32_t label_cnt;
     uint32_t label_cap;
     TJitPatch *patches;
@@ -189,8 +191,8 @@ static inline void tb_bind_label(TJitBuf *b, int32_t lbl)
         b->labels[lbl] = (int32_t)b->len;
 }
 
-static inline void tb_add_patch_ex(TJitBuf *b, uint32_t off, int32_t lbl,
-                                   uint64_t addr, uint8_t kind, uint8_t cc)
+static inline void tb_add_patch_ex(TJitBuf *b, uint32_t off, int32_t lbl, uint64_t addr,
+                                   uint8_t kind, uint8_t cc)
 {
     if (b->oom)
         return;
@@ -226,7 +228,10 @@ static inline void tb_add_patch_ex(TJitBuf *b, uint32_t off, int32_t lbl,
 /* ============================================================================
  * 1. System, Hints & Traps
  * ============================================================================ */
-static inline void a64_bti_c(TJitBuf *b) { tb_u32(b, A64_INSN_BTI_C); }
+static inline void a64_bti_c(TJitBuf *b)
+{
+    tb_u32(b, A64_INSN_BTI_C);
+}
 static inline void a64_brk(TJitBuf *b, uint16_t imm16)
 {
     tb_u32(b, 0xD4200000u | ((uint32_t)imm16 << 5));
@@ -335,16 +340,16 @@ static inline void a64_mov_rr(TJitBuf *b, int is64, int rd, int rm)
 }
 
 /* Shifted-register ADD/ADDS/SUB/SUBS: shift_type: 0=LSL, 1=LSR, 2=ASR */
-static inline void a64_addsub_sreg(TJitBuf *b, int is64, int is_sub, int set_flags,
-                                   int rd, int rn, int rm, int shift_type, int shift_amt)
+static inline void a64_addsub_sreg(TJitBuf *b, int is64, int is_sub, int set_flags, int rd, int rn,
+                                   int rm, int shift_type, int shift_amt)
 {
     uint32_t sf = is64 ? (1u << 31) : 0u;
     uint32_t op = is_sub ? (1u << 30) : 0u;
-    uint32_t s  = set_flags ? (1u << 29) : 0u;
+    uint32_t s = set_flags ? (1u << 29) : 0u;
     uint32_t sh = ((uint32_t)shift_type & 3u) << 22;
     uint32_t im = ((uint32_t)shift_amt & 63u) << 10;
-    tb_u32(b, sf | op | s | 0x0B000000u | sh | (((uint32_t)rm & 31u) << 16) |
-              im | (((uint32_t)rn & 31u) << 5) | ((uint32_t)rd & 31u));
+    tb_u32(b, sf | op | s | 0x0B000000u | sh | (((uint32_t)rm & 31u) << 16) | im |
+                  (((uint32_t)rn & 31u) << 5) | ((uint32_t)rd & 31u));
 }
 
 static inline void a64_add_rr(TJitBuf *b, int is64, int rd, int rn, int rm)
@@ -381,24 +386,24 @@ static inline void a64_add_ext64(TJitBuf *b, int rd, int rn_sp, int rm, int lsl_
     }
     uint32_t imm3 = ((uint32_t)lsl_0_to_4 & 7u) << 10;
     /* option = 011 (UXTX / LSL 64-bit) */
-    tb_u32(b, 0x8B206000u | (((uint32_t)rm & 31u) << 16) | imm3 |
-              (((uint32_t)rn_sp & 31u) << 5) | ((uint32_t)rd & 31u));
+    tb_u32(b, 0x8B206000u | (((uint32_t)rm & 31u) << 16) | imm3 | (((uint32_t)rn_sp & 31u) << 5) |
+                  ((uint32_t)rd & 31u));
 }
 
 /* Immediate ADD/ADDS/SUB/SUBS: encodes uimm12 or (uimm12 << 12), falling back to scratch IP0 */
-static inline void a64_addsub_imm_raw(TJitBuf *b, int is64, int is_sub, int set_flags,
-                                      int rd, int rn, uint32_t uimm12, int shift12)
+static inline void a64_addsub_imm_raw(TJitBuf *b, int is64, int is_sub, int set_flags, int rd,
+                                      int rn, uint32_t uimm12, int shift12)
 {
     uint32_t sf = is64 ? (1u << 31) : 0u;
     uint32_t op = is_sub ? (1u << 30) : 0u;
-    uint32_t s  = set_flags ? (1u << 29) : 0u;
+    uint32_t s = set_flags ? (1u << 29) : 0u;
     uint32_t sh = shift12 ? (1u << 22) : 0u;
     tb_u32(b, sf | op | s | 0x11000000u | sh | ((uimm12 & 0xFFFu) << 10) |
-              (((uint32_t)rn & 31u) << 5) | ((uint32_t)rd & 31u));
+                  (((uint32_t)rn & 31u) << 5) | ((uint32_t)rd & 31u));
 }
 
-static inline void a64_addsub_ri(TJitBuf *b, int is64, int is_sub, int set_flags,
-                                 int rd, int rn, int64_t imm)
+static inline void a64_addsub_ri(TJitBuf *b, int is64, int is_sub, int set_flags, int rd, int rn,
+                                 int64_t imm)
 {
     if (imm < 0) {
         is_sub = !is_sub;
@@ -416,13 +421,11 @@ static inline void a64_addsub_ri(TJitBuf *b, int is64, int is_sub, int set_flags
         a64_mov_ri64(b, A64_IP0, u);
         if (rn == A64_SP || rd == A64_SP) {
             if (is_sub)
-                tb_u32(b, (is64 ? (1u << 31) : 0u) | (set_flags ? (1u << 29) : 0u) |
-                          0x4B206000u | (A64_IP0 << 16) | (((uint32_t)rn & 31u) << 5) |
-                          ((uint32_t)rd & 31u));
+                tb_u32(b, (is64 ? (1u << 31) : 0u) | (set_flags ? (1u << 29) : 0u) | 0x4B206000u |
+                              (A64_IP0 << 16) | (((uint32_t)rn & 31u) << 5) | ((uint32_t)rd & 31u));
             else
-                tb_u32(b, (is64 ? (1u << 31) : 0u) | (set_flags ? (1u << 29) : 0u) |
-                          0x0B206000u | (A64_IP0 << 16) | (((uint32_t)rn & 31u) << 5) |
-                          ((uint32_t)rd & 31u));
+                tb_u32(b, (is64 ? (1u << 31) : 0u) | (set_flags ? (1u << 29) : 0u) | 0x0B206000u |
+                              (A64_IP0 << 16) | (((uint32_t)rn & 31u) << 5) | ((uint32_t)rd & 31u));
         } else {
             a64_addsub_sreg(b, is64, is_sub, set_flags, rd, rn, A64_IP0, 0, 0);
         }
@@ -458,14 +461,14 @@ static inline void a64_cmn_ri(TJitBuf *b, int is64, int rn, int64_t imm)
 static inline void a64_madd(TJitBuf *b, int is64, int rd, int rn, int rm, int ra)
 {
     uint32_t sf = is64 ? (1u << 31) : 0u;
-    tb_u32(b, sf | 0x1B000000u | (((uint32_t)rm & 31u) << 16) |
-              (((uint32_t)ra & 31u) << 10) | (((uint32_t)rn & 31u) << 5) | ((uint32_t)rd & 31u));
+    tb_u32(b, sf | 0x1B000000u | (((uint32_t)rm & 31u) << 16) | (((uint32_t)ra & 31u) << 10) |
+                  (((uint32_t)rn & 31u) << 5) | ((uint32_t)rd & 31u));
 }
 static inline void a64_msub(TJitBuf *b, int is64, int rd, int rn, int rm, int ra)
 {
     uint32_t sf = is64 ? (1u << 31) : 0u;
-    tb_u32(b, sf | 0x1B008000u | (((uint32_t)rm & 31u) << 16) |
-              (((uint32_t)ra & 31u) << 10) | (((uint32_t)rn & 31u) << 5) | ((uint32_t)rd & 31u));
+    tb_u32(b, sf | 0x1B008000u | (((uint32_t)rm & 31u) << 16) | (((uint32_t)ra & 31u) << 10) |
+                  (((uint32_t)rn & 31u) << 5) | ((uint32_t)rd & 31u));
 }
 static inline void a64_mul_rr(TJitBuf *b, int is64, int rd, int rn, int rm)
 {
@@ -474,8 +477,8 @@ static inline void a64_mul_rr(TJitBuf *b, int is64, int rd, int rn, int rm)
 /* SMULL Xd, Wn, Wm (signed 32x32 -> 64-bit product: exact Int32 overflow check via CMP Xd, Wd, SXTW) */
 static inline void a64_smull_rr(TJitBuf *b, int xd, int wn, int wm)
 {
-    tb_u32(b, 0x9B207C00u | (((uint32_t)wm & 31u) << 16) |
-              (((uint32_t)wn & 31u) << 5) | ((uint32_t)xd & 31u));
+    tb_u32(b, 0x9B207C00u | (((uint32_t)wm & 31u) << 16) | (((uint32_t)wn & 31u) << 5) |
+                  ((uint32_t)xd & 31u));
 }
 /* CMP Xn, Wm, SXTW (checks if 64-bit Xn fits in signed 32-bit int32_t: A64_CC_NE => overflow!) */
 static inline void a64_cmp_sxtw(TJitBuf *b, int xn, int wm)
@@ -485,26 +488,26 @@ static inline void a64_cmp_sxtw(TJitBuf *b, int xn, int wm)
 }
 static inline void a64_udiv_rr32(TJitBuf *b, int wd, int wn, int wm)
 {
-    tb_u32(b, 0x1AC00800u | (((uint32_t)wm & 31u) << 16) |
-              (((uint32_t)wn & 31u) << 5) | ((uint32_t)wd & 31u));
+    tb_u32(b, 0x1AC00800u | (((uint32_t)wm & 31u) << 16) | (((uint32_t)wn & 31u) << 5) |
+                  ((uint32_t)wd & 31u));
 }
 static inline void a64_sdiv_rr64(TJitBuf *b, int xd, int xn, int xm)
 {
-    tb_u32(b, 0x9AC00C00u | (((uint32_t)xm & 31u) << 16) |
-              (((uint32_t)xn & 31u) << 5) | ((uint32_t)xd & 31u));
+    tb_u32(b, 0x9AC00C00u | (((uint32_t)xm & 31u) << 16) | (((uint32_t)xn & 31u) << 5) |
+                  ((uint32_t)xd & 31u));
 }
 
 /* Shifted-register Logical: opc: 0=AND, 1=ORR, 2=EOR, 3=ANDS; inv=1 for BIC/ORN/EON/BICS */
-static inline void a64_logic_sreg(TJitBuf *b, int is64, int opc, int inv,
-                                  int rd, int rn, int rm, int shift_type, int shift_amt)
+static inline void a64_logic_sreg(TJitBuf *b, int is64, int opc, int inv, int rd, int rn, int rm,
+                                  int shift_type, int shift_amt)
 {
     uint32_t sf = is64 ? (1u << 31) : 0u;
     uint32_t op = ((uint32_t)opc & 3u) << 29;
     uint32_t sh = ((uint32_t)shift_type & 3u) << 22;
-    uint32_t n  = inv ? (1u << 21) : 0u;
+    uint32_t n = inv ? (1u << 21) : 0u;
     uint32_t im = ((uint32_t)shift_amt & 63u) << 10;
-    tb_u32(b, sf | op | 0x0A000000u | sh | n | (((uint32_t)rm & 31u) << 16) |
-              im | (((uint32_t)rn & 31u) << 5) | ((uint32_t)rd & 31u));
+    tb_u32(b, sf | op | 0x0A000000u | sh | n | (((uint32_t)rm & 31u) << 16) | im |
+                  (((uint32_t)rn & 31u) << 5) | ((uint32_t)rd & 31u));
 }
 
 static inline void a64_and_rr(TJitBuf *b, int is64, int rd, int rn, int rm)
@@ -532,8 +535,8 @@ static inline void a64_tst_rr(TJitBuf *b, int is64, int rn, int rm)
 static inline void a64_shift_var(TJitBuf *b, int is64, int op2, int rd, int rn, int rm)
 {
     uint32_t sf = is64 ? (1u << 31) : 0u;
-    tb_u32(b, sf | 0x1AC02000u | (((uint32_t)rm & 31u) << 16) |
-              (((uint32_t)op2 & 3u) << 10) | (((uint32_t)rn & 31u) << 5) | ((uint32_t)rd & 31u));
+    tb_u32(b, sf | 0x1AC02000u | (((uint32_t)rm & 31u) << 16) | (((uint32_t)op2 & 3u) << 10) |
+                  (((uint32_t)rn & 31u) << 5) | ((uint32_t)rd & 31u));
 }
 static inline void a64_lslv_rr(TJitBuf *b, int is64, int rd, int rn, int rm)
 {
@@ -552,16 +555,18 @@ static inline void a64_asrv_rr(TJitBuf *b, int is64, int rd, int rn, int rm)
 static inline void a64_ubfm(TJitBuf *b, int is64, int rd, int rn, int immr, int imms)
 {
     uint32_t sf = is64 ? (1u << 31) : 0u;
-    uint32_t n  = is64 ? (1u << 22) : 0u;
+    uint32_t n = is64 ? (1u << 22) : 0u;
     tb_u32(b, sf | 0x53000000u | n | (((uint32_t)immr & 63u) << 16) |
-              (((uint32_t)imms & 63u) << 10) | (((uint32_t)rn & 31u) << 5) | ((uint32_t)rd & 31u));
+                  (((uint32_t)imms & 63u) << 10) | (((uint32_t)rn & 31u) << 5) |
+                  ((uint32_t)rd & 31u));
 }
 static inline void a64_sbfm(TJitBuf *b, int is64, int rd, int rn, int immr, int imms)
 {
     uint32_t sf = is64 ? (1u << 31) : 0u;
-    uint32_t n  = is64 ? (1u << 22) : 0u;
+    uint32_t n = is64 ? (1u << 22) : 0u;
     tb_u32(b, sf | 0x13000000u | n | (((uint32_t)immr & 63u) << 16) |
-              (((uint32_t)imms & 63u) << 10) | (((uint32_t)rn & 31u) << 5) | ((uint32_t)rd & 31u));
+                  (((uint32_t)imms & 63u) << 10) | (((uint32_t)rn & 31u) << 5) |
+                  ((uint32_t)rd & 31u));
 }
 
 static inline void a64_lsl_ri(TJitBuf *b, int is64, int rd, int rn, int shift)
@@ -586,22 +591,31 @@ static inline void a64_asr_ri(TJitBuf *b, int is64, int rd, int rn, int shift)
     a64_sbfm(b, is64, rd, rn, s, width - 1);
 }
 
-static inline void a64_sxtw(TJitBuf *b, int xd, int wn) { a64_sbfm(b, 1, xd, wn, 0, 31); }
-static inline void a64_sxtb(TJitBuf *b, int is64, int rd, int wn) { a64_sbfm(b, is64, rd, wn, 0, 7); }
-static inline void a64_uxtw(TJitBuf *b, int xd, int wn) { a64_mov_rr(b, 0, xd, wn); }
+static inline void a64_sxtw(TJitBuf *b, int xd, int wn)
+{
+    a64_sbfm(b, 1, xd, wn, 0, 31);
+}
+static inline void a64_sxtb(TJitBuf *b, int is64, int rd, int wn)
+{
+    a64_sbfm(b, is64, rd, wn, 0, 7);
+}
+static inline void a64_uxtw(TJitBuf *b, int xd, int wn)
+{
+    a64_mov_rr(b, 0, xd, wn);
+}
 
 /* Conditional Select (CSEL / CSINC / CSET) */
 static inline void a64_csel(TJitBuf *b, int is64, int rd, int rn, int rm, uint8_t cc)
 {
     uint32_t sf = is64 ? (1u << 31) : 0u;
-    tb_u32(b, sf | 0x1A800000u | (((uint32_t)rm & 31u) << 16) |
-              (((uint32_t)cc & 15u) << 12) | (((uint32_t)rn & 31u) << 5) | ((uint32_t)rd & 31u));
+    tb_u32(b, sf | 0x1A800000u | (((uint32_t)rm & 31u) << 16) | (((uint32_t)cc & 15u) << 12) |
+                  (((uint32_t)rn & 31u) << 5) | ((uint32_t)rd & 31u));
 }
 static inline void a64_csinc(TJitBuf *b, int is64, int rd, int rn, int rm, uint8_t cc)
 {
     uint32_t sf = is64 ? (1u << 31) : 0u;
-    tb_u32(b, sf | 0x1A800400u | (((uint32_t)rm & 31u) << 16) |
-              (((uint32_t)cc & 15u) << 12) | (((uint32_t)rn & 31u) << 5) | ((uint32_t)rd & 31u));
+    tb_u32(b, sf | 0x1A800400u | (((uint32_t)rm & 31u) << 16) | (((uint32_t)cc & 15u) << 12) |
+                  (((uint32_t)rn & 31u) << 5) | ((uint32_t)rd & 31u));
 }
 static inline void a64_cset(TJitBuf *b, int is64, int rd, uint8_t cc)
 {
@@ -622,12 +636,12 @@ static inline void a64_mem_op(TJitBuf *b, int size_log2, int opc, int rt, int rn
     if (byte_off >= 0 && ((uint64_t)byte_off & (scale - 1u)) == 0u &&
         ((uint64_t)byte_off >> size_log2) <= 0xFFFu) {
         uint32_t uimm12 = (uint32_t)((uint64_t)byte_off >> size_log2);
-        tb_u32(b, sz | 0x39000000u | op | (uimm12 << 10) |
-                  (((uint32_t)rn & 31u) << 5) | ((uint32_t)rt & 31u));
+        tb_u32(b, sz | 0x39000000u | op | (uimm12 << 10) | (((uint32_t)rn & 31u) << 5) |
+                      ((uint32_t)rt & 31u));
     } else if (byte_off >= -256 && byte_off <= 255) {
         uint32_t simm9 = (uint32_t)byte_off & 0x1FFu;
-        tb_u32(b, sz | 0x38000000u | op | (simm9 << 12) |
-                  (((uint32_t)rn & 31u) << 5) | ((uint32_t)rt & 31u));
+        tb_u32(b, sz | 0x38000000u | op | (simm9 << 12) | (((uint32_t)rn & 31u) << 5) |
+                      ((uint32_t)rt & 31u));
     } else {
         if (rn == A64_SP) {
             a64_mov_sp(b, A64_IP1, A64_SP);
@@ -639,26 +653,53 @@ static inline void a64_mem_op(TJitBuf *b, int size_log2, int opc, int rt, int rn
     }
 }
 
-static inline void a64_ldr64(TJitBuf *b, int rt, int rn, int64_t off) { a64_mem_op(b, 3, 1, rt, rn, off); }
-static inline void a64_str64(TJitBuf *b, int rt, int rn, int64_t off) { a64_mem_op(b, 3, 0, rt, rn, off); }
-static inline void a64_ldr32(TJitBuf *b, int rt, int rn, int64_t off) { a64_mem_op(b, 2, 1, rt, rn, off); }
-static inline void a64_str32(TJitBuf *b, int rt, int rn, int64_t off) { a64_mem_op(b, 2, 0, rt, rn, off); }
-static inline void a64_ldrsw(TJitBuf *b, int rt, int rn, int64_t off) { a64_mem_op(b, 2, 2, rt, rn, off); }
-static inline void a64_ldrh(TJitBuf *b, int rt, int rn, int64_t off)  { a64_mem_op(b, 1, 1, rt, rn, off); }
-static inline void a64_strh(TJitBuf *b, int rt, int rn, int64_t off)  { a64_mem_op(b, 1, 0, rt, rn, off); }
-static inline void a64_ldrb(TJitBuf *b, int rt, int rn, int64_t off)  { a64_mem_op(b, 0, 1, rt, rn, off); }
-static inline void a64_strb(TJitBuf *b, int rt, int rn, int64_t off)  { a64_mem_op(b, 0, 0, rt, rn, off); }
+static inline void a64_ldr64(TJitBuf *b, int rt, int rn, int64_t off)
+{
+    a64_mem_op(b, 3, 1, rt, rn, off);
+}
+static inline void a64_str64(TJitBuf *b, int rt, int rn, int64_t off)
+{
+    a64_mem_op(b, 3, 0, rt, rn, off);
+}
+static inline void a64_ldr32(TJitBuf *b, int rt, int rn, int64_t off)
+{
+    a64_mem_op(b, 2, 1, rt, rn, off);
+}
+static inline void a64_str32(TJitBuf *b, int rt, int rn, int64_t off)
+{
+    a64_mem_op(b, 2, 0, rt, rn, off);
+}
+static inline void a64_ldrsw(TJitBuf *b, int rt, int rn, int64_t off)
+{
+    a64_mem_op(b, 2, 2, rt, rn, off);
+}
+static inline void a64_ldrh(TJitBuf *b, int rt, int rn, int64_t off)
+{
+    a64_mem_op(b, 1, 1, rt, rn, off);
+}
+static inline void a64_strh(TJitBuf *b, int rt, int rn, int64_t off)
+{
+    a64_mem_op(b, 1, 0, rt, rn, off);
+}
+static inline void a64_ldrb(TJitBuf *b, int rt, int rn, int64_t off)
+{
+    a64_mem_op(b, 0, 1, rt, rn, off);
+}
+static inline void a64_strb(TJitBuf *b, int rt, int rn, int64_t off)
+{
+    a64_mem_op(b, 0, 0, rt, rn, off);
+}
 
 /* 64-bit Pair Load/Store (LDP / STP): mode: 1=post-index, 2=signed-offset, 3=pre-index
  * Signed imm7 scaled by 8 bytes => [-512, +504]. */
-static inline void a64_pair64_raw(TJitBuf *b, int is_load, int mode,
-                                  int rt1, int rt2, int rn, int32_t byte_off)
+static inline void a64_pair64_raw(TJitBuf *b, int is_load, int mode, int rt1, int rt2, int rn,
+                                  int32_t byte_off)
 {
     uint32_t l = is_load ? (1u << 22) : 0u;
     uint32_t m = ((uint32_t)mode & 3u) << 23;
     uint32_t imm7 = ((uint32_t)(byte_off >> 3)) & 0x7Fu;
     tb_u32(b, 0xA8000000u | m | l | (imm7 << 15) | (((uint32_t)rt2 & 31u) << 10) |
-              (((uint32_t)rn & 31u) << 5) | ((uint32_t)rt1 & 31u));
+                  (((uint32_t)rn & 31u) << 5) | ((uint32_t)rt1 & 31u));
 }
 
 static inline void a64_stp64(TJitBuf *b, int rt1, int rt2, int rn, int32_t off)
@@ -753,7 +794,7 @@ static inline void a64_cbnz_lbl(TJitBuf *b, int is64, int rt, int32_t lbl)
 /* TBZ / TBNZ: test bit [0..63] without modifying NZCV flags! */
 static inline void a64_tbz_lbl(TJitBuf *b, int rt, int bit, int32_t lbl)
 {
-    uint32_t b5  = ((uint32_t)bit >> 5) & 1u;
+    uint32_t b5 = ((uint32_t)bit >> 5) & 1u;
     uint32_t b40 = (uint32_t)bit & 31u;
     uint32_t off = b->len;
     tb_u32(b, (b5 << 31) | 0x36000000u | (b40 << 19) | ((uint32_t)rt & 31u));
@@ -762,7 +803,7 @@ static inline void a64_tbz_lbl(TJitBuf *b, int rt, int bit, int32_t lbl)
 
 static inline void a64_tbnz_lbl(TJitBuf *b, int rt, int bit, int32_t lbl)
 {
-    uint32_t b5  = ((uint32_t)bit >> 5) & 1u;
+    uint32_t b5 = ((uint32_t)bit >> 5) & 1u;
     uint32_t b40 = (uint32_t)bit & 31u;
     uint32_t off = b->len;
     tb_u32(b, (b5 << 31) | 0x37000000u | (b40 << 19) | ((uint32_t)rt & 31u));
@@ -817,7 +858,8 @@ static inline void a64_fstr64(TJitBuf *b, int dd, int rn, int64_t byte_off)
 {
     if (byte_off >= 0 && (byte_off & 7) == 0 && (byte_off >> 3) <= 0xFFF) {
         uint32_t uimm12 = (uint32_t)(byte_off >> 3);
-        tb_u32(b, 0xFD000000u | (uimm12 << 10) | (((uint32_t)rn & 31u) << 5) | ((uint32_t)dd & 31u));
+        tb_u32(b,
+               0xFD000000u | (uimm12 << 10) | (((uint32_t)rn & 31u) << 5) | ((uint32_t)dd & 31u));
     } else if (byte_off >= -256 && byte_off <= 255) {
         uint32_t simm9 = (uint32_t)byte_off & 0x1FFu;
         tb_u32(b, 0xFC000000u | (simm9 << 12) | (((uint32_t)rn & 31u) << 5) | ((uint32_t)dd & 31u));
@@ -831,14 +873,14 @@ static inline void a64_fstp64(TJitBuf *b, int dt1, int dt2, int rn, int32_t off)
 {
     uint32_t imm7 = ((uint32_t)(off >> 3)) & 0x7Fu;
     tb_u32(b, 0x6D000000u | (imm7 << 15) | (((uint32_t)dt2 & 31u) << 10) |
-              (((uint32_t)rn & 31u) << 5) | ((uint32_t)dt1 & 31u));
+                  (((uint32_t)rn & 31u) << 5) | ((uint32_t)dt1 & 31u));
 }
 
 static inline void a64_fldp64(TJitBuf *b, int dt1, int dt2, int rn, int32_t off)
 {
     uint32_t imm7 = ((uint32_t)(off >> 3)) & 0x7Fu;
     tb_u32(b, 0x6D400000u | (imm7 << 15) | (((uint32_t)dt2 & 31u) << 10) |
-              (((uint32_t)rn & 31u) << 5) | ((uint32_t)dt1 & 31u));
+                  (((uint32_t)rn & 31u) << 5) | ((uint32_t)dt1 & 31u));
 }
 
 static inline void a64_fmov_dd(TJitBuf *b, int dd, int dn)
@@ -892,7 +934,8 @@ static inline void a64_clz64(TJitBuf *b, int xd, int xn)
 }
 static inline void a64_lsrv64(TJitBuf *b, int xd, int xn, int xm)
 {
-    tb_u32(b, 0x9AC02400u | (((uint32_t)xm & 31u) << 16) | (((uint32_t)xn & 31u) << 5) | ((uint32_t)xd & 31u));
+    tb_u32(b, 0x9AC02400u | (((uint32_t)xm & 31u) << 16) | (((uint32_t)xn & 31u) << 5) |
+                  ((uint32_t)xd & 31u));
 }
 /* FCVTZS Wd, Dn (truncate toward zero to signed 32-bit int) */
 static inline void a64_fcvtzs_xd32(TJitBuf *b, int wd, int dn)
@@ -911,23 +954,23 @@ static inline void a64_fjcvtzs(TJitBuf *b, int wd, int dn)
 
 static inline void a64_fadd_d(TJitBuf *b, int dd, int dn, int dm)
 {
-    tb_u32(b, 0x1E602800u | (((uint32_t)dm & 31u) << 16) |
-              (((uint32_t)dn & 31u) << 5) | ((uint32_t)dd & 31u));
+    tb_u32(b, 0x1E602800u | (((uint32_t)dm & 31u) << 16) | (((uint32_t)dn & 31u) << 5) |
+                  ((uint32_t)dd & 31u));
 }
 static inline void a64_fsub_d(TJitBuf *b, int dd, int dn, int dm)
 {
-    tb_u32(b, 0x1E603800u | (((uint32_t)dm & 31u) << 16) |
-              (((uint32_t)dn & 31u) << 5) | ((uint32_t)dd & 31u));
+    tb_u32(b, 0x1E603800u | (((uint32_t)dm & 31u) << 16) | (((uint32_t)dn & 31u) << 5) |
+                  ((uint32_t)dd & 31u));
 }
 static inline void a64_fmul_d(TJitBuf *b, int dd, int dn, int dm)
 {
-    tb_u32(b, 0x1E600800u | (((uint32_t)dm & 31u) << 16) |
-              (((uint32_t)dn & 31u) << 5) | ((uint32_t)dd & 31u));
+    tb_u32(b, 0x1E600800u | (((uint32_t)dm & 31u) << 16) | (((uint32_t)dn & 31u) << 5) |
+                  ((uint32_t)dd & 31u));
 }
 static inline void a64_fdiv_d(TJitBuf *b, int dd, int dn, int dm)
 {
-    tb_u32(b, 0x1E601800u | (((uint32_t)dm & 31u) << 16) |
-              (((uint32_t)dn & 31u) << 5) | ((uint32_t)dd & 31u));
+    tb_u32(b, 0x1E601800u | (((uint32_t)dm & 31u) << 16) | (((uint32_t)dn & 31u) << 5) |
+                  ((uint32_t)dd & 31u));
 }
 static inline void a64_fneg_d(TJitBuf *b, int dd, int dn)
 {
@@ -979,7 +1022,7 @@ static inline uint32_t a64_emit_tjit_prologue(TJitBuf *b, uint32_t extra_stack_b
     a64_stp64(b, A64_X23, A64_X24, A64_SP, 48);
     a64_stp64(b, A64_X25, A64_X26, A64_SP, 64);
     a64_stp64(b, A64_X27, A64_X28, A64_SP, 80);
-    a64_fstp64(b, A64_D8,  A64_D9,  A64_SP, 96);
+    a64_fstp64(b, A64_D8, A64_D9, A64_SP, 96);
     a64_fstp64(b, A64_D10, A64_D11, A64_SP, 112);
     a64_fstp64(b, A64_D12, A64_D13, A64_SP, 128);
     a64_fstp64(b, A64_D14, A64_D15, A64_SP, 144);
@@ -991,7 +1034,7 @@ static inline void a64_emit_tjit_epilogue(TJitBuf *b, uint32_t total_frame_bytes
     a64_fldp64(b, A64_D14, A64_D15, A64_SP, 144);
     a64_fldp64(b, A64_D12, A64_D13, A64_SP, 128);
     a64_fldp64(b, A64_D10, A64_D11, A64_SP, 112);
-    a64_fldp64(b, A64_D8,  A64_D9,  A64_SP, 96);
+    a64_fldp64(b, A64_D8, A64_D9, A64_SP, 96);
     a64_ldp64(b, A64_X27, A64_X28, A64_SP, 80);
     a64_ldp64(b, A64_X25, A64_X26, A64_SP, 64);
     a64_ldp64(b, A64_X23, A64_X24, A64_SP, 48);
@@ -1054,7 +1097,8 @@ static inline void a64_emit_jsval_dup_inline(TJitBuf *b, int u_reg, int tag_reg,
 }
 
 /* Inline JS_FreeValue fast path: decrements JS_REF_COUNT(u) at [u - 4]; branches to lbl_free_slow when <= 0 */
-static inline void a64_emit_jsval_free_fast(TJitBuf *b, int u_reg, int tag_reg, int scratch_w, int32_t lbl_free_slow)
+static inline void a64_emit_jsval_free_fast(TJitBuf *b, int u_reg, int tag_reg, int scratch_w,
+                                            int32_t lbl_free_slow)
 {
     int32_t lbl_done = tb_new_label(b);
     a64_cmn_ri(b, 0, tag_reg, 9);
@@ -1164,12 +1208,14 @@ static inline int tjit_arch_simd_memchr8_short_first(const uint8_t *hay, int hle
     if (hlen >= 16) {
         const uint8x16_t vc = vdupq_n_u8(ch);
         uint8x16_t cmp0 = vceqq_u8(vld1q_u8(hay), vc);
-        uint64_t m0 = vget_lane_u64(vreinterpret_u64_u8(vshrn_n_u16(vreinterpretq_u16_u8(cmp0), 4)), 0);
+        uint64_t m0 =
+            vget_lane_u64(vreinterpret_u64_u8(vshrn_n_u16(vreinterpretq_u16_u8(cmp0), 4)), 0);
         if (m0 != 0ULL)
             return __builtin_ctzll(m0) >> 2;
         if (hlen >= 32) {
             uint8x16_t cmp1 = vceqq_u8(vld1q_u8(hay + 16), vc);
-            uint64_t m1 = vget_lane_u64(vreinterpret_u64_u8(vshrn_n_u16(vreinterpretq_u16_u8(cmp1), 4)), 0);
+            uint64_t m1 =
+                vget_lane_u64(vreinterpret_u64_u8(vshrn_n_u16(vreinterpretq_u16_u8(cmp1), 4)), 0);
             if (m1 != 0ULL)
                 return 16 + (__builtin_ctzll(m1) >> 2);
             if (hlen > 32) {
@@ -1250,7 +1296,8 @@ static inline int tjit_arch_simd_rmemchr8(const uint8_t *hay, int max_pos, uint8
     return -1;
 }
 
-static inline int tjit_arch_simd_rmemmem8(const uint8_t *hay, int max_pos, const uint8_t *ndl, int nlen)
+static inline int tjit_arch_simd_rmemmem8(const uint8_t *hay, int max_pos, const uint8_t *ndl,
+                                          int nlen)
 {
     const uint8_t first = ndl[0];
     const uint8_t last = ndl[nlen - 1];
@@ -1305,7 +1352,8 @@ static inline int tjit_arch_simd_memchr16(const uint16_t *hay, int hlen, uint16_
     return -1;
 }
 
-static inline int tjit_arch_simd_memmem16(const uint16_t *hay, int hlen, const uint16_t *ndl, int nlen)
+static inline int tjit_arch_simd_memmem16(const uint16_t *hay, int hlen, const uint16_t *ndl,
+                                          int nlen)
 {
     const int limit = hlen - nlen;
     if (limit < 0)

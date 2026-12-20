@@ -102,8 +102,8 @@ static inline uint8_t *tjit_arena_publish_stub(TJitRuntime *jrt, const TJitBuf *
 {
     uint8_t *rx = tjit_arena_publish_buf_ex(jrt, b, 0);
     if (rx && jrt && jrt->perf_map_fp && name) {
-        fprintf((FILE *)jrt->perf_map_fp, "%lx %x tjit_stub:%s\n",
-                (unsigned long)(uintptr_t)rx, b->len, name);
+        fprintf((FILE *)jrt->perf_map_fp, "%lx %x tjit_stub:%s\n", (unsigned long)(uintptr_t)rx,
+                b->len, name);
         fflush((FILE *)jrt->perf_map_fp);
     }
     return rx;
@@ -114,9 +114,10 @@ _Static_assert(JS_TAG_INT == 0 && JS_TAG_BOOL == 1 && JS_TAG_OBJECT == -1 && JS_
                "TJIT tag sign/value invariant");
 _Static_assert(JS_TAG_STRING == -7 && JS_TAG_STRING_ROPE == -6 && JS_ATOM_TAG_INT == (1U << 31),
                "TJIT string tag & atom tag invariant");
-#define TJIT_RC_OFF ((int32_t)offsetof(JSMallocBlockHeader, ref_count) - (int32_t)offsetof(JSMallocBlockHeader, user_data))
+#define TJIT_RC_OFF                                                                                \
+    ((int32_t)offsetof(JSMallocBlockHeader, ref_count) -                                           \
+     (int32_t)offsetof(JSMallocBlockHeader, user_data))
 _Static_assert(sizeof(((JSMallocBlockHeader *)0)->ref_count) == 4, "TJIT 32-bit ref_count");
-
 
 /* ---- Runtime init / teardown ---- */
 static inline bool tjit_env_explicitly_disabled(void)
@@ -190,7 +191,9 @@ static TJitRuntime *tjit_ensure_runtime(JSRuntime *rt)
     jrt->owner_rt = rt;
     memset(jrt->prop_bkt_by_size_idx, 0xFF, sizeof(jrt->prop_bkt_by_size_idx));
     for (uint32_t mb = 0; mb < 6u; mb++)
-        jrt->med_fsize_by_bkt[mb] = (uint16_t)(((1024u << mb) - (uint32_t)sizeof(JSMallocBlockHeader)) + (uint32_t)MALLOC_OVERHEAD);
+        jrt->med_fsize_by_bkt[mb] =
+            (uint16_t)(((1024u << mb) - (uint32_t)sizeof(JSMallocBlockHeader)) +
+                       (uint32_t)MALLOC_OVERHEAD);
     for (uint32_t si = 0; si < JS_ARENA_BLOCK_SIZE_COUNT && si < 32u; si++) {
         uint32_t bsz = (uint32_t)arena_block_sizes[si];
         uint32_t ubytes = bsz - (uint32_t)sizeof(JSMallocBlockHeader);
@@ -224,7 +227,8 @@ static void tjit_on_runtime_init(JSRuntime *rt)
         tjit_ensure_runtime(rt);
 }
 
-#define TJIT_BC_FRAME_KIND(b) (((unsigned char *)(b))[offsetof(JSFunctionBytecode, byte_code_buf) - 1])
+#define TJIT_BC_FRAME_KIND(b)                                                                      \
+    (((unsigned char *)(b))[offsetof(JSFunctionBytecode, byte_code_buf) - 1])
 
 static __maybe_unused void tjit_begin_compile_pic_deps(TJitRuntime *jrt, JSFunctionBytecode *b)
 {
@@ -284,13 +288,17 @@ static inline void tjit_bind_code(JSFunctionBytecode *b, TJitCode *jc)
 {
     TJitRuntime *jrt = (b && b->realm && b->realm->rt) ? b->realm->rt->tjit_rt : NULL;
     unsigned char cur_fk = TJIT_BC_FRAME_KIND(b);
-    jc->orig_frame_kind = (cur_fk == 0x80u && b->tjit_code) ? b->tjit_code->orig_frame_kind : cur_fk;
+    jc->orig_frame_kind =
+        (cur_fk == 0x80u && b->tjit_code) ? b->tjit_code->orig_frame_kind : cur_fk;
     if (b->tjit_code && b->tjit_code != jc) {
         TJitCode *old_jc = b->tjit_code;
         if (jrt && (old_jc->prev_code || old_jc->next_code || jrt->code_list == old_jc)) {
-            if (old_jc->prev_code) old_jc->prev_code->next_code = old_jc->next_code;
-            else jrt->code_list = old_jc->next_code;
-            if (old_jc->next_code) old_jc->next_code->prev_code = old_jc->prev_code;
+            if (old_jc->prev_code)
+                old_jc->prev_code->next_code = old_jc->next_code;
+            else
+                jrt->code_list = old_jc->next_code;
+            if (old_jc->next_code)
+                old_jc->next_code->prev_code = old_jc->prev_code;
             old_jc->prev_code = old_jc->next_code = NULL;
         }
     }
@@ -317,8 +325,8 @@ static inline void tjit_sync_code_call_entries(TJitRuntime *jrt, TJitCode *jc)
         jc->dcs_lane_idx = 5;
         jc->pcs_lane_idx = 3;
         if (jrt->dcs_lanes[5]) {
-            jc->fast_call_entry     = jrt->dcs_lanes[5];
-            jc->direct_entry        = jrt->dcs_lanes[5];
+            jc->fast_call_entry = jrt->dcs_lanes[5];
+            jc->direct_entry = jrt->dcs_lanes[5];
             jc->direct_borrow_entry = jrt->dcs_lanes[5];
         }
         if (jrt->pcs_lanes[3])
@@ -332,12 +340,9 @@ static inline void tjit_sync_code_call_entries(TJitRuntime *jrt, TJitCode *jc)
         fe = jrt->folded_prologues[jc->folded_bkt - 1u];
     int use_tramp = (jc->tier2_countdown > 0u);
     uint8_t *base_fce = fe ? fe : jrt->dcs_lanes[jc->dcs_lane_idx];
-    jc->fast_call_entry  = (use_tramp && jrt->dcs_t2_cd_tramp)
-                               ? jrt->dcs_t2_cd_tramp
-                               : base_fce;
-    jc->proto_call_entry = (use_tramp && jrt->pcs_t2_cd_tramp)
-                               ? jrt->pcs_t2_cd_tramp
-                               : jrt->pcs_lanes[jc->pcs_lane_idx];
+    jc->fast_call_entry = (use_tramp && jrt->dcs_t2_cd_tramp) ? jrt->dcs_t2_cd_tramp : base_fce;
+    jc->proto_call_entry = (use_tramp && jrt->pcs_t2_cd_tramp) ? jrt->pcs_t2_cd_tramp
+                                                               : jrt->pcs_lanes[jc->pcs_lane_idx];
     uint8_t *de = jc->fast_call_entry;
     if (!use_tramp && !fe) {
         const JSFunctionBytecode *ob = (const JSFunctionBytecode *)jc->owner_bc;
@@ -345,7 +350,7 @@ static inline void tjit_sync_code_call_entries(TJitRuntime *jrt, TJitCode *jc)
         if (lc >= 0 && jrt->light_call_lanes[lc])
             de = jrt->light_call_lanes[lc];
     }
-    jc->direct_entry        = de ? de : jrt->dcs_lanes[5];
+    jc->direct_entry = de ? de : jrt->dcs_lanes[5];
     jc->direct_borrow_entry = ((jc->flags & TJIT_FLAG_BORROW_DCS) != 0u && jc->direct_entry != NULL)
                                   ? jc->direct_entry
                                   : (jrt->dcs_bmat_tramp ? jrt->dcs_bmat_tramp : jrt->dcs_lanes[5]);
@@ -362,8 +367,8 @@ static inline void tjit_unbind_code_frame_kind(JSFunctionBytecode *b, TJitCode *
     if (b && b->realm && b->realm->rt && b->realm->rt->tjit_rt) {
         TJitRuntime *jrt_u = b->realm->rt->tjit_rt;
         if (jrt_u->dcs_lanes[5]) {
-            jc->fast_call_entry     = jrt_u->dcs_lanes[5];
-            jc->direct_entry        = jrt_u->dcs_lanes[5];
+            jc->fast_call_entry = jrt_u->dcs_lanes[5];
+            jc->direct_entry = jrt_u->dcs_lanes[5];
             jc->direct_borrow_entry = jrt_u->dcs_lanes[5];
         }
         if (jrt_u->pcs_lanes[3])
@@ -380,10 +385,11 @@ static inline int tjit_obj_inline_prop_current(const JSObject *p)
 {
     if (!(p->turbo_obj_flags & 32u))
         return 0;
-    size_t tail_b = ((p->class_id == JS_CLASS_BYTECODE_FUNCTION || p->class_id == JS_CLASS_ASYNC_FUNCTION) &&
-                     (p->turbo_obj_flags & 64u) && p->u.func.function_bytecode)
-                        ? (size_t)p->u.func.function_bytecode->closure_var_count * sizeof(JSVarRef *)
-                        : 0;
+    size_t tail_b =
+        ((p->class_id == JS_CLASS_BYTECODE_FUNCTION || p->class_id == JS_CLASS_ASYNC_FUNCTION) &&
+         (p->turbo_obj_flags & 64u) && p->u.func.function_bytecode)
+            ? (size_t)p->u.func.function_bytecode->closure_var_count * sizeof(JSVarRef *)
+            : 0;
     size_t off = (sizeof(JSObject) + tail_b + sizeof(TJitInlinePropHdr) + 15u) & ~(size_t)15u;
     return (const uint8_t *)p->prop == (const uint8_t *)p + off;
 }
@@ -393,27 +399,34 @@ static inline size_t tjit_obj_prop_usable_bytes(JSRuntime *rt, const JSObject *p
     if (!p->prop)
         return 0;
     if (p->turbo_obj_flags & 32u) {
-        size_t tail_b = ((p->class_id == JS_CLASS_BYTECODE_FUNCTION || p->class_id == JS_CLASS_ASYNC_FUNCTION) &&
-                         (p->turbo_obj_flags & 64u) && p->u.func.function_bytecode)
-                            ? (size_t)p->u.func.function_bytecode->closure_var_count * sizeof(JSVarRef *)
-                            : 0;
+        size_t tail_b =
+            ((p->class_id == JS_CLASS_BYTECODE_FUNCTION ||
+              p->class_id == JS_CLASS_ASYNC_FUNCTION) &&
+             (p->turbo_obj_flags & 64u) && p->u.func.function_bytecode)
+                ? (size_t)p->u.func.function_bytecode->closure_var_count * sizeof(JSVarRef *)
+                : 0;
         size_t off = (sizeof(JSObject) + tail_b + sizeof(TJitInlinePropHdr) + 15u) & ~(size_t)15u;
-        const TJitInlinePropHdr *hdr = (const TJitInlinePropHdr *)((const uint8_t *)p + off - sizeof(TJitInlinePropHdr));
+        const TJitInlinePropHdr *hdr =
+            (const TJitInlinePropHdr *)((const uint8_t *)p + off - sizeof(TJitInlinePropHdr));
         if ((const uint8_t *)p->prop == (const uint8_t *)hdr + sizeof(TJitInlinePropHdr))
             return (size_t)hdr->property_capacity * sizeof(JSProperty);
     }
     return js_arena_usable_size(rt, p->prop);
 }
 
-static __attribute__((noinline)) JSProperty *tjit_realloc_obj_prop(JSContext *ctx, JSObject *p, size_t need)
+static __attribute__((noinline)) JSProperty *tjit_realloc_obj_prop(JSContext *ctx, JSObject *p,
+                                                                   size_t need)
 {
     if (p->turbo_obj_flags & 32u) {
-        size_t tail_b = ((p->class_id == JS_CLASS_BYTECODE_FUNCTION || p->class_id == JS_CLASS_ASYNC_FUNCTION) &&
-                         (p->turbo_obj_flags & 64u) && p->u.func.function_bytecode)
-                            ? (size_t)p->u.func.function_bytecode->closure_var_count * sizeof(JSVarRef *)
-                            : 0;
+        size_t tail_b =
+            ((p->class_id == JS_CLASS_BYTECODE_FUNCTION ||
+              p->class_id == JS_CLASS_ASYNC_FUNCTION) &&
+             (p->turbo_obj_flags & 64u) && p->u.func.function_bytecode)
+                ? (size_t)p->u.func.function_bytecode->closure_var_count * sizeof(JSVarRef *)
+                : 0;
         size_t off = (sizeof(JSObject) + tail_b + sizeof(TJitInlinePropHdr) + 15u) & ~(size_t)15u;
-        TJitInlinePropHdr *hdr = (TJitInlinePropHdr *)((uint8_t *)p + off - sizeof(TJitInlinePropHdr));
+        TJitInlinePropHdr *hdr =
+            (TJitInlinePropHdr *)((uint8_t *)p + off - sizeof(TJitInlinePropHdr));
         if ((uint8_t *)p->prop == (uint8_t *)hdr + sizeof(TJitInlinePropHdr)) {
             if (need <= (size_t)hdr->property_capacity * sizeof(JSProperty))
                 return p->prop;
@@ -430,9 +443,12 @@ static __attribute__((noinline)) JSProperty *tjit_realloc_obj_prop(JSContext *ct
 static void tjit_free_single_code(JSRuntime *rt, TJitCode *jc)
 {
     if (rt->tjit_rt && (jc->prev_code || jc->next_code || rt->tjit_rt->code_list == jc)) {
-        if (jc->prev_code) jc->prev_code->next_code = jc->next_code;
-        else rt->tjit_rt->code_list = jc->next_code;
-        if (jc->next_code) jc->next_code->prev_code = jc->prev_code;
+        if (jc->prev_code)
+            jc->prev_code->next_code = jc->next_code;
+        else
+            rt->tjit_rt->code_list = jc->next_code;
+        if (jc->next_code)
+            jc->next_code->prev_code = jc->prev_code;
         jc->prev_code = jc->next_code = NULL;
     }
 #ifdef QJS_PROPERTY_IC
@@ -499,7 +515,8 @@ static inline int tjit_bc_on_active_stack(JSRuntime *rt, const JSFunctionBytecod
     return 0;
 }
 
-static void tjit_detach_and_retire_or_free_code(JSRuntime *rt, JSFunctionBytecode *b, TJitCode *jc, int free_now)
+static void tjit_detach_and_retire_or_free_code(JSRuntime *rt, JSFunctionBytecode *b, TJitCode *jc,
+                                                int free_now)
 {
     TJitRuntime *jrt = rt->tjit_rt;
     if (b && b->tjit_code == jc) {
@@ -516,9 +533,12 @@ static void tjit_detach_and_retire_or_free_code(JSRuntime *rt, JSFunctionBytecod
         tjit_free_single_code(rt, jc);
     } else if (jrt) {
         if (jc->prev_code || jc->next_code || jrt->code_list == jc) {
-            if (jc->prev_code) jc->prev_code->next_code = jc->next_code;
-            else jrt->code_list = jc->next_code;
-            if (jc->next_code) jc->next_code->prev_code = jc->prev_code;
+            if (jc->prev_code)
+                jc->prev_code->next_code = jc->next_code;
+            else
+                jrt->code_list = jc->next_code;
+            if (jc->next_code)
+                jc->next_code->prev_code = jc->prev_code;
             jc->prev_code = jc->next_code = NULL;
         }
         jc->next_retired = jrt->retired_code_list;
@@ -526,7 +546,8 @@ static void tjit_detach_and_retire_or_free_code(JSRuntime *rt, JSFunctionBytecod
     }
 }
 
-static __maybe_unused int tjit_is_pic_owner_active_inlined(JSRuntime *rt, const JSFunctionBytecode *owner)
+static __maybe_unused int tjit_is_pic_owner_active_inlined(JSRuntime *rt,
+                                                           const JSFunctionBytecode *owner)
 {
     TJitRuntime *jrt = rt ? rt->tjit_rt : NULL;
     if (!jrt || !owner || !rt->current_stack_frame)
@@ -555,7 +576,8 @@ static __maybe_unused void tjit_on_property_ic_purged(JSRuntime *rt, JSFunctionB
     TJitRuntime *jrt = rt ? rt->tjit_rt : NULL;
     if (!jrt || !owner)
         return;
-    int free_now = (rt->current_stack_frame == NULL && !rt->in_free && rt->gc_phase == JS_GC_PHASE_NONE);
+    int free_now =
+        (rt->current_stack_frame == NULL && !rt->in_free && rt->gc_phase == JS_GC_PHASE_NONE);
     if (owner->tjit_code)
         tjit_detach_and_retire_or_free_code(rt, owner, owner->tjit_code, free_now);
     for (TJitCode *jc = jrt->code_list, *next; jc; jc = next) {
@@ -568,7 +590,6 @@ static __maybe_unused void tjit_on_property_ic_purged(JSRuntime *rt, JSFunctionB
         tjit_detach_and_retire_or_free_code(rt, cb, jc, free_now);
     }
 }
-
 
 #ifdef QJS_PROPERTY_IC
 static __maybe_unused void *tjit_pre_property_ic_purge(JSRuntime *rt)
@@ -622,8 +643,16 @@ static __maybe_unused void tjit_post_property_ic_purge(JSRuntime *rt, void *save
     rt->property_ic_list = saved;
 }
 #else
-static __maybe_unused void *tjit_pre_property_ic_purge(JSRuntime *rt) { (void)rt; return NULL; }
-static __maybe_unused void tjit_post_property_ic_purge(JSRuntime *rt, void *s) { (void)rt; (void)s; }
+static __maybe_unused void *tjit_pre_property_ic_purge(JSRuntime *rt)
+{
+    (void)rt;
+    return NULL;
+}
+static __maybe_unused void tjit_post_property_ic_purge(JSRuntime *rt, void *s)
+{
+    (void)rt;
+    (void)s;
+}
 #endif
 
 static void tjit_on_bytecode_free(JSRuntime *rt, JSFunctionBytecode *b)
@@ -643,7 +672,8 @@ static void tjit_on_bytecode_free(JSRuntime *rt, JSFunctionBytecode *b)
     if (jrt) {
         jrt->bc_free_epoch++;
         memset(jrt->ctor_bc_cache, 0, sizeof(jrt->ctor_bc_cache));
-        for (TJitClosSiteChunk *cc = (TJitClosSiteChunk *)jrt->clos_site_chunks; cc; cc = cc->next) {
+        for (TJitClosSiteChunk *cc = (TJitClosSiteChunk *)jrt->clos_site_chunks; cc;
+             cc = cc->next) {
             for (uint32_t i = 0; i < cc->used; i++) {
                 if (cc->sites[i].owner_b == (void *)b || cc->sites[i].ccb == (void *)b) {
                     cc->sites[i].owner_b = NULL;
@@ -678,22 +708,25 @@ static void tjit_on_bytecode_free(JSRuntime *rt, JSFunctionBytecode *b)
     }
 }
 
-static int tjit_is_enabled_rt(JSRuntime *rt) { return rt->tjit_rt && rt->tjit_rt->enabled; }
+static int tjit_is_enabled_rt(JSRuntime *rt)
+{
+    return rt->tjit_rt && rt->tjit_rt->enabled;
+}
 
 #define TJIT_MEGA_CACHE_BITS 15
 #define TJIT_MEGA_CACHE_SIZE (1u << TJIT_MEGA_CACHE_BITS)
-#define TJIT_MEGA_MISS_TAG   0x7fffffff
-#define TJIT_MEGA_EXC_TAG    0x7ffffffe
+#define TJIT_MEGA_MISS_TAG 0x7fffffff
+#define TJIT_MEGA_EXC_TAG 0x7ffffffe
 #define TJIT_MEGA_KIND_PROTO 0xFFFEu
 #define TJIT_MEGA_KIND_UNSET 0xFFFFu
 
 typedef struct TJitMegaEntry {
-    JSShape *shape;       /*  0..7 : receiver->shape (js_dup_shape-pinned when prs_off4 >= 0xFFFE) */
-    uint64_t epoch;       /*  8..15: rt->property_ic_epoch for PROTO/UNSET */
-    JSObject *holder;     /* 16..23: proto JSObject* for PROTO, NULL for OWN/UNSET */
-    uint32_t atom;        /* 24..27: JSAtom */
-    uint16_t slot;        /* 28..29: prop slot */
-    uint16_t prs_off4;    /* 30..31: (&prs[slot]-sh)>>2 for OWN; 0xFFFE=PROTO, 0xFFFF=UNSET */
+    JSShape *shape;    /*  0..7 : receiver->shape (js_dup_shape-pinned when prs_off4 >= 0xFFFE) */
+    uint64_t epoch;    /*  8..15: rt->property_ic_epoch for PROTO/UNSET */
+    JSObject *holder;  /* 16..23: proto JSObject* for PROTO, NULL for OWN/UNSET */
+    uint32_t atom;     /* 24..27: JSAtom */
+    uint16_t slot;     /* 28..29: prop slot */
+    uint16_t prs_off4; /* 30..31: (&prs[slot]-sh)>>2 for OWN; 0xFFFE=PROTO, 0xFFFF=UNSET */
 } TJitMegaEntry;
 _Static_assert(sizeof(TJitMegaEntry) == 32, "TJitMegaEntry 32B");
 
@@ -731,12 +764,13 @@ _Static_assert(sizeof(TJitIStrPropEntry) == 32, "TJitIStrPropEntry 32B");
 
 #define TJIT_BRIC_POOL_MAX 32768u
 typedef struct TJitBracketICSite {
-    JSShape *proto_shape; /*  0..7 : receiver->shape for PROTO/UNSET (JS_IC_MEGA_CACHED + mega_epoch) */
-    JSObject *holder;     /*  8..15: prototype holder for PROTO, NULL for UNSET */
-    uint64_t mega_epoch;  /* 16..23: rt->property_ic_mega_epoch */
-    uint16_t own_slot;    /* 24..25: learned own slot (0xFFFF = uninitialized) */
-    uint16_t proto_slot;  /* 26..27: prototype slot (0xFFFF = UNSET) */
-    uint32_t atom;        /* 28..31: constant JSAtom */
+    JSShape
+        *proto_shape; /*  0..7 : receiver->shape for PROTO/UNSET (JS_IC_MEGA_CACHED + mega_epoch) */
+    JSObject *holder; /*  8..15: prototype holder for PROTO, NULL for UNSET */
+    uint64_t mega_epoch; /* 16..23: rt->property_ic_mega_epoch */
+    uint16_t own_slot;   /* 24..25: learned own slot (0xFFFF = uninitialized) */
+    uint16_t proto_slot; /* 26..27: prototype slot (0xFFFF = UNSET) */
+    uint32_t atom;       /* 28..31: constant JSAtom */
 } TJitBracketICSite;
 _Static_assert(sizeof(TJitBracketICSite) == 32, "TJitBracketICSite 32B");
 
@@ -765,22 +799,22 @@ static inline TJitIStrPropEntry *tjit_ensure_istr_cache(TJitRuntime *jrt)
     return (TJitIStrPropEntry *)jrt->istr_cache;
 }
 
-#define TJIT_SK_CACHE_BITS  13
-#define TJIT_SK_CACHE_SIZE  (1u << TJIT_SK_CACHE_BITS)
-#define TJIT_SK_INLINE_MAX  32u
+#define TJIT_SK_CACHE_BITS 13
+#define TJIT_SK_CACHE_SIZE (1u << TJIT_SK_CACHE_BITS)
+#define TJIT_SK_INLINE_MAX 32u
 
 typedef struct TJitStrKeyEntry {
-    JSShape *shape;          /*  0..7  */
-    JSShape *pinned_shape;   /*  8..15 */
-    uint64_t epoch;          /* 16..23 */
-    uint32_t hash;           /* 24..27 */
-    uint32_t atom;           /* 28..31 */
-    uint32_t slot;           /* 32..35 */
-    uint16_t len;            /* 36..37 */
-    uint16_t has_inline_key; /* 38..39 */
-    uint32_t neg_prop_cnt;   /* 40..43 */
+    JSShape *shape;                        /*  0..7  */
+    JSShape *pinned_shape;                 /*  8..15 */
+    uint64_t epoch;                        /* 16..23 */
+    uint32_t hash;                         /* 24..27 */
+    uint32_t atom;                         /* 28..31 */
+    uint32_t slot;                         /* 32..35 */
+    uint16_t len;                          /* 36..37 */
+    uint16_t has_inline_key;               /* 38..39 */
+    uint32_t neg_prop_cnt;                 /* 40..43 */
     uint8_t key_bytes[TJIT_SK_INLINE_MAX]; /* 44..75 */
-    uint32_t neg_del_cnt;    /* 76..79 */
+    uint32_t neg_del_cnt;                  /* 76..79 */
 } TJitStrKeyEntry;
 _Static_assert(sizeof(TJitStrKeyEntry) == 80, "TJitStrKeyEntry 80B");
 
@@ -798,20 +832,21 @@ static inline TJitStrKeyEntry *tjit_ensure_sk_cache(TJitRuntime *jrt)
     return (TJitStrKeyEntry *)jrt->sk_cache;
 }
 
-static inline void tjit_record_mega_trans(JSRuntime *rt, TJitRuntime *jrt,
-                                          JSShape *old_sh, JSShape *new_sh, uint32_t atom)
+static inline void tjit_record_mega_trans(JSRuntime *rt, TJitRuntime *jrt, JSShape *old_sh,
+                                          JSShape *new_sh, uint32_t atom)
 {
     uint64_t ep = rt->property_ic_epoch;
     if (!jrt || !ep || rt->malloc_state.malloc_limit != 0 || rt->in_free ||
         rt->gc_phase != JS_GC_PHASE_NONE || !old_sh->is_hashed || !new_sh->is_hashed ||
         (old_sh->proto && rt->class_array[old_sh->proto->class_id].finalizer != NULL) ||
-        new_sh->prop_count != old_sh->prop_count + 1 ||
-        old_sh->prop_count > 65534 || new_sh->prop_size > 65535)
+        new_sh->prop_count != old_sh->prop_count + 1 || old_sh->prop_count > 65534 ||
+        new_sh->prop_size > 65535)
         return;
     TJitMegaTransEntry *tc = tjit_ensure_mega_trans_cache(jrt);
     if (!tc)
         return;
-    uint32_t idx = (uint32_t)((((uintptr_t)old_sh >> 5) ^ (atom * 0x9e3779b1u)) & (TJIT_MEGA_TRANS_SIZE - 1u));
+    uint32_t idx =
+        (uint32_t)((((uintptr_t)old_sh >> 5) ^ (atom * 0x9e3779b1u)) & (TJIT_MEGA_TRANS_SIZE - 1u));
     TJitMegaTransEntry *e = &tc[idx];
     JSShape *prev_os = (JSShape *)e->old_shape;
     JSShape *prev_ns = (JSShape *)e->new_shape;
@@ -841,8 +876,8 @@ static void tjit_flush_pools(JSRuntime *rt)
         return;
 #ifdef QJS_PROPERTY_IC
     for (int rpass = 0; rpass < 2; rpass++) {
-        for (TJitCode *jc = (rpass == 0 ? jrt->code_list : jrt->retired_code_list);
-             jc; jc = (rpass == 0 ? jc->next_code : jc->next_retired)) {
+        for (TJitCode *jc = (rpass == 0 ? jrt->code_list : jrt->retired_code_list); jc;
+             jc = (rpass == 0 ? jc->next_code : jc->next_retired)) {
             if (jc->coro_inst_shape) {
                 JSShape *cis = (JSShape *)jc->coro_inst_shape;
                 jc->coro_inst_shape = NULL;
@@ -907,7 +942,7 @@ static void tjit_flush_pools(JSRuntime *rt)
     if (jrt->ctor_pool) {
         void **cp_raw = (void **)jrt->ctor_pool;
         (void)cp_raw;
-        extern void tjit_flush_ctor_final_shapes(JSRuntime *rt, TJitRuntime *jrt);
+        extern void tjit_flush_ctor_final_shapes(JSRuntime * rt, TJitRuntime * jrt);
         tjit_flush_ctor_final_shapes(rt, jrt);
     }
     for (int b = 0; b < 5; b++) {
@@ -1074,7 +1109,8 @@ static void tjit_flush_pools(JSRuntime *rt)
 }
 
 static inline int tjit_is_std_zero_tail_class(JSClassID cid);
-static inline __attribute__((hot)) __maybe_unused int tjit_try_recycle_plain_obj(JSRuntime *rt, JSObject *obj, JSProperty *prop)
+static inline __attribute__((hot)) __maybe_unused int
+tjit_try_recycle_plain_obj(JSRuntime *rt, JSObject *obj, JSProperty *prop)
 {
     TJitRuntime *jrt = rt->tjit_rt;
 #ifdef ENABLE_DUMPS
@@ -1086,7 +1122,8 @@ static inline __attribute__((hot)) __maybe_unused int tjit_try_recycle_plain_obj
         return 0;
     if (obj->turbo_obj_flags == TJIT_TURBO_CAP64) {
         JSMallocBlockHeader *ob64 = container_of(obj, JSMallocBlockHeader, user_data);
-        if (unlikely(ob64->u.block_idx == JS_ARENA_FREE_NIL || ob64->block_size_idx >= JS_ARENA_BLOCK_SIZE_COUNT ||
+        if (unlikely(ob64->u.block_idx == JS_ARENA_FREE_NIL ||
+                     ob64->block_size_idx >= JS_ARENA_BLOCK_SIZE_COUNT ||
                      js_arena_usable_size(rt, prop) < 32u * sizeof(JSProperty) ||
                      jrt->obj_pool4_big_n >= 24576u))
             return 0;
@@ -1094,7 +1131,8 @@ static inline __attribute__((hot)) __maybe_unused int tjit_try_recycle_plain_obj
             jrt->obj_pool4_big = (void **)malloc(24576u * sizeof(void *));
         if (!jrt->obj_pool4_big)
             return 0;
-        ob64->hybrid_young = 0; ob64->mark = 0;
+        ob64->hybrid_young = 0;
+        ob64->mark = 0;
         obj->prop = prop;
         JS_REF_COUNT(obj) = 0;
         jrt->obj_pool4_big[jrt->obj_pool4_big_n++] = obj;
@@ -1103,25 +1141,34 @@ static inline __attribute__((hot)) __maybe_unused int tjit_try_recycle_plain_obj
     int bkt = -1;
     if ((obj->turbo_obj_flags & ~32u) == 0) {
         JSMallocBlockHeader *ob = container_of(obj, JSMallocBlockHeader, user_data);
-        if (unlikely(ob->u.block_idx == JS_ARENA_FREE_NIL || ob->block_size_idx >= JS_ARENA_BLOCK_SIZE_COUNT))
+        if (unlikely(ob->u.block_idx == JS_ARENA_FREE_NIL ||
+                     ob->block_size_idx >= JS_ARENA_BLOCK_SIZE_COUNT))
             return 0;
         if (obj->turbo_obj_flags == 32u) {
             if (unlikely(!tjit_is_std_zero_tail_class(obj->class_id)))
                 return 0;
             size_t off = (sizeof(JSObject) + sizeof(TJitInlinePropHdr) + 15u) & ~(size_t)15u;
             if (likely((const uint8_t *)prop == (const uint8_t *)obj + off)) {
-                uint32_t icap = ((const TJitInlinePropHdr *)((const uint8_t *)obj + off - sizeof(TJitInlinePropHdr)))->property_capacity;
-                bkt = (icap >= 16u) ? 3 : (icap >= 8u) ? 2 : (icap >= 4u) ? 1 : (icap >= 2u) ? 0 : -1;
+                uint32_t icap = ((const TJitInlinePropHdr *)((const uint8_t *)obj + off -
+                                                             sizeof(TJitInlinePropHdr)))
+                                    ->property_capacity;
+                bkt = (icap >= 16u)  ? 3
+                      : (icap >= 8u) ? 2
+                      : (icap >= 4u) ? 1
+                      : (icap >= 2u) ? 0
+                                     : -1;
             } else {
                 JSMallocBlockHeader *pb = container_of(prop, JSMallocBlockHeader, user_data);
-                if (unlikely(pb->u.block_idx == JS_ARENA_FREE_NIL || pb->block_size_idx >= JS_ARENA_BLOCK_SIZE_COUNT))
+                if (unlikely(pb->u.block_idx == JS_ARENA_FREE_NIL ||
+                             pb->block_size_idx >= JS_ARENA_BLOCK_SIZE_COUNT))
                     return 0;
                 uint8_t tb = jrt->prop_bkt_by_size_idx[pb->block_size_idx];
                 bkt = (tb <= 4u) ? (int)tb : -1;
             }
         } else {
             JSMallocBlockHeader *pb = container_of(prop, JSMallocBlockHeader, user_data);
-            if (unlikely(pb->u.block_idx == JS_ARENA_FREE_NIL || pb->block_size_idx >= JS_ARENA_BLOCK_SIZE_COUNT))
+            if (unlikely(pb->u.block_idx == JS_ARENA_FREE_NIL ||
+                         pb->block_size_idx >= JS_ARENA_BLOCK_SIZE_COUNT))
                 return 0;
             uint8_t tb = jrt->prop_bkt_by_size_idx[pb->block_size_idx];
             bkt = (tb <= 4u) ? (int)tb : -1;
@@ -1141,12 +1188,24 @@ static inline __attribute__((hot)) __maybe_unused int tjit_try_recycle_plain_obj
     {
         JSMallocBlockHeader *ob_h = container_of(obj, JSMallocBlockHeader, user_data);
         uint8_t keep_tf = (uint8_t)(obj->turbo_obj_flags & 32u);
-        ob_h->gc_obj_type = JS_GC_OBJ_TYPE_JS_OBJECT; ob_h->hybrid_young = 0; ob_h->mark = 0;
-        obj->is_prototype = 0; obj->extensible = 1; obj->free_mark = 0; obj->is_exotic = 0;
-        obj->fast_array = 0; obj->is_constructor = 0; obj->is_uncatchable_error = 0;
-        obj->tmp_mark = 0; obj->is_HTMLDDA = 0; obj->turbo_obj_flags = keep_tf;
-        obj->class_id = JS_CLASS_OBJECT; obj->first_weak_ref = NULL; obj->u.opaque = NULL;
-        obj->prop = prop; JS_REF_COUNT(obj) = 0;
+        ob_h->gc_obj_type = JS_GC_OBJ_TYPE_JS_OBJECT;
+        ob_h->hybrid_young = 0;
+        ob_h->mark = 0;
+        obj->is_prototype = 0;
+        obj->extensible = 1;
+        obj->free_mark = 0;
+        obj->is_exotic = 0;
+        obj->fast_array = 0;
+        obj->is_constructor = 0;
+        obj->is_uncatchable_error = 0;
+        obj->tmp_mark = 0;
+        obj->is_HTMLDDA = 0;
+        obj->turbo_obj_flags = keep_tf;
+        obj->class_id = JS_CLASS_OBJECT;
+        obj->first_weak_ref = NULL;
+        obj->u.opaque = NULL;
+        obj->prop = prop;
+        JS_REF_COUNT(obj) = 0;
     }
     TJIT_ASAN_POISON(obj, sizeof(JSObject));
     if (jrt->obj_pool_n[bkt] < 2048u)
@@ -1166,7 +1225,8 @@ static inline void tjit_arena_free_str_block(JSRuntime *rt, void *ptr)
             unsigned int block_size_idx = b->block_size_idx;
             unsigned int block_size = arena_block_sizes[block_size_idx];
             size_t free_size = (size_t)block_size - sizeof(JSMallocBlockHeader) + MALLOC_OVERHEAD;
-            JSArena *ar = (JSArena *)((uint8_t *)b - (size_t)block_size * block_idx - sizeof(JSArena));
+            JSArena *ar =
+                (JSArena *)((uint8_t *)b - (size_t)block_size * block_idx - sizeof(JSArena));
             JSMallocState *s = &rt->malloc_state;
             if (likely(free_size <= s->malloc_size && s->malloc_count > 1 &&
                        (ar->n_used_blocks > 1 ||
@@ -1189,8 +1249,8 @@ static inline void tjit_arena_free_str_block(JSRuntime *rt, void *ptr)
             size_t usz = ((size_t)1024u << mbi) - sizeof(JSMallocBlockHeader);
             size_t fsz = usz + MALLOC_OVERHEAD;
             JSMallocState *s = &rt->malloc_state;
-            if (likely(fsz <= s->malloc_size && s->malloc_count > 1 &&
-                       rt->fast_pool_ok && !rt->in_free && !rt->malloc_state.malloc_limit &&
+            if (likely(fsz <= s->malloc_size && s->malloc_count > 1 && rt->fast_pool_ok &&
+                       !rt->in_free && !rt->malloc_state.malloc_limit &&
                        rt->med_blk_pool_n[mbi] < 32u)) {
                 s->malloc_count--;
                 s->malloc_size -= fsz;
@@ -1203,16 +1263,16 @@ static inline void tjit_arena_free_str_block(JSRuntime *rt, void *ptr)
     js_free_rt(rt, ptr);
 }
 
-static inline __attribute__((hot)) __maybe_unused int
-tjit_try_fast_free_str_rc1(JSRuntime *rt, JSString *sv)
+static inline __attribute__((hot)) __maybe_unused int tjit_try_fast_free_str_rc1(JSRuntime *rt,
+                                                                                 JSString *sv)
 {
 #ifdef ENABLE_DUMPS
     if (unlikely(check_dump_flag(rt, JS_DUMP_FREE)))
         return 0;
 #else
-    if (unlikely(!qjs_tjit_pools_allowed(rt) || rt->in_free ||
-                 rt->gc_phase != JS_GC_PHASE_NONE || rt->hybrid_free_active ||
-                 rt->hybrid_sync_free_budget != 0 || rt->malloc_state.malloc_limit != 0 || sv->atom_type))
+    if (unlikely(!qjs_tjit_pools_allowed(rt) || rt->in_free || rt->gc_phase != JS_GC_PHASE_NONE ||
+                 rt->hybrid_free_active || rt->hybrid_sync_free_budget != 0 ||
+                 rt->malloc_state.malloc_limit != 0 || sv->atom_type))
         return 0;
     if (likely(sv->kind == JS_STRING_KIND_NORMAL)) {
         JS_REF_COUNT(sv) = 0;
@@ -1250,7 +1310,8 @@ tjit_try_fast_free_str_rc1(JSRuntime *rt, JSString *sv)
 }
 
 static inline __attribute__((hot)) __maybe_unused int
-tjit_try_recycle_fast_array_ex(JSRuntime *rt, JSObject *obj, JSProperty *prop, JSValue *vals, int prefer_re_pool)
+tjit_try_recycle_fast_array_ex(JSRuntime *rt, JSObject *obj, JSProperty *prop, JSValue *vals,
+                               int prefer_re_pool)
 {
     TJitRuntime *jrt = rt->tjit_rt;
 #ifdef ENABLE_DUMPS
@@ -1273,25 +1334,31 @@ tjit_try_recycle_fast_array_ex(JSRuntime *rt, JSObject *obj, JSProperty *prop, J
             return 0;
         size_t off = (sizeof(JSObject) + sizeof(TJitInlinePropHdr) + 15u) & ~(size_t)15u;
         if (likely((const uint8_t *)prop == (const uint8_t *)obj + off)) {
-            prop_cap_slots = ((const TJitInlinePropHdr *)((const uint8_t *)obj + off - sizeof(TJitInlinePropHdr)))->property_capacity;
+            prop_cap_slots = ((const TJitInlinePropHdr *)((const uint8_t *)obj + off -
+                                                          sizeof(TJitInlinePropHdr)))
+                                 ->property_capacity;
         } else {
             JSMallocBlockHeader *pb = container_of(prop, JSMallocBlockHeader, user_data);
-            if (unlikely(pb->u.block_idx == JS_ARENA_FREE_NIL || pb->block_size_idx >= JS_ARENA_BLOCK_SIZE_COUNT))
+            if (unlikely(pb->u.block_idx == JS_ARENA_FREE_NIL ||
+                         pb->block_size_idx >= JS_ARENA_BLOCK_SIZE_COUNT))
                 return 0;
             prop_cap_slots = jrt->prop_slots_by_size_idx[pb->block_size_idx];
         }
     } else {
         JSMallocBlockHeader *pb = container_of(prop, JSMallocBlockHeader, user_data);
-        if (unlikely(pb->u.block_idx == JS_ARENA_FREE_NIL || pb->block_size_idx >= JS_ARENA_BLOCK_SIZE_COUNT))
+        if (unlikely(pb->u.block_idx == JS_ARENA_FREE_NIL ||
+                     pb->block_size_idx >= JS_ARENA_BLOCK_SIZE_COUNT))
             return 0;
         prop_cap_slots = jrt->prop_slots_by_size_idx[pb->block_size_idx];
     }
-    uint32_t val_cap_slots = (vb->u.block_idx != JS_ARENA_FREE_NIL && vb->block_size_idx < JS_ARENA_BLOCK_SIZE_COUNT)
-                                 ? jrt->val_slots_by_size_idx[vb->block_size_idx]
-                                 : ((vb->u.block_idx == JS_ARENA_FREE_NIL && vb->block_size_idx == 0xf0u)
-                                        ? (uint32_t)((1024u - sizeof(JSMallocBlockHeader)) / sizeof(JSValue))
-                                        : 0u);
-    ob->hybrid_young = 0; ob->mark = 0;
+    uint32_t val_cap_slots =
+        (vb->u.block_idx != JS_ARENA_FREE_NIL && vb->block_size_idx < JS_ARENA_BLOCK_SIZE_COUNT)
+            ? jrt->val_slots_by_size_idx[vb->block_size_idx]
+            : ((vb->u.block_idx == JS_ARENA_FREE_NIL && vb->block_size_idx == 0xf0u)
+                   ? (uint32_t)((1024u - sizeof(JSMallocBlockHeader)) / sizeof(JSValue))
+                   : 0u);
+    ob->hybrid_young = 0;
+    ob->mark = 0;
     if (!prefer_re_pool && jrt->arr_pool_n < TJIT_ARR_POOL_MAX && prop_cap_slots >= 1u &&
         val_cap_slots >= 8u && val_cap_slots <= 63u) {
         obj->u.array.u1.size = (int)val_cap_slots;
@@ -1301,7 +1368,8 @@ tjit_try_recycle_fast_array_ex(JSRuntime *rt, JSObject *obj, JSProperty *prop, J
         jrt->arr_pool[jrt->arr_pool_n++] = obj;
         return 1;
     }
-    if (prop_cap_slots >= 4u && val_cap_slots >= 1u && val_cap_slots <= 31u && jrt->re_res_pool_n < 256u) {
+    if (prop_cap_slots >= 4u && val_cap_slots >= 1u && val_cap_slots <= 31u &&
+        jrt->re_res_pool_n < 256u) {
         obj->u.array.u1.size = (int)val_cap_slots;
         obj->prop = prop;
         obj->u.array.u.values = vals;
@@ -1309,8 +1377,8 @@ tjit_try_recycle_fast_array_ex(JSRuntime *rt, JSObject *obj, JSProperty *prop, J
         jrt->re_res_pool[jrt->re_res_pool_n++] = obj;
         return 1;
     }
-    if (jrt->arr_pool_n < TJIT_ARR_POOL_MAX && prop_cap_slots >= 1u &&
-        val_cap_slots >= 8u && val_cap_slots <= 63u) {
+    if (jrt->arr_pool_n < TJIT_ARR_POOL_MAX && prop_cap_slots >= 1u && val_cap_slots >= 8u &&
+        val_cap_slots <= 63u) {
         obj->u.array.u1.size = (int)val_cap_slots;
         obj->prop = prop;
         obj->u.array.u.values = vals;
@@ -1321,7 +1389,8 @@ tjit_try_recycle_fast_array_ex(JSRuntime *rt, JSObject *obj, JSProperty *prop, J
     return 0;
 }
 
-static __maybe_unused int tjit_try_recycle_fast_array(JSRuntime *rt, JSObject *obj, JSProperty *prop, JSValue *vals)
+static __maybe_unused int tjit_try_recycle_fast_array(JSRuntime *rt, JSObject *obj,
+                                                      JSProperty *prop, JSValue *vals)
 {
     return tjit_try_recycle_fast_array_ex(rt, obj, prop, vals, 0);
 }
@@ -1329,8 +1398,8 @@ static __maybe_unused int tjit_try_recycle_fast_array(JSRuntime *rt, JSObject *o
 static void tjit_free_var_ref_blk(JSRuntime *rt, JSVarRef *vr)
 {
     TJitRuntime *jrt = rt->tjit_rt;
-    if (likely(jrt && jrt->enabled && qjs_tjit_pools_allowed(rt) && !rt->in_free && !rt->malloc_state.malloc_limit &&
-               jrt->vref_pool_n < TJIT_VREF_POOL_MAX)) {
+    if (likely(jrt && jrt->enabled && qjs_tjit_pools_allowed(rt) && !rt->in_free &&
+               !rt->malloc_state.malloc_limit && jrt->vref_pool_n < TJIT_VREF_POOL_MAX)) {
         TJIT_ASAN_POISON(vr, sizeof(JSVarRef));
         jrt->vref_pool[jrt->vref_pool_n++] = vr;
         return;
@@ -1342,7 +1411,8 @@ static JSVarRef *tjit_alloc_var_ref_blk(JSContext *ctx)
 {
     JSRuntime *rt = ctx->rt;
     TJitRuntime *jrt = rt->tjit_rt;
-    if (likely(jrt && jrt->enabled && qjs_tjit_pools_allowed(rt) && !rt->malloc_state.malloc_limit && jrt->vref_pool_n > 0)) {
+    if (likely(jrt && jrt->enabled && qjs_tjit_pools_allowed(rt) &&
+               !rt->malloc_state.malloc_limit && jrt->vref_pool_n > 0)) {
         JSVarRef *vr = (JSVarRef *)jrt->vref_pool[--jrt->vref_pool_n];
         TJIT_ASAN_UNPOISON(vr, sizeof(JSVarRef));
         return vr;
@@ -1354,8 +1424,7 @@ static int tjit_try_recycle_closure_ex(JSRuntime *rt, JSObject *p, int already_u
 {
     TJitRuntime *jrt = rt->tjit_rt;
     if (unlikely(!jrt || !jrt->enabled || !qjs_tjit_pools_allowed(rt) || rt->in_free ||
-                 rt->gc_phase == JS_GC_PHASE_REMOVE_CYCLES ||
-                 rt->malloc_state.malloc_limit != 0 ||
+                 rt->gc_phase == JS_GC_PHASE_REMOVE_CYCLES || rt->malloc_state.malloc_limit != 0 ||
                  !p->extensible || p->is_prototype || p->first_weak_ref || p->u.func.home_object ||
                  p->class_id != JS_CLASS_BYTECODE_FUNCTION))
         return 0;
@@ -1454,12 +1523,18 @@ static int tjit_try_recycle_closure_ex(JSRuntime *rt, JSObject *p, int already_u
         jrt->clos_pool[jrt->clos_pool_n++] = p;
     return 1;
 }
-static __maybe_unused int tjit_try_recycle_closure(JSRuntime *rt, JSObject *p) { return tjit_try_recycle_closure_ex(rt, p, 0); }
-static __maybe_unused int tjit_try_recycle_closure_unlinked(JSRuntime *rt, JSObject *p) { return tjit_try_recycle_closure_ex(rt, p, 1); }
+static __maybe_unused int tjit_try_recycle_closure(JSRuntime *rt, JSObject *p)
+{
+    return tjit_try_recycle_closure_ex(rt, p, 0);
+}
+static __maybe_unused int tjit_try_recycle_closure_unlinked(JSRuntime *rt, JSObject *p)
+{
+    return tjit_try_recycle_closure_ex(rt, p, 1);
+}
 
 static __attribute__((noinline, hot)) void
-tjit_fast_graph_drop_rc1_nonobj(JSRuntime *rt, JSValue fv, void *vp, uint32_t ftag,
-                                JSValue *defer, uint32_t *p_dn)
+tjit_fast_graph_drop_rc1_nonobj(JSRuntime *rt, JSValue fv, void *vp, uint32_t ftag, JSValue *defer,
+                                uint32_t *p_dn)
 {
     if (likely(ftag == (uint32_t)JS_TAG_STRING)) {
 #ifndef ENABLE_DUMPS
@@ -1507,10 +1582,9 @@ tjit_fast_graph_drop_rc1_nonobj(JSRuntime *rt, JSValue fv, void *vp, uint32_t ft
     }
 }
 
-static inline void
-tjit_fast_graph_drop_rc1(JSRuntime *rt, JSValue fv, void *vp, uint32_t ftag,
-                         JSObject **work, uint32_t *p_wn,
-                         JSValue *defer, uint32_t *p_dn)
+static inline void tjit_fast_graph_drop_rc1(JSRuntime *rt, JSValue fv, void *vp, uint32_t ftag,
+                                            JSObject **work, uint32_t *p_wn, JSValue *defer,
+                                            uint32_t *p_dn)
 {
     if (likely(ftag == (uint32_t)JS_TAG_OBJECT)) {
         JSGCObjectHeader *gh = (JSGCObjectHeader *)vp;
@@ -1537,7 +1611,7 @@ tjit_fast_graph_drop_rc1(JSRuntime *rt, JSValue fv, void *vp, uint32_t ftag,
         int32_t _sh_rc = --JS_REF_COUNT(sh_);                                                      \
         if (unlikely(_sh_rc < (min_))) {                                                           \
             if (_sh_rc <= 0) {                                                                     \
-                uint32_t _ns = TJIT_NORM_SH_SLOT(sh_);                          \
+                uint32_t _ns = TJIT_NORM_SH_SLOT(sh_);                                             \
                 if ((jrt_)->norm_sh_cache[_ns] == (void *)(sh_))                                   \
                     (jrt_)->norm_sh_cache[_ns] = NULL;                                             \
                 js_free_shape0((rt_), (sh_));                                                      \
@@ -1555,7 +1629,7 @@ tjit_fast_graph_drop_rc1(JSRuntime *rt, JSValue fv, void *vp, uint32_t ftag,
 #define TJIT_FAST_REL_SHAPE(rt_, jrt_, sh_, min_)                                                  \
     do {                                                                                           \
         if (unlikely(--JS_REF_COUNT(sh_) <= 0)) {                                                  \
-            uint32_t _ns = TJIT_NORM_SH_SLOT(sh_);                              \
+            uint32_t _ns = TJIT_NORM_SH_SLOT(sh_);                                                 \
             if ((jrt_)->norm_sh_cache[_ns] == (void *)(sh_))                                       \
                 (jrt_)->norm_sh_cache[_ns] = NULL;                                                 \
             js_free_shape0((rt_), (sh_));                                                          \
@@ -1569,7 +1643,8 @@ tjit_fast_graph_drop_rc1(JSRuntime *rt, JSValue fv, void *vp, uint32_t ftag,
  * Strict loop invariant: (dn + wn) <= 64 at every step; zero recursion, zero re-entrant JS calls
  * while tearing down fast nodes, and 100% clean defer[] drain after work[] is empty. */
 static void delete_map_weak_ref(JSRuntime *rt, JSMapRecord *mr);
-static __attribute__((noinline, hot)) void tjit_try_collapse_self_vref_rc1(JSRuntime *rt, JSObject *obj);
+static __attribute__((noinline, hot)) void tjit_try_collapse_self_vref_rc1(JSRuntime *rt,
+                                                                           JSObject *obj);
 
 static __attribute__((noinline, hot)) __maybe_unused int
 tjit_try_fast_free_obj_graph(JSRuntime *rt, JSObject *root)
@@ -1622,7 +1697,8 @@ tjit_try_fast_free_obj_graph(JSRuntime *rt, JSObject *root)
             if (unlikely(cur->turbo_obj_flags & TJIT_TURBO_SELF_VREF))
                 cur->turbo_obj_flags &= ~TJIT_TURBO_SELF_VREF;
             if (likely(!cur->is_exotic && !cur->is_prototype && !cur->first_weak_ref &&
-                       ((cur->turbo_obj_flags & ~32u) == 0 || cur->turbo_obj_flags == TJIT_TURBO_CAP64))) {
+                       ((cur->turbo_obj_flags & ~32u) == 0 ||
+                        cur->turbo_obj_flags == TJIT_TURBO_CAP64))) {
                 JSShape *fsh = cur->shape;
                 uint32_t fpcnt = (uint32_t)fsh->prop_count;
                 JSProperty *fprop = cur->prop;
@@ -1657,7 +1733,8 @@ tjit_try_fast_free_obj_graph(JSRuntime *rt, JSObject *root)
                             for (; fi + 1u < fpcnt; fi += 2u) {
                                 JSValue _v0 = fprop[fi].u.value;
                                 JSValue _v1 = fprop[fi + 1u].u.value;
-                                if (likely((((int32_t)JS_VALUE_GET_TAG(_v0) | (int32_t)JS_VALUE_GET_TAG(_v1)) >= 0)))
+                                if (likely((((int32_t)JS_VALUE_GET_TAG(_v0) |
+                                             (int32_t)JS_VALUE_GET_TAG(_v1)) >= 0)))
                                     continue;
                                 TJIT_GRAPH_DROP_VAL(_v0);
                                 TJIT_GRAPH_DROP_VAL(_v1);
@@ -1669,7 +1746,8 @@ tjit_try_fast_free_obj_graph(JSRuntime *rt, JSObject *root)
                         TJIT_FAST_REL_SHAPE(rt, jrt, fsh, fsh_min);
                         if (!fprop && z_cap && cur->turbo_obj_flags == 0 && !cur->u.opaque &&
                             !tjit_obj_inline_prop_current(cur) && jrt->prom_obj_pool_n < 1024u) {
-                            JSMallocBlockHeader *ob_z = container_of(cur, JSMallocBlockHeader, user_data);
+                            JSMallocBlockHeader *ob_z =
+                                container_of(cur, JSMallocBlockHeader, user_data);
                             if (likely(ob_z->u.block_idx != JS_ARENA_FREE_NIL &&
                                        ob_z->block_size_idx < JS_ARENA_BLOCK_SIZE_COUNT)) {
                                 cur->shape = NULL;
@@ -1708,8 +1786,7 @@ tjit_try_fast_free_obj_graph(JSRuntime *rt, JSObject *root)
                     1;
 #endif
                 if (likely(fpcnt <= 8u && acnt <= 64u && dn + wn + fpcnt + acnt <= 96u &&
-                           (fpcnt == 0u || fprop != NULL) &&
-                           (acnt == 0u || avals != NULL) &&
+                           (fpcnt == 0u || fprop != NULL) && (acnt == 0u || avals != NULL) &&
                            TJIT_CAN_FAST_REL_SHAPE(rt, fsh, fsh_min))) {
                     int ok_arr = 1;
                     if (fpcnt > 0u) {
@@ -1737,7 +1814,8 @@ tjit_try_fast_free_obj_graph(JSRuntime *rt, JSObject *root)
                             for (; ai + 1u < acnt; ai += 2u) {
                                 JSValue _v0 = avals[ai];
                                 JSValue _v1 = avals[ai + 1u];
-                                if (likely((((int32_t)JS_VALUE_GET_TAG(_v0) | (int32_t)JS_VALUE_GET_TAG(_v1)) >= 0)))
+                                if (likely((((int32_t)JS_VALUE_GET_TAG(_v0) |
+                                             (int32_t)JS_VALUE_GET_TAG(_v1)) >= 0)))
                                     continue;
                                 TJIT_GRAPH_DROP_VAL(_v0);
                                 TJIT_GRAPH_DROP_VAL(_v1);
@@ -1747,7 +1825,8 @@ tjit_try_fast_free_obj_graph(JSRuntime *rt, JSObject *root)
                         }
                         int prefer_re = (fpcnt >= 3u);
                         TJIT_FAST_REL_SHAPE(rt, jrt, fsh, fsh_min);
-                        if (!(fprop && avals && tjit_try_recycle_fast_array_ex(rt, cur, fprop, avals, prefer_re))) {
+                        if (!(fprop && avals &&
+                              tjit_try_recycle_fast_array_ex(rt, cur, fprop, avals, prefer_re))) {
                             if (avals)
                                 js_free_rt(rt, avals);
                             if (fprop && !tjit_obj_inline_prop_current(cur))
@@ -1771,7 +1850,8 @@ tjit_try_fast_free_obj_graph(JSRuntime *rt, JSObject *root)
                         jrt->clos_pool_n < TJIT_CLOS_POOL_MAX && csh->prop_count == 2) {
                         is_proto_clos = 0;
                     } else if (csh == (JSShape *)jrt->clos_proto_tmpl_shape &&
-                               jrt->clos_proto_pool_n < TJIT_CLOS_POOL_MAX && csh->prop_count == 3) {
+                               jrt->clos_proto_pool_n < TJIT_CLOS_POOL_MAX &&
+                               csh->prop_count == 3) {
                         is_proto_clos = 1;
                     }
                     JSFunctionBytecode *cb = cur->u.func.function_bytecode;
@@ -1847,17 +1927,18 @@ tjit_try_fast_free_obj_graph(JSRuntime *rt, JSObject *root)
                     JSShape *fsh = cur->shape;
                     uint32_t fpcnt = (uint32_t)fsh->prop_count;
                     JSFunctionBytecode *cb = cur->u.func.function_bytecode;
-                    uint32_t cvc = (cb && cur->u.func.var_refs) ? (uint32_t)cb->closure_var_count : 0u;
+                    uint32_t cvc =
+                        (cb && cur->u.func.var_refs) ? (uint32_t)cb->closure_var_count : 0u;
                     int32_t fsh_min =
 #ifdef QJS_PROPERTY_IC
                         (int32_t)js_property_ic_shape_refs(fsh) + 1;
 #else
                         1;
 #endif
-                    int ok_clos = (fpcnt <= 8u && dn + wn + fpcnt + cvc <= 96u &&
-                                   (fpcnt == 0u || cur->prop != NULL) &&
-                                   (!cb || JS_REF_COUNT(cb) > 1) &&
-                                   TJIT_CAN_FAST_REL_SHAPE(rt, fsh, fsh_min));
+                    int ok_clos =
+                        (fpcnt <= 8u && dn + wn + fpcnt + cvc <= 96u &&
+                         (fpcnt == 0u || cur->prop != NULL) && (!cb || JS_REF_COUNT(cb) > 1) &&
+                         TJIT_CAN_FAST_REL_SHAPE(rt, fsh, fsh_min));
                     if (likely(ok_clos && fpcnt > 0u)) {
                         JSShapeProperty *cprs = get_shape_prop(fsh);
                         for (uint32_t pi = 0; pi < fpcnt; pi++) {
@@ -1953,9 +2034,8 @@ tjit_try_fast_free_obj_graph(JSRuntime *rt, JSObject *root)
                 JSString *rpat = cur->u.regexp.pattern;
                 if (likely(JS_REF_COUNT(fsh) > fsh_min && fsh->prop_count == 1 && fprop != NULL &&
                            !(get_shape_prop(fsh)[0].flags & JS_PROP_TMASK) &&
-                           !JS_VALUE_HAS_REF_COUNT(fprop[0].u.value) &&
-                           rbc != NULL && rpat != NULL &&
-                           JS_REF_COUNT(rbc) > 1 && JS_REF_COUNT(rpat) > 1)) {
+                           !JS_VALUE_HAS_REF_COUNT(fprop[0].u.value) && rbc != NULL &&
+                           rpat != NULL && JS_REF_COUNT(rbc) > 1 && JS_REF_COUNT(rpat) > 1)) {
                     list_del(&cur->header.link);
                     JS_REF_COUNT(rbc)--;
                     JS_REF_COUNT(rpat)--;
@@ -2003,8 +2083,7 @@ tjit_try_fast_free_obj_graph(JSRuntime *rt, JSObject *root)
                     1;
 #endif
                 if (likely(bf != NULL && bf->argc >= 0 && b_argc <= 16u && fpcnt <= 8u &&
-                           dn + wn + fpcnt + 2u + b_argc <= 96u &&
-                           (fpcnt == 0u || fprop != NULL) &&
+                           dn + wn + fpcnt + 2u + b_argc <= 96u && (fpcnt == 0u || fprop != NULL) &&
                            TJIT_CAN_FAST_REL_SHAPE(rt, fsh, fsh_min))) {
                     int ok_bf = 1;
                     if (fpcnt > 0u) {
@@ -2058,14 +2137,14 @@ tjit_try_fast_free_obj_graph(JSRuntime *rt, JSObject *root)
 #endif
                 uint32_t rcnt = s ? (uint32_t)s->record_count : 0u;
                 uint32_t drop_budget = s ? (s->is_weak ? rcnt : (rcnt * 2u)) : 0u;
-                if (likely((!s || rcnt <= 32u) &&
-                           dn + wn + drop_budget <= 96u &&
+                if (likely((!s || rcnt <= 32u) && dn + wn + drop_budget <= 96u &&
                            fsh->prop_count == 0 && fsh->prop_size == 0 &&
                            TJIT_CAN_FAST_REL_SHAPE(rt, fsh, fsh_min))) {
                     int mr_ok = 1;
                     if (s) {
                         struct list_head *mel;
-                        list_for_each(mel, &s->records) {
+                        list_for_each(mel, &s->records)
+                        {
                             JSMapRecord *mr = list_entry(mel, JSMapRecord, link);
                             if (unlikely(mr->ref_count > 1)) {
                                 mr_ok = 0;
@@ -2077,13 +2156,15 @@ tjit_try_fast_free_obj_graph(JSRuntime *rt, JSObject *root)
                         if (s) {
                             struct list_head *mel, *mel1;
                             if (s->is_weak) {
-                                list_for_each(mel, &s->records) {
+                                list_for_each(mel, &s->records)
+                                {
                                     JSMapRecord *mr = list_entry(mel, JSMapRecord, link);
                                     if (!mr->empty)
                                         delete_map_weak_ref(rt, mr);
                                 }
                             }
-                            list_for_each_safe(mel, mel1, &s->records) {
+                            list_for_each_safe(mel, mel1, &s->records)
+                            {
                                 JSMapRecord *mr = list_entry(mel, JSMapRecord, link);
                                 if (!mr->empty) {
                                     JSValue mk = mr->key;
@@ -2117,7 +2198,8 @@ tjit_try_fast_free_obj_graph(JSRuntime *rt, JSObject *root)
                         list_del(&cur->header.link);
                         TJIT_FAST_REL_SHAPE(rt, jrt, fsh, fsh_min);
                         cur->shape = NULL;
-                        JSMallocBlockHeader *ob_mg = container_of(cur, JSMallocBlockHeader, user_data);
+                        JSMallocBlockHeader *ob_mg =
+                            container_of(cur, JSMallocBlockHeader, user_data);
                         if (likely(jrt->prom_obj_pool_n < 1024u &&
                                    ob_mg->u.block_idx != JS_ARENA_FREE_NIL &&
                                    ob_mg->block_size_idx < JS_ARENA_BLOCK_SIZE_COUNT)) {
@@ -2170,7 +2252,8 @@ tjit_try_fast_free_obj_graph(JSRuntime *rt, JSObject *root)
 static __maybe_unused __attribute__((noinline, hot)) int
 tjit_try_fast_free_leaf_nonplain(JSRuntime *rt, JSObject *p)
 {
-#if !defined(ENABLE_DUMPS) && !defined(QJS_TJIT_ASAN_ACTIVE) && !defined(QJS_DEBUGGER) && !defined(FORCE_GC_AT_MALLOC)
+#if !defined(ENABLE_DUMPS) && !defined(QJS_TJIT_ASAN_ACTIVE) && !defined(QJS_DEBUGGER) &&          \
+    !defined(FORCE_GC_AT_MALLOC)
     TJitRuntime *jrt = rt->tjit_rt;
     if (likely(jrt != NULL)) {
         uint16_t cid = p->class_id;
@@ -2181,8 +2264,8 @@ tjit_try_fast_free_leaf_nonplain(JSRuntime *rt, JSObject *p)
             JSProperty *fprop = p->prop;
             JSValue *avals = p->u.array.u.values;
             if (likely(actx && fsh == actx->array_shape && p->fast_array && p->extensible &&
-                       (p->turbo_obj_flags & ~32u) == 0 && acnt <= 63u &&
-                       fprop != NULL && avals != NULL && jrt->arr_pool_n < TJIT_ARR_POOL_MAX &&
+                       (p->turbo_obj_flags & ~32u) == 0 && acnt <= 63u && fprop != NULL &&
+                       avals != NULL && jrt->arr_pool_n < TJIT_ARR_POOL_MAX &&
                        !JS_VALUE_HAS_REF_COUNT(fprop[0].u.value))) {
                 int32_t fsh_min =
 #ifdef QJS_PROPERTY_IC
@@ -2194,8 +2277,10 @@ tjit_try_fast_free_leaf_nonplain(JSRuntime *rt, JSObject *p)
                     JSMallocBlockHeader *ob = container_of(p, JSMallocBlockHeader, user_data);
                     JSMallocBlockHeader *vb = container_of(avals, JSMallocBlockHeader, user_data);
                     JSMallocBlockHeader *pb = container_of(fprop, JSMallocBlockHeader, user_data);
-                    int vb_small = (vb->u.block_idx != JS_ARENA_FREE_NIL && vb->block_size_idx < JS_ARENA_BLOCK_SIZE_COUNT);
-                    int vb_med0  = (vb->u.block_idx == JS_ARENA_FREE_NIL && vb->block_size_idx == 0xf0u);
+                    int vb_small = (vb->u.block_idx != JS_ARENA_FREE_NIL &&
+                                    vb->block_size_idx < JS_ARENA_BLOCK_SIZE_COUNT);
+                    int vb_med0 =
+                        (vb->u.block_idx == JS_ARENA_FREE_NIL && vb->block_size_idx == 0xf0u);
                     if (likely(ob->u.block_idx != JS_ARENA_FREE_NIL &&
                                ob->block_size_idx < JS_ARENA_BLOCK_SIZE_COUNT &&
                                (vb_small || vb_med0) &&
@@ -2203,8 +2288,10 @@ tjit_try_fast_free_leaf_nonplain(JSRuntime *rt, JSObject *p)
                                 (pb->u.block_idx != JS_ARENA_FREE_NIL &&
                                  pb->block_size_idx < JS_ARENA_BLOCK_SIZE_COUNT &&
                                  jrt->prop_slots_by_size_idx[pb->block_size_idx] >= 1u)))) {
-                        uint32_t vcap = vb_small ? jrt->val_slots_by_size_idx[vb->block_size_idx]
-                                                 : (uint32_t)((1024u - sizeof(JSMallocBlockHeader)) / sizeof(JSValue));
+                        uint32_t vcap = vb_small
+                                            ? jrt->val_slots_by_size_idx[vb->block_size_idx]
+                                            : (uint32_t)((1024u - sizeof(JSMallocBlockHeader)) /
+                                                         sizeof(JSValue));
                         if (likely(vcap >= 8u && vcap <= 63u)) {
                             /* AF2: Single-pass 2-wide progressive element release (halves i.slice() scan in mitt!) */
                             uint32_t ai = 0;
@@ -2220,7 +2307,9 @@ tjit_try_fast_free_leaf_nonplain(JSRuntime *rt, JSObject *p)
                                     if (likely(JS_REF_COUNT(vp0) > 1)) {
                                         JS_REF_COUNT(vp0)--;
                                         avals[ai] = JS_UNDEFINED;
-                                    } else if (t0 == JS_TAG_STRING && likely(tjit_try_fast_free_str_rc1(rt, (JSString *)vp0))) {
+                                    } else if (t0 == JS_TAG_STRING &&
+                                               likely(tjit_try_fast_free_str_rc1(
+                                                   rt, (JSString *)vp0))) {
                                         avals[ai] = JS_UNDEFINED;
                                     } else {
                                         goto leaf_slow_fallback;
@@ -2231,7 +2320,9 @@ tjit_try_fast_free_leaf_nonplain(JSRuntime *rt, JSObject *p)
                                     if (likely(JS_REF_COUNT(vp1) > 1)) {
                                         JS_REF_COUNT(vp1)--;
                                         avals[ai + 1u] = JS_UNDEFINED;
-                                    } else if (t1 == JS_TAG_STRING && likely(tjit_try_fast_free_str_rc1(rt, (JSString *)vp1))) {
+                                    } else if (t1 == JS_TAG_STRING &&
+                                               likely(tjit_try_fast_free_str_rc1(
+                                                   rt, (JSString *)vp1))) {
                                         avals[ai + 1u] = JS_UNDEFINED;
                                     } else {
                                         goto leaf_slow_fallback;
@@ -2246,7 +2337,9 @@ tjit_try_fast_free_leaf_nonplain(JSRuntime *rt, JSObject *p)
                                     if (likely(JS_REF_COUNT(vp0) > 1)) {
                                         JS_REF_COUNT(vp0)--;
                                         avals[ai] = JS_UNDEFINED;
-                                    } else if (t0 == JS_TAG_STRING && likely(tjit_try_fast_free_str_rc1(rt, (JSString *)vp0))) {
+                                    } else if (t0 == JS_TAG_STRING &&
+                                               likely(tjit_try_fast_free_str_rc1(
+                                                   rt, (JSString *)vp0))) {
                                         avals[ai] = JS_UNDEFINED;
                                     } else {
                                         goto leaf_slow_fallback;
@@ -2303,7 +2396,8 @@ tjit_try_fast_free_leaf_nonplain(JSRuntime *rt, JSObject *p)
                         void *vp = JS_VALUE_GET_PTR(pv);
                         if (likely(JS_REF_COUNT(vp) > 1))
                             continue;
-                        if (ptag == JS_TAG_STRING && JS_REF_COUNT(vp) == 1 && !((JSString *)vp)->atom_type &&
+                        if (ptag == JS_TAG_STRING && JS_REF_COUNT(vp) == 1 &&
+                            !((JSString *)vp)->atom_type &&
                             (((JSString *)vp)->kind == JS_STRING_KIND_NORMAL ||
                              ((JSString *)vp)->kind == JS_STRING_KIND_SLICE)) {
                             has_rc1_str = 1;
@@ -2314,9 +2408,10 @@ tjit_try_fast_free_leaf_nonplain(JSRuntime *rt, JSObject *p)
                     }
                     if (likely(pv_ok)) {
                         if (!fprop) {
-                            JSMallocBlockHeader *ob0 = container_of(p, JSMallocBlockHeader, user_data);
-                            if (likely(fsh->prop_size == 0 && p->turbo_obj_flags == 0 && !p->u.opaque &&
-                                       jrt->prom_obj_pool_n < 1024u &&
+                            JSMallocBlockHeader *ob0 =
+                                container_of(p, JSMallocBlockHeader, user_data);
+                            if (likely(fsh->prop_size == 0 && p->turbo_obj_flags == 0 &&
+                                       !p->u.opaque && jrt->prom_obj_pool_n < 1024u &&
                                        ob0->u.block_idx != JS_ARENA_FREE_NIL &&
                                        ob0->block_size_idx < JS_ARENA_BLOCK_SIZE_COUNT)) {
                                 list_del(&p->header.link);
@@ -2330,16 +2425,28 @@ tjit_try_fast_free_leaf_nonplain(JSRuntime *rt, JSObject *p)
                                 return 1;
                             }
                         } else {
-                            JSMallocBlockHeader *ob = container_of(p, JSMallocBlockHeader, user_data);
+                            JSMallocBlockHeader *ob =
+                                container_of(p, JSMallocBlockHeader, user_data);
                             int bkt = -1;
                             if (likely(ob->u.block_idx != JS_ARENA_FREE_NIL &&
                                        ob->block_size_idx < JS_ARENA_BLOCK_SIZE_COUNT)) {
-                                size_t ioff = (sizeof(JSObject) + sizeof(TJitInlinePropHdr) + 15u) & ~(size_t)15u;
-                                if (p->turbo_obj_flags == 32u && (const uint8_t *)fprop == (const uint8_t *)p + ioff) {
-                                    uint32_t icap = ((const TJitInlinePropHdr *)((const uint8_t *)p + ioff - sizeof(TJitInlinePropHdr)))->property_capacity;
-                                    bkt = (icap >= 28u) ? 4 : (icap >= 16u) ? 3 : (icap >= 8u) ? 2 : (icap >= 4u) ? 1 : (icap >= 2u) ? 0 : -1;
+                                size_t ioff = (sizeof(JSObject) + sizeof(TJitInlinePropHdr) + 15u) &
+                                              ~(size_t)15u;
+                                if (p->turbo_obj_flags == 32u &&
+                                    (const uint8_t *)fprop == (const uint8_t *)p + ioff) {
+                                    uint32_t icap =
+                                        ((const TJitInlinePropHdr *)((const uint8_t *)p + ioff -
+                                                                     sizeof(TJitInlinePropHdr)))
+                                            ->property_capacity;
+                                    bkt = (icap >= 28u)   ? 4
+                                          : (icap >= 16u) ? 3
+                                          : (icap >= 8u)  ? 2
+                                          : (icap >= 4u)  ? 1
+                                          : (icap >= 2u)  ? 0
+                                                          : -1;
                                 } else {
-                                    JSMallocBlockHeader *pb = container_of(fprop, JSMallocBlockHeader, user_data);
+                                    JSMallocBlockHeader *pb =
+                                        container_of(fprop, JSMallocBlockHeader, user_data);
                                     if (likely(pb->u.block_idx != JS_ARENA_FREE_NIL &&
                                                pb->block_size_idx < JS_ARENA_BLOCK_SIZE_COUNT)) {
                                         uint8_t tb = jrt->prop_bkt_by_size_idx[pb->block_size_idx];
@@ -2363,7 +2470,8 @@ tjit_try_fast_free_leaf_nonplain(JSRuntime *rt, JSObject *p)
                                             fprop[fi].u.value = JS_UNDEFINED;
                                             if (JS_REF_COUNT(vp) > 1)
                                                 JS_REF_COUNT(vp)--;
-                                            else if (!tjit_try_fast_free_str_rc1(rt, (JSString *)vp))
+                                            else if (!tjit_try_fast_free_str_rc1(rt,
+                                                                                 (JSString *)vp))
                                                 JS_FreeValueRT(rt, pv);
                                         }
                                     }
@@ -2395,10 +2503,12 @@ tjit_try_fast_free_leaf_nonplain(JSRuntime *rt, JSObject *p)
             if (likely((p->turbo_obj_flags & TJIT_TURBO_FAST_CLOS) == TJIT_TURBO_FAST_CLOS &&
                        p->extensible && !p->u.func.home_object &&
                        (csh == (JSShape *)jrt->clos_tmpl_shape || is_pclos) &&
-                       (is_pclos ? (jrt->clos_proto_pool_n < TJIT_CLOS_POOL_MAX && csh->prop_count == 3)
-                                 : (jrt->clos_pool_n < TJIT_CLOS_POOL_MAX && csh->prop_count == 2)) &&
+                       (is_pclos
+                            ? (jrt->clos_proto_pool_n < TJIT_CLOS_POOL_MAX && csh->prop_count == 3)
+                            : (jrt->clos_pool_n < TJIT_CLOS_POOL_MAX && csh->prop_count == 2)) &&
                        cb != NULL && JS_REF_COUNT(cb) > 1 && cb->closure_var_count <= 4)) {
-                JSContext *tctx = (JSContext *)(is_pclos ? jrt->clos_proto_tmpl_ctx : jrt->clos_tmpl_ctx);
+                JSContext *tctx =
+                    (JSContext *)(is_pclos ? jrt->clos_proto_tmpl_ctx : jrt->clos_tmpl_ctx);
                 JSContext *rlm_p = is_pclos ? js_autoinit_get_realm(&p->prop[2]) : NULL;
                 if (likely(tctx && (tctx->closure_template_mode & 5u) == 5u &&
                            tctx->closure_template_shapes[is_pclos] == csh &&
@@ -2428,10 +2538,15 @@ tjit_try_fast_free_leaf_nonplain(JSRuntime *rt, JSObject *p)
                                 else
                                     jrt->clos_pool[jrt->clos_pool_n++] = p;
                                 return 1;
-                            } else if (JS_REF_COUNT(vr0) == 1 && likely(!vr0->is_coro && jrt->vref_pool_n < TJIT_VREF_POOL_MAX)) {
-                                void *vrv_p = (vr0->is_detached && JS_VALUE_HAS_REF_COUNT(vr0->value))
-                                                  ? JS_VALUE_GET_PTR(vr0->value) : NULL;
-                                if (likely(!vrv_p || JS_REF_COUNT(vrv_p) > (1 + (vrv_p == nm_p ? 1 : 0)))) {
+                            } else if (JS_REF_COUNT(vr0) == 1 &&
+                                       likely(!vr0->is_coro &&
+                                              jrt->vref_pool_n < TJIT_VREF_POOL_MAX)) {
+                                void *vrv_p =
+                                    (vr0->is_detached && JS_VALUE_HAS_REF_COUNT(vr0->value))
+                                        ? JS_VALUE_GET_PTR(vr0->value)
+                                        : NULL;
+                                if (likely(!vrv_p ||
+                                           JS_REF_COUNT(vrv_p) > (1 + (vrv_p == nm_p ? 1 : 0)))) {
                                     if (is_pclos)
                                         JS_REF_COUNT(rlm_p)--;
                                     if (nm_p)
@@ -2483,7 +2598,8 @@ tjit_try_fast_free_leaf_nonplain(JSRuntime *rt, JSObject *p)
                                     }
                                     if (vr->is_detached && JS_VALUE_HAS_REF_COUNT(vr->value)) {
                                         void *vp = JS_VALUE_GET_PTR(vr->value);
-                                        if (unlikely(JS_REF_COUNT(vp) <= (int32_t)(cvc + (vp == nm_p ? 1u : 0u)))) {
+                                        if (unlikely(JS_REF_COUNT(vp) <=
+                                                     (int32_t)(cvc + (vp == nm_p ? 1u : 0u)))) {
                                             ok_m = 0;
                                             break;
                                         }
@@ -2538,8 +2654,7 @@ tjit_try_fast_free_leaf_nonplain(JSRuntime *rt, JSObject *p)
             if (likely(!p->is_exotic && p->extensible && (p->turbo_obj_flags & ~32u) == 0 &&
                        fsh->prop_count == 1 && fprop != NULL &&
                        !(get_shape_prop(fsh)[0].flags & JS_PROP_TMASK) &&
-                       !JS_VALUE_HAS_REF_COUNT(fprop[0].u.value) &&
-                       rbc != NULL && rpat != NULL &&
+                       !JS_VALUE_HAS_REF_COUNT(fprop[0].u.value) && rbc != NULL && rpat != NULL &&
                        JS_REF_COUNT(rbc) > 1 && JS_REF_COUNT(rpat) > 1)) {
                 int32_t fsh_min =
 #ifdef QJS_PROPERTY_IC
@@ -2577,23 +2692,23 @@ leaf_slow_fallback:;
     return tjit_try_fast_free_leaf_obj_slow(rt, p);
 }
 
-static inline int
-tjit_try_fast_free_leaf_obj(JSRuntime *rt, JSObject *p)
+static inline int tjit_try_fast_free_leaf_obj(JSRuntime *rt, JSObject *p)
 {
-#if !defined(ENABLE_DUMPS) && !defined(QJS_TJIT_ASAN_ACTIVE) && !defined(QJS_DEBUGGER) && !defined(FORCE_GC_AT_MALLOC)
+#if !defined(ENABLE_DUMPS) && !defined(QJS_TJIT_ASAN_ACTIVE) && !defined(QJS_DEBUGGER) &&          \
+    !defined(FORCE_GC_AT_MALLOC)
     TJitRuntime *jrt = rt->tjit_rt;
     if (likely(jrt && jrt->enabled &&
                ((rt->fast_pool_ok & !rt->in_free & (rt->gc_phase == JS_GC_PHASE_NONE) &
                  !rt->hybrid_free_active & !rt->hybrid_gc_report) != 0) &&
-               rt->malloc_state.malloc_limit == 0 &&
-               !p->is_prototype && !p->first_weak_ref)) {
+               rt->malloc_state.malloc_limit == 0 && !p->is_prototype && !p->first_weak_ref)) {
         if (likely(p->class_id == JS_CLASS_OBJECT)) {
             JSShape *fsh = p->shape;
             uint32_t fpcnt = (uint32_t)fsh->prop_count;
             JSProperty *fprop = p->prop;
-            if (likely(!p->is_exotic && (p->turbo_obj_flags & ~32u) == 0 && fpcnt <= 4u &&
-                       (fpcnt == 0u || (fprop != NULL &&
-                                        jrt->norm_sh_cache[TJIT_NORM_SH_SLOT(fsh)] == (void *)fsh)))) {
+            if (likely(
+                    !p->is_exotic && (p->turbo_obj_flags & ~32u) == 0 && fpcnt <= 4u &&
+                    (fpcnt == 0u || (fprop != NULL &&
+                                     jrt->norm_sh_cache[TJIT_NORM_SH_SLOT(fsh)] == (void *)fsh)))) {
                 int32_t fsh_min =
 #ifdef QJS_PROPERTY_IC
                     (int32_t)js_property_ic_shape_refs(fsh) + 1;
@@ -2613,8 +2728,8 @@ tjit_try_fast_free_leaf_obj(JSRuntime *rt, JSObject *p)
                     if (likely(pv_ok)) {
                         JSMallocBlockHeader *ob = container_of(p, JSMallocBlockHeader, user_data);
                         if (!fprop) {
-                            if (likely(fsh->prop_size == 0 && p->turbo_obj_flags == 0 && !p->u.opaque &&
-                                       jrt->prom_obj_pool_n < 1024u &&
+                            if (likely(fsh->prop_size == 0 && p->turbo_obj_flags == 0 &&
+                                       !p->u.opaque && jrt->prom_obj_pool_n < 1024u &&
                                        ob->u.block_idx != JS_ARENA_FREE_NIL &&
                                        ob->block_size_idx < JS_ARENA_BLOCK_SIZE_COUNT)) {
                                 list_del(&p->header.link);
@@ -2630,12 +2745,23 @@ tjit_try_fast_free_leaf_obj(JSRuntime *rt, JSObject *p)
                         } else if (likely(ob->u.block_idx != JS_ARENA_FREE_NIL &&
                                           ob->block_size_idx < JS_ARENA_BLOCK_SIZE_COUNT)) {
                             int bkt = -1;
-                            size_t ioff = (sizeof(JSObject) + sizeof(TJitInlinePropHdr) + 15u) & ~(size_t)15u;
-                            if (p->turbo_obj_flags == 32u && (const uint8_t *)fprop == (const uint8_t *)p + ioff) {
-                                uint32_t icap = ((const TJitInlinePropHdr *)((const uint8_t *)p + ioff - sizeof(TJitInlinePropHdr)))->property_capacity;
-                                bkt = (icap >= 28u) ? 4 : (icap >= 16u) ? 3 : (icap >= 8u) ? 2 : (icap >= 4u) ? 1 : (icap >= 2u) ? 0 : -1;
+                            size_t ioff =
+                                (sizeof(JSObject) + sizeof(TJitInlinePropHdr) + 15u) & ~(size_t)15u;
+                            if (p->turbo_obj_flags == 32u &&
+                                (const uint8_t *)fprop == (const uint8_t *)p + ioff) {
+                                uint32_t icap =
+                                    ((const TJitInlinePropHdr *)((const uint8_t *)p + ioff -
+                                                                 sizeof(TJitInlinePropHdr)))
+                                        ->property_capacity;
+                                bkt = (icap >= 28u)   ? 4
+                                      : (icap >= 16u) ? 3
+                                      : (icap >= 8u)  ? 2
+                                      : (icap >= 4u)  ? 1
+                                      : (icap >= 2u)  ? 0
+                                                      : -1;
                             } else {
-                                JSMallocBlockHeader *pb = container_of(fprop, JSMallocBlockHeader, user_data);
+                                JSMallocBlockHeader *pb =
+                                    container_of(fprop, JSMallocBlockHeader, user_data);
                                 if (likely(pb->u.block_idx != JS_ARENA_FREE_NIL &&
                                            pb->block_size_idx < JS_ARENA_BLOCK_SIZE_COUNT)) {
                                     uint8_t tb = jrt->prop_bkt_by_size_idx[pb->block_size_idx];
@@ -2684,8 +2810,7 @@ tjit_try_fast_free_leaf_obj(JSRuntime *rt, JSObject *p)
  * internal to `obj` + its `rc == 1` method closures (`EarleyBoyer` rule_loop, `qs` SideChannel,
  * `hono` Context), breaks `vr_self->value = JS_UNDEFINED`, and recycles the entire subgraph into
  * TJIT pools before minor GC ever triggers. */
-static __attribute__((noinline)) void
-tjit_try_collapse_self_vref_rc1(JSRuntime *rt, JSObject *obj)
+static __attribute__((noinline)) void tjit_try_collapse_self_vref_rc1(JSRuntime *rt, JSObject *obj)
 {
 #ifdef ENABLE_DUMPS
     if (unlikely(check_dump_flag(rt, JS_DUMP_FREE)))
@@ -2778,12 +2903,11 @@ tjit_try_collapse_self_vref_rc1(JSRuntime *rt, JSObject *obj)
  *      are detached as `JS_UNDEFINED` and recycled synchronously BEFORE any detached cycle is ever formed!
  *   2. Escaping self-captured closures & Star hubs (`qs` SideChannel, `hono` Context) are stamped with
  *      `TJIT_TURBO_SELF_VREF` (0x01u) so they collapse synchronously when their last external owner drops `2 -> 1`. */
-static void
-tjit_close_var_refs_fast(JSRuntime *rt, JSStackFrame *sf)
+static void tjit_close_var_refs_fast(JSRuntime *rt, JSStackFrame *sf)
 {
     TJitRuntime *jrt = rt->tjit_rt;
-    if (unlikely(!jrt || !jrt->enabled || !qjs_tjit_pools_allowed(rt) ||
-                 rt->in_free || rt->gc_phase != JS_GC_PHASE_NONE || rt->hybrid_free_active ||
+    if (unlikely(!jrt || !jrt->enabled || !qjs_tjit_pools_allowed(rt) || rt->in_free ||
+                 rt->gc_phase != JS_GC_PHASE_NONE || rt->hybrid_free_active ||
                  sf->cur_gc_obj != NULL || sf->var_refs == NULL || sf->var_ref_count == 0)) {
         close_var_refs(rt, sf);
         return;
@@ -2828,7 +2952,8 @@ tjit_close_var_refs_fast(JSRuntime *rt, JSStackFrame *sf)
                         k_self++;
                 }
             }
-        } else if (cid == JS_CLASS_OBJECT && !obj->is_exotic && obj->shape != NULL && obj->prop != NULL) {
+        } else if (cid == JS_CLASS_OBJECT && !obj->is_exotic && obj->shape != NULL &&
+                   obj->prop != NULL) {
             uint32_t pcnt = (uint32_t)obj->shape->prop_count;
             if (pcnt >= 1u && pcnt <= 28u) {
                 const JSShapeProperty *fpr = get_shape_prop(obj->shape);
@@ -2878,8 +3003,8 @@ tjit_close_var_refs_fast(JSRuntime *rt, JSStackFrame *sf)
     }
 }
 
-static __attribute__((noinline, hot)) int
-tjit_try_fast_free_leaf_obj_slow(JSRuntime *rt, JSObject *p)
+static __attribute__((noinline, hot)) int tjit_try_fast_free_leaf_obj_slow(JSRuntime *rt,
+                                                                           JSObject *p)
 {
 #ifdef ENABLE_DUMPS
     if (unlikely(check_dump_flag(rt, JS_DUMP_FREE)))
@@ -3013,9 +3138,9 @@ tjit_try_fast_free_leaf_obj_slow(JSRuntime *rt, JSObject *p)
                             }
                         }
                     }
-                    for (uint32_t ai = 0; ai < acnt; ) {
-                        if (ai + 1u < acnt &&
-                            (((int32_t)JS_VALUE_GET_TAG(avals[ai]) | (int32_t)JS_VALUE_GET_TAG(avals[ai + 1u])) >= 0)) {
+                    for (uint32_t ai = 0; ai < acnt;) {
+                        if (ai + 1u < acnt && (((int32_t)JS_VALUE_GET_TAG(avals[ai]) |
+                                                (int32_t)JS_VALUE_GET_TAG(avals[ai + 1u])) >= 0)) {
                             ai += 2u;
                             continue;
                         }
@@ -3031,16 +3156,21 @@ tjit_try_fast_free_leaf_obj_slow(JSRuntime *rt, JSObject *p)
                                     likely(tjit_try_fast_free_str_rc1(rt, (JSString *)vp))) {
                                     avals[ai] = JS_UNDEFINED;
                                 } else if (atag == JS_TAG_OBJECT && JS_REF_COUNT(vp) == 1 &&
-                                           JS_GC_TYPE((JSGCObjectHeader *)vp) == JS_GC_OBJ_TYPE_JS_OBJECT &&
-                                           likely(tjit_try_fast_free_leaf_obj(rt, (JSObject *)vp))) {
+                                           JS_GC_TYPE((JSGCObjectHeader *)vp) ==
+                                               JS_GC_OBJ_TYPE_JS_OBJECT &&
+                                           likely(
+                                               tjit_try_fast_free_leaf_obj(rt, (JSObject *)vp))) {
                                     avals[ai] = JS_UNDEFINED;
                                 } else if (atag == JS_TAG_OBJECT && JS_REF_COUNT(vp) == 1 &&
-                                           JS_GC_TYPE((JSGCObjectHeader *)vp) == JS_GC_OBJ_TYPE_JS_OBJECT &&
+                                           JS_GC_TYPE((JSGCObjectHeader *)vp) ==
+                                               JS_GC_OBJ_TYPE_JS_OBJECT &&
                                            ((JSObject *)vp)->class_id == JS_CLASS_DATE &&
-                                           !((JSObject *)vp)->is_exotic && !((JSObject *)vp)->is_prototype &&
+                                           !((JSObject *)vp)->is_exotic &&
+                                           !((JSObject *)vp)->is_prototype &&
                                            !((JSObject *)vp)->first_weak_ref &&
                                            (((JSObject *)vp)->turbo_obj_flags & ~32u) == 0 &&
-                                           !JS_VALUE_HAS_REF_COUNT(((JSObject *)vp)->u.object_data) &&
+                                           !JS_VALUE_HAS_REF_COUNT(
+                                               ((JSObject *)vp)->u.object_data) &&
                                            ((JSObject *)vp)->shape->prop_count == 0) {
                                     /* AO2a: Inline Date RC==1 -> prom_obj_pool / obj_pool teardown */
                                     JSObject *eo = (JSObject *)vp;
@@ -3053,12 +3183,14 @@ tjit_try_fast_free_leaf_obj_slow(JSRuntime *rt, JSObject *p)
                                         1;
 #endif
                                     if (unlikely(!TJIT_CAN_FAST_REL_SHAPE(rt, dsh, dmin)))
-                                        return (acnt <= 64u) ? tjit_try_fast_free_obj_graph(rt, p) : 0;
+                                        return (acnt <= 64u) ? tjit_try_fast_free_obj_graph(rt, p)
+                                                             : 0;
                                     list_del(&eo->header.link);
                                     TJIT_FAST_REL_SHAPE(rt, jrt, dsh, dmin);
                                     eo->shape = NULL;
                                     eo->u.object_data = JS_UNDEFINED;
-                                    if (eo->turbo_obj_flags == 0 && eprop == NULL && dsh->prop_size == 0) {
+                                    if (eo->turbo_obj_flags == 0 && eprop == NULL &&
+                                        dsh->prop_size == 0) {
                                         if (likely(jrt->prom_obj_pool_n < 1024u)) {
                                             JS_HYBRID_YOUNG(&eo->header) = 0;
                                             JS_GC_MARK(&eo->header) = 0;
@@ -3090,7 +3222,9 @@ tjit_try_fast_free_leaf_obj_slow(JSRuntime *rt, JSObject *p)
                     }
                     list_del(&p->header.link);
                     TJIT_FAST_REL_SHAPE(rt, jrt, fsh, fsh_min);
-                    if (!(fprop && avals && tjit_try_recycle_fast_array_ex(rt, p, fprop, avals, fpcnt >= 3u ? 1 : 0))) {
+                    if (!(fprop && avals &&
+                          tjit_try_recycle_fast_array_ex(rt, p, fprop, avals,
+                                                         fpcnt >= 3u ? 1 : 0))) {
                         if (avals)
                             js_free_rt(rt, avals);
                         if (!tjit_obj_inline_prop_current(p))
@@ -3109,8 +3243,8 @@ tjit_try_fast_free_leaf_obj_slow(JSRuntime *rt, JSObject *p)
                    (p->turbo_obj_flags & TJIT_TURBO_FAST_CLOS) == TJIT_TURBO_FAST_CLOS)) {
             JSShape *csh = p->shape;
             int is_proto_clos = -1;
-            if (csh == (JSShape *)jrt->clos_tmpl_shape &&
-                jrt->clos_pool_n < TJIT_CLOS_POOL_MAX && csh->prop_count == 2) {
+            if (csh == (JSShape *)jrt->clos_tmpl_shape && jrt->clos_pool_n < TJIT_CLOS_POOL_MAX &&
+                csh->prop_count == 2) {
                 is_proto_clos = 0;
             } else if (csh == (JSShape *)jrt->clos_proto_tmpl_shape &&
                        jrt->clos_proto_pool_n < TJIT_CLOS_POOL_MAX && csh->prop_count == 3) {
@@ -3118,22 +3252,26 @@ tjit_try_fast_free_leaf_obj_slow(JSRuntime *rt, JSObject *p)
             }
             JSFunctionBytecode *cb = p->u.func.function_bytecode;
             uint32_t cvc = cb ? (uint32_t)cb->closure_var_count : 0u;
-            if (likely(is_proto_clos >= 0 && cvc <= TJIT_CLOS_TAIL_CAP && (!cb || JS_REF_COUNT(cb) > 1))) {
-                JSContext *tctx = (JSContext *)(is_proto_clos ? jrt->clos_proto_tmpl_ctx : jrt->clos_tmpl_ctx);
+            if (likely(is_proto_clos >= 0 && cvc <= TJIT_CLOS_TAIL_CAP &&
+                       (!cb || JS_REF_COUNT(cb) > 1))) {
+                JSContext *tctx =
+                    (JSContext *)(is_proto_clos ? jrt->clos_proto_tmpl_ctx : jrt->clos_tmpl_ctx);
                 int sh_props_ok = (tctx && (tctx->closure_template_mode & 5u) == 5u &&
                                    tctx->closure_template_shapes[is_proto_clos] == csh);
                 if (unlikely(!sh_props_ok)) {
                     JSShapeProperty *cprs = get_shape_prop(csh);
-                    sh_props_ok = (((cprs[0].flags | cprs[1].flags) & JS_PROP_TMASK) == JS_PROP_NORMAL &&
-                                   (!is_proto_clos || (cprs[2].flags & JS_PROP_TMASK) == JS_PROP_AUTOINIT));
+                    sh_props_ok =
+                        (((cprs[0].flags | cprs[1].flags) & JS_PROP_TMASK) == JS_PROP_NORMAL &&
+                         (!is_proto_clos || (cprs[2].flags & JS_PROP_TMASK) == JS_PROP_AUTOINIT));
                 }
-                if (likely(sh_props_ok &&
-                           !JS_VALUE_HAS_REF_COUNT(p->prop[0].u.value) &&
-                           (!is_proto_clos || JS_REF_COUNT(js_autoinit_get_realm(&p->prop[2])) > 1))) {
+                if (likely(
+                        sh_props_ok && !JS_VALUE_HAS_REF_COUNT(p->prop[0].u.value) &&
+                        (!is_proto_clos || JS_REF_COUNT(js_autoinit_get_realm(&p->prop[2])) > 1))) {
                     /* X2: Zero-loop O(1) fast path for 0/1-capture closures (mitt, zustand, validator, xstate) */
                     if (likely(cvc <= 1u)) {
                         JSValue nm_val = p->prop[1].u.value;
-                        void *nm_ptr = JS_VALUE_HAS_REF_COUNT(nm_val) ? JS_VALUE_GET_PTR(nm_val) : NULL;
+                        void *nm_ptr =
+                            JS_VALUE_HAS_REF_COUNT(nm_val) ? JS_VALUE_GET_PTR(nm_val) : NULL;
                         if (unlikely(nm_ptr && JS_REF_COUNT(nm_ptr) <= 1))
                             return tjit_try_fast_free_obj_graph(rt, p);
                         JSVarRef *vr0 = (cvc == 1u) ? ((JSVarRef **)(p + 1))[0] : NULL;
@@ -3267,8 +3405,7 @@ tjit_try_fast_free_leaf_obj_slow(JSRuntime *rt, JSObject *p)
         }
     } else if (cid == JS_CLASS_DATE) {
         if (likely(!p->is_exotic && !p->is_prototype && !p->first_weak_ref &&
-                   (p->turbo_obj_flags & ~32u) == 0 &&
-                   !JS_VALUE_HAS_REF_COUNT(p->u.object_data))) {
+                   (p->turbo_obj_flags & ~32u) == 0 && !JS_VALUE_HAS_REF_COUNT(p->u.object_data))) {
             JSShape *fsh = p->shape;
             JSProperty *fprop = p->prop;
             int32_t fsh_min =
@@ -3277,8 +3414,7 @@ tjit_try_fast_free_leaf_obj_slow(JSRuntime *rt, JSObject *p)
 #else
                 1;
 #endif
-            if (likely(fsh->prop_count == 0 &&
-                       TJIT_CAN_FAST_REL_SHAPE(rt, fsh, fsh_min))) {
+            if (likely(fsh->prop_count == 0 && TJIT_CAN_FAST_REL_SHAPE(rt, fsh, fsh_min))) {
                 list_del(&p->header.link);
                 TJIT_FAST_REL_SHAPE(rt, jrt, fsh, fsh_min);
                 p->shape = NULL;
@@ -3307,8 +3443,8 @@ tjit_try_fast_free_leaf_obj_slow(JSRuntime *rt, JSObject *p)
             }
         }
     } else if (cid == JS_CLASS_REGEXP) {
-        if (likely(!p->is_exotic && !p->is_prototype && !p->first_weak_ref &&
-                   p->extensible && (p->turbo_obj_flags & ~32u) == 0)) {
+        if (likely(!p->is_exotic && !p->is_prototype && !p->first_weak_ref && p->extensible &&
+                   (p->turbo_obj_flags & ~32u) == 0)) {
             JSShape *fsh = p->shape;
             JSProperty *fprop = p->prop;
             JSString *rbc = p->u.regexp.bytecode;
@@ -3321,8 +3457,7 @@ tjit_try_fast_free_leaf_obj_slow(JSRuntime *rt, JSObject *p)
 #endif
             if (likely(fsh->prop_count == 1 && fprop != NULL &&
                        !(get_shape_prop(fsh)[0].flags & JS_PROP_TMASK) &&
-                       !JS_VALUE_HAS_REF_COUNT(fprop[0].u.value) &&
-                       rbc != NULL && rpat != NULL &&
+                       !JS_VALUE_HAS_REF_COUNT(fprop[0].u.value) && rbc != NULL && rpat != NULL &&
                        JS_REF_COUNT(rbc) > 1 && JS_REF_COUNT(rpat) > 1 &&
                        TJIT_CAN_FAST_REL_SHAPE(rt, fsh, fsh_min))) {
                 list_del(&p->header.link);
@@ -3402,21 +3537,20 @@ tjit_try_fast_free_leaf_obj_slow(JSRuntime *rt, JSObject *p)
 #else
                 1;
 #endif
-            if (likely((!s || s->record_count <= 32u) &&
-                       fsh->prop_count == 0 && fsh->prop_size == 0 &&
-                       TJIT_CAN_FAST_REL_SHAPE(rt, fsh, fsh_min))) {
+            if (likely((!s || s->record_count <= 32u) && fsh->prop_count == 0 &&
+                       fsh->prop_size == 0 && TJIT_CAN_FAST_REL_SHAPE(rt, fsh, fsh_min))) {
                 int all_rec_safe = 1;
                 if (s && s->record_count > 0) {
                     struct list_head *el;
-                    list_for_each(el, &s->records) {
+                    list_for_each(el, &s->records)
+                    {
                         JSMapRecord *mr = list_entry(el, JSMapRecord, link);
                         if (unlikely(mr->ref_count > 1)) {
                             all_rec_safe = 0;
                             break;
                         }
                         if (!mr->empty) {
-                            if (!s->is_weak &&
-                                JS_VALUE_HAS_REF_COUNT(mr->key) &&
+                            if (!s->is_weak && JS_VALUE_HAS_REF_COUNT(mr->key) &&
                                 JS_REF_COUNT(JS_VALUE_GET_PTR(mr->key)) <= 1 &&
                                 JS_VALUE_GET_TAG(mr->key) != JS_TAG_STRING) {
                                 all_rec_safe = 0;
@@ -3435,13 +3569,15 @@ tjit_try_fast_free_leaf_obj_slow(JSRuntime *rt, JSObject *p)
                     if (s) {
                         struct list_head *el, *el1;
                         if (s->is_weak) {
-                            list_for_each(el, &s->records) {
+                            list_for_each(el, &s->records)
+                            {
                                 JSMapRecord *mr = list_entry(el, JSMapRecord, link);
                                 if (!mr->empty)
                                     delete_map_weak_ref(rt, mr);
                             }
                         }
-                        list_for_each_safe(el, el1, &s->records) {
+                        list_for_each_safe(el, el1, &s->records)
+                        {
                             JSMapRecord *mr = list_entry(el, JSMapRecord, link);
                             if (!mr->empty) {
                                 if (!s->is_weak)
@@ -3492,14 +3628,16 @@ tjit_try_fast_free_leaf_obj_slow(JSRuntime *rt, JSObject *p)
         return tjit_try_fast_free_obj_graph(rt, p);
     }
     if (cid == JS_CLASS_BYTECODE_FUNCTION &&
-        (p->turbo_obj_flags & TJIT_TURBO_FAST_CLOS) == TJIT_TURBO_FAST_CLOS &&
-        p->extensible && !p->is_prototype && !p->first_weak_ref && !p->u.func.home_object) {
+        (p->turbo_obj_flags & TJIT_TURBO_FAST_CLOS) == TJIT_TURBO_FAST_CLOS && p->extensible &&
+        !p->is_prototype && !p->first_weak_ref && !p->u.func.home_object) {
         JSShape *csh = p->shape;
-        int is_pclos = (csh == (JSShape *)jrt->clos_proto_tmpl_shape) ? 1 :
-                       (csh == (JSShape *)jrt->clos_tmpl_shape) ? 0 : -1;
+        int is_pclos = (csh == (JSShape *)jrt->clos_proto_tmpl_shape) ? 1
+                       : (csh == (JSShape *)jrt->clos_tmpl_shape)     ? 0
+                                                                      : -1;
         JSFunctionBytecode *cb = p->u.func.function_bytecode;
         uint32_t cvc = cb ? (uint32_t)cb->closure_var_count : 0u;
-        if (likely(is_pclos >= 0 && cb != NULL && JS_REF_COUNT(cb) > 1 && cvc <= TJIT_CLOS_TAIL_CAP &&
+        if (likely(is_pclos >= 0 && cb != NULL && JS_REF_COUNT(cb) > 1 &&
+                   cvc <= TJIT_CLOS_TAIL_CAP &&
                    (is_pclos ? (jrt->clos_proto_pool_n < TJIT_CLOS_POOL_MAX && csh->prop_count == 3)
                              : (jrt->clos_pool_n < TJIT_CLOS_POOL_MAX && csh->prop_count == 2)))) {
             JSShapeProperty *cprs = get_shape_prop(csh);
@@ -3520,15 +3658,25 @@ tjit_try_fast_free_leaf_obj_slow(JSRuntime *rt, JSObject *p)
                     int32_t vrc = JS_REF_COUNT(vr);
                     if (vrc > (int32_t)(cvc - vi))
                         continue;
-                    if (vrc < 1) { vr_ok = 0; break; }
+                    if (vrc < 1) {
+                        vr_ok = 0;
+                        break;
+                    }
                     if (vrc > 1) {
                         for (uint32_t vj = vi + 1u; vj < cvc; vj++) {
-                            if (vrefs[vj] == vr) { vr_ok = 0; break; }
+                            if (vrefs[vj] == vr) {
+                                vr_ok = 0;
+                                break;
+                            }
                         }
-                        if (!vr_ok) break;
+                        if (!vr_ok)
+                            break;
                         continue;
                     }
-                    if (unlikely(vr->is_coro)) { vr_ok = 0; break; }
+                    if (unlikely(vr->is_coro)) {
+                        vr_ok = 0;
+                        break;
+                    }
                     if (vr->is_detached && JS_VALUE_HAS_REF_COUNT(vr->value)) {
                         void *vp = JS_VALUE_GET_PTR(vr->value);
                         if (JS_REF_COUNT(vp) <= (int32_t)cvc + (vp == nm_p ? 1 : 0)) {
@@ -3587,9 +3735,8 @@ tjit_try_fast_free_leaf_obj_slow(JSRuntime *rt, JSObject *p)
     }
     if (cid == JS_CLASS_ARRAY && (uint32_t)p->u.array.count > 64u)
         return 0;
-    if (cid != JS_CLASS_OBJECT && cid != JS_CLASS_ARRAY &&
-        cid != JS_CLASS_BYTECODE_FUNCTION && cid != JS_CLASS_REGEXP &&
-        cid != JS_CLASS_DATE && cid != JS_CLASS_BOUND_FUNCTION &&
+    if (cid != JS_CLASS_OBJECT && cid != JS_CLASS_ARRAY && cid != JS_CLASS_BYTECODE_FUNCTION &&
+        cid != JS_CLASS_REGEXP && cid != JS_CLASS_DATE && cid != JS_CLASS_BOUND_FUNCTION &&
         !(cid >= JS_CLASS_MAP && cid <= JS_CLASS_WEAKSET))
         return 0;
     return tjit_try_fast_free_obj_graph(rt, p);
@@ -3628,8 +3775,8 @@ static inline int tjit_is_std_zero_tail_class(JSClassID cid)
 }
 
 static inline __attribute__((hot)) __maybe_unused int
-tjit_try_recycle_freed_obj(JSRuntime *rt, JSObject *p, JSProperty *fprop,
-                           uint16_t orig_cid, int was_inline, uint8_t orig_tflags)
+tjit_try_recycle_freed_obj(JSRuntime *rt, JSObject *p, JSProperty *fprop, uint16_t orig_cid,
+                           int was_inline, uint8_t orig_tflags)
 {
 #if !defined(FORCE_GC_AT_MALLOC)
     if (unlikely(!tjit_is_std_zero_tail_class(orig_cid) && orig_cid != JS_CLASS_ARRAY))
@@ -3650,13 +3797,18 @@ tjit_try_recycle_freed_obj(JSRuntime *rt, JSObject *p, JSProperty *fprop,
     p->turbo_obj_flags = was_inline ? 32u : (orig_tflags & TJIT_TURBO_CAP64);
     return tjit_try_recycle_plain_obj(rt, p, fprop);
 #else
-    (void)rt; (void)p; (void)fprop; (void)orig_cid; (void)was_inline; (void)orig_tflags;
+    (void)rt;
+    (void)p;
+    (void)fprop;
+    (void)orig_cid;
+    (void)was_inline;
+    (void)orig_tflags;
     return 0;
 #endif
 }
 
-static inline __attribute__((hot)) __maybe_unused void *
-tjit_alloc_shape_blk(JSContext *ctx, size_t req_size)
+static inline __attribute__((hot)) __maybe_unused void *tjit_alloc_shape_blk(JSContext *ctx,
+                                                                             size_t req_size)
 {
 #if !defined(FORCE_GC_AT_MALLOC)
     JSRuntime *rt = ctx->rt;
@@ -3686,26 +3838,28 @@ tjit_free_shape_blk(JSRuntime *rt, void *sh_alloc, size_t cur_size)
 {
 #if !defined(FORCE_GC_AT_MALLOC)
     TJitRuntime *jrt = rt->tjit_rt;
-    if (likely(sh_alloc && jrt && jrt->enabled && qjs_tjit_pools_allowed(rt) &&
-               !rt->in_free && !rt->malloc_state.malloc_limit
+    if (likely(sh_alloc && jrt && jrt->enabled && qjs_tjit_pools_allowed(rt) && !rt->in_free &&
+               !rt->malloc_state.malloc_limit
 #ifdef ENABLE_DUMPS
                && !check_dump_flag(rt, JS_DUMP_FREE)
 #endif
-               )) {
+                   )) {
         size_t usable = cur_size;
 #if !defined(QJS_TJIT_ASAN_ACTIVE)
         const JSMallocBlockHeader *bh = container_of(sh_alloc, JSMallocBlockHeader, user_data);
-        if (likely(bh->u.block_idx != JS_ARENA_FREE_NIL && bh->block_size_idx < JS_ARENA_BLOCK_SIZE_COUNT))
+        if (likely(bh->u.block_idx != JS_ARENA_FREE_NIL &&
+                   bh->block_size_idx < JS_ARENA_BLOCK_SIZE_COUNT))
             usable = (size_t)arena_block_sizes[bh->block_size_idx] - sizeof(JSMallocBlockHeader);
 #endif
         const size_t s0 = get_shape_size(4u, 4u);
         const size_t s1 = get_shape_size(8u, 8u);
         const size_t s2 = get_shape_size(16u, 16u);
         const size_t s3 = get_shape_size(32u, 32u);
-        int bkt = (usable >= s3 && cur_size <= s3) ? 3 :
-                  (usable >= s2 && cur_size <= s2) ? 2 :
-                  (usable >= s1 && cur_size <= s1) ? 1 :
-                  (usable >= s0 && cur_size <= s0) ? 0 : -1;
+        int bkt = (usable >= s3 && cur_size <= s3)   ? 3
+                  : (usable >= s2 && cur_size <= s2) ? 2
+                  : (usable >= s1 && cur_size <= s1) ? 1
+                  : (usable >= s0 && cur_size <= s0) ? 0
+                                                     : -1;
         if (likely(bkt >= 0 && jrt->shape_pool_n[bkt] < TJIT_SHAPE_POOL_MAX)) {
             TJIT_ASAN_POISON(sh_alloc, get_shape_size(4u << (uint32_t)bkt, 4u << (uint32_t)bkt));
             jrt->shape_pool[bkt][jrt->shape_pool_n[bkt]++] = sh_alloc;
@@ -3718,8 +3872,8 @@ tjit_free_shape_blk(JSRuntime *rt, void *sh_alloc, size_t cur_size)
     js_free_rt(rt, sh_alloc);
 }
 
-int tjit_try_new_shape_obj(JSContext *ctx, JSShape *sh, JSClassID class_id,
-                           JSProperty *props, JSValue *pout)
+int tjit_try_new_shape_obj(JSContext *ctx, JSShape *sh, JSClassID class_id, JSProperty *props,
+                           JSValue *pout)
 {
     if (unlikely(sh->prop_size == 0 && !props && sh->prop_count == 0 &&
                  class_id != JS_CLASS_ARRAY && class_id != JS_CLASS_C_FUNCTION)) {
@@ -3734,7 +3888,7 @@ int tjit_try_new_shape_obj(JSContext *ctx, JSShape *sh, JSClassID class_id,
 #ifdef ENABLE_DUMPS
                    && !check_dump_flag(rt0, JS_DUMP_FREE)
 #endif
-                   )) {
+                       )) {
             if (likely(jrt0->prom_obj_pool_n > 0)) {
                 p = (JSObject *)jrt0->prom_obj_pool[--jrt0->prom_obj_pool_n];
                 TJIT_ASAN_UNPOISON(p, sizeof(JSObject));
@@ -3821,16 +3975,18 @@ int tjit_try_new_shape_obj(JSContext *ctx, JSShape *sh, JSClassID class_id,
     int prop_size = sh->prop_size;
     int is_arr = (class_id == JS_CLASS_ARRAY && (props != NULL || likely(sh == ctx->array_shape)));
     int is_zt = (class_id == JS_CLASS_OBJECT || tjit_is_std_zero_tail_class(class_id));
-    if (likely((is_zt || is_arr) && prop_size >= 1 && prop_size <= 28 &&
-               jrt && jrt->enabled && qjs_tjit_pools_allowed(rt) &&
-               !rt->in_free && !rt->malloc_state.malloc_limit &&
+    if (likely((is_zt || is_arr) && prop_size >= 1 && prop_size <= 28 && jrt && jrt->enabled &&
+               qjs_tjit_pools_allowed(rt) && !rt->in_free && !rt->malloc_state.malloc_limit &&
                rt->malloc_state.malloc_size < rt->malloc_gc_threshold
 #ifdef ENABLE_DUMPS
                && !check_dump_flag(rt, JS_DUMP_FREE)
 #endif
-               )) {
-        int bkt = (prop_size <= 2) ? 0 : (prop_size <= 4) ? 1 :
-                  (prop_size <= 8) ? 2 : (prop_size <= 16) ? 3 : 4;
+                   )) {
+        int bkt = (prop_size <= 2)    ? 0
+                  : (prop_size <= 4)  ? 1
+                  : (prop_size <= 8)  ? 2
+                  : (prop_size <= 16) ? 3
+                                      : 4;
         JSObject *p = NULL;
         for (int sb = bkt; sb <= bkt + 1 && sb <= 4 && !p; sb++) {
             uint32_t pn = jrt->obj_pool_n[sb];
@@ -3863,13 +4019,15 @@ int tjit_try_new_shape_obj(JSContext *ctx, JSShape *sh, JSClassID class_id,
             }
         }
 #if defined(QJS_HYBRID_INLINE_PROPERTIES) && !defined(QJS_VM_INSTRUMENT)
-        if (!p && is_zt && bkt <= 3 && rt->malloc_state.malloc_size + 512u < rt->malloc_gc_threshold) {
+        if (!p && is_zt && bkt <= 3 &&
+            rt->malloc_state.malloc_size + 512u < rt->malloc_gc_threshold) {
             uint32_t bcap = 2u << (uint32_t)bkt;
             size_t ioff = (sizeof(JSObject) + sizeof(TJitInlinePropHdr) + 15u) & ~(size_t)15u;
             size_t tot = ioff + (size_t)bcap * sizeof(JSProperty);
             p = (JSObject *)js_malloc_rt(rt, tot);
             if (likely(p != NULL)) {
-                TJitInlinePropHdr *ih = (TJitInlinePropHdr *)((uint8_t *)p + ioff - sizeof(TJitInlinePropHdr));
+                TJitInlinePropHdr *ih =
+                    (TJitInlinePropHdr *)((uint8_t *)p + ioff - sizeof(TJitInlinePropHdr));
                 ih->allocation_bytes = (uint32_t)tot;
                 ih->property_capacity = bcap;
                 p->turbo_obj_flags = 32u;
@@ -3891,8 +4049,10 @@ int tjit_try_new_shape_obj(JSContext *ctx, JSShape *sh, JSClassID class_id,
             p->class_id = class_id;
             p->extensible = true;
             p->free_mark = 0;
-            p->is_exotic = (class_id == JS_CLASS_ARRAY) ? 1 :
-                           (class_id != JS_CLASS_OBJECT && rt->class_array[class_id].exotic != NULL);
+            p->is_exotic =
+                (class_id == JS_CLASS_ARRAY)
+                    ? 1
+                    : (class_id != JS_CLASS_OBJECT && rt->class_array[class_id].exotic != NULL);
             p->fast_array = (class_id == JS_CLASS_ARRAY);
             p->is_constructor = 0;
             p->is_uncatchable_error = 0;
@@ -3926,19 +4086,22 @@ int tjit_try_new_shape_obj(JSContext *ctx, JSShape *sh, JSClassID class_id,
         }
     }
 #else
-    (void)ctx; (void)sh; (void)class_id; (void)props; (void)pout;
+    (void)ctx;
+    (void)sh;
+    (void)class_id;
+    (void)props;
+    (void)pout;
 #endif
     return 0;
 }
 
-static inline __attribute__((hot)) __maybe_unused JSMapRecord *
-tjit_alloc_map_record(JSContext *ctx)
+static inline __attribute__((hot)) __maybe_unused JSMapRecord *tjit_alloc_map_record(JSContext *ctx)
 {
 #if !defined(FORCE_GC_AT_MALLOC)
     JSRuntime *rt = ctx->rt;
     TJitRuntime *jrt = rt->tjit_rt;
-    if (likely(jrt && jrt->enabled && qjs_tjit_pools_allowed(rt) &&
-               !rt->in_free && !rt->malloc_state.malloc_limit && jrt->map_rec_pool_n > 0)) {
+    if (likely(jrt && jrt->enabled && qjs_tjit_pools_allowed(rt) && !rt->in_free &&
+               !rt->malloc_state.malloc_limit && jrt->map_rec_pool_n > 0)) {
         JSMapRecord *mr = (JSMapRecord *)jrt->map_rec_pool[--jrt->map_rec_pool_n];
         TJIT_ASAN_UNPOISON(mr, sizeof(JSMapRecord));
         return mr;
@@ -3947,13 +4110,13 @@ tjit_alloc_map_record(JSContext *ctx)
     return (JSMapRecord *)js_malloc(ctx, sizeof(JSMapRecord));
 }
 
-static inline __attribute__((hot)) __maybe_unused void
-tjit_free_map_record(JSRuntime *rt, JSMapRecord *mr)
+static inline __attribute__((hot)) __maybe_unused void tjit_free_map_record(JSRuntime *rt,
+                                                                            JSMapRecord *mr)
 {
 #if !defined(FORCE_GC_AT_MALLOC)
     TJitRuntime *jrt = rt->tjit_rt;
-    if (likely(jrt && jrt->enabled && qjs_tjit_pools_allowed(rt) &&
-               !rt->in_free && !rt->malloc_state.malloc_limit && jrt->map_rec_pool_n < 1024u)) {
+    if (likely(jrt && jrt->enabled && qjs_tjit_pools_allowed(rt) && !rt->in_free &&
+               !rt->malloc_state.malloc_limit && jrt->map_rec_pool_n < 1024u)) {
         TJIT_ASAN_POISON(mr, sizeof(JSMapRecord));
         jrt->map_rec_pool[jrt->map_rec_pool_n++] = mr;
         return;
@@ -3962,13 +4125,13 @@ tjit_free_map_record(JSRuntime *rt, JSMapRecord *mr)
     js_free_rt(rt, mr);
 }
 
-static inline __attribute__((hot)) __maybe_unused void
-tjit_free_coll_state(JSRuntime *rt, JSMapState *s)
+static inline __attribute__((hot)) __maybe_unused void tjit_free_coll_state(JSRuntime *rt,
+                                                                            JSMapState *s)
 {
 #if !defined(FORCE_GC_AT_MALLOC)
     TJitRuntime *jrt = rt->tjit_rt;
-    if (likely(jrt && jrt->enabled && qjs_tjit_pools_allowed(rt) &&
-               !rt->in_free && !rt->malloc_state.malloc_limit && jrt->coll_state_pool_n < 256u)) {
+    if (likely(jrt && jrt->enabled && qjs_tjit_pools_allowed(rt) && !rt->in_free &&
+               !rt->malloc_state.malloc_limit && jrt->coll_state_pool_n < 256u)) {
         TJIT_ASAN_POISON(s, sizeof(JSMapState));
         jrt->coll_state_pool[jrt->coll_state_pool_n++] = s;
         return;
@@ -3984,9 +4147,9 @@ static inline JSValue tjit_alloc_std_fast_array(JSContext *ctx, int32_t init_len
 #if !defined(FORCE_GC_AT_MALLOC)
     JSShape *ash = ctx->array_shape;
     int32_t req_cap = min_cap > init_len ? min_cap : init_len;
-    if (likely(req_cap <= 63 && jrt && jrt->enabled &&
-               qjs_tjit_pools_allowed(rt) && !rt->malloc_state.malloc_limit &&
-               ash != NULL && ash->is_hashed && ash->prop_count == 1)) {
+    if (likely(req_cap <= 63 && jrt && jrt->enabled && qjs_tjit_pools_allowed(rt) &&
+               !rt->malloc_state.malloc_limit && ash != NULL && ash->is_hashed &&
+               ash->prop_count == 1)) {
         if (unlikely(jrt->arr_pool_ctx != (void *)ctx)) {
             while (jrt->arr_pool_n > 0) {
                 JSObject *oldp = (JSObject *)jrt->arr_pool[--jrt->arr_pool_n];
@@ -3997,8 +4160,10 @@ static inline JSValue tjit_alloc_std_fast_array(JSContext *ctx, int32_t init_len
             }
             jrt->arr_pool_ctx = ctx;
         }
-        if (likely(jrt->arr_pool_n > 0 &&
-                   (req_cap <= 8 || ((JSObject *)jrt->arr_pool[jrt->arr_pool_n - 1u])->u.array.u1.size >= req_cap))) {
+        if (likely(
+                jrt->arr_pool_n > 0 &&
+                (req_cap <= 8 ||
+                 ((JSObject *)jrt->arr_pool[jrt->arr_pool_n - 1u])->u.array.u1.size >= req_cap))) {
             JSObject *p = (JSObject *)jrt->arr_pool[--jrt->arr_pool_n];
             JS_REF_COUNT(p) = 1;
             p->shape = js_dup_shape(ash);
@@ -4045,7 +4210,7 @@ static inline JSValue tjit_alloc_std_fast_array(JSContext *ctx, int32_t init_len
 static void tjit_on_runtime_free(JSRuntime *rt)
 {
     if (rt->tjit_rt) {
-    tjit_flush_pools(rt);
+        tjit_flush_pools(rt);
         if (rt->tjit_rt->verbose) {
             fprintf(stderr, "[TJIT] compiled=%u arena=%zu B bailouts=%u\n",
                     rt->tjit_rt->compiled_funcs, rt->tjit_rt->total_bytes, rt->tjit_rt->bailouts);

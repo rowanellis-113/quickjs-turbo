@@ -469,7 +469,11 @@ __attribute__((visibility("hidden"))) JSValue JS_FrameArgumentsRootBridge(JSCont
             "                  JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->byte_code_buf[0]==OP_rest ||\n"
             "                  JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->byte_code_buf[0]==OP_push_this) &&\n"
             "                 JS_LinuxArgumentsCandidate(ctx,func_obj))) {\n"
-            + ("        JSFunctionBytecode *_ab = JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode;\n        if (unlikely(ctx->rt->tjit_rt != NULL) && !_ab->tjit_code && _ab->tjit_hotness != UINT32_MAX && tjit_is_enabled_rt(ctx->rt)) _ab->tjit_hotness++;\n" if "JSRuntime.tjit_rt" in layout["offsets"] else "")
+            + (
+                "        JSFunctionBytecode *_ab = JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode;\n        if (unlikely(ctx->rt->tjit_rt != NULL) && !_ab->tjit_code && _ab->tjit_hotness != UINT32_MAX && tjit_is_enabled_rt(ctx->rt)) _ab->tjit_hotness++;\n"
+                if "JSRuntime.tjit_rt" in layout["offsets"]
+                else ""
+            )
             + "        return JS_FrameArgumentsRootBridge(ctx,func_obj,this_obj,new_target,argc,argv,flags);\n"
             + "    }\n"
             + marker,
@@ -487,7 +491,11 @@ __attribute__((visibility("hidden"))) JSValue JS_FrameArgumentsRootBridge(JSCont
             "                 JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->byte_code_buf[0]==OP_rest ||\n"
             "                 JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->byte_code_buf[0]==OP_push_this) &&\n"
             "                JS_LinuxArgumentsCandidate(ctx,func_obj))) {\n"
-            + ("        JSFunctionBytecode *_ab = JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode;\n        if (unlikely(ctx->rt->tjit_rt != NULL) && !_ab->tjit_code && _ab->tjit_hotness != UINT32_MAX && tjit_is_enabled_rt(ctx->rt)) _ab->tjit_hotness++;\n" if "JSRuntime.tjit_rt" in layout["offsets"] else "")
+            + (
+                "        JSFunctionBytecode *_ab = JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode;\n        if (unlikely(ctx->rt->tjit_rt != NULL) && !_ab->tjit_code && _ab->tjit_hotness != UINT32_MAX && tjit_is_enabled_rt(ctx->rt)) _ab->tjit_hotness++;\n"
+                if "JSRuntime.tjit_rt" in layout["offsets"]
+                else ""
+            )
             + "        return JS_FrameArgumentsRootBridge(ctx,func_obj,this_obj,JS_UNDEFINED,argc,argv,JS_CALL_FLAG_COPY_ARGV);\n"
             + "    }\n"
             + marker,
