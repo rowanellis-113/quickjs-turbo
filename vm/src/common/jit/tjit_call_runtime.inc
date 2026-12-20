@@ -84,24 +84,25 @@ tjit_direct_call_js_nt(JSContext *ctx, JSValueConst func_obj, JSValueConst this_
     int ss = cb->stack_size < 20 ? 20 : cb->stack_size;
     int ac = cb->arg_count;
     int vrc = (jc->flags & TJIT_FLAG_HAS_FCLOSURE) ? cb->var_ref_count : 0;
-    int need_arg_pad = (argc < ac);
-    size_t fbytes = (size_t)(vc + ss + (need_arg_pad ? ac : 0)) * sizeof(JSValue) +
-                    (size_t)vrc * sizeof(JSVarRef *);
+    int need_arg_copy = (argc < ac) || (ac > 0 && !(jc->flags & TJIT_FLAG_NO_PUT_ARG));
+    int alloc_ac = need_arg_copy ? (argc > ac ? argc : ac) : 0;
+    size_t fbytes =
+        (size_t)(vc + ss + alloc_ac) * sizeof(JSValue) + (size_t)vrc * sizeof(JSVarRef *);
     if (unlikely(js_check_stack_overflow(rt, fbytes + 2048 * TJIT_STACK_MARGIN_SCALE)))
         return -1;
     JSValue small_buf[24];
-    JSValue *frame_buf = (likely(!need_arg_pad && vrc == 0 && vc + ss <= 24))
+    JSValue *frame_buf = (likely(!need_arg_copy && vrc == 0 && vc + ss <= 24))
                              ? small_buf
                              : (JSValue *)alloca(fbytes ? fbytes : sizeof(JSValue));
     JSValue *arg_buf = call_argv;
     JSValue *var_buf = frame_buf;
-    if (unlikely(need_arg_pad)) {
+    if (unlikely(need_arg_copy)) {
         arg_buf = frame_buf;
         for (int i = 0; i < argc; i++)
             arg_buf[i] = JS_DupValue(ctx, call_argv[i]);
-        for (int i = argc; i < ac; i++)
+        for (int i = argc; i < alloc_ac; i++)
             arg_buf[i] = JS_UNDEFINED;
-        var_buf = frame_buf + ac;
+        var_buf = frame_buf + alloc_ac;
     }
     JSValue *stack_buf = var_buf + vc;
     if (vc) {
@@ -124,7 +125,7 @@ tjit_direct_call_js_nt(JSContext *ctx, JSValueConst func_obj, JSValueConst this_
     sf.var_refs = frame_vrefs;
     sf.cur_pc = cb->byte_code_buf;
     sf.var_ref_count = (uint16_t)vrc;
-    sf.arg_count = (uint16_t)(need_arg_pad ? ac : argc);
+    sf.arg_count = (uint16_t)(need_arg_copy ? alloc_ac : argc);
     sf.is_strict_mode = cb->is_strict_mode;
     sf.is_constructor = (bool)is_ctor;
     sf.cur_sp = NULL;
@@ -142,7 +143,7 @@ tjit_direct_call_js_nt(JSContext *ctx, JSValueConst func_obj, JSValueConst this_
     cst.cpool = cb->cpool;
     cst.var_refs = p->u.func.var_refs;
     cst.this_obj = this_val;
-    cst.argv = (JSValueConst *)call_argv;
+    cst.argv = (JSValueConst *)(need_arg_copy ? arg_buf : call_argv);
     cst.argc = argc;
     cst.func_obj = func_obj;
     cst.new_target = new_target;
@@ -162,8 +163,8 @@ tjit_direct_call_js_nt(JSContext *ctx, JSValueConst func_obj, JSValueConst this_
             tjit_dec_or_free_val(callee_ctx, var_buf[i]);
         }
     }
-    if (unlikely(need_arg_pad)) {
-        for (int i = 0; i < ac; i++) {
+    if (unlikely(need_arg_copy)) {
+        for (int i = 0; i < alloc_ac; i++) {
             if (JS_VALUE_HAS_REF_COUNT(arg_buf[i]))
                 JS_FreeValue(callee_ctx, arg_buf[i]);
         }

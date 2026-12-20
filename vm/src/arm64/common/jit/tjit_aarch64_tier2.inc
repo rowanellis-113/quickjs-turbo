@@ -476,7 +476,7 @@ static int a64_t2_analyze(A64T2Ctx *cu)
             }
         }
     }
-    if (!cu->has_arg_mut && tjit_callee_child_mutates_captured_arg(b))
+    if (!cu->has_arg_mut && (cu->has_mapped_args || tjit_callee_child_mutates_captured_arg(b)))
         cu->has_arg_mut = 1;
     (void)has_high_tdz;
     cu->slot_ok = 0;
