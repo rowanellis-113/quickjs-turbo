@@ -15,14 +15,17 @@
 #if defined(QJS_TJIT_ARCH_OK)
 __attribute__((visibility("hidden"))) int lre_rjit_rt_allowed(void *opaque)
 {
-    if (qjs_internal_interp_frame_disabled())
-        return 0;
-    if (opaque) {
+    if (likely(opaque != NULL)) {
         JSRuntime *rt = ((JSContext *)opaque)->rt;
-        if (unlikely(rt && *QJS_TURBO_FRAME_STATE_PTR(rt) == 2))
-            return 0;
+        if (likely(rt != NULL)) {
+            unsigned char state = *QJS_TURBO_FRAME_STATE_PTR(rt);
+            if (likely(state == 1))
+                return 1;
+            if (state == 2)
+                return 0;
+        }
     }
-    return 1;
+    return qjs_internal_interp_frame_disabled() ? 0 : 1;
 }
 #endif
 

@@ -152,15 +152,8 @@ __attribute__((weak, visibility("hidden"))) int lre_rjit_rt_allowed(void *opaque
     return 1;
 }
 
-__attribute__((weak, visibility("hidden"))) int qjs_internal_interp_frame_disabled(void)
-{
-    return 0;
-}
-
 static inline RJitGlobal *rjit_get_tls(int create_if_enabled)
 {
-    if (unlikely(qjs_internal_interp_frame_disabled()))
-        return NULL;
     RJitTLSState *tls = rjit_tls_ptr();
     if (unlikely(tls->state < 0))
         return NULL;
@@ -7128,7 +7121,8 @@ int lre_rjit_step_zero_bt_session(const LREZeroBtSession *sess, uint8_t **captur
     if (unlikely(e->bc_buf != sess->bc_buf || e->cbuf_type != ct ||
                  __atomic_load_n(&e->state, __ATOMIC_ACQUIRE) != 2 || !e->fn)) {
         LREZeroBtSession refreshed;
-        if (!lre_rjit_open_zero_bt_session(&refreshed, sess->bc_buf, cbuf, clen, sess->shift))
+        if (unlikely(!lre_rjit_rt_allowed(opaque)) ||
+            !lre_rjit_open_zero_bt_session(&refreshed, sess->bc_buf, cbuf, clen, sess->shift))
             return lre_exec(capture, sess->bc_buf, (uint8_t *)cbuf, cindex, clen, sess->shift,
                             opaque);
         e = (const RJitCacheEntry *)refreshed.entry_obj;
@@ -7249,7 +7243,8 @@ int lre_rjit_exec_zero_bt_once(const LREZeroBtSession *sess, const uint8_t *cbuf
     if (unlikely(e->bc_buf != sess->bc_buf || e->cbuf_type != ct ||
                  __atomic_load_n(&e->state, __ATOMIC_ACQUIRE) != 2 || !e->fn)) {
         LREZeroBtSession refreshed;
-        if (!lre_rjit_open_zero_bt_session(&refreshed, sess->bc_buf, cbuf, clen, sess->shift)) {
+        if (unlikely(!lre_rjit_rt_allowed(opaque)) ||
+            !lre_rjit_open_zero_bt_session(&refreshed, sess->bc_buf, cbuf, clen, sess->shift)) {
             int cap2 = (int)sess->cap_count * 2;
             for (int k = 0; k < cap2; k++)
                 capture[k] = NULL;
@@ -7361,7 +7356,8 @@ int lre_rjit_exec_zero_bt_scalar(const LREZeroBtSession *sess, const uint8_t *cb
     if (unlikely(e->bc_buf != sess->bc_buf || e->cbuf_type != ct ||
                  __atomic_load_n(&e->state, __ATOMIC_ACQUIRE) != 2 || !e->fn)) {
         LREZeroBtSession refreshed;
-        if (!lre_rjit_open_zero_bt_session(&refreshed, sess->bc_buf, cbuf, clen, sess->shift)) {
+        if (unlikely(!lre_rjit_rt_allowed(opaque)) ||
+            !lre_rjit_open_zero_bt_session(&refreshed, sess->bc_buf, cbuf, clen, sess->shift)) {
             int alloc_cnt = lre_get_alloc_count(sess->bc_buf);
             if (unlikely(alloc_cnt > (int)countof(scratch_cap)))
                 return LRE_RET_MEMORY_ERROR;

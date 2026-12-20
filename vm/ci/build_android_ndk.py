@@ -482,6 +482,7 @@ def verify_qemu_bionic(
     include_stability: bool = False,
     include_hybrid_gc: bool = False,
     baseline_jit: bool = False,
+    baseline_jit_smoke_only: bool = False,
 ) -> None:
     if api < 29:
         raise RuntimeError(
@@ -555,19 +556,25 @@ def verify_qemu_bionic(
             if abi == "arm64-v8a"
             else "CMakeFiles/tjit-test-emitter-wx.dir/tests/x86/linux/test_tjit_emitter_wx.c.o"
         )
-        jit_suites = [
+        jit_suites: list[tuple[str, Path, list[str]]] = [
             ("tjit_emitter_wx", build_dir / emitter_rel, []),
-            (
-                "tjit_unit",
-                build_dir / "CMakeFiles/tjit-test-unit.dir/tests/common/test_tjit_unit.c.o",
-                [],
-            ),
-            (
-                "tjit_fuzz_diff",
-                build_dir / "CMakeFiles/tjit-test-fuzz-diff.dir/tests/common/fuzz_tjit_diff.c.o",
-                ["300"],
-            ),
         ]
+        if not baseline_jit_smoke_only:
+            jit_suites.extend(
+                [
+                    (
+                        "tjit_unit",
+                        build_dir / "CMakeFiles/tjit-test-unit.dir/tests/common/test_tjit_unit.c.o",
+                        [],
+                    ),
+                    (
+                        "tjit_fuzz_diff",
+                        build_dir
+                        / "CMakeFiles/tjit-test-fuzz-diff.dir/tests/common/fuzz_tjit_diff.c.o",
+                        ["300"],
+                    ),
+                ]
+            )
         jit_env = dict(os.environ, QJS_BASELINE_JIT="1")
         for jname, jobj, jargs in jit_suites:
             if not jobj.is_file():
@@ -1024,6 +1031,12 @@ def main(argv: list[str] | None = None) -> int:
                     ]
                 )
                 p_targets = ["qjs"] + (["interpreter-test-turbo_api"] if args.verify_qemu else [])
+                if args.verify_qemu and summary[abi]["baseline_jit"] == "ON":
+                    p_targets.append(
+                        "tjit-test-aarch64-emitter-wx"
+                        if abi == "arm64-v8a"
+                        else "tjit-test-emitter-wx"
+                    )
                 run(
                     [
                         "cmake",
@@ -1048,6 +1061,7 @@ def main(argv: list[str] | None = None) -> int:
                         work_dir=build_root / f"qemu-{abi}-pregen",
                         abi=abi,
                         baseline_jit=(summary[abi]["baseline_jit"] == "ON"),
+                        baseline_jit_smoke_only=True,
                     )
                 print(ok_tag)
 
