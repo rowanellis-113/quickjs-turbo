@@ -3,7 +3,7 @@
 from c_workers import replace_one
 
 
-def core_storage(core, *, property_ic):
+def core_storage(core):
     def change(old, new, label):
         nonlocal core
         core = replace_one(core, old, new, label)
@@ -64,10 +64,4 @@ def core_storage(core, *, property_ic):
         "            s->prop_count += sh->prop_count;\n            qjs_inline_property_account(s, p);",
         "memory usage excludes phantom property allocation",
     )
-    if property_ic:
-        change(
-            '#include "src/common/property/property-ic.inc"',
-            '#include "src/common/property/inline-property-ic-storage.inc"',
-            "co-allocated property IC resize",
-        )
     return core

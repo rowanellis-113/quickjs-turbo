@@ -221,7 +221,7 @@ def _inject_property_ic_win64(masm_lines, gas_lines, build, layout, source):
     return masm_lines, gas_lines
 
 
-def _wire_win64_inline_properties(text, property_ic):
+def _wire_win64_inline_properties(text):
     text = replace_once(
         text,
         "static no_inline int resize_properties(JSContext *ctx, JSShape **psh,",
@@ -287,13 +287,6 @@ def _wire_win64_inline_properties(text, property_ic):
         "            s->prop_count += sh->prop_count;\n            qjs_inline_property_account(s, p);",
         "Win64 memory usage inline property accounting",
     )
-    if property_ic:
-        text = replace_once(
-            text,
-            '#include "src/common/property/property-ic.inc"',
-            '#include "src/common/property/inline-property-ic-storage.inc"',
-            "Win64 co-allocated property IC resize",
-        )
     return text
 
 
@@ -3404,9 +3397,7 @@ def _build_foundation_c(core_path, output_dir, layout, source):
     _prepare_win64_regexp(source, output_dir, core_path.parent)
     _prepare_win64_small_char(source, output_dir)
     _prepare_win64_slow_host(source, output_dir)
-    original = _wire_win64_inline_properties(
-        core_path.read_text(encoding="utf-8"), bool(layout.get("property_ic"))
-    )
+    original = _wire_win64_inline_properties(core_path.read_text(encoding="utf-8"))
     orig_char_fn = c_match.extract_function(
         original, "static JSValue js_new_string_char(JSContext *ctx, uint16_t c)"
     )

@@ -298,17 +298,6 @@ def _specialize_c_owners(source, output):
     )
     core = _replace_exact(
         core,
-        '#include "src/common/property/property-ic.inc"',
-        "#ifdef QJS_AARCH64_VM_INSTRUMENT\n"
-        '#include "src/common/property/property-ic.inc"\n'
-        "#else\n"
-        '#include "src/common/property/inline-property-ic-storage.inc"\n'
-        "#endif",
-        1,
-        "core property-ic-storage include",
-    )
-    core = _replace_exact(
-        core,
         "rt->property_ic_epoch = 1;",
         "\n#ifdef QJS_AARCH64_VM_INSTRUMENT\n"
         "    rt->property_ic_epoch = 1;\n"

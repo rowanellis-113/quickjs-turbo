@@ -473,6 +473,16 @@ JSValue js_property_ic_get(JSContext *ctx, JSFunctionBytecode *b, const uint8_t 
     return JS_GetPropertyInternal(ctx, obj, atom, obj, false);
 }
 
+static inline JSProperty *js_ic_resize_properties(JSContext *ctx, JSObject *p, uint32_t count)
+{
+    size_t bytes = (size_t)count * sizeof(p->prop[0]);
+#ifdef QJS_HYBRID_INLINE_PROPERTIES
+    return qjs_inline_property_realloc(ctx, p, bytes);
+#else
+    return js_realloc(ctx, p->prop, bytes);
+#endif
+}
+
 /* Validate the complete ordinary [[Set]] chain. A writable inherited data
  * property terminates lookup; accessors, autoinit, varrefs and exotics decline.
  * The epoch invalidates the resulting proof on any prototype structure edit. */
@@ -544,8 +554,7 @@ int js_property_ic_put(JSContext *ctx, JSFunctionBytecode *b, const uint8_t *pc,
         if ((way->kind == JS_IC_TRANSITION || way->kind == JS_IC_TRANSITION_RESIZE) &&
             p->extensible && !p->is_exotic && !p->is_prototype) {
             if (way->kind == JS_IC_TRANSITION_RESIZE || unlikely(!p->prop)) {
-                JSProperty *props = js_realloc(
-                    ctx, p->prop, (size_t)way->transition->prop_size * sizeof(p->prop[0]));
+                JSProperty *props = js_ic_resize_properties(ctx, p, way->transition->prop_size);
                 if (!props) {
                     /* Neither shape nor live array has changed on failure. */
                     JS_FreeValue(ctx, value);
@@ -683,8 +692,7 @@ int js_property_ic_define(JSContext *ctx, JSFunctionBytecode *b, const uint8_t *
                p->class_id == JS_CLASS_OBJECT && p->extensible && !p->is_exotic &&
                !p->is_prototype)) {
         if (way->kind == JS_IC_TRANSITION_RESIZE || unlikely(!p->prop)) {
-            JSProperty *props =
-                js_realloc(ctx, p->prop, (size_t)way->transition->prop_size * sizeof(p->prop[0]));
+            JSProperty *props = js_ic_resize_properties(ctx, p, way->transition->prop_size);
             if (unlikely(!props)) {
                 JS_FreeValue(ctx, value);
                 return -1;

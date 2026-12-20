@@ -206,7 +206,6 @@
   "aarch64-fast-vm-contract": "src/arm64/linux/abi/fast-vm.json",
   "inline-properties.h": "src/common/property/inline-properties.h",
   "inline-closure-properties.inc": "src/common/property/inline-closure-properties.inc",
-  "inline-property-ic-storage.inc": "src/common/property/inline-property-ic-storage.inc",
   "fast-transition-resize.inc": "src/common/property/fast-transition-resize.inc",
   "fast-get-field.inc": "src/common/property/fast-get-field.inc",
   "instanceof-fast.inc": "src/common/value/instanceof-fast.inc",
