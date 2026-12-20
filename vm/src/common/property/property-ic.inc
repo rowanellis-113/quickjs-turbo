@@ -124,6 +124,7 @@ static JSPropertyICSite *js_ic_site(JSContext *ctx, JSFunctionBytecode *b, const
             }
         }
         ic->owner = b;
+        js_property_ic_slab_register(ctx->rt, ic);
         ic->next = ctx->rt->property_ic_list;
         if (ic->next)
             ic->next->prev = ic;
@@ -189,6 +190,7 @@ static void js_ic_install(JSContext *ctx, JSFunctionBytecode *b, JSPropertyICSit
         fresh->shape->proto->is_prototype = true;
         fresh->shape->proto->turbo_obj_flags |= JS_TURBO_OBJ_IC_PROTO;
         js_ic_meta(b->property_ic)->proto_bloom |= js_ic_proto_bit(fresh->shape->proto);
+        js_property_ic_proto_index_add(ctx->rt, fresh->shape->proto, b->property_ic);
     }
     /* Refresh an invalidated prototype/transition proof in its existing way. */
     for (index = 0; index < site->count; index++)
@@ -769,6 +771,7 @@ void js_property_ic_free(JSRuntime *rt, JSFunctionBytecode *b)
     if (!js_property_ic_is_ptr(ic))
         return;
     js_ic_unlink_binding(ic);
+    js_property_ic_slab_unregister(rt, ic);
     if (ic->prev)
         ic->prev->next = ic->next;
     else
@@ -948,8 +951,10 @@ size_t js_property_ic_purge(JSRuntime *rt)
         freed_bytes += (size_t)JS_IC_MEGA_SIZE * sizeof(JSPropertyICMegaEntry);
         js_property_ic_free_mega(rt);
     }
-    if (!rt->property_ic_list)
+    if (!rt->property_ic_list) {
+        freed_bytes += js_property_ic_free_proto_index(rt);
         return freed_bytes;
+    }
     if (!rt->current_stack_frame) {
         while (rt->property_ic_list) {
             JSFunctionBytecode *owner = rt->property_ic_list->owner;
@@ -959,6 +964,7 @@ size_t js_property_ic_purge(JSRuntime *rt)
             js_property_ic_free(rt, owner);
             JS_FreeValueRT(rt, JS_MKPTR(JS_TAG_FUNCTION_BYTECODE, owner));
         }
+        freed_bytes += js_property_ic_free_proto_index(rt);
         return freed_bytes;
     }
     /* Reentrant call while JS frames are live: skip bytecodes on the active stack. */

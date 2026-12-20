@@ -860,10 +860,57 @@ static __maybe_unused int tjit_slow_mul(TJitState *st)
     return 0;
 }
 
+static inline int tjit_fast_number_mod(JSValue op1, JSValue op2, JSValue *out)
+{
+    int64_t t1 = JS_VALUE_GET_NORM_TAG(op1);
+    int64_t t2 = JS_VALUE_GET_NORM_TAG(op2);
+    if (unlikely((t1 != JS_TAG_INT && t1 != JS_TAG_FLOAT64) ||
+                 (t2 != JS_TAG_INT && t2 != JS_TAG_FLOAT64)))
+        return 0;
+    double d1 = (t1 == JS_TAG_INT) ? (double)JS_VALUE_GET_INT(op1) : JS_VALUE_GET_FLOAT64(op1);
+    double d2 = (t2 == JS_TAG_INT) ? (double)JS_VALUE_GET_INT(op2) : JS_VALUE_GET_FLOAT64(op2);
+    /* Bit-exact hardware remainder for exact 52-bit integer doubles (positive or
+     * negative divisor), trivial |d1| < |d2|, and exact |d2| == 1.0 fractional
+     * remainder without calling libm fmod() or materializing a lazy JSStackFrame. */
+    double ad2 = fabs(d2);
+    if (likely(ad2 > 0.0 && ad2 < 4503599627370496.0 && d1 > -4503599627370496.0 &&
+               d1 < 4503599627370496.0)) {
+        int64_t i1 = (int64_t)d1;
+        int64_t i2 = (int64_t)ad2;
+        if (likely((double)i1 == d1 && (double)i2 == ad2)) {
+            int64_t r = i1 % i2;
+            if (r == 0 && signbit(d1))
+                *out = js_float64(-0.0);
+            else if (r >= INT32_MIN && r <= INT32_MAX)
+                *out = js_int32((int32_t)r);
+            else
+                *out = js_float64((double)r);
+            return 1;
+        }
+        if (fabs(d1) < ad2) {
+            *out = js_float64(d1);
+            return 1;
+        }
+        if (ad2 == 1.0) {
+            double r = d1 - trunc(d1);
+            *out = js_float64((r == 0.0 && signbit(d1)) ? -0.0 : r);
+            return 1;
+        }
+    }
+    *out = js_float64(fmod(d1, d2));
+    return 1;
+}
+
 static __maybe_unused int tjit_slow_mod(TJitState *st)
 {
     JSContext *ctx = st->ctx;
     JSValue *sp = st->sp;
+    JSValue fast_res;
+    if (likely(tjit_fast_number_mod(sp[-2], sp[-1], &fast_res))) {
+        sp[-2] = fast_res;
+        st->sp = sp - 1;
+        return 0;
+    }
     int rc = tjit_bigint_mod_fast_op(ctx, sp, sp[-2], sp[-1]);
     if (likely(rc > 0)) {
         st->sp = sp - 1;
@@ -1073,6 +1120,12 @@ static __maybe_unused int tjit_slow_binop(TJitState *st, int op)
         return 0;
     }
     case OP_mod: {
+        JSValue fast_res;
+        if (likely(tjit_fast_number_mod(op1, op2, &fast_res))) {
+            sp[-2] = fast_res;
+            st->sp = sp - 1;
+            return 0;
+        }
         int rc = tjit_bigint_mod_fast_op(ctx, sp, op1, op2);
         if (rc > 0) {
             st->sp = sp - 1;

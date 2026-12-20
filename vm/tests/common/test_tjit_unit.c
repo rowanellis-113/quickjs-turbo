@@ -6573,6 +6573,40 @@ static int test_u69_stripped_bytecode_captured_arg_and_tdz(void)
     return 0;
 }
 
+static int test_u70_fast_fmod_and_date_ieee754_parity(void)
+{
+    static const char src[] =
+        "(function () {\n"
+        "  function modFn(a, b) { return a % b; }\n"
+        "  var acc = 0;\n"
+        "  for (var i = 0; i < 600; i++) {\n"
+        "    if (!Object.is(modFn(-4, 2), -0)) return 1;\n"
+        "    if (!Object.is(modFn(-4, -2), -0)) return 2;\n"
+        "    if (modFn(-7, 3) !== -1) return 3;\n"
+        "    if (modFn(7, -3) !== 1) return 4;\n"
+        "    if (modFn(-7, -3) !== -1) return 5;\n"
+        "    if (!Object.is(modFn(-2147483648, -1), -0)) return 6;\n"
+        "    if (modFn(1734700000123, 1000) !== 123) return 7;\n"
+        "    if (modFn(1734700000123, -1000) !== 123) return 8;\n"
+        "    if (modFn(5.5, 1) !== 0.5) return 9;\n"
+        "    if (modFn(-5.5, 1) !== -0.5) return 10;\n"
+        "    if (!Object.is(modFn(-5.0, 1.0), -0)) return 11;\n"
+        "    if (modFn(0.25, 1) !== 0.25) return 12;\n"
+        "    if (modFn(-0.25, 2) !== -0.25) return 13;\n"
+        "    if (modFn(5.5, 2) !== 1.5) return 14;\n"
+        "    if (!Number.isNaN(modFn(10, 0))) return 15;\n"
+        "    if (!Number.isNaN(modFn(Infinity, 2))) return 16;\n"
+        "    if (modFn(3.5, Infinity) !== 3.5) return 17;\n"
+        "    if (!Object.is(modFn(-0, 1), -0)) return 18;\n"
+        "    acc += (modFn(1734700000000 + i, 97) | 0);\n"
+        "  }\n"
+        "  var d = new Date(Date.UTC(2026, -13, 15, 12, 30, 45));\n"
+        "  if (d.getUTCFullYear() !== 2024 || d.getUTCMonth() !== 11 || d.getUTCDate() !== 15) return 19;\n"
+        "  return (acc & 0x7fffffff) ^ 0x1234;\n"
+        "})();";
+    return run_js_expect_i32("U70_fast_fmod_date_ieee754", src, 0);
+}
+
 int main(void)
 {
     if (test_u1_tier_up_and_call_ic() != 0)
@@ -6694,6 +6728,9 @@ int main(void)
     if (test_u69_stripped_bytecode_captured_arg_and_tdz() != 0)
         return 1;
     printf("U69 stripped-bytecode captured arg/class/TDZ parity: PASS\n");
+    if (test_u70_fast_fmod_and_date_ieee754_parity() != 0)
+        return 1;
+    printf("U70 fast fmod & Date IEEE-754 bit-exact parity: PASS\n");
     printf("TJIT_UNIT_PASS\n");
     test_inlined_zero_slot_throw_catch_args();
     return 0;

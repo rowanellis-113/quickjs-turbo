@@ -8,8 +8,8 @@
     "asm/arm64/common/register-property-hints.inc": "28a79ad79fa55ef14a8179c914471c50062cead87ea4c2b7a4270fe73d2f8d73",
     "asm/arm64/common/register-property-ic.inc": "d2b2cccbfc791cede89d41274ed3a5e3e413ede31e2a646a1c11144fa909299e",
     "asm/arm64/common/register-ops.inc": "90a544912a6fa446407980bc6d45494760f9cb74484c5b4b7fdeae7635eb9f72",
-    "src/common/property/property-ic.h": "001cf05c597999ae8da40c7864cf63902ef2f07bd5d62253e87b5834d54d6d03",
-    "src/common/property/property-ic.inc": "6e2b8788158ff35a9b77a6f425298d35ad2a8c0f0632a29e582527f508ed92d6"
+    "src/common/property/property-ic.h": "b174978381ad9330ee5155349579b5996b2a3372d3e517f24eda0bc0e38c8af5",
+    "src/common/property/property-ic.inc": "87ce220eaede2f43c5e8be772d8941c7359cc7be16a480e39b9ed44cd86714c4"
   },
   "lifetime": "Exact two original bytecode producer/free owners;bounded zeroed tail and monotonic optional-reservation failure",
   "native": "Current own descriptor slot validation;original no-hint hash when disabled or length>2048;original four-way borrowed live-slot PIC",

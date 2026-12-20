@@ -68,7 +68,7 @@ def core_overlay(text):
         text = replace_once(
             text,
             "    js_hybrid_run_full_gc(rt);",
-            "    tjit_flush_pools(rt); js_hybrid_run_full_gc(rt); tjit_flush_pools(rt);",
+            "    tjit_flush_pools(rt); js_hybrid_run_full_gc(rt); tjit_flush_pools(rt); rt->hybrid_gc_full_malloc = rt->malloc_state.malloc_size;",
         )
     else:
         text = replace_once(
@@ -162,7 +162,7 @@ def core_overlay(text):
             "#define QJS_MED_POISON(p_, sz_) QJS_ASAN_POISON_REGION((p_), (sz_))\n"
             "#define QJS_MED_UNPOISON(p_, sz_) QJS_ASAN_UNPOISON_REGION((p_), (sz_))\n"
             "#endif\n"
-            "static inline int js_arena_try_retain_empty(JSRuntime *rt, JSArena *ar, unsigned int sidx) { if (likely(rt->fast_pool_ok && !rt->in_free && !rt->malloc_state.malloc_limit && rt->empty_arena_cnt[sidx] < 32u)) { list_del(&ar->free_link); list_add_tail(&ar->free_link, &rt->arena_state.free_arena_list[sidx]); rt->empty_arena_cnt[sidx]++; return 1; } return 0; }\n"
+            "static inline int js_arena_try_retain_empty(JSRuntime *rt, JSArena *ar, unsigned int sidx) { if (likely(rt->fast_pool_ok && !rt->in_free && !rt->malloc_state.malloc_limit && rt->empty_arena_cnt[sidx] < 32u)) { list_del(&ar->free_link); list_add_tail(&ar->free_link, &rt->arena_state.free_arena_list[sidx]); rt->empty_arena_cnt[sidx]++; return 1; } return 0; } static inline void js_arena_flush_empty(JSRuntime *rt) { for (unsigned int i = 0; i < JS_ARENA_BLOCK_SIZE_COUNT; i++) { if (!rt->empty_arena_cnt[i]) continue; struct list_head *el, *el1; list_for_each_safe(el, el1, &rt->arena_state.free_arena_list[i]) { JSArena *ar = list_entry(el, JSArena, free_link); if (ar->n_used_blocks == 0) { list_del(&ar->link); list_del(&ar->free_link); QJS_ASAN_UNPOISON_REGION(ar->blocks, (size_t)ar->n_blocks * arena_block_sizes[i]); rt->mf.js_free(rt->malloc_state.opaque, ar); } } rt->empty_arena_cnt[i] = 0; } } static inline double qjs_fast_fmod(double d1, double d2) { double ad2 = fabs(d2); if (likely(ad2 > 0.0 && ad2 < 4503599627370496.0 && d1 > -4503599627370496.0 && d1 < 4503599627370496.0)) { int64_t i1 = (int64_t)d1, i2 = (int64_t)ad2; if (likely((double)i1 == d1 && (double)i2 == ad2)) { int64_t r = i1 % i2; return (r == 0 && signbit(d1)) ? -0.0 : (double)r; } if (fabs(d1) < ad2) return d1; if (ad2 == 1.0) { double r = d1 - trunc(d1); return (r == 0.0 && signbit(d1)) ? -0.0 : r; } } return fmod(d1, d2); }\n"
             "static inline void js_hybrid_flush_med_pools(JSRuntime *rt) { for (unsigned int mb = 0; mb < 6u; mb++) { size_t usz = ((size_t)1024u << mb) - sizeof(JSMallocBlockHeader); while (rt->med_blk_pool_n[mb] > 0) { JSMallocBlockHeader *bh = (JSMallocBlockHeader *)rt->med_blk_pool[mb][--rt->med_blk_pool_n[mb]]; QJS_MED_UNPOISON(bh->user_data, usz); rt->mf.js_free(rt->malloc_state.opaque, bh); } } }\n"
             "static inline void *js_arena_malloc_med_or_large(JSRuntime *rt, size_t size, size_t total_size, size_t *pusable) { if (likely(total_size <= 32768u && QJS_MED_POOL_OK(rt))) { unsigned int bkt = (total_size <= 1024u) ? 0u : (unsigned int)(32 - __builtin_clz((uint32_t)(total_size - 1u)) - 10); size_t asz = (size_t)1024u << bkt, usz = asz - sizeof(JSMallocBlockHeader); JSMallocBlockHeader *b; if (likely(rt->med_blk_pool_n[bkt] > 0)) { b = (JSMallocBlockHeader *)rt->med_blk_pool[bkt][--rt->med_blk_pool_n[bkt]]; QJS_MED_UNPOISON(b->user_data, usz); } else { b = (JSMallocBlockHeader *)rt->mf.js_malloc(rt->malloc_state.opaque, asz); if (unlikely(!b)) return NULL; } b->u.block_idx = JS_ARENA_FREE_NIL; b->block_size_idx = (uint8_t)(0xf0u + bkt); *pusable = usz; return b->user_data; } void *ptr = arena_malloc_large(rt, size); if (ptr) *pusable = js_arena_usable_size(rt, ptr); return ptr; }\n"
             "static inline void *js_arena_malloc_fast(JSRuntime *rt, size_t size, size_t *pusable)\n"
@@ -216,6 +216,21 @@ def core_overlay(text):
             text,
             "        if (unlikely(--ar->n_used_blocks == 0) && unlikely(!rt->fast_pool_ok || s->malloc_limit || ar->free_link.next != ar->free_link.prev)) { list_del(&ar->link); list_del(&ar->free_link); QJS_ASAN_UNPOISON_REGION(ar->blocks, (size_t)ar->n_blocks * bsz); rt->mf.js_free(s->opaque, ar); }\n        return; }",
             '        if (unlikely(--ar->n_used_blocks == 0) && !js_arena_try_retain_empty(rt, ar, sidx)) { list_del(&ar->link); list_del(&ar->free_link); QJS_ASAN_UNPOISON_REGION(ar->blocks, (size_t)ar->n_blocks * bsz); rt->mf.js_free(s->opaque, ar); }\n        return; } uint8_t _mbi = (uint8_t)(b->block_size_idx - 0xf0u); if (likely(_mbi < 6u)) { size_t _usz = ((size_t)1024u << _mbi) - sizeof(JSMallocBlockHeader), _fsz = _usz + MALLOC_OVERHEAD; if (unlikely(_fsz > s->malloc_size)) { printf("js_free_rt: malloc_size underflow: freeing %zu but only %zu tracked\\n", _fsz, s->malloc_size); abort(); } s->malloc_count--; s->malloc_size -= _fsz; QJS_ASAN_CHECK_NOT_POISONED(b->user_data); if (likely(QJS_MED_POOL_OK(rt) && rt->med_blk_pool_n[_mbi] < 32u)) { QJS_MED_POISON(b->user_data, _usz); rt->med_blk_pool[_mbi][rt->med_blk_pool_n[_mbi]++] = b; } else { rt->mf.js_free(s->opaque, b); } return; }',
+        )
+        text = replace_once(
+            text,
+            "                sp[-2] = js_number(fmod(v1, v2));",
+            "                sp[-2] = js_number(qjs_fast_fmod((double)v1, (double)v2));",
+        )
+        text = replace_once(
+            text,
+            "            dr = fmod(d1, d2);",
+            "            dr = qjs_fast_fmod(d1, d2);",
+        )
+        text = replace_once(
+            text,
+            "    mn = fmod(m, 12);",
+            "    mn = qjs_fast_fmod(m, 12.0);",
         )
     if "static void *js_arena_realloc(JSRuntime *rt, void *ptr, size_t size)" in text:
         text = replace_once(

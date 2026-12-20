@@ -946,12 +946,16 @@ static void tjit_flush_pools(JSRuntime *rt)
         tjit_flush_ctor_final_shapes(rt, jrt);
     }
     for (int b = 0; b < 5; b++) {
-        while (jrt->obj_pool_ext_n[b] > 0) {
-            JSObject *p = (JSObject *)jrt->obj_pool_ext[b][--jrt->obj_pool_ext_n[b]];
-            TJIT_ASAN_UNPOISON(p, sizeof(JSObject));
-            if (!tjit_obj_inline_prop_current(p))
-                js_free_rt(rt, p->prop);
-            js_free_rt(rt, p);
+        if (jrt->obj_pool_ext[b]) {
+            while (jrt->obj_pool_ext_n[b] > 0) {
+                JSObject *p = (JSObject *)jrt->obj_pool_ext[b][--jrt->obj_pool_ext_n[b]];
+                TJIT_ASAN_UNPOISON(p, sizeof(JSObject));
+                if (!tjit_obj_inline_prop_current(p))
+                    js_free_rt(rt, p->prop);
+                js_free_rt(rt, p);
+            }
+            free(jrt->obj_pool_ext[b]);
+            jrt->obj_pool_ext[b] = NULL;
         }
         while (jrt->obj_pool_n[b] > 0) {
             JSObject *p = (JSObject *)jrt->obj_pool[b][--jrt->obj_pool_n[b]];
@@ -1051,10 +1055,14 @@ static void tjit_flush_pools(JSRuntime *rt)
             }
         }
     }
-    while (jrt->obj_pool4_big_n > 0) {
-        JSObject *p = (JSObject *)jrt->obj_pool4_big[--jrt->obj_pool4_big_n];
-        js_free_rt(rt, p->prop);
-        js_free_rt(rt, p);
+    if (jrt->obj_pool4_big) {
+        while (jrt->obj_pool4_big_n > 0) {
+            JSObject *p = (JSObject *)jrt->obj_pool4_big[--jrt->obj_pool4_big_n];
+            js_free_rt(rt, p->prop);
+            js_free_rt(rt, p);
+        }
+        free(jrt->obj_pool4_big);
+        jrt->obj_pool4_big = NULL;
     }
     while (jrt->arr_pool_n > 0) {
         JSObject *p = (JSObject *)jrt->arr_pool[--jrt->arr_pool_n];
@@ -1106,6 +1114,7 @@ static void tjit_flush_pools(JSRuntime *rt)
     }
     jrt->sp_ctx = NULL;
     jrt->sp_epoch = 0;
+    js_arena_flush_empty(rt);
 }
 
 static inline int tjit_is_std_zero_tail_class(JSClassID cid);

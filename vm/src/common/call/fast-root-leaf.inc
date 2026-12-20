@@ -482,7 +482,28 @@ static SHARED_INLINE bool js_try_fast_borrowed_leaf(JSContext *ctx, JSValueConst
                     t1 == JS_TAG_INT ? (double)JS_VALUE_GET_INT(v1) : JS_VALUE_GET_FLOAT64(v1);
                 double d2 =
                     t2 == JS_TAG_INT ? (double)JS_VALUE_GET_INT(v2) : JS_VALUE_GET_FLOAT64(v2);
-                eval_sp[top - 2] = js_float64(fmod(d1, d2));
+                double ad2 = fabs(d2);
+                double r;
+                if (likely(ad2 > 0.0 && ad2 < 4503599627370496.0 &&
+                           d1 > -4503599627370496.0 && d1 < 4503599627370496.0)) {
+                    int64_t i1 = (int64_t)d1;
+                    int64_t i2 = (int64_t)ad2;
+                    if (likely((double)i1 == d1 && (double)i2 == ad2)) {
+                        int64_t ri = i1 % i2;
+                        r = (ri == 0 && signbit(d1)) ? -0.0 : (double)ri;
+                    } else if (fabs(d1) < ad2) {
+                        r = d1;
+                    } else if (ad2 == 1.0) {
+                        r = d1 - trunc(d1);
+                        if (r == 0.0 && signbit(d1))
+                            r = -0.0;
+                    } else {
+                        r = fmod(d1, d2);
+                    }
+                } else {
+                    r = fmod(d1, d2);
+                }
+                eval_sp[top - 2] = js_float64(r);
             } else {
                 return false;
             }

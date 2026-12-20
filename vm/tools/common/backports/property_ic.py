@@ -19,7 +19,7 @@ def private_types(text, conditional=False):
         ("    uint8_t is_hashed;", "uint8_t property_ic_refs[3];"),
         (
             "    JSRuntimeFinalizerState *finalizers;",
-            "uint64_t property_ic_epoch; uint32_t property_ic_mode, property_ic_gc_mode; struct JSPropertyIC *property_ic_list; uint32_t property_ic_warmup; struct JSPropertyICMegaEntry *property_ic_mega_cache; uint64_t property_ic_mega_epoch; void *fast_cache_slots[8];",
+            "uint64_t property_ic_epoch; uint32_t property_ic_mode, property_ic_gc_mode; struct JSPropertyIC *property_ic_list; uint32_t property_ic_warmup; struct JSPropertyICMegaEntry *property_ic_mega_cache; uint64_t property_ic_mega_epoch; void *fast_cache_slots[8]; struct JSPropertyICProtoIndex *property_ic_proto_index;",
         ),
         ("    char *source;\n} JSFunctionBytecode;", "struct JSPropertyIC *property_ic;"),
     ]
@@ -439,7 +439,7 @@ def core_overlay(text):
     text = replace_once(
         text,
         "    js_free_rt(rt, rt->atom_hash);\n    js_free_rt(rt, rt->shape_hash);",
-        "    js_free_rt(rt, rt->atom_hash);\n    js_free_rt(rt, rt->shape_hash); js_property_ic_free_mega(rt); assert(rt->property_ic_list == NULL);",
+        "    js_free_rt(rt, rt->atom_hash);\n    js_free_rt(rt, rt->shape_hash); js_property_ic_free_mega(rt); js_property_ic_free_proto_index(rt); assert(rt->property_ic_list == NULL);",
     )
     text = replace_once(
         text,
