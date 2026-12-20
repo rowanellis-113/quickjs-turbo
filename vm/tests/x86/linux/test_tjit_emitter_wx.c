@@ -8,12 +8,14 @@
  *     /proc/self/maps strict W^X verification (zero RWX, zero writable code chunks), and munmap cleanup.
  */
 
+#include <fcntl.h>
 #include <inttypes.h>
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "src/common/jit/tjit_arena.h"
 #include "src/x86/common/jit/tjit_emit_x86_64.h"
@@ -69,12 +71,41 @@ static uint8_t *publish_buf_ex(TJitRuntime *jrt, const TJitBuf *b, int is_temp_t
 static int inspect_proc_maps(uintptr_t range_lo, uintptr_t range_hi, int *out_rwx_all,
                              int *out_rw_in_range, int *out_rx_in_range)
 {
-    FILE *fp = fopen("/proc/self/maps", "r");
-    char line[512];
-    int rwx_all = 0, rw_in = 0, rx_in = 0;
-    if (!fp)
+    /* Use raw open/read on a stack buffer so libc stdio (e.g. musl fopen)
+     * never calls mmap() into a freshly unmapped JIT reservation range. */
+    int fd = open("/proc/self/maps", O_RDONLY);
+    if (fd < 0)
         return -1;
-    while (fgets(line, sizeof(line), fp)) {
+    int rwx_all = 0, rw_in = 0, rx_in = 0;
+    char buf[4096];
+    char line[512];
+    size_t line_len = 0;
+    ssize_t n;
+    while ((n = read(fd, buf, sizeof(buf))) > 0) {
+        for (ssize_t i = 0; i < n; i++) {
+            char ch = buf[i];
+            if (ch == '\n') {
+                line[line_len] = '\0';
+                unsigned long lo = 0, hi = 0;
+                char perms[8] = {0};
+                if (sscanf(line, "%lx-%lx %7s", &lo, &hi, perms) == 3) {
+                    if (perms[0] == 'r' && perms[1] == 'w' && perms[2] == 'x')
+                        rwx_all++;
+                    if (range_hi > range_lo && lo < range_hi && hi > range_lo) {
+                        if (perms[1] == 'w')
+                            rw_in++;
+                        if (perms[0] == 'r' && perms[2] == 'x' && perms[1] == '-')
+                            rx_in++;
+                    }
+                }
+                line_len = 0;
+            } else if (line_len + 1 < sizeof(line)) {
+                line[line_len++] = ch;
+            }
+        }
+    }
+    if (line_len > 0) {
+        line[line_len] = '\0';
         unsigned long lo = 0, hi = 0;
         char perms[8] = {0};
         if (sscanf(line, "%lx-%lx %7s", &lo, &hi, perms) == 3) {
@@ -88,7 +119,7 @@ static int inspect_proc_maps(uintptr_t range_lo, uintptr_t range_hi, int *out_rw
             }
         }
     }
-    fclose(fp);
+    close(fd);
     if (out_rwx_all)
         *out_rwx_all = rwx_all;
     if (out_rw_in_range)
