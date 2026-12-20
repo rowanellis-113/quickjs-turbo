@@ -61,8 +61,10 @@ does not redirect deferred functions from earlier images.
 
 For optional host APIs, `QJS_DefineLazyGlobal` installs an absent global as
 a data property. Its loader receives the property name. A successful lookup
-caches the value. If the loader throws, the next access retries. Deleting or
-replacing the property from the loader takes precedence over its return value.
+caches the value. If the loader throws, the next access retries. The loader can
+delete the property, assign to it or redefine it with `Object.defineProperty`.
+A successful replacement takes precedence over the return value. Normal
+property permissions apply. Reading the same property recursively throws.
 
 ### Realm and RegExp compatibility
 

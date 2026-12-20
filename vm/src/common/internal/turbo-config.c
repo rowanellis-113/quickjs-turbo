@@ -491,7 +491,8 @@ JS_EXTERN int QJS_DefineLazyGlobal(JSContext *ctx, JSAtom atom, JSValueConst loa
     (void)atom;
     (void)loader;
     (void)flags;
-    JS_ThrowTypeError(ctx, "lazy globals require the turbo core overlay");
+    if (ctx)
+        JS_ThrowTypeError(ctx, "lazy globals require the turbo core overlay");
     return -1;
 }
 
