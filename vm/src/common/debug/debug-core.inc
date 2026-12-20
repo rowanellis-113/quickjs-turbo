@@ -862,10 +862,12 @@ JS_EXTERN void QJS_DebugSetDebugInterpEnabled(JSRuntime *rt, int enabled)
             host->head.saved_frame_state = *QJS_TURBO_FRAME_STATE_PTR(rt);
             *QJS_TURBO_FRAME_STATE_PTR(rt) = 2;
             host->head.debug_interp_enabled = 1;
-            list_for_each(el, &rt->context_list)
-            {
-                JSContext *c = list_entry(el, JSContext, link);
-                c->interrupt_counter = 0;
+            if (rt->current_stack_frame != NULL) {
+                list_for_each(el, &rt->context_list)
+                {
+                    JSContext *c = list_entry(el, JSContext, link);
+                    c->interrupt_counter = 0;
+                }
             }
         }
     } else {
@@ -929,7 +931,7 @@ JS_EXTERN int QJS_DebugAttach(JSRuntime *rt, JSContext *primary_ctx, const QJSDe
     host->head.debug_interp_enabled = 1;
     *QJS_TURBO_FRAME_STATE_PTR(rt) = 2;
     host->head.active_session = s;
-    {
+    if (rt->current_stack_frame != NULL) {
         struct list_head *el;
         list_for_each(el, &rt->context_list)
         {
