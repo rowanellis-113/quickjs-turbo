@@ -305,7 +305,10 @@ if(_qjs_is_wasm32_target AND QJS_ENABLE_TURBO_CORE_OVERLAY)
         AND NOT BUILD_SHARED_LIBS
         AND NOT QJS_ENABLE_ASAN
         AND NOT QJS_ENABLE_GC_STRESS)
-        set(_qjs_wjit_eligible TRUE)
+        find_package(Python3 3.10 QUIET COMPONENTS Interpreter)
+        if(Python3_FOUND)
+            set(_qjs_wjit_eligible TRUE)
+        endif()
     endif()
 endif()
 set(QJS_WASM_JIT_EFFECTIVE OFF)

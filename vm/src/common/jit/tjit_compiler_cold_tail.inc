@@ -351,6 +351,16 @@ static void tc_emit_cold_slow_tail(TJitCompiler *ptc, TJitBuf *c, TJitRuntime *j
             x_jmp(c, s->resume_lbl);
 #endif
             break;
+#ifdef QJS_DEBUGGER
+        case TJIT_SLOW_DEBUG_NOP:
+            tc_emit_set_pc_sp(c, b, s->pc_off);
+            x_mov_ri32(c, X_RSI, (int32_t)s->pc_off);
+            tc_emit_call_helper(c, (void *)tjit_slow_debug_nop);
+            x_test32_rr(c, X_RAX, X_RAX);
+            x_jcc(c, X_CC_NE, ptc->exit_exception_lbl);
+            x_jmp(c, s->resume_lbl);
+            break;
+#endif
         case TJIT_SLOW_FREE_LOC:
         case TJIT_SLOW_FREE_ARG:
         case TJIT_SLOW_FREE_TOP: {

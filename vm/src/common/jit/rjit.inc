@@ -4233,6 +4233,7 @@ static int rjit_emit_first_last_anchor8(RJitCompiler *rc, const RJitAnchorInfo8 
     const uint32_t max_b = ai->max_off;
     const int need_fold = (ai->fold20[0] != 0 || ai->fold20[span] != 0);
 
+    int32_t vec64_loop = tb_new_label(c);
     int32_t vec_loop = tb_new_label(c), vec_hit = tb_new_label(c), vec_next_bit = tb_new_label(c);
     int32_t scalar_tail = tb_new_label(c), scalar_next = tb_new_label(c);
     int32_t anchor_matched = tb_new_label(c), anchor_done = tb_new_label(c);
@@ -4273,6 +4274,39 @@ static int rjit_emit_first_last_anchor8(RJitCompiler *rc, const RJitAnchorInfo8 
         x_movd_xr(c, 2, X_RAX);
         x_pshufd(c, 2, 2, 0); /* XMM2 = dup16(0x20) */
     }
+
+    /* 64B/iter (4x16B) First+Last Dual-Vector Unrolled Fast Scan (XMM0..XMM5 volatile only) */
+    x_mov_rr(c, X_RAX, X_R14);
+    x_sub64_rr(c, X_RAX, X_R10);
+    x_cmp64_ri(c, X_RAX, (int32_t)(span + 64u));
+    x_jcc(c, X_CC_B, vec_loop);
+    x_lea(c, X_RDX, X_R14, -(int32_t)(span + 64u)); /* RDX = vec64_limit */
+
+    tb_bind(c, vec64_loop);
+    for (int lane = 0; lane < 4; lane++) {
+        int32_t off = lane * 16;
+        x_movdqu_rm(c, 3, X_R10, off);
+        x_movdqu_rm(c, 4, X_R10, off + (int32_t)span);
+        if (ai->fold20[0])
+            x_por(c, 3, 2);
+        if (ai->fold20[span])
+            x_por(c, 4, 2);
+        x_pcmpeqb(c, 3, 0);
+        x_pcmpeqb(c, 4, 1);
+        x_pand(c, 3, 4);
+        if (lane == 0)
+            x_movdqa_rr(c, 5, 3);
+        else
+            x_por(c, 5, 3);
+    }
+    x_pmovmskb(c, X_RCX, 5);
+    x_test32_rr(c, X_RCX, X_RCX);
+    x_jcc(c, X_CC_NE, vec_loop);
+    x_add64_ri(c, X_R10, 64);
+    x_cmp64_rr(c, X_R10, X_RDX);
+    x_jcc(c, X_CC_BE, vec64_loop);
+    x_cmp64_rr(c, X_R10, X_R9);
+    x_jcc(c, X_CC_A, scalar_tail);
 
     /* 16B/cycle First+Last Dual-Vector Lane Bitmask AND Loop */
     tb_bind(c, vec_loop);
@@ -7148,7 +7182,7 @@ int lre_rjit_step_zero_bt_session(const LREZeroBtSession *sess, uint8_t **captur
             if (cindex >= clen || ch16 >= 256u || !((e->start_bm[ch16 >> 6] >> (ch16 & 63)) & 1ULL))
                 return 0;
         }
-    } else if (e->has_sticky_filter == 2u && ct == 0u && cindex >= 0) {
+    } else if (e->has_sticky_filter == 2u && ct == 0u && cindex >= 0 && (clen - cindex) < 32) {
         while (cindex < clen) {
             uint8_t ch8 = cbuf[cindex];
             if ((e->start_bm[ch8 >> 6] >> (ch8 & 63u)) & 1ULL)
@@ -7286,7 +7320,7 @@ int lre_rjit_exec_zero_bt_once(const LREZeroBtSession *sess, const uint8_t *cbuf
             if (cindex >= clen || ch16 >= 256u || !((e->start_bm[ch16 >> 6] >> (ch16 & 63)) & 1ULL))
                 return 0;
         }
-    } else if (e->has_sticky_filter == 2u && ct == 0u && cindex >= 0) {
+    } else if (e->has_sticky_filter == 2u && ct == 0u && cindex >= 0 && (clen - cindex) < 32) {
         while (cindex < clen) {
             uint8_t ch8 = cbuf[cindex];
             if ((e->start_bm[ch8 >> 6] >> (ch8 & 63u)) & 1ULL)
@@ -7405,7 +7439,7 @@ int lre_rjit_exec_zero_bt_scalar(const LREZeroBtSession *sess, const uint8_t *cb
             if (cindex >= clen || ch16 >= 256u || !((e->start_bm[ch16 >> 6] >> (ch16 & 63)) & 1ULL))
                 return 0;
         }
-    } else if (e->has_sticky_filter == 2u && ct == 0u && cindex >= 0) {
+    } else if (e->has_sticky_filter == 2u && ct == 0u && cindex >= 0 && (clen - cindex) < 32) {
         while (cindex < clen) {
             uint8_t ch8 = cbuf[cindex];
             if ((e->start_bm[ch8 >> 6] >> (ch8 & 63u)) & 1ULL)
@@ -7546,7 +7580,7 @@ int lre_rjit_step_general_session(LREGeneralRjitSession *gs, uint8_t **capture, 
             if (cindex >= clen || ch16 >= 256u || !((e->start_bm[ch16 >> 6] >> (ch16 & 63)) & 1ULL))
                 return 0;
         }
-    } else if (e->has_sticky_filter == 2u && ct == 0u && cindex >= 0) {
+    } else if (e->has_sticky_filter == 2u && ct == 0u && cindex >= 0 && (clen - cindex) < 32) {
         while (cindex < clen) {
             uint8_t ch8 = cbuf[cindex];
             if ((e->start_bm[ch8 >> 6] >> (ch8 & 63u)) & 1ULL)

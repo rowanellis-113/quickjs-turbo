@@ -1331,13 +1331,9 @@ static uint32_t qjs_hs_object_self_size(const JSObject *p)
     case JS_CLASS_WEAKSET:
         if (p->u.map_state) {
             sz += sizeof(JSMapState) +
-#ifdef QJS_BASELINE_JIT
                   (p->u.map_state->hash_table != p->u.map_state->inline_buckets
                        ? (size_t)p->u.map_state->hash_size * sizeof(struct list_head)
                        : 0) +
-#else
-                  (size_t)p->u.map_state->hash_size * sizeof(struct list_head) +
-#endif
                   (size_t)p->u.map_state->record_count * sizeof(JSMapRecord);
         }
         break;

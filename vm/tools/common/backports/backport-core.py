@@ -2997,6 +2997,216 @@ for _lo, _ln, _ld in _lazy_hooks:
         raise ValueError(f"expected 1 {_ld} site, got {patched.count(_lo)}")
     patched = patched.replace(_lo, _ln, 1)
 
+# Pure-C fast fmod and 2-bucket inline JSMapState + embedded JSWeakRefRecord with O(1) weak_pprev
+# (0 net line delta, shared across all backends including WIN_X86_64, WASM32_*, and PORTABLE).
+_pure_c_fast_hooks = [
+    (
+        "#define MALLOC_OVERHEAD  8\n#endif\n\n#if defined(__NEWLIB__)",
+        "#define MALLOC_OVERHEAD  8\n#endif\n"
+        "static inline double qjs_fast_fmod(double d1, double d2) { double ad2 = fabs(d2); if (likely(ad2 > 0.0 && ad2 < 4503599627370496.0 && d1 > -4503599627370496.0 && d1 < 4503599627370496.0)) { int64_t i1 = (int64_t)d1, i2 = (int64_t)ad2; if (likely((double)i1 == d1 && (double)i2 == ad2)) { int64_t r = i1 % i2; return (r == 0 && signbit(d1)) ? -0.0 : (double)r; } if (fabs(d1) < ad2) return d1; if (ad2 == 1.0) { double r = d1 - trunc(d1); return (r == 0.0 && signbit(d1)) ? -0.0 : r; } } return fmod(d1, d2); }\n"
+        "#if defined(__NEWLIB__)",
+        "qjs_fast_fmod helper definition",
+    ),
+    (
+        "                sp[-2] = js_number(fmod(v1, v2));",
+        "                sp[-2] = js_number(qjs_fast_fmod((double)v1, (double)v2));",
+        "OP_mod int-fallback qjs_fast_fmod",
+    ),
+    (
+        "            dr = fmod(d1, d2);",
+        "            dr = qjs_fast_fmod(d1, d2);",
+        "OP_mod double qjs_fast_fmod",
+    ),
+    (
+        "    mn = fmod(m, 12);",
+        "    mn = qjs_fast_fmod(m, 12.0);",
+        "Date MakeDay qjs_fast_fmod",
+    ),
+    (
+        "    JSValue key;\n    JSValue value;\n} JSMapRecord;",
+        "    JSValue key;\n"
+        "    JSValue value; JSWeakRefRecord weak_rec; struct JSWeakRefRecord **weak_pprev;\n"
+        "} JSMapRecord;",
+        "JSMapRecord embedded weak_rec",
+    ),
+    (
+        "    uint32_t record_count_threshold; /* count at which a hash table\n"
+        "                                        resize is needed */\n"
+        "} JSMapState;",
+        "    uint32_t record_count_threshold;\n"
+        "    struct list_head inline_buckets[2];\n"
+        "} JSMapState;",
+        "JSMapState inline_buckets[2]",
+    ),
+    (
+        "    s->hash_size = 1;\n"
+        "    s->hash_table = js_malloc(ctx, sizeof(s->hash_table[0]) * s->hash_size);\n"
+        "    if (!s->hash_table)\n"
+        "        goto fail;\n"
+        "    init_list_head(&s->hash_table[0]);\n"
+        "    s->record_count_threshold = 4;",
+        "    s->hash_size = 2;\n"
+        "    s->hash_table = s->inline_buckets;\n"
+        "    init_list_head(&s->inline_buckets[0]);\n"
+        "    init_list_head(&s->inline_buckets[1]);\n"
+        "    /* inline 2-bucket fast init */\n"
+        "    s->record_count_threshold = 4;",
+        "js_map_constructor inline 2-bucket init",
+    ),
+    (
+        "    new_hash_size = (s->hash_size == 1) ? 8 : (s->hash_size * 2);\n\n\n\n"
+        "    new_hash_table = js_realloc(ctx, s->hash_table,\n"
+        "                                sizeof(new_hash_table[0]) * new_hash_size);",
+        "    if (s->hash_table == s->inline_buckets) {\n"
+        "        new_hash_size = 8;\n"
+        "        new_hash_table = js_malloc(ctx, sizeof(new_hash_table[0]) * new_hash_size);\n"
+        "    } else {\n"
+        "        new_hash_size = (s->hash_size == 1) ? 8 : (s->hash_size * 2);\n"
+        "        new_hash_table = js_realloc(ctx, s->hash_table, sizeof(new_hash_table[0]) * new_hash_size); }",
+        "map_hash_resize inline_buckets promotion",
+    ),
+    (
+        "        JSWeakRefRecord *wr = js_malloc(ctx, sizeof(*wr));\n"
+        "        if (unlikely(!wr)) { js_free(ctx, mr); return NULL; }\n"
+        "        wr->kind = JS_WEAK_REF_KIND_MAP; wr->u.map_record = mr; insert_weakref_record(key, wr); mr->key = unsafe_unconst(key);",
+        "        JSWeakRefRecord *wr = &mr->weak_rec;\n"
+        "        /* embedded weak_rec: zero malloc */\n"
+        "        wr->kind = JS_WEAK_REF_KIND_MAP; wr->u.map_record = mr; insert_weakref_record(key, wr); mr->key = unsafe_unconst(key);",
+        "map_add_record_hashed embedded weak_rec",
+    ),
+    (
+        "static void delete_map_weak_ref(JSRuntime *rt, JSMapRecord *mr)\n"
+        "{\n"
+        "    JSWeakRefRecord **pwr, *wr;\n"
+        "\n"
+        "    pwr = get_first_weak_ref(mr->key);\n"
+        "    for(;;) {\n"
+        "        wr = *pwr;\n"
+        "        assert(wr != NULL);\n"
+        "        if (wr->kind == JS_WEAK_REF_KIND_MAP && wr->u.map_record == mr)\n"
+        "            break;\n"
+        "        pwr = &wr->next_weak_ref;\n"
+        "    }\n"
+        "    *pwr = wr->next_weak_ref;\n"
+        "    js_free_rt(rt, wr);\n"
+        "}",
+        "static void delete_map_weak_ref(JSRuntime *rt, JSMapRecord *mr)\n"
+        "{\n"
+        "    (void)rt; JSWeakRefRecord *wr = &mr->weak_rec, *next = wr->next_weak_ref, **pwr = mr->weak_pprev;\n"
+        "    if (likely(pwr && *pwr == wr)) {\n"
+        "        *pwr = next; if (next && next->kind == JS_WEAK_REF_KIND_MAP) next->u.map_record->weak_pprev = pwr; return;\n"
+        "    }\n"
+        "    pwr = get_first_weak_ref(mr->key); bool owned = true;\n"
+        "    for(;;) {\n"
+        "        JSWeakRefRecord *cur = *pwr; assert(cur != NULL);\n"
+        "        if (cur == wr) break;\n"
+        "        owned = ((unsigned)cur->kind <= (unsigned)JS_WEAK_REF_KIND_FINALIZATION_REGISTRY_ENTRY);\n"
+        "        pwr = &cur->next_weak_ref;\n"
+        "    }\n"
+        "    *pwr = next; if (next && next->kind == JS_WEAK_REF_KIND_MAP) next->u.map_record->weak_pprev = owned ? pwr : NULL;\n"
+        "}",
+        "delete_map_weak_ref O(1) weak_pprev",
+    ),
+    (
+        "        js_free_rt(rt, s->hash_table);\n        js_free_rt(rt, s);",
+        "        if (s->hash_table != s->inline_buckets) js_free_rt(rt, s->hash_table);\n"
+        "        js_free_rt(rt, s);",
+        "js_map_finalizer inline_buckets guard",
+    ),
+    (
+        "    pwr = get_first_weak_ref(wrd->target);\n"
+        "    for(;;) {\n"
+        "        wr = *pwr;\n"
+        "        assert(wr != NULL);\n"
+        "        if (wr->kind == JS_WEAK_REF_KIND_WEAK_REF && wr->u.weak_ref_data == wrd)\n"
+        "            break;\n"
+        "        pwr = &wr->next_weak_ref;\n"
+        "    }\n"
+        "    *pwr = wr->next_weak_ref;",
+        "    pwr = get_first_weak_ref(wrd->target); bool owned = true;\n"
+        "    for(;;) {\n"
+        "        wr = *pwr; assert(wr != NULL);\n"
+        "        if (wr->kind == JS_WEAK_REF_KIND_WEAK_REF && wr->u.weak_ref_data == wrd) break;\n"
+        "        owned = ((unsigned)wr->kind <= (unsigned)JS_WEAK_REF_KIND_FINALIZATION_REGISTRY_ENTRY);\n"
+        "        pwr = &wr->next_weak_ref;\n"
+        "    }\n"
+        "    *pwr = wr->next_weak_ref;\n"
+        "    if (wr->next_weak_ref && wr->next_weak_ref->kind == JS_WEAK_REF_KIND_MAP) wr->next_weak_ref->u.map_record->weak_pprev = owned ? pwr : NULL;",
+        "WeakRef unlink weak_pprev sync",
+    ),
+    (
+        "    pwr = get_first_weak_ref(fre->target);\n"
+        "    for(;;) {\n"
+        "        wr = *pwr;\n"
+        "        assert(wr != NULL);\n"
+        "        if (wr->kind == JS_WEAK_REF_KIND_FINALIZATION_REGISTRY_ENTRY && wr->u.fin_rec_entry == fre)\n"
+        "            break;\n"
+        "        pwr = &wr->next_weak_ref;\n"
+        "    }\n"
+        "    *pwr = wr->next_weak_ref;",
+        "    pwr = get_first_weak_ref(fre->target); bool owned = true;\n"
+        "    for(;;) {\n"
+        "        wr = *pwr; assert(wr != NULL);\n"
+        "        if (wr->kind == JS_WEAK_REF_KIND_FINALIZATION_REGISTRY_ENTRY && wr->u.fin_rec_entry == fre) break;\n"
+        "        owned = ((unsigned)wr->kind <= (unsigned)JS_WEAK_REF_KIND_FINALIZATION_REGISTRY_ENTRY);\n"
+        "        pwr = &wr->next_weak_ref;\n"
+        "    }\n"
+        "    *pwr = wr->next_weak_ref;\n"
+        "    if (wr->next_weak_ref && wr->next_weak_ref->kind == JS_WEAK_REF_KIND_MAP) wr->next_weak_ref->u.map_record->weak_pprev = owned ? pwr : NULL;",
+        "FinalizationRegistry unlink weak_pprev sync",
+    ),
+    (
+        "    for(wr = *first_weak_ref; wr != NULL; wr = wr_next) {\n"
+        "        wr_next = wr->next_weak_ref;\n"
+        "        switch(wr->kind) {",
+        "    for(wr = *first_weak_ref; wr != NULL; wr = wr_next) {\n"
+        "        JSWeakRefKindEnum wr_kind = wr->kind; wr_next = wr->next_weak_ref;\n"
+        "        switch(wr_kind) {",
+        "free_weak_refs save wr_kind",
+    ),
+    (
+        "        default:\n"
+        "            abort();\n"
+        "        }\n"
+        "        js_free_rt(rt, wr);\n"
+        "    }\n"
+        "\n"
+        "    *first_weak_ref = NULL; /* fail safe */",
+        "        default:\n"
+        "            abort();\n"
+        "        }\n"
+        "        if (wr_kind != JS_WEAK_REF_KIND_MAP) js_free_rt(rt, wr);\n"
+        "    }\n"
+        "\n"
+        "    *first_weak_ref = NULL; /* fail safe */",
+        "free_weak_refs skip embedded map weak_rec free",
+    ),
+    (
+        "static void insert_weakref_record(JSValueConst target,\n"
+        "                                  struct JSWeakRefRecord *wr)\n"
+        "{\n"
+        "    JSWeakRefRecord **pwr = get_first_weak_ref(target);\n"
+        "    /* Add the weak reference */\n"
+        "    wr->next_weak_ref = *pwr;\n"
+        "    *pwr = wr;\n"
+        "}",
+        "static void insert_weakref_record(JSValueConst target,\n"
+        "                                  struct JSWeakRefRecord *wr)\n"
+        "{\n"
+        "    JSWeakRefRecord **pwr = get_first_weak_ref(target), *first = *pwr; wr->next_weak_ref = first;\n"
+        "    if (wr->kind == JS_WEAK_REF_KIND_MAP) wr->u.map_record->weak_pprev = pwr;\n"
+        "    if (first && first->kind == JS_WEAK_REF_KIND_MAP) first->u.map_record->weak_pprev = &wr->next_weak_ref;\n"
+        "    *pwr = wr;\n"
+        "}",
+        "insert_weakref_record weak_pprev init",
+    ),
+]
+for _po, _pn, _pd in _pure_c_fast_hooks:
+    assert _po.count("\n") == _pn.count("\n"), _pd
+    if patched.count(_po) != 1:
+        raise ValueError(f"expected 1 {_pd} site, got {patched.count(_po)}")
+    patched = patched.replace(_po, _pn, 1)
+
 if args.baseline_jit:
     from baseline_jit import core_overlay as baseline_jit_overlay
 

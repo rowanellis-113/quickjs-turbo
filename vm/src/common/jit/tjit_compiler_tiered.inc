@@ -359,7 +359,9 @@ emit_range_start:
         /* G5-1b XMM Gatekeeper: clear unpinned XMM8..XMM11 before any opcode whose inline path can call C */
         {
             switch (op) {
+#ifndef QJS_DEBUGGER
             case OP_nop:
+#endif
             case OP_push_minus1:
             case OP_push_0:
             case OP_push_1:

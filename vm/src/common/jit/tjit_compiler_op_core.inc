@@ -47,20 +47,13 @@ static inline int tc_try_emit_core_opcode(TJitCompileCtx *cu, uint32_t *p_pos, i
     case OP_nop:
 #ifdef QJS_DEBUGGER
     {
-        int32_t nop_cont = tb_new_label(c), nop_bo = tb_new_label(c);
+        int32_t nop_cont = tb_new_label(c);
         tc_flush_tos(&cu->tc);
+        int32_t nop_slow = tc_add_slow(&cu->tc, TJIT_SLOW_DEBUG_NOP, pos, nop_cont, -1, 0, 0);
         x_mov_rm(c, X_RAX, X_R12, offsetof(JSContext, rt));
         x_mov_rm(c, X_RAX, X_RAX, offsetof(JSRuntime, debugger));
         x_test64_rr(c, X_RAX, X_RAX);
-        x_jcc(c, X_CC_E, nop_cont);
-        x_cmp64_mi32(c, X_RAX, offsetof(QJSDebugHostHead, active_session), 0);
-        x_jcc(c, X_CC_E, nop_cont);
-        x_cmp8_mi(c, X_RAX, offsetof(QJSDebugHostHead, debug_interp_enabled), 0);
-        x_jcc(c, X_CC_NE, nop_bo);
-        x_jmp(c, nop_cont);
-        tb_bind(c, nop_bo);
-        cu->has_bailout = 1;
-        tc_emit_bailout(c, b, pos, cu->tc.exit_return_lbl);
+        x_jcc(c, X_CC_NE, nop_slow);
         tb_bind(c, nop_cont);
     }
 #endif

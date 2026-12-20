@@ -162,7 +162,7 @@ def core_overlay(text):
             "#define QJS_MED_POISON(p_, sz_) QJS_ASAN_POISON_REGION((p_), (sz_))\n"
             "#define QJS_MED_UNPOISON(p_, sz_) QJS_ASAN_UNPOISON_REGION((p_), (sz_))\n"
             "#endif\n"
-            "static inline int js_arena_try_retain_empty(JSRuntime *rt, JSArena *ar, unsigned int sidx) { if (likely(rt->fast_pool_ok && !rt->in_free && !rt->malloc_state.malloc_limit && rt->empty_arena_cnt[sidx] < 32u)) { list_del(&ar->free_link); list_add_tail(&ar->free_link, &rt->arena_state.free_arena_list[sidx]); rt->empty_arena_cnt[sidx]++; return 1; } return 0; } static inline void js_arena_flush_empty(JSRuntime *rt) { for (unsigned int i = 0; i < JS_ARENA_BLOCK_SIZE_COUNT; i++) { if (!rt->empty_arena_cnt[i]) continue; struct list_head *el, *el1; list_for_each_safe(el, el1, &rt->arena_state.free_arena_list[i]) { JSArena *ar = list_entry(el, JSArena, free_link); if (ar->n_used_blocks == 0) { list_del(&ar->link); list_del(&ar->free_link); QJS_ASAN_UNPOISON_REGION(ar->blocks, (size_t)ar->n_blocks * arena_block_sizes[i]); rt->mf.js_free(rt->malloc_state.opaque, ar); } } rt->empty_arena_cnt[i] = 0; } } static inline double qjs_fast_fmod(double d1, double d2) { double ad2 = fabs(d2); if (likely(ad2 > 0.0 && ad2 < 4503599627370496.0 && d1 > -4503599627370496.0 && d1 < 4503599627370496.0)) { int64_t i1 = (int64_t)d1, i2 = (int64_t)ad2; if (likely((double)i1 == d1 && (double)i2 == ad2)) { int64_t r = i1 % i2; return (r == 0 && signbit(d1)) ? -0.0 : (double)r; } if (fabs(d1) < ad2) return d1; if (ad2 == 1.0) { double r = d1 - trunc(d1); return (r == 0.0 && signbit(d1)) ? -0.0 : r; } } return fmod(d1, d2); }\n"
+            "static inline int js_arena_try_retain_empty(JSRuntime *rt, JSArena *ar, unsigned int sidx) { if (likely(rt->fast_pool_ok && !rt->in_free && !rt->malloc_state.malloc_limit && rt->empty_arena_cnt[sidx] < 32u)) { list_del(&ar->free_link); list_add_tail(&ar->free_link, &rt->arena_state.free_arena_list[sidx]); rt->empty_arena_cnt[sidx]++; return 1; } return 0; } static inline void js_arena_flush_empty(JSRuntime *rt) { for (unsigned int i = 0; i < JS_ARENA_BLOCK_SIZE_COUNT; i++) { if (!rt->empty_arena_cnt[i]) continue; struct list_head *el, *el1; list_for_each_safe(el, el1, &rt->arena_state.free_arena_list[i]) { JSArena *ar = list_entry(el, JSArena, free_link); if (ar->n_used_blocks == 0) { list_del(&ar->link); list_del(&ar->free_link); QJS_ASAN_UNPOISON_REGION(ar->blocks, (size_t)ar->n_blocks * arena_block_sizes[i]); rt->mf.js_free(rt->malloc_state.opaque, ar); } } rt->empty_arena_cnt[i] = 0; } }\n"
             "static inline void js_hybrid_flush_med_pools(JSRuntime *rt) { for (unsigned int mb = 0; mb < 6u; mb++) { size_t usz = ((size_t)1024u << mb) - sizeof(JSMallocBlockHeader); while (rt->med_blk_pool_n[mb] > 0) { JSMallocBlockHeader *bh = (JSMallocBlockHeader *)rt->med_blk_pool[mb][--rt->med_blk_pool_n[mb]]; QJS_MED_UNPOISON(bh->user_data, usz); rt->mf.js_free(rt->malloc_state.opaque, bh); } } }\n"
             "static inline void *js_arena_malloc_med_or_large(JSRuntime *rt, size_t size, size_t total_size, size_t *pusable) { if (likely(total_size <= 32768u && QJS_MED_POOL_OK(rt))) { unsigned int bkt = (total_size <= 1024u) ? 0u : (unsigned int)(32 - __builtin_clz((uint32_t)(total_size - 1u)) - 10); size_t asz = (size_t)1024u << bkt, usz = asz - sizeof(JSMallocBlockHeader); JSMallocBlockHeader *b; if (likely(rt->med_blk_pool_n[bkt] > 0)) { b = (JSMallocBlockHeader *)rt->med_blk_pool[bkt][--rt->med_blk_pool_n[bkt]]; QJS_MED_UNPOISON(b->user_data, usz); } else { b = (JSMallocBlockHeader *)rt->mf.js_malloc(rt->malloc_state.opaque, asz); if (unlikely(!b)) return NULL; } b->u.block_idx = JS_ARENA_FREE_NIL; b->block_size_idx = (uint8_t)(0xf0u + bkt); *pusable = usz; return b->user_data; } void *ptr = arena_malloc_large(rt, size); if (ptr) *pusable = js_arena_usable_size(rt, ptr); return ptr; }\n"
             "static inline void *js_arena_malloc_fast(JSRuntime *rt, size_t size, size_t *pusable)\n"
@@ -216,21 +216,6 @@ def core_overlay(text):
             text,
             "        if (unlikely(--ar->n_used_blocks == 0) && unlikely(!rt->fast_pool_ok || s->malloc_limit || ar->free_link.next != ar->free_link.prev)) { list_del(&ar->link); list_del(&ar->free_link); QJS_ASAN_UNPOISON_REGION(ar->blocks, (size_t)ar->n_blocks * bsz); rt->mf.js_free(s->opaque, ar); }\n        return; }",
             '        if (unlikely(--ar->n_used_blocks == 0) && !js_arena_try_retain_empty(rt, ar, sidx)) { list_del(&ar->link); list_del(&ar->free_link); QJS_ASAN_UNPOISON_REGION(ar->blocks, (size_t)ar->n_blocks * bsz); rt->mf.js_free(s->opaque, ar); }\n        return; } uint8_t _mbi = (uint8_t)(b->block_size_idx - 0xf0u); if (likely(_mbi < 6u)) { size_t _usz = ((size_t)1024u << _mbi) - sizeof(JSMallocBlockHeader), _fsz = _usz + MALLOC_OVERHEAD; if (unlikely(_fsz > s->malloc_size)) { printf("js_free_rt: malloc_size underflow: freeing %zu but only %zu tracked\\n", _fsz, s->malloc_size); abort(); } s->malloc_count--; s->malloc_size -= _fsz; QJS_ASAN_CHECK_NOT_POISONED(b->user_data); if (likely(QJS_MED_POOL_OK(rt) && rt->med_blk_pool_n[_mbi] < 32u)) { QJS_MED_POISON(b->user_data, _usz); rt->med_blk_pool[_mbi][rt->med_blk_pool_n[_mbi]++] = b; } else { rt->mf.js_free(s->opaque, b); } return; }',
-        )
-        text = replace_once(
-            text,
-            "                sp[-2] = js_number(fmod(v1, v2));",
-            "                sp[-2] = js_number(qjs_fast_fmod((double)v1, (double)v2));",
-        )
-        text = replace_once(
-            text,
-            "            dr = fmod(d1, d2);",
-            "            dr = qjs_fast_fmod(d1, d2);",
-        )
-        text = replace_once(
-            text,
-            "    mn = fmod(m, 12);",
-            "    mn = qjs_fast_fmod(m, 12.0);",
         )
     if "static void *js_arena_realloc(JSRuntime *rt, void *ptr, size_t size)" in text:
         text = replace_once(
@@ -413,185 +398,7 @@ def core_overlay(text):
         '    if (JS_IsUndefined(O) || JS_IsNull(O))\n        return JS_ThrowTypeError(ctx, "cannot convert to object");\n\n    if (JS_IsObject(regexp)) {',
         '    if (JS_IsUndefined(O) || JS_IsNull(O))\n        return JS_ThrowTypeError(ctx, "cannot convert to object");\n    if (argc >= 1 && unlikely(ctx->rt->tjit_rt != NULL)) { if (atom == JS_ATOM_Symbol_match) { int _zmg_ok = 0; JSValue _zmg = tjit_fast_regexp_match_nonglobal(ctx, O, regexp, 1, &_zmg_ok); if (_zmg_ok) return _zmg; } else if (atom == JS_ATOM_Symbol_search) { int _zsr_ok = 0; JSValue _zsr = tjit_fast_regexp_search(ctx, O, regexp, 1, &_zsr_ok); if (_zsr_ok) return _zsr; } }\n    if (JS_IsObject(regexp)) {',
     )
-    # 9. Embedded JSWeakRefRecord + O(1) weak_pprev unlink & 2-bucket inline_buckets in JSMapState (0 net line delta)
-    text = replace_once(
-        text,
-        "    JSValue key;\n    JSValue value;\n} JSMapRecord;",
-        "    JSValue key;\n"
-        "    JSValue value; JSWeakRefRecord weak_rec; struct JSWeakRefRecord **weak_pprev;\n"
-        "} JSMapRecord;",
-    )
-    text = replace_once(
-        text,
-        "    uint32_t record_count_threshold; /* count at which a hash table\n"
-        "                                        resize is needed */\n"
-        "} JSMapState;",
-        "    uint32_t record_count_threshold;\n"
-        "    struct list_head inline_buckets[2];\n"
-        "} JSMapState;",
-    )
-    text = replace_once(
-        text,
-        "    s->hash_size = 1;\n"
-        "    s->hash_table = js_malloc(ctx, sizeof(s->hash_table[0]) * s->hash_size);\n"
-        "    if (!s->hash_table)\n"
-        "        goto fail;\n"
-        "    init_list_head(&s->hash_table[0]);\n"
-        "    s->record_count_threshold = 4;",
-        "    s->hash_size = 2;\n"
-        "    s->hash_table = s->inline_buckets;\n"
-        "    init_list_head(&s->inline_buckets[0]);\n"
-        "    init_list_head(&s->inline_buckets[1]);\n"
-        "    /* inline 2-bucket fast init */\n"
-        "    s->record_count_threshold = 4;",
-    )
-    text = replace_once(
-        text,
-        "    new_hash_size = (s->hash_size == 1) ? 8 : (s->hash_size * 2);\n\n\n\n"
-        "    new_hash_table = js_realloc(ctx, s->hash_table,\n"
-        "                                sizeof(new_hash_table[0]) * new_hash_size);",
-        "    if (s->hash_table == s->inline_buckets) {\n"
-        "        new_hash_size = 8;\n"
-        "        new_hash_table = js_malloc(ctx, sizeof(new_hash_table[0]) * new_hash_size);\n"
-        "    } else {\n"
-        "        new_hash_size = (s->hash_size == 1) ? 8 : (s->hash_size * 2);\n"
-        "        new_hash_table = js_realloc(ctx, s->hash_table, sizeof(new_hash_table[0]) * new_hash_size); }",
-    )
-    text = replace_once(
-        text,
-        "        JSWeakRefRecord *wr = js_malloc(ctx, sizeof(*wr));\n"
-        "        if (unlikely(!wr)) { js_free(ctx, mr); return NULL; }\n"
-        "        wr->kind = JS_WEAK_REF_KIND_MAP; wr->u.map_record = mr; insert_weakref_record(key, wr); mr->key = unsafe_unconst(key);",
-        "        JSWeakRefRecord *wr = &mr->weak_rec;\n"
-        "        /* embedded weak_rec: zero malloc */\n"
-        "        wr->kind = JS_WEAK_REF_KIND_MAP; wr->u.map_record = mr; insert_weakref_record(key, wr); mr->key = unsafe_unconst(key);",
-    )
-    text = replace_once(
-        text,
-        "static void delete_map_weak_ref(JSRuntime *rt, JSMapRecord *mr)\n"
-        "{\n"
-        "    JSWeakRefRecord **pwr, *wr;\n"
-        "\n"
-        "    pwr = get_first_weak_ref(mr->key);\n"
-        "    for(;;) {\n"
-        "        wr = *pwr;\n"
-        "        assert(wr != NULL);\n"
-        "        if (wr->kind == JS_WEAK_REF_KIND_MAP && wr->u.map_record == mr)\n"
-        "            break;\n"
-        "        pwr = &wr->next_weak_ref;\n"
-        "    }\n"
-        "    *pwr = wr->next_weak_ref;\n"
-        "    js_free_rt(rt, wr);\n"
-        "}",
-        "static void delete_map_weak_ref(JSRuntime *rt, JSMapRecord *mr)\n"
-        "{\n"
-        "    (void)rt; JSWeakRefRecord *wr = &mr->weak_rec, *next = wr->next_weak_ref, **pwr = mr->weak_pprev;\n"
-        "    if (likely(pwr && *pwr == wr)) {\n"
-        "        *pwr = next; if (next && next->kind == JS_WEAK_REF_KIND_MAP) next->u.map_record->weak_pprev = pwr; return;\n"
-        "    }\n"
-        "    pwr = get_first_weak_ref(mr->key); bool owned = true;\n"
-        "    for(;;) {\n"
-        "        JSWeakRefRecord *cur = *pwr; assert(cur != NULL);\n"
-        "        if (cur == wr) break;\n"
-        "        owned = ((unsigned)cur->kind <= (unsigned)JS_WEAK_REF_KIND_FINALIZATION_REGISTRY_ENTRY);\n"
-        "        pwr = &cur->next_weak_ref;\n"
-        "    }\n"
-        "    *pwr = next; if (next && next->kind == JS_WEAK_REF_KIND_MAP) next->u.map_record->weak_pprev = owned ? pwr : NULL;\n"
-        "}",
-    )
-    text = replace_once(
-        text,
-        "        js_free_rt(rt, s->hash_table);\n        js_free_rt(rt, s);",
-        "        if (s->hash_table != s->inline_buckets) js_free_rt(rt, s->hash_table);\n"
-        "        js_free_rt(rt, s);",
-    )
-    text = replace_once(
-        text,
-        "    pwr = get_first_weak_ref(wrd->target);\n"
-        "    for(;;) {\n"
-        "        wr = *pwr;\n"
-        "        assert(wr != NULL);\n"
-        "        if (wr->kind == JS_WEAK_REF_KIND_WEAK_REF && wr->u.weak_ref_data == wrd)\n"
-        "            break;\n"
-        "        pwr = &wr->next_weak_ref;\n"
-        "    }\n"
-        "    *pwr = wr->next_weak_ref;",
-        "    pwr = get_first_weak_ref(wrd->target); bool owned = true;\n"
-        "    for(;;) {\n"
-        "        wr = *pwr; assert(wr != NULL);\n"
-        "        if (wr->kind == JS_WEAK_REF_KIND_WEAK_REF && wr->u.weak_ref_data == wrd) break;\n"
-        "        owned = ((unsigned)wr->kind <= (unsigned)JS_WEAK_REF_KIND_FINALIZATION_REGISTRY_ENTRY);\n"
-        "        pwr = &wr->next_weak_ref;\n"
-        "    }\n"
-        "    *pwr = wr->next_weak_ref;\n"
-        "    if (wr->next_weak_ref && wr->next_weak_ref->kind == JS_WEAK_REF_KIND_MAP) wr->next_weak_ref->u.map_record->weak_pprev = owned ? pwr : NULL;",
-    )
-    text = replace_once(
-        text,
-        "    pwr = get_first_weak_ref(fre->target);\n"
-        "    for(;;) {\n"
-        "        wr = *pwr;\n"
-        "        assert(wr != NULL);\n"
-        "        if (wr->kind == JS_WEAK_REF_KIND_FINALIZATION_REGISTRY_ENTRY && wr->u.fin_rec_entry == fre)\n"
-        "            break;\n"
-        "        pwr = &wr->next_weak_ref;\n"
-        "    }\n"
-        "    *pwr = wr->next_weak_ref;",
-        "    pwr = get_first_weak_ref(fre->target); bool owned = true;\n"
-        "    for(;;) {\n"
-        "        wr = *pwr; assert(wr != NULL);\n"
-        "        if (wr->kind == JS_WEAK_REF_KIND_FINALIZATION_REGISTRY_ENTRY && wr->u.fin_rec_entry == fre) break;\n"
-        "        owned = ((unsigned)wr->kind <= (unsigned)JS_WEAK_REF_KIND_FINALIZATION_REGISTRY_ENTRY);\n"
-        "        pwr = &wr->next_weak_ref;\n"
-        "    }\n"
-        "    *pwr = wr->next_weak_ref;\n"
-        "    if (wr->next_weak_ref && wr->next_weak_ref->kind == JS_WEAK_REF_KIND_MAP) wr->next_weak_ref->u.map_record->weak_pprev = owned ? pwr : NULL;",
-    )
-    text = replace_once(
-        text,
-        "    for(wr = *first_weak_ref; wr != NULL; wr = wr_next) {\n"
-        "        wr_next = wr->next_weak_ref;\n"
-        "        switch(wr->kind) {",
-        "    for(wr = *first_weak_ref; wr != NULL; wr = wr_next) {\n"
-        "        JSWeakRefKindEnum wr_kind = wr->kind; wr_next = wr->next_weak_ref;\n"
-        "        switch(wr_kind) {",
-    )
-    text = replace_once(
-        text,
-        "        default:\n"
-        "            abort();\n"
-        "        }\n"
-        "        js_free_rt(rt, wr);\n"
-        "    }\n"
-        "\n"
-        "    *first_weak_ref = NULL; /* fail safe */",
-        "        default:\n"
-        "            abort();\n"
-        "        }\n"
-        "        if (wr_kind != JS_WEAK_REF_KIND_MAP) js_free_rt(rt, wr);\n"
-        "    }\n"
-        "\n"
-        "    *first_weak_ref = NULL; /* fail safe */",
-    )
-    text = replace_once(
-        text,
-        "static void insert_weakref_record(JSValueConst target,\n"
-        "                                  struct JSWeakRefRecord *wr)\n"
-        "{\n"
-        "    JSWeakRefRecord **pwr = get_first_weak_ref(target);\n"
-        "    /* Add the weak reference */\n"
-        "    wr->next_weak_ref = *pwr;\n"
-        "    *pwr = wr;\n"
-        "}",
-        "static void insert_weakref_record(JSValueConst target,\n"
-        "                                  struct JSWeakRefRecord *wr)\n"
-        "{\n"
-        "    JSWeakRefRecord **pwr = get_first_weak_ref(target), *first = *pwr; wr->next_weak_ref = first;\n"
-        "    if (wr->kind == JS_WEAK_REF_KIND_MAP) wr->u.map_record->weak_pprev = pwr;\n"
-        "    if (first && first->kind == JS_WEAK_REF_KIND_MAP) first->u.map_record->weak_pprev = &wr->next_weak_ref;\n"
-        "    *pwr = wr;\n"
-        "}",
-    )
+    # 9. Embedded JSWeakRefRecord + O(1) weak_pprev & 2-bucket inline_buckets live in backport-core.py.
     # 10. AA3a + AA3b + AA3c: JSMapRecord pool, symmetric JS_NewObjectFromShape obj_pool consumer & Promise/CFunctionData pooling
     text = replace_once(
         text,
