@@ -5144,11 +5144,11 @@ static void tc_emit_str_proto_guard_load(TJitBuf *c, const TJitStrProtoInfo *sp_
  * and warmed 2..4-way secondary OWN/PROTO polymorphic dispatch before falling back to pm_stub!
  * Inputs: R8 = receiver (JSObject*), R10 = receiver->shape, R12 = ctx.
  * Outputs at finish_lbl: RAX:RDX = dup'd JSValue (R8 preserved!). */
-static void tc_emit_pic_get_fast_ex(TJitBuf *c, JSContext *ctx, TJitRuntime *jrt,
-                                    JSPropertyICSite *site, uint32_t atom, const uint8_t *after_pc,
-                                    int is_f2, int32_t finish_lbl, int32_t miss_lbl,
-                                    int32_t exc_lbl, uint8_t *pm_stub, uint8_t spill_xmm3_kind,
-                                    int32_t miss_spilled_lbl)
+static void tc_emit_pic_get_fast_ex(TJitBuf *c, const TJitCompiler *tc, JSContext *ctx,
+                                    TJitRuntime *jrt, JSPropertyICSite *site, uint32_t atom,
+                                    const uint8_t *after_pc, int is_f2, int32_t finish_lbl,
+                                    int32_t miss_lbl, int32_t exc_lbl, uint8_t *pm_stub,
+                                    uint8_t spill_xmm3_kind, int32_t miss_spilled_lbl)
 {
     int compact_cold = (is_f2 & 2) != 0;
     int t1_hmega_ok = (is_f2 & 16) != 0;
@@ -5281,6 +5281,8 @@ static void tc_emit_pic_get_fast_ex(TJitBuf *c, JSContext *ctx, TJitRuntime *jrt
             x_sub64_ri(c, X_R13, 16);
             tc_emit_reload_xmm3_from_r13(c, spill_xmm3_kind);
         }
+        if (tc)
+            tc_sc_emit_reload_live_xmm(c, tc);
         x_jmp(c, finish_lbl);
         return;
     }
@@ -5299,6 +5301,8 @@ static void tc_emit_pic_get_fast_ex(TJitBuf *c, JSContext *ctx, TJitRuntime *jrt
                 x_sub64_ri(c, X_R13, 16);
                 tc_emit_reload_xmm3_from_r13(c, spill_xmm3_kind);
             }
+            if (tc)
+                tc_sc_emit_reload_live_xmm(c, tc);
             x_jmp(c, finish_lbl);
             return;
         }
@@ -5542,15 +5546,17 @@ static void tc_emit_pic_get_fast_ex(TJitBuf *c, JSContext *ctx, TJitRuntime *jrt
         x_sub64_ri(c, X_R13, 16);
         tc_emit_reload_xmm3_from_r13(c, spill_xmm3_kind);
     }
+    if (tc)
+        tc_sc_emit_reload_live_xmm(c, tc);
 }
 
-static void tc_emit_pic_get_fast(TJitBuf *c, JSContext *ctx, TJitRuntime *jrt,
-                                 JSPropertyICSite *site, uint32_t atom, const uint8_t *after_pc,
-                                 int is_f2, int32_t finish_lbl, int32_t miss_lbl, int32_t exc_lbl,
-                                 uint8_t *pm_stub)
+static void tc_emit_pic_get_fast(TJitBuf *c, const TJitCompiler *tc, JSContext *ctx,
+                                 TJitRuntime *jrt, JSPropertyICSite *site, uint32_t atom,
+                                 const uint8_t *after_pc, int is_f2, int32_t finish_lbl,
+                                 int32_t miss_lbl, int32_t exc_lbl, uint8_t *pm_stub)
 {
-    tc_emit_pic_get_fast_ex(c, ctx, jrt, site, atom, after_pc, is_f2, finish_lbl, miss_lbl, exc_lbl,
-                            pm_stub, 0, miss_lbl);
+    tc_emit_pic_get_fast_ex(c, tc, ctx, jrt, site, atom, after_pc, is_f2, finish_lbl, miss_lbl,
+                            exc_lbl, pm_stub, 0, miss_lbl);
 }
 #endif
 

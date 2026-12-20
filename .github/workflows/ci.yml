@@ -711,6 +711,23 @@ jobs:
             --pregen out/pregen-macos-x86_64 \
             --run-consumer
 
+      - name: Verify Python-free pregen bundle JIT CTest on MACOS_X86_64
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -S vm -B build/macos-x86_64-pregen -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DQJS_FRAME_BACKEND=MACOS_X86_64 \
+            -DQJS_USE_PREGEN_ASM=ON \
+            -DQJS_PREGEN_DIR="$PWD/out/pregen-macos-x86_64" \
+            -DQJS_PROPERTY_IC=ON \
+            -DQJS_FRAME_BUILD_TESTS=ON
+          cmake --build build/macos-x86_64-pregen --parallel 4 \
+            --target tjit-test-unit tjit-test-emitter-wx tjit-test-jit-gcstress
+          ctest --test-dir build/macos-x86_64-pregen --no-tests=error --output-on-failure \
+            -R '^(tjit-unit-t16|tjit-unit-t1|tjit-x86-emitter-wx|tjit-t1-jit-gcstress)$' \
+            --parallel 4
+
   macos-arm64:
     name: macOS ARM64 & Apple Targets (MACOS_ARM64 + MACOS_X86_64)
     runs-on: macos-15

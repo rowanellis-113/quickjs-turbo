@@ -43,31 +43,44 @@ static uint8_t *publish_buf_ex(TJitRuntime *jrt, const TJitBuf *b, int is_temp_t
         if (!ch)
             return NULL;
     }
-    if (ch->is_exec) {
-        if (mprotect(ch->base, ch->size, PROT_READ | PROT_WRITE) != 0)
-            return NULL;
-        ch->is_exec = 0;
-    }
-    uint8_t *dst = ch->base + ch->used;
+    size_t pmask = tjit_os_page_size() - 1u;
+    size_t dst_off = ch->used;
+    size_t page_lo = dst_off & ~pmask;
+    size_t page_hi = (dst_off + aligned_len + pmask) & ~pmask;
+    if (mprotect(ch->base + page_lo, page_hi - page_lo, PROT_READ | PROT_WRITE) != 0)
+        return NULL;
+    uint8_t *dst = ch->base + dst_off;
     memcpy(dst, b->buf, len);
     for (uint32_t i = 0; i < b->patch_cnt; i++) {
         const TJitPatch *p = &b->patches[i];
         if (p->kind == TJIT_PATCH_EXT_REL32) {
             int64_t rel64 = (int64_t)p->target_addr - (int64_t)((uintptr_t)dst + p->disp_off + 4u);
             if (rel64 < INT32_MIN || rel64 > INT32_MAX) {
-                mprotect(ch->base, ch->size, PROT_READ | PROT_EXEC);
-                ch->is_exec = 1;
+                if (page_lo < ch->rx_end)
+                    (void)mprotect(ch->base + page_lo, ch->rx_end - page_lo, PROT_READ | PROT_EXEC);
+                size_t new_lo = (page_lo < ch->rx_end) ? ch->rx_end : page_lo;
+                if (page_hi > new_lo)
+                    (void)mprotect(ch->base + new_lo, page_hi - new_lo, PROT_NONE);
                 return NULL;
             }
             int32_t rel32 = (int32_t)rel64;
             memcpy(dst + p->disp_off, &rel32, 4);
         }
     }
-    if (aligned_len > len)
-        memset(dst + len, 0xCC, aligned_len - len);
-    ch->used += aligned_len;
-    if (mprotect(ch->base, ch->size, PROT_READ | PROT_EXEC) != 0)
+    size_t fill_end = (page_hi > ch->rx_end) ? (page_hi - dst_off) : aligned_len;
+    if (fill_end > len)
+        memset(dst + len, 0xCC, fill_end - len);
+    if (mprotect(ch->base + page_lo, page_hi - page_lo, PROT_READ | PROT_EXEC) != 0) {
+        if (page_lo < ch->rx_end)
+            (void)mprotect(ch->base + page_lo, ch->rx_end - page_lo, PROT_READ | PROT_EXEC);
+        size_t new_lo = (page_lo < ch->rx_end) ? ch->rx_end : page_lo;
+        if (page_hi > new_lo)
+            (void)mprotect(ch->base + new_lo, page_hi - new_lo, PROT_NONE);
         return NULL;
+    }
+    ch->used += aligned_len;
+    if (page_hi > ch->rx_end)
+        ch->rx_end = page_hi;
     ch->is_exec = 1;
     return dst;
 }
@@ -405,6 +418,32 @@ static int test_arena_wx_and_exhaustion(void)
     CHECK(inspect_proc_maps(res_lo, res_hi, &rwx_all, &rw_in, &rx_in) == 0,
           "re-read /proc/self/maps");
     CHECK(rwx_all == 0 && rw_in == 0 && rx_in == 0, "reservation completely unmapped");
+
+    /* 7. Audit tjit_arena_publish() directly: zero rw- tail pages across entire reservation */
+    TJitRuntime pub_jrt;
+    memset(&pub_jrt, 0, sizeof(pub_jrt));
+    pub_jrt.max_bytes = 2u * TJIT_CHUNK_SIZE;
+    TJitBuf pb;
+    tb_init(&pb);
+    x_endbr64(&pb);
+    x_mov_ri32(&pb, X_RAX, 123);
+    x_ret(&pb);
+    CHECK(tb_link(&pb) == 1, "pb link");
+    uint8_t *pp = tjit_arena_publish(&pub_jrt, pb.buf, pb.len);
+    tb_free(&pb);
+    CHECK(pp != NULL, "tjit_arena_publish succeeded");
+    CHECK(((RetFn)(uintptr_t)pp)() == 123, "tjit_arena_publish code executes cleanly");
+    uintptr_t pub_lo = (uintptr_t)pub_jrt.arena_res_base;
+    uintptr_t pub_hi = pub_lo + pub_jrt.arena_res_size;
+    CHECK(inspect_proc_maps(pub_lo, pub_hi, &rwx_all, &rw_in, &rx_in) == 0,
+          "read maps after tjit_arena_publish");
+    CHECK(rwx_all == 0, "ZERO RWX pages after tjit_arena_publish");
+    CHECK(rw_in == 0, "ZERO rw- tail pages inside reservation after tjit_arena_publish");
+    CHECK(rx_in >= 1, "published page mapped r-x after tjit_arena_publish");
+    tjit_arena_free_all(&pub_jrt);
+    CHECK(inspect_proc_maps(pub_lo, pub_hi, &rwx_all, &rw_in, &rx_in) == 0,
+          "re-read maps after pub_jrt free");
+    CHECK(rwx_all == 0 && rw_in == 0 && rx_in == 0, "pub_jrt reservation completely unmapped");
     return 0;
 }
 

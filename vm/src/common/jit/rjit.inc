@@ -77,6 +77,8 @@ typedef struct RJitGlobal {
 
 typedef struct RJitTLSState {
     RJitGlobal *inst;
+    uint64_t tls_inst_id;
+    uint64_t seen_global_free_gen;
     int8_t state; /* 0=uninit, -1=disabled, 1=enabled */
     uint8_t busy;
     uint16_t pad16;
@@ -106,6 +108,27 @@ static inline __attribute__((const)) RJitTLSState *rjit_tls_ptr(void)
 
 static pthread_key_t rjit_pthread_key;
 static pthread_once_t rjit_pthread_once = PTHREAD_ONCE_INIT;
+static uint64_t rjit_next_tls_id = 1;
+static uint64_t rjit_global_free_gen = 1;
+
+static void rjit_sync_global_invalidation(RJitTLSState *tls, RJitGlobal *rg)
+{
+    uint64_t ggen = __atomic_load_n(&rjit_global_free_gen, __ATOMIC_ACQUIRE);
+    if (likely(tls->seen_global_free_gen == ggen))
+        return;
+    for (uint32_t i = 0; i < RJIT_CACHE_SIZE; i++) {
+        RJitCacheEntry *e = &rg->cache[i];
+        if (e->state != 0 || e->bc_buf != NULL) {
+            e->has_sticky_filter = 0;
+            e->state = 0;
+            e->bc_buf = NULL;
+            e->entry = NULL;
+            e->fn = NULL;
+        }
+    }
+    tls->bc_free_gen++;
+    tls->seen_global_free_gen = ggen;
+}
 
 static void rjit_tls_dtor(void *ptr)
 {
@@ -133,6 +156,7 @@ static inline RJitGlobal *rjit_get_tls(int create_if_enabled)
             tls->state = -1;
             return NULL;
         }
+        rjit_sync_global_invalidation(tls, tls->inst);
         return tls->inst;
     }
     if (tls->state == 0) {
@@ -157,6 +181,8 @@ static inline RJitGlobal *rjit_get_tls(int create_if_enabled)
     g->arena.max_bytes = 16u * 1024u * 1024u;
     (void)pthread_once(&rjit_pthread_once, rjit_make_key);
     (void)pthread_setspecific(rjit_pthread_key, g);
+    tls->tls_inst_id = __atomic_fetch_add(&rjit_next_tls_id, 1ULL, __ATOMIC_RELAXED);
+    tls->seen_global_free_gen = __atomic_load_n(&rjit_global_free_gen, __ATOMIC_ACQUIRE);
     tls->inst = g;
     return g;
 }
@@ -6204,6 +6230,7 @@ static int rjit_compute_start_bm8(const uint8_t *code, uint32_t code_len, uint64
 }
 
 extern uint64_t lre_rjit_bc_free_gen(void);
+extern uint64_t lre_rjit_tls_id(void);
 extern uint64_t lre_rjit_bc_addr_gen(const uint8_t *bc_buf);
 extern int lre_rjit_entry_still_valid(const void *entry_obj, const uint8_t *bc_buf);
 static inline uint32_t rjit_bc_addr_bkt(const uint8_t *bc_buf)
@@ -6221,6 +6248,16 @@ int lre_rjit_entry_still_valid(const void *entry_obj, const uint8_t *bc_buf)
 {
     if (!entry_obj || !bc_buf)
         return 0;
+    RJitTLSState *tls = rjit_tls_ptr();
+    RJitGlobal *rg = tls->inst;
+    if (!rg)
+        return 0;
+    rjit_sync_global_invalidation(tls, rg);
+    uintptr_t p = (uintptr_t)entry_obj;
+    uintptr_t lo = (uintptr_t)&rg->cache[0];
+    uintptr_t hi = (uintptr_t)&rg->cache[RJIT_CACHE_SIZE];
+    if (unlikely(p < lo || p >= hi || ((p - lo) % sizeof(RJitCacheEntry)) != 0))
+        return 0;
     const RJitCacheEntry *e = (const RJitCacheEntry *)entry_obj;
     return (__atomic_load_n(&e->state, __ATOMIC_ACQUIRE) == 2u &&
             __atomic_load_n(&e->bc_buf, __ATOMIC_RELAXED) == bc_buf && e->fn != NULL);
@@ -6229,12 +6266,16 @@ int lre_rjit_entry_still_valid(const void *entry_obj, const uint8_t *bc_buf)
 void lre_rjit_invalidate(const uint8_t *bc_buf)
 {
     RJitTLSState *tls = rjit_tls_ptr();
+    uint64_t prev_seen = tls->seen_global_free_gen;
+    uint64_t ggen = __atomic_add_fetch(&rjit_global_free_gen, 1ULL, __ATOMIC_RELEASE);
     tls->bc_free_gen++;
     if (bc_buf)
         tls->bc_addr_gen[rjit_bc_addr_bkt(bc_buf)]++;
     RJitGlobal *rg = tls->inst;
     if (!rg || !bc_buf)
         return;
+    if (prev_seen + 1ULL == ggen)
+        tls->seen_global_free_gen = ggen;
     for (uint8_t ct = 0; ct <= 2; ct++) {
         uint32_t base = rjit_slot_for_bc(bc_buf, ct);
         for (uint32_t w = 0; w < 4; w++) {
@@ -6636,6 +6677,7 @@ int lre_rjit_sticky_reject8(const uint8_t *bc_buf, const uint8_t *cbuf, int cind
     return 0;
 }
 
+#ifdef QJS_TEST_CTOR_CACHE_PROBES
 __attribute__((visibility("default"))) uint32_t lre_rjit_debug_compiled_count(int cbuf_type)
 {
     RJitGlobal *rg = rjit_tls_ptr()->inst;
@@ -6664,6 +6706,7 @@ __attribute__((visibility("default"))) uint32_t lre_rjit_debug_zero_bt_count(int
     }
     return cnt;
 }
+#endif
 
 typedef struct LREZeroBtSession {
     const void *entry_obj;
@@ -7081,7 +7124,12 @@ int lre_rjit_step_zero_bt_session(const LREZeroBtSession *sess, uint8_t **captur
 
 uint64_t lre_rjit_bc_free_gen(void)
 {
-    return rjit_tls_ptr()->bc_free_gen;
+    return rjit_tls_ptr()->bc_free_gen + __atomic_load_n(&rjit_global_free_gen, __ATOMIC_ACQUIRE);
+}
+
+uint64_t lre_rjit_tls_id(void)
+{
+    return rjit_tls_ptr()->tls_inst_id;
 }
 
 void lre_rjit_note_zbt_exec_shape_hit(int shift, uint32_t caps_filled, int kind_mask)
@@ -7097,6 +7145,7 @@ void lre_rjit_note_zbt_exec_shape_hit(int shift, uint32_t caps_filled, int kind_
         tls->zbt_exec_shape_match_hits++;
 }
 
+#ifdef QJS_TEST_CTOR_CACHE_PROBES
 __attribute__((visibility("default"))) uint32_t lre_rjit_debug_zbt_exec_shape_count(int kind)
 {
     const RJitTLSState *tls = rjit_tls_ptr();
@@ -7112,6 +7161,7 @@ __attribute__((visibility("default"))) uint32_t lre_rjit_debug_zbt_exec_shape_co
         return tls->zbt_exec_shape_match_hits;
     return tls->zbt_exec_shape_hits[kind ? 1 : 0];
 }
+#endif
 
 int lre_rjit_exec_zero_bt_once(const LREZeroBtSession *sess, const uint8_t *cbuf, int clen,
                                uint8_t **capture, int cindex, void *opaque)
@@ -7206,6 +7256,7 @@ void lre_rjit_note_zbt_test_search_hit(int shift, int kind)
         tls->zbt_bool_fusion_hits++;
 }
 
+#ifdef QJS_TEST_CTOR_CACHE_PROBES
 __attribute__((visibility("default"))) uint32_t lre_rjit_debug_zbt_test_search_count(int kind)
 {
     const RJitTLSState *tls = rjit_tls_ptr();
@@ -7221,6 +7272,7 @@ __attribute__((visibility("default"))) uint32_t lre_rjit_debug_zbt_test_search_c
         return tls->zbt_la_compile_cnt;
     return tls->zbt_test_search_hits[kind ? 1 : 0];
 }
+#endif
 
 int lre_rjit_exec_zero_bt_scalar(const LREZeroBtSession *sess, const uint8_t *cbuf, int clen,
                                  int cindex, int *out_start, int *out_end, void *opaque)

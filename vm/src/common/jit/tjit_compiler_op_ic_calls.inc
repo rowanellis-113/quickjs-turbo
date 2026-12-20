@@ -670,12 +670,19 @@ static inline void tc_emit_ic_call_and_misc_opcode(TJitCompileCtx *cu, uint32_t 
             int32_t miss_unsp = tb_new_label(c), miss_spilled = tb_new_label(c);
             int32_t exc_vr = is_vreg ? tb_new_label(c) : cu->tc.exit_exception_lbl;
             if (use_mega_direct) {
+                if (sp_x3)
+                    tc_emit_push_vslot_code(c, sp_x3, 0, 0, 0, 0);
                 x_mov_ri32(c, X_RCX, (int32_t)atom);
                 x_call_stub(c, jrt, mg_stub);
                 x_cmp32_ri(c, X_RDX, TJIT_MEGA_MISS_TAG);
-                x_jcc(c, X_CC_E, miss_unsp);
+                x_jcc(c, X_CC_E, sp_x3 ? miss_spilled : miss_unsp);
+                if (sp_x3) {
+                    x_sub64_ri(c, X_R13, 16);
+                    tc_emit_reload_xmm3_from_r13(c, sp_x3);
+                }
+                tc_sc_emit_reload_live_xmm(c, &cu->tc);
             } else {
-                tc_emit_pic_get_fast_ex(c, ctx, jrt, site, atom, bc + pos + 5,
+                tc_emit_pic_get_fast_ex(c, &cu->tc, ctx, jrt, site, atom, bc + pos + 5,
                                         (cu->tier >= 2 ? 2 : (bc_len <= 512u ? 16 : 0)), fin_v,
                                         miss_unsp, exc_vr, pm_stub, sp_x3, miss_spilled);
             }
@@ -726,10 +733,11 @@ static inline void tc_emit_ic_call_and_misc_opcode(TJitCompileCtx *cu, uint32_t 
                 x_call_stub(c, jrt, mg_stub);
                 x_cmp32_ri(c, X_RDX, TJIT_MEGA_MISS_TAG);
                 x_jcc(c, X_CC_E, slow);
+                tc_sc_emit_reload_live_xmm(c, &cu->tc);
                 if (atom == JS_ATOM_length || gf_sp.mode)
                     x_jmp(c, finish_val);
             } else {
-                tc_emit_pic_get_fast(c, ctx, jrt, site, atom, bc + pos + 5,
+                tc_emit_pic_get_fast(c, &cu->tc, ctx, jrt, site, atom, bc + pos + 5,
                                      is_f2 | (cu->tier >= 2 ? 2 : (bc_len <= 512u ? 16 : 0)),
                                      finish_val, slow, cu->tc.exit_exception_lbl, pm_stub);
                 if (atom == JS_ATOM_length || gf_sp.mode)

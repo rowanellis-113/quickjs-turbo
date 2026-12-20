@@ -41,10 +41,12 @@
 #include "src/common/jit/tjit_internal.h"
 #include "src/common/jit/tjit_runtime_arena.inc"
 #include "src/common/jit/tjit_ic_stubs.inc"
+#ifdef QJS_TEST_CTOR_CACHE_PROBES
 __attribute__((visibility("default"))) int qjs_tjit_debug_wx_arena_mode(void)
 {
     return tjit_arena_wx_mode();
 }
+#endif
 #include "src/common/jit/tjit_cfunc_tier2_bridge.inc"
 #include "src/common/jit/tjit_call_stubs.inc"
 #include "src/common/jit/tjit_call_runtime.inc"
@@ -69,8 +71,10 @@ __attribute__((visibility("default"))) int qjs_tjit_debug_wx_arena_mode(void)
 #pragma pop_macro("calloc")
 #pragma pop_macro("malloc")
 #else
+#ifdef QJS_TEST_CTOR_CACHE_PROBES
 __attribute__((visibility("default"))) int qjs_tjit_debug_wx_arena_mode(void)
 {
     return 0;
 }
+#endif
 #endif /* QJS_TJIT_ARCH_OK */

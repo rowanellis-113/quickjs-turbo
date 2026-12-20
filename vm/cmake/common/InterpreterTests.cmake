@@ -1492,6 +1492,30 @@ if(TARGET qjs-core AND NOT BUILD_SHARED_LIBS)
                    INTERPROCEDURAL_OPTIMIZATION_MINSIZEREL OFF
                    INTERPROCEDURAL_OPTIMIZATION_DEBUG OFF)
 
+    if(QJS_BASELINE_JIT_EFFECTIVE AND QJS_ENABLE_INTERP_FRAME)
+        add_library(qjs-test-p0_p2_probe_re OBJECT src/common/regexp/libregexp.c)
+        if(qjs_probe_defs)
+            target_compile_definitions(qjs-test-p0_p2_probe_re PRIVATE ${qjs_probe_defs})
+        endif()
+        target_compile_definitions(qjs-test-p0_p2_probe_re PRIVATE QJS_TEST_CTOR_CACHE_PROBES=1)
+        if(qjs_probe_inc)
+            target_include_directories(qjs-test-p0_p2_probe_re BEFORE PRIVATE ${qjs_probe_inc})
+        endif()
+        if(qjs_probe_opts)
+            target_compile_options(qjs-test-p0_p2_probe_re PRIVATE ${qjs_probe_opts})
+        endif()
+        if(qjs_probe_deps)
+            add_dependencies(qjs-test-p0_p2_probe_re ${qjs_probe_deps})
+        endif()
+        set_target_properties(
+            qjs-test-p0_p2_probe_re
+            PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF
+                       INTERPROCEDURAL_OPTIMIZATION_RELEASE OFF
+                       INTERPROCEDURAL_OPTIMIZATION_RELWITHDEBINFO OFF
+                       INTERPROCEDURAL_OPTIMIZATION_MINSIZEREL OFF
+                       INTERPROCEDURAL_OPTIMIZATION_DEBUG OFF)
+    endif()
+
     add_executable(
         interpreter-test-p0_p2_probes
         tests/common/native_p0_p2_host.c $<TARGET_OBJECTS:qjs-test-p0_p2_probe_core>
@@ -1552,9 +1576,27 @@ set_tests_properties(interpreter-p0-p2-probes PROPERTIES ENVIRONMENT "QJS_BASELI
                                                          "interpreter-whitebox")
 
 if(QJS_BASELINE_JIT_EFFECTIVE AND QJS_ENABLE_INTERP_FRAME)
-    add_executable(tjit-test-unit tests/common/test_tjit_unit.c)
+    if(TARGET qjs-test-p0_p2_probe_core AND TARGET qjs-test-p0_p2_probe_re)
+        add_executable(
+            tjit-test-unit
+            tests/common/test_tjit_unit.c $<TARGET_OBJECTS:qjs-test-p0_p2_probe_core>
+            $<TARGET_OBJECTS:qjs-test-p0_p2_probe_cfg> $<TARGET_OBJECTS:qjs-test-p0_p2_probe_re>)
+        target_link_libraries(tjit-test-unit PRIVATE quickjs-turbo::qjs)
+    elseif(TARGET qjs-test-p0_p2_probe_lib)
+        add_executable(tjit-test-unit tests/common/test_tjit_unit.c)
+        target_link_libraries(tjit-test-unit PRIVATE qjs-test-p0_p2_probe_lib)
+    else()
+        add_executable(tjit-test-unit tests/common/test_tjit_unit.c)
+        target_link_libraries(tjit-test-unit PRIVATE quickjs-turbo::qjs)
+    endif()
+    if(TARGET Threads::Threads
+       AND NOT WIN32
+       AND NOT EMSCRIPTEN
+       AND NOT ANDROID
+       AND NOT CMAKE_SYSTEM_NAME STREQUAL "WASI")
+        target_link_libraries(tjit-test-unit PRIVATE Threads::Threads)
+    endif()
     target_compile_features(tjit-test-unit PRIVATE c_std_11)
-    target_link_libraries(tjit-test-unit PRIVATE quickjs-turbo::qjs)
     add_test(NAME tjit-unit-t16 COMMAND tjit-test-unit)
     set_tests_properties(
         tjit-unit-t16 PROPERTIES ENVIRONMENT "QJS_BASELINE_JIT=1;QJS_BASELINE_JIT_THRESHOLD=16"

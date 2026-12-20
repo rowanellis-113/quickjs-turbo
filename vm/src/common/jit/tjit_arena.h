@@ -14,6 +14,9 @@
 #if defined(__APPLE__)
 #include <pthread.h>
 #include <libkern/OSCacheControl.h>
+#if defined(__x86_64__)
+#include <sys/sysctl.h>
+#endif
 #ifndef MAP_ANONYMOUS
 #define MAP_ANONYMOUS MAP_ANON
 #endif
@@ -47,6 +50,16 @@ static inline size_t tjit_os_page_size(void)
         long sc = sysconf(_SC_PAGESIZE);
         psz = (sc > 4096 && ((unsigned long)sc & ((unsigned long)sc - 1ul)) == 0ul) ? (size_t)sc
                                                                                     : (size_t)4096u;
+#if defined(__APPLE__) && defined(__x86_64__)
+        {
+            int translated = 0;
+            size_t tsz = sizeof(translated);
+            if (sysctlbyname("sysctl.proc_translated", &translated, &tsz, NULL, 0) == 0 &&
+                translated == 1 && psz < 16384u) {
+                psz = 16384u;
+            }
+        }
+#endif
         __atomic_store_n(&s_tjit_page_sz, psz, __ATOMIC_RELAXED);
     }
     return psz;
@@ -615,18 +628,15 @@ static TJitChunk *tjit_arena_new_chunk_ex(TJitRuntime *jrt, size_t min_bytes, in
     void *mem = MAP_FAILED;
     int is_sub = 0;
     if (jrt->arena_res_base && jrt->arena_res_used + sz <= jrt->arena_t1_top) {
-        uint8_t *cand = is_temp_t1 ? (jrt->arena_res_base + (jrt->arena_t1_top - sz))
-                                   : (jrt->arena_res_base + jrt->arena_res_used);
-        if (mprotect(cand, sz, PROT_READ | PROT_WRITE) == 0) {
-            mem = cand;
-            is_sub = 1;
-        }
+        mem = is_temp_t1 ? (jrt->arena_res_base + (jrt->arena_t1_top - sz))
+                         : (jrt->arena_res_base + jrt->arena_res_used);
+        is_sub = 1;
     }
     if (mem == MAP_FAILED) {
-        mem = mmap(NULL, sz, PROT_READ | PROT_WRITE, mmap_flags, -1, 0);
+        mem = mmap(NULL, sz, PROT_NONE, mmap_flags, -1, 0);
 #if defined(__APPLE__) && defined(MAP_JIT)
         if (mem == MAP_FAILED)
-            mem = mmap(NULL, sz, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+            mem = mmap(NULL, sz, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
 #endif
         if (mem == MAP_FAILED)
             return NULL;
@@ -634,12 +644,7 @@ static TJitChunk *tjit_arena_new_chunk_ex(TJitRuntime *jrt, size_t min_bytes, in
 #endif
     TJitChunk *ch = (TJitChunk *)malloc(sizeof(TJitChunk));
     if (!ch) {
-#ifndef TJIT_DARWIN_MAP_JIT
-        if (is_sub)
-            mprotect(mem, sz, PROT_NONE);
-        else
-#endif
-            if (!is_sub)
+        if (!is_sub)
             munmap(mem, sz);
         return NULL;
     }
@@ -688,37 +693,42 @@ static inline uint8_t *tjit_arena_publish(TJitRuntime *jrt, const uint8_t *src, 
     (void)page_lo;
     pthread_jit_write_protect_np(0);
 #else
-    if (page_lo < ch->rx_end) {
-        if (mprotect(ch->base + page_lo, ch->rx_end - page_lo, PROT_READ | PROT_WRITE) != 0)
-            return NULL;
-    }
+    if (mprotect(ch->base + page_lo, page_hi - page_lo, PROT_READ | PROT_WRITE) != 0)
+        return NULL;
 #endif
     uint8_t *dst = ch->base + dst_off;
     memcpy(dst, src, len);
-    if (aligned_len > len) {
+    size_t fill_end = (page_hi > ch->rx_end) ? (page_hi - dst_off) : aligned_len;
+    if (fill_end > len) {
 #ifdef __aarch64__
         /* __aarch64__ BRK #0 (0xD4200000 LE) on 4B slots; 0x00 (UDF #0) on sub-word tail */
         size_t pad_off = len;
-        while ((pad_off & 3u) != 0u && pad_off < aligned_len)
+        while ((pad_off & 3u) != 0u && pad_off < fill_end)
             dst[pad_off++] = 0x00u;
         const uint32_t brk0 = 0xD4200000u;
-        for (; pad_off + 4u <= aligned_len; pad_off += 4u)
+        for (; pad_off + 4u <= fill_end; pad_off += 4u)
             memcpy(dst + pad_off, &brk0, 4u);
 #else
-        memset(dst + len, 0xCC, aligned_len - len); /* INT3 padding */
+        memset(dst + len, 0xCC, fill_end - len); /* INT3 padding */
 #endif
     }
 #ifdef TJIT_DARWIN_MAP_JIT
     pthread_jit_write_protect_np(1);
-    sys_icache_invalidate(dst, aligned_len);
+    sys_icache_invalidate(dst, fill_end);
 #else
     if (mprotect(ch->base + page_lo, page_hi - page_lo, PROT_READ | PROT_EXEC) != 0) {
-        if (errno == EACCES || errno == EPERM)
+        int saved_errno = errno;
+        if (page_lo < ch->rx_end)
+            (void)mprotect(ch->base + page_lo, ch->rx_end - page_lo, PROT_READ | PROT_EXEC);
+        size_t new_lo = (page_lo < ch->rx_end) ? ch->rx_end : page_lo;
+        if (page_hi > new_lo)
+            (void)mprotect(ch->base + new_lo, page_hi - new_lo, PROT_NONE);
+        if (saved_errno == EACCES || saved_errno == EPERM)
             jrt->enabled = 0; /* Graceful SELinux execmem fallback to native Tier-0 VM */
         return NULL;
     }
 #ifdef __aarch64__
-    __builtin___clear_cache((char *)dst, (char *)(dst + aligned_len));
+    __builtin___clear_cache((char *)dst, (char *)(dst + fill_end));
 #endif
 #endif
     ch->used += aligned_len;

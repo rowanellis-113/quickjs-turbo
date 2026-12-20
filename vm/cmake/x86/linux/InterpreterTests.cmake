@@ -2611,6 +2611,28 @@ if(QJS_BASELINE_JIT_EFFECTIVE AND QJS_ENABLE_INTERP_FRAME)
                        "baseline-jit"
                        TIMEOUT
                        240)
+        add_test(NAME ${_lpfx}-c-invoke COMMAND linux-c-invoke)
+        set_tests_properties(
+            ${_lpfx}-c-invoke
+            PROPERTIES ENVIRONMENT
+                       "${_lenv}"
+                       PASS_REGULAR_EXPRESSION
+                       "LINUX_C_INVOKE_ABI_OK"
+                       LABELS
+                       "baseline-jit"
+                       TIMEOUT
+                       240)
+        add_test(NAME ${_lpfx}-dense-pop-leaf COMMAND linux-dense-pop-leaf)
+        set_tests_properties(
+            ${_lpfx}-dense-pop-leaf
+            PROPERTIES ENVIRONMENT
+                       "${_lenv}"
+                       PASS_REGULAR_EXPRESSION
+                       "DENSE_POP_LEAF_PASS"
+                       LABELS
+                       "baseline-jit"
+                       TIMEOUT
+                       300)
     endforeach()
 endif()
 

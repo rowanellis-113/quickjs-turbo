@@ -250,7 +250,11 @@ if(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "LINUX_X86_64"
     set(_qjs_jit_supported_backend TRUE)
 endif()
 set(_qjs_jit_tvm_active FALSE)
-if(QJS_ENABLE_INTERP_FRAME AND QJS_ENABLE_TURBO_CORE_OVERLAY)
+if(QJS_ENABLE_INTERP_FRAME
+   AND QJS_ENABLE_TURBO_CORE_OVERLAY
+   AND QJS_PROPERTY_IC
+   AND QJS_HYBRID_GC
+   AND QJS_TURBO_COROUTINE_SEGMENTS)
     set(_qjs_jit_tvm_active TRUE)
 endif()
 set(QJS_BASELINE_JIT_EFFECTIVE OFF)
@@ -268,7 +272,7 @@ else()
         if(NOT _qjs_jit_tvm_active)
             message(
                 WARNING
-                    "QJS_BASELINE_JIT=ON requested, but native TVM is not active (effective backend=${QJS_FRAME_BACKEND_EFFECTIVE}, core_overlay=${QJS_ENABLE_TURBO_CORE_OVERLAY}); TJIT+RJIT follows TVM and is disabled for this build."
+                    "QJS_BASELINE_JIT=ON requested, but required native TVM features are not all active (effective backend=${QJS_FRAME_BACKEND_EFFECTIVE}, core_overlay=${QJS_ENABLE_TURBO_CORE_OVERLAY}, property_ic=${QJS_PROPERTY_IC}, hybrid_gc=${QJS_HYBRID_GC}, coro_segments=${QJS_TURBO_COROUTINE_SEGMENTS}); TJIT+RJIT follows TVM and is disabled for this build."
             )
         else()
             message(

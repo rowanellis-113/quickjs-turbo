@@ -11,6 +11,7 @@
  */
 
 #include <inttypes.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -6784,6 +6785,182 @@ static int test_u71_zod_hono_array_objlit_in_closeloc_parity(void)
     return 0;
 }
 
+static int test_u72_pic_get_field_xmm_reload_parity(void)
+{
+    static const char src[] =
+        "(function () {\n"
+        "  function clobberXmm(k) {\n"
+        "    let x0 = k * 1.125, x1 = k * 2.25, x2 = k * 3.375, x3 = k * 4.5;\n"
+        "    for (let j = 0; j < 20; j++) {\n"
+        "      x0 += 0.5; x1 += 1.5; x2 += 2.5; x3 += 3.5;\n"
+        "    }\n"
+        "    return (x0 + x1 + x2 + x3) * 0.001;\n"
+        "  }\n"
+        "  for (let w = 0; w < 64; w++) clobberXmm(w);\n"
+        "  const getterObj = { _k: 3 };\n"
+        "  Object.defineProperty(getterObj, 'v', {\n"
+        "    get() { return clobberXmm(this._k) + 1.5; }\n"
+        "  });\n"
+        "  const shapes = [\n"
+        "    { v: 1.5 },\n"
+        "    { a: 1, v: 2.5 },\n"
+        "    { a: 1, b: 2, v: 3.5 },\n"
+        "    { a: 1, b: 2, c: 3, v: 4.5 },\n"
+        "    { a: 1, b: 2, c: 3, d: 4, v: 5.5 },\n"
+        "    { a: 1, b: 2, c: 3, d: 4, e: 5, v: 6.5 },\n"
+        "    getterObj,\n"
+        "  ];\n"
+        "  function runPoly(arr) {\n"
+        "    let a = 1.25, b = 2.5, c = 3.75, d = 4.5;\n"
+        "    for (let i = 0; i < arr.length; i++) {\n"
+        "      const x = arr[i].v;\n"
+        "      a += x * 0.5;\n"
+        "      b += a * 0.25;\n"
+        "      c += b * 0.125;\n"
+        "      d += c * 0.0625;\n"
+        "    }\n"
+        "    return Math.round((a + b + c + d) * 1000) | 0;\n"
+        "  }\n"
+        "  function runPeep(arr) {\n"
+        "    let a = 5.5, b = 6.25, c = 7.75, d = 8.125;\n"
+        "    let acc = 0.0;\n"
+        "    for (let i = 0; i < arr.length; i++) {\n"
+        "      const o = arr[i];\n"
+        "      if (o.v > 0.0) acc += o.v;\n"
+        "      a += 0.25; b += 0.5; c += 0.75; d += 1.0;\n"
+        "    }\n"
+        "    return Math.round((a + b + c + d + acc) * 100) | 0;\n"
+        "  }\n"
+        "  const warmPoly = [];\n"
+        "  for (let i = 0; i < 40; i++) warmPoly.push(shapes[i % 4]);\n"
+        "  const mixPoly = [];\n"
+        "  for (let i = 0; i < 70; i++) mixPoly.push(shapes[i % shapes.length]);\n"
+        "  let out = 0;\n"
+        "  for (let r = 0; r < 60; r++) {\n"
+        "    out = (out + runPoly(r < 25 ? warmPoly : mixPoly)) | 0;\n"
+        "    out = (out + runPeep(r < 25 ? warmPoly : mixPoly)) | 0;\n"
+        "  }\n"
+        "  return out;\n"
+        "})();";
+    return run_js_expect_i32("U72_pic_get_field_xmm_reload", src, 0);
+}
+
+typedef struct U73MigrState {
+    JSRuntime *rt;
+    JSContext *ctx;
+    int32_t res_t1;
+    int32_t res_t2;
+    int32_t res_t3;
+    int err;
+} U73MigrState;
+
+static int u73_eval_i32(JSContext *ctx, const char *code, const char *fname, int32_t *out)
+{
+    JSValue v = JS_Eval(ctx, code, strlen(code), fname, JS_EVAL_TYPE_GLOBAL);
+    if (JS_IsException(v)) {
+        JSValue exc = JS_GetException(ctx);
+        const char *s = JS_ToCString(ctx, exc);
+        fprintf(stderr, "U73 exception in %s: %s\n", fname, s ? s : "<exc>");
+        JS_FreeCString(ctx, s);
+        JS_FreeValue(ctx, exc);
+        return -1;
+    }
+    int rc = JS_ToInt32(ctx, out, v);
+    JS_FreeValue(ctx, v);
+    return rc;
+}
+
+static void *u73_thread1_init_and_warm(void *arg)
+{
+    U73MigrState *st = (U73MigrState *)arg;
+    st->rt = JS_NewRuntime();
+    if (!st->rt) {
+        st->err = 1;
+        return NULL;
+    }
+    st->ctx = JS_NewContext(st->rt);
+    if (!st->ctx) {
+        st->err = 2;
+        return NULL;
+    }
+    static const char setup_src[] =
+        "globalThis.__u73_zbt = /([a-z]+)=([0-9]+)/;\n"
+        "globalThis.__u73_bt  = /(a+)+b/;\n"
+        "globalThis.__u73_alt = /(foo|bar)+([0-9]+)/;\n"
+        "globalThis.__u73_run = function (iters) {\n"
+        "  let acc = 0;\n"
+        "  for (let i = 0; i < iters; i++) {\n"
+        "    const m1 = globalThis.__u73_zbt.exec('xx foo=' + (100 + i) + ' yy');\n"
+        "    if (m1) acc += m1[1].length + (m1[2] | 0);\n"
+        "    const m2 = globalThis.__u73_bt.exec('aaaaab');\n"
+        "    if (m2) acc += m2[0].length;\n"
+        "    const m3 = globalThis.__u73_alt.exec('zz foobar' + (i & 7));\n"
+        "    if (m3) acc += m3[0].length + (m3[2] | 0);\n"
+        "  }\n"
+        "  return acc | 0;\n"
+        "};\n"
+        "globalThis.__u73_run(80);\n";
+    if (u73_eval_i32(st->ctx, setup_src, "<u73_t1>", &st->res_t1) != 0)
+        st->err = 3;
+    return NULL;
+}
+
+static void *u73_thread2_migrate_and_churn(void *arg)
+{
+    U73MigrState *st = (U73MigrState *)arg;
+    JS_UpdateStackTop(st->rt);
+    static const char step2_src[] =
+        "(function () {\n"
+        "  const a = globalThis.__u73_run(80);\n"
+        "  let b = 0;\n"
+        "  for (let i = 0; i < 40; i++) {\n"
+        "    const tmp = new RegExp('([a-z]+)_' + (i & 3) + '([0-9]+)');\n"
+        "    const m = tmp.exec('zz key_' + (i & 3) + '42');\n"
+        "    if (m) b += m[1].length + (m[2] | 0);\n"
+        "  }\n"
+        "  return (a + b) | 0;\n"
+        "})();";
+    if (u73_eval_i32(st->ctx, step2_src, "<u73_t2>", &st->res_t2) != 0)
+        st->err = 4;
+    JS_RunGC(st->rt);
+    return NULL;
+}
+
+static void *u73_thread3_verify_and_free(void *arg)
+{
+    U73MigrState *st = (U73MigrState *)arg;
+    JS_UpdateStackTop(st->rt);
+    static const char step3_src[] = "globalThis.__u73_run(80);";
+    if (u73_eval_i32(st->ctx, step3_src, "<u73_t3>", &st->res_t3) != 0)
+        st->err = 5;
+    JS_FreeContext(st->ctx);
+    JS_FreeRuntime(st->rt);
+    st->ctx = NULL;
+    st->rt = NULL;
+    return NULL;
+}
+
+static int test_u73_rjit_cross_thread_runtime_migration(void)
+{
+    U73MigrState st;
+    memset(&st, 0, sizeof(st));
+    pthread_t th1, th2, th3;
+    CHECK(pthread_create(&th1, NULL, u73_thread1_init_and_warm, &st) == 0, "U73 spawn T1");
+    CHECK(pthread_join(th1, NULL) == 0, "U73 join T1");
+    CHECK(st.err == 0 && st.rt != NULL && st.ctx != NULL, "U73 T1 init/warm ok");
+
+    CHECK(pthread_create(&th2, NULL, u73_thread2_migrate_and_churn, &st) == 0, "U73 spawn T2");
+    CHECK(pthread_join(th2, NULL) == 0, "U73 join T2");
+    CHECK(st.err == 0, "U73 T2 migrated exec ok");
+
+    CHECK(pthread_create(&th3, NULL, u73_thread3_verify_and_free, &st) == 0, "U73 spawn T3");
+    CHECK(pthread_join(th3, NULL) == 0, "U73 join T3");
+    CHECK(st.err == 0, "U73 T3 migrated exec/free ok");
+    CHECK(st.res_t1 == st.res_t3, "U73 T1 and T3 deterministic RegExp results match");
+    CHECK(st.res_t2 > st.res_t1, "U73 T2 churn result positive");
+    return 0;
+}
+
 int main(void)
 {
     if (test_u1_tier_up_and_call_ic() != 0)
@@ -6911,6 +7088,12 @@ int main(void)
     if (test_u71_zod_hono_array_objlit_in_closeloc_parity() != 0)
         return 1;
     printf("U71 array_from_small + pre-sized {} + in_fast_stub + close_loc parity: PASS\n");
+    if (test_u72_pic_get_field_xmm_reload_parity() != 0)
+        return 1;
+    printf("U72 OP_get_field PIC/mega XMM8..XMM11 reload parity: PASS\n");
+    if (test_u73_rjit_cross_thread_runtime_migration() != 0)
+        return 1;
+    printf("U73 RJIT cross-thread JSRuntime migration TLS safety: PASS\n");
     printf("TJIT_UNIT_PASS\n");
     test_inlined_zero_slot_throw_catch_args();
     return 0;

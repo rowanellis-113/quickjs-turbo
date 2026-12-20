@@ -1423,6 +1423,8 @@ static int tc_finalize_and_publish_code(TJitCompileCtx *cu)
                 file_buf[0] ? file_buf : "<eval>", b->line_num);
         fflush((FILE *)jrt->perf_map_fp);
     }
+    if (!tjit_ensure_direct_call_stub(jrt) || !tjit_ensure_proto_call_stub(jrt))
+        return 0;
     cu->jc->prev_code = NULL;
     cu->jc->next_code = NULL;
     if (cu->obj_sites || cu->is_coro) {
@@ -1452,8 +1454,6 @@ static int tc_finalize_and_publish_code(TJitCompileCtx *cu)
         if (!has_complex_close)
             cu->jc->flags |= TJIT_FLAG_CORO_SIMPLE_CLOSE;
     }
-    (void)tjit_ensure_direct_call_stub(jrt);
-    (void)tjit_ensure_proto_call_stub(jrt);
     cu->jc->dcs_lane_idx = 5;
     cu->jc->pcs_lane_idx = 3;
     if (!cu->is_coro && !cu->has_bailout && b->var_count <= 256 && b->stack_size <= 128 &&
@@ -1530,6 +1530,8 @@ static TJitCode *tjit_compile_function_tiered(JSContext *ctx, JSFunctionBytecode
     if (!jrt || !jrt->enabled)
         return NULL;
     if (!b->byte_code_buf || b->byte_code_len <= 0 || b->byte_code_len > 65536)
+        return NULL;
+    if (!tjit_ensure_direct_call_stub(jrt) || !tjit_ensure_proto_call_stub(jrt))
         return NULL;
     const int force_no_spec =
         (tier == 3) || (prev_jc != NULL && (prev_jc->flags & TJIT_FLAG_NO_SPEC) != 0);

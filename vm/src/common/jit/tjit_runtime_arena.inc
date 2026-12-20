@@ -3,8 +3,16 @@
 
 static inline int tjit_ptr_in_arena_res(const TJitRuntime *jrt, const uint8_t *p)
 {
-    return jrt && jrt->arena_res_base && jrt->arena_res_size <= (1ULL << 30) &&
-           p >= jrt->arena_res_base && p < jrt->arena_res_base + jrt->arena_res_size;
+    if (!jrt || !jrt->arena_res_base || jrt->arena_res_size > (1ULL << 30))
+        return 0;
+    if (p < jrt->arena_res_base || p >= jrt->arena_res_base + jrt->arena_res_size)
+        return 0;
+    if ((jrt->chunks && !jrt->chunks->is_subslice) ||
+        (jrt->tier1_chunks && !jrt->tier1_chunks->is_subslice))
+        return 0;
+    if (jrt->arena_res_used + (size_t)TJIT_CHUNK_SIZE > jrt->arena_t1_top)
+        return 0;
+    return 1;
 }
 
 #ifdef __x86_64__
@@ -58,10 +66,8 @@ static uint8_t *tjit_arena_publish_buf_ex(TJitRuntime *jrt, const TJitBuf *b, in
     (void)page_lo;
     pthread_jit_write_protect_np(0);
 #else
-    if (page_lo < ch->rx_end) {
-        if (mprotect(ch->base + page_lo, ch->rx_end - page_lo, PROT_READ | PROT_WRITE) != 0)
-            return NULL;
-    }
+    if (mprotect(ch->base + page_lo, page_hi - page_lo, PROT_READ | PROT_WRITE) != 0)
+        return NULL;
 #endif
     uint8_t *dst = ch->base + dst_off;
     memcpy(dst, b->buf, len);
@@ -69,23 +75,37 @@ static uint8_t *tjit_arena_publish_buf_ex(TJitRuntime *jrt, const TJitBuf *b, in
         const TJitPatch *p = &b->patches[i];
         if (p->kind == TJIT_PATCH_EXT_REL32) {
             if (!tjit_arch_patch_ext_rel32(dst, p->disp_off, p->target_addr)) {
+                size_t clean_end =
+                    (dst_off + aligned_len < ch->rx_end) ? (dst_off + aligned_len) : ch->rx_end;
+                if (clean_end > dst_off)
+                    tjit_arch_fill_trap(dst, clean_end - dst_off);
 #ifdef TJIT_DARWIN_MAP_JIT
                 pthread_jit_write_protect_np(1);
 #else
                 if (page_lo < ch->rx_end)
-                    mprotect(ch->base + page_lo, ch->rx_end - page_lo, PROT_READ | PROT_EXEC);
+                    (void)mprotect(ch->base + page_lo, ch->rx_end - page_lo, PROT_READ | PROT_EXEC);
+                size_t new_lo = (page_lo < ch->rx_end) ? ch->rx_end : page_lo;
+                if (page_hi > new_lo)
+                    (void)mprotect(ch->base + new_lo, page_hi - new_lo, PROT_NONE);
 #endif
                 return NULL;
             }
         }
     }
-    if (aligned_len > len)
-        tjit_arch_fill_trap(dst + len, aligned_len - len);
+    size_t fill_end = (page_hi > ch->rx_end) ? (page_hi - dst_off) : aligned_len;
+    if (fill_end > len)
+        tjit_arch_fill_trap(dst + len, fill_end - len);
 #ifdef TJIT_DARWIN_MAP_JIT
     pthread_jit_write_protect_np(1);
 #else
     if (mprotect(ch->base + page_lo, page_hi - page_lo, PROT_READ | PROT_EXEC) != 0) {
-        if (errno == EACCES || errno == EPERM)
+        int saved_errno = errno;
+        if (page_lo < ch->rx_end)
+            (void)mprotect(ch->base + page_lo, ch->rx_end - page_lo, PROT_READ | PROT_EXEC);
+        size_t new_lo = (page_lo < ch->rx_end) ? ch->rx_end : page_lo;
+        if (page_hi > new_lo)
+            (void)mprotect(ch->base + new_lo, page_hi - new_lo, PROT_NONE);
+        if (saved_errno == EACCES || saved_errno == EPERM)
             jrt->enabled = 0; /* Graceful SELinux execmem fallback to native Tier-0 VM */
         return NULL;
     }
@@ -93,7 +113,7 @@ static uint8_t *tjit_arena_publish_buf_ex(TJitRuntime *jrt, const TJitBuf *b, in
     ch->used += aligned_len;
     if (page_hi > ch->rx_end)
         ch->rx_end = page_hi;
-    tjit_arch_flush_icache(dst, aligned_len);
+    tjit_arch_flush_icache(dst, fill_end);
     ch->is_exec = 1;
     return dst;
 }

@@ -4435,8 +4435,18 @@ static __maybe_unused void tjit_spec_deopt_continue(TJitState *st, uint32_t resu
         if (jrt->total_bytes + (size_t)TJIT_CHUNK_SIZE * 2u > jrt->max_bytes)
             jrt->max_bytes = jrt->total_bytes + (size_t)TJIT_CHUNK_SIZE * 2u;
         ns_jc = tjit_compile_function_tiered(b->realm, b, st->var_refs, 3, cur_jc);
+        jrt->max_bytes = saved_max;
         if (!ns_jc) {
-            jrt->max_bytes = saved_max;
+            if (cur_jc) {
+                cur_jc->disabled = 1;
+                tjit_unbind_code_frame_kind(b, cur_jc);
+                tjit_sync_code_call_entries(jrt, cur_jc);
+            }
+            if (jrt->top_bailout_st == (void *)st) {
+                st->pc = b->byte_code_buf + resume_pc;
+                st->exit_kind = TJIT_EXIT_BAILOUT;
+                return;
+            }
             JS_ThrowOutOfMemory(ctx);
             st->exit_kind = TJIT_EXIT_EXCEPTION;
             return;
@@ -6327,8 +6337,18 @@ static __maybe_unused void tjit_spec_deopt_continue(TJitState *st, uint32_t resu
         if (jrt->total_bytes + (size_t)TJIT_CHUNK_SIZE * 2u > jrt->max_bytes)
             jrt->max_bytes = jrt->total_bytes + (size_t)TJIT_CHUNK_SIZE * 2u;
         ns_jc = tjit_compile_function_tiered(b->realm, b, st->var_refs, 3, cur_jc);
+        jrt->max_bytes = saved_max;
         if (!ns_jc) {
-            jrt->max_bytes = saved_max;
+            if (cur_jc) {
+                cur_jc->disabled = 1;
+                tjit_unbind_code_frame_kind(b, cur_jc);
+                tjit_sync_code_call_entries(jrt, cur_jc);
+            }
+            if (jrt->top_bailout_st == (void *)st) {
+                st->pc = b->byte_code_buf + resume_pc;
+                st->exit_kind = TJIT_EXIT_BAILOUT;
+                return;
+            }
             JS_ThrowOutOfMemory(ctx);
             st->exit_kind = TJIT_EXIT_EXCEPTION;
             return;

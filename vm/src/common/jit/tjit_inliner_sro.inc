@@ -2422,7 +2422,7 @@ static int tc_emit_inlined_callee_way(TJitCompiler *ptc, JSContext *ctx, TJitRun
             x_mov_rm(c, X_R8, X_R13, -16);
             if (isite2 && ((uintptr_t)isite2 & 1u) == 0 && pm_st2) {
                 x_mov_rm(c, X_R10, X_R8, offsetof(JSObject, shape));
-                tc_emit_pic_get_fast(c, ctx, jrt, isite2, gf2_atom,
+                tc_emit_pic_get_fast(c, ptc, ctx, jrt, isite2, gf2_atom,
                                      caller_b->byte_code_buf + call_pos + call_sz, 1, gf2_fin,
                                      gf2_sl, ptc->exit_exception_lbl, pm_st2);
                 tb_bind(c, gf2_fin);
@@ -3075,7 +3075,7 @@ static int tc_emit_inlined_callee_way(TJitCompiler *ptc, JSContext *ctx, TJitRun
             x_jcc(c, X_CC_LE, gf_sl);
             if (isite && ((uintptr_t)isite & 1u) == 0 && pm_st) {
                 x_mov_rm(c, X_R10, X_R8, offsetof(JSObject, shape));
-                tc_emit_pic_get_fast(c, ctx, jrt, isite, gf_atom,
+                tc_emit_pic_get_fast(c, ptc, ctx, jrt, isite, gf_atom,
                                      caller_b->byte_code_buf + call_pos + call_sz, 2, gf_fin, gf_sl,
                                      ptc->exit_exception_lbl, pm_st);
             } else {

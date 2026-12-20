@@ -160,6 +160,7 @@ static inline void tjit_re_touch_autoinit_prop(JSContext *ctx, JSObject *proto,
 }
 
 extern uint64_t lre_rjit_bc_free_gen(void);
+extern uint64_t lre_rjit_tls_id(void);
 extern uint64_t lre_rjit_bc_addr_gen(const uint8_t *bc_buf);
 extern int lre_rjit_entry_still_valid(const void *entry_obj, const uint8_t *bc_buf);
 extern int lre_rjit_exec_zero_bt_once(const LREZeroBtSession *sess, const uint8_t *cbuf, int clen,
@@ -225,6 +226,7 @@ typedef struct TJitRegExpExecBcSlot {
     JSString *bytecode_str;
     const uint8_t *bc_buf;
     uint64_t bc_hash;
+    uint64_t verified_tls_id;
     uint64_t verified_free_gen;
     uint64_t verified_addr_gen;
     LREZeroBtSession sess[2];
@@ -271,8 +273,10 @@ tjit_re_exec_bc_set_base(JSContext *ctx, const JSString *bc_str)
 
 static inline __attribute__((always_inline)) int
 tjit_try_renew_re_exec_bc_slot_gen(TJitRegExpExecBcSlot *s, const uint8_t *re_bc,
-                                   uint64_t cur_free_gen)
+                                   uint64_t cur_tls_id, uint64_t cur_free_gen)
 {
+    if (unlikely(cur_tls_id == 0ULL || s->verified_tls_id != cur_tls_id))
+        return 0;
     if (unlikely(s->verified_addr_gen != lre_rjit_bc_addr_gen(re_bc)))
         return 0;
     for (int sh = 0; sh < 2; sh++) {
@@ -294,13 +298,17 @@ tjit_lookup_re_exec_bc_slot_fast(TJitRegExpExecShapeCache *sc, JSContext *ctx, J
                                  const uint8_t *re_bc, uint64_t cur_free_gen, int shift,
                                  int allow_bt, uint32_t *out_set_base)
 {
+    uint64_t cur_tls_id = lre_rjit_tls_id();
     uint32_t sb = tjit_re_exec_bc_set_base(ctx, bc_str);
     *out_set_base = sb;
+    if (unlikely(cur_tls_id == 0ULL))
+        return NULL;
     for (uint32_t w = 0; w < 4u; w++) {
         TJitRegExpExecBcSlot *s = &sc->slots[sb + w];
         if (s->bytecode_str == bc_str && s->ctx == ctx && s->bc_buf == re_bc &&
+            s->verified_tls_id == cur_tls_id &&
             (s->verified_free_gen == cur_free_gen ||
-             tjit_try_renew_re_exec_bc_slot_gen(s, re_bc, cur_free_gen))) {
+             tjit_try_renew_re_exec_bc_slot_gen(s, re_bc, cur_tls_id, cur_free_gen))) {
             uint8_t st = s->sess_state[shift];
             if (likely(st == 1u || (allow_bt && st == 2u)))
                 return s;
@@ -532,7 +540,21 @@ tjit_get_re_exec_bc_slot_cold(JSContext *ctx, TJitRegExpExecShapeCache *sc, uint
     }
 
     if (slot != NULL) {
-        if (slot->verified_free_gen != cur_free_gen) {
+        uint64_t cur_tls_id = lre_rjit_tls_id();
+        if (slot->verified_tls_id != cur_tls_id || cur_tls_id == 0ULL) {
+            /* Migrated JSRuntime to a different thread: drop all foreign-TLS RJIT pointers
+             * without dereferencing them (the originating thread's RJitGlobal may be freed). */
+            for (int sh = 0; sh < 2; sh++) {
+                slot->sess_state[sh] = 0u;
+                slot->bt_entry[sh] = NULL;
+                memset(&slot->sess[sh], 0, sizeof(slot->sess[sh]));
+            }
+            uint64_t h = tjit_hash_re_bc_bytes(re_bc, (uint32_t)bc_str->len);
+            if (unlikely(h != slot->bc_hash))
+                goto rebuild_slot;
+            slot->verified_addr_gen = lre_rjit_bc_addr_gen(re_bc);
+            slot->verified_free_gen = cur_free_gen;
+        } else if (slot->verified_free_gen != cur_free_gen) {
             uint64_t h = tjit_hash_re_bc_bytes(re_bc, (uint32_t)bc_str->len);
             if (unlikely(h != slot->bc_hash))
                 goto rebuild_slot;
@@ -558,12 +580,18 @@ tjit_get_re_exec_bc_slot_cold(JSContext *ctx, TJitRegExpExecShapeCache *sc, uint
         if (lre_rjit_open_zero_bt_session(&slot->sess[shift], re_bc, str_buf, str_len, shift)) {
             lre_rjit_extract_sess_sticky_bm(&slot->sess[shift], &slot->sticky_bm_mode[shift],
                                             slot->start_bm[shift]);
+            slot->verified_tls_id = lre_rjit_tls_id();
+            slot->verified_free_gen = lre_rjit_bc_free_gen();
+            slot->verified_addr_gen = lre_rjit_bc_addr_gen(re_bc);
             slot->sess_state[shift] = 1u;
             return slot;
         }
         (void)lre_rjit_bind_bt_session(re_bc, shift, &slot->bt_entry[shift],
                                        &slot->sticky_bm_mode[shift], slot->start_bm[shift],
                                        &slot->bt_zbt_flags[shift]);
+        slot->verified_tls_id = lre_rjit_tls_id();
+        slot->verified_free_gen = lre_rjit_bc_free_gen();
+        slot->verified_addr_gen = lre_rjit_bc_addr_gen(re_bc);
         slot->sess_state[shift] = 2u;
         return allow_bt ? slot : NULL;
     }
@@ -620,6 +648,7 @@ rebuild_slot:;
     slot->bytecode_str = bc_str;
     slot->bc_buf = re_bc;
     slot->bc_hash = tjit_hash_re_bc_bytes(re_bc, (uint32_t)bc_str->len);
+    slot->verified_tls_id = lre_rjit_tls_id();
     slot->verified_free_gen = lre_rjit_bc_free_gen();
     slot->verified_addr_gen = lre_rjit_bc_addr_gen(re_bc);
     if (new_st == 1u)

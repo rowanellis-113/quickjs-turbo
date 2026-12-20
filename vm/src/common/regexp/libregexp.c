@@ -3613,6 +3613,7 @@ int lre_rjit_sticky_reject8(const uint8_t *bc_buf, const uint8_t *cbuf, int cind
     (void)clen;
     return 0;
 }
+#ifdef QJS_TEST_CTOR_CACHE_PROBES
 __attribute__((visibility("default"))) uint32_t lre_rjit_debug_compiled_count(int cbuf_type)
 {
     (void)cbuf_type;
@@ -3623,6 +3624,7 @@ __attribute__((visibility("default"))) uint32_t lre_rjit_debug_zero_bt_count(int
     (void)cbuf_type;
     return 0;
 }
+#endif
 typedef struct LREZeroBtSession {
     const void *entry_obj;
     const uint8_t *bc_buf;
@@ -3688,6 +3690,10 @@ uint64_t lre_rjit_bc_free_gen(void)
 {
     return 0ULL;
 }
+uint64_t lre_rjit_tls_id(void)
+{
+    return 0ULL;
+}
 uint64_t lre_rjit_bc_addr_gen(const uint8_t *bc_buf)
 {
     (void)bc_buf;
@@ -3699,11 +3705,13 @@ int lre_rjit_entry_still_valid(const void *entry_obj, const uint8_t *bc_buf)
     (void)bc_buf;
     return 0;
 }
+#ifdef QJS_TEST_CTOR_CACHE_PROBES
 __attribute__((visibility("default"))) uint32_t lre_rjit_debug_zbt_exec_shape_count(int kind)
 {
     (void)kind;
     return 0;
 }
+#endif
 void lre_rjit_note_zbt_exec_shape_hit(int shift, uint32_t caps_filled, int kind_mask)
 {
     (void)shift;
@@ -3721,11 +3729,13 @@ int lre_rjit_exec_zero_bt_once(const LREZeroBtSession *sess, const uint8_t *cbuf
     (void)opaque;
     return 0;
 }
+#ifdef QJS_TEST_CTOR_CACHE_PROBES
 __attribute__((visibility("default"))) uint32_t lre_rjit_debug_zbt_test_search_count(int kind)
 {
     (void)kind;
     return 0;
 }
+#endif
 void lre_rjit_note_zbt_test_search_hit(int shift, int kind)
 {
     (void)shift;

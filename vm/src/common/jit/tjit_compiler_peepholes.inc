@@ -724,8 +724,9 @@ static inline int tc_try_emit_ic_and_switch_peepholes(TJitCompileCtx *cu, uint32
                 x_call_stub(c, jrt, mg_stub);
                 x_cmp32_ri(c, X_RDX, TJIT_MEGA_MISS_TAG);
                 x_jcc(c, X_CC_E, fb_lbl);
+                tc_sc_emit_reload_live_xmm(c, &cu->tc);
             } else {
-                tc_emit_pic_get_fast(c, ctx, jrt, site, atom, bc + next_pos + 5,
+                tc_emit_pic_get_fast(c, &cu->tc, ctx, jrt, site, atom, bc + next_pos + 5,
                                      is_f2 | (cu->tier >= 2 ? 2 : (bc_len <= 512u ? 16 : 0)),
                                      finish_v, fb_lbl, cu->tc.exit_exception_lbl, pm_stub);
             }
@@ -941,12 +942,19 @@ static inline int tc_try_emit_ic_and_switch_peepholes(TJitCompileCtx *cu, uint32
             x_mov_rm(c, X_R8, X_RBX, offsetof(TJitState, this_obj));
             x_mov_rm(c, X_R10, X_R8, offsetof(JSObject, shape));
             if (use_mega_direct) {
+                if (sp_x3)
+                    tc_emit_push_vslot_code(c, sp_x3, 0, 0, 0, 0);
                 x_mov_ri32(c, X_RCX, (int32_t)atom);
                 x_call_stub(c, jrt, mg_stub);
                 x_cmp32_ri(c, X_RDX, TJIT_MEGA_MISS_TAG);
-                x_jcc(c, X_CC_E, fb_lbl);
+                x_jcc(c, X_CC_E, sp_x3 ? fb_spilled : fb_lbl);
+                if (sp_x3) {
+                    x_sub64_ri(c, X_R13, 16);
+                    tc_emit_reload_xmm3_from_r13(c, sp_x3);
+                }
+                tc_sc_emit_reload_live_xmm(c, &cu->tc);
             } else {
-                tc_emit_pic_get_fast_ex(c, ctx, jrt, site, atom, bc + next_pos + 5,
+                tc_emit_pic_get_fast_ex(c, &cu->tc, ctx, jrt, site, atom, bc + next_pos + 5,
                                         is_f2 | (cu->tier >= 2 ? 2 : (bc_len <= 512u ? 16 : 0)),
                                         finish_v, fb_lbl, cu->tc.exit_exception_lbl, pm_stub, sp_x3,
                                         fb_spilled);
@@ -1331,13 +1339,20 @@ static inline int tc_try_emit_slot_super_peepholes(TJitCompileCtx *cu, uint32_t 
                     x_mov_rm(c, X_R8, base1, (int32_t)(loc1 * 16));
                     x_mov_rm(c, X_R10, X_R8, offsetof(JSObject, shape));
                     if (use_mega_direct) {
+                        if (sp_x3)
+                            tc_emit_push_vslot_code(c, sp_x3, 0, 0, 0, 0);
                         x_mov_ri32(c, X_RCX, (int32_t)atom);
                         x_call_stub(c, jrt, mg_stub);
                         x_cmp32_ri(c, X_RDX, TJIT_MEGA_MISS_TAG);
-                        x_jcc(c, X_CC_E, fb_lbl);
+                        x_jcc(c, X_CC_E, sp_x3 ? fb_spilled : fb_lbl);
+                        if (sp_x3) {
+                            x_sub64_ri(c, X_R13, 16);
+                            tc_emit_reload_xmm3_from_r13(c, sp_x3);
+                        }
+                        tc_sc_emit_reload_live_xmm(c, &cu->tc);
                     } else {
                         tc_emit_pic_get_fast_ex(
-                            c, ctx, jrt, site, atom, bc + next_pos + 5,
+                            c, &cu->tc, ctx, jrt, site, atom, bc + next_pos + 5,
                             is_f2 | (cu->tier >= 2 ? 2 : (bc_len <= 512u ? 16 : 0)), finish_v,
                             fb_lbl, cu->tc.exit_exception_lbl, pm_stub, sp_x3, fb_spilled);
                     }

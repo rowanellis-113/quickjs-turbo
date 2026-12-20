@@ -87,11 +87,9 @@ static uint8_t *publish_aarch64_buf(TJitRuntime *jrt, TJitBuf *b, int is_temp_t1
 #ifdef TJIT_DARWIN_MAP_JIT
     pthread_jit_write_protect_np(0);
 #else
-    if (ch->is_exec) {
-        if (mprotect(ch->base, ch->size, PROT_READ | PROT_WRITE) != 0)
-            return NULL;
-        ch->is_exec = 0;
-    }
+    if (mprotect(ch->base, ch->size, PROT_READ | PROT_WRITE) != 0)
+        return NULL;
+    ch->is_exec = 0;
 #endif
     uint8_t *dst = ch->base + ch->used;
     memcpy(dst, b->buf, len);
@@ -2461,8 +2459,8 @@ static int test_android_armv8_pagesize_wx_and_x18_canary(void)
         int rw_tail = -1, rx_tail = -1;
         CHECK(inspect_proc_maps(rx_hi, rx_lo + arena.chunks->size, NULL, &rw_tail, &rx_tail) == 0,
               "Suite 11 tail /proc/self/maps failed");
-        CHECK(rx_tail == 0 && rw_tail >= 1,
-              "Suite 11 unwritten tail pages [rx_end, size) must be non-exec rw-p");
+        CHECK(rx_tail == 0 && rw_tail == 0,
+              "Suite 11 unwritten tail pages [rx_end, size) must be strictly PROT_NONE");
 #endif
     }
     tjit_arena_free_all(&arena);
