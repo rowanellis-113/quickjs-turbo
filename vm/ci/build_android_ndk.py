@@ -12,6 +12,7 @@ Hard Unwind, and optional Debugger/CDP).
 from __future__ import annotations
 
 import argparse
+import ctypes
 import json
 import os
 from pathlib import Path
@@ -622,8 +623,28 @@ def verify_qemu_bionic(
                 is_shared_lib=False,
             )
             # Verify on both 4 KB and Android 15+ 16 KB page-size configurations!
+            # Disable host ASLR under `-p 16384` to avoid QEMU 8.2.x linux-user/mmap.c
+            # 16 KB VMA collisions during Bionic static TLS init on 4 KB Linux hosts.
+            def _disable_aslr_preexec() -> None:
+                libc = ctypes.CDLL(None)
+                libc.personality.argtypes = [ctypes.c_ulong]
+                libc.personality.restype = ctypes.c_int
+                cur = libc.personality(0xFFFFFFFF)
+                if cur != -1:
+                    libc.personality(cur | 0x0040000)
+
             for page_args in ([], ["-p", "16384"]):
-                subprocess.run([qemu, *page_args, jexe, *jargs], env=jit_env, check=True)
+                preexec = (
+                    _disable_aslr_preexec
+                    if (page_args and sys.platform.startswith("linux"))
+                    else None
+                )
+                subprocess.run(
+                    [qemu, *page_args, jexe, *jargs],
+                    env=jit_env,
+                    preexec_fn=preexec,
+                    check=True,
+                )
         print(
             f"ANDROID_BASELINE_JIT_QEMU_OK abi={abi} suites={len(jit_suites)} pages=4K,16K api={api}"
         )

@@ -3730,8 +3730,11 @@ static JSValue JS_CallInternal(JSContext *ctx, JSValueConst func_obj,
 #ifdef QJS_BASELINE_JIT
     if (unlikely(ctx->rt->tjit_rt != NULL)) {
         JSFunctionBytecode *_hb = JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode;
-        if (!_hb->tjit_code && _hb->tjit_hotness != UINT32_MAX && tjit_is_enabled_rt(ctx->rt))
+        if (!_hb->tjit_code && _hb->tjit_hotness != UINT32_MAX && tjit_is_enabled_rt(ctx->rt)) {
             _hb->tjit_hotness++;
+            if (!ctx->rt->interrupt_handler && _hb->realm->interrupt_counter > 1531)
+                _hb->realm->interrupt_counter = 1531;
+        }
     }
 #endif
     return JS_FrameCallEntryDispatch(ctx, func_obj, this_obj, new_target, argc, argv, flags);
@@ -3765,8 +3768,11 @@ JSValue JS_Call(JSContext *ctx, JSValueConst func_obj, JSValueConst this_obj,
 #ifdef QJS_BASELINE_JIT
     if (unlikely(ctx->rt->tjit_rt != NULL)) {
         JSFunctionBytecode *_hb = JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode;
-        if (!_hb->tjit_code && _hb->tjit_hotness != UINT32_MAX && tjit_is_enabled_rt(ctx->rt))
+        if (!_hb->tjit_code && _hb->tjit_hotness != UINT32_MAX && tjit_is_enabled_rt(ctx->rt)) {
             _hb->tjit_hotness++;
+            if (!ctx->rt->interrupt_handler && _hb->realm->interrupt_counter > 1531)
+                _hb->realm->interrupt_counter = 1531;
+        }
     }
 #endif
     return JS_FrameCallEntryDispatch(ctx, func_obj, this_obj, JS_UNDEFINED, argc,

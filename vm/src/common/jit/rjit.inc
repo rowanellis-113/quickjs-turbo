@@ -151,7 +151,12 @@ static void rjit_tls_dtor(void *ptr)
         RJitTLSState *tls = rjit_tls_ptr();
         if (tls->inst == g) {
             tls->inst = NULL;
+#if defined(_WIN32)
+            /* FLS callbacks fire on fiber exit; keep OS-thread RJIT usable for peer fibers. */
+            tls->state = 0;
+#else
             tls->state = -1;
+#endif
         }
         for (uint32_t i = 0; i < RJIT_SIG_CACHE_SIZE; i++)
             free(g->sig_cache[i].bc_copy);
