@@ -3588,7 +3588,53 @@ static uint8_t *qjs_lre_compile_cached(int *plen, char *error_msg, int error_msg
                                        const char *buf, size_t buf_len, int re_flags,
                                        JSContext *ctx)
 {
-#if !defined(__wasi__) && defined(CONFIG_ATOMICS)
+#if defined(__wasi__) && !defined(_REENTRANT)
+    if (likely(buf_len <= 512 && ctx->rt->fast_pool_ok && !ctx->rt->malloc_state.malloc_limit)) {
+        typedef struct {
+            uint64_t hash;
+            int re_flags;
+            uint16_t pat_len;
+            uint16_t bc_len;
+            uint8_t valid;
+            char pat[512];
+            uint8_t bc[1024];
+        } QjsReCompileSlot;
+        static QjsReCompileSlot cache[16];
+        uint64_t h = 14695981039346656037ULL ^ (uint64_t)(uint32_t)re_flags;
+        for (size_t i = 0; i < buf_len; i++) {
+            h ^= (uint8_t)buf[i];
+            h *= 1099511628211ULL;
+        }
+        QjsReCompileSlot *slot = &cache[h & 15u];
+        if (likely(slot->valid && slot->hash == h && slot->re_flags == re_flags &&
+                   slot->pat_len == (uint16_t)buf_len &&
+                   (buf_len == 0 || memcmp(slot->pat, buf, buf_len) == 0))) {
+            uint16_t copy_len = slot->bc_len;
+            uint8_t *copy = (uint8_t *)js_malloc(ctx, copy_len);
+            if (unlikely(!copy)) {
+                if (error_msg_size > 0) {
+                    snprintf(error_msg, (size_t)error_msg_size, "out of memory");
+                }
+                return NULL;
+            }
+            memcpy(copy, slot->bc, copy_len);
+            *plen = (int)copy_len;
+            return copy;
+        }
+        uint8_t *bc = lre_compile(plen, error_msg, error_msg_size, buf, buf_len, re_flags, ctx);
+        if (likely(bc != NULL && *plen > 0 && *plen <= 1024)) {
+            slot->hash = h;
+            slot->re_flags = re_flags;
+            slot->pat_len = (uint16_t)buf_len;
+            slot->bc_len = (uint16_t)*plen;
+            if (buf_len > 0)
+                memcpy(slot->pat, buf, buf_len);
+            memcpy(slot->bc, bc, (size_t)*plen);
+            slot->valid = 1;
+        }
+        return bc;
+    }
+#elif !defined(__wasi__) && defined(CONFIG_ATOMICS)
     if (likely(buf_len <= 512 && ctx->rt->fast_pool_ok && !ctx->rt->malloc_state.malloc_limit)) {
         typedef struct {
             _Atomic uint32_t lock;

@@ -218,6 +218,26 @@ jobs:
             ctest --test-dir build/arm64-instrumented --no-tests=error --output-on-failure -R "^interpreter-${name}$"
           done
 
+      - name: Verify Python-free pregen bundle on LINUX_AARCH64
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B vm/tools/common/export-pregen.py \
+            --source vm \
+            --build build/arm64-native \
+            --output out/pregen-linux-aarch64
+          CC=gcc-13 CXX=g++-13 cmake -S vm -B build/arm64-pregen -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DQJS_FRAME_BACKEND=LINUX_AARCH64 \
+            -DQJS_USE_PREGEN_ASM=ON \
+            -DQJS_PREGEN_DIR="$PWD/out/pregen-linux-aarch64" \
+            -DQJS_PROPERTY_IC=ON \
+            -DQJS_FRAME_BUILD_TESTS=ON
+          cmake --build build/arm64-pregen --parallel 4 \
+            --target tjit-test-unit tjit-test-aarch64-emitter-wx tjit-test-jit-gcstress tjit-test-fuzz-diff
+          ctest --test-dir build/arm64-pregen --no-tests=error --output-on-failure --parallel 4 \
+            -R '^(tjit-unit-t16|tjit-unit-t1|tjit-aarch64-emitter-wx|tjit-t1-jit-gcstress|tjit-fuzz-diff)$'
+
       - name: Build, CTest & verify PORTABLE + ABI checks
         shell: bash
         run: |
@@ -989,7 +1009,7 @@ jobs:
             --pregen out/pregen-macos-x86_64
 
   android-ndk:
-    name: Android NDK (ANDROID_ARM64 + Multi-ABI PORTABLE)
+    name: Android NDK (ANDROID_ARM64 + ANDROID_X86_64 + 32-bit PORTABLE)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -1025,7 +1045,7 @@ jobs:
             --verify-qemu \
             --jobs 4
 
-      - name: Verify API 21 emutls (ANDROID_ARM64) & BUILD_SHARED_LIBS=ON fallback
+      - name: Verify API 21 emutls (ANDROID_ARM64 + ANDROID_X86_64) & BUILD_SHARED_LIBS=ON fallback
         shell: bash
         run: |
           set -euo pipefail
@@ -1034,7 +1054,7 @@ jobs:
             --ndk "${NDK_DIR}" \
             --build build/android-api21-off \
             --out out/sdk-android-api21-off \
-            --abis arm64-v8a \
+            --abis arm64-v8a,x86_64 \
             --api 21 \
             --debugger OFF \
             --verify-consumer \
@@ -1327,6 +1347,8 @@ jobs:
           ctest --test-dir build/wasi-portable-wjit/vm --no-tests=error --output-on-failure \
             -R '^(interpreter-wasm-jit-l1|wjit-l1-fuzz-diff|wjit-l1-jit-gcstress|interpreter-turbo-api)$'
           if command -v node >/dev/null 2>&1; then
+            ctest --test-dir build/wasi-portable-wjit/vm --no-tests=error --output-on-failure \
+              -R '^(wjit-l2-fuzz-diff|wjit-l2-jit-gcstress)$'
             node --no-warnings vm/tests/wasm/test_wasi_jit_host.mjs \
               build/wasi-tests/vm/interpreter-test-wasm_jit build/wasi-tests/vm/qjs
             node --no-warnings vm/tests/wasm/test_wasi_jit_host.mjs \

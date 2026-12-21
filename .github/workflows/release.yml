@@ -536,7 +536,7 @@ jobs:
             --out "dist/${SDK_NAME}" \
             --abis arm64-v8a,armeabi-v7a,x86_64,x86 \
             --api 29 \
-            --debugger OFF \
+            --debugger ON \
             --build-cli \
             --export-pregen \
             --verify-pregen \

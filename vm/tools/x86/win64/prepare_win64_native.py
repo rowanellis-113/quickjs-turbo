@@ -520,16 +520,12 @@ def _prepare_win64_json(source, output_dir):
     paths_mod = _load_module("qjs_common_paths", source / "tools/common/paths.py")
     json_mod = _load_module("qjs_linux_json", source / "tools/x86/linux/json_workers.py")
     text = paths_mod.source_text(source, "linux-json.inc")
-    jp_inc = '#include "src/common/json/json_parser.inc"'
-    if text.count(jp_inc) != 1:
-        raise ValueError("Review Win64 JSON parser include boundary")
-    jp_text = paths_mod.source_text(source, "json_parser.inc")
     jp_guard = (
         "    if ((mode & JSON_NO_DIRECT) || (argc > 1 && JS_IsFunction(ctx, argv[1])))\n"
         "        return js_json_parse(ctx, this_val, argc, argv);"
     )
-    jp_text = replace_once(
-        jp_text,
+    text = replace_once(
+        text,
         jp_guard,
         jp_guard
         + "\n#ifdef QJS_BASELINE_JIT\n"
@@ -542,7 +538,6 @@ def _prepare_win64_json(source, output_dir):
         + "#endif",
         "Win64 JSON.parse TJIT SWAR fast path",
     )
-    text = text.replace(jp_inc, jp_text, 1)
     text = text.replace('#include "qjs-json-simd.h"', "#include <emmintrin.h>")
     text = text.replace("/* @QJS_MSC_INTRIN@ */", "#include <intrin.h>")
     text = text.replace(

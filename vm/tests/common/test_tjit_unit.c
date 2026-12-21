@@ -8037,7 +8037,7 @@ static int test_u78_macos_x86_audit_b9fd2aa0_parity(void)
     CHECK(run_u78_on_runtime(0, jit_out, sizeof(jit_out)) == 0, "u78 JIT run");
     CHECK(run_u78_on_runtime(1, ref_out, sizeof(ref_out)) == 0, "u78 Tier-0 reference run");
     CHECK(strcmp(jit_out, ref_out) == 0, "u78 JIT vs Tier-0 exact parity");
-    /* P0-1 & P1-4: 2 waves x 8 concurrent threads saturate & overflow the 4-slot macOS x86-64
+    /* P0-1 & P1-4: 2 waves x 8 concurrent threads saturate & overflow the 4-slot unified fast-TLS
      * %gs:0 unified TLS cache (slow-path fallback), then exit to trigger pthread_key destructor
      * (tsd = 2) and verify CAS slot reclamation across wave 2 while exercising RegExp, Array#slice,
      * Array iter, for..in, Date, and TJIT+RJIT caches concurrently. */

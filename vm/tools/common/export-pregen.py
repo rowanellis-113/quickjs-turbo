@@ -17,7 +17,7 @@ import shutil
 import sys
 
 INCLUDED_SUFFIXES = frozenset({".S", ".asm", ".c", ".h", ".inc", ".json"})
-EXCLUDED_NAMES = frozenset({"layout-probe.c", "compile.stdout", "compile.stderr"})
+EXCLUDED_NAMES = frozenset({"layout-probe.c", "compile.stdout", "compile.stderr", "COMMANDS.json"})
 
 
 def sha256_file(path: Path) -> str:
@@ -196,7 +196,7 @@ def export_bundle(source_root: Path, build_dir: Path, out_root: Path) -> Path:
     for src in sorted(generated_dir.rglob("*")):
         if not src.is_file():
             continue
-        if src.name in EXCLUDED_NAMES:
+        if src.name in EXCLUDED_NAMES or src.name.endswith("-probe.c"):
             continue
         if src.suffix not in INCLUDED_SUFFIXES:
             continue
