@@ -151,6 +151,7 @@ static void rjit_tls_dtor(void *ptr)
         RJitTLSState *tls = rjit_tls_ptr();
         if (tls->inst == g) {
             tls->inst = NULL;
+            tls->tls_inst_id = 0ULL;
 #if defined(_WIN32)
             /* FLS callbacks fire on fiber exit; keep OS-thread RJIT usable for peer fibers. */
             tls->state = 0;
@@ -7345,6 +7346,8 @@ uint64_t lre_rjit_bc_free_gen(void)
 uint64_t lre_rjit_tls_id(void)
 {
     RJitTLSState *tls = rjit_tls_ptr();
+    if (unlikely(tls->state < 0))
+        return 0ULL;
     uint64_t id = tls->tls_inst_id;
     if (unlikely(id == 0ULL)) {
         id = __atomic_fetch_add(&rjit_next_tls_id, 1ULL, __ATOMIC_RELAXED);
