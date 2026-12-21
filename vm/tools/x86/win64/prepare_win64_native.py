@@ -322,6 +322,36 @@ def _prepare_win64_admission(source, output_dir, layout):
         "    if (FRAME_STATE(ctx->rt) == 1 && (flags == 0 || flags == JS_CALL_FLAG_COPY_ARGV)",
         "Win64 entry lazy materialization",
     )
+    if "JSRuntime.tjit_rt" in layout["offsets"]:
+        loop = replace_once(
+            loop,
+            "    return FRAME_SUPPORTED(b) ? b : NULL;",
+            "    if (FRAME_SUPPORTED(b) && unlikely(b->realm->rt->tjit_rt != NULL) && tjit_linux_should_tier_up(b))\n"
+            "        return NULL;\n"
+            "    return FRAME_SUPPORTED(b) ? b : NULL;",
+            "Win64 TJIT target tier-up handoff",
+        )
+        loop = replace_once(
+            loop,
+            "              FRAME_SUPPORTED(JS_VALUE_GET_OBJ(callee)->u.func.function_bytecode)))) {",
+            "              FRAME_SUPPORTED(JS_VALUE_GET_OBJ(callee)->u.func.function_bytecode) &&\n"
+            "              !(unlikely(rt->tjit_rt != NULL) && tjit_linux_should_tier_up(JS_VALUE_GET_OBJ(callee)->u.func.function_bytecode))))) {",
+            "Win64 TJIT callee tier-up handoff",
+        )
+        loop = replace_once(
+            loop,
+            "        if (object->class_id != JS_CLASS_BYTECODE_FUNCTION) {",
+            "        if (object->class_id == JS_CLASS_BYTECODE_FUNCTION) {\n"
+            "            JSFunctionBytecode *_tb = object->u.func.function_bytecode;\n"
+            "            if (_tb->func_kind == JS_FUNC_NORMAL && _tb->byte_code_buf != NULL &&\n"
+            "                (FRAME_KIND(_tb) == 128 || (unlikely(ctx->rt->tjit_rt != NULL) && tjit_linux_should_tier_up(_tb)))) {\n"
+            "                JSValue _tjr;\n"
+            "                if (likely(tjit_linux_try_call_direct(ctx, func, this_value, JS_UNDEFINED, argc, argv, 0, &_tjr)))\n"
+            "                    return _tjr;\n"
+            "            }\n"
+            "        } else {",
+            "Win64 TJIT direct call in loop",
+        )
     (output_dir / "quickjs-win64-loop.h").write_text(loop, encoding="utf-8", newline="\n")
 
     extra_cases = """        case OP_regexp:
@@ -3666,6 +3696,20 @@ static JSValue JS_CallInternal(JSContext *ctx, JSValueConst func_obj,
                                JSValueConst this_obj, JSValueConst new_target,
                                int argc, JSValueConst *argv, int flags)
 {
+#ifdef QJS_BASELINE_JIT
+    if (!(flags & ~(JS_CALL_FLAG_COPY_ARGV | JS_CALL_FLAG_CONSTRUCTOR)) &&
+        JS_VALUE_GET_TAG(func_obj) == JS_TAG_OBJECT &&
+        JS_VALUE_GET_OBJ(func_obj)->class_id == JS_CLASS_BYTECODE_FUNCTION &&
+        JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->func_kind == JS_FUNC_NORMAL &&
+        JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->byte_code_buf != NULL &&
+        (FRAME_KIND(JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode) == 128 ||
+         (unlikely(ctx->rt->tjit_rt != NULL) && tjit_linux_should_tier_up(JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode)))) {
+        JSValue _tjr;
+        if (likely(tjit_linux_try_call_direct(ctx, func_obj, this_obj, new_target, argc, argv, flags, &_tjr)))
+            return _tjr;
+        return JS_LegacyCallInternal(ctx, func_obj, this_obj, new_target, argc, argv, flags);
+    }
+#endif
     if ((flags & ~JS_CALL_FLAG_COPY_ARGV) || FRAME_STATE(ctx->rt) == 2 ||
         JS_VALUE_GET_TAG(func_obj) != JS_TAG_OBJECT ||
         JS_VALUE_GET_OBJ(func_obj)->class_id != JS_CLASS_BYTECODE_FUNCTION ||
@@ -3683,6 +3727,13 @@ static JSValue JS_CallInternal(JSContext *ctx, JSValueConst func_obj,
     if (FRAME_INTERNAL_STATE(ctx->rt) != 1 ||
         FRAME_KIND(JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode) == 2)
         return JS_LegacyCallInternal(ctx, func_obj, this_obj, new_target, argc, argv, flags);
+#ifdef QJS_BASELINE_JIT
+    if (unlikely(ctx->rt->tjit_rt != NULL)) {
+        JSFunctionBytecode *_hb = JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode;
+        if (!_hb->tjit_code && _hb->tjit_hotness != UINT32_MAX && tjit_is_enabled_rt(ctx->rt))
+            _hb->tjit_hotness++;
+    }
+#endif
     return JS_FrameCallEntryDispatch(ctx, func_obj, this_obj, new_target, argc, argv, flags);
 }
 
@@ -3691,14 +3742,32 @@ JSValue JS_Call(JSContext *ctx, JSValueConst func_obj, JSValueConst this_obj,
 {
     if (FRAME_STATE(ctx->rt) == 2 || JS_VALUE_GET_TAG(func_obj) != JS_TAG_OBJECT ||
         JS_VALUE_GET_OBJ(func_obj)->class_id != JS_CLASS_BYTECODE_FUNCTION ||
-        JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->func_kind != JS_FUNC_NORMAL ||
-        FRAME_KIND(JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode) == 2)
+        JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->func_kind != JS_FUNC_NORMAL)
+        return JS_LegacyCall(ctx, func_obj, this_obj, argc, argv);
+#ifdef QJS_BASELINE_JIT
+    if (JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->byte_code_buf != NULL &&
+        (FRAME_KIND(JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode) == 128 ||
+         (unlikely(ctx->rt->tjit_rt != NULL) && tjit_linux_should_tier_up(JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode)))) {
+        JSValue _tjr;
+        if (likely(tjit_linux_try_call_direct(ctx, func_obj, this_obj, JS_UNDEFINED, argc, argv, JS_CALL_FLAG_COPY_ARGV, &_tjr)))
+            return _tjr;
+        return JS_LegacyCall(ctx, func_obj, this_obj, argc, argv);
+    }
+#endif
+    if (FRAME_KIND(JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode) == 2)
         return JS_LegacyCall(ctx, func_obj, this_obj, argc, argv);
 #ifdef FRAME_ROOT_SL_BIT
     if (!ctx->rt->current_stack_frame &&
         (FRAME_ROOT_SL_BYTE(JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode) &
          FRAME_ROOT_SL_BIT))
         return JS_LegacyCall(ctx, func_obj, this_obj, argc, argv);
+#endif
+#ifdef QJS_BASELINE_JIT
+    if (unlikely(ctx->rt->tjit_rt != NULL)) {
+        JSFunctionBytecode *_hb = JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode;
+        if (!_hb->tjit_code && _hb->tjit_hotness != UINT32_MAX && tjit_is_enabled_rt(ctx->rt))
+            _hb->tjit_hotness++;
+    }
 #endif
     return JS_FrameCallEntryDispatch(ctx, func_obj, this_obj, JS_UNDEFINED, argc,
                                      argv, JS_CALL_FLAG_COPY_ARGV);
@@ -4333,6 +4402,58 @@ def main():
     )
 
     slow_text = slow_path.read_text(encoding="utf-8")
+    if "JSRuntime.tjit_rt" in layout["offsets"]:
+        osr_disp_old = (
+            "dispatch:\n"
+            "#ifdef QJS_DEBUGGER\n"
+            "    if (unlikely(dbg_saved_sf != NULL && sf == dbg_saved_sf && sf->cur_pc == dbg_set_pc))\n"
+            "        sf->cur_pc=dbg_saved_pc;\n"
+            "#endif\n"
+            "    goto slow_step_done;\n"
+            "execute_opcode:\n"
+        )
+        osr_disp_new = (
+            "    if (unlikely(rt->tjit_rt != NULL) && !b->tjit_code && b->tjit_hotness != UINT32_MAX && tjit_is_enabled_rt(rt))\n"
+            "        b->tjit_hotness++;\n"
+            "    opcode = -1;\n"
+            "dispatch:\n"
+            "#ifdef QJS_DEBUGGER\n"
+            "    if (unlikely(dbg_saved_sf != NULL && sf == dbg_saved_sf && sf->cur_pc == dbg_set_pc))\n"
+            "        sf->cur_pc=dbg_saved_pc;\n"
+            "#endif\n"
+            "    if (unlikely(rt->tjit_rt != NULL) && unlikely(opcode == OP_goto || opcode == OP_goto8 || opcode == OP_goto16 || opcode == OP_if_true || opcode == OP_if_true8 || opcode == OP_if_false || opcode == OP_if_false8) && sp == stack_buf && FRAME_ROOT(frame) != 3 && b->func_kind == JS_FUNC_NORMAL\n"
+            "#ifdef QJS_DEBUGGER\n"
+            "        && likely(dbg_saved_sf == NULL)\n"
+            "#endif\n"
+            "    ) {\n"
+            "        int _osr_rc = tjit_try_osr(ctx, b, sf, var_buf, arg_buf, stack_buf, &sp, &pc,\n"
+            "            JS_VALUE_GET_OBJ(sf->cur_func)->u.func.var_refs, this_obj, sf->cur_func,\n"
+            "            JS_UNDEFINED, sf->arg_count, (JSValueConst *)arg_buf, &ret_val);\n"
+            "        if (_osr_rc == 1) goto return_frame;\n"
+            "        if (_osr_rc == 2) goto exception;\n"
+            "    }\n"
+            "    goto slow_step_done;\n"
+            "execute_opcode:\n"
+        )
+        slow_text = replace_once(
+            slow_text,
+            "incoming_copy, opcode, i,",
+            "incoming_copy, opcode = -1, i,",
+            "Win64 TJIT OSR opcode init",
+        )
+        slow_text = replace_once(
+            slow_text,
+            "              FRAME_SUPPORTED(JS_VALUE_GET_OBJ(callee)->u.func.function_bytecode)))) {",
+            "              FRAME_SUPPORTED(JS_VALUE_GET_OBJ(callee)->u.func.function_bytecode) &&\n"
+            "              !(unlikely(rt->tjit_rt != NULL) && tjit_linux_should_tier_up(JS_VALUE_GET_OBJ(callee)->u.func.function_bytecode))))) {",
+            "Win64 slow-step TJIT callee tier-up handoff",
+        )
+        slow_text = replace_once(
+            slow_text,
+            osr_disp_old,
+            osr_disp_new,
+            "Win64 TJIT OSR backedge dispatch",
+        )
     slow_text = replace_once(
         slow_text,
         '#include "src/common/call/quickjs-interpreter-dispatch.inc"',
@@ -4455,6 +4576,89 @@ def main():
 
     masm_text = "\n".join(masm_lines) + "\n"
     gas_text = "\n".join(gas_lines) + "\n"
+    if "JSRuntime.tjit_rt" in layout["offsets"]:
+        offs = layout["offsets"]
+        off_fk = offs["JSFunctionBytecode.byte_code_buf"] - 1
+        off_ac = offs["JSFunctionBytecode.arg_count"]
+        tjit_call_anchor = (
+            f"test BYTE PTR [r9+{off_fk}], 4\njnz interp_slow\nmovzx eax, WORD PTR [r9+{off_ac}]\n"
+        )
+        tjit_call_inject = (
+            f"test BYTE PTR [r9+{off_fk}], 4\n"
+            "jnz interp_slow\n"
+            "mov r10, QWORD PTR [rbx+56]\n"
+            f"mov r10, QWORD PTR [r10+{offs['JSRuntime.tjit_rt']}]\n"
+            "test r10, r10\n"
+            "jz interp_call_tjit_done\n"
+            f"cmp QWORD PTR [r9+{offs['JSFunctionBytecode.tjit_code']}], 0\n"
+            "jne interp_slow\n"
+            f"mov eax, DWORD PTR [r9+{offs['JSFunctionBytecode.tjit_hotness']}]\n"
+            "cmp eax, -1\n"
+            "je interp_call_tjit_done\n"
+            "inc eax\n"
+            f"cmp eax, DWORD PTR [r10+{offs['TJitRuntime.threshold']}]\n"
+            "jae interp_slow\n"
+            f"mov DWORD PTR [r9+{offs['JSFunctionBytecode.tjit_hotness']}], eax\n"
+            "interp_call_tjit_done:\n"
+            f"movzx eax, WORD PTR [r9+{off_ac}]\n"
+        )
+        masm_text = replace_once(
+            masm_text, tjit_call_anchor, tjit_call_inject, "Win64 MASM TJIT call hotness guard"
+        )
+        gas_text = replace_once(
+            gas_text, tjit_call_anchor, tjit_call_inject, "Win64 GAS TJIT call hotness guard"
+        )
+        off_ca = offs["JSFunctionBytecode.byte_code_buf"] - 3
+        meta_masm_anchor = f"interp_meta_ready::\nmovzx eax, BYTE PTR [r9+{off_ca}]\n"
+        meta_gas_anchor = f"interp_meta_ready:\nmovzx eax, BYTE PTR [r9+{off_ca}]\n"
+        meta_masm_inject = (
+            "interp_meta_ready::\n"
+            "mov r10, QWORD PTR [rbx+56]\n"
+            f"mov r10, QWORD PTR [r10+{offs['JSRuntime.tjit_rt']}]\n"
+            "test r10, r10\n"
+            "jz interp_meta_tjit_done\n"
+            f"cmp QWORD PTR [r9+{offs['JSFunctionBytecode.tjit_code']}], 0\n"
+            "jne NEAR PTR interp_slow\n"
+            f"mov eax, DWORD PTR [r9+{offs['JSFunctionBytecode.tjit_hotness']}]\n"
+            "cmp eax, -1\n"
+            "je interp_meta_tjit_done\n"
+            "inc eax\n"
+            f"cmp eax, DWORD PTR [r10+{offs['TJitRuntime.threshold']}]\n"
+            "jae NEAR PTR interp_slow\n"
+            f"mov DWORD PTR [r9+{offs['JSFunctionBytecode.tjit_hotness']}], eax\n"
+            "interp_meta_tjit_done:\n"
+            f"movzx eax, BYTE PTR [r9+{off_ca}]\n"
+        )
+        meta_gas_inject = (
+            "interp_meta_ready:\n"
+            "mov r10, QWORD PTR [rbx+56]\n"
+            f"mov r10, QWORD PTR [r10+{offs['JSRuntime.tjit_rt']}]\n"
+            "test r10, r10\n"
+            "jz interp_meta_tjit_done\n"
+            f"cmp QWORD PTR [r9+{offs['JSFunctionBytecode.tjit_code']}], 0\n"
+            "jne interp_slow\n"
+            f"mov eax, DWORD PTR [r9+{offs['JSFunctionBytecode.tjit_hotness']}]\n"
+            "cmp eax, -1\n"
+            "je interp_meta_tjit_done\n"
+            "inc eax\n"
+            f"cmp eax, DWORD PTR [r10+{offs['TJitRuntime.threshold']}]\n"
+            "jae interp_slow\n"
+            f"mov DWORD PTR [r9+{offs['JSFunctionBytecode.tjit_hotness']}], eax\n"
+            "interp_meta_tjit_done:\n"
+            f"movzx eax, BYTE PTR [r9+{off_ca}]\n"
+        )
+        masm_text = replace_once(
+            masm_text,
+            meta_masm_anchor,
+            meta_masm_inject,
+            "Win64 MASM TJIT meta call hotness guard",
+        )
+        gas_text = replace_once(
+            gas_text,
+            meta_gas_anchor,
+            meta_gas_inject,
+            "Win64 GAS TJIT meta call hotness guard",
+        )
     _verify_win64_abi(masm_text, "quickjs-win64-vm.asm")
     _verify_win64_abi(gas_text, "quickjs-win64-vm.S")
 

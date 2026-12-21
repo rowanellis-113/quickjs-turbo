@@ -9,7 +9,9 @@
 #define QUICKJS_TURBO_TJIT_INTERNAL_H
 
 #include "src/common/jit/tjit_arena.h"
+#if !defined(_WIN32)
 #include <unistd.h>
+#endif
 #if (defined(__linux__) || defined(__ANDROID__) || defined(__unix__) || defined(__APPLE__)) &&     \
     !defined(TJIT_HAVE_POSIX_ENVIRON)
 extern char **environ;
@@ -274,10 +276,24 @@ typedef struct TJitState {
 _Static_assert(sizeof(TJitState) == 160, "TJitState must stay 160B for stub frames");
 
 typedef void (*TJitEntryFn)(TJitState *st);
+#if defined(_WIN32) && defined(__x86_64__)
+typedef void (*TJitAbiEnterTrampFn)(const uint8_t *code, TJitState *st);
+static uint8_t *tjit_ensure_abi_enter_tramp(TJitRuntime *jrt);
+static TJIT_NO_SAN_FUNC inline void tjit_invoke_entry(const uint8_t *code, TJitState *st)
+{
+    TJitRuntime *jrt = (st && st->ctx && st->ctx->rt) ? st->ctx->rt->tjit_rt : NULL;
+    uint8_t *tramp =
+        jrt ? (jrt->abi_enter_tramp ? jrt->abi_enter_tramp : tjit_ensure_abi_enter_tramp(jrt))
+            : NULL;
+    if (likely(tramp != NULL))
+        ((TJitAbiEnterTrampFn)(uintptr_t)tramp)(code, st);
+}
+#else
 static TJIT_NO_SAN_FUNC inline void tjit_invoke_entry(const uint8_t *code, TJitState *st)
 {
     ((TJitEntryFn)(uintptr_t)code)(st);
 }
+#endif
 
 static inline void tjit_invoke_entry_caller(TJitRuntime *jrt, const uint8_t *code, TJitState *st,
                                             JSContext *caller_ctx)
@@ -455,21 +471,45 @@ static __maybe_unused int tjit_fast_array_slice(JSContext *ctx, JSValueConst thi
                                                 JSValue *call_argv, JSValue *pret);
 static __maybe_unused int tjit_fast_array_sort(JSContext *ctx, JSObject *fn, JSValueConst tval,
                                                int argc, JSValue *call_argv, JSValue *pret);
+#if defined(_WIN32)
+JSValue JS_FrameLocaleCompare(JSContext *, JSValueConst, int, JSValueConst *);
+JSValue JS_FrameJSONParse(JSContext *, JSValueConst, int, JSValueConst *);
+JSValue JS_FrameJSONStringify(JSContext *, JSValueConst, int, JSValueConst *);
+JSValue JS_RegExpOwnedReplace(JSContext *, JSValueConst, int, JSValueConst *);
+JSValue JS_RegExpOwnedFlags(JSContext *, JSValueConst);
+static JSValue js_array_pop(JSContext *, JSValueConst, int, JSValueConst *, int);
+static JSValue js_array_every(JSContext *, JSValueConst, int, JSValueConst *, int);
+static JSValue js_array_reduce(JSContext *, JSValueConst, int, JSValueConst *, int);
+static JSValue js_array_sort(JSContext *, JSValueConst, int, JSValueConst *);
+static JSValue js_regexp_Symbol_match(JSContext *, JSValueConst, int, JSValueConst *);
+static JSValue js_regexp_Symbol_matchAll(JSContext *, JSValueConst, int, JSValueConst *);
+static JSValue js_regexp_Symbol_split(JSContext *, JSValueConst, int, JSValueConst *);
+static JSValue js_async_generator_next(JSContext *, JSValueConst, int, JSValueConst *, int);
+
+#define TJIT_CFUNC_ARRAY_POP js_array_pop
+#define TJIT_CFUNC_ARRAY_EVERY js_array_every
+#define TJIT_CFUNC_ARRAY_REDUCE js_array_reduce
+#define TJIT_CFUNC_LOCALE_COMPARE JS_FrameLocaleCompare
+#define TJIT_CFUNC_REGEXP_MATCH js_regexp_Symbol_match
+#define TJIT_CFUNC_REGEXP_MATCHALL js_regexp_Symbol_matchAll
+#define TJIT_CFUNC_REGEXP_REPLACE JS_RegExpOwnedReplace
+#define TJIT_CFUNC_REGEXP_SPLIT js_regexp_Symbol_split
+#define TJIT_CFUNC_REGEXP_GET_FLAGS JS_RegExpOwnedFlags
+#define TJIT_CFUNC_ASYNC_GEN_NEXT js_async_generator_next
+#define TJIT_CFUNC_JSON_PARSE JS_FrameJSONParse
+#define TJIT_CFUNC_JSON_STRINGIFY JS_FrameJSONStringify
+#define TJIT_CFUNC_ARRAY_SORT js_array_sort
+#else
 JSValue JS_FrameCallbackWriteArrayEvery(JSContext *, JSValueConst, int, JSValueConst *, int);
 JSValue JS_FrameCallbackWriteArrayReduce(JSContext *, JSValueConst, int, JSValueConst *, int);
 JSValue JS_FrameLocaleCompare(JSContext *, JSValueConst, int, JSValueConst *);
 JSValue JS_FrameJSONParse(JSContext *, JSValueConst, int, JSValueConst *);
 JSValue JS_FrameJSONStringify(JSContext *, JSValueConst, int, JSValueConst *);
-__attribute__((visibility("hidden"))) JSValue JS_RegExpOwnedMatch(JSContext *, JSValueConst, int,
-                                                                  JSValueConst *);
-__attribute__((visibility("hidden"))) JSValue JS_RegExpOwnedMatchAll(JSContext *, JSValueConst, int,
-                                                                     JSValueConst *);
-__attribute__((visibility("hidden"))) JSValue JS_LinuxRegExpReplaceDispatch(JSContext *,
-                                                                            JSValueConst, int,
-                                                                            JSValueConst *);
-__attribute__((visibility("hidden"))) JSValue JS_LinuxRegExpSplitDispatch(JSContext *, JSValueConst,
-                                                                          int, JSValueConst *);
-__attribute__((visibility("hidden"))) JSValue JS_RegExpOwnedFlags(JSContext *, JSValueConst);
+TJIT_HIDDEN JSValue JS_RegExpOwnedMatch(JSContext *, JSValueConst, int, JSValueConst *);
+TJIT_HIDDEN JSValue JS_RegExpOwnedMatchAll(JSContext *, JSValueConst, int, JSValueConst *);
+TJIT_HIDDEN JSValue JS_LinuxRegExpReplaceDispatch(JSContext *, JSValueConst, int, JSValueConst *);
+TJIT_HIDDEN JSValue JS_LinuxRegExpSplitDispatch(JSContext *, JSValueConst, int, JSValueConst *);
+TJIT_HIDDEN JSValue JS_RegExpOwnedFlags(JSContext *, JSValueConst);
 static JSValue JS_GeneratorCapabilityNext(JSContext *, JSValueConst, int, JSValueConst *, int);
 
 #define TJIT_CFUNC_ARRAY_POP JS_FrameDenseArrayPop
@@ -485,6 +525,7 @@ static JSValue JS_GeneratorCapabilityNext(JSContext *, JSValueConst, int, JSValu
 #define TJIT_CFUNC_JSON_PARSE JS_FrameJSONParse
 #define TJIT_CFUNC_JSON_STRINGIFY JS_FrameJSONStringify
 #define TJIT_CFUNC_ARRAY_SORT JS_FrameCachedArraySort
+#endif
 
 static JSValue js_math_imul(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv);
 static JSValue js_math_clz32(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv);
@@ -802,9 +843,29 @@ static __maybe_unused void tjit_begin_compile_pic_deps(TJitRuntime *jrt, JSFunct
 static __maybe_unused void tjit_end_compile_pic_deps(TJitRuntime *jrt);
 static __maybe_unused void tjit_finalize_compile_pic_deps(TJitRuntime *jrt, TJitCode *jc);
 static __maybe_unused void tjit_record_compile_pic_dep(JSRuntime *rt, JSFunctionBytecode *dep_b);
+#ifdef ENABLE_DUMPS
+#define TJIT_NO_DUMP_FREE(rt_) (!check_dump_flag((rt_), JS_DUMP_FREE))
+#define TJIT_DUMP_FREE(rt_) (check_dump_flag((rt_), JS_DUMP_FREE))
+#else
+#define TJIT_NO_DUMP_FREE(rt_) (1)
+#define TJIT_DUMP_FREE(rt_) (0)
+#endif
+#ifdef QJS_HYBRID_INLINE_PROPERTIES
+#define TJIT_NOT_INLINE_PROP(p_) (!qjs_inline_property_current(p_))
+#else
+#define TJIT_NOT_INLINE_PROP(p_) (1)
+#endif
 #ifdef QJS_PROPERTY_IC
+#define TJIT_SHAPE_IS_PROTO_WEAK(sh_) (((sh_)->is_hashed & JS_IC_PROTO_WEAK) != 0)
+#else
+#define TJIT_SHAPE_IS_PROTO_WEAK(sh_) (0)
+#endif
+
+#ifdef QJS_PROPERTY_IC
+#if defined(__BYTE_ORDER__) && defined(__ORDER_LITTLE_ENDIAN__)
 _Static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__,
                "little-endian required for JSPropertyICSite.reserved2 upper-byte hints");
+#endif
 #define TJIT_IC_MRU_STREAK_OFF ((int32_t)offsetof(JSPropertyICSite, reserved2) + 5)
 #define TJIT_IC_HOMO_HINT_OFF ((int32_t)offsetof(JSPropertyICSite, reserved2) + 6)
 
@@ -1021,6 +1082,17 @@ static inline __maybe_unused uint64_t tjit_free_vals_fn_addr(TJitRuntime *jrt)
 {
     uint8_t *st = jrt ? tjit_ensure_free_vals_stub(jrt) : NULL;
     return st ? (uint64_t)(uintptr_t)st : (uint64_t)(uintptr_t)tjit_asm_free_vals;
+}
+static inline __maybe_unused void tjit_emit_call_free_vals(TJitBuf *c, TJitRuntime *jrt)
+{
+    uint8_t *st = jrt ? tjit_ensure_free_vals_stub(jrt) : NULL;
+    if (st) {
+        x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)st);
+        x_call_reg(c, X_RAX);
+    } else {
+        x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)tjit_asm_free_vals);
+        x_call_c_reg(c, X_RAX);
+    }
 }
 #endif
 static inline void tjit_dec_or_free_val(JSContext *ctx, JSValue v);

@@ -269,7 +269,7 @@ static int tc_try_emit_inline_bp_ctor(TJitCompiler *ptc, JSContext *ctx, const T
         tb_bind(c, bp_c_pop);
         x_mov_rr(c, X_RDI, X_R12);
         x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)tjit_fast_pop_bp_obj);
-        x_call_reg(c, X_RAX);
+        x_call_c_reg(c, X_RAX);
         x_test64_rr(c, X_RAX, X_RAX);
         x_jcc(c, X_CC_E, miss_lbl);
         x_mov_rr(c, X_R8, X_RAX);
@@ -278,7 +278,7 @@ static int tc_try_emit_inline_bp_ctor(TJitCompiler *ptc, JSContext *ctx, const T
     }
 #else
     x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)tjit_fast_pop_bp_obj);
-    x_call_reg(c, X_RAX);
+    x_call_c_reg(c, X_RAX);
     x_test64_rr(c, X_RAX, X_RAX);
     x_jcc(c, X_CC_E, miss_lbl);
     x_mov_rr(c, X_R8, X_RAX);
@@ -1529,7 +1529,7 @@ static int tc_emit_inlined_callee_way(TJitCompiler *ptc, JSContext *ctx, TJitRun
             x_mov_rr(c, X_RDI, X_R12);
             x_mov_ri32(c, X_RDX, bkt | 16);
             x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)tjit_fast_pop_bp_obj);
-            x_call_reg(c, X_RAX);
+            x_call_c_reg(c, X_RAX);
             x_test64_rr(c, X_RAX, X_RAX);
             x_jcc(c, X_CC_E, fallback_dcs_lbl);
             x_mov_rr(c, X_R8, X_RAX);
@@ -1539,7 +1539,7 @@ static int tc_emit_inlined_callee_way(TJitCompiler *ptc, JSContext *ctx, TJitRun
         x_mov_rr(c, X_RDI, X_R12);
         x_mov_ri32(c, X_RDX, bkt | 16);
         x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)tjit_fast_pop_bp_obj);
-        x_call_reg(c, X_RAX);
+        x_call_c_reg(c, X_RAX);
         x_test64_rr(c, X_RAX, X_RAX);
         x_jcc(c, X_CC_E, fallback_dcs_lbl);
         x_mov_rr(c, X_R8, X_RAX);
@@ -2653,7 +2653,7 @@ static int tc_emit_inlined_callee_way(TJitCompiler *ptc, JSContext *ctx, TJitRun
                         else
                             x_mov_ri32(c, X_RCX, cm_is_m);
                         x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)inl_cslot->c_handler);
-                        x_call_reg(c, X_RAX);
+                        x_call_c_reg(c, X_RAX);
                         x_test32_rr(c, X_RAX, X_RAX);
                         x_jcc(c, X_CC_S, cm_dcs_fb);
                         x_jcc(c, X_CC_G, ptc->exit_exception_lbl);

@@ -9,8 +9,15 @@
 #include <stdlib.h>
 #include <errno.h>
 #include <string.h>
+#if defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#else
 #include <sys/mman.h>
 #include <unistd.h>
+#endif
 #if defined(__APPLE__)
 #include <pthread.h>
 #include <libkern/OSCacheControl.h>
@@ -22,10 +29,161 @@
 #endif
 #endif
 
-#if defined(QJS_BASELINE_JIT) && (defined(__x86_64__) || defined(__aarch64__)) &&                  \
-    (defined(__linux__) || defined(__ANDROID__) || defined(__APPLE__))
+#if defined(QJS_BASELINE_JIT) &&                                                                   \
+    (defined(__x86_64__) || defined(_M_X64) || defined(__aarch64__)) &&                            \
+    (defined(__linux__) || defined(__ANDROID__) || defined(__APPLE__) || defined(_WIN32))
 #define QJS_TJIT_ARCH_OK 1
 #define QJS_RJIT_ARCH_OK 1
+#endif
+
+#if defined(_WIN32)
+#define TJIT_EXPORT
+#define TJIT_HIDDEN
+#else
+#define TJIT_EXPORT __attribute__((visibility("default")))
+#define TJIT_HIDDEN __attribute__((visibility("hidden")))
+#endif
+
+#if defined(_MSC_VER) && !defined(__clang__)
+#define TJIT_THREAD_LOCAL __declspec(thread)
+#define TJIT_ALIGNAS(n) __declspec(align(n))
+#ifndef __ATOMIC_RELAXED
+#define __ATOMIC_RELAXED 0
+#define __ATOMIC_ACQUIRE 2
+#define __ATOMIC_RELEASE 3
+#endif
+static inline int tjit_clz32(unsigned int x)
+{
+    unsigned long idx = 0;
+    return _BitScanReverse(&idx, (unsigned long)x) ? (int)(31u - idx) : 32;
+}
+static inline int tjit_ctz32(unsigned int x)
+{
+    unsigned long idx = 0;
+    return _BitScanForward(&idx, (unsigned long)x) ? (int)idx : 32;
+}
+static inline int tjit_ctz64(unsigned long long x)
+{
+    unsigned long idx = 0;
+    return _BitScanForward64(&idx, (unsigned __int64)x) ? (int)idx : 64;
+}
+static inline int tjit_popcnt32(unsigned int x)
+{
+    x = x - ((x >> 1) & 0x55555555u);
+    x = (x & 0x33333333u) + ((x >> 2) & 0x33333333u);
+    return (int)((((x + (x >> 4)) & 0x0F0F0F0Fu) * 0x01010101u) >> 24);
+}
+static inline int tjit_popcnt64(unsigned long long x)
+{
+    return tjit_popcnt32((unsigned int)x) + tjit_popcnt32((unsigned int)(x >> 32));
+}
+static inline uintptr_t tjit_cur_frame_addr(void)
+{
+    volatile uintptr_t local = 0;
+    return (uintptr_t)&local;
+}
+#ifndef __builtin_expect
+#define __builtin_expect(cond, val) (cond)
+#endif
+#ifndef __builtin_clz
+#define __builtin_clz(x) tjit_clz32((unsigned int)(x))
+#endif
+#ifndef __builtin_ctz
+#define __builtin_ctz(x) tjit_ctz32((unsigned int)(x))
+#endif
+#ifndef __builtin_ctzll
+#define __builtin_ctzll(x) tjit_ctz64((unsigned long long)(x))
+#endif
+#ifndef __builtin_popcount
+#define __builtin_popcount(x) tjit_popcnt32((unsigned int)(x))
+#endif
+#ifndef __builtin_popcountll
+#define __builtin_popcountll(x) tjit_popcnt64((unsigned long long)(x))
+#endif
+#ifndef __builtin_frame_address
+#define __builtin_frame_address(n) ((void *)tjit_cur_frame_addr())
+#endif
+static inline uint8_t tjit_aload_u8(const uint8_t *p)
+{
+    uint8_t v = *(const volatile uint8_t *)p;
+    _ReadWriteBarrier();
+    return v;
+}
+static inline int tjit_aload_i32(const int *p)
+{
+    int v = *(const volatile int *)p;
+    _ReadWriteBarrier();
+    return v;
+}
+static inline uint64_t tjit_aload_u64(const uint64_t *p)
+{
+    uint64_t v = *(const volatile uint64_t *)p;
+    _ReadWriteBarrier();
+    return v;
+}
+static inline const uint8_t *tjit_aload_cu8p(const uint8_t *const *p)
+{
+    const uint8_t *v = *(const uint8_t *const volatile *)p;
+    _ReadWriteBarrier();
+    return v;
+}
+static inline void tjit_astore_u8(uint8_t *p, uint8_t v)
+{
+    _ReadWriteBarrier();
+    *(volatile uint8_t *)p = v;
+}
+static inline void tjit_astore_i32(int *p, int v)
+{
+    _ReadWriteBarrier();
+    *(volatile int *)p = v;
+}
+static inline void tjit_astore_u64(uint64_t *p, uint64_t v)
+{
+    _ReadWriteBarrier();
+    *(volatile uint64_t *)p = v;
+}
+static inline void tjit_astore_cu8p(const uint8_t **p, const uint8_t *v)
+{
+    _ReadWriteBarrier();
+    *(const uint8_t *volatile *)p = v;
+}
+static inline uint64_t tjit_afadd_u64(uint64_t *p, uint64_t v)
+{
+    return (uint64_t)InterlockedExchangeAdd64((volatile LONG64 *)p, (LONG64)v);
+}
+static inline uint64_t tjit_aaddf_u64(uint64_t *p, uint64_t v)
+{
+    return (uint64_t)InterlockedExchangeAdd64((volatile LONG64 *)p, (LONG64)v) + v;
+}
+#ifndef __atomic_load_n
+#define __atomic_load_n(ptr, mo)                                                                   \
+    _Generic((ptr),                                                                                \
+        uint8_t *: tjit_aload_u8,                                                                  \
+        const uint8_t *: tjit_aload_u8,                                                            \
+        int *: tjit_aload_i32,                                                                     \
+        const int *: tjit_aload_i32,                                                               \
+        uint64_t *: tjit_aload_u64,                                                                \
+        const uint64_t *: tjit_aload_u64,                                                          \
+        const uint8_t **: tjit_aload_cu8p,                                                         \
+        const uint8_t *const *: tjit_aload_cu8p)(ptr)
+#endif
+#ifndef __atomic_store_n
+#define __atomic_store_n(ptr, val, mo)                                                             \
+    _Generic((ptr),                                                                                \
+        uint8_t *: tjit_astore_u8,                                                                 \
+        int *: tjit_astore_i32,                                                                    \
+        uint64_t *: tjit_astore_u64,                                                               \
+        const uint8_t **: tjit_astore_cu8p)((ptr), (val))
+#endif
+#ifndef __atomic_fetch_add
+#define __atomic_fetch_add(ptr, val, mo) tjit_afadd_u64((ptr), (uint64_t)(val))
+#endif
+#ifndef __atomic_add_fetch
+#define __atomic_add_fetch(ptr, val, mo) tjit_aaddf_u64((ptr), (uint64_t)(val))
+#endif
+#else
+#define TJIT_THREAD_LOCAL _Thread_local
+#define TJIT_ALIGNAS(n) _Alignas(n)
 #endif
 
 #if defined(__APPLE__) && defined(__aarch64__) && defined(MAP_JIT)
@@ -37,7 +195,7 @@ static inline int tjit_arena_wx_mode(void)
 #ifdef TJIT_DARWIN_MAP_JIT
     return 2; /* Darwin MAP_JIT + hardware APRR thread W^X */
 #else
-    return 1; /* Strict zero-RWX page-level mprotect W^X */
+    return 1; /* Strict zero-RWX page-level mprotect / VirtualProtect W^X */
 #endif
 }
 
@@ -47,6 +205,13 @@ static inline size_t tjit_os_page_size(void)
     static size_t s_tjit_page_sz = 0;
     size_t psz = __atomic_load_n(&s_tjit_page_sz, __ATOMIC_RELAXED);
     if (__builtin_expect(psz == 0, 0)) {
+#if defined(_WIN32)
+        SYSTEM_INFO si;
+        GetSystemInfo(&si);
+        psz = (si.dwPageSize > 4096u && (si.dwPageSize & (si.dwPageSize - 1u)) == 0u)
+                  ? (size_t)si.dwPageSize
+                  : (size_t)4096u;
+#else
         long sc = sysconf(_SC_PAGESIZE);
         psz = (sc > 4096 && ((unsigned long)sc & ((unsigned long)sc - 1ul)) == 0ul) ? (size_t)sc
                                                                                     : (size_t)4096u;
@@ -59,6 +224,7 @@ static inline size_t tjit_os_page_size(void)
                 psz = 16384u;
             }
         }
+#endif
 #endif
         __atomic_store_n(&s_tjit_page_sz, psz, __ATOMIC_RELAXED);
     }
@@ -533,6 +699,7 @@ typedef struct TJitRuntime {
     } ctor_bc_cache[16];
     uint64_t rjit_owner_tls_id;
     uint8_t rjit_migrated;
+    uint8_t *abi_enter_tramp;
 } TJitRuntime;
 #define TJIT_SHAPE_POOL_MAX 512u
 
@@ -568,6 +735,95 @@ typedef struct TJitClosSiteChunk {
     TJitClosSite sites[TJIT_CLOS_SITE_CHUNK_CAP];
 } TJitClosSiteChunk;
 
+static inline int tjit_wx_begin_write(TJitChunk *ch, size_t page_lo, size_t page_hi)
+{
+#ifdef TJIT_DARWIN_MAP_JIT
+    (void)ch;
+    (void)page_lo;
+    (void)page_hi;
+    pthread_jit_write_protect_np(0);
+    return 0;
+#elif defined(_WIN32)
+    DWORD old_prot = 0;
+    if (page_lo < ch->rx_end) {
+        size_t exist_hi = (page_hi < ch->rx_end) ? page_hi : ch->rx_end;
+        if (!VirtualProtect(ch->base + page_lo, exist_hi - page_lo, PAGE_READWRITE, &old_prot))
+            return -1;
+    }
+    size_t new_lo = (page_lo < ch->rx_end) ? ch->rx_end : page_lo;
+    if (page_hi > new_lo) {
+        if (!VirtualAlloc(ch->base + new_lo, page_hi - new_lo, MEM_COMMIT, PAGE_READWRITE)) {
+            if (page_lo < ch->rx_end) {
+                size_t exist_hi = (page_hi < ch->rx_end) ? page_hi : ch->rx_end;
+                (void)VirtualProtect(ch->base + page_lo, exist_hi - page_lo, PAGE_EXECUTE_READ,
+                                     &old_prot);
+            }
+            return -1;
+        }
+    }
+    return 0;
+#else
+    return mprotect(ch->base + page_lo, page_hi - page_lo, PROT_READ | PROT_WRITE) == 0 ? 0 : -1;
+#endif
+}
+
+static inline void tjit_wx_rollback(TJitChunk *ch, size_t page_lo, size_t page_hi)
+{
+#ifdef TJIT_DARWIN_MAP_JIT
+    (void)ch;
+    (void)page_lo;
+    (void)page_hi;
+    pthread_jit_write_protect_np(1);
+#elif defined(_WIN32)
+    DWORD old_prot = 0;
+    if (page_lo < ch->rx_end) {
+        size_t exist_hi = (page_hi < ch->rx_end) ? page_hi : ch->rx_end;
+        (void)VirtualProtect(ch->base + page_lo, exist_hi - page_lo, PAGE_EXECUTE_READ, &old_prot);
+    }
+    size_t new_lo = (page_lo < ch->rx_end) ? ch->rx_end : page_lo;
+    if (page_hi > new_lo)
+        (void)VirtualFree(ch->base + new_lo, page_hi - new_lo, MEM_DECOMMIT);
+#else
+    if (page_lo < ch->rx_end)
+        (void)mprotect(ch->base + page_lo, ch->rx_end - page_lo, PROT_READ | PROT_EXEC);
+    size_t new_lo = (page_lo < ch->rx_end) ? ch->rx_end : page_lo;
+    if (page_hi > new_lo)
+        (void)mprotect(ch->base + new_lo, page_hi - new_lo, PROT_NONE);
+#endif
+}
+
+static inline int tjit_wx_end_write_rx(TJitRuntime *jrt, TJitChunk *ch, size_t page_lo,
+                                       size_t page_hi)
+{
+#ifdef TJIT_DARWIN_MAP_JIT
+    (void)jrt;
+    (void)ch;
+    (void)page_lo;
+    (void)page_hi;
+    pthread_jit_write_protect_np(1);
+    return 0;
+#elif defined(_WIN32)
+    DWORD old_prot = 0;
+    if (!VirtualProtect(ch->base + page_lo, page_hi - page_lo, PAGE_EXECUTE_READ, &old_prot)) {
+        DWORD err = GetLastError();
+        tjit_wx_rollback(ch, page_lo, page_hi);
+        if (err == ERROR_ACCESS_DENIED && jrt)
+            jrt->enabled = 0; /* Graceful ACG / Code-Integrity fallback to native Tier-0 VM */
+        return -1;
+    }
+    return 0;
+#else
+    if (mprotect(ch->base + page_lo, page_hi - page_lo, PROT_READ | PROT_EXEC) != 0) {
+        int saved_errno = errno;
+        tjit_wx_rollback(ch, page_lo, page_hi);
+        if ((saved_errno == EACCES || saved_errno == EPERM) && jrt)
+            jrt->enabled = 0; /* Graceful SELinux execmem fallback to native Tier-0 VM */
+        return -1;
+    }
+    return 0;
+#endif
+}
+
 static TJitChunk *tjit_arena_new_chunk_ex(TJitRuntime *jrt, size_t min_bytes, int is_temp_t1)
 {
     size_t page_sz = tjit_os_page_size();
@@ -577,7 +833,32 @@ static TJitChunk *tjit_arena_new_chunk_ex(TJitRuntime *jrt, size_t min_bytes, in
         sz += unit;
     if (jrt->total_bytes + sz > jrt->max_bytes)
         return NULL;
-#ifdef TJIT_DARWIN_MAP_JIT
+#if defined(_WIN32)
+    if (!jrt->arena_res_base && jrt->chunks == NULL && jrt->tier1_chunks == NULL &&
+        jrt->max_bytes >= sz) {
+        size_t pmask = page_sz - 1u;
+        size_t rsz = (jrt->max_bytes + pmask) & ~pmask;
+        void *res = VirtualAlloc(NULL, rsz, MEM_RESERVE, PAGE_NOACCESS);
+        if (res != NULL) {
+            jrt->arena_res_base = (uint8_t *)res;
+            jrt->arena_res_size = rsz;
+            jrt->arena_res_used = 0;
+            jrt->arena_t1_top = rsz;
+        }
+    }
+    void *mem = NULL;
+    int is_sub = 0;
+    if (jrt->arena_res_base && jrt->arena_res_used + sz <= jrt->arena_t1_top) {
+        mem = is_temp_t1 ? (jrt->arena_res_base + (jrt->arena_t1_top - sz))
+                         : (jrt->arena_res_base + jrt->arena_res_used);
+        is_sub = 1;
+    }
+    if (mem == NULL) {
+        mem = VirtualAlloc(NULL, sz, MEM_RESERVE, PAGE_NOACCESS);
+        if (mem == NULL)
+            return NULL;
+    }
+#elif defined(TJIT_DARWIN_MAP_JIT)
     /* Apple Silicon hardened runtime enforces thread-level APRR W^X on MAP_JIT regions */
     if (!jrt->arena_res_base && jrt->chunks == NULL && jrt->tier1_chunks == NULL &&
         jrt->max_bytes >= sz) {
@@ -646,8 +927,13 @@ static TJitChunk *tjit_arena_new_chunk_ex(TJitRuntime *jrt, size_t min_bytes, in
 #endif
     TJitChunk *ch = (TJitChunk *)malloc(sizeof(TJitChunk));
     if (!ch) {
-        if (!is_sub)
+        if (!is_sub) {
+#if defined(_WIN32)
+            VirtualFree(mem, 0, MEM_RELEASE);
+#else
             munmap(mem, sz);
+#endif
+        }
         return NULL;
     }
     if (is_sub) {
@@ -691,13 +977,8 @@ static inline uint8_t *tjit_arena_publish(TJitRuntime *jrt, const uint8_t *src, 
     size_t dst_off = ch->used;
     size_t page_lo = dst_off & ~pmask;
     size_t page_hi = (dst_off + aligned_len + pmask) & ~pmask;
-#ifdef TJIT_DARWIN_MAP_JIT
-    (void)page_lo;
-    pthread_jit_write_protect_np(0);
-#else
-    if (mprotect(ch->base + page_lo, page_hi - page_lo, PROT_READ | PROT_WRITE) != 0)
+    if (tjit_wx_begin_write(ch, page_lo, page_hi) != 0)
         return NULL;
-#endif
     uint8_t *dst = ch->base + dst_off;
     memcpy(dst, src, len);
     size_t fill_end = (page_hi > ch->rx_end) ? (page_hi - dst_off) : aligned_len;
@@ -714,24 +995,14 @@ static inline uint8_t *tjit_arena_publish(TJitRuntime *jrt, const uint8_t *src, 
         memset(dst + len, 0xCC, fill_end - len); /* INT3 padding */
 #endif
     }
-#ifdef TJIT_DARWIN_MAP_JIT
-    pthread_jit_write_protect_np(1);
-    sys_icache_invalidate(dst, fill_end);
-#else
-    if (mprotect(ch->base + page_lo, page_hi - page_lo, PROT_READ | PROT_EXEC) != 0) {
-        int saved_errno = errno;
-        if (page_lo < ch->rx_end)
-            (void)mprotect(ch->base + page_lo, ch->rx_end - page_lo, PROT_READ | PROT_EXEC);
-        size_t new_lo = (page_lo < ch->rx_end) ? ch->rx_end : page_lo;
-        if (page_hi > new_lo)
-            (void)mprotect(ch->base + new_lo, page_hi - new_lo, PROT_NONE);
-        if (saved_errno == EACCES || saved_errno == EPERM)
-            jrt->enabled = 0; /* Graceful SELinux execmem fallback to native Tier-0 VM */
+    if (tjit_wx_end_write_rx(jrt, ch, page_lo, page_hi) != 0)
         return NULL;
-    }
-#ifdef __aarch64__
+#ifdef TJIT_DARWIN_MAP_JIT
+    sys_icache_invalidate(dst, fill_end);
+#elif defined(_WIN32)
+    FlushInstructionCache(GetCurrentProcess(), dst, fill_end);
+#elif defined(__aarch64__)
     __builtin___clear_cache((char *)dst, (char *)(dst + fill_end));
-#endif
 #endif
     ch->used += aligned_len;
     if (page_hi > ch->rx_end)
@@ -746,14 +1017,23 @@ static inline void tjit_arena_free_all(TJitRuntime *jrt)
         TJitChunk *ch = (pass == 0) ? jrt->chunks : jrt->tier1_chunks;
         while (ch) {
             TJitChunk *next = ch->next;
-            if (!ch->is_subslice)
+            if (!ch->is_subslice) {
+#if defined(_WIN32)
+                VirtualFree(ch->base, 0, MEM_RELEASE);
+#else
                 munmap(ch->base, ch->size);
+#endif
+            }
             free(ch);
             ch = next;
         }
     }
     if (jrt->arena_res_base) {
+#if defined(_WIN32)
+        VirtualFree(jrt->arena_res_base, 0, MEM_RELEASE);
+#else
         munmap(jrt->arena_res_base, jrt->arena_res_size);
+#endif
         jrt->arena_res_base = NULL;
         jrt->arena_res_size = 0;
         jrt->arena_res_used = 0;

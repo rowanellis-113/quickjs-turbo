@@ -8,14 +8,16 @@
  *     /proc/self/maps strict W^X verification (zero RWX, zero writable code chunks), and munmap cleanup.
  */
 
+#if !defined(_WIN32)
 #include <fcntl.h>
+#include <unistd.h>
+#endif
 #include <inttypes.h>
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <unistd.h>
 #if defined(__APPLE__)
 #include <mach/mach.h>
 #include <mach/mach_vm.h>
@@ -47,7 +49,7 @@ static uint8_t *publish_buf_ex(TJitRuntime *jrt, const TJitBuf *b, int is_temp_t
     size_t dst_off = ch->used;
     size_t page_lo = dst_off & ~pmask;
     size_t page_hi = (dst_off + aligned_len + pmask) & ~pmask;
-    if (mprotect(ch->base + page_lo, page_hi - page_lo, PROT_READ | PROT_WRITE) != 0)
+    if (tjit_wx_begin_write(ch, page_lo, page_hi) != 0)
         return NULL;
     uint8_t *dst = ch->base + dst_off;
     memcpy(dst, b->buf, len);
@@ -56,11 +58,7 @@ static uint8_t *publish_buf_ex(TJitRuntime *jrt, const TJitBuf *b, int is_temp_t
         if (p->kind == TJIT_PATCH_EXT_REL32) {
             int64_t rel64 = (int64_t)p->target_addr - (int64_t)((uintptr_t)dst + p->disp_off + 4u);
             if (rel64 < INT32_MIN || rel64 > INT32_MAX) {
-                if (page_lo < ch->rx_end)
-                    (void)mprotect(ch->base + page_lo, ch->rx_end - page_lo, PROT_READ | PROT_EXEC);
-                size_t new_lo = (page_lo < ch->rx_end) ? ch->rx_end : page_lo;
-                if (page_hi > new_lo)
-                    (void)mprotect(ch->base + new_lo, page_hi - new_lo, PROT_NONE);
+                tjit_wx_rollback(ch, page_lo, page_hi);
                 return NULL;
             }
             int32_t rel32 = (int32_t)rel64;
@@ -70,19 +68,56 @@ static uint8_t *publish_buf_ex(TJitRuntime *jrt, const TJitBuf *b, int is_temp_t
     size_t fill_end = (page_hi > ch->rx_end) ? (page_hi - dst_off) : aligned_len;
     if (fill_end > len)
         memset(dst + len, 0xCC, fill_end - len);
-    if (mprotect(ch->base + page_lo, page_hi - page_lo, PROT_READ | PROT_EXEC) != 0) {
-        if (page_lo < ch->rx_end)
-            (void)mprotect(ch->base + page_lo, ch->rx_end - page_lo, PROT_READ | PROT_EXEC);
-        size_t new_lo = (page_lo < ch->rx_end) ? ch->rx_end : page_lo;
-        if (page_hi > new_lo)
-            (void)mprotect(ch->base + new_lo, page_hi - new_lo, PROT_NONE);
+    if (tjit_wx_end_write_rx(jrt, ch, page_lo, page_hi) != 0)
         return NULL;
-    }
     ch->used += aligned_len;
     if (page_hi > ch->rx_end)
         ch->rx_end = page_hi;
+    tjit_arch_flush_icache(dst, fill_end);
     ch->is_exec = 1;
     return dst;
+}
+
+static uint8_t *publish_sysv_fn(TJitRuntime *jrt, const TJitBuf *b, int is_fp_3rd)
+{
+    uint8_t *target = publish_buf_ex(jrt, b, 0);
+#if defined(_WIN32)
+    if (!target)
+        return NULL;
+    TJitBuf w;
+    tb_init(&w);
+    x_endbr64(&w);
+    x_push(&w, X_RBP);
+    x_mov_rr(&w, X_RBP, X_RSP);
+    x_push(&w, X_RDI);
+    x_push(&w, X_RSI);
+    x_sub64_ri(&w, X_RSP, 160);
+    for (int xr = 6; xr <= 15; xr++)
+        x_movdqu_mr(&w, X_RSP, (xr - 6) * 16, xr);
+    if (is_fp_3rd) {
+        x_mov_rr(&w, X_RDI, X_R8);
+    } else {
+        x_mov_rr(&w, X_RDI, X_RCX);
+        x_mov_rr(&w, X_RSI, X_RDX);
+        x_mov_rr(&w, X_RDX, X_R8);
+        x_mov_rr(&w, X_RCX, X_R9);
+    }
+    x_mov_ri64(&w, X_RAX, (uint64_t)(uintptr_t)target);
+    x_call_reg(&w, X_RAX);
+    for (int xr = 6; xr <= 15; xr++)
+        x_movdqu_rm(&w, xr, X_RSP, (xr - 6) * 16);
+    x_add64_ri(&w, X_RSP, 160);
+    x_pop(&w, X_RSI);
+    x_pop(&w, X_RDI);
+    x_pop(&w, X_RBP);
+    x_ret(&w);
+    uint8_t *wrapped = (tb_link(&w) && !w.oom) ? publish_buf_ex(jrt, &w, 0) : NULL;
+    tb_free(&w);
+    return wrapped;
+#else
+    (void)is_fp_3rd;
+    return target;
+#endif
 }
 
 static int inspect_proc_maps(uintptr_t range_lo, uintptr_t range_hi, int *out_rwx_all,
@@ -116,6 +151,35 @@ static int inspect_proc_maps(uintptr_t range_lo, uintptr_t range_hi, int *out_rw
         if (size == 0 || addr > UINT64_MAX - size)
             break;
         addr += size;
+    }
+    if (out_rwx_all)
+        *out_rwx_all = rwx_all;
+    if (out_rw_in_range)
+        *out_rw_in_range = rw_in;
+    if (out_rx_in_range)
+        *out_rx_in_range = rx_in;
+    return 0;
+#elif defined(_WIN32)
+    int rwx_all = 0, rw_in = 0, rx_in = 0;
+    uintptr_t cur = range_lo;
+    while (cur < range_hi) {
+        MEMORY_BASIC_INFORMATION mbi;
+        if (VirtualQuery((LPCVOID)cur, &mbi, sizeof(mbi)) == 0 || mbi.RegionSize == 0)
+            break;
+        if (mbi.State == MEM_COMMIT) {
+            DWORD prot = mbi.Protect & 0xFFu;
+            if (prot == PAGE_EXECUTE_READWRITE || prot == PAGE_EXECUTE_WRITECOPY)
+                rwx_all++;
+            if (prot == PAGE_READWRITE || prot == PAGE_WRITECOPY ||
+                prot == PAGE_EXECUTE_READWRITE || prot == PAGE_EXECUTE_WRITECOPY)
+                rw_in++;
+            if (prot == PAGE_EXECUTE_READ)
+                rx_in++;
+        }
+        uintptr_t next = (uintptr_t)mbi.BaseAddress + mbi.RegionSize;
+        if (next <= cur)
+            break;
+        cur = next;
     }
     if (out_rwx_all)
         *out_rwx_all = rwx_all;
@@ -218,7 +282,7 @@ static int test_cfg_and_overflow(TJitRuntime *jrt)
 
     CHECK(tb_link(c) == 1, "tb_link CFG");
     typedef int64_t (*SumFn)(int32_t, int32_t);
-    SumFn fn = (SumFn)(uintptr_t)publish_buf_ex(jrt, c, 0);
+    SumFn fn = (SumFn)(uintptr_t)publish_sysv_fn(jrt, c, 0);
     tb_free(c);
     CHECK(fn != NULL, "publish SumFn");
 
@@ -262,7 +326,7 @@ static int test_sse2_and_high_xmm(TJitRuntime *jrt)
 
     CHECK(tb_link(c) == 1, "tb_link SSE2");
     typedef double (*FpFn)(double, double, int32_t);
-    FpFn fn = (FpFn)(uintptr_t)publish_buf_ex(jrt, c, 0);
+    FpFn fn = (FpFn)(uintptr_t)publish_sysv_fn(jrt, c, 1);
     tb_free(c);
     CHECK(fn != NULL, "publish FpFn");
 
@@ -315,7 +379,7 @@ static int test_callee_saved_abi(TJitRuntime *jrt)
 
     x_add64_rr(c, X_RDI, X_RBX);
     x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)c_alignment_helper);
-    x_call_reg(c, X_RAX);
+    x_call_c_reg(c, X_RAX);
     x_xor64_rr(c, X_RAX, X_R15);
 
     x_add64_ri(c, X_RSP, 24);
@@ -329,7 +393,7 @@ static int test_callee_saved_abi(TJitRuntime *jrt)
 
     CHECK(tb_link(c) == 1, "tb_link ABI");
     typedef uint64_t (*AbiFn)(uint64_t);
-    AbiFn fn = (AbiFn)(uintptr_t)publish_buf_ex(jrt, c, 0);
+    AbiFn fn = (AbiFn)(uintptr_t)publish_sysv_fn(jrt, c, 0);
     tb_free(c);
     CHECK(fn != NULL, "publish AbiFn");
 
@@ -451,12 +515,8 @@ static int test_arena_wx_and_exhaustion(void)
 static int test_ssse3_pshufb_nibble8_and_psubusb_scan(TJitRuntime *jrt)
 {
 #if !defined(__SSSE3__)
-#if (defined(__GNUC__) || defined(__clang__)) && !defined(__MINGW32__) && !defined(__ANDROID__)
-    if (!__builtin_cpu_supports("ssse3"))
+    if (!tjit_arch_has_ssse3())
         return 0;
-#else
-    return 0;
-#endif
 #endif
     /* 8 simultaneous disjoint ASCII + Latin-1 buckets:
      *   b0: 0x09 ('\t'), b1: 0x20 (' '), b2: 0x28 ('('), b3: 0x7B ('{'),
@@ -549,7 +609,7 @@ static int test_ssse3_pshufb_nibble8_and_psubusb_scan(TJitRuntime *jrt)
 
     CHECK(tb_link(&jb) == 1, "ssse3 pshufb nibble8 link");
     typedef int64_t (*ScanNib8Fn)(const uint8_t *, size_t, const uint8_t *);
-    ScanNib8Fn fn8 = (ScanNib8Fn)(uintptr_t)publish_buf_ex(jrt, &jb, 0);
+    ScanNib8Fn fn8 = (ScanNib8Fn)(uintptr_t)publish_sysv_fn(jrt, &jb, 0);
     tb_free(&jb);
     CHECK(fn8 != NULL, "ssse3 pshufb nibble8 publish");
 
@@ -603,7 +663,7 @@ static int test_ssse3_pshufb_nibble8_and_psubusb_scan(TJitRuntime *jrt)
     x_ret(&rb);
     CHECK(tb_link(&rb) == 1, "sse2 psubb/psubusb link");
     typedef int64_t (*ScanRng8Fn)(const uint8_t *, size_t);
-    ScanRng8Fn rfn = (ScanRng8Fn)(uintptr_t)publish_buf_ex(jrt, &rb, 0);
+    ScanRng8Fn rfn = (ScanRng8Fn)(uintptr_t)publish_sysv_fn(jrt, &rb, 0);
     tb_free(&rb);
     CHECK(rfn != NULL, "sse2 psubb/psubusb publish");
     for (int pos = 0; pos < 48; pos++) {
@@ -707,7 +767,7 @@ static int test_simd_greedy_quant_stop_offsets(TJitRuntime *jrt)
 
     CHECK(tb_link(&qb8) == 1, "simd greedy quant8 link");
     typedef int64_t (*Quant8Fn)(const uint8_t *, size_t);
-    Quant8Fn qfn8 = (Quant8Fn)(uintptr_t)publish_buf_ex(jrt, &qb8, 0);
+    Quant8Fn qfn8 = (Quant8Fn)(uintptr_t)publish_sysv_fn(jrt, &qb8, 0);
     tb_free(&qb8);
     CHECK(qfn8 != NULL, "simd greedy quant8 publish");
 
@@ -799,7 +859,7 @@ static int test_simd_greedy_quant_stop_offsets(TJitRuntime *jrt)
 
     CHECK(tb_link(&qb16) == 1, "simd greedy quant16 link");
     typedef int64_t (*Quant16Fn)(const uint16_t *, size_t);
-    Quant16Fn qfn16 = (Quant16Fn)(uintptr_t)publish_buf_ex(jrt, &qb16, 0);
+    Quant16Fn qfn16 = (Quant16Fn)(uintptr_t)publish_sysv_fn(jrt, &qb16, 0);
     tb_free(&qb16);
     CHECK(qfn16 != NULL, "simd greedy quant16 publish");
 
@@ -946,7 +1006,7 @@ static int test_simd_bounded_clamped_quant_stop_offsets(TJitRuntime *jrt)
 
     CHECK(tb_link(&cb8) == 1, "clamped simd quant8 link");
     typedef int64_t (*ClampedQuant8Fn)(const uint8_t *, size_t, size_t);
-    ClampedQuant8Fn cfn8 = (ClampedQuant8Fn)(uintptr_t)publish_buf_ex(jrt, &cb8, 0);
+    ClampedQuant8Fn cfn8 = (ClampedQuant8Fn)(uintptr_t)publish_sysv_fn(jrt, &cb8, 0);
     tb_free(&cb8);
     CHECK(cfn8 != NULL, "clamped simd quant8 publish");
 
@@ -1048,7 +1108,7 @@ static int test_simd_lazy_terminator_quant_stop_offsets(TJitRuntime *jrt)
 
     CHECK(tb_link(&lb) == 1, "lazy simd quant8 link");
     typedef int64_t (*LazyQ8Fn)(const uint8_t *, size_t);
-    LazyQ8Fn lfn = (LazyQ8Fn)(uintptr_t)publish_buf_ex(jrt, &lb, 0);
+    LazyQ8Fn lfn = (LazyQ8Fn)(uintptr_t)publish_sysv_fn(jrt, &lb, 0);
     tb_free(&lb);
     CHECK(lfn != NULL, "lazy simd quant8 publish");
 
@@ -1174,7 +1234,7 @@ static int test_simd_first_last_anchor_offsets(TJitRuntime *jrt)
 
     CHECK(tb_link(&ab8) == 1, "simd first+last anchor8 link");
     typedef int64_t (*Anchor8Fn)(const uint8_t *, size_t);
-    Anchor8Fn fn8 = (Anchor8Fn)(uintptr_t)publish_buf_ex(jrt, &ab8, 0);
+    Anchor8Fn fn8 = (Anchor8Fn)(uintptr_t)publish_sysv_fn(jrt, &ab8, 0);
     tb_free(&ab8);
     CHECK(fn8 != NULL, "simd first+last anchor8 publish");
 
@@ -1198,12 +1258,8 @@ static int test_simd_first_last_anchor_offsets(TJitRuntime *jrt)
 static int test_ssse3_teddy_dual_nibble_multi_pattern_scan(TJitRuntime *jrt)
 {
 #if !defined(__SSSE3__)
-#if (defined(__GNUC__) || defined(__clang__)) && !defined(__MINGW32__) && !defined(__ANDROID__)
-    if (!__builtin_cpu_supports("ssse3"))
+    if (!tjit_arch_has_ssse3())
         return 0;
-#else
-    return 0;
-#endif
 #endif
 
     static const char *pats[4] = {"GET", "POST", "PUT", "DELETE"};
@@ -1284,7 +1340,7 @@ static int test_ssse3_teddy_dual_nibble_multi_pattern_scan(TJitRuntime *jrt)
 
     CHECK(tb_link(&tb) == 1, "ssse3 teddy8 link");
     typedef int64_t (*Teddy8Fn)(const uint8_t *, size_t, const uint8_t *, const uint8_t *);
-    Teddy8Fn tfn = (Teddy8Fn)(uintptr_t)publish_buf_ex(jrt, &tb, 0);
+    Teddy8Fn tfn = (Teddy8Fn)(uintptr_t)publish_sysv_fn(jrt, &tb, 0);
     tb_free(&tb);
     CHECK(tfn != NULL, "ssse3 teddy8 publish");
 
@@ -1404,7 +1460,7 @@ static int test_zero_bt_gpr_direct_capture_commit(TJitRuntime *jrt)
 
     CHECK(tb_link(&zb) == 1, "zero_bt gpr direct link");
     typedef int (*ZbtCapFn)(const uint8_t *, size_t, const uint8_t **);
-    ZbtCapFn zfn = (ZbtCapFn)(uintptr_t)publish_buf_ex(jrt, &zb, 0);
+    ZbtCapFn zfn = (ZbtCapFn)(uintptr_t)publish_sysv_fn(jrt, &zb, 0);
     tb_free(&zb);
     CHECK(zfn != NULL, "zero_bt gpr direct publish");
 

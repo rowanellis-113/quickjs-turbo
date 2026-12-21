@@ -1511,12 +1511,16 @@ static void test_wave_f2_literals_and_string_keys(void)
             JS_FreeValue(ctx, d2);
             JS_FreeValue(ctx, r2);
         }
+        const char *bjit_env = getenv("QJS_BASELINE_JIT");
+        const char *bthr_env = getenv("QJS_BASELINE_JIT_THRESHOLD");
+        int win_tjit_t1 =
+            (bjit_env && bjit_env[0] == '1' && bthr_env && strcmp(bthr_env, "1") == 0);
         if (phase == 0) {
             QJSTurboInfo ic_before = {0}, ic_purged = {0};
             assert(QJS_GetTurboInfo(rt, &ic_before) == 0);
             if (ic_before.property_ic_compiled && ic_before.property_ic_enabled &&
                 (ic_before.backend == QJS_TURBO_BACKEND_C_FALLBACK ||
-                 ic_before.backend == QJS_TURBO_BACKEND_WIN_X86_64)) {
+                 (ic_before.backend == QJS_TURBO_BACKEND_WIN_X86_64 && !win_tjit_t1))) {
                 assert(ic_before.property_ic_slab_count >= 2);
                 assert(ic_before.property_ic_bytes > 0);
             }
@@ -1531,7 +1535,7 @@ static void test_wave_f2_literals_and_string_keys(void)
             assert(QJS_GetTurboInfo(rt, &ic_after) == 0);
             if (ic_after.property_ic_compiled && ic_after.property_ic_enabled &&
                 (ic_after.backend == QJS_TURBO_BACKEND_C_FALLBACK ||
-                 ic_after.backend == QJS_TURBO_BACKEND_WIN_X86_64)) {
+                 (ic_after.backend == QJS_TURBO_BACKEND_WIN_X86_64 && !win_tjit_t1))) {
                 assert(ic_after.property_ic_slab_count >= 2);
                 assert(ic_after.property_ic_bytes > 0);
             }

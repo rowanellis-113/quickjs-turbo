@@ -4,8 +4,12 @@
 #ifndef QJS_TJIT_EMIT_X86_64_H
 #define QJS_TJIT_EMIT_X86_64_H
 
-#ifdef __SSE2__
+#if defined(__SSE2__) || defined(_M_X64)
 #include <emmintrin.h>
+#define TJIT_X64_SSE2 1
+#endif
+#if defined(_MSC_VER)
+#include <intrin.h>
 #endif
 
 #include <stdint.h>
@@ -1668,8 +1672,69 @@ static inline void tjit_arch_fill_trap(void *dst, size_t len)
 
 static inline void tjit_arch_flush_icache(void *rx, size_t len)
 {
+#if defined(_WIN32)
+    FlushInstructionCache(GetCurrentProcess(), rx, len);
+#else
     (void)rx;
     (void)len;
+#endif
+}
+
+static inline int tjit_arch_has_ssse3(void)
+{
+#if defined(_MSC_VER) && !defined(__clang__)
+    int cpu_info[4] = {0, 0, 0, 0};
+    __cpuid(cpu_info, 1);
+    return (cpu_info[2] & (1 << 9)) != 0 ? 1 : 0;
+#elif defined(__x86_64__)
+    return __builtin_cpu_supports("ssse3") ? 1 : 0;
+#else
+    return 0;
+#endif
+}
+
+/* Convert internal SysV arg regs (RDI,RSI,RDX,RCX,R8,R9) to host C ABI.
+ * On SysV targets this is a single `call reg` / `jmp reg`.
+ * On Win64 (MSVC & MinGW) this allocates 32B shadow space + 16B stack args (48B total,
+ * preserving 16B alignment) and shuffles args to RCX,RDX,R8,R9,[rsp+32],[rsp+40]. */
+static inline void x_call_c_reg(TJitBuf *b, int reg)
+{
+#if defined(_WIN32)
+    if (reg != X_RAX)
+        x_mov_rr(b, X_RAX, reg);
+    x_sub64_ri(b, X_RSP, 48);
+    x_mov_mr(b, X_RSP, 32, X_R8);
+    x_mov_mr(b, X_RSP, 40, X_R9);
+    x_mov_rr(b, X_R9, X_RCX);
+    x_mov_rr(b, X_R8, X_RDX);
+    x_mov_rr(b, X_RDX, X_RSI);
+    x_mov_rr(b, X_RCX, X_RDI);
+    x_call_reg(b, X_RAX);
+    x_add64_ri(b, X_RSP, 48);
+#else
+    x_call_reg(b, reg);
+#endif
+}
+
+/* Tail-call from an internal JIT stub entry (RSP % 16 == 8) to a host C function. */
+static inline void x_tailcall_c_reg(TJitBuf *b, int reg)
+{
+#if defined(_WIN32)
+    if (reg != X_RAX)
+        x_mov_rr(b, X_RAX, reg);
+    x_sub64_ri(b, X_RSP, 56);
+    x_mov_mr(b, X_RSP, 32, X_R8);
+    x_mov_mr(b, X_RSP, 40, X_R9);
+    x_mov_rr(b, X_R9, X_RCX);
+    x_mov_rr(b, X_R8, X_RDX);
+    x_mov_rr(b, X_RDX, X_RSI);
+    x_mov_rr(b, X_RCX, X_RDI);
+    x_call_reg(b, X_RAX);
+    x_add64_ri(b, X_RSP, 56);
+    x_ret(b);
+#else
+    x_jmp_reg(b, reg);
+#endif
 }
 
 static inline int tjit_arch_patch_ext_rel32(uint8_t *dst, uint32_t disp_off, uint64_t target_addr)
@@ -1687,7 +1752,7 @@ static inline int tjit_arch_simd_memchr8_short_first(const uint8_t *hay, int hle
 {
     if (hlen <= 0)
         return -1;
-#ifdef __SSE2__
+#ifdef TJIT_X64_SSE2
     if (hlen >= 16) {
         const __m128i vc = _mm_set1_epi8((char)ch);
         __m128i b0 = _mm_loadu_si128((const __m128i *)(const void *)hay);
@@ -1727,7 +1792,7 @@ static inline int tjit_arch_simd_memmem8(const uint8_t *hay, int hlen, const uin
     const uint8_t first = ndl[0];
     const uint8_t last = ndl[nlen - 1];
     int i = 0;
-#ifdef __SSE2__
+#ifdef TJIT_X64_SSE2
     if (limit >= 15) {
         const __m128i vf = _mm_set1_epi8((char)first);
         const __m128i vl = _mm_set1_epi8((char)last);
@@ -1757,7 +1822,7 @@ static inline int tjit_arch_simd_memmem8(const uint8_t *hay, int hlen, const uin
 static inline int tjit_arch_simd_rmemchr8(const uint8_t *hay, int max_pos, uint8_t ch)
 {
     int i = max_pos;
-#ifdef __SSE2__
+#ifdef TJIT_X64_SSE2
     const __m128i vc = _mm_set1_epi8((char)ch);
     while (i >= 15) {
         int base = i - 15;
@@ -1781,7 +1846,7 @@ static inline int tjit_arch_simd_rmemmem8(const uint8_t *hay, int max_pos, const
     const uint8_t first = ndl[0];
     const uint8_t last = ndl[nlen - 1];
     int i = max_pos;
-#ifdef __SSE2__
+#ifdef TJIT_X64_SSE2
     const __m128i vf = _mm_set1_epi8((char)first);
     const __m128i vl = _mm_set1_epi8((char)last);
     while (i >= 15) {
@@ -1811,7 +1876,7 @@ static inline int tjit_arch_simd_rmemmem8(const uint8_t *hay, int max_pos, const
 static inline int tjit_arch_simd_memchr16(const uint16_t *hay, int hlen, uint16_t ch)
 {
     int i = 0;
-#ifdef __SSE2__
+#ifdef TJIT_X64_SSE2
     if (hlen >= 8) {
         const __m128i vc = _mm_set1_epi16((short)ch);
         for (; i + 8 <= hlen; i += 8) {
@@ -1838,7 +1903,7 @@ static inline int tjit_arch_simd_memmem16(const uint16_t *hay, int hlen, const u
     const uint16_t first = ndl[0];
     const uint16_t last = ndl[nlen - 1];
     int i = 0;
-#ifdef __SSE2__
+#ifdef TJIT_X64_SSE2
     if (limit >= 7) {
         const __m128i vf = _mm_set1_epi16((short)first);
         const __m128i vl = _mm_set1_epi16((short)last);

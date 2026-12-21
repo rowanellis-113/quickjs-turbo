@@ -20,11 +20,8 @@ static __maybe_unused int tjit_asm_new_promise(TJitState *st, JSValue *call_argv
                  !JS_IsObject(ctx->promise_ctor) ||
                  !JS_IsObject(ctx->class_proto[JS_CLASS_PROMISE]) ||
                  !JS_IsObject(ctx->function_proto) ||
-                 JS_VALUE_GET_OBJ(call_argv[-2]) != JS_VALUE_GET_OBJ(ctx->promise_ctor)
-#ifdef ENABLE_DUMPS
-                 || check_dump_flag(rt, JS_DUMP_FREE)
-#endif
-                     ))
+                 JS_VALUE_GET_OBJ(call_argv[-2]) != JS_VALUE_GET_OBJ(ctx->promise_ctor) ||
+                 TJIT_DUMP_FREE(rt)))
         return -1;
     JSValue exec_val = call_argv[0];
     if (unlikely(JS_VALUE_GET_TAG(exec_val) != JS_TAG_OBJECT || !JS_IsFunction(ctx, exec_val)))
@@ -213,11 +210,7 @@ static __maybe_unused int tjit_try_new_promise_capability(JSContext *ctx, JSValu
     if (unlikely(!jrt || !jrt->enabled || !qjs_tjit_pools_allowed(rt) || rt->in_free ||
                  rt->malloc_state.malloc_limit != 0 || rt->promise_hook != NULL ||
                  !JS_IsObject(ctx->class_proto[JS_CLASS_PROMISE]) ||
-                 !JS_IsObject(ctx->function_proto)
-#ifdef ENABLE_DUMPS
-                 || check_dump_flag(rt, JS_DUMP_FREE)
-#endif
-                     ))
+                 !JS_IsObject(ctx->function_proto) || TJIT_DUMP_FREE(rt)))
         return 0;
     JSShape *if_sh = ctx->internal_function_shape;
     if (unlikely(!if_sh || !(ctx->internal_function_mode & 1) || if_sh->prop_count != 2 ||
@@ -495,15 +488,14 @@ static int tjit_try_fast_free_completed_gen_ex(JSRuntime *rt, JSObject *p, int a
 #else
         1;
 #endif
-    if (unlikely(!(
-            JS_REF_COUNT(fsh) > fsh_min ||
-            (JS_REF_COUNT(fsh) >= 1 &&
-             (!fsh->proto ||
+    int proto_safe = (!fsh->proto || JS_REF_COUNT(fsh->proto) > 1);
 #ifdef QJS_PROPERTY_IC
-              (fsh->is_hashed & JS_IC_PROTO_WEAK) ||
-              (fsh_min > 1 && (rt->property_ic_gc_mode & (JS_IC_GC_SCAN | JS_IC_RETAIN_ORPHANS))) ||
+    if (!proto_safe &&
+        ((fsh->is_hashed & JS_IC_PROTO_WEAK) ||
+         (fsh_min > 1 && (rt->property_ic_gc_mode & (JS_IC_GC_SCAN | JS_IC_RETAIN_ORPHANS)))))
+        proto_safe = 1;
 #endif
-              JS_REF_COUNT(fsh->proto) > 1)))))
+    if (unlikely(!(JS_REF_COUNT(fsh) > fsh_min || (JS_REF_COUNT(fsh) >= 1 && proto_safe))))
         return 0;
     if (!already_unlinked)
         list_del(&p->header.link);
@@ -604,11 +596,7 @@ static __maybe_unused int tjit_finish_gen_for_of_tail(JSContext *ctx, JSValue *s
                 int ydone = JS_VALUE_GET_BOOL(yp->prop[1].u.value);
                 JSValue yval;
                 if (likely(JS_REF_COUNT(yp) == 1 && !yp->first_weak_ref && !rt->in_free &&
-                           !rt->malloc_state.malloc_limit
-#ifdef ENABLE_DUMPS
-                           && !check_dump_flag(rt, JS_DUMP_FREE)
-#endif
-                               )) {
+                           !rt->malloc_state.malloc_limit && TJIT_NO_DUMP_FREE(rt))) {
                     yval = yp->prop[0].u.value;
                     yp->prop[0].u.value = JS_UNDEFINED;
                     list_del(&yp->header.link);
@@ -1804,7 +1792,7 @@ static __maybe_unused uint8_t *tjit_ensure_gen_for_of_next_stub(TJitRuntime *jrt
         x_mov_mr(c, X_RBX, offsetof(TJitState, pc), X_RAX);
         x_mov_rr(c, X_RDI, X_RBX);
         x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)tjit_lazy_init_leaf_sf);
-        x_call_reg(c, X_RAX);
+        x_call_c_reg(c, X_RAX);
         x_mov_rm(c, X_R8, X_RSP, 0);
         x_mov_rm(c, X_R9, X_RSP, 8);
         x_mov_rm(c, X_R11, X_RSP, 16);
@@ -1918,7 +1906,7 @@ static __maybe_unused uint8_t *tjit_ensure_gen_for_of_next_stub(TJitRuntime *jrt
     x_mov_rr(c, X_RSI, X_R13);       /* arg2: sp */
     x_mov_rr(c, X_RDI, X_R12);       /* arg1: ctx */
     x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)tjit_finish_gen_for_of_tail);
-    x_call_reg(c, X_RAX);
+    x_call_c_reg(c, X_RAX);
     x_add64_ri(c, X_RSP, 56);
     x_ret(c);
 
@@ -1937,7 +1925,7 @@ static __maybe_unused uint8_t *tjit_ensure_gen_for_of_next_stub(TJitRuntime *jrt
         x_mov_mr(c, X_RBX, offsetof(TJitState, pc), X_RAX);
         x_mov_rr(c, X_RDI, X_RBX);
         x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)tjit_lazy_init_leaf_sf);
-        x_call_reg(c, X_RAX);
+        x_call_c_reg(c, X_RAX);
         x_mov_rm(c, X_RDX, X_RSP, 0);
         x_mov_rm(c, X_RCX, X_RSP, 8);
         x_add64_ri(c, X_RSP, 24);
@@ -1948,7 +1936,7 @@ static __maybe_unused uint8_t *tjit_ensure_gen_for_of_next_stub(TJitRuntime *jrt
     x_mov_rr(c, X_RDI, X_R12);
     x_mov_rr(c, X_RSI, X_R13);
     x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)tjit_for_of_next_gen_direct);
-    x_jmp_reg(c, X_RAX);
+    x_tailcall_c_reg(c, X_RAX);
 
     if (!tb_link(c) || c->oom) {
         tb_free(&buf);

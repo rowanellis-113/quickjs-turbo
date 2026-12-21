@@ -793,19 +793,21 @@ static uint8_t *tjit_ensure_call_helper_stub(TJitRuntime *jrt)
     x_mov_mr(c, X_RSP, 16, X_RDX);
     x_mov_mr(c, X_RSP, 24, X_RCX);
     x_mov_mr(c, X_RSP, 32, X_R8);
+    x_mov_mr(c, X_RSP, 40, X_R9);
     x_mov_rr(c, X_RDI, X_RBX);
     x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)tjit_lazy_init_leaf_sf);
-    x_call_reg(c, X_RAX);
+    x_call_c_reg(c, X_RAX);
     x_mov_rm(c, X_RAX, X_RSP, 0);
     x_mov_rm(c, X_RSI, X_RSP, 8);
     x_mov_rm(c, X_RDX, X_RSP, 16);
     x_mov_rm(c, X_RCX, X_RSP, 24);
     x_mov_rm(c, X_R8, X_RSP, 32);
+    x_mov_rm(c, X_R9, X_RSP, 40);
     x_add64_ri(c, X_RSP, 56);
     tb_bind(c, sf_ok);
     x_sub64_ri(c, X_RSP, 8);
     x_mov_rr(c, X_RDI, X_RBX);
-    x_call_reg(c, X_RAX);
+    x_call_c_reg(c, X_RAX);
     x_mov_rm(c, X_R13, X_RBX, offsetof(TJitState, sp));
     x_add64_ri(c, X_RSP, 8);
     x_ret(c);
@@ -830,7 +832,7 @@ static uint8_t *tjit_ensure_call_leaf_helper_stub(TJitRuntime *jrt)
     x_arch_entry(c);
     x_sub64_ri(c, X_RSP, 8);
     x_mov_rr(c, X_RDI, X_RBX);
-    x_call_reg(c, X_RAX);
+    x_call_c_reg(c, X_RAX);
     x_mov_rm(c, X_R13, X_RBX, offsetof(TJitState, sp));
     x_add64_ri(c, X_RSP, 8);
     x_ret(c);
@@ -866,7 +868,7 @@ static void tc_emit_call_helper_ex(TJitBuf *c, TJitRuntime *jrt, void *fn_ptr, i
         x_push(c, X_R8);
         x_mov_rr(c, X_RDI, X_RBX);
         x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)tjit_lazy_init_leaf_sf);
-        x_call_reg(c, X_RAX);
+        x_call_c_reg(c, X_RAX);
         x_pop(c, X_R8);
         x_pop(c, X_RCX);
         x_pop(c, X_RDX);
@@ -875,7 +877,7 @@ static void tc_emit_call_helper_ex(TJitBuf *c, TJitRuntime *jrt, void *fn_ptr, i
     }
     x_mov_rr(c, X_RDI, X_RBX);
     x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)fn_ptr);
-    x_call_reg(c, X_RAX);
+    x_call_c_reg(c, X_RAX);
     x_mov_rm(c, X_R13, X_RBX, offsetof(TJitState, sp));
 }
 #define tc_emit_call_helper(c, fn_ptr) tc_emit_call_helper_ex((c), jrt, (fn_ptr), !is_coro)
@@ -4242,7 +4244,7 @@ static uint8_t *tjit_ensure_get_el_tail_stub(TJitRuntime *jrt, int is_el2)
         x_mov_ri32(c, X_RDX, is_el2);
         x_sub64_ri(c, X_RSP, 8);
         x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)tjit_asm_str_key_at0_ex);
-        x_call_reg(c, X_RAX);
+        x_call_c_reg(c, X_RAX);
         x_add64_ri(c, X_RSP, 8);
         x_test32_rr(c, X_RAX, X_RAX);
         x_jcc(c, X_CC_NE, miss_lbl);
@@ -4710,7 +4712,7 @@ static uint8_t *tjit_ensure_put_el_tail_stub(TJitRuntime *jrt)
     x_mov_rr(c, X_RSI, X_R13);
     x_sub64_ri(c, X_RSP, 8);
     x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)tjit_asm_put_el_fast);
-    x_call_reg(c, X_RAX);
+    x_call_c_reg(c, X_RAX);
     x_add64_ri(c, X_RSP, 8);
     x_test32_rr(c, X_RAX, X_RAX);
     x_jcc(c, X_CC_NE, miss_lbl);
@@ -5071,7 +5073,7 @@ static uint8_t *tjit_ensure_arr_pop_push_fast_stub(TJitRuntime *jrt, int is_push
         x_mov_rr(c, X_RSI, X_R8);
         x_lea(c, X_RDX, X_RAX, 1);
         x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)tjit_fast_grow_array_no_gc);
-        x_call_reg(c, X_RAX);
+        x_call_c_reg(c, X_RAX);
         x_mov32_rr(c, X_RDX, X_RAX);
         x_movdqu_rm(c, 8, X_RSP, 32);
         x_movdqu_rm(c, 9, X_RSP, 48);

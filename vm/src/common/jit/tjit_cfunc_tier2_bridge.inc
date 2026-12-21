@@ -228,11 +228,7 @@ static __maybe_unused __attribute__((hot)) int tjit_fast_regexp_exec(JSContext *
 #if !defined(FORCE_GC_AT_MALLOC)
     if (likely(cap_cnt <= 8 && jrt_re && qjs_tjit_pools_allowed(ctx->rt) &&
                jrt_re->re_res_pool_n > 0 && !ctx->rt->malloc_state.malloc_limit &&
-               ctx->regexp_result_shape->prop_count == 4
-#ifdef ENABLE_DUMPS
-               && !check_dump_flag(ctx->rt, JS_DUMP_FREE)
-#endif
-                   )) {
+               ctx->regexp_result_shape->prop_count == 4 && TJIT_NO_DUMP_FREE(ctx->rt))) {
         JSObject *cand = (JSObject *)jrt_re->re_res_pool[--jrt_re->re_res_pool_n];
         if (unlikely(cand->u.array.u1.size < cap_cnt)) {
             uint32_t arr_cap = (cap_cnt <= 4) ? 4u : 8u;
@@ -5436,7 +5432,7 @@ static __maybe_unused uint8_t *tjit_ensure_free_vals_stub(TJitRuntime *jrt)
 
     tb_bind(c, tail_c_lbl);
     x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)tjit_asm_free_vals);
-    x_jmp_reg(c, X_RAX);
+    x_tailcall_c_reg(c, X_RAX);
 
     if (!tb_link(c) || c->oom) {
         tb_free(&buf);
@@ -5525,7 +5521,7 @@ static __maybe_unused uint8_t *tjit_ensure_free_val_stub(TJitRuntime *jrt)
     x_mov32_rr(c, X_RDX, X_RDX);
     x_mov_rr(c, X_RDI, X_RBX);
     x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)tjit_asm_free_val_st);
-    x_call_reg(c, X_RAX);
+    x_call_c_reg(c, X_RAX);
     x_add64_ri(c, X_RSP, 8);
     x_ret(c);
 
@@ -5790,7 +5786,6 @@ static __maybe_unused uint8_t *tjit_ensure_fclosure_fast_stub(TJitRuntime *jrt)
         x_shl64_ri(c, X_R10, 4);
         x_cmp8_mi(c, X_RDX, offsetof(TJitClosCapOp, kind), 2);
         x_jcc(c, X_CC_E, is_a);
-    x_add64_rm_tmp:
         x_push(c, X_RCX);
         x_mov_rm(c, X_RCX, X_RSI, offsetof(JSStackFrame, var_buf));
         x_add64_rr(c, X_R10, X_RCX);
@@ -5802,7 +5797,6 @@ static __maybe_unused uint8_t *tjit_ensure_fclosure_fast_stub(TJitRuntime *jrt)
         x_add64_rr(c, X_R10, X_RCX);
         x_pop(c, X_RCX);
         tb_bind(c, pv_ok);
-        (void)&&x_add64_rm_tmp;
         x_mov_mr(c, X_R11, offsetof(JSVarRef, pvalue), X_R10);
         x_mov_rm(c, X_R10, X_RSI, offsetof(JSStackFrame, var_refs));
         x_shl64_ri(c, X_RCX, 3);
@@ -5914,7 +5908,7 @@ static __maybe_unused uint8_t *tjit_ensure_fclosure_fast_stub(TJitRuntime *jrt)
         x_sub64_ri(c, X_RSP, 8);
         x_mov_rr(c, X_RDI, X_RBX);
         x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)tjit_lazy_init_leaf_sf);
-        x_call_reg(c, X_RAX);
+        x_call_c_reg(c, X_RAX);
         x_add64_ri(c, X_RSP, 8);
         x_pop(c, X_R9);
         x_pop(c, X_R8);
@@ -5934,7 +5928,7 @@ static __maybe_unused uint8_t *tjit_ensure_fclosure_fast_stub(TJitRuntime *jrt)
     x_mov_rr(c, X_RDI, X_R12);
     x_mov_rr(c, X_RSI, X_RBX);
     x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)tjit_fast_fclosure_site_cold);
-    x_jmp_reg(c, X_RAX);
+    x_tailcall_c_reg(c, X_RAX);
 
     if (!tb_link(c) || c->oom) {
         tb_free(&buf);
@@ -5988,7 +5982,7 @@ static __maybe_unused uint8_t *tjit_ensure_bi_alu_stub(TJitRuntime *jrt, int kin
     x_mov_rr(c, X_RDI, X_R12);
     x_mov_rr(c, X_RSI, X_R13);
     x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)bi_cfn);
-    x_call_reg(c, X_RAX);
+    x_call_c_reg(c, X_RAX);
     x_add64_ri(c, X_RSP, 8);
     x_test32_rr(c, X_RAX, X_RAX);
     x_jcc(c, X_CC_LE, non_hit);

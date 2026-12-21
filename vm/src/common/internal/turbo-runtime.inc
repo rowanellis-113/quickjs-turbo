@@ -13,7 +13,7 @@
 #endif
 
 #if defined(QJS_TJIT_ARCH_OK)
-__attribute__((visibility("hidden"))) int lre_rjit_rt_allowed(void *opaque)
+TJIT_HIDDEN int lre_rjit_rt_allowed(void *opaque)
 {
     if (likely(opaque != NULL)) {
         JSRuntime *rt = ((JSContext *)opaque)->rt;

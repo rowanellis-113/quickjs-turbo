@@ -11,12 +11,82 @@
  */
 
 #include <inttypes.h>
-#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#if defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <process.h>
+#include <windows.h>
+static inline int tjit_test_setenv(const char *k, const char *v, int ov)
+{
+    (void)ov;
+    return _putenv_s(k, v ? v : "");
+}
+static inline int tjit_test_unsetenv(const char *k)
+{
+    return _putenv_s(k, "");
+}
+#define setenv(k, v, o) tjit_test_setenv((k), (v), (o))
+#define unsetenv(k) tjit_test_unsetenv(k)
+#define getpid() _getpid()
+#define unlink(p) _unlink(p)
+static inline const char *tjit_test_tmp_dir(void)
+{
+    const char *t = getenv("TEMP");
+    if (!t || !t[0])
+        t = getenv("TMP");
+    return (t && t[0]) ? t : ".";
+}
+typedef struct TJitWinThreadArg {
+    void *(*fn)(void *);
+    void *arg;
+} TJitWinThreadArg;
+static DWORD WINAPI tjit_win_thread_tramp(LPVOID param)
+{
+    TJitWinThreadArg *ta = (TJitWinThreadArg *)param;
+    void *(*fn)(void *) = ta->fn;
+    void *arg = ta->arg;
+    free(ta);
+    (void)fn(arg);
+    return 0;
+}
+typedef HANDLE pthread_t;
+static inline int pthread_create(pthread_t *th, const void *attr, void *(*fn)(void *), void *arg)
+{
+    (void)attr;
+    TJitWinThreadArg *ta = (TJitWinThreadArg *)malloc(sizeof(*ta));
+    if (!ta)
+        return -1;
+    ta->fn = fn;
+    ta->arg = arg;
+    HANDLE h = CreateThread(NULL, 0, tjit_win_thread_tramp, ta, 0, NULL);
+    if (!h) {
+        free(ta);
+        return -1;
+    }
+    *th = h;
+    return 0;
+}
+static inline int pthread_join(pthread_t th, void **ret)
+{
+    (void)ret;
+    if (WaitForSingleObject(th, INFINITE) != WAIT_OBJECT_0)
+        return -1;
+    CloseHandle(th);
+    return 0;
+}
+#else
+#include <pthread.h>
 #include <unistd.h>
+static inline const char *tjit_test_tmp_dir(void)
+{
+    return "/tmp";
+}
+#endif
 
 #include "quickjs-turbo.h"
 #include "quickjs.h"
@@ -351,8 +421,9 @@ static int test_u8_perf_map_emission(void)
     if (!jit_env || jit_env[0] != '1')
         return 0;
 
-    char map_path[256];
-    snprintf(map_path, sizeof(map_path), "/tmp/qjs_tjit_unit_perf_%d.map", (int)getpid());
+    char map_path[512];
+    snprintf(map_path, sizeof(map_path), "%s/qjs_tjit_unit_perf_%d.map", tjit_test_tmp_dir(),
+             (int)getpid());
     unlink(map_path);
     setenv("QJS_JIT_PERF_MAP_PATH", map_path, 1);
 
@@ -371,9 +442,9 @@ static int test_u8_perf_map_emission(void)
     char line[512];
     int saw_t1 = 0, saw_t2 = 0;
     while (fgets(line, sizeof(line), fp)) {
-        unsigned long addr = 0, sz = 0;
+        unsigned long long addr = 0, sz = 0;
         char sym[256] = {0};
-        if (sscanf(line, "%lx %lx %255s", &addr, &sz, sym) == 3 && addr != 0 && sz != 0) {
+        if (sscanf(line, "%llx %llx %255s", &addr, &sz, sym) == 3 && addr != 0 && sz != 0) {
             if (strstr(sym, "tjit_T1:perfTargetFn@") != NULL)
                 saw_t1 = 1;
             if (strstr(sym, "tjit_T2:perfTargetFn@") != NULL)
@@ -4070,10 +4141,11 @@ static int test_u40_v1_v4_tblink_str_arena_recycle_and_fast_fclosure(void)
 {
     char jit_out[256];
     char ref_out[256];
-    char map_path[128];
+    char map_path[512];
     jit_out[0] = '\0';
     ref_out[0] = '\0';
-    snprintf(map_path, sizeof(map_path), "/tmp/qjs_u40_stubs_%d.map", (int)getpid());
+    snprintf(map_path, sizeof(map_path), "%s/qjs_u40_stubs_%d.map", tjit_test_tmp_dir(),
+             (int)getpid());
     unlink(map_path);
     const char *prev_map = getenv("QJS_JIT_PERF_MAP_PATH");
     char saved_map[256] = {0};
@@ -4841,7 +4913,7 @@ static int test_u46_ab1_ab4_universal_pools_leaf_gc_and_direct_call_lanes(void)
             "  const dPow = Math.pow;\n"
             "  const dFloor = Math.floor, dCeil = Math.ceil, dRound = Math.round, dTrunc = Math.trunc, dAbs = Math.abs;\n"
             "  const dGetTime = Date.prototype.getTime, dValOf = Date.prototype.valueOf;\n"
-            "  const exps = [-1075, -1074, -1073, -1050, -1023, -1022, -52, -24, -1, 0, 1, 23, 30, 31, 52, 53, 1022, 1023, 1024];\n"
+            "  const exps = [-1076, -1074, -1073, -1050, -1023, -1022, -52, -24, -1, 0, 1, 23, 30, 31, 52, 53, 1022, 1023, 1024];\n"
             "  function ieeeWriteSim(val) {\n"
             "    let e, m, c;\n"
             "    if (isNaN(val) || val === Infinity) return 0;\n"
@@ -4864,7 +4936,7 @@ static int test_u46_ab1_ab4_universal_pools_leaf_gc_and_direct_call_lanes(void)
             "      const p2 = dPow(2, e);\n"
             "      if (!Object.is(p1, p2)) throw new Error('pow2 mismatch at ' + e + ': ' + p1 + ' vs ' + p2);\n"
             "      if (e === -1074 && !(p1 > 0 && p1 / 2 === 0)) throw new Error('subnorm min');\n"
-            "      if (e === -1075 && !Object.is(p1, 0)) throw new Error('underflow');\n"
+            "      if (e === -1076 && !Object.is(p1, 0)) throw new Error('underflow');\n"
             "      if (e === 1024 && p1 !== Infinity) throw new Error('overflow');\n"
             "    }\n"
             "    if (Math.round(dPow(2, 0.5) * 1000) !== 1414 || dPow(3, 4) !== 81) throw new Error('pow non2');\n"

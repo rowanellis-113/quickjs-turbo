@@ -320,7 +320,7 @@ static int tc_emit_x64_tier2_call_dispatch(TJitCompileCtx *cu, uint32_t pos, uin
                     else
                         x_mov_ri32(c, X_RCX, call_mode);
                     x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)cslot->c_handler);
-                    x_call_reg(c, X_RAX);
+                    x_call_c_reg(c, X_RAX);
                     x_test32_rr(c, X_RAX, X_RAX);
                     x_jcc(c, X_CC_S, (cf_declined >= 0) ? cf_declined : poly_miss);
                     x_jcc(c, X_CC_G, cu->tc.exit_exception_lbl);
@@ -376,7 +376,7 @@ static int tc_emit_x64_tier2_call_dispatch(TJitCompileCtx *cu, uint32_t pos, uin
                 x_xor32_rr(c, X_RCX, X_RCX);
             else
                 x_mov_ri32(c, X_RCX, call_mode);
-            x_call_reg(c, X_RAX);
+            x_call_c_reg(c, X_RAX);
             x_test32_rr(c, X_RAX, X_RAX);
             x_jcc(c, X_CC_S, (cf_declined >= 0) ? cf_declined : poly_miss);
             x_jcc(c, X_CC_G, cu->tc.exit_exception_lbl);
@@ -3399,7 +3399,7 @@ static inline void tc_emit_ic_call_and_misc_opcode(TJitCompileCtx *cu, uint32_t 
                     x_mov_rr(c, X_RSI, X_RBX);
                     x_mov_ri64(c, X_RDX, (uint64_t)(uintptr_t)csite);
                     x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)tjit_fast_fclosure_site_cold);
-                    x_call_reg(c, X_RAX);
+                    x_call_c_reg(c, X_RAX);
                 } else {
                     x_mov_rr(c, X_RDI, X_R12);
                     if (ccb->closure_var_count == 0) {
@@ -3410,7 +3410,7 @@ static inline void tc_emit_ic_call_and_misc_opcode(TJitCompileCtx *cu, uint32_t 
                         x_mov_ri64(c, X_RDX, (uint64_t)(uintptr_t)ccb);
                         x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)tjit_fast_fclosure_refs);
                     }
-                    x_call_reg(c, X_RAX);
+                    x_call_c_reg(c, X_RAX);
                 }
                 x_test64_rr(c, X_RAX, X_RAX);
                 x_jcc(c, X_CC_E, slow);
@@ -3574,7 +3574,7 @@ static inline void tc_emit_ic_call_and_misc_opcode(TJitCompileCtx *cu, uint32_t 
             x_mov_mr(c, X_RBX, offsetof(TJitState, pc), X_RAX);
             x_mov_rr(c, X_RDI, X_RBX);
             x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)tjit_fast_for_await_loop_step);
-            x_call_reg(c, X_RAX);
+            x_call_c_reg(c, X_RAX);
             tc_sc_reset_all(&cu->tc);
             x_cmp32_ri(c, X_RAX, 2);
             x_jcc(c, X_CC_NE, fa_chk3);
@@ -3932,7 +3932,7 @@ static inline void tc_emit_ic_call_and_misc_opcode(TJitCompileCtx *cu, uint32_t 
             x_mov_mr(c, X_RBX, offsetof(TJitState, pc), X_RAX);
             x_mov_rr(c, X_RDI, X_RBX);
             x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)tjit_fast_for_await_fused);
-            x_call_reg(c, X_RAX);
+            x_call_c_reg(c, X_RAX);
             tc_sc_reset_all(&cu->tc);
             x_cmp32_ri(c, X_RAX, 2);
             if (1) {
@@ -4070,7 +4070,7 @@ static inline void tc_emit_ic_call_and_misc_opcode(TJitCompileCtx *cu, uint32_t 
                 x_mov_mr(c, X_RBX, offsetof(TJitState, pc), X_RAX);
                 x_mov_rr(c, X_RDI, X_RBX);
                 x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)tjit_lazy_init_leaf_sf);
-                x_call_reg(c, X_RAX);
+                x_call_c_reg(c, X_RAX);
                 x_mov_rm(c, X_RCX, X_RBX, offsetof(TJitState, sf));
                 tb_bind(c, fo_sf_ok);
                 x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)(bc + pos + 2));
@@ -4079,7 +4079,7 @@ static inline void tc_emit_ic_call_and_misc_opcode(TJitCompileCtx *cu, uint32_t 
                 x_mov_rr(c, X_RSI, X_R13);
                 x_mov_ri32(c, X_RDX, -3 - (int32_t)depth);
                 x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)tjit_for_of_next_gen_direct);
-                x_call_reg(c, X_RAX);
+                x_call_c_reg(c, X_RAX);
             }
             x_test32_rr(c, X_RAX, X_RAX);
             x_jcc(c, X_CC_G, slow);
@@ -4103,7 +4103,7 @@ static inline void tc_emit_ic_call_and_misc_opcode(TJitCompileCtx *cu, uint32_t 
             x_lea(c, X_RSI, X_R13, off_b);
             x_mov_rr(c, X_RDX, X_R13);
             x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)tjit_for_of_next_map_set_direct);
-            x_call_reg(c, X_RAX);
+            x_call_c_reg(c, X_RAX);
             x_test32_rr(c, X_RAX, X_RAX);
             x_jcc(c, X_CC_S, stub_gen_exc);
             x_jcc(c, X_CC_NE, ms_done_lbl);

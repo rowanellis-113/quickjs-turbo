@@ -793,11 +793,7 @@ tjit_alloc_shaped_fast_array_take(JSContext *ctx, TJitRuntime *jrt, JSShape *sh,
 #if !defined(FORCE_GC_AT_MALLOC)
     JSRuntime *rt = ctx->rt;
     if (likely(cap_cnt <= 16u && jrt->re_res_pool_n > 0 && qjs_tjit_pools_allowed(rt) &&
-               !rt->malloc_state.malloc_limit
-#ifdef ENABLE_DUMPS
-               && !check_dump_flag(rt, JS_DUMP_FREE)
-#endif
-                   )) {
+               !rt->malloc_state.malloc_limit && TJIT_NO_DUMP_FREE(rt))) {
         JSObject *top = (JSObject *)jrt->re_res_pool[--jrt->re_res_pool_n];
         uint32_t top_pcap = tjit_re_res_obj_prop_cap(top);
         uint32_t req_pcap =

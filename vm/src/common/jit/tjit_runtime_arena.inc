@@ -67,13 +67,8 @@ static uint8_t *tjit_arena_publish_buf_ex(TJitRuntime *jrt, const TJitBuf *b, in
     size_t dst_off = ch->used;
     size_t page_lo = dst_off & ~pmask;
     size_t page_hi = (dst_off + aligned_len + pmask) & ~pmask;
-#ifdef TJIT_DARWIN_MAP_JIT
-    (void)page_lo;
-    pthread_jit_write_protect_np(0);
-#else
-    if (mprotect(ch->base + page_lo, page_hi - page_lo, PROT_READ | PROT_WRITE) != 0)
+    if (tjit_wx_begin_write(ch, page_lo, page_hi) != 0)
         return NULL;
-#endif
     uint8_t *dst = ch->base + dst_off;
     memcpy(dst, b->buf, len);
     for (uint32_t i = 0; i < b->patch_cnt; i++) {
@@ -84,15 +79,7 @@ static uint8_t *tjit_arena_publish_buf_ex(TJitRuntime *jrt, const TJitBuf *b, in
                     (dst_off + aligned_len < ch->rx_end) ? (dst_off + aligned_len) : ch->rx_end;
                 if (clean_end > dst_off)
                     tjit_arch_fill_trap(dst, clean_end - dst_off);
-#ifdef TJIT_DARWIN_MAP_JIT
-                pthread_jit_write_protect_np(1);
-#else
-                if (page_lo < ch->rx_end)
-                    (void)mprotect(ch->base + page_lo, ch->rx_end - page_lo, PROT_READ | PROT_EXEC);
-                size_t new_lo = (page_lo < ch->rx_end) ? ch->rx_end : page_lo;
-                if (page_hi > new_lo)
-                    (void)mprotect(ch->base + new_lo, page_hi - new_lo, PROT_NONE);
-#endif
+                tjit_wx_rollback(ch, page_lo, page_hi);
                 return NULL;
             }
         }
@@ -100,21 +87,8 @@ static uint8_t *tjit_arena_publish_buf_ex(TJitRuntime *jrt, const TJitBuf *b, in
     size_t fill_end = (page_hi > ch->rx_end) ? (page_hi - dst_off) : aligned_len;
     if (fill_end > len)
         tjit_arch_fill_trap(dst + len, fill_end - len);
-#ifdef TJIT_DARWIN_MAP_JIT
-    pthread_jit_write_protect_np(1);
-#else
-    if (mprotect(ch->base + page_lo, page_hi - page_lo, PROT_READ | PROT_EXEC) != 0) {
-        int saved_errno = errno;
-        if (page_lo < ch->rx_end)
-            (void)mprotect(ch->base + page_lo, ch->rx_end - page_lo, PROT_READ | PROT_EXEC);
-        size_t new_lo = (page_lo < ch->rx_end) ? ch->rx_end : page_lo;
-        if (page_hi > new_lo)
-            (void)mprotect(ch->base + new_lo, page_hi - new_lo, PROT_NONE);
-        if (saved_errno == EACCES || saved_errno == EPERM)
-            jrt->enabled = 0; /* Graceful SELinux execmem fallback to native Tier-0 VM */
+    if (tjit_wx_end_write_rx(jrt, ch, page_lo, page_hi) != 0)
         return NULL;
-    }
-#endif
     ch->used += aligned_len;
     if (page_hi > ch->rx_end)
         ch->rx_end = page_hi;
@@ -123,12 +97,55 @@ static uint8_t *tjit_arena_publish_buf_ex(TJitRuntime *jrt, const TJitBuf *b, in
     return dst;
 }
 
+#if defined(_WIN32) && defined(__x86_64__)
+/* Single C-to-JIT ABI entry trampoline on Windows 64-bit:
+ * Preserves callee-saved RDI, RSI, and XMM6..XMM15 once at the C boundary so all
+ * compiled functions and internal JIT-to-JIT stubs keep compact internal register conventions.
+ * Signature: void abi_enter_tramp(const uint8_t *code [RCX], TJitState *st [RDX]) */
+static uint8_t *tjit_ensure_abi_enter_tramp(TJitRuntime *jrt)
+{
+    if (!jrt)
+        return NULL;
+    if (jrt->abi_enter_tramp)
+        return jrt->abi_enter_tramp;
+    TJitBuf buf;
+    tb_init(&buf);
+    TJitBuf *c = &buf;
+    x_arch_entry(c);
+    x_push(c, X_RBP);
+    x_mov_rr(c, X_RBP, X_RSP);
+    x_push(c, X_RDI);
+    x_push(c, X_RSI);
+    /* Entry RSP%16==8; +3 pushes (24B) => RSP%16==0; -160B => RSP%16==0 before CALL. */
+    x_sub64_ri(c, X_RSP, 160);
+    for (int xr = 6; xr <= 15; xr++)
+        x_movdqu_mr(c, X_RSP, (xr - 6) * 16, xr);
+    x_mov_rr(c, X_RAX, X_RCX);
+    x_mov_rr(c, X_RDI, X_RDX);
+    x_call_reg(c, X_RAX);
+    for (int xr = 6; xr <= 15; xr++)
+        x_movdqu_rm(c, xr, X_RSP, (xr - 6) * 16);
+    x_add64_ri(c, X_RSP, 160);
+    x_pop(c, X_RSI);
+    x_pop(c, X_RDI);
+    x_pop(c, X_RBP);
+    x_ret(c);
+    if (!tb_link(c) || c->oom) {
+        tb_free(&buf);
+        return NULL;
+    }
+    jrt->abi_enter_tramp = tjit_arena_publish_buf_ex(jrt, &buf, 0);
+    tb_free(&buf);
+    return jrt->abi_enter_tramp;
+}
+#endif
+
 static inline uint8_t *tjit_arena_publish_stub(TJitRuntime *jrt, const TJitBuf *b, const char *name)
 {
     uint8_t *rx = tjit_arena_publish_buf_ex(jrt, b, 0);
     if (rx && jrt && jrt->perf_map_fp && name) {
-        fprintf((FILE *)jrt->perf_map_fp, "%lx %x tjit_stub:%s\n", (unsigned long)(uintptr_t)rx,
-                b->len, name);
+        fprintf((FILE *)jrt->perf_map_fp, "%llx %x tjit_stub:%s\n",
+                (unsigned long long)(uintptr_t)rx, b->len, name);
         fflush((FILE *)jrt->perf_map_fp);
     }
     return rx;
@@ -3923,11 +3940,7 @@ tjit_free_shape_blk(JSRuntime *rt, void *sh_alloc, size_t cur_size)
 #if !defined(FORCE_GC_AT_MALLOC)
     TJitRuntime *jrt = rt->tjit_rt;
     if (likely(sh_alloc && jrt && jrt->enabled && qjs_tjit_pools_allowed(rt) && !rt->in_free &&
-               !rt->malloc_state.malloc_limit
-#ifdef ENABLE_DUMPS
-               && !check_dump_flag(rt, JS_DUMP_FREE)
-#endif
-                   )) {
+               !rt->malloc_state.malloc_limit && TJIT_NO_DUMP_FREE(rt))) {
         size_t usable = cur_size;
 #if !defined(QJS_TJIT_ASAN_ACTIVE)
         const JSMallocBlockHeader *bh = container_of(sh_alloc, JSMallocBlockHeader, user_data);
@@ -3970,11 +3983,8 @@ int tjit_try_new_shape_obj(JSContext *ctx, JSShape *sh, JSClassID class_id, JSPr
         int is_zt0 = (class_id == JS_CLASS_OBJECT || tjit_is_std_zero_tail_class(class_id));
         if (likely(is_zt0 && jrt0 && jrt0->enabled && qjs_tjit_pools_allowed(rt0) &&
                    !rt0->in_free && !rt0->malloc_state.malloc_limit &&
-                   rt0->malloc_state.malloc_size < rt0->malloc_gc_threshold
-#ifdef ENABLE_DUMPS
-                   && !check_dump_flag(rt0, JS_DUMP_FREE)
-#endif
-                       )) {
+                   rt0->malloc_state.malloc_size < rt0->malloc_gc_threshold &&
+                   TJIT_NO_DUMP_FREE(rt0))) {
             if (likely(jrt0->prom_obj_pool_n > 0)) {
                 p = (JSObject *)jrt0->prom_obj_pool[--jrt0->prom_obj_pool_n];
                 TJIT_ASAN_UNPOISON(p, sizeof(JSObject));
@@ -4063,11 +4073,7 @@ int tjit_try_new_shape_obj(JSContext *ctx, JSShape *sh, JSClassID class_id, JSPr
     int is_zt = (class_id == JS_CLASS_OBJECT || tjit_is_std_zero_tail_class(class_id));
     if (likely((is_zt || is_arr) && prop_size >= 1 && prop_size <= 28 && jrt && jrt->enabled &&
                qjs_tjit_pools_allowed(rt) && !rt->in_free && !rt->malloc_state.malloc_limit &&
-               rt->malloc_state.malloc_size < rt->malloc_gc_threshold
-#ifdef ENABLE_DUMPS
-               && !check_dump_flag(rt, JS_DUMP_FREE)
-#endif
-                   )) {
+               rt->malloc_state.malloc_size < rt->malloc_gc_threshold && TJIT_NO_DUMP_FREE(rt))) {
         int bkt = (prop_size <= 2)    ? 0
                   : (prop_size <= 4)  ? 1
                   : (prop_size <= 8)  ? 2

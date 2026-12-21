@@ -426,7 +426,7 @@ static void tc_emit_cold_slow_tail(TJitCompiler *ptc, TJitBuf *c, TJitRuntime *j
                     x_jcc(c, X_CC_NE, sf_ok);
                     x_mov_rr(c, X_RDI, X_RBX);
                     x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)tjit_lazy_init_leaf_sf);
-                    x_call_reg(c, X_RAX);
+                    x_call_c_reg(c, X_RAX);
                     tb_bind(c, sf_ok);
                 }
                 x_jmp(c, ptc->exit_exception_lbl);
@@ -454,7 +454,7 @@ static void tc_emit_cold_slow_tail(TJitCompiler *ptc, TJitBuf *c, TJitRuntime *j
                     x_jcc(c, X_CC_NE, sf_ok);
                     x_mov_rr(c, X_RDI, X_RBX);
                     x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)tjit_lazy_init_leaf_sf);
-                    x_call_reg(c, X_RAX);
+                    x_call_c_reg(c, X_RAX);
                     tb_bind(c, sf_ok);
                 }
                 x_jmp(c, ptc->exit_exception_lbl);
@@ -1510,14 +1510,14 @@ static void tc_emit_cold_slow_tail(TJitCompiler *ptc, TJitBuf *c, TJitRuntime *j
         x_mov_rr(c, X_RDI, X_R12);
         x_lea(c, X_RSI, X_RBP, -256);
         x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)tjit_free_inline_scratch);
-        x_call_reg(c, X_RAX);
+        x_call_c_reg(c, X_RAX);
         tb_bind(c, no_active_inl);
     }
     if (has_catch_op) {
         int32_t uncaught_lbl = tb_new_label(c);
         x_mov_rr(c, X_RDI, X_RBX);
         x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)tjit_unwind_to_catch);
-        x_call_reg(c, X_RAX);
+        x_call_c_reg(c, X_RAX);
         x_test64_rr(c, X_RAX, X_RAX);
         x_jcc(c, X_CC_E, uncaught_lbl);
         x_mov_rm(c, X_R13, X_RBX, offsetof(TJitState, sp));
@@ -1559,8 +1559,7 @@ static void tc_emit_cold_slow_tail(TJitCompiler *ptc, TJitBuf *c, TJitRuntime *j
         x_mov_mr(c, X_RBX, offsetof(TJitState, sp), X_RCX);
         x_mov_rr(c, X_RSI, X_RCX);
         x_mov_rr(c, X_RDI, X_R12);
-        x_mov_ri64(c, X_RAX, tjit_free_vals_fn_addr(jrt));
-        x_call_reg(c, X_RAX);
+        tjit_emit_call_free_vals(c, jrt);
     }
 
     tb_bind(c, ptc->exit_return_lbl);

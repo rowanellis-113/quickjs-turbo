@@ -364,7 +364,7 @@ static inline int tc_try_emit_ic_and_switch_peepholes(TJitCompileCtx *cu, uint32
             x_lea_rip_label(c, X_RDX, htab_lbl);
             x_mov_ri32(c, X_RCX, (int32_t)h_mask);
             x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)tjit_switch_str_slow);
-            x_call_reg(c, X_RAX);
+            x_call_c_reg(c, X_RAX);
             tc_sc_emit_reload_live_xmm(c, &cu->tc);
             x_test64_rr(c, X_RAX, X_RAX);
             x_jcc(c, X_CC_E, def_lbl);
@@ -1853,7 +1853,7 @@ static inline int tc_try_emit_slot_super_peepholes(TJitCompileCtx *cu, uint32_t 
                                         x_jcc(c, X_CC_E, eq_true_lbl);
                                         x_mov_ri64(c, X_RAX,
                                                    (uint64_t)(uintptr_t)tjit_asm_p2_str_or_bi_eq);
-                                        x_call_reg(c, X_RAX);
+                                        x_call_c_reg(c, X_RAX);
                                         tc_sc_emit_reload_live_xmm(c, &cu->tc);
                                         x_test32_rr(c, X_RAX, X_RAX);
                                         x_jcc(c, X_CC_NE, eq_true_lbl);
@@ -2742,7 +2742,7 @@ static inline int tc_try_emit_eq_and_typeof_peepholes(TJitCompileCtx *cu, uint32
                             x_mov_rr(c, X_RDI, X_RAX);
                             tc_sc_clear_xmm_unpinned(&cu->tc);
                             x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)tjit_asm_str_eq_same_len);
-                            x_call_reg(c, X_RAX);
+                            x_call_c_reg(c, X_RAX);
                             tc_sc_emit_reload_live_xmm(c, &cu->tc);
                             x_test32_rr(c, X_RAX, X_RAX);
                             x_jcc(c, X_CC_NE, eq_true_lbl);
@@ -2829,7 +2829,7 @@ static inline int tc_try_emit_eq_and_typeof_peepholes(TJitCompileCtx *cu, uint32
                 x_mov_rr(c, X_RDI, X_RAX);
                 tc_sc_clear_xmm_unpinned(&cu->tc);
                 x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)tjit_asm_str_eq_same_len);
-                x_call_reg(c, X_RAX);
+                x_call_c_reg(c, X_RAX);
                 tc_sc_emit_reload_live_xmm(c, &cu->tc);
                 x_mov_rm(c, X_RCX, X_R13, -16);
                 x_mov32_rm(c, X_RDX, X_R13, -8);
@@ -2935,7 +2935,7 @@ static inline int tc_try_emit_eq_and_typeof_peepholes(TJitCompileCtx *cu, uint32
                 x_mov_rr(c, X_RSI, X_RAX);
                 tc_sc_clear_xmm_unpinned(&cu->tc);
                 x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)tjit_asm_release_rc1);
-                x_call_reg(c, X_RAX);
+                x_call_c_reg(c, X_RAX);
                 tc_sc_emit_reload_live_xmm(c, &cu->tc);
                 if (has_br) {
                     int32_t eq_t_lbl =
@@ -2958,7 +2958,7 @@ static inline int tc_try_emit_eq_and_typeof_peepholes(TJitCompileCtx *cu, uint32
                 x_mov_rr(c, X_RSI, X_RAX);
                 tc_sc_clear_xmm_unpinned(&cu->tc);
                 x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)tjit_asm_release_rc1);
-                x_call_reg(c, X_RAX);
+                x_call_c_reg(c, X_RAX);
                 tc_sc_emit_reload_live_xmm(c, &cu->tc);
                 if (has_br) {
                     int32_t eq_f_lbl =
@@ -3088,7 +3088,7 @@ static inline int tc_try_emit_eq_and_typeof_peepholes(TJitCompileCtx *cu, uint32
                     x_mov_rr(c, X_RSI, X_RAX);
                     tc_sc_clear_xmm_unpinned(&cu->tc);
                     x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)tjit_is_callable_obj);
-                    x_call_reg(c, X_RAX);
+                    x_call_c_reg(c, X_RAX);
                     tc_sc_emit_reload_live_xmm(c, &cu->tc);
                     x_mov32_rm(c, X_RDX, X_R13, -8);
                     x_test32_rr(c, X_RAX, X_RAX);
@@ -3150,7 +3150,7 @@ static inline int tc_try_emit_eq_and_typeof_peepholes(TJitCompileCtx *cu, uint32
                 x_mov_rr(c, X_RSI, X_RAX);
                 tc_sc_clear_xmm_unpinned(&cu->tc);
                 x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)tjit_asm_release_rc1);
-                x_call_reg(c, X_RAX);
+                x_call_c_reg(c, X_RAX);
                 tc_sc_emit_reload_live_xmm(c, &cu->tc);
                 if (has_br) {
                     int32_t t_lbl =
@@ -3173,7 +3173,7 @@ static inline int tc_try_emit_eq_and_typeof_peepholes(TJitCompileCtx *cu, uint32
                 x_mov_rr(c, X_RSI, X_RAX);
                 tc_sc_clear_xmm_unpinned(&cu->tc);
                 x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)tjit_asm_release_rc1);
-                x_call_reg(c, X_RAX);
+                x_call_c_reg(c, X_RAX);
                 tc_sc_emit_reload_live_xmm(c, &cu->tc);
                 if (has_br) {
                     int32_t f_lbl =

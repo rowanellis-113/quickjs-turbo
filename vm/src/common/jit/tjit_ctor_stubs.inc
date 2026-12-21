@@ -989,11 +989,8 @@ static inline JSValue tjit_alloc_pooled_map_set_obj(JSContext *ctx, int magic)
     JSRuntime *rt = ctx->rt;
     TJitRuntime *jrt = rt->tjit_rt;
     if (likely((unsigned)magic <= 3u && jrt && jrt->enabled && qjs_tjit_pools_allowed(rt) &&
-               !rt->malloc_state.malloc_limit && JS_IsObject(ctx->class_proto[class_id])
-#ifdef ENABLE_DUMPS
-               && !check_dump_flag(rt, JS_DUMP_FREE)
-#endif
-                   )) {
+               !rt->malloc_state.malloc_limit && JS_IsObject(ctx->class_proto[class_id]) &&
+               TJIT_NO_DUMP_FREE(rt))) {
         JSObject *proto = JS_VALUE_GET_OBJ(ctx->class_proto[class_id]);
         JSShape *sh = (JSShape *)jrt->coll_empty_shape[magic];
         if (unlikely(!sh || jrt->coll_empty_proto[magic] != (void *)proto || sh->proto != proto ||
@@ -1584,11 +1581,8 @@ static __maybe_unused int tjit_asm_complete_ctor(TJitState *st, JSValue *call_ar
     if (need_empty_arrs > 0u) {
         JSShape *ash_e = ctx->array_shape;
         if (unlikely(!jrt || !jrt->enabled || !qjs_tjit_pools_allowed(rt) ||
-                     rt->malloc_state.malloc_limit ||
-#ifdef ENABLE_DUMPS
-                     check_dump_flag(rt, JS_DUMP_FREE) ||
-#endif
-                     !ash_e || !ash_e->is_hashed || ash_e->prop_count != 1 ||
+                     rt->malloc_state.malloc_limit || TJIT_DUMP_FREE(rt) || !ash_e ||
+                     !ash_e->is_hashed || ash_e->prop_count != 1 ||
                      get_shape_prop(ash_e)[0].atom != JS_ATOM_length ||
                      (get_shape_prop(ash_e)[0].flags & (JS_PROP_TMASK | JS_PROP_WRITABLE)) !=
                          JS_PROP_WRITABLE ||
@@ -1603,11 +1597,8 @@ static __maybe_unused int tjit_asm_complete_ctor(TJitState *st, JSValue *call_ar
         jrt->ctor_bc_cache[cbi].bp_cb = cb;
         jrt->ctor_bc_cache[cbi].cc = cache;
     }
-    if (likely(need_cap <= 28u && jrt && jrt->enabled && qjs_tjit_pools_allowed(rt)
-#ifdef ENABLE_DUMPS
-               && !check_dump_flag(rt, JS_DUMP_FREE)
-#endif
-                   )) {
+    if (likely(need_cap <= 28u && jrt && jrt->enabled && qjs_tjit_pools_allowed(rt) &&
+               TJIT_NO_DUMP_FREE(rt))) {
         int bkt = (need_cap <= 2u)    ? 0
                   : (need_cap <= 4u)  ? 1
                   : (need_cap <= 8u)  ? 2
@@ -1805,11 +1796,8 @@ static __maybe_unused int tjit_asm_new_array(TJitState *st, JSValue *call_argv, 
     TJitRuntime *jrt = rt->tjit_rt;
     JSShape *ash = ctx->array_shape;
     if (unlikely(!jrt || !jrt->enabled || !qjs_tjit_pools_allowed(rt) ||
-                 rt->malloc_state.malloc_limit != 0 ||
-#ifdef ENABLE_DUMPS
-                 check_dump_flag(rt, JS_DUMP_FREE) ||
-#endif
-                 !ash || !ash->is_hashed || ash->prop_count != 1 ||
+                 rt->malloc_state.malloc_limit != 0 || TJIT_DUMP_FREE(rt) || !ash ||
+                 !ash->is_hashed || ash->prop_count != 1 ||
                  JS_VALUE_GET_TAG(ctx->array_ctor) != JS_TAG_OBJECT ||
                  JS_VALUE_GET_OBJ(call_argv[-2]) != JS_VALUE_GET_OBJ(ctx->array_ctor) ||
                  get_shape_prop(ash)[0].atom != JS_ATOM_length ||
@@ -2025,7 +2013,7 @@ static __maybe_unused uint8_t *tjit_ensure_direct_ctor_stub(TJitRuntime *jrt)
         x_mov32_rr(c, X_RDX, X_RSI);
         x_mov_rr(c, X_RSI, X_R9);
         x_sub64_ri(c, X_RSP, 8);
-        x_call_reg(c, X_R8);
+        x_call_c_reg(c, X_R8);
         x_add64_ri(c, X_RSP, 8);
         x_pop(c, X_R9);
         x_pop(c, X_RCX);
@@ -2093,7 +2081,7 @@ static __maybe_unused uint8_t *tjit_ensure_direct_ctor_stub(TJitRuntime *jrt)
         x_mov_rr(c, X_RSI, X_R9);
         x_sub64_ri(c, X_RSP, 8);
         x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)tjit_asm_complete_ctor);
-        x_call_reg(c, X_RAX);
+        x_call_c_reg(c, X_RAX);
         x_add64_ri(c, X_RSP, 8);
         x_pop(c, X_R11);
         x_pop(c, X_R10);
@@ -2542,7 +2530,7 @@ static __maybe_unused uint8_t *tjit_ensure_direct_ctor_stub(TJitRuntime *jrt)
         x_mov_rr(c, X_RCX, X_RDX);
         x_mov_rr(c, X_RDX, X_R10);
         x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)tjit_asm_ctor_alloc_this);
-        x_call_reg(c, X_RAX);
+        x_call_c_reg(c, X_RAX);
         x_test64_rr(c, X_RAX, X_RAX);
         x_jcc(c, X_CC_E, alloc_exc_lbl);
         x_mov_mr(c, X_RSP, OFF_THIS, X_RAX);
@@ -2733,7 +2721,7 @@ static __maybe_unused uint8_t *tjit_ensure_direct_ctor_stub(TJitRuntime *jrt)
         x_mov_rr(c, X_RDI, X_R12);
         x_mov_rr(c, X_RSI, X_R10);
         x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)tjit_asm_free_obj);
-        x_call_reg(c, X_RAX);
+        x_call_c_reg(c, X_RAX);
         tb_bind(c, no_unroot);
     }
 
@@ -2787,15 +2775,14 @@ static __maybe_unused uint8_t *tjit_ensure_direct_ctor_stub(TJitRuntime *jrt)
         x_mov_rr(c, X_RDI, X_R12);
         x_lea(c, X_RSI, X_RSP, OFF_CST + offsetof(TJitState, result));
         x_mov_ri32(c, X_RDX, 1);
-        x_mov_ri64(c, X_RAX, tjit_free_vals_fn_addr(jrt));
-        x_call_reg(c, X_RAX);
+        tjit_emit_call_free_vals(c, jrt);
         x_jmp(c, ret_done);
 
         tb_bind(c, ret_is_obj);
         x_mov_rr(c, X_RDI, X_R12);
         x_mov_rm(c, X_RSI, X_RSP, OFF_THIS);
         x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)tjit_asm_free_obj);
-        x_call_reg(c, X_RAX);
+        x_call_c_reg(c, X_RAX);
         tb_bind(c, ret_derived);
         x_mov_rm(c, X_RAX, X_RSP, OFF_CST + offsetof(TJitState, result));
         x_mov_mr(c, X_RSP, OFF_THIS, X_RAX);
@@ -2829,8 +2816,7 @@ static __maybe_unused uint8_t *tjit_ensure_direct_ctor_stub(TJitRuntime *jrt)
         x_mov_rm(c, X_RSI, X_RSP, OFF_ARGV);
         x_sub64_ri(c, X_RSI, 32);
         x_mov_ri32(c, X_RDX, 2);
-        x_mov_ri64(c, X_RAX, tjit_free_vals_fn_addr(jrt));
-        x_call_reg(c, X_RAX);
+        tjit_emit_call_free_vals(c, jrt);
         tb_bind(c, p_done);
     }
 
@@ -2886,8 +2872,7 @@ static __maybe_unused uint8_t *tjit_ensure_direct_ctor_stub(TJitRuntime *jrt)
     x_mov_rr(c, X_RSI, X_RDI);
     x_mov_rr(c, X_RDX, X_RCX);
     x_mov_rr(c, X_RDI, X_R12);
-    x_mov_ri64(c, X_RAX, tjit_free_vals_fn_addr(jrt));
-    x_call_reg(c, X_RAX);
+    tjit_emit_call_free_vals(c, jrt);
     x_jmp(c, free_var_done);
 
     /* Cold helper: free remaining args via C */
@@ -2895,8 +2880,7 @@ static __maybe_unused uint8_t *tjit_ensure_direct_ctor_stub(TJitRuntime *jrt)
     x_mov_rr(c, X_RSI, X_RDI);
     x_mov_rr(c, X_RDX, X_RCX);
     x_mov_rr(c, X_RDI, X_R12);
-    x_mov_ri64(c, X_RAX, tjit_free_vals_fn_addr(jrt));
-    x_call_reg(c, X_RAX);
+    tjit_emit_call_free_vals(c, jrt);
     x_jmp(c, free_args_done);
 
     /* Cold helper: exception unwind (capture backtrace + unlink sf FIRST, then unroot ifo & free this_obj) */
@@ -2904,7 +2888,7 @@ static __maybe_unused uint8_t *tjit_ensure_direct_ctor_stub(TJitRuntime *jrt)
     x_lea(c, X_RDI, X_RSP, OFF_CST);
     x_lea(c, X_RSI, X_RSP, OFF_STACK);
     x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)tjit_asm_unwind_exc);
-    x_call_reg(c, X_RAX);
+    x_call_c_reg(c, X_RAX);
     {
         int32_t exc_no_wrap = tb_new_label(c);
         x_cmp32_mi(c, X_RSP, OFF_IS_WRAP, 0);
@@ -2912,7 +2896,7 @@ static __maybe_unused uint8_t *tjit_ensure_direct_ctor_stub(TJitRuntime *jrt)
         x_mov_rr(c, X_RDI, X_R12);
         x_mov_rm(c, X_RSI, X_RSP, OFF_CALLEE);
         x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)tjit_asm_free_obj);
-        x_call_reg(c, X_RAX);
+        x_call_c_reg(c, X_RAX);
         tb_bind(c, exc_no_wrap);
     }
     x_mov_rm(c, X_RSI, X_RSP, OFF_THIS);
@@ -2920,7 +2904,7 @@ static __maybe_unused uint8_t *tjit_ensure_direct_ctor_stub(TJitRuntime *jrt)
     x_jcc(c, X_CC_E, alloc_exc_lbl);
     x_mov_rr(c, X_RDI, X_R12);
     x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)tjit_asm_free_obj);
-    x_call_reg(c, X_RAX);
+    x_call_c_reg(c, X_RAX);
     tb_bind(c, alloc_exc_lbl);
     x_add64_ri(c, X_RSP, CTOR_FRAME_SZ);
     x_mov_ri32(c, X_RAX, 1);
@@ -2939,7 +2923,7 @@ static __maybe_unused uint8_t *tjit_ensure_direct_ctor_stub(TJitRuntime *jrt)
     x_mov_mr(c, X_RSP, 40, X_R11);
     x_mov_rr(c, X_RDI, X_R10);
     x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)tjit_asm_tier2_upgrade);
-    x_call_reg(c, X_RAX);
+    x_call_c_reg(c, X_RAX);
     x_mov_rr(c, X_R8, X_RAX);
     x_mov_rm(c, X_RSI, X_RSP, 0);
     x_mov_rm(c, X_RDX, X_RSP, 8);

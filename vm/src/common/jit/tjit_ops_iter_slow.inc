@@ -2344,11 +2344,7 @@ static __maybe_unused int tjit_slow_iterator_get_value_done(TJitState *st)
             int done = JS_VALUE_GET_BOOL(p->prop[1].u.value);
             JSValue val;
             if (likely(JS_REF_COUNT(p) == 1 && !p->first_weak_ref && !rt->in_free &&
-                       !rt->malloc_state.malloc_limit
-#ifdef ENABLE_DUMPS
-                       && !check_dump_flag(rt, JS_DUMP_FREE)
-#endif
-                           )) {
+                       !rt->malloc_state.malloc_limit && TJIT_NO_DUMP_FREE(rt))) {
                 val = p->prop[0].u.value;
                 p->prop[0].u.value = JS_UNDEFINED;
                 list_del(&p->header.link);

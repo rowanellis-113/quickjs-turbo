@@ -3,7 +3,14 @@
  * Strict W^X: code arena chunks are never simultaneously PROT_WRITE | PROT_EXEC. */
 #if defined(QJS_RJIT_ARCH_OK)
 
+#if defined(_M_X64) && !defined(__x86_64__)
+#define __x86_64__ 1
+#define QJS_RJIT_UNDEF_X86_64 1
+#endif
+
+#if !defined(_WIN32)
 #include <pthread.h>
+#endif
 #include "src/common/internal/interpreter-env.h"
 #include "src/common/jit/tjit_arena.h"
 #include "jit/tjit_emit_arch.h"
@@ -99,15 +106,20 @@ typedef struct RJitTLSState {
 
 /* 64-byte alignment satisfies Android 64-bit Bionic PT_TLS >= 64 and consolidates
  * all RJIT TLS accesses into a single PIC-safe TLSDESC / emutls base lookup. */
-static _Alignas(64) _Thread_local RJitTLSState rjit_tls;
+static TJIT_ALIGNAS(64) TJIT_THREAD_LOCAL RJitTLSState rjit_tls;
 
 static inline __attribute__((const)) RJitTLSState *rjit_tls_ptr(void)
 {
     return &rjit_tls;
 }
 
+#if defined(_WIN32)
+static DWORD rjit_fls_index = FLS_OUT_OF_INDEXES;
+static INIT_ONCE rjit_fls_once = INIT_ONCE_STATIC_INIT;
+#else
 static pthread_key_t rjit_pthread_key;
 static pthread_once_t rjit_pthread_once = PTHREAD_ONCE_INIT;
+#endif
 static uint64_t rjit_next_tls_id = 1;
 static uint64_t rjit_global_free_gen = 1;
 
@@ -143,16 +155,48 @@ static void rjit_tls_dtor(void *ptr)
     }
 }
 
+#if defined(_WIN32)
+static VOID WINAPI rjit_fls_dtor(PVOID ptr)
+{
+    rjit_tls_dtor(ptr);
+}
+
+static BOOL CALLBACK rjit_make_fls_key(PINIT_ONCE once, PVOID param, PVOID *ctx)
+{
+    (void)once;
+    (void)param;
+    (void)ctx;
+    rjit_fls_index = FlsAlloc(rjit_fls_dtor);
+    return TRUE;
+}
+#else
 static void rjit_make_key(void)
 {
     (void)pthread_key_create(&rjit_pthread_key, rjit_tls_dtor);
 }
+#endif
 
+#if defined(_MSC_VER)
+int lre_rjit_rt_allowed_default(void *opaque)
+{
+    (void)opaque;
+    return 1;
+}
+extern int lre_rjit_rt_allowed(void *opaque);
+#pragma comment(linker, "/alternatename:lre_rjit_rt_allowed=lre_rjit_rt_allowed_default")
+#elif defined(_WIN32)
+__attribute__((weak)) int lre_rjit_rt_allowed(void *opaque)
+{
+    (void)opaque;
+    return 1;
+}
+#else
 __attribute__((weak, visibility("hidden"))) int lre_rjit_rt_allowed(void *opaque)
 {
     (void)opaque;
     return 1;
 }
+#endif
 
 static inline RJitGlobal *rjit_get_tls(int create_if_enabled)
 {
@@ -187,8 +231,14 @@ static inline RJitGlobal *rjit_get_tls(int create_if_enabled)
     g->enabled = 1;
     g->arena.enabled = 1;
     g->arena.max_bytes = 16u * 1024u * 1024u;
+#if defined(_WIN32)
+    (void)InitOnceExecuteOnce(&rjit_fls_once, rjit_make_fls_key, NULL, NULL);
+    if (rjit_fls_index != FLS_OUT_OF_INDEXES)
+        (void)FlsSetValue(rjit_fls_index, g);
+#else
     (void)pthread_once(&rjit_pthread_once, rjit_make_key);
     (void)pthread_setspecific(rjit_pthread_key, g);
+#endif
     if (tls->tls_inst_id == 0ULL)
         tls->tls_inst_id = __atomic_fetch_add(&rjit_next_tls_id, 1ULL, __ATOMIC_RELAXED);
     tls->seen_global_free_gen = __atomic_load_n(&rjit_global_free_gen, __ATOMIC_ACQUIRE);
@@ -3282,10 +3332,10 @@ static inline int rjit_cpu_has_byte_shuffle(void)
 {
 #if defined(__SSSE3__)
     return 1;
-#elif (defined(__GNUC__) || defined(__clang__)) && !defined(__MINGW32__) && !defined(__ANDROID__)
+#elif (defined(__GNUC__) || defined(__clang__) || defined(_MSC_VER)) && !defined(__ANDROID__)
     static int cached = -1;
     if (cached < 0)
-        cached = __builtin_cpu_supports("ssse3") ? 1 : 0;
+        cached = tjit_arch_has_ssse3() ? 1 : 0;
     return cached;
 #else
     return 0;
@@ -4870,10 +4920,18 @@ static RJitEntryFn rjit_compile_8bit(const uint8_t *bc_buf, const uint8_t *entry
         rjit_assign_zbt_slots_amd64(&rc.zbt, is_search);
     const int uses_rbp = (!rc.is_zero_bt || rc.zbt.uses_extra_reg0);
     const int uses_r15 = (!rc.is_zero_bt || rc.zbt.uses_extra_reg1);
+#if defined(_WIN32)
+    const uint32_t npushes = 6u + (uses_rbp ? 1u : 0u) + (uses_r15 ? 1u : 0u);
+    const uint32_t xmm_save_bytes = 160u;
+#else
     const uint32_t npushes = 4u + (uses_rbp ? 1u : 0u) + (uses_r15 ? 1u : 0u);
+    const uint32_t xmm_save_bytes = 0u;
+#endif
     const uint32_t base_sub = ((npushes & 1u) != 0u) ? 80u : 72u;
-    const uint32_t frame_sub =
-        base_sub + (rc.is_zero_bt ? (((rc.zbt.stack_stage_cnt + 1u) & ~1u) * 8u) : 0u);
+    const uint32_t zbt_stage_bytes =
+        rc.is_zero_bt ? (((rc.zbt.stack_stage_cnt + 1u) & ~1u) * 8u) : 0u;
+    const uint32_t xmm_save_off = base_sub + zbt_stage_bytes;
+    const uint32_t frame_sub = xmm_save_off + xmm_save_bytes;
 
     TJitBuf *c = &rc.code;
     rc.ret_lbl = tb_new_label(c);
@@ -4884,10 +4942,15 @@ static RJitEntryFn rjit_compile_8bit(const uint8_t *bc_buf, const uint8_t *entry
     rc.save_cap_check_lbl = rc.is_zero_bt ? -1 : tb_new_label(c);
     rc.word_bm_lbl = -1;
 
-    /* Prologue: (RDI=s, RSI=capture, RDX=cptr) */
+    /* Prologue: SysV (RDI=s, RSI=capture, RDX=cptr, RCX=entry, R8=lookahead)
+     * or Windows 64-bit (RCX=s, RDX=capture, R8=cptr, R9=entry, [entry_rsp+40]=lookahead) */
     x_arch_entry(c);
     if (uses_rbp)
         x_push(c, X_RBP);
+#if defined(_WIN32)
+    x_push(c, X_RDI);
+    x_push(c, X_RSI);
+#endif
     x_push(c, X_RBX);
     x_push(c, X_R12);
     x_push(c, X_R13);
@@ -4895,12 +4958,22 @@ static RJitEntryFn rjit_compile_8bit(const uint8_t *bc_buf, const uint8_t *entry
     if (uses_r15)
         x_push(c, X_R15);
     x_sub64_ri(c, X_RSP, (int32_t)frame_sub);
+#if defined(_WIN32)
+    for (int xr = 6; xr <= 15; xr++)
+        x_movdqu_mr(c, X_RSP, (int32_t)xmm_save_off + (xr - 6) * 16, xr);
+    x_mov_mr(c, X_RSP, 40, X_R9); /* [rsp + 40] = entry */
+    x_mov_rm(c, X_RAX, X_RSP, (int32_t)(frame_sub + npushes * 8u + 40u));
+    x_mov_mr(c, X_RSP, 64, X_RAX); /* [rsp + 64] = lookahead */
+    x_mov_rr(c, X_RBX, X_RCX);     /* s */
+    x_mov_rr(c, X_R12, X_RDX);     /* capture */
+    x_mov_rr(c, X_R13, X_R8);      /* cptr */
+#else
     x_mov_mr(c, X_RSP, 40, X_RCX); /* [rsp + 40] = entry */
     x_mov_mr(c, X_RSP, 64, X_R8);  /* [rsp + 64] = lookahead */
-
-    x_mov_rr(c, X_RBX, X_RDI); /* s */
-    x_mov_rr(c, X_R12, X_RSI); /* capture */
-    x_mov_rr(c, X_R13, X_RDX); /* cptr */
+    x_mov_rr(c, X_RBX, X_RDI);     /* s */
+    x_mov_rr(c, X_R12, X_RSI);     /* capture */
+    x_mov_rr(c, X_R13, X_RDX);     /* cptr */
+#endif
     x_mov_rm(c, X_R14, X_RBX, offsetof(REExecContext, cbuf_end));
     if (!rc.is_zero_bt) {
         x_mov_rm(c, X_R15, X_RBX, offsetof(REExecContext, stack_buf));
@@ -4998,7 +5071,7 @@ static RJitEntryFn rjit_compile_8bit(const uint8_t *bc_buf, const uint8_t *entry
             x_mov_rr(c, X_RDX, X_R13);
             x_lea(c, X_RCX, X_RSP, 56);
             x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)rjit_scan_lookahead_helper);
-            x_call_reg(c, X_RAX);
+            x_call_c_reg(c, X_RAX);
             x_test64_rr(c, X_RAX, X_RAX);
             x_jcc(c, X_CC_NE, la_hit);
             x_mov32_rm(c, X_RAX, X_RSP, 56);
@@ -5455,7 +5528,7 @@ static RJitEntryFn rjit_compile_8bit(const uint8_t *bc_buf, const uint8_t *entry
                 x_add64_ri(c, X_RSI, (int32_t)pos);
             x_mov_rr(c, X_RDX, X_R13);
             x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)rjit_search_lookahead_helper);
-            x_call_reg(c, X_RAX);
+            x_call_c_reg(c, X_RAX);
             x_test32_rr(c, X_RAX, X_RAX);
             x_jcc(c, X_CC_S, rc.ret_lbl);
             x_jcc(c, X_CC_E, rc.no_match_lbl);
@@ -5919,7 +5992,7 @@ static RJitEntryFn rjit_compile_8bit(const uint8_t *bc_buf, const uint8_t *entry
             x_lea(c, X_RDX, X_RSP, 32);
             x_lea(c, X_RCX, X_RSP, 56);
             x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)rjit_lookahead_match_helper);
-            x_call_reg(c, X_RAX);
+            x_call_c_reg(c, X_RAX);
             x_mov_rm(c, X_R15, X_RSP, 24);
             x_mov_rm(c, X_RBP, X_RSP, 32);
             x_mov_rm(c, X_R13, X_RSP, 56);
@@ -5943,7 +6016,7 @@ static RJitEntryFn rjit_compile_8bit(const uint8_t *bc_buf, const uint8_t *entry
             x_lea(c, X_RDX, X_RSP, 24);
             x_lea(c, X_RCX, X_RSP, 32);
             x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)rjit_neg_lookahead_match_helper);
-            x_call_reg(c, X_RAX);
+            x_call_c_reg(c, X_RAX);
             x_mov_rm(c, X_R15, X_RSP, 24);
             x_mov_rm(c, X_RBP, X_RSP, 32);
             x_jmp(c, rc.no_match_lbl);
@@ -5960,7 +6033,7 @@ static RJitEntryFn rjit_compile_8bit(const uint8_t *bc_buf, const uint8_t *entry
                 x_add64_ri(c, X_RCX, (int32_t)pos);
             x_mov_ri32(c, X_R8, (op == REOP_back_reference_i) ? 1 : 0);
             x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)rjit_backref8_helper);
-            x_call_reg(c, X_RAX);
+            x_call_c_reg(c, X_RAX);
             x_test64_rr(c, X_RAX, X_RAX);
             x_jcc(c, X_CC_E, rc.no_match_lbl);
             x_mov_rr(c, X_R13, X_RAX);
@@ -6045,7 +6118,7 @@ static RJitEntryFn rjit_compile_8bit(const uint8_t *bc_buf, const uint8_t *entry
     x_mov_mr(c, X_RSP, 24, X_RCX);
     x_mov_rr(c, X_RDI, X_RBX);
     x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)rjit_poll_timeout_helper);
-    x_call_reg(c, X_RAX);
+    x_call_c_reg(c, X_RAX);
     x_test32_rr(c, X_RAX, X_RAX);
     x_jcc(c, X_CC_NE, rc.ret_lbl);
     x_mov_rm(c, X_RCX, X_RSP, 24);
@@ -6062,7 +6135,7 @@ static RJitEntryFn rjit_compile_8bit(const uint8_t *bc_buf, const uint8_t *entry
         x_lea(c, X_RSI, X_RSP, 0);    /* arg2: &sp */
         x_lea(c, X_RDX, X_RSP, 8);    /* arg3: &bp */
         x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)rjit_grow_stack);
-        x_call_reg(c, X_RAX);
+        x_call_c_reg(c, X_RAX);
         x_test32_rr(c, X_RAX, X_RAX);
         x_jcc(c, X_CC_NE, rc.ret_lbl);
         x_mov_rm(c, X_R15, X_RSP, 0);
@@ -6110,7 +6183,7 @@ static RJitEntryFn rjit_compile_8bit(const uint8_t *bc_buf, const uint8_t *entry
             x_push(c, X_R8);
             x_push(c, X_R9);
             x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)rjit_grow_stack);
-            x_call_reg(c, X_RAX);
+            x_call_c_reg(c, X_RAX);
             x_pop(c, X_R9);
             x_pop(c, X_R8);
             x_test32_rr(c, X_RAX, X_RAX);
@@ -6147,6 +6220,10 @@ static RJitEntryFn rjit_compile_8bit(const uint8_t *bc_buf, const uint8_t *entry
     tb_bind(c, rc.ret_0_lbl);
     x_xor32_rr(c, X_RAX, X_RAX);
     tb_bind(c, rc.ret_lbl);
+#if defined(_WIN32)
+    for (int xr = 6; xr <= 15; xr++)
+        x_movdqu_rm(c, xr, X_RSP, (int32_t)xmm_save_off + (xr - 6) * 16);
+#endif
     x_add64_ri(c, X_RSP, (int32_t)frame_sub);
     if (uses_r15)
         x_pop(c, X_R15);
@@ -6154,6 +6231,10 @@ static RJitEntryFn rjit_compile_8bit(const uint8_t *bc_buf, const uint8_t *entry
     x_pop(c, X_R13);
     x_pop(c, X_R12);
     x_pop(c, X_RBX);
+#if defined(_WIN32)
+    x_pop(c, X_RSI);
+    x_pop(c, X_RDI);
+#endif
     if (uses_rbp)
         x_pop(c, X_RBP);
     x_ret(c);
@@ -6797,7 +6878,7 @@ int lre_rjit_sticky_reject8(const uint8_t *bc_buf, const uint8_t *cbuf, int cind
 }
 
 #ifdef QJS_TEST_CTOR_CACHE_PROBES
-__attribute__((visibility("default"))) uint32_t lre_rjit_debug_compiled_count(int cbuf_type)
+TJIT_EXPORT uint32_t lre_rjit_debug_compiled_count(int cbuf_type)
 {
     RJitTLSState *tls = rjit_tls_ptr();
     RJitGlobal *rg = tls->inst;
@@ -6813,7 +6894,7 @@ __attribute__((visibility("default"))) uint32_t lre_rjit_debug_compiled_count(in
     return cnt;
 }
 
-__attribute__((visibility("default"))) uint32_t lre_rjit_debug_zero_bt_count(int cbuf_type)
+TJIT_EXPORT uint32_t lre_rjit_debug_zero_bt_count(int cbuf_type)
 {
     RJitTLSState *tls = rjit_tls_ptr();
     RJitGlobal *rg = tls->inst;
@@ -7276,7 +7357,7 @@ void lre_rjit_note_zbt_exec_shape_hit(int shift, uint32_t caps_filled, int kind_
 }
 
 #ifdef QJS_TEST_CTOR_CACHE_PROBES
-__attribute__((visibility("default"))) uint32_t lre_rjit_debug_zbt_exec_shape_count(int kind)
+TJIT_EXPORT uint32_t lre_rjit_debug_zbt_exec_shape_count(int kind)
 {
     const RJitTLSState *tls = rjit_tls_ptr();
     if (kind < 0)
@@ -7388,7 +7469,7 @@ void lre_rjit_note_zbt_test_search_hit(int shift, int kind)
 }
 
 #ifdef QJS_TEST_CTOR_CACHE_PROBES
-__attribute__((visibility("default"))) uint32_t lre_rjit_debug_zbt_test_search_count(int kind)
+TJIT_EXPORT uint32_t lre_rjit_debug_zbt_test_search_count(int kind)
 {
     const RJitTLSState *tls = rjit_tls_ptr();
     if (kind < 0)
@@ -7630,5 +7711,10 @@ void lre_rjit_close_general_session(LREGeneralRjitSession *gs)
         gs->took_tls = 0;
     }
 }
+
+#ifdef QJS_RJIT_UNDEF_X86_64
+#undef __x86_64__
+#undef QJS_RJIT_UNDEF_X86_64
+#endif
 
 #endif /* QJS_RJIT_ARCH_OK */

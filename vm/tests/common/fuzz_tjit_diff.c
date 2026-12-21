@@ -29,6 +29,23 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#if defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+static inline int fuzz_setenv(const char *k, const char *v, int ov)
+{
+    (void)ov;
+    return _putenv_s(k, v ? v : "");
+}
+#define setenv(k, v, o) fuzz_setenv((k), (v), (o))
+#endif
+#if defined(_MSC_VER) && !defined(__clang__)
+#define FUZZ_UNUSED
+#else
+#define FUZZ_UNUSED __attribute__((unused))
+#endif
 
 #include "quickjs-turbo.h"
 #include "quickjs.h"
@@ -399,7 +416,7 @@ size_t LLVMFuzzerCustomMutator(uint8_t *data, size_t size, size_t max_size, unsi
 }
 
 /* Seeded structured JS generator covering 10 tricky TJIT/RJIT/IC/GC edges */
-static __attribute__((unused)) void synthesize_program(uint32_t seed, char *out, size_t cap)
+static FUZZ_UNUSED void synthesize_program(uint32_t seed, char *out, size_t cap)
 {
     uint32_t rng = seed * 2654435761u + 17u;
     static const char *const kOps[] = {"+", "-", "*", "|", "&", "^", ">>>", "<<", "==", "===", "<"};
@@ -636,7 +653,11 @@ void __sanitizer_cov_trace_pc(void)
 {
     if (!g_trace_active)
         return;
+#if defined(_MSC_VER) && !defined(__clang__)
+    uintptr_t pc = (uintptr_t)_ReturnAddress();
+#else
     uintptr_t pc = (uintptr_t)__builtin_return_address(0);
+#endif
     uint32_t idx = (uint32_t)(((pc >> 2) ^ (pc >> 15) * 2654435761u) & (COV_MAP_SIZE - 1u));
     uint8_t h = g_run_hits[idx];
     if (h < 255u)
@@ -671,9 +692,16 @@ typedef struct CorpusItem {
 
 static uint64_t monotonic_ms(void)
 {
+#if defined(_WIN32)
+    LARGE_INTEGER freq, ctr;
+    QueryPerformanceFrequency(&freq);
+    QueryPerformanceCounter(&ctr);
+    return (uint64_t)((ctr.QuadPart * 1000LL) / freq.QuadPart);
+#else
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (uint64_t)ts.tv_sec * 1000ULL + (uint64_t)ts.tv_nsec / 1000000ULL;
+#endif
 }
 
 int main(int argc, char **argv)

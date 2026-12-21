@@ -119,7 +119,7 @@ tjit_direct_call_js_nt(JSContext *ctx, JSValueConst func_obj, JSValueConst this_
     JSContext *callee_ctx = cb->realm;
     JSStackFrame sf;
     sf.prev_frame = rt->current_stack_frame;
-    sf.cur_func = (JSValue)func_obj;
+    sf.cur_func = func_obj;
     sf.arg_buf = arg_buf;
     sf.var_buf = var_buf;
     sf.var_refs = frame_vrefs;
@@ -1770,7 +1770,7 @@ static inline int tjit_direct_call_cfunc(JSContext *ctx, JSValueConst func_obj,
         JSStackFrame c_sf;
         memset(&c_sf, 0, sizeof(c_sf));
         c_sf.prev_frame = c_rt->current_stack_frame;
-        c_sf.cur_func = (JSValue)func_obj;
+        c_sf.cur_func = func_obj;
         c_sf.arg_count = (uint16_t)c_sfn;
         c_sf.arg_buf = (JSValue *)c_abuf;
         c_rt->current_stack_frame = &c_sf;
@@ -2093,7 +2093,7 @@ static inline int tjit_direct_call_cfunc(JSContext *ctx, JSValueConst func_obj,
     sf.prev_frame = rt->current_stack_frame;
     sf.is_strict_mode = false;
     sf.is_constructor = false;
-    sf.cur_func = (JSValue)func_obj;
+    sf.cur_func = func_obj;
     sf.arg_count = (uint16_t)sf_argc;
     sf.arg_buf = (JSValue *)arg_buf;
     sf.var_buf = NULL;
@@ -2130,8 +2130,7 @@ static inline int tjit_direct_call_coro_fn(JSContext *ctx, JSValueConst func_obj
                  js_check_stack_overflow(ctx->rt, 512)))
         return -1;
     if (cb->func_kind == JS_FUNC_GENERATOR) {
-        int frc = tjit_try_fast_create_generator(ctx, (JSValue)func_obj, (JSValue)this_val, argc,
-                                                 call_argv, 0, pret);
+        int frc = tjit_try_fast_create_generator(ctx, func_obj, this_val, argc, call_argv, 0, pret);
         if (frc >= 0)
             return frc;
     }
@@ -2318,11 +2317,7 @@ static __maybe_unused int tjit_slow_regexp(TJitState *st)
                JS_VALUE_GET_TAG(pat) == JS_TAG_STRING && JS_VALUE_GET_TAG(bc) == JS_TAG_STRING)) {
         TJitRuntime *jrt = ctx->rt->tjit_rt;
         if (likely(jrt && jrt->regexp_pool_n > 0 && qjs_tjit_pools_allowed(ctx->rt) &&
-                   !ctx->rt->malloc_state.malloc_limit
-#ifdef ENABLE_DUMPS
-                   && !check_dump_flag(ctx->rt, JS_DUMP_FREE)
-#endif
-                       )) {
+                   !ctx->rt->malloc_state.malloc_limit && TJIT_NO_DUMP_FREE(ctx->rt))) {
             JSObject *rp = (JSObject *)jrt->regexp_pool[jrt->regexp_pool_n - 1u];
             if (likely(rp->shape == rsh)) {
                 jrt->regexp_pool_n--;
@@ -2368,11 +2363,7 @@ static inline __attribute__((always_inline)) JSValue tjit_alloc_object_with_cap(
 {
     JSRuntime *rt = ctx->rt;
     uint32_t need_cap = pre_cap > (uint32_t)sh->prop_size ? pre_cap : (uint32_t)sh->prop_size;
-    if (likely(need_cap <= 28u && qjs_tjit_pools_allowed(rt)
-#ifdef ENABLE_DUMPS
-               && !check_dump_flag(rt, JS_DUMP_FREE)
-#endif
-                   )) {
+    if (likely(need_cap <= 28u && qjs_tjit_pools_allowed(rt) && TJIT_NO_DUMP_FREE(rt))) {
         int bkt = (need_cap <= 2u)    ? 0
                   : (need_cap <= 4u)  ? 1
                   : (need_cap <= 8u)  ? 2
@@ -2460,11 +2451,8 @@ static inline __attribute__((always_inline)) JSValue tjit_alloc_object_with_cap(
     if (need_cap > 28u && need_cap <= 32u) {
         TJitRuntime *jrt64 = rt->tjit_rt;
         if (likely(jrt64 && jrt64->enabled && qjs_tjit_pools_allowed(rt) &&
-                   jrt64->obj_pool4_big_n > 0 && !rt->malloc_state.malloc_limit
-#ifdef ENABLE_DUMPS
-                   && !check_dump_flag(rt, JS_DUMP_FREE)
-#endif
-                       )) {
+                   jrt64->obj_pool4_big_n > 0 && !rt->malloc_state.malloc_limit &&
+                   TJIT_NO_DUMP_FREE(rt))) {
             JSObject *p = (JSObject *)jrt64->obj_pool4_big[--jrt64->obj_pool4_big_n];
             p->class_id = JS_CLASS_OBJECT;
             p->extensible = true;
@@ -2649,16 +2637,13 @@ static __maybe_unused JSValue tjit_json_alloc_arr_fast(JSContext *ctx, uint32_t 
     JSRuntime *rt = ctx->rt;
     TJitRuntime *jrt = rt->tjit_rt;
     JSShape *ash = ctx->array_shape;
-    if (likely(
-            cnt <= 8u && jrt && jrt->enabled && qjs_tjit_pools_allowed(rt) &&
-            !rt->malloc_state.malloc_limit && jrt->arr_pool_ctx == (void *)ctx &&
-            jrt->arr_pool_n > 0 && ash != NULL && ash->is_hashed && ash->prop_count == 1 &&
-            get_shape_prop(ash)[0].atom == JS_ATOM_length &&
-            (get_shape_prop(ash)[0].flags & (JS_PROP_TMASK | JS_PROP_WRITABLE)) == JS_PROP_WRITABLE
-#ifdef ENABLE_DUMPS
-            && !check_dump_flag(rt, JS_DUMP_FREE)
-#endif
-                )) {
+    if (likely(cnt <= 8u && jrt && jrt->enabled && qjs_tjit_pools_allowed(rt) &&
+               !rt->malloc_state.malloc_limit && jrt->arr_pool_ctx == (void *)ctx &&
+               jrt->arr_pool_n > 0 && ash != NULL && ash->is_hashed && ash->prop_count == 1 &&
+               get_shape_prop(ash)[0].atom == JS_ATOM_length &&
+               (get_shape_prop(ash)[0].flags & (JS_PROP_TMASK | JS_PROP_WRITABLE)) ==
+                   JS_PROP_WRITABLE &&
+               TJIT_NO_DUMP_FREE(rt))) {
         JSObject *p = (JSObject *)jrt->arr_pool[--jrt->arr_pool_n];
         p->shape = js_dup_shape(ash);
         p->class_id = JS_CLASS_ARRAY;
@@ -3473,11 +3458,8 @@ static __maybe_unused int tjit_slow_array_from(TJitState *st, int argc)
     TJitRuntime *jrt = rt->tjit_rt;
     JSShape *ash = ctx->array_shape;
     if (likely((uint32_t)argc <= 16u && jrt && jrt->enabled && qjs_tjit_pools_allowed(rt) &&
-               !rt->malloc_state.malloc_limit &&
-#ifdef ENABLE_DUMPS
-               !check_dump_flag(rt, JS_DUMP_FREE) &&
-#endif
-               ash != NULL && ash->is_hashed && ash->prop_count == 1 &&
+               !rt->malloc_state.malloc_limit && TJIT_NO_DUMP_FREE(rt) && ash != NULL &&
+               ash->is_hashed && ash->prop_count == 1 &&
                get_shape_prop(ash)[0].atom == JS_ATOM_length &&
                (get_shape_prop(ash)[0].flags & (JS_PROP_TMASK | JS_PROP_WRITABLE)) ==
                    JS_PROP_WRITABLE)) {

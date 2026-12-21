@@ -351,7 +351,7 @@ static inline int tc_try_emit_core_opcode(TJitCompileCtx *cu, uint32_t *p_pos, i
                                 } else {
                                     x_mov_ri64(c, X_RAX,
                                                (uint64_t)(uintptr_t)tjit_asm_str_eq_same_len);
-                                    x_call_reg(c, X_RAX);
+                                    x_call_c_reg(c, X_RAX);
                                     tc_sc_emit_reload_live_xmm(c, &cu->tc);
                                     tc_sc_emit_reload_live_xmm(c, &cu->tc);
                                     x_test32_rr(c, X_RAX, X_RAX);
@@ -2694,7 +2694,7 @@ static inline int tc_try_emit_core_opcode(TJitCompileCtx *cu, uint32_t *p_pos, i
                     x_sub64_ri(c, X_RSP, 16);
                     x_movq_rx(c, X_RDI, 0);
                     x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)tjit_f64_bits_to_int32);
-                    x_call_reg(c, X_RAX);
+                    x_call_c_reg(c, X_RAX);
                     x_add64_ri(c, X_RSP, 16);
                     tc_sc_emit_reload_live_xmm(c, &cu->tc);
                     tb_bind(c, f_done);
@@ -2772,7 +2772,7 @@ static inline int tc_try_emit_core_opcode(TJitCompileCtx *cu, uint32_t *p_pos, i
                     x_sub64_ri(c, X_RSP, 16);
                     x_movq_rx(c, X_RDI, 0);
                     x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)tjit_f64_bits_to_int32);
-                    x_call_reg(c, X_RAX);
+                    x_call_c_reg(c, X_RAX);
                     x_add64_ri(c, X_RSP, 16);
                     tc_sc_emit_reload_live_xmm(c, &cu->tc);
                     x_jmp(c, b_do_alu);
@@ -2855,7 +2855,7 @@ static inline int tc_try_emit_core_opcode(TJitCompileCtx *cu, uint32_t *p_pos, i
                 x_sub64_ri(c, X_RSP, 8);
                 x_mov_rm(c, X_RDI, X_R13, -16);
                 x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)tjit_f64_bits_to_int32);
-                x_call_reg(c, X_RAX);
+                x_call_c_reg(c, X_RAX);
                 x_add64_ri(c, X_RSP, 8);
                 x_pop(c, X_RCX);
                 tc_sc_emit_reload_live_xmm(c, &cu->tc);
@@ -2968,7 +2968,7 @@ static inline int tc_try_emit_core_opcode(TJitCompileCtx *cu, uint32_t *p_pos, i
                 x_sub64_ri(c, X_RSP, 8);
                 x_mov_rm(c, X_RDI, X_R13, -32);
                 x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)tjit_f64_bits_to_int32);
-                x_call_reg(c, X_RAX);
+                x_call_c_reg(c, X_RAX);
                 x_add64_ri(c, X_RSP, 8);
                 x_pop(c, X_R8);
                 tc_sc_emit_reload_live_xmm(c, &cu->tc);
@@ -2996,7 +2996,7 @@ static inline int tc_try_emit_core_opcode(TJitCompileCtx *cu, uint32_t *p_pos, i
                 x_sub64_ri(c, X_RSP, 8);
                 x_mov_rm(c, X_RDI, X_R13, -16);
                 x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)tjit_f64_bits_to_int32);
-                x_call_reg(c, X_RAX);
+                x_call_c_reg(c, X_RAX);
                 x_mov32_rr(c, X_RCX, X_RAX);
                 x_add64_ri(c, X_RSP, 8);
                 x_pop(c, X_RAX);

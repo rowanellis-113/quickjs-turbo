@@ -17,6 +17,14 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#if defined(_WIN32)
+static inline int gcs_setenv(const char *k, const char *v, int ov)
+{
+    (void)ov;
+    return _putenv_s(k, v ? v : "");
+}
+#define setenv(k, v, o) gcs_setenv((k), (v), (o))
+#endif
 
 #include "quickjs-turbo.h"
 #include "quickjs.h"

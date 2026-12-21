@@ -1431,9 +1431,9 @@ static int tc_finalize_and_publish_code(TJitCompileCtx *cu)
             (void)JS_AtomGetStrRT(rt, fn_buf, (int)sizeof(fn_buf), b->func_name);
         if (b->filename != JS_ATOM_NULL)
             (void)JS_AtomGetStrRT(rt, file_buf, (int)sizeof(file_buf), b->filename);
-        fprintf((FILE *)jrt->perf_map_fp, "%lx %x tjit_T%d:%s@%s:%d\n",
-                (unsigned long)(uintptr_t)rx, c->len, cu->tier, fn_buf[0] ? fn_buf : "<anonymous>",
-                file_buf[0] ? file_buf : "<eval>", b->line_num);
+        fprintf((FILE *)jrt->perf_map_fp, "%llx %x tjit_T%d:%s@%s:%d\n",
+                (unsigned long long)(uintptr_t)rx, c->len, cu->tier,
+                fn_buf[0] ? fn_buf : "<anonymous>", file_buf[0] ? file_buf : "<eval>", b->line_num);
         fflush((FILE *)jrt->perf_map_fp);
     }
     if (!tjit_ensure_direct_call_stub(jrt) || !tjit_ensure_proto_call_stub(jrt))

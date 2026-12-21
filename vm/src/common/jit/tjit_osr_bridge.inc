@@ -472,7 +472,7 @@ tjit_linux_try_call_direct(JSContext *ctx, JSValueConst func_obj, JSValueConst t
     } else {
         JSStackFrame *sf = (JSStackFrame *)lframe.sf_buf;
         sf->prev_frame = rt->current_stack_frame;
-        sf->cur_func = (JSValue)func_obj;
+        sf->cur_func = func_obj;
         sf->arg_buf = arg_buf;
         sf->var_buf = var_buf;
         sf->var_refs = frame_vrefs;
@@ -521,11 +521,9 @@ static __maybe_unused int tjit_try_create_iter_result(JSContext *ctx, JSShape *i
 {
     JSRuntime *rt = ctx->rt;
     TJitRuntime *jrt = rt->tjit_rt;
-    if (likely(jrt && jrt->enabled && qjs_tjit_pools_allowed(rt) && !rt->malloc_state.malloc_limit
-#ifdef ENABLE_DUMPS
-               && !check_dump_flag(rt, JS_DUMP_FREE)
-#endif
-               && (jrt->obj_pool_n[0] > 0 || jrt->obj_pool_ext_n[0] > 0))) {
+    if (likely(jrt && jrt->enabled && qjs_tjit_pools_allowed(rt) &&
+               !rt->malloc_state.malloc_limit && TJIT_NO_DUMP_FREE(rt) &&
+               (jrt->obj_pool_n[0] > 0 || jrt->obj_pool_ext_n[0] > 0))) {
         JSObject *p = (jrt->obj_pool_n[0] > 0)
                           ? (JSObject *)jrt->obj_pool[0][--jrt->obj_pool_n[0]]
                           : (JSObject *)jrt->obj_pool_ext[0][--jrt->obj_pool_ext_n[0]];
@@ -558,14 +556,8 @@ static int tjit_try_recycle_prom_obj(JSRuntime *rt, JSObject *p)
 {
     TJitRuntime *jrt = rt->tjit_rt;
     if (likely(jrt && jrt->enabled && qjs_tjit_pools_allowed(rt) && !rt->in_free &&
-               !rt->malloc_state.malloc_limit && jrt->prom_obj_pool_n < 1024u
-#ifdef ENABLE_DUMPS
-               && !check_dump_flag(rt, JS_DUMP_FREE)
-#endif
-#ifdef QJS_HYBRID_INLINE_PROPERTIES
-               && !qjs_inline_property_current(p)
-#endif
-                   )) {
+               !rt->malloc_state.malloc_limit && jrt->prom_obj_pool_n < 1024u &&
+               TJIT_NO_DUMP_FREE(rt) && TJIT_NOT_INLINE_PROP(p))) {
         JSMallocBlockHeader *ob = container_of(p, JSMallocBlockHeader, user_data);
         if (likely(ob->u.block_idx != JS_ARENA_FREE_NIL &&
                    ob->block_size_idx < JS_ARENA_BLOCK_SIZE_COUNT && p->prop == NULL)) {
@@ -585,11 +577,8 @@ static inline __attribute__((hot)) JSValue tjit_try_alloc_prom_obj(JSContext *ct
     JSRuntime *rt = ctx->rt;
     TJitRuntime *jrt = rt->tjit_rt;
     if (likely(jrt && jrt->enabled && qjs_tjit_pools_allowed(rt) && jrt->prom_obj_pool_n > 0 &&
-               !rt->malloc_state.malloc_limit && JS_IsObject(ctx->class_proto[JS_CLASS_PROMISE])
-#ifdef ENABLE_DUMPS
-               && !check_dump_flag(rt, JS_DUMP_FREE)
-#endif
-                   )) {
+               !rt->malloc_state.malloc_limit && JS_IsObject(ctx->class_proto[JS_CLASS_PROMISE]) &&
+               TJIT_NO_DUMP_FREE(rt))) {
         JSObject *proto = JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_PROMISE]);
         JSShape *sh = find_hashed_shape_proto(rt, proto);
         if (likely(sh && sh->prop_size == 0 && sh->prop_count == 0)) {
@@ -695,11 +684,8 @@ static JSValue tjit_alloc_coro_inst(JSContext *ctx, JSValueConst func_obj, int c
     JSRuntime *rt = ctx->rt;
     TJitRuntime *jrt = rt->tjit_rt;
     if (likely(jrt && jrt->enabled && qjs_tjit_pools_allowed(rt) &&
-               !rt->malloc_state.malloc_limit && JS_VALUE_GET_TAG(func_obj) == JS_TAG_OBJECT
-#ifdef ENABLE_DUMPS
-               && !check_dump_flag(rt, JS_DUMP_FREE)
-#endif
-                   )) {
+               !rt->malloc_state.malloc_limit && JS_VALUE_GET_TAG(func_obj) == JS_TAG_OBJECT &&
+               TJIT_NO_DUMP_FREE(rt))) {
         JSObject *fp = JS_VALUE_GET_OBJ(func_obj);
         if (likely(!fp->is_exotic && js_class_has_bytecode(fp->class_id))) {
             JSFunctionBytecode *b = fp->u.func.function_bytecode;
@@ -1160,11 +1146,8 @@ static JSValue tjit_create_pair_array_fast(JSContext *ctx, JSValueConst k, JSVal
     TJitRuntime *jrt = rt->tjit_rt;
     JSShape *ash = ctx->array_shape;
     if (likely(jrt && jrt->enabled && qjs_tjit_pools_allowed(rt) &&
-               !rt->malloc_state.malloc_limit &&
-#ifdef ENABLE_DUMPS
-               !check_dump_flag(rt, JS_DUMP_FREE) &&
-#endif
-               ash != NULL && ash->is_hashed && ash->prop_count == 1 &&
+               !rt->malloc_state.malloc_limit && TJIT_NO_DUMP_FREE(rt) && ash != NULL &&
+               ash->is_hashed && ash->prop_count == 1 &&
                get_shape_prop(ash)[0].atom == JS_ATOM_length &&
                (get_shape_prop(ash)[0].flags & (JS_PROP_TMASK | JS_PROP_WRITABLE)) ==
                    JS_PROP_WRITABLE)) {
