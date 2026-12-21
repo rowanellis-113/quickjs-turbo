@@ -8,6 +8,7 @@ the already-qualified prepared capsule; no binary object ABI or generated object
 import hashlib
 import json
 import re
+import sys
 from c_workers import module, replace_one
 
 
