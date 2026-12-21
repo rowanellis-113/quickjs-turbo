@@ -2920,13 +2920,24 @@ static __maybe_unused int tjit_slow_check_object(TJitState *st)
 
 static __maybe_unused int tjit_slow_copy_data_props(TJitState *st, uint32_t mask)
 {
+    JSContext *ctx = st->ctx;
     JSValue *sp = st->sp;
+    JSValue target = sp[-1 - (int)(mask & 3u)];
+    JSValue source = sp[-1 - (int)((mask >> 2) & 7u)];
+    JSValue excluded = sp[-1 - (int)((mask >> 5) & 7u)];
+    if (JS_VALUE_GET_TAG(source) != JS_TAG_OBJECT)
+        return 0;
+    if (JS_VALUE_GET_TAG(excluded) != JS_TAG_OBJECT) {
+        int cr = qjs_copy_data_properties_fast(ctx, target, source, false);
+        if (likely(cr > 0))
+            return 0;
+        if (unlikely(cr < 0)) {
+            st->sf->cur_pc = st->pc + 2;
+            return 1;
+        }
+    }
     st->sf->cur_pc = st->pc + 2;
-    return JS_CopyDataProperties(st->ctx, sp[-1 - (int)(mask & 3u)],
-                                 sp[-1 - (int)((mask >> 2) & 7u)], sp[-1 - (int)((mask >> 5) & 7u)],
-                                 0)
-               ? 1
-               : 0;
+    return JS_CopyDataProperties(ctx, target, source, excluded, 0) ? 1 : 0;
 }
 
 static __maybe_unused int tjit_slow_define_method(TJitState *st, uint32_t atom_raw,

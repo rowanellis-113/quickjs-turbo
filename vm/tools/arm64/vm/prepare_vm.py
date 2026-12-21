@@ -1270,7 +1270,7 @@ _Static_assert(sizeof(double)==8 && FLT_RADIX==2 && DBL_MANT_DIG==53 && DBL_MAX_
         assert loop.count("    return FRAME_SUPPORTED(b) ? b : NULL;") == 1
         loop = loop.replace(
             "    return FRAME_SUPPORTED(b) ? b : NULL;",
-            "    if (FRAME_SUPPORTED(b) && unlikely(b->realm->rt->tjit_rt != NULL) && tjit_linux_should_tier_up(b))\n"
+            "    if (FRAME_SUPPORTED(b) && unlikely(b->realm->rt->tjit_rt != NULL) && tjit_linux_bump_and_should_tier_up(b))\n"
             "        return NULL;\n"
             "    return FRAME_SUPPORTED(b) ? b : NULL;",
             1,
@@ -1283,7 +1283,7 @@ _Static_assert(sizeof(double)==8 && FLT_RADIX==2 && DBL_MANT_DIG==53 && DBL_MAX_
         )
         loop = loop.replace(
             "              FRAME_SUPPORTED(JS_VALUE_GET_OBJ(callee)->u.func.function_bytecode)))) {",
-            "              FRAME_SUPPORTED(JS_VALUE_GET_OBJ(callee)->u.func.function_bytecode) &&\n              !(unlikely(rt->tjit_rt != NULL) && tjit_linux_should_tier_up(JS_VALUE_GET_OBJ(callee)->u.func.function_bytecode))))) {",
+            "              FRAME_SUPPORTED(JS_VALUE_GET_OBJ(callee)->u.func.function_bytecode) &&\n              !(unlikely(rt->tjit_rt != NULL) && tjit_linux_bump_and_should_tier_up(JS_VALUE_GET_OBJ(callee)->u.func.function_bytecode))))) {",
             1,
         )
         assert loop.count("        if (object->class_id != JS_CLASS_BYTECODE_FUNCTION) {") == 1
@@ -1588,7 +1588,7 @@ size_t qjs_aarch64_vm_function_code(JSValueConst function,const uint8_t **code)
             jc_old,
             "    if (unlikely(ctx->rt->tjit_rt!=NULL)) {\n"
             "        JSFunctionBytecode *_hb=JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode;\n"
-            "        if (_hb->func_kind==JS_FUNC_NORMAL && FRAME_KIND(_hb)!=2 && !_hb->tjit_code && _hb->tjit_hotness!=UINT32_MAX && tjit_is_enabled_rt(ctx->rt))\n"
+            "        if (_hb->func_kind==JS_FUNC_NORMAL && !_hb->tjit_code && _hb->tjit_hotness!=UINT32_MAX && tjit_is_enabled_rt(ctx->rt))\n"
             "            _hb->tjit_hotness++;\n"
             "    }\n" + jc_old,
             1,

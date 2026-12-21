@@ -323,7 +323,7 @@ JSValue js_property_ic_get(JSContext *ctx, JSFunctionBytecode *b, const uint8_t 
         return JS_GetPropertyInternal(ctx, obj, atom, obj, false);
     receiver = JS_VALUE_GET_OBJ(obj);
     site = js_ic_site(ctx, b, pc);
-    if (site && site->megamorphic && !receiver->is_exotic && receiver->shape->is_hashed &&
+    if (site && site->megamorphic && !js_ic_is_get_exotic(receiver) && receiver->shape->is_hashed &&
         !__JS_AtomIsTaggedInt(atom)) {
         JSPropertyICMegaEntry *me = js_ic_mega_lookup(ctx->rt, receiver->shape, atom);
         if (me) {
@@ -335,10 +335,18 @@ JSValue js_property_ic_get(JSContext *ctx, JSFunctionBytecode *b, const uint8_t 
                 return js_dup(me->holder->prop[ms].u.value);
             if (mk == JS_IC_UNSET)
                 return JS_UNDEFINED;
+            if (mk == JS_IC_GETTER) {
+                JSObject *gh = me->holder ? me->holder : receiver;
+                JSObject *getter = gh->prop[ms].u.getset.getter;
+                if (unlikely(!getter))
+                    return JS_UNDEFINED;
+                return js_ic_invoke_getter(ctx, receiver, getter, obj);
+            }
         }
     }
     way = js_ic_match(ctx->rt, site, receiver->shape);
-    if (way && way->kind != JS_IC_OWN && receiver->is_exotic)
+    if (way && way->kind != JS_IC_OWN &&
+        (js_ic_is_get_exotic(receiver) || (receiver->is_exotic && __JS_AtomIsTaggedInt(atom))))
         way = NULL;
     if (way) {
         if (way->kind == JS_IC_OWN)
@@ -376,7 +384,7 @@ JSValue js_property_ic_get(JSContext *ctx, JSFunctionBytecode *b, const uint8_t 
      * the generic getter after finding a plain data slot. */
     cacheable =
         site && !site->megamorphic && receiver->shape->is_hashed && !__JS_AtomIsTaggedInt(atom);
-    mega_cacheable = site && site->megamorphic && !receiver->is_exotic &&
+    mega_cacheable = site && site->megamorphic && !js_ic_is_get_exotic(receiver) &&
                      receiver->shape->is_hashed && !__JS_AtomIsTaggedInt(atom);
     p = receiver;
     for (;;) {
@@ -389,11 +397,16 @@ JSValue js_property_ic_get(JSContext *ctx, JSFunctionBytecode *b, const uint8_t 
             if (unlikely(prs->flags & JS_PROP_TMASK)) {
                 uint32_t tmask = prs->flags & JS_PROP_TMASK;
                 if (tmask == JS_PROP_GETSET) {
+                    uint32_t gslot = (uint32_t)(pr - p->prop);
                     JSObject *getter = pr->u.getset.getter;
+                    if (mega_cacheable && (p == receiver || ctx->rt->property_ic_epoch)) {
+                        js_ic_mega_install(ctx->rt, receiver->shape, atom, gslot, JS_IC_GETTER,
+                                           p == receiver ? NULL : p);
+                    }
                     if (unlikely(!getter))
                         return JS_UNDEFINED;
                     if (cacheable && js_ic_classify_getter(ctx, b, receiver, p, getter,
-                                                           (uint32_t)(pr - p->prop), &fresh)) {
+                                                           gslot, &fresh)) {
                         if (fresh.kind == JS_IC_GETTER_FIELD && ctx->interrupt_counter > 2
 #ifdef ENABLE_DUMPS
                             && !ctx->rt->dump_flags
@@ -453,7 +466,7 @@ JSValue js_property_ic_get(JSContext *ctx, JSFunctionBytecode *b, const uint8_t 
             }
             return js_dup(pr->u.value);
         }
-        if (p->is_exotic)
+        if (js_ic_is_get_exotic(p) || (p->is_exotic && __JS_AtomIsTaggedInt(atom)))
             break;
         if (++depth > 32) {
             cacheable = false;

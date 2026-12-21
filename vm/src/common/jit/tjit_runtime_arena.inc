@@ -447,15 +447,23 @@ typedef struct TJitInlinePropHdr {
     uint32_t property_capacity;
 } TJitInlinePropHdr;
 
+static inline size_t tjit_obj_inline_tail_bytes(const JSObject *p)
+{
+    if (!(p->turbo_obj_flags & 64u))
+        return 0;
+    if ((p->class_id == JS_CLASS_BYTECODE_FUNCTION || p->class_id == JS_CLASS_ASYNC_FUNCTION) &&
+        p->u.func.function_bytecode)
+        return (size_t)p->u.func.function_bytecode->closure_var_count * sizeof(JSVarRef *);
+    if (p->class_id == JS_CLASS_ARRAY_ITERATOR || p->class_id == JS_CLASS_STRING_ITERATOR)
+        return sizeof(JSArrayIteratorData);
+    return 0;
+}
+
 static inline int tjit_obj_inline_prop_current(const JSObject *p)
 {
     if (!(p->turbo_obj_flags & 32u))
         return 0;
-    size_t tail_b =
-        ((p->class_id == JS_CLASS_BYTECODE_FUNCTION || p->class_id == JS_CLASS_ASYNC_FUNCTION) &&
-         (p->turbo_obj_flags & 64u) && p->u.func.function_bytecode)
-            ? (size_t)p->u.func.function_bytecode->closure_var_count * sizeof(JSVarRef *)
-            : 0;
+    size_t tail_b = tjit_obj_inline_tail_bytes(p);
     size_t off = (sizeof(JSObject) + tail_b + sizeof(TJitInlinePropHdr) + 15u) & ~(size_t)15u;
     return (const uint8_t *)p->prop == (const uint8_t *)p + off;
 }
@@ -465,12 +473,7 @@ static inline size_t tjit_obj_prop_usable_bytes(JSRuntime *rt, const JSObject *p
     if (!p->prop)
         return 0;
     if (p->turbo_obj_flags & 32u) {
-        size_t tail_b =
-            ((p->class_id == JS_CLASS_BYTECODE_FUNCTION ||
-              p->class_id == JS_CLASS_ASYNC_FUNCTION) &&
-             (p->turbo_obj_flags & 64u) && p->u.func.function_bytecode)
-                ? (size_t)p->u.func.function_bytecode->closure_var_count * sizeof(JSVarRef *)
-                : 0;
+        size_t tail_b = tjit_obj_inline_tail_bytes(p);
         size_t off = (sizeof(JSObject) + tail_b + sizeof(TJitInlinePropHdr) + 15u) & ~(size_t)15u;
         const TJitInlinePropHdr *hdr =
             (const TJitInlinePropHdr *)((const uint8_t *)p + off - sizeof(TJitInlinePropHdr));
@@ -484,12 +487,7 @@ static __attribute__((noinline)) JSProperty *tjit_realloc_obj_prop(JSContext *ct
                                                                    size_t need)
 {
     if (p->turbo_obj_flags & 32u) {
-        size_t tail_b =
-            ((p->class_id == JS_CLASS_BYTECODE_FUNCTION ||
-              p->class_id == JS_CLASS_ASYNC_FUNCTION) &&
-             (p->turbo_obj_flags & 64u) && p->u.func.function_bytecode)
-                ? (size_t)p->u.func.function_bytecode->closure_var_count * sizeof(JSVarRef *)
-                : 0;
+        size_t tail_b = tjit_obj_inline_tail_bytes(p);
         size_t off = (sizeof(JSObject) + tail_b + sizeof(TJitInlinePropHdr) + 15u) & ~(size_t)15u;
         TJitInlinePropHdr *hdr =
             (TJitInlinePropHdr *)((uint8_t *)p + off - sizeof(TJitInlinePropHdr));

@@ -795,6 +795,13 @@ static TJitCode *tjit_compile_function_ex(JSContext *ctx, JSFunctionBytecode *b,
 static TJitCode *tjit_compile_function_tiered(JSContext *ctx, JSFunctionBytecode *b,
                                               JSVarRef **live_var_refs, int tier,
                                               const TJitCode *prev_jc);
+static JSValue js_get_this(JSContext *ctx, JSValueConst this_val);
+static JSValue js_promise_then(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv);
+static JSValue js_promise_catch(JSContext *ctx, JSValueConst this_val, int argc,
+                                JSValueConst *argv);
+static __maybe_unused int tjit_fast_promise_then_catch(JSContext *ctx, JSObject *fn,
+                                                       JSValueConst tval, int argc,
+                                                       const JSValue *call_argv, JSValue *pret);
 static const uint8_t tjit_op_size[OP_COUNT] = {
 #define DEF(id, size, n_pop, n_push, f) size,
 #define def(id, size, n_pop, n_push, f)
@@ -1129,6 +1136,13 @@ static int tjit_fast_regexp_exec_zbt(JSContext *ctx, JSValueConst rx_val, JSValu
                                      int from_match, JSValue *pret);
 static int tjit_fast_regexp_replace_plain8(JSContext *ctx, JSString *sp, JSValueConst rx_val,
                                            JSString *repp, int is_all, int check_sr, JSValue *pret);
+static int tjit_fast_regexp_replace_subst8(JSContext *ctx, JSString *sp, JSValueConst rx_val,
+                                           JSString *repp, int is_all, int check_sr, JSValue *pret);
+static int tjit_fast_regexp_replace_fn8(JSContext *ctx, TJitState *st, JSString *sp,
+                                        JSValueConst rx_val, JSValueConst rep_fn, int is_all,
+                                        int check_sr, JSValue *pret);
+static int tjit_fast_regexp_replace_miss16(JSContext *ctx, JSString *sp, JSValueConst rx_val,
+                                           int is_all, int check_sr, JSValue *pret);
 static int tjit_fast_regexp_split_0cap8(JSContext *ctx, JSString *sp, JSValueConst rx_val,
                                         uint32_t lim, JSValue *pret);
 static JSValue tjit_fast_regexp_match_nonglobal(JSContext *ctx, JSValueConst str_val,

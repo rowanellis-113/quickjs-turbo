@@ -77,14 +77,14 @@ def generate(source, output, core, layout, *, construct=False):
         loop = one(
             loop,
             "    return FRAME_SUPPORTED(b) ? b : NULL;",
-            "    if (FRAME_SUPPORTED(b) && unlikely(b->realm->rt->tjit_rt != NULL) && tjit_linux_should_tier_up(b))\n"
+            "    if (FRAME_SUPPORTED(b) && unlikely(b->realm->rt->tjit_rt != NULL) && tjit_linux_bump_and_should_tier_up(b))\n"
             "        return NULL;\n"
             "    return FRAME_SUPPORTED(b) ? b : NULL;",
         )
         loop = one(
             loop,
             "              FRAME_SUPPORTED(JS_VALUE_GET_OBJ(callee)->u.func.function_bytecode)))) {",
-            "              FRAME_SUPPORTED(JS_VALUE_GET_OBJ(callee)->u.func.function_bytecode) &&\n              !(unlikely(rt->tjit_rt != NULL) && tjit_linux_should_tier_up(JS_VALUE_GET_OBJ(callee)->u.func.function_bytecode))))) {",
+            "              FRAME_SUPPORTED(JS_VALUE_GET_OBJ(callee)->u.func.function_bytecode) &&\n              !(unlikely(rt->tjit_rt != NULL) && tjit_linux_bump_and_should_tier_up(JS_VALUE_GET_OBJ(callee)->u.func.function_bytecode))))) {",
         )
         loop = one(
             loop,

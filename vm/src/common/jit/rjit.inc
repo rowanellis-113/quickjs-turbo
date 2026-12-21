@@ -108,10 +108,23 @@ typedef struct RJitTLSState {
  * all RJIT TLS accesses into a single PIC-safe TLSDESC / emutls base lookup. */
 static TJIT_ALIGNAS(64) TJIT_THREAD_LOCAL RJitTLSState rjit_tls;
 
+#if defined(TJIT_HAS_FAST_THREAD_ID)
+static uintptr_t rjit_pinned_tp;
+static RJitTLSState *rjit_pinned_ptr;
+
+static inline RJitTLSState *rjit_tls_ptr(void)
+{
+    uintptr_t tp = tjit_arch_fast_thread_id();
+    if (likely(tp > 1u && __atomic_load_n(&rjit_pinned_tp, __ATOMIC_ACQUIRE) == tp))
+        return rjit_pinned_ptr;
+    return &rjit_tls;
+}
+#else
 static inline __attribute__((const)) RJitTLSState *rjit_tls_ptr(void)
 {
     return &rjit_tls;
 }
+#endif
 
 #if defined(_WIN32)
 static DWORD rjit_fls_index = FLS_OUT_OF_INDEXES;
@@ -146,6 +159,11 @@ static void rjit_sync_global_invalidation(RJitTLSState *tls, RJitGlobal *rg)
 
 static void rjit_tls_dtor(void *ptr)
 {
+#if defined(TJIT_HAS_FAST_THREAD_ID)
+    uintptr_t tp = tjit_arch_fast_thread_id();
+    if (tp > 1u && __atomic_load_n(&rjit_pinned_tp, __ATOMIC_ACQUIRE) == tp)
+        __atomic_store_n(&rjit_pinned_tp, (uintptr_t)1u, __ATOMIC_RELEASE);
+#endif
     RJitGlobal *g = (RJitGlobal *)ptr;
     if (g) {
         RJitTLSState *tls = rjit_tls_ptr();
@@ -254,6 +272,17 @@ static inline RJitGlobal *rjit_get_tls(int create_if_enabled)
         tls->tls_inst_id = __atomic_fetch_add(&rjit_next_tls_id, 1ULL, __ATOMIC_RELAXED);
     tls->seen_global_free_gen = __atomic_load_n(&rjit_global_free_gen, __ATOMIC_ACQUIRE);
     tls->inst = g;
+#if defined(TJIT_HAS_FAST_THREAD_ID)
+    {
+        uintptr_t tp = tjit_arch_fast_thread_id();
+        uintptr_t expected = 0;
+        if (tp > 1u && __atomic_compare_exchange_n(&rjit_pinned_tp, &expected, (uintptr_t)1u, false,
+                                                   __ATOMIC_ACQ_REL, __ATOMIC_RELAXED)) {
+            rjit_pinned_ptr = tls;
+            __atomic_store_n(&rjit_pinned_tp, tp, __ATOMIC_RELEASE);
+        }
+    }
+#endif
     return g;
 }
 

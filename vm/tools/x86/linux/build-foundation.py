@@ -330,7 +330,7 @@ JSValue JS_LinuxCallPublicFallback(JSContext *ctx, JSValueConst func_obj, JSValu
             pf_disp_anchor,
             "    if (unlikely(ctx->rt->tjit_rt != NULL)) {\n"
             "        JSFunctionBytecode *_hb = JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode;\n"
-            "        if (_hb->func_kind == JS_FUNC_NORMAL && FRAME_KIND(_hb) != 2 && !_hb->tjit_code && _hb->tjit_hotness != UINT32_MAX && tjit_is_enabled_rt(ctx->rt))\n"
+            "        if (_hb->func_kind == JS_FUNC_NORMAL && !_hb->tjit_code && _hb->tjit_hotness != UINT32_MAX && tjit_is_enabled_rt(ctx->rt))\n"
             "            _hb->tjit_hotness++;\n"
             "    }\n" + pf_disp_anchor,
             1,

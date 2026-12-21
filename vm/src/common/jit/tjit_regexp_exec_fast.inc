@@ -2150,10 +2150,11 @@ static inline int tjit_re_toggle_on(int which)
     return v == 1u;
 }
 
-static inline TJitRegExpExecBcSlot *tjit_re_prepare_slot8(JSContext *ctx, JSValueConst rx_val,
-                                                          const uint8_t *sbuf, int slen,
-                                                          int need_li_int, int check_kind,
-                                                          JSObject **out_rx, int *out_flags)
+static inline TJitRegExpExecBcSlot *tjit_re_prepare_slot_shift(JSContext *ctx, JSValueConst rx_val,
+                                                               const uint8_t *sbuf, int slen,
+                                                               int shift, int need_li_int,
+                                                               int check_kind, JSObject **out_rx,
+                                                               int *out_flags)
 {
     JSRuntime *rt = ctx->rt;
     TJitRuntime *jrt = rt->tjit_rt;
@@ -2199,10 +2200,11 @@ static inline TJitRegExpExecBcSlot *tjit_re_prepare_slot8(JSContext *ctx, JSValu
     if (unlikely(flags & LRE_FLAG_STICKY))
         return NULL;
     uint32_t sb = 0u;
-    TJitRegExpExecBcSlot *slot =
-        tjit_lookup_re_exec_bc_slot_fast(sc, ctx, bc_str, re_bc, lre_rjit_bc_free_gen(), 0, 1, &sb);
+    TJitRegExpExecBcSlot *slot = tjit_lookup_re_exec_bc_slot_fast(
+        sc, ctx, bc_str, re_bc, lre_rjit_bc_free_gen(), shift, 1, &sb);
     if (unlikely((uintptr_t)slot <= 1u)) {
-        slot = !slot ? tjit_get_re_exec_bc_slot_cold(ctx, sc, sb, bc_str, re_bc, 0, sbuf, slen, 1)
+        slot = !slot ? tjit_get_re_exec_bc_slot_cold(ctx, sc, sb, bc_str, re_bc, shift, sbuf, slen,
+                                                     1)
                      : NULL;
         if (unlikely(!slot))
             return NULL;
@@ -2210,6 +2212,64 @@ static inline TJitRegExpExecBcSlot *tjit_re_prepare_slot8(JSContext *ctx, JSValu
     *out_rx = rx;
     *out_flags = flags;
     return slot;
+}
+
+static inline TJitRegExpExecBcSlot *tjit_re_prepare_slot8(JSContext *ctx, JSValueConst rx_val,
+                                                          const uint8_t *sbuf, int slen,
+                                                          int need_li_int, int check_kind,
+                                                          JSObject **out_rx, int *out_flags)
+{
+    return tjit_re_prepare_slot_shift(ctx, rx_val, sbuf, slen, 0, need_li_int, check_kind, out_rx,
+                                      out_flags);
+}
+
+static __maybe_unused int tjit_fast_regexp_replace_miss16(JSContext *ctx, JSString *sp,
+                                                          JSValueConst rx_val, int is_all,
+                                                          int check_sr, JSValue *pret)
+{
+    const uint16_t *u16 = str16(sp);
+    const uint8_t *sbuf = (const uint8_t *)u16;
+    int slen = (int)sp->len, re_flags = 0;
+    JSObject *rx = NULL;
+    TJitRegExpExecBcSlot *slot = tjit_re_prepare_slot_shift(
+        ctx, rx_val, sbuf, slen, 1, 1, check_sr ? 1 : 0, &rx, &re_flags);
+    if (unlikely(!slot || (is_all && !(re_flags & LRE_FLAG_GLOBAL))))
+        return -1;
+    uint8_t sbm_mode = slot->sticky_bm_mode[1];
+    if (sbm_mode != 0u) {
+        bool sbm_miss =
+            (slen <= 0)
+                ? true
+                : ((u16[0] < 256u) ? !((slot->start_bm[1][u16[0] >> 6] >> (u16[0] & 63u)) & 1ULL)
+                                   : (sbm_mode == 1u));
+        if (sbm_miss) {
+            if (re_flags & LRE_FLAG_GLOBAL)
+                rx->prop[0].u.value = js_int32(0);
+            *pret = JS_DupValue(ctx, JS_MKPTR(JS_TAG_STRING, sp));
+            return 0;
+        }
+    }
+    const uint8_t *re_bc = str8(rx->u.regexp.bytecode);
+    uint8_t *small_cap[TJIT_RE_EXEC_MAX_ALLOC];
+    int rc;
+    if (likely(slot->bc_buf == re_bc) && slot->sess_state[1] == 1u) {
+        rc = lre_rjit_exec_zero_bt_once(&slot->sess[1], sbuf, slen, small_cap, 0, ctx);
+    } else if (likely(slot->bt_entry[1] != NULL)) {
+        rc = lre_rjit_exec_bt_cached(slot->bt_entry[1], small_cap, sbuf, 0, slen, 1, ctx);
+    } else {
+        rc = lre_exec(small_cap, re_bc, sbuf, 0, slen, 1, ctx);
+    }
+    if (unlikely(rc < 0)) {
+        *pret = tjit_split_throw_lre_err(ctx, rc);
+        return 1;
+    }
+    if (rc != 1) {
+        if (rc == 2 || (re_flags & LRE_FLAG_GLOBAL))
+            rx->prop[0].u.value = js_int32(0);
+        *pret = JS_DupValue(ctx, JS_MKPTR(JS_TAG_STRING, sp));
+        return 0;
+    }
+    return -1;
 }
 
 static inline int tjit_re_step_slot8(JSContext *ctx, const TJitRegExpExecBcSlot *slot,
@@ -2228,6 +2288,395 @@ static inline int tjit_re_step_slot8(JSContext *ctx, const TJitRegExpExecBcSlot 
         *me = (int)(cap[1] - sbuf);
     }
     return rc;
+}
+
+static inline int tjit_re_step_caps8(JSContext *ctx, const TJitRegExpExecBcSlot *slot,
+                                     const uint8_t *re_bc, const uint8_t *sbuf, int slen,
+                                     LREGeneralRjitSession *gs, int *gs_st, uint8_t **cap,
+                                     int cindex, int *ms, int *me)
+{
+    if (slot->cap_count == 1u && likely(slot->bc_buf == re_bc) && slot->sess_state[0] == 1u) {
+        int rc = lre_rjit_exec_zero_bt_scalar(&slot->sess[0], sbuf, slen, cindex, ms, me, ctx);
+        if (rc == 1) {
+            cap[0] = (uint8_t *)sbuf + *ms;
+            cap[1] = (uint8_t *)sbuf + *me;
+        }
+        return rc;
+    }
+    if (*gs_st == 0)
+        *gs_st = lre_rjit_open_general_session(gs, re_bc, sbuf, slen, 0, ctx) ? 1 : -1;
+    int rc = (*gs_st > 0) ? lre_rjit_step_general_session(gs, cap, cindex)
+                          : lre_exec(cap, re_bc, (uint8_t *)sbuf, cindex, slen, 0, ctx);
+    if (rc == 1) {
+        *ms = (int)(cap[0] - sbuf);
+        *me = (int)(cap[1] - sbuf);
+    }
+    return rc;
+}
+
+static __attribute__((hot)) int tjit_fast_regexp_replace_subst8(JSContext *ctx, JSString *sp,
+                                                                JSValueConst rx_val, JSString *repp,
+                                                                int is_all, int check_sr,
+                                                                JSValue *pret)
+{
+    if (unlikely(!tjit_re_toggle_on(0)))
+        return -1;
+    const uint8_t *sbuf = str8(sp), *rbuf = str8(repp);
+    int slen = sp->len, rlen = repp->len, re_flags = 0, gs_st = 0, ms = 0, me = 0, cidx = 0, rc = 0;
+    JSObject *rx = NULL;
+    TJitRegExpExecBcSlot *slot =
+        tjit_re_prepare_slot8(ctx, rx_val, sbuf, slen, 1, check_sr ? 1 : 0, &rx, &re_flags);
+    if (unlikely(!slot || (is_all && !(re_flags & LRE_FLAG_GLOBAL)) || slot->cap_count > 10u))
+        return -1;
+    const uint8_t *re_bc = str8(rx->u.regexp.bytecode);
+    if (unlikely(lre_get_groupnames(re_bc) != NULL))
+        return -1;
+    uint32_t ncaps = slot->cap_count;
+    for (int ri = 0; ri < rlen; ri++) {
+        if (rbuf[ri] == '$') {
+            if (ri + 1 >= rlen)
+                continue;
+            uint8_t nx = rbuf[++ri];
+            if (nx == '$' || nx == '&' || nx == '`' || nx == '\'')
+                continue;
+            if (nx >= '1' && nx <= '9') {
+                uint32_t g = (uint32_t)(nx - '0');
+                if (unlikely(g >= ncaps || (ri + 1 < rlen && rbuf[ri + 1] >= '0' &&
+                                            rbuf[ri + 1] <= '9')))
+                    return -1;
+                continue;
+            }
+            return -1;
+        }
+    }
+    if (re_flags & LRE_FLAG_GLOBAL)
+        rx->prop[0].u.value = js_int32(0);
+
+    LREGeneralRjitSession gs;
+    memset(&gs, 0, sizeof(gs));
+    uint8_t *cap_buf[TJIT_RE_EXEC_MAX_CAPS * 2];
+    uint32_t stride = ncaps * 2u;
+    int32_t stk_caps[16 * 20];
+    int32_t *all_caps = stk_caps;
+    uint32_t n_hits = 0, hit_cap = 16u;
+    while (cidx <= slen) {
+        rc = tjit_re_step_caps8(ctx, slot, re_bc, sbuf, slen, &gs, &gs_st, cap_buf, cidx, &ms, &me);
+        if (rc <= 0)
+            break;
+        if (unlikely(n_hits == hit_cap)) {
+            uint32_t nc = hit_cap * 2u;
+            size_t bsz = (size_t)nc * (size_t)stride * sizeof(int32_t);
+            int32_t *ns = (all_caps == stk_caps) ? (int32_t *)malloc(bsz)
+                                                 : (int32_t *)realloc(all_caps, bsz);
+            if (unlikely(!ns)) {
+                rc = LRE_RET_MEMORY_ERROR;
+                break;
+            }
+            if (all_caps == stk_caps)
+                memcpy(ns, stk_caps, (size_t)n_hits * (size_t)stride * sizeof(int32_t));
+            all_caps = ns;
+            hit_cap = nc;
+        }
+        int32_t *dst_c = all_caps + (size_t)n_hits * (size_t)stride;
+        dst_c[0] = ms;
+        dst_c[1] = me;
+        for (uint32_t c = 1; c < ncaps; c++) {
+            if (cap_buf[2u * c] && cap_buf[2u * c + 1u]) {
+                dst_c[2u * c] = (int32_t)(cap_buf[2u * c] - sbuf);
+                dst_c[2u * c + 1u] = (int32_t)(cap_buf[2u * c + 1u] - sbuf);
+            } else {
+                dst_c[2u * c] = -1;
+                dst_c[2u * c + 1u] = -1;
+            }
+        }
+        n_hits++;
+        if (!(re_flags & LRE_FLAG_GLOBAL))
+            break;
+        cidx = (me == ms) ? (me + 1) : me;
+    }
+    if (gs_st > 0)
+        lre_rjit_close_general_session(&gs);
+    if (unlikely(rc < 0)) {
+        if (all_caps != stk_caps)
+            free(all_caps);
+        *pret = tjit_split_throw_lre_err(ctx, rc);
+        return 1;
+    }
+    if (n_hits == 0) {
+        if (all_caps != stk_caps)
+            free(all_caps);
+        *pret = JS_DupValue(ctx, JS_MKPTR(JS_TAG_STRING, sp));
+        return 0;
+    }
+
+    int64_t olen = 0;
+    int cur = 0;
+    for (uint32_t h = 0; h < n_hits; h++) {
+        const int32_t *hc = all_caps + (size_t)h * (size_t)stride;
+        int a = hc[0], b = hc[1];
+        if (a > cur)
+            olen += (a - cur);
+        for (int ri = 0; ri < rlen; ri++) {
+            if (rbuf[ri] == '$' && ri + 1 < rlen) {
+                uint8_t nx = rbuf[++ri];
+                if (nx == '$') {
+                    olen += 1;
+                } else if (nx == '&') {
+                    olen += (b - a);
+                } else if (nx == '`') {
+                    olen += a;
+                } else if (nx == '\'') {
+                    olen += (slen - b);
+                } else {
+                    uint32_t g = (uint32_t)(nx - '0');
+                    if (hc[2u * g] >= 0)
+                        olen += (hc[2u * g + 1u] - hc[2u * g]);
+                }
+            } else {
+                olen += 1;
+            }
+        }
+        cur = b;
+    }
+    if (slen > cur)
+        olen += (slen - cur);
+    if (unlikely(olen < 0 || olen > JS_STRING_LEN_MAX)) {
+        if (all_caps != stk_caps)
+            free(all_caps);
+        return -1;
+    }
+    JSString *dst = js_alloc_string(ctx, (int)olen, 0);
+    if (unlikely(!dst)) {
+        if (all_caps != stk_caps)
+            free(all_caps);
+        *pret = JS_EXCEPTION;
+        return 1;
+    }
+    uint8_t *o = str8(dst);
+    cur = 0;
+    for (uint32_t h = 0; h < n_hits; h++) {
+        const int32_t *hc = all_caps + (size_t)h * (size_t)stride;
+        int a = hc[0], b = hc[1];
+        if (a > cur) {
+            memcpy(o, sbuf + cur, (size_t)(a - cur));
+            o += (a - cur);
+        }
+        for (int ri = 0; ri < rlen; ri++) {
+            if (rbuf[ri] == '$' && ri + 1 < rlen) {
+                uint8_t nx = rbuf[++ri];
+                if (nx == '$') {
+                    *o++ = '$';
+                } else if (nx == '&') {
+                    if (b > a) {
+                        memcpy(o, sbuf + a, (size_t)(b - a));
+                        o += (b - a);
+                    }
+                } else if (nx == '`') {
+                    if (a > 0) {
+                        memcpy(o, sbuf, (size_t)a);
+                        o += a;
+                    }
+                } else if (nx == '\'') {
+                    if (slen > b) {
+                        memcpy(o, sbuf + b, (size_t)(slen - b));
+                        o += (slen - b);
+                    }
+                } else {
+                    uint32_t g = (uint32_t)(nx - '0');
+                    int gs_i = hc[2u * g], ge_i = hc[2u * g + 1u];
+                    if (gs_i >= 0 && ge_i > gs_i) {
+                        memcpy(o, sbuf + gs_i, (size_t)(ge_i - gs_i));
+                        o += (ge_i - gs_i);
+                    }
+                }
+            } else {
+                *o++ = rbuf[ri];
+            }
+        }
+        cur = b;
+    }
+    if (slen > cur) {
+        memcpy(o, sbuf + cur, (size_t)(slen - cur));
+        o += (slen - cur);
+    }
+    *o = 0;
+    if (all_caps != stk_caps)
+        free(all_caps);
+    *pret = JS_MKPTR(JS_TAG_STRING, dst);
+    return 0;
+}
+
+static __attribute__((hot)) int tjit_fast_regexp_replace_fn8(JSContext *ctx, TJitState *st,
+                                                             JSString *sp, JSValueConst rx_val,
+                                                             JSValueConst rep_fn, int is_all,
+                                                             int check_sr, JSValue *pret)
+{
+    if (unlikely(!tjit_re_toggle_on(0) || JS_VALUE_GET_TAG(rep_fn) != JS_TAG_OBJECT ||
+                 !JS_IsFunction(ctx, rep_fn)))
+        return -1;
+    JSObject *fobj = JS_VALUE_GET_OBJ(rep_fn);
+    int can_direct_js = (!fobj->is_exotic && fobj->class_id == JS_CLASS_BYTECODE_FUNCTION &&
+                         fobj->u.func.function_bytecode->realm == ctx);
+    const uint8_t *sbuf = str8(sp);
+    int slen = sp->len, re_flags = 0, gs_st = 0, ms = 0, me = 0, cidx = 0, rc = 0;
+    JSObject *rx = NULL;
+    TJitRegExpExecBcSlot *slot =
+        tjit_re_prepare_slot8(ctx, rx_val, sbuf, slen, 1, check_sr ? 1 : 0, &rx, &re_flags);
+    if (unlikely(!slot || (is_all && !(re_flags & LRE_FLAG_GLOBAL)) || slot->cap_count > 12u))
+        return -1;
+    const uint8_t *re_bc = str8(rx->u.regexp.bytecode);
+    if (unlikely(lre_get_groupnames(re_bc) != NULL))
+        return -1;
+    if (re_flags & LRE_FLAG_GLOBAL)
+        rx->prop[0].u.value = js_int32(0);
+
+    /* ECMA-262 22.2.5.11 Step 14: collect all RegExpExec matches upfront before calling rep_fn. */
+    LREGeneralRjitSession gs;
+    memset(&gs, 0, sizeof(gs));
+    uint8_t *cap_buf[TJIT_RE_EXEC_MAX_CAPS * 2];
+    uint32_t ncaps = slot->cap_count, stride = ncaps * 2u;
+    int32_t stk_caps[16 * 24];
+    int32_t *all_caps = stk_caps;
+    uint32_t n_hits = 0, hit_cap = 16u;
+    while (cidx <= slen) {
+        rc = tjit_re_step_caps8(ctx, slot, re_bc, sbuf, slen, &gs, &gs_st, cap_buf, cidx, &ms, &me);
+        if (rc <= 0)
+            break;
+        if (unlikely(n_hits == hit_cap)) {
+            uint32_t nc = hit_cap * 2u;
+            size_t bsz = (size_t)nc * (size_t)stride * sizeof(int32_t);
+            int32_t *ns = (all_caps == stk_caps) ? (int32_t *)malloc(bsz)
+                                                 : (int32_t *)realloc(all_caps, bsz);
+            if (unlikely(!ns)) {
+                rc = LRE_RET_MEMORY_ERROR;
+                break;
+            }
+            if (all_caps == stk_caps)
+                memcpy(ns, stk_caps, (size_t)n_hits * (size_t)stride * sizeof(int32_t));
+            all_caps = ns;
+            hit_cap = nc;
+        }
+        int32_t *dst_c = all_caps + (size_t)n_hits * (size_t)stride;
+        dst_c[0] = ms;
+        dst_c[1] = me;
+        for (uint32_t c = 1; c < ncaps; c++) {
+            if (cap_buf[2u * c] && cap_buf[2u * c + 1u]) {
+                dst_c[2u * c] = (int32_t)(cap_buf[2u * c] - sbuf);
+                dst_c[2u * c + 1u] = (int32_t)(cap_buf[2u * c + 1u] - sbuf);
+            } else {
+                dst_c[2u * c] = -1;
+                dst_c[2u * c + 1u] = -1;
+            }
+        }
+        n_hits++;
+        if (!(re_flags & LRE_FLAG_GLOBAL))
+            break;
+        cidx = (me == ms) ? (me + 1) : me;
+    }
+    if (gs_st > 0)
+        lre_rjit_close_general_session(&gs);
+    if (unlikely(rc < 0)) {
+        if (all_caps != stk_caps)
+            free(all_caps);
+        if (st) {
+            tjit_ensure_sf_for_cfunc(st);
+        }
+        *pret = tjit_split_throw_lre_err(ctx, rc);
+        return 1;
+    }
+    /* Fast path: 0 matches -> zero allocations, zero callback invocations! */
+    if (n_hits == 0) {
+        if (all_caps != stk_caps)
+            free(all_caps);
+        *pret = JS_DupValue(ctx, JS_MKPTR(JS_TAG_STRING, sp));
+        return 0;
+    }
+
+    if (st)
+        tjit_ensure_sf_for_cfunc(st);
+    JSValue sp_pin = JS_DupValue(ctx, JS_MKPTR(JS_TAG_STRING, sp));
+    JSValue fn_pin = JS_DupValue(ctx, rep_fn);
+
+    StringBuffer sb;
+    if (unlikely(string_buffer_init(ctx, &sb, slen + 32))) {
+        JS_FreeValue(ctx, fn_pin);
+        JS_FreeValue(ctx, sp_pin);
+        if (all_caps != stk_caps)
+            free(all_caps);
+        *pret = JS_EXCEPTION;
+        return 1;
+    }
+    int cur = 0;
+    int call_argc = (int)ncaps + 2;
+    for (uint32_t h = 0; h < n_hits; h++) {
+        const int32_t *hc = all_caps + (size_t)h * (size_t)stride;
+        int a = hc[0], b = hc[1];
+        if (a > cur) {
+            if (unlikely(string_buffer_write8(&sb, sbuf + cur, a - cur) < 0))
+                goto fn_fail;
+        }
+        JSValue cb_args[14];
+        for (uint32_t c = 0; c < ncaps; c++) {
+            int cs = hc[2u * c], ce = hc[2u * c + 1u];
+            if (cs < 0) {
+                cb_args[c] = JS_UNDEFINED;
+            } else {
+                int clen = ce - cs;
+                cb_args[c] = (clen <= 0)      ? js_empty_string(ctx->rt)
+                             : (clen == 1)    ? tjit_new_char_fast(ctx, (uint32_t)sbuf[cs])
+                             : (clen == slen) ? JS_DupValue(ctx, sp_pin)
+                                              : tjit_new_substr8_cached(ctx, sp, sbuf + cs, cs, ce);
+                if (unlikely(JS_IsException(cb_args[c]))) {
+                    for (uint32_t k = 0; k < c; k++)
+                        JS_FreeValue(ctx, cb_args[k]);
+                    goto fn_fail;
+                }
+            }
+        }
+        cb_args[ncaps] = js_int32(a);
+        cb_args[ncaps + 1u] = JS_DupValue(ctx, sp_pin);
+
+        JSValue rval = JS_UNDEFINED;
+        int drc = can_direct_js
+                      ? tjit_direct_call_js(ctx, fn_pin, JS_UNDEFINED, call_argc, cb_args, &rval)
+                      : -1;
+        if (unlikely(drc < 0)) {
+            rval = JS_Call(ctx, fn_pin, JS_UNDEFINED, call_argc, (JSValueConst *)cb_args);
+            drc = JS_IsException(rval) ? 1 : 0;
+        }
+        for (int k = 0; k < call_argc; k++)
+            tjit_dec_or_free_val(ctx, cb_args[k]);
+        if (unlikely(drc != 0))
+            goto fn_fail;
+        if (JS_VALUE_GET_TAG(rval) != JS_TAG_STRING &&
+            JS_VALUE_GET_TAG(rval) != JS_TAG_STRING_ROPE) {
+            rval = JS_ToStringFree(ctx, rval);
+            if (unlikely(JS_IsException(rval)))
+                goto fn_fail;
+        }
+        if (unlikely(string_buffer_concat_value_free(&sb, rval) < 0))
+            goto fn_fail;
+        cur = b;
+    }
+    if (slen > cur) {
+        if (unlikely(string_buffer_write8(&sb, sbuf + cur, slen - cur) < 0))
+            goto fn_fail;
+    }
+    JS_FreeValue(ctx, fn_pin);
+    JS_FreeValue(ctx, sp_pin);
+    if (all_caps != stk_caps)
+        free(all_caps);
+    *pret = string_buffer_end(&sb);
+    return unlikely(JS_IsException(*pret)) ? 1 : 0;
+
+fn_fail:
+    string_buffer_free(&sb);
+    JS_FreeValue(ctx, fn_pin);
+    JS_FreeValue(ctx, sp_pin);
+    if (all_caps != stk_caps)
+        free(all_caps);
+    *pret = JS_EXCEPTION;
+    return 1;
 }
 
 static __attribute__((hot)) int tjit_fast_regexp_replace_plain8(JSContext *ctx, JSString *sp,
@@ -2471,6 +2920,32 @@ static inline int tjit_fast_regexp_replace_plain8(JSContext *c, JSString *s, JSV
     (void)s;
     (void)x;
     (void)r;
+    (void)a;
+    (void)k;
+    (void)p;
+    return -1;
+}
+static inline int tjit_fast_regexp_replace_subst8(JSContext *c, JSString *s, JSValueConst x,
+                                                  JSString *r, int a, int k, JSValue *p)
+{
+    (void)c;
+    (void)s;
+    (void)x;
+    (void)r;
+    (void)a;
+    (void)k;
+    (void)p;
+    return -1;
+}
+static inline int tjit_fast_regexp_replace_fn8(JSContext *c, TJitState *st, JSString *s,
+                                               JSValueConst x, JSValueConst f, int a, int k,
+                                               JSValue *p)
+{
+    (void)c;
+    (void)st;
+    (void)s;
+    (void)x;
+    (void)f;
     (void)a;
     (void)k;
     (void)p;

@@ -140,31 +140,35 @@ static int tc_pass0_scan_and_prescan_inlines(TJitCompileCtx *cu)
         if (sz <= 0 || pos + (uint32_t)sz > bc_len)
             return 0;
         if (cu->is_coro &&
-            (op == OP_initial_yield || op == OP_yield || op == OP_await || op == OP_yield_star ||
-             op == OP_async_yield_star) &&
-            pos + (uint32_t)sz < bc_len) {
-            uint32_t rpos = pos + (uint32_t)sz;
-            cu->tc.boundaries[rpos >> 3] |= (uint8_t)(1u << (rpos & 7));
-            if (cu->tc.pc_labels[rpos] < 0)
-                cu->tc.pc_labels[rpos] = tb_new_label(&cu->tc.code);
-            if ((cu->resume_cnt & 63u) == 0) {
-                uint32_t *np =
-                    (uint32_t *)realloc(cu->resume_pcs, (cu->resume_cnt + 64u) * sizeof(uint32_t));
-                int32_t *nl =
-                    (int32_t *)realloc(cu->resume_lbls, (cu->resume_cnt + 64u) * sizeof(int32_t));
-                if (!np || !nl) {
-                    free(np);
-                    free(nl);
-                    cu->resume_pcs = NULL;
-                    cu->resume_lbls = NULL;
-                    return 0;
+            ((op == OP_initial_yield || op == OP_yield || op == OP_await || op == OP_yield_star ||
+              op == OP_async_yield_star) ||
+             op == OP_catch)) {
+            uint32_t rpos = (op == OP_catch)
+                                ? (uint32_t)((int32_t)pos + 1 + (int32_t)get_u32(bc + pos + 1))
+                                : (pos + (uint32_t)sz);
+            if (rpos < bc_len) {
+                cu->tc.boundaries[rpos >> 3] |= (uint8_t)(1u << (rpos & 7));
+                if (cu->tc.pc_labels[rpos] < 0)
+                    cu->tc.pc_labels[rpos] = tb_new_label(&cu->tc.code);
+                if ((cu->resume_cnt & 63u) == 0) {
+                    uint32_t *np = (uint32_t *)realloc(cu->resume_pcs,
+                                                       (cu->resume_cnt + 64u) * sizeof(uint32_t));
+                    int32_t *nl = (int32_t *)realloc(cu->resume_lbls,
+                                                     (cu->resume_cnt + 64u) * sizeof(int32_t));
+                    if (!np || !nl) {
+                        free(np);
+                        free(nl);
+                        cu->resume_pcs = NULL;
+                        cu->resume_lbls = NULL;
+                        return 0;
+                    }
+                    cu->resume_pcs = np;
+                    cu->resume_lbls = nl;
                 }
-                cu->resume_pcs = np;
-                cu->resume_lbls = nl;
+                cu->resume_pcs[cu->resume_cnt] = rpos;
+                cu->resume_lbls[cu->resume_cnt] = cu->tc.pc_labels[rpos];
+                cu->resume_cnt++;
             }
-            cu->resume_pcs[cu->resume_cnt] = rpos;
-            cu->resume_lbls[cu->resume_cnt] = cu->tc.pc_labels[rpos];
-            cu->resume_cnt++;
         }
         int32_t tgt = tc_branch_target(bc, pos, op);
         if (tgt >= 0) {

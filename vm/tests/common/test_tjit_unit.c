@@ -7346,6 +7346,244 @@ static int test_u75_elide_rest_bailout_and_loop_parity(void)
     return run_js_expect_i32("U75_elide_rest_bailout_and_loop", src, 0);
 }
 
+extern JSValue qjs_tjit_new_promise_capability_fast(JSContext *ctx, JSValue *resolving_funcs);
+
+static int test_u76_waves_i_to_p_coro_args_promise_symbol_setter_hof_gc_parity(void)
+{
+    const char *sync_src =
+        "(() => {\n"
+        "  let acc = 0;\n"
+        "  // 1. Pooled arguments, 0-param arguments, Z2-apply, Z2-call on CFunc, inline arguments[i]\n"
+        "  function zeroParamArgs() {\n"
+        "    let s = arguments.length;\n"
+        "    for (let i = 0; i < arguments.length; i++) s += arguments[i];\n"
+        "    return s;\n"
+        "  }\n"
+        "  function mappedArgs(a, b) {\n"
+        "    arguments[0] = a + 3;\n"
+        "    return a + b + (arguments[2] || 0);\n"
+        "  }\n"
+        "  const hasOwn = Object.prototype.hasOwnProperty;\n"
+        "  const bag = { k0: 1, k1: 2, k2: 3 };\n"
+        "  for (let i = 0; i < 80; i++) {\n"
+        "    acc += zeroParamArgs(i, i + 1, i + 2);\n"
+        "    acc += zeroParamArgs.apply(null, [i, 5]);\n"
+        "    acc += mappedArgs(i, 2, 4);\n"
+        "    if (hasOwn.call(bag, (i & 1) ? 'k1' : 'miss')) acc += 7;\n"
+        "  }\n"
+        "\n"
+        "  // 2. Object.defineProperty/defineProperties (all 8 C/W/E combos), getOwnPropertyDescriptors, seal/freeze, assign\n"
+        "  for (let i = 0; i < 40; i++) {\n"
+        "    const o = {};\n"
+        "    for (let mask = 0; mask < 8; mask++) {\n"
+        "      Object.defineProperty(o, 'p' + mask, {\n"
+        "        value: i + mask,\n"
+        "        writable: !!(mask & 1),\n"
+        "        enumerable: !!(mask & 2),\n"
+        "        configurable: !!(mask & 4)\n"
+        "      });\n"
+        "    }\n"
+        "    Object.defineProperties(o, {\n"
+        "      extra: { value: 11, writable: true, enumerable: true, configurable: true }\n"
+        "    });\n"
+        "    const descs = Object.getOwnPropertyDescriptors(o);\n"
+        "    acc += descs.p0.value + (descs.p0.writable ? 100 : 1) + (descs.p7.configurable ? 3 : 0) + descs.extra.value;\n"
+        "    const sObj = { a: i, b: i + 1 };\n"
+        "    Object.seal(sObj);\n"
+        "    sObj.a = i + 5;\n"
+        "    const fArr = Object.freeze([i, i + 2]);\n"
+        "    acc += sObj.a + fArr[1] + (Object.isSealed(sObj) ? 1 : 0) + (Object.isFrozen(fArr) ? 2 : 0);\n"
+        "    const dst = Object.assign({}, { x: i, y: 2 }, { z: 3 });\n"
+        "    acc += dst.x + dst.y + dst.z;\n"
+        "  }\n"
+        "\n"
+        "  // 3. Symbol & interned-string bracket get/put inside hot Tier-2 loops\n"
+        "  const S1 = Symbol('s1'), S2 = Symbol('s2');\n"
+        "  const symNodes = [];\n"
+        "  for (let i = 0; i < 8; i++) {\n"
+        "    const n = { id: i };\n"
+        "    n[S1] = i * 2;\n"
+        "    n[S2] = i + 10;\n"
+        "    n['attr_val'] = i;\n"
+        "    symNodes.push(n);\n"
+        "  }\n"
+        "  const kAttr = 'attr_' + 'val';\n"
+        "  for (let r = 0; r < 80; r++) {\n"
+        "    const n = symNodes[r & 7];\n"
+        "    n[S1] = (n[S1] + 1) | 0;\n"
+        "    n[kAttr] = (n[kAttr] + 2) | 0;\n"
+        "    acc += n[S1] + n[S2] + n[kAttr];\n"
+        "  }\n"
+        "\n"
+        "  // 4. Polymorphic & megamorphic prototype getter + setter direct calls\n"
+        "  const protoBase = {\n"
+        "    get val() { return this._v; },\n"
+        "    set val(x) { this._v = (x + this._bias) | 0; }\n"
+        "  };\n"
+        "  const polyItems = [];\n"
+        "  const megaItems = [];\n"
+        "  for (let i = 0; i < 12; i++) {\n"
+        "    const item = Object.create(protoBase);\n"
+        "    item._v = i;\n"
+        "    item._bias = (i & 3) + 1;\n"
+        "    item['shape_' + i] = i;\n"
+        "    if (i < 3) polyItems.push(item);\n"
+        "    megaItems.push(item);\n"
+        "  }\n"
+        "  function bumpPoly(arr, loops) {\n"
+        "    let s = 0;\n"
+        "    for (let i = 0; i < loops; i++) {\n"
+        "      const it = arr[i % arr.length];\n"
+        "      it.val = it.val + 1;\n"
+        "      s += it.val;\n"
+        "    }\n"
+        "    return s;\n"
+        "  }\n"
+        "  function bumpMega(arr, loops) {\n"
+        "    let s = 0;\n"
+        "    for (let i = 0; i < loops; i++) {\n"
+        "      const it = arr[i % arr.length];\n"
+        "      it.val = it.val + 2;\n"
+        "      s += it.val;\n"
+        "    }\n"
+        "    return s;\n"
+        "  }\n"
+        "  acc += bumpPoly(polyItems, 90) + bumpMega(megaItems, 120);\n"
+        "\n"
+        "  // 5. Array subclass zero-frame HOFs + species preservation\n"
+        "  class SubList extends Array {}\n"
+        "  const sl = new SubList(1, 2, 3, 4, 5, 6);\n"
+        "  for (let i = 0; i < 60; i++) {\n"
+        "    let sum = 0;\n"
+        "    sl.forEach((v, idx) => { sum += v + idx; });\n"
+        "    const ev = sl.every(v => v > 0) ? 1 : 0;\n"
+        "    const sm = sl.some(v => v === 5) ? 2 : 0;\n"
+        "    const fd = sl.find(v => v > 3) || 0;\n"
+        "    const fi = sl.findIndex(v => v === 4);\n"
+        "    const mp = sl.map(v => v * 2);\n"
+        "    const fl = mp.filter(v => v >= 6);\n"
+        "    const rd = fl.reduce((a, b) => a + b, 0);\n"
+        "    if (!(mp instanceof SubList) || !(fl instanceof SubList)) throw new Error('SubList species lost');\n"
+        "    acc += sum + ev + sm + fd + fi + rd;\n"
+        "  }\n"
+        "\n"
+        "  // 6. String.prototype.replace (subst8 / fn8 / UTF-16 miss16) + Error.prototype.stack preservation\n"
+        "  let stackOk = 0;\n"
+        "  function replaceCbNamed(m, g1) {\n"
+        "    if (g1 === 'stack') {\n"
+        "      const st = new Error('chk').stack || '';\n"
+        "      if (st.indexOf('replaceCbNamed') >= 0) stackOk++;\n"
+        "    }\n"
+        "    return '[' + g1 + ']';\n"
+        "  }\n"
+        "  for (let i = 0; i < 50; i++) {\n"
+        "    const s1 = 'a \"quote\" & \"more\"'.replace(/\"/g, '&quot;');\n"
+        "    const s2 = 'tag={{stack}}&{{ok}}'.replace(/\\{\\{(\\w+)\\}\\}/g, replaceCbNamed);\n"
+        "    const s3 = 'unicode-\\u2603-clean'.replace(/NOMATCH/g, 'x');\n"
+        "    acc += s1.length + s2.length + s3.length;\n"
+        "  }\n"
+        "  if (stackOk !== 50) throw new Error('Error.stack missing replaceCbNamed: ' + stackOk);\n"
+        "  return acc | 0;\n"
+        "})();";
+
+    if (run_js_expect_i32("U76_waves_i_to_p_sync_parity", sync_src, 0) != 0)
+        return 1;
+
+    /* Async coroutine + for-await + catch-unwind + fast Promise capability + GC parity */
+    const char *async_src =
+        "globalThis.__u76Out = -1;\n"
+        "async function* genItems(n) {\n"
+        "  for (let i = 0; i < n; i++) {\n"
+        "    const v = await Promise.resolve(i + 1);\n"
+        "    yield v * 2;\n"
+        "  }\n"
+        "}\n"
+        "async function mayReject(k) {\n"
+        "  if ((k & 3) === 2) throw new Error('boom_' + k);\n"
+        "  return k + 5;\n"
+        "}\n"
+        "async function runPipeline() {\n"
+        "  let total = 0;\n"
+        "  for (let round = 0; round < 20; round++) {\n"
+        "    for await (const x of genItems(5)) total += x;\n"
+        "    try {\n"
+        "      total += await mayReject(round);\n"
+        "    } catch (e) {\n"
+        "      if ((e.stack || '').indexOf('mayReject') < 0) throw e;\n"
+        "      total += 17;\n"
+        "    }\n"
+        "    total += await Promise.resolve(round).then(v => v + 1).catch(() => 0);\n"
+        "  }\n"
+        "  const ext = await globalThis.__extCapPromise;\n"
+        "  globalThis.__u76Out = (total + ext) | 0;\n"
+        "}\n"
+        "0;\n";
+
+    int32_t async_results[2] = {0, 0};
+    for (int mode = 0; mode < 2; mode++) {
+        JSRuntime *rt = JS_NewRuntime();
+        CHECK(rt != NULL, "u76 JS_NewRuntime");
+        if (mode == 0) {
+            QJSTurboOptions opts;
+            QJS_TurboOptionsInit(&opts);
+            opts.frame_backend = QJS_TURBO_OFF;
+            CHECK(JS_SetRuntimeTurboOptions(rt, &opts) == 0, "u76 disable frame backend");
+        }
+        JSContext *ctx = JS_NewContext(rt);
+        CHECK(ctx != NULL, "u76 JS_NewContext");
+
+        JSValue resolving[2] = {JS_UNDEFINED, JS_UNDEFINED};
+        JSValue prom = qjs_tjit_new_promise_capability_fast(ctx, resolving);
+        CHECK(!JS_IsException(prom), "u76 fast promise capability");
+        JSValue g = JS_GetGlobalObject(ctx);
+        JS_SetPropertyStr(ctx, g, "__extCapPromise", prom);
+
+        JSValue ev = JS_Eval(ctx, async_src, strlen(async_src), "u76_async", JS_EVAL_TYPE_GLOBAL);
+        CHECK(!JS_IsException(ev), "u76 eval async_src");
+        JS_FreeValue(ctx, ev);
+
+        JSValue run_fn = JS_GetPropertyStr(ctx, g, "runPipeline");
+        JSValue p_ret = JS_Call(ctx, run_fn, JS_UNDEFINED, 0, NULL);
+        CHECK(!JS_IsException(p_ret), "u76 call runPipeline");
+        JS_FreeValue(ctx, p_ret);
+        JS_FreeValue(ctx, run_fn);
+
+        /* Run GC mid-flight while coroutines and fast capability are suspended, then resolve */
+        JS_RunGC(rt);
+        JSValue arg = JS_NewInt32(ctx, 777);
+        JSValue rret = JS_Call(ctx, resolving[0], JS_UNDEFINED, 1, &arg);
+        CHECK(!JS_IsException(rret), "u76 resolve fast capability");
+        JS_FreeValue(ctx, rret);
+        JS_FreeValue(ctx, arg);
+        JS_FreeValue(ctx, resolving[0]);
+        JS_FreeValue(ctx, resolving[1]);
+
+        for (int step = 0;; step++) {
+            JSContext *ctx1 = NULL;
+            int jrc = JS_ExecutePendingJob(rt, &ctx1);
+            if (jrc == 0)
+                break;
+            CHECK(jrc > 0, "u76 pending job threw exception");
+            if ((step & 15) == 7)
+                JS_RunGC(rt);
+        }
+
+        JSValue out = JS_GetPropertyStr(ctx, g, "__u76Out");
+        CHECK(JS_ToInt32(ctx, &async_results[mode], out) == 0 && async_results[mode] > 0,
+              "u76 async result int32");
+        JS_FreeValue(ctx, out);
+        JS_FreeValue(ctx, g);
+        JS_FreeContext(ctx);
+        JS_RunGC(rt);
+        JSMemoryUsage mu;
+        JS_ComputeMemoryUsage(rt, &mu);
+        CHECK(mu.obj_count == 2, "u76 zero leaked JSObjects after async coro + GC teardown");
+        JS_FreeRuntime(rt);
+    }
+    CHECK(async_results[0] == async_results[1], "u76 async interp vs JIT exact parity");
+    return 0;
+}
+
 int main(void)
 {
     if (test_u1_tier_up_and_call_ic() != 0)
@@ -7485,6 +7723,9 @@ int main(void)
     if (test_u75_elide_rest_bailout_and_loop_parity() != 0)
         return 1;
     printf("U75 elide_rest bailout & loop custom-iterator parity: PASS\n");
+    if (test_u76_waves_i_to_p_coro_args_promise_symbol_setter_hof_gc_parity() != 0)
+        return 1;
+    printf("U76 Waves I-P coro/args/promise/symbol/setter/SubArray-HOF/GC parity: PASS\n");
     printf("TJIT_UNIT_PASS\n");
     test_inlined_zero_slot_throw_catch_args();
     return 0;

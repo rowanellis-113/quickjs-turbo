@@ -90,8 +90,8 @@ static __maybe_unused int tjit_asm_new_promise(TJitState *st, JSValue *call_argv
     JSValue rfuncs[2] = {JS_UNDEFINED, JS_UNDEFINED};
     JSString *empty_s = rt->atom_array[JS_ATOM_empty_string];
     for (int i = 0; i < 2; i++) {
-        JSValue rf_obj = js_internal_function_object(
-            ctx, ctx->function_proto, (JSClassID)(JS_CLASS_PROMISE_RESOLVE_FUNCTION + i), true);
+        JSValue rf_obj =
+            tjit_alloc_object_with_cap(ctx, js_dup_shape(if_sh), (uint32_t)if_sh->prop_size);
         if (unlikely(JS_IsException(rf_obj))) {
             JS_FreeValue(ctx, rfuncs[0]);
             js_promise_resolve_function_free_resolved(rt, sr);
@@ -99,6 +99,7 @@ static __maybe_unused int tjit_asm_new_promise(TJitState *st, JSValue *call_argv
             tjit_capture_backtrace_if_needed(ctx);
             return 1;
         }
+        JS_VALUE_GET_OBJ(rf_obj)->class_id = (JSClassID)(JS_CLASS_PROMISE_RESOLVE_FUNCTION + i);
         JSPromiseFunctionData *pfd = NULL;
 #ifndef FORCE_GC_AT_MALLOC
         if (likely(jrt->prom_fndata_pool_n > 0))
@@ -259,8 +260,8 @@ static __maybe_unused int tjit_try_new_promise_capability(JSContext *ctx, JSValu
     resolving_funcs[0] = JS_UNDEFINED;
     resolving_funcs[1] = JS_UNDEFINED;
     for (int i = 0; i < 2; i++) {
-        JSValue rf_obj = js_internal_function_object(
-            ctx, ctx->function_proto, (JSClassID)(JS_CLASS_PROMISE_RESOLVE_FUNCTION + i), true);
+        JSValue rf_obj =
+            tjit_alloc_object_with_cap(ctx, js_dup_shape(if_sh), (uint32_t)if_sh->prop_size);
         if (unlikely(JS_IsException(rf_obj))) {
             JS_FreeValue(ctx, resolving_funcs[0]);
             resolving_funcs[0] = JS_UNDEFINED;
@@ -269,6 +270,7 @@ static __maybe_unused int tjit_try_new_promise_capability(JSContext *ctx, JSValu
             *out_prom = JS_EXCEPTION;
             return 1;
         }
+        JS_VALUE_GET_OBJ(rf_obj)->class_id = (JSClassID)(JS_CLASS_PROMISE_RESOLVE_FUNCTION + i);
         JSPromiseFunctionData *pfd =
             (jrt->prom_fndata_pool_n > 0)
                 ? (JSPromiseFunctionData *)jrt->prom_fndata_pool[--jrt->prom_fndata_pool_n]
@@ -307,6 +309,22 @@ static __maybe_unused int tjit_try_new_promise_capability(JSContext *ctx, JSValu
 #endif
 }
 
+JS_EXTERN JSValue qjs_tjit_new_promise_capability_fast(JSContext *ctx, JSValue *resolving_funcs)
+{
+    if (unlikely(!ctx || !resolving_funcs))
+        return JS_EXCEPTION;
+    JSRuntime *rt = ctx->rt;
+    TJitRuntime *jrt = rt ? rt->tjit_rt : NULL;
+    if (likely(jrt && !rt->promise_hook && tjit_promise_proto_std_fast(ctx, jrt))) {
+        JSValue prom = JS_UNDEFINED;
+        if (likely(tjit_try_new_promise_capability(ctx, resolving_funcs, &prom)))
+            return prom;
+    }
+    return JS_NewPromiseCapability(ctx, resolving_funcs);
+}
+
+static JSValue promise_reaction_job(JSContext *ctx, int argc, JSValueConst *argv);
+
 static inline JSPromiseReactionData *tjit_alloc_prom_react(JSContext *ctx, TJitRuntime *jrt)
 {
 #ifndef FORCE_GC_AT_MALLOC
@@ -319,6 +337,127 @@ static inline JSPromiseReactionData *tjit_alloc_prom_react(JSContext *ctx, TJitR
     }
 #endif
     return (JSPromiseReactionData *)js_mallocz(ctx, sizeof(JSPromiseReactionData));
+}
+
+static __maybe_unused int tjit_fast_promise_then_catch(JSContext *ctx, JSObject *fn,
+                                                       JSValueConst tval, int argc,
+                                                       const JSValue *call_argv, JSValue *pret)
+{
+    JSRuntime *rt = ctx->rt;
+    TJitRuntime *jrt = rt->tjit_rt;
+    if (unlikely(!jrt || !jrt->enabled || ctx->link.next != ctx->link.prev ||
+                 rt->promise_hook != NULL || JS_VALUE_GET_TAG(tval) != JS_TAG_OBJECT ||
+                 !JS_IsObject(ctx->class_proto[JS_CLASS_PROMISE]) ||
+                 !JS_IsObject(ctx->promise_ctor)))
+        return -1;
+    JSObject *po = JS_VALUE_GET_OBJ(tval);
+    JSObject *pproto = JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_PROMISE]);
+    if (unlikely(po->class_id != JS_CLASS_PROMISE || po->is_exotic || !po->u.promise_data ||
+                 po->shape->prop_count != 0 || po->shape->proto != pproto))
+        return -1;
+    JSPromiseData *pd = po->u.promise_data;
+    if (unlikely(pd->promise_state == JS_PROMISE_REJECTED && !pd->is_handled &&
+                 rt->host_promise_rejection_tracker != NULL))
+        return -1;
+
+    JSCFunction *gf = fn->u.cfunc.c_function.generic;
+    uint64_t ep = rt->property_ic_epoch;
+    if (gf == js_promise_catch) {
+        if (unlikely(ep == 0 || jrt->prom_catch_epoch != ep ||
+                     jrt->prom_catch_proto_shape != (void *)pproto->shape)) {
+            if (unlikely(pproto->is_exotic))
+                return -1;
+            JSProperty *tpr = NULL;
+            JSShapeProperty *tprs = find_own_property(&tpr, pproto, JS_ATOM_then);
+            if (!tprs || (tprs->flags & JS_PROP_TMASK) != JS_PROP_NORMAL ||
+                JS_VALUE_GET_TAG(tpr->u.value) != JS_TAG_OBJECT)
+                return -1;
+            JSObject *tfn = JS_VALUE_GET_OBJ(tpr->u.value);
+            if (tfn->class_id != JS_CLASS_C_FUNCTION || tfn->u.cfunc.realm != ctx ||
+                tfn->u.cfunc.cproto != JS_CFUNC_generic ||
+                tfn->u.cfunc.c_function.generic != js_promise_then)
+                return -1;
+            jrt->prom_catch_proto_shape = (void *)pproto->shape;
+            jrt->prom_catch_epoch = ep;
+        }
+    } else if (unlikely(gf != js_promise_then)) {
+        return -1;
+    }
+
+    if (unlikely(!tjit_promise_proto_std_fast(ctx, jrt)))
+        return -1;
+    JSObject *pctor = JS_VALUE_GET_OBJ(ctx->promise_ctor);
+    if (unlikely(ep == 0 || jrt->prom_species_epoch != ep ||
+                 jrt->prom_species_ctor_shape != (void *)pctor->shape)) {
+        if (unlikely(pctor->is_exotic))
+            return -1;
+        JSProperty *spr = NULL;
+        JSShapeProperty *sprs = find_own_property(&spr, pctor, JS_ATOM_Symbol_species);
+        if (!sprs || (sprs->flags & JS_PROP_TMASK) != JS_PROP_GETSET || !spr->u.getset.getter ||
+            spr->u.getset.getter->class_id != JS_CLASS_C_FUNCTION ||
+            spr->u.getset.getter->u.cfunc.cproto != JS_CFUNC_getter ||
+            spr->u.getset.getter->u.cfunc.c_function.getter != js_get_this ||
+            spr->u.getset.getter->u.cfunc.realm != ctx)
+            return -1;
+        jrt->prom_species_ctor_shape = (void *)pctor->shape;
+        jrt->prom_species_epoch = ep;
+    }
+
+    JSValue resolving_funcs[2];
+    JSValue result_promise = JS_UNDEFINED;
+    if (unlikely(!tjit_try_new_promise_capability(ctx, resolving_funcs, &result_promise)))
+        return -1;
+    if (unlikely(JS_IsException(result_promise)))
+        return 1;
+
+    JSValueConst raw0 = (gf == js_promise_catch)
+                            ? JS_UNDEFINED
+                            : ((argc > 0) ? call_argv[0] : JS_UNDEFINED);
+    JSValueConst raw1 = (gf == js_promise_catch)
+                            ? ((argc > 0) ? call_argv[0] : JS_UNDEFINED)
+                            : ((argc > 1) ? call_argv[1] : JS_UNDEFINED);
+    JSValueConst h0 = JS_IsFunction(ctx, raw0) ? raw0 : JS_UNDEFINED;
+    JSValueConst h1 = JS_IsFunction(ctx, raw1) ? raw1 : JS_UNDEFINED;
+
+    if (pd->promise_state == JS_PROMISE_PENDING) {
+        JSPromiseReactionData *rd0 = tjit_alloc_prom_react(ctx, jrt);
+        JSPromiseReactionData *rd1 = rd0 ? tjit_alloc_prom_react(ctx, jrt) : NULL;
+        if (unlikely(!rd0 || !rd1)) {
+            if (rd0)
+                js_free_rt(rt, rd0);
+            JS_FreeValue(ctx, resolving_funcs[0]);
+            JS_FreeValue(ctx, resolving_funcs[1]);
+            JS_FreeValue(ctx, result_promise);
+            return 1;
+        }
+        rd0->resolving_funcs[0] = resolving_funcs[0];
+        rd0->resolving_funcs[1] = resolving_funcs[1];
+        rd0->handler = js_dup(h0);
+        rd1->resolving_funcs[0] = js_dup(resolving_funcs[0]);
+        rd1->resolving_funcs[1] = js_dup(resolving_funcs[1]);
+        rd1->handler = js_dup(h1);
+        list_add_tail(&rd0->link, &pd->promise_reactions[0]);
+        list_add_tail(&rd1->link, &pd->promise_reactions[1]);
+    } else {
+        int idx = pd->promise_state - JS_PROMISE_FULFILLED;
+        JSValueConst jargs[5] = {
+            resolving_funcs[0],
+            resolving_funcs[1],
+            (idx == 0) ? h0 : h1,
+            js_bool(idx),
+            pd->promise_result,
+        };
+        int jrc = JS_EnqueueJob(ctx, promise_reaction_job, 5, jargs);
+        tjit_dec_or_free_val(ctx, resolving_funcs[0]);
+        tjit_dec_or_free_val(ctx, resolving_funcs[1]);
+        if (unlikely(jrc < 0)) {
+            JS_FreeValue(ctx, result_promise);
+            return 1;
+        }
+    }
+    pd->is_handled = true;
+    *pret = result_promise;
+    return 0;
 }
 
 static void js_async_function_free(JSRuntime *rt, JSAsyncFunctionData *s);
@@ -399,8 +538,23 @@ static __maybe_unused int tjit_try_await_pending_afunc(JSContext *ctx, void *s_p
 static __maybe_unused int tjit_free_coro_reaction(JSRuntime *rt, void *rd_ptr)
 {
     JSPromiseReactionData *rd = (JSPromiseReactionData *)rd_ptr;
-    if (JS_VALUE_GET_TAG(rd->resolving_funcs[0]) != JS_TAG_CATCH_OFFSET)
+    if (JS_VALUE_GET_TAG(rd->resolving_funcs[0]) != JS_TAG_CATCH_OFFSET) {
+#ifndef FORCE_GC_AT_MALLOC
+        if (unlikely(JS_VALUE_GET_TAG(rd->handler) == JS_TAG_UNINITIALIZED))
+            return 0;
+        TJitRuntime *jrt_n = rt->tjit_rt;
+        if (likely(jrt_n && jrt_n->enabled && qjs_tjit_pools_allowed(rt) && !rt->in_free &&
+                   !rt->malloc_state.malloc_limit && jrt_n->prom_react_pool_n < 1024u)) {
+            JS_FreeValueRT(rt, rd->resolving_funcs[0]);
+            JS_FreeValueRT(rt, rd->resolving_funcs[1]);
+            JS_FreeValueRT(rt, rd->handler);
+            TJIT_ASAN_POISON(rd, sizeof(JSPromiseReactionData));
+            jrt_n->prom_react_pool[jrt_n->prom_react_pool_n++] = rd;
+            return 1;
+        }
+#endif
         return 0;
+    }
     int kind = JS_VALUE_GET_INT(rd->resolving_funcs[0]);
     if (kind >= 3) {
         void *af = JS_VALUE_GET_PTR(rd->handler);
@@ -604,7 +758,7 @@ static __maybe_unused int tjit_finish_gen_for_of_tail(JSContext *ctx, JSValue *s
                     yp->shape = NULL;
                     if (unlikely(!tjit_try_recycle_plain_obj(rt, yp, yp->prop))) {
                         yp->shape = js_dup_shape(fp->iter_result_shape);
-                        list_add(&yp->header.link, &rt->gc_obj_list);
+                        list_add_tail(&yp->header.link, &rt->gc_obj_list);
                         JS_FreeValue(ctx, yobj);
                     }
                 } else {
@@ -760,13 +914,13 @@ static __attribute__((hot)) int tjit_try_fast_create_generator(JSContext *ctx, J
         return -1;
     JSFunctionBytecode *cb = fp->u.func.function_bytecode;
     if (unlikely(!cb || cb->func_kind != JS_FUNC_GENERATOR || cb->realm != ctx ||
-                 cb->arguments_allowed || cb->byte_code_len <= 0 ||
-                 js_check_stack_overflow(rt, 1024)))
+                 cb->byte_code_len <= 0 || js_check_stack_overflow(rt, 1024)))
         return -1;
 
     const uint8_t *bc = cb->byte_code_buf;
     uint32_t blen = (uint32_t)cb->byte_code_len;
     uint32_t iy_pos = 0;
+    int32_t push_this_loc = -1;
     while (iy_pos < blen) {
         uint8_t op0 = bc[iy_pos];
         if (op0 == OP_initial_yield)
@@ -775,6 +929,28 @@ static __attribute__((hot)) int tjit_try_fast_create_generator(JSContext *ctx, J
             if (unlikely(get_u16(bc + iy_pos + 1u) >= (uint32_t)cb->var_count))
                 return -1;
             iy_pos += 3u;
+        } else if (op0 == OP_push_this && push_this_loc < 0 && iy_pos + 2u < blen &&
+                   (cb->is_strict_mode || JS_VALUE_GET_TAG(this_val) == JS_TAG_OBJECT ||
+                    JS_IsUndefined(this_val) || JS_IsNull(this_val))) {
+            uint8_t op1 = bc[iy_pos + 1u];
+            uint32_t tloc;
+            uint32_t step;
+            if (op1 >= OP_put_loc0 && op1 <= OP_put_loc3) {
+                tloc = (uint32_t)(op1 - OP_put_loc0);
+                step = 2u;
+            } else if (op1 == OP_put_loc8 && iy_pos + 3u < blen) {
+                tloc = bc[iy_pos + 2u];
+                step = 3u;
+            } else if (op1 == OP_put_loc && iy_pos + 4u < blen) {
+                tloc = get_u16(bc + iy_pos + 2u);
+                step = 4u;
+            } else {
+                return -1;
+            }
+            if (unlikely(tloc >= (uint32_t)cb->var_count))
+                return -1;
+            push_this_loc = (int32_t)tloc;
+            iy_pos += step;
         } else if (op0 == OP_nop) {
             iy_pos += 1u;
         } else {
@@ -819,10 +995,18 @@ static __attribute__((hot)) int tjit_try_fast_create_generator(JSContext *ctx, J
     }
 
     if (unlikely(!cb->tjit_code) && jrt && jrt->enabled && cb->tjit_hotness != UINT32_MAX &&
-        cb->byte_code_len <= 4096) {
+        cb->byte_code_len <= 16384) {
         uint32_t h = ++cb->tjit_hotness;
-        uint32_t thr =
-            jrt->threshold_custom ? jrt->threshold : (cb->byte_code_len <= 256 ? 2u : 3u);
+        uint32_t thr;
+        if (jrt->threshold_custom) {
+            thr = jrt->threshold;
+        } else if (tjit_bc_has_backedge(cb->byte_code_buf, (uint32_t)cb->byte_code_len)) {
+            thr = 1u;
+        } else if (cb->byte_code_len <= 4096) {
+            thr = (cb->byte_code_len <= 256) ? 2u : 3u;
+        } else {
+            thr = jrt->threshold;
+        }
         if (h >= thr) {
             TJitCode *njc = tjit_compile_function_ex(ctx, cb, fp->u.func.var_refs);
             if (njc)
@@ -886,12 +1070,25 @@ static __attribute__((hot)) int tjit_try_fast_create_generator(JSContext *ctx, J
     for (int i = argc; i < n_undef; i++)
         arg_buf[i] = JS_UNDEFINED;
     for (uint32_t qp = 0; qp < iy_pos;) {
-        if (bc[qp] == OP_set_loc_uninitialized) {
+        uint8_t qop = bc[qp];
+        if (qop == OP_set_loc_uninitialized) {
             sf->var_buf[get_u16(bc + qp + 1u)] = JS_UNINITIALIZED;
             qp += 3u;
+        } else if (qop == OP_push_this) {
+            uint8_t qop1 = bc[qp + 1u];
+            qp += (qop1 >= OP_put_loc0 && qop1 <= OP_put_loc3) ? 2u
+                  : (qop1 == OP_put_loc8)                      ? 3u
+                                                               : 4u;
         } else {
             qp += 1u;
         }
+    }
+    if (push_this_loc >= 0) {
+        JSValue tv = gs->func_state.this_val;
+        sf->var_buf[push_this_loc] =
+            (!cb->is_strict_mode && (JS_IsUndefined(tv) || JS_IsNull(tv)))
+                ? js_dup(ctx->global_obj)
+                : js_dup(tv);
     }
 
     JS_SetOpaqueInternal(obj, gs);

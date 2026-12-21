@@ -266,6 +266,15 @@ static inline int qjs_tjit_asan_pools_mode(void)
 #define TJIT_ASAN_UNPOISON(addr, sz) ((void)0)
 #endif
 
+#if !defined(QJS_DEBUGGER) && !defined(qjs_tjit_pools_allowed)
+#ifdef QJS_TJIT_ASAN_ACTIVE
+#define qjs_tjit_pools_allowed(rt)                                                                 \
+    ((rt) != NULL && (rt)->fast_pool_ok != 0 && qjs_tjit_asan_pools_mode())
+#else
+#define qjs_tjit_pools_allowed(rt) ((rt) != NULL && (rt)->fast_pool_ok != 0)
+#endif
+#endif
+
 #if defined(__clang__)
 #define TJIT_NO_SAN_FUNC __attribute__((no_sanitize("function")))
 #elif defined(__GNUC__) && __GNUC__ >= 8
@@ -700,8 +709,13 @@ typedef struct TJitRuntime {
     } ctor_bc_cache[16];
     uint64_t rjit_owner_tls_id;
     uint8_t rjit_migrated;
-    uint8_t *abi_enter_tramp;
     uint8_t top_bailout_ro_args;
+    uint8_t rjit_pad[6];
+    uint8_t *abi_enter_tramp;
+    void *prom_species_ctor_shape;
+    uint64_t prom_species_epoch;
+    void *prom_catch_proto_shape;
+    uint64_t prom_catch_epoch;
 } TJitRuntime;
 #define TJIT_SHAPE_POOL_MAX 512u
 

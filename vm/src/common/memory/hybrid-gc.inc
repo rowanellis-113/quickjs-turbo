@@ -46,6 +46,7 @@ static void js_hybrid_gc_init(JSRuntime *rt, const JSMallocFunctions *mf)
     rt->startup_gc_prev_in_frame = 0;
     rt->hybrid_gc_full_pending = 0;
     rt->hybrid_draining_deferred = 0;
+    rt->hybrid_gc_last_minor_us = 0;
 }
 
 static void js_hybrid_unlink_boundary(JSRuntime *rt)
@@ -1666,34 +1667,64 @@ static int js_hybrid_run_gc_idle(JSRuntime *rt, uint64_t budget_us)
 
     /* Phase 2: Fast young-gen Minor GC if young objects exist and Full GC won't run right away.
      * Guard on elapsed <= budget_us / 2 so Phase 2 does not start right at the end of a tight
-     * VSync slice and overshoot budget_us. */
+     * VSync slice and overshoot budget_us. Under bounded 60 Hz VSync ticks (budget_us > 0),
+     * apply a young-gen hysteresis gate so continuous async workloads do not trigger 60 Hz
+     * premature promotions of in-flight temporary objects into Old Gen. */
     if ((rt->hybrid_gc_mode & JS_HYBRID_MODE_PARTIAL) && rt->hybrid_gc_boundary_linked &&
         rt->hybrid_gc_boundary.node.link.next != &rt->gc_obj_list) {
-        uint64_t elapsed = js_hybrid_now_us() - start_us;
-        if (budget_us == 0 || elapsed <= (budget_us >> 1)) {
+        bool run_minor = (budget_us == 0);
+        if (!run_minor) {
+            size_t cur_m = rt->malloc_state.malloc_size;
+            size_t full_cap = js_hybrid_full_cap(rt->hybrid_gc_full_malloc);
+            if (!rt->hybrid_gc_full_pending && cur_m >= full_cap) {
+                run_minor = true;
+            } else if (rt->malloc_gc_threshold != (size_t)-1 && cur_m >= rt->malloc_gc_threshold) {
+                run_minor = true;
+            } else if ((!rt->hybrid_gc_full_pending && rt->hybrid_gc_last_minor_us == 0) ||
+                       ((!rt->hybrid_gc_full_pending || budget_us >= 1000u) &&
+                        rt->hybrid_gc_last_minor_us != 0 &&
+                        (js_hybrid_now_us() - rt->hybrid_gc_last_minor_us) >= 1000000u)) {
+                run_minor = true;
+            }
+        }
+        uint64_t elapsed = run_minor ? (js_hybrid_now_us() - start_us) : 0;
+        if (run_minor && (budget_us == 0 || elapsed <= (budget_us >> 1))) {
             uint64_t rem = (budget_us == 0) ? UINT64_MAX : (budget_us - elapsed);
             uint64_t est = js_hybrid_estimate_full_gc_us(rt, budget_us);
             if (!rt->hybrid_gc_full_pending || (budget_us > 0 && est > rem)) {
                 uint8_t prev_minor_since = rt->hybrid_gc_minor_since_full;
                 js_hybrid_gc_minor(rt);
+                rt->hybrid_gc_last_minor_us = js_hybrid_now_us();
                 {
                     size_t after = rt->malloc_state.malloc_size;
                     size_t base = rt->hybrid_gc_full_malloc;
                     if (base < (256u * 1024u))
                         base = 256u * 1024u;
-                    /* Opportunistic 60 Hz VSync idle sweeps on flat/near-baseline frames must not
-                     * artificially inflate the 12-wave Old-Gen escalation counter. */
-                    if (after <= base + (base >> 3))
+                    /* Opportunistic VSync idle sweeps on flat/near-baseline heaps (< 1.25x base)
+                     * must not artificially inflate the 12-wave Old-Gen escalation counter. */
+                    if (after <= base + (base >> 2))
                         rt->hybrid_gc_minor_since_full = prev_minor_since;
-                    if (!rt->hybrid_gc_full_pending && rt->malloc_gc_threshold != (size_t)-1) {
+                    if (rt->malloc_gc_threshold != (size_t)-1) {
                         size_t full_cap = js_hybrid_full_cap(base);
                         if (after >= full_cap) {
+                            bool dummy_full = false;
+                            size_t emergency_cap = js_hybrid_sat_add(full_cap, full_cap >> 1);
+                            size_t min_emergency =
+                                js_hybrid_sat_add(js_hybrid_sat_add(base, base), 1024u * 1024u);
+                            if (emergency_cap < min_emergency)
+                                emergency_cap = min_emergency;
                             rt->hybrid_gc_full_pending = 1;
+                            size_t next_t = js_hybrid_frame_next_threshold(
+                                after, emergency_cap, rt->malloc_state.malloc_limit, &dummy_full);
+                            if (!dummy_full && next_t > rt->malloc_gc_threshold)
+                                rt->malloc_gc_threshold = next_t;
                         } else {
                             size_t next_t = js_hybrid_next_threshold(rt, after, 256u * 1024u);
                             if (next_t > full_cap)
                                 next_t = full_cap;
                             rt->malloc_gc_threshold = next_t;
+                            if (rt->hybrid_gc_full_pending && rt->hybrid_gc_minor_since_full < 12)
+                                rt->hybrid_gc_full_pending = 0;
                         }
                     }
                 }

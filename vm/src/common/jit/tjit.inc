@@ -87,4 +87,9 @@ TJIT_EXPORT int qjs_tjit_debug_wx_arena_mode(void)
     return 0;
 }
 #endif
+
+JS_EXTERN JSValue qjs_tjit_new_promise_capability_fast(JSContext *ctx, JSValue *resolving_funcs)
+{
+    return JS_NewPromiseCapability(ctx, resolving_funcs);
+}
 #endif /* QJS_TJIT_ARCH_OK */

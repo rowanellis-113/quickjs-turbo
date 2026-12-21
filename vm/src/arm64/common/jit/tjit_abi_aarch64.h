@@ -158,4 +158,14 @@ enum {
 /* Bitmask of forbidden GPRs (X18 platform register, X29 FP, X30 LR, X31 SP/XZR) */
 #define A64_TJIT_FORBIDDEN_GPR_MASK ((1u << A64_X18) | (1u << A64_FP) | (1u << A64_LR) | (1u << 31))
 
+#if defined(__aarch64__) && !defined(__APPLE__) && !defined(_WIN32)
+#define TJIT_HAS_FAST_THREAD_ID 1
+static inline uintptr_t tjit_arch_fast_thread_id(void)
+{
+    uintptr_t tp;
+    __asm__("mrs %0, tpidr_el0" : "=r"(tp));
+    return tp;
+}
+#endif
+
 #endif /* QJS_TJIT_ABI_AARCH64_H */

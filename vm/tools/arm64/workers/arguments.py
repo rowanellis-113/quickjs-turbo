@@ -120,6 +120,13 @@ JSValue JS_FrameArgumentsRootBridge(JSContext *,JSValueConst,JSValueConst,JSValu
         core = replace_one(
             core, marker, "\n" + decl + marker, "actual typed argument root declarations"
         )
+        has_tjit = "JSRuntime.tjit_rt" in layout["offsets"]
+        tjit_arg_bump = (
+            "        JSFunctionBytecode *_ab=JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode;\n"
+            "        if (unlikely(ctx->rt->tjit_rt!=NULL) && !_ab->tjit_code && _ab->tjit_hotness!=UINT32_MAX && tjit_is_enabled_rt(ctx->rt)) _ab->tjit_hotness++;\n"
+            if has_tjit
+            else ""
+        )
         marker = "    return JS_FrameCallEntryDispatch(ctx,func_obj,this_obj,new_target,argc,argv,flags);"
         core = replace_one(
             core,
@@ -128,8 +135,11 @@ JSValue JS_FrameArgumentsRootBridge(JSContext *,JSValueConst,JSValueConst,JSValu
                 JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->byte_code_len>=2 &&
                 (JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->byte_code_buf[0]==OP_special_object ||
                  JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->byte_code_buf[0]==OP_push_this) &&
-                JS_LinuxArgumentsCandidate(ctx,func_obj)))
-        return JS_FrameArgumentsRootBridge(ctx,func_obj,this_obj,new_target,argc,argv,flags);
+                JS_LinuxArgumentsCandidate(ctx,func_obj))) {
+"""
+            + tjit_arg_bump
+            + """        return JS_FrameArgumentsRootBridge(ctx,func_obj,this_obj,new_target,argc,argv,flags);
+    }
     if(FRAME_KIND(JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode)==2)
         return JS_LegacyCallInternal(ctx,func_obj,this_obj,new_target,argc,argv,flags);
 """
@@ -144,8 +154,11 @@ JSValue JS_FrameArgumentsRootBridge(JSContext *,JSValueConst,JSValueConst,JSValu
                 JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->byte_code_len>=2 &&
                 (JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->byte_code_buf[0]==OP_special_object ||
                  JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->byte_code_buf[0]==OP_push_this) &&
-                JS_LinuxArgumentsCandidate(ctx,func_obj)))
-        return JS_FrameArgumentsRootBridge(ctx,func_obj,this_obj,JS_UNDEFINED,argc,argv,JS_CALL_FLAG_COPY_ARGV);
+                JS_LinuxArgumentsCandidate(ctx,func_obj))) {
+"""
+            + tjit_arg_bump
+            + """        return JS_FrameArgumentsRootBridge(ctx,func_obj,this_obj,JS_UNDEFINED,argc,argv,JS_CALL_FLAG_COPY_ARGV);
+    }
 """
             + marker,
             "public argument root after actual class proof",

@@ -1275,9 +1275,10 @@ static __maybe_unused int tjit_slow_call_ctor(TJitState *st, int argc, TJitCtorC
                 } else if (drc > 0) {
                     return 1;
                 }
-            } else if ((cb->tjit_code && (cb->tjit_code->flags & TJIT_FLAG_FAST_CALL) &&
-                        !(cb->tjit_code->flags & TJIT_FLAG_NEEDS_FULL_STATE)) ||
-                       (!cb->tjit_code && cb->tjit_hotness != UINT32_MAX)) {
+            } else if ((cb->tjit_code && !cb->tjit_code->disabled &&
+                        (cb->tjit_code->flags & TJIT_FLAG_FAST_CALL)) ||
+                       (!cb->tjit_code && cb->tjit_hotness != UINT32_MAX && ctx->rt->tjit_rt &&
+                        tjit_should_compile_hot(ctx->rt->tjit_rt, cb, cb->tjit_hotness + 1u))) {
                 JSValue this_obj = tjit_ctor_alloc_this(ctx, new_target, p, cache);
                 if (unlikely(JS_IsException(this_obj)))
                     return 1;
@@ -1723,11 +1724,7 @@ static __maybe_unused int tjit_asm_complete_ctor(TJitState *st, JSValue *call_ar
             all_acyclic_val = 0;
         props[k].u.value = v;
     }
-    if (all_acyclic_val && rt->hybrid_gc_boundary_linked) {
-        JS_HYBRID_YOUNG(&obj->header) = 0;
-        list_del(&obj->header.link);
-        list_add_tail(&obj->header.link, &rt->hybrid_gc_boundary.node.link);
-    }
+    (void)all_acyclic_val;
 
     /* Release arguments, func_obj, and new_target cleanly */
     for (int i = 0; i < argc; i++) {

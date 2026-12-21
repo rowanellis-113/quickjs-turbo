@@ -250,15 +250,9 @@ static int tc_try_emit_inline_bp_ctor(TJitCompiler *ptc, JSContext *ctx, const T
             x_mov_mi32(c, X_RAX, (int32_t)(k * 16u + 8u), JS_TAG_UNDEFINED);
         }
 
-        x_test32_ri(c, X_RDX, 8);
-        x_jcc(c, X_CC_E, bp_link_tail);
-        x_cmp8_mi(c, X_R9, offsetof(JSRuntime, hybrid_gc_boundary_linked), 0);
-        x_jcc(c, X_CC_E, bp_link_tail);
-        x_lea(c, X_RDI, X_R9, offsetof(JSRuntime, hybrid_gc_boundary.node.link));
-        x_jmp(c, bp_linked);
-        tb_bind(c, bp_link_tail);
+        (void)bp_link_tail;
+        (void)bp_linked;
         x_lea(c, X_RDI, X_R9, offsetof(JSRuntime, gc_obj_list));
-        tb_bind(c, bp_linked);
         x_mov_rm(c, X_RCX, X_RDI, offsetof(struct list_head, prev));
         x_mov_mr(c, X_R8, offsetof(struct list_head, next), X_RDI);
         x_mov_mr(c, X_R8, offsetof(struct list_head, prev), X_RCX);

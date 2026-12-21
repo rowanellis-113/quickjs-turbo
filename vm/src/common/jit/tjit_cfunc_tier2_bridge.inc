@@ -1954,12 +1954,37 @@ static inline int tjit_fast_cf_string_replace(JSContext *ctx, TJitState *st, JSO
             JS_FreeValue(ctx, ows);
             return exc ? 1 : -1;
         }
-        int rc =
-            (!sp->is_wide_char && !rp->is_wide_char &&
-             (rp->len == 0 || !memchr(str8(rp), '$', (size_t)rp->len)))
-                ? tjit_fast_regexp_replace_plain8(ctx, sp, rx_arg, rp, is_all, !is_sym_rp, pret)
-                : -1;
+        int rc = -1;
+        if (!sp->is_wide_char && !rp->is_wide_char) {
+            if (rp->len == 0 || !memchr(str8(rp), '$', (size_t)rp->len))
+                rc = tjit_fast_regexp_replace_plain8(ctx, sp, rx_arg, rp, is_all, !is_sym_rp, pret);
+            else
+                rc = tjit_fast_regexp_replace_subst8(ctx, sp, rx_arg, rp, is_all, !is_sym_rp, pret);
+        } else if (sp->is_wide_char) {
+            rc = tjit_fast_regexp_replace_miss16(ctx, sp, rx_arg, is_all, !is_sym_rp, pret);
+        }
         JS_FreeValue(ctx, owr);
+        JS_FreeValue(ctx, ows);
+        return rc;
+    }
+    if ((is_sym_rp || s0_tag == JS_TAG_OBJECT) && s1_tag == JS_TAG_OBJECT) {
+        JSValueConst s_arg = is_sym_rp ? call_argv[0] : tval,
+                     rx_arg = is_sym_rp ? tval : call_argv[0];
+        int stg = JS_VALUE_GET_TAG(s_arg), exc = 0;
+        if ((stg != JS_TAG_STRING && stg != JS_TAG_STRING_ROPE) ||
+            JS_VALUE_GET_TAG(rx_arg) != JS_TAG_OBJECT)
+            return -1;
+        JSValue ows = JS_UNDEFINED;
+        JSString *sp = tjit_cf_flat_str(ctx, st, s_arg, &ows, &exc);
+        if (!sp)
+            return exc ? 1 : -1;
+        int rc = !sp->is_wide_char
+                     ? tjit_fast_regexp_replace_fn8(ctx, st, sp, rx_arg, call_argv[1], is_all,
+                                                    !is_sym_rp, pret)
+                     : (JS_IsFunction(ctx, call_argv[1])
+                            ? tjit_fast_regexp_replace_miss16(ctx, sp, rx_arg, is_all, !is_sym_rp,
+                                                              pret)
+                            : -1);
         JS_FreeValue(ctx, ows);
         return rc;
     }
@@ -2993,6 +3018,8 @@ TJIT_DEF_CF_ANY_LEAF(tjit_cf_num_uri_json,
                           : tjit_fast_cf_num_uri_json(ctx, st, fn, tval, argc, call_argv,
                                                       call_mode & 1, &res)))
 TJIT_DEF_CF_ANY_LEAF(tjit_cf_math_num, tjit_fast_cf_math_num(ctx, fn, tval, argc, call_argv, &res))
+TJIT_DEF_CF_METHOD_LEAF(tjit_cf_promise_ops,
+                        tjit_fast_promise_then_catch(ctx, fn, tval, argc, call_argv, &res))
 
 #undef TJIT_DEF_CF_METHOD_LEAF
 #undef TJIT_DEF_CF_ANY_LEAF
@@ -3414,6 +3441,8 @@ static __maybe_unused void tjit_populate_dcs_cfunc_tab(
     REG_DIR(js_object_create, tjit_cf_object_ops);
     REG_DIR(js_object_getPrototypeOf, tjit_cf_object_ops);
     REG_DIR(js_object_toString, tjit_cf_object_ops);
+    REG_DIR(js_promise_then, tjit_cf_promise_ops);
+    REG_DIR(js_promise_catch, tjit_cf_promise_ops);
 
     /* Predicates, Number, URI, JSON, Math & DataView */
     REG_ASM(js_number_isNaN, t_num_pred ? t_num_pred : t_direct_c, tjit_cf_predicates);
@@ -3795,6 +3824,8 @@ tjit_try_fast_cfunc_shared(JSContext *ctx, TJitState *st, JSObject *fn, JSValueC
             tjit_ensure_sf_for_cfunc(st);
             int srt_rc = tjit_fast_array_sort(ctx, fn, tval, argc, call_argv, pret);
             return (srt_rc == 0) ? 0 : (srt_rc > 0 ? 1 : -1);
+        } else if (gf == js_promise_then || gf == js_promise_catch) {
+            rc = tjit_fast_promise_then_catch(ctx, fn, tval, argc, call_argv, pret);
         }
         if (unlikely(rc > 0) && st) {
             tjit_ensure_sf_for_cfunc(st);

@@ -1370,7 +1370,21 @@ static int tc_finalize_and_publish_code(TJitCompileCtx *cu)
             rtab[ri].pc_off = cu->resume_pcs[ri];
             rtab[ri].code_off = (uint32_t)c->labels[cu->resume_lbls[ri]];
         }
-        cu->jc->resume_cnt = (uint16_t)cu->resume_cnt;
+        for (uint32_t ri = 1; ri < cu->resume_cnt; ri++) {
+            TJitResumeEntry key = rtab[ri];
+            uint32_t rj = ri;
+            while (rj > 0 && rtab[rj - 1].pc_off > key.pc_off) {
+                rtab[rj] = rtab[rj - 1];
+                rj--;
+            }
+            rtab[rj] = key;
+        }
+        uint32_t ucnt = 0;
+        for (uint32_t ri = 0; ri < cu->resume_cnt; ri++) {
+            if (ucnt == 0 || rtab[ri].pc_off != rtab[ucnt - 1].pc_off)
+                rtab[ucnt++] = rtab[ri];
+        }
+        cu->jc->resume_cnt = (uint16_t)ucnt;
         cu->jc->resume_tab = rtab;
     } else if (!cu->is_coro && cu->jc->osr_entry_off > 0) {
         uint32_t osr_cnt = 0;

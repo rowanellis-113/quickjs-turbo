@@ -132,10 +132,6 @@ tjit_try_exec(JSContext *ctx, JSContext *caller_ctx, JSFunctionBytecode *b, JSSt
                 tjit_sanitize_suspended_coro_stack(rt, b, sf);
             return 0;
         }
-        for (JSValue *cp = stack_buf; cp < *psp; cp++) {
-            if (unlikely(JS_VALUE_GET_TAG(*cp) == JS_TAG_CATCH_OFFSET && JS_VALUE_GET_INT(*cp) > 0))
-                return 0;
-        }
     }
     TJitRuntime *jrt = tjit_ensure_runtime(rt);
     if (!jrt || !jrt->enabled)
@@ -376,8 +372,6 @@ tjit_linux_try_call_direct(JSContext *ctx, JSValueConst func_obj, JSValueConst t
     JSFunctionBytecode *cb = p->u.func.function_bytecode;
     if (unlikely(!cb->byte_code_buf))
         return 0;
-    if (unlikely((flags & JS_CALL_FLAG_CONSTRUCTOR) && cb->is_derived_class_constructor))
-        return 0;
     JSContext *callee_ctx = cb->realm;
     TJitCode *jc = cb->tjit_code;
     if (unlikely(!jc)) {
@@ -400,16 +394,17 @@ tjit_linux_try_call_direct(JSContext *ctx, JSValueConst func_obj, JSValueConst t
         if (unlikely(jc->tier2_countdown > 0) && --jc->tier2_countdown == 0)
             jc = tjit_upgrade_to_tier2(callee_ctx, cb, p->u.func.var_refs);
     }
-    if (unlikely((jc->flags & (TJIT_FLAG_FAST_CALL | TJIT_FLAG_NEEDS_FULL_STATE)) !=
-                 TJIT_FLAG_FAST_CALL))
+    if (unlikely(!(jc->flags & TJIT_FLAG_FAST_CALL)))
         return 0;
 
+    const int needs_full = (jc->flags & TJIT_FLAG_NEEDS_FULL_STATE) != 0;
     int vc = cb->var_count;
     int ss = cb->stack_size < 20 ? 20 : cb->stack_size;
     int ac = cb->arg_count;
-    int vrc = (jc->flags & TJIT_FLAG_HAS_FCLOSURE) ? cb->var_ref_count : 0;
+    int vrc = ((jc->flags & TJIT_FLAG_HAS_FCLOSURE) || needs_full) ? cb->var_ref_count : 0;
     int need_arg_copy =
-        (argc < ac) || ((flags & JS_CALL_FLAG_COPY_ARGV) && !(jc->flags & TJIT_FLAG_NO_PUT_ARG));
+        (argc < ac) || ((flags & JS_CALL_FLAG_COPY_ARGV) && !(jc->flags & TJIT_FLAG_NO_PUT_ARG)) ||
+        (needs_full && !cb->is_strict_mode && ac > 0);
     int alloc_ac = need_arg_copy ? (argc > ac ? argc : ac) : 0;
     size_t fbytes =
         (size_t)(vc + ss + alloc_ac) * sizeof(JSValue) + (size_t)vrc * sizeof(JSVarRef *);
@@ -480,7 +475,7 @@ tjit_linux_try_call_direct(JSContext *ctx, JSValueConst func_obj, JSValueConst t
     lframe.cst.new_target = new_target;
     lframe.cst.exit_kind = TJIT_EXIT_BAILOUT;
 
-    if (likely(vrc == 0 && !(jc->flags & TJIT_FLAG_HAS_FCLOSURE))) {
+    if (likely(vrc == 0 && !(jc->flags & (TJIT_FLAG_HAS_FCLOSURE | TJIT_FLAG_NEEDS_FULL_STATE)))) {
         lframe.cst.sf = NULL;
     } else {
         JSStackFrame *sf = (JSStackFrame *)lframe.sf_buf;
@@ -493,7 +488,7 @@ tjit_linux_try_call_direct(JSContext *ctx, JSValueConst func_obj, JSValueConst t
         sf->var_ref_count = (uint16_t)vrc;
         sf->arg_count = (uint16_t)(need_arg_copy ? alloc_ac : argc);
         sf->is_strict_mode = cb->is_strict_mode;
-        sf->is_constructor = !JS_IsUndefined(new_target);
+        sf->is_constructor = (flags & JS_CALL_FLAG_CONSTRUCTOR) != 0 || !JS_IsUndefined(new_target);
         sf->cur_sp = NULL;
         sf->cur_gc_obj = NULL;
         rt->current_stack_frame = sf;
@@ -864,15 +859,9 @@ static inline __attribute__((hot)) JSValue tjit_try_resume_coro(JSContext *calle
     }
     if (unlikely(!b))
         return JS_UNDEFINED;
-    if (b->byte_code_len > (b->func_kind == JS_FUNC_GENERATOR ? 8192 : 4096))
+    if (b->byte_code_len > 16384)
         return JS_UNDEFINED;
     JSValue *coro_sbuf = sf->var_buf + b->var_count;
-    if (unlikely(sf->cur_pc != b->byte_code_buf && sf->cur_sp > coro_sbuf)) {
-        for (JSValue *cp = coro_sbuf; cp < sf->cur_sp; cp++) {
-            if (unlikely(JS_VALUE_GET_TAG(*cp) == JS_TAG_CATCH_OFFSET && JS_VALUE_GET_INT(*cp) > 0))
-                return JS_UNDEFINED;
-        }
-    }
     TJitCode *jc = b->tjit_code;
     if (!jc) {
         if (b->tjit_hotness == UINT32_MAX) {
@@ -880,12 +869,19 @@ static inline __attribute__((hot)) JSValue tjit_try_resume_coro(JSContext *calle
             return JS_UNDEFINED;
         }
         uint32_t h = ++b->tjit_hotness;
-        uint32_t thr =
-            jrt->threshold_custom
-                ? jrt->threshold
-                : (b->byte_code_len <= 4096
-                       ? ((b->func_kind == JS_FUNC_GENERATOR && b->byte_code_len <= 256) ? 2u : 3u)
-                       : jrt->threshold);
+        uint32_t thr;
+        if (jrt->threshold_custom) {
+            thr = jrt->threshold;
+        } else if (sf->cur_sp == coro_sbuf &&
+                   tjit_bc_has_backedge(b->byte_code_buf, (uint32_t)b->byte_code_len)) {
+            /* Compile looping generators / async functions on initial empty-stack entry
+             * (including after OP_initial_yield) so they never stay trapped in Tier-0. */
+            thr = 1u;
+        } else if (b->byte_code_len <= 4096) {
+            thr = (b->func_kind == JS_FUNC_GENERATOR && b->byte_code_len <= 256) ? 2u : 3u;
+        } else {
+            thr = jrt->threshold;
+        }
         if (h < thr || unlikely(sf->cur_pc != b->byte_code_buf && sf->cur_sp > coro_sbuf)) {
             tjit_sanitize_suspended_coro_stack(rt, b, sf);
             return JS_UNDEFINED;
@@ -1222,16 +1218,6 @@ static JSValue tjit_create_pair_array_fast(JSContext *ctx, JSValueConst k, JSVal
         p->u.array.u.values[1] = js_dup(v);
         JS_REF_COUNT(p) = 1;
         add_gc_object(rt, &p->header, JS_GC_OBJ_TYPE_JS_OBJECT);
-        if (rt->hybrid_gc_boundary_linked) {
-            uint32_t kt = (uint32_t)JS_VALUE_GET_TAG(k), vt = (uint32_t)JS_VALUE_GET_TAG(v);
-            if (kt != (uint32_t)JS_TAG_NULL && kt != (uint32_t)JS_TAG_UNDEFINED &&
-                (uint32_t)(kt - (uint32_t)JS_TAG_FUNCTION_BYTECODE) > 1u &&
-                vt != (uint32_t)JS_TAG_NULL && vt != (uint32_t)JS_TAG_UNDEFINED &&
-                (uint32_t)(vt - (uint32_t)JS_TAG_FUNCTION_BYTECODE) > 1u) {
-                list_del(&p->header.link);
-                list_add_tail(&p->header.link, &rt->hybrid_gc_boundary.node.link);
-            }
-        }
         return JS_MKPTR(JS_TAG_OBJECT, p);
     }
 fb_pair:;
@@ -1317,4 +1303,33 @@ static inline __maybe_unused int tjit_linux_should_tier_up(JSFunctionBytecode *b
         return 0;
     uint32_t h = b->tjit_hotness + 1u;
     return tjit_should_compile_hot(jrt, b, h);
+}
+
+static inline __maybe_unused int tjit_linux_bump_and_should_tier_up(JSFunctionBytecode *b)
+{
+    if (unlikely(!b->byte_code_buf))
+        return 0;
+    JSRuntime *rt = b->realm->rt;
+    TJitRuntime *jrt = rt->tjit_rt;
+    if (!jrt || !jrt->enabled)
+        return 0;
+#ifdef QJS_DEBUGGER
+    if (unlikely(qjs_debug_use_debug_interp(rt)))
+        return 0;
+#endif
+    if (b->tjit_code) {
+        TJitCode *jc = b->tjit_code;
+        if (unlikely(jc->disabled))
+            return 0;
+        if (!(jc->flags & TJIT_FLAG_HAS_LOOP) && jc->bytecode_len <= 4u)
+            return 0;
+        return 1;
+    }
+    if (b->tjit_hotness == UINT32_MAX)
+        return 0;
+    uint32_t h = b->tjit_hotness + 1u;
+    if (tjit_should_compile_hot(jrt, b, h))
+        return 1;
+    b->tjit_hotness = h;
+    return 0;
 }
