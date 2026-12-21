@@ -4956,6 +4956,7 @@ static RJitEntryFn rjit_compile_8bit(const uint8_t *bc_buf, const uint8_t *entry
         rc.pc_labels[i] = -1;
 
     /* Pass 0: validate all opcodes & pre-allocate jump target labels */
+    int has_quant_op = 0;
     for (uint32_t pos = 0; pos < bc_len;) {
         int op = entry[pos];
         int sz = rjit_opcode_len(entry, pos, bc_len);
@@ -4974,6 +4975,13 @@ static RJitEntryFn rjit_compile_8bit(const uint8_t *bc_buf, const uint8_t *entry
         case REOP_save_reset:
             if (entry[pos + 2] >= (uint32_t)cap_count || entry[pos + 1] > entry[pos + 2])
                 goto fail;
+            break;
+        case REOP_split_goto_first:
+        case REOP_split_next_first:
+        case REOP_split_guard_goto_first:
+        case REOP_split_guard_next_first:
+        case REOP_set_i32:
+            has_quant_op = 1;
             break;
         default:
             break;
@@ -5008,9 +5016,9 @@ static RJitEntryFn rjit_compile_8bit(const uint8_t *bc_buf, const uint8_t *entry
         rjit_assign_zbt_slots_amd64(&rc.zbt, is_search);
     const int uses_rbp = (!rc.is_zero_bt || rc.zbt.uses_extra_reg0);
     const int uses_r15 = (!rc.is_zero_bt || rc.zbt.uses_extra_reg1);
-    RJitStartInfo8 si;
-    RJitAnchorInfo8 ai;
-    RJitTeddyInfo8 ti;
+    RJitStartInfo8 si = {0};
+    RJitAnchorInfo8 ai = {0};
+    RJitTeddyInfo8 ti = {0};
     int use_teddy = 0;
     int use_anchor = 0;
     int search_mandatory = 0;
@@ -5040,11 +5048,11 @@ static RJitEntryFn rjit_compile_8bit(const uint8_t *bc_buf, const uint8_t *entry
 #if defined(_WIN32)
     const uint32_t npushes = 6u + (uses_rbp ? 1u : 0u) + (uses_r15 ? 1u : 0u);
     /* Save only the Windows 64-bit non-volatile XMM6..XMM12 registers actually touched by this regex:
-     * - ZBT SIMD scans touch at most XMM6..XMM12 (7 regs; XMM13..15 are never used in RJIT).
+     * - ZBT and greedy/lazy/bounded quantifier SIMD scans touch at most XMM6..XMM12 (7 regs; XMM13..15 unused).
      * - Teddy / SIMD range / SSSE3 nibble search loops touch at most XMM6..XMM9 (4 regs).
-     * - Plain backtracking, anchored, and literal/char/pair-ci search regexes touch only XMM0..XMM4 (0 saves). */
+     * - Plain literal/anchored/char/pair-ci regexes without quantifiers touch only XMM0..XMM5 (0 saves). */
     const uint32_t xmm_save_cnt =
-        rc.is_zero_bt
+        (rc.is_zero_bt || has_quant_op)
             ? 7u
             : ((is_search && (use_teddy || (!use_anchor && !has_lookahead && search_mandatory &&
                                             (si.simd_range_cnt > 0 ||
