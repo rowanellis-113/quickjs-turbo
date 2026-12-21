@@ -560,6 +560,183 @@ static int test_d4_d5_cdp_inline_profiler_and_heap_snapshot(void)
     return 0;
 }
 
+/* ---- D6: Fast-JIT mode (debug_interp_enabled=0) debugger; EvalInFrame, bailout step/bp & loop mutate ---- */
+typedef struct D6State {
+    int mode;
+    int pause_hits;
+    int step_hits;
+    int bp_hits;
+    int eval_rc;
+    int eval_val;
+    int is_ro_args;
+    int mutate_rc;
+} D6State;
+
+static QJSDebugResumeAction d6_on_pause(JSContext *ctx, const QJSDebugPauseInfo *info, void *opaque)
+{
+    D6State *st = (D6State *)opaque;
+    JSRuntime *rt = JS_GetRuntime(ctx);
+    st->pause_hits++;
+
+    if (info->reason == QJS_DEBUG_PAUSE_DEBUGGER_STMT) {
+        if (st->mode == 1) {
+            QJSDebugFrameInfo finfo;
+            memset(&finfo, 0, sizeof(finfo));
+            if (QJS_DebugGetFrameInfo(rt, 0, &finfo) == 0)
+                st->is_ro_args = finfo.is_readonly_args;
+            QJSDebugEvalResult eres;
+            memset(&eres, 0, sizeof(eres));
+            st->eval_rc = QJS_DebugEvalInFrame(ctx, 0, "x + 1", 5, &eres);
+            if (st->eval_rc == 0) {
+                if (eres.threw) {
+                    JS_FreeValue(ctx, eres.exception);
+                } else {
+                    int32_t ev = 0;
+                    if (JS_ToInt32(ctx, &ev, eres.value) == 0)
+                        st->eval_val = ev;
+                    JS_FreeValue(ctx, eres.value);
+                }
+            }
+            QJS_DebugSetDebugInterpEnabled(rt, 1);
+            QJSDebugBreakpointSpec spec;
+            memset(&spec, 0, sizeof(spec));
+            spec.url_regex = ".*d6_case1\\.js$";
+            spec.line = 4;
+            uint32_t bp_id = 0, lcnt = 0;
+            QJSDebugLocation loc;
+            (void)QJS_DebugSetBreakpoint(rt, &spec, &bp_id, &loc, 1, &lcnt);
+            return QJS_DEBUG_RESUME_STEP_OVER;
+        }
+        if (st->mode == 2 && st->pause_hits == 1) {
+            QJSDebugScopeInfo scopes[8];
+            uint32_t nscopes = 0;
+            if (QJS_DebugGetFrameScopes(ctx, 0, scopes, 8, &nscopes) == 0) {
+                for (uint32_t i = 0; i < nscopes; i++) {
+                    if (st->mutate_rc != 0 && (scopes[i].type == QJS_DEBUG_SCOPE_BLOCK ||
+                                               scopes[i].type == QJS_DEBUG_SCOPE_LOCAL)) {
+                        char buf[64];
+                        snprintf(buf, sizeof(buf), "heap_dyn_%d", st->pause_hits);
+                        st->mutate_rc = QJS_DebugSetFrameVar(ctx, 0, scopes[i].scope_number, "acc",
+                                                             JS_NewString(ctx, buf));
+                    }
+                    JS_FreeValue(ctx, scopes[i].object);
+                }
+            }
+            return QJS_DEBUG_RESUME_CONTINUE;
+        }
+    }
+    if (info->reason == QJS_DEBUG_PAUSE_STEP)
+        st->step_hits++;
+    if (info->reason == QJS_DEBUG_PAUSE_BREAKPOINT) {
+        st->bp_hits++;
+        return QJS_DEBUG_RESUME_STEP_OVER;
+    }
+    return QJS_DEBUG_RESUME_CONTINUE;
+}
+
+static int test_d6_fast_mode_debugger_nop(void)
+{
+    /* Case 1: EvalInFrame + is_readonly_args==0 + SetDebugInterpEnabled(1) + bp/step handoff */
+    {
+        JSRuntime *rt = JS_NewRuntime();
+        JSContext *ctx = JS_NewContext(rt);
+        QJSDebugScriptRegistry *reg = QJS_DebugRetainScripts(rt);
+        CHECK(reg != NULL, "d6 retain scripts");
+        const char *src = "function fastDbg(x) {\n" /* line 1 */
+                          "  let y = x + 10;\n"     /* line 2 */
+                          "  debugger;\n"           /* line 3 */
+                          "  y = y + 100;\n"        /* line 4 */
+                          "  return y;\n"           /* line 5 */
+                          "}\n";
+        JSValue rv = JS_Eval(ctx, src, strlen(src), "d6_case1.js", JS_EVAL_TYPE_GLOBAL);
+        CHECK(!JS_IsException(rv), "d6 compile case1");
+        JS_FreeValue(ctx, rv);
+        for (int i = 0; i < 40; i++) {
+            JSValue w = JS_Eval(ctx, "fastDbg(5)", 10, "<d6_w1>", JS_EVAL_TYPE_GLOBAL);
+            CHECK(!JS_IsException(w), "d6 warmup1");
+            JS_FreeValue(ctx, w);
+        }
+
+        D6State st;
+        memset(&st, 0, sizeof(st));
+        st.mode = 1;
+        st.eval_rc = -999;
+        st.is_ro_args = -1;
+        QJSDebugCallbacks cbs;
+        memset(&cbs, 0, sizeof(cbs));
+        cbs.struct_size = sizeof(cbs);
+        cbs.on_pause = d6_on_pause;
+        CHECK(QJS_DebugAttach(rt, ctx, &cbs, &st) == 0, "d6 attach1");
+        QJS_DebugSetDebugInterpEnabled(rt, 0);
+
+        JSValue r = JS_Eval(ctx, "fastDbg(5)", 10, "<d6_c1>", JS_EVAL_TYPE_GLOBAL);
+        int32_t v = 0;
+        CHECK(!JS_IsException(r) && JS_ToInt32(ctx, &v, r) == 0 && v == 115, "d6 case1 ret==115");
+        JS_FreeValue(ctx, r);
+        CHECK(st.pause_hits >= 2 && st.eval_rc == 0 && st.eval_val == 6 && st.is_ro_args == 0 &&
+                  st.bp_hits == 1 && st.step_hits >= 1,
+              "d6 case1 EvalInFrame + non-ro args + debug bailout bp & step");
+
+        QJS_DebugDetach(rt);
+        QJS_DebugReleaseScripts(reg);
+        JS_FreeContext(ctx);
+        JS_FreeRuntime(rt);
+    }
+
+    /* Case 2: Tier-2 loop with OP_nop warmed up WITHOUT script registry + SetFrameVar to dynamic JSString */
+    {
+        JSRuntime *rt = JS_NewRuntime();
+        JSContext *ctx = JS_NewContext(rt);
+        QJSDebugScriptRegistry *reg = QJS_DebugRetainScripts(rt);
+        CHECK(reg != NULL, "d6 retain scripts2");
+        const char *src = "function loopPinnedDbg(n, hit) {\n"
+                          "  var acc = 0.5;\n"
+                          "  var i = 0;\n"
+                          "  do {\n"
+                          "    if (hit && i === 2) debugger;\n"
+                          "    acc = acc + 1.5;\n"
+                          "    i = (i + 1) | 0;\n"
+                          "  } while (i < n);\n"
+                          "  return acc;\n"
+                          "}\n";
+        JSValue rv = JS_Eval(ctx, src, strlen(src), "d6_case2.js", JS_EVAL_TYPE_GLOBAL);
+        CHECK(!JS_IsException(rv), "d6 compile case2");
+        JS_FreeValue(ctx, rv);
+        QJS_DebugReleaseScripts(reg);
+        for (int i = 0; i < 60; i++) {
+            JSValue w =
+                JS_Eval(ctx, "loopPinnedDbg(10, false)", 24, "<d6_w2>", JS_EVAL_TYPE_GLOBAL);
+            CHECK(!JS_IsException(w), "d6 warmup2");
+            JS_FreeValue(ctx, w);
+        }
+
+        D6State st;
+        memset(&st, 0, sizeof(st));
+        st.mode = 2;
+        st.mutate_rc = -999;
+        QJSDebugCallbacks cbs;
+        memset(&cbs, 0, sizeof(cbs));
+        cbs.struct_size = sizeof(cbs);
+        cbs.on_pause = d6_on_pause;
+        CHECK(QJS_DebugAttach(rt, ctx, &cbs, &st) == 0, "d6 attach2");
+        QJS_DebugSetDebugInterpEnabled(rt, 0);
+
+        JSValue r = JS_Eval(ctx, "loopPinnedDbg(5, true)", 22, "<d6_c2>", JS_EVAL_TYPE_GLOBAL);
+        CHECK(!JS_IsException(r), "d6 case2 eval ok");
+        const char *s = JS_ToCString(ctx, r);
+        CHECK(st.pause_hits == 1 && st.mutate_rc == 0 && s && strcmp(s, "heap_dyn_11.51.51.5") == 0,
+              "d6 case2 loop local mutated to dynamic string without XMM clobber or leak");
+        if (s)
+            JS_FreeCString(ctx, s);
+        JS_FreeValue(ctx, r);
+
+        QJS_DebugDetach(rt);
+        JS_FreeContext(ctx);
+        JS_FreeRuntime(rt);
+    }
+    return 0;
+}
+
 int main(void)
 {
     setenv("QJS_BASELINE_JIT", "1", 1);
@@ -572,6 +749,8 @@ int main(void)
     if (test_d3_mid_loop_safepoint_bailout() != 0)
         return 1;
     if (test_d4_d5_cdp_inline_profiler_and_heap_snapshot() != 0)
+        return 1;
+    if (test_d6_fast_mode_debugger_nop() != 0)
         return 1;
 
     printf("TJIT_DEBUG_CDP_PASS\n");

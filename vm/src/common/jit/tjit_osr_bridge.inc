@@ -65,6 +65,34 @@ static int tjit_finish_exec_state(JSContext *ctx, JSRuntime *rt, TJitRuntime *jr
             *ppc = (uint8_t *)sf->cur_pc;
         return 2;
     }
+#ifdef QJS_DEBUGGER
+    if (st->exit_kind == TJIT_EXIT_DEBUG_BAILOUT) {
+        if (!qjs_debug_has_frame(rt, sf) && qjs_debug_needs_bailout(rt)) {
+            QJSDebugResumeState rs;
+            rs.sf = sf;
+            rs.b = b;
+            rs.var_buf = st->var_buf;
+            rs.arg_buf = st->arg_buf;
+            rs.stack_buf = stack_buf;
+            rs.sp = st->sp;
+            rs.pc = st->pc;
+            rs.var_refs = st->var_refs;
+            rs.this_obj = st->this_obj;
+            rs.func_obj = st->func_obj;
+            rs.new_target = st->new_target;
+            rs.argc = st->argc;
+            rs.argv = st->argv;
+            JSValue dbg_ret =
+                JS_CallInternalDebug(ctx, JS_MKPTR(JS_TAG_INT, &rs), st->this_obj, st->new_target,
+                                     st->argc, st->argv, QJS_DEBUG_CALL_FLAG_RESUME);
+            *psp = rs.sp;
+            *ppc = rs.pc;
+            *pret = dbg_ret;
+            return (b->func_kind != JS_FUNC_NORMAL) ? 3 : 1;
+        }
+        return 0;
+    }
+#endif
     if (st->exit_kind != TJIT_EXIT_DEBUG_BAILOUT) {
         jrt->bailouts++;
         if (++jc->bailout_streak >= 32) {
@@ -84,7 +112,7 @@ tjit_try_exec(JSContext *ctx, JSContext *caller_ctx, JSFunctionBytecode *b, JSSt
 {
     JSRuntime *rt = ctx->rt;
 #ifdef QJS_DEBUGGER
-    if (unlikely(qjs_debug_use_debug_interp(rt)))
+    if (unlikely(qjs_debug_needs_bailout(rt)))
         return 0;
 #endif
     if (unlikely(!b->byte_code_buf))
@@ -1275,7 +1303,7 @@ static inline __maybe_unused int tjit_linux_should_tier_up(JSFunctionBytecode *b
     if (!jrt || !jrt->enabled)
         return 0;
 #ifdef QJS_DEBUGGER
-    if (unlikely(qjs_debug_use_debug_interp(rt)))
+    if (unlikely(qjs_debug_needs_bailout(rt)))
         return 0;
 #endif
     if (b->tjit_code) {

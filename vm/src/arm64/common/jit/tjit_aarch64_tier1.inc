@@ -1450,7 +1450,11 @@ static int a64_emit_pass1(A64CompileCtx *cu)
             a64_ldr64(c, A64_X0, A64_X0, (int64_t)offsetof(JSRuntime, debugger));
             a64_cbz_lbl(c, 1, A64_X0, nop_skip);
             a64_mov_ri32(c, A64_X1, (int32_t)pos);
-            a64_emit_helper_invoke(cu, pos, (void *)(uintptr_t)tjit_slow_debug_nop, 1);
+            a64_emit_helper_invoke(cu, pos, (void *)(uintptr_t)tjit_slow_debug_nop, 0);
+            a64_cbz_lbl(c, 0, A64_X0, nop_skip);
+            a64_cmp_ri(c, 0, A64_X0, 2);
+            a64_b_cond_lbl(c, A64_CC_EQ, cu->exit_return_lbl);
+            a64_b_lbl(c, cu->exit_exception_lbl);
             tb_bind_label(c, nop_skip);
         }
 #endif

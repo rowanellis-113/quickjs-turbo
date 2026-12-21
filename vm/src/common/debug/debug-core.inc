@@ -2180,6 +2180,21 @@ static QJSDebugFrame *qjs_dbg_find_debug_frame(JSRuntime *rt, JSStackFrame *sf)
     return NULL;
 }
 
+static __attribute__((unused)) bool qjs_debug_has_frame(JSRuntime *rt, JSStackFrame *sf)
+{
+    return qjs_dbg_find_debug_frame(rt, sf) != NULL;
+}
+
+static __attribute__((unused)) bool qjs_debug_needs_bailout(JSRuntime *rt)
+{
+    if (qjs_debug_use_debug_interp(rt))
+        return true;
+    if (rt && rt->debugger && rt->debugger->head.active_session &&
+        rt->debugger->head.active_session->step_mode != QJS_DEBUG_RESUME_CONTINUE)
+        return true;
+    return false;
+}
+
 static int qjs_dbg_trigger_pause(JSContext *ctx, QJSDebugSession *s, QJSDebugPauseReason reason,
                                  const QJSDebugLocation *loc, uint32_t hit_bp_id, JSValueConst exc,
                                  uint8_t is_uncaught)

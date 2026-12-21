@@ -2150,6 +2150,7 @@ def _specialize_call_leaves(text):
     mov x26, x7
     mov x27, #0
     ldr x28, [x26, #ARM_OFF_JSFunctionBytecode_realm]
+#if ARM_HAS_PROPERTY_IC
     ldr x3, [x7, #ARM_OFF_JSFunctionBytecode_property_ic]
     cmp x3, #4095
     b.ls .Lrel_fcr_ic_done
@@ -2158,6 +2159,7 @@ def _specialize_call_leaves(text):
     lsr x9, x4, #2
     sub x27, x3, x9, lsl #3
 .Lrel_fcr_ic_done:
+#endif
     ARM_DISPATCH_NEXT 1
 
 #ifdef QJS_AARCH64_CALL_LEAVES

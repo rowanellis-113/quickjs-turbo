@@ -176,8 +176,12 @@ def specialize(source, output, enabled, vm_receipt):
         "define ARM_OP_rest",
     )
 
+    has_property_ic = bool(vm_receipt["owned"].get("HAS_PROPERTY_IC", 0))
     text, reg_stats = _reclaim_x26_x27(text)
-    text, prop_islands = _specialize_property_ic(text)
+    if has_property_ic:
+        text, prop_islands = _specialize_property_ic(text)
+    else:
+        prop_islands = ""
     text, ctor_islands = _specialize_constructors_and_host(text)
     text, iter_islands = _specialize_iterators(text, arr_iter_id, cfunc_iter_next)
     text, leaf_islands = _specialize_call_leaves(text)
@@ -535,13 +539,11 @@ def specialize(source, output, enabled, vm_receipt):
 """
     from arm64.workers.cvm_fast_arm64 import emit_arm64_cvm_fast
 
-    cvm_fast_section = emit_arm64_cvm_fast(
-        source, bool(vm_receipt["owned"].get("HAS_PROPERTY_IC", 0))
-    )
+    cvm_fast_section = emit_arm64_cvm_fast(source, has_property_ic)
     text = _replace_exact(
         text, stack_note, env_sections + cvm_fast_section + stack_note, 1, "GNU-stack anchor"
     )
-    text = _unify_publication_release(text, output, op_ids)
+    text = _unify_publication_release(text, output, op_ids, has_property_ic=has_property_ic)
     target.write_text(text)
 
     number_record["generated_sha256"] = sha(target)

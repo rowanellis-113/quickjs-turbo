@@ -2946,7 +2946,9 @@ static int tc_dfg_lite_analyze_v2(JSContext *ctx, TJitRuntime *jrt, TJitCompiler
             for (uint32_t p = h; p < e && ok_loop;) {
                 int op = bc[p], sz = tc_opcode_size(op);
                 switch (op) {
+#ifndef QJS_DEBUGGER
                 case OP_nop:
+#endif
                 case OP_push_minus1:
                 case OP_push_0:
                 case OP_push_1:

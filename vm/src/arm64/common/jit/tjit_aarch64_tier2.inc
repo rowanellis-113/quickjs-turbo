@@ -5208,8 +5208,14 @@ static int a64_t2_emit_pass1(A64T2Ctx *cu)
             a64_ldr64(c, A64_X0, A64_X0, (int64_t)offsetof(JSRuntime, debugger));
             a64_cbz_lbl(c, 1, A64_X0, nop_skip);
             int nop_did = 0;
+            int32_t nop_ok = tb_new_label(c);
             a64_mov_ri32(c, A64_X1, (int32_t)pos);
-            a64_t2_emit_synced_helper(cu, pos, (void *)(uintptr_t)tjit_slow_debug_nop, 1, &nop_did);
+            a64_t2_emit_synced_helper(cu, pos, (void *)(uintptr_t)tjit_slow_debug_nop, 0, &nop_did);
+            a64_cbz_lbl(c, 0, A64_X0, nop_ok);
+            a64_cmp_ri(c, 0, A64_X0, 2);
+            a64_b_cond_lbl(c, A64_CC_EQ, cu->exit_return_lbl);
+            a64_b_lbl(c, cu->exit_exception_lbl);
+            tb_bind_label(c, nop_ok);
             if (nop_did) {
                 uint8_t saved_lp1 = cu->cur_lp1;
                 cu->cur_lp1 = 0; /* var_buf is already authoritative after synced helper */

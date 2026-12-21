@@ -8,7 +8,7 @@ static __maybe_unused int tjit_slow_interrupt(TJitState *st)
 #ifdef QJS_DEBUGGER
     {
         JSRuntime *rt = st->ctx->rt;
-        if (unlikely(qjs_debug_use_debug_interp(rt) && rt->tjit_rt &&
+        if (unlikely(qjs_debug_needs_bailout(rt) && rt->tjit_rt &&
                      rt->tjit_rt->top_bailout_st == (void *)st)) {
             st->exit_kind = TJIT_EXIT_DEBUG_BAILOUT;
             return 2;
@@ -25,8 +25,71 @@ static __maybe_unused int tjit_slow_debug_nop(TJitState *st, uint32_t pc_off)
     JSRuntime *rt = ctx->rt;
     if (unlikely(qjs_debug_session_active(rt))) {
         tjit_ensure_leaf_sf_pc(st, 1);
-        if (unlikely(qjs_debug_on_fast_debugger_stmt(ctx, st->sf, st->b, pc_off) != 0))
+        QJSDebugFrame tmp_df;
+        bool pushed_df = false;
+        if (!qjs_debug_has_frame(rt, st->sf)) {
+            st->pc = st->b->byte_code_buf + pc_off + 1u;
+            qjs_debug_push_frame(rt, &tmp_df, st->sf, st->b, st->stack_buf, &st->sp, &st->pc,
+                                 st->this_obj, 0);
+            pushed_df = true;
+        }
+        int drc = qjs_debug_on_fast_debugger_stmt(ctx, st->sf, st->b, pc_off);
+        if (pushed_df)
+            qjs_debug_pop_frame(rt, &tmp_df, drc != 0, false);
+        if (unlikely(drc != 0))
             return 1;
+        if (unlikely(qjs_debug_needs_bailout(rt))) {
+            st->pc = st->b->byte_code_buf + pc_off + 1u;
+            if (rt->tjit_rt && rt->tjit_rt->top_bailout_st == (void *)st) {
+                st->exit_kind = TJIT_EXIT_DEBUG_BAILOUT;
+                return 2;
+            }
+            if (st->b->func_kind == JS_FUNC_NORMAL && !qjs_debug_has_frame(rt, st->sf)) {
+                for (JSValue *p = st->stack_buf; p < st->sp; p++) {
+                    uint32_t ptag = (uint32_t)JS_VALUE_GET_TAG(*p);
+                    if (unlikely((ptag & ~0x1ffffu) == TJIT_TAG_GOSUB_BASE))
+                        *p = JS_NewInt32(ctx, (int32_t)(ptag & 0x1ffffu));
+                    else if (unlikely((ptag & ~0x1ffffu) == TJIT_TAG_CATCH_BASE))
+                        *p = JS_MKVAL(JS_TAG_CATCH_OFFSET, (int32_t)(ptag & 0x1ffffu));
+                }
+                for (JSValue *p = st->stack_buf; p + 1 < st->sp; p++) {
+                    if (unlikely(JS_VALUE_GET_TAG(p[1]) == TJIT_TAG_FAST_ARR_ITER)) {
+                        if (tjit_materialize_fast_arr_iter(ctx, p) < 0)
+                            return 1;
+                    }
+                }
+                QJSDebugResumeState rs;
+                rs.sf = st->sf;
+                rs.b = st->b;
+                rs.var_buf = st->var_buf;
+                rs.arg_buf = st->arg_buf;
+                rs.stack_buf = st->stack_buf;
+                rs.sp = st->sp;
+                rs.pc = st->pc;
+                rs.var_refs = st->var_refs;
+                rs.this_obj = st->this_obj;
+                rs.func_obj = st->func_obj;
+                rs.new_target = st->new_target;
+                rs.argc = st->argc;
+                rs.argv = st->argv;
+                JSValue dbg_ret = JS_CallInternalDebug(ctx, JS_MKPTR(JS_TAG_INT, &rs), st->this_obj,
+                                                       st->new_target, st->argc, st->argv,
+                                                       QJS_DEBUG_CALL_FLAG_RESUME);
+                st->sp = rs.sp;
+                st->pc = rs.pc;
+                while (st->sp > st->stack_buf) {
+                    st->sp--;
+                    JS_FreeValue(ctx, *st->sp);
+                }
+                if (unlikely(JS_IsException(dbg_ret))) {
+                    st->exit_kind = TJIT_EXIT_EXCEPTION;
+                } else {
+                    st->result = dbg_ret;
+                    st->exit_kind = TJIT_EXIT_RETURN;
+                }
+                return 2;
+            }
+        }
     }
     return 0;
 }

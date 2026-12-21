@@ -75,6 +75,24 @@ static inline bool qjs_debug_eval_force_this(JSRuntime *rt)
            ((const QJSDebugHostHead *)rt->debugger)->debug_eval_force_this != 0;
 }
 
+#define QJS_DEBUG_CALL_FLAG_RESUME (1 << 28)
+
+typedef struct QJSDebugResumeState {
+    JSStackFrame *sf;
+    JSFunctionBytecode *b;
+    JSValue *var_buf;
+    JSValue *arg_buf;
+    JSValue *stack_buf;
+    JSValue *sp;
+    uint8_t *pc;
+    JSVarRef **var_refs;
+    JSValueConst this_obj;
+    JSValueConst func_obj;
+    JSValueConst new_target;
+    int argc;
+    JSValueConst *argv;
+} QJSDebugResumeState;
+
 /* Forward declaration of cloned debug interpreter loop (defined in quickjs-debug-interp.inc). */
 static JSValue JS_CallInternalDebug(JSContext *caller_ctx, JSValueConst func_obj,
                                     JSValueConst this_obj, JSValueConst new_target, int argc,
@@ -177,6 +195,8 @@ static void qjs_debug_push_frame(JSRuntime *rt, QJSDebugFrame *f, JSStackFrame *
                                  uint8_t **pc_ptr, JSValueConst this_obj, uint8_t is_readonly_args);
 static void qjs_debug_pop_frame(JSRuntime *rt, QJSDebugFrame *f, bool is_exception,
                                 bool is_suspended);
+static __attribute__((unused)) bool qjs_debug_has_frame(JSRuntime *rt, JSStackFrame *sf);
+static __attribute__((unused)) bool qjs_debug_needs_bailout(JSRuntime *rt);
 static int qjs_debug_before_op(JSContext *ctx, QJSDebugFrame *f, const uint8_t *op_pc);
 static void qjs_debug_before_op_throw(JSContext *ctx, QJSDebugFrame *f, const uint8_t *op_pc,
                                       uint32_t slot_offset);
