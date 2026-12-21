@@ -51,6 +51,7 @@
 #define __ATOMIC_RELAXED 0
 #define __ATOMIC_ACQUIRE 2
 #define __ATOMIC_RELEASE 3
+#define __ATOMIC_ACQ_REL 4
 #endif
 static inline int tjit_clz32(unsigned int x)
 {
@@ -156,6 +157,16 @@ static inline uint64_t tjit_aaddf_u64(uint64_t *p, uint64_t v)
 {
     return (uint64_t)InterlockedExchangeAdd64((volatile LONG64 *)p, (LONG64)v) + v;
 }
+static inline int tjit_acas_u64(uint64_t *p, uint64_t *exp, uint64_t des)
+{
+    uint64_t expected = *exp;
+    uint64_t prev =
+        (uint64_t)InterlockedCompareExchange64((volatile LONG64 *)p, (LONG64)des, (LONG64)expected);
+    if (prev == expected)
+        return 1;
+    *exp = prev;
+    return 0;
+}
 #ifndef __atomic_load_n
 #define __atomic_load_n(ptr, mo)                                                                   \
     _Generic((ptr),                                                                                \
@@ -181,6 +192,10 @@ static inline uint64_t tjit_aaddf_u64(uint64_t *p, uint64_t v)
 #endif
 #ifndef __atomic_add_fetch
 #define __atomic_add_fetch(ptr, val, mo) tjit_aaddf_u64((ptr), (uint64_t)(val))
+#endif
+#ifndef __atomic_compare_exchange_n
+#define __atomic_compare_exchange_n(ptr, exp, des, weak, smo, fmo)                                 \
+    tjit_acas_u64((uint64_t *)(ptr), (uint64_t *)(exp), (uint64_t)(des))
 #endif
 #else
 #define TJIT_THREAD_LOCAL _Thread_local
