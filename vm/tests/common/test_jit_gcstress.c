@@ -40,12 +40,17 @@ static const char *gcs_tmp_dir(void)
         d = getenv("TEMP");
     if (!d || !d[0])
         d = getenv("TMP");
-#if defined(__ANDROID__)
+#if defined(_WIN32)
     if (!d || !d[0])
-        d = "/data/local/tmp";
+        d = ".";
+#elif defined(__ANDROID__)
+    if (!d || !d[0])
+        d = (access("/data/local/tmp", W_OK) == 0) ? "/data/local/tmp"
+            : (access("/tmp", W_OK) == 0)          ? "/tmp"
+                                                   : ".";
 #else
     if (!d || !d[0])
-        d = "/tmp";
+        d = (access("/tmp", W_OK) == 0) ? "/tmp" : ".";
 #endif
     return d;
 }
