@@ -115,6 +115,10 @@ def main():
                 raise RuntimeError(
                     f"Expected BUILD.json debugger={mode == 'on'} for {mode}, got {build_receipt}"
                 )
+            if build_receipt.get("baseline_jit") is not False:
+                raise RuntimeError(
+                    f"Expected BUILD.json baseline_jit=False for {mode}, got {build_receipt}"
+                )
         ctest = ["ctest", "--test-dir", str(build), "-R", selector]
         cases = json.loads(subprocess.check_output([*ctest, "--show-only=json-v1"]))["tests"]
         names = {case["name"] for case in cases}
@@ -192,6 +196,12 @@ def main():
             ],
             check=True,
         )
+        if backend in ("LINUX_X86_64", "MACOS_X86_64", "MACOS_ARM64"):
+            tjit_receipt = json.loads((tjit_build / "BUILD.json").read_text(encoding="utf-8"))
+            if tjit_receipt.get("baseline_jit") is not True:
+                raise RuntimeError(
+                    f"Expected BUILD.json baseline_jit=True for on-tjit, got {tjit_receipt}"
+                )
         tjit_selector = "^(" + "|".join(sorted(CASES | {"tjit-debug-cdp"})) + ")$"
         subprocess.run(
             [

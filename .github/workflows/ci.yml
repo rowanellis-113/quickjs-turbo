@@ -692,7 +692,7 @@ jobs:
               build/macos-x86_64-native \
               out/sdk-macos-x86_64
           python3 -B vm/ci/check_sdk_probes.py --build build/macos-x86_64-native --sdk out/sdk-macos-x86_64
-          python3 -c 'import json; d = json.load(open("build/macos-x86_64-native/BUILD.json", encoding="utf-8")); assert d["backend"] == "MACOS_X86_64" and d["wx_clean"] and d["PIE"] and d["nonexec_stack"], d; print("Verified MACOS_X86_64 BUILD.json")'
+          python3 -c 'import json; d = json.load(open("build/macos-x86_64-native/BUILD.json", encoding="utf-8")); assert d["backend"] == "MACOS_X86_64" and d["baseline_jit"] is True and d["wx_clean"] and d["PIE"] and d["nonexec_stack"], d; print("Verified MACOS_X86_64 BUILD.json")'
           cmake -S vm/tests/common/consumer -B build/consumer-macos-x86_64 -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_PREFIX_PATH="$PWD/out/sdk-macos-x86_64"
@@ -789,7 +789,7 @@ jobs:
               build/macos-arm64-native \
               out/sdk-macos-arm64
           python3 -B vm/ci/check_sdk_probes.py --build build/macos-arm64-native --sdk out/sdk-macos-arm64
-          python3 -c 'import json; d = json.load(open("build/macos-arm64-native/BUILD.json", encoding="utf-8")); assert d["backend"] == "MACOS_ARM64" and d["wx_clean"] and d["PIE"] and d["nonexec_stack"], d; print("Verified MACOS_ARM64 BUILD.json")'
+          python3 -c 'import json; d = json.load(open("build/macos-arm64-native/BUILD.json", encoding="utf-8")); assert d["backend"] == "MACOS_ARM64" and d["baseline_jit"] is True and d["wx_clean"] and d["PIE"] and d["nonexec_stack"], d; print("Verified MACOS_ARM64 BUILD.json")'
           cmake -S vm/tests/common/consumer -B build/consumer-macos-arm64 -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_PREFIX_PATH="$PWD/out/sdk-macos-arm64"

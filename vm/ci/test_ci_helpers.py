@@ -26,6 +26,7 @@ import release_version
 import turbo_history
 import verify_elf_sdk
 import verify_pe_imports
+import verify_sdk_receipt
 import verify_test262
 
 
@@ -3156,6 +3157,79 @@ Relocation section '.rela.text' at offset 0x400 contains 1 entries:
                 "-DCMAKE_POSITION_INDEPENDENT_CODE=ON",
                 (repo_root / script).read_text(encoding="utf-8"),
             )
+
+    def test_verify_sdk_receipt_macos_and_linux_pregen_and_baseline_jit(self) -> None:
+        commit = "6e4157fced0876ee630e72cc53d4d5e6f57150f0"
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            for platform, slug in (
+                ("macos-x86_64", "macos_x86_64"),
+                ("macos-arm64", "macos_arm64"),
+            ):
+                sdk = root / platform
+                (sdk / "bin").mkdir(parents=True)
+                (sdk / "lib").mkdir(parents=True)
+                (sdk / "share/doc/quickjs").mkdir(parents=True)
+                pregen_dir = sdk / "share/quickjs-turbo/pregen" / slug
+                pregen_dir.mkdir(parents=True)
+
+                qjs_bytes = b"macho-qjs-" + platform.encode("ascii")
+                lib_bytes = b"macho-lib-" + platform.encode("ascii")
+                inc_bytes = b"/* adapted pregen */\n"
+                (sdk / "bin/qjs").write_bytes(qjs_bytes)
+                (sdk / "lib/libqjs.a").write_bytes(lib_bytes)
+                (pregen_dir / "generated.inc").write_bytes(inc_bytes)
+
+                (sdk / "quickjs-turbo-version.json").write_text(
+                    json.dumps({"platform": platform, "git_sha": commit}),
+                    encoding="utf-8",
+                )
+                build_json = {
+                    "source_commit": commit,
+                    "source_dirty": "",
+                    "baseline_jit": True,
+                    "binary_sha256": hashlib.sha256(qjs_bytes).hexdigest(),
+                    "archive_sha256": hashlib.sha256(lib_bytes).hexdigest(),
+                    "build_archive_sha256": "a" * 64,
+                }
+                (sdk / "share/doc/quickjs/BUILD.json").write_text(
+                    json.dumps(build_json), encoding="utf-8"
+                )
+                manifest = {
+                    "schema": 1,
+                    "slug": slug,
+                    "baseline_jit": "ON",
+                    "file_count": 1,
+                    "files": {"generated.inc": hashlib.sha256(inc_bytes).hexdigest()},
+                }
+                (pregen_dir / "PREGEN-MANIFEST.json").write_text(
+                    json.dumps(manifest), encoding="utf-8"
+                )
+
+                verify_sdk_receipt.verify(sdk, platform, commit)
+
+                # Negative 1: tampered pregen file must be caught on macOS SDKs.
+                (pregen_dir / "generated.inc").write_bytes(b"/* tampered */\n")
+                with self.assertRaisesRegex(ValueError, "hash mismatch"):
+                    verify_sdk_receipt.verify(sdk, platform, commit)
+                (pregen_dir / "generated.inc").write_bytes(inc_bytes)
+
+                # Negative 2: baseline_jit=OFF in PREGEN-MANIFEST.json must be rejected.
+                (pregen_dir / "PREGEN-MANIFEST.json").write_text(
+                    json.dumps({**manifest, "baseline_jit": "OFF"}), encoding="utf-8"
+                )
+                with self.assertRaisesRegex(ValueError, "expected baseline_jit=ON"):
+                    verify_sdk_receipt.verify(sdk, platform, commit)
+                (pregen_dir / "PREGEN-MANIFEST.json").write_text(
+                    json.dumps(manifest), encoding="utf-8"
+                )
+
+                # Negative 3: missing/false baseline_jit in BUILD.json must be rejected.
+                (sdk / "share/doc/quickjs/BUILD.json").write_text(
+                    json.dumps({**build_json, "baseline_jit": False}), encoding="utf-8"
+                )
+                with self.assertRaisesRegex(ValueError, "expected BUILD.json baseline_jit=true"):
+                    verify_sdk_receipt.verify(sdk, platform, commit)
 
 
 class TurboHistoryTests(unittest.TestCase):
