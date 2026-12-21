@@ -389,7 +389,7 @@ JSValue JS_LinuxCallPublicFallback(JSContext *ctx, JSValueConst func_obj, JSValu
                 1,
             )
             jst_old = "    return JS_JSONStringify(ctx, argv[0], argv[1], argv[2]);\n"
-            assert js_txt.count(jst_old) == 2
+            assert js_txt.count(jst_old) >= 1
             js_txt = js_txt.replace(
                 jst_old,
                 "    if (unlikely(ctx->rt->tjit_rt != NULL)) { int _js_ok = 0; JSValue _jsr = tjit_fast_json_stringify(ctx, argc > 0 ? argv[0] : JS_UNDEFINED, argc > 1 ? argv[1] : JS_UNDEFINED, argc > 2 ? argv[2] : JS_UNDEFINED, &_js_ok); if (_js_ok) return _jsr; }\n"

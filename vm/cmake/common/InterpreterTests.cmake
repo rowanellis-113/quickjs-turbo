@@ -13,8 +13,12 @@ add_executable(interpreter-env-compat-test tests/common/native_env_compat.c)
 target_include_directories(interpreter-env-compat-test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_compile_features(interpreter-env-compat-test PRIVATE c_std_11)
 add_test(NAME interpreter-env-compat COMMAND interpreter-env-compat-test)
-find_package(Python3 REQUIRED COMPONENTS Interpreter)
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+if(QJS_USE_PREGEN_ASM)
+    find_package(Python3 QUIET COMPONENTS Interpreter)
+else()
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+endif()
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND Python3_EXECUTABLE)
     add_test(NAME interpreter-target-runner
              COMMAND "${Python3_EXECUTABLE}" -B
                      "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_target_runner.py")
@@ -37,12 +41,14 @@ add_test(NAME interpreter-wire-interop-read COMMAND interpreter-test-wire_intero
 set_tests_properties(
     interpreter-wire-interop-read PROPERTIES FIXTURES_REQUIRED qjs-wire-local
                                              PASS_REGULAR_EXPRESSION "WIRE_INTEROP_OK read")
-add_test(
-    NAME interpreter-cmake-options-compat
-    COMMAND
-        "${Python3_EXECUTABLE}" -B
-        "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_vm_option_compat.py" --cmake
-        "${CMAKE_COMMAND}")
+if(Python3_EXECUTABLE)
+    add_test(
+        NAME interpreter-cmake-options-compat
+        COMMAND
+            "${Python3_EXECUTABLE}" -B
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_vm_option_compat.py" --cmake
+            "${CMAKE_COMMAND}")
+endif()
 foreach(
     instance_mode
     default
@@ -178,15 +184,17 @@ if(NOT QJS_BACKPORT_NATIVE_MODULES AND QJS_BACKPORT_PORTABLE_REGEXP)
     set_tests_properties(interpreter-portable-regexp-differential
                          PROPERTIES PASS_REGULAR_EXPRESSION "REGEXP_DIFFERENTIAL 251621 9b20c58d")
 endif()
-find_package(Python3 REQUIRED COMPONENTS Interpreter)
-add_test(
-    NAME interpreter-source-layout
-    COMMAND
-        "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/validate_layout.py"
-        --source "${CMAKE_CURRENT_SOURCE_DIR}")
-add_test(NAME interpreter-c-source-match
-         COMMAND "${Python3_EXECUTABLE}" -B -O
-                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_c_source_match.py")
+if(Python3_EXECUTABLE)
+    add_test(
+        NAME interpreter-source-layout
+        COMMAND
+            "${Python3_EXECUTABLE}" -B
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/validate_layout.py" --source
+            "${CMAKE_CURRENT_SOURCE_DIR}")
+    add_test(NAME interpreter-c-source-match
+             COMMAND "${Python3_EXECUTABLE}" -B -O
+                     "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_c_source_match.py")
+endif()
 add_executable(interpreter-test-file_load tests/common/native_file_load.c)
 target_compile_features(interpreter-test-file_load PRIVATE c_std_11)
 target_compile_definitions(
@@ -611,7 +619,6 @@ if(QJS_ENABLE_INTERP_FRAME OR QJS_BACKPORT_PORTABLE_REGEXP)
                          PROPERTIES ENVIRONMENT "QJS_DISABLE_REGEXP_REPLACE_EMPTY=1")
 endif()
 if(QJS_PROPERTY_IC)
-    find_package(Python3 REQUIRED COMPONENTS Interpreter)
     # Public embedding contracts also run against shared/PORTABLE libraries.
     add_executable(interpreter-test-property_ic_public tests/common/native_property_ic_public.c)
     target_compile_features(interpreter-test-property_ic_public PRIVATE c_std_11)
@@ -630,9 +637,11 @@ if(QJS_PROPERTY_IC)
                          PROPERTIES ENVIRONMENT "QJS_DISABLE_IC_ADAPTIVE_WAYS=1")
     set_tests_properties(interpreter-property-ic-public-ic-off
                          PROPERTIES ENVIRONMENT "QJS_DISABLE_PROPERTY_IC=1")
-    add_test(NAME interpreter-property-generator
-             COMMAND "${Python3_EXECUTABLE}" -B
-                     "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_property_ic_generator.py")
+    if(Python3_EXECUTABLE)
+        add_test(NAME interpreter-property-generator
+                 COMMAND "${Python3_EXECUTABLE}" -B
+                         "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_property_ic_generator.py")
+    endif()
     add_test(NAME interpreter-property-ic
              COMMAND qjs_exe -m "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_property_ic.js")
     add_test(NAME interpreter-property-ic-c
@@ -1936,9 +1945,11 @@ if(QJS_BASELINE_JIT_EFFECTIVE AND QJS_ENABLE_INTERP_FRAME)
     endforeach()
 endif()
 
-add_test(NAME interpreter-arch-boundaries
-         COMMAND "${Python3_EXECUTABLE}" -B
-                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_arch_boundaries.py")
+if(Python3_EXECUTABLE)
+    add_test(NAME interpreter-arch-boundaries
+             COMMAND "${Python3_EXECUTABLE}" -B
+                     "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_arch_boundaries.py")
+endif()
 
 add_executable(interpreter-test-compiler_memory tests/common/native_compiler_memory.c)
 target_compile_features(interpreter-test-compiler_memory PRIVATE c_std_11)
