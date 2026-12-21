@@ -1698,6 +1698,16 @@ static inline int tjit_arch_has_ssse3(void)
 #endif
 }
 
+#if defined(__APPLE__) && defined(__x86_64__)
+#define TJIT_HAS_FAST_THREAD_ID 1
+static inline uintptr_t tjit_arch_fast_thread_id(void)
+{
+    uintptr_t tp;
+    __asm__("movq %%gs:0, %0" : "=r"(tp)); /* Darwin XNU TSD slot 0 = _pthread_self (>=8, 8B-aligned) */
+    return tp;
+}
+#endif
+
 /* Convert internal SysV arg regs (RDI,RSI,RDX,RCX,R8,R9) to host C ABI.
  * On SysV targets this is a single `call reg` / `jmp reg`.
  * On Win64 (MSVC & MinGW) this allocates 32B shadow space + 16B stack args (48B total,

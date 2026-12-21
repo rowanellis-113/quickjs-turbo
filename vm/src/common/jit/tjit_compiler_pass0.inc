@@ -67,6 +67,10 @@ typedef struct TJitCompileCtx {
     uint32_t elide_rest_apply_start;
     uint32_t elide_rest_apply_end;
     uint8_t elide_rest_is_method;
+    int32_t elide_args_loc;
+    uint8_t elide_args_mapped;
+    uint32_t elide_args_start;
+    uint32_t elide_args_end;
     TJitLbbvBlk lbbv_blks[TJIT_LBBV_MAX_BLKS];
     TJitLbbvVer lbbv_vers[TJIT_LBBV_MAX_VERS];
     uint32_t lbbv_blk_cnt;
@@ -895,6 +899,133 @@ static void tc_pass0_analyze_and_plan_blocks(TJitCompileCtx *cu)
         }
     }
 
+    /* P1-2: Zero-allocation scalar replacement of non-escaping `arguments` (`arguments.length` + `arguments[i]`). */
+    if (cu->elide_rest_loc < 0 && !cu->is_coro && !cu->has_fclosure && !cu->has_catch &&
+        !cu->has_op_rest && rstart + 3 <= bc_len && bc[rstart] == OP_special_object &&
+        !tc_is_boundary(cu->tc.boundaries, rstart) &&
+        !tc_is_boundary(cu->tc.boundaries, rstart + 2)) {
+        uint8_t sarg = bc[rstart + 1];
+        int is_unmapped_a = (sarg == OP_SPECIAL_OBJECT_ARGUMENTS);
+        int is_mapped_a = (sarg == OP_SPECIAL_OBJECT_MAPPED_ARGUMENTS && !cu->has_arg_mut);
+        if (is_unmapped_a || is_mapped_a) {
+            uint8_t pop0 = bc[rstart + 2];
+            int32_t aloc = -1;
+            uint32_t put_end = 0;
+            if (pop0 >= OP_put_loc0 && pop0 <= OP_put_loc3) {
+                aloc = (int32_t)(pop0 - OP_put_loc0);
+                put_end = rstart + 3;
+            } else if (pop0 == OP_put_loc8 && rstart + 4 <= bc_len) {
+                aloc = (int32_t)bc[rstart + 3];
+                put_end = rstart + 4;
+            } else if (pop0 == OP_put_loc && rstart + 5 <= bc_len) {
+                aloc = (int32_t)get_u16(bc + rstart + 3);
+                put_end = rstart + 5;
+            }
+            int cap_bad = 0;
+            if (aloc < 0 || prolog_loc_mask < 0 || (aloc < 30 && (prolog_loc_mask & (1 << aloc))))
+                cap_bad = 1;
+            if (!cap_bad && b->vardefs && aloc < b->var_count &&
+                b->vardefs[b->arg_count + aloc].is_captured)
+                cap_bad = 1;
+            for (uint32_t kb = rstart + 1; kb < put_end && !cap_bad; kb++) {
+                if (tc_is_boundary(cu->tc.boundaries, kb))
+                    cap_bad = 1;
+            }
+            if (!cap_bad) {
+                int safe = 1;
+                for (uint32_t sp_pos = put_end; sp_pos < bc_len;) {
+                    int sop = bc[sp_pos];
+                    int ssz = tc_opcode_size(sop);
+                    if (ssz <= 0 || sp_pos + (uint32_t)ssz > bc_len) {
+                        safe = 0;
+                        break;
+                    }
+                    if (sop == OP_eval || sop == OP_apply_eval || sop == OP_fclosure ||
+                        sop == OP_fclosure8 || sop == OP_make_loc_ref || sop == OP_make_arg_ref ||
+                        sop == OP_close_loc || sop == OP_special_object || sop == OP_with_get_var ||
+                        sop == OP_with_put_var || sop == OP_with_delete_var ||
+                        sop == OP_with_make_ref || sop == OP_with_get_ref
+#ifdef QJS_DEBUGGER
+                        || sop == OP_nop
+#endif
+                    ) {
+                        safe = 0;
+                        break;
+                    }
+                    int32_t get_l = -1;
+                    if (sop >= OP_get_loc0 && sop <= OP_get_loc3)
+                        get_l = sop - OP_get_loc0;
+                    else if (sop == OP_get_loc8)
+                        get_l = bc[sp_pos + 1];
+                    else if (sop == OP_get_loc)
+                        get_l = (int32_t)get_u16(bc + sp_pos + 1);
+                    if (get_l == aloc) {
+                        uint32_t p1 = sp_pos + (uint32_t)ssz;
+                        if (p1 >= bc_len || tc_is_boundary(cu->tc.boundaries, p1)) {
+                            safe = 0;
+                            break;
+                        }
+                        int op1 = bc[p1];
+                        if (op1 == OP_get_length) {
+                            sp_pos = p1 + 1u;
+                            continue;
+                        }
+                        int isz1 = tc_opcode_size(op1);
+                        int idx_ok = 0;
+                        if (op1 == OP_push_minus1 || (op1 >= OP_push_0 && op1 <= OP_push_7) ||
+                            op1 == OP_push_i8 || op1 == OP_push_i16 || op1 == OP_push_i32 ||
+                            (op1 >= OP_get_arg0 && op1 <= OP_get_arg3) || op1 == OP_get_arg) {
+                            idx_ok = 1;
+                        } else if (op1 >= OP_get_loc0 && op1 <= OP_get_loc3) {
+                            idx_ok = ((op1 - OP_get_loc0) != aloc);
+                        } else if (op1 == OP_get_loc8 && p1 + 2u <= bc_len) {
+                            idx_ok = ((int32_t)bc[p1 + 1u] != aloc);
+                        } else if (op1 == OP_get_loc && p1 + 3u <= bc_len) {
+                            idx_ok = ((int32_t)get_u16(bc + p1 + 1u) != aloc);
+                        }
+                        uint32_t p2 = p1 + (uint32_t)isz1;
+                        if (idx_ok && isz1 > 0 && p2 < bc_len &&
+                            !tc_is_boundary(cu->tc.boundaries, p2) && bc[p2] == OP_get_array_el) {
+                            sp_pos = p2 + 1u;
+                            continue;
+                        }
+                        safe = 0;
+                        break;
+                    }
+                    int32_t ref1 = -1, ref2 = -1;
+                    if (sop >= OP_put_loc0 && sop <= OP_put_loc3)
+                        ref1 = sop - OP_put_loc0;
+                    else if (sop >= OP_set_loc0 && sop <= OP_set_loc3)
+                        ref1 = sop - OP_set_loc0;
+                    else if (sop == OP_put_loc8 || sop == OP_set_loc8 || sop == OP_inc_loc ||
+                             sop == OP_dec_loc || sop == OP_add_loc)
+                        ref1 = bc[sp_pos + 1];
+                    else if (sop == OP_put_loc || sop == OP_set_loc || sop == OP_get_loc_check ||
+                             sop == OP_put_loc_check || sop == OP_put_loc_check_init ||
+                             sop == OP_set_loc_uninitialized)
+                        ref1 = (int32_t)get_u16(bc + sp_pos + 1);
+                    else if (sop == OP_get_loc0_loc1) {
+                        ref1 = 0;
+                        ref2 = 1;
+                    }
+                    if (ref1 == aloc || ref2 == aloc) {
+                        safe = 0;
+                        break;
+                    }
+                    sp_pos += (uint32_t)ssz;
+                }
+                if (safe) {
+                    cu->elide_args_loc = aloc;
+                    cu->elide_args_mapped = (uint8_t)is_mapped_a;
+                    cu->elide_args_start = rstart;
+                    cu->elide_args_end = put_end;
+                    if (is_mapped_a)
+                        cu->tc.has_mapped_args = 0;
+                }
+            }
+        }
+    }
+
     /* G8-4: Pre-allocate target labels for fused `OP_iterator_next + OP_await + OP_iterator_get_value_done`! */
     if (cu->is_coro) {
         for (uint32_t fp = 0; fp + 3u <= bc_len;) {
@@ -931,7 +1062,7 @@ static void tc_pass0_analyze_and_plan_blocks(TJitCompileCtx *cu)
         }
     }
 
-    if (cu->force_no_spec && !cu->is_coro && cu->elide_rest_loc < 0) {
+    if (cu->force_no_spec && !cu->is_coro && cu->elide_rest_loc < 0 && cu->elide_args_loc < 0) {
         /* Ensure every potential speculative deopt resume PC is a clean stack-flushed label in ns_jc! */
         for (uint32_t dp = 0; dp < bc_len;) {
             int dop = bc[dp], dsz = tc_opcode_size(dop);
@@ -974,7 +1105,7 @@ static void tc_pass0_analyze_and_plan_blocks(TJitCompileCtx *cu)
     }
     if (cu->sp_h) {
         if (cu->sp_valid && (!cu->is_coro || (!cu->has_catch && bc_len <= 512u)) &&
-            cu->elide_rest_loc < 0 && bc_len <= 4096u) {
+            cu->elide_rest_loc < 0 && cu->elide_args_loc < 0 && bc_len <= 4096u) {
             (void)tc_dfg_lite_analyze_v2(ctx, jrt, &cu->tc, b, bc, bc_len, cu->sp_h, tc_op_npop,
                                          tc_op_npush, cu->tier, cu->force_no_spec,
 #ifdef QJS_PROPERTY_IC
@@ -986,7 +1117,7 @@ static void tc_pass0_analyze_and_plan_blocks(TJitCompileCtx *cu)
 
 #ifdef QJS_PROPERTY_IC
     if (cu->tier >= 2 && !cu->force_no_spec && cu->sp_h && cu->sp_valid && !cu->is_coro &&
-        cu->elide_rest_loc < 0 && !cu->tc.has_mapped_args && cu->ic_slab &&
+        cu->elide_rest_loc < 0 && cu->elide_args_loc < 0 && !cu->tc.has_mapped_args && cu->ic_slab &&
         ctx->rt->property_ic_mode == 1 && b->property_ic != JS_IC_DISABLED &&
         ctx->rt->property_ic_epoch != 0 && bc_len <= 960u) {
         const uint32_t min_lbbv_ops = (bc_len <= 420u) ? 2u : 3u;

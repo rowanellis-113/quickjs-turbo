@@ -24,9 +24,16 @@
     {                                                                                              \
         return &name;                                                                              \
     }
-#elif defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L && !defined(__STDC_NO_THREADS__)
+#elif defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L
 #define QJS_CORE_FAST_TLS_VAR(type, name, bytes)                                                   \
     static _Thread_local type name;                                                                \
+    static inline type *name##_tls_ptr(void)                                                       \
+    {                                                                                              \
+        return &name;                                                                              \
+    }
+#elif defined(__GNUC__) || defined(__clang__)
+#define QJS_CORE_FAST_TLS_VAR(type, name, bytes)                                                   \
+    static __thread type name;                                                                     \
     static inline type *name##_tls_ptr(void)                                                       \
     {                                                                                              \
         return &name;                                                                              \

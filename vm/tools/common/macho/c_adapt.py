@@ -159,6 +159,12 @@ COMMON_HOT_INLINE_REWRITES = (
         "static inline __attribute__((always_inline)) void qjs_retain_dyn_trans_shape(",
         1,
     ),
+    (
+        "str8",
+        "static inline uint8_t *str8(",
+        "static inline __attribute__((always_inline)) uint8_t *str8(",
+        3,
+    ),
 )
 
 

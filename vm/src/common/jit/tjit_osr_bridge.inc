@@ -394,7 +394,8 @@ tjit_linux_try_call_direct(JSContext *ctx, JSValueConst func_obj, JSValueConst t
         if (unlikely(jc->tier2_countdown > 0) && --jc->tier2_countdown == 0)
             jc = tjit_upgrade_to_tier2(callee_ctx, cb, p->u.func.var_refs);
     }
-    if (unlikely(!(jc->flags & TJIT_FLAG_FAST_CALL)))
+    if (unlikely(!(jc->flags & TJIT_FLAG_FAST_CALL) ||
+                 ((jc->flags & TJIT_FLAG_NEEDS_FULL_STATE) && !(jc->flags & TJIT_FLAG_HAS_LOOP))))
         return 0;
 
     const int needs_full = (jc->flags & TJIT_FLAG_NEEDS_FULL_STATE) != 0;

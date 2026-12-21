@@ -43,8 +43,14 @@ static inline js_regexp_test_proto_cache_t *js_regexp_test_cache_tls_ptr(void)
 {
     return &js_regexp_test_cache;
 }
-#elif defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L && !defined(__STDC_NO_THREADS__)
+#elif defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L
 static _Thread_local js_regexp_test_proto_cache_t js_regexp_test_cache;
+static inline js_regexp_test_proto_cache_t *js_regexp_test_cache_tls_ptr(void)
+{
+    return &js_regexp_test_cache;
+}
+#elif defined(__GNUC__) || defined(__clang__)
+static __thread js_regexp_test_proto_cache_t js_regexp_test_cache;
 static inline js_regexp_test_proto_cache_t *js_regexp_test_cache_tls_ptr(void)
 {
     return &js_regexp_test_cache;

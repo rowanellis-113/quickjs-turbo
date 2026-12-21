@@ -3653,13 +3653,54 @@ static int tc_emit_inlined_callee_way(TJitCompiler *ptc, JSContext *ctx, TJitRun
             int br_true = (op == OP_if_true8 || op == OP_if_true);
             int32_t tgt = tc_branch_target(cbc, p, op);
             int32_t br_cont = tb_new_label(c), br_chk_b = tb_new_label(c);
+            int32_t br_falsy = tb_new_label(c), br_try_str = tb_new_label(c);
             int32_t br_sl = tc_add_slow(ptc, TJIT_SLOW_TO_BOOL_BRANCH, call_pos, br_cont, lbls[tgt],
                                         (uint32_t)(!br_true), 0);
+            size_t hdda_off = tjit_bf_layout()->obj_htmldda_off;
+            uint8_t hdda_mask = tjit_bf_layout()->obj_htmldda_mask;
             x_mov32_rm(c, X_RDX, X_R13, -8);
             x_cmp32_ri(c, X_RDX, JS_TAG_BOOL);
             x_jcc(c, X_CC_E, br_chk_b);
             x_test32_rr(c, X_RDX, X_RDX);
+            x_jcc(c, X_CC_E, br_chk_b);
+            x_cmp32_ri(c, X_RDX, JS_TAG_NULL);
+            x_jcc(c, X_CC_E, br_falsy);
+            x_cmp32_ri(c, X_RDX, JS_TAG_UNDEFINED);
+            x_jcc(c, X_CC_E, br_falsy);
+            x_cmp32_ri(c, X_RDX, JS_TAG_OBJECT);
+            x_jcc(c, X_CC_NE, br_try_str);
+            x_mov_rm(c, X_R8, X_R13, -16);
+            x_cmp32_mi(c, X_R8, TJIT_RC_OFF, 1);
+            x_jcc(c, X_CC_LE, br_sl);
+            x_test8_mi(c, X_R8, (int32_t)hdda_off, hdda_mask);
             x_jcc(c, X_CC_NE, br_sl);
+            x_sub32_mi(c, X_R8, TJIT_RC_OFF, 1);
+            x_sub64_ri(c, X_R13, 16);
+            if (br_true)
+                x_jmp(c, lbls[tgt]);
+            x_jmp(c, br_cont);
+
+            tb_bind(c, br_try_str);
+            x_add32_ri(c, X_RDX, 7); /* JS_TAG_STRING(-7) / JS_TAG_STRING_ROPE(-6) */
+            x_cmp32_ri(c, X_RDX, 1);
+            x_jcc(c, X_CC_A, br_sl);
+            x_mov_rm(c, X_R8, X_R13, -16);
+            x_cmp32_mi(c, X_R8, TJIT_RC_OFF, 1);
+            x_jcc(c, X_CC_LE, br_sl);
+            x_sub32_mi(c, X_R8, TJIT_RC_OFF, 1);
+            x_mov32_rm(c, X_RAX, X_R8, 0);
+            x_and32_ri(c, X_RAX, 0x7FFFFFFF);
+            x_sub64_ri(c, X_R13, 16);
+            x_test32_rr(c, X_RAX, X_RAX);
+            x_jcc(c, br_true ? X_CC_NE : X_CC_E, lbls[tgt]);
+            x_jmp(c, br_cont);
+
+            tb_bind(c, br_falsy);
+            x_sub64_ri(c, X_R13, 16);
+            if (!br_true)
+                x_jmp(c, lbls[tgt]);
+            x_jmp(c, br_cont);
+
             tb_bind(c, br_chk_b);
             x_mov32_rm(c, X_RAX, X_R13, -16);
             x_sub64_ri(c, X_R13, 16);

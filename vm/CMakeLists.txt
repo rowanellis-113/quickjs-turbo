@@ -595,7 +595,12 @@ if(QJS_BACKPORT_PORTABLE_REGEXP
     if(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "LINUX_X86_64"
        OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_X86_64"
        OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "ANDROID_X86_64"
-       OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "WIN_X86_64")
+       OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "WIN_X86_64"
+       OR (QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "PORTABLE"
+           AND NOT QJS_IS_WASI
+           AND CMAKE_SIZEOF_VOID_P EQUAL 8
+           AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$"
+          ))
         set_property(
             SOURCE src/common/regexp/libregexp.c
             APPEND
@@ -1079,7 +1084,7 @@ qjs_apply_declared_backports(qjs)
 if(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "LINUX_X86_64")
     target_sources(qjs PRIVATE src/x86/linux/integer-expression.c)
 elseif(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_X86_64")
-    target_sources(qjs PRIVATE "${qjs_macos_int_expr}")
+    target_sources(qjs PRIVATE "${qjs_macos_int_expr}" src/x86/macos/macos-x86-tls.c)
 elseif(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "ANDROID_X86_64")
     target_sources(qjs PRIVATE "${qjs_android_x86_int_expr}")
 endif()

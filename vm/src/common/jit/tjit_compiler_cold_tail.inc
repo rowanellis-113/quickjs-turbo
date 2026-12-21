@@ -962,6 +962,14 @@ static void tc_emit_cold_slow_tail(TJitCompiler *ptc, TJitBuf *c, TJitRuntime *j
             x_jcc(c, X_CC_NE, ptc->exit_exception_lbl);
             x_jmp(c, s->resume_lbl);
             break;
+        case TJIT_SLOW_ELIDED_ARGS_GET:
+            tc_emit_set_pc_sp(c, b, s->pc_off);
+            x_mov_ri32(c, X_RSI, (int32_t)s->arg1);
+            tc_emit_call_helper(c, (void *)tjit_slow_elided_args_get);
+            x_test32_rr(c, X_RAX, X_RAX);
+            x_jcc(c, X_CC_NE, ptc->exit_exception_lbl);
+            x_jmp(c, s->resume_lbl);
+            break;
         case TJIT_SLOW_FOR_OF_START:
             tc_emit_set_pc_sp(c, b, s->pc_off);
             tc_emit_call_helper(c, (void *)tjit_slow_for_of_start);
@@ -1214,14 +1222,21 @@ static void tc_emit_cold_slow_tail(TJitCompiler *ptc, TJitBuf *c, TJitRuntime *j
                 x_cmp32_ri(c, X_RDX, JS_TAG_STRING);
                 if (icache) {
                     int32_t chk_sym_sbi = tb_new_label(c);
-                    x_jcc(c, X_CC_NE, chk_sym_sbi);
-                    x_mov_rm(c, X_R8, b1, (int32_t)(l1 * 16));
-                    x_test8_mi(c, X_R8, (int32_t)exo_o, exo_m);
-                    x_jcc(c, X_CC_NE, c_sk_call);
+                    int32_t c_ic_try_sym = tb_new_label(c), c_ic_key_ok = tb_new_label(c);
+                    x_jcc(c, X_CC_NE, c_ic_try_sym);
                     x_mov_rm(c, X_RSI, b2, (int32_t)(l2 * 16));
                     x_mov32_rm(c, X_RAX, X_RSI, 4);
                     x_and32_ri(c, X_RAX, (int32_t)atm);
                     x_cmp32_ri(c, X_RAX, (int32_t)atv);
+                    x_jcc(c, X_CC_NE, c_sk_call);
+                    x_jmp(c, c_ic_key_ok);
+                    tb_bind(c, c_ic_try_sym);
+                    x_cmp32_ri(c, X_RDX, JS_TAG_SYMBOL);
+                    x_jcc(c, X_CC_NE, chk_sym_sbi);
+                    x_mov_rm(c, X_RSI, b2, (int32_t)(l2 * 16));
+                    tb_bind(c, c_ic_key_ok);
+                    x_mov_rm(c, X_R8, b1, (int32_t)(l1 * 16));
+                    x_test8_mi(c, X_R8, (int32_t)exo_o, exo_m);
                     x_jcc(c, X_CC_NE, c_sk_call);
                     int32_t c_ic_have_ksh = tb_new_label(c);
                     const int32_t c_oproto_off =

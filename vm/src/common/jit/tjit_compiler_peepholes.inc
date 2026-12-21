@@ -958,8 +958,9 @@ static inline int tc_try_emit_ic_and_switch_peepholes(TJitCompileCtx *cu, uint32
                                                               slow_gf, -1, 0, 0);
             TJitStrProtoInfo p0b_sp;
             memset(&p0b_sp, 0, sizeof(p0b_sp));
-            if (b->is_strict_mode && !(cu->tier >= 2 && site && ((uintptr_t)site & 1u) == 0 &&
-                                       site->count >= 1 && !site->megamorphic)) {
+            if (b->is_strict_mode &&
+                (is_f2 || !(cu->tier >= 2 && site && ((uintptr_t)site & 1u) == 0 &&
+                            site->count >= 1 && !site->megamorphic))) {
                 tc_classify_str_proto(ctx, atom, &p0b_sp);
             }
             int32_t p0b_try_str = p0b_sp.mode ? tb_new_label(c) : fb_lbl;
@@ -1350,8 +1351,8 @@ static inline int tc_try_emit_slot_super_peepholes(TJitCompileCtx *cu, uint32_t 
                                                atom, (uint32_t)is_f2);
                     TJitStrProtoInfo p1_sp;
                     memset(&p1_sp, 0, sizeof(p1_sp));
-                    if (!(cu->tier >= 2 && site && ((uintptr_t)site & 1u) == 0 &&
-                          site->count >= 1 && !site->megamorphic)) {
+                    if (is_f2 || !(cu->tier >= 2 && site && ((uintptr_t)site & 1u) == 0 &&
+                                   site->count >= 1 && !site->megamorphic)) {
                         tc_classify_str_proto(ctx, atom, &p1_sp);
                     }
                     int32_t p1_try_str = p1_sp.mode ? tb_new_label(c) : fb_lbl;

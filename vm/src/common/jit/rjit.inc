@@ -3382,9 +3382,20 @@ static inline int rjit_cpu_has_byte_shuffle(void)
     return 1;
 #elif (defined(__GNUC__) || defined(__clang__) || defined(_MSC_VER)) && !defined(__ANDROID__)
     static int cached = -1;
-    if (cached < 0)
-        cached = tjit_arch_has_ssse3() ? 1 : 0;
-    return cached;
+#if defined(__GNUC__) || defined(__clang__)
+    int v = __atomic_load_n(&cached, __ATOMIC_RELAXED);
+#else
+    int v = *(volatile int *)&cached;
+#endif
+    if (v < 0) {
+        v = tjit_arch_has_ssse3() ? 1 : 0;
+#if defined(__GNUC__) || defined(__clang__)
+        __atomic_store_n(&cached, v, __ATOMIC_RELAXED);
+#else
+        *(volatile int *)&cached = v;
+#endif
+    }
+    return v;
 #else
     return 0;
 #endif

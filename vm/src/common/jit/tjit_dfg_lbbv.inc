@@ -64,6 +64,7 @@ typedef enum TJitSlowKind {
     TJIT_SLOW_APPEND,
     TJIT_SLOW_APPLY,
     TJIT_SLOW_APPLY_ELIDED_REST,
+    TJIT_SLOW_ELIDED_ARGS_GET,
     TJIT_SLOW_FOR_OF_START,
     TJIT_SLOW_FOR_OF_NEXT,
     TJIT_SLOW_ITERATOR_CLOSE,
@@ -4351,7 +4352,9 @@ static uint8_t *tjit_ensure_get_el_tail_stub(TJitRuntime *jrt, int is_el2)
         uint8_t exo_m = tjit_bf_layout()->obj_exotic_mask;
         const int32_t ht_off4_p1 = (int32_t)(offsetof(JSShape, hash_table) >> 2) + 1;
 
-        int32_t el2_try_sym = tb_new_label(c), el2_chk_dig = tb_new_label(c);
+        int32_t el2_try_sym = tb_new_label(c), el2_sym_res = tb_new_label(c);
+        int32_t el2_probe_ic = tb_new_label(c), el2_ic_miss = tb_new_label(c);
+        int32_t el2_chk_dig = tb_new_label(c);
         int32_t el2_hash_lk = tb_new_label(c), el2_atom_lp = tb_new_label(c);
         int32_t el2_atom_ok = tb_new_label(c), el2_commit = tb_new_label(c);
 
@@ -4369,13 +4372,30 @@ static uint8_t *tjit_ensure_get_el_tail_stub(TJitRuntime *jrt, int is_el2)
         x_and32_ri(c, X_RDX, (int32_t)at_mask);
         x_cmp32_ri(c, X_RDX, (int32_t)str_at_val);
         x_jcc(c, X_CC_NE, miss_lbl);
+
+        tb_bind(c, el2_probe_ic);
         x_mov_rm(c, X_R10, X_R8, offsetof(JSObject, shape));
 
         if (icache) {
             int32_t el2_have_at = tb_new_label(c), el2_unset = tb_new_label(c);
+            int32_t el2_have_ksh = tb_new_label(c);
+            const int32_t el2_oproto_off =
+                (int32_t)(offsetof(JSContext, class_proto) +
+                          (size_t)JS_CLASS_OBJECT * sizeof(JSValue));
             x_test8_mi(c, X_R8, (int32_t)exo_o, exo_m);
-            x_jcc(c, X_CC_NE, el2_chk_dig);
-            x_mov_rr(c, X_RCX, X_R10);
+            x_jcc(c, X_CC_NE, el2_ic_miss);
+            x_mov_rr(c, X_R11, X_R10);
+            x_cmp32_mi(c, X_R10, offsetof(JSShape, prop_count), 0);
+            x_jcc(c, X_CC_NE, el2_have_ksh);
+            x_cmp32_mi(c, X_R12, el2_oproto_off + 8, JS_TAG_OBJECT);
+            x_jcc(c, X_CC_NE, el2_have_ksh);
+            x_mov_rm(c, X_RCX, X_R12, el2_oproto_off);
+            x_cmp64_mr(c, X_R10, offsetof(JSShape, proto), X_RCX);
+            x_jcc(c, X_CC_NE, el2_have_ksh);
+            x_mov_rr(c, X_R11, X_RCX);
+            x_or64_ri(c, X_R11, 1);
+            tb_bind(c, el2_have_ksh);
+            x_mov_rr(c, X_RCX, X_R11);
             x_shr64_ri(c, X_RCX, 5);
             x_mov_rr(c, X_RDX, X_RSI);
             x_shr64_ri(c, X_RDX, 4);
@@ -4384,21 +4404,21 @@ static uint8_t *tjit_ensure_get_el_tail_stub(TJitRuntime *jrt, int is_el2)
             x_shl64_ri(c, X_RCX, 5);
             x_mov_ri64(c, X_RDI, (uint64_t)(uintptr_t)icache);
             x_add64_rr(c, X_RDI, X_RCX);
-            x_cmp64_mr(c, X_RDI, offsetof(TJitIStrPropEntry, shape), X_R10);
-            x_jcc(c, X_CC_NE, el2_chk_dig);
+            x_cmp64_mr(c, X_RDI, offsetof(TJitIStrPropEntry, shape), X_R11);
+            x_jcc(c, X_CC_NE, el2_ic_miss);
             x_cmp64_mr(c, X_RDI, offsetof(TJitIStrPropEntry, str), X_RSI);
-            x_jcc(c, X_CC_NE, el2_chk_dig);
+            x_jcc(c, X_CC_NE, el2_ic_miss);
             x_mov32_rm(c, X_R9, X_RDI, offsetof(TJitIStrPropEntry, atom));
             if (jrt->owner_rt)
                 x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)jrt->owner_rt);
             else
                 x_mov_rm(c, X_RAX, X_R12, offsetof(JSContext, rt));
             x_cmp32_rm(c, X_R9, X_RAX, offsetof(JSRuntime, atom_size));
-            x_jcc(c, X_CC_AE, el2_chk_dig);
+            x_jcc(c, X_CC_AE, el2_ic_miss);
             x_mov_rm(c, X_RCX, X_RAX, offsetof(JSRuntime, atom_array));
             x_mov_rm_idx(c, X_RCX, X_RCX, X_R9, 3, 0);
             x_cmp64_rr(c, X_RCX, X_RSI);
-            x_jcc(c, X_CC_NE, el2_chk_dig);
+            x_jcc(c, X_CC_NE, el2_ic_miss);
             x_mov32_rm(c, X_RDX, X_RDI, offsetof(TJitIStrPropEntry, slot));
             x_cmp32_rm(c, X_RDX, X_R10, offsetof(JSShape, prop_count));
             x_jcc(c, X_CC_AE, el2_unset);
@@ -4440,6 +4460,10 @@ static uint8_t *tjit_ensure_get_el_tail_stub(TJitRuntime *jrt, int is_el2)
             x_jmp(c, el2_atom_ok);
         }
 
+        tb_bind(c, el2_ic_miss);
+        x_cmp32_mi(c, X_R13, -8, JS_TAG_SYMBOL);
+        x_jcc(c, X_CC_E, el2_sym_res);
+
         tb_bind(c, el2_chk_dig);
         x_mov32_rm(c, X_RDX, X_RSI, 0);
         x_test32_rr(c, X_RDX, X_RDX);
@@ -4456,6 +4480,9 @@ static uint8_t *tjit_ensure_get_el_tail_stub(TJitRuntime *jrt, int is_el2)
         x_mov_rm(c, X_RSI, X_R13, -16);
         x_cmp32_mi(c, X_RSI, TJIT_RC_OFF, 1);
         x_jcc(c, X_CC_LE, miss_lbl);
+        x_jmp(c, el2_probe_ic);
+
+        tb_bind(c, el2_sym_res);
         x_mov32_rm(c, X_RAX, X_RSI, 4);
         x_mov32_rr(c, X_RDX, X_RAX);
         x_and32_ri(c, X_RDX, (int32_t)at_mask);
@@ -5216,20 +5243,34 @@ static void tc_emit_pic_get_fast_ex(TJitBuf *c, const TJitCompiler *tc, JSContex
     int nsec = 0;
     int allow_arr_exo = 0;
     if (!__JS_AtomIsTaggedInt((JSAtom)atom)) {
-        JSObject *ap_obj = (ctx->class_proto &&
-                            JS_VALUE_GET_TAG(ctx->class_proto[JS_CLASS_ARRAY]) == JS_TAG_OBJECT)
-                               ? JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_ARRAY])
-                               : NULL;
-        if (ap_obj && site->count >= 1 && !site->megamorphic) {
-            if (site->primary.shape &&
-                (site->primary.shape == ctx->array_shape || site->primary.shape->proto == ap_obj ||
-                 site->primary.holder == ap_obj))
-                allow_arr_exo = 1;
-            for (int k = 0; k < raw_nsec && !allow_arr_exo; k++) {
-                if (site->secondary[k].shape && (site->secondary[k].shape == ctx->array_shape ||
-                                                 site->secondary[k].shape->proto == ap_obj ||
-                                                 site->secondary[k].holder == ap_obj))
+        if (is_f2 || site->count == 0) {
+            allow_arr_exo = 1;
+        } else {
+            JSObject *ap_obj =
+                (ctx->class_proto &&
+                 JS_VALUE_GET_TAG(ctx->class_proto[JS_CLASS_ARRAY]) == JS_TAG_OBJECT)
+                    ? JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_ARRAY])
+                    : NULL;
+            JSObject *op_obj =
+                (ctx->class_proto &&
+                 JS_VALUE_GET_TAG(ctx->class_proto[JS_CLASS_OBJECT]) == JS_TAG_OBJECT)
+                    ? JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_OBJECT])
+                    : NULL;
+            if ((ap_obj || op_obj) && !site->megamorphic) {
+                if (site->primary.shape &&
+                    (site->primary.shape == ctx->array_shape ||
+                     (ap_obj && (site->primary.shape->proto == ap_obj ||
+                                 site->primary.holder == ap_obj)) ||
+                     (op_obj && site->primary.holder == op_obj)))
                     allow_arr_exo = 1;
+                for (int k = 0; k < raw_nsec && !allow_arr_exo; k++) {
+                    if (site->secondary[k].shape &&
+                        (site->secondary[k].shape == ctx->array_shape ||
+                         (ap_obj && (site->secondary[k].shape->proto == ap_obj ||
+                                     site->secondary[k].holder == ap_obj)) ||
+                         (op_obj && site->secondary[k].holder == op_obj)))
+                        allow_arr_exo = 1;
+                }
             }
         }
     }

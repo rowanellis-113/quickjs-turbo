@@ -26,6 +26,125 @@ emit_range_start:
             pos = cu->elide_rest_end;
             continue;
         }
+        if (cu->elide_args_loc >= 0 && pos == cu->elide_args_start) {
+            pos = cu->elide_args_end;
+            continue;
+        }
+        if (cu->elide_args_loc >= 0) {
+            int eop = bc[pos];
+            int32_t gl = -1;
+            uint32_t gsz = 0;
+            if (eop >= OP_get_loc0 && eop <= OP_get_loc3) {
+                gl = eop - OP_get_loc0;
+                gsz = 1u;
+            } else if (eop == OP_get_loc8) {
+                gl = bc[pos + 1u];
+                gsz = 2u;
+            } else if (eop == OP_get_loc) {
+                gl = (int32_t)get_u16(bc + pos + 1u);
+                gsz = 3u;
+            }
+            if (gl == cu->elide_args_loc) {
+                if (cu->tc.pc_labels[pos] >= 0) {
+                    tc_flush_tos(&cu->tc);
+                    tc_sc_on_label(&cu->tc);
+                    tb_bind(c, cu->tc.pc_labels[pos]);
+                }
+                tc_flush_tos(&cu->tc);
+                uint32_t p1 = pos + gsz;
+                int op1 = bc[p1];
+                if (op1 == OP_get_length) {
+                    x_mov32_rm(c, X_RAX, X_RBX, offsetof(TJitState, argc));
+                    x_movsxd(c, X_RAX, X_RAX);
+                    x_xor32_rr(c, X_RDX, X_RDX);
+                    x_store_jsval(c, X_R13, 0, X_RAX, X_RDX);
+                    x_add64_ri(c, X_R13, 16);
+                    pos = p1 + 1u;
+                    continue;
+                }
+                int isz1 = tc_opcode_size(op1);
+                uint32_t p2 = p1 + (uint32_t)isz1;
+                int32_t cont = tb_new_label(c);
+                int32_t slow_push = tb_new_label(c);
+                int32_t slow = tc_add_slow(&cu->tc, TJIT_SLOW_ELIDED_ARGS_GET, p2, cont, -1,
+                                           cu->elide_args_mapped, 0);
+                int is_const = 0;
+                int32_t cidx = 0;
+                int is_arg = 0;
+                uint32_t sidx = 0;
+                if (op1 == OP_push_minus1) {
+                    is_const = 1;
+                    cidx = -1;
+                } else if (op1 >= OP_push_0 && op1 <= OP_push_7) {
+                    is_const = 1;
+                    cidx = op1 - OP_push_0;
+                } else if (op1 == OP_push_i8) {
+                    is_const = 1;
+                    cidx = (int8_t)bc[p1 + 1u];
+                } else if (op1 == OP_push_i16) {
+                    is_const = 1;
+                    cidx = (int16_t)get_u16(bc + p1 + 1u);
+                } else if (op1 == OP_push_i32) {
+                    is_const = 1;
+                    cidx = (int32_t)get_u32(bc + p1 + 1u);
+                } else if (op1 >= OP_get_loc0 && op1 <= OP_get_loc3) {
+                    sidx = (uint32_t)(op1 - OP_get_loc0);
+                } else if (op1 == OP_get_loc8) {
+                    sidx = bc[p1 + 1u];
+                } else if (op1 == OP_get_loc) {
+                    sidx = get_u16(bc + p1 + 1u);
+                } else if (op1 >= OP_get_arg0 && op1 <= OP_get_arg3) {
+                    is_arg = 1;
+                    sidx = (uint32_t)(op1 - OP_get_arg0);
+                } else {
+                    is_arg = 1;
+                    sidx = get_u16(bc + p1 + 1u);
+                }
+                if (is_const) {
+                    if (cidx >= 0 && cidx <= 65535) {
+                        x_cmp32_mi(c, X_RBX, offsetof(TJitState, argc), cidx);
+                        x_jcc(c, X_CC_LE, slow_push);
+                        x_mov_rm(c, X_RCX, X_RBX, offsetof(TJitState, argv));
+                        x_load_jsval(c, X_RAX, X_RDX, X_RCX, cidx * 16);
+                        x_dup_if_ref(c, X_RAX, X_RDX, TJIT_RC_OFF);
+                        x_store_jsval(c, X_R13, 0, X_RAX, X_RDX);
+                        x_add64_ri(c, X_R13, 16);
+                        x_jmp(c, cont);
+                    }
+                    tb_bind(c, slow_push);
+                    x_mov_ri32(c, X_RAX, cidx);
+                    x_movsxd(c, X_RAX, X_RAX);
+                    x_xor32_rr(c, X_RDX, X_RDX);
+                    x_store_jsval(c, X_R13, 0, X_RAX, X_RDX);
+                    x_add64_ri(c, X_R13, 16);
+                    x_jmp(c, slow);
+                } else {
+                    int breg = is_arg ? X_R15 : X_R14;
+                    x_load_jsval(c, X_RAX, X_RDX, breg, (int32_t)(sidx * 16u));
+                    x_test32_rr(c, X_RDX, X_RDX);
+                    x_jcc(c, X_CC_NE, slow_push);
+                    x_cmp32_rm(c, X_RAX, X_RBX, offsetof(TJitState, argc));
+                    x_jcc(c, X_CC_AE, slow_push);
+                    x_mov32_rr(c, X_RAX, X_RAX);
+                    x_shl64_ri(c, X_RAX, 4);
+                    x_mov_rm(c, X_RCX, X_RBX, offsetof(TJitState, argv));
+                    x_add64_rr(c, X_RCX, X_RAX);
+                    x_load_jsval(c, X_RAX, X_RDX, X_RCX, 0);
+                    x_dup_if_ref(c, X_RAX, X_RDX, TJIT_RC_OFF);
+                    x_store_jsval(c, X_R13, 0, X_RAX, X_RDX);
+                    x_add64_ri(c, X_R13, 16);
+                    x_jmp(c, cont);
+                    tb_bind(c, slow_push);
+                    x_dup_if_ref(c, X_RAX, X_RDX, TJIT_RC_OFF);
+                    x_store_jsval(c, X_R13, 0, X_RAX, X_RDX);
+                    x_add64_ri(c, X_R13, 16);
+                    x_jmp(c, slow);
+                }
+                tb_bind(c, cont);
+                pos = p2 + 1u;
+                continue;
+            }
+        }
         if (cu->elide_rest_loc >= 0 && pos == cu->elide_rest_apply_start) {
             if (cu->tc.pc_labels[pos] >= 0) {
                 tc_flush_tos(&cu->tc);
@@ -574,7 +693,7 @@ emit_range_start:
         goto emit_range_start;
     }
 
-    if ((cu->is_coro || cu->elide_rest_loc >= 0) && cu->has_bailout)
+    if ((cu->is_coro || cu->elide_rest_loc >= 0 || cu->elide_args_loc >= 0) && cu->has_bailout)
         return 0;
     return 1;
 }
@@ -605,7 +724,8 @@ static int tc_prove_no_ref_locals(const TJitCompileCtx *cu)
     if (b->var_count == 0)
         return 1;
     if (cu->has_fclosure || cu->has_catch || b->var_count > 64 || cu->elide_rest_loc >= 0 ||
-        cu->tc.has_mapped_args || cu->tc.aliased_loc_mask != 0 || cu->tc.has_high_loc_alias)
+        cu->elide_args_loc >= 0 || cu->tc.has_mapped_args || cu->tc.aliased_loc_mask != 0 ||
+        cu->tc.has_high_loc_alias)
         return 0;
     int all_prim_locs = 1;
     int prev_prim_push = 0;
@@ -735,7 +855,7 @@ static void tc_try_emit_folded_direct_frame(TJitCompileCtx *cu, int eff_max_stk,
     TJitRuntime *jrt = cu->jrt;
     JSFunctionBytecode *b = cu->b;
     TJitBuf *c = &cu->tc.code;
-    if (cu->is_coro || cu->has_bailout || cu->has_special_obj || !jrt)
+    if (cu->is_coro || cu->has_bailout || cu->has_special_obj || cu->elide_args_loc >= 0 || !jrt)
         return;
     if (cu->has_fclosure && (cu->has_define_class || b->var_ref_count > 8))
         return;
@@ -1218,7 +1338,8 @@ static int tc_finalize_and_publish_code(TJitCompileCtx *cu)
         cu->folded_cst_off, cu->folded_sub, cu->folded_epilogue_lbl, cu->has_loop_backedge,
         cu->force_no_spec, &cu->dfg, cu->inl_plans, osr_hdr_pcs, osr_hdr_lbls, &osr_hdr_shim_cnt);
     int32_t osr_tramp_lbl = -1;
-    if (!cu->is_coro && (cu->has_loop_backedge || cu->force_no_spec) && cu->elide_rest_loc < 0) {
+    if (!cu->is_coro && (cu->has_loop_backedge || cu->force_no_spec) && cu->elide_rest_loc < 0 &&
+        cu->elide_args_loc < 0) {
         osr_tramp_lbl = tb_new_label(c);
         tb_bind(c, osr_tramp_lbl);
         x_arch_entry(c);
@@ -1497,7 +1618,7 @@ static int tc_finalize_and_publish_code(TJitCompileCtx *cu)
             cu->jc->flags |= TJIT_FLAG_NO_REF_LOCALS;
         if (cu->has_special_obj) {
             cu->jc->flags |= TJIT_FLAG_NEEDS_FULL_STATE;
-        } else {
+        } else if (cu->elide_args_loc < 0) {
             const int eff_max_stk = pre_eff_stk;
             int tiny_stk_ok = (eff_max_stk <= 8);
             int compact_stk_ok = (eff_max_stk <= 20 && !(b->stack_size <= 12 && eff_max_stk > 12));
@@ -1612,6 +1733,7 @@ static TJitCode *tjit_compile_function_tiered(JSContext *ctx, JSFunctionBytecode
     cu.is_coro = (b->func_kind != JS_FUNC_NORMAL);
     cu.elide_rest_loc = -1;
     cu.elide_rest_kind = -1;
+    cu.elide_args_loc = -1;
     cu.lbbv_saved_blo_lbl = -1;
     tb_init(&cu.tc.code);
     cu.tc.b = b;

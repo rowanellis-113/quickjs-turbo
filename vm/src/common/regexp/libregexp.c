@@ -3754,12 +3754,9 @@ static no_inline const uint8_t *lre_scan_atom_run8(REExecContext *s, const uint8
     lre_wasm_build_bm_tables(inv_bm, &inv_lo, &inv_hi, &inv_non_ascii);
 #elif defined(LRE_HAVE_X86_SIMD)
     uint64_t inv_bm[4] = {~bm[0], ~bm[1], ~bm[2], ~bm[3]};
-    uint8_t inv_lo[16] = {0};
-    for (unsigned b = 0; b < 128u; b++) {
-        if ((inv_bm[b >> 6] >> (b & 63)) & 1ULL)
-            inv_lo[b & 15u] |= (uint8_t)(1u << (b >> 4));
-    }
-    int inv_non_ascii = ((inv_bm[2] | inv_bm[3]) != 0);
+    uint8_t inv_lo[16], inv_hi[16];
+    int inv_non_ascii = 0;
+    lre_x86_build_bm_tables(inv_bm, inv_lo, inv_hi, &inv_non_ascii);
 #endif
     while (cptr < cbuf_end) {
         const uint8_t *seg_end = cbuf_end;
@@ -3783,7 +3780,8 @@ static no_inline const uint8_t *lre_scan_atom_run8(REExecContext *s, const uint8
         }
         cptr = seg_end;
 #elif defined(LRE_HAVE_X86_SIMD)
-        const uint8_t *stop = lre_x86_find_bm8(cptr, seg_end, inv_lo, inv_non_ascii, inv_bm);
+        const uint8_t *stop =
+            lre_x86_find_bm8(cptr, seg_end, inv_lo, inv_hi, inv_non_ascii, inv_bm);
         if (stop) {
             s->interrupt_counter -= (int)(stop - start_p);
             return stop;
@@ -4127,7 +4125,7 @@ static int lre_exec_registers(uint8_t **capture, const uint8_t *bc_buf, const ui
     v128_t filter_lo_tbl = wasm_i8x16_splat(0), filter_hi_tbl = wasm_i8x16_splat(0);
     int filter_non_ascii = 0;
 #elif defined(LRE_HAVE_X86_SIMD)
-    uint8_t filter_lo_arr[16] = {0};
+    uint8_t filter_lo_arr[16] = {0}, filter_hi_arr[16] = {0};
     int filter_non_ascii = 0;
 #endif
     bool use_filter_scan8 = false;
@@ -4208,8 +4206,8 @@ static int lre_exec_registers(uint8_t **capture, const uint8_t *bc_buf, const ui
                     }
                     cptr = seg_end;
 #elif defined(LRE_HAVE_X86_SIMD)
-                    const uint8_t *hit =
-                        lre_x86_find_bm8(cptr, seg_end, filter_lo_arr, filter_non_ascii, filter_bm);
+                    const uint8_t *hit = lre_x86_find_bm8(
+                        cptr, seg_end, filter_lo_arr, filter_hi_arr, filter_non_ascii, filter_bm);
                     if (hit) {
                         s->interrupt_counter -= (int)(hit - start_p);
                         cptr = hit;
@@ -4255,12 +4253,8 @@ static int lre_exec_registers(uint8_t **capture, const uint8_t *bc_buf, const ui
                     lre_wasm_build_bm_tables(filter_bm, &filter_lo_tbl, &filter_hi_tbl,
                                              &filter_non_ascii);
 #elif defined(LRE_HAVE_X86_SIMD)
-                    memset(filter_lo_arr, 0, sizeof(filter_lo_arr));
-                    for (unsigned b = 0; b < 128u; b++) {
-                        if ((filter_bm[b >> 6] >> (b & 63)) & 1ULL)
-                            filter_lo_arr[b & 15u] |= (uint8_t)(1u << (b >> 4));
-                    }
-                    filter_non_ascii = ((filter_bm[2] | filter_bm[3]) != 0);
+                    lre_x86_build_bm_tables(filter_bm, filter_lo_arr, filter_hi_arr,
+                                            &filter_non_ascii);
 #endif
                     filter_bm_ready = true;
                     use_filter_scan8 = true;

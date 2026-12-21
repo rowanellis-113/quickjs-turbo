@@ -2,7 +2,7 @@
 #if defined(__SSE2__) || defined(__x86_64__) || defined(_M_X64)
 #include <emmintrin.h>
 #include <tmmintrin.h>
-#if defined(_MSC_VER) && !defined(__clang__)
+#if defined(_MSC_VER)
 #include <intrin.h>
 #elif defined(__GNUC__) || defined(__clang__)
 #include <cpuid.h>
@@ -11,28 +11,66 @@
 #define LRE_HAVE_X86_SIMD 1
 #define LRE_HAVE_SIMD 1
 
+static inline unsigned lre_x86_ctz32(uint32_t mask)
+{
+#if defined(_MSC_VER)
+    unsigned long idx = 0;
+    _BitScanForward(&idx, (unsigned long)mask);
+    return (unsigned)idx;
+#else
+    return (unsigned)__builtin_ctz(mask);
+#endif
+}
+
 static inline int lre_x86_has_ssse3(void)
 {
 #if defined(__SSSE3__)
     return 1;
 #else
     static int cached = -1;
-    int v = cached;
+#if defined(__GNUC__) || defined(__clang__)
+    int v = __atomic_load_n(&cached, __ATOMIC_RELAXED);
+#else
+    int v = *(volatile int *)&cached;
+#endif
     if (v >= 0)
         return v;
     int has = 0;
-#if defined(_MSC_VER) && !defined(__clang__)
+#if defined(_MSC_VER)
     int info[4] = {0, 0, 0, 0};
     __cpuid(info, 1);
     has = (info[2] & (1 << 9)) != 0 ? 1 : 0;
 #elif defined(__GNUC__) || defined(__clang__)
     unsigned int eax = 0, ebx = 0, ecx = 0, edx = 0;
-    if (__get_cpuid(1, &eax, &ebx, &ecx, &edx))
+    if (__get_cpuid(1u, &eax, &ebx, &ecx, &edx))
         has = (ecx & (1u << 9)) != 0 ? 1 : 0;
 #endif
-    cached = has;
+#if defined(__GNUC__) || defined(__clang__)
+    __atomic_store_n(&cached, has, __ATOMIC_RELAXED);
+#else
+    *(volatile int *)&cached = has;
+#endif
     return has;
 #endif
+}
+
+static inline void lre_x86_build_bm_tables(const uint64_t bm[4], uint8_t lo_ascii[16],
+                                           uint8_t lo_hi[16], int *p_non_ascii)
+{
+    memset(lo_ascii, 0, 16);
+    memset(lo_hi, 0, 16);
+    for (unsigned b = 0; b < 128u; b++) {
+        if ((bm[b >> 6] >> (b & 63)) & 1ULL)
+            lo_ascii[b & 15u] |= (uint8_t)(1u << (b >> 4));
+    }
+    int non_ascii = ((bm[2] | bm[3]) != 0);
+    if (non_ascii) {
+        for (unsigned b = 128u; b < 256u; b++) {
+            if ((bm[b >> 6] >> (b & 63)) & 1ULL)
+                lo_hi[b & 15u] |= (uint8_t)(1u << ((b >> 4) & 7u));
+        }
+    }
+    *p_non_ascii = non_ascii;
 }
 
 static inline const uint8_t *lre_x86_scan_dot8(const uint8_t *cptr, const uint8_t *seg_end)
@@ -85,35 +123,53 @@ static inline const uint8_t *lre_x86_scan_range2_8(const uint8_t *cptr, const ui
     return cptr;
 }
 
-#if (defined(__GNUC__) || defined(__clang__)) && !defined(__SSSE3__)
+#if defined(__SSSE3__)
+static inline const uint8_t *lre_x86_find_bm8_ssse3(const uint8_t *p, const uint8_t *end,
+                                                    const uint8_t lo_ascii_arr[16],
+                                                    const uint8_t lo_hi_arr[16], int non_ascii,
+                                                    const uint64_t bm[4])
+#else
+#if defined(__GNUC__) || defined(__clang__)
 __attribute__((target("ssse3")))
 #endif
 static const uint8_t *lre_x86_find_bm8_ssse3(const uint8_t *p, const uint8_t *end,
-                                             const uint8_t lo_arr[16], int non_ascii,
+                                             const uint8_t lo_ascii_arr[16],
+                                             const uint8_t lo_hi_arr[16], int non_ascii,
                                              const uint64_t bm[4])
+#endif
 {
-    static const uint8_t hi_bits[16] = {1, 2, 4, 8, 16, 32, 64, 128, 0, 0, 0, 0, 0, 0, 0, 0};
-    const __m128i lo_tbl = _mm_loadu_si128((const __m128i *)lo_arr);
+    static const uint8_t hi_bits[16] = {1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128};
+    const __m128i lo_ascii = _mm_loadu_si128((const __m128i *)lo_ascii_arr);
+    const __m128i lo_hi = _mm_loadu_si128((const __m128i *)lo_hi_arr);
     const __m128i hi_tbl = _mm_loadu_si128((const __m128i *)hi_bits);
     const __m128i mask_0f = _mm_set1_epi8(0x0f);
+    const __m128i msb_80 = _mm_set1_epi8((char)0x80u);
     const __m128i zero = _mm_setzero_si128();
-    while (p + 16 <= end) {
-        __m128i v = _mm_loadu_si128((const __m128i *)p);
-        __m128i row = _mm_shuffle_epi8(lo_tbl, _mm_and_si128(v, mask_0f));
-        __m128i hi_idx = _mm_and_si128(_mm_srli_epi16(v, 4), mask_0f);
-        __m128i bit = _mm_shuffle_epi8(hi_tbl, hi_idx);
-        __m128i hit = _mm_and_si128(row, bit);
-        int any = _mm_movemask_epi8(_mm_cmpeq_epi8(hit, zero)) != 0xffff;
-        if (!any && non_ascii)
-            any = _mm_movemask_epi8(v) != 0;
-        if (any) {
-            for (unsigned i = 0; i < 16u; i++) {
-                uint8_t ch = p[i];
-                if ((bm[ch >> 6] >> (ch & 63)) & 1ULL)
-                    return p + i;
-            }
+    if (!non_ascii) {
+        while (p + 16 <= end) {
+            __m128i v = _mm_loadu_si128((const __m128i *)p);
+            __m128i row = _mm_shuffle_epi8(lo_ascii, v);
+            __m128i bit = _mm_shuffle_epi8(hi_tbl, _mm_and_si128(_mm_srli_epi16(v, 4), mask_0f));
+            uint32_t mask =
+                (uint32_t)(_mm_movemask_epi8(_mm_cmpeq_epi8(_mm_and_si128(row, bit), zero)) ^
+                           0xffff);
+            if (mask)
+                return p + lre_x86_ctz32(mask);
+            p += 16;
         }
-        p += 16;
+    } else {
+        while (p + 16 <= end) {
+            __m128i v = _mm_loadu_si128((const __m128i *)p);
+            __m128i row = _mm_or_si128(_mm_shuffle_epi8(lo_ascii, v),
+                                       _mm_shuffle_epi8(lo_hi, _mm_xor_si128(v, msb_80)));
+            __m128i bit = _mm_shuffle_epi8(hi_tbl, _mm_and_si128(_mm_srli_epi16(v, 4), mask_0f));
+            uint32_t mask =
+                (uint32_t)(_mm_movemask_epi8(_mm_cmpeq_epi8(_mm_and_si128(row, bit), zero)) ^
+                           0xffff);
+            if (mask)
+                return p + lre_x86_ctz32(mask);
+            p += 16;
+        }
     }
     while (p < end) {
         uint8_t ch = *p;
@@ -125,11 +181,11 @@ static const uint8_t *lre_x86_find_bm8_ssse3(const uint8_t *p, const uint8_t *en
 }
 
 static inline const uint8_t *lre_x86_find_bm8(const uint8_t *p, const uint8_t *end,
-                                              const uint8_t lo_arr[16], int non_ascii,
-                                              const uint64_t bm[4])
+                                              const uint8_t lo_ascii[16], const uint8_t lo_hi[16],
+                                              int non_ascii, const uint64_t bm[4])
 {
     if (lre_x86_has_ssse3())
-        return lre_x86_find_bm8_ssse3(p, end, lo_arr, non_ascii, bm);
+        return lre_x86_find_bm8_ssse3(p, end, lo_ascii, lo_hi, non_ascii, bm);
     while (p < end) {
         uint8_t ch = *p;
         if ((bm[ch >> 6] >> (ch & 63)) & 1ULL)

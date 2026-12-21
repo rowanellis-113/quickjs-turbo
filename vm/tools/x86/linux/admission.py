@@ -92,7 +92,7 @@ def generate(source, output, core, layout, *, construct=False):
             "        if (object->class_id == JS_CLASS_BYTECODE_FUNCTION) {\n"
             "            JSFunctionBytecode *_tb = object->u.func.function_bytecode;\n"
             "            if (_tb->func_kind == JS_FUNC_NORMAL && _tb->byte_code_buf != NULL &&\n"
-            "                (FRAME_KIND(_tb) == 128 || (unlikely(ctx->rt->tjit_rt != NULL) && tjit_linux_should_tier_up(_tb)))) {\n"
+            "                (FRAME_KIND(_tb) == 128 || (unlikely(ctx->rt->tjit_rt != NULL) && tjit_linux_bump_and_should_tier_up(_tb)))) {\n"
             "                JSValue _tjr;\n"
             "                if (likely(tjit_linux_try_call_direct(ctx, func, this_value, JS_UNDEFINED, argc, argv, 0, &_tjr)))\n"
             "                    return _tjr;\n"

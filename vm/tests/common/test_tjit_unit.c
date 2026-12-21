@@ -7828,6 +7828,191 @@ static int test_u77_audit_4cd2fb5f_regressions(void)
     return 0;
 }
 
+typedef struct {
+    int tid;
+    int ok;
+} U78MtArg;
+
+static void *u78_mt_regexp_test_worker(void *arg)
+{
+    U78MtArg *a = (U78MtArg *)arg;
+    JSRuntime *rt = JS_NewRuntime();
+    if (!rt)
+        return NULL;
+    JSContext *ctx = JS_NewContext(rt);
+    if (!ctx) {
+        JS_FreeRuntime(rt);
+        return NULL;
+    }
+    char src[512];
+    snprintf(src, sizeof(src),
+             "(() => {\n"
+             "  for (let p = 0; p < %d; p++) Object.defineProperty(RegExp.prototype, 'pad_' + p, { value: p, configurable: true });\n"
+             "  const re = /foo\\d+/;\n"
+             "  let h = 0;\n"
+             "  for (let i = 0; i < 400; i++) {\n"
+             "    if (re.test('xxfoo' + i + 'yy')) h++;\n"
+             "    if (re.test('nomatch_here')) h += 1000;\n"
+             "  }\n"
+             "  return h;\n"
+             "})()",
+             (a->tid + 1) * 4);
+    JSValue v = JS_Eval(ctx, src, strlen(src), "<u78_mt>", JS_EVAL_TYPE_GLOBAL);
+    int32_t out = -1;
+    if (!JS_IsException(v) && JS_ToInt32(ctx, &out, v) == 0 && out == 400)
+        a->ok = 1;
+    JS_FreeValue(ctx, v);
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
+    return NULL;
+}
+
+static int run_u78_on_runtime(int force_interp, char *out_buf, size_t out_cap)
+{
+    const char *prev_jit = getenv("QJS_BASELINE_JIT");
+    char saved_jit[32] = {0};
+    int had_prev = (prev_jit != NULL);
+    if (had_prev)
+        snprintf(saved_jit, sizeof(saved_jit), "%s", prev_jit);
+    if (force_interp)
+        setenv("QJS_BASELINE_JIT", "0", 1);
+
+    JSRuntime *rt = JS_NewRuntime();
+    if (force_interp) {
+        if (had_prev)
+            setenv("QJS_BASELINE_JIT", saved_jit, 1);
+        else
+            unsetenv("QJS_BASELINE_JIT");
+    }
+    if (!rt)
+        return 1;
+    JSContext *ctx = JS_NewContext(rt);
+    if (!ctx) {
+        JS_FreeRuntime(rt);
+        return 1;
+    }
+    static const char src[] =
+        "(() => {\n"
+        "  /* P1-1: Array#find & findIndex fast HOF path (dense, empty, holes, refcounted, findLast) */\n"
+        "  const objs = [];\n"
+        "  for (let i = 0; i < 32; i++) objs.push({ id: i, tag: 'v' + i });\n"
+        "  let fAcc = 0;\n"
+        "  for (let r = 0; r < 120; r++) {\n"
+        "    const hit = objs.find((o) => o.id === (r & 31));\n"
+        "    const miss = objs.find((o) => o.id === 999);\n"
+        "    const idx = objs.findIndex((o) => o.id === ((r + 7) & 31));\n"
+        "    const midx = objs.findIndex((o) => o.id === 999);\n"
+        "    const e1 = [].find(() => true);\n"
+        "    const e2 = [].findIndex(() => true);\n"
+        "    const fl = objs.findLast((o) => (o.id & 7) === 3);\n"
+        "    fAcc += (hit ? hit.id : -100) + (miss === undefined ? 1 : 0) + idx + (midx === -1 ? 2 : 0) +\n"
+        "            (e1 === undefined ? 1 : 0) + (e2 === -1 ? 1 : 0) + (fl ? fl.id : 0);\n"
+        "  }\n"
+        "  const sparse = [1, , 3];\n"
+        "  let holeVisits = 0;\n"
+        "  for (let r = 0; r < 60; r++) {\n"
+        "    const hi = sparse.findIndex((v) => { if (v === undefined) { holeVisits++; return true; } return false; });\n"
+        "    if (hi === 1) fAcc++;\n"
+        "  }\n"
+        "\n"
+        "  /* P1-2: Zero-alloc elide_args (unmapped, strict, mapped, oob, neg, non-int, Object.prototype) */\n"
+        "  function sumUnmapped() { let s = arguments.length; for (let i = 0; i < arguments.length; i++) s += arguments[i]; return s; }\n"
+        "  function sumStrict(a, b, c) { 'use strict'; let s = 0; for (let i = 0; i < arguments.length; i++) s += arguments[i]; return s + a + b + c; }\n"
+        "  function sumMapped(a, b, c) { let s = 0; for (let i = 0; i < arguments.length; i++) s += arguments[i]; return s + a; }\n"
+        "  function argsEdge(i) { return (arguments[0] | 0) + (arguments[i] === undefined ? 10 : arguments[i]) + (arguments[-1] === undefined ? 1 : 0); }\n"
+        "  function argsGetterLen() { Object.defineProperty(arguments, 'length', { get: () => 77 }); return arguments.length; }\n"
+        "  let aAcc = 0;\n"
+        "  for (let r = 0; r < 150; r++) {\n"
+        "    aAcc += sumUnmapped(r & 7, 2, 3, 4);\n"
+        "    aAcc += sumStrict(1, 2, 3, r & 3);\n"
+        "    aAcc += sumMapped(r & 3, 5, 6, 7);\n"
+        "    aAcc += argsEdge(r & 1 ? 0 : 9);\n"
+        "  }\n"
+        "  aAcc += argsGetterLen(1, 2);\n"
+        "  Object.prototype[5] = 42;\n"
+        "  function argsProto5() { return arguments[5]; }\n"
+        "  let ap5 = 0;\n"
+        "  for (let r = 0; r < 80; r++) ap5 += argsProto5(1, 2);\n"
+        "  delete Object.prototype[5];\n"
+        "\n"
+        "  /* P1-5: Symbol istr_cache on {}, Object.create(Object.prototype), OP_get_array_el2, cold_tail, in */\n"
+        "  const sMiss = Symbol('miss');\n"
+        "  const sCall = Symbol('call');\n"
+        "  const oEmpty = {};\n"
+        "  const oCreate = Object.create(Object.prototype);\n"
+        "  const oWithFn = { [sCall]() { return 9; }, x: 1 };\n"
+        "  function symProbe(o, k) { return (o[k] === undefined ? 1 : 0) + (k in o ? 10 : 0); }\n"
+        "  function symCall(o, k) { return o[k](); }\n"
+        "  let sAcc = 0;\n"
+        "  for (let r = 0; r < 160; r++) {\n"
+        "    sAcc += symProbe(oEmpty, sMiss) + symProbe(oCreate, sMiss) + symProbe(oWithFn, sCall) + symCall(oWithFn, sCall);\n"
+        "  }\n"
+        "  Object.prototype[sMiss] = 55;\n"
+        "  const symProtoInvalidated = (symProbe(oEmpty, sMiss) === 10 && symProbe(oCreate, sMiss) === 10) ? 1 : 0;\n"
+        "  delete Object.prototype[sMiss];\n"
+        "\n"
+        "  /* P1-6: Latin-1 non_ascii=1 dual-table pshufb bm8 parity (0x00, 0x7F, 0x80, 0xFF, \\w+) */\n"
+        "  const rxLat = /([xyz\\u0080\\u00ff])\\1/;\n"
+        "  const rxWord = /^(\\w+)=(\\1)$/;\n"
+        "  const l1 = '\\u00a0'.repeat(48) + '\\u0080\\u0080' + '\\u00fe'.repeat(24);\n"
+        "  const l2 = '\\u00a0'.repeat(48) + '\\u00ff\\u00ff' + '\\u007f'.repeat(24);\n"
+        "  const l3 = '\\u007f'.repeat(40) + 'zz' + '\\u0081'.repeat(20);\n"
+        "  const l4 = 'a'.repeat(40) + '=' + 'a'.repeat(40);\n"
+        "  let rAcc = 0;\n"
+        "  for (let r = 0; r < 80; r++) {\n"
+        "    rAcc += rxLat.exec(l1).index + rxLat.exec(l2).index + rxLat.exec(l3).index + (rxWord.test(l4) ? 1 : 0);\n"
+        "  }\n"
+        "  return `${fAcc}:${holeVisits}:${aAcc}:${ap5}:${sAcc}:${symProtoInvalidated}:${rAcc}`;\n"
+        "})()";
+    JSValue rv = JS_Eval(ctx, src, strlen(src), "<u78>", JS_EVAL_TYPE_GLOBAL);
+    int bad = 0;
+    if (JS_IsException(rv)) {
+        JSValue exc = JS_GetException(ctx);
+        const char *es = JS_ToCString(ctx, exc);
+        fprintf(stderr, "U78 exception (interp=%d): %s\n", force_interp, es ? es : "?");
+        if (es)
+            JS_FreeCString(ctx, es);
+        JS_FreeValue(ctx, exc);
+        bad = 1;
+    } else {
+        const char *cs = JS_ToCString(ctx, rv);
+        if (!cs) {
+            bad = 1;
+        } else {
+            snprintf(out_buf, out_cap, "%s", cs);
+            JS_FreeCString(ctx, cs);
+        }
+    }
+    JS_FreeValue(ctx, rv);
+    JS_FreeContext(ctx);
+    JS_RunGC(rt);
+    JS_FreeRuntime(rt);
+    return bad;
+}
+
+static int test_u78_macos_x86_audit_b9fd2aa0_parity(void)
+{
+    char jit_out[256] = {0};
+    char ref_out[256] = {0};
+    CHECK(run_u78_on_runtime(0, jit_out, sizeof(jit_out)) == 0, "u78 JIT run");
+    CHECK(run_u78_on_runtime(1, ref_out, sizeof(ref_out)) == 0, "u78 Tier-0 reference run");
+    CHECK(strcmp(jit_out, ref_out) == 0, "u78 JIT vs Tier-0 exact parity");
+    /* P0-1: Concurrent multi-thread RegExp#test cache isolation */
+    U78MtArg args[4];
+    pthread_t ths[4];
+    memset(args, 0, sizeof(args));
+    for (int i = 0; i < 4; i++) {
+        args[i].tid = i;
+        CHECK(pthread_create(&ths[i], NULL, u78_mt_regexp_test_worker, &args[i]) == 0,
+              "u78 spawn mt regexp worker");
+    }
+    for (int i = 0; i < 4; i++) {
+        CHECK(pthread_join(ths[i], NULL) == 0, "u78 join mt regexp worker");
+        CHECK(args[i].ok == 1, "u78 mt regexp worker ok");
+    }
+    return 0;
+}
+
 int main(void)
 {
     if (test_u1_tier_up_and_call_ic() != 0)
@@ -7973,6 +8158,9 @@ int main(void)
     if (test_u77_audit_4cd2fb5f_regressions() != 0)
         return 1;
     printf("U77 PR#64 4cd2fb5f audit Bugs 1-8 & Align-4 regressions: PASS\n");
+    if (test_u78_macos_x86_audit_b9fd2aa0_parity() != 0)
+        return 1;
+    printf("U78 PR#64 b9fd2aa0 audit P0-1 & P1-1..P1-6 parity: PASS\n");
     printf("TJIT_UNIT_PASS\n");
     test_inlined_zero_slot_throw_catch_args();
     return 0;

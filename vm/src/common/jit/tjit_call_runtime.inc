@@ -76,7 +76,8 @@ static inline int tjit_direct_call_js_nt(JSContext *ctx, JSValueConst func_obj,
     } else if (unlikely(jc->tier2_countdown > 0) && --jc->tier2_countdown == 0) {
         jc = tjit_upgrade_to_tier2(cb->realm, cb, p->u.func.var_refs);
     }
-    if (unlikely(jc->disabled || !(jc->flags & TJIT_FLAG_FAST_CALL)))
+    if (unlikely(jc->disabled || !(jc->flags & TJIT_FLAG_FAST_CALL) ||
+                 ((jc->flags & TJIT_FLAG_NEEDS_FULL_STATE) && !(jc->flags & TJIT_FLAG_HAS_LOOP))))
         return -1;
     JSRuntime *rt = ctx->rt;
     const int needs_full = (jc->flags & TJIT_FLAG_NEEDS_FULL_STATE) != 0;
@@ -736,6 +737,11 @@ static int tjit_fast_array_hof_ex(JSContext *ctx, TJitState *caller_st, JSObject
                                   int void_hint, JSValue *pret)
 {
     int mg = fn->u.cfunc.magic;
+    if (fn->u.cfunc.c_function.generic_magic == TJIT_CFUNC_ARRAY_FIND) {
+        if ((unsigned)mg > 1u)
+            return -1;
+        mg += 5;
+    }
     if (unlikely(argc < 1 || (mg & 8) != 0 || JS_VALUE_GET_TAG(tval) != JS_TAG_OBJECT ||
                  JS_VALUE_GET_TAG(call_argv[0]) != JS_TAG_OBJECT))
         return -1;

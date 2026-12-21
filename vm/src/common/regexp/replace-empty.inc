@@ -92,9 +92,9 @@ QJS_FAST_TLS_VAR(js_regexp_empty_proto_cache_t, js_regexp_empty_cache, 192)
 #endif
 #endif
 
-static bool js_regexp_empty_intrinsic_guard(JSContext *ctx, JSValueConst receiver,
-                                            JSValueConst input, int *regexp_flags,
-                                            JSProperty **last_index)
+static inline bool js_regexp_empty_intrinsic_guard(JSContext *ctx, JSValueConst receiver,
+                                                   JSValueConst input, int *regexp_flags,
+                                                   JSProperty **last_index)
 {
     static const struct {
         char name[12];
@@ -704,6 +704,12 @@ static JSValue js_regexp_empty_global_match(JSContext *ctx, JSValueConst receive
 {
     int flags;
     JSProperty *last_index;
+    if (JS_VALUE_GET_TAG(receiver) != JS_TAG_OBJECT)
+        return JS_UNINITIALIZED;
+    JSObject *ro = JS_VALUE_GET_OBJ(receiver);
+    if (ro->class_id != JS_CLASS_REGEXP || !ro->u.regexp.bytecode ||
+        !(lre_get_flags(str8(ro->u.regexp.bytecode)) & LRE_FLAG_GLOBAL))
+        return JS_UNINITIALIZED;
     if (!js_regexp_empty_intrinsic_guard(ctx, receiver, input, &flags, &last_index))
         return JS_UNINITIALIZED;
     if (!(flags & LRE_FLAG_GLOBAL))

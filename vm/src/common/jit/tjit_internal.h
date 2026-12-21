@@ -480,6 +480,7 @@ JSValue JS_RegExpOwnedFlags(JSContext *, JSValueConst);
 static JSValue js_array_pop(JSContext *, JSValueConst, int, JSValueConst *, int);
 static JSValue js_array_every(JSContext *, JSValueConst, int, JSValueConst *, int);
 static JSValue js_array_reduce(JSContext *, JSValueConst, int, JSValueConst *, int);
+static JSValue js_array_find(JSContext *, JSValueConst, int, JSValueConst *, int);
 static JSValue js_array_sort(JSContext *, JSValueConst, int, JSValueConst *);
 static JSValue js_regexp_Symbol_match(JSContext *, JSValueConst, int, JSValueConst *);
 static JSValue js_regexp_Symbol_matchAll(JSContext *, JSValueConst, int, JSValueConst *);
@@ -489,6 +490,7 @@ static JSValue js_async_generator_next(JSContext *, JSValueConst, int, JSValueCo
 #define TJIT_CFUNC_ARRAY_POP js_array_pop
 #define TJIT_CFUNC_ARRAY_EVERY js_array_every
 #define TJIT_CFUNC_ARRAY_REDUCE js_array_reduce
+#define TJIT_CFUNC_ARRAY_FIND js_array_find
 #define TJIT_CFUNC_LOCALE_COMPARE JS_FrameLocaleCompare
 #define TJIT_CFUNC_REGEXP_MATCH js_regexp_Symbol_match
 #define TJIT_CFUNC_REGEXP_MATCHALL js_regexp_Symbol_matchAll
@@ -511,10 +513,12 @@ TJIT_HIDDEN JSValue JS_LinuxRegExpReplaceDispatch(JSContext *, JSValueConst, int
 TJIT_HIDDEN JSValue JS_LinuxRegExpSplitDispatch(JSContext *, JSValueConst, int, JSValueConst *);
 TJIT_HIDDEN JSValue JS_RegExpOwnedFlags(JSContext *, JSValueConst);
 static JSValue JS_GeneratorCapabilityNext(JSContext *, JSValueConst, int, JSValueConst *, int);
+static JSValue js_array_find(JSContext *, JSValueConst, int, JSValueConst *, int);
 
 #define TJIT_CFUNC_ARRAY_POP JS_FrameDenseArrayPop
 #define TJIT_CFUNC_ARRAY_EVERY JS_FrameCallbackWriteArrayEvery
 #define TJIT_CFUNC_ARRAY_REDUCE JS_FrameCallbackWriteArrayReduce
+#define TJIT_CFUNC_ARRAY_FIND js_array_find
 #define TJIT_CFUNC_LOCALE_COMPARE JS_FrameLocaleCompare
 #define TJIT_CFUNC_REGEXP_MATCH JS_RegExpOwnedMatch
 #define TJIT_CFUNC_REGEXP_MATCHALL JS_RegExpOwnedMatchAll

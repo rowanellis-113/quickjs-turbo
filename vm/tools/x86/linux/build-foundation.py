@@ -558,6 +558,13 @@ JSValue JS_LinuxCallPublicFallback(JSContext *ctx, JSValueConst func_obj, JSValu
                 "    goto slow_step_done;\n"
                 "execute_opcode:\n"
             )
+            slow_callee_old = (
+                "              FRAME_SUPPORTED(JS_VALUE_GET_OBJ(callee)->u.func.function_bytecode)))) {"
+            )
+            slow_callee_new = (
+                "              FRAME_SUPPORTED(JS_VALUE_GET_OBJ(callee)->u.func.function_bytecode) &&\n"
+                "              !(unlikely(rt->tjit_rt != NULL) && tjit_linux_bump_and_should_tier_up(JS_VALUE_GET_OBJ(callee)->u.func.function_bytecode))))) {"
+            )
             for slow_fn in ("quickjs-interpreter-slow.h", "quickjs-linux-construct.h"):
                 sp_path = output / slow_fn
                 if sp_path.is_file():
@@ -567,6 +574,8 @@ JSValue JS_LinuxCallPublicFallback(JSContext *ctx, JSValueConst func_obj, JSValu
                     stxt = stxt.replace(
                         "incoming_copy, opcode, i,", "incoming_copy, opcode = -1, i,"
                     )
+                    if slow_callee_old in stxt:
+                        stxt = stxt.replace(slow_callee_old, slow_callee_new, 1)
                     sp_path.write_text(stxt.replace(osr_disp_old, osr_disp_new, 1))
             slow_h_sha = sha(output / "quickjs-interpreter-slow.h")
             cons_h_sha = (

@@ -2978,6 +2978,17 @@ static inline int tjit_fast_regexp_replace_fn8(JSContext *c, TJitState *st, JSSt
     (void)p;
     return -1;
 }
+static inline int tjit_fast_regexp_replace_miss16(JSContext *c, JSString *s, JSValueConst x, int a,
+                                                  int k, JSValue *p)
+{
+    (void)c;
+    (void)s;
+    (void)x;
+    (void)a;
+    (void)k;
+    (void)p;
+    return -1;
+}
 static inline int tjit_fast_regexp_split_0cap8(JSContext *c, JSString *s, JSValueConst x,
                                                uint32_t l, JSValue *p)
 {

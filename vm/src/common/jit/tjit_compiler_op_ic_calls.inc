@@ -1591,9 +1591,27 @@ static inline void tc_emit_ic_call_and_misc_opcode(TJitCompileCtx *cu, uint32_t 
                 x_mov_rm(c, X_R8, breg, bdisp);
             }
             int32_t gl_try_ta = ta_len_armed ? tb_new_label(c) : gl_miss;
+            int32_t gl_arr_ok = tb_new_label(c);
             x_movzx16_rm(c, X_R9, X_R8, offsetof(JSObject, class_id));
             x_cmp32_ri(c, X_R9, JS_CLASS_ARRAY);
+            x_jcc(c, X_CC_E, gl_arr_ok);
+            x_cmp32_ri(c, X_R9, JS_CLASS_ARGUMENTS);
             x_jcc(c, X_CC_NE, gl_try_ta);
+            {
+                const int32_t gl_ht_p1 = (int32_t)(offsetof(JSShape, hash_table) >> 2) + 1;
+                x_mov_rm(c, X_R10, X_R8, offsetof(JSObject, shape));
+                x_cmp32_mi(c, X_R10, offsetof(JSShape, prop_count), 1);
+                x_jcc(c, X_CC_B, gl_miss);
+                x_mov32_rm(c, X_RCX, X_R10, offsetof(JSShape, prop_hash_mask));
+                x_add64_ri(c, X_RCX, gl_ht_p1);
+                x_shl64_ri(c, X_RCX, 2);
+                x_add64_rr(c, X_RCX, X_R10);
+                x_cmp32_mi(c, X_RCX, 4, JS_ATOM_length);
+                x_jcc(c, X_CC_NE, gl_miss);
+                x_test32_mi(c, X_RCX, 0, (int32_t)((uint32_t)JS_PROP_TMASK << 26));
+                x_jcc(c, X_CC_NE, gl_miss);
+            }
+            tb_bind(c, gl_arr_ok);
             x_test8_mi(c, X_R8, (int32_t)fa_off, fa_mask);
             x_jcc(c, X_CC_E, gl_miss);
             x_mov_rm(c, X_R9, X_R8, offsetof(JSObject, prop));
@@ -1648,14 +1666,18 @@ static inline void tc_emit_ic_call_and_misc_opcode(TJitCompileCtx *cu, uint32_t 
 
             tb_bind(c, gl_str);
             if (is_vreg) {
-                x_cmp32_ri(c, X_RDX, JS_TAG_STRING);
-                x_jcc(c, X_CC_NE, gl_miss);
+                x_mov32_rr(c, X_RCX, X_RDX);
+                x_add32_ri(c, X_RCX, 7); /* JS_TAG_STRING(-7) / JS_TAG_STRING_ROPE(-6) */
+                x_cmp32_ri(c, X_RCX, 1);
+                x_jcc(c, X_CC_A, gl_miss);
                 x_mov_rr(c, X_R8, X_RAX);
                 x_cmp32_mi(c, X_R8, TJIT_RC_OFF, 1);
                 x_jcc(c, X_CC_LE, gl_miss);
             } else {
-                x_cmp32_mi(c, breg, bdisp + 8, JS_TAG_STRING);
-                x_jcc(c, X_CC_NE, gl_miss);
+                x_mov32_rm(c, X_RCX, breg, bdisp + 8);
+                x_add32_ri(c, X_RCX, 7); /* JS_TAG_STRING(-7) / JS_TAG_STRING_ROPE(-6) */
+                x_cmp32_ri(c, X_RCX, 1);
+                x_jcc(c, X_CC_A, gl_miss);
                 x_mov_rm(c, X_R8, breg, bdisp);
             }
             x_mov32_rm(c, X_RAX, X_R8, 0);

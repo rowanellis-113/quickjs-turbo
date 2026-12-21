@@ -3093,7 +3093,8 @@ tjit_cf_reentrant_hof(TJitState *st, JSValue *call_argv, int argc, int is_method
 
     if (cp == JS_CFUNC_generic_magic) {
         if (fn->u.cfunc.c_function.generic_magic == TJIT_CFUNC_ARRAY_EVERY ||
-            fn->u.cfunc.c_function.generic_magic == TJIT_CFUNC_ARRAY_REDUCE) {
+            fn->u.cfunc.c_function.generic_magic == TJIT_CFUNC_ARRAY_REDUCE ||
+            fn->u.cfunc.c_function.generic_magic == TJIT_CFUNC_ARRAY_FIND) {
             int is_red = (fn->u.cfunc.c_function.generic_magic == TJIT_CFUNC_ARRAY_REDUCE);
             int hrc = tjit_fast_array_hof_ex(ctx, st, fn, tval, argc, call_argv, is_red,
                                              !is_red && tjit_caller_is_void_hof(st), &res);
@@ -3488,6 +3489,7 @@ static __maybe_unused void tjit_populate_dcs_cfunc_tab(
     /* Reentrant HOF / Sort / Iterator-Next Family (materialized upfront in ASM) */
     REG_REE(TJIT_CFUNC_ARRAY_EVERY, tjit_cf_reentrant_hof);
     REG_REE(TJIT_CFUNC_ARRAY_REDUCE, tjit_cf_reentrant_hof);
+    REG_REE(TJIT_CFUNC_ARRAY_FIND, tjit_cf_reentrant_hof);
     REG_REE(TJIT_CFUNC_ARRAY_SORT, tjit_cf_reentrant_hof);
     REG_REE(js_generator_next, tjit_cf_reentrant_hof);
     REG_REE(js_regexp_string_iterator_next, tjit_cf_reentrant_hof);
@@ -3728,7 +3730,8 @@ tjit_try_fast_cfunc_shared(JSContext *ctx, TJitState *st, JSObject *fn, JSValueC
         } else if (gm == js_map_get || gm == js_map_has || gm == js_map_delete ||
                    gm == js_map_set || gm == js_create_map_iterator) {
             rc = tjit_fast_cf_map_set_ops(ctx, st, fn, tval, argc, call_argv, pret);
-        } else if (gm == TJIT_CFUNC_ARRAY_EVERY || gm == TJIT_CFUNC_ARRAY_REDUCE) {
+        } else if (gm == TJIT_CFUNC_ARRAY_EVERY || gm == TJIT_CFUNC_ARRAY_REDUCE ||
+                   gm == TJIT_CFUNC_ARRAY_FIND) {
             int is_red = (gm == TJIT_CFUNC_ARRAY_REDUCE);
             int hrc = tjit_fast_array_hof_ex(ctx, st, fn, tval, argc, call_argv, is_red,
                                              !is_red && tjit_caller_is_void_hof(st), pret);
