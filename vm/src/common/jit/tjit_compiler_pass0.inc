@@ -139,10 +139,9 @@ static int tc_pass0_scan_and_prescan_inlines(TJitCompileCtx *cu)
         int sz = tc_opcode_size(op);
         if (sz <= 0 || pos + (uint32_t)sz > bc_len)
             return 0;
-        if (cu->is_coro &&
-            ((op == OP_initial_yield || op == OP_yield || op == OP_await || op == OP_yield_star ||
-              op == OP_async_yield_star) ||
-             op == OP_catch)) {
+        if (cu->is_coro && ((op == OP_initial_yield || op == OP_yield || op == OP_await ||
+                             op == OP_yield_star || op == OP_async_yield_star) ||
+                            op == OP_catch)) {
             uint32_t rpos = (op == OP_catch)
                                 ? (uint32_t)((int32_t)pos + 1 + (int32_t)get_u32(bc + pos + 1))
                                 : (pos + (uint32_t)sz);

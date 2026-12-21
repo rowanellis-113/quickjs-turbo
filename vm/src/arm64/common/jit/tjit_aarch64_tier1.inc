@@ -954,10 +954,9 @@ static int a64_pass0_scan(A64CompileCtx *cu)
         if (cu->force_no_spec && cu->pc_labels[pos] < 0)
             cu->pc_labels[pos] = tb_new_label(c);
 
-        if (cu->is_coro &&
-            ((op == OP_initial_yield || op == OP_yield || op == OP_await || op == OP_yield_star ||
-              op == OP_async_yield_star) ||
-             op == OP_catch)) {
+        if (cu->is_coro && ((op == OP_initial_yield || op == OP_yield || op == OP_await ||
+                             op == OP_yield_star || op == OP_async_yield_star) ||
+                            op == OP_catch)) {
             uint32_t rpos = (op == OP_catch)
                                 ? (uint32_t)((int32_t)pos + 1 + (int32_t)get_u32(bc + pos + 1))
                                 : (pos + (uint32_t)sz);

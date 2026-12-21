@@ -46,10 +46,9 @@ static inline int tjit_should_compile_hot(const TJitRuntime *jrt, const JSFuncti
 }
 
 /* Direct JIT-to-JIT fast call: bypasses JS_CallInternal completely for hot simple JS functions */
-static inline int
-tjit_direct_call_js_nt(JSContext *ctx, JSValueConst func_obj, JSValueConst this_val,
-                       JSValueConst new_target, int argc, JSValue *call_argv, JSValue *pret,
-                       int is_ctor)
+static inline int tjit_direct_call_js_nt(JSContext *ctx, JSValueConst func_obj,
+                                         JSValueConst this_val, JSValueConst new_target, int argc,
+                                         JSValue *call_argv, JSValue *pret, int is_ctor)
 {
     if (unlikely(JS_VALUE_GET_TAG(func_obj) != JS_TAG_OBJECT))
         return -1;
@@ -85,8 +84,9 @@ tjit_direct_call_js_nt(JSContext *ctx, JSValueConst func_obj, JSValueConst this_
     int ss = cb->stack_size < 20 ? 20 : cb->stack_size;
     int ac = cb->arg_count;
     int vrc = ((jc->flags & TJIT_FLAG_HAS_FCLOSURE) || needs_full) ? cb->var_ref_count : 0;
-    int need_arg_copy = (argc < ac) || (ac > 0 && (!(jc->flags & TJIT_FLAG_NO_PUT_ARG) ||
-                                                   (needs_full && !cb->is_strict_mode)));
+    int need_arg_copy =
+        (argc < ac) ||
+        (ac > 0 && (!(jc->flags & TJIT_FLAG_NO_PUT_ARG) || (needs_full && !cb->is_strict_mode)));
     int alloc_ac = need_arg_copy ? (argc > ac ? argc : ac) : 0;
     size_t fbytes =
         (size_t)(vc + ss + alloc_ac) * sizeof(JSValue) + (size_t)vrc * sizeof(JSVarRef *);
@@ -1097,8 +1097,8 @@ static int tjit_fast_array_hof_ex(JSContext *ctx, TJitState *caller_st, JSObject
                 if (likely((arr->fast_array && (uint32_t)k1 < arr->u.array.count) ||
                            is_frozen_dense)) {
                     ev = is_frozen_dense ? arr->prop[1 + k1].u.value : arr->u.array.u.values[k1];
-                    if (borrow_el_r || (is_frozen_dense && omit_arr_r &&
-                                        (jc->flags & TJIT_FLAG_BORROW_ARGS) != 0))
+                    if (borrow_el_r ||
+                        (is_frozen_dense && omit_arr_r && (jc->flags & TJIT_FLAG_BORROW_ARGS) != 0))
                         ev_owned = 0;
                     else
                         ev = JS_DupValue(ctx, ev);
@@ -1376,8 +1376,7 @@ static int tjit_fast_array_hof_ex(JSContext *ctx, TJitState *caller_st, JSObject
             JSValue ev = JS_UNDEFINED;
             int present = 0;
             int ev_owned = 1;
-            if (likely((arr->fast_array && (uint32_t)k < arr->u.array.count) ||
-                       is_frozen_dense)) {
+            if (likely((arr->fast_array && (uint32_t)k < arr->u.array.count) || is_frozen_dense)) {
                 ev = is_frozen_dense ? arr->prop[1 + k].u.value : arr->u.array.u.values[k];
                 if (borrow_el_h || (keep_ev && (jc->flags & TJIT_FLAG_BORROW_ARGS) != 0))
                     ev_owned = (borrow_el_h ? 0 : 1), ev = ev_owned ? JS_DupValue(ctx, ev) : ev;
@@ -1529,8 +1528,7 @@ static int tjit_fast_array_hof_ex(JSContext *ctx, TJitState *caller_st, JSObject
             }
             JSValue ev = JS_UNDEFINED;
             int present = 0;
-            if (likely((arr->fast_array && (uint32_t)k < arr->u.array.count) ||
-                       is_frozen_dense)) {
+            if (likely((arr->fast_array && (uint32_t)k < arr->u.array.count) || is_frozen_dense)) {
                 ev = JS_DupValue(ctx, is_frozen_dense ? arr->prop[1 + k].u.value
                                                       : arr->u.array.u.values[k]);
                 present = 1;
@@ -2025,12 +2023,11 @@ static inline int tjit_direct_call_cfunc(JSContext *ctx, JSValueConst func_obj,
         p->u.cfunc.c_function.generic_magic == js_function_apply && p->u.cfunc.magic == 0 &&
         cctx == ctx && JS_VALUE_GET_TAG(this_val) == JS_TAG_OBJECT) {
         JSObject *tfo = JS_VALUE_GET_OBJ(this_val);
-        if (likely(!tfo->is_exotic &&
-                   (tfo->class_id == JS_CLASS_BYTECODE_FUNCTION ||
-                    tfo->class_id == JS_CLASS_GENERATOR_FUNCTION ||
-                    tfo->class_id == JS_CLASS_ASYNC_FUNCTION ||
-                    tfo->class_id == JS_CLASS_ASYNC_GENERATOR_FUNCTION ||
-                    tfo->class_id == JS_CLASS_C_FUNCTION))) {
+        if (likely(!tfo->is_exotic && (tfo->class_id == JS_CLASS_BYTECODE_FUNCTION ||
+                                       tfo->class_id == JS_CLASS_GENERATOR_FUNCTION ||
+                                       tfo->class_id == JS_CLASS_ASYNC_FUNCTION ||
+                                       tfo->class_id == JS_CLASS_ASYNC_GENERATOR_FUNCTION ||
+                                       tfo->class_id == JS_CLASS_C_FUNCTION))) {
             JSValue new_this = (argc >= 1) ? call_argv[0] : JS_UNDEFINED;
             JSValue tmp_argv[16];
             uint32_t cnt = 0;
@@ -2053,8 +2050,7 @@ static inline int tjit_direct_call_cfunc(JSContext *ctx, JSValueConst func_obj,
                         JSVarRef **vrs = arr->u.array.u.var_refs;
                         args_ok = 1;
                         for (uint32_t i = 0; i < cnt; i++) {
-                            if (unlikely(!vrs || !vrs[i] ||
-                                         JS_IsUninitialized(*vrs[i]->pvalue))) {
+                            if (unlikely(!vrs || !vrs[i] || JS_IsUninitialized(*vrs[i]->pvalue))) {
                                 for (uint32_t j = 0; j < i; j++)
                                     JS_FreeValue(ctx, tmp_argv[j]);
                                 cnt = 0;
@@ -2087,8 +2083,8 @@ static inline int tjit_direct_call_cfunc(JSContext *ctx, JSValueConst func_obj,
                                                          tmp_argv, 0, pret);
                 } else if (tfo->class_id == JS_CLASS_ASYNC_FUNCTION ||
                            tfo->class_id == JS_CLASS_ASYNC_GENERATOR_FUNCTION) {
-                    drc = tjit_direct_call_coro_fn(ctx, this_val, new_this, (int)cnt, tmp_argv,
-                                                   pret);
+                    drc =
+                        tjit_direct_call_coro_fn(ctx, this_val, new_this, (int)cnt, tmp_argv, pret);
                 } else if (tfo->class_id == JS_CLASS_C_FUNCTION && tfo->u.cfunc.realm == ctx &&
                            !(tfo->u.cfunc.cproto == JS_CFUNC_generic_magic &&
                              tfo->u.cfunc.c_function.generic_magic == js_function_apply)) {

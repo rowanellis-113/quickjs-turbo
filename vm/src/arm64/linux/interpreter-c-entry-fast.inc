@@ -893,19 +893,27 @@ static ARM_C_COLD bool js_arm_zero_sf_extra(JSFrameRegisterState *state, JSConte
                 JS_VALUE_GET_TAG(argv[0]) == JS_TAG_STRING && !rt->interrupt_handler &&
                 ctx->interrupt_counter > 2 && arm_host_stack_ok(state, rt, 4096)) {
                 JSObject *ro = JS_VALUE_GET_OBJ(argv[-2]);
-                if (likely(ro->class_id == JS_CLASS_REGEXP && !ro->is_exotic)) {
-                    frame->sf.cur_sp = state->sp;
-                    js_frame_begin_c(state);
-                    JSValue res = js_regexp_test(ctx, argv[-2], argc, (JSValueConst *)argv);
-                    if (!FRAME_CHECKPOINT(frame))
-                        frame->sf.cur_sp = NULL;
-                    js_frame_finish_c(state);
-                    --ctx->interrupt_counter;
-                    state->exception_pending = JS_IsException(res);
-                    if (unlikely(state->exception_pending))
-                        state->result = res;
-                    *out_res = res;
-                    return true;
+                if (likely(ro->class_id == JS_CLASS_REGEXP && !ro->is_exotic &&
+                           ro->shape->prop_count >= 1)) {
+                    JSShapeProperty *prs = get_shape_prop(ro->shape);
+                    if (likely(prs[0].atom == JS_ATOM_lastIndex &&
+                               (prs[0].flags & (JS_PROP_TMASK | JS_PROP_WRITABLE)) ==
+                                   JS_PROP_WRITABLE &&
+                               JS_VALUE_GET_TAG(ro->prop[0].u.value) == JS_TAG_INT &&
+                               js_regexp_test_has_intrinsic_exec(ctx, ro))) {
+                        frame->sf.cur_sp = state->sp;
+                        js_frame_begin_c(state);
+                        JSValue res = js_regexp_test(ctx, argv[-2], argc, (JSValueConst *)argv);
+                        if (!FRAME_CHECKPOINT(frame))
+                            frame->sf.cur_sp = NULL;
+                        js_frame_finish_c(state);
+                        --ctx->interrupt_counter;
+                        state->exception_pending = JS_IsException(res);
+                        if (unlikely(state->exception_pending))
+                            state->result = res;
+                        *out_res = res;
+                        return true;
+                    }
                 }
             }
         }

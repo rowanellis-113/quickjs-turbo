@@ -27,9 +27,16 @@
 #include <inttypes.h>
 #include <string.h>
 #include <assert.h>
-#if defined(__aarch64__) || defined(__ARM_NEON)
+#if defined(__aarch64__) || defined(_M_ARM64)
 #include <arm_neon.h>
 #define LRE_HAVE_NEON 1
+#define LRE_HAVE_SIMD 1
+#elif defined(__wasm_simd128__)
+#include <wasm_simd128.h>
+#define LRE_HAVE_WASM_SIMD128 1
+#define LRE_HAVE_SIMD 1
+#elif defined(QJS_LRE_SIMD_HEADER)
+#include QJS_LRE_SIMD_HEADER
 #endif
 #if !defined(__TINYC__) && !defined(__EMSCRIPTEN__) && !defined(__wasi__) &&                       \
     !__STDC_NO_ATOMICS__ && !defined(__DJGPP)
@@ -3494,8 +3501,8 @@ static inline void lre_neon_build_bm_tables(const uint64_t bm[4], uint8x16_t *ou
 }
 
 static inline const uint8_t *lre_neon_find_bm8(const uint8_t *p, const uint8_t *end,
-                                               uint8x16_t lo_tbl, uint8x16_t hi_tbl,
-                                               int non_ascii, const uint64_t bm[4])
+                                               uint8x16_t lo_tbl, uint8x16_t hi_tbl, int non_ascii,
+                                               const uint64_t bm[4])
 {
     const uint8x16_t mask_0f = vdupq_n_u8(0x0fu);
     const uint8x16_t msb_80 = vdupq_n_u8(0x80u);
@@ -3507,6 +3514,50 @@ static inline const uint8_t *lre_neon_find_bm8(const uint8_t *p, const uint8_t *
         if (non_ascii)
             hit = vorrq_u8(hit, vcgeq_u8(v, msb_80));
         if (vmaxvq_u8(hit) != 0) {
+            for (unsigned i = 0; i < 16u; i++) {
+                uint8_t ch = p[i];
+                if ((bm[ch >> 6] >> (ch & 63)) & 1ULL)
+                    return p + i;
+            }
+        }
+        p += 16;
+    }
+    while (p < end) {
+        uint8_t ch = *p;
+        if ((bm[ch >> 6] >> (ch & 63)) & 1ULL)
+            return p;
+        p++;
+    }
+    return NULL;
+}
+#elif defined(LRE_HAVE_WASM_SIMD128)
+static inline void lre_wasm_build_bm_tables(const uint64_t bm[4], v128_t *out_lo, v128_t *out_hi,
+                                            int *out_non_ascii)
+{
+    uint8_t lo[16] = {0};
+    for (unsigned b = 0; b < 128u; b++) {
+        if ((bm[b >> 6] >> (b & 63)) & 1ULL)
+            lo[b & 15u] |= (uint8_t)(1u << (b >> 4));
+    }
+    static const uint8_t hi_bits[16] = {1, 2, 4, 8, 16, 32, 64, 128, 0, 0, 0, 0, 0, 0, 0, 0};
+    *out_lo = wasm_v128_load(lo);
+    *out_hi = wasm_v128_load(hi_bits);
+    *out_non_ascii = ((bm[2] | bm[3]) != 0);
+}
+
+static inline const uint8_t *lre_wasm_find_bm8(const uint8_t *p, const uint8_t *end, v128_t lo_tbl,
+                                               v128_t hi_tbl, int non_ascii, const uint64_t bm[4])
+{
+    const v128_t mask_0f = wasm_i8x16_splat(0x0f);
+    const v128_t msb_80 = wasm_i8x16_splat((int8_t)0x80u);
+    while (p + 16 <= end) {
+        v128_t v = wasm_v128_load(p);
+        v128_t row = wasm_i8x16_swizzle(lo_tbl, wasm_v128_and(v, mask_0f));
+        v128_t bit = wasm_i8x16_swizzle(hi_tbl, wasm_u8x16_shr(v, 4));
+        v128_t hit = wasm_v128_and(row, bit);
+        if (non_ascii)
+            hit = wasm_v128_or(hit, wasm_u8x16_ge(v, msb_80));
+        if (wasm_v128_any_true(hit)) {
             for (unsigned i = 0; i < 16u; i++) {
                 uint8_t ch = p[i];
                 if ((bm[ch >> 6] >> (ch & 63)) & 1ULL)
@@ -3553,6 +3604,9 @@ static no_inline const uint8_t *lre_scan_atom_run8(REExecContext *s, const uint8
 #ifdef LRE_HAVE_NEON
         const uint8x16_t v_nl = vdupq_n_u8('\n');
         const uint8x16_t v_cr = vdupq_n_u8('\r');
+#elif defined(LRE_HAVE_WASM_SIMD128)
+        const v128_t v_nl = wasm_i8x16_splat('\n');
+        const v128_t v_cr = wasm_i8x16_splat('\r');
 #endif
         while (cptr < cbuf_end) {
             const uint8_t *seg_end = cbuf_end;
@@ -3567,6 +3621,16 @@ static no_inline const uint8_t *lre_scan_atom_run8(REExecContext *s, const uint8
                     break;
                 cptr += 16;
             }
+#elif defined(LRE_HAVE_WASM_SIMD128)
+            while (cptr + 16 <= seg_end) {
+                v128_t v = wasm_v128_load(cptr);
+                v128_t stop = wasm_v128_or(wasm_i8x16_eq(v, v_nl), wasm_i8x16_eq(v, v_cr));
+                if (wasm_v128_any_true(stop))
+                    break;
+                cptr += 16;
+            }
+#elif defined(LRE_HAVE_X86_SIMD)
+            cptr = lre_x86_scan_dot8(cptr, seg_end);
 #endif
             while (cptr < seg_end && *cptr != '\n' && *cptr != '\r')
                 cptr++;
@@ -3597,6 +3661,16 @@ static no_inline const uint8_t *lre_scan_atom_run8(REExecContext *s, const uint8
         bool neon_r2 = (n == 2 && lo0 <= 255u && hi0 <= 255u && lo1 <= 255u && hi1 <= 255u);
         uint8x16_t vlo0 = vdupq_n_u8((uint8_t)lo0), vhi0 = vdupq_n_u8((uint8_t)hi0);
         uint8x16_t vlo1 = vdupq_n_u8((uint8_t)lo1), vhi1 = vdupq_n_u8((uint8_t)hi1);
+#elif defined(LRE_HAVE_WASM_SIMD128)
+        bool simd_r1 = (n == 1 && lo0 <= 255u && hi0 <= 255u);
+        bool simd_r2 = (n == 2 && lo0 <= 255u && hi0 <= 255u && lo1 <= 255u && hi1 <= 255u);
+        v128_t vlo0 = wasm_i8x16_splat((int8_t)(uint8_t)lo0);
+        v128_t vhi0 = wasm_i8x16_splat((int8_t)(uint8_t)hi0);
+        v128_t vlo1 = wasm_i8x16_splat((int8_t)(uint8_t)lo1);
+        v128_t vhi1 = wasm_i8x16_splat((int8_t)(uint8_t)hi1);
+#elif defined(LRE_HAVE_X86_SIMD)
+        bool simd_r1 = (n == 1 && lo0 <= 255u && hi0 <= 255u);
+        bool simd_r2 = (n == 2 && lo0 <= 255u && hi0 <= 255u && lo1 <= 255u && hi1 <= 255u);
 #endif
         while (cptr < cbuf_end) {
             const uint8_t *seg_end = cbuf_end;
@@ -3622,6 +3696,31 @@ static no_inline const uint8_t *lre_scan_atom_run8(REExecContext *s, const uint8
                     cptr += 16;
                 }
             }
+#elif defined(LRE_HAVE_WASM_SIMD128)
+            if (simd_r1) {
+                while (cptr + 16 <= seg_end) {
+                    v128_t v = wasm_v128_load(cptr);
+                    v128_t ok = wasm_v128_and(wasm_u8x16_ge(v, vlo0), wasm_u8x16_le(v, vhi0));
+                    if (!wasm_i8x16_all_true(ok))
+                        break;
+                    cptr += 16;
+                }
+            } else if (simd_r2) {
+                while (cptr + 16 <= seg_end) {
+                    v128_t v = wasm_v128_load(cptr);
+                    v128_t ok0 = wasm_v128_and(wasm_u8x16_ge(v, vlo0), wasm_u8x16_le(v, vhi0));
+                    v128_t ok1 = wasm_v128_and(wasm_u8x16_ge(v, vlo1), wasm_u8x16_le(v, vhi1));
+                    if (!wasm_i8x16_all_true(wasm_v128_or(ok0, ok1)))
+                        break;
+                    cptr += 16;
+                }
+            }
+#elif defined(LRE_HAVE_X86_SIMD)
+            if (simd_r1)
+                cptr = lre_x86_scan_range1_8(cptr, seg_end, (uint8_t)lo0, (uint8_t)hi0);
+            else if (simd_r2)
+                cptr = lre_x86_scan_range2_8(cptr, seg_end, (uint8_t)lo0, (uint8_t)hi0,
+                                             (uint8_t)lo1, (uint8_t)hi1);
 #endif
             while (cptr < seg_end) {
                 uint32_t ch = *cptr;
@@ -3648,6 +3747,19 @@ static no_inline const uint8_t *lre_scan_atom_run8(REExecContext *s, const uint8
     uint8x16_t inv_lo, inv_hi;
     int inv_non_ascii = 0;
     lre_neon_build_bm_tables(inv_bm, &inv_lo, &inv_hi, &inv_non_ascii);
+#elif defined(LRE_HAVE_WASM_SIMD128)
+    uint64_t inv_bm[4] = {~bm[0], ~bm[1], ~bm[2], ~bm[3]};
+    v128_t inv_lo, inv_hi;
+    int inv_non_ascii = 0;
+    lre_wasm_build_bm_tables(inv_bm, &inv_lo, &inv_hi, &inv_non_ascii);
+#elif defined(LRE_HAVE_X86_SIMD)
+    uint64_t inv_bm[4] = {~bm[0], ~bm[1], ~bm[2], ~bm[3]};
+    uint8_t inv_lo[16] = {0};
+    for (unsigned b = 0; b < 128u; b++) {
+        if ((inv_bm[b >> 6] >> (b & 63)) & 1ULL)
+            inv_lo[b & 15u] |= (uint8_t)(1u << (b >> 4));
+    }
+    int inv_non_ascii = ((inv_bm[2] | inv_bm[3]) != 0);
 #endif
     while (cptr < cbuf_end) {
         const uint8_t *seg_end = cbuf_end;
@@ -3655,7 +3767,23 @@ static no_inline const uint8_t *lre_scan_atom_run8(REExecContext *s, const uint8
         if ((size_t)(seg_end - cptr) > (size_t)s->interrupt_counter)
             seg_end = cptr + s->interrupt_counter;
 #ifdef LRE_HAVE_NEON
-        const uint8_t *stop = lre_neon_find_bm8(cptr, seg_end, inv_lo, inv_hi, inv_non_ascii, inv_bm);
+        const uint8_t *stop =
+            lre_neon_find_bm8(cptr, seg_end, inv_lo, inv_hi, inv_non_ascii, inv_bm);
+        if (stop) {
+            s->interrupt_counter -= (int)(stop - start_p);
+            return stop;
+        }
+        cptr = seg_end;
+#elif defined(LRE_HAVE_WASM_SIMD128)
+        const uint8_t *stop =
+            lre_wasm_find_bm8(cptr, seg_end, inv_lo, inv_hi, inv_non_ascii, inv_bm);
+        if (stop) {
+            s->interrupt_counter -= (int)(stop - start_p);
+            return stop;
+        }
+        cptr = seg_end;
+#elif defined(LRE_HAVE_X86_SIMD)
+        const uint8_t *stop = lre_x86_find_bm8(cptr, seg_end, inv_lo, inv_non_ascii, inv_bm);
         if (stop) {
             s->interrupt_counter -= (int)(stop - start_p);
             return stop;
@@ -4054,9 +4182,8 @@ static int lre_exec_registers(uint8_t **capture, const uint8_t *bc_buf, const ui
                     if ((size_t)(seg_end - cptr) > (size_t)s->interrupt_counter)
                         seg_end = cptr + s->interrupt_counter;
 #ifdef LRE_HAVE_NEON
-                    const uint8_t *hit = lre_neon_find_bm8(cptr, seg_end, filter_lo_tbl,
-                                                           filter_hi_tbl, filter_non_ascii,
-                                                           filter_bm);
+                    const uint8_t *hit = lre_neon_find_bm8(
+                        cptr, seg_end, filter_lo_tbl, filter_hi_tbl, filter_non_ascii, filter_bm);
                     if (hit) {
                         s->interrupt_counter -= (int)(hit - start_p);
                         cptr = hit;

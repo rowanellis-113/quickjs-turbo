@@ -402,9 +402,9 @@ tjit_linux_try_call_direct(JSContext *ctx, JSValueConst func_obj, JSValueConst t
     int ss = cb->stack_size < 20 ? 20 : cb->stack_size;
     int ac = cb->arg_count;
     int vrc = ((jc->flags & TJIT_FLAG_HAS_FCLOSURE) || needs_full) ? cb->var_ref_count : 0;
-    int need_arg_copy =
-        (argc < ac) || ((flags & JS_CALL_FLAG_COPY_ARGV) && !(jc->flags & TJIT_FLAG_NO_PUT_ARG)) ||
-        (needs_full && !cb->is_strict_mode && ac > 0);
+    int need_arg_copy = (argc < ac) ||
+                        ((flags & JS_CALL_FLAG_COPY_ARGV) && !(jc->flags & TJIT_FLAG_NO_PUT_ARG)) ||
+                        (needs_full && !cb->is_strict_mode && ac > 0);
     int alloc_ac = need_arg_copy ? (argc > ac ? argc : ac) : 0;
     size_t fbytes =
         (size_t)(vc + ss + alloc_ac) * sizeof(JSValue) + (size_t)vrc * sizeof(JSVarRef *);

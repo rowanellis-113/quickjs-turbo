@@ -139,19 +139,13 @@ def render_tls_source():
             )
         else:
             decl = f"    {align_prefix}{ctype} {name}[{count}];"
-        fields.append(
-            f"{decl:<56s}/* {TLS_SIZES[name]} B @ {TLS_OFFSETS[name]} (align {align}) */"
-        )
-        checks.append(
-            f"offsetof(QJSAndroidArm64FastVMTLS, {name}) == QJS_ANDROID_TLS_OFF_{upper}"
-        )
+        fields.append(f"{decl:<56s}/* {TLS_SIZES[name]} B @ {TLS_OFFSETS[name]} (align {align}) */")
+        checks.append(f"offsetof(QJSAndroidArm64FastVMTLS, {name}) == QJS_ANDROID_TLS_OFF_{upper}")
         checks.append(
             f"sizeof(((QJSAndroidArm64FastVMTLS *)0)->{name}) == QJS_ANDROID_TLS_SIZE_{upper}"
         )
         if align > 1:
-            checks.append(
-                f"(QJS_ANDROID_TLS_OFF_{upper} % QJS_ANDROID_TLS_ALIGN_{upper}) == 0"
-            )
+            checks.append(f"(QJS_ANDROID_TLS_OFF_{upper} % QJS_ANDROID_TLS_ALIGN_{upper}) == 0")
     fields_block = "\n".join(fields)
     checks_block = " &&\n                   ".join(checks)
     return (
@@ -207,18 +201,20 @@ def render_tls_source():
         "\n"
         '__attribute__((visibility("hidden"), noinline)) void *qjs_android_arm64_get_tls_slow(uintptr_t tsd)\n'
         "{\n"
+        "    /* Create dtor_key BEFORE touching _Thread_local so Bionic emutls (API < 29) runs\n"
+        "     * qjs_android_arm64_tls_owner_dtor (lower key) before emutls frees the TLS block. */\n"
+        "    pthread_once(&qjs_android_arm64_tls_key_once, qjs_android_arm64_tls_create_key);\n"
         "    QJSAndroidArm64FastVMTLS *p = &qjs_android_arm64_fast_vm_tls;\n"
         "    if (tsd < 8u)\n"
         "        return p;\n"
-        "    pthread_once(&qjs_android_arm64_tls_key_once, qjs_android_arm64_tls_create_key);\n"
         "    if (!atomic_load_explicit(&qjs_android_arm64_tls_key_ready, memory_order_acquire))\n"
         "        return p;\n"
         "    for (unsigned i = 0; i < QJS_ANDROID_ARM64_TLS_CACHE_SLOTS; i++) {\n"
         "        uintptr_t cur = atomic_load_explicit(&qjs_android_arm64_tls_slots[i].tsd, memory_order_acquire);\n"
         "        if (cur == tsd)\n"
         "            return qjs_android_arm64_tls_slots[i].ptr;\n"
-        "        if (cur == 0u) {\n"
-        "            uintptr_t expected = 0u;\n"
+        "        if (cur == 0u || cur == 2u) {\n"
+        "            uintptr_t expected = cur;\n"
         "            if (atomic_compare_exchange_strong_explicit(\n"
         "                    &qjs_android_arm64_tls_slots[i].tsd, &expected, 1u,\n"
         "                    memory_order_acq_rel, memory_order_relaxed)) {\n"

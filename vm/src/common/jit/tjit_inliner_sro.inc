@@ -3188,9 +3188,13 @@ static int tc_emit_inlined_callee_way(TJitCompiler *ptc, JSContext *ctx, TJitRun
             x_mov32_rm(c, X_R10, X_R8, offsetof(JSObject, u.array.count));
             x_cmp32_rr(c, X_RCX, X_R10);
             x_jcc(c, X_CC_AE, ge_tl);
+            int32_t inl_ge_fast = tb_new_label(c);
             x_movzx16_rm(c, X_R9, X_R8, offsetof(JSObject, class_id));
             x_cmp32_ri(c, X_R9, JS_CLASS_ARRAY);
+            x_jcc(c, X_CC_E, inl_ge_fast);
+            x_cmp32_ri(c, X_R9, JS_CLASS_ARGUMENTS);
             x_jcc(c, X_CC_NE, ge_tl);
+            tb_bind(c, inl_ge_fast);
             {
                 size_t fa_off = tjit_bf_layout()->obj_fast_arr_off;
                 uint8_t fa_mask = tjit_bf_layout()->obj_fast_arr_mask;

@@ -2802,18 +2802,29 @@ static no_inline JSValue qjs_string_replace_str_fast(JSContext *ctx, JSValueCons
                     if (fobj->class_id == JS_CLASS_C_FUNCTION &&
                         fobj->u.cfunc.cproto == JS_CFUNC_generic && fobj->u.cfunc.realm == ctx &&
                         fobj->u.cfunc.length == 2) {
-                        fn = fobj->u.cfunc.c_function.generic;
-                        if (epoch && mega_epoch) {
-                            proto->is_prototype = true;
-                            c->ctx = ctx;
-                            c->epoch = epoch;
-                            c->mega_epoch = mega_epoch;
-                            c->proto = proto;
-                            c->proto_shape = psh;
-                            c->fn_obj = fobj;
-                            c->fn = fn;
-                            c->proto_prop_count = (uint32_t)psh->prop_count;
-                            c->slot = (uint32_t)(pr - proto->prop);
+                        JSCFunction *cand = fobj->u.cfunc.c_function.generic;
+                        JSCFunction *intr = js_regexp_Symbol_replace;
+                        for (size_t fi = 0; fi < countof(js_regexp_proto_funcs); fi++) {
+                            if (js_regexp_proto_funcs[fi].def_type == JS_DEF_CFUNC &&
+                                strcmp(js_regexp_proto_funcs[fi].name, "[Symbol.replace]") == 0) {
+                                intr = js_regexp_proto_funcs[fi].u.func.cfunc.generic;
+                                break;
+                            }
+                        }
+                        if (cand == js_regexp_Symbol_replace || cand == intr) {
+                            fn = cand;
+                            if (epoch && mega_epoch) {
+                                proto->is_prototype = true;
+                                c->ctx = ctx;
+                                c->epoch = epoch;
+                                c->mega_epoch = mega_epoch;
+                                c->proto = proto;
+                                c->proto_shape = psh;
+                                c->fn_obj = fobj;
+                                c->fn = fn;
+                                c->proto_prop_count = (uint32_t)psh->prop_count;
+                                c->slot = (uint32_t)(pr - proto->prop);
+                            }
                         }
                     }
                 }

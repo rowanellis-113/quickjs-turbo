@@ -9034,8 +9034,7 @@ static int a64_t2_emit_pass1(A64T2Ctx *cu)
                     (bc[next_pos] == OP_get_length ||
                      (next_pos + 5u < bc_len && bc[next_pos] == OP_get_field &&
                       get_u32(bc + next_pos + 1u) == JS_ATOM_length))) {
-                    uint32_t after_gf =
-                        next_pos + ((bc[next_pos] == OP_get_length) ? 1u : 5u);
+                    uint32_t after_gf = next_pos + ((bc[next_pos] == OP_get_length) ? 1u : 5u);
                     if (!cu->cur_lp1 || after_gf < cu->loops[cu->cur_lp1 - 1u].end_pc) {
                         if (cu->pc_labels[after_gf] < 0)
                             cu->pc_labels[after_gf] = tb_new_label(c);

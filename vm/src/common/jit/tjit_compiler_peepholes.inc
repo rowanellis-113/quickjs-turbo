@@ -667,6 +667,33 @@ static inline int tc_try_emit_ic_and_switch_peepholes(TJitCompileCtx *cu, uint32
             }
         }
     }
+    /* OP_get_var_ref[0..3]/OP_get_var_ref + OP_get_length zero-RC string length peephole */
+    if (((op >= OP_get_var_ref0 && op <= OP_get_var_ref3) || op == OP_get_var_ref) &&
+        next_pos + 1u < cu->emit_range_hi && !tc_is_boundary(cu->tc.boundaries, next_pos) &&
+        bc[next_pos] == OP_get_length && ctx->rt->property_ic_mode == 1) {
+        uint32_t vidx =
+            (op == OP_get_var_ref) ? get_u16(bc + pos + 1) : (uint32_t)(op - OP_get_var_ref0);
+        uint32_t after_gl = next_pos + 1u;
+        int32_t vlen_miss = tb_new_label(c);
+        tc_flush_tos(&cu->tc);
+        if (cu->tc.pc_labels[after_gl] < 0)
+            cu->tc.pc_labels[after_gl] = tb_new_label(c);
+        cu->tc.boundaries[after_gl >> 3] |= (uint8_t)(1u << (after_gl & 7u));
+        x_mov_rm(c, X_R9, X_RBX, offsetof(TJitState, var_refs));
+        x_mov_rm(c, X_R9, X_R9, (int32_t)(vidx * 8u));
+        x_mov_rm(c, X_R9, X_R9, offsetof(JSVarRef, pvalue));
+        x_load_jsval(c, X_RAX, X_RDX, X_R9, 0);
+        x_lea(c, X_RCX, X_RDX, 7); /* JS_TAG_STRING(-7) / JS_TAG_STRING_ROPE(-6) */
+        x_cmp32_ri(c, X_RCX, 1);
+        x_jcc(c, X_CC_A, vlen_miss);
+        x_mov32_rm(c, X_RAX, X_RAX, 0);
+        x_and32_ri(c, X_RAX, 0x7fffffff);
+        x_xor32_rr(c, X_RDX, X_RDX);
+        x_store_jsval(c, X_R13, 0, X_RAX, X_RDX);
+        x_add64_ri(c, X_R13, 16);
+        x_jmp(c, cu->tc.pc_labels[after_gl]);
+        tb_bind(c, vlen_miss);
+    }
     /* TS2-2i: OP_get_var_ref[0..3] + OP_get_field[2] (+ OP_get_field[2]) zero-RC borrowed peephole */
     if (((op >= OP_get_var_ref0 && op <= OP_get_var_ref3) || op == OP_get_var_ref) &&
         next_pos < bc_len && !tc_is_boundary(cu->tc.boundaries, next_pos) &&
@@ -708,8 +735,8 @@ static inline int tc_try_emit_ic_and_switch_peepholes(TJitCompileCtx *cu, uint32
             TJitStrProtoInfo vr_sp;
             memset(&vr_sp, 0, sizeof(vr_sp));
             int vr_str_len = (!is_f2 && atom == JS_ATOM_length);
-            if (!vr_str_len && !(cu->tier >= 2 && site && ((uintptr_t)site & 1u) == 0 &&
-                                 site->count >= 1 && !site->megamorphic))
+            if (!vr_str_len && (is_f2 || !(cu->tier >= 2 && site && ((uintptr_t)site & 1u) == 0 &&
+                                           site->count >= 1 && !site->megamorphic)))
                 tc_classify_str_proto(ctx, atom, &vr_sp);
             int32_t vr_try_str = (vr_str_len || vr_sp.mode) ? tb_new_label(c) : fb_lbl;
             x_mov_rm(c, X_R9, X_RBX, offsetof(TJitState, var_refs));

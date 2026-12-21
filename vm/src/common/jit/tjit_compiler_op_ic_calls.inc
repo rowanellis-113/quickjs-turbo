@@ -723,8 +723,8 @@ static inline void tc_emit_ic_call_and_misc_opcode(TJitCompileCtx *cu, uint32_t 
             int32_t finish_val = tb_new_label(c);
             TJitStrProtoInfo gf_sp;
             memset(&gf_sp, 0, sizeof(gf_sp));
-            if (!(cu->tier >= 2 && site && ((uintptr_t)site & 1u) == 0 && site->count >= 1 &&
-                  !site->megamorphic)) {
+            if (is_f2 || !(cu->tier >= 2 && site && ((uintptr_t)site & 1u) == 0 &&
+                           site->count >= 1 && !site->megamorphic)) {
                 tc_classify_str_proto(ctx, atom, &gf_sp);
             }
             int32_t try_str_proto = (atom == JS_ATOM_length || gf_sp.mode) ? tb_new_label(c) : slow;
@@ -1121,9 +1121,13 @@ static inline void tc_emit_ic_call_and_misc_opcode(TJitCompileCtx *cu, uint32_t 
                 x_mov32_rm(c, X_R10, X_R8, offsetof(JSObject, u.array.count));
                 x_cmp32_rr(c, X_RCX, X_R10);
                 x_jcc(c, X_CC_AE, vs_ge_fb);
+                int32_t vs_ge_fast = tb_new_label(c);
                 x_movzx16_rm(c, X_R9, X_R8, offsetof(JSObject, class_id));
                 x_cmp32_ri(c, X_R9, JS_CLASS_ARRAY);
+                x_jcc(c, X_CC_E, vs_ge_fast);
+                x_cmp32_ri(c, X_R9, JS_CLASS_ARGUMENTS);
                 x_jcc(c, X_CC_NE, vs_ge_ta);
+                tb_bind(c, vs_ge_fast);
                 x_test8_mi(c, X_R8, (int32_t)fa_o, fa_m);
                 x_jcc(c, X_CC_E, vs_ge_fb);
 
@@ -1240,9 +1244,13 @@ static inline void tc_emit_ic_call_and_misc_opcode(TJitCompileCtx *cu, uint32_t 
         x_mov32_rm(c, X_R10, X_R8, offsetof(JSObject, u.array.count));
         x_cmp32_rr(c, X_RCX, X_R10);
         x_jcc(c, X_CC_AE, tail_lbl);
+        int32_t ge_fast_cls = tb_new_label(c);
         x_movzx16_rm(c, X_R9, X_R8, offsetof(JSObject, class_id));
         x_cmp32_ri(c, X_R9, JS_CLASS_ARRAY);
+        x_jcc(c, X_CC_E, ge_fast_cls);
+        x_cmp32_ri(c, X_R9, JS_CLASS_ARGUMENTS);
         x_jcc(c, X_CC_NE, tail_lbl);
+        tb_bind(c, ge_fast_cls);
         {
             size_t fa_off = tjit_bf_layout()->obj_fast_arr_off;
             uint8_t fa_mask = tjit_bf_layout()->obj_fast_arr_mask;
@@ -2367,9 +2375,13 @@ static inline void tc_emit_ic_call_and_misc_opcode(TJitCompileCtx *cu, uint32_t 
         x_mov32_rm(c, X_R10, X_R8, offsetof(JSObject, u.array.count));
         x_cmp32_rr(c, X_RCX, X_R10);
         x_jcc(c, X_CC_AE, tail_lbl);
+        int32_t ge2_fast_cls = tb_new_label(c);
         x_movzx16_rm(c, X_R9, X_R8, offsetof(JSObject, class_id));
         x_cmp32_ri(c, X_R9, JS_CLASS_ARRAY);
+        x_jcc(c, X_CC_E, ge2_fast_cls);
+        x_cmp32_ri(c, X_R9, JS_CLASS_ARGUMENTS);
         x_jcc(c, X_CC_NE, tail_lbl);
+        tb_bind(c, ge2_fast_cls);
         {
             size_t fa_off = tjit_bf_layout()->obj_fast_arr_off;
             uint8_t fa_mask = tjit_bf_layout()->obj_fast_arr_mask;

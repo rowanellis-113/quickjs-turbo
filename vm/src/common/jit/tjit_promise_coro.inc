@@ -410,12 +410,10 @@ static __maybe_unused int tjit_fast_promise_then_catch(JSContext *ctx, JSObject 
     if (unlikely(JS_IsException(result_promise)))
         return 1;
 
-    JSValueConst raw0 = (gf == js_promise_catch)
-                            ? JS_UNDEFINED
-                            : ((argc > 0) ? call_argv[0] : JS_UNDEFINED);
-    JSValueConst raw1 = (gf == js_promise_catch)
-                            ? ((argc > 0) ? call_argv[0] : JS_UNDEFINED)
-                            : ((argc > 1) ? call_argv[1] : JS_UNDEFINED);
+    JSValueConst raw0 =
+        (gf == js_promise_catch) ? JS_UNDEFINED : ((argc > 0) ? call_argv[0] : JS_UNDEFINED);
+    JSValueConst raw1 = (gf == js_promise_catch) ? ((argc > 0) ? call_argv[0] : JS_UNDEFINED)
+                                                 : ((argc > 1) ? call_argv[1] : JS_UNDEFINED);
     JSValueConst h0 = JS_IsFunction(ctx, raw0) ? raw0 : JS_UNDEFINED;
     JSValueConst h1 = JS_IsFunction(ctx, raw1) ? raw1 : JS_UNDEFINED;
 
@@ -441,11 +439,8 @@ static __maybe_unused int tjit_fast_promise_then_catch(JSContext *ctx, JSObject 
     } else {
         int idx = pd->promise_state - JS_PROMISE_FULFILLED;
         JSValueConst jargs[5] = {
-            resolving_funcs[0],
-            resolving_funcs[1],
-            (idx == 0) ? h0 : h1,
-            js_bool(idx),
-            pd->promise_result,
+            resolving_funcs[0], resolving_funcs[1], (idx == 0) ? h0 : h1,
+            js_bool(idx),       pd->promise_result,
         };
         int jrc = JS_EnqueueJob(ctx, promise_reaction_job, 5, jargs);
         tjit_dec_or_free_val(ctx, resolving_funcs[0]);
@@ -1085,10 +1080,9 @@ static __attribute__((hot)) int tjit_try_fast_create_generator(JSContext *ctx, J
     }
     if (push_this_loc >= 0) {
         JSValue tv = gs->func_state.this_val;
-        sf->var_buf[push_this_loc] =
-            (!cb->is_strict_mode && (JS_IsUndefined(tv) || JS_IsNull(tv)))
-                ? js_dup(ctx->global_obj)
-                : js_dup(tv);
+        sf->var_buf[push_this_loc] = (!cb->is_strict_mode && (JS_IsUndefined(tv) || JS_IsNull(tv)))
+                                         ? js_dup(ctx->global_obj)
+                                         : js_dup(tv);
     }
 
     JS_SetOpaqueInternal(obj, gs);

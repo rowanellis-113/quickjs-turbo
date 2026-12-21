@@ -1978,13 +1978,13 @@ static inline int tjit_fast_cf_string_replace(JSContext *ctx, TJitState *st, JSO
         JSString *sp = tjit_cf_flat_str(ctx, st, s_arg, &ows, &exc);
         if (!sp)
             return exc ? 1 : -1;
-        int rc = !sp->is_wide_char
-                     ? tjit_fast_regexp_replace_fn8(ctx, st, sp, rx_arg, call_argv[1], is_all,
-                                                    !is_sym_rp, pret)
-                     : (JS_IsFunction(ctx, call_argv[1])
-                            ? tjit_fast_regexp_replace_miss16(ctx, sp, rx_arg, is_all, !is_sym_rp,
-                                                              pret)
-                            : -1);
+        int rc =
+            !sp->is_wide_char
+                ? tjit_fast_regexp_replace_fn8(ctx, st, sp, rx_arg, call_argv[1], is_all,
+                                               !is_sym_rp, pret)
+                : (JS_IsFunction(ctx, call_argv[1])
+                       ? tjit_fast_regexp_replace_miss16(ctx, sp, rx_arg, is_all, !is_sym_rp, pret)
+                       : -1);
         JS_FreeValue(ctx, ows);
         return rc;
     }

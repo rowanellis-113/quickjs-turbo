@@ -326,7 +326,7 @@ def _prepare_win64_admission(source, output_dir, layout):
         loop = replace_once(
             loop,
             "    return FRAME_SUPPORTED(b) ? b : NULL;",
-            "    if (FRAME_SUPPORTED(b) && unlikely(b->realm->rt->tjit_rt != NULL) && tjit_linux_should_tier_up(b))\n"
+            "    if (FRAME_SUPPORTED(b) && unlikely(b->realm->rt->tjit_rt != NULL) && tjit_linux_bump_and_should_tier_up(b))\n"
             "        return NULL;\n"
             "    return FRAME_SUPPORTED(b) ? b : NULL;",
             "Win64 TJIT target tier-up handoff",
@@ -335,7 +335,7 @@ def _prepare_win64_admission(source, output_dir, layout):
             loop,
             "              FRAME_SUPPORTED(JS_VALUE_GET_OBJ(callee)->u.func.function_bytecode)))) {",
             "              FRAME_SUPPORTED(JS_VALUE_GET_OBJ(callee)->u.func.function_bytecode) &&\n"
-            "              !(unlikely(rt->tjit_rt != NULL) && tjit_linux_should_tier_up(JS_VALUE_GET_OBJ(callee)->u.func.function_bytecode))))) {",
+            "              !(unlikely(rt->tjit_rt != NULL) && tjit_linux_bump_and_should_tier_up(JS_VALUE_GET_OBJ(callee)->u.func.function_bytecode))))) {",
             "Win64 TJIT callee tier-up handoff",
         )
         loop = replace_once(
@@ -888,6 +888,17 @@ def _prepare_win64_regexp(source, output_dir, backports_dir):
         "#endif\n",
         "",
         "Win64 same-TU internal selector for regexp replace",
+    )
+    replace_inc = replace_once(
+        replace_inc,
+        "    /* Native string replacement keeps the exact inherited builtin path. */\n",
+        "    {\n"
+        "        JSValue _lr = js_regexp_empty_literal_replace(ctx, this_val, argv[0], argv[1]);\n"
+        "        if (!JS_IsUninitialized(_lr))\n"
+        "            return _lr;\n"
+        "    }\n"
+        "    /* Native string replacement keeps the exact inherited builtin path. */\n",
+        "Win64 regexp zero-alloc literal/function replace fast path",
     )
     replace_inc = replace_once(
         replace_inc,
@@ -4451,7 +4462,7 @@ def main():
             slow_text,
             "              FRAME_SUPPORTED(JS_VALUE_GET_OBJ(callee)->u.func.function_bytecode)))) {",
             "              FRAME_SUPPORTED(JS_VALUE_GET_OBJ(callee)->u.func.function_bytecode) &&\n"
-            "              !(unlikely(rt->tjit_rt != NULL) && tjit_linux_should_tier_up(JS_VALUE_GET_OBJ(callee)->u.func.function_bytecode))))) {",
+            "              !(unlikely(rt->tjit_rt != NULL) && tjit_linux_bump_and_should_tier_up(JS_VALUE_GET_OBJ(callee)->u.func.function_bytecode))))) {",
             "Win64 slow-step TJIT callee tier-up handoff",
         )
         slow_text = replace_once(

@@ -592,6 +592,16 @@ if(QJS_BACKPORT_PORTABLE_REGEXP
         SOURCE src/common/regexp/libregexp.c
         APPEND
         PROPERTY COMPILE_DEFINITIONS QJS_FRAME_REGEXP_PRIVATE_UNICODE=1)
+    if(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "LINUX_X86_64"
+       OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_X86_64"
+       OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "ANDROID_X86_64"
+       OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "WIN_X86_64")
+        set_property(
+            SOURCE src/common/regexp/libregexp.c
+            APPEND
+            PROPERTY COMPILE_DEFINITIONS
+                     "QJS_LRE_SIMD_HEADER=\"src/x86/common/regexp/lre-simd-x86.inc\"")
+    endif()
 endif()
 
 if(QJS_BUILD_LIBC)

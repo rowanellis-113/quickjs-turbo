@@ -7584,6 +7584,230 @@ static int test_u76_waves_i_to_p_coro_args_promise_symbol_setter_hof_gc_parity(v
     return 0;
 }
 
+static int g_u77_c_replace_calls = 0;
+
+static JSValue u77_c_sym_replace(JSContext *ctx, JSValueConst this_val, int argc,
+                                 JSValueConst *argv)
+{
+    (void)ctx;
+    (void)this_val;
+    (void)argc;
+    (void)argv;
+    g_u77_c_replace_calls++;
+    return JS_UNDEFINED;
+}
+
+static int run_u77_on_runtime(int force_interp, char *out_buf, size_t out_cap)
+{
+    const char *prev_jit = getenv("QJS_BASELINE_JIT");
+    char saved_jit[32];
+    int had_prev = (prev_jit != NULL);
+    if (had_prev)
+        snprintf(saved_jit, sizeof(saved_jit), "%s", prev_jit);
+    if (force_interp)
+        setenv("QJS_BASELINE_JIT", "0", 1);
+
+    JSRuntime *rt = JS_NewRuntime();
+    if (force_interp) {
+        if (had_prev)
+            setenv("QJS_BASELINE_JIT", saved_jit, 1);
+        else
+            unsetenv("QJS_BASELINE_JIT");
+    }
+    if (!rt)
+        return 1;
+    JSContext *ctx = JS_NewContext(rt);
+    if (!ctx) {
+        JS_FreeRuntime(rt);
+        return 1;
+    }
+
+    g_u77_c_replace_calls = 0;
+    JSValue g = JS_GetGlobalObject(ctx);
+    JS_SetPropertyStr(ctx, g, "__u77CRep", JS_NewCFunction(ctx, u77_c_sym_replace, "cRep", 2));
+    JS_FreeValue(ctx, g);
+
+    const char *src =
+        "(() => {\n"
+        "  /* Bug 1: >0 register_count nested quantifiers in split/replace8 */\n"
+        "  const rxNest = /(?:(?:(?:a{1,2}){1,2}){1,2}),/;\n"
+        "  const rxNestG = /(?:(?:(?:a{1,2}){1,2}){1,2}),/g;\n"
+        "  let b1 = 0;\n"
+        "  for (let i = 0; i < 120; i++) {\n"
+        "    const sp = 'aaa,b'.split(rxNest);\n"
+        "    const r1 = 'aaa,b'.replace(rxNestG, 'X');\n"
+        "    const r2 = 'aaa,b'.replace(rxNestG, '$&!');\n"
+        "    const r3 = 'aaa,b'.replace(rxNestG, (m) => '' + m.length);\n"
+        "    if (sp.length === 2 && sp[1] === 'b' && r1 === 'Xb' && r2 === 'aaa,!b' && r3 === '4b') b1++;\n"
+        "  }\n"
+        "\n"
+        "  /* Bug 3 & Bug 7A: non-writable lastIndex on warmed RegExp + custom exec */\n"
+        "  function runRxTest(r, s) { return r.test(s); }\n"
+        "  function runRxExec(r, s) { return r.exec(s); }\n"
+        "  function runRxRep(r, s) { return s.replace(r, 'Z'); }\n"
+        "  const rxWarm = /foo/g;\n"
+        "  let b3 = 0;\n"
+        "  for (let i = 0; i < 160; i++) {\n"
+        "    rxWarm.lastIndex = 0;\n"
+        "    if (runRxTest(rxWarm, 'foo')) b3++;\n"
+        "    rxWarm.lastIndex = 0;\n"
+        "    if (runRxExec(rxWarm, 'foo')) b3++;\n"
+        "    if (runRxRep(rxWarm, 'foo') === 'Z') b3++;\n"
+        "  }\n"
+        "  const rxRo = /foo/g;\n"
+        "  Object.defineProperty(rxRo, 'lastIndex', { value: 0, writable: false });\n"
+        "  let b3Throws = 0;\n"
+        "  try { runRxTest(rxRo, 'foo'); } catch (e) { if (e instanceof TypeError) b3Throws++; }\n"
+        "  try { runRxExec(rxRo, 'foo'); } catch (e) { if (e instanceof TypeError) b3Throws++; }\n"
+        "  try { runRxRep(rxRo, 'foo'); } catch (e) { if (e instanceof TypeError) b3Throws++; }\n"
+        "  const rxCust = /foo/g;\n"
+        "  let custExecCnt = 0;\n"
+        "  rxCust.exec = function() { custExecCnt++; return ['foo']; };\n"
+        "  for (let i = 0; i < 40; i++) runRxTest(rxCust, 'bar');\n"
+        "\n"
+        "  /* Bug 4 & Align-4: Symbol UNSET invalidation + Symbol istr_cache 1-probe get/put */\n"
+        "  const symMiss = Symbol('u77_miss');\n"
+        "  const symRW = Symbol('u77_rw');\n"
+        "  const proto = { tag: 1 };\n"
+        "  const obj = Object.create(proto);\n"
+        "  obj.a = 1;\n"
+        "  function readSym(o, k) { return o[k]; }\n"
+        "  function writeSym(o, k, v) { o[k] = v; return o[k]; }\n"
+        "  let b4Miss = 0, b4Hit = 0, symSum = 0;\n"
+        "  for (let i = 0; i < 160; i++) {\n"
+        "    if (readSym(obj, symMiss) === undefined) b4Miss++;\n"
+        "    symSum += writeSym(obj, symRW, i & 7);\n"
+        "  }\n"
+        "  proto[symMiss] = 42;\n"
+        "  for (let i = 0; i < 40; i++) {\n"
+        "    if (readSym(obj, symMiss) === 42) b4Hit++;\n"
+        "  }\n"
+        "\n"
+        "  /* Bug 5A: RegExp.prototype in-place [Symbol.replace]/[Symbol.split]/constructor mutation */\n"
+        "  const origRep = RegExp.prototype[Symbol.replace];\n"
+        "  const origSplit = RegExp.prototype[Symbol.split];\n"
+        "  const origCtor = RegExp.prototype.constructor;\n"
+        "  const rxMut = /ab/g;\n"
+        "  function hotRep(s, r) { return s.replace(r, 'X'); }\n"
+        "  function hotSpl(s, r) { return s.split(r); }\n"
+        "  let b5a = 0;\n"
+        "  for (let i = 0; i < 160; i++) {\n"
+        "    if (hotRep('ab1ab', rxMut) === 'X1X') b5a++;\n"
+        "    if (hotSpl('1ab2', rxMut).length === 2) b5a++;\n"
+        "  }\n"
+        "  RegExp.prototype[Symbol.replace] = () => 'MUT_REP';\n"
+        "  RegExp.prototype[Symbol.split] = () => ['MUT_SPL'];\n"
+        "  const mutRepOk = (hotRep('ab1ab', rxMut) === 'MUT_REP') ? 1 : 0;\n"
+        "  const mutSplOk = (hotSpl('1ab2', rxMut)[0] === 'MUT_SPL') ? 1 : 0;\n"
+        "  RegExp.prototype[Symbol.replace] = origRep;\n"
+        "  RegExp.prototype[Symbol.split] = origSplit;\n"
+        "  let ctorHit = 0;\n"
+        "  RegExp.prototype.constructor = { [Symbol.species]: function(rx, fl) { ctorHit++; return new RegExp(rx, fl); } };\n"
+        "  hotSpl('1ab2', rxMut);\n"
+        "  RegExp.prototype.constructor = origCtor;\n"
+        "\n"
+        "  /* Bug 5B: custom 2-arg C [Symbol.replace] returning undefined runs exactly once */\n"
+        "  const rxC = /a/;\n"
+        "  rxC[Symbol.replace] = __u77CRep;\n"
+        "  let b5bUndef = 0;\n"
+        "  for (let i = 0; i < 120; i++) {\n"
+        "    if ('abc'.replace(rxC, 'X') === undefined) b5bUndef++;\n"
+        "  }\n"
+        "\n"
+        "  /* Align-4: arguments[i] inline read, var_ref + get_length, var_ref get_field2 String.prototype */\n"
+        "  function sumArgs() { return (arguments[0] | 0) + (arguments[1] | 0); }\n"
+        "  let capturedStr = 'hello_world';\n"
+        "  function readCaptured() { return capturedStr.length + capturedStr.slice(0, 5).length; }\n"
+        "  let a4 = 0;\n"
+        "  for (let i = 0; i < 160; i++) {\n"
+        "    a4 += sumArgs(i & 7, (i + 3) & 7) + readCaptured();\n"
+        "  }\n"
+        "  function delArgLen() { delete arguments.length; return arguments.length; }\n"
+        "  const argDelOk = (delArgLen(1, 2, 3) === undefined) ? 1 : 0;\n"
+        "\n"
+        "  return `${b1}:${b3}:${b3Throws}:${custExecCnt}:${b4Miss}:${b4Hit}:${symSum}:${b5a}:${mutRepOk}:${mutSplOk}:${ctorHit}:${b5bUndef}:${a4}:${argDelOk}`;\n"
+        "})()";
+
+    JSValue rv = JS_Eval(ctx, src, strlen(src), "<u77>", JS_EVAL_TYPE_GLOBAL);
+    int bad = 0;
+    if (JS_IsException(rv)) {
+        JSValue exc = JS_GetException(ctx);
+        const char *es = JS_ToCString(ctx, exc);
+        fprintf(stderr, "U77 exception (interp=%d): %s\n", force_interp, es ? es : "?");
+        if (es)
+            JS_FreeCString(ctx, es);
+        JS_FreeValue(ctx, exc);
+        bad = 1;
+    } else {
+        const char *cs = JS_ToCString(ctx, rv);
+        if (!cs) {
+            bad = 1;
+        } else {
+            snprintf(out_buf, out_cap, "%s:%d", cs, g_u77_c_replace_calls);
+            JS_FreeCString(ctx, cs);
+        }
+    }
+    JS_FreeValue(ctx, rv);
+
+    /* Bug 8: QBC v2 LAZY_METHODS nested class factory reuse */
+    if (!bad) {
+        const char *qbc_src =
+            "function makeCls(k) { class C { m(x) { return x + k; } } return new C().m(7); }\n"
+            "let acc = 0; for (let i = 0; i < 120; i++) acc += makeCls(i & 7); acc;\n";
+        JSValue fn = JS_Eval(ctx, qbc_src, strlen(qbc_src), "<u77_qbc>",
+                             JS_EVAL_TYPE_GLOBAL | JS_EVAL_FLAG_COMPILE_ONLY);
+        if (JS_IsException(fn)) {
+            bad = 1;
+        } else {
+            size_t bsz = 0;
+            uint8_t *buf =
+                JS_WriteObject(ctx, &bsz, fn, JS_WRITE_OBJ_BYTECODE | QJS_WRITE_OBJ_LAZY);
+            JS_FreeValue(ctx, fn);
+            if (!buf || bsz == 0) {
+                bad = 1;
+            } else {
+                JSValue rd = JS_ReadObject(ctx, buf, bsz, JS_READ_OBJ_BYTECODE);
+                js_free(ctx, buf);
+                if (JS_IsException(rd)) {
+                    bad = 1;
+                } else {
+                    JSValue res = JS_EvalFunction(ctx, rd);
+                    int32_t acc = 0;
+                    if (JS_IsException(res) || JS_ToInt32(ctx, &acc, res) != 0 || acc != 1260)
+                        bad = 1;
+                    JS_FreeValue(ctx, res);
+                }
+            }
+        }
+    }
+
+    JS_FreeContext(ctx);
+    JS_RunGC(rt);
+    JSMemoryUsage mu;
+    JS_ComputeMemoryUsage(rt, &mu);
+    if (mu.obj_count != 2) {
+        fprintf(stderr, "U77 leak (interp=%d): obj_count=%lld\n", force_interp,
+                (long long)mu.obj_count);
+        bad = 1;
+    }
+    JS_FreeRuntime(rt);
+    return bad ? 1 : 0;
+}
+
+static int test_u77_audit_4cd2fb5f_regressions(void)
+{
+    char jit_out[256] = {0};
+    char ref_out[256] = {0};
+    CHECK(run_u77_on_runtime(0, jit_out, sizeof(jit_out)) == 0, "u77 JIT run");
+    CHECK(run_u77_on_runtime(1, ref_out, sizeof(ref_out)) == 0, "u77 Tier-0 reference run");
+    CHECK(strcmp(jit_out, ref_out) == 0, "u77 JIT vs Tier-0 exact parity");
+    /* Verify Bug 5B C-replace called exactly 120 times (not 240), Bug 3 threw 3/3, Bug 4 hit 40/40 */
+    CHECK(strstr(jit_out, ":120") != NULL, "u77 custom C @@replace called once per replace");
+    CHECK(strstr(jit_out, "120:480:3:40:160:40:") == jit_out,
+          "u77 nested-quant/readonly-lastIndex/custom-exec/symbol-unset exact counts");
+    return 0;
+}
+
 int main(void)
 {
     if (test_u1_tier_up_and_call_ic() != 0)
@@ -7726,6 +7950,9 @@ int main(void)
     if (test_u76_waves_i_to_p_coro_args_promise_symbol_setter_hof_gc_parity() != 0)
         return 1;
     printf("U76 Waves I-P coro/args/promise/symbol/setter/SubArray-HOF/GC parity: PASS\n");
+    if (test_u77_audit_4cd2fb5f_regressions() != 0)
+        return 1;
+    printf("U77 PR#64 4cd2fb5f audit Bugs 1-8 & Align-4 regressions: PASS\n");
     printf("TJIT_UNIT_PASS\n");
     test_inlined_zero_slot_throw_catch_args();
     return 0;

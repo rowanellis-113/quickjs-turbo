@@ -199,9 +199,11 @@ static BOOL CALLBACK rjit_make_fls_key(PINIT_ONCE once, PVOID param, PVOID *ctx)
     return TRUE;
 }
 #else
+static int rjit_pthread_key_ready = 0;
 static void rjit_make_key(void)
 {
-    (void)pthread_key_create(&rjit_pthread_key, rjit_tls_dtor);
+    if (pthread_key_create(&rjit_pthread_key, rjit_tls_dtor) == 0)
+        __atomic_store_n(&rjit_pthread_key_ready, 1, __ATOMIC_RELEASE);
 }
 #endif
 
@@ -261,19 +263,23 @@ static inline RJitGlobal *rjit_get_tls(int create_if_enabled)
     g->arena.enabled = 1;
     g->arena.max_bytes = 16u * 1024u * 1024u;
 #if defined(_WIN32)
+    int dtor_armed = 0;
     (void)InitOnceExecuteOnce(&rjit_fls_once, rjit_make_fls_key, NULL, NULL);
-    if (rjit_fls_index != FLS_OUT_OF_INDEXES)
-        (void)FlsSetValue(rjit_fls_index, g);
+    if (rjit_fls_index != FLS_OUT_OF_INDEXES && FlsSetValue(rjit_fls_index, g))
+        dtor_armed = 1;
 #else
+    int dtor_armed = 0;
     (void)pthread_once(&rjit_pthread_once, rjit_make_key);
-    (void)pthread_setspecific(rjit_pthread_key, g);
+    if (__atomic_load_n(&rjit_pthread_key_ready, __ATOMIC_ACQUIRE) &&
+        pthread_setspecific(rjit_pthread_key, g) == 0)
+        dtor_armed = 1;
 #endif
     if (tls->tls_inst_id == 0ULL)
         tls->tls_inst_id = __atomic_fetch_add(&rjit_next_tls_id, 1ULL, __ATOMIC_RELAXED);
     tls->seen_global_free_gen = __atomic_load_n(&rjit_global_free_gen, __ATOMIC_ACQUIRE);
     tls->inst = g;
 #if defined(TJIT_HAS_FAST_THREAD_ID)
-    {
+    if (dtor_armed) {
         uintptr_t tp = tjit_arch_fast_thread_id();
         uintptr_t expected = 0;
         if (tp > 1u && __atomic_compare_exchange_n(&rjit_pinned_tp, &expected, (uintptr_t)1u, false,
@@ -282,6 +288,8 @@ static inline RJitGlobal *rjit_get_tls(int create_if_enabled)
             __atomic_store_n(&rjit_pinned_tp, tp, __ATOMIC_RELEASE);
         }
     }
+#else
+    (void)dtor_armed;
 #endif
     return g;
 }

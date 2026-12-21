@@ -405,8 +405,8 @@ JSValue js_property_ic_get(JSContext *ctx, JSFunctionBytecode *b, const uint8_t 
                     }
                     if (unlikely(!getter))
                         return JS_UNDEFINED;
-                    if (cacheable && js_ic_classify_getter(ctx, b, receiver, p, getter,
-                                                           gslot, &fresh)) {
+                    if (cacheable &&
+                        js_ic_classify_getter(ctx, b, receiver, p, getter, gslot, &fresh)) {
                         if (fresh.kind == JS_IC_GETTER_FIELD && ctx->interrupt_counter > 2
 #ifdef ENABLE_DUMPS
                             && !ctx->rt->dump_flags

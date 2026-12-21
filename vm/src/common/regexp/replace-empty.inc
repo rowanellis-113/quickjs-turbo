@@ -40,7 +40,11 @@ static JSShapeProperty *js_regexp_empty_property(JSProperty **property, JSObject
 }
 
 #ifdef QJS_PROPERTY_IC
+#if defined(__GNUC__) || defined(__clang__)
+typedef struct __attribute__((__may_alias__)) js_regexp_empty_proto_cache {
+#else
 typedef struct js_regexp_empty_proto_cache {
+#endif
     JSContext *ctx;
     uint64_t epoch;
     uint64_t mega_epoch;
@@ -57,6 +61,15 @@ typedef struct js_regexp_empty_proto_cache {
     uint32_t flag_slots[8];
 } js_regexp_empty_proto_cache_t;
 
+#ifdef QJS_UNIFIED_TLS_HEADER
+#include QJS_UNIFIED_TLS_HEADER
+QJS_UNIFIED_TLS_ASSERT_SLOT(js_regexp_empty_proto_cache_t, 1, REGEXP_EMPTY_CACHE,
+                            "unified TLS regexp_empty_cache layout");
+static inline js_regexp_empty_proto_cache_t *js_regexp_empty_cache_tls_ptr(void)
+{
+    return QJS_UNIFIED_TLS_SLOT_PTR(REGEXP_EMPTY_CACHE, js_regexp_empty_proto_cache_t);
+}
+#else
 #ifndef QJS_FAST_TLS_VAR
 #if defined(_MSC_VER)
 #define QJS_FAST_TLS_VAR(type, name, bytes)                                                        \
@@ -76,6 +89,7 @@ typedef struct js_regexp_empty_proto_cache {
 #endif
 
 QJS_FAST_TLS_VAR(js_regexp_empty_proto_cache_t, js_regexp_empty_cache, 192)
+#endif
 #endif
 
 static bool js_regexp_empty_intrinsic_guard(JSContext *ctx, JSValueConst receiver,
@@ -548,9 +562,8 @@ static JSValue js_regexp_empty_fn_replace_core(JSContext *ctx, JSValueConst rece
             size_t new_cap = caps_cap * 2u;
             if (new_cap < (n_matches + 1u) * stride)
                 new_cap = (n_matches + 1u) * stride;
-            int32_t *nc = (caps == stack_caps)
-                              ? js_malloc(ctx, new_cap * sizeof(int32_t))
-                              : js_realloc(ctx, caps, new_cap * sizeof(int32_t));
+            int32_t *nc = (caps == stack_caps) ? js_malloc(ctx, new_cap * sizeof(int32_t))
+                                               : js_realloc(ctx, caps, new_cap * sizeof(int32_t));
             if (!nc)
                 goto done;
             if (caps == stack_caps)
@@ -581,7 +594,8 @@ static JSValue js_regexp_empty_fn_replace_core(JSContext *ctx, JSValueConst rece
         goto done;
     }
 
-    string_buffer_init(ctx, b, size);
+    if (unlikely(string_buffer_init(ctx, b, size)))
+        goto done;
     b_inited = true;
     for (size_t m = 0; m < n_matches; m++) {
         int32_t *src = caps + m * stride;
@@ -679,7 +693,8 @@ static JSValue js_regexp_empty_literal_replace(JSContext *ctx, JSValueConst rece
         const uint8_t *bc = str8(JS_VALUE_GET_OBJ(receiver)->u.regexp.bytecode);
         if (lre_get_capture_count(bc) > 16)
             return JS_UNINITIALIZED;
-        return js_regexp_empty_fn_replace_core(ctx, receiver, input, replacement, flags, last_index);
+        return js_regexp_empty_fn_replace_core(ctx, receiver, input, replacement, flags,
+                                               last_index);
     }
     return JS_UNINITIALIZED;
 }
