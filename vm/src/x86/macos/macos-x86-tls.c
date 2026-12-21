@@ -15,6 +15,8 @@ typedef struct QJSMacosX86FastVMTLS {
     _Alignas(16) unsigned char array_iter_cache[80];
     _Alignas(16) unsigned char regexp_sym_replace_cache[64];
     _Alignas(16) unsigned char date_fields_cache[96];
+    _Alignas(16) unsigned char fast_in_proto_cache[2048];
+    _Alignas(16) unsigned char json_decline_tok[32];
 } QJSMacosX86FastVMTLS;
 
 _Static_assert(offsetof(QJSMacosX86FastVMTLS, shared_top) == QJS_MACOS_X86_TLS_OFF_SHARED_TOP &&
@@ -31,7 +33,11 @@ _Static_assert(offsetof(QJSMacosX86FastVMTLS, shared_top) == QJS_MACOS_X86_TLS_O
                    offsetof(QJSMacosX86FastVMTLS, regexp_sym_replace_cache) ==
                        QJS_MACOS_X86_TLS_OFF_REGEXP_SYM_REPLACE_CACHE &&
                    offsetof(QJSMacosX86FastVMTLS, date_fields_cache) ==
-                       QJS_MACOS_X86_TLS_OFF_DATE_FIELDS_CACHE,
+                       QJS_MACOS_X86_TLS_OFF_DATE_FIELDS_CACHE &&
+                   offsetof(QJSMacosX86FastVMTLS, fast_in_proto_cache) ==
+                       QJS_MACOS_X86_TLS_OFF_FAST_IN_PROTO_CACHE &&
+                   offsetof(QJSMacosX86FastVMTLS, json_decline_tok) ==
+                       QJS_MACOS_X86_TLS_OFF_JSON_DECLINE_TOK,
                "macOS x86-64 unified TLS layout mismatch");
 
 static _Alignas(64) _Thread_local QJSMacosX86FastVMTLS qjs_macos_x86_fast_vm_tls;

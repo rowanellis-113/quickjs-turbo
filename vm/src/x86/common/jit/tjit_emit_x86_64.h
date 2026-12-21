@@ -1036,6 +1036,14 @@ static inline void x_addsd(TJitBuf *b, int d, int s)
     tb_u8(b, 0x58);
     tb_u8(b, (uint8_t)(0xC0 | ((d & 7) << 3) | (s & 7)));
 }
+static inline void x_sqrtsd(TJitBuf *b, int d, int s)
+{
+    tb_u8(b, 0xF2);
+    x_rex(b, 0, d, 0, s);
+    tb_u8(b, 0x0F);
+    tb_u8(b, 0x51);
+    tb_u8(b, (uint8_t)(0xC0 | ((d & 7) << 3) | (s & 7)));
+}
 static inline void x_subsd(TJitBuf *b, int d, int s)
 {
     tb_u8(b, 0xF2);

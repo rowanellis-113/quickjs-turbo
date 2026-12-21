@@ -11,6 +11,7 @@ set(qjs_android_x86_int_expr "${qjs_android_x86_native_dir}/quickjs-android-inte
 set(qjs_android_x86_vm "${qjs_android_x86_native_dir}/quickjs-linux-vm.S")
 set(qjs_android_x86_bridges "${qjs_android_x86_native_dir}/quickjs-linux-bridges.S")
 set(qjs_android_x86_entry "${qjs_android_x86_native_dir}/quickjs-linux-entry.S")
+list(APPEND qjs_defines "QJS_UNIFIED_TLS_HEADER=\"src/x86/android/android-x86-tls.h\"")
 
 # Cap LLVM's pre-RA early tail duplication of shared indirectbr dispatch blocks in
 # JS_LegacyCallInternal / JS_CVMResumeInternal so RAGreedy avoids stack-to-stack spill copies.

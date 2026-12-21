@@ -116,16 +116,17 @@ static uint8_t *tjit_ensure_abi_enter_tramp(TJitRuntime *jrt)
     x_mov_rr(c, X_RBP, X_RSP);
     x_push(c, X_RDI);
     x_push(c, X_RSI);
-    /* Entry RSP%16==8; +3 pushes (24B) => RSP%16==0; -160B => RSP%16==0 before CALL. */
-    x_sub64_ri(c, X_RSP, 160);
-    for (int xr = 6; xr <= 15; xr++)
+    /* Entry RSP%16==8; +3 pushes (24B) => RSP%16==0; -96B => RSP%16==0 before CALL.
+     * Baseline/Tier-2 JIT allocates at most XMM6..XMM11 (XMM12..XMM15 are never modified). */
+    x_sub64_ri(c, X_RSP, 96);
+    for (int xr = 6; xr <= 11; xr++)
         x_movdqu_mr(c, X_RSP, (xr - 6) * 16, xr);
     x_mov_rr(c, X_RAX, X_RCX);
     x_mov_rr(c, X_RDI, X_RDX);
     x_call_reg(c, X_RAX);
-    for (int xr = 6; xr <= 15; xr++)
+    for (int xr = 6; xr <= 11; xr++)
         x_movdqu_rm(c, xr, X_RSP, (xr - 6) * 16);
-    x_add64_ri(c, X_RSP, 160);
+    x_add64_ri(c, X_RSP, 96);
     x_pop(c, X_RSI);
     x_pop(c, X_RDI);
     x_pop(c, X_RBP);

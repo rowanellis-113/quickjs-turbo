@@ -5008,9 +5008,50 @@ static RJitEntryFn rjit_compile_8bit(const uint8_t *bc_buf, const uint8_t *entry
         rjit_assign_zbt_slots_amd64(&rc.zbt, is_search);
     const int uses_rbp = (!rc.is_zero_bt || rc.zbt.uses_extra_reg0);
     const int uses_r15 = (!rc.is_zero_bt || rc.zbt.uses_extra_reg1);
+    RJitStartInfo8 si;
+    RJitAnchorInfo8 ai;
+    RJitTeddyInfo8 ti;
+    int use_teddy = 0;
+    int use_anchor = 0;
+    int search_mandatory = 0;
+    int is_win_la = 0;
+    uint32_t la_cnt_h = 0u;
+    uint32_t la_step_h = 0u;
+    int simd_ready = 0;
+    int use_simd_over_la = 0;
+    int has_lookahead = 0;
+    if (is_search) {
+        rjit_extract_start_info8(&si, entry, bc_len, filter, is_unicode);
+        rjit_extract_anchor8(&ai, entry, bc_len, is_unicode);
+        rjit_extract_teddy8(&ti, entry, bc_len, is_unicode, rjit_cpu_has_byte_shuffle());
+        use_teddy = ti.ok && (!ai.ok || (ai.min_off < ai.max_off && ti.min_len >= ai.len));
+        use_anchor = (ai.ok && !use_teddy) || use_teddy;
+        search_mandatory = si.mandatory;
+        is_win_la = (lookahead != NULL && (lookahead[1] & RE_SEARCH_LOOKAHEAD_WINDOW) != 0);
+        la_cnt_h = (!is_win_la && lookahead) ? RE_SEARCH_LOOKAHEAD_COUNT(lookahead) : 0u;
+        la_step_h = (!is_win_la && lookahead) ? (uint32_t)(lookahead[3] - lookahead[2] + 1u) : 0u;
+        simd_ready = search_mandatory &&
+                     (si.cnt == 0 || si.single_ch >= 0 || si.pair_ci_ch >= 0 ||
+                      si.simd_range_cnt > 0 || (si.nibble_ok && rjit_cpu_has_byte_shuffle()));
+        use_simd_over_la =
+            (!use_anchor && !is_win_la && lookahead != NULL && simd_ready && la_step_h <= 4u);
+        has_lookahead = (!use_anchor && lookahead != NULL && !use_simd_over_la);
+    }
 #if defined(_WIN32)
     const uint32_t npushes = 6u + (uses_rbp ? 1u : 0u) + (uses_r15 ? 1u : 0u);
-    const uint32_t xmm_save_bytes = 160u;
+    /* Save only the Windows 64-bit non-volatile XMM6..XMM12 registers actually touched by this regex:
+     * - ZBT SIMD scans touch at most XMM6..XMM12 (7 regs; XMM13..15 are never used in RJIT).
+     * - Teddy / SIMD range / SSSE3 nibble search loops touch at most XMM6..XMM9 (4 regs).
+     * - Plain backtracking, anchored, and literal/char/pair-ci search regexes touch only XMM0..XMM4 (0 saves). */
+    const uint32_t xmm_save_cnt =
+        rc.is_zero_bt
+            ? 7u
+            : ((is_search && (use_teddy || (!use_anchor && !has_lookahead && search_mandatory &&
+                                            (si.simd_range_cnt > 0 ||
+                                             (si.nibble_ok && rjit_cpu_has_byte_shuffle())))))
+                   ? 4u
+                   : 0u);
+    const uint32_t xmm_save_bytes = xmm_save_cnt * 16u;
 #else
     const uint32_t npushes = 4u + (uses_rbp ? 1u : 0u) + (uses_r15 ? 1u : 0u);
     const uint32_t xmm_save_bytes = 0u;
@@ -5047,8 +5088,8 @@ static RJitEntryFn rjit_compile_8bit(const uint8_t *bc_buf, const uint8_t *entry
         x_push(c, X_R15);
     x_sub64_ri(c, X_RSP, (int32_t)frame_sub);
 #if defined(_WIN32)
-    for (int xr = 6; xr <= 15; xr++)
-        x_movdqu_mr(c, X_RSP, (int32_t)xmm_save_off + (xr - 6) * 16, xr);
+    for (uint32_t xr = 0; xr < xmm_save_cnt; xr++)
+        x_movdqu_mr(c, X_RSP, (int32_t)(xmm_save_off + xr * 16u), (int)(6u + xr));
     x_mov_mr(c, X_RSP, 40, X_R9); /* [rsp + 40] = entry */
     x_mov_rm(c, X_RAX, X_RSP, (int32_t)(frame_sub + npushes * 8u + 40u));
     x_mov_mr(c, X_RSP, 64, X_RAX); /* [rsp + 64] = lookahead */
@@ -5077,29 +5118,8 @@ static RJitEntryFn rjit_compile_8bit(const uint8_t *bc_buf, const uint8_t *entry
 
     /* Integrated Outer Search Loop (RJIT v2 + 8-Bucket 16B/Cycle SIMD Nibble & Range Scanners) */
     int32_t search_scan_lbl = -1;
-    int search_mandatory = 0;
     if (is_search) {
-        RJitStartInfo8 si;
-        RJitAnchorInfo8 ai;
-        RJitTeddyInfo8 ti;
         search_scan_lbl = tb_new_label(c);
-        rjit_extract_start_info8(&si, entry, bc_len, filter, is_unicode);
-        rjit_extract_anchor8(&ai, entry, bc_len, is_unicode);
-        rjit_extract_teddy8(&ti, entry, bc_len, is_unicode, rjit_cpu_has_byte_shuffle());
-        const int use_teddy =
-            ti.ok && (!ai.ok || (ai.min_off < ai.max_off && ti.min_len >= ai.len));
-        const int use_anchor = (ai.ok && !use_teddy) || use_teddy;
-        search_mandatory = si.mandatory;
-        int is_win_la = (lookahead != NULL && (lookahead[1] & RE_SEARCH_LOOKAHEAD_WINDOW) != 0);
-        uint32_t la_cnt_h = (!is_win_la && lookahead) ? RE_SEARCH_LOOKAHEAD_COUNT(lookahead) : 0u;
-        uint32_t la_step_h =
-            (!is_win_la && lookahead) ? (uint32_t)(lookahead[3] - lookahead[2] + 1u) : 0u;
-        int simd_ready = search_mandatory &&
-                         (si.cnt == 0 || si.single_ch >= 0 || si.pair_ci_ch >= 0 ||
-                          si.simd_range_cnt > 0 || (si.nibble_ok && rjit_cpu_has_byte_shuffle()));
-        int use_simd_over_la =
-            (!use_anchor && !is_win_la && lookahead != NULL && simd_ready && la_step_h <= 4u);
-        int has_lookahead = (!use_anchor && lookahead != NULL && !use_simd_over_la);
         tb_bind(c, search_scan_lbl);
         if (use_teddy) {
             if (!rjit_emit_teddy8(&rc, &ti, &si, filter != NULL, search_scan_lbl))
@@ -6309,8 +6329,8 @@ static RJitEntryFn rjit_compile_8bit(const uint8_t *bc_buf, const uint8_t *entry
     x_xor32_rr(c, X_RAX, X_RAX);
     tb_bind(c, rc.ret_lbl);
 #if defined(_WIN32)
-    for (int xr = 6; xr <= 15; xr++)
-        x_movdqu_rm(c, xr, X_RSP, (int32_t)xmm_save_off + (xr - 6) * 16);
+    for (uint32_t xr = 0; xr < xmm_save_cnt; xr++)
+        x_movdqu_rm(c, (int)(6u + xr), X_RSP, (int32_t)(xmm_save_off + xr * 16u));
 #endif
     x_add64_ri(c, X_RSP, (int32_t)frame_sub);
     if (uses_r15)

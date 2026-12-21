@@ -1133,6 +1133,7 @@ static __maybe_unused uint8_t *tjit_build_direct_call_stub_unified(TJitRuntime *
     int32_t cf_h_pow2 = tb_new_label(c), cf_h_math_i32 = tb_new_label(c),
             cf_h_num_pred = tb_new_label(c);
     int32_t cf_h_math_abs = tb_new_label(c);
+    int32_t cf_h_math_sqrt = tb_new_label(c);
     int32_t cf_h_charcodeat = tb_new_label(c), cf_h_fromcharcode = tb_new_label(c);
     int32_t cf_h_charat = tb_new_label(c);
     int32_t cf_h_direct_c = tb_new_label(c), cf_h_reentrant_c = tb_new_label(c);
@@ -2261,6 +2262,29 @@ static __maybe_unused uint8_t *tjit_build_direct_call_stub_unified(TJitRuntime *
             x_jmp(c, cf_number_f64_commit);
         }
 
+        /* Pure-ASM SSE2 SQRTSD Math.sqrt(x) lane */
+        tb_bind(c, cf_h_math_sqrt);
+        x_arch_entry(c);
+        {
+            int32_t sq_f64 = tb_new_label(c), sq_do = tb_new_label(c);
+            x_cmp32_ri(c, X_RSI, 1);
+            x_jcc(c, X_CC_NE, cf_h_direct_c);
+            x_cmp32_mi(c, X_R9, 8, JS_TAG_INT);
+            x_jcc(c, X_CC_NE, sq_f64);
+            x_cvtsi2sd_rm(c, 0, X_R9, 0);
+            x_jmp(c, sq_do);
+
+            tb_bind(c, sq_f64);
+            x_cmp32_mi(c, X_R9, 8, JS_TAG_FLOAT64);
+            x_jcc(c, X_CC_NE, cf_h_direct_c);
+            x_movsd_rm(c, 0, X_R9, 0);
+
+            tb_bind(c, sq_do);
+            x_sqrtsd(c, 0, 0);
+            x_movq_rx(c, X_RAX, 0);
+            x_jmp(c, cf_number_f64_commit);
+        }
+
         /* AD4a: Pure-ASM Float64 & Mixed Int32/Float64 Math.min(a, b) / Math.max(a, b) (IEEE-754 -0.0 & NaN exact) */
         tb_bind(c, cf_minmax_f64);
         {
@@ -3330,9 +3354,10 @@ static __maybe_unused uint8_t *tjit_build_direct_call_stub_unified(TJitRuntime *
             rx + buf.labels[cf_h_pop], rx + buf.labels[cf_h_push], rx + buf.labels[cf_h_imul],
             rx + buf.labels[cf_h_clz32], rx + buf.labels[cf_h_minmax],
             rx + buf.labels[cf_h_is_array], rx + buf.labels[cf_h_pow2],
-            rx + buf.labels[cf_h_math_i32], rx + buf.labels[cf_h_math_abs], NULL,
-            rx + buf.labels[cf_h_charcodeat], rx + buf.labels[cf_h_fromcharcode],
-            rx + buf.labels[cf_h_num_pred], rx + buf.labels[cf_h_charat]);
+            rx + buf.labels[cf_h_math_i32], rx + buf.labels[cf_h_math_abs],
+            rx + buf.labels[cf_h_math_sqrt], rx + buf.labels[cf_h_charcodeat],
+            rx + buf.labels[cf_h_fromcharcode], rx + buf.labels[cf_h_num_pred],
+            rx + buf.labels[cf_h_charat]);
         for (TJitCode *it = jrt->code_list; it; it = it->next_code)
             tjit_sync_code_call_entries(jrt, it);
     }

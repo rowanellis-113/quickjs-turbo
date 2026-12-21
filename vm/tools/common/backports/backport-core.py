@@ -2828,14 +2828,14 @@ win_tz_old = (
     "    return (int)t.Bias;"
 )
 win_tz_new = (
-    "    DWORD r; TIME_ZONE_INFORMATION t; uint64_t qjs_nt = GetTickCount64();\n"
+    "    DWORD r; TIME_ZONE_INFORMATION t; uint64_t qjs_nt = GetTickCount64(); typedef struct { uint64_t t; int b; uint8_t ok; } qjs_wtz_t_;\n"
     "#ifdef _MSC_VER\n"
-    "    static __declspec(thread) uint64_t qjs_wtz_t; static __declspec(thread) int qjs_wtz_b; static __declspec(thread) uint8_t qjs_wtz_ok;\n"
+    "    static __declspec(thread) qjs_wtz_t_ qjs_wtz_c; qjs_wtz_t_ *qjs_wtz = &qjs_wtz_c;\n"
     "#else\n"
-    "    static _Thread_local uint64_t qjs_wtz_t; static _Thread_local int qjs_wtz_b; static _Thread_local uint8_t qjs_wtz_ok;\n"
+    "    static _Thread_local qjs_wtz_t_ qjs_wtz_c; qjs_wtz_t_ *qjs_wtz = &qjs_wtz_c;\n"
     "#endif\n"
-    "    if (likely(qjs_wtz_ok && qjs_nt == qjs_wtz_t)) return qjs_wtz_b;\n"
-    "    r = GetTimeZoneInformation(&t); qjs_wtz_b = (r == TIME_ZONE_ID_INVALID) ? 0 : (r == TIME_ZONE_ID_DAYLIGHT ? (int)(t.Bias + t.DaylightBias) : (int)t.Bias); qjs_wtz_t = qjs_nt; qjs_wtz_ok = 1; return qjs_wtz_b;"
+    "    if (likely(qjs_wtz->ok && qjs_nt == qjs_wtz->t)) return qjs_wtz->b;\n"
+    "    r = GetTimeZoneInformation(&t); qjs_wtz->b = (r == TIME_ZONE_ID_INVALID) ? 0 : (r == TIME_ZONE_ID_DAYLIGHT ? (int)(t.Bias + t.DaylightBias) : (int)t.Bias); qjs_wtz->t = qjs_nt; qjs_wtz->ok = 1; return qjs_wtz->b;"
 )
 if patched.count(win_tz_old) != 1:
     raise ValueError("Win32 getTimezoneOffset anchor changed")

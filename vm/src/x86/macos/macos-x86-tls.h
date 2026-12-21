@@ -66,6 +66,12 @@ static inline void *qjs_macos_x86_tls_base_inline(void)
 #define QJS_MACOS_X86_TLS_OFF_DATE_FIELDS_CACHE 544u
 #define QJS_MACOS_X86_TLS_SIZE_DATE_FIELDS_CACHE 96u
 #define QJS_MACOS_X86_TLS_ALIGN_DATE_FIELDS_CACHE 16u
+#define QJS_MACOS_X86_TLS_OFF_FAST_IN_PROTO_CACHE 640u
+#define QJS_MACOS_X86_TLS_SIZE_FAST_IN_PROTO_CACHE 2048u
+#define QJS_MACOS_X86_TLS_ALIGN_FAST_IN_PROTO_CACHE 16u
+#define QJS_MACOS_X86_TLS_OFF_JSON_DECLINE_TOK 2688u
+#define QJS_MACOS_X86_TLS_SIZE_JSON_DECLINE_TOK 32u
+#define QJS_MACOS_X86_TLS_ALIGN_JSON_DECLINE_TOK 16u
 
 #define QJS_MACOS_X86_TLS_ASSERT_SLOT(type, count, slot_size, slot_align, msg)                     \
     _Static_assert(sizeof(type) * (size_t)(count) <= (size_t)(slot_size) &&                        \

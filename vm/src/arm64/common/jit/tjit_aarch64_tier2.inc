@@ -7427,9 +7427,33 @@ static int a64_t2_emit_pass1(A64T2Ctx *cu)
             a64_ldr32(c, A64_X10, A64_X8, A64_QJS_REF_COUNT_OFF);
             a64_cmp_ri(c, 0, A64_X10, 1);
             a64_b_cond_lbl(c, A64_CC_LE, slow_lbl);
+            int32_t t2_gl_arr_ok = tb_new_label(c);
             a64_ldrh(c, A64_X11, A64_X8, (int64_t)offsetof(JSObject, class_id));
             a64_cmp_ri(c, 0, A64_X11, JS_CLASS_ARRAY);
+            a64_b_cond_lbl(c, A64_CC_EQ, t2_gl_arr_ok);
+            a64_cmp_ri(c, 0, A64_X11, JS_CLASS_ARGUMENTS);
             a64_b_cond_lbl(c, A64_CC_NE, slow_lbl);
+            {
+                const int32_t gl_ht_p1 = (int32_t)(offsetof(JSShape, hash_table) >> 2) + 1;
+                a64_ldr64(c, A64_X13, A64_X8, (int64_t)offsetof(JSObject, shape));
+                a64_cbz_lbl(c, 1, A64_X13, slow_lbl);
+                a64_ldr32(c, A64_X11, A64_X13, (int64_t)offsetof(JSShape, prop_count));
+                a64_cmp_ri(c, 0, A64_X11, 1);
+                a64_b_cond_lbl(c, A64_CC_LO, slow_lbl);
+                a64_ldr32(c, A64_X11, A64_X13, (int64_t)offsetof(JSShape, prop_hash_mask));
+                a64_add_ri(c, 1, A64_X11, A64_X11, gl_ht_p1);
+                a64_add_ext64(c, A64_X13, A64_X13, A64_X11, 2);
+                a64_ldr32(c, A64_X11, A64_X13, 4);
+                a64_mov_ri32(c, A64_X12, JS_ATOM_length);
+                a64_cmp_rr(c, 0, A64_X11, A64_X12);
+                a64_b_cond_lbl(c, A64_CC_NE, slow_lbl);
+                a64_ldr32(c, A64_X11, A64_X13, 0);
+                a64_lsr_ri(c, 0, A64_X11, A64_X11, 26);
+                a64_mov_ri32(c, A64_X12, JS_PROP_TMASK);
+                a64_tst_rr(c, 0, A64_X11, A64_X12);
+                a64_b_cond_lbl(c, A64_CC_NE, slow_lbl);
+            }
+            tb_bind_label(c, t2_gl_arr_ok);
             a64_ldrb(c, A64_X11, A64_X8, (int64_t)fa_o);
             a64_mov_ri32(c, A64_X12, fa_m);
             a64_tst_rr(c, 0, A64_X11, A64_X12);

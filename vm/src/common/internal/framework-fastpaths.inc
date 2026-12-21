@@ -869,6 +869,20 @@ typedef struct {
 
 /* Reentrant-safe single-use decline token so declined JSON.stringify calls invoke
  * qjs_json_stringify_fast at most once across native/wrapper/fallback layers. */
+#ifdef QJS_UNIFIED_TLS_HEADER
+typedef struct QJS_UNIFIED_TLS_MAY_ALIAS {
+    JSContext *ctx;
+    uint64_t tag_bits;
+    const void *ptr;
+} QJSJsonDeclineToken;
+
+QJS_UNIFIED_TLS_ASSERT_SLOT(QJSJsonDeclineToken, 1, JSON_DECLINE_TOK,
+                            "Unified TLS json_decline_tok layout");
+static inline QJSJsonDeclineToken *qjs_json_decline_tok_tls_ptr(void)
+{
+    return QJS_UNIFIED_TLS_SLOT_PTR(JSON_DECLINE_TOK, QJSJsonDeclineToken);
+}
+#else
 typedef struct {
     JSContext *ctx;
     uint64_t tag_bits;
@@ -876,6 +890,7 @@ typedef struct {
 } QJSJsonDeclineToken;
 
 QJS_FAST_TLS_ARRAY(QJSJsonDeclineToken, qjs_json_decline_tok, 1, 24)
+#endif
 
 static inline void qjs_json_decline_set(JSContext *ctx, JSValueConst obj)
 {

@@ -520,6 +520,29 @@ def _prepare_win64_json(source, output_dir):
     paths_mod = _load_module("qjs_common_paths", source / "tools/common/paths.py")
     json_mod = _load_module("qjs_linux_json", source / "tools/x86/linux/json_workers.py")
     text = paths_mod.source_text(source, "linux-json.inc")
+    jp_inc = '#include "src/common/json/json_parser.inc"'
+    if text.count(jp_inc) != 1:
+        raise ValueError("Review Win64 JSON parser include boundary")
+    jp_text = paths_mod.source_text(source, "json_parser.inc")
+    jp_guard = (
+        "    if ((mode & JSON_NO_DIRECT) || (argc > 1 && JS_IsFunction(ctx, argv[1])))\n"
+        "        return js_json_parse(ctx, this_val, argc, argv);"
+    )
+    jp_text = replace_once(
+        jp_text,
+        jp_guard,
+        jp_guard
+        + "\n#ifdef QJS_BASELINE_JIT\n"
+        + "    if (unlikely(ctx->rt->tjit_rt != NULL)) {\n"
+        + "        int _jp_ok = 0;\n"
+        + "        JSValue _jpr = tjit_fast_json_parse(ctx, argc > 0 ? argv[0] : JS_UNDEFINED, &_jp_ok);\n"
+        + "        if (_jp_ok)\n"
+        + "            return _jpr;\n"
+        + "    }\n"
+        + "#endif",
+        "Win64 JSON.parse TJIT SWAR fast path",
+    )
+    text = text.replace(jp_inc, jp_text, 1)
     text = text.replace('#include "qjs-json-simd.h"', "#include <emmintrin.h>")
     text = text.replace("/* @QJS_MSC_INTRIN@ */", "#include <intrin.h>")
     text = text.replace(
@@ -603,6 +626,22 @@ def _prepare_win64_json(source, output_dir):
         + "            return fast_r < 0 ? JS_EXCEPTION : fast_ret;\n"
         + "        qjs_json_decline_set(ctx, obj);\n"
         + "    }",
+    )
+    jst_old = "    return JS_JSONStringify(ctx, argv[0], argv[1], argv[2]);\n"
+    if text.count(jst_old) != 2:
+        raise ValueError("Win64 JSON stringify TJIT dispatch anchor changed")
+    text = text.replace(
+        jst_old,
+        "#ifdef QJS_BASELINE_JIT\n"
+        "    if (unlikely(ctx->rt->tjit_rt != NULL)) {\n"
+        "        int _js_ok = 0;\n"
+        "        JSValue _jsr = tjit_fast_json_stringify(\n"
+        "            ctx, argc > 0 ? argv[0] : JS_UNDEFINED, argc > 1 ? argv[1] : JS_UNDEFINED,\n"
+        "            argc > 2 ? argv[2] : JS_UNDEFINED, &_js_ok);\n"
+        "        if (_js_ok)\n"
+        "            return _jsr;\n"
+        "    }\n"
+        "#endif\n" + jst_old,
     )
     (output_dir / "quickjs-win64-json.h").write_text(text, encoding="utf-8", newline="\n")
 
