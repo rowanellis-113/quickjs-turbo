@@ -76,6 +76,10 @@ jobs:
                      stability-mt-runtime stability-bytecode-roundtrip \
                      stability-fuzz-bytecode-read stability-fuzz-regexp-json \
                      stability-fuzz-gc-graph
+          if [ "${{ matrix.backend }}" != "PORTABLE" ]; then
+            cmake --build build/stability --parallel 4 \
+              --target tjit-test-unit tjit-test-jit-gcstress tjit-test-fuzz-diff
+          fi
 
       - name: Run full stability suite
         shell: bash
@@ -87,6 +91,14 @@ jobs:
           python3 -c 'import os, re; v = os.environ["SOAK_SCALE_INPUT"]; assert re.fullmatch(r"[1-9][0-9]*", v) and 1 <= int(v) <= 100, f"Invalid soak_scale: {v!r}"'
           export QJS_SOAK_SCALE="$SOAK_SCALE_INPUT"
           ctest --test-dir build/stability --no-tests=error -R '^stability-' --output-on-failure --verbose
+          if [ "${{ matrix.backend }}" != "PORTABLE" ]; then
+            QJS_BASELINE_JIT=1 QJS_BASELINE_JIT_THRESHOLD=1 \
+              ctest --test-dir build/stability --no-tests=error \
+                -R '^(stability-oom-sweep|stability-mt-runtime|tjit-t1-jit-gcstress|tjit-fuzz-diff)$' \
+                --output-on-failure --verbose
+            QJS_JIT_GC_STRESS=1 QJS_BASELINE_JIT=1 QJS_BASELINE_JIT_THRESHOLD=1 \
+              ./build/stability/tjit-test-unit
+          fi
 
   windows-stability:
     name: Windows Exhaustive OOM Sweep & Soak (${{ matrix.label }})
@@ -163,10 +175,20 @@ jobs:
             stability-oom-sweep stability-soak-memory stability-fault-recovery `
             stability-mt-runtime stability-bytecode-roundtrip `
             stability-fuzz-bytecode-read stability-fuzz-regexp-json `
-            stability-fuzz-gc-graph
+            stability-fuzz-gc-graph `
+            tjit-test-unit tjit-test-jit-gcstress tjit-test-fuzz-diff
           if ($LASTEXITCODE -ne 0) { throw "WIN_X86_64 stability build failed" }
           & $ctest --test-dir $buildDir --no-tests=error -R '^stability-' --output-on-failure --verbose
           if ($LASTEXITCODE -ne 0) { throw "WIN_X86_64 stability suite failed" }
+          $env:QJS_BASELINE_JIT = '1'
+          $env:QJS_BASELINE_JIT_THRESHOLD = '1'
+          & $ctest --test-dir $buildDir --no-tests=error `
+            -R '^(stability-oom-sweep|stability-mt-runtime|tjit-t1-jit-gcstress|tjit-fuzz-diff)$' `
+            --output-on-failure --verbose
+          if ($LASTEXITCODE -ne 0) { throw "WIN_X86_64 TJIT T=1 stability suite failed" }
+          $env:QJS_JIT_GC_STRESS = '1'
+          & "$buildDir/tjit-test-unit.exe"
+          if ($LASTEXITCODE -ne 0) { throw "WIN_X86_64 TJIT GC stress unit test failed" }
 
   macos-stability:
     name: macOS Exhaustive OOM Sweep & Soak (${{ matrix.label }})
@@ -196,7 +218,8 @@ jobs:
             --target stability-oom-sweep stability-soak-memory stability-fault-recovery \
                      stability-mt-runtime stability-bytecode-roundtrip \
                      stability-fuzz-bytecode-read stability-fuzz-regexp-json \
-                     stability-fuzz-gc-graph
+                     stability-fuzz-gc-graph \
+                     tjit-test-unit tjit-test-jit-gcstress tjit-test-fuzz-diff
 
       - name: Run full stability suite
         shell: bash
@@ -208,6 +231,12 @@ jobs:
           python3 -c 'import os, re; v = os.environ["SOAK_SCALE_INPUT"]; assert re.fullmatch(r"[1-9][0-9]*", v) and 1 <= int(v) <= 100, f"Invalid soak_scale: {v!r}"'
           export QJS_SOAK_SCALE="$SOAK_SCALE_INPUT"
           ctest --test-dir build/stability --no-tests=error -R '^stability-' --output-on-failure --verbose
+          QJS_BASELINE_JIT=1 QJS_BASELINE_JIT_THRESHOLD=1 \
+            ctest --test-dir build/stability --no-tests=error \
+              -R '^(stability-oom-sweep|stability-mt-runtime|tjit-t1-jit-gcstress|tjit-fuzz-diff)$' \
+              --output-on-failure --verbose
+          QJS_JIT_GC_STRESS=1 QJS_BASELINE_JIT=1 QJS_BASELINE_JIT_THRESHOLD=1 \
+            ./build/stability/tjit-test-unit
 
   android-arm64-stability:
     name: Android arm64-v8a (ANDROID_ARM64) Exhaustive OOM Sweep & Soak
@@ -268,10 +297,11 @@ jobs:
           cmake --build build/android-ubsan --parallel 4 \
             --target qjs_exe interpreter-test-turbo_api \
                      interpreter-test-hybrid_gc_wave1 interpreter-test-gc_frame_scheduler \
+                     tjit-test-unit tjit-test-jit-gcstress \
                      stability-fault-recovery stability-bytecode-roundtrip \
                      stability-fuzz-bytecode-read stability-fuzz-regexp-json stability-fuzz-gc-graph
           ctest --test-dir build/android-ubsan --no-tests=error \
-            -R '^(interpreter-turbo-api|interpreter-hybrid-gc-|interpreter-gc-frame-scheduler|stability-(fault-recovery|bytecode-roundtrip|fuzz-))' \
+            -R '^(interpreter-turbo-api|interpreter-hybrid-gc-|interpreter-gc-frame-scheduler|tjit-unit-t1|tjit-t1-jit-gcstress|stability-(fault-recovery|bytecode-roundtrip|fuzz-))' \
             --output-on-failure --verbose
 
   sanitizers-and-gc-stress:
@@ -333,13 +363,13 @@ jobs:
           cmake --build build/asan-native-x64 --parallel 4 \
             --target qjs_exe interpreter-test-arena_asan_poison interpreter-test-turbo_api \
                      interpreter-test-hybrid_gc_wave1 interpreter-test-gc_frame_scheduler \
-                     tjit-test-unit tjit-test-jit-gcstress \
+                     tjit-test-unit tjit-test-jit-gcstress tjit-test-fuzz-diff \
                      stability-oom-sweep stability-soak-memory stability-fault-recovery \
                      stability-mt-runtime stability-bytecode-roundtrip \
                      stability-fuzz-bytecode-read stability-fuzz-regexp-json \
                      stability-fuzz-gc-graph
           ctest --test-dir build/asan-native-x64 --no-tests=error \
-            -R '^(interpreter-turbo-api|interpreter-hybrid-gc-|interpreter-gc-frame-scheduler|interpreter-arena-asan-|tjit-unit-asan-poison-pools|tjit-t1-jit-gcstress|stability-)' \
+            -R '^(interpreter-turbo-api|interpreter-hybrid-gc-|interpreter-gc-frame-scheduler|interpreter-arena-asan-|tjit-unit-asan-poison-pools|tjit-t1-jit-gcstress|tjit-fuzz-diff|stability-)' \
             --output-on-failure --verbose
 
       - name: ThreadSanitizer multi-runtime concurrency torture
@@ -407,6 +437,9 @@ jobs:
           python3 -B vm/tests/common/stability/test_ecosystem_differential.py \
             --candidate build/turbo/qjs --reference build/stock-ng/qjs \
             --out build/ecosystem-diff.json
+          QJS_BASELINE_JIT=1 QJS_BASELINE_JIT_THRESHOLD=1 python3 -B vm/tests/common/stability/test_ecosystem_differential.py \
+            --candidate build/turbo/qjs --reference build/stock-ng/qjs \
+            --out build/ecosystem-diff-tjit-t1.json
           QJS_DISABLE_PROPERTY_IC=1 python3 -B vm/tests/common/stability/test_ecosystem_differential.py \
             --candidate build/turbo/qjs --reference build/stock-ng/qjs \
             --out build/ecosystem-diff-noic.json
@@ -414,6 +447,25 @@ jobs:
             --candidate build/turbo/qjs --reference build/stock-ng/qjs \
             --count "$FUZZ_COUNT_INPUT" \
             --out build/diff-fuzz.json
+          QJS_BASELINE_JIT=1 QJS_BASELINE_JIT_THRESHOLD=1 python3 -B vm/tests/common/fuzzing/fuzz_eval_diff.py \
+            --candidate build/turbo/qjs --reference build/stock-ng/qjs \
+            --count "$FUZZ_COUNT_INPUT" \
+            --out build/diff-fuzz-tjit-t1.json
+
+      - name: Build and run coverage-guided TJIT+RJIT ASan+UBSan fuzzer smoke
+        shell: bash
+        env:
+          ASAN_OPTIONS: detect_stack_use_after_return=0:detect_leaks=1:halt_on_error=1:abort_on_error=1
+          UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+        run: |
+          set -euo pipefail
+          CC=gcc-13 cmake -S vm -B build/tjit-libfuzzer -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DQJS_FRAME_BACKEND=LINUX_X86_64 -DQJS_SANITIZE_NATIVE_VM=ON \
+            -DQJS_ENABLE_ASAN=ON -DQJS_ENABLE_UBSAN=ON \
+            -DQJS_HYBRID_GC=ON -DQJS_ASAN_POISON_ARENA=ON \
+            -DQJS_PROPERTY_IC=ON -DQJS_LIBFUZZER=ON -DQJS_FRAME_BUILD_TESTS=ON
+          cmake --build build/tjit-libfuzzer --target tjit-test-fuzz-diff --parallel 4
+          ./build/tjit-libfuzzer/tjit-test-fuzz-diff -runs=500
 
       - name: Build and run Clang libFuzzer (ASan+UBSan) smoke
         shell: bash
@@ -550,12 +602,12 @@ jobs:
           cmake --build build/asan-native-arm64 --parallel 4 \
             --target qjs_exe interpreter-test-turbo_api interpreter-test-arena_asan_poison \
                      interpreter-test-hybrid_gc_wave1 interpreter-test-gc_frame_scheduler \
-                     tjit-test-unit tjit-test-jit-gcstress \
+                     tjit-test-unit tjit-test-jit-gcstress tjit-test-fuzz-diff \
                      stability-oom-sweep stability-soak-memory stability-fault-recovery \
                      stability-mt-runtime stability-bytecode-roundtrip \
                      stability-fuzz-bytecode-read stability-fuzz-regexp-json stability-fuzz-gc-graph
           ctest --test-dir build/asan-native-arm64 --no-tests=error \
-            -R '^(interpreter-turbo-api|interpreter-hybrid-gc-|interpreter-gc-frame-scheduler|interpreter-arena-asan-|tjit-unit-asan-poison-pools|tjit-t1-jit-gcstress|stability-)' \
+            -R '^(interpreter-turbo-api|interpreter-hybrid-gc-|interpreter-gc-frame-scheduler|interpreter-arena-asan-|tjit-unit-asan-poison-pools|tjit-t1-jit-gcstress|tjit-fuzz-diff|stability-)' \
             --output-on-failure --verbose
 
   valgrind-native-x64:
@@ -623,12 +675,12 @@ jobs:
           cmake --build build/asan-native-macos-arm64 --parallel 4 \
             --target qjs_exe interpreter-test-turbo_api interpreter-test-arena_asan_poison \
                      interpreter-test-hybrid_gc_wave1 interpreter-test-gc_frame_scheduler \
-                     tjit-test-unit tjit-test-jit-gcstress \
+                     tjit-test-unit tjit-test-jit-gcstress tjit-test-fuzz-diff \
                      stability-oom-sweep stability-soak-memory stability-fault-recovery \
                      stability-mt-runtime stability-bytecode-roundtrip \
                      stability-fuzz-bytecode-read stability-fuzz-regexp-json stability-fuzz-gc-graph
           ctest --test-dir build/asan-native-macos-arm64 --no-tests=error \
-            -R '^(interpreter-turbo-api|interpreter-hybrid-gc-|interpreter-gc-frame-scheduler|interpreter-arena-asan-|tjit-unit-asan-poison-pools|tjit-t1-jit-gcstress|stability-)' \
+            -R '^(interpreter-turbo-api|interpreter-hybrid-gc-|interpreter-gc-frame-scheduler|interpreter-arena-asan-|tjit-unit-asan-poison-pools|tjit-t1-jit-gcstress|tjit-fuzz-diff|stability-)' \
             --output-on-failure --verbose
 
   sanitizers-macos-x86-64-native:
@@ -658,10 +710,10 @@ jobs:
           cmake --build build/asan-native-macos-x86_64 --parallel 4 \
             --target qjs_exe interpreter-test-turbo_api interpreter-test-arena_asan_poison \
                      interpreter-test-hybrid_gc_wave1 interpreter-test-gc_frame_scheduler \
-                     tjit-test-unit tjit-test-jit-gcstress \
+                     tjit-test-unit tjit-test-jit-gcstress tjit-test-fuzz-diff \
                      stability-oom-sweep stability-soak-memory stability-fault-recovery \
                      stability-mt-runtime stability-bytecode-roundtrip \
                      stability-fuzz-bytecode-read stability-fuzz-regexp-json stability-fuzz-gc-graph
           ctest --test-dir build/asan-native-macos-x86_64 --no-tests=error \
-            -R '^(interpreter-turbo-api|interpreter-hybrid-gc-|interpreter-gc-frame-scheduler|interpreter-arena-asan-|tjit-unit-asan-poison-pools|tjit-t1-jit-gcstress|stability-)' \
+            -R '^(interpreter-turbo-api|interpreter-hybrid-gc-|interpreter-gc-frame-scheduler|interpreter-arena-asan-|tjit-unit-asan-poison-pools|tjit-t1-jit-gcstress|tjit-fuzz-diff|stability-)' \
             --output-on-failure --verbose

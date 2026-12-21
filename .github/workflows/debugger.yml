@@ -134,15 +134,22 @@ jobs:
           if ($IsWindows) {
             $chrome = "${env:ProgramFiles}/Google/Chrome/Application/chrome.exe"
             $qjs = "$env:RUNNER_TEMP/qjs-debug/on/qjs.exe"
+            $qjsTjit = "$env:RUNNER_TEMP/qjs-debug/on-tjit/qjs.exe"
           } elseif ($IsMacOS) {
             $chrome = "$env:RUNNER_TEMP/Google Chrome.app/Contents/MacOS/Google Chrome"
             $qjs = "$env:RUNNER_TEMP/qjs-debug/on/qjs"
+            $qjsTjit = "$env:RUNNER_TEMP/qjs-debug/on-tjit/qjs"
           } else {
             $chrome = (Get-Command google-chrome -ErrorAction Stop).Source
             $qjs = "$env:RUNNER_TEMP/qjs-debug/on/qjs"
+            $qjsTjit = "$env:RUNNER_TEMP/qjs-debug/on-tjit/qjs"
           }
           & $chrome --version
           python -B vm/tests/common/test_debugger_devtools.py --exe $qjs --chrome $chrome --esbuild-module "$tools/node_modules/esbuild"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:QJS_BASELINE_JIT = "1"
+          $env:QJS_BASELINE_JIT_THRESHOLD = "1"
+          python -B vm/tests/common/test_debugger_devtools.py --exe $qjsTjit --chrome $chrome --esbuild-module "$tools/node_modules/esbuild"
           exit $LASTEXITCODE
 
       - uses: actions/upload-artifact@v7

@@ -19,8 +19,14 @@ concurrency:
 
 jobs:
   npm100-differential:
-    name: 100 npm Differential (Native + WASM32_TURBO) & 9 Upstream Suites
-    runs-on: ubuntu-24.04
+    name: 100 npm Differential & 9 Upstream Suites (${{ matrix.label }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { label: "Linux x86-64 + WASM32_TURBO", os: ubuntu-24.04, with_wasi: true }
+          - { label: "Linux ARM64", os: ubuntu-24.04-arm, with_wasi: false }
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
@@ -40,16 +46,18 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             gcc-13 g++-13 binutils cmake ninja-build xz-utils
-          TOOLS_DIR="$RUNNER_TEMP/wasm-tools"
-          mkdir -p "$TOOLS_DIR"
-          curl -fsSL https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-34/wasi-sdk-34.0-x86_64-linux.tar.gz \
-            | tar -xz -C "$TOOLS_DIR"
-          curl -fsSL https://github.com/bytecodealliance/wasmtime/releases/download/v48.0.11/wasmtime-v48.0.11-x86_64-linux.tar.xz \
-            | tar -xJ -C "$TOOLS_DIR"
-          echo "WASI_SDK=$TOOLS_DIR/wasi-sdk-34.0-x86_64-linux" >> "$GITHUB_ENV"
-          echo "WASMTIME=$TOOLS_DIR/wasmtime-v48.0.11-x86_64-linux/wasmtime" >> "$GITHUB_ENV"
+          if [ "${{ matrix.with_wasi }}" = "true" ]; then
+            TOOLS_DIR="$RUNNER_TEMP/wasm-tools"
+            mkdir -p "$TOOLS_DIR"
+            curl -fsSL https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-34/wasi-sdk-34.0-x86_64-linux.tar.gz \
+              | tar -xz -C "$TOOLS_DIR"
+            curl -fsSL https://github.com/bytecodealliance/wasmtime/releases/download/v48.0.11/wasmtime-v48.0.11-x86_64-linux.tar.xz \
+              | tar -xJ -C "$TOOLS_DIR"
+            echo "WASI_SDK=$TOOLS_DIR/wasi-sdk-34.0-x86_64-linux" >> "$GITHUB_ENV"
+            echo "WASMTIME=$TOOLS_DIR/wasmtime-v48.0.11-x86_64-linux/wasmtime" >> "$GITHUB_ENV"
+          fi
 
-      - name: Build Native QuickJS-Turbo & WASM32_TURBO CLIs
+      - name: Build Native QuickJS-Turbo & optional WASM32_TURBO CLIs
         shell: bash
         run: |
           set -euo pipefail
@@ -59,13 +67,15 @@ jobs:
             -DQJS_FRAME_BUILD_TESTS=OFF
           cmake --build build/linux-native --parallel 4 --target qjs_exe
 
-          cmake -S . -B build/wasi-turbo -G Ninja \
-            -DCMAKE_TOOLCHAIN_FILE="$WASI_SDK/share/cmake/wasi-sdk-p1.cmake" \
-            -DWASI_SDK_PREFIX="$WASI_SDK" \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DQJS_BUILD_CLI=ON \
-            -DQJS_FRAME_BUILD_TESTS=OFF
-          cmake --build build/wasi-turbo --parallel 4 --target qjs_exe
+          if [ "${{ matrix.with_wasi }}" = "true" ]; then
+            cmake -S . -B build/wasi-turbo -G Ninja \
+              -DCMAKE_TOOLCHAIN_FILE="$WASI_SDK/share/cmake/wasi-sdk-p1.cmake" \
+              -DWASI_SDK_PREFIX="$WASI_SDK" \
+              -DCMAKE_BUILD_TYPE=Release \
+              -DQJS_BUILD_CLI=ON \
+              -DQJS_FRAME_BUILD_TESTS=OFF
+            cmake --build build/wasi-turbo --parallel 4 --target qjs_exe
+          fi
 
       - name: Install & bundle 100 pinned npm packages
         shell: bash
@@ -73,21 +83,44 @@ jobs:
           set -euo pipefail
           node vm/tools/common/bench/realworld-npm100/build_bundles.mjs --install
 
-      - name: Run 100/100 differential correctness gate (Native + WASM32_TURBO Wasmtime & Node WASI)
+      - name: Run 100/100 differential correctness gate (JIT T=16 & T=1)
         shell: bash
         run: |
           set -euo pipefail
-          python3 -B vm/tools/common/bench/run_bench.py \
-            --target realworld-npm100 \
-            --work-dir build/realworld-npm100 \
-            --node "$(which node)" \
-            --wasmtime "$WASMTIME" \
-            --runtimes wasmtime,node \
-            --engine turbo="$PWD/build/linux-native/qjs" \
-            --engine wasm-turbo="$PWD/build/wasi-turbo/vm/qjs" \
-            --verify-only
+          if [ "${{ matrix.with_wasi }}" = "true" ]; then
+            python3 -B vm/tools/common/bench/run_bench.py \
+              --target realworld-npm100 \
+              --work-dir build/realworld-npm100 \
+              --node "$(which node)" \
+              --wasmtime "$WASMTIME" \
+              --runtimes wasmtime,node \
+              --engine turbo="$PWD/build/linux-native/qjs" \
+              --engine wasm-turbo="$PWD/build/wasi-turbo/vm/qjs" \
+              --verify-only
+            QJS_BASELINE_JIT=1 QJS_BASELINE_JIT_THRESHOLD=1 \
+              python3 -B vm/tools/common/bench/run_bench.py \
+                --target realworld-npm100 \
+                --work-dir build/realworld-npm100-t1 \
+                --node "$(which node)" \
+                --engine turbo="$PWD/build/linux-native/qjs" \
+                --verify-only
+          else
+            python3 -B vm/tools/common/bench/run_bench.py \
+              --target realworld-npm100 \
+              --work-dir build/realworld-npm100 \
+              --node "$(which node)" \
+              --engine turbo="$PWD/build/linux-native/qjs" \
+              --verify-only
+            QJS_BASELINE_JIT=1 QJS_BASELINE_JIT_THRESHOLD=1 \
+              python3 -B vm/tools/common/bench/run_bench.py \
+                --target realworld-npm100 \
+                --work-dir build/realworld-npm100-t1 \
+                --node "$(which node)" \
+                --engine turbo="$PWD/build/linux-native/qjs" \
+                --verify-only
+          fi
 
-      - name: Run 9 unmodified Tier-1 upstream test suites (55,133 assertions)
+      - name: Run 9 unmodified Tier-1 upstream test suites (55,133 assertions, JIT T=16 & T=1)
         shell: bash
         run: |
           set -euo pipefail
@@ -95,9 +128,14 @@ jobs:
             --work-dir build/realworld-npm100 \
             --turbo "$PWD/build/linux-native/qjs" \
             --node "$(which node)"
+          QJS_BASELINE_JIT=1 QJS_BASELINE_JIT_THRESHOLD=1 \
+            python3 -B vm/tools/common/bench/realworld-npm100/run_upstream_tests.py \
+              --work-dir build/realworld-npm100-t1 \
+              --turbo "$PWD/build/linux-native/qjs" \
+              --node "$(which node)"
 
       - name: Optional 1-block benchmark report
-        if: ${{ inputs.run_bench }}
+        if: ${{ inputs.run_bench && matrix.with_wasi }}
         shell: bash
         run: |
           set -euo pipefail
@@ -113,7 +151,7 @@ jobs:
             --out-md build/realworld-npm100/CI-REPORT.md
 
       - uses: actions/upload-artifact@v7
-        if: ${{ inputs.run_bench }}
+        if: ${{ inputs.run_bench && matrix.with_wasi }}
         with:
           name: realworld-npm100-report
           path: |

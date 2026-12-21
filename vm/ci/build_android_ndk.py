@@ -560,8 +560,8 @@ def verify_qemu_bionic(
             if abi == "arm64-v8a"
             else "CMakeFiles/tjit-test-emitter-wx.dir/tests/x86/linux/test_tjit_emitter_wx.c.o"
         )
-        jit_suites: list[tuple[str, Path, list[str]]] = [
-            ("tjit_emitter_wx", build_dir / emitter_rel, []),
+        jit_suites: list[tuple[str, Path, list[str], list[Path], list[dict[str, str]]]] = [
+            ("tjit_emitter_wx", build_dir / emitter_rel, [], [], [{}]),
         ]
         if not baseline_jit_smoke_only:
             jit_suites.extend(
@@ -570,17 +570,42 @@ def verify_qemu_bionic(
                         "tjit_unit",
                         build_dir / "CMakeFiles/tjit-test-unit.dir/tests/common/test_tjit_unit.c.o",
                         [],
+                        [],
+                        [
+                            {"QJS_BASELINE_JIT_THRESHOLD": "16"},
+                            {"QJS_BASELINE_JIT_THRESHOLD": "1"},
+                        ],
                     ),
                     (
                         "tjit_fuzz_diff",
                         build_dir
                         / "CMakeFiles/tjit-test-fuzz-diff.dir/tests/common/fuzz_tjit_diff.c.o",
                         ["300"],
+                        [],
+                        [{}],
+                    ),
+                    (
+                        "tjit_jit_gcstress",
+                        build_dir
+                        / "CMakeFiles/tjit-test-jit-gcstress.dir/tests/common/test_jit_gcstress.c.o",
+                        [],
+                        [],
+                        [{}],
                     ),
                 ]
             )
-        jit_env = dict(os.environ, QJS_BASELINE_JIT="1")
-        for jname, jobj, jargs in jit_suites:
+            if debugger:
+                jit_suites.append(
+                    (
+                        "tjit_debug_cdp",
+                        build_dir
+                        / "CMakeFiles/tjit-test-debug-cdp.dir/tests/common/test_tjit_debug_cdp.c.o",
+                        [],
+                        [build_dir / "libqjs-cdp.a", build_dir / "libqjs-cdp-core.a"],
+                        [{}],
+                    )
+                )
+        for jname, jobj, jargs, jlibs, jenv_list in jit_suites:
             if not jobj.is_file():
                 raise FileNotFoundError(
                     f"Missing Android {abi} TJIT test object for {jname}: {jobj}"
@@ -608,6 +633,7 @@ def verify_qemu_bionic(
                     "-Wl,-z,max-page-size=16384",
                     jobj,
                     *extra_inputs,
+                    *jlibs,
                     build_dir / "libqjs.a",
                     "-lm",
                     "-o",
@@ -622,6 +648,7 @@ def verify_qemu_bionic(
                 require_bionic_only=False,
                 is_shared_lib=False,
             )
+
             # Verify on both 4 KB and Android 15+ 16 KB page-size configurations!
             # Disable host ASLR under `-p 16384` to avoid QEMU 8.2.x linux-user/mmap.c
             # 16 KB VMA collisions during Bionic static TLS init on 4 KB Linux hosts.
@@ -633,18 +660,20 @@ def verify_qemu_bionic(
                 if cur != -1:
                     libc.personality(cur | 0x0040000)
 
-            for page_args in ([], ["-p", "16384"]):
-                preexec = (
-                    _disable_aslr_preexec
-                    if (page_args and sys.platform.startswith("linux"))
-                    else None
-                )
-                subprocess.run(
-                    [qemu, *page_args, jexe, *jargs],
-                    env=jit_env,
-                    preexec_fn=preexec,
-                    check=True,
-                )
+            for extra_env in jenv_list:
+                jit_env = dict(os.environ, QJS_BASELINE_JIT="1", **extra_env)
+                for page_args in ([], ["-p", "16384"]):
+                    preexec = (
+                        _disable_aslr_preexec
+                        if (page_args and sys.platform.startswith("linux"))
+                        else None
+                    )
+                    subprocess.run(
+                        [qemu, *page_args, jexe, *jargs],
+                        env=jit_env,
+                        preexec_fn=preexec,
+                        check=True,
+                    )
         print(
             f"ANDROID_BASELINE_JIT_QEMU_OK abi={abi} suites={len(jit_suites)} pages=4K,16K api={api}"
         )
@@ -918,7 +947,16 @@ def main(argv: list[str] | None = None) -> int:
                         if abi == "arm64-v8a"
                         else "tjit-test-emitter-wx"
                     )
-                    targets.extend([emitter_tgt, "tjit-test-unit", "tjit-test-fuzz-diff"])
+                    targets.extend(
+                        [
+                            emitter_tgt,
+                            "tjit-test-unit",
+                            "tjit-test-fuzz-diff",
+                            "tjit-test-jit-gcstress",
+                        ]
+                    )
+                    if debugger_on:
+                        targets.append("tjit-test-debug-cdp")
         run(["cmake", "--build", abi_build, "--parallel", str(args.jobs), "--target", *targets])
         run(["cmake", "--install", abi_build])
 

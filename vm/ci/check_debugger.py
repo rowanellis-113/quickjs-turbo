@@ -159,6 +159,7 @@ def main():
         )
     if backend in ("LINUX_X86_64", "LINUX_AARCH64", "MACOS_X86_64", "MACOS_ARM64", "WIN_X86_64"):
         tjit_build = base / "on-tjit"
+        off_exe = base / "off" / ("qjs" + suffix)
         subprocess.run(
             [
                 "cmake",
@@ -169,25 +170,57 @@ def main():
                 *options,
                 "-DQJS_DEBUGGER=ON",
                 "-DQJS_BASELINE_JIT=AUTO",
+                f"-DQJS_TEST_DEBUGGER_OFF_EXE={off_exe.as_posix()}",
             ],
             check=True,
         )
         subprocess.run(
-            ["cmake", "--build", tjit_build, "--parallel", "3", "--target", "tjit-test-debug-cdp"],
+            [
+                "cmake",
+                "--build",
+                tjit_build,
+                "--parallel",
+                "3",
+                "--target",
+                "qjs_exe",
+                "qjsc",
+                "qjs-cdp-core",
+                "qjs-cdp",
+                "interpreter-test-debugger_core",
+                "interpreter-test-cdp_protocol",
+                "tjit-test-debug-cdp",
+            ],
             check=True,
         )
+        tjit_selector = "^(" + "|".join(sorted(CASES | {"tjit-debug-cdp"})) + ")$"
         subprocess.run(
             [
                 "ctest",
                 "--test-dir",
                 str(tjit_build),
                 "-R",
-                "^tjit-debug-cdp$",
+                tjit_selector,
                 "--no-tests=error",
                 "--output-on-failure",
                 "--timeout",
                 "180",
             ],
+            check=True,
+        )
+        tjit_t1_env = dict(os.environ, QJS_BASELINE_JIT="1", QJS_BASELINE_JIT_THRESHOLD="1")
+        subprocess.run(
+            [
+                "ctest",
+                "--test-dir",
+                str(tjit_build),
+                "-R",
+                "^(interpreter-debugger-core|interpreter-cdp-protocol|tjit-debug-cdp)$",
+                "--no-tests=error",
+                "--output-on-failure",
+                "--timeout",
+                "180",
+            ],
+            env=tjit_t1_env,
             check=True,
         )
     if args.performance:

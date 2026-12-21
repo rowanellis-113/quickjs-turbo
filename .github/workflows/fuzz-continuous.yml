@@ -13,6 +13,10 @@ on:
         description: Differential grammar fuzz program count (Turbo vs stock NG)
         type: string
         default: "1000"
+      tjit_fuzz_runs:
+        description: Coverage-guided TJIT+RJIT ASan+UBSan differential fuzz runs per arch
+        type: string
+        default: "5000"
 
 permissions:
   contents: read
@@ -119,9 +123,15 @@ jobs:
           path: fuzz-crashes/
           if-no-files-found: ignore
 
-  differential-grammar-nightly:
-    name: Differential Grammar Fuzz (Turbo vs Stock NG, IC ON & OFF)
-    runs-on: ubuntu-24.04
+  tjit-libfuzzer-continuous:
+    name: Coverage-Guided TJIT+RJIT Diff Fuzz ASan+UBSan (${{ matrix.label }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { label: Linux x86-64, os: ubuntu-24.04, backend: LINUX_X86_64 }
+          - { label: Linux ARM64, os: ubuntu-24.04-arm, backend: LINUX_AARCH64 }
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
@@ -133,15 +143,63 @@ jobs:
           if ! command -v gcc-13 >/dev/null || ! command -v cmake >/dev/null || ! command -v ninja >/dev/null || ! command -v python3 >/dev/null; then
             sudo rm -f /etc/apt/sources.list.d/microsoft* || true
             sudo apt-get update
-            sudo apt-get install -y --no-install-recommends gcc-13 cmake ninja-build python3
+            sudo apt-get install -y --no-install-recommends gcc-13 binutils cmake ninja-build python3
           fi
 
-      - name: Build LINUX_X86_64 Turbo & Stock QuickJS-NG
+      - name: Build coverage-guided Native ASan+UBSan+ArenaPoison tjit-test-fuzz-diff
+        shell: bash
+        run: |
+          set -euo pipefail
+          CC=gcc-13 cmake -S vm -B build/tjit-fuzz -G Ninja \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DQJS_FRAME_BACKEND=${{ matrix.backend }} \
+            -DQJS_SANITIZE_NATIVE_VM=ON \
+            -DQJS_ENABLE_ASAN=ON -DQJS_ENABLE_UBSAN=ON \
+            -DQJS_HYBRID_GC=ON -DQJS_ASAN_POISON_ARENA=ON \
+            -DQJS_PROPERTY_IC=ON -DQJS_LIBFUZZER=ON -DQJS_FRAME_BUILD_TESTS=ON
+          python3 -c 'import json; d = json.load(open("build/tjit-fuzz/interpreter-backend.json", encoding="utf-8")); assert d["effective"] == "${{ matrix.backend }}", d; print("Verified effective backend:", d["effective"])'
+          cmake --build build/tjit-fuzz --target tjit-test-fuzz-diff --parallel 4
+
+      - name: Run coverage-guided TJIT+RJIT differential fuzzer
+        shell: bash
+        env:
+          TJIT_FUZZ_RUNS: ${{ inputs.tjit_fuzz_runs || '5000' }}
+          ASAN_OPTIONS: detect_stack_use_after_return=0:detect_leaks=1:halt_on_error=1:abort_on_error=1
+          UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+        run: |
+          set -euo pipefail
+          python3 -c 'import os, re; v = os.environ["TJIT_FUZZ_RUNS"]; assert re.fullmatch(r"[1-9][0-9]*", v) and 1 <= int(v) <= 100000, f"Invalid tjit_fuzz_runs: {v!r}"'
+          ./build/tjit-fuzz/tjit-test-fuzz-diff -runs="${TJIT_FUZZ_RUNS}"
+
+  differential-grammar-nightly:
+    name: Differential Grammar Fuzz (${{ matrix.label }}, JIT T=16 & T=1 & IC=OFF)
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { label: Linux x86-64, os: ubuntu-24.04, backend: LINUX_X86_64 }
+          - { label: Linux ARM64, os: ubuntu-24.04-arm, backend: LINUX_AARCH64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install GCC 13, CMake & Ninja
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v gcc-13 >/dev/null || ! command -v cmake >/dev/null || ! command -v ninja >/dev/null || ! command -v python3 >/dev/null; then
+            sudo rm -f /etc/apt/sources.list.d/microsoft* || true
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends gcc-13 binutils cmake ninja-build python3
+          fi
+
+      - name: Build ${{ matrix.backend }} Turbo & Stock QuickJS-NG
         shell: bash
         run: |
           set -euo pipefail
           CC=gcc-13 cmake -S vm -B build/turbo -G Ninja -DCMAKE_BUILD_TYPE=Release \
-            -DQJS_FRAME_BACKEND=LINUX_X86_64 -DQJS_PROPERTY_IC=ON -DQJS_FRAME_BUILD_TESTS=OFF
+            -DQJS_FRAME_BACKEND=${{ matrix.backend }} -DQJS_PROPERTY_IC=ON -DQJS_FRAME_BUILD_TESTS=OFF
           cmake --build build/turbo --target qjs_exe --parallel 4
           CC=gcc-13 cmake -S . -B build/stock-ng -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DQJS_ENABLE_TURBO=OFF
@@ -157,6 +215,9 @@ jobs:
           python3 -B vm/tests/common/fuzzing/fuzz_eval_diff.py \
             --candidate build/turbo/qjs --reference build/stock-ng/qjs \
             --count "${DIFF_COUNT}" --out build/diff-fuzz-ic-on.json
+          QJS_BASELINE_JIT=1 QJS_BASELINE_JIT_THRESHOLD=1 python3 -B vm/tests/common/fuzzing/fuzz_eval_diff.py \
+            --candidate build/turbo/qjs --reference build/stock-ng/qjs \
+            --count "${DIFF_COUNT}" --out build/diff-fuzz-tjit-t1.json
           QJS_DISABLE_PROPERTY_IC=1 python3 -B vm/tests/common/fuzzing/fuzz_eval_diff.py \
             --candidate build/turbo/qjs --reference build/stock-ng/qjs \
             --count "${DIFF_COUNT}" --out build/diff-fuzz-ic-off.json
