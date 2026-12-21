@@ -215,11 +215,15 @@ jobs:
             -DQJS_FRAME_BUILD_TESTS=ON
           python3 -c 'import json; d = json.load(open("build/stability/interpreter-backend.json", encoding="utf-8")); assert d["effective"] == "${{ matrix.backend }}", d; print("Verified effective backend:", d["effective"])'
           cmake --build build/stability --parallel 4 \
-            --target stability-oom-sweep stability-soak-memory stability-fault-recovery \
+            --target qjs_exe stability-oom-sweep stability-soak-memory stability-fault-recovery \
                      stability-mt-runtime stability-bytecode-roundtrip \
                      stability-fuzz-bytecode-read stability-fuzz-regexp-json \
                      stability-fuzz-gc-graph \
                      tjit-test-unit tjit-test-jit-gcstress tjit-test-fuzz-diff
+          cmake -S . -B build/stock-ng -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DQJS_ENABLE_TURBO=OFF
+          cmake --build build/stock-ng --target qjs_exe --parallel 4
 
       - name: Run full stability suite
         shell: bash
@@ -237,6 +241,11 @@ jobs:
               --output-on-failure --verbose
           QJS_JIT_GC_STRESS=1 QJS_BASELINE_JIT=1 QJS_BASELINE_JIT_THRESHOLD=1 \
             ./build/stability/tjit-test-unit
+          QJS_BASELINE_JIT=1 QJS_BASELINE_JIT_THRESHOLD=1 \
+            python3 -B vm/tests/common/fuzzing/fuzz_eval_diff.py \
+              --candidate build/stability/qjs --reference build/stock-ng/qjs \
+              --count 150 --seed "${GITHUB_RUN_ID}" \
+              --out build/diff-fuzz-macos-tjit-t1.json
 
   android-arm64-stability:
     name: Android arm64-v8a (ANDROID_ARM64) Exhaustive OOM Sweep & Soak
@@ -369,7 +378,7 @@ jobs:
                      stability-fuzz-bytecode-read stability-fuzz-regexp-json \
                      stability-fuzz-gc-graph
           ctest --test-dir build/asan-native-x64 --no-tests=error \
-            -R '^(interpreter-turbo-api|interpreter-hybrid-gc-|interpreter-gc-frame-scheduler|interpreter-arena-asan-|tjit-unit-asan-poison-pools|tjit-t1-jit-gcstress|tjit-fuzz-diff|stability-)' \
+            -R '^(interpreter-turbo-api|interpreter-hybrid-gc-|interpreter-gc-frame-scheduler|interpreter-arena-asan-|tjit-unit-asan-poison-pools|tjit-t1-jit-gcstress|tjit-fuzz-diff|tjit-t1-stability-(oom-sweep|mt-runtime)|stability-)' \
             --output-on-failure --verbose
 
       - name: ThreadSanitizer multi-runtime concurrency torture
@@ -607,7 +616,7 @@ jobs:
                      stability-mt-runtime stability-bytecode-roundtrip \
                      stability-fuzz-bytecode-read stability-fuzz-regexp-json stability-fuzz-gc-graph
           ctest --test-dir build/asan-native-arm64 --no-tests=error \
-            -R '^(interpreter-turbo-api|interpreter-hybrid-gc-|interpreter-gc-frame-scheduler|interpreter-arena-asan-|tjit-unit-asan-poison-pools|tjit-t1-jit-gcstress|tjit-fuzz-diff|stability-)' \
+            -R '^(interpreter-turbo-api|interpreter-hybrid-gc-|interpreter-gc-frame-scheduler|interpreter-arena-asan-|tjit-unit-asan-poison-pools|tjit-t1-jit-gcstress|tjit-fuzz-diff|tjit-t1-stability-(oom-sweep|mt-runtime)|stability-)' \
             --output-on-failure --verbose
 
   valgrind-native-x64:
@@ -680,7 +689,7 @@ jobs:
                      stability-mt-runtime stability-bytecode-roundtrip \
                      stability-fuzz-bytecode-read stability-fuzz-regexp-json stability-fuzz-gc-graph
           ctest --test-dir build/asan-native-macos-arm64 --no-tests=error \
-            -R '^(interpreter-turbo-api|interpreter-hybrid-gc-|interpreter-gc-frame-scheduler|interpreter-arena-asan-|tjit-unit-asan-poison-pools|tjit-t1-jit-gcstress|tjit-fuzz-diff|stability-)' \
+            -R '^(interpreter-turbo-api|interpreter-hybrid-gc-|interpreter-gc-frame-scheduler|interpreter-arena-asan-|tjit-unit-asan-poison-pools|tjit-t1-jit-gcstress|tjit-fuzz-diff|tjit-t1-stability-(oom-sweep|mt-runtime)|stability-)' \
             --output-on-failure --verbose
 
   sanitizers-macos-x86-64-native:
@@ -715,5 +724,5 @@ jobs:
                      stability-mt-runtime stability-bytecode-roundtrip \
                      stability-fuzz-bytecode-read stability-fuzz-regexp-json stability-fuzz-gc-graph
           ctest --test-dir build/asan-native-macos-x86_64 --no-tests=error \
-            -R '^(interpreter-turbo-api|interpreter-hybrid-gc-|interpreter-gc-frame-scheduler|interpreter-arena-asan-|tjit-unit-asan-poison-pools|tjit-t1-jit-gcstress|tjit-fuzz-diff|stability-)' \
+            -R '^(interpreter-turbo-api|interpreter-hybrid-gc-|interpreter-gc-frame-scheduler|interpreter-arena-asan-|tjit-unit-asan-poison-pools|tjit-t1-jit-gcstress|tjit-fuzz-diff|tjit-t1-stability-(oom-sweep|mt-runtime)|stability-)' \
             --output-on-failure --verbose

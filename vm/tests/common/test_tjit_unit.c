@@ -7841,6 +7841,7 @@ static int test_u77_audit_4cd2fb5f_regressions(void)
 
 typedef struct {
     int tid;
+    int wave;
     int ok;
 } U78MtArg;
 
@@ -7855,23 +7856,42 @@ static void *u78_mt_regexp_test_worker(void *arg)
         JS_FreeRuntime(rt);
         return NULL;
     }
-    char src[512];
+    char src[1536];
     snprintf(
         src, sizeof(src),
         "(() => {\n"
         "  for (let p = 0; p < %d; p++) Object.defineProperty(RegExp.prototype, 'pad_' + p, { value: p, configurable: true });\n"
         "  const re = /foo\\d+/;\n"
-        "  let h = 0;\n"
-        "  for (let i = 0; i < 400; i++) {\n"
-        "    if (re.test('xxfoo' + i + 'yy')) h++;\n"
-        "    if (re.test('nomatch_here')) h += 1000;\n"
+        "  const reEmpty = /(?:)/g;\n"
+        "  const reSym = /(\\d)/g;\n"
+        "  const arr = [1, 2, 3, 4, 5];\n"
+        "  const obj = { a: 1, b: 2, c: 3 };\n"
+        "  function hot(n) {\n"
+        "    let acc = 0;\n"
+        "    for (let i = 0; i < n; i++) {\n"
+        "      if (re.test('xxfoo' + i + 'yy')) acc += 1;\n"
+        "      if (re.test('nomatch_here')) acc += 10000;\n"
+        "      if ('ab'.replace(reEmpty, '_') === '_a_b_') acc += 2;\n"
+        "      if ('x1y2'.replace(reSym, '[$1]') === 'x[1]y[2]') acc += 4;\n"
+        "      const sl = arr.slice(1, 4);\n"
+        "      if (sl.length === 3 && sl[0] === 2 && sl[2] === 4) acc += 8;\n"
+        "      let isum = 0;\n"
+        "      for (const v of sl) isum += v;\n"
+        "      if (isum === 9) acc += 16;\n"
+        "      let kcnt = 0;\n"
+        "      for (const k in obj) kcnt += obj[k];\n"
+        "      if (kcnt === 6) acc += 32;\n"
+        "      const yr = new Date(1700000000000 + (i & 7) * 86400000).getUTCFullYear();\n"
+        "      if (yr === 2023) acc += 64;\n"
+        "    }\n"
+        "    return acc;\n"
         "  }\n"
-        "  return h;\n"
+        "  return hot(160);\n"
         "})()",
-        (a->tid + 1) * 4);
+        (a->tid + a->wave + 1) * 4);
     JSValue v = JS_Eval(ctx, src, strlen(src), "<u78_mt>", JS_EVAL_TYPE_GLOBAL);
     int32_t out = -1;
-    if (!JS_IsException(v) && JS_ToInt32(ctx, &out, v) == 0 && out == 400)
+    if (!JS_IsException(v) && JS_ToInt32(ctx, &out, v) == 0 && out == 160 * 127)
         a->ok = 1;
     JS_FreeValue(ctx, v);
     JS_FreeContext(ctx);
@@ -8017,18 +8037,24 @@ static int test_u78_macos_x86_audit_b9fd2aa0_parity(void)
     CHECK(run_u78_on_runtime(0, jit_out, sizeof(jit_out)) == 0, "u78 JIT run");
     CHECK(run_u78_on_runtime(1, ref_out, sizeof(ref_out)) == 0, "u78 Tier-0 reference run");
     CHECK(strcmp(jit_out, ref_out) == 0, "u78 JIT vs Tier-0 exact parity");
-    /* P0-1: Concurrent multi-thread RegExp#test cache isolation */
-    U78MtArg args[4];
-    pthread_t ths[4];
-    memset(args, 0, sizeof(args));
-    for (int i = 0; i < 4; i++) {
-        args[i].tid = i;
-        CHECK(pthread_create(&ths[i], NULL, u78_mt_regexp_test_worker, &args[i]) == 0,
-              "u78 spawn mt regexp worker");
-    }
-    for (int i = 0; i < 4; i++) {
-        CHECK(pthread_join(ths[i], NULL) == 0, "u78 join mt regexp worker");
-        CHECK(args[i].ok == 1, "u78 mt regexp worker ok");
+    /* P0-1 & P1-4: 2 waves x 8 concurrent threads saturate & overflow the 4-slot macOS x86-64
+     * %gs:0 unified TLS cache (slow-path fallback), then exit to trigger pthread_key destructor
+     * (tsd = 2) and verify CAS slot reclamation across wave 2 while exercising RegExp, Array#slice,
+     * Array iter, for..in, Date, and TJIT+RJIT caches concurrently. */
+    for (int wave = 0; wave < 2; wave++) {
+        U78MtArg args[8];
+        pthread_t ths[8];
+        memset(args, 0, sizeof(args));
+        for (int i = 0; i < 8; i++) {
+            args[i].tid = i;
+            args[i].wave = wave;
+            CHECK(pthread_create(&ths[i], NULL, u78_mt_regexp_test_worker, &args[i]) == 0,
+                  "u78 spawn mt tls/regexp worker");
+        }
+        for (int i = 0; i < 8; i++) {
+            CHECK(pthread_join(ths[i], NULL) == 0, "u78 join mt tls/regexp worker");
+            CHECK(args[i].ok == 1, "u78 mt tls/regexp worker ok");
+        }
     }
     return 0;
 }
