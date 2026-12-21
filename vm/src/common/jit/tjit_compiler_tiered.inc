@@ -66,8 +66,7 @@ emit_range_start:
                 uint32_t p2 = p1 + (uint32_t)isz1;
                 int32_t cont = tb_new_label(c);
                 int32_t slow_push = tb_new_label(c);
-                int32_t slow = tc_add_slow(&cu->tc, TJIT_SLOW_ELIDED_ARGS_GET, p2, cont, -1,
-                                           cu->elide_args_mapped, 0);
+                int32_t slow = tc_add_slow(&cu->tc, TJIT_SLOW_ELIDED_ARGS_GET, p2, cont, -1, 0, 0);
                 int is_const = 0;
                 int32_t cidx = 0;
                 int is_arg = 0;

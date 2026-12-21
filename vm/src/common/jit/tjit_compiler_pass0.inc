@@ -68,7 +68,6 @@ typedef struct TJitCompileCtx {
     uint32_t elide_rest_apply_end;
     uint8_t elide_rest_is_method;
     int32_t elide_args_loc;
-    uint8_t elide_args_mapped;
     uint32_t elide_args_start;
     uint32_t elide_args_end;
     TJitLbbvBlk lbbv_blks[TJIT_LBBV_MAX_BLKS];
@@ -905,9 +904,7 @@ static void tc_pass0_analyze_and_plan_blocks(TJitCompileCtx *cu)
         !tc_is_boundary(cu->tc.boundaries, rstart) &&
         !tc_is_boundary(cu->tc.boundaries, rstart + 2)) {
         uint8_t sarg = bc[rstart + 1];
-        int is_unmapped_a = (sarg == OP_SPECIAL_OBJECT_ARGUMENTS);
-        int is_mapped_a = (sarg == OP_SPECIAL_OBJECT_MAPPED_ARGUMENTS && !cu->has_arg_mut);
-        if (is_unmapped_a || is_mapped_a) {
+        if (sarg == OP_SPECIAL_OBJECT_ARGUMENTS) {
             uint8_t pop0 = bc[rstart + 2];
             int32_t aloc = -1;
             uint32_t put_end = 0;
@@ -1016,11 +1013,8 @@ static void tc_pass0_analyze_and_plan_blocks(TJitCompileCtx *cu)
                 }
                 if (safe) {
                     cu->elide_args_loc = aloc;
-                    cu->elide_args_mapped = (uint8_t)is_mapped_a;
                     cu->elide_args_start = rstart;
                     cu->elide_args_end = put_end;
-                    if (is_mapped_a)
-                        cu->tc.has_mapped_args = 0;
                 }
             }
         }

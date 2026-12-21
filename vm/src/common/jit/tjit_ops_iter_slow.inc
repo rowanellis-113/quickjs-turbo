@@ -1693,7 +1693,7 @@ static __maybe_unused int tjit_slow_apply(TJitState *st, int magic)
 
 static inline int tjit_array_iter_intact(JSContext *ctx, TJitRuntime *jrt);
 
-static __maybe_unused int tjit_slow_elided_args_get(TJitState *st, int is_mapped)
+static __maybe_unused int tjit_slow_elided_args_get(TJitState *st)
 {
     JSContext *ctx = st->ctx;
     JSValue *sp = st->sp;
@@ -1706,9 +1706,7 @@ static __maybe_unused int tjit_slow_elided_args_get(TJitState *st, int is_mapped
             return 0;
         }
     }
-    JSValue aobj = is_mapped ? js_build_mapped_arguments(ctx, st->argc, st->argv, st->sf,
-                                                         min_int(st->argc, st->b->arg_count))
-                             : js_build_arguments(ctx, st->argc, st->argv);
+    JSValue aobj = js_build_arguments(ctx, st->argc, st->argv);
     if (unlikely(JS_IsException(aobj)))
         return 1;
     JSValue res = JS_GetPropertyValue(ctx, aobj, idx_val);
