@@ -1,6 +1,6 @@
 # Integrated Optimization Components
 
-Use [BUILDING.md](BUILDING.md) to build the product configuration on the pinned QuickJS-NG `0.18.0` (`d7215b0ad3`) public API. Sources are organized strictly under `vm/{src,asm,tools,cmake,tests}/{common,arm64,x86,wasm}`. See [ABI-AND-BASELINE-JIT.md](ABI-AND-BASELINE-JIT.md) for the shipping register-frame ABI contracts and the proposed optional bytecode-driven Baseline JIT roadmap.
+Use [BUILDING.md](BUILDING.md) to build the product configuration on the pinned QuickJS-NG `0.18.0` (`d7215b0ad3`) public API. Sources are organized strictly under `vm/{src,asm,tools,cmake,tests}/{common,arm64,x86,wasm}`. See [ABI-AND-BASELINE-JIT.md](ABI-AND-BASELINE-JIT.md) for the shipping register-frame ABI contracts, three-tier Baseline JIT (`TJIT+RJIT`), and adaptive `WASM-JIT`.
 
 ## Component Map
 

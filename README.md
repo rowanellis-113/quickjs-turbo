@@ -119,7 +119,7 @@ On x86-64 and ARM64, the interpreter checks stack bounds, argument counts and br
 `quickjs.h` defines the upstream API. `quickjs-turbo.h` adds runtime controls. The debugger uses the Chrome DevTools Protocol (CDP).
 `vm/` holds the interpreter, build rules and tests. Upstream sources retain their original hashes.
 
-Native builds use DWARF CFI or Win64 SEH for unwinding and allocate no writable executable memory (`0 RWX`). Linux x86-64 supports CET-IBT.
+Native builds use DWARF CFI or Win64 SEH for unwinding and Linux CET-IBT (`endbr64`). Native TVM builds layer the strict-W^X three-tier Baseline JIT (`QJS_BASELINE_JIT=AUTO`, disable via `-DQJS_BASELINE_JIT=OFF` or `QJS_BASELINE_JIT=0` for strict zero-JIT / `0 RWX`); Wasm32 builds enable adaptive `WASM-JIT` (`QJS_WASM_JIT=AUTO`, disable via `QJS_WASM_JIT=0`).
 
 QBC v2 loads bytecode on demand from `mmap` and can share immutable `.rodata`. On Linux, loading 5% of a 1,000-module bundle took 0.57 ms vs 2.88 ms for legacy bytecode. Boot heap fell from 3.76 to 1.45 MiB (`-61%`). Hosts can defer GC work to idle time.
 
@@ -132,6 +132,7 @@ QBC v2 loads bytecode on demand from `mmap` and can share immutable `.rodata`. O
 | Linux | `x86-64` | `LINUX_X86_64` | GCC 13+ (`manylinux_2_28` glibc, Alpine `musl`, `-fPIC`) |
 | Linux | `ARM64` | `LINUX_AARCH64` | GCC 13+ (`manylinux_2_28` glibc, Alpine `musl`, `-fPIC`) |
 | Android | `arm64-v8a` | `ANDROID_ARM64` | NDK r26+ (CI: r29, Clang) |
+| Android | `x86_64` | `ANDROID_X86_64` | NDK r26+ (CI: r29, Clang) |
 | Windows | `x64` | `WIN_X86_64` | MSVC (`/MD`, `/MT`), MinGW |
 | macOS | `x86-64` | `MACOS_X86_64` | Apple Clang |
 | macOS | `ARM64` | `MACOS_ARM64` | Apple Clang |

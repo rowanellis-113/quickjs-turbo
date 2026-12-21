@@ -9821,6 +9821,108 @@ static void test_lazy_modules(void)
     JS_FreeRuntime(writer);
 }
 
+typedef struct TurboAbufReentState {
+    JSContext *ctx;
+    JSValue raw_ab;
+    int free_count;
+    int realloc_count;
+    int cb_observed_detached_and_zeroed;
+    int reent_resize_threw_typeerror;
+} TurboAbufReentState;
+
+static void *turbo_test_reent_realloc(JSRuntime *rt, void *opaque, void *ptr, size_t size)
+{
+    TurboAbufReentState *st = (TurboAbufReentState *)opaque;
+    (void)rt;
+    if (size == 0) {
+        st->free_count++;
+        if (st->ctx && JS_IsObject(st->raw_ab)) {
+            JS_DetachArrayBuffer(st->ctx, st->raw_ab);
+            JSValue chk = eval_val(st->ctx,
+                                   "(typeof __turboU8 !== 'undefined' && __turboU8.byteLength === 0"
+                                   " && __turboU8[0] === undefined) ? 1 : 0;",
+                                   "<turbo_abuf_free_cb>");
+            int32_t ok = 0;
+            assert(JS_ToInt32(st->ctx, &ok, chk) == 0);
+            JS_FreeValue(st->ctx, chk);
+            if (ok == 1)
+                st->cb_observed_detached_and_zeroed = 1;
+        }
+        free(ptr);
+        return NULL;
+    }
+    st->realloc_count++;
+    if (st->ctx && JS_IsObject(st->raw_ab)) {
+        JS_DetachArrayBuffer(st->ctx, st->raw_ab);
+        JSValue r2 = eval_val(st->ctx,
+                              "try { globalThis.__turboRab.resize(8); 0; } catch (e) {"
+                              " e instanceof TypeError ? 1 : 0; }",
+                              "<turbo_abuf_reent_resize>");
+        int32_t threw = 0;
+        assert(JS_ToInt32(st->ctx, &threw, r2) == 0);
+        JS_FreeValue(st->ctx, r2);
+        if (threw == 1)
+            st->reent_resize_threw_typeerror = 1;
+    }
+    return realloc(ptr, size);
+}
+
+static void test_nonreentrant_external_array_buffer(void)
+{
+    JSRuntime *rt = JS_NewRuntime();
+    assert(rt != NULL);
+    JSContext *ctx = JS_NewContext(rt);
+    assert(ctx != NULL);
+    JSValue g = JS_GetGlobalObject(ctx);
+
+    /* A. Detach pre-zeroes TypedArray views before realloc_func(0) and blocks re-entrant detach. */
+    TurboAbufReentState st1;
+    memset(&st1, 0, sizeof(st1));
+    st1.ctx = ctx;
+    uint8_t *raw1 = (uint8_t *)malloc(16);
+    assert(raw1 != NULL);
+    memset(raw1, 9, 16);
+    JSValue ab1 = JS_NewArrayBuffer(ctx, raw1, 16, 0, turbo_test_reent_realloc, &st1, false);
+    assert(!JS_IsException(ab1));
+    st1.raw_ab = ab1;
+    assert(JS_SetPropertyStr(ctx, g, "__turboAb", JS_DupValue(ctx, ab1)) >= 0);
+    JSValue v1 = eval_val(ctx, "globalThis.__turboU8 = new Uint8Array(__turboAb); __turboU8[0];",
+                          "<turbo_abuf_a>");
+    int32_t iv1 = 0;
+    assert(JS_ToInt32(ctx, &iv1, v1) == 0 && iv1 == 9);
+    JS_FreeValue(ctx, v1);
+    JS_DetachArrayBuffer(ctx, ab1);
+    assert(st1.free_count == 1 && st1.cb_observed_detached_and_zeroed == 1);
+    st1.raw_ab = JS_UNDEFINED;
+    JS_SetPropertyStr(ctx, g, "__turboAb", JS_UNDEFINED);
+    JS_SetPropertyStr(ctx, g, "__turboU8", JS_UNDEFINED);
+    JS_FreeValue(ctx, ab1);
+
+    /* B. Resizable external ArrayBuffer blocks re-entrant resize() and JS_DetachArrayBuffer(). */
+    TurboAbufReentState st2;
+    memset(&st2, 0, sizeof(st2));
+    st2.ctx = ctx;
+    uint8_t *raw2 = (uint8_t *)malloc(16);
+    assert(raw2 != NULL);
+    memset(raw2, 5, 16);
+    JSValue ab2 = JS_NewArrayBuffer(ctx, raw2, 16, 64, turbo_test_reent_realloc, &st2, false);
+    assert(!JS_IsException(ab2));
+    st2.raw_ab = ab2;
+    assert(JS_SetPropertyStr(ctx, g, "__turboRab", JS_DupValue(ctx, ab2)) >= 0);
+    JSValue v2 = eval_val(ctx, "__turboRab.resize(32); __turboRab.byteLength;", "<turbo_abuf_b>");
+    int32_t iv2 = 0;
+    assert(JS_ToInt32(ctx, &iv2, v2) == 0 && iv2 == 32);
+    JS_FreeValue(ctx, v2);
+    assert(st2.realloc_count == 1 && st2.reent_resize_threw_typeerror == 1 && st2.free_count == 0);
+    st2.raw_ab = JS_UNDEFINED;
+    JS_SetPropertyStr(ctx, g, "__turboRab", JS_UNDEFINED);
+    JS_FreeValue(ctx, ab2);
+
+    JS_FreeValue(ctx, g);
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
+}
+
 int main(int argc, char **argv)
 {
     const char *case_filter = NULL;
@@ -9889,6 +9991,7 @@ int main(int argc, char **argv)
         {"pr46_deep_audit_regressions", test_pr46_deep_audit_regressions},
         {"custom_alloc_fast_value_pools", test_custom_alloc_fast_value_pools},
         {"audit_2026_12_17_regressions", test_audit_2026_12_17_regressions},
+        {"nonreentrant_external_array_buffer", test_nonreentrant_external_array_buffer},
     };
     const size_t case_count = sizeof(kCases) / sizeof(kCases[0]);
     if (list_only) {

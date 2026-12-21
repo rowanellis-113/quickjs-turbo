@@ -1742,8 +1742,6 @@ static JSValue tjit_fast_json_parse(JSContext *ctx, JSValueConst text_val, int *
     TJitJsonParser jp;
     jp.ctx = ctx;
     jp.rt = rt;
-    if (!rt->tjit_rt || !rt->tjit_rt->enabled)
-        return JS_UNDEFINED;
     jp.jrt = rt->tjit_rt;
     jp.p = buf;
     jp.end = buf + len;

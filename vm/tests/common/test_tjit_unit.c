@@ -6164,6 +6164,7 @@ typedef struct TJitAbufReentState {
     int free_count;
     int realloc_count;
     int cb_observed_detached_and_zeroed;
+    int reent_resize_threw_typeerror;
 } TJitAbufReentState;
 
 static void *tjit_test_reent_realloc(JSRuntime *rt, void *opaque, void *ptr, size_t size)
@@ -6199,6 +6200,12 @@ static void *tjit_test_reent_realloc(JSRuntime *rt, void *opaque, void *ptr, siz
             st->ctx,
             "try { globalThis.__tjitRab.resize(8); 0; } catch (e) { e instanceof TypeError ? 1 : 0; }",
             88, "<tjit_rab_reent>", JS_EVAL_TYPE_GLOBAL);
+        if (!JS_IsException(r2)) {
+            int32_t threw = 0;
+            JS_ToInt32(st->ctx, &threw, r2);
+            if (threw == 1)
+                st->reent_resize_threw_typeerror = 1;
+        }
         JS_FreeValue(st->ctx, r2);
     }
     return realloc(ptr, size);
@@ -6245,6 +6252,29 @@ static int test_u65b_nonreentrant_external_array_buffer_jit_parity(void)
     JS_SetPropertyStr(ctx, g, "__tjitAb", JS_UNDEFINED);
     JS_SetPropertyStr(ctx, g, "__tjitU8", JS_UNDEFINED);
     JS_FreeValue(ctx, ab);
+
+    /* B. Resizable external ArrayBuffer blocks re-entrant resize() and JS_DetachArrayBuffer(). */
+    TJitAbufReentState st2;
+    memset(&st2, 0, sizeof(st2));
+    st2.ctx = ctx;
+    uint8_t *raw2 = (uint8_t *)malloc(16);
+    CHECK(raw2 != NULL, "u65b malloc raw2");
+    memset(raw2, 5, 16);
+    JSValue rab = JS_NewArrayBuffer(ctx, raw2, 16, 64, tjit_test_reent_realloc, &st2, false);
+    CHECK(!JS_IsException(rab), "u65b JS_NewArrayBuffer resizable");
+    st2.raw_ab = rab;
+    JS_SetPropertyStr(ctx, g, "__tjitRab", JS_DupValue(ctx, rab));
+    JSValue rsz = JS_Eval(ctx, "__tjitRab.resize(32); __tjitRab.byteLength;", 43, "<u65b_rab>",
+                          JS_EVAL_TYPE_GLOBAL);
+    int32_t blen = 0;
+    CHECK(!JS_IsException(rsz) && JS_ToInt32(ctx, &blen, rsz) == 0 && blen == 32,
+          "u65b resizable external ArrayBuffer resize");
+    JS_FreeValue(ctx, rsz);
+    CHECK(st2.realloc_count == 1 && st2.reent_resize_threw_typeerror == 1 && st2.free_count == 0,
+          "u65b resizable realloc_func blocks reentrant resize/detach");
+    st2.raw_ab = JS_UNDEFINED;
+    JS_SetPropertyStr(ctx, g, "__tjitRab", JS_UNDEFINED);
+    JS_FreeValue(ctx, rab);
     JS_SetPropertyStr(ctx, g, "__tjitReadTa", JS_UNDEFINED);
     JS_FreeValue(ctx, g);
     JS_FreeContext(ctx);
@@ -7954,6 +7984,8 @@ static int run_u78_on_runtime(int force_interp, char *out_buf, size_t out_cap)
         "  function argsEdge(i) { return (arguments[0] | 0) + (arguments[i] === undefined ? 10 : arguments[i]) + (arguments[-1] === undefined ? 1 : 0); }\n"
         "  function argsGetterLen() { Object.defineProperty(arguments, 'length', { get: () => 77 }); return arguments.length; }\n"
         "  function argsDeletedLen() { delete arguments.length; arguments.x = 7; return arguments.length === undefined ? 13 : -999; }\n"
+        "  function argsGetterLenT1() { Object.defineProperty(arguments, 'length', { get: () => 77 }); return arguments.length; }\n"
+        "  function argsDeletedLenT1() { delete arguments.length; arguments.x = 7; return arguments.length === undefined ? 13 : -999; }\n"
         "  function strictMutNoLoop(a) { 'use strict'; a = 99; return arguments[0]; }\n"
         "  function defaultParamNoLoop(a = 10) { return arguments[0] === undefined ? 1 : 99; }\n"
         "  function osrStrictMut2(a) { 'use strict'; a = 99; var s = 0; for (var i = 0; i < 4000; i++) s += arguments[0]; return s; }\n"
@@ -7963,10 +7995,11 @@ static int run_u78_on_runtime(int force_interp, char *out_buf, size_t out_cap)
         "    aAcc += sumStrict(1, 2, 3, r & 3);\n"
         "    aAcc += sumMapped(r & 3, 5, 6, 7);\n"
         "    aAcc += argsEdge(r & 1 ? 0 : 9);\n"
+        "    aAcc += argsGetterLen(1, 2) + argsDeletedLen(1, 2);\n"
         "    aAcc += strictMutNoLoop(1) + defaultParamNoLoop(undefined);\n"
         "  }\n"
-        "  /* Keep argsGetterLen/argsDeletedLen at <=4 calls so T=1 exercises Tier-1 OP_get_length directly! */\n"
-        "  for (let t1 = 0; t1 < 4; t1++) aAcc += argsGetterLen(1, 2) + argsDeletedLen(1, 2);\n"
+        "  /* Keep argsGetterLenT1/argsDeletedLenT1 at <=4 calls so T=1 exercises Tier-1 OP_get_length directly! */\n"
+        "  for (let t1 = 0; t1 < 4; t1++) aAcc += argsGetterLenT1(1, 2) + argsDeletedLenT1(1, 2);\n"
         "  aAcc += osrStrictMut2(1);\n"
         "  aAcc += strictMutNoLoop(1) + defaultParamNoLoop(undefined);\n"
         "  Object.prototype[5] = 42;\n"
@@ -7975,17 +8008,18 @@ static int run_u78_on_runtime(int force_interp, char *out_buf, size_t out_cap)
         "  for (let r = 0; r < 80; r++) ap5 += argsProto5(1, 2);\n"
         "  delete Object.prototype[5];\n"
         "\n"
-        "  /* P1-5: Symbol istr_cache on {}, Object.create(Object.prototype), OP_get_array_el2, cold_tail, in */\n"
+        "  /* P1-5: Symbol istr_cache on {}, Object.create(Object.prototype), Object.create(null), OP_get_array_el2, cold_tail, in */\n"
         "  const sMiss = Symbol('miss');\n"
         "  const sCall = Symbol('call');\n"
         "  const oEmpty = {};\n"
         "  const oCreate = Object.create(Object.prototype);\n"
+        "  const oNullProto = Object.create(null);\n"
         "  const oWithFn = { [sCall]() { return 9; }, x: 1 };\n"
         "  function symProbe(o, k) { return (o[k] === undefined ? 1 : 0) + (k in o ? 10 : 0); }\n"
         "  function symCall(o, k) { return o[k](); }\n"
         "  let sAcc = 0;\n"
         "  for (let r = 0; r < 160; r++) {\n"
-        "    sAcc += symProbe(oEmpty, sMiss) + symProbe(oCreate, sMiss) + symProbe(oWithFn, sCall) + symCall(oWithFn, sCall);\n"
+        "    sAcc += symProbe(oEmpty, sMiss) + symProbe(oCreate, sMiss) + symProbe(oNullProto, sMiss) + symProbe(oWithFn, sCall) + symCall(oWithFn, sCall);\n"
         "  }\n"
         "  Object.prototype[sMiss] = 55;\n"
         "  const symProtoInvalidated = (symProbe(oEmpty, sMiss) === 10 && symProbe(oCreate, sMiss) === 10) ? 1 : 0;\n"
@@ -8056,6 +8090,246 @@ static int test_u78_macos_x86_audit_b9fd2aa0_parity(void)
             CHECK(args[i].ok == 1, "u78 mt tls/regexp worker ok");
         }
     }
+    return 0;
+}
+
+static int run_u79_on_runtime(int force_interp, char *out_buf, size_t out_cap)
+{
+    const char *prev_jit = getenv("QJS_BASELINE_JIT");
+    char saved_jit[32] = {0};
+    int had_prev = (prev_jit != NULL);
+    if (had_prev)
+        snprintf(saved_jit, sizeof(saved_jit), "%s", prev_jit);
+    if (force_interp)
+        setenv("QJS_BASELINE_JIT", "0", 1);
+    JSRuntime *rt = JS_NewRuntime();
+    if (force_interp) {
+        if (had_prev)
+            setenv("QJS_BASELINE_JIT", saved_jit, 1);
+        else
+            unsetenv("QJS_BASELINE_JIT");
+    }
+    if (!rt)
+        return 1;
+    JSContext *ctx = JS_NewContext(rt);
+    if (!ctx) {
+        JS_FreeRuntime(rt);
+        return 1;
+    }
+    const char *src =
+        "(function() {\n"
+        "  /* B-5a: Math.sqrt pure-ASM edge cases (0-arg, extra-arg RC, -0.0, int, NaN, str, valueOf) */\n"
+        "  function sqrtEdges(x, y, s, obj) {\n"
+        "    const a0 = Number.isNaN(Math.sqrt()) ? 1 : 0;\n"
+        "    const a1 = Math.sqrt(16, { a: x, b: s });\n"
+        "    const negZero = (1 / Math.sqrt(-0.0) === -Infinity) ? 1 : 0;\n"
+        "    const aInt = Math.sqrt(x);\n"
+        "    const aNeg = Number.isNaN(Math.sqrt(y)) ? 1 : 0;\n"
+        "    const aStr = Math.sqrt(s);\n"
+        "    const aObj = Math.sqrt(obj);\n"
+        "    return a0 + a1 + negZero + aInt + aNeg + aStr + aObj;\n"
+        "  }\n"
+        "  const vo = { valueOf() { return 49; } };\n"
+        "  let mAcc = 0;\n"
+        "  for (let i = 0; i < 150; i++) mAcc += sqrtEdges(9, -1, '25', vo);\n"
+        "\n"
+        "  /* B-5b: Consecutive JSON.stringify decline-recovery + space=2 fast path */\n"
+        "  let jAcc = 0;\n"
+        "  const declined = { a: 1, toJSON() { return { ok: 2 }; } };\n"
+        "  const plain = { x: 10, y: 'hi', z: [1, 2, 3] };\n"
+        "  for (let i = 0; i < 150; i++) {\n"
+        "    const s1 = JSON.stringify(declined);\n"
+        "    const s2 = JSON.stringify(plain);\n"
+        "    const s3 = JSON.stringify(plain, null, 2);\n"
+        "    jAcc += s1.length + s2.length + s3.length;\n"
+        "  }\n"
+        "  delete declined.toJSON;\n"
+        "  const afterDel = JSON.stringify(declined);\n"
+        "  return `${mAcc}:${jAcc}:${afterDel}`;\n"
+        "})()";
+    JSValue rv = JS_Eval(ctx, src, strlen(src), "<u79>", JS_EVAL_TYPE_GLOBAL);
+    int bad = 0;
+    if (JS_IsException(rv)) {
+        JSValue exc = JS_GetException(ctx);
+        const char *es = JS_ToCString(ctx, exc);
+        fprintf(stderr, "U79 exception (interp=%d): %s\n", force_interp, es ? es : "?");
+        if (es)
+            JS_FreeCString(ctx, es);
+        JS_FreeValue(ctx, exc);
+        bad = 1;
+    } else {
+        const char *cs = JS_ToCString(ctx, rv);
+        if (!cs) {
+            bad = 1;
+        } else {
+            snprintf(out_buf, out_cap, "%s", cs);
+            JS_FreeCString(ctx, cs);
+        }
+    }
+    JS_FreeValue(ctx, rv);
+    JS_FreeContext(ctx);
+    JS_RunGC(rt);
+    JS_FreeRuntime(rt);
+    return bad;
+}
+
+#if defined(_WIN32) && (defined(__x86_64__) || defined(_M_X64))
+typedef struct TJitWinAbiCanaryArg {
+    JSContext *ctx;
+    int ok;
+} TJitWinAbiCanaryArg;
+
+static void u79_win_abi_canary_eval(void *opaque)
+{
+    TJitWinAbiCanaryArg *arg = (TJitWinAbiCanaryArg *)opaque;
+    const char *script =
+        "(function() {\n"
+        "  const s = '____aaaaabbbbb1234567890_hello_foo_bar_baz_qux_DEADbeef0123456789_'.repeat(8);\n"
+        "  const pats = [\n"
+        "    /hello/, /x/, /^____/, /foo|bar|baz|qux/,\n"
+        "    /[a-z0-9_]+/, /[a-fA-F0-9]+/, /[a-z]+[0-9]+/,\n"
+        "    /([a-z]+)([0-9]+)_([a-z]+)/, /[a-z]+?[0-9]+?_/,\n"
+        "    /[a-z]{3,8}[0-9]{2,6}/, /([a-z0-9]+)*X/, /(a+)+b/,\n"
+        "    /[a-z0-9_]+(?:foo|bar|baz)[0-9a-f]+/g,\n"
+        "    /(?:[a-z]{2,5}|[0-9]{2,5})+?hello/,\n"
+        "  ];\n"
+        "  let acc = 0;\n"
+        "  for (let iter = 0; iter < 60; iter++) {\n"
+        "    for (let i = 0; i < pats.length; i++) {\n"
+        "      const m = pats[i].exec(s);\n"
+        "      if (m) acc += m[0].length;\n"
+        "      if (pats[i].test(s)) acc++;\n"
+        "    }\n"
+        "    let a = 1.5, b = 2.25, c = 3.75, d = 4.125;\n"
+        "    for (let j = 0; j < 120; j++) {\n"
+        "      a = Math.sqrt(a + 1.0) + b * 0.5;\n"
+        "      b = b + c * 0.25 - d * 0.125;\n"
+        "      c = c * 0.99 + a * 0.01;\n"
+        "      d = d + (j & 7) * 0.5;\n"
+        "    }\n"
+        "    acc += ((a + b + c + d) | 0) + JSON.stringify({ k: iter, v: 'ok' }).length;\n"
+        "  }\n"
+        "  return acc;\n"
+        "})();";
+    JSValue v = JS_Eval(arg->ctx, script, strlen(script), "<u79_abi_canary>", JS_EVAL_TYPE_GLOBAL);
+    if (!JS_IsException(v)) {
+        int32_t res = 0;
+        if (JS_ToInt32(arg->ctx, &res, v) == 0 && res != 0)
+            arg->ok = 1;
+    }
+    JS_FreeValue(arg->ctx, v);
+}
+
+static int test_u79_windows_nonvolatile_gpr_xmm_canary(void)
+{
+    /* Strict W^X hardware C-ABI canary: loads distinct sentinels into all 8 non-volatile GPRs
+     * (bits 0..7) and all 10 128-bit XMM6..XMM15 registers (bits 8..17), invokes fn(arg),
+     * verifies 0 bits changed, and restores the caller's registers. */
+    static const uint8_t kCanaryStub[824] = {
+        0x53u, 0x55u, 0x57u, 0x56u, 0x41u, 0x54u, 0x41u, 0x55u, 0x41u, 0x56u, 0x41u, 0x57u, 0x48u,
+        0x81u, 0xecu, 0xb8u, 0x01u, 0x00u, 0x00u, 0x48u, 0x89u, 0x8cu, 0x24u, 0xa0u, 0x01u, 0x00u,
+        0x00u, 0x48u, 0x89u, 0x94u, 0x24u, 0xa8u, 0x01u, 0x00u, 0x00u, 0xf3u, 0x0fu, 0x7fu, 0x74u,
+        0x24u, 0x20u, 0xf3u, 0x0fu, 0x7fu, 0x7cu, 0x24u, 0x30u, 0xf3u, 0x44u, 0x0fu, 0x7fu, 0x44u,
+        0x24u, 0x40u, 0xf3u, 0x44u, 0x0fu, 0x7fu, 0x4cu, 0x24u, 0x50u, 0xf3u, 0x44u, 0x0fu, 0x7fu,
+        0x54u, 0x24u, 0x60u, 0xf3u, 0x44u, 0x0fu, 0x7fu, 0x5cu, 0x24u, 0x70u, 0xf3u, 0x44u, 0x0fu,
+        0x7fu, 0xa4u, 0x24u, 0x80u, 0x00u, 0x00u, 0x00u, 0xf3u, 0x44u, 0x0fu, 0x7fu, 0xacu, 0x24u,
+        0x90u, 0x00u, 0x00u, 0x00u, 0xf3u, 0x44u, 0x0fu, 0x7fu, 0xb4u, 0x24u, 0xa0u, 0x00u, 0x00u,
+        0x00u, 0xf3u, 0x44u, 0x0fu, 0x7fu, 0xbcu, 0x24u, 0xb0u, 0x00u, 0x00u, 0x00u, 0x33u, 0xc0u,
+        0x67u, 0x8du, 0x50u, 0x55u, 0x88u, 0x94u, 0x04u, 0xc0u, 0x00u, 0x00u, 0x00u, 0xffu, 0xc0u,
+        0x3du, 0xe0u, 0x00u, 0x00u, 0x00u, 0x72u, 0xecu, 0xf3u, 0x0fu, 0x6fu, 0xb4u, 0x24u, 0xc0u,
+        0x00u, 0x00u, 0x00u, 0xf3u, 0x0fu, 0x6fu, 0xbcu, 0x24u, 0xd0u, 0x00u, 0x00u, 0x00u, 0xf3u,
+        0x44u, 0x0fu, 0x6fu, 0x84u, 0x24u, 0xe0u, 0x00u, 0x00u, 0x00u, 0xf3u, 0x44u, 0x0fu, 0x6fu,
+        0x8cu, 0x24u, 0xf0u, 0x00u, 0x00u, 0x00u, 0xf3u, 0x44u, 0x0fu, 0x6fu, 0x94u, 0x24u, 0x00u,
+        0x01u, 0x00u, 0x00u, 0xf3u, 0x44u, 0x0fu, 0x6fu, 0x9cu, 0x24u, 0x10u, 0x01u, 0x00u, 0x00u,
+        0xf3u, 0x44u, 0x0fu, 0x6fu, 0xa4u, 0x24u, 0x20u, 0x01u, 0x00u, 0x00u, 0xf3u, 0x44u, 0x0fu,
+        0x6fu, 0xacu, 0x24u, 0x30u, 0x01u, 0x00u, 0x00u, 0xf3u, 0x44u, 0x0fu, 0x6fu, 0xb4u, 0x24u,
+        0x40u, 0x01u, 0x00u, 0x00u, 0xf3u, 0x44u, 0x0fu, 0x6fu, 0xbcu, 0x24u, 0x50u, 0x01u, 0x00u,
+        0x00u, 0x48u, 0x8bu, 0x9cu, 0x24u, 0x60u, 0x01u, 0x00u, 0x00u, 0x48u, 0x8bu, 0xacu, 0x24u,
+        0x68u, 0x01u, 0x00u, 0x00u, 0x48u, 0x8bu, 0xbcu, 0x24u, 0x70u, 0x01u, 0x00u, 0x00u, 0x48u,
+        0x8bu, 0xb4u, 0x24u, 0x78u, 0x01u, 0x00u, 0x00u, 0x4cu, 0x8bu, 0xa4u, 0x24u, 0x80u, 0x01u,
+        0x00u, 0x00u, 0x4cu, 0x8bu, 0xacu, 0x24u, 0x88u, 0x01u, 0x00u, 0x00u, 0x4cu, 0x8bu, 0xb4u,
+        0x24u, 0x90u, 0x01u, 0x00u, 0x00u, 0x4cu, 0x8bu, 0xbcu, 0x24u, 0x98u, 0x01u, 0x00u, 0x00u,
+        0x48u, 0x8bu, 0x84u, 0x24u, 0xa0u, 0x01u, 0x00u, 0x00u, 0x48u, 0x8bu, 0x8cu, 0x24u, 0xa8u,
+        0x01u, 0x00u, 0x00u, 0xffu, 0xd0u, 0x45u, 0x33u, 0xd2u, 0x48u, 0x3bu, 0x9cu, 0x24u, 0x60u,
+        0x01u, 0x00u, 0x00u, 0x74u, 0x04u, 0x41u, 0x83u, 0xcau, 0x01u, 0x48u, 0x3bu, 0xacu, 0x24u,
+        0x68u, 0x01u, 0x00u, 0x00u, 0x74u, 0x04u, 0x41u, 0x83u, 0xcau, 0x02u, 0x48u, 0x3bu, 0xbcu,
+        0x24u, 0x70u, 0x01u, 0x00u, 0x00u, 0x74u, 0x04u, 0x41u, 0x83u, 0xcau, 0x04u, 0x48u, 0x3bu,
+        0xb4u, 0x24u, 0x78u, 0x01u, 0x00u, 0x00u, 0x74u, 0x04u, 0x41u, 0x83u, 0xcau, 0x08u, 0x4cu,
+        0x3bu, 0xa4u, 0x24u, 0x80u, 0x01u, 0x00u, 0x00u, 0x74u, 0x04u, 0x41u, 0x83u, 0xcau, 0x10u,
+        0x4cu, 0x3bu, 0xacu, 0x24u, 0x88u, 0x01u, 0x00u, 0x00u, 0x74u, 0x04u, 0x41u, 0x83u, 0xcau,
+        0x20u, 0x4cu, 0x3bu, 0xb4u, 0x24u, 0x90u, 0x01u, 0x00u, 0x00u, 0x74u, 0x04u, 0x41u, 0x83u,
+        0xcau, 0x40u, 0x4cu, 0x3bu, 0xbcu, 0x24u, 0x98u, 0x01u, 0x00u, 0x00u, 0x74u, 0x07u, 0x41u,
+        0x81u, 0xcau, 0x80u, 0x00u, 0x00u, 0x00u, 0x66u, 0x0fu, 0x74u, 0xb4u, 0x24u, 0xc0u, 0x00u,
+        0x00u, 0x00u, 0x66u, 0x0fu, 0xd7u, 0xc6u, 0x3du, 0xffu, 0xffu, 0x00u, 0x00u, 0x74u, 0x07u,
+        0x41u, 0x81u, 0xcau, 0x00u, 0x01u, 0x00u, 0x00u, 0x66u, 0x0fu, 0x74u, 0xbcu, 0x24u, 0xd0u,
+        0x00u, 0x00u, 0x00u, 0x66u, 0x0fu, 0xd7u, 0xc7u, 0x3du, 0xffu, 0xffu, 0x00u, 0x00u, 0x74u,
+        0x07u, 0x41u, 0x81u, 0xcau, 0x00u, 0x02u, 0x00u, 0x00u, 0x66u, 0x44u, 0x0fu, 0x74u, 0x84u,
+        0x24u, 0xe0u, 0x00u, 0x00u, 0x00u, 0x66u, 0x41u, 0x0fu, 0xd7u, 0xc0u, 0x3du, 0xffu, 0xffu,
+        0x00u, 0x00u, 0x74u, 0x07u, 0x41u, 0x81u, 0xcau, 0x00u, 0x04u, 0x00u, 0x00u, 0x66u, 0x44u,
+        0x0fu, 0x74u, 0x8cu, 0x24u, 0xf0u, 0x00u, 0x00u, 0x00u, 0x66u, 0x41u, 0x0fu, 0xd7u, 0xc1u,
+        0x3du, 0xffu, 0xffu, 0x00u, 0x00u, 0x74u, 0x07u, 0x41u, 0x81u, 0xcau, 0x00u, 0x08u, 0x00u,
+        0x00u, 0x66u, 0x44u, 0x0fu, 0x74u, 0x94u, 0x24u, 0x00u, 0x01u, 0x00u, 0x00u, 0x66u, 0x41u,
+        0x0fu, 0xd7u, 0xc2u, 0x3du, 0xffu, 0xffu, 0x00u, 0x00u, 0x74u, 0x07u, 0x41u, 0x81u, 0xcau,
+        0x00u, 0x10u, 0x00u, 0x00u, 0x66u, 0x44u, 0x0fu, 0x74u, 0x9cu, 0x24u, 0x10u, 0x01u, 0x00u,
+        0x00u, 0x66u, 0x41u, 0x0fu, 0xd7u, 0xc3u, 0x3du, 0xffu, 0xffu, 0x00u, 0x00u, 0x74u, 0x07u,
+        0x41u, 0x81u, 0xcau, 0x00u, 0x20u, 0x00u, 0x00u, 0x66u, 0x44u, 0x0fu, 0x74u, 0xa4u, 0x24u,
+        0x20u, 0x01u, 0x00u, 0x00u, 0x66u, 0x41u, 0x0fu, 0xd7u, 0xc4u, 0x3du, 0xffu, 0xffu, 0x00u,
+        0x00u, 0x74u, 0x07u, 0x41u, 0x81u, 0xcau, 0x00u, 0x40u, 0x00u, 0x00u, 0x66u, 0x44u, 0x0fu,
+        0x74u, 0xacu, 0x24u, 0x30u, 0x01u, 0x00u, 0x00u, 0x66u, 0x41u, 0x0fu, 0xd7u, 0xc5u, 0x3du,
+        0xffu, 0xffu, 0x00u, 0x00u, 0x74u, 0x07u, 0x41u, 0x81u, 0xcau, 0x00u, 0x80u, 0x00u, 0x00u,
+        0x66u, 0x44u, 0x0fu, 0x74u, 0xb4u, 0x24u, 0x40u, 0x01u, 0x00u, 0x00u, 0x66u, 0x41u, 0x0fu,
+        0xd7u, 0xc6u, 0x3du, 0xffu, 0xffu, 0x00u, 0x00u, 0x74u, 0x07u, 0x41u, 0x81u, 0xcau, 0x00u,
+        0x00u, 0x01u, 0x00u, 0x66u, 0x44u, 0x0fu, 0x74u, 0xbcu, 0x24u, 0x50u, 0x01u, 0x00u, 0x00u,
+        0x66u, 0x41u, 0x0fu, 0xd7u, 0xc7u, 0x3du, 0xffu, 0xffu, 0x00u, 0x00u, 0x74u, 0x07u, 0x41u,
+        0x81u, 0xcau, 0x00u, 0x00u, 0x02u, 0x00u, 0xf3u, 0x0fu, 0x6fu, 0x74u, 0x24u, 0x20u, 0xf3u,
+        0x0fu, 0x6fu, 0x7cu, 0x24u, 0x30u, 0xf3u, 0x44u, 0x0fu, 0x6fu, 0x44u, 0x24u, 0x40u, 0xf3u,
+        0x44u, 0x0fu, 0x6fu, 0x4cu, 0x24u, 0x50u, 0xf3u, 0x44u, 0x0fu, 0x6fu, 0x54u, 0x24u, 0x60u,
+        0xf3u, 0x44u, 0x0fu, 0x6fu, 0x5cu, 0x24u, 0x70u, 0xf3u, 0x44u, 0x0fu, 0x6fu, 0xa4u, 0x24u,
+        0x80u, 0x00u, 0x00u, 0x00u, 0xf3u, 0x44u, 0x0fu, 0x6fu, 0xacu, 0x24u, 0x90u, 0x00u, 0x00u,
+        0x00u, 0xf3u, 0x44u, 0x0fu, 0x6fu, 0xb4u, 0x24u, 0xa0u, 0x00u, 0x00u, 0x00u, 0xf3u, 0x44u,
+        0x0fu, 0x6fu, 0xbcu, 0x24u, 0xb0u, 0x00u, 0x00u, 0x00u, 0x41u, 0x8bu, 0xc2u, 0x48u, 0x81u,
+        0xc4u, 0xb8u, 0x01u, 0x00u, 0x00u, 0x41u, 0x5fu, 0x41u, 0x5eu, 0x41u, 0x5du, 0x41u, 0x5cu,
+        0x5eu, 0x5fu, 0x5du, 0x5bu, 0xc3u,
+    };
+    void *page = VirtualAlloc(NULL, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    CHECK(page != NULL, "u79 VirtualAlloc canary page");
+    memcpy(page, kCanaryStub, sizeof(kCanaryStub));
+    DWORD old_prot = 0;
+    BOOL rx_ok = VirtualProtect(page, 4096, PAGE_EXECUTE_READ, &old_prot);
+    if (!rx_ok) {
+        VirtualFree(page, 0, MEM_RELEASE);
+        return 1;
+    }
+    typedef uint32_t (*CanaryCallFn)(void (*)(void *), void *);
+    CanaryCallFn call_canary = (CanaryCallFn)(uintptr_t)page;
+    JSRuntime *rt = JS_NewRuntime();
+    JSContext *ctx = rt ? JS_NewContext(rt) : NULL;
+    TJitWinAbiCanaryArg arg;
+    arg.ctx = ctx;
+    arg.ok = 0;
+    uint32_t mask = ctx ? call_canary(u79_win_abi_canary_eval, &arg) : 0xffffffffu;
+    if (ctx)
+        JS_FreeContext(ctx);
+    if (rt)
+        JS_FreeRuntime(rt);
+    VirtualFree(page, 0, MEM_RELEASE);
+    CHECK(arg.ok == 1, "u79 Windows C-ABI canary script eval ok");
+    CHECK(mask == 0u, "u79 Windows non-volatile GPR + XMM6..XMM15 0-bit clobber");
+    return 0;
+}
+#endif
+
+static int test_u79_math_sqrt_json_decline_and_abi_canary(void)
+{
+    char jit_out[256] = {0};
+    char ref_out[256] = {0};
+    CHECK(run_u79_on_runtime(0, jit_out, sizeof(jit_out)) == 0, "u79 JIT run");
+    CHECK(run_u79_on_runtime(1, ref_out, sizeof(ref_out)) == 0, "u79 Tier-0 reference run");
+    CHECK(strcmp(jit_out, ref_out) == 0, "u79 Math.sqrt + JSON decline parity");
+#if defined(_WIN32) && (defined(__x86_64__) || defined(_M_X64))
+    if (test_u79_windows_nonvolatile_gpr_xmm_canary() != 0)
+        return 1;
+#endif
     return 0;
 }
 
@@ -8208,6 +8482,9 @@ int main(void)
     if (test_u78_macos_x86_audit_b9fd2aa0_parity() != 0)
         return 1;
     printf("U78 PR#64 b9fd2aa0 audit P0-1 & P1-1..P1-6 parity: PASS\n");
+    if (test_u79_math_sqrt_json_decline_and_abi_canary() != 0)
+        return 1;
+    printf("U79 Math.sqrt edges + JSON decline recovery + C-ABI canary: PASS\n");
     if (test_inlined_zero_slot_throw_catch_args() != 0)
         return 1;
     printf("TJIT_UNIT_PASS\n");

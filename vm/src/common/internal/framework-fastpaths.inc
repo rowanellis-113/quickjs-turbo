@@ -17,7 +17,7 @@
     {                                                                                              \
         return &name;                                                                              \
     }
-#elif defined(__wasi__) && !defined(_REENTRANT)
+#elif defined(__wasi__) && !defined(_REENTRANT) && !defined(__wasm_atomics__)
 #define QJS_CORE_FAST_TLS_VAR(type, name, bytes)                                                   \
     static type name;                                                                              \
     static inline type *name##_tls_ptr(void)                                                       \
@@ -3588,7 +3588,7 @@ static uint8_t *qjs_lre_compile_cached(int *plen, char *error_msg, int error_msg
                                        const char *buf, size_t buf_len, int re_flags,
                                        JSContext *ctx)
 {
-#if defined(__wasi__) && !defined(_REENTRANT)
+#if defined(__wasi__) && !defined(_REENTRANT) && !defined(__wasm_atomics__)
     if (likely(buf_len <= 512 && ctx->rt->fast_pool_ok && !ctx->rt->malloc_state.malloc_limit)) {
         typedef struct {
             uint64_t hash;
@@ -3634,7 +3634,8 @@ static uint8_t *qjs_lre_compile_cached(int *plen, char *error_msg, int error_msg
         }
         return bc;
     }
-#elif !defined(__wasi__) && defined(CONFIG_ATOMICS)
+#elif defined(CONFIG_ATOMICS) &&                                                                   \
+    (!defined(__wasi__) || defined(_REENTRANT) || defined(__wasm_atomics__))
     if (likely(buf_len <= 512 && ctx->rt->fast_pool_ok && !ctx->rt->malloc_state.malloc_limit)) {
         typedef struct {
             _Atomic uint32_t lock;

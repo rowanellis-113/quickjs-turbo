@@ -44,7 +44,7 @@
 #define TJIT_HIDDEN __attribute__((visibility("hidden")))
 #endif
 
-#if defined(_MSC_VER) && !defined(__clang__)
+#if defined(_MSC_VER) && !defined(__clang__) && (defined(_M_X64) || defined(_M_ARM64))
 #define TJIT_THREAD_LOCAL __declspec(thread)
 #define TJIT_ALIGNAS(n) __declspec(align(n))
 #ifndef __ATOMIC_RELAXED
@@ -195,7 +195,7 @@ static inline int tjit_acas_u64(uint64_t *p, uint64_t *exp, uint64_t des)
 #endif
 #ifndef __atomic_compare_exchange_n
 #define __atomic_compare_exchange_n(ptr, exp, des, weak, smo, fmo)                                 \
-    tjit_acas_u64((uint64_t *)(ptr), (uint64_t *)(exp), (uint64_t)(des))
+    _Generic((ptr), uint64_t *: tjit_acas_u64)((ptr), (exp), (uint64_t)(des))
 #endif
 #else
 #define TJIT_THREAD_LOCAL _Thread_local

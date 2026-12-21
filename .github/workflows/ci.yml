@@ -231,6 +231,7 @@ jobs:
             -DQJS_FRAME_BACKEND=LINUX_AARCH64 \
             -DQJS_USE_PREGEN_ASM=ON \
             -DQJS_PREGEN_DIR="$PWD/out/pregen-linux-aarch64" \
+            -DCMAKE_DISABLE_FIND_PACKAGE_Python3=ON \
             -DQJS_PROPERTY_IC=ON \
             -DQJS_FRAME_BUILD_TESTS=ON
           cmake --build build/arm64-pregen --parallel 4 \
@@ -1190,7 +1191,7 @@ jobs:
             stability-fuzz-bytecode-read stability-fuzz-regexp-json \
             stability-fuzz-gc-graph
 
-          FILTER='^(interpreter-wasm32-turbo|interpreter-wasm-jit-l1|wjit-l1-fuzz-diff|wjit-l2-fuzz-diff|wjit-l1-jit-gcstress|wjit-l2-jit-gcstress|interpreter-p0-p2-opt|interpreter-keyed-async-fastpaths|interpreter-platform-fastpaths|interpreter-platform-fastpaths-script|interpreter-platform-fastpaths-c|interpreter-fastpaths-oom|interpreter-turbo-api|interpreter-hybrid-gc-wave1|interpreter-gc-frame-scheduler|interpreter-no-core-overlay|interpreter-compiler-memory-contracts|interpreter-compiler-memory|upstream-lre|upstream-function-source|upstream-wasi-stack-limit|upstream-wasi-language|upstream-wasi-closure|upstream-wasi-loop|upstream-wasi-bigint|upstream-wasi-base64|upstream-wasi-domexception|upstream-wasi-queue-microtask|stability-oom-sweep|stability-soak-memory|stability-fault-recovery|stability-mt-runtime|stability-bytecode-roundtrip|stability-fuzz-bytecode-read|stability-fuzz-regexp-json|stability-fuzz-gc-graph)$'
+          FILTER='^(interpreter-wasm32-turbo|interpreter-wasm-jit-l1|wjit-l1-fuzz-diff|wjit-l2-fuzz-diff|wjit-l1-jit-gcstress|wjit-l2-jit-gcstress|interpreter-p0-p2-opt|interpreter-bigint-boundaries|interpreter-keyed-async-fastpaths|interpreter-platform-fastpaths|interpreter-platform-fastpaths-script|interpreter-platform-fastpaths-c|interpreter-fastpaths-oom|interpreter-turbo-api|interpreter-hybrid-gc-wave1|interpreter-gc-frame-scheduler|interpreter-no-core-overlay|interpreter-compiler-memory-contracts|interpreter-compiler-memory|upstream-lre|upstream-function-source|upstream-wasi-stack-limit|upstream-wasi-language|upstream-wasi-closure|upstream-wasi-loop|upstream-wasi-bigint|upstream-wasi-base64|upstream-wasi-domexception|upstream-wasi-queue-microtask|stability-oom-sweep|stability-soak-memory|stability-fault-recovery|stability-mt-runtime|stability-bytecode-roundtrip|stability-fuzz-bytecode-read|stability-fuzz-regexp-json|stability-fuzz-gc-graph)$'
           ctest --test-dir build/wasi-tests/vm -N -R "$FILTER" | python3 -c '
           import re, sys
           names = set(re.findall(r"Test\s+#\d+:\s+(\S+)", sys.stdin.read()))
@@ -1202,6 +1203,7 @@ jobs:
               "wjit-l1-jit-gcstress",
               "wjit-l2-jit-gcstress",
               "interpreter-p0-p2-opt",
+              "interpreter-bigint-boundaries",
               "interpreter-keyed-async-fastpaths",
               "interpreter-platform-fastpaths",
               "interpreter-platform-fastpaths-script",

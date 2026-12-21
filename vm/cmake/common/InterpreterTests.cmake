@@ -1391,6 +1391,14 @@ set_tests_properties(interpreter-p0-p2-host PROPERTIES PASS_REGULAR_EXPRESSION "
 
 add_test(NAME interpreter-platform-fastpaths
          COMMAND qjs_exe "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_platform_fastpaths.js")
+if(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "WIN_X86_64")
+    add_test(NAME interpreter-native-json-family
+             COMMAND qjs_exe
+                     "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/linux/test_linux_json_family.js")
+    set_tests_properties(
+        interpreter-native-json-family
+        PROPERTIES FAIL_REGULAR_EXPRESSION "JSON_FAMILY_CHECK|Error:|Assertion failed" TIMEOUT 120)
+endif()
 add_test(NAME interpreter-platform-fastpaths-script
          COMMAND qjs_exe --script
                  "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_platform_fastpaths.js")

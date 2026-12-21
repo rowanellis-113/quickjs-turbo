@@ -594,17 +594,17 @@ def verify_qemu_bionic(
                     ),
                 ]
             )
-            if debugger:
-                jit_suites.append(
-                    (
-                        "tjit_debug_cdp",
-                        build_dir
-                        / "CMakeFiles/tjit-test-debug-cdp.dir/tests/common/test_tjit_debug_cdp.c.o",
-                        [],
-                        [build_dir / "libqjs-cdp.a", build_dir / "libqjs-cdp-core.a"],
-                        [{}],
-                    )
+        if debugger:
+            jit_suites.append(
+                (
+                    "tjit_debug_cdp",
+                    build_dir
+                    / "CMakeFiles/tjit-test-debug-cdp.dir/tests/common/test_tjit_debug_cdp.c.o",
+                    [],
+                    [build_dir / "libqjs-cdp.a", build_dir / "libqjs-cdp-core.a"],
+                    [{}],
                 )
+            )
         for jname, jobj, jargs, jlibs, jenv_list in jit_suites:
             if not jobj.is_file():
                 raise FileNotFoundError(
@@ -952,14 +952,15 @@ def main(argv: list[str] | None = None) -> int:
                         if abi == "arm64-v8a"
                         else "tjit-test-emitter-wx"
                     )
-                    targets.extend(
-                        [
-                            emitter_tgt,
-                            "tjit-test-unit",
-                            "tjit-test-fuzz-diff",
-                            "tjit-test-jit-gcstress",
-                        ]
-                    )
+                    targets.append(emitter_tgt)
+                    if not args.baseline_jit_smoke_only:
+                        targets.extend(
+                            [
+                                "tjit-test-unit",
+                                "tjit-test-fuzz-diff",
+                                "tjit-test-jit-gcstress",
+                            ]
+                        )
                     if debugger_on:
                         targets.append("tjit-test-debug-cdp")
         run(["cmake", "--build", abi_build, "--parallel", str(args.jobs), "--target", *targets])
@@ -1093,6 +1094,7 @@ def main(argv: list[str] | None = None) -> int:
                         f"-DQJS_BASELINE_JIT={summary[abi]['baseline_jit']}",
                         "-DQJS_USE_PREGEN_ASM=ON",
                         f"-DQJS_PREGEN_DIR={pregen_root}",
+                        "-DCMAKE_DISABLE_FIND_PACKAGE_Python3=ON",
                         f"-DQJS_BUILD_CLI={'ON' if args.verify_qemu else 'OFF'}",
                         f"-DQJS_FRAME_BUILD_TESTS={'ON' if args.verify_qemu else 'OFF'}",
                         "-DQJS_ENABLE_INSTALL=OFF",

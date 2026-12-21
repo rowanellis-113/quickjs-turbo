@@ -614,7 +614,7 @@ def _prepare_win64_json(source, output_dir):
         stringify_guard
         + "\n    if (unlikely(qjs_json_decline_hit(ctx, obj)))\n"
         + "        goto original;\n"
-        + "    {\n"
+        + "    if (JS_IsObject(obj)) {\n"
         + "        JSValue fast_ret;\n"
         + "        int fast_r = qjs_json_stringify_fast(ctx, obj, &fast_ret);\n"
         + "        if (likely(fast_r != 0))\n"
@@ -622,21 +622,82 @@ def _prepare_win64_json(source, output_dir):
         + "        qjs_json_decline_set(ctx, obj);\n"
         + "    }",
     )
-    jst_old = "    return JS_JSONStringify(ctx, argv[0], argv[1], argv[2]);\n"
+    omitted_ret = "    if (frame_json_omitted(obj))\n        return JS_UNDEFINED;"
+    if text.count(omitted_ret) != 2:
+        raise ValueError("Win64 JSON stringify omitted return anchor changed")
+    text = text.replace(
+        omitted_ret,
+        "    if (frame_json_omitted(obj)) {\n"
+        "        qjs_json_decline_clear();\n"
+        "        return JS_UNDEFINED;\n"
+        "    }",
+    )
+    buf_init_ret = "    if (string_buffer_init(ctx, &w.buffer, 256))\n        return JS_EXCEPTION;"
+    if text.count(buf_init_ret) != 2:
+        raise ValueError("Win64 JSON stringify buffer init anchor changed")
+    text = text.replace(
+        buf_init_ret,
+        "    if (string_buffer_init(ctx, &w.buffer, 256)) {\n"
+        "        qjs_json_decline_clear();\n"
+        "        return JS_EXCEPTION;\n"
+        "    }",
+    )
+    ok_ret = "    if (!r)\n        return string_buffer_end(&w.buffer);"
+    if text.count(ok_ret) != 2:
+        raise ValueError("Win64 JSON stringify ok return anchor changed")
+    text = text.replace(
+        ok_ret,
+        "    if (!r) {\n        qjs_json_decline_clear();\n        return string_buffer_end(&w.buffer);\n    }",
+    )
+    err_ret = "    if (r < 0)\n        return JS_EXCEPTION;"
+    if text.count(err_ret) != 2:
+        raise ValueError("Win64 JSON stringify error return anchor changed")
+    text = text.replace(
+        err_ret,
+        "    if (r < 0) {\n        qjs_json_decline_clear();\n        return JS_EXCEPTION;\n    }",
+    )
+    text = replace_once(
+        text,
+        "original:\n    return JS_LegacyJSONStringify(ctx, obj, replacer, space);",
+        "original: {\n"
+        "    JSValue orig_ret = JS_LegacyJSONStringify(ctx, obj, replacer, space);\n"
+        "    qjs_json_decline_clear();\n"
+        "    return orig_ret;\n"
+        "}",
+        "Win64 MSVC JSON stringify original fallback decline clear",
+    )
+    text = replace_once(
+        text,
+        "original:\n"
+        "    if (!(mode & (JSON_NO_STRINGIFY | JSON_NO_CALLBACK)))\n"
+        "        return JS_LegacyJSONStringify(ctx, obj, replacer, space);\n"
+        "    return JS_LegacyJSONStringify(ctx, obj, replacer, space);",
+        "original: {\n"
+        "    JSValue orig_ret = JS_LegacyJSONStringify(ctx, obj, replacer, space);\n"
+        "    qjs_json_decline_clear();\n"
+        "    return orig_ret;\n"
+        "}",
+        "Win64 MinGW JSON stringify original fallback decline clear",
+    )
+    jst_old = (
+        "    if (frame_json_mode() & JSON_NO_STRINGIFY)\n"
+        "        return js_json_stringify(ctx, this_val, argc, argv);\n"
+    )
     if text.count(jst_old) != 2:
         raise ValueError("Win64 JSON stringify TJIT dispatch anchor changed")
     text = text.replace(
         jst_old,
-        "#ifdef QJS_BASELINE_JIT\n"
-        "    if (unlikely(ctx->rt->tjit_rt != NULL)) {\n"
-        "        int _js_ok = 0;\n"
-        "        JSValue _jsr = tjit_fast_json_stringify(\n"
-        "            ctx, argc > 0 ? argv[0] : JS_UNDEFINED, argc > 1 ? argv[1] : JS_UNDEFINED,\n"
-        "            argc > 2 ? argv[2] : JS_UNDEFINED, &_js_ok);\n"
-        "        if (_js_ok)\n"
-        "            return _jsr;\n"
-        "    }\n"
-        "#endif\n" + jst_old,
+        jst_old
+        + "#ifdef QJS_BASELINE_JIT\n"
+        + "    if (unlikely(ctx->rt->tjit_rt != NULL)) {\n"
+        + "        int _js_ok = 0;\n"
+        + "        JSValue _jsr = tjit_fast_json_stringify(\n"
+        + "            ctx, argc > 0 ? argv[0] : JS_UNDEFINED, argc > 1 ? argv[1] : JS_UNDEFINED,\n"
+        + "            argc > 2 ? argv[2] : JS_UNDEFINED, &_js_ok);\n"
+        + "        if (_js_ok)\n"
+        + "            return _jsr;\n"
+        + "    }\n"
+        + "#endif\n",
     )
     (output_dir / "quickjs-win64-json.h").write_text(text, encoding="utf-8", newline="\n")
 

@@ -37,7 +37,7 @@ static inline js_regexp_test_proto_cache_t *js_regexp_test_cache_tls_ptr(void)
 }
 #elif defined(QJS_FAST_TLS_VAR)
 QJS_FAST_TLS_VAR(js_regexp_test_proto_cache_t, js_regexp_test_cache, 64)
-#elif defined(__wasi__) && !defined(_REENTRANT)
+#elif defined(__wasi__) && !defined(_REENTRANT) && !defined(__wasm_atomics__)
 static js_regexp_test_proto_cache_t js_regexp_test_cache;
 static inline js_regexp_test_proto_cache_t *js_regexp_test_cache_tls_ptr(void)
 {

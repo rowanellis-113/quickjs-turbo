@@ -282,36 +282,40 @@ jobs:
             --verify-qemu \
             --jobs 4
 
-      - name: Build & run ANDROID_ARM64 UBSan-trap + Hybrid GC under QEMU
+      - name: Build & run ANDROID_ARM64 UBSan-trap & ANDROID_X86_64 + Hybrid GC under QEMU
         shell: bash
         run: |
           set -euo pipefail
           NDK_DIR="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}}"
           test -d "${NDK_DIR}" || { echo "Android NDK not found on runner" >&2; exit 1; }
-          cmake -S vm -B build/android-ubsan -G Ninja \
-            -DCMAKE_TOOLCHAIN_FILE="${NDK_DIR}/build/cmake/android.toolchain.cmake" \
-            -DANDROID_ABI=arm64-v8a \
-            -DANDROID_PLATFORM=android-29 \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DQJS_FRAME_BACKEND=ANDROID_ARM64 \
-            -DQJS_SANITIZE_NATIVE_VM=ON \
-            -DQJS_ENABLE_UBSAN=ON \
-            -DQJS_HYBRID_GC=ON \
-            -DQJS_PROPERTY_IC=ON \
-            -DQJS_BUILD_CLI_STATIC=ON \
-            -DCMAKE_EXE_LINKER_FLAGS=-static \
-            -DQJS_FRAME_BUILD_TESTS=ON \
-            -DCMAKE_CROSSCOMPILING_EMULATOR="qemu-aarch64"
-          python3 -c 'import json; d = json.load(open("build/android-ubsan/interpreter-backend.json", encoding="utf-8")); assert d["effective"] == "ANDROID_ARM64", d; print("Verified effective backend:", d["effective"])'
-          cmake --build build/android-ubsan --parallel 4 \
-            --target qjs_exe interpreter-test-turbo_api \
-                     interpreter-test-hybrid_gc_wave1 interpreter-test-gc_frame_scheduler \
-                     tjit-test-unit tjit-test-jit-gcstress \
-                     stability-fault-recovery stability-bytecode-roundtrip \
-                     stability-fuzz-bytecode-read stability-fuzz-regexp-json stability-fuzz-gc-graph
-          ctest --test-dir build/android-ubsan --no-tests=error \
-            -R '^(interpreter-turbo-api|interpreter-hybrid-gc-.*|interpreter-gc-frame-scheduler|tjit-unit-t1|tjit-t1-jit-gcstress|stability-(fault-recovery|bytecode-roundtrip|fuzz-.*))$' \
-            --output-on-failure --verbose
+          for spec in "arm64-v8a:ANDROID_ARM64:qemu-aarch64" "x86_64:ANDROID_X86_64:qemu-x86_64"; do
+            IFS=':' read -r ABI BACKEND QEMU <<< "$spec"
+            BDIR="build/android-ubsan-${ABI}"
+            cmake -S vm -B "${BDIR}" -G Ninja \
+              -DCMAKE_TOOLCHAIN_FILE="${NDK_DIR}/build/cmake/android.toolchain.cmake" \
+              -DANDROID_ABI="${ABI}" \
+              -DANDROID_PLATFORM=android-29 \
+              -DCMAKE_BUILD_TYPE=Release \
+              -DQJS_FRAME_BACKEND="${BACKEND}" \
+              -DQJS_SANITIZE_NATIVE_VM=ON \
+              -DQJS_ENABLE_UBSAN=ON \
+              -DQJS_HYBRID_GC=ON \
+              -DQJS_PROPERTY_IC=ON \
+              -DQJS_BUILD_CLI_STATIC=ON \
+              -DCMAKE_EXE_LINKER_FLAGS=-static \
+              -DQJS_FRAME_BUILD_TESTS=ON \
+              -DCMAKE_CROSSCOMPILING_EMULATOR="${QEMU}"
+            python3 -c "import json; d = json.load(open('${BDIR}/interpreter-backend.json', encoding='utf-8')); assert d['effective'] == '${BACKEND}', d; print('Verified effective backend:', d['effective'])"
+            cmake --build "${BDIR}" --parallel 4 \
+              --target qjs_exe interpreter-test-turbo_api \
+                       interpreter-test-hybrid_gc_wave1 interpreter-test-gc_frame_scheduler \
+                       tjit-test-unit tjit-test-jit-gcstress \
+                       stability-fault-recovery stability-bytecode-roundtrip \
+                       stability-fuzz-bytecode-read stability-fuzz-regexp-json stability-fuzz-gc-graph
+            ctest --test-dir "${BDIR}" --no-tests=error \
+              -R '^(interpreter-turbo-api|interpreter-hybrid-gc-.*|interpreter-gc-frame-scheduler|tjit-unit-t1|tjit-t1-jit-gcstress|stability-(fault-recovery|bytecode-roundtrip|fuzz-.*))$' \
+              --output-on-failure --verbose
+          done
 
   sanitizers-and-gc-stress:
     name: Sanitizers (ASan+LSan+UBSan, TSan, GC Stress)

@@ -739,9 +739,11 @@ jobs:
             --expect-backend WASM32_TURBO \
             --name wasm32-wasi \
             --output build/test262-wasi/report.json
-          QJS_WASM_JIT_THRESHOLD=1 python3 -B vm/ci/verify_test262.py \
+          python3 -B vm/ci/verify_test262.py \
             --runner "$RUNNER" \
             --emulator="$WASMTIME" \
+            --emulator="--env=QJS_WASM_JIT=1" \
+            --emulator="--env=QJS_WASM_JIT_HOT=1" \
             --emulator="--dir=." \
             --emulator="--dir=/usr/share/zoneinfo" \
             --threads 1 \

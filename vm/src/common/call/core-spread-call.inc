@@ -12,7 +12,7 @@
     {                                                                                              \
         return &name;                                                                              \
     }
-#elif defined(__wasi__) && !defined(_REENTRANT)
+#elif defined(__wasi__) && !defined(_REENTRANT) && !defined(__wasm_atomics__)
 #define QJS_CORE_FAST_TLS_VAR(type, name, bytes)                                                   \
     static type name;                                                                              \
     static inline type *name##_tls_ptr(void)                                                       \

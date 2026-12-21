@@ -180,6 +180,7 @@ static void rjit_tls_dtor(void *ptr)
 #endif
     RJitGlobal *g = (RJitGlobal *)ptr;
     if (g) {
+#if defined(_WIN32) || !defined(__ANDROID__) || (defined(__ANDROID_API__) && __ANDROID_API__ >= 29)
         RJitTLSState *tls = rjit_tls_ptr();
         if (tls->inst == g) {
             tls->inst = NULL;
@@ -191,6 +192,7 @@ static void rjit_tls_dtor(void *ptr)
             tls->state = -1;
 #endif
         }
+#endif
         for (uint32_t i = 0; i < RJIT_SIG_CACHE_SIZE; i++)
             free(g->sig_cache[i].bc_copy);
         tjit_arena_free_all(&g->arena);
@@ -218,6 +220,11 @@ static void rjit_make_key(void)
 {
     if (pthread_key_create(&rjit_pthread_key, rjit_tls_dtor) == 0)
         __atomic_store_n(&rjit_pthread_key_ready, 1, __ATOMIC_RELEASE);
+}
+
+static __attribute__((constructor)) void rjit_lib_init(void)
+{
+    (void)pthread_once(&rjit_pthread_once, rjit_make_key);
 }
 #endif
 

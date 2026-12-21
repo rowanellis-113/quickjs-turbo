@@ -43,6 +43,7 @@ When a generator, async method or async generator resumes, the call argument can
 - **Unified Benchmark, Size & Memory Runner**:
   Run performance (`V8-v7`, `micro56`, `JetStream-11` on Wasmtime + Node `node:wasi`), binary size (`llvm-strip` → `wasm-opt --all-features -Oz` → GNU `gzip -n -9` + `qjs_wasm_hot_loop` WAT audit), and runtime memory (exact Wasm linear memory peak in 64 KiB pages + Wasmtime Peak RSS) in a single command:
   `python3 vm/tools/wasm/bench_wasm32.py --wasi-sdk "$WASI_SDK" --wasmtime "$WASMTIME" --binaryen "$BINARYEN/bin" --v8-dir /path/to/v8 --jetstream-dir /path/to/prepared-jet --out /tmp/wasm32-bench.json`
+- **Adaptive WASM-JIT (`QJS_WASM_JIT`)**: Enabled by default (`-DQJS_WASM_JIT=AUTO`, active on both `WASM32_TURBO` and `PORTABLE` Wasm32 builds; L1 Register-IR + L2 dynamic `.wasm` emitter). Runtime controls: `QJS_WASM_JIT=0|1` (kill switch), `QJS_WASM_JIT_HOT=<N>` (tier-up threshold, default `200`; `1` forces first-call tier-up), `QJS_WASM_JIT_ALL=1` (force all eligible functions).
 - **Runtime Fallback**:
   Set `QJS_DISABLE_INTERP_FRAME=1` (or `QJS_SetTurboDefaults`) to dispatch through the preserved `JS_CallInternalPortableFallback` without rebuilding.
 

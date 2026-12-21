@@ -2,8 +2,8 @@
 
 QuickJS-Turbo supports **Android NDK r26+ (CI tested on r29)** (Clang + Bionic) with automatic backend selection via `-DQJS_FRAME_BACKEND=AUTO`:
 
-- **`arm64-v8a` (64-bit ARM64)** → **`ANDROID_ARM64` native Turbo register-frame ASM VM** (`161` native AArch64 opcodes + zero-spill AArch64 CVM coroutine executor + Tier-5 VA constructors + optional three-tier `QJS_BASELINE_JIT` `TJIT` + `RJIT` + Property IC + Hybrid GC + Portable RegExp + Realm Isolation + OOM-proof Hard Unwind).
-- **`x86_64` (64-bit x86-64)** → **`ANDROID_X86_64` native Turbo register-frame ASM VM** (`198` native ELF64 x86-64 handlers + native CVM coroutine executor + `82` C bridge targets + optional three-tier `QJS_BASELINE_JIT` `TJIT` + `RJIT` + Property IC + Hybrid GC + Portable RegExp + Realm Isolation + OOM-proof Hard Unwind).
+- **`arm64-v8a` (64-bit ARM64)** → **`ANDROID_ARM64` native Turbo register-frame ASM VM** (`161` native AArch64 opcodes + zero-spill AArch64 CVM coroutine executor + Tier-5 VA constructors + default-on three-tier `QJS_BASELINE_JIT` `TJIT` + `RJIT` + Property IC + Hybrid GC + Portable RegExp + Realm Isolation + OOM-proof Hard Unwind).
+- **`x86_64` (64-bit x86-64)** → **`ANDROID_X86_64` native Turbo register-frame ASM VM** (`198` native ELF64 x86-64 handlers + native CVM coroutine executor + `82` C bridge targets + default-on three-tier `QJS_BASELINE_JIT` `TJIT` + `RJIT` + Property IC + Hybrid GC + Portable RegExp + Realm Isolation + OOM-proof Hard Unwind).
 - **`armeabi-v7a`, `x86` (32-bit ABIs)** → **`PORTABLE` C** with the full cross-architecture Turbo overlay stack (Property IC, Hybrid GC, Portable RegExp, Realm Isolation, OOM-proof Hard Unwind, optional CDP debugger).
 - **`BUILD_SHARED_LIBS=ON`, `CMAKE_BUILD_TYPE=Debug` (non-`NDEBUG` / `sizeof(JSString)==40`), `QJS_PROPERTY_IC=OFF`, or Sanitizers (`ASan`/`UBSan`)** → automatically falls back to **`PORTABLE` C** under `AUTO` (explicit `-DQJS_FRAME_BACKEND=ANDROID_ARM64` or `-DQJS_FRAME_BACKEND=ANDROID_X86_64` fails fast at configure time with a clear diagnostic).
 
@@ -11,8 +11,8 @@ QuickJS-Turbo supports **Android NDK r26+ (CI tested on r29)** (Clang + Bionic) 
 
 | Android ABI | Default (`AUTO`) Backend | Backend ID | PIC / `dlopen()` Safe | 16 KB ELF Page Alignment | API Level |
 | :--- | :--- | ---: | :--- | :--- | :--- |
-| `arm64-v8a` (static `libqjs.a` in JNI `.so`) | **`ANDROID_ARM64`** (native ASM VM + optional `TJIT`/`RJIT`) | `6` | Yes (zero `:tprel_*`, zero `x18`) | Yes (`-Wl,-z,max-page-size=16384`) | API 21–35+ |
-| `x86_64` (static `libqjs.a` in JNI `.so`) | **`ANDROID_X86_64`** (native ASM VM + optional `TJIT`/`RJIT`) | `8` | Yes (`-fPIC`, zero `%fs:0`/local-exec/initial-exec TLS, zero `__cpu_model`) | Yes (`-Wl,-z,max-page-size=16384`) | API 21–35+ |
+| `arm64-v8a` (static `libqjs.a` in JNI `.so`) | **`ANDROID_ARM64`** (native ASM VM + default-on `TJIT`/`RJIT`) | `6` | Yes (zero `:tprel_*`, zero `x18`, 4-slot `tpidr_el0` TCB cache) | Yes (`-Wl,-z,max-page-size=16384`) | API 21–35+ |
+| `x86_64` (static `libqjs.a` in JNI `.so`) | **`ANDROID_X86_64`** (native ASM VM + default-on `TJIT`/`RJIT`) | `8` | Yes (`-fPIC`, zero local-exec/initial-exec TLS, 4-slot read-only `%fs:0` TCB cache, zero `__cpu_model`) | Yes (`-Wl,-z,max-page-size=16384`) | API 21–35+ |
 | `armeabi-v7a` | `PORTABLE` | `0` | Yes | N/A (32-bit) | API 21–35+ |
 | `x86` | `PORTABLE` | `0` | Yes | N/A (32-bit) | API 21–35+ |
 
@@ -20,14 +20,14 @@ QuickJS-Turbo supports **Android NDK r26+ (CI tested on r29)** (Clang + Bionic) 
 
 1. **Zero `x18` platform register usage (`ANDROID_ARM64`)**: Android reserves `x18` for ShadowCallStack (SCS) on ARM64. All `ANDROID_ARM64` assembly sources, generated handlers, and AArch64 `TJIT`/`RJIT` emitters are verified to contain zero `x18`/`w18` references.
 2. **PIC-safe Bionic TLS across API 21–35+ (`ANDROID_ARM64` & `ANDROID_X86_64`)**:
-   - `ANDROID_ARM64` consolidates its five fast-VM inline caches into a single 64-byte-aligned `_Thread_local` struct (`QJSAndroidArm64FastVMTLS`, 2,752 B) accessed via `qjs_android_arm64_get_fast_vm_tls()` and cached once per frame in `[x29, #112]`.
-   - `ANDROID_X86_64` compiles all C and ELF64 assembly sources with `-fPIC`, eliminates raw `%fs:`/`@TPOFF`/`tls_model("local-exec"/"initial-exec")`, and validates `libqjs.a` for zero `R_X86_64_TPOFF32`, `R_X86_64_TPOFF64`, `R_X86_64_GOTTPOFF`, `R_X86_64_32`, `R_X86_64_32S`, and `__cpu_model` relocations. Both API 21–28 (`emutls`) and API 29+ (`TLSLD` + `__tls_get_addr`) link cleanly into `dlopen()`-ed JNI `.so` libraries with `-Wl,-z,text` (`0 TEXTREL`).
+   - `ANDROID_ARM64` consolidates its ten fast-VM inline caches into a single 64-byte-aligned `_Thread_local` struct (`QJSAndroidArm64FastVMTLS`, 2,752 B) accessed via a PIC-safe 4-slot read-only `tpidr_el0` TCB cache (`qjs_android_arm64_get_fast_vm_tls()`) and cached once per frame in `[x29, #112]`.
+   - `ANDROID_X86_64` compiles all C and ELF64 assembly sources with `-fPIC`, consolidates the same ten hot caches into a PIC-safe 4-slot read-only `%fs:0` TCB unified TLS cache (`QJSAndroidX86FastVMTLS`, zero `@TPOFF`/`tls_model("local-exec"/"initial-exec")`), and validates `libqjs.a` for zero `R_X86_64_TPOFF32`, `R_X86_64_TPOFF64`, `R_X86_64_GOTTPOFF`, `R_X86_64_32`, `R_X86_64_32S`, and `__cpu_model` relocations. Both API 21–28 (`emutls`, with DSO constructor key ordering) and API 29+ (`TLSLD` + `__tls_get_addr`) link cleanly into `dlopen()`-ed JNI `.so` libraries with `-Wl,-z,text` (`0 TEXTREL`).
 3. **Android 15+ 16 KB ELF page size & Dynamic W^X JIT Arena**: Enabled by default (`QJS_ANDROID_16KB_PAGE_SIZE=ON`), propagating `-Wl,-z,max-page-size=16384` via `quickjs-turbo::qjs` `INTERFACE` link options so downstream Android 64-bit JNI `.so` libraries have all `PT_LOAD` segments aligned to `0x4000` (16 KB) with zero `TEXTREL` and Bionic-only `NEEDED` entries (`libm.so`, `libdl.so`, `libc.so`). When `-DQJS_BASELINE_JIT=ON` is enabled on `ANDROID_ARM64` or `ANDROID_X86_64`, `tjit_os_page_size()` queries `sysconf(_SC_PAGESIZE)` dynamically (supporting both `4 KiB` and `16 KiB` kernels), emits ASLR-safe 64-bit indirect calls across `> 2 GiB` `mmap` distances, and falls back gracefully to Tier-0 TVM if SELinux denies `PROT_EXEC`.
 4. **Bionic pthreads**: CMake skips `-lpthread` on Android because Bionic provides POSIX threads directly in `libc.so`.
 
 ## Quick Build Commands
 
-### 1. Single-ABI Native ASM VM (`product-android-arm64.sh` & `product-android-x86_64.sh`)
+### 1. Single-ABI Native ASM VM (`product-android-arm64.sh` & `build_android_ndk.py`)
 
 ```sh
 export ANDROID_NDK_HOME=/path/to/android-ndk-r27c
@@ -36,7 +36,12 @@ export ANDROID_NDK_HOME=/path/to/android-ndk-r27c
 bash vm/tools/arm64/build/product-android-arm64.sh build/android-arm64 out/sdk-android-arm64
 
 # x86_64 (ANDROID_X86_64):
-bash vm/tools/x86/build/product-android-x86_64.sh build/android-x86_64 out/sdk-android-x86_64
+python3 -B vm/ci/build_android_ndk.py \
+  --ndk "$ANDROID_NDK_HOME" \
+  --build build/android-x86_64 \
+  --out out/sdk-android-x86_64 \
+  --abis x86_64 \
+  --api 24
 ```
 
 Optional environment variables:
