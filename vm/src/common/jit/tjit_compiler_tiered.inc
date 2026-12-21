@@ -45,6 +45,8 @@ emit_range_start:
                 gsz = 3u;
             }
             if (gl == cu->elide_args_loc) {
+                if (cu->tc.pc_labels[pos] >= 0 || tc_is_boundary(cu->tc.boundaries, pos))
+                    cu->tdz_checked_mask = 0;
                 if (cu->tc.pc_labels[pos] >= 0) {
                     tc_flush_tos(&cu->tc);
                     tc_sc_on_label(&cu->tc);
@@ -145,6 +147,8 @@ emit_range_start:
             }
         }
         if (cu->elide_rest_loc >= 0 && pos == cu->elide_rest_apply_start) {
+            if (cu->tc.pc_labels[pos] >= 0 || tc_is_boundary(cu->tc.boundaries, pos))
+                cu->tdz_checked_mask = 0;
             if (cu->tc.pc_labels[pos] >= 0) {
                 tc_flush_tos(&cu->tc);
                 tc_sc_on_label(&cu->tc);

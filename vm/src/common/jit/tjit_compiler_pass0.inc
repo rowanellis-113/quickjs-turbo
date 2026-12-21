@@ -900,8 +900,8 @@ static void tc_pass0_analyze_and_plan_blocks(TJitCompileCtx *cu)
 
     /* P1-2: Zero-allocation scalar replacement of non-escaping `arguments` (`arguments.length` + `arguments[i]`). */
     if (cu->elide_rest_loc < 0 && !cu->is_coro && !cu->has_fclosure && !cu->has_catch &&
-        !cu->has_op_rest && rstart + 3 <= bc_len && bc[rstart] == OP_special_object &&
-        !tc_is_boundary(cu->tc.boundaries, rstart) &&
+        !cu->has_op_rest && !cu->has_arg_mut && rstart + 3 <= bc_len &&
+        bc[rstart] == OP_special_object && !tc_is_boundary(cu->tc.boundaries, rstart) &&
         !tc_is_boundary(cu->tc.boundaries, rstart + 2)) {
         uint8_t sarg = bc[rstart + 1];
         if (sarg == OP_SPECIAL_OBJECT_ARGUMENTS) {
