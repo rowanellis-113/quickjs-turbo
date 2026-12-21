@@ -5211,8 +5211,11 @@ static int a64_t2_emit_pass1(A64T2Ctx *cu)
             a64_mov_ri32(c, A64_X1, (int32_t)pos);
             a64_t2_emit_synced_helper(cu, pos, (void *)(uintptr_t)tjit_slow_debug_nop, 1, &nop_did);
             if (nop_did) {
+                uint8_t saved_lp1 = cu->cur_lp1;
+                cu->cur_lp1 = 0; /* var_buf is already authoritative after synced helper */
                 int32_t rel_deopt = a64_t2_add_deopt(cu, next_pos);
-                a64_t2_emit_loop_preload_and_guards(c, &cu->loops[cu->cur_lp1 - 1u], rel_deopt);
+                cu->cur_lp1 = saved_lp1;
+                a64_t2_emit_loop_preload_and_guards(c, &cu->loops[saved_lp1 - 1u], rel_deopt);
             }
             tb_bind_label(c, nop_skip);
         }
@@ -9961,8 +9964,11 @@ static int a64_t2_emit_pass1(A64T2Ctx *cu)
                 return 0;
             }
             if (sync_lp && did_helper && !prev_uncond) {
+                uint8_t saved_lp1 = cu->cur_lp1;
+                cu->cur_lp1 = 0; /* var_buf is already authoritative after synced helper */
                 int32_t rel_deopt = a64_t2_add_deopt(cu, next_pos);
-                a64_t2_emit_loop_preload_and_guards(c, &cu->loops[cu->cur_lp1 - 1u], rel_deopt);
+                cu->cur_lp1 = saved_lp1;
+                a64_t2_emit_loop_preload_and_guards(c, &cu->loops[saved_lp1 - 1u], rel_deopt);
             }
             break;
         }

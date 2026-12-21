@@ -6957,11 +6957,20 @@ static void *u73_thread_free_roundtrip(void *arg)
 {
     U73MigrState *st = (U73MigrState *)arg;
     JS_UpdateStackTop(st->rt);
-    static const char drop_src[] = "globalThis.__u73_rt_re = null; 1;";
+    static const char drop_src[] =
+        "globalThis.__u73_rt_re = null;\n"
+        "for (let i = 0; i < 32; i++) new RegExp('evict_long_padding_bucket_regex_' + i);\n"
+        "1;";
     int32_t dummy = 0;
     if (u73_eval_i32(st->ctx, drop_src, "<u73_rt_drop>", &dummy) != 0)
         st->err = 6;
     JS_RunGC(st->rt);
+    static const char realloc_src[] =
+        "globalThis.__u73_cands = [];\n"
+        "for (let i = 0; i < 64; i++) globalThis.__u73_cands.push(new RegExp('^(?:foo_bbbb_2222_zzzz)$'));\n"
+        "1;";
+    if (u73_eval_i32(st->ctx, realloc_src, "<u73_rt_realloc>", &dummy) != 0)
+        st->err = 7;
     return NULL;
 }
 
@@ -6991,36 +7000,39 @@ static int test_u73_rjit_cross_thread_runtime_migration(void)
     CHECK(rt_st.rt != NULL, "U73 roundtrip rt");
     rt_st.ctx = JS_NewContext(rt_st.rt);
     CHECK(rt_st.ctx != NULL, "U73 roundtrip ctx");
-    static const char rt_a1[] = "globalThis.__u73_rt_re = /^alpha([0-9]+)/;\n"
+    static const char rt_a1[] = "globalThis.__u73_rt_re = new RegExp('^(?:foo_aaaa_1111_zzzz)$');\n"
                                 "(function () {\n"
                                 "  let s = 0;\n"
                                 "  for (let i = 0; i < 64; i++) {\n"
-                                "    const m = globalThis.__u73_rt_re.exec('alpha' + (10 + i));\n"
-                                "    if (m) s += (m[1] | 0);\n"
+                                "    if (globalThis.__u73_rt_re.exec('foo_aaaa_1111_zzzz')) s++;\n"
                                 "  }\n"
                                 "  return s | 0;\n"
                                 "})();";
-    CHECK(u73_eval_i32(rt_st.ctx, rt_a1, "<u73_rt_a1>", &rt_st.res_t1) == 0 && rt_st.res_t1 > 0,
+    CHECK(u73_eval_i32(rt_st.ctx, rt_a1, "<u73_rt_a1>", &rt_st.res_t1) == 0 && rt_st.res_t1 == 64,
           "U73 roundtrip A1 warm");
     pthread_t th_b;
     CHECK(pthread_create(&th_b, NULL, u73_thread_free_roundtrip, &rt_st) == 0, "U73 spawn B");
     CHECK(pthread_join(th_b, NULL) == 0, "U73 join B");
-    CHECK(rt_st.err == 0, "U73 roundtrip B free/GC ok");
+    CHECK(rt_st.err == 0, "U73 roundtrip B free/GC/realloc ok");
     JS_UpdateStackTop(rt_st.rt);
-    static const char rt_a2[] = "(function () {\n"
-                                "  let s = 0;\n"
-                                "  for (let k = 0; k < 16; k++) {\n"
-                                "    const r = new RegExp('^omega([0-9]+)');\n"
-                                "    for (let i = 0; i < 16; i++) {\n"
-                                "      const m = r.exec('omega' + (20 + i));\n"
-                                "      if (m) s += (m[1] | 0);\n"
-                                "    }\n"
-                                "  }\n"
-                                "  return s | 0;\n"
-                                "})();";
+    static const char rt_a2[] =
+        "(function () {\n"
+        "  for (let k = 0; k < globalThis.__u73_cands.length; k++) {\n"
+        "    if (globalThis.__u73_cands[k].exec('foo_bbbb_2222_zzzz') === null) return -1000 - k;\n"
+        "  }\n"
+        "  let s = 0;\n"
+        "  for (let k = 0; k < 16; k++) {\n"
+        "    const r = new RegExp('^omega([0-9]+)');\n"
+        "    for (let i = 0; i < 16; i++) {\n"
+        "      const m = r.exec('omega' + (20 + i));\n"
+        "      if (m) s += (m[1] | 0);\n"
+        "    }\n"
+        "  }\n"
+        "  return s | 0;\n"
+        "})();";
     CHECK(u73_eval_i32(rt_st.ctx, rt_a2, "<u73_rt_a2>", &rt_st.res_t2) == 0 &&
               rt_st.res_t2 == 16 * (16 * 20 + 120),
-          "U73 roundtrip A2 disjoint sticky_bm match exact");
+          "U73 roundtrip A2 top8 stale-code & sticky_bm match exact");
     JS_FreeContext(rt_st.ctx);
     JS_FreeRuntime(rt_st.rt);
     return 0;
@@ -7227,6 +7239,41 @@ static int test_u74_audit_pr64_correctness_and_qw_parity(void)
     return 0;
 }
 
+static int test_u75_elide_rest_bailout_and_loop_parity(void)
+{
+    static const char src[] =
+        "(function () {\n"
+        "  function target(...xs) {\n"
+        "    let sum = xs.length * 1000;\n"
+        "    for (let i = 0; i < xs.length; i++) sum += xs[i];\n"
+        "    return sum;\n"
+        "  }\n"
+        "  function wrapperDel(...args) {\n"
+        "    delete globalThis_nonexistent_u75_var;\n"
+        "    return target(...args);\n"
+        "  }\n"
+        "  let acc = 0;\n"
+        "  for (let i = 0; i < 60; i++) acc = (acc + wrapperDel(42, 99)) | 0;\n"
+        "  const origIter = Array.prototype[Symbol.iterator];\n"
+        "  function wrapperLoop(...args) {\n"
+        "    let s = 0;\n"
+        "    for (let k = 0; k < 2; k++) s += target(...args);\n"
+        "    return s;\n"
+        "  }\n"
+        "  try {\n"
+        "    Array.prototype[Symbol.iterator] = function* () {\n"
+        "      this.push(999);\n"
+        "      for (let i = 0; i < this.length; i++) yield this[i];\n"
+        "    };\n"
+        "    for (let i = 0; i < 60; i++) acc = (acc + wrapperLoop(1)) | 0;\n"
+        "  } finally {\n"
+        "    Array.prototype[Symbol.iterator] = origIter;\n"
+        "  }\n"
+        "  return acc | 0;\n"
+        "})();";
+    return run_js_expect_i32("U75_elide_rest_bailout_and_loop", src, 0);
+}
+
 int main(void)
 {
     if (test_u1_tier_up_and_call_ic() != 0)
@@ -7363,6 +7410,9 @@ int main(void)
     if (test_u74_audit_pr64_correctness_and_qw_parity() != 0)
         return 1;
     printf("U74 PR#64 audit Gate-A/B & QW#1/#2/#4 parity + A-09.2 gate: PASS\n");
+    if (test_u75_elide_rest_bailout_and_loop_parity() != 0)
+        return 1;
+    printf("U75 elide_rest bailout & loop custom-iterator parity: PASS\n");
     printf("TJIT_UNIT_PASS\n");
     test_inlined_zero_slot_throw_catch_args();
     return 0;

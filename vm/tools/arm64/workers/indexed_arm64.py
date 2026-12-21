@@ -1798,6 +1798,7 @@ def _specialize_stack_and_globals(text, output, op_ids):
     b .Lslow
 
 .Lfast_ta_get_length:
+#if ARM_HAS_PROPERTY_IC
     sub w10, w9, #22
     cmp w10, #11
     b.hi .Lfast_ta_not_ta
@@ -1843,6 +1844,9 @@ def _specialize_stack_and_globals(text, output, op_ids):
     stp x2, xzr, [x21, #-16]
     add x20, x20, #1
     ARM_DISPATCH_NEXT 1
+#else
+    b .Lfast_ta_not_ta
+#endif
 .Lfast_ta_not_ta:
 #if ARM_HAS_ARGUMENTS
     cmp w9, #ARM_CONST_JS_CLASS_ARGUMENTS
@@ -1928,6 +1932,7 @@ def _specialize_stack_and_globals(text, output, op_ids):
 .Lfast_args_length_slow:
     b .Lslow
 #endif
+#if ARM_HAS_PROPERTY_IC
 .Lfast_ta_len_miss:
     str x22, [x19, #ARM_OFF_JSFrameRegisterState_frame]
     str x20, [x19, #ARM_OFF_JSFrameRegisterState_pc]
@@ -1953,6 +1958,7 @@ def _specialize_stack_and_globals(text, output, op_ids):
     ldr x7, [x4, #ARM_OFF_JSShape_proto]
     stp x12, x7, [x6, #16]
     b .Lfast_ta_len_hit
+#endif
 
 .Lfast_rest:
     str x22, [x19, #ARM_OFF_JSFrameRegisterState_frame]

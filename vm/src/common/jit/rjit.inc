@@ -6341,7 +6341,9 @@ static inline uint32_t rjit_bc_addr_bkt(const uint8_t *bc_buf)
 
 uint64_t lre_rjit_bc_addr_gen(const uint8_t *bc_buf)
 {
-    const RJitTLSState *tls = rjit_tls_ptr();
+    RJitTLSState *tls = rjit_tls_ptr();
+    if (tls->inst)
+        rjit_sync_global_invalidation(tls, tls->inst);
     return bc_buf ? tls->bc_addr_gen[rjit_bc_addr_bkt(bc_buf)] : tls->bc_free_gen;
 }
 
@@ -6701,6 +6703,7 @@ static inline int rjit_try_exec_top8(uint8_t **capture, const uint8_t *bc_buf, c
         *phandled = 0;
         return 0;
     }
+    rjit_sync_global_invalidation(tls, rg);
     uint64_t sig0, sig1;
     rjit_compute_bc_sigs(bc_buf, &sig0, &sig1);
     uint32_t base = rjit_slot_for_bc(bc_buf, 0);
@@ -6766,9 +6769,11 @@ static inline int rjit_try_exec_top8(uint8_t **capture, const uint8_t *bc_buf, c
 
 int lre_rjit_sticky_reject8(const uint8_t *bc_buf, const uint8_t *cbuf, int cindex, int clen)
 {
-    RJitGlobal *rg = rjit_tls_ptr()->inst;
+    RJitTLSState *tls = rjit_tls_ptr();
+    RJitGlobal *rg = tls->inst;
     if (unlikely(!rg))
         return 0;
+    rjit_sync_global_invalidation(tls, rg);
     uint64_t sig0, sig1;
     rjit_compute_bc_sigs(bc_buf, &sig0, &sig1);
     uint32_t base = rjit_slot_for_bc(bc_buf, 0);
@@ -6794,9 +6799,11 @@ int lre_rjit_sticky_reject8(const uint8_t *bc_buf, const uint8_t *cbuf, int cind
 #ifdef QJS_TEST_CTOR_CACHE_PROBES
 __attribute__((visibility("default"))) uint32_t lre_rjit_debug_compiled_count(int cbuf_type)
 {
-    RJitGlobal *rg = rjit_tls_ptr()->inst;
+    RJitTLSState *tls = rjit_tls_ptr();
+    RJitGlobal *rg = tls->inst;
     if (!rg)
         return 0;
+    rjit_sync_global_invalidation(tls, rg);
     uint32_t cnt = 0;
     for (uint32_t i = 0; i < RJIT_CACHE_SIZE; i++) {
         const RJitCacheEntry *e = &rg->cache[i];
@@ -6808,9 +6815,11 @@ __attribute__((visibility("default"))) uint32_t lre_rjit_debug_compiled_count(in
 
 __attribute__((visibility("default"))) uint32_t lre_rjit_debug_zero_bt_count(int cbuf_type)
 {
-    RJitGlobal *rg = rjit_tls_ptr()->inst;
+    RJitTLSState *tls = rjit_tls_ptr();
+    RJitGlobal *rg = tls->inst;
     if (!rg)
         return 0;
+    rjit_sync_global_invalidation(tls, rg);
     uint32_t cnt = 0;
     for (uint32_t i = 0; i < RJIT_CACHE_SIZE; i++) {
         const RJitCacheEntry *e = &rg->cache[i];

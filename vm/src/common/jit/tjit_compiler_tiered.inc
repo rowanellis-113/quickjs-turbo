@@ -574,7 +574,7 @@ emit_range_start:
         goto emit_range_start;
     }
 
-    if (cu->is_coro && cu->has_bailout)
+    if ((cu->is_coro || cu->elide_rest_loc >= 0) && cu->has_bailout)
         return 0;
     return 1;
 }

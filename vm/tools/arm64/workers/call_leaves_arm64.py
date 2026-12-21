@@ -4068,10 +4068,14 @@ def _specialize_call_leaves(text):
     and w10, w10, #3
     cmp w10, #3
     b.ne .Lrel_fast_leaf_decline
+#if ARM_HAS_PROPERTY_IC
     ldr x10, [x15, #ARM_OFF_JSContext_rt]
     ldr w10, [x10, #ARM_OFF_JSRuntime_property_ic_mode]
     cmp w10, #1
     b.ne .Lrel_fast_leaf_decline
+#else
+    b .Lrel_fast_leaf_decline
+#endif
     ldr x9, [x15, #ARM_OFF_JSContext_class_proto]
     ldp x9, x10, [x9, #(ARM_CONST_JS_CLASS_STRING * 16)]
     cmn x10, #1

@@ -28,7 +28,8 @@ def sha256_bytes(data: bytes) -> str:
 
 def put_text(path: Path, text: str) -> None:
     if not path.exists() or path.read_text(encoding="utf-8") != text:
-        path.write_text(text, encoding="utf-8", newline="\n")
+        with path.open("w", encoding="utf-8", newline="\n") as fh:
+            fh.write(text)
 
 
 def build_cold_step_function(call_lines: list[str]) -> str:
@@ -148,6 +149,29 @@ def build_portable_wjit_loop(call_lines: list[str]) -> str:
         "            }"
     )
     switch_body, n_polls = poll_re.subn(poll_replacement, switch_body)
+    if n_polls == 0:
+        dbg_poll_re = re.compile(
+            r"if \(unlikely\(qjs_debug_poll_interrupts_at\(ctx, sf, dbg_pc_\)\)\)\s*\n\s*goto exception;"
+        )
+        dbg_poll_replacement = (
+            "if (unlikely(--ctx->interrupt_counter <= 0)) {\n"
+            "                uint8_t *_wjit_saved_pc = sf->cur_pc;\n"
+            "                uint8_t *_wjit_poll_pc = unlikely(qjs_debug_session_active(rt))\n"
+            "                    ? (uint8_t *)(uintptr_t)dbg_pc_\n"
+            "                    : ((pc < b->byte_code_buf + b->byte_code_len) ? pc + 1 : pc);\n"
+            "                sf->cur_pc = _wjit_poll_pc;\n"
+            "                if (unlikely(__js_poll_interrupts(ctx))) {\n"
+            "                    pc = sf->cur_pc;\n"
+            "                    goto exception;\n"
+            "                }\n"
+            "                if (sf->cur_pc == _wjit_poll_pc)\n"
+            "                    sf->cur_pc = _wjit_saved_pc;\n"
+            "                if (unlikely(b->wjit_state != 1u /* QJS_WJIT_DECLINED */ &&\n"
+            "                             !qjs_debug_session_active(rt) && !qjs_debug_use_debug_interp(rt)))\n"
+            "                    goto do_wjit_osr;\n"
+            "            }"
+        )
+        switch_body, n_polls = dbg_poll_re.subn(dbg_poll_replacement, switch_body)
     if n_polls < 7:
         raise RuntimeError(
             f"prepare_wasm32.py (--portable-wjit): expected >=7 branch poll sites, got {n_polls}"

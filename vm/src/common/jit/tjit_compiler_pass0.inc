@@ -719,7 +719,8 @@ static void tc_pass0_analyze_and_plan_blocks(TJitCompileCtx *cu)
             if (tc_is_boundary(cu->tc.boundaries, kb))
                 cap_bad = 1;
         }
-        if (rloc >= 0 && !cap_bad && rfirst <= 16u && !cu->tc.has_mapped_args &&
+        if (rloc >= 0 && !cap_bad && !cu->has_loop_backedge && rfirst <= 16u &&
+            !cu->tc.has_mapped_args &&
             (rkind == 0 ? (uint32_t)b->arg_count <= rfirst : (uint32_t)rloc == rfirst)) {
             uint32_t rloc_uses = 0, rloc_use_pos = 0, spread_src_pos = UINT32_MAX;
             uint32_t spread_seq_start = 0, spread_seq_end = 0;
