@@ -4123,6 +4123,12 @@ static int lre_exec_registers(uint8_t **capture, const uint8_t *bc_buf, const ui
 #ifdef LRE_HAVE_NEON
     uint8x16_t filter_lo_tbl = vdupq_n_u8(0), filter_hi_tbl = vdupq_n_u8(0);
     int filter_non_ascii = 0;
+#elif defined(LRE_HAVE_WASM_SIMD128)
+    v128_t filter_lo_tbl = wasm_i8x16_splat(0), filter_hi_tbl = wasm_i8x16_splat(0);
+    int filter_non_ascii = 0;
+#elif defined(LRE_HAVE_X86_SIMD)
+    uint8_t filter_lo_arr[16] = {0};
+    int filter_non_ascii = 0;
 #endif
     bool use_filter_scan8 = false;
     bool filter_bm_ready = false;
@@ -4191,6 +4197,26 @@ static int lre_exec_registers(uint8_t **capture, const uint8_t *bc_buf, const ui
                         goto filter8_ready;
                     }
                     cptr = seg_end;
+#elif defined(LRE_HAVE_WASM_SIMD128)
+                    const uint8_t *hit = lre_wasm_find_bm8(
+                        cptr, seg_end, filter_lo_tbl, filter_hi_tbl, filter_non_ascii, filter_bm);
+                    if (hit) {
+                        s->interrupt_counter -= (int)(hit - start_p);
+                        cptr = hit;
+                        possible = true;
+                        goto filter8_ready;
+                    }
+                    cptr = seg_end;
+#elif defined(LRE_HAVE_X86_SIMD)
+                    const uint8_t *hit =
+                        lre_x86_find_bm8(cptr, seg_end, filter_lo_arr, filter_non_ascii, filter_bm);
+                    if (hit) {
+                        s->interrupt_counter -= (int)(hit - start_p);
+                        cptr = hit;
+                        possible = true;
+                        goto filter8_ready;
+                    }
+                    cptr = seg_end;
 #else
                     while (cptr < seg_end) {
                         uint8_t ch = *cptr;
@@ -4225,6 +4251,16 @@ static int lre_exec_registers(uint8_t **capture, const uint8_t *bc_buf, const ui
 #ifdef LRE_HAVE_NEON
                     lre_neon_build_bm_tables(filter_bm, &filter_lo_tbl, &filter_hi_tbl,
                                              &filter_non_ascii);
+#elif defined(LRE_HAVE_WASM_SIMD128)
+                    lre_wasm_build_bm_tables(filter_bm, &filter_lo_tbl, &filter_hi_tbl,
+                                             &filter_non_ascii);
+#elif defined(LRE_HAVE_X86_SIMD)
+                    memset(filter_lo_arr, 0, sizeof(filter_lo_arr));
+                    for (unsigned b = 0; b < 128u; b++) {
+                        if ((filter_bm[b >> 6] >> (b & 63)) & 1ULL)
+                            filter_lo_arr[b & 15u] |= (uint8_t)(1u << (b >> 4));
+                    }
+                    filter_non_ascii = ((filter_bm[2] | filter_bm[3]) != 0);
 #endif
                     filter_bm_ready = true;
                     use_filter_scan8 = true;

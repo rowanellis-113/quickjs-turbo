@@ -2205,6 +2205,9 @@ static inline TJitRegExpExecBcSlot *tjit_re_prepare_slot_shift(JSContext *ctx, J
             ((check_kind & 1) &&
              (!c->rep_ok || JS_VALUE_GET_TAG(proto->prop[c->sr_slot].u.value) != JS_TAG_OBJECT ||
               JS_VALUE_GET_OBJ(proto->prop[c->sr_slot].u.value) != c->sr_obj)) ||
+            ((check_kind & 4) &&
+             (JS_VALUE_GET_TAG(proto->prop[c->sm_slot].u.value) != JS_TAG_OBJECT ||
+              JS_VALUE_GET_OBJ(proto->prop[c->sm_slot].u.value) != c->sm_obj)) ||
             ((check_kind & 2) &&
              (!c->spl_ok || JS_VALUE_GET_TAG(proto->prop[c->sp_slot].u.value) != JS_TAG_OBJECT ||
               JS_VALUE_GET_OBJ(proto->prop[c->sp_slot].u.value) != c->sp_obj ||
@@ -2250,8 +2253,8 @@ static __maybe_unused int tjit_fast_regexp_replace_miss16(JSContext *ctx, JSStri
     const uint8_t *sbuf = (const uint8_t *)u16;
     int slen = (int)sp->len, re_flags = 0;
     JSObject *rx = NULL;
-    TJitRegExpExecBcSlot *slot =
-        tjit_re_prepare_slot_shift(ctx, rx_val, sbuf, slen, 1, 1, check_sr ? 1 : 0, &rx, &re_flags);
+    TJitRegExpExecBcSlot *slot = tjit_re_prepare_slot_shift(
+        ctx, rx_val, sbuf, slen, 1, 1, (check_sr ? 1 : 0) | (is_all ? 4 : 0), &rx, &re_flags);
     if (unlikely(!slot || (is_all && !(re_flags & LRE_FLAG_GLOBAL))))
         return -1;
     uint8_t sbm_mode = slot->sticky_bm_mode[1];
@@ -2343,8 +2346,8 @@ static __attribute__((hot)) int tjit_fast_regexp_replace_subst8(JSContext *ctx, 
     const uint8_t *sbuf = str8(sp), *rbuf = str8(repp);
     int slen = sp->len, rlen = repp->len, re_flags = 0, gs_st = 0, ms = 0, me = 0, cidx = 0, rc = 0;
     JSObject *rx = NULL;
-    TJitRegExpExecBcSlot *slot =
-        tjit_re_prepare_slot8(ctx, rx_val, sbuf, slen, 1, check_sr ? 1 : 0, &rx, &re_flags);
+    TJitRegExpExecBcSlot *slot = tjit_re_prepare_slot8(
+        ctx, rx_val, sbuf, slen, 1, (check_sr ? 1 : 0) | (is_all ? 4 : 0), &rx, &re_flags);
     if (unlikely(!slot || (is_all && !(re_flags & LRE_FLAG_GLOBAL)) || slot->cap_count > 10u))
         return -1;
     const uint8_t *re_bc = str8(rx->u.regexp.bytecode);
@@ -2544,8 +2547,8 @@ static __attribute__((hot)) int tjit_fast_regexp_replace_fn8(JSContext *ctx, TJi
     const uint8_t *sbuf = str8(sp);
     int slen = sp->len, re_flags = 0, gs_st = 0, ms = 0, me = 0, cidx = 0, rc = 0;
     JSObject *rx = NULL;
-    TJitRegExpExecBcSlot *slot =
-        tjit_re_prepare_slot8(ctx, rx_val, sbuf, slen, 1, check_sr ? 1 : 0, &rx, &re_flags);
+    TJitRegExpExecBcSlot *slot = tjit_re_prepare_slot8(
+        ctx, rx_val, sbuf, slen, 1, (check_sr ? 1 : 0) | (is_all ? 4 : 0), &rx, &re_flags);
     if (unlikely(!slot || (is_all && !(re_flags & LRE_FLAG_GLOBAL)) || slot->cap_count > 12u))
         return -1;
     const uint8_t *re_bc = str8(rx->u.regexp.bytecode);
@@ -2713,8 +2716,8 @@ static __attribute__((hot)) int tjit_fast_regexp_replace_plain8(JSContext *ctx, 
     const uint8_t *sbuf = str8(sp), *rbuf = str8(repp);
     int slen = sp->len, rlen = repp->len, re_flags = 0, gs_st = 0, ms = 0, me = 0, cidx = 0, rc = 0;
     JSObject *rx = NULL;
-    TJitRegExpExecBcSlot *slot =
-        tjit_re_prepare_slot8(ctx, rx_val, sbuf, slen, 1, check_sr ? 1 : 0, &rx, &re_flags);
+    TJitRegExpExecBcSlot *slot = tjit_re_prepare_slot8(
+        ctx, rx_val, sbuf, slen, 1, (check_sr ? 1 : 0) | (is_all ? 4 : 0), &rx, &re_flags);
     if (unlikely(!slot || (is_all && !(re_flags & LRE_FLAG_GLOBAL))))
         return -1;
     const uint8_t *re_bc = str8(rx->u.regexp.bytecode);
