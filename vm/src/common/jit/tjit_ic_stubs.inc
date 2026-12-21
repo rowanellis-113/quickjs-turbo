@@ -7766,7 +7766,7 @@ static __maybe_unused int tjit_asm_put_el_fast(JSContext *ctx, JSValue *sp)
                 if (atom == JS_ATOM_NULL && non_index && !may_num) {
                     if (!p->extensible || sh->deleted_prop_count)
                         return 1;
-                    atom = JS_NewAtomLen(ctx, (const char *)sbytes, slen);
+                    atom = JS_NewAtomStr(ctx, JS_VALUE_GET_STRING(JS_DupValue(ctx, idx_val)));
                     if (unlikely(atom == JS_ATOM_NULL)) {
                         JS_FreeValue(ctx, rt->current_exception);
                         rt->current_exception = JS_NULL;
@@ -8665,7 +8665,7 @@ static __maybe_unused int tjit_slow_put_array_el(TJitState *st)
             int owned_atom = 0;
             if (atom == JS_ATOM_NULL && non_index && !may_num && p->extensible &&
                 !sh->deleted_prop_count) {
-                atom = JS_NewAtomLen(ctx, (const char *)sbytes, slen);
+                atom = JS_NewAtomStr(ctx, JS_VALUE_GET_STRING(JS_DupValue(ctx, idx_val)));
                 if (unlikely(atom == JS_ATOM_NULL)) {
                     tjit_ensure_leaf_sf_pc(st, 1);
                     return 1;

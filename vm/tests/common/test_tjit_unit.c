@@ -7719,6 +7719,12 @@ static int run_u77_on_runtime(int force_interp, char *out_buf, size_t out_cap)
         "  const rxBtBm = /([xyz])\\1/;\n"
         "  const longMiss = 'a'.repeat(120) + 'yy' + 'b'.repeat(40);\n"
         "  const c2Ok = (rxBtBm.exec(longMiss).index === 120) ? 1 : 0;\n"
+        "  /* Latin-1 dynamic property key interning (must NOT UTF-8 decode 0x80..0xFF -> U+FFFD) */\n"
+        "  const l1Bag = {};\n"
+        "  const l1Pfx = 'caf\\u00e9\\u00ff_';\n"
+        "  for (let i = 0; i < 120; i++) l1Bag[l1Pfx + i] = i;\n"
+        "  const l1Keys = Object.keys(l1Bag);\n"
+        "  const l1Ok = (l1Keys.length === 120 && l1Keys[119] === 'caf\\u00e9\\u00ff_119' && !l1Keys.some((k) => k.includes('\\ufffd'))) ? 1 : 0;\n"
         "\n"
         "  /* Bug 5B: custom 2-arg C [Symbol.replace] returning undefined runs exactly once */\n"
         "  const rxC = /a/;\n"
@@ -7739,7 +7745,7 @@ static int run_u77_on_runtime(int force_interp, char *out_buf, size_t out_cap)
         "  function delArgLen() { delete arguments.length; return arguments.length; }\n"
         "  const argDelOk = (delArgLen(1, 2, 3) === undefined) ? 1 : 0;\n"
         "\n"
-        "  return `${b1}:${b3}:${b3Throws}:${custExecCnt}:${b4Miss}:${b4Hit}:${symSum}:${b5a}:${mutRepOk}:${mutSplOk}:${ctorHit}:${c1Ok}:${c1Mut}:${c2Ok}:${b5bUndef}:${a4}:${argDelOk}`;\n"
+        "  return `${b1}:${b3}:${b3Throws}:${custExecCnt}:${b4Miss}:${b4Hit}:${symSum}:${b5a}:${mutRepOk}:${mutSplOk}:${ctorHit}:${c1Ok}:${c1Mut}:${c2Ok}:${l1Ok}:${b5bUndef}:${a4}:${argDelOk}`;\n"
         "})()";
 
     JSValue rv = JS_Eval(ctx, src, strlen(src), "<u77>", JS_EVAL_TYPE_GLOBAL);
