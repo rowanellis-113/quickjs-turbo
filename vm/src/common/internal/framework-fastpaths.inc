@@ -42,16 +42,32 @@
 #endif
 
 #ifdef QJS_PROPERTY_IC
-typedef struct QjsForInProtoCache {
+#ifdef QJS_UNIFIED_TLS_HEADER
+#include QJS_UNIFIED_TLS_HEADER
+#define QJS_UNIFIED_CACHE_MAY_ALIAS QJS_UNIFIED_TLS_MAY_ALIAS
+#else
+#define QJS_UNIFIED_CACHE_MAY_ALIAS
+#endif
+
+typedef struct QJS_UNIFIED_CACHE_MAY_ALIAS QjsForInProtoCache {
     uint64_t epoch;
     uint64_t mega_epoch;
     JSObject *proto;
     JSShape *sh;
 } QjsForInProtoCache;
 
+#ifdef QJS_UNIFIED_TLS_HEADER
+QJS_UNIFIED_TLS_ASSERT_SLOT(QjsForInProtoCache, 1, FOR_IN_PROTO_CACHE,
+                            "unified TLS for_in_proto_cache layout");
+static inline QjsForInProtoCache *qjs_for_in_proto_cache_tls_ptr(void)
+{
+    return QJS_UNIFIED_TLS_SLOT_PTR(FOR_IN_PROTO_CACHE, QjsForInProtoCache);
+}
+#else
 QJS_CORE_FAST_TLS_VAR(QjsForInProtoCache, qjs_for_in_proto_cache, 48)
+#endif
 
-typedef struct QjsArraySliceCache {
+typedef struct QJS_UNIFIED_CACHE_MAY_ALIAS QjsArraySliceCache {
     uint64_t epoch;
     uint64_t mega_epoch;
     JSContext *ctx;
@@ -64,9 +80,18 @@ typedef struct QjsArraySliceCache {
     uint32_t sp_slot;
 } QjsArraySliceCache;
 
+#ifdef QJS_UNIFIED_TLS_HEADER
+QJS_UNIFIED_TLS_ASSERT_SLOT(QjsArraySliceCache, 1, ARRAY_SLICE_CACHE,
+                            "unified TLS array_slice_cache layout");
+static inline QjsArraySliceCache *qjs_array_slice_cache_tls_ptr(void)
+{
+    return QJS_UNIFIED_TLS_SLOT_PTR(ARRAY_SLICE_CACHE, QjsArraySliceCache);
+}
+#else
 QJS_CORE_FAST_TLS_VAR(QjsArraySliceCache, qjs_array_slice_cache, 80)
+#endif
 
-typedef struct QjsArrayIterCache {
+typedef struct QJS_UNIFIED_CACHE_MAY_ALIAS QjsArrayIterCache {
     uint64_t epoch;
     uint64_t mega_epoch;
     JSContext *ctx;
@@ -80,7 +105,39 @@ typedef struct QjsArrayIterCache {
     uint32_t next_slot;
 } QjsArrayIterCache;
 
+#ifdef QJS_UNIFIED_TLS_HEADER
+QJS_UNIFIED_TLS_ASSERT_SLOT(QjsArrayIterCache, 1, ARRAY_ITER_CACHE,
+                            "unified TLS array_iter_cache layout");
+static inline QjsArrayIterCache *qjs_array_iter_cache_tls_ptr(void)
+{
+    return QJS_UNIFIED_TLS_SLOT_PTR(ARRAY_ITER_CACHE, QjsArrayIterCache);
+}
+#else
 QJS_CORE_FAST_TLS_VAR(QjsArrayIterCache, qjs_array_iter_cache, 80)
+#endif
+
+typedef struct QJS_UNIFIED_CACHE_MAY_ALIAS QjsRegExpSymReplaceCache {
+    uint64_t epoch;
+    uint64_t mega_epoch;
+    JSContext *ctx;
+    JSObject *proto;
+    JSShape *proto_shape;
+    JSObject *fn_obj;
+    JSCFunction *fn;
+    uint32_t proto_prop_count;
+    uint32_t slot;
+} QjsRegExpSymReplaceCache;
+
+#ifdef QJS_UNIFIED_TLS_HEADER
+QJS_UNIFIED_TLS_ASSERT_SLOT(QjsRegExpSymReplaceCache, 1, REGEXP_SYM_REPLACE_CACHE,
+                            "unified TLS regexp_sym_replace_cache layout");
+static inline QjsRegExpSymReplaceCache *qjs_regexp_sym_replace_cache_tls_ptr(void)
+{
+    return QJS_UNIFIED_TLS_SLOT_PTR(REGEXP_SYM_REPLACE_CACHE, QjsRegExpSymReplaceCache);
+}
+#else
+QJS_CORE_FAST_TLS_VAR(QjsRegExpSymReplaceCache, qjs_regexp_sym_replace_cache, 64)
+#endif
 #endif
 
 static inline bool qjs_atom_is_string_key(JSRuntime *rt, JSAtom atom)
@@ -2709,6 +2766,68 @@ static no_inline JSValue qjs_string_replace_str_fast(JSContext *ctx, JSValueCons
             return JS_MKPTR(JS_TAG_STRING, out);
         }
     }
+#ifdef QJS_PROPERTY_IC
+    else if (!is_replaceAll && argc >= 2 && JS_VALUE_GET_TAG(this_val) == JS_TAG_STRING &&
+             JS_VALUE_GET_TAG(argv[0]) == JS_TAG_OBJECT &&
+             (JS_VALUE_GET_TAG(argv[1]) == JS_TAG_STRING || JS_IsFunction(ctx, argv[1])) &&
+             !ctx->rt->interrupt_handler && !ctx->rt->dump_flags && ctx->interrupt_counter > 1 &&
+             !js_check_stack_overflow(ctx->rt, 4096) &&
+             JS_IsObject(ctx->class_proto[JS_CLASS_REGEXP])) {
+        JSObject *ro = JS_VALUE_GET_OBJ(argv[0]);
+        JSObject *proto = JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_REGEXP]);
+        if (likely(ro->class_id == JS_CLASS_REGEXP && !ro->is_exotic && ro->shape->proto == proto &&
+                   ro->shape->prop_count == 1 && !ro->shape->deleted_prop_count &&
+                   get_shape_prop(ro->shape)[0].atom == JS_ATOM_lastIndex && !proto->is_exotic &&
+                   !proto->shape->deleted_prop_count)) {
+            uint64_t epoch = ctx->rt->property_ic_epoch;
+            uint64_t mega_epoch = ctx->rt->property_ic_mega_epoch;
+            JSShape *psh = proto->shape;
+            QjsRegExpSymReplaceCache *c = qjs_regexp_sym_replace_cache_tls_ptr();
+            JSCFunction *fn = NULL;
+            if (likely(epoch && mega_epoch && proto->is_prototype && c->ctx == ctx &&
+                       c->epoch == epoch && c->mega_epoch == mega_epoch && c->proto == proto &&
+                       c->proto_shape == psh && c->proto_prop_count == (uint32_t)psh->prop_count)) {
+                JSValue fv = proto->prop[c->slot].u.value;
+                if (likely(JS_VALUE_GET_TAG(fv) == JS_TAG_OBJECT &&
+                           JS_VALUE_GET_OBJ(fv) == c->fn_obj)) {
+                    fn = c->fn;
+                }
+            }
+            if (unlikely(!fn)) {
+                JSProperty *pr;
+                JSShapeProperty *prs = find_own_property(&pr, proto, JS_ATOM_Symbol_replace);
+                if (prs && (prs->flags & JS_PROP_TMASK) == JS_PROP_NORMAL &&
+                    JS_VALUE_GET_TAG(pr->u.value) == JS_TAG_OBJECT) {
+                    JSObject *fobj = JS_VALUE_GET_OBJ(pr->u.value);
+                    if (fobj->class_id == JS_CLASS_C_FUNCTION &&
+                        fobj->u.cfunc.cproto == JS_CFUNC_generic && fobj->u.cfunc.realm == ctx &&
+                        fobj->u.cfunc.length == 2) {
+                        fn = fobj->u.cfunc.c_function.generic;
+                        if (epoch && mega_epoch) {
+                            proto->is_prototype = true;
+                            c->ctx = ctx;
+                            c->epoch = epoch;
+                            c->mega_epoch = mega_epoch;
+                            c->proto = proto;
+                            c->proto_shape = psh;
+                            c->fn_obj = fobj;
+                            c->fn = fn;
+                            c->proto_prop_count = (uint32_t)psh->prop_count;
+                            c->slot = (uint32_t)(pr - proto->prop);
+                        }
+                    }
+                }
+            }
+            if (likely(fn != NULL)) {
+                JSValueConst rep_args[2];
+                rep_args[0] = this_val;
+                rep_args[1] = argv[1];
+                --ctx->interrupt_counter;
+                return fn(ctx, argv[0], 2, rep_args);
+            }
+        }
+    }
+#endif
     return JS_UNDEFINED;
 }
 

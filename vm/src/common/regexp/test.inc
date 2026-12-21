@@ -5,8 +5,110 @@
  */
 int lre_get_alloc_count(const uint8_t *bc_buf);
 
+#ifdef QJS_PROPERTY_IC
+#if defined(__GNUC__) || defined(__clang__)
+typedef struct __attribute__((__may_alias__)) js_regexp_test_proto_cache {
+#else
+typedef struct js_regexp_test_proto_cache {
+#endif
+    JSContext *ctx;
+    uint64_t epoch;
+    uint64_t mega_epoch;
+    JSObject *proto;
+    JSShape *proto_shape;
+    JSObject *exec_obj;
+    uint32_t proto_prop_count;
+    uint32_t exec_slot;
+} js_regexp_test_proto_cache_t;
+
+#ifdef QJS_UNIFIED_TLS_HEADER
+#include QJS_UNIFIED_TLS_HEADER
+QJS_UNIFIED_TLS_ASSERT_SLOT(js_regexp_test_proto_cache_t, 1, REGEXP_TEST_CACHE,
+                            "unified TLS regexp_test_cache layout");
+static inline js_regexp_test_proto_cache_t *js_regexp_test_cache_tls_ptr(void)
+{
+    return QJS_UNIFIED_TLS_SLOT_PTR(REGEXP_TEST_CACHE, js_regexp_test_proto_cache_t);
+}
+#elif defined(_MSC_VER)
+static __declspec(thread) js_regexp_test_proto_cache_t js_regexp_test_cache;
+static inline js_regexp_test_proto_cache_t *js_regexp_test_cache_tls_ptr(void)
+{
+    return &js_regexp_test_cache;
+}
+#elif defined(__wasi__) && !defined(_REENTRANT)
+static js_regexp_test_proto_cache_t js_regexp_test_cache;
+static inline js_regexp_test_proto_cache_t *js_regexp_test_cache_tls_ptr(void)
+{
+    return &js_regexp_test_cache;
+}
+#elif defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L && !defined(__STDC_NO_THREADS__)
+static _Thread_local js_regexp_test_proto_cache_t js_regexp_test_cache;
+static inline js_regexp_test_proto_cache_t *js_regexp_test_cache_tls_ptr(void)
+{
+    return &js_regexp_test_cache;
+}
+#else
+static js_regexp_test_proto_cache_t js_regexp_test_cache;
+static inline js_regexp_test_proto_cache_t *js_regexp_test_cache_tls_ptr(void)
+{
+    return &js_regexp_test_cache;
+}
+#endif
+#endif
+
 static inline bool js_regexp_test_has_intrinsic_exec(JSContext *ctx, JSObject *ro)
 {
+#ifdef QJS_PROPERTY_IC
+    if (likely(JS_IsObject(ctx->class_proto[JS_CLASS_REGEXP]))) {
+        JSObject *proto = JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_REGEXP]);
+        JSShape *osh = ro->shape;
+        JSShape *psh = proto->shape;
+        if (likely(osh->proto == proto && osh->prop_count == 1 && !osh->deleted_prop_count &&
+                   get_shape_prop(osh)[0].atom == JS_ATOM_lastIndex && !proto->is_exotic &&
+                   !psh->deleted_prop_count)) {
+            uint64_t epoch = ctx->rt->property_ic_epoch;
+            uint64_t mega_epoch = ctx->rt->property_ic_mega_epoch;
+            js_regexp_test_proto_cache_t *c = js_regexp_test_cache_tls_ptr();
+            if (likely(epoch && mega_epoch && proto->is_prototype && c->ctx == ctx &&
+                       c->epoch == epoch && c->mega_epoch == mega_epoch && c->proto == proto &&
+                       c->proto_shape == psh && c->proto_prop_count == (uint32_t)psh->prop_count)) {
+                JSValue ev = proto->prop[c->exec_slot].u.value;
+                if (likely(JS_VALUE_GET_TAG(ev) == JS_TAG_OBJECT &&
+                           JS_VALUE_GET_OBJ(ev) == c->exec_obj))
+                    return true;
+            }
+            JSProperty *pr;
+            JSShapeProperty *prs = find_own_property(&pr, proto, JS_ATOM_exec);
+            if (prs) {
+                if ((prs->flags & JS_PROP_TMASK) != JS_PROP_NORMAL)
+                    return false;
+                if (!JS_IsCFunction(ctx, pr->u.value,
+#ifdef QJS_REGEXP_TEST_NATIVE_EXEC
+                                    JS_FrameRegExpExec,
+#else
+                                    js_regexp_exec,
+#endif
+                                    0))
+                    return false;
+                JSObject *eobj = JS_VALUE_GET_OBJ(pr->u.value);
+                if (eobj->u.cfunc.realm != ctx)
+                    return false;
+                if (epoch && mega_epoch) {
+                    proto->is_prototype = true;
+                    c->ctx = ctx;
+                    c->epoch = epoch;
+                    c->mega_epoch = mega_epoch;
+                    c->proto = proto;
+                    c->proto_shape = psh;
+                    c->exec_obj = eobj;
+                    c->proto_prop_count = (uint32_t)psh->prop_count;
+                    c->exec_slot = (uint32_t)(pr - proto->prop);
+                }
+                return true;
+            }
+        }
+    }
+#endif
     JSObject *cur = ro;
     unsigned depth = 0;
     while (cur && !cur->is_exotic && depth++ < 4) {

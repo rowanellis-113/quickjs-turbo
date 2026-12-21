@@ -43,6 +43,20 @@
 #endif
 #endif
 
+#ifdef QJS_UNIFIED_TLS_HEADER
+#include QJS_UNIFIED_TLS_HEADER
+typedef struct QJS_UNIFIED_TLS_MAY_ALIAS QjsDateFieldsCache {
+    double fields[8];
+    int64_t d;
+    int valid;
+} QjsDateFieldsCache;
+QJS_UNIFIED_TLS_ASSERT_SLOT(QjsDateFieldsCache, 1, DATE_FIELDS_CACHE,
+                            "unified TLS date_fields_cache layout");
+static inline QjsDateFieldsCache *qjs_date_fields_cache_tls_ptr(void)
+{
+    return QJS_UNIFIED_TLS_SLOT_PTR(DATE_FIELDS_CACHE, QjsDateFieldsCache);
+}
+#else
 typedef struct QjsDateFieldsCache {
     double fields[8];
     int64_t d;
@@ -50,6 +64,7 @@ typedef struct QjsDateFieldsCache {
 } QjsDateFieldsCache;
 
 QJS_CORE_FAST_TLS_VAR(QjsDateFieldsCache, qjs_date_fields_cache, 96)
+#endif
 
 static int check_function(JSContext *ctx, JSValueConst obj);
 #define CORE_SPREAD_ARGV_CAP 16u /* Fixed, bounded C scratch; larger calls fall back. */

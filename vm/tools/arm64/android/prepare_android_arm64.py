@@ -191,6 +191,77 @@ def adapt_vm_asm(text: str) -> tuple[str, dict[str, int]]:
     return text, tls_counts
 
 
+def _replace_exact(text: str, old: str, new: str, label: str) -> str:
+    cnt = text.count(old)
+    if cnt != 1:
+        raise ValueError(f"Expected 1 occurrence for {label}, found {cnt}")
+    return text.replace(old, new, 1)
+
+
+def _patch_android_regexp_header(text: str) -> str:
+    text = _replace_exact(
+        text,
+        "typedef struct js_linux_regexp_empty_proto_cache {",
+        "typedef struct __attribute__((__may_alias__)) js_linux_regexp_empty_proto_cache {",
+        "android js_linux_regexp_empty_proto_cache may_alias",
+    )
+    return _replace_exact(
+        text,
+        "QJS_FAST_TLS_VAR(js_linux_regexp_empty_proto_cache_t, js_linux_regexp_empty_cache, 192)",
+        '#include "android-arm64-tls-ic.h"\n'
+        "QJS_ANDROID_TLS_ASSERT_SLOT(js_linux_regexp_empty_proto_cache_t, 1,\n"
+        "                            QJS_ANDROID_TLS_SIZE_LINUX_RE_EMPTY_CACHE,\n"
+        "                            QJS_ANDROID_TLS_ALIGN_LINUX_RE_EMPTY_CACHE,\n"
+        '                            "Android ARM64 linux_re_empty_cache layout");\n'
+        "static inline js_linux_regexp_empty_proto_cache_t *js_linux_regexp_empty_cache_tls_ptr(void)\n"
+        "{\n"
+        "    return QJS_ANDROID_TLS_GLOBAL_PTR(QJS_ANDROID_TLS_OFF_LINUX_RE_EMPTY_CACHE,\n"
+        "                                      js_linux_regexp_empty_proto_cache_t);\n"
+        "}",
+        "android quickjs-linux-regexp.h unified TLS",
+    )
+
+
+def _patch_android_literals_header(text: str) -> str:
+    text = '#include "android-arm64-tls-ic.h"\n' + text
+    for old_s, new_s, label in (
+        (
+            "typedef struct FastGetFieldCache {",
+            "typedef struct __attribute__((__may_alias__)) FastGetFieldCache {",
+            "android FastGetFieldCache may_alias",
+        ),
+        (
+            "static _Thread_local FastGetFieldCache fg_cache[32];",
+            "QJS_ANDROID_TLS_ASSERT_SLOT(FastGetFieldCache, 32, QJS_ANDROID_TLS_SIZE_FG_CACHE,\n"
+            '                            QJS_ANDROID_TLS_ALIGN_FG_CACHE, "Android ARM64 fg_cache layout");',
+            "android fg_cache decl",
+        ),
+        (
+            "FastGetFieldCache *e = &fg_cache[slot];",
+            "FastGetFieldCache *e = &QJS_ANDROID_TLS_GLOBAL_PTR(QJS_ANDROID_TLS_OFF_FG_CACHE, FastGetFieldCache)[slot];",
+            "android fg_cache use",
+        ),
+        (
+            "typedef struct {\n    JSContext *ctx;\n    uint64_t epoch;\n    JSFunctionBytecode *b;",
+            "typedef struct __attribute__((__may_alias__)) {\n    JSContext *ctx;\n    uint64_t epoch;\n    JSFunctionBytecode *b;",
+            "android CLCacheEntry may_alias",
+        ),
+        (
+            "static _Thread_local CLCacheEntry cl_cache[64];",
+            "QJS_ANDROID_TLS_ASSERT_SLOT(CLCacheEntry, 64, QJS_ANDROID_TLS_SIZE_CL_CACHE,\n"
+            '                            QJS_ANDROID_TLS_ALIGN_CL_CACHE, "Android ARM64 cl_cache layout");',
+            "android cl_cache decl",
+        ),
+        (
+            "CLCacheEntry *e = &cl_cache[((uintptr_t)b >> 4) & 63u];",
+            "CLCacheEntry *e = &QJS_ANDROID_TLS_GLOBAL_PTR(QJS_ANDROID_TLS_OFF_CL_CACHE, CLCacheEntry)[((uintptr_t)b >> 4) & 63u];",
+            "android cl_cache use",
+        ),
+    ):
+        text = _replace_exact(text, old_s, new_s, label)
+    return text
+
+
 def adapt_c_text(text: str) -> str:
     text = TLS_MODEL_IN_ATTR_RE.sub("", text)
     text = NOIPA_RE.sub("noinline", text)
@@ -348,7 +419,12 @@ def main() -> int:
         put(dst_path, adapt_c_text((source / src_rel).read_text(encoding="utf-8")))
         adapted_c_files[dst_name] = sha(dst_path)
 
-    # 4. Adapt all generated C/header/inc files in output for Clang (noipa -> noinline, strip local-exec TLS).
+    # 4. Adapt all generated C/header/inc files in output for Clang (noipa -> noinline, strip local-exec TLS)
+    #    and route hot C TLS caches through the unified tpidr_el0 single-owner struct.
+    android_patchers = {
+        "quickjs-linux-regexp.h": _patch_android_regexp_header,
+        "quickjs-linux-literals.h": _patch_android_literals_header,
+    }
     adapted_generated = []
     for path in sorted(out.iterdir()):
         if not path.is_file() or path.suffix not in {".c", ".h", ".inc"}:
@@ -357,6 +433,9 @@ def main() -> int:
             continue
         raw = path.read_text(encoding="utf-8")
         fixed = adapt_c_text(raw)
+        patcher = android_patchers.get(path.name)
+        if patcher is not None:
+            fixed = patcher(fixed)
         if fixed != raw:
             put(path, fixed)
             adapted_generated.append(path.name)

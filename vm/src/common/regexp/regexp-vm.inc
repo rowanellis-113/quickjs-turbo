@@ -391,7 +391,7 @@ static no_inline intptr_t FRAME_RE_EXEC_NAME(REExecContext *s, uint8_t **capture
                                 pc = exit_pc;
                                 RE_VM_NEXT();
                             }
-                        } else if ((size_t)(cbuf_end - cptr) >= 64) {
+                        } else if ((size_t)(cbuf_end - cptr) >= 8) {
                             bool match_star = false;
                             if ((atom_op == REOP_dot || atom_op == REOP_any) && val == 6) {
                                 match_star = true;
@@ -463,7 +463,7 @@ static no_inline intptr_t FRAME_RE_EXEC_NAME(REExecContext *s, uint8_t **capture
                                 return LRE_RET_TIMEOUT;
                             RE_VM_NEXT();
                         }
-                    } else if ((size_t)(cbuf_end - cptr) >= 64) {
+                    } else if ((size_t)(cbuf_end - cptr) >= 8) {
                         /* Greedy single-byte-atom '+' loop for long inputs:
                            ATOM, SPLIT_GOTO_FIRST -back. Already matched 1 byte; scan the rest. */
                         uint8_t atom_op = target[0];

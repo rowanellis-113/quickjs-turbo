@@ -1335,9 +1335,10 @@ static no_inline int qjs_lazy_materialize_func(JSContext *ctx, JSFunctionBytecod
             JSValue child = qlzy_create_stub(ctx, img, child_id);
             if (JS_IsException(child))
                 goto fail;
-            /* Only the once-evaluated module's immediate children are eligible.
-             * Repeated class factories should keep sharing their existing bytecode. */
-            if (img->defer_methods && func_id == img->module_root) {
+            /* Defer non-capturing class methods for v3 module roots and opt-in v2 scripts.
+             * Repeated class factories keep sharing bytecode once materialized (byte_code_buf != NULL). */
+            if (img->defer_methods &&
+                (img->module_root == UINT32_MAX || func_id == img->module_root)) {
                 JSFunctionBytecode *entry = JS_VALUE_GET_PTR(child);
                 entry->lazy_state->u.stub.module_child = true;
             }
@@ -1712,7 +1713,7 @@ JS_EXTERN JSValue QJS_ReadLazyBytecode(JSContext *ctx, const uint8_t *buf, size_
     img->func_count = func_count;
     img->func_dir_off = func_dir_off;
     img->module_root = module ? root_func_id : UINT32_MAX;
-    img->defer_methods = module && (flags & QJS_READ_OBJ_LAZY_METHODS);
+    img->defer_methods = (flags & QJS_READ_OBJ_LAZY_METHODS) != 0;
     /* Delayed children use the source registered when this image was read. */
     img->source_base = ctx->rt->ro_source_base;
     if (img->source_base)

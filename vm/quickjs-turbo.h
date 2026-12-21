@@ -314,9 +314,9 @@ JS_EXTERN int QJS_DefineLazyGlobal(JSContext *ctx, JSAtom atom, JSValueConst loa
  * QBC v2 readers reject v3. Use standard bytecode for older readers. */
 #define QJS_WRITE_OBJ_LAZY_MODULE (1 << 17)
 
-/* Opt in at read time with QJS_ReadLazyBytecode or JS_ReadObject. Only affects
- * v3 modules. Trade first access time for less retained memory when many
- * non-capturing class methods go unused. The image must stay alive until release. */
+/* Opt in at read time with QJS_ReadLazyBytecode or JS_ReadObject. Applies to
+ * QBC v3 modules and QBC v2 scripts. Trade first access time for less retained
+ * memory when many non-capturing class methods go unused. The image must stay alive until release. */
 #define QJS_READ_OBJ_LAZY_METHODS (1 << 16)
 
 typedef void QJSBufferReleaseFunc(void *opaque, const uint8_t *buf, size_t len);
