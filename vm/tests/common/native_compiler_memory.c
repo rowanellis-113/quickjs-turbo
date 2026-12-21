@@ -214,14 +214,23 @@ static void test_default_allocator_arena(void)
             }
             js_free_rt(rt, p);
         }
+#ifdef QJS_BASELINE_JIT
+        /* Baseline JIT retains up to 32 empty JSArena pages per size class (tail-LRU). */
+        assert(live_pages == full + 4);
+#else
         assert(live_pages == full + 1);
+#endif
         unsigned before = pages_allocated;
         for (unsigned i = 0; i < 256; i++) {
             void *p = js_malloc_rt(rt, 88);
             assert(p);
             js_free_rt(rt, p);
         }
+#ifdef QJS_BASELINE_JIT
+        assert(pages_allocated == before && live_pages == full + 4);
+#else
         assert(pages_allocated == before && live_pages == full + 1);
+#endif
     }
     while (used)
         js_free_rt(rt, pins[--used]);
