@@ -100,7 +100,7 @@ jobs:
             QJS_BASELINE_JIT=1 QJS_BASELINE_JIT_THRESHOLD=1 \
               python3 -B vm/tools/common/bench/run_bench.py \
                 --target realworld-npm100 \
-                --work-dir build/realworld-npm100-t1 \
+                --work-dir build/realworld-npm100 \
                 --node "$(which node)" \
                 --engine turbo="$PWD/build/linux-native/qjs" \
                 --verify-only
@@ -114,7 +114,7 @@ jobs:
             QJS_BASELINE_JIT=1 QJS_BASELINE_JIT_THRESHOLD=1 \
               python3 -B vm/tools/common/bench/run_bench.py \
                 --target realworld-npm100 \
-                --work-dir build/realworld-npm100-t1 \
+                --work-dir build/realworld-npm100 \
                 --node "$(which node)" \
                 --engine turbo="$PWD/build/linux-native/qjs" \
                 --verify-only
@@ -130,7 +130,7 @@ jobs:
             --node "$(which node)"
           QJS_BASELINE_JIT=1 QJS_BASELINE_JIT_THRESHOLD=1 \
             python3 -B vm/tools/common/bench/realworld-npm100/run_upstream_tests.py \
-              --work-dir build/realworld-npm100-t1 \
+              --work-dir build/realworld-npm100 \
               --turbo "$PWD/build/linux-native/qjs" \
               --node "$(which node)"
 

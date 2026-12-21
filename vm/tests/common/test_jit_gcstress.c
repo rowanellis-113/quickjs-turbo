@@ -18,13 +18,37 @@
 #include <stdlib.h>
 #include <string.h>
 #if defined(_WIN32)
+#include <io.h>
+#include <process.h>
 static inline int gcs_setenv(const char *k, const char *v, int ov)
 {
     (void)ov;
     return _putenv_s(k, v ? v : "");
 }
 #define setenv(k, v, o) gcs_setenv((k), (v), (o))
+#define unsetenv(k) _putenv_s((k), "")
+#define getpid() _getpid()
+#define unlink(p) _unlink(p)
+#else
+#include <unistd.h>
 #endif
+
+static const char *gcs_tmp_dir(void)
+{
+    const char *d = getenv("TMPDIR");
+    if (!d || !d[0])
+        d = getenv("TEMP");
+    if (!d || !d[0])
+        d = getenv("TMP");
+#if defined(__ANDROID__)
+    if (!d || !d[0])
+        d = "/data/local/tmp";
+#else
+    if (!d || !d[0])
+        d = "/tmp";
+#endif
+    return d;
+}
 
 #include "quickjs-turbo.h"
 #include "quickjs.h"
@@ -337,7 +361,21 @@ static int run_once(bool enable_jit, const char *req_layer, char *digest_out, si
     }
 #endif
 
+#if !defined(__wasm32__)
+    char map_path[512];
+    map_path[0] = '\0';
+    if (enable_jit) {
+        snprintf(map_path, sizeof(map_path), "%s/qjs_gcstress_%d.map", gcs_tmp_dir(),
+                 (int)getpid());
+        unlink(map_path);
+        setenv("QJS_JIT_PERF_MAP_PATH", map_path, 1);
+    }
+#endif
     JSRuntime *rt = JS_NewRuntime2(&mf, &la);
+#if !defined(__wasm32__)
+    if (enable_jit)
+        unsetenv("QJS_JIT_PERF_MAP_PATH");
+#endif
     if (!rt)
         return 1;
     /* Force full GC before every single allocation while keeping native/Wasm JIT active! */
@@ -390,17 +428,36 @@ static int run_once(bool enable_jit, const char *req_layer, char *digest_out, si
         *out_l1 = st1[QJS_WJIT_STAT_L1_COMPILED] - st0[QJS_WJIT_STAT_L1_COMPILED];
     if (out_l2)
         *out_l2 = st1[QJS_WJIT_STAT_L2_COMPILED] - st0[QJS_WJIT_STAT_L2_COMPILED];
-#else
-    if (out_l1)
-        *out_l1 = (uint32_t)tinfo.backend;
-    if (out_l2)
-        *out_l2 = (uint32_t)tinfo.native_vm_compiled;
 #endif
 
     JS_RunGC(rt);
     (void)JS_PurgePropertyIC(rt);
     JS_FreeContext(ctx);
     JS_FreeRuntime(rt);
+
+#if !defined(__wasm32__)
+    /* Read and remove the perf map AFTER JS_FreeRuntime(rt) so perf_map_fp is flushed & closed
+     * on all platforms (Windows refuses _unlink on an open FILE*). */
+    uint32_t t1_cnt = 0, t2_cnt = 0;
+    if (enable_jit && map_path[0]) {
+        FILE *fp = fopen(map_path, "r");
+        if (fp) {
+            char line[512];
+            while (fgets(line, sizeof(line), fp)) {
+                if (strstr(line, " tjit_T2:"))
+                    t2_cnt++;
+                else if (strstr(line, " tjit_T1:"))
+                    t1_cnt++;
+            }
+            fclose(fp);
+        }
+        unlink(map_path);
+    }
+    if (out_l1)
+        *out_l1 = t1_cnt;
+    if (out_l2)
+        *out_l2 = t2_cnt;
+#endif
 
     if (la.live_allocs != 0 || la.live_bytes != 0) {
         fprintf(stderr, "GCSTRESS_LEAK (jit=%d): live_allocs=%zu live_bytes=%zu\n", (int)enable_jit,
@@ -440,6 +497,11 @@ int main(void)
     const char *req_l2 = getenv("QJS_GCSTRESS_REQUIRE_L2");
     if (req_l2 && req_l2[0] == '1' && l2 == 0) {
         fprintf(stderr, "GCSTRESS_NO_WJIT_L2_COMPILES: l2=0\n");
+        return 1;
+    }
+#else
+    if (l1 == 0 && l2 == 0) {
+        fprintf(stderr, "GCSTRESS_NO_TJIT_COMPILES: l1=0 l2=0\n");
         return 1;
     }
 #endif

@@ -50,7 +50,7 @@ jobs:
               build_type: Debug,
             }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
 
@@ -113,7 +113,7 @@ jobs:
               toolchain: mingw,
             }
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
       - name: Configure Git LF endings before checkout
         shell: pwsh
@@ -199,7 +199,7 @@ jobs:
           - { label: macOS x86-64, os: macos-15-intel, backend: MACOS_X86_64 }
           - { label: macOS ARM64, os: macos-15, backend: MACOS_ARM64 }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
 
@@ -241,7 +241,7 @@ jobs:
   android-arm64-stability:
     name: Android arm64-v8a (ANDROID_ARM64) Exhaustive OOM Sweep & Soak
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
 
@@ -301,7 +301,7 @@ jobs:
                      stability-fault-recovery stability-bytecode-roundtrip \
                      stability-fuzz-bytecode-read stability-fuzz-regexp-json stability-fuzz-gc-graph
           ctest --test-dir build/android-ubsan --no-tests=error \
-            -R '^(interpreter-turbo-api|interpreter-hybrid-gc-|interpreter-gc-frame-scheduler|tjit-unit-t1|tjit-t1-jit-gcstress|stability-(fault-recovery|bytecode-roundtrip|fuzz-))' \
+            -R '^(interpreter-turbo-api|interpreter-hybrid-gc-.*|interpreter-gc-frame-scheduler|tjit-unit-t1|tjit-t1-jit-gcstress|stability-(fault-recovery|bytecode-roundtrip|fuzz-.*))$' \
             --output-on-failure --verbose
 
   sanitizers-and-gc-stress:

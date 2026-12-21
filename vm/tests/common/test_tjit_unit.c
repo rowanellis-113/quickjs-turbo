@@ -3685,12 +3685,12 @@ static int test_u36_poly_call_ic_dyncall_and_zero_c_lazy_sf(void)
     return 0;
 }
 
-static void test_u37_mega_bric_put_el(void)
+static int test_u37_mega_bric_put_el(void)
 {
     JSRuntime *rt = JS_NewRuntime();
-    assert(rt != NULL);
+    CHECK(rt != NULL, "u37 runtime");
     JSContext *ctx = JS_NewContext(rt);
-    assert(ctx != NULL);
+    CHECK(ctx != NULL, "u37 context");
 
     const char *script =
         "(function() {\n"
@@ -3793,17 +3793,19 @@ static void test_u37_mega_bric_put_el(void)
         if (es)
             JS_FreeCString(ctx, es);
         JS_FreeValue(ctx, exc);
-        assert(0 && "U37 threw exception");
+        JS_FreeContext(ctx);
+        JS_FreeRuntime(rt);
+        return 1;
     }
     int32_t rv = 0;
-    JS_ToInt32(ctx, &rv, r);
-    assert(rv == 1);
+    CHECK(JS_ToInt32(ctx, &rv, r) == 0 && rv == 1, "u37 return == 1");
     JS_FreeValue(ctx, r);
 
     JS_FreeContext(ctx);
     JS_FreeRuntime(rt);
     printf(
         "  [PASS] U37: R1-R4 dual-ISA mega 4-way/TypedArray IC, Bracket-IC, Float32Array/dense-grow & str/BigInt fast-put + 0 leaks\n");
+    return 0;
 }
 
 static int run_u38_on_runtime(int force_interp, char *out_buf, size_t out_cap)
@@ -6250,7 +6252,7 @@ static int test_u65b_nonreentrant_external_array_buffer_jit_parity(void)
     return 0;
 }
 
-static void test_inlined_zero_slot_throw_catch_args(void)
+static int test_inlined_zero_slot_throw_catch_args(void)
 {
     const char *script =
         "var gErr = new TypeError('init');\n"
@@ -6278,9 +6280,9 @@ static void test_inlined_zero_slot_throw_catch_args(void)
         "}\n"
         "acc;\n";
     JSRuntime *rt = JS_NewRuntime();
-    assert(rt != NULL);
+    CHECK(rt != NULL, "inlined_zero_slot_throw_catch_args runtime");
     JSContext *ctx = JS_NewContext(rt);
-    assert(ctx != NULL);
+    CHECK(ctx != NULL, "inlined_zero_slot_throw_catch_args context");
     JSValue val =
         JS_Eval(ctx, script, strlen(script), "<test_inl_zero_slot_catch>", JS_EVAL_TYPE_GLOBAL);
     if (JS_IsException(val)) {
@@ -6291,14 +6293,19 @@ static void test_inlined_zero_slot_throw_catch_args(void)
         if (s)
             JS_FreeCString(ctx, s);
         JS_FreeValue(ctx, exc);
-        assert(0 && "unexpected exception in test_inlined_zero_slot_throw_catch_args");
+        JS_FreeContext(ctx);
+        JS_FreeRuntime(rt);
+        return 1;
     }
     const char *res = JS_ToCString(ctx, val);
-    assert(res != NULL && strcmp(res, "TypeError:num_39") == 0);
-    JS_FreeCString(ctx, res);
+    int ok = (res != NULL && strcmp(res, "TypeError:num_39") == 0);
+    if (res)
+        JS_FreeCString(ctx, res);
     JS_FreeValue(ctx, val);
     JS_FreeContext(ctx);
     JS_FreeRuntime(rt);
+    CHECK(ok, "inlined_zero_slot_throw_catch_args result == TypeError:num_39");
+    return 0;
 }
 
 static int test_u66_typed_array_own_prop_and_proto_mega_parity(void)
@@ -7719,12 +7726,16 @@ static int run_u77_on_runtime(int force_interp, char *out_buf, size_t out_cap)
         "  const rxBtBm = /([xyz])\\1/;\n"
         "  const longMiss = 'a'.repeat(120) + 'yy' + 'b'.repeat(40);\n"
         "  const c2Ok = (rxBtBm.exec(longMiss).index === 120) ? 1 : 0;\n"
-        "  /* Latin-1 dynamic property key interning (must NOT UTF-8 decode 0x80..0xFF -> U+FFFD) */\n"
+        "  /* Latin-1 dynamic property key interning (incl. >=64B JS_STRING_KIND_SLICE parent leak check) */\n"
         "  const l1Bag = {};\n"
         "  const l1Pfx = 'caf\\u00e9\\u00ff_';\n"
-        "  for (let i = 0; i < 120; i++) l1Bag[l1Pfx + i] = i;\n"
+        "  const l1Big = 'x'.repeat(20) + 'caf\\u00e9\\u00ff_'.repeat(10) + 'y'.repeat(20);\n"
+        "  for (let i = 0; i < 120; i++) {\n"
+        "    l1Bag[l1Pfx + i] = i;\n"
+        "    l1Bag[l1Big.slice(i & 7, 80 + (i & 7))] = i;\n"
+        "  }\n"
         "  const l1Keys = Object.keys(l1Bag);\n"
-        "  const l1Ok = (l1Keys.length === 120 && l1Keys[119] === 'caf\\u00e9\\u00ff_119' && !l1Keys.some((k) => k.includes('\\ufffd'))) ? 1 : 0;\n"
+        "  const l1Ok = (l1Keys.length === 128 && l1Bag['caf\\u00e9\\u00ff_119'] === 119 && !l1Keys.some((k) => k.includes('\\ufffd'))) ? 1 : 0;\n"
         "\n"
         "  /* Bug 5B: custom 2-arg C [Symbol.replace] returning undefined runs exactly once */\n"
         "  const rxC = /a/;\n"
@@ -8076,7 +8087,8 @@ int main(void)
         return 1;
     if (test_u36_poly_call_ic_dyncall_and_zero_c_lazy_sf() != 0)
         return 1;
-    test_u37_mega_bric_put_el();
+    if (test_u37_mega_bric_put_el() != 0)
+        return 1;
     if (test_u38_folded_ret_call_leaf_recycle() != 0)
         return 1;
     if (test_u40_v1_v4_tblink_str_arena_recycle_and_fast_fclosure() != 0)
@@ -8161,7 +8173,8 @@ int main(void)
     if (test_u78_macos_x86_audit_b9fd2aa0_parity() != 0)
         return 1;
     printf("U78 PR#64 b9fd2aa0 audit P0-1 & P1-1..P1-6 parity: PASS\n");
+    if (test_inlined_zero_slot_throw_catch_args() != 0)
+        return 1;
     printf("TJIT_UNIT_PASS\n");
-    test_inlined_zero_slot_throw_catch_args();
     return 0;
 }

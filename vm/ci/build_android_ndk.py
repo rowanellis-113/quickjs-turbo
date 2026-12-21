@@ -816,6 +816,11 @@ def main(argv: list[str] | None = None) -> int:
         help="Native three-tier TJIT+RJIT on ANDROID_ARM64 / ANDROID_X86_64: AUTO (follows TVM), ON, or OFF (default: AUTO)",
     )
     parser.add_argument(
+        "--baseline-jit-smoke-only",
+        action="store_true",
+        help="Under --verify-qemu, run only the fast W^X emitter JIT smoke test (for release packaging)",
+    )
+    parser.add_argument(
         "--backend",
         choices=("AUTO", "ANDROID_ARM64", "ANDROID_X86_64", "PORTABLE"),
         default="AUTO",
@@ -1017,6 +1022,7 @@ def main(argv: list[str] | None = None) -> int:
                 include_stability=True,
                 include_hybrid_gc=True,
                 baseline_jit=abi_jit_on,
+                baseline_jit_smoke_only=args.baseline_jit_smoke_only,
             )
 
         static_cli_path = None

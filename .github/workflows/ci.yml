@@ -654,7 +654,7 @@ jobs:
                      stability-oom-sweep stability-bytecode-roundtrip \
                      stability-fuzz-bytecode-read stability-fuzz-gc-graph
           ctest --test-dir build/asan-native-x64 --no-tests=error --output-on-failure --parallel 4 \
-            -R '^(interpreter-arena-asan-|interpreter-turbo-api|interpreter-hybrid-gc-wave1|interpreter-gc-frame-scheduler|interpreter-no-core-overlay|tjit-unit-asan-poison-pools|tjit-t1-jit-gcstress|tjit-fuzz-diff|stability-(oom-sweep|bytecode-roundtrip|fuzz-bytecode-read|fuzz-gc-graph))$'
+            -R '^(interpreter-arena-asan-.*|interpreter-turbo-api|interpreter-hybrid-gc-wave1|interpreter-gc-frame-scheduler|interpreter-no-core-overlay|tjit-unit-asan-poison-pools|tjit-t1-jit-gcstress|tjit-fuzz-diff|stability-(oom-sweep|bytecode-roundtrip|fuzz-bytecode-read|fuzz-gc-graph))$'
 
   macos-x86_64:
     name: macOS x86-64 (MACOS_X86_64 + SDK)
@@ -1146,7 +1146,7 @@ jobs:
             stability-fuzz-bytecode-read stability-fuzz-regexp-json \
             stability-fuzz-gc-graph
 
-          FILTER='^(interpreter-wasm32-turbo|interpreter-wasm-jit-l1|wjit-l1-fuzz-diff|wjit-l1-jit-gcstress|interpreter-p0-p2-opt|interpreter-keyed-async-fastpaths|interpreter-platform-fastpaths|interpreter-platform-fastpaths-script|interpreter-platform-fastpaths-c|interpreter-fastpaths-oom|interpreter-turbo-api|interpreter-hybrid-gc-wave1|interpreter-gc-frame-scheduler|interpreter-no-core-overlay|interpreter-compiler-memory-contracts|interpreter-compiler-memory|upstream-lre|upstream-function-source|upstream-wasi-stack-limit|upstream-wasi-language|upstream-wasi-closure|upstream-wasi-loop|upstream-wasi-bigint|upstream-wasi-base64|upstream-wasi-domexception|upstream-wasi-queue-microtask|stability-oom-sweep|stability-soak-memory|stability-fault-recovery|stability-mt-runtime|stability-bytecode-roundtrip|stability-fuzz-bytecode-read|stability-fuzz-regexp-json|stability-fuzz-gc-graph)$'
+          FILTER='^(interpreter-wasm32-turbo|interpreter-wasm-jit-l1|wjit-l1-fuzz-diff|wjit-l2-fuzz-diff|wjit-l1-jit-gcstress|wjit-l2-jit-gcstress|interpreter-p0-p2-opt|interpreter-keyed-async-fastpaths|interpreter-platform-fastpaths|interpreter-platform-fastpaths-script|interpreter-platform-fastpaths-c|interpreter-fastpaths-oom|interpreter-turbo-api|interpreter-hybrid-gc-wave1|interpreter-gc-frame-scheduler|interpreter-no-core-overlay|interpreter-compiler-memory-contracts|interpreter-compiler-memory|upstream-lre|upstream-function-source|upstream-wasi-stack-limit|upstream-wasi-language|upstream-wasi-closure|upstream-wasi-loop|upstream-wasi-bigint|upstream-wasi-base64|upstream-wasi-domexception|upstream-wasi-queue-microtask|stability-oom-sweep|stability-soak-memory|stability-fault-recovery|stability-mt-runtime|stability-bytecode-roundtrip|stability-fuzz-bytecode-read|stability-fuzz-regexp-json|stability-fuzz-gc-graph)$'
           ctest --test-dir build/wasi-tests/vm -N -R "$FILTER" | python3 -c '
           import re, sys
           names = set(re.findall(r"Test\s+#\d+:\s+(\S+)", sys.stdin.read()))
@@ -1154,7 +1154,9 @@ jobs:
               "interpreter-wasm32-turbo",
               "interpreter-wasm-jit-l1",
               "wjit-l1-fuzz-diff",
+              "wjit-l2-fuzz-diff",
               "wjit-l1-jit-gcstress",
+              "wjit-l2-jit-gcstress",
               "interpreter-p0-p2-opt",
               "interpreter-keyed-async-fastpaths",
               "interpreter-platform-fastpaths",

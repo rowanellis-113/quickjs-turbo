@@ -82,7 +82,21 @@ try {
       process.stdout.write(stdoutText + "\n");
       const m = /digest_fnv64=([0-9a-f]{16})/.exec(stdoutText);
       assert.ok(m, `Missing digest_fnv64 in output: ${stdoutText}`);
-      return { active, tableLen, digest: m[1] };
+      const ml1 = /\bl1_comp=(\d+)\b/.exec(stdoutText);
+      const ml2 = /\bl2_comp=(\d+)\b/.exec(stdoutText);
+      const ml2e = /\bl2_ent=(\d+)\b/.exec(stdoutText);
+      const mla = /\blive_allocs=(\d+)\b/.exec(stdoutText);
+      assert.ok(ml1 && ml2 && ml2e && mla, `Missing WJIT counters in output: ${stdoutText}`);
+      const liveAllocs = Number(mla[1]);
+      assert.equal(liveAllocs, 0, `Expected 0 leaked allocations, got ${liveAllocs}`);
+      return {
+        active,
+        tableLen,
+        digest: m[1],
+        l1Comp: Number(ml1[1]),
+        l2Comp: Number(ml2[1]),
+        l2Ent: Number(ml2e[1]),
+      };
     } finally {
       try {
         closeSync(outFd);
@@ -96,9 +110,12 @@ try {
 
   const r1 = runTestInstance({ env: {}, bindHost: false });
   assert.equal(r1.active, 1);
+  assert.ok(r1.l1Comp > 0, `Expected Layer 1 compilations > 0, got ${r1.l1Comp}`);
 
   const r2 = runTestInstance({ env: {}, bindHost: true });
   assert.equal(r2.active, 2);
+  assert.ok(r2.l2Comp > 0, `Expected Layer 2 compilations > 0, got ${r2.l2Comp}`);
+  assert.ok(r2.l2Ent > 0, `Expected Layer 2 entries > 0, got ${r2.l2Ent}`);
 
   assert.equal(
     r1.digest,

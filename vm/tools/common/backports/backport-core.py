@@ -1730,6 +1730,57 @@ if patched.count(atom_null_old) != 1:
     raise ValueError("__JS_NewAtom JS_ATOM_NULL sentinel anchor changed")
 patched = patched.replace(atom_null_old, atom_null_new, 1)
 
+atom_slice_old = (
+    "    if (str) {\n"
+    "        if (str->atom_type == 0) {\n"
+    "            p = str;\n"
+    "            p->atom_type = atom_type;\n"
+    "        } else {\n"
+    "            p = js_malloc_rt(rt, sizeof(JSString) +\n"
+    "                             (str->len << str->is_wide_char) +\n"
+    "                             1 - str->is_wide_char);\n"
+    "            if (unlikely(!p))\n"
+    "                goto fail;\n"
+    "            JS_REF_COUNT(p) = 1;\n"
+    "            p->is_wide_char = str->is_wide_char;\n"
+    "            p->len = str->len;\n"
+    "            p->kind = JS_STRING_KIND_NORMAL;\n"
+    "#ifdef ENABLE_DUMPS // JS_DUMP_LEAKS\n"
+    "            list_add_tail(&p->link, &rt->string_list);\n"
+    "#endif\n"
+    "            memcpy(str8(p), str8(str), (str->len << str->is_wide_char) +\n"
+    "                   1 - str->is_wide_char);\n"
+    "            js_free_string(rt, str);\n"
+    "        }"
+)
+atom_slice_new = (
+    "    if (str) {\n"
+    "        if (str->atom_type == 0 && str->kind == JS_STRING_KIND_NORMAL) {\n"
+    "            p = str;\n"
+    "            p->atom_type = atom_type;\n"
+    "        } else {\n"
+    "            p = js_malloc_rt(rt, sizeof(JSString) +\n"
+    "                             (str->len << str->is_wide_char) +\n"
+    "                             1 - str->is_wide_char);\n"
+    "            if (unlikely(!p))\n"
+    "                goto fail;\n"
+    "            JS_REF_COUNT(p) = 1;\n"
+    "            p->is_wide_char = str->is_wide_char;\n"
+    "            p->len = str->len;\n"
+    "            p->kind = JS_STRING_KIND_NORMAL;\n"
+    "#ifdef ENABLE_DUMPS // JS_DUMP_LEAKS\n"
+    "            list_add_tail(&p->link, &rt->string_list);\n"
+    "#endif\n"
+    "            memcpy(str8(p), str8(str), (str->len << str->is_wide_char));\n"
+    "            if (!p->is_wide_char) str8(p)[p->len] = '\\0';\n"
+    "            js_free_string(rt, str);\n"
+    "        }"
+)
+assert atom_slice_old.count("\n") == atom_slice_new.count("\n")
+if patched.count(atom_slice_old) != 1:
+    raise ValueError("__JS_NewAtom JS_STRING_KIND_SLICE guard anchor changed")
+patched = patched.replace(atom_slice_old, atom_slice_new, 1)
+
 if not args.portable_regexp:
     read_mod_replacements = [
         (

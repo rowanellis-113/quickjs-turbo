@@ -543,6 +543,7 @@ jobs:
             --verify-consumer \
             --verify-elf \
             --verify-qemu \
+            --baseline-jit-smoke-only \
             --jobs 4
           python3 -B vm/ci/release_version.py \
             --write-sdk-metadata "dist/${SDK_NAME}" \

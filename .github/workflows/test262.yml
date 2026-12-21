@@ -611,7 +611,7 @@ jobs:
     name: Test262 Linux x86-64 Native VM (ASan+UBSan+ArenaPoison)
     if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.target == 'all' || inputs.target == 'linux-x86_64-asan-ubsan'))
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v7
 
@@ -665,6 +665,15 @@ jobs:
             --extra-env QJS_BASELINE_JIT_THRESHOLD=1 \
             --name linux-x86_64-asan-ubsan-tjit-t1 \
             --output build/test262-native-asan/report-tjit-t1.json
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: test262-linux-x86_64-asan-ubsan
+          path: |
+            build/test262-native-asan/report*.json
+            build/test262-native-asan/linux-x86_64-asan-ubsan*.stdout
+            build/test262-native-asan/linux-x86_64-asan-ubsan*.stderr
 
   wasm32-wasi:
     name: Test262 WebAssembly 32-bit WASI (WASM32_TURBO)

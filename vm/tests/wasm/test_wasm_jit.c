@@ -5,6 +5,9 @@
  * with 0 non-WASI imports) and under Node WASI via `test_wasi_jit_host.mjs`
  * (verifying Layer 2 dynamic `.wasm` compilation via `QJS_WasmJitBindHost`).
  */
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
 #include <assert.h>
 #include <math.h>
 #include <stdint.h>

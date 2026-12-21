@@ -1895,8 +1895,9 @@ if(QJS_FRAME_BUILD_TESTS)
         target_compile_features(tjit-test-emitter-wx PRIVATE c_std_11)
         target_include_directories(tjit-test-emitter-wx PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
         add_test(NAME tjit-x86-emitter-wx COMMAND tjit-test-emitter-wx)
-        set_tests_properties(tjit-x86-emitter-wx PROPERTIES PASS_REGULAR_EXPRESSION
-                                                            "TJIT_X86_EMITTER_WX_PASS")
+        set_tests_properties(
+            tjit-x86-emitter-wx PROPERTIES LABELS "baseline-jit" PASS_REGULAR_EXPRESSION
+                                           "TJIT_X86_EMITTER_WX_PASS")
     elseif(
         QJS_BASELINE_JIT_EFFECTIVE
         AND (QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "LINUX_AARCH64"
@@ -1909,7 +1910,7 @@ if(QJS_FRAME_BUILD_TESTS)
         target_link_libraries(tjit-test-aarch64-emitter-wx PRIVATE qjs)
         add_test(NAME tjit-aarch64-emitter-wx COMMAND tjit-test-aarch64-emitter-wx)
         set_tests_properties(
-            tjit-aarch64-emitter-wx PROPERTIES PASS_REGULAR_EXPRESSION
+            tjit-aarch64-emitter-wx PROPERTIES LABELS "baseline-jit" PASS_REGULAR_EXPRESSION
                                                "PASS: test_tjit_emitter_aarch64_wx")
     endif()
 endif()

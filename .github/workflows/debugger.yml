@@ -205,11 +205,12 @@ jobs:
             interpreter-test-debugger_core \
             interpreter-test-cdp_protocol \
             interpreter-test-wasi_cdp_reactor \
+            interpreter-test-wasm_jit_debug_cdp \
             qjs_wasi \
             qjs_exe
 
-          # 1. Verify all 4 WASI debugger CTests are registered before running
-          FILTER='^(interpreter-debugger-core|interpreter-cdp-protocol|interpreter-wasi-cdp-reactor|interpreter-wasi-cdp-shipped)$'
+          # 1. Verify all 6 WASI debugger + WJIT CDP CTests are registered before running
+          FILTER='^(interpreter-debugger-core|interpreter-cdp-protocol|interpreter-wasi-cdp-reactor|interpreter-wasi-cdp-shipped|wjit-l1-debug-cdp|wjit-l2-debug-cdp-dual-bridge)$'
           ctest --test-dir build/wasi-debugger/vm -N -R "$FILTER" | python3 -c '
           import re, sys
           names = set(re.findall(r"Test\s+#\d+:\s+(\S+)", sys.stdin.read()))
@@ -218,6 +219,8 @@ jobs:
               "interpreter-cdp-protocol",
               "interpreter-wasi-cdp-reactor",
               "interpreter-wasi-cdp-shipped",
+              "wjit-l1-debug-cdp",
+              "wjit-l2-debug-cdp-dual-bridge",
           }
           missing = sorted(expected - names)
           assert not missing, f"Missing registered WASI debugger CTests: {missing} (got {sorted(names)})"

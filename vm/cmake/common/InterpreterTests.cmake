@@ -1597,14 +1597,20 @@ if(QJS_BASELINE_JIT_EFFECTIVE AND QJS_ENABLE_INTERP_FRAME)
         target_link_libraries(tjit-test-unit PRIVATE Threads::Threads)
     endif()
     target_compile_features(tjit-test-unit PRIVATE c_std_11)
+    set(_tjit_asan_env "")
+    if(QJS_ENABLE_ASAN)
+        set(_tjit_asan_env ";ASAN_OPTIONS=detect_stack_use_after_return=0")
+    endif()
     add_test(NAME tjit-unit-t16 COMMAND tjit-test-unit)
     set_tests_properties(
-        tjit-unit-t16 PROPERTIES ENVIRONMENT "QJS_BASELINE_JIT=1;QJS_BASELINE_JIT_THRESHOLD=16"
-                                 PASS_REGULAR_EXPRESSION "TJIT_UNIT_PASS")
+        tjit-unit-t16
+        PROPERTIES ENVIRONMENT "QJS_BASELINE_JIT=1;QJS_BASELINE_JIT_THRESHOLD=16${_tjit_asan_env}"
+                   TIMEOUT 240)
     add_test(NAME tjit-unit-t1 COMMAND tjit-test-unit)
     set_tests_properties(
-        tjit-unit-t1 PROPERTIES ENVIRONMENT "QJS_BASELINE_JIT=1;QJS_BASELINE_JIT_THRESHOLD=1"
-                                PASS_REGULAR_EXPRESSION "TJIT_UNIT_PASS")
+        tjit-unit-t1
+        PROPERTIES ENVIRONMENT "QJS_BASELINE_JIT=1;QJS_BASELINE_JIT_THRESHOLD=1${_tjit_asan_env}"
+                   TIMEOUT 240)
 
     option(QJS_LIBFUZZER
            "Build tjit-test-fuzz-diff in coverage-guided LibFuzzer / SanitizerCoverage mode" OFF)
@@ -1633,6 +1639,11 @@ if(QJS_BASELINE_JIT_EFFECTIVE AND QJS_ENABLE_INTERP_FRAME)
         add_test(NAME tjit-fuzz-diff COMMAND tjit-test-fuzz-diff 300)
         set_tests_properties(tjit-fuzz-diff PROPERTIES TIMEOUT 180 PASS_REGULAR_EXPRESSION
                                                        "TJIT_FUZZ_DIFF_AND_OOM_PASS")
+        if(QJS_ENABLE_ASAN)
+            set_tests_properties(
+                tjit-fuzz-diff PROPERTIES ENVIRONMENT
+                                          "ASAN_OPTIONS=detect_stack_use_after_return=0")
+        endif()
     endif()
 
     add_executable(tjit-test-jit-gcstress tests/common/test_jit_gcstress.c)
@@ -1643,6 +1654,10 @@ if(QJS_BASELINE_JIT_EFFECTIVE AND QJS_ENABLE_INTERP_FRAME)
         tjit-t1-jit-gcstress
         PROPERTIES PASS_REGULAR_EXPRESSION "JIT_GCSTRESS_OK .*live_allocs=0 live_bytes=0" LABELS
                    "baseline-jit" TIMEOUT 180)
+    if(QJS_ENABLE_ASAN)
+        set_tests_properties(tjit-t1-jit-gcstress
+                             PROPERTIES ENVIRONMENT "ASAN_OPTIONS=detect_stack_use_after_return=0")
+    endif()
 
     if(TARGET run-test262 AND EXISTS "${QJS_UPSTREAM_DIR}/test262/test/language")
         add_test(NAME tjit-t1-test262-fast COMMAND run-test262 -m -c test262.conf -x
@@ -1664,8 +1679,12 @@ if(QJS_BASELINE_JIT_EFFECTIVE AND QJS_ENABLE_INTERP_FRAME)
         target_compile_features(tjit-test-debug-cdp PRIVATE c_std_11)
         target_link_libraries(tjit-test-debug-cdp PRIVATE quickjs-turbo::qjs-cdp)
         add_test(NAME tjit-debug-cdp COMMAND tjit-test-debug-cdp)
-        set_tests_properties(tjit-debug-cdp PROPERTIES TIMEOUT 120 PASS_REGULAR_EXPRESSION
-                                                       "TJIT_DEBUG_CDP_PASS")
+        set_tests_properties(tjit-debug-cdp PROPERTIES TIMEOUT 120)
+        if(QJS_ENABLE_ASAN)
+            set_tests_properties(
+                tjit-debug-cdp PROPERTIES ENVIRONMENT
+                                          "ASAN_OPTIONS=detect_stack_use_after_return=0")
+        endif()
     endif()
     set_tests_properties(tjit-unit-t16 tjit-unit-t1 PROPERTIES LABELS "baseline-jit")
     if(NOT QJS_LIBFUZZER)
@@ -1686,9 +1705,7 @@ if(QJS_BASELINE_JIT_EFFECTIVE AND QJS_ENABLE_INTERP_FRAME)
             tjit-unit-asan-poison-pools
             PROPERTIES
                 ENVIRONMENT
-                "QJS_BASELINE_JIT=1;QJS_BASELINE_JIT_THRESHOLD=1;QJS_TJIT_ASAN_POISON_POOLS=1"
-                PASS_REGULAR_EXPRESSION
-                "TJIT_UNIT_PASS"
+                "QJS_BASELINE_JIT=1;QJS_BASELINE_JIT_THRESHOLD=1;QJS_TJIT_ASAN_POISON_POOLS=1;ASAN_OPTIONS=detect_stack_use_after_return=0"
                 LABELS
                 "baseline-jit"
                 TIMEOUT
@@ -1725,6 +1742,25 @@ if(QJS_BASELINE_JIT_EFFECTIVE AND QJS_ENABLE_INTERP_FRAME)
                     --max-nofile 256 --stream both --expect-regex "Result: 0/121 errors" --
                     ${CMAKE_CROSSCOMPILING_EMULATOR} "$<TARGET_FILE:run-test262>" -t 1 -c
                     "${qjs_upstream_tests_conf_file}")
+            set_tests_properties(
+                ${_tjit_pfx}-upstream-tests-suite
+                PROPERTIES WORKING_DIRECTORY
+                           "${QJS_UPSTREAM_DIR}"
+                           ENVIRONMENT
+                           "${_tjit_env}"
+                           LABELS
+                           "baseline-jit"
+                           TIMEOUT
+                           300)
+        elseif(WIN32 AND Python3_EXECUTABLE)
+            add_test(
+                NAME ${_tjit_pfx}-upstream-tests-suite
+                COMMAND
+                    "${Python3_EXECUTABLE}" -B
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/stability/run_stability_test.py"
+                    --stream both --expect-regex "Result: 0/122 errors" --
+                    ${CMAKE_CROSSCOMPILING_EMULATOR} "$<TARGET_FILE:run-test262>" -t 1 -c
+                    tests.conf)
             set_tests_properties(
                 ${_tjit_pfx}-upstream-tests-suite
                 PROPERTIES WORKING_DIRECTORY

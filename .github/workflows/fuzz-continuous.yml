@@ -169,7 +169,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 -c 'import os, re; v = os.environ["TJIT_FUZZ_RUNS"]; assert re.fullmatch(r"[1-9][0-9]*", v) and 1 <= int(v) <= 100000, f"Invalid tjit_fuzz_runs: {v!r}"'
-          ./build/tjit-fuzz/tjit-test-fuzz-diff -runs="${TJIT_FUZZ_RUNS}"
+          ./build/tjit-fuzz/tjit-test-fuzz-diff -runs="${TJIT_FUZZ_RUNS}" -seed="${GITHUB_RUN_ID}"
 
   differential-grammar-nightly:
     name: Differential Grammar Fuzz (${{ matrix.label }}, JIT T=16 & T=1 & IC=OFF)
@@ -214,10 +214,10 @@ jobs:
           python3 -c 'import os, re; v = os.environ["DIFF_COUNT"]; assert re.fullmatch(r"[1-9][0-9]*", v) and 1 <= int(v) <= 50000, f"Invalid count: {v!r}"'
           python3 -B vm/tests/common/fuzzing/fuzz_eval_diff.py \
             --candidate build/turbo/qjs --reference build/stock-ng/qjs \
-            --count "${DIFF_COUNT}" --out build/diff-fuzz-ic-on.json
+            --count "${DIFF_COUNT}" --seed "${GITHUB_RUN_ID}" --out build/diff-fuzz-ic-on.json
           QJS_BASELINE_JIT=1 QJS_BASELINE_JIT_THRESHOLD=1 python3 -B vm/tests/common/fuzzing/fuzz_eval_diff.py \
             --candidate build/turbo/qjs --reference build/stock-ng/qjs \
-            --count "${DIFF_COUNT}" --out build/diff-fuzz-tjit-t1.json
+            --count "${DIFF_COUNT}" --seed "${GITHUB_RUN_ID}" --out build/diff-fuzz-tjit-t1.json
           QJS_DISABLE_PROPERTY_IC=1 python3 -B vm/tests/common/fuzzing/fuzz_eval_diff.py \
             --candidate build/turbo/qjs --reference build/stock-ng/qjs \
-            --count "${DIFF_COUNT}" --out build/diff-fuzz-ic-off.json
+            --count "${DIFF_COUNT}" --seed "${GITHUB_RUN_ID}" --out build/diff-fuzz-ic-off.json
