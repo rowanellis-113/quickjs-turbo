@@ -80,9 +80,9 @@ __attribute__((visibility("hidden"), noinline)) void *qjs_macos_x86_get_tls_slow
             return qjs_macos_x86_tls_slots[i].ptr;
         if (cur == 0u || cur == 2u) {
             uintptr_t expected = cur;
-            if (atomic_compare_exchange_strong_explicit(
-                    &qjs_macos_x86_tls_slots[i].tsd, &expected, 1u, memory_order_acq_rel,
-                    memory_order_relaxed)) {
+            if (atomic_compare_exchange_strong_explicit(&qjs_macos_x86_tls_slots[i].tsd, &expected,
+                                                        1u, memory_order_acq_rel,
+                                                        memory_order_relaxed)) {
                 if (pthread_setspecific(qjs_macos_x86_tls_dtor_key, (void *)(uintptr_t)(i + 1u)) ==
                     0) {
                     qjs_macos_x86_tls_slots[i].ptr = p;

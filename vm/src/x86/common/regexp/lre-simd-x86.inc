@@ -132,10 +132,9 @@ static inline const uint8_t *lre_x86_find_bm8_ssse3(const uint8_t *p, const uint
 #if defined(__GNUC__) || defined(__clang__)
 __attribute__((target("ssse3")))
 #endif
-static const uint8_t *lre_x86_find_bm8_ssse3(const uint8_t *p, const uint8_t *end,
-                                             const uint8_t lo_ascii_arr[16],
-                                             const uint8_t lo_hi_arr[16], int non_ascii,
-                                             const uint64_t bm[4])
+static const uint8_t *
+lre_x86_find_bm8_ssse3(const uint8_t *p, const uint8_t *end, const uint8_t lo_ascii_arr[16],
+                       const uint8_t lo_hi_arr[16], int non_ascii, const uint64_t bm[4])
 #endif
 {
     static const uint8_t hi_bits[16] = {1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128};

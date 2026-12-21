@@ -1703,7 +1703,8 @@ static inline int tjit_arch_has_ssse3(void)
 static inline uintptr_t tjit_arch_fast_thread_id(void)
 {
     uintptr_t tp;
-    __asm__("movq %%gs:0, %0" : "=r"(tp)); /* Darwin XNU TSD slot 0 = _pthread_self (>=8, 8B-aligned) */
+    __asm__("movq %%gs:0, %0"
+            : "=r"(tp)); /* Darwin XNU TSD slot 0 = _pthread_self (>=8, 8B-aligned) */
     return tp;
 }
 #endif

@@ -1111,8 +1111,8 @@ static void tc_pass0_analyze_and_plan_blocks(TJitCompileCtx *cu)
 
 #ifdef QJS_PROPERTY_IC
     if (cu->tier >= 2 && !cu->force_no_spec && cu->sp_h && cu->sp_valid && !cu->is_coro &&
-        cu->elide_rest_loc < 0 && cu->elide_args_loc < 0 && !cu->tc.has_mapped_args && cu->ic_slab &&
-        ctx->rt->property_ic_mode == 1 && b->property_ic != JS_IC_DISABLED &&
+        cu->elide_rest_loc < 0 && cu->elide_args_loc < 0 && !cu->tc.has_mapped_args &&
+        cu->ic_slab && ctx->rt->property_ic_mode == 1 && b->property_ic != JS_IC_DISABLED &&
         ctx->rt->property_ic_epoch != 0 && bc_len <= 960u) {
         const uint32_t min_lbbv_ops = (bc_len <= 420u) ? 2u : 3u;
         for (uint32_t p = 0; p + 6u <= bc_len && cu->lbbv_blk_cnt < TJIT_LBBV_MAX_BLKS &&

@@ -4379,9 +4379,8 @@ static uint8_t *tjit_ensure_get_el_tail_stub(TJitRuntime *jrt, int is_el2)
         if (icache) {
             int32_t el2_have_at = tb_new_label(c), el2_unset = tb_new_label(c);
             int32_t el2_have_ksh = tb_new_label(c);
-            const int32_t el2_oproto_off =
-                (int32_t)(offsetof(JSContext, class_proto) +
-                          (size_t)JS_CLASS_OBJECT * sizeof(JSValue));
+            const int32_t el2_oproto_off = (int32_t)(offsetof(JSContext, class_proto) +
+                                                     (size_t)JS_CLASS_OBJECT * sizeof(JSValue));
             x_test8_mi(c, X_R8, (int32_t)exo_o, exo_m);
             x_jcc(c, X_CC_NE, el2_ic_miss);
             x_mov_rr(c, X_R11, X_R10);
@@ -5246,22 +5245,20 @@ static void tc_emit_pic_get_fast_ex(TJitBuf *c, const TJitCompiler *tc, JSContex
         if (is_f2 || site->count == 0) {
             allow_arr_exo = 1;
         } else {
-            JSObject *ap_obj =
-                (ctx->class_proto &&
-                 JS_VALUE_GET_TAG(ctx->class_proto[JS_CLASS_ARRAY]) == JS_TAG_OBJECT)
-                    ? JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_ARRAY])
-                    : NULL;
+            JSObject *ap_obj = (ctx->class_proto &&
+                                JS_VALUE_GET_TAG(ctx->class_proto[JS_CLASS_ARRAY]) == JS_TAG_OBJECT)
+                                   ? JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_ARRAY])
+                                   : NULL;
             JSObject *op_obj =
                 (ctx->class_proto &&
                  JS_VALUE_GET_TAG(ctx->class_proto[JS_CLASS_OBJECT]) == JS_TAG_OBJECT)
                     ? JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_OBJECT])
                     : NULL;
             if ((ap_obj || op_obj) && !site->megamorphic) {
-                if (site->primary.shape &&
-                    (site->primary.shape == ctx->array_shape ||
-                     (ap_obj && (site->primary.shape->proto == ap_obj ||
-                                 site->primary.holder == ap_obj)) ||
-                     (op_obj && site->primary.holder == op_obj)))
+                if (site->primary.shape && (site->primary.shape == ctx->array_shape ||
+                                            (ap_obj && (site->primary.shape->proto == ap_obj ||
+                                                        site->primary.holder == ap_obj)) ||
+                                            (op_obj && site->primary.holder == op_obj)))
                     allow_arr_exo = 1;
                 for (int k = 0; k < raw_nsec && !allow_arr_exo; k++) {
                     if (site->secondary[k].shape &&

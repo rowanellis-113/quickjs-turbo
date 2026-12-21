@@ -7856,18 +7856,19 @@ static void *u78_mt_regexp_test_worker(void *arg)
         return NULL;
     }
     char src[512];
-    snprintf(src, sizeof(src),
-             "(() => {\n"
-             "  for (let p = 0; p < %d; p++) Object.defineProperty(RegExp.prototype, 'pad_' + p, { value: p, configurable: true });\n"
-             "  const re = /foo\\d+/;\n"
-             "  let h = 0;\n"
-             "  for (let i = 0; i < 400; i++) {\n"
-             "    if (re.test('xxfoo' + i + 'yy')) h++;\n"
-             "    if (re.test('nomatch_here')) h += 1000;\n"
-             "  }\n"
-             "  return h;\n"
-             "})()",
-             (a->tid + 1) * 4);
+    snprintf(
+        src, sizeof(src),
+        "(() => {\n"
+        "  for (let p = 0; p < %d; p++) Object.defineProperty(RegExp.prototype, 'pad_' + p, { value: p, configurable: true });\n"
+        "  const re = /foo\\d+/;\n"
+        "  let h = 0;\n"
+        "  for (let i = 0; i < 400; i++) {\n"
+        "    if (re.test('xxfoo' + i + 'yy')) h++;\n"
+        "    if (re.test('nomatch_here')) h += 1000;\n"
+        "  }\n"
+        "  return h;\n"
+        "})()",
+        (a->tid + 1) * 4);
     JSValue v = JS_Eval(ctx, src, strlen(src), "<u78_mt>", JS_EVAL_TYPE_GLOBAL);
     int32_t out = -1;
     if (!JS_IsException(v) && JS_ToInt32(ctx, &out, v) == 0 && out == 400)
