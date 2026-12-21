@@ -27,13 +27,12 @@ static __maybe_unused int tjit_slow_debug_nop(TJitState *st, uint32_t pc_off)
         tjit_ensure_leaf_sf_pc(st, 1);
         QJSDebugFrame tmp_df;
         bool pushed_df = false;
-        uint8_t ro_args =
-            ((st->b->arg_count > 0 && st->b->tjit_code &&
-              (((TJitCode *)st->b->tjit_code)->flags & TJIT_FLAG_NO_PUT_ARG)) ||
-             (rt->tjit_rt && rt->tjit_rt->top_bailout_st == (void *)st &&
-              rt->tjit_rt->top_bailout_ro_args))
-                ? 1u
-                : 0u;
+        uint8_t ro_args = ((st->b->arg_count > 0 && st->b->tjit_code &&
+                            (((TJitCode *)st->b->tjit_code)->flags & TJIT_FLAG_NO_PUT_ARG)) ||
+                           (rt->tjit_rt && rt->tjit_rt->top_bailout_st == (void *)st &&
+                            rt->tjit_rt->top_bailout_ro_args))
+                              ? 1u
+                              : 0u;
         if (!qjs_debug_has_frame(rt, st->sf)) {
             st->pc = st->b->byte_code_buf + pc_off + 1u;
             qjs_debug_push_frame(rt, &tmp_df, st->sf, st->b, st->stack_buf, &st->sp, &st->pc,

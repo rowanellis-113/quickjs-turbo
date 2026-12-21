@@ -83,9 +83,9 @@ static int tjit_finish_exec_state(JSContext *ctx, JSRuntime *rt, TJitRuntime *jr
             rs.argc = st->argc;
             rs.argv = st->argv;
             rs.is_readonly_args =
-                (ro_args || (b->arg_count > 0 && st->arg_buf == (JSValue *)st->argv &&
-                             b->tjit_code &&
-                             (((TJitCode *)b->tjit_code)->flags & TJIT_FLAG_NO_PUT_ARG)))
+                (ro_args ||
+                 (b->arg_count > 0 && st->arg_buf == (JSValue *)st->argv && b->tjit_code &&
+                  (((TJitCode *)b->tjit_code)->flags & TJIT_FLAG_NO_PUT_ARG)))
                     ? 1u
                     : 0u;
             JSValue dbg_ret =
