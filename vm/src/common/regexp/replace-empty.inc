@@ -61,35 +61,10 @@ typedef struct js_regexp_empty_proto_cache {
     uint32_t flag_slots[8];
 } js_regexp_empty_proto_cache_t;
 
-#ifdef QJS_UNIFIED_TLS_HEADER
-#include QJS_UNIFIED_TLS_HEADER
-QJS_UNIFIED_TLS_ASSERT_SLOT(js_regexp_empty_proto_cache_t, 1, REGEXP_EMPTY_CACHE,
-                            "unified TLS regexp_empty_cache layout");
-static inline js_regexp_empty_proto_cache_t *js_regexp_empty_cache_tls_ptr(void)
-{
-    return QJS_UNIFIED_TLS_SLOT_PTR(REGEXP_EMPTY_CACHE, js_regexp_empty_proto_cache_t);
-}
-#else
-#ifndef QJS_FAST_TLS_VAR
-#if defined(_MSC_VER)
-#define QJS_FAST_TLS_VAR(type, name, bytes)                                                        \
-    static __declspec(thread) type name;                                                           \
-    static inline type *name##_tls_ptr(void)                                                       \
-    {                                                                                              \
-        return &name;                                                                              \
-    }
-#else
-#define QJS_FAST_TLS_VAR(type, name, bytes)                                                        \
-    static _Thread_local type name;                                                                \
-    static inline type *name##_tls_ptr(void)                                                       \
-    {                                                                                              \
-        return &name;                                                                              \
-    }
-#endif
-#endif
+#include "src/common/internal/fast-tls.h"
 
-QJS_FAST_TLS_VAR(js_regexp_empty_proto_cache_t, js_regexp_empty_cache, 192)
-#endif
+QJS_UNIFIED_OR_FAST_TLS_VAR(js_regexp_empty_proto_cache_t, js_regexp_empty_cache, 192,
+                            REGEXP_EMPTY_CACHE, "unified TLS regexp_empty_cache layout")
 #endif
 
 static inline bool js_regexp_empty_intrinsic_guard(JSContext *ctx, JSValueConst receiver,

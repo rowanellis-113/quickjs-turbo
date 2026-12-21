@@ -7,55 +7,9 @@
  * 4. F1.4: JS_CopyDataProperties ordinary-object shape fast path (Object.assign / {...spread})
  */
 
-#ifndef QJS_CORE_FAST_TLS_VAR
-#ifdef QJS_FAST_TLS_VAR
-#define QJS_CORE_FAST_TLS_VAR(type, name, bytes) QJS_FAST_TLS_VAR(type, name, bytes)
-#elif defined(_MSC_VER)
-#define QJS_CORE_FAST_TLS_VAR(type, name, bytes)                                                   \
-    static __declspec(thread) type name;                                                           \
-    static inline type *name##_tls_ptr(void)                                                       \
-    {                                                                                              \
-        return &name;                                                                              \
-    }
-#elif defined(__wasi__) && !defined(_REENTRANT) && !defined(__wasm_atomics__)
-#define QJS_CORE_FAST_TLS_VAR(type, name, bytes)                                                   \
-    static type name;                                                                              \
-    static inline type *name##_tls_ptr(void)                                                       \
-    {                                                                                              \
-        return &name;                                                                              \
-    }
-#elif defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L
-#define QJS_CORE_FAST_TLS_VAR(type, name, bytes)                                                   \
-    static _Thread_local type name;                                                                \
-    static inline type *name##_tls_ptr(void)                                                       \
-    {                                                                                              \
-        return &name;                                                                              \
-    }
-#elif defined(__GNUC__) || defined(__clang__)
-#define QJS_CORE_FAST_TLS_VAR(type, name, bytes)                                                   \
-    static __thread type name;                                                                     \
-    static inline type *name##_tls_ptr(void)                                                       \
-    {                                                                                              \
-        return &name;                                                                              \
-    }
-#else
-#define QJS_CORE_FAST_TLS_VAR(type, name, bytes)                                                   \
-    static type name;                                                                              \
-    static inline type *name##_tls_ptr(void)                                                       \
-    {                                                                                              \
-        return &name;                                                                              \
-    }
-#endif
-#endif
+#include "src/common/internal/fast-tls.h"
 
 #ifdef QJS_PROPERTY_IC
-#ifdef QJS_UNIFIED_TLS_HEADER
-#include QJS_UNIFIED_TLS_HEADER
-#define QJS_UNIFIED_CACHE_MAY_ALIAS QJS_UNIFIED_TLS_MAY_ALIAS
-#else
-#define QJS_UNIFIED_CACHE_MAY_ALIAS
-#endif
-
 typedef struct QJS_UNIFIED_CACHE_MAY_ALIAS QjsForInProtoCache {
     uint64_t epoch;
     uint64_t mega_epoch;
@@ -63,16 +17,8 @@ typedef struct QJS_UNIFIED_CACHE_MAY_ALIAS QjsForInProtoCache {
     JSShape *sh;
 } QjsForInProtoCache;
 
-#ifdef QJS_UNIFIED_TLS_HEADER
-QJS_UNIFIED_TLS_ASSERT_SLOT(QjsForInProtoCache, 1, FOR_IN_PROTO_CACHE,
-                            "unified TLS for_in_proto_cache layout");
-static inline QjsForInProtoCache *qjs_for_in_proto_cache_tls_ptr(void)
-{
-    return QJS_UNIFIED_TLS_SLOT_PTR(FOR_IN_PROTO_CACHE, QjsForInProtoCache);
-}
-#else
-QJS_CORE_FAST_TLS_VAR(QjsForInProtoCache, qjs_for_in_proto_cache, 48)
-#endif
+QJS_UNIFIED_OR_FAST_TLS_VAR(QjsForInProtoCache, qjs_for_in_proto_cache, 48, FOR_IN_PROTO_CACHE,
+                            "unified TLS for_in_proto_cache layout")
 
 typedef struct QJS_UNIFIED_CACHE_MAY_ALIAS QjsArraySliceCache {
     uint64_t epoch;
@@ -87,16 +33,8 @@ typedef struct QJS_UNIFIED_CACHE_MAY_ALIAS QjsArraySliceCache {
     uint32_t sp_slot;
 } QjsArraySliceCache;
 
-#ifdef QJS_UNIFIED_TLS_HEADER
-QJS_UNIFIED_TLS_ASSERT_SLOT(QjsArraySliceCache, 1, ARRAY_SLICE_CACHE,
-                            "unified TLS array_slice_cache layout");
-static inline QjsArraySliceCache *qjs_array_slice_cache_tls_ptr(void)
-{
-    return QJS_UNIFIED_TLS_SLOT_PTR(ARRAY_SLICE_CACHE, QjsArraySliceCache);
-}
-#else
-QJS_CORE_FAST_TLS_VAR(QjsArraySliceCache, qjs_array_slice_cache, 80)
-#endif
+QJS_UNIFIED_OR_FAST_TLS_VAR(QjsArraySliceCache, qjs_array_slice_cache, 80, ARRAY_SLICE_CACHE,
+                            "unified TLS array_slice_cache layout")
 
 typedef struct QJS_UNIFIED_CACHE_MAY_ALIAS QjsArrayIterCache {
     uint64_t epoch;
@@ -112,16 +50,8 @@ typedef struct QJS_UNIFIED_CACHE_MAY_ALIAS QjsArrayIterCache {
     uint32_t next_slot;
 } QjsArrayIterCache;
 
-#ifdef QJS_UNIFIED_TLS_HEADER
-QJS_UNIFIED_TLS_ASSERT_SLOT(QjsArrayIterCache, 1, ARRAY_ITER_CACHE,
-                            "unified TLS array_iter_cache layout");
-static inline QjsArrayIterCache *qjs_array_iter_cache_tls_ptr(void)
-{
-    return QJS_UNIFIED_TLS_SLOT_PTR(ARRAY_ITER_CACHE, QjsArrayIterCache);
-}
-#else
-QJS_CORE_FAST_TLS_VAR(QjsArrayIterCache, qjs_array_iter_cache, 80)
-#endif
+QJS_UNIFIED_OR_FAST_TLS_VAR(QjsArrayIterCache, qjs_array_iter_cache, 80, ARRAY_ITER_CACHE,
+                            "unified TLS array_iter_cache layout")
 
 typedef struct QJS_UNIFIED_CACHE_MAY_ALIAS QjsRegExpSymReplaceCache {
     uint64_t epoch;
@@ -135,16 +65,8 @@ typedef struct QJS_UNIFIED_CACHE_MAY_ALIAS QjsRegExpSymReplaceCache {
     uint32_t slot;
 } QjsRegExpSymReplaceCache;
 
-#ifdef QJS_UNIFIED_TLS_HEADER
-QJS_UNIFIED_TLS_ASSERT_SLOT(QjsRegExpSymReplaceCache, 1, REGEXP_SYM_REPLACE_CACHE,
-                            "unified TLS regexp_sym_replace_cache layout");
-static inline QjsRegExpSymReplaceCache *qjs_regexp_sym_replace_cache_tls_ptr(void)
-{
-    return QJS_UNIFIED_TLS_SLOT_PTR(REGEXP_SYM_REPLACE_CACHE, QjsRegExpSymReplaceCache);
-}
-#else
-QJS_CORE_FAST_TLS_VAR(QjsRegExpSymReplaceCache, qjs_regexp_sym_replace_cache, 64)
-#endif
+QJS_UNIFIED_OR_FAST_TLS_VAR(QjsRegExpSymReplaceCache, qjs_regexp_sym_replace_cache, 64,
+                            REGEXP_SYM_REPLACE_CACHE, "unified TLS regexp_sym_replace_cache layout")
 #endif
 
 static inline bool qjs_atom_is_string_key(JSRuntime *rt, JSAtom atom)

@@ -21,47 +21,10 @@ typedef struct js_regexp_test_proto_cache {
     uint32_t exec_slot;
 } js_regexp_test_proto_cache_t;
 
-#ifdef QJS_UNIFIED_TLS_HEADER
-#include QJS_UNIFIED_TLS_HEADER
-QJS_UNIFIED_TLS_ASSERT_SLOT(js_regexp_test_proto_cache_t, 1, REGEXP_TEST_CACHE,
-                            "unified TLS regexp_test_cache layout");
-static inline js_regexp_test_proto_cache_t *js_regexp_test_cache_tls_ptr(void)
-{
-    return QJS_UNIFIED_TLS_SLOT_PTR(REGEXP_TEST_CACHE, js_regexp_test_proto_cache_t);
-}
-#elif defined(_MSC_VER)
-static __declspec(thread) js_regexp_test_proto_cache_t js_regexp_test_cache;
-static inline js_regexp_test_proto_cache_t *js_regexp_test_cache_tls_ptr(void)
-{
-    return &js_regexp_test_cache;
-}
-#elif defined(QJS_FAST_TLS_VAR)
-QJS_FAST_TLS_VAR(js_regexp_test_proto_cache_t, js_regexp_test_cache, 64)
-#elif defined(__wasi__) && !defined(_REENTRANT) && !defined(__wasm_atomics__)
-static js_regexp_test_proto_cache_t js_regexp_test_cache;
-static inline js_regexp_test_proto_cache_t *js_regexp_test_cache_tls_ptr(void)
-{
-    return &js_regexp_test_cache;
-}
-#elif defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L
-static _Thread_local js_regexp_test_proto_cache_t js_regexp_test_cache;
-static inline js_regexp_test_proto_cache_t *js_regexp_test_cache_tls_ptr(void)
-{
-    return &js_regexp_test_cache;
-}
-#elif defined(__GNUC__) || defined(__clang__)
-static __thread js_regexp_test_proto_cache_t js_regexp_test_cache;
-static inline js_regexp_test_proto_cache_t *js_regexp_test_cache_tls_ptr(void)
-{
-    return &js_regexp_test_cache;
-}
-#else
-static js_regexp_test_proto_cache_t js_regexp_test_cache;
-static inline js_regexp_test_proto_cache_t *js_regexp_test_cache_tls_ptr(void)
-{
-    return &js_regexp_test_cache;
-}
-#endif
+#include "src/common/internal/fast-tls.h"
+
+QJS_UNIFIED_OR_FAST_TLS_VAR(js_regexp_test_proto_cache_t, js_regexp_test_cache, 64,
+                            REGEXP_TEST_CACHE, "unified TLS regexp_test_cache layout")
 #endif
 
 static inline bool js_regexp_test_has_intrinsic_exec(JSContext *ctx, JSObject *ro)

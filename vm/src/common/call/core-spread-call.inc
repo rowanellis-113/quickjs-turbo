@@ -2,69 +2,16 @@
  * No opcode/serialized input/frame layout changes. No VM allocation or JS
  * runs between the live protocol proof and the owned argument snapshot.
  */
-#ifndef QJS_CORE_FAST_TLS_VAR
-#ifdef QJS_FAST_TLS_VAR
-#define QJS_CORE_FAST_TLS_VAR(type, name, bytes) QJS_FAST_TLS_VAR(type, name, bytes)
-#elif defined(_MSC_VER)
-#define QJS_CORE_FAST_TLS_VAR(type, name, bytes)                                                   \
-    static __declspec(thread) type name;                                                           \
-    static inline type *name##_tls_ptr(void)                                                       \
-    {                                                                                              \
-        return &name;                                                                              \
-    }
-#elif defined(__wasi__) && !defined(_REENTRANT) && !defined(__wasm_atomics__)
-#define QJS_CORE_FAST_TLS_VAR(type, name, bytes)                                                   \
-    static type name;                                                                              \
-    static inline type *name##_tls_ptr(void)                                                       \
-    {                                                                                              \
-        return &name;                                                                              \
-    }
-#elif defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L && !defined(__STDC_NO_THREADS__)
-#define QJS_CORE_FAST_TLS_VAR(type, name, bytes)                                                   \
-    static _Thread_local type name;                                                                \
-    static inline type *name##_tls_ptr(void)                                                       \
-    {                                                                                              \
-        return &name;                                                                              \
-    }
-#elif defined(__GNUC__)
-#define QJS_CORE_FAST_TLS_VAR(type, name, bytes)                                                   \
-    static __thread type name;                                                                     \
-    static inline type *name##_tls_ptr(void)                                                       \
-    {                                                                                              \
-        return &name;                                                                              \
-    }
-#else
-#define QJS_CORE_FAST_TLS_VAR(type, name, bytes)                                                   \
-    static type name;                                                                              \
-    static inline type *name##_tls_ptr(void)                                                       \
-    {                                                                                              \
-        return &name;                                                                              \
-    }
-#endif
-#endif
+#include "src/common/internal/fast-tls.h"
 
-#ifdef QJS_UNIFIED_TLS_HEADER
-#include QJS_UNIFIED_TLS_HEADER
-typedef struct QJS_UNIFIED_TLS_MAY_ALIAS QjsDateFieldsCache {
-    double fields[8];
-    int64_t d;
-    int valid;
-} QjsDateFieldsCache;
-QJS_UNIFIED_TLS_ASSERT_SLOT(QjsDateFieldsCache, 1, DATE_FIELDS_CACHE,
-                            "unified TLS date_fields_cache layout");
-static inline QjsDateFieldsCache *qjs_date_fields_cache_tls_ptr(void)
-{
-    return QJS_UNIFIED_TLS_SLOT_PTR(DATE_FIELDS_CACHE, QjsDateFieldsCache);
-}
-#else
-typedef struct QjsDateFieldsCache {
+typedef struct QJS_UNIFIED_CACHE_MAY_ALIAS QjsDateFieldsCache {
     double fields[8];
     int64_t d;
     int valid;
 } QjsDateFieldsCache;
 
-QJS_CORE_FAST_TLS_VAR(QjsDateFieldsCache, qjs_date_fields_cache, 96)
-#endif
+QJS_UNIFIED_OR_FAST_TLS_VAR(QjsDateFieldsCache, qjs_date_fields_cache, 96, DATE_FIELDS_CACHE,
+                            "unified TLS date_fields_cache layout")
 
 static int check_function(JSContext *ctx, JSValueConst obj);
 #define CORE_SPREAD_ARGV_CAP 16u /* Fixed, bounded C scratch; larger calls fall back. */

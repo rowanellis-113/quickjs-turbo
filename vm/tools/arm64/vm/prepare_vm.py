@@ -1595,30 +1595,15 @@ size_t qjs_aarch64_vm_function_code(JSValueConst function,const uint8_t **code)
         )
         js_hdr = out / "quickjs-linux-json.h"
         if js_hdr.is_file():
-            js_txt = js_hdr.read_text()
-            jp_old = (
-                "    if ((mode & linux_json_base_JSON_NO_DIRECT) || (argc > 1 && JS_IsFunction(ctx, argv[1])))\n"
-                "        return JS_FrameJSONReviverValue(ctx, this_val, argc, argv);\n"
+            sys.path.insert(0, str(source / "tools/common/backports"))
+            from json_patch import patch_elf_json_tjit_dispatch
+
+            patch_elf_json_tjit_dispatch(
+                js_hdr,
+                receipt_path=out / "JSON-WORKERS.json",
+                receipt_dict=json_record,
+                strict=False,
             )
-            if js_txt.count(jp_old) == 1:
-                js_txt = js_txt.replace(
-                    jp_old,
-                    jp_old
-                    + "    if (unlikely(ctx->rt->tjit_rt != NULL)) { int _jp_ok = 0; JSValue _jpr = tjit_fast_json_parse(ctx, argc > 0 ? argv[0] : JS_UNDEFINED, &_jp_ok); if (_jp_ok) return _jpr; }\n",
-                    1,
-                )
-            jst_old = "    return JS_JSONStringify(ctx, argv[0], argv[1], argv[2]);\n"
-            if js_txt.count(jst_old) >= 1:
-                js_txt = js_txt.replace(
-                    jst_old,
-                    "    if (unlikely(ctx->rt->tjit_rt != NULL)) { int _js_ok = 0; JSValue _jsr = tjit_fast_json_stringify(ctx, argc > 0 ? argv[0] : JS_UNDEFINED, argc > 1 ? argv[1] : JS_UNDEFINED, argc > 2 ? argv[2] : JS_UNDEFINED, &_js_ok); if (_js_ok) return _jsr; }\n"
-                    + jst_old,
-                )
-            js_hdr.write_text(js_txt)
-            jw_rec_p = out / "JSON-WORKERS.json"
-            if jw_rec_p.is_file():
-                json_record["generated_sha256"] = sha(js_hdr)
-                jw_rec_p.write_text(json.dumps(json_record, indent=2) + "\n")
     put(core_path, text)
     generator = source / "tools/common/c_extract/generate_slow_c.py"
     spec = importlib.util.spec_from_file_location("qjs_arm_slow_generator", generator)
