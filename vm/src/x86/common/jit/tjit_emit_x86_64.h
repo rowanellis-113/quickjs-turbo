@@ -10,6 +10,8 @@
 #endif
 #if defined(_MSC_VER)
 #include <intrin.h>
+#elif defined(__x86_64__)
+#include <cpuid.h>
 #endif
 
 #include <stdint.h>
@@ -1682,12 +1684,15 @@ static inline void tjit_arch_flush_icache(void *rx, size_t len)
 
 static inline int tjit_arch_has_ssse3(void)
 {
-#if defined(_MSC_VER) && !defined(__clang__)
+#if defined(_MSC_VER)
     int cpu_info[4] = {0, 0, 0, 0};
     __cpuid(cpu_info, 1);
     return (cpu_info[2] & (1 << 9)) != 0 ? 1 : 0;
 #elif defined(__x86_64__)
-    return __builtin_cpu_supports("ssse3") ? 1 : 0;
+    unsigned int eax = 0, ebx = 0, ecx = 0, edx = 0;
+    if (__get_cpuid(1u, &eax, &ebx, &ecx, &edx))
+        return (ecx & (1u << 9)) != 0 ? 1 : 0;
+    return 0;
 #else
     return 0;
 #endif

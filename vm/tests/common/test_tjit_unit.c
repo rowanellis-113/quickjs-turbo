@@ -453,7 +453,7 @@ static int test_u8_perf_map_emission(void)
     }
     fclose(fp);
     unlink(map_path);
-#ifdef __x86_64__
+#if defined(__x86_64__) || defined(_M_X64)
     CHECK(saw_t1 && saw_t2, "perf map recorded both Tier-1 and Tier-2 symbols for perfTargetFn");
 #else
     (void)saw_t2;

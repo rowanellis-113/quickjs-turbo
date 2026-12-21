@@ -78,6 +78,8 @@ def measure(source, upstream, build, output, compiler, defines=(), is_clang_cl=F
                 ("offsets", "JSFunctionBytecode.tjit_code"),
                 ("offsets", "JSFunctionBytecode.tjit_hotness"),
                 ("offsets", "TJitRuntime.threshold"),
+                ("offsets", "TJitRuntime.enabled"),
+                ("offsets", "TJitRuntime.threshold_custom"),
             ]
         )
         expressions.extend(
@@ -86,6 +88,8 @@ def measure(source, upstream, build, output, compiler, defines=(), is_clang_cl=F
                 "offsetof(JSFunctionBytecode, tjit_code)",
                 "offsetof(JSFunctionBytecode, tjit_hotness)",
                 "offsetof(TJitRuntime, threshold)",
+                "offsetof(TJitRuntime, enabled)",
+                "offsetof(TJitRuntime, threshold_custom)",
             ]
         )
 

@@ -1441,6 +1441,10 @@ static int tc_finalize_and_publish_code(TJitCompileCtx *cu)
     }
     if (!tjit_ensure_direct_call_stub(jrt) || !tjit_ensure_proto_call_stub(jrt))
         return 0;
+#if defined(_WIN32) && defined(__x86_64__)
+    if (!tjit_ensure_abi_enter_tramp(jrt))
+        return 0;
+#endif
     cu->jc->prev_code = NULL;
     cu->jc->next_code = NULL;
     if (cu->obj_sites || cu->is_coro) {
@@ -1549,6 +1553,10 @@ static TJitCode *tjit_compile_function_tiered(JSContext *ctx, JSFunctionBytecode
         return NULL;
     if (!tjit_ensure_direct_call_stub(jrt) || !tjit_ensure_proto_call_stub(jrt))
         return NULL;
+#if defined(_WIN32) && defined(__x86_64__)
+    if (!tjit_ensure_abi_enter_tramp(jrt))
+        return NULL;
+#endif
     const int force_no_spec =
         (tier == 3) || (prev_jc != NULL && (prev_jc->flags & TJIT_FLAG_NO_SPEC) != 0);
     if (tier == 3)

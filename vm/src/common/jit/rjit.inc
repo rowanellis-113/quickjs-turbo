@@ -148,6 +148,11 @@ static void rjit_tls_dtor(void *ptr)
 {
     RJitGlobal *g = (RJitGlobal *)ptr;
     if (g) {
+        RJitTLSState *tls = rjit_tls_ptr();
+        if (tls->inst == g) {
+            tls->inst = NULL;
+            tls->state = -1;
+        }
         for (uint32_t i = 0; i < RJIT_SIG_CACHE_SIZE; i++)
             free(g->sig_cache[i].bc_copy);
         tjit_arena_free_all(&g->arena);

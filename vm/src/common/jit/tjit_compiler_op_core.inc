@@ -55,6 +55,7 @@ static inline int tc_try_emit_core_opcode(TJitCompileCtx *cu, uint32_t *p_pos, i
         x_test64_rr(c, X_RAX, X_RAX);
         x_jcc(c, X_CC_NE, nop_slow);
         tb_bind(c, nop_cont);
+        tc_sc_on_label(&cu->tc);
     }
 #endif
     break;
