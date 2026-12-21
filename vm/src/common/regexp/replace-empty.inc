@@ -63,8 +63,12 @@ typedef struct js_regexp_empty_proto_cache {
 
 #include "src/common/internal/fast-tls.h"
 
+#if !defined(QJS_UNIFIED_TLS_HEADER) && defined(QJS_FAST_TLS_VAR)
+QJS_FAST_TLS_VAR(js_regexp_empty_proto_cache_t, js_regexp_empty_cache, 192)
+#else
 QJS_UNIFIED_OR_FAST_TLS_VAR(js_regexp_empty_proto_cache_t, js_regexp_empty_cache, 192,
                             REGEXP_EMPTY_CACHE, "unified TLS regexp_empty_cache layout")
+#endif
 #endif
 
 static inline bool js_regexp_empty_intrinsic_guard(JSContext *ctx, JSValueConst receiver,
