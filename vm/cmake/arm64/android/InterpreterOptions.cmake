@@ -131,6 +131,12 @@ option(QJS_INTERP_FRAME_CALL_FORWARD "Logical Function.call forwarding family (e
 option(QJS_INTERP_FRAME_ARRAY_OWN "Native ordinary numeric-array own-data leaf" ON)
 option(QJS_AARCH64_VM_INSTRUMENT
        "Instrument completed ARM64 VM activations for functional path proof" OFF)
+if(QJS_AARCH64_VM_INSTRUMENT)
+    message(
+        FATAL_ERROR
+            "ANDROID_ARM64 does not support QJS_AARCH64_VM_INSTRUMENT=ON (use LINUX_AARCH64 or omit this option)"
+    )
+endif()
 message(
     STATUS "QuickJS frame backend: ${QJS_FRAME_BACKEND_EFFECTIVE} (requested ${frame_requested})")
 file(

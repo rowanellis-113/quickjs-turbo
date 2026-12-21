@@ -109,14 +109,22 @@ typedef struct RJitTLSState {
 static TJIT_ALIGNAS(64) TJIT_THREAD_LOCAL RJitTLSState rjit_tls;
 
 #if defined(TJIT_HAS_FAST_THREAD_ID)
-static uintptr_t rjit_pinned_tp;
-static RJitTLSState *rjit_pinned_ptr;
+#define RJIT_PIN_SLOTS 4u
+/* Slot tp states: 0u = free, 1u = claiming/busy, 2u = reclaimed tombstone, >2u = active thread ID. */
+static uintptr_t rjit_pinned_tp[RJIT_PIN_SLOTS];
+static RJitTLSState *rjit_pinned_ptr[RJIT_PIN_SLOTS];
 
 static inline RJitTLSState *rjit_tls_ptr(void)
 {
     uintptr_t tp = tjit_arch_fast_thread_id();
-    if (likely(tp > 1u && __atomic_load_n(&rjit_pinned_tp, __ATOMIC_ACQUIRE) == tp))
-        return rjit_pinned_ptr;
+    if (likely(tp > 2u)) {
+        if (likely(__atomic_load_n(&rjit_pinned_tp[0], __ATOMIC_ACQUIRE) == tp))
+            return __atomic_load_n(&rjit_pinned_ptr[0], __ATOMIC_RELAXED);
+        for (uint32_t i = 1u; i < RJIT_PIN_SLOTS; i++) {
+            if (__atomic_load_n(&rjit_pinned_tp[i], __ATOMIC_ACQUIRE) == tp)
+                return __atomic_load_n(&rjit_pinned_ptr[i], __ATOMIC_RELAXED);
+        }
+    }
     return &rjit_tls;
 }
 #else
@@ -161,8 +169,14 @@ static void rjit_tls_dtor(void *ptr)
 {
 #if defined(TJIT_HAS_FAST_THREAD_ID)
     uintptr_t tp = tjit_arch_fast_thread_id();
-    if (tp > 1u && __atomic_load_n(&rjit_pinned_tp, __ATOMIC_ACQUIRE) == tp)
-        __atomic_store_n(&rjit_pinned_tp, (uintptr_t)1u, __ATOMIC_RELEASE);
+    if (tp > 2u) {
+        for (uint32_t i = 0u; i < RJIT_PIN_SLOTS; i++) {
+            if (__atomic_load_n(&rjit_pinned_tp[i], __ATOMIC_ACQUIRE) == tp) {
+                __atomic_store_n(&rjit_pinned_tp[i], (uintptr_t)2u, __ATOMIC_RELEASE);
+                break;
+            }
+        }
+    }
 #endif
     RJitGlobal *g = (RJitGlobal *)ptr;
     if (g) {
@@ -281,11 +295,26 @@ static inline RJitGlobal *rjit_get_tls(int create_if_enabled)
 #if defined(TJIT_HAS_FAST_THREAD_ID)
     if (dtor_armed) {
         uintptr_t tp = tjit_arch_fast_thread_id();
-        uintptr_t expected = 0;
-        if (tp > 1u && __atomic_compare_exchange_n(&rjit_pinned_tp, &expected, (uintptr_t)1u, false,
-                                                   __ATOMIC_ACQ_REL, __ATOMIC_RELAXED)) {
-            rjit_pinned_ptr = tls;
-            __atomic_store_n(&rjit_pinned_tp, tp, __ATOMIC_RELEASE);
+        if (tp > 2u) {
+            int already_pinned = 0;
+            for (uint32_t i = 0u; i < RJIT_PIN_SLOTS; i++) {
+                if (__atomic_load_n(&rjit_pinned_tp[i], __ATOMIC_ACQUIRE) == tp) {
+                    already_pinned = 1;
+                    break;
+                }
+            }
+            for (uint32_t i = 0u; !already_pinned && i < RJIT_PIN_SLOTS; i++) {
+                uintptr_t cur = __atomic_load_n(&rjit_pinned_tp[i], __ATOMIC_ACQUIRE);
+                if (cur == 0u || cur == 2u) {
+                    uintptr_t expected = cur;
+                    if (__atomic_compare_exchange_n(&rjit_pinned_tp[i], &expected, (uintptr_t)1u,
+                                                    false, __ATOMIC_ACQ_REL, __ATOMIC_RELAXED)) {
+                        __atomic_store_n(&rjit_pinned_ptr[i], tls, __ATOMIC_RELAXED);
+                        __atomic_store_n(&rjit_pinned_tp[i], tp, __ATOMIC_RELEASE);
+                        break;
+                    }
+                }
+            }
         }
     }
 #else

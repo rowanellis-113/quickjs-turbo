@@ -97,6 +97,25 @@ if(frame_requested STREQUAL "WASM32_TURBO"
     return()
 endif()
 
+if(frame_requested STREQUAL "PORTABLE" AND (EMSCRIPTEN OR CMAKE_SYSTEM_NAME STREQUAL "WASI"))
+    set(QJS_ENABLE_INTERP_FRAME OFF)
+    set(QJS_FRAME_BACKEND_EFFECTIVE PORTABLE)
+    option(QJS_WASM_SIMD128 "Enable WebAssembly SIMD128 (-msimd128) optimizations for Wasm32" ON)
+    set(QJS_INTERP_FRAME_REGISTER_ABI OFF)
+    set(QJS_INTERP_FRAME_INTERNAL_ENTRY OFF)
+    foreach(feature TAIL_ENTRY INLINE_WINDOW ITERATOR_LITERAL LEAF_ENTRY GLOBAL_BINDING)
+        set(QJS_INTERP_FRAME_${feature} OFF)
+    endforeach()
+    message(
+        STATUS
+            "QuickJS frame backend: ${QJS_FRAME_BACKEND_EFFECTIVE} (requested ${frame_requested})")
+    file(
+        WRITE "${CMAKE_CURRENT_BINARY_DIR}/interpreter-backend.json"
+        "{\"schema\":1,\"requested\":\"${frame_requested}\",\"effective\":\"${QJS_FRAME_BACKEND_EFFECTIVE}\",\"fallback_reason\":\"\",\"wasm_target\":\"${CMAKE_SYSTEM_NAME}\"}\n"
+    )
+    return()
+endif()
+
 if(frame_requested STREQUAL "ANDROID_ARM64"
    OR (frame_requested STREQUAL "AUTO"
        AND ANDROID

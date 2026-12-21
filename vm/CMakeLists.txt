@@ -597,9 +597,9 @@ if(QJS_BACKPORT_PORTABLE_REGEXP
        OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "ANDROID_X86_64"
        OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "WIN_X86_64"
        OR (QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "PORTABLE"
-           AND NOT QJS_IS_WASI
-           AND CMAKE_SIZEOF_VOID_P EQUAL 8
-           AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$"
+           AND NOT EMSCRIPTEN
+           AND NOT CMAKE_SYSTEM_NAME STREQUAL "WASI"
+           AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64|i[3-6]86|x86)$"
           ))
         set_property(
             SOURCE src/common/regexp/libregexp.c
@@ -961,6 +961,8 @@ if(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "WASM32_TURBO")
 elseif(QJS_WASM_JIT_EFFECTIVE AND QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "PORTABLE")
     add_dependencies(qjs qjs-wasm32-portable-wjit-inputs)
     target_compile_options(qjs PRIVATE ${qjs_wasm_compile_flags})
+elseif((EMSCRIPTEN OR CMAKE_SYSTEM_NAME STREQUAL "WASI") AND QJS_WASM_SIMD128)
+    target_compile_options(qjs PRIVATE -msimd128)
 endif()
 if(QJS_WASM_JIT_EFFECTIVE)
     target_compile_definitions(qjs PRIVATE QJS_WASM_JIT=1)
@@ -1573,6 +1575,9 @@ if(QJS_BUILD_CLI)
         target_link_libraries(lre-test PRIVATE Threads::Threads)
     endif()
     if(CMAKE_SYSTEM_NAME STREQUAL "WASI")
+        if(QJS_WASM_SIMD128)
+            target_compile_options(lre-test PRIVATE -msimd128)
+        endif()
         target_link_options(lre-test PRIVATE -Wl,-z,stack-size=1048576)
     endif()
 

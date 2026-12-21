@@ -1707,6 +1707,27 @@ static inline uintptr_t tjit_arch_fast_thread_id(void)
             : "=r"(tp)); /* Darwin XNU TSD slot 0 = _pthread_self (>=8, 8B-aligned) */
     return tp;
 }
+#elif (defined(__linux__) || defined(__ANDROID__)) && defined(__x86_64__)
+#define TJIT_HAS_FAST_THREAD_ID 1
+static inline uintptr_t tjit_arch_fast_thread_id(void)
+{
+    uintptr_t tp;
+    __asm__("movq %%fs:0, %0"
+            : "=r"(tp)); /* SysV/Bionic x86-64 TCB self-pointer (>=16, 16B-aligned) */
+    return tp;
+}
+#elif defined(_WIN32) && (defined(_M_X64) || defined(__x86_64__))
+#define TJIT_HAS_FAST_THREAD_ID 1
+static inline uintptr_t tjit_arch_fast_thread_id(void)
+{
+#if defined(_MSC_VER)
+    return (uintptr_t)__readgsqword(0x30); /* Win64 TEB NT_TIB.Self (>=4096, page-aligned) */
+#else
+    uintptr_t tp;
+    __asm__("movq %%gs:0x30, %0" : "=r"(tp)); /* Win64 TEB NT_TIB.Self (>=4096, page-aligned) */
+    return tp;
+#endif
+}
 #endif
 
 /* Convert internal SysV arg regs (RDI,RSI,RDX,RCX,R8,R9) to host C ABI.

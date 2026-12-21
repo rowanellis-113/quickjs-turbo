@@ -409,7 +409,7 @@ tjit_linux_try_call_direct(JSContext *ctx, JSValueConst func_obj, JSValueConst t
     int alloc_ac = need_arg_copy ? (argc > ac ? argc : ac) : 0;
     size_t fbytes =
         (size_t)(vc + ss + alloc_ac) * sizeof(JSValue) + (size_t)vrc * sizeof(JSVarRef *);
-    if (unlikely(js_check_stack_overflow(rt, fbytes + 2048)))
+    if (unlikely(js_check_stack_overflow(rt, fbytes + 2048 * TJIT_STACK_MARGIN_SCALE)))
         return 0;
     if (unlikely(--callee_ctx->interrupt_counter <= 0)) {
         if (__js_poll_interrupts(callee_ctx)) {

@@ -25,6 +25,11 @@ import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from arm64.android.tls_layout import TLS_IC_OFFSETS, render_tls_header, render_tls_source
+from common.macho.c_adapt import (
+    COMMON_HOT_INLINE_REWRITES,
+    apply_inline_rewrites,
+    rewrite_includes,
+)
 
 STANDALONE_ASM_SOURCES = (
     "asm/arm64/linux/comparison-identity.S",
@@ -262,7 +267,7 @@ def _patch_android_literals_header(text: str) -> str:
     return text
 
 
-def adapt_c_text(text: str) -> str:
+def adapt_c_text(text: str, inline_counts: dict[str, int] | None = None) -> str:
     text = TLS_MODEL_IN_ATTR_RE.sub("", text)
     text = NOIPA_RE.sub("noinline", text)
     text = text.replace(
@@ -273,6 +278,7 @@ def adapt_c_text(text: str) -> str:
         "__atomic_load_n(&JS_FrameSlowDirectData.mode, __ATOMIC_RELAXED)",
         "atomic_load_explicit(&JS_FrameSlowDirectData.mode, memory_order_relaxed)",
     )
+    text = apply_inline_rewrites(text, COMMON_HOT_INLINE_REWRITES, inline_counts=inline_counts)
     return text
 
 
@@ -420,7 +426,35 @@ def main() -> int:
         adapted_c_files[dst_name] = sha(dst_path)
 
     # 4. Adapt all generated C/header/inc files in output for Clang (noipa -> noinline, strip local-exec TLS)
-    #    and route hot C TLS caches through the unified tpidr_el0 single-owner struct.
+    #    and transitively adapt included .inc files (apply COMMON_HOT_INLINE_REWRITES & noipa->noinline).
+    inc_root = out / "android-inc"
+    if inc_root.exists():
+        shutil.rmtree(inc_root)
+    inc_root.mkdir(parents=True, exist_ok=True)
+    adapted_inc: dict[str, str | None] = {}
+    adapted_inc_hashes: dict[str, str] = {}
+    inline_counts: dict[str, int] = {}
+
+    def adapt_included_rel(rel_path: str) -> str | None:
+        if rel_path in adapted_inc:
+            return adapted_inc[rel_path]
+        src_path = source / rel_path
+        if not src_path.is_file():
+            return None
+        raw = src_path.read_text(encoding="utf-8")
+        adapted_inc[rel_path] = None
+        transformed = adapt_c_text(raw, inline_counts=inline_counts)
+        transformed = rewrite_includes(transformed, src_path.parent, source, adapt_included_rel)
+        if transformed == raw:
+            return None
+        out_rel = "android-inc/" + rel_path
+        adapted_inc[rel_path] = out_rel
+        dest = out / out_rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        put(dest, transformed)
+        adapted_inc_hashes[out_rel] = sha(dest)
+        return out_rel
+
     android_patchers = {
         "quickjs-linux-regexp.h": _patch_android_regexp_header,
         "quickjs-linux-literals.h": _patch_android_literals_header,
@@ -432,10 +466,11 @@ def main() -> int:
         if path.name in adapted_c_files or path.name == "android-arm64-tls-ic.h":
             continue
         raw = path.read_text(encoding="utf-8")
-        fixed = adapt_c_text(raw)
+        fixed = adapt_c_text(raw, inline_counts=inline_counts)
         patcher = android_patchers.get(path.name)
         if patcher is not None:
             fixed = patcher(fixed)
+        fixed = rewrite_includes(fixed, None, source, adapt_included_rel)
         if fixed != raw:
             put(path, fixed)
             adapted_generated.append(path.name)
@@ -452,12 +487,13 @@ def main() -> int:
         "tls_header_sha256": sha(tls_h),
         "adapted_c_files": adapted_c_files,
         "adapted_generated_files": adapted_generated,
+        "adapted_inc_files": adapted_inc_hashes,
         "vm_receipt_sha256": sha(out / "VM.json"),
     }
     put(out / "ANDROID-ADAPT.json", json.dumps(receipt, indent=2) + "\n")
     print(
         f"ANDROID_ARM64_ADAPTED tls_sites={sum(tls_counts.values())} "
-        f"adapted_gen={len(adapted_generated)} x18_clean=True"
+        f"adapted_gen={len(adapted_generated)} adapted_inc={len(adapted_inc_hashes)} x18_clean=True"
     )
     return 0
 

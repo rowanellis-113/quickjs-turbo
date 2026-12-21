@@ -616,10 +616,10 @@ abuf_transfer_new = (
     "    if (qjs_array_buffer_is_alias(abuf)) { if (new_len != old_len || magic == JS_ARRAY_BUFFER_TRANSFER_TO_IMMUTABLE) { ret = js_array_buffer_constructor2(ctx, JS_UNDEFINED, new_len, pmax_len, JS_CLASS_ARRAY_BUFFER); if (JS_IsException(ret)) return ret; if (bs && old_len > 0) { JSArrayBuffer *dest = JS_GetOpaque(ret, JS_CLASS_ARRAY_BUFFER); memcpy(dest->data, bs, (size_t)(new_len < old_len ? new_len : old_len)); } JS_DetachArrayBuffer(ctx, this_val); } else { ret = js_array_buffer_constructor3(ctx, JS_UNDEFINED, new_len, pmax_len, JS_CLASS_ARRAY_BUFFER, bs, realloc_func, opaque, false); if (JS_IsException(ret)) return ret; abuf->data = NULL; abuf->byte_length = 0; abuf->detached = true; abuf->realloc_func = NULL; abuf->opaque = NULL; js_array_buffer_update_typed_arrays(abuf); } goto fini; }\n"
     "    if (new_len != old_len) {\n"
     '        if (!realloc_func) return JS_ThrowTypeError(ctx, "array buffer is not resizable"); if (new_len > INT32_MAX) return JS_ThrowRangeError(ctx, "invalid array buffer length");\n'
-    "        ret = js_array_buffer_constructor3(ctx, JS_UNDEFINED, new_len, pmax_len, JS_CLASS_ARRAY_BUFFER, bs, realloc_func, opaque, false);\n"
+    "        ret = js_array_buffer_constructor3(ctx, JS_UNDEFINED, new_len, pmax_len, JS_CLASS_ARRAY_BUFFER, (uint8_t *)1, realloc_func, NULL, false);\n"
     "        if (JS_IsException(ret))\n"
     "            return ret;\n"
-    "        new_bs = realloc_func(ctx->rt, opaque, bs, new_len);\n"
+    "        abuf->in_realloc = 1; new_bs = realloc_func(ctx->rt, opaque, bs, new_len); abuf->in_realloc = 0;\n"
     "        if (!new_bs) {\n"
     "            JSArrayBuffer *dest = JS_GetOpaque(ret, JS_CLASS_ARRAY_BUFFER);\n"
     "            dest->data = NULL; dest->byte_length = 0; dest->detached = true; dest->realloc_func = NULL; dest->opaque = NULL;\n"
@@ -630,7 +630,7 @@ abuf_transfer_new = (
     "        if (new_len > old_len)\n"
     "            memset(bs + old_len, 0, new_len - old_len);\n"
     "        { JSArrayBuffer *dest = JS_GetOpaque(ret, JS_CLASS_ARRAY_BUFFER);\n"
-    "          dest->data = bs; }\n"
+    "          dest->data = bs; dest->opaque = opaque; }\n"
     "    } else {\n"
     "        ret = js_array_buffer_constructor3(ctx, JS_UNDEFINED, new_len, pmax_len,\n"
     "                                           JS_CLASS_ARRAY_BUFFER, bs,\n"
@@ -644,6 +644,111 @@ assert abuf_transfer_old.count("\n") == abuf_transfer_new.count("\n")
 if patched.count(abuf_transfer_old) != 1:
     raise ValueError("array buffer transfer anchor changed")
 patched = patched.replace(abuf_transfer_old, abuf_transfer_new, 1)
+
+# Non-reentrant external ArrayBuffer callback lock & pre-callback TypedArray view invalidation
+# (applies across all backends including PORTABLE and WASM32_TURBO).
+for _ab_old, _ab_new, _ab_label in (
+    (
+        "    uint8_t shared; /* if shared, the array buffer cannot be detached */",
+        "    uint8_t shared; uint8_t in_realloc; /* non-reentrant callback lock */",
+        "JSArrayBuffer in_realloc field",
+    ),
+    (
+        "    abuf->shared = (class_id == JS_CLASS_SHARED_ARRAY_BUFFER);",
+        "    abuf->shared = (class_id == JS_CLASS_SHARED_ARRAY_BUFFER); abuf->in_realloc = 0;",
+        "JSArrayBuffer in_realloc init",
+    ),
+    (
+        "        if (abuf->shared && rt->sab_funcs.sab_free) {\n"
+        "            rt->sab_funcs.sab_free(rt->sab_funcs.sab_opaque, abuf->data);\n"
+        "        } else {\n"
+        "            if (abuf->realloc_func)\n"
+        "                abuf->realloc_func(rt, abuf->opaque, abuf->data, 0);\n"
+        "        }",
+        "        { uint8_t _sh = abuf->shared, *_dt = abuf->data; JSReallocArrayBufferDataFunc *_rf = abuf->realloc_func; void *_op = abuf->opaque;\n"
+        "          p->u.array_buffer = NULL; abuf->data = NULL; abuf->byte_length = 0; abuf->detached = true; abuf->realloc_func = NULL; abuf->opaque = NULL;\n"
+        "          if (_sh && rt->sab_funcs.sab_free) rt->sab_funcs.sab_free(rt->sab_funcs.sab_opaque, _dt);\n"
+        "          else if (_rf) { abuf->in_realloc = 1; _rf(rt, _op, _dt, 0); abuf->in_realloc = 0; }\n"
+        "          (void)0;\n"
+        "        }",
+        "js_array_buffer_finalizer non-reentrant free",
+    ),
+    (
+        "    if (!abuf || abuf->detached)\n"
+        "        return;\n"
+        "    if (abuf->realloc_func) {\n"
+        "        abuf->realloc_func(ctx->rt, abuf->opaque, abuf->data, 0);\n"
+        "        /* The backing data has been released. Do not release it again when\n"
+        "           the detached ArrayBuffer object is later finalized. */\n"
+        "        abuf->realloc_func = NULL;\n"
+        "        abuf->opaque = NULL;\n"
+        "    }\n"
+        "    abuf->data = NULL;\n"
+        "    abuf->byte_length = 0;\n"
+        "    abuf->detached = true;\n\n"
+        "    list_for_each(el, &abuf->array_list) {\n"
+        "        JSTypedArray *ta;\n"
+        "        JSObject *p;\n\n"
+        "        ta = list_entry(el, JSTypedArray, link);\n"
+        "        p = ta->obj;\n"
+        "        /* Note: the typed array length and offset fields are not modified */\n"
+        "        if (p->class_id != JS_CLASS_DATAVIEW) {\n"
+        "            p->u.array.count = 0;\n"
+        "            p->u.array.u.ptr = NULL;\n"
+        "        }\n"
+        "    }",
+        "    if (!abuf || abuf->detached || abuf->in_realloc)\n"
+        "        return;\n"
+        "    { JSReallocArrayBufferDataFunc *_rf = abuf->realloc_func;\n"
+        "      void *_op = abuf->opaque;\n"
+        "      uint8_t *_dt = abuf->data;\n"
+        "      abuf->realloc_func = NULL;\n"
+        "      abuf->opaque = NULL;\n"
+        "      abuf->data = NULL;\n"
+        "      abuf->byte_length = 0;\n"
+        "      abuf->detached = true;\n"
+        "      list_for_each(el, &abuf->array_list) {\n"
+        "          JSTypedArray *ta = list_entry(el, JSTypedArray, link);\n"
+        "          JSObject *p = ta->obj;\n"
+        "          if (p->class_id != JS_CLASS_DATAVIEW) {\n"
+        "              p->u.array.count = 0;\n"
+        "              p->u.array.u.ptr = NULL;\n"
+        "          }\n"
+        "      }\n"
+        "      if (_rf) {\n"
+        "          JSValue _keep = JS_DupValue(ctx, obj);\n"
+        "          abuf->in_realloc = 1;\n"
+        "          _rf(ctx->rt, _op, _dt, 0);\n"
+        "          abuf->in_realloc = 0;\n"
+        "          JS_FreeValue(ctx, _keep);\n"
+        "      } }",
+        "JS_DetachArrayBuffer non-reentrant pre-invalidation",
+    ),
+    (
+        "        data = abuf->realloc_func(ctx->rt, abuf->opaque, abuf->data,\n"
+        "                                  max_int(len, 1));\n"
+        "        if (!data)\n"
+        "            return JS_ThrowOutOfMemory(ctx);",
+        '        if (unlikely(abuf->in_realloc)) return JS_ThrowTypeError(ctx, "ArrayBuffer resize is not reentrant");\n'
+        "        abuf->in_realloc = 1; data = abuf->realloc_func(ctx->rt, abuf->opaque, abuf->data, max_int(len, 1)); abuf->in_realloc = 0;\n"
+        "        if (!data)\n"
+        "            return JS_ThrowOutOfMemory(ctx);",
+        "js_array_buffer_resize non-reentrant lock",
+    ),
+    (
+        "    if (abuf->detached)\n"
+        "        return JS_ThrowTypeErrorDetachedArrayBuffer(ctx);\n"
+        "    pmax_len = NULL;",
+        "    if (abuf->detached) return JS_ThrowTypeErrorDetachedArrayBuffer(ctx);\n"
+        '    if (unlikely(abuf->in_realloc)) return JS_ThrowTypeError(ctx, "ArrayBuffer transfer is not reentrant");\n'
+        "    pmax_len = NULL;",
+        "js_array_buffer_transfer non-reentrant lock",
+    ),
+):
+    assert _ab_old.count("\n") == _ab_new.count("\n"), _ab_label
+    if patched.count(_ab_old) != 1:
+        raise ValueError(f"{_ab_label} anchor changed (count={patched.count(_ab_old)})")
+    patched = patched.replace(_ab_old, _ab_new, 1)
 fixes.append(
     dict(
         mechanism="Atomically OOM-safe and external/aliased-safe ArrayBuffer.prototype.transfer",

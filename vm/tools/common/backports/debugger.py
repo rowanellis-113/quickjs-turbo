@@ -756,40 +756,42 @@ def core_overlay(patched: str, raw: str, root: Path, build_root: Path) -> str:
     )
     patched = _replace_exact_lines(
         patched,
-        "        if (abuf->shared && rt->sab_funcs.sab_free) {\n"
-        "            rt->sab_funcs.sab_free(rt->sab_funcs.sab_opaque, abuf->data);\n"
-        "        } else {\n"
-        "            if (abuf->realloc_func)\n"
-        "                abuf->realloc_func(rt, abuf->opaque, abuf->data, 0);\n"
+        "        { uint8_t _sh = abuf->shared, *_dt = abuf->data; JSReallocArrayBufferDataFunc *_rf = abuf->realloc_func; void *_op = abuf->opaque;\n"
+        "          p->u.array_buffer = NULL; abuf->data = NULL; abuf->byte_length = 0; abuf->detached = true; abuf->realloc_func = NULL; abuf->opaque = NULL;\n"
+        "          if (_sh && rt->sab_funcs.sab_free) rt->sab_funcs.sab_free(rt->sab_funcs.sab_opaque, _dt);\n"
+        "          else if (_rf) { abuf->in_realloc = 1; _rf(rt, _op, _dt, 0); abuf->in_realloc = 0; }\n"
+        "          (void)0;\n"
         "        }",
         "        if (abuf->data) qjs_debug_on_array_buffer_free(rt, p, abuf);\n"
-        "        if (abuf->shared && rt->sab_funcs.sab_free) { rt->sab_funcs.sab_free(rt->sab_funcs.sab_opaque, abuf->data);\n"
-        "        } else {\n"
-        "            if (abuf->realloc_func)\n"
-        "                abuf->realloc_func(rt, abuf->opaque, abuf->data, 0);\n"
+        "        { uint8_t _sh = abuf->shared, *_dt = abuf->data; JSReallocArrayBufferDataFunc *_rf = abuf->realloc_func; void *_op = abuf->opaque;\n"
+        "          p->u.array_buffer = NULL; abuf->data = NULL; abuf->byte_length = 0; abuf->detached = true; abuf->realloc_func = NULL; abuf->opaque = NULL;\n"
+        "          if (_sh && rt->sab_funcs.sab_free) rt->sab_funcs.sab_free(rt->sab_funcs.sab_opaque, _dt);\n"
+        "          else if (_rf) { abuf->in_realloc = 1; _rf(rt, _op, _dt, 0); abuf->in_realloc = 0; }\n"
         "        }",
         "js_array_buffer_finalizer backing store invalidation",
     )
     patched = _replace_exact_lines(
         patched,
-        "    if (!abuf || abuf->detached)\n        return;\n    if (abuf->realloc_func) {",
-        "    if (!abuf || abuf->detached) return;\n"
+        "    if (!abuf || abuf->detached || abuf->in_realloc)\n"
+        "        return;\n"
+        "    { JSReallocArrayBufferDataFunc *_rf = abuf->realloc_func;",
+        "    if (!abuf || abuf->detached || abuf->in_realloc) return;\n"
         "    if (abuf->data) qjs_debug_on_array_buffer_free(ctx->rt, JS_VALUE_GET_OBJ(obj), abuf);\n"
-        "    if (abuf->realloc_func) {",
+        "    { JSReallocArrayBufferDataFunc *_rf = abuf->realloc_func;",
         "JS_DetachArrayBuffer backing store invalidation",
     )
     patched = _replace_exact_lines(
         patched,
-        "        data = abuf->realloc_func(ctx->rt, abuf->opaque, abuf->data,\n"
-        "                                  max_int(len, 1));\n"
+        '        if (unlikely(abuf->in_realloc)) return JS_ThrowTypeError(ctx, "ArrayBuffer resize is not reentrant");\n'
+        "        abuf->in_realloc = 1; data = abuf->realloc_func(ctx->rt, abuf->opaque, abuf->data, max_int(len, 1)); abuf->in_realloc = 0;\n"
         "        if (!data)\n"
         "            return JS_ThrowOutOfMemory(ctx);\n"
         "        if (len > abuf->byte_length)\n"
         "            memset(&data[abuf->byte_length], 0, len - abuf->byte_length);\n"
         "        abuf->byte_length = len;\n"
         "        abuf->data = data;",
-        "        { uint8_t *dbg_old_ = abuf->data;\n"
-        "        data = abuf->realloc_func(ctx->rt, abuf->opaque, abuf->data, max_int(len, 1));\n"
+        '        { if (unlikely(abuf->in_realloc)) return JS_ThrowTypeError(ctx, "ArrayBuffer resize is not reentrant"); uint8_t *dbg_old_ = abuf->data;\n'
+        "        abuf->in_realloc = 1; data = abuf->realloc_func(ctx->rt, abuf->opaque, abuf->data, max_int(len, 1)); abuf->in_realloc = 0;\n"
         "        if (!data) return JS_ThrowOutOfMemory(ctx);\n"
         "        if (dbg_old_ && data != dbg_old_) qjs_debug_on_heap_entity_free(ctx->rt, dbg_old_);\n"
         "        if (len > abuf->byte_length)\n"

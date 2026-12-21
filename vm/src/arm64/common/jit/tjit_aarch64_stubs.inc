@@ -7932,7 +7932,22 @@ static uint8_t *tjit_a64_build_str_key_get_stub_common(TJitRuntime *jrt, int is_
             a64_b_cond_lbl(c, A64_CC_NE, sym_ic_miss);
             a64_ldr64(c, A64_X10, A64_X8, (int64_t)offsetof(JSObject, shape));
             a64_cbz_lbl(c, 1, A64_X10, miss_lbl);
-            a64_lsr_ri(c, 1, A64_X11, A64_X10, 5);
+            int32_t sym_ic_have_ksh = tb_new_label(c);
+            const int64_t sym_oproto_off_a64 = (int64_t)(offsetof(JSContext, class_proto) +
+                                                         (size_t)JS_CLASS_OBJECT * sizeof(JSValue));
+            a64_mov_rr(c, 1, A64_X3, A64_X10);
+            a64_ldr32(c, A64_X4, A64_X10, (int64_t)offsetof(JSShape, prop_count));
+            a64_cbnz_lbl(c, 0, A64_X4, sym_ic_have_ksh);
+            a64_ldp_jsval(c, A64_X4, A64_X5, A64_TJIT_CTX, sym_oproto_off_a64);
+            a64_cmn_ri(c, 0, A64_X5, 1); /* JS_TAG_OBJECT == -1 */
+            a64_b_cond_lbl(c, A64_CC_NE, sym_ic_have_ksh);
+            a64_ldr64(c, A64_X5, A64_X10, (int64_t)offsetof(JSShape, proto));
+            a64_cmp_rr(c, 1, A64_X5, A64_X4);
+            a64_b_cond_lbl(c, A64_CC_NE, sym_ic_have_ksh);
+            a64_add_ri(c, 1, A64_X3, A64_X4, 1);
+            tb_bind_label(c, sym_ic_have_ksh);
+
+            a64_lsr_ri(c, 1, A64_X11, A64_X3, 5);
             a64_lsr_ri(c, 1, A64_X12, A64_X9, 4);
             a64_eor_rr(c, 0, A64_X11, A64_X11, A64_X12);
             a64_mov_ri32(c, A64_X12, (int32_t)(TJIT_ISTR_CACHE_SIZE - 1u));
@@ -7940,7 +7955,7 @@ static uint8_t *tjit_a64_build_str_key_get_stub_common(TJitRuntime *jrt, int is_
             a64_mov_ri64(c, A64_X13, (uint64_t)(uintptr_t)icache);
             a64_addsub_sreg(c, 1, 0, 0, A64_X13, A64_X13, A64_X11, 0, 5);
             a64_ldr64(c, A64_X11, A64_X13, (int64_t)offsetof(TJitIStrPropEntry, shape));
-            a64_cmp_rr(c, 1, A64_X11, A64_X10);
+            a64_cmp_rr(c, 1, A64_X11, A64_X3);
             a64_b_cond_lbl(c, A64_CC_NE, sym_ic_miss);
             a64_ldr64(c, A64_X11, A64_X13, (int64_t)offsetof(TJitIStrPropEntry, str));
             a64_cmp_rr(c, 1, A64_X11, A64_X9);
