@@ -2228,6 +2228,9 @@ static int a64_prove_no_ref_locals(const JSFunctionBytecode *b, uint64_t aliased
         int sz = tc_opcode_size(op);
         switch (op) {
         case OP_nop:
+#ifdef QJS_DEBUGGER
+            ok = 0;
+#endif
             break;
         case OP_push_minus1:
         case OP_push_0:

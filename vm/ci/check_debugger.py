@@ -157,7 +157,7 @@ def main():
         subprocess.run(
             [*ctest, "--no-tests=error", "--output-on-failure", "--timeout", "180"], check=True
         )
-    if backend in ("LINUX_X86_64", "LINUX_AARCH64", "MACOS_X86_64", "MACOS_ARM64"):
+    if backend in ("LINUX_X86_64", "LINUX_AARCH64", "MACOS_X86_64", "MACOS_ARM64", "WIN_X86_64"):
         tjit_build = base / "on-tjit"
         subprocess.run(
             [

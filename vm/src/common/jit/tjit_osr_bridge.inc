@@ -4,8 +4,8 @@ static void tjit_sanitize_suspended_coro_stack(JSRuntime *rt, JSFunctionBytecode
 static int tjit_finish_exec_state(JSContext *ctx, JSRuntime *rt, TJitRuntime *jrt,
                                   JSFunctionBytecode *b, JSStackFrame *sf, TJitCode *jc,
                                   TJitState *st, JSValue *exec_sbuf, JSValue *stack_buf,
-                                  JSValue *local_sbuf, int use_local_sbuf, JSValue **psp,
-                                  uint8_t **ppc, JSValue *pret)
+                                  JSValue *local_sbuf, int use_local_sbuf, uint8_t ro_args,
+                                  JSValue **psp, uint8_t **ppc, JSValue *pret)
 {
     if (unlikely(st->exit_kind != TJIT_EXIT_RETURN)) {
         for (JSValue *p = exec_sbuf; p < st->sp; p++) {
@@ -82,6 +82,12 @@ static int tjit_finish_exec_state(JSContext *ctx, JSRuntime *rt, TJitRuntime *jr
             rs.new_target = st->new_target;
             rs.argc = st->argc;
             rs.argv = st->argv;
+            rs.is_readonly_args =
+                (ro_args || (b->arg_count > 0 && st->arg_buf == (JSValue *)st->argv &&
+                             b->tjit_code &&
+                             (((TJitCode *)b->tjit_code)->flags & TJIT_FLAG_NO_PUT_ARG)))
+                    ? 1u
+                    : 0u;
             JSValue dbg_ret =
                 JS_CallInternalDebug(ctx, JS_MKPTR(JS_TAG_INT, &rs), st->this_obj, st->new_target,
                                      st->argc, st->argv, QJS_DEBUG_CALL_FLAG_RESUME);
@@ -210,9 +216,12 @@ tjit_try_exec(JSContext *ctx, JSContext *caller_ctx, JSFunctionBytecode *b, JSSt
     st.stack_buf = exec_sbuf;
 
     void *prev_bo_st = jrt->top_bailout_st;
+    uint8_t prev_bo_ro = jrt->top_bailout_ro_args;
     jrt->top_bailout_st = &st;
+    jrt->top_bailout_ro_args = 0u;
     tjit_invoke_entry_caller(jrt, jc->entry, &st, caller_ctx);
     jrt->top_bailout_st = prev_bo_st;
+    jrt->top_bailout_ro_args = prev_bo_ro;
 
     if (st.exit_kind == TJIT_EXIT_YIELD) {
         if (unlikely(jc->bailout_streak))
@@ -223,7 +232,7 @@ tjit_try_exec(JSContext *ctx, JSContext *caller_ctx, JSFunctionBytecode *b, JSSt
         return 3;
     }
     return tjit_finish_exec_state(ctx, rt, jrt, b, sf, jc, &st, exec_sbuf, stack_buf, local_sbuf,
-                                  use_local_sbuf, psp, ppc, pret);
+                                  use_local_sbuf, 0u, psp, ppc, pret);
 }
 
 /* ---- Tier-2 Pillar A & B: Zero-Copy Direct Call Bridge & Zero-Copy Loop-Backedge OSR ---- */
@@ -334,12 +343,16 @@ tjit_try_osr(JSContext *ctx, JSFunctionBytecode *b, JSStackFrame *sf, JSValue *v
     st.stack_buf = exec_sbuf;
 
     void *prev_bo_st = jrt->top_bailout_st;
+    uint8_t prev_bo_ro = jrt->top_bailout_ro_args;
+    uint8_t osr_ro_args = (b->arg_count > 0 && arg_buf == (JSValue *)argv) ? 1u : 0u;
     jrt->top_bailout_st = &st;
+    jrt->top_bailout_ro_args = osr_ro_args;
     tjit_invoke_entry_caller(jrt, jc->entry + jc->osr_entry_off, &st, ctx);
     jrt->top_bailout_st = prev_bo_st;
+    jrt->top_bailout_ro_args = prev_bo_ro;
 
     return tjit_finish_exec_state(ctx, rt, jrt, b, sf, jc, &st, exec_sbuf, stack_buf, local_sbuf,
-                                  use_local_sbuf, psp, ppc, pret);
+                                  use_local_sbuf, osr_ro_args, psp, ppc, pret);
 }
 
 static __maybe_unused __attribute__((hot)) int
@@ -962,9 +975,12 @@ static inline __attribute__((hot)) JSValue tjit_try_resume_coro(JSContext *calle
     st.stack_buf = stack_buf;
 
     void *prev_coro_bo_st = jrt->top_bailout_st;
+    uint8_t prev_coro_bo_ro = jrt->top_bailout_ro_args;
     jrt->top_bailout_st = &st;
+    jrt->top_bailout_ro_args = 0u;
     tjit_invoke_entry_caller(jrt, jc->entry, &st, caller_ctx);
     jrt->top_bailout_st = prev_coro_bo_st;
+    jrt->top_bailout_ro_args = prev_coro_bo_ro;
 
     if (likely(st.exit_kind == TJIT_EXIT_YIELD)) {
         if (unlikely(jc->bailout_streak))

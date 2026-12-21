@@ -1895,10 +1895,26 @@ static int tc_dfg_run_fixed_point(JSContext *ctx, TJitRuntime *jrt, const TJitCo
                     stk_has_cint[cur_sp] = stk_has_cint[cur_sp - 1];
                     break;
                 case OP_drop:
-                case OP_nop:
                 case OP_goto8:
                 case OP_goto16:
                 case OP_goto:
+                    break;
+                case OP_nop:
+#ifdef QJS_DEBUGGER
+                    for (int k = 0; k < 12; k++)
+                        cur_kt[k] = TJIT_DFG_BOT;
+                    memset(cur_sh, 0, sizeof(cur_sh));
+                    cur_th_obj = 0u;
+                    cur_ub = 0u;
+                    cur_lb = 0u;
+                    cur_xm = 0u;
+                    pred_sid = -1;
+                    for (int k = 0; k < cur_sp; k++) {
+                        stk_sh[k] = 0u;
+                        stk_src[k] = -1;
+                        stk_has_cint[k] = 0u;
+                    }
+#endif
                     break;
                 case OP_if_false8:
                 case OP_if_false:

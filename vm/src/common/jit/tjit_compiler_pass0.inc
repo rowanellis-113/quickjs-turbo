@@ -626,7 +626,11 @@ static void tc_pass0_analyze_and_plan_blocks(TJitCompileCtx *cu)
             cu->has_op_rest = 1;
         if ((aop >= OP_put_arg0 && aop <= OP_put_arg3) || aop == OP_put_arg ||
             (aop >= OP_set_arg0 && aop <= OP_set_arg3) || aop == OP_set_arg ||
-            aop == OP_make_arg_ref) {
+            aop == OP_make_arg_ref
+#ifdef QJS_DEBUGGER
+            || aop == OP_nop
+#endif
+        ) {
             cu->has_arg_mut = 1;
         }
         ap0 += (uint32_t)asz;
@@ -868,7 +872,11 @@ static void tc_pass0_analyze_and_plan_blocks(TJitCompileCtx *cu)
                             break;
                         if ((aop >= OP_put_arg0 && aop <= OP_put_arg3) || aop == OP_put_arg ||
                             (aop >= OP_set_arg0 && aop <= OP_set_arg3) || aop == OP_set_arg ||
-                            aop == OP_make_arg_ref) {
+                            aop == OP_make_arg_ref
+#ifdef QJS_DEBUGGER
+                            || aop == OP_nop
+#endif
+                        ) {
                             rem_mut = 1;
                             break;
                         }

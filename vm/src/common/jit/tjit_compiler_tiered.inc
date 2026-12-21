@@ -654,6 +654,9 @@ static int tc_prove_no_ref_locals(const TJitCompileCtx *cu)
         case OP_for_of_start:
         case OP_for_await_of_start:
         case OP_catch:
+#ifdef QJS_DEBUGGER
+        case OP_nop:
+#endif
             all_prim_locs = 0;
             break;
         case OP_get_loc0:

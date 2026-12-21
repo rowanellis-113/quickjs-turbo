@@ -77,10 +77,11 @@ static inline int tjit_popcnt64(unsigned long long x)
 {
     return tjit_popcnt32((unsigned int)x) + tjit_popcnt32((unsigned int)(x >> 32));
 }
+void *_AddressOfReturnAddress(void);
+#pragma intrinsic(_AddressOfReturnAddress)
 static inline uintptr_t tjit_cur_frame_addr(void)
 {
-    volatile uintptr_t local = 0;
-    return (uintptr_t)&local;
+    return (uintptr_t)_AddressOfReturnAddress();
 }
 #ifndef __builtin_expect
 #define __builtin_expect(cond, val) (cond)
@@ -700,6 +701,7 @@ typedef struct TJitRuntime {
     uint64_t rjit_owner_tls_id;
     uint8_t rjit_migrated;
     uint8_t *abi_enter_tramp;
+    uint8_t top_bailout_ro_args;
 } TJitRuntime;
 #define TJIT_SHAPE_POOL_MAX 512u
 

@@ -745,6 +745,355 @@ static int test_d6_fast_mode_debugger_nop(void)
     return 0;
 }
 
+/* ---- D7: Audit Gate A-1 / A-2 / A-3 regressions for fast-mode OP_nop & OSR resume ---- */
+typedef struct D7State {
+    int mode;
+    int pause_hits;
+    int mutate_rc;
+    int is_ro_args;
+} D7State;
+
+static int d7_set_var_in_scopes(JSContext *ctx, const char *name, JSValue val)
+{
+    int rc = -999;
+    QJSDebugScopeInfo scopes[8];
+    uint32_t nscopes = 0;
+    if (QJS_DebugGetFrameScopes(ctx, 0, scopes, 8, &nscopes) == 0) {
+        for (uint32_t i = 0; i < nscopes; i++) {
+            if (rc != 0 && (scopes[i].type == QJS_DEBUG_SCOPE_BLOCK ||
+                            scopes[i].type == QJS_DEBUG_SCOPE_LOCAL)) {
+                rc = QJS_DebugSetFrameVar(ctx, 0, scopes[i].scope_number, name, val);
+            }
+            JS_FreeValue(ctx, scopes[i].object);
+        }
+    }
+    JS_FreeValue(ctx, val);
+    return rc;
+}
+
+static QJSDebugResumeAction d7_on_pause(JSContext *ctx, const QJSDebugPauseInfo *info, void *opaque)
+{
+    D7State *st = (D7State *)opaque;
+    JSRuntime *rt = JS_GetRuntime(ctx);
+    st->pause_hits++;
+
+    QJSDebugFrameInfo finfo;
+    memset(&finfo, 0, sizeof(finfo));
+    if (QJS_DebugGetFrameInfo(rt, 0, &finfo) == 0)
+        st->is_ro_args = finfo.is_readonly_args;
+
+    if (info->reason == QJS_DEBUG_PAUSE_DEBUGGER_STMT) {
+        if (st->mode == 1) {
+            st->mutate_rc = d7_set_var_in_scopes(ctx, "x", JS_NewString(ctx, "hello"));
+        } else if (st->mode == 2) {
+            st->mutate_rc = d7_set_var_in_scopes(ctx, "o", JS_NewInt32(ctx, 42));
+        } else if (st->mode == 3) {
+            char buf[64];
+            snprintf(buf, sizeof(buf), "a2_leak_probe_str_%d_xxxxxxxx", st->pause_hits);
+            st->mutate_rc = d7_set_var_in_scopes(ctx, "x", JS_NewString(ctx, buf));
+        } else if (st->mode == 4) {
+            JSValue obj = JS_NewObject(ctx);
+            JS_SetPropertyStr(ctx, obj, "k", JS_NewInt32(ctx, st->pause_hits));
+            st->mutate_rc = d7_set_var_in_scopes(ctx, "x", obj);
+        } else if (st->mode == 5) {
+            JSValue repl = JS_NewObject(ctx);
+            JS_SetPropertyStr(ctx, repl, "hit", JS_NewBool(ctx, 0));
+            JS_SetPropertyStr(ctx, repl, "tag", JS_NewInt32(ctx, 999));
+            st->mutate_rc = d7_set_var_in_scopes(ctx, "a", repl);
+        }
+    } else if (st->mode == 6) {
+        JSValue repl = JS_NewObject(ctx);
+        JS_SetPropertyStr(ctx, repl, "v", JS_NewInt32(ctx, 99));
+        st->mutate_rc = d7_set_var_in_scopes(ctx, "a", repl);
+    }
+    return QJS_DEBUG_RESUME_CONTINUE;
+}
+
+typedef struct D7OsrArmCtx {
+    JSContext *ctx;
+    D7State *st;
+    QJSDebugCallbacks *cbs;
+    QJSDebugSignal *sig;
+    int attached;
+} D7OsrArmCtx;
+
+static D7OsrArmCtx *g_d7_osr_arm = NULL;
+
+static JSValue d7_arm_osr_pause_cfunc(JSContext *ctx, JSValueConst this_val, int argc,
+                                      JSValueConst *argv)
+{
+    (void)this_val;
+    (void)argc;
+    (void)argv;
+    D7OsrArmCtx *ic = g_d7_osr_arm;
+    if (ic && !ic->attached) {
+        JSRuntime *rt = JS_GetRuntime(ctx);
+        if (QJS_DebugAttach(rt, ic->ctx, ic->cbs, ic->st) == 0) {
+            ic->attached = 1;
+            QJS_DebugSetDebugInterpEnabled(rt, 0);
+            ic->sig = QJS_DebugAcquireSignal(rt);
+            if (ic->sig)
+                QJS_DebugSignalPause(ic->sig);
+        }
+    }
+    return JS_UNDEFINED;
+}
+
+static int test_d7_fast_nop_audit_gates(void)
+{
+    /* Gate A-1: Tier-2 DFG/LBBV across OP_nop must invalidate known tags & KnownShape */
+    {
+        JSRuntime *rt = JS_NewRuntime();
+        JSContext *ctx = JS_NewContext(rt);
+        QJSDebugScriptRegistry *reg = QJS_DebugRetainScripts(rt);
+        CHECK(reg != NULL, "d7 retain scripts a1");
+        const char *src = "function a1IntToStr(flag) {\n"
+                          "  var x = 10;\n"
+                          "  if (flag) debugger;\n"
+                          "  return x + 1;\n"
+                          "}\n"
+                          "function a1ObjToInt(flag) {\n"
+                          "  var o = { a: 7 };\n"
+                          "  if (flag) debugger;\n"
+                          "  return o.a;\n"
+                          "}\n";
+        JSValue rv = JS_Eval(ctx, src, strlen(src), "d7_a1.js", JS_EVAL_TYPE_GLOBAL);
+        CHECK(!JS_IsException(rv), "d7 compile a1");
+        JS_FreeValue(ctx, rv);
+        QJS_DebugReleaseScripts(reg);
+        for (int i = 0; i < 400; i++) {
+            JSValue w1 = JS_Eval(ctx, "a1IntToStr(false)", 17, "<d7_w1>", JS_EVAL_TYPE_GLOBAL);
+            CHECK(!JS_IsException(w1), "d7 warmup a1a");
+            JS_FreeValue(ctx, w1);
+            JSValue w2 = JS_Eval(ctx, "a1ObjToInt(false)", 17, "<d7_w2>", JS_EVAL_TYPE_GLOBAL);
+            CHECK(!JS_IsException(w2), "d7 warmup a1b");
+            JS_FreeValue(ctx, w2);
+        }
+
+        D7State st;
+        memset(&st, 0, sizeof(st));
+        st.mode = 1;
+        st.mutate_rc = -999;
+        QJSDebugCallbacks cbs;
+        memset(&cbs, 0, sizeof(cbs));
+        cbs.struct_size = sizeof(cbs);
+        cbs.on_pause = d7_on_pause;
+        CHECK(QJS_DebugAttach(rt, ctx, &cbs, &st) == 0, "d7 attach a1");
+        QJS_DebugSetDebugInterpEnabled(rt, 0);
+
+        JSValue r1 = JS_Eval(ctx, "a1IntToStr(true)", 16, "<d7_a1a>", JS_EVAL_TYPE_GLOBAL);
+        CHECK(!JS_IsException(r1), "d7 a1a no exc");
+        const char *s1 = JS_ToCString(ctx, r1);
+        CHECK(st.pause_hits == 1 && st.mutate_rc == 0 && s1 && strcmp(s1, "hello1") == 0,
+              "d7 Gate A-1a int32->JSString across OP_nop returns 'hello1'");
+        if (s1)
+            JS_FreeCString(ctx, s1);
+        JS_FreeValue(ctx, r1);
+
+        st.mode = 2;
+        st.mutate_rc = -999;
+        JSValue r2 = JS_Eval(ctx, "a1ObjToInt(true)", 16, "<d7_a1b>", JS_EVAL_TYPE_GLOBAL);
+        CHECK(!JS_IsException(r2) && JS_IsUndefined(r2) && st.pause_hits == 2 && st.mutate_rc == 0,
+              "d7 Gate A-1b KnownShape obj->int32 across OP_nop returns undefined safely");
+        JS_FreeValue(ctx, r2);
+
+        QJS_DebugDetach(rt);
+        JS_FreeContext(ctx);
+        JS_FreeRuntime(rt);
+    }
+
+    /* Gate A-2: NO_REF_LOCALS must not skip var_buf decref when function contains OP_nop */
+    {
+        JSRuntime *rt = JS_NewRuntime();
+        JSContext *ctx = JS_NewContext(rt);
+        QJSDebugScriptRegistry *reg = QJS_DebugRetainScripts(rt);
+        CHECK(reg != NULL, "d7 retain scripts a2");
+        const char *src = "function a2Local(n) {\n"
+                          "  var x = 1;\n"
+                          "  if (n < 0) debugger;\n"
+                          "  return 0;\n"
+                          "}\n";
+        JSValue rv = JS_Eval(ctx, src, strlen(src), "d7_a2.js", JS_EVAL_TYPE_GLOBAL);
+        CHECK(!JS_IsException(rv), "d7 compile a2");
+        JS_FreeValue(ctx, rv);
+        QJS_DebugReleaseScripts(reg);
+        for (int i = 0; i < 60; i++) {
+            JSValue w = JS_Eval(ctx, "a2Local(1)", 10, "<d7_w_a2>", JS_EVAL_TYPE_GLOBAL);
+            CHECK(!JS_IsException(w), "d7 warmup a2");
+            JS_FreeValue(ctx, w);
+        }
+
+        D7State st;
+        memset(&st, 0, sizeof(st));
+        st.mode = 3;
+        st.mutate_rc = -999;
+        QJSDebugCallbacks cbs;
+        memset(&cbs, 0, sizeof(cbs));
+        cbs.struct_size = sizeof(cbs);
+        cbs.on_pause = d7_on_pause;
+        CHECK(QJS_DebugAttach(rt, ctx, &cbs, &st) == 0, "d7 attach a2");
+        QJS_DebugSetDebugInterpEnabled(rt, 0);
+
+        /* Warm one pause call first, then measure exact malloc_count delta over 5 calls */
+        JSValue w0 = JS_Eval(ctx, "a2Local(-1)", 11, "<d7_a2_w0>", JS_EVAL_TYPE_GLOBAL);
+        CHECK(!JS_IsException(w0) && st.mutate_rc == 0, "d7 a2 warm pause");
+        JS_FreeValue(ctx, w0);
+        JS_RunGC(rt);
+        JSMemoryUsage mu_before, mu_after;
+        JS_ComputeMemoryUsage(rt, &mu_before);
+        for (int i = 0; i < 5; i++) {
+            st.mutate_rc = -999;
+            JSValue r = JS_Eval(ctx, "a2Local(-1)", 11, "<d7_a2_s>", JS_EVAL_TYPE_GLOBAL);
+            CHECK(!JS_IsException(r) && st.mutate_rc == 0, "d7 a2 str mutate ok");
+            JS_FreeValue(ctx, r);
+        }
+        JS_RunGC(rt);
+        JS_ComputeMemoryUsage(rt, &mu_after);
+        CHECK(mu_after.malloc_count <= mu_before.malloc_count,
+              "d7 Gate A-2 zero leaked JSString blocks across OP_nop");
+
+        st.mode = 4;
+        for (int i = 0; i < 3; i++) {
+            st.mutate_rc = -999;
+            JSValue r = JS_Eval(ctx, "a2Local(-1)", 11, "<d7_a2_o>", JS_EVAL_TYPE_GLOBAL);
+            CHECK(!JS_IsException(r) && st.mutate_rc == 0, "d7 a2 obj mutate ok");
+            JS_FreeValue(ctx, r);
+        }
+        QJS_DebugDetach(rt);
+        JS_FreeContext(ctx);
+        JS_FreeRuntime(rt);
+    }
+
+    /* Gate A-3a: Under-applied pad_buf & full-arity arg mutation across OP_nop (0 UAF, 0 leaks) */
+    {
+        JSRuntime *rt = JS_NewRuntime();
+        JSContext *ctx = JS_NewContext(rt);
+        QJSDebugScriptRegistry *reg = QJS_DebugRetainScripts(rt);
+        CHECK(reg != NULL, "d7 retain scripts a3a");
+        const char *src = "function calleeA3(a, b) {\n"
+                          "  if (a.hit) debugger;\n"
+                          "  return a.tag;\n"
+                          "}\n"
+                          "function callerA3Under(hit) {\n"
+                          "  var obj = { hit: hit, tag: 777 };\n"
+                          "  var r = calleeA3(obj);\n"
+                          "  return r * 1000 + obj.tag;\n"
+                          "}\n"
+                          "function callerA3Full(hit) {\n"
+                          "  var obj = { hit: hit, tag: 777 };\n"
+                          "  var r = calleeA3(obj, 1);\n"
+                          "  return r * 1000 + obj.tag;\n"
+                          "}\n";
+        JSValue rv = JS_Eval(ctx, src, strlen(src), "d7_a3a.js", JS_EVAL_TYPE_GLOBAL);
+        CHECK(!JS_IsException(rv), "d7 compile a3a");
+        JS_FreeValue(ctx, rv);
+        QJS_DebugReleaseScripts(reg);
+        for (int i = 0; i < 60; i++) {
+            JSValue w1 = JS_Eval(ctx, "callerA3Under(false)", 20, "<d7_w3u>", JS_EVAL_TYPE_GLOBAL);
+            CHECK(!JS_IsException(w1), "d7 warmup a3u");
+            JS_FreeValue(ctx, w1);
+            JSValue w2 = JS_Eval(ctx, "callerA3Full(false)", 19, "<d7_w3f>", JS_EVAL_TYPE_GLOBAL);
+            CHECK(!JS_IsException(w2), "d7 warmup a3f");
+            JS_FreeValue(ctx, w2);
+        }
+
+        D7State st;
+        memset(&st, 0, sizeof(st));
+        st.mode = 5;
+        st.mutate_rc = -999;
+        st.is_ro_args = -1;
+        QJSDebugCallbacks cbs;
+        memset(&cbs, 0, sizeof(cbs));
+        cbs.struct_size = sizeof(cbs);
+        cbs.on_pause = d7_on_pause;
+        CHECK(QJS_DebugAttach(rt, ctx, &cbs, &st) == 0, "d7 attach a3a");
+        QJS_DebugSetDebugInterpEnabled(rt, 0);
+
+        JSValue ru = JS_Eval(ctx, "callerA3Under(true)", 19, "<d7_a3u>", JS_EVAL_TYPE_GLOBAL);
+        int32_t vu = 0;
+        CHECK(!JS_IsException(ru) && JS_ToInt32(ctx, &vu, ru) == 0 && vu == 999777 &&
+                  st.mutate_rc == 0 && st.is_ro_args == 0,
+              "d7 Gate A-3a under-applied arg mutation keeps caller obj intact (999777)");
+        JS_FreeValue(ctx, ru);
+
+        st.mutate_rc = -999;
+        st.is_ro_args = -1;
+        JSValue rf = JS_Eval(ctx, "callerA3Full(true)", 18, "<d7_a3f>", JS_EVAL_TYPE_GLOBAL);
+        int32_t vf = 0;
+        CHECK(!JS_IsException(rf) && JS_ToInt32(ctx, &vf, rf) == 0 && vf == 999777 &&
+                  st.mutate_rc == 0 && st.is_ro_args == 0,
+              "d7 Gate A-3a full-arity arg mutation keeps caller obj intact (999777)");
+        JS_FreeValue(ctx, rf);
+
+        QJS_DebugDetach(rt);
+        JS_FreeContext(ctx);
+        JS_FreeRuntime(rt);
+    }
+
+    /* Gate A-3b: Mid-loop OSR bailout from C JS_Call must protect borrowed read-only argv */
+    {
+        JSRuntime *rt = JS_NewRuntime();
+        JSContext *ctx = JS_NewContext(rt);
+        JSValue g = JS_GetGlobalObject(ctx);
+        JS_SetPropertyStr(ctx, g, "__armOsrPause",
+                          JS_NewCFunction(ctx, d7_arm_osr_pause_cfunc, "__armOsrPause", 0));
+        JS_FreeValue(ctx, g);
+        const char *src = "(function osrRoArg(a) {\n"
+                          "  var s = 0;\n"
+                          "  for (var i = 0; i < 60000; i++) {\n"
+                          "    if (i === 15000) __armOsrPause();\n"
+                          "    s += a.v;\n"
+                          "  }\n"
+                          "  return s;\n"
+                          "})\n";
+        JSValue fn = JS_Eval(ctx, src, strlen(src), "d7_a3b.js", JS_EVAL_TYPE_GLOBAL);
+        CHECK(JS_IsFunction(ctx, fn), "d7 compile a3b");
+        JSValue arg = JS_NewObject(ctx);
+        JS_SetPropertyStr(ctx, arg, "v", JS_NewInt32(ctx, 3));
+
+        D7State st;
+        memset(&st, 0, sizeof(st));
+        st.mode = 6;
+        st.mutate_rc = -999;
+        st.is_ro_args = -1;
+        QJSDebugCallbacks cbs;
+        memset(&cbs, 0, sizeof(cbs));
+        cbs.struct_size = sizeof(cbs);
+        cbs.on_pause = d7_on_pause;
+        D7OsrArmCtx ic;
+        ic.ctx = ctx;
+        ic.st = &st;
+        ic.cbs = &cbs;
+        ic.sig = NULL;
+        ic.attached = 0;
+
+        g_d7_osr_arm = &ic;
+        JSValue res = JS_Call(ctx, fn, JS_UNDEFINED, 1, &arg);
+        g_d7_osr_arm = NULL;
+        int32_t vsum = 0;
+        CHECK(!JS_IsException(res) && JS_ToInt32(ctx, &vsum, res) == 0 && vsum == 180000,
+              "d7 Gate A-3b OSR resume returns 180000");
+        JS_FreeValue(ctx, res);
+        CHECK(ic.attached == 1 && st.pause_hits >= 1 && st.is_ro_args == 1 && st.mutate_rc != 0,
+              "d7 Gate A-3b OSR borrowed argv marked readonly and rejects SetFrameVar");
+        JSValue chk = JS_GetPropertyStr(ctx, arg, "v");
+        int32_t vchk = 0;
+        CHECK(!JS_IsException(chk) && JS_ToInt32(ctx, &vchk, chk) == 0 && vchk == 3,
+              "d7 Gate A-3b C caller arg object stays alive with v==3");
+        JS_FreeValue(ctx, chk);
+
+        if (ic.sig)
+            QJS_DebugReleaseSignal(ic.sig);
+        if (ic.attached)
+            QJS_DebugDetach(rt);
+        JS_FreeValue(ctx, arg);
+        JS_FreeValue(ctx, fn);
+        JS_FreeContext(ctx);
+        JS_FreeRuntime(rt);
+    }
+    return 0;
+}
+
 int main(void)
 {
     setenv("QJS_BASELINE_JIT", "1", 1);
@@ -759,6 +1108,8 @@ int main(void)
     if (test_d4_d5_cdp_inline_profiler_and_heap_snapshot() != 0)
         return 1;
     if (test_d6_fast_mode_debugger_nop() != 0)
+        return 1;
+    if (test_d7_fast_nop_audit_gates() != 0)
         return 1;
 
     printf("TJIT_DEBUG_CDP_PASS\n");

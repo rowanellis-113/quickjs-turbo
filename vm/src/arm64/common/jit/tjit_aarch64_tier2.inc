@@ -426,7 +426,11 @@ static int a64_t2_analyze(A64T2Ctx *cu)
         if (op == OP_define_class || op == OP_define_class_computed)
             cu->has_define_class = 1;
         if ((op >= OP_put_arg0 && op <= OP_put_arg3) || op == OP_put_arg ||
-            (op >= OP_set_arg0 && op <= OP_set_arg3) || op == OP_set_arg || op == OP_make_arg_ref)
+            (op >= OP_set_arg0 && op <= OP_set_arg3) || op == OP_set_arg || op == OP_make_arg_ref
+#ifdef QJS_DEBUGGER
+            || op == OP_nop
+#endif
+        )
             cu->has_arg_mut = 1;
         if (op == OP_rest)
             cu->has_op_rest = 1;
@@ -734,6 +738,14 @@ static int a64_t2_analyze(A64T2Ctx *cu)
                     }
                     break;
                 }
+#ifdef QJS_DEBUGGER
+                case OP_nop:
+                    for (int s = 0; s < 16; s++)
+                        cur_kt[s] = A64_KT_BOT;
+                    for (int k = 0; k < h && k < 16; k++)
+                        st[k] = A64_KT_BOT;
+                    break;
+#endif
                 default:
                     break;
                 }

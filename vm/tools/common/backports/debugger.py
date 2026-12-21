@@ -435,7 +435,7 @@ def _generate_debug_interp(patched: str, build_root: Path) -> Path:
         "        new_target = dbg_resume->new_target;\n"
         "        argc = dbg_resume->argc;\n"
         "        argv = dbg_resume->argv;\n"
-        "        qjs_debug_push_frame(rt, &dbg_frame, sf, b, stack_buf, &sp, &pc, this_obj, 0);\n"
+        "        qjs_debug_push_frame(rt, &dbg_frame, sf, b, stack_buf, &sp, &pc, this_obj, dbg_resume->is_readonly_args);\n"
         "        dbg_pushed = true;\n"
         "        goto restart;\n"
         "    }\n"

@@ -1021,7 +1021,11 @@ static int a64_pass0_scan(A64CompileCtx *cu)
         if (op == OP_gosub || op == OP_ret)
             cu->has_catch = 1;
         if ((op >= OP_put_arg0 && op <= OP_put_arg3) || op == OP_put_arg ||
-            (op >= OP_set_arg0 && op <= OP_set_arg3) || op == OP_set_arg || op == OP_make_arg_ref)
+            (op >= OP_set_arg0 && op <= OP_set_arg3) || op == OP_set_arg || op == OP_make_arg_ref
+#ifdef QJS_DEBUGGER
+            || op == OP_nop
+#endif
+        )
             cu->has_arg_mut = 1;
         if (op == OP_rest)
             cu->has_op_rest = 1;

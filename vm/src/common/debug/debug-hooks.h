@@ -91,6 +91,7 @@ typedef struct QJSDebugResumeState {
     JSValueConst new_target;
     int argc;
     JSValueConst *argv;
+    uint8_t is_readonly_args;
 } QJSDebugResumeState;
 
 /* Forward declaration of cloned debug interpreter loop (defined in quickjs-debug-interp.inc). */
