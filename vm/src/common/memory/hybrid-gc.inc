@@ -100,7 +100,8 @@ static void js_hybrid_on_free_runtime(JSRuntime *rt)
     }
 }
 
-static inline void js_hybrid_free_rt_fast(JSRuntime *rt, void *ptr)
+static QJS_HYBRID_INLINE bool js_hybrid_try_arena_free(JSRuntime *rt, void *ptr, bool check_size,
+                                                       size_t *out_free_size)
 {
     if (likely(ptr != NULL)) {
         JSMallocBlockHeader *b = container_of(ptr, JSMallocBlockHeader, user_data);
@@ -112,14 +113,12 @@ static inline void js_hybrid_free_rt_fast(JSRuntime *rt, void *ptr)
             JSArena *ar =
                 (JSArena *)((uint8_t *)b - (size_t)block_size * block_idx - sizeof(JSArena));
             JSMallocState *s = &rt->malloc_state;
-            if (likely(free_size <= s->malloc_size &&
+            if (likely((!check_size || free_size <= s->malloc_size) &&
                        (ar->n_used_blocks > 1 || (rt->fast_pool_ok && !s->malloc_limit &&
                                                   ar->free_link.next == ar->free_link.prev)))) {
 #ifdef QJS_DEBUGGER
                 qjs_debug_on_heap_entity_free(rt, ptr);
 #endif
-                s->malloc_count--;
-                s->malloc_size -= free_size;
                 QJS_ASAN_CHECK_NOT_POISONED(b->user_data);
                 b->u.free_next = ar->first_free_block;
                 ar->first_free_block = block_idx;
@@ -128,9 +127,21 @@ static inline void js_hybrid_free_rt_fast(JSRuntime *rt, void *ptr)
                 if (unlikely(ar->n_used_blocks == ar->n_blocks))
                     list_add(&ar->free_link, &rt->arena_state.free_arena_list[block_size_idx]);
                 ar->n_used_blocks--;
-                return;
+                *out_free_size = free_size;
+                return true;
             }
         }
+    }
+    return false;
+}
+
+static inline void js_hybrid_free_rt_fast(JSRuntime *rt, void *ptr)
+{
+    size_t free_size;
+    if (likely(js_hybrid_try_arena_free(rt, ptr, true, &free_size))) {
+        rt->malloc_state.malloc_count--;
+        rt->malloc_state.malloc_size -= free_size;
+        return;
     }
     js_free_rt(rt, ptr);
 }
@@ -212,34 +223,11 @@ static QJS_HYBRID_INLINE void js_hybrid_free_rt_batched(JSRuntime *rt, void *ptr
                                                         JSGCObjectHeader **stack,
                                                         size_t *freed_count, size_t *freed_size)
 {
-    if (likely(ptr != NULL)) {
-        JSMallocBlockHeader *b = container_of(ptr, JSMallocBlockHeader, user_data);
-        if (likely(b->u.block_idx != JS_ARENA_FREE_NIL)) {
-            unsigned int block_idx = b->u.block_idx;
-            unsigned int block_size_idx = b->block_size_idx;
-            unsigned int block_size = arena_block_sizes[block_size_idx];
-            size_t free_size = (size_t)block_size - sizeof(JSMallocBlockHeader) + MALLOC_OVERHEAD;
-            JSArena *ar =
-                (JSArena *)((uint8_t *)b - (size_t)block_size * block_idx - sizeof(JSArena));
-            if (likely(ar->n_used_blocks > 1 ||
-                       (rt->fast_pool_ok && !rt->malloc_state.malloc_limit &&
-                        ar->free_link.next == ar->free_link.prev))) {
-#ifdef QJS_DEBUGGER
-                qjs_debug_on_heap_entity_free(rt, ptr);
-#endif
-                QJS_ASAN_CHECK_NOT_POISONED(b->user_data);
-                b->u.free_next = ar->first_free_block;
-                ar->first_free_block = block_idx;
-                QJS_ASAN_POISON_REGION(b->user_data,
-                                       (size_t)block_size - sizeof(JSMallocBlockHeader));
-                if (unlikely(ar->n_used_blocks == ar->n_blocks))
-                    list_add(&ar->free_link, &rt->arena_state.free_arena_list[block_size_idx]);
-                ar->n_used_blocks--;
-                (*freed_count)++;
-                (*freed_size) += free_size;
-                return;
-            }
-        }
+    size_t free_size;
+    if (likely(js_hybrid_try_arena_free(rt, ptr, false, &free_size))) {
+        (*freed_count)++;
+        (*freed_size) += free_size;
+        return;
     }
     js_hybrid_flush_malloc(rt, freed_count, freed_size);
     rt->hybrid_free_stack = *stack;
@@ -960,34 +948,11 @@ static no_inline void js_hybrid_full_scan(JSRuntime *rt)
 static QJS_HYBRID_INLINE void
 js_hybrid_free_rt_batched_cycle(JSRuntime *rt, void *ptr, size_t *freed_count, size_t *freed_size)
 {
-    if (likely(ptr != NULL)) {
-        JSMallocBlockHeader *b = container_of(ptr, JSMallocBlockHeader, user_data);
-        if (likely(b->u.block_idx != JS_ARENA_FREE_NIL)) {
-            unsigned int block_idx = b->u.block_idx;
-            unsigned int block_size_idx = b->block_size_idx;
-            unsigned int block_size = arena_block_sizes[block_size_idx];
-            size_t free_size = (size_t)block_size - sizeof(JSMallocBlockHeader) + MALLOC_OVERHEAD;
-            JSArena *ar =
-                (JSArena *)((uint8_t *)b - (size_t)block_size * block_idx - sizeof(JSArena));
-            if (likely(ar->n_used_blocks > 1 ||
-                       (rt->fast_pool_ok && !rt->malloc_state.malloc_limit &&
-                        ar->free_link.next == ar->free_link.prev))) {
-#ifdef QJS_DEBUGGER
-                qjs_debug_on_heap_entity_free(rt, ptr);
-#endif
-                QJS_ASAN_CHECK_NOT_POISONED(b->user_data);
-                b->u.free_next = ar->first_free_block;
-                ar->first_free_block = block_idx;
-                QJS_ASAN_POISON_REGION(b->user_data,
-                                       (size_t)block_size - sizeof(JSMallocBlockHeader));
-                if (unlikely(ar->n_used_blocks == ar->n_blocks))
-                    list_add(&ar->free_link, &rt->arena_state.free_arena_list[block_size_idx]);
-                ar->n_used_blocks--;
-                (*freed_count)++;
-                (*freed_size) += free_size;
-                return;
-            }
-        }
+    size_t free_size;
+    if (likely(js_hybrid_try_arena_free(rt, ptr, false, &free_size))) {
+        (*freed_count)++;
+        (*freed_size) += free_size;
+        return;
     }
     js_hybrid_flush_malloc(rt, freed_count, freed_size);
     js_free_rt(rt, ptr);

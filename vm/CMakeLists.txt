@@ -1336,6 +1336,7 @@ if(QJS_BUILD_CLI)
                     "${CMAKE_CURRENT_SOURCE_DIR}" --build-root "${CMAKE_CURRENT_BINARY_DIR}"
                 DEPENDS "${QJS_UPSTREAM_DIR}/qjs.c"
                         "${CMAKE_CURRENT_SOURCE_DIR}/tools/common/backports/qjs_cli.py"
+                        "${CMAKE_CURRENT_SOURCE_DIR}/src/common/debug/inspect-spec.h"
                         "${CMAKE_CURRENT_SOURCE_DIR}/src/common/debug/qjs-cli-inspect.inc"
                 COMMENT "Generate CLI inspector overlay (generated/cli/qjs.c)"
                 VERBATIM)
@@ -1343,15 +1344,19 @@ if(QJS_BUILD_CLI)
         set(qjs_cli_source "${qjs_cli_gen}")
         set_source_files_properties(
             "${qjs_cli_gen}"
-            PROPERTIES OBJECT_DEPENDS
-                       "${CMAKE_CURRENT_SOURCE_DIR}/src/common/debug/qjs-cli-inspect.inc")
+            PROPERTIES
+                OBJECT_DEPENDS
+                "${CMAKE_CURRENT_SOURCE_DIR}/src/common/debug/inspect-spec.h;${CMAKE_CURRENT_SOURCE_DIR}/src/common/debug/qjs-cli-inspect.inc"
+        )
     elseif(QJS_USE_PREGEN_ASM AND QJS_ENABLE_INTERP_FRAME)
         if(QJS_PREGEN_HAS_CLI)
             set(qjs_cli_source "${qjs_cli_gen}")
             set_source_files_properties(
                 "${qjs_cli_gen}"
-                PROPERTIES OBJECT_DEPENDS
-                           "${CMAKE_CURRENT_SOURCE_DIR}/src/common/debug/qjs-cli-inspect.inc")
+                PROPERTIES
+                    OBJECT_DEPENDS
+                    "${CMAKE_CURRENT_SOURCE_DIR}/src/common/debug/inspect-spec.h;${CMAKE_CURRENT_SOURCE_DIR}/src/common/debug/qjs-cli-inspect.inc"
+            )
         endif()
     else()
         find_package(Python3 QUIET COMPONENTS Interpreter)
@@ -1364,14 +1369,17 @@ if(QJS_BUILD_CLI)
                     "${CMAKE_CURRENT_SOURCE_DIR}" --build-root "${CMAKE_CURRENT_BINARY_DIR}"
                 DEPENDS "${QJS_UPSTREAM_DIR}/qjs.c"
                         "${CMAKE_CURRENT_SOURCE_DIR}/tools/common/backports/qjs_cli.py"
+                        "${CMAKE_CURRENT_SOURCE_DIR}/src/common/debug/inspect-spec.h"
                         "${CMAKE_CURRENT_SOURCE_DIR}/src/common/debug/qjs-cli-inspect.inc"
                 COMMENT "Generate CLI inspector overlay (generated/cli/qjs.c)"
                 VERBATIM)
             set(qjs_cli_source "${qjs_cli_gen}")
             set_source_files_properties(
                 "${qjs_cli_gen}"
-                PROPERTIES OBJECT_DEPENDS
-                           "${CMAKE_CURRENT_SOURCE_DIR}/src/common/debug/qjs-cli-inspect.inc")
+                PROPERTIES
+                    OBJECT_DEPENDS
+                    "${CMAKE_CURRENT_SOURCE_DIR}/src/common/debug/inspect-spec.h;${CMAKE_CURRENT_SOURCE_DIR}/src/common/debug/qjs-cli-inspect.inc"
+            )
         endif()
     endif()
     add_executable(qjs_exe "${QJS_UPSTREAM_DIR}/gen/repl.c" "${QJS_UPSTREAM_DIR}/gen/standalone.c"

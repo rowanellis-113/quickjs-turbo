@@ -206,6 +206,7 @@ function(qjs_apply_declared_backports target)
                  "${CMAKE_CURRENT_SOURCE_DIR}/src/common/value/dtoa-fast.inc"
                  "${CMAKE_CURRENT_SOURCE_DIR}/src/common/value/map-string-keys.inc"
                  "${CMAKE_CURRENT_SOURCE_DIR}/src/common/property/string-key-lookup.inc"
+                 "${CMAKE_CURRENT_SOURCE_DIR}/src/common/promise/non-thenable-common.h"
                  "${CMAKE_CURRENT_SOURCE_DIR}/src/common/promise/async-output.inc"
                  "${CMAKE_CURRENT_SOURCE_DIR}/quickjs-turbo.h"
                  "${CMAKE_CURRENT_SOURCE_DIR}/quickjs-turbo-debug.h"
@@ -250,6 +251,7 @@ function(qjs_apply_declared_backports target)
                  "${QJS_UPSTREAM_DIR}/quickjs-libc.c"
                  "${QJS_UPSTREAM_DIR}/qjs.c"
                  "${CMAKE_CURRENT_SOURCE_DIR}/tools/common/backports/qjs_cli.py"
+                 "${CMAKE_CURRENT_SOURCE_DIR}/src/common/debug/inspect-spec.h"
                  "${CMAKE_CURRENT_SOURCE_DIR}/src/common/debug/qjs-cli-inspect.inc"
                  ${backport_core_dependencies}
                  ${backport_libc_dependencies})

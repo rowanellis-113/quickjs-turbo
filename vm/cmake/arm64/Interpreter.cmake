@@ -334,6 +334,7 @@ add_custom_command(
             "${CMAKE_CURRENT_SOURCE_DIR}/tools/common/c_extract/generate_slow_c.py"
             "${CMAKE_CURRENT_SOURCE_DIR}/tools/common/c_extract/prepared_callback_c.py"
             "${CMAKE_CURRENT_SOURCE_DIR}/tools/common/c_extract/generator_capability_c.py"
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/common/promise/non-thenable-common.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/src/common/promise/generator-capability.inc"
             "${CMAKE_CURRENT_SOURCE_DIR}/tools/common/c_extract/object_adapter_c.py"
             "${CMAKE_CURRENT_SOURCE_DIR}/tools/common/elf/c_workers.py"

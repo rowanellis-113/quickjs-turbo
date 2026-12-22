@@ -9923,6 +9923,133 @@ static void test_nonreentrant_external_array_buffer(void)
     JS_FreeRuntime(rt);
 }
 
+static void test_audit_2026_12_22_regressions(void)
+{
+    JSRuntime *rt = JS_NewRuntime();
+    assert(rt != NULL);
+    JSContext *ctx = JS_NewContext(rt);
+    assert(ctx != NULL);
+
+    /* 1. QJT-1222-01: JSON float parsing must stay locale-independent under comma-decimal
+     * LC_NUMERIC locales (all native/portable/JIT JSON paths use js_atod rather than strtod). */
+    {
+        const char *saved_loc = setlocale(LC_NUMERIC, NULL);
+        char saved_buf[128];
+        saved_buf[0] = '\0';
+        if (saved_loc)
+            snprintf(saved_buf, sizeof(saved_buf), "%s", saved_loc);
+
+        static const char *const kCommaLocales[] = {
+            "de_DE.UTF-8", "de_DE", "fr_FR.UTF-8", "German_Germany", "de-DE",
+        };
+        const char *applied = NULL;
+        for (size_t i = 0; i < sizeof(kCommaLocales) / sizeof(kCommaLocales[0]); i++) {
+            if (setlocale(LC_NUMERIC, kCommaLocales[i]) != NULL) {
+                applied = kCommaLocales[i];
+                break;
+            }
+        }
+        (void)applied;
+
+        const char *json_src =
+            "(function() {"
+            "  const o = JSON.parse('{\"price\":1.5,\"tax\":0.08,\"sci\":3.14e2,\"neg\":-2.25}');"
+            "  if (o.price !== 1.5) return -1;"
+            "  if (o.tax !== 0.08) return -2;"
+            "  if (o.sci !== 314) return -3;"
+            "  if (o.neg !== -2.25) return -4;"
+            "  const arr = JSON.parse('[1.25, 2.5, 3.75, 0.001, -99.5]');"
+            "  if (arr[0] !== 1.25 || arr[1] !== 2.5 || arr[2] !== 3.75 || arr[3] !== 0.001 ||"
+            "      arr[4] !== -99.5) return -5;"
+            "  return 1;"
+            "})()";
+        assert(eval_int32(ctx, json_src, "qjt_1222_01_locale_json.js") == 1);
+
+        const char *raw_json = "{\"price\":1.5,\"tax\":0.08,\"sci\":3.14e2}";
+        JSValue parsed = JS_ParseJSON(ctx, raw_json, strlen(raw_json), "qjt_1222_01_c.json");
+        assert(!JS_IsException(parsed));
+        JSValue v_price = JS_GetPropertyStr(ctx, parsed, "price");
+        JSValue v_tax = JS_GetPropertyStr(ctx, parsed, "tax");
+        JSValue v_sci = JS_GetPropertyStr(ctx, parsed, "sci");
+        double d_price = 0.0, d_tax = 0.0, d_sci = 0.0;
+        assert(JS_ToFloat64(ctx, &d_price, v_price) == 0 && d_price == 1.5);
+        assert(JS_ToFloat64(ctx, &d_tax, v_tax) == 0 && d_tax == 0.08);
+        assert(JS_ToFloat64(ctx, &d_sci, v_sci) == 0 && d_sci == 314.0);
+        JS_FreeValue(ctx, v_sci);
+        JS_FreeValue(ctx, v_tax);
+        JS_FreeValue(ctx, v_price);
+        JS_FreeValue(ctx, parsed);
+
+        if (saved_buf[0])
+            (void)setlocale(LC_NUMERIC, saved_buf);
+        else
+            (void)setlocale(LC_NUMERIC, "C");
+    }
+
+    /* 2. QJT-1221-C1: deduplicated 2^255 - c 64-bit pseudo-Mersenne fold edge cases. */
+    {
+        const char *pm_src = "(function() {"
+                             "  const P = (1n << 255n) - 19n;"
+                             "  const cases = ["
+                             "    [0n, 0n],"
+                             "    [P, 0n],"
+                             "    [-P, 0n],"
+                             "    [P - 1n, P - 1n],"
+                             "    [-(P - 1n), -(P - 1n)],"
+                             "    [P + 1n, 1n],"
+                             "    [-(P + 1n), -1n],"
+                             "    [(1n << 255n) - 1n, 18n],"
+                             "    [-((1n << 255n) - 1n), -18n],"
+                             "    [(P - 1n) * (P - 1n), 1n],"
+                             "    [-((P - 1n) * (P - 1n)), -1n],"
+                             "    [(1n << 510n) - 1n, ((19n * 19n) - 1n)],"
+                             "    [-((1n << 510n) - 1n), -((19n * 19n) - 1n)],"
+                             "    [(1n << 511n) + P + 7n, (2n * 19n * 19n + 7n)],"
+                             "    [-((1n << 511n) + P + 7n), -(2n * 19n * 19n + 7n)],"
+                             "  ];"
+                             "  for (let i = 0; i < cases.length; i++) {"
+                             "    const [a, exp] = cases[i];"
+                             "    if ((a % P) !== exp) return -(i + 1);"
+                             "    if ((a % (-P)) !== exp) return -(100 + i + 1);"
+                             "  }"
+                             "  return 1;"
+                             "})()";
+        assert(eval_int32(ctx, pm_src, "qjt_1221_c1_pm255.js") == 1);
+    }
+
+    /* 3. QJT-1221-C2: async-generator await on ShortBigInt, BigInt64Array, and custom thenable. */
+    {
+        const char *agen_src = "globalThis.__qjt1221_c2_res = 0;\n"
+                               "(async function() {\n"
+                               "  async function* gen() {\n"
+                               "    const a = await 42n;\n"
+                               "    const b = await -7n;\n"
+                               "    const ta = await new BigInt64Array([10n, 20n]);\n"
+                               "    const tu = await new BigUint64Array([3n]);\n"
+                               "    const th = await { then(res) { res(100n); } };\n"
+                               "    yield a + b + ta[0] + ta[1] + tu[0] + th;\n"
+                               "  }\n"
+                               "  let total = 0n;\n"
+                               "  for await (const v of gen()) total += v;\n"
+                               "  globalThis.__qjt1221_c2_res = (total === 168n) ? 1 : -1;\n"
+                               "})();\n";
+        JSValue v = eval_val(ctx, agen_src, "qjt_1221_c2_agen.js");
+        assert(!JS_IsException(v));
+        JS_FreeValue(ctx, v);
+        for (;;) {
+            JSContext *ctx1 = NULL;
+            int err = JS_ExecutePendingJob(rt, &ctx1);
+            assert(err >= 0);
+            if (err == 0)
+                break;
+        }
+        assert(eval_int32(ctx, "globalThis.__qjt1221_c2_res", "qjt_1221_c2_check.js") == 1);
+    }
+
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
+}
+
 int main(int argc, char **argv)
 {
     const char *case_filter = NULL;
@@ -9992,6 +10119,7 @@ int main(int argc, char **argv)
         {"custom_alloc_fast_value_pools", test_custom_alloc_fast_value_pools},
         {"audit_2026_12_17_regressions", test_audit_2026_12_17_regressions},
         {"nonreentrant_external_array_buffer", test_nonreentrant_external_array_buffer},
+        {"audit_2026_12_22_regressions", test_audit_2026_12_22_regressions},
     };
     const size_t case_count = sizeof(kCases) / sizeof(kCases[0]);
     if (list_only) {
