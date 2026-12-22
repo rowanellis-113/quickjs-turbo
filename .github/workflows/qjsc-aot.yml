@@ -95,7 +95,7 @@ jobs:
     if: >-
       github.event_name != 'workflow_dispatch' ||
       inputs.target == 'all' ||
-      inputs.target == matrix.slug
+      (inputs.target != 'test262-aot' && !startsWith(inputs.target, 'windows-'))
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     strategy:
@@ -237,6 +237,10 @@ jobs:
           fi
 
       - name: Configure & build Talaria AOT test suites (${{ matrix.backend }})
+        if: >-
+          github.event_name != 'workflow_dispatch' ||
+          inputs.target == 'all' ||
+          inputs.target == matrix.slug
         shell: bash
         env:
           CC: ${{ matrix.cc }}
@@ -272,6 +276,10 @@ jobs:
           test -s "build/${{ matrix.slug }}/generated/talaria/talaria_qbc.c"
 
       - name: Run existing fuzz, stability, gcstress, upstream & VM suites via talaria-aot CTest
+        if: >-
+          github.event_name != 'workflow_dispatch' ||
+          inputs.target == 'all' ||
+          inputs.target == matrix.slug
         shell: bash
         env:
           ASAN_OPTIONS: detect_stack_use_after_return=0:allocator_may_return_null=1:detect_leaks=1:halt_on_error=1
@@ -296,10 +304,13 @@ jobs:
 
       - name: Verify installed SDK consumer
         if: >-
-          matrix.slug == 'linux-x86_64' ||
+          (github.event_name != 'workflow_dispatch' ||
+          inputs.target == 'all' ||
+          inputs.target == matrix.slug) &&
+          (matrix.slug == 'linux-x86_64' ||
           matrix.slug == 'linux-arm64' ||
           matrix.slug == 'macos-intel' ||
-          matrix.slug == 'macos-arm64'
+          matrix.slug == 'macos-arm64')
         shell: bash
         run: |
           set -euo pipefail
@@ -326,7 +337,7 @@ jobs:
     if: >-
       github.event_name != 'workflow_dispatch' ||
       inputs.target == 'all' ||
-      inputs.target == matrix.slug
+      startsWith(inputs.target, 'windows-')
     runs-on: windows-latest
     timeout-minutes: 45
     strategy:
@@ -397,6 +408,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Failed to install Win64 MinGW toolchain" }
 
       - name: Build & run talaria-aot CTest suites (${{ matrix.label }})
+        if: >-
+          github.event_name != 'workflow_dispatch' ||
+          inputs.target == 'all' ||
+          inputs.target == matrix.slug
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
