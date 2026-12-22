@@ -140,7 +140,6 @@ static void tc_emit_known_replace_store(TJitCompiler *ptc, uint8_t br, int32_t b
         x_dup_if_ref(c, X_RAX, X_RDX, TJIT_RC_OFF);
         x_store_jsval(c, X_R9, pdisp, X_RAX, X_RDX);
     }
-    ptc->vs_depth = 0;
     x_jmp(c, cont);
     tb_bind(c, pf_fb);
     tc_flush_tos(ptc);

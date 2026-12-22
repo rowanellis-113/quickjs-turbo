@@ -332,7 +332,7 @@ TLR_API int JS_TalariaDefaultArrayIterOk(JSContext *ctx) { return ctx ? qjs_defa
 #ifdef QJS_TALARIA_INLINE_BC
     uint8_t orig_fk = b->tlr_orig_fk; b->tlr_kernel_id = 0; b->tlr_deopt_cnt = 0; b->tlr_orig_fk = 0;
     JSRuntime *rt = ctx ? ctx->rt : (b->realm ? b->realm->rt : NULL); if (b->tjit_code && rt) {
-        TJitCode *jc = b->tjit_code; if (jc->entry == (uint8_t *)(uintptr_t)tlr_tjit_state_entry)
+        TJitCode *jc = b->tjit_code; if (jc->entry == (uint8_t *)(uintptr_t)tlr_tjit_state_entry || (rt->tjit_rt && jc->entry == rt->tjit_rt->tlr_state_entry))
             tjit_detach_and_retire_or_free_code(rt, b, jc, 0); }
     FRAME_KIND(b) = orig_fk;
 #else
@@ -390,7 +390,7 @@ TLR_API int JS_TalariaDefaultArrayIterOk(JSContext *ctx) { return ctx ? qjs_defa
 #endif
         if (jrt->tlr_dcs_entry) { TJitCode *jc = (TJitCode *)calloc(1, sizeof(TJitCode));
             if (jc) { jc->owner_bc = (void *)b;
-                jc->orig_frame_kind = b->tlr_orig_fk; jc->entry = (uint8_t *)(uintptr_t)tlr_tjit_state_entry;
+                jc->orig_frame_kind = b->tlr_orig_fk; jc->entry = jrt->tlr_state_entry ? jrt->tlr_state_entry : (uint8_t *)(uintptr_t)tlr_tjit_state_entry;
                 jc->fast_call_entry = jrt->tlr_dcs_entry; jc->direct_entry = jrt->tlr_dcs_entry;
                 jc->direct_borrow_entry = jrt->tlr_dcs_entry; jc->proto_call_entry = jrt->tlr_pcs_entry;
                 jc->folded_entry_off = 1u; jc->flags = 1u | 16u | 64u | 524288u | 1048576u;

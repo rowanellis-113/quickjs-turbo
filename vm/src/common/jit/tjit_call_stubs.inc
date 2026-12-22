@@ -3375,6 +3375,13 @@ static __maybe_unused uint8_t *tjit_build_direct_call_stub_unified(TJitRuntime *
     x_arch_entry(c);
     x_mov_ri64(c, X_R8, (uint64_t)(uintptr_t)tlr_tjit_dcs_handler);
     x_jmp(c, cf_h_direct_c);
+
+    int32_t tlr_state_lbl = tb_new_label(c);
+    x_align_code_nop(c, 15u);
+    tb_bind(c, tlr_state_lbl);
+    x_arch_entry(c);
+    x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)tlr_tjit_state_entry);
+    x_tailcall_c_reg(c, X_RAX);
 #endif
     if (!tb_link(c) || c->oom) {
         tb_free(&buf);
@@ -3399,6 +3406,7 @@ static __maybe_unused uint8_t *tjit_build_direct_call_stub_unified(TJitRuntime *
         jrt->dcs_cfunc_fast_entry = rx + buf.labels[cf_is_cfunc];
 #ifdef QJS_TALARIA_ZERO_FRAME
         jrt->tlr_dcs_entry = rx + buf.labels[tlr_dcs_lbl];
+        jrt->tlr_state_entry = rx + buf.labels[tlr_state_lbl];
 #endif
         tjit_populate_dcs_cfunc_tab(
             jrt, rx + buf.labels[cf_h_direct_c], rx + buf.labels[cf_h_reentrant_c],

@@ -264,6 +264,9 @@ def main() -> int:
 
     cand_cmd = split_cmd(args.candidate)
     ref_cmd = split_cmd(args.reference)
+    emu = [x for x in args.aot_emulator.split("|") if x] if args.aot_emulator else []
+    if emu and ref_cmd and ref_cmd[: len(emu)] != emu:
+        ref_cmd = [*emu, *ref_cmd]
 
     mismatches = []
     combined_hash = hashlib.sha256()
@@ -278,7 +281,6 @@ def main() -> int:
                 fh.write(src)
 
             if args.aot_qjsc:
-                emu = [x for x in args.aot_emulator.split("|") if x] if args.aot_emulator else []
                 c_rc, c_out, c_err = run_aot_candidate(args, js_path, tmp, seed, emu)
             else:
                 c_rc, c_out, c_err = run_engine(cand_cmd, js_path, args.timeout)

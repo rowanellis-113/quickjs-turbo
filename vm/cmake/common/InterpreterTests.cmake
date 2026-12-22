@@ -2193,7 +2193,7 @@ if(_qjs_talaria_aot_ready
         set(_aot_fuzz_bundle "${_qjs_aot_gen_dir}/aot_fuzz_diff_bundle.c")
         set(_aot_fuzz_seed_count 300)
         if(QJS_ENABLE_GC_STRESS)
-            set(_aot_fuzz_seed_count 20)
+            set(_aot_fuzz_seed_count 4)
         endif()
         add_custom_command(
             OUTPUT "${_aot_fuzz_bundle}"

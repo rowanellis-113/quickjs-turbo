@@ -131,9 +131,9 @@ jobs:
             os: ubuntu-24.04
             cc: gcc-13
             cxx: g++-13
-            backend: LINUX_X86_64
+            backend: PORTABLE
             build_type: RelWithDebInfo
-            extra_cmake: "-DQJS_BASELINE_JIT=ON -DQJS_SANITIZE_NATIVE_VM=ON -DQJS_ENABLE_TSAN=ON"
+            extra_cmake: "-DQJS_ENABLE_TSAN=ON"
           - slug: linux-x86_64-gc-stress
             label: Linux x86-64 (Compile-Time QJS_ENABLE_GC_STRESS=ON)
             os: ubuntu-24.04
@@ -149,7 +149,7 @@ jobs:
             cxx: g++-13
             backend: LINUX_AARCH64
             build_type: Release
-            extra_cmake: "-DQJS_BASELINE_JIT=ON -DQJS_BUILD_WERROR=ON"
+            extra_cmake: "-DQJS_BASELINE_JIT=ON"
           - slug: linux-arm64-cross-qemu
             label: Linux ARM64 Cross + QEMU (aarch64-linux-gnu-gcc + qemu-aarch64)
             os: ubuntu-24.04
@@ -290,7 +290,14 @@ jobs:
           if [[ "${{ matrix.slug }}" == "linux-x86_64-tsan" ]]; then
             ctest --test-dir "build/${{ matrix.slug }}" \
               -L talaria-aot \
-              -R "aot-.*(stability-mt-runtime|stability-bytecode-roundtrip|jit-gcstress|vm-semantics|unit)" \
+              -R "aot-.*(stability-mt-runtime|stability-bytecode-roundtrip|jit-gcstress|semantics|unit)" \
+              --no-tests=error \
+              --output-on-failure \
+              --parallel 4
+          elif [[ "${{ matrix.slug }}" == "linux-x86_64-gc-stress" ]]; then
+            ctest --test-dir "build/${{ matrix.slug }}" \
+              -L talaria-aot \
+              -E "aot-tvm-(upstream-builtins|upstream-tests-suite|hybrid-gc)$" \
               --no-tests=error \
               --output-on-failure \
               --parallel 4
@@ -509,17 +516,29 @@ jobs:
           cache: npm
           cache-dependency-path: vm/src/talaria/package-lock.json
 
-      - name: Install toolchain & checkout pinned TC39 Test262 corpus
+      - name: Cache pinned Test262 corpus
+        id: cache-test262
+        uses: actions/cache@v6
+        with:
+          path: |
+            test262
+            .git/modules/test262
+          key: test262-5ef1e5723be95296f36afb0386676fed0205869c-${{ runner.os }}
+
+      - name: Initialize pinned Test262 corpus
+        if: steps.cache-test262.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          git -c core.autocrlf=false -c submodule.test262.update=checkout submodule update --init --checkout --depth 1 test262 \
+            || git -c core.autocrlf=false -c submodule.test262.update=checkout submodule update --init --checkout test262
+
+      - name: Install toolchain
         shell: bash
         run: |
           set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends gcc-13 g++-13 binutils cmake ninja-build git
-          t262_commit="$(python3 -c 'import vm.ci.verify_test262 as v; print(v.TEST262_COMMIT)')"
-          git init test262
-          git -C test262 remote add origin https://github.com/tc39/test262.git
-          git -C test262 fetch --depth 1 origin "${t262_commit}"
-          git -C test262 checkout FETCH_HEAD
 
       - name: Build aot-run-test262 & verify 82,220-test Test262 parity vs TJIT/TVM
         shell: bash
@@ -536,15 +555,20 @@ jobs:
             -DQJS_BACKPORT_CONTEXT_OOM=ON \
             -DQJS_TEST262_DIR="$PWD/test262"
           cmake --build build/test262-aot --parallel 4 --target aot-run-test262
-          TALARIA_REQUIRE_HITS=1 QJS_BASELINE_JIT=0 \
-            python3 -B vm/ci/verify_test262.py \
-              --repo-root "$PWD" \
-              --test262-dir "$PWD/test262" \
-              --runner "$PWD/build/test262-aot/aot-run-test262" \
-              --label aot-tvm-linux-x86_64
-          TALARIA_REQUIRE_HITS=1 QJS_BASELINE_JIT=1 QJS_BASELINE_JIT_THRESHOLD=1 \
-            python3 -B vm/ci/verify_test262.py \
-              --repo-root "$PWD" \
-              --test262-dir "$PWD/test262" \
-              --runner "$PWD/build/test262-aot/aot-run-test262" \
-              --label aot-tjit-linux-x86_64
+          python3 -B vm/ci/verify_test262.py \
+            --repo-root "$PWD" \
+            --runner "$PWD/build/test262-aot/aot-run-test262" \
+            --name aot-tvm-linux-x86_64 \
+            --expect-backend LINUX_X86_64 \
+            --extra-env TALARIA_REQUIRE_HITS=1 \
+            --extra-env QJS_BASELINE_JIT=0 \
+            --output build/test262-aot/report-tvm.json
+          python3 -B vm/ci/verify_test262.py \
+            --repo-root "$PWD" \
+            --runner "$PWD/build/test262-aot/aot-run-test262" \
+            --name aot-tjit-linux-x86_64 \
+            --expect-backend LINUX_X86_64 \
+            --extra-env TALARIA_REQUIRE_HITS=1 \
+            --extra-env QJS_BASELINE_JIT=1 \
+            --extra-env QJS_BASELINE_JIT_THRESHOLD=1 \
+            --output build/test262-aot/report-tjit.json

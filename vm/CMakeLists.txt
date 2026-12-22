@@ -868,6 +868,7 @@ elseif(
             portable --backports-dir "${CMAKE_CURRENT_BINARY_DIR}/generated/backports" --native-dir
             "${qjs_portable_talaria_dir}"
         DEPENDS "${QJS_UPSTREAM_DIR}/quickjs.c"
+                "${CMAKE_CURRENT_BINARY_DIR}/generated/backports/quickjs.c"
                 "${CMAKE_CURRENT_SOURCE_DIR}/src/talaria/vm-bridge/patch_native_zf.py"
         COMMENT "Generate Talaria Zero-Frame portable foundation C"
         VERBATIM)

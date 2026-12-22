@@ -3356,6 +3356,25 @@ _pure_c_fast_hooks = [
         "}",
         "insert_weakref_record weak_pprev init",
     ),
+    (
+        "        list_del(&sh->header.link);\n"
+        "        sh_alloc = js_realloc(ctx, get_alloc_from_shape(sh),\n"
+        "                              get_shape_size(new_hash_size, new_size));\n"
+        "        if (unlikely(!sh_alloc)) {\n"
+        "            /* insert again in the GC list */\n"
+        "            list_add_tail(&sh->header.link, &ctx->rt->gc_obj_list);\n"
+        "            return -1;\n"
+        "        }",
+        "        list_del(&sh->header.link);\n"
+        "        sh_alloc = js_realloc_rt(ctx->rt, get_alloc_from_shape(sh),\n"
+        "                                 get_shape_size(new_hash_size, new_size));\n"
+        "        if (unlikely(!sh_alloc)) {\n"
+        "            list_add_tail(&sh->header.link, &ctx->rt->gc_obj_list);\n"
+        "            JS_ThrowOutOfMemory(ctx);\n"
+        "            return -1;\n"
+        "        }",
+        "resize_properties relink shape before OOM throw GC",
+    ),
 ]
 for _po, _pn, _pd in _pure_c_fast_hooks:
     assert _po.count("\n") == _pn.count("\n"), _pd
