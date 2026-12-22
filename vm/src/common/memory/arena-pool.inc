@@ -27,6 +27,11 @@
 #ifndef PR_SET_VMA_ANON_NAME
 #define PR_SET_VMA_ANON_NAME 0
 #endif
+#elif defined(__APPLE__)
+#include <mach/vm_statistics.h>
+#if defined(__x86_64__)
+#include <sys/sysctl.h>
+#endif
 #endif
 
 #ifndef MAP_ANONYMOUS
@@ -36,7 +41,12 @@
 #if defined(__linux__) || defined(__ANDROID__)
 #define QJS_ARENA_MADV_DISCARD MADV_DONTNEED
 #elif defined(__APPLE__)
+#ifdef MADV_FREE_REUSABLE
+#define QJS_ARENA_MADV_DISCARD MADV_FREE_REUSABLE
+#define QJS_ARENA_MADV_REUSE MADV_FREE_REUSE
+#else
 #define QJS_ARENA_MADV_DISCARD MADV_FREE
+#endif
 #elif defined(MADV_DONTNEED)
 #define QJS_ARENA_MADV_DISCARD MADV_DONTNEED
 #endif
@@ -104,6 +114,16 @@ static JSArenaSlabPool *js_arena_pool_ensure(JSRuntime *rt)
     long pg = (long)si.dwPageSize;
 #else
     long pg = sysconf(_SC_PAGESIZE);
+#if defined(__APPLE__) && defined(__x86_64__)
+    {
+        int translated = 0;
+        size_t tsz = sizeof(translated);
+        if (sysctlbyname("sysctl.proc_translated", &translated, &tsz, NULL, 0) == 0 &&
+            translated == 1 && pg < 16384L) {
+            pg = 16384L;
+        }
+    }
+#endif
 #endif
     if (pg < (long)JS_ARENA_SIZE || pg > 65536L || ((size_t)pg & ((size_t)pg - 1u)) != 0) {
         rt->arena_slab_pool_ok = 0;
@@ -128,8 +148,17 @@ static JSArenaSlabPool *js_arena_pool_ensure(JSRuntime *rt)
 static void *js_arena_mmap_aligned_slab(void)
 {
     size_t sz = QJS_ARENA_SLAB_BYTES;
-    uint8_t *raw =
-        (uint8_t *)mmap(NULL, sz * 2u, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    int mmap_fd = -1;
+#if defined(__APPLE__) && defined(VM_MAKE_TAG) && defined(VM_MEMORY_APPLICATION_SPECIFIC_1)
+    mmap_fd = VM_MAKE_TAG(VM_MEMORY_APPLICATION_SPECIFIC_1);
+#endif
+    uint8_t *raw = (uint8_t *)mmap(NULL, sz * 2u, PROT_READ | PROT_WRITE,
+                                   MAP_PRIVATE | MAP_ANONYMOUS, mmap_fd, 0);
+#if defined(__APPLE__) && defined(VM_MAKE_TAG) && defined(VM_MEMORY_APPLICATION_SPECIFIC_1)
+    if (unlikely(raw == MAP_FAILED))
+        raw = (uint8_t *)mmap(NULL, sz * 2u, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS,
+                              -1, 0);
+#endif
     if (unlikely(raw == MAP_FAILED))
         return NULL;
     uintptr_t addr = (uintptr_t)raw;
@@ -213,8 +242,9 @@ static inline void js_arena_slab_discard_group(JSArenaSlabPool *pool, JSArenaSla
                          pool->os_page_size, MEM_DECOMMIT))
             return;
 #else
-        (void)madvise((uint8_t *)slab + ((size_t)grp_base * (size_t)JS_ARENA_SIZE),
-                      pool->os_page_size, QJS_ARENA_MADV_DISCARD);
+        if (madvise((uint8_t *)slab + ((size_t)grp_base * (size_t)JS_ARENA_SIZE),
+                    pool->os_page_size, QJS_ARENA_MADV_DISCARD) != 0)
+            return;
 #endif
         slab->madvised_mask |= gmask;
         uint32_t cnt = qjs_arena_popcount64(newly_clean);
@@ -261,6 +291,9 @@ static no_inline JSArena *js_arena_backing_alloc(JSRuntime *rt, size_t alloc_siz
                         !VirtualAlloc((uint8_t *)slab + ((size_t)grp_base * (size_t)JS_ARENA_SIZE),
                                       pool->os_page_size, MEM_COMMIT, PAGE_READWRITE)))
                     goto fallback;
+#elif defined(QJS_ARENA_MADV_REUSE)
+                (void)madvise((uint8_t *)slab + ((size_t)grp_base * (size_t)JS_ARENA_SIZE),
+                              pool->os_page_size, QJS_ARENA_MADV_REUSE);
 #endif
                 uint64_t gmask = pool->grp_mask << grp_base;
                 uint64_t was_clean_free = slab->madvised_mask & slab->free_mask & gmask;

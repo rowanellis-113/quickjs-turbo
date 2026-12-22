@@ -30,6 +30,7 @@
 #if defined(__APPLE__)
 #include <pthread.h>
 #include <libkern/OSCacheControl.h>
+#include <mach/vm_statistics.h>
 #if defined(__x86_64__)
 #include <sys/sysctl.h>
 #endif
@@ -803,7 +804,15 @@ static inline int tjit_wx_begin_write(TJitChunk *ch, size_t page_lo, size_t page
     }
     return 0;
 #else
-    return mprotect(ch->base + page_lo, page_hi - page_lo, PROT_READ | PROT_WRITE) == 0 ? 0 : -1;
+    if (mprotect(ch->base + page_lo, page_hi - page_lo, PROT_READ | PROT_WRITE) != 0)
+        return -1;
+#if defined(__APPLE__) && defined(MADV_FREE_REUSE)
+    if (page_hi > ch->rx_end) {
+        size_t new_lo = (page_lo < ch->rx_end) ? ch->rx_end : page_lo;
+        (void)madvise(ch->base + new_lo, page_hi - new_lo, MADV_FREE_REUSE);
+    }
+#endif
+    return 0;
 #endif
 }
 
@@ -929,15 +938,21 @@ static TJitChunk *tjit_arena_new_chunk_ex(TJitRuntime *jrt, size_t min_bytes, in
     }
 #else
     int mmap_flags = MAP_PRIVATE | MAP_ANONYMOUS;
+    int mmap_fd = -1;
 #if defined(__APPLE__) && defined(MAP_JIT)
     mmap_flags |= MAP_JIT;
+#endif
+#if defined(__APPLE__) && defined(VM_MAKE_TAG) && defined(VM_MEMORY_APPLICATION_SPECIFIC_1)
+    mmap_fd = VM_MAKE_TAG(VM_MEMORY_APPLICATION_SPECIFIC_1 + 1);
 #endif
     if (!jrt->arena_res_base && jrt->chunks == NULL && jrt->tier1_chunks == NULL &&
         jrt->max_bytes >= sz) {
         size_t pmask = page_sz - 1u;
         size_t rsz = (jrt->max_bytes + pmask) & ~pmask;
-        void *res = mmap(NULL, rsz, PROT_NONE, mmap_flags, -1, 0);
+        void *res = mmap(NULL, rsz, PROT_NONE, mmap_flags, mmap_fd, 0);
 #if defined(__APPLE__) && defined(MAP_JIT)
+        if (res == MAP_FAILED && mmap_fd != -1)
+            res = mmap(NULL, rsz, PROT_NONE, mmap_flags, -1, 0);
         if (res == MAP_FAILED)
             res = mmap(NULL, rsz, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
 #endif
@@ -961,8 +976,10 @@ static TJitChunk *tjit_arena_new_chunk_ex(TJitRuntime *jrt, size_t min_bytes, in
         is_sub = 1;
     }
     if (mem == MAP_FAILED) {
-        mem = mmap(NULL, sz, PROT_NONE, mmap_flags, -1, 0);
+        mem = mmap(NULL, sz, PROT_NONE, mmap_flags, mmap_fd, 0);
 #if defined(__APPLE__) && defined(MAP_JIT)
+        if (mem == MAP_FAILED && mmap_fd != -1)
+            mem = mmap(NULL, sz, PROT_NONE, mmap_flags, -1, 0);
         if (mem == MAP_FAILED)
             mem = mmap(NULL, sz, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
 #endif

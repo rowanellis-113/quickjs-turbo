@@ -62,6 +62,11 @@ static void qjs_macos_x86_tls_create_key(void)
     }
 }
 
+static __attribute__((constructor)) void qjs_macos_x86_tls_lib_init(void)
+{
+    pthread_once(&qjs_macos_x86_tls_key_once, qjs_macos_x86_tls_create_key);
+}
+
 static __attribute__((destructor)) void qjs_macos_x86_tls_lib_fini(void)
 {
     if (atomic_exchange_explicit(&qjs_macos_x86_tls_key_ready, 0, memory_order_acq_rel)) {

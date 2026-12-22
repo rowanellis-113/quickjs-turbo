@@ -971,6 +971,16 @@ static inline void tjit_zero_and_discard(void *ptr, size_t bytes)
             memset((void *)p_hi, 0, (size_t)(end - p_hi));
         return;
     }
+#elif defined(__APPLE__) && !defined(QJS_TJIT_ASAN_ACTIVE)
+    memset(ptr, 0, bytes);
+    size_t psz = tjit_os_page_size();
+    uintptr_t start = (uintptr_t)ptr;
+    uintptr_t end = start + bytes;
+    uintptr_t p_lo = (start + psz - 1u) & ~(uintptr_t)(psz - 1u);
+    uintptr_t p_hi = end & ~(uintptr_t)(psz - 1u);
+    if (p_hi > p_lo)
+        (void)madvise((void *)p_lo, (size_t)(p_hi - p_lo), MADV_FREE);
+    return;
 #endif
     memset(ptr, 0, bytes);
 }
@@ -1005,6 +1015,15 @@ static void tjit_reclaim_dead_tier1_chunks(JSRuntime *rt, TJitRuntime *jrt)
 #elif defined(TJIT_DARWIN_MAP_JIT)
         if (ch->rx_end > 0)
             (void)madvise(ch->base, ch->rx_end, MADV_FREE);
+#elif defined(__APPLE__)
+        if (ch->rx_end > 0) {
+            (void)mprotect(ch->base, ch->rx_end, PROT_NONE);
+#ifdef MADV_FREE_REUSABLE
+            (void)madvise(ch->base, ch->rx_end, MADV_FREE_REUSABLE);
+#else
+            (void)madvise(ch->base, ch->rx_end, MADV_FREE);
+#endif
+        }
 #else
         if (ch->rx_end > 0) {
             (void)mprotect(ch->base, ch->rx_end, PROT_NONE);

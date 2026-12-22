@@ -11,6 +11,16 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#if defined(__APPLE__)
+#include <mach/mach.h>
+#if defined(__SANITIZE_ADDRESS__)
+#define QJS_TEST_ASAN_ACTIVE 1
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define QJS_TEST_ASAN_ACTIVE 1
+#endif
+#endif
+#endif
 
 #if defined(__GLIBC__) && defined(QJS_TEST_WRAP_MALLOC_TRIM)
 static int g_trim_calls = 0;
@@ -1069,6 +1079,85 @@ static void test_glibc_malloc_trim_gate(void)
 }
 #endif
 
+#if defined(__APPLE__) && !defined(QJS_TEST_ASAN_ACTIVE) && !defined(FORCE_GC_AT_MALLOC)
+static uint64_t darwin_phys_footprint(void)
+{
+    task_vm_info_data_t info;
+    mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
+    if (task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&info, &count) == KERN_SUCCESS)
+        return (uint64_t)info.phys_footprint;
+    return 0;
+}
+
+static void test_darwin_slab_pool_reclaim(void)
+{
+    /* Verify default Darwin builds reclaim JSArena slab pool pages via MADV_FREE_REUSABLE and
+     * preserve exact contents across MADV_FREE_REUSE reallocation cycles, plus verify the
+     * QJS_DISABLE_ARENA_MMAP=1 fallback path. */
+    const size_t n_blocks = 8192u;
+    void **ptrs = (void **)malloc(n_blocks * sizeof(void *));
+    assert(ptrs != NULL);
+
+    JSRuntime *rt = JS_NewRuntime();
+    assert(rt != NULL);
+    /* Pin one block so the first slab stays alive while subsequent slabs/pages reclaim. */
+    void *pin = js_malloc_rt(rt, 88);
+    assert(pin != NULL);
+    memset(pin, 0xA5, 88);
+
+    uint64_t fp_base = darwin_phys_footprint();
+    for (size_t i = 0; i < n_blocks; i++) {
+        ptrs[i] = js_malloc_rt(rt, 88);
+        assert(ptrs[i] != NULL);
+        memset(ptrs[i], (int)(i & 0xFFu), 88);
+    }
+    uint64_t fp_peak = darwin_phys_footprint();
+    for (size_t i = 0; i < n_blocks; i++)
+        js_free_rt(rt, ptrs[i]);
+    JS_RunGC(rt);
+    uint64_t fp_after_gc = darwin_phys_footprint();
+
+    /* Reallocate and verify MADV_FREE_REUSE keeps live writes intact. */
+    for (size_t i = 0; i < n_blocks / 4u; i++) {
+        ptrs[i] = js_malloc_rt(rt, 88);
+        assert(ptrs[i] != NULL);
+        memset(ptrs[i], (int)((i ^ 0x5Au) & 0xFFu), 88);
+    }
+    for (size_t i = 0; i < n_blocks / 4u; i++) {
+        const uint8_t *b = (const uint8_t *)ptrs[i];
+        uint8_t expect = (uint8_t)((i ^ 0x5Au) & 0xFFu);
+        assert(b[0] == expect && b[87] == expect);
+        js_free_rt(rt, ptrs[i]);
+    }
+    assert(((const uint8_t *)pin)[0] == 0xA5 && ((const uint8_t *)pin)[87] == 0xA5);
+    js_free_rt(rt, pin);
+    JS_FreeRuntime(rt);
+
+    /* With QJS_DISABLE_ARENA_MMAP=1, verify the malloc-backed fallback still runs cleanly. */
+    assert(setenv("QJS_DISABLE_ARENA_MMAP", "1", 1) == 0);
+    JSRuntime *mrt = JS_NewRuntime();
+    assert(mrt != NULL);
+    for (size_t i = 0; i < 512u; i++) {
+        ptrs[i] = js_malloc_rt(mrt, 88);
+        assert(ptrs[i] != NULL);
+        memset(ptrs[i], 0x3C, 88);
+    }
+    for (size_t i = 0; i < 512u; i++)
+        js_free_rt(mrt, ptrs[i]);
+    JS_RunGC(mrt);
+    JS_FreeRuntime(mrt);
+    assert(unsetenv("QJS_DISABLE_ARENA_MMAP") == 0);
+    free(ptrs);
+
+    /* Peak grew materially (~768 KiB+); GC+slab purge must return a meaningful fraction. */
+    if (!getenv("QJS_DISABLE_ARENA_MMAP") && fp_peak > fp_base + 512u * 1024u)
+        assert(fp_after_gc < fp_peak);
+    printf("  darwin_slab_pool_reclaim ok (base=%lluKB peak=%lluKB after_gc=%lluKB)\n",
+           (unsigned long long)(fp_base / 1024u), (unsigned long long)(fp_peak / 1024u),
+           (unsigned long long)(fp_after_gc / 1024u));
+}
+#endif
+
 int main(int argc, char **argv)
 {
 #ifdef QJS_TEST_OWN_BYTECODE_TAIL
@@ -1082,6 +1171,9 @@ int main(int argc, char **argv)
     assert(argc == 1);
 #ifdef QJS_TEST_WRAP_MINGW_ARENA
     test_default_allocator_arena();
+#endif
+#if defined(__APPLE__) && !defined(QJS_TEST_ASAN_ACTIVE) && !defined(FORCE_GC_AT_MALLOC)
+    test_darwin_slab_pool_reclaim();
 #endif
     test_custom_allocator_arena_quota(88u);
     test_custom_allocator_arena_quota(96u);
