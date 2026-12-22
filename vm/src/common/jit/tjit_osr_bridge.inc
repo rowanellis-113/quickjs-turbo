@@ -356,6 +356,14 @@ tjit_linux_try_call_direct(JSContext *ctx, JSValueConst func_obj, JSValueConst t
                            JSValueConst new_target, int argc, JSValueConst *argv, int flags,
                            JSValue *pret)
 {
+#ifdef QJS_TALARIA_ZERO_FRAME
+    JSObject *_tp = JS_VALUE_GET_OBJ(func_obj);
+    JSFunctionBytecode *_tcb = _tp->u.func.function_bytecode;
+    if (unlikely(_tcb->tlr_kernel_id != 0 && !(flags & ((1 << 0) | (1 << 2) | (1 << 15))))) {
+        (void)tlr_invoke_bytecode_kernel(ctx, _tcb, _tp, this_obj, argc, argv, pret);
+        return 1;
+    }
+#endif
     JSRuntime *rt = ctx->rt;
     TJitRuntime *jrt = rt->tjit_rt;
     if (unlikely(!jrt || !jrt->enabled))

@@ -1,0 +1,535 @@
+name: Talaria qjsc --aot CI
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*-turbo.*"
+  pull_request:
+    branches:
+      - main
+  schedule:
+    - cron: "15 3 * * 1"
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Target platform leg or test262 job to run
+        type: choice
+        default: all
+        options:
+          - all
+          - test262-aot
+          - linux-x86_64
+          - linux-x86_64-nojit
+          - linux-x86_64-sanitizers
+          - linux-x86_64-tsan
+          - linux-x86_64-gc-stress
+          - linux-arm64
+          - linux-arm64-cross-qemu
+          - macos-intel
+          - macos-arm64
+          - portable-linux
+          - linux-x86_64-shared
+          - macos-arm64-shared
+          - windows-msvc-md
+          - windows-msvc-mt
+          - windows-mingw
+          - windows-portable-msvc
+          - windows-msvc-shared
+          - windows-mingw-shared
+
+permissions:
+  contents: read
+
+concurrency:
+  group: qjsc-aot-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  contracts:
+    name: Talaria LOC Budget, Receipts, DAG & ABI Contracts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Enforce Zero-PGO & 6,500 LOC budget on vm/src/talaria
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+
+          root = Path("vm/src/talaria")
+          assert (root / "package.json").is_file(), "Missing vm/src/talaria/package.json"
+          total = 0
+          for p in sorted(root.rglob("*")):
+              if p.is_file() and "node_modules" not in p.parts and p.suffix in (".mjs", ".js", ".py", ".c", ".h"):
+                  lines = len(p.read_text(encoding="utf-8").splitlines())
+                  total += lines
+                  print(f"  {p.relative_to(root)}: {lines}")
+          print(f"TOTAL vm/src/talaria LOC: {total} / 6500")
+          assert total <= 6500, f"vm/src/talaria LOC budget exceeded: {total} > 6500"
+          PY
+
+      - name: Verify source receipts, DAG boundaries, Mach-O & CMake option contracts
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B vm/tools/common/format/contracts.py
+          python3 -B vm/tests/common/test_arch_boundaries.py
+          python3 -B vm/tests/x86/macos/test_macho_x86.py
+          python3 -B vm/tests/arm64/test_macho_arm64.py
+          python3 -B vm/tests/common/test_vm_option_compat.py --cmake "$(command -v cmake)"
+          python3 -B vm/ci/test_ci_helpers.py
+
+  unix-aot:
+    name: ${{ matrix.label }}
+    if: >-
+      github.event_name != 'workflow_dispatch' ||
+      inputs.target == 'all' ||
+      inputs.target == matrix.slug
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - slug: linux-x86_64
+            label: Linux x86-64 (LINUX_X86_64 + TJIT + AOT Parity)
+            os: ubuntu-24.04
+            cc: gcc-13
+            cxx: g++-13
+            backend: LINUX_X86_64
+            build_type: Release
+            extra_cmake: "-DQJS_BASELINE_JIT=ON -DQJS_BUILD_WERROR=ON"
+          - slug: linux-x86_64-nojit
+            label: Linux x86-64 (LINUX_X86_64 TVM No-JIT + AOT)
+            os: ubuntu-24.04
+            cc: gcc-13
+            cxx: g++-13
+            backend: LINUX_X86_64
+            build_type: Release
+            extra_cmake: "-DQJS_BASELINE_JIT=OFF -DQJS_BUILD_WERROR=ON"
+          - slug: linux-x86_64-sanitizers
+            label: Linux x86-64 (ASan + UBSan + LSan)
+            os: ubuntu-24.04
+            cc: gcc-13
+            cxx: g++-13
+            backend: LINUX_X86_64
+            build_type: RelWithDebInfo
+            extra_cmake: "-DQJS_BASELINE_JIT=ON -DQJS_SANITIZE_NATIVE_VM=ON -DQJS_ENABLE_ASAN=ON -DQJS_ENABLE_UBSAN=ON"
+          - slug: linux-x86_64-tsan
+            label: Linux x86-64 (TSan Multi-Runtime & Lazy QBC AOT)
+            os: ubuntu-24.04
+            cc: gcc-13
+            cxx: g++-13
+            backend: LINUX_X86_64
+            build_type: RelWithDebInfo
+            extra_cmake: "-DQJS_BASELINE_JIT=ON -DQJS_SANITIZE_NATIVE_VM=ON -DQJS_ENABLE_TSAN=ON"
+          - slug: linux-x86_64-gc-stress
+            label: Linux x86-64 (Compile-Time QJS_ENABLE_GC_STRESS=ON)
+            os: ubuntu-24.04
+            cc: gcc-13
+            cxx: g++-13
+            backend: PORTABLE
+            build_type: Release
+            extra_cmake: "-DQJS_ENABLE_GC_STRESS=ON"
+          - slug: linux-arm64
+            label: Linux ARM64 (LINUX_AARCH64 + ARM64 TJIT + AOT)
+            os: ubuntu-24.04-arm
+            cc: gcc-13
+            cxx: g++-13
+            backend: LINUX_AARCH64
+            build_type: Release
+            extra_cmake: "-DQJS_BASELINE_JIT=ON -DQJS_BUILD_WERROR=ON"
+          - slug: linux-arm64-cross-qemu
+            label: Linux ARM64 Cross + QEMU (aarch64-linux-gnu-gcc + qemu-aarch64)
+            os: ubuntu-24.04
+            cc: aarch64-linux-gnu-gcc
+            cxx: aarch64-linux-gnu-g++
+            backend: LINUX_AARCH64
+            build_type: Release
+            extra_cmake: "-DQJS_BASELINE_JIT=ON -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=aarch64 -DCMAKE_CROSSCOMPILING_EMULATOR=qemu-aarch64;-L;/usr/aarch64-linux-gnu"
+          - slug: macos-intel
+            label: macOS Intel (MACOS_X86_64 + AOT)
+            os: macos-15-intel
+            cc: clang
+            cxx: clang++
+            backend: MACOS_X86_64
+            build_type: Release
+            extra_cmake: ""
+          - slug: macos-arm64
+            label: macOS Apple Silicon (MACOS_ARM64 + ARM64 TJIT + AOT)
+            os: macos-15
+            cc: clang
+            cxx: clang++
+            backend: MACOS_ARM64
+            build_type: Release
+            extra_cmake: "-DQJS_BASELINE_JIT=ON"
+          - slug: portable-linux
+            label: Linux x86-64 (PORTABLE C Fallback + AOT)
+            os: ubuntu-24.04
+            cc: gcc-13
+            cxx: g++-13
+            backend: PORTABLE
+            build_type: Release
+            extra_cmake: ""
+          - slug: linux-x86_64-shared
+            label: Linux x86-64 (BUILD_SHARED_LIBS=ON libqjs.so)
+            os: ubuntu-24.04
+            cc: gcc-13
+            cxx: g++-13
+            backend: PORTABLE
+            build_type: Release
+            extra_cmake: "-DBUILD_SHARED_LIBS=ON"
+          - slug: macos-arm64-shared
+            label: macOS Apple Silicon (BUILD_SHARED_LIBS=ON libqjs.dylib)
+            os: macos-15
+            cc: clang
+            cxx: clang++
+            backend: PORTABLE
+            build_type: Release
+            extra_cmake: "-DBUILD_SHARED_LIBS=ON"
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: vm/src/talaria/package-lock.json
+
+      - name: Install Linux toolchain
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          pkgs=(gcc-13 g++-13 binutils cmake ninja-build pkg-config)
+          if [[ "${{ matrix.slug }}" == "linux-arm64-cross-qemu" ]]; then
+            pkgs+=(gcc-aarch64-linux-gnu g++-aarch64-linux-gnu libc6-dev-arm64-cross qemu-user)
+          fi
+          sudo apt-get install -y --no-install-recommends "${pkgs[@]}"
+
+      - name: Ensure macOS Ninja & architecture match
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v ninja >/dev/null 2>&1 || brew install ninja
+          command -v pkg-config >/dev/null 2>&1 || brew install pkgconf
+          if [[ "${{ matrix.backend }}" == "MACOS_ARM64" ]]; then
+            test "$(uname -m)" = "arm64"
+          elif [[ "${{ matrix.backend }}" == "MACOS_X86_64" ]]; then
+            test "$(uname -m)" = "x86_64"
+          fi
+
+      - name: Configure & build Talaria AOT test suites (${{ matrix.backend }})
+        shell: bash
+        env:
+          CC: ${{ matrix.cc }}
+          CXX: ${{ matrix.cxx }}
+          EXPECTED_BACKEND: ${{ matrix.backend }}
+          EXTRA_CMAKE: ${{ matrix.extra_cmake }}
+        run: |
+          set -euo pipefail
+          extra_args=()
+          if [[ -n "${EXTRA_CMAKE}" ]]; then
+            read -r -a extra_args <<< "${EXTRA_CMAKE}"
+          fi
+          cmake -S vm -B "build/${{ matrix.slug }}" -G Ninja \
+            -DCMAKE_BUILD_TYPE="${{ matrix.build_type }}" \
+            -DQJS_FRAME_BACKEND="${EXPECTED_BACKEND}" \
+            -DQJS_FRAME_BUILD_TESTS=ON \
+            -DQJS_ENABLE_TALARIA_AOT=ON \
+            -DQJS_BUILD_CLI=ON \
+            -DQJS_PROPERTY_IC=ON \
+            -DQJS_BACKPORT_CONTEXT_OOM=ON \
+            ${extra_args[@]+"${extra_args[@]}"}
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+
+          bdir = Path("build/${{ matrix.slug }}")
+          info = json.loads((bdir / "interpreter-backend.json").read_text(encoding="utf-8"))
+          assert info["effective"] == os.environ["EXPECTED_BACKEND"], info
+          print("Verified effective backend:", info["effective"])
+          PY
+          cmake --build "build/${{ matrix.slug }}" --parallel 4
+          test -s "build/${{ matrix.slug }}/generated/talaria/talaria_self_kernels.c"
+          test -s "build/${{ matrix.slug }}/generated/talaria/talaria_qbc.c"
+
+      - name: Run existing fuzz, stability, gcstress, upstream & VM suites via talaria-aot CTest
+        shell: bash
+        env:
+          ASAN_OPTIONS: detect_stack_use_after_return=0:allocator_may_return_null=1:detect_leaks=1:halt_on_error=1
+          UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+          TSAN_OPTIONS: halt_on_error=1:second_deadlock_stack=1
+        run: |
+          set -euo pipefail
+          if [[ "${{ matrix.slug }}" == "linux-x86_64-tsan" ]]; then
+            ctest --test-dir "build/${{ matrix.slug }}" \
+              -L talaria-aot \
+              -R "aot-.*(stability-mt-runtime|stability-bytecode-roundtrip|jit-gcstress|vm-semantics|unit)" \
+              --no-tests=error \
+              --output-on-failure \
+              --parallel 4
+          else
+            ctest --test-dir "build/${{ matrix.slug }}" \
+              -L talaria-aot \
+              --no-tests=error \
+              --output-on-failure \
+              --parallel 4
+          fi
+
+      - name: Verify installed SDK consumer
+        if: >-
+          matrix.slug == 'linux-x86_64' ||
+          matrix.slug == 'linux-arm64' ||
+          matrix.slug == 'macos-intel' ||
+          matrix.slug == 'macos-arm64'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk_dir="$(pwd)/build/${{ matrix.slug }}-sdk"
+          rm -rf "${sdk_dir}"
+          cmake --install "build/${{ matrix.slug }}" --prefix "${sdk_dir}"
+          CC="${{ matrix.cc }}" CXX="${{ matrix.cxx }}" \
+            cmake -S vm/tests/common/consumer -B "build/${{ matrix.slug }}-consumer" -G Ninja \
+              -DCMAKE_BUILD_TYPE=Release \
+              -DCMAKE_PREFIX_PATH="${sdk_dir}"
+          cmake --build "build/${{ matrix.slug }}-consumer" --parallel 2
+          ctest --test-dir "build/${{ matrix.slug }}-consumer" --output-on-failure
+
+      - name: Upload CTest logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: qjsc-aot-logs-${{ matrix.slug }}
+          path: build/${{ matrix.slug }}/Testing/Temporary/
+          if-no-files-found: ignore
+
+  windows-aot:
+    name: ${{ matrix.label }}
+    if: >-
+      github.event_name != 'workflow_dispatch' ||
+      inputs.target == 'all' ||
+      inputs.target == matrix.slug
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - slug: windows-msvc-md
+            label: Windows x64 (WIN_X86_64 MSVC /MD + AOT Suites + SDK Consumer)
+            toolchain: msvc
+            backend: WIN_X86_64
+            runtime: MultiThreadedDLL
+            shared: false
+          - slug: windows-msvc-mt
+            label: Windows x64 (WIN_X86_64 MSVC /MT + AOT Suites)
+            toolchain: msvc
+            backend: WIN_X86_64
+            runtime: MultiThreaded
+            shared: false
+          - slug: windows-mingw
+            label: Windows x64 (WIN_X86_64 MinGW GCC 13.1 + AOT Suites)
+            toolchain: mingw
+            backend: WIN_X86_64
+            runtime: ""
+            shared: false
+          - slug: windows-portable-msvc
+            label: Windows x64 (PORTABLE MSVC /MD + AOT Suites)
+            toolchain: msvc
+            backend: PORTABLE
+            runtime: MultiThreadedDLL
+            shared: false
+          - slug: windows-msvc-shared
+            label: Windows x64 (BUILD_SHARED_LIBS=ON MSVC qjs.dll)
+            toolchain: msvc
+            backend: PORTABLE
+            runtime: MultiThreadedDLL
+            shared: true
+          - slug: windows-mingw-shared
+            label: Windows x64 (BUILD_SHARED_LIBS=ON MinGW libqjs.dll)
+            toolchain: mingw
+            backend: PORTABLE
+            runtime: ""
+            shared: true
+    steps:
+      - name: Configure Git LF endings before checkout
+        shell: pwsh
+        run: |
+          git config --global core.autocrlf false
+          if ($LASTEXITCODE -ne 0) { throw "Failed to configure core.autocrlf" }
+
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: vm/src/talaria/package-lock.json
+
+      - name: Install pinned Win64 MinGW GCC 13.1.0 toolchain
+        if: matrix.toolchain == 'mingw'
+        id: mingw
+        shell: pwsh
+        run: |
+          python -B vm/ci/install_win64_mingw.py --github-output $env:GITHUB_OUTPUT
+          if ($LASTEXITCODE -ne 0) { throw "Failed to install Win64 MinGW toolchain" }
+
+      - name: Build & run talaria-aot CTest suites (${{ matrix.label }})
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $buildDir = "build/${{ matrix.slug }}"
+          $toolchain = '${{ matrix.toolchain }}'
+          $expectedBackend = '${{ matrix.backend }}'
+
+          $cmakeArgs = @(
+            '-S', 'vm',
+            '-B', $buildDir,
+            '-G', 'Ninja',
+            '-DCMAKE_BUILD_TYPE=Release',
+            "-DQJS_FRAME_BACKEND=$expectedBackend",
+            '-DQJS_FRAME_BUILD_TESTS=ON',
+            '-DQJS_ENABLE_TALARIA_AOT=ON',
+            '-DQJS_BUILD_CLI=ON',
+            '-DQJS_PROPERTY_IC=ON',
+            '-DQJS_BACKPORT_CONTEXT_OOM=ON'
+          )
+          if ('${{ matrix.shared }}' -eq 'true') {
+            $cmakeArgs += '-DBUILD_SHARED_LIBS=ON'
+          }
+
+          if ($toolchain -eq 'mingw') {
+            $cmake = '${{ steps.mingw.outputs.cmake }}'
+            $ninja = '${{ steps.mingw.outputs.ninja }}'
+            $ctest = Join-Path (Split-Path -Parent $cmake) 'ctest.exe'
+            $activeCc = '${{ steps.mingw.outputs.gcc }}'
+            $env:Path = "${{ steps.mingw.outputs.mingw_bin }};$env:Path"
+            $cmakeArgs += @(
+              "-DCMAKE_MAKE_PROGRAM=$ninja",
+              "-DCMAKE_C_COMPILER=$activeCc"
+            )
+          } else {
+            $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+            $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+            if (-not $vsPath) { throw "MSVC installation not found" }
+            Import-Module (Join-Path $vsPath 'Common7/Tools/Microsoft.VisualStudio.DevShell.dll')
+            Enter-VsDevShell -VsInstallPath $vsPath -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64'
+            $cmake = 'cmake'
+            $ctest = 'ctest'
+            $rt = '${{ matrix.runtime }}'
+            if ($rt) {
+              $cmakeArgs += "-DCMAKE_MSVC_RUNTIME_LIBRARY=$rt"
+            }
+          }
+
+          & $cmake @cmakeArgs
+          if ($LASTEXITCODE -ne 0) { throw "CMake configure failed" }
+          & $cmake --build $buildDir --parallel 4
+          if ($LASTEXITCODE -ne 0) { throw "CMake build failed" }
+          & $ctest --test-dir $buildDir -L talaria-aot --no-tests=error --output-on-failure --parallel 4
+          if ($LASTEXITCODE -ne 0) { throw "CTest talaria-aot failed" }
+
+          if ('${{ matrix.slug }}' -eq 'windows-msvc-md') {
+            $sdkDir = Join-Path (Get-Location) "build/${{ matrix.slug }}-sdk"
+            & $cmake --install $buildDir --prefix $sdkDir
+            if ($LASTEXITCODE -ne 0) { throw "CMake install failed" }
+            & $cmake -S vm/tests/common/consumer -B "build/${{ matrix.slug }}-consumer" -G Ninja `
+              -DCMAKE_BUILD_TYPE=Release `
+              "-DCMAKE_PREFIX_PATH=$sdkDir"
+            if ($LASTEXITCODE -ne 0) { throw "Consumer configure failed" }
+            & $cmake --build "build/${{ matrix.slug }}-consumer" --parallel 2
+            if ($LASTEXITCODE -ne 0) { throw "Consumer build failed" }
+            & $ctest --test-dir "build/${{ matrix.slug }}-consumer" --output-on-failure
+            if ($LASTEXITCODE -ne 0) { throw "Consumer CTest failed" }
+          }
+
+      - name: Upload CTest logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: qjsc-aot-logs-${{ matrix.slug }}
+          path: build/${{ matrix.slug }}/Testing/Temporary/
+          if-no-files-found: ignore
+
+  test262-aot:
+    name: Official TC39 Test262 Gate (TVM + AOT & TJIT + AOT)
+    if: >-
+      github.event_name != 'workflow_dispatch' ||
+      inputs.target == 'all' ||
+      inputs.target == 'test262-aot'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: vm/src/talaria/package-lock.json
+
+      - name: Install toolchain & checkout pinned TC39 Test262 corpus
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-13 g++-13 binutils cmake ninja-build git
+          t262_commit="$(python3 -c 'import vm.ci.verify_test262 as v; print(v.TEST262_COMMIT)')"
+          git init test262
+          git -C test262 remote add origin https://github.com/tc39/test262.git
+          git -C test262 fetch --depth 1 origin "${t262_commit}"
+          git -C test262 checkout FETCH_HEAD
+
+      - name: Build aot-run-test262 & verify 82,220-test Test262 parity vs TJIT/TVM
+        shell: bash
+        run: |
+          set -euo pipefail
+          CC=gcc-13 CXX=g++-13 cmake -S vm -B build/test262-aot -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DQJS_FRAME_BACKEND=LINUX_X86_64 \
+            -DQJS_BASELINE_JIT=ON \
+            -DQJS_FRAME_BUILD_TESTS=ON \
+            -DQJS_ENABLE_TALARIA_AOT=ON \
+            -DQJS_BUILD_CLI=ON \
+            -DQJS_PROPERTY_IC=ON \
+            -DQJS_BACKPORT_CONTEXT_OOM=ON \
+            -DQJS_TEST262_DIR="$PWD/test262"
+          cmake --build build/test262-aot --parallel 4 --target aot-run-test262
+          TALARIA_REQUIRE_HITS=1 QJS_BASELINE_JIT=0 \
+            python3 -B vm/ci/verify_test262.py \
+              --repo-root "$PWD" \
+              --test262-dir "$PWD/test262" \
+              --runner "$PWD/build/test262-aot/aot-run-test262" \
+              --label aot-tvm-linux-x86_64
+          TALARIA_REQUIRE_HITS=1 QJS_BASELINE_JIT=1 QJS_BASELINE_JIT_THRESHOLD=1 \
+            python3 -B vm/ci/verify_test262.py \
+              --repo-root "$PWD" \
+              --test262-dir "$PWD/test262" \
+              --runner "$PWD/build/test262-aot/aot-run-test262" \
+              --label aot-tjit-linux-x86_64

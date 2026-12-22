@@ -1476,6 +1476,24 @@ def main():
     (native_dir / "PREPARE.json").write_text(
         json.dumps(receipt, indent=2) + "\n", encoding="utf-8", newline="\n"
     )
+    tlr_patch = source / "src/talaria/vm-bridge/patch_native_zf.py"
+    if tlr_patch.exists():
+        import subprocess
+
+        subprocess.run(
+            [
+                sys.executable,
+                "-B",
+                str(tlr_patch),
+                "--backend",
+                "win64",
+                "--native-dir",
+                str(native_dir),
+                "--backports-dir",
+                str(build / "generated/backports"),
+            ],
+            check=True,
+        )
     print(
         f"WIN_X86_64 NATIVE PREPARED: property_ic={receipt['property_ic']}, "
         f"masm={masm_out.name}, gas={gas_out.name}"

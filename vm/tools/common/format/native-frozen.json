@@ -75,7 +75,7 @@
       "reason": "pinned upstream source"
     },
     "qjsc.c": {
-      "sha256": "0d8ce14fce606a87bbdf9521badd2147c12a1ad5961510fec9e69a3292e59a47",
+      "sha256": "f0658230fbb4953d9727681f57b0ac980f135ded62d6a1fe88616d78b1b1bb10",
       "reason": "pinned upstream source"
     },
     "src/common/call/quickjs-interpreter-bigint.inc": {

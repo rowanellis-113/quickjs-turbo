@@ -2,6 +2,8 @@ prefix=@QJS_TURBO_PC_PREFIX@
 exec_prefix=${prefix}
 libdir=@QJS_TURBO_PC_LIBDIR@
 includedir=@QJS_TURBO_PC_INCLUDEDIR@
+bindir=@QJS_TURBO_PC_BINDIR@
+qjsc=${bindir}/qjsc@QJS_TURBO_EXE_SUFFIX@
 
 Name: quickjs-turbo
 Description: High-performance zero-JIT QuickJS engine (100% quickjs.h drop-in ABI)

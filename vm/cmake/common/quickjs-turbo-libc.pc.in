@@ -1,0 +1,14 @@
+prefix=@QJS_TURBO_PC_PREFIX@
+exec_prefix=${prefix}
+libdir=@QJS_TURBO_PC_LIBDIR@
+includedir=@QJS_TURBO_PC_INCLUDEDIR@
+bindir=@QJS_TURBO_PC_BINDIR@
+qjsc=${bindir}/qjsc@QJS_TURBO_EXE_SUFFIX@
+
+Name: quickjs-turbo-libc
+Description: QuickJS-Turbo standard library modules (qjs:std, qjs:os, qjs:bjson) for qjsc -e standalone binaries
+Version: @QJS_TURBO_PC_VERSION@
+URL: https://github.com/rowanellis-113/quickjs-turbo
+Requires: quickjs-turbo = @QJS_TURBO_PC_VERSION@
+Libs: @QJS_TURBO_LIBC_PC_LIBS@
+Cflags: -I${includedir}@QJS_TURBO_LIBC_PC_CFLAGS@

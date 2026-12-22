@@ -1,0 +1,11 @@
+{
+  "name": "@quickjs-turbo/talaria",
+  "version": "7.0.0",
+  "private": true,
+  "description": "Talaria Zero-PGO Zero-Frame AOT-C Compiler embedded in QuickJS-Turbo qjsc (--aot)",
+  "type": "module",
+  "main": "./src/compiler.mjs",
+  "dependencies": {
+    "acorn": "^8.14.0"
+  }
+}

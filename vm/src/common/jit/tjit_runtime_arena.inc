@@ -403,6 +403,19 @@ static inline void tjit_sync_code_call_entries(TJitRuntime *jrt, TJitCode *jc)
 {
     if (!jrt || !jc)
         return;
+#ifdef QJS_TALARIA_ZERO_FRAME
+    if (jc->owner_bc && ((const JSFunctionBytecode *)jc->owner_bc)->tlr_kernel_id != 0 &&
+        !jc->disabled) {
+        if (jrt->tlr_dcs_entry) {
+            jc->fast_call_entry = jrt->tlr_dcs_entry;
+            jc->direct_entry = jrt->tlr_dcs_entry;
+            jc->direct_borrow_entry = jrt->tlr_dcs_entry;
+        }
+        if (jrt->tlr_pcs_entry)
+            jc->proto_call_entry = jrt->tlr_pcs_entry;
+        return;
+    }
+#endif
     if (jc->disabled) {
         jc->dcs_lane_idx = 5;
         jc->pcs_lane_idx = 3;

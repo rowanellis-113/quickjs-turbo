@@ -337,6 +337,11 @@ static int qlzy_write_one_func(QJSLazyWriter *w, const JSFunctionBytecode *b, Dy
          js_source_slice_is_immutable(w->ctx->rt, b->source, (size_t)b->source_len));
     int emit_header_pc2line_len = (w->allow_debug && b->pc2line_len > 0 && b->pc2line_buf != NULL);
     int emit_col_num = (w->allow_debug && b->col_num != 0);
+    uint16_t tlr_ser_kid = 0, tlr_ser_cid = 0;
+#ifdef QJS_TALARIA_ZERO_FRAME
+    tlr_bc_get_wire_meta(b, &tlr_ser_kid, &tlr_ser_cid);
+#endif
+    int emit_tlr_meta = (tlr_ser_kid != 0 || tlr_ser_cid != 0);
 
     flags |= (uint16_t)(b->has_prototype & 1) << 0;
     flags |= (uint16_t)(b->has_simple_parameter_list & 1) << 1;
@@ -352,6 +357,7 @@ static int qlzy_write_one_func(QJSLazyWriter *w, const JSFunctionBytecode *b, Dy
     flags |= (uint16_t)(emit_source_offset ? 1 : 0) << 12;
     flags |= (uint16_t)(emit_header_pc2line_len ? 1 : 0) << 13;
     flags |= (uint16_t)(emit_col_num ? 1 : 0) << 14;
+    flags |= (uint16_t)(emit_tlr_meta ? 1 : 0) << 15;
     qlzy_put_u16(stub_db, flags);
     qlzy_put_u8(stub_db, b->is_strict_mode ? 1 : 0);
     if (qlzy_writer_put_atom(w, stub_db, b->func_name))
@@ -528,6 +534,10 @@ static int qlzy_write_one_func(QJSLazyWriter *w, const JSFunctionBytecode *b, Dy
             qlzy_put_leb128(body_db, (uint32_t)b->pc2line_len);
         if (b->pc2line_len > 0 && b->pc2line_buf)
             dbuf_put(body_db, b->pc2line_buf, (size_t)b->pc2line_len);
+    }
+    if (emit_tlr_meta) {
+        qlzy_put_leb128(body_db, tlr_ser_kid);
+        qlzy_put_leb128(body_db, tlr_ser_cid);
     }
     return dbuf_error(stub_db) || dbuf_error(body_db) ? -1 : 0;
 
@@ -1170,6 +1180,8 @@ static no_inline int qjs_lazy_materialize_func(JSContext *ctx, JSFunctionBytecod
     int has_debug_info = (stub_flags >> 11) & 1;
     int has_header_pc2line_len = (stub_flags >> 13) & 1;
     int has_col_num = (stub_flags >> 14) & 1;
+    int has_tlr_meta = (stub_flags >> 15) & 1;
+    uint32_t tlr_kid32 = 0, tlr_cid32 = 0;
     /* Borrow pc2line zero-copy directly from caller/mmap-backed QBC images.
      * On JS_ReadObject()'s internal heap-copied image (qjs_qbc_free_owned_buf), pack pc2line
      * inline into st->u.payload instead so an escaping closure never pins a multi-MB heap copy. */
@@ -1464,6 +1476,14 @@ static no_inline int qjs_lazy_materialize_func(JSContext *ctx, JSFunctionBytecod
         }
     }
 
+    if (has_tlr_meta) {
+        if (qlzy_get_leb128(&c, &tlr_kid32) || qlzy_get_leb128(&c, &tlr_cid32) ||
+            tlr_kid32 > 32767u || tlr_cid32 > 32767u) {
+            JS_ThrowSyntaxError(ctx, "invalid lazy aot metadata");
+            goto fail_bc;
+        }
+    }
+
     js_free(ctx, regexp_slots);
 
     /* Atomically commit materialized state onto b (pointer b never moved!).
@@ -1497,6 +1517,12 @@ static no_inline int qjs_lazy_materialize_func(JSContext *ctx, JSFunctionBytecod
         }
 #endif
     }
+#ifdef QJS_TALARIA_ZERO_FRAME
+    if (tlr_kid32 != 0)
+        tlr_bind_or_stash_bytecode(ctx, b, (uint16_t)tlr_kid32);
+    else if (tlr_cid32 != 0)
+        tlr_bc_set_cmp_id(b, (uint16_t)tlr_cid32);
+#endif
 
     if (img->materialized_bitmap && func_id < img->func_count) {
         uint32_t byte_i = func_id >> 3;

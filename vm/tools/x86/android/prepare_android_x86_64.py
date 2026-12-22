@@ -88,6 +88,13 @@ def main() -> int:
         "--command-source",
         command_source,
     )
+    tlr_patch = source / "src/talaria/vm-bridge/patch_native_zf.py"
+    if tlr_patch.exists():
+        import subprocess
+
+        subprocess.run(
+            [sys.executable, "-B", str(tlr_patch), "--native-dir", str(output)], check=True
+        )
     adapt_all(source, output)
     return 0
 

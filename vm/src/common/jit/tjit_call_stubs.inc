@@ -584,6 +584,12 @@ static __maybe_unused void tjit_emit_dcs_thin_epilogue(TJitBuf *c, TJitRuntime *
     x_ret(c);
 }
 
+#ifdef QJS_TALARIA_ZERO_FRAME
+static int tlr_tjit_pcs_handler(TJitState *st, JSObject *recv, JSObject *mo, JSValue *argv,
+                                uint64_t argc_bor, JSValue *out_ret);
+static int tlr_tjit_dcs_handler(TJitState *st, JSValue *call_argv, int argc, int call_mode);
+static void tlr_tjit_state_entry(TJitState *st);
+#endif
 static __maybe_unused uint8_t *tjit_ensure_proto_call_stub(TJitRuntime *jrt)
 {
     if (!jrt)
@@ -1081,6 +1087,37 @@ static __maybe_unused uint8_t *tjit_ensure_proto_call_stub(TJitRuntime *jrt)
         x_jmp(c, pcs_after_r9);
     }
 
+#ifdef QJS_TALARIA_ZERO_FRAME
+    int32_t tlr_pcs_lbl = tb_new_label(c);
+    x_align_code_nop(c, 15u);
+    tb_bind(c, tlr_pcs_lbl);
+    {
+        int32_t tp_exc = tb_new_label(c);
+        x_arch_entry(c);
+        x_mov_mr(c, X_RBX, offsetof(TJitState, pc), X_RCX);
+        x_sub64_ri(c, X_RSP, 24);
+        x_mov_mr(c, X_RSP, 16, X_R9);
+        x_mov_rr(c, X_RDI, X_RBX);
+        x_mov_rr(c, X_RCX, X_R9);
+        x_mov_rr(c, X_R9, X_RSP);
+        x_mov_rr(c, X_RAX, X_RSI);
+        x_mov_rr(c, X_RSI, X_R8);
+        x_mov_rr(c, X_R8, X_RAX);
+        x_mov_rr(c, X_RDX, X_R10);
+        x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)tlr_tjit_pcs_handler);
+        x_call_c_reg(c, X_RAX);
+        x_test32_rr(c, X_RAX, X_RAX);
+        x_jcc(c, X_CC_NE, tp_exc);
+        x_mov_rm(c, X_R13, X_RSP, 16);
+        x_load_jsval(c, X_RAX, X_RDX, X_RSP, 0);
+        x_add64_ri(c, X_RSP, 24);
+        x_ret(c);
+        tb_bind(c, tp_exc);
+        x_add64_ri(c, X_RSP, 24);
+        x_mov_ri32(c, X_RDX, 0x7ffffffe);
+        x_ret(c);
+    }
+#endif
     if (!tb_link(c) || c->oom) {
         tb_free(&buf);
         return NULL;
@@ -1096,6 +1133,9 @@ static __maybe_unused uint8_t *tjit_ensure_proto_call_stub(TJitRuntime *jrt)
         jrt->pcs_lanes[4] = rx + buf.labels[pcs_lane4];
         jrt->pcs_lanes[5] = rx + buf.labels[pcs_lane5];
         jrt->pcs_t2_cd_tramp = rx + buf.labels[pcs_t2_cd_tramp_lbl];
+#ifdef QJS_TALARIA_ZERO_FRAME
+        jrt->tlr_pcs_entry = rx + buf.labels[tlr_pcs_lbl];
+#endif
     }
     tb_free(&buf);
     return rx;
@@ -3328,6 +3368,14 @@ static __maybe_unused uint8_t *tjit_build_direct_call_stub_unified(TJitRuntime *
         x_jmp_rm(c, X_R8, offsetof(TJitCode, direct_entry));
     }
 
+#ifdef QJS_TALARIA_ZERO_FRAME
+    int32_t tlr_dcs_lbl = tb_new_label(c);
+    x_align_code_nop(c, 15u);
+    tb_bind(c, tlr_dcs_lbl);
+    x_arch_entry(c);
+    x_mov_ri64(c, X_R8, (uint64_t)(uintptr_t)tlr_tjit_dcs_handler);
+    x_jmp(c, cf_h_direct_c);
+#endif
     if (!tb_link(c) || c->oom) {
         tb_free(&buf);
         return NULL;
@@ -3349,6 +3397,9 @@ static __maybe_unused uint8_t *tjit_build_direct_call_stub_unified(TJitRuntime *
         jrt->dcs_t2_cd_tramp = rx + buf.labels[dcs_t2_cd_tramp_lbl];
         jrt->dcs_bmat_tramp = rx + buf.labels[dcs_bchk_lbl];
         jrt->dcs_cfunc_fast_entry = rx + buf.labels[cf_is_cfunc];
+#ifdef QJS_TALARIA_ZERO_FRAME
+        jrt->tlr_dcs_entry = rx + buf.labels[tlr_dcs_lbl];
+#endif
         tjit_populate_dcs_cfunc_tab(
             jrt, rx + buf.labels[cf_h_direct_c], rx + buf.labels[cf_h_reentrant_c],
             rx + buf.labels[cf_h_pop], rx + buf.labels[cf_h_push], rx + buf.labels[cf_h_imul],

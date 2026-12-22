@@ -72,6 +72,10 @@ static inline int tjit_direct_call_js_nt(JSContext *ctx, JSValueConst func_obj,
     if (unlikely(p->class_id != JS_CLASS_BYTECODE_FUNCTION))
         return -1;
     JSFunctionBytecode *cb = p->u.func.function_bytecode;
+#ifdef QJS_TALARIA_ZERO_FRAME
+    if (unlikely(cb->tlr_kernel_id != 0 && !is_ctor))
+        return tlr_invoke_bytecode_kernel(ctx, cb, p, this_val, argc, call_argv, pret);
+#endif
     TJitCode *jc = cb->tjit_code;
     if (unlikely(!jc)) {
         JSRuntime *rt = ctx->rt;

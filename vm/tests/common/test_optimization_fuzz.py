@@ -51,6 +51,79 @@ def run(command, directory, env):
     return output
 
 
+def compile_aot_binary(args, c_src, out_bin, directory, env):
+    stem = Path(args.aot_cc).stem.lower()
+    is_cl = stem in ("cl", "clang-cl")
+    archives = [str(p) for p in (args.aot_libqjs_libc, args.aot_libqjs) if p and p.exists()]
+    includes = [str(args.aot_upstream_dir)] if args.aot_upstream_dir else []
+    if is_cl:
+        rt_map = {
+            "MultiThreaded": "/MT",
+            "MultiThreadedDebug": "/MTd",
+            "MultiThreadedDLL": "/MD",
+            "MultiThreadedDebugDLL": "/MDd",
+        }
+        rt_flag = rt_map.get(args.aot_cl_rt or "", "/MD")
+        c11 = ["/experimental:c11atomics"] if stem == "cl" else []
+        sh_defs = ["/DUSING_QJS_SHARED"] if args.aot_shared else []
+        if args.aot_shared and args.aot_libqjs_libc and args.aot_libqjs_libc.exists():
+            sh_defs.append("/DQUICKJS_NG_BUILD")
+        cmd = [
+            args.aot_cc,
+            "/nologo",
+            "/O1",
+            rt_flag,
+            "/std:c11",
+            *c11,
+            "/utf-8",
+            "/D_CRT_SECURE_NO_WARNINGS",
+            "/DWIN32_LEAN_AND_MEAN",
+            *sh_defs,
+            *[f"/I{inc}" for inc in includes],
+            str(c_src),
+            *archives,
+            *(["/fsanitize=address"] if args.aot_asan else []),
+            f"/Fe:{out_bin}",
+            "/link",
+            "/STACK:8388608",
+        ]
+    else:
+        sh_defs = ["-DUSING_QJS_SHARED"] if args.aot_shared else []
+        if os.name == "nt":
+            if args.aot_shared and args.aot_libqjs_libc and args.aot_libqjs_libc.exists():
+                sh_defs.append("-DQUICKJS_NG_BUILD")
+            sys_libs = ["-Wl,--stack,8388608", "-static-libgcc", "-lm", "-lpthread"]
+            if not args.aot_shared:
+                sys_libs.insert(1, "-static")
+        elif args.aot_system_name == "Darwin":
+            sys_libs = ["-lm", "-lpthread"]
+            if args.aot_shared and args.aot_shlib_dir:
+                sys_libs.append(f"-Wl,-rpath,{args.aot_shlib_dir}")
+        else:
+            sys_libs = ["-lm", "-lpthread", "-ldl"]
+            if args.aot_shared and args.aot_shlib_dir:
+                sys_libs.append(f"-Wl,-rpath,{args.aot_shlib_dir}")
+        san = []
+        if args.aot_asan:
+            san += ["-fsanitize=address", "-fno-sanitize-recover=all"]
+        if args.aot_ubsan:
+            san += ["-include", "stddef.h", "-fsanitize=undefined", "-fno-sanitize-recover=all"]
+        cmd = [
+            args.aot_cc,
+            "-O1",
+            "-std=gnu11",
+            *sh_defs,
+            *[f"-I{inc}" for inc in includes],
+            str(c_src),
+            *archives,
+            *sys_libs,
+            *san,
+            "-o",
+            str(out_bin),
+        ]
+    run(cmd, directory, env)
+
+
 def observe(args, seed, directory, env, entry):
     rng = random.Random(f"turbo-witness-v1/{seed}")
     shapes = rng.randint(8, 12)
@@ -122,7 +195,13 @@ def check(args, directory, summary):
     js = directory / "program.js"
     (directory / "load.js").write_text(LOADER, encoding="utf-8")
     for seed in range(args.seed, args.seed + args.count):
-        for name in ("witness.js", "program.qbc"):
+        for name in (
+            "witness.js",
+            "program.qbc",
+            "program_aot.c",
+            "program_aot",
+            "program_aot.exe",
+        ):
             (directory / name).unlink(missing_ok=True)
         source, expected = program(seed, args.family)
         js.write_bytes(source.encode("utf-8"))
@@ -162,6 +241,50 @@ def check(args, directory, summary):
                         env | {"QJS_BASELINE_JIT": "1", "QJS_BASELINE_JIT_THRESHOLD": "1"},
                     )
                 )
+            if args.talaria_aot and args.aot_cc and args.aot_libqjs:
+                entry["running"] = "compile-talaria-aot"
+                aot_c = directory / "program_aot.c"
+                sfx = ".exe" if (os.name == "nt" or args.aot_system_name == "Windows") else ""
+                aot_bin = directory / f"program_aot{sfx}"
+                run(
+                    [
+                        *args.runner,
+                        str(args.qjsc),
+                        "--aot",
+                        "-e",
+                        "-C",
+                        "-n",
+                        "program.js",
+                        "-o",
+                        str(aot_c),
+                        "program.js",
+                    ],
+                    directory,
+                    env | {"TALARIA_STRESS_ADMISSION": "1"},
+                )
+                compile_aot_binary(args, aot_c, aot_bin, directory, env)
+                aot_exec_env = dict(env)
+                if args.aot_shared and args.aot_shlib_dir:
+                    sh_s = str(args.aot_shlib_dir)
+                    for ek in ("LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH", "PATH"):
+                        prev = aot_exec_env.get(ek, "")
+                        aot_exec_env[ek] = f"{sh_s}{os.pathsep}{prev}" if prev else sh_s
+                modes.append(
+                    (
+                        "talaria-aot-tvm",
+                        [*args.runner, str(aot_bin)],
+                        aot_exec_env | {"QJS_BASELINE_JIT": "0"},
+                    )
+                )
+                if args.baseline_jit:
+                    modes.append(
+                        (
+                            "talaria-aot-tjit-t1",
+                            [*args.runner, str(aot_bin)],
+                            aot_exec_env
+                            | {"QJS_BASELINE_JIT": "1", "QJS_BASELINE_JIT_THRESHOLD": "1"},
+                        )
+                    )
         for name, command, mode_env in modes:
             entry["running"] = name
             result = run(command, directory, mode_env)
@@ -199,6 +322,17 @@ def main():
     parser.add_argument("--observer", type=Path)
     parser.add_argument("--observe-arguments", action="store_true")
     parser.add_argument("--baseline-jit", action="store_true")
+    parser.add_argument("--talaria-aot", action="store_true")
+    parser.add_argument("--aot-cc")
+    parser.add_argument("--aot-libqjs", type=Path)
+    parser.add_argument("--aot-libqjs-libc", type=Path)
+    parser.add_argument("--aot-upstream-dir", type=Path)
+    parser.add_argument("--aot-system-name", default="")
+    parser.add_argument("--aot-cl-rt", default="")
+    parser.add_argument("--aot-shared", action="store_true")
+    parser.add_argument("--aot-shlib-dir", type=Path)
+    parser.add_argument("--aot-asan", action="store_true")
+    parser.add_argument("--aot-ubsan", action="store_true")
     parser.add_argument("--backend-receipt", type=Path)
     parser.add_argument("--toolchain")
     parser.add_argument("--seed", type=int, default=os.environ.get("QJS_OPT_TEST_SEED", "17000"))

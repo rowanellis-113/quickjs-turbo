@@ -741,6 +741,10 @@ typedef struct TJitRuntime {
     uint64_t prom_species_epoch;
     void *prom_catch_proto_shape;
     uint64_t prom_catch_epoch;
+#ifdef QJS_TALARIA_ZERO_FRAME
+    uint8_t *tlr_dcs_entry;
+    uint8_t *tlr_pcs_entry;
+#endif
 } TJitRuntime;
 #define TJIT_SHAPE_POOL_MAX 512u
 

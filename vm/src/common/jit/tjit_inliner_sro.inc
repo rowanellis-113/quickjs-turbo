@@ -406,6 +406,10 @@ static int tc_inl_check_common_op(JSContext *ctx, JSFunctionBytecode *cb, JSVarR
                                   const uint8_t *cbc, uint32_t clen, uint32_t p, int op,
                                   int is_method, int *p_uses_th, uint32_t *p_inner_calls)
 {
+#ifdef QJS_TALARIA_ZERO_FRAME
+    if (cb && cb->tlr_kernel_id != 0)
+        return 0;
+#endif
     switch (op) {
     case OP_nop:
 #ifdef QJS_DEBUGGER

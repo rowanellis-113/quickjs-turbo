@@ -2649,6 +2649,10 @@ static int a64_t2_is_inlineable_leaf_callee_ex(JSContext *ctx, JSFunctionBytecod
 {
     if (!cb || cb == caller_b || cb->realm != ctx || cb->func_kind != JS_FUNC_NORMAL)
         return 0;
+#ifdef QJS_TALARIA_ZERO_FRAME
+    if (cb->tlr_kernel_id != 0)
+        return 0;
+#endif
     if (cb->is_derived_class_constructor || cb->need_home_object)
         return 0;
     if (!cb->byte_code_buf || cb->byte_code_len <= 0 || cb->byte_code_len > 96)

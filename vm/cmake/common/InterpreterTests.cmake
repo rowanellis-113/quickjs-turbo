@@ -2144,3 +2144,463 @@ if(QJS_ENABLE_ASAN
         endif()
     endforeach()
 endif()
+
+# Talaria AOT (`qjsc --aot`) parity across existing fuzz, gcstress, stability, upstream & test262 suites
+if(_qjs_talaria_aot_ready
+   AND TARGET qjsc
+   AND Python3_EXECUTABLE)
+    set(_qjs_aot_gen_dir "${CMAKE_CURRENT_BINARY_DIR}/generated/talaria-tests")
+    file(MAKE_DIRECTORY "${_qjs_aot_gen_dir}")
+    set(_qjs_aot_shim_hdr "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/aot_harness_shim.h")
+    set(_qjs_aot_gen_py "${CMAKE_CURRENT_SOURCE_DIR}/tools/common/gen_aot_harness.py")
+
+    macro(_qjs_apply_aot_shim tgt)
+        if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+            target_compile_options(
+                "${tgt}" PRIVATE "$<$<COMPILE_LANGUAGE:C>:SHELL:-include ${_qjs_aot_shim_hdr}>")
+        elseif(WIN32)
+            target_compile_options("${tgt}" PRIVATE "/FI${_qjs_aot_shim_hdr}")
+        endif()
+    endmacro()
+
+    macro(_qjs_build_aot_standalone_exe tgt_name out_stem extra_qjsc_flags)
+        set(_aot_c "${_qjs_aot_gen_dir}/${out_stem}.c")
+        add_custom_command(
+            OUTPUT "${_aot_c}"
+            COMMAND
+                "${CMAKE_COMMAND}" -E env "TALARIA_STRESS_ADMISSION=1"
+                "ASAN_OPTIONS=detect_stack_use_after_return=0:allocator_may_return_null=1"
+                ${CMAKE_CROSSCOMPILING_EMULATOR} "$<TARGET_FILE:qjsc>" --aot -e ${extra_qjsc_flags}
+                -o "${_aot_c}" ${ARGN}
+            DEPENDS qjsc ${ARGN}
+            VERBATIM)
+        set_source_files_properties("${_aot_c}" PROPERTIES GENERATED TRUE)
+        add_executable("${tgt_name}" "${_aot_c}")
+        add_qjs_libc_if_needed("${tgt_name}")
+        target_include_directories("${tgt_name}" PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}"
+                                                         "${QJS_UPSTREAM_DIR}")
+        target_compile_definitions("${tgt_name}" PRIVATE ${qjs_defines})
+        target_link_libraries("${tgt_name}" PRIVATE qjs)
+    endmacro()
+
+    set(_aot_modes "tvm")
+    if(QJS_BASELINE_JIT_EFFECTIVE)
+        list(APPEND _aot_modes "tjit")
+    endif()
+
+    # 1. Existing fuzz_tjit_diff.c (differential grammar seeds + IRQ reentry + monotonic OOM sweeps)
+    if(NOT QJS_LIBFUZZER)
+        set(_aot_fuzz_bundle "${_qjs_aot_gen_dir}/aot_fuzz_diff_bundle.c")
+        set(_aot_fuzz_seed_count 300)
+        if(QJS_ENABLE_GC_STRESS)
+            set(_aot_fuzz_seed_count 20)
+        endif()
+        add_custom_command(
+            OUTPUT "${_aot_fuzz_bundle}"
+            COMMAND
+                "${Python3_EXECUTABLE}" -B "${_qjs_aot_gen_py}" --qjsc "$<TARGET_FILE:qjsc>"
+                --output "${_aot_fuzz_bundle}" --c-source
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/fuzz_tjit_diff.c" --fuzz-tjit-seeds
+                ${_aot_fuzz_seed_count} --stress-admission --emulator "${_qjs_aot_emu_joined}"
+            DEPENDS qjsc "${_qjs_aot_gen_py}"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/fuzz_tjit_diff.c"
+            VERBATIM)
+        set_source_files_properties("${_aot_fuzz_bundle}" PROPERTIES GENERATED TRUE)
+        add_executable(aot-test-fuzz-diff tests/common/fuzz_tjit_diff.c "${_aot_fuzz_bundle}")
+        target_compile_features(aot-test-fuzz-diff PRIVATE c_std_11)
+        target_compile_definitions(aot-test-fuzz-diff PRIVATE QJS_AOT_SHIM_MODE_DIFF=1)
+        _qjs_apply_aot_shim(aot-test-fuzz-diff)
+        target_link_libraries(aot-test-fuzz-diff PRIVATE quickjs-turbo::qjs)
+
+        add_test(NAME aot-tvm-fuzz-diff COMMAND aot-test-fuzz-diff ${_aot_fuzz_seed_count})
+        set_tests_properties(
+            aot-tvm-fuzz-diff
+            PROPERTIES ENVIRONMENT
+                       "QJS_AOT_SHIM_TVM_ONLY=1;TALARIA_REQUIRE_HITS=1"
+                       PASS_REGULAR_EXPRESSION
+                       "TJIT_FUZZ_DIFF_AND_OOM_PASS"
+                       LABELS
+                       "talaria-aot"
+                       TIMEOUT
+                       240)
+        if(QJS_BASELINE_JIT_EFFECTIVE)
+            add_test(NAME aot-tjit-fuzz-diff COMMAND aot-test-fuzz-diff ${_aot_fuzz_seed_count})
+            set_tests_properties(
+                aot-tjit-fuzz-diff
+                PROPERTIES ENVIRONMENT
+                           "TALARIA_REQUIRE_HITS=1"
+                           PASS_REGULAR_EXPRESSION
+                           "TJIT_FUZZ_DIFF_AND_OOM_PASS"
+                           LABELS
+                           "talaria-aot"
+                           TIMEOUT
+                           240)
+        endif()
+    endif()
+
+    # 2. Existing fuzz_eval_diff.py (differential grammar fuzzer compiling via qjsc --aot -e)
+    if(NOT BUILD_SHARED_LIBS
+       AND NOT QJS_ENABLE_ASAN
+       AND NOT QJS_ENABLE_UBSAN
+       AND NOT QJS_ENABLE_TSAN
+       AND NOT QJS_ENABLE_GC_STRESS)
+        set(_aot_ediff_args
+            --aot-qjsc
+            "$<TARGET_FILE:qjsc>"
+            --reference
+            "$<TARGET_FILE:qjs_exe>"
+            --aot-cc
+            "${CMAKE_C_COMPILER}"
+            --aot-libqjs
+            "$<TARGET_LINKER_FILE:qjs>"
+            --aot-upstream-dir
+            "${QJS_UPSTREAM_DIR}"
+            --aot-system-name
+            "${CMAKE_SYSTEM_NAME}"
+            --count
+            16)
+        if(NOT _qjs_aot_emu_joined STREQUAL "")
+            list(APPEND _aot_ediff_args "--aot-emulator=${_qjs_aot_emu_joined}")
+        endif()
+        if(TARGET qjs-libc)
+            list(APPEND _aot_ediff_args --aot-libqjs-libc "$<TARGET_LINKER_FILE:qjs-libc>")
+        endif()
+        if(DEFINED _qjs_aot_cl_rt AND NOT _qjs_aot_cl_rt STREQUAL "")
+            list(APPEND _aot_ediff_args "--aot-cl-rt=${_qjs_aot_cl_rt}")
+        endif()
+        add_test(
+            NAME aot-fuzz-eval-diff
+            COMMAND
+                "${Python3_EXECUTABLE}" -B
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/fuzzing/fuzz_eval_diff.py"
+                ${_aot_ediff_args})
+        set_tests_properties(
+            aot-fuzz-eval-diff PROPERTIES PASS_REGULAR_EXPRESSION "FUZZ_EVAL_DIFF_OK" LABELS
+                                          "talaria-aot" TIMEOUT 240)
+    endif()
+
+    # 3. Existing test_jit_gcstress.c (runtime JS_SetGCThreshold(rt, 0) differential torture)
+    set(_aot_gcstress_bundle "${_qjs_aot_gen_dir}/aot_gcstress_bundle.c")
+    add_custom_command(
+        OUTPUT "${_aot_gcstress_bundle}"
+        COMMAND
+            "${Python3_EXECUTABLE}" -B "${_qjs_aot_gen_py}" --qjsc "$<TARGET_FILE:qjsc>" --output
+            "${_aot_gcstress_bundle}" --c-source
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_jit_gcstress.c" --stress-admission
+            --emulator "${_qjs_aot_emu_joined}"
+        DEPENDS qjsc "${_qjs_aot_gen_py}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_jit_gcstress.c"
+        VERBATIM)
+    set_source_files_properties("${_aot_gcstress_bundle}" PROPERTIES GENERATED TRUE)
+    add_executable(aot-test-jit-gcstress tests/common/test_jit_gcstress.c "${_aot_gcstress_bundle}")
+    target_compile_features(aot-test-jit-gcstress PRIVATE c_std_11)
+    target_compile_definitions(aot-test-jit-gcstress PRIVATE QJS_AOT_SHIM_MODE_DIFF=1)
+    _qjs_apply_aot_shim(aot-test-jit-gcstress)
+    target_link_libraries(aot-test-jit-gcstress PRIVATE quickjs-turbo::qjs)
+
+    add_test(NAME aot-tvm-jit-gcstress COMMAND aot-test-jit-gcstress)
+    set_tests_properties(
+        aot-tvm-jit-gcstress
+        PROPERTIES ENVIRONMENT
+                   "QJS_AOT_SHIM_TVM_ONLY=1;TALARIA_REQUIRE_HITS=1"
+                   PASS_REGULAR_EXPRESSION
+                   "JIT_GCSTRESS_OK .*live_allocs=0 live_bytes=0"
+                   LABELS
+                   "talaria-aot"
+                   TIMEOUT
+                   180)
+    if(QJS_BASELINE_JIT_EFFECTIVE)
+        add_test(NAME aot-tjit-jit-gcstress COMMAND aot-test-jit-gcstress)
+        set_tests_properties(
+            aot-tjit-jit-gcstress
+            PROPERTIES ENVIRONMENT
+                       "TALARIA_REQUIRE_HITS=1"
+                       PASS_REGULAR_EXPRESSION
+                       "JIT_GCSTRESS_OK .*live_allocs=0 live_bytes=0"
+                       LABELS
+                       "talaria-aot"
+                       TIMEOUT
+                       180)
+    endif()
+
+    # 4. Standalone `qjsc --aot -e` executables for existing VM & upstream JS suites
+    _qjs_build_aot_standalone_exe(aot-exe-semantics aot_vm_semantics "-m"
+                                  "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_vm_semantics.js")
+    _qjs_build_aot_standalone_exe(
+        aot-exe-p0-p2-opt aot_vm_p0_p2 ""
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_vm_interp_p0_p2.js")
+    _qjs_build_aot_standalone_exe(aot-exe-bigint aot_vm_bigint "-m"
+                                  "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_vm_bigint.js")
+    _qjs_build_aot_standalone_exe(
+        aot-exe-string-key-numeric aot_string_key_numeric ""
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_string_key_numeric.js")
+    _qjs_build_aot_standalone_exe(
+        aot-exe-array-splice aot_vm_array_splice "-m"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_vm_array_splice.js")
+    if(TARGET interpreter-test-coroutine_segments)
+        _qjs_build_aot_standalone_exe(
+            aot-exe-coroutine-segments aot_vm_coro "-m"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_vm_coroutine_native_segments.js")
+    endif()
+    if(QJS_HYBRID_GC
+       AND QJS_BACKPORT_CONTEXT_OOM
+       AND NOT QJS_BACKPORT_NATIVE_MODULES)
+        set(_aot_std_prelude "${_qjs_aot_gen_dir}/aot_std_global.mjs")
+        file(WRITE "${_aot_std_prelude}" "import * as std from 'qjs:std'; globalThis.std = std;
+")
+        _qjs_build_aot_standalone_exe(
+            aot-exe-hybrid-gc aot_hybrid_gc "" "${_aot_std_prelude}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_hybrid_gc_ab.js")
+    endif()
+    if(QJS_BACKPORT_CONTEXT_OOM)
+        _qjs_build_aot_standalone_exe(
+            aot-exe-keyed-async-fastpaths aot_keyed_async ""
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_keyed_async_fastpaths.js")
+    endif()
+    if(UNIX AND EXISTS "${QJS_UPSTREAM_DIR}/tests/test_std.js")
+        _qjs_build_aot_standalone_exe(aot-exe-upstream-std aot_upstream_std "-m"
+                                      "${QJS_UPSTREAM_DIR}/tests/test_std.js")
+    endif()
+
+    # 5. Upstream QuickJS 121/122 test suite, VM JS suites & Official Test262 across TVM+AOT & TJIT+AOT
+    foreach(_amode IN LISTS _aot_modes)
+        set(_apfx "aot-${_amode}")
+        if(_amode STREQUAL "tjit")
+            set(_aenv "QJS_BASELINE_JIT=1;QJS_BASELINE_JIT_THRESHOLD=1")
+        else()
+            set(_aenv "QJS_BASELINE_JIT=0")
+        endif()
+
+        if(TARGET aot-run-test262)
+            add_test(NAME ${_apfx}-upstream-language COMMAND aot-run-test262 -c tests.conf -f
+                                                             tests/test_language.js)
+            add_test(NAME ${_apfx}-upstream-builtins COMMAND aot-run-test262 -c tests.conf -f
+                                                             tests/test_builtin.js)
+            set_tests_properties(
+                ${_apfx}-upstream-language ${_apfx}-upstream-builtins
+                PROPERTIES WORKING_DIRECTORY
+                           "${QJS_UPSTREAM_DIR}"
+                           ENVIRONMENT
+                           "${_aenv};TALARIA_REQUIRE_HITS=1"
+                           LABELS
+                           "talaria-aot"
+                           TIMEOUT
+                           240)
+            if(UNIX AND DEFINED qjs_upstream_tests_conf_file)
+                add_test(
+                    NAME ${_apfx}-upstream-tests-suite
+                    COMMAND
+                        "${Python3_EXECUTABLE}" -B
+                        "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/stability/run_stability_test.py"
+                        --max-nofile 256 --stream both --expect-regex "Result: 0/121 errors" --
+                        ${CMAKE_CROSSCOMPILING_EMULATOR} "$<TARGET_FILE:aot-run-test262>" -t 1 -c
+                        "${qjs_upstream_tests_conf_file}")
+                set_tests_properties(
+                    ${_apfx}-upstream-tests-suite
+                    PROPERTIES WORKING_DIRECTORY
+                               "${QJS_UPSTREAM_DIR}"
+                               ENVIRONMENT
+                               "${_aenv};TALARIA_REQUIRE_HITS=1"
+                               RESOURCE_LOCK
+                               upstream_worktree
+                               LABELS
+                               "talaria-aot"
+                               TIMEOUT
+                               300)
+                if(TARGET aot-exe-upstream-std)
+                    add_test(
+                        NAME ${_apfx}-upstream-test-std
+                        COMMAND
+                            "${Python3_EXECUTABLE}" -B
+                            "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/stability/run_stability_test.py"
+                            --max-nofile 256 --stream both --expect-regex "^$" --max-retries 2
+                            --retry-on-regex "second pipe handler was not called" --
+                            ${CMAKE_CROSSCOMPILING_EMULATOR} "$<TARGET_FILE:aot-exe-upstream-std>")
+                    set_tests_properties(
+                        ${_apfx}-upstream-test-std
+                        PROPERTIES WORKING_DIRECTORY
+                                   "${QJS_UPSTREAM_DIR}"
+                                   ENVIRONMENT
+                                   "${_aenv};TALARIA_REQUIRE_HITS=1"
+                                   RESOURCE_LOCK
+                                   upstream_worktree
+                                   RUN_SERIAL
+                                   TRUE
+                                   LABELS
+                                   "talaria-aot"
+                                   TIMEOUT
+                                   180)
+                endif()
+            elseif(WIN32)
+                add_test(
+                    NAME ${_apfx}-upstream-tests-suite
+                    COMMAND
+                        "${Python3_EXECUTABLE}" -B
+                        "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/stability/run_stability_test.py"
+                        --stream both --expect-regex "Result: 0/122 errors" --
+                        ${CMAKE_CROSSCOMPILING_EMULATOR} "$<TARGET_FILE:aot-run-test262>" -t 1 -c
+                        tests.conf)
+                set_tests_properties(
+                    ${_apfx}-upstream-tests-suite
+                    PROPERTIES WORKING_DIRECTORY
+                               "${QJS_UPSTREAM_DIR}"
+                               ENVIRONMENT
+                               "${_aenv};TALARIA_REQUIRE_HITS=1"
+                               RESOURCE_LOCK
+                               upstream_worktree
+                               LABELS
+                               "talaria-aot"
+                               TIMEOUT
+                               300)
+            endif()
+
+            if(EXISTS "${QJS_UPSTREAM_DIR}/test262/test/language")
+                add_test(NAME ${_apfx}-test262-fast COMMAND aot-run-test262 -m -c test262.conf -x
+                                                            test262-fast.conf -a)
+                set_tests_properties(
+                    ${_apfx}-test262-fast
+                    PROPERTIES WORKING_DIRECTORY
+                               "${QJS_UPSTREAM_DIR}"
+                               ENVIRONMENT
+                               "${_aenv};TALARIA_REQUIRE_HITS=1"
+                               LABELS
+                               "talaria-aot;test262"
+                               TIMEOUT
+                               900)
+            endif()
+        endif()
+
+        add_test(NAME ${_apfx}-semantics COMMAND aot-exe-semantics)
+        add_test(NAME ${_apfx}-p0-p2-opt COMMAND aot-exe-p0-p2-opt)
+        add_test(NAME ${_apfx}-bigint COMMAND aot-exe-bigint)
+        add_test(NAME ${_apfx}-string-key-numeric COMMAND aot-exe-string-key-numeric)
+        add_test(NAME ${_apfx}-array-splice COMMAND aot-exe-array-splice)
+        set_tests_properties(
+            ${_apfx}-semantics ${_apfx}-bigint ${_apfx}-string-key-numeric ${_apfx}-array-splice
+            PROPERTIES ENVIRONMENT "${_aenv}" LABELS "talaria-aot" TIMEOUT 240)
+        set_tests_properties(
+            ${_apfx}-p0-p2-opt PROPERTIES ENVIRONMENT "${_aenv};TALARIA_REQUIRE_HITS=1" LABELS
+                                          "talaria-aot" TIMEOUT 240)
+
+        if(TARGET aot-exe-coroutine-segments)
+            add_test(NAME ${_apfx}-coroutine-segments COMMAND aot-exe-coroutine-segments)
+            set_tests_properties(${_apfx}-coroutine-segments
+                                 PROPERTIES ENVIRONMENT "${_aenv}" LABELS "talaria-aot" TIMEOUT 180)
+        endif()
+        if(TARGET aot-exe-hybrid-gc)
+            add_test(NAME ${_apfx}-hybrid-gc COMMAND aot-exe-hybrid-gc)
+            set_tests_properties(
+                ${_apfx}-hybrid-gc
+                PROPERTIES ENVIRONMENT
+                           "${_aenv};TALARIA_REQUIRE_HITS=1"
+                           PASS_REGULAR_EXPRESSION
+                           "HYBRID_GC_AB_TORTURE_OK"
+                           LABELS
+                           "talaria-aot"
+                           TIMEOUT
+                           240)
+        endif()
+        if(TARGET aot-exe-keyed-async-fastpaths)
+            add_test(NAME ${_apfx}-keyed-async-fastpaths COMMAND aot-exe-keyed-async-fastpaths)
+            set_tests_properties(
+                ${_apfx}-keyed-async-fastpaths
+                PROPERTIES ENVIRONMENT
+                           "${_aenv}"
+                           PASS_REGULAR_EXPRESSION
+                           "KEYED_ASYNC_FASTPATHS_OK"
+                           LABELS
+                           "talaria-aot"
+                           TIMEOUT
+                           180)
+        endif()
+    endforeach()
+
+    # 6. All 8 Production Stability Suites built with qjsc --aot Zero-Frame C kernels
+    set(_aot_stab_c_args)
+    set(_aot_stab_deps)
+    foreach(entry IN LISTS qjs_stability_targets)
+        string(REPLACE ":" ";" parts "${entry}")
+        list(GET parts 1 st_src)
+        list(APPEND _aot_stab_c_args --c-source "${CMAKE_CURRENT_SOURCE_DIR}/${st_src}")
+        list(APPEND _aot_stab_deps "${CMAKE_CURRENT_SOURCE_DIR}/${st_src}")
+    endforeach()
+    set(_aot_stab_bundle "${_qjs_aot_gen_dir}/aot_stability_bundle.c")
+    add_custom_command(
+        OUTPUT "${_aot_stab_bundle}"
+        COMMAND
+            "${Python3_EXECUTABLE}" -B "${_qjs_aot_gen_py}" --qjsc "$<TARGET_FILE:qjsc>" --output
+            "${_aot_stab_bundle}" ${_aot_stab_c_args} --stress-admission --emulator
+            "${_qjs_aot_emu_joined}"
+        DEPENDS qjsc "${_qjs_aot_gen_py}" ${_aot_stab_deps}
+        VERBATIM)
+    set_source_files_properties("${_aot_stab_bundle}" PROPERTIES GENERATED TRUE)
+
+    foreach(entry IN LISTS qjs_stability_targets)
+        string(REPLACE ":" ";" parts "${entry}")
+        list(GET parts 0 st_name)
+        list(GET parts 1 st_src)
+        list(GET parts 2 st_regex)
+        set(_aot_st_tgt "aot-${st_name}")
+        add_executable("${_aot_st_tgt}" "${st_src}" "${_aot_stab_bundle}")
+        target_compile_features("${_aot_st_tgt}" PRIVATE c_std_11)
+        _qjs_apply_aot_shim("${_aot_st_tgt}")
+        target_link_libraries("${_aot_st_tgt}" PRIVATE quickjs-turbo::qjs)
+        if(st_src MATCHES "^tests/common/fuzzing/")
+            target_compile_definitions("${_aot_st_tgt}" PRIVATE QJS_FUZZ_STANDALONE=1)
+        endif()
+        if(st_name STREQUAL "stability-mt-runtime" AND UNIX)
+            find_package(Threads REQUIRED)
+            target_link_libraries("${_aot_st_tgt}" PRIVATE Threads::Threads)
+        endif()
+
+        foreach(_amode IN LISTS _aot_modes)
+            set(_aot_st_test "aot-${_amode}-${st_name}")
+            add_test(
+                NAME "${_aot_st_test}"
+                COMMAND
+                    "${Python3_EXECUTABLE}" -B
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/stability/run_stability_test.py"
+                    --expect-regex "${st_regex}" -- ${CMAKE_CROSSCOMPILING_EMULATOR}
+                    "$<TARGET_FILE:${_aot_st_tgt}>")
+            if(_amode STREQUAL "tjit")
+                set(_st_aenv "QJS_BASELINE_JIT=1;QJS_BASELINE_JIT_THRESHOLD=1")
+            else()
+                set(_st_aenv "QJS_BASELINE_JIT=0")
+            endif()
+            if(NOT st_name MATCHES "^stability-fuzz-(bytecode-read|regexp-json)$")
+                list(APPEND _st_aenv "TALARIA_REQUIRE_HITS=1")
+            endif()
+            if(QJS_ENABLE_ASAN AND st_name STREQUAL "stability-oom-sweep")
+                list(APPEND _st_aenv "QJS_DISABLE_NATIVE_OWN_BYTECODE=1")
+            endif()
+            set_tests_properties("${_aot_st_test}" PROPERTIES ENVIRONMENT "${_st_aenv}" LABELS
+                                                              "talaria-aot" TIMEOUT 240)
+        endforeach()
+    endforeach()
+
+    # Propagate ASan fake-stack & shared-lib runtime search paths to all talaria-aot CTests
+    get_directory_property(_all_dir_tests TESTS)
+    foreach(_dt IN LISTS _all_dir_tests)
+        get_test_property("${_dt}" LABELS _dt_labels)
+        if(_dt_labels MATCHES "(^|;)talaria-aot(;|$)")
+            if(QJS_ENABLE_ASAN AND CMAKE_VERSION VERSION_GREATER_EQUAL 3.22)
+                set_property(
+                    TEST "${_dt}"
+                    APPEND
+                    PROPERTY
+                        ENVIRONMENT_MODIFICATION
+                        "ASAN_OPTIONS=string_prepend:detect_stack_use_after_return=0:allocator_may_return_null=1:"
+                )
+            endif()
+            if(WIN32
+               AND QJS_LIB_TYPE STREQUAL "SHARED_LIBRARY"
+               AND CMAKE_VERSION VERSION_GREATER_EQUAL 3.22)
+                set_property(
+                    TEST "${_dt}"
+                    APPEND
+                    PROPERTY ENVIRONMENT_MODIFICATION
+                             "PATH=path_list_prepend:$<TARGET_FILE_DIR:qjs>")
+            endif()
+        endif()
+    endforeach()
+endif()
