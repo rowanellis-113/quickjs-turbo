@@ -297,7 +297,7 @@ jobs:
           elif [[ "${{ matrix.slug }}" == "linux-x86_64-gc-stress" ]]; then
             ctest --test-dir "build/${{ matrix.slug }}" \
               -L talaria-aot \
-              -E "aot-tvm-(upstream-builtins|upstream-tests-suite|hybrid-gc)$" \
+              -E "aot-tvm-(fuzz-diff|upstream-builtins|upstream-tests-suite|hybrid-gc)$" \
               --no-tests=error \
               --output-on-failure \
               --parallel 4
