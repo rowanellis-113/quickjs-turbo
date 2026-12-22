@@ -182,7 +182,27 @@ void __wrap_free(void *ptr)
 
 static void test_default_allocator_arena(void)
 {
+    /* 1. Verify default 64-bit Windows builds route JSArena through the 256 KiB slab pool
+     * (bypassing malloc(page_96_bytes) completely) and release cleanly on JS_FreeRuntime. */
     tracking_pages = 1;
+    {
+        unsigned slab_before = pages_allocated;
+        JSRuntime *srt = JS_NewRuntime();
+        assert(srt);
+        void *slab_burst[4 * blocks_per_96_page];
+        for (unsigned i = 0; i < 4 * blocks_per_96_page; i++) {
+            slab_burst[i] = js_malloc_rt(srt, 88);
+            assert(slab_burst[i]);
+        }
+        for (unsigned i = 0; i < 4 * blocks_per_96_page; i++)
+            js_free_rt(srt, slab_burst[i]);
+        JS_RunGC(srt);
+        JS_FreeRuntime(srt);
+        assert(pages_allocated == slab_before && live_pages == 0);
+    }
+
+    /* 2. With QJS_DISABLE_ARENA_MMAP=1, verify the malloc-backed JSArena page lifecycle. */
+    assert(_putenv_s("QJS_DISABLE_ARENA_MMAP", "1") == 0);
     JSRuntime *rt = JS_NewRuntime();
     assert(rt);
     /* Pin any partially occupied startup page and one freshly allocated full page. */
@@ -236,8 +256,9 @@ static void test_default_allocator_arena(void)
         js_free_rt(rt, pins[--used]);
     JS_FreeRuntime(rt);
     assert(live_pages == 0);
+    assert(_putenv_s("QJS_DISABLE_ARENA_MMAP", "") == 0);
     tracking_pages = 0;
-    puts("  default_allocator_arena ok (96 B, free + realloc)");
+    puts("  default_allocator_arena ok (96 B, slab + malloc free + realloc)");
 }
 #endif
 
