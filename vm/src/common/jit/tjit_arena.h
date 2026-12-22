@@ -943,7 +943,7 @@ static TJitChunk *tjit_arena_new_chunk_ex(TJitRuntime *jrt, size_t min_bytes, in
     mmap_flags |= MAP_JIT;
 #endif
 #if defined(__APPLE__) && defined(VM_MAKE_TAG) && defined(VM_MEMORY_APPLICATION_SPECIFIC_1)
-    mmap_fd = VM_MAKE_TAG(VM_MEMORY_APPLICATION_SPECIFIC_1 + 1);
+    mmap_fd = (int)VM_MAKE_TAG((unsigned)VM_MEMORY_APPLICATION_SPECIFIC_1 + 1u);
 #endif
     if (!jrt->arena_res_base && jrt->chunks == NULL && jrt->tier1_chunks == NULL &&
         jrt->max_bytes >= sz) {

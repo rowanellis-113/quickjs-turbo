@@ -150,7 +150,7 @@ static void *js_arena_mmap_aligned_slab(void)
     size_t sz = QJS_ARENA_SLAB_BYTES;
     int mmap_fd = -1;
 #if defined(__APPLE__) && defined(VM_MAKE_TAG) && defined(VM_MEMORY_APPLICATION_SPECIFIC_1)
-    mmap_fd = VM_MAKE_TAG(VM_MEMORY_APPLICATION_SPECIFIC_1);
+    mmap_fd = (int)VM_MAKE_TAG((unsigned)VM_MEMORY_APPLICATION_SPECIFIC_1);
 #endif
     uint8_t *raw = (uint8_t *)mmap(NULL, sz * 2u, PROT_READ | PROT_WRITE,
                                    MAP_PRIVATE | MAP_ANONYMOUS, mmap_fd, 0);

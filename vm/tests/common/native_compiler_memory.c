@@ -1094,6 +1094,9 @@ static void test_darwin_slab_pool_reclaim(void)
     /* Verify default Darwin builds reclaim JSArena slab pool pages via MADV_FREE_REUSABLE and
      * preserve exact contents across MADV_FREE_REUSE reallocation cycles, plus verify the
      * QJS_DISABLE_ARENA_MMAP=1 fallback path. */
+    const char *orig_env = getenv("QJS_DISABLE_ARENA_MMAP");
+    char *saved_env = orig_env ? strdup(orig_env) : NULL;
+    assert(!orig_env || saved_env != NULL);
     const size_t n_blocks = 8192u;
     void **ptrs = (void **)malloc(n_blocks * sizeof(void *));
     assert(ptrs != NULL);
@@ -1146,12 +1149,16 @@ static void test_darwin_slab_pool_reclaim(void)
         js_free_rt(mrt, ptrs[i]);
     JS_RunGC(mrt);
     JS_FreeRuntime(mrt);
-    assert(unsetenv("QJS_DISABLE_ARENA_MMAP") == 0);
+    if (saved_env)
+        assert(setenv("QJS_DISABLE_ARENA_MMAP", saved_env, 1) == 0);
+    else
+        assert(unsetenv("QJS_DISABLE_ARENA_MMAP") == 0);
     free(ptrs);
 
     /* Peak grew materially (~768 KiB+); GC+slab purge must return a meaningful fraction. */
-    if (!getenv("QJS_DISABLE_ARENA_MMAP") && fp_peak > fp_base + 512u * 1024u)
+    if (!saved_env && fp_peak > fp_base + 512u * 1024u)
         assert(fp_after_gc < fp_peak);
+    free(saved_env);
     printf("  darwin_slab_pool_reclaim ok (base=%lluKB peak=%lluKB after_gc=%lluKB)\n",
            (unsigned long long)(fp_base / 1024u), (unsigned long long)(fp_peak / 1024u),
            (unsigned long long)(fp_after_gc / 1024u));
