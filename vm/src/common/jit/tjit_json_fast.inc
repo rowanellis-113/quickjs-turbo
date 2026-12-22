@@ -874,7 +874,9 @@ static JSValue tjit_jp_make_unescaped_str(TJitJsonParser *jp, const uint8_t *s, 
                 return JS_EXCEPTION;
             }
             JSString *ns = JS_VALUE_GET_STRING(cv);
-            if (!ns->is_wide_char) {
+            sc = (TJitSubstrEntry *)jp->jrt->substr_cache;
+            if (!ns->is_wide_char && likely(sc != NULL)) {
+                e = &sc[h & 2047u];
                 if (e->s)
                     JS_FreeValue(ctx, JS_MKPTR(JS_TAG_STRING, e->s));
                 JS_REF_COUNT(ns)++;

@@ -119,7 +119,10 @@ static inline JSValue tjit_new_substr8_cached(JSContext *ctx, JSString *str, con
             JSValue cv = js_sub_string(ctx, str, st_i, en_i);
             if (likely(JS_VALUE_GET_TAG(cv) == JS_TAG_STRING)) {
                 JSString *ns = JS_VALUE_GET_STRING(cv);
-                if (!ns->is_wide_char) {
+                sc = (TJitSubstrEntry *)jrt->substr_cache;
+                if (!ns->is_wide_char && likely(sc != NULL)) {
+                    e = &sc[h & 2047u];
+                    es = e->s;
                     if (es) {
                         if (JS_REF_COUNT(es) > 1)
                             JS_REF_COUNT(es)--;

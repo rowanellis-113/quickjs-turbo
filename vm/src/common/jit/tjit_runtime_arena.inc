@@ -1149,7 +1149,9 @@ static void tjit_flush_pools(JSRuntime *rt)
     jrt->ap_push_fn = NULL;
     if (jrt->sk_cache) {
         TJitStrKeyEntry *sk = (TJitStrKeyEntry *)jrt->sk_cache;
-        jrt->sk_cache = NULL;
+        int free_table = (rt->current_stack_frame == NULL);
+        if (free_table)
+            jrt->sk_cache = NULL;
         for (uint32_t i = 0; i < TJIT_SK_CACHE_SIZE; i++) {
             if (sk[i].pinned_shape) {
                 JSShape *ps = sk[i].pinned_shape;
@@ -1157,7 +1159,10 @@ static void tjit_flush_pools(JSRuntime *rt)
                 js_free_shape(rt, ps);
             }
         }
-        free(sk);
+        if (free_table)
+            free(sk);
+        else
+            tjit_zero_and_discard(sk, TJIT_SK_CACHE_SIZE * sizeof(TJitStrKeyEntry));
     }
     if (jrt->mega_cache)
         tjit_zero_and_discard(jrt->mega_cache, TJIT_MEGA_CACHE_SIZE * sizeof(TJitMegaEntry));
@@ -1276,7 +1281,9 @@ static void tjit_flush_pools(JSRuntime *rt)
     jrt->gen_next_ctx = NULL;
     if (jrt->substr_cache) {
         TJitSubstrEntry *sc = (TJitSubstrEntry *)jrt->substr_cache;
-        jrt->substr_cache = NULL;
+        int free_table = (rt->current_stack_frame == NULL);
+        if (free_table)
+            jrt->substr_cache = NULL;
         for (uint32_t i = 0; i < 2048u; i++) {
             if (sc[i].s) {
                 JSString *ss = sc[i].s;
@@ -1284,7 +1291,10 @@ static void tjit_flush_pools(JSRuntime *rt)
                 JS_FreeValueRT(rt, JS_MKPTR(JS_TAG_STRING, ss));
             }
         }
-        free(sc);
+        if (free_table)
+            free(sc);
+        else
+            tjit_zero_and_discard(sc, 2048u * sizeof(TJitSubstrEntry));
     }
     if (jrt->obj_pool4_big) {
         while (jrt->obj_pool4_big_n > 0) {

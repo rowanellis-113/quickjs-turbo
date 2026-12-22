@@ -7866,6 +7866,7 @@ static __maybe_unused int tjit_asm_put_el_fast(JSContext *ctx, JSValue *sp)
                             uint32_t new_slot = (uint32_t)sh->prop_count;
                             if (!hit_mtc)
                                 tjit_record_mega_trans(rt, jrt, sh, new_sh, (uint32_t)atom);
+                            sk_tbl = jrt ? (TJitStrKeyEntry *)jrt->sk_cache : NULL;
                             if (ic_tbl && str->atom_type == JS_ATOM_TYPE_STRING) {
                                 uint32_t oi =
                                     (uint32_t)((((uintptr_t)sh >> 5) ^ ((uintptr_t)str >> 4)) &
@@ -7937,6 +7938,7 @@ static __maybe_unused int tjit_asm_put_el_fast(JSContext *ctx, JSValue *sp)
                         if (p->shape != old_sh && (p->shape->is_hashed & 1u) &&
                             p->shape->prop_count == old_sh->prop_count + 1) {
                             tjit_record_mega_trans(rt, jrt, old_sh, p->shape, (uint32_t)atom);
+                            sk_tbl = jrt ? (TJitStrKeyEntry *)jrt->sk_cache : NULL;
                             if (ic_tbl && str->atom_type == JS_ATOM_TYPE_STRING) {
                                 uint32_t oi =
                                     (uint32_t)((((uintptr_t)old_sh >> 5) ^ ((uintptr_t)str >> 4)) &
@@ -8757,6 +8759,7 @@ static __maybe_unused int tjit_slow_put_array_el(TJitState *st)
                         if (likely(alloc_ok)) {
                             uint32_t new_slot = (uint32_t)sh->prop_count;
                             tjit_record_mega_trans(rt, jrt, sh, new_sh, (uint32_t)atom);
+                            sk_tbl = jrt ? (TJitStrKeyEntry *)jrt->sk_cache : NULL;
                             if (sk_tbl && slen <= 65535u && !rt->in_free &&
                                 rt->gc_phase == JS_GC_PHASE_NONE &&
                                 !rt->malloc_state.malloc_limit) {

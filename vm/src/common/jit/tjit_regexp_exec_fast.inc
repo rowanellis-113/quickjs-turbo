@@ -909,12 +909,16 @@ static inline JSValue tjit_exec_slice_wide16_fast(JSContext *ctx, TJitRegExpExec
                     return JS_EXCEPTION;
                 memcpy(str8(ns), narrow, clen);
                 str8(ns)[clen] = '\0';
-                if (e->s)
-                    JS_FreeValue(ctx, JS_MKPTR(JS_TAG_STRING, e->s));
-                JS_REF_COUNT(ns)++;
-                e->hash = h;
-                e->len = clen;
-                e->s = ns;
+                sc8 = (TJitSubstrEntry *)jrt->substr_cache;
+                if (likely(sc8 != NULL)) {
+                    e = &sc8[h & 2047u];
+                    if (e->s)
+                        JS_FreeValue(ctx, JS_MKPTR(JS_TAG_STRING, e->s));
+                    JS_REF_COUNT(ns)++;
+                    e->hash = h;
+                    e->len = clen;
+                    e->s = ns;
+                }
                 return JS_MKPTR(JS_TAG_STRING, ns);
             }
         }

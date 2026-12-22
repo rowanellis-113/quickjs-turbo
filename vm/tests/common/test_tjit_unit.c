@@ -6282,6 +6282,97 @@ static int test_u65b_nonreentrant_external_array_buffer_jit_parity(void)
     return 0;
 }
 
+static int test_u80_mid_alloc_gc_cache_reentrancy(void)
+{
+    JSRuntime *rt = JS_NewRuntime();
+    if (!rt)
+        return 1;
+    JSContext *ctx = JS_NewContext(rt);
+    if (!ctx) {
+        JS_FreeRuntime(rt);
+        return 1;
+    }
+    /* Lower GC threshold so >600 KiB JSON.parse, s.slice, RegExp wide-to-narrow
+     * captures, and dynamic o[k]=v all cross malloc_gc_threshold -> JS_RunGC ->
+     * tjit_flush_pools mid-allocation. */
+    JS_SetGCThreshold(rt, 65536);
+
+    /* 1. Warm TJitRuntime + exercise JS-frame JSON.parse, s.slice, RegExp capture, and sk_cache */
+    static const char src[] =
+        "(() => {\n"
+        "  const parts = [];\n"
+        "  for (let i = 0; i < 45000; i++) parts.push('\"tok_' + i + '_abcdef\"');\n"
+        "  const jsonStr = '[' + parts.join(',') + ']';\n"
+        "  const parsed = JSON.parse(jsonStr);\n"
+        "  if (parsed.length !== 45000 || parsed[0] !== 'tok_0_abcdef' || parsed[44999] !== 'tok_44999_abcdef')\n"
+        "    throw new Error('json js mismatch');\n"
+        "  const base = 'xx_key0_key1_key2_key3_key4_key5_key6_key7_key8_key9_yy';\n"
+        "  function sliceAndPut(n) {\n"
+        "    let acc = 0;\n"
+        "    const keep = [];\n"
+        "    for (let i = 0; i < n; i++) {\n"
+        "      const o = {};\n"
+        "      for (let j = 0; j < 10; j++) {\n"
+        "        const k = base.slice(3 + j * 5, 7 + j * 5) + '_' + (i & 31);\n"
+        "        const s = k.slice(0, 6);\n"
+        "        o[s] = i + j;\n"
+        "        acc += o[s];\n"
+        "      }\n"
+        "      if ((i & 7) === 0) keep.push(o);\n"
+        "    }\n"
+        "    return acc + keep.length;\n"
+        "  }\n"
+        "  const r1 = sliceAndPut(2000);\n"
+        "  if (r1 <= 0) throw new Error('sliceAndPut bad');\n"
+        "  const wide = '\\u03b1' + 'abcd_01 efgh_02 ijkl_03 mnop_04 '.repeat(400);\n"
+        "  const m = wide.match(/[a-z]{4}_[0-9]{2}/g);\n"
+        "  if (!m || m.length !== 1600) throw new Error('wide match bad');\n"
+        "  return jsonStr;\n"
+        "})()";
+    JSValue jstr = JS_Eval(ctx, src, strlen(src), "<u80>", JS_EVAL_TYPE_GLOBAL);
+    if (JS_IsException(jstr) || !JS_IsString(jstr)) {
+        JS_FreeValue(ctx, jstr);
+        JS_FreeContext(ctx);
+        JS_FreeRuntime(rt);
+        return 1;
+    }
+
+    /* 2. Top-level C JS_Call to JSON.parse (rt->current_stack_frame == NULL!):
+     * triggers tjit_flush_pools -> free(substr_cache) mid-parse inside tjit_jp_make_unescaped_str. */
+    JSValue global = JS_GetGlobalObject(ctx);
+    JSValue json_obj = JS_GetPropertyStr(ctx, global, "JSON");
+    JSValue parse_fn = JS_GetPropertyStr(ctx, json_obj, "parse");
+    int bad = 0;
+    for (int round = 0; round < 3 && !bad; round++) {
+        JSValue parsed = JS_Call(ctx, parse_fn, json_obj, 1, &jstr);
+        if (JS_IsException(parsed)) {
+            bad = 1;
+        } else {
+            int64_t len = 0;
+            if (JS_GetLength(ctx, parsed, &len) != 0 || len != 45000)
+                bad = 1;
+            JS_FreeValue(ctx, parsed);
+        }
+    }
+    JS_FreeValue(ctx, parse_fn);
+    JS_FreeValue(ctx, json_obj);
+    JS_FreeValue(ctx, global);
+    JS_FreeValue(ctx, jstr);
+    JS_FreeContext(ctx);
+    JS_RunGC(rt);
+    JSMemoryUsage mu;
+    JS_ComputeMemoryUsage(rt, &mu);
+    JS_FreeRuntime(rt);
+    /* 2 hard-unwind resident sentinel Error JSObjects (with 4 resident strings) stay on JSRuntime
+     * until JS_FreeRuntime(rt); any cached substr_cache/sk_cache leak exceeds this baseline. */
+    if (bad || mu.obj_count != 2 || mu.str_count > 4) {
+        fprintf(stderr, "U80 failed: bad=%d str_count=%lld obj_count=%lld\n", bad,
+                (long long)mu.str_count, (long long)mu.obj_count);
+        return 1;
+    }
+    return 0;
+}
+
 static int test_inlined_zero_slot_throw_catch_args(void)
 {
     const char *script =
@@ -8485,6 +8576,9 @@ int main(void)
     if (test_u79_math_sqrt_json_decline_and_abi_canary() != 0)
         return 1;
     printf("U79 Math.sqrt edges + JSON decline recovery + C-ABI canary: PASS\n");
+    if (test_u80_mid_alloc_gc_cache_reentrancy() != 0)
+        return 1;
+    printf("U80 mid-alloc GC substr_cache/sk_cache re-entrancy & 0-leak: PASS\n");
     if (test_inlined_zero_slot_throw_catch_args() != 0)
         return 1;
     printf("TJIT_UNIT_PASS\n");
