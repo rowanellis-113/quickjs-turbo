@@ -165,7 +165,7 @@ def patch_elf_json_tjit_dispatch(
             "    if (unlikely(ctx->rt->tjit_rt != NULL)) { int _js_ok = 0; JSValue _jsr = tjit_fast_json_stringify(ctx, argc > 0 ? argv[0] : JS_UNDEFINED, argc > 1 ? argv[1] : JS_UNDEFINED, argc > 2 ? argv[2] : JS_UNDEFINED, &_js_ok); if (_js_ok) return _jsr; }\n"
             + jst_old,
         )
-    js_hdr.write_text(js_txt, encoding="utf-8", newline="\n")
+    js_hdr.write_bytes(js_txt.encode("utf-8"))
     if receipt_path is not None and receipt_path.is_file():
         rec = (
             receipt_dict
@@ -173,7 +173,7 @@ def patch_elf_json_tjit_dispatch(
             else json.loads(receipt_path.read_text(encoding="utf-8"))
         )
         rec["generated_sha256"] = hashlib.sha256(js_hdr.read_bytes()).hexdigest()
-        receipt_path.write_text(json.dumps(rec, indent=2) + "\n", encoding="utf-8", newline="\n")
+        receipt_path.write_bytes((json.dumps(rec, indent=2) + "\n").encode("utf-8"))
 
 
 def patch_split_json_tjit_dispatch(text: str, *, label: str = "Native") -> str:

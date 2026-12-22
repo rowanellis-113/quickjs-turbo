@@ -5,7 +5,6 @@ import re
 import shutil
 
 from arm64.macos.tls_layout import (
-    SHARED_TLS_MACOS_INC,
     render_tls_header,
     render_tls_source,
 )
@@ -626,36 +625,6 @@ def _patch_fast_slow_ops(text):
     )
 
 
-def _patch_framework_fastpaths(text):
-    text = replace_exact(
-        text,
-        "typedef struct {\n"
-        "    JSContext *ctx;\n"
-        "    uint64_t tag_bits;\n"
-        "    const void *ptr;\n"
-        "} QJSJsonDeclineToken;",
-        "typedef struct __attribute__((__may_alias__)) {\n"
-        "    JSContext *ctx;\n"
-        "    uint64_t tag_bits;\n"
-        "    const void *ptr;\n"
-        "} QJSJsonDeclineToken;",
-        "QJSJsonDeclineToken may_alias struct",
-    )
-    return replace_exact(
-        text,
-        "QJS_FAST_TLS_ARRAY(QJSJsonDeclineToken, qjs_json_decline_tok, 1, 24)",
-        '#include "macos-arm64-tls-ic.h"\n'
-        "QJS_MACOS_TLS_ASSERT_SLOT(QJSJsonDeclineToken, 1, QJS_MACOS_TLS_SIZE_JSON_DECLINE_TOK,\n"
-        '                          QJS_MACOS_TLS_ALIGN_JSON_DECLINE_TOK, "macOS ARM64 json_decline_tok layout");\n'
-        "static inline QJSJsonDeclineToken *qjs_json_decline_tok_tls_ptr(void)\n"
-        "{\n"
-        "    return QJS_MACOS_TLS_GLOBAL_PTR(QJS_MACOS_TLS_OFF_JSON_DECLINE_TOK,\n"
-        "                                    QJSJsonDeclineToken);\n"
-        "}",
-        "framework-fastpaths json_decline_tok unified TLS",
-    )
-
-
 def _patch_constructors(text):
     signature = "static FRAME_CODE int js_linux_iterator_for_of_start_body("
     old_call = "if (js_for_of_start(ctx, sp, false))"
@@ -696,15 +665,6 @@ def _patch_regexp_header(text):
         "                                    js_linux_regexp_empty_proto_cache_t);\n"
         "}",
         "quickjs-linux-regexp.h unified TLS",
-    )
-
-
-def _patch_regexp_replace_empty(text):
-    return replace_exact(
-        text,
-        "typedef struct js_regexp_empty_proto_cache {",
-        "typedef struct __attribute__((__may_alias__)) js_regexp_empty_proto_cache {",
-        "js_regexp_empty_proto_cache may_alias struct",
     )
 
 
@@ -763,20 +723,6 @@ def _patch_builtin_header(text):
 
 
 def _patch_core(text):
-    text = replace_exact(
-        text,
-        '#include "quickjs-portable-js_regexp_Symbol_replace.h"',
-        '#include "macos-arm64-tls-ic.h"\n'
-        "#define QJS_FAST_TLS_VAR(type, name, bytes) \\\n"
-        "    QJS_MACOS_TLS_ASSERT_SLOT(type, 1, QJS_MACOS_TLS_SIZE_REGEXP_EMPTY_CACHE, \\\n"
-        '                              QJS_MACOS_TLS_ALIGN_REGEXP_EMPTY_CACHE, "macOS ARM64 regexp_empty_cache layout"); \\\n'
-        "    static inline type *name##_tls_ptr(void) { \\\n"
-        "        return QJS_MACOS_TLS_GLOBAL_PTR(QJS_MACOS_TLS_OFF_REGEXP_EMPTY_CACHE, type); \\\n"
-        "    }\n"
-        '#include "quickjs-portable-js_regexp_Symbol_replace.h"\n'
-        "#undef QJS_FAST_TLS_VAR",
-        "quickjs-aarch64.c portable regexp_empty_cache unified TLS",
-    )
     old_dtoa = (
         "if (likely(radix == 10 && n_digits == 0 && flags == JS_DTOA_FORMAT_FREE)) "
         "{ len = qjs_dtoa_fast_free10(static_buf, d); return js_new_string8_len(ctx, static_buf, len); }"
@@ -999,22 +945,12 @@ def adapt_c_tree(source, output):
             return None
         raw = src_path.read_text(encoding="utf-8")
         adapted_inc[rel_path] = None
-        if rel_path == "src/common/linux/interpreter-linux-shared-tls.inc":
-            transformed = SHARED_TLS_MACOS_INC
-        elif rel_path == "src/arm64/linux/interpreter-c-entry-fast.inc":
+        if rel_path == "src/arm64/linux/interpreter-c-entry-fast.inc":
             transformed = adapt_c_entry_fast(raw, inline_counts=inline_counts)
             transformed = rewrite_includes(transformed, src_path.parent, source, adapt_included_rel)
         elif rel_path == "src/common/kernel/fast-slow-ops.inc":
             transformed = _patch_fast_slow_ops(
                 adapt_c_text(raw, is_fast_slow_ops=True, inline_counts=inline_counts)
-            )
-            transformed = rewrite_includes(transformed, src_path.parent, source, adapt_included_rel)
-        elif rel_path == "src/common/internal/framework-fastpaths.inc":
-            transformed = _patch_framework_fastpaths(adapt_c_text(raw, inline_counts=inline_counts))
-            transformed = rewrite_includes(transformed, src_path.parent, source, adapt_included_rel)
-        elif rel_path == "src/common/regexp/replace-empty.inc":
-            transformed = _patch_regexp_replace_empty(
-                adapt_c_text(raw, inline_counts=inline_counts)
             )
             transformed = rewrite_includes(transformed, src_path.parent, source, adapt_included_rel)
         elif rel_path == "src/common/value/dtoa-fast.inc":
