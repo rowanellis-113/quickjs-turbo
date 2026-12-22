@@ -1,15 +1,25 @@
-/* Page-aligned JSArena slab pool with deterministic OS page return (madvise/munmap).
+/* Page-aligned JSArena slab pool with deterministic OS page return.
  * Eliminates backing-allocator page-straddling fragmentation (e.g. Android Scudo 4112-byte
  * size class preventing M_PURGE from reclaiming 4KB pages) while preserving exact
  * sizeof(JSArena) == 40 and staying 100% transparent to custom JSMallocFunctions,
- * ASan/FORCE_GC_AT_MALLOC, and both 4KB and 16KB OS page sizes. */
+ * ASan/FORCE_GC_AT_MALLOC, and 4KB/16KB/64KB OS page sizes. */
 #ifndef QJS_ARENA_POOL_INC
 #define QJS_ARENA_POOL_INC
 
-#if !defined(_WIN32) && !JS_ARENA_LARGE_BLOCKS_ONLY
+#if (!defined(_WIN32) || defined(_WIN64)) && !defined(__wasi__) && !defined(__EMSCRIPTEN__) &&     \
+    !JS_ARENA_LARGE_BLOCKS_ONLY
+#if defined(_WIN64)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
 #include <sys/mman.h>
 #include <unistd.h>
-#if defined(__ANDROID__)
+#if defined(__ANDROID__) || defined(__linux__)
 #include <sys/prctl.h>
 #ifndef PR_SET_VMA
 #define PR_SET_VMA 0x53564d41
@@ -30,17 +40,22 @@
 #elif defined(MADV_DONTNEED)
 #define QJS_ARENA_MADV_DISCARD MADV_DONTNEED
 #endif
+#endif
 
 #define QJS_ARENA_SLAB_PAGES 64u
 #define QJS_ARENA_SLAB_BYTES ((size_t)QJS_ARENA_SLAB_PAGES * (size_t)JS_ARENA_SIZE)
-#define QJS_ARENA_SLAB_ALL_FREE (~1ULL) /* slot 0 holds JSArenaSlab header; slots 1..63 are arenas */
+#define QJS_ARENA_SLAB_ALL_FREE                                                                    \
+    (~1ULL) /* slot 0 holds JSArenaSlab header; slots 1..63 are arenas */
 #define QJS_ARENA_HOT_DIRTY_MAX 16u
 
 typedef struct JSArenaSlab {
     struct list_head all_link;
     struct list_head free_link;
     uint64_t free_mask;     /* bit i (1..63) == 1 => 4KB arena slot i is free */
-    uint64_t madvised_mask; /* bit i (1..63) == 1 => OS page backing slot i is clean/discarded */
+    uint64_t madvised_mask; /* bit i (1..63) == 1 => OS page backing slot i is clean/decommitted */
+#if defined(_WIN64)
+    void *raw_base; /* original MEM_RESERVE pointer for VirtualFree(MEM_RELEASE) */
+#endif
 } JSArenaSlab;
 
 typedef struct JSArenaSlabPool {
@@ -55,12 +70,27 @@ typedef struct JSArenaSlabPool {
 
 static inline unsigned qjs_arena_ctz64(uint64_t v)
 {
+#if defined(_MSC_VER)
+    static const uint8_t debruijn64[64] = {
+        0,  1,  48, 2,  57, 49, 28, 3,  61, 58, 50, 42, 38, 29, 17, 4,  62, 55, 59, 36, 53, 51,
+        43, 22, 45, 39, 33, 30, 24, 18, 12, 5,  63, 47, 56, 27, 60, 41, 37, 16, 54, 35, 52, 21,
+        44, 32, 23, 11, 46, 26, 40, 15, 34, 20, 31, 10, 25, 14, 19, 9,  13, 8,  7,  6,
+    };
+    return debruijn64[((v & (0ULL - v)) * 0x03f79d71b4cb0a89ULL) >> 58];
+#else
     return (unsigned)__builtin_ctzll(v);
+#endif
 }
 
 static inline uint32_t qjs_arena_popcount64(uint64_t v)
 {
+#if defined(_MSC_VER)
+    v = v - ((v >> 1) & 0x5555555555555555ULL);
+    v = (v & 0x3333333333333333ULL) + ((v >> 2) & 0x3333333333333333ULL);
+    return (uint32_t)((((v + (v >> 4)) & 0x0F0F0F0F0F0F0F0FULL) * 0x0101010101010101ULL) >> 56);
+#else
     return (uint32_t)__builtin_popcountll(v);
+#endif
 }
 
 static JSArenaSlabPool *js_arena_pool_ensure(JSRuntime *rt)
@@ -68,7 +98,13 @@ static JSArenaSlabPool *js_arena_pool_ensure(JSRuntime *rt)
     JSArenaSlabPool *pool = rt->arena_slab_pool;
     if (likely(pool != NULL))
         return pool;
+#if defined(_WIN64)
+    SYSTEM_INFO si;
+    GetSystemInfo(&si);
+    long pg = (long)si.dwPageSize;
+#else
     long pg = sysconf(_SC_PAGESIZE);
+#endif
     if (pg < (long)JS_ARENA_SIZE || pg > 65536L || ((size_t)pg & ((size_t)pg - 1u)) != 0) {
         rt->arena_slab_pool_ok = 0;
         return NULL;
@@ -88,11 +124,12 @@ static JSArenaSlabPool *js_arena_pool_ensure(JSRuntime *rt)
     return pool;
 }
 
+#if !defined(_WIN64)
 static void *js_arena_mmap_aligned_slab(void)
 {
     size_t sz = QJS_ARENA_SLAB_BYTES;
-    uint8_t *raw = (uint8_t *)mmap(NULL, sz * 2u, PROT_READ | PROT_WRITE,
-                                   MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    uint8_t *raw =
+        (uint8_t *)mmap(NULL, sz * 2u, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     if (unlikely(raw == MAP_FAILED))
         return NULL;
     uintptr_t addr = (uintptr_t)raw;
@@ -105,19 +142,35 @@ static void *js_arena_mmap_aligned_slab(void)
         munmap((uint8_t *)aligned + sz, trail);
     return (void *)aligned;
 }
+#endif
 
 static no_inline JSArenaSlab *js_arena_slab_create(JSRuntime *rt, JSArenaSlabPool *pool)
 {
     (void)rt;
+#if defined(_WIN64)
+    size_t sz = QJS_ARENA_SLAB_BYTES;
+    uint8_t *raw = (uint8_t *)VirtualAlloc(NULL, sz * 2u, MEM_RESERVE, PAGE_NOACCESS);
+    if (unlikely(!raw))
+        return NULL;
+    uintptr_t addr = (uintptr_t)raw;
+    uintptr_t aligned = (addr + sz - 1u) & ~(uintptr_t)(sz - 1u);
+    if (unlikely(!VirtualAlloc((void *)aligned, pool->os_page_size, MEM_COMMIT, PAGE_READWRITE))) {
+        VirtualFree(raw, 0, MEM_RELEASE);
+        return NULL;
+    }
+    JSArenaSlab *slab = (JSArenaSlab *)aligned;
+    slab->raw_base = raw;
+#else
     JSArenaSlab *slab = (JSArenaSlab *)js_arena_mmap_aligned_slab();
     if (unlikely(!slab))
         return NULL;
-#if defined(__ANDROID__)
+#if defined(__ANDROID__) || defined(__linux__)
     (void)prctl(PR_SET_VMA, PR_SET_VMA_ANON_NAME, slab, QJS_ARENA_SLAB_BYTES, "qjs-arena");
+#endif
 #endif
     slab->free_mask = QJS_ARENA_SLAB_ALL_FREE;
     /* Slot 0 holds JSArenaSlab in the first OS page, so slots sharing that OS page are dirty;
-     * all subsequent OS pages in the 256 KiB anonymous mapping start clean/unfaulted. */
+     * all subsequent OS pages in the 256 KiB mapping start clean/unfaulted (uncommitted on Win). */
     slab->madvised_mask = ~pool->grp_mask;
     pool->dirty_free_count += qjs_arena_popcount64(slab->free_mask & ~slab->madvised_mask);
     list_add(&slab->all_link, &pool->all_slabs);
@@ -137,20 +190,31 @@ static inline void js_arena_slab_unmap(JSArenaSlabPool *pool, JSArenaSlab *slab)
     if (slab->free_mask != 0)
         list_del(&slab->free_link);
     pool->slab_count--;
+#if defined(_WIN64)
+    void *raw = slab->raw_base;
+    VirtualFree(raw, 0, MEM_RELEASE);
+#else
     munmap(slab, QJS_ARENA_SLAB_BYTES);
+#endif
 }
 
 static inline void js_arena_slab_discard_group(JSArenaSlabPool *pool, JSArenaSlab *slab,
                                                unsigned grp_base)
 {
-#ifdef QJS_ARENA_MADV_DISCARD
+#if defined(_WIN64) || defined(QJS_ARENA_MADV_DISCARD)
     if (grp_base == 0)
         return; /* OS page 0 hosts JSArenaSlab header */
     uint64_t gmask = pool->grp_mask << grp_base;
     if ((slab->free_mask & gmask) == gmask && (slab->madvised_mask & gmask) != gmask) {
         uint64_t newly_clean = gmask & ~slab->madvised_mask;
+#if defined(_WIN64)
+        if (!VirtualFree((uint8_t *)slab + ((size_t)grp_base * (size_t)JS_ARENA_SIZE),
+                         pool->os_page_size, MEM_DECOMMIT))
+            return;
+#else
         (void)madvise((uint8_t *)slab + ((size_t)grp_base * (size_t)JS_ARENA_SIZE),
                       pool->os_page_size, QJS_ARENA_MADV_DISCARD);
+#endif
         slab->madvised_mask |= gmask;
         uint32_t cnt = qjs_arena_popcount64(newly_clean);
         if (cnt <= pool->dirty_free_count)
@@ -187,6 +251,12 @@ static no_inline JSArena *js_arena_backing_alloc(JSRuntime *rt, size_t alloc_siz
             } else {
                 idx = qjs_arena_ctz64(slab->free_mask);
                 unsigned grp_base = idx & ~(pool->arenas_per_os_pg - 1u);
+#if defined(_WIN64)
+                if (unlikely(
+                        !VirtualAlloc((uint8_t *)slab + ((size_t)grp_base * (size_t)JS_ARENA_SIZE),
+                                      pool->os_page_size, MEM_COMMIT, PAGE_READWRITE)))
+                    goto fallback;
+#endif
                 uint64_t gmask = pool->grp_mask << grp_base;
                 uint64_t was_clean_free = slab->madvised_mask & slab->free_mask & gmask;
                 slab->madvised_mask &= ~gmask;
@@ -242,7 +312,8 @@ static void js_arena_backing_purge(JSRuntime *rt)
     if (!pool)
         return;
     struct list_head *el, *el1;
-    list_for_each_safe(el, el1, &pool->free_slabs) {
+    list_for_each_safe(el, el1, &pool->free_slabs)
+    {
         JSArenaSlab *slab = list_entry(el, JSArenaSlab, free_link);
         if (slab->free_mask == QJS_ARENA_SLAB_ALL_FREE) {
             js_arena_slab_unmap(pool, slab);
@@ -267,12 +338,20 @@ static void js_arena_backing_destroy(JSRuntime *rt)
     if (!pool)
         return;
     struct list_head *el, *el1;
-    list_for_each_safe(el, el1, &pool->all_slabs) {
+    list_for_each_safe(el, el1, &pool->all_slabs)
+    {
         JSArenaSlab *slab = list_entry(el, JSArenaSlab, all_link);
         list_del(&slab->all_link);
         if (slab->free_mask != 0)
             list_del(&slab->free_link);
+#if defined(_WIN64)
+        {
+            void *raw = slab->raw_base;
+            VirtualFree(raw, 0, MEM_RELEASE);
+        }
+#else
         munmap(slab, QJS_ARENA_SLAB_BYTES);
+#endif
     }
     rt->mf.js_free(rt->malloc_state.opaque, pool);
     rt->arena_slab_pool = NULL;

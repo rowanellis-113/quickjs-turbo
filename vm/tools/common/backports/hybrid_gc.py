@@ -27,10 +27,8 @@ def core_overlay(text):
     #    without nesting a flexible-array struct inside another struct.
     text = replace_exact_lines(
         text,
-        "    uint8_t  block_size_idx;\n"
-        "    uint16_t n_used_blocks;",
-        "    uint8_t  block_size_idx; uint8_t from_slab_pool;\n"
-        "    uint16_t n_used_blocks;",
+        "    uint8_t  block_size_idx;\n    uint16_t n_used_blocks;",
+        "    uint8_t  block_size_idx; uint8_t from_slab_pool;\n    uint16_t n_used_blocks;",
     )
     text = replace_exact_lines(
         text,

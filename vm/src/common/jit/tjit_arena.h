@@ -17,7 +17,7 @@
 #else
 #include <sys/mman.h>
 #include <unistd.h>
-#if defined(__ANDROID__)
+#if defined(__ANDROID__) || defined(__linux__)
 #include <sys/prctl.h>
 #ifndef PR_SET_VMA
 #define PR_SET_VMA 0x53564d41
@@ -942,7 +942,7 @@ static TJitChunk *tjit_arena_new_chunk_ex(TJitRuntime *jrt, size_t min_bytes, in
             res = mmap(NULL, rsz, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
 #endif
         if (res != MAP_FAILED) {
-#if defined(__ANDROID__)
+#if defined(__ANDROID__) || defined(__linux__)
             (void)prctl(PR_SET_VMA, PR_SET_VMA_ANON_NAME, res, rsz, "qjs-jit-code");
 #endif
             jrt->arena_res_base = (uint8_t *)res;
@@ -966,7 +966,7 @@ static TJitChunk *tjit_arena_new_chunk_ex(TJitRuntime *jrt, size_t min_bytes, in
 #endif
         if (mem == MAP_FAILED)
             return NULL;
-#if defined(__ANDROID__)
+#if defined(__ANDROID__) || defined(__linux__)
         (void)prctl(PR_SET_VMA, PR_SET_VMA_ANON_NAME, mem, sz, "qjs-jit-code");
 #endif
     }

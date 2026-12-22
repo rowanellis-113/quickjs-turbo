@@ -972,6 +972,16 @@ static inline void tjit_zero_and_discard(void *ptr, size_t bytes)
             memset((void *)p_hi, 0, (size_t)(end - p_hi));
         return;
     }
+#elif defined(_WIN32) && !defined(QJS_TJIT_ASAN_ACTIVE)
+    memset(ptr, 0, bytes);
+    size_t psz = tjit_os_page_size();
+    uintptr_t start = (uintptr_t)ptr;
+    uintptr_t end = start + bytes;
+    uintptr_t p_lo = (start + psz - 1u) & ~(uintptr_t)(psz - 1u);
+    uintptr_t p_hi = end & ~(uintptr_t)(psz - 1u);
+    if (p_hi > p_lo)
+        (void)VirtualAlloc((void *)p_lo, (size_t)(p_hi - p_lo), MEM_RESET, PAGE_READWRITE);
+    return;
 #endif
     memset(ptr, 0, bytes);
 }

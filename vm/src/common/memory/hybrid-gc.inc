@@ -49,7 +49,8 @@ static void js_hybrid_gc_init(JSRuntime *rt, const JSMallocFunctions *mf)
     rt->hybrid_gc_last_minor_us = 0;
     rt->arena_slab_pool = NULL;
     rt->arena_slab_pool_ok = 0;
-#if !defined(_WIN32) && !JS_ARENA_LARGE_BLOCKS_ONLY
+#if (!defined(_WIN32) || defined(_WIN64)) && !defined(__wasi__) && !defined(__EMSCRIPTEN__) &&     \
+    !JS_ARENA_LARGE_BLOCKS_ONLY
     if (mf && mf->js_malloc == js_def_malloc && mf->js_free == js_def_free &&
         !getenv("QJS_DISABLE_ARENA_MMAP")) {
         rt->arena_slab_pool_ok = 1;
