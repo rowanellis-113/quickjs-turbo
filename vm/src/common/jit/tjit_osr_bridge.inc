@@ -879,7 +879,14 @@ static inline __attribute__((hot)) JSValue tjit_try_resume_coro(JSContext *calle
              * (including after OP_initial_yield) so they never stay trapped in Tier-0. */
             thr = 1u;
         } else if (b->byte_code_len <= 4096) {
-            thr = (b->func_kind == JS_FUNC_GENERATOR && b->byte_code_len <= 256) ? 2u : 3u;
+            if (jrt->total_bytes >= (8u << 20))
+                thr = 128u;
+            else if (jrt->total_bytes >= (4u << 20))
+                thr = 64u;
+            else if (jrt->total_bytes >= (2u << 20))
+                thr = 32u;
+            else
+                thr = (b->func_kind == JS_FUNC_GENERATOR && b->byte_code_len <= 256) ? 2u : 3u;
         } else {
             thr = jrt->threshold;
         }

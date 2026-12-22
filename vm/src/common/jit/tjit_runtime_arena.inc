@@ -59,7 +59,22 @@ static uint8_t *tjit_arena_publish_buf_ex(TJitRuntime *jrt, const TJitBuf *b, in
     size_t aligned_len = (len + 15u) & ~(size_t)15u;
     TJitChunk *ch = is_temp_t1 ? jrt->tier1_chunks : jrt->chunks;
     if (!ch || ch->used + aligned_len > ch->size) {
-        ch = tjit_arena_new_chunk_ex(jrt, aligned_len, is_temp_t1);
+        TJitChunk *reused = NULL;
+        if (is_temp_t1 && jrt->tier1_chunks) {
+            TJitChunk **pp = &jrt->tier1_chunks;
+            while (*pp) {
+                TJitChunk *cand = *pp;
+                if (cand->used == 0 && aligned_len <= cand->size) {
+                    *pp = cand->next;
+                    cand->next = jrt->tier1_chunks;
+                    jrt->tier1_chunks = cand;
+                    reused = cand;
+                    break;
+                }
+                pp = &cand->next;
+            }
+        }
+        ch = reused ? reused : tjit_arena_new_chunk_ex(jrt, aligned_len, is_temp_t1);
         if (!ch)
             return NULL;
     }
@@ -939,6 +954,101 @@ void qjs_tjit_clear_norm_shapes(JSRuntime *rt)
         memset(rt->tjit_rt->norm_sh_cache, 0, sizeof(rt->tjit_rt->norm_sh_cache));
 }
 
+static inline void tjit_zero_and_discard(void *ptr, size_t bytes)
+{
+    if (!ptr || bytes == 0)
+        return;
+#if (defined(__linux__) || defined(__ANDROID__)) && !defined(QJS_TJIT_ASAN_ACTIVE)
+    size_t psz = tjit_os_page_size();
+    uintptr_t start = (uintptr_t)ptr;
+    uintptr_t end = start + bytes;
+    uintptr_t p_lo = (start + psz - 1u) & ~(uintptr_t)(psz - 1u);
+    uintptr_t p_hi = end & ~(uintptr_t)(psz - 1u);
+    if (p_hi > p_lo) {
+        if (p_lo > start)
+            memset((void *)start, 0, (size_t)(p_lo - start));
+        (void)madvise((void *)p_lo, (size_t)(p_hi - p_lo), MADV_DONTNEED);
+        if (end > p_hi)
+            memset((void *)p_hi, 0, (size_t)(end - p_hi));
+        return;
+    }
+#endif
+    memset(ptr, 0, bytes);
+}
+
+static void tjit_reclaim_dead_tier1_chunks(JSRuntime *rt, TJitRuntime *jrt)
+{
+    if (!jrt || rt->current_stack_frame != NULL || rt->gc_phase != JS_GC_PHASE_NONE)
+        return;
+    while (jrt->retired_code_list) {
+        TJitCode *rjc = jrt->retired_code_list;
+        jrt->retired_code_list = rjc->next_retired;
+        rjc->next_retired = NULL;
+        tjit_free_single_code(rt, rjc);
+    }
+    TJitChunk **pp = &jrt->tier1_chunks;
+    while (*pp) {
+        TJitChunk *ch = *pp;
+        if (ch->used == 0) {
+            pp = &ch->next;
+            continue;
+        }
+        int has_live = 0;
+        const uint8_t *lo = ch->base;
+        const uint8_t *hi = ch->base + ch->size;
+        for (TJitCode *jc = jrt->code_list; jc; jc = jc->next_code) {
+            if (jc->entry >= lo && jc->entry < hi) {
+                has_live = 1;
+                break;
+            }
+        }
+        if (has_live) {
+            pp = &ch->next;
+            continue;
+        }
+#if defined(_WIN32)
+        if (ch->rx_end > 0)
+            (void)VirtualFree(ch->base, ch->rx_end, MEM_DECOMMIT);
+#elif defined(TJIT_DARWIN_MAP_JIT)
+        if (ch->rx_end > 0)
+            (void)madvise(ch->base, ch->rx_end, MADV_FREE);
+#else
+        if (ch->rx_end > 0) {
+            (void)mprotect(ch->base, ch->rx_end, PROT_NONE);
+            (void)madvise(ch->base, ch->rx_end, MADV_DONTNEED);
+        }
+#endif
+        ch->used = 0;
+        ch->rx_end = 0;
+        ch->is_exec = 0;
+        if (!ch->is_subslice) {
+            *pp = ch->next;
+            if (jrt->total_bytes >= ch->size)
+                jrt->total_bytes -= ch->size;
+            else
+                jrt->total_bytes = 0;
+#if defined(_WIN32)
+            VirtualFree(ch->base, 0, MEM_RELEASE);
+#else
+            munmap(ch->base, ch->size);
+#endif
+            free(ch);
+            continue;
+        }
+        if (jrt->arena_res_base && ch->base == jrt->arena_res_base + jrt->arena_t1_top) {
+            *pp = ch->next;
+            jrt->arena_t1_top += ch->size;
+            if (jrt->total_bytes >= ch->size)
+                jrt->total_bytes -= ch->size;
+            else
+                jrt->total_bytes = 0;
+            free(ch);
+            continue;
+        }
+        pp = &ch->next;
+    }
+}
+
 static void tjit_flush_pools(JSRuntime *rt)
 {
     if (rt->gc_phase != JS_GC_PHASE_NONE)
@@ -995,14 +1105,17 @@ static void tjit_flush_pools(JSRuntime *rt)
             if (tc[i].old_shape) {
                 JSShape *os = (JSShape *)tc[i].old_shape;
                 JSShape *ns = (JSShape *)tc[i].new_shape;
-                memset(&tc[i], 0, sizeof(tc[i]));
+                tc[i].old_shape = NULL;
+                tc[i].new_shape = NULL;
                 js_free_shape(rt, os);
                 js_free_shape(rt, ns);
             }
         }
+        tjit_zero_and_discard(jrt->mega_trans_cache,
+                              TJIT_MEGA_TRANS_SIZE * sizeof(TJitMegaTransEntry));
     }
     if (jrt->istr_cache)
-        memset(jrt->istr_cache, 0, TJIT_ISTR_CACHE_SIZE * sizeof(TJitIStrPropEntry));
+        tjit_zero_and_discard(jrt->istr_cache, TJIT_ISTR_CACHE_SIZE * sizeof(TJitIStrPropEntry));
     jrt->ap_fast_sh = NULL;
     jrt->ap_pop_fn = NULL;
     jrt->ap_push_fn = NULL;
@@ -1011,15 +1124,14 @@ static void tjit_flush_pools(JSRuntime *rt)
         for (uint32_t i = 0; i < TJIT_SK_CACHE_SIZE; i++) {
             if (sk[i].pinned_shape) {
                 JSShape *ps = sk[i].pinned_shape;
-                memset(&sk[i], 0, sizeof(sk[i]));
+                sk[i].pinned_shape = NULL;
                 js_free_shape(rt, ps);
-            } else if (sk[i].shape) {
-                memset(&sk[i], 0, sizeof(sk[i]));
             }
         }
+        tjit_zero_and_discard(jrt->sk_cache, TJIT_SK_CACHE_SIZE * sizeof(TJitStrKeyEntry));
     }
     if (jrt->mega_cache)
-        memset(jrt->mega_cache, 0, TJIT_MEGA_CACHE_SIZE * sizeof(TJitMegaEntry));
+        tjit_zero_and_discard(jrt->mega_cache, TJIT_MEGA_CACHE_SIZE * sizeof(TJitMegaEntry));
     if (jrt->bric_pool) {
         TJitBracketICSite *bp = (TJitBracketICSite *)jrt->bric_pool;
         for (uint32_t i = 0; i < jrt->bric_pool_next; i++) {
@@ -1139,11 +1251,10 @@ static void tjit_flush_pools(JSRuntime *rt)
             if (sc[i].s) {
                 JSString *ss = sc[i].s;
                 sc[i].s = NULL;
-                sc[i].len = 0;
-                sc[i].hash = 0;
                 JS_FreeValueRT(rt, JS_MKPTR(JS_TAG_STRING, ss));
             }
         }
+        tjit_zero_and_discard(jrt->substr_cache, 2048u * sizeof(TJitSubstrEntry));
     }
     if (jrt->obj_pool4_big) {
         while (jrt->obj_pool4_big_n > 0) {
@@ -1205,6 +1316,7 @@ static void tjit_flush_pools(JSRuntime *rt)
     }
     jrt->sp_ctx = NULL;
     jrt->sp_epoch = 0;
+    tjit_reclaim_dead_tier1_chunks(rt, jrt);
     js_arena_flush_empty(rt);
 }
 

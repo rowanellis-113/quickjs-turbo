@@ -39,8 +39,24 @@ static inline int tjit_should_compile_hot(const TJitRuntime *jrt, const JSFuncti
     if (b->func_kind == JS_FUNC_NORMAL) {
         if (blen > 16384u && blen <= 65536u && h < 64u)
             return tjit_bc_has_backedge(b->byte_code_buf, blen);
-        if (jrt->compiled_funcs >= 160u && blen >= 256u && h < 24u)
+        if (jrt->total_bytes >= (8u << 20)) {
+            if (blen > 4096u && !tjit_bc_has_backedge(b->byte_code_buf, blen))
+                return 0;
+            if (h < 64u)
+                return 0;
+            if (h < 256u)
+                return tjit_bc_has_backedge(b->byte_code_buf, blen);
+        } else if (jrt->total_bytes >= (4u << 20)) {
+            if (h < 32u)
+                return 0;
+            if (h < (blen > 4096u ? 256u : 128u))
+                return tjit_bc_has_backedge(b->byte_code_buf, blen);
+        } else if (jrt->total_bytes >= (2u << 20)) {
+            if (h < (blen > 4096u ? 128u : 64u))
+                return tjit_bc_has_backedge(b->byte_code_buf, blen);
+        } else if (jrt->compiled_funcs >= 160u && blen >= 256u && h < 24u) {
             return tjit_bc_has_backedge(b->byte_code_buf, blen);
+        }
     }
     return 1;
 }

@@ -17,6 +17,15 @@
 #else
 #include <sys/mman.h>
 #include <unistd.h>
+#if defined(__ANDROID__)
+#include <sys/prctl.h>
+#ifndef PR_SET_VMA
+#define PR_SET_VMA 0x53564d41
+#endif
+#ifndef PR_SET_VMA_ANON_NAME
+#define PR_SET_VMA_ANON_NAME 0
+#endif
+#endif
 #endif
 #if defined(__APPLE__)
 #include <pthread.h>
@@ -933,6 +942,9 @@ static TJitChunk *tjit_arena_new_chunk_ex(TJitRuntime *jrt, size_t min_bytes, in
             res = mmap(NULL, rsz, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
 #endif
         if (res != MAP_FAILED) {
+#if defined(__ANDROID__)
+            (void)prctl(PR_SET_VMA, PR_SET_VMA_ANON_NAME, res, rsz, "qjs-jit-code");
+#endif
             jrt->arena_res_base = (uint8_t *)res;
             jrt->arena_res_size = rsz;
             jrt->arena_res_used = 0;
@@ -954,6 +966,9 @@ static TJitChunk *tjit_arena_new_chunk_ex(TJitRuntime *jrt, size_t min_bytes, in
 #endif
         if (mem == MAP_FAILED)
             return NULL;
+#if defined(__ANDROID__)
+        (void)prctl(PR_SET_VMA, PR_SET_VMA_ANON_NAME, mem, sz, "qjs-jit-code");
+#endif
     }
 #endif
     TJitChunk *ch = (TJitChunk *)malloc(sizeof(TJitChunk));

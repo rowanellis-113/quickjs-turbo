@@ -47,6 +47,14 @@ static void js_hybrid_gc_init(JSRuntime *rt, const JSMallocFunctions *mf)
     rt->hybrid_gc_full_pending = 0;
     rt->hybrid_draining_deferred = 0;
     rt->hybrid_gc_last_minor_us = 0;
+    rt->arena_slab_pool = NULL;
+    rt->arena_slab_pool_ok = 0;
+#if !defined(_WIN32) && !JS_ARENA_LARGE_BLOCKS_ONLY
+    if (mf && mf->js_malloc == js_def_malloc && mf->js_free == js_def_free &&
+        !getenv("QJS_DISABLE_ARENA_MMAP")) {
+        rt->arena_slab_pool_ok = 1;
+    }
+#endif
 }
 
 static void js_hybrid_unlink_boundary(JSRuntime *rt)
@@ -1367,6 +1375,7 @@ static void js_hybrid_run_full_gc(JSRuntime *rt)
     rt->hybrid_gc_full_pending = 0;
     rt->hybrid_gc_full_malloc = rt->malloc_state.malloc_size;
     js_hybrid_link_boundary_tail(rt);
+    js_arena_backing_purge(rt);
 }
 
 static inline size_t js_hybrid_sat_add(size_t a, size_t b)
