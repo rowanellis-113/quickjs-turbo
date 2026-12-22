@@ -8,7 +8,7 @@ Upstream QuickJS-NG `0.18.0` (`d7215b0ad3fc2c562e8317fd9bca058fd4863804`) remain
 
 | Scope | Paths & Contents |
 | --- | --- |
-| **Common C overlays** | `src/common/{abi,array,bytecode,call,cdp,debug,function,internal,io,json,kernel,linux,memory,promise,property,regexp,string,value,wire}/` — includes `property/inline-*.{h,inc}`, `property/fast-*.inc`, `value/{instanceof-fast,bigint-divrem-fast}.inc`, `call/{compound-leaf,fast-for-of-next}.inc`, `kernel/{fast-construct,fast-array-from,fast-slow-ops,literal-field-scan}.*`, `internal/framework-fastpaths.inc`, `linux/virtual-arguments-fast.inc`, and `memory/{hybrid-gc.{h,inc},shared-source.inc}` |
+| **Common C overlays** | `src/common/{abi,array,bytecode,call,cdp,debug,function,internal,io,json,kernel,linux,memory,promise,property,regexp,string,value,wire}/` — includes `property/inline-*.{h,inc}`, `property/fast-*.inc`, `value/{instanceof-fast,bigint-divrem-fast}.inc`, `call/{compound-leaf,fast-for-of-next}.inc`, `kernel/{fast-construct,fast-array-from,fast-slow-ops,literal-field-scan}.*`, `internal/{fast-tls.h,framework-fastpaths.inc}`, `linux/virtual-arguments-fast.inc`, and `memory/{hybrid-gc.{h,inc},shared-source.inc}` |
 | **ARM64** | `src/arm64/{common,linux/abi}/` and `asm/arm64/{common,linux}/` |
 | **x86-64** | `src/x86/{common,linux/abi,win64/{abi,common,internal,mingw64}}/` and `asm/x86/{linux,win64/{common,mingw64}}/` |
 | **WebAssembly (`wasm32`)** | `src/wasm/{wasm32-hot-ops.inc,wasm32-runtime.inc}` |
@@ -19,7 +19,7 @@ Upstream QuickJS-NG `0.18.0` (`d7215b0ad3fc2c562e8317fd9bca058fd4863804`) remain
 | --- | --- |
 | **Common** | `tools/common/{abi,backports,bench,c_extract,elf,format,macho,paths.py,modules.json,export-pregen.py}` |
 | **ARM64** | `tools/arm64/{android,build,macos,verify,vm,workers,paths_arm64.py}` |
-| **x86-64** | `tools/x86/{common/{abi,codegen,coff_probe.py,build_tools.py,paths_x86.py},linux/{build,...},macos/{build,...},win64/{codegen,measure_layout_win64.py,prepare_win64_native.py}}` |
+| **x86-64** | `tools/x86/{common/{abi,codegen,coff_probe.py,build_tools.py,measure_layout_common.py,paths_x86.py},linux/{build,...},macos/{build,...},win64/{codegen,measure_layout_win64.py,prepare_win64_native.py,win64_workers.py,win64_asm_inject.py}}` |
 | **WebAssembly** | `tools/wasm/{prepare_wasm32.py,bench_wasm32.py}` |
 
 ## CMake, Tests, Docs & CI (`vm/`)

@@ -9,7 +9,7 @@ _TOOLS_ROOT = Path(__file__).resolve().parents[2]
 if str(_TOOLS_ROOT) not in sys.path:
     sys.path.insert(0, str(_TOOLS_ROOT))
 
-from bellard_backports import replace_once
+from common.backports.bellard_backports import replace_once
 from common.backports.json_patch import (
     patch_json_stringify_fast_and_decline,
     patch_split_json_tjit_dispatch,

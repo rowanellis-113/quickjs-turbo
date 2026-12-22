@@ -2,8 +2,13 @@
 
 from pathlib import Path
 import re
+import sys
 
-from bellard_backports import replace_once
+_TOOLS_ROOT = Path(__file__).resolve().parents[2]
+if str(_TOOLS_ROOT) not in sys.path:
+    sys.path.insert(0, str(_TOOLS_ROOT))
+
+from common.backports.bellard_backports import replace_once
 from x86.win64.win64_workers import _load_module
 
 

@@ -217,6 +217,7 @@ function(qjs_apply_declared_backports target)
                  "${CMAKE_CURRENT_SOURCE_DIR}/src/common/debug/debug-core.inc"
                  "${CMAKE_CURRENT_SOURCE_DIR}/src/common/debug/debug-heap.inc"
                  "${CMAKE_CURRENT_SOURCE_DIR}/src/common/internal/rt-fast-cache.h"
+                 "${CMAKE_CURRENT_SOURCE_DIR}/src/common/internal/fast-tls.h"
                  "${CMAKE_CURRENT_SOURCE_DIR}/src/common/internal/turbo-config.h"
                  "${CMAKE_CURRENT_SOURCE_DIR}/src/common/internal/framework-fastpaths.inc"
                  "${CMAKE_CURRENT_SOURCE_DIR}/src/common/property/lazy-init.h"

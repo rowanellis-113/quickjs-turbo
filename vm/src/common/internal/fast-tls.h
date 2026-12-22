@@ -6,6 +6,11 @@
  *  - Thread-local storage on compilers using __declspec(thread)
  *  - Single-threaded WASI (static storage when neither _REENTRANT nor __wasm_atomics__ is set)
  *  - Standard C11 _Thread_local / GNU __thread / single-threaded fallback
+ *
+ * Note: QJS_CORE_FAST_TLS_VAR binds to QJS_FAST_TLS_VAR on first inclusion of this header.
+ * TU-wide QJS_FAST_TLS_VAR hooks must therefore be defined before the first #include of
+ * fast-tls.h; sites overriding QJS_FAST_TLS_VAR locally around a single .inc must test
+ * defined(QJS_FAST_TLS_VAR) at the expansion point.
  */
 #ifndef QJS_COMMON_FAST_TLS_H
 #define QJS_COMMON_FAST_TLS_H

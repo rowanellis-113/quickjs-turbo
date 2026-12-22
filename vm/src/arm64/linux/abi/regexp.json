@@ -10,10 +10,11 @@
     "src/common/regexp/split.inc": "fdce7a627939851ad81e617f7ce248534e6d99691e68fa8e4d8985aee7baac29",
     "src/common/regexp/replace-empty.inc": "a2e1f8124dbe72e6e620153dea338e6556d615880933edf0c03f3fed05e22c34",
     "src/common/regexp/flag-atoms.inc": "2c38453ceb555026ecbf83eacc254cbc03979dce184ef866f042812493f463d0",
+    "src/common/internal/fast-tls.h": "193c6aba6d75dd91f4e3482b2250dd3a7043ea292e97c37bfbad717579ca952c",
     "src/common/kernel/regexp-replace.inc": "0af0f839daac222a35fb34931d71fedd4f5c034f92e5e59d30f953b04899350e",
     "src/common/kernel/regexp-flags.inc": "55f1def67125d1be9ff1303e976a26983b71dd5be2fff3de694be2bea276a28f",
     "quickjs.c": "51b1d3919ffe812d0e01793f85d347bcea48c924c11262c5c5f00df1e4759d74",
-    "tools/common/elf/regexp_workers.py": "13152a31d0150acc0b9f7bbbb93223bd02c5ee41a7bc7b8373830eba05af7e87",
+    "tools/common/elf/regexp_workers.py": "cb0702280fd3d5526828289c547c144160afb534f1e086980dc5b7f8e2e5c0df",
     "src/common/linux/interpreter-regexp.inc": "c4342b1c016d54a0c7884cea6a743765984a49a09db9f7737d7d72c63a084080"
   },
   "owner": "Complete owned replace/match/matchAll/split/live flags and independent split/empty-search wrappers;original exec/test intrinsic identities",
