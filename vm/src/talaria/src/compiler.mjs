@@ -3388,7 +3388,7 @@ function emitZeroFrameShellC(kid, uid, builder, sig, mutCapTypes, globalStrPool)
   }
   lines.push(`    TLR_INC64(&__tlr_aot_hits);`);
   lines.push(`    int _rc_ok = 0;`);
-  if (getMinSlWork() > 1) lines.push(`    if (TLR_UNLIKELY(_pcalls < (__tlr_jit_mode ? 8u : 24u) && tlr_prof_should_unbind(_has_rw_arr, &_pcalls, &_pwork, &_piters, _iters, ${bodyWeight}u, ${entryWeight}u))) _rc_ok = -2;`);
+  lines.push(`    if (TLR_UNLIKELY(_pcalls < (__tlr_jit_mode ? 8u : 24u) && tlr_prof_should_unbind(_has_rw_arr, &_pcalls, &_pwork, &_piters, _iters, ${bodyWeight}u, ${entryWeight}u))) _rc_ok = -2;`);
   lines.push(`    *out_ret = _boxed_ret;`);
   lines.push(`    return _rc_ok;`);
   lines.push(`shell_deopt:`);

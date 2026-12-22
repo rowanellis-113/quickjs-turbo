@@ -2194,6 +2194,8 @@ if(_qjs_talaria_aot_ready
         set(_aot_fuzz_seed_count 300)
         if(QJS_ENABLE_GC_STRESS)
             set(_aot_fuzz_seed_count 4)
+        elseif(CMAKE_CROSSCOMPILING_EMULATOR)
+            set(_aot_fuzz_seed_count 100)
         endif()
         add_custom_command(
             OUTPUT "${_aot_fuzz_bundle}"

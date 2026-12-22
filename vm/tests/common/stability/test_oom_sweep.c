@@ -499,6 +499,11 @@ int main(int argc, char **argv)
         int rejected = 0;
         size_t target_allocs = 0;
         size_t case_faults = 0;
+        /* Warm up one un-injected trial so steady-state target_allocs matches subsequent trials. */
+        int warm_ok = run_single_trial(tc, 0, &rejected, &target_allocs);
+        STAB_CHECK(warm_ok == 1);
+        STAB_CHECK(rejected == 0);
+        target_allocs = 0;
         int ok = run_single_trial(tc, 0, &rejected, &target_allocs);
         STAB_CHECK(ok == 1);
         STAB_CHECK(rejected == 0);

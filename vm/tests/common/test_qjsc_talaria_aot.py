@@ -105,6 +105,7 @@ def make_isolated_env(
         "LD_LIBRARY_PATH",
         "DYLD_LIBRARY_PATH",
         "QEMU_LD_PREFIX",
+        "TSAN_OPTIONS",
     ):
         if k in os.environ:
             base[k] = os.environ[k]
@@ -145,6 +146,8 @@ def sanitizer_c_flags(args) -> list[str]:
             "-fno-sanitize-recover=all",
             "-fno-omit-frame-pointer",
         ]
+    if args.tsan:
+        flags += ["-fsanitize=thread", "-fno-sanitize-recover=all", "-fno-omit-frame-pointer"]
     return flags
 
 
@@ -1018,6 +1021,7 @@ def main() -> None:
     ap.add_argument("--shlib-dir", type=Path, default=None)
     ap.add_argument("--asan", action="store_true")
     ap.add_argument("--ubsan", action="store_true")
+    ap.add_argument("--tsan", action="store_true")
     ap.add_argument("--cc-id", type=str, default="")
     ap.add_argument("--system-name", type=str, default="")
     ap.add_argument("--msvc-rt", type=str, default="")

@@ -2243,6 +2243,9 @@ if(_qjs_talaria_aot_ready
     if(QJS_ENABLE_UBSAN)
         list(APPEND _qjs_talaria_libc_args --ubsan)
     endif()
+    if(QJS_ENABLE_TSAN)
+        list(APPEND _qjs_talaria_libc_args --tsan)
+    endif()
     list(APPEND _qjs_talaria_libc_args --cc-id "${CMAKE_C_COMPILER_ID}" --system-name
          "${CMAKE_SYSTEM_NAME}")
     if(MSVC AND CMAKE_MSVC_RUNTIME_LIBRARY)
@@ -2275,6 +2278,7 @@ if(_qjs_talaria_aot_ready
         set(_tlr_timeout 120)
         if(QJS_ENABLE_ASAN
            OR QJS_ENABLE_UBSAN
+           OR QJS_ENABLE_TSAN
            OR QJS_ENABLE_GC_STRESS)
             set(_tlr_timeout 240)
         endif()
