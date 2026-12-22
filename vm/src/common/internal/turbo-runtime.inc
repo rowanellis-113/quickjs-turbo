@@ -182,6 +182,9 @@ JS_EXTERN int JS_SetRuntimeTurboOptions(JSRuntime *rt, const QJSTurboOptions *op
         tjit_flush_pools(rt);
         js_arena_flush_empty(rt);
 #endif
+#ifdef QJS_HYBRID_GC_OVERLAY
+        js_arena_backing_purge(rt);
+#endif
     } else if (fp_flag == QJS_TURBO_OPT_FAST_POOLS_DEFAULT) {
         int def_fp = qjs_turbo_default_fast_value_pools();
         int want_on = rt->default_libc_alloc ? (def_fp != QJS_TURBO_OFF) : (def_fp == QJS_TURBO_ON);
@@ -195,6 +198,9 @@ JS_EXTERN int JS_SetRuntimeTurboOptions(JSRuntime *rt, const QJSTurboOptions *op
             js_hybrid_flush_med_pools(rt);
             tjit_flush_pools(rt);
             js_arena_flush_empty(rt);
+#endif
+#ifdef QJS_HYBRID_GC_OVERLAY
+            js_arena_backing_purge(rt);
 #endif
         }
     }
@@ -217,6 +223,9 @@ static void qjs_drain_idle_fast_pools(JSRuntime *rt)
     js_hybrid_flush_med_pools(rt);
     tjit_flush_pools(rt);
     js_arena_flush_empty(rt);
+#endif
+#ifdef QJS_HYBRID_GC_OVERLAY
+    js_arena_backing_purge(rt);
 #endif
 }
 

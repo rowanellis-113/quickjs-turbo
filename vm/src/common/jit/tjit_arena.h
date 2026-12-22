@@ -943,7 +943,9 @@ static TJitChunk *tjit_arena_new_chunk_ex(TJitRuntime *jrt, size_t min_bytes, in
 #endif
         if (res != MAP_FAILED) {
 #if defined(__ANDROID__) || defined(__linux__)
-            (void)prctl(PR_SET_VMA, PR_SET_VMA_ANON_NAME, res, rsz, "qjs-jit-code");
+            (void)prctl(PR_SET_VMA, (unsigned long)PR_SET_VMA_ANON_NAME,
+                        (unsigned long)(uintptr_t)res, (unsigned long)rsz,
+                        (unsigned long)(uintptr_t)"qjs-jit-code");
 #endif
             jrt->arena_res_base = (uint8_t *)res;
             jrt->arena_res_size = rsz;
@@ -967,7 +969,8 @@ static TJitChunk *tjit_arena_new_chunk_ex(TJitRuntime *jrt, size_t min_bytes, in
         if (mem == MAP_FAILED)
             return NULL;
 #if defined(__ANDROID__) || defined(__linux__)
-        (void)prctl(PR_SET_VMA, PR_SET_VMA_ANON_NAME, mem, sz, "qjs-jit-code");
+        (void)prctl(PR_SET_VMA, (unsigned long)PR_SET_VMA_ANON_NAME, (unsigned long)(uintptr_t)mem,
+                    (unsigned long)sz, (unsigned long)(uintptr_t)"qjs-jit-code");
 #endif
     }
 #endif

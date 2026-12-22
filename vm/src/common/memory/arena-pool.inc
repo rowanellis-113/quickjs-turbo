@@ -165,7 +165,8 @@ static no_inline JSArenaSlab *js_arena_slab_create(JSRuntime *rt, JSArenaSlabPoo
     if (unlikely(!slab))
         return NULL;
 #if defined(__ANDROID__) || defined(__linux__)
-    (void)prctl(PR_SET_VMA, PR_SET_VMA_ANON_NAME, slab, QJS_ARENA_SLAB_BYTES, "qjs-arena");
+    (void)prctl(PR_SET_VMA, (unsigned long)PR_SET_VMA_ANON_NAME, (unsigned long)(uintptr_t)slab,
+                (unsigned long)QJS_ARENA_SLAB_BYTES, (unsigned long)(uintptr_t)"qjs-arena");
 #endif
 #endif
     slab->free_mask = QJS_ARENA_SLAB_ALL_FREE;
@@ -221,6 +222,10 @@ static inline void js_arena_slab_discard_group(JSArenaSlabPool *pool, JSArenaSla
             pool->dirty_free_count -= cnt;
         else
             pool->dirty_free_count = 0;
+        if ((slab->free_mask & ~slab->madvised_mask) == 0 && slab->free_mask != 0) {
+            list_del(&slab->free_link);
+            list_add_tail(&slab->free_link, &pool->free_slabs);
+        }
     }
 #else
     (void)pool;

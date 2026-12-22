@@ -964,24 +964,13 @@ static inline void tjit_zero_and_discard(void *ptr, size_t bytes)
     uintptr_t end = start + bytes;
     uintptr_t p_lo = (start + psz - 1u) & ~(uintptr_t)(psz - 1u);
     uintptr_t p_hi = end & ~(uintptr_t)(psz - 1u);
-    if (p_hi > p_lo) {
+    if (p_hi > p_lo && madvise((void *)p_lo, (size_t)(p_hi - p_lo), MADV_DONTNEED) == 0) {
         if (p_lo > start)
             memset((void *)start, 0, (size_t)(p_lo - start));
-        (void)madvise((void *)p_lo, (size_t)(p_hi - p_lo), MADV_DONTNEED);
         if (end > p_hi)
             memset((void *)p_hi, 0, (size_t)(end - p_hi));
         return;
     }
-#elif defined(_WIN32) && !defined(QJS_TJIT_ASAN_ACTIVE)
-    memset(ptr, 0, bytes);
-    size_t psz = tjit_os_page_size();
-    uintptr_t start = (uintptr_t)ptr;
-    uintptr_t end = start + bytes;
-    uintptr_t p_lo = (start + psz - 1u) & ~(uintptr_t)(psz - 1u);
-    uintptr_t p_hi = end & ~(uintptr_t)(psz - 1u);
-    if (p_hi > p_lo)
-        (void)VirtualAlloc((void *)p_lo, (size_t)(p_hi - p_lo), MEM_RESET, PAGE_READWRITE);
-    return;
 #endif
     memset(ptr, 0, bytes);
 }
@@ -996,13 +985,9 @@ static void tjit_reclaim_dead_tier1_chunks(JSRuntime *rt, TJitRuntime *jrt)
         rjc->next_retired = NULL;
         tjit_free_single_code(rt, rjc);
     }
-    TJitChunk **pp = &jrt->tier1_chunks;
-    while (*pp) {
-        TJitChunk *ch = *pp;
-        if (ch->used == 0) {
-            pp = &ch->next;
+    for (TJitChunk *ch = jrt->tier1_chunks; ch; ch = ch->next) {
+        if (ch->used == 0)
             continue;
-        }
         int has_live = 0;
         const uint8_t *lo = ch->base;
         const uint8_t *hi = ch->base + ch->size;
@@ -1012,10 +997,8 @@ static void tjit_reclaim_dead_tier1_chunks(JSRuntime *rt, TJitRuntime *jrt)
                 break;
             }
         }
-        if (has_live) {
-            pp = &ch->next;
+        if (has_live)
             continue;
-        }
 #if defined(_WIN32)
         if (ch->rx_end > 0)
             (void)VirtualFree(ch->base, ch->rx_end, MEM_DECOMMIT);
@@ -1031,32 +1014,48 @@ static void tjit_reclaim_dead_tier1_chunks(JSRuntime *rt, TJitRuntime *jrt)
         ch->used = 0;
         ch->rx_end = 0;
         ch->is_exec = 0;
-        if (!ch->is_subslice) {
-            *pp = ch->next;
-            if (jrt->total_bytes >= ch->size)
-                jrt->total_bytes -= ch->size;
-            else
-                jrt->total_bytes = 0;
-#if defined(_WIN32)
-            VirtualFree(ch->base, 0, MEM_RELEASE);
-#else
-            munmap(ch->base, ch->size);
-#endif
-            free(ch);
-            continue;
-        }
-        if (jrt->arena_res_base && ch->base == jrt->arena_res_base + jrt->arena_t1_top) {
-            *pp = ch->next;
-            jrt->arena_t1_top += ch->size;
-            if (jrt->total_bytes >= ch->size)
-                jrt->total_bytes -= ch->size;
-            else
-                jrt->total_bytes = 0;
-            free(ch);
-            continue;
-        }
-        pp = &ch->next;
     }
+    /* Fixed-point collapse: release non-subslice empty chunks and unwind all
+     * contiguous empty subslice chunks from arena_t1_top regardless of MRU order. */
+    int progressed;
+    do {
+        progressed = 0;
+        TJitChunk **pp = &jrt->tier1_chunks;
+        while (*pp) {
+            TJitChunk *ch = *pp;
+            if (ch->used != 0) {
+                pp = &ch->next;
+                continue;
+            }
+            if (!ch->is_subslice) {
+                *pp = ch->next;
+                if (jrt->total_bytes >= ch->size)
+                    jrt->total_bytes -= ch->size;
+                else
+                    jrt->total_bytes = 0;
+#if defined(_WIN32)
+                VirtualFree(ch->base, 0, MEM_RELEASE);
+#else
+                munmap(ch->base, ch->size);
+#endif
+                free(ch);
+                progressed = 1;
+                continue;
+            }
+            if (jrt->arena_res_base && ch->base == jrt->arena_res_base + jrt->arena_t1_top) {
+                *pp = ch->next;
+                jrt->arena_t1_top += ch->size;
+                if (jrt->total_bytes >= ch->size)
+                    jrt->total_bytes -= ch->size;
+                else
+                    jrt->total_bytes = 0;
+                free(ch);
+                progressed = 1;
+                continue;
+            }
+            pp = &ch->next;
+        }
+    } while (progressed);
 }
 
 static void tjit_flush_pools(JSRuntime *rt)
@@ -1131,6 +1130,7 @@ static void tjit_flush_pools(JSRuntime *rt)
     jrt->ap_push_fn = NULL;
     if (jrt->sk_cache) {
         TJitStrKeyEntry *sk = (TJitStrKeyEntry *)jrt->sk_cache;
+        jrt->sk_cache = NULL;
         for (uint32_t i = 0; i < TJIT_SK_CACHE_SIZE; i++) {
             if (sk[i].pinned_shape) {
                 JSShape *ps = sk[i].pinned_shape;
@@ -1138,7 +1138,7 @@ static void tjit_flush_pools(JSRuntime *rt)
                 js_free_shape(rt, ps);
             }
         }
-        tjit_zero_and_discard(jrt->sk_cache, TJIT_SK_CACHE_SIZE * sizeof(TJitStrKeyEntry));
+        free(sk);
     }
     if (jrt->mega_cache)
         tjit_zero_and_discard(jrt->mega_cache, TJIT_MEGA_CACHE_SIZE * sizeof(TJitMegaEntry));
@@ -1257,6 +1257,7 @@ static void tjit_flush_pools(JSRuntime *rt)
     jrt->gen_next_ctx = NULL;
     if (jrt->substr_cache) {
         TJitSubstrEntry *sc = (TJitSubstrEntry *)jrt->substr_cache;
+        jrt->substr_cache = NULL;
         for (uint32_t i = 0; i < 2048u; i++) {
             if (sc[i].s) {
                 JSString *ss = sc[i].s;
@@ -1264,7 +1265,7 @@ static void tjit_flush_pools(JSRuntime *rt)
                 JS_FreeValueRT(rt, JS_MKPTR(JS_TAG_STRING, ss));
             }
         }
-        tjit_zero_and_discard(jrt->substr_cache, 2048u * sizeof(TJitSubstrEntry));
+        free(sc);
     }
     if (jrt->obj_pool4_big) {
         while (jrt->obj_pool4_big_n > 0) {
