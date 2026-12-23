@@ -1351,8 +1351,80 @@ jobs:
           if command -v node >/dev/null 2>&1; then
             ctest --test-dir build/wasi-portable-wjit/vm --no-tests=error --output-on-failure \
               -R '^(wjit-l2-fuzz-diff|wjit-l2-jit-gcstress)$'
+            # 64-bit native qjsc -b (default unified QBC v2) -> 32-bit WASI Tier-0 / WJIT L1 / WJIT L2 gate
+            cmake -S . -B build/host-qjsc -G Ninja \
+              -DCMAKE_BUILD_TYPE=Release \
+              -DQJS_FRAME_BACKEND=PORTABLE \
+              -DQJS_BUILD_CLI=ON \
+              -DQJS_FRAME_BUILD_TESTS=OFF
+            cmake --build build/host-qjsc --parallel 4 --target qjsc
+            QBC_CROSS_DIR="$RUNNER_TEMP/qbc-cross-64to32"
+            rm -rf "$QBC_CROSS_DIR" && mkdir -p "$QBC_CROSS_DIR"
+            python3 -c '
+import struct, subprocess, sys
+from pathlib import Path
+qjsc, d = Path(sys.argv[1]), Path(sys.argv[2])
+(d / "script.js").write_text(
+    "class SBox {\n"
+    "  constructor(bias) { this.bias = bias; }\n"
+    "  calc(n) {\n"
+    "    const nz = -0.0;\n"
+    "    const f = 3.141592653589793;\n"
+    "    const biPos = 18446744073709551617n + BigInt(n);\n"
+    "    const biNeg = -18446744073709551619n - BigInt(n);\n"
+    "    const wide = \"\\u4e2d\\u6587\\u{1F680}\";\n"
+    "    const re = /^[\\p{Script=Han}]+\\u{1F680}$/u;\n"
+    "    return [\n"
+    "      Object.is(nz, -0) ? 1 : 0,\n"
+    "      Math.round((f + this.bias + n * 0.25) * 1000),\n"
+    "      (biPos + biNeg).toString(),\n"
+    "      wide.length,\n"
+    "      re.test(wide) ? 1 : 0,\n"
+    "    ].join(\":\");\n"
+    "  }\n"
+    "}\n"
+    "function coldNeverCalled(x) { return \"cold\" + x; }\n"
+    "globalThis.__qbcScriptRun = function(rounds) {\n"
+    "  const b = new SBox(1.5);\n"
+    "  let last = \"\";\n"
+    "  for (let i = 0; i < rounds; i++) last = b.calc(i);\n"
+    "  return last;\n"
+    "};\n",
+    encoding="utf-8",
+)
+(d / "mod.mjs").write_text(
+    "class MBox {\n"
+    "  step(k) {\n"
+    "    const nz = -0.0;\n"
+    "    const f = 2.718281828459045;\n"
+    "    const big = 340282366920938463463374607431768211457n - BigInt(k);\n"
+    "    const neg = -340282366920938463463374607431768211450n + BigInt(k);\n"
+    "    const s = \"\\u00e9\\u6f22\\u{1F30D}\";\n"
+    "    const ok = /\\u{1F30D}/u.test(s) ? 1 : 0;\n"
+    "    return `${1 / nz === -Infinity ? 1 : 0}:${Math.round((f + k * 0.5) * 100)}:${big + neg}:${s.codePointAt(2)}:${ok}`;\n"
+    "  }\n"
+    "}\n"
+    "export function coldExport(v) { return v * 777; }\n"
+    "export function runModule(rounds) {\n"
+    "  const box = new MBox();\n"
+    "  let res = \"\";\n"
+    "  for (let i = 0; i < rounds; i++) res = box.step(i);\n"
+    "  return res;\n"
+    "}\n",
+    encoding="utf-8",
+)
+subprocess.run([str(qjsc), "-b", "-C", "-o", str(d / "script.qbc"), str(d / "script.js")], check=True)
+subprocess.run([str(qjsc), "-b", "-m", "-o", str(d / "mod.qbc"), str(d / "mod.mjs")], check=True)
+sb = (d / "script.qbc").read_bytes()
+mb = (d / "mod.qbc").read_bytes()
+assert sb[:8] == b"QBC\x00\x02\x00\x00\x00" and (struct.unpack_from("<I", sb, 8)[0] & (1 << 8)) == 0, sb[:12]
+assert mb[:8] == b"QBC\x00\x02\x00\x00\x00" and (struct.unpack_from("<I", mb, 8)[0] & (1 << 8)) != 0, mb[:12]
+print("Verified 64-bit host qjsc default QBC v2 script & module headers")
+' ./build/host-qjsc/vm/qjsc "$QBC_CROSS_DIR"
             node --no-warnings vm/tests/wasm/test_wasi_jit_host.mjs \
-              build/wasi-tests/vm/interpreter-test-wasm_jit build/wasi-tests/vm/qjs
+              build/wasi-tests/vm/interpreter-test-wasm_jit build/wasi-tests/vm/qjs \
+              --qbc-dir "$QBC_CROSS_DIR"
             node --no-warnings vm/tests/wasm/test_wasi_jit_host.mjs \
-              build/wasi-portable-wjit/vm/interpreter-test-wasm_jit build/wasi-portable-wjit/vm/qjs
+              build/wasi-portable-wjit/vm/interpreter-test-wasm_jit build/wasi-portable-wjit/vm/qjs \
+              --qbc-dir "$QBC_CROSS_DIR"
           fi

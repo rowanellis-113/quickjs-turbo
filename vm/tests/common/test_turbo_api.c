@@ -9163,6 +9163,32 @@ static void test_custom_alloc_fast_value_pools(void)
 #endif
 }
 
+static int test_attr_dummy_init(JSContext *ctx, JSModuleDef *m)
+{
+    (void)ctx;
+    (void)m;
+    return 0;
+}
+
+static JSModuleDef *test_attr_module_loader(JSContext *ctx, const char *module_name, void *opaque,
+                                            JSValueConst attributes)
+{
+    (void)opaque;
+    (void)attributes;
+    JSModuleDef *m = JS_NewCModule(ctx, module_name, test_attr_dummy_init);
+    if (m)
+        JS_AddModuleExport(ctx, m, "default");
+    return m;
+}
+
+static int test_accept_import_attrs(JSContext *ctx, void *opaque, JSValueConst attributes)
+{
+    (void)ctx;
+    (void)opaque;
+    (void)attributes;
+    return 0;
+}
+
 static void test_audit_2026_12_17_regressions(void)
 {
     /* QJT-1217-02: Unmaterialized QBC v2 function .fileName / .lineNumber / .columnNumber
@@ -9493,39 +9519,146 @@ static void test_audit_2026_12_17_regressions(void)
         JS_FreeRuntime(rt);
     }
 
-    /* QJT-1217-07: ES Module (JS_TAG_MODULE) rejected by QJS_WriteLazyBytecode with TypeError,
-     * and transparently falls back to standard .qbc in JS_WriteObject(QJS_WRITE_OBJ_LAZY). */
+    /* Unified QBC v2 ES Module auto-detection:
+     * - QJS_WriteLazyBytecode(ctx, &sz, mod, 0) and JS_WriteObject(..., QJS_WRITE_OBJ_LAZY)
+     *   both emit unified QBC v2 (version=2, image_flags bit 8 = QJS_QBC_IMAGE_FLAG_MODULE).
+     * - Modules with import attributes throw TypeError in QJS_WriteLazyBytecode and
+     *   transparently fall back to standard .qbc in JS_WriteObject(..., QJS_WRITE_OBJ_LAZY).
+     * - QJS_READ_OBJ_STATIC_BUF avoids the full-image heap copy while preserving pc2line. */
     {
-        JSRuntime *rt = JS_NewRuntime();
-        assert(rt != NULL);
-        JSContext *ctx = JS_NewContext(rt);
-        assert(ctx != NULL);
+        JSRuntime *w_rt = JS_NewRuntime();
+        assert(w_rt != NULL);
+        JSContext *w_ctx = JS_NewContext(w_rt);
+        assert(w_ctx != NULL);
 
-        const char *mod_src = "export function foo(x) { return x * 2; }\n";
-        JSValue mod = JS_Eval(ctx, mod_src, strlen(mod_src), "esm_mod.mjs",
+        const char *mod_src = "export function foo(x) { return x * 2; }\n"
+                              "export const ans = foo(21);\n";
+        JSValue mod = JS_Eval(w_ctx, mod_src, strlen(mod_src), "esm_mod.mjs",
                               JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
         assert(!JS_IsException(mod));
 
-        size_t sz = 0;
-        uint8_t *lazy_fail = QJS_WriteLazyBytecode(ctx, &sz, mod, 0);
-        assert(lazy_fail == NULL && sz == 0);
-        JSValue ex = JS_GetException(ctx);
-        assert(!JS_IsUndefined(ex));
-        JS_FreeValue(ctx, ex);
+        size_t sz1 = 0;
+        uint8_t *lazy_mod = QJS_WriteLazyBytecode(w_ctx, &sz1, mod, 0);
+        assert(lazy_mod != NULL && sz1 > 32 && memcmp(lazy_mod, "QBC\0\2\0\0\0", 8) == 0 &&
+               (lazy_mod[9] & 1u) == 1u);
+        js_free(w_ctx, lazy_mod);
 
-        uint8_t *legacy_fb =
-            JS_WriteObject(ctx, &sz, mod, JS_WRITE_OBJ_BYTECODE | QJS_WRITE_OBJ_LAZY);
-        assert(legacy_fb != NULL && sz > 4 &&
-               !(legacy_fb[0] == 'Q' && legacy_fb[1] == 'B' && legacy_fb[2] == 'C' &&
-                 legacy_fb[3] == '\0'));
-        JSValue reloaded = JS_ReadObject(ctx, legacy_fb, sz, JS_READ_OBJ_BYTECODE);
-        assert(!JS_IsException(reloaded));
-        JS_FreeValue(ctx, reloaded);
-        js_free(ctx, legacy_fb);
-        JS_FreeValue(ctx, mod);
+        size_t sz2 = 0;
+        uint8_t *wo_mod =
+            JS_WriteObject(w_ctx, &sz2, mod, JS_WRITE_OBJ_BYTECODE | QJS_WRITE_OBJ_LAZY);
+        assert(wo_mod != NULL && sz2 > 32 && memcmp(wo_mod, "QBC\0\2\0\0\0", 8) == 0 &&
+               (wo_mod[9] & 1u) == 1u);
+        JS_FreeValue(w_ctx, mod);
 
-        JS_FreeContext(ctx);
-        JS_FreeRuntime(rt);
+        uint8_t *static_mod = (uint8_t *)malloc(sz2);
+        assert(static_mod != NULL);
+        memcpy(static_mod, wo_mod, sz2);
+        js_free(w_ctx, wo_mod);
+
+        /* Module with import attributes: QJS_WriteLazyBytecode rejects with TypeError, while
+         * JS_WriteObject(..., QJS_WRITE_OBJ_LAZY) falls back transparently to standard .qbc. */
+        JS_SetModuleLoaderFunc2(w_rt, NULL, test_attr_module_loader, test_accept_import_attrs,
+                                NULL);
+        const char *attr_src = "import cfg from './cfg.json' with { type: 'json' };\n"
+                               "export const v = cfg;\n";
+        JSValue attr_mod = JS_Eval(w_ctx, attr_src, strlen(attr_src), "attr_mod.mjs",
+                                   JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
+        assert(!JS_IsException(attr_mod));
+        size_t attr_sz = 1;
+        uint8_t *attr_lazy = QJS_WriteLazyBytecode(w_ctx, &attr_sz, attr_mod, 0);
+        assert(attr_lazy == NULL && attr_sz == 0);
+        JSValue attr_ex = JS_GetException(w_ctx);
+        assert(!JS_IsUndefined(attr_ex));
+        JS_FreeValue(w_ctx, attr_ex);
+
+        uint8_t *attr_fb =
+            JS_WriteObject(w_ctx, &attr_sz, attr_mod, JS_WRITE_OBJ_BYTECODE | QJS_WRITE_OBJ_LAZY);
+        assert(
+            attr_fb != NULL && attr_sz > 4 &&
+            !(attr_fb[0] == 'Q' && attr_fb[1] == 'B' && attr_fb[2] == 'C' && attr_fb[3] == '\0'));
+        js_free(w_ctx, attr_fb);
+        JS_FreeValue(w_ctx, attr_mod);
+
+        /* Build a large (~20 KiB) QBC v2 script to verify QJS_READ_OBJ_STATIC_BUF zero-copy. */
+        size_t big_cap = 32768;
+        char *big_src = (char *)malloc(big_cap);
+        assert(big_src != NULL);
+        size_t pos = (size_t)snprintf(big_src, big_cap,
+                                      "function boom() {\n  return new Error('static_loc');\n}\n"
+                                      "globalThis.__boom = boom;\n");
+        for (int i = 0; i < 120; ++i) {
+            pos +=
+                (size_t)snprintf(big_src + pos, big_cap - pos,
+                                 "function cold_%d(x) { return x * %d + '%032d'; }\n", i, i + 3, i);
+        }
+        JSValue big_fn = JS_Eval(w_ctx, big_src, pos, "static_zero_copy.js",
+                                 JS_EVAL_TYPE_GLOBAL | JS_EVAL_FLAG_COMPILE_ONLY);
+        free(big_src);
+        assert(!JS_IsException(big_fn));
+        size_t big_sz = 0;
+        uint8_t *big_qbc_tmp = QJS_WriteLazyBytecode(w_ctx, &big_sz, big_fn, 0);
+        JS_FreeValue(w_ctx, big_fn);
+        assert(big_qbc_tmp != NULL && big_sz > 4096);
+        uint8_t *big_static = (uint8_t *)malloc(big_sz);
+        assert(big_static != NULL);
+        memcpy(big_static, big_qbc_tmp, big_sz);
+        js_free(w_ctx, big_qbc_tmp);
+        JS_FreeContext(w_ctx);
+        JS_FreeRuntime(w_rt);
+
+        /* Execute static module + compare owned vs static-buf memory usage & pc2line accuracy. */
+        JSRuntime *r_rt = JS_NewRuntime();
+        assert(r_rt != NULL);
+        JSContext *r_ctx = JS_NewContext(r_rt);
+        assert(r_ctx != NULL);
+        JSValue reloaded =
+            JS_ReadObject(r_ctx, static_mod, sz2, JS_READ_OBJ_BYTECODE | QJS_READ_OBJ_STATIC_BUF);
+        assert(!JS_IsException(reloaded) && JS_VALUE_GET_TAG(reloaded) == JS_TAG_MODULE);
+        assert(JS_ResolveModule(r_ctx, reloaded) == 0);
+        JSValue ev = JS_EvalFunction(r_ctx, JS_DupValue(r_ctx, reloaded));
+        assert(!JS_IsException(ev));
+        JS_FreeValue(r_ctx, ev);
+        JSValue ns = JS_GetModuleNamespace(r_ctx, JS_VALUE_GET_PTR(reloaded));
+        JSValue ans = JS_GetPropertyStr(r_ctx, ns, "ans");
+        assert(JS_VALUE_GET_TAG(ans) == JS_TAG_INT && JS_VALUE_GET_INT(ans) == 42);
+        JS_FreeValue(r_ctx, ans);
+        JS_FreeValue(r_ctx, ns);
+        JS_FreeValue(r_ctx, reloaded);
+
+        JSMemoryUsage mem_before, mem_static, mem_owned;
+        JS_ComputeMemoryUsage(r_rt, &mem_before);
+        JSValue v_static = JS_ReadObject(r_ctx, big_static, big_sz,
+                                         JS_READ_OBJ_BYTECODE | QJS_READ_OBJ_STATIC_BUF);
+        assert(!JS_IsException(v_static));
+        JS_ComputeMemoryUsage(r_rt, &mem_static);
+        int64_t delta_static = mem_static.malloc_size - mem_before.malloc_size;
+        assert(delta_static < (int64_t)big_sz);
+
+        JSValue v_owned = JS_ReadObject(r_ctx, big_static, big_sz, JS_READ_OBJ_BYTECODE);
+        assert(!JS_IsException(v_owned));
+        JS_ComputeMemoryUsage(r_rt, &mem_owned);
+        int64_t delta_owned = mem_owned.malloc_size - mem_static.malloc_size;
+        assert(delta_owned >= (int64_t)big_sz);
+        JS_FreeValue(r_ctx, v_owned);
+
+        JSValue eval_res = JS_EvalFunction(r_ctx, v_static);
+        assert(!JS_IsException(eval_res));
+        JS_FreeValue(r_ctx, eval_res);
+        JSValue err_val = eval_val(r_ctx, "__boom()", "call_boom.js");
+        JSValue fname = JS_UNDEFINED;
+        int line = 0, col = -1;
+        QJS_GetErrorSourceLocation(r_ctx, err_val, &fname, &line, &col);
+        const char *fname_c = JS_ToCString(r_ctx, fname);
+        assert(fname_c != NULL && strcmp(fname_c, "static_zero_copy.js") == 0);
+        assert(line == 2 && col >= 9);
+        JS_FreeCString(r_ctx, fname_c);
+        JS_FreeValue(r_ctx, fname);
+        JS_FreeValue(r_ctx, err_val);
+
+        JS_FreeContext(r_ctx);
+        JS_FreeRuntime(r_rt);
+        free(big_static);
+        free(static_mod);
     }
 }
 
@@ -9690,10 +9823,8 @@ static void check_module_completion(int reject)
     size_t len = 0;
     JSValue script =
         JS_Eval(writer, "42", 2, "script.js", JS_EVAL_TYPE_GLOBAL | JS_EVAL_FLAG_COMPILE_ONLY);
-    assert(!QJS_WriteLazyBytecode(writer, &len, script, QJS_WRITE_OBJ_LAZY_MODULE));
-    JS_FreeValue(writer, JS_GetException(writer));
-    uint8_t *buf = QJS_WriteLazyBytecode(writer, &len, script, 0);
-    assert(buf && len > 32 && buf[4] == 2);
+    uint8_t *buf = QJS_WriteLazyBytecode(writer, &len, script, QJS_WRITE_OBJ_LAZY_MODULE);
+    assert(buf && len > 32 && memcmp(buf, "QBC\0\2\0\0\0", 8) == 0 && (buf[9] & 1u) == 0u);
     buf[11] |= 0x80;
     check_qbc_reject(reader, buf, len);
     js_free(writer, buf);
@@ -9701,9 +9832,8 @@ static void check_module_completion(int reject)
     JSValue mod = JS_Eval(writer, source, strlen(source), "empty.mjs",
                           JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
     assert(!JS_IsException(mod));
-    buf = QJS_WriteLazyBytecode(writer, &len, mod,
-                                QJS_WRITE_OBJ_LAZY_MODULE | JS_WRITE_OBJ_STRIP_DEBUG);
-    assert(buf);
+    buf = QJS_WriteLazyBytecode(writer, &len, mod, JS_WRITE_OBJ_STRIP_DEBUG);
+    assert(buf && len > 32 && memcmp(buf, "QBC\0\2\0\0\0", 8) == 0 && (buf[9] & 1u) == 1u);
     JS_FreeValue(writer, mod);
     JSValue entry = JS_ReadObject(reader, buf, len, JS_READ_OBJ_BYTECODE);
     js_free(writer, buf);
@@ -9753,11 +9883,11 @@ static void test_lazy_modules(void)
                           JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
     assert(!JS_IsException(mod));
     size_t len = 0;
-    const int flags = QJS_WRITE_OBJ_LAZY_MODULE | JS_WRITE_OBJ_SOURCE_OFFSETS;
+    const int flags = JS_WRITE_OBJ_SOURCE_OFFSETS;
     assert(!QJS_WriteLazyBytecodeEntries(wc, &len, 1, &mod, NULL, flags) && len == 0);
     JS_FreeValue(wc, JS_GetException(wc));
     uint8_t *image = QJS_WriteLazyBytecode(wc, &len, mod, flags);
-    assert(image && len > 32 && memcmp(image, "QBC\0\3\0\0\0", 8) == 0);
+    assert(image && len > 32 && memcmp(image, "QBC\0\2\0\0\0", 8) == 0 && (image[9] & 1u) == 1u);
     JS_FreeValue(wc, mod);
     JS_FreeContext(wc);
     for (int mode = 0; mode < 4; ++mode) {
@@ -9770,15 +9900,50 @@ static void test_lazy_modules(void)
         QJS_SetImmutableSource(rt, source, sizeof(source) - 1);
         if (!mode) {
             check_qbc_reject(ctx, image, 32);
-            image[4] = 2;
             image[11] |= 0x80;
             check_qbc_reject(ctx, image, len);
+            image[11] &= 0x7f;
+            /* Legacy v3 header cannot carry v2-only module bit (bit 8). */
             image[4] = 3;
             check_qbc_reject(ctx, image, len);
-            image[11] &= 0x7f;
+            image[4] = 2;
+            /* Corrupt module descriptor checksum must fail closed. */
             image[33] ^= 1;
             check_qbc_reject(ctx, image, len);
             image[33] ^= 1;
+            /* Legacy turbo.4 version=3 module header (without bit 8) must remain readable
+             * and executable (tested in an isolated runtime so loaded_modules stays clean). */
+            uint8_t *v3_copy = malloc(len);
+            assert(v3_copy != NULL);
+            memcpy(v3_copy, image, len);
+            v3_copy[4] = 3;
+            v3_copy[9] &= 0xfeu;
+            JSRuntime *v3_rt = JS_NewRuntime();
+            assert(v3_rt != NULL);
+            JSContext *v3_ctx = JS_NewContext(v3_rt);
+            assert(v3_ctx != NULL);
+            JS_SetModuleLoaderFunc(v3_rt, NULL, hu_mem_module_loader, deps);
+            QJS_SetImmutableSource(v3_rt, source, sizeof(source) - 1);
+            JSValue v3_mod = JS_ReadObject(v3_ctx, v3_copy, len, JS_READ_OBJ_BYTECODE);
+            free(v3_copy);
+            assert(!JS_IsException(v3_mod) && JS_VALUE_GET_TAG(v3_mod) == JS_TAG_MODULE);
+            assert(JS_ResolveModule(v3_ctx, v3_mod) == 0);
+            JSValue v3_res = JS_EvalFunction(v3_ctx, JS_DupValue(v3_ctx, v3_mod));
+            JSContext *v3_job;
+            while (JS_IsJobPending(v3_rt))
+                assert(JS_ExecutePendingJob(v3_rt, &v3_job) > 0);
+            assert(JS_PromiseState(v3_ctx, v3_res) == JS_PROMISE_FULFILLED);
+            JS_FreeValue(v3_ctx, v3_res);
+            JSValue v3_ns = JS_GetModuleNamespace(v3_ctx, JS_VALUE_GET_PTR(v3_mod));
+            JSValue v3_inc = JS_GetPropertyStr(v3_ctx, v3_ns, "inc");
+            JSValue v3_ans = JS_Call(v3_ctx, v3_inc, JS_UNDEFINED, 0, NULL);
+            assert(JS_VALUE_GET_TAG(v3_ans) == JS_TAG_INT && JS_VALUE_GET_INT(v3_ans) == 42);
+            JS_FreeValue(v3_ctx, v3_ans);
+            JS_FreeValue(v3_ctx, v3_inc);
+            JS_FreeValue(v3_ctx, v3_ns);
+            JS_FreeValue(v3_ctx, v3_mod);
+            JS_FreeContext(v3_ctx);
+            JS_FreeRuntime(v3_rt);
         }
         int releases = 0;
         JSValue module =

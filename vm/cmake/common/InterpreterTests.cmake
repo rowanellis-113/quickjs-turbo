@@ -1316,6 +1316,23 @@ if(Python3_EXECUTABLE
         interpreter-debugger-overlay-contract
         PROPERTIES PASS_REGULAR_EXPRESSION "DEBUGGER_OVERLAY_CONTRACT_OK" FAIL_REGULAR_EXPRESSION
                    "Traceback|RuntimeError|ValueError")
+    if(QJS_BUILD_CLI AND NOT CMAKE_CROSSCOMPILING)
+        if(QJS_ENABLE_TURBO_CORE_OVERLAY)
+            set(_qjs_expect_qbcv2 1)
+        else()
+            set(_qjs_expect_qbcv2 0)
+        endif()
+        add_test(
+            NAME interpreter-qjsc-qbc-v2-contract
+            COMMAND
+                "${Python3_EXECUTABLE}" -B
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_qjsc_qbc_v2.py" --qjsc
+                "$<TARGET_FILE:qjsc>" --expect-qbc-v2 "${_qjs_expect_qbcv2}")
+        set_tests_properties(
+            interpreter-qjsc-qbc-v2-contract
+            PROPERTIES PASS_REGULAR_EXPRESSION "QJSC_QBC_V2_CONTRACT_OK" FAIL_REGULAR_EXPRESSION
+                       "Traceback|RuntimeError|ValueError")
+    endif()
 endif()
 if(QJS_DEBUGGER)
     add_executable(interpreter-test-debugger_core tests/common/test_debugger_core.c)

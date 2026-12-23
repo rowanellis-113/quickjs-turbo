@@ -1310,7 +1310,29 @@ endif()
 #
 
 if(QJS_BUILD_CLI)
-    add_executable(qjsc "${QJS_UPSTREAM_DIR}/qjsc.c")
+    set(qjsc_cli_source "${QJS_UPSTREAM_DIR}/qjsc.c")
+    set(qjsc_cli_gen "${CMAKE_CURRENT_BINARY_DIR}/generated/cli/qjsc.c")
+    if(QJS_USE_PREGEN_ASM AND QJS_ENABLE_INTERP_FRAME)
+        if(QJS_PREGEN_HAS_QJSC)
+            set(qjsc_cli_source "${qjsc_cli_gen}")
+        endif()
+    else()
+        find_package(Python3 QUIET COMPONENTS Interpreter)
+        if(Python3_FOUND)
+            add_custom_command(
+                OUTPUT "${qjsc_cli_gen}" "${CMAKE_CURRENT_BINARY_DIR}/generated/cli/QJSC-CLI.json"
+                COMMAND
+                    "${Python3_EXECUTABLE}" -B
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/common/backports/qjsc_cli.py" --source-root
+                    "${CMAKE_CURRENT_SOURCE_DIR}" --build-root "${CMAKE_CURRENT_BINARY_DIR}"
+                DEPENDS "${QJS_UPSTREAM_DIR}/qjsc.c"
+                        "${CMAKE_CURRENT_SOURCE_DIR}/tools/common/backports/qjsc_cli.py"
+                COMMENT "Generate qjsc QBC v2 overlay (generated/cli/qjsc.c)"
+                VERBATIM)
+            set(qjsc_cli_source "${qjsc_cli_gen}")
+        endif()
+    endif()
+    add_executable(qjsc "${qjsc_cli_source}")
     add_qjs_libc_if_needed(qjsc)
     add_static_if_needed(qjsc)
     target_compile_definitions(qjsc PRIVATE ${qjs_defines})

@@ -1,5 +1,5 @@
-/* QBC v2 scripts/functions and QBC v3 modules for QuickJS-Turbo.
- * Included in the overlaid core TU via turbo-runtime.inc.
+/* Unified QBC v2 lazy bytecode container (scripts, closures, bundles, and ES modules)
+ * for QuickJS-Turbo. Included in the overlaid core TU via turbo-runtime.inc.
  * Keeps upstream quickjs-ng wire.c untouched and preserves all native VM ABI offsets. */
 
 #define QJS_QBC_MAGIC0 'Q'
@@ -7,9 +7,11 @@
 #define QJS_QBC_MAGIC2 'C'
 #define QJS_QBC_MAGIC3 '\0'
 #define QJS_QBC_VERSION 2u
-#define QJS_QBC_MODULE_VERSION 3u
-#define QJS_QBC_IMAGE_FLAGS                                                                        \
+#define QJS_QBC_LEGACY_MODULE_VERSION 3u /* Read-only compatibility for turbo.4 module blobs */
+#define QJS_QBC_IMAGE_USER_FLAGS                                                                   \
     (JS_WRITE_OBJ_STRIP_SOURCE | JS_WRITE_OBJ_STRIP_DEBUG | JS_WRITE_OBJ_SOURCE_OFFSETS)
+#define QJS_QBC_IMAGE_FLAG_MODULE (1u << 8)
+#define QJS_QBC_IMAGE_ALL_FLAGS (QJS_QBC_IMAGE_USER_FLAGS | QJS_QBC_IMAGE_FLAG_MODULE)
 #define QJS_QBC_HEADER_SIZE 32u
 
 enum {
@@ -709,8 +711,12 @@ static uint8_t *qjs_qbc_write_lazy_entries(JSContext *ctx, size_t *psize, uint32
     qlzy_put_u8(&out, QJS_QBC_MAGIC1);
     qlzy_put_u8(&out, QJS_QBC_MAGIC2);
     qlzy_put_u8(&out, QJS_QBC_MAGIC3);
-    qlzy_put_u32(&out, module ? QJS_QBC_MODULE_VERSION : QJS_QBC_VERSION);
-    qlzy_put_u32(&out, (uint32_t)(flags & QJS_QBC_IMAGE_FLAGS));
+    {
+        uint32_t image_flags = (uint32_t)(flags & QJS_QBC_IMAGE_USER_FLAGS) |
+                               (module ? QJS_QBC_IMAGE_FLAG_MODULE : 0u);
+        qlzy_put_u32(&out, QJS_QBC_VERSION);
+        qlzy_put_u32(&out, image_flags);
+    }
     qlzy_put_u32(&out, (uint32_t)w.idx_to_atom_count);
     qlzy_put_u32(&out, atom_dir_off);
     qlzy_put_u32(&out, (uint32_t)w.func_count);
@@ -773,27 +779,48 @@ fail:
     return NULL;
 }
 
+static inline bool qjs_qbc_module_has_import_attrs(const JSModuleDef *m)
+{
+    for (int i = 0; i < m->req_module_entries_count; ++i) {
+        if (!JS_IsUndefined(m->req_module_entries[i].attributes))
+            return true;
+    }
+    return false;
+}
+
+static __maybe_unused bool qjs_qbc_can_write_lazy_obj(JSValueConst obj)
+{
+    int64_t tag = JS_VALUE_GET_TAG(obj);
+    if (tag == JS_TAG_FUNCTION_BYTECODE) {
+        const JSFunctionBytecode *b = JS_VALUE_GET_PTR(obj);
+        return b && b->closure_var_count == 0;
+    }
+    if (tag == JS_TAG_MODULE) {
+        const JSModuleDef *m = JS_VALUE_GET_PTR(obj);
+        return m && JS_VALUE_GET_TAG(m->func_obj) == JS_TAG_FUNCTION_BYTECODE &&
+               !qjs_qbc_module_has_import_attrs(m);
+    }
+    return false;
+}
+
 static __maybe_unused uint8_t *qjs_qbc_write_lazy(JSContext *ctx, size_t *psize, JSValueConst obj,
                                                   int flags)
 {
     const JSModuleDef *module = NULL;
-    if (flags & QJS_WRITE_OBJ_LAZY_MODULE) {
-        if (psize)
-            *psize = 0;
-        if (!ctx)
-            return NULL;
-        if (JS_VALUE_GET_TAG(obj) == JS_TAG_MODULE)
-            module = JS_VALUE_GET_PTR(obj);
+    if (psize)
+        *psize = 0;
+    if (unlikely(!ctx))
+        return NULL;
+    if (JS_VALUE_GET_TAG(obj) == JS_TAG_MODULE) {
+        module = JS_VALUE_GET_PTR(obj);
         if (!module || JS_VALUE_GET_TAG(module->func_obj) != JS_TAG_FUNCTION_BYTECODE) {
             JS_ThrowTypeError(ctx, "expected an unevaluated module");
             return NULL;
         }
         /* The standard module descriptor cannot represent import attributes. */
-        for (int i = 0; i < module->req_module_entries_count; ++i) {
-            if (!JS_IsUndefined(module->req_module_entries[i].attributes)) {
-                JS_ThrowTypeError(ctx, "QBC modules do not support import attributes");
-                return NULL;
-            }
+        if (qjs_qbc_module_has_import_attrs(module)) {
+            JS_ThrowTypeError(ctx, "QBC modules do not support import attributes");
+            return NULL;
         }
     }
     return qjs_qbc_write_lazy_entries(ctx, psize, 1u, &obj, NULL, flags, module);
@@ -1666,18 +1693,22 @@ JS_EXTERN JSValue QJS_ReadLazyBytecode(JSContext *ctx, const uint8_t *buf, size_
         return JS_ThrowSyntaxError(ctx, "invalid QBC bytecode magic");
     }
     uint32_t version = get_u32(buf + 4);
-    bool module = version == QJS_QBC_MODULE_VERSION;
-    if (unlikely(!module && version != QJS_QBC_VERSION)) {
+    uint32_t raw_flags = get_u32(buf + 8);
+    bool legacy_v3 = (version == QJS_QBC_LEGACY_MODULE_VERSION);
+    if (unlikely(version != QJS_QBC_VERSION && !legacy_v3)) {
         if (release_fn)
             release_fn(opaque, buf, buf_len);
         return JS_ThrowSyntaxError(ctx, "unsupported QBC bytecode version %u", version);
     }
     /* A private v2 extension must never silently load as a script. */
-    if (unlikely(get_u32(buf + 8) & ~(uint32_t)QJS_QBC_IMAGE_FLAGS)) {
+    uint32_t allowed_flags =
+        legacy_v3 ? (uint32_t)QJS_QBC_IMAGE_USER_FLAGS : (uint32_t)QJS_QBC_IMAGE_ALL_FLAGS;
+    if (unlikely(raw_flags & ~allowed_flags)) {
         if (release_fn)
             release_fn(opaque, buf, buf_len);
         return JS_ThrowSyntaxError(ctx, "unsupported QBC image flags");
     }
+    bool module = legacy_v3 || ((raw_flags & QJS_QBC_IMAGE_FLAG_MODULE) != 0);
     uint32_t atom_count = get_u32(buf + 12);
     uint32_t atom_dir_off = get_u32(buf + 16);
     uint32_t func_count = get_u32(buf + 20);
@@ -1768,6 +1799,8 @@ JS_EXTERN JSValue QJS_ReadLazyBytecode(JSContext *ctx, const uint8_t *buf, size_
 static __maybe_unused JSValue qjs_qbc_read_owned(JSContext *ctx, const uint8_t *buf, size_t buf_len,
                                                  int flags)
 {
+    if (flags & QJS_READ_OBJ_STATIC_BUF)
+        return QJS_ReadLazyBytecode(ctx, buf, buf_len, NULL, NULL, flags);
     uint8_t *copy = js_malloc(ctx, buf_len);
     if (!copy)
         return JS_EXCEPTION;
