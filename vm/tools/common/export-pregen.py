@@ -201,6 +201,8 @@ def export_bundle(source_root: Path, build_dir: Path, out_root: Path) -> Path:
         if src.suffix not in INCLUDED_SUFFIXES:
             continue
         rel = src.relative_to(build_dir).as_posix()
+        if rel.startswith("generated/test-qjsc-e/"):
+            continue
         if macos_filter is not None:
             subdir, allowed_root, expected_hashes, foreign_subdirs = macos_filter
             gen_parts = rel.split("/")

@@ -3,10 +3,59 @@
 
 import argparse
 from pathlib import Path
+import shutil
 import struct
 import subprocess
-import sys
 import tempfile
+
+CROSS_SCRIPT_SRC = """\
+class SBox {
+  constructor(bias) { this.bias = bias; }
+  calc(n) {
+    const nz = -0.0;
+    const f = 3.141592653589793;
+    const biPos = 18446744073709551617n + BigInt(n);
+    const biNeg = -18446744073709551619n - BigInt(n);
+    const wide = "\\u4e2d\\u6587\\u{1F680}";
+    const re = /^[\\p{Script=Han}]+\\u{1F680}$/u;
+    return [
+      Object.is(nz, -0) ? 1 : 0,
+      Math.round((f + this.bias + n * 0.25) * 1000),
+      (biPos + biNeg).toString(),
+      wide.length,
+      re.test(wide) ? 1 : 0,
+    ].join(":");
+  }
+}
+function coldNeverCalled(x) { return "cold" + x; }
+globalThis.__qbcScriptRun = function(rounds) {
+  const b = new SBox(1.5);
+  let last = "";
+  for (let i = 0; i < rounds; i++) last = b.calc(i);
+  return last;
+};
+"""
+
+CROSS_MODULE_SRC = """\
+class MBox {
+  step(k) {
+    const nz = -0.0;
+    const f = 2.718281828459045;
+    const big = 340282366920938463463374607431768211457n - BigInt(k);
+    const neg = -340282366920938463463374607431768211450n + BigInt(k);
+    const s = "\\u00e9\\u6f22\\u{1F30D}";
+    const ok = /\\u{1F30D}/u.test(s) ? 1 : 0;
+    return `${1 / nz === -Infinity ? 1 : 0}:${Math.round((f + k * 0.5) * 100)}:${big + neg}:${s.codePointAt(2)}:${ok}`;
+  }
+}
+export function coldExport(v) { return v * 777; }
+export function runModule(rounds) {
+  const box = new MBox();
+  let res = "";
+  for (let i = 0; i < rounds; i++) res = box.step(i);
+  return res;
+}
+"""
 
 
 def _run(cmd, cwd):
@@ -18,15 +67,53 @@ def _run(cmd, cwd):
     return res
 
 
+def _assert_qbc_v2_header(blob, *, expect_module, label):
+    if blob[:8] != b"QBC\x00\x02\x00\x00\x00":
+        raise RuntimeError(f"Expected QBC v2 {label} header, got {blob[:12]!r}")
+    flags = struct.unpack_from("<I", blob, 8)[0]
+    has_module = (flags & (1 << 8)) != 0
+    if has_module != expect_module:
+        raise RuntimeError(
+            f"Unexpected QBC v2 module flag for {label}: {flags:#x} (expect_module={expect_module})"
+        )
+
+
+def _emit_cross_fixtures(qjsc, out_dir):
+    if out_dir.exists():
+        shutil.rmtree(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    script_js = out_dir / "script.js"
+    mod_mjs = out_dir / "mod.mjs"
+    script_qbc = out_dir / "script.qbc"
+    mod_qbc = out_dir / "mod.qbc"
+    script_js.write_text(CROSS_SCRIPT_SRC, encoding="utf-8", newline="\n")
+    mod_mjs.write_text(CROSS_MODULE_SRC, encoding="utf-8", newline="\n")
+    _run([str(qjsc), "-b", "-C", "-o", str(script_qbc), str(script_js)], out_dir)
+    _run([str(qjsc), "-b", "-m", "-o", str(mod_qbc), str(mod_mjs)], out_dir)
+    _assert_qbc_v2_header(script_qbc.read_bytes(), expect_module=False, label="cross script")
+    _assert_qbc_v2_header(mod_qbc.read_bytes(), expect_module=True, label="cross module")
+    print(f"QJSC_QBC_V2_CROSS_FIXTURES_OK dir={out_dir}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--qjsc", type=Path, required=True)
     parser.add_argument("--expect-qbc-v2", type=int, default=1)
+    parser.add_argument(
+        "--emit-cross-fixtures",
+        type=Path,
+        default=None,
+        help="Emit 64->32-bit cross-wordsize script.qbc and mod.qbc fixtures into this directory",
+    )
     args = parser.parse_args()
 
     qjsc = args.qjsc.resolve()
     if not qjsc.is_file():
         raise FileNotFoundError(f"qjsc binary not found: {qjsc}")
+
+    if args.emit_cross_fixtures is not None:
+        _emit_cross_fixtures(qjsc, args.emit_cross_fixtures.resolve())
+        return 0
 
     with tempfile.TemporaryDirectory(prefix="qjs-qjsc-qbcv2-") as td_str:
         td = Path(td_str)
@@ -60,16 +147,8 @@ def main():
         sb = script_qbc.read_bytes()
         mb = mod_qbc.read_bytes()
         if args.expect_qbc_v2:
-            if sb[:8] != b"QBC\x00\x02\x00\x00\x00":
-                raise RuntimeError(f"Expected QBC v2 script header, got {sb[:12]!r}")
-            s_flags = struct.unpack_from("<I", sb, 8)[0]
-            if (s_flags & (1 << 8)) != 0:
-                raise RuntimeError(f"Script QBC v2 must not set module flag: {s_flags:#x}")
-            if mb[:8] != b"QBC\x00\x02\x00\x00\x00":
-                raise RuntimeError(f"Expected QBC v2 module header, got {mb[:12]!r}")
-            m_flags = struct.unpack_from("<I", mb, 8)[0]
-            if (m_flags & (1 << 8)) == 0:
-                raise RuntimeError(f"Module QBC v2 must set module flag bit 8: {m_flags:#x}")
+            _assert_qbc_v2_header(sb, expect_module=False, label="script")
+            _assert_qbc_v2_header(mb, expect_module=True, label="module")
         else:
             if sb[:4] == b"QBC\x00" or mb[:4] == b"QBC\x00":
                 raise RuntimeError("Unexpected QBC v2 header when core overlay is OFF")

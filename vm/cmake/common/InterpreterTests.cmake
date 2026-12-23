@@ -1332,6 +1332,53 @@ if(Python3_EXECUTABLE
             interpreter-qjsc-qbc-v2-contract
             PROPERTIES PASS_REGULAR_EXPRESSION "QJSC_QBC_V2_CONTRACT_OK" FAIL_REGULAR_EXPRESSION
                        "Traceback|RuntimeError|ValueError")
+
+        set(_qjs_e_fixture_dir "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/fixtures/qjsc_e")
+        set(_qjs_e_gen_dir "${CMAKE_CURRENT_BINARY_DIR}/generated/test-qjsc-e")
+        set(_qjs_e_app_c "${_qjs_e_gen_dir}/app.c")
+        set(_qjs_e_legacy_c "${_qjs_e_gen_dir}/app_legacy.c")
+
+        add_custom_command(
+            OUTPUT "${_qjs_e_app_c}"
+            COMMAND "${CMAKE_COMMAND}" -E make_directory "${_qjs_e_gen_dir}"
+            COMMAND "$<TARGET_FILE:qjsc>" -e -o "${_qjs_e_app_c}" main.mjs
+            WORKING_DIRECTORY "${_qjs_e_fixture_dir}"
+            DEPENDS qjsc "${_qjs_e_fixture_dir}/main.mjs" "${_qjs_e_fixture_dir}/dep.mjs"
+            COMMENT "Generate qjsc -e QBC v2 standalone C test (generated/test-qjsc-e/app.c)"
+            VERBATIM)
+        add_executable(interpreter-test-qjsc_e_qbcv2 "${_qjs_e_app_c}")
+        add_qjs_libc_if_needed(interpreter-test-qjsc_e_qbcv2)
+        target_include_directories(interpreter-test-qjsc_e_qbcv2
+                                   PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${QJS_UPSTREAM_DIR}")
+        target_compile_definitions(interpreter-test-qjsc_e_qbcv2 PRIVATE ${qjs_defines})
+        target_link_libraries(interpreter-test-qjsc_e_qbcv2 PRIVATE qjs)
+        add_test(
+            NAME interpreter-qjsc-e-qbc-v2
+            COMMAND interpreter-test-qjsc_e_qbcv2
+            WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+        set_tests_properties(interpreter-qjsc-e-qbc-v2 PROPERTIES PASS_REGULAR_EXPRESSION
+                                                                  "QJSC_E_TWO_MODULE_OK 42")
+
+        add_custom_command(
+            OUTPUT "${_qjs_e_legacy_c}"
+            COMMAND "${CMAKE_COMMAND}" -E make_directory "${_qjs_e_gen_dir}"
+            COMMAND "$<TARGET_FILE:qjsc>" --legacy-bytecode -e -o "${_qjs_e_legacy_c}" main.mjs
+            WORKING_DIRECTORY "${_qjs_e_fixture_dir}"
+            DEPENDS qjsc "${_qjs_e_fixture_dir}/main.mjs" "${_qjs_e_fixture_dir}/dep.mjs"
+            COMMENT "Generate qjsc --legacy-bytecode -e C test (generated/test-qjsc-e/app_legacy.c)"
+            VERBATIM)
+        add_executable(interpreter-test-qjsc_e_legacy "${_qjs_e_legacy_c}")
+        add_qjs_libc_if_needed(interpreter-test-qjsc_e_legacy)
+        target_include_directories(interpreter-test-qjsc_e_legacy
+                                   PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${QJS_UPSTREAM_DIR}")
+        target_compile_definitions(interpreter-test-qjsc_e_legacy PRIVATE ${qjs_defines})
+        target_link_libraries(interpreter-test-qjsc_e_legacy PRIVATE qjs)
+        add_test(
+            NAME interpreter-qjsc-e-legacy
+            COMMAND interpreter-test-qjsc_e_legacy
+            WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+        set_tests_properties(interpreter-qjsc-e-legacy PROPERTIES PASS_REGULAR_EXPRESSION
+                                                                  "QJSC_E_TWO_MODULE_OK 42")
     endif()
 endif()
 if(QJS_DEBUGGER)
