@@ -9953,14 +9953,24 @@ static void test_audit_2026_12_22_regressions(void)
 
         const char *json_src =
             "(function() {"
-            "  const o = JSON.parse('{\"price\":1.5,\"tax\":0.08,\"sci\":3.14e2,\"neg\":-2.25}');"
+            "  const o = JSON.parse('{\"price\":1.5,\"tax\":0.08,\"sci\":3.14e2,\"neg\":-2.25,"
+            "\"precise\":1.2345678901234567}');"
             "  if (o.price !== 1.5) return -1;"
             "  if (o.tax !== 0.08) return -2;"
             "  if (o.sci !== 314) return -3;"
             "  if (o.neg !== -2.25) return -4;"
+            "  if (o.precise !== 1.2345678901234567) return -5;"
             "  const arr = JSON.parse('[1.25, 2.5, 3.75, 0.001, -99.5]');"
             "  if (arr[0] !== 1.25 || arr[1] !== 2.5 || arr[2] !== 3.75 || arr[3] !== 0.001 ||"
-            "      arr[4] !== -99.5) return -5;"
+            "      arr[4] !== -99.5) return -6;"
+            "  const u16 = JSON.parse('{\"\\u00e9\":1.5,\"\\u4e2d\":-0.125}');"
+            "  if (u16['\\u00e9'] !== 1.5 || u16['\\u4e2d'] !== -0.125) return -7;"
+            "  const rev = JSON.parse('{\"a\":1.5,\"b\":0.25}', function(k, v) { return v; });"
+            "  if (rev.a !== 1.5 || rev.b !== 0.25) return -8;"
+            "  const rev16 = JSON.parse('{\"\\u00e9\":2.75}', function(k, v, ctx) { return v; });"
+            "  if (rev16['\\u00e9'] !== 2.75) return -9;"
+            "  const longNum = '1.' + '5' + '0'.repeat(140);"
+            "  if (JSON.parse(longNum) !== 1.5) return -10;"
             "  return 1;"
             "})()";
         assert(eval_int32(ctx, json_src, "qjt_1222_01_locale_json.js") == 1);

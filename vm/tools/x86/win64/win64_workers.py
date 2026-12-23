@@ -309,15 +309,6 @@ def _prepare_win64_json(source, output_dir):
         "                    p->ctx, o, sizeof(JSProperty) * (size_t)e->to->prop_size);\n"
         "#else\n" + old_prop + "\n#endif",
     )
-    text = replace_once(
-        text,
-        "    value = strtod(buf, NULL);",
-        "    {\n"
-        "        JSATODTempMem atod_mem;\n"
-        "        value = js_atod(buf, NULL, 10, 0, &atod_mem);\n"
-        "    }",
-        "Win64 JSON js_atod parser",
-    )
     text = patch_json_stringify_fast_and_decline(text, label="Win64", split_dual_branch=True)
     text = patch_split_json_tjit_dispatch(text, label="Win64")
     (output_dir / "quickjs-win64-json.h").write_text(text, encoding="utf-8", newline="\n")
