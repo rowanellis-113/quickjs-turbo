@@ -119,24 +119,21 @@ try {
     }
   }
 
-  /* 3-way differential run: Tier-0 (`QJS_WASM_JIT=0`) vs Layer 1 vs Layer 2 */
+  /* 3-way differential run: Tier-0 (`QJS_WASM_JIT=0`) vs Layer 1 vs Layer 2.
+   * Keep default hotness threshold so `osrTopLoop` exercises OSR while the 64-call
+   * cross-wordsize QBC v2 script/module still hot-tier into L1/L2 (and test_wasm_jit.c
+   * additionally runs a full QJS_WASM_JIT_ALL=1 pass). */
   const qbcEnv = qbcDir
     ? { QJS_WJIT_QBC_SCRIPT: "/qbc/script.qbc", QJS_WJIT_QBC_MODULE: "/qbc/mod.qbc" }
     : {};
   const r0 = runTestInstance({ env: { ...qbcEnv, QJS_WASM_JIT: "0" }, bindHost: false });
   assert.equal(r0.active, 0);
 
-  const r1 = runTestInstance({
-    env: qbcDir ? { ...qbcEnv, QJS_WASM_JIT_HOT: "1" } : {},
-    bindHost: false,
-  });
+  const r1 = runTestInstance({ env: { ...qbcEnv }, bindHost: false });
   assert.equal(r1.active, 1);
   assert.ok(r1.l1Comp > 0, `Expected Layer 1 compilations > 0, got ${r1.l1Comp}`);
 
-  const r2 = runTestInstance({
-    env: qbcDir ? { ...qbcEnv, QJS_WASM_JIT_HOT: "1" } : {},
-    bindHost: true,
-  });
+  const r2 = runTestInstance({ env: { ...qbcEnv }, bindHost: true });
   assert.equal(r2.active, 2);
   assert.ok(r2.l2Comp > 0, `Expected Layer 2 compilations > 0, got ${r2.l2Comp}`);
   assert.ok(r2.l2Ent > 0, `Expected Layer 2 entries > 0, got ${r2.l2Ent}`);
