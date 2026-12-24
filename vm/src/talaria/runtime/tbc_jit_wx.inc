@@ -14,16 +14,17 @@
 #include <TargetConditionals.h>
 #endif
 
-#if (defined(__x86_64__) || defined(_M_X64) || defined(__aarch64__) || defined(_M_ARM64)) && \
-    !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__) && \
+#if (defined(__x86_64__) || defined(_M_X64) || defined(__aarch64__) || defined(_M_ARM64)) &&       \
+    !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__) &&                             \
     !defined(__SANITIZE_MEMORY__)
-#if defined(__APPLE__) && defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE && \
+#if defined(__APPLE__) && defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE &&                         \
     (!defined(TARGET_OS_OSX) || !TARGET_OS_OSX)
 #define TBC_DISABLE_NATIVE_JIT 1
 #elif defined(__has_feature)
-# if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer) || __has_feature(memory_sanitizer)
-#  define TBC_DISABLE_NATIVE_JIT 1
-# endif
+#if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer) ||                         \
+    __has_feature(memory_sanitizer)
+#define TBC_DISABLE_NATIVE_JIT 1
+#endif
 #endif
 #else
 #define TBC_DISABLE_NATIVE_JIT 1
@@ -76,9 +77,8 @@ static inline size_t tbc_os_page_size(void)
                   : (size_t)4096u;
 #else
         long sc = sysconf(_SC_PAGESIZE);
-        psz = (sc > 4096 && ((unsigned long)sc & ((unsigned long)sc - 1ul)) == 0ul)
-                  ? (size_t)sc
-                  : (size_t)4096u;
+        psz = (sc > 4096 && ((unsigned long)sc & ((unsigned long)sc - 1ul)) == 0ul) ? (size_t)sc
+                                                                                    : (size_t)4096u;
 #if defined(__APPLE__) && defined(__x86_64__)
         {
             int translated = 0;
@@ -255,9 +255,8 @@ static void *tbc_alloc_jit_slab_code(TbcImage *img, const uint8_t *src, uint32_t
         if (mem == MAP_FAILED)
             return NULL;
 #if defined(__ANDROID__) || defined(__linux__)
-        (void)prctl(PR_SET_VMA, (unsigned long)PR_SET_VMA_ANON_NAME,
-                    (unsigned long)(uintptr_t)mem, (unsigned long)cap,
-                    (unsigned long)(uintptr_t)"qjs-talaria-aot");
+        (void)prctl(PR_SET_VMA, (unsigned long)PR_SET_VMA_ANON_NAME, (unsigned long)(uintptr_t)mem,
+                    (unsigned long)cap, (unsigned long)(uintptr_t)"qjs-talaria-aot");
 #endif
         TbcJitSlab *ns = (TbcJitSlab *)malloc(sizeof(*ns));
         if (!ns) {

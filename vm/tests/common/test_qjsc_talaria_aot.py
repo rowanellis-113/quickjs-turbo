@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Core CLI & C-embedding unit tests for self-hosted `qjsc --aot` (analogous to tjit-test-unit).
+"""Core CLI & embedding unit tests for self-hosted zero-CC TBC `qjsc --aot`.
 
 Cases:
-  1. self-hosted-cli  : `qjsc -h`, `--aot -b` rejection, zero-Node PATH self-hosted execution, shared exports.
-  2. standalone-e     : Single-file `qjsc --aot -e` compilation & 3-way parity (TJIT+AOT, TVM+AOT, AOT-off).
-  3. esm-multi-module : Multi-file ES module diamond `import` graph + `qjs:std` C module (`-e -m -s`).
-  4. library-no-e     : Embeddable `OUTPUT_C` library mode without `-e` (`-p/-N`, dual-JSRuntime `live=0`).
+  1. self-hosted-cli      : `qjsc -h`, `--aot --legacy-bytecode` rejection, zero-Node/zero-CC `.qbc` & `-e` execution, shared exports.
+  2. standalone-e         : Single-file `qjsc --aot -e` (static `.rodata` QBC+TBC) & `.qbc` 3-way parity (TJIT+AOT, TVM+AOT, AOT-off).
+  3. esm-multi-module     : Multi-file ES module diamond `import` graph + `qjs:std` C module (`-e -m -s` & `-b -m -s` QBC v4 bundle).
+  4. library-no-e         : Embeddable `OUTPUT_C` QBC+TBC library mode without `-e` (`-N`, zero-copy `.rodata`, dual-JSRuntime `live=0`).
+  5. qbc-tbc-comprehensive: Full TBC v1 ISA, register-spill, relocation, multi-thread & binary mutation fuzzing.
 """
 
 import argparse
@@ -301,7 +302,7 @@ def compile_c(
                     "void *dlopen(const char *f, int g) { (void)f; (void)g; return NULL; }\n"
                     "void *dlsym(void *h, const char *s) { (void)h; (void)s; return NULL; }\n"
                     "int dlclose(void *h) { (void)h; return 0; }\n"
-                    "const char *dlerror(void) { return \"static\"; }\n",
+                    'const char *dlerror(void) { return "static"; }\n',
                     encoding="utf-8",
                 )
                 sources = [*sources, dl_stub]
@@ -542,10 +543,29 @@ def run_case_self_hosted_cli(args, case_dir: Path, no_node_path: str, archives: 
     # 0. When BUILD_SHARED_LIBS=ON, verify all 7 TLR_API dynamic symbol exports & hidden symbol isolation
     if args.shared:
         verify_shared_tlr_api_exports(args, case_dir)
-    # 1. `qjsc -h` advertises `--aot`
+    # 1. `qjsc -h` advertises `--aot` and rejects `--aot --legacy-bytecode`
     h_res = subprocess.run(target_cmd(args, [str(args.qjsc), "-h"]), capture_output=True, text=True)
     if "--aot" not in h_res.stdout:
         raise AssertionError(f"Expected `--aot` in `qjsc -h` output, got:\n{h_res.stdout}")
+    bad_leg = subprocess.run(
+        target_cmd(
+            args,
+            [
+                str(args.qjsc),
+                "--aot",
+                "--legacy-bytecode",
+                "-o",
+                str(case_dir / "bad.c"),
+                str(case_dir / "missing.js"),
+            ],
+        ),
+        capture_output=True,
+        text=True,
+    )
+    if bad_leg.returncode == 0 or "--legacy-bytecode" not in bad_leg.stderr:
+        raise AssertionError(
+            f"Expected `--aot --legacy-bytecode` to fail cleanly, got rc={bad_leg.returncode}: {bad_leg.stderr}"
+        )
 
     # 2. Hermes .hbc-style standalone `.qbc` AOT (`qjsc --aot -b` & `-o *.qbc`) with ZERO node & ZERO cc
     zero_tool_dir = case_dir / "empty_bin"
@@ -586,7 +606,7 @@ def run_case_self_hosted_cli(args, case_dir: Path, no_node_path: str, archives: 
     if tiny_out != "TINY_OK 42":
         raise AssertionError(f"Unexpected 0-kernel output: {tiny_out}")
 
-    # 4. Self-hosted execution with `TALARIA_PRINT_STATS=2` under zero-Node PATH hits self-AOT C kernels
+    # 4. Self-hosted `-e` emits pure `.rodata` QBC+TBC (zero C-kernel codegen) under zero-Node PATH
     hot_js = case_dir / "self_probe.js"
     hot_js.write_text(
         """
@@ -600,19 +620,18 @@ console.log(hotHash("talaria_self_hosted_probe"));
         encoding="utf-8",
     )
     probe_c = case_dir / "self_probe.c"
-    self_res = subprocess.run(
+    subprocess.run(
         target_cmd(args, [str(args.qjsc), "--aot", "-e", "-o", str(probe_c), str(hot_js)]),
-        env=make_isolated_env(no_node_path, case_dir, args, {"TALARIA_PRINT_STATS": "2"}),
+        env=make_isolated_env(no_node_path, case_dir, args),
         capture_output=True,
         text=True,
         check=True,
     )
-    stats = parse_stats(self_res.stderr)
-    if "talaria_self_init" not in stats or stats["talaria_self_init"][0] <= 0:
-        raise AssertionError(
-            f"Expected self-hosted talaria_self_init aot_hits > 0, got stderr:\n{self_res.stderr}"
-        )
-    self_hits = stats["talaria_self_init"][0]
+    probe_c_txt = probe_c.read_text(encoding="utf-8")
+    if "talaria_init" in probe_c_txt or "__tlr_k0" in probe_c_txt:
+        raise AssertionError("Legacy C-kernel AOT codegen must not appear in TBC-only `-e` output")
+    probe_bin = bin_path(case_dir, "self_probe_bin", args)
+    compile_c(args, [probe_c], probe_bin, [args.upstream_dir], archives, sanitizer_c_flags(args))
 
     # 5. Standalone `.qbc` AOT on hot kernel (`qjsc --aot -o self_probe.qbc`) executed directly by stock `qjs`
     probe_qbc = case_dir / "self_probe.qbc"
@@ -631,6 +650,24 @@ console.log(hotHash("talaria_self_hosted_probe"));
         text=True,
         timeout=30,
     ).strip()
+    probe_e_res = subprocess.run(
+        target_cmd(args, [str(probe_bin)]),
+        env=make_exec_env(
+            {**os.environ, "TALARIA_PRINT_STATS": "1", "TALARIA_REQUIRE_HITS": "1"},
+            args.asan,
+            args.ubsan,
+        ),
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    )
+    if probe_e_res.stdout.strip() != ref_hot:
+        raise AssertionError(f"-e QBC+TBC mismatch: {probe_e_res.stdout} vs {ref_hot}")
+    e_hits = parse_stats(probe_e_res.stderr).get("qbc_tbc", (0, 0))[0]
+    if e_hits <= 0:
+        raise AssertionError(f"Expected -e QBC+TBC qbc_tbc aot_hits > 0, got {probe_e_res.stderr}")
+    qhits = 0
     for jit_flag, interp_only in (("0", "0"), ("1", "0"), ("1", "1")):
         qres = subprocess.run(
             target_cmd(args, [str(args.qjs), str(probe_qbc)]),
@@ -654,10 +691,12 @@ console.log(hotHash("talaria_self_hosted_probe"));
             raise AssertionError(f".qbc AOT mismatch (JIT={jit_flag}): {qres.stdout} vs {ref_hot}")
         qhits = parse_stats(qres.stderr).get("qbc_tbc", (0, 0))[0]
         if qhits <= 0:
-            raise AssertionError(f"Expected qbc_tbc aot_hits > 0 (JIT={jit_flag}), got {qres.stderr}")
+            raise AssertionError(
+                f"Expected qbc_tbc aot_hits > 0 (JIT={jit_flag}), got {qres.stderr}"
+            )
 
     sh_tag = " shared_tlr_exports=8" if args.shared else ""
-    print(f"QJSC_TALARIA_AOT_SELF_HOSTED_CLI_PASS self_aot_hits={self_hits}{sh_tag}")
+    print(f"QJSC_TALARIA_AOT_SELF_HOSTED_CLI_PASS tbc_hits={qhits} e_hits={e_hits}{sh_tag}")
 
 
 def run_case_standalone_e(args, case_dir: Path, no_node_path: str, archives: list[Path]) -> None:
@@ -746,8 +785,10 @@ console.log(runSuite(tag));
         check=True,
     )
     c_src = out_c.read_text(encoding="utf-8")
-    if "__wrap_" in c_src:
-        raise AssertionError("Generated C must not rely on linker --wrap hooks")
+    if "__wrap_" in c_src or "talaria_init" in c_src or "__tlr_k0" in c_src:
+        raise AssertionError(
+            "Generated C must embed static QBC+TBC bytes without legacy C-kernel or --wrap hooks"
+        )
 
     out_bin = bin_path(case_dir, "standalone_suite_bin", args)
     compile_c(args, [out_c], out_bin, [args.upstream_dir], archives, sanitizer_c_flags(args))
@@ -756,7 +797,7 @@ console.log(runSuite(tag));
         target_cmd(args, [str(args.qjs), str(workload), "alpha", "beta"]), text=True
     ).strip()
 
-    # 1. TJIT + Zero-Frame AOT
+    # 1. TJIT + TBC AOT
     res_tjit = subprocess.run(
         target_cmd(args, [str(out_bin), "alpha", "beta"]),
         env=make_exec_env(
@@ -772,13 +813,13 @@ console.log(runSuite(tag));
         raise AssertionError(
             f"TJIT+AOT mismatch:\n  got={res_tjit.stdout.strip()}\n  ref={ref_out}"
         )
-    hits_tjit = parse_stats(res_tjit.stderr).get("qjsc_talaria_init", (0, 0))[0]
+    hits_tjit = parse_stats(res_tjit.stderr).get("qbc_tbc", (0, 0))[0]
     if hits_tjit < 50:
         raise AssertionError(
-            f"Expected TJIT+AOT aot_hits >= 50, got {hits_tjit} ({res_tjit.stderr})"
+            f"Expected TJIT+AOT qbc_tbc aot_hits >= 50, got {hits_tjit} ({res_tjit.stderr})"
         )
 
-    # 2. TVM + Zero-Frame AOT
+    # 2. TVM + TBC AOT
     res_tvm = subprocess.run(
         target_cmd(args, [str(out_bin), "alpha", "beta"]),
         env=make_exec_env(
@@ -792,9 +833,11 @@ console.log(runSuite(tag));
     )
     if res_tvm.stdout.strip() != ref_out:
         raise AssertionError(f"TVM+AOT mismatch:\n  got={res_tvm.stdout.strip()}\n  ref={ref_out}")
-    hits_tvm = parse_stats(res_tvm.stderr).get("qjsc_talaria_init", (0, 0))[0]
+    hits_tvm = parse_stats(res_tvm.stderr).get("qbc_tbc", (0, 0))[0]
     if hits_tvm < 50:
-        raise AssertionError(f"Expected TVM+AOT aot_hits >= 50, got {hits_tvm} ({res_tvm.stderr})")
+        raise AssertionError(
+            f"Expected TVM+AOT qbc_tbc aot_hits >= 50, got {hits_tvm} ({res_tvm.stderr})"
+        )
 
     # 3. TALARIA_DISABLE_AOT=1 clean fallback
     res_off = subprocess.run(
@@ -812,7 +855,7 @@ console.log(runSuite(tag));
         raise AssertionError(
             f"TALARIA_DISABLE_AOT=1 mismatch:\n  got={res_off.stdout.strip()}\n  ref={ref_out}"
         )
-    hits_off = parse_stats(res_off.stderr).get("qjsc_talaria_init", (0, 0))[0]
+    hits_off = parse_stats(res_off.stderr).get("qbc_tbc", (0, 0))[0]
     if hits_off != 0:
         raise AssertionError(f"Expected 0 aot_hits when TALARIA_DISABLE_AOT=1, got {hits_off}")
 
@@ -856,7 +899,9 @@ console.log(runSuite(tag));
         timeout=30,
     )
     if qoff.stdout.strip() != ref_out or parse_stats(qoff.stderr).get("qbc_tbc", (0, 0))[0] != 0:
-        raise AssertionError(f"TALARIA_DISABLE_AOT .qbc fallback failed: {qoff.stdout} / {qoff.stderr}")
+        raise AssertionError(
+            f"TALARIA_DISABLE_AOT .qbc fallback failed: {qoff.stdout} / {qoff.stderr}"
+        )
 
     print(f"QJSC_TALARIA_AOT_STANDALONE_E_PASS aot_hits_tjit={hits_tjit} aot_hits_tvm={hits_tvm}")
 
@@ -956,7 +1001,9 @@ main();
     compile_c(args, [esm_c], esm_bin, [args.upstream_dir], archives, sanitizer_c_flags(args))
 
     ref_out = subprocess.check_output(
-        target_cmd(args, [str(args.qjs), "-m", str(case_dir / "entry.mjs")]), cwd=case_dir, text=True
+        target_cmd(args, [str(args.qjs), "-m", str(case_dir / "entry.mjs")]),
+        cwd=case_dir,
+        text=True,
     ).strip()
     run_res = subprocess.run(
         target_cmd(args, [str(esm_bin)]),
@@ -969,10 +1016,10 @@ main();
         raise AssertionError(
             f"ESM output mismatch:\n  got={run_res.stdout.strip()}\n  ref={ref_out}"
         )
-    hits = parse_stats(run_res.stderr).get("qjsc_talaria_init", (0, 0))[0]
+    hits = parse_stats(run_res.stderr).get("qbc_tbc", (0, 0))[0]
     if hits < 150:
         raise AssertionError(
-            f"Expected cross-module ESM aot_hits >= 150, got {hits} ({run_res.stderr})"
+            f"Expected cross-module ESM qbc_tbc aot_hits >= 150, got {hits} ({run_res.stderr})"
         )
 
     # Standalone multi-module QBC v4 bundle (`qjsc --aot -b -m -s -o esm_bundle.qbc entry.mjs`)
@@ -1061,8 +1108,10 @@ globalThis.dotSroaKernel = function(n) {
         check=True,
     )
     lib_c_txt = lib_c.read_text(encoding="utf-8")
-    if "void mypkg_talaria_init(JSContext *ctx)" not in lib_c_txt:
-        raise AssertionError("Expected prefix-scoped `mypkg_talaria_init` in OUTPUT_C file")
+    if "const uint32_t mypkg_kernels_bc_size" not in lib_c_txt:
+        raise AssertionError("Expected `mypkg_kernels_bc_size` QBC+TBC array in OUTPUT_C file")
+    if "talaria_init" in lib_c_txt or "__tlr_k0" in lib_c_txt:
+        raise AssertionError("OUTPUT_C must emit static QBC+TBC bytes without legacy C-kernel init")
 
     host_c = case_dir / "host_lib_driver.c"
     host_c.write_text(
@@ -1078,11 +1127,11 @@ globalThis.dotSroaKernel = function(n) {
 
 extern const uint32_t mypkg_kernels_bc_size;
 extern const uint8_t mypkg_kernels_bc[];
-extern void mypkg_talaria_init(JSContext *ctx);
 
 static void eval_bc(JSContext *ctx)
 {
-    JSValue obj = JS_ReadObject(ctx, mypkg_kernels_bc, mypkg_kernels_bc_size, JS_READ_OBJ_BYTECODE);
+    JSValue obj = JS_ReadObject(ctx, mypkg_kernels_bc, mypkg_kernels_bc_size,
+                                JS_READ_OBJ_BYTECODE | (1 << 17));
     assert(!JS_IsException(obj));
     JSValue res = JS_EvalFunction(ctx, obj);
     assert(!JS_IsException(res));
@@ -1107,7 +1156,7 @@ static int64_t call_int_fn(JSContext *ctx, const char *name, int32_t arg_val)
 
 int main(void)
 {
-    /* Phase 1: Zero-host-change auto-bind via constructor default table */
+    /* Phase 1: Zero-host-change zero-copy .rodata QBC+TBC load & execution */
     Allocator alloc1;
     memset(&alloc1, 0, sizeof(alloc1));
     JSRuntime *rt1 = JS_NewRuntime2(&functions, &alloc1);
@@ -1129,7 +1178,7 @@ int main(void)
         return 1;
     }
 
-    /* Phase 2: Two concurrent runtimes with explicit mypkg_talaria_init & staggered teardown */
+    /* Phase 2: Two concurrent runtimes sharing the same .rodata QBC+TBC with staggered teardown */
     Allocator allocA, allocB;
     memset(&allocA, 0, sizeof(allocA));
     memset(&allocB, 0, sizeof(allocB));
@@ -1139,8 +1188,6 @@ int main(void)
     JSContext *ctxA = JS_NewContext(rtA);
     JSContext *ctxB = JS_NewContext(rtB);
     assert(ctxA && ctxB);
-    mypkg_talaria_init(ctxA);
-    mypkg_talaria_init(ctxB);
     eval_bc(ctxA);
     eval_bc(ctxB);
 
@@ -1155,7 +1202,7 @@ int main(void)
         return 1;
     }
 
-    /* rtB must keep running AOT kernels cleanly after rtA is freed */
+    /* rtB must keep running TBC AOT kernels cleanly after rtA is freed */
     for (int i = 0; i < 25; i++) {
         assert(call_int_fn(ctxB, "crcStepKernel", 4096) == exp_crc);
         assert(call_int_fn(ctxB, "dotSroaKernel", 2048) == exp_sroa);
@@ -1194,7 +1241,7 @@ int main(void)
         text=True,
         check=True,
     )
-    hits, deopts = parse_stats(res.stderr).get("mypkg_talaria_init", (0, 0))
+    hits, deopts = parse_stats(res.stderr).get("qbc_tbc", (0, 0))
     if hits < 150 or deopts != 0:
         raise AssertionError(
             f"Expected hits >= 150 & deopts == 0, got hits={hits} deopts={deopts}\n{res.stderr}"
@@ -1203,8 +1250,6 @@ int main(void)
         raise AssertionError(f"Expected live=0 bytes=0 in stdout:\n{res.stdout}")
 
     print(f"QJSC_TALARIA_AOT_LIBRARY_NO_E_PASS aot_hits={hits} live=0 bytes=0")
-
-
 
 
 def run_case_qbc_tbc_comprehensive(args, case_dir: Path, no_node_path: str) -> None:
@@ -1656,11 +1701,15 @@ console.log(out.join("\n"));
     if qbc_raw[:4] != b"QBC\x00" or qbc_raw[-16:-12] != b"TBC\x01":
         raise AssertionError("Missing QBC\\x00 header or TBC\\x01 trailer in tbc_isa_torture.qbc")
 
-    ref_out = subprocess.check_output(
-        target_cmd(args, [str(args.qjs), str(suite_js)]),
-        env=make_isolated_env(zero_tool_path, case_dir, args, {"QJS_BASELINE_JIT": "0"}),
-        timeout=60,
-    ).replace(b"\r\n", b"\n").strip()
+    ref_out = (
+        subprocess.check_output(
+            target_cmd(args, [str(args.qjs), str(suite_js)]),
+            env=make_isolated_env(zero_tool_path, case_dir, args, {"QJS_BASELINE_JIT": "0"}),
+            timeout=60,
+        )
+        .replace(b"\r\n", b"\n")
+        .strip()
+    )
 
     total_mode_hits = 0
     for mode_lbl, jit_f, interp_f, dis_f in (
@@ -1697,7 +1746,9 @@ console.log(out.join("\n"));
                 raise AssertionError(f"Expected 0 hits with TALARIA_DISABLE_AOT=1, got {mhits}")
         else:
             if mhits < 45:
-                raise AssertionError(f"[{mode_lbl}] expected aot_hits >= 50, got {mhits}\n{err_txt}")
+                raise AssertionError(
+                    f"[{mode_lbl}] expected aot_hits >= 50, got {mhits}\n{err_txt}"
+                )
             total_mode_hits += mhits
 
     # ---- Part B: Multi-.qbc Dynamic Relocation (kid_base/cid_base > 0), Multi-Thread & live=0 bytes=0 ----
@@ -2021,7 +2072,13 @@ def main() -> None:
     ap.add_argument("--extra-ldflags", type=str, default="")
     ap.add_argument(
         "--case",
-        choices=["self-hosted-cli", "standalone-e", "esm-multi-module", "library-no-e", "qbc-tbc-comprehensive"],
+        choices=[
+            "self-hosted-cli",
+            "standalone-e",
+            "esm-multi-module",
+            "library-no-e",
+            "qbc-tbc-comprehensive",
+        ],
         required=True,
     )
     args = ap.parse_args()

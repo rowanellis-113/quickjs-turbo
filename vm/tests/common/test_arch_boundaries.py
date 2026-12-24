@@ -248,7 +248,6 @@ def main() -> int:
                     ":!perf-site",
                     ":!CMakeLists.txt",
                     ":!.gitignore",
-                    ":!qjsc.c",
                     ":!docs/docs/intro.md",
                     ":!docs/docs/quickjs-turbo.md",
                 ],

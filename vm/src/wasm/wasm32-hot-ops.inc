@@ -2249,7 +2249,8 @@ qjs_enter_frame:;
                 ctx->interrupt_counter--;
                 pc = call_resume_pc;
                 wf->sf->cur_pc = pc;
-                JSValue rv = tlr_invoke_bytecode_kernel_val(ctx, cb, p, call_this, call_argc, vc(cargv));
+                JSValue rv =
+                    tlr_invoke_bytecode_kernel_val(ctx, cb, p, call_this, call_argc, vc(cargv));
                 if (unlikely(JS_IsException(rv))) {
                     QJS_COLD_EXC();
                     goto qjs_next_op;

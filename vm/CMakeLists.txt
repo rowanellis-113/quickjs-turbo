@@ -876,18 +876,20 @@ elseif(
 endif()
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/talaria/runtime/tbc_runtime.c")
     set(_qjs_enable_tbc_rt FALSE)
-    if(DEFINED qjs_portable_talaria_dir
-       OR (QJS_WASM_JIT_EFFECTIVE AND QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "PORTABLE"))
+    if(DEFINED qjs_portable_talaria_dir OR (QJS_WASM_JIT_EFFECTIVE AND QJS_FRAME_BACKEND_EFFECTIVE
+                                                                       STREQUAL "PORTABLE"))
         set(_qjs_enable_tbc_rt TRUE)
-    elseif(QJS_ENABLE_INTERP_FRAME
-           AND QJS_FRAME_BACKEND_EFFECTIVE MATCHES
-               "^(LINUX|ANDROID|MACOS|WIN)_X86_64$|^(LINUX|ANDROID|MACOS)_A(RM|ARCH)64$|^WASM32_TURBO$")
+    elseif(
+        QJS_ENABLE_INTERP_FRAME
+        AND QJS_FRAME_BACKEND_EFFECTIVE MATCHES
+            "^(LINUX|ANDROID|MACOS|WIN)_X86_64$|^(LINUX|ANDROID|MACOS)_A(RM|ARCH)64$|^WASM32_TURBO$"
+    )
         if(NOT QJS_USE_PREGEN_ASM)
             set(_qjs_enable_tbc_rt TRUE)
         else()
-            foreach(_qjs_pg_cand IN ITEMS
-                    "${qjs_linux_core}" "${qjs_macos_core}" "${qjs_android_x86_core}"
-                    "${qjs_win64_core}" "${qjs_arm_vm_core}" "${qjs_wasm_core}")
+            foreach(_qjs_pg_cand IN
+                    ITEMS "${qjs_linux_core}" "${qjs_macos_core}" "${qjs_android_x86_core}"
+                          "${qjs_win64_core}" "${qjs_arm_vm_core}" "${qjs_wasm_core}")
                 if(NOT _qjs_pg_cand STREQUAL "" AND EXISTS "${_qjs_pg_cand}")
                     file(READ "${_qjs_pg_cand}" _qjs_pg_hdr LIMIT 128)
                     if(_qjs_pg_hdr MATCHES "QJS_TALARIA_ZERO_FRAME")
@@ -1379,6 +1381,32 @@ endif()
 #
 
 if(QJS_BUILD_CLI)
+    set(qjsc_cli_source "${QJS_UPSTREAM_DIR}/qjsc.c")
+    set(qjsc_cli_gen "${CMAKE_CURRENT_BINARY_DIR}/generated/cli/qjsc.c")
+    set(_qjs_qjsc_gen_target "")
+    if(QJS_USE_PREGEN_ASM AND QJS_ENABLE_INTERP_FRAME)
+        if(QJS_PREGEN_HAS_QJSC)
+            set(qjsc_cli_source "${qjsc_cli_gen}")
+        endif()
+    else()
+        find_package(Python3 QUIET COMPONENTS Interpreter)
+        if(Python3_FOUND)
+            add_custom_command(
+                OUTPUT "${qjsc_cli_gen}" "${CMAKE_CURRENT_BINARY_DIR}/generated/cli/QJSC-CLI.json"
+                COMMAND
+                    "${Python3_EXECUTABLE}" -B
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/common/backports/qjsc_cli.py" --source-root
+                    "${CMAKE_CURRENT_SOURCE_DIR}" --build-root "${CMAKE_CURRENT_BINARY_DIR}"
+                DEPENDS "${QJS_UPSTREAM_DIR}/qjsc.c"
+                        "${CMAKE_CURRENT_SOURCE_DIR}/tools/common/backports/qjsc_cli.py"
+                COMMENT "Generate qjsc QBC v2 + TBC AOT overlay (generated/cli/qjsc.c)"
+                VERBATIM)
+            add_custom_target(qjs_gen_qjsc_cli DEPENDS "${qjsc_cli_gen}")
+            set(_qjs_qjsc_gen_target qjs_gen_qjsc_cli)
+            set(qjsc_cli_source "${qjsc_cli_gen}")
+        endif()
+    endif()
+
     set(_qjs_talaria_aot_ready FALSE)
     set(_qjs_talaria_core_dep "")
     set(_qjs_talaria_abi_args "")
@@ -1411,6 +1439,7 @@ if(QJS_BUILD_CLI)
 
     if(QJS_ENABLE_TALARIA_AOT
        AND NOT _qjs_talaria_core_dep STREQUAL ""
+       AND NOT _qjs_qjsc_gen_target STREQUAL ""
        AND CMAKE_SIZEOF_VOID_P EQUAL 8
        AND (NOT QJS_USE_PREGEN_ASM OR NOT QJS_ENABLE_INTERP_FRAME)
        AND (NOT CMAKE_CROSSCOMPILING OR CMAKE_CROSSCOMPILING_EMULATOR)
@@ -1443,7 +1472,6 @@ if(QJS_BUILD_CLI)
         set(talaria_gen_dir "${CMAKE_CURRENT_BINARY_DIR}/generated/talaria")
         set(talaria_npm_stamp "${talaria_gen_dir}/npm-install.stamp")
         set(talaria_self_js "${talaria_gen_dir}/talaria_self_aot.mjs")
-        set(talaria_self_c "${talaria_gen_dir}/talaria_self_kernels.c")
         set(talaria_qbc_c "${talaria_gen_dir}/talaria_qbc.c")
 
         add_custom_command(
@@ -1460,11 +1488,11 @@ if(QJS_BUILD_CLI)
             VERBATIM)
 
         add_custom_command(
-            OUTPUT "${talaria_self_js}" "${talaria_self_c}"
+            OUTPUT "${talaria_self_js}"
             COMMAND
                 "${QJS_NODE_EXECUTABLE}" "${talaria_vendor_dir}/scripts/bootstrap_self_aot.mjs"
                 --vendor-dir "${talaria_vendor_dir}" ${_qjs_talaria_abi_args} --out-js
-                "${talaria_self_js}" --out-c "${talaria_self_c}"
+                "${talaria_self_js}"
             DEPENDS "${talaria_npm_stamp}"
                     "${_qjs_talaria_core_dep}"
                     "${talaria_vendor_dir}/scripts/bootstrap_self_aot.mjs"
@@ -1472,14 +1500,17 @@ if(QJS_BUILD_CLI)
                     "${talaria_vendor_dir}/src/tbc_emit.mjs"
                     "${talaria_vendor_dir}/src/core/ir.mjs"
                     "${talaria_vendor_dir}/src/core/dfg_passes.mjs"
-            COMMENT
-                "Self-compile vm/src/talaria with Node into Talaria AOT JS + Zero-Frame C kernels"
+            COMMENT "Bundle vm/src/talaria TBC compiler for self-hosted qjsc --aot"
             VERBATIM)
 
-        add_executable(qjsc_bootstrap EXCLUDE_FROM_ALL "${QJS_UPSTREAM_DIR}/qjsc.c")
+        add_executable(qjsc_bootstrap EXCLUDE_FROM_ALL "${qjsc_cli_source}")
+        if(NOT _qjs_qjsc_gen_target STREQUAL "")
+            add_dependencies(qjsc_bootstrap ${_qjs_qjsc_gen_target})
+        endif()
         add_qjs_libc_if_needed(qjsc_bootstrap)
         add_static_if_needed(qjsc_bootstrap)
         target_compile_definitions(qjsc_bootstrap PRIVATE ${qjs_defines})
+        target_include_directories(qjsc_bootstrap PRIVATE "${QJS_UPSTREAM_DIR}")
         target_link_libraries(qjsc_bootstrap PRIVATE qjs)
 
         add_custom_command(
@@ -1489,42 +1520,29 @@ if(QJS_BUILD_CLI)
                 ${CMAKE_CROSSCOMPILING_EMULATOR} "$<TARGET_FILE:qjsc_bootstrap>" -m -s -N
                 qjsc_talaria -o "${talaria_qbc_c}" "${talaria_self_js}"
             DEPENDS qjsc_bootstrap "${talaria_self_js}"
-            COMMENT "Compile self-hosted Talaria AOT bundle into talaria_qbc.c (.qbc C array)"
+            COMMENT "Compile self-hosted Talaria TBC bundle into talaria_qbc.c (QBC v2 C array)"
             VERBATIM)
 
-        set_source_files_properties("${talaria_self_c}" "${talaria_qbc_c}" PROPERTIES GENERATED
-                                                                                      TRUE)
-        if(CMAKE_C_COMPILER_ID STREQUAL "MSVC")
-            set_source_files_properties(
-                "${talaria_self_c}" PROPERTIES COMPILE_OPTIONS
-                                               "/wd4100;/wd4101;/wd4102;/wd4189;/wd4505")
-        elseif(CMAKE_C_COMPILER_ID MATCHES "Clang")
-            set_source_files_properties(
-                "${talaria_self_c}"
-                PROPERTIES
-                    COMPILE_OPTIONS
-                    "-Wno-unused-parameter;-Wno-unused-label;-Wno-unused-function;-Wno-unused-variable"
-            )
-        else()
-            set_source_files_properties(
-                "${talaria_self_c}"
-                PROPERTIES
-                    COMPILE_OPTIONS
-                    "-Wno-unused-parameter;-Wno-unused-label;-Wno-unused-function;-Wno-unused-variable;-Wno-misleading-indentation"
-            )
-        endif()
+        set_source_files_properties("${talaria_qbc_c}" PROPERTIES GENERATED TRUE)
 
-        add_executable(qjsc "${QJS_UPSTREAM_DIR}/qjsc.c" "${talaria_qbc_c}" "${talaria_self_c}")
+        add_executable(qjsc "${qjsc_cli_source}" "${talaria_qbc_c}")
+        if(NOT _qjs_qjsc_gen_target STREQUAL "")
+            add_dependencies(qjsc ${_qjs_qjsc_gen_target})
+        endif()
         add_qjs_libc_if_needed(qjsc)
         add_static_if_needed(qjsc)
         target_compile_definitions(qjsc PRIVATE ${qjs_defines} QJS_HAS_TALARIA_AOT=1)
         target_include_directories(qjsc PRIVATE "${QJS_UPSTREAM_DIR}")
         target_link_libraries(qjsc PRIVATE qjs)
     else()
-        add_executable(qjsc "${QJS_UPSTREAM_DIR}/qjsc.c")
+        add_executable(qjsc "${qjsc_cli_source}")
+        if(NOT _qjs_qjsc_gen_target STREQUAL "")
+            add_dependencies(qjsc ${_qjs_qjsc_gen_target})
+        endif()
         add_qjs_libc_if_needed(qjsc)
         add_static_if_needed(qjsc)
         target_compile_definitions(qjsc PRIVATE ${qjs_defines})
+        target_include_directories(qjsc PRIVATE "${QJS_UPSTREAM_DIR}")
         target_link_libraries(qjsc PRIVATE qjs)
     endif()
 
@@ -1763,56 +1781,6 @@ if(QJS_BUILD_CLI)
         add_qjs_libc_if_needed(run-test262)
         target_compile_definitions(run-test262 PRIVATE ${qjs_defines})
         target_link_libraries(run-test262 PRIVATE qjs)
-    endif()
-    if(_qjs_talaria_aot_ready
-       AND TARGET qjsc
-       AND NOT CMAKE_SYSTEM_NAME STREQUAL "WASI"
-       AND NOT EMSCRIPTEN)
-        find_package(Python3 REQUIRED COMPONENTS Interpreter)
-        set(_qjs_aot_emu_joined "")
-        if(CMAKE_CROSSCOMPILING_EMULATOR)
-            string(JOIN "|" _qjs_aot_emu_joined ${CMAKE_CROSSCOMPILING_EMULATOR})
-        endif()
-        set(_qjs_aot_cl_rt "")
-        if(MSVC AND CMAKE_MSVC_RUNTIME_LIBRARY)
-            set(_qjs_aot_cl_rt "${CMAKE_MSVC_RUNTIME_LIBRARY}")
-        endif()
-        set(QJS_TEST262_DIR
-            "${QJS_UPSTREAM_DIR}/test262"
-            CACHE PATH "Path to Test262 corpus for AOT precompilation")
-        set(_qjs_aot_t262_bundle
-            "${CMAKE_CURRENT_BINARY_DIR}/generated/talaria/aot_test262_bundle.c")
-        add_custom_command(
-            OUTPUT "${_qjs_aot_t262_bundle}"
-            COMMAND
-                "${Python3_EXECUTABLE}" -B
-                "${CMAKE_CURRENT_SOURCE_DIR}/tools/common/gen_aot_harness.py" --qjsc
-                "$<TARGET_FILE:qjsc>" --output "${_qjs_aot_t262_bundle}" --stress-admission
-                --emulator "${_qjs_aot_emu_joined}" --js-dir "${QJS_UPSTREAM_DIR}/tests"
-                --test262-dir "${QJS_TEST262_DIR}"
-            DEPENDS qjsc "${CMAKE_CURRENT_SOURCE_DIR}/tools/common/gen_aot_harness.py"
-            COMMENT "Precompile upstream QuickJS & Test262 AOT kernels via self-hosted qjsc"
-            VERBATIM)
-        set_source_files_properties("${_qjs_aot_t262_bundle}" PROPERTIES GENERATED TRUE)
-        add_executable(aot-run-test262 "${QJS_UPSTREAM_DIR}/run-test262.c"
-                                       "${_qjs_aot_t262_bundle}")
-        add_qjs_libc_if_needed(aot-run-test262)
-        target_include_directories(aot-run-test262 PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}"
-                                                           "${QJS_UPSTREAM_DIR}")
-        target_compile_definitions(aot-run-test262 PRIVATE ${qjs_defines}
-                                                           QJS_AOT_SHIM_MODE_TEST262=1)
-        if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
-            target_compile_options(
-                aot-run-test262
-                PRIVATE
-                    "$<$<COMPILE_LANGUAGE:C>:SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/tests/common/aot_harness_shim.h>"
-            )
-        elseif(WIN32)
-            target_compile_options(
-                aot-run-test262
-                PRIVATE "/FI${CMAKE_CURRENT_SOURCE_DIR}/tests/common/aot_harness_shim.h")
-        endif()
-        target_link_libraries(aot-run-test262 PRIVATE qjs)
     endif()
 
     # Interrupt test

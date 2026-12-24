@@ -1102,7 +1102,8 @@ static void tjit_flush_pools(JSRuntime *rt)
     TJitRuntime *jrt = rt->tjit_rt;
     if (!jrt)
         return;
-    int keep_mapped = (rt->current_stack_frame != NULL && !rt->in_free && !rt->malloc_state.malloc_limit);
+    int keep_mapped =
+        (rt->current_stack_frame != NULL && !rt->in_free && !rt->malloc_state.malloc_limit);
     js_hybrid_flush_med_pools(rt);
     memset(jrt->norm_sh_cache, 0, sizeof(jrt->norm_sh_cache));
     if (jrt->io_pool) {
@@ -1163,7 +1164,8 @@ static void tjit_flush_pools(JSRuntime *rt)
         if (keep_mapped)
             memset(jrt->istr_cache, 0, TJIT_ISTR_CACHE_SIZE * sizeof(TJitIStrPropEntry));
         else
-            tjit_zero_and_discard(jrt->istr_cache, TJIT_ISTR_CACHE_SIZE * sizeof(TJitIStrPropEntry));
+            tjit_zero_and_discard(jrt->istr_cache,
+                                  TJIT_ISTR_CACHE_SIZE * sizeof(TJitIStrPropEntry));
     }
     jrt->ap_fast_sh = NULL;
     jrt->ap_pop_fn = NULL;

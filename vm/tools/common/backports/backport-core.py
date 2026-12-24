@@ -3128,7 +3128,7 @@ _lazy_hooks = [
     ),
     (
         "int JS_ExecutePendingJob(JSRuntime *rt, JSContext **pctx)",
-        "static __maybe_unused int qjs_lazy_materialize_func(JSContext *ctx, JSFunctionBytecode *b); static __maybe_unused void qjs_lazy_free_func(JSRuntime *rt, JSFunctionBytecode *b); static __maybe_unused int qjs_lazy_pc2line_is_borrowed(const JSFunctionBytecode *b); static __maybe_unused void qjs_lazy_account_bytecode_memory(const JSFunctionBytecode *b, int *pmemory_used_count, int *pjs_func_size); static __maybe_unused uint8_t *qjs_qbc_write_lazy(JSContext *ctx, size_t *psize, JSValueConst obj, int flags); static __maybe_unused JSValue qjs_qbc_read_owned(JSContext *ctx, const uint8_t *buf, size_t buf_len, int flags); int JS_ExecutePendingJob(JSRuntime *rt, JSContext **pctx)",
+        "static __maybe_unused int qjs_lazy_materialize_func(JSContext *ctx, JSFunctionBytecode *b); static __maybe_unused void qjs_lazy_free_func(JSRuntime *rt, JSFunctionBytecode *b); static __maybe_unused int qjs_lazy_pc2line_is_borrowed(const JSFunctionBytecode *b); static __maybe_unused void qjs_lazy_account_bytecode_memory(const JSFunctionBytecode *b, int *pmemory_used_count, int *pjs_func_size); static __maybe_unused bool qjs_qbc_can_write_lazy_obj(JSValueConst obj); static __maybe_unused uint8_t *qjs_qbc_write_lazy(JSContext *ctx, size_t *psize, JSValueConst obj, int flags); static __maybe_unused JSValue qjs_qbc_read_owned(JSContext *ctx, const uint8_t *buf, size_t buf_len, int flags); int JS_ExecutePendingJob(JSRuntime *rt, JSContext **pctx)",
         "lazy forward declarations",
     ),
     (
@@ -3631,7 +3631,7 @@ if not args.portable_regexp:
         ),
         (
             "    memset(s, 0, sizeof(*s));\n    s->ctx = ctx;\n    s->allow_bytecode = ((flags & JS_WRITE_OBJ_BYTECODE) != 0);",
-            "    if (unlikely((flags & (JS_WRITE_OBJ_BYTECODE | (1 << 16))) == (JS_WRITE_OBJ_BYTECODE | (1 << 16)) && JS_VALUE_GET_TAG(obj) == JS_TAG_FUNCTION_BYTECODE)) { if (psab_tab) { psab_tab->tab = NULL; psab_tab->len = 0; } return qjs_qbc_write_lazy(ctx, psize, obj, flags & ~(1 << 16)); } memset(s, 0, sizeof(*s));\n    s->ctx = ctx;\n    s->allow_bytecode = ((flags & JS_WRITE_OBJ_BYTECODE) != 0);",
+            "    if (unlikely((flags & (JS_WRITE_OBJ_BYTECODE | (1 << 16))) == (JS_WRITE_OBJ_BYTECODE | (1 << 16)) && qjs_qbc_can_write_lazy_obj(obj))) { if (psab_tab) { psab_tab->tab = NULL; psab_tab->len = 0; } return qjs_qbc_write_lazy(ctx, psize, obj, flags & ~(1 << 16)); } memset(s, 0, sizeof(*s));\n    s->ctx = ctx;\n    s->allow_bytecode = ((flags & JS_WRITE_OBJ_BYTECODE) != 0);",
             "JS_WriteObject2 QBC v2 hook",
         ),
         (
@@ -3697,8 +3697,10 @@ receipt = dict(
 (output / "BACKPORTS.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
 if args.generate_only:
     from file_loader import compiler_input
+    from qjsc_cli import compiler_input as qjsc_compiler_input
 
     compiler_input(root, args.build_root, debugger=args.debugger)
+    qjsc_compiler_input(root, args.build_root)
     if args.debugger:
         from qjs_cli import compiler_input as cli_compiler_input
 

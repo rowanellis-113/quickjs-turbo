@@ -200,23 +200,31 @@ static void build_corpus_seeds(FuzzSeed out[5])
                            JS_EVAL_TYPE_GLOBAL | JS_EVAL_FLAG_COMPILE_ONLY);
     STAB_CHECK(!JS_IsException(fn_b));
 
+    static const char mod_src[] = "export const base = 19;\n"
+                                  "export function compute(x) { return (x + base) * 2; }\n"
+                                  "export class Box { method(v) { return v + 1; } }\n";
+    JSValue mod = JS_Eval(ctx, mod_src, sizeof(mod_src) - 1u, "seed_mod.mjs",
+                          JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
+    STAB_CHECK(!JS_IsException(mod));
+
     JSValueConst entries[2] = {fn, fn_b};
     uint32_t entry_ids[2] = {0u, 0u};
 
-    static const char *kNames[5] = {
+    static const char *kNames[6] = {
         "seed_legacy.qbc",           "seed_inline_pc2line.qbc",     "seed_qbc_v2_nested.qbc",
-        "seed_qbc_v2_ro_source.qbc", "seed_qbc_v2_multi_entry.qbc",
+        "seed_qbc_v2_ro_source.qbc", "seed_qbc_v2_multi_entry.qbc", "seed_qbc_v2_module.qbc",
     };
-    uint8_t *raw[5];
-    size_t lens[5] = {0, 0, 0, 0, 0};
+    uint8_t *raw[6];
+    size_t lens[6] = {0, 0, 0, 0, 0, 0};
 
     raw[0] = JS_WriteObject(ctx, &lens[0], fn, JS_WRITE_OBJ_BYTECODE);
     raw[1] = JS_WriteObject(ctx, &lens[1], fn, JS_WRITE_OBJ_BYTECODE | JS_WRITE_OBJ_INLINE_PC2LINE);
     raw[2] = QJS_WriteLazyBytecode(ctx, &lens[2], fn, 0);
     raw[3] = QJS_WriteLazyBytecode(ctx, &lens[3], fn, JS_WRITE_OBJ_SOURCE_OFFSETS);
     raw[4] = QJS_WriteLazyBytecodeEntries(ctx, &lens[4], 2u, entries, entry_ids, 0);
+    raw[5] = QJS_WriteLazyBytecode(ctx, &lens[5], mod, 0);
 
-    for (int s = 0; s < 5; ++s) {
+    for (int s = 0; s < 6; ++s) {
         STAB_CHECK(raw[s] != NULL && lens[s] > 0u);
         out[s].filename = kNames[s];
         out[s].len = lens[s];
@@ -226,6 +234,7 @@ static void build_corpus_seeds(FuzzSeed out[5])
         js_free(ctx, raw[s]);
     }
 
+    JS_FreeValue(ctx, mod);
     JS_FreeValue(ctx, fn_b);
     JS_FreeValue(ctx, fn);
     JS_FreeContext(ctx);
@@ -234,9 +243,9 @@ static void build_corpus_seeds(FuzzSeed out[5])
 
 static void dump_seeds_to_dir(const char *dir)
 {
-    FuzzSeed seeds[5];
+    FuzzSeed seeds[6];
     build_corpus_seeds(seeds);
-    for (int i = 0; i < 5; ++i) {
+    for (int i = 0; i < 6; ++i) {
         char path[512];
         int n = snprintf(path, sizeof(path), "%s/%s", dir, seeds[i].filename);
         STAB_CHECK(n > 0 && (size_t)n < sizeof(path));
@@ -246,7 +255,7 @@ static void dump_seeds_to_dir(const char *dir)
         STAB_CHECK(fclose(fp) == 0);
         free(seeds[i].data);
     }
-    printf("FUZZ_BYTECODE_SEEDS_DUMPED dir=%s count=5\n", dir);
+    printf("FUZZ_BYTECODE_SEEDS_DUMPED dir=%s count=6\n", dir);
 }
 
 int main(int argc, char **argv)
@@ -454,19 +463,19 @@ int main(int argc, char **argv)
             LLVMFuzzerTestOneInput(bad_cases[ci].data, bad_cases[ci].len);
     }
 
-    /* Seed with valid legacy, inline-pc2line, QBC v2 nested, QBC v2 ro-source, and QBC v2
-     * multi-entry bytecode blobs: first run each unmutated (confirming full lazy
-     * materialization), then mutate and truncate. */
-    FuzzSeed seeds[5];
+    /* Seed with valid legacy, inline-pc2line, QBC v2 nested, QBC v2 ro-source, QBC v2
+     * multi-entry, and QBC v2 ES module bytecode blobs: first run each unmutated (confirming full
+     * lazy materialization), then mutate and truncate. */
+    FuzzSeed seeds[6];
     build_corpus_seeds(seeds);
-    for (int s = 0; s < 5; ++s)
+    for (int s = 0; s < 6; ++s)
         LLVMFuzzerTestOneInput(seeds[s].data, seeds[s].len);
 
     uint8_t buf[2048];
     uint32_t rng = 0x51A7F00Du;
     for (int r = 0; r < runs; ++r) {
         size_t len;
-        int seed_idx = (r / 2) % 5;
+        int seed_idx = (r / 2) % 6;
         if (r % 2 == 0 && seeds[seed_idx].len <= sizeof(buf)) {
             len = seeds[seed_idx].len;
             memcpy(buf, seeds[seed_idx].data, len);
@@ -488,7 +497,7 @@ int main(int argc, char **argv)
         LLVMFuzzerTestOneInput(buf, len);
     }
 
-    for (int s = 0; s < 5; ++s)
+    for (int s = 0; s < 6; ++s)
         free(seeds[s].data);
     printf("FUZZ_BYTECODE_READ_OK runs=%d live=0 bytes=0\n", runs);
     return 0;

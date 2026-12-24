@@ -12,9 +12,20 @@ import { join } from "node:path";
 import { WASI } from "node:wasi";
 import { bindQuickJSWasmJit } from "../../src/wasm/wasi-jit-host.mjs";
 
-const wasmPath = process.argv[2];
+const posArgs = [];
+let qbcDir = null;
+for (let i = 2; i < process.argv.length; i++) {
+  if (process.argv[i] === "--qbc-dir" && i + 1 < process.argv.length) {
+    qbcDir = process.argv[++i];
+  } else {
+    posArgs.push(process.argv[i]);
+  }
+}
+const wasmPath = posArgs[0];
 if (!wasmPath) {
-  console.error("Usage: node test_wasi_jit_host.mjs <interpreter-test-wasm_jit> [qjs]");
+  console.error(
+    "Usage: node test_wasi_jit_host.mjs <interpreter-test-wasm_jit> [qjs] [--qbc-dir <dir>]",
+  );
   process.exit(2);
 }
 
@@ -49,12 +60,16 @@ try {
     const outFd = openSync(outPath, "w");
     let stdoutText = "";
     try {
-      const wasi = new WASI({
+      const wasiOpts = {
         version: "preview1",
         args: ["interpreter-test-wasm_jit"],
         env,
         stdout: outFd,
-      });
+      };
+      if (qbcDir) {
+        wasiOpts.preopens = { "/qbc": qbcDir };
+      }
+      const wasi = new WASI(wasiOpts);
       const importObj =
         typeof wasi.getImportObject === "function"
           ? wasi.getImportObject()
@@ -104,15 +119,21 @@ try {
     }
   }
 
-  /* 3-way differential run: Tier-0 (`QJS_WASM_JIT=0`) vs Layer 1 vs Layer 2 */
-  const r0 = runTestInstance({ env: { QJS_WASM_JIT: "0" }, bindHost: false });
+  /* 3-way differential run: Tier-0 (`QJS_WASM_JIT=0`) vs Layer 1 vs Layer 2.
+   * Keep default hotness threshold so `osrTopLoop` exercises OSR while the 64-call
+   * cross-wordsize QBC v2 script/module still hot-tier into L1/L2 (and test_wasm_jit.c
+   * additionally runs a full QJS_WASM_JIT_ALL=1 pass). */
+  const qbcEnv = qbcDir
+    ? { QJS_WJIT_QBC_SCRIPT: "/qbc/script.qbc", QJS_WJIT_QBC_MODULE: "/qbc/mod.qbc" }
+    : {};
+  const r0 = runTestInstance({ env: { ...qbcEnv, QJS_WASM_JIT: "0" }, bindHost: false });
   assert.equal(r0.active, 0);
 
-  const r1 = runTestInstance({ env: {}, bindHost: false });
+  const r1 = runTestInstance({ env: { ...qbcEnv }, bindHost: false });
   assert.equal(r1.active, 1);
   assert.ok(r1.l1Comp > 0, `Expected Layer 1 compilations > 0, got ${r1.l1Comp}`);
 
-  const r2 = runTestInstance({ env: {}, bindHost: true });
+  const r2 = runTestInstance({ env: { ...qbcEnv }, bindHost: true });
   assert.equal(r2.active, 2);
   assert.ok(r2.l2Comp > 0, `Expected Layer 2 compilations > 0, got ${r2.l2Comp}`);
   assert.ok(r2.l2Ent > 0, `Expected Layer 2 entries > 0, got ${r2.l2Ent}`);
@@ -128,7 +149,7 @@ try {
     `Layer 2 digest mismatch vs Tier-0: ${r2.digest} != ${r0.digest}`,
   );
 
-  const qjsCliPath = process.argv[3];
+  const qjsCliPath = posArgs[1];
   if (qjsCliPath) {
     const cliMod = new WebAssembly.Module(readFileSync(qjsCliPath));
     const cliNonWasi = WebAssembly.Module.imports(cliMod).filter(

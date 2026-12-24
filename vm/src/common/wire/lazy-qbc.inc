@@ -1,5 +1,5 @@
-/* QBC v2 scripts/functions and QBC v3 modules for QuickJS-Turbo.
- * Included in the overlaid core TU via turbo-runtime.inc.
+/* Unified QBC v2 lazy bytecode container (scripts, closures, bundles, and ES modules)
+ * for QuickJS-Turbo. Included in the overlaid core TU via turbo-runtime.inc.
  * Keeps upstream quickjs-ng wire.c untouched and preserves all native VM ABI offsets. */
 
 #define QJS_QBC_MAGIC0 'Q'
@@ -7,14 +7,18 @@
 #define QJS_QBC_MAGIC2 'C'
 #define QJS_QBC_MAGIC3 '\0'
 #define QJS_QBC_VERSION 2u
-#define QJS_QBC_MODULE_VERSION 3u
+#define QJS_QBC_LEGACY_MODULE_VERSION 3u /* Read-only compatibility for turbo.4 module blobs */
 #define QJS_QBC_BUNDLE_VERSION 4u
+#define QJS_QBC_IMAGE_USER_FLAGS                                                                   \
+    (JS_WRITE_OBJ_STRIP_SOURCE | JS_WRITE_OBJ_STRIP_DEBUG | JS_WRITE_OBJ_SOURCE_OFFSETS)
+#define QJS_QBC_IMAGE_FLAG_MODULE (1u << 8)
 #define QJS_QBC_FLAG_TALARIA_TBC (1u << 12)
 #define QJS_WRITE_OBJ_LAZY_INLINE_SOURCE (1 << 18)
 #define QJS_QBC_FOOTER_SIZE 16u
-#define QJS_QBC_IMAGE_FLAGS                                                                        \
-    (JS_WRITE_OBJ_STRIP_SOURCE | JS_WRITE_OBJ_STRIP_DEBUG | JS_WRITE_OBJ_SOURCE_OFFSETS)
-#define QJS_QBC_ACCEPTED_FLAGS (QJS_QBC_IMAGE_FLAGS | QJS_QBC_FLAG_TALARIA_TBC)
+#define QJS_QBC_IMAGE_ALL_FLAGS                                                                    \
+    (QJS_QBC_IMAGE_USER_FLAGS | QJS_QBC_IMAGE_FLAG_MODULE | QJS_QBC_FLAG_TALARIA_TBC)
+#define QJS_QBC_LEGACY_V3_FLAGS (QJS_QBC_IMAGE_USER_FLAGS | QJS_QBC_FLAG_TALARIA_TBC)
+#define QJS_QBC_BUNDLE_FLAGS (QJS_QBC_IMAGE_USER_FLAGS | QJS_QBC_FLAG_TALARIA_TBC)
 #define QJS_QBC_HEADER_SIZE 32u
 
 enum {
@@ -367,10 +371,8 @@ static int qlzy_write_one_func(QJSLazyWriter *w, const JSFunctionBytecode *b, Dy
          w->allow_source_offsets && b->source && b->source_len > 0 &&
          js_source_slice_is_immutable(w->ctx->rt, b->source, (size_t)b->source_len));
     int emit_inline_source =
-        (!emit_source_offset && w->allow_debug &&
-         ((w->flags & JS_WRITE_OBJ_STRIP_SOURCE) == 0) &&
-         ((w->flags & QJS_WRITE_OBJ_LAZY_INLINE_SOURCE) != 0) &&
-         b->source && b->source_len > 0);
+        (!emit_source_offset && w->allow_debug && ((w->flags & JS_WRITE_OBJ_STRIP_SOURCE) == 0) &&
+         ((w->flags & QJS_WRITE_OBJ_LAZY_INLINE_SOURCE) != 0) && b->source && b->source_len > 0);
     int emit_rel_source = 0;
     uint32_t rel_target_stub_off = 0;
     if (emit_inline_source) {
@@ -411,8 +413,7 @@ static int qlzy_write_one_func(QJSLazyWriter *w, const JSFunctionBytecode *b, Dy
     flags |= (uint16_t)(emit_col_num ? 1 : 0) << 14;
     flags |= (uint16_t)(emit_tlr_meta ? 1 : 0) << 15;
     qlzy_put_u16(stub_db, flags);
-    qlzy_put_u8(stub_db, (uint8_t)((b->is_strict_mode ? 1u : 0u) |
-                                   (emit_inline_source ? 2u : 0u) |
+    qlzy_put_u8(stub_db, (uint8_t)((b->is_strict_mode ? 1u : 0u) | (emit_inline_source ? 2u : 0u) |
                                    (emit_rel_source ? 4u : 0u)));
     if (qlzy_writer_put_atom(w, stub_db, b->func_name))
         return -1;
@@ -440,8 +441,7 @@ static int qlzy_write_one_func(QJSLazyWriter *w, const JSFunctionBytecode *b, Dy
         if (!dbuf_error(stub_db) && (size_t)b->source_len >= 32u) {
             if (w->src_span_count >= w->src_span_cap) {
                 int ncap = w->src_span_cap ? w->src_span_cap * 2 : 32;
-                QJSLazySrcSpan *ns =
-                    js_realloc(w->ctx, w->src_spans, (size_t)ncap * sizeof(*ns));
+                QJSLazySrcSpan *ns = js_realloc(w->ctx, w->src_spans, (size_t)ncap * sizeof(*ns));
                 if (ns) {
                     w->src_spans = ns;
                     w->src_span_cap = ncap;
@@ -798,8 +798,12 @@ static uint8_t *qjs_qbc_write_lazy_entries(JSContext *ctx, size_t *psize, uint32
     qlzy_put_u8(&out, QJS_QBC_MAGIC1);
     qlzy_put_u8(&out, QJS_QBC_MAGIC2);
     qlzy_put_u8(&out, QJS_QBC_MAGIC3);
-    qlzy_put_u32(&out, module ? QJS_QBC_MODULE_VERSION : QJS_QBC_VERSION);
-    qlzy_put_u32(&out, (uint32_t)(flags & QJS_QBC_IMAGE_FLAGS));
+    {
+        uint32_t image_flags = (uint32_t)(flags & QJS_QBC_IMAGE_USER_FLAGS) |
+                               (module ? QJS_QBC_IMAGE_FLAG_MODULE : 0u);
+        qlzy_put_u32(&out, QJS_QBC_VERSION);
+        qlzy_put_u32(&out, image_flags);
+    }
     qlzy_put_u32(&out, (uint32_t)w.idx_to_atom_count);
     qlzy_put_u32(&out, atom_dir_off);
     qlzy_put_u32(&out, (uint32_t)w.func_count);
@@ -864,27 +868,48 @@ fail:
     return NULL;
 }
 
+static inline bool qjs_qbc_module_has_import_attrs(const JSModuleDef *m)
+{
+    for (int i = 0; i < m->req_module_entries_count; ++i) {
+        if (!JS_IsUndefined(m->req_module_entries[i].attributes))
+            return true;
+    }
+    return false;
+}
+
+static __maybe_unused bool qjs_qbc_can_write_lazy_obj(JSValueConst obj)
+{
+    int64_t tag = JS_VALUE_GET_TAG(obj);
+    if (tag == JS_TAG_FUNCTION_BYTECODE) {
+        const JSFunctionBytecode *b = JS_VALUE_GET_PTR(obj);
+        return b && b->closure_var_count == 0;
+    }
+    if (tag == JS_TAG_MODULE) {
+        const JSModuleDef *m = JS_VALUE_GET_PTR(obj);
+        return m && JS_VALUE_GET_TAG(m->func_obj) == JS_TAG_FUNCTION_BYTECODE &&
+               !qjs_qbc_module_has_import_attrs(m);
+    }
+    return false;
+}
+
 static __maybe_unused uint8_t *qjs_qbc_write_lazy(JSContext *ctx, size_t *psize, JSValueConst obj,
                                                   int flags)
 {
     const JSModuleDef *module = NULL;
-    if (flags & QJS_WRITE_OBJ_LAZY_MODULE) {
-        if (psize)
-            *psize = 0;
-        if (!ctx)
-            return NULL;
-        if (JS_VALUE_GET_TAG(obj) == JS_TAG_MODULE)
-            module = JS_VALUE_GET_PTR(obj);
+    if (psize)
+        *psize = 0;
+    if (unlikely(!ctx))
+        return NULL;
+    if (JS_VALUE_GET_TAG(obj) == JS_TAG_MODULE) {
+        module = JS_VALUE_GET_PTR(obj);
         if (!module || JS_VALUE_GET_TAG(module->func_obj) != JS_TAG_FUNCTION_BYTECODE) {
             JS_ThrowTypeError(ctx, "expected an unevaluated module");
             return NULL;
         }
         /* The standard module descriptor cannot represent import attributes. */
-        for (int i = 0; i < module->req_module_entries_count; ++i) {
-            if (!JS_IsUndefined(module->req_module_entries[i].attributes)) {
-                JS_ThrowTypeError(ctx, "QBC modules do not support import attributes");
-                return NULL;
-            }
+        if (qjs_qbc_module_has_import_attrs(module)) {
+            JS_ThrowTypeError(ctx, "QBC modules do not support import attributes");
+            return NULL;
         }
     }
     return qjs_qbc_write_lazy_entries(ctx, psize, 1u, &obj, NULL, flags, module);
@@ -1855,8 +1880,8 @@ static int qlzy_parse_talaria_footer(JSContext *ctx, const uint8_t *buf, size_t 
     *out_qbc_len = (size_t)tbc_off;
 #if defined(QJS_TALARIA_ZERO_FRAME) && defined(QJS_HAS_TBC_RUNTIME)
     if (tbc_sz > 0u) {
-        if (unlikely(JS_TalariaRegisterTbcBlob(ctx, buf + tbc_off, (size_t)tbc_sz,
-                                               out_kid_base, out_cid_base) < 0)) {
+        if (unlikely(JS_TalariaRegisterTbcBlob(ctx, buf + tbc_off, (size_t)tbc_sz, out_kid_base,
+                                               out_cid_base) < 0)) {
             JS_ThrowSyntaxError(ctx, "corrupt QBC AOT payload");
             return -1;
         }
@@ -1867,7 +1892,8 @@ static int qlzy_parse_talaria_footer(JSContext *ctx, const uint8_t *buf, size_t 
 
 static JSValue qlzy_read_single_image(JSContext *ctx, const uint8_t *buf, size_t qbc_len,
                                       size_t release_len, QJSBufferReleaseFunc *release_fn,
-                                      void *opaque, int flags, uint16_t kid_base, uint16_t cid_base);
+                                      void *opaque, int flags, uint16_t kid_base,
+                                      uint16_t cid_base);
 
 JS_EXTERN JSValue QJS_ReadLazyBytecode(JSContext *ctx, const uint8_t *buf, size_t buf_len,
                                        QJSBufferReleaseFunc *release_fn, void *opaque, int flags)
@@ -1905,16 +1931,16 @@ JS_EXTERN JSValue QJS_ReadLazyBytecode(JSContext *ctx, const uint8_t *buf, size_
     }
     uint32_t version = get_u32(buf + 4);
     uint32_t hdr_flags = get_u32(buf + 8);
-    if (unlikely(hdr_flags & ~(uint32_t)QJS_QBC_ACCEPTED_FLAGS)) {
-        if (release_fn)
-            release_fn(opaque, buf, buf_len);
-        return JS_ThrowSyntaxError(ctx, "unsupported QBC image flags");
-    }
     if (version == QJS_QBC_BUNDLE_VERSION) {
+        if (unlikely(hdr_flags & ~(uint32_t)QJS_QBC_BUNDLE_FLAGS)) {
+            if (release_fn)
+                release_fn(opaque, buf, buf_len);
+            return JS_ThrowSyntaxError(ctx, "unsupported QBC image flags");
+        }
         size_t qbc_len = buf_len;
         uint16_t kid_base = 0, cid_base = 0;
-        if (unlikely(qlzy_parse_talaria_footer(ctx, buf, buf_len, hdr_flags, &qbc_len,
-                                               &kid_base, &cid_base) < 0)) {
+        if (unlikely(qlzy_parse_talaria_footer(ctx, buf, buf_len, hdr_flags, &qbc_len, &kid_base,
+                                               &cid_base) < 0)) {
             if (release_fn)
                 release_fn(opaque, buf, buf_len);
             return JS_EXCEPTION;
@@ -1959,8 +1985,9 @@ JS_EXTERN JSValue QJS_ReadLazyBytecode(JSContext *ctx, const uint8_t *buf, size_
             uint32_t sub_len = get_u32(de + 4);
             uint32_t eflags = get_u32(de + 8);
             bo->ref_count++;
-            JSValue sv = qlzy_read_single_image(ctx, buf + sub_off, (size_t)sub_len, (size_t)sub_len,
-                                                qlzy_bundle_sub_release, bo, flags, kid_base, cid_base);
+            JSValue sv =
+                qlzy_read_single_image(ctx, buf + sub_off, (size_t)sub_len, (size_t)sub_len,
+                                       qlzy_bundle_sub_release, bo, flags, kid_base, cid_base);
             if (unlikely(JS_IsException(sv))) {
                 JS_FreeValue(ctx, root_val);
                 qlzy_bundle_sub_release(bo, NULL, 0);
@@ -1972,6 +1999,12 @@ JS_EXTERN JSValue QJS_ReadLazyBytecode(JSContext *ctx, const uint8_t *buf, size_
                 /* Dependency ES module: JS_ReadModule already registered it in ctx->loaded_modules */
                 JS_FreeValue(ctx, sv);
             } else {
+                if (JS_VALUE_GET_TAG(sv) == JS_TAG_MODULE && JS_ResolveModule(ctx, sv) < 0) {
+                    JS_FreeValue(ctx, sv);
+                    JS_FreeValue(ctx, root_val);
+                    qlzy_bundle_sub_release(bo, NULL, 0);
+                    return JS_EXCEPTION;
+                }
                 JSValue ev = JS_EvalFunction(ctx, sv);
                 if (unlikely(JS_IsException(ev))) {
                     JS_FreeValue(ctx, root_val);
@@ -1984,22 +2017,30 @@ JS_EXTERN JSValue QJS_ReadLazyBytecode(JSContext *ctx, const uint8_t *buf, size_
         qlzy_bundle_sub_release(bo, NULL, 0);
         return root_val;
     }
-    bool module = version == QJS_QBC_MODULE_VERSION;
-    if (unlikely(!module && version != QJS_QBC_VERSION)) {
+    bool legacy_v3 = (version == QJS_QBC_LEGACY_MODULE_VERSION);
+    if (unlikely(version != QJS_QBC_VERSION && !legacy_v3)) {
         if (release_fn)
             release_fn(opaque, buf, buf_len);
         return JS_ThrowSyntaxError(ctx, "unsupported QBC bytecode version %u", version);
     }
+    /* A private v2 extension must never silently load as a script. */
+    uint32_t allowed_flags =
+        legacy_v3 ? (uint32_t)QJS_QBC_LEGACY_V3_FLAGS : (uint32_t)QJS_QBC_IMAGE_ALL_FLAGS;
+    if (unlikely(hdr_flags & ~allowed_flags)) {
+        if (release_fn)
+            release_fn(opaque, buf, buf_len);
+        return JS_ThrowSyntaxError(ctx, "unsupported QBC image flags");
+    }
     size_t qbc_len = buf_len;
     uint16_t kid_base = 0, cid_base = 0;
-    if (unlikely(qlzy_parse_talaria_footer(ctx, buf, buf_len, hdr_flags, &qbc_len,
-                                           &kid_base, &cid_base) < 0)) {
+    if (unlikely(qlzy_parse_talaria_footer(ctx, buf, buf_len, hdr_flags, &qbc_len, &kid_base,
+                                           &cid_base) < 0)) {
         if (release_fn)
             release_fn(opaque, buf, buf_len);
         return JS_EXCEPTION;
     }
-    return qlzy_read_single_image(ctx, buf, qbc_len, buf_len, release_fn, opaque, flags,
-                                  kid_base, cid_base);
+    return qlzy_read_single_image(ctx, buf, qbc_len, buf_len, release_fn, opaque, flags, kid_base,
+                                  cid_base);
 }
 
 static JSValue qlzy_read_single_image(JSContext *ctx, const uint8_t *buf, size_t qbc_len,
@@ -2007,17 +2048,21 @@ static JSValue qlzy_read_single_image(JSContext *ctx, const uint8_t *buf, size_t
                                       void *opaque, int flags, uint16_t kid_base, uint16_t cid_base)
 {
     uint32_t version = get_u32(buf + 4);
-    bool module = version == QJS_QBC_MODULE_VERSION;
-    if (unlikely(!module && version != QJS_QBC_VERSION)) {
+    uint32_t raw_flags = get_u32(buf + 8);
+    bool legacy_v3 = (version == QJS_QBC_LEGACY_MODULE_VERSION);
+    if (unlikely(version != QJS_QBC_VERSION && !legacy_v3)) {
         if (release_fn)
             release_fn(opaque, buf, release_len);
         return JS_ThrowSyntaxError(ctx, "unsupported QBC bytecode version %u", version);
     }
-    if (unlikely(get_u32(buf + 8) & ~(uint32_t)QJS_QBC_ACCEPTED_FLAGS)) {
+    uint32_t allowed_flags =
+        legacy_v3 ? (uint32_t)QJS_QBC_LEGACY_V3_FLAGS : (uint32_t)QJS_QBC_IMAGE_ALL_FLAGS;
+    if (unlikely(raw_flags & ~allowed_flags)) {
         if (release_fn)
             release_fn(opaque, buf, release_len);
         return JS_ThrowSyntaxError(ctx, "unsupported QBC image flags");
     }
+    bool module = legacy_v3 || ((raw_flags & QJS_QBC_IMAGE_FLAG_MODULE) != 0);
     uint32_t atom_count = get_u32(buf + 12);
     uint32_t atom_dir_off = get_u32(buf + 16);
     uint32_t func_count = get_u32(buf + 20);
@@ -2055,7 +2100,8 @@ static JSValue qlzy_read_single_image(JSContext *ctx, const uint8_t *buf, size_t
     img->func_dir_off = func_dir_off;
     img->module_root = module ? root_func_id : UINT32_MAX;
     img->root_func_id = root_func_id;
-    img->defer_methods = ((flags & QJS_READ_OBJ_LAZY_METHODS) != 0) && ((get_u32(buf + 8) & QJS_QBC_FLAG_TALARIA_TBC) == 0u);
+    img->defer_methods = ((flags & QJS_READ_OBJ_LAZY_METHODS) != 0) &&
+                         ((get_u32(buf + 8) & QJS_QBC_FLAG_TALARIA_TBC) == 0u);
     img->tlr_kid_base = kid_base;
     img->tlr_cid_base = cid_base;
     /* Delayed children use the source registered when this image was read. */
@@ -2063,10 +2109,13 @@ static JSValue qlzy_read_single_image(JSContext *ctx, const uint8_t *buf, size_t
     if (img->source_base)
         img->source_len = (size_t)(ctx->rt->ro_source_end - img->source_base);
 
-    if (ctx->rt->malloc_state.malloc_limit == 0 && (func_count >= 64u || qbc_len >= (64u * 1024u))) {
-        size_t qbc_ws_floor = (size_t)(1536u * 1024u) +
-                              (qbc_len < (size_t)(2048u * 1024u) ? qbc_len : (size_t)(2048u * 1024u));
-        if (ctx->rt->malloc_gc_threshold != (size_t)-1 && ctx->rt->malloc_gc_threshold < qbc_ws_floor)
+    if (ctx->rt->malloc_state.malloc_limit == 0 &&
+        (func_count >= 64u || qbc_len >= (64u * 1024u))) {
+        size_t qbc_ws_floor =
+            (size_t)(1536u * 1024u) +
+            (qbc_len < (size_t)(2048u * 1024u) ? qbc_len : (size_t)(2048u * 1024u));
+        if (ctx->rt->malloc_gc_threshold != (size_t)-1 &&
+            ctx->rt->malloc_gc_threshold < qbc_ws_floor)
             ctx->rt->malloc_gc_threshold = qbc_ws_floor;
     }
 
@@ -2118,6 +2167,8 @@ static JSValue qlzy_read_single_image(JSContext *ctx, const uint8_t *buf, size_t
 static __maybe_unused JSValue qjs_qbc_read_owned(JSContext *ctx, const uint8_t *buf, size_t buf_len,
                                                  int flags)
 {
+    if (flags & QJS_READ_OBJ_STATIC_BUF)
+        return QJS_ReadLazyBytecode(ctx, buf, buf_len, NULL, NULL, flags);
     uint8_t *copy = js_malloc(ctx, buf_len);
     if (!copy)
         return JS_EXCEPTION;

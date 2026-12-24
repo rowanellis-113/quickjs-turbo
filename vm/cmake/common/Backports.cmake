@@ -250,7 +250,9 @@ function(qjs_apply_declared_backports target)
                  "${QJS_UPSTREAM_DIR}/quickjs.h"
                  "${QJS_UPSTREAM_DIR}/quickjs-libc.c"
                  "${QJS_UPSTREAM_DIR}/qjs.c"
+                 "${QJS_UPSTREAM_DIR}/qjsc.c"
                  "${CMAKE_CURRENT_SOURCE_DIR}/tools/common/backports/qjs_cli.py"
+                 "${CMAKE_CURRENT_SOURCE_DIR}/tools/common/backports/qjsc_cli.py"
                  "${CMAKE_CURRENT_SOURCE_DIR}/src/common/debug/inspect-spec.h"
                  "${CMAKE_CURRENT_SOURCE_DIR}/src/common/debug/qjs-cli-inspect.inc"
                  ${backport_core_dependencies}

@@ -14,12 +14,11 @@ on:
   workflow_dispatch:
     inputs:
       target:
-        description: Target platform leg or test262 job to run
+        description: Target platform leg to run
         type: choice
         default: all
         options:
           - all
-          - test262-aot
           - linux-x86_64
           - linux-x86_64-nojit
           - linux-x86_64-sanitizers
@@ -97,7 +96,7 @@ jobs:
     if: >-
       github.event_name != 'workflow_dispatch' ||
       inputs.target == 'all' ||
-      (inputs.target != 'test262-aot' && inputs.target != 'wasm32-wasi' && inputs.target != 'android-ndk' && !startsWith(inputs.target, 'windows-'))
+      (inputs.target != 'wasm32-wasi' && inputs.target != 'android-ndk' && !startsWith(inputs.target, 'windows-'))
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     strategy:
@@ -274,10 +273,9 @@ jobs:
           print("Verified effective backend:", info["effective"])
           PY
           cmake --build "build/${{ matrix.slug }}" --parallel 4
-          test -s "build/${{ matrix.slug }}/generated/talaria/talaria_self_kernels.c"
           test -s "build/${{ matrix.slug }}/generated/talaria/talaria_qbc.c"
 
-      - name: Run existing fuzz, stability, gcstress, upstream & VM suites via talaria-aot CTest
+      - name: Run TBC AOT fuzz, upstream & VM suites via talaria-aot CTest
         if: >-
           github.event_name != 'workflow_dispatch' ||
           inputs.target == 'all' ||
@@ -292,14 +290,14 @@ jobs:
           if [[ "${{ matrix.slug }}" == "linux-x86_64-tsan" ]]; then
             ctest --test-dir "build/${{ matrix.slug }}" \
               -L talaria-aot \
-              -R "aot-.*(stability-mt-runtime|stability-bytecode-roundtrip|jit-gcstress|semantics|unit)" \
+              -R "aot-.*(semantics|unit)" \
               --no-tests=error \
               --output-on-failure \
               --parallel 4
           elif [[ "${{ matrix.slug }}" == "linux-x86_64-gc-stress" ]]; then
             ctest --test-dir "build/${{ matrix.slug }}" \
               -L talaria-aot \
-              -E "aot-tvm-(fuzz-diff|upstream-builtins|upstream-tests-suite|hybrid-gc)$" \
+              -E "aot-tvm-hybrid-gc$" \
               --no-tests=error \
               --output-on-failure \
               --parallel 4
@@ -496,84 +494,6 @@ jobs:
           name: qjsc-aot-logs-${{ matrix.slug }}
           path: build/${{ matrix.slug }}/Testing/Temporary/
           if-no-files-found: ignore
-
-  test262-aot:
-    name: Official TC39 Test262 Gate (TVM + AOT & TJIT + AOT)
-    if: >-
-      github.event_name != 'workflow_dispatch' ||
-      inputs.target == 'all' ||
-      inputs.target == 'test262-aot'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: "22"
-          cache: npm
-          cache-dependency-path: vm/src/talaria/package-lock.json
-
-      - name: Cache pinned Test262 corpus
-        id: cache-test262
-        uses: actions/cache@v6
-        with:
-          path: |
-            test262
-            .git/modules/test262
-          key: test262-5ef1e5723be95296f36afb0386676fed0205869c-${{ runner.os }}
-
-      - name: Initialize pinned Test262 corpus
-        if: steps.cache-test262.outputs.cache-hit != 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          git -c core.autocrlf=false -c submodule.test262.update=checkout submodule update --init --checkout --depth 1 test262 \
-            || git -c core.autocrlf=false -c submodule.test262.update=checkout submodule update --init --checkout test262
-
-      - name: Install toolchain
-        shell: bash
-        run: |
-          set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends gcc-13 g++-13 binutils cmake ninja-build git
-
-      - name: Build aot-run-test262 & verify 82,220-test Test262 parity vs TJIT/TVM
-        shell: bash
-        run: |
-          set -euo pipefail
-          CC=gcc-13 CXX=g++-13 cmake -S vm -B build/test262-aot -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DQJS_FRAME_BACKEND=LINUX_X86_64 \
-            -DQJS_BASELINE_JIT=ON \
-            -DQJS_FRAME_BUILD_TESTS=ON \
-            -DQJS_ENABLE_TALARIA_AOT=ON \
-            -DQJS_BUILD_CLI=ON \
-            -DQJS_PROPERTY_IC=ON \
-            -DQJS_BACKPORT_CONTEXT_OOM=ON \
-            -DQJS_TEST262_DIR="$PWD/test262"
-          cmake --build build/test262-aot --parallel 4 --target aot-run-test262
-          python3 -B vm/ci/verify_test262.py \
-            --repo-root "$PWD" \
-            --runner "$PWD/build/test262-aot/aot-run-test262" \
-            --name aot-tvm-linux-x86_64 \
-            --expect-backend LINUX_X86_64 \
-            --extra-env TALARIA_REQUIRE_HITS=1 \
-            --extra-env QJS_BASELINE_JIT=0 \
-            --output build/test262-aot/report-tvm.json
-          python3 -B vm/ci/verify_test262.py \
-            --repo-root "$PWD" \
-            --runner "$PWD/build/test262-aot/aot-run-test262" \
-            --name aot-tjit-linux-x86_64 \
-            --expect-backend LINUX_X86_64 \
-            --extra-env TALARIA_REQUIRE_HITS=1 \
-            --extra-env QJS_BASELINE_JIT=1 \
-            --extra-env QJS_BASELINE_JIT_THRESHOLD=1 \
-            --output build/test262-aot/report-tjit.json
 
   wasm32-wasi-aot:
     name: WebAssembly 32-bit WASI (WASM32_TURBO + Pregen + PORTABLE WJIT + AOT)

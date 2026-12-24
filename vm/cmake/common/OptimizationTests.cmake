@@ -5,33 +5,7 @@ if(QJS_BASELINE_JIT_EFFECTIVE)
     list(APPEND qjs_opt_observe_args --baseline-jit)
 endif()
 if(_qjs_talaria_aot_ready AND TARGET qjsc)
-    list(
-        APPEND
-        qjs_opt_observe_args
-        --talaria-aot
-        --aot-cc
-        "${CMAKE_C_COMPILER}"
-        --aot-libqjs
-        "$<TARGET_LINKER_FILE:qjs>"
-        --aot-upstream-dir
-        "${QJS_UPSTREAM_DIR}"
-        --aot-system-name
-        "${CMAKE_SYSTEM_NAME}")
-    if(TARGET qjs-libc)
-        list(APPEND qjs_opt_observe_args --aot-libqjs-libc "$<TARGET_LINKER_FILE:qjs-libc>")
-    endif()
-    if(DEFINED _qjs_aot_cl_rt AND NOT _qjs_aot_cl_rt STREQUAL "")
-        list(APPEND qjs_opt_observe_args "--aot-cl-rt=${_qjs_aot_cl_rt}")
-    endif()
-    if(QJS_LIB_TYPE STREQUAL "SHARED_LIBRARY")
-        list(APPEND qjs_opt_observe_args --aot-shared --aot-shlib-dir "$<TARGET_FILE_DIR:qjs>")
-    endif()
-    if(QJS_ENABLE_ASAN)
-        list(APPEND qjs_opt_observe_args --aot-asan)
-    endif()
-    if(QJS_ENABLE_UBSAN)
-        list(APPEND qjs_opt_observe_args --aot-ubsan)
-    endif()
+    list(APPEND qjs_opt_observe_args --talaria-aot)
     list(APPEND _qjs_opt_labels "talaria-aot")
 endif()
 if(TARGET interpreter-test-property_ic_adaptive)

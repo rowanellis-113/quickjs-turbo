@@ -27,15 +27,34 @@
 #define TBC_A64_PIN_F64 14u
 
 enum {
-    TBC_A64_X0  = 0,  TBC_A64_X1  = 1,  TBC_A64_X2  = 2,  TBC_A64_X3  = 3,
-    TBC_A64_X4  = 4,  TBC_A64_X5  = 5,  TBC_A64_X6  = 6,  TBC_A64_X7  = 7,
-    TBC_A64_X9  = 9,  TBC_A64_X10 = 10, TBC_A64_X11 = 11, TBC_A64_X12 = 12,
-    TBC_A64_X13 = 13, TBC_A64_X14 = 14, TBC_A64_X15 = 15,
-    TBC_A64_IP0 = 16, TBC_A64_IP1 = 17,
+    TBC_A64_X0 = 0,
+    TBC_A64_X1 = 1,
+    TBC_A64_X2 = 2,
+    TBC_A64_X3 = 3,
+    TBC_A64_X4 = 4,
+    TBC_A64_X5 = 5,
+    TBC_A64_X6 = 6,
+    TBC_A64_X7 = 7,
+    TBC_A64_X9 = 9,
+    TBC_A64_X10 = 10,
+    TBC_A64_X11 = 11,
+    TBC_A64_X12 = 12,
+    TBC_A64_X13 = 13,
+    TBC_A64_X14 = 14,
+    TBC_A64_X15 = 15,
+    TBC_A64_IP0 = 16,
+    TBC_A64_IP1 = 17,
     /* X18 (18) is strictly reserved across Darwin, Windows ARM64, and Android SCS */
-    TBC_A64_EF  = 19, TBC_A64_RI  = 20, TBC_A64_RF  = 21, TBC_A64_RS  = 22,
-    TBC_A64_FP64= 23, TBC_A64_X24 = 24,
-    TBC_A64_FP  = 29, TBC_A64_LR  = 30, TBC_A64_SP  = 31, TBC_A64_XZR = 31
+    TBC_A64_EF = 19,
+    TBC_A64_RI = 20,
+    TBC_A64_RF = 21,
+    TBC_A64_RS = 22,
+    TBC_A64_FP64 = 23,
+    TBC_A64_X24 = 24,
+    TBC_A64_FP = 29,
+    TBC_A64_LR = 30,
+    TBC_A64_SP = 31,
+    TBC_A64_XZR = 31
 };
 
 enum {
@@ -56,9 +75,9 @@ enum {
 };
 
 typedef struct TbcA64Patch {
-    uint32_t code_pos;  /* byte offset of 32-bit branch instruction */
-    uint16_t kind;      /* 0 = target TBC pc, 1 = deopt, 2 = exc, 3 = ret_ok */
-    uint16_t is_b26;    /* 1 = unconditional B (imm26), 0 = B.cond / CBZ / CBNZ (imm19) */
+    uint32_t code_pos; /* byte offset of 32-bit branch instruction */
+    uint16_t kind;     /* 0 = target TBC pc, 1 = deopt, 2 = exc, 3 = ret_ok */
+    uint16_t is_b26;   /* 1 = unconditional B (imm26), 0 = B.cond / CBZ / CBNZ (imm19) */
     uint32_t target_pc;
 } TbcA64Patch;
 
@@ -101,8 +120,8 @@ static inline void tbc_a64_u32(TbcA64Buf *jb, uint32_t insn)
     }
 }
 
-static inline void tbc_a64_add_patch(TbcA64Buf *jb, uint32_t pos, uint16_t kind,
-                                     uint16_t is_b26, uint32_t target_pc)
+static inline void tbc_a64_add_patch(TbcA64Buf *jb, uint32_t pos, uint16_t kind, uint16_t is_b26,
+                                     uint32_t target_pc)
 {
     if (TLR_UNLIKELY(jb->oom))
         return;
@@ -116,7 +135,7 @@ static inline void tbc_a64_add_patch(TbcA64Buf *jb, uint32_t pos, uint16_t kind,
         jb->patches = np;
         jb->patch_cap = ncap;
     }
-    jb->patches[jb->patch_cnt++] = (TbcA64Patch){ pos, kind, is_b26, target_pc };
+    jb->patches[jb->patch_cnt++] = (TbcA64Patch){pos, kind, is_b26, target_pc};
 }
 
 static inline void tbc_a64_b_patch(TbcA64Buf *jb, uint16_t kind, uint32_t target_pc)
@@ -133,8 +152,8 @@ static inline void tbc_a64_bcond_patch(TbcA64Buf *jb, uint8_t cc, uint16_t kind,
     tbc_a64_add_patch(jb, pos, kind, 0u, target_pc);
 }
 
-static inline void tbc_a64_cbz_patch(TbcA64Buf *jb, int is64, int rt, int is_nz,
-                                     uint16_t kind, uint32_t target_pc)
+static inline void tbc_a64_cbz_patch(TbcA64Buf *jb, int is64, int rt, int is_nz, uint16_t kind,
+                                     uint32_t target_pc)
 {
     uint32_t sf = is64 ? (1u << 31) : 0u;
     uint32_t op = is_nz ? 0x35000000u : 0x34000000u;
@@ -284,8 +303,8 @@ static inline void tbc_a64_mov_sp(TbcA64Buf *jb, int rd, int rn)
     tbc_a64_u32(jb, 0x91000000u | (((uint32_t)rn & 31u) << 5) | ((uint32_t)rd & 31u));
 }
 
-static inline void tbc_a64_addsub_sreg(TbcA64Buf *jb, int is64, int is_sub, int set_flags,
-                                       int rd, int rn, int rm, int shift_type, int shift_amt)
+static inline void tbc_a64_addsub_sreg(TbcA64Buf *jb, int is64, int is_sub, int set_flags, int rd,
+                                       int rn, int rm, int shift_type, int shift_amt)
 {
     uint32_t sf = is64 ? (1u << 31) : 0u;
     uint32_t op = is_sub ? (1u << 30) : 0u;
@@ -293,7 +312,7 @@ static inline void tbc_a64_addsub_sreg(TbcA64Buf *jb, int is64, int is_sub, int 
     uint32_t sh = ((uint32_t)shift_type & 3u) << 22;
     uint32_t im = ((uint32_t)shift_amt & 63u) << 10;
     tbc_a64_u32(jb, sf | op | s | 0x0B000000u | sh | (((uint32_t)rm & 31u) << 16) | im |
-                    (((uint32_t)rn & 31u) << 5) | ((uint32_t)rd & 31u));
+                        (((uint32_t)rn & 31u) << 5) | ((uint32_t)rd & 31u));
 }
 
 static inline void tbc_a64_addsub_imm_raw(TbcA64Buf *jb, int is64, int is_sub, int set_flags,
@@ -304,11 +323,11 @@ static inline void tbc_a64_addsub_imm_raw(TbcA64Buf *jb, int is64, int is_sub, i
     uint32_t s = set_flags ? (1u << 29) : 0u;
     uint32_t sh = shift12 ? (1u << 22) : 0u;
     tbc_a64_u32(jb, sf | op | s | 0x11000000u | sh | ((uimm12 & 0xFFFu) << 10) |
-                    (((uint32_t)rn & 31u) << 5) | ((uint32_t)rd & 31u));
+                        (((uint32_t)rn & 31u) << 5) | ((uint32_t)rd & 31u));
 }
 
-static inline void tbc_a64_addsub_ri(TbcA64Buf *jb, int is64, int is_sub, int set_flags,
-                                     int rd, int rn, int64_t imm)
+static inline void tbc_a64_addsub_ri(TbcA64Buf *jb, int is64, int is_sub, int set_flags, int rd,
+                                     int rn, int64_t imm)
 {
     if (imm < 0 && imm != INT64_MIN) {
         is_sub = !is_sub;
@@ -341,22 +360,21 @@ static inline void tbc_a64_cmp_ri(TbcA64Buf *jb, int is64, int rn, int64_t imm)
     tbc_a64_addsub_ri(jb, is64, 1, 1, TBC_A64_XZR, rn, imm);
 }
 
-static inline void tbc_a64_logic_sreg(TbcA64Buf *jb, int is64, int opc, int inv,
-                                      int rd, int rn, int rm)
+static inline void tbc_a64_logic_sreg(TbcA64Buf *jb, int is64, int opc, int inv, int rd, int rn,
+                                      int rm)
 {
     uint32_t sf = is64 ? (1u << 31) : 0u;
     uint32_t op = ((uint32_t)opc & 3u) << 29;
     uint32_t n = inv ? (1u << 21) : 0u;
     tbc_a64_u32(jb, sf | op | 0x0A000000u | n | (((uint32_t)rm & 31u) << 16) |
-                    (((uint32_t)rn & 31u) << 5) | ((uint32_t)rd & 31u));
+                        (((uint32_t)rn & 31u) << 5) | ((uint32_t)rd & 31u));
 }
 
 static inline void tbc_a64_shift_var(TbcA64Buf *jb, int is64, int op2, int rd, int rn, int rm)
 {
     uint32_t sf = is64 ? (1u << 31) : 0u;
-    tbc_a64_u32(jb, sf | 0x1AC02000u | (((uint32_t)rm & 31u) << 16) |
-                    (((uint32_t)op2 & 3u) << 10) | (((uint32_t)rn & 31u) << 5) |
-                    ((uint32_t)rd & 31u));
+    tbc_a64_u32(jb, sf | 0x1AC02000u | (((uint32_t)rm & 31u) << 16) | (((uint32_t)op2 & 3u) << 10) |
+                        (((uint32_t)rn & 31u) << 5) | ((uint32_t)rd & 31u));
 }
 
 static inline void tbc_a64_ubfm(TbcA64Buf *jb, int is64, int rd, int rn, int immr, int imms)
@@ -364,8 +382,8 @@ static inline void tbc_a64_ubfm(TbcA64Buf *jb, int is64, int rd, int rn, int imm
     uint32_t sf = is64 ? (1u << 31) : 0u;
     uint32_t n = is64 ? (1u << 22) : 0u;
     tbc_a64_u32(jb, sf | 0x53000000u | n | (((uint32_t)immr & 63u) << 16) |
-                    (((uint32_t)imms & 63u) << 10) | (((uint32_t)rn & 31u) << 5) |
-                    ((uint32_t)rd & 31u));
+                        (((uint32_t)imms & 63u) << 10) | (((uint32_t)rn & 31u) << 5) |
+                        ((uint32_t)rd & 31u));
 }
 
 static inline void tbc_a64_sbfm(TbcA64Buf *jb, int is64, int rd, int rn, int immr, int imms)
@@ -373,8 +391,8 @@ static inline void tbc_a64_sbfm(TbcA64Buf *jb, int is64, int rd, int rn, int imm
     uint32_t sf = is64 ? (1u << 31) : 0u;
     uint32_t n = is64 ? (1u << 22) : 0u;
     tbc_a64_u32(jb, sf | 0x13000000u | n | (((uint32_t)immr & 63u) << 16) |
-                    (((uint32_t)imms & 63u) << 10) | (((uint32_t)rn & 31u) << 5) |
-                    ((uint32_t)rd & 31u));
+                        (((uint32_t)imms & 63u) << 10) | (((uint32_t)rn & 31u) << 5) |
+                        ((uint32_t)rd & 31u));
 }
 
 static inline void tbc_a64_cset(TbcA64Buf *jb, int is64, int rd, uint8_t cc)
@@ -384,49 +402,68 @@ static inline void tbc_a64_cset(TbcA64Buf *jb, int is64, int rd, uint8_t cc)
     tbc_a64_u32(jb, sf | 0x1A9F07E0u | (icc << 12) | ((uint32_t)rd & 31u));
 }
 
-static inline void tbc_a64_mem_op(TbcA64Buf *jb, int size_log2, int opc, int rt, int rn, int64_t off)
+static inline void tbc_a64_mem_op(TbcA64Buf *jb, int size_log2, int opc, int rt, int rn,
+                                  int64_t off)
 {
     uint32_t sz = ((uint32_t)size_log2 & 3u) << 30;
     uint32_t op = ((uint32_t)opc & 3u) << 22;
     uint32_t scale = 1u << size_log2;
-    if (off >= 0 && ((uint64_t)off & (scale - 1u)) == 0u && ((uint64_t)off >> size_log2) <= 0xFFFu) {
+    if (off >= 0 && ((uint64_t)off & (scale - 1u)) == 0u &&
+        ((uint64_t)off >> size_log2) <= 0xFFFu) {
         uint32_t uimm12 = (uint32_t)((uint64_t)off >> size_log2);
-        tbc_a64_u32(jb, sz | 0x39000000u | op | (uimm12 << 10) |
-                        (((uint32_t)rn & 31u) << 5) | ((uint32_t)rt & 31u));
+        tbc_a64_u32(jb, sz | 0x39000000u | op | (uimm12 << 10) | (((uint32_t)rn & 31u) << 5) |
+                            ((uint32_t)rt & 31u));
     } else if (off >= -256 && off <= 255) {
         uint32_t simm9 = (uint32_t)off & 0x1FFu;
-        tbc_a64_u32(jb, sz | 0x38000000u | op | (simm9 << 12) |
-                        (((uint32_t)rn & 31u) << 5) | ((uint32_t)rt & 31u));
+        tbc_a64_u32(jb, sz | 0x38000000u | op | (simm9 << 12) | (((uint32_t)rn & 31u) << 5) |
+                            ((uint32_t)rt & 31u));
     } else {
         tbc_a64_addsub_ri(jb, 1, 0, 0, TBC_A64_IP1, rn, off);
         tbc_a64_u32(jb, sz | 0x39000000u | op | (TBC_A64_IP1 << 5) | ((uint32_t)rt & 31u));
     }
 }
 
-static inline void tbc_a64_ldr64(TbcA64Buf *jb, int rt, int rn, int64_t off) { tbc_a64_mem_op(jb, 3, 1, rt, rn, off); }
-static inline void tbc_a64_str64(TbcA64Buf *jb, int rt, int rn, int64_t off) { tbc_a64_mem_op(jb, 3, 0, rt, rn, off); }
-static inline void tbc_a64_ldr32(TbcA64Buf *jb, int rt, int rn, int64_t off) { tbc_a64_mem_op(jb, 2, 1, rt, rn, off); }
-static inline void tbc_a64_str32(TbcA64Buf *jb, int rt, int rn, int64_t off) { tbc_a64_mem_op(jb, 2, 0, rt, rn, off); }
-static inline void tbc_a64_ldrb(TbcA64Buf *jb, int rt, int rn, int64_t off)  { tbc_a64_mem_op(jb, 0, 1, rt, rn, off); }
+static inline void tbc_a64_ldr64(TbcA64Buf *jb, int rt, int rn, int64_t off)
+{
+    tbc_a64_mem_op(jb, 3, 1, rt, rn, off);
+}
+static inline void tbc_a64_str64(TbcA64Buf *jb, int rt, int rn, int64_t off)
+{
+    tbc_a64_mem_op(jb, 3, 0, rt, rn, off);
+}
+static inline void tbc_a64_ldr32(TbcA64Buf *jb, int rt, int rn, int64_t off)
+{
+    tbc_a64_mem_op(jb, 2, 1, rt, rn, off);
+}
+static inline void tbc_a64_str32(TbcA64Buf *jb, int rt, int rn, int64_t off)
+{
+    tbc_a64_mem_op(jb, 2, 0, rt, rn, off);
+}
+static inline void tbc_a64_ldrb(TbcA64Buf *jb, int rt, int rn, int64_t off)
+{
+    tbc_a64_mem_op(jb, 0, 1, rt, rn, off);
+}
 
-static inline void tbc_a64_pair64(TbcA64Buf *jb, int is_load, int mode, int rt1, int rt2,
-                                  int rn, int32_t off)
+static inline void tbc_a64_pair64(TbcA64Buf *jb, int is_load, int mode, int rt1, int rt2, int rn,
+                                  int32_t off)
 {
     uint32_t l = is_load ? (1u << 22) : 0u;
     uint32_t m = ((uint32_t)mode & 3u) << 23;
     uint32_t imm7 = ((uint32_t)(off >> 3)) & 0x7Fu;
     tbc_a64_u32(jb, 0xA8000000u | m | l | (imm7 << 15) | (((uint32_t)rt2 & 31u) << 10) |
-                    (((uint32_t)rn & 31u) << 5) | ((uint32_t)rt1 & 31u));
+                        (((uint32_t)rn & 31u) << 5) | ((uint32_t)rt1 & 31u));
 }
 
 static inline void tbc_a64_fldr64(TbcA64Buf *jb, int dd, int rn, int64_t off)
 {
     if (off >= 0 && (off & 7) == 0 && (off >> 3) <= 0xFFF) {
         uint32_t uimm12 = (uint32_t)(off >> 3);
-        tbc_a64_u32(jb, 0xFD400000u | (uimm12 << 10) | (((uint32_t)rn & 31u) << 5) | ((uint32_t)dd & 31u));
+        tbc_a64_u32(jb, 0xFD400000u | (uimm12 << 10) | (((uint32_t)rn & 31u) << 5) |
+                            ((uint32_t)dd & 31u));
     } else if (off >= -256 && off <= 255) {
         uint32_t simm9 = (uint32_t)off & 0x1FFu;
-        tbc_a64_u32(jb, 0xFC400000u | (simm9 << 12) | (((uint32_t)rn & 31u) << 5) | ((uint32_t)dd & 31u));
+        tbc_a64_u32(jb, 0xFC400000u | (simm9 << 12) | (((uint32_t)rn & 31u) << 5) |
+                            ((uint32_t)dd & 31u));
     } else {
         tbc_a64_addsub_ri(jb, 1, 0, 0, TBC_A64_IP1, rn, off);
         tbc_a64_u32(jb, 0xFD400000u | (TBC_A64_IP1 << 5) | ((uint32_t)dd & 31u));
@@ -437,10 +474,12 @@ static inline void tbc_a64_fstr64(TbcA64Buf *jb, int dd, int rn, int64_t off)
 {
     if (off >= 0 && (off & 7) == 0 && (off >> 3) <= 0xFFF) {
         uint32_t uimm12 = (uint32_t)(off >> 3);
-        tbc_a64_u32(jb, 0xFD000000u | (uimm12 << 10) | (((uint32_t)rn & 31u) << 5) | ((uint32_t)dd & 31u));
+        tbc_a64_u32(jb, 0xFD000000u | (uimm12 << 10) | (((uint32_t)rn & 31u) << 5) |
+                            ((uint32_t)dd & 31u));
     } else if (off >= -256 && off <= 255) {
         uint32_t simm9 = (uint32_t)off & 0x1FFu;
-        tbc_a64_u32(jb, 0xFC000000u | (simm9 << 12) | (((uint32_t)rn & 31u) << 5) | ((uint32_t)dd & 31u));
+        tbc_a64_u32(jb, 0xFC000000u | (simm9 << 12) | (((uint32_t)rn & 31u) << 5) |
+                            ((uint32_t)dd & 31u));
     } else {
         tbc_a64_addsub_ri(jb, 1, 0, 0, TBC_A64_IP1, rn, off);
         tbc_a64_u32(jb, 0xFD000000u | (TBC_A64_IP1 << 5) | ((uint32_t)dd & 31u));
@@ -601,8 +640,12 @@ static bool tbc_compile_worker_native(TbcImage *img, TbcWorker *w)
     uint8_t *is_const_i32 = (uint8_t *)calloc((size_t)w->n_i32 + 1u, 1u);
     int32_t *const_i32_val = (int32_t *)calloc((size_t)w->n_i32 + 1u, sizeof(int32_t));
     if (!pc_offs || !jmp_tgt || !ri_defs || !entry_const_ok || !is_const_i32 || !const_i32_val) {
-        free(pc_offs); free(jmp_tgt); free(ri_defs);
-        free(entry_const_ok); free(is_const_i32); free(const_i32_val);
+        free(pc_offs);
+        free(jmp_tgt);
+        free(ri_defs);
+        free(entry_const_ok);
+        free(is_const_i32);
+        free(const_i32_val);
         return false;
     }
 
@@ -613,21 +656,23 @@ static bool tbc_compile_worker_native(TbcImage *img, TbcWorker *w)
             ri_defs[w->params[pi].dst_reg]++;
         }
     }
-    for (uint32_t q = 0; q < w->code_len; ) {
+    for (uint32_t q = 0; q < w->code_len;) {
         uint64_t qi = w->code[q];
         uint8_t qop = TBC_INST_OP(qi);
         uint16_t qd = TBC_INST_DST(qi), qa = TBC_INST_A(qi), qb = TBC_INST_B(qi);
         if (qop == TBC_OP_JUMP && qd <= w->code_len)
             jmp_tgt[qd] = 1u;
         else if (qop == TBC_OP_BRANCH) {
-            if (qa <= w->code_len) jmp_tgt[qa] = 1u;
-            if (qb <= w->code_len) jmp_tgt[qb] = 1u;
+            if (qa <= w->code_len)
+                jmp_tgt[qa] = 1u;
+            if (qb <= w->code_len)
+                jmp_tgt[qb] = 1u;
         } else if (tbc_a64_op_may_write_ri(qop) && qd < w->n_i32 && ri_defs[qd] < 65535u) {
             ri_defs[qd]++;
         }
         q += 1u + tbc_inst_ext_words(qi);
     }
-    for (uint32_t q = 0; q < w->code_len; ) {
+    for (uint32_t q = 0; q < w->code_len;) {
         if (jmp_tgt[q])
             break;
         uint64_t qi = w->code[q];
@@ -662,7 +707,7 @@ static bool tbc_compile_worker_native(TbcImage *img, TbcWorker *w)
 
     tbc_a64_reload_pinned(&jb);
 
-    for (uint32_t pc = 0; pc < w->code_len; ) {
+    for (uint32_t pc = 0; pc < w->code_len;) {
         pc_offs[pc] = jb.len;
         uint64_t inst = w->code[pc];
         uint8_t op = TBC_INST_OP(inst);
@@ -719,7 +764,8 @@ static bool tbc_compile_worker_native(TbcImage *img, TbcWorker *w)
         case TBC_OP_RETURN:
             if (w->n_sroa == 0u && b == 0u) {
                 if (dst == 0u && sub != TBC_TY_VOID) {
-                    tbc_a64_ldr64(&jb, TBC_A64_X2, TBC_A64_EF, (int64_t)offsetof(TbcExecFrame, out_ret));
+                    tbc_a64_ldr64(&jb, TBC_A64_X2, TBC_A64_EF,
+                                  (int64_t)offsetof(TbcExecFrame, out_ret));
                     tbc_a64_cbz_patch(&jb, 1, TBC_A64_X2, 0, 3u, 0u); /* cbz x2, ret_ok */
                     if (sub == TBC_TY_I32 || sub == TBC_TY_BOOL || sub == TBC_TY_CMP_FN) {
                         int rw = tbc_a64_ri_reg_or_load(&jb, a, TBC_A64_X0);
@@ -731,11 +777,13 @@ static bool tbc_compile_worker_native(TbcImage *img, TbcWorker *w)
                         tbc_a64_ldr64(&jb, TBC_A64_X0, TBC_A64_RS, (int64_t)a * 8);
                         tbc_a64_str64(&jb, TBC_A64_X0, TBC_A64_X2, 0);
                     } else if (sub == TBC_TY_STR) {
-                        tbc_a64_ldr64(&jb, TBC_A64_X3, TBC_A64_EF, (int64_t)offsetof(TbcExecFrame, rst));
+                        tbc_a64_ldr64(&jb, TBC_A64_X3, TBC_A64_EF,
+                                      (int64_t)offsetof(TbcExecFrame, rst));
                         tbc_a64_ldr64(&jb, TBC_A64_X0, TBC_A64_X3, (int64_t)a * 8);
                         tbc_a64_str64(&jb, TBC_A64_X0, TBC_A64_X2, 0);
                     } else {
-                        tbc_a64_ldr64(&jb, TBC_A64_X3, TBC_A64_EF, (int64_t)offsetof(TbcExecFrame, rv));
+                        tbc_a64_ldr64(&jb, TBC_A64_X3, TBC_A64_EF,
+                                      (int64_t)offsetof(TbcExecFrame, rv));
                         int64_t voff = (int64_t)a * (int64_t)sizeof(JSValue);
                         tbc_a64_ldr64(&jb, TBC_A64_X0, TBC_A64_X3, voff);
                         tbc_a64_ldr64(&jb, TBC_A64_X1, TBC_A64_X3, voff + 8);
@@ -768,7 +816,8 @@ static bool tbc_compile_worker_native(TbcImage *img, TbcWorker *w)
             } else {
                 int rw = tbc_a64_ri_reg_or_load(&jb, a, TBC_A64_X0);
                 int dd = (dst < TBC_A64_PIN_F64) ? (int)(16u + dst) : 0;
-                tbc_a64_u32(&jb, 0x1E620000u | (((uint32_t)rw & 31u) << 5) | (uint32_t)dd); /* scvtf dd, rw */
+                tbc_a64_u32(&jb, 0x1E620000u | (((uint32_t)rw & 31u) << 5) |
+                                     (uint32_t)dd); /* scvtf dd, rw */
                 if (dst >= TBC_A64_PIN_F64)
                     tbc_a64_fstr64(&jb, 0, TBC_A64_RF, (int64_t)dst * 8);
             }
@@ -780,7 +829,8 @@ static bool tbc_compile_worker_native(TbcImage *img, TbcWorker *w)
                     tbc_a64_ldr64(&jb, TBC_A64_X0, TBC_A64_RS, (int64_t)a * 8);
                     tbc_a64_str64(&jb, TBC_A64_X0, TBC_A64_RS, (int64_t)dst * 8);
                 } else if (sub == 1u) {
-                    tbc_a64_ldr64(&jb, TBC_A64_X3, TBC_A64_EF, (int64_t)offsetof(TbcExecFrame, rst));
+                    tbc_a64_ldr64(&jb, TBC_A64_X3, TBC_A64_EF,
+                                  (int64_t)offsetof(TbcExecFrame, rst));
                     tbc_a64_ldr64(&jb, TBC_A64_X0, TBC_A64_X3, (int64_t)a * 8);
                     tbc_a64_str64(&jb, TBC_A64_X0, TBC_A64_X3, (int64_t)dst * 8);
                 } else {
@@ -828,7 +878,8 @@ static bool tbc_compile_worker_native(TbcImage *img, TbcWorker *w)
                 int64_t goff = (sub == 4u) ? (int64_t)offsetof(TbcRtRegistry, global_obj)
                                            : (int64_t)offsetof(TbcRtRegistry, global_var_obj);
                 tbc_a64_ldr64(&jb, TBC_A64_X0, TBC_A64_EF, (int64_t)offsetof(TbcExecFrame, ts));
-                tbc_a64_ldr64(&jb, TBC_A64_X0, TBC_A64_X0, (int64_t)offsetof(TlrThreadState, cur_rt));
+                tbc_a64_ldr64(&jb, TBC_A64_X0, TBC_A64_X0,
+                              (int64_t)offsetof(TlrThreadState, cur_rt));
                 tbc_a64_ldr64(&jb, TBC_A64_X1, TBC_A64_X0, goff);
                 tbc_a64_ldr64(&jb, TBC_A64_X2, TBC_A64_X0, goff + 8);
                 tbc_a64_ldr64(&jb, TBC_A64_X3, TBC_A64_EF, (int64_t)offsetof(TbcExecFrame, rv));
@@ -839,7 +890,8 @@ static bool tbc_compile_worker_native(TbcImage *img, TbcWorker *w)
                 tbc_a64_ldr64(&jb, TBC_A64_X3, TBC_A64_EF, (int64_t)offsetof(TbcExecFrame, rv));
                 int64_t doff = (int64_t)dst * (int64_t)sizeof(JSValue);
                 tbc_a64_str64(&jb, TBC_A64_XZR, TBC_A64_X3, doff);
-                tbc_a64_movz(&jb, 1, TBC_A64_X0, (sub == 0u) ? (uint16_t)JS_TAG_NULL : (uint16_t)JS_TAG_UNDEFINED, 0);
+                tbc_a64_movz(&jb, 1, TBC_A64_X0,
+                             (sub == 0u) ? (uint16_t)JS_TAG_NULL : (uint16_t)JS_TAG_UNDEFINED, 0);
                 tbc_a64_str64(&jb, TBC_A64_X0, TBC_A64_X3, doff + 8);
             }
             break;
@@ -891,7 +943,8 @@ static bool tbc_compile_worker_native(TbcImage *img, TbcWorker *w)
                     tbc_a64_str32(&jb, TBC_A64_X0, TBC_A64_RI, (int64_t)dst * 4);
             } else if (sub == 4u) {
                 tbc_a64_ldr64(&jb, TBC_A64_X3, TBC_A64_EF, (int64_t)offsetof(TbcExecFrame, rv));
-                tbc_a64_ldr32(&jb, TBC_A64_X1, TBC_A64_X3, (int64_t)a * (int64_t)sizeof(JSValue) + 8);
+                tbc_a64_ldr32(&jb, TBC_A64_X1, TBC_A64_X3,
+                              (int64_t)a * (int64_t)sizeof(JSValue) + 8);
                 int dw = (dst < TBC_A64_PIN_I32) ? (int)(TBC_A64_X9 + dst) : TBC_A64_X0;
                 tbc_a64_cmp_ri(&jb, 0, TBC_A64_X1, JS_TAG_OBJECT);
                 tbc_a64_cset(&jb, 0, dw, TBC_A64_CC_EQ);
@@ -918,10 +971,11 @@ static bool tbc_compile_worker_native(TbcImage *img, TbcWorker *w)
                 tbc_a64_patch_here(&jb, m_done);
             } else {
                 /* Exact non-negative int32 array index guard */
-                tbc_a64_u32(&jb, 0x1E780000u | (((uint32_t)rd & 31u) << 5) | TBC_A64_X0); /* fcvtzs w0, d(rd) */
+                tbc_a64_u32(&jb, 0x1E780000u | (((uint32_t)rd & 31u) << 5) |
+                                     TBC_A64_X0); /* fcvtzs w0, d(rd) */
                 tbc_a64_cmp_ri(&jb, 0, TBC_A64_X0, 0);
                 tbc_a64_bcond_patch(&jb, TBC_A64_CC_LT, 1u, 0u);
-                tbc_a64_u32(&jb, 0x1E620001u | (TBC_A64_X0 << 5)); /* scvtf d1, w0 */
+                tbc_a64_u32(&jb, 0x1E620001u | (TBC_A64_X0 << 5));           /* scvtf d1, w0 */
                 tbc_a64_u32(&jb, 0x1E612000u | (((uint32_t)rd & 31u) << 5)); /* fcmp d(rd), d1 */
                 tbc_a64_bcond_patch(&jb, TBC_A64_CC_NE, 1u, 0u);
                 tbc_a64_bcond_patch(&jb, TBC_A64_CC_VS, 1u, 0u);
@@ -942,7 +996,8 @@ static bool tbc_compile_worker_native(TbcImage *img, TbcWorker *w)
                 tbc_a64_addsub_sreg(&jb, 0, 1, 0, dw, TBC_A64_XZR, rw, 0, 0); /* neg dw, rw */
             } else {
                 tbc_a64_cbz_patch(&jb, 0, rw, 0, 1u, 0u); /* cbz rw, deopt (-0 guard) */
-                tbc_a64_addsub_sreg(&jb, 0, 1, 1, TBC_A64_X0, TBC_A64_XZR, rw, 0, 0); /* negs w0, rw */
+                tbc_a64_addsub_sreg(&jb, 0, 1, 1, TBC_A64_X0, TBC_A64_XZR, rw, 0,
+                                    0);                          /* negs w0, rw */
                 tbc_a64_bcond_patch(&jb, TBC_A64_CC_VS, 1u, 0u); /* INT32_MIN overflow -> deopt */
                 if (dw != TBC_A64_X0)
                     tbc_a64_mov_rr(&jb, 0, dw, TBC_A64_X0);
@@ -955,7 +1010,8 @@ static bool tbc_compile_worker_native(TbcImage *img, TbcWorker *w)
         case TBC_OP_UNARY_F64: {
             int rd = tbc_a64_rf_reg_or_load(&jb, a, 0);
             int dd = (dst < TBC_A64_PIN_F64) ? (int)(16u + dst) : 0;
-            tbc_a64_u32(&jb, 0x1E614000u | (((uint32_t)rd & 31u) << 5) | (uint32_t)dd); /* fneg dd, rd */
+            tbc_a64_u32(&jb,
+                        0x1E614000u | (((uint32_t)rd & 31u) << 5) | (uint32_t)dd); /* fneg dd, rd */
             if (dst >= TBC_A64_PIN_F64)
                 tbc_a64_fstr64(&jb, 0, TBC_A64_RF, (int64_t)dst * 8);
             break;
@@ -979,7 +1035,8 @@ static bool tbc_compile_worker_native(TbcImage *img, TbcWorker *w)
             else if (sub == 1u)
                 tbc_a64_addsub_sreg(&jb, 0, 1, 0, dw, ra, rb, 0, 0);
             else
-                tbc_a64_u32(&jb, 0x1B007C00u | (((uint32_t)rb & 31u) << 16) | (((uint32_t)ra & 31u) << 5) | (uint32_t)dw);
+                tbc_a64_u32(&jb, 0x1B007C00u | (((uint32_t)rb & 31u) << 16) |
+                                     (((uint32_t)ra & 31u) << 5) | (uint32_t)dw);
             if (dst >= TBC_A64_PIN_I32)
                 tbc_a64_str32(&jb, TBC_A64_X0, TBC_A64_RI, (int64_t)dst * 4);
             break;
@@ -1007,13 +1064,14 @@ static bool tbc_compile_worker_native(TbcImage *img, TbcWorker *w)
                 tbc_a64_store_ri(&jb, TBC_A64_X0, dst);
             } else if (sub == 2u) {
                 /* smull x0, ra, rb; cmp x0, w0, sxtw -> NE means 32-bit signed overflow */
-                tbc_a64_u32(&jb, 0x9B207C00u | (((uint32_t)rb & 31u) << 16) | (((uint32_t)ra & 31u) << 5) | TBC_A64_X0);
+                tbc_a64_u32(&jb, 0x9B207C00u | (((uint32_t)rb & 31u) << 16) |
+                                     (((uint32_t)ra & 31u) << 5) | TBC_A64_X0);
                 tbc_a64_u32(&jb, 0xEB20C01Fu | (TBC_A64_X0 << 16) | (TBC_A64_X0 << 5));
                 tbc_a64_bcond_patch(&jb, TBC_A64_CC_NE, 1u, 0u);
                 uint32_t m_nz = tbc_a64_cbz_begin(&jb, 0, TBC_A64_X0, 1); /* cbnz w0, .ok */
-                tbc_a64_logic_sreg(&jb, 0, 1, 0, TBC_A64_X3, ra, rb);    /* orr w3, ra, rb */
+                tbc_a64_logic_sreg(&jb, 0, 1, 0, TBC_A64_X3, ra, rb);     /* orr w3, ra, rb */
                 tbc_a64_cmp_ri(&jb, 0, TBC_A64_X3, 0);
-                tbc_a64_bcond_patch(&jb, TBC_A64_CC_LT, 1u, 0u);          /* -0 guard */
+                tbc_a64_bcond_patch(&jb, TBC_A64_CC_LT, 1u, 0u); /* -0 guard */
                 tbc_a64_patch_here(&jb, m_nz);
                 tbc_a64_store_ri(&jb, TBC_A64_X0, dst);
             } else {
@@ -1021,8 +1079,10 @@ static bool tbc_compile_worker_native(TbcImage *img, TbcWorker *w)
                 tbc_a64_bcond_patch(&jb, TBC_A64_CC_LE, 1u, 0u);
                 tbc_a64_cbz_patch(&jb, 0, rb, 0, 1u, 0u);
                 /* sdiv w3, ra, rb; msub w0, w3, rb, ra */
-                tbc_a64_u32(&jb, 0x1AC00C00u | (((uint32_t)rb & 31u) << 16) | (((uint32_t)ra & 31u) << 5) | TBC_A64_X3);
-                tbc_a64_u32(&jb, 0x1B008000u | (((uint32_t)rb & 31u) << 16) | (((uint32_t)ra & 31u) << 10) | (TBC_A64_X3 << 5) | TBC_A64_X0);
+                tbc_a64_u32(&jb, 0x1AC00C00u | (((uint32_t)rb & 31u) << 16) |
+                                     (((uint32_t)ra & 31u) << 5) | TBC_A64_X3);
+                tbc_a64_u32(&jb, 0x1B008000u | (((uint32_t)rb & 31u) << 16) |
+                                     (((uint32_t)ra & 31u) << 10) | (TBC_A64_X3 << 5) | TBC_A64_X0);
                 tbc_a64_store_ri(&jb, TBC_A64_X0, dst);
             }
             break;
@@ -1054,7 +1114,8 @@ static bool tbc_compile_worker_native(TbcImage *img, TbcWorker *w)
                         tbc_a64_str32(&jb, TBC_A64_X0, TBC_A64_RI, (int64_t)dst * 4);
                 } else {
                     int dd = (dst < TBC_A64_PIN_F64) ? (int)(16u + dst) : 0;
-                    tbc_a64_u32(&jb, 0x1E630000u | (((uint32_t)dw & 31u) << 5) | (uint32_t)dd); /* ucvtf dd, dw */
+                    tbc_a64_u32(&jb, 0x1E630000u | (((uint32_t)dw & 31u) << 5) |
+                                         (uint32_t)dd); /* ucvtf dd, dw */
                     if (dst >= TBC_A64_PIN_F64)
                         tbc_a64_fstr64(&jb, 0, TBC_A64_RF, (int64_t)dst * 8);
                 }
@@ -1074,9 +1135,12 @@ static bool tbc_compile_worker_native(TbcImage *img, TbcWorker *w)
                 int da = tbc_a64_rf_reg_or_load(&jb, a, 0);
                 int db = tbc_a64_rf_reg_or_load(&jb, b, 1);
                 int dd = (dst < TBC_A64_PIN_F64) ? (int)(16u + dst) : 0;
-                uint32_t fop = (sub == 0u) ? 0x1E602800u : (sub == 1u) ? 0x1E603800u
-                             : (sub == 2u) ? 0x1E600800u : 0x1E601800u;
-                tbc_a64_u32(&jb, fop | (((uint32_t)db & 31u) << 16) | (((uint32_t)da & 31u) << 5) | (uint32_t)dd);
+                uint32_t fop = (sub == 0u)   ? 0x1E602800u
+                               : (sub == 1u) ? 0x1E603800u
+                               : (sub == 2u) ? 0x1E600800u
+                                             : 0x1E601800u;
+                tbc_a64_u32(&jb, fop | (((uint32_t)db & 31u) << 16) | (((uint32_t)da & 31u) << 5) |
+                                     (uint32_t)dd);
                 if (dst >= TBC_A64_PIN_F64)
                     tbc_a64_fstr64(&jb, 0, TBC_A64_RF, (int64_t)dst * 8);
             } else {
@@ -1088,18 +1152,19 @@ static bool tbc_compile_worker_native(TbcImage *img, TbcWorker *w)
             if (sub == TBC_MATH_CLZ32) {
                 int ra = tbc_a64_ri_reg_or_load(&jb, a, TBC_A64_X0);
                 int dw = (dst < TBC_A64_PIN_I32) ? (int)(TBC_A64_X9 + dst) : TBC_A64_X0;
-                tbc_a64_u32(&jb, 0x5AC01000u | (((uint32_t)ra & 31u) << 5) | (uint32_t)dw); /* clz dw, ra */
+                tbc_a64_u32(&jb, 0x5AC01000u | (((uint32_t)ra & 31u) << 5) |
+                                     (uint32_t)dw); /* clz dw, ra */
                 if (dst >= TBC_A64_PIN_I32)
                     tbc_a64_str32(&jb, TBC_A64_X0, TBC_A64_RI, (int64_t)dst * 4);
-            } else if (sub == TBC_MATH_ABS || sub == TBC_MATH_SQRT ||
-                       sub == TBC_MATH_FLOOR || sub == TBC_MATH_CEIL || sub == TBC_MATH_TRUNC) {
+            } else if (sub == TBC_MATH_ABS || sub == TBC_MATH_SQRT || sub == TBC_MATH_FLOOR ||
+                       sub == TBC_MATH_CEIL || sub == TBC_MATH_TRUNC) {
                 int da = tbc_a64_rf_reg_or_load(&jb, a, 0);
                 int dd = (dst < TBC_A64_PIN_F64) ? (int)(16u + dst) : 0;
-                uint32_t mop = (sub == TBC_MATH_ABS)   ? 0x1E60C000u
-                             : (sub == TBC_MATH_SQRT)  ? 0x1E61C000u
-                             : (sub == TBC_MATH_FLOOR) ? 0x1E654000u
-                             : (sub == TBC_MATH_CEIL)  ? 0x1E64C000u
-                                                       : 0x1E65C000u;
+                uint32_t mop = (sub == TBC_MATH_ABS)     ? 0x1E60C000u
+                               : (sub == TBC_MATH_SQRT)  ? 0x1E61C000u
+                               : (sub == TBC_MATH_FLOOR) ? 0x1E654000u
+                               : (sub == TBC_MATH_CEIL)  ? 0x1E64C000u
+                                                         : 0x1E65C000u;
                 tbc_a64_u32(&jb, mop | (((uint32_t)da & 31u) << 5) | (uint32_t)dd);
                 if (dst >= TBC_A64_PIN_F64)
                     tbc_a64_fstr64(&jb, 0, TBC_A64_RF, (int64_t)dst * 8);
@@ -1107,14 +1172,15 @@ static bool tbc_compile_worker_native(TbcImage *img, TbcWorker *w)
                 int da = tbc_a64_rf_reg_or_load(&jb, a, 0);
                 int dd = (dst < TBC_A64_PIN_F64) ? (int)(16u + dst) : 0;
                 tbc_a64_u32(&jb, 0x1E624000u | (((uint32_t)da & 31u) << 5)); /* fcvt s0, da */
-                tbc_a64_u32(&jb, 0x1E22C000u | (uint32_t)dd);               /* fcvt dd, s0 */
+                tbc_a64_u32(&jb, 0x1E22C000u | (uint32_t)dd);                /* fcvt dd, s0 */
                 if (dst >= TBC_A64_PIN_F64)
                     tbc_a64_fstr64(&jb, 0, TBC_A64_RF, (int64_t)dst * 8);
             } else if (sub == TBC_MATH_MIN || sub == TBC_MATH_MAX) {
                 int da = tbc_a64_rf_reg_or_load(&jb, a, 0);
                 int db = tbc_a64_rf_reg_or_load(&jb, b, 1);
-                tbc_a64_u32(&jb, 0x1E602000u | (((uint32_t)db & 31u) << 16) | (((uint32_t)da & 31u) << 5)); /* fcmp da, db */
-                tbc_a64_bcond_patch(&jb, TBC_A64_CC_VS, 1u, 0u); /* NaN -> deopt */
+                tbc_a64_u32(&jb, 0x1E602000u | (((uint32_t)db & 31u) << 16) |
+                                     (((uint32_t)da & 31u) << 5)); /* fcmp da, db */
+                tbc_a64_bcond_patch(&jb, TBC_A64_CC_VS, 1u, 0u);   /* NaN -> deopt */
                 uint32_t m_neq = tbc_a64_bcond_begin(&jb, TBC_A64_CC_NE);
                 tbc_a64_u32(&jb, 0x1E602008u | (((uint32_t)da & 31u) << 5)); /* fcmp da, #0.0 */
                 tbc_a64_bcond_patch(&jb, TBC_A64_CC_EQ, 1u, 0u);             /* -0/+0 -> deopt */
@@ -1122,8 +1188,8 @@ static bool tbc_compile_worker_native(TbcImage *img, TbcWorker *w)
                 /* fcsel dd, da, db, MI(min) / GT(max): 0x1E600C00 | (dm<<16) | (cc<<12) | (dn<<5) | dd */
                 uint8_t cc = (sub == TBC_MATH_MIN) ? TBC_A64_CC_MI : TBC_A64_CC_GT;
                 int dd = (dst < TBC_A64_PIN_F64) ? (int)(16u + dst) : 0;
-                tbc_a64_u32(&jb, 0x1E600C00u | (((uint32_t)db & 31u) << 16) |
-                                 ((uint32_t)cc << 12) | (((uint32_t)da & 31u) << 5) | (uint32_t)dd);
+                tbc_a64_u32(&jb, 0x1E600C00u | (((uint32_t)db & 31u) << 16) | ((uint32_t)cc << 12) |
+                                     (((uint32_t)da & 31u) << 5) | (uint32_t)dd);
                 if (dst >= TBC_A64_PIN_F64)
                     tbc_a64_fstr64(&jb, 0, TBC_A64_RF, (int64_t)dst * 8);
             } else {
@@ -1132,17 +1198,13 @@ static bool tbc_compile_worker_native(TbcImage *img, TbcWorker *w)
             break;
 
         case TBC_OP_CMP_I32: {
-            static const uint8_t kCcI32[6] = {
-                TBC_A64_CC_EQ, TBC_A64_CC_NE, TBC_A64_CC_LT,
-                TBC_A64_CC_LE, TBC_A64_CC_GT, TBC_A64_CC_GE
-            };
-            static const uint8_t kInvCcI32[6] = {
-                TBC_A64_CC_NE, TBC_A64_CC_EQ, TBC_A64_CC_GE,
-                TBC_A64_CC_GT, TBC_A64_CC_LE, TBC_A64_CC_LT
-            };
+            static const uint8_t kCcI32[6] = {TBC_A64_CC_EQ, TBC_A64_CC_NE, TBC_A64_CC_LT,
+                                              TBC_A64_CC_LE, TBC_A64_CC_GT, TBC_A64_CC_GE};
+            static const uint8_t kInvCcI32[6] = {TBC_A64_CC_NE, TBC_A64_CC_EQ, TBC_A64_CC_GE,
+                                                 TBC_A64_CC_GT, TBC_A64_CC_LE, TBC_A64_CC_LT};
             int ra = tbc_a64_ri_reg_or_load(&jb, a, TBC_A64_X0);
-            if (b < w->n_i32 && is_const_i32[b] &&
-                const_i32_val[b] >= -4095 && const_i32_val[b] <= 4095) {
+            if (b < w->n_i32 && is_const_i32[b] && const_i32_val[b] >= -4095 &&
+                const_i32_val[b] <= 4095) {
                 tbc_a64_cmp_ri(&jb, 0, ra, (int64_t)const_i32_val[b]);
             } else {
                 int rb = tbc_a64_ri_reg_or_load(&jb, b, TBC_A64_X1);
@@ -1176,13 +1238,12 @@ static bool tbc_compile_worker_native(TbcImage *img, TbcWorker *w)
 
         case TBC_OP_CMP_F64: {
             /* IEEE-754 NaN-accurate condition codes after FCMP da, db */
-            static const uint8_t kCcF64[6] = {
-                TBC_A64_CC_EQ, TBC_A64_CC_NE, TBC_A64_CC_MI,
-                TBC_A64_CC_LS, TBC_A64_CC_GT, TBC_A64_CC_GE
-            };
+            static const uint8_t kCcF64[6] = {TBC_A64_CC_EQ, TBC_A64_CC_NE, TBC_A64_CC_MI,
+                                              TBC_A64_CC_LS, TBC_A64_CC_GT, TBC_A64_CC_GE};
             int da = tbc_a64_rf_reg_or_load(&jb, a, 0);
             int db = tbc_a64_rf_reg_or_load(&jb, b, 1);
-            tbc_a64_u32(&jb, 0x1E602000u | (((uint32_t)db & 31u) << 16) | (((uint32_t)da & 31u) << 5));
+            tbc_a64_u32(&jb,
+                        0x1E602000u | (((uint32_t)db & 31u) << 16) | (((uint32_t)da & 31u) << 5));
             int dw = (dst < TBC_A64_PIN_I32) ? (int)(TBC_A64_X9 + dst) : TBC_A64_X0;
             tbc_a64_cset(&jb, 0, dw, kCcF64[(sub <= 5u) ? sub : 0u]);
             if (dst >= TBC_A64_PIN_I32)
@@ -1217,11 +1278,16 @@ static bool tbc_compile_worker_native(TbcImage *img, TbcWorker *w)
                 tbc_a64_cset(&jb, 0, dw, (sub == 8u) ? TBC_A64_CC_EQ : TBC_A64_CC_NE);
                 if (dst >= TBC_A64_PIN_I32)
                     tbc_a64_str32(&jb, TBC_A64_X0, TBC_A64_RI, (int64_t)dst * 4);
-            } else if (sub == 10u || sub == 11u || sub == 16u || sub == 17u || sub == 20u || sub == 21u) {
+            } else if (sub == 10u || sub == 11u || sub == 16u || sub == 17u || sub == 20u ||
+                       sub == 21u) {
                 tbc_a64_ldr64(&jb, TBC_A64_X3, TBC_A64_EF, (int64_t)offsetof(TbcExecFrame, rv));
-                tbc_a64_ldr32(&jb, TBC_A64_X1, TBC_A64_X3, (int64_t)a * (int64_t)sizeof(JSValue) + 8);
-                int ctag = (sub <= 11u) ? JS_TAG_NULL : (sub <= 17u) ? JS_TAG_OBJECT : JS_TAG_UNDEFINED;
-                uint32_t cc = (sub == 10u || sub == 17u || sub == 20u) ? TBC_A64_CC_EQ : TBC_A64_CC_NE;
+                tbc_a64_ldr32(&jb, TBC_A64_X1, TBC_A64_X3,
+                              (int64_t)a * (int64_t)sizeof(JSValue) + 8);
+                int ctag = (sub <= 11u)   ? JS_TAG_NULL
+                           : (sub <= 17u) ? JS_TAG_OBJECT
+                                          : JS_TAG_UNDEFINED;
+                uint32_t cc =
+                    (sub == 10u || sub == 17u || sub == 20u) ? TBC_A64_CC_EQ : TBC_A64_CC_NE;
                 tbc_a64_cmp_ri(&jb, 0, TBC_A64_X1, ctag);
                 int dw = (dst < TBC_A64_PIN_I32) ? (int)(TBC_A64_X9 + dst) : TBC_A64_X0;
                 tbc_a64_cset(&jb, 0, dw, cc);
@@ -1330,11 +1396,13 @@ static bool tbc_compile_worker_native(TbcImage *img, TbcWorker *w)
                     tbc_a64_cmp_ri(&jb, 0, TBC_A64_X4, TLR_SEQ_FASTARRAY_DIRECT);
                     uint32_t m_nf = tbc_a64_bcond_begin(&jb, TBC_A64_CC_NE);
                     tbc_a64_patch_here(&jb, m_fro);
-                    tbc_a64_ldr64(&jb, TBC_A64_X5, TBC_A64_X2, (int64_t)offsetof(TlrSeqDesc, js_vals));
+                    tbc_a64_ldr64(&jb, TBC_A64_X5, TBC_A64_X2,
+                                  (int64_t)offsetof(TlrSeqDesc, js_vals));
                     tbc_a64_ubfm(&jb, 1, TBC_A64_X6, TBC_A64_X1, 60, 31); /* lsl x6, x1(uxtw), #4 */
                     tbc_a64_addsub_sreg(&jb, 1, 0, 0, TBC_A64_X5, TBC_A64_X5, TBC_A64_X6, 0, 0);
                     tbc_a64_ldr32(&jb, TBC_A64_X7, TBC_A64_X5, 8);
-                    uint32_t m_ntag = tbc_a64_cbz_begin(&jb, 0, TBC_A64_X7, 1); /* JS_TAG_INT == 0 */
+                    uint32_t m_ntag =
+                        tbc_a64_cbz_begin(&jb, 0, TBC_A64_X7, 1); /* JS_TAG_INT == 0 */
                     tbc_a64_ldr32(&jb, TBC_A64_X0, TBC_A64_X5, 0);
                     tbc_a64_store_ri(&jb, TBC_A64_X0, dst);
                     tbc_a64_b_patch(&jb, 0u, next_pc);
@@ -1439,7 +1507,8 @@ static bool tbc_compile_worker_native(TbcImage *img, TbcWorker *w)
                     tbc_a64_cmp_ri(&jb, 0, TBC_A64_X4, TLR_SEQ_FASTARRAY_DIRECT);
                     uint32_t m_nf2 = tbc_a64_bcond_begin(&jb, TBC_A64_CC_NE);
                     tbc_a64_patch_here(&jb, m_fro2);
-                    tbc_a64_ldr64(&jb, TBC_A64_X5, TBC_A64_X2, (int64_t)offsetof(TlrSeqDesc, js_vals));
+                    tbc_a64_ldr64(&jb, TBC_A64_X5, TBC_A64_X2,
+                                  (int64_t)offsetof(TlrSeqDesc, js_vals));
                     tbc_a64_ubfm(&jb, 1, TBC_A64_X6, TBC_A64_X1, 60, 31);
                     tbc_a64_addsub_sreg(&jb, 1, 0, 0, TBC_A64_X5, TBC_A64_X5, TBC_A64_X6, 0, 0);
                     tbc_a64_ldr32(&jb, TBC_A64_X7, TBC_A64_X5, 8);
@@ -1567,45 +1636,66 @@ static bool tbc_compile_worker_native(TbcImage *img, TbcWorker *w)
                 if (sizeof(JSValue) == 16u) {
                     tbc_a64_cmp_ri(&jb, 0, TBC_A64_X4, TLR_SEQ_FASTARRAY_DIRECT);
                     uint32_t m_ndir = tbc_a64_bcond_begin(&jb, TBC_A64_CC_NE);
-                    tbc_a64_ldr32(&jb, TBC_A64_X3, TBC_A64_X2, (int64_t)offsetof(TlrSeqDesc, init_len));
+                    tbc_a64_ldr32(&jb, TBC_A64_X3, TBC_A64_X2,
+                                  (int64_t)offsetof(TlrSeqDesc, init_len));
                     tbc_a64_cmp_rr(&jb, 0, TBC_A64_X1, TBC_A64_X3);
                     uint32_t m_doob = tbc_a64_bcond_begin(&jb, TBC_A64_CC_HS);
-                    tbc_a64_ldr64(&jb, TBC_A64_X5, TBC_A64_X2, (int64_t)offsetof(TlrSeqDesc, js_vals));
+                    tbc_a64_ldr64(&jb, TBC_A64_X5, TBC_A64_X2,
+                                  (int64_t)offsetof(TlrSeqDesc, js_vals));
                     tbc_a64_ubfm(&jb, 1, TBC_A64_X6, TBC_A64_X1, 60, 31); /* lsl x6, x1, #4 */
-                    tbc_a64_addsub_sreg(&jb, 1, 0, 0, TBC_A64_X5, TBC_A64_X5, TBC_A64_X6, 0, 0); /* x5 = &js_vals[u] */
+                    tbc_a64_addsub_sreg(&jb, 1, 0, 0, TBC_A64_X5, TBC_A64_X5, TBC_A64_X6, 0,
+                                        0);                        /* x5 = &js_vals[u] */
                     tbc_a64_ldr32(&jb, TBC_A64_X7, TBC_A64_X5, 8); /* oldv.tag */
                     tbc_a64_cmp_ri(&jb, 0, TBC_A64_X7, JS_TAG_FIRST);
-                    uint32_t m_drc = tbc_a64_bcond_begin(&jb, TBC_A64_CC_HS); /* unsigned >= JS_TAG_FIRST => has refcount */
+                    uint32_t m_drc = tbc_a64_bcond_begin(
+                        &jb, TBC_A64_CC_HS); /* unsigned >= JS_TAG_FIRST => has refcount */
                     /* Check saved_bits[u >> 6] & (1ULL << (u & 63)) */
                     tbc_a64_ubfm(&jb, 0, TBC_A64_X6, TBC_A64_X1, 6, 31); /* lsr w6, w1, #6 */
-                    tbc_a64_addsub_ri(&jb, 1, 0, 0, TBC_A64_X3, TBC_A64_X2, (int64_t)offsetof(TlrSeqDesc, saved_bits));
+                    tbc_a64_addsub_ri(&jb, 1, 0, 0, TBC_A64_X3, TBC_A64_X2,
+                                      (int64_t)offsetof(TlrSeqDesc, saved_bits));
                     tbc_a64_u32(&jb, 0xF8667867u); /* ldr x7, [x3, x6, lsl #3] */
                     tbc_a64_movz(&jb, 1, TBC_A64_X4, 1, 0);
-                    tbc_a64_shift_var(&jb, 1, 0, TBC_A64_X4, TBC_A64_X4, TBC_A64_X1); /* lslv x4, x4, x1 */
-                    tbc_a64_logic_sreg(&jb, 1, 3, 0, TBC_A64_XZR, TBC_A64_X7, TBC_A64_X4); /* tst x7, x4 */
+                    tbc_a64_shift_var(&jb, 1, 0, TBC_A64_X4, TBC_A64_X4,
+                                      TBC_A64_X1); /* lslv x4, x4, x1 */
+                    tbc_a64_logic_sreg(&jb, 1, 3, 0, TBC_A64_XZR, TBC_A64_X7,
+                                       TBC_A64_X4); /* tst x7, x4 */
                     uint32_t m_dsaved = tbc_a64_bcond_begin(&jb, TBC_A64_CC_NE);
                     /* Check undo_top < TLR_UNDO_CAP before mutating saved_bits */
                     tbc_a64_ldr64(&jb, TBC_A64_X0, TBC_A64_EF, (int64_t)offsetof(TbcExecFrame, ts));
-                    tbc_a64_ldr64(&jb, TBC_A64_X14, TBC_A64_X0, (int64_t)offsetof(TlrThreadState, undo_top));
+                    tbc_a64_ldr64(&jb, TBC_A64_X14, TBC_A64_X0,
+                                  (int64_t)offsetof(TlrThreadState, undo_top));
                     tbc_a64_mov_ri64(&jb, TBC_A64_X15, TLR_UNDO_CAP);
                     tbc_a64_cmp_rr(&jb, 1, TBC_A64_X14, TBC_A64_X15);
                     uint32_t m_ducap = tbc_a64_bcond_begin(&jb, TBC_A64_CC_HS);
                     /* Set saved_bits bit & push TlrUndoEntry */
-                    tbc_a64_logic_sreg(&jb, 1, 1, 0, TBC_A64_X7, TBC_A64_X7, TBC_A64_X4); /* orr x7, x7, x4 */
-                    tbc_a64_u32(&jb, 0xF8267867u); /* str x7, [x3, x6, lsl #3] */
+                    tbc_a64_logic_sreg(&jb, 1, 1, 0, TBC_A64_X7, TBC_A64_X7,
+                                       TBC_A64_X4); /* orr x7, x7, x4 */
+                    tbc_a64_u32(&jb, 0xF8267867u);  /* str x7, [x3, x6, lsl #3] */
                     tbc_a64_addsub_ri(&jb, 1, 0, 0, TBC_A64_X15, TBC_A64_X14, 1);
-                    tbc_a64_str64(&jb, TBC_A64_X15, TBC_A64_X0, (int64_t)offsetof(TlrThreadState, undo_top));
+                    tbc_a64_str64(&jb, TBC_A64_X15, TBC_A64_X0,
+                                  (int64_t)offsetof(TlrThreadState, undo_top));
                     tbc_a64_movz(&jb, 1, TBC_A64_X15, (uint16_t)sizeof(TlrUndoEntry), 0);
-                    tbc_a64_u32(&jb, 0x9B000000u | ((uint32_t)TBC_A64_X15 << 16) | ((uint32_t)TBC_A64_X0 << 10) | ((uint32_t)TBC_A64_X14 << 5) | (uint32_t)TBC_A64_X14); /* madd x14, x14, x15, x0 */
-                    tbc_a64_addsub_ri(&jb, 1, 0, 0, TBC_A64_X14, TBC_A64_X14, (int64_t)offsetof(TlrThreadState, undo_arena));
-                    tbc_a64_str64(&jb, TBC_A64_X5, TBC_A64_X14, (int64_t)offsetof(TlrUndoEntry, slot));
+                    tbc_a64_u32(&jb, 0x9B000000u | ((uint32_t)TBC_A64_X15 << 16) |
+                                         ((uint32_t)TBC_A64_X0 << 10) |
+                                         ((uint32_t)TBC_A64_X14 << 5) |
+                                         (uint32_t)TBC_A64_X14); /* madd x14, x14, x15, x0 */
+                    tbc_a64_addsub_ri(&jb, 1, 0, 0, TBC_A64_X14, TBC_A64_X14,
+                                      (int64_t)offsetof(TlrThreadState, undo_arena));
+                    tbc_a64_str64(&jb, TBC_A64_X5, TBC_A64_X14,
+                                  (int64_t)offsetof(TlrUndoEntry, slot));
                     tbc_a64_pair64(&jb, 1, 2, TBC_A64_X3, TBC_A64_X4, TBC_A64_X5, 0);
-                    tbc_a64_str64(&jb, TBC_A64_X3, TBC_A64_X14, (int64_t)offsetof(TlrUndoEntry, old_val));
-                    tbc_a64_str64(&jb, TBC_A64_X4, TBC_A64_X14, (int64_t)offsetof(TlrUndoEntry, old_val) + 8);
-                    tbc_a64_ldr64(&jb, TBC_A64_X3, TBC_A64_X2, (int64_t)offsetof(TlrSeqDesc, obj_identity));
-                    tbc_a64_str64(&jb, TBC_A64_X3, TBC_A64_X14, (int64_t)offsetof(TlrUndoEntry, seq_ident));
-                    tbc_a64_str32(&jb, TBC_A64_X1, TBC_A64_X14, (int64_t)offsetof(TlrUndoEntry, idx));
-                    tbc_a64_mem_op(&jb, 0, 0, TBC_A64_XZR, TBC_A64_X14, (int64_t)offsetof(TlrUndoEntry, owns_rc));
+                    tbc_a64_str64(&jb, TBC_A64_X3, TBC_A64_X14,
+                                  (int64_t)offsetof(TlrUndoEntry, old_val));
+                    tbc_a64_str64(&jb, TBC_A64_X4, TBC_A64_X14,
+                                  (int64_t)offsetof(TlrUndoEntry, old_val) + 8);
+                    tbc_a64_ldr64(&jb, TBC_A64_X3, TBC_A64_X2,
+                                  (int64_t)offsetof(TlrSeqDesc, obj_identity));
+                    tbc_a64_str64(&jb, TBC_A64_X3, TBC_A64_X14,
+                                  (int64_t)offsetof(TlrUndoEntry, seq_ident));
+                    tbc_a64_str32(&jb, TBC_A64_X1, TBC_A64_X14,
+                                  (int64_t)offsetof(TlrUndoEntry, idx));
+                    tbc_a64_mem_op(&jb, 0, 0, TBC_A64_XZR, TBC_A64_X14,
+                                   (int64_t)offsetof(TlrUndoEntry, owns_rc));
                     tbc_a64_patch_here(&jb, m_dsaved);
                     tbc_a64_load_ri(&jb, TBC_A64_X0, b); /* w0 zero-extended in x0 */
                     tbc_a64_str64(&jb, TBC_A64_X0, TBC_A64_X5, 0);
@@ -1669,46 +1759,67 @@ static bool tbc_compile_worker_native(TbcImage *img, TbcWorker *w)
                 if (sizeof(JSValue) == 16u) {
                     tbc_a64_cmp_ri(&jb, 0, TBC_A64_X4, TLR_SEQ_FASTARRAY_DIRECT);
                     uint32_t m_nfdir = tbc_a64_bcond_begin(&jb, TBC_A64_CC_NE);
-                    tbc_a64_ldr32(&jb, TBC_A64_X3, TBC_A64_X2, (int64_t)offsetof(TlrSeqDesc, init_len));
+                    tbc_a64_ldr32(&jb, TBC_A64_X3, TBC_A64_X2,
+                                  (int64_t)offsetof(TlrSeqDesc, init_len));
                     tbc_a64_cmp_rr(&jb, 0, TBC_A64_X1, TBC_A64_X3);
                     uint32_t m_fdoob = tbc_a64_bcond_begin(&jb, TBC_A64_CC_HS);
-                    tbc_a64_ldr64(&jb, TBC_A64_X5, TBC_A64_X2, (int64_t)offsetof(TlrSeqDesc, js_vals));
+                    tbc_a64_ldr64(&jb, TBC_A64_X5, TBC_A64_X2,
+                                  (int64_t)offsetof(TlrSeqDesc, js_vals));
                     tbc_a64_ubfm(&jb, 1, TBC_A64_X6, TBC_A64_X1, 60, 31); /* lsl x6, x1, #4 */
-                    tbc_a64_addsub_sreg(&jb, 1, 0, 0, TBC_A64_X5, TBC_A64_X5, TBC_A64_X6, 0, 0); /* x5 = &js_vals[u] */
+                    tbc_a64_addsub_sreg(&jb, 1, 0, 0, TBC_A64_X5, TBC_A64_X5, TBC_A64_X6, 0,
+                                        0);                        /* x5 = &js_vals[u] */
                     tbc_a64_ldr32(&jb, TBC_A64_X7, TBC_A64_X5, 8); /* oldv.tag */
                     tbc_a64_cmp_ri(&jb, 0, TBC_A64_X7, JS_TAG_FIRST);
-                    uint32_t m_fdrc = tbc_a64_bcond_begin(&jb, TBC_A64_CC_HS); /* unsigned >= JS_TAG_FIRST => has refcount */
+                    uint32_t m_fdrc = tbc_a64_bcond_begin(
+                        &jb, TBC_A64_CC_HS); /* unsigned >= JS_TAG_FIRST => has refcount */
                     /* Check saved_bits[u >> 6] & (1ULL << (u & 63)) */
                     tbc_a64_ubfm(&jb, 0, TBC_A64_X6, TBC_A64_X1, 6, 31); /* lsr w6, w1, #6 */
-                    tbc_a64_addsub_ri(&jb, 1, 0, 0, TBC_A64_X3, TBC_A64_X2, (int64_t)offsetof(TlrSeqDesc, saved_bits));
+                    tbc_a64_addsub_ri(&jb, 1, 0, 0, TBC_A64_X3, TBC_A64_X2,
+                                      (int64_t)offsetof(TlrSeqDesc, saved_bits));
                     tbc_a64_u32(&jb, 0xF8667867u); /* ldr x7, [x3, x6, lsl #3] */
                     tbc_a64_movz(&jb, 1, TBC_A64_X4, 1, 0);
-                    tbc_a64_shift_var(&jb, 1, 0, TBC_A64_X4, TBC_A64_X4, TBC_A64_X1); /* lslv x4, x4, x1 */
-                    tbc_a64_logic_sreg(&jb, 1, 3, 0, TBC_A64_XZR, TBC_A64_X7, TBC_A64_X4); /* tst x7, x4 */
+                    tbc_a64_shift_var(&jb, 1, 0, TBC_A64_X4, TBC_A64_X4,
+                                      TBC_A64_X1); /* lslv x4, x4, x1 */
+                    tbc_a64_logic_sreg(&jb, 1, 3, 0, TBC_A64_XZR, TBC_A64_X7,
+                                       TBC_A64_X4); /* tst x7, x4 */
                     uint32_t m_fdsaved = tbc_a64_bcond_begin(&jb, TBC_A64_CC_NE);
                     /* Check undo_top < TLR_UNDO_CAP before mutating saved_bits */
                     tbc_a64_ldr64(&jb, TBC_A64_X0, TBC_A64_EF, (int64_t)offsetof(TbcExecFrame, ts));
-                    tbc_a64_ldr64(&jb, TBC_A64_X14, TBC_A64_X0, (int64_t)offsetof(TlrThreadState, undo_top));
+                    tbc_a64_ldr64(&jb, TBC_A64_X14, TBC_A64_X0,
+                                  (int64_t)offsetof(TlrThreadState, undo_top));
                     tbc_a64_mov_ri64(&jb, TBC_A64_X15, TLR_UNDO_CAP);
                     tbc_a64_cmp_rr(&jb, 1, TBC_A64_X14, TBC_A64_X15);
                     uint32_t m_fducap = tbc_a64_bcond_begin(&jb, TBC_A64_CC_HS);
                     /* Set saved_bits bit & push TlrUndoEntry */
-                    tbc_a64_logic_sreg(&jb, 1, 1, 0, TBC_A64_X7, TBC_A64_X7, TBC_A64_X4); /* orr x7, x7, x4 */
-                    tbc_a64_u32(&jb, 0xF8267867u); /* str x7, [x3, x6, lsl #3] */
+                    tbc_a64_logic_sreg(&jb, 1, 1, 0, TBC_A64_X7, TBC_A64_X7,
+                                       TBC_A64_X4); /* orr x7, x7, x4 */
+                    tbc_a64_u32(&jb, 0xF8267867u);  /* str x7, [x3, x6, lsl #3] */
                     tbc_a64_addsub_ri(&jb, 1, 0, 0, TBC_A64_X15, TBC_A64_X14, 1);
-                    tbc_a64_str64(&jb, TBC_A64_X15, TBC_A64_X0, (int64_t)offsetof(TlrThreadState, undo_top));
+                    tbc_a64_str64(&jb, TBC_A64_X15, TBC_A64_X0,
+                                  (int64_t)offsetof(TlrThreadState, undo_top));
                     tbc_a64_movz(&jb, 1, TBC_A64_X15, (uint16_t)sizeof(TlrUndoEntry), 0);
-                    tbc_a64_u32(&jb, 0x9B000000u | ((uint32_t)TBC_A64_X15 << 16) | ((uint32_t)TBC_A64_X0 << 10) | ((uint32_t)TBC_A64_X14 << 5) | (uint32_t)TBC_A64_X14); /* madd x14, x14, x15, x0 */
-                    tbc_a64_addsub_ri(&jb, 1, 0, 0, TBC_A64_X14, TBC_A64_X14, (int64_t)offsetof(TlrThreadState, undo_arena));
-                    tbc_a64_str64(&jb, TBC_A64_X5, TBC_A64_X14, (int64_t)offsetof(TlrUndoEntry, slot));
+                    tbc_a64_u32(&jb, 0x9B000000u | ((uint32_t)TBC_A64_X15 << 16) |
+                                         ((uint32_t)TBC_A64_X0 << 10) |
+                                         ((uint32_t)TBC_A64_X14 << 5) |
+                                         (uint32_t)TBC_A64_X14); /* madd x14, x14, x15, x0 */
+                    tbc_a64_addsub_ri(&jb, 1, 0, 0, TBC_A64_X14, TBC_A64_X14,
+                                      (int64_t)offsetof(TlrThreadState, undo_arena));
+                    tbc_a64_str64(&jb, TBC_A64_X5, TBC_A64_X14,
+                                  (int64_t)offsetof(TlrUndoEntry, slot));
                     tbc_a64_pair64(&jb, 1, 2, TBC_A64_X3, TBC_A64_X4, TBC_A64_X5, 0);
-                    tbc_a64_str64(&jb, TBC_A64_X3, TBC_A64_X14, (int64_t)offsetof(TlrUndoEntry, old_val));
-                    tbc_a64_str64(&jb, TBC_A64_X4, TBC_A64_X14, (int64_t)offsetof(TlrUndoEntry, old_val) + 8);
-                    tbc_a64_ldr64(&jb, TBC_A64_X3, TBC_A64_X2, (int64_t)offsetof(TlrSeqDesc, obj_identity));
-                    tbc_a64_str64(&jb, TBC_A64_X3, TBC_A64_X14, (int64_t)offsetof(TlrUndoEntry, seq_ident));
-                    tbc_a64_str32(&jb, TBC_A64_X1, TBC_A64_X14, (int64_t)offsetof(TlrUndoEntry, idx));
-                    tbc_a64_mem_op(&jb, 0, 0, TBC_A64_XZR, TBC_A64_X14, (int64_t)offsetof(TlrUndoEntry, owns_rc));
-                                        tbc_a64_patch_here(&jb, m_fdsaved);
+                    tbc_a64_str64(&jb, TBC_A64_X3, TBC_A64_X14,
+                                  (int64_t)offsetof(TlrUndoEntry, old_val));
+                    tbc_a64_str64(&jb, TBC_A64_X4, TBC_A64_X14,
+                                  (int64_t)offsetof(TlrUndoEntry, old_val) + 8);
+                    tbc_a64_ldr64(&jb, TBC_A64_X3, TBC_A64_X2,
+                                  (int64_t)offsetof(TlrSeqDesc, obj_identity));
+                    tbc_a64_str64(&jb, TBC_A64_X3, TBC_A64_X14,
+                                  (int64_t)offsetof(TlrUndoEntry, seq_ident));
+                    tbc_a64_str32(&jb, TBC_A64_X1, TBC_A64_X14,
+                                  (int64_t)offsetof(TlrUndoEntry, idx));
+                    tbc_a64_mem_op(&jb, 0, 0, TBC_A64_XZR, TBC_A64_X14,
+                                   (int64_t)offsetof(TlrUndoEntry, owns_rc));
+                    tbc_a64_patch_here(&jb, m_fdsaved);
                     tbc_a64_load_rf(&jb, 0, b);
                     tbc_a64_u32(&jb, 0x1E780000u); /* fcvtzs w0, d0 */
                     tbc_a64_u32(&jb, 0x1E620001u); /* scvtf d1, w0 */
@@ -1768,14 +1879,18 @@ static bool tbc_compile_worker_native(TbcImage *img, TbcWorker *w)
 
         case TBC_OP_GET_PROP:
             if (sizeof(JSValue) == 16u &&
-                (sub == TBC_TY_F64 || sub == TBC_TY_I32 || sub == TBC_TY_BOOL || sub == TBC_TY_PLAIN_OBJ || sub == TBC_TY_BOXED)) {
+                (sub == TBC_TY_F64 || sub == TBC_TY_I32 || sub == TBC_TY_BOOL ||
+                 sub == TBC_TY_PLAIN_OBJ || sub == TBC_TY_BOXED)) {
                 uint16_t pic_idx = tbc_ext_u16(&w->code[pc + 1u], 0);
                 uint16_t seq_fl = tbc_ext_u16(&w->code[pc + 1u], 1);
                 if (pic_idx < w->n_pic && b < img->n_atoms) {
                     /* 1. Ensure fsp->prop_write_count == 0 */
-                    tbc_a64_ldr64(&jb, TBC_A64_X2, TBC_A64_EF, (int64_t)offsetof(TbcExecFrame, fsp));
-                    tbc_a64_ldr32(&jb, TBC_A64_X3, TBC_A64_X2, (int64_t)offsetof(TlrFrameState, prop_write_count));
-                    uint32_t m_bloom = tbc_a64_cbz_begin(&jb, 0, TBC_A64_X3, 1); /* cbnz w3, .slow */
+                    tbc_a64_ldr64(&jb, TBC_A64_X2, TBC_A64_EF,
+                                  (int64_t)offsetof(TbcExecFrame, fsp));
+                    tbc_a64_ldr32(&jb, TBC_A64_X3, TBC_A64_X2,
+                                  (int64_t)offsetof(TlrFrameState, prop_write_count));
+                    uint32_t m_bloom =
+                        tbc_a64_cbz_begin(&jb, 0, TBC_A64_X3, 1); /* cbnz w3, .slow */
 
                     /* 2. Load object JSValue & verify JS_TAG_OBJECT */
                     tbc_a64_ldr64(&jb, TBC_A64_X4, TBC_A64_EF, (int64_t)offsetof(TbcExecFrame, rv));
@@ -1790,7 +1905,8 @@ static bool tbc_compile_worker_native(TbcImage *img, TbcWorker *w)
                     tbc_a64_u32(&jb, 0x721D005Fu); /* tst w2, #0x08 */
                     uint32_t m_exo = tbc_a64_bcond_begin(&jb, TBC_A64_CC_NE);
                     tbc_a64_ldr64(&jb, TBC_A64_X5, TBC_A64_X0, QJS_ABI_OFF_JSObject_shape);
-                    tbc_a64_ldr64(&jb, TBC_A64_X6, TBC_A64_EF, (int64_t)offsetof(TbcExecFrame, pics));
+                    tbc_a64_ldr64(&jb, TBC_A64_X6, TBC_A64_EF,
+                                  (int64_t)offsetof(TbcExecFrame, pics));
                     int64_t poff = (int64_t)pic_idx * (int64_t)sizeof(TlrPropIC);
                     tbc_a64_ldr64(&jb, TBC_A64_X7, TBC_A64_X6, poff);
                     tbc_a64_cmp_rr(&jb, 1, TBC_A64_X5, TBC_A64_X7);
@@ -1798,7 +1914,8 @@ static bool tbc_compile_worker_native(TbcImage *img, TbcWorker *w)
 
                     /* 3b. Support TLR_PIC_OWN (1) and 1-hop TLR_PIC_PRIV_GETTER (3) inline! */
                     uint32_t m_pg1 = 0, m_pg2 = 0, m_pg3 = 0, m_pg4 = 0, m_pg5 = 0, m_pg6 = 0;
-                    tbc_a64_ldrb(&jb, TBC_A64_X1, TBC_A64_X6, poff + (int64_t)offsetof(TlrPropIC, kind));
+                    tbc_a64_ldrb(&jb, TBC_A64_X1, TBC_A64_X6,
+                                 poff + (int64_t)offsetof(TlrPropIC, kind));
                     tbc_a64_cmp_ri(&jb, 0, TBC_A64_X1, TLR_PIC_OWN);
                     if ((seq_fl & TBC_PROP_OWN_ONLY) != 0u) {
                         m_pg1 = tbc_a64_bcond_begin(&jb, TBC_A64_CC_NE);
@@ -1806,7 +1923,8 @@ static bool tbc_compile_worker_native(TbcImage *img, TbcWorker *w)
                         uint32_t m_is_own = tbc_a64_bcond_begin(&jb, TBC_A64_CC_EQ);
                         tbc_a64_cmp_ri(&jb, 0, TBC_A64_X1, TLR_PIC_PRIV_GETTER);
                         m_pg1 = tbc_a64_bcond_begin(&jb, TBC_A64_CC_NE);
-                        tbc_a64_ldrb(&jb, TBC_A64_X1, TBC_A64_X6, poff + (int64_t)offsetof(TlrPropIC, getter_hops));
+                        tbc_a64_ldrb(&jb, TBC_A64_X1, TBC_A64_X6,
+                                     poff + (int64_t)offsetof(TlrPropIC, getter_hops));
                         tbc_a64_cmp_ri(&jb, 0, TBC_A64_X1, 1);
                         m_pg2 = tbc_a64_bcond_begin(&jb, TBC_A64_CC_NE);
                         tbc_a64_ldr64(&jb, TBC_A64_X1, TBC_A64_X5, QJS_ABI_OFF_JSShape_proto);
@@ -1815,32 +1933,42 @@ static bool tbc_compile_worker_native(TbcImage *img, TbcWorker *w)
                         tbc_a64_u32(&jb, 0x721D005Fu); /* tst w2, #0x08 */
                         m_pg4 = tbc_a64_bcond_begin(&jb, TBC_A64_CC_NE);
                         tbc_a64_ldr64(&jb, TBC_A64_X2, TBC_A64_X1, QJS_ABI_OFF_JSObject_shape);
-                        tbc_a64_ldr64(&jb, TBC_A64_X3, TBC_A64_X6, poff + (int64_t)offsetof(TlrPropIC, proto_shapes));
+                        tbc_a64_ldr64(&jb, TBC_A64_X3, TBC_A64_X6,
+                                      poff + (int64_t)offsetof(TlrPropIC, proto_shapes));
                         tbc_a64_cmp_rr(&jb, 1, TBC_A64_X2, TBC_A64_X3);
                         m_pg5 = tbc_a64_bcond_begin(&jb, TBC_A64_CC_NE);
                         tbc_a64_ldr64(&jb, TBC_A64_X2, TBC_A64_X1, QJS_ABI_OFF_JSObject_prop);
                         /* ldrh w3, [x6 + poff + proto_slot]: load via add + ldrh */
-                        tbc_a64_ldr32(&jb, TBC_A64_X3, TBC_A64_X6, poff + (int64_t)offsetof(TlrPropIC, kind));
-                        tbc_a64_ubfm(&jb, 0, TBC_A64_X3, TBC_A64_X3, 16, 31); /* w3 = proto_slot (bytes 2..3 after kind,getter_hops) */
-                        tbc_a64_addsub_sreg(&jb, 1, 0, 0, TBC_A64_X2, TBC_A64_X2, TBC_A64_X3, 0, 4); /* pprops + proto_slot*16 */
+                        tbc_a64_ldr32(&jb, TBC_A64_X3, TBC_A64_X6,
+                                      poff + (int64_t)offsetof(TlrPropIC, kind));
+                        tbc_a64_ubfm(&jb, 0, TBC_A64_X3, TBC_A64_X3, 16,
+                                     31); /* w3 = proto_slot (bytes 2..3 after kind,getter_hops) */
+                        tbc_a64_addsub_sreg(&jb, 1, 0, 0, TBC_A64_X2, TBC_A64_X2, TBC_A64_X3, 0,
+                                            4); /* pprops + proto_slot*16 */
                         tbc_a64_ldr64(&jb, TBC_A64_X2, TBC_A64_X2, 0);
-                        tbc_a64_ldr64(&jb, TBC_A64_X3, TBC_A64_X6, poff + (int64_t)offsetof(TlrPropIC, getter_ptr));
+                        tbc_a64_ldr64(&jb, TBC_A64_X3, TBC_A64_X6,
+                                      poff + (int64_t)offsetof(TlrPropIC, getter_ptr));
                         tbc_a64_cmp_rr(&jb, 1, TBC_A64_X2, TBC_A64_X3);
                         m_pg6 = tbc_a64_bcond_begin(&jb, TBC_A64_CC_NE);
                         tbc_a64_patch_here(&jb, m_is_own);
                     }
 
-                    tbc_a64_ldr32(&jb, TBC_A64_X1, TBC_A64_X6, poff + (int64_t)offsetof(TlrPropIC, slot));
+                    tbc_a64_ldr32(&jb, TBC_A64_X1, TBC_A64_X6,
+                                  poff + (int64_t)offsetof(TlrPropIC, slot));
                     tbc_a64_ldr32(&jb, TBC_A64_X2, TBC_A64_X5, QJS_ABI_OFF_JSShape_prop_count);
                     tbc_a64_cmp_rr(&jb, 0, TBC_A64_X1, TBC_A64_X2);
                     uint32_t m_scnt = tbc_a64_bcond_begin(&jb, TBC_A64_CC_HS);
                     tbc_a64_ldr32(&jb, TBC_A64_X2, TBC_A64_X5, QJS_ABI_OFF_JSShape_prop_hash_mask);
                     tbc_a64_addsub_ri(&jb, 1, 0, 0, TBC_A64_X2, TBC_A64_X2, 1);
-                    tbc_a64_addsub_sreg(&jb, 1, 0, 0, TBC_A64_X2, TBC_A64_X5, TBC_A64_X2, 0, 2); /* sh + (mask+1)*4 */
-                    tbc_a64_addsub_ri(&jb, 1, 0, 0, TBC_A64_X2, TBC_A64_X2, QJS_ABI_OFF_JSShape_hash_table);
-                    tbc_a64_addsub_sreg(&jb, 1, 0, 0, TBC_A64_X2, TBC_A64_X2, TBC_A64_X1, 0, 3); /* sp = sp_base + slot*8 */
+                    tbc_a64_addsub_sreg(&jb, 1, 0, 0, TBC_A64_X2, TBC_A64_X5, TBC_A64_X2, 0,
+                                        2); /* sh + (mask+1)*4 */
+                    tbc_a64_addsub_ri(&jb, 1, 0, 0, TBC_A64_X2, TBC_A64_X2,
+                                      QJS_ABI_OFF_JSShape_hash_table);
+                    tbc_a64_addsub_sreg(&jb, 1, 0, 0, TBC_A64_X2, TBC_A64_X2, TBC_A64_X1, 0,
+                                        3); /* sp = sp_base + slot*8 */
                     tbc_a64_ldr32(&jb, TBC_A64_X3, TBC_A64_X2, 4);
-                    tbc_a64_ldr32(&jb, TBC_A64_X14, TBC_A64_X6, poff + (int64_t)offsetof(TlrPropIC, target_atom));
+                    tbc_a64_ldr32(&jb, TBC_A64_X14, TBC_A64_X6,
+                                  poff + (int64_t)offsetof(TlrPropIC, target_atom));
                     tbc_a64_cmp_rr(&jb, 0, TBC_A64_X3, TBC_A64_X14);
                     uint32_t m_satom = tbc_a64_bcond_begin(&jb, TBC_A64_CC_NE);
                     tbc_a64_ldr32(&jb, TBC_A64_X3, TBC_A64_X2, 0);
@@ -1897,12 +2025,18 @@ static bool tbc_compile_worker_native(TbcImage *img, TbcWorker *w)
                     tbc_a64_patch_here(&jb, m_sflg);
                     tbc_a64_patch_here(&jb, m_satom);
                     tbc_a64_patch_here(&jb, m_scnt);
-                    if (m_pg1) tbc_a64_patch_here(&jb, m_pg1);
-                    if (m_pg2) tbc_a64_patch_here(&jb, m_pg2);
-                    if (m_pg3) tbc_a64_patch_here(&jb, m_pg3);
-                    if (m_pg4) tbc_a64_patch_here(&jb, m_pg4);
-                    if (m_pg5) tbc_a64_patch_here(&jb, m_pg5);
-                    if (m_pg6) tbc_a64_patch_here(&jb, m_pg6);
+                    if (m_pg1)
+                        tbc_a64_patch_here(&jb, m_pg1);
+                    if (m_pg2)
+                        tbc_a64_patch_here(&jb, m_pg2);
+                    if (m_pg3)
+                        tbc_a64_patch_here(&jb, m_pg3);
+                    if (m_pg4)
+                        tbc_a64_patch_here(&jb, m_pg4);
+                    if (m_pg5)
+                        tbc_a64_patch_here(&jb, m_pg5);
+                    if (m_pg6)
+                        tbc_a64_patch_here(&jb, m_pg6);
                     tbc_a64_patch_here(&jb, m_exo);
                     tbc_a64_patch_here(&jb, m_bloom);
                     tbc_a64_patch_here(&jb, m_miss);
@@ -1915,10 +2049,12 @@ static bool tbc_compile_worker_native(TbcImage *img, TbcWorker *w)
             if (a < w->n_sroa) {
                 uint8_t vty = w->sroa_descs[a].val_ty;
                 int64_t voff = (int64_t)a * (int64_t)sizeof(TbcAnyVal);
-                tbc_a64_ldr64(&jb, TBC_A64_X2, TBC_A64_EF, (int64_t)offsetof(TbcExecFrame, sroa_st));
+                tbc_a64_ldr64(&jb, TBC_A64_X2, TBC_A64_EF,
+                              (int64_t)offsetof(TbcExecFrame, sroa_st));
                 tbc_a64_ldrb(&jb, TBC_A64_X1, TBC_A64_X2, (int64_t)a);
                 uint32_t m_srl = tbc_a64_cbz_begin(&jb, 0, TBC_A64_X1, 0); /* cbz w1, .slow */
-                tbc_a64_ldr64(&jb, TBC_A64_X3, TBC_A64_EF, (int64_t)offsetof(TbcExecFrame, sroa_vals));
+                tbc_a64_ldr64(&jb, TBC_A64_X3, TBC_A64_EF,
+                              (int64_t)offsetof(TbcExecFrame, sroa_vals));
                 if (vty == TBC_TY_F64) {
                     int dd = (dst < TBC_A64_PIN_F64) ? (int)(16u + dst) : 0;
                     tbc_a64_fldr64(&jb, dd, TBC_A64_X3, voff);
@@ -1931,7 +2067,8 @@ static bool tbc_compile_worker_native(TbcImage *img, TbcWorker *w)
                         tbc_a64_str32(&jb, TBC_A64_X0, TBC_A64_RI, (int64_t)dst * 4);
                 } else if (vty == TBC_TY_STR) {
                     tbc_a64_ldr64(&jb, TBC_A64_X0, TBC_A64_X3, voff);
-                    tbc_a64_ldr64(&jb, TBC_A64_X4, TBC_A64_EF, (int64_t)offsetof(TbcExecFrame, rst));
+                    tbc_a64_ldr64(&jb, TBC_A64_X4, TBC_A64_EF,
+                                  (int64_t)offsetof(TbcExecFrame, rst));
                     tbc_a64_str64(&jb, TBC_A64_X0, TBC_A64_X4, (int64_t)dst * 8);
                 } else {
                     tbc_a64_ldr64(&jb, TBC_A64_X0, TBC_A64_X3, voff);
@@ -1951,11 +2088,13 @@ static bool tbc_compile_worker_native(TbcImage *img, TbcWorker *w)
             if (dst < w->n_sroa) {
                 uint8_t vty = w->sroa_descs[dst].val_ty;
                 int64_t voff = (int64_t)dst * (int64_t)sizeof(TbcAnyVal);
-                tbc_a64_ldr64(&jb, TBC_A64_X2, TBC_A64_EF, (int64_t)offsetof(TbcExecFrame, sroa_st));
+                tbc_a64_ldr64(&jb, TBC_A64_X2, TBC_A64_EF,
+                              (int64_t)offsetof(TbcExecFrame, sroa_st));
                 tbc_a64_ldrb(&jb, TBC_A64_X1, TBC_A64_X2, (int64_t)dst);
                 tbc_a64_cmp_ri(&jb, 0, TBC_A64_X1, 2);
                 uint32_t m_srs = tbc_a64_bcond_begin(&jb, TBC_A64_CC_NE);
-                tbc_a64_ldr64(&jb, TBC_A64_X3, TBC_A64_EF, (int64_t)offsetof(TbcExecFrame, sroa_vals));
+                tbc_a64_ldr64(&jb, TBC_A64_X3, TBC_A64_EF,
+                              (int64_t)offsetof(TbcExecFrame, sroa_vals));
                 if (vty == TBC_TY_F64) {
                     int rd = tbc_a64_rf_reg_or_load(&jb, a, 0);
                     tbc_a64_fstr64(&jb, rd, TBC_A64_X3, voff);
@@ -1963,7 +2102,8 @@ static bool tbc_compile_worker_native(TbcImage *img, TbcWorker *w)
                     int rw = tbc_a64_ri_reg_or_load(&jb, a, TBC_A64_X0);
                     tbc_a64_str32(&jb, rw, TBC_A64_X3, voff);
                 } else if (vty == TBC_TY_STR) {
-                    tbc_a64_ldr64(&jb, TBC_A64_X4, TBC_A64_EF, (int64_t)offsetof(TbcExecFrame, rst));
+                    tbc_a64_ldr64(&jb, TBC_A64_X4, TBC_A64_EF,
+                                  (int64_t)offsetof(TbcExecFrame, rst));
                     tbc_a64_ldr64(&jb, TBC_A64_X0, TBC_A64_X4, (int64_t)a * 8);
                     tbc_a64_str64(&jb, TBC_A64_X0, TBC_A64_X3, voff);
                 } else {

@@ -240,6 +240,32 @@ static const char *DIFF_SUITE_JS =
     "  return JSON.stringify(out);\n"
     "})();\n";
 
+static uint8_t *read_file_bytes(const char *path, size_t *len_out)
+{
+    FILE *fp = fopen(path, "rb");
+    assert(fp != NULL);
+    assert(fseek(fp, 0, SEEK_END) == 0);
+    long sz = ftell(fp);
+    assert(sz > 32);
+    assert(fseek(fp, 0, SEEK_SET) == 0);
+    uint8_t *buf = (uint8_t *)malloc((size_t)sz);
+    assert(buf != NULL);
+    assert(fread(buf, 1u, (size_t)sz, fp) == (size_t)sz);
+    assert(fclose(fp) == 0);
+    *len_out = (size_t)sz;
+    return buf;
+}
+
+static char *append_tagged_str(char *base, const char *sep, const char *extra)
+{
+    size_t n1 = strlen(base), n2 = strlen(sep), n3 = strlen(extra);
+    char *out = (char *)realloc(base, n1 + n2 + n3 + 1u);
+    assert(out != NULL);
+    memcpy(out + n1, sep, n2);
+    memcpy(out + n1 + n2, extra, n3 + 1u);
+    return out;
+}
+
 static char *run_suite_in_mode(const char *env_jit, const char *env_layer, TrackAlloc *ta_out,
                                bool test_purge_and_stack_overflow)
 {
@@ -251,6 +277,19 @@ static char *run_suite_in_mode(const char *env_jit, const char *env_layer, Track
         setenv("QJS_WASM_JIT_LAYER", env_layer, 1);
     else
         unsetenv("QJS_WASM_JIT_LAYER");
+
+    const char *qbc_script_path = getenv("QJS_WJIT_QBC_SCRIPT");
+    const char *qbc_module_path = getenv("QJS_WJIT_QBC_MODULE");
+    uint8_t *qbc_script_buf = NULL, *qbc_module_buf = NULL;
+    size_t qbc_script_len = 0, qbc_module_len = 0;
+    if (qbc_script_path && qbc_script_path[0]) {
+        qbc_script_buf = read_file_bytes(qbc_script_path, &qbc_script_len);
+        assert(memcmp(qbc_script_buf, "QBC\0\2\0\0\0", 8) == 0 && (qbc_script_buf[9] & 1u) == 0u);
+    }
+    if (qbc_module_path && qbc_module_path[0]) {
+        qbc_module_buf = read_file_bytes(qbc_module_path, &qbc_module_len);
+        assert(memcmp(qbc_module_buf, "QBC\0\2\0\0\0", 8) == 0 && (qbc_module_buf[9] & 1u) == 1u);
+    }
 
     TrackAlloc ta = {0};
     JSRuntime *rt = JS_NewRuntime2(&track_mf, &ta);
@@ -269,6 +308,46 @@ static char *run_suite_in_mode(const char *env_jit, const char *env_layer, Track
     JS_FreeCString(ctx, cstr);
     JS_FreeValue(ctx, val);
 
+    if (qbc_script_buf) {
+        JSValue s_obj = JS_ReadObject(ctx, qbc_script_buf, qbc_script_len,
+                                      JS_READ_OBJ_BYTECODE | QJS_READ_OBJ_STATIC_BUF);
+        assert(!JS_IsException(s_obj));
+        JSValue s_ev = JS_EvalFunction(ctx, s_obj);
+        assert(!JS_IsException(s_ev));
+        JS_FreeValue(ctx, s_ev);
+        JSValue s_res =
+            JS_Eval(ctx, "__qbcScriptRun(64)", 18, "<qbc-script-run>", JS_EVAL_TYPE_GLOBAL);
+        assert(!JS_IsException(s_res));
+        const char *s_txt = JS_ToCString(ctx, s_res);
+        assert(s_txt != NULL);
+        copy = append_tagged_str(copy, "|qbc_s=", s_txt);
+        JS_FreeCString(ctx, s_txt);
+        JS_FreeValue(ctx, s_res);
+    }
+    if (qbc_module_buf) {
+        JSValue m_obj = JS_ReadObject(ctx, qbc_module_buf, qbc_module_len,
+                                      JS_READ_OBJ_BYTECODE | QJS_READ_OBJ_STATIC_BUF);
+        assert(!JS_IsException(m_obj) && JS_VALUE_GET_TAG(m_obj) == JS_TAG_MODULE);
+        assert(JS_ResolveModule(ctx, m_obj) == 0);
+        JSValue m_ev = JS_EvalFunction(ctx, JS_DupValue(ctx, m_obj));
+        assert(!JS_IsException(m_ev));
+        JS_FreeValue(ctx, m_ev);
+        JSValue ns = JS_GetModuleNamespace(ctx, JS_VALUE_GET_PTR(m_obj));
+        JSValue fn = JS_GetPropertyStr(ctx, ns, "runModule");
+        assert(JS_IsFunction(ctx, fn));
+        JSValue arg = JS_NewInt32(ctx, 64);
+        JSValue m_res = JS_Call(ctx, fn, JS_UNDEFINED, 1, &arg);
+        assert(!JS_IsException(m_res));
+        const char *m_txt = JS_ToCString(ctx, m_res);
+        assert(m_txt != NULL);
+        copy = append_tagged_str(copy, "|qbc_m=", m_txt);
+        JS_FreeCString(ctx, m_txt);
+        JS_FreeValue(ctx, m_res);
+        JS_FreeValue(ctx, fn);
+        JS_FreeValue(ctx, ns);
+        JS_FreeValue(ctx, m_obj);
+    }
+
     if (test_purge_and_stack_overflow) {
         /* Test JS_PurgePropertyIC mid-session + re-warmup + stack overflow recovery */
         JS_RunGC(rt);
@@ -279,7 +358,7 @@ static char *run_suite_in_mode(const char *env_jit, const char *env_layer, Track
                              JS_EVAL_TYPE_GLOBAL);
         assert(!JS_IsException(v2));
         const char *s2 = JS_ToCString(ctx, v2);
-        assert(s2 != NULL && strcmp(copy, s2) == 0);
+        assert(s2 != NULL && strncmp(copy, s2, strlen(s2)) == 0);
         JS_FreeCString(ctx, s2);
         JS_FreeValue(ctx, v2);
 
@@ -299,6 +378,8 @@ static char *run_suite_in_mode(const char *env_jit, const char *env_layer, Track
 
     JS_FreeContext(ctx);
     JS_FreeRuntime(rt);
+    free(qbc_script_buf);
+    free(qbc_module_buf);
     assert(ta.live_allocs == 0 && ta.live_bytes == 0);
     if (ta_out)
         *ta_out = ta;

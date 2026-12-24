@@ -1285,166 +1285,173 @@ static __maybe_unused int tjit_slow_call_ctor(TJitState *st, int argc, TJitCtorC
                 }
             } else {
                 if (p == nt_p && !cb->is_derived_class_constructor &&
-                       cb->func_kind == JS_FUNC_NORMAL && cb->byte_code_len == 21 &&
-                       cb->arg_count == 0 && cb->var_count == 2 && cb->var_ref_count == 0 &&
-                       cb->realm == ctx) {
-                /* Cut J: zero-copy forwarding for `function() { this.<init>.apply(this, arguments); }` */
-                const uint8_t *wbc = cb->byte_code_buf;
-                if (wbc[0] == OP_push_this && wbc[1] == OP_put_loc0 &&
-                    wbc[2] == OP_special_object &&
-                    (wbc[3] == OP_SPECIAL_OBJECT_ARGUMENTS ||
-                     wbc[3] == OP_SPECIAL_OBJECT_MAPPED_ARGUMENTS) &&
-                    wbc[4] == OP_put_loc1 && wbc[5] == OP_get_loc0 && wbc[6] == OP_get_field &&
-                    wbc[11] == OP_get_field2 && get_u32(wbc + 12) == JS_ATOM_apply &&
-                    wbc[16] == OP_get_loc0_loc1 && wbc[17] == OP_call_method &&
-                    get_u16(wbc + 18) == 2 && wbc[20] == OP_return_undef) {
-                    JSValue this_obj = tjit_ctor_alloc_this(ctx, new_target, p, cache);
-                    if (unlikely(JS_IsException(this_obj)))
-                        return 1;
-                    JSObject *proto0 = JS_VALUE_GET_OBJ(this_obj)->shape->proto;
-                    JSObject *fproto = JS_VALUE_GET_OBJ(ctx->function_proto);
-                    JSValue init_fn_val = JS_UNDEFINED;
-                    int verified_apply = 0;
-                    if (likely(cache && cache->wrap_cb == cb && cache->init_epoch &&
-                               cache->init_epoch == ctx->rt->property_ic_epoch &&
-                               cache->ctor_shape == p->shape && proto0 &&
-                               proto0->shape == cache->proto_shape && fproto &&
-                               fproto->shape == cache->fproto_shape)) {
-                        JSValue iv = proto0->prop[cache->init_slot].u.value;
-                        JSValue av = fproto->prop[cache->apply_slot].u.value;
-                        if (likely(JS_VALUE_GET_TAG(iv) == JS_TAG_OBJECT &&
-                                   JS_VALUE_GET_OBJ(iv)->shape == cache->init_fn_shape &&
-                                   JS_VALUE_GET_OBJ(iv)->class_id == JS_CLASS_BYTECODE_FUNCTION &&
-                                   JS_VALUE_GET_TAG(av) == JS_TAG_OBJECT &&
-                                   JS_VALUE_GET_OBJ(av) == cache->cached_apply_fn)) {
-                            init_fn_val = iv;
-                            verified_apply = 1;
-                        }
-                    }
-                    if (!verified_apply) {
-                        JSAtom init_atom = (JSAtom)get_u32(wbc + 7);
-                        JSObject *cur = proto0;
-                        JSProperty *init_pr = NULL;
-                        int init_hop = -1;
-                        for (int hop = 0; hop < 4 && cur; hop++) {
-                            if (cur->is_exotic)
-                                break;
-                            JSProperty *pr = NULL;
-                            JSShapeProperty *prs = find_own_property(&pr, cur, init_atom);
-                            if (prs) {
-                                if ((prs->flags & JS_PROP_TMASK) == JS_PROP_NORMAL) {
-                                    init_fn_val = pr->u.value;
-                                    init_pr = pr;
-                                    init_hop = hop;
-                                }
-                                break;
+                    cb->func_kind == JS_FUNC_NORMAL && cb->byte_code_len == 21 &&
+                    cb->arg_count == 0 && cb->var_count == 2 && cb->var_ref_count == 0 &&
+                    cb->realm == ctx) {
+                    /* Cut J: zero-copy forwarding for `function() { this.<init>.apply(this, arguments); }` */
+                    const uint8_t *wbc = cb->byte_code_buf;
+                    if (wbc[0] == OP_push_this && wbc[1] == OP_put_loc0 &&
+                        wbc[2] == OP_special_object &&
+                        (wbc[3] == OP_SPECIAL_OBJECT_ARGUMENTS ||
+                         wbc[3] == OP_SPECIAL_OBJECT_MAPPED_ARGUMENTS) &&
+                        wbc[4] == OP_put_loc1 && wbc[5] == OP_get_loc0 && wbc[6] == OP_get_field &&
+                        wbc[11] == OP_get_field2 && get_u32(wbc + 12) == JS_ATOM_apply &&
+                        wbc[16] == OP_get_loc0_loc1 && wbc[17] == OP_call_method &&
+                        get_u16(wbc + 18) == 2 && wbc[20] == OP_return_undef) {
+                        JSValue this_obj = tjit_ctor_alloc_this(ctx, new_target, p, cache);
+                        if (unlikely(JS_IsException(this_obj)))
+                            return 1;
+                        JSObject *proto0 = JS_VALUE_GET_OBJ(this_obj)->shape->proto;
+                        JSObject *fproto = JS_VALUE_GET_OBJ(ctx->function_proto);
+                        JSValue init_fn_val = JS_UNDEFINED;
+                        int verified_apply = 0;
+                        if (likely(cache && cache->wrap_cb == cb && cache->init_epoch &&
+                                   cache->init_epoch == ctx->rt->property_ic_epoch &&
+                                   cache->ctor_shape == p->shape && proto0 &&
+                                   proto0->shape == cache->proto_shape && fproto &&
+                                   fproto->shape == cache->fproto_shape)) {
+                            JSValue iv = proto0->prop[cache->init_slot].u.value;
+                            JSValue av = fproto->prop[cache->apply_slot].u.value;
+                            if (likely(JS_VALUE_GET_TAG(iv) == JS_TAG_OBJECT &&
+                                       JS_VALUE_GET_OBJ(iv)->shape == cache->init_fn_shape &&
+                                       JS_VALUE_GET_OBJ(iv)->class_id ==
+                                           JS_CLASS_BYTECODE_FUNCTION &&
+                                       JS_VALUE_GET_TAG(av) == JS_TAG_OBJECT &&
+                                       JS_VALUE_GET_OBJ(av) == cache->cached_apply_fn)) {
+                                init_fn_val = iv;
+                                verified_apply = 1;
                             }
-                            cur = cur->shape->proto;
                         }
-                        if (JS_VALUE_GET_TAG(init_fn_val) == JS_TAG_OBJECT) {
-                            JSObject *ifo = JS_VALUE_GET_OBJ(init_fn_val);
-                            if (ifo->class_id == JS_CLASS_BYTECODE_FUNCTION && !ifo->is_exotic &&
-                                ifo->shape->proto == fproto) {
-                                JSProperty *apr = NULL;
-                                if (!find_own_property(&apr, ifo, JS_ATOM_apply)) {
-                                    JSShapeProperty *aprs =
-                                        find_own_property(&apr, fproto, JS_ATOM_apply);
-                                    if (aprs && (aprs->flags & JS_PROP_TMASK) == JS_PROP_NORMAL &&
-                                        JS_VALUE_GET_TAG(apr->u.value) == JS_TAG_OBJECT &&
-                                        JS_VALUE_GET_OBJ(apr->u.value)->class_id ==
-                                            JS_CLASS_C_FUNCTION &&
-                                        JS_VALUE_GET_OBJ(apr->u.value)
-                                                ->u.cfunc.c_function.generic_magic ==
-                                            js_function_apply) {
-                                        verified_apply = 1;
-                                        if (cache && init_hop == 0 && proto0 &&
-                                            !proto0->is_exotic && cache->ctor_shape == p->shape &&
-                                            ctx->rt->property_ic_epoch) {
-                                            p->is_prototype = true;
-                                            proto0->is_prototype = true;
-                                            fproto->is_prototype = true;
-                                            cache->wrap_cb = cb;
-                                            cache->proto_shape = proto0->shape;
-                                            cache->init_slot = (uint32_t)(init_pr - proto0->prop);
-                                            cache->init_fn_shape = ifo->shape;
-                                            cache->fproto_shape = fproto->shape;
-                                            cache->apply_slot = (uint32_t)(apr - fproto->prop);
-                                            cache->cached_apply_fn = JS_VALUE_GET_OBJ(apr->u.value);
-                                            cache->init_epoch = ctx->rt->property_ic_epoch;
-                                            uint16_t init_est =
-                                                tjit_estimate_ctor_prop_cap(ifo, ifo);
-                                            if (init_est > cache->init_prop_cap)
-                                                cache->init_prop_cap = init_est;
+                        if (!verified_apply) {
+                            JSAtom init_atom = (JSAtom)get_u32(wbc + 7);
+                            JSObject *cur = proto0;
+                            JSProperty *init_pr = NULL;
+                            int init_hop = -1;
+                            for (int hop = 0; hop < 4 && cur; hop++) {
+                                if (cur->is_exotic)
+                                    break;
+                                JSProperty *pr = NULL;
+                                JSShapeProperty *prs = find_own_property(&pr, cur, init_atom);
+                                if (prs) {
+                                    if ((prs->flags & JS_PROP_TMASK) == JS_PROP_NORMAL) {
+                                        init_fn_val = pr->u.value;
+                                        init_pr = pr;
+                                        init_hop = hop;
+                                    }
+                                    break;
+                                }
+                                cur = cur->shape->proto;
+                            }
+                            if (JS_VALUE_GET_TAG(init_fn_val) == JS_TAG_OBJECT) {
+                                JSObject *ifo = JS_VALUE_GET_OBJ(init_fn_val);
+                                if (ifo->class_id == JS_CLASS_BYTECODE_FUNCTION &&
+                                    !ifo->is_exotic && ifo->shape->proto == fproto) {
+                                    JSProperty *apr = NULL;
+                                    if (!find_own_property(&apr, ifo, JS_ATOM_apply)) {
+                                        JSShapeProperty *aprs =
+                                            find_own_property(&apr, fproto, JS_ATOM_apply);
+                                        if (aprs &&
+                                            (aprs->flags & JS_PROP_TMASK) == JS_PROP_NORMAL &&
+                                            JS_VALUE_GET_TAG(apr->u.value) == JS_TAG_OBJECT &&
+                                            JS_VALUE_GET_OBJ(apr->u.value)->class_id ==
+                                                JS_CLASS_C_FUNCTION &&
+                                            JS_VALUE_GET_OBJ(apr->u.value)
+                                                    ->u.cfunc.c_function.generic_magic ==
+                                                js_function_apply) {
+                                            verified_apply = 1;
+                                            if (cache && init_hop == 0 && proto0 &&
+                                                !proto0->is_exotic &&
+                                                cache->ctor_shape == p->shape &&
+                                                ctx->rt->property_ic_epoch) {
+                                                p->is_prototype = true;
+                                                proto0->is_prototype = true;
+                                                fproto->is_prototype = true;
+                                                cache->wrap_cb = cb;
+                                                cache->proto_shape = proto0->shape;
+                                                cache->init_slot =
+                                                    (uint32_t)(init_pr - proto0->prop);
+                                                cache->init_fn_shape = ifo->shape;
+                                                cache->fproto_shape = fproto->shape;
+                                                cache->apply_slot = (uint32_t)(apr - fproto->prop);
+                                                cache->cached_apply_fn =
+                                                    JS_VALUE_GET_OBJ(apr->u.value);
+                                                cache->init_epoch = ctx->rt->property_ic_epoch;
+                                                uint16_t init_est =
+                                                    tjit_estimate_ctor_prop_cap(ifo, ifo);
+                                                if (init_est > cache->init_prop_cap)
+                                                    cache->init_prop_cap = init_est;
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
-                    }
-                    if (verified_apply) {
-                        JSFunctionBytecode *icb =
-                            JS_VALUE_GET_OBJ(init_fn_val)->u.func.function_bytecode;
-                        if (unlikely(!icb->byte_code_buf && icb->lazy_state && icb->realm))
-                            (void)qjs_lazy_materialize_func(icb->realm, icb);
-                        int drc = -1;
-                        JSValue init_ret = JS_UNDEFINED;
-                        if (!icb->tjit_code) {
-                            TJitCode *ijc = tjit_compile_function_ex(
-                                icb->realm, icb, JS_VALUE_GET_OBJ(init_fn_val)->u.func.var_refs);
-                            if (ijc)
-                                tjit_bind_code(icb, ijc);
-                        }
-                        if (icb->tjit_code) {
-                            if (icb->tjit_code->flags & TJIT_FLAG_NO_PUT_ARG) {
-                                drc = tjit_direct_call_js(ctx, init_fn_val, this_obj, argc,
-                                                          call_argv, &init_ret);
-                            } else if (argc <= 16) {
-                                JSValue tmp_argv[16];
-                                for (int i = 0; i < argc; i++)
-                                    tmp_argv[i] = JS_DupValue(ctx, call_argv[i]);
-                                drc = tjit_direct_call_js(ctx, init_fn_val, this_obj, argc,
-                                                          tmp_argv, &init_ret);
-                                for (int i = 0; i < argc; i++)
-                                    JS_FreeValue(ctx, tmp_argv[i]);
+                        if (verified_apply) {
+                            JSFunctionBytecode *icb =
+                                JS_VALUE_GET_OBJ(init_fn_val)->u.func.function_bytecode;
+                            if (unlikely(!icb->byte_code_buf && icb->lazy_state && icb->realm))
+                                (void)qjs_lazy_materialize_func(icb->realm, icb);
+                            int drc = -1;
+                            JSValue init_ret = JS_UNDEFINED;
+                            if (!icb->tjit_code) {
+                                TJitCode *ijc = tjit_compile_function_ex(
+                                    icb->realm, icb,
+                                    JS_VALUE_GET_OBJ(init_fn_val)->u.func.var_refs);
+                                if (ijc)
+                                    tjit_bind_code(icb, ijc);
+                            }
+                            if (icb->tjit_code) {
+                                if (icb->tjit_code->flags & TJIT_FLAG_NO_PUT_ARG) {
+                                    drc = tjit_direct_call_js(ctx, init_fn_val, this_obj, argc,
+                                                              call_argv, &init_ret);
+                                } else if (argc <= 16) {
+                                    JSValue tmp_argv[16];
+                                    for (int i = 0; i < argc; i++)
+                                        tmp_argv[i] = JS_DupValue(ctx, call_argv[i]);
+                                    drc = tjit_direct_call_js(ctx, init_fn_val, this_obj, argc,
+                                                              tmp_argv, &init_ret);
+                                    for (int i = 0; i < argc; i++)
+                                        JS_FreeValue(ctx, tmp_argv[i]);
+                                }
+                            }
+                            if (drc == 0) {
+                                if (unlikely(JS_VALUE_HAS_REF_COUNT(init_ret)))
+                                    JS_FreeValue(ctx, init_ret);
+                                ret = this_obj;
+                                handled = 1;
+                            } else if (drc > 0) {
+                                JS_FreeValue(ctx, this_obj);
+                                return 1;
                             }
                         }
-                        if (drc == 0) {
-                            if (unlikely(JS_VALUE_HAS_REF_COUNT(init_ret)))
-                                JS_FreeValue(ctx, init_ret);
-                            ret = this_obj;
-                            handled = 1;
-                        } else if (drc > 0) {
+                        if (!handled)
                             JS_FreeValue(ctx, this_obj);
-                            return 1;
+                    }
+                }
+                if (!handled &&
+                    ((cb->tjit_code && !cb->tjit_code->disabled &&
+                      (cb->tjit_code->flags & TJIT_FLAG_FAST_CALL)) ||
+                     (!cb->tjit_code && cb->tjit_hotness != UINT32_MAX && ctx->rt->tjit_rt &&
+                      tjit_should_compile_hot(ctx->rt->tjit_rt, cb, cb->tjit_hotness + 1u)))) {
+                    JSValue this_obj = tjit_ctor_alloc_this(ctx, new_target, p, cache);
+                    if (unlikely(JS_IsException(this_obj)))
+                        return 1;
+                    int drc = tjit_direct_call_js_nt(ctx, func_obj, this_obj, new_target, argc,
+                                                     call_argv, &ret, 1);
+                    if (drc == 0) {
+                        if (JS_IsObject(ret)) {
+                            JS_FreeValue(ctx, this_obj);
+                        } else {
+                            JS_FreeValue(ctx, ret);
+                            ret = this_obj;
                         }
-                    }
-                    if (!handled)
+                        handled = 1;
+                    } else if (drc > 0) {
                         JS_FreeValue(ctx, this_obj);
-                }
-            }
-                if (!handled && ((cb->tjit_code && !cb->tjit_code->disabled &&
-                        (cb->tjit_code->flags & TJIT_FLAG_FAST_CALL)) ||
-                       (!cb->tjit_code && cb->tjit_hotness != UINT32_MAX && ctx->rt->tjit_rt &&
-                        tjit_should_compile_hot(ctx->rt->tjit_rt, cb, cb->tjit_hotness + 1u)))) {
-                JSValue this_obj = tjit_ctor_alloc_this(ctx, new_target, p, cache);
-                if (unlikely(JS_IsException(this_obj)))
-                    return 1;
-                int drc = tjit_direct_call_js_nt(ctx, func_obj, this_obj, new_target, argc,
-                                                 call_argv, &ret, 1);
-                if (drc == 0) {
-                    if (JS_IsObject(ret)) {
-                        JS_FreeValue(ctx, this_obj);
+                        return 1;
                     } else {
-                        JS_FreeValue(ctx, ret);
-                        ret = this_obj;
+                        JS_FreeValue(ctx, this_obj);
                     }
-                    handled = 1;
-                } else if (drc > 0) {
-                    JS_FreeValue(ctx, this_obj);
-                    return 1;
-                } else {
-                    JS_FreeValue(ctx, this_obj);
-                }
                 }
             }
         }

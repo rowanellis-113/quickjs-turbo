@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 import fs from "node:fs";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
 
 function parseArgs(argv) {
   const out = {};
@@ -104,24 +103,15 @@ const args = parseArgs(process.argv);
 const vendorDir = path.resolve(args["vendor-dir"]);
 const abiHeader = args["abi-header"] ? path.resolve(args["abi-header"]) : "";
 const outJs = path.resolve(args["out-js"]);
-const outC = path.resolve(args["out-c"]);
 
 verifyAbiHeader(abiHeader);
-const rawBundle = bundlePureJsTalaria(vendorDir);
-
-const { createTalariaSession } = await import(pathToFileURL(path.join(vendorDir, "src/compiler.mjs")).href);
 const t0 = performance.now();
-const session = createTalariaSession();
-const selfTransformed = session.transformFile(rawBundle, "vm/src/talaria/self_bundle.mjs");
-const kernelCount = session.getKernelCount();
-const selfKernelsC = session.emitRegistryC("talaria_self_init", false);
+const rawBundle = bundlePureJsTalaria(vendorDir);
 const dt = (performance.now() - t0).toFixed(1);
 
 fs.mkdirSync(path.dirname(outJs), { recursive: true });
-fs.mkdirSync(path.dirname(outC), { recursive: true });
-fs.writeFileSync(outJs, selfTransformed || rawBundle, "utf8");
-fs.writeFileSync(outC, selfKernelsC, "utf8");
+fs.writeFileSync(outJs, rawBundle, "utf8");
 
 console.log(
-  `[Talaria Self-Bootstrap] Compiled vm/src/talaria (${rawBundle.length} bytes) -> ${kernelCount} Zero-Frame self-hosted C kernels in ${dt} ms`
+  `[Talaria Self-Bootstrap] Bundled vm/src/talaria TBC compiler (${rawBundle.length} bytes) in ${dt} ms`
 );

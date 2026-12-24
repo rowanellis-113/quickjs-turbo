@@ -142,13 +142,11 @@ def run_engine(cmd_prefix: list[str], script: Path, timeout: int) -> tuple[int, 
 
 
 def run_aot_candidate(
-    args, script: Path, tmp: Path, seed: int, emu: list[str]
+    args, script: Path, tmp: Path, seed: int, emu: list[str], qjs_cmd: list[str]
 ) -> tuple[int, bytes, bytes]:
-    c_src = tmp / f"fuzz_{seed}.c"
-    sfx = ".exe" if (os.name == "nt" or args.aot_system_name == "Windows") else ""
-    out_bin = tmp / f"fuzz_{seed}_bin{sfx}"
+    qbc_path = tmp / f"fuzz_{seed}.qbc"
     q_proc = subprocess.run(
-        [*emu, str(args.aot_qjsc), "--aot", "-e", "-C", "-o", str(c_src), str(script)],
+        [*emu, str(args.aot_qjsc), "--aot", "-b", "-C", "-o", str(qbc_path), str(script)],
         capture_output=True,
         text=False,
         timeout=args.timeout,
@@ -157,60 +155,14 @@ def run_aot_candidate(
     )
     if q_proc.returncode != 0:
         return q_proc.returncode, q_proc.stdout, q_proc.stderr
-    stem = Path(args.aot_cc).stem.lower()
-    is_cl = stem in ("cl", "clang-cl")
-    archives = [str(p) for p in (args.aot_libqjs_libc, args.aot_libqjs) if p and p.exists()]
-    includes = [str(args.aot_upstream_dir)] if args.aot_upstream_dir else []
-    if is_cl:
-        rt_map = {"MultiThreaded": "/MT", "MultiThreadedDLL": "/MD"}
-        rt_flag = rt_map.get(args.aot_cl_rt or "", "/MD")
-        c11 = ["/experimental:c11atomics"] if stem == "cl" else []
-        cc_cmd = [
-            args.aot_cc,
-            "/nologo",
-            "/O1",
-            rt_flag,
-            "/std:c11",
-            *c11,
-            "/utf-8",
-            "/D_CRT_SECURE_NO_WARNINGS",
-            "/DWIN32_LEAN_AND_MEAN",
-            *[f"/I{inc}" for inc in includes],
-            str(c_src),
-            *archives,
-            f"/Fe:{out_bin}",
-            "/link",
-            "/STACK:8388608",
-        ]
-    else:
-        sys_libs = (
-            ["-lm", "-lpthread"]
-            if args.aot_system_name == "Darwin"
-            else ["-lm", "-lpthread", "-ldl"]
-        )
-        if os.name == "nt":
-            sys_libs = ["-Wl,--stack,8388608", "-static", "-static-libgcc", "-lm", "-lpthread"]
-        cc_cmd = [
-            args.aot_cc,
-            "-O1",
-            "-std=gnu11",
-            *[f"-I{inc}" for inc in includes],
-            str(c_src),
-            *archives,
-            *sys_libs,
-            "-o",
-            str(out_bin),
-        ]
-    c_proc = subprocess.run(
-        cc_cmd, capture_output=True, text=False, timeout=args.timeout * 2, check=False
-    )
-    if c_proc.returncode != 0:
-        return c_proc.returncode, c_proc.stdout, c_proc.stderr
     run_proc = subprocess.run(
-        [*emu, str(out_bin)], capture_output=True, text=False, timeout=args.timeout, check=False
+        [*qjs_cmd, str(qbc_path)],
+        capture_output=True,
+        text=False,
+        timeout=args.timeout,
+        check=False,
     )
-    c_src.unlink(missing_ok=True)
-    out_bin.unlink(missing_ok=True)
+    qbc_path.unlink(missing_ok=True)
     return run_proc.returncode, run_proc.stdout, run_proc.stderr
 
 
@@ -242,13 +194,7 @@ def split_cmd(raw: str) -> list[str]:
 def main() -> int:
     ap = argparse.ArgumentParser(description="Grammar-aware differential JS fuzzer")
     ap.add_argument("--candidate", default="", help="Candidate qjs command")
-    ap.add_argument("--aot-qjsc", type=Path, help="Compile candidate via qjsc --aot -e")
-    ap.add_argument("--aot-cc", default="cc", help="C compiler for --aot-qjsc")
-    ap.add_argument("--aot-libqjs", type=Path, help="Path to libqjs for --aot-qjsc")
-    ap.add_argument("--aot-libqjs-libc", type=Path, help="Path to libqjs-libc for --aot-qjsc")
-    ap.add_argument("--aot-upstream-dir", type=Path, help="Path to quickjs.h directory")
-    ap.add_argument("--aot-system-name", default="")
-    ap.add_argument("--aot-cl-rt", default="")
+    ap.add_argument("--aot-qjsc", type=Path, help="Compile candidate via qjsc --aot -b (.qbc TBC)")
     ap.add_argument("--aot-emulator", default="")
     ap.add_argument("--reference", required=True, help="Reference qjs command")
     ap.add_argument("--seed", type=int, default=20261206, help="Starting deterministic seed")
@@ -281,7 +227,7 @@ def main() -> int:
                 fh.write(src)
 
             if args.aot_qjsc:
-                c_rc, c_out, c_err = run_aot_candidate(args, js_path, tmp, seed, emu)
+                c_rc, c_out, c_err = run_aot_candidate(args, js_path, tmp, seed, emu, ref_cmd)
             else:
                 c_rc, c_out, c_err = run_engine(cand_cmd, js_path, args.timeout)
             r_rc, r_out, r_err = run_engine(ref_cmd, js_path, args.timeout)
