@@ -68,7 +68,7 @@ def core_overlay(text):
         text = replace_once(
             text,
             "    js_hybrid_run_full_gc(rt);",
-            "    tjit_flush_pools(rt); js_hybrid_run_full_gc(rt); tjit_flush_pools(rt); js_arena_backing_purge(rt); rt->hybrid_gc_full_malloc = rt->malloc_state.malloc_size;",
+            "    tjit_flush_pools(rt); js_hybrid_run_full_gc(rt); tjit_flush_pools(rt); if (!rt->current_stack_frame || rt->in_free || rt->malloc_state.malloc_limit) js_arena_backing_purge(rt); { size_t _hm = rt->malloc_state.malloc_size; if (_hm < 1048576u && rt->tjit_rt && !rt->malloc_state.malloc_limit) { _hm += rt->tjit_rt->total_bytes; if (_hm > 1048576u) _hm = 1048576u; } rt->hybrid_gc_full_malloc = _hm; }",
         )
     else:
         text = replace_once(

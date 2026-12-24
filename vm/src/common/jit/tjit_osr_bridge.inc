@@ -378,6 +378,8 @@ tjit_linux_try_call_direct(JSContext *ctx, JSValueConst func_obj, JSValueConst t
 #endif
     JSObject *p = JS_VALUE_GET_OBJ(func_obj);
     JSFunctionBytecode *cb = p->u.func.function_bytecode;
+    if (unlikely(!cb->byte_code_buf && cb->lazy_state && cb->realm))
+        (void)qjs_lazy_materialize_func(cb->realm, cb);
     if (unlikely(!cb->byte_code_buf))
         return 0;
     JSContext *callee_ctx = cb->realm;

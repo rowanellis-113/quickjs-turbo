@@ -20,7 +20,7 @@ set(qjs_upstream_source_pin
     "quickjs-libc.c:60b8af33a1404a842f00de2ccf70d97ebc9a789bdcbe075a6c01b4df47c081a6"
     "quickjs-libc.h:55c6b4504124941903fc09c35aecedddb88fa45c27d5e62c65962bb670ae17d1"
     "qjs.c:ed4ad1b1cff7411f73c98855bddf383bf040bcf79dc950b32b17c1a8edda3a7c"
-    "qjsc.c:f0658230fbb4953d9727681f57b0ac980f135ded62d6a1fe88616d78b1b1bb10")
+    "qjsc.c:fa9657362b9e87f9f48fc300754af77637d7c42e34e23d6a8a9bc9c3b0efd351")
 
 # Normalize checkout line endings; preserve the upstream source bytes otherwise.
 if(NOT DEFINED QJS_UPSTREAM_DIR)

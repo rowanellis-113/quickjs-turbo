@@ -68,9 +68,11 @@ endif()
 
 add_custom_command(
     OUTPUT "${qjs_wasm_portable_core}" "${qjs_wasm_portable_dir}/WASM-PORTABLE-WJIT.json"
+    BYPRODUCTS "${qjs_wasm_portable_dir}/quickjs-wasm32-property-wire.h"
     COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tools/wasm/prepare_wasm32.py"
             ${qjs_wasm_portable_gen_args}
     DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tools/wasm/prepare_wasm32.py"
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/talaria/vm-bridge/patch_native_zf.py"
             "${CMAKE_CURRENT_SOURCE_DIR}/src/wasm/wasm32-runtime.inc"
             "${CMAKE_CURRENT_SOURCE_DIR}/src/wasm/wasi-jit-bridge.h"
             "${CMAKE_CURRENT_SOURCE_DIR}/src/wasm/wjit-ir.inc"

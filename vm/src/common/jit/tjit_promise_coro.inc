@@ -908,8 +908,10 @@ static __attribute__((hot)) int tjit_try_fast_create_generator(JSContext *ctx, J
     if (unlikely(fp->class_id != JS_CLASS_GENERATOR_FUNCTION || fp->is_exotic))
         return -1;
     JSFunctionBytecode *cb = fp->u.func.function_bytecode;
+    if (cb && unlikely(!cb->byte_code_buf && cb->lazy_state && cb->realm == ctx))
+        (void)qjs_lazy_materialize_func(ctx, cb);
     if (unlikely(!cb || cb->func_kind != JS_FUNC_GENERATOR || cb->realm != ctx ||
-                 cb->byte_code_len <= 0 || js_check_stack_overflow(rt, 1024)))
+                 !cb->byte_code_buf || cb->byte_code_len <= 0 || js_check_stack_overflow(rt, 1024)))
         return -1;
 
     const uint8_t *bc = cb->byte_code_buf;

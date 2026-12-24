@@ -64,6 +64,7 @@ function bundlePureJsTalaria(vendorDir) {
   const acornPath = path.join(vendorDir, "node_modules/acorn/dist/acorn.mjs");
   const irPath = path.join(vendorDir, "src/core/ir.mjs");
   const dfgPath = path.join(vendorDir, "src/core/dfg_passes.mjs");
+  const tbcPath = path.join(vendorDir, "src/tbc_emit.mjs");
   const compPath = path.join(vendorDir, "src/compiler.mjs");
 
   let acornCode = fs.readFileSync(acornPath, "utf8");
@@ -82,6 +83,7 @@ function bundlePureJsTalaria(vendorDir) {
 
   const irCode = stripModuleSyntax(fs.readFileSync(irPath, "utf8"));
   const dfgCode = stripModuleSyntax(fs.readFileSync(dfgPath, "utf8"));
+  const tbcCode = stripModuleSyntax(fs.readFileSync(tbcPath, "utf8"));
   const compCode = stripModuleSyntax(fs.readFileSync(compPath, "utf8"));
 
   return [
@@ -92,6 +94,7 @@ function bundlePureJsTalaria(vendorDir) {
     "})();",
     irCode,
     dfgCode,
+    tbcCode,
     compCode,
     "",
   ].join("\n");

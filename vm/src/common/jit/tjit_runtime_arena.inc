@@ -761,7 +761,7 @@ static void tjit_on_bytecode_free(JSRuntime *rt, JSFunctionBytecode *b)
         }
     }
     TJitRuntime *jrt = rt->tjit_rt;
-    if (jrt) {
+    if (jrt && b->byte_code_buf != NULL) {
         jrt->bc_free_epoch++;
         memset(jrt->ctor_bc_cache, 0, sizeof(jrt->ctor_bc_cache));
         for (TJitClosSiteChunk *cc = (TJitClosSiteChunk *)jrt->clos_site_chunks; cc;
@@ -1102,6 +1102,7 @@ static void tjit_flush_pools(JSRuntime *rt)
     TJitRuntime *jrt = rt->tjit_rt;
     if (!jrt)
         return;
+    int keep_mapped = (rt->current_stack_frame != NULL && !rt->in_free && !rt->malloc_state.malloc_limit);
     js_hybrid_flush_med_pools(rt);
     memset(jrt->norm_sh_cache, 0, sizeof(jrt->norm_sh_cache));
     if (jrt->io_pool) {
@@ -1152,11 +1153,18 @@ static void tjit_flush_pools(JSRuntime *rt)
                 js_free_shape(rt, ns);
             }
         }
-        tjit_zero_and_discard(jrt->mega_trans_cache,
-                              TJIT_MEGA_TRANS_SIZE * sizeof(TJitMegaTransEntry));
+        if (keep_mapped)
+            memset(jrt->mega_trans_cache, 0, TJIT_MEGA_TRANS_SIZE * sizeof(TJitMegaTransEntry));
+        else
+            tjit_zero_and_discard(jrt->mega_trans_cache,
+                                  TJIT_MEGA_TRANS_SIZE * sizeof(TJitMegaTransEntry));
     }
-    if (jrt->istr_cache)
-        tjit_zero_and_discard(jrt->istr_cache, TJIT_ISTR_CACHE_SIZE * sizeof(TJitIStrPropEntry));
+    if (jrt->istr_cache) {
+        if (keep_mapped)
+            memset(jrt->istr_cache, 0, TJIT_ISTR_CACHE_SIZE * sizeof(TJitIStrPropEntry));
+        else
+            tjit_zero_and_discard(jrt->istr_cache, TJIT_ISTR_CACHE_SIZE * sizeof(TJitIStrPropEntry));
+    }
     jrt->ap_fast_sh = NULL;
     jrt->ap_pop_fn = NULL;
     jrt->ap_push_fn = NULL;
@@ -1174,11 +1182,17 @@ static void tjit_flush_pools(JSRuntime *rt)
         }
         if (free_table)
             free(sk);
+        else if (keep_mapped)
+            memset(sk, 0, TJIT_SK_CACHE_SIZE * sizeof(TJitStrKeyEntry));
         else
             tjit_zero_and_discard(sk, TJIT_SK_CACHE_SIZE * sizeof(TJitStrKeyEntry));
     }
-    if (jrt->mega_cache)
-        tjit_zero_and_discard(jrt->mega_cache, TJIT_MEGA_CACHE_SIZE * sizeof(TJitMegaEntry));
+    if (jrt->mega_cache) {
+        if (keep_mapped)
+            memset(jrt->mega_cache, 0, TJIT_MEGA_CACHE_SIZE * sizeof(TJitMegaEntry));
+        else
+            tjit_zero_and_discard(jrt->mega_cache, TJIT_MEGA_CACHE_SIZE * sizeof(TJitMegaEntry));
+    }
     if (jrt->bric_pool) {
         TJitBracketICSite *bp = (TJitBracketICSite *)jrt->bric_pool;
         for (uint32_t i = 0; i < jrt->bric_pool_next; i++) {

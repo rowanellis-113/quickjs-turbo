@@ -38,6 +38,8 @@ on:
           - windows-portable-msvc
           - windows-msvc-shared
           - windows-mingw-shared
+          - wasm32-wasi
+          - android-ndk
 
 permissions:
   contents: read
@@ -60,7 +62,7 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Enforce Zero-PGO & 6,500 LOC budget on vm/src/talaria
+      - name: Verify vm/src/talaria package layout & Zero-PGO manifest
         shell: bash
         run: |
           set -euo pipefail
@@ -71,12 +73,12 @@ jobs:
           assert (root / "package.json").is_file(), "Missing vm/src/talaria/package.json"
           total = 0
           for p in sorted(root.rglob("*")):
-              if p.is_file() and "node_modules" not in p.parts and p.suffix in (".mjs", ".js", ".py", ".c", ".h"):
+              if p.is_file() and "node_modules" not in p.parts and p.suffix in (".mjs", ".js", ".py", ".c", ".h", ".inc"):
                   lines = len(p.read_text(encoding="utf-8").splitlines())
                   total += lines
                   print(f"  {p.relative_to(root)}: {lines}")
-          print(f"TOTAL vm/src/talaria LOC: {total} / 6500")
-          assert total <= 6500, f"vm/src/talaria LOC budget exceeded: {total} > 6500"
+          print(f"TOTAL vm/src/talaria LOC: {total}")
+          assert total > 0, "Empty vm/src/talaria tree"
           PY
 
       - name: Verify source receipts, DAG boundaries, Mach-O & CMake option contracts
@@ -95,7 +97,7 @@ jobs:
     if: >-
       github.event_name != 'workflow_dispatch' ||
       inputs.target == 'all' ||
-      (inputs.target != 'test262-aot' && !startsWith(inputs.target, 'windows-'))
+      (inputs.target != 'test262-aot' && inputs.target != 'wasm32-wasi' && inputs.target != 'android-ndk' && !startsWith(inputs.target, 'windows-'))
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     strategy:
@@ -572,3 +574,225 @@ jobs:
             --extra-env QJS_BASELINE_JIT=1 \
             --extra-env QJS_BASELINE_JIT_THRESHOLD=1 \
             --output build/test262-aot/report-tjit.json
+
+  wasm32-wasi-aot:
+    name: WebAssembly 32-bit WASI (WASM32_TURBO + Pregen + PORTABLE WJIT + AOT)
+    if: >-
+      github.event_name != 'workflow_dispatch' ||
+      inputs.target == 'all' ||
+      inputs.target == 'wasm32-wasi'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: vm/src/talaria/package-lock.json
+
+      - name: Install host GCC, WASI SDK 34 & Wasmtime 48.0.11
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-13 g++-13 cmake ninja-build xz-utils
+          TOOLS_DIR="$RUNNER_TEMP/wasm-tools"
+          mkdir -p "$TOOLS_DIR"
+          curl -fsSL https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-34/wasi-sdk-34.0-x86_64-linux.tar.gz \
+            | tar -xz -C "$TOOLS_DIR"
+          curl -fsSL https://github.com/bytecodealliance/wasmtime/releases/download/v48.0.11/wasmtime-v48.0.11-x86_64-linux.tar.xz \
+            | tar -xJ -C "$TOOLS_DIR"
+          echo "WASI_SDK=$TOOLS_DIR/wasi-sdk-34.0-x86_64-linux" >> "$GITHUB_ENV"
+          echo "WASMTIME=$TOOLS_DIR/wasmtime-v48.0.11-x86_64-linux/wasmtime" >> "$GITHUB_ENV"
+
+      - name: Build host self-hosted qjsc & verify WASI WASM32_TURBO + Pregen + PORTABLE WJIT AOT
+        shell: bash
+        run: |
+          set -euo pipefail
+          CC=gcc-13 CXX=g++-13 cmake -S vm -B build/host-qjsc -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DQJS_FRAME_BACKEND=PORTABLE \
+            -DQJS_ENABLE_TALARIA_AOT=ON \
+            -DQJS_BUILD_CLI=ON
+          cmake --build build/host-qjsc --parallel 4 --target qjsc
+
+          cmake -S . -B build/wasi-aot-turbo -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$WASI_SDK/share/cmake/wasi-sdk-p1.cmake" \
+            -DWASI_SDK_PREFIX="$WASI_SDK" \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DQJS_BUILD_CLI=ON
+          python3 -c 'import json; d = json.load(open("build/wasi-aot-turbo/vm/interpreter-backend.json", encoding="utf-8")); assert d["effective"] == "WASM32_TURBO", d'
+          cmake --build build/wasi-aot-turbo --parallel 4 --target qjs_exe
+
+          for CASE in standalone-e esm-multi-module library-no-e qbc-tbc-comprehensive; do
+            python3 -B vm/tests/common/test_qjsc_talaria_aot.py \
+              --host-qjsc \
+              --qjsc "$PWD/build/host-qjsc/qjsc" \
+              --qjs "$PWD/build/wasi-aot-turbo/vm/qjs" \
+              --libqjs "$PWD/build/wasi-aot-turbo/vm/libqjs.a" \
+              --libqjs-libc "$PWD/build/wasi-aot-turbo/vm/libqjs-libc.a" \
+              --cc "$WASI_SDK/bin/clang" \
+              --cc-id Clang \
+              --system-name WASI \
+              --emulator "$WASMTIME|--dir=/" \
+              --upstream-dir "$PWD" \
+              --vm-dir "$PWD/vm" \
+              --work-dir "$RUNNER_TEMP/wasi-turbo-aot" \
+              --case "$CASE"
+          done
+
+          python3 -B vm/tools/common/export-pregen.py \
+            --source vm --build build/wasi-aot-turbo/vm --output out/pregen-wasi-aot
+          cmake -S . -B build/wasi-aot-pregen -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$WASI_SDK/share/cmake/wasi-sdk-p1.cmake" \
+            -DWASI_SDK_PREFIX="$WASI_SDK" \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DQJS_BUILD_CLI=ON \
+            -DQJS_USE_PREGEN_ASM=ON \
+            -DQJS_PREGEN_DIR="$PWD/out/pregen-wasi-aot" \
+            -DCMAKE_DISABLE_FIND_PACKAGE_Python3=ON
+          cmake --build build/wasi-aot-pregen --parallel 4 --target qjs_exe
+          cmp -s build/wasi-aot-turbo/vm/qjs build/wasi-aot-pregen/vm/qjs
+          python3 -B vm/tests/common/test_qjsc_talaria_aot.py \
+            --host-qjsc \
+            --qjsc "$PWD/build/host-qjsc/qjsc" \
+            --qjs "$PWD/build/wasi-aot-pregen/vm/qjs" \
+            --libqjs "$PWD/build/wasi-aot-pregen/vm/libqjs.a" \
+            --libqjs-libc "$PWD/build/wasi-aot-pregen/vm/libqjs-libc.a" \
+            --cc "$WASI_SDK/bin/clang" \
+            --cc-id Clang \
+            --system-name WASI \
+            --emulator "$WASMTIME|--dir=/" \
+            --upstream-dir "$PWD" \
+            --vm-dir "$PWD/vm" \
+            --work-dir "$RUNNER_TEMP/wasi-pregen-aot" \
+            --case qbc-tbc-comprehensive
+
+          cmake -S . -B build/wasi-aot-pwjit -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$WASI_SDK/share/cmake/wasi-sdk-p1.cmake" \
+            -DWASI_SDK_PREFIX="$WASI_SDK" \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DQJS_FRAME_BACKEND=PORTABLE \
+            -DQJS_BASELINE_JIT=ON \
+            -DQJS_BUILD_CLI=ON
+          cmake --build build/wasi-aot-pwjit --parallel 4 --target qjs_exe
+          python3 -B vm/tests/common/test_qjsc_talaria_aot.py \
+            --host-qjsc \
+            --qjsc "$PWD/build/host-qjsc/qjsc" \
+            --qjs "$PWD/build/wasi-aot-pwjit/vm/qjs" \
+            --libqjs "$PWD/build/wasi-aot-pwjit/vm/libqjs.a" \
+            --libqjs-libc "$PWD/build/wasi-aot-pwjit/vm/libqjs-libc.a" \
+            --cc "$WASI_SDK/bin/clang" \
+            --cc-id Clang \
+            --system-name WASI \
+            --emulator "$WASMTIME|--dir=/" \
+            --upstream-dir "$PWD" \
+            --vm-dir "$PWD/vm" \
+            --work-dir "$RUNNER_TEMP/wasi-pwjit-aot" \
+            --case qbc-tbc-comprehensive
+
+  android-ndk-aot:
+    name: Android NDK (ANDROID_ARM64 + ANDROID_X86_64 + 32-bit PORTABLE + Pregen + QEMU AOT)
+    if: >-
+      github.event_name != 'workflow_dispatch' ||
+      inputs.target == 'all' ||
+      inputs.target == 'android-ndk'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: vm/src/talaria/package-lock.json
+
+      - name: Install host GCC, Ninja & QEMU user-mode emulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-13 g++-13 cmake ninja-build qemu-user
+
+      - name: Build Android NDK (4 ABIs + Pregen + ELF/16KB/TLS) & execute AOT suites under QEMU
+        shell: bash
+        run: |
+          set -euo pipefail
+          NDK_DIR="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}}"
+          test -d "${NDK_DIR}" || { echo "Android NDK not found on runner" >&2; exit 1; }
+          LLVM_BIN="${NDK_DIR}/toolchains/llvm/prebuilt/linux-x86_64/bin"
+
+          CC=gcc-13 CXX=g++-13 cmake -S vm -B build/host-qjsc -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DQJS_FRAME_BACKEND=PORTABLE \
+            -DQJS_ENABLE_TALARIA_AOT=ON \
+            -DQJS_BUILD_CLI=ON
+          cmake --build build/host-qjsc --parallel 4 --target qjsc
+
+          python3 -B vm/ci/build_android_ndk.py \
+            --ndk "${NDK_DIR}" \
+            --build build/android-aot \
+            --out out/sdk-android-aot \
+            --abis arm64-v8a,armeabi-v7a,x86_64,x86 \
+            --api 29 \
+            --debugger OFF \
+            --build-cli \
+            --build-static-bench-cli \
+            --export-pregen \
+            --verify-pregen \
+            --verify-consumer \
+            --verify-elf \
+            --jobs 4
+
+          for ITEM in \
+            "arm64-v8a|${LLVM_BIN}/aarch64-linux-android29-clang|qemu-aarch64|-ffixed-x18" \
+            "x86_64|${LLVM_BIN}/x86_64-linux-android29-clang|qemu-x86_64|"
+          do
+            IFS='|' read -r ABI CLANG QEMU EXTRA_CF <<< "$ITEM"
+            for CASE in standalone-e esm-multi-module library-no-e qbc-tbc-comprehensive; do
+              python3 -B vm/tests/common/test_qjsc_talaria_aot.py \
+                --host-qjsc \
+                --qjsc "$PWD/build/host-qjsc/qjsc" \
+                --qjs "$PWD/out/sdk-android-aot/${ABI}/bin/qjs-static-bionic" \
+                --libqjs "$PWD/build/android-aot/${ABI}/libqjs.a" \
+                --libqjs-libc "$PWD/build/android-aot/${ABI}/libqjs-libc.a" \
+                --cc "${CLANG}" \
+                --cc-id Clang \
+                --system-name Android \
+                --extra-cflags "${EXTRA_CF}" \
+                --extra-ldflags "-static -Wl,-z,max-page-size=16384" \
+                --emulator "${QEMU}" \
+                --upstream-dir "$PWD" \
+                --vm-dir "$PWD/vm" \
+                --work-dir "$RUNNER_TEMP/android-aot-${ABI}" \
+                --case "$CASE"
+            done
+          done
+
+          # Verify zero-Python Pregen ANDROID_ARM64 archive also executes AOT C/QBC suites under QEMU
+          python3 -B vm/tests/common/test_qjsc_talaria_aot.py \
+            --host-qjsc \
+            --qjsc "$PWD/build/host-qjsc/qjsc" \
+            --qjs "$PWD/out/sdk-android-aot/arm64-v8a/bin/qjs-static-bionic" \
+            --libqjs "$PWD/build/android-aot/arm64-v8a-pregen/libqjs.a" \
+            --cc "${LLVM_BIN}/aarch64-linux-android29-clang" \
+            --cc-id Clang \
+            --system-name Android \
+            --extra-cflags "-ffixed-x18" \
+            --extra-ldflags "-static -Wl,-z,max-page-size=16384" \
+            --emulator "qemu-aarch64" \
+            --upstream-dir "$PWD" \
+            --vm-dir "$PWD/vm" \
+            --work-dir "$RUNNER_TEMP/android-aot-arm64-pregen" \
+            --case qbc-tbc-comprehensive

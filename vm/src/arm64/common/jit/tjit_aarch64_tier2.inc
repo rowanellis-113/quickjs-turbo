@@ -2576,6 +2576,8 @@ static int a64_t2_match_fwd_tail_method(JSContext *ctx, JSFunctionBytecode *call
 {
 #ifdef QJS_PROPERTY_IC
     TJitRuntime *jrt = ctx->rt->tjit_rt;
+    if (cb && unlikely(!cb->byte_code_buf && cb->lazy_state && cb->realm == ctx))
+        (void)qjs_lazy_materialize_func(ctx, cb);
     if (!jrt || !cb || !cb->byte_code_buf || cb->byte_code_len < 9 || cb->byte_code_len > 64)
         return 0;
     if (!cb->tjit_code || cb->tjit_code->call_ic_cnt == 0 || !jrt->call_ic_pool)
@@ -2650,11 +2652,18 @@ static int a64_t2_is_inlineable_leaf_callee_ex(JSContext *ctx, JSFunctionBytecod
     if (!cb || cb == caller_b || cb->realm != ctx || cb->func_kind != JS_FUNC_NORMAL)
         return 0;
 #ifdef QJS_TALARIA_ZERO_FRAME
-    if (cb->tlr_kernel_id != 0)
-        return 0;
+    {
+        static int8_t tlr_req_hits_a64 = -1;
+        if (unlikely(tlr_req_hits_a64 < 0))
+            tlr_req_hits_a64 = (getenv("TALARIA_REQUIRE_HITS") != NULL) ? 1 : 0;
+        if (cb->tlr_kernel_id != 0 && unlikely(tlr_req_hits_a64 != 0))
+            return 0;
+    }
 #endif
     if (cb->is_derived_class_constructor || cb->need_home_object)
         return 0;
+    if (unlikely(!cb->byte_code_buf && cb->lazy_state))
+        (void)qjs_lazy_materialize_func(ctx, cb);
     if (!cb->byte_code_buf || cb->byte_code_len <= 0 || cb->byte_code_len > 96)
         return 0;
     if (cb->arg_count > 4 || cb->var_count > 4 || cb->stack_size > 8 || cb->var_ref_count != 0 ||

@@ -930,6 +930,14 @@ static __attribute__((noinline)) JSValue qjs_wjit_h_call(QJSWasmFrame *wf, uint3
                 if (unlikely(qjs_lazy_materialize_func(ctx, cb) < 0))
                     return JS_EXCEPTION;
             }
+#ifdef QJS_TALARIA_ZERO_FRAME
+            if (unlikely(tlr_bc_has_kernel(cb) && ctx->interrupt_counter > 1)) {
+                ctx->interrupt_counter--;
+                rv = tlr_invoke_bytecode_kernel_val(ctx, cb, p, call_this, (int)call_argc,
+                                                    call_argc ? vc(cargv) : NULL);
+                goto finish_call;
+            }
+#endif
             if (likely(cb->func_kind == JS_FUNC_NORMAL && cb->byte_code_buf != NULL &&
                        ctx->interrupt_counter > 1 && qjs_wasm_debug_inactive(rt))) {
                 if (unlikely(qjs_wasm_arena_ptr == NULL))

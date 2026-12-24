@@ -16,9 +16,9 @@ def sha256_file(p: Path) -> str:
 
 def replace_once(text: str, old: str, new: str, label: str, allow_two: bool = False) -> str:
     cnt = text.count(old)
-    if cnt != 1 and not (allow_two and cnt == 2):
+    if cnt != 1 and not (allow_two and cnt in (1, 2, 3)):
         raise RuntimeError(f"[Talaria ZF {label}] Expected 1 occurrence, found {cnt}")
-    return text.replace(old, new, 1)
+    return text.replace(old, new) if allow_two else text.replace(old, new, 1)
 
 def patch_foundation_c(fnd_path: Path, backend: str) -> bool:
     src = fnd_path.read_text(encoding="utf-8")
@@ -34,7 +34,10 @@ def patch_foundation_c(fnd_path: Path, backend: str) -> bool:
         hdr_defs += "#define QJS_TALARIA_X86_TVM_BRIDGE 1\n"
     src = hdr_defs + src
 
-    common_decls = """#if defined(_WIN32) && defined(BUILDING_QJS_SHARED)
+    common_decls = """#if defined(__wasi__) || defined(EMSCRIPTEN)
+# include <stdatomic.h>
+#endif
+#if defined(_WIN32) && defined(BUILDING_QJS_SHARED)
 # define TLR_API __declspec(dllexport)
 #elif !defined(_WIN32) && (defined(__GNUC__) || defined(__clang__))
 # define TLR_API __attribute__((visibility("default")))
@@ -44,16 +47,19 @@ def patch_foundation_c(fnd_path: Path, backend: str) -> bool:
 #if defined(_MSC_VER) && !defined(__clang__)
 # define TLR_THREAD_LOCAL __declspec(thread)
 # define TLR_NOINLINE __declspec(noinline)
+# define TLR_UNUSED
 # define TLR_HOT
 # define TLR_HIDDEN
 #elif defined(_WIN32)
 # define TLR_THREAD_LOCAL __thread
 # define TLR_NOINLINE __attribute__((noinline))
+# define TLR_UNUSED __attribute__((unused))
 # define TLR_HOT __attribute__((hot))
 # define TLR_HIDDEN
 #else
 # define TLR_THREAD_LOCAL __thread
 # define TLR_NOINLINE __attribute__((noinline))
+# define TLR_UNUSED __attribute__((unused))
 # define TLR_HOT __attribute__((hot))
 # define TLR_HIDDEN __attribute__((visibility("hidden")))
 #endif
@@ -67,12 +73,17 @@ TLR_API int JS_TalariaPollInterrupt(JSContext *ctx);
 TLR_API int JS_TalariaDefaultArrayIterOk(JSContext *ctx);
 TLR_API int32_t JS_TalariaGetComparatorId(const void *bc_ptr);
 TLR_API uint32_t JS_TalariaGetStringHeaderSize(void);
+TLR_API JSValue JS_TalariaNewShapedObject(JSContext *ctx, JSValue *p_tmpl, int count, const JSAtom *atoms, const JSValue *values);
+TLR_HIDDEN JSValue JS_TalariaNewShapedObjectProto(JSContext *ctx, JSValue *p_tmpl, JSValue proto_val, int count, const JSAtom *atoms, const JSValue *values);
+TLR_HIDDEN uint16_t JS_TalariaGetKernelId(const void *bc_ptr);
+TLR_HIDDEN int JS_TalariaRegisterTbcBlob(JSContext *ctx, const uint8_t *buf, size_t len, uint16_t *out_kid_base, uint16_t *out_cid_base);
 static void tlr_bind_or_stash_bytecode(JSContext *ctx, JSFunctionBytecode *b, uint16_t kid1);
 static void tlr_unbind_bytecode(JSContext *ctx, JSFunctionBytecode *b);
 static void tlr_on_free_runtime(JSRuntime *rt);
 static void tlr_bc_get_wire_meta(const JSFunctionBytecode *b, uint16_t *out_kid, uint16_t *out_cid);
 static void tlr_bc_set_cmp_id(JSFunctionBytecode *b, uint16_t cid);
-static int tlr_invoke_bytecode_kernel(JSContext *ctx, JSFunctionBytecode *b, JSObject *func_obj, JSValueConst this_val, int argc, JSValueConst *argv, JSValue *out_ret);"""
+static int tlr_invoke_bytecode_kernel(JSContext *ctx, JSFunctionBytecode *b, JSObject *func_obj, JSValueConst this_val, int argc, JSValueConst *argv, JSValue *out_ret);
+static TLR_NOINLINE TLR_UNUSED JSValue tlr_invoke_bytecode_kernel_val(JSContext *ctx, JSFunctionBytecode *b, JSObject *func_obj, JSValueConst this_val, int argc, JSValueConst *argv);"""
 
     if has_tjit:
         tlr_decls = (
@@ -189,11 +200,15 @@ static int tlr_invoke_bytecode_kernel(JSContext *ctx, JSFunctionBytecode *b, JSO
 /* ============================================================================
  * Talaria Cross-Platform Zero-Frame Bridge (Linux / macOS / Windows / Portable)
  * ============================================================================ */
-_Static_assert(offsetof(JSArrayBuffer, detached) == 8 && offsetof(JSArrayBuffer, immutable) == 9, "Talaria JSArrayBuffer ABI");
+#if INTPTR_MAX == INT64_MAX
+_Static_assert(JS_CLASS_BYTECODE_FUNCTION == 13 && offsetof(JSArrayBuffer, detached) == 8 && offsetof(JSArrayBuffer, immutable) == 9 && offsetof(JSObject, class_id) == 18 && offsetof(JSObject, shape) == 24 && offsetof(JSObject, prop) == 32 && offsetof(JSObject, u.array.u1) == 48 && offsetof(JSObject, u.array_buffer) == 48 && offsetof(JSObject, u.func.function_bytecode) == 48 && offsetof(JSObject, u.typed_array) == 48 && offsetof(JSObject, u.array.u) == 56 && offsetof(JSObject, u.array.u.values) == 56 && offsetof(JSObject, u.func.var_refs) == 56 && offsetof(JSObject, u.func.home_object) == 64 && offsetof(JSObject, u.array.count) == 64 && offsetof(JSFunctionBytecode, byte_code_buf) == 24 && offsetof(JSFunctionBytecode, byte_code_len) == 32 && offsetof(JSFunctionBytecode, closure_var) == 48 && offsetof(JSFunctionBytecode, closure_var_count) == 66 && offsetof(JSShape, prop_hash_mask) == 24 && offsetof(JSShape, prop_count) == 32 && offsetof(JSShape, proto) == 48 && offsetof(JSShape, hash_table) == 56 && offsetof(JSTypedArray, buffer) == 24 && offsetof(JSVarRef, is_const) == 18 && offsetof(JSVarRef, pvalue) == 24, "Talaria 64-bit cross-platform QuickJS ABI layout");
+#else
+_Static_assert(JS_CLASS_BYTECODE_FUNCTION == 13 && offsetof(JSArrayBuffer, detached) == 8 && offsetof(JSArrayBuffer, immutable) == 9 && offsetof(JSObject, class_id) == 10 && offsetof(JSObject, shape) == 12 && offsetof(JSObject, prop) == 16 && offsetof(JSObject, u.array.u1) == 24 && offsetof(JSObject, u.array_buffer) == 24 && offsetof(JSObject, u.func.function_bytecode) == 24 && offsetof(JSObject, u.typed_array) == 24 && offsetof(JSObject, u.array.u) == 28 && offsetof(JSObject, u.array.u.values) == 28 && offsetof(JSObject, u.func.var_refs) == 28 && offsetof(JSObject, u.func.home_object) == 32 && offsetof(JSObject, u.array.count) == 32 && offsetof(JSFunctionBytecode, byte_code_buf) == 12 && offsetof(JSFunctionBytecode, byte_code_len) == 16 && offsetof(JSFunctionBytecode, closure_var) == 28 && offsetof(JSFunctionBytecode, closure_var_count) == 42 && offsetof(JSShape, prop_hash_mask) == 16 && offsetof(JSShape, prop_count) == 24 && offsetof(JSShape, proto) == 36 && offsetof(JSShape, hash_table) == 40 && offsetof(JSTypedArray, buffer) == 12 && offsetof(JSVarRef, is_const) == 10 && offsetof(JSVarRef, pvalue) == 12, "Talaria 32-bit cross-platform QuickJS ABI layout");
+#endif
 typedef struct TlrRtSlotEntry { JSRuntime *rt; const TlrZeroFrameTable *table; JSContext *inited_ctx; int explicit_bind; } TlrRtSlotEntry;
 static TlrRtSlotEntry *g_tlr_rt_slots = NULL; static uint32_t g_tlr_rt_cap = 0, g_tlr_rt_live = 0; static _Atomic(uintptr_t) g_tlr_default_table_ptr = 0;
 static TlrZeroFrameTable g_tlr_legacy_table = { NULL, 0, NULL, NULL }; static _Atomic(uint64_t) g_tlr_epoch = 1;
-static _Atomic(int) g_tlr_rt_lock = 0; static TLR_THREAD_LOCAL JSRuntime *g_tlr_tls_rt = NULL;
+static _Atomic(int) g_tlr_rt_lock = 0; static TLR_THREAD_LOCAL JSRuntime *g_tlr_tls_rt = NULL; static TLR_THREAD_LOCAL JSContext *g_tlr_tls_ctx = NULL;
 static TLR_THREAD_LOCAL uint64_t g_tlr_tls_epoch = 0; static TLR_THREAD_LOCAL const TlrZeroFrameTable *g_tlr_tls_table = NULL;
 static inline void tlr_spin_lock(_Atomic(int) *lk) { while (atomic_exchange(lk, 1) != 0) {} }
 static inline void tlr_spin_unlock(_Atomic(int) *lk) { atomic_store(lk, 0); }
@@ -285,6 +300,13 @@ static void tlr_bc_set_cmp_id(JSFunctionBytecode *b, uint16_t cid) { if (!b || c
     if (e && e->kernel_id == 0 && !(e->wire_meta & 0x8000u)) res = (int32_t)e->wire_meta; tlr_spin_unlock(&g_tlr_meta_lock);
     return res;
 #endif
+} TLR_HIDDEN uint16_t JS_TalariaGetKernelId(const void *bc_ptr) {
+    const JSFunctionBytecode *b = (const JSFunctionBytecode *)bc_ptr; if (unlikely(!b)) return 0;
+#ifdef QJS_TALARIA_INLINE_BC
+    return b->tlr_kernel_id;
+#else
+    return tlr_bc_fast_kid(b);
+#endif
 } TLR_API uint32_t JS_TalariaGetStringHeaderSize(void) {
     return (uint32_t)sizeof(JSString); }
 static TlrRtSlotEntry *tlr_find_or_alloc_rt_slot_locked(JSRuntime *rt, int mode) { if (!rt) return NULL;
@@ -308,7 +330,7 @@ static TLR_NOINLINE const TlrZeroFrameTable *tlr_lookup_rt_table_slow(JSRuntime 
     return tlr_lookup_rt_table_slow(rt); }
 TLR_API void JS_TalariaRegisterTableRT(JSRuntime *rt, const TlrZeroFrameTable *table) { if (!rt) return;
     tlr_spin_lock(&g_tlr_rt_lock); TlrRtSlotEntry *sl = tlr_find_or_alloc_rt_slot_locked(rt, 2);
-    if (sl) { sl->table = table; sl->inited_ctx = NULL; sl->explicit_bind = 1; atomic_fetch_add(&g_tlr_epoch, 1u); }
+    if (sl) { sl->table = table; sl->inited_ctx = NULL; sl->explicit_bind = 1; g_tlr_tls_ctx = NULL; atomic_fetch_add(&g_tlr_epoch, 1u); }
     tlr_spin_unlock(&g_tlr_rt_lock); }
 TLR_API void JS_TalariaSetDefaultTable(const TlrZeroFrameTable *table) { atomic_store(&g_tlr_default_table_ptr, (uintptr_t)table);
     atomic_fetch_add(&g_tlr_epoch, 1u); }
@@ -317,7 +339,82 @@ TLR_API void JS_TalariaRegisterKernels(const TlrZeroFrameDesc *table, uint32_t c
     g_tlr_legacy_table.free_rt = NULL; JS_TalariaSetDefaultTable(&g_tlr_legacy_table);
 } TLR_API int JS_TalariaPollInterrupt(JSContext *ctx) {
     return (ctx && ctx->rt && ctx->rt->interrupt_handler) ? __js_poll_interrupts(ctx) : 0; }
-TLR_API int JS_TalariaDefaultArrayIterOk(JSContext *ctx) { return ctx ? qjs_default_array_iter_ctx_ok(ctx, NULL) : 0;
+TLR_API int JS_TalariaDefaultArrayIterOk(JSContext *ctx) { return (ctx && ctx->std_array_prototype) ? qjs_default_array_iter_ctx_ok(ctx, NULL) : 0;
+} TLR_API JSValue JS_TalariaNewShapedObject(JSContext *ctx, JSValue *p_tmpl, int count, const JSAtom *atoms, const JSValue *values) {
+    if (unlikely(!ctx || count < 0)) return JS_EXCEPTION;
+    if (count == 0) return JS_NewObject(ctx);
+    if (!p_tmpl) return JS_NewObjectFrom(ctx, count, atoms, values);
+    JSObject *def_proto = JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_OBJECT]);
+    if (unlikely(JS_VALUE_GET_TAG(*p_tmpl) != JS_TAG_OBJECT || JS_VALUE_GET_OBJ(*p_tmpl)->shape->proto != def_proto || JS_VALUE_GET_OBJ(*p_tmpl)->shape->prop_count != count)) {
+        if (!JS_IsUndefined(*p_tmpl)) { JS_FreeValue(ctx, *p_tmpl); *p_tmpl = JS_UNDEFINED; }
+        JSValue tmpl = JS_NewObject(ctx);
+        if (unlikely(JS_IsException(tmpl))) goto oom_vals;
+        for (int i = 0; i < count; i++) {
+            if (unlikely(JS_DefinePropertyValue(ctx, tmpl, atoms[i], JS_UNDEFINED, JS_PROP_C_W_E) < 0)) {
+                JS_FreeValue(ctx, tmpl);
+                goto oom_vals;
+            }
+        }
+        JSObject *tp = JS_VALUE_GET_OBJ(tmpl);
+        if (unlikely(tp->is_exotic || tp->fast_array || tp->shape->prop_count != count)) {
+            JS_FreeValue(ctx, tmpl);
+            return JS_NewObjectFrom(ctx, count, atoms, values);
+        }
+        *p_tmpl = tmpl;
+    }
+    JSShape *sh = js_dup_shape(JS_VALUE_GET_OBJ(*p_tmpl)->shape);
+    JSValue obj = JS_NewObjectFromShape(ctx, sh, JS_CLASS_OBJECT, NULL);
+    if (unlikely(JS_IsException(obj))) {
+    oom_vals:
+        for (int i = 0; i < count; i++) JS_FreeValue(ctx, values[i]);
+        return JS_EXCEPTION;
+    }
+    JSObject *op = JS_VALUE_GET_OBJ(obj);
+    for (int i = 0; i < count; i++) op->prop[i].u.value = values[i];
+    return obj;
+} TLR_HIDDEN JSValue JS_TalariaNewShapedObjectProto(JSContext *ctx, JSValue *p_tmpl, JSValue proto_val, int count, const JSAtom *atoms, const JSValue *values) {
+    if (unlikely(!ctx || count < 0)) return JS_EXCEPTION;
+    int ptag = JS_VALUE_GET_TAG(proto_val);
+    if (ptag != JS_TAG_OBJECT && ptag != JS_TAG_NULL) return JS_TalariaNewShapedObject(ctx, p_tmpl, count, atoms, values);
+    if (count == 0) return JS_NewObjectProto(ctx, proto_val);
+    JSObject *req_proto = (ptag == JS_TAG_OBJECT) ? JS_VALUE_GET_OBJ(proto_val) : NULL;
+    if (!p_tmpl) {
+        JSValue obj = JS_NewObjectProto(ctx, proto_val);
+        if (unlikely(JS_IsException(obj))) { for (int i = 0; i < count; i++) JS_FreeValue(ctx, values[i]); return JS_EXCEPTION; }
+        for (int i = 0; i < count; i++) {
+            if (unlikely(JS_DefinePropertyValue(ctx, obj, atoms[i], values[i], JS_PROP_C_W_E) < 0)) {
+                for (int j = i + 1; j < count; j++) JS_FreeValue(ctx, values[j]);
+                JS_FreeValue(ctx, obj); return JS_EXCEPTION;
+            }
+        }
+        return obj;
+    }
+    if (unlikely(JS_VALUE_GET_TAG(*p_tmpl) != JS_TAG_OBJECT || JS_VALUE_GET_OBJ(*p_tmpl)->shape->proto != req_proto || JS_VALUE_GET_OBJ(*p_tmpl)->shape->prop_count != count)) {
+        if (!JS_IsUndefined(*p_tmpl)) { JS_FreeValue(ctx, *p_tmpl); *p_tmpl = JS_UNDEFINED; }
+        JSValue tmpl = JS_NewObjectProto(ctx, proto_val);
+        if (unlikely(JS_IsException(tmpl))) goto oom_pvals;
+        for (int i = 0; i < count; i++) {
+            if (unlikely(JS_DefinePropertyValue(ctx, tmpl, atoms[i], JS_UNDEFINED, JS_PROP_C_W_E) < 0)) {
+                JS_FreeValue(ctx, tmpl); goto oom_pvals;
+            }
+        }
+        JSObject *tp = JS_VALUE_GET_OBJ(tmpl);
+        if (unlikely(tp->is_exotic || tp->fast_array || tp->shape->prop_count != count)) {
+            JS_FreeValue(ctx, tmpl);
+            return JS_TalariaNewShapedObjectProto(ctx, NULL, proto_val, count, atoms, values);
+        }
+        *p_tmpl = tmpl;
+    }
+    JSShape *sh = js_dup_shape(JS_VALUE_GET_OBJ(*p_tmpl)->shape);
+    JSValue obj = JS_NewObjectFromShape(ctx, sh, JS_CLASS_OBJECT, NULL);
+    if (unlikely(JS_IsException(obj))) {
+    oom_pvals:
+        for (int i = 0; i < count; i++) JS_FreeValue(ctx, values[i]);
+        return JS_EXCEPTION;
+    }
+    JSObject *op = JS_VALUE_GET_OBJ(obj);
+    for (int i = 0; i < count; i++) op->prop[i].u.value = values[i];
+    return obj;
 } static void tlr_on_free_runtime(JSRuntime *rt) {
     if (!rt) return; const TlrZeroFrameTable *tbl = NULL;
     tlr_spin_lock(&g_tlr_rt_lock); for (uint32_t i = 0; i < g_tlr_rt_cap; i++) {
@@ -326,7 +423,7 @@ TLR_API int JS_TalariaDefaultArrayIterOk(JSContext *ctx) { return ctx ? qjs_defa
             if (g_tlr_rt_live > 0 && --g_tlr_rt_live == 0) { free(g_tlr_rt_slots); g_tlr_rt_slots = NULL; g_tlr_rt_cap = 0; }
             atomic_fetch_add(&g_tlr_epoch, 1u); break; }
     } tlr_spin_unlock(&g_tlr_rt_lock);
-    if (tbl && tbl->free_rt) tbl->free_rt(rt); if (g_tlr_tls_rt == rt) { g_tlr_tls_rt = NULL; g_tlr_tls_table = NULL; }
+    if (tbl && tbl->free_rt) tbl->free_rt(rt); if (g_tlr_tls_rt == rt) { g_tlr_tls_rt = NULL; g_tlr_tls_ctx = NULL; g_tlr_tls_table = NULL; }
 } static void tlr_unbind_bytecode(JSContext *ctx, JSFunctionBytecode *b) {
     if (!b || !tlr_bc_has_kernel(b)) return;
 #ifdef QJS_TALARIA_INLINE_BC
@@ -335,6 +432,7 @@ TLR_API int JS_TalariaDefaultArrayIterOk(JSContext *ctx) { return ctx ? qjs_defa
         TJitCode *jc = b->tjit_code; if (jc->entry == (uint8_t *)(uintptr_t)tlr_tjit_state_entry || (rt->tjit_rt && jc->entry == rt->tjit_rt->tlr_state_entry))
             tjit_detach_and_retire_or_free_code(rt, b, jc, 0); }
     FRAME_KIND(b) = orig_fk;
+    if (b->tjit_hotness != UINT32_MAX && b->tjit_hotness < 64u) b->tjit_hotness = 64u;
 #else
     (void)ctx; uint8_t orig_fk = 0;
     tlr_spin_lock(&g_tlr_meta_lock); TlrBcMetaEntry *e = tlr_meta_find_locked(b);
@@ -362,22 +460,31 @@ TLR_API int JS_TalariaDefaultArrayIterOk(JSContext *ctx) { return ctx ? qjs_defa
     }
     tlr_spin_unlock(&g_tlr_meta_lock);
 #endif
+} static TLR_NOINLINE int tlr_lazy_prepare_call(JSContext *ctx, JSFunctionBytecode *b, const TlrZeroFrameTable *tbl, const TlrZeroFrameDesc *desc) {
+    if (tbl->ensure_ctx && g_tlr_tls_ctx != ctx) {
+        tlr_spin_lock(&g_tlr_rt_lock); TlrRtSlotEntry *sl = tlr_find_or_alloc_rt_slot_locked(ctx->rt, 1);
+        int need_init = (sl && sl->inited_ctx != ctx); tlr_spin_unlock(&g_tlr_rt_lock);
+        if (need_init) {
+            if (!tbl->ensure_ctx(ctx)) return 0;
+            tlr_spin_lock(&g_tlr_rt_lock); sl = tlr_find_or_alloc_rt_slot_locked(ctx->rt, 0); if (sl) sl->inited_ctx = ctx; tlr_spin_unlock(&g_tlr_rt_lock);
+        }
+        g_tlr_tls_ctx = ctx;
+    }
+    if (desc->num_captures > 0 && desc->cap_map[0] == 65535u) {
+        for (uint16_t k = 0; k < desc->num_captures; k++) {
+            JSAtom ca = JS_NewAtom(ctx, desc->capture_names[k]); if (ca == JS_ATOM_NULL) return 0;
+            int found = -1; for (int i = 0; i < b->closure_var_count; i++) if (b->closure_var[i].var_name == ca) { found = i; break; }
+            JS_FreeAtom(ctx, ca); if (found < 0) return 0;
+            tlr_spin_lock(&g_tlr_rt_lock); desc->cap_map[k] = (uint16_t)found; tlr_spin_unlock(&g_tlr_rt_lock);
+        }
+    }
+    return 1;
 } static void tlr_bind_or_stash_bytecode(JSContext *ctx, JSFunctionBytecode *b, uint16_t kid1) {
     if (!ctx || !b || kid1 == 0 || kid1 > 32767u) return;
     if (b->func_kind != JS_FUNC_NORMAL || b->is_derived_class_constructor) return;
-    if (getenv("TALARIA_DISABLE_AOT")) { tlr_stash_pending_kid(b, kid1); return; } tlr_spin_lock(&g_tlr_rt_lock);
-    TlrRtSlotEntry *sl = tlr_find_or_alloc_rt_slot_locked(ctx->rt, 1); const TlrZeroFrameTable *tbl = sl ? sl->table : NULL;
-    int need_init = (tbl && tbl->ensure_ctx && sl && sl->inited_ctx != ctx); tlr_spin_unlock(&g_tlr_rt_lock);
-    if (!tbl || !tbl->descs || (uint32_t)(kid1 - 1u) >= tbl->count) { tlr_stash_pending_kid(b, kid1); return; } if (need_init) {
-        if (!tbl->ensure_ctx(ctx)) { tlr_stash_pending_kid(b, kid1); return; } tlr_spin_lock(&g_tlr_rt_lock);
-        sl = tlr_find_or_alloc_rt_slot_locked(ctx->rt, 0); if (sl) sl->inited_ctx = ctx; tlr_spin_unlock(&g_tlr_rt_lock);
-    } const TlrZeroFrameDesc *desc = &tbl->descs[kid1 - 1u];
-    if (!desc->fn) { tlr_stash_pending_kid(b, kid1); return; } for (uint16_t k = 0; k < desc->num_captures; k++) {
-        JSAtom ca = JS_NewAtom(ctx, desc->capture_names[k]); if (ca == JS_ATOM_NULL) return;
-        int found = -1; for (int i = 0; i < b->closure_var_count; i++) {
-            if (b->closure_var[i].var_name == ca) { found = i; break; } }
-        JS_FreeAtom(ctx, ca); if (found < 0) return;
-        tlr_spin_lock(&g_tlr_rt_lock); if (desc->cap_map[k] != (uint16_t)found) desc->cap_map[k] = (uint16_t)found; tlr_spin_unlock(&g_tlr_rt_lock); }
+    if (getenv("TALARIA_DISABLE_AOT")) { tlr_stash_pending_kid(b, kid1); return; }
+    const TlrZeroFrameTable *tbl = tlr_fast_rt_table(ctx->rt);
+    if (!tbl || !tbl->descs || (uint32_t)(kid1 - 1u) >= tbl->count || !tbl->descs[kid1 - 1u].fn) { tlr_stash_pending_kid(b, kid1); return; }
 #ifdef QJS_TALARIA_INLINE_BC
     b->tlr_orig_fk = FRAME_KIND(b); b->tlr_deopt_cnt = 0;
     b->tlr_kernel_id = kid1; FRAME_KIND(b) = 0x80u;
@@ -414,10 +521,10 @@ TLR_API int JS_TalariaDefaultArrayIterOk(JSContext *ctx) { return ctx ? qjs_defa
 #endif
 } static inline int tlr_bump_deopt_and_check_unbind(JSFunctionBytecode *b) {
 #ifdef QJS_TALARIA_INLINE_BC
-    return (++b->tlr_deopt_cnt >= 16u);
+    return (++b->tlr_deopt_cnt >= 4u);
 #else
     int unbind = 0; tlr_spin_lock(&g_tlr_meta_lock);
-    TlrBcMetaEntry *e = tlr_meta_find_locked(b); if (e && ++e->deopt_cnt >= 16u) unbind = 1;
+    TlrBcMetaEntry *e = tlr_meta_find_locked(b); if (e && ++e->deopt_cnt >= 4u) unbind = 1;
     tlr_spin_unlock(&g_tlr_meta_lock); return unbind;
 #endif
 } static TLR_HOT int tlr_invoke_bytecode_kernel(
@@ -431,10 +538,12 @@ TLR_API int JS_TalariaDefaultArrayIterOk(JSContext *ctx) { return ctx ? qjs_defa
 #endif
     const TlrZeroFrameTable *tbl = tlr_fast_rt_table(ctx->rt); if (likely(kid1 != 0 && tbl && (uint32_t)(kid1 - 1u) < tbl->count)) {
         const TlrZeroFrameDesc *desc = &tbl->descs[kid1 - 1u];
+        if (unlikely((g_tlr_tls_ctx != b->realm && tbl->ensure_ctx) || (desc->num_captures > 0 && desc->cap_map[0] == 65535u))) {
+            if (!tlr_lazy_prepare_call(b->realm, b, tbl, desc)) { tlr_unbind_bytecode(ctx, b); goto fb_call; } }
         int rc = desc->fn(b->realm, b, func_obj, this_val, argc, (const JSValue *)argv, desc->cap_map, out_ret);
         if (likely(rc == 0)) return 0; if (rc == -2) { tlr_unbind_bytecode(ctx, b); return 0; }
         if (rc > 0) return 1; if (tlr_bump_deopt_and_check_unbind(b)) tlr_unbind_bytecode(ctx, b);
-    } JSValue fn_val = JS_MKPTR(JS_TAG_OBJECT, func_obj);
+    } fb_call:; JSValue fn_val = JS_MKPTR(JS_TAG_OBJECT, func_obj);
 #ifdef FRAME_KIND
     JSValue fb_res = JS_LegacyCallInternal(ctx, fn_val, this_val, JS_UNDEFINED, argc, argv, (1 << 1) | (1 << 15));
 #else
@@ -442,6 +551,7 @@ TLR_API int JS_TalariaDefaultArrayIterOk(JSContext *ctx) { return ctx ? qjs_defa
 #endif
     *out_ret = fb_res;
     return unlikely(JS_IsException(fb_res)) ? 1 : 0; }
+static TLR_NOINLINE TLR_UNUSED JSValue tlr_invoke_bytecode_kernel_val(JSContext *ctx, JSFunctionBytecode *b, JSObject *func_obj, JSValueConst this_val, int argc, JSValueConst *argv) { JSValue rv; (void)tlr_invoke_bytecode_kernel(ctx, b, func_obj, this_val, argc, argv, &rv); return rv; }
 #ifdef QJS_TALARIA_INLINE_BC
 static void tlr_tjit_state_entry(TJitState *st) { JSValue ret;
     JSObject *fn = JS_VALUE_GET_OBJ(st->func_obj);
@@ -481,10 +591,12 @@ TLR_HIDDEN TLR_HOT int tlr_tvm_bridge( JSFrameRegisterState *state, JSContext *c
 #endif
     const TlrZeroFrameTable *tbl = tlr_fast_rt_table(ctx->rt); if (likely(kid1 != 0 && tbl && (uint32_t)(kid1 - 1u) < tbl->count)) {
         const TlrZeroFrameDesc *desc = &tbl->descs[kid1 - 1u];
+        if (unlikely((g_tlr_tls_ctx != b->realm && tbl->ensure_ctx) || (desc->num_captures > 0 && desc->cap_map[0] == 65535u))) {
+            if (!tlr_lazy_prepare_call(b->realm, b, tbl, desc)) { tlr_unbind_bytecode(ctx, b); goto tvm_fb; } }
         int rc = desc->fn(b->realm, b, fn, tval, argc, (const JSValue *)argv, desc->cap_map, &state->result);
         if (likely(rc == 0)) return 0; if (rc == -2) { tlr_unbind_bytecode(ctx, b); return 0; }
         if (rc > 0) { state->exception_pending = 1; return 1; } if (tlr_bump_deopt_and_check_unbind(b)) tlr_unbind_bytecode(ctx, b);
-    } js_frame_begin_c(state);
+    } tvm_fb:; js_frame_begin_c(state);
     JSValue fn_val = JS_MKPTR(JS_TAG_OBJECT, fn);
     state->result = JS_LegacyCallInternal(ctx, fn_val, tval, JS_UNDEFINED, argc, (JSValueConst *)argv, (1 << 1) | (1 << 15));
     state->exception_pending = JS_IsException(state->result); js_frame_finish_c(state);
@@ -594,6 +706,32 @@ def patch_vm_s(vm_s_path: Path, has_tjit: bool) -> None:
     src = replace_once(src, "\njmp interp_exit\ndirty_interp_call_capture_size:", "\njmp interp_exit\n" + make_tramp("dirty_", "publish_interp_release_values", "dirty_interp_host_exception", "dirty_interp_call_capture_size"), "vm.S dirty_tramp")
     vm_s_path.write_text(src, encoding="utf-8", newline="\n")
 
+def patch_loop_h(loop_path: Path, native_dir: Path) -> None:
+    if not loop_path.exists():
+        return
+    src = loop_path.read_text(encoding="utf-8")
+    if "qjs_lazy_materialize_func(b->realm, b)" in src:
+        return
+    old_sha = sha256_file(loop_path)
+    src = replace_once(
+        src,
+        "    if (unlikely(!b->byte_code_buf)) return NULL;",
+        "    if (unlikely(!b->byte_code_buf)) { if (!b->lazy_state || !b->realm || qjs_lazy_materialize_func(b->realm, b) < 0 || !b->byte_code_buf) return NULL; }",
+        "loop.h js_frame_target lazy materialize",
+    )
+    src = replace_once(
+        src,
+        "        if (unlikely(!_lb->byte_code_buf && _lb->lazy_state)) {",
+        "        if (unlikely(JS_HasException(ctx))) return JS_EXCEPTION;\n        if (unlikely(!_lb->byte_code_buf && _lb->lazy_state)) {",
+        "loop.h JS_CallInternal exception propagate",
+    )
+    loop_path.write_text(src, encoding="utf-8", newline="\n")
+    new_sha = sha256_file(loop_path)
+    for jf in sorted(native_dir.glob("*.json")):
+        jtxt = jf.read_text(encoding="utf-8")
+        if old_sha in jtxt:
+            jf.write_text(jtxt.replace(old_sha, new_sha), encoding="utf-8", newline="\n")
+
 def refresh_x86_receipts(native_dir: Path) -> None:
     prop_json = native_dir / "PROPERTIES.json"
     if prop_json.exists() and (native_dir / "quickjs-linux-property-wire.h").exists():
@@ -642,7 +780,7 @@ def main() -> None:
     ap.add_argument("--backports-dir", type=Path, default=None)
     ap.add_argument(
         "--backend",
-        choices=["linux-x86_64", "macos-x86_64", "arm64", "win64", "portable"],
+        choices=["linux-x86_64", "macos-x86_64", "arm64", "win64", "portable", "wasm32"],
         default="linux-x86_64",
     )
     args = ap.parse_args()
@@ -650,11 +788,13 @@ def main() -> None:
     nd.mkdir(parents=True, exist_ok=True)
 
     if args.backend in ("linux-x86_64", "macos-x86_64"):
+        patch_loop_h(nd / "quickjs-linux-loop.h", nd)
         has_tjit = patch_foundation_c(nd / "quickjs-linux-foundation.c", args.backend)
         patch_property_wire_h(nd / "quickjs-linux-property-wire.h")
         patch_vm_s(nd / "quickjs-linux-vm.S", has_tjit)
         refresh_x86_receipts(nd)
     elif args.backend == "arm64":
+        patch_loop_h(nd / "interpreter-aarch64-loop.h", nd)
         patch_foundation_c(nd / "quickjs-aarch64.c", "arm64")
         patch_property_wire_h(nd / "interpreter-aarch64-own-wire.h")
         refresh_arm64_receipts(nd)
@@ -678,16 +818,42 @@ def main() -> None:
             prep.write_text(json.dumps(pd, indent=2) + "\n", encoding="utf-8", newline="\n")
     elif args.backend == "portable":
         bp = (args.backports_dir or (nd.parent / "backports")).resolve()
-        wire_dst = nd / "quickjs-portable-property-wire.h"
-        shutil.copyfile(bp / "quickjs-portable-regexp-wire.h", wire_dst)
-        patch_property_wire_h(wire_dst)
+        wire_src = bp / "quickjs-portable-regexp-wire.h"
         fnd = nd / "quickjs-portable-foundation.c"
-        ftxt = (bp / "quickjs.c").read_text(encoding="utf-8").replace(
-            '#include "quickjs-portable-regexp-wire.h"',
-            '#include "quickjs-portable-property-wire.h"',
-            1,
-        )
-        fnd.write_text(ftxt, encoding="utf-8", newline="\n")
+        ftxt = (bp / "quickjs.c").read_text(encoding="utf-8")
+        if wire_src.exists() and '#include "quickjs-portable-regexp-wire.h"' in ftxt:
+            wire_dst = nd / "quickjs-portable-property-wire.h"
+            shutil.copyfile(wire_src, wire_dst)
+            patch_property_wire_h(wire_dst)
+            ftxt = ftxt.replace(
+                '#include "quickjs-portable-regexp-wire.h"',
+                '#include "quickjs-portable-property-wire.h"',
+                1,
+            )
+            fnd.write_text(ftxt, encoding="utf-8", newline="\n")
+        else:
+            fnd.write_text(ftxt, encoding="utf-8", newline="\n")
+            patch_property_wire_h(fnd)
+        patch_foundation_c(fnd, "portable")
+    elif args.backend == "wasm32":
+        bp = (args.backports_dir or (nd.parent / "backports")).resolve()
+        wire_src = bp / "quickjs-portable-regexp-wire.h"
+        fnd = nd / "quickjs-wasm32.c"
+        if not fnd.exists():
+            fnd = nd / "quickjs-wasm32-portable.c"
+        ftxt = fnd.read_text(encoding="utf-8")
+        if wire_src.exists() and '#include "quickjs-portable-regexp-wire.h"' in ftxt:
+            wire_dst = nd / "quickjs-wasm32-property-wire.h"
+            shutil.copyfile(wire_src, wire_dst)
+            patch_property_wire_h(wire_dst)
+            ftxt = ftxt.replace(
+                '#include "quickjs-portable-regexp-wire.h"',
+                '#include "quickjs-wasm32-property-wire.h"',
+                1,
+            )
+            fnd.write_text(ftxt, encoding="utf-8", newline="\n")
+        else:
+            patch_property_wire_h(fnd)
         patch_foundation_c(fnd, "portable")
 
 if __name__ == "__main__":

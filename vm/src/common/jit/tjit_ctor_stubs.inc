@@ -200,6 +200,8 @@ static __maybe_unused int tjit_scan_ctor_boilerplate(JSFunctionBytecode *cb, uin
         memset(out_ext, 0, sizeof(*out_ext));
     if (out_end_pos)
         *out_end_pos = 0;
+    if (cb && unlikely(!cb->byte_code_buf && cb->lazy_state && cb->realm))
+        (void)qjs_lazy_materialize_func(cb->realm, cb);
     if (!cb || cb->is_derived_class_constructor || cb->func_kind != JS_FUNC_NORMAL ||
         !cb->byte_code_buf || cb->byte_code_len <= 0 || cb->byte_code_len > 512)
         return -1;
@@ -414,7 +416,9 @@ static inline uint16_t tjit_estimate_ctor_prop_cap(JSObject *ctor_fn, JSObject *
     for (int hop = 0; hop < 5 && cur; hop++) {
         if (cur->class_id == JS_CLASS_BYTECODE_FUNCTION) {
             JSFunctionBytecode *cb = cur->u.func.function_bytecode;
-            const uint8_t *bc = cb->byte_code_buf;
+            if (cb && unlikely(!cb->byte_code_buf && cb->lazy_state && cb->realm))
+                (void)qjs_lazy_materialize_func(cb->realm, cb);
+            const uint8_t *bc = cb ? cb->byte_code_buf : NULL;
             uint32_t len = (uint32_t)cb->byte_code_len;
             int has_br = 0;
             for (uint32_t pos = 0; pos < len;) {
@@ -436,6 +440,8 @@ static inline uint16_t tjit_estimate_ctor_prop_cap(JSObject *ctor_fn, JSObject *
                 JSObject *fi = JS_VALUE_GET_OBJ(*cur->u.func.var_refs[0]->pvalue);
                 if (fi->class_id == JS_CLASS_BYTECODE_FUNCTION && fi->u.func.function_bytecode) {
                     JSFunctionBytecode *fcb = fi->u.func.function_bytecode;
+                    if (unlikely(!fcb->byte_code_buf && fcb->lazy_state && fcb->realm))
+                        (void)qjs_lazy_materialize_func(fcb->realm, fcb);
                     const uint8_t *fbc = fcb->byte_code_buf;
                     uint32_t flen = (uint32_t)fcb->byte_code_len;
                     for (uint32_t fp = 0; fbc && fp < flen;) {
@@ -1267,6 +1273,8 @@ static __maybe_unused int tjit_slow_call_ctor(TJitState *st, int argc, TJitCtorC
         if (!handled && likely(p->class_id == JS_CLASS_BYTECODE_FUNCTION && p->is_constructor &&
                                nt_p->is_constructor)) {
             JSFunctionBytecode *cb = p->u.func.function_bytecode;
+            if (unlikely(!cb->byte_code_buf && cb->lazy_state && cb->realm))
+                (void)qjs_lazy_materialize_func(cb->realm, cb);
             if (cb->is_derived_class_constructor) {
                 int drc = tjit_direct_call_js_nt(ctx, func_obj, JS_UNDEFINED, new_target, argc,
                                                  call_argv, &ret, 1);
@@ -1275,30 +1283,8 @@ static __maybe_unused int tjit_slow_call_ctor(TJitState *st, int argc, TJitCtorC
                 } else if (drc > 0) {
                     return 1;
                 }
-            } else if ((cb->tjit_code && !cb->tjit_code->disabled &&
-                        (cb->tjit_code->flags & TJIT_FLAG_FAST_CALL)) ||
-                       (!cb->tjit_code && cb->tjit_hotness != UINT32_MAX && ctx->rt->tjit_rt &&
-                        tjit_should_compile_hot(ctx->rt->tjit_rt, cb, cb->tjit_hotness + 1u))) {
-                JSValue this_obj = tjit_ctor_alloc_this(ctx, new_target, p, cache);
-                if (unlikely(JS_IsException(this_obj)))
-                    return 1;
-                int drc = tjit_direct_call_js_nt(ctx, func_obj, this_obj, new_target, argc,
-                                                 call_argv, &ret, 1);
-                if (drc == 0) {
-                    if (JS_IsObject(ret)) {
-                        JS_FreeValue(ctx, this_obj);
-                    } else {
-                        JS_FreeValue(ctx, ret);
-                        ret = this_obj;
-                    }
-                    handled = 1;
-                } else if (drc > 0) {
-                    JS_FreeValue(ctx, this_obj);
-                    return 1;
-                } else {
-                    JS_FreeValue(ctx, this_obj);
-                }
-            } else if (p == nt_p && !cb->is_derived_class_constructor &&
+            } else {
+                if (p == nt_p && !cb->is_derived_class_constructor &&
                        cb->func_kind == JS_FUNC_NORMAL && cb->byte_code_len == 21 &&
                        cb->arg_count == 0 && cb->var_count == 2 && cb->var_ref_count == 0 &&
                        cb->realm == ctx) {
@@ -1398,6 +1384,8 @@ static __maybe_unused int tjit_slow_call_ctor(TJitState *st, int argc, TJitCtorC
                     if (verified_apply) {
                         JSFunctionBytecode *icb =
                             JS_VALUE_GET_OBJ(init_fn_val)->u.func.function_bytecode;
+                        if (unlikely(!icb->byte_code_buf && icb->lazy_state && icb->realm))
+                            (void)qjs_lazy_materialize_func(icb->realm, icb);
                         int drc = -1;
                         JSValue init_ret = JS_UNDEFINED;
                         if (!icb->tjit_code) {
@@ -1432,6 +1420,31 @@ static __maybe_unused int tjit_slow_call_ctor(TJitState *st, int argc, TJitCtorC
                     }
                     if (!handled)
                         JS_FreeValue(ctx, this_obj);
+                }
+            }
+                if (!handled && ((cb->tjit_code && !cb->tjit_code->disabled &&
+                        (cb->tjit_code->flags & TJIT_FLAG_FAST_CALL)) ||
+                       (!cb->tjit_code && cb->tjit_hotness != UINT32_MAX && ctx->rt->tjit_rt &&
+                        tjit_should_compile_hot(ctx->rt->tjit_rt, cb, cb->tjit_hotness + 1u)))) {
+                JSValue this_obj = tjit_ctor_alloc_this(ctx, new_target, p, cache);
+                if (unlikely(JS_IsException(this_obj)))
+                    return 1;
+                int drc = tjit_direct_call_js_nt(ctx, func_obj, this_obj, new_target, argc,
+                                                 call_argv, &ret, 1);
+                if (drc == 0) {
+                    if (JS_IsObject(ret)) {
+                        JS_FreeValue(ctx, this_obj);
+                    } else {
+                        JS_FreeValue(ctx, ret);
+                        ret = this_obj;
+                    }
+                    handled = 1;
+                } else if (drc > 0) {
+                    JS_FreeValue(ctx, this_obj);
+                    return 1;
+                } else {
+                    JS_FreeValue(ctx, this_obj);
+                }
                 }
             }
         }

@@ -198,6 +198,7 @@ def check(args, directory, summary):
         for name in (
             "witness.js",
             "program.qbc",
+            "program_aot.qbc",
             "program_aot.c",
             "program_aot",
             "program_aot.exe",
@@ -241,6 +242,52 @@ def check(args, directory, summary):
                         env | {"QJS_BASELINE_JIT": "1", "QJS_BASELINE_JIT_THRESHOLD": "1"},
                     )
                 )
+            if args.talaria_aot:
+                entry["running"] = "compile-talaria-qbc"
+                aot_qbc = directory / "program_aot.qbc"
+                run(
+                    [
+                        *args.runner,
+                        str(args.qjsc),
+                        "--aot",
+                        "-b",
+                        "-C",
+                        "-n",
+                        "program.js",
+                        "-o",
+                        str(aot_qbc),
+                        "program.js",
+                    ],
+                    directory,
+                    env | {"TALARIA_STRESS_ADMISSION": "1"},
+                )
+                modes.append(
+                    (
+                        "talaria-qbc-tier-a",
+                        [*exe, "-d", str(aot_qbc)],
+                        env | {"QJS_BASELINE_JIT": "0", "TALARIA_TBC_INTERP_ONLY": "1"},
+                    )
+                )
+                modes.append(
+                    (
+                        "talaria-qbc-tvm",
+                        [*exe, "-d", str(aot_qbc)],
+                        env | {"QJS_BASELINE_JIT": "0", "TALARIA_TBC_INTERP_ONLY": "0"},
+                    )
+                )
+                if args.baseline_jit:
+                    modes.append(
+                        (
+                            "talaria-qbc-tjit-t1",
+                            [*exe, "-d", str(aot_qbc)],
+                            env
+                            | {
+                                "QJS_BASELINE_JIT": "1",
+                                "QJS_BASELINE_JIT_THRESHOLD": "1",
+                                "TALARIA_TBC_INTERP_ONLY": "0",
+                            },
+                        )
+                    )
             if args.talaria_aot and args.aot_cc and args.aot_libqjs:
                 entry["running"] = "compile-talaria-aot"
                 aot_c = directory / "program_aot.c"

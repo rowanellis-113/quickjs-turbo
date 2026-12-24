@@ -5817,7 +5817,9 @@ static __maybe_unused int tjit_asm_ext_getter(TJitState *st, uint8_t *cur_pc, JS
     /* 7B (`OP_push_this; OP_get_field(atom); OP_return`) or
      * 9B (`OP_push_this; OP_put_loc0; OP_get_loc0; OP_get_field(atom); OP_return`) JS getter! */
     JSFunctionBytecode *cb = gfn->u.func.function_bytecode;
-    if (cb->realm == ctx && cb->func_kind == JS_FUNC_NORMAL && !recv->is_exotic) {
+    if (cb->realm == ctx && unlikely(!cb->byte_code_buf && cb->lazy_state))
+        (void)qjs_lazy_materialize_func(ctx, cb);
+    if (cb->realm == ctx && cb->byte_code_buf && cb->func_kind == JS_FUNC_NORMAL && !recv->is_exotic) {
         const uint8_t *gbc = cb->byte_code_buf;
         uint32_t f_atom = 0;
         if (cb->byte_code_len == 7 && gbc[0] == OP_push_this && gbc[1] == OP_get_field &&

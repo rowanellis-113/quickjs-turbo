@@ -87,6 +87,35 @@ function normalizeTupleAccesses(fn) {
       }
     }
   }
+  // Exclude any tuple web that undergoes dynamic / out-of-bounds SetElem (e.g. `const a = [x]; a.push(y);`)
+  let exclChanged = true;
+  while (exclChanged) {
+    exclChanged = false;
+    for (const b of fn.blocks) {
+      for (const ins of b.instrs) {
+        if (ins.dead || ins.op !== "SetElem") continue;
+        const tlen = tupleLenById.get(ins.args[0]);
+        if (tlen === undefined) continue;
+        const idxIns = fn.instrById.get(ins.args[1]);
+        if (!(idxIns?.op === "ConstI32" && idxIns.extra.value >= 0 && idxIns.extra.value < tlen)) {
+          tupleLenById.delete(ins.args[0]);
+          exclChanged = true;
+        }
+      }
+      for (const phi of b.phis) {
+        if (phi.dead || !tupleLenById.has(phi.id)) continue;
+        for (const vid of phi.extra.incomings.values()) {
+          if (vid !== phi.id && !tupleLenById.has(vid)) {
+            tupleLenById.delete(phi.id);
+            exclChanged = true;
+            break;
+          }
+        }
+      }
+    }
+  }
+  if (tupleLenById.size === 0) return;
+
   for (const b of fn.blocks) {
     for (const ins of b.instrs) {
       if (ins.dead) continue;
@@ -131,8 +160,42 @@ export function scalarizeNonEscapingObjects(fn) {
       for (const ins of b.instrs) {
         if (!ins.dead && ins.op === "ObjAlloc") allocs.set(ins.id, ins);
       }
+      for (const ins of b.instrs) {
+        if (!ins.dead && (ins.op === "GuardProto" || (ins.op === "GetProp" && ins.extra?.isBrandGuard))) {
+          const rAlloc = allocs.get(ins.args[0]);
+          if (rAlloc && rAlloc.extra.ctorName && rAlloc.extra.ctorName === ins.extra.ctorName) {
+            ins.dead = true;
+            ins.args = [];
+          }
+        }
+      }
     }
     if (allocs.size === 0) return;
+
+    let canReturnAgg = !fn.hasCallSelf;
+    if (canReturnAgg) {
+      const phiMap0 = new Map();
+      for (const b of fn.blocks) for (const p of b.phis) if (!p.dead) phiMap0.set(p.id, p);
+      const isAllocOrPhiOfAllocs = (vid, seen = new Set()) => {
+        if (seen.has(vid)) return true;
+        seen.add(vid);
+        if (allocs.has(vid)) return !allocs.get(vid).extra?.hasCtorArg;
+        const p = phiMap0.get(vid);
+        if (!p) return false;
+        for (const iv of p.extra.incomings.values()) if (!isAllocOrPhiOfAllocs(iv, seen)) return false;
+        return true;
+      };
+      for (const b of fn.blocks) {
+        for (const ins of b.instrs) {
+          if (ins.dead || ins.op !== "Return") continue;
+          if (ins.extra.implicitUndef || ins.args[0] === undefined || !isAllocOrPhiOfAllocs(ins.args[0])) {
+            canReturnAgg = false;
+            break;
+          }
+        }
+        if (!canReturnAgg) break;
+      }
+    }
 
     // 1. Pass A: Single-allocation mutable or immutable aggregate (supports cross-loop field Phis + ReturnAgg exit!)
     const escapingA = new Set();
@@ -148,7 +211,7 @@ export function scalarizeNonEscapingObjects(fn) {
           if (allocs.has(ins.args[1])) escapingA.add(ins.args[1]);
           continue;
         }
-        if (ins.op === "Return" && !ins.extra.implicitUndef && ins.args[0] !== undefined) {
+        if (canReturnAgg && ins.op === "Return" && !ins.extra.implicitUndef && ins.args[0] !== undefined) {
           // args[0] of Return is allowed to be a non-aliased single-alloc aggregate (rewritten to ReturnAgg!),
           // provided it doesn't also appear in args[1..] (mutated closure captures)
           for (let ai = 1; ai < ins.args.length; ai++) if (allocs.has(ins.args[ai])) escapingA.add(ins.args[ai]);
@@ -183,6 +246,23 @@ export function scalarizeNonEscapingObjects(fn) {
         }
       }
       if (unknownKeyTouch) continue;
+      // Do not scalarize an aggregate if any field mixes ConstNull(null) with unboxed numeric/boolean scalars
+      // (e.g. IntersectionInfo.distance = null overwritten conditionally by float64 distance)
+      const fieldHasNull = new Set();
+      const fieldHasScalar = new Set();
+      const markFieldVal = (fk, vid) => {
+        const vi = fn.instrById.get(vid);
+        if (!vi) return;
+        if (vi.op === "ConstNull" && !vi.extra?.isUndef) fieldHasNull.add(fk);
+        else if (["ConstI32", "ConstF64", "ConstBool", "BinOp", "BinOpI32Wrap", "BitOp", "UnaryOp", "MathIntrinsic", "CmpOp"].includes(vi.op)) fieldHasScalar.add(fk);
+      };
+      allocIns.extra.keys.forEach((fk, idx) => markFieldVal(fk, allocIns.args[idx]));
+      for (const b of rpo) {
+        for (const ins of b.instrs) {
+          if (!ins.dead && ins.op === "SetProp" && ins.args[0] === allocId) markFieldVal(ins.extra.prop, ins.args[1]);
+        }
+      }
+      if ([...fieldHasNull].some((fk) => fieldHasScalar.has(fk))) continue;
       while (work.length > 0) {
         const bid = work.pop();
         if (bid === allocIns.blockId) continue;
@@ -324,7 +404,7 @@ export function scalarizeNonEscapingObjects(fn) {
     const phiById = new Map();
     for (const b of fn.blocks) for (const p of b.phis) if (!p.dead) phiById.set(p.id, p);
 
-    const shapeSig = (ins) => `${ins.extra.isTuple ? "T" : "O"}:${ins.extra.keys.join(",")}`;
+    const shapeSig = (ins) => `${ins.extra.isTuple ? "T" : "O"}:${ins.extra.ctorName || ""}:${ins.extra.keys.join(",")}`;
     const visitedWeb = new Set();
 
     for (const [seedId, seedAlloc] of allocs.entries()) {
@@ -381,7 +461,7 @@ export function scalarizeNonEscapingObjects(fn) {
           const touches = ins.args.some((a) => web.has(a));
           if (!touches) continue;
           if (ins.op === "GetProp" && web.has(ins.args[0]) && keys.includes(ins.extra.prop)) continue;
-          if (ins.op === "Return" && !ins.extra.implicitUndef && web.has(ins.args[0]) && !ins.args.slice(1).some((a) => web.has(a))) continue;
+          if (canReturnAgg && ins.op === "Return" && !ins.extra.implicitUndef && web.has(ins.args[0]) && !ins.args.slice(1).some((a) => web.has(a))) continue;
           validWeb = false;
           break;
         }
@@ -395,7 +475,7 @@ export function scalarizeNonEscapingObjects(fn) {
         const aNode = allocs.get(id);
         if (aNode) {
           // Order args according to `keys` (all ObjAllocs in web share exact `keys` order from shapeSig!)
-          compMap.set(id, [...aNode.args]);
+          compMap.set(id, aNode.args.slice(0, keys.length));
         } else {
           const pNode = phiById.get(id);
           const blk = fn.blockById(pNode.blockId);
@@ -503,7 +583,14 @@ export function optimizeCFG(fn) {
   }
 
   const mutatedSeqIds = new Set();
-  for (const b of fn.blocks) for (const ins of b.instrs) if (!ins.dead && ins.op === "SetElem") mutatedSeqIds.add(ins.args[0]);
+  let hasMutatingCall = false;
+  for (const b of fn.blocks) {
+    for (const ins of b.instrs) {
+      if (ins.dead) continue;
+      if (ins.op === "SetElem") mutatedSeqIds.add(ins.args[0]);
+      if (ins.op === "CallMethodKernel" || ins.op === "CallDirect" || ins.op === "CallSelf" || ins.op === "CallComparator") hasMutatingCall = true;
+    }
+  }
 
   // Loop-Invariant Code Motion (LICM) to Natural Loop Preheaders
   for (const hdr of fn.blocks) {
@@ -536,7 +623,7 @@ export function optimizeCFG(fn) {
       for (const lb of loopBlocks) {
         for (let i = 0; i < lb.instrs.length; i++) {
           const ins = lb.instrs[i];
-          if (ins.dead || !isPureOp(ins.op) || (ins.op === "GetLen" && mutatedSeqIds.has(ins.args[0]))) continue;
+          if (ins.dead || !isPureOp(ins.op) || (ins.op === "GetLen" && (mutatedSeqIds.size > 0 || hasMutatingCall) && fn.instrById.get(ins.args[0])?.type !== "StrSeq")) continue;
           if (ins.op === "ConstI32" || ins.op === "ConstF64" || ins.op === "ConstBool") continue;
           const allArgsOutside = ins.args.every((aid) => {
             const def = fn.instrById.get(aid);
@@ -563,9 +650,9 @@ export function optimizeCFG(fn) {
     const table = b === entryBlock ? entryTable : new Map(entryTable);
     for (const ins of b.instrs) {
       if (ins.dead) { if (ins.op === "SetElem") continue; continue; }
-      if (ins.op === "SetElem" || !isPureOp(ins.op) || (ins.op === "GetLen" && mutatedSeqIds.has(ins.args[0]))) continue;
+      if (ins.op === "SetElem" || !isPureOp(ins.op) || (ins.op === "GetLen" && (mutatedSeqIds.size > 0 || hasMutatingCall) && fn.instrById.get(ins.args[0])?.type !== "StrSeq")) continue;
       const vTag = Object.is(ins.extra.value, -0) ? "-0" : `${ins.extra.value ?? ""}`;
-      const key = `${ins.op}|${ins.type}|${ins.extra.op ?? ""}|${vTag}|${ins.extra.intrinsic ?? ""}|${ins.extra.pred ?? ""}|${ins.extra.cid ?? ""}|${ins.extra.mode ?? ""}|${ins.extra.strId ?? ""}|${ins.args.join(",")}`;
+      const key = `${ins.op}|${ins.type}|${ins.extra.op ?? ""}|${ins.extra._bitNegWrap ? "W" : ""}|${vTag}|${ins.extra.intrinsic ?? ""}|${ins.extra.pred ?? ""}|${ins.extra.cid ?? ""}|${ins.extra.mode ?? ""}|${ins.extra.strId ?? ""}|${ins.args.join(",")}`;
       if (table.has(key)) {
         const existingId = table.get(key);
         replaceValueUsesInFunction(fn, ins.id, existingId);
@@ -615,6 +702,10 @@ export function optimizeCFG(fn) {
           ins.op === "CallDirect" ||
           ins.op === "CallSelf" ||
           ins.op === "CallComparator" ||
+          ins.op === "CallMethodKernel" ||
+          ins.op === "GuardProto" ||
+          (ins.op === "GetProp" && Boolean(ins.extra?.isBrandGuard)) ||
+          ins.op === "NewTypedArray" ||
           ins.op === "Param";
         if (!hasSideEffect && !used.has(ins.id)) {
           ins.dead = true;

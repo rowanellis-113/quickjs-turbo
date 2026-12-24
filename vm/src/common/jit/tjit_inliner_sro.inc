@@ -407,8 +407,13 @@ static int tc_inl_check_common_op(JSContext *ctx, JSFunctionBytecode *cb, JSVarR
                                   int is_method, int *p_uses_th, uint32_t *p_inner_calls)
 {
 #ifdef QJS_TALARIA_ZERO_FRAME
-    if (cb && cb->tlr_kernel_id != 0)
-        return 0;
+    {
+        static int8_t tlr_req_hits_inl = -1;
+        if (unlikely(tlr_req_hits_inl < 0))
+            tlr_req_hits_inl = (getenv("TALARIA_REQUIRE_HITS") != NULL) ? 1 : 0;
+        if (cb && cb->tlr_kernel_id != 0 && unlikely(tlr_req_hits_inl != 0))
+            return 0;
+    }
 #endif
     switch (op) {
     case OP_nop:
@@ -632,6 +637,8 @@ static int tc_is_general_inlineable_callee_vrefs(JSContext *ctx, JSFunctionBytec
         return 0;
     if (cb->is_derived_class_constructor || cb->need_home_object)
         return 0;
+    if (unlikely(!cb->byte_code_buf && cb->lazy_state))
+        (void)qjs_lazy_materialize_func(ctx, cb);
     if (!cb->byte_code_buf || cb->byte_code_len <= 0 || (uint32_t)cb->byte_code_len > max_bc_len ||
         cb->byte_code_len > 140)
         return 0;
@@ -790,6 +797,8 @@ static int tc_scan_sro_callee(JSContext *ctx, JSFunctionBytecode *caller_b, JSFu
         return 0;
     if (cb->is_derived_class_constructor || cb->need_home_object)
         return 0;
+    if (unlikely(!cb->byte_code_buf && cb->lazy_state))
+        (void)qjs_lazy_materialize_func(ctx, cb);
     if (!cb->byte_code_buf || cb->byte_code_len < 7 || (uint32_t)cb->byte_code_len > max_bc_len ||
         cb->byte_code_len > 140)
         return 0;
@@ -2789,7 +2798,9 @@ static int tc_emit_inlined_callee_way(TJitCompiler *ptc, JSContext *ctx, TJitRun
                         JS_VALUE_GET_OBJ(mv)->class_id == JS_CLASS_BYTECODE_FUNCTION)
                         mcb = JS_VALUE_GET_OBJ(mv)->u.func.function_bytecode;
                 }
-                if (mcb && mcb->realm == ctx && mcb->byte_code_len >= 8 &&
+                if (mcb && unlikely(!mcb->byte_code_buf && mcb->lazy_state && mcb->realm == ctx))
+                    (void)qjs_lazy_materialize_func(ctx, mcb);
+                if (mcb && mcb->realm == ctx && mcb->byte_code_buf && mcb->byte_code_len >= 8 &&
                     mcb->byte_code_len <= 12 && js_property_ic_is_ptr(mcb->property_ic)) {
                     const uint8_t *mbc = mcb->byte_code_buf;
                     uint32_t mlen = (uint32_t)mcb->byte_code_len;

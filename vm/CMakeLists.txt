@@ -851,29 +851,59 @@ elseif(QJS_WASM_JIT_EFFECTIVE AND QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "PORTABLE
 elseif(
     QJS_ENABLE_TALARIA_AOT
     AND QJS_ENABLE_TURBO_CORE_OVERLAY
-    AND CMAKE_SIZEOF_VOID_P EQUAL 8
-    AND NOT EMSCRIPTEN
-    AND NOT CMAKE_SYSTEM_NAME STREQUAL "WASI"
     AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/talaria/vm-bridge/patch_native_zf.py")
-    find_package(Python3 REQUIRED COMPONENTS Interpreter)
-    set(qjs_portable_talaria_dir "${CMAKE_CURRENT_BINARY_DIR}/generated/portable-talaria")
-    set(qjs_portable_talaria_core "${qjs_portable_talaria_dir}/quickjs-portable-foundation.c")
-    list(REMOVE_ITEM qjs_sources "${QJS_UPSTREAM_DIR}/quickjs.c")
-    add_custom_command(
-        OUTPUT "${qjs_portable_talaria_core}"
-               "${qjs_portable_talaria_dir}/quickjs-portable-property-wire.h"
-        COMMAND
-            "${Python3_EXECUTABLE}" -B
-            "${CMAKE_CURRENT_SOURCE_DIR}/src/talaria/vm-bridge/patch_native_zf.py" --backend
-            portable --backports-dir "${CMAKE_CURRENT_BINARY_DIR}/generated/backports" --native-dir
-            "${qjs_portable_talaria_dir}"
-        DEPENDS "${QJS_UPSTREAM_DIR}/quickjs.c"
-                "${CMAKE_CURRENT_BINARY_DIR}/generated/backports/quickjs.c"
-                "${CMAKE_CURRENT_SOURCE_DIR}/src/talaria/vm-bridge/patch_native_zf.py"
-        COMMENT "Generate Talaria Zero-Frame portable foundation C"
-        VERBATIM)
-    set_source_files_properties("${qjs_portable_talaria_core}" PROPERTIES GENERATED TRUE)
-    list(APPEND qjs_sources "${qjs_portable_talaria_core}")
+    find_package(Python3 QUIET COMPONENTS Interpreter)
+    if(Python3_Interpreter_FOUND)
+        set(qjs_portable_talaria_dir "${CMAKE_CURRENT_BINARY_DIR}/generated/portable-talaria")
+        set(qjs_portable_talaria_core "${qjs_portable_talaria_dir}/quickjs-portable-foundation.c")
+        list(REMOVE_ITEM qjs_sources "${QJS_UPSTREAM_DIR}/quickjs.c")
+        add_custom_command(
+            OUTPUT "${qjs_portable_talaria_core}"
+            BYPRODUCTS "${qjs_portable_talaria_dir}/quickjs-portable-property-wire.h"
+            COMMAND
+                "${Python3_EXECUTABLE}" -B
+                "${CMAKE_CURRENT_SOURCE_DIR}/src/talaria/vm-bridge/patch_native_zf.py" --backend
+                portable --backports-dir "${CMAKE_CURRENT_BINARY_DIR}/generated/backports"
+                --native-dir "${qjs_portable_talaria_dir}"
+            DEPENDS "${QJS_UPSTREAM_DIR}/quickjs.c"
+                    "${CMAKE_CURRENT_BINARY_DIR}/generated/backports/quickjs.c"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/src/talaria/vm-bridge/patch_native_zf.py"
+            COMMENT "Generate Talaria Zero-Frame portable foundation C"
+            VERBATIM)
+        set_source_files_properties("${qjs_portable_talaria_core}" PROPERTIES GENERATED TRUE)
+        list(APPEND qjs_sources "${qjs_portable_talaria_core}")
+    endif()
+endif()
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/talaria/runtime/tbc_runtime.c")
+    set(_qjs_enable_tbc_rt FALSE)
+    if(DEFINED qjs_portable_talaria_dir
+       OR (QJS_WASM_JIT_EFFECTIVE AND QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "PORTABLE"))
+        set(_qjs_enable_tbc_rt TRUE)
+    elseif(QJS_ENABLE_INTERP_FRAME
+           AND QJS_FRAME_BACKEND_EFFECTIVE MATCHES
+               "^(LINUX|ANDROID|MACOS|WIN)_X86_64$|^(LINUX|ANDROID|MACOS)_A(RM|ARCH)64$|^WASM32_TURBO$")
+        if(NOT QJS_USE_PREGEN_ASM)
+            set(_qjs_enable_tbc_rt TRUE)
+        else()
+            foreach(_qjs_pg_cand IN ITEMS
+                    "${qjs_linux_core}" "${qjs_macos_core}" "${qjs_android_x86_core}"
+                    "${qjs_win64_core}" "${qjs_arm_vm_core}" "${qjs_wasm_core}")
+                if(NOT _qjs_pg_cand STREQUAL "" AND EXISTS "${_qjs_pg_cand}")
+                    file(READ "${_qjs_pg_cand}" _qjs_pg_hdr LIMIT 128)
+                    if(_qjs_pg_hdr MATCHES "QJS_TALARIA_ZERO_FRAME")
+                        set(_qjs_enable_tbc_rt TRUE)
+                    endif()
+                endif()
+            endforeach()
+        endif()
+    endif()
+    if(_qjs_enable_tbc_rt)
+        list(APPEND qjs_sources src/talaria/runtime/tbc_runtime.c)
+        list(APPEND qjs_defines QJS_HAS_TBC_RUNTIME=1)
+        if(TARGET qjs-core)
+            target_compile_definitions(qjs-core PRIVATE QJS_HAS_TBC_RUNTIME=1)
+        endif()
+    endif()
 endif()
 if(QJS_BACKPORT_CONTEXT_OOM)
     list(APPEND qjs_sources src/common/bytecode/compiler-plan.c)
@@ -1439,6 +1469,7 @@ if(QJS_BUILD_CLI)
                     "${_qjs_talaria_core_dep}"
                     "${talaria_vendor_dir}/scripts/bootstrap_self_aot.mjs"
                     "${talaria_vendor_dir}/src/compiler.mjs"
+                    "${talaria_vendor_dir}/src/tbc_emit.mjs"
                     "${talaria_vendor_dir}/src/core/ir.mjs"
                     "${talaria_vendor_dir}/src/core/dfg_passes.mjs"
             COMMENT
@@ -2260,7 +2291,8 @@ if(_qjs_talaria_aot_ready
         ITEMS "self-hosted-cli:QJSC_TALARIA_AOT_SELF_HOSTED_CLI_PASS"
               "standalone-e:QJSC_TALARIA_AOT_STANDALONE_E_PASS"
               "esm-multi-module:QJSC_TALARIA_AOT_ESM_MULTI_MODULE_PASS"
-              "library-no-e:QJSC_TALARIA_AOT_LIBRARY_NO_E_PASS.*live=0 bytes=0")
+              "library-no-e:QJSC_TALARIA_AOT_LIBRARY_NO_E_PASS.*live=0 bytes=0"
+              "qbc-tbc-comprehensive:QJSC_TALARIA_AOT_QBC_TBC_COMPREHENSIVE_PASS.*live=0 bytes=0")
         string(REPLACE ":" ";" _tlr_parts "${_tlr_case_spec}")
         list(GET _tlr_parts 0 _tlr_case)
         list(GET _tlr_parts 1 _tlr_regex)

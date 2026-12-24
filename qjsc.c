@@ -77,6 +77,17 @@ extern const uint8_t qjsc_talaria[];
 extern const uint32_t qjsc_talaria_size;
 extern void talaria_self_init(JSContext *ctx);
 JS_EXTERN void JS_TalariaRegisterTableRT(JSRuntime *rt, const void *table);
+JS_EXTERN uint8_t *QJS_WriteLazyBytecode(JSContext *ctx, size_t *psize, JSValueConst obj, int flags);
+
+typedef struct {
+    uint8_t *data;
+    size_t len;
+    bool load_only;
+} TalariaQbcEntry;
+
+static TalariaQbcEntry *aot_qbc_entries = NULL;
+static size_t aot_qbc_count = 0;
+static size_t aot_qbc_cap = 0;
 
 static JSRuntime *aot_rt = NULL;
 static JSContext *aot_ctx = NULL;
@@ -108,6 +119,9 @@ static void talaria_compiler_init(void)
     global_obj = JS_GetGlobalObject(aot_ctx);
     if (getenv("TALARIA_STRESS_ADMISSION") && getenv("TALARIA_STRESS_ADMISSION")[0] == '1') {
         JS_SetPropertyStr(aot_ctx, global_obj, "__TALARIA_STRESS_ADMISSION", JS_TRUE);
+    }
+    if (output_type == OUTPUT_RAW) {
+        JS_SetPropertyStr(aot_ctx, global_obj, "__TALARIA_TBC_TARGET", JS_TRUE);
     }
     create_fn = JS_GetPropertyStr(aot_ctx, global_obj, "TalariaCreateSession");
     JS_FreeValue(aot_ctx, global_obj);
@@ -201,6 +215,148 @@ static void talaria_emit_c_registry(FILE *fo, bool register_default)
     fputc('\n', fo);
     JS_FreeCString(aot_ctx, cstr);
     JS_FreeValue(aot_ctx, res);
+}
+
+static uint32_t talaria_fnv1a32(const uint8_t *data, size_t len)
+{
+    uint32_t h = 2166136261u;
+    size_t i;
+    for (i = 0; i < len; i++) {
+        h ^= (uint32_t)data[i];
+        h *= 16777619u;
+    }
+    return h ? h : 1u;
+}
+
+static void talaria_put_le32(uint8_t *p, uint32_t v)
+{
+    p[0] = (uint8_t)(v & 0xFFu);
+    p[1] = (uint8_t)((v >> 8) & 0xFFu);
+    p[2] = (uint8_t)((v >> 16) & 0xFFu);
+    p[3] = (uint8_t)((v >> 24) & 0xFFu);
+}
+
+static uint8_t *talaria_emit_tbc_malloc(size_t *out_len)
+{
+    JSValue fn, res;
+    uint8_t *u8_ptr, *copy_buf = NULL;
+    size_t blen = 0;
+
+    *out_len = 0;
+    if (!aot_mode)
+        return NULL;
+    talaria_compiler_init();
+    fn = JS_GetPropertyStr(aot_ctx, aot_session, "emitTbcBinary");
+    res = JS_Call(aot_ctx, fn, aot_session, 0, NULL);
+    JS_FreeValue(aot_ctx, fn);
+    if (JS_IsException(res)) {
+        js_std_dump_error(aot_ctx);
+        exit(1);
+    }
+    if (JS_IsNull(res) || JS_IsUndefined(res)) {
+        JS_FreeValue(aot_ctx, res);
+        return NULL;
+    }
+    u8_ptr = JS_GetUint8Array(aot_ctx, &blen, res);
+    if (!u8_ptr || blen == 0) {
+        JS_FreeValue(aot_ctx, res);
+        return NULL;
+    }
+    copy_buf = malloc(blen);
+    if (!copy_buf) {
+        JS_FreeValue(aot_ctx, res);
+        fprintf(stderr, "qjsc: out of memory allocating TBC payload\n");
+        exit(1);
+    }
+    memcpy(copy_buf, u8_ptr, blen);
+    *out_len = blen;
+    JS_FreeValue(aot_ctx, res);
+    return copy_buf;
+}
+
+static void talaria_write_qbc_output(FILE *fo)
+{
+    size_t tbc_len = 0, i;
+    uint8_t *tbc_buf = talaria_emit_tbc_malloc(&tbc_len);
+    static const uint8_t kZeroPad[8] = {0};
+
+    if (aot_qbc_count == 1 && !aot_qbc_entries[0].load_only) {
+        uint8_t *qdata = aot_qbc_entries[0].data;
+        size_t qlen = aot_qbc_entries[0].len;
+        if (tbc_buf && tbc_len > 0) {
+            uint32_t cur_flags = (uint32_t)qdata[8] | ((uint32_t)qdata[9] << 8) |
+                                 ((uint32_t)qdata[10] << 16) | ((uint32_t)qdata[11] << 24);
+            size_t pad = (8u - (qlen & 7u)) & 7u;
+            uint32_t tbc_off = (uint32_t)(qlen + pad);
+            uint8_t ftr[16];
+            talaria_put_le32(qdata + 8, cur_flags | (1u << 12));
+            fwrite(qdata, 1, qlen, fo);
+            if (pad > 0)
+                fwrite(kZeroPad, 1, pad, fo);
+            fwrite(tbc_buf, 1, tbc_len, fo);
+            ftr[0] = 'T'; ftr[1] = 'B'; ftr[2] = 'C'; ftr[3] = 1u;
+            talaria_put_le32(ftr + 4, tbc_off);
+            talaria_put_le32(ftr + 8, (uint32_t)tbc_len);
+            talaria_put_le32(ftr + 12, talaria_fnv1a32(tbc_buf, tbc_len));
+            fwrite(ftr, 1, 16, fo);
+        } else {
+            fwrite(qdata, 1, qlen, fo);
+        }
+    } else if (aot_qbc_count > 0) {
+        uint8_t hdr[32];
+        uint32_t root_idx = (uint32_t)(aot_qbc_count - 1u);
+        size_t cur_off = 32u + aot_qbc_count * 12u;
+        size_t pad_head = (8u - (cur_off & 7u)) & 7u;
+        for (i = 0; i < aot_qbc_count; i++) {
+            if (!aot_qbc_entries[i].load_only)
+                root_idx = (uint32_t)i;
+        }
+        memset(hdr, 0, sizeof(hdr));
+        hdr[0] = 'Q'; hdr[1] = 'B'; hdr[2] = 'C'; hdr[3] = '\0';
+        talaria_put_le32(hdr + 4, 4u);
+        talaria_put_le32(hdr + 8, (tbc_buf && tbc_len > 0) ? (1u << 12) : 0u);
+        talaria_put_le32(hdr + 12, (uint32_t)aot_qbc_count);
+        talaria_put_le32(hdr + 16, 32u);
+        talaria_put_le32(hdr + 20, root_idx);
+        fwrite(hdr, 1, sizeof(hdr), fo);
+        cur_off += pad_head;
+        for (i = 0; i < aot_qbc_count; i++) {
+            uint8_t de[12];
+            size_t slen = aot_qbc_entries[i].len;
+            size_t spad = (8u - (slen & 7u)) & 7u;
+            talaria_put_le32(de, (uint32_t)cur_off);
+            talaria_put_le32(de + 4, (uint32_t)slen);
+            talaria_put_le32(de + 8, aot_qbc_entries[i].load_only ? 1u : 0u);
+            fwrite(de, 1, sizeof(de), fo);
+            cur_off += slen + spad;
+        }
+        if (pad_head > 0)
+            fwrite(kZeroPad, 1, pad_head, fo);
+        for (i = 0; i < aot_qbc_count; i++) {
+            size_t slen = aot_qbc_entries[i].len;
+            size_t spad = (8u - (slen & 7u)) & 7u;
+            fwrite(aot_qbc_entries[i].data, 1, slen, fo);
+            if (spad > 0)
+                fwrite(kZeroPad, 1, spad, fo);
+        }
+        if (tbc_buf && tbc_len > 0) {
+            uint8_t ftr[16];
+            fwrite(tbc_buf, 1, tbc_len, fo);
+            ftr[0] = 'T'; ftr[1] = 'B'; ftr[2] = 'C'; ftr[3] = 1u;
+            talaria_put_le32(ftr + 4, (uint32_t)cur_off);
+            talaria_put_le32(ftr + 8, (uint32_t)tbc_len);
+            talaria_put_le32(ftr + 12, talaria_fnv1a32(tbc_buf, tbc_len));
+            fwrite(ftr, 1, sizeof(ftr), fo);
+        }
+    }
+
+    free(tbc_buf);
+    for (i = 0; i < aot_qbc_count; i++)
+        free(aot_qbc_entries[i].data);
+    free(aot_qbc_entries);
+    aot_qbc_entries = NULL;
+    aot_qbc_count = 0;
+    aot_qbc_cap = 0;
 }
 
 static void talaria_compiler_free(void)
@@ -560,6 +716,49 @@ static void output_object_code(JSContext *ctx,
             flags |= JS_WRITE_OBJ_STRIP_DEBUG;
     }
 
+#ifdef QJS_HAS_TALARIA_AOT
+    if (aot_mode && output_type == OUTPUT_RAW) {
+        int lflags = 0;
+        uint8_t *copy_q;
+        if (JS_VALUE_GET_TAG(obj) == JS_TAG_MODULE)
+            lflags |= (1 << 17);
+        if (strip) {
+            lflags |= JS_WRITE_OBJ_STRIP_SOURCE;
+            if (strip > 1)
+                lflags |= JS_WRITE_OBJ_STRIP_DEBUG;
+        } else {
+            lflags |= (1 << 18);
+        }
+        out_buf = QJS_WriteLazyBytecode(ctx, &out_buf_len, obj, lflags);
+        if (!out_buf) {
+            js_std_dump_error(ctx);
+            exit(1);
+        }
+        namelist_add(&cname_list, c_name, NULL, load_only);
+        if (aot_qbc_count >= aot_qbc_cap) {
+            size_t ncap = aot_qbc_cap ? aot_qbc_cap * 2u : 8u;
+            TalariaQbcEntry *ne = realloc(aot_qbc_entries, ncap * sizeof(*ne));
+            if (!ne) {
+                fprintf(stderr, "qjsc: out of memory\n");
+                exit(1);
+            }
+            aot_qbc_entries = ne;
+            aot_qbc_cap = ncap;
+        }
+        copy_q = malloc(out_buf_len);
+        if (!copy_q) {
+            fprintf(stderr, "qjsc: out of memory\n");
+            exit(1);
+        }
+        memcpy(copy_q, out_buf, out_buf_len);
+        js_free(ctx, out_buf);
+        aot_qbc_entries[aot_qbc_count].data = copy_q;
+        aot_qbc_entries[aot_qbc_count].len = out_buf_len;
+        aot_qbc_entries[aot_qbc_count].load_only = load_only;
+        aot_qbc_count++;
+        return;
+    }
+#endif
     out_buf = JS_WriteObject(ctx, &out_buf_len, obj, flags);
     if (!out_buf) {
         js_std_dump_error(ctx);
@@ -756,7 +955,7 @@ void help(void)
            "options are:\n"
            "-b          output raw bytecode instead of C code\n"
 #ifdef QJS_HAS_TALARIA_AOT
-           "--aot       compile hot JS functions to Talaria Zero-Frame AOT C kernels\n"
+           "--aot       compile hot JS functions to Talaria AOT (.qbc with -b, or C)\n"
 #endif
            "-e          output main() and bytecode in a C file\n"
            "-o output   set the output filename\n"
@@ -989,9 +1188,9 @@ int main(int argc, char **argv)
         }
     }
 
-    if (aot_mode && output_type == OUTPUT_RAW) {
-        fprintf(stderr, "qjsc: --aot generates C kernels and cannot be combined with -b\n");
-        exit(1);
+    if (aot_mode && output_type == OUTPUT_C && out_filename &&
+        (js__has_suffix(out_filename, ".qbc") || js__has_suffix(out_filename, ".hbc"))) {
+        output_type = OUTPUT_RAW;
     }
 
     if (load_system_modules) {
@@ -1015,7 +1214,7 @@ int main(int argc, char **argv)
         help();
 
     if (!out_filename)
-        out_filename = "out.c";
+        out_filename = (aot_mode && output_type == OUTPUT_RAW) ? "out.qbc" : "out.c";
 
     js__pstrcpy(cfilename, sizeof(cfilename), out_filename);
 
@@ -1071,7 +1270,10 @@ int main(int argc, char **argv)
 
 #ifdef QJS_HAS_TALARIA_AOT
     if (aot_mode) {
-        talaria_emit_c_registry(fo, output_type != OUTPUT_C_MAIN);
+        if (output_type == OUTPUT_RAW)
+            talaria_write_qbc_output(fo);
+        else
+            talaria_emit_c_registry(fo, output_type != OUTPUT_C_MAIN);
     }
 #endif
 

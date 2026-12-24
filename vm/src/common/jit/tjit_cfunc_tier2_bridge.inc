@@ -3265,6 +3265,8 @@ static __maybe_unused int tjit_child_bc_mutates_vref_mask(const JSFunctionByteco
 {
     if (!ccb || !vref_mask)
         return 0;
+    if (depth <= 4 && unlikely(!ccb->byte_code_buf && ccb->lazy_state && ccb->realm))
+        (void)qjs_lazy_materialize_func(ccb->realm, (JSFunctionBytecode *)ccb);
     if (depth > 4 || !ccb->byte_code_buf || ccb->byte_code_len <= 0)
         return 1;
     const uint8_t *bc = ccb->byte_code_buf;

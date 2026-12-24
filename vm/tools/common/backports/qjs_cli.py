@@ -33,8 +33,63 @@ def compiler_input(root, build):
         "#ifdef QJS_DEBUGGER\n"
         '#include "quickjs-turbo-debug.h"\n'
         "#endif\n"
-        '#include "src/common/debug/qjs-cli-inspect.inc"\n',
+        '#include "src/common/debug/qjs-cli-inspect.inc"\n'
+        'JS_EXTERN JSValue QJS_ReadLazyBytecode(JSContext *ctx, const uint8_t *buf, size_t buf_len,\n'
+        '                                       void (*release_fn)(void *, const uint8_t *, size_t),\n'
+        '                                       void *opaque, int flags);\n'
+        'static void qjs_cli_free_qbc_buf(void *opaque, const uint8_t *b, size_t len)\n'
+        '{\n'
+        '    (void)len;\n'
+        '    js_free_rt((JSRuntime *)opaque, (void *)b);\n'
+        '}\n',
         "qjs.c header includes",
+    )
+
+    # 1b. Auto-detect & zero-copy execute .qbc (QBC v2/v3/v4 + TBC AOT & legacy bytecode) in eval_file().
+    text = _replace_once(
+        text,
+        "    if (module < 0) {\n"
+        "        module = (js__has_suffix(filename, \".mjs\") ||\n"
+        "                  JS_DetectModule((const char *)buf, buf_len));\n"
+        "    }\n",
+        "    if ((buf_len >= 4 && buf[0] == 'Q' && buf[1] == 'B' && buf[2] == 'C' && buf[3] == '\\0') ||\n"
+        "        js__has_suffix(filename, \".qbc\") || js__has_suffix(filename, \".hbc\")) {\n"
+        "        JSValue qobj = QJS_ReadLazyBytecode(ctx, buf, buf_len, qjs_cli_free_qbc_buf, JS_GetRuntime(ctx), 0);\n"
+        "        JSValue qval;\n"
+        "        if (JS_IsException(qobj)) {\n"
+        "            js_std_dump_error(ctx);\n"
+        "            return -1;\n"
+        "        }\n"
+        "        if (JS_VALUE_GET_TAG(qobj) == JS_TAG_MODULE) {\n"
+        "            if (JS_ResolveModule(ctx, qobj) < 0) {\n"
+        "                JS_FreeValue(ctx, qobj);\n"
+        "                js_std_dump_error(ctx);\n"
+        "                return -1;\n"
+        "            }\n"
+        "            if (js_module_set_import_meta(ctx, qobj, false, true) < 0) {\n"
+        "                JS_FreeValue(ctx, qobj);\n"
+        "                js_std_dump_error(ctx);\n"
+        "                return -1;\n"
+        "            }\n"
+        "            qval = JS_EvalFunction(ctx, qobj);\n"
+        "            qval = js_std_await(ctx, qval);\n"
+        "        } else {\n"
+        "            qval = JS_EvalFunction(ctx, qobj);\n"
+        "        }\n"
+        "        if (JS_IsException(qval)) {\n"
+        "            js_std_dump_error(ctx);\n"
+        "            ret = -1;\n"
+        "        } else {\n"
+        "            ret = 0;\n"
+        "        }\n"
+        "        JS_FreeValue(ctx, qval);\n"
+        "        return ret;\n"
+        "    }\n"
+        "    if (module < 0) {\n"
+        "        module = (js__has_suffix(filename, \".mjs\") ||\n"
+        "                  JS_DetectModule((const char *)buf, buf_len));\n"
+        "    }\n",
+        "qjs.c eval_file QBC direct execution",
     )
 
     # 2. Document --inspect / --inspect-brk / --inspect-wait in help() when QJS_DEBUGGER=ON.
