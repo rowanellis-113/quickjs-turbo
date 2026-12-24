@@ -813,6 +813,20 @@ QJS_FAST_SLOW_OP_ATTR int JS_FastArrayFromDirect(JSFrameRegisterState *state)
     if (allow_fuse && argc <= 16u && pc + 10 <= end && QJS_FAST_VARARGS_DIRECT_OK(b) &&
         QJS_FAST_VARARGS_FUSION_OK(b)) {
         const uint8_t *p = pc + 3;
+#ifdef QJS_MACOS_ARM64_SPREAD_PREFIX
+        /* Decode the short prefix once. Mismatches still need the rest check below. */
+        unsigned prefix = (unsigned)(*p - OP_push_0);
+        if (prefix <= (unsigned)(OP_push_7 - OP_push_0)) {
+            if (prefix != argc)
+                goto materialize_array;
+            p++;
+        } else {
+            if (end - p < 2 || *p != OP_push_i8 || (int8_t)p[1] != (int)argc)
+                goto materialize_array;
+            p += 2;
+        }
+        if (p < end) {
+#else
         bool push_ok = false;
         if (*p >= OP_push_0 && *p <= OP_push_7) {
             if ((uint16_t)(*p - OP_push_0) == argc) {
@@ -824,6 +838,7 @@ QJS_FAST_SLOW_OP_ATTR int JS_FastArrayFromDirect(JSFrameRegisterState *state)
             push_ok = true;
         }
         if (push_ok && p < end) {
+#endif
             uint8_t op = *p++;
             JSValue source = JS_UNINITIALIZED;
             bool src_ok = false;
@@ -902,6 +917,9 @@ QJS_FAST_SLOW_OP_ATTR int JS_FastArrayFromDirect(JSFrameRegisterState *state)
             }
         }
     }
+#ifdef QJS_MACOS_ARM64_SPREAD_PREFIX
+materialize_array:
+#endif
     if (argc == 0 && pc + 4 < end && pc[3] == OP_push_0 && pc[4] == OP_for_of_next)
         is_rest_destr = true;
 #else
