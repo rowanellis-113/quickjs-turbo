@@ -173,7 +173,9 @@ On x86-64 and ARM64, the interpreter checks stack bounds, argument counts and br
 
 <a id="real-world-js--100-npm-packages"></a>
 
-## npm100
+<a id="npm100"></a>
+
+## 100 npm packages
 
 All 100 digests matched Node.js on Linux x86-64 and both WASI hosts. Times are geometric means of package medians from two blocks in opposite order. NG is QuickJS-NG 0.18.0. This run excluded turbo.3.
 
