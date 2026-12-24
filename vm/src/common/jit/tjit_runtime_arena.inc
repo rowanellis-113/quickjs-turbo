@@ -404,7 +404,7 @@ static inline void tjit_sync_code_call_entries(TJitRuntime *jrt, TJitCode *jc)
     if (!jrt || !jc)
         return;
 #ifdef QJS_TALARIA_ZERO_FRAME
-    if (jc->owner_bc && ((const JSFunctionBytecode *)jc->owner_bc)->tlr_kernel_id != 0 &&
+    if (jc->owner_bc && tlr_bc_has_kernel((const JSFunctionBytecode *)jc->owner_bc) &&
         !jc->disabled) {
         if (jrt->tlr_dcs_entry) {
             jc->fast_call_entry = jrt->tlr_dcs_entry;

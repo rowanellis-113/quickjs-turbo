@@ -71,6 +71,9 @@ const TBC_OP = Object.freeze({
   NEW_TA: 0x29,
   GUARD_PROTO: 0x2a,
   CALL_METHOD_KERNEL: 0x2b,
+  COLLECTION_OP: 0x2c,
+  DYN_PROP: 0x2d,
+  CALL_JS: 0x2e,
 });
 
 const MATH_SUB = new Map([
@@ -194,9 +197,9 @@ function tbcInstExtWords(op, sub, b) {
   if (op === 0x21 || op === 0x22 || op === 0x26) return 1;
   if (op === 0x25) return (b + 3) >> 2;
   if (op === 0x27) return sub === 0 ? ((b * 3 + 3) >> 2) : sub === 1 ? ((b * 2 + 3) >> 2) : ((b * 3 + 2 + 3) >> 2);
-  if (op === 0x28) return sub === 0 ? ((b * 2 + 3) >> 2) : 0;
-  if (op === 0x2a) return 1;
-  if (op === 0x2b) return (2 + 2 * b + 3) >> 2;
+  if (op === 0x28) return sub === 0 ? ((b * 2 + 3) >> 2) : sub === 2 ? 1 : 0;
+  if (op === 0x2a || op === 0x2c || op === 0x2d) return 1;
+  if (op === 0x2b || op === 0x2e) return (2 + 2 * b + 3) >> 2;
   return 0;
 }
 
@@ -268,7 +271,7 @@ function optimizeWorkerRegisters(cw, allWorkers) {
         wr(1, dst);
         break;
       case 0x0e: // CONST_SPECIAL
-        wr((sub <= 1 || sub >= 4) ? 4 : sub === 2 ? 3 : 2, dst);
+        wr((sub === 2 || sub === 6) ? 3 : sub === 3 ? 2 : 4, dst);
         break;
       case 0x0f: // CONST_STR
         wr(3, dst);
@@ -314,9 +317,9 @@ function optimizeWorkerRegisters(cw, allWorkers) {
         break;
       case 0x1c: // CMP_REF
         if (sub <= 5) { rd(3, a); rd(3, b); }
-        else if (sub <= 7) { rd(3, a); }
+        else if (sub <= 7 || sub >= 22) { rd(3, a); }
         else if (sub <= 9 || sub === 18 || sub === 19) { rd(4, a); rd(4, b); }
-        else if (sub <= 11 || sub === 16 || sub === 17 || sub >= 20) { rd(4, a); }
+        else if (sub <= 11 || sub === 16 || sub === 17 || sub === 20 || sub === 21) { rd(4, a); }
         else if (sub <= 13) { rd(2, a); rd(2, b); }
         else { rd(2, a); }
         wr(0, dst);
@@ -342,6 +345,8 @@ function optimizeWorkerRegisters(cw, allWorkers) {
         else if (sub === 17) { rd(3, a); wr(3, dst); }
         else if (sub === 5) { rd(3, a); rd(3, b); wr(3, dst); }
         else if (sub === 13) { rd(3, a); rd(0, b); wr(3, dst); }
+        else if (sub === 18) { rd(0, a); rd(0, b); wr(3, dst); }
+        else if (sub === 19) { rd(1, a); rd(0, b); wr(3, dst); }
         else if (sub === 6 || sub === 7) {
           rd(3, a); rd(1, b);
           if (extU16[0] !== 0) rd(1, extU16[1]);
@@ -390,6 +395,8 @@ function optimizeWorkerRegisters(cw, allWorkers) {
       case 0x28: // ARR_ALLOC
         if (sub === 0) {
           for (let fi = 0; fi < b; fi++) rd(bankForTbcType(extU16[b + fi]), extU16[fi]);
+        } else if (sub === 2) {
+          rd(4, a);
         } else {
           rd(bankForTbcType(b & 0xff), a);
         }
@@ -403,10 +410,30 @@ function optimizeWorkerRegisters(cw, allWorkers) {
         rd(4, dst); rd(4, a);
         break;
       case 0x2b: // CALL_METHOD_KERNEL
+      case 0x2e: // CALL_JS
         rd(4, a);
         if (extU16[0] === 0xffff) rd(4, extU16[1]);
         for (let ai = 0; ai < b; ai++) rd(bankForTbcType(extU16[3 + ai * 2]), extU16[2 + ai * 2]);
         if (sub !== 0) wr(bankForTbcType(sub), dst);
+        break;
+      case 0x2c: // COLLECTION_OP
+        rd(4, a);
+        rd(bankForTbcType(extU16[0]), b);
+        if (sub === 5 || sub === 6) rd(bankForTbcType(extU16[1] & 0xff), extU16[2]);
+        if (sub <= 2) wr(0, dst);
+        else if (sub === 4 || sub === 6) wr(4, dst);
+        else if (sub !== 3 && sub !== 5) wr(bankForTbcType(sub & 0x0f), dst);
+        break;
+      case 0x2d: // DYN_PROP
+        if (sub === 0) {
+          rd(4, dst);
+          rd(bankForTbcType(extU16[1] & 0xff), a);
+          rd(bankForTbcType((extU16[1] >>> 8) & 0xff), b);
+        } else {
+          rd(4, a);
+          rd(bankForTbcType(extU16[1] & 0xff), b);
+          wr(bankForTbcType(sub), dst);
+        }
         break;
       default:
         break;
@@ -751,7 +778,7 @@ function optimizeWorkerRegisters(cw, allWorkers) {
         ins.dst = finalMaps[1][ins.dst];
         break;
       case 0x0e: // CONST_SPECIAL
-        ins.dst = finalMaps[(ins.sub <= 1 || ins.sub >= 4) ? 4 : ins.sub === 2 ? 3 : 2][ins.dst];
+        ins.dst = finalMaps[(ins.sub === 2 || ins.sub === 6) ? 3 : ins.sub === 3 ? 2 : 4][ins.dst];
         break;
       case 0x0f: // CONST_STR
         ins.dst = finalMaps[3][ins.dst];
@@ -798,9 +825,9 @@ function optimizeWorkerRegisters(cw, allWorkers) {
         break;
       case 0x1c: // CMP_REF
         if (ins.sub <= 5) { ins.a = finalMaps[3][ins.a]; ins.b = finalMaps[3][ins.b]; }
-        else if (ins.sub <= 7) { ins.a = finalMaps[3][ins.a]; }
+        else if (ins.sub <= 7 || ins.sub >= 22) { ins.a = finalMaps[3][ins.a]; }
         else if (ins.sub <= 9 || ins.sub === 18 || ins.sub === 19) { ins.a = finalMaps[4][ins.a]; ins.b = finalMaps[4][ins.b]; }
-        else if (ins.sub <= 11 || ins.sub === 16 || ins.sub === 17 || ins.sub >= 20) { ins.a = finalMaps[4][ins.a]; }
+        else if (ins.sub <= 11 || ins.sub === 16 || ins.sub === 17 || ins.sub === 20 || ins.sub === 21) { ins.a = finalMaps[4][ins.a]; }
         else if (ins.sub <= 13) { ins.a = finalMaps[2][ins.a]; ins.b = finalMaps[2][ins.b]; }
         else { ins.a = finalMaps[2][ins.a]; }
         ins.dst = finalMaps[0][ins.dst];
@@ -827,6 +854,8 @@ function optimizeWorkerRegisters(cw, allWorkers) {
         else if (ins.sub === 17) { ins.a = finalMaps[3][ins.a]; ins.dst = finalMaps[3][ins.dst]; }
         else if (ins.sub === 5) { ins.a = finalMaps[3][ins.a]; ins.b = finalMaps[3][ins.b]; ins.dst = finalMaps[3][ins.dst]; }
         else if (ins.sub === 13) { ins.a = finalMaps[3][ins.a]; ins.b = finalMaps[0][ins.b]; ins.dst = finalMaps[3][ins.dst]; }
+        else if (ins.sub === 18) { ins.a = finalMaps[0][ins.a]; ins.b = finalMaps[0][ins.b]; ins.dst = finalMaps[3][ins.dst]; }
+        else if (ins.sub === 19) { ins.a = finalMaps[1][ins.a]; ins.b = finalMaps[0][ins.b]; ins.dst = finalMaps[3][ins.dst]; }
         else if (ins.sub === 6 || ins.sub === 7) {
           ins.a = finalMaps[3][ins.a]; ins.b = finalMaps[1][ins.b];
           if (ins.extU16[0] !== 0) ins.extU16[1] = finalMaps[1][ins.extU16[1]];
@@ -883,6 +912,8 @@ function optimizeWorkerRegisters(cw, allWorkers) {
           for (let fi = 0; fi < ins.b; fi++) {
             ins.extU16[fi] = finalMaps[bankForTbcType(ins.extU16[ins.b + fi])][ins.extU16[fi]];
           }
+        } else if (ins.sub === 2) {
+          ins.a = finalMaps[4][ins.a];
         } else {
           ins.a = finalMaps[bankForTbcType(ins.b & 0xff)][ins.a];
         }
@@ -897,12 +928,34 @@ function optimizeWorkerRegisters(cw, allWorkers) {
         ins.a = finalMaps[4][ins.a];
         break;
       case 0x2b: // CALL_METHOD_KERNEL
+      case 0x2e: // CALL_JS
         ins.a = finalMaps[4][ins.a];
         if (ins.extU16[0] === 0xffff) ins.extU16[1] = finalMaps[4][ins.extU16[1]];
         for (let ai = 0; ai < ins.b; ai++) {
           ins.extU16[2 + ai * 2] = finalMaps[bankForTbcType(ins.extU16[3 + ai * 2])][ins.extU16[2 + ai * 2]];
         }
         if (ins.sub !== 0) ins.dst = finalMaps[bankForTbcType(ins.sub)][ins.dst];
+        break;
+      case 0x2c: // COLLECTION_OP
+        ins.a = finalMaps[4][ins.a];
+        ins.b = finalMaps[bankForTbcType(ins.extU16[0])][ins.b];
+        if (ins.sub === 5 || ins.sub === 6) {
+          ins.extU16[2] = finalMaps[bankForTbcType(ins.extU16[1] & 0xff)][ins.extU16[2]];
+        }
+        if (ins.sub <= 2) ins.dst = finalMaps[0][ins.dst];
+        else if (ins.sub === 4 || ins.sub === 6) ins.dst = finalMaps[4][ins.dst];
+        else if (ins.sub !== 3 && ins.sub !== 5) ins.dst = finalMaps[bankForTbcType(ins.sub & 0x0f)][ins.dst];
+        break;
+      case 0x2d: // DYN_PROP
+        if (ins.sub === 0) {
+          ins.dst = finalMaps[4][ins.dst];
+          ins.a = finalMaps[bankForTbcType(ins.extU16[1] & 0xff)][ins.a];
+          ins.b = finalMaps[bankForTbcType((ins.extU16[1] >>> 8) & 0xff)][ins.b];
+        } else {
+          ins.a = finalMaps[4][ins.a];
+          ins.b = finalMaps[bankForTbcType(ins.extU16[1] & 0xff)][ins.b];
+          ins.dst = finalMaps[bankForTbcType(ins.sub)][ins.dst];
+        }
         break;
       default:
         break;
@@ -951,7 +1004,7 @@ function optimizeWorkerRegisters(cw, allWorkers) {
 
 export function generateTbcBinary(allKernels, atomSet, allRawWorkers, globalStrPool, allCmpEntries, helpers) {
   if (!allKernels || allKernels.length === 0) return null;
-  const { selectSroaProperties, computeLoopBodyWeight, computeStraightLineWork, hasAnyLoopHeader } = helpers;
+  const { selectSroaProperties, computeLoopBodyWeight, computeStraightLineWork, computeNonLoopWork, hasAnyLoopHeader } = helpers;
 
   // 1. Pre-scan workers & kernels to collect all referenced atoms and float64 constants
   const f64Map = new Map(); // Object.is-safe key -> index
@@ -991,6 +1044,9 @@ export function generateTbcBinary(allKernels, atomSet, allRawWorkers, globalStrP
           atomSet.add(ins.extra.method);
         }
         if (ins.op === "CallMethodKernel" && !ins.extra.isPrivateFn && ins.extra.prop) {
+          atomSet.add(ins.extra.prop);
+        }
+        if (ins.op === "CallJS" && ins.extra.isPropCall && ins.extra.prop) {
           atomSet.add(ins.extra.prop);
         }
       }
@@ -1091,9 +1147,12 @@ export function generateTbcBinary(allKernels, atomSet, allRawWorkers, globalStrP
           ins.op === "Deopt" ||
           ins.op === "SetElem" ||
           ins.op === "SetProp" ||
+          ins.op === "SetDynProp" ||
           ins.op === "AssertStdIter" ||
           ins.op === "GuardProto" ||
           (ins.op === "CallMethodKernel" && ins.type === TBC_VOID_UNDEF) ||
+          (ins.op === "CallJS" && ins.type === TBC_VOID_UNDEF) ||
+          ((ins.op === "CollectionAdd" || ins.op === "CollectionSet") && ins.type === TBC_VOID_UNDEF) ||
           (ins.op === "CallSelf" && sig.retType === TBC_VOID_UNDEF) ||
           (ins.op === "CallDirect" && c2cTargetMap.sigs.get(ins.extra.callee)?.retType === TBC_VOID_UNDEF)
         ) {
@@ -1178,7 +1237,7 @@ export function generateTbcBinary(allKernels, atomSet, allRawWorkers, globalStrP
       }
       if (ty === TBC_NULL_TYPE) {
         const zTmp = allocSlot(TBC_TY.STR);
-        emitInst(TBC_OP.CONST_SPECIAL, 2, zTmp, 0, 0);
+        emitInst(TBC_OP.CONST_SPECIAL, ins?.extra?.isUndef ? 6 : 2, zTmp, 0, 0);
         emitInst(TBC_OP.STR_OP, 17, outReg, zTmp, 0);
         return outReg;
       }
@@ -1237,11 +1296,15 @@ export function generateTbcBinary(allKernels, atomSet, allRawWorkers, globalStrP
         return;
       }
       if (dTy === TBC_STR_TYPE && sTy === TBC_NULL_TYPE) {
-        emitInst(TBC_OP.CONST_SPECIAL, 2, dstReg, 0, 0);
+        emitInst(TBC_OP.CONST_SPECIAL, fn.instrById.get(srcVid)?.extra?.isUndef ? 6 : 2, dstReg, 0, 0);
         return;
       }
       if (dTy === TBC_SEQ_TYPE && sTy === TBC_NULL_TYPE) {
         emitInst(TBC_OP.CONST_SPECIAL, 3, dstReg, 0, 0);
+        return;
+      }
+      if (dTy === TBC_BOXED_ELEM && sTy === TBC_NULL_TYPE) {
+        emitInst(TBC_OP.CONST_SPECIAL, fn.instrById.get(srcVid)?.extra?.isUndef ? 1 : 0, dstReg, 0, 0);
         return;
       }
       if (dTy === TBC_BOXED_ELEM && sTy !== TBC_BOXED_ELEM && sTy !== TypeKind.PLAIN_OBJ && sTy !== TBC_NULL_TYPE) {
@@ -1258,7 +1321,8 @@ export function generateTbcBinary(allKernels, atomSet, allRawWorkers, globalStrP
         sTy === dTy ||
         (bankForTbcType(sTbc) === bankForTbcType(dTbc) &&
           !(dTy === TBC_STR_TYPE && sTy === TBC_NULL_TYPE) &&
-          !(dTy === TBC_SEQ_TYPE && sTy === TBC_NULL_TYPE))
+          !(dTy === TBC_SEQ_TYPE && sTy === TBC_NULL_TYPE) &&
+          !(dTy === TBC_BOXED_ELEM && sTy === TBC_NULL_TYPE))
       ) {
         return valSlot.get(srcVid) ?? 0;
       }
@@ -1344,7 +1408,7 @@ export function generateTbcBinary(allKernels, atomSet, allRawWorkers, globalStrP
             break;
           case "ConstNull": {
             const tbcTy = valTbcTy.get(ins.id);
-            const sub = tbcTy === TBC_TY.STR ? 2 : tbcTy === TBC_TY.SEQ ? 3 : ins.extra.isUndef ? 1 : 0;
+            const sub = tbcTy === TBC_TY.STR ? (ins.extra.isUndef ? 6 : 2) : tbcTy === TBC_TY.SEQ ? 3 : ins.extra.isUndef ? 1 : 0;
             emitInst(TBC_OP.CONST_SPECIAL, sub, dst, 0, 0);
             break;
           }
@@ -1460,6 +1524,14 @@ export function generateTbcBinary(allKernels, atomSet, allRawWorkers, globalStrP
             break;
           }
           case "ArrAlloc": {
+            if (ins.extra.isSubArray) {
+              const ctorVid = ins.args[0];
+              const sic = shapeIcCounter++;
+              const protoPic = picCounter++;
+              emitInst(TBC_OP.ARR_ALLOC, 2, dst, valSlot.get(ctorVid) ?? 0, sic);
+              emitExt4(protoPic, 0, 0, 0);
+              break;
+            }
             if (ins.extra.preSized) {
               const lenVid = ins.args[0];
               const lenTbc = mapTbcType(fn.instrById.get(lenVid)?.type);
@@ -1543,8 +1615,11 @@ export function generateTbcBinary(allKernels, atomSet, allRawWorkers, globalStrP
             if ((lTy === TBC_STR_TYPE || lTy === TBC_NULL_TYPE) && (rTy === TBC_STR_TYPE || rTy === TBC_NULL_TYPE) && (lTy === TBC_STR_TYPE || rTy === TBC_STR_TYPE)) {
               if (lTy === TBC_NULL_TYPE || rTy === TBC_NULL_TYPE) {
                 if (isEq || isNeq) {
+                  const isStrict = ins.extra.op === "===" || ins.extra.op === "!==";
+                  const nIns = lTy === TBC_NULL_TYPE ? lIns : rIns;
                   const sReg = lTy === TBC_STR_TYPE ? valSlot.get(ins.args[0]) : valSlot.get(ins.args[1]);
-                  emitInst(TBC_OP.CMP_REF, isEq ? 6 : 7, dst, sReg, 0);
+                  const sub = !isStrict ? (isEq ? 24 : 25) : nIns?.extra?.isUndef ? (isEq ? 22 : 23) : (isEq ? 6 : 7);
+                  emitInst(TBC_OP.CMP_REF, sub, dst, sReg, 0);
                 } else {
                   emitInst(TBC_OP.DEOPT, 0, 0, 0, 0);
                 }
@@ -1577,6 +1652,17 @@ export function generateTbcBinary(allKernels, atomSet, allRawWorkers, globalStrP
                 emitInst(TBC_OP.CMP_REF, isEq ? 14 : 15, dst, qReg, 0);
               } else {
                 emitInst(TBC_OP.CMP_REF, isEq ? 12 : 13, dst, valSlot.get(ins.args[0]), valSlot.get(ins.args[1]));
+              }
+            } else if ((lTy === TBC_BOXED_ELEM && rTy === TBC_NULL_TYPE) || (rTy === TBC_BOXED_ELEM && lTy === TBC_NULL_TYPE)) {
+              const isStrict = ins.extra.op === "===" || ins.extra.op === "!==";
+              const nIns = lTy === TBC_NULL_TYPE ? lIns : rIns;
+              const bReg = lTy === TBC_BOXED_ELEM ? valSlot.get(ins.args[0]) : valSlot.get(ins.args[1]);
+              if (!isStrict) {
+                emitInst(TBC_OP.CMP_REF, isEq ? 16 : 17, dst, bReg, 0);
+              } else if (nIns?.extra?.isUndef) {
+                emitInst(TBC_OP.CMP_REF, isEq ? 20 : 21, dst, bReg, 0);
+              } else {
+                emitInst(TBC_OP.CMP_REF, isEq ? 10 : 11, dst, bReg, 0);
               }
             } else if (lTy === TBC_NULL_TYPE || rTy === TBC_NULL_TYPE) {
               emitConstI32To(dst, isEq ? 0 : 1, false);
@@ -1615,6 +1701,16 @@ export function generateTbcBinary(allKernels, atomSet, allRawWorkers, globalStrP
           case "StrFromCharCode":
             emitInst(TBC_OP.STR_OP, 4, dst, ensureI32(ins.args[0]), 0);
             break;
+          case "StrRadix": {
+            const nIns = fn.instrById.get(ins.args[0]);
+            const radReg = ensureExactIdxI32(ins.args[1]);
+            if (nIns?.type === TypeKind.INT32) {
+              emitInst(TBC_OP.STR_OP, 18, dst, valSlot.get(ins.args[0]), radReg);
+            } else {
+              emitInst(TBC_OP.STR_OP, 19, dst, ensureF64(ins.args[0]), radReg);
+            }
+            break;
+          }
           case "StrSlice":
           case "StrSubstring": {
             const sub = ins.op === "StrSlice" ? 6 : 7;
@@ -1771,6 +1867,96 @@ export function generateTbcBinary(allKernels, atomSet, allRawWorkers, globalStrP
             emitExtU16List(extList);
             break;
           }
+          case "CollectionHas": {
+            const recvReg = valSlot.get(ins.args[0]) ?? 0;
+            const keyId = ins.args[1];
+            const keyTbc = mapTbcType(fn.instrById.get(keyId)?.type);
+            emitInst(TBC_OP.COLLECTION_OP, ins.extra.mode ?? 2, dst, recvReg, valSlot.get(keyId) ?? 0);
+            emitExt4(keyTbc, 0, 0, 0);
+            break;
+          }
+          case "CollectionGet": {
+            const recvReg = valSlot.get(ins.args[0]) ?? 0;
+            const keyId = ins.args[1];
+            const keyTbc = mapTbcType(fn.instrById.get(keyId)?.type);
+            const dstTbc = valTbcTy.get(ins.id);
+            let colFlags = 0;
+            if (ins.type === TBC_SEQ_TYPE) {
+              const isRo = fn.writtenSeqs.has(ins.id) ? 0 : 1;
+              const reqIter = fn.stdIterSeqs.has(ins.id) ? 1 : 0;
+              const snap = !isRo && fn.hasDeopt ? 1 : 0;
+              const isBox = fn.boxedElemSeqs?.has(ins.id) ? 1 : 0;
+              colFlags = isRo | (reqIter << 1) | (snap << 2) | (isBox << 3);
+            } else if (ins.type === TBC_STR_TYPE) {
+              colFlags = 1 | (ins.extra._coercePrimStr ? 4 : 0);
+            }
+            emitInst(TBC_OP.COLLECTION_OP, 0x10 | dstTbc, dst, recvReg, valSlot.get(keyId) ?? 0);
+            emitExt4(keyTbc, colFlags, 0, 0);
+            break;
+          }
+          case "CollectionAdd": {
+            const recvReg = valSlot.get(ins.args[0]) ?? 0;
+            const keyId = ins.args[1];
+            const keyTbc = mapTbcType(fn.instrById.get(keyId)?.type);
+            const isVoid = ins.type === TBC_VOID_UNDEF;
+            emitInst(TBC_OP.COLLECTION_OP, isVoid ? 3 : 4, isVoid ? 0 : dst, recvReg, valSlot.get(keyId) ?? 0);
+            emitExt4(keyTbc, 0, 0, 0);
+            break;
+          }
+          case "CollectionSet": {
+            const recvReg = valSlot.get(ins.args[0]) ?? 0;
+            const keyId = ins.args[1];
+            const valId = ins.args[2];
+            const keyTbc = mapTbcType(fn.instrById.get(keyId)?.type);
+            const valTbc = mapTbcType(fn.instrById.get(valId)?.type);
+            const isVoid = ins.type === TBC_VOID_UNDEF;
+            emitInst(TBC_OP.COLLECTION_OP, isVoid ? 5 : 6, isVoid ? 0 : dst, recvReg, valSlot.get(keyId) ?? 0);
+            emitExt4(keyTbc, valTbc, valSlot.get(valId) ?? 0, 0);
+            break;
+          }
+          case "GetDynProp": {
+            const objId = ins.args[0], keyId = ins.args[1];
+            const picIdx = picCounter++;
+            const dstTbc = valTbcTy.get(ins.id);
+            const keyTbc = mapTbcType(fn.instrById.get(keyId)?.type);
+            let dfl = 0;
+            if (ins.type === TBC_SEQ_TYPE) {
+              const isRo = fn.writtenSeqs.has(ins.id) ? 0 : 1;
+              const reqIter = fn.stdIterSeqs.has(ins.id) ? 1 : 0;
+              const snap = !isRo && fn.hasDeopt ? 1 : 0;
+              const isBox = fn.boxedElemSeqs?.has(ins.id) ? 1 : 0;
+              dfl = isRo | (reqIter << 1) | (snap << 2) | (isBox << 3);
+            }
+            emitInst(TBC_OP.DYN_PROP, dstTbc, dst, valSlot.get(objId) ?? 0, valSlot.get(keyId) ?? 0);
+            emitExt4(picIdx, keyTbc, dfl, 0);
+            break;
+          }
+          case "SetDynProp": {
+            const objId = ins.args[0], keyId = ins.args[1], valId = ins.args[2];
+            const picIdx = picCounter++;
+            const valTbc = mapTbcType(fn.instrById.get(valId)?.type);
+            const keyTbc = mapTbcType(fn.instrById.get(keyId)?.type);
+            emitInst(TBC_OP.DYN_PROP, 0, valSlot.get(objId) ?? 0, valSlot.get(valId) ?? 0, valSlot.get(keyId) ?? 0);
+            emitExt4(picIdx, valTbc | (keyTbc << 8), 0, 0);
+            break;
+          }
+          case "CallJS": {
+            const recvReg = valSlot.get(ins.args[0]) ?? 0;
+            const isProp = Boolean(ins.extra.isPropCall);
+            const argc = isProp ? (ins.args.length - 1) : (ins.args.length - 2);
+            const retTbc = ins.type === TBC_VOID_UNDEF ? TBC_TY.VOID : mapTbcType(ins.type);
+            const atomIdx = isProp ? atomToIdx.get(ins.extra.prop) : 0xffff;
+            const picOrFnReg = isProp ? picCounter++ : (valSlot.get(ins.args[ins.args.length - 1]) ?? 0);
+            const extList = [atomIdx, picOrFnReg];
+            for (let ai = 0; ai < argc; ai++) {
+              const aid = ins.args[1 + ai];
+              extList.push(valSlot.get(aid) ?? 0);
+              extList.push(mapTbcType(fn.instrById.get(aid)?.type));
+            }
+            emitInst(TBC_OP.CALL_JS, retTbc, retTbc !== TBC_TY.VOID ? dst : 0, recvReg, argc);
+            emitExtU16List(extList);
+            break;
+          }
           case "Jump": {
             const tgt = fn.blockById(ins.extra.target);
             const cps = collectPhiCopies(b.id, tgt);
@@ -1911,7 +2097,8 @@ export function generateTbcBinary(allKernels, atomSet, allRawWorkers, globalStrP
     const bodyWeight = (!hasAnyLoopHeader(fn) && fn.hasCallSelf)
       ? Math.max(4, Math.min(128, computeStraightLineWork(fn)))
       : computeLoopBodyWeight(fn);
-    const entryWeight = (hasAnyLoopHeader(fn) || fn.hasCallSelf) ? (fn.hasCallComparator ? 24 : 0) : Math.min(512, computeStraightLineWork(fn));
+    const nonLoopW = computeNonLoopWork ? computeNonLoopWork(fn) : 0;
+    const entryWeight = (hasAnyLoopHeader(fn) || fn.hasCallSelf) ? Math.min(512, (fn.hasCallComparator ? 24 : 0) + nonLoopW) : Math.min(512, computeStraightLineWork(fn));
 
     const paramInstrs = [];
     if (fn.blocks.length > 0) {
@@ -1990,7 +2177,7 @@ export function generateTbcBinary(allKernels, atomSet, allRawWorkers, globalStrP
       workerIdx: uidToWorkerIdx.get(k.uid),
       bodyWeight,
       entryWeight,
-      flags: (fn.hasCallComparator ? 1 : 0) | (bld.usesThis ? 2 : 0),
+      flags: (fn.hasCallComparator ? 1 : 0) | (bld.usesThis ? 2 : 0) | (k.isPassiveC2C ? 16 : 0),
       captures: k.captures || [],
       mutCapCount: mutCapTypes.length,
       mutCapSlots,

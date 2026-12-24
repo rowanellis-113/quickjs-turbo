@@ -36,30 +36,36 @@
 #include "quickjs.h"
 #include "tbc_format.h"
 
-#ifndef JS_EXTERN
-#define JS_EXTERN extern
-#endif
-
 #if !defined(_WIN32) && (defined(__GNUC__) || defined(__clang__))
 #define TLR_HIDDEN __attribute__((visibility("hidden")))
 #else
 #define TLR_HIDDEN
 #endif
 
-#if defined(__GNUC__) || defined(__clang__)
-#define TLR_LIKELY(x) __builtin_expect(!!(x), 1)
-#define TLR_UNLIKELY(x) __builtin_expect(!!(x), 0)
-#define TLR_UNUSED __attribute__((unused))
-#define TLR_ALWAYS_INLINE inline __attribute__((always_inline))
-#define TLR_NOINLINE __attribute__((noinline))
-#define TLR_THREAD __thread
-#elif defined(_MSC_VER)
+#if defined(_MSC_VER) && !defined(__clang__)
 #define TLR_LIKELY(x) (x)
 #define TLR_UNLIKELY(x) (x)
 #define TLR_UNUSED
 #define TLR_ALWAYS_INLINE __forceinline
 #define TLR_NOINLINE __declspec(noinline)
 #define TLR_THREAD __declspec(thread)
+#define TLR_ALIGN64 __declspec(align(64))
+#elif defined(_MSC_VER) && defined(__clang__)
+#define TLR_LIKELY(x) __builtin_expect(!!(x), 1)
+#define TLR_UNLIKELY(x) __builtin_expect(!!(x), 0)
+#define TLR_UNUSED __attribute__((unused))
+#define TLR_ALWAYS_INLINE inline __attribute__((always_inline))
+#define TLR_NOINLINE __attribute__((noinline))
+#define TLR_THREAD __declspec(thread)
+#define TLR_ALIGN64 __declspec(align(64))
+#elif defined(__GNUC__) || defined(__clang__)
+#define TLR_LIKELY(x) __builtin_expect(!!(x), 1)
+#define TLR_UNLIKELY(x) __builtin_expect(!!(x), 0)
+#define TLR_UNUSED __attribute__((unused))
+#define TLR_ALWAYS_INLINE inline __attribute__((always_inline))
+#define TLR_NOINLINE __attribute__((noinline))
+#define TLR_THREAD __thread
+#define TLR_ALIGN64 __attribute__((aligned(64)))
 #else
 #define TLR_LIKELY(x) (x)
 #define TLR_UNLIKELY(x) (x)
@@ -67,15 +73,22 @@
 #define TLR_ALWAYS_INLINE inline
 #define TLR_NOINLINE
 #define TLR_THREAD _Thread_local
+#define TLR_ALIGN64 _Alignas(64)
 #endif
 
 #ifdef _WIN32
 #define TLR_INC64(p) InterlockedIncrement64((volatile LONG64 *)(p))
+#define TLR_LOAD64(p) ((uint64_t)InterlockedCompareExchange64((volatile LONG64 *)(p), 0, 0))
+#define TLR_LOAD32(p) ((int)InterlockedCompareExchange((volatile LONG *)(p), 0, 0))
+#define TLR_STORE32(p, v) ((void)InterlockedExchange((volatile LONG *)(p), (LONG)(v)))
 #define TLR_CAS32(p, o, n) (InterlockedCompareExchange((volatile LONG *)(p), (n), (o)) == (o))
 #define TLR_LOCK_EXCH(p) InterlockedExchange((volatile LONG *)(p), 1)
 #define TLR_LOCK_REL(p) InterlockedExchange((volatile LONG *)(p), 0)
 #else
 #define TLR_INC64(p) __atomic_fetch_add((p), 1ULL, __ATOMIC_RELAXED)
+#define TLR_LOAD64(p) __atomic_load_n((p), __ATOMIC_RELAXED)
+#define TLR_LOAD32(p) __atomic_load_n((p), __ATOMIC_ACQUIRE)
+#define TLR_STORE32(p, v) __atomic_store_n((p), (v), __ATOMIC_RELEASE)
 #define TLR_CAS32(p, o, n) __sync_bool_compare_and_swap((p), (o), (n))
 #define TLR_LOCK_EXCH(p) __atomic_exchange_n((p), 1, __ATOMIC_ACQUIRE)
 #define TLR_LOCK_REL(p) __atomic_store_n((p), 0, __ATOMIC_RELEASE)
@@ -98,17 +111,32 @@ typedef struct TlrZeroFrameTable {
     void (*free_rt)(JSRuntime *rt);
 } TlrZeroFrameTable;
 
-JS_EXTERN void JS_TalariaRegisterTableRT(JSRuntime *rt, const TlrZeroFrameTable *table);
-JS_EXTERN int JS_TalariaPollInterrupt(JSContext *ctx);
-JS_EXTERN int JS_TalariaDefaultArrayIterOk(JSContext *ctx);
-JS_EXTERN int32_t JS_TalariaGetComparatorId(const void *bc_ptr);
-JS_EXTERN uint32_t JS_TalariaGetStringHeaderSize(void);
-JS_EXTERN JSValue JS_TalariaNewShapedObject(JSContext *ctx, JSValue *p_tmpl, int count,
-                                            const JSAtom *atoms, const JSValue *values);
+TLR_HIDDEN void JS_TalariaRegisterTableRT(JSRuntime *rt, const TlrZeroFrameTable *table);
+TLR_HIDDEN int JS_TalariaPollInterrupt(JSContext *ctx);
+TLR_HIDDEN JSValue JS_TalariaGetGlobalVarObj(JSContext *ctx);
+TLR_HIDDEN int JS_TalariaDefaultArrayIterOk(JSContext *ctx);
+TLR_HIDDEN int32_t JS_TalariaGetComparatorId(const void *bc_ptr);
+TLR_HIDDEN uint32_t JS_TalariaGetStringHeaderSize(void);
+TLR_HIDDEN JSValue JS_TalariaNewShapedObject(JSContext *ctx, JSValue *p_tmpl, int count,
+                                             const JSAtom *atoms, const JSValue *values);
 TLR_HIDDEN JSValue JS_TalariaNewShapedObjectProto(JSContext *ctx, JSValue *p_tmpl,
                                                   JSValue proto_val, int count, const JSAtom *atoms,
                                                   const JSValue *values);
+TLR_HIDDEN JSValue JS_TalariaNewSubArray(JSContext *ctx, JSValue *p_tmpl, JSValueConst ctor_val,
+                                         JSValueConst proto_val, JSAtom push_atom);
+TLR_HIDDEN int JS_TalariaMapGet(JSContext *ctx, JSValueConst obj, JSValueConst key, JSValue *out);
+TLR_HIDDEN int JS_TalariaCollectionHas(JSContext *ctx, JSValueConst obj, JSValueConst key,
+                                       int is_set, int *out_has);
+TLR_HIDDEN int JS_TalariaCollectionAddSet(JSContext *ctx, JSValueConst obj, JSValueConst key,
+                                          JSValueConst val, int is_set, JSValue *out_norm_key,
+                                          JSValue *out_old_val);
+TLR_HIDDEN void JS_TalariaCollectionUndo(JSContext *ctx, JSValueConst obj, JSValue norm_key,
+                                         JSValue old_val, int action);
+TLR_HIDDEN JSValue JS_TalariaNumberToStringRadix(JSContext *ctx, double d, int radix,
+                                                 int check_only);
+TLR_HIDDEN JSAtom JS_TalariaSymbolToAtom(JSRuntime *rt, JSValueConst sym);
 TLR_HIDDEN uint16_t JS_TalariaGetKernelId(const void *bc_ptr);
+TLR_HIDDEN uint16_t JS_TalariaGetAnyKernelId(const void *bc_ptr);
 TLR_HIDDEN int JS_TalariaRegisterTbcBlob(JSContext *ctx, const uint8_t *buf, size_t len,
                                          uint16_t *out_kid_base, uint16_t *out_cid_base);
 
@@ -196,7 +224,7 @@ TLR_HIDDEN int JS_TalariaRegisterTbcBlob(JSContext *ctx, const uint8_t *buf, siz
 
 static uint64_t __tbc_aot_hits = 0;
 static uint64_t __tbc_deopt_hits = 0;
-static volatile int __tbc_any_registered = 0;
+static int __tbc_any_registered = 0;
 static uint32_t __tlr_str_hdr_sz = QJS_ABI_SIZE_JSString;
 
 #if INTPTR_MAX == INT64_MAX
@@ -230,6 +258,7 @@ enum {
     TLR_PIC_OWN = 1,
     TLR_PIC_PROTO1_DATA = 2,
     TLR_PIC_PRIV_GETTER = 3,
+    TLR_PIC_PROTO_GETTER = 4,
 };
 
 typedef struct {
@@ -293,6 +322,13 @@ typedef struct {
     JSValue bval;
 } TlrPropWrite;
 
+typedef struct {
+    JSValue obj;
+    JSValue norm_key;
+    JSValue old_val;
+    uint8_t action;
+} TlrColUndo;
+
 typedef struct TbcRtRegistry TbcRtRegistry;
 typedef struct TlrFrameState TlrFrameState;
 
@@ -306,9 +342,15 @@ struct TlrFrameState {
     int seq_count;
     bool has_rw_jsarray;
     bool undo_has_rc;
+    bool ext_called;
+    uint8_t disallow_js_call;
+    uint32_t ext_call_count;
     TlrSeqDesc seqs[32];
     int prop_write_count;
     TlrPropWrite prop_writes[64];
+    int col_undo_count;
+    int col_undo_cap;
+    TlrColUndo *col_undos;
 };
 
 typedef struct {
@@ -330,7 +372,7 @@ typedef struct {
     JSAtom cur_len_atom;
 } TlrThreadState;
 
-static TLR_THREAD TlrThreadState *__tlr_ts = NULL;
+static TLR_ALIGN64 TLR_THREAD TlrThreadState *__tlr_ts = NULL;
 
 #define __tlr_f64_arena (__tlr_ts->f64_arena)
 #define __tlr_u8_arena (__tlr_ts->u8_arena)
@@ -410,6 +452,7 @@ typedef struct TbcWorker {
     uint8_t has_loop;
     uint8_t has_set_prop;
     uint8_t has_call_cmp;
+    uint8_t sroa_safe_leaf;
     uint32_t ok_calls;
     uint64_t *code;
     TbcJitEntryFn jit_fn;
@@ -616,10 +659,13 @@ static inline uint16_t tbc_lookup_prof_unbound_kid(const TbcRtRegistry *reg, con
 
 static inline bool tbc_require_hits_cached(void)
 {
-    static int8_t s_req = -1;
-    if (TLR_UNLIKELY(s_req < 0))
-        s_req = (getenv("TALARIA_REQUIRE_HITS") != NULL) ? 1 : 0;
-    return s_req != 0;
+    static int s_req = -1;
+    int v = TLR_LOAD32(&s_req);
+    if (TLR_UNLIKELY(v < 0)) {
+        v = (getenv("TALARIA_REQUIRE_HITS") != NULL) ? 1 : 0;
+        TLR_STORE32(&s_req, v);
+    }
+    return v != 0;
 }
 
 static TbcRtRegistry *tbc_find_reg(JSRuntime *rt)
@@ -666,12 +712,16 @@ static TlrStrDesc __tlr_false_str = {
     TLR_STATIC_JS_UNDEF, (const uint8_t *)"false", "false", 5u, 5u, 0u};
 static TlrStrDesc __tlr_null_str = {
     TLR_STATIC_JS_UNDEF, (const uint8_t *)"null", "null", 4u, 4u, 0u};
+static TlrStrDesc __tlr_undef_word_str = {
+    TLR_STATIC_JS_UNDEF, (const uint8_t *)"undefined", "undefined", 9u, 9u, 0u};
+static TlrStrDesc __tlr_undef_sentinel_str = {
+    TLR_STATIC_JS_UNDEF, (const uint8_t *)"", NULL, 0u, 0xFFFFFFFFu, 0xFFu};
 static TlrStrDesc __tlr_ascii_chars[128];
-static volatile int __tlr_ascii_inited = 0;
+static int __tlr_ascii_inited = 0;
 
 static void tlr_init_ascii_once(void)
 {
-    if (TLR_LIKELY(__tlr_ascii_inited == 2))
+    if (TLR_LIKELY(TLR_LOAD32(&__tlr_ascii_inited) == 2))
         return;
     if (TLR_CAS32(&__tlr_ascii_inited, 0, 1)) {
         for (int i = 0; i < 128; i++) {
@@ -682,9 +732,9 @@ static void tlr_init_ascii_once(void)
             __tlr_ascii_chars[i].lazy_blen = 1u;
             __tlr_ascii_chars[i].is_wide = 0u;
         }
-        __tlr_ascii_inited = 2;
+        TLR_STORE32(&__tlr_ascii_inited, 2);
     } else {
-        while (__tlr_ascii_inited != 2) {}
+        while (TLR_LOAD32(&__tlr_ascii_inited) != 2) {}
     }
 }
 
@@ -799,22 +849,9 @@ static bool tbc_ensure_ctx_reg(JSContext *ctx, TbcRtRegistry *reg)
 
     JSValue g = JS_GetGlobalObject(ctx);
     reg->global_obj = JS_IsObject(g) ? JS_MKPTR(JS_TAG_OBJECT, JS_VALUE_GET_PTR(g)) : JS_NULL;
-    reg->global_var_obj = reg->global_obj;
-    if (JS_IsObject(g)) {
-        const void *gptr = JS_VALUE_GET_PTR(g);
-        const uint8_t *cb = (const uint8_t *)ctx;
-        for (uint32_t off = 0u; off + 2u * sizeof(JSValue) <= 1088u;
-             off += (uint32_t)sizeof(void *)) {
-            JSValue v0, v1;
-            memcpy(&v0, cb + off, sizeof(v0));
-            if (JS_VALUE_GET_TAG(v0) == JS_TAG_OBJECT && JS_VALUE_GET_PTR(v0) == gptr) {
-                memcpy(&v1, cb + off + sizeof(JSValue), sizeof(v1));
-                if (JS_VALUE_GET_TAG(v1) == JS_TAG_OBJECT && JS_VALUE_GET_PTR(v1) != NULL)
-                    reg->global_var_obj = JS_MKPTR(JS_TAG_OBJECT, JS_VALUE_GET_PTR(v1));
-                break;
-            }
-        }
-    }
+    JSValue gv = JS_TalariaGetGlobalVarObj(ctx);
+    reg->global_var_obj =
+        JS_IsObject(gv) ? JS_MKPTR(JS_TAG_OBJECT, JS_VALUE_GET_PTR(gv)) : reg->global_obj;
     JSValue ac = JS_GetPropertyStr(ctx, g, "Array");
     if (TLR_UNLIKELY(JS_IsException(ac))) {
         JS_FreeValue(ctx, JS_GetException(ctx));
@@ -924,7 +961,13 @@ static TLR_ALWAYS_INLINE void tlr_frame_begin(TlrFrameState *fs)
     fs->seq_count = 0;
     fs->has_rw_jsarray = false;
     fs->undo_has_rc = false;
+    fs->ext_called = false;
+    fs->disallow_js_call = 0u;
+    fs->ext_call_count = 0u;
     fs->prop_write_count = 0;
+    fs->col_undo_count = 0;
+    fs->col_undo_cap = 0;
+    fs->col_undos = NULL;
     fs->saved_rt = ts->cur_rt;
     fs->saved_ctx = fs->saved_rt ? fs->saved_rt->ctx : NULL;
     fs->saved_len_atom = ts->cur_len_atom;
@@ -1032,6 +1075,8 @@ static TLR_ALWAYS_INLINE JSValue tlr_dup_str_desc(JSContext *ctx, TlrFrameState 
 {
     if (!d)
         return JS_NULL;
+    if (TLR_UNLIKELY(d == &__tlr_undef_sentinel_str))
+        return JS_UNDEFINED;
     if (TLR_LIKELY(!JS_IsUndefined(d->obj)))
         return JS_DupValue(ctx, d->obj);
     if (d->lazy_utf8)
@@ -1062,6 +1107,38 @@ static inline void tlr_probe_direct_cap_lazy(TlrSeqDesc *s)
         s->direct_cap = 0xFFFFFFFFu;
         s->init_prop0_len = (int32_t)s->init_len;
     }
+}
+
+static TLR_ALWAYS_INLINE void tlr_frame_unwind_arenas(JSContext *ctx, TlrFrameState *fs,
+                                                      bool pop_undo)
+{
+    TlrThreadState *ts = __tlr_ts;
+    if (pop_undo) {
+        if (TLR_UNLIKELY(fs->undo_has_rc)) {
+            while (ts->undo_top > fs->saved_undo_top) {
+                ts->undo_top--;
+                if (ts->undo_arena[ts->undo_top].owns_rc)
+                    JS_FreeValue(ctx, ts->undo_arena[ts->undo_top].old_val);
+            }
+        } else {
+            ts->undo_top = fs->saved_undo_top;
+        }
+    }
+    if (TLR_UNLIKELY(ts->kept_top > fs->saved_kept_top))
+        tlr_pop_kept_vals(ctx, fs->saved_kept_top);
+    ts->f64_top = fs->saved_f64_top;
+    ts->u8_top = fs->saved_u8_top;
+    ts->str_top = fs->saved_str_top;
+    ts->roseq_top = fs->saved_roseq_top;
+    if (TLR_UNLIKELY(fs->saved_rt && ts->cur_rt != fs->saved_rt)) {
+        ts->cur_rt = fs->saved_rt;
+        fs->saved_rt->ctx = fs->saved_ctx;
+        ts->cur_len_atom = fs->saved_len_atom;
+    } else if (fs->saved_rt) {
+        fs->saved_rt->ctx = fs->saved_ctx;
+        ts->cur_len_atom = fs->saved_len_atom;
+    }
+    ts->fs_depth--;
 }
 
 static inline void tlr_frame_abort(JSContext *ctx, TlrFrameState *fs)
@@ -1102,21 +1179,63 @@ static inline void tlr_frame_abort(JSContext *ctx, TlrFrameState *fs)
             free(s->state);
         }
     }
+    for (int i = fs->col_undo_count - 1; i >= 0; i--) {
+        TlrColUndo *cu = &fs->col_undos[i];
+        JS_TalariaCollectionUndo(ctx, cu->obj, cu->norm_key, cu->old_val, (int)cu->action);
+        JS_FreeValue(ctx, cu->obj);
+    }
+    if (fs->col_undos) {
+        free(fs->col_undos);
+        fs->col_undos = NULL;
+        fs->col_undo_count = 0;
+        fs->col_undo_cap = 0;
+    }
     for (int i = 0; i < fs->prop_write_count; i++) {
         JS_FreeValue(ctx, fs->prop_writes[i].bval);
         JS_FreeValue(ctx, fs->prop_writes[i].obj);
     }
-    tlr_pop_kept_vals(ctx, fs->saved_kept_top);
-    __tlr_f64_top = fs->saved_f64_top;
-    __tlr_u8_top = fs->saved_u8_top;
-    __tlr_str_top = fs->saved_str_top;
-    __tlr_roseq_top = fs->saved_roseq_top;
-    if (fs->saved_rt) {
-        __tlr_ts->cur_rt = fs->saved_rt;
-        fs->saved_rt->ctx = fs->saved_ctx;
-        __tlr_ts->cur_len_atom = fs->saved_len_atom;
+    tlr_frame_unwind_arenas(ctx, fs, false);
+}
+
+static inline bool tlr_record_col_undo(JSContext *ctx, TlrFrameState *fs, JSValue obj,
+                                       JSValue norm_key, JSValue old_val, int action)
+{
+    if (action == 0)
+        return true;
+    if (TLR_UNLIKELY(fs->col_undo_count >= fs->col_undo_cap)) {
+        int ncap = fs->col_undo_cap ? fs->col_undo_cap * 2 : 16;
+        if (TLR_UNLIKELY(ncap > (1 << 20))) {
+            JS_TalariaCollectionUndo(ctx, obj, norm_key, old_val, action);
+            return false;
+        }
+        TlrColUndo *nu = (TlrColUndo *)realloc(fs->col_undos, (size_t)ncap * sizeof(TlrColUndo));
+        if (!nu) {
+            JS_TalariaCollectionUndo(ctx, obj, norm_key, old_val, action);
+            return false;
+        }
+        fs->col_undos = nu;
+        fs->col_undo_cap = ncap;
     }
-    __tlr_fs_depth--;
+    fs->col_undos[fs->col_undo_count++] =
+        (TlrColUndo){JS_DupValue(ctx, obj), norm_key, old_val, (uint8_t)action};
+    return true;
+}
+
+static inline void tlr_commit_col_undos(JSContext *ctx, TlrFrameState *fs)
+{
+    for (int i = 0; i < fs->col_undo_count; i++) {
+        TlrColUndo *cu = &fs->col_undos[i];
+        JS_FreeValue(ctx, cu->norm_key);
+        if (cu->action == 2u)
+            JS_FreeValue(ctx, cu->old_val);
+        JS_FreeValue(ctx, cu->obj);
+    }
+    if (fs->col_undos) {
+        free(fs->col_undos);
+        fs->col_undos = NULL;
+        fs->col_undo_count = 0;
+        fs->col_undo_cap = 0;
+    }
 }
 
 static TLR_ALWAYS_INLINE JSValue tlr_box_num(JSContext *ctx, double d)
@@ -1177,30 +1296,12 @@ static inline bool tlr_ic_try_set_prop(JSContext *ctx, JSValue obj, JSAtom atom,
 static inline bool tlr_frame_commit(JSContext *ctx, TlrFrameState *fs)
 {
     TlrThreadState *ts = __tlr_ts;
-    if (TLR_LIKELY(fs->seq_count == 0 && fs->prop_write_count == 0)) {
-        if (TLR_UNLIKELY(fs->undo_has_rc)) {
-            while (ts->undo_top > fs->saved_undo_top) {
-                ts->undo_top--;
-                if (ts->undo_arena[ts->undo_top].owns_rc)
-                    JS_FreeValue(ctx, ts->undo_arena[ts->undo_top].old_val);
-            }
-        } else {
-            ts->undo_top = fs->saved_undo_top;
-        }
-        if (TLR_UNLIKELY(ts->kept_top > fs->saved_kept_top))
-            tlr_pop_kept_vals(ctx, fs->saved_kept_top);
-        ts->f64_top = fs->saved_f64_top;
-        ts->u8_top = fs->saved_u8_top;
-        ts->str_top = fs->saved_str_top;
-        ts->roseq_top = fs->saved_roseq_top;
-        if (TLR_UNLIKELY(fs->saved_rt && ts->cur_rt != fs->saved_rt)) {
-            ts->cur_rt = fs->saved_rt;
-            fs->saved_rt->ctx = fs->saved_ctx;
-            ts->cur_len_atom = fs->saved_len_atom;
-        }
-        ts->fs_depth--;
+    if (TLR_LIKELY(fs->seq_count == 0 && fs->prop_write_count == 0 && fs->col_undo_count == 0)) {
+        tlr_frame_unwind_arenas(ctx, fs, true);
         return true;
     }
+    if (fs->col_undo_count > 0)
+        tlr_commit_col_undos(ctx, fs);
     bool ok = true;
     for (int i = 0; i < fs->seq_count; i++) {
         TlrSeqDesc *s = &fs->seqs[i];
@@ -1407,27 +1508,7 @@ static inline bool tlr_frame_commit(JSContext *ctx, TlrFrameState *fs)
             ok = false;
         JS_FreeValue(ctx, pw->obj);
     }
-    if (TLR_UNLIKELY(fs->undo_has_rc)) {
-        while (ts->undo_top > fs->saved_undo_top) {
-            ts->undo_top--;
-            if (ts->undo_arena[ts->undo_top].owns_rc)
-                JS_FreeValue(ctx, ts->undo_arena[ts->undo_top].old_val);
-        }
-    } else {
-        ts->undo_top = fs->saved_undo_top;
-    }
-    if (TLR_UNLIKELY(ts->kept_top > fs->saved_kept_top))
-        tlr_pop_kept_vals(ctx, fs->saved_kept_top);
-    __tlr_f64_top = fs->saved_f64_top;
-    __tlr_u8_top = fs->saved_u8_top;
-    __tlr_str_top = fs->saved_str_top;
-    __tlr_roseq_top = fs->saved_roseq_top;
-    if (fs->saved_rt) {
-        __tlr_ts->cur_rt = fs->saved_rt;
-        fs->saved_rt->ctx = fs->saved_ctx;
-        __tlr_ts->cur_len_atom = fs->saved_len_atom;
-    }
-    __tlr_fs_depth--;
+    tlr_frame_unwind_arenas(ctx, fs, true);
     return ok;
 }
 
@@ -1461,6 +1542,48 @@ static TLR_ALWAYS_INLINE void tlr_write_capture(JSContext *ctx, const void *func
         JS_FreeValue(ctx, oldv);
 }
 
+static inline bool tlr_transactional_write_capture(JSContext *ctx, TlrFrameState *fs,
+                                                   const void *func_obj_ptr, uint16_t vref_idx,
+                                                   JSValue owned_newv)
+{
+    uint8_t *const *vrefs = *(uint8_t *const *const *)((const uint8_t *)func_obj_ptr +
+                                                       QJS_ABI_OFF_JSObject_u_func_var_refs);
+    if (TLR_UNLIKELY(!vrefs || !vrefs[vref_idx] ||
+                     vrefs[vref_idx][QJS_ABI_OFF_JSVarRef_is_const])) {
+        JS_FreeValue(ctx, owned_newv);
+        return false;
+    }
+    JSValue *pval = *(JSValue **)(vrefs[vref_idx] + QJS_ABI_OFF_JSVarRef_pvalue);
+    JSValue oldv = *pval;
+    TlrThreadState *ts = __tlr_ts;
+    size_t scan_lim =
+        (ts->undo_top > fs->saved_undo_top + 8u) ? (ts->undo_top - 8u) : fs->saved_undo_top;
+    for (size_t k = ts->undo_top; k > scan_lim; k--) {
+        TlrUndoEntry *ue = &ts->undo_arena[k - 1u];
+        if (ue->slot == pval) {
+            if (JS_VALUE_HAS_REF_COUNT(oldv))
+                JS_FreeValue(ctx, oldv);
+            *pval = owned_newv;
+            if (JS_VALUE_HAS_REF_COUNT(owned_newv)) {
+                ue->owns_rc = 1u;
+                fs->undo_has_rc = true;
+            }
+            return true;
+        }
+    }
+    if (TLR_UNLIKELY(ts->undo_top >= TLR_UNDO_CAP)) {
+        JS_FreeValue(ctx, owned_newv);
+        return false;
+    }
+    uint8_t orc = (JS_VALUE_HAS_REF_COUNT(oldv) || JS_VALUE_HAS_REF_COUNT(owned_newv)) ? 1u : 0u;
+    if (orc)
+        fs->undo_has_rc = true;
+    ts->undo_arena[ts->undo_top++] =
+        (TlrUndoEntry){pval, oldv, (void *)(uintptr_t)1u, 0xFFFFFFFFu, orc};
+    *pval = owned_newv;
+    return true;
+}
+
 static TLR_ALWAYS_INLINE bool tlr_prof_should_unbind(bool is_pub_obj_kern, bool has_rw_arr,
                                                      bool has_prop_commit, bool has_commit_cost,
                                                      uint32_t *pcalls, uint64_t *pwork,
@@ -1472,7 +1595,9 @@ static TLR_ALWAYS_INLINE bool tlr_prof_should_unbind(bool is_pub_obj_kern, bool 
     uint32_t win = __tlr_jit_mode ? 8u : 12u;
     uint32_t c = ++(*pcalls);
     if (c == win) {
-        if (*pwork < (uint64_t)c * (__tlr_jit_mode ? 96ULL : 48ULL))
+        uint64_t min_work =
+            __tlr_jit_mode ? 96ULL : ((!has_commit_cost && !is_pub_obj_kern) ? 16ULL : 48ULL);
+        if (*pwork < (uint64_t)c * min_work)
             return true;
         if (has_prop_commit && *piters < (uint64_t)c * (__tlr_jit_mode ? 20ULL : 12ULL))
             return true;
@@ -1640,6 +1765,179 @@ static TLR_NOINLINE JSAtom tlr_decode_trivial_priv_getter_atom(JSContext *ctx, c
     /* Release the ref added by JS_ValueToAtom; the JSVarRef inside gfn keeps the atom alive! */
     JS_FreeAtom(ctx, pa);
     return pa;
+}
+
+static bool tbc_ensure_image_atoms(JSContext *ctx, TbcImage *img);
+static TLR_NOINLINE void tbc_resolve_priv_atoms(JSContext *ctx, const TbcRtRegistry *reg,
+                                                TbcImage *img, const void *func_obj_ptr);
+static int tbc_exec_worker(JSContext *ctx, TlrFrameState *fsp, uint32_t *iters_acc, TbcImage *img,
+                           TbcWorker *w, const TbcAnyVal *args, TbcAnyVal *out_ret,
+                           TbcAnyVal *out_agg, TbcAnyVal *out_caps, uint32_t rec_depth);
+static inline JSValue tbc_box_owned_any(JSContext *ctx, TlrFrameState *fsp, uint8_t ty,
+                                        TbcAnyVal v);
+
+static TLR_NOINLINE bool tbc_ensure_kernel_cap_map(JSContext *ctx, TbcKernel *ck, const void *fbc)
+{
+    if (ck->n_captures == 0u)
+        return true;
+    if (!ck->cap_map || !fbc)
+        return false;
+    if (ck->cap_map[0] != 65535u)
+        return true;
+    const uint8_t *bc = (const uint8_t *)fbc;
+    uint16_t cv_cnt = *(const uint16_t *)(bc + QJS_ABI_OFF_JSFunctionBytecode_closure_var_count);
+    const uint8_t *cvs = *(const uint8_t *const *)(bc + QJS_ABI_OFF_JSFunctionBytecode_closure_var);
+    if (cv_cnt == 0u || !cvs)
+        return false;
+    for (uint8_t k = 0; k < ck->n_captures; k++) {
+        JSAtom ca = JS_NewAtom(ctx, ck->cap_names[k]);
+        if (ca == JS_ATOM_NULL)
+            return false;
+        int found = -1;
+        for (uint16_t i = 0; i < cv_cnt; i++) {
+            if (*(const JSAtom *)(cvs + (size_t)i * 8u + 4u) == ca) {
+                found = (int)i;
+                break;
+            }
+        }
+        JS_FreeAtom(ctx, ca);
+        if (found < 0)
+            return false;
+        ck->cap_map[k] = (uint16_t)found;
+    }
+    return true;
+}
+
+static TLR_NOINLINE int tlr_invoke_proto_getter_fast(JSContext *ctx, TlrFrameState *fs, JSValue obj,
+                                                     const uint8_t *gfn, JSValue *out)
+{
+    if (!gfn)
+        return 0;
+    if (*(const uint16_t *)(gfn + QJS_ABI_OFF_JSObject_class_id) ==
+        QJS_ABI_CONST_JS_CLASS_BYTECODE_FUNCTION) {
+        const void *fbc =
+            *(const void *const *)(gfn + QJS_ABI_OFF_JSObject_u_func_function_bytecode);
+        uint16_t kid1 = JS_TalariaGetKernelId(fbc);
+        TbcRtRegistry *reg = __tlr_ts ? __tlr_ts->cur_rt : NULL;
+        if (kid1 == 0u && reg)
+            kid1 = tbc_lookup_prof_unbound_kid(reg, fbc);
+        if (kid1 != 0u && reg && (uint32_t)(kid1 - 1u) < reg->kern_count) {
+            TbcImage *cimg = reg->krefs[kid1 - 1u].img;
+            TbcKernel *ck = &cimg->kernels[reg->krefs[kid1 - 1u].local_kidx];
+            TbcWorker *cw = &cimg->workers[ck->worker_idx];
+            if (ck->n_mut_caps == 0u && ck->n_shell_params <= 16u && !cw->has_set_prop &&
+                cw->ret_ty != TBC_TY_AGG &&
+                (cimg->atoms_ready || tbc_ensure_image_atoms(ctx, cimg))) {
+                if (TLR_UNLIKELY(cimg->n_priv_unresolved > 0u))
+                    tbc_resolve_priv_atoms(ctx, reg, cimg, gfn);
+                if (tbc_ensure_kernel_cap_map(ctx, ck, fbc)) {
+                    TbcAnyVal cargs[16];
+                    bool ok = true;
+                    for (uint8_t ix = 0; ix < ck->n_shell_params; ix++) {
+                        const TbcShellParam *sp = &ck->shell_params[ix];
+                        memset(&cargs[ix], 0, sizeof(TbcAnyVal));
+                        if (sp->src_kind == TBC_PSRC_ARG_PRESENT ||
+                            sp->src_kind == TBC_PSRC_ARG_NON_NULLISH) {
+                            cargs[ix].i32 = 0;
+                        } else if (sp->src_kind == TBC_PSRC_THIS) {
+                            if (sp->unbox_ty == TBC_TY_PLAIN_OBJ || sp->unbox_ty == TBC_TY_BOXED) {
+                                cargs[ix].val = obj;
+                            } else {
+                                ok = false;
+                                break;
+                            }
+                        } else if (sp->src_kind == TBC_PSRC_CAPTURE) {
+                            JSValue capv;
+                            if (!tlr_read_capture(gfn, ck->cap_map[sp->src_idx], 0, &capv)) {
+                                ok = false;
+                                break;
+                            }
+                            if (sp->unbox_ty == TBC_TY_PLAIN_OBJ || sp->unbox_ty == TBC_TY_BOXED) {
+                                if (sp->unbox_ty == TBC_TY_PLAIN_OBJ &&
+                                    !tlr_is_plain_obj_tag(JS_VALUE_GET_TAG(capv))) {
+                                    ok = false;
+                                    break;
+                                }
+                                cargs[ix].val = capv;
+                            } else {
+                                ok = false;
+                                break;
+                            }
+                        } else {
+                            ok = false;
+                            break;
+                        }
+                    }
+                    if (ok) {
+                        uint32_t giters = 0u;
+                        TbcAnyVal cret;
+                        memset(&cret, 0, sizeof(cret));
+                        int crc = tbc_exec_worker(ctx, fs, &giters, cimg, cw, cargs, &cret, NULL,
+                                                  NULL, 1u);
+                        if (TLR_UNLIKELY(crc > 0))
+                            return -1;
+                        if (TLR_LIKELY(crc == 0)) {
+                            JSValue bv = (cw->ret_ty == TBC_TY_VOID)
+                                             ? JS_UNDEFINED
+                                             : tbc_box_owned_any(ctx, fs, cw->ret_ty, cret);
+                            if (TLR_UNLIKELY(JS_IsException(bv)))
+                                return -1;
+                            if (JS_VALUE_HAS_REF_COUNT(bv) &&
+                                TLR_UNLIKELY(!tlr_frame_keep_val(fs, bv))) {
+                                JS_FreeValue(ctx, bv);
+                                return 0;
+                            }
+                            *out = bv;
+                            return 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (fs->disallow_js_call || fs->prop_write_count != 0 || __tlr_undo_top != fs->saved_undo_top ||
+        fs->has_rw_jsarray || fs->col_undo_count != 0)
+        return 0;
+    JSValue gval = JS_MKPTR(JS_TAG_OBJECT, (void *)gfn);
+    JSValue gv = JS_Call(ctx, gval, obj, 0, NULL);
+    if (fs->saved_rt) {
+        __tlr_ts->cur_rt = fs->saved_rt;
+        fs->saved_rt->ctx = fs->saved_ctx;
+        __tlr_ts->cur_len_atom = fs->saved_len_atom;
+    }
+    if (TLR_UNLIKELY(JS_IsException(gv)))
+        return -1;
+    if (JS_VALUE_HAS_REF_COUNT(gv) && TLR_UNLIKELY(!tlr_frame_keep_val(fs, gv))) {
+        JS_FreeValue(ctx, gv);
+        return 0;
+    }
+    *out = gv;
+    return 1;
+}
+
+static TLR_ALWAYS_INLINE bool tlr_verify_pic_proto_chain(const uint8_t *sh, uint8_t hops,
+                                                         uint16_t proto_slot,
+                                                         const void *const *proto_shapes,
+                                                         const void *getter_ptr)
+{
+    if (TLR_UNLIKELY(hops == 0u || hops > 3u || !getter_ptr))
+        return false;
+    const uint8_t *cur_sh = sh;
+    for (uint8_t h = 0; h < hops; h++) {
+        const uint8_t *pr = *(const uint8_t *const *)(cur_sh + QJS_ABI_OFF_JSShape_proto);
+        if (TLR_UNLIKELY(!pr || (pr[QJS_ABI_OFF_JSObject_flags] & 0x08u)))
+            return false;
+        const uint8_t *psh = *(const uint8_t *const *)(pr + QJS_ABI_OFF_JSObject_shape);
+        if (TLR_UNLIKELY((const void *)psh != proto_shapes[h]))
+            return false;
+        if (h + 1u == hops) {
+            const JSValue *pprops = *(const JSValue *const *)(pr + QJS_ABI_OFF_JSObject_prop);
+            if (TLR_UNLIKELY(*(const void *const *)&pprops[proto_slot] != getter_ptr))
+                return false;
+        }
+        cur_sh = psh;
+    }
+    return true;
 }
 
 static TLR_ALWAYS_INLINE bool
@@ -1815,16 +2113,36 @@ static inline int tlr_frame_get_prop_ic_flags(JSContext *ctx, TlrFrameState *fs,
         uint32_t mask = *(const uint32_t *)(sh + QJS_ABI_OFF_JSShape_prop_hash_mask);
         const uint8_t *sp_base = sh + QJS_ABI_OFF_JSShape_hash_table + ((size_t)(mask + 1u) << 2);
         if (TLR_LIKELY(sh == ic->shape && (!own_only || ic->kind == TLR_PIC_OWN))) {
-            if (TLR_LIKELY(tlr_check_pic_entry(p, sh, pcnt, sp_base, atom, ic->kind, ic->slot,
-                                               ic->target_atom, ic->getter_hops, ic->proto_slot,
-                                               ic->proto_ptr, ic->proto_shape, ic->proto_shapes,
-                                               ic->getter_ptr, out)))
+            if (ic->kind == TLR_PIC_PROTO_GETTER) {
+                if (TLR_LIKELY(ic->target_atom == atom &&
+                               tlr_verify_pic_proto_chain(sh, ic->getter_hops, ic->proto_slot,
+                                                          ic->proto_shapes, ic->getter_ptr))) {
+                    int grc = tlr_invoke_proto_getter_fast(ctx, fs, obj,
+                                                           (const uint8_t *)ic->getter_ptr, out);
+                    if (grc != 0)
+                        return grc;
+                }
+            } else if (TLR_LIKELY(tlr_check_pic_entry(
+                           p, sh, pcnt, sp_base, atom, ic->kind, ic->slot, ic->target_atom,
+                           ic->getter_hops, ic->proto_slot, ic->proto_ptr, ic->proto_shape,
+                           ic->proto_shapes, ic->getter_ptr, out))) {
                 return 1;
+            }
         } else if (sh == ic->shape2 && (!own_only || ic->kind2 == TLR_PIC_OWN)) {
-            if (TLR_LIKELY(tlr_check_pic_entry(p, sh, pcnt, sp_base, atom, ic->kind2, ic->slot2,
-                                               ic->target_atom2, ic->getter_hops2, ic->proto_slot2,
-                                               ic->proto_ptr2, ic->proto_shape2, ic->proto_shapes2,
-                                               ic->getter_ptr2, out))) {
+            if (ic->kind2 == TLR_PIC_PROTO_GETTER) {
+                if (TLR_LIKELY(ic->target_atom2 == atom &&
+                               tlr_verify_pic_proto_chain(sh, ic->getter_hops2, ic->proto_slot2,
+                                                          ic->proto_shapes2, ic->getter_ptr2))) {
+                    tlr_swap_pic_entries(ic);
+                    int grc = tlr_invoke_proto_getter_fast(ctx, fs, obj,
+                                                           (const uint8_t *)ic->getter_ptr, out);
+                    if (grc != 0)
+                        return grc;
+                }
+            } else if (TLR_LIKELY(tlr_check_pic_entry(
+                           p, sh, pcnt, sp_base, atom, ic->kind2, ic->slot2, ic->target_atom2,
+                           ic->getter_hops2, ic->proto_slot2, ic->proto_ptr2, ic->proto_shape2,
+                           ic->proto_shapes2, ic->getter_ptr2, out))) {
                 tlr_swap_pic_entries(ic);
                 return 1;
             }
@@ -1890,6 +2208,17 @@ static inline int tlr_frame_get_prop_ic_flags(JSContext *ctx, TlrFrameState *fs,
                                     }
                                 }
                             }
+                            if (gfn && JS_VALUE_GET_TAG(pprops[pk]) == JS_TAG_OBJECT) {
+                                int grc = tlr_invoke_proto_getter_fast(ctx, fs, obj, gfn, out);
+                                if (grc < 0)
+                                    return -1;
+                                if (grc > 0) {
+                                    tlr_store_pic_entry(ic, sh, TLR_PIC_PROTO_GETTER, 0xFFFFFFFFu,
+                                                        atom, hop, (uint16_t)pk, pr, psh, pshapes,
+                                                        gfn);
+                                    return 1;
+                                }
+                            }
                         }
                         break;
                     }
@@ -1902,6 +2231,8 @@ static inline int tlr_frame_get_prop_ic_flags(JSContext *ctx, TlrFrameState *fs,
     } else if (own_only) {
         return 0;
     }
+    if (TLR_UNLIKELY(fs->disallow_js_call))
+        return 0;
     if (TLR_UNLIKELY(must_exist)) {
         int has = JS_HasProperty(ctx, obj, atom);
         if (has <= 0)
@@ -2126,7 +2457,7 @@ static TLR_ALWAYS_INLINE int tlr_str_eq(const TlrStrDesc *a, const TlrStrDesc *b
 {
     if (a == b)
         return 1;
-    if (!a || !b || a->len != b->len)
+    if (!a || !b || a->len != b->len || TLR_UNLIKELY(((a->is_wide | b->is_wide) & 0x80u) != 0u))
         return 0;
     if (!JS_IsUndefined(a->obj) && JS_VALUE_GET_PTR(a->obj) == JS_VALUE_GET_PTR(b->obj))
         return 1;
@@ -2407,6 +2738,10 @@ static inline TlrStrDesc *tlr_str_concat(TlrStrDesc *a, TlrStrDesc *b)
 {
     if (TLR_UNLIKELY(!a || !b))
         return NULL;
+    if (TLR_UNLIKELY(a->is_wide == 0xFFu))
+        a = &__tlr_undef_word_str;
+    if (TLR_UNLIKELY(b->is_wide == 0xFFu))
+        b = &__tlr_undef_word_str;
     if (a->len == 0u)
         return b;
     if (b->len == 0u)
@@ -2481,6 +2816,59 @@ static inline TlrStrDesc *tlr_bind_str_or_prim(JSContext *ctx, TlrFrameState *fs
     if (tag == JS_TAG_NULL)
         return &__tlr_null_str;
     return NULL;
+}
+
+static inline TlrStrDesc *tlr_str_from_i32_radix(JSContext *ctx, int32_t v, int32_t radix)
+{
+    if (TLR_UNLIKELY(radix < 2 || radix > 36 ||
+                     !JS_IsBool(JS_TalariaNumberToStringRadix(ctx, 0.0, 10, 1)) ||
+                     !JS_VALUE_GET_BOOL(JS_TalariaNumberToStringRadix(ctx, 0.0, 10, 1))))
+        return NULL;
+    if (v >= 0 && v < radix) {
+        uint8_t ch = (uint8_t)((v < 10) ? ('0' + v) : ('a' + (v - 10)));
+        return &__tlr_ascii_chars[ch];
+    }
+    uint8_t tmp[40];
+    int pos = 40;
+    bool neg = (v < 0);
+    uint32_t u = neg ? (0u - (uint32_t)v) : (uint32_t)v;
+    uint32_t ur = (uint32_t)radix;
+    while (u > 0u) {
+        uint32_t rem = u % ur;
+        u /= ur;
+        tmp[--pos] = (uint8_t)((rem < 10u) ? ('0' + rem) : ('a' + (rem - 10u)));
+    }
+    if (neg)
+        tmp[--pos] = (uint8_t)'-';
+    uint32_t len = (uint32_t)(40 - pos);
+    if (TLR_UNLIKELY(__tlr_u8_top + len > TLR_ARENA_BYTES))
+        return NULL;
+    uint8_t *dst = &__tlr_u8_arena[__tlr_u8_top];
+    memcpy(dst, &tmp[pos], len);
+    __tlr_u8_top += len;
+    return tlr_new_str_view(dst, len, 0u);
+}
+
+static inline TlrStrDesc *tlr_str_from_f64_radix(JSContext *ctx, TlrFrameState *fs, double d,
+                                                 int32_t radix)
+{
+    if (d >= -2147483648.0 && d <= 2147483647.0) {
+        int32_t iv = (int32_t)d;
+        if ((double)iv == d)
+            return tlr_str_from_i32_radix(ctx, iv, radix);
+    }
+    JSValue sv = JS_TalariaNumberToStringRadix(ctx, d, (int)radix, 0);
+    if (TLR_UNLIKELY(JS_VALUE_GET_TAG(sv) == JS_TAG_UNINITIALIZED || JS_IsBool(sv)))
+        return NULL;
+    if (TLR_UNLIKELY(JS_IsException(sv))) {
+        JS_FreeValue(ctx, JS_GetException(ctx));
+        return NULL;
+    }
+    if (TLR_UNLIKELY(!tlr_frame_keep_val(fs, sv))) {
+        JS_FreeValue(ctx, sv);
+        return NULL;
+    }
+    return tlr_bind_str(ctx, fs, sv);
 }
 
 static inline TlrStrDesc *tlr_str_from_f64(JSContext *ctx, TlrFrameState *fs, double d)
@@ -3857,10 +4245,13 @@ static inline uint32_t tbc_inst_ext_words(uint64_t inst)
                : (sub == 1u) ? (((uint32_t)b * 2u + 3u) >> 2)
                              : (((uint32_t)b * 3u + 2u + 3u) >> 2);
     case TBC_OP_ARR_ALLOC:
-        return (sub == 0u) ? (((uint32_t)b * 2u + 3u) >> 2) : 0u;
+        return (sub == 0u) ? (((uint32_t)b * 2u + 3u) >> 2) : (sub == 2u) ? 1u : 0u;
     case TBC_OP_GUARD_PROTO:
+    case TBC_OP_COLLECTION_OP:
+    case TBC_OP_DYN_PROP:
         return 1u;
     case TBC_OP_CALL_METHOD_KERNEL:
+    case TBC_OP_CALL_JS:
         return (2u + 2u * (uint32_t)b + 3u) >> 2;
     default:
         return 0u;
@@ -3949,9 +4340,35 @@ static inline JSValue tbc_box_owned_any(JSContext *ctx, TlrFrameState *fsp, uint
     }
 }
 
-static int tbc_exec_worker(JSContext *ctx, TlrFrameState *fsp, uint32_t *iters_acc, TbcImage *img,
-                           TbcWorker *w, const TbcAnyVal *args, TbcAnyVal *out_ret,
-                           TbcAnyVal *out_agg, TbcAnyVal *out_caps, uint32_t rec_depth);
+static TLR_ALWAYS_INLINE void tbc_init_exec_frame_banks(TbcExecFrame *ef, JSContext *ctx,
+                                                        TlrFrameState *fsp, uint32_t *iters_acc,
+                                                        TbcImage *img, TbcWorker *w, uint64_t *cur)
+{
+    ef->ctx = ctx;
+    ef->fsp = fsp;
+    ef->iters_acc = iters_acc;
+    ef->img = img;
+    ef->w = w;
+    ef->f64_pool = img->f64_pool;
+    ef->rf = (double *)cur;
+    cur += w->n_f64;
+    ef->rv = (JSValue *)cur;
+    cur += ((size_t)w->n_val * sizeof(JSValue) + 7u) >> 3;
+    ef->sroa_vals = (TbcAnyVal *)cur;
+    cur += ((size_t)w->n_sroa * sizeof(TbcAnyVal) + 7u) >> 3;
+    ef->rs = (TlrSeqDesc **)cur;
+    cur += w->n_seq;
+    ef->rst = (TlrStrDesc **)cur;
+    cur += w->n_str;
+    ef->ri = (int32_t *)cur;
+    cur += ((uint32_t)w->n_i32 + 1u) >> 1;
+    ef->sroa_st = (uint8_t *)cur;
+    ef->pics = w->pics;
+    if (TLR_UNLIKELY(w->n_sroa > 0u))
+        memset(ef->sroa_st, 0, w->n_sroa);
+    for (uint16_t i = 0; i < w->n_val; i++)
+        ef->rv[i] = JS_NULL;
+}
 
 static int tbc_flush_sroa_on_return(TbcExecFrame *ef)
 {
@@ -4036,6 +4453,8 @@ static TLR_NOINLINE int TBC_JIT_CALLCONV tbc_jit_helper_op(TbcExecFrame *ef, uin
             return frc;
         if (ef->out_ret && dst == 0u && sub != TBC_TY_VOID)
             *ef->out_ret = tbc_read_reg_any(ef, sub, a);
+        else if (ef->out_ret && dst != 0u && sub == TBC_TY_BOXED)
+            ef->out_ret->val = JS_UNDEFINED;
         if (ef->out_caps && b > 0u) {
             for (uint16_t ci = 0; ci < b; ci++) {
                 uint16_t creg = tbc_ext_u16(extp, ci);
@@ -4096,8 +4515,10 @@ static TLR_NOINLINE int TBC_JIT_CALLCONV tbc_jit_helper_op(TbcExecFrame *ef, uin
             ef->rs[dst] = NULL;
         else if (sub == 4u)
             ef->rv[dst] = ef->ts->cur_rt->global_obj;
-        else
+        else if (sub == 5u)
             ef->rv[dst] = ef->ts->cur_rt->global_var_obj;
+        else
+            ef->rst[dst] = &__tlr_undef_sentinel_str;
         return 0;
 
     case TBC_OP_CONST_STR:
@@ -4361,7 +4782,8 @@ static TLR_NOINLINE int TBC_JIT_CALLCONV tbc_jit_helper_op(TbcExecFrame *ef, uin
             ef->ri[dst] = (sub == 0u) ? eq : !eq;
             return 0;
         } else if (sub <= 5u) {
-            if (TLR_UNLIKELY(!ef->rst[a] || !ef->rst[b]))
+            if (TLR_UNLIKELY(!ef->rst[a] || !ef->rst[b] ||
+                             ((ef->rst[a]->is_wide | ef->rst[b]->is_wide) & 0x80u) != 0u))
                 return -1;
             int c = tlr_str_cmp(ef->rst[a], ef->rst[b]);
             ef->ri[dst] = (sub == 2u)   ? (c < 0)
@@ -4395,7 +4817,8 @@ static TLR_NOINLINE int TBC_JIT_CALLCONV tbc_jit_helper_op(TbcExecFrame *ef, uin
             ef->ri[dst] = (sub == 14u) ? (ef->rs[a] == NULL) : (ef->rs[a] != NULL);
             return 0;
         } else if (sub <= 17u) {
-            bool is_nullish = (JS_VALUE_GET_TAG(ef->rv[a]) != JS_TAG_OBJECT);
+            int tg = JS_VALUE_GET_TAG(ef->rv[a]);
+            bool is_nullish = (tg == JS_TAG_NULL || tg == JS_TAG_UNDEFINED);
             ef->ri[dst] = (sub == 16u) ? is_nullish : !is_nullish;
             return 0;
         } else if (sub <= 19u) {
@@ -4404,11 +4827,33 @@ static TLR_NOINLINE int TBC_JIT_CALLCONV tbc_jit_helper_op(TbcExecFrame *ef, uin
                                      JS_VALUE_GET_PTR(ef->rv[a]) == JS_VALUE_GET_PTR(ef->rv[b]));
             ef->ri[dst] = (sub == 18u) ? eq : !eq;
             return 0;
-        } else {
+        } else if (sub <= 21u) {
             bool is_u = (JS_VALUE_GET_TAG(ef->rv[a]) == JS_TAG_UNDEFINED);
             ef->ri[dst] = (sub == 20u) ? is_u : !is_u;
             return 0;
+        } else if (sub <= 23u) {
+            bool is_u = (ef->rst[a] == &__tlr_undef_sentinel_str);
+            ef->ri[dst] = (sub == 22u) ? is_u : !is_u;
+            return 0;
+        } else {
+            bool is_nu = (ef->rst[a] == NULL || ef->rst[a] == &__tlr_undef_sentinel_str);
+            ef->ri[dst] = (sub == 24u) ? is_nu : !is_nu;
+            return 0;
         }
+
+    case TBC_OP_GET_LEN:
+        if (sub == 0u) {
+            TlrSeqDesc *s = ef->rs[a];
+            if (TLR_UNLIKELY(!s))
+                return -1;
+            ef->ri[dst] = (int32_t)s->cur_len;
+        } else {
+            TlrStrDesc *st = ef->rst[a];
+            if (TLR_UNLIKELY(!st || st->is_wide == 0xFFu))
+                return -1;
+            ef->ri[dst] = (int32_t)st->len;
+        }
+        return 0;
 
     case TBC_OP_SEQ_GET: {
         TlrSeqDesc *s = ef->rs[a];
@@ -4478,12 +4923,12 @@ static TLR_NOINLINE int TBC_JIT_CALLCONV tbc_jit_helper_op(TbcExecFrame *ef, uin
                 return -1;
             return 0;
         case TBC_STR_CODE_POINT_AT:
-            if (TLR_UNLIKELY(!ef->rst[a] ||
+            if (TLR_UNLIKELY(!ef->rst[a] || ef->rst[a]->is_wide == 0xFFu ||
                              !tlr_str_code_point_at(ef->rst[a], ef->rf[b], &ef->ri[dst])))
                 return -1;
             return 0;
         case TBC_STR_CHAR_AT:
-            if (TLR_UNLIKELY(!ef->rst[a]))
+            if (TLR_UNLIKELY(!ef->rst[a] || ef->rst[a]->is_wide == 0xFFu))
                 return -1;
             ef->rst[dst] = tlr_str_char_at(ef->rst[a], ef->rf[b]);
             return ef->rst[dst] ? 0 : -1;
@@ -4508,8 +4953,20 @@ static TLR_NOINLINE int TBC_JIT_CALLCONV tbc_jit_helper_op(TbcExecFrame *ef, uin
         case TBC_STR_NONNULL:
             if (TLR_UNLIKELY(a >= w->n_str || dst >= w->n_str))
                 return -1;
-            ef->rst[dst] = ef->rst[a] ? ef->rst[a] : &__tlr_null_str;
+            ef->rst[dst] =
+                !ef->rst[a] ? &__tlr_null_str
+                            : (ef->rst[a]->is_wide == 0xFFu ? &__tlr_undef_word_str : ef->rst[a]);
             return 0;
+        case TBC_STR_RADIX_I32:
+            if (TLR_UNLIKELY(a >= w->n_i32 || b >= w->n_i32 || dst >= w->n_str))
+                return -1;
+            ef->rst[dst] = tlr_str_from_i32_radix(ctx, ef->ri[a], ef->ri[b]);
+            return ef->rst[dst] ? 0 : -1;
+        case TBC_STR_RADIX_F64:
+            if (TLR_UNLIKELY(a >= w->n_f64 || b >= w->n_i32 || dst >= w->n_str))
+                return -1;
+            ef->rst[dst] = tlr_str_from_f64_radix(ctx, fsp, ef->rf[a], ef->ri[b]);
+            return ef->rst[dst] ? 0 : -1;
         case TBC_STR_FROM_CHAR_CODE:
             ef->rst[dst] = tlr_str_from_char_code(ef->ri[a]);
             return ef->rst[dst] ? 0 : -1;
@@ -4518,7 +4975,7 @@ static TLR_NOINLINE int TBC_JIT_CALLCONV tbc_jit_helper_op(TbcExecFrame *ef, uin
             return ef->rst[dst] ? 0 : -1;
         case TBC_STR_SLICE:
         case TBC_STR_SUBSTRING: {
-            if (TLR_UNLIKELY(!ef->rst[a]))
+            if (TLR_UNLIKELY(!ef->rst[a] || ef->rst[a]->is_wide == 0xFFu))
                 return -1;
             uint16_t has_end = tbc_ext_u16(extp, 0);
             uint16_t end_reg = tbc_ext_u16(extp, 1);
@@ -4530,7 +4987,8 @@ static TLR_NOINLINE int TBC_JIT_CALLCONV tbc_jit_helper_op(TbcExecFrame *ef, uin
         }
         case TBC_STR_INDEX_OF:
         case TBC_STR_LAST_INDEX_OF: {
-            if (TLR_UNLIKELY(!ef->rst[a] || !ef->rst[b]))
+            if (TLR_UNLIKELY(!ef->rst[a] || !ef->rst[b] ||
+                             ((ef->rst[a]->is_wide | ef->rst[b]->is_wide) & 0x80u) != 0u))
                 return -1;
             uint16_t has_pos = tbc_ext_u16(extp, 0);
             uint16_t pos_reg = tbc_ext_u16(extp, 1);
@@ -4542,7 +5000,8 @@ static TLR_NOINLINE int TBC_JIT_CALLCONV tbc_jit_helper_op(TbcExecFrame *ef, uin
         case TBC_STR_STARTS_WITH:
         case TBC_STR_ENDS_WITH:
         case TBC_STR_INCLUDES: {
-            if (TLR_UNLIKELY(!ef->rst[a] || !ef->rst[b]))
+            if (TLR_UNLIKELY(!ef->rst[a] || !ef->rst[b] ||
+                             ((ef->rst[a]->is_wide | ef->rst[b]->is_wide) & 0x80u) != 0u))
                 return -1;
             uint16_t has_pos = tbc_ext_u16(extp, 0);
             uint16_t pos_reg = tbc_ext_u16(extp, 1);
@@ -4874,6 +5333,43 @@ static TLR_NOINLINE int TBC_JIT_CALLCONV tbc_jit_helper_op(TbcExecFrame *ef, uin
     }
 
     case TBC_OP_ARR_ALLOC: {
+        if (sub == 2u) {
+            uint16_t proto_pic = tbc_ext_u16(extp, 0);
+            if (TLR_UNLIKELY(dst >= w->n_seq || a >= w->n_val || b >= w->n_shape_ic ||
+                             proto_pic >= w->n_pic || __tlr_roseq_top >= TLR_ROSEQ_ARENA_CAP))
+                return -1;
+            JSValue ctor_v = ef->rv[a];
+            if (TLR_UNLIKELY(JS_VALUE_GET_TAG(ctor_v) != JS_TAG_OBJECT))
+                return -1;
+            JSValue proto_v;
+            int prc = tlr_frame_get_prop_ic(ctx, fsp, ctor_v, ef->ts->cur_rt->proto_atom,
+                                            &ef->pics[proto_pic], &proto_v);
+            if (TLR_UNLIKELY(prc <= 0))
+                return (prc < 0) ? 1 : -1;
+            JSValue arr = JS_TalariaNewSubArray(ctx, &w->shape_tmpls[b], ctor_v, proto_v,
+                                                ef->ts->cur_rt->arr_push_atom);
+            if (TLR_UNLIKELY(JS_VALUE_GET_TAG(arr) == JS_TAG_UNINITIALIZED))
+                return -1;
+            if (TLR_UNLIKELY(JS_IsException(arr)))
+                return 1;
+            if (TLR_UNLIKELY(!tlr_frame_keep_val(fsp, arr))) {
+                JS_FreeValue(ctx, arr);
+                return -1;
+            }
+            void *id2 = JS_VALUE_GET_PTR(arr);
+            const uint8_t *p2 = (const uint8_t *)id2;
+            if (TLR_UNLIKELY(!(p2[QJS_ABI_OFF_JSObject_flags] & 0x10u)))
+                return -1;
+            TlrSeqDesc *rs2 = &__tlr_roseq_arena[__tlr_roseq_top++];
+            memset(rs2, 0, sizeof(*rs2));
+            rs2->kind = TLR_SEQ_LOCAL_ARR;
+            rs2->js_vals = *(JSValue *const *)(p2 + QJS_ABI_OFF_JSObject_u_array_u_values);
+            rs2->obj = arr;
+            rs2->obj_identity = id2;
+            rs2->cap = *(const uint32_t *)(p2 + QJS_ABI_OFF_JSObject_u_array_u1);
+            ef->rs[dst] = rs2;
+            return 0;
+        }
         if (sub == 1u) {
             uint8_t len_ty = (uint8_t)(b & 0xFFu);
             bool is_boxed = ((b >> 8) & 1u) != 0u;
@@ -5127,8 +5623,21 @@ static TLR_NOINLINE int TBC_JIT_CALLCONV tbc_jit_helper_op(TbcExecFrame *ef, uin
             for (uint32_t pk = 0; pk < p_pcnt; pk++) {
                 const uint8_t *psp = psp0 + ((size_t)pk << 3);
                 if (*(const JSAtom *)(psp + 4) == matom) {
-                    if (((*(const uint32_t *)psp >> 26) & 0x30u) != 0u)
-                        return -1;
+                    uint32_t ptype = (*(const uint32_t *)psp >> 26) & 0x30u;
+                    if (ptype != 0u) {
+                        if (ptype == 0x30u) {
+                            JSValue mv = JS_GetProperty(ctx, proto_v, matom);
+                            if (TLR_UNLIKELY(JS_IsException(mv)))
+                                return 1;
+                            bool is_fn = JS_IsFunction(ctx, mv);
+                            JS_FreeValue(ctx, mv);
+                            if (TLR_UNLIKELY(!is_fn))
+                                return -1;
+                            psh = *(const uint8_t *const *)(rproto + QJS_ABI_OFF_JSObject_shape);
+                        } else {
+                            return -1;
+                        }
+                    }
                     found_m = true;
                     break;
                 }
@@ -5178,9 +5687,14 @@ static TLR_NOINLINE int TBC_JIT_CALLCONV tbc_jit_helper_op(TbcExecFrame *ef, uin
         if (TLR_UNLIKELY(kid1 == 0u || !reg || (uint32_t)(kid1 - 1u) >= reg->kern_count))
             return -1;
         TbcImage *cimg = reg->krefs[kid1 - 1u].img;
+        if (TLR_UNLIKELY(!cimg->atoms_ready && !tbc_ensure_image_atoms(ctx, cimg)))
+            return -1;
+        if (TLR_UNLIKELY(cimg->n_priv_unresolved > 0u))
+            tbc_resolve_priv_atoms(ctx, reg, cimg, fp);
         TbcKernel *ck = &cimg->kernels[reg->krefs[kid1 - 1u].local_kidx];
         TbcWorker *cw = &cimg->workers[ck->worker_idx];
-        if (TLR_UNLIKELY(ck->n_mut_caps > 0u || ck->n_shell_params > 32u))
+        if (TLR_UNLIKELY(ck->n_mut_caps > 0u || ck->n_shell_params > 32u ||
+                         !tbc_ensure_kernel_cap_map(ctx, ck, fbc)))
             return -1;
         JSValue boxed_args[16];
         bool is_boxed_tmp[16];
@@ -5444,6 +5958,802 @@ static TLR_NOINLINE int TBC_JIT_CALLCONV tbc_jit_helper_op(TbcExecFrame *ef, uin
         return -1;
     }
 
+    case TBC_OP_COLLECTION_OP: {
+        uint8_t key_ty = (uint8_t)tbc_ext_u16(extp, 0);
+        uint16_t col_fl = tbc_ext_u16(extp, 1);
+        if (TLR_UNLIKELY(a >= w->n_val || !tbc_reg_valid(w, key_ty, b)))
+            return -1;
+        JSValue recv = ef->rv[a];
+        if (TLR_UNLIKELY(JS_VALUE_GET_TAG(recv) != JS_TAG_OBJECT))
+            return -1;
+        JSValue jkey;
+        bool free_key = false;
+        if (key_ty == TBC_TY_I32) {
+            jkey = JS_NewInt32(ctx, ef->ri[b]);
+        } else if (key_ty == TBC_TY_F64) {
+            jkey = tlr_box_num(ctx, ef->rf[b]);
+        } else if (key_ty == TBC_TY_BOOL) {
+            jkey = JS_NewBool(ctx, ef->ri[b] != 0);
+        } else if (key_ty == TBC_TY_BOXED || key_ty == TBC_TY_PLAIN_OBJ) {
+            jkey = ef->rv[b];
+        } else {
+            jkey = tbc_box_owned_any(ctx, fsp, key_ty, tbc_read_reg_any(ef, key_ty, b));
+            if (TLR_UNLIKELY(JS_IsException(jkey)))
+                return 1;
+            free_key = true;
+        }
+        if (sub <= 2u) {
+            if (TLR_UNLIKELY(dst >= w->n_i32)) {
+                if (free_key)
+                    JS_FreeValue(ctx, jkey);
+                return -1;
+            }
+            int has_res = 0;
+            int hrc = JS_TalariaCollectionHas(ctx, recv, jkey, (int)sub, &has_res);
+            if (free_key)
+                JS_FreeValue(ctx, jkey);
+            if (TLR_UNLIKELY(hrc != 0))
+                return -1;
+            ef->ri[dst] = has_res;
+            return 0;
+        }
+        if (sub >= 3u && sub <= 6u) {
+            bool is_set_op = (sub <= 4u);
+            bool ret_recv = (sub == 4u || sub == 6u);
+            if (TLR_UNLIKELY(ret_recv && dst >= w->n_val)) {
+                if (free_key)
+                    JS_FreeValue(ctx, jkey);
+                return -1;
+            }
+            JSValue jval = JS_UNDEFINED;
+            bool free_val = false;
+            if (!is_set_op) {
+                uint8_t val_ty = (uint8_t)col_fl;
+                uint16_t val_reg = tbc_ext_u16(extp, 2);
+                if (TLR_UNLIKELY(!tbc_reg_valid(w, val_ty, val_reg))) {
+                    if (free_key)
+                        JS_FreeValue(ctx, jkey);
+                    return -1;
+                }
+                if (val_ty == TBC_TY_I32) {
+                    jval = JS_NewInt32(ctx, ef->ri[val_reg]);
+                } else if (val_ty == TBC_TY_F64) {
+                    jval = tlr_box_num(ctx, ef->rf[val_reg]);
+                } else if (val_ty == TBC_TY_BOOL) {
+                    jval = JS_NewBool(ctx, ef->ri[val_reg] != 0);
+                } else if (val_ty == TBC_TY_BOXED || val_ty == TBC_TY_PLAIN_OBJ) {
+                    jval = ef->rv[val_reg];
+                } else if (val_ty == TBC_TY_NULL) {
+                    jval = (JS_VALUE_GET_TAG(ef->rv[val_reg]) == JS_TAG_UNDEFINED) ? JS_UNDEFINED
+                                                                                   : JS_NULL;
+                } else {
+                    jval =
+                        tbc_box_owned_any(ctx, fsp, val_ty, tbc_read_reg_any(ef, val_ty, val_reg));
+                    if (TLR_UNLIKELY(JS_IsException(jval))) {
+                        if (free_key)
+                            JS_FreeValue(ctx, jkey);
+                        return 1;
+                    }
+                    free_val = true;
+                }
+            }
+            JSValue norm_key = JS_UNDEFINED;
+            JSValue old_val = JS_UNDEFINED;
+            int action = JS_TalariaCollectionAddSet(ctx, recv, jkey, jval, is_set_op ? 1 : 0,
+                                                    &norm_key, &old_val);
+            if (free_key)
+                JS_FreeValue(ctx, jkey);
+            if (free_val)
+                JS_FreeValue(ctx, jval);
+            if (TLR_UNLIKELY(action < 0))
+                return (action == -2) ? 1 : -1;
+            if (TLR_UNLIKELY(!tlr_record_col_undo(ctx, fsp, recv, norm_key, old_val, action)))
+                return -1;
+            if (ret_recv)
+                ef->rv[dst] = recv;
+            return 0;
+        }
+        if (TLR_UNLIKELY((sub & 0xF0u) != 0x10u)) {
+            if (free_key)
+                JS_FreeValue(ctx, jkey);
+            return -1;
+        }
+        uint8_t rty = (uint8_t)(sub & 0x0Fu);
+        if (TLR_UNLIKELY(!tbc_reg_valid(w, rty, dst))) {
+            if (free_key)
+                JS_FreeValue(ctx, jkey);
+            return -1;
+        }
+        JSValue pv;
+        int grc = JS_TalariaMapGet(ctx, recv, jkey, &pv);
+        if (free_key)
+            JS_FreeValue(ctx, jkey);
+        if (TLR_UNLIKELY(grc != 0))
+            return -1;
+        if (rty == TBC_TY_I32) {
+            bool ok = tlr_try_unbox_i32(pv, &ef->ri[dst]);
+            JS_FreeValue(ctx, pv);
+            return ok ? 0 : -1;
+        }
+        if (rty == TBC_TY_F64) {
+            bool ok = tlr_try_unbox_f64(pv, &ef->rf[dst]);
+            JS_FreeValue(ctx, pv);
+            return ok ? 0 : -1;
+        }
+        if (rty == TBC_TY_BOOL) {
+            bool ok = (JS_VALUE_GET_TAG(pv) == JS_TAG_BOOL);
+            if (ok)
+                ef->ri[dst] = JS_VALUE_GET_BOOL(pv);
+            JS_FreeValue(ctx, pv);
+            return ok ? 0 : -1;
+        }
+        if (JS_VALUE_HAS_REF_COUNT(pv) && TLR_UNLIKELY(!tlr_frame_keep_val(fsp, pv))) {
+            JS_FreeValue(ctx, pv);
+            return -1;
+        }
+        if (rty == TBC_TY_STR) {
+            if (JS_IsUndefined(pv)) {
+                ef->rst[dst] = &__tlr_undef_sentinel_str;
+                return 0;
+            }
+            if ((col_fl & 2u) != 0u && JS_IsNull(pv)) {
+                ef->rst[dst] = NULL;
+                return 0;
+            }
+            TlrStrDesc *sd =
+                (col_fl & 4u) ? tlr_bind_str_or_prim(ctx, fsp, pv) : tlr_bind_str(ctx, fsp, pv);
+            if (TLR_UNLIKELY(!sd))
+                return -1;
+            ef->rst[dst] = sd;
+            return 0;
+        }
+        if (rty == TBC_TY_SEQ) {
+            if ((col_fl & 1u) != 0u && JS_IsNull(pv)) {
+                ef->rs[dst] = NULL;
+                return 0;
+            }
+            TlrSeqDesc *sq = tlr_bind_seq(ctx, fsp, pv, col_fl & 1u, (col_fl >> 1) & 1u,
+                                          (col_fl >> 2) & 1u, (col_fl >> 3) & 1u);
+            if (TLR_UNLIKELY(!sq))
+                return -1;
+            ef->rs[dst] = sq;
+            return 0;
+        }
+        if (rty == TBC_TY_PLAIN_OBJ) {
+            if (TLR_UNLIKELY(!tlr_is_plain_obj_tag(JS_VALUE_GET_TAG(pv))))
+                return -1;
+            ef->rv[dst] = pv;
+            return 0;
+        }
+        ef->rv[dst] = pv;
+        return 0;
+    }
+
+    case TBC_OP_DYN_PROP: {
+        uint16_t pic_idx = tbc_ext_u16(extp, 0);
+        uint16_t tys_w = tbc_ext_u16(extp, 1);
+        uint16_t dfl = tbc_ext_u16(extp, 2);
+        if (TLR_UNLIKELY(pic_idx >= w->n_pic))
+            return -1;
+        if (sub == 0u) {
+            uint8_t val_ty = (uint8_t)(tys_w & 0xFFu);
+            uint8_t key_ty = (uint8_t)((tys_w >> 8) & 0xFFu);
+            if (TLR_UNLIKELY(dst >= w->n_val || !tbc_reg_valid(w, val_ty, a) ||
+                             !tbc_reg_valid(w, key_ty, b)))
+                return -1;
+            JSValue obj = ef->rv[dst];
+            if (TLR_UNLIKELY(JS_VALUE_GET_TAG(obj) != JS_TAG_OBJECT))
+                return -1;
+            if (TLR_UNLIKELY(key_ty != TBC_TY_BOXED && key_ty != TBC_TY_PLAIN_OBJ))
+                return -1;
+            JSAtom atom = JS_TalariaSymbolToAtom(JS_GetRuntime(ctx), ef->rv[b]);
+            if (TLR_UNLIKELY(atom == JS_ATOM_NULL))
+                return -1;
+            JSValue bval = tbc_box_owned_any(ctx, fsp, val_ty, tbc_read_reg_any(ef, val_ty, a));
+            int drc = tlr_fast_set_prop_val_ex(ctx, fsp, obj, atom, &ef->pics[pic_idx],
+                                               (dfl & 1u) != 0u, bval);
+            if (TLR_UNLIKELY(drc <= 0))
+                return (drc < 0) ? 1 : -1;
+            return 0;
+        }
+        uint8_t key_ty = (uint8_t)(tys_w & 0xFFu);
+        if (TLR_UNLIKELY(a >= w->n_val || !tbc_reg_valid(w, sub, dst) ||
+                         !tbc_reg_valid(w, key_ty, b)))
+            return -1;
+        JSValue obj = ef->rv[a];
+        if (TLR_UNLIKELY(JS_VALUE_GET_TAG(obj) != JS_TAG_OBJECT))
+            return -1;
+        JSAtom atom = JS_ATOM_NULL;
+        bool free_atom = false;
+        const void *sym_key_ptr = NULL;
+        if (key_ty == TBC_TY_BOXED || key_ty == TBC_TY_PLAIN_OBJ) {
+            JSValue kv = ef->rv[b];
+            if (TLR_LIKELY(JS_VALUE_GET_TAG(kv) == JS_TAG_SYMBOL)) {
+                sym_key_ptr = JS_VALUE_GET_PTR(kv);
+                TlrPropIC *pic = &ef->pics[pic_idx];
+                if (TLR_LIKELY(pic->kind == TLR_PIC_OWN && pic->proto_ptr == sym_key_ptr &&
+                               pic->target_atom != JS_ATOM_NULL))
+                    atom = pic->target_atom;
+                else
+                    atom = JS_TalariaSymbolToAtom(JS_GetRuntime(ctx), kv);
+            } else if (JS_VALUE_GET_TAG(kv) == JS_TAG_STRING) {
+                atom = JS_ValueToAtom(ctx, kv);
+                if (TLR_UNLIKELY(atom == JS_ATOM_NULL)) {
+                    JS_FreeValue(ctx, JS_GetException(ctx));
+                    return -1;
+                }
+                free_atom = true;
+            }
+        } else if (key_ty == TBC_TY_STR) {
+            JSValue sv = tlr_dup_str_desc(ctx, fsp, ef->rst[b]);
+            if (TLR_UNLIKELY(JS_IsException(sv)))
+                return 1;
+            if (!JS_IsString(sv)) {
+                JS_FreeValue(ctx, sv);
+                return -1;
+            }
+            atom = JS_ValueToAtom(ctx, sv);
+            JS_FreeValue(ctx, sv);
+            if (TLR_UNLIKELY(atom == JS_ATOM_NULL)) {
+                JS_FreeValue(ctx, JS_GetException(ctx));
+                return -1;
+            }
+            free_atom = true;
+        }
+        if (TLR_UNLIKELY(atom == JS_ATOM_NULL))
+            return -1;
+        JSValue pv;
+        int rc = tlr_frame_get_prop_ic_flags(ctx, fsp, obj, atom, &ef->pics[pic_idx], dfl, &pv);
+        if (free_atom)
+            JS_FreeAtom(ctx, atom);
+        if (TLR_UNLIKELY(rc <= 0))
+            return (rc < 0) ? 1 : -1;
+        if (sym_key_ptr != NULL && rc == 1 && ef->pics[pic_idx].kind == TLR_PIC_OWN &&
+            ef->pics[pic_idx].target_atom == atom)
+            ef->pics[pic_idx].proto_ptr = sym_key_ptr;
+        if (sub == TBC_TY_SEQ) {
+            if ((dfl & 1u) && JS_VALUE_GET_TAG(pv) == JS_TAG_NULL) {
+                ef->rs[dst] = NULL;
+            } else {
+                TlrSeqDesc *sq = tlr_bind_seq(ctx, fsp, pv, dfl & 1u, (dfl >> 1) & 1u,
+                                              (dfl >> 2) & 1u, (dfl >> 3) & 1u);
+                if (TLR_UNLIKELY(!sq))
+                    return -1;
+                ef->rs[dst] = sq;
+            }
+        } else if (sub == TBC_TY_STR) {
+            if (JS_VALUE_GET_TAG(pv) == JS_TAG_NULL) {
+                ef->rst[dst] = NULL;
+            } else {
+                TlrStrDesc *sd = tlr_bind_str(ctx, fsp, pv);
+                if (TLR_UNLIKELY(!sd))
+                    return -1;
+                ef->rst[dst] = sd;
+            }
+        } else if (sub == TBC_TY_BOXED) {
+            ef->rv[dst] = pv;
+        } else if (sub == TBC_TY_PLAIN_OBJ) {
+            if (TLR_UNLIKELY(!tlr_is_plain_obj_tag(JS_VALUE_GET_TAG(pv))))
+                return -1;
+            ef->rv[dst] = pv;
+        } else if (sub == TBC_TY_BOOL) {
+            if (TLR_UNLIKELY(JS_VALUE_GET_TAG(pv) != JS_TAG_BOOL))
+                return -1;
+            ef->ri[dst] = JS_VALUE_GET_BOOL(pv);
+        } else if (sub == TBC_TY_I32) {
+            if (TLR_UNLIKELY(!tlr_try_unbox_i32(pv, &ef->ri[dst])))
+                return -1;
+        } else {
+            if (TLR_UNLIKELY(!tlr_try_unbox_f64(pv, &ef->rf[dst])))
+                return -1;
+        }
+        return 0;
+    }
+
+    case TBC_OP_CALL_JS: {
+        uint16_t atom_idx = tbc_ext_u16(extp, 0);
+        uint16_t pic_idx = tbc_ext_u16(extp, 1);
+        if (TLR_UNLIKELY(a >= w->n_val || b > 16u || fsp->has_rw_jsarray))
+            return -1;
+        bool sroa_flushed = false;
+        if (w->n_sroa > 0u && atom_idx != 0xFFFFu) {
+            for (uint16_t s = 0; s < w->n_sroa; s++) {
+                if (ef->sroa_st[s] == 2u && w->sroa_descs[s].atom_idx == atom_idx) {
+                    int sfrc = tbc_flush_sroa_on_return(ef);
+                    if (TLR_UNLIKELY(sfrc != 0))
+                        return sfrc;
+                    memset(ef->sroa_st, 0, w->n_sroa);
+                    sroa_flushed = true;
+                    break;
+                }
+            }
+        }
+        JSValue recv = ef->rv[a];
+        JSValue fn_val;
+        if (atom_idx == 0xFFFFu) {
+            if (TLR_UNLIKELY(pic_idx >= w->n_val))
+                return -1;
+            fn_val = ef->rv[pic_idx];
+        } else {
+            if (TLR_UNLIKELY(JS_VALUE_GET_TAG(recv) != JS_TAG_OBJECT || atom_idx >= img->n_atoms ||
+                             pic_idx >= w->n_pic)) {
+                if (fsp->ext_called) {
+                    JS_ThrowTypeError(ctx, "cannot read property of non-object");
+                    return 1;
+                }
+                return -1;
+            }
+            int grc = tlr_frame_get_prop_ic(ctx, fsp, recv, img->atoms[atom_idx],
+                                            &ef->pics[pic_idx], &fn_val);
+            if (TLR_UNLIKELY(grc <= 0))
+                return (grc < 0) ? 1 : -1;
+        }
+        /* Zero-Frame C2C Fastpath for Passive / Active TBC Callback Kernels */
+        if (JS_VALUE_GET_TAG(fn_val) == JS_TAG_OBJECT) {
+            const uint8_t *fp = (const uint8_t *)JS_VALUE_GET_PTR(fn_val);
+            if (*(const uint16_t *)(fp + QJS_ABI_OFF_JSObject_class_id) ==
+                QJS_ABI_CONST_JS_CLASS_BYTECODE_FUNCTION) {
+                const void *fbc =
+                    *(const void *const *)(fp + QJS_ABI_OFF_JSObject_u_func_function_bytecode);
+                uint16_t kid1 = JS_TalariaGetAnyKernelId(fbc);
+                TbcRtRegistry *reg = ef->ts->cur_rt;
+                if (kid1 == 0u && reg)
+                    kid1 = tbc_lookup_prof_unbound_kid(reg, fbc);
+                if (kid1 != 0u && reg && (uint32_t)(kid1 - 1u) < reg->kern_count) {
+                    TbcImage *cimg = reg->krefs[kid1 - 1u].img;
+                    TbcKernel *ck = &cimg->kernels[reg->krefs[kid1 - 1u].local_kidx];
+                    TbcWorker *cw = &cimg->workers[ck->worker_idx];
+                    if (ck->n_shell_params <= 32u && ck->n_mut_caps <= 24u &&
+                        (cimg->atoms_ready || tbc_ensure_image_atoms(ctx, cimg)) &&
+                        tbc_ensure_kernel_cap_map(ctx, ck, fbc)) {
+                        if (TLR_UNLIKELY(cimg->n_priv_unresolved > 0u))
+                            tbc_resolve_priv_atoms(ctx, reg, cimg, fp);
+                        bool keep_sroa = false;
+                        if (!sroa_flushed && w->n_sroa > 0u) {
+                            bool sroa_disjoint = cw->sroa_safe_leaf && !(ck->flags & 2u);
+                            if (sroa_disjoint && JS_IsObject(reg->global_obj)) {
+                                const void *gptr = JS_VALUE_GET_PTR(reg->global_obj);
+                                for (uint16_t s = 0; s < w->n_sroa; s++) {
+                                    if (ef->sroa_st[s] != 0u &&
+                                        JS_VALUE_GET_PTR(ef->rv[w->sroa_descs[s].obj_reg]) ==
+                                            gptr) {
+                                        sroa_disjoint = false;
+                                        break;
+                                    }
+                                }
+                            }
+                            if (sroa_disjoint) {
+                                keep_sroa = true;
+                            } else {
+                                bool any_dirty = false, any_nz = false;
+                                for (uint16_t s = 0; s < w->n_sroa; s++) {
+                                    uint8_t st = ef->sroa_st[s];
+                                    if (st != 0u) {
+                                        any_nz = true;
+                                        if (st == 2u)
+                                            any_dirty = true;
+                                    }
+                                }
+                                if (any_dirty) {
+                                    int sfrc = tbc_flush_sroa_on_return(ef);
+                                    if (TLR_UNLIKELY(sfrc != 0))
+                                        return sfrc;
+                                }
+                                if (any_nz)
+                                    memset(ef->sroa_st, 0, w->n_sroa);
+                                sroa_flushed = true;
+                            }
+                        }
+                        JSValue boxed_args[16];
+                        bool is_boxed_tmp[16];
+                        for (uint16_t ai = 0; ai < b; ai++) {
+                            is_boxed_tmp[ai] = false;
+                            boxed_args[ai] = JS_UNDEFINED;
+                        }
+                        TbcAnyVal cargs[32];
+                        int mrc = 0;
+                        for (uint8_t ix = 0; ix < ck->n_shell_params; ix++) {
+                            const TbcShellParam *sp = &ck->shell_params[ix];
+                            if (sp->src_kind == TBC_PSRC_ARG_PRESENT ||
+                                sp->src_kind == TBC_PSRC_ARG_NON_NULLISH) {
+                                if (sp->src_idx >= b) {
+                                    cargs[ix].i32 = 0;
+                                } else {
+                                    uint16_t areg =
+                                        tbc_ext_u16(extp, 2u + (uint32_t)sp->src_idx * 2u);
+                                    uint8_t aty =
+                                        (uint8_t)tbc_ext_u16(extp, 3u + (uint32_t)sp->src_idx * 2u);
+                                    bool is_missing =
+                                        ((aty == TBC_TY_PLAIN_OBJ || aty == TBC_TY_BOXED) &&
+                                         JS_IsUndefined(ef->rv[areg])) ||
+                                        (sp->src_kind == TBC_PSRC_ARG_NON_NULLISH &&
+                                         (aty == TBC_TY_NULL ||
+                                          ((aty == TBC_TY_PLAIN_OBJ || aty == TBC_TY_BOXED) &&
+                                           JS_IsNull(ef->rv[areg]))));
+                                    cargs[ix].i32 = is_missing ? 0 : 1;
+                                }
+                                continue;
+                            }
+                            if (sp->src_kind == TBC_PSRC_THIS) {
+                                JSValue tval = (atom_idx == 0xFFFFu) ? JS_UNDEFINED : recv;
+                                if (sp->unbox_ty == TBC_TY_BOXED ||
+                                    (sp->unbox_ty == TBC_TY_PLAIN_OBJ &&
+                                     tlr_is_plain_obj_tag(JS_VALUE_GET_TAG(tval)))) {
+                                    cargs[ix].val = tval;
+                                    continue;
+                                }
+                                mrc = -1;
+                                break;
+                            }
+                            if (sp->src_kind == TBC_PSRC_ARG && sp->src_idx < b) {
+                                uint16_t areg = tbc_ext_u16(extp, 2u + (uint32_t)sp->src_idx * 2u);
+                                uint8_t aty =
+                                    (uint8_t)tbc_ext_u16(extp, 3u + (uint32_t)sp->src_idx * 2u);
+                                if (aty == sp->unbox_ty && sp->unbox_ty != TBC_TY_SEQ &&
+                                    !((sp->p_flags &
+                                       (TBC_PFLAG_DYN_DEFAULT | TBC_PFLAG_CONST_DEFAULT)) &&
+                                      (aty == TBC_TY_PLAIN_OBJ || aty == TBC_TY_BOXED) &&
+                                      JS_IsUndefined(ef->rv[areg])) &&
+                                    !(aty == TBC_TY_STR &&
+                                      (sp->ext_flags & TBC_PEXT_COERCE_STR) == 0 &&
+                                      ef->rst[areg] == NULL)) {
+                                    cargs[ix] = tbc_read_reg_any(ef, aty, areg);
+                                    continue;
+                                }
+                                if (sp->unbox_ty == TBC_TY_F64 &&
+                                    (aty == TBC_TY_I32 || aty == TBC_TY_BOOL)) {
+                                    cargs[ix].f64 = (double)ef->ri[areg];
+                                    continue;
+                                }
+                                if (sp->unbox_ty == TBC_TY_I32 && aty == TBC_TY_F64) {
+                                    double dv = ef->rf[areg];
+                                    int32_t iv = (int32_t)dv;
+                                    if (TLR_LIKELY((double)iv == dv && !(iv == 0 && signbit(dv)))) {
+                                        cargs[ix].i32 = iv;
+                                        continue;
+                                    }
+                                }
+                                if (sp->unbox_ty == TBC_TY_PLAIN_OBJ && aty == TBC_TY_NULL) {
+                                    cargs[ix].val = JS_NULL;
+                                    continue;
+                                }
+                                if (!is_boxed_tmp[sp->src_idx]) {
+                                    boxed_args[sp->src_idx] = tbc_box_owned_any(
+                                        ctx, fsp, aty, tbc_read_reg_any(ef, aty, areg));
+                                    if (TLR_UNLIKELY(JS_IsException(boxed_args[sp->src_idx]))) {
+                                        mrc = 1;
+                                        break;
+                                    }
+                                    if (JS_VALUE_HAS_REF_COUNT(boxed_args[sp->src_idx]) &&
+                                        TLR_UNLIKELY(
+                                            !tlr_frame_keep_val(fsp, boxed_args[sp->src_idx]))) {
+                                        JS_FreeValue(ctx, boxed_args[sp->src_idx]);
+                                        mrc = -1;
+                                        break;
+                                    }
+                                    is_boxed_tmp[sp->src_idx] = true;
+                                }
+                            }
+                            JSValue p_src;
+                            if (sp->src_kind == TBC_PSRC_CAPTURE) {
+                                int req_mut = (sp->p_flags & TBC_PFLAG_REQ_MUT_CAP) ? 1 : 0;
+                                if (TLR_UNLIKELY(!ck->cap_map ||
+                                                 !tlr_read_capture(fp, ck->cap_map[sp->src_idx],
+                                                                   req_mut, &p_src))) {
+                                    mrc = -1;
+                                    break;
+                                }
+                            } else {
+                                p_src = (sp->src_idx < b) ? boxed_args[sp->src_idx] : JS_UNDEFINED;
+                                if (JS_IsUndefined(p_src) ||
+                                    ((sp->ext_flags &
+                                      (TBC_PEXT_NULLISH_DEF | TBC_PEXT_NULLABLE_OPT)) &&
+                                     JS_IsNull(p_src))) {
+                                    if (sp->p_flags & TBC_PFLAG_DYN_DEFAULT) {
+                                        memset(&cargs[ix], 0, sizeof(TbcAnyVal));
+                                        if (sp->unbox_ty == TBC_TY_PLAIN_OBJ ||
+                                            sp->unbox_ty == TBC_TY_BOXED ||
+                                            sp->unbox_ty == TBC_TY_NULL)
+                                            cargs[ix].val = JS_NULL;
+                                        continue;
+                                    } else if (sp->p_flags & TBC_PFLAG_CONST_DEFAULT) {
+                                        memset(&cargs[ix], 0, sizeof(TbcAnyVal));
+                                        if (sp->def_kind == TBC_PDEF_I32)
+                                            cargs[ix].i32 = sp->def_val;
+                                        else if (sp->def_kind == TBC_PDEF_F64)
+                                            cargs[ix].f64 = cimg->f64_pool[(uint32_t)sp->def_val];
+                                        else if (sp->def_kind == TBC_PDEF_CSTR)
+                                            cargs[ix].str = &cimg->cstrs[(uint32_t)sp->def_val];
+                                        else if (sp->unbox_ty >= TBC_TY_PLAIN_OBJ)
+                                            cargs[ix].val = JS_NULL;
+                                        continue;
+                                    } else if (sp->ext_flags & TBC_PEXT_NULLABLE_OPT) {
+                                        memset(&cargs[ix], 0, sizeof(TbcAnyVal));
+                                        if (sp->unbox_ty >= TBC_TY_PLAIN_OBJ)
+                                            cargs[ix].val = JS_NULL;
+                                        continue;
+                                    }
+                                }
+                            }
+                            if (sp->unbox_ty == TBC_TY_I32) {
+                                bool ok = (sp->ext_flags & TBC_PEXT_BIT_I32)
+                                              ? tlr_try_unbox_i32_bit(p_src, &cargs[ix].i32)
+                                          : (sp->ext_flags & TBC_PEXT_ALLOW_BOOL)
+                                              ? tlr_try_unbox_i32_or_bool(p_src, &cargs[ix].i32)
+                                              : tlr_try_unbox_i32(p_src, &cargs[ix].i32);
+                                if (TLR_UNLIKELY(!ok)) {
+                                    mrc = -1;
+                                    break;
+                                }
+                            } else if (sp->unbox_ty == TBC_TY_F64) {
+                                bool ok = (sp->ext_flags & TBC_PEXT_ALLOW_BOOL)
+                                              ? tlr_try_unbox_f64_or_bool(p_src, &cargs[ix].f64)
+                                              : tlr_try_unbox_f64(p_src, &cargs[ix].f64);
+                                if (TLR_UNLIKELY(!ok)) {
+                                    mrc = -1;
+                                    break;
+                                }
+                            } else if (sp->unbox_ty == TBC_TY_BOOL) {
+                                if (sp->p_flags & TBC_PFLAG_TRUTHY_BOOL) {
+                                    int tb = JS_ToBool(ctx, p_src);
+                                    if (TLR_UNLIKELY(tb < 0)) {
+                                        mrc = -1;
+                                        break;
+                                    }
+                                    cargs[ix].i32 = tb;
+                                } else if (JS_VALUE_GET_TAG(p_src) == JS_TAG_BOOL) {
+                                    cargs[ix].i32 = JS_VALUE_GET_BOOL(p_src);
+                                } else {
+                                    mrc = -1;
+                                    break;
+                                }
+                            } else if (sp->unbox_ty == TBC_TY_SEQ) {
+                                if (JS_VALUE_GET_TAG(p_src) == JS_TAG_NULL)
+                                    cargs[ix].seq = NULL;
+                                else {
+                                    cargs[ix].seq = tlr_bind_seq(
+                                        ctx, fsp, p_src, (sp->p_flags & TBC_PFLAG_SEQ_RO) ? 1 : 0,
+                                        (sp->p_flags & TBC_PFLAG_SEQ_REQ_ITER) ? 1 : 0,
+                                        (sp->p_flags & TBC_PFLAG_SEQ_SNAP) ? 1 : 0,
+                                        (sp->p_flags & TBC_PFLAG_SEQ_BOXED) ? 1 : 0);
+                                    if (TLR_UNLIKELY(!cargs[ix].seq)) {
+                                        mrc = -1;
+                                        break;
+                                    }
+                                }
+                            } else if (sp->unbox_ty == TBC_TY_STR) {
+                                if (JS_VALUE_GET_TAG(p_src) == JS_TAG_NULL)
+                                    cargs[ix].str = NULL;
+                                else {
+                                    cargs[ix].str = (sp->ext_flags & TBC_PEXT_COERCE_STR)
+                                                        ? tlr_bind_str_or_prim(ctx, fsp, p_src)
+                                                        : tlr_bind_str(ctx, fsp, p_src);
+                                    if (TLR_UNLIKELY(!cargs[ix].str)) {
+                                        mrc = -1;
+                                        break;
+                                    }
+                                }
+                            } else if (sp->unbox_ty == TBC_TY_BOXED) {
+                                cargs[ix].val = p_src;
+                            } else {
+                                if (TLR_UNLIKELY(!tlr_is_plain_obj_tag(JS_VALUE_GET_TAG(p_src)))) {
+                                    mrc = -1;
+                                    break;
+                                }
+                                cargs[ix].val = p_src;
+                            }
+                        }
+                        if (TLR_UNLIKELY(mrc > 0))
+                            return 1;
+                        if (TLR_LIKELY(mrc == 0)) {
+                            TbcAnyVal cret;
+                            TbcAnyVal cagg[16];
+                            TbcAnyVal ccap[24];
+                            memset(&cret, 0, sizeof(cret));
+                            for (uint8_t ci = 0; ci < ck->n_mut_caps; ci++)
+                                ccap[ci].val = JS_NULL;
+                            uint8_t prev_dis = fsp->disallow_js_call;
+                            if (keep_sroa)
+                                fsp->disallow_js_call = 1u;
+                            int crc = tbc_exec_worker(
+                                ctx, fsp, ef->iters_acc, cimg, cw, cargs, &cret, cagg,
+                                (ck->n_mut_caps > 0u) ? ccap : NULL, ef->rec_depth);
+                            fsp->disallow_js_call = prev_dis;
+                            if (TLR_UNLIKELY(crc > 0))
+                                return 1;
+                            if (TLR_LIKELY(crc == 0)) {
+                                fsp->ext_call_count++;
+                                for (uint8_t ci = 0; ci < ck->n_mut_caps; ci++) {
+                                    JSValue bcap =
+                                        tbc_box_owned_any(ctx, fsp, cw->mut_cap_tys[ci], ccap[ci]);
+                                    if (TLR_UNLIKELY(JS_IsException(bcap)))
+                                        return 1;
+                                    if (TLR_UNLIKELY(!tlr_transactional_write_capture(
+                                            ctx, fsp, fp, ck->cap_map[ck->mut_cap_slots[ci]],
+                                            bcap)))
+                                        return -1;
+                                }
+                                if (sub == TBC_TY_VOID)
+                                    return 0;
+                                if (cw->ret_ty == sub && sub != TBC_TY_AGG) {
+                                    tbc_write_reg_any(ef, sub, dst, cret);
+                                    return 0;
+                                }
+                                if (sub == TBC_TY_F64 &&
+                                    (cw->ret_ty == TBC_TY_I32 || cw->ret_ty == TBC_TY_BOOL)) {
+                                    ef->rf[dst] = (double)cret.i32;
+                                    return 0;
+                                }
+                                if (sub == TBC_TY_I32 && cw->ret_ty == TBC_TY_F64) {
+                                    int32_t iv = (int32_t)cret.f64;
+                                    if (TLR_LIKELY((double)iv == cret.f64 &&
+                                                   !(iv == 0 && signbit(cret.f64)))) {
+                                        ef->ri[dst] = iv;
+                                        return 0;
+                                    }
+                                }
+                                if (sub == TBC_TY_BOXED && cw->ret_ty != TBC_TY_AGG) {
+                                    JSValue bv =
+                                        (cw->ret_ty == TBC_TY_VOID)
+                                            ? JS_UNDEFINED
+                                            : tbc_box_owned_any(ctx, fsp, cw->ret_ty, cret);
+                                    if (TLR_UNLIKELY(JS_IsException(bv)))
+                                        return 1;
+                                    if (JS_VALUE_HAS_REF_COUNT(bv) &&
+                                        TLR_UNLIKELY(!tlr_frame_keep_val(fsp, bv))) {
+                                        JS_FreeValue(ctx, bv);
+                                        return -1;
+                                    }
+                                    ef->rv[dst] = bv;
+                                    return 0;
+                                }
+                                if (!fsp->ext_called)
+                                    return -1;
+                            } else if (!fsp->ext_called) {
+                                return -1;
+                            }
+                        } else if (!fsp->ext_called) {
+                            return -1;
+                        }
+                    }
+                }
+            }
+        }
+        if (!sroa_flushed && w->n_sroa > 0u) {
+            bool any_dirty = false, any_nz = false;
+            for (uint16_t s = 0; s < w->n_sroa; s++) {
+                uint8_t st = ef->sroa_st[s];
+                if (st != 0u) {
+                    any_nz = true;
+                    if (st == 2u)
+                        any_dirty = true;
+                }
+            }
+            if (any_dirty) {
+                int sfrc = tbc_flush_sroa_on_return(ef);
+                if (TLR_UNLIKELY(sfrc != 0))
+                    return sfrc;
+            }
+            if (any_nz)
+                memset(ef->sroa_st, 0, w->n_sroa);
+        }
+        if (TLR_UNLIKELY(!JS_IsFunction(ctx, fn_val) && !fsp->ext_called))
+            return -1;
+        JSValue jargs[16];
+        for (uint16_t ai = 0; ai < b; ai++) {
+            uint16_t areg = tbc_ext_u16(extp, 2u + (uint32_t)ai * 2u);
+            uint8_t aty = (uint8_t)tbc_ext_u16(extp, 3u + (uint32_t)ai * 2u);
+            if (TLR_UNLIKELY(!tbc_reg_valid(w, aty, areg))) {
+                for (uint16_t j = 0; j < ai; j++)
+                    JS_FreeValue(ctx, jargs[j]);
+                return -1;
+            }
+            jargs[ai] = tbc_box_owned_any(ctx, fsp, aty, tbc_read_reg_any(ef, aty, areg));
+            if (TLR_UNLIKELY(JS_IsException(jargs[ai]))) {
+                for (uint16_t j = 0; j < ai; j++)
+                    JS_FreeValue(ctx, jargs[j]);
+                return 1;
+            }
+        }
+        for (int pwi = 0; pwi < fsp->prop_write_count; pwi++) {
+            TlrPropWrite *pw = &fsp->prop_writes[pwi];
+            if (!tlr_ic_try_set_prop(ctx, pw->obj, pw->atom, pw->ic, pw->bval)) {
+                if (TLR_UNLIKELY(JS_SetProperty(ctx, pw->obj, pw->atom, pw->bval) < 0)) {
+                    JS_FreeValue(ctx, pw->obj);
+                    for (int rj = pwi + 1; rj < fsp->prop_write_count; rj++) {
+                        JS_FreeValue(ctx, fsp->prop_writes[rj].bval);
+                        JS_FreeValue(ctx, fsp->prop_writes[rj].obj);
+                    }
+                    fsp->prop_write_count = 0;
+                    fsp->prop_write_bloom = 0ULL;
+                    for (uint16_t j = 0; j < b; j++)
+                        JS_FreeValue(ctx, jargs[j]);
+                    return 1;
+                }
+            }
+            JS_FreeValue(ctx, pw->obj);
+        }
+        fsp->prop_write_count = 0;
+        fsp->prop_write_bloom = 0ULL;
+        if (fsp->col_undo_count > 0)
+            tlr_commit_col_undos(ctx, fsp);
+        if (fsp->undo_has_rc) {
+            while (__tlr_undo_top > fsp->saved_undo_top) {
+                __tlr_undo_top--;
+                if (__tlr_undo_arena[__tlr_undo_top].owns_rc)
+                    JS_FreeValue(ctx, __tlr_undo_arena[__tlr_undo_top].old_val);
+            }
+            fsp->undo_has_rc = false;
+        } else {
+            __tlr_undo_top = fsp->saved_undo_top;
+        }
+        fsp->ext_called = true;
+        fsp->ext_call_count++;
+        JSValue this_arg = (atom_idx == 0xFFFFu) ? JS_UNDEFINED : recv;
+        JSValue jret = JS_Call(ctx, fn_val, this_arg, (int)b, jargs);
+        for (uint16_t j = 0; j < b; j++)
+            JS_FreeValue(ctx, jargs[j]);
+        if (fsp->saved_rt) {
+            __tlr_ts->cur_rt = fsp->saved_rt;
+            fsp->saved_rt->ctx = fsp->saved_ctx;
+            __tlr_ts->cur_len_atom = fsp->saved_len_atom;
+        }
+        if (TLR_UNLIKELY(JS_IsException(jret)))
+            return 1;
+        if (sub == TBC_TY_VOID) {
+            JS_FreeValue(ctx, jret);
+            return 0;
+        }
+        if (TLR_UNLIKELY(!tbc_reg_valid(w, sub, dst))) {
+            JS_FreeValue(ctx, jret);
+            return -1;
+        }
+        if (sub == TBC_TY_I32) {
+            bool ok = tlr_try_unbox_i32(jret, &ef->ri[dst]);
+            JS_FreeValue(ctx, jret);
+            return ok ? 0 : -1;
+        }
+        if (sub == TBC_TY_F64) {
+            bool ok = tlr_try_unbox_f64(jret, &ef->rf[dst]);
+            JS_FreeValue(ctx, jret);
+            return ok ? 0 : -1;
+        }
+        if (sub == TBC_TY_BOOL) {
+            bool ok = (JS_VALUE_GET_TAG(jret) == JS_TAG_BOOL);
+            if (ok)
+                ef->ri[dst] = JS_VALUE_GET_BOOL(jret);
+            JS_FreeValue(ctx, jret);
+            return ok ? 0 : -1;
+        }
+        if (JS_VALUE_HAS_REF_COUNT(jret) && TLR_UNLIKELY(!tlr_frame_keep_val(fsp, jret))) {
+            JS_FreeValue(ctx, jret);
+            return -1;
+        }
+        if (sub == TBC_TY_STR) {
+            if (JS_IsNull(jret)) {
+                ef->rst[dst] = NULL;
+                return 0;
+            }
+            if (JS_IsUndefined(jret)) {
+                ef->rst[dst] = &__tlr_undef_sentinel_str;
+                return 0;
+            }
+            TlrStrDesc *sd = tlr_bind_str(ctx, fsp, jret);
+            if (TLR_UNLIKELY(!sd))
+                return -1;
+            ef->rst[dst] = sd;
+            return 0;
+        }
+        if (sub == TBC_TY_PLAIN_OBJ) {
+            if (TLR_UNLIKELY(!tlr_is_plain_obj_tag(JS_VALUE_GET_TAG(jret))))
+                return -1;
+            ef->rv[dst] = jret;
+            return 0;
+        }
+        ef->rv[dst] = jret;
+        return 0;
+    }
+
     default:
         return -1;
     }
@@ -5455,6 +6765,7 @@ static TLR_NOINLINE int TBC_JIT_CALLCONV tbc_jit_call_worker_fast(TbcExecFrame *
 #endif
 #include "tbc_jit_x86_64.inc"
 #include "tbc_jit_aarch64.inc"
+#include "tbc_jit_wasm32.inc"
 
 /* ---------- Tier-A Portable Computed-Goto Typed Register VM ---------- */
 
@@ -5516,7 +6827,10 @@ static int tbc_interp_worker(TbcExecFrame *ef)
         [TBC_OP_NEW_TA] = &&L_HELPER,
         [TBC_OP_GUARD_PROTO] = &&L_HELPER,
         [TBC_OP_CALL_METHOD_KERNEL] = &&L_HELPER,
-        [0x2C ... 0x3F] = &&L_DEOPT,
+        [TBC_OP_COLLECTION_OP] = &&L_HELPER,
+        [TBC_OP_DYN_PROP] = &&L_HELPER,
+        [TBC_OP_CALL_JS] = &&L_HELPER,
+        [0x2F ... 0x3F] = &&L_DEOPT,
     };
     uint64_t inst;
 #define TBC_DISPATCH()                                                                             \
@@ -5627,8 +6941,10 @@ static int tbc_interp_worker(TbcExecFrame *ef)
             rs[dst] = NULL;
         else if (sub == 4u)
             ef->rv[dst] = ef->ts->cur_rt->global_obj;
-        else
+        else if (sub == 5u)
             ef->rv[dst] = ef->ts->cur_rt->global_var_obj;
+        else
+            rst[dst] = &__tlr_undef_sentinel_str;
         pc++;
         TBC_DISPATCH();
     }
@@ -5978,7 +7294,7 @@ static int tbc_interp_worker(TbcExecFrame *ef)
     else
     {
         TlrStrDesc *st = rst[TBC_INST_A(inst)];
-        if (TLR_UNLIKELY(!st))
+        if (TLR_UNLIKELY(!st || st->is_wide == 0xFFu))
             return -1;
         ri[TBC_INST_DST(inst)] = (int32_t)st->len;
     }
@@ -6108,8 +7424,7 @@ static int tbc_exec_worker(JSContext *ctx, TlrFrameState *fsp, uint32_t *iters_a
 {
     if (TLR_UNLIKELY(rec_depth >= 128u))
         return -1;
-    if ((rec_depth > 1u || w->has_loop) && rec_depth > 0u &&
-        TLR_UNLIKELY(((++(*iters_acc)) & 63u) == 0u)) {
+    if (rec_depth > 0u && TLR_UNLIKELY(((++(*iters_acc)) & 63u) == 0u)) {
         int irc = JS_TalariaPollInterrupt(ctx);
         if (fsp->saved_rt) {
             __tlr_ts->cur_rt = fsp->saved_rt;
@@ -6135,40 +7450,8 @@ static int tbc_exec_worker(JSContext *ctx, TlrFrameState *fsp, uint32_t *iters_a
         cur = (uint64_t *)heap_blk;
     }
 
-    double *rf = (double *)cur;
-    cur += w->n_f64;
-    JSValue *rv = (JSValue *)cur;
-    cur += ((size_t)w->n_val * sizeof(JSValue) + 7u) >> 3;
-    TbcAnyVal *sroa_v = (TbcAnyVal *)cur;
-    cur += ((size_t)w->n_sroa * sizeof(TbcAnyVal) + 7u) >> 3;
-    TlrSeqDesc **rs = (TlrSeqDesc **)cur;
-    cur += w->n_seq;
-    TlrStrDesc **rst = (TlrStrDesc **)cur;
-    cur += w->n_str;
-    int32_t *ri = (int32_t *)cur;
-    cur += ((uint32_t)w->n_i32 + 1u) >> 1;
-    uint8_t *sroa_st = (uint8_t *)cur;
-
-    if (TLR_UNLIKELY(w->n_sroa > 0u))
-        memset(sroa_st, 0, w->n_sroa);
-    for (uint16_t i = 0; i < w->n_val; i++)
-        rv[i] = JS_NULL;
-
     TbcExecFrame ef;
-    ef.ctx = ctx;
-    ef.fsp = fsp;
-    ef.iters_acc = iters_acc;
-    ef.img = img;
-    ef.w = w;
-    ef.f64_pool = img->f64_pool;
-    ef.ri = ri;
-    ef.rf = rf;
-    ef.rs = rs;
-    ef.rst = rst;
-    ef.rv = rv;
-    ef.pics = w->pics;
-    ef.sroa_vals = sroa_v;
-    ef.sroa_st = sroa_st;
+    tbc_init_exec_frame_banks(&ef, ctx, fsp, iters_acc, img, w, cur);
     ef.out_ret = out_ret;
     ef.out_agg = out_agg;
     ef.out_caps = out_caps;
@@ -6181,7 +7464,7 @@ static int tbc_exec_worker(JSContext *ctx, TlrFrameState *fsp, uint32_t *iters_a
     int rc;
 #if TBC_HAS_NATIVE_JIT
     uint32_t jit_thresh = (w->has_loop && w->code_len >= 16u) ? 0u : (__tlr_ts->jit_mode ? 4u : 2u);
-    if (!__tlr_ts->interp_only &&
+    if (!__tlr_ts->interp_only && tbc_native_jit_ready() &&
         (w->jit_fn != NULL || (w->ok_calls >= jit_thresh && tbc_compile_worker_native(img, w)))) {
         img->jit_exec_depth++;
         rc = w->jit_fn(&ef);
@@ -6241,24 +7524,10 @@ static TLR_NOINLINE int TBC_JIT_CALLCONV tbc_jit_call_worker_fast(TbcExecFrame *
     uint64_t *cur = &ts->reg_arena[saved_reg_top];
     ts->reg_top = saved_reg_top + need_qw;
 
-    double *rf = (double *)cur;
-    cur += cw->n_f64;
-    JSValue *rv = (JSValue *)cur;
-    cur += ((size_t)cw->n_val * sizeof(JSValue) + 7u) >> 3;
-    TbcAnyVal *sroa_v = (TbcAnyVal *)cur;
-    cur += ((size_t)cw->n_sroa * sizeof(TbcAnyVal) + 7u) >> 3;
-    TlrSeqDesc **rs = (TlrSeqDesc **)cur;
-    cur += cw->n_seq;
-    TlrStrDesc **rst = (TlrStrDesc **)cur;
-    cur += cw->n_str;
-    int32_t *ri = (int32_t *)cur;
-    cur += ((uint32_t)cw->n_i32 + 1u) >> 1;
-    uint8_t *sroa_st = (uint8_t *)cur;
-
-    if (TLR_UNLIKELY(cw->n_sroa > 0u))
-        memset(sroa_st, 0, cw->n_sroa);
-    for (uint16_t i = 0; i < cw->n_val; i++)
-        rv[i] = JS_NULL;
+    TbcAnyVal cret;
+    cret.val = JS_NULL;
+    TbcExecFrame cef;
+    tbc_init_exec_frame_banks(&cef, ef->ctx, ef->fsp, ef->iters_acc, img, cw, cur);
 
     const uint64_t *extp = &caller_w->code[pc + 1u];
     for (uint16_t ix = 0; ix < b; ix++) {
@@ -6268,40 +7537,22 @@ static TLR_NOINLINE int TBC_JIT_CALLCONV tbc_jit_call_worker_fast(TbcExecFrame *
         case TBC_TY_I32:
         case TBC_TY_BOOL:
         case TBC_TY_CMP_FN:
-            ri[dreg] = ef->ri[areg];
+            cef.ri[dreg] = ef->ri[areg];
             break;
         case TBC_TY_F64:
-            rf[dreg] = ef->rf[areg];
+            cef.rf[dreg] = ef->rf[areg];
             break;
         case TBC_TY_SEQ:
-            rs[dreg] = ef->rs[areg];
+            cef.rs[dreg] = ef->rs[areg];
             break;
         case TBC_TY_STR:
-            rst[dreg] = ef->rst[areg];
+            cef.rst[dreg] = ef->rst[areg];
             break;
         default:
-            rv[dreg] = ef->rv[areg];
+            cef.rv[dreg] = ef->rv[areg];
             break;
         }
     }
-
-    TbcAnyVal cret;
-    cret.val = JS_NULL;
-    TbcExecFrame cef;
-    cef.ctx = ef->ctx;
-    cef.fsp = ef->fsp;
-    cef.iters_acc = ef->iters_acc;
-    cef.img = img;
-    cef.w = cw;
-    cef.f64_pool = img->f64_pool;
-    cef.ri = ri;
-    cef.rf = rf;
-    cef.rs = rs;
-    cef.rst = rst;
-    cef.rv = rv;
-    cef.pics = cw->pics;
-    cef.sroa_vals = sroa_v;
-    cef.sroa_st = sroa_st;
     cef.out_ret = &cret;
     cef.out_agg = NULL;
     cef.out_caps = NULL;
@@ -6309,7 +7560,7 @@ static TLR_NOINLINE int TBC_JIT_CALLCONV tbc_jit_call_worker_fast(TbcExecFrame *
     cef.ts = ts;
 
     int crc;
-    if (!ts->interp_only &&
+    if (!ts->interp_only && tbc_native_jit_ready() &&
         (cw->jit_fn != NULL || (cw->ok_calls >= 2u && tbc_compile_worker_native(img, cw)))) {
         img->jit_exec_depth++;
         crc = cw->jit_fn(&cef);
@@ -6633,24 +7884,14 @@ static int tbc_zf_kernel_entry(JSContext *ctx, void *b_ptr, void *func_obj_ptr, 
 
     uint64_t *cur = &ts->reg_arena[saved_reg_top];
     ts->reg_top = saved_reg_top + w->frame_qwords;
-    double *rf = (double *)cur;
-    cur += w->n_f64;
-    JSValue *rv = (JSValue *)cur;
-    cur += ((size_t)w->n_val * sizeof(JSValue) + 7u) >> 3;
-    TbcAnyVal *sroa_v = (TbcAnyVal *)cur;
-    cur += ((size_t)w->n_sroa * sizeof(TbcAnyVal) + 7u) >> 3;
-    TlrSeqDesc **rs = (TlrSeqDesc **)cur;
-    cur += w->n_seq;
-    TlrStrDesc **rst = (TlrStrDesc **)cur;
-    cur += w->n_str;
-    int32_t *ri = (int32_t *)cur;
-    cur += ((uint32_t)w->n_i32 + 1u) >> 1;
-    uint8_t *sroa_st = (uint8_t *)cur;
-
-    if (TLR_UNLIKELY(w->n_sroa > 0u))
-        memset(sroa_st, 0, w->n_sroa);
-    for (uint16_t i = 0; i < w->n_val; i++)
-        rv[i] = JS_NULL;
+    uint32_t iters = 0;
+    TbcExecFrame ef;
+    tbc_init_exec_frame_banks(&ef, ctx, fsp, &iters, img, w, cur);
+    double *rf = ef.rf;
+    JSValue *rv = ef.rv;
+    TlrSeqDesc **rs = ef.rs;
+    TlrStrDesc **rst = ef.rst;
+    int32_t *ri = ef.ri;
 
     for (uint8_t ix = 0; ix < k->n_shell_params; ix++) {
         const TbcShellParam *sp = &k->shell_params[ix];
@@ -6799,7 +8040,6 @@ static int tbc_zf_kernel_entry(JSContext *ctx, void *b_ptr, void *func_obj_ptr, 
         }
     }
 
-    uint32_t iters = 0;
     TbcAnyVal raw_ret;
     TbcAnyVal agg_vals[16];
     TbcAnyVal cap_vals[24];
@@ -6812,22 +8052,6 @@ static int tbc_zf_kernel_entry(JSContext *ctx, void *b_ptr, void *func_obj_ptr, 
         for (uint8_t ci = 0; ci < k->n_mut_caps && ci < 24u; ci++)
             cap_vals[ci].val = JS_NULL;
     }
-
-    TbcExecFrame ef;
-    ef.ctx = ctx;
-    ef.fsp = fsp;
-    ef.iters_acc = &iters;
-    ef.img = img;
-    ef.w = w;
-    ef.f64_pool = img->f64_pool;
-    ef.ri = ri;
-    ef.rf = rf;
-    ef.rs = rs;
-    ef.rst = rst;
-    ef.rv = rv;
-    ef.pics = w->pics;
-    ef.sroa_vals = sroa_v;
-    ef.sroa_st = sroa_st;
     ef.out_ret = &raw_ret;
     ef.out_agg = agg_vals;
     ef.out_caps = cap_vals;
@@ -6837,7 +8061,7 @@ static int tbc_zf_kernel_entry(JSContext *ctx, void *b_ptr, void *func_obj_ptr, 
     int wrc;
 #if TBC_HAS_NATIVE_JIT
     uint32_t jit_thresh = (w->has_loop && w->code_len >= 16u) ? 0u : (ts->jit_mode ? 4u : 2u);
-    if (!ts->interp_only &&
+    if (!ts->interp_only && tbc_native_jit_ready() &&
         (w->jit_fn != NULL || (w->ok_calls >= jit_thresh && tbc_compile_worker_native(img, w)))) {
         img->jit_exec_depth++;
         wrc = w->jit_fn(&ef);
@@ -6930,8 +8154,12 @@ static int tbc_zf_kernel_entry(JSContext *ctx, void *b_ptr, void *func_obj_ptr, 
     bool has_rw_arr = (k->flags & 1u) ? false : fsp->has_rw_jsarray;
     bool has_prop_commit = (fsp->prop_write_count > 0) || (is_pub_img && w->has_set_prop &&
                                                            (__tlr_undo_top > fsp->saved_undo_top));
-    bool is_pub_obj_kern = is_pub_img && ((k->flags & 6u) != 0u);
-    bool has_commit_cost = has_rw_arr || has_prop_commit || (fsp->saved_kept_top != __tlr_kept_top);
+    bool is_self_rec_ro =
+        !__tlr_jit_mode && ((w->flags & 1u) != 0u) && !w->has_set_prop && !fsp->has_rw_jsarray;
+    bool is_pub_obj_kern = is_pub_img && ((k->flags & 6u) != 0u) && !is_self_rec_ro &&
+                           !(!__tlr_jit_mode && fsp->ext_called);
+    bool has_commit_cost =
+        has_rw_arr || has_prop_commit || ((__tlr_kept_top - fsp->saved_kept_top) > 8u);
     if (TLR_UNLIKELY(!tlr_frame_commit(ctx, fsp))) {
         JS_FreeValue(ctx, boxed_ret);
         for (uint8_t ci = 0; ci < k->n_mut_caps; ci++)
@@ -6950,6 +8178,8 @@ static int tbc_zf_kernel_entry(JSContext *ctx, void *b_ptr, void *func_obj_ptr, 
                             (fsp->has_rw_jsarray || (__tlr_undo_top > fsp->saved_undo_top + 4u));
     if (TLR_UNLIKELY(
             has_cmp_undo_mut ||
+            (__tlr_jit_mode && fsp->ext_call_count > 0u &&
+             (fsp->ext_call_count >= 8u || iters < 32u) && !tbc_require_hits_cached()) ||
             (k->prof_calls < win &&
              tlr_prof_should_unbind(is_pub_obj_kern, has_rw_arr, has_prop_commit, has_commit_cost,
                                     &k->prof_calls, &k->prof_work, &k->prof_iters, iters,
@@ -7140,7 +8370,7 @@ TLR_HIDDEN int JS_TalariaRegisterTbcBlob(JSContext *ctx, const uint8_t *buf, siz
         buf[3] != TBC_VERSION)
         return -1;
 
-    __tbc_any_registered = 1;
+    TLR_STORE32(&__tbc_any_registered, 1);
     tlr_init_ascii_once();
     JSRuntime *rt = JS_GetRuntime(ctx);
 
@@ -7403,15 +8633,47 @@ TLR_HIDDEN int JS_TalariaRegisterTbcBlob(JSContext *ctx, const uint8_t *buf, siz
 #endif
         r.p += cbytes;
         int32_t max_shape_ic = -1;
+        uint64_t global_val_defs = 0ULL;
+        uint64_t other_val_defs = 0ULL;
+        for (uint8_t pi = 0; pi < w->n_params; pi++) {
+            uint8_t pty = w->params[pi].ty;
+            if ((pty == TBC_TY_PLAIN_OBJ || pty == TBC_TY_BOXED || pty == TBC_TY_NULL) &&
+                w->params[pi].dst_reg < 64u)
+                other_val_defs |= (1ULL << w->params[pi].dst_reg);
+        }
+        bool sroa_leaf_cand = true;
         for (uint32_t pc = 0; pc < w->code_len;) {
             uint64_t inst = w->code[pc];
             uint32_t ext = tbc_inst_ext_words(inst);
             if (TLR_UNLIKELY(pc + 1u + ext > w->code_len))
                 goto fail;
             uint8_t op = TBC_INST_OP(inst);
+            uint8_t sub = TBC_INST_SUB(inst);
+            uint16_t dst = TBC_INST_DST(inst);
+            if (op == TBC_OP_CONST_SPECIAL && (sub == 4u || sub == 5u)) {
+                if (dst < 64u)
+                    global_val_defs |= (1ULL << dst);
+                else
+                    sroa_leaf_cand = false;
+            } else if ((op == TBC_OP_CONST_SPECIAL && (sub == 0u || sub == 1u)) ||
+                       (op == TBC_OP_MOV_PTR && sub == 2u) || op == TBC_OP_BOX_VAL ||
+                       op == TBC_OP_OBJ_ALLOC ||
+                       (op == TBC_OP_GET_PROP &&
+                        (sub == TBC_TY_PLAIN_OBJ || sub == TBC_TY_BOXED)) ||
+                       (op == TBC_OP_DYN_PROP &&
+                        (sub == TBC_TY_PLAIN_OBJ || sub == TBC_TY_BOXED)) ||
+                       (op == TBC_OP_SEQ_GET && (sub == 2u || sub == 3u)) ||
+                       (op == TBC_OP_SROA_LOAD && dst < 64u && w->n_sroa > TBC_INST_A(inst) &&
+                        (w->sroa_descs[TBC_INST_A(inst)].val_ty == TBC_TY_PLAIN_OBJ ||
+                         w->sroa_descs[TBC_INST_A(inst)].val_ty == TBC_TY_BOXED))) {
+                if (dst < 64u)
+                    other_val_defs |= (1ULL << dst);
+            }
             if (op == TBC_OP_LOOP_TICK)
                 w->has_loop = 1u;
-            else if (op == TBC_OP_SET_PROP)
+            else if (op == TBC_OP_SET_PROP || op == TBC_OP_SROA_STORE || op == TBC_OP_CALL_JS ||
+                     (op == TBC_OP_DYN_PROP && sub == 0u) ||
+                     (op == TBC_OP_COLLECTION_OP && sub >= 3u && sub <= 6u))
                 w->has_set_prop = 1u;
             else if (op == TBC_OP_CALL_CMP)
                 w->has_call_cmp = 1u;
@@ -7422,8 +8684,44 @@ TLR_HIDDEN int JS_TalariaRegisterTbcBlob(JSContext *ctx, const uint8_t *buf, siz
                     goto fail;
                 if ((int32_t)sic > max_shape_ic)
                     max_shape_ic = (int32_t)sic;
+            } else if (op == TBC_OP_ARR_ALLOC && TBC_INST_SUB(inst) == 2u) {
+                uint16_t sic = TBC_INST_B(inst);
+                if (TLR_UNLIKELY(sic >= 4096u))
+                    goto fail;
+                if ((int32_t)sic > max_shape_ic)
+                    max_shape_ic = (int32_t)sic;
             }
             pc += 1u + ext;
+        }
+        if (sroa_leaf_cand && !w->has_call_cmp) {
+            uint64_t pure_glob = global_val_defs & ~other_val_defs;
+            bool leaf_ok = true;
+            for (uint32_t pc = 0; pc < w->code_len;) {
+                uint64_t inst = w->code[pc];
+                uint8_t op = TBC_INST_OP(inst);
+                if (op == TBC_OP_CALL_WORKER || op == TBC_OP_CALL_METHOD_KERNEL ||
+                    op == TBC_OP_CALL_JS || op == TBC_OP_COLLECTION_OP || op == TBC_OP_DYN_PROP ||
+                    op == TBC_OP_GUARD_PROTO || op == TBC_OP_SROA_LOAD || op == TBC_OP_SROA_STORE) {
+                    leaf_ok = false;
+                    break;
+                }
+                if (op == TBC_OP_GET_PROP) {
+                    uint16_t oreg = TBC_INST_A(inst);
+                    if (oreg >= 64u || !(pure_glob & (1ULL << oreg))) {
+                        leaf_ok = false;
+                        break;
+                    }
+                } else if (op == TBC_OP_SET_PROP) {
+                    uint16_t oreg = TBC_INST_DST(inst);
+                    if (oreg >= 64u || !(pure_glob & (1ULL << oreg))) {
+                        leaf_ok = false;
+                        break;
+                    }
+                }
+                pc += 1u + tbc_inst_ext_words(inst);
+            }
+            if (leaf_ok)
+                w->sroa_safe_leaf = 1u;
         }
         if (max_shape_ic >= 0) {
             w->n_shape_ic = (uint16_t)(max_shape_ic + 1);
@@ -7587,7 +8885,8 @@ TLR_HIDDEN int JS_TalariaRegisterTbcBlob(JSContext *ctx, const uint8_t *buf, siz
         TbcKernel *k = &img->kernels[ki];
         uint32_t gidx = reg->kern_count + ki;
         reg->descs[gidx].fn = tbc_zf_kernel_entry;
-        reg->descs[gidx].num_captures = k->n_captures;
+        reg->descs[gidx].num_captures =
+            (uint16_t)k->n_captures | ((k->flags & TBC_KFLAG_PASSIVE_C2C) ? 0x8000u : 0u);
         reg->descs[gidx].capture_names = (const char *const *)k->cap_names;
         reg->descs[gidx].cap_map = k->cap_map;
         reg->krefs[gidx].img = img;
@@ -7618,15 +8917,17 @@ fail:
 
 static void __tbc_atexit_stats(void)
 {
-    if (!__tbc_any_registered)
+    if (!TLR_LOAD32(&__tbc_any_registered))
         return;
+    uint64_t hits = TLR_LOAD64(&__tbc_aot_hits);
+    uint64_t deopts = TLR_LOAD64(&__tbc_deopt_hits);
     const char *sp = getenv("TALARIA_PRINT_STATS");
     if (sp && sp[0] == '1') {
         fprintf(stderr, "[Talaria v7 Stats (qbc_tbc)] aot_hits=%llu deopt_hits=%llu\n",
-                (unsigned long long)__tbc_aot_hits, (unsigned long long)__tbc_deopt_hits);
+                (unsigned long long)hits, (unsigned long long)deopts);
     }
     const char *rq = getenv("TALARIA_REQUIRE_HITS");
-    if (rq && rq[0] == '1' && __tbc_aot_hits == 0 && !getenv("TALARIA_DISABLE_AOT")) {
+    if (rq && rq[0] == '1' && hits == 0 && !getenv("TALARIA_DISABLE_AOT")) {
         fprintf(stderr, "TALARIA_REQUIRE_HITS_FAILED (qbc_tbc): aot_hits=0\n");
         abort();
     }

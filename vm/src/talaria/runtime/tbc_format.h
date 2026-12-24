@@ -20,6 +20,13 @@
 /* Footer magic appended at the end of a QBC image when QJS_QBC_FLAG_TALARIA_TBC is set */
 #define TBC_FOOTER_SIZE 16u
 
+/* Kernel Descriptor Flags (TbcKernel.flags) */
+#define TBC_KFLAG_HAS_CMP (1u << 0)
+#define TBC_KFLAG_USES_THIS (1u << 1)
+#define TBC_KFLAG_HAS_OBJ_ARG (1u << 2)
+#define TBC_KFLAG_PASSIVE_C2C                                                                      \
+    (1u << 4) /* Stashed C2C leaf callback kernel (0 top-level JS overhead) */
+
 /* Value Type Tags */
 enum {
     TBC_TY_VOID = 0,
@@ -170,6 +177,14 @@ enum {
         0x2A, /* dst=recvValReg, a=ctorValReg, b=methodAtomIdx (+1 ext: picIdx, protoPicIdx) */
     TBC_OP_CALL_METHOD_KERNEL =
         0x2B, /* sub=retTbcTy, dst=dstReg, a=recvValReg, b=argc (+ext: atomIdx, picIdx, [reg,ty]...) */
+
+    /* P9/P10: Builtin Map/Set Fastpaths, Symbol/Dynamic Keyed Properties & Direct C2C / State-Syncing JS Call-Out */
+    TBC_OP_COLLECTION_OP =
+        0x2C, /* sub=0..2:has, 3..4:Set.add(void/ret), 5..6:Map.set(void/ret), (0x10|retTy):Map.get (+1 ext: keyTy, flags/valTy, valReg) */
+    TBC_OP_DYN_PROP =
+        0x2D, /* sub=0:Set(dst=objReg,a=valReg,b=keyReg); sub!=0:Get(sub=valTy,dst=dstReg,a=objReg,b=keyReg) (+1 ext: picIdx, tys) */
+    TBC_OP_CALL_JS =
+        0x2E, /* sub=retTbcTy, dst=dstReg, a=baseOrFnValReg, b=argc (+ext: atomIdx, picIdx, [reg,ty]...) */
 };
 
 /* Math Intrinsic Sub-Opcodes for TBC_OP_MATH */
@@ -228,7 +243,9 @@ enum {
     TBC_STR_FROM_I32 = 14,    /* rst[dst] = ToString(ri[a]) */
     TBC_STR_FROM_F64 = 15,    /* rst[dst] = ToString(rf[a]) */
     TBC_STR_FROM_BOOL = 16,   /* rst[dst] = ri[a] ? "true" : "false" */
-    TBC_STR_NONNULL = 17,     /* rst[dst] = rst[a] ? rst[a] : "null" */
+    TBC_STR_NONNULL = 17, /* rst[dst] = !rst[a] ? "null" : (rst[a]==undef ? "undefined" : rst[a]) */
+    TBC_STR_RADIX_I32 = 18, /* rst[dst] = ri[a].toString(ri[b]) */
+    TBC_STR_RADIX_F64 = 19, /* rst[dst] = rf[a].toString(ri[b]) */
 };
 
 static inline uint32_t tbc_fnv1a32(const uint8_t *data, size_t len)

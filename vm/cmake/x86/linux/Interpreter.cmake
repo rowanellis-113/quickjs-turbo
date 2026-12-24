@@ -201,6 +201,7 @@ add_custom_command(
             "${CMAKE_CURRENT_SOURCE_DIR}/asm/x86/win64/mingw64/mingw-arguments_access.S"
             "${CMAKE_CURRENT_SOURCE_DIR}/asm/x86/win64/mingw64/mingw-arguments_forward.S"
             "${CMAKE_CURRENT_SOURCE_DIR}/tools/common/paths.py"
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/talaria/vm-bridge/patch_native_zf.py"
             "${QJS_UPSTREAM_DIR}/quickjs.c"
             "${QJS_UPSTREAM_DIR}/quickjs.h"
             "${QJS_UPSTREAM_DIR}/quickjs-opcode.h"

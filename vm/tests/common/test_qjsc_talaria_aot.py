@@ -1,3 +1,5 @@
+import ctypes
+
 #!/usr/bin/env python3
 """Core CLI & embedding unit tests for self-hosted zero-CC TBC `qjsc --aot`.
 
@@ -335,7 +337,7 @@ def compile_c(
         raise RuntimeError(f"C compilation failed ({' '.join(cmd)}):\n{res.stderr}\n{res.stdout}")
 
 
-REQUIRED_TLR_EXPORTS = (
+FORBIDDEN_TALARIA_EXPORTS = (
     "JS_TalariaRegisterTableRT",
     "JS_TalariaSetDefaultTable",
     "JS_TalariaRegisterKernels",
@@ -344,25 +346,32 @@ REQUIRED_TLR_EXPORTS = (
     "JS_TalariaGetComparatorId",
     "JS_TalariaGetStringHeaderSize",
     "JS_TalariaNewShapedObject",
-)
-
-PRIVATE_TLR_INTERNALS = (
+    "JS_TalariaNewShapedObjectProto",
+    "JS_TalariaNewSubArray",
+    "JS_TalariaMapGet",
+    "JS_TalariaCollectionHas",
+    "JS_TalariaCollectionAddSet",
+    "JS_TalariaCollectionUndo",
+    "JS_TalariaNumberToStringRadix",
+    "JS_TalariaSymbolToAtom",
+    "JS_TalariaGetGlobalVarObj",
+    "JS_TalariaGetKernelId",
+    "JS_TalariaGetAnyKernelId",
+    "JS_TalariaRegisterTbcBlob",
     "tlr_invoke_bytecode_kernel",
     "tlr_unbind_bytecode",
     "tlr_on_free_runtime",
     "tlr_bind_or_stash_bytecode",
-    "JS_TalariaGetKernelId",
-    "JS_TalariaRegisterTbcBlob",
 )
 
 
-def verify_shared_tlr_api_exports(args, case_dir: Path) -> None:
-    """Verifies TLR_API dynamic symbol exports & hidden internal symbol isolation under BUILD_SHARED_LIBS=ON."""
+def verify_shared_no_talaria_exports(args, case_dir: Path) -> None:
+    """Verifies shared libqjs exports zero internal JS_Talaria* / tlr_* / tbc_* symbols under BUILD_SHARED_LIBS=ON."""
     rt_lib = (args.libqjs_runtime or args.libqjs).resolve()
     if not rt_lib.is_file():
         raise AssertionError(f"Expected shared library runtime artifact at {rt_lib}")
 
-    # 1. Static ELF .dynsym check via readelf when targeting Linux
+    forbidden_prefixes = ("JS_Talaria", "tlr_", "tbc_", "__tbc_", "__tlr_")
     if args.system_name == "Linux":
         readelf_bin = shutil.which("readelf")
         if readelf_bin:
@@ -390,22 +399,20 @@ def verify_shared_tlr_api_exports(args, case_dir: Path) -> None:
                     all_dynsyms.add(sym_name)
                     if sym_type == "FUNC" and bind == "GLOBAL" and vis == "DEFAULT":
                         exported_global_funcs.add(sym_name)
-            missing = [s for s in REQUIRED_TLR_EXPORTS if s not in exported_global_funcs]
-            if missing:
-                raise AssertionError(
-                    f"Missing TLR_API FUNC GLOBAL DEFAULT exports in {rt_lib.name} .dynsym: {missing}"
-                )
-            leaked = [s for s in PRIVATE_TLR_INTERNALS if s in all_dynsyms]
+            if "JS_NewRuntime" not in exported_global_funcs:
+                raise AssertionError(f"Expected JS_NewRuntime in {rt_lib.name} .dynsym")
+            leaked = sorted(
+                s
+                for s in all_dynsyms
+                if s.startswith(forbidden_prefixes) or s in FORBIDDEN_TALARIA_EXPORTS
+            )
             if leaked:
                 raise AssertionError(
-                    f"Private Talaria symbols leaked into {rt_lib.name} .dynsym: {leaked}"
+                    f"Internal Talaria/TBC symbols leaked into {rt_lib.name} .dynsym: {leaked}"
                 )
 
-    # 2. Target-native C probe: verifies both JS_EXTERN compile-time import linkage (PLT / __declspec(dllimport))
-    #    and runtime dynamic symbol resolution (dlopen+dlsym / Win32 module export table) across all 7 TLR_API APIs.
     probe_c = case_dir / "tlr_shlib_export_probe.c"
-    req_c_items = ",\n    ".join(f'"{s}"' for s in REQUIRED_TLR_EXPORTS)
-    priv_c_items = ",\n    ".join(f'"{s}"' for s in PRIVATE_TLR_INTERNALS)
+    forb_c_items = ",\n    ".join(f'"{s}"' for s in FORBIDDEN_TALARIA_EXPORTS)
     probe_c.write_text(
         f"""
 #include <assert.h>
@@ -424,21 +431,8 @@ def verify_shared_tlr_api_exports(args, case_dir: Path) -> None:
 
 #include "quickjs.h"
 
-JS_EXTERN void JS_TalariaRegisterTableRT(JSRuntime *rt, const void *table);
-JS_EXTERN void JS_TalariaSetDefaultTable(const void *table);
-JS_EXTERN void JS_TalariaRegisterKernels(const void *table, uint32_t count);
-JS_EXTERN int JS_TalariaPollInterrupt(JSContext *ctx);
-JS_EXTERN int JS_TalariaDefaultArrayIterOk(JSContext *ctx);
-JS_EXTERN int32_t JS_TalariaGetComparatorId(const void *bc_ptr);
-JS_EXTERN uint32_t JS_TalariaGetStringHeaderSize(void);
-JS_EXTERN JSValue JS_TalariaNewShapedObject(JSContext *ctx, JSValue *p_tmpl, int count, const JSAtom *atoms, const JSValue *values);
-
-static const char *const kRequiredExports[] = {{
-    {req_c_items}
-}};
-
-static const char *const kPrivateInternals[] = {{
-    {priv_c_items}
+static const char *const kForbiddenExports[] = {{
+    {forb_c_items}
 }};
 
 int main(int argc, char **argv)
@@ -448,44 +442,27 @@ int main(int argc, char **argv)
         return 2;
     }}
 
-    /* A. Direct JS_EXTERN compile-time import call verification across all 7 TLR_API symbols */
-    uint32_t hdr_direct = JS_TalariaGetStringHeaderSize();
-    assert(hdr_direct >= 16u && hdr_direct <= 64u);
-    assert(JS_TalariaGetComparatorId(NULL) == 0);
-    assert(JS_TalariaPollInterrupt(NULL) == 0);
-    assert(JS_TalariaDefaultArrayIterOk(NULL) == 0);
-    assert(JS_IsException(JS_TalariaNewShapedObject(NULL, NULL, -1, NULL, NULL)));
-
     JSRuntime *rt = JS_NewRuntime();
     assert(rt != NULL);
-    JS_TalariaSetDefaultTable(NULL);
-    JS_TalariaRegisterKernels(NULL, 0u);
-    JS_TalariaRegisterTableRT(rt, NULL);
     JS_FreeRuntime(rt);
 
-    /* B. Dynamic loader export table verification */
 #ifdef _WIN32
     HMODULE h = LoadLibraryA(argv[1]);
     if (!h) {{
         fprintf(stderr, "LoadLibraryA failed for %s (err=%lu)\\n", argv[1], (unsigned long)GetLastError());
         return 1;
     }}
-    for (size_t i = 0; i < sizeof(kRequiredExports) / sizeof(kRequiredExports[0]); i++) {{
-        FARPROC sym = GetProcAddress(h, kRequiredExports[i]);
-        if (!sym) {{
-            fprintf(stderr, "Missing DLL export: %s\\n", kRequiredExports[i]);
-            return 1;
-        }}
+    if (!GetProcAddress(h, "JS_NewRuntime")) {{
+        fprintf(stderr, "Missing public JS_NewRuntime DLL export\\n");
+        return 1;
     }}
-    for (size_t i = 0; i < sizeof(kPrivateInternals) / sizeof(kPrivateInternals[0]); i++) {{
-        FARPROC leak = GetProcAddress(h, kPrivateInternals[i]);
+    for (size_t i = 0; i < sizeof(kForbiddenExports) / sizeof(kForbiddenExports[0]); i++) {{
+        FARPROC leak = GetProcAddress(h, kForbiddenExports[i]);
         if (leak != NULL) {{
-            fprintf(stderr, "Leaked private symbol in DLL export table: %s\\n", kPrivateInternals[i]);
+            fprintf(stderr, "Leaked internal Talaria symbol in DLL export table: %s\\n", kForbiddenExports[i]);
             return 1;
         }}
     }}
-    uint32_t (*fn_hdr)(void) = (uint32_t (*)(void))(uintptr_t)GetProcAddress(h, "JS_TalariaGetStringHeaderSize");
-    assert(fn_hdr != NULL && fn_hdr() == hdr_direct);
     FreeLibrary(h);
 #else
     void *h = dlopen(argv[1], RTLD_NOW | RTLD_LOCAL);
@@ -493,29 +470,24 @@ int main(int argc, char **argv)
         fprintf(stderr, "dlopen failed for %s: %s\\n", argv[1], dlerror());
         return 1;
     }}
-    for (size_t i = 0; i < sizeof(kRequiredExports) / sizeof(kRequiredExports[0]); i++) {{
-        (void)dlerror();
-        void *sym = dlsym(h, kRequiredExports[i]);
-        const char *err = dlerror();
-        if (!sym || err != NULL) {{
-            fprintf(stderr, "Missing DSO export %s: %s\\n", kRequiredExports[i], err ? err : "NULL");
-            return 1;
-        }}
+    (void)dlerror();
+    void *pub_sym = dlsym(h, "JS_NewRuntime");
+    if (!pub_sym || dlerror() != NULL) {{
+        fprintf(stderr, "Missing public JS_NewRuntime DSO export\\n");
+        return 1;
     }}
-    for (size_t i = 0; i < sizeof(kPrivateInternals) / sizeof(kPrivateInternals[0]); i++) {{
-        void *leak = dlsym(h, kPrivateInternals[i]);
+    for (size_t i = 0; i < sizeof(kForbiddenExports) / sizeof(kForbiddenExports[0]); i++) {{
+        void *leak = dlsym(h, kForbiddenExports[i]);
         if (leak != NULL) {{
-            fprintf(stderr, "Leaked private symbol in DSO export table: %s\\n", kPrivateInternals[i]);
+            fprintf(stderr, "Leaked internal Talaria symbol in DSO export table: %s\\n", kForbiddenExports[i]);
             return 1;
         }}
     }}
-    uint32_t (*fn_hdr)(void) = NULL;
-    *(void **)(&fn_hdr) = dlsym(h, "JS_TalariaGetStringHeaderSize");
-    assert(fn_hdr != NULL && fn_hdr() == hdr_direct);
     dlclose(h);
 #endif
 
-    printf("TLR_SHARED_EXPORTS_OK exported=8 hidden_private=6 str_hdr=%u\\n", (unsigned)hdr_direct);
+    printf("TLR_SHARED_ZERO_LEAK_OK checked=%u\\n",
+           (unsigned)(sizeof(kForbiddenExports) / sizeof(kForbiddenExports[0])));
     return 0;
 }}
 """,
@@ -533,16 +505,16 @@ int main(int argc, char **argv)
         text=True,
         check=True,
     )
-    if "TLR_SHARED_EXPORTS_OK exported=8 hidden_private=6" not in probe_res.stdout:
+    if "TLR_SHARED_ZERO_LEAK_OK" not in probe_res.stdout:
         raise AssertionError(
-            f"Unexpected TLR_API export probe output:\n{probe_res.stdout}\n{probe_res.stderr}"
+            f"Unexpected Talaria zero-leak probe output:\n{probe_res.stdout}\n{probe_res.stderr}"
         )
 
 
 def run_case_self_hosted_cli(args, case_dir: Path, no_node_path: str, archives: list[Path]) -> None:
     # 0. When BUILD_SHARED_LIBS=ON, verify all 7 TLR_API dynamic symbol exports & hidden symbol isolation
     if args.shared:
-        verify_shared_tlr_api_exports(args, case_dir)
+        verify_shared_no_talaria_exports(args, case_dir)
     # 1. `qjsc -h` advertises `--aot` and rejects `--aot --legacy-bytecode`
     h_res = subprocess.run(target_cmd(args, [str(args.qjsc), "-h"]), capture_output=True, text=True)
     if "--aot" not in h_res.stdout:
@@ -1060,6 +1032,89 @@ main();
             raise AssertionError(
                 f"Expected ESM QBC v4 bundle aot_hits >= 150 (JIT={jit_flag}), got {qhits} ({qres.stderr})"
             )
+
+    # Verify Wave 5 cross-ESM exported const / Object.freeze enum / Symbol / class extends Array summary
+    (case_dir / "shared_defs.mjs").write_text(
+        """
+export const SCALE = 4;
+export const Modes = Object.freeze({ ADD: 1, SUB: 2 });
+export const NEXT_SYM = Symbol("next_sym");
+export class ItemList extends Array {}
+""",
+        encoding="utf-8",
+    )
+    (case_dir / "chain_builder.mjs").write_text(
+        """
+import { NEXT_SYM } from "./shared_defs.mjs";
+export function makePair(a, b) {
+  const n2 = { v: b, [NEXT_SYM]: null };
+  return { v: a, [NEXT_SYM]: n2 };
+}
+""",
+        encoding="utf-8",
+    )
+    (case_dir / "chain_walker.mjs").write_text(
+        """
+import { SCALE, Modes, NEXT_SYM, ItemList } from "./shared_defs.mjs";
+export function walkChain(head, mode) {
+  const out = new ItemList();
+  let cur = head;
+  let acc = 0;
+  while (cur) {
+    out.push(cur);
+    acc += mode === Modes.ADD ? cur.v * SCALE : -cur.v;
+    cur = cur[NEXT_SYM];
+  }
+  return acc * 10 + out.length;
+}
+""",
+        encoding="utf-8",
+    )
+    (case_dir / "cross_esm_entry.mjs").write_text(
+        """
+import { Modes } from "./shared_defs.mjs";
+import { makePair } from "./chain_builder.mjs";
+import { walkChain } from "./chain_walker.mjs";
+const n1 = makePair(5, 7);
+let sum = 0;
+for (let i = 0; i < 120; i++) sum += walkChain(n1, (i & 1) === 0 ? Modes.ADD : Modes.SUB);
+console.log("CROSS_ESM_OK", sum);
+""",
+        encoding="utf-8",
+    )
+    cross_ref = subprocess.check_output(
+        target_cmd(args, [str(args.qjs), "-m", str(case_dir / "cross_esm_entry.mjs")]),
+        cwd=case_dir,
+        text=True,
+    ).strip()
+    cross_qbc = case_dir / "cross_esm.qbc"
+    subprocess.run(
+        target_cmd(
+            args,
+            [str(args.qjsc), "--aot", "-b", "-m", "-o", str(cross_qbc), "cross_esm_entry.mjs"],
+        ),
+        cwd=case_dir,
+        env=make_isolated_env(no_node_path, case_dir, args),
+        check=True,
+        timeout=30,
+    )
+    cross_res = subprocess.run(
+        target_cmd(args, [str(args.qjs), str(cross_qbc)]),
+        cwd=case_dir,
+        env=make_exec_env(
+            {**os.environ, "TALARIA_PRINT_STATS": "1", "TALARIA_REQUIRE_HITS": "1"},
+            args.asan,
+            args.ubsan,
+        ),
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    )
+    if cross_res.stdout.strip() != cross_ref or "deopt_hits=0" not in cross_res.stderr:
+        raise AssertionError(
+            f"Cross-ESM summary test failed: got={cross_res.stdout.strip()!r} ref={cross_ref!r} err={cross_res.stderr}"
+        )
 
     print(f"QJSC_TALARIA_AOT_ESM_MULTI_MODULE_PASS aot_hits={hits}")
 
@@ -2040,6 +2095,339 @@ int main(void)
                 f"Corrupt TBC fuzz case {idx} crashed with rc={fz_res.returncode}:\n{fz_res.stderr.decode('utf-8', 'replace')}"
             )
 
+    # Verify cross-constructor loop-carried Phi SROA across ESM (default & -m) and Classic Script (-C)
+    sroa_js = case_dir / "cross_ctor_sroa.js"
+    sroa_js.write_text(
+        """
+class Vec2 {
+  constructor(x, y) { this.x = x; this.y = y; }
+  add(o) { return new Vec2(this.x + o.x, this.y + o.y); }
+  dot(o) { return this.x * o.x + this.y * o.y; }
+}
+class Vec3 {
+  constructor(x, y, z) { this.x = x; this.y = y; this.z = z; }
+  static create(x, y, z) { return new Vec3(x, y, z); }
+  add(o) { return new Vec3(this.x + o.x, this.y + o.y, this.z + o.z); }
+  scale(s) { return new Vec3(this.x * s, this.y * s, this.z * s); }
+  dot(o) { return this.x * o.x + this.y * o.y + this.z * o.z; }
+}
+class PrivVec {
+  #x; #y;
+  constructor(x, y) { this.#x = x; this.#y = y; }
+  #step(dx, dy) { return new PrivVec(this.#x + dx, this.#y + dy); }
+  advance(dx, dy) { return this.#step(dx, dy); }
+  norm2() { return this.#x * this.#x + this.#y * this.#y; }
+}
+function traceScene(n) {
+  let acc = Vec3.create(1, 2, 3);
+  let pv = new PrivVec(0.5, 1.5);
+  for (let i = 1; i <= n; i++) {
+    const dir = new Vec3(i * 0.5, i * 0.25, i * 0.125);
+    acc = acc.add(dir.scale(0.5));
+    pv = pv.advance(0.25, 0.5);
+  }
+  return acc.dot(acc) + pv.norm2();
+}
+console.log(traceScene(64).toFixed(6));
+""",
+        encoding="utf-8",
+    )
+    sroa_ref = (
+        subprocess.check_output(
+            target_cmd(args, [str(args.qjs), str(sroa_js)]),
+            env=make_isolated_env(zero_tool_path, case_dir, args, {"QJS_BASELINE_JIT": "0"}),
+            timeout=30,
+        )
+        .replace(b"\r\n", b"\n")
+        .strip()
+    )
+    for s_idx, s_flags in enumerate(
+        (["--aot", "-b"], ["--aot", "-b", "-m"], ["--aot", "-b", "-C"])
+    ):
+        sroa_qbc = case_dir / f"cross_ctor_sroa_{s_idx}.qbc"
+        subprocess.run(
+            target_cmd(args, [str(args.qjsc), *s_flags, "-o", str(sroa_qbc), str(sroa_js)]),
+            env=make_isolated_env(zero_tool_path, case_dir, args),
+            check=True,
+            timeout=30,
+        )
+        s_res = subprocess.run(
+            target_cmd(args, [str(args.qjs), str(sroa_qbc)]),
+            env=make_isolated_env(
+                zero_tool_path,
+                case_dir,
+                args,
+                {"TALARIA_PRINT_STATS": "1", "TALARIA_REQUIRE_HITS": "1"},
+            ),
+            capture_output=True,
+            check=True,
+            timeout=30,
+        )
+        s_out = s_res.stdout.replace(b"\r\n", b"\n").strip()
+        s_err = s_res.stderr.decode("utf-8", "replace")
+        if s_out != sroa_ref or "deopt_hits=0" not in s_err:
+            raise AssertionError(
+                f"Cross-ctor SROA failed for {s_flags}: out={s_out!r} ref={sroa_ref!r} err={s_err}"
+            )
+
+    # Verify the 4 general real-world TBC AOT idioms across default, ESM (-m), and Classic Script (-C)
+    idioms_js = case_dir / "general_idioms_aot.js"
+    idioms_js.write_text(
+        """
+// 1. Prototype get accessor + Symbol destructuring + stateless class extends Array
+const NEXT = Symbol("next");
+const END = Symbol("end");
+class NodeList extends Array {}
+function nextSib(n) {
+  let x = n[NEXT];
+  while (x && x.t === 2) x = x[NEXT];
+  return x && x.t !== 0 ? x : null;
+}
+class DomNode {
+  constructor(t) { this.t = t; this[NEXT] = null; this[END] = null; }
+  get firstChild() {
+    let { [NEXT]: next, [END]: end } = this;
+    while (next && next.t === 2) next = next[NEXT];
+    return next === end ? null : next;
+  }
+  get childNodes() {
+    const list = new NodeList();
+    let { firstChild: cur } = this;
+    while (cur) { list.push(cur); cur = nextSib(cur); }
+    return list;
+  }
+}
+const root = new DomNode(1), endN = new DomNode(0);
+root[END] = endN;
+let prev = root;
+for (let i = 0; i < 8; i++) {
+  const attr = new DomNode(2), el = new DomNode(1);
+  el[END] = endN; prev[NEXT] = attr; attr[NEXT] = el; prev = el;
+}
+prev[NEXT] = endN;
+let c1 = 0;
+for (let i = 0; i < 200; i++) c1 += root.childNodes.length;
+
+// 2. Class state machine with sibling `this` method inlining + external callback `this.cbs.*`
+class MiniTok {
+  constructor(cbs) { this.cbs = cbs; this.state = 0; this.buf = ""; this.idx = 0; this.start = 0; }
+  hasMore() { return this.idx < this.buf.length; }
+  onText(c) {
+    if (c === 60) {
+      if (this.idx > this.start) this.cbs.text(this.start, this.idx);
+      this.state = 1; this.start = this.idx + 1;
+    }
+  }
+  onTag(c) {
+    if (c === 62) {
+      this.cbs.tag(this.start, this.idx);
+      this.state = 0; this.start = this.idx + 1;
+    }
+  }
+  run(s) {
+    this.buf = s; this.idx = 0; this.start = 0; this.state = 0;
+    while (this.hasMore()) {
+      const c = this.buf.charCodeAt(this.idx);
+      if (this.state === 0) this.onText(c); else this.onTag(c);
+      this.idx++;
+    }
+  }
+}
+let tLen = 0, gLen = 0;
+const tok = new MiniTok({
+  text(a, b) { tLen += b - a; },
+  tag(a, b) { gLen += b - a; },
+});
+for (let i = 0; i < 200; i++) tok.run("hi<a>ok<b>");
+
+// 3. Short-loop binary search & recursive tree-walk work accounting
+const tree = new Uint16Array([97, 98, 99, 100, 10, 20, 30, 40]);
+function binSearch(arr, count, off, ch) {
+  let lo = off, hi = lo + count - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >>> 1;
+    const v = arr[mid];
+    if (v < ch) lo = mid + 1;
+    else if (v > ch) hi = mid - 1;
+    else return arr[mid + count];
+  }
+  return -1;
+}
+function findHost(node) {
+  if (node.tag === 5) return node;
+  for (let ch = node.child; ch !== null; ch = ch.sib) {
+    const f = findHost(ch);
+    if (f !== null) return f;
+  }
+  return null;
+}
+const leaf = { tag: 5, child: null, sib: null };
+const froot = { tag: 1, child: { tag: 2, child: leaf, sib: null }, sib: null };
+let c3 = 0;
+for (let i = 0; i < 200; i++) {
+  c3 += binSearch(tree, 4, 0, 97 + (i & 3));
+  if (findHost(froot) !== null) c3 += 1;
+}
+
+// 4. Map.get/has + Set.has + Number.toString(radix) + undefined-initialized STR_TYPE Phi
+const cmap = new Map([[38, "&amp;"], [60, "&lt;"], [62, "&gt;"]]);
+const cset = new Set([38, 60, 62, 169]);
+function esc(input) {
+  let out;
+  let last = 0;
+  for (let i = 0; i < input.length; i++) {
+    const ch = input.charCodeAt(i);
+    if (!cset.has(ch)) continue;
+    if (out === undefined) out = input.substring(0, i);
+    else if (last !== i) out += input.substring(last, i);
+    out += cmap.has(ch) ? cmap.get(ch) : ("&#x" + ch.toString(16) + ";");
+    last = i + 1;
+  }
+  return out === undefined ? input : out + input.substring(last);
+}
+let c4 = 0;
+for (let i = 0; i < 200; i++) c4 += esc("a&b<c>©d").length;
+
+// 5. Polymorphic BOXED_ELEM Phis + Map.set / Set.add + transactional rollback parity
+function dedupAndClassify(items) {
+  const seen = new Set();
+  const counts = new Map();
+  const out = [];
+  for (let i = 0; i < items.length; i++) {
+    const k = items[i];
+    const token = (k & 1) === 0 ? ("ev_" + k.toString(16)) : (k * 10);
+    if (!seen.has(token)) {
+      seen.add(token);
+      out.push(token);
+      counts.set(token, 1);
+    } else {
+      counts.set(token, counts.get(token) + 1);
+    }
+  }
+  return out.length * 100 + counts.get("ev_2") * 10 + counts.get(30);
+}
+let c5 = 0;
+const sampleNums = [2, 3, 2, 4, 3, 2, 5, 6];
+for (let i = 0; i < 100; i++) c5 += dedupAndClassify(sampleNums);
+console.log(c1, tLen, gLen, c3, c4, c5);
+""",
+        encoding="utf-8",
+    )
+    idioms_ref = (
+        subprocess.check_output(
+            target_cmd(args, [str(args.qjs), str(idioms_js)]),
+            env=make_isolated_env(zero_tool_path, case_dir, args, {"QJS_BASELINE_JIT": "0"}),
+            timeout=30,
+        )
+        .replace(b"\r\n", b"\n")
+        .strip()
+    )
+    for i_idx, i_flags in enumerate(
+        (["--aot", "-b"], ["--aot", "-b", "-m"], ["--aot", "-b", "-C"])
+    ):
+        idioms_qbc = case_dir / f"general_idioms_aot_{i_idx}.qbc"
+        subprocess.run(
+            target_cmd(args, [str(args.qjsc), *i_flags, "-o", str(idioms_qbc), str(idioms_js)]),
+            env=make_isolated_env(zero_tool_path, case_dir, args),
+            check=True,
+            timeout=30,
+        )
+        i_res = subprocess.run(
+            target_cmd(args, [str(args.qjs), str(idioms_qbc)]),
+            env=make_isolated_env(
+                zero_tool_path,
+                case_dir,
+                args,
+                {"TALARIA_PRINT_STATS": "1", "TALARIA_REQUIRE_HITS": "1"},
+            ),
+            capture_output=True,
+            check=True,
+            timeout=30,
+        )
+        i_out = i_res.stdout.replace(b"\r\n", b"\n").strip()
+        i_err = i_res.stderr.decode("utf-8", "replace")
+        if i_out != idioms_ref or "deopt_hits=0" not in i_err:
+            raise AssertionError(
+                f"General idioms AOT failed for {i_flags}: out={i_out!r} ref={idioms_ref!r} err={i_err}"
+            )
+
+    # Verify transactional deopt rollback on Map.set / Set.add + passive C2C closure capture mutations
+    tx_js = case_dir / "tx_rollback_aot.js"
+    tx_js.write_text(
+        """
+function runTxSuite() {
+  let cbAcc = 10;
+  const hooks = {
+    step(a, b) { cbAcc += b - a; }
+  };
+  class Runner {
+    constructor(h) { this.h = h; this.pos = 0; }
+    exec(arr, mp, st) {
+      this.pos = 0;
+      for (let i = 0; i < arr.length; i++) {
+        const v = arr[i];
+        this.pos += 1;
+        this.h.step(0, i + 1);
+        st.add(i);
+        mp.set(i, (mp.get(i) || 0) + v);
+      }
+      return this.pos;
+    }
+  }
+  const r = new Runner(hooks);
+  const mp = new Map([[0, 100]]);
+  const st = new Set([99]);
+  // Warm calls (100% AOT + Tier-B JIT)
+  for (let w = 0; w < 6; w++) r.exec([1, 2, 3, 4], mp, st);
+  const snapBefore = JSON.stringify([cbAcc, mp.get(0), mp.get(1), mp.get(2), mp.size, st.size]);
+  // Trigger mid-loop deopt at i=2 via string element "boom": must rollback i=0,1 mutations and re-execute cleanly in VM!
+  r.exec([5, 6, "boom", 8], mp, st);
+  const snapAfter = JSON.stringify([cbAcc, mp.get(0), mp.get(1), mp.get(2), mp.get(3), mp.size, st.size, r.pos]);
+  return snapBefore + " | " + snapAfter;
+}
+console.log(runTxSuite());
+""",
+        encoding="utf-8",
+    )
+    tx_ref = (
+        subprocess.check_output(
+            target_cmd(args, [str(args.qjs), str(tx_js)]),
+            env=make_isolated_env(zero_tool_path, case_dir, args, {"QJS_BASELINE_JIT": "0"}),
+            timeout=30,
+        )
+        .replace(b"\r\n", b"\n")
+        .strip()
+    )
+    tx_qbc = case_dir / "tx_rollback_aot.qbc"
+    subprocess.run(
+        target_cmd(args, [str(args.qjsc), "--aot", "-b", "-o", str(tx_qbc), str(tx_js)]),
+        env=make_isolated_env(zero_tool_path, case_dir, args),
+        check=True,
+        timeout=30,
+    )
+    for tx_jit in ("0", "1"):
+        tx_res = subprocess.run(
+            target_cmd(args, [str(args.qjs), str(tx_qbc)]),
+            env=make_isolated_env(
+                zero_tool_path,
+                case_dir,
+                args,
+                {
+                    "QJS_BASELINE_JIT": tx_jit,
+                    "TALARIA_PRINT_STATS": "1",
+                    "TALARIA_REQUIRE_HITS": "1",
+                },
+            ),
+            capture_output=True,
+            check=True,
+            timeout=30,
+        )
+        tx_out = tx_res.stdout.replace(b"\r\n", b"\n").strip()
+        if tx_out != tx_ref:
+            raise AssertionError(
+                f"Transactional Map/Set/Callback rollback mismatch (JIT={tx_jit}): got={tx_out!r} ref={tx_ref!r}"
+            )
+
     print(
         f"QJSC_TALARIA_AOT_QBC_TBC_COMPREHENSIVE_PASS "
         f"isa_hits={total_mode_hits} mt_reloc_hits={em_hits} fuzz_checked={len(corrupt_payloads)} live=0 bytes=0"
@@ -2084,6 +2472,8 @@ def main() -> None:
     args = ap.parse_args()
     _sep = "|" if "|" in args.emulator else ";"
     args.emulator_argv = [x for x in args.emulator.split(_sep) if x] if args.emulator else []
+    if args.emulator_argv:
+        args.emulator_argv[0] = shutil.which(args.emulator_argv[0]) or args.emulator_argv[0]
     args.extra_cflags_list = shlex.split(args.extra_cflags) if args.extra_cflags else []
     args.extra_ldflags_list = shlex.split(args.extra_ldflags) if args.extra_ldflags else []
 

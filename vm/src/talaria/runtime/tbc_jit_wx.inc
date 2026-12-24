@@ -14,6 +14,49 @@
 #include <TargetConditionals.h>
 #endif
 
+#if defined(__wasm32__) && !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__) &&      \
+    !defined(__SANITIZE_MEMORY__)
+
+#define TBC_HAS_NATIVE_JIT 1
+#define TBC_WASM32_DYNAMIC_JIT 1
+
+JS_EXTERN int JS_TalariaWasmJitAvailable(void);
+JS_EXTERN int32_t JS_TalariaWasmJitCompile(const uint8_t *wasm_ptr, uint32_t wasm_len,
+                                           uint32_t slot_or_uid);
+
+static inline bool tbc_native_jit_ready(void)
+{
+    return JS_TalariaWasmJitAvailable() != 0;
+}
+
+static TLR_NOINLINE int TBC_JIT_CALLCONV tbc_jit_poll_interrupt(TbcExecFrame *ef)
+{
+    int irc = JS_TalariaPollInterrupt(ef->ctx);
+    if (ef->fsp->saved_rt) {
+        __tlr_ts->cur_rt = ef->fsp->saved_rt;
+        ef->fsp->saved_rt->ctx = ef->fsp->saved_ctx;
+        __tlr_ts->cur_len_atom = ef->fsp->saved_len_atom;
+    }
+    return irc;
+}
+
+static inline void tbc_free_worker_jit(TbcWorker *w)
+{
+    if (w->jit_map_len != 0u) {
+        (void)JS_TalariaWasmJitCompile(NULL, 0u, (uint32_t)w->jit_map_len);
+        w->jit_map_len = 0u;
+    }
+    w->jit_mem = NULL;
+    w->jit_fn = NULL;
+}
+
+static inline void tbc_free_image_jit_slabs(TbcImage *img)
+{
+    (void)img;
+}
+
+#else /* !__wasm32__ dynamic Wasm JIT */
+
 #if (defined(__x86_64__) || defined(_M_X64) || defined(__aarch64__) || defined(_M_ARM64)) &&       \
     !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__) &&                             \
     !defined(__SANITIZE_MEMORY__)
@@ -33,6 +76,10 @@
 #ifndef TBC_DISABLE_NATIVE_JIT
 
 #define TBC_HAS_NATIVE_JIT 1
+static inline bool tbc_native_jit_ready(void)
+{
+    return true;
+}
 
 #if defined(_WIN32)
 /* windows.h already included by tbc_runtime.c */
@@ -67,7 +114,11 @@
 static inline size_t tbc_os_page_size(void)
 {
     static size_t s_page_sz = 0;
+#ifdef _WIN32
     size_t psz = s_page_sz;
+#else
+    size_t psz = __atomic_load_n(&s_page_sz, __ATOMIC_RELAXED);
+#endif
     if (TLR_UNLIKELY(psz == 0u)) {
 #if defined(_WIN32)
         SYSTEM_INFO si;
@@ -90,7 +141,11 @@ static inline size_t tbc_os_page_size(void)
         }
 #endif
 #endif
+#ifdef _WIN32
         s_page_sz = psz;
+#else
+        __atomic_store_n(&s_page_sz, psz, __ATOMIC_RELAXED);
+#endif
     }
     return psz;
 }
@@ -310,6 +365,10 @@ static inline void tbc_free_image_jit_slabs(TbcImage *img)
 #else /* TBC_DISABLE_NATIVE_JIT */
 
 #define TBC_HAS_NATIVE_JIT 0
+static inline bool tbc_native_jit_ready(void)
+{
+    return false;
+}
 
 static inline bool tbc_compile_worker_native(TbcImage *img, TbcWorker *w)
 {
@@ -329,3 +388,5 @@ static inline void tbc_free_image_jit_slabs(TbcImage *img)
 }
 
 #endif /* !TBC_DISABLE_NATIVE_JIT */
+
+#endif /* !TBC_WASM32_DYNAMIC_JIT */

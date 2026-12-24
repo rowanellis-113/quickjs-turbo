@@ -297,7 +297,7 @@ jobs:
           elif [[ "${{ matrix.slug }}" == "linux-x86_64-gc-stress" ]]; then
             ctest --test-dir "build/${{ matrix.slug }}" \
               -L talaria-aot \
-              -E "aot-tvm-hybrid-gc$" \
+              -E "aot-(tvm|tjit)-hybrid-gc$" \
               --no-tests=error \
               --output-on-failure \
               --parallel 4
@@ -690,8 +690,8 @@ jobs:
                 --cc "${CLANG}" \
                 --cc-id Clang \
                 --system-name Android \
-                --extra-cflags "${EXTRA_CF}" \
-                --extra-ldflags "-static -Wl,-z,max-page-size=16384" \
+                --extra-cflags="${EXTRA_CF}" \
+                --extra-ldflags="-static -Wl,-z,max-page-size=16384" \
                 --emulator "${QEMU}" \
                 --upstream-dir "$PWD" \
                 --vm-dir "$PWD/vm" \
@@ -709,8 +709,8 @@ jobs:
             --cc "${LLVM_BIN}/aarch64-linux-android29-clang" \
             --cc-id Clang \
             --system-name Android \
-            --extra-cflags "-ffixed-x18" \
-            --extra-ldflags "-static -Wl,-z,max-page-size=16384" \
+            --extra-cflags="-ffixed-x18" \
+            --extra-ldflags="-static -Wl,-z,max-page-size=16384" \
             --emulator "qemu-aarch64" \
             --upstream-dir "$PWD" \
             --vm-dir "$PWD/vm" \

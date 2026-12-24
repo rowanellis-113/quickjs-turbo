@@ -200,8 +200,6 @@ static __maybe_unused int tjit_scan_ctor_boilerplate(JSFunctionBytecode *cb, uin
         memset(out_ext, 0, sizeof(*out_ext));
     if (out_end_pos)
         *out_end_pos = 0;
-    if (cb && unlikely(!cb->byte_code_buf && cb->lazy_state && cb->realm))
-        (void)qjs_lazy_materialize_func(cb->realm, cb);
     if (!cb || cb->is_derived_class_constructor || cb->func_kind != JS_FUNC_NORMAL ||
         !cb->byte_code_buf || cb->byte_code_len <= 0 || cb->byte_code_len > 512)
         return -1;
@@ -416,12 +414,10 @@ static inline uint16_t tjit_estimate_ctor_prop_cap(JSObject *ctor_fn, JSObject *
     for (int hop = 0; hop < 5 && cur; hop++) {
         if (cur->class_id == JS_CLASS_BYTECODE_FUNCTION) {
             JSFunctionBytecode *cb = cur->u.func.function_bytecode;
-            if (cb && unlikely(!cb->byte_code_buf && cb->lazy_state && cb->realm))
-                (void)qjs_lazy_materialize_func(cb->realm, cb);
             const uint8_t *bc = cb ? cb->byte_code_buf : NULL;
-            uint32_t len = (uint32_t)cb->byte_code_len;
+            uint32_t len = cb ? (uint32_t)cb->byte_code_len : 0u;
             int has_br = 0;
-            for (uint32_t pos = 0; pos < len;) {
+            for (uint32_t pos = 0; bc && pos < len;) {
                 int op = bc[pos];
                 int sz = tc_opcode_size(op);
                 if (sz <= 0 || pos + (uint32_t)sz > len)
@@ -440,8 +436,6 @@ static inline uint16_t tjit_estimate_ctor_prop_cap(JSObject *ctor_fn, JSObject *
                 JSObject *fi = JS_VALUE_GET_OBJ(*cur->u.func.var_refs[0]->pvalue);
                 if (fi->class_id == JS_CLASS_BYTECODE_FUNCTION && fi->u.func.function_bytecode) {
                     JSFunctionBytecode *fcb = fi->u.func.function_bytecode;
-                    if (unlikely(!fcb->byte_code_buf && fcb->lazy_state && fcb->realm))
-                        (void)qjs_lazy_materialize_func(fcb->realm, fcb);
                     const uint8_t *fbc = fcb->byte_code_buf;
                     uint32_t flen = (uint32_t)fcb->byte_code_len;
                     for (uint32_t fp = 0; fbc && fp < flen;) {

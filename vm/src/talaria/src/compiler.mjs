@@ -182,12 +182,13 @@ const BUILTIN_GLOBALS = new Set([
   ...TA_ENUM_BY_NAME.keys(),
 ]);
 function isVoid0Node(n) { return Boolean(n && n.type === "UnaryExpression" && n.operator === "void"); }
-function isSimpleDestructId(id) {
+function isSimpleDestructId(id, allowTbcComputed = false) {
   if (id.type === "ObjectPattern") {
     return id.properties.length > 0 && id.properties.every((p) =>
-      p.type === "Property" && !p.computed && p.kind === "init" && p.value.type === "Identifier" &&
-      (p.key.type === "Identifier" || typeof p.key.value === "string") &&
-      /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(p.key.type === "Identifier" ? p.key.name : p.key.value));
+      p.type === "Property" && p.kind === "init" && p.value.type === "Identifier" &&
+      ((allowTbcComputed && p.computed) ||
+       (!p.computed && (p.key.type === "Identifier" || typeof p.key.value === "string") &&
+        /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(p.key.type === "Identifier" ? p.key.name : p.key.value))));
   }
   if (id.type === "ArrayPattern") {
     return id.elements.length > 0 && id.elements.length <= 16 && id.elements.every((e) => !e || e.type === "Identifier");
@@ -515,7 +516,7 @@ class UniversalSSABuilder {
             this.localDecls.add(d.id.name);
             if (n.kind === "const") this.localConsts.add(d.id.name);
             if (n.kind === "var" && !this.insideInlineCb) this.hoistedVars.add(d.id.name);
-          } else if (d.init && isSimpleDestructId(d.id)) {
+          } else if (d.init && isSimpleDestructId(d.id, this.isTbcTarget)) {
             const bIds = d.id.type === "ObjectPattern" ? d.id.properties.map((p) => p.value) : d.id.elements.filter(Boolean);
             for (const bi of bIds) {
               bi._isPatternBind = true;
@@ -631,11 +632,22 @@ class UniversalSSABuilder {
         if (!skipId) {
           if (n.name === "arguments" || n.name === "eval") { this.abortedReason = "uses arguments/eval"; return; }
           if (!this.localDecls.has(n.name) && this.outerConsts?._unsupported?.has(n.name)) { this.abortedReason = `uses unsupported outer const ${n.name}`; return; }
+          if (!this.localDecls.has(n.name) && parent?.type === "MemberExpression" && !parent.computed && parent.object === n &&
+              parent.property.type === "Identifier" && this.outerConsts?._enumProps?.get(n.name)?.has(parent.property.name)) {
+            return;
+          }
           if (!this.localDecls.has(n.name) && parent?.type === "NewExpression" && parent.callee === n) {
             if (this.taAliases.has(n.name) && parent.arguments.length === 1) {
               // TypedArray constructor
             } else if (n.name === "Array" && (parent.arguments.length === 0 || (this.isTbcTarget && parent.arguments.length === 1))) {
               // new Array() or new Array(len)
+            } else if (this.isTbcTarget && this.bundleOopInfo?.arraySubclasses.has(n.name) && parent.arguments.length === 0) {
+              if (this.isAnyScriptGlobal(n.name)) {
+                this.usedScriptGlobals.add(n.name);
+              } else {
+                this.capturedSet.add(n.name);
+                if (this.capturedSet.size > 24) { this.abortedReason = "too many free captures"; return; }
+              }
             } else if (this.bundleOopInfo?.ctors.has(n.name)) {
               const ctInfo = this.bundleOopInfo.ctors.get(n.name);
               if (parent.arguments.length > ctInfo.params.length) {
@@ -745,9 +757,13 @@ class UniversalSSABuilder {
                 }
               }
               const mcands = this.bundleOopInfo.methodsByName.get(mProp.name);
-              if (mcands && mcands.length === 1 && (mcands[0].inlineExpr || mcands[0].inlineBlock) && !visitedInl.has(mcands[0])) {
-                visitedInl.add(mcands[0]);
-                inlQueue.push({ item: mcands[0], clsList: [mcands[0].className] });
+              if (mcands) {
+                for (const mc of mcands) {
+                  if ((mc.inlineExpr || mc.inlineBlock) && !this.bundleOopInfo.subclassedClasses.has(mc.className) && !visitedInl.has(mc)) {
+                    visitedInl.add(mc);
+                    inlQueue.push({ item: mc, clsList: [mc.className] });
+                  }
+                }
               }
             }
           }
@@ -756,8 +772,15 @@ class UniversalSSABuilder {
       enqueueAstForInl(rootBody, this.enclosingClasses);
       while (inlQueue.length > 0) {
         const { item, clsList } = inlQueue.pop();
+        let refsVisible = true;
         for (const fRef of (item.freeRefs || [])) {
-          if (this.localDecls.has(fRef) || BUILTIN_GLOBALS.has(fRef) || this.outerConsts.has(fRef)) continue;
+          if (BUILTIN_GLOBALS.has(fRef) || this.outerConsts.has(fRef) || this.outerConsts?._enumProps?.has(fRef)) continue;
+          if (this.localDecls.has(fRef)) { refsVisible = false; break; }
+          if (!this.isAnyScriptGlobal(fRef) && !this.fnNode._visibleLexBindings?.has(fRef)) { refsVisible = false; break; }
+        }
+        if (!refsVisible) continue;
+        for (const fRef of (item.freeRefs || [])) {
+          if (this.localDecls.has(fRef) || BUILTIN_GLOBALS.has(fRef) || this.outerConsts.has(fRef) || this.outerConsts?._enumProps?.has(fRef)) continue;
           if (this.isAnyScriptGlobal(fRef)) this.usedScriptGlobals.add(fRef);
           else this.capturedSet.add(fRef);
         }
@@ -1181,9 +1204,12 @@ class UniversalSSABuilder {
         const key = this.declareVar(capName, true);
         this._entryCapScopeMap.set(capName, key);
         const isCmpC = this.cmpCalleeVars.has(capName);
+        const isMutC = this.mutatedCaptureSet.has(capName);
+        const isCtorC = Boolean(!isCmpC && !isMutC && this.bundleOopInfo?.allClassNames.has(capName));
         const pid = this.fn.emit(entry, "Param", [], {
-          index: pSlot++, isCapture: true, capName, isCmpFnParam: isCmpC,
-          ...(isCmpC ? { initType: CMP_FN_TYPE, initOwn: OwnKind.UNBOXED } : {}),
+          index: pSlot++, isCapture: true, isMutCapture: isMutC, isCtorCap: isCtorC, capName, isCmpFnParam: isCmpC,
+          ...(isCmpC ? { initType: CMP_FN_TYPE, initOwn: OwnKind.UNBOXED }
+            : isCtorC ? { initType: TypeKind.PLAIN_OBJ, initOwn: OwnKind.BORROWED } : {}),
         }).id;
         this.writeVariable(key, entry, pid);
       }
@@ -1255,6 +1281,17 @@ class UniversalSSABuilder {
     const lbs = this.pendingLabels;
     this.pendingLabels = null;
     return lbs;
+  }
+  createLoopBlocks(preB, pfx) {
+    const hdrB = this.fn.createBlock(`${pfx}_hdr`);
+    const bodyB = this.fn.createBlock(`${pfx}_body`);
+    const stepB = this.fn.createBlock(`${pfx}_step`);
+    const exitB = this.fn.createBlock(`${pfx}_exit`);
+    const d = preB.loopDepth + 1;
+    hdrB.loopDepth = d; hdrB.isLoopHeader = true;
+    bodyB.loopDepth = d; stepB.loopDepth = d;
+    exitB.loopDepth = preB.loopDepth;
+    return { hdrB, bodyB, stepB, exitB };
   }
   currentBreakTarget(labelName = null) {
     for (let i = this.ctrlStack.length - 1; i >= 0; i--) {
@@ -1333,11 +1370,17 @@ class UniversalSSABuilder {
           if (d.id.type === "ObjectPattern") {
             const rhs = this.lowerExpr(d.init);
             for (const prop of d.id.properties) {
-              const pName = prop.key.type === "Identifier" ? prop.key.name : String(prop.key.value);
-              const pv = pName === "length"
-                ? this.fn.emit(this.curBlock, "GetLen", [rhs], { initType: TypeKind.INT32, initOwn: OwnKind.UNBOXED }).id
-                : this.fn.emit(this.curBlock, "GetProp", [rhs], { prop: pName }).id;
-              this.writeVariable(declKey(prop.value.name), this.curBlock, pv);
+              if (prop.computed) {
+                const keyVid = this.lowerExpr(prop.key);
+                const pv = this.fn.emit(this.curBlock, "GetDynProp", [rhs, keyVid], {}).id;
+                this.writeVariable(declKey(prop.value.name), this.curBlock, pv);
+              } else {
+                const pName = prop.key.type === "Identifier" ? prop.key.name : String(prop.key.value);
+                const pv = pName === "length"
+                  ? this.fn.emit(this.curBlock, "GetLen", [rhs], { initType: TypeKind.INT32, initOwn: OwnKind.UNBOXED }).id
+                  : this.emitGetPropWithHints(rhs, pName);
+                this.writeVariable(declKey(prop.value.name), this.curBlock, pv);
+              }
             }
           } else if (d.id.type === "ArrayPattern") {
             const rhs = this.lowerExpr(d.init);
@@ -1377,6 +1420,7 @@ class UniversalSSABuilder {
           this.curBlock = doneB.preds.length > 0 ? doneB : null;
           return;
         }
+        stmt.expression._stmtVoid = true;
         this.lowerExpr(stmt.expression);
         return;
       case "ReturnStatement": {
@@ -1611,16 +1655,7 @@ class UniversalSSABuilder {
           else this.lowerExpr(stmt.init);
         }
         const preB = this.curBlock;
-        const hdrB = this.fn.createBlock("for_hdr");
-        const bodyB = this.fn.createBlock("for_body");
-        const stepB = this.fn.createBlock("for_step");
-        const exitB = this.fn.createBlock("for_exit");
-        const d = preB.loopDepth + 1;
-        hdrB.loopDepth = d;
-        hdrB.isLoopHeader = true;
-        bodyB.loopDepth = d;
-        stepB.loopDepth = d;
-        exitB.loopDepth = preB.loopDepth;
+        const { hdrB, bodyB, stepB, exitB } = this.createLoopBlocks(preB, "for");
 
         this.fn.addEdge(preB, hdrB);
         this.fn.emit(preB, "Jump", [], { target: hdrB.id });
@@ -1721,16 +1756,7 @@ class UniversalSSABuilder {
         }
 
         const preB = this.curBlock;
-        const hdrB = this.fn.createBlock("forof_hdr");
-        const bodyB = this.fn.createBlock("forof_body");
-        const stepB = this.fn.createBlock("forof_step");
-        const exitB = this.fn.createBlock("forof_exit");
-        const d = preB.loopDepth + 1;
-        hdrB.loopDepth = d;
-        hdrB.isLoopHeader = true;
-        bodyB.loopDepth = d;
-        stepB.loopDepth = d;
-        exitB.loopDepth = preB.loopDepth;
+        const { hdrB, bodyB, stepB, exitB } = this.createLoopBlocks(preB, "forof");
 
         this.fn.addEdge(preB, hdrB);
         this.fn.emit(preB, "Jump", [], { target: hdrB.id });
@@ -2039,7 +2065,7 @@ class UniversalSSABuilder {
           return u;
         }
         if (this.usedScriptGlobals.has(ex.name) || this.isAnyScriptGlobal(ex.name)) {
-          return this.emitGetPropWithHints(this.getScriptGlobalBaseVid(ex.name), ex.name, { mustExist: true });
+          return this.getCachedScriptGlobalVid(ex.name);
         }
         if (this.bundleCmpInfo.byName.has(ex.name)) {
           this.bundleCmpInfo.used = true;
@@ -2185,15 +2211,17 @@ class UniversalSSABuilder {
           }
           if (ex.left.computed) {
             const idx = this.lowerExpr(ex.left.property);
+            const isSymKey = Boolean(this.isTbcTarget && ex.left.property.type === "Identifier" &&
+              !this.localDecls.has(ex.left.property.name) && this.outerConsts?._symbols?.has(ex.left.property.name));
             const cur =
               ex.operator !== "="
-                ? this.fn.emit(this.curBlock, "GetElem", [obj, idx]).id
+                ? this.fn.emit(this.curBlock, isSymKey ? "GetDynProp" : "GetElem", [obj, idx]).id
                 : null;
             let rhs = this.lowerExpr(ex.right);
             if (ex.operator !== "=") {
               rhs = this.lowerBinaryOp(ex.operator.slice(0, -1), cur, rhs);
             }
-            this.fn.emit(this.curBlock, "SetElem", [obj, idx, rhs]);
+            this.fn.emit(this.curBlock, isSymKey ? "SetDynProp" : "SetElem", [obj, idx, rhs]);
             return rhs;
           }
         }
@@ -2263,10 +2291,17 @@ class UniversalSSABuilder {
             lVal = this.lowerExpr(ex.left);
           }
           const lBlock = this.curBlock;
-          const nullId = this.fn.emit(lBlock, "ConstNull", [], { initType: NULL_TYPE, initOwn: OwnKind.BORROWED }).id;
-          const notNull = this.fn.emit(lBlock, "CmpOp", [lVal, nullId], {
-            op: this.isTbcTarget ? "!=" : "!==", initType: TypeKind.BOOL, initOwn: OwnKind.UNBOXED,
-          }).id;
+          let notNull;
+          const npInfo = (ex.left.type === "Identifier" && this.nullishParamInfo.has(ex.left.name))
+            ? this.nullishParamInfo.get(ex.left.name) : null;
+          if (npInfo && this.resolveVar(ex.left.name) === npInfo.key && lVal === npInfo.pid) {
+            notNull = npInfo.npId;
+          } else {
+            const nullId = this.fn.emit(lBlock, "ConstNull", [], { initType: NULL_TYPE, initOwn: OwnKind.BORROWED }).id;
+            notNull = this.fn.emit(lBlock, "CmpOp", [lVal, nullId], {
+              op: this.isTbcTarget ? "!=" : "!==", initType: TypeKind.BOOL, initOwn: OwnKind.UNBOXED,
+            }).id;
+          }
           this.fn.addEdge(lBlock, joinB);
           this.fn.addEdge(lBlock, rhsB);
           this.fn.emit(lBlock, "Branch", [notNull], { ifTrue: joinB.id, ifFalse: rhsB.id });
@@ -2398,11 +2433,12 @@ class UniversalSSABuilder {
         return acc;
       }
       case "NewExpression": {
-        if (ex.callee.type !== "Identifier" || this.resolveVar(ex.callee.name)) {
+        if (ex.callee.type !== "Identifier") {
           throw new Error("unsupported NewExpression");
         }
         const cName = ex.callee.name;
-        if (this.taAliases.has(cName) && ex.arguments.length === 1) {
+        const hasVar = Boolean(this.resolveVar(cName));
+        if (!hasVar && this.taAliases.has(cName) && ex.arguments.length === 1) {
           const taKind = this.taAliases.get(cName);
           const argId = this.lowerExpr(ex.arguments[0]);
           this.hasThrowDeopt = true;
@@ -2412,7 +2448,7 @@ class UniversalSSABuilder {
             initOwn: OwnKind.OWNED,
           }).id;
         }
-        if (cName === "Array" && (ex.arguments.length === 0 || (this.isTbcTarget && ex.arguments.length === 1))) {
+        if (!hasVar && cName === "Array" && (ex.arguments.length === 0 || (this.isTbcTarget && ex.arguments.length === 1))) {
           this.hasThrowDeopt = true;
           if (ex.arguments.length === 0) {
             return this.fn.emit(this.curBlock, "ArrAlloc", [], {
@@ -2427,8 +2463,19 @@ class UniversalSSABuilder {
             initOwn: OwnKind.OWNED,
           }).id;
         }
+        if (this.isTbcTarget && this.bundleOopInfo?.arraySubclasses.has(cName) && this.canRefCtorInCaller(cName) && ex.arguments.length === 0) {
+          const ctorVid = this.getCtorRefVid(cName);
+          if (ctorVid !== null) {
+            this.hasThrowDeopt = true;
+            return this.fn.emit(this.curBlock, "ArrAlloc", [ctorVid], {
+              isSubArray: true,
+              initType: SEQ_TYPE,
+              initOwn: OwnKind.OWNED,
+            }).id;
+          }
+        }
         const ctInfo = this.bundleOopInfo?.ctors.get(cName);
-        if (ctInfo && ex.arguments.length <= ctInfo.params.length) {
+        if (ctInfo && this.canRefCtorInCaller(cName) && ex.arguments.length <= ctInfo.params.length) {
           return this.lowerInlineConstructor(cName, ctInfo, ex.arguments);
         }
         throw new Error("unsupported NewExpression");
@@ -2477,6 +2524,12 @@ class UniversalSSABuilder {
           if (ex.object.name === "Number" && !this.resolveVar("Number") && NUMBER_CONSTS.has(ex.property.name)) {
             return this.emitConstNum(this.curBlock, NUMBER_CONSTS.get(ex.property.name));
           }
+          if (!this.resolveVar(ex.object.name) && this.outerConsts?._enumProps?.get(ex.object.name)?.has(ex.property.name)) {
+            const ev = this.outerConsts._enumProps.get(ex.object.name).get(ex.property.name);
+            if (typeof ev === "string") return this.emitConstStr(this.curBlock, ev);
+            if (typeof ev === "boolean") return this.fn.emit(this.curBlock, "ConstBool", [], { value: ev, initType: TypeKind.BOOL, initOwn: OwnKind.UNBOXED }).id;
+            return this.emitConstNum(this.curBlock, ev);
+          }
         }
         if (!ex.computed && ex.property.type === "Identifier" && ex.object.type === "CallExpression") {
           ex.object._parentHintProp = ex.property.name;
@@ -2506,7 +2559,9 @@ class UniversalSSABuilder {
         }
         if (ex.computed) {
           const idx = this.lowerExpr(ex.property);
-          return this.fn.emit(this.curBlock, "GetElem", [obj, idx]).id;
+          const isSymKey = Boolean(this.isTbcTarget && ex.property.type === "Identifier" &&
+            !this.localDecls.has(ex.property.name) && this.outerConsts?._symbols?.has(ex.property.name));
+          return this.fn.emit(this.curBlock, isSymKey ? "GetDynProp" : "GetElem", [obj, idx]).id;
         }
         throw new Error("unsupported member");
       }
@@ -2688,7 +2743,7 @@ class UniversalSSABuilder {
           } else if (ex.callee.property.type === "Identifier" &&
                      !(ex.callee.object.type === "Identifier" && BUILTIN_GLOBALS.has(ex.callee.object.name) && !this.resolveVar(ex.callee.object.name))) {
             const mName = ex.callee.property.name;
-            if (ex.callee.object.type === "Identifier" && !this.resolveVar(ex.callee.object.name)) {
+            if (ex.callee.object.type === "Identifier" && this.canRefCtorInCaller(ex.callee.object.name)) {
               const sKey = `${ex.callee.object.name}.${mName}`;
               const sCand = this.bundleOopInfo.staticMethods.get(sKey);
               if (sCand && !this.bundleOopInfo.mutatedStaticProps.has(sKey) &&
@@ -2702,11 +2757,84 @@ class UniversalSSABuilder {
             if (mRes !== null) return mRes;
           }
         }
+        // 8b. P1-2 & Wave 4 (TBC): Builtin Number.prototype.toString(radix), Map.prototype.get/has/set & Set.prototype.has/add
+        if (this.isTbcTarget && ex.callee.type === "MemberExpression" && !ex.callee.computed &&
+            ex.callee.property.type === "Identifier" && ex.callee.object.type !== "Super" &&
+            !(ex.callee.object.type === "Identifier" && (BUILTIN_GLOBALS.has(ex.callee.object.name) || ex.callee.object.name === "Reflect") && !this.resolveVar(ex.callee.object.name)) &&
+            !ex.arguments.some((a) => a.type === "SpreadElement")) {
+          const m = ex.callee.property.name;
+          if (ex.arguments.length === 1) {
+            if (m === "toString" && !ex._stmtVoid && !this.bundleOopInfo?.methodsByName.has("toString")) {
+              const nObj = this.lowerExpr(ex.callee.object);
+              const rArg = this.lowerExpr(ex.arguments[0]);
+              this.hasThrowDeopt = true;
+              return this.fn.emit(this.curBlock, "StrRadix", [nObj, rArg], { initType: STR_TYPE, initOwn: OwnKind.BORROWED }).id;
+            }
+            if (m === "get" && !ex._stmtVoid && !this.bundleOopInfo?.methodsByName.has("get")) {
+              const cObj = this.lowerExpr(ex.callee.object);
+              const kArg = this.lowerExpr(ex.arguments[0]);
+              this.hasThrowDeopt = true;
+              return this.fn.emit(this.curBlock, "CollectionGet", [cObj, kArg], {}).id;
+            }
+            if (m === "has" && !ex._stmtVoid && !this.bundleOopInfo?.methodsByName.has("has")) {
+              const cObj = this.lowerExpr(ex.callee.object);
+              const kArg = this.lowerExpr(ex.arguments[0]);
+              this.hasThrowDeopt = true;
+              return this.fn.emit(this.curBlock, "CollectionHas", [cObj, kArg], { mode: 2, initType: TypeKind.BOOL, initOwn: OwnKind.UNBOXED }).id;
+            }
+            if (m === "add" && !this.bundleOopInfo?.methodsByName.has("add")) {
+              const cObj = this.lowerExpr(ex.callee.object);
+              const kArg = this.lowerExpr(ex.arguments[0]);
+              this.hasThrowDeopt = true;
+              return this.fn.emit(this.curBlock, "CollectionAdd", [cObj, kArg], {
+                isVoid: Boolean(ex._stmtVoid),
+                initType: ex._stmtVoid ? VOID_UNDEF : TypeKind.PLAIN_OBJ,
+                initOwn: ex._stmtVoid ? OwnKind.UNBOXED : OwnKind.BORROWED,
+              }).id;
+            }
+          } else if (ex.arguments.length === 2 && m === "set" && !this.bundleOopInfo?.methodsByName.has("set")) {
+            const cObj = this.lowerExpr(ex.callee.object);
+            const kArg = this.lowerExpr(ex.arguments[0]);
+            const vArg = this.lowerExpr(ex.arguments[1]);
+            this.hasThrowDeopt = true;
+            return this.fn.emit(this.curBlock, "CollectionSet", [cObj, kArg, vArg], {
+              isVoid: Boolean(ex._stmtVoid),
+              initType: ex._stmtVoid ? VOID_UNDEF : TypeKind.PLAIN_OBJ,
+              initOwn: ex._stmtVoid ? OwnKind.UNBOXED : OwnKind.BORROWED,
+            }).id;
+          }
+        }
         // 9. Guarded cold callback branch (e.g. valueof !== void 0 or compareDefined(compare)) -> Transactional Deopt
         if (this.undefGuardDepth > 0) {
           this.hasThrowDeopt = true;
           this.fn.emit(this.curBlock, "Deopt", [], { reason: "guarded_opt_cb" });
           return this.emitConstNum(this.curBlock, 0);
+        }
+        // 10. P1-1 (TBC): State-Synchronizing External JS Call-Out (e.g. this.cbs.ontext(...))
+        if (this.isTbcTarget && Boolean(ex._stmtVoid) && !ex.arguments.some((a) => a.type === "SpreadElement") && ex.arguments.length <= 16) {
+          if (ex.callee.type === "MemberExpression" && !ex.callee.computed &&
+              ex.callee.property.type === "Identifier" && ex.callee.object.type !== "Super") {
+            const recvVid = this.lowerExpr(ex.callee.object);
+            const aVids = evalArgs();
+            this.hasThrowDeopt = true;
+            return this.fn.emit(this.curBlock, "CallJS", [recvVid, ...aVids], {
+              prop: ex.callee.property.name,
+              isPropCall: true,
+              isVoid: Boolean(ex._stmtVoid),
+              ...(ex._stmtVoid ? { initType: VOID_UNDEF } : {}),
+            }).id;
+          }
+          if (ex.callee.type === "Identifier") {
+            const fnVid = this.lowerExpr(ex.callee);
+            const gVid = this.getGlobalObjVid();
+            const aVids = evalArgs();
+            this.hasThrowDeopt = true;
+            return this.fn.emit(this.curBlock, "CallJS", [gVid, ...aVids, fnVid], {
+              isPropCall: false,
+              isVoid: Boolean(ex._stmtVoid),
+              ...(ex._stmtVoid ? { initType: VOID_UNDEF } : {}),
+            }).id;
+          }
         }
         throw new Error("external call");
       }
@@ -2839,12 +2967,54 @@ class UniversalSSABuilder {
     return this.fn.emit(this.curBlock, "UnaryOp", [n1], { op: "!", initType: TypeKind.BOOL, initOwn: OwnKind.UNBOXED }).id;
   }
 
+  getCachedScriptGlobalVid(name) {
+    this.usedScriptGlobals.add(name);
+    const isInvariant =
+      this.isAnyScriptGlobal(name) &&
+      !this.scriptGlobals?._mutated?.has(name) &&
+      (this.bundleOopInfo?.allClassNames.has(name) ||
+       this.outerConsts?._symbols?.has(name) ||
+       this.scriptGlobals?._constLex?.has(name));
+    if (isInvariant && this.fn?.blocks?.length > 0) {
+      if (!this._entryGlobalVidCache) this._entryGlobalVidCache = new Map();
+      if (this._entryGlobalVidCache.has(name)) return this._entryGlobalVidCache.get(name);
+      const entry = this.fn.blocks[0];
+      const baseOp = this.scriptGlobals?._lex?.has(name) ? "ConstGlobalLexObj" : "ConstGlobalObj";
+      const emitIntoEntry = (op, args, extra) => {
+        const prevLen = entry.instrs.length;
+        const prevLast = prevLen > 0 ? entry.instrs[prevLen - 1] : null;
+        const hasTerm = prevLast && (prevLast.op === "Branch" || prevLast.op === "Jump" || prevLast.op === "Return" || prevLast.op === "ReturnAgg" || prevLast.op === "Deopt");
+        const ins = this.fn.emit(entry, op, args, extra);
+        if (hasTerm) {
+          entry.instrs.pop();
+          entry.instrs.splice(prevLen - 1, 0, ins);
+        }
+        ins.blockId = entry.id;
+        return ins.id;
+      };
+      const baseVid = emitIntoEntry(baseOp, [], {
+        initType: TypeKind.PLAIN_OBJ,
+        initOwn: OwnKind.BORROWED,
+      });
+      const hObj = Boolean(this.bundleOopInfo?.strictObjFields.has(name) || this.bundleOopInfo?.allClassNames.has(name));
+      const hBool = !hObj && Boolean(this.bundleOopInfo?.strictBoolFields.has(name));
+      const valVid = emitIntoEntry("GetProp", [baseVid], {
+        prop: name,
+        mustExist: true,
+        ...(hObj ? { hintObj: true } : {}),
+        ...(hBool ? { hintBool: true } : {}),
+      });
+      this._entryGlobalVidCache.set(name, valVid);
+      return valVid;
+    }
+    return this.emitGetPropWithHints(this.getScriptGlobalBaseVid(name), name, { mustExist: true });
+  }
+
   getCtorRefVid(ctorName) {
     const vKey = this.resolveVar(ctorName);
     if (vKey) return this.readVariable(vKey, this.curBlock);
     if (this.isAnyScriptGlobal(ctorName)) {
-      this.usedScriptGlobals.add(ctorName);
-      return this.emitGetPropWithHints(this.getScriptGlobalBaseVid(ctorName), ctorName, { mustExist: true });
+      return this.getCachedScriptGlobalVid(ctorName);
     }
     return null;
   }
@@ -2890,6 +3060,30 @@ class UniversalSSABuilder {
         const r = this.evalInlineSubstExpr(nd.right, substMap, thisVid);
         return this.lowerBinaryOp(nd.operator, l, r);
       }
+      case "LogicalExpression": {
+        const l = this.evalInlineSubstExpr(nd.left, substMap, thisVid);
+        const preB = this.curBlock;
+        const rhsB = this.fn.createBlock("inl_lrhs"), joinB = this.fn.createBlock("inl_lj");
+        rhsB.loopDepth = preB.loopDepth; joinB.loopDepth = preB.loopDepth;
+        if (nd.operator === "&&") {
+          this.fn.addEdge(preB, rhsB); this.fn.addEdge(preB, joinB);
+          this.fn.emit(preB, "Branch", [l], { ifTrue: rhsB.id, ifFalse: joinB.id });
+        } else {
+          this.fn.addEdge(preB, joinB); this.fn.addEdge(preB, rhsB);
+          this.fn.emit(preB, "Branch", [l], { ifTrue: joinB.id, ifFalse: rhsB.id });
+        }
+        this.sealBlock(rhsB);
+        this.curBlock = rhsB;
+        const r = this.evalInlineSubstExpr(nd.right, substMap, thisVid);
+        const rhsEnd = this.curBlock;
+        this.fn.addEdge(rhsEnd, joinB); this.fn.emit(rhsEnd, "Jump", [], { target: joinB.id });
+        this.sealBlock(joinB);
+        this.curBlock = joinB;
+        const phi = this.fn.emitPhi(joinB, "inl_logic");
+        phi.extra.incomings.set(preB.id, l); phi.extra.incomings.set(rhsEnd.id, r);
+        phi.args = [l, r];
+        return phi.id;
+      }
       case "ConditionalExpression": {
         const cond = this.evalInlineSubstExpr(nd.test, substMap, thisVid);
         const preB = this.curBlock;
@@ -2917,6 +3111,13 @@ class UniversalSSABuilder {
         if (!nd.computed && nd.object.type === "Identifier" && nd.object.name === "Math" && nd.property.type === "Identifier" && MATH_CONSTS.has(nd.property.name)) {
           return this.emitConstNum(this.curBlock, MATH_CONSTS.get(nd.property.name));
         }
+        if (!nd.computed && nd.object.type === "Identifier" && nd.property.type === "Identifier" &&
+            !substMap.has(nd.object.name) && this.outerConsts?._enumProps?.get(nd.object.name)?.has(nd.property.name)) {
+          const ev = this.outerConsts._enumProps.get(nd.object.name).get(nd.property.name);
+          if (typeof ev === "string") return this.emitConstStr(this.curBlock, ev);
+          if (typeof ev === "boolean") return this.fn.emit(this.curBlock, "ConstBool", [], { value: ev, initType: TypeKind.BOOL, initOwn: OwnKind.UNBOXED }).id;
+          return this.emitConstNum(this.curBlock, ev);
+        }
         const o = this.evalInlineSubstExpr(nd.object, substMap, thisVid);
         if (!nd.computed && nd.property.type === "Identifier") {
           if (nd.property.name === "length") return this.fn.emit(this.curBlock, "GetLen", [o], { initType: TypeKind.INT32, initOwn: OwnKind.UNBOXED }).id;
@@ -2932,6 +3133,14 @@ class UniversalSSABuilder {
         if (nd.callee.type === "Identifier" && nd.callee.name === "Array" && nd.arguments.length === 0) {
           this.hasThrowDeopt = true;
           return this.fn.emit(this.curBlock, "ArrAlloc", [], { initType: SEQ_TYPE, initOwn: OwnKind.OWNED }).id;
+        }
+        if (this.isTbcTarget && nd.callee.type === "Identifier" && this.bundleOopInfo?.arraySubclasses.has(nd.callee.name) &&
+            nd.arguments.length === 0 && this.canRefCtorInCaller(nd.callee.name)) {
+          const ctorVid = this.getCtorRefVid(nd.callee.name);
+          if (ctorVid !== null) {
+            this.hasThrowDeopt = true;
+            return this.fn.emit(this.curBlock, "ArrAlloc", [ctorVid], { isSubArray: true, initType: SEQ_TYPE, initOwn: OwnKind.OWNED }).id;
+          }
         }
         if (nd.callee.type === "Identifier" && this.bundleOopInfo?.ctors.has(nd.callee.name) && this._inlineDepth < 5 && this.canRefCtorInCaller(nd.callee.name)) {
           const subCt = this.bundleOopInfo.ctors.get(nd.callee.name);
@@ -2995,27 +3204,26 @@ class UniversalSSABuilder {
     return this.lowerInlineConstructorFromVids(ctorName, ctInfo, argVids);
   }
 
+  bindInlineSubstParams(params, defaults, argVids, recvVid) {
+    const subst = new Map();
+    for (let i = 0; i < params.length; i++) {
+      if (i < argVids.length) subst.set(params[i], argVids[i]);
+      else if (defaults[i]) subst.set(params[i], this.evalInlineSubstExpr(defaults[i], subst, recvVid));
+      else subst.set(params[i], this.fn.emit(this.curBlock, "ConstNull", [], { initType: NULL_TYPE, initOwn: OwnKind.BORROWED, isUndef: true }).id);
+    }
+    return subst;
+  }
+
   lowerInlineConstructorFromVids(ctorName, ctInfo, argVids) {
     const ctorVid = this.getCtorRefVid(ctorName);
     if (ctorVid === null) throw new Error(`missing ctor ref ${ctorName}`);
-    const subst = new Map();
     const prevCls = this.enclosingClasses;
     this.enclosingClasses = [...prevCls, ctorName];
     this._inlineDepth++;
     const fVals = [];
     try {
-      for (let i = 0; i < ctInfo.params.length; i++) {
-        if (i < argVids.length) {
-          subst.set(ctInfo.params[i], argVids[i]);
-        } else if (ctInfo.defaults[i]) {
-          subst.set(ctInfo.params[i], this.evalInlineSubstExpr(ctInfo.defaults[i], subst, null));
-        } else {
-          subst.set(ctInfo.params[i], this.fn.emit(this.curBlock, "ConstNull", [], { initType: NULL_TYPE, initOwn: OwnKind.BORROWED, isUndef: true }).id);
-        }
-      }
-      for (const f of ctInfo.fields) {
-        fVals.push(this.evalInlineSubstExpr(f.expr, subst, null));
-      }
+      const subst = this.bindInlineSubstParams(ctInfo.params, ctInfo.defaults, argVids, null);
+      for (const f of ctInfo.fields) fVals.push(this.evalInlineSubstExpr(f.expr, subst, null));
     } finally {
       this._inlineDepth--;
       this.enclosingClasses = prevCls;
@@ -3031,11 +3239,69 @@ class UniversalSSABuilder {
     }).id;
   }
 
+  peekVarClassHint(varKey, block, seen, seenBlocks = new Set()) {
+    if (!block) return null;
+    const defs = this.currentDef.get(varKey);
+    if (defs && defs.has(block.id)) {
+      return this.inferReceiverClassHint(defs.get(block.id), seen, seenBlocks);
+    }
+    const bk = `${varKey}@${block.id}`;
+    if (seenBlocks.has(bk)) return undefined;
+    seenBlocks.add(bk);
+    if (block.preds.length === 0) return null;
+    let meet = undefined;
+    for (const predId of block.preds) {
+      const sc = this.peekVarClassHint(varKey, this.fn.blockById(predId), seen, seenBlocks);
+      if (sc === null) return null;
+      if (sc === undefined) continue;
+      if (meet === undefined) meet = sc;
+      else if (meet !== sc) return null;
+    }
+    return meet;
+  }
+
+  inferReceiverClassHint(vid, seen = new Set(), seenBlocks = new Set()) {
+    if (seen.has(vid)) return undefined;
+    seen.add(vid);
+    const ins = this.fn.instrById.get(vid);
+    if (!ins) return null;
+    if (ins.op === "ObjAlloc") return ins.extra?.ctorName || null;
+    if (ins.op === "Param" && ins.extra?.isThis && this.enclosingClasses.length > 0) {
+      const cls = this.enclosingClasses[this.enclosingClasses.length - 1];
+      if (cls && !this.bundleOopInfo?.subclassedClasses.has(cls)) return cls;
+    }
+    if (ins.op === "Phi") {
+      let meet = undefined;
+      if (ins.extra.incomings.size > 0) {
+        for (const srcId of ins.extra.incomings.values()) {
+          const sc = this.inferReceiverClassHint(srcId, seen, seenBlocks);
+          if (sc === null) return null;
+          if (sc === undefined) continue;
+          if (meet === undefined) meet = sc;
+          else if (meet !== sc) return null;
+        }
+        return meet || null;
+      }
+      const b = this.fn.blockById(ins.blockId);
+      const varKey = ins.extra.varName;
+      if (b && !b.sealed && varKey && b.preds.length > 0) {
+        for (const predId of b.preds) {
+          const sc = this.peekVarClassHint(varKey, this.fn.blockById(predId), seen, seenBlocks);
+          if (sc === null) return null;
+          if (sc === undefined) continue;
+          if (meet === undefined) meet = sc;
+          else if (meet !== sc) return null;
+        }
+        return meet || null;
+      }
+    }
+    return null;
+  }
+
   selectMonomorphicMethodCandidate(recvVid, mName, argc, hintNextProp) {
     const cands = this.bundleOopInfo?.methodsByName.get(mName);
     if (!cands || cands.length === 0) return null;
-    const recvIns = this.fn.instrById.get(recvVid);
-    const knownClass = recvIns?.op === "ObjAlloc" ? recvIns.extra?.ctorName : null;
+    const knownClass = this.inferReceiverClassHint(recvVid);
     if (knownClass) {
       const exact = cands.filter((c) => c.className === knownClass && argc <= c.params.length && argc >= c.minArgs && this.canRefCtorInCaller(c.className) && !this.bundleOopInfo.subclassedClasses.has(c.className));
       return exact.length === 1 ? exact[0] : null;
@@ -3075,13 +3341,7 @@ class UniversalSSABuilder {
     this._inlineDepth++;
     try {
       if (cand.inlineExpr) {
-        const subst = new Map();
-        for (let i = 0; i < cand.params.length; i++) {
-          if (i < argVids.length) subst.set(cand.params[i], argVids[i]);
-          else if (cand.defaults[i]) subst.set(cand.params[i], this.evalInlineSubstExpr(cand.defaults[i], subst, recvVid));
-          else subst.set(cand.params[i], this.fn.emit(this.curBlock, "ConstNull", [], { initType: NULL_TYPE, initOwn: OwnKind.BORROWED, isUndef: true }).id);
-        }
-        return this.evalInlineSubstExpr(cand.inlineExpr, subst, recvVid);
+        return this.evalInlineSubstExpr(cand.inlineExpr, this.bindInlineSubstParams(cand.params, cand.defaults, argVids, recvVid), recvVid);
       }
       // Multi-statement non-looping BlockStatement inlining via isolated SSA lexical scope + inlineReturnTarget
       const prevScopeStack = this.scopeStack;
@@ -3465,16 +3725,20 @@ function inferUniversalTypes(fn, c2cSigs = new Map()) {
     if (!ins.dead && ins.op === "Param") entryParamsByIdx[ins.extra.index] = ins;
   }
 
+  const boxedProducers = new Set();
   for (const b of fn.blocks) {
     for (const ins of b.instrs) {
       if (ins.dead) continue;
-      if (ins.op === "Deopt" || ins.op === "CallComparator" || ins.op === "CallSelf" || ins.op === "ObjAlloc" || ins.op === "ArrAlloc" || ins.op === "NewTypedArray" || ins.op === "ToStr" || ins.op === "GuardProto" || ins.op === "CallMethodKernel" || (ins.op === "GetProp" && ins.extra.mustExist)) hasDeopt = true;
-      if (ins.op === "ConstStr" || ins.op === "StrFromCharCode" || ins.op === "StrCharAt" || ins.op === "StrElemAt" || ins.op === "StrSlice" || ins.op === "StrSubstring" || ins.op === "ToStr") {
+      if (ins.op === "Deopt" || ins.op === "CallComparator" || ins.op === "CallSelf" || ins.op === "ObjAlloc" || ins.op === "ArrAlloc" || ins.op === "NewTypedArray" || ins.op === "ToStr" || ins.op === "StrRadix" || ins.op === "GuardProto" || ins.op === "CallMethodKernel" || ins.op === "CallJS" || ins.op === "CollectionGet" || ins.op === "CollectionHas" || ins.op === "CollectionAdd" || ins.op === "CollectionSet" || ins.op === "GetDynProp" || ins.op === "SetDynProp" || (ins.op === "GetProp" && ins.extra.mustExist)) hasDeopt = true;
+      if (ins.op === "ConstStr" || ins.op === "StrFromCharCode" || ins.op === "StrRadix" || ins.op === "StrCharAt" || ins.op === "StrElemAt" || ins.op === "StrSlice" || ins.op === "StrSubstring" || ins.op === "ToStr") {
         strProducers.add(ins.id);
         strictStrProducers.add(ins.id);
       }
       if (ins.op === "ArrAlloc" || ins.op === "NewTypedArray") {
         elemSeqProducers.add(ins.id);
+        if (ins.op === "ArrAlloc" && ins.extra.isSubArray && ins.args.length === 1) {
+          objProducers.add(ins.args[0]);
+        }
       } else if (ins.op === "ConstGlobalObj" || ins.op === "ConstGlobalLexObj") {
         objProducers.add(ins.id);
       } else if (ins.op === "GuardProto") {
@@ -3499,6 +3763,20 @@ function inferUniversalTypes(fn, c2cSigs = new Map()) {
       } else if (ins.op === "ObjAlloc") {
         objProducers.add(ins.id);
         if (ins.extra.hasCtorArg && ins.args.length > 0) objProducers.add(ins.args[ins.args.length - 1]);
+      } else if (ins.op === "CollectionGet" || ins.op === "CollectionHas" || ins.op === "CollectionAdd" || ins.op === "CollectionSet") {
+        objProducers.add(ins.args[0]);
+        if ((ins.op === "CollectionAdd" || ins.op === "CollectionSet") && !ins.extra.isVoid) {
+          objProducers.add(ins.id);
+        }
+      } else if (ins.op === "GetDynProp") {
+        objProducers.add(ins.args[0]);
+        boxedProducers.add(ins.args[1]);
+      } else if (ins.op === "SetDynProp") {
+        objProducers.add(ins.args[0]);
+        boxedProducers.add(ins.args[1]);
+      } else if (ins.op === "CallJS") {
+        objProducers.add(ins.args[0]);
+        if (!ins.extra.isPropCall && ins.args.length >= 2) objProducers.add(ins.args[ins.args.length - 1]);
       }
       if (ins.op === "GetElem" || ins.op === "SetElem") {
         elemSeqProducers.add(ins.args[0]);
@@ -3536,8 +3814,16 @@ function inferUniversalTypes(fn, c2cSigs = new Map()) {
             const aid = ins.args[idx];
             if (pt === STR_TYPE) strProducers.add(aid);
             else if (pt === SEQ_TYPE) { elemSeqProducers.add(aid); writtenSeqs.add(aid); }
-            else if (pt === TypeKind.PLAIN_OBJ) objProducers.add(aid);
+            else if (pt === TypeKind.PLAIN_OBJ) {
+              if (fn.instrById.get(aid)?.op !== "ConstNull") objProducers.add(aid);
+            } else if (pt === BOXED_ELEM) {
+              boxedProducers.add(aid);
+            }
           });
+          if (cs.retType === TypeKind.PLAIN_OBJ) objProducers.add(ins.id);
+          else if (cs.retType === STR_TYPE) strProducers.add(ins.id);
+          else if (cs.retType === SEQ_TYPE) elemSeqProducers.add(ins.id);
+          else if (cs.retType === BOXED_ELEM) boxedProducers.add(ins.id);
         }
       }
     }
@@ -3565,7 +3851,22 @@ function inferUniversalTypes(fn, c2cSigs = new Map()) {
     }
   }
 
-  // Bidirectional Phi category closure (propagates PLAIN_OBJ / STR_TYPE / SEQ_TYPE across loop Phis & ConstNull!)
+  // Bidirectional Phi category closure (propagates PLAIN_OBJ / STR_TYPE / SEQ_TYPE across loop Phis & ConstNull,
+  // while sparing genuinely polymorphic TBC Phis whose incoming branches produce disjoint concrete categories!)
+  const _tbcPolyPhiOk = Boolean(typeof globalThis !== "undefined" && globalThis.__TALARIA_TBC_TARGET === true);
+  const isStrictScalarDef = (id) => {
+    const di = fn.instrById.get(id);
+    if (!di) return false;
+    return ["ConstI32", "ConstF64", "ConstBool", "BinOpI32Wrap", "BitOp", "MathIntrinsic", "NumPred", "GetLen", "CharCodeAt", "StrCodePointAt", "StrIndexOf", "StrLastIndexOf", "StrStartsEnds", "ArrayIsArray", "CollectionHas", "CmpOp"].includes(di.op) ||
+           (di.op === "UnaryOp" && di.extra.op === "!");
+  };
+  const isDisjointFromCat = (id, catSet) => {
+    if (isStrictScalarDef(id)) return true;
+    if (catSet === objProducers) return strProducers.has(id) || elemSeqProducers.has(id);
+    if (catSet === strProducers || catSet === strictStrProducers) return objProducers.has(id) || elemSeqProducers.has(id);
+    if (catSet === elemSeqProducers) return objProducers.has(id) || strProducers.has(id);
+    return false;
+  };
   let catChanged = true;
   let catIter = 0;
   while (catChanged && catIter++ < 16) {
@@ -3577,6 +3878,9 @@ function inferUniversalTypes(fn, c2cSigs = new Map()) {
         const nonNullIds = ids.filter((id) => fn.instrById.get(id)?.op !== "ConstNull");
         for (const catSet of [objProducers, strProducers, strictStrProducers, elemSeqProducers]) {
           if (ids.some((id) => catSet.has(id))) {
+            if (_tbcPolyPhiOk && !catSet.has(phi.id) && nonNullIds.some((id) => id !== phi.id && isDisjointFromCat(id, catSet))) {
+              continue;
+            }
             for (const id of nonNullIds) {
               if (!catSet.has(id)) {
                 catSet.add(id);
@@ -3611,6 +3915,30 @@ function inferUniversalTypes(fn, c2cSigs = new Map()) {
             for (const mutSet of [writtenSeqs, stdIterSeqs]) {
               if (mutSet.has(pId) && aIns?.op !== "ConstNull" && !mutSet.has(aId)) { mutSet.add(aId); catChanged = true; }
             }
+          }
+          continue;
+        }
+        if (ins.op === "BinOp" && ins.extra.op === "+") {
+          const [ba, bc] = ins.args;
+          if (strProducers.has(ba) || strProducers.has(bc)) {
+            if (!strProducers.has(ins.id)) { strProducers.add(ins.id); catChanged = true; }
+            for (const oid of [ba, bc]) {
+              const oIns = fn.instrById.get(oid);
+              if (oIns && oIns.op === "CollectionGet" && !strProducers.has(oid) && !objProducers.has(oid) && !elemSeqProducers.has(oid)) {
+                strProducers.add(oid);
+                oIns.extra._coercePrimStr = true;
+                catChanged = true;
+              }
+            }
+          }
+          continue;
+        }
+        if (ins.op === "ToStr") {
+          const oIns = fn.instrById.get(ins.args[0]);
+          if (oIns && oIns.op === "CollectionGet" && !strProducers.has(oIns.id) && !objProducers.has(oIns.id) && !elemSeqProducers.has(oIns.id)) {
+            strProducers.add(oIns.id);
+            oIns.extra._coercePrimStr = true;
+            catChanged = true;
           }
           continue;
         }
@@ -3730,7 +4058,7 @@ function inferUniversalTypes(fn, c2cSigs = new Map()) {
           ins.type = TypeKind.BOOL; ins.own = OwnKind.UNBOXED;
         } else if (ins.extra.isCmpFnParam) {
           ins.type = CMP_FN_TYPE; ins.own = OwnKind.UNBOXED;
-        } else if (cmpElemIds.has(ins.id)) {
+        } else if (cmpElemIds.has(ins.id) || (boxedProducers.has(ins.id) && !strProducers.has(ins.id) && !seqProducers.has(ins.id) && !objProducers.has(ins.id))) {
           ins.type = BOXED_ELEM; ins.own = OwnKind.BORROWED;
         } else if (ins.extra.hasConstDefault && typeof ins.extra.defaultConst === "boolean") {
           ins.type = TypeKind.BOOL; ins.own = OwnKind.UNBOXED;
@@ -3750,7 +4078,7 @@ function inferUniversalTypes(fn, c2cSigs = new Map()) {
           ins.type = STR_TYPE; ins.own = OwnKind.BORROWED;
         } else if (seqProducers.has(ins.id)) {
           ins.type = SEQ_TYPE; ins.own = OwnKind.BORROWED;
-        } else if (objProducers.has(ins.id) || ins.extra.isThis) {
+        } else if (objProducers.has(ins.id) || ins.extra.isThis || ins.extra.isCtorCap) {
           ins.type = TypeKind.PLAIN_OBJ; ins.own = OwnKind.BORROWED;
         } else {
           const reach = new Set([ins.id]);
@@ -3835,7 +4163,13 @@ function inferUniversalTypes(fn, c2cSigs = new Map()) {
               if (u.op !== "Branch" && !(u.op === "UnaryOp" && u.extra.op === "!")) truthyUsesOnly = false;
             }
           }
-          if (hasAnyUse && truthyUsesOnly && !ins.extra.hasConstDefault && !ins.extra.hasDynDefault) {
+          if (!hasAnyUse && !ins.extra.isMutCapture &&
+              (ins.extra.isCapture ||
+               (_tbcPolyPhiOk && !ins.extra.isThis && !ins.extra.isArgPresentFlag && !ins.extra.isCmpFnParam &&
+                !ins.extra.hasConstDefault && !ins.extra.hasDynDefault))) {
+            ins.type = BOXED_ELEM;
+            ins.own = OwnKind.BORROWED;
+          } else if (hasAnyUse && truthyUsesOnly && !ins.extra.hasConstDefault && !ins.extra.hasDynDefault) {
             ins.type = TypeKind.BOOL;
             ins.extra._truthyParam = true;
             ins.own = OwnKind.UNBOXED;
@@ -3845,12 +4179,18 @@ function inferUniversalTypes(fn, c2cSigs = new Map()) {
             ins.own = OwnKind.UNBOXED;
           }
         }
-      } else if (ins.op === "GetProp") {
-        if (ins.extra.isBrandGuard) { ins.type = BOXED_ELEM; ins.own = OwnKind.BORROWED; }
+      } else if (ins.op === "GetProp" || ins.op === "GetDynProp" || ins.op === "CollectionGet") {
+        if (ins.extra.isBrandGuard || (boxedProducers.has(ins.id) && !strProducers.has(ins.id) && !seqProducers.has(ins.id) && !objProducers.has(ins.id))) { ins.type = BOXED_ELEM; ins.own = OwnKind.BORROWED; }
         else if (strProducers.has(ins.id)) { ins.type = STR_TYPE; ins.own = OwnKind.BORROWED; }
         else if (seqProducers.has(ins.id)) { ins.type = SEQ_TYPE; ins.own = OwnKind.BORROWED; }
         else if (objProducers.has(ins.id)) { ins.type = TypeKind.PLAIN_OBJ; ins.own = OwnKind.BORROWED; }
         else if (ins.extra.hintBool) { ins.type = TypeKind.BOOL; ins.own = OwnKind.UNBOXED; }
+        else { ins.type = TypeKind.FLOAT64; ins.own = OwnKind.UNBOXED; }
+      } else if (ins.op === "CallJS") {
+        if (ins.extra.isVoid) { ins.type = VOID_UNDEF; ins.own = OwnKind.UNBOXED; }
+        else if (strProducers.has(ins.id)) { ins.type = STR_TYPE; ins.own = OwnKind.BORROWED; }
+        else if (seqProducers.has(ins.id)) { ins.type = SEQ_TYPE; ins.own = OwnKind.BORROWED; }
+        else if (objProducers.has(ins.id)) { ins.type = TypeKind.PLAIN_OBJ; ins.own = OwnKind.BORROWED; }
         else { ins.type = TypeKind.FLOAT64; ins.own = OwnKind.UNBOXED; }
       }
     }
@@ -3888,12 +4228,15 @@ function inferUniversalTypes(fn, c2cSigs = new Map()) {
           case "StrElemAt":
           case "StrSlice":
           case "StrSubstring":
+          case "StrRadix":
           case "ToStr": nextTy = STR_TYPE; break;
           case "ArrAlloc":
           case "NewTypedArray": nextTy = SEQ_TYPE; break;
           case "ConstGlobalObj":
           case "ConstGlobalLexObj":
           case "ObjAlloc": nextTy = TypeKind.PLAIN_OBJ; break;
+          case "CollectionAdd":
+          case "CollectionSet": nextTy = ins.extra.isVoid ? VOID_UNDEF : TypeKind.PLAIN_OBJ; break;
           case "CallMethodKernel": nextTy = ins.extra.retHint || TypeKind.FLOAT64; break;
           case "ConstI32":
           case "GetLen":
@@ -3907,6 +4250,7 @@ function inferUniversalTypes(fn, c2cSigs = new Map()) {
           case "CallComparator": nextTy = TypeKind.FLOAT64; break;
           case "NumPred":
           case "ArrayIsArray":
+          case "CollectionHas":
           case "StrStartsEnds": nextTy = TypeKind.BOOL; break;
           case "CallSelf": {
             let srt = TypeKind.BOTTOM;
@@ -4043,7 +4387,7 @@ function inferUniversalTypes(fn, c2cSigs = new Map()) {
           const isBoxParam = ins.op === "Param" && !ins.extra.isThis && !ins.extra.isArgPresentFlag &&
             !ins.extra.isCmpFnParam && !ins.extra.hasConstDefault && !ins.extra.hasDynDefault &&
             !ins.extra._nullishDef && !ins.extra._nullableOptParam;
-          if (ins.dead || (ins.op !== "GetProp" && ins.op !== "GetElem" && !isBoxParam) || ins.type !== TypeKind.FLOAT64) continue;
+          if (ins.dead || (ins.op !== "GetProp" && ins.op !== "GetDynProp" && ins.op !== "GetElem" && !isBoxParam) || ins.type !== TypeKind.FLOAT64) continue;
           if (ins.op === "GetProp" && ins.extra.isBrandGuard) continue;
           let hasCons = false, onlyBoxFwd = true;
           const setElemDsts = [];
@@ -4056,10 +4400,15 @@ function inferUniversalTypes(fn, c2cSigs = new Map()) {
               if (u.dead || !u.args.includes(ins.id)) continue;
               hasCons = true;
               let okT = u.op === "Branch" || (u.op === "UnaryOp" && u.extra.op === "!") || u.op === "ArrayIsArray" ||
-                        (u.op === "ArrAlloc" && !u.extra.preSized) ||
-                        (u.op === "ObjAlloc" && (!u.extra.hasCtorArg || u.args.slice(0, -1).includes(ins.id)));
+                        (u.op === "Return" && (!u.extra.implicitUndef || u.args.slice(1).includes(ins.id))) ||
+                        (u.op === "ArrAlloc" && !u.extra.preSized && !u.extra.isSubArray) ||
+                        (u.op === "ObjAlloc" && (!u.extra.hasCtorArg || u.args.slice(0, -1).includes(ins.id))) ||
+                        ((u.op === "CollectionGet" || u.op === "CollectionHas" || u.op === "CollectionAdd") && u.args[1] === ins.id && u.args[0] !== ins.id) ||
+                        (u.op === "CollectionSet" && (u.args[1] === ins.id || u.args[2] === ins.id) && u.args[0] !== ins.id) ||
+                        (u.op === "SetDynProp" && u.args[2] === ins.id && u.args[0] !== ins.id) ||
+                        (u.op === "CallJS" && u.args[0] !== ins.id && (u.extra.isPropCall || u.args[u.args.length - 1] !== ins.id));
               if (!okT && u.op === "SetProp" && u.args[1] === ins.id && u.args[0] !== ins.id) {
-                okT = ins.op === "GetProp" || nonNumSetSeqs.has(ins.args[0]) || boxedElemSeqs.has(ins.args[0]);
+                okT = ins.op === "GetProp" || ins.op === "GetDynProp" || nonNumSetSeqs.has(ins.args[0]) || boxedElemSeqs.has(ins.args[0]);
               }
               if (!okT && u.op === "SetElem" && u.args[2] === ins.id && u.args[0] !== ins.id && u.args[1] !== ins.id) {
                 const dSeq = u.args[0], dDef = fn.instrById.get(dSeq);
@@ -4102,38 +4451,183 @@ function inferUniversalTypes(fn, c2cSigs = new Map()) {
     }
   }
 
+  // Wave 3 (TBC): Promote polymorphic ANY_JS SSA Phi webs (e.g. number|string, string|object, bool|string) to BOXED_ELEM!
+  if (_isTbcInferEarly) {
+    const isValidPolySrcTy = (t) =>
+      t === TypeKind.INT32 || t === TypeKind.FLOAT64 || t === TypeKind.BOOL ||
+      t === TypeKind.PLAIN_OBJ || t === NULL_TYPE || t === SEQ_TYPE || t === STR_TYPE || t === BOXED_ELEM;
+    const anyPhis = [];
+    for (const b of fn.blocks) {
+      for (const phi of b.phis) {
+        if (!phi.dead && phi.type === TypeKind.ANY_JS) anyPhis.push(phi);
+      }
+    }
+    if (anyPhis.length > 0) {
+      const anyPhiById = new Map(anyPhis.map((p) => [p.id, p]));
+      const visitedPhis = new Set();
+      let promotedSeq = false;
+      for (const rootPhi of anyPhis) {
+        if (visitedPhis.has(rootPhi.id)) continue;
+        const web = new Set([rootPhi.id]);
+        let wc = true;
+        while (wc) {
+          wc = false;
+          for (const p of anyPhis) {
+            if (web.has(p.id)) {
+              for (const vid of p.extra.incomings.values()) {
+                if (anyPhiById.has(vid) && !web.has(vid)) { web.add(vid); wc = true; }
+              }
+            } else {
+              for (const vid of p.extra.incomings.values()) {
+                if (web.has(vid)) { web.add(p.id); wc = true; break; }
+              }
+            }
+          }
+        }
+        for (const wid of web) visitedPhis.add(wid);
+        let inputsOk = true;
+        for (const wid of web) {
+          const p = anyPhiById.get(wid);
+          for (const vid of p.extra.incomings.values()) {
+            if (web.has(vid)) continue;
+            const vin = fn.instrById.get(vid);
+            if (!vin || (vin.op !== "ConstUndef" && !isValidPolySrcTy(vin.type))) {
+              inputsOk = false;
+              break;
+            }
+          }
+          if (!inputsOk) break;
+        }
+        if (!inputsOk) continue;
+        let consumersOk = true;
+        const extraBoxSeqs = [];
+        for (const b of fn.blocks) {
+          for (const p of b.phis) {
+            if (!p.dead && !web.has(p.id) && p.args.some((a) => web.has(a)) && p.type !== BOXED_ELEM) {
+              consumersOk = false;
+              break;
+            }
+          }
+          if (!consumersOk) break;
+          for (const u of b.instrs) {
+            if (u.dead || !u.args.some((a) => web.has(a))) continue;
+            let okU = false;
+            if (u.op === "Return" || u.op === "ReturnAgg" || u.op === "Branch" || u.op === "ArrayIsArray" ||
+                (u.op === "UnaryOp" && u.extra.op === "!")) {
+              okU = true;
+            } else if (u.op === "CmpOp" && ["==", "!=", "===", "!=="].includes(u.extra.op)) {
+              const lIn = web.has(u.args[0]), rIn = web.has(u.args[1]);
+              if (lIn !== rIn) {
+                const other = fn.instrById.get(lIn ? u.args[1] : u.args[0]);
+                if (other && (other.type === NULL_TYPE || other.op === "ConstUndef")) okU = true;
+              }
+            } else if (u.op === "SetProp" && web.has(u.args[1]) && !web.has(u.args[0])) {
+              okU = true;
+            } else if (u.op === "SetDynProp" && web.has(u.args[2]) && !web.has(u.args[0])) {
+              okU = true;
+            } else if (u.op === "SetElem" && web.has(u.args[2]) && !web.has(u.args[0]) && !web.has(u.args[1])) {
+              const dSeq = u.args[0], dDef = fn.instrById.get(dSeq);
+              if (nonNumSetSeqs.has(dSeq) || boxedElemSeqs.has(dSeq) || dDef?.op === "ArrAlloc") {
+                okU = true;
+                extraBoxSeqs.push(dSeq);
+              }
+            } else if (u.op === "ObjAlloc" && (!u.extra.hasCtorArg || !web.has(u.args[u.args.length - 1]))) {
+              okU = true;
+            } else if (u.op === "ArrAlloc" && !u.extra.preSized && !u.extra.isSubArray) {
+              okU = true;
+            } else if ((u.op === "CollectionGet" || u.op === "CollectionHas" || u.op === "CollectionAdd") &&
+                       web.has(u.args[1]) && !web.has(u.args[0])) {
+              okU = true;
+            } else if (u.op === "CollectionSet" && !web.has(u.args[0])) {
+              okU = true;
+            } else if (u.op === "CallJS" && !web.has(u.args[0]) && (u.extra.isPropCall || !web.has(u.args[u.args.length - 1]))) {
+              okU = true;
+            } else if (u.op === "CallDirect") {
+              const cs = c2cSigs.get(u.extra.callee);
+              if (cs && u.args.every((aid, ai) => !web.has(aid) || cs.paramTypes[ai] === BOXED_ELEM)) okU = true;
+            }
+            if (!okU) {
+              consumersOk = false;
+              break;
+            }
+          }
+          if (!consumersOk) break;
+        }
+        if (!consumersOk) continue;
+        for (const wid of web) {
+          const p = anyPhiById.get(wid);
+          p.type = BOXED_ELEM;
+          p.own = OwnKind.BORROWED;
+          for (const vid of p.extra.incomings.values()) {
+            const vin = fn.instrById.get(vid);
+            if (vin && vin.op === "ConstUndef") {
+              vin.op = "ConstNull";
+              vin.extra.isUndef = true;
+              vin.type = NULL_TYPE;
+            }
+          }
+        }
+        for (const dSeq of extraBoxSeqs) {
+          if (!nonNumSetSeqs.has(dSeq)) { nonNumSetSeqs.add(dSeq); promotedSeq = true; }
+        }
+      }
+      if (promotedSeq) propagateNonNumSeqs();
+    }
+  }
+
   // P8a: In TBC mode, upgrade hoisted ConstUndef that flows strictly into PLAIN_OBJ Phis / CmpOp / Return into ConstNull({ isUndef: true })
   {
     let upgradedUndef = false;
     for (const b of fn.blocks) {
       for (const ins of b.instrs) {
         if (ins.dead || ins.op !== "ConstUndef") continue;
-        let hasObjPeer = false, badConsumer = false;
-        for (const ub of fn.blocks) {
-          for (const up of ub.phis) {
-            if (up.dead || !up.args.includes(ins.id)) continue;
-            for (const aid of up.args) {
-              if (aid === ins.id || aid === up.id) continue;
-              const aty = fn.instrById.get(aid)?.type || fn.findPhiById?.(aid)?.type;
-              if (aty === TypeKind.PLAIN_OBJ || aty === NULL_TYPE) hasObjPeer = true;
-              else if (aty && aty !== TypeKind.ANY_JS && aty !== TypeKind.BOTTOM) badConsumer = true;
-            }
-          }
-          for (const ui of ub.instrs) {
-            if (ui.dead || !ui.args.includes(ins.id)) continue;
-            if (ui.op === "CmpOp") {
-              const other = ui.args[0] === ins.id ? ui.args[1] : ui.args[0];
-              const oty = fn.instrById.get(other)?.type;
-              if (oty === TypeKind.PLAIN_OBJ || oty === NULL_TYPE) hasObjPeer = true;
-              else badConsumer = true;
-            } else if (ui.op === "Branch" || ui.op === "Return" || (ui.op === "SetProp" && ui.args[1] === ins.id) || ui.op === "ObjAlloc") {
-              // compatible with PLAIN_OBJ ConstNull(isUndef)
-            } else {
-              badConsumer = true;
+        let hasObjPeer = false, hasStrPeer = false, badObjConsumer = false, badStrConsumer = false;
+        const undefWeb = new Set([ins.id]);
+        let uwChanged = true;
+        while (uwChanged) {
+          uwChanged = false;
+          for (const ub of fn.blocks) {
+            for (const up of ub.phis) {
+              if (!up.dead && !undefWeb.has(up.id) && up.args.some((a) => undefWeb.has(a))) {
+                undefWeb.add(up.id);
+                uwChanged = true;
+              }
             }
           }
         }
-        if (hasObjPeer && !badConsumer) {
+        for (const ub of fn.blocks) {
+          for (const up of ub.phis) {
+            if (up.dead || !undefWeb.has(up.id)) continue;
+            for (const aid of up.args) {
+              if (undefWeb.has(aid)) continue;
+              const aty = fn.instrById.get(aid)?.type;
+              if (aty === TypeKind.PLAIN_OBJ || aty === BOXED_ELEM || aty === NULL_TYPE) { hasObjPeer = true; badStrConsumer = true; }
+              else if (aty === STR_TYPE || strProducers.has(aid)) { hasStrPeer = true; badObjConsumer = true; }
+              else if (aty && aty !== TypeKind.ANY_JS && aty !== TypeKind.BOTTOM) { badObjConsumer = true; badStrConsumer = true; }
+            }
+          }
+          for (const ui of ub.instrs) {
+            if (ui.dead) continue;
+            if (ui.op === "GetLen" && undefWeb.has(ui.args[0])) badStrConsumer = true;
+            if (!ui.args.includes(ins.id)) continue;
+            if (ui.op === "CmpOp") {
+              const other = ui.args[0] === ins.id ? ui.args[1] : ui.args[0];
+              const oty = fn.instrById.get(other)?.type;
+              if (oty === TypeKind.PLAIN_OBJ || oty === BOXED_ELEM) { hasObjPeer = true; badStrConsumer = true; }
+              else if (oty === STR_TYPE || strProducers.has(other)) { hasStrPeer = true; badObjConsumer = true; }
+              else if (oty === NULL_TYPE) { /* neutral */ }
+              else { badObjConsumer = true; badStrConsumer = true; }
+            } else if (ui.op === "Branch" || ui.op === "Return" || (ui.op === "SetProp" && ui.args[1] === ins.id) || (ui.op === "SetDynProp" && ui.args[2] === ins.id) || (ui.op === "CollectionAdd" && ui.args[1] === ins.id) || (ui.op === "CollectionSet" && (ui.args[1] === ins.id || ui.args[2] === ins.id)) || ui.op === "ObjAlloc") {
+              // compatible with both PLAIN_OBJ and STR_TYPE ConstNull(isUndef)
+            } else if (ui.op === "ToStr" || (ui.op === "BinOp" && ui.extra.op === "+")) {
+              badObjConsumer = true;
+            } else {
+              badObjConsumer = true;
+              badStrConsumer = true;
+            }
+          }
+        }
+        if ((hasObjPeer && !badObjConsumer) || (hasStrPeer && !badStrConsumer)) {
           ins.op = "ConstNull";
           ins.extra.isUndef = true;
           ins.type = NULL_TYPE;
@@ -4287,6 +4781,7 @@ function inferUniversalTypes(fn, c2cSigs = new Map()) {
       if (hasNumUse && boolSafe) pIns.extra._allowBoolNum = true;
     }
   }
+
 }
 
 function hasAnyLoopHeader(fn) {
@@ -4294,13 +4789,24 @@ function hasAnyLoopHeader(fn) {
   return false;
 }
 
+const WORK_COUNTED_OPS = new Set([
+  "BinOp","BinOpI32Wrap","BitOp","MathIntrinsic","NumPred","GetElem","SetElem",
+  "GetProp","SetProp","GetDynProp","SetDynProp","CollectionGet","CollectionHas","CollectionAdd","CollectionSet",
+  "CharCodeAt","StrCodePointAt","StrCharAt","StrElemAt","StrSlice","StrSubstring",
+  "StrIndexOf","StrLastIndexOf","StrStartsEnds","StrFromCharCode","StrRadix","ToStr",
+  "ObjAlloc","ArrAlloc","NewTypedArray","CallDirect","CallSelf","CallComparator","CallMethodKernel","CallJS"
+]);
+
 function computeLoopBodyWeight(fn) {
   let w = 0;
+  let total = 0;
   for (const b of fn.blocks) {
-    if (b.loopDepth > 0) w += b.instrs.filter((i) => !i.dead).length;
+    const cnt = b.instrs.filter((i) => !i.dead).length;
+    total += cnt;
+    if (b.loopDepth > 0) w += cnt;
   }
-  if (w === 0 && fn.hasCallSelf) {
-    for (const b of fn.blocks) w += b.instrs.filter((i) => !i.dead).length;
+  if (fn.hasCallSelf) {
+    w = Math.max(w, Math.min(64, total));
   }
   return Math.max(1, Math.min(256, w));
 }
@@ -4309,8 +4815,18 @@ function computeStraightLineWork(fn) {
   let ops = 0;
   for (const b of fn.blocks) {
     for (const ins of b.instrs) {
-      if (ins.dead) continue;
-      if (["BinOp","BinOpI32Wrap","BitOp","MathIntrinsic","NumPred","GetElem","SetElem","GetProp","SetProp","CharCodeAt","StrCodePointAt","StrCharAt","StrElemAt","StrSlice","StrSubstring","StrIndexOf","StrLastIndexOf","StrStartsEnds","StrFromCharCode","ToStr","ObjAlloc","ArrAlloc","NewTypedArray","CallDirect","CallSelf","CallComparator","CallMethodKernel"].includes(ins.op)) ops++;
+      if (!ins.dead && WORK_COUNTED_OPS.has(ins.op)) ops++;
+    }
+  }
+  return ops;
+}
+
+function computeNonLoopWork(fn) {
+  let ops = 0;
+  for (const b of fn.blocks) {
+    if (b.loopDepth > 0) continue;
+    for (const ins of b.instrs) {
+      if (!ins.dead && WORK_COUNTED_OPS.has(ins.op)) ops++;
     }
   }
   return ops;
@@ -4334,7 +4850,7 @@ function selectSroaProperties(fn, c2cSigs = new Map()) {
     for (const ins of b.instrs) {
       if (!ins.dead && ins.op === "CallDirect") {
         const cs = c2cSigs.get(ins.extra.callee);
-        if (!cs || cs.paramTypes.some((t) => t === TypeKind.PLAIN_OBJ)) return new Map();
+        if (!cs || cs.paramTypes.some((t, ai) => t === TypeKind.PLAIN_OBJ && !fn.instrById.get(ins.args[ai])?.extra?.isCtorCap)) return new Map();
       }
     }
   }
@@ -4422,7 +4938,30 @@ function computeFunctionC2CSig(fn) {
       }
     }
   }
-  if (sawExplicit && sawImplicit) return null;
+  const _isTbcSig = Boolean(typeof globalThis !== "undefined" && globalThis.__TALARIA_TBC_TARGET === true);
+  if (sawExplicit && retType === TypeKind.ANY_JS && _isTbcSig && !fn.hasCallSelf) {
+    let allValidExplicit = true;
+    for (const b of fn.blocks) {
+      for (const ins of b.instrs) {
+        if (!ins.dead && ins.op === "Return" && !ins.extra.implicitUndef) {
+          const rt = fn.instrById.get(ins.args[0])?.type;
+          if (!rt || rt === TypeKind.BOTTOM || rt === TypeKind.ANY_JS || rt === CMP_FN_TYPE) {
+            allValidExplicit = false;
+            break;
+          }
+        }
+      }
+      if (!allValidExplicit) break;
+    }
+    if (allValidExplicit) retType = BOXED_ELEM;
+  }
+  if (sawExplicit && sawImplicit) {
+    if (_isTbcSig && !aggMeta && !fn.hasCallSelf && retType !== TypeKind.BOTTOM && retType !== TypeKind.ANY_JS && retType !== CMP_FN_TYPE) {
+      retType = BOXED_ELEM;
+    } else {
+      return null;
+    }
+  }
   if (sawExplicit && retType !== AGG_RET && (retType === TypeKind.BOTTOM || retType === TypeKind.ANY_JS)) return null;
   return { paramTypes, retType, aggMeta, bitOnlyParams, allowBoolParams };
 }
@@ -4441,7 +4980,8 @@ function isProfitableLoopFreeCandidate(fn) {
         if (ins.type === BOXED_ELEM) return false;
         if (ins.type === TypeKind.PLAIN_OBJ) hasObjParam = true;
       }
-      if (ins.op === "SetProp" || ins.op === "ObjAlloc" || ins.op === "ArrAlloc" ||
+      if (ins.op === "SetProp" || ins.op === "SetDynProp" || ins.op === "CollectionAdd" || ins.op === "CollectionSet" ||
+          ins.op === "ObjAlloc" || ins.op === "ArrAlloc" ||
           ins.op === "NewTypedArray" || ins.op === "ReturnAgg" || ins.op === "ToStr") return false;
       if (ins.op === "BinOp" && ins.type === STR_TYPE) return false;
     }
@@ -4464,9 +5004,9 @@ function hasProfitableHotPayload(fn) {
         if (ins.type === TypeKind.FLOAT64) f64Ops++;
         else if (ins.type === STR_TYPE) strOps++;
         else aluOps++;
-      } else if (ins.op === "GetElem" || ins.op === "CharCodeAt" || ins.op === "StrCharAt" || ins.op === "StrCodePointAt" || ins.op === "StrElemAt") elemReads++;
-      else if (ins.op === "SetElem") elemWrites++;
-      else if (ins.op === "SetProp") propWrites++;
+      } else if (ins.op === "GetElem" || ins.op === "GetDynProp" || ins.op === "CollectionGet" || ins.op === "CollectionHas" || ins.op === "CharCodeAt" || ins.op === "StrCharAt" || ins.op === "StrCodePointAt" || ins.op === "StrElemAt") elemReads++;
+      else if (ins.op === "SetElem" || ins.op === "CollectionAdd" || ins.op === "CollectionSet") elemWrites++;
+      else if (ins.op === "SetProp" || ins.op === "SetDynProp") propWrites++;
       else if (ins.op === "ObjAlloc" || ins.op === "ArrAlloc" || ins.op === "NewTypedArray") allocs++;
       else if (ins.op === "CallDirect" || ins.op === "CallComparator" || ins.op === "CallMethodKernel") calls++;
       else if (ins.op.startsWith("Str") || ins.op === "ToStr") strOps++;
@@ -4518,13 +5058,29 @@ function validateCompiledFunction(fn, c2cSigs = new Map(), requireHotWork = true
       if (ins.dead) continue;
       if (ins.op === "ConstUndef") return false;
       if (ins.op === "ConstNull" && ins.extra.isUndef) {
+        const allowStrUndef = Boolean(typeof globalThis !== "undefined" && globalThis.__TALARIA_TBC_TARGET === true);
+        const uWeb = new Set([ins.id]);
+        if (allowStrUndef) {
+          let uwc = true;
+          while (uwc) {
+            uwc = false;
+            for (const cb of fn.blocks) {
+              for (const cp of cb.phis) {
+                if (!cp.dead && !uWeb.has(cp.id) && cp.args.some((a) => uWeb.has(a))) { uWeb.add(cp.id); uwc = true; }
+              }
+            }
+          }
+        }
         for (const cb of fn.blocks) {
           for (const cp of cb.phis) {
-            if (!cp.dead && cp.args.includes(ins.id) && (cp.type === STR_TYPE || cp.type === SEQ_TYPE)) return false;
+            if (!cp.dead && cp.args.includes(ins.id) && (cp.type === SEQ_TYPE || (!allowStrUndef && cp.type === STR_TYPE))) return false;
           }
           for (const ci of cb.instrs) {
-            if (ci.dead || !ci.args.includes(ins.id)) continue;
-            if ((ci.op === "BinOp" && ci.type === STR_TYPE) || ci.op === "ToStr" || ci.op.startsWith("Str") || ci.op === "CharCodeAt") return false;
+            if (ci.dead) continue;
+            if (allowStrUndef && ci.op === "GetLen" && uWeb.has(ci.args[0])) return false;
+            if (!ci.args.includes(ins.id)) continue;
+            if (!allowStrUndef && ((ci.op === "BinOp" && ci.type === STR_TYPE) || ci.op === "ToStr" || ci.op.startsWith("Str") || ci.op === "CharCodeAt")) return false;
+            if (allowStrUndef && (ci.op.startsWith("Str") || ci.op === "CharCodeAt")) return false;
             if ((ci.op === "GetLen" || ci.op === "GetElem" || ci.op === "SetElem") && ci.args[0] === ins.id) return false;
           }
         }
@@ -4556,6 +5112,10 @@ function validateCompiledFunction(fn, c2cSigs = new Map(), requireHotWork = true
       }
       if (ins.op === "ArrAlloc") {
         if (ins.type !== SEQ_TYPE) return false;
+        if (ins.extra.isSubArray) {
+          if (ins.args.length !== 1 || fn.instrById.get(ins.args[0])?.type !== TypeKind.PLAIN_OBJ) return false;
+          continue;
+        }
         if (ins.extra.preSized) {
           if (ins.args.length !== 1) return false;
           const lt = fn.instrById.get(ins.args[0])?.type;
@@ -4577,12 +5137,60 @@ function validateCompiledFunction(fn, c2cSigs = new Map(), requireHotWork = true
         if (at !== STR_TYPE && at !== TypeKind.INT32 && at !== TypeKind.FLOAT64 && at !== TypeKind.BOOL && at !== NULL_TYPE) return false;
         continue;
       }
+      if (ins.op === "StrRadix") {
+        const nt = fn.instrById.get(ins.args[0])?.type, rt = fn.instrById.get(ins.args[1])?.type;
+        if (ins.type !== STR_TYPE || ins.args.length !== 2 || (nt !== TypeKind.INT32 && nt !== TypeKind.FLOAT64) || (rt !== TypeKind.INT32 && rt !== TypeKind.FLOAT64)) return false;
+        continue;
+      }
+      if (ins.op === "CollectionHas") {
+        if (ins.type !== TypeKind.BOOL || ins.args.length !== 2 || fn.instrById.get(ins.args[0])?.type !== TypeKind.PLAIN_OBJ || !okType(fn.instrById.get(ins.args[1])?.type)) return false;
+        continue;
+      }
+      if (ins.op === "CollectionGet") {
+        if (!okType(ins.type) || ins.args.length !== 2 || fn.instrById.get(ins.args[0])?.type !== TypeKind.PLAIN_OBJ || !okType(fn.instrById.get(ins.args[1])?.type)) return false;
+        continue;
+      }
+      if (ins.op === "CollectionAdd") {
+        if (fn.hasCallComparator || ins.args.length !== 2 || fn.instrById.get(ins.args[0])?.type !== TypeKind.PLAIN_OBJ || !okType(fn.instrById.get(ins.args[1])?.type)) return false;
+        if (ins.extra.isVoid ? ins.type !== VOID_UNDEF : ins.type !== TypeKind.PLAIN_OBJ) return false;
+        continue;
+      }
+      if (ins.op === "CollectionSet") {
+        if (fn.hasCallComparator || ins.args.length !== 3 || fn.instrById.get(ins.args[0])?.type !== TypeKind.PLAIN_OBJ || !okType(fn.instrById.get(ins.args[1])?.type) || !okType(fn.instrById.get(ins.args[2])?.type)) return false;
+        if (ins.extra.isVoid ? ins.type !== VOID_UNDEF : ins.type !== TypeKind.PLAIN_OBJ) return false;
+        continue;
+      }
+      if (ins.op === "GetDynProp") {
+        const kt = fn.instrById.get(ins.args[1])?.type;
+        if (!okType(ins.type) || ins.args.length !== 2 || fn.instrById.get(ins.args[0])?.type !== TypeKind.PLAIN_OBJ || (kt !== BOXED_ELEM && kt !== STR_TYPE && kt !== TypeKind.PLAIN_OBJ)) return false;
+        continue;
+      }
+      if (ins.op === "SetDynProp") {
+        const kt = fn.instrById.get(ins.args[1])?.type, vt = fn.instrById.get(ins.args[2])?.type;
+        if (ins.args.length !== 3 || fn.instrById.get(ins.args[0])?.type !== TypeKind.PLAIN_OBJ || kt !== BOXED_ELEM || !okType(vt)) return false;
+        continue;
+      }
+      if (ins.op === "CallJS") {
+        const isProp = Boolean(ins.extra.isPropCall);
+        const minL = isProp ? 1 : 2, maxL = isProp ? 17 : 18;
+        if (ins.args.length < minL || ins.args.length > maxL || fn.instrById.get(ins.args[0])?.type !== TypeKind.PLAIN_OBJ) return false;
+        if (!isProp && fn.instrById.get(ins.args[ins.args.length - 1])?.type !== TypeKind.PLAIN_OBJ) return false;
+        const uArgs = isProp ? ins.args.slice(1) : ins.args.slice(1, -1);
+        if (uArgs.some((a) => !okType(fn.instrById.get(a)?.type))) return false;
+        if (ins.type !== VOID_UNDEF && !okType(ins.type)) return false;
+        if (fn.writtenSeqs?.size > 0 || fn.hasCallComparator) return false;
+        if (b.isLoopHeader) return false;
+        continue;
+      }
       if (ins.op === "CallDirect" || ins.op === "CallSelf") {
         const pList = ins.op === "CallSelf" ? selfParams : c2cSigs.get(ins.extra.callee)?.paramTypes;
         if (!pList || pList.length !== ins.args.length) return false;
         for (let i = 0; i < ins.args.length; i++) {
           const at = fn.instrById.get(ins.args[i])?.type, pt = pList[i];
+          const _tbcBoxArg = Boolean(typeof globalThis !== "undefined" && globalThis.__TALARIA_TBC_TARGET === true) &&
+                             pt === BOXED_ELEM && okType(at) && at !== CMP_FN_TYPE;
           if (at !== pt &&
+              !_tbcBoxArg &&
               !(pt === TypeKind.FLOAT64 && at === TypeKind.INT32) &&
               !(pt === TypeKind.PLAIN_OBJ && at === NULL_TYPE) &&
               !(pt === STR_TYPE && at === NULL_TYPE) &&
@@ -4596,8 +5204,8 @@ function validateCompiledFunction(fn, c2cSigs = new Map(), requireHotWork = true
         if (!okType(t1) || !okType(t2) || t1 === SEQ_TYPE || t2 === SEQ_TYPE || t1 === STR_TYPE || t2 === STR_TYPE) return false;
         continue;
       }
-      if (ins.type === TypeKind.ANY_JS || ins.type === TypeKind.BOTTOM) {
-        if (!["Jump", "Branch", "Return", "ReturnAgg", "Deopt", "SetElem", "SetProp", "AssertStdIter", "GuardProto", "CallMethodKernel", "CallSelf"].includes(ins.op)) return false;
+      if (ins.type === TypeKind.ANY_JS || ins.type === TypeKind.BOTTOM || ins.type === VOID_UNDEF) {
+        if (!["Jump", "Branch", "Return", "ReturnAgg", "Deopt", "SetElem", "SetProp", "SetDynProp", "CollectionAdd", "CollectionSet", "AssertStdIter", "GuardProto", "CallMethodKernel", "CallJS", "CallSelf"].includes(ins.op)) return false;
       }
       const isNumTy = (t) => t === TypeKind.INT32 || t === TypeKind.FLOAT64;
       const isNumOrBool = (t) => isNumTy(t) || t === TypeKind.BOOL;
@@ -4611,6 +5219,8 @@ function validateCompiledFunction(fn, c2cSigs = new Map(), requireHotWork = true
         if ((lTy === STR_TYPE || lTy === NULL_TYPE) && (rTy === STR_TYPE || rTy === NULL_TYPE) && (lTy === STR_TYPE || rTy === STR_TYPE || eqOnly)) continue;
         if ((lTy === TypeKind.PLAIN_OBJ || lTy === NULL_TYPE) && (rTy === TypeKind.PLAIN_OBJ || rTy === NULL_TYPE) && eqOnly) continue;
         if ((lTy === SEQ_TYPE || lTy === NULL_TYPE) && (rTy === SEQ_TYPE || rTy === NULL_TYPE) && eqOnly) continue;
+        if (((lTy === BOXED_ELEM && rTy === NULL_TYPE) || (rTy === BOXED_ELEM && lTy === NULL_TYPE)) && eqOnly &&
+            Boolean(typeof globalThis !== "undefined" && globalThis.__TALARIA_TBC_TARGET === true)) continue;
         return false;
       }
       if (ins.op === "AssertStdIter") { if (ins.args.length > 0 && fn.instrById.get(ins.args[0])?.type !== SEQ_TYPE) return false; continue; }
@@ -4658,6 +5268,18 @@ function validateCompiledFunction(fn, c2cSigs = new Map(), requireHotWork = true
     }
     if (!hasCompute) return false;
   }
+  {
+    let sawCallJs = false, sawExplicitDeopt = false, nonCallLoopWork = 0;
+    for (const b of fn.blocks) {
+      for (const ins of b.instrs) {
+        if (ins.dead) continue;
+        if (ins.op === "CallJS") sawCallJs = true;
+        else if (ins.op === "Deopt") sawExplicitDeopt = true;
+        else if (b.loopDepth > 0 && ["BinOp","BinOpI32Wrap","BitOp","MathIntrinsic","CharCodeAt","GetElem","StrSubstring","StrSlice","StrIndexOf"].includes(ins.op)) nonCallLoopWork++;
+      }
+    }
+    if (sawCallJs && (sawExplicitDeopt || !hasAnyLoopHeader(fn) || nonCallLoopWork < 4)) return false;
+  }
   if (checkParamAnchors) {
     // Reject unanchored fallback-FLOAT64 parameters (used strictly in polymorphic === / SetProp / Return / CallMethodKernel with zero numeric evidence)
     const isConcreteNumProducer = (x) => Boolean(x && (
@@ -4691,7 +5313,7 @@ function validateCompiledFunction(fn, c2cSigs = new Map(), requireHotWork = true
         for (const u of b2.instrs) {
           if (u.dead || !u.args.some((a) => comp.has(a))) continue;
           hasAnyRef = true;
-          if (["BinOp","BinOpI32Wrap","BitOp","MathIntrinsic","NumPred","StrFromCharCode","ToStr","NewTypedArray","CallDirect","CallSelf"].includes(u.op) ||
+          if (["BinOp","BinOpI32Wrap","BitOp","MathIntrinsic","NumPred","StrFromCharCode","StrRadix","ToStr","NewTypedArray","CallDirect","CallSelf"].includes(u.op) ||
               (u.op === "UnaryOp" && u.extra.op !== "!") ||
               (u.op === "SetElem" && (comp.has(u.args[1]) || !fn.boxedElemSeqs?.has(u.args[0]))) ||
               (["GetElem","CharCodeAt","StrCodePointAt","StrCharAt","StrElemAt"].includes(u.op) && comp.has(u.args[1])) ||
@@ -4758,6 +5380,7 @@ function evalConst(node, map) {
   if (node.type === "MemberExpression" && !node.computed && node.object.type === "Identifier" && node.property.type === "Identifier") {
     if (node.object.name === "Math" && MATH_CONSTS.has(node.property.name)) return MATH_CONSTS.get(node.property.name);
     if (node.object.name === "Number" && NUMBER_CONSTS.has(node.property.name)) return NUMBER_CONSTS.get(node.property.name);
+    if (map?._enumProps?.get(node.object.name)?.has(node.property.name)) return map._enumProps.get(node.object.name).get(node.property.name);
   }
   if (node.type === "UnaryExpression") {
     const v = evalConst(node.argument, map);
@@ -4791,7 +5414,46 @@ function evalConst(node, map) {
   return undefined;
 }
 
-export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, globalAtomSet, globalStrPool = new Map(), nextUidRef = { val: 0 }, nextCidRef = { val: 1 }, nextBundleIdxRef = { val: 0 }, shapeIcCounterRef = { val: 0 }) {
+function normalizeModuleSpecPath(baseFile, relSpec = null) {
+  let raw = String(baseFile || "").replace(/\\/g, "/");
+  if (relSpec !== null) {
+    const spec = String(relSpec || "").replace(/\\/g, "/");
+    if (!spec.startsWith("./") && !spec.startsWith("../") && !spec.startsWith("/")) return null;
+    if (spec.startsWith("/")) {
+      raw = spec;
+    } else {
+      const slash = raw.lastIndexOf("/");
+      const dir = slash >= 0 ? raw.slice(0, slash) : ".";
+      raw = `${dir}/${spec}`;
+    }
+  }
+  const isAbs = raw.startsWith("/");
+  const parts = raw.split("/");
+  const stack = [];
+  for (const seg of parts) {
+    if (!seg || seg === ".") continue;
+    if (seg === "..") {
+      if (stack.length > 0 && stack[stack.length - 1] !== "..") stack.pop();
+      else if (!isAbs) stack.push("..");
+    } else {
+      stack.push(seg);
+    }
+  }
+  return (isAbs ? "/" : "") + stack.join("/");
+}
+
+function unwrapObjectFreezeArg(initNd) {
+  if (initNd && initNd.type === "CallExpression" && initNd.arguments.length === 1 &&
+      initNd.arguments[0].type === "ObjectExpression" &&
+      initNd.callee.type === "MemberExpression" && !initNd.callee.computed &&
+      initNd.callee.object.type === "Identifier" && initNd.callee.object.name === "Object" &&
+      initNd.callee.property.type === "Identifier" && initNd.callee.property.name === "freeze") {
+    return initNd.arguments[0];
+  }
+  return null;
+}
+
+export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, globalAtomSet, globalStrPool = new Map(), nextUidRef = { val: 0 }, nextCidRef = { val: 1 }, nextBundleIdxRef = { val: 0 }, shapeIcCounterRef = { val: 0 }, sessionExports = null) {
   let parsed;
   try {
     parsed = parseAuto(sourceText);
@@ -4831,16 +5493,28 @@ export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, glo
   };
   let fileHasDirectEval = false;
 
+  const markMutatedLhsBindings = (lhs) => {
+    if (!lhs || typeof lhs !== "object") return;
+    if (lhs.type === "Identifier") { globalMutated.add(lhs.name); return; }
+    if (lhs.type === "AssignmentPattern") { markMutatedLhsBindings(lhs.left); return; }
+    if (lhs.type === "RestElement") { markMutatedLhsBindings(lhs.argument); return; }
+    if (lhs.type === "ArrayPattern") { for (const el of lhs.elements || []) markMutatedLhsBindings(el); return; }
+    if (lhs.type === "ObjectPattern") {
+      for (const pr of lhs.properties || []) {
+        markMutatedLhsBindings(pr.type === "RestElement" ? pr.argument : pr.value);
+      }
+    }
+  };
+
   walkAst(ast, (n) => {
     if (n.type === "CallExpression" && n.callee?.type === "Identifier" && n.callee.name === "eval") fileHasDirectEval = true;
     if (n.type === "WithStatement") fileHasDirectEval = true;
     if (n.type === "AssignmentExpression") {
-      if (n.left.type === "Identifier") globalMutated.add(n.left.name);
-      else walkAst(n.left, (ln) => { if (ln.type === "Identifier") globalMutated.add(ln.name); });
+      markMutatedLhsBindings(n.left);
     }
     if (n.type === "UpdateExpression" && n.argument.type === "Identifier") globalMutated.add(n.argument.name);
     if (n.type === "ForInStatement" || n.type === "ForOfStatement") {
-      walkAst(n.left, (ln) => { if (ln.type === "Identifier") globalMutated.add(ln.name); });
+      markMutatedLhsBindings(n.left);
     }
     if (n.type === "VariableDeclaration") {
       for (const d of n.declarations) {
@@ -4854,6 +5528,11 @@ export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, glo
     }
     if ((n.type === "FunctionDeclaration" || n.type === "ClassDeclaration") && n.id?.name) {
       declCounts.set(n.id.name, (declCounts.get(n.id.name) || 0) + 1);
+    }
+    if (n.type === "ImportDeclaration") {
+      for (const sp of n.specifiers || []) {
+        if (sp.local?.name) declCounts.set(sp.local.name, (declCounts.get(sp.local.name) || 0) + 1);
+      }
     }
     if (isFnNode(n)) {
       for (const p of n.params) {
@@ -4879,14 +5558,64 @@ export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, glo
   }
   const constsMap = new Map();
   constsMap._unsupported = unsupportedOuterConsts;
+  const constEnumPropsMap = new Map();
+  const symbolBindings = new Set();
+  constsMap._enumProps = constEnumPropsMap;
+  constsMap._symbols = symbolBindings;
   const taAliases = new Map(TA_ENUM_BY_NAME);
+  const frozenEnumNames = new Set();
+  const importedArraySubclasses = new Set();
+  if (!fileHasDirectEval && sessionExports && sessionExports.size > 0) {
+    for (const stmt of ast.body || []) {
+      if (stmt.type !== "ImportDeclaration" || typeof stmt.source?.value !== "string") continue;
+      const targetKey = normalizeModuleSpecPath(fileLabel, stmt.source.value);
+      const srcSummary = targetKey ? sessionExports.get(targetKey) : null;
+      if (!srcSummary) continue;
+      for (const sp of stmt.specifiers || []) {
+        const localNm = sp.local?.name;
+        if (!localNm || globalMutated.has(localNm) || declCounts.get(localNm) !== 1) continue;
+        if (sp.type === "ImportSpecifier") {
+          const impNm = sp.imported?.type === "Identifier" ? sp.imported.name : String(sp.imported?.value || "");
+          if (!impNm) continue;
+          if (srcSummary.consts.has(impNm)) constsMap.set(localNm, srcSummary.consts.get(impNm));
+          if (srcSummary.symbols.has(impNm)) symbolBindings.add(localNm);
+          if (srcSummary.enumProps.has(impNm)) {
+            constEnumPropsMap.set(localNm, srcSummary.enumProps.get(impNm));
+            frozenEnumNames.add(localNm);
+          }
+          if (srcSummary.arraySubclasses.has(impNm)) importedArraySubclasses.add(localNm);
+        } else if (sp.type === "ImportDefaultSpecifier") {
+          if (srcSummary.consts.has("default")) constsMap.set(localNm, srcSummary.consts.get("default"));
+          if (srcSummary.symbols.has("default")) symbolBindings.add(localNm);
+          if (srcSummary.enumProps.has("default")) {
+            constEnumPropsMap.set(localNm, srcSummary.enumProps.get("default"));
+            frozenEnumNames.add(localNm);
+          }
+          if (srcSummary.arraySubclasses.has("default")) importedArraySubclasses.add(localNm);
+        } else if (sp.type === "ImportNamespaceSpecifier" && srcSummary.consts.size > 0) {
+          constEnumPropsMap.set(localNm, new Map(srcSummary.consts));
+        }
+      }
+    }
+  }
   if (!fileHasDirectEval && sourceText.length <= 350000) {
+    const enumCands = new Map();
     walkAst(ast, (n) => {
       if (n.type === "VariableDeclaration") {
         for (const d of n.declarations) {
           if (d.id.type === "Identifier" && d.init && !globalMutated.has(d.id.name) && declCounts.get(d.id.name) === 1) {
+            const frozenObj = (n.kind === "const" && !nonConstBindings.has("Object")) ? unwrapObjectFreezeArg(d.init) : null;
             if (d.init.type === "Identifier" && taAliases.has(d.init.name)) {
               taAliases.set(d.id.name, taAliases.get(d.init.name));
+            } else if (n.kind === "const" && d.init.type === "CallExpression" &&
+                       ((d.init.callee.type === "Identifier" && d.init.callee.name === "Symbol") ||
+                        (d.init.callee.type === "MemberExpression" && !d.init.callee.computed &&
+                         d.init.callee.object.type === "Identifier" && d.init.callee.object.name === "Symbol"))) {
+              symbolBindings.add(d.id.name);
+            } else if (frozenObj && frozenObj.properties.length > 0 && frozenObj.properties.length <= 64) {
+              enumCands.set(d.id.name, { declId: d.id, objExpr: frozenObj, isFrozen: true });
+            } else if (n.kind === "const" && d.init.type === "ObjectExpression" && d.init.properties.length > 0 && d.init.properties.length <= 64) {
+              enumCands.set(d.id.name, { declId: d.id, objExpr: d.init, isFrozen: false });
             } else {
               const val = evalConst(d.init, constsMap);
               if (val !== undefined) constsMap.set(d.id.name, val);
@@ -4895,6 +5624,40 @@ export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, glo
         }
       }
     });
+    if (enumCands.size > 0) {
+      const escapedEnums = new Set();
+      walkAst(ast, (n, par) => {
+        if (n.type === "Identifier" && enumCands.has(n.name)) {
+          if (enumCands.get(n.name).isFrozen) return;
+          if (n === enumCands.get(n.name).declId) return;
+          if (par?.type === "Property" && par.key === n && !par.computed) return;
+          if (par?.type === "MemberExpression" && par.property === n && !par.computed) return;
+          if (par?.type === "MemberExpression" && !par.computed && par.object === n && par.property.type === "Identifier") return;
+          escapedEnums.add(n.name);
+        } else if ((n.type === "AssignmentExpression" && n.left.type === "MemberExpression" && n.left.object.type === "Identifier" && enumCands.has(n.left.object.name)) ||
+                   (n.type === "UpdateExpression" && n.argument.type === "MemberExpression" && n.argument.object.type === "Identifier" && enumCands.has(n.argument.object.name)) ||
+                   (n.type === "UnaryExpression" && n.operator === "delete" && n.argument.type === "MemberExpression" && n.argument.object.type === "Identifier" && enumCands.has(n.argument.object.name))) {
+          const en = n.type === "AssignmentExpression" ? n.left.object.name : n.argument.object.name;
+          escapedEnums.add(en);
+        }
+      });
+      for (const [eName, { objExpr, isFrozen }] of enumCands.entries()) {
+        if (escapedEnums.has(eName)) continue;
+        const pMap = new Map();
+        let allConst = true;
+        for (const pr of objExpr.properties) {
+          if (pr.type !== "Property" || pr.computed || pr.kind !== "init") { allConst = false; break; }
+          const kNm = pr.key.type === "Identifier" ? pr.key.name : (typeof pr.key.value === "string" ? pr.key.value : null);
+          const cv = kNm ? evalConst(pr.value, constsMap) : undefined;
+          if (!kNm || cv === undefined) { allConst = false; break; }
+          pMap.set(kNm, cv);
+        }
+        if (allConst && pMap.size > 0) {
+          constEnumPropsMap.set(eName, pMap);
+          if (isFrozen) frozenEnumNames.add(eName);
+        }
+      }
+    }
   }
 
   const isTbcTarget = true;
@@ -4909,6 +5672,7 @@ export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, glo
   if (scriptGlobals) {
     scriptGlobals._lex = new Set();
     scriptGlobals._constLex = new Set();
+    scriptGlobals._mutated = globalMutated;
     for (const stmt of ast.body || []) {
       if (stmt.type === "VariableDeclaration") {
         for (const d of stmt.declarations) {
@@ -4935,18 +5699,58 @@ export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, glo
     }
   }
 
-  // Annotate every AST function node inside ClassDeclaration / ClassExpression with its lexical enclosing class chain!
-  const annotateClassScopes = (node, clsStack, parent = null) => {
+  // Annotate every AST function node with its lexical enclosing class chain & visible outer lexical bindings
+  const collectScopeDecls = (stmts, baseSet) => {
+    let out = null;
+    const add = (nm) => { if (!nm) return; if (!out) out = new Set(baseSet); out.add(nm); };
+    for (const st of stmts || []) {
+      const d = (st.type === "ExportNamedDeclaration" || st.type === "ExportDefaultDeclaration") ? st.declaration : st;
+      if (!d) continue;
+      if ((d.type === "FunctionDeclaration" || d.type === "ClassDeclaration") && d.id?.name) add(d.id.name);
+      else if (d.type === "VariableDeclaration") {
+        for (const vd of d.declarations) walkAst(vd.id, (idn) => { if (idn.type === "Identifier") add(idn.name); });
+      } else if (st.type === "ImportDeclaration") {
+        for (const sp of st.specifiers || []) if (sp.local?.name) add(sp.local.name);
+      }
+    }
+    return out || baseSet;
+  };
+  const annotateClassScopes = (node, clsStack, lexVisible, parent = null) => {
     if (!node || typeof node !== "object") return;
     let nextStack = clsStack;
+    let nextLex = lexVisible;
+    if (node.type === "Program" || node.type === "BlockStatement") {
+      nextLex = collectScopeDecls(node.body, lexVisible);
+    }
     if (node.type === "ClassDeclaration" || node.type === "ClassExpression") {
       const cn = node.id?.name || (parent?.type === "VariableDeclarator" && parent.id.type === "Identifier" ? parent.id.name : null);
-      if (cn) nextStack = [...clsStack, cn];
+      if (cn) {
+        nextStack = [...clsStack, cn];
+        if (!nextLex.has(cn)) { nextLex = new Set(nextLex); nextLex.add(cn); }
+      }
     }
-    if (isFnNode(node) && nextStack.length > 0) node._enclosingClasses = nextStack;
-    forEachAstChild(node, (ch) => annotateClassScopes(ch, nextStack, node));
+    if (isFnNode(node)) {
+      if (nextStack.length > 0) node._enclosingClasses = nextStack;
+      node._visibleLexBindings = nextLex;
+      let innerLex = nextLex;
+      if (node.id?.name && !innerLex.has(node.id.name)) { innerLex = new Set(innerLex); innerLex.add(node.id.name); }
+      for (const p of node.params || []) {
+        walkAst(p.type === "AssignmentPattern" ? p.left : p, (pn) => {
+          if (pn.type === "Identifier" && !innerLex.has(pn.name)) { innerLex = new Set(innerLex); innerLex.add(pn.name); }
+        });
+      }
+      walkBodyNoNestedFn(node.body, (bn) => {
+        if (bn.type === "VariableDeclaration" && bn.kind === "var") {
+          for (const vd of bn.declarations) walkAst(vd.id, (idn) => {
+            if (idn.type === "Identifier" && !innerLex.has(idn.name)) { innerLex = new Set(innerLex); innerLex.add(idn.name); }
+          });
+        }
+      });
+      nextLex = innerLex;
+    }
+    forEachAstChild(node, (ch) => annotateClassScopes(ch, nextStack, nextLex, node));
   };
-  annotateClassScopes(ast, []);
+  annotateClassScopes(ast, [], new Set());
 
   // Harvest Same-Bundle Pure Constructors, ES2022 #private Fields/Getters/Methods & Prototype/Static Methods
   const bundleOopInfo = isTbcTarget && !fileHasDirectEval ? {
@@ -4964,6 +5768,7 @@ export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, glo
     subclassedClasses: new Set(), // base classes extended via `extends Base`
     superClassOf: new Map(),      // derivedClass -> baseClass
     allClassNames: new Set(),
+    arraySubclasses: new Set(),
     strictObjFields: new Set(),
     strictBoolFields: new Set(),
     callableKernelNodes: new Set(),
@@ -4971,9 +5776,15 @@ export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, glo
     rawMethodNodes: [],           // [{ className, methodName, kernelKey, isPrivate, fnNode }]
     kernelMethodRetTy: new Map(), // methodName or `${className}.#${name}` -> retType
     kernelMethodParamObj: new Map(), // kernelKey -> Set<userArgIdx> expecting PLAIN_OBJ
+    preLiveCallJsProps: new Map(),
+    preLiveFreeCallJsArities: new Set(),
   } : null;
 
   if (bundleOopInfo) {
+    for (const impArrCls of importedArraySubclasses) {
+      bundleOopInfo.allClassNames.add(impArrCls);
+      bundleOopInfo.arraySubclasses.add(impArrCls);
+    }
     // Pass 0: Collect all class names, inheritance links, private fields/methods, trivial private getters & mutated static props
     walkAst(ast, (stmt, parent) => {
       if (stmt.type === "AssignmentExpression" && stmt.left.type === "MemberExpression" && !stmt.left.computed &&
@@ -4987,6 +5798,14 @@ export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, glo
         if (stmt.superClass?.type === "Identifier") {
           bundleOopInfo.subclassedClasses.add(stmt.superClass.name);
           bundleOopInfo.superClassOf.set(cName, stmt.superClass.name);
+          if (stmt.superClass.name === "Array" && !globalMutated.has(cName)) {
+            const els = stmt.body?.body || [];
+            const canFastSubArr = els.every((el) =>
+              !(el.type === "PropertyDefinition" && !el.static) &&
+              !(el.type === "MethodDefinition" && !el.static &&
+                (el.kind === "constructor" || (el.key?.type === "Identifier" && el.key.name === "push"))));
+            if (canFastSubArr) bundleOopInfo.arraySubclasses.add(cName);
+          }
         }
         const pFields = new Set();
         const pMethods = new Set();
@@ -5029,7 +5848,7 @@ export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, glo
       const refs = new Set();
       if (!rootNd) return refs;
       walkAst(rootNd, (n, par) => {
-        if (n.type !== "Identifier" || localNames.has(n.name) || BUILTIN_GLOBALS.has(n.name) || n.name === "undefined") return;
+        if (n.type !== "Identifier" || localNames.has(n.name) || BUILTIN_GLOBALS.has(n.name) || n.name === "undefined" || constEnumPropsMap.has(n.name)) return;
         if (par?.type === "MemberExpression" && par.property === n && !par.computed) return;
         if (par?.type === "Property" && par.key === n && !par.computed) return;
         if (par?.type === "VariableDeclarator" && par.id === n) return;
@@ -5052,6 +5871,9 @@ export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, glo
         case "BinaryExpression":
           return ["+", "-", "*", "/", "%", "**", "<<", ">>", ">>>", "|", "&", "^", "===", "!==", "==", "!=", "<", "<=", ">", ">="].includes(nd.operator) &&
                  isSafeInlineExpr(nd.left, allowedIds, ownerClass, depth + 1) && isSafeInlineExpr(nd.right, allowedIds, ownerClass, depth + 1);
+        case "LogicalExpression":
+          return (nd.operator === "&&" || nd.operator === "||") &&
+                 isSafeInlineExpr(nd.left, allowedIds, ownerClass, depth + 1) && isSafeInlineExpr(nd.right, allowedIds, ownerClass, depth + 1);
         case "ConditionalExpression":
           return isSafeInlineExpr(nd.test, allowedIds, ownerClass, depth + 1) &&
                  isSafeInlineExpr(nd.consequent, allowedIds, ownerClass, depth + 1) &&
@@ -5064,6 +5886,7 @@ export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, glo
           }
           if (nd.property.type !== "Identifier") return false;
           if (nd.object.type === "Identifier" && nd.object.name === "Math") return MATH_CONSTS.has(nd.property.name);
+          if (nd.object.type === "Identifier" && !allowedIds.has(nd.object.name) && constEnumPropsMap.get(nd.object.name)?.has(nd.property.name)) return true;
           return isSafeInlineExpr(nd.object, allowedIds, ownerClass, depth + 1);
         case "NewExpression":
           if (nd.callee.type !== "Identifier" || nd.arguments.some((a) => a.type === "SpreadElement")) return false;
@@ -5094,8 +5917,8 @@ export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, glo
     };
 
     const isSafeInlineBlock = (blockNd, paramsList, ownerClass, selfMethodName) => {
-      if (!blockNd || blockNd.type !== "BlockStatement" || blockNd.body.length === 0 || blockNd.body.length > 10) return false;
-      if (blockNd.end - blockNd.start > 900) return false;
+      if (!blockNd || blockNd.type !== "BlockStatement" || blockNd.body.length === 0 || blockNd.body.length > 20) return false;
+      if (blockNd.end - blockNd.start > 1600) return false;
       let bad = false;
       let stmtCnt = 0;
       const localNames = new Set(paramsList);
@@ -5119,13 +5942,15 @@ export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, glo
         }
         if (n.type === "ExpressionStatement" || n.type === "ReturnStatement" || n.type === "IfStatement" || n.type === "VariableDeclaration") {
           stmtCnt++;
-          if (stmtCnt > 14) { bad = true; return; }
+          if (stmtCnt > 24) { bad = true; return; }
         }
         if (n.type === "CallExpression") {
           if (n.arguments.some((a) => a.type === "SpreadElement")) { bad = true; return; }
           if (n.callee.type === "MemberExpression" && !n.callee.computed) {
             const pNm = n.callee.property.type === "PrivateIdentifier" ? ("#" + n.callee.property.name) : n.callee.property.name;
             if (pNm === selfMethodName) { bad = true; return; }
+          } else if (n.callee.type === "Identifier" && n.callee.name !== selfMethodName && n.callee.name !== "eval") {
+            // allow non-recursive free call inside inlined sibling block
           } else {
             bad = true;
             return;
@@ -5334,7 +6159,7 @@ export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, glo
       walkAst(root, (nd) => {
         if (nd.type === "NewExpression") {
           const cn = nd.callee?.name;
-          if (cn !== "Array" && !bundleOopInfo.ctors.has(cn)) badNew = true;
+          if (cn !== "Array" && !bundleOopInfo.ctors.has(cn) && !bundleOopInfo.arraySubclasses.has(cn)) badNew = true;
         }
       });
       if (badNew) {
@@ -5720,6 +6545,19 @@ export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, glo
         if (!hasRealBodyOp) continue;
         const msig = computeFunctionC2CSig(mfn);
         if (!msig) continue;
+        for (const mbk of mfn.blocks) {
+          for (const mins of mbk.instrs) {
+            if (mins.dead || mins.op !== "CallJS") continue;
+            if (mins.extra.isPropCall && mins.extra.prop) {
+              const mac = mins.args.length - 1;
+              let ms = bundleOopInfo.preLiveCallJsProps.get(mins.extra.prop);
+              if (!ms) { ms = new Set(); bundleOopInfo.preLiveCallJsProps.set(mins.extra.prop, ms); }
+              ms.add(mac);
+            } else {
+              bundleOopInfo.preLiveFreeCallJsArities.add(mins.args.length - 2);
+            }
+          }
+        }
         const rt = msig.retType === AGG_RET ? (msig.aggMeta?.isTuple ? null : TypeKind.PLAIN_OBJ) : msig.retType;
         if (!rt) continue;
         if (!bundleOopInfo.subclassedClasses.has(rm.className)) {
@@ -5774,6 +6612,132 @@ export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, glo
       }
       if (!changedVotes) break;
     }
+  }
+
+  if (!fileHasDirectEval && sessionExports) {
+    const modKey = normalizeModuleSpecPath(fileLabel);
+    if (modKey) {
+      const modSummary = {
+        consts: new Map(),
+        enumProps: new Map(),
+        symbols: new Set(),
+        arraySubclasses: new Set(),
+      };
+      const recordLocalExport = (localNm, expNm) => {
+        if (!localNm || !expNm || globalMutated.has(localNm) || declCounts.get(localNm) !== 1) return;
+        if (!nonConstBindings.has(localNm)) {
+          if (constsMap.has(localNm)) modSummary.consts.set(expNm, constsMap.get(localNm));
+          if (symbolBindings.has(localNm)) modSummary.symbols.add(expNm);
+          if (frozenEnumNames.has(localNm) && constEnumPropsMap.has(localNm)) {
+            modSummary.enumProps.set(expNm, constEnumPropsMap.get(localNm));
+          }
+        }
+        if (bundleOopInfo?.arraySubclasses.has(localNm)) modSummary.arraySubclasses.add(expNm);
+      };
+      for (const stmt of ast.body || []) {
+        if (stmt.type === "ExportNamedDeclaration") {
+          if (stmt.declaration) {
+            const d = stmt.declaration;
+            if (d.type === "VariableDeclaration" && d.kind === "const") {
+              for (const vd of d.declarations) {
+                if (vd.id.type === "Identifier") recordLocalExport(vd.id.name, vd.id.name);
+              }
+            } else if (d.type === "ClassDeclaration" && d.id?.name) {
+              recordLocalExport(d.id.name, d.id.name);
+            }
+          } else if (stmt.source && typeof stmt.source.value === "string") {
+            const reKey = normalizeModuleSpecPath(fileLabel, stmt.source.value);
+            const reSum = reKey ? sessionExports.get(reKey) : null;
+            if (reSum) {
+              for (const sp of stmt.specifiers || []) {
+                const sNm = sp.local?.type === "Identifier" ? sp.local.name : String(sp.local?.value || "");
+                const eNm = sp.exported?.type === "Identifier" ? sp.exported.name : String(sp.exported?.value || "");
+                if (!sNm || !eNm) continue;
+                if (reSum.consts.has(sNm)) modSummary.consts.set(eNm, reSum.consts.get(sNm));
+                if (reSum.symbols.has(sNm)) modSummary.symbols.add(eNm);
+                if (reSum.enumProps.has(sNm)) modSummary.enumProps.set(eNm, reSum.enumProps.get(sNm));
+                if (reSum.arraySubclasses.has(sNm)) modSummary.arraySubclasses.add(eNm);
+              }
+            }
+          } else {
+            for (const sp of stmt.specifiers || []) {
+              const lNm = sp.local?.type === "Identifier" ? sp.local.name : null;
+              const eNm = sp.exported?.type === "Identifier" ? sp.exported.name : String(sp.exported?.value || "");
+              if (lNm && eNm) recordLocalExport(lNm, eNm);
+            }
+          }
+        } else if (stmt.type === "ExportDefaultDeclaration") {
+          const d = stmt.declaration;
+          if (d?.type === "Identifier") {
+            recordLocalExport(d.name, "default");
+          } else if (d?.type === "ClassDeclaration" && d.id?.name) {
+            recordLocalExport(d.id.name, "default");
+          } else {
+            const frz = !nonConstBindings.has("Object") ? unwrapObjectFreezeArg(d) : null;
+            if (frz && frz.properties.length > 0 && frz.properties.length <= 64) {
+              const pMap = new Map();
+              let allC = true;
+              for (const pr of frz.properties) {
+                if (pr.type !== "Property" || pr.computed || pr.kind !== "init") { allC = false; break; }
+                const kNm = pr.key.type === "Identifier" ? pr.key.name : (typeof pr.key.value === "string" ? pr.key.value : null);
+                const cv = kNm ? evalConst(pr.value, constsMap) : undefined;
+                if (!kNm || cv === undefined) { allC = false; break; }
+                pMap.set(kNm, cv);
+              }
+              if (allC && pMap.size > 0) modSummary.enumProps.set("default", pMap);
+            } else {
+              const cv = evalConst(d, constsMap);
+              if (cv !== undefined) modSummary.consts.set("default", cv);
+            }
+          }
+        } else if (stmt.type === "ExportAllDeclaration" && typeof stmt.source?.value === "string" && !stmt.exported) {
+          const reKey = normalizeModuleSpecPath(fileLabel, stmt.source.value);
+          const reSum = reKey ? sessionExports.get(reKey) : null;
+          if (reSum) {
+            for (const [k, v] of reSum.consts.entries()) if (k !== "default" && !modSummary.consts.has(k)) modSummary.consts.set(k, v);
+            for (const k of reSum.symbols) if (k !== "default") modSummary.symbols.add(k);
+            for (const [k, v] of reSum.enumProps.entries()) if (k !== "default" && !modSummary.enumProps.has(k)) modSummary.enumProps.set(k, v);
+            for (const k of reSum.arraySubclasses) if (k !== "default") modSummary.arraySubclasses.add(k);
+          }
+        }
+      }
+      if (modSummary.consts.size > 0 || modSummary.enumProps.size > 0 || modSummary.symbols.size > 0 || modSummary.arraySubclasses.size > 0) {
+        sessionExports.set(modKey, modSummary);
+      }
+    }
+  }
+
+  const fileLiveCallJsProps = new Map(); // propName -> Set<argc>
+  const fileLiveFreeCallJsArities = new Set(bundleOopInfo?.preLiveFreeCallJsArities || []); // Set<argc>
+  if (bundleOopInfo?.preLiveCallJsProps) {
+    for (const [pk, ps] of bundleOopInfo.preLiveCallJsProps.entries()) fileLiveCallJsProps.set(pk, new Set(ps));
+  }
+  const recordLiveCallJsFromFn = (fn) => {
+    for (const b of fn.blocks) {
+      for (const ins of b.instrs) {
+        if (ins.dead || ins.op !== "CallJS") continue;
+        if (ins.extra.isPropCall && ins.extra.prop) {
+          const ac = ins.args.length - 1;
+          let s = fileLiveCallJsProps.get(ins.extra.prop);
+          if (!s) { s = new Set(); fileLiveCallJsProps.set(ins.extra.prop, s); }
+          s.add(ac);
+        } else {
+          fileLiveFreeCallJsArities.add(ins.args.length - 2);
+        }
+      }
+    }
+  };
+  const potentialCbProps = new Set();
+  let hasPotentialFreeCall = false;
+  if (isTbcTarget && !fileHasDirectEval) {
+    walkAst(ast, (n) => {
+      if (n.type !== "CallExpression" || isRecognizedInlineHofCall(n)) return;
+      if (n.callee.type === "MemberExpression" && !n.callee.computed && n.callee.property.type === "Identifier") {
+        potentialCbProps.add(n.callee.property.name);
+      } else if (n.callee.type === "Identifier") {
+        hasPotentialFreeCall = true;
+      }
+    });
   }
 
   const edits = [];
@@ -5880,8 +6844,8 @@ export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, glo
       const visibleHelperNames = new Set([...visibleHelpers.keys(), ...directNamedHelpers.keys()]);
       const builders = new Map();
       const declBuilders = new Map(visibleHelpers);
-      // Note: top-level module/script var/let bindings are Only JSVarRef when inside a parent function scope (fnOwner !== null)!
-      const lexicalVarRefEligible = fnOwner ? localNonConstVars : new Set();
+      // Top-level ESM let/var bindings live in the module's JSVarRef closure table (whereas classic-script globals use scriptGlobals)
+      const lexicalVarRefEligible = (fnOwner || !isClassicScript) ? localNonConstVars : new Set();
 
       for (let idx = 0; idx < candidateFnNodes.length; idx++) {
         const { fnNode, parent, assignedName } = candidateFnNodes[idx];
@@ -5956,11 +6920,31 @@ export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, glo
           if (!calledHelpers.has(sub)) { calledHelpers.add(sub); _chQ.push(sub); }
         }
       }
+      const getPassiveCbKey = (fnNode, parent) => {
+        if (!isTbcTarget || fnNode.async || fnNode.generator || (fnNode.end - fnNode.start) > 480) return null;
+        if (parent && parent.type === "Property" && parent.kind === "init" && !parent.computed && parent.key?.type === "Identifier") {
+          return potentialCbProps.has(parent.key.name) ? parent.key.name : null;
+        }
+        if (parent && parent.type === "AssignmentExpression" && parent.right === fnNode &&
+            parent.left.type === "MemberExpression" && !parent.left.computed && parent.left.property.type === "Identifier") {
+          return potentialCbProps.has(parent.left.property.name) ? parent.left.property.name : null;
+        }
+        if (parent && parent.type === "MethodDefinition" && !parent.static && parent.kind === "method" && !parent.computed && parent.key?.type === "Identifier") {
+          return potentialCbProps.has(parent.key.name) ? parent.key.name : null;
+        }
+        if (hasPotentialFreeCall && parent &&
+            (parent.type === "CallExpression" || parent.type === "NewExpression" ||
+             parent.type === "VariableDeclarator" || fnNode.type === "FunctionDeclaration")) {
+          return "*";
+        }
+        return null;
+      };
       const stressAdm = isStressAdmission();
-      for (const [fnNode, { bld, name }] of builders.entries()) {
+      for (const [fnNode, { bld, parent, name }] of builders.entries()) {
         if (bld.abortedReason) { bld.fn.fallbackOnly = true; continue; }
+        const cbKey = getPassiveCbKey(fnNode, parent);
         if (!stressAdm && bld.loopCount === 0 && !bld.hasSelfCalls && bld.directHelperCalls.length === 0 &&
-            !calledHelpers.has(name) && !bundleOopInfo?.callableKernelNodes.has(fnNode) &&
+            !calledHelpers.has(name) && !bundleOopInfo?.callableKernelNodes.has(fnNode) && !cbKey &&
             (fnNode.end - fnNode.start) < 240) {
           bld.fn.fallbackOnly = true;
           continue;
@@ -6012,7 +6996,7 @@ export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, glo
         if (fn.fallbackOnly) continue;
         if (fnNode.generator || fnNode.async) continue;
         if (parent && parent.type === "CallExpression" && parent.callee === fnNode) continue;
-        if (parent && parent.type === "MethodDefinition" && parent.kind !== "method") continue;
+        if (parent && parent.type === "MethodDefinition" && parent.kind !== "method" && !(isTbcTarget && !parent.static && parent.kind === "get" && !parent.computed && fnNode.params.length === 0)) continue;
         if (parent && parent.type === "Property" && (parent.kind === "get" || parent.kind === "set")) continue;
         if (bld.helperCaptureMap.size > 0) {
           const neededHelpers = new Set();
@@ -6047,26 +7031,48 @@ export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, glo
                                  !fn.blocks.some((b) => b.instrs.some((i) => !i.dead && i.op === "Return"));
         if (isPureDeoptEntry) continue;
         const candOop = Boolean(bundleOopInfo?.callableKernelNodes.has(fnNode));
+        const cbKey = getPassiveCbKey(fnNode, parent);
         const meetsSlWork = hasAnyLoopHeader(fn) || fn.hasCallSelf || computeStraightLineWork(fn) >= getMinSlWork();
-        if (!meetsSlWork && !candOop) continue;
+        if (!meetsSlWork && !candOop && !cbKey) continue;
         scalarizeNonEscapingObjects(fn);
-        const meetsPostSroaWork = hasAnyLoopHeader(fn) || fn.hasCallSelf || computeStraightLineWork(fn) >= getMinSlWork();
-        if (!meetsPostSroaWork && !candOop) continue;
+        const postSroaSl = computeStraightLineWork(fn);
+        const meetsPostSroaWork = hasAnyLoopHeader(fn) || fn.hasCallSelf || postSroaSl >= getMinSlWork();
+        const candPassiveCb = Boolean(cbKey && !hasAnyLoopHeader(fn) && !fn.hasCallSelf && postSroaSl >= 1 && postSroaSl <= 32);
+        if (!meetsPostSroaWork && !candOop && !candPassiveCb) continue;
         inferUniversalTypes(fn, c2cTargetMap.sigs);
         optimizeCFG(fn);
         const hotValid = meetsPostSroaWork && validateCompiledFunction(fn, c2cTargetMap.sigs, true, true);
         const oopValid = !hotValid && candOop && validateCompiledFunction(fn, c2cTargetMap.sigs, false, true);
-        if (!hotValid && !oopValid) continue;
+        const passiveCbValid = !hotValid && !oopValid && candPassiveCb && !bld.usesThis && validateCompiledFunction(fn, c2cTargetMap.sigs, false, false);
+        if (!hotValid && !oopValid && !passiveCbValid) continue;
         const sig = computeFunctionC2CSig(fn);
-        if (!sig) continue;
-        preparedEntries.push({ fnNode, bld, parent, name, sig, fn, hotValid, kKey: bundleOopInfo?.fnNodeToKernelKey.get(fnNode) || null });
+        if (!sig || (passiveCbValid && sig.retType === AGG_RET)) continue;
+        preparedEntries.push({
+          fnNode, bld, parent, name, sig, fn, hotValid, oopValid, passiveCbValid, cbKey,
+          kKey: bundleOopInfo?.fnNodeToKernelKey.get(fnNode) || null,
+        });
       }
 
-      // Transitively retain short polymorphic OOP overrides ONLY when targeted by a live CallMethodKernel with compatible arity!
+      // Transitively retain short polymorphic OOP overrides & passive C2C callbacks ONLY when targeted by a live caller!
       const liveCmkArities = new Map(); // kKey -> Set<argc>
       const matchesLiveCmk = (pe) => {
-        if (!pe.kKey) return false;
+        if (!pe.oopValid || !pe.kKey) return false;
         const arSet = liveCmkArities.get(pe.kKey);
+        if (!arSet) return false;
+        for (const ac of arSet) {
+          if (ac >= pe.bld.minArgs) return true;
+        }
+        return false;
+      };
+      const matchesLivePassiveCb = (pe) => {
+        if (!pe.passiveCbValid || !pe.cbKey) return false;
+        if (pe.cbKey === "*") {
+          for (const ac of fileLiveFreeCallJsArities) {
+            if (ac >= pe.bld.minArgs) return true;
+          }
+          return false;
+        }
+        const arSet = fileLiveCallJsProps.get(pe.cbKey);
         if (!arSet) return false;
         for (const ac of arSet) {
           if (ac >= pe.bld.minArgs) return true;
@@ -6078,6 +7084,12 @@ export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, glo
         cmkChanged = false;
         for (const pe of preparedEntries) {
           if (!pe.hotValid && !matchesLiveCmk(pe)) continue;
+          const prevPropCnt = fileLiveCallJsProps.size;
+          const prevFreeCnt = fileLiveFreeCallJsArities.size;
+          recordLiveCallJsFromFn(pe.fn);
+          if (fileLiveCallJsProps.size !== prevPropCnt || fileLiveFreeCallJsArities.size !== prevFreeCnt) {
+            cmkChanged = true;
+          }
           for (const b of pe.fn.blocks) {
             for (const ins of b.instrs) {
               if (!ins.dead && ins.op === "CallMethodKernel" && ins.extra.prop) {
@@ -6093,7 +7105,9 @@ export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, glo
 
       const readyEntries = [];
       for (const pe of preparedEntries) {
-        if (!pe.hotValid && !matchesLiveCmk(pe)) continue;
+        const isLiveOop = !pe.hotValid && matchesLiveCmk(pe);
+        const isPassiveC2C = !pe.hotValid && !isLiveOop && !bundleCmpInfo.list.some((rc) => rc.fnNode === pe.fnNode) && matchesLivePassiveCb(pe);
+        if (!pe.hotValid && !isLiveOop && !isPassiveC2C) continue;
         const { fnNode, bld, parent, name, sig, fn } = pe;
 
         // Materialize any C2C helper targets still called via CallDirect after inlining!
@@ -6116,7 +7130,7 @@ export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, glo
             }
           }
         }
-        readyEntries.push({ fnNode, bld, parent, name, sig });
+        readyEntries.push({ fnNode, bld, parent, name, sig, isPassiveC2C });
       }
 
       // Register C2C helper workers used by CallDirect for TBC emission
@@ -6129,7 +7143,7 @@ export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, glo
 
       // Register TBC kernels + their raw workers
       for (const ent of readyEntries) {
-        const { fnNode, bld, parent, name, sig } = ent;
+        const { fnNode, bld, parent, name, sig, isPassiveC2C } = ent;
         const existingW = c2cTargetMap.workersByName.get(name);
         let uid;
         let mutCapTypes;
@@ -6147,14 +7161,17 @@ export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, glo
           parent && (parent.type === "MethodDefinition" || parent.type === "Property") && !parent.computed && parent.key?.name
             ? (parent.key.type === "PrivateIdentifier" ? ("#" + parent.key.name) : parent.key.name)
             : name;
-        emittedKernels.push({ kid, uid, fileLabel, fnName: methodLabel, captures: [...bld.capturedList], bld, sig, mutCapTypes });
+        emittedKernels.push({ kid, uid, fileLabel, fnName: methodLabel, captures: [...bld.capturedList], bld, sig, mutCapTypes, isPassiveC2C: Boolean(isPassiveC2C) });
 
-        const privKeepAlive = (fnNode._enclosingClasses?.length > 0)
-          ? bld.capturedList.filter((c) => c.startsWith("#"))
-          : [];
-        const keepAliveJs = privKeepAlive.length > 0
-          ? ` if (0) { ${privKeepAlive.map((c) => `this.${c};`).join(" ")} }`
-          : "";
+        const keepStmts = [];
+        for (const c of bld.capturedList) {
+          if (c.startsWith("#")) {
+            if (fnNode._enclosingClasses?.length > 0) keepStmts.push(`this.${c};`);
+          } else {
+            keepStmts.push(`${c};`);
+          }
+        }
+        const keepAliveJs = keepStmts.length > 0 ? ` if (0) { ${keepStmts.join(" ")} }` : "";
         if (fnNode.body.type === "BlockStatement") {
           let dirInsertPos = fnNode.body.start + 1;
           for (const st of fnNode.body.body) {
@@ -6167,7 +7184,9 @@ export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, glo
           const origExprSrc = sourceText.slice(fnNode.body.start, fnNode.body.end);
           const sFrom = fnNode.params.length ? fnNode.params[fnNode.params.length - 1].end : fnNode.start;
           const arw = sourceText.indexOf("=>", sFrom);
-          edits.push({ start: arw >= 0 ? arw + 2 : fnNode.body.start, end: fnNode.end, replacement: ` { "use tlr:${kid + 1}"; return (${origExprSrc}); }` });
+          const edObj = { start: arw >= 0 ? arw + 2 : fnNode.body.start, end: fnNode.end, replacement: ` { "use tlr:${kid + 1}";${keepAliveJs} return (${origExprSrc}); }` };
+          fnNode._tlrArrowEdit = edObj;
+          edits.push(edObj);
         }
       }
     }
@@ -6198,6 +7217,8 @@ export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, glo
           else break;
         }
         edits.push({ start: dp, end: dp, replacement: ` "use tlr_c:${rc.cid}";` });
+      } else if (rc.fnNode._tlrArrowEdit) {
+        rc.fnNode._tlrArrowEdit.replacement = rc.fnNode._tlrArrowEdit.replacement.replace(/^ \{ /, ` { "use tlr_c:${rc.cid}"; `);
       } else {
         const origEx = sourceText.slice(rc.fnNode.body.start, rc.fnNode.body.end);
         const sFrom = rc.fnNode.params.length ? rc.fnNode.params[rc.fnNode.params.length - 1].end : rc.fnNode.start;
@@ -6225,25 +7246,30 @@ export function createTalariaSession() {
   const allKernels = [];
   const allRawWorkers = [];
   const allCmpEntries = [];
+  const sessionExports = new Map();
 
   return {
     transformFile(sourceText, fileLabel = "<input>", forceModule = false) {
+      const _prevTbc = globalThis.__TALARIA_TBC_TARGET;
       const _prevMod = globalThis.__TALARIA_FORCE_MODULE;
+      globalThis.__TALARIA_TBC_TARGET = true;
       globalThis.__TALARIA_FORCE_MODULE = Boolean(forceModule);
       let res;
       try {
         res = compileJsFileSelectiveAot(
-          sourceText,
-          fileLabel,
-          nextKidRef,
-          atomSet,
-          globalStrPool,
-          nextUidRef,
-          nextCidRef,
-          nextBundleIdxRef,
-          shapeIcCounterRef
-        );
+        sourceText,
+        fileLabel,
+        nextKidRef,
+        atomSet,
+        globalStrPool,
+        nextUidRef,
+        nextCidRef,
+        nextBundleIdxRef,
+        shapeIcCounterRef,
+        sessionExports
+      );
       } finally {
+        globalThis.__TALARIA_TBC_TARGET = _prevTbc;
         globalThis.__TALARIA_FORCE_MODULE = _prevMod;
       }
       if (res.compiledCount > 0) {
@@ -6262,6 +7288,7 @@ export function createTalariaSession() {
         selectSroaProperties,
         computeLoopBodyWeight,
         computeStraightLineWork,
+        computeNonLoopWork,
         hasAnyLoopHeader,
       });
     },

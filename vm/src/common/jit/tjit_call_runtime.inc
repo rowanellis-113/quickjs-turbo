@@ -77,7 +77,7 @@ static inline int tjit_direct_call_js_nt(JSContext *ctx, JSValueConst func_obj,
             return -1;
     }
 #ifdef QJS_TALARIA_ZERO_FRAME
-    if (unlikely(cb->tlr_kernel_id != 0 && !is_ctor))
+    if (unlikely(tlr_bc_has_kernel(cb) && !is_ctor))
         return tlr_invoke_bytecode_kernel(ctx, cb, p, this_val, argc, call_argv, pret);
 #endif
     TJitCode *jc = cb->tjit_code;

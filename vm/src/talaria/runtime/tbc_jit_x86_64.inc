@@ -320,6 +320,9 @@ static inline bool tbc_op_may_write_ri(uint8_t op)
     case TBC_OP_SROA_LOAD:
     case TBC_OP_CALL_WORKER:
     case TBC_OP_CALL_METHOD_KERNEL:
+    case TBC_OP_COLLECTION_OP:
+    case TBC_OP_DYN_PROP:
+    case TBC_OP_CALL_JS:
         return true;
     default:
         return false;
@@ -1172,17 +1175,29 @@ static bool tbc_compile_worker_native(TbcImage *img, TbcWorker *w)
                 tbc_jb_b3(&jb, 0x0F, sub == 14u ? 0x94 : 0x95, 0xC0);
                 tbc_emit_store_ri_eax(&jb, dst);
 #if !defined(JS_NAN_BOXING)
-            } else if (sub == 10u || sub == 11u || sub == 16u || sub == 17u || sub == 20u ||
-                       sub == 21u) {
+            } else if (sub == 16u || sub == 17u) {
+                tbc_jb_b3(&jb, 0x49, 0x8B, 0x8E);
+                tbc_jb_i32(&jb, (int32_t)offsetof(TbcExecFrame, rv));
+                tbc_jb_b2(&jb, 0x8B, 0x91);
+                tbc_jb_i32(&jb, (int32_t)((uint32_t)a * 16u + (uint32_t)offsetof(JSValue, tag)));
+                tbc_jb_b2(&jb, 0x31, 0xC0);
+                tbc_jb_b3(&jb, 0x83, 0xFA, (uint8_t)JS_TAG_NULL);
+                tbc_jb_b3(&jb, 0x0F, 0x94, 0xC0);
+                tbc_jb_b2(&jb, 0x31, 0xC9);
+                tbc_jb_b3(&jb, 0x83, 0xFA, (uint8_t)JS_TAG_UNDEFINED);
+                tbc_jb_b3(&jb, 0x0F, 0x94, 0xC1);
+                tbc_jb_b2(&jb, 0x09, 0xC8);
+                if (sub == 17u)
+                    tbc_jb_b3(&jb, 0x83, 0xF0, 0x01);
+                tbc_emit_store_ri_eax(&jb, dst);
+            } else if (sub == 10u || sub == 11u || sub == 20u || sub == 21u) {
                 tbc_jb_b3(&jb, 0x49, 0x8B, 0x8E);
                 tbc_jb_i32(&jb, (int32_t)offsetof(TbcExecFrame, rv));
                 tbc_jb_b2(&jb, 0x31, 0xC0);
                 tbc_jb_b2(&jb, 0x83, 0xB9);
                 tbc_jb_i32(&jb, (int32_t)((uint32_t)a * 16u + (uint32_t)offsetof(JSValue, tag)));
-                uint8_t ctag = (sub <= 11u)   ? (uint8_t)JS_TAG_NULL
-                               : (sub <= 17u) ? (uint8_t)JS_TAG_OBJECT
-                                              : (uint8_t)JS_TAG_UNDEFINED;
-                uint8_t scc = (sub == 10u || sub == 17u || sub == 20u) ? 0x94 : 0x95;
+                uint8_t ctag = (sub <= 11u) ? (uint8_t)JS_TAG_NULL : (uint8_t)JS_TAG_UNDEFINED;
+                uint8_t scc = (sub == 10u || sub == 20u) ? 0x94 : 0x95;
                 tbc_jb_u8(&jb, ctag);
                 tbc_jb_b3(&jb, 0x0F, scc, 0xC0);
                 tbc_emit_store_ri_eax(&jb, dst);
@@ -1229,6 +1244,10 @@ static bool tbc_compile_worker_native(TbcImage *img, TbcWorker *w)
                 tbc_jb_b3(&jb, 0x48, 0x8B, 0x89);
                 tbc_jb_i32(&jb, (int32_t)((uint32_t)a * 8u));
                 tbc_jb_b3(&jb, 0x48, 0x85, 0xC9);
+                tbc_jb_jcc_patch(&jb, 0x84, 1u, 0u);
+                tbc_jb_b2(&jb, 0x80, 0xB9);
+                tbc_jb_i32(&jb, (int32_t)offsetof(TlrStrDesc, is_wide));
+                tbc_jb_u8(&jb, 0xFFu);
                 tbc_jb_jcc_patch(&jb, 0x84, 1u, 0u);
                 tbc_jb_b2(&jb, 0x8B, 0x81);
                 tbc_jb_i32(&jb, (int32_t)offsetof(TlrStrDesc, len));
@@ -2394,6 +2413,143 @@ static bool tbc_compile_worker_native(TbcImage *img, TbcWorker *w)
                     tbc_jb_jcc32_end(&jb, m_sp3);
                     tbc_jb_jcc32_end(&jb, m_sp2);
                     tbc_jb_jcc32_end(&jb, m_sp1);
+                }
+            }
+#endif
+            tbc_emit_helper_call(&jb, pc, false);
+            break;
+
+        case TBC_OP_DYN_PROP:
+#if !defined(JS_NAN_BOXING)
+            if (sub != 0u && pc + 1u < w->code_len &&
+                (sub == TBC_TY_F64 || sub == TBC_TY_I32 || sub == TBC_TY_BOOL ||
+                 sub == TBC_TY_PLAIN_OBJ || sub == TBC_TY_BOXED)) {
+                uint16_t pic_idx = tbc_ext_u16(&w->code[pc + 1u], 0u);
+                uint8_t key_ty = (uint8_t)(tbc_ext_u16(&w->code[pc + 1u], 1u) & 0xFFu);
+                if (pic_idx < w->n_pic && (key_ty == TBC_TY_BOXED || key_ty == TBC_TY_PLAIN_OBJ)) {
+                    /* 1. Verify fsp->prop_write_count == 0 */
+                    tbc_jb_b3(&jb, 0x49, 0x8B, 0x86);
+                    tbc_jb_i32(&jb, (int32_t)offsetof(TbcExecFrame, fsp));
+                    tbc_jb_b2(&jb, 0x83, 0xB8);
+                    tbc_jb_i32(&jb, (int32_t)offsetof(TlrFrameState, prop_write_count));
+                    tbc_jb_u8(&jb, 0);
+                    uint32_t m_dp1 = tbc_jb_jcc32_begin(&jb, 0x85);
+
+                    /* 2. Verify rv[b].tag == JS_TAG_SYMBOL && rv[b].u.ptr == pic->proto_ptr */
+                    tbc_jb_b3(&jb, 0x49, 0x8B, 0x86);
+                    tbc_jb_i32(&jb, (int32_t)offsetof(TbcExecFrame, rv));
+                    tbc_jb_b2(&jb, 0x83, 0xB8);
+                    tbc_jb_i32(&jb,
+                               (int32_t)((uint32_t)b * 16u + (uint32_t)offsetof(JSValue, tag)));
+                    tbc_jb_u8(&jb, (uint8_t)JS_TAG_SYMBOL);
+                    uint32_t m_dp2 = tbc_jb_jcc32_begin(&jb, 0x85);
+                    tbc_jb_b3(&jb, 0x48, 0x8B, 0x90); /* rdx = rv[b].u.ptr */
+                    tbc_jb_i32(&jb, (int32_t)((uint32_t)b * 16u + (uint32_t)offsetof(JSValue, u)));
+                    tbc_jb_b2(&jb, 0x48, 0xBE);
+                    tbc_jb_u64(&jb, (uint64_t)(uintptr_t)&w->pics[pic_idx]);
+                    tbc_jb_b4(&jb, 0x48, 0x3B, 0x56, (uint8_t)offsetof(TlrPropIC, proto_ptr));
+                    uint32_t m_dp3 = tbc_jb_jcc32_begin(&jb, 0x85);
+
+                    /* 3. Verify rv[a].tag == JS_TAG_OBJECT, !(p[16] & 0x08), p->shape == pic->shape, pic->kind == TLR_PIC_OWN */
+                    tbc_jb_b2(&jb, 0x83, 0xB8);
+                    tbc_jb_i32(&jb,
+                               (int32_t)((uint32_t)a * 16u + (uint32_t)offsetof(JSValue, tag)));
+                    tbc_jb_u8(&jb, (uint8_t)JS_TAG_OBJECT);
+                    uint32_t m_dp4 = tbc_jb_jcc32_begin(&jb, 0x85);
+                    tbc_jb_b3(&jb, 0x48, 0x8B, 0x88); /* rcx = rv[a].u.ptr */
+                    tbc_jb_i32(&jb, (int32_t)((uint32_t)a * 16u + (uint32_t)offsetof(JSValue, u)));
+                    tbc_jb_b4(&jb, 0xF6, 0x41, 16u, 0x08u);
+                    uint32_t m_dp5 = tbc_jb_jcc32_begin(&jb, 0x85);
+                    tbc_jb_b4(&jb, 0x48, 0x8B, 0x51, (uint8_t)QJS_ABI_OFF_JSObject_shape);
+                    tbc_jb_b3(&jb, 0x48, 0x3B, 0x16); /* cmp rdx, [rsi + shape] */
+                    uint32_t m_dp6 = tbc_jb_jcc32_begin(&jb, 0x85);
+                    tbc_jb_b4(&jb, 0x80, 0x7E, (uint8_t)offsetof(TlrPropIC, kind),
+                              (uint8_t)TLR_PIC_OWN);
+                    uint32_t m_dp7 = tbc_jb_jcc32_begin(&jb, 0x85);
+
+                    /* 4. Verify slot < prop_count, sp->atom == pic->target_atom, normal data prop */
+                    tbc_jb_b3(&jb, 0x8B, 0x46, (uint8_t)offsetof(TlrPropIC, slot));
+                    tbc_jb_b3(&jb, 0x3B, 0x42, (uint8_t)QJS_ABI_OFF_JSShape_prop_count);
+                    uint32_t m_dp8 = tbc_jb_jcc32_begin(&jb, 0x83);
+                    tbc_jb_b3(&jb, 0x8B, 0x46, (uint8_t)offsetof(TlrPropIC, target_atom));
+                    tbc_jb_b3(&jb, 0x8B, 0x76, (uint8_t)offsetof(TlrPropIC, slot));
+                    tbc_jb_b4(&jb, 0x48, 0xC1, 0xE6, 0x03);
+                    tbc_jb_b3(&jb, 0x48, 0x01, 0xD6);
+                    tbc_jb_b3(&jb, 0x8B, 0x52, (uint8_t)QJS_ABI_OFF_JSShape_prop_hash_mask);
+                    tbc_jb_b4(&jb, 0x48, 0x83, 0xC2, 0x01);
+                    tbc_jb_b5(&jb, 0x48, 0x8D, 0x54, 0x96, (uint8_t)QJS_ABI_OFF_JSShape_hash_table);
+                    tbc_jb_b3(&jb, 0x39, 0x42, 0x04);
+                    uint32_t m_dp9 = tbc_jb_jcc32_begin(&jb, 0x85);
+                    tbc_jb_b2(&jb, 0xF7, 0x02);
+                    tbc_jb_i32(&jb, (int32_t)0xC0000000u);
+                    uint32_t m_dp10 = tbc_jb_jcc32_begin(&jb, 0x85);
+                    tbc_jb_b2(&jb, 0x48, 0xBE);
+                    tbc_jb_u64(&jb, (uint64_t)(uintptr_t)&w->pics[pic_idx]);
+                    tbc_jb_b3(&jb, 0x8B, 0x46, (uint8_t)offsetof(TlrPropIC, slot));
+
+                    /* 5. Load props[slot] & unbox */
+                    tbc_jb_b4(&jb, 0x48, 0x8B, 0x49, (uint8_t)QJS_ABI_OFF_JSObject_prop);
+                    tbc_jb_b4(&jb, 0x48, 0xC1, 0xE0, 0x04);
+                    tbc_jb_b4(&jb, 0x8B, 0x54, 0x01, (uint8_t)offsetof(JSValue, tag));
+                    uint32_t m_dp11 = 0;
+                    if (sub == TBC_TY_F64) {
+                        tbc_jb_b3(&jb, 0x83, 0xFA, (uint8_t)JS_TAG_FLOAT64);
+                        uint32_t m_ci = tbc_jb_jcc8_begin(&jb, 0x75);
+                        tbc_jb_b5(&jb, 0xF2, 0x0F, 0x10, 0x04, 0x01);
+                        tbc_emit_store_rf_xmm0(&jb, dst);
+                        tbc_jb_jmp_patch(&jb, 0u, next_pc);
+                        tbc_jb_jcc8_end(&jb, m_ci);
+                        tbc_jb_b3(&jb, 0x83, 0xFA, (uint8_t)JS_TAG_INT);
+                        tbc_jb_jcc_patch(&jb, 0x85, 1u, 0u);
+                        tbc_jb_b3(&jb, 0x0F, 0x57, 0xC0);
+                        tbc_jb_b5(&jb, 0xF2, 0x0F, 0x2A, 0x04, 0x01);
+                        tbc_emit_store_rf_xmm0(&jb, dst);
+                        tbc_jb_jmp_patch(&jb, 0u, next_pc);
+                    } else if (sub == TBC_TY_I32) {
+                        tbc_jb_b3(&jb, 0x83, 0xFA, (uint8_t)JS_TAG_INT);
+                        m_dp11 = tbc_jb_jcc32_begin(&jb, 0x85);
+                        tbc_jb_b3(&jb, 0x8B, 0x04, 0x01);
+                        tbc_emit_store_ri_eax(&jb, dst);
+                        tbc_jb_jmp_patch(&jb, 0u, next_pc);
+                    } else if (sub == TBC_TY_BOOL) {
+                        tbc_jb_b3(&jb, 0x83, 0xFA, (uint8_t)JS_TAG_BOOL);
+                        tbc_jb_jcc_patch(&jb, 0x85, 1u, 0u);
+                        tbc_jb_b3(&jb, 0x8B, 0x04, 0x01);
+                        tbc_emit_store_ri_eax(&jb, dst);
+                        tbc_jb_jmp_patch(&jb, 0u, next_pc);
+                    } else {
+                        if (sub != TBC_TY_BOXED) {
+                            tbc_jb_b3(&jb, 0x83, 0xFA, (uint8_t)JS_TAG_OBJECT);
+                            uint32_t m_oo = tbc_jb_jcc8_begin(&jb, 0x74);
+                            tbc_jb_b3(&jb, 0x83, 0xFA, (uint8_t)JS_TAG_NULL);
+                            uint32_t m_on = tbc_jb_jcc8_begin(&jb, 0x74);
+                            tbc_jb_b3(&jb, 0x83, 0xFA, (uint8_t)JS_TAG_UNDEFINED);
+                            tbc_jb_jcc_patch(&jb, 0x85, 1u, 0u);
+                            tbc_jb_jcc8_end(&jb, m_on);
+                            tbc_jb_jcc8_end(&jb, m_oo);
+                        }
+                        tbc_jb_b4(&jb, 0x48, 0x8B, 0x34, 0x01);
+                        tbc_jb_b5(&jb, 0x48, 0x8B, 0x54, 0x01, 0x08);
+                        tbc_jb_b3(&jb, 0x49, 0x8B, 0x86);
+                        tbc_jb_i32(&jb, (int32_t)offsetof(TbcExecFrame, rv));
+                        tbc_jb_b3(&jb, 0x48, 0x89, 0xB0);
+                        tbc_jb_i32(&jb, (int32_t)((uint32_t)dst * 16u));
+                        tbc_jb_b3(&jb, 0x48, 0x89, 0x90);
+                        tbc_jb_i32(&jb, (int32_t)((uint32_t)dst * 16u + 8u));
+                        tbc_jb_jmp_patch(&jb, 0u, next_pc);
+                    }
+                    if (m_dp11)
+                        tbc_jb_jcc32_end(&jb, m_dp11);
+                    tbc_jb_jcc32_end(&jb, m_dp10);
+                    tbc_jb_jcc32_end(&jb, m_dp9);
+                    tbc_jb_jcc32_end(&jb, m_dp8);
+                    tbc_jb_jcc32_end(&jb, m_dp7);
+                    tbc_jb_jcc32_end(&jb, m_dp6);
+                    tbc_jb_jcc32_end(&jb, m_dp5);
+                    tbc_jb_jcc32_end(&jb, m_dp4);
+                    tbc_jb_jcc32_end(&jb, m_dp3);
+                    tbc_jb_jcc32_end(&jb, m_dp2);
+                    tbc_jb_jcc32_end(&jb, m_dp1);
                 }
             }
 #endif

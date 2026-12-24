@@ -71,6 +71,7 @@ typedef struct QJSLazyFuncState {
         struct {
             uint32_t func_id;
             bool module_child;
+            bool has_tlr_meta;
         } stub;
         void *payload;
     } u;
@@ -1234,6 +1235,7 @@ static JSValue qlzy_create_stub(JSContext *ctx, QJSLazyImage *img, uint32_t func
     b->lazy_state = st;
     st->image = img;
     st->u.stub.func_id = func_id;
+    st->u.stub.has_tlr_meta = ((flags >> 15) & 1u) != 0u;
     img->ref_count++;
     if (cv_count > 0)
         b->closure_var = (JSClosureVar *)((uint8_t *)b + cv_off);
@@ -2100,8 +2102,7 @@ static JSValue qlzy_read_single_image(JSContext *ctx, const uint8_t *buf, size_t
     img->func_dir_off = func_dir_off;
     img->module_root = module ? root_func_id : UINT32_MAX;
     img->root_func_id = root_func_id;
-    img->defer_methods = ((flags & QJS_READ_OBJ_LAZY_METHODS) != 0) &&
-                         ((get_u32(buf + 8) & QJS_QBC_FLAG_TALARIA_TBC) == 0u);
+    img->defer_methods = (flags & QJS_READ_OBJ_LAZY_METHODS) != 0;
     img->tlr_kid_base = kid_base;
     img->tlr_cid_base = cid_base;
     /* Delayed children use the source registered when this image was read. */

@@ -156,21 +156,51 @@ export function scalarizeNonEscapingObjects(fn) {
     normalizeTupleAccesses(fn);
 
     const allocs = new Map();
+    const livePhis = [];
+    const livePhiIds = new Set();
     for (const b of fn.blocks) {
+      for (const p of b.phis) {
+        if (!p.dead) { livePhis.push(p); livePhiIds.add(p.id); }
+      }
       for (const ins of b.instrs) {
         if (!ins.dead && ins.op === "ObjAlloc") allocs.set(ins.id, ins);
       }
+    }
+    if (allocs.size === 0) return;
+
+    // Optimistic fixed-point constructor provenance lattice across ObjAlloc + Phi SCCs
+    const ctorOf = new Map();
+    for (const [id, ins] of allocs.entries()) ctorOf.set(id, ins.extra.ctorName || "");
+    let ctorIter = true;
+    while (ctorIter) {
+      ctorIter = false;
+      for (const p of livePhis) {
+        let meet = undefined;
+        for (const srcId of p.extra.incomings.values()) {
+          if (srcId === p.id) continue;
+          const sc = allocs.has(srcId) ? ctorOf.get(srcId) : (livePhiIds.has(srcId) ? ctorOf.get(srcId) : "");
+          if (sc === "") { meet = ""; break; }
+          if (sc === undefined) continue;
+          if (meet === undefined) meet = sc;
+          else if (meet !== sc) { meet = ""; break; }
+        }
+        if (ctorOf.get(p.id) !== meet) {
+          ctorOf.set(p.id, meet);
+          ctorIter = true;
+        }
+      }
+    }
+    for (const b of fn.blocks) {
       for (const ins of b.instrs) {
         if (!ins.dead && (ins.op === "GuardProto" || (ins.op === "GetProp" && ins.extra?.isBrandGuard))) {
-          const rAlloc = allocs.get(ins.args[0]);
-          if (rAlloc && rAlloc.extra.ctorName && rAlloc.extra.ctorName === ins.extra.ctorName) {
+          const kc = ctorOf.get(ins.args[0]);
+          if (kc && kc === ins.extra.ctorName) {
             ins.dead = true;
             ins.args = [];
           }
         }
       }
     }
-    if (allocs.size === 0) return;
 
     let canReturnAgg = !fn.hasCallSelf;
     if (canReturnAgg) {
@@ -588,7 +618,7 @@ export function optimizeCFG(fn) {
     for (const ins of b.instrs) {
       if (ins.dead) continue;
       if (ins.op === "SetElem") mutatedSeqIds.add(ins.args[0]);
-      if (ins.op === "CallMethodKernel" || ins.op === "CallDirect" || ins.op === "CallSelf" || ins.op === "CallComparator") hasMutatingCall = true;
+      if (ins.op === "CallMethodKernel" || ins.op === "CallJS" || ins.op === "CallDirect" || ins.op === "CallSelf" || ins.op === "CallComparator") hasMutatingCall = true;
     }
   }
 
@@ -623,7 +653,8 @@ export function optimizeCFG(fn) {
       for (const lb of loopBlocks) {
         for (let i = 0; i < lb.instrs.length; i++) {
           const ins = lb.instrs[i];
-          if (ins.dead || !isPureOp(ins.op) || (ins.op === "GetLen" && (mutatedSeqIds.size > 0 || hasMutatingCall) && fn.instrById.get(ins.args[0])?.type !== "StrSeq")) continue;
+          const isHoistableProtoGuard = ins.op === "GuardProto";
+          if (ins.dead || (!isPureOp(ins.op) && !isHoistableProtoGuard) || (ins.op === "GetLen" && (mutatedSeqIds.size > 0 || hasMutatingCall) && fn.instrById.get(ins.args[0])?.type !== "StrSeq")) continue;
           if (ins.op === "ConstI32" || ins.op === "ConstF64" || ins.op === "ConstBool") continue;
           const allArgsOutside = ins.args.every((aid) => {
             const def = fn.instrById.get(aid);
@@ -632,6 +663,17 @@ export function optimizeCFG(fn) {
           if (allArgsOutside) {
             lb.instrs.splice(i, 1);
             i--;
+            if (isHoistableProtoGuard) {
+              const dupGuard = preheader.instrs.some((pi) =>
+                !pi.dead && pi.op === "GuardProto" &&
+                pi.args[0] === ins.args[0] && pi.args[1] === ins.args[1] &&
+                pi.extra.method === ins.extra.method);
+              if (dupGuard) {
+                ins.dead = true;
+                hoistedInLoop = true;
+                continue;
+              }
+            }
             const termIdx = Math.max(0, preheader.instrs.length - 1);
             ins.blockId = preheader.id;
             preheader.instrs.splice(termIdx, 0, ins);
@@ -698,11 +740,15 @@ export function optimizeCFG(fn) {
           ins.op === "Deopt" ||
           ins.op === "AssertStdIter" ||
           ins.op === "SetProp" ||
+          ins.op === "SetDynProp" ||
+          ins.op === "CollectionAdd" ||
+          ins.op === "CollectionSet" ||
           ins.op === "SetElem" ||
           ins.op === "CallDirect" ||
           ins.op === "CallSelf" ||
           ins.op === "CallComparator" ||
           ins.op === "CallMethodKernel" ||
+          ins.op === "CallJS" ||
           ins.op === "GuardProto" ||
           (ins.op === "GetProp" && Boolean(ins.extra?.isBrandGuard)) ||
           ins.op === "NewTypedArray" ||
