@@ -3,6 +3,7 @@
   "updatedAt": "2026-12-19",
   "latestVersion": "v0.18.0-turbo.4",
   "benchmarkCohort": "v0.18.0-turbo.4",
+  "executionMode": "Interpreter (no JIT)",
   "sourceRef": "main",
   "upstream": {
     "name": "QuickJS-NG",
